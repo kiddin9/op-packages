@@ -18,7 +18,7 @@ LOG_PATH="$RUN_DIR/homeproxy.log"
 # we don't know which is the default server, just take the first one
 DNSMASQ_UCI_CONFIG="$(uci -q show "dhcp.@dnsmasq[0]" | awk 'NR==1 {split($0, conf, /[.=]/); print conf[2]}')"
 if [ -f "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG" ]; then
-	DNSMASQ_DIR="$(awk -F '=' '/^conf-dir=/ {print $2}' "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG")/dnsmasq-homeproxy.d"
+	DNSMASQ_DIR="$(awk -F '=' '/^conf-dir=/ {print $2; exit}' "/tmp/etc/dnsmasq.conf.$DNSMASQ_UCI_CONFIG")/dnsmasq-homeproxy.d"
 else
 	DNSMASQ_DIR="/tmp/dnsmasq.d/dnsmasq-homeproxy.d"
 fi
@@ -52,15 +52,13 @@ start_service() {
 	config_get routing_mode "config" "routing_mode" "bypass_mainland_china"
 	config_get proxy_mode "config" "proxy_mode" "redirect_tproxy"
 
-	local outbound_node default_outbound
+	local outbound_node
 	if [ "$routing_mode" = "custom" ]; then
 		config_get outbound_node "routing" "default_outbound" "nil"
 	elif [ "$routing_mode" = "simple" ]; then
-		config_get outbound_node "simple" "default_outbound" "direct-out"
+		config_get outbound_node "simple" "default_outbound" "nil"
 	else
 		config_get outbound_node "config" "main_node" "nil"
-		config_get default_outbound "routing" "default_outbound" "nil"
-		[ "$outbound_node" != "nil" ] || outbound_node="$default_outbound"
 	fi
 
 	local server_enabled
@@ -98,11 +96,12 @@ start_service() {
 		local ipv6_support dns_port
 		config_get_bool ipv6_support "config" "ipv6_support" "0"
 		config_get dns_port "infra" "dns_port" "5333"
+		rm -rf "$DNSMASQ_DIR"
 		mkdir -p "$DNSMASQ_DIR"
 		echo -e "conf-dir=$DNSMASQ_DIR" > "$DNSMASQ_DIR/../dnsmasq-homeproxy.conf"
 		case "$routing_mode" in
 		"bypass_mainland_china"|"custom"|"simple"|"global")
-			cat <<-EOF >> "$DNSMASQ_DIR/redirect-dns.conf"
+			cat <<-EOF > "$DNSMASQ_DIR/redirect-dns.conf"
 				no-poll
 				no-resolv
 				server=127.0.0.1#$dns_port
@@ -153,13 +152,9 @@ start_service() {
 		config_get table_mark "infra" "table_mark" "100"
 		case "$proxy_mode" in
 		"redirect_tproxy")
-			local outbound_udp_node main_node_for_routing default_outbound_for_routing use_default_outbound_routing
+			local outbound_udp_node
 			config_get outbound_udp_node "config" "main_udp_node" "nil"
-			config_get main_node_for_routing "config" "main_node" "nil"
-			config_get default_outbound_for_routing "routing" "default_outbound" "nil"
-			[ "$routing_mode" != "custom" ] && [ "$routing_mode" != "simple" ] && [ "$main_node_for_routing" = "nil" ] && [ "$default_outbound_for_routing" != "nil" ] \
-				&& use_default_outbound_routing="1" || use_default_outbound_routing="0"
-			if [ "$outbound_udp_node" != "nil" ] || [ "$routing_mode" = "custom" ] || [ "$routing_mode" = "simple" ] || [ "$use_default_outbound_routing" = "1" ]; then
+			if [ "$outbound_udp_node" != "nil" ] || [ "$routing_mode" = "custom" ] || [ "$routing_mode" = "simple" ]; then
 				local tproxy_mark
 				config_get tproxy_mark "infra" "tproxy_mark" "101"
 
@@ -211,6 +206,8 @@ start_service() {
 			procd_add_jail_mount "/etc/ssl/"
 			procd_add_jail_mount "/etc/localtime"
 			procd_add_jail_mount "/etc/TZ"
+			[ -e "/etc/resolv.conf" ] && procd_add_jail_mount "/etc/resolv.conf"
+			[ -d "/tmp/resolv.conf.d" ] && procd_add_jail_mount "/tmp/resolv.conf.d"
 			procd_set_param capabilities "/etc/capabilities/homeproxy.json"
 			procd_set_param no_new_privs 1
 			procd_set_param user sing-box
@@ -346,8 +343,9 @@ stop_service() {
 		 "homeproxy_redirect_proxy_port" "homeproxy_redirect_lanac" \
 		 "homeproxy_mangle_prerouting" "homeproxy_mangle_output" \
 		 "homeproxy_mangle_tproxy" "homeproxy_mangle_tproxy_port" \
-		 "homeproxy_mangle_tproxy_lanac" "homeproxy_mangle_mark" \
-		 "homeproxy_mangle_tun" "homeproxy_mangle_tun_mark"; do
+		 "homeproxy_mangle_lanac" "homeproxy_mangle_tproxy_lanac" \
+		 "homeproxy_mangle_mark" "homeproxy_mangle_tun" \
+		 "homeproxy_mangle_tun_mark"; do
 		nft flush chain inet fw4 "$i"
 		nft delete chain inet fw4 "$i"
 	done 2>"/dev/null"

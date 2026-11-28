@@ -3710,6 +3710,10 @@ msgstr "单位为毫秒。默认 30000 会一直使用当前节点直到其故�
 msgid "a value between 1 and 30000"
 msgstr "1 到 30000 之间的数值"
 
+#: htdocs/luci-static/resources/view/homeproxy/node.js
+msgid "Built-in direct node cannot be removed."
+msgstr "内置直连节点不可删除。"
+
 #~ msgid "An error occurred during updating subscriptions: %s"
 #~ msgstr "更新订阅时发生错误：%s"
 

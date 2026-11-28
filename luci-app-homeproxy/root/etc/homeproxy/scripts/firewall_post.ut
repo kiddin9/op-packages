@@ -70,19 +70,13 @@ if (legacy_mode) {
 	outbound_node = uci.get(cfgname, 'config', 'main_node') || 'nil';
 	outbound_udp_node = uci.get(cfgname, 'config', 'main_udp_node') || 'nil';
 	china_dns_server = uci.get(cfgname, 'config', 'china_dns_server');
-	if (isEmpty(outbound_node))
-		outbound_node = default_outbound;
 } else if (routing_mode === 'custom') {
 	outbound_node = default_outbound;
 	bypass_cn_traffic = uci.get(cfgname, 'routing', 'bypass_cn_traffic') || '0';
 } else {
-	outbound_node = uci.get(cfgname, 'simple', 'default_outbound') || 'direct-out';
+	outbound_node = uci.get(cfgname, 'simple', 'default_outbound') || 'nil';
 	china_dns_server = uci.get(cfgname, 'simple', 'china_dns_server');
 }
-
-const use_default_outbound_routing = legacy_mode &&
-	isEmpty(uci.get(cfgname, 'config', 'main_node') || 'nil') &&
-	!isEmpty(default_outbound);
 
 let routing_port = uci.get(cfgname, 'config', 'routing_port');
 if (routing_port === 'common')
@@ -91,16 +85,15 @@ if (routing_port === 'common')
 const proxy_mode = uci.get(cfgname, 'config', 'proxy_mode') || 'redirect_tproxy',
       ipv6_support = uci.get(cfgname, 'config', 'ipv6_support') || '0';
 
-let self_mark, redirect_port,
+const self_mark = uci.get(cfgname, 'infra', 'self_mark') || '100';
+let redirect_port,
     tproxy_port, tproxy_mark,
     tun_name, tun_mark;
 
-if (match(proxy_mode, /redirect/)) {
-	self_mark = uci.get(cfgname, 'infra', 'self_mark') || '100';
+if (match(proxy_mode, /redirect/))
 	redirect_port = uci.get(cfgname, 'infra', 'redirect_port') || '5331';
-}
 if (match(proxy_mode, /tproxy/))
-	if (outbound_udp_node !== 'nil' || routing_mode === 'custom' || routing_mode === 'simple' || use_default_outbound_routing) {
+	if (outbound_udp_node !== 'nil' || routing_mode === 'custom' || routing_mode === 'simple') {
 		tproxy_port = uci.get(cfgname, 'infra', 'tproxy_port') || '5332';
 		tproxy_mark = resolve_mark(uci.get(cfgname, 'infra', 'tproxy_mark') || '101');
 	}
@@ -392,7 +385,7 @@ chain homeproxy_output_redir {
 {% endif %}
 
 {# UDP tproxy #}
-{% if (match(proxy_mode, /tproxy/) && (outbound_udp_node !== 'nil' || routing_mode === 'custom' || routing_mode === 'simple' || use_default_outbound_routing)): %}
+{% if (match(proxy_mode, /tproxy/) && (outbound_udp_node !== 'nil' || routing_mode === 'custom' || routing_mode === 'simple')): %}
 chain homeproxy_mangle_tproxy {
 	meta l4proto udp meta mark set {{ tproxy_mark }} tproxy ip to 127.0.0.1:{{ tproxy_port }} counter accept
 	{% if (ipv6_support === '1'): %}
@@ -420,6 +413,7 @@ chain homeproxy_mangle_lanac {
 	{% endif %}
 	meta iifname != lo udp dport 53 counter return
 	meta mark {{ self_mark }} counter return
+	ct status dnat counter return
 
 	{% if (control_info.lan_proxy_mode === 'listed_only'): %}
 	{% if (!isEmpty(control_info.lan_proxy_ipv4_ips)): %}
@@ -561,6 +555,8 @@ chain mangle_output {
 {% if (match(proxy_mode, /tun/)): %}
 chain homeproxy_mangle_lanac {
 	iifname {{ tun_name }} counter return
+	meta mark {{ self_mark }} counter return
+	ct status dnat counter return
 	udp dport 53 counter return
 
 	{% if (control_info.listen_interfaces): %}
@@ -607,6 +603,7 @@ chain homeproxy_mangle_tun_mark {
 
 chain homeproxy_mangle_tun {
 	iifname {{ tun_name }} counter return
+	meta mark {{ self_mark }} counter return
 
 	ip daddr @homeproxy_wan_proxy_addr_v4 counter goto homeproxy_mangle_tun_mark
 	{% if (ipv6_support === '1'): %}
@@ -630,12 +627,10 @@ chain homeproxy_mangle_tun {
 	{% endif /* lan_global_proxy_mac_addrs */ %}
 	{% endif /* routing_mode */ %}
 
-	{% if (control_info.wan_direct_ipv4_ips): %}
-	ip daddr {{ array_to_nftarr(control_info.wan_direct_ipv4_ips) }} counter return
-	{% endif /* wan_direct_ipv4_ips */ %}
-	{% if (control_info.wan_direct_ipv6_ips): %}
-	ip6 daddr {{ array_to_nftarr(control_info.wan_direct_ipv6_ips) }} counter return
-	{% endif /* wan_direct_ipv6_ips */ %}
+	ip daddr @homeproxy_wan_direct_addr_v4 counter return
+	{% if (ipv6_support === '1'): %}
+	ip6 daddr @homeproxy_wan_direct_addr_v6 counter return
+	{% endif /* ipv6_support */ %}
 
 	{% if (routing_mode === 'gfwlist'): %}
 	ip daddr != @homeproxy_gfw_list_v4 counter return

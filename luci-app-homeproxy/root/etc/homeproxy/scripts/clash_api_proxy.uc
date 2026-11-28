@@ -49,8 +49,8 @@ function toArray(value) {
 function deriveProxyController(target) {
 	target = parse_controller(target || '127.0.0.1:9090', 9090);
 
-	if (isEmpty(target.host))
-		target.host = '127.0.0.1';
+	if (isEmpty(target.host) || target.host in ['127.0.0.1', '::1', 'localhost'])
+		return { host: '0.0.0.0', port: 9091 };
 
 	return { host: target.host, port: 9091 };
 }
@@ -945,9 +945,17 @@ listen = isEmpty(uci.get(uciconfig, ucimain, 'clash_api_proxy_external_controlle
 	: parse_controller(uci.get(uciconfig, ucimain, 'clash_api_proxy_external_controller'), 9091);
 
 if (isEmpty(listen.host))
-	listen.host = '127.0.0.1';
+	listen.host = '0.0.0.0';
 
 server = socket.listen(listen.host, listen.port, null, 128, true);
+
+if (server === null && !(listen.host in ['0.0.0.0', '::', '127.0.0.1', '::1'])) {
+	const fallback_host = (index(listen.host, ':') >= 0) ? '::' : '0.0.0.0';
+	warn(sprintf('homeproxy clash api proxy: failed to listen on %s:%d (%s), falling back to %s:%d\n',
+		listen.host, listen.port, socket.error(), fallback_host, listen.port));
+	listen.host = fallback_host;
+	server = socket.listen(listen.host, listen.port, null, 128, true);
+}
 
 if (server === null) {
 	warn(sprintf('homeproxy clash api proxy: failed to listen on %s:%d: %s\n', listen.host, listen.port, socket.error()));

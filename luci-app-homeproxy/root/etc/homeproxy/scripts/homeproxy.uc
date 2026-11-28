@@ -53,7 +53,7 @@ export function executeCommand(...args) {
 };
 
 export function getTime(epoch) {
-	const local_time = localtime(epoch);
+	const local_time = (epoch == null) ? localtime() : localtime(epoch);
 	return replace(replace(sprintf(
 		'%d-%2d-%2d@%2d:%2d:%2d',
 		local_time.year,

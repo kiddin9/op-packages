@@ -59,7 +59,7 @@ function normalizeLocalControllerOptions() {
 	 * below) and must NOT be rewritten to the LAN address. Only the LAN-facing
 	 * display proxy is bound to a reachable local address here. */
 	for (let item in [
-		[ 'clash_api_proxy_external_controller', 9091, true ]
+		[ 'clash_api_proxy_external_controller', 9091, false ]
 	])
 		normalize_local_controller_option(uci, uciconfig, ucimain,
 			local_addresses, fallback_host, item[0], item[1], item[2]);
@@ -177,7 +177,7 @@ if (uci.get(uciconfig, ucimain, 'routing_port') === 'all')
 if (uci.get(uciconfig, 'experimental'))
 	uci.delete(uciconfig, 'experimental');
 
-/* block-dns was removed from built-in dns servers */
+/* block-dns / local-dns were removed from built-in dns servers */
 const default_dns_server = uci.get(uciconfig, ucidns, 'default_server');
 if (default_dns_server === 'block-dns') {
 	/* append a rule at last to block all DNS queries */
@@ -187,7 +187,17 @@ if (default_dns_server === 'block-dns') {
 	uci.set(uciconfig, '_migration_dns_final_block', 'mode', 'default');
 	uci.set(uciconfig, '_migration_dns_final_block', 'action', 'reject');
 	uci.set(uciconfig, ucidns, 'default_server', 'default-dns');
+} else if (default_dns_server === 'local-dns') {
+	uci.set(uciconfig, ucidns, 'default_server', 'default-dns');
 }
+
+if (uci.get(uciconfig, ucirouting, 'default_outbound_dns') === 'local-dns')
+	uci.set(uciconfig, ucirouting, 'default_outbound_dns', 'system-dns');
+
+uci.foreach(uciconfig, uciroutingnode, (cfg) => {
+	if (cfg.domain_resolver === 'local-dns')
+		uci.set(uciconfig, cfg['.name'], 'domain_resolver', 'system-dns');
+});
 
 /* sing-box 1.14 已移除独立 DNS 缓存选项，迁移时清理旧配置。 */
 if (!isEmpty(uci.get(uciconfig, ucidns, 'independent_cache')))
@@ -233,6 +243,9 @@ uci.foreach(uciconfig, ucidnsserver, (cfg) => {
 		uci.set(uciconfig, cfg['.name'], 'path', (addr.pathname !== '/') ? addr.pathname : null);
 		uci.delete(uciconfig, cfg['.name'], 'address');
 	}
+
+	if (cfg.address_resolver === 'local-dns')
+		uci.set(uciconfig, cfg['.name'], 'address_resolver', 'system-dns');
 
 	if (cfg.strategy) {
 		if (cfg['.name'] === default_dns_server)
@@ -285,9 +298,12 @@ uci.foreach(uciconfig, ucidnsrule, (cfg) => {
 	if (cfg.server === 'block-dns') {
 		uci.set(uciconfig, cfg['.name'], 'action', 'reject');
 		uci.delete(uciconfig, cfg['.name'], 'server');
-	} else if (!cfg.action) {
-		/* add missing 'action' field */
-		uci.set(uciconfig, cfg['.name'], 'action', 'route');
+	} else {
+		if (cfg.server === 'local-dns')
+			uci.set(uciconfig, cfg['.name'], 'server', 'system-dns');
+		if (!cfg.action)
+			/* add missing 'action' field */
+			uci.set(uciconfig, cfg['.name'], 'action', 'route');
 	}
 
 	/* strategy and client_subnet were moved into dns rules */
@@ -377,7 +393,7 @@ if (!uci.get(uciconfig, ucimigration, 'simple_dns_split')) {
 }
 
 const simple_defaults = {
-	default_outbound: 'direct-out',
+	default_outbound: 'nil',
 	dns_server: '8.8.8.8',
 	china_dns_server: '223.5.5.5',
 	health_check_url: 'https://www.gstatic.com/generate_204',
@@ -403,6 +419,30 @@ uci.foreach(uciconfig, ucisimplerule, (cfg) => {
 	if (!cfg.enabled)
 		uci.set(uciconfig, cfg['.name'], 'enabled', '1');
 });
+
+/* Heal legacy default_outbound = 'direct-out' on unconfigured routing/simple
+ * sections once so HomeProxy does not auto-start before any node or rule is
+ * configured. */
+if (!uci.get(uciconfig, ucimigration, 'disable_unused_default_outbound')) {
+	const current_mode = uci.get(uciconfig, ucimain, 'routing_mode') || 'bypass_mainland_china';
+	let routing_node_cnt = 0, routing_rule_cnt = 0, simple_rule_cnt = 0;
+
+	uci.foreach(uciconfig, uciroutingnode, () => { routing_node_cnt++; });
+	uci.foreach(uciconfig, uciroutingrule, () => { routing_rule_cnt++; });
+	uci.foreach(uciconfig, ucisimplerule, () => { simple_rule_cnt++; });
+
+	if (current_mode !== 'custom' &&
+	    uci.get(uciconfig, ucirouting, 'default_outbound') === 'direct-out' &&
+	    routing_node_cnt === 0 && routing_rule_cnt === 0)
+		uci.set(uciconfig, ucirouting, 'default_outbound', 'nil');
+
+	if (current_mode !== 'simple' &&
+	    uci.get(uciconfig, ucisimple, 'default_outbound') === 'direct-out' &&
+	    simple_rule_cnt === 0)
+		uci.set(uciconfig, ucisimple, 'default_outbound', 'nil');
+
+	uci.set(uciconfig, ucimigration, 'disable_unused_default_outbound', '1');
+}
 
 /* /etc/config/homeproxy is a conffile, so upgrades keep the old file.
  * Recreate the built-in direct node without touching a same-named section

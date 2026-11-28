@@ -1444,6 +1444,11 @@ return view.extend({
 		ss = renderNodeSettings(o.subsection, data, features, main_node, routing_mode);
 		ss.addremove = true;
 		ss.handleRemove = function(section_id, ev) {
+			if (section_id === 'builtin_direct') {
+				ui.addNotification(null, E('p', _('Built-in direct node cannot be removed.')), 'warning');
+				return Promise.resolve();
+			}
+
 			return showNodeReferenceNotice(section_id).then((blocked) => {
 				if (blocked)
 					return Promise.resolve();

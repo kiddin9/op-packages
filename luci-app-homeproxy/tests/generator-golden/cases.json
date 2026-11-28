@@ -83,15 +83,6 @@
     }
   },
   {
-    "name": "gfwlist-default-outbound-fallback",
-    "description": "非 custom 模式下 main_node 为空时仍可回退使用 default_outbound 生成运行配置",
-    "generator_fixture": true,
-    "expects": {
-      "default_outbound_fallback": true,
-      "route_final": true
-    }
-  },
-  {
     "name": "duplicate-label",
     "description": "同名 label 通过稳定后缀生成唯一 readable tag",
     "generator_fixture": true,

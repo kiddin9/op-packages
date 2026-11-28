@@ -124,7 +124,7 @@ const routing_target_ctx = {
 };
 
 let wan_dns = TEST_ROOT ? null : ubus.call('network.interface', 'status', {'interface': 'wan'})?.['dns-server']?.[0];
-if (!wan_dns)
+if (!wan_dns || match(wan_dns, /^(127\.|0\.0\.0\.0$|::1$|::$)/))
 	wan_dns = (routing_mode in ['proxy_mainland_china', 'global']) ? '8.8.8.8' : '223.5.5.5';
 
 const dns_port = uci.get(uciconfig, uciinfra, 'dns_port') || '5333';
@@ -134,15 +134,16 @@ const ntp_server = uci.get(uciconfig, uciinfra, 'ntp_server') || 'time.apple.com
 const ipv6_support = uci.get(uciconfig, ucimain, 'ipv6_support') || '0';
 
 let main_node, main_udp_node, dedicated_udp_node, default_outbound, default_outbound_dns,
+    simple_default_outbound,
     domain_strategy, dns_server, china_dns_server, dns_default_strategy, dns_default_server,
     dns_disable_cache, dns_disable_cache_expire, dns_client_subnet,
     cache_file_store_rdrc, cache_file_rdrc_timeout, direct_domain_list, proxy_domain_list;
 
 if (routing_mode === 'simple') {
 	/* Simple routing provides its own DNS, outbounds and route rules. */
+	simple_default_outbound = uci.get(uciconfig, ucisimple, 'default_outbound') || 'nil';
 	dns_default_strategy = (ipv6_support !== '1') ? 'ipv4_only' : null;
-} else {
-	/* 非 custom 模式下主节点为空时，仍需读取高级路由和 DNS 设置以支持默认出站兜底。 */
+} else if (routing_mode === 'custom') {
 	default_outbound = uci.get(uciconfig, uciroutingsetting, 'default_outbound') || 'nil';
 	default_outbound_dns = uci.get(uciconfig, uciroutingsetting, 'default_outbound_dns') || 'default-dns';
 	domain_strategy = uci.get(uciconfig, uciroutingsetting, 'domain_strategy');
@@ -154,9 +155,7 @@ if (routing_mode === 'simple') {
 	dns_client_subnet = uci.get(uciconfig, ucidnssetting, 'client_subnet');
 	cache_file_store_rdrc = uci.get(uciconfig, ucidnssetting, 'cache_file_store_rdrc');
 	cache_file_rdrc_timeout = uci.get(uciconfig, ucidnssetting, 'cache_file_rdrc_timeout');
-}
-
-if (!(routing_mode in ['custom', 'simple'])) {
+} else {
 	main_node = uci.get(uciconfig, ucimain, 'main_node') || 'nil';
 	main_udp_node = uci.get(uciconfig, ucimain, 'main_udp_node') || 'nil';
 	dedicated_udp_node = !isEmpty(main_udp_node) && !(main_udp_node in ['same', main_node]);
@@ -170,8 +169,13 @@ if (!(routing_mode in ['custom', 'simple'])) {
 		if (isEmpty(china_dns_server) || type(china_dns_server) !== 'string' || china_dns_server === 'wan')
 			china_dns_server = wan_dns;
 	}
-	if (!isEmpty(main_node))
-		dns_default_strategy = (ipv6_support !== '1') ? 'ipv4_only' : null;
+
+	dns_default_strategy = (ipv6_support !== '1') ? 'ipv4_only' : null;
+	dns_disable_cache = uci.get(uciconfig, ucidnssetting, 'disable_cache');
+	dns_disable_cache_expire = uci.get(uciconfig, ucidnssetting, 'disable_cache_expire');
+	dns_client_subnet = uci.get(uciconfig, ucidnssetting, 'client_subnet');
+	cache_file_store_rdrc = uci.get(uciconfig, ucidnssetting, 'cache_file_store_rdrc');
+	cache_file_rdrc_timeout = uci.get(uciconfig, ucidnssetting, 'cache_file_rdrc_timeout');
 
 	direct_domain_list = trim(readfile(HP_DIR + '/resources/direct_list.txt'));
 	if (direct_domain_list)
@@ -182,7 +186,13 @@ if (!(routing_mode in ['custom', 'simple'])) {
 		proxy_domain_list = split(proxy_domain_list, /[\r\n]/);
 }
 
-const use_default_outbound_routing = (routing_mode !== 'simple') && isEmpty(main_node) && !isEmpty(default_outbound);
+if ((routing_mode === 'custom' && isEmpty(default_outbound)) ||
+    (routing_mode === 'simple' && isEmpty(simple_default_outbound)) ||
+    (!(routing_mode in ['custom', 'simple']) && isEmpty(main_node))) {
+	writeDiagnostics();
+	system('rm -f ' + RUN_DIR + '/sing-box-c.json');
+	exit(0);
+}
 
 const proxy_mode = uci.get(uciconfig, ucimain, 'proxy_mode') || 'redirect_tproxy',
       default_interface = uci.get(uciconfig, ucicontrol, 'bind_interface');
@@ -198,13 +208,12 @@ if (routing_mode === 'custom')
 else
 	udp_timeout = uci.get(uciconfig, 'infra', 'udp_timeout');
 
-if (match(proxy_mode, /redirect/)) {
-	self_mark = uci.get(uciconfig, 'infra', 'self_mark') || '100';
-	redirect_port = uci.get(uciconfig, 'infra', 'redirect_port') || '5331';
-}
+self_mark = uci.get(uciconfig, uciinfra, 'self_mark') || '100';
+if (match(proxy_mode, /redirect/))
+	redirect_port = uci.get(uciconfig, uciinfra, 'redirect_port') || '5331';
 if (match(proxy_mode, /tproxy/))
-	if (main_udp_node !== 'nil' || routing_mode in ['custom', 'simple'] || use_default_outbound_routing)
-		tproxy_port = uci.get(uciconfig, 'infra', 'tproxy_port') || '5332';
+	if (main_udp_node !== 'nil' || routing_mode in ['custom', 'simple'])
+		tproxy_port = uci.get(uciconfig, uciinfra, 'tproxy_port') || '5332';
 if (match(proxy_mode, /tun/)) {
 	tun_name = uci.get(uciconfig, uciinfra, 'tun_name') || 'singtun0';
 	tun_addr4 = uci.get(uciconfig, uciinfra, 'tun_addr4') || '172.19.0.1/30';
@@ -629,6 +638,8 @@ function get_resolver(cfg) {
 	case 'default-dns':
 	case 'system-dns':
 		return cfg;
+	case 'local-dns':
+		return 'system-dns';
 	default:
 		return 'cfg-' + cfg + '-dns';
 	}
@@ -819,7 +830,7 @@ function simple_add_dns_server(ctx, sb_config, detour) {
 	return tag;
 }
 
-const simple = (routing_mode === 'simple') ? {
+const simple = (routing_mode === 'simple' && !isEmpty(simple_default_outbound)) ? {
 	groups: [],
 	group_tags: {},
 	rulesets: [],
@@ -925,11 +936,12 @@ if (simple) {
 				group = simple_add_group(simple, primary, fallbacks);
 			} else if (length(fallbacks)) {
 				primary = fallbacks[0];
+				const promoted_label = simple.node_cfgs[primary]?.label || primary;
 				group = simple_add_group(simple, primary, fallbacks);
 				simple_log(sprintf('Simple routing: rule %s lost its primary node, promoting %s.',
 					rule['.name'], primary));
 				reportError('warning',
-					sprintf('简洁分流规则 %s 的主节点已不存在，已自动提升备用节点 %s。', rule_label, primary),
+					sprintf('简洁分流规则 %s 的主节点已不存在，已自动提升备用节点 %s。', rule_label, promoted_label),
 					'请进入 LuCI 界面 -> 服务 -> HomeProxy -> 简洁分流，更新该规则的主节点');
 			} else {
 				group = 'block-out';
@@ -985,7 +997,7 @@ if (simple) {
 
 	const download_node = simple_cfg.ruleset_download_detour;
 	if (download_node === 'direct-out')
-		simple.download_detour = null;
+		simple.download_detour = 'direct-out';
 	else if (simple_track_node(simple, download_node)) {
 		simple.download_detour = simple_node_tag(download_node);
 		simple_track_outbound(simple, simple.download_detour);
@@ -1003,6 +1015,8 @@ if (simple) {
 			for (let name in keys(simple.node_cfgs))
 				if (isEmpty(simple.download_detour) && !simple_is_direct_outbound(simple, simple_node_tag(name)))
 					simple.download_detour = simple_node_tag(name);
+		if (isEmpty(simple.download_detour) && simple.final === 'block-out')
+			simple.download_detour = 'direct-out';
 	}
 
 	simple.remote_dns_used = (simple.remote_dns_detour !== 'wan') &&
@@ -1129,7 +1143,7 @@ if (!isEmpty(main_node)) {
 			strategy: 'prefer_ipv6'
 		});
 	}
-} else if (!isEmpty(default_outbound)) {
+} else if (routing_mode === 'custom' && !isEmpty(default_outbound)) {
 	/* DNS servers */
 	uci.foreach(uciconfig, ucidnsserver, (cfg) => {
 		if (cfg.enabled !== '1')
@@ -1189,8 +1203,6 @@ if (!isEmpty(main_node)) {
 			rule_set_ip_cidr_match_source: strToBool(cfg.rule_set_ip_cidr_match_source),
 			rule_set_ip_cidr_accept_empty: strToBool(cfg.rule_set_ip_cidr_accept_empty),
 			invert: strToBool(cfg.invert),
-			outbound: get_outbound(cfg.outbound, 'block-out',
-				sprintf('DNS 规则 %s 的出站匹配', cfg.label || cfg['.name'])),
 			action: cfg.action,
 			server: get_resolver(cfg.server),
 			strategy: cfg.domain_strategy,
@@ -1459,7 +1471,7 @@ if (!isEmpty(main_node)) {
 		const urltest_node = uci.get_all(uciconfig, i) || {};
 		push_node_outbound(config, urltest_node, node_outbound_tag(i));
 	}
-} else if (!isEmpty(default_outbound)) {
+} else if (routing_mode === 'custom' && !isEmpty(default_outbound)) {
 	let group_nodes = [],
 	    routing_nodes = [];
 
@@ -1672,7 +1684,7 @@ if (!isEmpty(main_node)) {
 
 	if (isEmpty(config.route.rule_set))
 		config.route.rule_set = null;
-} else if (!isEmpty(default_outbound)) {
+} else if (routing_mode === 'custom' && !isEmpty(default_outbound)) {
 	config.route.default_domain_resolver = {
 		action: 'resolve',
 		server: get_resolver(default_outbound_dns)
@@ -1691,6 +1703,7 @@ if (!isEmpty(main_node)) {
 		push(config.route.rules, {
 			ip_version: strToInt(cfg.ip_version),
 			protocol: cfg.protocol,
+			client: cfg.client,
 			network: cfg.network,
 			domain: cfg.domain,
 			domain_suffix: cfg.domain_suffix,
@@ -1712,8 +1725,8 @@ if (!isEmpty(main_node)) {
 			rule_set_ip_cidr_match_source: strToBool(cfg.rule_set_ip_cidr_match_source),
 			invert: strToBool(cfg.invert),
 			action: cfg.action,
-			outbound: get_outbound(cfg.outbound, 'block-out',
-				sprintf('路由规则 %s 的出站', cfg.label || cfg['.name'])),
+			outbound: (cfg.action === 'route') ? get_outbound(cfg.outbound, 'block-out',
+				sprintf('路由规则 %s 的出站', cfg.label || cfg['.name'])) : null,
 			override_address: cfg.override_address,
 			override_port: strToInt(cfg.override_port),
 			udp_disable_domain_unmapping: strToBool(cfg.udp_disable_domain_unmapping),
@@ -1721,7 +1734,14 @@ if (!isEmpty(main_node)) {
 			udp_timeout: strToTime(cfg.udp_timeout),
 			tls_fragment: strToBool(cfg.tls_fragment),
 			tls_fragment_fallback_delay: strToTime(cfg.tls_fragment_fallback_delay),
-			tls_record_fragment: strToBool(cfg.tls_record_fragment)
+			tls_record_fragment: strToBool(cfg.tls_record_fragment),
+			server: (cfg.action === 'resolve') ? get_resolver(cfg.resolve_server) : null,
+			strategy: (cfg.action === 'resolve') ? cfg.resolve_strategy : null,
+			disable_cache: (cfg.action === 'resolve') ? strToBool(cfg.resolve_disable_cache) : null,
+			rewrite_ttl: (cfg.action === 'resolve') ? strToInt(cfg.resolve_rewrite_ttl) : null,
+			client_subnet: (cfg.action === 'resolve') ? cfg.resolve_client_subnet : null,
+			method: (cfg.action === 'reject') ? cfg.reject_method : null,
+			no_drop: (cfg.action === 'reject') ? strToBool(cfg.reject_no_drop) : null
 		});
 	});
 

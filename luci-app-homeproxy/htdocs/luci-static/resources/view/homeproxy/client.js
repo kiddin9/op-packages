@@ -385,11 +385,12 @@ return view.extend({
 		ss = o.subsection;
 		so = ss.option(form.ListValue, 'default_outbound', _('Default outbound'),
 			_('Outbound for traffic not matched by any routing rule below. Direct does not automatically proxy non-China traffic; add explicit rules for a bypass-mainland-China policy.'));
+		so.value('nil', _('Disable (the service)'));
 		so.value('direct-out', _('Direct'));
 		so.value('block-out', _('Block'));
 		for (let i in proxy_nodes)
 			so.value(i, proxy_nodes[i]);
-		so.default = 'direct-out';
+		so.default = 'nil';
 		so.rmempty = false;
 
 		so = ss.option(form.Value, 'dns_server', _('DNS server'),

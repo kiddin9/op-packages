@@ -3619,3 +3619,7 @@ msgstr ""
 #: htdocs/luci-static/resources/view/homeproxy/client.js
 msgid "a value between 1 and 30000"
 msgstr ""
+
+#: htdocs/luci-static/resources/view/homeproxy/node.js
+msgid "Built-in direct node cannot be removed."
+msgstr ""

@@ -91,7 +91,7 @@ function restoredServiceExpectations() {
 	const routing_mode = hpuci.get('homeproxy', 'config', 'routing_mode') || 'bypass_mainland_china',
 	      main_node = hpuci.get('homeproxy', 'config', 'main_node') || 'nil',
 	      default_outbound = hpuci.get('homeproxy', 'routing', 'default_outbound') || 'nil',
-	      simple_outbound = hpuci.get('homeproxy', 'simple', 'default_outbound') || 'direct-out',
+	      simple_outbound = hpuci.get('homeproxy', 'simple', 'default_outbound') || 'nil',
 	      server_enabled = hpuci.get('homeproxy', 'server', 'enabled') || '0';
 
 	let outbound_node;
@@ -100,7 +100,7 @@ function restoredServiceExpectations() {
 	else if (routing_mode === 'simple')
 		outbound_node = simple_outbound;
 	else
-		outbound_node = isEmpty(main_node) ? default_outbound : main_node;
+		outbound_node = main_node;
 
 	return {
 		client: !isEmpty(outbound_node),

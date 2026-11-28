@@ -17,7 +17,6 @@ const requiredCases = [
   'routing-cycle',
   'selector-cycle',
   'routing-rule-direct-node',
-  'gfwlist-default-outbound-fallback',
   'duplicate-label',
   'reserved-tag-label',
   'unsupported-certificate-pin',

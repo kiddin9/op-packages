@@ -9,7 +9,7 @@
 
 const DEFAULT_DASHBOARD_URL = 'https://metacubexd.pages.dev/#/overview';
 const DEFAULT_CONTROLLER = '127.0.0.1:9090';
-const DEFAULT_PROXY_LISTEN = '127.0.0.1:9091';
+const DEFAULT_PROXY_LISTEN = '0.0.0.0:9091';
 
 return baseclass.extend({
 	parseController(value) {
@@ -39,6 +39,8 @@ return baseclass.extend({
 			return DEFAULT_PROXY_LISTEN;
 
 		let hostname = controller.hostname.replace(/^\[(.*)\]$/, '$1');
+		if (['0.0.0.0', '::', '127.0.0.1', '::1', 'localhost'].includes(hostname))
+			return DEFAULT_PROXY_LISTEN;
 
 		return String.format('%s:9091', hostname.includes(':') ? '[' + hostname + ']' : hostname);
 	},
@@ -67,6 +69,14 @@ return baseclass.extend({
 		if (!enabled || !controller.hostname)
 			return null;
 
+		let hostname = controller.hostname.replace(/^\[(.*)\]$/, '$1');
+		if (['0.0.0.0', '::', '127.0.0.1', '::1', 'localhost'].includes(hostname) &&
+		    typeof window !== 'undefined' && window.location && window.location.hostname) {
+			hostname = window.location.hostname;
+		} else {
+			hostname = controller.hostname;
+		}
+
 		let dashboard = this.configuredUrl(uci, config),
 		    base = this.baseUrl(uci, config);
 
@@ -74,7 +84,7 @@ return baseclass.extend({
 			return dashboard;
 
 		let params = new URLSearchParams();
-		params.set('hostname', controller.hostname);
+		params.set('hostname', hostname);
 		if (controller.port)
 			params.set('port', controller.port);
 		params.set(controller.https ? 'https' : 'http', '1');
