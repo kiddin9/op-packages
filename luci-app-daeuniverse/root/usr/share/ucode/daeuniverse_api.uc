@@ -24,7 +24,7 @@ export function parse_host_port(addr) {
 		res.port = addr;
 	}
 	return res;
-}
+};
 
 export function strip_dae_comments(content) {
 	if (!content) return "";
@@ -68,7 +68,7 @@ export function strip_dae_comments(content) {
 		}
 	}
 	return join("\n", clean_lines);
-}
+};
 
 export function find_bracket_block(content, header_regex) {
 	if (!content) return { start: -1, end: -1 };
@@ -122,7 +122,7 @@ export function find_bracket_block(content, header_regex) {
 		}
 	}
 	return { start: start_idx, end: end_idx };
-}
+};
 
 export function extract_bracket_block(content, header_regex) {
 	let bounds = find_bracket_block(content, header_regex);
@@ -133,7 +133,7 @@ export function extract_bracket_block(content, header_regex) {
 		push(block_lines, lines[i]);
 	}
 	return join("\n", block_lines);
-}
+};
 
 export function remove_bracket_block(content, header_regex) {
 	let bounds = find_bracket_block(content, header_regex);
@@ -146,7 +146,7 @@ export function remove_bracket_block(content, header_regex) {
 		}
 	}
 	return join("\n", new_lines);
-}
+};
 
 function parse_bool(val, fallback) {
 	if (!val) return fallback;
@@ -241,7 +241,7 @@ export function parse_api_config(raw_content) {
 	res.port = hp.port;
 
 	return res;
-}
+};
 
 function is_valid_socket_addr(addr) {
 	if (!addr) return false;
@@ -268,7 +268,7 @@ export function validate_api_for_core(core, cfg) {
 		return { ok: false, code: "native_listen_not_numeric", message: "native_api.listen must be a numeric IP:port (for example 0.0.0.0:9527)." };
 	}
 	return { ok: true };
-}
+};
 
 export function strip_api_blocks(raw_content) {
 	let cleaned = raw_content || "";
@@ -281,7 +281,7 @@ export function strip_api_blocks(raw_content) {
 		if (cleaned == before) break;
 	}
 	return trim(cleaned);
-}
+};
 
 export function render_api_file(core, cfg, raw_existing) {
 	let indent = (core == "dae") ? "    " : "        ";
@@ -315,4 +315,4 @@ export function render_api_file(core, cfg, raw_existing) {
 		return header + block;
 	}
 	return base + "\n\n" + block;
-}
+};
