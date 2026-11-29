@@ -54,7 +54,6 @@ Building, signing and releasing: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Documentation
 
-- [Repository map](docs/MAP.md) - where things live
 - [Development](docs/DEVELOPMENT.md) - building, signing and releasing
 
 ## Support

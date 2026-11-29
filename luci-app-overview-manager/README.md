@@ -91,7 +91,6 @@ Building, signing and releasing: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Documentation
 
-- [Repository map](docs/MAP.md) - where things live
 - [Architecture](docs/ARCHITECTURE.md) - why the page is built this way
 - [Development](docs/DEVELOPMENT.md) - building, signing and releasing
 
