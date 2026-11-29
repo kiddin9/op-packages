@@ -1,0 +1,953 @@
+/* Wrt Commander - two-pane commander layout.
+ *
+ * Styling is expressed through the Proton2025 theme's CSS custom
+ * properties, each with a fallback: on that theme the app picks up its
+ * exact surfaces, accent, radii and shadows - including its light mode,
+ * which only reassigns the same variables - and on any other theme the
+ * fallbacks keep it neutral and readable. Nothing here hardcodes a
+ * palette, so the app never fights the theme it runs in.
+ */
+
+/* The tokens are declared on :root, not only on .fx-app, because a good
+   deal of this app renders *outside* its own subtree: LuCI modals
+   (properties, permissions, editor, search, settings, shortcuts) are
+   appended to <body>, and so is the context menu, which has to escape
+   the panels' overflow clipping. Scoped to .fx-app they resolved to
+   nothing out there - measured: keycaps with no border or background,
+   section rules 0px wide, muted hints rendering at full contrast.
+
+   .fx-app and .fx-ctx repeat the block so that a theme which scopes its
+   own --proton-* variables below :root is still picked up locally. Where
+   both apply the more specific one wins, which is the wanted order. */
+:root,
+.fx-app,
+.fx-ctx {
+	--fx-surface: var(--proton-bg-tertiary, rgba(128, 128, 128, .04));
+	--fx-surface-2: var(--proton-bg-secondary, rgba(128, 128, 128, .09));
+	--fx-hover: var(--proton-bg-hover, rgba(128, 128, 128, .15));
+	--fx-border: var(--proton-border, var(--border-color-medium, rgba(128, 128, 128, .35)));
+	--fx-border-soft: var(--proton-border-light, rgba(128, 128, 128, .14));
+	--fx-muted: var(--proton-muted, var(--text-color-low, #8b8b8b));
+	--fx-accent: var(--proton-accent, var(--primary-color-high, #2a7ab0));
+	--fx-accent-glow: var(--proton-accent-glow, rgba(42, 122, 176, .18));
+	--fx-danger: var(--proton-danger, var(--error-color-high, #c0392b));
+	--fx-warning: var(--proton-warning, #c9911a);
+	--fx-radius: var(--proton-radius, 12px);
+	--fx-radius-sm: var(--proton-radius-sm, 8px);
+	--fx-shadow: var(--proton-shadow-sm, 0 2px 8px rgba(0, 0, 0, .15));
+	--fx-transition: var(--proton-transition, all .2s ease);
+}
+
+.fx-app {
+	display: flex;
+	flex-direction: column;
+	gap: .6em;
+	/* Starting point only: fitLayout() in the view replaces this with a
+	   measured height, so the panels reach the bottom of the window on
+	   whatever theme is active instead of guessing at the height of its
+	   header and footer. */
+	height: calc(100vh - 14em);
+	min-height: 22em;
+}
+
+/* Give the file manager more room than a settings form needs.
+ *
+ * Only the max-width of the theme's own content container is relaxed,
+ * and only while this page is open. The container keeps its own width
+ * calculation, centring, padding and any sidebar offset, so the app is
+ * never repositioned - which is what went wrong when earlier versions
+ * moved the app itself with negative margins or measured geometry.
+ *
+ * The class is applied by widenContainer() in the view, which puts it
+ * on, checks the container still ends inside the window, and takes it
+ * straight off again if it does not. A theme that sizes this element in
+ * a way this rule does not anticipate therefore just keeps its own
+ * width instead of spilling off the screen.
+ */
+/* Desktop only. Below the mobile breakpoint the container should simply
+   use the screen, which stretchContainer() in the view handles by
+   measurement - leaving a max-width of our own in play there would just
+   be one more thing for it to fight. */
+@media (min-width: 901px) {
+
+#maincontent.fx-wide {
+	/* Track the window: the two panels take whatever width the display
+	   actually has. Never below the theme's own cap, so this can only
+	   ever add room, never take it away on a small screen, and
+	   widenContainer() drops the class again if a theme's own layout
+	   would push the result off the window edge. */
+	max-width: max(var(--proton-page-max-width, 990px), calc(100vw - 2em));
+}
+
+}
+
+/* ------------------------------------------------- header (one row) */
+
+.fx-topbar {
+	flex: 0 0 auto;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .3em;
+	padding: .45em .6em;
+	border: 1px solid var(--fx-border);
+	border-radius: var(--fx-radius);
+	background: var(--fx-surface);
+	box-shadow: var(--fx-shadow);
+}
+
+h2.fx-title {
+	margin: 0 .2em 0 0;
+	font-size: 1.15em;
+	line-height: 1.2;
+	white-space: nowrap;
+}
+
+.fx-sep {
+	align-self: stretch;
+	width: 1px;
+	margin: .1em .35em;
+	background: var(--fx-border);
+}
+
+/* icon action button: glyph plus the F-key that triggers it, with the
+   spelled-out name in the tooltip */
+.fx-act {
+	display: inline-flex;
+	align-items: center;
+	gap: .3em;
+	padding: .3em .55em;
+	border-radius: var(--fx-radius-sm);
+	line-height: 1;
+	transition: var(--fx-transition);
+}
+
+.fx-act-ico {
+	/* the glyph is the label here - the wording only exists in the
+	   tooltip - so it is sized to be read at a glance rather than to
+	   match the text next to it. The fixed square keeps every button
+	   the same width: emoji advance widths differ by a few percent
+	   between faces, which read as a wobbly row otherwise. */
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1em;
+	height: 1em;
+	font-size: 1.35em;
+	line-height: 1;
+}
+
+/* the drawn upload/download pair: sized to sit level with the emoji
+   glyphs next to it, stroked in the button's own colour so it follows
+   light and dark without a second palette */
+.fx-act-svg {
+	display: block;
+	/* 1em of .fx-act-ico, which is already 1.35em - sizing it in em again
+	   here would compound the two and leave these two buttons taller than
+	   the rest of the row */
+	width: 1em;
+	height: 1em;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: .85;
+}
+
+.fx-act-svg-arrow {
+	stroke: var(--fx-accent);
+	stroke-width: 2.4;
+}
+
+.fx-act:hover .fx-act-svg { opacity: 1; }
+
+.fx-act-key {
+	font-family: monospace;
+	font-size: .72em;
+	font-weight: bold;
+	opacity: .65;
+}
+
+.fx-act-danger:hover { border-color: var(--fx-danger); }
+
+.fx-fn-spacer { flex: 1 1 auto; }
+
+.fx-fn-count {
+	font-size: .82em;
+	font-weight: bold;
+	color: var(--fx-warning);
+	padding: 0 .5em;
+	white-space: nowrap;
+}
+
+/* ---------------------------------------------------------- panels */
+
+.fx-panes {
+	display: flex;
+	flex: 1 1 auto;
+	gap: .6em;
+	min-height: 0;
+}
+
+.fx-pane {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 50%;
+	min-width: 0;
+	min-height: 0;
+	border: 1px solid var(--fx-border);
+	border-radius: var(--fx-radius);
+	overflow: hidden;
+	background: var(--fx-surface);
+	box-shadow: var(--fx-shadow);
+	transition: var(--fx-transition);
+}
+
+.fx-pane-active {
+	border-color: var(--fx-accent);
+	box-shadow: 0 0 0 1px var(--fx-accent) inset, var(--fx-shadow);
+}
+
+/* panel header: up / path / refresh, then breadcrumbs */
+
+.fx-pane-head {
+	flex: 0 0 auto;
+	padding: .5em .55em;
+	border-bottom: 1px solid var(--fx-border-soft);
+	background: var(--fx-surface-2);
+}
+
+.fx-head-row {
+	display: flex;
+	gap: .35em;
+	align-items: center;
+}
+
+.fx-icon-btn {
+	flex: 0 0 auto;
+	padding: .2em .6em;
+	line-height: 1.4;
+	border-radius: var(--fx-radius-sm);
+}
+
+.fx-path-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-family: monospace;
+	font-size: .85em;
+	padding: .25em .5em;
+	border-radius: var(--fx-radius-sm);
+}
+
+.fx-crumbs {
+	display: flex;
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	align-items: center;
+	gap: .15em;
+	margin-top: .35em;
+	font-size: .8em;
+	white-space: nowrap;
+	scrollbar-width: thin;
+}
+
+.fx-crumb {
+	cursor: pointer;
+	padding: .05em .35em;
+	border-radius: var(--fx-radius-sm);
+	color: var(--fx-muted);
+	transition: var(--fx-transition);
+}
+
+.fx-crumb:hover {
+	background: var(--fx-hover);
+	color: inherit;
+}
+
+.fx-crumb-last {
+	font-weight: bold;
+	color: inherit;
+}
+
+.fx-crumb-sep {
+	color: var(--fx-muted);
+	opacity: .6;
+}
+
+/* panel body: the file list */
+
+.fx-pane-body {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	overflow-x: hidden;
+	min-height: 0;
+	font-size: .87em;
+}
+
+.fx-row {
+	display: flex;
+	align-items: center;
+	gap: .3em;
+	padding: .18em .55em;
+	border-bottom: 1px solid var(--fx-border-soft);
+	white-space: nowrap;
+}
+
+.fx-header {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	font-weight: 600;
+	font-size: .92em;
+	color: var(--fx-muted);
+	/* opaque-ish so list rows never show through while scrolling */
+	background: var(--proton-bg-secondary, var(--background-color-medium, #e9e9e9));
+	backdrop-filter: blur(6px);
+	border-bottom: 1px solid var(--fx-border);
+}
+
+.fx-th {
+	cursor: pointer;
+	user-select: none;
+	/* colour only, deliberately not the shared "all" transition: these
+	   cells carry the resizable columns' flex-basis, and animating that
+	   makes the header lag a fifth of a second behind the drag while the
+	   rows below it move immediately */
+	transition: color .2s ease;
+}
+
+.fx-th:hover { color: inherit; }
+
+.fx-cell {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.fx-c-mark { flex: 0 0 1.2em; text-align: center; }
+.fx-c-name { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: .35em; }
+
+/* The three data columns are centred in their own column, header and
+   values alike, so each reads as a labelled block rather than as text
+   crowded against the next column.
+
+   Their widths come from variables on .fx-app rather than from fixed
+   values here, so the drag handles in the header can change them - and
+   so both panes stay in step, since both read the same variables. The
+   defaults are the em values these columns were measured to need; note
+   that 10.5em for the timestamp is not a typo for 8.5em, because em here
+   resolves against the cell's own computed size, which is already scaled
+   twice (.fx-pane-body .87em, then .92em below). */
+.fx-c-size,
+.fx-c-time,
+.fx-c-perm {
+	text-align: center;
+	font-family: monospace;
+	font-size: .92em;
+}
+
+/* 7em, not the 5.5em this column needed when it only ever held a file
+   size or the word for "folder": a calculated directory total can reach
+   ">1023.9 KiB", measured at ~75px against the 61.6px 5.5em was giving,
+   which ellipsised the number itself. */
+.fx-c-size { flex: 0 0 var(--fx-w-size, 7em); }
+.fx-c-time { flex: 0 0 var(--fx-w-time, 10.5em); color: var(--fx-muted); }
+.fx-c-perm { flex: 0 0 var(--fx-w-perm, 6.5em); color: var(--fx-muted); }
+
+/* ------------------------------------------- column resize handles */
+
+/* The handle sits on the left edge of the column it resizes and is only
+   in the header row. It is wider than the line it draws so it can be
+   grabbed without pixel-hunting, and it reaches the full height of the
+   header row. */
+.fx-th { position: relative; }
+
+.fx-resizer {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -.45em;
+	width: .9em;
+	cursor: col-resize;
+	touch-action: none;
+	/* the visible line is a centred child of the hit area */
+	display: flex;
+	justify-content: center;
+}
+
+.fx-resizer::before {
+	content: '';
+	width: 1px;
+	background: var(--fx-border);
+	transition: var(--fx-transition);
+}
+
+.fx-resizer:hover::before,
+.fx-resizing .fx-resizer::before {
+	width: 2px;
+	background: var(--fx-accent);
+}
+
+/* while dragging, keep the whole app in the resize cursor and stop text
+   selection from following the pointer */
+.fx-resizing,
+.fx-resizing * {
+	cursor: col-resize !important;
+	user-select: none;
+}
+
+/* a size cell waiting on its walk, and one whose walk failed */
+.fx-size-busy {
+	color: var(--fx-accent);
+	opacity: .8;
+}
+
+.fx-size-failed { color: var(--fx-danger); }
+
+.fx-ico { flex: 0 0 auto; }
+.fx-nm { overflow: hidden; text-overflow: ellipsis; }
+
+.fx-item, .fx-updir {
+	cursor: pointer;
+	transition: background .12s ease;
+}
+
+.fx-item:hover, .fx-updir:hover {
+	background: var(--fx-hover);
+}
+
+.fx-updir {
+	font-weight: bold;
+	color: var(--fx-muted);
+}
+
+/* selection (explicit, commander-style) vs cursor (current row) */
+
+.fx-selected {
+	/* plain value first: without it, a browser that lacks color-mix()
+	   would leave marked rows with no highlight at all */
+	background: rgba(201, 145, 26, .18);
+	background: color-mix(in srgb, var(--fx-warning) 18%, transparent);
+}
+
+.fx-selected .fx-nm {
+	font-weight: bold;
+	color: var(--fx-warning);
+}
+
+.fx-cursor {
+	outline: 2px solid var(--fx-accent);
+	outline-offset: -2px;
+	border-radius: var(--fx-radius-sm);
+}
+
+.fx-pane-active .fx-cursor {
+	background: var(--fx-accent-glow);
+}
+
+.fx-mark {
+	cursor: pointer;
+	opacity: .5;
+	font-family: monospace;
+	transition: var(--fx-transition);
+}
+
+.fx-mark:hover { opacity: 1; }
+.fx-mark-on { opacity: 1; color: var(--fx-warning); }
+
+.fx-hidden-item { opacity: .6; }
+.fx-broken .fx-nm { text-decoration: line-through; opacity: .7; }
+
+.fx-empty, .fx-loading {
+	padding: 1.4em;
+	text-align: center;
+	color: var(--fx-muted);
+}
+
+/* panel footer: counts + free space */
+
+.fx-pane-foot {
+	flex: 0 0 auto;
+	display: flex;
+	justify-content: space-between;
+	gap: .5em;
+	padding: .35em .6em;
+	border-top: 1px solid var(--fx-border-soft);
+	background: var(--fx-surface-2);
+	font-size: .78em;
+	color: var(--fx-muted);
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.fx-foot-sel { font-weight: bold; color: var(--fx-warning); }
+.fx-foot-disk { font-family: monospace; }
+
+/* mobile panel switcher: hidden on desktop, both panels visible there */
+
+.fx-pane-switch { display: none; gap: .4em; }
+.fx-switch-btn { flex: 1 1 50%; border-radius: var(--fx-radius-sm); }
+.fx-switch-active { font-weight: bold; border-color: var(--fx-accent); }
+
+/* --------------------------------------------------------- dialogs */
+
+.fx-full { width: 100%; box-sizing: border-box; }
+.fx-num { width: 7em; }
+
+.fx-modal-actions { margin-top: 1em; }
+
+.fx-form-error {
+	color: var(--fx-danger);
+	min-height: 1.2em;
+	font-size: .9em;
+}
+
+.fx-warn { color: var(--fx-danger); }
+
+.fx-warn-strong {
+	font-weight: bold;
+	padding: .6em .8em;
+	border: 1px solid var(--fx-danger);
+	border-radius: var(--fx-radius-sm);
+}
+
+.fx-del-list {
+	max-height: 12em;
+	overflow: auto;
+	margin: .6em 0;
+	padding: .5em .7em;
+	background: var(--fx-surface-2);
+	border-radius: var(--fx-radius-sm);
+	font-family: monospace;
+	font-size: .82em;
+	word-break: break-all;
+}
+
+.fx-dest-row {
+	display: flex;
+	gap: .4em;
+	align-items: center;
+	margin-top: .6em;
+}
+
+.fx-dest-row input { flex: 1 1 auto; min-width: 0; font-family: monospace; }
+
+.fx-picker-input {
+	width: 100%;
+	box-sizing: border-box;
+	margin-bottom: .5em;
+	font-family: monospace;
+}
+
+.fx-picker-list {
+	max-height: 40vh;
+	overflow-y: auto;
+	border: 1px solid var(--fx-border);
+	border-radius: var(--fx-radius-sm);
+}
+
+.fx-picker-item {
+	padding: .5em .75em;
+	cursor: pointer;
+	border-bottom: 1px solid var(--fx-border-soft);
+	transition: var(--fx-transition);
+}
+
+.fx-picker-item:hover { background: var(--fx-hover); }
+
+.fx-picker-empty {
+	padding: 1em;
+	color: var(--fx-muted);
+	text-align: center;
+}
+
+.fx-props { width: 100%; }
+.fx-prop-k { font-weight: bold; width: 38%; }
+.fx-prop-v { font-family: monospace; word-break: break-all; }
+
+.fx-mode-preview {
+	margin: .7em 0;
+	padding: .5em .7em;
+	background: var(--fx-surface-2);
+	border-radius: var(--fx-radius-sm);
+	font-family: monospace;
+	font-size: 1.05em;
+	letter-spacing: .05em;
+}
+
+.fx-owner-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .4em;
+	margin-top: .6em;
+}
+
+.fx-check-row {
+	display: flex;
+	align-items: center;
+	gap: .5em;
+	padding: .4em 0;
+	cursor: pointer;
+}
+
+.fx-editor-nowrap {
+	/* the textarea's wrap="off" stops the wrapping; this makes the
+	   overflow scrollable instead of clipped */
+	white-space: pre;
+	overflow-x: auto;
+}
+
+.fx-help {
+	margin-top: 1em;
+	font-size: .88em;
+	color: var(--fx-muted);
+}
+
+/* ------------------------------------------------ settings dialog */
+
+.fx-settings {
+	display: flex;
+	flex-direction: column;
+	gap: 1.4em;
+}
+
+.fx-set-group-title {
+	margin-bottom: .5em;
+	padding-bottom: .35em;
+	border-bottom: 1px solid var(--fx-border-soft);
+	font-size: .82em;
+	font-weight: 600;
+	letter-spacing: .04em;
+	text-transform: uppercase;
+	color: var(--fx-muted);
+}
+
+/* each option is one row: control on the left, name above its one-line
+   explanation on the right, so the dialog can be read down the labels
+   without the hints getting in the way */
+.fx-set-row {
+	display: flex;
+	align-items: flex-start;
+	gap: .7em;
+	padding: .5em 0;
+	cursor: pointer;
+}
+
+/* The full margin, not just the top: kucat centres every bare input
+   with `margin: .2em auto`, which leaves an auto left margin that
+   pushes the control to the middle of the row. */
+.fx-set-row input[type="checkbox"] {
+	flex: 0 0 auto;
+	margin: .15em 0 0;
+}
+
+/* Themes that centre a modal's content (kucat shrinks and centres
+   label controls, for one) must not drag these rows with them: keep
+   each row a full-width, left-justified flex row regardless of what
+   display or justification the theme imposes on modal children. */
+.modal .fx-set-row {
+	display: flex;
+	justify-content: flex-start;
+	width: 100%;
+	box-sizing: border-box;
+	margin-left: 0;
+	margin-right: 0;
+}
+
+.fx-set-text {
+	display: flex;
+	flex-direction: column;
+	gap: .15em;
+	min-width: 0;
+}
+
+.fx-set-hint {
+	font-size: .84em;
+	color: var(--fx-muted);
+}
+
+/* the one row whose control is a button rather than a checkbox */
+.fx-set-row-action {
+	align-items: center;
+	cursor: default;
+}
+
+.fx-set-row-action .fx-set-text { flex: 1 1 auto; }
+
+/* --------------------------------------------- keyboard shortcuts */
+
+/* Two columns only as wide as their content, centred in the dialog, with
+   the keys ending and the descriptions starting at the same gutter. */
+.fx-keys {
+	display: grid;
+	grid-template-columns: auto auto;
+	align-items: baseline;
+	gap: .45em 1.4em;
+	width: max-content;
+	max-width: 100%;
+	margin: .3em auto 0;
+}
+
+.fx-keys-k {
+	justify-self: end;
+	white-space: nowrap;
+}
+
+.fx-keys-v { justify-self: start; }
+
+.fx-keys-group {
+	grid-column: 1 / -1;
+	margin-top: .9em;
+	padding-bottom: .3em;
+	border-bottom: 1px solid var(--fx-border-soft);
+	font-size: .82em;
+	font-weight: 600;
+	letter-spacing: .04em;
+	text-transform: uppercase;
+	color: var(--fx-muted);
+}
+
+.fx-keys-group:first-child { margin-top: 0; }
+
+.fx-help-centred { text-align: center; }
+
+.fx-keys kbd {
+	display: inline-block;
+	min-width: 1.6em;
+	margin-right: .25em;
+	padding: .12em .45em;
+	border: 1px solid var(--fx-border);
+	border-bottom-width: 2px;
+	border-radius: var(--fx-radius-sm);
+	background: var(--fx-surface-2);
+	font-family: monospace;
+	font-size: .85em;
+	text-align: center;
+}
+
+/* preview / editor */
+
+.fx-pre {
+	max-height: 60vh;
+	overflow: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+	background: var(--fx-surface-2);
+	padding: .9em;
+	border-radius: var(--fx-radius-sm);
+	font-family: monospace;
+	font-size: .85em;
+	text-align: left;
+}
+
+.fx-img-wrap { text-align: center; }
+.fx-img-wrap img { max-width: 100%; max-height: 60vh; border-radius: var(--fx-radius-sm); }
+
+textarea.fx-editor {
+	width: 100%;
+	height: 58vh;
+	box-sizing: border-box;
+	padding: .7em;
+	border-radius: var(--fx-radius-sm);
+	font-family: monospace;
+	font-size: .88em;
+	white-space: pre;
+	overflow-wrap: normal;
+	overflow-x: auto;
+}
+
+.fx-editor-hint { font-size: .8em; color: var(--fx-muted); margin-top: .35em; }
+
+/* upload progress */
+
+.fx-up-dest, .fx-up-overall {
+	font-size: .85em;
+	color: var(--fx-muted);
+	margin-bottom: .2em;
+}
+
+.fx-up-name {
+	font-family: monospace;
+	font-size: .85em;
+	word-break: break-all;
+	margin: .25em 0;
+}
+
+.fx-bar {
+	width: 100%;
+	height: 1em;
+	background: var(--fx-surface-2);
+	border-radius: var(--fx-radius-sm);
+	overflow: hidden;
+}
+
+.fx-bar-fill {
+	height: 100%;
+	width: 0;
+	background: var(--fx-accent);
+	transition: width .15s ease;
+}
+
+/* search dialog */
+
+.fx-search-results {
+	max-height: 45vh;
+	overflow-y: auto;
+	margin-top: .7em;
+	border: 1px solid var(--fx-border);
+	border-radius: var(--fx-radius-sm);
+}
+
+.fx-search-row {
+	display: flex;
+	align-items: baseline;
+	gap: .45em;
+	padding: .4em .7em;
+	cursor: pointer;
+	border-bottom: 1px solid var(--fx-border-soft);
+	transition: var(--fx-transition);
+}
+
+.fx-search-row:hover { background: var(--fx-hover); }
+.fx-search-name { font-weight: bold; }
+
+.fx-search-path {
+	font-family: monospace;
+	font-size: .8em;
+	color: var(--fx-muted);
+	margin-left: auto;
+	word-break: break-all;
+}
+
+/* context menu */
+
+.fx-ctx {
+	position: fixed;
+	z-index: 1000;
+	min-width: 13em;
+	padding: .35em 0;
+	background: var(--proton-bg-solid, var(--background-color-medium, #fff));
+	border: 1px solid var(--fx-border);
+	border-radius: var(--fx-radius);
+	box-shadow: var(--proton-shadow-lg, 0 8px 32px rgba(0, 0, 0, .3));
+}
+
+.fx-ctx-item {
+	display: flex;
+	align-items: center;
+	gap: 2em;
+	padding: .5em 1em;
+	cursor: pointer;
+	white-space: nowrap;
+	transition: var(--fx-transition);
+}
+
+.fx-ctx-item:hover { background: var(--fx-hover); }
+
+.fx-ctx-label { flex: 1 1 auto; }
+
+/* the same key that triggers the action from the header, so the menu
+   doubles as a reminder of the shortcut */
+.fx-ctx-key {
+	flex: 0 0 auto;
+	font-family: monospace;
+	font-size: .8em;
+	opacity: .55;
+}
+
+.fx-ctx-danger { color: var(--fx-danger); }
+.fx-ctx-danger:hover { background: var(--fx-danger); color: #fff; }
+.fx-ctx-danger:hover .fx-ctx-key { opacity: .8; }
+
+.fx-ctx-sep {
+	height: 1px;
+	margin: .35em .6em;
+	background: var(--fx-border);
+}
+
+/* wide modal for preview / editor / search */
+
+.fx-modal-wide { max-width: 90vw !important; width: 60em !important; }
+
+/* ------------------------------------------------------- responsive */
+
+/* Below this width two panels stop being readable, so show one at a
+   time with a switcher - the panel model itself is unchanged, so
+   copy/move still target "the other panel". */
+@media (max-width: 900px) {
+	.fx-app { height: auto; }
+
+	.fx-pane-switch { display: flex; }
+
+	.fx-panes { flex-direction: column; }
+
+	.fx-pane { display: none; min-height: 60vh; }
+	.fx-pane-shown { display: flex; }
+
+	/* Give the manager the gutter back. The theme keeps 16px either side
+	   for a settings form, which is 32px of a 360px screen - nearly a
+	   tenth of it - and a file list wants that width more than it wants
+	   the margin. Still inside .fx-wide, so the same guard that can take
+	   the class off takes this with it. */
+	#maincontent.fx-wide { padding-left: 6px; padding-right: 6px; }
+
+	/* Two full-width rows of icons rather than however many the buttons
+	   happened to wrap into - measured at 5+6+2 on a 412px screen and
+	   4+5+4 on a 360px one, which is what made the header look ragged.
+	   Seven equal columns divide the 13 buttons into 7 and 6 exactly. */
+	.fx-topbar {
+		display: grid;
+		grid-template-columns: repeat(7, minmax(0, 1fr));
+	}
+
+	/* order, not source position: the count sits between Search and the
+	   two page-level buttons, and left there it would break the icon
+	   flow into a third row whenever something is selected */
+	h2.fx-title {
+		order: -1;
+		grid-column: 1 / -1;
+		margin-bottom: .1em;
+	}
+
+	.fx-fn-count {
+		order: 99;
+		grid-column: 1 / -1;
+		text-align: center;
+		padding: .2em 0 0;
+	}
+
+	.fx-sep { display: none; }
+
+	/* a phone has no F-keys, so the label is dead weight - dropping it
+	   is what lets seven icons share a 360px row */
+	.fx-act-key { display: none; }
+
+	.fx-c-perm { display: none; }
+	/* only shrink the type here - narrowing the basis as well would cut
+	   the timestamp off, and a single-panel layout has room for it */
+	.fx-c-time { font-size: .85em; }
+
+	.fx-act {
+		justify-content: center;
+		padding: .45em .2em;
+		min-width: 0;
+	}
+
+	.fx-fn-spacer { display: none; }
+
+	.fx-modal-wide { width: auto !important; }
+
+	textarea.fx-editor { height: 45vh; }
+}
+
+@media (max-width: 520px) {
+	.fx-c-time { display: none; }
+	/* wide enough for a translated ">1023.9 КиБ", the longest a
+	   calculated folder total can get */
+	.fx-c-size { flex-basis: 6.8em; }
+	.fx-search-path { display: none; }
+	/* the shortcut grid is content-width, so on a narrow screen it only
+	   needs a smaller gutter, not a different layout */
+	.fx-keys { gap: .4em .8em; }
+}

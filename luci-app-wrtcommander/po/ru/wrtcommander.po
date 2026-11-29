@@ -1,0 +1,1314 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-wrtcommander\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-10-15 00:00+0800\n"
+"PO-Revision-Date: 2026-10-15 00:00+0800\n"
+"Last-Translator: p0sixxx\n"
+"Language-Team: \n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Wrt Commander"
+msgstr "Wrt Commander"
+
+msgctxt "wrtcommander"
+msgid "\"%s\" already exists at the destination."
+msgstr "«%s» уже существует в папке назначения."
+
+msgctxt "wrtcommander"
+msgid "%d B"
+msgstr "%d Б"
+
+msgctxt "wrtcommander"
+msgid "%s (%s)"
+msgstr ""
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "broken"
+msgctxt "wrtcommander"
+msgid "%s (broken)"
+msgstr "битая"
+
+msgctxt "wrtcommander"
+msgid "%s GiB"
+msgstr "%s ГиБ"
+
+msgctxt "wrtcommander"
+msgid "%s KiB"
+msgstr "%s КиБ"
+
+msgctxt "wrtcommander"
+msgid "%s MiB"
+msgstr "%s МиБ"
+
+msgctxt "wrtcommander"
+msgid "%s free of %s"
+msgstr "свободно %s из %s"
+
+msgctxt "wrtcommander"
+msgid "Accessed"
+msgstr "Последний доступ"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "File already exists"
+msgctxt "wrtcommander"
+msgid "Already exists"
+msgstr "Файл уже существует"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "\"%s\" already exists at the destination."
+msgctxt "wrtcommander"
+msgid "Already exists in destination"
+msgstr "«%s» уже существует в папке назначения."
+
+msgctxt "wrtcommander"
+msgid "Appearance"
+msgstr "Внешний вид"
+
+msgctxt "wrtcommander"
+msgid "Applies the next time a file is opened for editing."
+msgstr "Применится при следующем открытии файла на правку."
+
+msgctxt "wrtcommander"
+msgid "Apply"
+msgstr "Применить"
+
+msgctxt "wrtcommander"
+msgid "Apply to the rest"
+msgstr "Применить к остальным"
+
+msgctxt "wrtcommander"
+msgid "Archive"
+msgstr "Архив"
+
+msgctxt "wrtcommander"
+msgid "At least %s: the folder is too large to measure in full."
+msgstr "Не менее %s: папка слишком велика, чтобы измерить её целиком."
+
+msgctxt "wrtcommander"
+msgid "Bad file descriptor"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Behaviour"
+msgstr "Поведение"
+
+msgctxt "wrtcommander"
+msgid "Binary"
+msgstr "Двоичный"
+
+msgctxt "wrtcommander"
+msgid "Broken symlink: %s"
+msgstr "Битая ссылка: %s"
+
+msgctxt "wrtcommander"
+msgid "Browse…"
+msgstr "Обзор…"
+
+msgctxt "wrtcommander"
+msgid "Calculate folder size"
+msgstr "Посчитать размер папки"
+
+msgctxt "wrtcommander"
+msgid "Calculate size"
+msgstr "Посчитать размер"
+
+msgctxt "wrtcommander"
+msgid "Calculating…"
+msgstr "Идёт подсчёт…"
+
+msgctxt "wrtcommander"
+msgid "Cancel"
+msgstr "Отмена"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot change permissions"
+msgctxt "wrtcommander"
+msgid "Cannot change owner"
+msgstr "Не удалось изменить права"
+
+msgctxt "wrtcommander"
+msgid "Cannot change permissions"
+msgstr "Не удалось изменить права"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open directory"
+msgctxt "wrtcommander"
+msgid "Cannot copy a directory into itself"
+msgstr "Не удалось открыть каталог"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open file"
+msgctxt "wrtcommander"
+msgid "Cannot copy special file"
+msgstr "Не удалось открыть файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot create file"
+msgctxt "wrtcommander"
+msgid "Cannot create destination file"
+msgstr "Не удалось создать файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open directory"
+msgctxt "wrtcommander"
+msgid "Cannot create directory"
+msgstr "Не удалось открыть каталог"
+
+msgctxt "wrtcommander"
+msgid "Cannot create file"
+msgstr "Не удалось создать файл"
+
+msgctxt "wrtcommander"
+msgid "Cannot create folder"
+msgstr "Не удалось создать папку"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot create file"
+msgctxt "wrtcommander"
+msgid "Cannot create symlink"
+msgstr "Не удалось создать файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot create file"
+msgctxt "wrtcommander"
+msgid "Cannot create temporary file"
+msgstr "Не удалось создать файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open directory"
+msgctxt "wrtcommander"
+msgid "Cannot download a directory"
+msgstr "Не удалось открыть каталог"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open directory"
+msgctxt "wrtcommander"
+msgid "Cannot move a directory into itself"
+msgstr "Не удалось открыть каталог"
+
+msgctxt "wrtcommander"
+msgid "Cannot open directory"
+msgstr "Не удалось открыть каталог"
+
+msgctxt "wrtcommander"
+msgid "Cannot open file"
+msgstr "Не удалось открыть файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open directory"
+msgctxt "wrtcommander"
+msgid "Cannot open source directory"
+msgstr "Не удалось открыть каталог"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open file"
+msgctxt "wrtcommander"
+msgid "Cannot open source file"
+msgstr "Не удалось открыть файл"
+
+msgctxt "wrtcommander"
+msgid "Cannot read permissions"
+msgstr "Не удалось прочитать права"
+
+msgctxt "wrtcommander"
+msgid "Cannot read properties"
+msgstr "Не удалось прочитать свойства"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot read permissions"
+msgctxt "wrtcommander"
+msgid "Cannot read symlink"
+msgstr "Не удалось прочитать права"
+
+msgctxt "wrtcommander"
+msgid "Cannot read the archive."
+msgstr "Не удалось прочитать архив."
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open directory"
+msgctxt "wrtcommander"
+msgid "Cannot remove directory"
+msgstr "Не удалось открыть каталог"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot create file"
+msgctxt "wrtcommander"
+msgid "Cannot remove file"
+msgstr "Не удалось создать файл"
+
+msgctxt "wrtcommander"
+msgid "Cannot rename"
+msgstr "Не удалось переименовать"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot rename"
+msgctxt "wrtcommander"
+msgid "Cannot run df"
+msgstr "Не удалось переименовать"
+
+msgctxt "wrtcommander"
+msgid "Cannot save file"
+msgstr "Не удалось сохранить файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot save file"
+msgctxt "wrtcommander"
+msgid "Cannot stat"
+msgstr "Не удалось сохранить файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot save file"
+msgctxt "wrtcommander"
+msgid "Cannot stat file"
+msgstr "Не удалось сохранить файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot save file"
+msgctxt "wrtcommander"
+msgid "Cannot stat path"
+msgstr "Не удалось сохранить файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot save file"
+msgctxt "wrtcommander"
+msgid "Cannot stat source"
+msgstr "Не удалось сохранить файл"
+
+msgctxt "wrtcommander"
+msgid "Cannot unpack \"%s\"."
+msgstr "Не удалось распаковать «%s»."
+
+msgctxt "wrtcommander"
+msgid "Changed"
+msgstr "Изменение метаданных"
+
+msgctxt "wrtcommander"
+msgid "Clear selection"
+msgstr "Снять отметки"
+
+msgctxt "wrtcommander"
+msgid "Click"
+msgstr "Щелчок"
+
+msgctxt "wrtcommander"
+msgid "Close"
+msgstr "Закрыть"
+
+msgctxt "wrtcommander"
+msgid "Column widths"
+msgstr "Ширина столбцов"
+
+msgctxt "wrtcommander"
+msgid "Confirm delete"
+msgstr "Подтверждение удаления"
+
+msgctxt "wrtcommander"
+msgid "Content exceeds the editor size limit (%d bytes)"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Copied"
+msgstr "Скопировано"
+
+msgctxt "wrtcommander"
+msgid "Copied but failed to remove source"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Copy"
+msgstr "Копировать"
+
+msgctxt "wrtcommander"
+msgid "Copy \"%s\" to:"
+msgstr "Копировать «%s» в:"
+
+msgctxt "wrtcommander"
+msgid "Create"
+msgstr "Создать"
+
+msgctxt "wrtcommander"
+msgid "Creating folders: %d of %d"
+msgstr "Создание папок: %d из %d"
+
+msgctxt "wrtcommander"
+msgid "Ctrl+Space calculates the size of this folder"
+msgstr "Ctrl+Space — посчитать размер этой папки"
+
+msgctxt "wrtcommander"
+msgid "Delete"
+msgstr "Удалить"
+
+msgctxt "wrtcommander"
+msgid "Delete \"%s\"?"
+msgstr "Удалить «%s»?"
+
+msgctxt "wrtcommander"
+msgid "Delete failed"
+msgstr "Не удалось удалить"
+
+msgctxt "wrtcommander"
+msgid "Delete folder \"%s\" and all of its contents?"
+msgstr "Удалить папку «%s» вместе со всем содержимым?"
+
+msgctxt "wrtcommander"
+msgid "Deleted"
+msgstr "Удалено"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open directory"
+msgctxt "wrtcommander"
+msgid "Destination is not a directory"
+msgstr "Не удалось открыть каталог"
+
+msgctxt "wrtcommander"
+msgid "Destination: %s"
+msgstr "Куда: %s"
+
+msgctxt "wrtcommander"
+msgid "Device"
+msgstr "Устройство"
+
+msgctxt "wrtcommander"
+msgid "Device or resource busy"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Directory"
+msgstr "Каталог"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "This directory is empty"
+msgctxt "wrtcommander"
+msgid "Directory not empty"
+msgstr "Каталог пуст"
+
+msgctxt "wrtcommander"
+msgid "Discard"
+msgstr "Не сохранять"
+
+msgctxt "wrtcommander"
+msgid "Download"
+msgstr "Скачать"
+
+msgctxt "wrtcommander"
+msgid "Drag the edge of a column header to change it."
+msgstr "Потяните за край заголовка столбца, чтобы изменить её."
+
+msgctxt "wrtcommander"
+msgid "Drag to resize, double-click to reset"
+msgstr "Потяните, чтобы изменить ширину; двойной клик — сброс"
+
+msgctxt "wrtcommander"
+msgid "Edit"
+msgstr "Правка"
+
+msgctxt "wrtcommander"
+msgid "Editor"
+msgstr "Редактор"
+
+msgctxt "wrtcommander"
+msgid "Empty query"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Execute"
+msgstr "Выполнение"
+
+msgctxt "wrtcommander"
+msgid "FIFO"
+msgstr "Канал FIFO"
+
+msgctxt "wrtcommander"
+msgid "Failed to resolve parent path"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Failed to resolve path"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File %d of %d"
+msgstr "Файл %d из %d"
+
+msgctxt "wrtcommander"
+msgid "File actions"
+msgstr "Действия с файлами"
+
+msgctxt "wrtcommander"
+msgid "File already exists"
+msgstr "Файл уже существует"
+
+msgctxt "wrtcommander"
+msgid "File changed on disk"
+msgstr "Файл изменился на диске"
+
+msgctxt "wrtcommander"
+msgid "File created"
+msgstr "Файл создан"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "File already exists"
+msgctxt "wrtcommander"
+msgid "File exists"
+msgstr "Файл уже существует"
+
+msgctxt "wrtcommander"
+msgid "File has been modified externally"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File is too large for %s (%d bytes, limit %d bytes)"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Files and folders whose name starts with a dot."
+msgstr "Файлы и папки, имя которых начинается с точки."
+
+msgctxt "wrtcommander"
+msgid "Files: %d, folders: %d"
+msgstr "Файлов: %d, папок: %d"
+
+msgctxt "wrtcommander"
+msgid "Filesystem"
+msgstr "Файловая система"
+
+msgctxt "wrtcommander"
+msgid "First part"
+msgstr "Начало файла"
+
+msgctxt "wrtcommander"
+msgid "Folder created"
+msgstr "Папка создана"
+
+msgctxt "wrtcommander"
+msgid "Folders first"
+msgstr "Папки в начале"
+
+msgctxt "wrtcommander"
+msgid "Go up one level"
+msgstr "На уровень выше"
+
+msgctxt "wrtcommander"
+msgid "Group"
+msgstr "Группа"
+
+msgctxt "wrtcommander"
+msgid "Group ID"
+msgstr "ID группы"
+
+msgctxt "wrtcommander"
+msgid "Image"
+msgstr "Изображение"
+
+msgctxt "wrtcommander"
+msgid "Input/output error"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid cross-device link"
+msgstr ""
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Invalid name"
+msgctxt "wrtcommander"
+msgid "Invalid data encoding"
+msgstr "Недопустимое имя"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Select destination"
+msgctxt "wrtcommander"
+msgid "Invalid destination"
+msgstr "Выбор папки назначения"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Invalid name"
+msgctxt "wrtcommander"
+msgid "Invalid filename"
+msgstr "Недопустимое имя"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Invalid name"
+msgctxt "wrtcommander"
+msgid "Invalid mode"
+msgstr "Недопустимое имя"
+
+msgctxt "wrtcommander"
+msgid "Invalid name"
+msgstr "Недопустимое имя"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Invalid name"
+msgctxt "wrtcommander"
+msgid "Invalid path"
+msgstr "Недопустимое имя"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Invalid name"
+msgctxt "wrtcommander"
+msgid "Invalid target path"
+msgstr "Недопустимое имя"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Root directory"
+msgctxt "wrtcommander"
+msgid "Is a directory"
+msgstr "Корневой каталог"
+
+msgctxt "wrtcommander"
+msgid "Items already exist"
+msgstr "Объекты уже существуют"
+
+msgctxt "wrtcommander"
+msgid "Keep editing"
+msgstr "Вернуться к правке"
+
+msgctxt "wrtcommander"
+msgid "Keyboard shortcuts"
+msgstr "Горячие клавиши"
+
+msgctxt "wrtcommander"
+msgid "Last part"
+msgstr "Конец файла"
+
+msgctxt "wrtcommander"
+msgid "Left panel"
+msgstr "Левая панель"
+
+msgctxt "wrtcommander"
+msgid "Loading…"
+msgstr "Загрузка…"
+
+msgctxt "wrtcommander"
+msgid "Mode"
+msgstr "Права"
+
+msgctxt "wrtcommander"
+msgid "Modified"
+msgstr "Изменён"
+
+msgctxt "wrtcommander"
+msgid "Move"
+msgstr "Переместить"
+
+msgctxt "wrtcommander"
+msgid "Move \"%s\" to:"
+msgstr "Переместить «%s» в:"
+
+msgctxt "wrtcommander"
+msgid "Moved"
+msgstr "Перемещено"
+
+msgctxt "wrtcommander"
+msgid "Name"
+msgstr "Имя"
+
+msgctxt "wrtcommander"
+msgid "Name cannot be empty"
+msgstr "Имя не может быть пустым"
+
+msgctxt "wrtcommander"
+msgid "Name cannot contain a slash"
+msgstr "Имя не может содержать косую черту"
+
+msgctxt "wrtcommander"
+msgid "Name is too long"
+msgstr "Имя слишком длинное"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Name is too long"
+msgctxt "wrtcommander"
+msgid "Name too long"
+msgstr "Имя слишком длинное"
+
+msgctxt "wrtcommander"
+msgid "Navigation"
+msgstr "Навигация"
+
+msgctxt "wrtcommander"
+msgid "New file"
+msgstr "Новый файл"
+
+msgctxt "wrtcommander"
+msgid "New folder"
+msgstr "Новая папка"
+
+msgctxt "wrtcommander"
+msgid "No file received"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No items given"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No output from df"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No paths given"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No space left on device"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No subdirectories"
+msgstr "Вложенных папок нет"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "No subdirectories"
+msgctxt "wrtcommander"
+msgid "No such file or directory"
+msgstr "Вложенных папок нет"
+
+msgctxt "wrtcommander"
+msgid "No uid/gid given"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Not a ZIP archive, or it is damaged."
+msgstr "Это не ZIP-архив или он повреждён."
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Root directory"
+msgctxt "wrtcommander"
+msgid "Not a directory"
+msgstr "Корневой каталог"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot create file"
+msgctxt "wrtcommander"
+msgid "Not a regular file"
+msgstr "Не удалось создать файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot create file"
+msgctxt "wrtcommander"
+msgid "Not a text file"
+msgstr "Не удалось создать файл"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Nothing found"
+msgctxt "wrtcommander"
+msgid "Not found"
+msgstr "Ничего не найдено"
+
+msgctxt "wrtcommander"
+msgid "Nothing found"
+msgstr "Ничего не найдено"
+
+msgctxt "wrtcommander"
+msgid ""
+"One click or tap opens a folder or a file. With this off it takes two, as on "
+"a desktop. Ctrl-click marks a row either way."
+msgstr ""
+"Один щелчок или касание открывает папку или файл. Если выключено — нужны "
+"два, как на компьютере. Ctrl+щелчок отмечает строку в любом случае."
+
+msgctxt "wrtcommander"
+msgid "Open"
+msgstr "Открыть"
+
+msgctxt "wrtcommander"
+msgid "Open both panels where you left them last time."
+msgstr "Открывать обе панели там, где вы их оставили."
+
+msgctxt "wrtcommander"
+msgid "Open with a single click"
+msgstr "Открывать одним щелчком"
+
+msgctxt "wrtcommander"
+msgid "Operation failed"
+msgstr "Операция не выполнена"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Operation failed"
+msgctxt "wrtcommander"
+msgid "Operation not permitted"
+msgstr "Операция не выполнена"
+
+msgctxt "wrtcommander"
+msgid "Operation not permitted on the root directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Others"
+msgstr "Остальные"
+
+msgctxt "wrtcommander"
+msgid "Overwrite"
+msgstr "Перезаписать"
+
+msgctxt "wrtcommander"
+msgid "Owner"
+msgstr "Владелец"
+
+msgctxt "wrtcommander"
+msgid "Panels"
+msgstr "Панели"
+
+msgctxt "wrtcommander"
+msgid "Parent directory does not exist"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Part of a file name"
+msgstr "Часть имени файла"
+
+msgctxt "wrtcommander"
+msgid "Path"
+msgstr "Путь"
+
+msgctxt "wrtcommander"
+msgid "Path contains a NUL byte"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path escapes the allowed root via a symlink"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path is empty"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path is not a string"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path is outside the allowed root"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path must be absolute"
+msgstr ""
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Permissions updated"
+msgctxt "wrtcommander"
+msgid "Permission denied"
+msgstr "Права обновлены"
+
+msgctxt "wrtcommander"
+msgid "Permissions"
+msgstr "Права доступа"
+
+msgctxt "wrtcommander"
+msgid "Permissions updated"
+msgstr "Права обновлены"
+
+msgctxt "wrtcommander"
+msgid "Press Ctrl+S to save."
+msgstr "Ctrl+S — сохранить."
+
+msgctxt "wrtcommander"
+msgid "Preview truncated, the file is %s."
+msgstr "Показана только часть файла, его размер %s."
+
+msgctxt "wrtcommander"
+msgid "Properties"
+msgstr "Свойства"
+
+msgctxt "wrtcommander"
+msgid "Read"
+msgstr "Чтение"
+
+msgctxt "wrtcommander"
+msgid "Read-only file system"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Reading %s…"
+msgstr "Чтение %s…"
+
+msgctxt "wrtcommander"
+msgid "Refresh"
+msgstr "Обновить"
+
+msgctxt "wrtcommander"
+msgid "Refresh the active panel"
+msgstr "Обновить активную панель"
+
+msgctxt "wrtcommander"
+msgid "Refusing to download a non-regular file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Remember panel paths"
+msgstr "Запоминать пути панелей"
+
+msgctxt "wrtcommander"
+msgid "Rename"
+msgstr "Переименовать"
+
+msgctxt "wrtcommander"
+msgid "Renamed"
+msgstr "Переименовано"
+
+msgctxt "wrtcommander"
+msgid "Request failed: %s"
+msgstr "Сбой запроса: %s"
+
+msgctxt "wrtcommander"
+msgid "Reset"
+msgstr "Сбросить"
+
+msgctxt "wrtcommander"
+msgid "Right panel"
+msgstr "Правая панель"
+
+msgctxt "wrtcommander"
+msgid "Root directory"
+msgstr "Корневой каталог"
+
+msgctxt "wrtcommander"
+msgid "Save"
+msgstr "Сохранить"
+
+msgctxt "wrtcommander"
+msgid "Save in the editor"
+msgstr "Сохранить в редакторе"
+
+msgctxt "wrtcommander"
+msgid "Saved"
+msgstr "Сохранено"
+
+msgctxt "wrtcommander"
+msgid "Search"
+msgstr "Поиск"
+
+msgctxt "wrtcommander"
+msgid "Search failed"
+msgstr "Поиск не выполнен"
+
+msgctxt "wrtcommander"
+msgid "Search inside subfolders"
+msgstr "Искать во вложенных папках"
+
+msgctxt "wrtcommander"
+msgid "Searching in: %s"
+msgstr "Поиск в: %s"
+
+msgctxt "wrtcommander"
+msgid "Searching…"
+msgstr "Идёт поиск…"
+
+msgctxt "wrtcommander"
+msgid "Select"
+msgstr "Отметить"
+
+msgctxt "wrtcommander"
+msgid "Select a folder to calculate its size."
+msgstr "Выберите папку, чтобы посчитать её размер."
+
+msgctxt "wrtcommander"
+msgid "Select all"
+msgstr "Отметить всё"
+
+msgctxt "wrtcommander"
+msgid "Select destination"
+msgstr "Выбор папки назначения"
+
+msgctxt "wrtcommander"
+msgid "Select exactly one file to download."
+msgstr "Для скачивания выберите ровно один файл."
+
+msgctxt "wrtcommander"
+msgid "Select exactly one item to rename."
+msgstr "Для переименования выберите ровно один объект."
+
+msgctxt "wrtcommander"
+msgid "Select or unselect"
+msgstr "Отметить или снять отметку"
+
+msgctxt "wrtcommander"
+msgid "Select or unselect without opening"
+msgstr "Отметить или снять отметку, не открывая"
+
+msgctxt "wrtcommander"
+msgid "Select this folder"
+msgstr "Выбрать эту папку"
+
+msgctxt "wrtcommander"
+msgid "Selection"
+msgstr "Выделение"
+
+msgctxt "wrtcommander"
+msgid "Settings"
+msgstr "Настройки"
+
+msgctxt "wrtcommander"
+msgid ""
+"Shortcuts work while the file list has focus, not while typing in a field."
+msgstr ""
+"Горячие клавиши работают, когда фокус на списке файлов, а не в поле ввода."
+
+msgctxt "wrtcommander"
+msgid "Show hidden files"
+msgstr "Показывать скрытые файлы"
+
+msgctxt "wrtcommander"
+msgid "Size"
+msgstr "Размер"
+
+msgctxt "wrtcommander"
+msgid "Skip"
+msgstr "Пропустить"
+
+msgctxt "wrtcommander"
+msgid "Socket"
+msgstr "Сокет"
+
+msgctxt "wrtcommander"
+msgid "Sort folders above files, whatever the sort column."
+msgstr "Папки всегда выше файлов, независимо от столбца сортировки."
+
+msgctxt "wrtcommander"
+msgid "Source and destination are the same"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Switch panel"
+msgstr "Переключить панель"
+
+msgctxt "wrtcommander"
+msgid "Symlink"
+msgstr "Символьная ссылка"
+
+msgctxt "wrtcommander"
+msgid "Symlink target"
+msgstr "Цель ссылки"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "File already exists"
+msgctxt "wrtcommander"
+msgid "Target already exists"
+msgstr "Файл уже существует"
+
+msgctxt "wrtcommander"
+msgid "Text"
+msgstr "Текст"
+
+msgctxt "wrtcommander"
+msgid "The archive has nothing that can be uploaded."
+msgstr "В архиве нет ничего, что можно загрузить."
+
+msgctxt "wrtcommander"
+msgid "The file is too large to edit. Download it instead."
+msgstr "Файл слишком большой для редактирования. Скачайте его."
+
+msgctxt "wrtcommander"
+msgid "The file is too large to show in full."
+msgstr "Файл слишком большой, чтобы показать его целиком."
+
+msgctxt "wrtcommander"
+msgid "This action cannot be undone."
+msgstr "Это действие нельзя отменить."
+
+msgctxt "wrtcommander"
+msgid ""
+"This browser cannot pick a folder. Use \"Upload folder from a ZIP\" instead "
+"- that works everywhere, phones included."
+msgstr ""
+"Этот браузер не умеет выбирать папку. Возьмите «Загрузить папку из ZIP» — "
+"это работает везде, включая телефоны."
+
+msgctxt "wrtcommander"
+msgid ""
+"This browser cannot unpack a compressed archive. Only a ZIP stored without "
+"compression can be used here."
+msgstr ""
+"Этот браузер не умеет распаковывать сжатые архивы. Здесь подойдёт только "
+"ZIP, сохранённый без сжатия."
+
+msgctxt "wrtcommander"
+msgid "This directory is empty"
+msgstr "Каталог пуст"
+
+msgctxt "wrtcommander"
+msgid "This does not look like a text file."
+msgstr "Это не похоже на текстовый файл."
+
+msgctxt "wrtcommander"
+msgid ""
+"This file was modified by something else after you opened it. Overwrite "
+"those changes?"
+msgstr "После открытия файл изменил кто-то ещё. Перезаписать эти изменения?"
+
+msgctxt "wrtcommander"
+msgid "This is a binary file and cannot be shown as text."
+msgstr "Это двоичный файл, показать его как текст нельзя."
+
+msgctxt "wrtcommander"
+msgid "Too many matches, only the first %d are shown."
+msgstr "Слишком много совпадений, показаны только первые %d."
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Cannot open file"
+msgctxt "wrtcommander"
+msgid "Too many open files"
+msgstr "Не удалось открыть файл"
+
+msgctxt "wrtcommander"
+msgid "Type"
+msgstr "Тип"
+
+msgctxt "wrtcommander"
+msgid "Type a path and press Enter"
+msgstr "Введите путь и нажмите Enter"
+
+msgctxt "wrtcommander"
+msgid "Unexpected df output"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Unknown error"
+msgstr "Неизвестная ошибка"
+
+msgctxt "wrtcommander"
+msgid "Unsaved changes"
+msgstr "Несохранённые изменения"
+
+msgctxt "wrtcommander"
+msgid "Unselect"
+msgstr "Снять отметку"
+
+msgctxt "wrtcommander"
+msgid "Up one level"
+msgstr "На уровень выше"
+
+msgctxt "wrtcommander"
+msgid "Upload"
+msgstr "Загрузить"
+
+msgctxt "wrtcommander"
+msgid "Upload failed"
+msgstr "Не удалось загрузить"
+
+msgctxt "wrtcommander"
+msgid "Upload folder"
+msgstr "Загрузить папку"
+
+msgctxt "wrtcommander"
+msgid "Upload folder from a ZIP"
+msgstr "Загрузить папку из ZIP"
+
+msgctxt "wrtcommander"
+msgid "Uploaded %d of %d."
+msgstr "Загружено %d из %d."
+
+msgctxt "wrtcommander"
+msgid "Uploading"
+msgstr "Загрузка на роутер"
+
+msgctxt "wrtcommander"
+msgid "User ID"
+msgstr "ID пользователя"
+
+msgctxt "wrtcommander"
+msgid "View"
+msgstr "Просмотр"
+
+msgctxt "wrtcommander"
+msgid ""
+"WARNING: this includes a core system path. Deleting it can break the router."
+msgstr ""
+"ВНИМАНИЕ: среди выбранного есть системный путь. Его удаление может нарушить "
+"работу роутера."
+
+msgctxt "wrtcommander"
+msgid "Wrap long lines"
+msgstr "Переносить длинные строки"
+
+msgctxt "wrtcommander"
+msgid "Write"
+msgstr "Запись"
+
+msgctxt "wrtcommander"
+msgid "Write failed (disk full or I/O error)"
+msgstr ""
+
+#, fuzzy
+#| msgid "Wrt Commander"
+msgctxt "wrtcommander"
+msgid "Wrt Commander is disabled"
+msgstr "Wrt Commander"
+
+msgctxt "wrtcommander"
+msgid "You have unsaved changes. Discard them?"
+msgstr "Есть несохранённые изменения. Отбросить их?"
+
+msgctxt "wrtcommander"
+msgid "ZIP64 archives are not supported."
+msgstr "Архивы ZIP64 не поддерживаются."
+
+msgctxt "wrtcommander"
+msgid "failed"
+msgstr "ошибка"
+
+msgctxt "wrtcommander"
+msgid "up"
+msgstr "вверх"
+
+msgctxt "wrtcommander"
+msgid "…and %d more"
+msgstr "…и ещё %d"
+
+msgctxt "wrtcommander"
+msgid "%d file"
+msgid_plural "%d files"
+msgstr[0] "%d файл"
+msgstr[1] "%d файла"
+msgstr[2] "%d файлов"
+
+msgctxt "wrtcommander"
+msgid "%d item"
+msgid_plural "%d items"
+msgstr[0] "%d объект"
+msgstr[1] "%d объекта"
+msgstr[2] "%d объектов"
+
+msgctxt "wrtcommander"
+msgid "%d item already exists at the destination. Overwrite it?"
+msgid_plural "%d items already exist at the destination. Overwrite them?"
+msgstr[0] "%d объект уже существует в папке назначения. Перезаписать его?"
+msgstr[1] "%d объекта уже существуют в папке назначения. Перезаписать их?"
+msgstr[2] "%d объектов уже существуют в папке назначения. Перезаписать их?"
+
+msgctxt "wrtcommander"
+msgid "%d item selected"
+msgid_plural "%d items selected"
+msgstr[0] "отмечен %d объект"
+msgstr[1] "отмечено %d объекта"
+msgstr[2] "отмечено %d объектов"
+
+msgctxt "wrtcommander"
+msgid "%d selected"
+msgid_plural "%d selected"
+msgstr[0] "%d отмечен"
+msgstr[1] "%d отмечено"
+msgstr[2] "%d отмечено"
+
+msgctxt "wrtcommander"
+msgid "Copy %d item to:"
+msgid_plural "Copy %d items to:"
+msgstr[0] "Копировать %d объект в:"
+msgstr[1] "Копировать %d объекта в:"
+msgstr[2] "Копировать %d объектов в:"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Copy %d item to:"
+#| msgid_plural "Copy %d items to:"
+msgctxt "wrtcommander"
+msgid "Copy — %d item"
+msgid_plural "Copy — %d items"
+msgstr[0] "Копировать %d объект в:"
+msgstr[1] "Копировать %d объекта в:"
+msgstr[2] "Копировать %d объектов в:"
+
+msgctxt "wrtcommander"
+msgid "Delete %d selected item?"
+msgid_plural "Delete %d selected items?"
+msgstr[0] "Удалить %d отмеченный объект?"
+msgstr[1] "Удалить %d отмеченных объекта?"
+msgstr[2] "Удалить %d отмеченных объектов?"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Delete %d selected item?"
+#| msgid_plural "Delete %d selected items?"
+msgctxt "wrtcommander"
+msgid "Delete — %d item"
+msgid_plural "Delete — %d items"
+msgstr[0] "Удалить %d отмеченный объект?"
+msgstr[1] "Удалить %d отмеченных объекта?"
+msgstr[2] "Удалить %d отмеченных объектов?"
+
+msgctxt "wrtcommander"
+msgid "Move %d item to:"
+msgid_plural "Move %d items to:"
+msgstr[0] "Переместить %d объект в:"
+msgstr[1] "Переместить %d объекта в:"
+msgstr[2] "Переместить %d объектов в:"
+
+#, fuzzy
+#| msgctxt "wrtcommander"
+#| msgid "Move %d item to:"
+#| msgid_plural "Move %d items to:"
+msgctxt "wrtcommander"
+msgid "Move — %d item"
+msgid_plural "Move — %d items"
+msgstr[0] "Переместить %d объект в:"
+msgstr[1] "Переместить %d объекта в:"
+msgstr[2] "Переместить %d объектов в:"
+
+msgctxt "wrtcommander"
+msgid "Skipped %d file with an unusable path."
+msgid_plural "Skipped %d files with unusable paths."
+msgstr[0] "Пропущен %d файл с неподходящим путём."
+msgstr[1] "Пропущено %d файла с неподходящими путями."
+msgstr[2] "Пропущено %d файлов с неподходящими путями."
+
+msgctxt "wrtcommander"
+msgid "Skipping %d entry that cannot be unpacked."
+msgid_plural "Skipping %d entries that cannot be unpacked."
+msgstr[0] "Пропущена %d запись, которую не удаётся распаковать."
+msgstr[1] "Пропущено %d записи, которые не удаётся распаковать."
+msgstr[2] "Пропущено %d записей, которые не удаётся распаковать."
+
+msgctxt "wrtcommander"
+msgid "Uploaded %d file"
+msgid_plural "Uploaded %d files"
+msgstr[0] "Загружен %d файл"
+msgstr[1] "Загружено %d файла"
+msgstr[2] "Загружено %d файлов"

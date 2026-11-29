@@ -1,0 +1,1133 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Project-Id-Version: luci-app-wrtcommander\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Wrt Commander"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "\"%s\" already exists at the destination."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "%d B"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "%s (%s)"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "%s (broken)"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "%s GiB"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "%s KiB"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "%s MiB"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "%s free of %s"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Accessed"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Already exists"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Already exists in destination"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Appearance"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Applies the next time a file is opened for editing."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Apply"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Apply to the rest"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Archive"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "At least %s: the folder is too large to measure in full."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Bad file descriptor"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Behaviour"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Binary"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Broken symlink: %s"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Browse…"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Calculate folder size"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Calculate size"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Calculating…"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot change owner"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot change permissions"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot copy a directory into itself"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot copy special file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot create destination file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot create directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot create file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot create folder"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot create symlink"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot create temporary file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot download a directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot move a directory into itself"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot open directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot open file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot open source directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot open source file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot read permissions"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot read properties"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot read symlink"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot read the archive."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot remove directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot remove file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot rename"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot run df"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot save file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot stat"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot stat file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot stat path"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot stat source"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Cannot unpack \"%s\"."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Changed"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Clear selection"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Click"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Close"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Column widths"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Confirm delete"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Content exceeds the editor size limit (%d bytes)"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Copied"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Copied but failed to remove source"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Copy"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Copy \"%s\" to:"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Create"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Creating folders: %d of %d"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Ctrl+Space calculates the size of this folder"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Delete"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Delete \"%s\"?"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Delete failed"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Delete folder \"%s\" and all of its contents?"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Deleted"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Destination is not a directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Destination: %s"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Device"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Device or resource busy"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Directory not empty"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Discard"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Download"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Drag the edge of a column header to change it."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Drag to resize, double-click to reset"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Edit"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Editor"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Empty query"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Execute"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "FIFO"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Failed to resolve parent path"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Failed to resolve path"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File %d of %d"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File actions"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File already exists"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File changed on disk"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File created"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File exists"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File has been modified externally"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "File is too large for %s (%d bytes, limit %d bytes)"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Files and folders whose name starts with a dot."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Files: %d, folders: %d"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Filesystem"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "First part"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Folder created"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Folders first"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Go up one level"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Group"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Group ID"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Image"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Input/output error"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid cross-device link"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid data encoding"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid destination"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid filename"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid mode"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid name"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid path"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Invalid target path"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Is a directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Items already exist"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Keep editing"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Keyboard shortcuts"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Last part"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Left panel"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Loading…"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Mode"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Modified"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Move"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Move \"%s\" to:"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Moved"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Name"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Name cannot be empty"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Name cannot contain a slash"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Name is too long"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Name too long"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Navigation"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "New file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "New folder"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No file received"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No items given"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No output from df"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No paths given"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No space left on device"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No subdirectories"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No such file or directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "No uid/gid given"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Not a ZIP archive, or it is damaged."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Not a directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Not a regular file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Not a text file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Not found"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Nothing found"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "One click or tap opens a folder or a file. With this off it takes two, as on a desktop. Ctrl-click marks a row either way."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Open"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Open both panels where you left them last time."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Open with a single click"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Operation failed"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Operation not permitted"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Operation not permitted on the root directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Others"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Overwrite"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Owner"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Panels"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Parent directory does not exist"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Part of a file name"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path contains a NUL byte"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path escapes the allowed root via a symlink"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path is empty"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path is not a string"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path is outside the allowed root"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Path must be absolute"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Permission denied"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Permissions"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Permissions updated"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Press Ctrl+S to save."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Preview truncated, the file is %s."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Properties"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Read"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Read-only file system"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Reading %s…"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Refresh"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Refresh the active panel"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Refusing to download a non-regular file"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Remember panel paths"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Rename"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Renamed"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Request failed: %s"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Reset"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Right panel"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Root directory"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Save"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Save in the editor"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Saved"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Search"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Search failed"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Search inside subfolders"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Searching in: %s"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Searching…"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select a folder to calculate its size."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select all"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select destination"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select exactly one file to download."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select exactly one item to rename."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select or unselect"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select or unselect without opening"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Select this folder"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Selection"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Settings"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Shortcuts work while the file list has focus, not while typing in a field."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Show hidden files"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Size"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Skip"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Socket"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Sort folders above files, whatever the sort column."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Source and destination are the same"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Switch panel"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Symlink"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Symlink target"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Target already exists"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Text"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "The archive has nothing that can be uploaded."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "The file is too large to edit. Download it instead."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "The file is too large to show in full."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "This action cannot be undone."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "This browser cannot pick a folder. Use \"Upload folder from a ZIP\" instead - that works everywhere, phones included."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "This browser cannot unpack a compressed archive. Only a ZIP stored without compression can be used here."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "This directory is empty"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "This does not look like a text file."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "This file was modified by something else after you opened it. Overwrite those changes?"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "This is a binary file and cannot be shown as text."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Too many matches, only the first %d are shown."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Too many open files"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Type"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Type a path and press Enter"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Unexpected df output"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Unknown error"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Unsaved changes"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Unselect"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Up one level"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Upload"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Upload failed"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Upload folder"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Upload folder from a ZIP"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Uploaded %d of %d."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Uploading"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "User ID"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "View"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "WARNING: this includes a core system path. Deleting it can break the router."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Wrap long lines"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Write"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Write failed (disk full or I/O error)"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "Wrt Commander is disabled"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "You have unsaved changes. Discard them?"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "ZIP64 archives are not supported."
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "failed"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "up"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "…and %d more"
+msgstr ""
+
+msgctxt "wrtcommander"
+msgid "%d file"
+msgid_plural "%d files"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "%d item"
+msgid_plural "%d items"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "%d item already exists at the destination. Overwrite it?"
+msgid_plural "%d items already exist at the destination. Overwrite them?"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "%d item selected"
+msgid_plural "%d items selected"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "%d selected"
+msgid_plural "%d selected"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Copy %d item to:"
+msgid_plural "Copy %d items to:"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Copy — %d item"
+msgid_plural "Copy — %d items"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Delete %d selected item?"
+msgid_plural "Delete %d selected items?"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Delete — %d item"
+msgid_plural "Delete — %d items"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Move %d item to:"
+msgid_plural "Move %d items to:"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Move — %d item"
+msgid_plural "Move — %d items"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Skipped %d file with an unusable path."
+msgid_plural "Skipped %d files with unusable paths."
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Skipping %d entry that cannot be unpacked."
+msgid_plural "Skipping %d entries that cannot be unpacked."
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "wrtcommander"
+msgid "Uploaded %d file"
+msgid_plural "Uploaded %d files"
+msgstr[0] ""
+msgstr[1] ""
