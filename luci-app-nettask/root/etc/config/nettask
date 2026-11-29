@@ -12,3 +12,5 @@ config nettask 'main'
 	option timi '0'
 	option open '0'
 
+config upload
+
