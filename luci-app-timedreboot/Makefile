@@ -5,7 +5,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-timedreboot
 PKG_VERSION:=1.0
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 PKG_DATE:=20220920
 
 PKG_MAINTAINER:=kongfl888 <kongfl888@outlook.com>
@@ -18,7 +18,7 @@ define Package/$(PKG_NAME)
   SUBMENU:=3. Applications
   TITLE:=LuCI Application to timing reboot.
   PKGARCH:=all
-  DEPENDS:= +bash
+  DEPENDS:=+bash
 endef
 
 define Package/$(PKG_NAME)/description

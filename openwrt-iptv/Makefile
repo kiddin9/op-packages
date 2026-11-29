@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-iptvhelper
 PKG_VERSION:=0.4.1
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_LICENSE:=MIT
 PKGARCH:=all
 include $(INCLUDE_DIR)/package.mk
@@ -10,7 +10,7 @@ define Package/luci-app-iptvhelper
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=Liaoning IPTV platform and publisher
-  DEPENDS:=+luci-base +rpcd  +python3-light +python3-openssl +python3-codecs +python3-sqlite3 +python3-urllib +python3-xml +openssl-util +ip-full +rtp2httpd
+  DEPENDS:=+luci-base +rpcd +python3-light +python3-openssl +python3-codecs +python3-sqlite3 +python3-urllib +python3-xml +openssl-util +ip-full +rtp2httpd
 endef
 define Package/luci-app-iptvhelper/conffiles
 /etc/config/iptvhelper

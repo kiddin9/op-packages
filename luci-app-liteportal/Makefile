@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-liteportal
 PKG_VERSION:=4.0.1
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 # luci.mk derives PKG_PO_VERSION with findrev, which yields a
 # <yyddd>.<seconds>~<hash> version for the generated luci-i18n-* package. This
@@ -29,7 +29,7 @@ LUCI_TITLE:=Portal - static HTML dashboard
 LUCI_DESCRIPTION:=Publishes a static HTML navigation portal as a sub-path of \
 	the router's existing uhttpd. Bookmarks, icons and the background are \
 	managed through LuCI and persisted in uci.
-LUCI_DEPENDS:=+luci-base  +ucode +ucode-mod-fs +ucode-mod-uci +rpcd-mod-ucode
+LUCI_DEPENDS:=+luci-base +ucode +ucode-mod-fs +ucode-mod-uci +rpcd-mod-ucode
 LUCI_PKGARCH:=all
 LUCI_URL:=https://github.com/wrttools/luci-app-liteportal
 
