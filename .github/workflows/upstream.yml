@@ -331,7 +331,7 @@ jobs:
         (
         git_clone https://github.com/EasyTier/luci-app-easytier luci-app-easytier1 && mvdir luci-app-easytier1
         git_clone https://github.com/ntlf9t/luci-app-dnspod
-        git_clone https://github.com/RymFred11/luci-app-nettask nettask && mv nettask/luci-app-nettask ./;rm -rf nettask
+        git_clone https://github.com/lucikap/luci-app-nettask nettask && mv nettask/luci-app-nettask ./;rm -rf nettask
         git_clone https://github.com/fuqiang03/openwrt-caddy
         git_clone https://github.com/andangel/luci-app-caddy
         git_clone https://github.com/sbwml/luci-app-smbuser
