@@ -120,7 +120,7 @@ jobs:
         git_clone https://github.com/Lienol/openwrt-package liep && rm -rf liep/other
         git_clone https://github.com/rufengsuixing/luci-app-autoipsetadder
         git_clone https://github.com/NateLol/luci-app-beardropper
-        git_clone https://github.com/JerryFecl3/openwrt-iptvhelper && mv -f openwrt-iptvhelper/openwrt-iptv ./;rm -rf openwrt-iptvhelper
+        git_clone https://github.com/JerryFecl3/openwrt-iptvhelper && mv -f openwrt-iptvhelper/openwrt-iptv ./luci-app-iptvhelper;rm -rf openwrt-iptvhelper
         git_clone https://github.com/kongfl888/luci-app-timedreboot
         git_clone https://github.com/sbwml/luci-app-webdav
         git_clone https://github.com/sbwml/package_kernel_tcp-brutal
