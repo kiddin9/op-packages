@@ -56,7 +56,7 @@ append_toml_tunnel() {
 	[ "${enabled:-1}" -eq 1 ] || return 1
 	[ -n "$local_port" ] || return 1
 
-	if [ "$proto" = "udp" ]; then
+	if [ "$proto" = "udp" ] && [ -z "$proxy_type" ]; then
 		proxy_type="forward"
 	elif [ -z "$proxy_type" ]; then
 		if [ -n "$target_port" ]; then
@@ -254,7 +254,7 @@ validate_client_options() {
 	validate_common_options client "$1" "$2" 1 \
 		'local_interface:string:br-lan' \
 		'local_port:port:9088' \
-		'proto:or("tcp", "udp")' \
+		'proto:or("tcp", "udp", "both")' \
 		'proxy_type:or("forward", "redir", "socks5", "transparent")' \
 		'target_addr:host' \
 		'target_port:port' \

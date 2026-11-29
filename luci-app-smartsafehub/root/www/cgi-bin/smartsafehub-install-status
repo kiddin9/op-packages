@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Read-only factory-LAN identity. Never use mutable UCI/overlay metadata.
+set -u
+set -f
+
+reply() {
+	printf 'Status: %s\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store, max-age=0\r\nX-Content-Type-Options: nosniff\r\n\r\n%s\n' "$1" "$2"
+	exit 0
+}
+
+deny() { reply '403 Forbidden' '{"error":"forbidden"}'; }
+unavailable() { reply '503 Service Unavailable' '{"error":"unavailable"}'; }
+
+[ "${REQUEST_METHOD:-}" = GET ] || reply '405 Method Not Allowed' '{"error":"method"}'
+[ -z "${PATH_INFO:-}" ] || reply '404 Not Found' '{"error":"path"}'
+[ -z "${QUERY_STRING:-}" ] || reply '400 Bad Request' '{"error":"query"}'
+# Installer uses only the factory IPv4 address. CGI exposes socket addresses,
+# not the incoming interface; the normal fw4 LAN/WAN/guest isolation must hold.
+[ "${SERVER_ADDR:-}" = 192.168.1.1 ] || deny
+# Also reject DNS-rebinding host names; this is not the LAN identity check.
+case "${HTTP_HOST:-}" in 192.168.1.1|192.168.1.1:80) ;; *) deny ;; esac
+peer="${REMOTE_ADDR:-}"
+case "$peer" in
+	192.168.1.*) octet="${peer##*.}" ;;
+	*) deny ;;
+esac
+case "$octet" in ''|*[!0-9]*|0*|1) deny ;; esac
+[ "${#octet}" -le 3 ] && [ "$octet" -ge 2 ] && [ "$octet" -le 254 ] || deny
+
+lan="$(ubus -t 2 call network.interface.lan status 2>/dev/null)" || deny
+[ "$(printf '%s' "$lan" | jsonfilter -e '@.up' 2>/dev/null)" = true ] || deny
+dev="$(printf '%s' "$lan" | jsonfilter -e '@.l3_device' 2>/dev/null)" || deny
+case "$dev" in ''|*[!A-Za-z0-9_.:-]*) deny ;; esac
+[ "${#dev}" -le 15 ] || deny
+printf '%s' "$lan" | jsonfilter -e '@["ipv4-address"][*].address' 2>/dev/null | grep -Fxq '192.168.1.1' || deny
+route="$(ip -4 route get "$peer" 2>/dev/null)" || deny
+# Reject routed peers (WAN/guest, VPN or an upstream gateway), local/broadcast
+# routes, missing/multiple dev or src fields and any unexpected source address.
+printf '%s\n' "$route" | awk -v peer="$peer" -v dev="$dev" '
+	NR == 1 {
+		if ($1 != peer) exit 1
+		for (i=2; i<=NF; i++) {
+			if ($i == "via") exit 1
+			if ($i == "dev") { if ($(i+1) != dev) exit 1; d++ }
+			if ($i == "src") { if ($(i+1) != "192.168.1.1") exit 1; s++ }
+		}
+		if (d != 1 || s != 1) exit 1
+		ok=1
+	}
+	END { if (!ok) exit 1 }
+' || deny
+
+# Paths may be substituted by the local test harness, not by HTTP headers.
+rom="${SMARTSAFEHUB_INSTALL_ROM_FILE:-/rom/usr/share/smartsafehub/firmware.json}"
+board_file="${SMARTSAFEHUB_INSTALL_BOARD_FILE:-/tmp/sysinfo/board_name}"
+[ -r "$rom" ] && [ -r "$board_file" ] || unavailable
+size="$(wc -c < "$rom")" || unavailable
+[ "$size" -gt 0 ] && [ "$size" -le 16384 ] || unavailable
+board="$(cat "$board_file")" || unavailable
+case "$board" in
+	iptime,ax3000sm) code=iptime-ax3000sm ;;
+	iptime,ax3000se) code=iptime-ax3000se ;;
+	*) unavailable ;;
+esac
+[ "$(jsonfilter -i "$rom" -e '@.schema' 2>/dev/null)" = 1 ] || unavailable
+[ "$(jsonfilter -i "$rom" -e '@.device_code' 2>/dev/null)" = "$code" ] || unavailable
+build="$(jsonfilter -i "$rom" -e '@.build_id' 2>/dev/null)" || unavailable
+case "$build" in ''|.|..|*[!A-Za-z0-9._-]*) unavailable ;; esac
+[ "${#build}" -le 128 ] || unavailable
+# Only fixed model codes and validated ASCII build IDs reach JSON interpolation.
+reply '200 OK' "{\"schema\":2,\"device_code\":\"$code\",\"build_id\":\"$build\"}"

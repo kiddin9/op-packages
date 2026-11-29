@@ -600,18 +600,18 @@ return view.extend({
 		o.modalonly = true;
 
 		o = s.taboption('general', form.ListValue, 'proto', _('Protocol'),
-			_('Protocol to tunnel: TCP (supports Transparent Proxy, Port Forward, SOCKS5) or UDP (Port Forward only, e.g. DNS).'));
+			_('Protocol to tunnel: TCP, UDP, or TCP + UDP (listens both TCP and UDP on the same local port for unified redir).'));
 		o.value('tcp', 'TCP');
 		o.value('udp', 'UDP');
+		o.value('both', _('TCP + UDP'));
 		o.default = 'tcp';
 		o.rmempty = false;
 		o.forcewrite = true;
 		o.modalonly = true;
 
-		// --- Modal Option: Proxy Type for TCP (3 modes available) ---
+		// --- Modal Option: Proxy Type (supports redir & forward for TCP/UDP, socks5 for TCP) ---
 		o = s.taboption('general', form.ListValue, 'proxy_type', _('Proxy Type'),
-			_('Proxy mode: Transparent Proxy (redir) automatically routes traffic from iptables/nftables/eBPF; Port Forward forwards local port to fixed server port; SOCKS5 provides local SOCKS5 proxy.'));
-		o.depends('proto', 'tcp');
+			_('Proxy mode: Transparent Proxy (redir) automatically routes traffic from eBPF/xdns; Port Forward forwards local port to fixed server port; SOCKS5 provides local TCP SOCKS5 proxy.'));
 		o.value('redir', _('Transparent Proxy (redir)'));
 		o.value('forward', _('Port Forward'));
 		o.value('socks5', _('SOCKS5'));
@@ -621,19 +621,6 @@ return view.extend({
 		o.modalonly = true;
 		o.write = function(section_id, formvalue) {
 			return uci.set('xkcptun', section_id, 'proxy_type', formvalue || 'redir');
-		};
-
-		// --- Modal Option: Proxy Type for UDP (Port Forward only) ---
-		o = s.taboption('general', form.ListValue, '_proxy_type_udp', _('Proxy Type'),
-			_('UDP protocol in xkcptun only supports fixed-destination Port Forwarding (e.g. DNS tunnel).'));
-		o.depends('proto', 'udp');
-		o.value('forward', _('Port Forward (UDP only)'));
-		o.default = 'forward';
-		o.rmempty = false;
-		o.forcewrite = true;
-		o.modalonly = true;
-		o.write = function(section_id, formvalue) {
-			return uci.set('xkcptun', section_id, 'proxy_type', 'forward');
 		};
 
 		o = s.taboption('general', form.Value, 'local_interface', _('Local Interface'),
@@ -658,7 +645,6 @@ return view.extend({
 		o.optional = true;
 		o.modalonly = true;
 		o.depends('proxy_type', 'forward');
-		o.depends('proto', 'udp');
 
 		o = s.taboption('general', form.Value, 'target_port', _('Target Port (Port Forward only)'),
 			_('Destination port on the server side. Leave empty for Transparent Proxy.'));
@@ -667,7 +653,6 @@ return view.extend({
 		o.optional = true;
 		o.modalonly = true;
 		o.depends('proxy_type', 'forward');
-		o.depends('proto', 'udp');
 
 		// ===== Tab 3: Server Configuration (AI Prompt) =====
 		let s_prompt = m.section(form.NamedSection, '_server_prompt', 'prompt', _('Server Configuration'));
