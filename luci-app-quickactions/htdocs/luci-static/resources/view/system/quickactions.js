@@ -1879,7 +1879,7 @@ return view.extend({
 				var needsConfirm = s.confirm === '1';
 				var isFirst = idx === 0, isLast = idx === secs.length - 1;
 				var style = 'padding:12px 10px;font-size:0.92em;font-weight:bold;cursor:pointer;text-align:center;' +
-					'color:#ffffff;background-color:#1e90ff;box-shadow:0 3px 6px rgba(0,0,0,0.12);' +
+					'color:#ffffff;background:#1e90ff;box-shadow:0 3px 6px rgba(0,0,0,0.12);' +
 					'word-wrap:break-word;white-space:normal;line-height:1.35;flex:1;';
 				style += 'border-radius:8px;border:none;border-bottom:4px solid #197ad9;';
 
