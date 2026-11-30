@@ -8,8 +8,8 @@ include $(TOPDIR)/rules.mk
 LUCI_TITLE:=LuCI support for KSpeeder
 LUCI_DEPENDS:=+istoreenhance +luci-lib-linkeaseauth +linkease-app-entry
 LUCI_PKGARCH:=all
-PKG_VERSION:=0.9.1-r1
-PKG_RELEASE:=11
+PKG_VERSION:=0.9.2-r1
+PKG_RELEASE:=12
 
 include $(TOPDIR)/feeds/luci/luci.mk
 

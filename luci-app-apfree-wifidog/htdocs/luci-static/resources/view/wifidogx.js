@@ -631,9 +631,8 @@ return view.extend({
 		o = s.taboption('advanced', form.Value, 'privileged_ops_secret', _('Privileged Ops Secret'),
 			_('Local secret required for AWAS cloud platform to dynamically authorize remote OTA, reboot and system changes. Change this from the default on production devices.'));
 		o.password = true;
-		o.rmempty = false;
-		o.optional = false;
-		o.default = 'chawrt@2026';
+		o.rmempty = true;
+		o.optional = true;
 
 		o = s.taboption('advanced', form.Value, 'ttl_values', _('TTL Value'),
 			_('The TTL value of the gateway support.'));

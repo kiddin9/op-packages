@@ -122,7 +122,7 @@ return view.extend({
 		var selectedCore = (this._coreOption && this._coreOption.formvalue(sid)) || oldCore;
 		var self = this;
 
-		// Validate target core before mutating UCI or files so failed switches leave no dirty state.
+		// Validate the target core before touching UCI or files.
 		var preCheck = (selectedCore !== oldCore)
 			? daeu.callPrepareCoreSwitch(selectedCore).then(function(res) {
 				if (!res || res.success === false)
@@ -164,7 +164,6 @@ return view.extend({
 					return uci.changes().then(function(changes) {
 						var hasUciChanges = !!(changes && changes.daeuniverse && changes.daeuniverse.length);
 						if (hasUciChanges) {
-							// uci.changes() is async in LuCI; commit once here so procd handles restart cleanly.
 							if (ui.changes && typeof ui.changes.apply === 'function')
 								return ui.changes.apply(mode == '0');
 							return null;

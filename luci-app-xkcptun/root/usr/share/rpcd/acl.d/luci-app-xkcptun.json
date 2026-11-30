@@ -11,6 +11,9 @@
 			"uci": [ "xkcptun" ]
 		},
 		"write": {
+			"file": {
+				"/etc/init.d/xkcptun": [ "exec" ]
+			},
 			"uci": [ "xkcptun" ]
 		}
 	}

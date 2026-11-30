@@ -543,9 +543,11 @@ return view.extend({
 		o = s.option(form.DummyValue, '_proxy_type', _('Proxy Type'));
 		o.modalonly = false;
 		o.textvalue = function(section_id) {
-			let proto = uci.get('xkcptun', section_id, 'proto') || 'tcp';
-			if (proto === 'udp') return _('Port Forward');
-			let val = uci.get('xkcptun', section_id, 'proxy_type') || 'redir';
+			let val = uci.get('xkcptun', section_id, 'proxy_type');
+			if (!val) {
+				let target = uci.get('xkcptun', section_id, 'target_addr');
+				val = target ? 'forward' : 'redir';
+			}
 			if (val === 'redir') return _('Transparent Proxy (redir)');
 			if (val === 'socks5') return _('SOCKS5');
 			return _('Port Forward');
@@ -554,6 +556,7 @@ return view.extend({
 		o = s.option(form.ListValue, 'proto', _('Protocol'));
 		o.value('tcp', 'TCP');
 		o.value('udp', 'UDP');
+		o.value('both', 'TCP + UDP');
 		o.default = 'tcp';
 		o.modalonly = false;
 
@@ -565,11 +568,8 @@ return view.extend({
 		o = s.option(form.DummyValue, '_destination', _('Target / Destination'));
 		o.modalonly = false;
 		o.textvalue = function(section_id) {
-			let proto = (this.map && this.map.data ? this.map.data.get('xkcptun', section_id, 'proto') : uci.get('xkcptun', section_id, 'proto')) || 'tcp';
 			let ptype = (this.map && this.map.data ? this.map.data.get('xkcptun', section_id, 'proxy_type') : uci.get('xkcptun', section_id, 'proxy_type'));
-			if (proto === 'udp') {
-				ptype = 'forward';
-			} else if (!ptype) {
+			if (!ptype) {
 				let target = (this.map && this.map.data ? this.map.data.get('xkcptun', section_id, 'target_addr') : uci.get('xkcptun', section_id, 'target_addr'));
 				ptype = target ? 'forward' : 'redir';
 			}

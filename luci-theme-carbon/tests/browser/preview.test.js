@@ -284,18 +284,28 @@ test('dashboard shows merged devices, Wi-Fi details, IPv6, sensors and a traffic
 	const listed = async () => {
 		await page.click(picker);
 		await page.waitForSelector('.cb-lb-list.show');
-		return page.evaluate(() => {
+		return page.evaluate((sel) => {
 			const ul = document.querySelector('.cb-lb-list');
+			const btn = document.querySelector(sel).getBoundingClientRect();
+			const box = ul.getBoundingClientRect();
 			return {
 				options: [...ul.querySelectorAll('[role="option"]')].map((li) => li.textContent),
-				groups: [...ul.querySelectorAll('.cb-lb-group')].map((li) => li.textContent)
+				groups: [...ul.querySelectorAll('.cb-lb-group')].map((li) => li.textContent),
+				groupRadii: [...ul.querySelectorAll('.cb-lb-group')].map((li) => {
+					const cs = getComputedStyle(li);
+					return [cs.borderTopLeftRadius, cs.borderTopRightRadius];
+				}),
+				widthDiff: Math.abs(box.width - btn.width),
+				leftDiff: Math.abs(box.left - btn.left)
 			};
-		});
+		}, picker);
 	};
 	let list = await listed();
 	assert.equal(list.options.length, 10);
 	assert.match(list.options[0], /^Auto/);
 	assert.deepEqual(list.groups, ['Interfaces', 'Network devices']);
+	assert.ok(list.widthDiff <= 1 && list.leftDiff <= 1, 'traffic dropdown width and edges match its trigger');
+	assert.ok(list.groupRadii.every(([tl, tr]) => tl === '0px' && tr === '0px'), 'group dividers stay flat without curved corners');
 	assert.ok(list.options.includes('LAN (br-lan)') || list.options.some((o) => o.endsWith('(br-lan)')));
 	await page.click('.cb-lb-list li[role="option"]:has-text("(br-lan)")');
 	assert.equal(await page.evaluate(() => localStorage.getItem('carbon.traffic')), 'br-lan');
@@ -305,6 +315,9 @@ test('dashboard shows merged devices, Wi-Fi details, IPv6, sensors and a traffic
 	await page.click('.cb-lb-list li[role="option"] >> text="wan"');
 	assert.equal(await page.evaluate(() => localStorage.getItem('carbon.traffic')), 'wan');
 	assert.equal(await page.textContent(picker), 'wan');
+	list = await listed();
+	assert.ok(list.widthDiff <= 1 && list.leftDiff <= 1, 'traffic dropdown width still matches its trigger for short labels');
+	await page.keyboard.press('Escape');
 	/* keyboard: Escape closes and returns focus to the trigger */
 	await page.focus(picker);
 	await page.keyboard.press('ArrowDown');

@@ -3,8 +3,8 @@
 #
 #   ./honk/build_honk_core.sh [--if-needed] <arch|target_triple> [output_file] [source_dir]
 #
-# --if-needed: skip when the output exists and its .stamp matches the target
-# (or has no stamp, i.e. a prebuilt artifact); rebuild on a target mismatch.
+# --if-needed skips an output whose .stamp matches the target. An output
+# without a stamp is treated as prebuilt.
 set -euo pipefail
 
 IF_NEEDED=0
@@ -59,7 +59,7 @@ if [ "$IF_NEEDED" = 1 ] && [ -f "$OUT_FILE" ]; then
   echo "==> honk-core target changed, rebuilding: $OUT_FILE"
 fi
 
-# Building: drop the old artifact so a failed build cannot be reused.
+# Remove the old artifact before building.
 rm -f "$OUT_FILE" "$OUT_FILE.stamp"
 
 MAKEFILE="${HONK_MAKEFILE:-$SCRIPT_DIR/Makefile}"
@@ -98,7 +98,7 @@ command -v bpf-linker >/dev/null 2>&1 || { echo "ERROR: bpf-linker not found in 
 
 echo "==> zig $(zig version)"
 
-# bpf-linker 0.11.0 reports 0.0.0; its tarball is checked by sha256 at install time.
+# bpf-linker 0.11.0 reports 0.0.0; CI verifies the tarball by sha256.
 echo "==> $(bpf-linker --version 2>/dev/null | head -n 1)"
 
 cd "$SRC_DIR"
@@ -122,7 +122,7 @@ if command -v readelf >/dev/null 2>&1; then
   readelf -S "$EBPF_OBJ" | grep -q '\.BTF' || { echo "ERROR: $EBPF_OBJ has no .BTF section" >&2; exit 1; }
 fi
 
-# boring-sys runs bindgen, which needs the target's headers instead of the host's.
+# bindgen needs the target's headers, not the host's.
 export BINDGEN_EXTRA_CLANG_ARGS="$(
   zig cc -target "$ZIG_TARGET" -E -x c /dev/null -v 2>&1 |
     tr ' ' '\n' |
@@ -131,11 +131,11 @@ export BINDGEN_EXTRA_CLANG_ARGS="$(
          /^-D$/ { getline; if ($0 != "_DEBUG") printf "-D%s ", $0 }'
 )"
 
-# A caller-set linker for this target (OpenWrt-Add pins gcc for its other Rust
-# packages) would beat cargo-zigbuild's own and link musl CRT objects with it.
+# An inherited target linker (OpenWrt-Add pins gcc for its other Rust packages)
+# would replace cargo-zigbuild's and break musl CRT linking.
 unset "CARGO_TARGET_$(printf '%s' "$RUST_TARGET" | tr 'a-z-' 'A-Z_')_LINKER"
 
-# Prevent CI tag refs from overriding the short commit hash via build.rs.
+# Keep CI tag refs from overriding the short commit hash via build.rs.
 unset GITHUB_REF
 
 echo "==> Building honk-core for $RUST_TARGET..."

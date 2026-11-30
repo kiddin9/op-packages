@@ -3,8 +3,8 @@
 #
 #   ./dae/build_dae_core.sh [--if-needed] <arch|target_triple> [output_file] [source_dir]
 #
-# --if-needed: skip when the output exists and its .stamp matches the target
-# (or has no stamp, i.e. a prebuilt artifact); rebuild on a target mismatch.
+# --if-needed skips an output whose .stamp matches the target. An output
+# without a stamp is treated as prebuilt.
 set -euo pipefail
 
 IF_NEEDED=0

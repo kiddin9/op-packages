@@ -5,13 +5,12 @@ node {
 }
 
 subscription {
-    # 短形式：默认 86400s 刷新一次
-    # sub: 'http://sub'
+    # 默认每 86400 秒刷新一次。
+    # sub: 'https://example.com/sub'
+    # sub_ua: 'https://example.com/sub'(honk/1.0)
 
-    # 短形式 + UA：默认 86400s 刷新一次
-    # sub_ua: 'http://sub'(honk/1.0 like)
-
-    # 块形式可按订阅名自定义 url / ua / interval（如 '10000s'，或设 0 禁用刷新；注意勿在注释里保留大括号）
+    # 块形式可按订阅名设置 url / ua / interval；interval 为 0 时不刷新。
+    # 注释里不要留大括号，否则会触发 legacy-comment-brace 警告。
 }
 
 group {

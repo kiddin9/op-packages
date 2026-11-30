@@ -390,6 +390,14 @@ test('FlowCone, HONK and irqbalance reuse existing semantic sidebar icons', () =
 		assert.notEqual(C.icon(name), C.icon('nonexistent'));
 });
 
+test('DAE family plugins reuse the proxy send sidebar icon', () => {
+	const C = load();
+	for (const name of ['dae', 'daed', 'daed-next', 'daeuniverse'])
+		assert.equal(C.pageIcon(name, 'services'), 'send');
+	assert.equal(C.pageIcon('daemon', 'services'), 'dot');
+	assert.notEqual(C.icon('send'), C.icon('nonexistent'));
+});
+
 test('dashboard layout defaults, UCI serialization and attribute round-trip', () => {
 	const C = load();
 	const L = C.dashboardLayout;

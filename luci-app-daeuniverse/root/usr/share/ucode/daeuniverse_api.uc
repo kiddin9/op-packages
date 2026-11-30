@@ -257,8 +257,8 @@ function is_valid_socket_addr(addr) {
 	return true;
 }
 
-// dae is validated authoritatively via `dae validate -c`; honk-core lacks a
-// validate subcommand, so perform lightweight native_api sanity checks here.
+// dae is checked by `dae validate -c`; honk has no validate command, so check
+// the native_api fields here.
 export function validate_api_for_core(core, cfg) {
 	if (!cfg || core == "dae") return { ok: true };
 	if (cfg.config_write && (!cfg.secret || cfg.secret == "") && !cfg.password_auth) {

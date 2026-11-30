@@ -6,11 +6,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=dae
-PKG_VERSION:=2026.11.29~485e30e
-PKG_RELEASE:=64
+PKG_VERSION:=2026.11.29~458e278
+PKG_RELEASE:=65
 
 DAE_SRC_URL:=https://github.com/olicesx/dae.git
-DAE_SRC_VERSION:=485e30eb4ed3ba85f46811d050d803cabdd9e981
+DAE_SRC_VERSION:=458e278de568b0a768712fe4a9580ee8fd98812b
 DAE_SHORT_VERSION:=$(shell printf '%.7s' "$(DAE_SRC_VERSION)")
 
 PKG_LICENSE:=AGPL-3.0-only
@@ -34,13 +34,11 @@ define Package/dae
 endef
 
 define Package/dae/description
-  kdae (olicesx/dae kdae branch) is an eBPF transparent proxy engine with native API support.
-  Kernel requirements when building firmware: CONFIG_KERNEL_CGROUP_BPF=y,
-  CONFIG_KERNEL_BPF_EVENTS=y, CONFIG_KERNEL_KPROBES=y, CONFIG_KERNEL_KPROBE_EVENTS=y,
-  and CONFIG_KERNEL_DEBUG_INFO_BTF=y (or select DAE_USE_VMLINUX_BTF).
-  AF_XDP (KERNEL_XDP_SOCKETS) is not used.
-  The installed core is the prebuilt binary from dae/build_dae_core.sh, as in the
-  release packages; see "dae/files/dae.bin" in the README.
+  kdae (olicesx/dae, kdae branch) is an eBPF transparent proxy engine with native API support.
+  Firmware kernels need CONFIG_KERNEL_CGROUP_BPF=y, CONFIG_KERNEL_BPF_EVENTS=y,
+  CONFIG_KERNEL_KPROBES=y, CONFIG_KERNEL_KPROBE_EVENTS=y and CONFIG_KERNEL_DEBUG_INFO_BTF=y
+  (or select DAE_USE_VMLINUX_BTF). The package installs the prebuilt core built by
+  dae/build_dae_core.sh.
 endef
 
 define Package/dae/config
@@ -62,13 +60,11 @@ define Build/Prepare
 	mkdir -p "$(PKG_BUILD_DIR)"
 endef
 
-# The core is a host-built, static Go binary: dae/build_dae_core.sh reuses
-# files/dae.bin when it is present (CI and release builds) and otherwise
-# compiles it from source on the build host. Nothing here needs the OpenWrt
-# BPF toolchain (bpf-headers/LLVM), so selecting dae does not change the
-# firmware's BPF configuration.
+# dae/build_dae_core.sh reuses files/dae.bin when it is present (CI and
+# release) and otherwise builds it on the host. No OpenWrt BPF toolchain is
+# involved, so selecting dae leaves the firmware's LLVM config untouched.
 define Build/Compile
-	@[ -f "$(CURDIR)/files/dae.bin" ] || echo "NOTE: $(CURDIR)/files/dae.bin is missing; build_dae_core.sh builds it from source, which needs go, clang, llvm-strip, git and network access (or install the release .ipk/.apk)." >&2
+	@[ -f "$(CURDIR)/files/dae.bin" ] || echo "NOTE: $(CURDIR)/files/dae.bin is missing; build_dae_core.sh will build it from source (needs go, clang, llvm-strip, git and network)." >&2
 	"$(CURDIR)/build_dae_core.sh" --if-needed "$(ARCH)" "$(CURDIR)/files/dae.bin"
 	$(INSTALL_DIR) "$(PKG_INSTALL_DIR)/bin"
 	$(INSTALL_BIN) "$(CURDIR)/files/dae.bin" "$(PKG_INSTALL_DIR)/bin/dae"

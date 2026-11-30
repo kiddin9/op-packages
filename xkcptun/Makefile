@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xkcptun
-PKG_RELEASE:=15
+PKG_RELEASE:=16
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/liudf0716/xkcptun.git
 PKG_SOURCE_DATE:=2026-11-29
-PKG_SOURCE_VERSION:=149dd2a8131ce758830ab98b50b19de33078c3fe
+PKG_SOURCE_VERSION:=4ccf8180fcb05f7ad49bc5b83f9164c8ba41e02b
 PKG_MIRROR_HASH:=skip
 
 PKG_MAINTAINER:=Dengfeng Liu <liudf0716@gmail.com>

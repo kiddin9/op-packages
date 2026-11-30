@@ -218,11 +218,11 @@ prepare_external_interface() {
 	[ -z "$external_interface" ] && echo "No ExternalInterface " >&2 && return
 	local external_interface_name
 
-	if [ "$external_interface" = "wwan" ]; then
-		external_interface_name=$(ubus call network.interface."$external_interface" status | jsonfilter -e '@.device')
-	else
-		external_interface_name=$(uci get network."$external_interface".device)
+	. /lib/functions/network.sh
+	if ! network_get_device external_interface_name "$external_interface"; then
+		external_interface_name=$(ubus call network.interface."$external_interface" status 2>/dev/null | jsonfilter -e '@.l3_device' -e '@.device' | head -n 1)
 	fi
+	[ -z "$external_interface_name" ] && external_interface_name=$(uci -q get network."$external_interface".device)
 
 	[ -z "$external_interface_name" ] && echo "Failed to get device name for $external_interface" >&2 && return
   
@@ -230,6 +230,9 @@ prepare_external_interface() {
 }
 
 prepare_wifidog_conf() {
+	local old_umask
+	old_umask=$(umask)
+	umask 077
 	[ -f "$CONFIGFILE" ] && rm -f "$CONFIGFILE"
 	local auth_server_mode_value='"cloud", "bypass", "local"'
 	
@@ -261,7 +264,7 @@ prepare_wifidog_conf() {
 		'external_interface:string'	\
 		'enable_anti_nat:bool:0' \
 		'enable_privileged_ops:bool:0' \
-		'privileged_ops_secret:string:chawrt@2026' \
+		'privileged_ops_secret:string' \
 		'ttl_values:string:64,128' \
 		'anti_nat_permit_macs:string' \
 		'disable_portal_auth:bool:0' \
@@ -281,22 +284,27 @@ prepare_wifidog_conf() {
 	prepare_device_info
 	config_foreach handle_gateway gateway
 	prepare_common_settings
+	umask "$old_umask"
 	return 0
 }
 
 service_triggers() {
 	procd_add_reload_trigger "wifidogx"
+	procd_add_reload_interface_trigger "wan"
+	procd_add_reload_interface_trigger "wwan"
 }
 
 start_service() {
 	config_load "$NAME"
 
-	prepare_wifidog_conf || return 1
-
+	local enabled=0
+	config_get_bool enabled common enabled 0
 	if [ "$enabled" -eq 0 ]; then
 		echo "wifidogx is disabled, exit..." >&2
-		return
+		return 0
 	fi
+
+	prepare_wifidog_conf || return 1
 
 	procd_open_instance
 	procd_set_param command "$PROG" -c "$CONFIGFILE" -s -f -d "$log_level"

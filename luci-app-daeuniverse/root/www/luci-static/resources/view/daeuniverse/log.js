@@ -84,10 +84,12 @@ return view.extend({
 
 		document.addEventListener('visibilitychange', onVisibilityChange);
 
-		return E('fieldset', { 'class': 'cbi-section', 'id': '_log_fieldset' }, [
-			E('legend', {}, _('Logs')),
-			E('div', { 'style': 'margin-bottom: 10px;' }, [ btnClear ]),
-			logTextarea
+		return E('div', { 'class': 'cbi-section', 'id': '_log_fieldset' }, [
+			E('h3', {}, _('Logs')),
+			E('div', { 'class': 'cbi-section-node' }, [
+				E('div', { 'style': 'margin-bottom: 10px;' }, [ btnClear ]),
+				logTextarea
+			])
 		]);
 	}
 });

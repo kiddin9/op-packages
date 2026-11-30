@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=apfree-wifidog
-PKG_RELEASE:=13
+PKG_RELEASE:=14
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/liudf0716/apfree-wifidog.git
 PKG_SOURCE_DATE:=2026-11-26
-PKG_SOURCE_VERSION:=bd7bb0236b580458fc2b66afd6bb4605c806a11a
+PKG_SOURCE_VERSION:=432778ffb67ecd229aaa2ac7e1ff7344a3054111
 PKG_MIRROR_HASH:=skip
 
 PKG_MAINTAINER:=Dengfeng Liu <liudf0716@gmail.com>
@@ -29,7 +29,7 @@ define Package/apfree-wifidog
   CATEGORY:=Network
 	DEPENDS:=+zlib +libjson-c +libevent2 +libevent2-openssl +libuci \
 						+openssl-util +libnetfilter-queue +conntrack +libmosquitto \
-						+libnftnl +libmnl +libbpf +aw-bpf
+						+libnftnl +libmnl +libbpf
   TITLE:=Apfree's wireless captive portal solution
   URL:=https://github.com/liudf0716/apfree_wifidog
 endef
