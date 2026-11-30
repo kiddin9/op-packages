@@ -63,7 +63,7 @@ test.after(async () => {
 	if (minRoot) fs.rmSync(minRoot, { recursive: true, force: true });
 });
 
-async function open(url, { width = 1280, height = 900, appearance = 'light', storage = {}, touch = false } = {}) {
+async function open(url, { width = 1280, height = 900, appearance = 'light', storage = {}, touch = false, beforeGoto } = {}) {
 	const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, colorScheme: appearance === 'dark' ? 'dark' : 'light' });
 	await context.addInitScript((items) => {
 		for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v);
@@ -72,6 +72,7 @@ async function open(url, { width = 1280, height = 900, appearance = 'light', sto
 	const errors = [];
 	page.on('pageerror', (e) => errors.push(e.message));
 	page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+	if (beforeGoto) await beforeGoto(page);
 	await page.goto(base + url);
 	return { page, context, errors };
 }
@@ -112,6 +113,9 @@ test('side-router discovery works without DHCP and distinguishes neighbours, gat
 						},
 						wireless: async () => ({}),
 						hostHints: async () => ({}),
+						allDevices: async () => null,
+						topologyWired: async () => null,
+						topologyRoutes: async () => null,
 						neighbors: async () => [
 							'IP address HW type Flags HW address Mask Device',
 							'192.168.1.1 0x1 0x2 00:11:32:aa:bb:01 * br-lan',
@@ -343,11 +347,11 @@ test('dashboard customization supports presets, multiple traffic panels, Wi-Fi/t
 		await dashboardReady(page);
 		const defaultSpans = await page.evaluate(() => [...document.querySelectorAll('.cb-dash > .cb-card:not(.hidden)')].map((el) => {
 			const span = (el.className.match(/span-\d+/) || [])[0];
-			const role = (el.className.match(/cb-(hero|traffic|resources|tile-\w+|clients|wireless|interfaces)/) || [])[0];
+			const role = (el.className.match(/cb-(hero|topology|traffic|resources|tile-\w+|clients|wireless|interfaces)/) || [])[0];
 			return role + ':' + span;
 		}));
 		assert.deepEqual(defaultSpans, [
-			'cb-hero:span-12', 'cb-traffic:span-8', 'cb-resources:span-4',
+			'cb-hero:span-12', 'cb-topology:span-12', 'cb-traffic:span-8', 'cb-resources:span-4',
 			'cb-tile-devices:span-3', 'cb-tile-connections:span-3', 'cb-tile-load:span-3', 'cb-tile-uptime:span-3',
 			'cb-clients:span-12', 'cb-wireless:span-6', 'cb-interfaces:span-6'
 		]);
@@ -389,11 +393,11 @@ test('dashboard customization supports presets, multiple traffic panels, Wi-Fi/t
 		});
 		const multiSpans = await page.evaluate(() => [...document.querySelectorAll('.cb-dash > .cb-card:not(.hidden)')].map((el) => {
 			const span = (el.className.match(/span-\d+/) || [])[0];
-			const role = (el.className.match(/cb-(hero|traffic|resources|tile-\w+|clients|wireless|interfaces)/) || [])[0];
+			const role = (el.className.match(/cb-(hero|topology|traffic|resources|tile-\w+|clients|wireless|interfaces)/) || [])[0];
 			return role + ':' + span;
 		}));
 		assert.deepEqual(multiSpans, [
-			'cb-hero:span-12', 'cb-traffic:span-6', 'cb-traffic:span-6', 'cb-resources:span-12',
+			'cb-hero:span-12', 'cb-topology:span-12', 'cb-traffic:span-6', 'cb-traffic:span-6', 'cb-resources:span-12',
 			'cb-tile-connections:span-3', 'cb-tile-load:span-3', 'cb-tile-temp:span-3', 'cb-tile-uptime:span-3',
 			'cb-interfaces:span-12', 'cb-clients:span-12'
 		]);
@@ -521,13 +525,14 @@ test('dashboard customization supports presets, multiple traffic panels, Wi-Fi/t
 		assert.deepEqual(phone.errors, []);
 	} finally { await phone.context.close(); }
 
-	/* 3. Standalone Wi-Fi tile (no clients card or devices tile) + dark-mode customizer drawer */
+	/* 3. Standalone Wi-Fi tile (no topology, clients card or devices tile) + dark-mode customizer drawer */
 	const dark = await open('/src/preview/index.html?lang=zh-Hans', {
 		width: 1440, height: 1000, appearance: 'dark',
-		storage: { 'carbon.dashboard': 'hero=1;sections=tiles monitor details;monitor=none;tiles=wifi temp;details=none' }
+		storage: { 'carbon.dashboard': 'hero=1;topology=0;sections=topology tiles monitor details;monitor=none;tiles=wifi temp;details=none' }
 	});
 	try {
 		await dark.page.waitForFunction(() => /^\d+$/.test(document.querySelector('.cb-tile-wifi .cb-tile-val')?.textContent || ''));
+		assert.equal(await dark.page.locator('.cb-topology').count(), 0, 'standalone Wi-Fi tile test omits topology');
 		assert.match(await dark.page.textContent('.cb-tile-wifi .cb-tile-sub'), /GHz/);
 		await dark.page.click('.cb-customize-btn');
 		await dark.page.waitForSelector('.cb-sheet.show');
@@ -958,13 +963,14 @@ test('dashboard clarifies load average status and shows multi-SSID wireless band
 		} finally { await context.close(); }
 	}
 
-	/* 2. Standalone Wireless card (no clients card, devices tile, or wifi tile) still fetches per-SSID counts */
+	/* 2. Standalone Wireless card (no topology, clients card, devices tile, or wifi tile) still fetches per-SSID counts */
 	const solo = await open('/src/preview/index.html?lang=zh-Hans', {
 		width: 1280, height: 900,
-		storage: { 'carbon.dashboard': 'hero=0;sections=details monitor tiles;monitor=none;tiles=none;details=wireless' }
+		storage: { 'carbon.dashboard': 'hero=0;topology=0;sections=topology details monitor tiles;monitor=none;tiles=none;details=wireless' }
 	});
 	try {
 		await solo.page.waitForFunction(() => document.querySelector('.cb-wireless .cb-count')?.textContent === '8');
+		assert.equal(await solo.page.locator('.cb-topology').count(), 0, 'standalone Wireless card test omits topology');
 		const counts = await solo.page.$$eval('.cb-wireless .cb-wifi-clients', (els) => els.map((e) => e.textContent));
 		assert.deepEqual(counts, ['3 台设备', '5 台设备']);
 		assert.deepEqual(solo.errors, []);
@@ -2137,17 +2143,18 @@ test('phone drawer traps the page behind it and restores focus', async () => {
 
 async function styleSnapshot(url, width) {
 	const { page, context, errors } = await open(url, { width, height: 900 });
-	if (url.includes('index.html')) await dashboardReady(page);
-	else await page.waitForSelector('.cb-login-card');
-	await page.waitForTimeout(300);
-	const props = ['display', 'position', 'color', 'background-color', 'background-image', 'font-size', 'font-weight', 'line-height',
-		'padding-top', 'padding-left', 'margin-top', 'margin-left', 'border-top-width', 'border-top-color', 'border-top-left-radius',
-		'gap', 'opacity', 'visibility', 'box-shadow', 'backdrop-filter', 'grid-template-columns', 'flex-direction', 'transform', 'text-decoration-line'];
-	const snapshot = await page.evaluate((list) => [...document.querySelectorAll('body *:not(svg *)')]
-		.filter((el) => !el.closest('.cb-chart, .cb-spark, .cb-ring'))
-		.map((el) => { const cs = getComputedStyle(el); return el.tagName + '.' + el.className + ' ' + list.map((p) => cs.getPropertyValue(p)).join('|'); }), props);
-	await context.close();
-	return { snapshot, errors };
+	try {
+		if (url.includes('index.html')) await dashboardReady(page);
+		else await page.waitForSelector('.cb-login-card');
+		await page.waitForTimeout(300);
+		const props = ['display', 'position', 'color', 'background-color', 'background-image', 'font-size', 'font-weight', 'line-height',
+			'padding-top', 'padding-left', 'margin-top', 'margin-left', 'border-top-width', 'border-top-color', 'border-top-left-radius',
+			'gap', 'opacity', 'visibility', 'box-shadow', 'backdrop-filter', 'grid-template-columns', 'flex-direction', 'transform', 'text-decoration-line'];
+		const snapshot = await page.evaluate((list) => [...document.querySelectorAll('body *:not(svg *)')]
+			.filter((el) => !el.closest('.cb-chart, .cb-spark, .cb-ring, .cb-topo-flows'))
+			.map((el) => { const cs = getComputedStyle(el); return el.tagName + '.' + el.className + ' ' + list.map((p) => cs.getPropertyValue(p)).join('|'); }), props);
+		return { snapshot, errors };
+	} finally { await context.close(); }
 }
 
 for (const [name, url, width] of [['overview', 'preview/index.html?lang=en', 1440], ['overview phone', 'preview/index.html?lang=en', 390], ['login', 'preview/login.html?lang=en', 1280]]) {
@@ -2160,3 +2167,262 @@ for (const [name, url, width] of [['overview', 'preview/index.html?lang=en', 144
 		assert.deepEqual(diff.slice(0, 5), []);
 	});
 }
+
+async function assertTopologyWiresConnected(page, label) {
+	await page.waitForSelector('.cb-topology .cb-topo-wires path.cb-topo-wire', { state: 'attached' });
+	await page.waitForFunction(() => {
+		const paths = [...document.querySelectorAll('.cb-topology .cb-topo-wires path.cb-topo-wire')];
+		return paths.length > 0 && paths.every((p) => p.getAttribute('d'));
+	});
+	await page.waitForFunction(() => {
+		const router = document.querySelector('.cb-topology .cb-topo-router');
+		const title = router && router.querySelector('.cb-topo-title');
+		const model = router && router.querySelector('.cb-topo-sub');
+		return !!(title && title.textContent.trim() && model && !model.classList.contains('hidden'));
+	});
+	await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+	const checks = await page.evaluate(() => {
+		const stage = document.querySelector('.cb-topology .cb-topo-stage');
+		const svg = document.querySelector('.cb-topology .cb-topo-wires');
+		const stageBox = stage.getBoundingClientRect();
+		const svgBox = svg.getBoundingClientRect();
+		const gw = document.querySelector('.cb-topology .cb-topo-gw');
+		const router = document.querySelector('.cb-topology .cb-topo-router');
+		const branches = [...document.querySelectorAll('.cb-topology .cb-topo-radio, .cb-topology .cb-topo-wired')];
+		const pairs = [[gw, router], ...branches.map((br) => [router, br])];
+		const paths = [...document.querySelectorAll('.cb-topology .cb-topo-wires path.cb-topo-wire')];
+		return {
+			svgAlign: {
+				dl: Math.abs(svgBox.left - stageBox.left),
+				dt: Math.abs(svgBox.top - stageBox.top),
+				dw: Math.abs(svgBox.width - stageBox.width),
+				dh: Math.abs(svgBox.height - stageBox.height)
+			},
+			viewBox: svg.getAttribute('viewBox'),
+			expectedViewBox: '0 0 ' + Math.round(stageBox.width) + ' ' + Math.round(stageBox.height),
+			pairCount: pairs.length,
+			pathCount: paths.length,
+			wires: paths.slice(0, pairs.length).map((p, i) => {
+				const [fromEl, toEl] = pairs[i];
+				const a = fromEl.getBoundingClientRect(), b = toEl.getBoundingClientRect();
+				const ctm = p.getScreenCTM();
+				const toScreen = (pt) => ({
+					x: pt.x * ctm.a + pt.y * ctm.c + ctm.e,
+					y: pt.x * ctm.b + pt.y * ctm.d + ctm.f
+				});
+				const len = p.getTotalLength();
+				const p0 = toScreen(p.getPointAtLength(0));
+				const p1 = toScreen(p.getPointAtLength(len));
+				const acy = (a.top + a.bottom) / 2;
+				const bcy = (b.top + b.bottom) / 2;
+				let ex0, ey0, ex1, ey1;
+				if (b.left >= a.right - 2) {
+					ex0 = a.right; ey0 = acy; ex1 = b.left; ey1 = bcy;
+				}
+				else if (b.left <= a.left + 20) {
+					ex0 = a.left + 18; ey0 = a.bottom; ex1 = a.left + 18; ey1 = b.top;
+				}
+				else {
+					ex0 = a.left + 18; ey0 = a.bottom; ex1 = b.left; ey1 = bcy;
+				}
+				return {
+					idx: i,
+					len,
+					d0: Math.hypot(p0.x - ex0, p0.y - ey0),
+					d1: Math.hypot(p1.x - ex1, p1.y - ey1)
+				};
+			})
+		};
+	});
+	assert.equal(checks.viewBox, checks.expectedViewBox, `${label}: SVG viewBox matches stage dimensions`);
+	assert.ok(
+		checks.svgAlign.dl <= 1.5 && checks.svgAlign.dt <= 1.5 && checks.svgAlign.dw <= 1.5 && checks.svgAlign.dh <= 1.5,
+		`${label}: SVG overlay matches stage rect (${JSON.stringify(checks.svgAlign)})`
+	);
+	assert.equal(checks.pathCount, checks.pairCount, `${label}: wire count matches node pairs`);
+	assert.ok(checks.pathCount >= 4, `${label}: at least 4 topology wires`);
+	for (const w of checks.wires) {
+		assert.ok(w.len > 4, `${label}: wire #${w.idx} has non-zero length (${w.len})`);
+		assert.ok(w.d0 <= 1.5, `${label}: wire #${w.idx} start matches source node edge (err=${w.d0.toFixed(2)}px)`);
+		assert.ok(w.d1 <= 1.5, `${label}: wire #${w.idx} end matches target node edge (err=${w.d1.toFixed(2)}px)`);
+	}
+}
+
+test('network topology renders SVG wires, filters discovered devices on click, and supports customizer ordering', async () => {
+	const { page, context, errors } = await open('/src/preview/index.html?lang=zh-Hans', { width: 1440, height: 1000 });
+	try {
+		await dashboardReady(page);
+		await assertTopologyWiresConnected(page, 'desktop 1440px');
+		const topoBox = await page.locator('.cb-topology .cb-topo-wires').boundingBox();
+		assert.ok(topoBox.width > 400 && topoBox.height > 120, 'SVG wire overlay sized to topology stage');
+
+		// Click Carbon-Home-5G SSID row -> filters .cb-clients to 5 Wi-Fi clients
+		await page.locator('.cb-topology .cb-topo-row', { hasText: 'Carbon-Home-5G' }).click();
+		await page.waitForSelector('.cb-filter-chip');
+		assert.match(await page.textContent('.cb-filter-chip'), /Carbon-Home-5G/);
+		assert.equal(await page.locator('.cb-clients .cb-list li').count(), 5);
+		assert.equal(await page.textContent('.cb-clients .cb-count'), '5 / 17');
+
+		// Click lan1 wired port -> filters .cb-clients to 2 lan1 devices
+		await page.locator('.cb-topology .cb-topo-row', { hasText: 'lan1' }).click();
+		assert.match(await page.textContent('.cb-filter-chip'), /lan1/);
+		assert.equal(await page.locator('.cb-clients .cb-list li').count(), 2);
+		assert.match(await page.textContent('.cb-clients'), /DiskStation/);
+
+		// Clear filter restores full count
+		await page.click('.cb-filter-chip');
+		assert.equal(await page.locator('.cb-filter-bar:not(.hidden)').count(), 0);
+		assert.equal(await page.textContent('.cb-clients .cb-count'), '17');
+
+		// Customizer: disable topology and verify clean removal, then re-enable, reorder, and verify cancel rollback
+		await page.click('.cb-customize-btn');
+		await page.waitForSelector('.cb-sheet.show');
+		assert.match(await page.textContent('.cb-sheet-group[data-sec-key="topology"] .cb-sheet-group-title'), /网络拓扑/);
+		await page.click('[data-row-key="topology"] .cbi-checkbox input');
+		assert.equal(await page.locator('.cb-topology').count(), 0);
+		await page.click('[data-row-key="topology"] .cbi-checkbox input');
+		await page.waitForSelector('.cb-topology');
+		await page.click('.cb-sheet-group[data-sec-key="topology"] .cb-sheet-group-head .cbi-button-down');
+		const reordered = await page.evaluate(() => [...document.querySelectorAll('.cb-dash > .cb-card:not(.hidden)')].map((el) => el.dataset.panelKey));
+		assert.ok(
+			reordered.indexOf('topology') > reordered.indexOf('resources') &&
+			reordered.indexOf('topology') < reordered.indexOf('tile:devices'),
+			'moving topology down places it after core monitoring: ' + JSON.stringify(reordered)
+		);
+		await page.click('.cb-sheet .cb-sheet-close');
+		await page.waitForFunction(() => !document.querySelector('.cb-sheet'));
+		const rolledBack = await page.evaluate(() => [...document.querySelectorAll('.cb-dash > .cb-card:not(.hidden)')].map((el) => el.dataset.panelKey));
+		assert.ok(
+			rolledBack.indexOf('topology') > rolledBack.indexOf('hero') &&
+			rolledBack.indexOf('topology') < rolledBack.indexOf('resources'),
+			'closing customizer rolls topology back ahead of core monitoring: ' + JSON.stringify(rolledBack)
+		);
+		await page.waitForFunction(() => (document.querySelector('.cb-topology')?.getAnimations().length || 0) === 0, null, { timeout: 2000 });
+		await assertTopologyWiresConnected(page, 'desktop post-cancel');
+
+		// Disable Discovered devices -> clicking lan1 falls back to DHCP page
+		await page.click('.cb-customize-btn');
+		await page.waitForSelector('.cb-sheet.show');
+		await page.click('[data-row-key="details:clients"] .cbi-checkbox input');
+		await page.click('.cb-sheet .cbi-button-save');
+		await page.waitForFunction(() => !document.querySelector('.cb-sheet'));
+		await Promise.all([
+			page.waitForURL(/page=admin(%2F|\/)network(%2F|\/)dhcp/),
+			page.locator('.cb-topology .cb-topo-row', { hasText: 'lan1' }).click()
+		]);
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+test('network topology connects wires accurately at tablet width and in minified build', async () => {
+	// Tablet 1024px light: 2-column layout (uplink stacked above router, downstream branches on right)
+	const tablet = await open('/src/preview/index.html?lang=en', { width: 1024, height: 900, appearance: 'light' });
+	try {
+		await dashboardReady(tablet.page);
+		await assertTopologyWiresConnected(tablet.page, 'tablet 1024px');
+		const geom = await tablet.page.evaluate(() => {
+			const gw = document.querySelector('.cb-topology .cb-topo-gw').getBoundingClientRect();
+			const rt = document.querySelector('.cb-topology .cb-topo-router').getBoundingClientRect();
+			const br = document.querySelector('.cb-topology .cb-topo-wired').getBoundingClientRect();
+			return {
+				stacked: gw.bottom < rt.top,
+				twoCol: br.left > rt.right,
+				overflow: document.documentElement.scrollWidth > innerWidth
+			};
+		});
+		assert.equal(geom.stacked, true, 'tablet layout stacks uplink above router');
+		assert.equal(geom.twoCol, true, 'tablet layout places downstream branches in second column');
+		assert.equal(geom.overflow, false, 'zero horizontal overflow at 1024px');
+		await shot(tablet.page, 'topology-tablet-light.png', { fullPage: true });
+		assert.deepEqual(tablet.errors, []);
+	} finally { await tablet.context.close(); }
+
+	// Minified build desktop dark: minified topology.js renders SVG wires and interactive filtering
+	const min = await open('/min/preview/index.html?lang=en', { width: 1440, height: 1000, appearance: 'dark' });
+	try {
+		await dashboardReady(min.page);
+		await assertTopologyWiresConnected(min.page, 'minified desktop 1440px dark');
+		await min.page.locator('.cb-topology .cb-topo-row', { hasText: 'lan1' }).click();
+		await min.page.waitForSelector('.cb-filter-chip');
+		assert.match(await min.page.textContent('.cb-filter-chip'), /lan1/);
+		assert.equal(await min.page.locator('.cb-clients .cb-list li').count(), 2);
+		assert.equal(await min.page.textContent('.cb-clients .cb-count'), '2 / 17');
+		await min.page.click('.cb-filter-chip');
+		assert.equal(await min.page.textContent('.cb-clients .cb-count'), '17');
+		assert.deepEqual(min.errors, []);
+	} finally { await min.context.close(); }
+});
+
+test('network topology gracefully degrades when FDB backend is unavailable and fits 390px phone viewport', async () => {
+	const mock = fs.readFileSync(path.join(ROOT, 'preview', 'mock.js'), 'utf8');
+	const { page, context, errors } = await open('/src/preview/index.html?lang=en', {
+		width: 390, height: 844, appearance: 'dark',
+		beforeGoto: (p) => p.route('**/preview/mock.js', (route) => route.fulfill({
+			contentType: 'text/javascript',
+			body: mock + '\nwindow.CarbonPreview.provider.topologyWired = async () => { throw new Error("ubus code 4"); };'
+		}))
+	});
+	try {
+		await dashboardReady(page);
+		await page.waitForSelector('.cb-topology .cb-topo-port-pill');
+		assert.equal(await page.locator('.cb-topology .cb-topo-wired .cb-topo-row').count(), 0, 'aggregate mode omits per-port wired rows');
+		const pills = await page.$$eval('.cb-topology .cb-topo-port-pill', (els) => els.map((e) => e.textContent.trim()));
+		assert.deepEqual(pills, ['lan1 · 2.5G FD', 'lan2 · 1G FD', 'lan4 · 1G FD'], 'active port pills exclude link-down lan3');
+		await assertTopologyWiresConnected(page, 'phone 390px dark');
+		const phoneGeom = await page.evaluate(() => {
+			const gw = document.querySelector('.cb-topology .cb-topo-gw').getBoundingClientRect();
+			const rt = document.querySelector('.cb-topology .cb-topo-router').getBoundingClientRect();
+			const wired = document.querySelector('.cb-topology .cb-topo-wired').getBoundingClientRect();
+			return {
+				gwAboveRouter: gw.bottom < rt.top,
+				routerAboveWired: rt.bottom < wired.top,
+				indented: wired.left > rt.left + 20,
+				overflow: document.documentElement.scrollWidth > innerWidth
+			};
+		});
+		assert.equal(phoneGeom.gwAboveRouter, true, 'phone layout stacks uplink above router');
+		assert.equal(phoneGeom.routerAboveWired, true, 'phone layout stacks router above wired branch');
+		assert.equal(phoneGeom.indented, true, 'phone layout indents downstream branches for elbow rail');
+		assert.equal(phoneGeom.overflow, false, 'zero horizontal overflow at 390px');
+		await page.click('.cb-topology .cb-topo-wired-head');
+		await page.waitForSelector('.cb-filter-chip');
+		assert.match(await page.textContent('.cb-filter-chip'), /Wired/);
+		assert.equal(await page.textContent('.cb-clients .cb-count'), '9 / 17');
+		await page.click('.cb-filter-chip');
+		assert.equal(await page.locator('.cb-filter-bar:not(.hidden)').count(), 0);
+		assert.equal(await page.textContent('.cb-clients .cb-count'), '17');
+		await shot(page, 'topology-degraded-phone-dark.png', { fullPage: true });
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});
+
+test('slow topologyWired RPC does not block overview clients, CPU or traffic rendering', async () => {
+	const mock = fs.readFileSync(path.join(ROOT, 'preview', 'mock.js'), 'utf8');
+	const { page, context, errors } = await open('/src/preview/index.html?lang=en', {
+		width: 1280, height: 900,
+		beforeGoto: (p) => p.route('**/preview/mock.js', (route) => route.fulfill({
+			contentType: 'text/javascript',
+			body: mock + '\n(() => {\n' +
+				'const orig = window.CarbonPreview.provider.topologyWired;\n' +
+				'window.__releaseWired = null;\n' +
+				'window.CarbonPreview.provider.topologyWired = () => new Promise((resolve) => {\n' +
+				'  window.__releaseWired = () => orig().then(resolve);\n' +
+				'});\n' +
+				'})();'
+		}))
+	});
+	try {
+		await dashboardReady(page);
+		await page.waitForSelector('.cb-topology .cb-topo-port-pill');
+		assert.equal(await page.textContent('.cb-clients .cb-count'), '17', 'clients load immediately while topologyWired is still pending');
+		assert.equal(await page.locator('.cb-topology .cb-topo-wired .cb-topo-row').count(), 0, 'topology starts in degraded aggregate mode');
+		await page.waitForFunction(() =>
+			/\d/.test(document.querySelector('.cb-resources .cb-ring .cb-ring-center b')?.textContent || '') &&
+			/↓/.test(document.querySelector('.cb-traffic .cb-totals')?.textContent || '')
+		);
+		await page.evaluate(() => window.__releaseWired && window.__releaseWired());
+		await page.waitForSelector('.cb-topology .cb-topo-wired .cb-topo-row');
+		assert.equal(await page.locator('.cb-topology .cb-topo-wired .cb-topo-row', { hasText: 'lan1' }).count(), 1, 'per-port wired mode upgrades once topologyWired resolves');
+		assert.deepEqual(errors, []);
+	} finally { await context.close(); }
+});

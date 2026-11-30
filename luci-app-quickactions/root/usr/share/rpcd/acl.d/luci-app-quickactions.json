@@ -1,13 +1,16 @@
 {
 	"luci-app-quickactions": {
-		"description": "Grant access to Quick Actions",
+		"description": "Grant UCI, RPC and filesystem access for Quick Actions and Setup Wizard",
 		"read": {
 			"ubus": {
 				"file": [
 					"exec",
-					"read"
+					"list",
+					"read",
+					"stat"
 				],
 				"luci": [
+					"getFeatures",
 					"getInitList",
 					"getThemes"
 				],
@@ -22,9 +25,21 @@
 				],
 				"luci.quickactions-vlan": [
 					"*"
+				],
+				"luci.quickactions-advedit": [
+					"*"
 				]
 			},
 			"file": {
+				"/etc/nginx/uci.conf": [
+					"stat"
+				],
+				"/tmp/run/quickstart/local.sock": [
+					"stat"
+				],
+				"/tmp/run/routergo/local.sock": [
+					"stat"
+				],
 				"/etc/crontabs/root": [
 					"read"
 				],
@@ -44,9 +59,6 @@
 					"read"
 				],
 				"/etc/config/wizard": [
-					"read"
-				],
-				"/etc/config/netwizard": [
 					"read"
 				],
 				"/etc/config/network": [
@@ -90,27 +102,30 @@
 				],
 				"/etc/quickactions/vlan/generated/*": [
 					"read"
+				],
+				"/usr/bin/ttyd": [
+					"stat"
+				],
+				"/usr/sbin/ttyd": [
+					"stat"
 				]
 			},
 			"uci": [
-				"luci",
-				"quickactions",
-				"hotplug",
-				"guestwifi",
-				"network",
-				"wireless",
 				"dhcp",
 				"firewall",
+				"guestwifi",
+				"hotplug",
+				"luci",
+				"network",
+				"nginx",
+				"quickactions",
+				"system",
 				"taskplan",
-				"wizard",
-				"netwizard",
-				"nginx"
-			],
-			"execute": {
-				"/usr/libexec/quickactions-netwizard/list-backups.sh": [
-					"exec"
-				]
-			}
+				"ttyd",
+				"uhttpd",
+				"wireless",
+				"wizard"
+			]
 		},
 		"write": {
 			"ubus": {
@@ -118,6 +133,10 @@
 					"exec",
 					"read",
 					"write"
+				],
+				"luci": [
+					"setInitAction",
+					"setPassword"
 				],
 				"uci": [
 					"*"
@@ -132,6 +151,9 @@
 					"*"
 				],
 				"luci.quickactions-vlan": [
+					"*"
+				],
+				"luci.quickactions-advedit": [
 					"*"
 				]
 			},
@@ -155,9 +177,6 @@
 					"write"
 				],
 				"/etc/config/wizard": [
-					"write"
-				],
-				"/etc/config/netwizard": [
 					"write"
 				],
 				"/etc/config/network": [
@@ -195,41 +214,47 @@
 				]
 			},
 			"uci": [
-				"luci",
-				"quickactions",
-				"hotplug",
-				"guestwifi",
-				"network",
-				"wireless",
 				"dhcp",
 				"firewall",
+				"guestwifi",
+				"hotplug",
+				"luci",
+				"network",
+				"nginx",
+				"quickactions",
+				"system",
 				"taskplan",
-				"wizard",
-				"netwizard",
-				"nginx"
+				"ttyd",
+				"uhttpd",
+				"wireless",
+				"wizard"
 			],
 			"execute": {
-				"/etc/init.d/quickactions-taskplan": [
-					"start",
-					"stop",
+				"/etc/init.d/cron": [
+					"reload",
+					"restart"
+				],
+				"/etc/init.d/quickactions-hotplug": [
+					"reload",
 					"restart",
-					"reload"
+					"start",
+					"stop"
 				],
-				"/usr/libexec/quickactions-netwizard/apply-aggressive.sh": [
-					"exec"
+				"/etc/init.d/quickactions-taskplan": [
+					"reload",
+					"restart",
+					"start",
+					"stop"
 				],
-				"/usr/libexec/quickactions-netwizard/backup.sh": [
-					"exec"
-				],
-				"/usr/libexec/quickactions-netwizard/restore.sh": [
-					"exec"
-				],
-				"/usr/libexec/quickactions-netwizard/apply-shortcuts.sh": [
-					"exec"
+				"/etc/init.d/quickactions-wizard": [
+					"reload",
+					"restart",
+					"start",
+					"stop"
 				],
 				"/usr/bin/quickactions-failover": [
-					"on",
 					"off",
+					"on",
 					"status",
 					"test"
 				]

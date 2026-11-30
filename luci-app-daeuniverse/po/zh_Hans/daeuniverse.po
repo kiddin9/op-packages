@@ -497,3 +497,15 @@ msgstr "native_api.listen 必须是数字形式的 IP:端口（例如 0.0.0.0:95
 
 msgid "Installed versions:"
 msgstr "已安装版本："
+
+msgid "Connecting to the dashboard..."
+msgstr "正在连接控制面板..."
+
+msgid "Dashboard is unreachable"
+msgstr "无法访问控制面板"
+
+msgid "The dashboard did not respond. Check that the API is listening, then retry."
+msgstr "控制面板没有响应。请确认 API 正在监听，然后重试。"
+
+msgid "Retry"
+msgstr "重试"

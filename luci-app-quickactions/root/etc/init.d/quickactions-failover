@@ -1,30 +1,62 @@
 #!/bin/sh /etc/rc.common
+
 START=95
 STOP=05
-USE_PROCD=0
+USE_PROCD=1
 
-HP=/etc/hotplug.d/iface/99-quickactions-conntrack-flush
-CRON_LINE="* * * * * /usr/bin/wan-watchdog.sh"
+CR="/etc/crontabs/root"
 
-start() {
-    en=$(uci -q get quickactions.failover.enabled)
-    [ -z "$en" ] && en=1
-    if [ "$en" = "1" ]; then
-        [ -f "$HP" ] && chmod 755 "$HP"
-        (crontab -l 2>/dev/null | grep -v "wan-watchdog.sh"; echo "$CRON_LINE") | crontab -
-    else
-        [ -f "$HP" ] && chmod 644 "$HP"
-        crontab -l 2>/dev/null | grep -v "wan-watchdog.sh" | crontab -
-    fi
-    /etc/init.d/cron restart
+build_cron_line() {
+	local interval mins
+	interval="$(uci -q get quickactions.failover.check_interval)"
+	case "$interval" in ''|*[!0-9]*) interval=60 ;; esac
+	mins=$((interval / 60))
+	[ "$mins" -lt 1 ] && mins=1
+	[ "$mins" -gt 59 ] && mins=59
+	if [ "$mins" -eq 1 ]; then
+		echo "* * * * * /usr/bin/wan-watchdog.sh"
+	else
+		echo "*/${mins} * * * * /usr/bin/wan-watchdog.sh"
+	fi
 }
 
-stop() {
-    crontab -l 2>/dev/null | grep -v "wan-watchdog.sh" | crontab -
-    /etc/init.d/cron restart
+update_cron() {
+	local enable="$1" tmp="${CR}.qa-fo.tmp"
+	if [ "$enable" != "1" ]; then
+		# Zero side effect when disabled: only touch crontab if a previous entry exists
+		if [ -f "$CR" ] && grep -q 'wan-watchdog\.sh' "$CR" 2>/dev/null; then
+			grep -v 'wan-watchdog\.sh' "$CR" > "$tmp" 2>/dev/null || : > "$tmp"
+			mv "$tmp" "$CR"
+			[ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1
+		fi
+		return 0
+	fi
+
+	mkdir -p /etc/crontabs 2>/dev/null
+	if [ -f "$CR" ]; then
+		grep -v 'wan-watchdog\.sh' "$CR" > "$tmp" 2>/dev/null || : > "$tmp"
+	else
+		: > "$tmp"
+	fi
+	build_cron_line >> "$tmp"
+	mv "$tmp" "$CR"
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1
 }
 
-restart() {
-    stop
-    start
+start_service() {
+	local en
+	en="$(uci -q get quickactions.failover.enabled)"
+	[ "$en" = "1" ] && update_cron 1 || update_cron 0
+}
+
+reload_service() {
+	start_service
+}
+
+stop_service() {
+	update_cron 0
+}
+
+service_triggers() {
+	procd_add_reload_trigger "quickactions"
 }

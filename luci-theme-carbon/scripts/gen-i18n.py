@@ -21,6 +21,7 @@ POT = PO_DIR / 'templates' / 'carbon.pot'
 OUT_DIR = ROOT / 'htdocs' / 'luci-static' / 'carbon' / 'i18n'
 SOURCES = [
     'htdocs/luci-static/carbon/carbon.js',
+    'htdocs/luci-static/carbon/topology.js',
     'htdocs/luci-static/resources/menu-carbon.js',
     'htdocs/luci-static/resources/view/system/carbon-update.js',
 ]

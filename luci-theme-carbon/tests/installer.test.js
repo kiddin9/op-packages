@@ -104,12 +104,16 @@ test('script-only install migrates to a registered package', () => {
 	const r = router('opkg');
 	assert.equal(r.run(['--files']).code, 0);
 	assert.ok(r.exists('www/luci-static/carbon/carbon.css'));
+	assert.ok(r.exists('www/luci-static/carbon/topology.js'));
+	assert.ok(r.exists('usr/share/rpcd/ucode/luci.carbon_topology'));
 	assert.equal(r.version(), null);
 	const { code, out } = r.run();
 	assert.equal(code, 0, out);
 	assert.equal(r.version(), VERSION);
 	// unowned files were removed so the package owns them (the stub installs no files)
 	assert.equal(r.exists('www/luci-static/carbon'), false);
+	assert.equal(r.exists('www/luci-static/carbon/topology.js'), false);
+	assert.equal(r.exists('usr/share/rpcd/ucode/luci.carbon_topology'), false);
 });
 
 test('opkg: installs the embedded ipk; same version reinstalls; newer installed is kept', () => {
@@ -171,6 +175,11 @@ test('no package manager: copies files', () => {
 	const r = router('none');
 	assert.equal(r.run().code, 0);
 	assert.ok(r.exists('www/luci-static/carbon/carbon.css'));
+	assert.ok(r.exists('www/luci-static/carbon/topology.js'));
+	assert.ok(r.exists('usr/share/rpcd/ucode/luci.carbon_topology'));
+	assert.equal(r.run(['uninstall']).code, 0);
+	assert.equal(r.exists('www/luci-static/carbon/topology.js'), false);
+	assert.equal(r.exists('usr/share/rpcd/ucode/luci.carbon_topology'), false);
 });
 
 test('--files refuses to overwrite a registered package', () => {

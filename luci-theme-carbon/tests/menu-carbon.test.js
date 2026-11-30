@@ -33,7 +33,7 @@ function ubusFrame(...items) {
 }
 
 function load({ uci = {}, lang = 'en', info = {}, meminfo = null, dirs = {}, files = {}, ubus = {}, trafficSource, dashboardAttr, dashboardRpc, simpleMenuAttr, simpleMenuRpc } = {}) {
-	const calls = [], indicators = [], rpcCalls = [];
+	const calls = [], indicators = [], rpcCalls = [], rpcDecls = [];
 	const poll = {
 		running: true,
 		active() { return this.running; },
@@ -41,29 +41,32 @@ function load({ uci = {}, lang = 'en', info = {}, meminfo = null, dirs = {}, fil
 		stop() { calls.push('stop'); this.running = false; }
 	};
 	const writes = [];
-	const declare = (options) => (...args) => {
-		const { object, method } = options;
-		rpcCalls.push([object, method, ...args]);
-		const key = `${object}/${method}`;
-		if (key in ubus) {
-			const val = typeof ubus[key] === 'function' ? ubus[key](...args) : ubus[key];
-			return simulateLuciRpcReply(options, val);
-		}
-		if (object === 'system' && method === 'info') return info instanceof Error ? Promise.reject(info) : Promise.resolve(info);
-		if (object === 'uci' && method === 'get') return Promise.resolve((uci[args[0]] || {})[args[1]] || {});
-		if (object === 'uci' && method === 'set') { writes.push(['set', ...args]); return Promise.resolve(0); }
-		if (object === 'uci' && method === 'commit') { writes.push(['commit', ...args]); return Promise.resolve(0); }
-		if (object === 'luci.carbon_update' && method === 'set_dashboard') {
-			writes.push(['set_dashboard', ...args]);
-			if (typeof dashboardRpc === 'function') return dashboardRpc(...args);
-			return Promise.resolve({ dashboard_custom: args[0] !== 'reset' });
-		}
-		if (object === 'luci.carbon_update' && method === 'set_simple_menu') {
-			writes.push(['set_simple_menu', ...args]);
-			if (typeof simpleMenuRpc === 'function') return simpleMenuRpc(...args);
-			return Promise.resolve({ simple_menu_custom: args[0] !== 'reset' });
-		}
-		return Promise.resolve({});
+	const declare = (options) => {
+		rpcDecls.push(options);
+		return (...args) => {
+			const { object, method } = options;
+			rpcCalls.push([object, method, ...args]);
+			const key = `${object}/${method}`;
+			if (key in ubus) {
+				const val = typeof ubus[key] === 'function' ? ubus[key](...args) : ubus[key];
+				return simulateLuciRpcReply(options, val);
+			}
+			if (object === 'system' && method === 'info') return info instanceof Error ? Promise.reject(info) : Promise.resolve(info);
+			if (object === 'uci' && method === 'get') return Promise.resolve((uci[args[0]] || {})[args[1]] || {});
+			if (object === 'uci' && method === 'set') { writes.push(['set', ...args]); return Promise.resolve(0); }
+			if (object === 'uci' && method === 'commit') { writes.push(['commit', ...args]); return Promise.resolve(0); }
+			if (object === 'luci.carbon_update' && method === 'set_dashboard') {
+				writes.push(['set_dashboard', ...args]);
+				if (typeof dashboardRpc === 'function') return dashboardRpc(...args);
+				return Promise.resolve({ dashboard_custom: args[0] !== 'reset' });
+			}
+			if (object === 'luci.carbon_update' && method === 'set_simple_menu') {
+				writes.push(['set_simple_menu', ...args]);
+				if (typeof simpleMenuRpc === 'function') return simpleMenuRpc(...args);
+				return Promise.resolve({ simple_menu_custom: args[0] !== 'reset' });
+			}
+			return Promise.resolve({});
+		};
 	};
 	const appEl = (trafficSource != null || dashboardAttr != null || simpleMenuAttr != null) ? {
 		dataset: Object.assign(
@@ -103,7 +106,7 @@ function load({ uci = {}, lang = 'en', info = {}, meminfo = null, dirs = {}, fil
 		}
 	};
 	const subject = vm.runInNewContext('(function() {\n' + source + '\n})()', context);
-	return { subject, poll, calls, rpcCalls, indicators, writes, listeners, context, appEl };
+	return { subject, poll, calls, rpcCalls, rpcDecls, indicators, writes, listeners, context, appEl };
 }
 
 function infoProvider(options) {
@@ -253,13 +256,22 @@ test('switching language writes luci.main.lang only for installed languages', as
 });
 
 test('dashboard mount passes SSR UCI layout and persists save/reset via luci.carbon_update', async () => {
-	const attr = 'hero=1;sections=tiles monitor details;monitor=traffic:auto resources;tiles=wifi temp;details=clients';
+	const attr = 'hero=1;topology=1;sections=topology tiles monitor details;monitor=traffic:auto resources;tiles=wifi temp;details=clients';
 	const f = load({ dashboardAttr: attr });
+	const setDashDecl = f.rpcDecls.find((d) => d.object === 'luci.carbon_update' && d.method === 'set_dashboard');
+	assert.ok(setDashDecl);
+	assert.deepEqual(JSON.parse(JSON.stringify(setDashDecl)), {
+		object: 'luci.carbon_update',
+		method: 'set_dashboard',
+		params: ['action', 'hero', 'topology', 'sections', 'monitor', 'tiles', 'details'],
+		expect: { '': {} },
+		reject: true
+	});
 	let mountOpts;
 	f.context.window.Carbon = {
 		dashboardLayout: {
-			serialize: () => ({ hero: '1', sections: 'monitor tiles details', monitor: 'traffic:auto traffic:br-lan resources', tiles: 'wifi', details: 'clients' }),
-			encodeAttr: () => 'hero=1;sections=monitor tiles details;monitor=traffic:auto traffic:br-lan resources;tiles=wifi;details=clients'
+			serialize: () => ({ hero: '1', topology: '1', sections: 'topology monitor tiles details', monitor: 'traffic:auto traffic:br-lan resources', tiles: 'wifi', details: 'clients' }),
+			encodeAttr: () => 'hero=1;topology=1;sections=topology monitor tiles details;monitor=traffic:auto traffic:br-lan resources;tiles=wifi;details=clients'
 		},
 		Dashboard: { mount(host, p, opts) { mountOpts = opts; } },
 		mode: { get: () => 'simple' },
@@ -269,11 +281,11 @@ test('dashboard mount passes SSR UCI layout and persists save/reset via luci.car
 	assert.equal(mountOpts.dashboardAttr, attr);
 
 	await mountOpts.saveLayout({});
-	assert.deepEqual(JSON.parse(JSON.stringify(f.writes[0])), ['set_dashboard', 'set', '1', 'monitor tiles details', 'traffic:auto traffic:br-lan resources', 'wifi', 'clients']);
-	assert.equal(f.appEl.dataset.dashboard, 'hero=1;sections=monitor tiles details;monitor=traffic:auto traffic:br-lan resources;tiles=wifi;details=clients');
+	assert.deepEqual(JSON.parse(JSON.stringify(f.writes[0])), ['set_dashboard', 'set', '1', '1', 'topology monitor tiles details', 'traffic:auto traffic:br-lan resources', 'wifi', 'clients']);
+	assert.equal(f.appEl.dataset.dashboard, 'hero=1;topology=1;sections=topology monitor tiles details;monitor=traffic:auto traffic:br-lan resources;tiles=wifi;details=clients');
 
 	await mountOpts.resetLayout();
-	assert.deepEqual(JSON.parse(JSON.stringify(f.writes[1])), ['set_dashboard', 'reset', '', '', '', '', '']);
+	assert.deepEqual(JSON.parse(JSON.stringify(f.writes[1])), ['set_dashboard', 'reset', '', '', '', '', '', '']);
 	assert.equal(f.appEl.dataset.dashboard, undefined);
 });
 
@@ -285,7 +297,7 @@ test('dashboard UCI save surfaces permission-denied errors distinctly', async ()
 	let mountOpts;
 	f.context.window.Carbon = {
 		dashboardLayout: {
-			serialize: () => ({ hero: '1', sections: 'monitor tiles details', monitor: 'traffic:auto', tiles: 'none', details: 'none' }),
+			serialize: () => ({ hero: '1', topology: '1', sections: 'topology monitor tiles details', monitor: 'traffic:auto', tiles: 'none', details: 'none' }),
 			encodeAttr: () => ''
 		},
 		Dashboard: { mount(host, p, opts) { mountOpts = opts; } },
@@ -592,4 +604,67 @@ test('wireless and station providers fall back cleanly and never coerce ubus err
 	const acl = JSON.parse(fs.readFileSync('root/usr/share/rpcd/acl.d/luci-theme-carbon.json', 'utf8'))['luci-theme-carbon'];
 	assert.ok(acl.read.ubus['luci-rpc'].includes('getWirelessDevices'));
 	assert.ok(acl.read.ubus['network.wireless'].includes('status'));
+});
+
+test('allDevices, topologyWired and topologyRoutes providers invoke expected ubus endpoints and normalize empty replies', async () => {
+	const devices = {
+		'br-lan': { type: 'bridge', up: true, 'bridge-members': ['lan1', 'lan2'] },
+		wan: { type: 'Network device', up: true, speed: '1000F' }
+	};
+	const wired = { hosts: [{ mac: 'aa:bb:cc:dd:ee:01', port: 'lan1', bridge: 'br-lan', vlan: null, seen: 4 }], crowded: false, switches: {} };
+	const routes = { routes: [{ family: 4, dev: 'pppoe-wan', metric: 0 }] };
+
+	const f = load({
+		ubus: {
+			'network.device/status': () => ubusFrame(0, devices),
+			'luci.carbon_topology/wired': () => ubusFrame(0, wired),
+			'luci.carbon_topology/routes': () => ubusFrame(0, routes)
+		}
+	});
+	let provider;
+	f.context.window.Carbon = { Dashboard: { mount(h, p) { provider = p; } }, mode: { get: () => 'simple' }, detailsToggle() {} };
+	f.subject.mountDashboard('admin', {});
+
+	/* Verify exact rpc.declare schemas */
+	const allDevsDecl = f.rpcDecls.find((d) => d.object === 'network.device' && d.method === 'status' && !d.params);
+	assert.ok(allDevsDecl);
+	assert.deepEqual(JSON.parse(JSON.stringify(allDevsDecl)), {
+		object: 'network.device', method: 'status', expect: { '': {} }
+	});
+	const wiredDecl = f.rpcDecls.find((d) => d.object === 'luci.carbon_topology' && d.method === 'wired');
+	assert.ok(wiredDecl);
+	assert.deepEqual(JSON.parse(JSON.stringify(wiredDecl)), {
+		object: 'luci.carbon_topology', method: 'wired', expect: { '': {} }, reject: true, nobatch: true
+	});
+	const routesDecl = f.rpcDecls.find((d) => d.object === 'luci.carbon_topology' && d.method === 'routes');
+	assert.ok(routesDecl);
+	assert.deepEqual(JSON.parse(JSON.stringify(routesDecl)), {
+		object: 'luci.carbon_topology', method: 'routes', expect: { '': {} }, reject: true, nobatch: true
+	});
+
+	/* Populated responses pass through cleanly */
+	assert.deepEqual(JSON.parse(JSON.stringify(await provider.allDevices())), devices);
+	assert.deepEqual(JSON.parse(JSON.stringify(await provider.topologyWired())), wired);
+	assert.deepEqual(JSON.parse(JSON.stringify(await provider.topologyRoutes())), routes);
+	assert.deepEqual(f.rpcCalls, [
+		['network.device', 'status'],
+		['luci.carbon_topology', 'wired'],
+		['luci.carbon_topology', 'routes']
+	]);
+
+	/* allDevices() returns null on empty {} or non-object replies */
+	for (const reply of [{}, null, [], 'bad', 42, ubusFrame(0, {}), ubusFrame(0, []), ubusFrame(0, null), ubusFrame(6)]) {
+		const p = infoProvider({ ubus: { 'network.device/status': () => reply } });
+		assert.equal(await p.allDevices(), null);
+	}
+
+	/* topologyWired() and topologyRoutes() reject on ubus errors (reject: true) */
+	const denied = infoProvider({
+		ubus: {
+			'luci.carbon_topology/wired': () => ubusFrame(6),
+			'luci.carbon_topology/routes': () => ubusFrame(4)
+		}
+	});
+	await assert.rejects(() => denied.topologyWired(), /ubus code 6/);
+	await assert.rejects(() => denied.topologyRoutes(), /ubus code 4/);
 });

@@ -22,10 +22,11 @@ def build():
             content = content.replace(THEME_PREFIX, "assets/carbon/")
             # Same cache-busting version parameter the theme header adds.
             content = content.replace('assets/carbon/carbon.js"', f'assets/carbon/carbon.js?v={VERSION}"')
+            content = content.replace('assets/carbon/topology.js"', f'assets/carbon/topology.js?v={VERSION}"')
         (OUTPUT / name).write_text(content, encoding="utf-8")
     assets = OUTPUT / "assets" / "carbon"
     assets.mkdir(parents=True)
-    for name in ("carbon.css", "carbon.js", "brands.js", "logo.svg"):
+    for name in ("carbon.css", "carbon.js", "topology.js", "brands.js", "logo.svg"):
         shutil.copyfile(ROOT / "htdocs" / "luci-static" / "carbon" / name, assets / name)
     shutil.copytree(ROOT / "htdocs" / "luci-static" / "carbon" / "i18n", assets / "i18n")
     shutil.copyfile(ROOT / "LICENSE", OUTPUT / "LICENSE")

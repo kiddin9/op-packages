@@ -14,6 +14,7 @@ v=$(cat /usr/share/carbon/version)
 out=$(render "$T/header.ut" zh-cn)
 printf '%s' "$out" | grep -q "carbon.css?v=$v\"" || fail "css version"
 printf '%s' "$out" | grep -q "carbon.js?v=$v\"" || fail "js version"
+printf '%s' "$out" | grep -q "topology.js?v=$v\"" || fail "topology js version"
 printf '%s' "$out" | grep -q "/luci-static/carbon/i18n/zh-cn.js?v=$v\"" || fail "zh-cn catalogue"
 printf '%s' "$out" | grep -q 'id="topmenu"' || fail "app shell"
 printf '%s' "$out" | grep -q '<b>' && fail "hostname not stripped"
@@ -25,12 +26,13 @@ render "$T/header.ut" en | grep -q 'data-traffic-source="nlbwmon"' || fail "defa
 render "$T/header.ut" en app invalid | grep -q 'data-traffic-source="nlbwmon"' || fail "invalid traffic source"
 render "$T/header.ut" en app nftables | grep -q 'data-traffic-source="nftables"' || fail "configured traffic source"
 render "$T/header.ut" en | grep -q 'data-dashboard=' && fail "default omits data-dashboard"
-render "$T/header.ut" en app nlbwmon 'traffic:auto traffic:br-lan resources' | grep -q 'data-dashboard="hero=1;sections=tiles monitor details;monitor=traffic:auto traffic:br-lan resources;tiles=wifi temp;details=clients"' || fail "configured dashboard attribute"
+render "$T/header.ut" en app nlbwmon 'traffic:auto traffic:br-lan resources' | grep -q 'data-dashboard="hero=1;topology=1;sections=topology tiles monitor details;monitor=traffic:auto traffic:br-lan resources;tiles=wifi temp;details=clients"' || fail "configured dashboard attribute"
 render "$T/header.ut" en app nlbwmon 'traffic:bad<script>' | grep -q 'monitor=' && fail "unsafe dashboard value rejected"
 render "$T/header.ut" en | grep -q 'data-simple-menu=' && fail "default omits data-simple-menu"
 render "$T/header.ut" en app nlbwmon '' 'status/overview services/openclash' | grep -q 'data-simple-menu="common=status/overview services/openclash;system=system/package-manager system/reboot"' || fail "configured simple menu attribute"
 render "$T/header.ut" en app nlbwmon '' 'status/overview<script>' | grep -q 'common=' && fail "unsafe simple menu value rejected"
 render "$T/header.ut" en login | grep -q 'cb-login-card' || fail "login layout"
+render "$T/header.ut" en login | grep -q 'topology.js' && fail "login page loads topology.js"
 render "$T/header.ut" en login | grep -q 'Test Router' && fail "login page shows the device model"
 render "$T/header.ut" en | grep -q '<small>Test Router</small>' || fail "sidebar shows the device model"
 render "$T/footer.ut" en | grep -q "L.require('menu-carbon')" || fail "footer"
@@ -43,5 +45,7 @@ printf '%s' "$out" | grep -q 'rel="icon" href="/luci-static/carbon/custom/logo.p
 render "$T/header.ut" en login | grep -q 'class="cb-login-logo" src="/luci-static/carbon/custom/logo.png?v=' || fail "custom login logo"
 rm -r /www/luci-static/carbon/custom
 rm /usr/share/carbon/version
-render "$T/header.ut" en | grep -q 'carbon.js?v=dev"' || fail "missing version file falls back to dev"
+out=$(render "$T/header.ut" en)
+printf '%s' "$out" | grep -q 'carbon.js?v=dev"' || fail "missing version file falls back to dev"
+printf '%s' "$out" | grep -q 'topology.js?v=dev"' || fail "missing version file topology.js falls back to dev"
 echo "templates render OK ($v)"

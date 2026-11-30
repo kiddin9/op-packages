@@ -310,6 +310,32 @@ test('devices merge leases, Wi-Fi stations, ARP and host hints by MAC', () => {
 	assert.deepEqual(Array.from(C.mergeDevices({ leases: [{ macaddr: 'bad' }] })), []);
 });
 
+test('mergeDevices preserves wifiIfname and merges downstream FDB wired ports without changing wifi object shape', () => {
+	const C = load();
+	const list = C.mergeDevices({
+		leases: [{ hostname: 'PC', ipaddr: '192.168.1.20', macaddr: 'e4:c7:67:12:7d:c4', expires: 3600 }],
+		stations: [{ ifname: 'phy1-ap0', mac: 'a6:83:e7:2c:91:0f', signal: -48 }],
+		arp: [{ ip: '192.168.1.1', mac: 'cc:dd:ee:00:11:22', dev: 'br-lan', gateway: true }],
+		bands: { 'phy1-ap0': '5 GHz' },
+		fdbPorts: [
+			{ mac: 'e4:c7:67:12:7d:c4', port: 'lan1' },
+			{ mac: '00:11:32:aa:bb:cc', port: 'lan2' },
+			{ mac: 'a6:83:e7:2c:91:0f', port: 'lan3' },
+			{ mac: 'cc:dd:ee:00:11:22', port: 'lan4' }
+		],
+		hints: { '00:11:32:AA:BB:CC': { name: 'DiskStation', ipaddrs: ['192.168.1.5'] } }
+	});
+	const by = Object.fromEntries(list.map((d) => [d.macaddr, d]));
+	assert.deepEqual({ ...by['a6:83:e7:2c:91:0f'].wifi }, { band: '5 GHz', signal: -48 });
+	assert.equal(by['a6:83:e7:2c:91:0f'].wifiIfname, 'phy1-ap0');
+	assert.equal(by['a6:83:e7:2c:91:0f'].port, null, 'Wi-Fi client does not inherit FDB wired port');
+	assert.equal(by['cc:dd:ee:00:11:22'].port, null, 'gateway does not inherit FDB wired port');
+	assert.equal(by['e4:c7:67:12:7d:c4'].port, 'lan1');
+	assert.equal(by['00:11:32:aa:bb:cc'].port, 'lan2');
+	assert.equal(by['00:11:32:aa:bb:cc'].hostname, 'DiskStation');
+	assert.equal(by['00:11:32:aa:bb:cc'].active, true);
+});
+
 test('devices discard placeholder and IP-only hostnames and avoid false DHCPv6 merges', () => {
 	const C = load();
 	const list = C.mergeDevices({
@@ -405,7 +431,8 @@ test('dashboard layout defaults, UCI serialization and attribute round-trip', ()
 	const def = plain(L.defaultLayout());
 	assert.deepEqual(def, {
 		hero: true,
-		sections: ['monitor', 'tiles', 'details'],
+		topology: true,
+		sections: ['topology', 'monitor', 'tiles', 'details'],
 		monitor: [{ type: 'traffic', source: 'auto' }, { type: 'resources' }],
 		tiles: ['devices', 'connections', 'load', 'uptime'],
 		details: ['clients', 'wireless', 'interfaces']
@@ -416,7 +443,8 @@ test('dashboard layout defaults, UCI serialization and attribute round-trip', ()
 	const uci = plain(L.serialize(def));
 	assert.deepEqual(uci, {
 		hero: '1',
-		sections: 'monitor tiles details',
+		topology: '1',
+		sections: 'topology monitor tiles details',
 		monitor: 'traffic:auto resources',
 		tiles: 'devices connections load uptime',
 		details: 'clients wireless interfaces'
@@ -425,7 +453,8 @@ test('dashboard layout defaults, UCI serialization and attribute round-trip', ()
 
 	const custom = L.normalize({
 		hero: '0',
-		sections: 'tiles monitor details',
+		topology: '0',
+		sections: 'tiles monitor details topology',
 		monitor: 'traffic:pppoe-wan traffic:br-lan resources',
 		tiles: 'wifi temp',
 		details: 'none'
@@ -433,7 +462,8 @@ test('dashboard layout defaults, UCI serialization and attribute round-trip', ()
 	assert.equal(L.isDefault(custom), false);
 	assert.deepEqual(plain(custom), {
 		hero: false,
-		sections: ['tiles', 'monitor', 'details'],
+		topology: false,
+		sections: ['tiles', 'monitor', 'details', 'topology'],
 		monitor: [
 			{ type: 'traffic', source: 'pppoe-wan' },
 			{ type: 'traffic', source: 'br-lan' },
@@ -443,6 +473,7 @@ test('dashboard layout defaults, UCI serialization and attribute round-trip', ()
 		details: []
 	});
 	assert.equal(L.serialize(custom).details, 'none');
+	assert.equal(L.serialize(custom).topology, '0');
 	const attr = L.encodeAttr(custom);
 	assert.deepEqual(plain(L.parseAttr(attr)), plain(custom));
 });
@@ -460,7 +491,8 @@ test('dashboard layout normalization enforces bounds, deduplication and non-empt
 		tiles: 'wifi bogus wifi temp',
 		details: 'interfaces bogus interfaces'
 	}));
-	assert.deepEqual(cleaned.sections, ['details', 'monitor', 'tiles']);
+	assert.equal(cleaned.topology, true);
+	assert.deepEqual(cleaned.sections, ['topology', 'details', 'monitor', 'tiles']);
 	assert.deepEqual(cleaned.monitor, [
 		{ type: 'traffic', source: 'auto' },
 		{ type: 'traffic', source: 'auto' },
@@ -486,6 +518,43 @@ test('dashboard layout normalization enforces bounds, deduplication and non-empt
 	const multi = plain(presets.find((p) => p.id === 'multi').layout);
 	multi.monitor[1].source = 'wg0';
 	assert.equal(L.matchPreset(multi), 'multi');
+});
+
+test('dashboard layout migrates legacy 3-section UCI configs by prepending topology', () => {
+	const C = load();
+	const L = C.dashboardLayout;
+	const plain = (x) => JSON.parse(JSON.stringify(x));
+	const legacy = plain(L.normalize({
+		hero: '1',
+		sections: 'tiles monitor details',
+		monitor: 'resources',
+		tiles: 'load',
+		details: 'clients'
+	}));
+	assert.equal(legacy.topology, true);
+	assert.deepEqual(legacy.sections, ['topology', 'tiles', 'monitor', 'details']);
+	// Topology alone counts as an enabled panel
+	const onlyTopo = plain(L.normalize({
+		hero: '0',
+		topology: '1',
+		sections: 'topology monitor tiles details',
+		monitor: 'none',
+		tiles: 'none',
+		details: 'none'
+	}));
+	assert.equal(onlyTopo.topology, true);
+	assert.equal(onlyTopo.hero, false);
+	assert.equal(L.countEnabled(onlyTopo), 1);
+	// Legacy all-empty payload still falls back to default
+	assert.deepEqual(
+		plain(L.normalize({ hero: '0', sections: 'monitor tiles details', monitor: 'none', tiles: 'none', details: 'none' })),
+		plain(L.defaultLayout())
+	);
+	// Explicit topology=0 with all other panels off also falls back to default
+	assert.deepEqual(
+		plain(L.normalize({ hero: '0', topology: '0', sections: 'topology monitor tiles details', monitor: 'none', tiles: 'none', details: 'none' })),
+		plain(L.defaultLayout())
+	);
 });
 
 test('dashboard auto-span packing guarantees balanced 12-column rows on desktop and mobile', () => {
@@ -847,4 +916,1097 @@ test('simpleMenu validates paths, resolves defaults and opkg/package-manager ali
 	assert.equal(M.parseAttr('common=none;system=none'), null);
 	assert.equal(M.parseAttr('common=../bad;system=logout'), null);
 	assert.equal(M.parseAttr('bogus=status/overview'), null);
+});
+
+const topologySource = fs.readFileSync('htdocs/luci-static/carbon/topology.js', 'utf8');
+
+function createDashboardEnv({ withTopology = true, reducedMotion = false } = {}) {
+	let nowMs = 1000000;
+	let timerId = 0;
+	const timers = new Map();
+	const docListeners = new Map();
+	const navAssigned = [];
+	const scrolled = [];
+	const storage = new Map();
+	let hidden = false;
+
+	const addMap = (map, k, fn) => {
+		let set = map.get(k);
+		if (!set) map.set(k, set = new Set());
+		set.add(fn);
+	};
+	const delMap = (map, k, fn) => {
+		const set = map.get(k);
+		if (set) set.delete(fn);
+	};
+
+	const toCamel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+	const toKebab = (s) => s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+
+	function matchesSimple(el, sel) {
+		if (!el || el.nodeType !== 1) return false;
+		sel = sel.trim();
+		if (sel.includes(',')) return sel.split(',').some((p) => matchesSimple(el, p));
+		if (sel.startsWith(':scope > ')) sel = sel.slice(9).trim();
+		const attrMatches = [...sel.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)];
+		const cleaned = sel.replace(/\[[^\]]+\]/g, '').replace(/:not\([^)]+\)/g, '');
+		const classes = [...cleaned.matchAll(/\.([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
+		const tagMatch = /^([A-Za-z][A-Za-z0-9_-]*)/.exec(cleaned);
+		if (tagMatch && el.tagName.toLowerCase() !== tagMatch[1].toLowerCase()) return false;
+		for (const c of classes) if (!el.classList.contains(c)) return false;
+		for (const m of attrMatches) {
+			const val = el.getAttribute(m[1]);
+			if (val == null) return false;
+			if (m[2] !== undefined && val !== m[2]) return false;
+		}
+		return true;
+	}
+
+	function findAll(root, sel, out = []) {
+		sel = sel.trim();
+		if (sel.includes(',')) {
+			const seen = new Set();
+			sel.split(',').forEach((part) => findAll(root, part).forEach((el) => { if (!seen.has(el)) { seen.add(el); out.push(el); } }));
+			return out;
+		}
+		if (sel.startsWith(':scope > ')) sel = sel.slice(9).trim();
+		const parts = sel.split(/\s+/).filter(Boolean);
+		if (parts.length > 1) {
+			let cur = [root];
+			for (const p of parts) {
+				const next = [], seen = new Set();
+				cur.forEach((node) => findAll(node, p).forEach((el) => { if (!seen.has(el)) { seen.add(el); next.push(el); } }));
+				cur = next;
+			}
+			return cur;
+		}
+		for (const ch of root.childNodes) {
+			if (ch.nodeType !== 1) continue;
+			if (matchesSimple(ch, sel)) out.push(ch);
+			findAll(ch, sel, out);
+		}
+		return out;
+	}
+
+	function makeText(s) {
+		return { nodeType: 3, textContent: String(s), parentNode: null };
+	}
+
+	function makeEl(tag, ns) {
+		const attrs = Object.create(null);
+		const styleProps = Object.create(null);
+		const listeners = new Map();
+		let classes = [];
+		let rawHtml = '';
+		let textVal = '';
+		const dataset = new Proxy({}, {
+			get(_, prop) { return attrs['data-' + toKebab(String(prop))]; },
+			set(_, prop, val) { attrs['data-' + toKebab(String(prop))] = String(val); return true; },
+			deleteProperty(_, prop) { delete attrs['data-' + toKebab(String(prop))]; return true; }
+		});
+		const el = {
+			nodeType: 1,
+			tagName: ns ? String(tag) : String(tag || 'div').toUpperCase(),
+			namespaceURI: ns || null,
+			parentNode: null,
+			childNodes: [],
+			dataset,
+			checked: false,
+			disabled: false,
+			title: '',
+			clientWidth: 400,
+			clientHeight: 160,
+			offsetHeight: 200,
+			offsetWidth: 400,
+			offsetParent: {},
+			scrollTop: 0,
+			_connected: false,
+			get firstChild() { return this.childNodes[0] || null; },
+			get children() { return this.childNodes.filter((c) => c.nodeType === 1); },
+			get isConnected() {
+				let cur = this;
+				while (cur) { if (cur._connected) return true; cur = cur.parentNode; }
+				return false;
+			},
+			get className() { return classes.join(' '); },
+			set className(v) { classes = String(v || '').trim().split(/\s+/).filter(Boolean); attrs.class = classes.join(' '); },
+			classList: {
+				add(...names) { names.forEach((n) => { if (n && !classes.includes(n)) classes.push(n); }); attrs.class = classes.join(' '); },
+				remove(...names) { classes = classes.filter((c) => !names.includes(c)); attrs.class = classes.join(' '); },
+				contains(n) { return classes.includes(n); },
+				toggle(n, force) {
+					const has = classes.includes(n);
+					const next = force === undefined ? !has : !!force;
+					if (next && !has) classes.push(n);
+					else if (!next && has) classes = classes.filter((c) => c !== n);
+					attrs.class = classes.join(' ');
+					return next;
+				}
+			},
+			style: {
+				setProperty(k, v) { styleProps[k] = String(v); },
+				getPropertyValue(k) { return styleProps[k] || ''; },
+				removeProperty(k) { delete styleProps[k]; }
+			},
+			setAttribute(k, v) {
+				const s = String(v);
+				if (k === 'class') { el.className = s; return; }
+				attrs[k] = s;
+				if (k === 'title') el.title = s;
+			},
+			getAttribute(k) {
+				if (k === 'class') return classes.join(' ');
+				return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+			},
+			removeAttribute(k) { delete attrs[k]; },
+			appendChild(child) {
+				if (!child) return child;
+				if (child.parentNode) child.parentNode.removeChild(child);
+				child.parentNode = el;
+				el.childNodes.push(child);
+				return child;
+			},
+			insertBefore(child, ref) {
+				if (!child) return child;
+				if (child.parentNode) child.parentNode.removeChild(child);
+				child.parentNode = el;
+				const idx = ref ? el.childNodes.indexOf(ref) : -1;
+				if (idx < 0) el.childNodes.push(child);
+				else el.childNodes.splice(idx, 0, child);
+				return child;
+			},
+			removeChild(child) {
+				const idx = el.childNodes.indexOf(child);
+				if (idx >= 0) { el.childNodes.splice(idx, 1); child.parentNode = null; }
+				return child;
+			},
+			remove() { if (el.parentNode) el.parentNode.removeChild(el); },
+			get innerHTML() { return rawHtml; },
+			set innerHTML(v) {
+				rawHtml = String(v == null ? '' : v);
+				textVal = '';
+				el.childNodes.forEach((c) => { c.parentNode = null; });
+				el.childNodes = [];
+			},
+			get textContent() {
+				if (el.childNodes.length) return el.childNodes.map((c) => c.textContent || '').join('');
+				return textVal;
+			},
+			set textContent(v) {
+				textVal = String(v == null ? '' : v);
+				rawHtml = '';
+				el.childNodes.forEach((c) => { c.parentNode = null; });
+				el.childNodes = [];
+			},
+			addEventListener(type, fn) { addMap(listeners, type, fn); },
+			removeEventListener(type, fn) { delMap(listeners, type, fn); },
+			dispatchEvent(evt) {
+				const set = listeners.get(evt.type);
+				if (set) Array.from(set).forEach((fn) => fn(evt));
+			},
+			click() { el.dispatchEvent({ type: 'click', target: el, preventDefault() {}, stopPropagation() {} }); },
+			focus() {},
+			scrollIntoView(opts) { scrolled.push({ el, opts }); },
+			getBoundingClientRect() { return { left: 0, top: 0, right: 400, bottom: 160, width: 400, height: 160 }; },
+			querySelector(sel) { return findAll(el, sel)[0] || null; },
+			querySelectorAll(sel) { return findAll(el, sel); }
+		};
+		return el;
+	}
+
+	const body = makeEl('body');
+	body._connected = true;
+	const head = makeEl('head');
+	head._connected = true;
+	const docEl = makeEl('html');
+	docEl._connected = true;
+	docEl.setAttribute('lang', 'en');
+
+	const fakeSetTimeout = (fn, ms) => {
+		const id = ++timerId;
+		timers.set(id, { fn, due: nowMs + Math.max(0, Number(ms) || 0) });
+		return id;
+	};
+	const fakeClearTimeout = (id) => { timers.delete(id); };
+
+	const FakeDate = class extends Date {
+		static now() { return nowMs; }
+	};
+
+	const window = {
+		localStorage: {
+			getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+			setItem: (k, v) => { storage.set(k, String(v)); },
+			removeItem: (k) => { storage.delete(k); }
+		},
+		matchMedia: (q) => ({
+			matches: /prefers-reduced-motion:\s*reduce/.test(q) ? reducedMotion : false,
+			addEventListener() {}, removeEventListener() {}
+		}),
+		addEventListener() {},
+		removeEventListener() {},
+		location: { hash: '', pathname: '/', search: '', assign: (u) => navAssigned.push(u) },
+		scrollX: 0, scrollY: 0, scrollTo() {},
+		requestAnimationFrame: (fn) => fakeSetTimeout(fn, 16),
+		cancelAnimationFrame: fakeClearTimeout,
+		getComputedStyle: () => ({ gridTemplateColumns: '400px 400px' }),
+		atob: (b64) => Buffer.from(b64, 'base64').toString('latin1'),
+		setTimeout: fakeSetTimeout,
+		clearTimeout: fakeClearTimeout
+	};
+
+	const document = {
+		currentScript: { src: '/luci-static/carbon/carbon.js?v=1.5.0' },
+		documentElement: docEl,
+		body,
+		head,
+		get hidden() { return hidden; },
+		createElement: (tag) => makeEl(tag),
+		createElementNS: (ns, tag) => makeEl(tag, ns),
+		createTextNode: makeText,
+		querySelector: (sel) => body.querySelector(sel),
+		getElementById: () => null,
+		addEventListener: (type, fn) => addMap(docListeners, type, fn),
+		removeEventListener: (type, fn) => delMap(docListeners, type, fn)
+	};
+
+	const context = {
+		window, document, navigator: { language: 'en' },
+		Intl, Map, Set, WeakSet, Date: FakeDate,
+		getComputedStyle: window.getComputedStyle,
+		requestAnimationFrame: window.requestAnimationFrame,
+		cancelAnimationFrame: window.cancelAnimationFrame,
+		setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+		console: { warn() {}, error() {}, log() {} }
+	};
+	vm.runInNewContext(source, context);
+	if (withTopology) vm.runInNewContext(topologySource, context);
+
+	const flush = async (n = 8) => {
+		for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+	};
+	const advance = async (ms) => {
+		const target = nowMs + ms;
+		while (true) {
+			let nextId = null, nextDue = Infinity;
+			for (const [id, entry] of timers.entries()) {
+				if (entry.due <= target && entry.due < nextDue) { nextId = id; nextDue = entry.due; }
+			}
+			if (nextId == null) break;
+			const entry = timers.get(nextId);
+			timers.delete(nextId);
+			nowMs = entry.due;
+			entry.fn();
+			await flush();
+		}
+		nowMs = target;
+		await flush();
+	};
+	const setHidden = (val) => {
+		hidden = !!val;
+		const set = docListeners.get('visibilitychange');
+		if (set) Array.from(set).forEach((fn) => fn({ type: 'visibilitychange' }));
+	};
+
+	return { C: window.Carbon, document, window, body, navAssigned, scrolled, flush, advance, setHidden, getNow: () => nowMs };
+}
+
+test('Dashboard.mount has zero hard dependency when topology.js is not loaded', async () => {
+	const env = createDashboardEnv({ withTopology: false });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	let allDevCalls = 0, wiredCalls = 0, routeCalls = 0;
+	const P = {
+		board: () => Promise.resolve({ hostname: 'Router', model: 'TestBox' }),
+		interfaces: () => Promise.resolve([{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }]),
+		allDevices: () => { allDevCalls++; return Promise.resolve({}); },
+		topologyWired: () => { wiredCalls++; return Promise.resolve({ hosts: [], crowded: false }); },
+		topologyRoutes: () => { routeCalls++; return Promise.resolve({ routes: [] }); },
+		devStats: () => Promise.resolve({ rx_bytes: 100, tx_bytes: 200 }),
+		cpuStat: () => Promise.resolve('cpu  10 0 10 80 0 0 0 0\ncpu0 10 0 10 80 0 0 0 0'),
+		info: () => Promise.resolve({ uptime: 120, load: [6553, 6553, 6553], memory: { total: 1000, free: 500 } })
+	};
+	const dash = env.C.Dashboard.mount(host, P, { urls: { network: '/net', wireless: '/wifi', devices: '/dhcp' } });
+	await env.flush();
+	assert.equal(dash.querySelector('.cb-topology'), null);
+	assert.equal(allDevCalls, 0);
+	assert.equal(wiredCalls, 0);
+	assert.equal(routeCalls, 0);
+});
+
+test('Dashboard.mount wires topology, single-RPC allDevices reuse in fast(), and visibilitychange reset', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	let allDevCalls = 0;
+	const devStatsCalls = [];
+	let rxWan = 100000, txWan = 50000;
+	const makeAllDevs = () => ({
+		'pppoe-wan': { up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: rxWan, tx_bytes: txWan } },
+		'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1', 'phy1-ap0'], macaddr: 'aa:00:00:00:00:01', statistics: { rx_bytes: 2000, tx_bytes: 3000 } },
+		lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F', statistics: { rx_bytes: 500, tx_bytes: 700 } },
+		'phy1-ap0': { up: true, devtype: 'wlan', statistics: { rx_bytes: 400, tx_bytes: 800 } }
+	});
+	const P = {
+		board: () => Promise.resolve({ hostname: 'CarbonBox', model: 'GL-MT6000' }),
+		info: () => Promise.resolve({ uptime: 3600, load: [6553, 6553, 6553], memory: { total: 1000, free: 500 } }),
+		cpuStat: () => Promise.resolve('cpu  10 0 10 80 0 0 0 0\ncpu0 10 0 10 80 0 0 0 0'),
+		interfaces: () => Promise.resolve([
+			{ interface: 'wan', up: true, proto: 'pppoe', device: 'eth1', l3_device: 'pppoe-wan', 'ipv4-address': [{ address: '203.0.113.5', mask: 32 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => { allDevCalls++; return Promise.resolve(makeAllDevs()); },
+		netDevices: () => Promise.resolve({ pon0: { name: 'pon0', up: true } }),
+		devStats: (dev) => { devStatsCalls.push(dev); return Promise.resolve({ rx_bytes: 999, tx_bytes: 888 }); },
+		topologyWired: () => Promise.resolve({
+			hosts: [{ mac: 'e4:c7:67:12:7d:c4', port: 'lan1', bridge: 'br-lan', seen: 2 }],
+			crowded: false
+		}),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'pppoe-wan', metric: 0 }] }),
+		leases: () => Promise.resolve({
+			dhcp_leases: [
+				{ hostname: 'Workstation', ipaddr: '192.168.1.20', macaddr: 'e4:c7:67:12:7d:c4', expires: 3600 },
+				{ hostname: 'Phone', ipaddr: '192.168.1.21', macaddr: 'a6:83:e7:2c:91:0f', expires: 3600 }
+			]
+		}),
+		wireless: () => Promise.resolve({
+			radio1: { up: true, config: { band: '5g', channel: '36', htmode: 'HE80' }, interfaces: [{ ifname: 'phy1-ap0', config: { mode: 'ap', ssid: 'Home-5G', encryption: 'sae' } }] }
+		}),
+		stations: () => Promise.resolve([{ ifname: 'phy1-ap0', mac: 'a6:83:e7:2c:91:0f', signal: -48 }]),
+		neighbors: () => Promise.resolve('IP address HW type Flags HW address Mask Device\n192.168.1.20 0x1 0x2 e4:c7:67:12:7d:c4 * br-lan')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		urls: { network: '/net', wireless: '/wifi', devices: '/dhcp' },
+		dashboardAttr: 'hero=1;topology=1;sections=topology monitor details;monitor=traffic:auto traffic:pon0 resources;tiles=none;details=clients'
+	});
+	await env.flush();
+
+	const topoEl = dash.querySelector('.cb-topology');
+	assert.ok(topoEl, 'topology panel is rendered');
+	assert.equal(topoEl.querySelector('.cb-topo-count').textContent, '2');
+	assert.ok(topoEl.querySelector('.cb-topo-wired').textContent.includes('lan1'), 'DSA port from FDB appears in topology');
+
+	// fast() ran after slow(): pppoe-wan reused allDevices(), pon0 (absent from allDevices) fell back to devStats()
+	assert.equal(devStatsCalls.includes('pppoe-wan'), false, 'traffic card in allDevices must not duplicate devStats RPC');
+	assert.equal(devStatsCalls.includes('pon0'), true, 'traffic card absent from allDevices falls back to devStats');
+
+	const callsBeforeTick = allDevCalls;
+	rxWan += 200000;
+	txWan += 100000;
+	await env.advance(2000);
+	assert.equal(allDevCalls, callsBeforeTick + 1, 'fast() calls allDevices once per 2s tick');
+	assert.match(topoEl.querySelector('.cb-topo-dn').textContent, /KB\/s/, 'topology rate capsule updates from allDevices delta');
+
+	// visibilitychange resets rate baseline so returning after hiding does not spike
+	env.setHidden(true);
+	rxWan += 5000000;
+	env.setHidden(false);
+	await env.advance(2000);
+	assert.equal(topoEl.querySelector('.cb-topo-dn').textContent, '↓ —', 'first tick after unhide establishes fresh baseline');
+});
+
+test('Dashboard.mount backs off topology backend for 60s on ubus denied/not-found without failing slow()', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	let wiredCalls = 0, routeCalls = 0;
+	let failBackend = true;
+	const P = {
+		board: () => Promise.resolve({ hostname: 'OldRouter', model: 'ModelX' }),
+		interfaces: () => Promise.resolve([
+			{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', l3_device: 'eth1', 'ipv4-address': [{ address: '10.0.0.2', mask: 24 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '10.0.0.1' }] },
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => Promise.resolve({
+			eth1: { up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: 100, tx_bytes: 100 } },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'] },
+			lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F', statistics: { rx_bytes: 0, tx_bytes: 0 } }
+		}),
+		topologyWired: () => {
+			wiredCalls++;
+			return failBackend
+				? Promise.reject(new Error('RPC call to luci.carbon_topology/wired failed with ubus code 6: Access denied'))
+				: Promise.resolve({ hosts: [{ mac: 'e4:c7:67:12:7d:c4', port: 'lan1', bridge: 'br-lan', seen: 1 }], crowded: false });
+		},
+		topologyRoutes: () => {
+			routeCalls++;
+			return failBackend
+				? Promise.reject(Object.assign(new Error('not found'), { code: 4 }))
+				: Promise.resolve({ routes: [{ family: 4, dev: 'eth1', metric: 0 }] });
+		},
+		leases: () => Promise.resolve({ dhcp_leases: [{ hostname: 'PC', ipaddr: '192.168.1.20', macaddr: 'e4:c7:67:12:7d:c4', expires: 3600 }] }),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=0;topology=1;sections=topology details;monitor=none;tiles=none;details=clients'
+	});
+	await env.flush();
+
+	assert.equal(wiredCalls, 1);
+	assert.equal(routeCalls, 1);
+	assert.equal(dash.querySelector('.cb-clients .cb-count').textContent, '1', 'slow() still finishes rendering clients');
+
+	// Within 60s backoff, subsequent 10s slow() ticks do NOT re-call topology backend
+	await env.advance(50000);
+	assert.equal(wiredCalls, 1, 'no retry during 60s backoff');
+	assert.equal(routeCalls, 1, 'no retry during 60s backoff');
+
+	// At 60s backoff expiry, next slow() retries once and succeeds
+	failBackend = false;
+	await env.advance(10000);
+	assert.equal(wiredCalls, 2, 'retries after 60s backoff');
+	assert.equal(routeCalls, 2, 'retries after 60s backoff');
+	assert.ok(dash.querySelector('.cb-topo-wired').textContent.includes('lan1'));
+});
+
+test('Dashboard.mount filters clients from topology clicks, supports zero-match reset, and navigates when clients card hidden', async () => {
+	const env = createDashboardEnv({ withTopology: true, reducedMotion: false });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	const P = {
+		board: () => Promise.resolve({ hostname: 'Home', model: 'Router' }),
+		interfaces: () => Promise.resolve([
+			{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', l3_device: 'eth1', 'ipv4-address': [{ address: '203.0.113.2', mask: 24 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => Promise.resolve({
+			eth1: { up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: 100, tx_bytes: 100 } },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1', 'lan2', 'phy1-ap0', 'phy1-ap1'] },
+			lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F', statistics: { rx_bytes: 0, tx_bytes: 0 } },
+			lan2: { up: true, devtype: 'dsa', carrier: true, speed: '1000F', statistics: { rx_bytes: 0, tx_bytes: 0 } }
+		}),
+		topologyWired: () => Promise.resolve({
+			hosts: [
+				{ mac: 'e4:c7:67:12:7d:c4', port: 'lan1', bridge: 'br-lan', seen: 1 },
+				{ mac: '00:11:32:aa:bb:cc', port: 'lan2', bridge: 'br-lan', seen: 1 }
+			],
+			crowded: false
+		}),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'eth1', metric: 0 }] }),
+		leases: () => Promise.resolve({
+			dhcp_leases: [
+				{ hostname: 'Desktop', ipaddr: '192.168.1.10', macaddr: 'e4:c7:67:12:7d:c4', expires: 3600 },
+				{ hostname: 'NAS', ipaddr: '192.168.1.11', macaddr: '00:11:32:aa:bb:cc', expires: 3600 },
+				{ hostname: 'Phone', ipaddr: '192.168.1.20', macaddr: 'a6:83:e7:2c:91:0f', expires: 3600 }
+			]
+		}),
+		wireless: () => Promise.resolve({
+			radio1: {
+				up: true, config: { band: '5g', channel: '36', htmode: 'HE80' },
+				interfaces: [
+					{ ifname: 'phy1-ap0', config: { mode: 'ap', ssid: 'Home-5G', encryption: 'sae' } },
+					{ ifname: 'phy1-ap1', config: { mode: 'ap', ssid: 'Guest-5G', encryption: 'sae' } }
+				]
+			}
+		}),
+		stations: () => Promise.resolve([{ ifname: 'phy1-ap0', mac: 'a6:83:e7:2c:91:0f', signal: -48 }]),
+		neighbors: () => Promise.resolve('')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		urls: { network: '/net', wireless: '/wifi', devices: '/dhcp' },
+		dashboardAttr: 'hero=0;topology=1;sections=topology details;monitor=none;tiles=none;details=clients'
+	});
+	await env.flush();
+
+	const clients = dash.querySelector('.cb-clients');
+	assert.equal(clients.querySelector('.cb-count').textContent, '3');
+	assert.equal(clients.querySelector('.cb-filter-bar').classList.contains('hidden'), true);
+
+	// Click SSID row (Home-5G -> 1 device)
+	const ssidRows = dash.querySelectorAll('.cb-topo-radio .cb-topo-row');
+	ssidRows[0].click();
+	assert.equal(clients.querySelector('.cb-filter-bar').classList.contains('hidden'), false);
+	assert.equal(clients.querySelector('.cb-filter-chip-text').textContent, 'Home-5G · 5 GHz');
+	assert.equal(clients.querySelector('.cb-count').textContent, '1 / 3');
+	assert.equal(clients.querySelectorAll('.cb-list li').length, 1);
+	assert.equal(clients.classList.contains('cb-card-flash'), true);
+	assert.ok(env.scrolled.length >= 1);
+
+	// Click empty SSID row (Guest-5G -> 0 / 3 with empty-match button)
+	ssidRows[1].click();
+	assert.equal(clients.querySelector('.cb-count').textContent, '0 / 3');
+	assert.ok(clients.querySelector('.cb-empty').textContent.includes('No matching devices'));
+	clients.querySelector('.cb-empty button').click();
+	assert.equal(clients.querySelector('.cb-filter-bar').classList.contains('hidden'), true);
+	assert.equal(clients.querySelector('.cb-count').textContent, '3');
+
+	// Click wired port row (lan1 -> 1 / 3)
+	const portRows = dash.querySelectorAll('.cb-topo-wired .cb-topo-row');
+	portRows[0].click();
+	assert.equal(clients.querySelector('.cb-filter-chip-text').textContent, 'lan1');
+	assert.equal(clients.querySelector('.cb-count').textContent, '1 / 3');
+	assert.ok(clients.querySelector('.cb-list').textContent.includes('Desktop'));
+
+	// Click filter chip to clear
+	clients.querySelector('.cb-filter-chip').click();
+	assert.equal(clients.querySelector('.cb-filter-bar').classList.contains('hidden'), true);
+	assert.equal(clients.querySelector('.cb-count').textContent, '3');
+
+	// Click wired head (both lan1 + lan2 -> 2 / 3)
+	dash.querySelector('.cb-topo-wired-head').click();
+	assert.equal(clients.querySelector('.cb-count').textContent, '2 / 3');
+
+	// When clients card is not in layout, clicking topology filter navigates to urls.devices
+	const host2 = env.document.createElement('div');
+	env.body.appendChild(host2);
+	const dash2 = env.C.Dashboard.mount(host2, P, {
+		urls: { network: '/net', wireless: '/wifi', devices: '/dhcp' },
+		dashboardAttr: 'hero=0;topology=1;sections=topology;monitor=none;tiles=none;details=none'
+	});
+	await env.flush();
+	dash2.querySelector('.cb-topo-wired-head').click();
+	assert.deepEqual(env.navAssigned, ['/dhcp']);
+});
+
+test('Customizer drawer toggles Network topology, enforces non-empty guard, and destroys TopologyPanel cleanly', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	let destroyedCount = 0;
+	const origDestroy = env.C.TopologyPanel.prototype.destroy;
+	env.C.TopologyPanel.prototype.destroy = function () {
+		destroyedCount++;
+		return origDestroy.call(this);
+	};
+	const P = {
+		board: () => Promise.resolve({ hostname: 'Home', model: 'Router' }),
+		interfaces: () => Promise.resolve([{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }]),
+		leases: () => Promise.resolve({ dhcp_leases: [] }),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=1;topology=1;sections=topology monitor tiles details;monitor=none;tiles=none;details=none'
+	});
+	await env.flush();
+	assert.ok(dash.querySelector('.cb-topology'), 'topology rendered initially');
+
+	host._cbCustomize();
+	const topoRow = env.body.querySelector('[data-row-key="topology"]');
+	assert.ok(topoRow, 'customizer shows Network topology row');
+	const topoSwitch = topoRow.querySelector('input');
+	assert.equal(topoSwitch.checked, true);
+	assert.equal(topoSwitch.disabled, false);
+
+	// Toggle topology off -> TopologyPanel.destroy() called and card removed
+	topoSwitch.checked = false;
+	topoSwitch.dispatchEvent({ type: 'change' });
+	assert.equal(destroyedCount, 1, 'turning topology off destroys TopologyPanel');
+	assert.equal(dash.querySelector('.cb-topology'), null);
+
+	// Hero is now the only remaining panel -> its switch must be disabled
+	assert.equal(env.body.querySelector('[data-row-key="hero"] input').disabled, true);
+
+	// Toggle topology back on and turn hero off -> topology switch becomes disabled (non-empty guard)
+	const topoSwitch2 = env.body.querySelector('[data-row-key="topology"] input');
+	topoSwitch2.checked = true;
+	topoSwitch2.dispatchEvent({ type: 'change' });
+	assert.ok(dash.querySelector('.cb-topology'), 'topology restored');
+
+	const heroSwitch = env.body.querySelector('[data-row-key="hero"] input');
+	heroSwitch.checked = false;
+	heroSwitch.dispatchEvent({ type: 'change' });
+	assert.equal(env.body.querySelector('[data-row-key="topology"] input').disabled, true, 'cannot disable topology when it is the last visible panel');
+});
+
+test('sub-second out-of-band fast() preserves topology rates while counter reset clears them', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	let rxWan = 100000, txWan = 50000;
+	const P = {
+		board: () => Promise.resolve({ hostname: 'Home', model: 'Router' }),
+		info: () => Promise.resolve({ uptime: 600, load: [6553, 6553, 6553], memory: { total: 1000, free: 500 } }),
+		cpuStat: () => Promise.resolve('cpu  10 0 10 80 0 0 0 0\ncpu0 10 0 10 80 0 0 0 0'),
+		interfaces: () => Promise.resolve([
+			{ interface: 'wan', up: true, proto: 'pppoe', device: 'eth1', l3_device: 'pppoe-wan', 'ipv4-address': [{ address: '203.0.113.5', mask: 32 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => Promise.resolve({
+			'pppoe-wan': { up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: rxWan, tx_bytes: txWan } },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'], statistics: { rx_bytes: 0, tx_bytes: 0 } }
+		}),
+		leases: () => Promise.resolve({ dhcp_leases: [] }),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=0;topology=1;sections=topology monitor;monitor=traffic:auto;tiles=none;details=none'
+	});
+	await env.flush();
+
+	rxWan += 200000;
+	txWan += 100000;
+	await env.advance(2000);
+	const beforeRate = dash.querySelector('.cb-topo-dn').textContent;
+	assert.match(beforeRate, /KB\/s/, 'initial 2s tick produces a live rate');
+
+	// Advance 300ms (< 1s) and trigger out-of-band fast() by switching traffic card dropdown to br-lan
+	await env.advance(300);
+	dash.querySelector('.cb-traffic-select').click();
+	const opts = env.body.querySelectorAll('[role="option"]');
+	const lanOpt = opts.find((o) => o.textContent.includes('br-lan'));
+	assert.ok(lanOpt, 'br-lan option available in traffic dropdown');
+	lanOpt.click();
+	await env.flush();
+	assert.equal(dash.querySelector('.cb-topo-dn').textContent, beforeRate, 'sub-second fast() preserves existing topology rate');
+
+	// Counter reset on a normal >= 1s tick must clear the rate
+	rxWan = 500;
+	txWan = 500;
+	await env.advance(2000);
+	assert.equal(dash.querySelector('.cb-topo-dn').textContent, '↓ —', 'counter reset clears stale topology rate');
+});
+
+test('visibilitychange immediately clears topology rates and discards in-flight pre-hide allDevices()', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	let rxWan = 100000, txWan = 50000;
+	let deferNext = false;
+	let resolveDeferred = null;
+	const snapshot = () => ({
+		'pppoe-wan': { up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: rxWan, tx_bytes: txWan } },
+		'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'], statistics: { rx_bytes: 0, tx_bytes: 0 } }
+	});
+	const P = {
+		board: () => Promise.resolve({ hostname: 'Home', model: 'Router' }),
+		interfaces: () => Promise.resolve([
+			{ interface: 'wan', up: true, proto: 'pppoe', device: 'eth1', l3_device: 'pppoe-wan', 'ipv4-address': [{ address: '203.0.113.5', mask: 32 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => {
+			if (deferNext) {
+				deferNext = false;
+				return new Promise((resolve) => { resolveDeferred = resolve; });
+			}
+			return Promise.resolve(snapshot());
+		},
+		leases: () => Promise.resolve({ dhcp_leases: [] }),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=0;topology=1;sections=topology;monitor=none;tiles=none;details=none'
+	});
+	await env.flush();
+
+	rxWan += 200000;
+	txWan += 100000;
+	await env.advance(2000);
+	assert.match(dash.querySelector('.cb-topo-dn').textContent, /KB\/s/, 'live rate established before hide');
+
+	// Start an in-flight allDevices() call before hiding the tab
+	const stalePreHide = snapshot();
+	deferNext = true;
+	await env.advance(2000);
+	assert.equal(typeof resolveDeferred, 'function', 'pre-hide allDevices() is in flight');
+
+	// Hiding must immediately clear displayed rates in DOM
+	env.setHidden(true);
+	assert.equal(dash.querySelector('.cb-topo-dn').textContent, '↓ —', 'visibilitychange clears rendered topology rate immediately');
+
+	// Unhide and resolve the stale pre-hide promise; it must NOT seed topoPrevDevs
+	env.setHidden(false);
+	resolveDeferred(stalePreHide);
+	await env.flush();
+	assert.equal(dash.querySelector('.cb-topo-dn').textContent, '↓ —', 'stale pre-hide response does not restore rates');
+
+	// 1st post-unhide fast() tick establishes baseline only (huge counter jump must not produce spike)
+	rxWan += 5000000;
+	txWan += 2000000;
+	await env.advance(2000);
+	assert.equal(dash.querySelector('.cb-topo-dn').textContent, '↓ —', '1st post-unhide tick establishes fresh baseline without using stale pre-hide counters');
+
+	// 2nd post-unhide fast() tick recovers live rate cleanly
+	rxWan += 200000;
+	txWan += 100000;
+	await env.advance(2000);
+	assert.match(dash.querySelector('.cb-topo-dn').textContent, /KB\/s/, '2nd post-unhide tick recovers live topology rate');
+});
+
+test('toggling topology OFF clears clientFilter and stale backend state, and toggling back ON restores port filtering', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	let wiredCalls = 0, allDevCalls = 0;
+	const P = {
+		board: () => Promise.resolve({ hostname: 'Home', model: 'Router' }),
+		interfaces: () => Promise.resolve([
+			{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', l3_device: 'eth1', 'ipv4-address': [{ address: '203.0.113.2', mask: 24 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => {
+			allDevCalls++;
+			return Promise.resolve({
+				eth1: { up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: 1000, tx_bytes: 1000 } },
+				'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'], statistics: { rx_bytes: 1000, tx_bytes: 1000 } },
+				lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F', statistics: { rx_bytes: 500, tx_bytes: 500 } }
+			});
+		},
+		topologyWired: () => {
+			wiredCalls++;
+			return Promise.resolve({
+				hosts: [{ mac: 'e4:c7:67:12:7d:c4', port: 'lan1', bridge: 'br-lan', seen: 1 }],
+				crowded: false
+			});
+		},
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'eth1', metric: 0 }] }),
+		leases: () => Promise.resolve({
+			dhcp_leases: [
+				{ hostname: 'Desktop', ipaddr: '192.168.1.10', macaddr: 'e4:c7:67:12:7d:c4', expires: 3600 },
+				{ hostname: 'Other', ipaddr: '192.168.1.11', macaddr: '00:11:32:aa:bb:cc', expires: 3600 }
+			]
+		}),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=1;topology=1;sections=topology details;monitor=none;tiles=none;details=clients'
+	});
+	await env.flush();
+
+	// Apply wired port filter from topology
+	dash.querySelector('.cb-topo-wired .cb-topo-row').click();
+	const clients = dash.querySelector('.cb-clients');
+	assert.equal(clients.querySelector('.cb-count').textContent, '1 / 2');
+	assert.equal(clients.querySelector('.cb-filter-chip').getAttribute('aria-label'), 'Clear filter: lan1');
+
+	// Toggle topology OFF via customizer -> clientFilter must clear immediately
+	host._cbCustomize();
+	const topoOff = env.body.querySelector('[data-row-key="topology"] input');
+	topoOff.checked = false;
+	topoOff.dispatchEvent({ type: 'change' });
+	await env.flush();
+	assert.equal(dash.querySelector('.cb-clients .cb-filter-bar').classList.contains('hidden'), true, 'removing topology clears active clientFilter');
+	assert.equal(dash.querySelector('.cb-clients .cb-count').textContent, '2');
+
+	// Run slow() + fast() ticks while topology is OFF -> no topology calls
+	const wiredWhileOff = wiredCalls;
+	const allDevWhileOff = allDevCalls;
+	await env.advance(10000);
+	assert.equal(wiredCalls, wiredWhileOff, 'slow() does not poll topologyWired while topology is OFF');
+	assert.equal(allDevCalls, allDevWhileOff, 'fast() does not poll allDevices while topology is OFF');
+
+	// Toggle topology back ON -> must trigger fresh fetches and restore d.port filtering
+	const topoOn = env.body.querySelector('[data-row-key="topology"] input');
+	topoOn.checked = true;
+	topoOn.dispatchEvent({ type: 'change' });
+	await env.flush();
+	assert.ok(wiredCalls > wiredWhileOff, 're-enabling topology triggers fresh topologyWired fetch');
+	assert.ok(allDevCalls > allDevWhileOff, 're-enabling topology triggers fresh allDevices fetch');
+
+	dash.querySelector('.cb-topo-wired .cb-topo-row').click();
+	assert.equal(dash.querySelector('.cb-clients .cb-count').textContent, '1 / 2', 'wired port filter matches expected device after re-enable');
+});
+
+test('Customizer hides topology section, guards last visible panel, and bounds move buttons when topology.js is not loaded', async () => {
+	const env = createDashboardEnv({ withTopology: false });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	const P = {
+		board: () => Promise.resolve({ hostname: 'Router', model: 'TestBox' }),
+		interfaces: () => Promise.resolve([{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }])
+	};
+
+	env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=1;topology=1;sections=topology monitor tiles details;monitor=none;tiles=none;details=none'
+	});
+	await env.flush();
+
+	host._cbCustomize();
+	assert.equal(!!env.body.querySelector('[data-sec-key="topology"]'), false, 'topology section hidden when topology.js is not loaded');
+	assert.equal(env.body.querySelector('[data-row-key="hero"] input').disabled, true, 'cannot disable last visible card when topology is unavailable');
+
+	const groups = env.body.querySelectorAll('[data-sec-key]');
+	assert.deepEqual(groups.map((g) => g.getAttribute('data-sec-key')), ['monitor', 'tiles', 'details']);
+	assert.equal(groups[0].querySelector('.cbi-button-up').disabled, true, 'first visible section move-up is disabled');
+	assert.equal(groups[0].querySelector('.cbi-button-down').disabled, false, 'first visible section move-down is enabled');
+	assert.equal(groups[2].querySelector('.cbi-button-down').disabled, true, 'last visible section move-down is disabled');
+
+	// Moving first visible section down swaps it below tiles in one click
+	groups[0].querySelector('.cbi-button-down').click();
+	const reordered = env.body.querySelectorAll('[data-sec-key]').map((g) => g.getAttribute('data-sec-key'));
+	assert.deepEqual(reordered, ['tiles', 'monitor', 'details']);
+});
+
+test('mergeDevices ignores null/empty fdbPorts and radio filter supports showAll expansion while filtered', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	// Phantom device guard in mergeDevices
+	const emptyFdb = env.C.mergeDevices({
+		fdbPorts: [
+			{ mac: '11:22:33:44:55:66', port: null },
+			{ mac: '22:33:44:55:66:77', port: '' },
+			null
+		]
+	});
+	assert.deepEqual(Array.from(emptyFdb), [], 'fdbPorts without a port do not create phantom devices');
+
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	const wifiLeases = [];
+	const stations = [];
+	for (let i = 1; i <= 15; i++) {
+		const hex = i.toString(16).padStart(2, '0');
+		const mac = 'aa:bb:cc:dd:ee:' + hex;
+		wifiLeases.push({ hostname: 'WiFiDev-' + i, ipaddr: '192.168.1.' + (100 + i), macaddr: mac, expires: 3600 });
+		stations.push({ ifname: i <= 8 ? 'phy1-ap0' : 'phy1-ap1', mac, signal: -50 });
+	}
+	const wiredLeases = [
+		{ hostname: 'Wired-1', ipaddr: '192.168.1.10', macaddr: 'e4:c7:67:12:7d:01', expires: 3600 },
+		{ hostname: 'Wired-2', ipaddr: '192.168.1.11', macaddr: 'e4:c7:67:12:7d:02', expires: 3600 }
+	];
+	const P = {
+		board: () => Promise.resolve({ hostname: 'Home', model: 'Router' }),
+		interfaces: () => Promise.resolve([
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => Promise.resolve({ 'br-lan': { up: true, type: 'bridge', 'bridge-members': ['phy1-ap0', 'phy1-ap1'] } }),
+		leases: () => Promise.resolve({ dhcp_leases: wiredLeases.concat(wifiLeases) }),
+		wireless: () => Promise.resolve({
+			radio1: {
+				up: true, config: { band: '5g', channel: '36', htmode: 'HE80' },
+				interfaces: [
+					{ ifname: 'phy1-ap0', config: { mode: 'ap', ssid: 'Home-5G', encryption: 'sae' } },
+					{ ifname: 'phy1-ap1', config: { mode: 'ap', ssid: 'Guest-5G', encryption: 'sae' } }
+				]
+			}
+		}),
+		stations: () => Promise.resolve(stations),
+		neighbors: () => Promise.resolve('')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=0;topology=1;sections=topology details;monitor=none;tiles=none;details=clients'
+	});
+	await env.flush();
+
+	// Click radio1 header -> filters across both phy1-ap0 and phy1-ap1 (15 / 17)
+	dash.querySelector('.cb-topo-radio .cb-topo-branch-head').click();
+	const clients = dash.querySelector('.cb-clients');
+	assert.equal(clients.querySelector('.cb-count').textContent, '15 / 17');
+	assert.equal(clients.querySelector('.cb-filter-chip').getAttribute('aria-label'), 'Clear filter: 5 GHz');
+	assert.equal(clients.querySelectorAll('.cb-list li').length, 12, 'filtered list collapses at desktop 12-item threshold');
+	assert.equal(clients.querySelector('.cb-more').classList.contains('hidden'), false);
+	assert.equal(clients.querySelector('.cb-more').textContent, 'Show all 15 devices');
+
+	// Expanding showAll shows all 15 filtered devices (still excluding the 2 wired devices)
+	clients.querySelector('.cb-more').click();
+	assert.equal(clients.querySelectorAll('.cb-list li').length, 15);
+	assert.equal(clients.querySelector('.cb-more').textContent, 'Show less');
+});
+
+test('Dashboard.mount passes unfiltered ARP gwMac to topologyModel.build() for bridged WAN uplinks', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	const P = {
+		board: () => Promise.resolve({ hostname: 'BridgedWanBox', model: 'Router' }),
+		interfaces: () => Promise.resolve([
+			{
+				interface: 'wan', up: true, proto: 'dhcp', device: 'br-wan', l3_device: 'br-wan',
+				'ipv4-address': [{ address: '203.0.113.20', mask: 24 }],
+				route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }]
+			},
+			{
+				interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan',
+				'ipv4-address': [{ address: '192.168.1.1', mask: 24 }]
+			}
+		]),
+		allDevices: () => Promise.resolve({
+			'br-wan': { up: true, type: 'bridge', 'bridge-members': ['wan1', 'wan2'] },
+			wan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' },
+			wan2: { up: true, devtype: 'dsa', carrier: true, speed: '2500F' },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'] },
+			lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' }
+		}),
+		topologyWired: () => Promise.resolve({
+			hosts: [
+				{ mac: 'cc:dd:ee:ff:00:01', port: 'wan2', bridge: 'br-wan', seen: 1 },
+				{ mac: 'e4:c7:67:12:7d:01', port: 'lan1', bridge: 'br-lan', seen: 2 }
+			],
+			crowded: false
+		}),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'br-wan', metric: 0 }] }),
+		leases: () => Promise.resolve({
+			dhcp_leases: [{ hostname: 'Desktop', ipaddr: '192.168.1.10', macaddr: 'e4:c7:67:12:7d:01', expires: 3600 }]
+		}),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve(
+			'IP address HW type Flags HW address Mask Device\n' +
+			'203.0.113.1 0x1 0x2 cc:dd:ee:ff:00:01 * br-wan\n' +
+			'192.168.1.10 0x1 0x2 e4:c7:67:12:7d:01 * br-lan\n'
+		)
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=0;topology=1;sections=topology details;monitor=none;tiles=none;details=clients'
+	});
+	await env.flush();
+
+	const linkMeta = dash.querySelector('.cb-topo-link-meta').textContent;
+	assert.equal(linkMeta, 'wan2 · 2.5G FD', `bridged WAN gateway MAC resolves wan2 dev and speed (got: ${linkMeta})`);
+});
+
+test('Dashboard.mount decouples slow topologyWired RPC from overview loading, devices, CPU and traffic polling', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	let resolveWired = null;
+	let cpuCalls = 0, allDevCalls = 0, wiredCalls = 0;
+	let rxWan = 100000, txWan = 50000;
+	let failNextWired = false;
+	const P = {
+		board: () => Promise.resolve({ hostname: 'FastOverview', model: 'Router' }),
+		info: () => Promise.resolve({ uptime: 600, load: [6553, 6553, 6553], memory: { total: 1000, free: 500 } }),
+		cpuStat: () => { cpuCalls++; return Promise.resolve('cpu  10 0 10 80 0 0 0 0\ncpu0 10 0 10 80 0 0 0 0'); },
+		interfaces: () => Promise.resolve([
+			{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth1', l3_device: 'eth1', 'ipv4-address': [{ address: '203.0.113.5', mask: 24 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+			{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => {
+			allDevCalls++;
+			return Promise.resolve({
+				eth1: { up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: rxWan, tx_bytes: txWan } },
+				'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'] },
+				lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F', statistics: { rx_bytes: 0, tx_bytes: 0 } }
+			});
+		},
+		topologyWired: () => {
+			wiredCalls++;
+			if (wiredCalls === 1) return new Promise((resolve) => { resolveWired = resolve; });
+			if (failNextWired) return Promise.reject(new Error('Request timed out'));
+			return Promise.resolve({
+				hosts: [{ mac: 'e4:c7:67:12:7d:c4', port: 'lan1', bridge: 'br-lan', seen: 1 }],
+				crowded: false
+			});
+		},
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'eth1', metric: 0 }] }),
+		leases: () => Promise.resolve({
+			dhcp_leases: [{ hostname: 'Desktop', ipaddr: '192.168.1.10', macaddr: 'e4:c7:67:12:7d:c4', expires: 3600 }]
+		}),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=0;topology=1;sections=topology monitor details;monitor=traffic:auto resources;tiles=none;details=clients'
+	});
+	await env.flush();
+
+	// While topologyWired is STILL hanging: clients rendered, CPU + traffic fast() already started, topology shows degraded aggregate mode
+	assert.equal(typeof resolveWired, 'function', 'initial topologyWired is still pending');
+	assert.equal(dash.querySelector('.cb-clients .cb-count').textContent, '1', 'discovered devices render immediately without waiting for topologyWired');
+	assert.ok(cpuCalls >= 1, 'CPU polling starts immediately without waiting for topologyWired');
+	assert.ok(dash.querySelector('.cb-topology'), 'topology renders immediately in degraded mode');
+	assert.equal(dash.querySelectorAll('.cb-topo-wired .cb-topo-row').length, 0, 'degraded aggregate mode before FDB arrives');
+
+	// Advance 2s (and another 2s) while topologyWired still hangs -> fast() keeps ticking live traffic & CPU
+	const cpuBefore = cpuCalls, devBefore = allDevCalls;
+	rxWan += 200000;
+	txWan += 100000;
+	await env.advance(2000);
+	assert.ok(cpuCalls > cpuBefore, 'CPU polling continues ticking while topologyWired hangs');
+	assert.ok(allDevCalls > devBefore, 'traffic allDevices polling continues ticking while topologyWired hangs');
+	assert.match(dash.querySelector('.cb-topo-dn').textContent, /KB\/s/, 'topology live uplink rates work while FDB is still pending');
+
+	rxWan += 200000;
+	txWan += 100000;
+	await env.advance(2000);
+	assert.match(dash.querySelector('.cb-topo-dn').textContent, /KB\/s/, 'subsequent 2s ticks keep updating live rates while FDB hangs');
+
+	// Release slow topologyWired -> topology upgrades smoothly to per-port mode and port filter works
+	resolveWired({
+		hosts: [{ mac: 'e4:c7:67:12:7d:c4', port: 'lan1', bridge: 'br-lan', seen: 2 }],
+		crowded: false
+	});
+	await env.flush();
+	assert.equal(dash.querySelectorAll('.cb-topo-wired .cb-topo-row').length, 1, 'per-port wired row appears once topologyWired resolves');
+	dash.querySelector('.cb-topo-wired .cb-topo-row').click();
+	assert.equal(dash.querySelector('.cb-clients .cb-count').textContent, '1 / 1', 'port filter works after late FDB merge');
+
+	// Transient timeout on subsequent poll degrades cleanly back to aggregate mode without breaking clients, then recovers on next 10s poll
+	failNextWired = true;
+	await env.advance(10000);
+	assert.equal(wiredCalls, 2);
+	assert.equal(dash.querySelectorAll('.cb-topo-wired .cb-topo-row').length, 0, 'transient failure degrades topology to aggregate mode');
+	dash.querySelector('.cb-filter-chip').click();
+	assert.equal(dash.querySelector('.cb-clients .cb-count').textContent, '1', 'clients remain intact after transient topology failure');
+
+	failNextWired = false;
+	await env.advance(10000);
+	assert.equal(wiredCalls, 3, 'transient failure retries on next 10s poll without 60s backoff');
+	assert.equal(dash.querySelectorAll('.cb-topo-wired .cb-topo-row').length, 1, 'per-port wired mode recovers after transient failure');
+});
+
+test('Dashboard.mount matches primary bridged WAN gateway by nexthop/device when backup gateway appears first in ARP', async () => {
+	const env = createDashboardEnv({ withTopology: true });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+	const P = {
+		board: () => Promise.resolve({ hostname: 'MultiWanBridge', model: 'Router' }),
+		interfaces: () => Promise.resolve([
+			{
+				interface: 'wan', up: true, proto: 'dhcp', device: 'br-wan', l3_device: 'br-wan', metric: 10,
+				'ipv4-address': [{ address: '203.0.113.20', mask: 24 }],
+				route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1', metric: 10 }]
+			},
+			{
+				interface: 'wan2', up: true, proto: 'dhcp', device: 'eth2', l3_device: 'eth2', metric: 20,
+				'ipv4-address': [{ address: '198.51.100.20', mask: 24 }],
+				route: [{ target: '0.0.0.0', mask: 0, nexthop: '198.51.100.1', metric: 20 }]
+			},
+			{
+				interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan',
+				'ipv4-address': [{ address: '192.168.1.1', mask: 24 }]
+			}
+		]),
+		allDevices: () => Promise.resolve({
+			'br-wan': { up: true, type: 'bridge', 'bridge-members': ['wan1', 'wan2'] },
+			wan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' },
+			wan2: { up: true, devtype: 'dsa', carrier: true, speed: '2500F' },
+			eth2: { up: true, devtype: 'ethernet', carrier: true, speed: '1000F' },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'] },
+			lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' }
+		}),
+		topologyWired: () => Promise.resolve({
+			hosts: [
+				{ mac: 'aa:aa:aa:aa:aa:01', port: 'wan2', bridge: 'br-wan', seen: 1 },
+				{ mac: 'cc:cc:cc:cc:cc:03', port: 'wan2', bridge: 'br-wan', seen: 2 },
+				{ mac: 'e4:c7:67:12:7d:01', port: 'lan1', bridge: 'br-lan', seen: 2 }
+			],
+			crowded: false
+		}),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'br-wan', metric: 10 }] }),
+		leases: () => Promise.resolve({
+			dhcp_leases: [{ hostname: 'Desktop', ipaddr: '192.168.1.10', macaddr: 'e4:c7:67:12:7d:01', expires: 3600 }]
+		}),
+		wireless: () => Promise.resolve({}),
+		// Backup gateway (198.51.100.1 on eth2) appears BEFORE primary gateway (203.0.113.1 on br-wan)
+		neighbors: () => Promise.resolve(
+			'IP address HW type Flags HW address Mask Device\n' +
+			'198.51.100.1 0x1 0x2 bb:bb:bb:bb:bb:02 * eth2\n' +
+			'203.0.113.1 0x1 0x2 aa:aa:aa:aa:aa:01 * br-wan\n' +
+			'192.168.1.10 0x1 0x2 e4:c7:67:12:7d:01 * br-lan\n'
+		)
+	};
+
+	const dash = env.C.Dashboard.mount(host, P, {
+		dashboardAttr: 'hero=0;topology=1;sections=topology details;monitor=none;tiles=none;details=clients'
+	});
+	await env.flush();
+
+	assert.equal(dash.querySelector('.cb-topo-link-meta').textContent, 'wan2 · 2.5G FD', 'primary bridged WAN resolves wan2 despite backup gateway appearing first in ARP');
+	assert.equal(dash.querySelector('.cb-clients .cb-count').textContent, '1', 'neither primary gateway nor upstream host on wan2 leaks into local clients');
+	assert.equal(dash.querySelector('.cb-topo-count').textContent, '1');
+	const portNames = dash.querySelectorAll('.cb-topo-wired .cb-topo-row-name').map((el) => el.textContent);
+	assert.deepEqual(portNames, ['lan1'], 'only local LAN port lan1 appears in wired branch');
 });

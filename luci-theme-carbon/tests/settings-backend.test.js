@@ -125,13 +125,16 @@ test('a symlinked upload is refused', () => {
 function dashboardBackend() {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbon-dash-'));
 	const uciDir = path.join(dir, 'uci');
+	const uciCommitted = path.join(dir, 'uci-committed');
 	fs.mkdirSync(uciDir);
+	fs.mkdirSync(uciCommitted);
 	const body = SCRIPT
 		.replace('. /usr/share/libubox/jshn.sh', `. "${JSHN}"`)
 		.replace(/\ncase "\$1" in\n\tlist\)[\s\S]*$/, '\n');
 	const lib = path.join(dir, 'backend.sh');
 	const uciStub = `
 uci_dir="${uciDir}"
+uci_committed="${uciCommitted}"
 carbon_config="${dir}/carbon.cfg"
 uci() {
 	[ "$1" = -q ] && shift
@@ -141,23 +144,50 @@ uci() {
 			cat "$uci_dir/$2"
 			;;
 		set)
-			k=\${2%%=*}; v=\${2#*=}
-			printf '%s\\n' "$v" > "$uci_dir/$k"
+			_k=\${2%%=*}; _v=\${2#*=}
+			if [ "\${UCI_FAIL_SET:-}" = 1 ] || [ "\${UCI_FAIL_SET:-}" = "$_k" ]; then return 1; fi
+			printf '%s\\n' "$_v" > "$uci_dir/$_k"
 			;;
 		delete)
+			if [ "\${UCI_FAIL_DELETE:-}" = 1 ] || [ "\${UCI_FAIL_DELETE:-}" = "$2" ]; then return 1; fi
+			[ -f "$uci_dir/$2" ] || return 1
 			rm -f "$uci_dir/$2" "$uci_dir/$2."*
 			;;
+		revert)
+			printf '%s\\n' "$2" >> "$uci_dir/.reverts"
+			rm -f "$uci_dir/$2" "$uci_dir/$2."*
+			[ ! -f "$uci_committed/$2" ] || cp "$uci_committed/$2" "$uci_dir/"
+			for _f in "$uci_committed/$2."*; do
+				[ ! -f "$_f" ] || cp "$_f" "$uci_dir/"
+			done
+			;;
 		commit)
+			[ "\${UCI_FAIL_COMMIT:-0}" != 1 ] || return 1
+			rm -f "$uci_committed/$2" "$uci_committed/$2."*
+			[ ! -f "$uci_dir/$2" ] || cp "$uci_dir/$2" "$uci_committed/"
+			for _f in "$uci_dir/$2."*; do
+				[ ! -f "$_f" ] || cp "$_f" "$uci_committed/"
+			done
 			printf '%s\\n' "$2" >> "$uci_dir/.commits"
+			;;
+		*)
+			return 1
 			;;
 	esac
 }
 `;
 	fs.writeFileSync(lib, uciStub + body.replaceAll('/etc/config/carbon', '${carbon_config}') + '\n');
-	const call = (payload) => JSON.parse(execFileSync(process.env.CARBON_TEST_SH || 'sh', ['-c', `. "${lib}"; input='${JSON.stringify(payload).replace(/'/g, "'\\''")}'; set_dashboard`], { encoding: 'utf8' }));
+	const call = (payload, extraEnv = {}) => JSON.parse(execFileSync(process.env.CARBON_TEST_SH || 'sh', ['-c', `. "${lib}"; input='${JSON.stringify(payload).replace(/'/g, "'\\''")}'; set_dashboard`], {
+		encoding: 'utf8',
+		env: { ...process.env, ...extraEnv }
+	}));
 	const readUci = (k) => fs.existsSync(path.join(uciDir, k)) ? fs.readFileSync(path.join(uciDir, k), 'utf8').trim() : null;
 	const isCustom = () => execFileSync(process.env.CARBON_TEST_SH || 'sh', ['-c', `. "${lib}"; dashboard_custom`], { encoding: 'utf8' }).trim();
-	return { dir, call, readUci, isCustom };
+	const reverts = () => {
+		const p = path.join(uciDir, '.reverts');
+		return fs.existsSync(p) ? fs.readFileSync(p, 'utf8').trim().split('\n').filter(Boolean) : [];
+	};
+	return { dir, call, readUci, isCustom, reverts };
 }
 
 test('set_dashboard saves validated UCI options, supports empty sections via none, and resets cleanly', () => {
@@ -221,6 +251,234 @@ test('set_dashboard rejects invalid tokens, duplicates, >4 traffic panels, unsaf
 		assert.deepEqual(b.call(payload), { error: 'invalid_dashboard' }, JSON.stringify(payload));
 	}
 	assert.equal(b.isCustom(), '0');
+});
+
+test('set_dashboard validates topology flag and 4-section ordering while preserving 3-section compatibility', () => {
+	const b = dashboardBackend();
+
+	const res = b.call({
+		action: 'set',
+		hero: '1',
+		topology: '1',
+		sections: 'monitor topology tiles details',
+		monitor: 'traffic:auto resources',
+		tiles: 'devices',
+		details: 'clients'
+	});
+	assert.deepEqual(res, {
+		dashboard_custom: true,
+		hero: '1',
+		topology: '1',
+		sections: 'monitor topology tiles details',
+		monitor: 'traffic:auto resources',
+		tiles: 'devices',
+		details: 'clients'
+	});
+	assert.equal(b.readUci('carbon.dashboard.topology'), '1');
+	assert.equal(b.readUci('carbon.dashboard.sections'), 'monitor topology tiles details');
+
+	// Topology alone counts as an enabled panel
+	const onlyTopo = b.call({
+		action: 'set',
+		hero: '0',
+		topology: '1',
+		sections: 'topology monitor tiles details',
+		monitor: 'none',
+		tiles: 'none',
+		details: 'none'
+	});
+	assert.equal(onlyTopo.dashboard_custom, true);
+	assert.equal(onlyTopo.topology, '1');
+
+	// topology=0 is valid when another panel is enabled
+	const topoOff = b.call({
+		action: 'set',
+		hero: '1',
+		topology: '0',
+		sections: 'topology monitor tiles details',
+		monitor: 'none',
+		tiles: 'none',
+		details: 'none'
+	});
+	assert.equal(topoOff.dashboard_custom, true);
+	assert.equal(topoOff.topology, '0');
+	assert.equal(b.readUci('carbon.dashboard.topology'), '0');
+
+	// Subsequent legacy 3-section call clears carbon.dashboard.topology and omits topology from reply
+	const legacy = b.call({
+		action: 'set',
+		hero: '1',
+		sections: 'monitor tiles details',
+		monitor: 'resources',
+		tiles: 'devices',
+		details: 'none'
+	});
+	assert.deepEqual(legacy, {
+		dashboard_custom: true,
+		hero: '1',
+		sections: 'monitor tiles details',
+		monitor: 'resources',
+		tiles: 'devices',
+		details: 'none'
+	});
+	assert.equal('topology' in legacy, false);
+	assert.equal(b.readUci('carbon.dashboard.topology'), null);
+
+	// Extra whitespace in 4-section sections is normalized before saving
+	const wsNorm = b.call({
+		action: 'set',
+		hero: '1',
+		topology: '1',
+		sections: '  monitor   topology  tiles   details  ',
+		monitor: 'traffic:auto resources',
+		tiles: 'devices',
+		details: 'clients'
+	});
+	assert.equal(wsNorm.sections, 'monitor topology tiles details');
+	assert.equal(b.readUci('carbon.dashboard.sections'), 'monitor topology tiles details');
+
+	// Explicit topology: '' is accepted for legacy 3-section and clears carbon.dashboard.topology
+	const emptyTopoLegacy = b.call({
+		action: 'set',
+		hero: '1',
+		topology: '',
+		sections: 'monitor tiles details',
+		monitor: 'resources',
+		tiles: 'devices',
+		details: 'none'
+	});
+	assert.deepEqual(emptyTopoLegacy, {
+		dashboard_custom: true,
+		hero: '1',
+		sections: 'monitor tiles details',
+		monitor: 'resources',
+		tiles: 'devices',
+		details: 'none'
+	});
+	assert.equal('topology' in emptyTopoLegacy, false);
+	assert.equal(b.readUci('carbon.dashboard.topology'), null);
+
+	// action: 'reset' after saving topology: '1' deletes carbon.dashboard.topology
+	b.call({
+		action: 'set',
+		hero: '1',
+		topology: '1',
+		sections: 'topology monitor tiles details',
+		monitor: 'resources',
+		tiles: 'devices',
+		details: 'clients'
+	});
+	assert.equal(b.readUci('carbon.dashboard.topology'), '1');
+	assert.deepEqual(b.call({ action: 'reset' }), { dashboard_custom: false });
+	assert.equal(b.isCustom(), '0');
+	assert.equal(b.readUci('carbon.dashboard'), null);
+	assert.equal(b.readUci('carbon.dashboard.topology'), null);
+
+	// Invalid topology / mismatched section count / duplicates / all-empty with topology=0 rejected
+	const invalid = [
+		{ action: 'set', hero: '1', topology: '2', sections: 'topology monitor tiles details', monitor: 'resources', tiles: 'none', details: 'none' },
+		{ action: 'set', hero: '1', topology: ' ', sections: 'topology monitor tiles details', monitor: 'resources', tiles: 'none', details: 'none' },
+		{ action: 'set', hero: '1', topology: '', sections: 'topology monitor tiles details', monitor: 'resources', tiles: 'none', details: 'none' },
+		{ action: 'set', hero: '1', topology: '1', sections: 'monitor tiles details', monitor: 'resources', tiles: 'none', details: 'none' },
+		{ action: 'set', hero: '1', topology: '0', sections: 'monitor tiles details', monitor: 'resources', tiles: 'none', details: 'none' },
+		{ action: 'set', hero: '1', topology: '1', sections: 'topology topology tiles details', monitor: 'resources', tiles: 'none', details: 'none' },
+		{ action: 'set', hero: '1', sections: 'topology monitor tiles details', monitor: 'resources', tiles: 'none', details: 'none' },
+		{ action: 'set', hero: '0', topology: '0', sections: 'topology monitor tiles details', monitor: 'none', tiles: 'none', details: 'none' }
+	];
+	for (const payload of invalid)
+		assert.deepEqual(b.call(payload), { error: 'invalid_dashboard' }, JSON.stringify(payload));
+});
+
+test('luci.carbon_update list declares topology in set_dashboard RPC schema', () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbon-list-'));
+	try {
+		const rpc = path.join(dir, 'luci.carbon_update');
+		fs.writeFileSync(rpc, SCRIPT.replace('. /usr/share/libubox/jshn.sh', `. "${JSHN}"`));
+		const out = execFileSync(process.env.CARBON_TEST_SH || 'sh', [rpc, 'list'], { encoding: 'utf8' });
+		const schema = JSON.parse(out);
+		assert.deepEqual(schema.set_dashboard, {
+			action: '',
+			hero: '',
+			topology: '',
+			sections: '',
+			monitor: '',
+			tiles: '',
+			details: ''
+		});
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('set_dashboard reverts staged UCI changes when uci set, delete, or commit fails', () => {
+	const b = dashboardBackend();
+
+	// 1. uci commit failure on initial set reverts staged writes and leaves no partial state
+	const failCommit = b.call({
+		action: 'set',
+		hero: '1',
+		topology: '1',
+		sections: 'topology monitor tiles details',
+		monitor: 'resources',
+		tiles: 'devices',
+		details: 'clients'
+	}, { UCI_FAIL_COMMIT: '1' });
+	assert.deepEqual(failCommit, { error: 'state' });
+	assert.deepEqual(b.reverts(), ['carbon.dashboard']);
+	assert.equal(b.isCustom(), '0');
+	assert.equal(b.readUci('carbon.dashboard'), null);
+	assert.equal(b.readUci('carbon.dashboard.hero'), null);
+	assert.equal(b.readUci('carbon.dashboard.topology'), null);
+
+	// 2. Commit a valid baseline, then fail mid-write on uci set carbon.dashboard.topology
+	const saved = b.call({
+		action: 'set',
+		hero: '1',
+		topology: '1',
+		sections: 'topology monitor tiles details',
+		monitor: 'resources',
+		tiles: 'devices',
+		details: 'clients'
+	});
+	assert.equal(saved.dashboard_custom, true);
+
+	const failSet = b.call({
+		action: 'set',
+		hero: '0',
+		topology: '0',
+		sections: 'details tiles monitor topology',
+		monitor: 'none',
+		tiles: 'wifi',
+		details: 'none'
+	}, { UCI_FAIL_SET: 'carbon.dashboard.topology' });
+	assert.deepEqual(failSet, { error: 'state' });
+	assert.deepEqual(b.reverts(), ['carbon.dashboard', 'carbon.dashboard']);
+	assert.equal(b.readUci('carbon.dashboard.hero'), '1');
+	assert.equal(b.readUci('carbon.dashboard.topology'), '1');
+	assert.equal(b.readUci('carbon.dashboard.sections'), 'topology monitor tiles details');
+	assert.equal(b.readUci('carbon.dashboard.monitor'), 'resources');
+
+	// 3. Legacy 3-section write failing on uci delete carbon.dashboard.topology reverts cleanly
+	const failDelete = b.call({
+		action: 'set',
+		hero: '0',
+		sections: 'details tiles monitor',
+		monitor: 'none',
+		tiles: 'wifi',
+		details: 'none'
+	}, { UCI_FAIL_DELETE: 'carbon.dashboard.topology' });
+	assert.deepEqual(failDelete, { error: 'state' });
+	assert.deepEqual(b.reverts(), ['carbon.dashboard', 'carbon.dashboard', 'carbon.dashboard']);
+	assert.equal(b.readUci('carbon.dashboard.hero'), '1');
+	assert.equal(b.readUci('carbon.dashboard.topology'), '1');
+	assert.equal(b.readUci('carbon.dashboard.sections'), 'topology monitor tiles details');
+
+	// 4. uci commit failure during reset reverts deletion and preserves committed dashboard config
+	const failReset = b.call({ action: 'reset' }, { UCI_FAIL_COMMIT: '1' });
+	assert.deepEqual(failReset, { error: 'state' });
+	assert.deepEqual(b.reverts(), ['carbon.dashboard', 'carbon.dashboard', 'carbon.dashboard', 'carbon.dashboard']);
+	assert.equal(b.isCustom(), '1');
+	assert.equal(b.readUci('carbon.dashboard.topology'), '1');
 });
 
 test('settings ACL grants write access to set_dashboard only under luci.carbon_update', () => {

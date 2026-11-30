@@ -1,135 +1,182 @@
 #!/bin/sh /etc/rc.common
-# Merged from luci-app-taskplan — full independence edition
-# Author: sirpdboy (original) / quickactions merge
 
 START=99
 STOP=10
-TMP=/etc/quickactions-taskplan
-LOG=$TMP/taskplan.log
-TT=$TMP/taskplanrun
-CR=/etc/crontabs/root
-HANDLER=/usr/bin/quickactions-taskplanhandler
+USE_PROCD=1
 
-[ ! -d $TMP ] && mkdir -p $TMP 2>/dev/null
-[ ! -s $LOG ] && echo '' > $LOG
+TMP="/etc/quickactions-taskplan"
+LOG="$TMP/taskplan.log"
+TT="$TMP/taskplanrun"
+CR="/etc/crontabs/root"
+HANDLER="/usr/bin/quickactions-taskplanhandler"
 
-run_taskplan()
-{
-    [ -n "$(uci -q get taskplan.@global[0].customscript)" ] && \
-        uci -q get taskplan.@global[0].customscript > $TMP/taskplancustomscript && \
-        sed -i 's/\r$//' $TMP/taskplancustomscript
-
-    [ -n "$(uci -q get taskplan.@global[0].customscript2)" ] && \
-        uci -q get taskplan.@global[0].customscript2 > $TMP/taskplancustomscript2 && \
-        sed -i 's/\r$//' $TMP/taskplancustomscript2
-
-    ssum=$(uci -q show taskplan | grep -c "stime\[[0-9]\]" || echo 0)
-    lsum=$(uci -q show taskplan | grep -c "ltime\[[0-9]\]" || echo 0)
-
-    sed -i '/quickactions-taskplanhandler/d' $CR >/dev/null 2>&1
-
-    for i in $(seq 0 $((ssum-1)) 2>/dev/null); do
-        enable=$(uci -q get taskplan.@stime[$i].enable)
-        if [ "x$enable" = "x1" ]; then
-            month=$(uci -q get taskplan.@stime[$i].month || echo "*")
-            stype=$(uci -q get taskplan.@stime[$i].stype)
-            week=$(uci -q get taskplan.@stime[$i].week || echo "*")
-            minute=$(uci -q get taskplan.@stime[$i].minute || echo "0")
-            hour=$(uci -q get taskplan.@stime[$i].hour || echo "*")
-
-            [ "$hour" = "0" ] && hour="0"
-            [ "$minute" = "0" ] && minute="0"
-
-            case "$stype" in
-                1) cmd="$minute $hour * $month $week $HANDLER reboot Scheduled_task" ;;
-                2) cmd="$minute $hour * $month $week $HANDLER poweroff Scheduled_task" ;;
-                3) cmd="$minute $hour * $month $week $HANDLER network Scheduled_task" ;;
-                4) cmd="$minute $hour * $month $week $HANDLER restartsamba Scheduled_task" ;;
-                5) cmd="$minute $hour * $month $week $HANDLER restartwan Scheduled_task" ;;
-                6) cmd="$minute $hour * $month $week $HANDLER closewan Scheduled_task" ;;
-                7) cmd="$minute $hour * $month $week $HANDLER clearmem Scheduled_task" ;;
-                8) cmd="$minute $hour * $month $week $HANDLER sysfree Scheduled_task" ;;
-                9) cmd="$minute $hour * $month $week $HANDLER disreconn Scheduled_task" ;;
-                10) cmd="$minute $hour * $month $week $HANDLER disrereboot Scheduled_task" ;;
-                11) cmd="$minute $hour * $month $week $HANDLER restartmwan3 Scheduled_task" ;;
-                12) cmd="$minute $hour * $month $week $HANDLER customscript Scheduled_task" ;;
-                13) cmd="$minute $hour * $month $week $HANDLER upwifi Scheduled_task" ;;
-                14) cmd="$minute $hour * $month $week $HANDLER downwifi Scheduled_task" ;;
-                15) cmd="$minute $hour * $month $week $HANDLER customscript2 Scheduled_task" ;;
-                16) cmd="$minute $hour * $month $week $HANDLER restartlan Scheduled_task" ;;
-            esac
-            echo "$cmd" >> $CR
-        fi
-    done
-
-    echo "#!/bin/sh" > $TT
-    chmod +x $TT
-
-    for i in $(seq 0 $((lsum-1)) 2>/dev/null); do
-        enable=$(uci -q get taskplan.@ltime[$i].enable)
-        if [ "x$enable" = "x1" ]; then
-            stype=$(uci -q get taskplan.@ltime[$i].stype)
-            delay=$(uci -q get taskplan.@ltime[$i].delay || echo 10)
-
-            case "$stype" in
-                1) echo "(sleep $delay && $HANDLER reboot Startup_task) &" >>$TT ;;
-                2) echo "(sleep $delay && $HANDLER poweroff Startup_task) &" >>$TT ;;
-                3) echo "(sleep $delay && $HANDLER network Startup_task) &" >>$TT ;;
-                4) echo "(sleep $delay && $HANDLER restartsamba Startup_task) &" >>$TT ;;
-                5) echo "(sleep $delay && $HANDLER restartwan Startup_task) &" >>$TT ;;
-                6) echo "(sleep $delay && $HANDLER closewan Startup_task) &" >>$TT ;;
-                7) echo "(sleep $delay && $HANDLER clearmem Startup_task) &" >>$TT ;;
-                8) echo "(sleep $delay && $HANDLER sysfree Startup_task) &" >>$TT ;;
-                9) echo "(sleep $delay && $HANDLER disreconn Startup_task) &" >>$TT ;;
-                10) echo "(sleep $delay && $HANDLER disrereboot Startup_task) &" >>$TT ;;
-                11) echo "(sleep $delay && $HANDLER restartmwan3 Startup_task) &" >>$TT ;;
-                12) echo "(sleep $delay && $HANDLER customscript Startup_task) &" >>$TT ;;
-                13) echo "(sleep $delay && $HANDLER upwifi Startup_task) &" >>$TT ;;
-                14) echo "(sleep $delay && $HANDLER downwifi Startup_task) &" >>$TT ;;
-                15) echo "(sleep $delay && $HANDLER customscript2 Startup_task) &" >>$TT ;;
-                16) echo "(sleep $delay && $HANDLER restartlan Startup_task) &" >>$TT ;;
-            esac
-        fi
-    done
-
-    echo 'exit 0' >> $TT
+map_stype_action() {
+	case "$1" in
+		1)  echo "reboot" ;;
+		2)  echo "poweroff" ;;
+		3)  echo "network" ;;
+		4)  echo "restartsamba" ;;
+		5)  echo "restartwan" ;;
+		6)  echo "closewan" ;;
+		7)  echo "clearmem" ;;
+		8)  echo "sysfree" ;;
+		9)  echo "disreconn" ;;
+		10) echo "disrereboot" ;;
+		11) echo "restartmwan3" ;;
+		12) echo "customscript" ;;
+		13) echo "upwifi" ;;
+		14) echo "downwifi" ;;
+		15) echo "customscript2" ;;
+		16) echo "restartlan" ;;
+		*)  echo "" ;;
+	esac
 }
 
-start()
-{
-    del_cru
-    run_taskplan
-    /etc/init.d/cron reload
-    echo "$(date): quickactions-taskplan started" >> $LOG
+sanitize_cron_field() {
+	local val="$1" def="$2"
+	val="$(printf '%s' "$val" | tr -d ' \t\r\n')"
+	[ -z "$val" ] && { echo "$def"; return; }
+	case "$val" in
+		*[!0-9*,/-]*) echo "$def" ;;
+		*) echo "$val" ;;
+	esac
 }
 
-boot()
-{
-    del_cru
-    run_taskplan
-    /etc/init.d/cron reload
-    if [ -f $TT ] && [ -s $TT ]; then
-        echo "$(date +'%Y-%m-%d %H:%M:%S'): Executing taskplanrun at boot" >> $LOG
-        if command -v bash >/dev/null 2>&1; then bash $TT >> $LOG 2>&1 & else sh $TT >> $LOG 2>&1 & fi
-    fi
+count_enabled() {
+	local en stype
+	config_get en "$1" enable '0'
+	config_get stype "$1" stype ''
+	if [ "$en" = "1" ] && [ -n "$(map_stype_action "$stype")" ]; then
+		ACTIVE_COUNT=$((ACTIVE_COUNT + 1))
+	fi
 }
 
-stop()
-{
-    del_cru
-    /etc/init.d/cron reload
+handle_stime() {
+	local sec="$1" enable stype action month week hour minute
+	config_get enable "$sec" enable '0'
+	[ "$enable" = "1" ] || return 0
+
+	config_get stype "$sec" stype ''
+	action="$(map_stype_action "$stype")"
+	[ -z "$action" ] && return 0
+
+	config_get month "$sec" month '*'
+	config_get week "$sec" week '*'
+	config_get hour "$sec" hour '*'
+	config_get minute "$sec" minute '0'
+
+	month="$(sanitize_cron_field "$month" '*')"
+	week="$(sanitize_cron_field "$week" '*')"
+	hour="$(sanitize_cron_field "$hour" '*')"
+	minute="$(sanitize_cron_field "$minute" '0')"
+
+	echo "$minute $hour * $month $week $HANDLER $action Scheduled_task" >> "$CR_TMP"
+	HAS_CRON=1
 }
 
-restart()
-{
-    stop
-    sleep 2
-    start
+handle_ltime() {
+	local sec="$1" enable stype action delay
+	config_get enable "$sec" enable '0'
+	[ "$enable" = "1" ] || return 0
+
+	config_get stype "$sec" stype ''
+	action="$(map_stype_action "$stype")"
+	[ -z "$action" ] && return 0
+
+	config_get delay "$sec" delay '10'
+	case "$delay" in ''|*[!0-9]*) delay=10 ;; esac
+
+	echo "(sleep $delay && $HANDLER $action Startup_task) </dev/null >/dev/null 2>&1 &" >> "$TT"
+	HAS_STARTUP=1
 }
 
-del_cru()
-{
-    sed -i '/quickactions-taskplanhandler/d' $CR >/dev/null 2>&1 || true
-    echo "#!/bin/sh" > $TT
-    chmod +x $TT
+del_cru() {
+	local changed=0 tmp="${CR}.qa.tmp"
+	if [ -f "$CR" ] && grep -q 'quickactions-taskplanhandler' "$CR" 2>/dev/null; then
+		grep -v 'quickactions-taskplanhandler' "$CR" > "$tmp" 2>/dev/null || : > "$tmp"
+		mv "$tmp" "$CR"
+		changed=1
+	fi
+	[ -f "$TT" ] && rm -f "$TT"
+	[ "$changed" = "1" ] && [ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1
+}
+
+sync_taskplan() {
+	ACTIVE_COUNT=0
+	HAS_CRON=0
+	HAS_STARTUP=0
+
+	[ -f /etc/config/taskplan ] || { del_cru; return 1; }
+	config_load taskplan
+	config_foreach count_enabled stime
+	config_foreach count_enabled ltime
+
+	# Zero side effect when no tasks are enabled: do not create /etc dirs, logs, or touch crontab
+	if [ "$ACTIVE_COUNT" -eq 0 ]; then
+		del_cru
+		return 1
+	fi
+
+	mkdir -p "$TMP" /etc/crontabs 2>/dev/null
+	[ -f "$LOG" ] || { : > "$LOG"; chmod 600 "$LOG"; }
+
+	local cs1 cs2 cs1_trim cs2_trim
+	cs1="$(uci -q get taskplan.@global[0].customscript 2>/dev/null)"
+	cs1_trim="$(printf '%s' "$cs1" | tr -d ' \t\r\n')"
+	if [ -n "$cs1_trim" ]; then
+		printf '%s\n' "$cs1" | tr -d '\r' > "$TMP/taskplancustomscript"
+	else
+		: > "$TMP/taskplancustomscript"
+	fi
+
+	cs2="$(uci -q get taskplan.@global[0].customscript2 2>/dev/null)"
+	cs2_trim="$(printf '%s' "$cs2" | tr -d ' \t\r\n')"
+	if [ -n "$cs2_trim" ]; then
+		printf '%s\n' "$cs2" | tr -d '\r' > "$TMP/taskplancustomscript2"
+	else
+		: > "$TMP/taskplancustomscript2"
+	fi
+
+	CR_TMP="${CR}.qa.tmp"
+	if [ -f "$CR" ]; then
+		grep -v 'quickactions-taskplanhandler' "$CR" > "$CR_TMP" 2>/dev/null || : > "$CR_TMP"
+	else
+		: > "$CR_TMP"
+	fi
+
+	printf '#!/bin/sh\n' > "$TT"
+	chmod 755 "$TT"
+
+	config_foreach handle_stime stime
+	config_foreach handle_ltime ltime
+
+	echo 'exit 0' >> "$TT"
+	mv "$CR_TMP" "$CR"
+	[ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1
+	return 0
+}
+
+start_service() {
+	if sync_taskplan; then
+		echo "$(date +'%Y-%m-%d %H:%M:%S'): quickactions-taskplan reloaded" >> "$LOG"
+	fi
+}
+
+reload_service() {
+	start_service
+}
+
+boot() {
+	if sync_taskplan && [ "$HAS_STARTUP" = "1" ] && [ -x "$TT" ]; then
+		echo "$(date +'%Y-%m-%d %H:%M:%S'): Executing taskplanrun at boot" >> "$LOG"
+		sh "$TT" </dev/null >> "$LOG" 2>&1 &
+	fi
+}
+
+stop_service() {
+	del_cru
+}
+
+service_triggers() {
+	procd_add_reload_trigger "taskplan"
 }

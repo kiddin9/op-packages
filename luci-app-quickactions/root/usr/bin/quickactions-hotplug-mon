@@ -1,0 +1,93 @@
+#!/bin/sh
+# Lightweight procd connectivity monitor for /etc/config/hotplug 'hotplug' sections.
+
+. /lib/functions.sh
+
+STATE_DIR="/tmp/quickactions-hotplug-mon"
+mkdir -p "$STATE_DIR"
+
+resolve_dev() {
+	local iface="$1" dev
+	[ -e "/sys/class/net/pppoe-$iface" ] && { echo "pppoe-$iface"; return; }
+	[ -e "/sys/class/net/$iface" ] && { echo "$iface"; return; }
+	dev="$(uci -q get "network.$iface.device")"
+	[ -n "$dev" ] && [ -e "/sys/class/net/$dev" ] && { echo "$dev"; return; }
+	echo "$iface"
+}
+
+PING_OK=0
+check_host() {
+	local host="$1"
+	[ "$PING_OK" = "1" ] && return 0
+	[ -z "$host" ] && return 0
+	if ping -I "$CUR_DEV" -c 1 -W 3 "$host" >/dev/null 2>&1; then
+		PING_OK=1
+	fi
+}
+
+run_monitor() {
+	local sec="$1" en iface period modres sysres now last_ts fails
+	config_get en "$sec" enabled '1'
+	[ "$en" = "0" ] && return 0
+
+	config_get iface "$sec" iface ''
+	[ -z "$iface" ] && return 0
+
+	config_get period "$sec" check_period '60'
+	config_get modres "$sec" sw_before_modres '3'
+	config_get sysres "$sec" sw_before_sysres '0'
+
+	case "$period" in ''|*[!0-9]*) period=60 ;; esac
+	[ "$period" -lt 20 ] && period=20
+	case "$modres" in ''|*[!0-9]*) modres=3 ;; esac
+	case "$sysres" in ''|*[!0-9]*) sysres=0 ;; esac
+
+	now="$(date +%s)"
+	last_ts=0
+	[ -f "$STATE_DIR/${sec}.ts" ] && last_ts="$(cat "$STATE_DIR/${sec}.ts" 2>/dev/null)"
+	case "$last_ts" in ''|*[!0-9]*) last_ts=0 ;; esac
+	[ $((now - last_ts)) -lt "$period" ] && return 0
+	echo "$now" > "$STATE_DIR/${sec}.ts"
+
+	CUR_DEV="$(resolve_dev "$iface")"
+	PING_OK=0
+	config_list_foreach "$sec" testip check_host
+	# Default to 223.5.5.5 if no testip configured
+	if [ "$PING_OK" = "0" ] && [ -z "$(uci -q get "hotplug.$sec.testip")" ]; then
+		ping -I "$CUR_DEV" -c 1 -W 3 223.5.5.5 >/dev/null 2>&1 && PING_OK=1
+	fi
+
+	if [ "$PING_OK" = "1" ]; then
+		rm -f "$STATE_DIR/${sec}.fails"
+		return 0
+	fi
+
+	fails=0
+	[ -f "$STATE_DIR/${sec}.fails" ] && fails="$(cat "$STATE_DIR/${sec}.fails" 2>/dev/null)"
+	case "$fails" in ''|*[!0-9]*) fails=0 ;; esac
+	fails=$((fails + 1))
+	echo "$fails" > "$STATE_DIR/${sec}.fails"
+
+	if [ "$sysres" -gt 0 ] && [ "$fails" -ge "$sysres" ]; then
+		logger -t quickactions-hotplug "Monitor [$sec] ($iface) reached $fails failures; rebooting router"
+		rm -f "$STATE_DIR/${sec}.fails"
+		/sbin/reboot
+		return 0
+	fi
+
+	if [ "$modres" -gt 0 ] && [ "$fails" -ge "$modres" ]; then
+		logger -t quickactions-hotplug "Monitor [$sec] ($iface) reached $fails failures; resetting interface"
+		if [ "$sysres" -le 0 ]; then
+			rm -f "$STATE_DIR/${sec}.fails"
+		fi
+		ifdown "$iface" >/dev/null 2>&1
+		sleep 2
+		ifup "$iface" >/dev/null 2>&1
+	fi
+}
+
+while true; do
+	config_load hotplug
+	config_foreach run_monitor hotplug
+	sleep 10
+done

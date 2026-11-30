@@ -27,6 +27,8 @@ return view.extend({
 		var profile = dash.getProfile(dashType);
 		var currentInfo = null;
 		var iframeLoaded = false;
+		var serviceRunning = false;
+		var loadState = 'idle';
 
 		function createDashboardSelect() {
 			var sel = E('select', {
@@ -60,13 +62,7 @@ return view.extend({
 		}
 
 		function reloadIframe(forceFresh) {
-			if (!currentInfo) return;
-			var url = dash.buildUrl(dashType, currentInfo, forceFresh);
-			iframe.src = 'about:blank';
-			setTimeout(function() {
-				iframe.src = url;
-				iframeLoaded = true;
-			}, 60);
+			loadDashboard(forceFresh);
 		}
 
 		var style = E('style', {}, [
@@ -100,6 +96,19 @@ return view.extend({
 			'	display: block;',
 			'	transform-origin: 0 0;',
 			'}',
+			'#dash_load_state {',
+			'	position: absolute; inset: 0; display: none;',
+			'	flex-direction: column; align-items: center; justify-content: center;',
+			'	gap: 8px; padding: 24px; text-align: center; z-index: 2;',
+			'	background: var(--background-color-low, var(--s2, var(--surface-raised, #fff)));',
+			'	color: var(--text-2, var(--text-color-medium, #888));',
+			'	font-size: 13px;',
+			'}',
+			'#dash_load_state .dash-load-title {',
+			'	font-size: var(--fs-md, 15px); font-weight: 600;',
+			'	color: var(--text, var(--text-color-high, currentColor));',
+			'}',
+			'#dash_load_state .dash-load-desc { max-width: 520px; line-height: 1.5; }',
 			'#dash_exit_fullscreen_btn {',
 			'	position: absolute;',
 			'	top: max(12px, env(safe-area-inset-top, 12px));',
@@ -415,7 +424,85 @@ return view.extend({
 			}
 		}, ['\u2715 ' + _('Exit Fullscreen')]);
 
-		var iframeWrap = E('div', { 'id': 'dash_iframe_wrap' }, [iframe, btnExitFullscreen]);
+		var loadTitle = E('div', { 'class': 'dash-load-title' });
+		var loadDesc = E('div', { 'class': 'dash-load-desc' });
+		var btnRetryLoad = E('button', {
+			'type': 'button',
+			'class': 'cbi-button cbi-button-action',
+			'style': 'display: none;',
+			'click': function() { loadDashboard(true); }
+		}, _('Retry'));
+		var loadStateEl = E('div', { 'id': 'dash_load_state' }, [ loadTitle, loadDesc, btnRetryLoad ]);
+
+		var iframeWrap = E('div', { 'id': 'dash_iframe_wrap' }, [iframe, loadStateEl, btnExitFullscreen]);
+
+		function showLoadOverlay(kind) {
+			if (kind === 'loading') {
+				loadTitle.innerText = _('Connecting to the dashboard...');
+				loadDesc.innerText = '';
+				btnRetryLoad.style.display = 'none';
+				loadStateEl.style.display = 'flex';
+			} else if (kind === 'error') {
+				loadTitle.innerText = _('Dashboard is unreachable');
+				loadDesc.innerText = _('The dashboard did not respond. Check that the API is listening, then retry.');
+				btnRetryLoad.style.display = '';
+				loadStateEl.style.display = 'flex';
+			} else {
+				loadStateEl.style.display = 'none';
+			}
+		}
+
+		function probeDashboard(url) {
+			return new Promise(function(resolve, reject) {
+				var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+				var timer = setTimeout(function() {
+					if (ctrl) ctrl.abort();
+					reject(new Error('timeout'));
+				}, 5000);
+				var opts = { mode: 'no-cors', cache: 'no-store' };
+				if (ctrl) opts.signal = ctrl.signal;
+				fetch(url, opts).then(function() {
+					clearTimeout(timer);
+					resolve();
+				}).catch(function(err) {
+					clearTimeout(timer);
+					reject(err);
+				});
+			});
+		}
+
+		function loadDashboard(forceFresh) {
+			if (!currentInfo || !serviceRunning || loadState === 'loading') return;
+
+			var wasError = (loadState === 'error');
+			var url = dash.buildUrl(dashType, currentInfo, forceFresh);
+			loadState = 'loading';
+			iframeLoaded = false;
+			iframe.src = 'about:blank';
+			if (!wasError)
+				showLoadOverlay('loading');
+
+			probeDashboard(url).then(function() {
+				if (!serviceRunning) return;
+				setTimeout(function() {
+					if (!serviceRunning) return;
+					iframeLoaded = true;
+					iframe.src = url;
+				}, 60);
+			}).catch(function() {
+				if (!serviceRunning) return;
+				loadState = 'error';
+				iframeLoaded = false;
+				iframe.src = 'about:blank';
+				showLoadOverlay('error');
+			});
+		}
+
+		iframe.addEventListener('load', function() {
+			if (!serviceRunning || !iframeLoaded) return;
+			loadState = 'ok';
+			showLoadOverlay('none');
+		});
 
 		var updateTargetLabel = E('code', {
 			'style': 'background: var(--surface-sunken, var(--background-color-low, rgba(128, 128, 128, 0.12))); padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono, monospace); font-weight: bold;'
@@ -586,24 +673,26 @@ return view.extend({
 
 		var selectDashboard = createDashboardSelect();
 
+		var dashToolbar = E('div', { 'class': 'dash-toolbar' }, [
+			E('div', { 'class': 'dash-toolbar-info' }, [
+				statusServicePill,
+				statusEndpointPill,
+				tokenPill
+			]),
+			E('div', { 'class': 'dash-toolbar-actions' }, [
+				selectDashboard,
+				btnToggleFullscreen,
+				btnRefreshIframe,
+				btnScale,
+				btnExternalOpen,
+				btnUpdateDashboard
+			])
+		]);
+
 		var stateReady = E('div', { 'style': 'display: none;' }, [
 			httpsAlert,
 			serviceStopAlert,
-			E('div', { 'class': 'dash-toolbar' }, [
-				E('div', { 'class': 'dash-toolbar-info' }, [
-					statusServicePill,
-					statusEndpointPill,
-					tokenPill
-				]),
-				E('div', { 'class': 'dash-toolbar-actions' }, [
-					selectDashboard,
-					btnToggleFullscreen,
-					btnRefreshIframe,
-					btnScale,
-					btnExternalOpen,
-					btnUpdateDashboard
-				])
-			]),
+			dashToolbar,
 			iframeWrap
 		]);
 
@@ -615,17 +704,31 @@ return view.extend({
 			stateReady.style.display = (name === 'ready') ? 'block' : 'none';
 		}
 
-		function updateServiceRunningState(running, port, activeCoreName) {
+		function updateServiceRunningState(running, port, activeCoreName, skipLoad) {
 			var label = daeu.coreLabel(activeCoreName || activeCore);
-			if (running) {
+			serviceRunning = !!running;
+
+			if (serviceRunning) {
 				statusServicePill.className = 'label success';
 				statusServicePill.innerText = label + ' ' + _('Running');
 				serviceStopAlert.style.display = 'none';
+				dashToolbar.style.display = '';
+				iframeWrap.style.display = '';
+				if (!skipLoad && !iframeLoaded && loadState !== 'loading')
+					loadDashboard(false);
 			} else {
 				statusServicePill.className = 'label warning';
 				statusServicePill.innerText = label + ' ' + _('Not Running');
 				serviceStopAlert.style.display = 'flex';
 				servicePortLabel.innerText = port || profile.defaultPort;
+				dashToolbar.style.display = 'none';
+				iframeWrap.style.display = 'none';
+				loadState = 'idle';
+				if (iframeLoaded) {
+					iframe.src = 'about:blank';
+					iframeLoaded = false;
+				}
+				showLoadOverlay('none');
 			}
 		}
 
@@ -654,7 +757,7 @@ return view.extend({
 				var port = data.port || profile.defaultPort;
 				var fullUrl = dash.buildUrl(dashType, data);
 
-				updateServiceRunningState(data.running, port, data.active_core || data.configured_core);
+				updateServiceRunningState(data.running, port, data.active_core || data.configured_core, forceReload);
 
 				statusEndpointPill.innerText = targetHost + ':' + port;
 				if (data.secret) {
@@ -674,14 +777,8 @@ return view.extend({
 					httpsAlert.style.display = 'none';
 				}
 
-				var normalizedSrc = (iframe.src || '').replace(/\/$/, '');
-				var normalizedFullUrl = (fullUrl || '').replace(/\/$/, '');
-				if (forceReload) {
-					reloadIframe(true);
-				} else if (!iframeLoaded || normalizedSrc !== normalizedFullUrl) {
-					iframe.src = fullUrl;
-					iframeLoaded = true;
-				}
+				if (data.running && forceReload)
+					loadDashboard(true);
 
 				updateTargetLabel.innerText = data.external_ui || profile.defaultDir;
 			}).catch(function() {

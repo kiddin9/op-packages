@@ -63,23 +63,40 @@
 	let busy = 0.18;
 	let rx = 18.6 * 1024 * MB, tx = 2.3 * 1024 * MB;
 	let burst = 0, load = 0.42;
+	const branchBytes = {
+		lan1: { rx: 900 * MB, tx: 6.2 * 1024 * MB },
+		lan2: { rx: 320 * MB, tx: 2.8 * 1024 * MB },
+		'phy0-ap0': { rx: 410 * MB, tx: 3.1 * 1024 * MB },
+		'phy1-ap0': { rx: 670 * MB, tx: 6.5 * 1024 * MB }
+	};
+	const branchShare = { lan1: 0.32, lan2: 0.14, 'phy0-ap0': 0.14, 'phy1-ap0': 0.40 };
+	let lastTickAt = 0;
 
 	function tickCounters() {
-		const elapsed = 2;
-		busy = Math.min(0.85, Math.max(0.04, busy + rnd(-0.06, 0.06)));
-		const ticks = 100 * elapsed * 4;
+		const now = Date.now();
+		if (lastTickAt && now < lastTickAt) { lastTickAt = now; return; }
+		const dt = lastTickAt ? Math.min(5, (now - lastTickAt) / 1000) : 2;
+		if (lastTickAt && dt < 0.1) return;
+		lastTickAt = now;
+		busy = Math.min(0.85, Math.max(0.04, busy + rnd(-0.06, 0.06) * (dt / 2)));
+		const ticks = 100 * dt * 4;
 		cpu.user += ticks * busy * 0.65;
 		cpu.system += ticks * busy * 0.25;
 		cpu.softirq += ticks * busy * 0.1;
 		cpu.idle += ticks * (1 - busy);
 
-		if (burst <= 0 && Math.random() < 0.12) burst = Math.round(rnd(4, 14));
+		if (burst <= 0 && Math.random() < 0.12 * (dt / 2)) burst = rnd(8, 28);
 		const down = burst > 0 ? rnd(4, 12.5) * MB : rnd(80, 900) * 1024;
 		const up = burst > 0 ? rnd(300, 1400) * 1024 : rnd(20, 220) * 1024;
-		burst--;
-		rx += down * elapsed;
-		tx += up * elapsed;
-		load = Math.max(0.05, load + rnd(-0.08, 0.08));
+		burst = Math.max(0, burst - dt);
+		rx += down * dt;
+		tx += up * dt;
+		for (const k in branchShare) {
+			if (k === 'phy0-ap0' && !settings.enabled) continue;
+			branchBytes[k].tx += down * dt * branchShare[k];
+			branchBytes[k].rx += up * dt * branchShare[k];
+		}
+		load = Math.max(0.05, load + rnd(-0.08, 0.08) * (dt / 2));
 	}
 	// Only the overview needs live counters; other views use static fixtures.
 	const requestedPage = new URLSearchParams(location.search).get('page') || location.hash.slice(1);
@@ -132,6 +149,42 @@
 			{ interface: 'guest', up: false, proto: 'static', device: 'br-guest', 'ipv4-address': [], route: [] }
 		]),
 		devStats: () => wait({ rx_bytes: Math.round(rx), tx_bytes: Math.round(tx) }),
+		allDevices: () => {
+			tickCounters();
+			const brRx = branchBytes.lan1.rx + branchBytes.lan2.rx + branchBytes['phy0-ap0'].rx + branchBytes['phy1-ap0'].rx;
+			const brTx = branchBytes.lan1.tx + branchBytes.lan2.tx + branchBytes['phy0-ap0'].tx + branchBytes['phy1-ap0'].tx;
+			const devs = {
+				wan: { devtype: 'dsa', up: true, carrier: true, speed: '2500F', macaddr: '9c:9d:7e:10:00:01', statistics: { rx_bytes: Math.round(rx), tx_bytes: Math.round(tx) } },
+				'pppoe-wan': { devtype: 'ppp', up: true, carrier: true, statistics: { rx_bytes: Math.round(rx), tx_bytes: Math.round(tx) } },
+				'br-lan': { type: 'bridge', up: true, macaddr: '9c:9d:7e:10:00:02', 'bridge-members': ['lan1', 'lan2', 'lan3', 'lan4', 'phy0-ap0', 'phy1-ap0'], statistics: { rx_bytes: Math.round(brRx), tx_bytes: Math.round(brTx) } },
+				lan1: { devtype: 'dsa', up: true, carrier: true, speed: '2500F', statistics: { rx_bytes: Math.round(branchBytes.lan1.rx), tx_bytes: Math.round(branchBytes.lan1.tx) } },
+				lan2: { devtype: 'dsa', up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: Math.round(branchBytes.lan2.rx), tx_bytes: Math.round(branchBytes.lan2.tx) } },
+				lan3: { devtype: 'dsa', up: false, carrier: false, statistics: { rx_bytes: 0, tx_bytes: 0 } },
+				lan4: { devtype: 'dsa', up: true, carrier: true, speed: '1000F', statistics: { rx_bytes: 0, tx_bytes: 0 } },
+				'phy0-ap0': { devtype: 'wlan', up: !!settings.enabled, statistics: { rx_bytes: Math.round(branchBytes['phy0-ap0'].rx), tx_bytes: Math.round(branchBytes['phy0-ap0'].tx) } },
+				'phy1-ap0': { devtype: 'wlan', up: true, statistics: { rx_bytes: Math.round(branchBytes['phy1-ap0'].rx), tx_bytes: Math.round(branchBytes['phy1-ap0'].tx) } }
+			};
+			if (settings.guest)
+				devs['phy0-ap1'] = { devtype: 'wlan', up: !!settings.enabled, statistics: { rx_bytes: 0, tx_bytes: 0 } };
+			return wait(devs);
+		},
+		topologyWired: () => wait({
+			hosts: [
+				{ mac: '00:11:32:aa:bb:cc', port: 'lan1', bridge: 'br-lan', seen: 4 },
+				{ mac: 'e4:c7:67:12:7d:c4', port: 'lan1', bridge: 'br-lan', seen: 12 },
+				{ mac: 'f4:64:12:3d:c2:19', port: 'lan2', bridge: 'br-lan', seen: 7 },
+				{ mac: '00:1b:78:44:55:66', port: 'lan2', bridge: 'br-lan', seen: 21 },
+				{ mac: 'dc:a6:32:01:02:03', port: 'lan2', bridge: 'br-lan', seen: 3 }
+			],
+			crowded: false,
+			switches: {}
+		}),
+		topologyRoutes: () => wait({
+			routes: [
+				{ family: 4, dev: 'pppoe-wan', metric: 0 },
+				{ family: 6, dev: 'pppoe-wan', metric: 1024 }
+			]
+		}),
 		deviceTraffic: () => wait({
 			source: 'nlbwmon', interval: 5, columns: ['mac', 'rx_bytes', 'tx_bytes'],
 			data: LEASES.slice(0, 9).map((l, i) => [l.macaddr,
