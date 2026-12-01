@@ -825,5 +825,16 @@ eq(fmt.cardHoldText({ card_hold: 61 }),
    'card hold: rounded up to whole minutes');
 eq(fmt.cardHoldText({ card_hold: null }), null, 'card hold: none, no text');
 
+// the bus row (daemon status `bus`; the same text as wwandctl_fmt.bus_text)
+eq(fmt.busText({ bus: 'usb', path: '1-1.3' }), 'usb 1-1.3', 'bus: a USB modem');
+eq(fmt.busText({ bus: 'pci', bdf: '0000:01:00.0', driver: 'mhi-pci-generic', reset_method: [ 'bus' ] }),
+   'pci 0000:01:00.0 (mhi-pci-generic)', 'bus: a PCIe modem with its driver');
+eq(fmt.busText({ bus: 'pci', bdf: '0000:04:00.0', driver: 'mtk_t7xx', reset_method: [ 'bus' ] }),
+   'pci 0000:04:00.0 (mtk_t7xx) — no ACPI reset: a modem reset cycles the radio',
+   'bus: a t7xx without ACPI _RST says what a reset does');
+eq(fmt.busText({ bus: 'pci', bdf: '0000:04:00.0', driver: 'mtk_t7xx', reset_method: [ 'acpi', 'bus' ] }),
+   'pci 0000:04:00.0 (mtk_t7xx)', 'bus: ...one with it does not');
+eq(fmt.busText(null), null, 'bus: unknown -> no row');
+
 console.log(`test-format: ${checks} checks, ${failures} failures`);
 process.exit(failures ? 1 : 0);

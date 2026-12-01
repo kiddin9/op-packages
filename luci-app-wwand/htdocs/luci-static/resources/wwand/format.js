@@ -264,6 +264,27 @@ return baseclass.extend({
 	   apart from "not read" (status.js does that at res[6]). Evidence beats
 	   inference, and nothing here guesses: with no reading and no claim, the
 	   answer is no. */
+	/* The bus the modem hangs on (daemon status `bus`, read when it binds):
+	   "usb 1-1.3" or "pci 0000:04:00.0 (mtk_t7xx)", null when unknown. The
+	   same text as `wwandctl status` (wwandctl_fmt.bus_text). A t7xx PCIe
+	   modem without an ACPI reset says what a modem reset does there: it
+	   cycles the radio, because a firmware reset would lose the modem until
+	   the router is power-cycled. */
+	busText: function(bus) {
+		if (bus && bus.bus == 'usb')
+			return 'usb %s'.format(bus.path || '?');
+
+		if (!bus || bus.bus != 'pci')
+			return null;
+
+		var s = 'pci %s%s'.format(bus.bdf || '?', bus.driver ? ' (%s)'.format(bus.driver) : '');
+
+		if (bus.driver == 'mtk_t7xx' && (bus.reset_method || []).indexOf('acpi') < 0)
+			s += ' — ' + _('no ACPI reset: a modem reset cycles the radio');
+
+		return s;
+	},
+
 	/* What the card's ISD-R says about itself (daemon status `euicc`, read
 	   once per modem from the SELECT answer without ES10): an SGP.32 IoT
 	   eUICC carries an extra template there, and the SGP.22 version it builds

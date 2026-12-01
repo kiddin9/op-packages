@@ -83,15 +83,15 @@ msgstr ""
 msgid "%d s ago"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:416
+#: htdocs/luci-static/resources/wwand/format.js:437
 msgid "%d slots"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1003
+#: htdocs/luci-static/resources/view/wwand/status.js:1007
 msgid "%d timeouts on %s, moving now"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:906
+#: htdocs/luci-static/resources/view/wwand/status.js:910
 msgid "%s (%d attempts)"
 msgstr ""
 
@@ -99,7 +99,7 @@ msgstr ""
 msgid "%s (read %s ago, while idle)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:300
+#: htdocs/luci-static/resources/wwand/format.js:321
 msgid "%s KiB free"
 msgstr ""
 
@@ -116,7 +116,7 @@ msgstr ""
 msgid "%s · slot %d"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:956
+#: htdocs/luci-static/resources/view/wwand/status.js:960
 msgid ""
 "%s — reported by the daemon; this page is older than that step and cannot "
 "describe it."
@@ -138,7 +138,7 @@ msgstr ""
 msgid "(interface default)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1033
+#: htdocs/luci-static/resources/view/wwand/status.js:1037
 msgid "(last attempt)"
 msgstr ""
 
@@ -147,7 +147,7 @@ msgstr ""
 msgid "(none)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1148
+#: htdocs/luci-static/resources/wwand/format.js:1169
 msgid "(roaming)"
 msgstr ""
 
@@ -160,7 +160,7 @@ msgid "(slot without a name)"
 msgstr ""
 
 #: htdocs/luci-static/resources/wwand/esim.js:102
-#: htdocs/luci-static/resources/wwand/format.js:610
+#: htdocs/luci-static/resources/wwand/format.js:631
 #: htdocs/luci-static/resources/wwand/netsel.js:118
 msgid "(unnamed)"
 msgstr ""
@@ -169,8 +169,8 @@ msgstr ""
 msgid "+ add a non-listed band"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:985
-#: htdocs/luci-static/resources/view/wwand/status.js:987
+#: htdocs/luci-static/resources/view/wwand/status.js:989
+#: htdocs/luci-static/resources/view/wwand/status.js:991
 msgid ", then"
 msgstr ""
 
@@ -201,7 +201,7 @@ msgstr ""
 msgid "3GPP frequency band of the cell (B… = LTE, n… = 5G NR)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1106
+#: htdocs/luci-static/resources/view/wwand/status.js:1110
 msgid ""
 "3GPP frequency band of the serving cell (B… = LTE, n… = 5G NR) — lower bands "
 "travel further, higher bands carry more bandwidth"
@@ -220,7 +220,7 @@ msgstr ""
 msgid "5G NR mode"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1343
+#: htdocs/luci-static/resources/view/wwand/status.js:1347
 msgid "5G NR neighbour cells"
 msgstr ""
 
@@ -243,11 +243,11 @@ msgid ""
 "operation alike."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1127
+#: htdocs/luci-static/resources/view/wwand/status.js:1131
 msgid "5G cell"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1134
+#: htdocs/luci-static/resources/view/wwand/status.js:1138
 msgid ""
 "5G frequency range as the modem reports it: FR1 = sub-6 GHz, FR2 = mmWave "
 "(24 GHz and above)"
@@ -312,7 +312,7 @@ msgstr ""
 msgid "APN"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1065
+#: htdocs/luci-static/resources/view/wwand/status.js:1069
 msgid "APN %s"
 msgstr ""
 
@@ -395,7 +395,7 @@ msgstr ""
 msgid "An ICCID or an IMSI is needed."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:742
+#: htdocs/luci-static/resources/view/wwand/status.js:746
 msgid ""
 "An environmental limit the modem reports (temperature, voltage or charge "
 "state). It is not throttling the radio."
@@ -413,7 +413,7 @@ msgid ""
 "The slot set here applies only while no such interface needs another card."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:810
+#: htdocs/luci-static/resources/view/wwand/status.js:814
 msgid ""
 "An optional package holds this modem's radio off. Its interfaces stay down "
 "until the reason is gone, then the radio is switched on again by itself."
@@ -466,7 +466,7 @@ msgstr ""
 msgid "Attach APN"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1140
+#: htdocs/luci-static/resources/view/wwand/status.js:1144
 msgid "Attach TAI"
 msgstr ""
 
@@ -544,7 +544,7 @@ msgstr ""
 #: htdocs/luci-static/resources/view/wwand/status.js:47
 #: htdocs/luci-static/resources/view/wwand/status.js:549
 #: htdocs/luci-static/resources/view/wwand/status.js:584
-#: htdocs/luci-static/resources/view/wwand/status.js:1106
+#: htdocs/luci-static/resources/view/wwand/status.js:1110
 msgid "Band"
 msgstr ""
 
@@ -572,6 +572,10 @@ msgstr ""
 msgid "Broadcast channels"
 msgstr ""
 
+#: htdocs/luci-static/resources/view/wwand/status.js:712
+msgid "Bus"
+msgstr ""
+
 #: htdocs/luci-static/resources/view/wwand/modems.js:448
 msgid "Cancel"
 msgstr ""
@@ -580,11 +584,11 @@ msgstr ""
 msgid "Cancelled."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:712
+#: htdocs/luci-static/resources/view/wwand/status.js:716
 msgid "Capabilities"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:531
+#: htdocs/luci-static/resources/wwand/format.js:552
 msgid "Card"
 msgstr ""
 
@@ -592,7 +596,7 @@ msgstr ""
 msgid "Card (IPAe, default)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1266
+#: htdocs/luci-static/resources/view/wwand/status.js:1270
 msgid "Carrier aggregation"
 msgstr ""
 
@@ -631,7 +635,7 @@ msgstr ""
 msgid "Cell network"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1010
+#: htdocs/luci-static/resources/view/wwand/status.js:1014
 msgid ""
 "Cell/frequency locks the modem currently has armed — the read-back of the "
 "cell-lock editor, showing what the modem ACTUALLY locked"
@@ -689,7 +693,7 @@ msgstr ""
 msgid "Configuration"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1118
+#: htdocs/luci-static/resources/wwand/format.js:1139
 msgid "Configuration warnings"
 msgstr ""
 
@@ -940,7 +944,7 @@ msgstr ""
 msgid "Downlink centre frequency derived from the channel number"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1108
+#: htdocs/luci-static/resources/view/wwand/status.js:1112
 msgid "Downlink centre frequency of the serving cell · channel bandwidth"
 msgstr ""
 
@@ -966,7 +970,7 @@ msgid ""
 "tables, NR-ARFCN) channel number of the carrier"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1111
+#: htdocs/luci-static/resources/view/wwand/status.js:1115
 msgid ""
 "EARFCN = LTE channel number of the carrier; PCI = Physical Cell ID. "
 "EARFCN:PCI identifies the exact cell (usable for the cell lock)"
@@ -980,7 +984,7 @@ msgstr ""
 msgid "EN-DC anchor"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1067
+#: htdocs/luci-static/resources/view/wwand/status.js:1071
 msgid "EPS attach"
 msgstr ""
 
@@ -1071,7 +1075,7 @@ msgstr ""
 msgid "Extra AT init commands"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1005
+#: htdocs/luci-static/resources/view/wwand/status.js:1009
 msgid "FCC lock"
 msgstr ""
 
@@ -1157,11 +1161,11 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/status.js:49
 #: htdocs/luci-static/resources/view/wwand/status.js:550
-#: htdocs/luci-static/resources/view/wwand/status.js:1108
+#: htdocs/luci-static/resources/view/wwand/status.js:1112
 msgid "Frequency"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1134
+#: htdocs/luci-static/resources/view/wwand/status.js:1138
 msgid "Frequency range"
 msgstr ""
 
@@ -1203,7 +1207,7 @@ msgid ""
 "a hung or vanished modem. Needs a reset_gpio on multi-modem boxes."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:991
+#: htdocs/luci-static/resources/view/wwand/status.js:995
 msgid "Hardware step"
 msgstr ""
 
@@ -1256,7 +1260,7 @@ msgstr ""
 msgid "How many wwand lines to show"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1000
+#: htdocs/luci-static/resources/view/wwand/status.js:1004
 msgid ""
 "How often the kernel found the modem's transmit queue stuck (its \"NETDEV "
 "WATCHDOG\" message), counted since wwand started watching this modem. A "
@@ -1284,7 +1288,7 @@ msgid ""
 "interface setting."
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:523
+#: htdocs/luci-static/resources/wwand/format.js:544
 msgid "IPA"
 msgstr ""
 
@@ -1343,7 +1347,7 @@ msgstr ""
 msgid "Incomplete request — a required value was missing."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1235
+#: htdocs/luci-static/resources/view/wwand/status.js:1239
 msgid ""
 "Inferred from how many logical slots are in use. That is a lower bound: a "
 "modem with a second radio stack whose other slot is empty looks exactly like "
@@ -1381,7 +1385,7 @@ msgid ""
 "modem's control port."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:841
+#: htdocs/luci-static/resources/view/wwand/status.js:845
 msgid "International Mobile Equipment Identity — the modem hardware serial"
 msgstr ""
 
@@ -1423,11 +1427,11 @@ msgstr ""
 msgid "LTE cell lock"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1337
+#: htdocs/luci-static/resources/view/wwand/status.js:1341
 msgid "LTE neighbour cells (inter-frequency)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1301
+#: htdocs/luci-static/resources/view/wwand/status.js:1305
 msgid "LTE neighbour cells (intra-frequency)"
 msgstr ""
 
@@ -1491,7 +1495,7 @@ msgstr ""
 msgid "Listing pending notifications…"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1567
+#: htdocs/luci-static/resources/view/wwand/status.js:1571
 msgid ""
 "Live cellular signal and cell environment — updates about once per second. "
 "Aim the antenna for the highest RSRP / SINR: the graphs keep the last few "
@@ -1534,7 +1538,7 @@ msgstr ""
 msgid "Locked cell"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1010
+#: htdocs/luci-static/resources/view/wwand/status.js:1014
 msgid "Locked to"
 msgstr ""
 
@@ -1550,7 +1554,7 @@ msgstr ""
 msgid "MBIM Quectel radio state (EM1xx in MBIM mode)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:798
+#: htdocs/luci-static/resources/view/wwand/status.js:802
 msgid "MBIM, over the QMI passthrough"
 msgstr ""
 
@@ -1665,8 +1669,8 @@ msgid "Model"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/modems.js:128
-#: htdocs/luci-static/resources/view/wwand/status.js:1013
-#: htdocs/luci-static/resources/view/wwand/status.js:1501
+#: htdocs/luci-static/resources/view/wwand/status.js:1017
+#: htdocs/luci-static/resources/view/wwand/status.js:1505
 #: htdocs/luci-static/resources/wwand/simlist.js:205
 #: root/usr/share/luci/menu.d/luci-app-wwand.json:3
 msgid "Modem"
@@ -1676,7 +1680,7 @@ msgstr ""
 msgid "Modem & SIM"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1565
+#: htdocs/luci-static/resources/view/wwand/status.js:1569
 msgid "Modem Status"
 msgstr ""
 
@@ -1689,7 +1693,7 @@ msgstr ""
 msgid "Modem attached (%s)."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:720
+#: htdocs/luci-static/resources/view/wwand/status.js:724
 msgid ""
 "Modem baseband temperature. Whether the module is actually throttling is "
 "reported separately below — the modem itself says so, no guessing from the "
@@ -1846,7 +1850,7 @@ msgid ""
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/status.js:584
-#: htdocs/luci-static/resources/view/wwand/status.js:816
+#: htdocs/luci-static/resources/view/wwand/status.js:820
 msgid "Network"
 msgstr ""
 
@@ -1862,7 +1866,7 @@ msgstr ""
 msgid "Network re-attach triggered (%s)."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1021
+#: htdocs/luci-static/resources/view/wwand/status.js:1025
 msgid "Network registration state: home / roaming / searching / denied"
 msgstr ""
 
@@ -1902,7 +1906,7 @@ msgstr ""
 msgid "No change — the modem already runs this selection."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:778
+#: htdocs/luci-static/resources/view/wwand/status.js:782
 msgid "No exchange has succeeded in the selected protocol yet."
 msgstr ""
 
@@ -1942,7 +1946,7 @@ msgstr ""
 msgid "No pending notifications."
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:602
+#: htdocs/luci-static/resources/wwand/format.js:623
 msgid "No profiles installed"
 msgstr ""
 
@@ -2044,8 +2048,8 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/settings.js:397
 #: htdocs/luci-static/resources/view/wwand/settings.js:619
-#: htdocs/luci-static/resources/view/wwand/status.js:1079
-#: htdocs/luci-static/resources/wwand/format.js:503
+#: htdocs/luci-static/resources/view/wwand/status.js:1083
+#: htdocs/luci-static/resources/wwand/format.js:524
 #: htdocs/luci-static/resources/wwand/netsel.js:130
 msgid "Operator"
 msgstr ""
@@ -2123,7 +2127,7 @@ msgid "PDP type"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/modems.js:442
-#: htdocs/luci-static/resources/wwand/format.js:515
+#: htdocs/luci-static/resources/wwand/format.js:536
 #: htdocs/luci-static/resources/wwand/simlist.js:190
 msgid "PIN"
 msgstr ""
@@ -2136,15 +2140,15 @@ msgstr ""
 msgid "PIN release requested — the modem restarts its bring-up."
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:581
+#: htdocs/luci-static/resources/wwand/format.js:602
 msgid "PIN required"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:539
+#: htdocs/luci-static/resources/wwand/format.js:560
 msgid "PIN state"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:583
+#: htdocs/luci-static/resources/wwand/format.js:604
 msgid "PIN2 required"
 msgstr ""
 
@@ -2156,11 +2160,11 @@ msgstr ""
 msgid "PUK (8 digits)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:582
+#: htdocs/luci-static/resources/wwand/format.js:603
 msgid "PUK required — the PIN is blocked"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:584
+#: htdocs/luci-static/resources/wwand/format.js:605
 msgid "PUK2 required"
 msgstr ""
 
@@ -2268,7 +2272,7 @@ msgstr ""
 msgid "Priority"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1034
+#: htdocs/luci-static/resources/view/wwand/status.js:1038
 msgid "Problem"
 msgstr ""
 
@@ -2294,19 +2298,19 @@ msgid ""
 "establishes in a few seconds."
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:624
+#: htdocs/luci-static/resources/wwand/format.js:645
 msgid "Profiles (%d)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:598
+#: htdocs/luci-static/resources/wwand/format.js:619
 msgid "Profiles are readable only while this slot is the active one"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:566
+#: htdocs/luci-static/resources/wwand/format.js:587
 msgid "Profiles: kept by the card — its own IPA manages them with the eIM"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:597
+#: htdocs/luci-static/resources/wwand/format.js:618
 msgid "Profiles: not read"
 msgstr ""
 
@@ -2343,7 +2347,7 @@ msgid ""
 "network until the interface is brought up again."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:798
+#: htdocs/luci-static/resources/view/wwand/status.js:802
 msgid "QMI"
 msgstr ""
 
@@ -2423,7 +2427,7 @@ msgstr ""
 msgid "RSCP 3G"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:534
+#: htdocs/luci-static/resources/wwand/format.js:555
 msgid "RSP features"
 msgstr ""
 
@@ -2460,7 +2464,7 @@ msgid "RSSI LTE"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/status.js:699
-#: htdocs/luci-static/resources/view/wwand/status.js:810
+#: htdocs/luci-static/resources/view/wwand/status.js:814
 msgid "Radio"
 msgstr ""
 
@@ -2468,17 +2472,17 @@ msgstr ""
 msgid "Radio & Cell"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:712
+#: htdocs/luci-static/resources/view/wwand/status.js:716
 msgid "Radio access technologies this modem hardware reports to support"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1083
+#: htdocs/luci-static/resources/view/wwand/status.js:1087
 msgid ""
 "Radio access technology of the current connection (LTE, 5G NSA = 5G carrier "
 "on an LTE anchor, 5G SA = standalone 5G, NB-IoT/LTE-M = IoT modes)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:546
+#: htdocs/luci-static/resources/wwand/format.js:567
 msgid "Radio stack"
 msgstr ""
 
@@ -2595,8 +2599,8 @@ msgstr ""
 msgid "Recipient"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:774
-#: htdocs/luci-static/resources/view/wwand/status.js:905
+#: htdocs/luci-static/resources/view/wwand/status.js:778
+#: htdocs/luci-static/resources/view/wwand/status.js:909
 msgid "Recovery"
 msgstr ""
 
@@ -2649,11 +2653,11 @@ msgid "Registered operator"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/modems.js:213
-#: htdocs/luci-static/resources/view/wwand/status.js:1021
+#: htdocs/luci-static/resources/view/wwand/status.js:1025
 msgid "Registration"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1034
+#: htdocs/luci-static/resources/view/wwand/status.js:1038
 msgid ""
 "Registration problem reported by the network — the 3GPP reject cause "
 "explains why the attach was refused"
@@ -2676,11 +2680,11 @@ msgstr ""
 msgid "Reload from modem"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:802
+#: htdocs/luci-static/resources/view/wwand/status.js:806
 msgid "Remote SIM supported"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:828
+#: htdocs/luci-static/resources/view/wwand/status.js:832
 msgid "Reported by the optional package %s"
 msgstr ""
 
@@ -2833,12 +2837,12 @@ msgstr ""
 msgid "SGP.32 IPA"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:278
-#: htdocs/luci-static/resources/wwand/format.js:296
+#: htdocs/luci-static/resources/wwand/format.js:299
+#: htdocs/luci-static/resources/wwand/format.js:317
 msgid "SGP.32 IoT eUICC"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:278
+#: htdocs/luci-static/resources/wwand/format.js:299
 msgid "SGP.32 IoT eUICC (on %s)"
 msgstr ""
 
@@ -2876,8 +2880,8 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/settings.js:976
 #: htdocs/luci-static/resources/view/wwand/status.js:110
-#: htdocs/luci-static/resources/view/wwand/status.js:784
-#: htdocs/luci-static/resources/wwand/format.js:479
+#: htdocs/luci-static/resources/view/wwand/status.js:788
+#: htdocs/luci-static/resources/wwand/format.js:500
 msgid "SIM card"
 msgstr ""
 
@@ -2886,7 +2890,7 @@ msgstr ""
 msgid "SIM cards"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:788
+#: htdocs/luci-static/resources/view/wwand/status.js:792
 msgid "SIM event"
 msgstr ""
 
@@ -2910,7 +2914,7 @@ msgstr ""
 msgid "SIM slot"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1240
+#: htdocs/luci-static/resources/view/wwand/status.js:1244
 msgid "SIM slots"
 msgstr ""
 
@@ -3104,11 +3108,11 @@ msgstr ""
 msgid "Serial"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:540
+#: htdocs/luci-static/resources/wwand/format.js:561
 msgid "Service"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1145
+#: htdocs/luci-static/resources/view/wwand/status.js:1149
 msgid "Serving cell"
 msgstr ""
 
@@ -3154,7 +3158,7 @@ msgstr ""
 msgid "Signal"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1448
+#: htdocs/luci-static/resources/view/wwand/status.js:1452
 msgid ""
 "Signal graphs unavailable: the graph canvas (wwand/signal.svg) could not be "
 "loaded. Reload the page to try again."
@@ -3168,13 +3172,13 @@ msgstr ""
 msgid "Signal strength (RSRP)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:481
-#: htdocs/luci-static/resources/wwand/format.js:659
+#: htdocs/luci-static/resources/wwand/format.js:502
+#: htdocs/luci-static/resources/wwand/format.js:680
 #: htdocs/luci-static/resources/wwand/modemopts.js:494
 msgid "Slot %d"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1295
+#: htdocs/luci-static/resources/wwand/format.js:1316
 msgid "Slot %d/%d"
 msgstr ""
 
@@ -3272,8 +3276,8 @@ msgstr ""
 msgid "Strongest signals"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1207
-#: htdocs/luci-static/resources/wwand/format.js:684
+#: htdocs/luci-static/resources/view/wwand/status.js:1211
+#: htdocs/luci-static/resources/wwand/format.js:705
 msgid "Switch now"
 msgstr ""
 
@@ -3311,8 +3315,8 @@ msgstr ""
 msgid "Switch to %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1204
-#: htdocs/luci-static/resources/wwand/format.js:681
+#: htdocs/luci-static/resources/view/wwand/status.js:1208
+#: htdocs/luci-static/resources/wwand/format.js:702
 msgid "Switch to SIM slot %d? The connection will drop and re-establish."
 msgstr ""
 
@@ -3320,11 +3324,11 @@ msgstr ""
 msgid "Switching on the automatic selection failed."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1113
+#: htdocs/luci-static/resources/view/wwand/status.js:1117
 msgid "TAC / Cell ID"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1113
+#: htdocs/luci-static/resources/view/wwand/status.js:1117
 msgid ""
 "TAC = Tracking Area Code (paging area); Cell ID = the network-wide unique "
 "identifier of this cell"
@@ -3334,11 +3338,11 @@ msgstr ""
 msgid "TX stall timeout"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1000
+#: htdocs/luci-static/resources/view/wwand/status.js:1004
 msgid "TX stalls"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1083
+#: htdocs/luci-static/resources/view/wwand/status.js:1087
 msgid "Technology"
 msgstr ""
 
@@ -3346,7 +3350,7 @@ msgstr ""
 msgid "Telemetry interval"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:720
+#: htdocs/luci-static/resources/view/wwand/status.js:724
 msgid "Temperature"
 msgstr ""
 
@@ -3367,13 +3371,13 @@ msgid ""
 "what a router wants."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1127
+#: htdocs/luci-static/resources/view/wwand/status.js:1131
 msgid ""
 "The 5G NR serving cell: band · centre frequency · bandwidth · Physical Cell "
 "ID"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1117
+#: htdocs/luci-static/resources/view/wwand/status.js:1121
 msgid ""
 "The Cell ID split into the base station (eNB = eNodeB, ID = Cell ID / 256) "
 "and its cell, often one sector of the site (Cell ID % 256). Cells with the "
@@ -3386,7 +3390,7 @@ msgid ""
 "The LTE cell the modem camps on: band, downlink frequency, EARFCN and PCI."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1067
+#: htdocs/luci-static/resources/view/wwand/status.js:1071
 msgid ""
 "The LTE/5G attach the modem performed, and the 3GPP cause when the network "
 "refused it. Reported separately from registration because the two can fail "
@@ -3416,7 +3420,7 @@ msgid ""
 "order."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:784
+#: htdocs/luci-static/resources/view/wwand/status.js:788
 msgid ""
 "The card reports itself busy. Reads of ICCID, IMSI and the PIN state will "
 "fail until it clears, which is why those rows may be missing."
@@ -3497,7 +3501,7 @@ msgid ""
 "it. A muxed connection names the child device (wwan0m1), not the parent."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:788
+#: htdocs/luci-static/resources/view/wwand/status.js:792
 msgid ""
 "The last thing the card said about itself: a session it closed and why, an "
 "internal recovery, or an activation that did not complete."
@@ -3533,7 +3537,7 @@ msgid ""
 "needed."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:774
+#: htdocs/luci-static/resources/view/wwand/status.js:778
 msgid ""
 "The modem has not yet answered in the control protocol wwand is using, so no "
 "hardware recovery step will run — repowering a modem that was never broken "
@@ -3552,7 +3556,7 @@ msgstr ""
 msgid "The modem is busy with another operation. Try again in a moment."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:733
+#: htdocs/luci-static/resources/view/wwand/status.js:737
 msgid ""
 "The modem is holding its own radio back — usually reduced transmit power. "
 "This is the explanation for throughput that drops while the signal stays "
@@ -3577,7 +3581,7 @@ msgid ""
 "enumeration; with wwand-gps installed it also reads it."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:816
+#: htdocs/luci-static/resources/view/wwand/status.js:820
 msgid ""
 "The modem was detached from the network by hand. Its interfaces stay down "
 "until it is attached again (modem list → Attach, or wwandctl attach); a "
@@ -3601,7 +3605,7 @@ msgid ""
 "The network asks for a reply: enter it above and send, or end the session."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1079
+#: htdocs/luci-static/resources/view/wwand/status.js:1083
 msgid ""
 "The network currently serving the modem, as name (MCC/MNC). MCC = country, "
 "MNC = network within it"
@@ -3643,7 +3647,7 @@ msgid ""
 "page."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:843
+#: htdocs/luci-static/resources/view/wwand/status.js:847
 msgid "The phone number stored on the SIM (often empty on data SIMs)"
 msgstr ""
 
@@ -3655,7 +3659,7 @@ msgid ""
 "reading of this layer is shown."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1234
+#: htdocs/luci-static/resources/view/wwand/status.js:1238
 msgid ""
 "The radio-stack figures come from the modem itself (MBIM SYS_CAPS); the slot "
 "count is how many slots it enumerated. A modem can advertise more slots than "
@@ -3668,8 +3672,8 @@ msgstr ""
 msgid "The two new PINs differ."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:733
-#: htdocs/luci-static/resources/view/wwand/status.js:742
+#: htdocs/luci-static/resources/view/wwand/status.js:737
+#: htdocs/luci-static/resources/view/wwand/status.js:746
 msgid "Thermal"
 msgstr ""
 
@@ -3680,7 +3684,7 @@ msgid ""
 "the SIM carrier or available from the provider."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1181
+#: htdocs/luci-static/resources/view/wwand/status.js:1185
 msgid "This backend does not report whether a PIN is set."
 msgstr ""
 
@@ -3745,7 +3749,7 @@ msgstr ""
 msgid "This modem's control backend does not offer that operation."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1005
+#: htdocs/luci-static/resources/view/wwand/status.js:1009
 msgid ""
 "This module boots radio-locked (laptop-SKU) and the modem will not register "
 "while the lock is armed — set fcc_auth on the modem configuration to unlock "
@@ -3776,7 +3780,7 @@ msgid ""
 "is untagged."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1140
+#: htdocs/luci-static/resources/view/wwand/status.js:1144
 msgid ""
 "Tracking Area Identity recorded at attach: PLMN and Tracking Area Code. "
 "Differs from the serving cell TAC when the modem moved without re-attaching"
@@ -3895,7 +3899,7 @@ msgid ""
 "listening."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:991
+#: htdocs/luci-static/resources/view/wwand/status.js:995
 msgid ""
 "What the hardware step of the recovery ladder would actually do on this box "
 "for this modem — asked of the same code that performs it, not inferred."
@@ -3905,13 +3909,20 @@ msgstr ""
 msgid "Where"
 msgstr ""
 
+#: htdocs/luci-static/resources/view/wwand/status.js:712
+msgid ""
+"Where the modem is attached: the USB port path, or the PCIe address and the "
+"kernel driver. On a PCIe modem the driver decides how the modem comes back "
+"from its own reboot."
+msgstr ""
+
 #: htdocs/luci-static/resources/view/wwand/modems.js:210
 msgid ""
 "Where the modem is in its bring-up: from ABSENT through SIM_UNLOCK and "
 "REGISTERING to READY. A state that does not advance is what the log explains."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:802
+#: htdocs/luci-static/resources/view/wwand/status.js:806
 msgid ""
 "Whether the modem offers QMI UIM Remote, the service a modem needs to run on "
 "a SIM card that is not in its own slot (a card in a reader, a phone, or "
@@ -4026,15 +4037,15 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/settings.js:508
 #: htdocs/luci-static/resources/wwand/esim.js:103
-#: htdocs/luci-static/resources/wwand/format.js:494
+#: htdocs/luci-static/resources/wwand/format.js:515
 msgid "active"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1006
+#: htdocs/luci-static/resources/view/wwand/status.js:1010
 msgid "active (mode %d)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1105
+#: htdocs/luci-static/resources/wwand/format.js:1126
 msgid "actual"
 msgstr ""
 
@@ -4077,16 +4088,16 @@ msgstr ""
 msgid "applying…"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:868
-#: htdocs/luci-static/resources/wwand/format.js:1384
+#: htdocs/luci-static/resources/view/wwand/status.js:872
+#: htdocs/luci-static/resources/wwand/format.js:1405
 msgid "armed"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:866
+#: htdocs/luci-static/resources/view/wwand/status.js:870
 msgid "armed · %d/%d"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:413
+#: htdocs/luci-static/resources/wwand/format.js:434
 msgid "at least %s"
 msgstr ""
 
@@ -4107,7 +4118,7 @@ msgstr ""
 msgid "available"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:289
+#: htdocs/luci-static/resources/wwand/format.js:310
 msgid "basic eUICC"
 msgstr ""
 
@@ -4115,11 +4126,11 @@ msgstr ""
 msgid "blocked"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1308
+#: htdocs/luci-static/resources/wwand/format.js:1329
 msgid "blocked (%s)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1175
+#: htdocs/luci-static/resources/view/wwand/status.js:1179
 msgid "blocked — %s"
 msgstr ""
 
@@ -4127,23 +4138,23 @@ msgstr ""
 msgid "blocked — PUK required"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:923
+#: htdocs/luci-static/resources/view/wwand/status.js:927
 msgid "board default"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:403
+#: htdocs/luci-static/resources/wwand/format.js:424
 msgid "both registered, one carries data"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:404
+#: htdocs/luci-static/resources/wwand/format.js:425
 msgid "both usable at once"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1319
+#: htdocs/luci-static/resources/wwand/format.js:1340
 msgid "busy (reads failing)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:785
+#: htdocs/luci-static/resources/view/wwand/status.js:789
 msgid "busy — reads failing"
 msgstr ""
 
@@ -4151,15 +4162,15 @@ msgstr ""
 msgid "card busy — cannot be read right now"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:647
+#: htdocs/luci-static/resources/wwand/format.js:668
 msgid "card error"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:645
+#: htdocs/luci-static/resources/wwand/format.js:666
 msgid "card present"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1053
+#: htdocs/luci-static/resources/view/wwand/status.js:1057
 msgid "cause %d"
 msgstr ""
 
@@ -4179,7 +4190,7 @@ msgstr ""
 msgid "confirmation code (optional)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:290
+#: htdocs/luci-static/resources/wwand/format.js:311
 msgid "contactless eUICC"
 msgstr ""
 
@@ -4233,7 +4244,7 @@ msgstr ""
 msgid "delete not allowed"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:817
+#: htdocs/luci-static/resources/view/wwand/status.js:821
 msgid "detached by the operator"
 msgstr ""
 
@@ -4249,7 +4260,7 @@ msgstr ""
 msgid "disabled (SIM boots without PIN)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1117
+#: htdocs/luci-static/resources/view/wwand/status.js:1121
 msgid "eNB / Sector"
 msgstr ""
 
@@ -4272,11 +4283,11 @@ msgid "eSIM profiles"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/sims.js:51
-#: htdocs/luci-static/resources/wwand/format.js:520
+#: htdocs/luci-static/resources/wwand/format.js:541
 msgid "eUICC"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:479
+#: htdocs/luci-static/resources/wwand/format.js:500
 msgid "eUICC (eSIM)"
 msgstr ""
 
@@ -4290,17 +4301,17 @@ msgid ""
 "SW %s)."
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:586
+#: htdocs/luci-static/resources/wwand/format.js:607
 msgid "eUICC with no profile installed"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:646
+#: htdocs/luci-static/resources/wwand/format.js:667
 #: htdocs/luci-static/resources/wwand/modemopts.js:499
 msgid "empty"
 msgstr ""
 
 #: htdocs/luci-static/resources/wwand/esim.js:196
-#: htdocs/luci-static/resources/wwand/format.js:616
+#: htdocs/luci-static/resources/wwand/format.js:637
 msgid "enabled"
 msgstr ""
 
@@ -4312,7 +4323,7 @@ msgstr ""
 msgid "excellent"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1104
+#: htdocs/luci-static/resources/wwand/format.js:1125
 msgid "expected"
 msgstr ""
 
@@ -4328,7 +4339,7 @@ msgstr ""
 msgid "forbidden"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:923
+#: htdocs/luci-static/resources/view/wwand/status.js:927
 msgid "from this modem's configuration"
 msgstr ""
 
@@ -4348,7 +4359,7 @@ msgstr ""
 msgid "in %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:314
+#: htdocs/luci-static/resources/wwand/format.js:335
 msgid ""
 "in the card (IPAe) — the card and its eIM manage the profiles; the router "
 "has no ES10 access (modem setting “SGP.32 IPA” hands it over)"
@@ -4364,16 +4375,16 @@ msgstr ""
 msgid "inactive"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:418
+#: htdocs/luci-static/resources/wwand/format.js:439
 msgid "inferred"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1028
-#: htdocs/luci-static/resources/view/wwand/status.js:1030
+#: htdocs/luci-static/resources/view/wwand/status.js:1032
+#: htdocs/luci-static/resources/view/wwand/status.js:1034
 msgid "limited service"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1417
+#: htdocs/luci-static/resources/view/wwand/status.js:1421
 msgid "loading…"
 msgstr ""
 
@@ -4407,11 +4418,11 @@ msgstr ""
 msgid "manual"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:289
+#: htdocs/luci-static/resources/wwand/format.js:310
 msgid "medium eUICC"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1213
+#: htdocs/luci-static/resources/wwand/format.js:1234
 msgid "mmWave, 24 GHz and above"
 msgstr ""
 
@@ -4423,19 +4434,19 @@ msgstr ""
 msgid "modem default (do not change)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:333
+#: htdocs/luci-static/resources/wwand/format.js:354
 msgid ""
 "modem reset, power cycle and reboot held for %d min — the card is settling "
 "its own profile change"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1303
-#: htdocs/luci-static/resources/view/wwand/status.js:1324
-#: htdocs/luci-static/resources/view/wwand/status.js:1346
+#: htdocs/luci-static/resources/view/wwand/status.js:1307
+#: htdocs/luci-static/resources/view/wwand/status.js:1328
+#: htdocs/luci-static/resources/view/wwand/status.js:1350
 msgid "neighbour"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:585
+#: htdocs/luci-static/resources/wwand/format.js:606
 msgid "network lock (SIM not accepted by this modem)"
 msgstr ""
 
@@ -4443,39 +4454,43 @@ msgstr ""
 msgid "new PIN"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:897
+#: htdocs/luci-static/resources/view/wwand/status.js:901
 msgid "next: %s in %d attempts"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:898
+#: htdocs/luci-static/resources/view/wwand/status.js:902
 msgid "next: %s, due now"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/status.js:411
 #: htdocs/luci-static/resources/view/wwand/status.js:515
-#: htdocs/luci-static/resources/view/wwand/status.js:799
+#: htdocs/luci-static/resources/view/wwand/status.js:803
 msgid "no"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:988
+#: htdocs/luci-static/resources/wwand/format.js:283
+msgid "no ACPI reset: a modem reset cycles the radio"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/wwand/status.js:992
 msgid "no GPIO — nothing. %s."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:986
+#: htdocs/luci-static/resources/view/wwand/status.js:990
 msgid ""
 "no GPIO — software only (%s), and no reboot either, so the ladder keeps "
 "retrying. %s."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:984
+#: htdocs/luci-static/resources/view/wwand/status.js:988
 msgid "no GPIO — software only (%s), then a router reboot. %s."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:978
+#: htdocs/luci-static/resources/view/wwand/status.js:982
 msgid "no board profile for this device, so no power or reset line is known"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:587
+#: htdocs/luci-static/resources/wwand/format.js:608
 msgid "no card"
 msgstr ""
 
@@ -4487,7 +4502,7 @@ msgstr ""
 msgid "no fix yet"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:927
+#: htdocs/luci-static/resources/view/wwand/status.js:931
 msgid "no power line"
 msgstr ""
 
@@ -4508,7 +4523,7 @@ msgstr ""
 msgid "no reset control for this modem"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1066
+#: htdocs/luci-static/resources/wwand/format.js:1087
 msgid "no signal (modem not registered)"
 msgstr ""
 
@@ -4525,15 +4540,15 @@ msgstr ""
 msgid "none yet"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:777
+#: htdocs/luci-static/resources/view/wwand/status.js:781
 msgid "not armed"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:866
+#: htdocs/luci-static/resources/view/wwand/status.js:870
 msgid "not armed · %d/%d"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:869
+#: htdocs/luci-static/resources/view/wwand/status.js:873
 msgid "not armed — no exchange has succeeded in the selected protocol yet"
 msgstr ""
 
@@ -4570,7 +4585,7 @@ msgstr ""
 msgid "not present, last seen %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:648
+#: htdocs/luci-static/resources/wwand/format.js:669
 msgid "not read"
 msgstr ""
 
@@ -4578,16 +4593,16 @@ msgstr ""
 msgid "not reading"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:918
+#: htdocs/luci-static/resources/view/wwand/status.js:922
 #: htdocs/luci-static/resources/wwand/graph.js:565
 msgid "not reported"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:919
+#: htdocs/luci-static/resources/view/wwand/status.js:923
 msgid "not reported by this wwand version"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1180
+#: htdocs/luci-static/resources/view/wwand/status.js:1184
 msgid "not required"
 msgstr ""
 
@@ -4599,11 +4614,11 @@ msgstr ""
 msgid "not seen"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:746
+#: htdocs/luci-static/resources/view/wwand/status.js:750
 msgid "not throttling"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:981
+#: htdocs/luci-static/resources/view/wwand/status.js:985
 msgid "nothing"
 msgstr ""
 
@@ -4611,26 +4626,26 @@ msgstr ""
 msgid "nothing is reading the port"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:894
+#: htdocs/luci-static/resources/view/wwand/status.js:898
 msgid "nothing physical until the modem answers"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:885
+#: htdocs/luci-static/resources/view/wwand/status.js:889
 msgid "nothing physical until the modem answers (automatic reset switched off)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:893
+#: htdocs/luci-static/resources/view/wwand/status.js:897
 msgid "nothing physical until the modem answers (no reset GPIO assigned to it)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:891
+#: htdocs/luci-static/resources/view/wwand/status.js:895
 msgid ""
 "nothing physical until the modem answers (the board's reset line %s is used "
 "only by an explicit reset — set this modem's reset GPIO for the automatic "
 "pulse)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:939
+#: htdocs/luci-static/resources/view/wwand/status.js:943
 msgid ""
 "nothing — \"%s\" is not in wwand's board profile table, so its modem power "
 "and reset lines are unknown. They may well exist."
@@ -4651,19 +4666,19 @@ msgstr ""
 msgid "off (software)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:811
+#: htdocs/luci-static/resources/view/wwand/status.js:815
 msgid "off — %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:319
+#: htdocs/luci-static/resources/wwand/format.js:340
 msgid "on the device (IPAd)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:318
+#: htdocs/luci-static/resources/wwand/format.js:339
 msgid "on the device (IPAd); the card could also run its own"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:402
+#: htdocs/luci-static/resources/wwand/format.js:423
 msgid "one SIM active at a time (switching)"
 msgstr ""
 
@@ -4675,15 +4690,15 @@ msgstr ""
 msgid "pending — takes effect after a modem reset"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:926
+#: htdocs/luci-static/resources/view/wwand/status.js:930
 msgid "power cycle"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:929
+#: htdocs/luci-static/resources/view/wwand/status.js:933
 msgid "power cycle the modem"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:941
+#: htdocs/luci-static/resources/view/wwand/status.js:945
 msgid "power cycle — but this board has no modem power line"
 msgstr ""
 
@@ -4717,11 +4732,11 @@ msgstr ""
 msgid "reading…"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1325
+#: htdocs/luci-static/resources/wwand/format.js:1346
 msgid "ready"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1325
+#: htdocs/luci-static/resources/wwand/format.js:1346
 msgid "ready, PIN enabled"
 msgstr ""
 
@@ -4729,20 +4744,20 @@ msgstr ""
 msgid "refused"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1074
-#: htdocs/luci-static/resources/wwand/format.js:1147
+#: htdocs/luci-static/resources/wwand/format.js:1095
+#: htdocs/luci-static/resources/wwand/format.js:1168
 msgid "registered"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1065
+#: htdocs/luci-static/resources/wwand/format.js:1086
 msgid "registered — this modem reports no signal detail"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1028
+#: htdocs/luci-static/resources/view/wwand/status.js:1032
 msgid "reject cause %d"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1154
+#: htdocs/luci-static/resources/wwand/format.js:1175
 msgid "rejected: %s"
 msgstr ""
 
@@ -4758,11 +4773,11 @@ msgstr ""
 msgid "requested, not started"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1178
+#: htdocs/luci-static/resources/view/wwand/status.js:1182
 msgid "required (%d attempts left)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:922
+#: htdocs/luci-static/resources/view/wwand/status.js:926
 msgid "reset line %s"
 msgstr ""
 
@@ -4770,19 +4785,19 @@ msgstr ""
 msgid "reset the modem"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:883
+#: htdocs/luci-static/resources/view/wwand/status.js:887
 msgid "reset-line pulse already used this outage"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:878
+#: htdocs/luci-static/resources/view/wwand/status.js:882
 msgid "reset-line pulse available"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:880
+#: htdocs/luci-static/resources/view/wwand/status.js:884
 msgid "reset-line pulse in %d s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:881
+#: htdocs/luci-static/resources/view/wwand/status.js:885
 msgid "reset-line pulse on the next failed attempt"
 msgstr ""
 
@@ -4820,15 +4835,15 @@ msgstr ""
 msgid "scanning for cells"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1074
+#: htdocs/luci-static/resources/wwand/format.js:1095
 msgid "searching"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1156
+#: htdocs/luci-static/resources/wwand/format.js:1177
 msgid "searching…"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:981
+#: htdocs/luci-static/resources/view/wwand/status.js:985
 msgid "software only"
 msgstr ""
 
@@ -4836,11 +4851,11 @@ msgstr ""
 msgid "starting"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1002
+#: htdocs/luci-static/resources/view/wwand/status.js:1006
 msgid "stuck for %d s (%d timeouts on %s)"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:1212
+#: htdocs/luci-static/resources/wwand/format.js:1233
 msgid "sub-6 GHz"
 msgstr ""
 
@@ -4880,7 +4895,7 @@ msgstr ""
 msgid "the modem runs another card"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:979
+#: htdocs/luci-static/resources/view/wwand/status.js:983
 msgid "this board exposes no modem power or reset line"
 msgstr ""
 
@@ -4897,7 +4912,7 @@ msgid ""
 "alone"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:976
+#: htdocs/luci-static/resources/view/wwand/status.js:980
 msgid ""
 "this box has more than one modem and the board lines would hit the wrong one "
 "— set \"Modem reset GPIO\" on this modem to give the step something to do"
@@ -4915,7 +4930,7 @@ msgid ""
 "be before the modem moves to it."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:735
+#: htdocs/luci-static/resources/view/wwand/status.js:739
 msgid "throttling, level %d"
 msgstr ""
 
@@ -4929,23 +4944,23 @@ msgid "ugps is not answering"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/modems.js:791
-#: htdocs/luci-static/resources/view/wwand/status.js:799
+#: htdocs/luci-static/resources/view/wwand/status.js:803
 #: htdocs/luci-static/resources/wwand/esim.js:198
-#: htdocs/luci-static/resources/wwand/format.js:321
+#: htdocs/luci-static/resources/wwand/format.js:342
 #: htdocs/luci-static/resources/wwand/netsel.js:37
 msgid "unknown"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/format.js:321
+#: htdocs/luci-static/resources/wwand/format.js:342
 msgid "unknown (the card supports an IPAe)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:927
+#: htdocs/luci-static/resources/view/wwand/status.js:931
 msgid "unknown board"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1181
-#: htdocs/luci-static/resources/wwand/format.js:580
+#: htdocs/luci-static/resources/view/wwand/status.js:1185
+#: htdocs/luci-static/resources/wwand/format.js:601
 msgid "unlocked"
 msgstr ""
 
@@ -4965,7 +4980,7 @@ msgstr ""
 msgid "writing…"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:905
+#: htdocs/luci-static/resources/view/wwand/status.js:909
 msgid ""
 "wwand escalates a failing modem in steps: cycle the operating mode, reset "
 "the modem, then the board's power or reset line, and a reboot beyond that. "
@@ -4974,7 +4989,7 @@ msgid ""
 "modem is never repowered."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1528
+#: htdocs/luci-static/resources/view/wwand/status.js:1532
 msgid "wwand is not running or no modem present yet."
 msgstr ""
 
@@ -4996,7 +5011,7 @@ msgstr ""
 #: htdocs/luci-static/resources/view/wwand/status.js:411
 #: htdocs/luci-static/resources/view/wwand/status.js:515
 #: htdocs/luci-static/resources/view/wwand/status.js:577
-#: htdocs/luci-static/resources/view/wwand/status.js:797
+#: htdocs/luci-static/resources/view/wwand/status.js:801
 msgid "yes"
 msgstr ""
 

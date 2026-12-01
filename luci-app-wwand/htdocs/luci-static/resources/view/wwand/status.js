@@ -707,6 +707,10 @@ function renderLive(name, modem, graphs, board) {
 			mdmRows.push([ term(_('Firmware'), _('Firmware version reported by the modem — relevant when comparing behaviour or looking for carrier-specific builds')), modem.firmware ]);
 		if (modem.revision && modem.revision != modem.firmware)
 			mdmRows.push([ _('Revision'), modem.revision ]);
+		/* where the modem is attached — USB port or PCIe function and driver */
+		if (fmt.busText(modem.bus))
+			mdmRows.push([ term(_('Bus'), _('Where the modem is attached: the USB port path, or the PCIe address and the kernel driver. On a PCIe modem the driver decides how the modem comes back from its own reboot.')),
+				fmt.busText(modem.bus) ]);
 		/* which RATs the modem supports (best-effort) — incl. IoT/RedCap/NTN */
 		if (modem.caps && modem.caps.rats && modem.caps.rats.length)
 			mdmRows.push([ term(_('Capabilities'), _('Radio access technologies this modem hardware reports to support')),
