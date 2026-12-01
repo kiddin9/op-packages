@@ -101,9 +101,7 @@ jobs:
         ) &
         (
         git_clone https://github.com/kiddin9/openwrt-netdata netdata
-        git_clone https://github.com/kiddin9/luci-app-syscontrol
         git_clone https://github.com/kiddin9/luci-app-chinadns-ng
-        git_clone https://github.com/kiddin9/openwrt-my-dnshelper && mvdir openwrt-my-dnshelper
         git_clone https://github.com/kiddin9/openwrt-lingtigameacc && mvdir openwrt-lingtigameacc
         git_clone https://github.com/kiddin9/luci-app-vsftpd
         git_clone https://github.com/kiddin9/openwrt-subconverter && mvdir openwrt-subconverter
@@ -130,7 +128,6 @@ jobs:
         git_clone https://github.com/gaobin89/luci-app-timecontrol timecontrol && mvdir timecontrol
         ) &
         (
-        git_clone https://github.com/sirpdboy/luci-app-advancedplus
         git_clone https://github.com/sirpdboy/luci-app-taskplan taskplan && mvdir taskplan
         # git_clone https://github.com/sirpdboy/luci-app-lucky oplucky && mvdir oplucky
         git_clone https://github.com/sirpdboy/luci-app-partexp partexp && mvdir partexp
