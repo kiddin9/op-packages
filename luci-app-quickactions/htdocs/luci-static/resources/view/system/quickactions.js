@@ -378,7 +378,7 @@ var SetupWizardModule = baseclass.extend({
 		this.initialValues = Object.assign({}, sys);
 		this.originalLanIp = sys.lan_ipaddr;
 
-		var m = new form.Map('wizard', _('Setup Wizard'), _('Quickly configure common network, wireless, and system settings.'));
+		var m = new form.Map('wizard', '', _('Quickly configure common network, wireless, and system settings.'));
 		var s = m.section(form.NamedSection, 'default', 'wizard');
 		s.anonymous = true;
 		s.addremove = false;
@@ -684,7 +684,7 @@ var SetupWizardModule = baseclass.extend({
 					E('p', {}, [_('LAN IP has been changed to'), ' ', E('strong', {}, newIp), '.']),
 					E('p', {}, [_('Applying changes without rollback. Redirecting to the new address in'), ' ', countSpan, ' ', _('seconds...')]),
 					E('p', { 'class': 'alert-message notice', 'style': 'margin-top: 1em;' },
-						_('提示：更改网段后，若未能自动加载新页面，请尝试重新插拔网线或断开重连 Wi-Fi，以获取新网段的 IP 地址。')),
+						_('Tip: After changing the LAN subnet, if the new page does not load automatically, reconnect the Ethernet cable or Wi-Fi to obtain an IP address in the new subnet.')),
 					E('div', { 'class': 'spinning', 'style': 'margin: 1.5em auto;' }),
 					E('div', { 'class': 'right' }, [
 						E('button', {
@@ -1164,7 +1164,7 @@ var GuestWifiModule = (function() {
 			if (!radios.length) radios = ['radio0', 'radio1', 'radio2'];
 
 			var m = new form.Map('guestwifi', _('Guest Wi-Fi'),
-				_('A user interface for easily creating and management isolated Wi-Fi networks for guests, each with its own access point, DHCP, and firewall rules.'));
+				_('Easily create and manage isolated guest Wi-Fi networks, each with its own access point, DHCP pool, and firewall rules.'));
 			self.map = m;
 
 			m.handleSave = function() { return self.applyAll(m); };
@@ -1451,7 +1451,7 @@ var GuestWifiModule = (function() {
 			o.modalonly = true;
 
 			o = s.option(widgets.ZoneSelect, 'fw_forward_dest', _('Forwarding destination zone'),
-				_('Firewall zone guest traffic is forwarded to (usually "wan"). Pick an existing zone from the list or fill out the <em>-- custom --</em> field to enter one manually.'));
+				_('Firewall zone to which guest traffic is forwarded (usually "wan"). Select an existing zone or enter a custom zone name.'));
 			o.rmempty = false;
 			o.default = DEFAULTS.fwForwardDest;
 			o.modalonly = true;
@@ -1464,7 +1464,7 @@ var GuestWifiModule = (function() {
 			o.value('REJECT', _('reject')); o.value('ACCEPT', _('accept')); o.value('DROP', _('drop'));
 			o.default = DEFAULTS.fwOutput; o.rmempty = false; o.modalonly = true;
 
-			o = s.option(form.ListValue, 'fw_forward', _('Forward'), _('Traffic passing between guests and other networks/zones (e.g. LAN). Keep this REJECT or DROP to isolate guests from your LAN. ACCEPT would allow guests to reach other networks.'));
+			o = s.option(form.ListValue, 'fw_forward', _('Forward'), _('Intra-zone traffic forwarding within this guest zone. Keep this set to REJECT or DROP to block forwarding between interfaces in this zone.'));
 			o.value('REJECT', _('reject')); o.value('ACCEPT', _('accept')); o.value('DROP', _('drop'));
 			o.default = DEFAULTS.fwForward; o.rmempty = false; o.modalonly = true;
 
@@ -1888,7 +1888,7 @@ return view.extend({
 
 		if (secs.length === 0) {
 			essGrid.appendChild(E('p', { 'style': 'grid-column:1/-1;color:var(--qa-muted);margin:0;' },
-				_('No essential buttons configured. Expand Panel Settings below to add buttons.')));
+				_('No essential buttons configured. Expand "Customize Panel Buttons" below to add buttons.')));
 		} else {
 			secs.forEach(function(s, idx) {
 				var cmd = s.command || '';
@@ -2132,7 +2132,7 @@ return view.extend({
 	renderShortcutsForm: function() {
 		var m = new form.Map('wizard');
 		var ss = m.section(form.GridSection, 'shortcuts', _('Shortcuts'),
-			_('比如设置google.com的快捷方式为字母g,则在此路由器网络的任何浏览器中输入g/即可访问google.com'));
+			_('For example, set the shortcut "g" for https://google.com, then enter "g/" in any browser on this LAN to jump directly to google.com.'));
 		ss.addremove = true;
 		ss.anonymous = true;
 		ss.sortable = true;
@@ -2297,7 +2297,7 @@ return view.extend({
 						E('th', {}, _('SSID')),
 						E('th', {}, _('Security')),
 						E('th', {}, _('Password')),
-						E('th', {}, _('Network')),
+						E('th', {}, _('Attached network')),
 						E('th', { 'style': 'text-align:right;' }, '')
 					])
 				]);
@@ -2387,7 +2387,7 @@ return view.extend({
 
 			var table = E('table', { 'class': 'qa-table' }, [
 				E('tr', {}, [
-					E('th', {}, _('Order')),
+					E('th', {}, _('Start priority')),
 					E('th', {}, _('Service Name')),
 					E('th', {}, _('Enabled')),
 					E('th', {}, _('Status')),
@@ -2494,7 +2494,7 @@ return view.extend({
 			return self.runCommand(cmd, title, logConsole);
 		}
 
-		setTimeout(function() { loadLog(activeCmd, _('Last 50 log lines')); }, 0);
+		setTimeout(function() { loadLog(activeCmd, _('Last 100 log lines')); }, 0);
 
 		return E('div', {}, [
 			E('div', { 'class': 'qa-card' }, [
@@ -2510,7 +2510,7 @@ return view.extend({
 							uci.save().then(function() {
 								return ui.changes.apply(false);
 							}).then(function() {
-								notifyToast(_('Done'), _('Log level set to %s — reloading...').format(v), 'info', 4000);
+								notifyToast(_('Done'), _('Log level set to %s — reloading service...').format(v), 'info', 4000);
 							});
 						}
 					}, _('Apply')),
@@ -2528,7 +2528,7 @@ return view.extend({
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;' }, [
 					E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('Log Viewer')),
 					E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;' }, [
-						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | tail -n 100', _('Last 50 log lines')); } }, _('Last 50 lines')),
+						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | tail -n 100', _('Last 100 log lines')); } }, _('Last 100 lines')),
 						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | grep -iE "err|warn|fail|crit" | tail -n 80', _('Errors')); } }, _('Errors only')),
 						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | grep -i cron | tail -n 60', _('Recent cron log')); } }, _('Show Recent Cron Log')),
 						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('dmesg | tail -n 100', _('Kernel messages')); } }, _('Kernel (dmesg)')),
@@ -2782,7 +2782,7 @@ return view.extend({
 			E('div', { 'style': 'margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;' }, [
 				E('span', { 'style': 'font-size:0.9em;color:var(--qa-muted);' }, _('Resource mode:')),
 				tierWrap,
-				E('span', { 'style': 'font-size:0.85em;color:var(--qa-muted);' }, _('Resolved:') + ' ' + String(currentTier || 'high').toUpperCase())
+				E('span', { 'style': 'font-size:0.85em;color:var(--qa-muted);' }, _('Resolved:') + ' ' + (currentTier === 'low' ? _('Low') : _('High')))
 			])
 		]);
 
@@ -2813,9 +2813,9 @@ return view.extend({
 			card(_('VLANs') + ' (' + vlanRows.length + ')',
 				table([_('Device'), _('VLAN ID'), _('Ports'), _('Section')], vlanRows.length ? vlanRows : [[E('em', {}, _('(no bridge-vlan entries yet)')), '', '', '']])),
 			card(_('Interfaces') + ' (' + ifaceRows.length + ')',
-				table([_('Name'), _('Device'), _('Proto'), _('IP address'), _('Netmask')], ifaceRows)),
+				table([_('Name'), _('Device'), _('Protocol'), _('IP address'), _('Netmask')], ifaceRows)),
 			card(_('DHCP pools') + ' (' + dhcpRows.length + ')',
-				table([_('Section'), _('Interface'), _('Start'), _('Limit')], dhcpRows)),
+				table([_('Section'), _('Interface'), _('Start offset'), _('Limit')], dhcpRows)),
 			card(_('Firewall zones') + ' (' + zoneRows.length + ')',
 				table([_('Name'), _('Networks'), _('Input'), _('Output'), _('Forward')], zoneRows)),
 			card(_('Wireless') + ' (' + wifiRows.length + ')',
@@ -2984,9 +2984,9 @@ return view.extend({
 		if (!zoneDestOpts.length) zoneDestOpts.push(['wan', 'wan']);
 		var zoneFieldsWrap = E('div', {}, [
 			field(_('Zone name'), txtInput(state.zoneName, 'guest_zone', function(v) { state.zoneName = v; })),
-			field(_('Input'), selectEl([['REJECT', 'REJECT'], ['ACCEPT', 'ACCEPT'], ['DROP', 'DROP']], state.zoneInput, function(v) { state.zoneInput = v; })),
-			field(_('Output'), selectEl([['ACCEPT', 'ACCEPT'], ['REJECT', 'REJECT'], ['DROP', 'DROP']], state.zoneOutput, function(v) { state.zoneOutput = v; })),
-			field(_('Forward'), selectEl([['REJECT', 'REJECT'], ['ACCEPT', 'ACCEPT'], ['DROP', 'DROP']], state.zoneForward, function(v) { state.zoneForward = v; })),
+			field(_('Input'), selectEl([['REJECT', _('reject')], ['ACCEPT', _('accept')], ['DROP', _('drop')]], state.zoneInput, function(v) { state.zoneInput = v; })),
+			field(_('Output'), selectEl([['ACCEPT', _('accept')], ['REJECT', _('reject')], ['DROP', _('drop')]], state.zoneOutput, function(v) { state.zoneOutput = v; })),
+			field(_('Forward'), selectEl([['REJECT', _('reject')], ['ACCEPT', _('accept')], ['DROP', _('drop')]], state.zoneForward, function(v) { state.zoneForward = v; })),
 			field(_('Forward to zone'), selectEl([['', _('— none —')]].concat(zoneDestOpts), state.zoneForwardTo, function(v) { state.zoneForwardTo = v; }))
 		]);
 
@@ -3252,11 +3252,11 @@ return view.extend({
 		return E('div', {}, [
 			E('div', { 'class': 'qa-card' }, [
 				E('h4', { 'style': 'margin:0 0 10px 0;' }, _('Bridge-VLANs') + ' (' + vlanRows.length + ')'),
-				table([_('Device'), _('VLAN'), _('Ports'), _('Section')], vlanRows, editVlan)
+				table([_('Device'), _('VLAN ID'), _('Ports'), _('Section')], vlanRows, editVlan)
 			]),
 			E('div', { 'class': 'qa-card' }, [
 				E('h4', { 'style': 'margin:0 0 10px 0;' }, _('Interfaces') + ' (' + ifRows.length + ')'),
-				table([_('Name'), _('Device'), _('Proto'), _('IP'), _('Netmask')], ifRows, editIface)
+				table([_('Name'), _('Device'), _('Protocol'), _('IP address'), _('Netmask')], ifRows, editIface)
 			]),
 			E('div', { 'class': 'qa-page-actions' }, [
 				E('button', {
@@ -3469,7 +3469,7 @@ return view.extend({
 				E('th', {}, _('SSID')),
 				E('th', {}, _('Radio')),
 				E('th', {}, _('Mode')),
-				E('th', {}, _('Network')),
+				E('th', {}, _('Attached network')),
 				E('th', { 'style': 'text-align:right;' }, '')
 			])
 		]);
@@ -3554,7 +3554,7 @@ return view.extend({
 				var items = (r && r.generated) || [];
 				if (!items.length) {
 					dom.content(genOut, E('p', { 'style': 'color:var(--qa-muted);' },
-						_('No generated scripts yet. Use Generate CLI in the Wizard.')));
+						_('No generated scripts yet. Generate CLI from the Wizard or Import subtab.')));
 					return;
 				}
 				var t = E('table', { 'class': 'qa-table' }, [
@@ -3977,22 +3977,22 @@ return view.extend({
 	// ------------------------------------------------------------------------
 	addTaskPlanTypes: function(opt) {
 		[
-			['1',  _('Scheduled Reboot')],
-			['2',  _('Scheduled Poweroff')],
-			['3',  _('Scheduled ReNetwork')],
-			['4',  _('Scheduled RestartSamba')],
-			['5',  _('Scheduled Restartwan')],
-			['16', _('Scheduled Restartlan')],
-			['6',  _('Scheduled Closewan')],
-			['7',  _('Scheduled Clearmem')],
-			['8',  _('Scheduled Sysfree')],
-			['9',  _('Scheduled DisReconn')],
-			['10', _('Scheduled DisRereboot')],
-			['11', _('Scheduled Restartmwan3')],
-			['13', _('Scheduled Wifiup')],
-			['14', _('Scheduled Wifidown')],
-			['12', _('Scheduled Customscript')],
-			['15', _('Scheduled Customscript2')]
+			['1',  _('Reboot System')],
+			['2',  _('Power Off')],
+			['3',  _('Restart Network')],
+			['4',  _('Restart Samba')],
+			['5',  _('Restart WAN')],
+			['16', _('Restart LAN')],
+			['6',  _('Stop WAN')],
+			['7',  _('Drop Memory Caches')],
+			['8',  _('Clean Temp Caches & Reboot')],
+			['9',  _('Reconnect WAN if Offline')],
+			['10', _('Reboot if Offline')],
+			['11', _('Check & Restart MWAN3')],
+			['13', _('Enable Wi-Fi')],
+			['14', _('Disable Wi-Fi')],
+			['12', _('Custom Script 1')],
+			['15', _('Custom Script 2')]
 		].forEach(function(item) { opt.value(item[0], item[1]); });
 	},
 
@@ -4008,13 +4008,13 @@ return view.extend({
 			ss.sortable = true;
 			ss.option(form.Value, 'remarks', _('Remarks'));
 			var enable = ss.option(form.Flag, 'enable', _('Enable')); enable.rmempty = false; enable.default = '1';
-			var stype = ss.option(form.ListValue, 'stype', _('Scheduled Type'));
+			var stype = ss.option(form.ListValue, 'stype', _('Task Type'));
 			self.addTaskPlanTypes(stype);
 			stype.default = '1';
-			var month = ss.option(form.Value, 'month', _('Month(0~11)')); month.rmempty = false; month.default = '*';
-			var week = ss.option(form.Value, 'week', _('Week Day(0~6)')); week.rmempty = false; week.default = '*';
-			var hour = ss.option(form.Value, 'hour', _('Hour(0~23)')); hour.rmempty = false; hour.default = '0';
-			var minute = ss.option(form.Value, 'minute', _('Minute(0~59)')); minute.rmempty = false; minute.default = '0';
+			var month = ss.option(form.Value, 'month', _('Month (1–12)')); month.rmempty = false; month.default = '*';
+			var week = ss.option(form.Value, 'week', _('Weekday (0–6)')); week.rmempty = false; week.default = '*';
+			var hour = ss.option(form.Value, 'hour', _('Hour (0–23)')); hour.rmempty = false; hour.default = '0';
+			var minute = ss.option(form.Value, 'minute', _('Minute (0–59)')); minute.rmempty = false; minute.default = '0';
 
 			var ls = m.section(form.TableSection, 'ltime', _('Startup Tasks'));
 			ls.addremove = true; ls.anonymous = true; ls.sortable = true;
@@ -4023,13 +4023,13 @@ return view.extend({
 			var lstype = ls.option(form.ListValue, 'stype', _('Startup Type'));
 			self.addTaskPlanTypes(lstype);
 			lstype.default = '7';
-			var delay = ls.option(form.Value, 'delay', _('Delayed Start(seconds)')); delay.datatype = 'uinteger'; delay.default = '10';
+			var delay = ls.option(form.Value, 'delay', _('Startup Delay (seconds)')); delay.datatype = 'uinteger'; delay.default = '10';
 
 			var gs = m.section(form.TypedSection, 'global', _('Custom Task Scripts'));
 			gs.anonymous = true;
-			var e1 = gs.option(form.TextValue, 'customscript', _('Edit Custom Script'), _('Shell commands for [Customscript] task type'));
+			var e1 = gs.option(form.TextValue, 'customscript', _('Edit Custom Script 1'), _('Shell commands executed for the "Custom Script 1" task type.'));
 			e1.rows = 4; e1.rmempty = false;
-			var e2 = gs.option(form.TextValue, 'customscript2', _('Edit Custom Script2'), _('Shell commands for [Customscript2] task type'));
+			var e2 = gs.option(form.TextValue, 'customscript2', _('Edit Custom Script 2'), _('Shell commands executed for the "Custom Script 2" task type.'));
 			e2.rows = 4; e2.rmempty = false;
 
 			return m.render().then(function(formNode) {
@@ -4228,7 +4228,7 @@ return view.extend({
 							'class': 'btn cbi-button cbi-button-negative',
 							'style': 'padding:2px 10px;font-size:0.82em;',
 							'click': function() {
-								if (!confirm(_('Delete') + '?\n\n' + line)) return;
+								if (!confirm(_('Delete this cron entry?\n\n%s').format(line))) return;
 								var next = lines.filter(function(_, i) { return i !== idx; });
 								fs.write('/etc/crontabs/root', next.length ? (next.join('\n') + '\n') : '').then(function() {
 									return fs.exec('/etc/init.d/cron', ['reload']);
@@ -4455,6 +4455,10 @@ return view.extend({
 		function catIcon(c) {
 			return ({ 'failover': '🔁', 'network': '🌐', 'system': '⚙️', 'iot': '📡', 'custom': '📜' })[c] || '📜';
 		}
+		function catLabel(c) {
+			var map = { 'failover': _('Failover'), 'network': _('Network'), 'system': _('System'), 'iot': _('IoT'), 'custom': _('Custom') };
+			return map[c] || c;
+		}
 
 		var tableWrap = E('div', { 'style': 'overflow-x:auto;' });
 		var runOut = E('pre', { 'class': 'qa-console', 'style': 'display:none;' });
@@ -4547,7 +4551,7 @@ return view.extend({
 							E('br'),
 							E('code', { 'style': 'font-size:0.8em;color:var(--qa-muted);' }, s.path || '')
 						]),
-						E('td', {}, s.category || 'custom'),
+						E('td', {}, catLabel(s.category || 'custom')),
 						E('td', { 'style': 'text-align:right;color:var(--qa-muted);' }, (s.size || 0) + ' B'),
 						E('td', { 'style': 'text-align:right;white-space:nowrap;' }, [
 							E('button', {
@@ -4569,7 +4573,7 @@ return view.extend({
 										]);
 									});
 								}
-							}, _('Info')),
+							}, _('Details')),
 							E('button', { 'class': 'btn cbi-button', 'style': 'padding:2px 10px;font-size:0.85em;margin-right:4px;', 'click': function() { openEditor(sid); } }, _('Edit')),
 							E('button', {
 								'class': 'btn cbi-button cbi-button-action',
@@ -4714,7 +4718,7 @@ return view.extend({
 								f.src = 'about:blank';
 								setTimeout(function() { f.src = baseSrc + '?_t=' + Date.now(); }, 250);
 							}
-							notifyToast(_('Reconnected'), _('Terminal service restarted. If blank, click Reconnect again.'), 'info', 4000);
+							notifyToast(_('Reconnected'), _('Terminal service restarted. If blank, click Force Reconnect again.'), 'info', 4000);
 						});
 					}
 				}, _('↻ Force Reconnect')),
@@ -4829,7 +4833,7 @@ return view.extend({
 							if (!confirm(_('Run this command?\n\n%s').format(cmd))) return;
 							cmdOut.style.display = 'block';
 							cmdOut.textContent = _('Command executing...');
-							self.runCommand(cmd, _('Command'), cmdOut);
+							self.runCommand(cmd, _('Run Command'), cmdOut);
 						}
 					}, _('Run Command')),
 					E('button', {
@@ -4842,7 +4846,7 @@ return view.extend({
 			E('h3', { 'style': 'margin:18px 0 10px 0;' }, _('OpenWrt Command Reference')),
 			docBox(_('System Information'), 'uname -a\ncat /etc/openwrt_release\nfree -h\ndf -h\nuptime'),
 			docBox(_('Network Diagnostics'), 'ip addr show\nip route show\nping -c 4 223.5.5.5\nnslookup openwrt.org'),
-			docBox(_('WiFi Management'), '/sbin/wifi status\n/sbin/wifi reload\niwinfo'),
+			docBox(_('Wi-Fi Management'), '/sbin/wifi status\n/sbin/wifi reload\niwinfo'),
 			docBox(_('Firewall / Routing'), 'nft list ruleset\nfw4 reload\nuci show firewall'),
 			docBox(_('Package Management'), 'apk update && apk list -I\nopkg update && opkg list-installed'),
 			docBox(_('UCI Configuration'), 'uci changes\nuci show network\nuci commit')
@@ -4921,7 +4925,7 @@ return view.extend({
 			_('Manage custom quick action buttons and navigation links. Use Order field to control sequence (lower = first).'));
 		var o;
 
-		var s2 = m.section(form.GridSection, 'essential', _('Essential Buttons'), _('Reorder field controls display order.'));
+		var s2 = m.section(form.GridSection, 'essential', _('Essential Buttons'), _('Lower Order values appear first.'));
 		s2.anonymous = true; s2.addremove = true;
 		o = s2.option(form.Value, 'order', _('Order')); o.datatype = 'integer'; o.placeholder = '10';
 		s2.option(form.Value, 'label', _('Button Label'));
@@ -4962,7 +4966,7 @@ return view.extend({
 		return L.resolveDefault(rpcList(), {}).then(function(res) {
 			var files = (res && Array.isArray(res.files)) ? res.files : [];
 			var warningBanner = E('div', { 'class': 'qa-danger-banner' },
-				'⚠️ ' + _('Configuration documents are directly edited unless you know what you are doing, please do not easily modify these configuration documents. Incorrect configuration may result in errors such as inability to power on'));
+				'⚠️ ' + _('Direct raw configuration editor. Do not modify these files unless you know what you are doing — invalid syntax or settings may break network connectivity or prevent the router from booting.'));
 
 			if (!files.length) {
 				return E('div', {}, [
@@ -5088,7 +5092,7 @@ return view.extend({
 				if (!fileById[normId]) normId = files[0].id;
 				if (!forceDiscard && isDirty && normId !== currentId) {
 					var prevFile = fileById[currentId];
-					if (!confirm(_('Discard unsaved changes in %s?').format(prevFile ? prevFile.label : currentId)))
+					if (!confirm(_('Discard unsaved changes in %s?').format(prevFile ? _(prevFile.label) : currentId)))
 						return Promise.resolve();
 				}
 
@@ -5240,7 +5244,7 @@ return view.extend({
 					descText,
 					editor,
 					E('p', { 'style': 'margin:8px 0 0 0;font-size:0.86em;color:var(--qa-muted);' },
-						_('The starting number symbol (#) or each line of the semicolon (;) is considered a comment; Remove (;) and enable the specified option.')),
+						_('Lines starting with "#" or ";" are treated as comments. Remove the leading comment symbol to enable an option.')),
 					E('div', { 'class': 'qa-page-actions' }, [
 						reloadBtn,
 						restoreBtn,
@@ -5257,7 +5261,6 @@ return view.extend({
 		});
 	},
 
-	// ------------------------------------------------------------------------
 	// System Control Tab (Integrated & Hardened luci-app-syscontrol)
 	// ------------------------------------------------------------------------
 	renderSysControl: function(focusSection) {
@@ -5827,7 +5830,7 @@ return view.extend({
 	},
 
 	// ------------------------------------------------------------------------
-	// Reusable Segmented Pill Hub Helper & 8-Tab Main View Router
+	// Reusable Segmented Pill Hub Helper & 6-Tab Main View Router
 	// ------------------------------------------------------------------------
 	renderPillHub: function(groupId, items, activeSub) {
 		var self = this;
@@ -5902,9 +5905,9 @@ return view.extend({
 		var tabs = [
 			{ id: 'wizard',     label: _('Setup Wizard') },
 			{ id: 'dashboard',  label: _('Quick Panel') },
-			{ id: 'syscontrol', label: _('System Control') },
 			{ id: 'network',    label: hasWireless ? _('Network & Wireless') : _('Network Management') },
 			{ id: 'automation', label: _('Automation') },
+			{ id: 'syscontrol', label: _('System Control') },
 			{ id: 'terminal',   label: hasTtyd ? _('Terminal & Scripts') : _('Commands & Scripts') },
 			{ id: 'system',     label: _('Services & Logs') },
 			{ id: 'advedit',    label: _('Advanced Edit') }
@@ -5998,7 +6001,7 @@ return view.extend({
 						var netItems = [];
 						if (hasWireless) {
 							netItems.push(
-								{ id: 'guestwifi', label: _('Guest WiFi'),          render: function() { return self.renderGuestWifi(); } },
+								{ id: 'guestwifi', label: _('Guest Wi-Fi'),         render: function() { return self.renderGuestWifi(); } },
 								{ id: 'wireless',  label: _('Wireless Quick Edit'), render: function() { return self.renderWirelessOverview(); } }
 							);
 						}
@@ -6105,7 +6108,7 @@ return view.extend({
 		return E('div', { 'class': 'cbi-map qa-root' }, [
 			E('h2', { 'style': 'margin-bottom:4px;' }, _('Quick Actions')),
 			E('p', { 'style': 'margin:0 0 16px 0;color:var(--qa-muted);font-size:0.94em;' },
-				_('Setup Wizard, Live Status & System Controls')),
+				_('Setup Wizard, Network Management, Automation & System Tools')),
 			pendingBar,
 			tabBar,
 			tabContent
