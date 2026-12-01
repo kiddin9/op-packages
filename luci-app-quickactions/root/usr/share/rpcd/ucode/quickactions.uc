@@ -11,6 +11,7 @@ const VLAN_TPL_DIR = '/etc/quickactions/vlan/templates';
 const VLAN_GEN_DIR = '/etc/quickactions/vlan/generated';
 const ADVEDIT_BAK_DIR = '/tmp/quickactions-advedit';
 const ADVEDIT_UCI_TMP = '/tmp/.qa_advedit_uci';
+const RAM_RELEASE_LOG = '/var/log/ram_release.log';
 
 function as_str(v, dflt) {
 	if (v == null || v == '')
@@ -1584,10 +1585,286 @@ const advedit_methods = {
 	}
 };
 
+// ============================================================================
+// 6. luci.quickactions-syscontrol (RAM Status, Safe Release, Schedule & Power)
+// ============================================================================
+const VALID_WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+function is_valid_day(d) {
+	for (let w in VALID_WEEKDAYS) {
+		if (w == d)
+			return true;
+	}
+	return false;
+}
+
+function parse_days_input(raw) {
+	let tokens = [];
+	if (type(raw) == 'array') {
+		for (let item in raw)
+			push(tokens, lower_day(as_str(item, '')));
+	} else {
+		let norm = replace(as_str(raw, ''), /,/g, ' ');
+		for (let part in split(norm, /[[:space:]]+/))
+			push(tokens, lower_day(part));
+	}
+
+	let seen = {};
+	let out = [];
+	for (let w in VALID_WEEKDAYS) {
+		for (let tok in tokens) {
+			if (tok == w && !seen[w]) {
+				seen[w] = true;
+				push(out, w);
+			}
+		}
+	}
+	return out;
+}
+
+function lower_day(s) {
+	let t = trim(as_str(s, ''));
+	let map = {
+		'MON': 'mon', 'Mon': 'mon', 'mon': 'mon', '1': 'mon',
+		'TUE': 'tue', 'Tue': 'tue', 'tue': 'tue', '2': 'tue',
+		'WED': 'wed', 'Wed': 'wed', 'wed': 'wed', '3': 'wed',
+		'THU': 'thu', 'Thu': 'thu', 'thu': 'thu', '4': 'thu',
+		'FRI': 'fri', 'Fri': 'fri', 'fri': 'fri', '5': 'fri',
+		'SAT': 'sat', 'Sat': 'sat', 'sat': 'sat', '6': 'sat',
+		'SUN': 'sun', 'Sun': 'sun', 'sun': 'sun', '0': 'sun', '7': 'sun'
+	};
+	return map[t] ?? '';
+}
+
+function read_mem_stats() {
+	let raw = readfile('/proc/meminfo') ?? '';
+	let vals = {};
+	for (let line in split(raw, '\n')) {
+		let m = match(line, /^([A-Za-z0-9_()]+):[[:space:]]*([0-9]+)/);
+		if (m && m[1] && m[2] != null)
+			vals[m[1]] = as_int(m[2], 0);
+	}
+
+	let total_kb = vals['MemTotal'] ?? 0;
+	let free_kb = vals['MemFree'] ?? 0;
+	let buffers_kb = vals['Buffers'] ?? 0;
+	let cached_kb = vals['Cached'] ?? 0;
+	let srec_kb = vals['SReclaimable'] ?? 0;
+	let shmem_kb = vals['Shmem'] ?? 0;
+	let buff_cache_kb = buffers_kb + cached_kb + srec_kb;
+	let avail_kb = vals['MemAvailable'] ?? 0;
+	if (avail_kb <= 0)
+		avail_kb = free_kb + buff_cache_kb;
+
+	let used_kb = total_kb - free_kb - buff_cache_kb;
+	if (used_kb < 0)
+		used_kb = 0;
+
+	let swap_total_kb = vals['SwapTotal'] ?? 0;
+	let swap_free_kb = vals['SwapFree'] ?? 0;
+	let swap_used_kb = swap_total_kb - swap_free_kb;
+	if (swap_used_kb < 0)
+		swap_used_kb = 0;
+
+	let has_zram = 0;
+	let has_disk_swap = 0;
+	let swaps_txt = readfile('/proc/swaps') ?? '';
+	let idx = 0;
+	for (let sline in split(swaps_txt, '\n')) {
+		idx++;
+		if (idx == 1)
+			continue;
+		let st = trim(sline);
+		if (!length(st))
+			continue;
+		if (index(st, 'zram') >= 0)
+			has_zram = 1;
+		else
+			has_disk_swap = 1;
+	}
+
+	return {
+		total_kb: total_kb,
+		used_kb: used_kb,
+		free_kb: free_kb,
+		shared_kb: shmem_kb,
+		buffers_kb: buffers_kb,
+		cached_kb: cached_kb + srec_kb,
+		buff_cache_kb: buff_cache_kb,
+		avail_kb: avail_kb,
+		swap_total_kb: swap_total_kb,
+		swap_used_kb: swap_used_kb,
+		swap_free_kb: swap_free_kb,
+		has_zram: has_zram,
+		has_disk_swap: has_disk_swap
+	};
+}
+
+function read_syscontrol_schedule() {
+	let ctx = cursor();
+	let enabled = as_str(ctx.get('quickactions', 'syscontrol', 'enabled'), '0');
+	let time_val = as_str(ctx.get('quickactions', 'syscontrol', 'time'), '03:00');
+	if (!match(time_val, /^([01][0-9]|2[0-3]):[0-5][0-9]$/))
+		time_val = '03:00';
+
+	let mode = as_str(ctx.get('quickactions', 'syscontrol', 'mode'), '3');
+	if (mode != '1' && mode != '2' && mode != '3')
+		mode = '3';
+
+	let compact = (as_str(ctx.get('quickactions', 'syscontrol', 'compact'), '1') == '0') ? '0' : '1';
+	let min_avail = as_int(ctx.get('quickactions', 'syscontrol', 'min_avail_pct'), 0);
+	if (min_avail < 0 || min_avail > 90)
+		min_avail = 0;
+
+	let raw_days = ctx.get('quickactions', 'syscontrol', 'days');
+	let days = (raw_days != null) ? parse_days_input(raw_days) : slice(VALID_WEEKDAYS, 0);
+	if (!length(days))
+		days = slice(VALID_WEEKDAYS, 0);
+
+	let cron_line = '';
+	let cron_txt = readfile(CRON_FILE) ?? '';
+	for (let line in split(cron_txt, '\n')) {
+		if (index(line, 'quickactions-ram-release') >= 0) {
+			cron_line = trim(line);
+			break;
+		}
+	}
+
+	return {
+		enabled: (enabled == '1') ? 1 : 0,
+		time: time_val,
+		days: days,
+		mode: mode,
+		compact: (compact == '1') ? 1 : 0,
+		min_avail_pct: min_avail,
+		cron_active: length(cron_line) ? 1 : 0,
+		cron_line: cron_line
+	};
+}
+
+const syscontrol_methods = {
+	status: {
+		call: function() {
+			let log_raw = readfile(RAM_RELEASE_LOG) ?? '';
+			return {
+				memory: read_mem_stats(),
+				schedule: read_syscontrol_schedule(),
+				log: tail_lines(log_raw, 200)
+			};
+		}
+	},
+
+	release_ram: {
+		args: { mode: '3', compact: '1', swap: '0' },
+		call: function(req) {
+			let mode = as_str(req.args?.mode, '3');
+			if (mode != '1' && mode != '2' && mode != '3')
+				mode = '3';
+			let compact = (as_str(req.args?.compact, '1') == '0') ? '0' : '1';
+			let do_swap = (as_str(req.args?.swap, '0') == '1') ? '1' : '0';
+
+			let before = read_mem_stats();
+			let cmd = sprintf('/usr/bin/quickactions-ram-release release %s compact=%s swap=%s 2>/dev/null',
+				shquote(mode), shquote(compact), shquote(do_swap));
+			exec_out(cmd);
+			let after = read_mem_stats();
+			let log_raw = readfile(RAM_RELEASE_LOG) ?? '';
+
+			return {
+				ok: true,
+				before: before,
+				after: after,
+				freed_avail_kb: after.avail_kb - before.avail_kb,
+				freed_cache_kb: before.buff_cache_kb - after.buff_cache_kb,
+				log: tail_lines(log_raw, 200)
+			};
+		}
+	},
+
+	save_schedule: {
+		args: {
+			enabled: '0',
+			time: '03:00',
+			days: 'days',
+			mode: '3',
+			compact: '1',
+			min_avail_pct: '0'
+		},
+		call: function(req) {
+			let enabled = (as_str(req.args?.enabled, '0') == '1') ? '1' : '0';
+			let time_val = trim(as_str(req.args?.time, '03:00'));
+			if (!match(time_val, /^([01][0-9]|2[0-3]):[0-5][0-9]$/))
+				return { ok: false, error: 'Invalid time format (expected HH:MM)' };
+
+			let days = parse_days_input(req.args?.days);
+			if (enabled == '1' && !length(days))
+				return { ok: false, error: 'Please select at least one day of the week' };
+			if (!length(days))
+				days = slice(VALID_WEEKDAYS, 0);
+
+			let mode = as_str(req.args?.mode, '3');
+			if (mode != '1' && mode != '2' && mode != '3')
+				mode = '3';
+			let compact = (as_str(req.args?.compact, '1') == '0') ? '0' : '1';
+			let min_avail = as_int(req.args?.min_avail_pct, 0);
+			if (min_avail < 0 || min_avail > 90)
+				min_avail = 0;
+
+			let ctx = cursor();
+			ctx.load('quickactions');
+			ctx.set('quickactions', 'syscontrol', 'syscontrol');
+			ctx.set('quickactions', 'syscontrol', 'enabled', enabled);
+			ctx.set('quickactions', 'syscontrol', 'time', time_val);
+			ctx.set('quickactions', 'syscontrol', 'days', days);
+			ctx.set('quickactions', 'syscontrol', 'mode', mode);
+			ctx.set('quickactions', 'syscontrol', 'compact', compact);
+			ctx.set('quickactions', 'syscontrol', 'min_avail_pct', '' + min_avail);
+			ctx.commit('quickactions');
+
+			system(['/usr/bin/quickactions-ram-release', 'sync-cron']);
+
+			let log_raw = readfile(RAM_RELEASE_LOG) ?? '';
+			return {
+				ok: true,
+				schedule: read_syscontrol_schedule(),
+				log: tail_lines(log_raw, 200)
+			};
+		}
+	},
+
+	clear_log: {
+		call: function() {
+			if (stat(RAM_RELEASE_LOG))
+				writefile(RAM_RELEASE_LOG, '');
+			return { ok: true, log: '' };
+		}
+	},
+
+	reboot: {
+		args: { force: '0' },
+		call: function(req) {
+			let is_force = (as_str(req.args?.force, '0') == '1');
+			if (is_force)
+				system('(sync; sleep 1; /sbin/reboot -f) </dev/null >/dev/null 2>&1 &');
+			else
+				system('(sync; sleep 1; /sbin/reboot) </dev/null >/dev/null 2>&1 &');
+			return { ok: true, force: is_force ? 1 : 0 };
+		}
+	},
+
+	poweroff: {
+		call: function() {
+			system('(sync; sleep 1; /sbin/poweroff) </dev/null >/dev/null 2>&1 &');
+			return { ok: true };
+		}
+	}
+};
+
 return {
 	'luci.quickactions-taskplan': taskplan_methods,
 	'luci.quickactions-failover': failover_methods,
 	'luci.quickactions-scripts': scripts_methods,
 	'luci.quickactions-vlan': vlan_methods,
-	'luci.quickactions-advedit': advedit_methods
+	'luci.quickactions-advedit': advedit_methods,
+	'luci.quickactions-syscontrol': syscontrol_methods
 };

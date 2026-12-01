@@ -1,5 +1,19 @@
 package quickactions
 
+config syscontrol 'syscontrol'
+	option enabled '0'
+	option time '03:00'
+	option mode '3'
+	option compact '1'
+	option min_avail_pct '0'
+	list days 'mon'
+	list days 'tue'
+	list days 'wed'
+	list days 'thu'
+	list days 'fri'
+	list days 'sat'
+	list days 'sun'
+
 config failover 'failover'
 	option enabled '0'
 	option primary 'wan'

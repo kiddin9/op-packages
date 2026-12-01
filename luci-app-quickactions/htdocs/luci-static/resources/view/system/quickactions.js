@@ -206,6 +206,20 @@ function ensureScopedStyles() {
 		'.qa-root .qa-code-editor:focus {',
 		'  outline: none; border-color: var(--qa-accent); box-shadow: 0 0 0 2px rgba(30, 144, 255, 0.18);',
 		'}',
+		'.qa-root .qa-stat-grid {',
+		'  display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; margin: 12px 0;',
+		'}',
+		'.qa-root .qa-stat-box {',
+		'  background: var(--qa-surface); border: 1px solid var(--qa-border); border-radius: 7px; padding: 10px 12px;',
+		'}',
+		'.qa-root .qa-stat-label { font-size: 0.83em; color: var(--qa-muted); margin-bottom: 4px; }',
+		'.qa-root .qa-stat-val { font-size: 1.15em; font-weight: 700; line-height: 1.25; }',
+		'.qa-root .qa-stat-sub { font-size: 0.78em; color: var(--qa-muted); margin-top: 2px; }',
+		'.qa-root .qa-meter {',
+		'  height: 12px; width: 100%; border-radius: 999px; overflow: hidden; display: flex;',
+		'  background: rgba(127, 127, 127, 0.15); border: 1px solid var(--qa-border);',
+		'}',
+		'.qa-root .qa-meter-seg { height: 100%; transition: width .3s ease; }',
 		'.qa-root .qa-banner {',
 		'  background: var(--qa-surface-alt); border: 1px solid var(--qa-border-accent);',
 		'  border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; font-size: 0.92em; line-height: 1.5;',
@@ -364,7 +378,7 @@ var SetupWizardModule = baseclass.extend({
 		this.initialValues = Object.assign({}, sys);
 		this.originalLanIp = sys.lan_ipaddr;
 
-		var m = new form.Map('wizard', '', _('Quickly configure common network, wireless, and system settings.'));
+		var m = new form.Map('wizard', _('Setup Wizard'), _('Quickly configure common network, wireless, and system settings.'));
 		var s = m.section(form.NamedSection, 'default', 'wizard');
 		s.anonymous = true;
 		s.addremove = false;
@@ -670,7 +684,7 @@ var SetupWizardModule = baseclass.extend({
 					E('p', {}, [_('LAN IP has been changed to'), ' ', E('strong', {}, newIp), '.']),
 					E('p', {}, [_('Applying changes without rollback. Redirecting to the new address in'), ' ', countSpan, ' ', _('seconds...')]),
 					E('p', { 'class': 'alert-message notice', 'style': 'margin-top: 1em;' },
-						_('Tip: After changing the LAN subnet, if the new page does not load automatically, reconnect the Ethernet cable or Wi-Fi to obtain an IP address in the new subnet.')),
+						_('提示：更改网段后，若未能自动加载新页面，请尝试重新插拔网线或断开重连 Wi-Fi，以获取新网段的 IP 地址。')),
 					E('div', { 'class': 'spinning', 'style': 'margin: 1.5em auto;' }),
 					E('div', { 'class': 'right' }, [
 						E('button', {
@@ -1150,7 +1164,7 @@ var GuestWifiModule = (function() {
 			if (!radios.length) radios = ['radio0', 'radio1', 'radio2'];
 
 			var m = new form.Map('guestwifi', _('Guest Wi-Fi'),
-				_('Easily create and manage isolated guest Wi-Fi networks, each with its own access point, DHCP pool, and firewall rules.'));
+				_('A user interface for easily creating and management isolated Wi-Fi networks for guests, each with its own access point, DHCP, and firewall rules.'));
 			self.map = m;
 
 			m.handleSave = function() { return self.applyAll(m); };
@@ -1437,7 +1451,7 @@ var GuestWifiModule = (function() {
 			o.modalonly = true;
 
 			o = s.option(widgets.ZoneSelect, 'fw_forward_dest', _('Forwarding destination zone'),
-				_('Firewall zone to which guest traffic is forwarded (usually "wan"). Select an existing zone or enter a custom zone name.'));
+				_('Firewall zone guest traffic is forwarded to (usually "wan"). Pick an existing zone from the list or fill out the <em>-- custom --</em> field to enter one manually.'));
 			o.rmempty = false;
 			o.default = DEFAULTS.fwForwardDest;
 			o.modalonly = true;
@@ -1450,7 +1464,7 @@ var GuestWifiModule = (function() {
 			o.value('REJECT', _('reject')); o.value('ACCEPT', _('accept')); o.value('DROP', _('drop'));
 			o.default = DEFAULTS.fwOutput; o.rmempty = false; o.modalonly = true;
 
-			o = s.option(form.ListValue, 'fw_forward', _('Forward'), _('Intra-zone traffic forwarding within this guest zone. Keep this set to REJECT or DROP to block forwarding between interfaces in this zone.'));
+			o = s.option(form.ListValue, 'fw_forward', _('Forward'), _('Traffic passing between guests and other networks/zones (e.g. LAN). Keep this REJECT or DROP to isolate guests from your LAN. ACCEPT would allow guests to reach other networks.'));
 			o.value('REJECT', _('reject')); o.value('ACCEPT', _('accept')); o.value('DROP', _('drop'));
 			o.default = DEFAULTS.fwForward; o.rmempty = false; o.modalonly = true;
 
@@ -1635,6 +1649,10 @@ return view.extend({
 		if (this._tpLogTimeout)         { clearTimeout(this._tpLogTimeout);         this._tpLogTimeout = null; }
 		if (this._tpLogInterval)        { clearInterval(this._tpLogInterval);        this._tpLogInterval = null; }
 		if (this._failoverTimer)        { clearInterval(this._failoverTimer);        this._failoverTimer = null; }
+		if (this._syscontrolTimer)      { clearInterval(this._syscontrolTimer);      this._syscontrolTimer = null; }
+		if (this._rebootWaitTimeout)    { clearTimeout(this._rebootWaitTimeout);    this._rebootWaitTimeout = null; }
+		if (this._rebootPollInterval)   { clearInterval(this._rebootPollInterval);   this._rebootPollInterval = null; }
+		if (this._rebootLongTimeout)    { clearTimeout(this._rebootLongTimeout);    this._rebootLongTimeout = null; }
 	},
 
 	pollTick: function() {
@@ -1870,7 +1888,7 @@ return view.extend({
 
 		if (secs.length === 0) {
 			essGrid.appendChild(E('p', { 'style': 'grid-column:1/-1;color:var(--qa-muted);margin:0;' },
-				_('No essential buttons configured. Expand "Customize Panel Buttons" below to add buttons.')));
+				_('No essential buttons configured. Expand Panel Settings below to add buttons.')));
 		} else {
 			secs.forEach(function(s, idx) {
 				var cmd = s.command || '';
@@ -2114,7 +2132,7 @@ return view.extend({
 	renderShortcutsForm: function() {
 		var m = new form.Map('wizard');
 		var ss = m.section(form.GridSection, 'shortcuts', _('Shortcuts'),
-			_('For example, set the shortcut "g" for https://google.com, then enter "g/" in any browser on this LAN to jump directly to google.com.'));
+			_('比如设置google.com的快捷方式为字母g,则在此路由器网络的任何浏览器中输入g/即可访问google.com'));
 		ss.addremove = true;
 		ss.anonymous = true;
 		ss.sortable = true;
@@ -2279,7 +2297,7 @@ return view.extend({
 						E('th', {}, _('SSID')),
 						E('th', {}, _('Security')),
 						E('th', {}, _('Password')),
-						E('th', {}, _('Attached network')),
+						E('th', {}, _('Network')),
 						E('th', { 'style': 'text-align:right;' }, '')
 					])
 				]);
@@ -2369,7 +2387,7 @@ return view.extend({
 
 			var table = E('table', { 'class': 'qa-table' }, [
 				E('tr', {}, [
-					E('th', {}, _('Start priority')),
+					E('th', {}, _('Order')),
 					E('th', {}, _('Service Name')),
 					E('th', {}, _('Enabled')),
 					E('th', {}, _('Status')),
@@ -2476,7 +2494,7 @@ return view.extend({
 			return self.runCommand(cmd, title, logConsole);
 		}
 
-		setTimeout(function() { loadLog(activeCmd, _('Last 100 log lines')); }, 0);
+		setTimeout(function() { loadLog(activeCmd, _('Last 50 log lines')); }, 0);
 
 		return E('div', {}, [
 			E('div', { 'class': 'qa-card' }, [
@@ -2492,7 +2510,7 @@ return view.extend({
 							uci.save().then(function() {
 								return ui.changes.apply(false);
 							}).then(function() {
-								notifyToast(_('Done'), _('Log level set to %s — reloading service...').format(v), 'info', 4000);
+								notifyToast(_('Done'), _('Log level set to %s — reloading...').format(v), 'info', 4000);
 							});
 						}
 					}, _('Apply')),
@@ -2510,7 +2528,7 @@ return view.extend({
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;' }, [
 					E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('Log Viewer')),
 					E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;' }, [
-						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | tail -n 100', _('Last 100 log lines')); } }, _('Last 100 lines')),
+						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | tail -n 100', _('Last 50 log lines')); } }, _('Last 50 lines')),
 						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | grep -iE "err|warn|fail|crit" | tail -n 80', _('Errors')); } }, _('Errors only')),
 						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | grep -i cron | tail -n 60', _('Recent cron log')); } }, _('Show Recent Cron Log')),
 						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('dmesg | tail -n 100', _('Kernel messages')); } }, _('Kernel (dmesg)')),
@@ -2764,7 +2782,7 @@ return view.extend({
 			E('div', { 'style': 'margin-top:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;' }, [
 				E('span', { 'style': 'font-size:0.9em;color:var(--qa-muted);' }, _('Resource mode:')),
 				tierWrap,
-				E('span', { 'style': 'font-size:0.85em;color:var(--qa-muted);' }, _('Resolved:') + ' ' + (currentTier === 'low' ? _('Low') : _('High')))
+				E('span', { 'style': 'font-size:0.85em;color:var(--qa-muted);' }, _('Resolved:') + ' ' + String(currentTier || 'high').toUpperCase())
 			])
 		]);
 
@@ -2795,9 +2813,9 @@ return view.extend({
 			card(_('VLANs') + ' (' + vlanRows.length + ')',
 				table([_('Device'), _('VLAN ID'), _('Ports'), _('Section')], vlanRows.length ? vlanRows : [[E('em', {}, _('(no bridge-vlan entries yet)')), '', '', '']])),
 			card(_('Interfaces') + ' (' + ifaceRows.length + ')',
-				table([_('Name'), _('Device'), _('Protocol'), _('IP address'), _('Netmask')], ifaceRows)),
+				table([_('Name'), _('Device'), _('Proto'), _('IP address'), _('Netmask')], ifaceRows)),
 			card(_('DHCP pools') + ' (' + dhcpRows.length + ')',
-				table([_('Section'), _('Interface'), _('Start offset'), _('Limit')], dhcpRows)),
+				table([_('Section'), _('Interface'), _('Start'), _('Limit')], dhcpRows)),
 			card(_('Firewall zones') + ' (' + zoneRows.length + ')',
 				table([_('Name'), _('Networks'), _('Input'), _('Output'), _('Forward')], zoneRows)),
 			card(_('Wireless') + ' (' + wifiRows.length + ')',
@@ -2966,9 +2984,9 @@ return view.extend({
 		if (!zoneDestOpts.length) zoneDestOpts.push(['wan', 'wan']);
 		var zoneFieldsWrap = E('div', {}, [
 			field(_('Zone name'), txtInput(state.zoneName, 'guest_zone', function(v) { state.zoneName = v; })),
-			field(_('Input'), selectEl([['REJECT', _('reject')], ['ACCEPT', _('accept')], ['DROP', _('drop')]], state.zoneInput, function(v) { state.zoneInput = v; })),
-			field(_('Output'), selectEl([['ACCEPT', _('accept')], ['REJECT', _('reject')], ['DROP', _('drop')]], state.zoneOutput, function(v) { state.zoneOutput = v; })),
-			field(_('Forward'), selectEl([['REJECT', _('reject')], ['ACCEPT', _('accept')], ['DROP', _('drop')]], state.zoneForward, function(v) { state.zoneForward = v; })),
+			field(_('Input'), selectEl([['REJECT', 'REJECT'], ['ACCEPT', 'ACCEPT'], ['DROP', 'DROP']], state.zoneInput, function(v) { state.zoneInput = v; })),
+			field(_('Output'), selectEl([['ACCEPT', 'ACCEPT'], ['REJECT', 'REJECT'], ['DROP', 'DROP']], state.zoneOutput, function(v) { state.zoneOutput = v; })),
+			field(_('Forward'), selectEl([['REJECT', 'REJECT'], ['ACCEPT', 'ACCEPT'], ['DROP', 'DROP']], state.zoneForward, function(v) { state.zoneForward = v; })),
 			field(_('Forward to zone'), selectEl([['', _('— none —')]].concat(zoneDestOpts), state.zoneForwardTo, function(v) { state.zoneForwardTo = v; }))
 		]);
 
@@ -3234,11 +3252,11 @@ return view.extend({
 		return E('div', {}, [
 			E('div', { 'class': 'qa-card' }, [
 				E('h4', { 'style': 'margin:0 0 10px 0;' }, _('Bridge-VLANs') + ' (' + vlanRows.length + ')'),
-				table([_('Device'), _('VLAN ID'), _('Ports'), _('Section')], vlanRows, editVlan)
+				table([_('Device'), _('VLAN'), _('Ports'), _('Section')], vlanRows, editVlan)
 			]),
 			E('div', { 'class': 'qa-card' }, [
 				E('h4', { 'style': 'margin:0 0 10px 0;' }, _('Interfaces') + ' (' + ifRows.length + ')'),
-				table([_('Name'), _('Device'), _('Protocol'), _('IP address'), _('Netmask')], ifRows, editIface)
+				table([_('Name'), _('Device'), _('Proto'), _('IP'), _('Netmask')], ifRows, editIface)
 			]),
 			E('div', { 'class': 'qa-page-actions' }, [
 				E('button', {
@@ -3451,7 +3469,7 @@ return view.extend({
 				E('th', {}, _('SSID')),
 				E('th', {}, _('Radio')),
 				E('th', {}, _('Mode')),
-				E('th', {}, _('Attached network')),
+				E('th', {}, _('Network')),
 				E('th', { 'style': 'text-align:right;' }, '')
 			])
 		]);
@@ -3536,7 +3554,7 @@ return view.extend({
 				var items = (r && r.generated) || [];
 				if (!items.length) {
 					dom.content(genOut, E('p', { 'style': 'color:var(--qa-muted);' },
-						_('No generated scripts yet. Generate CLI from the Wizard or Import subtab.')));
+						_('No generated scripts yet. Use Generate CLI in the Wizard.')));
 					return;
 				}
 				var t = E('table', { 'class': 'qa-table' }, [
@@ -3959,22 +3977,22 @@ return view.extend({
 	// ------------------------------------------------------------------------
 	addTaskPlanTypes: function(opt) {
 		[
-			['1',  _('Reboot System')],
-			['2',  _('Power Off')],
-			['3',  _('Restart Network')],
-			['4',  _('Restart Samba')],
-			['5',  _('Restart WAN')],
-			['16', _('Restart LAN')],
-			['6',  _('Stop WAN')],
-			['7',  _('Drop Memory Caches')],
-			['8',  _('Clean Temp Caches & Reboot')],
-			['9',  _('Reconnect WAN if Offline')],
-			['10', _('Reboot if Offline')],
-			['11', _('Check & Restart MWAN3')],
-			['13', _('Enable Wi-Fi')],
-			['14', _('Disable Wi-Fi')],
-			['12', _('Custom Script 1')],
-			['15', _('Custom Script 2')]
+			['1',  _('Scheduled Reboot')],
+			['2',  _('Scheduled Poweroff')],
+			['3',  _('Scheduled ReNetwork')],
+			['4',  _('Scheduled RestartSamba')],
+			['5',  _('Scheduled Restartwan')],
+			['16', _('Scheduled Restartlan')],
+			['6',  _('Scheduled Closewan')],
+			['7',  _('Scheduled Clearmem')],
+			['8',  _('Scheduled Sysfree')],
+			['9',  _('Scheduled DisReconn')],
+			['10', _('Scheduled DisRereboot')],
+			['11', _('Scheduled Restartmwan3')],
+			['13', _('Scheduled Wifiup')],
+			['14', _('Scheduled Wifidown')],
+			['12', _('Scheduled Customscript')],
+			['15', _('Scheduled Customscript2')]
 		].forEach(function(item) { opt.value(item[0], item[1]); });
 	},
 
@@ -3990,13 +4008,13 @@ return view.extend({
 			ss.sortable = true;
 			ss.option(form.Value, 'remarks', _('Remarks'));
 			var enable = ss.option(form.Flag, 'enable', _('Enable')); enable.rmempty = false; enable.default = '1';
-			var stype = ss.option(form.ListValue, 'stype', _('Task Type'));
+			var stype = ss.option(form.ListValue, 'stype', _('Scheduled Type'));
 			self.addTaskPlanTypes(stype);
 			stype.default = '1';
-			var month = ss.option(form.Value, 'month', _('Month (1–12)')); month.rmempty = false; month.default = '*';
-			var week = ss.option(form.Value, 'week', _('Weekday (0–6)')); week.rmempty = false; week.default = '*';
-			var hour = ss.option(form.Value, 'hour', _('Hour (0–23)')); hour.rmempty = false; hour.default = '0';
-			var minute = ss.option(form.Value, 'minute', _('Minute (0–59)')); minute.rmempty = false; minute.default = '0';
+			var month = ss.option(form.Value, 'month', _('Month(0~11)')); month.rmempty = false; month.default = '*';
+			var week = ss.option(form.Value, 'week', _('Week Day(0~6)')); week.rmempty = false; week.default = '*';
+			var hour = ss.option(form.Value, 'hour', _('Hour(0~23)')); hour.rmempty = false; hour.default = '0';
+			var minute = ss.option(form.Value, 'minute', _('Minute(0~59)')); minute.rmempty = false; minute.default = '0';
 
 			var ls = m.section(form.TableSection, 'ltime', _('Startup Tasks'));
 			ls.addremove = true; ls.anonymous = true; ls.sortable = true;
@@ -4005,13 +4023,13 @@ return view.extend({
 			var lstype = ls.option(form.ListValue, 'stype', _('Startup Type'));
 			self.addTaskPlanTypes(lstype);
 			lstype.default = '7';
-			var delay = ls.option(form.Value, 'delay', _('Startup Delay (seconds)')); delay.datatype = 'uinteger'; delay.default = '10';
+			var delay = ls.option(form.Value, 'delay', _('Delayed Start(seconds)')); delay.datatype = 'uinteger'; delay.default = '10';
 
 			var gs = m.section(form.TypedSection, 'global', _('Custom Task Scripts'));
 			gs.anonymous = true;
-			var e1 = gs.option(form.TextValue, 'customscript', _('Edit Custom Script 1'), _('Shell commands executed for the "Custom Script 1" task type.'));
+			var e1 = gs.option(form.TextValue, 'customscript', _('Edit Custom Script'), _('Shell commands for [Customscript] task type'));
 			e1.rows = 4; e1.rmempty = false;
-			var e2 = gs.option(form.TextValue, 'customscript2', _('Edit Custom Script 2'), _('Shell commands executed for the "Custom Script 2" task type.'));
+			var e2 = gs.option(form.TextValue, 'customscript2', _('Edit Custom Script2'), _('Shell commands for [Customscript2] task type'));
 			e2.rows = 4; e2.rmempty = false;
 
 			return m.render().then(function(formNode) {
@@ -4210,7 +4228,7 @@ return view.extend({
 							'class': 'btn cbi-button cbi-button-negative',
 							'style': 'padding:2px 10px;font-size:0.82em;',
 							'click': function() {
-								if (!confirm(_('Delete this cron entry?\n\n%s').format(line))) return;
+								if (!confirm(_('Delete') + '?\n\n' + line)) return;
 								var next = lines.filter(function(_, i) { return i !== idx; });
 								fs.write('/etc/crontabs/root', next.length ? (next.join('\n') + '\n') : '').then(function() {
 									return fs.exec('/etc/init.d/cron', ['reload']);
@@ -4437,10 +4455,6 @@ return view.extend({
 		function catIcon(c) {
 			return ({ 'failover': '🔁', 'network': '🌐', 'system': '⚙️', 'iot': '📡', 'custom': '📜' })[c] || '📜';
 		}
-		function catLabel(c) {
-			var map = { 'failover': _('Failover'), 'network': _('Network'), 'system': _('System'), 'iot': _('IoT'), 'custom': _('Custom') };
-			return map[c] || c;
-		}
 
 		var tableWrap = E('div', { 'style': 'overflow-x:auto;' });
 		var runOut = E('pre', { 'class': 'qa-console', 'style': 'display:none;' });
@@ -4533,7 +4547,7 @@ return view.extend({
 							E('br'),
 							E('code', { 'style': 'font-size:0.8em;color:var(--qa-muted);' }, s.path || '')
 						]),
-						E('td', {}, catLabel(s.category || 'custom')),
+						E('td', {}, s.category || 'custom'),
 						E('td', { 'style': 'text-align:right;color:var(--qa-muted);' }, (s.size || 0) + ' B'),
 						E('td', { 'style': 'text-align:right;white-space:nowrap;' }, [
 							E('button', {
@@ -4555,7 +4569,7 @@ return view.extend({
 										]);
 									});
 								}
-							}, _('Details')),
+							}, _('Info')),
 							E('button', { 'class': 'btn cbi-button', 'style': 'padding:2px 10px;font-size:0.85em;margin-right:4px;', 'click': function() { openEditor(sid); } }, _('Edit')),
 							E('button', {
 								'class': 'btn cbi-button cbi-button-action',
@@ -4700,7 +4714,7 @@ return view.extend({
 								f.src = 'about:blank';
 								setTimeout(function() { f.src = baseSrc + '?_t=' + Date.now(); }, 250);
 							}
-							notifyToast(_('Reconnected'), _('Terminal service restarted. If blank, click Force Reconnect again.'), 'info', 4000);
+							notifyToast(_('Reconnected'), _('Terminal service restarted. If blank, click Reconnect again.'), 'info', 4000);
 						});
 					}
 				}, _('↻ Force Reconnect')),
@@ -4815,7 +4829,7 @@ return view.extend({
 							if (!confirm(_('Run this command?\n\n%s').format(cmd))) return;
 							cmdOut.style.display = 'block';
 							cmdOut.textContent = _('Command executing...');
-							self.runCommand(cmd, _('Run Command'), cmdOut);
+							self.runCommand(cmd, _('Command'), cmdOut);
 						}
 					}, _('Run Command')),
 					E('button', {
@@ -4828,7 +4842,7 @@ return view.extend({
 			E('h3', { 'style': 'margin:18px 0 10px 0;' }, _('OpenWrt Command Reference')),
 			docBox(_('System Information'), 'uname -a\ncat /etc/openwrt_release\nfree -h\ndf -h\nuptime'),
 			docBox(_('Network Diagnostics'), 'ip addr show\nip route show\nping -c 4 223.5.5.5\nnslookup openwrt.org'),
-			docBox(_('Wi-Fi Management'), '/sbin/wifi status\n/sbin/wifi reload\niwinfo'),
+			docBox(_('WiFi Management'), '/sbin/wifi status\n/sbin/wifi reload\niwinfo'),
 			docBox(_('Firewall / Routing'), 'nft list ruleset\nfw4 reload\nuci show firewall'),
 			docBox(_('Package Management'), 'apk update && apk list -I\nopkg update && opkg list-installed'),
 			docBox(_('UCI Configuration'), 'uci changes\nuci show network\nuci commit')
@@ -4907,7 +4921,7 @@ return view.extend({
 			_('Manage custom quick action buttons and navigation links. Use Order field to control sequence (lower = first).'));
 		var o;
 
-		var s2 = m.section(form.GridSection, 'essential', _('Essential Buttons'), _('Lower Order values appear first.'));
+		var s2 = m.section(form.GridSection, 'essential', _('Essential Buttons'), _('Reorder field controls display order.'));
 		s2.anonymous = true; s2.addremove = true;
 		o = s2.option(form.Value, 'order', _('Order')); o.datatype = 'integer'; o.placeholder = '10';
 		s2.option(form.Value, 'label', _('Button Label'));
@@ -4948,7 +4962,7 @@ return view.extend({
 		return L.resolveDefault(rpcList(), {}).then(function(res) {
 			var files = (res && Array.isArray(res.files)) ? res.files : [];
 			var warningBanner = E('div', { 'class': 'qa-danger-banner' },
-				'⚠️ ' + _('Direct raw configuration editor. Do not modify these files unless you know what you are doing — invalid syntax or settings may break network connectivity or prevent the router from booting.'));
+				'⚠️ ' + _('Configuration documents are directly edited unless you know what you are doing, please do not easily modify these configuration documents. Incorrect configuration may result in errors such as inability to power on'));
 
 			if (!files.length) {
 				return E('div', {}, [
@@ -5074,7 +5088,7 @@ return view.extend({
 				if (!fileById[normId]) normId = files[0].id;
 				if (!forceDiscard && isDirty && normId !== currentId) {
 					var prevFile = fileById[currentId];
-					if (!confirm(_('Discard unsaved changes in %s?').format(prevFile ? _(prevFile.label) : currentId)))
+					if (!confirm(_('Discard unsaved changes in %s?').format(prevFile ? prevFile.label : currentId)))
 						return Promise.resolve();
 				}
 
@@ -5226,7 +5240,7 @@ return view.extend({
 					descText,
 					editor,
 					E('p', { 'style': 'margin:8px 0 0 0;font-size:0.86em;color:var(--qa-muted);' },
-						_('Lines starting with "#" or ";" are treated as comments. Remove the leading comment symbol to enable an option.')),
+						_('The starting number symbol (#) or each line of the semicolon (;) is considered a comment; Remove (;) and enable the specified option.')),
 					E('div', { 'class': 'qa-page-actions' }, [
 						reloadBtn,
 						restoreBtn,
@@ -5244,7 +5258,576 @@ return view.extend({
 	},
 
 	// ------------------------------------------------------------------------
-	// Reusable Segmented Pill Hub Helper & 6-Tab Main View Router
+	// System Control Tab (Integrated & Hardened luci-app-syscontrol)
+	// ------------------------------------------------------------------------
+	renderSysControl: function(focusSection) {
+		var self = this;
+		var rpcStatus       = rpc.declare({ object: 'luci.quickactions-syscontrol', method: 'status', expect: { '': {} } });
+		var rpcRelease      = rpc.declare({ object: 'luci.quickactions-syscontrol', method: 'release_ram', params: ['mode', 'compact', 'swap'], expect: { '': {} } });
+		var rpcSaveSchedule = rpc.declare({ object: 'luci.quickactions-syscontrol', method: 'save_schedule', params: ['enabled', 'time', 'days', 'mode', 'compact', 'min_avail_pct'], expect: { '': {} } });
+		var rpcClearLog     = rpc.declare({ object: 'luci.quickactions-syscontrol', method: 'clear_log', expect: { '': {} } });
+		var rpcReboot       = rpc.declare({ object: 'luci.quickactions-syscontrol', method: 'reboot', params: ['force'], expect: { '': {} } });
+		var rpcPoweroff     = rpc.declare({ object: 'luci.quickactions-syscontrol', method: 'poweroff', expect: { '': {} } });
+
+		var DAY_DEFS = [
+			{ id: 'mon', label: _('Monday') },
+			{ id: 'tue', label: _('Tuesday') },
+			{ id: 'wed', label: _('Wednesday') },
+			{ id: 'thu', label: _('Thursday') },
+			{ id: 'fri', label: _('Friday') },
+			{ id: 'sat', label: _('Saturday') },
+			{ id: 'sun', label: _('Sunday') }
+		];
+
+		function fmtMB(kb) {
+			var mb = (Number(kb) || 0) / 1024;
+			return (mb >= 100 ? mb.toFixed(0) : mb.toFixed(1)) + ' MB';
+		}
+
+		function fmtSignedMB(kb) {
+			var mb = (Number(kb) || 0) / 1024;
+			var sign = mb >= 0 ? '+' : '';
+			return sign + mb.toFixed(1) + ' MB';
+		}
+
+		function pctOf(part, total) {
+			var t = Number(total) || 0;
+			if (t <= 0) return 0;
+			return Math.min(100, Math.max(0, Math.round((Number(part) || 0) * 100 / t)));
+		}
+
+		return Promise.all([
+			L.resolveDefault(rpcStatus(), {}),
+			L.resolveDefault(uci.changes(), {})
+		]).then(function(initRes) {
+			var initData = initRes[0] || {};
+			var uciChanges = initRes[1] || {};
+			var mem = initData.memory || {};
+			var sched = initData.schedule || {};
+
+			// ---- 1. Live RAM Status & One-Click Release Card ----
+			var usedSeg  = E('div', { 'class': 'qa-meter-seg', 'style': 'width:0%;background:#3b82f6;' });
+			var cacheSeg = E('div', { 'class': 'qa-meter-seg', 'style': 'width:0%;background:rgba(59,130,246,0.38);' });
+			var ramMeter = E('div', { 'class': 'qa-meter', 'title': _('Used RAM / Cached & Buffered RAM / Free RAM') }, [usedSeg, cacheSeg]);
+			var statGrid = E('div', { 'class': 'qa-stat-grid' });
+			var releaseBanner = E('div', { 'class': 'qa-banner', 'style': 'display:none;margin:12px 0 0 0;' });
+
+			var relModeSel = E('select', { 'class': 'cbi-input-select', 'style': 'max-width:290px;' }, [
+				E('option', { 'value': '3', 'selected': true }, _('PageCache + Dentries & Inodes (Recommended)')),
+				E('option', { 'value': '1' }, _('PageCache Only (Light)')),
+				E('option', { 'value': '2' }, _('Dentries & Inodes Only'))
+			]);
+			var relCompactCb = E('input', { 'type': 'checkbox', 'checked': true });
+			var relSwapCb = E('input', { 'type': 'checkbox' });
+			var relSwapWrap = E('label', {
+				'style': (mem.has_disk_swap ? 'display:inline-flex;' : 'display:none;') + 'align-items:center;gap:6px;font-size:0.88em;cursor:pointer;user-select:none;'
+			}, [relSwapCb, _('Cycle non-ZRam Swap (safe check)')]);
+
+			var releaseBtn = E('button', {
+				'class': 'btn cbi-button cbi-button-action important'
+			}, '⚡ ' + _('Release RAM'));
+
+			function renderMemoryWidgets(m) {
+				if (!m) return;
+				var total = Number(m.total_kb) || 0;
+				var used  = Number(m.used_kb) || 0;
+				var cache = Number(m.buff_cache_kb) || 0;
+				var avail = Number(m.avail_kb) || 0;
+				var free  = Number(m.free_kb) || 0;
+				var swTot = Number(m.swap_total_kb) || 0;
+				var swUsd = Number(m.swap_used_kb) || 0;
+
+				var usedPct  = pctOf(used, total);
+				var cachePct = Math.min(100 - usedPct, pctOf(cache, total));
+				var availPct = pctOf(avail, total);
+
+				usedSeg.style.width = usedPct + '%';
+				usedSeg.style.background = (usedPct >= 85) ? '#ef4444' : ((usedPct >= 70) ? '#f59e0b' : '#3b82f6');
+				cacheSeg.style.width = cachePct + '%';
+				relSwapWrap.style.display = m.has_disk_swap ? 'inline-flex' : 'none';
+
+				var boxes = [
+					E('div', { 'class': 'qa-stat-box' }, [
+						E('div', { 'class': 'qa-stat-label' }, _('Total RAM')),
+						E('div', { 'class': 'qa-stat-val' }, fmtMB(total)),
+						E('div', { 'class': 'qa-stat-sub' }, _('Physical memory'))
+					]),
+					E('div', { 'class': 'qa-stat-box' }, [
+						E('div', { 'class': 'qa-stat-label' }, _('Used RAM')),
+						E('div', { 'class': 'qa-stat-val' }, fmtMB(used) + ' (' + usedPct + '%)'),
+						E('div', { 'class': 'qa-stat-sub' }, _('Active processes & kernel'))
+					]),
+					E('div', { 'class': 'qa-stat-box' }, [
+						E('div', { 'class': 'qa-stat-label' }, _('Cached RAM')),
+						E('div', { 'class': 'qa-stat-val' }, fmtMB(cache) + ' (' + pctOf(cache, total) + '%)'),
+						E('div', { 'class': 'qa-stat-sub' }, _('Reclaimable buffers & cache'))
+					]),
+					E('div', { 'class': 'qa-stat-box' }, [
+						E('div', { 'class': 'qa-stat-label' }, _('Available RAM')),
+						E('div', { 'class': 'qa-stat-val' }, fmtMB(avail) + ' (' + availPct + '%)'),
+						E('div', { 'class': 'qa-stat-sub' }, _('Free RAM') + ': ' + fmtMB(free))
+					])
+				];
+
+				if (swTot > 0) {
+					boxes.push(E('div', { 'class': 'qa-stat-box' }, [
+						E('div', { 'class': 'qa-stat-label' }, m.has_zram ? _('ZRam / Swap') : _('Swap')),
+						E('div', { 'class': 'qa-stat-val' }, fmtMB(swUsd) + ' / ' + fmtMB(swTot)),
+						E('div', { 'class': 'qa-stat-sub' }, pctOf(swUsd, swTot) + '% ' + _('used'))
+					]));
+				}
+
+				dom.content(statGrid, boxes);
+			}
+
+			// ---- 4. Log Viewer Elements (declared early so Release & Schedule can update it) ----
+			var logPre = E('pre', { 'class': 'qa-console', 'style': 'max-height:320px;' },
+				(initData.log && String(initData.log).trim()) ? initData.log : _('No log entries found'));
+
+			function setLogContent(txt) {
+				logPre.textContent = (txt && String(txt).trim()) ? String(txt) : _('No log entries found');
+			}
+
+			releaseBtn.addEventListener('click', function() {
+				if (releaseBtn.disabled) return;
+				releaseBtn.disabled = true;
+				var origLabel = releaseBtn.textContent;
+				releaseBtn.textContent = _('Releasing...');
+
+				L.resolveDefault(rpcRelease(
+					relModeSel.value || '3',
+					relCompactCb.checked ? '1' : '0',
+					(relSwapWrap.style.display !== 'none' && relSwapCb.checked) ? '1' : '0'
+				), {}).then(function(r) {
+					releaseBtn.disabled = false;
+					releaseBtn.textContent = origLabel;
+
+					if (!r || r.ok === false) {
+						notifyToast(_('Failed'), _('Failed to release RAM.'), 'danger');
+						return;
+					}
+					if (r.after) renderMemoryWidgets(r.after);
+					if (r.log != null) setLogContent(r.log);
+
+					var bAvail = r.before ? fmtMB(r.before.avail_kb) : '—';
+					var aAvail = r.after ? fmtMB(r.after.avail_kb) : '—';
+					var dAvail = fmtSignedMB(r.freed_avail_kb || 0);
+					var msg = _('RAM release completed: Available RAM %s → %s (%s)').format(bAvail, aAvail, dAvail);
+					releaseBanner.style.display = 'block';
+					releaseBanner.textContent = '✅ ' + msg;
+					notifyToast(_('Release RAM'), msg, 'info', 4500);
+				}).catch(function(err) {
+					releaseBtn.disabled = false;
+					releaseBtn.textContent = origLabel;
+					notifyToast(_('Error'), (err && err.message) ? err.message : String(err), 'danger');
+				});
+			});
+
+			renderMemoryWidgets(mem);
+
+			var ramCard = E('div', { 'class': 'qa-card' }, [
+				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;' }, [
+					E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('RAM Status')),
+					E('span', { 'style': 'font-size:0.83em;color:var(--qa-muted);' }, _('Auto-refreshes every 5 seconds'))
+				]),
+				ramMeter,
+				statGrid,
+				E('div', { 'style': 'padding-top:12px;margin-top:8px;border-top:1px solid var(--qa-border);display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;' }, [
+					E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:12px;align-items:center;' }, [
+						relModeSel,
+						E('label', { 'style': 'display:inline-flex;align-items:center;gap:6px;font-size:0.88em;cursor:pointer;user-select:none;' }, [
+							relCompactCb,
+							_('Compact memory fragmentation')
+						]),
+						relSwapWrap
+					]),
+					releaseBtn
+				]),
+				releaseBanner
+			]);
+
+			// ---- 2. Power Control Card (Normal Reboot, Force Reboot & System Shutdown) ----
+			var pendingKeys = Object.keys(uciChanges || {}).filter(function(k) {
+				var v = uciChanges[k];
+				return Array.isArray(v) ? v.length > 0 : Object.keys(v || {}).length > 0;
+			});
+			var unsavedWarn = E('div', {
+				'class': 'qa-danger-banner',
+				'style': pendingKeys.length ? 'margin-bottom:12px;' : 'display:none;margin-bottom:12px;'
+			}, '⚠️ ' + _('Warning: There are unsaved changes that will get lost on reboot!'));
+
+			function startReconnectMonitor(statusTextEl) {
+				var elapsed = 0;
+				var tickTimer = window.setInterval(function() {
+					elapsed++;
+					if (statusTextEl)
+						statusTextEl.textContent = _('Waiting for device... (%ds)').format(elapsed);
+				}, 1000);
+
+				// Wait 12s grace period so the router actually goes down before probing HTTP
+				self._rebootWaitTimeout = window.setTimeout(function() {
+					self._rebootPollInterval = window.setInterval(function() {
+						var probeUrl = (window.location.pathname || '/cgi-bin/luci/') + '?_qa_ping=' + Date.now();
+						fetch(probeUrl, { method: 'HEAD', cache: 'no-store' }).then(function(resp) {
+							if (resp && resp.status < 500) {
+								window.clearInterval(tickTimer);
+								self.clearSubTimers();
+								window.location.reload();
+							}
+						}).catch(function() {});
+					}, 3000);
+				}, 12000);
+
+				self._rebootLongTimeout = window.setTimeout(function() {
+					window.clearInterval(tickTimer);
+					ui.showModal(_('Rebooting…'), [
+						E('p', { 'class': 'spinning alert-message warning' },
+							_('Device unreachable! Still waiting for device...')),
+						E('div', { 'class': 'right', 'style': 'margin-top:12px;' }, [
+							E('button', {
+								'class': 'btn cbi-button',
+								'click': function() { window.location.reload(); }
+							}, _('Reload Page'))
+						])
+					]);
+				}, 150000);
+			}
+
+			function openRebootModal(force) {
+				var title = force ? _('Confirm Force Reboot') : _('Confirm Reboot');
+				var btnLabel = force ? _('Force Reboot') : _('Normal Reboot');
+				var desc = force
+					? _('Force reboot syncs filesystems and immediately triggers a kernel restart (reboot -f), bypassing service stop scripts. Use only when normal reboot hangs.')
+					: _('This will gracefully stop running services and restart your device.');
+
+				ui.showModal(title, [
+					E('h4', { 'style': 'color:#dc3545;margin:0 0 8px 0;' }, _('Are you absolutely sure you want to reboot the system?')),
+					E('p', { 'style': 'margin:0 0 14px 0;' }, desc),
+					E('div', { 'class': 'right', 'style': 'display:flex;gap:8px;justify-content:flex-end;' }, [
+						E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+						E('button', {
+							'class': 'btn cbi-button ' + (force ? 'cbi-button-negative important' : 'cbi-button-action important'),
+							'click': function() {
+								ui.hideModal();
+								L.resolveDefault(rpcReboot(force ? '1' : '0'), {}).then(function(r) {
+									if (!r || r.ok === false) {
+										notifyToast(_('Failed'), _('Failed to trigger system reboot.'), 'danger');
+										return;
+									}
+									var waitMsg = E('p', { 'class': 'spinning' }, _('Waiting for device...'));
+									ui.showModal(_('Rebooting…'), [waitMsg]);
+									startReconnectMonitor(waitMsg);
+								});
+							}
+						}, btnLabel)
+					])
+				]);
+			}
+
+			function openShutdownModal() {
+				ui.showModal(_('Confirm Shutdown'), [
+					E('h4', { 'style': 'color:#dc3545;margin:0 0 8px 0;' }, _('Are you absolutely sure you want to shut down the system?')),
+					E('p', { 'style': 'margin:0 0 14px 0;' }, _('This will power off your device. You will need physical access or Wake-on-LAN / smart plug power cycling to turn it back on.')),
+					E('div', { 'class': 'right', 'style': 'display:flex;gap:8px;justify-content:flex-end;' }, [
+						E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-negative important',
+							'click': function() {
+								ui.hideModal();
+								L.resolveDefault(rpcPoweroff(), {}).then(function(r) {
+									if (!r || r.ok === false) {
+										notifyToast(_('Failed'), _('Failed to trigger system shutdown.'), 'danger');
+										return;
+									}
+									self.clearSubTimers();
+									ui.showModal(_('Shutting down...'), [
+										E('p', { 'class': 'spinning' }, _('The system is shutting down. Wait until status LEDs turn off before disconnecting power.'))
+									]);
+								});
+							}
+						}, _('Shutdown System'))
+					])
+				]);
+			}
+
+			var powerCard = E('div', { 'class': 'qa-card', 'id': 'qa-syscontrol-power' }, [
+				E('h3', { 'style': 'margin:0 0 8px 0;font-size:1.05em;' }, _('Power Control')),
+				unsavedWarn,
+				E('div', { 'style': 'display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;' }, [
+					E('div', { 'class': 'qa-stat-box', 'style': 'display:flex;flex-direction:column;justify-content:space-between;gap:10px;' }, [
+						E('div', {}, [
+							E('strong', {}, '🔄 ' + _('Normal Reboot')),
+							E('p', { 'style': 'margin:4px 0 0 0;font-size:0.85em;color:var(--qa-muted);' },
+								_('Gracefully stop services, sync disks, and restart the operating system.'))
+						]),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-action important',
+							'click': function() { openRebootModal(false); }
+						}, _('Normal Reboot'))
+					]),
+					E('div', { 'class': 'qa-stat-box', 'style': 'display:flex;flex-direction:column;justify-content:space-between;gap:10px;' }, [
+						E('div', {}, [
+							E('strong', {}, '⚠️ ' + _('Force Reboot')),
+							E('p', { 'style': 'margin:4px 0 0 0;font-size:0.85em;color:var(--qa-muted);' },
+								_('Sync disks and force immediate kernel restart (reboot -f) if services hang.'))
+						]),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-negative',
+							'click': function() { openRebootModal(true); }
+						}, _('Force Reboot'))
+					]),
+					E('div', { 'class': 'qa-stat-box', 'style': 'display:flex;flex-direction:column;justify-content:space-between;gap:10px;' }, [
+						E('div', {}, [
+							E('strong', {}, '⏻ ' + _('System shutdown')),
+							E('p', { 'style': 'margin:4px 0 0 0;font-size:0.85em;color:var(--qa-muted);' },
+								_('Shutting down the system will power off your device safely.'))
+						]),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-negative important',
+							'click': openShutdownModal
+						}, _('Shutdown System'))
+					])
+				])
+			]);
+
+			// ---- 3. RAM Release Schedule Card ----
+			var schedBadge = E('span', { 'class': 'gw-badge gw-badge-off' }, _('Disabled'));
+			var schedCronCode = E('code', { 'style': 'font-size:0.82em;color:var(--qa-muted);display:none;' }, '');
+
+			var schedEnableCb = E('input', { 'type': 'checkbox' });
+			schedEnableCb.checked = !!sched.enabled;
+
+			var schedTimeInput = E('input', {
+				'type': 'time',
+				'class': 'cbi-input-text',
+				'value': sched.time || '03:00',
+				'style': 'max-width:150px;font-family:monospace;'
+			});
+
+			var schedThresholdSel = E('select', { 'class': 'cbi-input-select', 'style': 'max-width:260px;' });
+			[
+				['0',  _('Always run at scheduled time')],
+				['20', _('Only when available RAM < 20%')],
+				['30', _('Only when available RAM < 30%')],
+				['50', _('Only when available RAM < 50%')]
+			].forEach(function(opt) {
+				var el = E('option', { 'value': opt[0] }, opt[1]);
+				if (String(sched.min_avail_pct || 0) === opt[0])
+					el.selected = true;
+				schedThresholdSel.appendChild(el);
+			});
+
+			var schedModeSel = E('select', { 'class': 'cbi-input-select', 'style': 'max-width:290px;' });
+			[
+				['3', _('PageCache + Dentries & Inodes (Recommended)')],
+				['1', _('PageCache Only (Light)')],
+				['2', _('Dentries & Inodes Only')]
+			].forEach(function(opt) {
+				var el = E('option', { 'value': opt[0] }, opt[1]);
+				if (String(sched.mode || '3') === opt[0])
+					el.selected = true;
+				schedModeSel.appendChild(el);
+			});
+
+			var schedCompactCb = E('input', { 'type': 'checkbox' });
+			schedCompactCb.checked = (sched.compact == null) ? true : !!sched.compact;
+
+			var selectedDays = {};
+			(Array.isArray(sched.days) && sched.days.length ? sched.days : DAY_DEFS.map(function(d) { return d.id; })).forEach(function(d) {
+				selectedDays[d] = true;
+			});
+
+			var dayChipsWrap = E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;' });
+			var dayChipEls = {};
+			function syncDayChipUI() {
+				DAY_DEFS.forEach(function(d) {
+					if (dayChipEls[d.id])
+						dayChipEls[d.id].classList.toggle('is-active', !!selectedDays[d.id]);
+				});
+			}
+			DAY_DEFS.forEach(function(d) {
+				var chip = E('span', {
+					'class': 'qa-chip' + (selectedDays[d.id] ? ' is-active' : ''),
+					'click': function() {
+						selectedDays[d.id] = !selectedDays[d.id];
+						syncDayChipUI();
+					}
+				}, d.label);
+				dayChipEls[d.id] = chip;
+				dayChipsWrap.appendChild(chip);
+			});
+
+			function updateScheduleBadge(sc) {
+				if (sc && sc.enabled && sc.cron_active) {
+					schedBadge.className = 'gw-badge gw-badge-on';
+					schedBadge.textContent = _('Scheduled');
+					if (sc.cron_line) {
+						schedCronCode.style.display = 'inline';
+						schedCronCode.textContent = sc.cron_line.replace(' /usr/bin/quickactions-ram-release release --scheduled', '');
+					}
+				} else {
+					schedBadge.className = 'gw-badge gw-badge-off';
+					schedBadge.textContent = _('Disabled');
+					schedCronCode.style.display = 'none';
+				}
+			}
+			updateScheduleBadge(sched);
+
+			var saveSchedBtn = E('button', {
+				'class': 'btn cbi-button cbi-button-apply important',
+				'click': function() {
+					var tVal = String(schedTimeInput.value || '').trim().slice(0, 5);
+					if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(tVal)) {
+						notifyToast(_('Error'), _('Invalid time format. Please use HH:MM (24-hour format).'), 'danger');
+						return;
+					}
+					var chosenDays = DAY_DEFS.map(function(d) { return d.id; }).filter(function(id) { return !!selectedDays[id]; });
+					if (schedEnableCb.checked && !chosenDays.length) {
+						notifyToast(_('Error'), _('Please select at least one day for scheduled RAM release.'), 'danger');
+						return;
+					}
+
+					saveSchedBtn.disabled = true;
+					L.resolveDefault(rpcSaveSchedule(
+						schedEnableCb.checked ? '1' : '0',
+						tVal,
+						chosenDays.join(' '),
+						schedModeSel.value || '3',
+						schedCompactCb.checked ? '1' : '0',
+						schedThresholdSel.value || '0'
+					), {}).then(function(r) {
+						saveSchedBtn.disabled = false;
+						if (!r || r.ok === false) {
+							notifyToast(_('Save Failed'), (r && r.error) ? r.error : _('Failed to save schedule'), 'danger');
+							return;
+						}
+						if (r.schedule) updateScheduleBadge(r.schedule);
+						if (r.log != null) setLogContent(r.log);
+						try { uci.unload('quickactions'); } catch (e) {}
+						notifyToast(_('Saved & Applied'), _('RAM release schedule updated.'), 'info', 4000);
+					}).catch(function(err) {
+						saveSchedBtn.disabled = false;
+						notifyToast(_('Error'), (err && err.message) ? err.message : String(err), 'danger');
+					});
+				}
+			}, _('Save & Apply Schedule'));
+
+			var scheduleCard = E('div', { 'class': 'qa-card', 'id': 'qa-syscontrol-schedule' }, [
+				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;' }, [
+					E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('RAM Release Schedule')),
+					E('div', { 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [schedBadge, schedCronCode])
+				]),
+				E('div', { 'style': 'display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:12px;' }, [
+					E('div', {}, [
+						E('label', { 'style': 'display:block;font-size:0.86em;font-weight:600;margin-bottom:5px;' }, _('Enable')),
+						E('label', { 'style': 'display:inline-flex;align-items:center;gap:8px;cursor:pointer;padding-top:4px;' }, [
+							schedEnableCb,
+							_('Enable automatic RAM release schedule')
+						])
+					]),
+					E('div', {}, [
+						E('label', { 'style': 'display:block;font-size:0.86em;font-weight:600;margin-bottom:5px;' }, _('Time (24-hour HH:MM)')),
+						schedTimeInput
+					]),
+					E('div', {}, [
+						E('label', { 'style': 'display:block;font-size:0.86em;font-weight:600;margin-bottom:5px;' }, _('Trigger Condition')),
+						schedThresholdSel
+					]),
+					E('div', {}, [
+						E('label', { 'style': 'display:block;font-size:0.86em;font-weight:600;margin-bottom:5px;' }, _('Release Mode')),
+						schedModeSel,
+						E('label', { 'style': 'display:flex;align-items:center;gap:6px;font-size:0.85em;margin-top:6px;cursor:pointer;' }, [
+							schedCompactCb,
+							_('Compact memory fragmentation')
+						])
+					])
+				]),
+				E('div', { 'style': 'margin-bottom:10px;' }, [
+					E('div', { 'style': 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;' }, [
+						E('label', { 'style': 'font-size:0.86em;font-weight:600;' }, _('Days')),
+						E('button', {
+							'type': 'button',
+							'class': 'btn cbi-button',
+							'style': 'padding:1px 8px;font-size:0.78em;',
+							'click': function() {
+								DAY_DEFS.forEach(function(d) { selectedDays[d.id] = true; });
+								syncDayChipUI();
+							}
+						}, _('Every Day')),
+						E('button', {
+							'type': 'button',
+							'class': 'btn cbi-button',
+							'style': 'padding:1px 8px;font-size:0.78em;',
+							'click': function() {
+								DAY_DEFS.forEach(function(d) { selectedDays[d.id] = (d.id !== 'sat' && d.id !== 'sun'); });
+								syncDayChipUI();
+							}
+						}, _('Weekdays'))
+					]),
+					dayChipsWrap
+				]),
+				E('div', { 'class': 'qa-page-actions' }, [saveSchedBtn])
+			]);
+
+			// ---- 4. RAM Release Log Card ----
+			var clearLogBtn = E('button', {
+				'class': 'btn cbi-button cbi-button-remove',
+				'click': function() {
+					if (!confirm(_('Clear RAM release log?'))) return;
+					clearLogBtn.disabled = true;
+					L.resolveDefault(rpcClearLog(), {}).then(function() {
+						clearLogBtn.disabled = false;
+						setLogContent('');
+						notifyToast(_('Cleared'), _('RAM release log cleared.'), 'info', 3000);
+					}).catch(function() {
+						clearLogBtn.disabled = false;
+					});
+				}
+			}, _('Clear Log'));
+
+			var refreshLogBtn = E('button', {
+				'class': 'btn cbi-button',
+				'click': function() {
+					L.resolveDefault(rpcStatus(), {}).then(function(st) {
+						if (st && st.memory) renderMemoryWidgets(st.memory);
+						if (st && st.schedule) updateScheduleBadge(st.schedule);
+						if (st && st.log != null) setLogContent(st.log);
+					});
+				}
+			}, _('↻ Refresh'));
+
+			var logCard = E('div', { 'class': 'qa-card', 'id': 'qa-syscontrol-log' }, [
+				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;' }, [
+					E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('RAM Release Log')),
+					E('div', { 'style': 'display:flex;gap:8px;' }, [refreshLogBtn, clearLogBtn])
+				]),
+				logPre
+			]);
+
+			// Managed 5s auto-refresh while on System Control tab
+			self._syscontrolTimer = window.setInterval(function() {
+				if (self.activeTab !== 'syscontrol') return;
+				L.resolveDefault(rpcStatus(), {}).then(function(st) {
+					if (self.activeTab !== 'syscontrol' || !st) return;
+					if (st.memory) renderMemoryWidgets(st.memory);
+					if (st.schedule) updateScheduleBadge(st.schedule);
+					if (st.log != null) setLogContent(st.log);
+				});
+			}, 5000);
+
+			if (focusSection === 'power') {
+				window.setTimeout(function() {
+					if (powerCard && typeof powerCard.scrollIntoView === 'function')
+						powerCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+				}, 50);
+			}
+
+			return E('div', {}, [ramCard, powerCard, scheduleCard, logCard]);
+		});
+	},
+
+	// ------------------------------------------------------------------------
+	// Reusable Segmented Pill Hub Helper & 8-Tab Main View Router
 	// ------------------------------------------------------------------------
 	renderPillHub: function(groupId, items, activeSub) {
 		var self = this;
@@ -5315,10 +5898,11 @@ return view.extend({
 		this._activeSubMap = this._activeSubMap || {};
 		this._hubSelectFn = {};
 
-		// Streamlined 7-Tab Architecture (adapts labels & sub-items dynamically to WiFi / ttyd availability)
+		// Streamlined 8-Tab Architecture (adapts labels & sub-items dynamically to WiFi / ttyd availability)
 		var tabs = [
 			{ id: 'wizard',     label: _('Setup Wizard') },
 			{ id: 'dashboard',  label: _('Quick Panel') },
+			{ id: 'syscontrol', label: _('System Control') },
 			{ id: 'network',    label: hasWireless ? _('Network & Wireless') : _('Network Management') },
 			{ id: 'automation', label: _('Automation') },
 			{ id: 'terminal',   label: hasTtyd ? _('Terminal & Scripts') : _('Commands & Scripts') },
@@ -5334,6 +5918,10 @@ return view.extend({
 			'config':       { tab: 'dashboard',  sub: 'config' },
 			'shortcuts':    { tab: 'dashboard',  sub: '' },
 			'advancededit': { tab: 'advedit',    sub: '' },
+			'release-ram':  { tab: 'syscontrol', sub: '' },
+			'release_ram':  { tab: 'syscontrol', sub: '' },
+			'reboot':       { tab: 'syscontrol', sub: 'power' },
+			'shutdown':     { tab: 'syscontrol', sub: 'power' },
 			'guestwifi':    { tab: 'network',    sub: 'guestwifi' },
 			'wireless':     { tab: 'network',    sub: 'wireless' },
 			'vlan':         { tab: 'network',    sub: 'vlan' },
@@ -5403,11 +5991,14 @@ return view.extend({
 					case 'dashboard':
 						return self.renderQuickPanel(route.sub === 'config');
 
+					case 'syscontrol':
+						return self.renderSysControl(sub);
+
 					case 'network':
 						var netItems = [];
 						if (hasWireless) {
 							netItems.push(
-								{ id: 'guestwifi', label: _('Guest Wi-Fi'),         render: function() { return self.renderGuestWifi(); } },
+								{ id: 'guestwifi', label: _('Guest WiFi'),          render: function() { return self.renderGuestWifi(); } },
 								{ id: 'wireless',  label: _('Wireless Quick Edit'), render: function() { return self.renderWirelessOverview(); } }
 							);
 						}
@@ -5514,7 +6105,7 @@ return view.extend({
 		return E('div', { 'class': 'cbi-map qa-root' }, [
 			E('h2', { 'style': 'margin-bottom:4px;' }, _('Quick Actions')),
 			E('p', { 'style': 'margin:0 0 16px 0;color:var(--qa-muted);font-size:0.94em;' },
-				_('Setup Wizard, Network Management, Automation & System Tools')),
+				_('Setup Wizard, Live Status & System Controls')),
 			pendingBar,
 			tabBar,
 			tabContent

@@ -25,12 +25,14 @@
 //                in every answer until the next read
 //     took       ms that read took: the saved state, the neighbours, the
 //                table, the counting and saving the state again
-//     every      ms from at to the next read: WINDOW_MS, LOW_MS where the
-//                theme's Low-power router is on for every browser (low),
-//                or SLOW_FACTOR times took when that is longer (slow), so
+//     every      ms from at to the next read: WINDOW_MS, FAST_MS where the
+//                theme's Client rates is every 2 s for every browser,
+//                LOW_MS where its Low-power router is (low; it wins), or
+//                SLOW_FACTOR times took when that is longer (slow), so
 //                that reading takes about a tenth of one core at most;
-//                MAX_EVERY_MS at most. A call before then gets this
-//                answer again: all viewers share one read
+//                MAX_EVERY_MS at most. A call before then (less its
+//                slack, fresh) gets this answer again: all viewers share
+//                one read
 //     acct       true: accounting on; false: off (nf_conntrack_acct 0, or
 //                no entry carries byte counts), so nothing is counted and
 //                hosts is empty: this plugin never switches it on; null:
@@ -67,8 +69,8 @@
 //
 // Reads: /proc/net/nf_conntrack (TABLE) line by line, the accounting switch
 // (ACCT), the IPv4 and IPv6 neighbour tables (one read-only rtnl dump
-// each) and the theme's Low-power router option (uci
-// vantage_theme.appearance.power). Writes only its own state, in DIR
+// each) and the theme's Low-power router and Client rates options (uci
+// vantage_theme.appearance.power and .rates). Writes only its own state, in DIR
 // (/var/run: RAM, gone at reboot; the package's postrm removes it):
 //   lock         held while a read runs, so that one runs at a time (0600)
 //   state.json   { v, at, flows: { key: [ orig bytes, reply bytes, read
@@ -92,7 +94,7 @@ import { chmod, lstat, mkdir, open, readfile, rename, unlink, writefile } from '
 const TABLE = '/proc/net/nf_conntrack';
 const ACCT = '/proc/sys/net/netfilter/nf_conntrack_acct';
 const DIR = '/var/run/vantage-traffic';
-const THEME = 'vantage_theme';    // read only: is Low-power router on
+const THEME = 'vantage_theme';    // read only: Low-power router, Client rates
 const MAX_ENTRIES = 16384;        // entries read a time (nf_conntrack_max: 2048 up, by RAM)
 const MAX_HOSTS = 512;            // hosts counted, as luci.vantage wired lists
 const MAX_NEIGH = 4096;           // neighbour entries taken, both families
@@ -106,8 +108,9 @@ const MAX_KEY = 160;              // characters of an entry's key: 115 at most b
 const MAX_STATE = 2 * MAX_ENTRIES * (MAX_KEY + 74) + MAX_HOSTS * (17 + 74) + 128;
 const MAX_ANSWER = 131072;        // bytes of answer.json read: MAX_HOSTS hosts take about 40000
 const WINDOW_MS = 5000;           // one read serves every caller this long
-const LOW_MS = 30000;             // ... with Low-power router on
-const SLACK_MS = 500;             // asked this near the end, it reads anew: polls every 5 s jitter
+const FAST_MS = 2000;             // ... with Client rates every 2 s
+const LOW_MS = 30000;             // ... with Low-power router on, whatever Client rates says
+const SLACK_MS = 500;             // asked this near the end, it reads anew: polls jitter. A tenth of an every under 5 s (fresh): reads stay a tenth of one core
 const SLOW_FACTOR = 10;           // the next read waits this many times as long as one took
 const MAX_EVERY_MS = 120000;
 const STOP_MS = 2000;             // the table is read no longer than this
@@ -115,6 +118,7 @@ const CHECK_EVERY = 64;           // entries between looks at the clock
 const IDLE_MS = 600000;           // a host nothing was counted for this long goes
 const KEEP_MS = 150000;           // an entry a read did not see is known this long: longer than the 2-minute back-off
 const KEEP_BYTES = 65536;         // ... past the next read only from this many bytes, both ways (or after a partial read)
+const SEEN_MS = 9000;             // ... or while a read saw it this recently: two reads WINDOW_MS apart, less SLACK_MS each, so faster reads forget no entry sooner
 const NUD_VALID = 0x9e;           // REACHABLE, STALE, DELAY, PROBE, PERMANENT
 
 // Patterns, compiled once (ucode compiles a literal each time it is reached)
@@ -269,9 +273,12 @@ function neighbours() {
 	return out;
 }
 
-// Low-power router on for every browser (the theme's Appearance)
-function low_power() {
-	return cursor().get(THEME, 'appearance', 'power') == 'low';
+// the window a read serves, as the theme's Appearance has it for every
+// browser: Low-power router's, else Client rates every 2 s's, else 5 s
+function window_ms() {
+	if (cursor().get(THEME, 'appearance', 'power') == 'low')
+		return LOW_MS;
+	return (cursor().get(THEME, 'appearance', 'rates') == '2') ? FAST_MS : WINDOW_MS;
 }
 
 // what the accounting switch says: true, false, or null when unread
@@ -403,18 +410,21 @@ function feed(f, neigh, now, stop, st) {
 	// removed behind that place hides the next one. Kept, so that it does
 	// not count whole when a read sees it again: one the read before saw,
 	// whatever its size, however long ago (no read while nobody looks):
-	// that covers a single miss; then, seen less than KEEP_MS ago, one
-	// that carried KEEP_BYTES or more, or any after a partial read (those
-	// it did not reach are many, and mostly still there); MAX_ENTRIES at
-	// most, those the read before saw first (never more than that read
-	// saw: all of them). A smaller one missed by two whole reads running
-	// counts twice when one sees it again: by less than KEEP_BYTES, once.
-	// Lookups and short exchanges that ended stay one read, not KEEP_MS,
+	// that covers a single miss; then any a read saw less than SEEN_MS
+	// ago, which reads WINDOW_MS apart never reach past the read before,
+	// so that closer reads (FAST_MS) forget an entry no sooner than they
+	// do; then, seen less than KEEP_MS ago, one that carried KEEP_BYTES or
+	// more, or any after a partial read (those it did not reach are many,
+	// and mostly still there); MAX_ENTRIES at most, those the read before
+	// saw first (never more than that read saw: all of them). A smaller
+	// one no read saw for SEEN_MS, and not the read before, counts twice
+	// when one sees it again: by less than KEEP_BYTES, once. Lookups and
+	// short exchanges that ended stay one read or SEEN_MS, not KEEP_MS,
 	// on a router where connections come and go
 	let gone = [], recent = [], older = [], kept = 0;
 	for (let k, v in flows)
 		if (v[2] != now)
-			push((v[2] == before) ? recent : (!partial && v[0] + v[1] < KEEP_BYTES) ? gone : (now - v[2] < KEEP_MS) ? older : gone, k);
+			push((v[2] == before) ? recent : (now - v[2] < SEEN_MS) ? older : (!partial && v[0] + v[1] < KEEP_BYTES) ? gone : (now - v[2] < KEEP_MS) ? older : gone, k);
 	for (let k in [ ...recent, ...older ])
 		if (++kept > MAX_ENTRIES)
 			push(gone, k);
@@ -495,9 +505,11 @@ function last_answer() {
 	return (type(a) == 'object' && type(a.at) == 'int' && type(a.every) == 'int') ? { a, text } : null;
 }
 
-// a read made less than its every ago, less SLACK_MS
+// a read made less than its every ago, less SLACK_MS, or a tenth of a
+// shorter every: polls 2 s apart jitter too, and the next read comes no
+// sooner than nine tenths of every, as at 5 s
 function fresh(l, now) {
-	return l && now >= l.a.at && now - l.a.at < l.a.every - SLACK_MS;
+	return l && now >= l.a.at && now - l.a.at < l.a.every - min(SLACK_MS, l.a.every / 10);
 }
 
 function read(t0) {
@@ -559,13 +571,13 @@ function hosts() {
 	// no answer without the state it comes from (the next read would
 	// count from an older one), nor the last one again (a dashboard would
 	// show its rates as current)
-	let low = low_power(), r = read(t0), took = now_ms() - t0;
+	let win = window_ms(), r = read(t0), took = now_ms() - t0;
 	if (!r.saved)
 		return null;
-	let every = min(max(low ? LOW_MS : WINDOW_MS, took * SLOW_FACTOR), MAX_EVERY_MS);
+	let every = min(max(win, took * SLOW_FACTOR), MAX_EVERY_MS);
 
 	let text = sprintf('%J', {
-		v: 1, at: t0, took, every, slow: took * SLOW_FACTOR > (low ? LOW_MS : WINDOW_MS), low, acct: r.acct,
+		v: 1, at: t0, took, every, slow: took * SLOW_FACTOR > win, low: win == LOW_MS, acct: r.acct,
 		entries: r.st.entries, partial: r.st.partial, offloaded: r.st.offloaded, hw: r.st.hw,
 		zeroed: r.st.zeroed, dropped: r.st.dropped, hosts: r.hosts
 	});

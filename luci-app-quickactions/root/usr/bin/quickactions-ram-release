@@ -1,0 +1,305 @@
+#!/bin/sh
+# quickactions-ram-release — Safe RAM cache release & cron schedule manager
+# Integrated & hardened from luci-app-syscontrol for OpenWrt 25.12
+
+. /lib/functions.sh
+
+LOG_FILE="/var/log/ram_release.log"
+CRON_FILE="/etc/crontabs/root"
+LOCK_DIR="/tmp/quickactions_ram_release.lock"
+MAX_LOG_LINES=500
+
+log_msg() {
+	local ts
+	ts="$(date '+%Y-%m-%d %H:%M:%S %Z' 2>/dev/null || date '+%Y-%m-%d %H:%M:%S')"
+	mkdir -p /var/log 2>/dev/null
+	printf '%s: %s\n' "$ts" "$1" >> "$LOG_FILE"
+	logger -t "quickactions-syscontrol" -- "$1" 2>/dev/null || true
+}
+
+trim_log() {
+	[ -f "$LOG_FILE" ] || return 0
+	local lines
+	lines="$(wc -l < "$LOG_FILE" 2>/dev/null || echo 0)"
+	if [ "${lines:-0}" -gt "$MAX_LOG_LINES" ]; then
+		tail -n "$MAX_LOG_LINES" "$LOG_FILE" > "${LOG_FILE}.tmp" 2>/dev/null && mv "${LOG_FILE}.tmp" "$LOG_FILE"
+	fi
+}
+
+# Outputs: total_kb used_kb free_kb shared_kb buff_cache_kb avail_kb
+read_mem_kb() {
+	awk '
+	/^MemTotal:/     { total = $2 }
+	/^MemFree:/      { free = $2 }
+	/^MemAvailable:/ { avail = $2 }
+	/^Buffers:/      { buf = $2 }
+	/^Cached:/       { cached = $2 }
+	/^SReclaimable:/ { srec = $2 }
+	/^Shmem:/        { shmem = $2 }
+	END {
+		bc = buf + cached + srec
+		if (avail <= 0) avail = free + bc
+		used = total - free - bc
+		if (used < 0) used = 0
+		printf "%d %d %d %d %d %d\n", total, used, free, shmem, bc, avail
+	}' /proc/meminfo 2>/dev/null
+}
+
+log_mem_snapshot() {
+	local label="$1"
+	local total="$2" used="$3" free_k="$4" shmem="$5" bc="$6" avail="$7"
+	awk -v lbl="$label" -v t="$total" -v u="$used" -v f="$free_k" -v s="$shmem" -v b="$bc" -v a="$avail" '
+	BEGIN {
+		pct = (t > 0) ? (u * 100.0 / t) : 0
+		printf "%s (MB): Total=%.1f | Used=%.1f (%.1f%%) | Buff/Cache=%.1f | Free=%.1f | Available=%.1f\n",
+			lbl, t/1024.0, u/1024.0, pct, b/1024.0, f/1024.0, a/1024.0
+	}'
+}
+
+acquire_lock() {
+	if mkdir "$LOCK_DIR" 2>/dev/null; then
+		echo "$$" > "$LOCK_DIR/pid"
+		return 0
+	fi
+	local old_pid
+	old_pid="$(cat "$LOCK_DIR/pid" 2>/dev/null)"
+	if [ -n "$old_pid" ] && ! kill -0 "$old_pid" 2>/dev/null; then
+		rm -rf "$LOCK_DIR" 2>/dev/null
+		if mkdir "$LOCK_DIR" 2>/dev/null; then
+			echo "$$" > "$LOCK_DIR/pid"
+			return 0
+		fi
+	fi
+	return 1
+}
+
+release_lock() {
+	rm -rf "$LOCK_DIR" 2>/dev/null
+}
+
+do_release() {
+	local mode="3"
+	local compact="1"
+	local do_swap="0"
+	local scheduled="0"
+
+	for arg in "$@"; do
+		case "$arg" in
+			--scheduled) scheduled="1" ;;
+			1|2|3) mode="$arg" ;;
+			compact=0) compact="0" ;;
+			compact=1) compact="1" ;;
+			swap=1) do_swap="1" ;;
+			swap=0) do_swap="0" ;;
+		esac
+	done
+
+	local min_avail_pct="0"
+	if [ "$scheduled" = "1" ]; then
+		config_load "quickactions"
+		config_get mode syscontrol mode "3"
+		config_get compact syscontrol compact "1"
+		config_get min_avail_pct syscontrol min_avail_pct "0"
+	fi
+
+	case "$mode" in
+		1|2|3) ;;
+		*) mode="3" ;;
+	esac
+
+	if ! acquire_lock; then
+		log_msg "Skipped RAM release: another release operation is already running"
+		return 0
+	fi
+	trap 'release_lock' EXIT INT TERM
+
+	local before
+	before="$(read_mem_kb)"
+	set -- $before
+	local b_total="${1:-0}" b_used="${2:-0}" b_free="${3:-0}" b_shmem="${4:-0}" b_bc="${5:-0}" b_avail="${6:-0}"
+
+	if [ "$scheduled" = "1" ] && [ "${min_avail_pct:-0}" -gt 0 ] 2>/dev/null && [ "$b_total" -gt 0 ]; then
+		local cur_avail_pct=$(( b_avail * 100 / b_total ))
+		if [ "$cur_avail_pct" -ge "$min_avail_pct" ]; then
+			log_msg "Scheduled check skipped: available RAM ${cur_avail_pct}% >= threshold ${min_avail_pct}%"
+			trim_log
+			release_lock
+			trap - EXIT INT TERM
+			return 0
+		fi
+	fi
+
+	log_msg "RAM release started (drop_caches=${mode}, compact=${compact})"
+	log_msg "$(log_mem_snapshot "Before" "$b_total" "$b_used" "$b_free" "$b_shmem" "$b_bc" "$b_avail")"
+
+	sync
+	if [ -w /proc/sys/vm/drop_caches ]; then
+		echo "$mode" > /proc/sys/vm/drop_caches 2>/dev/null || true
+	fi
+
+	# Safe non-ZRam swap cycle ONLY when explicitly requested and abundant free RAM exists
+	if [ "$do_swap" = "1" ] && [ -r /proc/swaps ]; then
+		local disk_swaps nonzram_used
+		disk_swaps="$(awk 'NR>1 && $1 !~ /zram/ {print $1}' /proc/swaps 2>/dev/null)"
+		nonzram_used="$(awk 'NR>1 && $1 !~ /zram/ {sum += $4} END {print sum+0}' /proc/swaps 2>/dev/null)"
+		if [ -n "$disk_swaps" ]; then
+			if [ "$b_avail" -gt $(( nonzram_used * 2 + 32768 )) ]; then
+				for sw in $disk_swaps; do
+					swapoff "$sw" 2>/dev/null && swapon "$sw" 2>/dev/null || true
+				done
+				log_msg "Cycled non-ZRam swap devices safely"
+			else
+				log_msg "Skipped swap cycle: insufficient available RAM to safely absorb swap"
+			fi
+		fi
+	fi
+
+	if [ "$compact" = "1" ] && [ -w /proc/sys/vm/compact_memory ]; then
+		echo 1 > /proc/sys/vm/compact_memory 2>/dev/null || true
+	fi
+
+	sleep 1
+
+	local after
+	after="$(read_mem_kb)"
+	set -- $after
+	local a_total="${1:-0}" a_used="${2:-0}" a_free="${3:-0}" a_shmem="${4:-0}" a_bc="${5:-0}" a_avail="${6:-0}"
+
+	log_msg "$(log_mem_snapshot "After" "$a_total" "$a_used" "$a_free" "$a_shmem" "$a_bc" "$a_avail")"
+	log_msg "$(awk -v bu="$b_used" -v au="$a_used" -v bf="$b_free" -v af="$a_free" -v bbc="$b_bc" -v abc="$a_bc" -v ba="$b_avail" -v aa="$a_avail" '
+		BEGIN {
+			printf "Delta (MB): Used=%+.1f | Buff/Cache=%+.1f | Free=%+.1f | Available=%+.1f\n",
+				(au-bu)/1024.0, (abc-bbc)/1024.0, (af-bf)/1024.0, (aa-ba)/1024.0
+		}')"
+	log_msg "RAM release completed"
+	trim_log
+
+	release_lock
+	trap - EXIT INT TERM
+	printf '{"before_avail_kb":%d,"after_avail_kb":%d,"before_cache_kb":%d,"after_cache_kb":%d}\n' \
+		"$b_avail" "$a_avail" "$b_bc" "$a_bc"
+}
+
+append_day_token() {
+	ALL_DAYS="${ALL_DAYS:+$ALL_DAYS }$1"
+}
+
+sync_cron() {
+	local enabled time_val
+	ALL_DAYS=""
+
+	config_load "quickactions"
+	config_get enabled syscontrol enabled "0"
+	config_get time_val syscontrol time "03:00"
+	config_list_foreach syscontrol days append_day_token
+	if [ -z "$ALL_DAYS" ]; then
+		config_get ALL_DAYS syscontrol days ""
+	fi
+
+	local had_existing="0"
+	if [ -f "$CRON_FILE" ] && grep -qE '(quickactions-ram-release|ram_release\.sh)' "$CRON_FILE" 2>/dev/null; then
+		had_existing="1"
+	fi
+
+	# Zero side effects when disabled and no existing cron entry exists
+	if [ "$enabled" != "1" ] && [ "$had_existing" = "0" ]; then
+		return 0
+	fi
+
+	mkdir -p /etc/crontabs 2>/dev/null
+	[ -f "$CRON_FILE" ] || touch "$CRON_FILE"
+
+	if [ "$enabled" != "1" ]; then
+		sed -i -E '/(quickactions-ram-release|ram_release\.sh)/d' "$CRON_FILE" 2>/dev/null
+		[ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1 || true
+		log_msg "RAM release schedule disabled and removed from crontab"
+		trim_log
+		return 0
+	fi
+
+	# Validate HH:MM
+	case "$time_val" in
+		[0-2][0-9]:[0-5][0-9]) ;;
+		*) time_val="03:00" ;;
+	esac
+	local hh="${time_val%:*}"
+	local mm="${time_val#*:}"
+	hh="${hh#0}"
+	mm="${mm#0}"
+	[ -z "$hh" ] && hh=0
+	[ -z "$mm" ] && mm=0
+	[ "$hh" -ge 0 ] && [ "$hh" -le 23 ] || hh=3
+	[ "$mm" -ge 0 ] && [ "$mm" -le 59 ] || mm=0
+
+	# Convert day names into valid comma-separated POSIX cron day-of-week field (fixing legacy space-separated cron bug)
+	local d num cron_dow="" count=0
+	for d in $(printf '%s' "$ALL_DAYS" | tr ',' ' '); do
+		num=""
+		case "$d" in
+			mon|1) num="1" ;;
+			tue|2) num="2" ;;
+			wed|3) num="3" ;;
+			thu|4) num="4" ;;
+			fri|5) num="5" ;;
+			sat|6) num="6" ;;
+			sun|0|7) num="0" ;;
+		esac
+		if [ -n "$num" ]; then
+			case ",$cron_dow," in
+				*,"$num",*) ;;
+				*)
+					cron_dow="${cron_dow:+$cron_dow,}$num"
+					count=$(( count + 1 ))
+					;;
+			esac
+		fi
+	done
+
+	if [ "$count" -eq 0 ] || [ "$count" -ge 7 ]; then
+		cron_dow="*"
+	fi
+
+	local desired_line="$mm $hh * * $cron_dow /usr/bin/quickactions-ram-release release --scheduled"
+	local current_line=""
+	current_line="$(grep -F '/usr/bin/quickactions-ram-release' "$CRON_FILE" 2>/dev/null | head -n 1)"
+
+	if [ "$current_line" = "$desired_line" ] && ! grep -q 'ram_release\.sh' "$CRON_FILE" 2>/dev/null; then
+		return 0
+	fi
+
+	sed -i -E '/(quickactions-ram-release|ram_release\.sh)/d' "$CRON_FILE" 2>/dev/null
+	printf '%s\n' "$desired_line" >> "$CRON_FILE"
+	if [ -x /etc/init.d/cron ]; then
+		/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
+	fi
+	log_msg "Updated RAM release cron schedule: $desired_line"
+	trim_log
+}
+
+stop_cron() {
+	if [ -f "$CRON_FILE" ] && grep -qE '(quickactions-ram-release|ram_release\.sh)' "$CRON_FILE" 2>/dev/null; then
+		sed -i -E '/(quickactions-ram-release|ram_release\.sh)/d' "$CRON_FILE" 2>/dev/null
+		[ -x /etc/init.d/cron ] && /etc/init.d/cron reload >/dev/null 2>&1 || true
+		log_msg "Stopped RAM release schedule"
+		trim_log
+	fi
+}
+
+case "$1" in
+	release)
+		shift
+		do_release "$@"
+		;;
+	sync-cron|start|restart|update)
+		sync_cron
+		;;
+	stop)
+		stop_cron
+		;;
+	*)
+		echo "Usage: $0 {release [--scheduled] [1|2|3] [compact=0|1] [swap=0|1]|sync-cron|start|stop|restart|update}"
+		exit 1
+		;;
+esac
+
+exit 0

@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	/usr/bin/quickactions-ram-release sync-cron
+}
+
+reload_service() {
+	/usr/bin/quickactions-ram-release sync-cron
+}
+
+stop_service() {
+	/usr/bin/quickactions-ram-release stop
+}
+
+service_triggers() {
+	procd_add_reload_trigger "quickactions"
+}
