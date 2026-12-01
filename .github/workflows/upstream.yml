@@ -228,7 +228,7 @@ jobs:
         # git_clone https://github.com/lazywalker/mmdvm-openwrt && rm -rf mmdvm-openwrt/misc && mvdir mmdvm-openwrt
         git_clone https://github.com/wukongdaily/luci-app-run run1 && mvdir run1
         git_clone https://github.com/szwjp/luci-app-nginx-console
-        git_clone https://github.com/htcnokia/luci-app-homeproxy-pro
+        # git_clone https://github.com/htcnokia/luci-app-homeproxy-pro
         git_clone https://github.com/weicaixian86/luci-app-pingpacket pingpacket && mv -f pingpacket/luci* ./;rm -rf pingpacket
         ) &
         (
@@ -622,22 +622,7 @@ jobs:
           -e '$a\
         input[placeholder]::placeholder {color: #888888;opacity: 1}' \
           luci-theme-noobwrt/htdocs/luci-static/noobwrt/css/dark.css
-        sed -i 's,https://raw.githubusercontent.com,https://v4.gh-proxy.org/https://raw.githubusercontent.com,g' \
-        luci-app-homeproxy/root/etc/homeproxy/scripts/generate_client.uc
-        sed -i 's,https://raw.githubusercontent.com,https://v4.gh-proxy.org/https://raw.githubusercontent.com,g' \
-        luci-app-homeproxy-pro/root/etc/homeproxy/scripts/generator/route.uc
         sed -i "s/color:#0000;/color:#0000 !important;background:transparent !important;/g" luci-app-footstrap-files/htdocs/luci-static/resources/view/footstrap-files/vendor/pce/layout.css
-        OLD="homeproxy"
-        NEW="homeproxy-pro"
-        find ./luci-app-homeproxy-pro/* -depth -name "*${OLD}*" | while IFS= read -r item; do
-            dir=$(dirname "$item")
-            base=$(basename "$item")
-            mv "$item" "$dir/${base//${OLD}/${NEW}}"
-        done
-        find ./luci-app-homeproxy-pro/ -type f -exec sed -i \
-            -e "s/\b${OLD}\b/${NEW}/g" \
-            -e "s/${NEW}${NEW#${OLD}}/${NEW}/g" \
-            -e 's/"title": "HomeProxy"/"title": "HomeProxy Pro"/g' {} +
 
         while [[ ! -f /tmp/ok || ! -f /tmp/ok2 || ! -f /tmp/ok3 ]]; do
             echo "wait"
