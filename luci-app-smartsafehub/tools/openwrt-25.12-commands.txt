@@ -67,6 +67,8 @@ tr
 true
 uname
 uniq
+# Used by OpenWrt preinit and mount_root workflows.
+umount
 uptime
 wc
 xargs

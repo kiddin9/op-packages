@@ -152,9 +152,10 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
   const dashboardSafeShieldStatistics = safeshieldStatistics;
   const rules = useSafeShieldRules(route === 'rules');
   const deviceRegistration = useDeviceRegistration(route === 'account');
-  const dashboardAccountRegistered = useDashboardAccountStatus(
+  const { registered: dashboardAccountRegistered, recoveryRequired: deviceRecoveryRequired } = useDashboardAccountStatus(
     route === 'account',
     deviceRegistration.data?.accountRegistered ?? null,
+    deviceRegistration.data ? deviceRegistration.data.lastErrorCode === 'DEVICE_AUTH_RECOVERY_REQUIRED' : null,
   );
   const systemActions = useSystemActions(status.data);
   const health = useHealth(route === 'home' || route === 'settings');
@@ -510,6 +511,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
     case 'safeshield':
       content = (
         <SafeShieldPage
+          deviceRecoveryRequired={deviceRecoveryRequired}
           action={safeshieldActions.action}
           actionError={safeshieldActions.error}
           actionMessage={safeshieldActions.message}

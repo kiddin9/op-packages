@@ -7,8 +7,10 @@ const ACCOUNT_STATUS_INTERVAL_MS = 60_000;
 export function useDashboardAccountStatus(
   accountRoute: boolean,
   accountPageRegistered: boolean | null,
-): boolean | null {
+  accountPageRecoveryRequired: boolean | null,
+): { registered: boolean | null; recoveryRequired: boolean } {
   const [registered, setRegistered] = useState<boolean | null>(null);
+  const [recoveryRequired, setRecoveryRequired] = useState(false);
   const generation = useRef(0);
 
   // The account page has fresher, locally confirmed state (5s polling or a
@@ -19,7 +21,10 @@ export function useDashboardAccountStatus(
       generation.current += 1;
       setRegistered(accountPageRegistered);
     }
-  }, [accountRoute, accountPageRegistered]);
+    if (accountRoute && accountPageRecoveryRequired !== null) {
+      setRecoveryRequired(accountPageRecoveryRequired);
+    }
+  }, [accountRoute, accountPageRegistered, accountPageRecoveryRequired]);
 
   useEffect(() => {
     if (accountRoute) return; // Account page owns the fresh local status.
@@ -37,7 +42,10 @@ export function useDashboardAccountStatus(
       lastAttempt = Date.now();
       try {
         const status = await fetchDeviceRegistrationStatus();
-        if (!cancelled && generation.current === requestGeneration) setRegistered(status.accountRegistered);
+        if (!cancelled && generation.current === requestGeneration) {
+          setRegistered(status.accountRegistered);
+          setRecoveryRequired(status.lastErrorCode === 'DEVICE_AUTH_RECOVERY_REQUIRED');
+        }
       } catch {
         // Unknown is not disconnected: retain last known state if available.
         if (!cancelled && generation.current === requestGeneration) setRegistered((previous) => previous ?? null);
@@ -63,5 +71,5 @@ export function useDashboardAccountStatus(
     };
   }, [accountRoute]);
 
-  return registered;
+  return { registered, recoveryRequired };
 }

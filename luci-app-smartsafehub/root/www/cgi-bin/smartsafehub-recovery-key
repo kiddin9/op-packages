@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Read-only bootstrap on the isolated installer LAN; never accepts credentials.
+set -fu
+reply() {
+	printf 'Status: %s\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store, max-age=0\r\nX-Content-Type-Options: nosniff\r\n\r\n%s\n' "$1" "$2"
+	exit 0
+}
+deny() { reply '403 Forbidden' '{"error":"forbidden"}'; }
+[ "${REQUEST_METHOD:-}" = GET ] || deny
+[ -z "${PATH_INFO:-}${QUERY_STRING:-}${HTTP_AUTHORIZATION:-}${HTTP_COOKIE:-}" ] || deny
+[ "${CONTENT_LENGTH:-0}" = 0 ] || [ -z "${CONTENT_LENGTH:-}" ] || deny
+[ "${SERVER_ADDR:-}" = 192.168.1.1 ] && [ "${REMOTE_ADDR:-}" = 192.168.1.100 ] || deny
+case "${HTTP_HOST:-}" in 192.168.1.1|192.168.1.1:80) ;; *) deny ;; esac
+[ "${HTTP_X_SMARTSAFEHUB_RECOVERY:-}" = 1 ] || deny
+key="$(/usr/libexec/smartsafehub-recovery web-host-key 2>/dev/null)" || deny
+[ "${#key}" = 68 ] || deny
+case "$key" in AAAAC3NzaC1lZDI1NTE5AAAAI*) ;; *) deny ;; esac
+case "$key" in *[!A-Za-z0-9+/]*) deny ;; esac
+reply '200 OK' "{\"schema\":1,\"model\":\"iptime-ax3000sm\",\"publicKey\":\"$key\"}"

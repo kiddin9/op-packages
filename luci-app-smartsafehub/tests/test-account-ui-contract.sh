@@ -21,10 +21,11 @@ grep -Fq "route === 'account'" "$APP" || fail 'account data hook must only be en
 grep -Fq "callApi(API_OBJECT, 'device_registration_refresh'" "$API" || fail 'frontend must expose explicit account status synchronization'
 grep -Fq 'refresh_device_registration_status' "$RPC" || fail 'rpcd must execute device status-sync for fresh account state'
 grep -Fq '"device_registration_refresh"' "$ACL" || fail 'ACL must allow authenticated account status refresh'
-grep -Fq 'const PAIRING_POLL_INTERVAL_MS = 5_000;' "$HOOK" || fail 'pairing status must poll every five seconds while waiting'
 grep -Fq 'const LOCAL_STATUS_POLL_INTERVAL_MS = 5_000;' "$HOOK" || fail 'account page must watch router-local registration state while open'
 grep -Fq 'window.setInterval' "$HOOK" || fail 'account page must periodically reread local registration state'
-grep -Fq 'pairingStillValid(data)' "$HOOK" || fail 'polling must only run while a pairing session is active'
+grep -Fq 'shouldSyncPairing(localStatus, Date.now(), performance.now() - lastPairingSync.current)' "$HOOK" || fail 'pairing must trigger bounded Hub synchronization'
+grep -Fq 'await refresh();' "$HOOK" || fail 'pairing polling must actually request Hub synchronization'
+grep -Fq "document.addEventListener('visibilitychange', onVisibilityChange)" "$HOOK" || fail 'returning from the website must recheck account state'
 grep -Fq 'const refreshPromiseRef = useRef<Promise<DeviceRegistrationStatus | null> | null>(null);' "$HOOK" || fail 'account refresh must reuse one in-flight synchronization request'
 grep -Fq 'if (refreshPromiseRef.current)' "$HOOK" || fail 'account refresh must prevent duplicate cloud synchronization requests'
 grep -Fq 'setLoading(false);' "$HOOK" || fail 'local account state must finish initial loading before cloud synchronization completes'
@@ -35,7 +36,7 @@ grep -Fq '>마지막 확인</dt>' "$PAGE" || fail 'account status must label the
 grep -Fq "timeoutMs: 6000" "$API" || fail 'RPC account sync must promptly return an accepted job'
 grep -Fq "ensure_job('device-sync')" "$RPC" || fail 'RPC account sync must use detached worker'
 
-grep -Fq 'const connected = status?.accountRegistered === true;' "$PAGE" || fail 'page must derive explicit account connection state'
+grep -Fq 'const connected = status?.accountRegistered === true && !recoveryRequired;' "$PAGE" || fail 'page must derive explicit account connection state'
 grep -Fq 'const pairingCode = !connected && !expired ? status?.pairingCode : null;' "$PAGE" || fail 'connected devices must never display a stale pairing code'
 grep -Fq 'SmartSafeHub 계정에 연결됨' "$PAGE" || fail 'connected state must be clearly communicated'
 grep -Fq '계정에 연결하면 웹사이트에서 기기를 관리하고 Cloud 기능과 구독 권한을 사용할 수 있습니다.' "$PAGE" || fail 'account introduction must stay concise enough for the account card'
@@ -50,4 +51,30 @@ grep -Fq "navigator.clipboard?.writeText" "$PAGE" || fail 'pairing copy must use
 grep -Fq "document.execCommand('copy')" "$PAGE" || fail 'pairing copy must keep an HTTP-router fallback'
 grep -Fq '웹사이트에서 기기 관리' "$PAGE" || fail 'connected devices must link to website device management'
 
+grep -Fq 'DEVICE_AUTH_RECOVERY_REQUIRED' "$PAGE" || fail 'account page must recognize recovery state'
+grep -Fq '인증 후 확인' "$PAGE" || fail 'unverified entitlement must not show the Free plan'
+# Exercise the actual synchronization policy, not only source strings.
+ROOT_DIR="$ROOT_DIR" node --disable-warning=ExperimentalWarning --experimental-strip-types --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const { shouldSyncPairing, PAIRING_SYNC_INTERVAL_MS } = await import(pathToFileURL(`${process.env.ROOT_DIR}/frontend/src/hooks/deviceRegistrationPolling.ts`).href);
+const now = Date.parse('2026-11-30T06:00:00Z');
+const pending = { pairingCode: 'ABCD-EFGH', pairingExpiresAt: '2026-11-30T06:10:00Z', accountRegistered: null, lastErrorCode: 'DEVICE_AUTH_RECOVERY_REQUIRED' };
+assert.equal(PAIRING_SYNC_INTERVAL_MS, 30000);
+assert.equal(shouldSyncPairing(pending, now, Infinity), true);
+assert.equal(shouldSyncPairing(pending, now, 5000), false);
+assert.equal(shouldSyncPairing(pending, now, 29999), false);
+assert.equal(shouldSyncPairing(pending, now, 30000), true);
+assert.equal(shouldSyncPairing({ ...pending, accountRegistered: false }, now, 30000), true);
+assert.equal(shouldSyncPairing({ ...pending, accountRegistered: true }, now, 30000), false);
+assert.equal(shouldSyncPairing({ ...pending, pairingCode: null }, now, 30000), false);
+assert.equal(shouldSyncPairing(pending, now + 600000, 30000), false);
+assert.equal(shouldSyncPairing({ ...pending, pairingExpiresAt: null }, now, 30000), false);
+assert.equal(shouldSyncPairing({ ...pending, pairingExpiresAt: 'invalid' }, now, 30000), false);
+for (const phase of ['starting', 'running']) {
+  assert.equal(shouldSyncPairing({ ...pending, operation: { phase } }, now, 30000), false);
+  assert.equal(shouldSyncPairing({ ...pending, pairingOperation: { phase } }, now, 30000), false);
+}
+assert.equal(shouldSyncPairing({ ...pending, operation: { phase: 'failed' } }, now, 30000), true);
+JS
 echo 'PASS: SmartSafeHub account UI contract is present'

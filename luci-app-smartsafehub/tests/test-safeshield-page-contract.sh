@@ -44,7 +44,13 @@ grep -Fq 'xl:text-base 2xl:text-lg' "$PAGE" || \
 if grep -Fq 'title="SafeShield 설정"' "$PAGE" || grep -Fq 'href="#rules"' "$PAGE"; then
 	fail 'SafeShield overview must not duplicate the dedicated user rules page'
 fi
-if grep -Fq 'SmartSafeHub 계정' "$PAGE"; then fail 'SafeShield page must not own SmartSafeHub account connection UI'; fi
+# SafeShield may link to the existing account page, but must not own pairing UI.
+grep -Fq 'href="#account"' "$PAGE" || fail 'authentication errors must guide users to the account page'
+grep -Fq 'deviceRecoveryRequired' "$PAGE" || fail 'SafeShield must accept device recovery status from the account helper'
+grep -Fq 'deviceRecoveryRequired={deviceRecoveryRequired}' "$ROOT_DIR/frontend/src/app/App.tsx" || fail 'SafeShield must receive the shared local account state'
+grep -Fq "status.lastErrorCode === 'DEVICE_AUTH_RECOVERY_REQUIRED'" "$ROOT_DIR/frontend/src/hooks/useDashboardAccountStatus.ts" || fail 'only confirmed credential conflicts may trigger recovery guidance'
+grep -Fq 'const needsAuth = enabled' "$PAGE" || fail 'disabled protection must not show an active recovery warning'
+if grep -Eq 'apiHttpStatus|api_http_status' "$PAGE" "$API"; then fail 'SafeShield recovery must not depend on r2-only HTTP status'; fi
 if grep -Fq '계정 연결 코드' "$PAGE"; then fail 'SafeShield page must not render pairing codes'; fi
 if grep -Fq 'requestDevicePairingCode' "$PAGE"; then fail 'SafeShield page must not call device pairing APIs'; fi
 if grep -Fq '.ssh-safeshield-license-' "$SOURCE_CSS"; then
@@ -227,9 +233,9 @@ if grep -Fq 'ssh-safeshield-refresh-donut-value' "$PAGE"; then
 fi
 grep -Fq 'function RefreshProgress' "$PAGE" || \
 	fail 'SafeShield page must render the current user-facing refresh step'
-grep -Fq '<RefreshProgress data={data} />' "$PAGE" || \
+grep -Fq '<RefreshProgress data={data} needsAuth={needsAuth} />' "$PAGE" || \
 	fail 'SafeShield protection summary must include refresh progress'
-grep -Fq '<SummaryBadge data={data} />' "$PAGE" || \
+grep -Fq '<SummaryBadge data={data} needsAuth={needsAuth} />' "$PAGE" || \
 	fail 'SafeShield summary must keep the top status badge for fast protection-state recognition'
 grep -Fq "<SummaryFact label=\"SafeShield\" value={data.version ?? '확인되지 않음'} />" "$PAGE" || \
 	fail 'SafeShield summary facts must expose the installed SafeShield version instead of duplicating protection status'

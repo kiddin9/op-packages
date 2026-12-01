@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
 import {
   fetchDeviceRegistrationStatus,
@@ -7,21 +7,9 @@ import {
   type DeviceRegistrationStatus,
 } from '../api/smartsafehub';
 
-const PAIRING_POLL_INTERVAL_MS = 5_000;
+import { shouldSyncPairing } from './deviceRegistrationPolling';
+
 const LOCAL_STATUS_POLL_INTERVAL_MS = 5_000;
-
-function pairingStillValid(status: DeviceRegistrationStatus | null): boolean {
-  if (!status?.pairingCode || status.accountRegistered === true) {
-    return false;
-  }
-
-  if (!status.pairingExpiresAt) {
-    return true;
-  }
-
-  const expiresAt = Date.parse(status.pairingExpiresAt);
-  return !Number.isFinite(expiresAt) || expiresAt > Date.now();
-}
 
 export function useDeviceRegistration(enabled: boolean) {
   const [data, setData] = useState<DeviceRegistrationStatus | null>(null);
@@ -31,6 +19,8 @@ export function useDeviceRegistration(enabled: boolean) {
   const [refreshing, setRefreshing] = useState(false);
   const [pairingBusy, setPairingBusy] = useState(false);
   const refreshPromiseRef = useRef<Promise<DeviceRegistrationStatus | null> | null>(null);
+  const pairingRequestRef = useRef(false);
+  const lastPairingSync = useRef(-Infinity);
   const requestGeneration = useRef(0);
   const mounted = useRef(true);
   const commitStatus = useCallback((status: DeviceRegistrationStatus, generation: number) => {
@@ -83,6 +73,7 @@ export function useDeviceRegistration(enabled: boolean) {
 
   const requestPairing = useCallback(async () => {
     const generation = ++requestGeneration.current;
+    pairingRequestRef.current = true;
     setPairingBusy(true);
     try {
       const status = await requestDevicePairingCode();
@@ -90,6 +81,7 @@ export function useDeviceRegistration(enabled: boolean) {
       return status;
     }
     finally {
+      pairingRequestRef.current = false;
       setPairingBusy(false);
     }
   }, [commitStatus]);
@@ -130,57 +122,49 @@ export function useDeviceRegistration(enabled: boolean) {
   }, [enabled, refresh, commitStatus]);
 
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
+    if (!enabled) return;
 
     let active = true;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden' || refreshPromiseRef.current) return;
+    let reading = false;
+    const poll = async () => {
+      if (!active || reading || document.hidden ||
+          refreshPromiseRef.current || pairingRequestRef.current) return;
+      reading = true;
       const generation = ++requestGeneration.current;
-      void fetchDeviceRegistrationStatus()
-        .then((localStatus) => {
-          if (!active) return;
-          if (commitStatus(localStatus, generation)) setSyncError(null);
-        })
-        .catch(() => {
-          // The periodic local read is best-effort. The initial load and
-          // explicit refresh paths remain responsible for visible errors.
-        });
-    }, LOCAL_STATUS_POLL_INTERVAL_MS);
+      try {
+        const localStatus = await fetchDeviceRegistrationStatus();
+        if (!active || !commitStatus(localStatus, generation)) return;
+        setSyncError(null);
+        // Polling the local snapshot alone cannot observe website approval.
+        // Ask the existing detached sync worker to check Hub while a code is
+        // valid, with the same 30s cadence as its server-side job cache.
+        if (document.visibilityState !== 'hidden' && !pairingRequestRef.current &&
+            shouldSyncPairing(localStatus, Date.now(), performance.now() - lastPairingSync.current)) {
+          lastPairingSync.current = performance.now();
+          await refresh();
+        }
+      }
+      catch {
+        // Periodic local reads are best-effort; explicit refresh reports errors.
+      }
+      finally {
+        reading = false;
+      }
+    };
 
+    const timer = window.setInterval(() => void poll(), LOCAL_STATUS_POLL_INTERVAL_MS);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void poll();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [enabled, commitStatus]);
+  }, [enabled, commitStatus, refresh]);
 
   useEffect(() => () => { mounted.current = false; }, []);
-
-  const shouldPoll = useMemo(() => pairingStillValid(data) ||
-    data?.pairingOperation?.phase === 'starting' || data?.pairingOperation?.phase === 'running', [data]);
-
-  useEffect(() => {
-    if (!enabled || !shouldPoll) {
-      return;
-    }
-
-    let active = true;
-    let timer = 0;
-
-    const poll = async () => {
-      const generation = ++requestGeneration.current;
-      const status = await fetchDeviceRegistrationStatus().catch(() => null);
-      if (active && status) commitStatus(status, generation);
-      if (active) timer = window.setTimeout(() => void poll(), PAIRING_POLL_INTERVAL_MS);
-    };
-
-    timer = window.setTimeout(() => void poll(), PAIRING_POLL_INTERVAL_MS);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [enabled, commitStatus, shouldPoll]);
 
   return {
     data,

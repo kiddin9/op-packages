@@ -542,6 +542,88 @@ test('dashboard customization supports presets, multiple traffic panels, Wi-Fi/t
 	} finally { await dark.context.close(); }
 });
 
+test('dashboard drag sorting previews module and section order, cancels safely and persists on save', async () => {
+	for (const build of ['src', 'min']) {
+		const { page, context, errors } = await open('/' + build + '/preview/index.html?lang=en', { width: 1440, height: 1000 });
+		try {
+			await dashboardReady(page);
+			const panels = () => page.$$eval('.cb-dash > [data-panel-key]', (els) => els.map((el) => el.dataset.panelKey));
+			const initial = await panels();
+			const row = (key) => page.locator('.cb-sheet [data-row-key="' + key + '"]');
+			const group = (key) => page.locator('.cb-sheet [data-sec-key="' + key + '"]');
+			const sections = () => page.$$eval('.cb-sheet [data-sec-key]', (els) => els.map((el) => el.dataset.secKey));
+			const drag = async (item, target, { section = false, cancel = false, during } = {}) => {
+				const handle = item.locator(section ? '.cb-sheet-group-head > .cb-drag-handle' : ':scope > .cb-drag-handle');
+				await handle.hover();
+				const src = await handle.boundingBox();
+				const box = await item.boundingBox();
+				const dst = await target.boundingBox();
+				const x = src.x + src.width / 2;
+				const y = src.y + src.height / 2;
+				// Position the dragged item's center just above the target's center.
+				const endY = dst.y + dst.height / 2 - 8 + (y - box.y) - box.height / 2;
+				await page.mouse.move(x, y);
+				await page.mouse.down();
+				await page.mouse.move(x, y - 6, { steps: 2 });
+				await page.waitForSelector('.cb-drag-ghost');
+				await page.mouse.move(x, endY, { steps: 12 });
+				if (during) await during();
+				if (cancel) await page.keyboard.press('Escape');
+				await page.mouse.up();
+				await page.waitForTimeout(450);
+				assert.equal(await page.locator('.cb-drag-ghost, .cb-drag-slot, body.cb-dragging').count(), 0, 'drag state is cleaned up');
+			};
+			await page.click('.cb-customize-btn');
+			await page.waitForSelector('.cb-sheet.show');
+			assert.equal(await row('resources').locator(':scope > .cb-drag-handle').count(), 1, 'enabled module has a left drag handle');
+			assert.equal(await page.locator('.cb-sheet-group-head > .cb-drag-handle').count(), 4, 'each section has a left drag handle');
+			await drag(row('resources'), row('traffic:auto#0'), { during: async () => {
+				const live = await panels();
+				assert.ok(live.indexOf('resources') < live.indexOf('traffic:auto#0'), 'dashboard order updates before mouse release');
+			} });
+			const afterMonitor = await panels();
+			await drag(row('tiles:uptime'), row('tiles:devices'), { cancel: true });
+			assert.deepEqual(await panels(), afterMonitor, 'Escape restores only the current drag');
+			assert.equal(await page.locator('.cb-sheet.show').count(), 1, 'Escape during dragging keeps the drawer open');
+			await drag(row('tiles:uptime'), row('tiles:devices'));
+			assert.ok((await panels()).indexOf('tile:uptime') < (await panels()).indexOf('tile:devices'));
+			await drag(row('details:interfaces'), row('details:clients'));
+			assert.ok((await panels()).indexOf('detail:interfaces') < (await panels()).indexOf('detail:clients'));
+			// After a drop, controls must bind to their new index rather than a stale row.
+			await row('details:interfaces').locator('input').click();
+			assert.equal(await page.locator('.cb-interfaces').count(), 0);
+			assert.equal(await page.locator('.cb-clients').count(), 1);
+			await row('details:interfaces').locator('input').click();
+			await page.locator('.cb-sheet-body').evaluate((el) => { el.scrollTop = 0; });
+			await drag(group('monitor'), group('topology'), { section: true });
+			assert.deepEqual(await sections(), ['monitor', 'topology', 'tiles', 'details']);
+			assert.ok((await panels()).indexOf('resources') < (await panels()).indexOf('topology'));
+			await page.click('.cb-sheet-foot button:has-text("Cancel")');
+			await page.waitForFunction(() => !document.querySelector('.cb-sheet'));
+			assert.deepEqual(await panels(), initial, 'Cancel restores the saved layout');
+			await page.click('.cb-customize-btn');
+			await page.waitForSelector('.cb-sheet.show');
+			await drag(row('resources'), row('traffic:auto#0'));
+			await page.locator('.cb-sheet-body').evaluate((el) => { el.scrollTop = 0; });
+			await drag(group('monitor'), group('topology'), { section: true });
+			const saved = await panels();
+			await page.click('.cb-sheet-foot .cbi-button-save');
+			await page.waitForFunction(() => !document.querySelector('.cb-sheet'));
+			await page.reload();
+			await dashboardReady(page);
+			assert.deepEqual(await panels(), saved, 'saved drag order survives reload');
+			await page.setViewportSize({ width: 390, height: 844 });
+			await page.click('.cb-customize-btn');
+			await page.waitForSelector('.cb-sheet.show');
+			await drag(row('tiles:uptime'), row('tiles:devices'));
+			assert.ok((await panels()).indexOf('tile:uptime') < (await panels()).indexOf('tile:devices'));
+			assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'left handles fit the phone layout');
+			await shot(page, 'dashboard-drag-' + build + '-phone.png');
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	}
+});
+
 test('simple menu customization supports search multi-select, reordering, cancel rollback, persistence, guardrails and mobile drawer handoff', async () => {
 	/* 1. Desktop zh-Hans: live preview with unobstructed sidebar, search/multi-select, reorder, cancel rollback, save & reload, restore default */
 	const { page, context, errors } = await open('/src/preview/index.html?lang=zh-Hans', { width: 1440, height: 1000 });
@@ -1887,8 +1969,8 @@ test('settings page: buttons, links, fields and status text share one centre lin
 	for (const width of [1200, 390]) {
 		const { page, context, errors } = await open('/src/tests/fixtures/settings.html', { width });
 		await page.waitForSelector('body[data-ready]');
-		/* a status message next to the mirror field, as after saving */
-		await page.evaluate(() => { document.querySelector('#carbon-mirror').closest('.cb-update-field').querySelector('.cb-update-note').textContent = '已保存。'; });
+		/* a status message under the mirror row title, as after saving */
+		await page.evaluate(() => { document.querySelector('#carbon-mirror').closest('.cb-set-row').querySelector('.cb-update-note').textContent = '已保存。'; });
 		const rows = await page.evaluate(() => [...document.querySelectorAll('.cb-update-actions, .cb-logo-actions, .cb-update-field')].map((row) => {
 			const kids = [...row.children].filter((c) => c.offsetParent && c.getBoundingClientRect().width);
 			/* compare items on the same line only (rows may wrap on phones) */
@@ -1900,7 +1982,7 @@ test('settings page: buttons, links, fields and status text share one centre lin
 			});
 			return { row: row.className, spread: Math.max(...Object.values(lines).map((m) => Math.max(...m) - Math.min(...m))) };
 		}));
-		assert.equal(rows.length, 6, JSON.stringify(rows));
+		assert.equal(rows.length, 5, JSON.stringify(rows));
 		const stray = await page.evaluate(() => [...document.querySelectorAll('#view *')].flatMap((el) => [...el.childNodes])
 			.filter((n) => n.nodeType === 3 && /^(null|undefined)$/.test(n.textContent.trim())).length);
 		assert.equal(stray, 0, 'no "null" / "undefined" text from absent children');
@@ -1919,6 +2001,20 @@ test('settings page: buttons, links, fields and status text share one centre lin
 		rows.forEach((r) => assert.ok(r.spread <= 0.5, `${width}px ${r.row}: ${r.spread}px off centre`));
 		assert.deepEqual(errors, []);
 		await context.close();
+	}
+});
+
+test('settings page: device traffic source is automatic and has no setting', async () => {
+	for (const [width, query] of [[1200, ''], [390, '?readonly'], [320, '?native']]) {
+		const { page, context, errors } = await open('/src/tests/fixtures/settings.html' + query, { width });
+		try {
+			await page.waitForSelector('body[data-ready]');
+			assert.equal(await page.locator('#carbon-traffic-source').count(), 0);
+			assert.equal(await page.getByText('流量数据源', { exact: true }).count(), 0);
+			assert.equal(await page.getByText('Traffic source', { exact: true }).count(), 0);
+			assert.ok(await page.locator('#carbon-mirror').isVisible(), 'other settings remain available');
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
 	}
 });
 
@@ -2425,4 +2521,23 @@ test('slow topologyWired RPC does not block overview clients, CPU or traffic ren
 		assert.equal(await page.locator('.cb-topology .cb-topo-wired .cb-topo-row', { hasText: 'lan1' }).count(), 1, 'per-port wired mode upgrades once topologyWired resolves');
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
+});
+
+test('overview dashboard and long LuCI status badges fit narrow phones', async () => {
+	for (const width of [320, 390]) {
+		const { page, context, errors } = await open('/src/preview/index.html?lang=en', { width, height: 844 });
+		try {
+			await dashboardReady(page);
+			assert.equal(await page.locator('#cb-dashboard + #view').count(), 1, 'Carbon sits above the original overview');
+			await page.evaluate(() => {
+				const bar = document.getElementById('indicators');
+				bar.replaceChildren(...['Refreshing', 'Unsaved Changes: 1'].map(text => {
+					const badge = document.createElement('span'); badge.dataset.indicator = 'test'; badge.textContent = text; return badge;
+				}));
+			});
+			const bounds = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+			assert.ok(bounds.scroll <= bounds.width, JSON.stringify(bounds));
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	}
 });

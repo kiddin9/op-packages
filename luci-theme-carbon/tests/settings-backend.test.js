@@ -122,7 +122,7 @@ test('a symlinked upload is refused', () => {
 	assert.deepEqual(b.files(), []);
 });
 
-function dashboardBackend() {
+function dashboardBackend(method = 'set_dashboard') {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'carbon-dash-'));
 	const uciDir = path.join(dir, 'uci');
 	const uciCommitted = path.join(dir, 'uci-committed');
@@ -177,7 +177,7 @@ uci() {
 }
 `;
 	fs.writeFileSync(lib, uciStub + body.replaceAll('/etc/config/carbon', '${carbon_config}') + '\n');
-	const call = (payload, extraEnv = {}) => JSON.parse(execFileSync(process.env.CARBON_TEST_SH || 'sh', ['-c', `. "${lib}"; input='${JSON.stringify(payload).replace(/'/g, "'\\''")}'; set_dashboard`], {
+	const call = (payload, extraEnv = {}) => JSON.parse(execFileSync(process.env.CARBON_TEST_SH || 'sh', ['-c', `. "${lib}"; input='${JSON.stringify(payload).replace(/'/g, "'\\''")}'; ${method}`], {
 		encoding: 'utf8',
 		env: { ...process.env, ...extraEnv }
 	}));
@@ -1037,4 +1037,26 @@ test('install_release tries mirror -> GitHub Releases -> GitHub Pages fallback a
 			'https://mrjoechen.github.io/luci-theme-carbon/updates/v1.2.0/luci-theme-carbon_1.2.0-r1_all.ipk'
 		]);
 	} finally { env.cleanup(); }
+});
+
+test('homepage preference defaults off, persists both states, rejects invalid input and rolls back a failed save', () => {
+	const b = dashboardBackend('set_default_home');
+	assert.equal(b.readUci('carbon.home.enabled'), null);
+	assert.deepEqual(b.call({ enabled: '1' }), { default_home: true });
+	assert.equal(b.readUci('carbon.home.enabled'), '1');
+	assert.deepEqual(b.call({ enabled: '0' }), { default_home: false });
+	assert.equal(b.readUci('carbon.home.enabled'), '0');
+	for (const enabled of ['', 'yes', '2', '1; reboot']) {
+		assert.deepEqual(b.call({ enabled }), { error: 'invalid_home' });
+		assert.equal(b.readUci('carbon.home.enabled'), '0');
+	}
+	assert.deepEqual(b.call({ enabled: '1' }, { UCI_FAIL_COMMIT: '1' }), { error: 'state' });
+	assert.equal(b.readUci('carbon.home.enabled'), '0');
+	assert.deepEqual(b.reverts(), ['carbon.home']);
+});
+
+test('homepage preference writes require the existing Carbon settings write ACL', () => {
+	const acl = JSON.parse(fs.readFileSync('root/usr/share/rpcd/acl.d/luci-theme-carbon-update.json', 'utf8'))['luci-theme-carbon-update'];
+	assert.ok(acl.write.ubus['luci.carbon_update'].includes('set_default_home'));
+	assert.ok(!acl.read.ubus['luci.carbon_update'].includes('set_default_home'));
 });

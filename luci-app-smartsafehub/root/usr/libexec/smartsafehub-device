@@ -131,6 +131,7 @@ EOF
 
 post_json() {
  local url="$1" body="$2" out="$3" auth="${4:-}" log="${out}.log"
+ SSH_HTTP_STATUS=""
  rm -f "$out" "$log"
  if [ -n "$auth" ]; then
   ssh_http_request POST "$out" "$REQUEST_TIMEOUT_S" "$url" "$body" \
@@ -164,18 +165,38 @@ EOF
 }
 
 bootstrap() {
- local token device body out now uuid registered next issued_at
+ local token device body out now uuid registered next issued_at error pending code expires
  now="$(now_epoch)"; next=$((now + 60))
  token="$(ensure_local_credential)" || return 1
  device="$RUNTIME_DIR/device-bootstrap-device.$$.json"; body="$RUNTIME_DIR/device-bootstrap-request.$$.json"; out="$RUNTIME_DIR/device-bootstrap-response.$$.json"
- if ! read_device_payload "$device"; then write_state pending failed DEVICE_IDENTITY_UNAVAILABLE unknown '' '' '' "$next" 0; rm -f "$device"; return 1; fi
+ if ! read_device_payload "$device"; then
+  if [ "$(json_value "$STATE_FILE" '@.lastErrorCode')" != DEVICE_AUTH_RECOVERY_REQUIRED ]; then
+   write_state pending failed DEVICE_IDENTITY_UNAVAILABLE unknown '' '' '' "$next" 0
+  fi
+  rm -f "$device"; return 1
+ fi
  printf '{"credential":"%s","device":' "$(json_escape "$token")" > "$body"; cat "$device" >> "$body"; printf '}\n' >> "$body"
- if ! post_json "$API_BASE_URL/devices/bootstrap" "$body" "$out"; then write_state pending failed DEVICE_BOOTSTRAP_UNAVAILABLE unknown '' '' '' "$next" 0; rm -f "$device" "$body" "$out"; return 1; fi
+ if ! post_json "$API_BASE_URL/devices/bootstrap" "$body" "$out"; then
+  error=DEVICE_BOOTSTRAP_UNAVAILABLE; code=''; expires=''
+  if [ "${SSH_HTTP_STATUS:-}" = 409 ] || [ "$(json_value "$STATE_FILE" '@.lastErrorCode')" = DEVICE_AUTH_RECOVERY_REQUIRED ]; then
+   error=DEVICE_AUTH_RECOVERY_REQUIRED
+   code="$(json_value "$STATE_FILE" '@.pairingCode')"; expires="$(json_value "$STATE_FILE" '@.pairingExpiresAt')"
+   case "$code" in ????-????) ;; *) code=''; expires='' ;; esac
+  fi
+  write_state pending failed "$error" unknown '' "$code" "$expires" "$next" 0
+  rm -f "$device" "$body" "$out"; return 1
+ fi
  uuid="$(json_value "$out" '@.device.uuid')"; [ -n "$uuid" ] || { write_state pending failed DEVICE_BOOTSTRAP_INVALID unknown '' '' '' "$next" 0; rm -f "$device" "$body" "$out"; return 1; }
  issued_at="$(json_value "$CREDENTIAL_FILE" '@.issued_at')"; case "$issued_at" in ''|*[!0-9]*) issued_at="$now" ;; esac
  write_credential "$uuid" "$token" "$issued_at" || { rm -f "$device" "$body" "$out"; return 1; }
  registered="$(json_value "$out" '@.device.registered')"
- write_state registered active '' "$registered" free '' '' $((now + CHECK_INTERVAL_S)) "$now"
+ pending=false
+ if [ "$registered" = true ] || [ "$(json_value "$STATE_FILE" '@.lastErrorCode')" = DEVICE_AUTH_RECOVERY_REQUIRED ]; then pending=true; fi
+ if [ "$pending" = true ]; then
+  write_state registered active '' "$registered" '' '' '' $((now + CHECK_INTERVAL_S)) "$now" true
+ else
+  write_state registered active '' "$registered" free '' '' $((now + CHECK_INTERVAL_S)) "$now"
+ fi
  rm -f "$device" "$body" "$out"
 }
 
@@ -263,7 +284,7 @@ build_sync_request() {
 }
 
 status_sync() {
- local token body out now registered previous_registered previous_plan plan last_success next code expires protection_refresh_pending
+ local token body out now registered previous_registered previous_plan plan last_success next code expires protection_refresh_pending error
  now="$(now_epoch)"; next=$((now + CHECK_INTERVAL_S))
  ensure_device_bootstrapped || return 1
  token="$(credential_token)" || return 1
@@ -271,7 +292,7 @@ status_sync() {
  # Send the installed version on each sync, without delaying the request if
  # the local SafeShield version file is temporarily unavailable.
  build_sync_request "$body"
- if ! post_json "$API_BASE_URL/devices/sync" "$body" "$out" "$token"; then last_success="$(json_value "$STATE_FILE" '@.lastSuccessAt')"; case "$last_success" in ''|*[!0-9]*) last_success=0 ;; esac; protection_refresh_pending="$(json_value "$STATE_FILE" '@.protectionRefreshPending')"; write_state registered failed DEVICE_SYNC_UNAVAILABLE unknown '' "$(json_value "$STATE_FILE" '@.pairingCode')" "$(json_value "$STATE_FILE" '@.pairingExpiresAt')" "$next" "$last_success" "$protection_refresh_pending"; rm -f "$body" "$out"; return 1; fi
+ if ! post_json "$API_BASE_URL/devices/sync" "$body" "$out" "$token"; then last_success="$(json_value "$STATE_FILE" '@.lastSuccessAt')"; case "$last_success" in ''|*[!0-9]*) last_success=0 ;; esac; protection_refresh_pending="$(json_value "$STATE_FILE" '@.protectionRefreshPending')"; error=DEVICE_SYNC_UNAVAILABLE; if [ "${SSH_HTTP_STATUS:-}" = 401 ] || [ "$(json_value "$STATE_FILE" '@.lastErrorCode')" = DEVICE_AUTH_RECOVERY_REQUIRED ]; then error=DEVICE_AUTH_RECOVERY_REQUIRED; fi; write_state registered failed "$error" unknown '' "$(json_value "$STATE_FILE" '@.pairingCode')" "$(json_value "$STATE_FILE" '@.pairingExpiresAt')" "$next" "$last_success" "$protection_refresh_pending"; rm -f "$body" "$out"; return 1; fi
  previous_registered="$(json_value "$STATE_FILE" '@.accountRegistered')"
  previous_plan="$(ascii_lower "$(json_value "$STATE_FILE" '@.plan')")"
  registered="$(json_value "$out" '@.account.connected')"; [ -n "$registered" ] || registered="$(json_value "$out" '@.device.registered')"
@@ -460,16 +481,56 @@ recommended_fast_sync() {
  return "$rc"
 }
 
+recovery_pairing_session() {
+ local token device fingerprint body out code expires now replace_token=false
+ now="$(now_epoch)"
+ # A previously registered but rejected token cannot be reused as a new credential.
+ # Only replace it when the administrator explicitly requests a recovery code.
+ if credential_device_uuid >/dev/null 2>&1; then
+  token="$(generate_token)" || return 1
+  replace_token=true
+ else
+  token="$(credential_token)" || return 1
+ fi
+ device="$RUNTIME_DIR/device-recovery-device.$$.json"
+ body="$RUNTIME_DIR/device-recovery-request.$$.json"; out="$RUNTIME_DIR/device-recovery-response.$$.json"
+ read_device_payload "$device" || { rm -f "$device"; return 1; }
+ fingerprint="$(json_value "$device" '@.physical_fingerprint')"; rm -f "$device"
+ [ "${#fingerprint}" -eq 64 ] || return 1
+ printf '{"recovery":true,"physical_fingerprint":"%s","credential":"%s"}\n' "$(json_escape "$fingerprint")" "$(json_escape "$token")" > "$body"
+ if ! post_json "$API_BASE_URL/devices/pairing-sessions" "$body" "$out"; then
+  rm -f "$body" "$out"; return 1
+ fi
+ code="$(json_value "$out" '@.pairing_session.code')"; expires="$(json_value "$out" '@.pairing_session.expires_at')"
+ rm -f "$body" "$out"
+ [ -n "$code" ] && [ -n "$expires" ] || return 1
+ if [ "$replace_token" = true ]; then write_credential '' "$token" "$now" || return 1; fi
+ write_state pending active DEVICE_AUTH_RECOVERY_REQUIRED unknown '' "$code" "$expires" $((now + CHECK_INTERVAL_S)) 0 true
+}
+
 pairing_session() {
  local token body out code expires registered now plan last_success next protection_refresh_pending
  now="$(now_epoch)"; next=$((now + CHECK_INTERVAL_S))
- ensure_device_bootstrapped || return 1
+ if ! ensure_device_bootstrapped || [ "$(json_value "$STATE_FILE" '@.lastErrorCode')" = DEVICE_AUTH_RECOVERY_REQUIRED ]; then
+  [ "$(json_value "$STATE_FILE" '@.lastErrorCode')" = DEVICE_AUTH_RECOVERY_REQUIRED ] || return 1
+  recovery_pairing_session
+  return $?
+ fi
  token="$(credential_token)" || return 1
  body="$RUNTIME_DIR/device-pairing-request.$$.json"; out="$RUNTIME_DIR/device-pairing-response.$$.json"; printf '{}\n' > "$body"
  if ! post_json "$API_BASE_URL/devices/pairing-sessions" "$body" "$out" "$token"; then write_state registered failed DEVICE_PAIRING_SESSION_FAILED unknown '' '' '' "$next" 0; rm -f "$body" "$out"; return 1; fi
  code="$(json_value "$out" '@.pairing_session.code')"; expires="$(json_value "$out" '@.pairing_session.expires_at')"; registered="$(json_value "$out" '@.device.registered')"; plan="$(json_value "$STATE_FILE" '@.plan')"; last_success="$(json_value "$STATE_FILE" '@.lastSuccessAt')"; case "$last_success" in ''|*[!0-9]*) last_success=0 ;; esac
  protection_refresh_pending="$(json_value "$STATE_FILE" '@.protectionRefreshPending')"; [ "$protection_refresh_pending" = true ] || protection_refresh_pending=false
  write_state registered active '' "$registered" "$plan" "$code" "$expires" "$next" "$last_success" "$protection_refresh_pending"; rm -f "$body" "$out"
+}
+
+device_locked() {
+ local lock="$RUNTIME_DIR/device-credential.lock" rc=0
+ mkdir -p "$RUNTIME_DIR" || return 1
+ ssh_lock_acquire "$lock" 100 0.1 "$SLEEP_BIN" || return 75
+ "$@" || rc=$?
+ ssh_lock_release "$lock"
+ return "$rc"
 }
 
 retry_delay() {
@@ -506,7 +567,7 @@ daemon() {
  while [ "$STOP_REQUESTED" -eq 0 ]; do
   now="$(now_epoch)"
   if [ "$now" -ge "$next_full" ]; then
-   if ssh_runtime_execute status-sync status_sync; then
+   if ssh_runtime_execute status-sync device_locked status_sync; then
     failures=0; delay="$CHECK_INTERVAL_S"
    else
     delay="$(retry_delay "$failures")"
@@ -546,12 +607,12 @@ else
  ssh_runtime_debug_arg "${1:-daemon}" "${2:-}" || { echo 'invalid argument' >&2; exit 2; }
 fi
 case "${1:-daemon}" in
- prepare-credential) prepare_credential ;;
- bootstrap) bootstrap ;;
- status-sync|run-once) ssh_runtime_execute status-sync status_sync ;;
+ prepare-credential) device_locked prepare_credential ;;
+ bootstrap) device_locked bootstrap ;;
+ status-sync|run-once) ssh_runtime_execute status-sync device_locked status_sync ;;
  recommended-sync) recommended_fast_sync ;;
  recommended-revoke) recommended_revoke "${2:-}" ;;
- pairing-session) pairing_session ;;
+ pairing-session) device_locked pairing_session ;;
  status) [ -s "$STATE_FILE" ] && cat "$STATE_FILE" || printf '{}\n' ;;
  runtime-status) ssh_runtime_status ;;
  daemon) daemon ;;

@@ -10,13 +10,14 @@ const vm = require('node:vm');
 const source = fs.readFileSync('htdocs/luci-static/carbon/carbon.js', 'utf8');
 const brands = fs.readFileSync('htdocs/luci-static/carbon/brands.js', 'utf8');
 
-function load({ lang = 'en', src = '/luci-static/carbon/carbon.js?v=1.2.3-r4', catalogue = null, luciTr = null } = {}) {
+function load({ lang = 'en', src = '/luci-static/carbon/carbon.js?v=1.2.3-r4', catalogue = null, luciTr = null, location } = {}) {
 	const classes = new Set();
 	const element = () => ({
 		setAttribute() {}, getAttribute: () => null, classList: { toggle() {}, contains: () => false, add() {}, remove() {} },
 		addEventListener() {}, appendChild() {}, style: { setProperty() {} }
 	});
 	const window = {
+		location,
 		localStorage: { getItem: () => null, setItem() {} },
 		matchMedia: () => ({ matches: false, addEventListener() {} }),
 		addEventListener() {},
@@ -45,6 +46,13 @@ test('version comes from the ?v= parameter the theme header adds', () => {
 	assert.equal(load().version, '1.2.3-r4');
 	assert.equal(load({ src: '/luci-static/carbon/carbon.js' }).version, 'dev');
 	assert.equal(load({ src: '/x/carbon.js?v=<script>' }).version, 'dev');
+});
+
+test('the theme remembers the initial entry before a firmware view rewrites the URL', () => {
+	const location = { pathname: '/cgi-bin/luci/' };
+	const C = load({ location });
+	location.pathname = '/cgi-bin/luci/admin/quickstart';
+	assert.equal(C.initialPath, '/cgi-bin/luci/');
 });
 
 test('bundled catalogue first, then LuCI catalogues, then English; placeholders fill in order', () => {

@@ -32,6 +32,7 @@ import {
 const SMARTSAFEHUB_PRICING_URL = 'https://www.smartsafehub.com/pricing/';
 
 interface SafeShieldPageProps {
+  deviceRecoveryRequired?: boolean;
   action: SafeShieldAction | null;
   actionError: string | null;
   actionMessage: string | null;
@@ -161,8 +162,12 @@ function formatArtifactUpdatedAt(version: string | null): ComponentChildren {
     : <RelativeTimestamp timestamp={timestamp} />;
 }
 
-function getSummaryMessage(data: SafeShieldStatus): string {
+function getSummaryMessage(data: SafeShieldStatus, needsAuth: boolean): string {
   const protectionState = getProductProtectionState(data);
+
+  if (needsAuth) {
+    return '기기 인증이 필요합니다. SmartSafeHub 계정 메뉴에서 연결 코드를 발급해 주세요.';
+  }
 
   if (protectionState === 'protecting') {
     if (data.blocklist.validLineCount > 0) {
@@ -189,6 +194,9 @@ function getSummaryMessage(data: SafeShieldStatus): string {
   }
 
   if (protectionState === 'error') {
+    if (!data.blocklist.installed || data.blocklist.validLineCount === 0) {
+      return '보호 목록이 아직 설치되지 않았습니다. 아래 오류 내용을 확인해 주세요.';
+    }
     if (getProtectionSummaryLabel(data) === '보호 중') {
       return '기존 DNS 보호는 유지되고 있지만 최근 차단 목록 갱신을 완료하지 못했습니다.';
     }
@@ -222,10 +230,11 @@ function getHealthLabel(value: string): string {
   return labels[value] ?? value;
 }
 
-function SummaryBadge({ data }: { data: SafeShieldStatus }) {
+function SummaryBadge({ data, needsAuth }: { data: SafeShieldStatus; needsAuth: boolean }) {
   const protectionState = getProductProtectionState(data);
-  const stateClass =
-    protectionState === 'error'
+  const stateClass = needsAuth
+    ? 'bg-amber-50 text-amber-800 ring-amber-200'
+    : protectionState === 'error'
       ? 'bg-red-50 text-red-700 ring-red-200'
       : protectionState === 'disabled'
         ? 'bg-slate-100 text-slate-700 ring-slate-200'
@@ -239,7 +248,7 @@ function SummaryBadge({ data }: { data: SafeShieldStatus }) {
     <span
       class={`inline-flex items-center rounded-full px-3 py-1.5 text-xs font-extrabold ring-1 ring-inset ${stateClass}`}
     >
-      {getSummaryLabel(data)}
+      {needsAuth ? '인증 필요' : getSummaryLabel(data)}
     </span>
   );
 }
@@ -310,7 +319,7 @@ function RefreshDonut({
   );
 }
 
-function RefreshProgress({ data }: { data: SafeShieldStatus }) {
+function RefreshProgress({ data, needsAuth }: { data: SafeShieldStatus; needsAuth: boolean }) {
   const refreshing = isSafeShieldRefreshTransition(data.status, data.stage);
   const protectionState = getProductProtectionState(data);
   const failed = protectionState === 'error';
@@ -321,7 +330,9 @@ function RefreshProgress({ data }: { data: SafeShieldStatus }) {
 
   const step = getSafeShieldRefreshStep(data.stage);
   const errorMessage = failed
-    ? getSafeShieldRefreshErrorMessage(data.runtime.lastErrorCode, data.stage)
+    ? needsAuth
+      ? '기기 인증을 완료한 뒤 보호 목록을 갱신할 수 있습니다.'
+      : getSafeShieldRefreshErrorMessage(data.runtime.lastErrorCode, data.stage)
     : null;
 
   return (
@@ -536,6 +547,7 @@ function ActionFeedback({
 }
 
 export function SafeShieldPage({
+  deviceRecoveryRequired = false,
   action,
   actionError,
   actionMessage,
@@ -600,6 +612,9 @@ export function SafeShieldPage({
   // A failed refresh keeps its last stage for diagnostics. Only an actively
   // running refresh should disable protection and retry controls.
   const refreshing = data.status === 'running';
+  // SafeShield r1 does not expose an HTTP status. Use the account helper's
+  // confirmed credential conflict, not a generic refresh or network failure.
+  const needsAuth = enabled && data.status !== 'disabled' && !refreshing && deviceRecoveryRequired;
   const actionBusy = action !== null;
   const preserveBlocklistCount =
     isSafeShieldRefreshTransition(data.status, data.stage) ||
@@ -649,9 +664,9 @@ export function SafeShieldPage({
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <h3 class="m-0 text-base font-black text-slate-950">현재 보호 상태</h3>
-                  <SummaryBadge data={data} />
+                  <SummaryBadge data={data} needsAuth={needsAuth} />
                 </div>
-                <p class="mt-2 mb-0 text-sm leading-6 text-slate-600">{getSummaryMessage(data)}</p>
+                <p class="mt-2 mb-0 text-sm leading-6 text-slate-600">{getSummaryMessage(data, needsAuth)}</p>
               </div>
             </div>
             <div class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap xl:justify-end">
@@ -689,7 +704,12 @@ export function SafeShieldPage({
               </button>
             </div>
           </div>
-          <RefreshProgress data={data} />
+          {needsAuth ? (
+            <a href="#account" class="mt-4 inline-flex min-h-11 items-center rounded-xl border border-teal-700 px-4 text-sm font-bold text-teal-700 no-underline">
+              SmartSafeHub 계정으로 이동 →
+            </a>
+          ) : null}
+          <RefreshProgress data={data} needsAuth={needsAuth} />
           <dl class="mt-5 mb-0 grid min-w-0 grid-cols-2 overflow-hidden rounded-xl border border-slate-200 bg-slate-200">
             <SummaryFact label="SafeShield" value={data.version ?? '확인되지 않음'} />
             <SummaryFact label="Blocklist" value={`${formatNumber(displayedBlocklistCount)}개 도메인`} />

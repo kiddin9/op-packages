@@ -14,6 +14,9 @@ trap 'rm -f "$TMP"' EXIT HUP INT TERM
     find "$ROOT_DIR/root/usr/lib" -type f -name '*.sh' -print
     find "$ROOT_DIR/root/usr/libexec" "$ROOT_DIR/root/etc/init.d" \
         "$ROOT_DIR/root/etc/rc.button" -type f -print
+    if [ -d "$ROOT_DIR/root/lib/preinit" ]; then
+        find "$ROOT_DIR/root/lib/preinit" -type f -print
+    fi
 } | LC_ALL=C sort -u > "$TMP"
 [ -s "$TMP" ] || fail 'no shell sources found'
 while IFS= read -r script; do

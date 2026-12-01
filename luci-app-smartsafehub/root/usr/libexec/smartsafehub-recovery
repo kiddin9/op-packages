@@ -1,0 +1,98 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Non-destructive AX3000SM pilot; invoked only through an existing root SSH login.
+set -f
+umask 077
+. /usr/lib/smartsafehub/recovery-pilot.sh
+
+fail() { printf 'RECOVERY_ERROR %s\n' "$1" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || fail ROOT_REQUIRED
+
+# Forced command: never evaluate the client command as shell code.
+if [ "${1:-}" = pilot-session ]; then
+	[ "$#" = 1 ] && sshrec_local_peer "${SSH_CONNECTION:-}" &&
+		sshrec_gate '' && sshrec_mount_safe && sshrec_live &&
+		[ -f "$sshrec_ram/active" ] && [ ! -e /tmp/failsafe ] || fail NOT_ACTIVE
+	session="$(cat "$sshrec_ram/session")" || fail SESSION
+	if [ -f "$sshrec_ram/restore-mode" ]; then
+		sshrec_restore_gate '' || fail ROM_UNSUPPORTED
+		# Serialize commands and shutdown. A killed command must fail closed.
+		mkdir "$sshrec_ram/command.lock" || fail BUSY
+		trap 'rmdir "$sshrec_ram/command.lock"' EXIT
+		trap 'exit 1' HUP INT TERM
+		sshrec_live && [ -f "$sshrec_ram/active" ] || fail NOT_ACTIVE
+		. /usr/lib/smartsafehub/recovery-restore.sh
+		sshrec_restore_dispatch "$session" "${SSH_ORIGINAL_COMMAND:-}" || fail COMMAND_DENIED
+	else
+		sshrec_dispatch "$session" "${SSH_ORIGINAL_COMMAND:-}" || fail COMMAND_DENIED
+	fi
+	exit 0
+fi
+
+awk '$2=="/rom" && $3=="squashfs" && $4 ~ /(^|,)ro(,|$)/ {ok=1} END {exit !ok}' /proc/mounts || fail ROM_UNSUPPORTED
+sshrec_gate /rom || fail ROM_UNSUPPORTED
+# Normal path requires an already authenticated root SSH session from the
+# isolated, fixed installer address. Never enable SSH or alter passwords.
+# The dedicated CGI can read ONLY the public key from a verified LAN1 peer.
+# Normal SSH support/arm also independently checks LAN1 before any mutation.
+if [ "${1:-}" = web-host-key ] && [ "$#" = 1 ]; then
+	sshrec_lan1_peer "${REMOTE_ADDR:-}" || fail LAN1_REQUIRED
+else
+	sshrec_local_peer "${SSH_CONNECTION:-}" || fail LOCAL_SSH_REQUIRED
+	sshrec_lan1_peer 192.168.1.100 || fail LAN1_REQUIRED
+fi
+awk -F: '$1=="root" && $2 ~ /^\$/ {ok=1} END {exit !ok}' /etc/shadow || fail PASSWORD_NOT_CONFIGURED
+sshrec_geometry || fail UBI_LAYOUT
+awk '$2=="/overlay" && $3=="ubifs" && $1 ~ /^(ubi0:rootfs_data|\/dev\/ubi0_2)$/ {ok=1} END {exit !ok}' /proc/mounts || fail OVERLAY_UNSUPPORTED
+[ -d /overlay/upper ] && [ ! -L /overlay/upper ] &&
+	[ -d /overlay/upper/etc ] && [ ! -L /overlay/upper/etc ] &&
+	[ -d /overlay/upper/etc/dropbear ] && [ ! -L /overlay/upper/etc/dropbear ] || fail UPPER_UNSUPPORTED
+pin="$(sshrec_host_public "$sshrec_host")" || fail HOST_KEY
+[ "$(sshrec_host_public "/overlay/upper$sshrec_host")" = "$pin" ] || fail HOST_KEY_NOT_IN_UPPER
+
+case "${1:-}" in
+	web-host-key)
+		[ "$#" = 1 ] || fail ARGUMENTS
+		printf '%s\n' "$pin" ;;
+	support)
+		[ "$#" = 1 ] || fail ARGUMENTS
+		printf 'RECOVERY_PILOT_SUPPORTED schema=1 model=iptime,ax3000sm host=ssh-ed25519 %s\n' "$pin" ;;
+	restore-support)
+		[ "$#" = 1 ] && sshrec_restore_gate /rom || fail ROM_UNSUPPORTED
+		printf 'RECOVERY_RESTORE_SUPPORTED schema=1 model=iptime,ax3000sm host=ssh-ed25519 %s\n' "$pin" ;;
+	arm|arm-restore|cancel)
+		action="$1"
+		sshrec_runtime_ready || fail RUNTIME
+		mkdir "$sshrec_lock" || fail BUSY
+		trap '[ -z "${pending_tmp:-}" ] || rm -f "$pending_tmp"; rmdir "$sshrec_lock"' EXIT
+		trap 'exit 1' HUP INT TERM
+		if [ "$action" = cancel ]; then
+			[ "$#" = 2 ] && sshrec_session_valid "$2" && sshrec_read_request "/overlay$sshrec_path" &&
+				[ "$2" = "$sshrec_session" ] || fail SESSION
+			rm -f "/overlay$sshrec_path" && sync && [ ! -e "/overlay$sshrec_path" ] || fail CANCEL
+			printf 'RECOVERY_PILOT_CANCELLED\n'
+			exit 0
+		fi
+		[ "$#" = 4 ] && sshrec_session_valid "$2" && sshrec_key_valid "$3" &&
+			[ "$4" = "$pin" ] || fail ARGUMENTS
+		[ ! -e "/overlay$sshrec_path" ] && [ ! -L "/overlay$sshrec_path" ] || fail PENDING
+		schema=1
+		if [ "$action" = arm-restore ]; then
+			sshrec_restore_gate /rom || fail ROM_UNSUPPORTED
+			schema=2
+		fi
+		pending_tmp="$(mktemp /overlay/.smartsafehub-recovery.XXXXXX)" || fail STORE
+		printf '%s\niptime,ax3000sm\n%s\n%s\n%s\n' "$schema" "$2" "$3" "$4" > "$pending_tmp" &&
+			sshrec_read_request "$pending_tmp" || fail STORE
+		mv "$pending_tmp" "/overlay$sshrec_path" || fail STORE
+		if ! sync || ! sshrec_read_request "/overlay$sshrec_path"; then
+			rm -f "/overlay$sshrec_path" && sync || fail STORE_AND_CANCEL
+			fail STORE
+		fi
+		printf 'RECOVERY_PILOT_ARMED session=%s\n' "$2"
+		if ! reboot; then
+			rm -f "/overlay$sshrec_path" && sync || fail REBOOT_AND_CANCEL
+			fail REBOOT
+		fi ;;
+	*) fail ARGUMENTS ;;
+esac

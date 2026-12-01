@@ -8,6 +8,53 @@
    [data-darkmode="true"] on <html>, which Carbon sets like Argon does.
    ========================================================================== */
 
+/* --- luci-mod-dashboard: KPI, chart and detail cards ---------------------
+   Dashboard uses .cbi-section itself as the card, rather than Carbon's
+   usual .cbi-section-node/table surface. Keep the layout editor's nested
+   form sections on their normal LuCI styles. */
+[data-page="admin-dashboard"] #view > .Dashboard {
+	/* Outrank the view's dynamically loaded light/dark fallback palette. */
+	--dashboard-surface-alt: var(--cb-fill-2);
+	--dashboard-text: var(--cb-text);
+	--dashboard-text-muted: var(--cb-text-2);
+	--dashboard-border: var(--cb-sep);
+	--dashboard-primary: var(--cb-blue);
+	--dashboard-success: var(--cb-green);
+	--dashboard-warn: var(--cb-orange);
+}
+
+/* Inactive tabs use height: 0; padding there would leave empty space. */
+[data-page="admin-dashboard"] .Dashboard > :is(.dashboard-kpi-row, .dashboard-charts) > .cbi-section,
+[data-page="admin-dashboard"] .Dashboard > .cbi-map > .cbi-map-tabbed > .cbi-section[data-tab-active="true"]:not([data-tab="layout"]) {
+	padding: 18px 20px;
+	background: var(--cb-card);
+	border-radius: var(--cb-radius);
+	box-shadow: var(--cb-shadow);
+}
+
+[data-page="admin-dashboard"] .dashboard-charts > .cbi-section > h3 {
+	padding: 0;
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--cb-text);
+	text-transform: none;
+	letter-spacing: normal;
+}
+
+/* The detail pane already supplies the surface; avoid a second card. */
+[data-page="admin-dashboard"] .Dashboard > .cbi-map > .cbi-map-tabbed > .cbi-section:not([data-tab="layout"]) > .table {
+	background: transparent;
+	border-radius: 0;
+	box-shadow: none;
+}
+
+@media (max-width: 760px) {
+	[data-page="admin-dashboard"] .Dashboard > :is(.dashboard-kpi-row, .dashboard-charts) > .cbi-section,
+	[data-page="admin-dashboard"] .Dashboard > .cbi-map > .cbi-map-tabbed > .cbi-section[data-tab-active="true"]:not([data-tab="layout"]) {
+		padding: 16px;
+	}
+}
+
 /* --- luci-app-diskman: partition bar under each disk ---------------------
    A bare <tr> with one colspan cell of inline-styled, inline-block segments
    (fixed % widths, white-space: nowrap, padding: 0). As a flex row the

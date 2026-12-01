@@ -79,7 +79,7 @@ function load({ uci = {}, lang = 'en', info = {}, meminfo = null, dirs = {}, fil
 	const listeners = {};
 	const context = {
 		baseclass: { extend: (v) => v }, session: {},
-		traffic: { read: source => source },
+		traffic: { read: (...args) => args },
 		fs: {
 			list: (dir) => {
 				if (!(dir in dirs)) return Promise.reject(new Error('ENOENT: ' + dir));
@@ -121,9 +121,9 @@ function infoProvider(options) {
 	return provider;
 }
 
-test('device speeds pass only the configured traffic source to the collector', () => {
-	for (const [trafficSource, expected] of [[undefined, 'nlbwmon'], ['invalid', 'nlbwmon'], ['nlbwmon', 'nlbwmon'], ['nftables', 'nftables']])
-		assert.equal(infoProvider({ trafficSource }).deviceTraffic(), expected);
+test('device speeds let the collector select its source and ignore legacy settings', () => {
+	for (const trafficSource of [undefined, 'invalid', 'nlbwmon', 'nftables'])
+		assert.deepEqual(infoProvider({ trafficSource }).deviceTraffic(), []);
 });
 
 const containerMeminfo = `MemTotal:        1048576 kB

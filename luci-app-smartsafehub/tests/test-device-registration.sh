@@ -77,10 +77,6 @@ grep -Fq 'refreshDeviceRegistrationStatus' "$ACCOUNT_HOOK" || {
 	echo 'account registration hook must synchronize the latest Hub state' >&2
 	exit 1
 }
-grep -Fq 'const PAIRING_POLL_INTERVAL_MS = 5_000;' "$ACCOUNT_HOOK" || {
-	echo 'account registration hook must poll while a pairing code is active' >&2
-	exit 1
-}
 grep -Fq 'const LOCAL_STATUS_POLL_INTERVAL_MS = 5_000;' "$ACCOUNT_HOOK" || {
 	echo 'account page must watch router-local registration state while it stays open' >&2
 	exit 1
@@ -89,8 +85,8 @@ grep -Fq 'window.setInterval' "$ACCOUNT_HOOK" || {
 	echo 'account page must periodically reread router-local registration state' >&2
 	exit 1
 }
-grep -Fq 'if (!status?.pairingCode || status.accountRegistered === true)' "$ACCOUNT_HOOK" || {
-	echo 'pairing polling must stop once the account is connected' >&2
+grep -Fq 'shouldSyncPairing(localStatus, Date.now(), performance.now() - lastPairingSync.current)' "$ACCOUNT_HOOK" || {
+	echo 'pairing polling must request Hub sync while an unconsumed code is valid' >&2
 	exit 1
 }
 grep -Fq 'if (loading && !data) return <LoadingPanel />;' "$ACCOUNT_PAGE" || {
@@ -135,7 +131,7 @@ printf '%s\n' "$status_block" | grep -Fq 'ensure_device_bootstrapped || return 1
 	echo 'status sync must bootstrap credentials that do not have a device UUID yet' >&2
 	exit 1
 }
-printf '%s\n' "$pairing_block" | grep -Fq 'ensure_device_bootstrapped || return 1' || {
+printf '%s\n' "$pairing_block" | grep -Fq '! ensure_device_bootstrapped' || {
 	echo 'pairing must bootstrap credentials that do not have a device UUID yet' >&2
 	exit 1
 }
@@ -211,7 +207,7 @@ case "$expr" in
 	'@.token') sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$file" ;;
 	'@.device_uuid') sed -n 's/.*"device_uuid":"\([^"]*\)".*/\1/p' "$file" ;;
 	'@.issued_at') sed -n 's/.*"issued_at":\([0-9][0-9]*\).*/\1/p' "$file" ;;
-	'@.device.physical_fingerprint') printf '%064d\n' 0 | tr '0' 'a' ;;
+	'@.physical_fingerprint'|'@.device.physical_fingerprint') printf '%064d\n' 0 | tr '0' 'a' ;;
 	'@.device.fingerprint_version') echo 1 ;;
 	'@.device.identity_provider') echo test ;;
 	'@.device.identity_source') echo test ;;
@@ -237,6 +233,7 @@ case "$expr" in
 	'@.credential.rotation_due') echo false ;;
 	'@.pairing_session.code') echo ABCD-EFGH ;;
 	'@.pairing_session.expires_at') echo 2026-10-08T12:00:00Z ;;
+	'@.lastErrorCode') sed -n 's/.*"lastErrorCode":"\([^"]*\)".*/\1/p' "$file" ;;
 	'@.lastSuccessAt') sed -n 's/.*"lastSuccessAt":\([0-9][0-9]*\).*/\1/p' "$file" ;;
 	'@.pairingCode') sed -n 's/.*"pairingCode":"\([^"]*\)".*/\1/p' "$file" ;;
 	'@.pairingExpiresAt') sed -n 's/.*"pairingExpiresAt":"\([^"]*\)".*/\1/p' "$file" ;;
@@ -314,6 +311,7 @@ done
 printf '%s\n' "$url" >> "$SMARTSAFEHUB_TEST_URL_LOG"
 case "$url" in
 	*/devices/bootstrap)
+		if [ "${SMARTSAFEHUB_TEST_CONFLICT:-0}" = 1 ]; then printf 409; exit 22; fi
 		[ -n "$body" ] && cp "$body" "$SMARTSAFEHUB_TEST_BOOTSTRAP_BODY"
 		cat > "$out" <<'JSON'
 {"device":{"uuid":"11111111-1111-1111-1111-111111111111","registered":false},"credential":{"rotate_after":"2027-01-01T00:00:00Z"}}
@@ -323,6 +321,7 @@ JSON
 		printf '{"device":{"uuid":"11111111-1111-1111-1111-111111111111","registered":false},"entitlement":{"plan":"%s"},"credential":{"rotation_due":false}}\n' "${SMARTSAFEHUB_TEST_PLAN:-free}" > "$out"
 		;;
 	*/devices/pairing-sessions)
+		if [ -n "${SMARTSAFEHUB_TEST_RECOVERY_BODY:-}" ]; then cp "$body" "$SMARTSAFEHUB_TEST_RECOVERY_BODY"; fi
 		cat > "$out" <<'JSON'
 {"device":{"uuid":"11111111-1111-1111-1111-111111111111","registered":false},"pairing_session":{"code":"ABCD-EFGH","expires_at":"2026-10-08T12:00:00Z"}}
 JSON
@@ -703,3 +702,35 @@ grep -Fq '"plan":"free"' "$PLAN_RETRY_RUNTIME/device.json" || {
   exit 1
 }
 printf 'PASS: device registration, entitlements and refresh retries\n'
+
+# Recovery: polling must not discard a code or create a new one, and an
+# approved existing account must refresh protection even on the Free plan.
+RECOVERY_DIR="$TMP_DIR/recovery"
+mkdir -p "$RECOVERY_DIR"
+cp "$CREDENTIAL_FILE" "$RECOVERY_DIR/credential.json"
+export SMARTSAFEHUB_DEVICE_RUNTIME_DIR="$RECOVERY_DIR"
+export SMARTSAFEHUB_DEVICE_STATE_FILE="$RECOVERY_DIR/device.json"
+export SMARTSAFEHUB_DEVICE_CREDENTIAL_FILE="$RECOVERY_DIR/credential.json"
+export SMARTSAFEHUB_DEVICE_JSONFILTER_BIN="$FAKE_JSONFILTER"
+export SMARTSAFEHUB_DEVICE_UBUS_BIN="$FAKE_UBUS"
+export SMARTSAFEHUB_TEST_URL_LOG="$RECOVERY_DIR/urls.log"
+export SMARTSAFEHUB_TEST_UBUS_LOG="$RECOVERY_DIR/ubus.log"
+export SMARTSAFEHUB_TEST_BOOTSTRAP_BODY="$RECOVERY_DIR/bootstrap.json"
+export SMARTSAFEHUB_TEST_RECOVERY_BODY="$RECOVERY_DIR/recovery.json"
+export SMARTSAFEHUB_TEST_CONFLICT=1
+export PATH="$FLOW_DIR:$PATH"
+if "$HELPER" status-sync; then exit 1; fi
+grep -Fq 'DEVICE_AUTH_RECOVERY_REQUIRED' "$RECOVERY_DIR/device.json"
+[ ! -f "$RECOVERY_DIR/recovery.json" ]
+"$HELPER" pairing-session
+grep -Fq '"recovery":true' "$RECOVERY_DIR/recovery.json"
+grep -Fq '"pairingCode":"ABCD-EFGH"' "$RECOVERY_DIR/device.json"
+if "$HELPER" status-sync; then exit 1; fi
+grep -Fq '"pairingCode":"ABCD-EFGH"' "$RECOVERY_DIR/device.json"
+[ "$(grep -c '/devices/pairing-sessions' "$RECOVERY_DIR/urls.log")" -eq 1 ]
+SMARTSAFEHUB_TEST_CONFLICT=0 SMARTSAFEHUB_TEST_ACCOUNT_CONNECTED=1 "$HELPER" status-sync
+grep -Fq '"accountRegistered":true' "$RECOVERY_DIR/device.json"
+grep -Fq '"pairingCode":null' "$RECOVERY_DIR/device.json"
+grep -Fq '"lastErrorCode":null' "$RECOVERY_DIR/device.json"
+[ "$(grep -c 'call safeshield refresh' "$RECOVERY_DIR/ubus.log")" -eq 1 ]
+echo 'PASS: existing pairing code recovers rejected device credential'

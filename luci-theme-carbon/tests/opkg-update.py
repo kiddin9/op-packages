@@ -77,6 +77,7 @@ class OpkgUpgrade(unittest.TestCase):
             has_setsid = shell('if command -v setsid >/dev/null 2>&1; then echo yes; else echo no; fi').strip()
             self.assertEqual(has_setsid, 'yes' if expect_setsid else 'no')
             shell('mkdir -p /var/lock; opkg update >/tmp/feeds.log 2>&1; opkg install curl ca-bundle flock >/tmp/tools.log 2>&1')
+            shell('sh /source/tests/opkg-lock.sh')
             shell(f'opkg install /source/.cache/opkg-update/legacy-{legacy_version}.ipk; cp -r /source/root/usr/. /usr/; chmod 755 /usr/libexec/rpcd/luci.carbon_update')
             put('/tmp/release.json', json.dumps(dict(tag_name='v' + self.fullversion.split('-r')[0], draft=False, prerelease=False, body='IPK test',
                 assets=[dict(name=self.name, size=len(self.content), digest='sha256:' + hashlib.sha256(self.content).hexdigest())])))

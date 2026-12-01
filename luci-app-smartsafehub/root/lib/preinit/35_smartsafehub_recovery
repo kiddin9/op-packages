@@ -1,0 +1,139 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Opt-in test ROM only. Never set FAILSAFE or call the stock failsafe hooks.
+sshrec_pilot_stop() {
+	# A failed unmount must not fall through to mount_root or unauthenticated SSH.
+	ip link set dev lan1 down 2>/dev/null
+	if [ -e "$sshrec_ram/destructive" ]; then
+		echo 'SmartSafeHub recovery: hold for U-Boot recovery; do not boot OpenWrt normally.' >&2
+	else
+		echo 'SmartSafeHub recovery pilot: unsafe state; power-cycle via UART test procedure.' >&2
+	fi
+	while :; do sleep 30; done
+}
+
+sshrec_pilot_unmount() {
+	umount "$sshrec_mount" && sshrec_mount_safe || sshrec_pilot_stop
+}
+
+sshrec_pilot_consume() {
+	local upper="$sshrec_mount/upper" request pin manual="$1" valid=0
+	request="$sshrec_mount$sshrec_path"
+	# Read-only probe first. A normal pilot boot never mounts the volume RW
+	# merely to search for a request. UBIFS RO mount behavior needs real testing.
+	sshrec_runtime_ready && mkdir -m 700 "$sshrec_mount" || return 1
+	if ! mount -t ubifs -o ro,noatime ubi0:rootfs_data "$sshrec_mount"; then
+		sshrec_mount_safe || sshrec_pilot_stop
+		return 1
+	fi
+	if [ ! -d "$upper/etc" ] || [ -L "$upper" ] || [ -L "$upper/etc" ] ||
+		{ [ ! -e "$request" ] && [ ! -L "$request" ]; }; then
+		sshrec_pilot_unmount
+		return 1
+	fi
+	sshrec_pilot_unmount
+	# Reopen RW only when a request exists. Recheck all paths after remount.
+	if ! mount -t ubifs -o rw,noatime ubi0:rootfs_data "$sshrec_mount"; then
+		sshrec_mount_safe || sshrec_pilot_stop
+		return 1
+	fi
+	if [ ! -d "$upper/etc" ] || [ -L "$upper" ] || [ -L "$upper/etc" ]; then
+		sshrec_pilot_unmount
+		return 1
+	fi
+	if [ "$manual" != true ] && sshrec_read_request "$request" &&
+		[ -d "$upper/etc/dropbear" ] && [ ! -L "$upper/etc/dropbear" ] &&
+		mkdir -m 700 "$sshrec_ram" &&
+		sshrec_regular "$upper$sshrec_host" 1024 &&
+		cp "$upper$sshrec_host" "$sshrec_ram/host_key" && chmod 600 "$sshrec_ram/host_key"; then
+		pin="$(sshrec_host_public "$sshrec_ram/host_key")"
+		if [ "$pin" = "$sshrec_pin" ] &&
+			printf '%s\n' "$sshrec_session" > "$sshrec_ram/session" &&
+			printf 'no-pty,no-agent-forwarding,no-port-forwarding,no-X11-forwarding ssh-ed25519 %s\n' "$sshrec_client" > "$sshrec_ram/authorized_keys" && chmod 600 "$sshrec_ram/authorized_keys"; then
+			if [ "$sshrec_schema" = 1 ]; then
+				valid=1
+			elif sshrec_restore_gate '' && : > "$sshrec_ram/restore-mode"; then
+				valid=1
+			fi
+		fi
+	fi
+	# Consume even malformed requests and requests superseded by a physical
+	# failsafe selection. Never enter automatically before durable consumption.
+	if ! rm -f "$request" || ! sync || [ -e "$request" ] || [ -L "$request" ]; then
+		sshrec_pilot_unmount
+		rm -rf "$sshrec_ram"
+		return 1
+	fi
+	sshrec_pilot_unmount
+	[ "$valid" = 1 ] || { rm -rf "$sshrec_ram"; return 1; }
+}
+
+sshrec_pilot_network() {
+	local dev
+	[ "${pi_ifname:-}" = lan1 ] && [ -d /sys/class/net/lan1 ] &&
+		[ -d /sys/class/net/eth0 ] && [ -d /sys/class/net/eth1 ] || return 1
+	for dev in /sys/class/net/*; do
+		dev="${dev##*/}"
+		case "$dev" in lo|eth0|lan1) ;; *) ip link set dev "$dev" down || return 1 ;; esac
+	done
+	ip -4 addr show dev lan1 | grep -q 'inet 192\.168\.1\.1/24 ' || return 1
+}
+
+# Claim the same lock as the authenticated command before clearing active.
+# If a destructive attempt is latched, never continue into automatic reboot.
+sshrec_pilot_finish_guard() {
+	if [ -f "$sshrec_ram/restore-mode" ]; then
+		while ! mkdir "$sshrec_ram/command.lock" 2>/dev/null; do sleep 1; done
+	fi
+	rm -f "$sshrec_ram/active"
+	if [ -e "$sshrec_ram/destructive" ]; then
+		echo 'SmartSafeHub recovery: restore attempt latched; no automatic reboot. Use verified U-Boot recovery procedure.' >&2
+		sshrec_pilot_stop
+	fi
+}
+
+sshrec_pilot_run() {
+	local now pid bound=0
+	# Bind only the temporary authorization directory onto the ROM directory.
+	# The host key is already in RAM; no normal authorized_keys are exposed.
+	if sshrec_pilot_network && [ -d /etc/dropbear ] && [ ! -L /etc/dropbear ] &&
+		mount -o bind "$sshrec_ram" /etc/dropbear; then
+		bound=1
+	fi
+	if [ "$bound" = 1 ] && sshrec_mount_safe &&
+		now="$(sshrec_uptime)" && printf '%s\n' "$((now + 300))" > "$sshrec_ram/deadline" &&
+		: > "$sshrec_ram/active"; then
+		/usr/sbin/dropbear -F -E -s -j -k -p 192.168.1.1:22 -r "$sshrec_ram/host_key" \
+			-D /etc/dropbear -c '/usr/libexec/smartsafehub-recovery pilot-session' </dev/null &
+		pid=$!
+		while kill -0 "$pid" 2>/dev/null && sshrec_live; do sleep 1; done
+		sshrec_pilot_finish_guard
+		# Allow the authenticated cancel response and SSH exit status to drain.
+		[ ! -e "$sshrec_ram/cancel" ] || sleep 2
+		kill "$pid" 2>/dev/null
+		# Existing authenticated children cannot run anything after active removal.
+		ip link set dev lan1 down 2>/dev/null
+	fi
+	[ "$bound" = 0 ] || umount /etc/dropbear || sshrec_pilot_stop
+	# This pilot never deletes data. Expiry, cancel and server failure can
+	# therefore reboot normally. Never fall through to the stock failsafe hook.
+	ip link set dev lan1 down 2>/dev/null
+	rm -rf "$sshrec_ram"
+	sync
+	reboot -f
+	sshrec_pilot_stop
+}
+
+sshrec_pilot_preinit() {
+	[ "${pi_preinit_no_failsafe:-}" != y ] || return 0
+	[ -f /usr/share/smartsafehub/recovery-pilot-v1 ] || return 0
+	. /usr/lib/smartsafehub/recovery-pilot.sh
+	sshrec_gate '' && sshrec_geometry && sshrec_mount_safe || return 0
+	# The existing button selection takes precedence. No automatic branch if
+	# stock failsafe was selected or the one-shot request could not be consumed.
+	sshrec_pilot_consume "${FAILSAFE:-}" || return 0
+	echo "SmartSafeHub recovery pilot: request consumed; overlay unmounted."
+	sshrec_pilot_run
+}
+
+boot_hook_add preinit_main sshrec_pilot_preinit

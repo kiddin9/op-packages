@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 
-import { failure } from './smartsafehub/core.uc';
+import { failure, success } from './smartsafehub/core.uc';
+import * as fs from 'fs';
 import { read_featured_sensor, update_featured_sensor } from './smartsafehub/smarthome.uc';
 import { read_netwatch_status, update_netwatch_enabled } from './smartsafehub/netwatch.uc';
 import { read_apps_catalog } from './smartsafehub/apps.uc';

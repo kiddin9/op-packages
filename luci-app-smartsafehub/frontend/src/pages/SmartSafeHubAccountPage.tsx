@@ -110,7 +110,8 @@ export function SmartSafeHubAccountPage({
   if (error && !data) return <ErrorPanel message={error} onRetry={onRetry} />;
 
   const status = data;
-  const connected = status?.accountRegistered === true;
+  const recoveryRequired = status?.lastErrorCode === 'DEVICE_AUTH_RECOVERY_REQUIRED';
+  const connected = status?.accountRegistered === true && !recoveryRequired;
   const currentPlan = planLabel(status?.plan ?? null);
   const expired = status ? pairingExpired(status) : false;
   const pairingCode = !connected && !expired ? status?.pairingCode : null;
@@ -150,6 +151,11 @@ export function SmartSafeHubAccountPage({
       />
       <div class="grid items-start gap-5 xl:items-stretch xl:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.8fr)]">
         <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5 sm:p-6 xl:h-full">
+        {recoveryRequired ? (
+          <p role="alert" class="mb-4 mt-0 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold leading-6 text-amber-800">
+            기기 인증이 필요합니다. 연결 코드를 발급하고 기존 소유자 계정으로 웹사이트에서 직접 입력해 주세요. 본인이 이 공유기에서 발급한 코드만 사용하세요. 기존 계정 및 구독 정보는 유지됩니다. 계정에 연결한 적이 없다면 지원팀에 문의해 주세요.
+          </p>
+        ) : null}
         {connected ? (
           <div>
             <div class="flex items-center gap-3">
@@ -239,13 +245,13 @@ export function SmartSafeHubAccountPage({
         <dl class="mt-5 mb-0 grid gap-4">
           <div class="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <dt class="text-sm font-bold text-slate-500">계정</dt>
-            <dd class={`m-0 text-sm font-black ${connected ? 'text-emerald-700' : 'text-slate-700'}`}>{connected ? '연결됨' : '연결 필요'}</dd>
+            <dd class={`m-0 text-sm font-black ${connected ? 'text-emerald-700' : 'text-slate-700'}`}>{recoveryRequired ? '인증 필요' : connected ? '연결됨' : '연결 필요'}</dd>
           </div>
           <div class="flex items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <dt class="text-sm font-bold text-slate-500">요금제</dt>
             <dd class="m-0 flex min-w-0 flex-wrap items-center justify-end gap-2">
-              <AccountPlanBadge plan={currentPlan} />
-              {currentPlan === 'FREE' ? <span class="ssh-safeshield-plan-caption">기본 플랜</span> : null}
+              {recoveryRequired ? '인증 후 확인' : <AccountPlanBadge plan={currentPlan} />}
+              {!recoveryRequired && currentPlan === 'FREE' ? <span class="ssh-safeshield-plan-caption">기본 플랜</span> : null}
             </dd>
           </div>
           <div class="flex items-center justify-between gap-4">
