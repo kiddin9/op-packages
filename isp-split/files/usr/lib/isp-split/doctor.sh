@@ -1157,12 +1157,20 @@ EOF
 	_l_frag="$_l_target/isp-split.conf"
 	_l_loaded=""
 	_l_loaded_n=0
+	# P12 探针缓存（selftest 用）：预置 loaded 结果，跳过 /proc 扫描。
+	# 真机路径不变（DOC_P12_DONE 缺省 0）。
+	if [ "${DOC_P12_DONE:-0}" = "1" ]; then
+		_l_loaded=${DOC_P12_LOADED:-}
+		_l_loaded_n=${DOC_P12_LOADED_N:-0}
+		case "${_l_loaded_n:-}" in '' | *[!0-9]*) _l_loaded_n=0 ;; esac
+	else
 	for _l_p in $_l_pids; do
 		if _doc_pid_loads_dir "$_l_p" "${DOC_P3_DIRS:-$_l_target}"; then
 			_l_loaded="${_l_loaded}${_l_loaded:+,}$_l_p"
 			_l_loaded_n=$((_l_loaded_n + 1))
 		fi
 	done
+	fi
 	# 域名分流是否配置过：DOMAIN_SPLIT 非空，或 $DOMAINDIR/*.txt 非空。
 	# 只做 IP 分流时 dnsmasq 片段本来就不生成（isp-split dns 会直接返回），
 	# 把"没有片段"判成 conflict 是假阳性——VM 实测踩到过。
@@ -1210,9 +1218,16 @@ EOF
 		case "${_l_fserver:-}" in '' | *[!0-9]*) _l_fserver=0 ;; esac
 	fi
 	_l_stale=0
-	if [ -f "$_l_frag" ] && [ -f "${DATA:-/nonexistent}/.stamp" ]; then
-		_l_stamp=$(stat -c %Y "${DATA}/.stamp" 2>/dev/null || printf '0')
-		[ "${_l_fmtime:-0}" -lt "${_l_stamp:-0}" ] 2>/dev/null && _l_stale=1
+	# fix43 B1：片段内容只依赖 DOMAIN_SPLIT/DNS_TABLE 配置输入，与 IP 数据无关。
+	# 旧判据（片段 mtime < $DATA/.stamp）在每日 refresh 后必报假警。
+	# 新判据：片段头部的 "# inputs: <hash>" 与当前配置输入 hash 比对；
+	# 旧式片段（无 inputs 行）无法判定，不报。
+	if [ -f "$_l_frag" ]; then
+		_l_inputs=$(sed -n 's/^# inputs: //p' "$_l_frag" 2>/dev/null | head -n 1)
+		if [ -n "$_l_inputs" ]; then
+			_l_cur_hash=$(printf '%s' "${DOMAIN_SPLIT:-}|${DNS_TABLE:-}" | cksum 2>/dev/null | awk '{print $1}')
+			[ "${_l_inputs:-}" != "${_l_cur_hash:-}" ] 2>/dev/null && _l_stale=1
+		fi
 	fi
 	_l_dnsrules=$(_doc_have _dns_rule_count && _dns_rule_count 2>/dev/null)
 	[ -n "${_l_dnsrules:-}" ] || _l_dnsrules=$(nft -a list chain inet mwan3 mwan3_output 2>/dev/null |
@@ -1244,7 +1259,7 @@ EOF
 		fi
 		[ "$_l_stale" = "1" ] && {
 			DOC_C1_VERDICT=warn
-			_doc_find "DNS_FRAGMENT_STALE" warn "片段比最新数据旧（sh -x：数据已更新但片段没重写）" "mtime(${_l_fmtime:-0}) < stamp"
+			_doc_find "DNS_FRAGMENT_STALE" warn "分线片段与当前配置输入不一致（DOMAIN_SPLIT/DNS_TABLE 改过但片段未重写，重跑 isp-split dns）" "inputs hash mismatch (fix43)"
 		}
 	elif [ "$_l_dnsq" = "1" ] && [ "$_l_fexists" = "0" ] && [ "$_l_domcfg" = "0" ] && [ "$_l_ipcfg" = "1" ]; then
 		# 只配了 IP 分流（含手动补段）：片段同样不需要，但结论必须写出"看到了

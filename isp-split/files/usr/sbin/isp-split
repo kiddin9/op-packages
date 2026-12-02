@@ -15,7 +15,7 @@
 #   install    注册开机自启与每日更新
 #   uninstall  卸载所有改动
 set -u
-ISP_VERSION="0.5.0"
+ISP_VERSION="0.5.1"
 
 # 配置表里的注释行（# 开头，允许前导空白）必须在按空白展开之前整行删掉
 # （B-1）。否则 `for row in $ISP_TABLE` 会把 "#" 与后面的文字拆成两个
@@ -5265,9 +5265,14 @@ _cmd_dns_body() {
 		rm -f "$_old_dir/isp-split.conf" 2>/dev/null || true
 	done
 
+	# fix43 B1：片段内容只依赖 DOMAIN_SPLIT/DNS_TABLE 等配置输入，与 IP 数据无关。
+	# 片段头部记录配置输入 hash，doctor 据此判新鲜度（而不是和 $DATA/.stamp 比时间，
+	# 那会每天 refresh 后必报一次假警）。
+	_inputs_hash=$(printf '%s' "${DOMAIN_SPLIT:-}|${DNS_TABLE:-}" | cksum 2>/dev/null | awk '{print $1}')
 	{
 		echo "# 本文件由 isp-split 生成，请勿手工修改"
 		echo "# 重新生成: isp-split dns"
+		echo "# inputs: ${_inputs_hash:-0}"
 	} > "$_out_tmp" || {
 		rm -f "$_out_tmp"
 		die "无法写入 $_out_tmp"
