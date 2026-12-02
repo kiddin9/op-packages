@@ -168,7 +168,7 @@ index 000000000000..a00fff9c79b3
 +    box-sizing: border-box;
 +}
 +
-+html[data-darkmode="true"] .status-bar {
++html[data-darkmode="true"] .status-bar,html[data-argon-mode="dark"] .status-bar,html[data-theme="dark"] .status-bar {
 +    background: #2f2f2fcc;
 +}
 +
