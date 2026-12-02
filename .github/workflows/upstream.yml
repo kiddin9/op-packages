@@ -598,8 +598,8 @@ jobs:
         sed -i "s/default n/default y/" dockerd/Config.in
         sed -i "s/.tar.gz/.tar.xz/" openwrt-natmap/Makefile
         mkdir -p luci-app-passwall2/root/www/luci-static/passwall2 luci-app-ssr-plus/root/www/luci-static/shadowsocksr
-        cp -rf luci-app-bypass/root/www/luci-static/passwall/* luci-app-passwall2/root/www/luci-static/passwall2/
-        cp -rf luci-app-bypass/root/www/luci-static/passwall/* luci-app-ssr-plus/root/www/luci-static/shadowsocksr/
+        cp -rf luci-app-passwall/root/www/luci-static/passwall/* luci-app-passwall2/root/www/luci-static/passwall2/
+        cp -rf luci-app-passwall/root/www/luci-static/passwall/* luci-app-ssr-plus/root/www/luci-static/shadowsocksr/
         
         sed -i 's/+php8-cgi /+php8-cgi +php8-fpm /' luci-theme-spectra/Makefile
         sed -i 's/+luci-base/+luci-base +luci-app-oui +luci-app-vantage/' luci-mod-status/Makefile
