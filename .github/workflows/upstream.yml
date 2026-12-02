@@ -319,7 +319,6 @@ jobs:
         git_clone https://github.com/animegasan/luci-app-dnsleaktest
         git_clone https://github.com/animegasan/luci-app-gpioled
         # git_clone https://github.com/hingbong/hickory-dns-openwrt && mvdir hickory-dns-openwrt
-        git_clone https://github.com/kenzok78/luci-app-guest-wifi
         git_clone https://github.com/yichya/openwrt-hv-tools
         git_clone https://github.com/ddimension/luci-app-wwand
         git_clone https://github.com/ddimension/openwrt-repo && mv -f openwrt-repo/*wwand* ./;rm -rf openwrt-repo
@@ -364,6 +363,7 @@ jobs:
         git_clone https://github.com/AngelaCooljx/luci-theme-material3
         git_clone https://github.com/eamonxg/luci-theme-aurora
         git clone https://github.com/koshev-msk/mwan3-nft -b my-25.12
+        git clone https://github.com/koshev-msk/luci-app-mwan3-nft -b my-25.12
         git_clone https://github.com/simonchen/luci-app-conntrack
         ) &
         (
