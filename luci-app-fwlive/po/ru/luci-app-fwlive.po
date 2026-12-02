@@ -45,10 +45,6 @@ msgstr ""
 "%s · запрошено до %d сырых строк · сервер ограничил выборку до %d · "
 "возвращено %d сообщений firewall"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:609
-msgid "%s: %s"
-msgstr "%s: %s"
-
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1854
 msgid "0 matching · %d/%d stored"
 msgstr "0 совпад. · сохранено %d/%d"
@@ -1051,17 +1047,9 @@ msgstr "буфер заполнен"
 msgid "configured log_limit: %s"
 msgstr "настроенный log_limit: %s"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/chips.js:38
-msgid "contains"
-msgstr "содержит"
-
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1413
 msgid "display limited to %d rows"
 msgstr "отображение ограничено %d строками"
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/chips.js:52
-msgid "does not contain"
-msgstr "не содержит"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:75
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3007
@@ -1071,10 +1059,6 @@ msgstr "отброшен"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1418
 msgid "hostname lookup paused"
 msgstr "разрешение имён приостановлено"
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/chips.js:43
-msgid "is"
-msgstr "есть"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1403
 msgid "loading buffer"
@@ -1092,10 +1076,6 @@ msgstr "Ограничение частоты WAN не настроено"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1654
 msgid "none"
 msgstr "нет"
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/chips.js:57
-msgid "not"
-msgstr "не"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2102
 msgid "not AH"
@@ -1244,3 +1224,18 @@ msgstr "· %s"
 #~ msgstr ""
 #~ "Щёлкните строку (Время или другие ячейки без ссылки), чтобы увидеть "
 #~ "полную строку журнала (Простой вид)."
+
+msgid "<em>contains</em> %{field}: %{value}"
+msgstr "%{field} <em>содержит</em> %{value}"
+
+msgid "<em>is</em> %{field}: %{value}"
+msgstr "%{field} <em>равно</em> %{value}"
+
+msgid "%{field}: <em>does not contain</em> %{value}"
+msgstr "%{field} <em>не содержит</em> %{value}"
+
+msgid "%{field}: <em>not</em> %{value}"
+msgstr "%{field} <em>не равно</em> %{value}"
+
+msgid "Live polling requires permission to read the system log."
+msgstr "Для просмотра в реальном времени требуется разрешение на чтение системного журнала."

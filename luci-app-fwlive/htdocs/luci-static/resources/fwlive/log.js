@@ -602,13 +602,6 @@ return baseclass.extend({
 		return p.negate ? p.value : '!' + p.value;
 	},
 
-	formatFilterChipLabel: function (field, val) {
-		const p = this.parseFilterValue(val);
-		if (!p.value) return '';
-
-		return _('%s: %s').format(field, val);
-	},
-
 	matchesTextField: function (haystack, spec) {
 		const p = this.parseFilterValue(spec);
 		if (!p.value) return true;

@@ -24,37 +24,37 @@ function chipFieldLabel(spec) {
 	return spec.label || spec.key;
 }
 
-function chipValueNodes(spec, val) {
+function chipValueNodes(spec, val, parsed) {
 	const contains = log.isSubstringFilterField(spec.key);
 	const label = chipFieldLabel(spec);
-	const p = log.parseFilterValue(val);
-	if (!p.value) return [''];
+	/* Translators: Move %{field} and %{value} as needed. Keep the operator in
+	 * <em>…</em> and the two placeholders outside those markers. */
+	const format = parsed.negate
+		? contains
+			? _('%{field}: <em>does not contain</em> %{value}')
+			: _('%{field}: <em>not</em> %{value}')
+		: contains
+			? _('<em>contains</em> %{field}: %{value}')
+			: _('<em>is</em> %{field}: %{value}');
+	const value = parsed.negate
+		? E('span', { 'class': 'fwlive-chip-strike' }, [parsed.value])
+		: val;
 
-	const valueNode = p.negate ? E('span', { 'class': 'fwlive-chip-strike' }, [p.value]) : p.value;
-
-	if (!p.negate) {
-		if (contains)
-			return [
-				E('span', { 'class': 'fwlive-chip-polarity' }, [_('contains')]),
-				' ',
-				log.formatFilterChipLabel(label, val)
-			];
-		return [
-			E('span', { 'class': 'fwlive-chip-polarity' }, [_('is')]),
-			' ',
-			log.formatFilterChipLabel(label, val)
-		];
-	}
-
-	if (contains)
-		return [
-			label + ': ',
-			E('strong', { 'class': 'fwlive-chip-not' }, [_('does not contain')]),
-			' ',
-			valueNode
-		];
-
-	return [label + ': ', E('strong', { 'class': 'fwlive-chip-not' }, [_('not')]), ' ', valueNode];
+	/* Recognize only fixed markers in the template. All other content is text. */
+	return String(format)
+		.split(/(%\{field\}|%\{value\}|<em>[^<]*<\/em>)/)
+		.filter(Boolean)
+		.map((part) => {
+			if (part === '%{field}') return label;
+			if (part === '%{value}') return value;
+			if (part.startsWith('<em>') && part.endsWith('</em>')) {
+				const operator = part.slice(4, -5);
+				return parsed.negate
+					? E('strong', { 'class': 'fwlive-chip-not' }, [operator])
+					: E('span', { 'class': 'fwlive-chip-polarity' }, [operator]);
+			}
+			return part;
+		});
 }
 
 function chipLeadingSym(negated) {
@@ -192,7 +192,7 @@ function renderFilterChips(host, state, callbacks) {
 		const lead = chipLeadingSym(negated);
 		if (lead) kids.push(lead);
 
-		kids.push(E('span', { 'class': 'fwlive-chip-label' }, chipValueNodes(spec, val)));
+		kids.push(E('span', { 'class': 'fwlive-chip-label' }, chipValueNodes(spec, val, parsed)));
 		kids.push(
 			E(
 				'span',

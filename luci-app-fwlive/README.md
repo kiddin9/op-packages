@@ -39,7 +39,8 @@ No `luasrc/` — modern JS-only app.
 
 ## Dependencies
 
-- `luci-base`, `logd`, `jsonfilter` (declared in `LUCI_DEPENDS`; `rpcd` via `luci-base`)
+- `luci-base`, `logd`, `jsonfilter`, `ucode`, `ucode-mod-fs`, and `ucode-mod-ubus` (declared in `LUCI_DEPENDS`; `rpcd` via `luci-base`)
+- The live poll requires both the app read grant and a separate system-log read grant for the same LuCI session.
 - Optional reverse DNS uses BusyBox `nslookup` (stock image; not a package depend)
 - No hard `firewall4` dependency
 - Menu depends on ACL only (no `fs` AND of `nft`+`iptables` — that hid the entry on stock fw3 and fw4)

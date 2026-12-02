@@ -143,7 +143,15 @@ return baseclass.extend({
 		   blocking call when the daemon predates modem_scan_start. */
 		var scanBtn;
 
+		/* the daemon names how a scan ended without a list (netsel_ops.uc
+		   scan_err); the rest stay as the daemon wrote them */
+		var SCAN_ERROR_TEXT = {
+			scan_busy: _('the modem does not scan while a data connection is active'),
+			scan_timeout: _('the modem gave no answer within 5 minutes'),
+		};
+
 		var scanFail = function(msg) {
+			msg = SCAN_ERROR_TEXT[msg] || msg;
 			scanBtn.disabled = false;
 			dom.content(results, E('div', { 'class': 'wwe-banner err' },
 				[ E('span', {}, '✕'), E('span', {}, [ _('Scan failed: ') + msg ]) ]));
@@ -213,7 +221,7 @@ return baseclass.extend({
 		};
 
 		/* A SCAN IS NOT A READ. It takes the radio off the network for up to
-		 * 240 s (netsel_ops.uc SCAN_TIMEOUT_MS), so modem_scan and
+		 * 300 s (netsel_ops.uc SCAN_TIMEOUT_MS), so modem_scan and
 		 * modem_scan_start moved out of the read ACL grant — which would leave
 		 * a read-only operator looking at a button that answers "permission
 		 * denied". hasViewPermission() returns null when the node spec is not
@@ -258,6 +266,11 @@ return baseclass.extend({
 				E('p', { 'style': 'margin:8px 0' }, E('em', {},
 					_('Automatic lets the modem choose the best operator. A manual scan lists the visible operators so you can force one (e.g. to prefer a partner network while roaming).'))),
 				E('div', {}, [ scanBtn, autoBtn ]),
+				/* said before the click, because the cost is paid during it: a
+				   Fibocom FM350-GL took 55 s to over 4 min, and its IMS
+				   registration failed while it scanned (2026-12-01) */
+				E('div', { 'class': 'cbi-value-description', 'style': 'margin:6px 0' },
+					_('A scan takes the radio off the network: it can take several minutes, and data and VoLTE calls may be interrupted meanwhile.')),
 				results,
 			]),
 		]);

@@ -45,10 +45,6 @@ msgstr ""
 "%s · bis zu %d Rohzeilen angefordert · Server begrenzte Abruf auf %d · %d "
 "Firewall-Meldungen zurückgegeben"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/log.js:609
-msgid "%s: %s"
-msgstr "%s: %s"
-
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1854
 msgid "0 matching · %d/%d stored"
 msgstr "0 Treffer · %d/%d gespeichert"
@@ -1063,17 +1059,9 @@ msgstr "Puffer voll"
 msgid "configured log_limit: %s"
 msgstr "konfiguriertes log_limit: %s"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/chips.js:38
-msgid "contains"
-msgstr "enthält"
-
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1413
 msgid "display limited to %d rows"
 msgstr "Anzeige auf %d Zeilen begrenzt"
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/chips.js:52
-msgid "does not contain"
-msgstr "enthält nicht"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:75
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3007
@@ -1083,10 +1071,6 @@ msgstr "verworfen"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1418
 msgid "hostname lookup paused"
 msgstr "Hostnamenauflösung pausiert"
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/chips.js:43
-msgid "is"
-msgstr "ist"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1403
 msgid "loading buffer"
@@ -1104,10 +1088,6 @@ msgstr "Kein WAN-Ratenlimit konfiguriert"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1654
 msgid "none"
 msgstr "keine"
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/chips.js:57
-msgid "not"
-msgstr "nicht"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2102
 msgid "not AH"
@@ -1256,3 +1236,18 @@ msgstr "· %s"
 #~ msgstr ""
 #~ "Klicken Sie auf eine Zeile (Zeit oder andere Nicht-Link-Zellen), um die "
 #~ "vollständige Log-Zeile zu sehen (Einfache Ansicht)."
+
+msgid "<em>contains</em> %{field}: %{value}"
+msgstr "%{field} <em>enthält</em> %{value}"
+
+msgid "<em>is</em> %{field}: %{value}"
+msgstr "%{field} <em>ist</em> %{value}"
+
+msgid "%{field}: <em>does not contain</em> %{value}"
+msgstr "%{field} <em>enthält nicht</em> %{value}"
+
+msgid "%{field}: <em>not</em> %{value}"
+msgstr "%{field} <em>ist nicht</em> %{value}"
+
+msgid "Live polling requires permission to read the system log."
+msgstr "Für die Live-Abfrage ist eine Berechtigung zum Lesen des Systemprotokolls erforderlich."

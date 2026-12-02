@@ -1859,6 +1859,8 @@ return view.extend({
 	/* No reply is a transport failure; a typed code means rpcd answered. */
 	pollErrorText(suffix) {
 		const code = this.lastPollErrorCode;
+		if (code === 'poll_access_denied')
+			return _('Live polling requires permission to read the system log.');
 		if (INSTALL_POLL_ERRORS.indexOf(code) >= 0)
 			return _('Installation is incomplete. Reinstall luci-app-fwlive.');
 		if (code) return _('The router could not read the firewall log — retrying…') + suffix;

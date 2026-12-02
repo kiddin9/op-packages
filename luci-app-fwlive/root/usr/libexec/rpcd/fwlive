@@ -841,9 +841,36 @@ fetch_firewall_logs() {
 }
 
 poll_logs() {
-	# Optional JSON on $1 (rpcd may also pass argv $3 at the call site); else stdin.
-	input=$(read_rpc_input "$1")
-	fetch_firewall_logs "$input"
+	# uhttpd supplies the session in rpcd stdin. Keep the bearer token out of
+	# process arguments and strip it before the existing poll parser runs.
+	if ! _poll_args=$(ucode -S -e '
+		import { stdin } from "fs";
+		import { connect } from "ubus";
+
+		const request = json(stdin);
+		const sid = request?.ubus_rpc_session;
+		if (type(sid) != "string" || length(sid) != 32 ||
+		    !match(sid, /^[a-f0-9]+$/) || sid == "00000000000000000000000000000000")
+			exit(1);
+
+		const conn = connect(null, 2);
+		if (!conn)
+			exit(1);
+
+		for (let check in [["fwlive", "poll"], ["log", "read"]]) {
+			const reply = conn.call("session", "access", {
+				ubus_rpc_session: sid, scope: "ubus", object: check[0], "function": check[1]
+			});
+			if (reply?.access !== true)
+				exit(1);
+		}
+
+		print(sprintf("%J", { addresses: request.addresses }));
+	' 2>/dev/null); then
+		printf '%s\n' '{"log":[],"error":"poll_access_denied"}'
+		return 0
+	fi
+	fetch_firewall_logs "$_poll_args"
 }
 
 # Parse BusyBox and bind-utils nslookup reverse output. Prefer
@@ -1542,8 +1569,7 @@ case "${1:-}" in
 				build_rules_map
 				;;
 			poll)
-				# rpcd may omit argv $3 and pass JSON on stdin.
-				poll_logs "${3:-}"
+				poll_logs
 				;;
 			resolve)
 				resolve_addresses "${3:-}"

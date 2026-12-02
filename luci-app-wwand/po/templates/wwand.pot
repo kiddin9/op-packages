@@ -283,7 +283,7 @@ msgid ""
 "page and the modem status."
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:228
+#: htdocs/luci-static/resources/wwand/netsel.js:236
 msgid ""
 "A network scan takes the radio off the network for minutes, so it needs "
 "write access."
@@ -294,6 +294,12 @@ msgid ""
 "A number with its country code, or a short number such as a provider's "
 "service number. A long text goes out as several parts; every click sends "
 "once."
+msgstr ""
+
+#: htdocs/luci-static/resources/wwand/netsel.js:273
+msgid ""
+"A scan takes the radio off the network: it can take several minutes, and "
+"data and VoLTE calls may be interrupted meanwhile."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/settings.js:1351
@@ -515,14 +521,14 @@ msgstr ""
 msgid "Automatic"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:259
+#: htdocs/luci-static/resources/wwand/netsel.js:267
 msgid ""
 "Automatic lets the modem choose the best operator. A manual scan lists the "
 "visible operators so you can force one (e.g. to prefer a partner network "
 "while roaming)."
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:244
+#: htdocs/luci-static/resources/wwand/netsel.js:252
 msgid "Automatic network selection enabled."
 msgstr ""
 
@@ -1870,7 +1876,7 @@ msgstr ""
 msgid "Network registration state: home / roaming / searching / denied"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:256
+#: htdocs/luci-static/resources/wwand/netsel.js:264
 msgid "Network selection"
 msgstr ""
 
@@ -2980,15 +2986,15 @@ msgstr ""
 msgid "Saved — but this modem applies the change only after a modem restart."
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:149
+#: htdocs/luci-static/resources/wwand/netsel.js:157
 msgid "Scan failed:"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:240
+#: htdocs/luci-static/resources/wwand/netsel.js:248
 msgid "Scan for operators"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:156
+#: htdocs/luci-static/resources/wwand/netsel.js:164
 msgid "Scanning for operators — this can take several minutes…"
 msgstr ""
 
@@ -3128,7 +3134,7 @@ msgstr ""
 msgid "Set as primary"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:245
+#: htdocs/luci-static/resources/wwand/netsel.js:253
 msgid "Set automatic"
 msgstr ""
 
@@ -4827,7 +4833,7 @@ msgstr ""
 msgid "same as the interface"
 msgstr ""
 
-#: htdocs/luci-static/resources/wwand/netsel.js:189
+#: htdocs/luci-static/resources/wwand/netsel.js:197
 msgid "scan vanished (daemon restarted?)"
 msgstr ""
 
@@ -4885,6 +4891,14 @@ msgstr ""
 
 #: htdocs/luci-static/resources/wwand/netsel.js:72
 msgid "the modem aborted the scan"
+msgstr ""
+
+#: htdocs/luci-static/resources/wwand/netsel.js:149
+msgid "the modem does not scan while a data connection is active"
+msgstr ""
+
+#: htdocs/luci-static/resources/wwand/netsel.js:150
+msgid "the modem gave no answer within 5 minutes"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/wwand/status.js:204
