@@ -1,10 +1,13 @@
 'use strict';
-/* global hmUi */
+/* global hmUi, rawFile, hosts, FileServices */
 'require view';
 'require dom';
 'require form';
 'require ui';
 'require haproxy-manager.ui as hmUi';
+'require haproxy-manager.raw-file as rawFile';
+'require haproxy-manager.host-hints as hosts';
+'require haproxy-manager.file-services as FileServices';
 
 function listValue(value) {
 	if (Array.isArray(value))
@@ -93,20 +96,28 @@ function routePorts(map, sectionId, kind) {
 return view.extend({
 	load: function() {
 		return Promise.all([
-			hmUi.exec('/usr/libexec/haproxy-manager/firewall-plan', []).catch(function() {
+			rawFile.revision(),
+			hosts.load()
+		]).then(function(data) {
+			if (data[0].mode === 'raw')
+				return rawFile.load().then(function(snapshot) { return [ snapshot, data[1] ]; });
+
+			return hmUi.exec('/usr/libexec/haproxy-manager/firewall-plan', []).catch(function() {
 				return { stdout: '' };
-			})
-		]);
+			}).then(function(firewall) { return [ null, data[1], firewall ]; });
+		});
 	},
 
 	render: function(data) {
+		if (data[0])
+			return FileServices.create(data[0], data[1], false).render();
+
 		var m, s, o;
-		var firewall = parseFirewall(data[0].stdout);
+		var firewall = parseFirewall(data[2].stdout);
 
 		hmUi.ensureStyles();
 
-		m = new form.Map('haproxy_manager', _('HAProxy Services'),
-			_('Publish Web, SSH, Remote Desktop, and custom TCP services from one place.'));
+		m = new form.Map('haproxy_manager');
 
 		s = m.section(form.GridSection, 'route', _('Services'));
 		s.anonymous = true;
@@ -145,6 +156,7 @@ return view.extend({
 		o.datatype = 'or(ipaddr,hostname)';
 		o.rmempty = false;
 		o.modalonly = true;
+		data[1].forEach(function(hint) { o.value(hint[0], hint[1]); });
 
 		o = s.option(form.Flag, 'web_http', _('Publish HTTP'));
 		o.default = '1';
@@ -377,6 +389,9 @@ return view.extend({
 		};
 
 		return m.render().then(function(node) {
+			node.querySelectorAll('.cbi-section-table-titles [data-sortable-row]').forEach(function(header) {
+				header.removeAttribute('data-sortable-row');
+			});
 			var filterInput = E('input', {
 				'id': 'haproxy-route-filter',
 				'class': 'cbi-input-text hm-filter',
@@ -425,7 +440,7 @@ return view.extend({
 				]), node.firstChild.nextSibling);
 			}
 
-			node.appendChild(E('div', { 'class': 'cbi-page-actions hm-actions' }, [
+			var actions = [
 				E('button', {
 					'class': 'btn cbi-button cbi-button-action',
 					'type': 'button',
@@ -451,10 +466,11 @@ return view.extend({
 						return applyMap(true);
 					})
 				}, _('Synchronize now'))
-			]));
+			];
 
 			updateFilter();
-			return node;
+			return hmUi.workspace(_('HAProxy Services'), E('span', { 'class': 'hm-wb-tag' }, _('Generated routes')),
+				actions, [ node ], 'hm-wb-settings');
 		}.bind(this));
 	},
 

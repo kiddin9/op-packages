@@ -471,8 +471,11 @@ body.modal-overlay-active .modal{transform:none;transition-duration:var(--base)}
 .label.success{background:var(--ok-soft);color:var(--ok)}
 .label.error,.label.danger{background:var(--bad-soft);color:var(--bad)}
 .cbi-tooltip-container{cursor:help}
-.cbi-tooltip{position:absolute;z-index:1000;left:-10000px;padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--canvas);font-size:12.5px;line-height:1.5;white-space:pre;box-shadow:var(--shadow-pop);opacity:0;transition:opacity var(--fast) var(--ease);max-width:min(420px,90vw)}
+.cbi-tooltip{position:absolute;z-index:1000;left:-10000px;padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--canvas);font-size:12.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:break-word;box-shadow:var(--shadow-pop);opacity:0;transition:opacity var(--fast) var(--ease);max-width:min(420px,90vw)}
 .cbi-tooltip-container:hover .cbi-tooltip:not(:empty){left:auto;opacity:1}
+/* block content (nlbwmon host tables): size to the content, and re-tone light-UI table colors for the dark box */
+.cbi-tooltip:has(table,.table,.head){width:max-content;max-width:calc(100vw - 16px);overflow-x:auto;white-space:normal;--ink-3:color-mix(in srgb,currentColor 65%,transparent);--line-soft:color-mix(in srgb,currentColor 18%,transparent);--tint:color-mix(in srgb,currentColor 8%,transparent)}
+.cbi-tooltip .table{margin:0;font-size:inherit}
 .cbi-tooltip.error{background:var(--bad);color:#fff}
 .cbi-tooltip.success{background:var(--ok);color:#fff}
 .cbi-tooltip.info,.cbi-tooltip.notice{background:var(--accent-2);color:var(--on-accent)}

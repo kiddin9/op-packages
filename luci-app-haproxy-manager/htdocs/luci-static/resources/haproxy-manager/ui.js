@@ -24,14 +24,26 @@ function recoveryId(output) {
 
 return baseclass.extend({
 	ensureStyles: function() {
-		if (document.querySelector('link[data-haproxy-manager-style]'))
-			return;
+		var version = L.env.resource_version;
+		[ 'style.css', 'file-editor.css' ].forEach(function(file) {
+			if (document.querySelector('link[data-haproxy-manager-style="' + file + '"]'))
+				return;
+			document.head.appendChild(E('link', {
+				'rel': 'stylesheet',
+				'href': L.resource('haproxy-manager/' + file) + (version ? '?v=' + encodeURIComponent(version) : ''),
+				'data-haproxy-manager-style': file
+			}));
+		});
+	},
 
-		document.head.appendChild(E('link', {
-			'rel': 'stylesheet',
-			'href': L.resource('haproxy-manager/style.css'),
-			'data-haproxy-manager-style': '1'
-		}));
+	workspace: function(title, meta, actions, content, modifier) {
+		return E('div', { 'class': 'hm-workbench' + (modifier ? ' ' + modifier : '') }, [
+			E('div', { 'class': 'hm-wb-header' }, [
+				E('div', { 'class': 'hm-wb-title' }, [ typeof title === 'string' ? E('h2', {}, title) : title, meta || '' ]),
+				E('div', { 'class': 'hm-wb-actions' }, actions || [])
+			]),
+			...content
+		]);
 	},
 
 	notify: function(message, level) {
@@ -83,6 +95,10 @@ return baseclass.extend({
 		return map.save(null, true).then(function() {
 			return this.commitAndApply();
 		}.bind(this));
+	},
+
+	saveSettings: function(map) {
+		return map.save(null, true).then(function() { return callUciCommit('haproxy_manager'); });
 	},
 
 	notifyApplied: function() {

@@ -497,3 +497,323 @@ msgstr "생성된 구성이 유효하지 않음"
 
 msgid "Configuration installation failed"
 msgstr "구성을 설치하지 못함"
+msgid "Actions"
+msgstr "작업"
+
+msgid "Active configuration"
+msgstr "활성 구성"
+
+msgid "Apply configuration draft?"
+msgstr "구성 초안을 적용하시겠습니까?"
+
+msgid "Configuration view"
+msgstr "구성 보기"
+
+msgid "Could not read the HAProxy configuration revision."
+msgstr "HAProxy 구성의 리비전을 읽을 수 없습니다."
+
+msgid "Custom rule"
+msgstr "사용자 지정 규칙"
+
+msgid "Default route"
+msgstr "기본 경로"
+
+msgid "Destination port"
+msgstr "대상 포트"
+
+msgid "Details"
+msgstr "상세 정보"
+
+msgid "Discard draft"
+msgstr "초안 버리기"
+
+msgid "Domains"
+msgstr "도메인"
+
+msgid "Edit"
+msgstr "편집"
+
+msgid "Enter a new domain and a valid destination, then select at least one frontend."
+msgstr "새 도메인과 유효한 대상을 입력한 후 프런트엔드를 하나 이상 선택하세요."
+
+msgid "Enter a valid destination host and port."
+msgstr "유효한 대상 호스트와 포트를 입력하세요."
+
+msgid "Enter one or more domain names separated by spaces."
+msgstr "하나 이상의 도메인을 공백으로 구분하여 입력하세요."
+
+msgid "Traffic"
+msgstr "트래픽"
+
+msgid "System log unavailable"
+msgstr "시스템 로그를 읽을 수 없습니다"
+
+msgid "TCP connections"
+msgstr "TCP 연결"
+
+msgid "HTTP requests"
+msgstr "HTTP 요청"
+
+msgid "HTTP 5xx"
+msgstr "HTTP 5xx 응답"
+
+msgid "Last 500 system log messages"
+msgstr "최근 시스템 로그 메시지 500개"
+
+msgid "No recognized traffic records in this sample."
+msgstr "이 범위에 인식된 트래픽 기록이 없습니다."
+
+msgid "Frontend"
+msgstr "프런트엔드"
+
+msgid "HAProxy configuration changed while loading. Reload the page."
+msgstr "불러오는 동안 HAProxy 구성이 변경되었습니다. 페이지를 새로고침하세요."
+
+msgid "HAProxy draft is too large."
+msgstr "HAProxy 초안이 너무 큽니다."
+
+msgid "HTTPS / SNI"
+msgstr "HTTPS / SNI"
+
+msgid "No services found in this configuration."
+msgstr "이 구성에서 서비스를 찾을 수 없습니다."
+
+msgid "Reject"
+msgstr "거부"
+
+msgid "Review and apply"
+msgstr "검토 및 적용"
+
+msgid "Save to draft"
+msgstr "초안에 저장"
+
+msgid "Select a device or enter a host"
+msgstr "장치를 선택하거나 호스트를 입력하세요"
+
+msgid "Settings saved."
+msgstr "설정이 저장되었습니다."
+
+msgid "This domain already has a route on the selected frontend."
+msgstr "선택한 프런트엔드에 이 도메인의 경로가 이미 있습니다."
+
+msgid "Unapplied draft"
+msgstr "적용하지 않은 초안"
+
+msgid "Whitespace or line endings changed."
+msgstr "공백 또는 줄 끝이 변경되었습니다."
+
+msgid "Add server"
+msgstr "서버 추가"
+
+msgid "Algorithm"
+msgstr "알고리즘"
+
+msgid "Backend pool"
+msgstr "백엔드 풀"
+
+msgid "Backend pools"
+msgstr "백엔드 풀 목록"
+
+msgid "Change backend pool"
+msgstr "백엔드 풀 변경"
+
+msgid "Conditions (ACLs)"
+msgstr "조건(ACL)"
+
+msgid "Configuration section"
+msgstr "설정 섹션"
+
+msgid "Default"
+msgstr "기본값"
+
+msgid "Edit condition"
+msgstr "조건 편집"
+
+msgid "Enter a unique server name and a valid destination."
+msgstr "고유한 서버 이름과 올바른 대상을 입력하세요."
+
+msgid "Enter a valid destination host, port and weight."
+msgstr "올바른 대상 호스트, 포트 및 가중치를 입력하세요."
+
+msgid "Enter valid match values separated by spaces."
+msgstr "올바른 일치 값을 공백으로 구분하여 입력하세요."
+
+msgid "Find a domain, rule or server"
+msgstr "도메인, 규칙 또는 서버 검색"
+
+msgid "Frontends and listeners"
+msgstr "프런트엔드와 리스너"
+
+msgid "Health check (server option)"
+msgstr "이 서버의 상태 확인"
+
+msgid "Line"
+msgstr "줄"
+
+msgid "Listeners"
+msgstr "수신 주소"
+
+msgid "Load balancing"
+msgstr "부하 분산"
+
+msgid "Match values"
+msgstr "일치 값"
+
+msgid "Mode"
+msgstr "모드"
+
+msgid "No matching configuration sections."
+msgstr "일치하는 설정 섹션이 없습니다."
+
+msgid "Open backend pool"
+msgstr "백엔드 풀 열기"
+
+msgid "Other sections"
+msgstr "기타 섹션"
+
+msgid "Referenced by"
+msgstr "참조하는 규칙"
+
+msgid "Routing"
+msgstr "라우팅"
+
+msgid "Rules in configuration order"
+msgstr "설정 순서의 규칙"
+
+msgid "Section source"
+msgstr "섹션 원본"
+
+msgid "Server name"
+msgstr "서버 이름"
+
+msgid "Server options"
+msgstr "서버 옵션"
+
+msgid "Servers"
+msgstr "서버"
+
+msgid "The selected change cannot be applied to this section."
+msgstr "선택한 변경을 이 섹션에 적용할 수 없습니다."
+
+msgid "Visual editing is disabled for conditional configuration."
+msgstr "조건부 설정에서는 시각 편집이 비활성화됩니다."
+
+msgid "Weight"
+msgstr "가중치"
+
+msgid "All routes"
+msgstr "모든 경로"
+
+msgid "No servers configured."
+msgstr "구성된 서버가 없습니다."
+
+msgid "Overview"
+msgstr "개요"
+
+msgid "An existing bind cannot be checked for conflicts."
+msgstr "기존 바인드와의 충돌을 확인할 수 없습니다."
+
+msgid "Domain, address or name"
+msgstr "도메인, 주소 또는 이름"
+
+msgid "Enter a local IP address and a port from 1 to 65535."
+msgstr "로컬 IP 주소와 1~65535 사이의 포트를 입력하세요."
+
+msgid "Enter a unique service name."
+msgstr "고유한 서비스 이름을 입력하세요."
+
+msgid "Listen on"
+msgstr "수신 주소"
+
+msgid "Local IP address"
+msgstr "로컬 IP 주소"
+
+msgid "No compatible web frontend."
+msgstr "호환되는 웹 프런트엔드가 없습니다."
+
+msgid "Port"
+msgstr "포트"
+
+msgid "TCP port"
+msgstr "TCP 포트"
+
+msgid "This port is already in use in the configuration."
+msgstr "설정에서 이미 사용 중인 포트입니다."
+
+msgid "Web domain"
+msgstr "웹 도메인"
+
+msgid "Choose a UTF-8 text configuration file."
+msgstr "UTF-8 텍스트 설정 파일을 선택하세요."
+
+msgid "Choose a non-empty configuration file smaller than 256 KiB."
+msgstr "256 KiB 미만의 비어 있지 않은 설정 파일을 선택하세요."
+
+msgid "Configuration file"
+msgstr "설정 파일"
+
+msgid "Defaults"
+msgstr "기본값"
+
+msgid "Directive"
+msgstr "지시문"
+
+msgid "Display name"
+msgstr "표시 이름"
+
+msgid "Download configuration"
+msgstr "설정 다운로드"
+
+msgid "Enter a single-line name of up to 160 characters."
+msgstr "160자 이하의 한 줄 이름을 입력하세요."
+
+msgid "Global settings"
+msgstr "전역 설정"
+
+msgid "Import configuration"
+msgstr "설정 가져오기"
+
+msgid "Import opens a local draft. Only validate and apply files you trust."
+msgstr "로컬 초안으로 엽니다. 신뢰할 수 있는 파일만 검증하고 적용하세요."
+
+msgid "Import replaces your current draft, not the active file."
+msgstr "현재 초안을 바꿉니다. 활성 파일은 변경되지 않습니다."
+
+msgid "No HAProxy sections found."
+msgstr "HAProxy 섹션을 찾을 수 없습니다."
+
+msgid "Open in Services"
+msgstr "서비스에서 열기"
+
+msgid "Value"
+msgstr "값"
+
+msgid "All domains in this service"
+msgstr "이 서비스의 모든 도메인"
+
+msgid "Also remove unused server pools"
+msgstr "사용하지 않는 서버 풀도 삭제"
+
+msgid "Delete"
+msgstr "삭제"
+
+msgid "Keep pools"
+msgstr "유지할 풀"
+
+msgid "Remove from draft"
+msgstr "초안에서 삭제"
+
+msgid "Remove pools"
+msgstr "삭제할 풀"
+
+msgid "Removing a route does not block the domain. Other rules or the default backend may still receive its traffic."
+msgstr "경로를 삭제해도 도메인이 차단되지는 않습니다. 다른 규칙이나 기본 백엔드가 트래픽을 받을 수 있습니다."
+
+msgid "Removed from draft"
+msgstr "초안에서 삭제됨"
+
+msgid "Undo removal"
+msgstr "삭제 취소"
+
+msgid "Review changes"
+msgstr "변경 사항 검토"

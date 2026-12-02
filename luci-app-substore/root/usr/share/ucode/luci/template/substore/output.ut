@@ -13,7 +13,8 @@
 
 	const id = view.fv(http, 'id') ?? '';
 	const fmt = view.fv(http, 'fmt') ?? 'clashmeta';
-	const [items] = core.list();
+	const _ds1 = core.list();
+	const items = _ds1[0];
 	const meta = (id != '') ? core.get(id) : null;
 
 	let nodes;
@@ -29,7 +30,9 @@
 		nodes = core.merge(ids);
 	}
 
-	const [out, err] = output.generate(nodes, fmt);
+	const _ds2 = output.generate(nodes, fmt);
+	const out = _ds2[0];
+	const err = _ds2[1];
 -%}
 <h2>{{ _('Output') }} — {{ entityencode(meta?.name ?? _('Merged'), true) }}</h2>
 <div style="margin:0.5em 0">

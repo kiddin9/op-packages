@@ -1,11 +1,12 @@
 'use strict';
 /* global hmUi */
 'require view';
+'require dom';
 'require ui';
 'require haproxy-manager.ui as hmUi';
 
 function parseStatus(output) {
-	var status = { listeners: [] };
+	var status = { listeners: [], traffic: [] };
 
 	String(output || '').split(/\r?\n/).forEach(function(line) {
 		var fields = line.split('\t');
@@ -16,6 +17,8 @@ function parseStatus(output) {
 				process: fields.slice(3).join('\t') || ''
 			});
 		}
+		else if (fields[0] == 'traffic')
+			status.traffic.push({ name: fields[1], tcp: +fields[2], http: +fields[3], errors: +fields[4] });
 		else if (fields[0])
 			status[fields[0]] = fields.slice(1).join('\t');
 	});
@@ -60,9 +63,55 @@ function backupDate(id) {
 }
 
 function statusItem(label, value) {
-	return E('div', { 'class': 'hm-status-item' }, [
-		E('span', { 'class': 'hm-status-label' }, label),
-		E('span', { 'class': 'hm-status-value' }, value)
+	return E('div', { 'class': 'hm-wb-metric' }, [
+		E('dt', {}, label), E('dd', {}, value)
+	]);
+}
+
+function statusTable(labels, rows) {
+	return E('table', { 'class': 'hm-wb-table' }, [
+		E('thead', {}, [ E('tr', {}, labels.map(function(label) { return E('th', { 'scope': 'col' }, label); })) ]),
+		E('tbody', {}, rows)
+	]);
+}
+
+function reportBlocks(text) {
+	var sections = [], part = { title: '', lines: [] };
+	String(text || _('Not available')).split(/\r?\n/).forEach(function(line) {
+		var title = /^== ([^=]+) ==$/.exec(line);
+		if (!title) {
+			part.lines.push(line);
+			return;
+		}
+		sections.push(part);
+		part = { title: title[1], lines: [] };
+	});
+	sections.push(part);
+	return sections.filter(function(s) { return s.title || s.lines.join('').trim(); }).map(function(s) {
+		var block = E('pre', { 'class': 'hm-incident-report' }, s.lines.join('\n').trim());
+		return s.title ? E('details', { 'class': 'hm-wb-details' }, [ E('summary', {}, s.title), block ]) : block;
+	});
+}
+
+function trafficPanel(status) {
+	if (status.log_available !== '1')
+		return E('p', {}, _('System log unavailable'));
+	var labels = [ _('TCP connections'), _('HTTP requests'), _('HTTP 5xx') ];
+	var totals = [0, 0, 0];
+	var rows = status.traffic.sort(function(a, b) {
+		return (b.tcp + b.http) - (a.tcp + a.http) || a.name.localeCompare(b.name);
+	}).map(function(row) {
+		var values = [row.tcp, row.http, row.errors];
+		return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td', 'data-title': _('Frontend') }, row.name) ].concat(
+			values.map(function(value, i) {
+				totals[i] += value;
+				return E('td', { 'class': 'td', 'data-title': labels[i] }, value.toLocaleString());
+			})));
+	});
+	return E('div', {}, [
+		E('p', {}, [_('Last 500 system log messages'), status.log_start ? ': ' + status.log_start + ' – ' + status.log_end : ''].join('')),
+		E('dl', { 'class': 'hm-wb-metrics' }, labels.map(function(label, i) { return statusItem(label, totals[i].toLocaleString()); })),
+		rows.length ? statusTable([_('Frontend')].concat(labels), rows) : E('p', {}, _('No recognized traffic records in this sample.'))
 	]);
 }
 
@@ -72,9 +121,9 @@ return view.extend({
 			hmUi.exec('/usr/libexec/haproxy-manager/status', []).catch(function(err) {
 				return { stdout: '', stderr: err.message || String(err), code: 1 };
 			}),
-			hmUi.exec('/usr/libexec/haproxy-manager/backups', []).catch(function() { return { stdout: '' }; }),
-			hmUi.exec('/usr/libexec/haproxy-manager/firewall-plan', []).catch(function() { return { stdout: '' }; }),
-			hmUi.exec('/usr/libexec/haproxy-manager/incidents', []).catch(function() { return { stdout: '' }; })
+			hmUi.exec('/usr/libexec/haproxy-manager/backups', []).catch(function() { return { stdout: '', code: 1 }; }),
+			hmUi.exec('/usr/libexec/haproxy-manager/firewall-plan', []).catch(function() { return { stdout: '', code: 1 }; }),
+			hmUi.exec('/usr/libexec/haproxy-manager/incidents', []).catch(function() { return { stdout: '', code: 1 }; })
 		]);
 	},
 
@@ -82,13 +131,13 @@ return view.extend({
 		return hmUi.exec('/usr/libexec/haproxy-manager/incident', [ incidentId ]).then(function(result) {
 			ui.showModal(_('Incident diagnostics'), [
 				E('p', _('Diagnostic report for %s.').format(backupDate(incidentId))),
-				E('pre', { 'class': 'hm-incident-report' }, result.stdout || _('Not available')),
+				...reportBlocks(result.stdout),
 				E('div', { 'class': 'right' }, E('button', {
 					'class': 'btn cbi-button cbi-button-action',
 					'type': 'button',
 					'click': ui.hideModal
 				}, _('Close')))
-			]);
+			], 'hm-editor-modal');
 		}).catch(function(err) {
 			hmUi.notifyError(err);
 		});
@@ -119,7 +168,7 @@ return view.extend({
 					})
 				}, _('Restore'))
 			])
-		]);
+		], 'hm-editor-modal');
 	},
 
 	render: function(data) {
@@ -129,7 +178,8 @@ return view.extend({
 		var firewall = parseFirewall(data[2].stdout);
 		var incidents = parseIncidents(data[3].stdout);
 		var running = status.service == 'running';
-		var autoRecovery = status.auto_recovery != '0';
+		var autoRecovery = status.auto_recovery === '1';
+		var writable = L.hasViewPermission() === true;
 		var recoveryResults = {
 			'recovered': _('Recovered'),
 			'failed': _('Failed'),
@@ -143,7 +193,7 @@ return view.extend({
 		recoveryResults['address-unavailable'] = _('WAN address unavailable');
 		recoveryResults['invalid-generated-config'] = _('Generated configuration is invalid');
 		recoveryResults['install-failed'] = _('Configuration installation failed');
-		var lastRecovery = status.last_incident ? '%s - %s%s'.format(
+		var lastRecovery = res.code ? _('Not available') : status.last_incident ? '%s - %s%s'.format(
 			backupDate(status.last_incident),
 			recoveryResults[status.last_incident_result] || status.last_incident_result,
 			status.last_incident_interface ? ' (%s)'.format(status.last_incident_interface) : ''
@@ -169,11 +219,11 @@ return view.extend({
 					backup.latest ? E('span', { 'class': 'hm-badge hm-backup-latest' }, _('Latest')) : ''
 				]),
 				E('td', { 'class': 'td', 'data-title': _('Contents') }, _('%d configuration files').format(+backup.files || 0)),
-				E('td', { 'class': 'td cbi-section-actions' }, E('button', {
+				E('td', { 'class': 'td cbi-section-actions' }, writable ? E('button', {
 					'class': 'btn cbi-button cbi-button-action',
 					'type': 'button',
 					'click': ui.createHandlerFn(this, function() { this.showRestore(backup.id); })
-				}, _('Restore')))
+				}, _('Restore')) : '')
 			]);
 		}.bind(this));
 		var incidentRows = incidents.map(function(incident) {
@@ -185,7 +235,10 @@ return view.extend({
 					incident.latest ? E('span', { 'class': 'hm-badge hm-backup-latest' }, _('Latest')) : ''
 				]),
 				E('td', { 'class': 'td', 'data-title': _('Result') }, result),
-				E('td', { 'class': 'td', 'data-title': _('Trigger') }, context || incident.reason || '-'),
+				E('td', { 'class': 'td', 'data-title': _('Trigger') }, E('div', { 'class': 'hm-wb-stack' }, [
+					E('span', {}, incident.reason || context || '-'),
+					incident.reason && context ? E('small', {}, context) : ''
+				])),
 				E('td', { 'class': 'td cbi-section-actions' }, E('button', {
 					'class': 'btn cbi-button cbi-button-action',
 					'type': 'button',
@@ -198,67 +251,38 @@ return view.extend({
 
 		if (!listeners.length) {
 			listeners.push(E('tr', { 'class': 'tr placeholder' }, [
-				E('td', { 'class': 'td', 'colspan': '3' }, _('No HAProxy or LuCI listeners detected.'))
+				E('td', { 'class': 'td', 'colspan': '3' }, res.code ? _('Not available') : _('No HAProxy or LuCI listeners detected.'))
 			]));
 		}
 
 		if (!backupRows.length) {
 			backupRows.push(E('tr', { 'class': 'tr placeholder' }, [
-				E('td', { 'class': 'td', 'colspan': '3' }, _('No recovery points yet.'))
+				E('td', { 'class': 'td', 'colspan': '3' }, data[1].code ? _('Not available') : _('No recovery points yet.'))
 			]));
 		}
 
 		if (!incidentRows.length) {
 			incidentRows.push(E('tr', { 'class': 'tr placeholder' }, [
-				E('td', { 'class': 'td', 'colspan': '4' }, _('No incidents recorded'))
+				E('td', { 'class': 'td', 'colspan': '4' }, data[3].code ? _('Not available') : _('No incidents recorded'))
 			]));
 		}
 
-		return E('div', { 'class': 'cbi-map' }, [
-			E('h2', _('HAProxy Status')),
-			E('div', { 'class': 'cbi-map-descr' }, _('Service health, active listeners, and recovery points.')),
-			res.code && res.stderr ? E('div', { 'class': 'alert-message error' }, res.stderr) : '',
-			E('div', { 'class': 'hm-status-grid' }, [
-				statusItem(_('Service'), E('span', {
-					'class': 'hm-state %s'.format(running ? 'hm-state-on' : 'hm-state-off')
-				}, running ? _('Running') : _('Stopped'))),
+		var service = res.code ? _('Not available') : running ? _('Running') : _('Stopped');
+		var statusBadge = E('span', { 'class': 'hm-wb-tag ' + (res.code ? '' : running ? 'hm-wb-tag-ok' : 'hm-wb-tag-draft') }, service);
+		var metrics = E('dl', { 'class': 'hm-wb-metrics' }, [
 				statusItem(_('WAN address'), status.wan_ip || _('Not set')),
 				statusItem(_('HAProxy version'), status.version || _('Not available')),
 				statusItem(_('Automatic recovery'), E('span', {
 					'class': 'hm-state %s'.format(autoRecovery ? 'hm-state-on' : 'hm-state-off')
-				}, autoRecovery ? _('Enabled') : _('Disabled'))),
+				}, res.code ? _('Not available') : autoRecovery ? _('Enabled') : _('Disabled'))),
 				statusItem(_('Configuration mode'), modes[status.active_mode] || status.active_mode || modes.none),
 				statusItem(_('Last recovery'), lastRecovery),
 				statusItem(_('Firewall'), E('span', {
 					'class': 'hm-state %s'.format(+firewall.conflicts > 0 ? 'hm-state-danger' : firewall.enabled == '1' ? 'hm-state-on' : 'hm-state-off')
-				}, firewallText))
-			]),
-			E('h3', _('Active listeners')),
-			E('table', { 'class': 'table hm-listener-table' }, [
-				E('thead', {}, [ E('tr', { 'class': 'tr table-titles' }, [
-					E('th', { 'class': 'th' }, _('Protocol')),
-					E('th', { 'class': 'th' }, _('Address')),
-					E('th', { 'class': 'th' }, _('Process'))
-				]) ]),
-				E('tbody', {}, listeners)
-			]),
-			E('div', { 'class': 'hm-section-heading' }, [
-				E('h3', _('Recovery incidents')),
-				E('p', { 'class': 'cbi-section-descr' }, _('The seven latest automatic recovery reports are retained on the router.'))
-			]),
-			E('table', { 'class': 'table hm-incident-table' }, [
-				E('thead', {}, [ E('tr', { 'class': 'tr table-titles' }, [
-					E('th', { 'class': 'th' }, _('Created')),
-					E('th', { 'class': 'th' }, _('Result')),
-					E('th', { 'class': 'th' }, _('Trigger')),
-					E('th', { 'class': 'th' })
-				]) ]),
-				E('tbody', {}, incidentRows)
-			]),
-			E('div', { 'id': 'recovery', 'class': 'hm-section-heading' }, [
-				E('div', { 'class': 'hm-section-title-row' }, [
-					E('h3', _('Recovery points')),
-					E('button', {
+				}, data[2].code ? _('Not available') : firewallText))
+		]);
+		var panel = E('div', { 'id': 'hm-wb-status-content', 'class': 'hm-wb-block' });
+		var backup = E('button', {
 						'class': 'btn cbi-button cbi-button-add',
 						'type': 'button',
 						'click': ui.createHandlerFn(this, function() {
@@ -266,25 +290,37 @@ return view.extend({
 								window.location.reload();
 							}).catch(function(err) { hmUi.notifyError(err); });
 						})
-					}, _('Create recovery point'))
-				]),
-				E('p', { 'class': 'cbi-section-descr' }, _('Restore HAProxy, firewall, and LuCI settings from a previous snapshot.'))
-			]),
-			E('table', { 'class': 'table hm-backup-table' }, [
-				E('thead', {}, [ E('tr', { 'class': 'tr table-titles' }, [
-					E('th', { 'class': 'th' }, _('Created')),
-					E('th', { 'class': 'th' }, _('Contents')),
-					E('th', { 'class': 'th' })
-				]) ]),
-				E('tbody', {}, backupRows)
-			]),
-			E('div', { 'class': 'cbi-page-actions hm-actions' }, [
-				E('button', {
-					'class': 'btn cbi-button cbi-button-action',
-					'type': 'button',
-					'click': function() { window.location.reload(); }
-				}, _('Refresh'))
-			])
+		}, _('Create recovery point'));
+		var pages = [
+			{ label: _('Traffic'), hash: '#traffic', render: function() { return trafficPanel(status); } },
+			{ label: _('Active listeners'), hash: '#listeners', render: function() {
+				return statusTable([ _('Protocol'), _('Address'), _('Process') ], listeners);
+			} },
+			{ label: _('Recovery incidents'), hash: '#incidents', render: function() {
+				return statusTable([ _('Created'), _('Result'), _('Trigger'), _('Actions') ], incidentRows);
+			} },
+			{ label: _('Recovery points'), hash: '#recovery', render: function() {
+				return statusTable([ _('Created'), _('Contents'), _('Actions') ], backupRows);
+			} }
+		];
+		var tabs = pages.map(function(page, index) {
+			return E('button', { 'class': 'btn cbi-button', 'type': 'button', 'aria-controls': panel.id,
+				'click': function() {
+					window.history.replaceState(null, '', page.hash);
+					show(index);
+				} }, page.label);
+		});
+		function show(index) {
+			tabs.forEach(function(tab, i) { tab.setAttribute('aria-pressed', String(i === index)); });
+			dom.content(panel, [ E('div', { 'class': 'hm-wb-section-heading' }, [ E('h3', {}, pages[index].label),
+				pages[index].hash === '#recovery' && writable ? backup : '' ]), pages[index].render() ]);
+		}
+		show(Math.max(0, pages.findIndex(function(page) { return page.hash === window.location.hash; })));
+		var refresh = E('button', { 'class': 'btn cbi-button cbi-button-action', 'type': 'button',
+			'click': function() { window.location.reload(); } }, _('Refresh'));
+		return hmUi.workspace(_('HAProxy Status'), statusBadge, [ refresh ], [
+			res.code && res.stderr ? E('div', { 'class': 'alert-message error' }, res.stderr) : '',
+			metrics, E('div', { 'class': 'hm-wb-subnav' }, tabs), panel
 		]);
 	},
 

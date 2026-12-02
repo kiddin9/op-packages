@@ -56,13 +56,15 @@ if [ "$UHTTPD_CHANGED" = 1 ]; then
 		{ logger -t haproxy-manager "Could not restart LuCI after restoring its listeners"; FAILED=1; }
 fi
 
-if [ "$FAILED" != 0 ]; then
-	logger -t haproxy-manager "Package runtime cleanup is incomplete; removal was stopped"
-	exit 1
+if ! uci set "$CONFIG.main.active_mode=none" || ! uci commit "$CONFIG"; then
+	logger -t haproxy-manager "Could not clear HAProxy Manager's ownership marker"
+	FAILED=1
 fi
 
-uci set "$CONFIG.main.active_mode=none"
-uci commit "$CONFIG"
+if [ "$FAILED" != 0 ]; then
+	logger -t haproxy-manager "Package runtime cleanup was incomplete"
+	exit 1
+fi
 
 LOCK_HELD=0
 operation_lock_release "$LOCK_DIR"

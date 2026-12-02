@@ -497,3 +497,323 @@ msgstr "生成された設定が無効です"
 
 msgid "Configuration installation failed"
 msgstr "設定のインストールに失敗しました"
+msgid "Actions"
+msgstr "操作"
+
+msgid "Active configuration"
+msgstr "稼働中の設定"
+
+msgid "Apply configuration draft?"
+msgstr "設定の下書きを適用しますか？"
+
+msgid "Configuration view"
+msgstr "設定の表示"
+
+msgid "Could not read the HAProxy configuration revision."
+msgstr "HAProxy 設定のリビジョンを読み取れませんでした。"
+
+msgid "Custom rule"
+msgstr "カスタムルール"
+
+msgid "Default route"
+msgstr "デフォルトルート"
+
+msgid "Destination port"
+msgstr "宛先ポート"
+
+msgid "Details"
+msgstr "詳細"
+
+msgid "Discard draft"
+msgstr "下書きを破棄"
+
+msgid "Domains"
+msgstr "ドメイン"
+
+msgid "Edit"
+msgstr "編集"
+
+msgid "Enter a new domain and a valid destination, then select at least one frontend."
+msgstr "新しいドメインと有効な宛先を入力し、フロントエンドを一つ以上選んでください。"
+
+msgid "Enter a valid destination host and port."
+msgstr "有効な宛先ホストとポートを入力してください。"
+
+msgid "Enter one or more domain names separated by spaces."
+msgstr "一つ以上のドメインを空白で区切って入力してください。"
+
+msgid "Traffic"
+msgstr "トラフィック"
+
+msgid "System log unavailable"
+msgstr "システムログを取得できません"
+
+msgid "TCP connections"
+msgstr "TCP 接続"
+
+msgid "HTTP requests"
+msgstr "HTTP リクエスト"
+
+msgid "HTTP 5xx"
+msgstr "HTTP 5xx 応答"
+
+msgid "Last 500 system log messages"
+msgstr "直近のシステムログ 500 件"
+
+msgid "No recognized traffic records in this sample."
+msgstr "この範囲に認識できるトラフィック記録はありません。"
+
+msgid "Frontend"
+msgstr "フロントエンド"
+
+msgid "HAProxy configuration changed while loading. Reload the page."
+msgstr "読み込み中に HAProxy 設定が変更されました。ページを再読み込みしてください。"
+
+msgid "HAProxy draft is too large."
+msgstr "HAProxy の下書きが大きすぎます。"
+
+msgid "HTTPS / SNI"
+msgstr "HTTPS / SNI"
+
+msgid "No services found in this configuration."
+msgstr "この設定にサービスが見つかりませんでした。"
+
+msgid "Reject"
+msgstr "拒否"
+
+msgid "Review and apply"
+msgstr "確認して適用"
+
+msgid "Save to draft"
+msgstr "下書きに保存"
+
+msgid "Select a device or enter a host"
+msgstr "デバイスを選択するかホストを入力"
+
+msgid "Settings saved."
+msgstr "設定を保存しました。"
+
+msgid "This domain already has a route on the selected frontend."
+msgstr "選択したフロントエンドには、このドメインのルートが既にあります。"
+
+msgid "Unapplied draft"
+msgstr "未適用の下書き"
+
+msgid "Whitespace or line endings changed."
+msgstr "空白または改行コードが変更されました。"
+
+msgid "Add server"
+msgstr "サーバーを追加"
+
+msgid "Algorithm"
+msgstr "アルゴリズム"
+
+msgid "Backend pool"
+msgstr "バックエンドプール"
+
+msgid "Backend pools"
+msgstr "バックエンドプール一覧"
+
+msgid "Change backend pool"
+msgstr "バックエンドプールを変更"
+
+msgid "Conditions (ACLs)"
+msgstr "条件（ACL）"
+
+msgid "Configuration section"
+msgstr "設定セクション"
+
+msgid "Default"
+msgstr "既定値"
+
+msgid "Edit condition"
+msgstr "条件を編集"
+
+msgid "Enter a unique server name and a valid destination."
+msgstr "一意のサーバー名と有効な宛先を入力してください。"
+
+msgid "Enter a valid destination host, port and weight."
+msgstr "有効な宛先ホスト、ポート、重みを入力してください。"
+
+msgid "Enter valid match values separated by spaces."
+msgstr "有効な一致値を空白で区切って入力してください。"
+
+msgid "Find a domain, rule or server"
+msgstr "ドメイン、ルール、サーバーを検索"
+
+msgid "Frontends and listeners"
+msgstr "フロントエンドとリスナー"
+
+msgid "Health check (server option)"
+msgstr "このサーバーのヘルスチェック"
+
+msgid "Line"
+msgstr "行"
+
+msgid "Listeners"
+msgstr "待ち受けアドレス"
+
+msgid "Load balancing"
+msgstr "負荷分散"
+
+msgid "Match values"
+msgstr "一致値"
+
+msgid "Mode"
+msgstr "モード"
+
+msgid "No matching configuration sections."
+msgstr "一致する設定セクションがありません。"
+
+msgid "Open backend pool"
+msgstr "バックエンドプールを開く"
+
+msgid "Other sections"
+msgstr "その他のセクション"
+
+msgid "Referenced by"
+msgstr "参照元"
+
+msgid "Routing"
+msgstr "ルーティング"
+
+msgid "Rules in configuration order"
+msgstr "設定順のルール"
+
+msgid "Section source"
+msgstr "セクションのソース"
+
+msgid "Server name"
+msgstr "サーバー名"
+
+msgid "Server options"
+msgstr "サーバーオプション"
+
+msgid "Servers"
+msgstr "サーバー"
+
+msgid "The selected change cannot be applied to this section."
+msgstr "選択した変更はこのセクションに適用できません。"
+
+msgid "Visual editing is disabled for conditional configuration."
+msgstr "条件付きの設定ではビジュアル編集を利用できません。"
+
+msgid "Weight"
+msgstr "重み"
+
+msgid "All routes"
+msgstr "すべてのルート"
+
+msgid "No servers configured."
+msgstr "サーバーが設定されていません。"
+
+msgid "Overview"
+msgstr "概要"
+
+msgid "An existing bind cannot be checked for conflicts."
+msgstr "既存のバインドとの競合を確認できません。"
+
+msgid "Domain, address or name"
+msgstr "ドメイン、アドレス、名前"
+
+msgid "Enter a local IP address and a port from 1 to 65535."
+msgstr "ローカル IP アドレスと 1～65535 のポートを入力してください。"
+
+msgid "Enter a unique service name."
+msgstr "一意のサービス名を入力してください。"
+
+msgid "Listen on"
+msgstr "待ち受け先"
+
+msgid "Local IP address"
+msgstr "ローカル IP アドレス"
+
+msgid "No compatible web frontend."
+msgstr "対応する Web フロントエンドがありません。"
+
+msgid "Port"
+msgstr "ポート"
+
+msgid "TCP port"
+msgstr "TCP ポート"
+
+msgid "This port is already in use in the configuration."
+msgstr "このポートは設定内で既に使用されています。"
+
+msgid "Web domain"
+msgstr "Web ドメイン"
+
+msgid "Choose a UTF-8 text configuration file."
+msgstr "UTF-8 のテキスト設定ファイルを選択してください。"
+
+msgid "Choose a non-empty configuration file smaller than 256 KiB."
+msgstr "256 KiB 未満の空でない設定ファイルを選択してください。"
+
+msgid "Configuration file"
+msgstr "設定ファイル"
+
+msgid "Defaults"
+msgstr "既定の設定"
+
+msgid "Directive"
+msgstr "ディレクティブ"
+
+msgid "Display name"
+msgstr "表示名"
+
+msgid "Download configuration"
+msgstr "設定をダウンロード"
+
+msgid "Enter a single-line name of up to 160 characters."
+msgstr "160 文字以内で 1 行の名前を入力してください。"
+
+msgid "Global settings"
+msgstr "全般設定"
+
+msgid "Import configuration"
+msgstr "設定をインポート"
+
+msgid "Import opens a local draft. Only validate and apply files you trust."
+msgstr "ローカルの下書きとして開きます。信頼できるファイルのみ検証して適用してください。"
+
+msgid "Import replaces your current draft, not the active file."
+msgstr "現在の下書きを置き換えます。使用中の設定は変更しません。"
+
+msgid "No HAProxy sections found."
+msgstr "HAProxy のセクションが見つかりません。"
+
+msgid "Open in Services"
+msgstr "サービスで開く"
+
+msgid "Value"
+msgstr "値"
+
+msgid "All domains in this service"
+msgstr "このサービスのすべてのドメイン"
+
+msgid "Also remove unused server pools"
+msgstr "未使用のサーバープールも削除"
+
+msgid "Delete"
+msgstr "削除"
+
+msgid "Keep pools"
+msgstr "保持するプール"
+
+msgid "Remove from draft"
+msgstr "下書きから削除"
+
+msgid "Remove pools"
+msgstr "削除するプール"
+
+msgid "Removing a route does not block the domain. Other rules or the default backend may still receive its traffic."
+msgstr "ルートを削除してもドメインはブロックされません。他のルールや既定のバックエンドに転送される場合があります。"
+
+msgid "Removed from draft"
+msgstr "下書きから削除済み"
+
+msgid "Undo removal"
+msgstr "削除を取り消す"
+
+msgid "Review changes"
+msgstr "変更を確認"

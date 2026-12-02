@@ -1,20 +1,109 @@
 'use strict';
-/* global hmUi */
+/* global hmUi, rawFile */
 'require view';
 'require form';
 'require ui';
 'require haproxy-manager.ui as hmUi';
+'require haproxy-manager.raw-file as rawFile';
 
 return view.extend({
-	render: function() {
+	load: function() {
+		return rawFile.revision();
+	},
+
+	render: function(revision) {
 		var m, s, o;
+		var custom = revision.mode === 'raw';
 
 		hmUi.ensureStyles();
 
-		m = new form.Map('haproxy_manager', _('HAProxy Settings'),
-			_('Configure shared Web entry ports, router access, and firewall automation.'));
+		m = new form.Map('haproxy_manager');
 
-		s = m.section(form.NamedSection, 'main', 'settings', _('HAProxy service'));
+		if (!custom)
+			this.addGeneratedSettings(m);
+
+		s = m.section(form.NamedSection, 'main', 'settings', _('Recovery'));
+		s.anonymous = true;
+
+		o = s.option(form.Flag, 'auto_recover', _('Recover HAProxy after networking becomes ready'));
+		o.default = '1';
+		o.description = _('Reconciles generated listeners after WAN address changes, retries a stopped service, and retains diagnostics for the seven latest incidents. Raw configurations are never overwritten.');
+
+		o = s.option(form.Flag, 'webhook_enabled', _('Send recovery webhook notifications'));
+		o.default = '0';
+		o.description = _('Sends only the incident identifier, result, action, interface, and reason. Configuration, addresses, and diagnostic logs are never included.');
+
+		o = s.option(form.Value, 'webhook_url', _('Webhook URL'));
+		o.password = true;
+		o.rmempty = false;
+		o.depends('webhook_enabled', '1');
+		o.validate = function(sectionId, value) {
+			return /^https?:\/\/[^/\s]+(?:\/\S*)?$/.test(value || '') || _('Enter an HTTP or HTTPS URL without spaces.');
+		};
+
+		return m.render().then(function(node) {
+			var recovery = E('a', {
+					'class': 'btn cbi-button',
+					'href': L.url('admin/services/haproxy-manager/status') + '#recovery'
+				}, _('Open recovery'));
+			var writable = L.hasViewPermission() === true;
+			var actions = [ recovery ];
+			if (writable) {
+				function values() {
+					return JSON.stringify(Array.from(node.querySelectorAll('input:not([type="hidden"]), select, textarea'), function(el) {
+						return [ el.id || el.name, (el.type === 'checkbox' || el.type === 'radio') ? el.checked : el.value ];
+					}));
+				}
+				var initial = values(), busy = false;
+				var discard = E('button', { 'type': 'button', 'class': 'btn cbi-button', 'hidden': '',
+					'click': function() { initial = values(); window.location.reload(); } }, _('Discard draft'));
+				var saveButton = E('button', {
+					'class': 'btn cbi-button cbi-button-apply',
+					'type': 'button', 'disabled': '',
+					'click': function() {
+						if (busy || values() === initial) return;
+						busy = true;
+						node.inert = true;
+						update();
+						return Promise.resolve().then(function() {
+							return custom ? hmUi.saveSettings(m) : hmUi.saveAndApply(m);
+						}).then(function() {
+							initial = values();
+							if (custom)
+								hmUi.notify(_('Settings saved.'), 'info');
+							else {
+								hmUi.notifyApplied();
+								hmUi.reloadAfterApply();
+							}
+						}).catch(function(err) {
+							hmUi.notifyError(err);
+						}).finally(function() { busy = false; node.inert = false; update(); });
+					}
+				}, _('Save settings'));
+				function update() {
+					var dirty = values() !== initial;
+					saveButton.disabled = busy || !dirty;
+					discard.hidden = !dirty;
+					discard.disabled = busy;
+				}
+				node.addEventListener('input', update);
+				node.addEventListener('change', update);
+				window.addEventListener('beforeunload', function(event) {
+					if (node.isConnected && values() !== initial) {
+						event.preventDefault();
+						event.returnValue = true;
+					}
+				});
+				actions.push(discard, saveButton);
+			}
+			return hmUi.workspace(_('HAProxy Settings'), E('span', { 'class': 'hm-wb-tag' },
+				custom ? _('Raw configuration') : _('Generated routes')), actions, [ node ], 'hm-wb-settings');
+		}.bind(this));
+	},
+
+	addGeneratedSettings: function(m) {
+		var s = m.section(form.NamedSection, 'main', 'settings', _('HAProxy service'));
+		var o;
 		s.anonymous = true;
 
 		o = s.option(form.Flag, 'enabled', _('Enable managed configuration'));
@@ -78,56 +167,6 @@ return view.extend({
 		o.rmempty = false;
 		o.depends('manage_firewall', '1');
 
-		s = m.section(form.NamedSection, 'main', 'settings', _('Recovery'));
-		s.anonymous = true;
-		s.description = _('A restorable snapshot is created before migration and every apply.');
-
-		o = s.option(form.Flag, 'auto_recover', _('Recover HAProxy after networking becomes ready'));
-		o.default = '1';
-		o.description = _('Reconciles generated listeners after WAN address changes, retries a stopped service, and retains diagnostics for the seven latest incidents. Raw configurations are never overwritten.');
-
-		o = s.option(form.Flag, 'webhook_enabled', _('Send recovery webhook notifications'));
-		o.default = '0';
-		o.description = _('Sends only the incident identifier, result, action, interface, and reason. Configuration, addresses, and diagnostic logs are never included.');
-
-		o = s.option(form.Value, 'webhook_url', _('Webhook URL'));
-		o.password = true;
-		o.rmempty = false;
-		o.depends('webhook_enabled', '1');
-		o.validate = function(sectionId, value) {
-			return /^https?:\/\/[^/\s]+(?:\/\S*)?$/.test(value || '') || _('Enter an HTTP or HTTPS URL without spaces.');
-		};
-
-		return m.render().then(function(node) {
-			var recoverySection = node.querySelectorAll('.cbi-section');
-			var lastSection = recoverySection.length ? recoverySection[recoverySection.length - 1] : null;
-
-			if (lastSection) {
-				lastSection.appendChild(E('p', [
-					E('a', {
-						'class': 'btn cbi-button',
-						'href': L.url('admin/services/haproxy-manager/status') + '#recovery'
-					}, _('Open recovery'))
-				]));
-			}
-
-			node.appendChild(E('div', { 'class': 'cbi-page-actions hm-actions' }, [
-				E('button', {
-					'class': 'btn cbi-button cbi-button-apply',
-					'type': 'button',
-					'click': ui.createHandlerFn(this, function() {
-						return hmUi.saveAndApply(m).then(function() {
-							hmUi.notifyApplied();
-							hmUi.reloadAfterApply();
-						}).catch(function(err) {
-							hmUi.notifyError(err);
-						});
-					})
-				}, _('Save settings'))
-			]));
-
-			return node;
-		}.bind(this));
 	},
 
 	handleSaveApply: null,

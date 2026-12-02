@@ -6,7 +6,7 @@
 //   generate(nodes, options) → 返回数组 [text, err]（Lua 多返回值改成数组）：
 //     成功： [".conf 文本", null]
 //     失败： [null, "错误消息"]
-//   调用方：let [text, err] = M.generate(nodes); if (err) ...
+//   调用方：let r = M.generate(nodes); let text = r[0], err = r[1]; if (err) ...
 //
 // 与 Lua 版的差异：只有一个函数有多返回值，已按上述约定改成数组。
 

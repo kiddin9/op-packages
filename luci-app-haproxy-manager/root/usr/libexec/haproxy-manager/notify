@@ -24,6 +24,7 @@ fi
 [ -r /usr/share/libubox/jshn.sh ] || { echo "jshn.sh is not available" >&2; exit 1; }
 
 INCIDENT_ID="$(printf '%s' "${1:-unknown}" | tr -cd '0-9-')"
+[ -n "$INCIDENT_ID" ] || INCIDENT_ID=unknown
 RESULT="$(printf '%s' "${2:-unknown}" | tr -cd 'A-Za-z0-9_.:-')"
 ACTION="$(printf '%s' "${3:-unknown}" | tr -cd 'A-Za-z0-9_.:-')"
 INTERFACE="$(printf '%s' "${4:-unknown}" | tr -cd 'A-Za-z0-9_.:-')"

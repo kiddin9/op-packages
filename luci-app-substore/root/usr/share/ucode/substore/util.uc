@@ -2,8 +2,8 @@
 // luci-app-substore
 //
 // 约定：原 Lua 版用多返回值（`v, err` / `a, b, c`），ucode 函数只有一个
-// 返回值，这里统一改成**数组**：`[v, err]`、`[host, port]` 等，调用方用
-// 数组解构取值。解析类函数失败时返回 `[null, "msg"]`。
+// 返回值，这里统一改成**数组**：`[v, err]`、`[host, port]` 等，调用方先
+// 接收数组再按索引取值（`r[0]`、`r[1]`）。解析类函数失败时返回 `[null, "msg"]`。
 
 import { open, stat, chmod as fs_chmod, rename, unlink, mkdir,
 	error as fserror } from 'fs';
@@ -446,7 +446,9 @@ M.json_decode = function(s) {
 
 			while (true) {
 				skip_ws();
-				let [k, ke] = parse(depth + 1);
+				let _ds1 = parse(depth + 1);
+				let k = _ds1[0];
+				let ke = _ds1[1];
 				if (ke)
 					return [null, ke];
 				if (type(k) != 'string')
@@ -457,7 +459,9 @@ M.json_decode = function(s) {
 					return [null, "expected ':'"];
 				i++;
 
-				let [val, verr] = parse(depth + 1);
+				let _ds2 = parse(depth + 1);
+				let val = _ds2[0];
+				let verr = _ds2[1];
 				if (verr)
 					return [null, verr];
 				obj[k] = val;
@@ -485,7 +489,9 @@ M.json_decode = function(s) {
 			}
 
 			while (true) {
-				let [val, verr] = parse(depth + 1);
+				let _ds3 = parse(depth + 1);
+				let val = _ds3[0];
+				let verr = _ds3[1];
 				if (verr)
 					return [null, verr];
 				push(arr, val);
@@ -594,7 +600,9 @@ M.json_decode = function(s) {
 		return [null, 'unexpected char ' + c];
 	}
 
-	let [v, perr] = parse(0);
+	let _ds4 = parse(0);
+	let v = _ds4[0];
+	let perr = _ds4[1];
 	if (perr)
 		return [null, perr];
 

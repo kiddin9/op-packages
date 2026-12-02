@@ -5,6 +5,7 @@ HAPROXY_CFG=/etc/haproxy.cfg
 TMP_CFG=/tmp/haproxy-manager-generated.cfg
 BACKUP_LIMIT=7
 INCIDENT_LIMIT=7
+LOCK_BUSY_EXIT=75
 FIREWALL_RULE_NAME='HAProxy Manager: WAN listeners'
 FIREWALL_DISABLED_PREFIX='HAProxy Manager disabled: '
 
@@ -59,9 +60,22 @@ is_safe_temp_path() {
 	name="${path#/tmp/}"
 	[ "$path" = "/tmp/$name" ] || return 1
 	case "$name" in
+		*[!A-Za-z0-9._-]*) return 1 ;;
+	esac
+	case "$name" in
 		haproxy-manager-[A-Za-z0-9._-]*) return 0 ;;
 		*) return 1 ;;
 	esac
+}
+
+config_revision() {
+	local digest
+	if [ ! -e "$HAPROXY_CFG" ]; then
+		printf 'missing\n'
+		return 0
+	fi
+	digest="$(sha256sum "$HAPROXY_CFG")" || return 1
+	printf '%s\n' "${digest%% *}"
 }
 
 operation_lock_acquire() {
@@ -121,6 +135,39 @@ active_mode() {
 			fi
 		;;
 	esac
+}
+
+config_source_mode() {
+	local mode
+	mode="$(active_mode)"
+	if [ "$mode" = none ] && [ -f "$HAPROXY_CFG" ] &&
+		/etc/init.d/haproxy status >/dev/null 2>&1 && ! package_config_unchanged; then
+		mode=raw
+	fi
+	printf '%s\n' "$mode"
+}
+
+package_config_unchanged() {
+	local expected current
+	if [ -r /lib/apk/packages/haproxy.conffiles_static ]; then
+		expected="$(awk -v path="$HAPROXY_CFG" '$1 == path { print $2; exit }' \
+			/lib/apk/packages/haproxy.conffiles_static)"
+	elif command -v opkg >/dev/null 2>&1; then
+		expected="$(opkg status haproxy | awk -v path="$HAPROXY_CFG" '$1 == path { print $2; exit }')"
+	else
+		return 1
+	fi
+
+	# opkg can retain a legacy MD5 conffile hash on upgraded installations.
+	case "${#expected}" in
+		64) current="$(config_revision)" || return 1 ;;
+		32)
+			current="$(md5sum "$HAPROXY_CFG")" || return 1
+			current="${current%% *}"
+		;;
+		*) return 1 ;;
+	esac
+	[ "$current" = "$expected" ]
 }
 
 wan_interface() {

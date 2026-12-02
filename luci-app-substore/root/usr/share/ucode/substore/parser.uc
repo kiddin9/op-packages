@@ -2,7 +2,7 @@
 // luci-app-substore
 //
 // 多返回值约定：本模块的解析函数返回 `[node]` / `[nodes]`，失败返回
-// `[null, err]`；调用方用 `let [v, err] = f()` 取用。
+// `[null, err]`；调用方先接收数组再按索引取用（`r[0]` / `r[1]`）。
 
 const util = require('substore.util');
 const node = require('substore.node');
@@ -294,7 +294,9 @@ function parse_ss(body) {
 	let m = match(userinfo, /^([^:]+):(.*)$/);
 	let method = m ? m[1] : null;
 	let password = m ? m[2] : null;
-	let [host, port] = util.split_hostport(hostport);
+	let _ds1 = util.split_hostport(hostport);
+	let host = _ds1[0];
+	let port = _ds1[1];
 	if (!method || password == null || !valid_hostport(host, port))
 		return [null, 'bad ss'];
 	let name = fragment != '' ? fragment : host + ':' + str(port);
@@ -404,7 +406,9 @@ function parse_vless(uri, body) {
 	if (at < 0)
 		return [null, 'bad vless'];
 	let uuid = substr(hp, 0, at);
-	let [host, port] = util.split_hostport(substr(hp, at + 1));
+	let _ds2 = util.split_hostport(substr(hp, at + 1));
+	let host = _ds2[0];
+	let port = _ds2[1];
 	if (!valid_hostport(host, port))
 		return [null, 'bad vless'];
 	let out = node.normalize({
@@ -470,7 +474,9 @@ function parse_trojan(uri, body) {
 	// 密码必须 url_decode：output_uri 写链接时会 url_encode，不解码就是双重编码
 	// （"p@ss:w/rd" → 回读成 "p%40ss%3Aw%2Frd"），回环一次密码就错了。
 	let password = util.url_decode(um[1]);
-	let [host, port] = util.split_hostport(um[2]);
+	let _ds3 = util.split_hostport(um[2]);
+	let host = _ds3[0];
+	let port = _ds3[1];
 	if (!valid_hostport(host, port))
 		return [null, 'bad trojan'];
 	let out = node.normalize({
@@ -514,7 +520,9 @@ function parse_vmess(uri, body) {
 		}
 		let at = index(hp, '@');
 		let uuid = substr(hp, 0, at);
-		let [host, port] = util.split_hostport(substr(hp, at + 1));
+		let _ds4 = util.split_hostport(substr(hp, at + 1));
+		let host = _ds4[0];
+		let port = _ds4[1];
 		if (!valid_hostport(host, port))
 			return [null, 'bad vmess'];
 		let out = node.normalize({
@@ -544,7 +552,9 @@ function parse_vmess(uri, body) {
 	let decoded = util.base64_url_decode(rest);
 	if (decoded == '')
 		return [null, 'bad vmess b64'];
-	let [j, jerr] = util.json_decode(decoded);
+	let _ds5 = util.json_decode(decoded);
+	let j = _ds5[0];
+	let jerr = _ds5[1];
 	if (type(j) != 'object' || j.add == null)
 		return [null, 'bad vmess json'];
 	if (!valid_hostport(j.add, j.port))
@@ -593,7 +603,9 @@ function parse_hysteria2(uri, body) {
 	if (!um)
 		return [null, 'bad hysteria2'];
 	let password = util.url_decode(um[1]);
-	let [host, port] = util.split_hostport(um[2]);
+	let _ds6 = util.split_hostport(um[2]);
+	let host = _ds6[0];
+	let port = _ds6[1];
 	if (!valid_hostport(host, port))
 		return [null, 'bad hysteria2'];
 	let out = node.normalize({
@@ -644,7 +656,9 @@ function parse_anytls(uri, body) {
 	if (!um)
 		return [null, 'bad anytls'];
 	let password = util.url_decode(um[1]);
-	let [host, port] = util.split_hostport(um[2]);
+	let _ds7 = util.split_hostport(um[2]);
+	let host = _ds7[0];
+	let port = _ds7[1];
 	// 端口缺省 443：规范写的是 hostname[:port]，省略端口是合法写法。不补默认值
 	// 会让 valid_hostport 判假，整条链接被丢弃。
 	if (port == null || port == '')
@@ -693,7 +707,9 @@ function parse_hysteria(uri, body) {
 	if (!um)
 		return [null, 'bad hysteria'];
 	let password = util.url_decode(um[1]);
-	let [host, port] = util.split_hostport(um[2]);
+	let _ds8 = util.split_hostport(um[2]);
+	let host = _ds8[0];
+	let port = _ds8[1];
 	if (!valid_hostport(host, port))
 		return [null, 'bad hysteria'];
 	let out = node.normalize({
@@ -749,7 +765,9 @@ function parse_socks(uri, body) {
 			username = null;
 	}
 
-	let [host, port] = util.split_hostport(hostport);
+	let _ds9 = util.split_hostport(hostport);
+	let host = _ds9[0];
+	let port = _ds9[1];
 	if (host == null || host == '')
 		return [null, 'bad socks'];
 	let out = node.normalize({
@@ -788,7 +806,9 @@ function parse_tuic(uri, body) {
 		uuid = substr(userinfo, 0, cpos);
 		password = substr(userinfo, cpos + 1);
 	}
-	let [host, port] = util.split_hostport(um[2]);
+	let _ds10 = util.split_hostport(um[2]);
+	let host = _ds10[0];
+	let port = _ds10[1];
 	if (!valid_hostport(host, port))
 		return [null, 'bad tuic'];
 	let out = node.normalize({
@@ -815,7 +835,9 @@ function parse_wireguard(uri, body) {
 	let decoded = util.base64_decode(rest);
 	if (decoded == '')
 		return [null, 'bad wireguard'];
-	let [j, jerr] = util.json_decode(decoded);
+	let _ds11 = util.json_decode(decoded);
+	let j = _ds11[0];
+	let jerr = _ds11[1];
 	if (type(j) != 'object' || j.server == null || j.port == null)
 		return [null, 'bad wireguard json'];
 	let data = {
@@ -1015,7 +1037,9 @@ function parse_wireguard_conf(content) {
 
 	let nodes = [];
 	for (let p in peers) {
-		let [host, port] = util.split_hostport(p.endpoint ?? '');
+		let _ds12 = util.split_hostport(p.endpoint ?? '');
+		let host = _ds12[0];
+		let port = _ds12[1];
 		// 单个 [Peer] 缺 Endpoint（或 Endpoint 解析不出端口）只跳过它自己：
 		// 旧实现直接 return nil，一个坏段就让整份 .conf 作废，同文件里其它完好的
 		// 对端全部丢失 —— 与「一个坏节点不该废掉整个订阅」同一原则。
@@ -1103,7 +1127,8 @@ function parse_lines(lines) {
 	for (let line in lines) {
 		line = util.trim(line);
 		if (line != '' && index(line, '://') >= 0) {
-			let [n] = M.parse_uri(line);
+			let _ds13 = M.parse_uri(line);
+			let n = _ds13[0];
 			if (n)
 				push(nodes, n);
 		}
@@ -1112,7 +1137,9 @@ function parse_lines(lines) {
 }
 
 function parse_json_content(content) {
-	let [data, derr] = util.json_decode(content);
+	let _ds14 = util.json_decode(content);
+	let data = _ds14[0];
+	let derr = _ds14[1];
 	if (type(data) != 'object' && type(data) != 'array')
 		return [null, 'Failed to parse JSON'];
 
@@ -1251,13 +1278,17 @@ function parse_yaml_content(content) {
 				}
 				else {
 					// 先试序列，再试嵌套 map（见 read_seq 的注释：顺序不能反）
-					let [seq, sj] = read_seq(j + 1, ind);
+					let _ds15 = read_seq(j + 1, ind);
+					let seq = _ds15[0];
+					let sj = _ds15[1];
 					if (length(seq) > 0) {
 						map[k] = seq;
 						j = sj;
 					}
 					else {
-						let [sub, nj] = read_map(j + 1, ind);
+						let _ds16 = read_map(j + 1, ind);
+						let sub = _ds16[0];
+						let nj = _ds16[1];
 						if (length(keys(sub)) > 0) {
 							map[k] = sub;
 							j = nj;
@@ -1324,13 +1355,17 @@ function parse_yaml_content(content) {
 							// 导出的 sing-box 配置里 trojan/vmess/vless 静默退化成明文，
 							// hysteria2/tuic 更让客户端以 C.ErrTLSRequired 拒绝启动。
 							// 先试序列（alpn: 后面跟 - h2），再试嵌套 map（tls: {...}）
-							let [seq, sj] = read_seq(i + 1, indent);
+							let _ds17 = read_seq(i + 1, indent);
+							let seq = _ds17[0];
+							let sj = _ds17[1];
 							if (length(seq) > 0) {
 								current_node[k] = seq;
 								i = sj;
 							}
 							else {
-								let [sub, nj] = read_map(i + 1, indent);
+								let _ds18 = read_map(i + 1, indent);
+								let sub = _ds18[0];
+								let nj = _ds18[1];
 								if (length(keys(sub)) > 0) {
 									current_node[k] = sub;
 									i = nj;
@@ -1810,7 +1845,9 @@ M.parse = function(content) {
 		// 避免 base64 套 base64 时无限递归。外层容器格式仍是 base64。
 		let inner = M.detect(decoded);
 		if (inner != 'base64' && inner != 'empty' && inner != 'unknown') {
-			let [res, err] = M.parse(decoded);
+			let _ds19 = M.parse(decoded);
+			let res = _ds19[0];
+			let err = _ds19[1];
 			if (res)
 				res.format = 'base64';
 			return [res, err];
@@ -1818,7 +1855,9 @@ M.parse = function(content) {
 		return [finish(parse_lines(split_lines(decoded)), 'base64')];
 	}
 	else if (format == 'json') {
-		let [nodes, err] = parse_json_content(content);
+		let _ds20 = parse_json_content(content);
+		let nodes = _ds20[0];
+		let err = _ds20[1];
 		if (!nodes)
 			return [null, err];
 		return [finish(nodes, 'json')];
@@ -1832,7 +1871,9 @@ M.parse = function(content) {
 		return [finish(nodes, 'surge')];
 	}
 	else if (format == 'wireguard-conf') {
-		let [nodes, err] = parse_wireguard_conf(content);
+		let _ds21 = parse_wireguard_conf(content);
+		let nodes = _ds21[0];
+		let err = _ds21[1];
 		if (!nodes)
 			return [null, err];
 		return [finish(nodes, 'wireguard-conf')];
@@ -1847,7 +1888,9 @@ M.parse_local = function(content, mode) {
 		return [{ nodes: [], format: 'empty' }];
 	if (mode == 'form') {
 		// 表单模式：content 为 JSON 数组
-		let [data, derr] = util.json_decode(content);
+		let _ds22 = util.json_decode(content);
+		let data = _ds22[0];
+		let derr = _ds22[1];
 		if (type(data) != 'array' && type(data) != 'object')
 			return [null, 'Failed to parse form data'];
 		let list = type(data) == 'array' ? data : [data];
@@ -1922,7 +1965,8 @@ M.parse_local = function(content, mode) {
 					delete n['amnezia-wg-option'];
 				}
 				else {
-					let [opt] = util.json_decode(s);
+					let _ds23 = util.json_decode(s);
+					let opt = _ds23[0];
 					if (type(opt) != 'object' && type(opt) != 'array')
 						return [null, 'The AmneziaWG options must be a valid JSON object'];
 					n['amnezia-wg-option'] = opt;

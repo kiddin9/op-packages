@@ -497,3 +497,323 @@ msgstr "生成的配置无效"
 
 msgid "Configuration installation failed"
 msgstr "配置安装失败"
+msgid "Actions"
+msgstr "操作"
+
+msgid "Active configuration"
+msgstr "当前配置"
+
+msgid "Apply configuration draft?"
+msgstr "应用配置草稿？"
+
+msgid "Configuration view"
+msgstr "配置视图"
+
+msgid "Could not read the HAProxy configuration revision."
+msgstr "无法读取 HAProxy 配置版本。"
+
+msgid "Custom rule"
+msgstr "自定义规则"
+
+msgid "Default route"
+msgstr "默认路由"
+
+msgid "Destination port"
+msgstr "目标端口"
+
+msgid "Details"
+msgstr "详情"
+
+msgid "Discard draft"
+msgstr "丢弃草稿"
+
+msgid "Domains"
+msgstr "域名"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Enter a new domain and a valid destination, then select at least one frontend."
+msgstr "请输入新域名和有效的目标，然后至少选择一个前端。"
+
+msgid "Enter a valid destination host and port."
+msgstr "请输入有效的目标主机和端口。"
+
+msgid "Enter one or more domain names separated by spaces."
+msgstr "请输入一个或多个域名，用空格分隔。"
+
+msgid "Traffic"
+msgstr "流量"
+
+msgid "System log unavailable"
+msgstr "系统日志不可用"
+
+msgid "TCP connections"
+msgstr "TCP 连接"
+
+msgid "HTTP requests"
+msgstr "HTTP 请求"
+
+msgid "HTTP 5xx"
+msgstr "HTTP 5xx 响应"
+
+msgid "Last 500 system log messages"
+msgstr "最近 500 条系统日志"
+
+msgid "No recognized traffic records in this sample."
+msgstr "此范围内没有可识别的流量记录。"
+
+msgid "Frontend"
+msgstr "前端"
+
+msgid "HAProxy configuration changed while loading. Reload the page."
+msgstr "HAProxy 配置在加载时发生更改。请重新加载页面。"
+
+msgid "HAProxy draft is too large."
+msgstr "HAProxy 草稿过大。"
+
+msgid "HTTPS / SNI"
+msgstr "HTTPS / SNI"
+
+msgid "No services found in this configuration."
+msgstr "在此配置中未找到服务。"
+
+msgid "Reject"
+msgstr "拒绝"
+
+msgid "Review and apply"
+msgstr "检查并应用"
+
+msgid "Save to draft"
+msgstr "保存到草稿"
+
+msgid "Select a device or enter a host"
+msgstr "选择设备或输入主机"
+
+msgid "Settings saved."
+msgstr "设置已保存。"
+
+msgid "This domain already has a route on the selected frontend."
+msgstr "所选前端已存在此域名的路由。"
+
+msgid "Unapplied draft"
+msgstr "未应用的草稿"
+
+msgid "Whitespace or line endings changed."
+msgstr "空白或换行符有变化。"
+
+msgid "Add server"
+msgstr "添加服务器"
+
+msgid "Algorithm"
+msgstr "算法"
+
+msgid "Backend pool"
+msgstr "后端池"
+
+msgid "Backend pools"
+msgstr "后端池列表"
+
+msgid "Change backend pool"
+msgstr "更改后端池"
+
+msgid "Conditions (ACLs)"
+msgstr "条件（ACL）"
+
+msgid "Configuration section"
+msgstr "配置段"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "Edit condition"
+msgstr "编辑条件"
+
+msgid "Enter a unique server name and a valid destination."
+msgstr "请输入唯一的服务器名称和有效的目标。"
+
+msgid "Enter a valid destination host, port and weight."
+msgstr "请输入有效的目标主机、端口和权重。"
+
+msgid "Enter valid match values separated by spaces."
+msgstr "请输入有效的匹配值，用空格分隔。"
+
+msgid "Find a domain, rule or server"
+msgstr "查找域名、规则或服务器"
+
+msgid "Frontends and listeners"
+msgstr "前端和监听器"
+
+msgid "Health check (server option)"
+msgstr "检查此服务器的健康状态"
+
+msgid "Line"
+msgstr "行"
+
+msgid "Listeners"
+msgstr "监听地址"
+
+msgid "Load balancing"
+msgstr "负载均衡"
+
+msgid "Match values"
+msgstr "匹配值"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "No matching configuration sections."
+msgstr "没有匹配的配置段。"
+
+msgid "Open backend pool"
+msgstr "打开后端池"
+
+msgid "Other sections"
+msgstr "其他配置段"
+
+msgid "Referenced by"
+msgstr "引用规则"
+
+msgid "Routing"
+msgstr "路由"
+
+msgid "Rules in configuration order"
+msgstr "按配置顺序排列的规则"
+
+msgid "Section source"
+msgstr "配置段原文"
+
+msgid "Server name"
+msgstr "服务器名称"
+
+msgid "Server options"
+msgstr "服务器选项"
+
+msgid "Servers"
+msgstr "服务器"
+
+msgid "The selected change cannot be applied to this section."
+msgstr "无法将所选更改应用到此配置段。"
+
+msgid "Visual editing is disabled for conditional configuration."
+msgstr "包含条件块的配置不支持可视化编辑。"
+
+msgid "Weight"
+msgstr "权重"
+
+msgid "All routes"
+msgstr "所有路由"
+
+msgid "No servers configured."
+msgstr "没有配置服务器。"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "An existing bind cannot be checked for conflicts."
+msgstr "无法检查与现有绑定的冲突。"
+
+msgid "Domain, address or name"
+msgstr "域名、地址或名称"
+
+msgid "Enter a local IP address and a port from 1 to 65535."
+msgstr "请输入本地 IP 地址和 1 到 65535 之间的端口。"
+
+msgid "Enter a unique service name."
+msgstr "请输入唯一的服务名称。"
+
+msgid "Listen on"
+msgstr "监听地址"
+
+msgid "Local IP address"
+msgstr "本地 IP 地址"
+
+msgid "No compatible web frontend."
+msgstr "没有兼容的 Web 前端。"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "TCP port"
+msgstr "TCP 端口"
+
+msgid "This port is already in use in the configuration."
+msgstr "配置中已使用此端口。"
+
+msgid "Web domain"
+msgstr "Web 域名"
+
+msgid "Choose a UTF-8 text configuration file."
+msgstr "请选择 UTF-8 文本配置文件。"
+
+msgid "Choose a non-empty configuration file smaller than 256 KiB."
+msgstr "请选择小于 256 KiB 的非空配置文件。"
+
+msgid "Configuration file"
+msgstr "配置文件"
+
+msgid "Defaults"
+msgstr "默认设置"
+
+msgid "Directive"
+msgstr "指令"
+
+msgid "Display name"
+msgstr "显示名称"
+
+msgid "Download configuration"
+msgstr "下载配置"
+
+msgid "Enter a single-line name of up to 160 characters."
+msgstr "请输入不超过 160 个字符的单行名称。"
+
+msgid "Global settings"
+msgstr "全局设置"
+
+msgid "Import configuration"
+msgstr "导入配置"
+
+msgid "Import opens a local draft. Only validate and apply files you trust."
+msgstr "文件将在本地草稿中打开。请仅验证和应用可信文件。"
+
+msgid "Import replaces your current draft, not the active file."
+msgstr "导入将替换当前草稿，不会更改生效的配置。"
+
+msgid "No HAProxy sections found."
+msgstr "找不到 HAProxy 配置段。"
+
+msgid "Open in Services"
+msgstr "在服务中打开"
+
+msgid "Value"
+msgstr "值"
+
+msgid "All domains in this service"
+msgstr "此服务的所有域名"
+
+msgid "Also remove unused server pools"
+msgstr "同时移除未使用的服务器池"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Keep pools"
+msgstr "保留的池"
+
+msgid "Remove from draft"
+msgstr "在草稿中删除"
+
+msgid "Remove pools"
+msgstr "将删除的池"
+
+msgid "Removing a route does not block the domain. Other rules or the default backend may still receive its traffic."
+msgstr "删除路由不会阻止该域名。其他规则或默认后端仍可能接收其流量。"
+
+msgid "Removed from draft"
+msgstr "已从草稿中删除"
+
+msgid "Undo removal"
+msgstr "撤销删除"
+
+msgid "Review changes"
+msgstr "检查更改"

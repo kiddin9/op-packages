@@ -151,7 +151,9 @@ function read_rules_fields() {
 		rules_enable = '0';
 
 	let rename_map = fv('rename_map') ?? '';
-	let [vok, verr] = node.validate_rename_map(rename_map);
+	let _ds1 = node.validate_rename_map(rename_map);
+	let vok = _ds1[0];
+	let verr = _ds1[1];
 
 	if (!vok)
 		return [null, verr];
@@ -202,25 +204,33 @@ return {
 			if (name == '' || url == '')
 				return back_to_list(_('Name and URL cannot be empty'));
 
-			let [cron_enable, cron_time] = read_cron_fields();
+			let _ds2 = read_cron_fields();
+			let cron_enable = _ds2[0];
+			let cron_time = _ds2[1];
 			// 规则校验失败（如非法正则）必须回显，否则用户看到的是「规则没生效」
-			let [rules, rules_err] = read_rules_fields();
+			let _ds3 = read_rules_fields();
+			let rules = _ds3[0];
+			let rules_err = _ds3[1];
 
 			if (rules == null)
 				return back_to_list(rules_err ?? _('Invalid rules'));
 
-			let [user_agent, ua_err] = read_ua_fields();
+			let _ds4 = read_ua_fields();
+			let user_agent = _ds4[0];
+			let ua_err = _ds4[1];
 
 			if (user_agent == null)
 				return back_to_list(ua_err ?? _('Invalid subscription client type'));
 
-			let [id, err] = core.add(name, url, {
+			let _ds5 = core.add(name, url, {
 				proxy_enable: proxy_enable, proxy: proxy, user_agent: user_agent,
 				cron_enable: cron_enable, cron_time: cron_time,
 				rules_enable: rules.rules_enable, proto_filter: rules.proto_filter,
 				keyword_include: rules.keyword_include, keyword_exclude: rules.keyword_exclude,
 				dedup: rules.dedup, rename_map: rules.rename_map,
 			});
+			let id = _ds5[0];
+			let err = _ds5[1];
 
 			if (id == null)
 				return back_to_list(err ?? _('Failed to create subscription'));
@@ -251,19 +261,25 @@ return {
 			if (name == '' || url == '')
 				return back_to_list(_('Name and URL cannot be empty'));
 
-			let [cron_enable, cron_time] = read_cron_fields();
+			let _ds6 = read_cron_fields();
+			let cron_enable = _ds6[0];
+			let cron_time = _ds6[1];
 			// 规则校验失败（如非法正则）必须回显，否则用户看到的是「规则没生效」
-			let [rules, rules_err] = read_rules_fields();
+			let _ds7 = read_rules_fields();
+			let rules = _ds7[0];
+			let rules_err = _ds7[1];
 
 			if (rules == null)
 				return back_to_list(rules_err ?? _('Invalid rules'));
 
-			let [user_agent, ua_err] = read_ua_fields();
+			let _ds8 = read_ua_fields();
+			let user_agent = _ds8[0];
+			let ua_err = _ds8[1];
 
 			if (user_agent == null)
 				return back_to_list(ua_err ?? _('Invalid subscription client type'));
 
-			let [ok, err] = core.save_meta(id, {
+			let _ds9 = core.save_meta(id, {
 				name: name, url: url, proxy_enable: proxy_enable, proxy: proxy,
 				user_agent: user_agent,
 				cron_enable: cron_enable, cron_time: cron_time,
@@ -271,6 +287,8 @@ return {
 				keyword_include: rules.keyword_include, keyword_exclude: rules.keyword_exclude,
 				dedup: rules.dedup, rename_map: rules.rename_map,
 			});
+			let ok = _ds9[0];
+			let err = _ds9[1];
 
 			if (!ok)
 				return back_to_list(err ?? _('Save failed'));
@@ -289,7 +307,9 @@ return {
 			let content = fv('content') ?? '';
 			let local_mode = fv('local_mode') ?? 'text';
 			// 规则校验失败（如非法正则）必须回显，否则用户看到的是「规则没生效」
-			let [rules, rules_err] = read_rules_fields();
+			let _ds10 = read_rules_fields();
+			let rules = _ds10[0];
+			let rules_err = _ds10[1];
 
 			if (rules == null)
 				return back_to_list(rules_err ?? _('Invalid rules'));
@@ -301,13 +321,15 @@ return {
 			if (content == '')
 				return back_to_list(_('Subscription content cannot be empty'));
 
-			let [id, err] = core.add_local(name, content, local_mode, {
+			let _ds11 = core.add_local(name, content, local_mode, {
 				rules_enable: rules.rules_enable,
 				proto_filter: rules.proto_filter,
 				keyword_include: rules.keyword_include,
 				keyword_exclude: rules.keyword_exclude,
 				dedup: rules.dedup,
 			});
+			let id = _ds11[0];
+			let err = _ds11[1];
 
 			if (id == null)
 				return back_to_list(err ?? _('Failed to create local subscription'));
@@ -325,7 +347,9 @@ return {
 			let content = fv('content') ?? '';
 			let local_mode = fv('local_mode') ?? 'text';
 			// 规则校验失败（如非法正则）必须回显，否则用户看到的是「规则没生效」
-			let [rules, rules_err] = read_rules_fields();
+			let _ds12 = read_rules_fields();
+			let rules = _ds12[0];
+			let rules_err = _ds12[1];
 
 			if (rules == null)
 				return back_to_list(rules_err ?? _('Invalid rules'));
@@ -339,7 +363,7 @@ return {
 			if (content == '')
 				return back_to_list(_('Subscription content cannot be empty'));
 
-			let [ok, err] = core.save_meta(id, {
+			let _ds13 = core.save_meta(id, {
 				name: name,
 				raw_content: content,
 				local_mode: local_mode,
@@ -349,6 +373,8 @@ return {
 				keyword_exclude: rules.keyword_exclude,
 				dedup: rules.dedup,
 			});
+			let ok = _ds13[0];
+			let err = _ds13[1];
 
 			if (!ok)
 				return back_to_list(err ?? _('Save failed'));
@@ -356,7 +382,9 @@ return {
 			// 解析失败会写进 meta.error（列表页 Status 列可见），此处再明确提示一次。
 			// 成功时 sync 返回节点数（可能是 0），失败才返回 null —— 不能用
 			// `!sok` 判断，ucode 里 0 是假值，会把「解析成功但 0 个节点」误报成失败。
-			let [sok, serr] = core.sync(id);
+			let _ds14 = core.sync(id);
+			let sok = _ds14[0];
+			let serr = _ds14[1];
 
 			if (sok == null)
 				return back_to_list(serr ?? _('Failed to parse subscription content'));
@@ -390,7 +418,9 @@ return {
 			let removed = 0, first_err = null;
 
 			for (let id in ids) {
-				let [ok, err] = core.remove(id);
+				let _ds15 = core.remove(id);
+				let ok = _ds15[0];
+				let err = _ds15[1];
 
 				if (ok)
 					removed++;
@@ -446,7 +476,9 @@ return {
 				return;
 			}
 
-			let [res, perr] = parser.parse_local(content, 'form');
+			let _ds16 = parser.parse_local(content, 'form');
+			let res = _ds16[0];
+			let perr = _ds16[1];
 			let newn = res?.nodes?.[0];
 
 			if (newn == null) {
@@ -560,7 +592,8 @@ return {
 			let id = util.trim(fv('id') ?? '');
 			let name = util.trim(fv('name') ?? '');
 			let sources = [];
-			let [items] = core.list();
+			let _ds17 = core.list();
+			let items = _ds17[0];
 
 			for (let it in items)
 				if (!it.combo && fv('src_' + it.id))
@@ -572,7 +605,9 @@ return {
 				return back_to_list(_('Name cannot be empty'));
 
 			// 规则校验失败（如非法正则）必须回显，否则用户看到的是「规则没生效」
-			let [rules, rules_err] = read_rules_fields();
+			let _ds18 = read_rules_fields();
+			let rules = _ds18[0];
+			let rules_err = _ds18[1];
 
 			if (rules == null)
 				return back_to_list(rules_err ?? _('Invalid rules'));
@@ -584,12 +619,15 @@ return {
 			};
 			// 返回值此前被整个丢弃：add_combo / save_combo 的失败（非法 ID、
 			// 未选来源、写入失败）一律静默。
-			let nid, err;
+			let nid, err, _dsr;
 
 			if (id == '')
-				[nid, err] = core.add_combo(name, sources, o);
+				_dsr = core.add_combo(name, sources, o);
 			else
-				[nid, err] = core.save_combo(id, name, sources, o);
+				_dsr = core.save_combo(id, name, sources, o);
+
+			nid = _dsr[0];
+			err = _dsr[1];
 
 			if (nid == null)
 				return back_to_list(err ?? _('Failed to save combination'));
@@ -619,7 +657,9 @@ return {
 			// 抛异常的路径由 dispatcher 的 error500 兜底（与 Lua 版 pcall 的
 			// 「异常也必须写回 meta.error」不同：ucode 里捕获异常会把它的类型
 			// 变成返回值，破坏调用方约定，这里交给统一错误页）。
-			let [res, err] = core.sync(id);
+			let _ds19 = core.sync(id);
+			let res = _ds19[0];
+			let err = _ds19[1];
 
 			if (res == null) {
 				// 存进 meta.error 的必须是**语言中立的 msgid**（不是 _() 的结果）：
@@ -702,7 +742,11 @@ return {
 
 		let token = util.trim(fv('token') ?? '');
 		let target = util.trim(fv('target') ?? 'ClashMeta');
-		let [content, ct, filename, err] = core.generate_link(token, target);
+		let _ds20 = core.generate_link(token, target);
+		let content = _ds20[0];
+		let ct = _ds20[1];
+		let filename = _ds20[2];
+		let err = _ds20[3];
 
 		if (content == null) {
 			http.status(404, 'Not Found');

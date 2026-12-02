@@ -16,7 +16,6 @@ DIAGNOSTICS=/dev/null
 [ -n "$ACTION" ] || ACTION=network
 [ -n "$INTERFACE" ] || INTERFACE=unknown
 [ "$(uci_get main auto_recover 1)" = 1 ] || exit 0
-[ "$(uci_get main enabled 0)" = 1 ] || exit 0
 RECONCILE_GENERATED=0
 case "$ACTION" in
 	ifup|ifupdate)
@@ -26,12 +25,6 @@ case "$ACTION" in
 esac
 [ -x /etc/init.d/haproxy ] || exit 0
 /etc/init.d/haproxy enabled >/dev/null 2>&1 || exit 0
-
-MODE="$(active_mode)"
-case "$MODE" in
-	generated|raw) ;;
-	*) exit 0 ;;
-esac
 
 cleanup() {
 	rm -f "$TMP_CFG"
@@ -97,13 +90,18 @@ EOF
 			printf 'HAProxy Manager WAN listener reconciliation\n'
 			printf 'Incident: %s\nAction: %s\nInterface: %s\nReason: %s\nTarget WAN address: %s\n' \
 				"$id" "$ACTION" "$INTERFACE" "$reason" "$target_ip"
-		} > "$DIAGNOSTICS" 2>&1
+		} > "$DIAGNOSTICS" 2>&1 || return 1
 		return 0
 	fi
+
+	capture_diagnostics > "$DIAGNOSTICS" 2>&1
+}
+
+capture_diagnostics() {
 	{
-		printf 'HAProxy Manager automatic recovery\n'
+		printf 'HAProxy Manager automatic recovery diagnostics\n'
 		printf 'Incident: %s\nAction: %s\nInterface: %s\nReason: %s\nTarget WAN address: %s\n\n' \
-			"$id" "$ACTION" "$INTERFACE" "$reason" "$target_ip"
+			"${INCIDENT##*/}" "$ACTION" "$INTERFACE" "$REASON" "$(wan_ip 2>/dev/null || echo unknown)"
 		printf '== Time and uptime ==\n'
 		date || true
 		uptime || true
@@ -119,25 +117,27 @@ EOF
 		logread | grep -iE 'haproxy|procd.*instance|out of memory|oom|killed process' | tail -n 160 || true
 		printf '\n== Kernel OOM messages ==\n'
 		dmesg | grep -Ei 'oom|out of memory|killed process|haproxy' | tail -n 80 || true
-	} > "$DIAGNOSTICS" 2>&1
+	}
+}
+
+capture_wan_failure() {
+	[ -n "$INCIDENT" ] || return 0
+	capture_diagnostics >> "$DIAGNOSTICS" 2>&1 || true
 }
 
 set_result() {
-	local result="$1" id reason
+	local result="$1" id=unknown
 	if [ -z "$INCIDENT" ] || [ ! -d "$INCIDENT" ]; then
 		logger -t haproxy-manager "Recovery result without incident report: $result"
-		return 0
-	fi
-	if ! printf '%s\n' "$result" > "$INCIDENT/result"; then
+	elif ! printf '%s\n' "$result" > "$INCIDENT/result"; then
 		logger -t haproxy-manager "Could not update incident report with result: $result"
 		INCIDENT=""
 		DIAGNOSTICS=/dev/null
-		return 0
+	else
+		id="${INCIDENT##*/}"
 	fi
-	id="${INCIDENT##*/}"
-	reason="$(sed -n 's/^reason=//p' "$INCIDENT/meta" 2>/dev/null | head -1)"
 	(
-		if ! /usr/libexec/haproxy-manager/notify "$id" "$result" "$ACTION" "$INTERFACE" "$reason"; then
+		if ! /usr/libexec/haproxy-manager/notify "$id" "$result" "$ACTION" "$INTERFACE" "$REASON"; then
 			logger -t haproxy-manager "Webhook notification failed for incident $id"
 		fi
 	) >/dev/null 2>&1 &
@@ -150,6 +150,12 @@ trap cleanup EXIT
 sleep 2
 operation_lock_acquire "$APPLY_LOCK" || exit 0
 APPLY_LOCK_HELD=1
+MODE="$(active_mode)"
+case "$MODE" in
+	generated) [ "$(uci_get main enabled 0)" = 1 ] || exit 0 ;;
+	raw) ;;
+	*) exit 0 ;;
+esac
 
 CONFIG_CHANGED=0
 GENERATION_FAILED=0
@@ -203,12 +209,14 @@ fi
 if [ "$CONFIG_CHANGED" = 1 ]; then
 	BACKUP_PATH=""
 	if ! BACKUP_PATH="$(/usr/libexec/haproxy-manager/backup 2>> "$DIAGNOSTICS")"; then
+		capture_wan_failure
 		set_result backup-failed
 		logger -t haproxy-manager "Automatic recovery stopped: snapshot creation failed"
 		exit 1
 	fi
 	printf '\nRecovery point: %s\n' "${BACKUP_PATH##*/}" >> "$DIAGNOSTICS" || true
 	if ! atomic_install_file "$TMP_CFG" "$HAPROXY_CFG"; then
+		capture_wan_failure
 		set_result install-failed
 		logger -t haproxy-manager "Automatic recovery stopped: HAProxy configuration could not be installed"
 		exit 1
@@ -220,6 +228,7 @@ if [ "$CONFIG_CHANGED" = 1 ]; then
 		exit 0
 	fi
 
+	capture_wan_failure
 	if /usr/libexec/haproxy-manager/rollback --sync "${BACKUP_PATH##*/}" >> "$DIAGNOSTICS" 2>&1; then
 		set_result rolled-back
 		logger -t haproxy-manager "WAN listener reconciliation failed and was rolled back"

@@ -497,3 +497,323 @@ msgstr "La configuración generada no es válida"
 
 msgid "Configuration installation failed"
 msgstr "No se pudo instalar la configuración"
+msgid "Actions"
+msgstr "Acciones"
+
+msgid "Active configuration"
+msgstr "Configuración activa"
+
+msgid "Apply configuration draft?"
+msgstr "¿Aplicar el borrador de configuración?"
+
+msgid "Configuration view"
+msgstr "Vista de configuración"
+
+msgid "Could not read the HAProxy configuration revision."
+msgstr "No se pudo leer la revisión de la configuración de HAProxy."
+
+msgid "Custom rule"
+msgstr "Regla personalizada"
+
+msgid "Default route"
+msgstr "Ruta predeterminada"
+
+msgid "Destination port"
+msgstr "Puerto de destino"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Discard draft"
+msgstr "Descartar borrador"
+
+msgid "Domains"
+msgstr "Dominios"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Enter a new domain and a valid destination, then select at least one frontend."
+msgstr "Introduce un dominio nuevo y un destino válido y selecciona al menos un frontend."
+
+msgid "Enter a valid destination host and port."
+msgstr "Introduce un host y un puerto de destino válidos."
+
+msgid "Enter one or more domain names separated by spaces."
+msgstr "Introduce uno o más dominios separados por espacios."
+
+msgid "Traffic"
+msgstr "Tráfico"
+
+msgid "System log unavailable"
+msgstr "Registro del sistema no disponible"
+
+msgid "TCP connections"
+msgstr "Conexiones TCP"
+
+msgid "HTTP requests"
+msgstr "Solicitudes HTTP"
+
+msgid "HTTP 5xx"
+msgstr "Respuestas HTTP 5xx"
+
+msgid "Last 500 system log messages"
+msgstr "Últimos 500 mensajes del registro del sistema"
+
+msgid "No recognized traffic records in this sample."
+msgstr "No se reconocieron registros de tráfico en esta muestra."
+
+msgid "Frontend"
+msgstr "Frontend"
+
+msgid "HAProxy configuration changed while loading. Reload the page."
+msgstr "La configuración de HAProxy cambió durante la carga. Recarga la página."
+
+msgid "HAProxy draft is too large."
+msgstr "El borrador de HAProxy es demasiado grande."
+
+msgid "HTTPS / SNI"
+msgstr "HTTPS / SNI"
+
+msgid "No services found in this configuration."
+msgstr "No se encontraron servicios en esta configuración."
+
+msgid "Reject"
+msgstr "Rechazar"
+
+msgid "Review and apply"
+msgstr "Revisar y aplicar"
+
+msgid "Save to draft"
+msgstr "Guardar en el borrador"
+
+msgid "Select a device or enter a host"
+msgstr "Selecciona un dispositivo o escribe un host"
+
+msgid "Settings saved."
+msgstr "Configuración guardada."
+
+msgid "This domain already has a route on the selected frontend."
+msgstr "Este dominio ya tiene una ruta en el frontend seleccionado."
+
+msgid "Unapplied draft"
+msgstr "Borrador sin aplicar"
+
+msgid "Whitespace or line endings changed."
+msgstr "Cambiaron los espacios en blanco o los saltos de línea."
+
+msgid "Add server"
+msgstr "Añadir servidor"
+
+msgid "Algorithm"
+msgstr "Algoritmo"
+
+msgid "Backend pool"
+msgstr "Grupo de servidores"
+
+msgid "Backend pools"
+msgstr "Grupos de servidores"
+
+msgid "Change backend pool"
+msgstr "Cambiar grupo de servidores"
+
+msgid "Conditions (ACLs)"
+msgstr "Condiciones (ACL)"
+
+msgid "Configuration section"
+msgstr "Sección de configuración"
+
+msgid "Default"
+msgstr "Predeterminado"
+
+msgid "Edit condition"
+msgstr "Editar condición"
+
+msgid "Enter a unique server name and a valid destination."
+msgstr "Introduce un nombre de servidor único y un destino válido."
+
+msgid "Enter a valid destination host, port and weight."
+msgstr "Introduce un host de destino, un puerto y un peso válidos."
+
+msgid "Enter valid match values separated by spaces."
+msgstr "Introduce valores válidos separados por espacios."
+
+msgid "Find a domain, rule or server"
+msgstr "Buscar un dominio, una regla o un servidor"
+
+msgid "Frontends and listeners"
+msgstr "Frontends y escuchas"
+
+msgid "Health check (server option)"
+msgstr "Comprobar el estado de este servidor"
+
+msgid "Line"
+msgstr "Línea"
+
+msgid "Listeners"
+msgstr "Direcciones de escucha"
+
+msgid "Load balancing"
+msgstr "Balanceo de carga"
+
+msgid "Match values"
+msgstr "Valores de coincidencia"
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "No matching configuration sections."
+msgstr "No hay secciones que coincidan."
+
+msgid "Open backend pool"
+msgstr "Abrir grupo de servidores"
+
+msgid "Other sections"
+msgstr "Otras secciones"
+
+msgid "Referenced by"
+msgstr "Referencias desde"
+
+msgid "Routing"
+msgstr "Enrutamiento"
+
+msgid "Rules in configuration order"
+msgstr "Reglas en el orden de la configuración"
+
+msgid "Section source"
+msgstr "Código fuente de la sección"
+
+msgid "Server name"
+msgstr "Nombre del servidor"
+
+msgid "Server options"
+msgstr "Opciones del servidor"
+
+msgid "Servers"
+msgstr "Servidores"
+
+msgid "The selected change cannot be applied to this section."
+msgstr "El cambio seleccionado no se puede aplicar a esta sección."
+
+msgid "Visual editing is disabled for conditional configuration."
+msgstr "La edición visual está deshabilitada para la configuración condicional."
+
+msgid "Weight"
+msgstr "Peso"
+
+msgid "All routes"
+msgstr "Todas las rutas"
+
+msgid "No servers configured."
+msgstr "No hay servidores configurados."
+
+msgid "Overview"
+msgstr "Resumen"
+
+msgid "An existing bind cannot be checked for conflicts."
+msgstr "No se pueden comprobar los conflictos con un enlace existente."
+
+msgid "Domain, address or name"
+msgstr "Dominio, dirección o nombre"
+
+msgid "Enter a local IP address and a port from 1 to 65535."
+msgstr "Introduzca una IP local y un puerto entre 1 y 65535."
+
+msgid "Enter a unique service name."
+msgstr "Introduzca un nombre de servicio único."
+
+msgid "Listen on"
+msgstr "Escuchar en"
+
+msgid "Local IP address"
+msgstr "Dirección IP local"
+
+msgid "No compatible web frontend."
+msgstr "No hay una entrada web compatible."
+
+msgid "Port"
+msgstr "Puerto"
+
+msgid "TCP port"
+msgstr "Puerto TCP"
+
+msgid "This port is already in use in the configuration."
+msgstr "Este puerto ya está en uso en la configuración."
+
+msgid "Web domain"
+msgstr "Dominio web"
+
+msgid "Choose a UTF-8 text configuration file."
+msgstr "Seleccione un archivo de configuración de texto UTF-8."
+
+msgid "Choose a non-empty configuration file smaller than 256 KiB."
+msgstr "Seleccione un archivo no vacío de menos de 256 KiB."
+
+msgid "Configuration file"
+msgstr "Archivo de configuración"
+
+msgid "Defaults"
+msgstr "Valores predeterminados"
+
+msgid "Directive"
+msgstr "Directiva"
+
+msgid "Display name"
+msgstr "Nombre visible"
+
+msgid "Download configuration"
+msgstr "Descargar configuración"
+
+msgid "Enter a single-line name of up to 160 characters."
+msgstr "Introduzca un nombre de una línea de hasta 160 caracteres."
+
+msgid "Global settings"
+msgstr "Ajustes globales"
+
+msgid "Import configuration"
+msgstr "Importar configuración"
+
+msgid "Import opens a local draft. Only validate and apply files you trust."
+msgstr "Se abrirá un borrador local. Valide y aplique solo archivos de confianza."
+
+msgid "Import replaces your current draft, not the active file."
+msgstr "La importación sustituye el borrador, no el archivo activo."
+
+msgid "No HAProxy sections found."
+msgstr "No se encontraron secciones de HAProxy."
+
+msgid "Open in Services"
+msgstr "Abrir en Servicios"
+
+msgid "Value"
+msgstr "Valor"
+
+msgid "All domains in this service"
+msgstr "Todos los dominios del servicio"
+
+msgid "Also remove unused server pools"
+msgstr "Eliminar también los grupos de servidores sin uso"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Keep pools"
+msgstr "Grupos que se conservan"
+
+msgid "Remove from draft"
+msgstr "Eliminar en el borrador"
+
+msgid "Remove pools"
+msgstr "Grupos que se eliminan"
+
+msgid "Removing a route does not block the domain. Other rules or the default backend may still receive its traffic."
+msgstr "Eliminar una ruta no bloquea el dominio. Otras reglas o el backend predeterminado pueden seguir recibiendo su tráfico."
+
+msgid "Removed from draft"
+msgstr "Eliminado en el borrador"
+
+msgid "Undo removal"
+msgstr "Deshacer eliminación"
+
+msgid "Review changes"
+msgstr "Revisar cambios"

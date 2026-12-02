@@ -199,11 +199,13 @@ M.ensure_dirs = function() {
 function load() {
 	M.ensure_dirs();
 
-	let [raw] = util.read_file(M.LIST_FILE);
+	let _ds1 = util.read_file(M.LIST_FILE);
+	let raw = _ds1[0];
 	if (raw == null || raw == '')
 		return [0, {}];
 
-	let [data] = util.json_decode(raw);
+	let _ds2 = util.json_decode(raw);
+	let data = _ds2[0];
 	if (!is_table(data))
 		return [0, {}, msg.join('Subscription list file is corrupted, cannot parse: ', M.LIST_FILE)];
 
@@ -267,7 +269,9 @@ function with_list_lock(f) {
 
 	if (lock_depth > 0) {
 		lock_depth = lock_depth + 1;
-		let [a, b] = f();
+		let _ds3 = f();
+		let a = _ds3[0];
+		let b = _ds3[1];
 		lock_depth = lock_depth - 1;
 		return [a, b];
 	}
@@ -277,7 +281,9 @@ function with_list_lock(f) {
 		return [null, 'Subscription list is being modified by another process, please retry later'];
 
 	lock_depth = 1;
-	let [a, b] = f();
+	let _ds4 = f();
+	let a = _ds4[0];
+	let b = _ds4[1];
 	lock_depth = 0;
 	util.lock_release(lock_dir);
 	return [a, b];
@@ -292,7 +298,9 @@ function with_list_lock(f) {
 // 追加第二个返回值是向后兼容的：调用方普遍写成 ipairs(core.list()) 或
 // local items = core.list()，都只取第一个值。
 M.list = function() {
-	let [, items, lerr] = load();
+	let _ds5 = load();
+	let items = _ds5[1];
+	let lerr = _ds5[2];
 	let arr = [];
 	for (let id, meta in items) {
 		let m = {};
@@ -313,7 +321,8 @@ M.list = function() {
 
 M.get = function(id) {
 	if (!id_is_valid(id)) return null;
-	let [, items] = load();
+	let _ds6 = load();
+	let items = _ds6[1];
 	let meta = items[id];
 	if (meta == null) return null;
 	let m = {};
@@ -329,7 +338,10 @@ function add_impl(name, url, opts) {
 	opts = lua_or(opts, {});
 	if (name == '' || url == '') return [null, 'Name/URL must not be empty'];
 
-	let [seq, items, lerr] = load();
+	let _ds7 = load();
+	let seq = _ds7[0];
+	let items = _ds7[1];
+	let lerr = _ds7[2];
 	if (lerr != null) return [null, lerr];
 
 	seq = seq + 1;
@@ -357,7 +369,8 @@ function add_impl(name, url, opts) {
 		local_mode: 'text',
 	};
 
-	let [ok] = save(seq, items);
+	let _ds8 = save(seq, items);
+	let ok = _ds8[0];
 	if (!ok) return [null, 'Write failed'];
 	return [id, null];
 }
@@ -369,7 +382,10 @@ function add_local_impl(name, raw_content, local_mode, opts) {
 	opts = lua_or(opts, {});
 	if (name == '' || raw_content == '') return [null, 'Name/Content must not be empty'];
 
-	let [seq, items, lerr] = load();
+	let _ds9 = load();
+	let seq = _ds9[0];
+	let items = _ds9[1];
+	let lerr = _ds9[2];
 	if (lerr != null) return [null, lerr];
 
 	seq = seq + 1;
@@ -391,7 +407,8 @@ function add_local_impl(name, raw_content, local_mode, opts) {
 		local_mode: local_mode,
 	};
 
-	let [ok] = save(seq, items);
+	let _ds10 = save(seq, items);
+	let ok = _ds10[0];
 	if (!ok) return [null, 'Write failed'];
 	// 立即解析一次
 	M.sync(id);
@@ -402,7 +419,10 @@ function add_local_impl(name, raw_content, local_mode, opts) {
 function ensure_token_impl(id) {
 	if (!id_is_valid(id)) return [null, null];
 
-	let [seq, items, lerr] = load();
+	let _ds11 = load();
+	let seq = _ds11[0];
+	let items = _ds11[1];
+	let lerr = _ds11[2];
 	if (lerr != null) return [null, null];
 
 	let meta = items[id];
@@ -415,7 +435,8 @@ function ensure_token_impl(id) {
 		// 一个必然报「无效的订阅 token」的链接；而且内存表用完即弃，
 		// 下一次调用会再生成一个**不同**的 token，链接还会跳来跳去。
 		// 失败就返回 nil，由调用方按「拿不到 token」处理。
-		let [ok] = save(seq, items);
+		let _ds12 = save(seq, items);
+		let ok = _ds12[0];
 		if (!ok) return [null, 'Write failed'];
 		return [tok, null];
 	}
@@ -425,7 +446,8 @@ function ensure_token_impl(id) {
 // 依据 token 查找订阅 ID
 function id_by_token(token) {
 	if (type(token) != 'string' || token == '') return null;
-	let [, items] = load();
+	let _ds13 = load();
+	let items = _ds13[1];
 	for (let id, meta in items) {
 		if (meta != null && meta.token === token) return id;
 	}
@@ -442,7 +464,9 @@ M.generate_link = function(token, target, opts) {
 	if (length(nodes) == 0) return [null, null, null, 'No available nodes (update the subscription first)'];
 
 	const output = require('substore.output');
-	let [content, err] = output.generate(nodes, target, opts);
+	let _ds14 = output.generate(nodes, target, opts);
+	let content = _ds14[0];
+	let err = _ds14[1];
 	if (content == null || content === false) return [null, null, null, lua_or(err, 'Failed to generate the target format')];
 
 	let ct = lua_or(lua_or(opts.content_type, output.content_type_for(target)), 'text/plain; charset=utf-8');
@@ -462,7 +486,10 @@ M.CLEAR = {};
 function save_meta_impl(id, patch) {
 	if (!id_is_valid(id)) return [false, 'Invalid ID'];
 
-	let [seq, items, lerr] = load();
+	let _ds15 = load();
+	let seq = _ds15[0];
+	let items = _ds15[1];
+	let lerr = _ds15[2];
 	if (lerr != null) return [false, lerr];
 
 	let meta = items[id];
@@ -482,7 +509,10 @@ function save_meta_impl(id, patch) {
 function remove_impl(id) {
 	if (!id_is_valid(id)) return [false, null];
 
-	let [seq, items, lerr] = load();
+	let _ds16 = load();
+	let seq = _ds16[0];
+	let items = _ds16[1];
+	let lerr = _ds16[2];
 	if (lerr != null) return [false, lerr];
 
 	if (items[id] == null) return [false, null];
@@ -518,7 +548,9 @@ function remove_impl(id) {
 	// 继续往下走会删掉它的节点文件，于是订阅「列表里还在、点进去却空了」，
 	// 而调用方拿到 true，以为删成功了。
 	// 组合的 sources 剪除同理：没落盘的改动不重算（重算只会从磁盘读回旧状态）。
-	let [ok, serr] = save(seq, items);
+	let _ds17 = save(seq, items);
+	let ok = _ds17[0];
+	let serr = _ds17[1];
 	if (!ok) return [false, lua_or(serr, 'Write failed')];
 
 	unlink(M.nodes_file(id));
@@ -547,9 +579,11 @@ M.write_nodes = function(id, nodes) {
 
 M.read_nodes = function(id) {
 	if (!id_is_valid(id)) return [];
-	let [raw] = util.read_file(M.nodes_file(id));
+	let _ds18 = util.read_file(M.nodes_file(id));
+	let raw = _ds18[0];
 	if (raw == null || raw == '') return [];
-	let [nodes] = util.json_decode(raw);
+	let _ds19 = util.json_decode(raw);
+	let nodes = _ds19[0];
 	// Lua 版只判 type(nodes) == "table"：对象与数组都算。但调用方一律按列表用
 	// （#nodes / ipairs），对象在 Lua 里同样表现为 0 个节点，所以这里归一成数组。
 	if (type(nodes) != 'array') return [];
@@ -593,7 +627,9 @@ M.sync = function(id) {
 	// 组合订阅：无下载源，直接重算合并节点
 	if (M.is_combo(meta)) {
 		log('Sync combo refresh');
-		let [cnt, cerr] = M.combo_refresh(id);
+		let _ds20 = M.combo_refresh(id);
+		let cnt = _ds20[0];
+		let cerr = _ds20[1];
 		if (cnt == null) log('Combo refresh fail: ' + tostr(cerr));
 		return [cnt, cerr];
 	}
@@ -607,7 +643,9 @@ M.sync = function(id) {
 			M.save_meta(id, { error: 'Local subscription content is empty', last_update: time() });
 			return [null, 'Local subscription content is empty'];
 		}
-		let [res, perr] = parser.parse_local(content, lua_or(meta.local_mode, 'text'));
+		let _ds21 = parser.parse_local(content, lua_or(meta.local_mode, 'text'));
+		let res = _ds21[0];
+		let perr = _ds21[1];
 		if (res == null || res.nodes == null) {
 			log('Parse local fail: ' + tostr(perr));
 			M.save_meta(id, { error: lua_or(perr, 'Failed to parse local content'), last_update: time() });
@@ -615,14 +653,16 @@ M.sync = function(id) {
 		}
 		log('Parse local ok nodes=' + length(res.nodes));
 		let nodes = M.apply_rules(res.nodes, meta);
-		let [wok] = M.write_nodes(id, nodes);
+		let _ds22 = M.write_nodes(id, nodes);
+		let wok = _ds22[0];
 		if (!wok) {
 			M.save_meta(id, { error: 'Failed to write node data', last_update: time() });
 			return [null, 'Failed to write node data'];
 		}
-		let [ok] = M.save_meta(id, {
+		let _ds23 = M.save_meta(id, {
 			node_count: length(nodes), format: lua_or(res.format, 'local'), error: '', last_update: time(),
 		});
+		let ok = _ds23[0];
 		if (!ok) return [null, 'Failed to update status'];
 		M.refresh_combos(id);
 		return [length(nodes), null];
@@ -634,7 +674,9 @@ M.sync = function(id) {
 	// 静默直连会让用户以为流量走了代理，属于必须避免的 silent fallback（§12）。
 	let proxy = '';
 	if (meta.proxy_enable === true || meta.proxy_enable === '1') {
-		let [p, perr] = http.parse_proxy(lua_or(meta.proxy, ''));
+		let _ds24 = http.parse_proxy(lua_or(meta.proxy, ''));
+		let p = _ds24[0];
+		let perr = _ds24[1];
 		if (p == null || p === '') {
 			let perr_text = lua_or(perr, 'Proxy address is empty');
 			log('Proxy invalid: ' + tostr(perr_text));
@@ -649,7 +691,9 @@ M.sync = function(id) {
 	// 订阅客户端类型（User-Agent）：部分机场按 UA 决定返回真实节点还是占位内容。
 	// 与代理一样，**非法值必须明确失败**：静默忽略会让用户以为 UA 已生效，
 	// 而实际拿到的是占位节点（§12 禁止 silent fallback）。
-	let [ua, uaerr] = http.validate_user_agent(meta.user_agent);
+	let _ds25 = http.validate_user_agent(meta.user_agent);
+	let ua = _ds25[0];
+	let uaerr = _ds25[1];
 	if (ua == null) {
 		log('User-Agent invalid: ' + tostr(uaerr));
 		M.save_meta(id, { error: msg.join('Invalid User-Agent: ', uaerr), last_update: time() });
@@ -657,8 +701,11 @@ M.sync = function(id) {
 	}
 	if (ua !== '') log('Using User-Agent ' + ua);
 
-	let [content, headers, err] = http.download(meta.url, { max_size: M.MAX_SIZE, timeout: M.TIMEOUT,
+	let _ds26 = http.download(meta.url, { max_size: M.MAX_SIZE, timeout: M.TIMEOUT,
 		proxy: proxy, user_agent: ua });
+	let content = _ds26[0];
+	let headers = _ds26[1];
+	let err = _ds26[2];
 	if (content == null || content === false) {
 		// 下载工具的报错可能回显含凭据的 URL，写日志与入库前先抹掉（§39）
 		let safe_err = http.scrub_credentials(lua_or(err, 'Download failed'));
@@ -671,7 +718,9 @@ M.sync = function(id) {
 	let ui = M.parse_userinfo(headers != null ? headers['subscription-userinfo'] : null);
 	if (ui != null) log('Userinfo total=' + tostr(ui.total) + ' expire=' + tostr(ui.expire));
 
-	let [res, perr] = parser.parse(content);
+	let _ds27 = parser.parse(content);
+	let res = _ds27[0];
+	let perr = _ds27[1];
 	if (res == null || res.nodes == null) {
 		log('Parse fail: ' + tostr(perr));
 		M.save_meta(id, { error: lua_or(perr, 'Parse failed'), last_update: time() });
@@ -680,13 +729,14 @@ M.sync = function(id) {
 	log('Parse ok nodes=' + length(res.nodes));
 
 	let nodes = M.apply_rules(res.nodes, meta);
-	let [wok] = M.write_nodes(id, nodes);
+	let _ds28 = M.write_nodes(id, nodes);
+	let wok = _ds28[0];
 	if (!wok) {
 		M.save_meta(id, { error: 'Failed to write node data', last_update: time() });
 		return [null, 'Failed to write node data'];
 	}
 
-	let [ok] = M.save_meta(id, {
+	let _ds29 = M.save_meta(id, {
 		node_count: length(nodes), format: res.format, error: '', last_update: time(),
 		// 机场不再下发 subscription-userinfo 时必须把旧数值清掉，
 		// 否则列表页会一直显示早已过期的流量/到期时间。用 M.CLEAR 表达「清除」。
@@ -696,6 +746,7 @@ M.sync = function(id) {
 		total: (ui != null && ui.total != null && ui.total !== false) ? ui.total : M.CLEAR,
 		expire: (ui != null && ui.expire != null && ui.expire !== false) ? ui.expire : M.CLEAR,
 	});
+	let ok = _ds29[0];
 	if (!ok) return [null, 'Failed to update status'];
 
 	// 源订阅更新后，刷新引用它的组合订阅
@@ -858,7 +909,8 @@ M.combo_refresh = function(id) {
 	}
 
 	let nodes = M.combo_nodes(meta);
-	let [wok] = M.write_nodes(id, nodes);
+	let _ds30 = M.write_nodes(id, nodes);
+	let wok = _ds30[0];
 	if (!wok) {
 		M.save_meta(id, { error: 'Failed to write node data', last_update: time() });
 		return [null, 'Failed to write node data'];
@@ -870,7 +922,8 @@ M.combo_refresh = function(id) {
 // 源订阅更新后刷新所有引用它的组合，避免组合停留旧数据
 M.refresh_combos = function(src_id) {
 	if (src_id == null || src_id === false) return;
-	let [items] = M.list();
+	let _ds31 = M.list();
+	let items = _ds31[0];
 	for (let it in items) {
 		let srcs = is_table(it.sources) ? seq_values(it.sources) : [];
 		for (let sid in srcs) {
@@ -897,7 +950,10 @@ function add_combo_impl(name, sources, opts) {
 	}
 	if (length(srcs) == 0) return [null, 'Select at least one subscription'];
 
-	let [seq, items, lerr] = load();
+	let _ds32 = load();
+	let seq = _ds32[0];
+	let items = _ds32[1];
+	let lerr = _ds32[2];
 	if (lerr != null) return [null, lerr];
 
 	seq = seq + 1;
@@ -916,7 +972,8 @@ function add_combo_impl(name, sources, opts) {
 		rename_map: lua_or(opts.rename_map, ''),
 	};
 
-	let [ok] = save(seq, items);
+	let _ds33 = save(seq, items);
+	let ok = _ds33[0];
 	if (!ok) return [null, 'Write failed'];
 
 	M.combo_refresh(id);
@@ -998,7 +1055,8 @@ M.cron_time_valid = function(ct) {
 // 依据各订阅的 cron 设置生成 /etc/cron.d/substore；无启用项则移除该文件
 M.write_cron = function() {
 	let lines = ['# luci-app-substore cron (per-subscription)'];
-	let [subs] = M.list();
+	let _ds34 = M.list();
+	let subs = _ds34[0];
 	for (let it in subs) {
 		let en = (it.cron_enable === true || it.cron_enable === '1');
 		let ct = util.trim(lua_or(it.cron_time, ''));

@@ -12,7 +12,8 @@
 	const view = require('substore.view');
 
 	const token = ctx.authtoken ?? '';
-	const [items] = core.list();
+	const _ds1 = core.list();
+	const items = _ds1[0];
 	const flash_err = view.fv(http, 'err') ?? '';
 
 	// 公开下载链接的前缀：协议 + 主机 + /substore/download
@@ -106,7 +107,8 @@
 		// ensure_token 在「token 写不进列表文件」时返回 null：此时链接必然无效，
 		// 用空 token 拼出来，让下载端报「无效的订阅 token」，
 		// 而不是在模板里对 null 做字符串拼接直接 500。
-		const [sub_token] = core.ensure_token(it.id);
+		const _ds2 = core.ensure_token(it.id);
+		const sub_token = _ds2[0];
 		const sub_link_base = prefix + '?token=' + (sub_token ?? '') + '&target=';
 		const node_count = (it.node_count != null) ? int(it.node_count) : 0;
 		// 还没解析出节点时禁用格式下拉：刚添加还没点「更新」、更新失败、

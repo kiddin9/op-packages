@@ -161,7 +161,9 @@ M.tcping = function(server, port) {
 	server = util.trim(server ?? '');
 	port = safe_port(port);
 	if (!target_ok(server) || !port) return null;
-	let [cmd, parse] = build_tcp_job(http_url(server, port));
+	let _ds1 = build_tcp_job(http_url(server, port));
+	let cmd = _ds1[0];
+	let parse = _ds1[1];
 	let f = popen(cmd);
 	let out = f ? (f.read('all') ?? '') : '';
 	if (f) f.close();
@@ -173,7 +175,9 @@ M.url_test = function(server, port) {
 	port = safe_port(port);
 	if (!target_ok(server) || !port) return null;
 	let url = http_url(server, port);
-	let [cmd, parse] = build_url_job(url);
+	let _ds2 = build_url_job(url);
+	let cmd = _ds2[0];
+	let parse = _ds2[1];
 	let f = popen(cmd);
 	let out = f ? (f.read('all') ?? '') : '';
 	if (f) f.close();

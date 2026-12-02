@@ -5,16 +5,16 @@
       "uci": [ "haproxy_manager" ],
       "file": {
         "/etc/haproxy.cfg": [ "read" ],
-        "/tmp/haproxy-manager-*": [ "read" ]
+        "/usr/libexec/haproxy-manager/status": [ "exec" ]
       },
       "ubus": {
-        "file": [ "read", "stat" ]
+        "file": [ "read", "stat", "exec" ],
+        "luci-rpc": [ "getHostHints" ]
       }
     },
     "write": {
       "uci": [ "haproxy_manager" ],
       "file": {
-        "/usr/libexec/haproxy-manager/status": [ "exec" ],
         "/usr/libexec/haproxy-manager/generate": [ "exec" ],
         "/usr/libexec/haproxy-manager/apply": [ "exec" ],
         "/usr/libexec/haproxy-manager/backup": [ "exec" ],
@@ -25,10 +25,10 @@
         "/usr/libexec/haproxy-manager/rollback": [ "exec" ],
         "/usr/libexec/haproxy-manager/validate": [ "exec" ],
         "/usr/libexec/haproxy-manager/apply-raw-file": [ "exec" ],
-        "/tmp/haproxy-manager-*": [ "write" ]
+        "/tmp/haproxy-manager-draft-*.cfg": [ "write", "remove" ]
       },
       "ubus": {
-        "file": [ "exec", "write" ],
+        "file": [ "exec", "write", "remove" ],
         "uci": [ "commit" ]
       }
     }

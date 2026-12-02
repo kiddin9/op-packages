@@ -407,7 +407,9 @@ M.check_public = function(host) {
 	if (LOOPBACK_NAMES[host] === true)
 		return [false, 'Target is localhost'];
 
-	let [ips, have_resolver] = resolve(host);
+	let _ds1 = resolve(host);
+	let ips = _ds1[0];
+	let have_resolver = _ds1[1];
 
 	if (!ips) {
 		if (have_resolver) {
@@ -438,7 +440,8 @@ function detect_tool() {
 }
 
 function location_from_headers(path) {
-	let [raw] = util.read_file(path);
+	let _ds2 = util.read_file(path);
+	let raw = _ds2[0];
 	if (raw == null)
 		return null;
 
@@ -454,7 +457,8 @@ function location_from_headers(path) {
 // 读取响应头（curl -D 输出），返回小写键 → 值的表；重复键取最后一个
 function read_headers(path) {
 	let h = {};
-	let [raw] = util.read_file(path);
+	let _ds3 = util.read_file(path);
+	let raw = _ds3[0];
 	if (raw == null)
 		return h;
 
@@ -508,11 +512,15 @@ function locations_from_log(raw) {
 M.validate_redirect_chain = function(base_url, log) {
 	for (let loc in locations_from_log(log)) {
 		let next_url = resolve_url(base_url, loc);
-		let [np, perr] = M.parse_url(next_url);
+		let _ds4 = M.parse_url(next_url);
+		let np = _ds4[0];
+		let perr = _ds4[1];
 		if (!np)
 			return [false, msg.join('Invalid redirect target: ', loc)];
 
-		let [ok, re] = M.check_public(np.host);
+		let _ds5 = M.check_public(np.host);
+		let ok = _ds5[0];
+		let re = _ds5[1];
 		if (!ok)
 			return [false, msg.join('Unsafe redirect target: ', re ?? '')];
 	}
@@ -601,14 +609,17 @@ function fetch_curl(url, parsed, opts) {
 		let peer = m ? m[2] : '';
 
 		if (code == '' || code == '000') {
-			let [errtext] = util.read_file(errf);
+			let _ds6 = util.read_file(errf);
+			let errtext = _ds6[0];
 			cleanup();
 			return [null, null, util.trim(errtext ?? '') || 'Download failed'];
 		}
 
 		// 只把 2xx 当成功；3xx 的响应体通常为空或一段 HTML，存下去会清空节点
 		if (match(code, /^2[0-9][0-9]$/)) {
-			let [pok, perr] = verify_peer_ip(peer, opts.proxy, opts.unverified);
+			let _ds7 = verify_peer_ip(peer, opts.proxy, opts.unverified);
+			let pok = _ds7[0];
+			let perr = _ds7[1];
 			if (!pok) {
 				cleanup();
 				return [null, null, perr];
@@ -620,7 +631,8 @@ function fetch_curl(url, parsed, opts) {
 				return [null, null, msg.compose('Response exceeds the size limit (', max, ' bytes)')];
 			}
 
-			let [content] = util.read_file(tmp);
+			let _ds8 = util.read_file(tmp);
+			let content = _ds8[0];
 			let headers = read_headers(hdr);
 			cleanup();
 
@@ -632,7 +644,9 @@ function fetch_curl(url, parsed, opts) {
 
 		if (match(code, /^3[0-9][0-9]$/)) {
 			// 重定向的**发起方**也要复核：否则公网域名可先 302 到 127.0.0.1
-			let [pok, perr] = verify_peer_ip(peer, opts.proxy, opts.unverified);
+			let _ds9 = verify_peer_ip(peer, opts.proxy, opts.unverified);
+			let pok = _ds9[0];
+			let perr = _ds9[1];
 			if (!pok) {
 				cleanup();
 				return [null, null, perr];
@@ -645,13 +659,16 @@ function fetch_curl(url, parsed, opts) {
 			}
 
 			let next_url = resolve_url(cur, loc);
-			let [np] = M.parse_url(next_url);
+			let _ds10 = M.parse_url(next_url);
+			let np = _ds10[0];
 			if (!np) {
 				cleanup();
 				return [null, null, 'Invalid redirect target'];
 			}
 
-			let [ok, re] = M.check_public(np.host);
+			let _ds11 = M.check_public(np.host);
+			let ok = _ds11[0];
+			let re = _ds11[1];
 			if (!ok) {
 				cleanup();
 				return [null, null, msg.join('Unsafe redirect target: ', re ?? '')];
@@ -692,7 +709,9 @@ function fetch_wget(url, parsed, opts) {
 
 	let max = opts.max_size, t = opts.timeout;
 
-	let [proxy_env, perr] = M.wget_proxy_env(opts.proxy);
+	let _ds12 = M.wget_proxy_env(opts.proxy);
+	let proxy_env = _ds12[0];
+	let perr = _ds12[1];
 	if (proxy_env == null)
 		return [null, null, perr];
 
@@ -714,10 +733,13 @@ function fetch_wget(url, parsed, opts) {
 
 	let rc = system(cmd);
 
-	let [logtext] = util.read_file(log);
+	let _ds13 = util.read_file(log);
+	let logtext = _ds13[0];
 	unlink(log);
 
-	let [safe, reason] = M.validate_redirect_chain(url, logtext ?? '');
+	let _ds14 = M.validate_redirect_chain(url, logtext ?? '');
+	let safe = _ds14[0];
+	let reason = _ds14[1];
 	if (!safe) {
 		unlink(tmp);
 		return [null, null, reason];
@@ -739,7 +761,8 @@ function fetch_wget(url, parsed, opts) {
 		return [null, null, 'Download failed or the content is empty'];
 	}
 
-	let [content] = util.read_file(tmp);
+	let _ds15 = util.read_file(tmp);
+	let content = _ds15[0];
 	unlink(tmp);
 
 	if (content == null)
@@ -762,15 +785,21 @@ M.download = function(url, opts) {
 	let max_size = opts.max_size ?? M.DEFAULT_MAX_SIZE;
 	let timeout = opts.timeout ?? M.DEFAULT_TIMEOUT;
 
-	let [parsed] = M.parse_url(url);
+	let _ds16 = M.parse_url(url);
+	let parsed = _ds16[0];
 	if (!parsed)
 		return [null, null, 'Invalid URL'];
 
-	let [ua, uaerr] = M.validate_user_agent(opts.user_agent);
+	let _ds17 = M.validate_user_agent(opts.user_agent);
+	let ua = _ds17[0];
+	let uaerr = _ds17[1];
 	if (ua == null)
 		return [null, null, uaerr];
 
-	let [ok, reason, unverified] = M.check_public(parsed.host);
+	let _ds18 = M.check_public(parsed.host);
+	let ok = _ds18[0];
+	let reason = _ds18[1];
+	let unverified = _ds18[2];
 	if (!ok)
 		return [null, null, reason];
 
@@ -778,13 +807,16 @@ M.download = function(url, opts) {
 	if (!tool)
 		return [null, null, 'No download tool available (curl/wget)'];
 
-	let [body, headers, ferr] = fetch(tool, url, parsed, {
+	let _ds19 = fetch(tool, url, parsed, {
 		max_size: max_size,
 		timeout: timeout,
 		proxy: opts.proxy,
 		user_agent: ua,
 		unverified: unverified
 	});
+	let body = _ds19[0];
+	let headers = _ds19[1];
+	let ferr = _ds19[2];
 
 	if (body == null)
 		return [null, null, ferr];

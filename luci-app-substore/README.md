@@ -13,7 +13,7 @@
 ## 安装
 
 > 包名中的版本号必须与 [Makefile](Makefile) 的 `PKG_VERSION` / `PKG_RELEASE` 保持一致
-> （当前 `2.9.0-r1`）。
+> （当前 `2.9.1-r1`）。
 
 **最低支持 OpenWrt / ImmortalWrt 24.10**（更早的版本不在支持范围内）。
 后端自 2.8.0 起整体为 ucode，不再依赖 Lua 运行时。

@@ -212,6 +212,29 @@
 	tab-size: 2;
 }
 
+.hm-config-diff {
+	max-height: 45vh;
+	overflow: auto;
+}
+
+.hm-file-routes .td {
+	overflow-wrap: anywhere;
+}
+
+.hm-file-routes .hm-endpoint + .hm-endpoint {
+	margin-top: 0.4rem;
+}
+
+@media (max-width: 600px) {
+	.hm-file-routes .tr:not(.table-titles) {
+		flex-wrap: wrap;
+	}
+
+	.hm-file-routes .td {
+		min-width: 8rem;
+	}
+}
+
 @media (max-width: 900px) {
 	.hm-status-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));

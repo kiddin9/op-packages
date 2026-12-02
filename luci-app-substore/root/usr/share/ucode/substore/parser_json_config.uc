@@ -91,7 +91,9 @@ function decode_config(content) {
 	if (!content || content == '')
 		return null;
 
-	let [data, err] = util.json_decode(content);
+	let _ds1 = util.json_decode(content);
+	let data = _ds1[0];
+	let err = _ds1[1];
 	if (err || !is_table(data))
 		return null;
 

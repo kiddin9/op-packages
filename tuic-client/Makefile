@@ -6,8 +6,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=tuic-client
-PKG_VERSION:=1.7.2
-PKG_RELEASE:=12
+PKG_VERSION:=2.1.0
+PKG_RELEASE:=13
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/Itsusinn/tuic/tar.gz/v$(PKG_VERSION)?
@@ -15,7 +15,7 @@ PKG_HASH:=skip
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
 PKG_MAINTAINER:=Tianling Shen <cnsztl@immortalwrt.org>
-PKG_LICENSE:=GPL-3.0-only
+PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE
 
 PKG_BUILD_DEPENDS:=rust/host
@@ -32,7 +32,7 @@ define Package/tuic-client
   CATEGORY:=Network
   SUBMENU:=Web Servers/Proxies
   TITLE:=TUIC proxy protocol client
-  URL:=https://github.com/EAimTY/tuic
+  URL:=https://github.com/Itsusinn/tuic
   DEPENDS:=@(aarch64||arm||x86_64||i686||riscv64||loongarch64)
 endef
 
@@ -59,7 +59,7 @@ define Build/Compile
 	( \
 		pushd $(PKG_BUILD_DIR) ; \
 		$(CARGO_PKG_CONFIG_VARS) \
-		cargo build --release \
+		cargo build --locked --release \
 			-p tuic-client \
 			--target $(RUSTC_TARGET_ARCH) \
 			$(call Select/Features) ; \

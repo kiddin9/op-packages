@@ -497,3 +497,322 @@ msgstr "Сгенерированная конфигурация недейств
 
 msgid "Configuration installation failed"
 msgstr "Не удалось установить конфигурацию"
+msgid "Actions"
+msgstr "Действия"
+
+msgid "Active configuration"
+msgstr "Активная конфигурация"
+
+msgid "Apply configuration draft?"
+msgstr "Применить черновик конфигурации?"
+
+msgid "Configuration view"
+msgstr "Вид конфигурации"
+
+msgid "Could not read the HAProxy configuration revision."
+msgstr "Не удалось прочитать ревизию конфигурации HAProxy."
+
+msgid "Custom rule"
+msgstr "Особое правило"
+
+msgid "Default route"
+msgstr "Маршрут по умолчанию"
+
+msgid "Destination port"
+msgstr "Порт назначения"
+
+msgid "Details"
+msgstr "Подробнее"
+
+msgid "Discard draft"
+msgstr "Отменить черновик"
+
+msgid "Domains"
+msgstr "Домены"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Enter a new domain and a valid destination, then select at least one frontend."
+msgstr "Укажите новый домен, действительный адрес назначения и хотя бы один входящий интерфейс HAProxy."
+
+msgid "Enter a valid destination host and port."
+msgstr "Укажите действительный хост и порт назначения."
+
+msgid "Enter one or more domain names separated by spaces."
+msgstr "Укажите один или несколько доменов через пробел."
+
+msgid "Traffic"
+msgstr "Трафик"
+
+msgid "System log unavailable"
+msgstr "Системный журнал недоступен"
+
+msgid "TCP connections"
+msgstr "TCP-подключения"
+
+msgid "HTTP requests"
+msgstr "HTTP-запросы"
+
+msgid "HTTP 5xx"
+msgstr "Ответы HTTP 5xx"
+
+msgid "Last 500 system log messages"
+msgstr "Последние 500 сообщений системного журнала"
+
+msgid "No recognized traffic records in this sample."
+msgstr "В этой выборке нет распознанных записей о трафике."
+
+msgid "Frontend"
+msgstr "Входящий интерфейс HAProxy"
+
+msgid "HAProxy configuration changed while loading. Reload the page."
+msgstr "Конфигурация HAProxy изменилась во время загрузки. Обновите страницу."
+
+msgid "HAProxy draft is too large."
+msgstr "Черновик HAProxy слишком большой."
+
+msgid "HTTPS / SNI"
+msgstr "HTTPS / SNI"
+
+msgid "No services found in this configuration."
+msgstr "В этой конфигурации не найдено служб."
+
+msgid "Reject"
+msgstr "Отклонить"
+
+msgid "Review and apply"
+msgstr "Проверить и применить"
+
+msgid "Save to draft"
+msgstr "Сохранить в черновик"
+
+msgid "Select a device or enter a host"
+msgstr "Выберите устройство или введите хост"
+
+msgid "Settings saved."
+msgstr "Настройки сохранены."
+
+msgid "This domain already has a route on the selected frontend."
+msgstr "На выбранном входящем интерфейсе уже есть маршрут для этого домена."
+
+msgid "Unapplied draft"
+msgstr "Черновик не применён"
+
+msgid "Whitespace or line endings changed."
+msgstr "Изменились пробелы или окончания строк."
+msgid "Algorithm"
+msgstr "Алгоритм"
+
+msgid "Backend pool"
+msgstr "Пул серверов"
+
+msgid "Backend pools"
+msgstr "Пулы серверов"
+
+msgid "Change backend pool"
+msgstr "Сменить пул"
+
+msgid "Conditions (ACLs)"
+msgstr "Условия (ACL)"
+
+msgid "Configuration section"
+msgstr "Секция конфига"
+
+msgid "Default"
+msgstr "По умолчанию"
+
+msgid "Enter a valid destination host, port and weight."
+msgstr "Укажите действительный хост, порт и вес."
+
+msgid "Find a domain, rule or server"
+msgstr "Поиск по домену, правилу или серверу"
+
+msgid "Frontends and listeners"
+msgstr "Входы и слушатели"
+
+msgid "Health check (server option)"
+msgstr "Проверять доступность этого сервера"
+
+msgid "Line"
+msgstr "Строка"
+
+msgid "Listeners"
+msgstr "Входящие адреса"
+
+msgid "Load balancing"
+msgstr "Балансировка нагрузки"
+
+msgid "Mode"
+msgstr "Режим"
+
+msgid "No matching configuration sections."
+msgstr "Подходящих секций нет."
+
+msgid "Open backend pool"
+msgstr "Открыть пул"
+
+msgid "Other sections"
+msgstr "Другие секции"
+
+msgid "Referenced by"
+msgstr "Используется в правилах"
+
+msgid "Routing"
+msgstr "Маршрутизация"
+
+msgid "Rules in configuration order"
+msgstr "Правила в порядке конфига"
+
+msgid "Section source"
+msgstr "Исходник секции"
+
+msgid "Server options"
+msgstr "Параметры сервера"
+
+msgid "Servers"
+msgstr "Серверы"
+
+msgid "The selected change cannot be applied to this section."
+msgstr "Это изменение нельзя применить к данной секции."
+
+msgid "Visual editing is disabled for conditional configuration."
+msgstr "Визуальное редактирование конфига с условными блоками отключено."
+
+msgid "Weight"
+msgstr "Вес"
+
+msgid "Add server"
+msgstr "Добавить сервер"
+
+msgid "Edit condition"
+msgstr "Изменить условие"
+
+msgid "Enter a unique server name and a valid destination."
+msgstr "Укажите уникальное имя сервера и действительный адрес назначения."
+
+msgid "Enter valid match values separated by spaces."
+msgstr "Укажите допустимые значения через пробел."
+
+msgid "Match values"
+msgstr "Значения для сравнения"
+
+msgid "Server name"
+msgstr "Имя сервера"
+
+msgid "All routes"
+msgstr "Все маршруты"
+
+msgid "No servers configured."
+msgstr "Нет настроенных серверов."
+
+msgid "Overview"
+msgstr "Обзор"
+
+msgid "An existing bind cannot be checked for conflicts."
+msgstr "Не удалось проверить конфликт с существующим слушателем."
+
+msgid "Domain, address or name"
+msgstr "Домен, адрес или имя"
+
+msgid "Enter a local IP address and a port from 1 to 65535."
+msgstr "Укажите локальный IP-адрес и порт от 1 до 65535."
+
+msgid "Enter a unique service name."
+msgstr "Укажите уникальное имя сервиса."
+
+msgid "Listen on"
+msgstr "Приём соединений"
+
+msgid "Local IP address"
+msgstr "Локальный IP-адрес"
+
+msgid "No compatible web frontend."
+msgstr "Нет подходящего веб-входа."
+
+msgid "Port"
+msgstr "Порт"
+
+msgid "TCP port"
+msgstr "TCP-порт"
+
+msgid "This port is already in use in the configuration."
+msgstr "Этот порт уже занят в конфигурации."
+
+msgid "Web domain"
+msgstr "Веб-домен"
+
+msgid "Choose a UTF-8 text configuration file."
+msgstr "Выберите текстовый конфиг в кодировке UTF-8."
+
+msgid "Choose a non-empty configuration file smaller than 256 KiB."
+msgstr "Выберите непустой конфиг размером меньше 256 КиБ."
+
+msgid "Configuration file"
+msgstr "Файл конфигурации"
+
+msgid "Defaults"
+msgstr "Параметры по умолчанию"
+
+msgid "Directive"
+msgstr "Директива"
+
+msgid "Display name"
+msgstr "Название в интерфейсе"
+
+msgid "Download configuration"
+msgstr "Скачать конфиг"
+
+msgid "Enter a single-line name of up to 160 characters."
+msgstr "Введите название в одну строку, не длиннее 160 символов."
+
+msgid "Global settings"
+msgstr "Общие параметры"
+
+msgid "Import configuration"
+msgstr "Загрузить конфиг"
+
+msgid "Import opens a local draft. Only validate and apply files you trust."
+msgstr "Файл откроется в локальном черновике. Проверяйте и применяйте только файлы из доверенного источника."
+
+msgid "Import replaces your current draft, not the active file."
+msgstr "Импорт заменит текущий черновик. Рабочий конфиг не изменится."
+
+msgid "No HAProxy sections found."
+msgstr "В файле не найдены секции HAProxy."
+
+msgid "Open in Services"
+msgstr "Открыть в службах"
+
+msgid "Value"
+msgstr "Значение"
+
+msgid "All domains in this service"
+msgstr "Все домены этого сервиса"
+
+msgid "Also remove unused server pools"
+msgstr "Также удалить неиспользуемые пулы серверов"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Keep pools"
+msgstr "Останутся пулы"
+
+msgid "Remove from draft"
+msgstr "Удалить в черновике"
+
+msgid "Remove pools"
+msgstr "Будут удалены пулы"
+
+msgid "Removing a route does not block the domain. Other rules or the default backend may still receive its traffic."
+msgstr "Удаление маршрута не блокирует домен. Запросы могут обработать другие правила или пул по умолчанию."
+
+msgid "Removed from draft"
+msgstr "Удалено в черновике"
+
+msgid "Undo removal"
+msgstr "Отменить удаление"
+
+msgid "Review changes"
+msgstr "Просмотр изменений"

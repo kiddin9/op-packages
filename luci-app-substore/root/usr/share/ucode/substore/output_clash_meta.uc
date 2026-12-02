@@ -192,7 +192,10 @@ function ss_plugin_mihomo(node) {
 	if (!parsed)
 		return null;
 
-	let [name, _, opts] = parsed;
+	let _ds1 = parsed;
+	let name = _ds1[0];
+	let _ = _ds1[1];
+	let opts = _ds1[2];
 	if (!name)
 		return null;
 

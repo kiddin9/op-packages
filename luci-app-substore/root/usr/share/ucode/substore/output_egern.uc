@@ -247,7 +247,10 @@ function add_ss_obfs(lines, n) {
 	if (!parsed)
 		return;
 
-	let [name, _, opts] = parsed;
+	let _ds1 = parsed;
+	let name = _ds1[0];
+	let _ = _ds1[1];
+	let opts = _ds1[2];
 	if (!name)
 		return;
 	if (name != 'obfs-local' && name != 'simple-obfs' && name != 'obfs')

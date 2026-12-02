@@ -36,7 +36,8 @@
 		for (let s in it.sources)
 			sel[s] = true;
 
-	const [items] = core.list();
+	const _ds1 = core.list();
+	const items = _ds1[0];
 	const srcs = [];
 	for (let x in items)
 		if (!x.combo)

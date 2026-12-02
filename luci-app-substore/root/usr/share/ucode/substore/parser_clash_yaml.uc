@@ -330,7 +330,9 @@ function parse_yaml(content) {
 			// 流式 JSON 对象：- {"name":"...","type":"vmess",...}（机场 clash 配置常见写法）
 			if (substr(dash, 0, 1) == '{') {
 				// 先按 JSON 解（键带引号的流式写法），失败再按 YAML 流式映射解
-				let [obj, _err] = util.json_decode(dash);
+				let _ds1 = util.json_decode(dash);
+				let obj = _ds1[0];
+				let _err = _ds1[1];
 				if (type(obj) == 'object' || type(obj) == 'array')
 					m = obj;
 				if (!m)
