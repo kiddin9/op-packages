@@ -574,3 +574,60 @@ index 000000000000..a00fff9c79b3
  						certificate = api.split(node.tls_certificate_pem:gsub("\\n", "\n"), "\n"),
  						usage = "verify"
  					} or nil,
+
+diff --git a/luci-app-passwall/root/usr/share/passwall/helper_dnsmasq.lua b/luci-app-passwall/root/usr/share/passwall/helper_dnsmasq.lua
+index 097c99b..dc66961 100644
+--- a/luci-app-passwall/root/usr/share/passwall/helper_dnsmasq.lua
++++ b/luci-app-passwall/root/usr/share/passwall/helper_dnsmasq.lua
+@@ -135,8 +135,12 @@ function copy_instance(var)
+ 			if line:find("conf%-dir=") == 1 then
+ 				filter = true
+ 				if TMP_DNSMASQ_PATH then
+-					local tmp_path = line:sub(1 + #"conf-dir=")
+-					sys.call(string.format("cp -r %s/* %s/ 2>/dev/null", tmp_path, TMP_DNSMASQ_PATH))
++					fs.mkdir(TMP_DNSMASQ_PATH)
++					local tmp_path = line:sub(1 + #"conf-dir="):match("^[^,]+")
++					sys.call(string.format("find %q -maxdepth 1 -type l ! -exec test -e {} \\; -delete 2>/dev/null", TMP_DNSMASQ_PATH))
++					if tmp_path and fs.access(tmp_path) then
++						sys.call(string.format("ln -sf %s/* %q/ 2>/dev/null", tmp_path, TMP_DNSMASQ_PATH))
++					end
+ 				end
+ 			end
+ 			if line:find("address=") == 1 or (line:find("server=") == 1 and line:find("/")) then filter = nil end
+@@ -774,9 +778,11 @@ function add_rule(var)
+ 		log("  - 从缓存加载 Dnsmasq 域名分流规则。")
+ 	end
+ 
++	api.remove(TMP_DNSMASQ_PATH)
+ 	if USE_CHINADNS_NG == "0" then
+-		api.remove(TMP_DNSMASQ_PATH)
+ 		fs.symlink(CACHE_DNS_PATH, TMP_DNSMASQ_PATH)
++	elseif LISTEN_PORT then
++		fs.mkdir(TMP_DNSMASQ_PATH)
+ 	end
+ 
+ 	if DNSMASQ_CONF_FILE ~= "nil" then
+@@ -791,7 +797,7 @@ function add_rule(var)
+ 		else
+ 			--Modify the default dnsmasq service
+ 		end
+-		if USE_CHINADNS_NG == "0" then
++		if USE_CHINADNS_NG == "0" or LISTEN_PORT then
+ 			tinsert(conf_lines, string.format("conf-dir=%s", TMP_DNSMASQ_PATH))
+ 		end
+ 		if dnsmasq_default_dns then
+diff --git a/luci-app-passwall/root/usr/share/passwall/helper_smartdns_add.lua b/luci-app-passwall/root/usr/share/passwall/helper_smartdns_add.lua
+index baf7d95..90b1118 100644
+--- a/luci-app-passwall/root/usr/share/passwall/helper_smartdns_add.lua
++++ b/luci-app-passwall/root/usr/share/passwall/helper_smartdns_add.lua
+@@ -790,6 +790,10 @@ if IS_SHUNT_NODE and not only_global then
+ end
+ 
+ 
++if is_file_nonzero("/tmp/smartdns/adb_list.overall") then
++	table.insert(config_lines, 'conf-file "/tmp/smartdns/adb_list.overall"')
++end
++
+ if #config_lines > 0 then
+ 	local f_out = io.open(TMP_CONF_FILE, "w")
+ 	for i = 1, #config_lines do
