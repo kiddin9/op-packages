@@ -191,7 +191,9 @@ function summary_rule(s, first, timestamped) {
 	if (tolower(s) ~ /^fw4:[[:space:]]*/) return "fw4"
 	if (timestamped && match(s, "^[A-Za-z0-9_.-]+([[:blank:]]+[A-Za-z0-9_.-]+)+([[:blank:]]+|:+[[:blank:]]*)(IN=|OUT=|SRC=|DST=|PROTO=)")) {
 		first = substr(s, RSTART, RLENGTH)
-		sub("([[:blank:]]+|:+[[:blank:]]*)(IN=|OUT=|SRC=|DST=|PROTO=).*$", "", first)
+		sub("[[:blank:]]*(IN=|OUT=|SRC=|DST=|PROTO=)$", "", first)
+		if (first ~ /^((drop|reject) [A-Za-z0-9_.-]+ (in|out|forward)|drop [A-Za-z0-9_.-]+ invalid ct state):$/) return ""
+		sub(/:+$/, "", first)
 		return first
 	}
 	# Shared with parseRuleHint: token then IN=/OUT=/SRC=/DST=/PROTO=, else colon tag.

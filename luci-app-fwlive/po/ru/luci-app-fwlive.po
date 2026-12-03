@@ -789,8 +789,8 @@ msgid "Show rows"
 msgstr "Показать строки"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1663
-msgid "Showing a compact summary of the top of the shown sample."
-msgstr "Показана краткая сводка верхней части отображаемой выборки."
+msgid "Fetched sample, before table filters and display limits."
+msgstr "Сводка полученной выборки брандмауэра до применения фильтров таблицы и ограничений отображения."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2901
 msgid "Simple"

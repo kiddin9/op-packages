@@ -176,6 +176,9 @@ const DENY_ACTION_UNDERSCORE = new RegExp(
 	'(?:^|[^A-Za-z0-9])(?:' + DENY_CLASS_WORDS.join('|') + ')(?:[^A-Za-z0-9]|$)',
 	'i'
 );
+/* Stock fw4 zone log prefixes describe a zone verdict, without a named rule. */
+const FW4_ZONE_LOG_PREFIX =
+	/^((drop|reject) [A-Za-z0-9_.-]+ (in|out|forward)|drop [A-Za-z0-9_.-]+ invalid ct state):$/;
 const NETFILTER_KV_GLUE = new RegExp('(' + CLASSIFY_SPEC.glueKeys.join('|') + ')=');
 
 return baseclass.extend({
@@ -345,7 +348,8 @@ return baseclass.extend({
 			const nativePrefix = msg.match(
 				/^([A-Za-z0-9_.-]+(?:[ \t]+[A-Za-z0-9_.-]+)+)(?:[ \t]+|:+[ \t]*)(?=IN=|OUT=|SRC=|DST=|PROTO=)/
 			);
-			if (nativePrefix) return nativePrefix[1];
+			if (nativePrefix)
+				return FW4_ZONE_LOG_PREFIX.test(nativePrefix[0].trim()) ? '' : nativePrefix[1];
 		}
 
 		const beforeKv = msg.match(/^([A-Za-z0-9_.-]+)(?::|\s+)(?=IN=|OUT=|SRC=|DST=|PROTO=)/);

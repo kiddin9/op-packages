@@ -798,8 +798,8 @@ msgid "Show rows"
 msgstr "Zeilen anzeigen"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1663
-msgid "Showing a compact summary of the top of the shown sample."
-msgstr "Eine kompakte Zusammenfassung des Anfangs der angezeigten Stichprobe."
+msgid "Fetched sample, before table filters and display limits."
+msgstr "Zusammenfassung der abgerufenen Firewall-Stichprobe vor Tabellenfiltern und Anzeigebegrenzungen."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2901
 msgid "Simple"

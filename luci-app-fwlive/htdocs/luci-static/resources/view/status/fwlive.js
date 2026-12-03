@@ -1667,7 +1667,7 @@ return view.extend({
 		const body = document.getElementById('fwlive-summary-body');
 		if (!card || !body) return;
 		const summary = this.summaryData;
-		const lines = [_('Showing a compact summary of the top of the shown sample.')];
+		const lines = [_('Fetched sample, before table filters and display limits.')];
 		if (!summary || typeof summary !== 'object') {
 			lines.push(_('Summary data is unavailable; show rows to inspect the sample.'));
 		} else if (summary.truncated) {
@@ -3136,5 +3136,6 @@ return view.extend({
 		if (testLi)
 			logging.renderManualTestNodes(testLi, { firewallBackend: this.firewallBackend }, {});
 		if (this.showHostnames) this.resolveHostnamesForEntries(this.filteredRows());
+		if (this.summaryMode) this.renderSummary();
 	}
 });

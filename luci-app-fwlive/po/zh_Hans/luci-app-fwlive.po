@@ -734,8 +734,8 @@ msgid "Show rows"
 msgstr "显示行"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1663
-msgid "Showing a compact summary of the top of the shown sample."
-msgstr "显示当前样本顶部的简要摘要。"
+msgid "Fetched sample, before table filters and display limits."
+msgstr "获取的防火墙样本摘要，不受表格筛选和显示数量限制影响。"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2901
 msgid "Simple"
