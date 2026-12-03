@@ -23,7 +23,8 @@
 // Of the status, tile() reads BackendState, the length of Health (never
 // its text), Self's DNSName, HostName, TailscaleIPs, PrimaryRoutes,
 // ExitNodeOption and Relay, ExitNodeStatus' ID and Online, and each
-// peer's ShareeNode, ID, DNSName, HostName, TailscaleIPs and Online. A
+// peer's ShareeNode, ID, DNSName, HostName, TailscaleIPs, Online and
+// PrimaryRoutes. A
 // peer with ShareeNode is a device of someone outside the tailnet this
 // router is shared to: tailscale status hides it, and so does the tile,
 // before it counts, names or lists anything. Nothing else,
@@ -56,7 +57,7 @@ const EPERM = 1;
 const EACCES = 13;
 
 const EVERY = 10;          // s: the dashboard asks no more often
-const ROWS = 8;            // devices listed, this router first: the most the dashboard shows
+const ROWS = 8;            // rows of a list (devices, this router first; routes): the most the dashboard shows
 const MAX_ADDRS = 8;       // addresses looked at a node
 const MAX_ROUTES = 16;     // prefixes looked at
 
@@ -225,7 +226,7 @@ function tile(r) {
 
 	let self = (type(st.Self) == 'object') ? st.Self : {};
 	let exit = (type(st.ExitNodeStatus) == 'object' && type(st.ExitNodeStatus.ID) == 'string') ? st.ExitNodeStatus : null;
-	let peers = [], all = 0, online = 0, via = null;
+	let peers = [], routers = [], all = 0, online = 0, via = null;
 
 	for (let k, p in (type(st.Peer) == 'object') ? st.Peer : {}) {
 		if (type(p) != 'object' || p.ShareeNode === true)
@@ -245,10 +246,26 @@ function tile(r) {
 
 		if (x)
 			push(peers, x);
+
+		// the subnets it routes for the tailnet (#194)
+		let pr = routes(p.PrimaryRoutes);
+
+		if (length(pr))
+			push(routers, { name: x?.[0], routes: pr });
 	}
 
+	let by = (a, b) => (a < b) ? -1 : (a > b) ? 1 : 0;
+
 	// by name, as tailscale status lists them, after this router
-	sort(peers, (a, b) => (lc(a[0]) < lc(b[0])) ? -1 : (lc(a[0]) > lc(b[0])) ? 1 : 0);
+	sort(peers, (a, b) => by(lc(a[0]), lc(b[0])));
+	sort(routers, (a, b) => by(lc(a.name ?? ''), lc(b.name ?? '')));
+
+	// each of their routes over its device's name, as the device lists them
+	let others = [];
+
+	for (let r in routers)
+		for (let pfx in r.routes)
+			push(others, r.name ? [ pfx, r.name ] : [ pfx ]);
 
 	let me = row(self), rows = me ? [ me, ...slice(peers, 0, ROWS - 1) ] : slice(peers, 0, ROWS);
 	let warnings = (type(st.Health) == 'array') ? length(st.Health) : 0;
@@ -283,6 +300,10 @@ function tile(r) {
 
 	if (length(rows))
 		push(items, { label: _('Devices online'), rows, total: online + (me ? 1 : 0) });
+
+	// a second list, after the first: a dashboard before 1.3.1 shows one
+	if (length(others))
+		push(items, { label: _('Routes from other devices'), rows: slice(others, 0, ROWS), total: length(others) });
 
 	let out = { ...head, state: (warnings || (exit && exit.Online !== true)) ? 'warn' : 'ok', items };
 

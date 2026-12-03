@@ -9,7 +9,8 @@
 #   	option icon 'tv'
 #
 # A name for what a LAN port leads to (an access point the dashboard can't
-# pair, a switch), one section per port device (a DSA port such as lan3, or
+# pair, a switch), set in the port's details on the dashboard or here: one
+# section per port device (a DSA port such as lan3, or
 # an Ethernet adapter of its own); it shows in place of the device's name in
 # the network path, the Ports tile and the wired filter. On a swconfig switch,
 # name the VLAN device (eth0.1): the path shows it, the Ports tile keeps the
