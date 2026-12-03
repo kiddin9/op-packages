@@ -127,7 +127,7 @@ jobs:
         ) &
         (
         git_clone https://github.com/sirpdboy/luci-app-taskplan taskplan && mvdir taskplan
-        git_clone https://github.com/gdy666/luci-app-lucky app-lucky && app-lucky/*lucky ./;rm -rf app-lucky
+        git clone https://github.com/gdy666/luci-app-lucky app-lucky && mv -f app-lucky/*lucky ./;rm -rf app-lucky
         git_clone https://github.com/sirpdboy/luci-app-partexp partexp && mvdir partexp
         git_clone https://github.com/sirpdboy/netspeedtest speedtest && mvdir speedtest
         git_clone https://github.com/sirpdboy/luci-app-parentcontrol
