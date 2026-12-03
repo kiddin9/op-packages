@@ -262,7 +262,7 @@ msgid "Cloudflare (unfiltered)"
 msgstr "Cloudflare（无过滤直通）"
 
 msgid "Configuration of the adblock package to block ad/abuse domains by using DNS. For further information please check the %s."
-msgstr "支持 AdGuardHome / Host / DNSMASQ / Domain 规则自动识别与 DNS 级广告拦截。更多说明请参阅 %s。"
+msgstr "支持 Host / DNSMASQ / Domain / AdGuard / Adblock Plus 规则自动识别与 DNS 级广告拦截。更多说明请参阅 %s。"
 
 msgid "Copied!"
 msgstr "已复制！"
