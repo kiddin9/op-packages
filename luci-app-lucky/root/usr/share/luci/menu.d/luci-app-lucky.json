@@ -1,37 +1,36 @@
 {
-	"admin/services/lucky": {
-		"title": "Lucky",
-		"order": 60,
-		"action": {
-			"type": "firstchild"
-		},
-		"depends": {
-			"acl": [ "luci-app-lucky" ],
-			"uci": { "lucky": true }
-		}
-	},
-	"admin/services/lucky/status": {
-		"title": "Overview",
-		"order": 10,
-		"action": {
-			"type": "view",
-			"path": "lucky/status"
-		}
-	},
-	"admin/services/lucky/settings": {
-		"title": "Settings",
-		"order": 20,
-		"action": {
-			"type": "view",
-			"path": "lucky/settings"
-		}
-	},
-	"admin/services/lucky/log": {
-		"title": "Log",
-		"order": 30,
-		"action": {
-			"type": "view",
-			"path": "lucky/log"
-		}
-	}
+    "admin/services/lucky": {
+        "title": "Lucky",
+        "order": 59,
+        "action": {
+            "type": "firstchild"
+        },
+        "depends": {
+            "acl": [ "luci-app-lucky" ]
+        }
+    },
+    "admin/services/lucky/status": {
+        "title": "Running Status",
+        "order": 10,
+        "action": {
+            "type": "view",
+            "path": "lucky/status"
+        }
+    },
+    "admin/services/lucky/config": {
+        "title": "Settings",
+        "order": 20,
+        "action": {
+            "type": "view",
+            "path": "lucky/config"
+        }
+    },
+    "admin/services/lucky/update": {
+        "title": "Download & Update",
+        "order": 30,
+        "action": {
+            "type": "view",
+            "path": "lucky/update"
+        }
+    }
 }
