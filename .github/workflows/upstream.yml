@@ -95,6 +95,7 @@ jobs:
         git_clone https://github.com/kiddin9/openwrt-clouddrive2 && mvdir openwrt-clouddrive2
         # git_clone https://github.com/kiddin9/nginx-ui-openwrt && mvdir nginx-ui-openwrt
         git_clone https://github.com/kiddin9/luci-app-quickactions
+        git_clone https://github.com/kiddin9/openwrt-adblock && mvdir openwrt-adblock
         ) &
         (
         git_clone https://github.com/kiddin9/openwrt-netdata netdata
