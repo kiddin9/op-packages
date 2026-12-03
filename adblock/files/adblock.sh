@@ -1086,31 +1086,42 @@ f_extconf() {
 # hot-reload PassWall / PassWall2 dedicated DNS instances on blocklist updates
 #
 f_passwall_sync() {
-	local pw_dir pw_conf sf pid cmd stime i
+	local pw_dir pw_conf sf line1 pid cmd stime i
 
 	for pw_dir in /tmp/etc/passwall /tmp/etc/passwall2; do
 		[ -d "${pw_dir}/acl" ] || continue
 		if [ "${adb_dns}" = "dnsmasq" ] && [ -n "${adb_dnsdir}" ] && [ -d "${adb_dnsdir}" ]; then
-			for pw_conf in "${pw_dir}"/acl/*/dnsmasq.conf; do
+			for pw_conf in "${pw_dir}"/acl/*/dnsmasq.conf "${pw_dir}"/acl/*_dnsmasq.conf; do
 				[ -f "${pw_conf}" ] || continue
 				"${adb_grepcmd}" -qF ",*.overall" "${pw_conf}" 2>/dev/null || printf 'conf-dir=%s,*.overall\n' "${adb_dnsdir}" >>"${pw_conf}"
 				sf=""; for i in "${pw_dir}"/script_func/*; do [ -f "${i}" ] && "${adb_grepcmd}" -qF "${pw_conf}" "${i}" 2>/dev/null && { sf="${i}"; break; }; done
+				line1=""; [ -n "${sf}" ] && read -r line1 <"${sf}" 2>/dev/null
 				pid=""; [ -s "${pw_conf%.conf}.pid" ] && read -r pid <"${pw_conf%.conf}.pid" 2>/dev/null
-				[ -z "${pid}" ] && [ -n "${sf}" ] && read -r pid <"${sf}" 2>/dev/null
+				case "${line1}" in [0-9]*) [ -z "${pid}" ] && pid="${line1}" ;; esac
 				if [ -n "${pid}" ] && kill "${pid}" 2>/dev/null; then
 					for i in 1 2 3 4 5; do kill -0 "${pid}" 2>/dev/null && ! "${adb_grepcmd}" -q "^State:.*Z" "/proc/${pid}/status" 2>/dev/null || break; sleep 0.1 2>/dev/null || sleep 1; done
 					kill -0 "${pid}" 2>/dev/null && kill -9 "${pid}" 2>/dev/null
 				fi
-				cmd=""; [ -n "${sf}" ] && cmd="$("${adb_sedcmd}" '1,2d' "${sf}" 2>/dev/null)"
-				if [ -n "${cmd}" ]; then
-					pid="$(sh -c "${cmd} </dev/null >/dev/null 2>&1 & echo \$!" 9>&- 2>/dev/null)"
-					if [ -n "${pid}" ]; then
-						sleep 0.05 2>/dev/null || true
-						stime="$("${adb_sedcmd}" 's/.*) //' "/proc/${pid}/stat" 2>/dev/null | "${adb_awkcmd}" '{print $20}')"
-						printf '%s\n%s\n%s\n' "${pid}" "${stime}" "${cmd}" >"${sf}"
-					fi
+				if [ -n "${sf}" ]; then
+					case "${line1}" in
+					[0-9]*)
+						cmd="$("${adb_sedcmd}" '1,2d' "${sf}" 2>/dev/null)"
+						if [ -n "${cmd}" ]; then
+							pid="$(sh -c "${cmd} </dev/null >/dev/null 2>&1 & echo \$!" 9>&- 2>/dev/null)"
+							if [ -n "${pid}" ]; then
+								sleep 0.05 2>/dev/null || true
+								stime="$("${adb_sedcmd}" 's/.*) //' "/proc/${pid}/stat" 2>/dev/null | "${adb_awkcmd}" '{print $20}')"
+								printf '%s\n%s\n%s\n' "${pid}" "${stime}" "${cmd}" >"${sf}"
+							fi
+						fi
+						;;
+					*)
+						cmd="$("${adb_catcmd}" "${sf}" 2>/dev/null)"
+						[ -n "${cmd}" ] && sh -c "${cmd} </dev/null >/dev/null 2>&1 &" 9>&- 2>/dev/null
+						;;
+					esac
 				elif [ -n "${pid}" ]; then
-					dnsmasq -k -C "${pw_conf}" -x "${pw_conf%.conf}.pid" >/dev/null 2>&1 &
+					dnsmasq -C "${pw_conf}" -x "${pw_conf%.conf}.pid" >/dev/null 2>&1
 				fi
 			done
 		elif [ "${adb_dns}" = "smartdns" ]; then

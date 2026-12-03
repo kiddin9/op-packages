@@ -139,9 +139,9 @@ function copy_instance(var)
 			if line:find("port=") == 1 then filter = true end
 			if line:find("conf%-dir=") == 1 then
 				filter = true
-				if TMP_DNSMASQ_PATH then
-					local tmp_path = line:sub(1 + #"conf-dir=")
-					sys.call(string.format("cp -r %s/* %s/ 2>/dev/null", tmp_path, TMP_DNSMASQ_PATH))
+				local tmp_path = line:sub(1 + #"conf-dir="):match("^[^,%s]+")
+				if tmp_path and fs.stat(tmp_path, "type") == "dir" then
+					tinsert(conf_lines, "conf-dir=" .. tmp_path .. ",*.overall")
 				end
 			end
 			if line:find("address=") == 1 or (line:find("server=") == 1 and line:find("/")) then filter = nil end
