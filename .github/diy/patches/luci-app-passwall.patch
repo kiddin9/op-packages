@@ -122,39 +122,18 @@
 
 --- a/luci-app-passwall/luasrc/controller/passwall.lua
 +++ b/luci-app-passwall/luasrc/controller/passwall.lua
-@@ -26,6 +26,8 @@ function index()
+@@ -26,6 +26,7 @@ function index()
  	entry({"admin", "services", appname}).dependent = true
  	entry({"admin", "services", appname, "show"}, call("show_menu")).leaf = true
  	entry({"admin", "services", appname, "hide"}, call("hide_menu")).leaf = true
 +	entry({"admin", "services", appname, "ip"}, call('check_ip')).leaf = true
-+	entry({"admin", "services", appname, "adblock_refresh"}, call('adblock_refresh')).leaf = true
  	local e
  	if api.uci_get_c("@global[0]", "hide_from_luci") ~= "1" then
  		e = entry({"admin", "services", appname}, alias("admin", "services", appname, "settings"), _("Pass Wall"), -1)
-@@ -211,6 +213,81 @@ function clear_log()
+@@ -211,6 +212,61 @@ function clear_log()
  	luci.sys.call("echo '' > /tmp/log/passwall.log")
  end
  
-+function adblock_refresh()
-+	local icount = 0
-+
-+	local status = luci.sys.call("/usr/share/passwall/adblock.sh >/dev/null 2>&1")
-+	if status == 0 then
-+		icount = tonumber(luci.sys.exec("wc -l < /usr/share/passwall/rules/block_host"))
-+		if icount>0 then
-+			retstring = tostring(math.ceil(icount))
-+		else
-+			retstring = "-1"
-+		end
-+	elseif status == 2 then
-+		retstring = "0"
-+	else
-+		retstring = "-1"
-+	end
-+	luci.http.prepare_content("application/json")
-+	luci.http.write_json({ret=retstring})
-+end
-+
 +function check_site(host, port)
 +    local nixio = require "nixio"
 +    local socket = nixio.socket("inet", "stream")
@@ -216,53 +195,6 @@
 
 --- a/luci-app-passwall/luasrc/model/cbi/passwall/client/global.lua
 +++ b/luci-app-passwall/luasrc/model/cbi/passwall/client/global.lua
-@@ -547,6 +547,46 @@ function o.cfgvalue(self, section)
- 		api.url("flush_set") .. "?redirect=1&reload=1", set_title)
- end
- 
-+o = s:taboption("DNS", Flag, "adblock", translate("Enable adblock"))
-+o.rmempty = false
-+
-+local UD="" rule_count="0"
-+if nixio.fs.access("/usr/share/passwall/rules/block_host") then
-+UD = os.date("%Y-%m-%d %H:%M", nixio.fs.stat("/usr/share/passwall/rules/block_host").ctime)
-+rule_count = tonumber(luci.sys.exec("wc -l < /usr/share/passwall/rules/block_host"))
-+end
-+o = s:taboption("DNS", DummyValue, "refresh_data", translate("Subscribe Rules Data"))
-+o.rawhtml = true
-+o.template = m:template_path("/global/adblock_refresh")
-+o.value = rule_count.." "..translate("Records")
-+o.description = string.format("<strong>"..translate("Last Update Checked")..":</strong> %s<br/>",UD)
-+o:depends("adblock",1)
-+
-+o = s:taboption("DNS", DynamicList, "ad_url", translate("Adblock Rules Subscribe"))
-+o:value("https://cdn.jsdelivr.net/gh/217heidai/adblockfilters@main/rules/adblockdomainlite.txt", translate("AdBlock DNS Filters"))
-+o:value("https://cdn.jsdelivr.net/gh/privacy-protection-tools/anti-AD@master/anti-ad-domains.txt", translate("anti-AD"))
-+o.default = "https://cdn.jsdelivr.net/gh/217heidai/adblockfilters@main/rules/adblockdomainlite.txt"
-+o.description = translate("Support Domain / Dnsmasq / AdGuardHome / Hosts format list")
-+o.rmempty = false
-+o:depends("adblock",1)
-+
-+o = s:taboption("DNS", DynamicList, "white_list", translate("Adblock white list"))
-+o.rmempty = false
-+o:depends("adblock",1)
-+function o.validate(self, value)
-+    local vlist = (type(value) == "table") and value or { value }
-+    
-+    for _, v in ipairs(vlist) do
-+        if v and v ~= "" and not (
-+            #v < 254 and v:match("^[a-zA-Z0-9][a-zA-Z0-9%-%.]*[a-zA-Z0-9]$") and v:match("%.")
-+        ) then
-+            return nil, translate("Invalid domain name") .. ": " .. v
-+        end
-+    end
-+    
-+    return value
-+end
-+
- s:tab("Proxy", translate("Mode"))
- 
- o = s:taboption("Proxy", Flag, "use_direct_list", translatef("Use %s", translate("Direct List")))
 @@ -825,7 +825,7 @@ for k, v in pairs(nodes_table) do
  end
  
@@ -418,96 +350,6 @@ index 000000000000..a00fff9c79b3
  
  config global_forwarding
  	option tcp_no_redir_ports 'disable'
-
---- a/luci-app-passwall/root/usr/share/passwall/app.sh
-+++ b/luci-app-passwall/root/usr/share/passwall/app.sh
-@@ -1037,6 +1037,14 @@ stop_crontab() {
- 	#echolog "清除定时执行命令。"
- }
- 
-+start_adblock() {
-+	[ "$(config_t_get global adblock 0)" != "1" ] && {
-+	[ -s $RULES_PATH/my_block_host ] && ln -sf $RULES_PATH/my_block_host $RULES_PATH/block_host || > $RULES_PATH/block_host
-+	return
-+	}
-+	"$APP_PATH/adblock.sh" > /dev/null 2>&1 &
-+}
-+
- start_dns() {
- 	echolog "DNS域名解析："
- 
-@@ -1636,6 +1644,7 @@ start() {
- 	export ENABLE_DEPRECATED_GEOIP=true
- 	export SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN=1
- 	ulimit -n 65535
-+	start_adblock
- 	start_haproxy
- 	start_socks
- 	nftflag=0
-
---- a/luci-app-passwall/luasrc/model/cbi/passwall/client/rule_list.lua
-+++ b/luci-app-passwall/luasrc/model/cbi/passwall/client/rule_list.lua
-@@ -152,7 +152,7 @@ o.validate = function(self, value)
- end
- 
- ---- Block Hosts
--local block_host = path .. "block_host"
-+local block_host = path .. "my_block_host"
- o = s:taboption("block_list", TextValue, "block_host", "", "<font color='red'>" .. translate("These had been joined websites will be block. Please input the domain names of websites, every line can input only one website domain. For example: twitter.com.") .. "</font>")
- o.rows = 15
- o.wrap = "off"
-
---- a/luci-app-passwall/po/zh-cn/passwall.po
-+++ b/luci-app-passwall/po/zh-cn/passwall.po
-@@ -1,6 +1,48 @@
- msgid "Pass Wall"
- msgstr "PassWall"
- 
-+msgid "Enable adblock"
-+msgstr "启用广告屏蔽"
-+
-+msgid "Records"
-+msgstr "条记录"
-+
-+msgid "Refresh..."
-+msgstr "正在更新,请稍候.."
-+
-+msgid "No new data!"
-+msgstr "已经是最新数据,无需更新"
-+
-+msgid "Refresh Error!"
-+msgstr "更新失败!"
-+
-+msgid "Refresh OK!"
-+msgstr "更新成功~"
-+
-+msgid "Total Records:"
-+msgstr "新的总规则数："
-+
-+msgid "Refresh Data"
-+msgstr "更新订阅规则"
-+
-+msgid "Last Update Checked"
-+msgstr "上一次规则更新时间"
-+
-+msgid "Subscribe Rules Data"
-+msgstr "去广告规则"
-+
-+msgid "Support Domain / Dnsmasq / AdGuardHome / Hosts format list"
-+msgstr "支持 域名/Dnsmasq/AdGuardHome/Hosts 格式的过滤列表"
-+
-+msgid "Adblock Rules Subscribe"
-+msgstr "广告过滤列表URL"
-+
-+msgid "Adblock white list"
-+msgstr "广告过滤白名单"
-+
-+msgid "Invalid domain name"
-+msgstr "无效域名"
-+
- msgid "Auto"
- msgstr "自动"
- 
 
 --- a/luci-app-passwall/luasrc/model/cbi/passwall/client/type/2_xray.lua
 +++ b/luci-app-passwall/luasrc/model/cbi/passwall/client/type/2_xray.lua
