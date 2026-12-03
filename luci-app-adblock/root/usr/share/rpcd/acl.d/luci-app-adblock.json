@@ -96,13 +96,13 @@
 				"uci": [
 					"get",
 					"changes"
+				],
+				"log": [
+					"read"
 				]
 			},
 			"uci": [
 				"adblock"
-			],
-			"log": [
-				"read"
 			]
 		}
 	}

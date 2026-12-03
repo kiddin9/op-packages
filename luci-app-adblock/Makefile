@@ -3,7 +3,6 @@
 
 include $(TOPDIR)/rules.mk
 
-
 LUCI_TITLE:=LuCI support for adblock
 LUCI_DEPENDS:=+luci-base +adblock +ucode-mod-math
 LUCI_PKGARCH:=all

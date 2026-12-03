@@ -32,6 +32,42 @@ msgstr ""
 msgid "Action"
 msgstr ""
 
+msgid "Action: boot"
+msgstr ""
+
+msgid "Action: dump"
+msgstr ""
+
+msgid "Action: mail"
+msgstr ""
+
+msgid "Action: nftreload"
+msgstr ""
+
+msgid "Action: reload"
+msgstr ""
+
+msgid "Action: report"
+msgstr ""
+
+msgid "Action: restart"
+msgstr ""
+
+msgid "Action: resume"
+msgstr ""
+
+msgid "Action: search"
+msgstr ""
+
+msgid "Action: start"
+msgstr ""
+
+msgid "Action: stop"
+msgstr ""
+
+msgid "Action: suspend"
+msgstr ""
+
 msgid "Active Feeds"
 msgstr ""
 
@@ -51,6 +87,9 @@ msgid "Adblock"
 msgstr ""
 
 msgid "Adblock Test"
+msgstr ""
+
+msgid "Adblock is currently disabled; enable it in Overview and click Save & Apply"
 msgstr ""
 
 msgid "Add Allowlist Domain"
@@ -89,6 +128,9 @@ msgstr ""
 msgid "AliDNS IPv6"
 msgstr ""
 
+msgid "All"
+msgstr ""
+
 msgid "Allowed"
 msgstr ""
 
@@ -99,6 +141,9 @@ msgid "Allowlist saved and adblock is reloading changes automatically."
 msgstr ""
 
 msgid "Allowlist saved and rules reload started."
+msgstr ""
+
+msgid "Allowlist-only (Jail) mode is active with an empty allowlist; blocking all DNS queries"
 msgstr ""
 
 msgid "Allowlist..."
@@ -120,6 +165,12 @@ msgid "Answer"
 msgstr ""
 
 msgid "Automatically fetch and update subscribed blocklist rules on schedule when enabled."
+msgstr ""
+
+msgid "Automatically stripped %s malformed rule line(s) before loading into SmartDNS"
+msgstr ""
+
+msgid "Automatically stripped %s malformed rule line(s) before loading into dnsmasq"
 msgstr ""
 
 msgid "Backup"
@@ -161,6 +212,9 @@ msgstr ""
 msgid "Blocklist Sources"
 msgstr ""
 
+msgid "Blocklist loaded successfully: %s blocked domains active (%s)"
+msgstr ""
+
 msgid "Blocklist modifications have been saved, reload adblock that changes take effect."
 msgstr ""
 
@@ -179,7 +233,16 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
+msgid "Candidate blocklist failed dnsmasq --test syntax validation; rejected broken ruleset to protect DNS"
+msgstr ""
+
+msgid "Candidate blocklist failed unbound-checkconf syntax validation; rejected broken ruleset"
+msgstr ""
+
 msgid "Changes on this tab needs an adblock service restart to take effect."
+msgstr ""
+
+msgid "Clear filter"
 msgstr ""
 
 msgid "Client"
@@ -195,6 +258,12 @@ msgid "Cloudflare (unfiltered)"
 msgstr ""
 
 msgid "Configuration of the adblock package to block ad/abuse domains by using DNS. For further information please check the %s."
+msgstr ""
+
+msgid "Copied!"
+msgstr ""
+
+msgid "Copy Logs"
 msgstr ""
 
 msgid "Custom Feed Editor"
@@ -222,6 +291,24 @@ msgid "DNS Report is currently disabled. Enable DNS Report in Overview > General
 msgstr ""
 
 msgid "DNS Restart Timeout"
+msgstr ""
+
+msgid "DNS backend failed to start with active blocklist; automatically rolled back to empty ruleset to preserve network connectivity"
+msgstr ""
+
+msgid "DNS backend not found; please specify DNS Backend manually in Advanced Settings"
+msgstr ""
+
+msgid "DNS backend restart in allowlist-only (Jail) mode failed"
+msgstr ""
+
+msgid "DNS backend restart with adblock blocklist failed"
+msgstr ""
+
+msgid "DNS config — backend: %s, instance: %s, user: %s, DNS dir: %s, backup dir: %s, output dir: %s"
+msgstr ""
+
+msgid "DNS healthcheck — backend: %s, probe: %s, restart rc: %s, retries: %s/%ss, final rc: %s"
 msgstr ""
 
 msgid "DNSPod (119.29.29.29)"
@@ -269,6 +356,9 @@ msgstr ""
 msgid "Download Utility"
 msgstr ""
 
+msgid "Downloader config — auto-detected: %s, command: %s, params: %s"
+msgstr ""
+
 msgid "E-Mail Notification"
 msgstr ""
 
@@ -282,6 +372,9 @@ msgid "E-Mail Sender Address"
 msgstr ""
 
 msgid "E-Mail Topic"
+msgstr ""
+
+msgid "ETag check — source: %s, mode: %s, HTTP status: %s, rc: %s"
 msgstr ""
 
 msgid "Edit Allowlist"
@@ -344,6 +437,12 @@ msgstr ""
 msgid "External DNS Bridge (Zero‑Downtime during DNS Restarts)"
 msgstr ""
 
+msgid "External DNS bridge loaded: %s"
+msgstr ""
+
+msgid "External DNS bridge removed"
+msgstr ""
+
 msgid "External Filtered DNS Policy (MAC-/Interface‑based DNS bypass)"
 msgstr ""
 
@@ -377,7 +476,31 @@ msgstr ""
 msgid "External Unfiltered DNS Policy (MAC-/Interface‑based DNS bypass)"
 msgstr ""
 
+msgid "Failed to download rule source \"%s\" (exit code: %s, URL: %s)"
+msgstr ""
+
 msgid "Failed to generate adblock report!"
+msgstr ""
+
+msgid "Failed to load external DNS bridge: %s"
+msgstr ""
+
+msgid "Failed to load firewall nftables rules"
+msgstr ""
+
+msgid "Failed to parse or prepare rule source \"%s\" (exit code: %s)"
+msgstr ""
+
+msgid "Failed to remove external DNS bridge"
+msgstr ""
+
+msgid "Failed to remove firewall nftables rules"
+msgstr ""
+
+msgid "Failed to send notification email to \"%s\" (exit code: %s)"
+msgstr ""
+
+msgid "Failed to validate or load firewall nftables rules; skipped firewall rules without interrupting DNS"
 msgstr ""
 
 msgid "Feed Name"
@@ -402,6 +525,12 @@ msgid "Firewall LAN Devices/VLANs that should be forced locally."
 msgstr ""
 
 msgid "Firewall Settings"
+msgstr ""
+
+msgid "Firewall nftables rules loaded"
+msgstr ""
+
+msgid "Firewall nftables rules removed"
 msgstr ""
 
 msgid "Firewall ports that should be forced locally."
@@ -506,22 +635,46 @@ msgstr ""
 msgid "List of supported and fully pre-configured download utilities."
 msgstr ""
 
+msgid "List step — source: %s, stage: %s, count: %s, in rc: %s, out rc: %s"
+msgstr ""
+
 msgid "Listed MAC addresses are allowed to use the remote DNS bypass."
 msgstr ""
 
 msgid "Live DNS query statistics parsed automatically from local capture. You can filter requests below or add domains directly to your allowlist/blocklist."
 msgstr ""
 
+msgid "Loading logs..."
+msgstr ""
+
 msgid "Local DNS Enforcement"
 msgstr ""
 
+msgid "Log Debug"
+msgstr ""
+
+msgid "Log Error"
+msgstr ""
+
+msgid "Log Info"
+msgstr ""
+
+msgid "Log OK"
+msgstr ""
+
 msgid "Log View"
+msgstr ""
+
+msgid "Log Warning"
 msgstr ""
 
 msgid "MAC DNS Filter Targets"
 msgstr ""
 
 msgid "MAC Remote Filter Targets"
+msgstr ""
+
+msgid "Mail client msmtp was not found; please install msmtp first"
 msgstr ""
 
 msgid "Manage blocklist rule sources in one place. Only a name and subscription URL are required — Domain, Hosts, AdGuard (||domain^), DNSMasq, SmartDNS and Clash rule formats are recognized and deduplicated automatically."
@@ -533,10 +686,10 @@ msgstr ""
 msgid "Map Reset"
 msgstr ""
 
-msgid "Nice Level"
+msgid "Newest first"
 msgstr ""
 
-msgid "No %s related logs yet!"
+msgid "Nice Level"
 msgstr ""
 
 msgid "No GeoIP Map data!"
@@ -548,13 +701,31 @@ msgstr ""
 msgid "No adblock config found!"
 msgstr ""
 
+msgid "No adblock logs yet."
+msgstr ""
+
 msgid "No data."
+msgstr ""
+
+msgid "No download utility with SSL/HTTPS support found; please install curl, wget-ssl or libustream-ssl"
+msgstr ""
+
+msgid "No log entries to copy."
 msgstr ""
 
 msgid "No matching DNS requests."
 msgstr ""
 
+msgid "No matching log entries."
+msgstr ""
+
 msgid "No new data!"
+msgstr ""
+
+msgid "No valid rule entries to merge; wrote empty ruleset to %s"
+msgstr ""
+
+msgid "Normal"
 msgstr ""
 
 msgid "Normal Priority"
@@ -563,7 +734,10 @@ msgstr ""
 msgid "Note: tcpdump or tcpdump-mini is not installed yet."
 msgstr ""
 
-msgid "Number of download attempts in case of an error (not supported by uclient-fetch)."
+msgid "Notification email sent successfully to \"%s\""
+msgstr ""
+
+msgid "Number of download attempts in case of an error."
 msgstr ""
 
 msgid "Only domains on the allowlist are permitted, all other DNS requests are rejected."
@@ -587,10 +761,31 @@ msgstr ""
 msgid "Package tcpdump-mini or tcpdump is not installed. Please install tcpdump-mini and restart adblock to collect DNS statistics."
 msgstr ""
 
+msgid "PassWall sync: updated %s instance \"%s\""
+msgstr ""
+
+msgid "Pause Refresh"
+msgstr ""
+
 msgid "Paused"
 msgstr ""
 
 msgid "Please enable the adblock service first before refreshing rules."
+msgstr ""
+
+msgid "Please install tcpdump or tcpdump-mini to use the DNS Report feature"
+msgstr ""
+
+msgid "Prepared nftables filtered DNS policy rules for: %s"
+msgstr ""
+
+msgid "Prepared nftables local DNS enforcement rules — devices: %s, ports: %s"
+msgstr ""
+
+msgid "Prepared nftables temporary remote DNS bypass rules (%s, timeout: %s min)"
+msgstr ""
+
+msgid "Prepared nftables unfiltered DNS bypass rules for: %s"
 msgstr ""
 
 msgid "Processing..."
@@ -609,6 +804,12 @@ msgid "Quad9 (malware)"
 msgstr ""
 
 msgid "Quad9 (unfiltered)"
+msgstr ""
+
+msgid "Raw syslog"
+msgstr ""
+
+msgid "Real-time adblock service logs with level filtering, keyword search, and hover preview of raw syslog lines."
 msgstr ""
 
 msgid "Receiver address for adblock notification e-mails."
@@ -665,16 +866,37 @@ msgstr ""
 msgid "Report chunk size used by tcpdump in MByte."
 msgstr ""
 
+msgid "Report directory \"%s\" does not exist or is not mounted yet; please check Report Directory settings"
+msgstr ""
+
+msgid "Required OpenWrt system shell libraries were not found"
+msgstr ""
+
+msgid "Required system command \"%s\" / \"%s\" was not found"
+msgstr ""
+
 msgid "Resolve IPs"
 msgstr ""
 
 msgid "Resolve reporting IP addresses by using reverse DNS (PTR) lookups."
 msgstr ""
 
+msgid "Restrictive allowlist-only (Jail) mode enabled (%s)"
+msgstr ""
+
 msgid "Result"
 msgstr ""
 
 msgid "Resume"
+msgstr ""
+
+msgid "Resume Refresh"
+msgstr ""
+
+msgid "Resumed adblock filtering via external DNS bridge"
+msgstr ""
+
+msgid "Resumed adblock filtering via local DNS"
 msgstr ""
 
 msgid "Routes selected MACs or interfaces to a filtered external DNS resolver, bypassing local adblock."
@@ -722,6 +944,9 @@ msgstr ""
 msgid "Sender address for adblock notification E-Mails."
 msgstr ""
 
+msgid "Service task started — action: %s, priority: %s, PID: %s"
+msgstr ""
+
 msgid "Set the dns backend instance used by adblock."
 msgstr ""
 
@@ -743,6 +968,15 @@ msgstr ""
 msgid "Show advanced options such as DNS backend, startup trigger, download parameters, firewall policies and report tuning."
 msgstr ""
 
+msgid "Showing %d / %d entries"
+msgstr ""
+
+msgid "Some remote rule sources were unreachable during boot; scheduled one automatic retry in %ss"
+msgstr ""
+
+msgid "Started DNS report capture — interface: %s, port: %s, filter: %s, directory: %s"
+msgstr ""
+
 msgid "Startup Trigger Interface"
 msgstr ""
 
@@ -758,10 +992,19 @@ msgstr ""
 msgid "Suspend"
 msgstr ""
 
+msgid "Suspended adblock filtering via external DNS bridge"
+msgstr ""
+
+msgid "Suspended adblock filtering via local DNS"
+msgstr ""
+
 msgid "System Info"
 msgstr ""
 
 msgid "TLD Compression"
+msgstr ""
+
+msgid "TLD compression — before: %s, after: %s"
 msgstr ""
 
 msgid "Target directory for DNS related report files."
@@ -786,9 +1029,6 @@ msgid "The search is running, please wait..."
 msgstr ""
 
 msgid "The selected priority will be used for adblock background processing."
-msgstr ""
-
-msgid "The syslog output, pre-filtered for messages related to: %s"
 msgstr ""
 
 msgid "The top level domain compression removes thousands of needless host entries from the final DNS blocklist."
@@ -818,6 +1058,9 @@ msgstr ""
 msgid "Total"
 msgstr ""
 
+msgid "Total %d entries"
+msgstr ""
+
 msgid "Total Records:"
 msgstr ""
 
@@ -825,6 +1068,9 @@ msgid "Trigger Delay"
 msgstr ""
 
 msgid "Type"
+msgstr ""
+
+msgid "Unable to copy logs to clipboard."
 msgstr ""
 
 msgid "Unable to parse the adblock runtime information!"
@@ -839,10 +1085,25 @@ msgstr ""
 msgid "Update time (every day)"
 msgstr ""
 
+msgid "Upstream network ready after %ss boot wait, starting rule download"
+msgstr ""
+
+msgid "Upstream network still not ready after %ss boot wait; loading local and cached lists first"
+msgstr ""
+
 msgid "Verbose Debug Logging"
 msgstr ""
 
 msgid "Version"
+msgstr ""
+
+msgid "Warnings & Errors"
+msgstr ""
+
+msgid "Working directory \"%s\" does not exist or is not mounted yet; check Base Directory or increase Trigger Delay"
+msgstr ""
+
+msgid "Wrap lines"
 msgstr ""
 
 msgid "bind"

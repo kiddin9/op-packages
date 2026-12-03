@@ -635,7 +635,7 @@ return view.extend({
 		o.rmempty = true;
 
 		o = markAdvanced(s.taboption('additional', form.Value, 'adb_backupdir', _('Backup Directory'), _('Target directory for blocklist backups.')));
-		o.placeholder = '/tmp/adblock-backup';
+		o.placeholder = '/etc/adblock/backup';
 		o.rmempty = true;
 
 		o = markAdvanced(s.taboption('additional', form.ListValue, 'adb_fetchcmd', _('Download Utility'), _('List of supported and fully pre-configured download utilities.')));
@@ -647,7 +647,7 @@ return view.extend({
 		o.optional = true;
 		o.rmempty = true;
 
-		o = markAdvanced(s.taboption('additional', form.ListValue, 'adb_fetchretry', _('Download Retries'), _('Number of download attempts in case of an error (not supported by uclient-fetch).')));
+		o = markAdvanced(s.taboption('additional', form.ListValue, 'adb_fetchretry', _('Download Retries'), _('Number of download attempts in case of an error.')));
 		['1', '3', '5', '10', '20'].forEach(v => o.value(v));
 		o.default = '5';
 		o.placeholder = _('-- default --');
@@ -814,6 +814,7 @@ return view.extend({
 		o.rmempty = true;
 
 		o = markAdvanced(s.taboption('adv_dns', form.Flag, 'adb_dnsshift', _('Shift DNS Blocklist'), _('Shift the final DNS blocklist to the backup directory and only set a soft link to this file in memory. As long as your backup directory resides on an external drive, enable this option to save memory.')));
+		o.default = '1';
 		o.rmempty = true;
 
 		o = markAdvanced(s.taboption('adv_dns', form.Flag, 'adb_dnsflush', _('Flush DNS Cache'), _('Empty the DNS cache before adblock processing starts to reduce the memory consumption.')));

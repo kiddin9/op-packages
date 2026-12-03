@@ -51,7 +51,7 @@ adb_dnspid=""
 adb_locallist="allowlist blocklist"
 adb_basedir="/tmp"
 adb_finaldir=""
-adb_backupdir="/tmp/adblock-backup"
+adb_backupdir="/etc/adblock/backup"
 adb_reportdir="/tmp/adblock-report"
 adb_rundir="/var/run/adblock"
 adb_pidfile="${adb_rundir}/adblock.pid"
@@ -342,11 +342,13 @@ f_chkdom() {
 		domain = $1
 		gsub(/\r|^[[:space:]]+|[[:space:]]+$/, "", domain)
 		if (type == "google" && domain ~ /^\.+/) { sub(/^\.+/, "", domain); domain = "www." domain }
-		if (domain == "" || domain ~ /^(#|(localhost|loopback)(\.|$))/ || (type != "allow" && domain == chk)) next
+		if (domain == "" || substr(domain, 1, 1) == "#") next
 		len = length(domain)
 		if (len > 253) next
 		domain = tolower(domain)
-		if (domain !~ /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z]([a-z0-9-]*[a-z0-9])?$/) next
+		if (domain ~ /^(localhost|loopback|broadcasthost|ip6-localhost|ip6-loopback)(\.|$)/) next
+		if (type != "allow" && (domain == chk || domain ~ /(^|\.)(local|lan|home\.arpa|in-addr\.arpa|ip6\.arpa|invalid)$/)) next
+		if (domain !~ /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/) next
 		if (len > 63) {
 			n = split(domain, L, ".")
 			for (i = 1; i <= n; i++) if (length(L[i]) > 63) next
@@ -390,7 +392,8 @@ f_autochkdom() {
 		len = length(d)
 		if (len > 253) return
 		d = tolower(d)
-		if (d == chk || d ~ /^(localhost|loopback|broadcasthost|local|ip6-localhost|ip6-loopback)(\.|$)/) return
+		if (d == chk || d ~ /^(localhost|loopback|broadcasthost|ip6-localhost|ip6-loopback)(\.|$)/) return
+		if (d ~ /(^|\.)(local|lan|home\.arpa|in-addr\.arpa|ip6\.arpa|invalid)$/) return
 		if (d !~ /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/) return
 		if (len > 63) {
 			m = split(d, L, ".")
@@ -404,7 +407,14 @@ f_autochkdom() {
 		sub(/^[[:space:]]+/, "")
 		sub(/[[:space:]]+$/, "")
 		if ($0 == "" || $0 ~ /^(#|!|\[|@@|payload:|rules:)/) next
-		if ($0 ~ /##|#@#|#\?#|#\$#|#%#|\$\$/) next
+		if (!seen_body) {
+			seen_body = 1
+			if (tolower($0) ~ /^(<!doctype|<html|<head|<body|<script|<\?xml|\{)/) { bad_doc = 1; exit 1 }
+		}
+		if ($0 ~ /##|#@#|#\?#|#\$#|#%#|\$\$|[<>\{\}\(\);]/) next
+	}
+	END { if (bad_doc) exit 1 }
+	{
 
 		# 1. Dnsmasq: address=/d1/[d2/][#|0.0.0.0|127.0.0.1|::] or local=/d1/[d2/] or server=/d1/[d2/]
 		if ($0 ~ /^(address|local|server)=\//) {
@@ -576,7 +586,7 @@ f_dns() {
 		f_dnsdeny() {
 			"${adb_awkcmd}" '
 				{
-					if (len > 0 && len + length($0) + 1 > 1000) {
+					if (len > 0 && len + length($0) + 1 > 500) {
 						print line
 						len = 0
 					}
@@ -833,6 +843,104 @@ f_fetch() {
 	f_log "debug" "f_fetch  ::: update: ${update}, cmd: ${adb_fetchcmd:-"-"}, parm: ${adb_fetchparm:-"-"}, etag_parm: ${adb_etagparm:-"-"}, geo_parm: ${adb_geoparm:-"-"}"
 }
 
+# check if kernel has an active IPv4 or IPv6 default route (works across PPPoE, DHCP, side-router & IPv6)
+#
+f_has_defroute() {
+	if [ -r "/proc/net/route" ] &&
+		"${adb_awkcmd}" 'NR > 1 && $2 == "00000000" && int("0x" $4) % 2 == 1 { ok = 1; exit } END { exit !ok }' "/proc/net/route" 2>/dev/null; then
+		return 0
+	fi
+	if [ -r "/proc/net/ipv6_route" ] &&
+		"${adb_awkcmd}" '$1 == "00000000000000000000000000000000" && $2 == "00" && $10 != "lo" { ok = 1; exit } END { exit !ok }' "/proc/net/ipv6_route" 2>/dev/null; then
+		return 0
+	fi
+	return 1
+}
+
+# extract validated non-loopback answer IPs from nslookup output (ignoring Server/Address header lines)
+#
+f_nslookup_ips() {
+	local host="${1}"
+
+	[ -z "${host}" ] && return 1
+	"${adb_lookupcmd}" "${host}" 2>/dev/null | "${adb_awkcmd}" '
+		function valid_v4(ip,    n, a, i) {
+			if (ip !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return 0
+			if (ip ~ /^(0\.|127\.)/) return 0
+			n = split(ip, a, ".")
+			for (i = 1; i <= 4; i++) if (length(a[i]) > 3 || a[i] + 0 > 255) return 0
+			return 1
+		}
+		function valid_v6(ip) {
+			if (index(ip, ":") == 0 || ip ~ /[^0-9a-fA-F:]/ || ip ~ /^::1?$/) return 0
+			return 1
+		}
+		tolower($0) ~ /^name[ \t]*:/ { ans = 1; next }
+		ans && tolower($0) ~ /^address[ \t0-9]*:[ \t]*/ {
+			ip = $NF
+			sub(/%.*/, "", ip)
+			if (valid_v4(ip) || valid_v6(ip)) {
+				out = out ? out " " ip : ip
+			}
+		}
+		END {
+			if (out != "") { printf "%s", out; exit 0 }
+			exit 1
+		}
+	'
+}
+
+# lightweight boot-time upstream connectivity wait (max 60s, exits immediately once online)
+#
+f_netwait() {
+	local probe="${1}" step="0" max_steps="20"
+
+	while [ "${step}" -lt "${max_steps}" ]; do
+		if f_has_defroute; then
+			if { [ -n "${probe}" ] && f_nslookup_ips "${probe}" >/dev/null; } ||
+				f_nslookup_ips "www.baidu.com" >/dev/null ||
+				f_nslookup_ips "www.qq.com" >/dev/null; then
+				[ "${step}" -gt "0" ] && f_log "info" "upstream network ready after $((step * 3))s boot wait"
+				return 0
+			fi
+		fi
+		step="$((step + 1))"
+		sleep "${adb_netwait_sleep:-3}"
+	done
+	f_log "info" "upstream network not ready after $((max_steps * ${adb_netwait_sleep:-3}))s boot wait, proceeding with local/cached lists"
+	return 1
+}
+
+# unified download wrapper with retry fallback (adds retries for uclient-fetch and boot transients)
+#
+f_download() {
+	local out_file="${1}" url="${2}" rc="4" attempt="1" max_tries="1" delay="${adb_retry_sleep:-5}"
+
+	case "${adb_fetchcmd##*/}" in
+	"uclient-fetch")
+		max_tries="${adb_fetchretry:-5}"
+		;;
+	*)
+		[ "${adb_action}" = "boot" ] && max_tries="2" || max_tries="1"
+		;;
+	esac
+
+	while [ "${attempt}" -le "${max_tries}" ]; do
+		"${adb_rmcmd}" -f "${out_file}"
+		"${adb_fetchcmd}" ${adb_fetchparm} "${out_file}" "${url}" 2>>"${adb_errorlog}"
+		rc="${?}"
+		if [ "${rc}" = "0" ] && [ -s "${out_file}" ]; then
+			return 0
+		fi
+		if [ "${attempt}" -lt "${max_tries}" ]; then
+			sleep "${delay}"
+		fi
+		attempt="$((attempt + 1))"
+	done
+	"${adb_rmcmd}" -f "${out_file}"
+	return "${rc:-4}"
+}
+
 # create temporary files, directories and set dependent options
 #
 f_temp() {
@@ -858,8 +966,14 @@ f_rmtemp() {
 # remove dns related files
 #
 f_rmdns() {
+	if [ -n "${adb_dnsdir}" ] && [ -L "${adb_dnsdir}/${adb_dnsfile}" ]; then
+		"${adb_rmcmd}" -f "${adb_dnsdir}/${adb_dnsfile}"
+	fi
 	if [ -n "${adb_finaldir}" ]; then
-		printf '%b' "${adb_dnsheader}" >"${adb_finaldir}/${adb_dnsfile}"
+		[ -d "${adb_finaldir}" ] && printf '%b' "${adb_dnsheader}" >"${adb_finaldir}/${adb_dnsfile}"
+		if [ -n "${adb_dnsdir}" ] && [ "${adb_finaldir}" != "${adb_dnsdir}" ] && [ -d "${adb_dnsdir}" ]; then
+			printf '%b' "${adb_dnsheader}" >"${adb_dnsdir}/${adb_dnsfile}"
+		fi
 		f_dnsup
 	fi
 	f_rmtemp
@@ -1044,6 +1158,114 @@ echo \$!" 9>&- 2>/dev/null)"
 	done
 }
 
+# sanitize and pre-validate generated DNS blocklist file before applying to live DNS backend
+#
+f_dnsvalidate() {
+	local cand="${1}" clean="${1}.clean" dropped="0"
+
+	[ ! -f "${cand}" ] && return 1
+
+	if [ "${adb_dns}" = "dnsmasq" ]; then
+		dropped="$("${adb_awkcmd}" -v out="${clean}" '
+			function ok_dom(d,    len, m, i, L) {
+				len = length(d)
+				if (len < 3 || len > 253) return 0
+				if (d !~ /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/) return 0
+				if (len > 63) {
+					m = split(d, L, ".")
+					for (i = 1; i <= m; i++) if (length(L[i]) > 63) return 0
+				}
+				return 1
+			}
+			function ok_ip(ip,    n, a, i) {
+				if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
+					n = split(ip, a, ".")
+					for (i = 1; i <= 4; i++) if (length(a[i]) > 3 || a[i] + 0 > 255) return 0
+					return 1
+				}
+				if (index(ip, ":") > 0 && ip ~ /^[0-9a-fA-F:]+$/ && ip !~ /:::/) return 1
+				return 0
+			}
+			BEGIN { bad = 0 }
+			{
+				gsub(/\r/, "")
+				if ($0 == "" || substr($0, 1, 1) == "#") { print > out; next }
+				if (length($0) > 950 || $0 ~ /[^\040-\176]/) { bad++; next }
+				if ($0 == "address=/#/" || $0 == "local=/#/") { print > out; next }
+				if ($0 ~ /^local=\//) {
+					n = split($0, p, "/")
+					if (n >= 3 && (p[n] == "" || p[n] == "#")) {
+						valid = 1
+						for (i = 2; i < n; i++) {
+							if (!ok_dom(p[i])) { valid = 0; break }
+						}
+						if (valid) { print > out; next }
+					}
+					bad++; next
+				}
+				if ($0 ~ /^address=\//) {
+					n = split($0, p, "/")
+					if (n == 3 && ok_dom(p[2]) && ok_ip(p[3])) { print > out; next }
+					bad++; next
+				}
+				bad++
+			}
+			END { close(out); printf "%d", bad }
+		' "${cand}" 2>>"${adb_errorlog}")"
+		[ -f "${clean}" ] && "${adb_mvcmd}" -f "${clean}" "${cand}" || : >"${cand}"
+		if [ "${dropped:-0}" -gt "0" ]; then
+			f_log "info" "stripped ${dropped} malformed rule line(s) before loading into dnsmasq"
+		fi
+		if command -v dnsmasq >/dev/null 2>&1; then
+			if ! dnsmasq -C "${cand}" --test >/dev/null 2>>"${adb_errorlog}"; then
+				f_log "info" "candidate blocklist failed 'dnsmasq --test' syntax validation, rejecting broken ruleset"
+				return 1
+			fi
+		fi
+	elif [ "${adb_dns}" = "smartdns" ]; then
+		dropped="$("${adb_awkcmd}" -v out="${clean}" '
+			BEGIN { bad = 0 }
+			{
+				gsub(/\r/, "")
+				if ($0 == "" || substr($0, 1, 1) == "#" || $0 == "address #") { print > out; next }
+				if (length($0) > 512 || $0 ~ /[^\040-\176]/) { bad++; next }
+				if ($0 ~ /^address \/[a-z0-9.-]+\/[#-]$/) { print > out; next }
+				if ($0 ~ /^cname \/[a-z0-9.-]+\/[a-z0-9.-]+$/) { print > out; next }
+				bad++
+			}
+			END { close(out); printf "%d", bad }
+		' "${cand}" 2>>"${adb_errorlog}")"
+		[ -f "${clean}" ] && "${adb_mvcmd}" -f "${clean}" "${cand}" || : >"${cand}"
+		[ "${dropped:-0}" -gt "0" ] && f_log "info" "stripped ${dropped} malformed rule line(s) before loading into smartdns"
+	elif [ "${adb_dns}" = "unbound" ] && command -v unbound-checkconf >/dev/null 2>&1; then
+		if ! unbound-checkconf "${cand}" >/dev/null 2>>"${adb_errorlog}"; then
+			f_log "info" "candidate blocklist failed 'unbound-checkconf' validation, rejecting broken ruleset"
+			return 1
+		fi
+	fi
+	return 0
+}
+
+# emergency rollback to an empty safe blocklist so DNS service never stays down
+#
+f_dnsrollback() {
+	f_log "info" "DNS backend failed with active blocklist, rolling back to empty ruleset to preserve network connectivity"
+	if [ -n "${adb_dnsdir}" ] && [ -L "${adb_dnsdir}/${adb_dnsfile}" ]; then
+		"${adb_rmcmd}" -f "${adb_dnsdir}/${adb_dnsfile}"
+	fi
+	if [ -n "${adb_finaldir}" ] && [ -d "${adb_finaldir}" ]; then
+		printf '%b' "${adb_dnsheader}" >"${adb_finaldir}/${adb_dnsfile}"
+	fi
+	if [ -n "${adb_dnsdir}" ] && [ -d "${adb_dnsdir}" ]; then
+		printf '%b' "${adb_dnsheader}" >"${adb_dnsdir}/${adb_dnsfile}"
+	fi
+	if [ "${adb_dns}" != "raw" ] && [ -n "${adb_dns}" ]; then
+		"/etc/init.d/${adb_dns}" restart >/dev/null 2>&1
+		f_passwall_sync
+	fi
+	f_jsnup "error"
+}
+
 # restart dns backend
 #
 f_dnsup() {
@@ -1052,6 +1274,12 @@ f_dnsup() {
 	if [ "${adb_dns}" = "raw" ] || [ -z "${adb_dns}" ]; then
 		out_rc="0"
 	else
+		# guard against dangling symlink in dnsmasq conf-dir (e.g. unmounted shift target)
+		#
+		if [ -n "${adb_dnsdir}" ] && [ -L "${adb_dnsdir}/${adb_dnsfile}" ] && [ ! -e "${adb_dnsdir}/${adb_dnsfile}" ]; then
+			"${adb_rmcmd}" -f "${adb_dnsdir}/${adb_dnsfile}"
+			printf '%b' "${adb_dnsheader}" >"${adb_dnsdir}/${adb_dnsfile}"
+		fi
 
 		# load external dns bridge
 		#
@@ -1111,12 +1339,13 @@ f_dnsup() {
 	if [ "${restart_rc}" = "0" ]; then
 		f_passwall_sync
 		while [ "${cnt}" -le "${adb_dnstimeout}" ]; do
-			if "${adb_lookupcmd}" "${adb_lookupdomain}." >/dev/null 2>&1; then
+			if "${adb_lookupcmd}" "${adb_lookupdomain}." >/dev/null 2>&1 ||
+				{ [ "${adb_lookupdomain}" != "localhost" ] && "${adb_lookupcmd}" "localhost." 127.0.0.1 >/dev/null 2>&1; }; then
 				out_rc="0"
 				break
 			fi
 			cnt="$((cnt + 1))"
-			sleep 1
+			sleep "${adb_dnsup_sleep:-1}"
 		done
 		if [ "${out_rc}" = "0" ] && [ "${adb_dns}" = "unbound" ]; then
 			if [ -x "${adb_dnscachecmd}" ] && [ -d "${adb_tmpdir}" ] && [ -s "${adb_tmpdir}/adb_cache.dump" ]; then
@@ -1206,10 +1435,31 @@ f_nftadd() {
 
 	local ip_v4="" ip_v6=""
 	if [ -s "${adb_iplist}" ]; then
-		ip_v4="$("${adb_awkcmd}" '{sub(/#.*/,"");gsub(/
-|^[[:space:]]+|[[:space:]]+$/,"");if($0~/^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/){out=out?out", "$0:$0}}END{print out}' "${adb_iplist}" 2>/dev/null)"
-		ip_v6="$("${adb_awkcmd}" '{sub(/#.*/,"");gsub(/
-|^[[:space:]]+|[[:space:]]+$/,"");if(index($0,":")>0 && $0~/^[0-9a-fA-F:]+(\/[0-9]{1,3})?$/){out=out?out", "$0:$0}}END{print out}' "${adb_iplist}" 2>/dev/null)"
+		ip_v4="$("${adb_awkcmd}" '
+			{
+				sub(/#.*/, ""); gsub(/\r|^[[:space:]]+|[[:space:]]+$/, "")
+				if ($0 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/) {
+					n = split($0, p, "/")
+					if (n == 2 && (length(p[2]) > 2 || p[2] + 0 > 32)) next
+					split(p[1], o, ".")
+					if (length(o[1]) <= 3 && length(o[2]) <= 3 && length(o[3]) <= 3 && length(o[4]) <= 3 &&
+					    o[1]+0 <= 255 && o[2]+0 <= 255 && o[3]+0 <= 255 && o[4]+0 <= 255)
+						out = out ? out ", " $0 : $0
+				}
+			}
+			END { print out }
+		' "${adb_iplist}" 2>/dev/null)"
+		ip_v6="$("${adb_awkcmd}" '
+			{
+				sub(/#.*/, ""); gsub(/\r|^[[:space:]]+|[[:space:]]+$/, "")
+				if (index($0, ":") > 0 && $0 !~ /:::/ && $0 ~ /^[0-9a-fA-F:]+(\/[0-9]+)?$/) {
+					n = split($0, p, "/")
+					if (n == 2 && (length(p[2]) > 3 || p[2] + 0 > 128)) next
+					out = out ? out ", " $0 : $0
+				}
+			}
+			END { print out }
+		' "${adb_iplist}" 2>/dev/null)"
 	fi
 
 	# only proceed if at least one feature or IP blocklist is enabled
@@ -1367,10 +1617,10 @@ f_nftadd() {
 			[ -n "${ip_v6}" ] && printf '%s\n' "add rule inet adblock ip-output ip6 daddr @ip_block_v6 counter goto _reject"
 		fi
 	} >"${file}"
-	if "${adb_nftcmd}" -f "${file}" 2>>"${adb_errorlog}"; then
+	if "${adb_nftcmd}" -c -f "${file}" 2>>"${adb_errorlog}" && "${adb_nftcmd}" -f "${file}" 2>>"${adb_errorlog}"; then
 		f_log "info" "adblock-related nft rules loaded"
 	else
-		f_log "err" "failed to load adblock-related nft rules"
+		f_log "info" "failed to validate/load adblock-related nft rules, skipping firewall rules without interrupting DNS"
 	fi
 }
 
@@ -1494,7 +1744,7 @@ f_list() {
 				[ -z "$("${adb_findcmd}" "${adb_backupdir}/safesearch.${src_name}.gz" -mtime +30 2>>"${adb_errorlog}")" ]; then
 				"${adb_zcatcmd}" "${adb_backupdir}/safesearch.${src_name}.gz" >"${adb_tmpdir}/tmp.load.safesearch.${src_name}"
 			else
-				"${adb_fetchcmd}" ${adb_fetchparm} "${adb_tmpdir}/tmp.load.safesearch.${src_name}" "${safe_url}" 2>>"${adb_errorlog}"
+				f_download "${adb_tmpdir}/tmp.load.safesearch.${src_name}" "${safe_url}"
 				if [ -s "${adb_tmpdir}/tmp.load.safesearch.${src_name}" ]; then
 					"${adb_gzipcmd}" -cf "${adb_tmpdir}/tmp.load.safesearch.${src_name}" >"${adb_backupdir}/safesearch.${src_name}.gz"
 				elif [ -s "${adb_backupdir}/safesearch.${src_name}.gz" ]; then
@@ -1531,7 +1781,7 @@ f_list() {
 		esac
 		if [ -n "${safe_domains}" ] && [ -n "${safe_cname}" ]; then
 			if [ "${use_cname}" = "0" ]; then
-				safe_ips="$("${adb_lookupcmd}" "${safe_cname}" 2>>"${adb_errorlog}" | "${adb_awkcmd}" '/^Address[ 0-9]*: /{ORS=" ";print $NF}')"
+				safe_ips="$(f_nslookup_ips "${safe_cname}")"
 			fi
 			if [ -n "${safe_ips}" ] || [ "${use_cname}" = "1" ]; then
 				printf '%s\n' ${safe_domains} >"${adb_tmpdir}/tmp.raw.safesearch.${src_name}"
@@ -1596,14 +1846,6 @@ f_list() {
 		else
 			out_rc="4"
 		fi
-		case "${adb_action}" in
-		"boot" | "start" | "restart" | "resume") ;;
-		*)
-			if [ -n "${src_name}" ] && [ "${out_rc}" != "0" ]; then
-				printf '%s\n' "${src_name}" >"${src_tmprmfile}"
-			fi
-			;;
-		esac
 		;;
 	"remove")
 		"${adb_rmcmd}" "${adb_backupdir}/adb_list.${src_name}.gz" 2>>"${adb_errorlog}"
@@ -1640,6 +1882,7 @@ f_list() {
 	"final")
 		src_name=""
 		file_name="${adb_finaldir}/${adb_dnsfile}"
+		local cand_file="${adb_tmpdir}/${adb_dnsfile}.cand"
 		[ -s "${adb_tmpdir}/tmp.add.allowlist" ] &&
 			"${adb_sortcmd}" ${adb_srtopts} -u "${adb_tmpdir}/tmp.add.allowlist" -o "${adb_tmpdir}/tmp.add.allowlist"
 		{
@@ -1651,14 +1894,23 @@ f_list() {
 			else
 				"${adb_catcmd}" "${adb_tmpdir}/${adb_dnsfile}"
 			fi
-		} >"${file_name}"
+		} >"${cand_file}"
 		"${adb_rmcmd}" -f "${adb_tmpdir}/${adb_dnsfile}"
-		if [ "${adb_dnsshift}" = "1" ] && [ ! -L "${adb_dnsdir}/${adb_dnsfile}" ]; then
-			"${adb_lncmd}" -fs "${file_name}" "${adb_dnsdir}/${adb_dnsfile}"
-		elif [ "${adb_dnsshift}" = "0" ] && [ -s "${adb_backupdir}/${adb_dnsfile}" ]; then
-			"${adb_rmcmd}" -f "${adb_backupdir}/${adb_dnsfile}"
+		if f_dnsvalidate "${cand_file}"; then
+			"${adb_mvcmd}" -f "${cand_file}" "${file_name}"
+			if [ "${adb_dnsshift}" = "1" ]; then
+				[ ! -L "${adb_dnsdir}/${adb_dnsfile}" ] && "${adb_lncmd}" -fs "${file_name}" "${adb_dnsdir}/${adb_dnsfile}"
+			else
+				[ -L "${adb_dnsdir}/${adb_dnsfile}" ] && "${adb_rmcmd}" -f "${adb_dnsdir}/${adb_dnsfile}"
+				[ -s "${adb_backupdir}/${adb_dnsfile}" ] && "${adb_rmcmd}" -f "${adb_backupdir}/${adb_dnsfile}"
+			fi
+			out_rc="0"
+		else
+			"${adb_rmcmd}" -f "${cand_file}"
+			[ ! -f "${file_name}" ] && printf '%b' "${adb_dnsheader}" >"${file_name}"
+			adb_validate_failed="1"
+			out_rc="4"
 		fi
-		out_rc="0"
 		;;
 	esac
 	{ [ "${mode}" = "final" ] || [ "${adb_debug}" = "1" ]; } && f_count "${mode}" "${file_name}"
@@ -1679,6 +1931,7 @@ f_tld() {
 	#
 	if "${adb_awkcmd}" -v allow="${allow}" '
 		BEGIN { FS = "."; while ((getline line <allow) > 0) del[line] }
+		NF < 2 { next }
 		{
 			while (sp > 0 && index($0, stk[sp]) != 1) sp--
 			if (sp > 0 && index($0, stk[sp] ".") == 1) next
@@ -2120,6 +2373,8 @@ f_log() {
 f_main() {
 	local src_name src_domain src_url src_rc entry cnt
 	local src_tmpload src_tmprmfile src_tmpfile rm_file seen_domains feed_restore map_domain
+	local need_net="0" probe_host="" boot_expected="0" boot_missing="0" jail_cand=""
+	adb_validate_failed="0"
 
 	# allow- and blocklist preparation
 	#
@@ -2130,14 +2385,21 @@ f_main() {
 	# jail mode preparation
 	#
 	if [ "${adb_jail}" = "1" ] && [ -n "${adb_dnsstop}" ]; then
+		jail_cand="${adb_tmpdir}/${adb_dnsfile}.cand"
 		if [ -s "${adb_tmpdir}/${adb_dnsfile}" ]; then
-			"${adb_mvcmd}" -f "${adb_tmpdir}/${adb_dnsfile}" "${adb_finaldir}/${adb_dnsfile}"
+			"${adb_mvcmd}" -f "${adb_tmpdir}/${adb_dnsfile}" "${jail_cand}"
 		else
 			f_log "info" "jail mode active without allowlist, blocking all queries"
 			{
 				printf '%b' "${adb_dnsheader}"
 				printf '%b\n' "${adb_dnsstop}"
-			} >"${adb_finaldir}/${adb_dnsfile}"
+			} >"${jail_cand}"
+		fi
+		if f_dnsvalidate "${jail_cand}"; then
+			"${adb_mvcmd}" -f "${jail_cand}" "${adb_finaldir}/${adb_dnsfile}"
+		else
+			"${adb_rmcmd}" -f "${jail_cand}"
+			printf '%b' "${adb_dnsheader}" >"${adb_finaldir}/${adb_dnsfile}"
 		fi
 		chown "${adb_dnsuser}" "${adb_finaldir}/${adb_dnsfile}" 2>>"${adb_errorlog}"
 		if [ "${adb_dnsshift}" = "1" ] && [ ! -L "${adb_dnsdir}/${adb_dnsfile}" ]; then
@@ -2151,10 +2413,32 @@ f_main() {
 			fi
 			f_log "info" "restrictive jail mode enabled successfully (${adb_sysver})"
 		else
-			f_log "err" "dns backend restart in jail mode failed"
+			f_dnsrollback
 		fi
 		f_rmtemp
 		return
+	fi
+
+	# during boot, wait lightly for upstream network if any active remote feed / safesearch lacks cached backup
+	#
+	if [ "${adb_action}" = "boot" ]; then
+		for src_name in ${adb_feed}; do
+			src_url=""
+			config_get src_url "${src_name}" "url"
+			case "${src_url}" in
+			http://* | https://*)
+				if [ ! -s "${adb_backupdir}/adb_list.${src_name}.gz" ]; then
+					need_net="1"
+					[ -z "${probe_host}" ] && probe_host="$(f_urlhost "${src_url}")"
+				fi
+				;;
+			esac
+		done
+		if [ "${adb_safesearch}" = "1" ] && [ "${adb_dnssafesearch}" = "1" ] && [ ! -s "${adb_backupdir}/safesearch.google.gz" ]; then
+			need_net="1"
+			[ -z "${probe_host}" ] && probe_host="www.google.com"
+		fi
+		[ "${need_net}" = "1" ] && f_netwait "${probe_host}"
 	fi
 
 	# safe search preparation
@@ -2234,6 +2518,7 @@ f_main() {
 			esac
 		fi
 
+		boot_expected="1"
 		(
 			if [ "${feed_restore}" = "1" ]; then
 				if f_list restore && [ -s "${src_tmpfile}" ]; then
@@ -2247,7 +2532,7 @@ f_main() {
 					fi
 				fi
 			fi
-			"${adb_fetchcmd}" ${adb_fetchparm} "${src_tmpload}" "${src_url}" 2>>"${adb_errorlog}"
+			f_download "${src_tmpload}" "${src_url}"
 			src_rc="${?}"
 			f_list prepare
 		) &
@@ -2255,6 +2540,23 @@ f_main() {
 		cnt="$((cnt + 1))"
 	done
 	wait
+
+	# check if any active remote feed failed during boot (e.g. slow optical modem cold-boot)
+	#
+	if [ "${adb_action}" = "boot" ] && [ "${boot_expected}" = "1" ]; then
+		for src_name in ${adb_feed}; do
+			src_url=""
+			config_get src_url "${src_name}" "url"
+			case "${src_url}" in
+			http://* | https://*)
+				if [ ! -s "${adb_tmpfile}.${src_name}" ] && [ ! -s "${adb_backupdir}/adb_list.${src_name}.gz" ]; then
+					boot_missing="1"
+					break
+				fi
+				;;
+			esac
+		done
+	fi
 
 	# prune feeds that failed restore inside the background subshells
 	#
@@ -2280,12 +2582,24 @@ f_main() {
 	fi
 	chown "${adb_dnsuser}" "${adb_finaldir}/${adb_dnsfile}" 2>>"${adb_errorlog}"
 	if f_dnsup; then
-		f_log "info" "blocklist with overall ${adb_cnt} blocked domains loaded successfully (${adb_sysver})"
-		[ "${adb_action}" != "resume" ] && f_jsnup "enabled"
+		if [ "${adb_validate_failed}" = "1" ]; then
+			f_jsnup "error"
+		else
+			f_log "info" "blocklist with overall ${adb_cnt} blocked domains loaded successfully (${adb_sysver})"
+			[ "${adb_action}" != "resume" ] && f_jsnup "enabled"
+		fi
 	else
-		f_log "err" "dns backend restart with adblock blocklist failed"
+		f_dnsrollback
 	fi
 	f_rmtemp
+
+	# schedule a single delayed background reload if boot feeds were unreachable (e.g. optical modem PON sync)
+	#
+	if [ "${adb_action}" = "boot" ] && [ "${boot_missing}" = "1" ] && [ ! -f "${adb_rundir}/adblock.boot_retry" ]; then
+		: >"${adb_rundir}/adblock.boot_retry"
+		f_log "info" "some remote feeds were unreachable during boot, scheduling one delayed retry in 60s"
+		( sleep "${adb_boot_retry_delay:-60}"; /etc/init.d/adblock reload >/dev/null 2>&1 ) &
+	fi
 }
 
 # geoip lookup for the map, only a valid json object with a successful lookup is passed through
