@@ -1,36 +1,23 @@
 {
-    "luci-app-lucky": {
-        "description": "Grant access to luci-app-lucky RPC methods",
-        "read": {
-            "ubus": {
-                "luci.lucky": [
-                    "get_status",
-                    "get_arch",
-                    "get_system_info",
-                    "get_settings",
-                    "get_process_stats",
-                    "get_update_status",
-                    "get_luci_update_status",
-                    "get_auto_update_log",
-                    "get_upstream_version",
-                    "list_backups"
-                ]
-            }
-        },
-        "write": {
-            "ubus": {
-                "luci.lucky": [
-                    "save_settings",
-                    "toggle_service",
-                    "reset_user",
-                    "run_update",
-                    "clean_update",
-                    "do_update",
-                    "do_update_luci",
-                    "check_luci",
-                    "restore_backup"
-                ]
-            }
-        }
-    }
+	"luci-app-lucky": {
+		"description": "Grant UCI and UBUS access for luci-app-lucky",
+		"read": {
+			"ubus": {
+				"luci.lucky": [ "get_info", "get_status", "get_log" ]
+			},
+			"uci": [ "lucky" ],
+			"file": {
+				"/etc/init.d/lucky": [ "exec" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.lucky": [ "set_config", "service" ]
+			},
+			"uci": [ "lucky" ],
+			"file": {
+				"/tmp/lucky_info_cache": [ "write" ]
+			}
+		}
+	}
 }
