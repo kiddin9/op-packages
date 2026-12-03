@@ -563,6 +563,18 @@ msgstr "Últimos 500 mensajes del registro del sistema"
 msgid "No recognized traffic records in this sample."
 msgstr "No se reconocieron registros de tráfico en esta muestra."
 
+msgid "Use generated routes"
+msgstr "Usar rutas generadas"
+
+msgid "Use generated routes?"
+msgstr "¿Usar rutas generadas?"
+
+msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "Se sustituirá el archivo activo de HAProxy por las rutas UCI guardadas y se reiniciará HAProxy. Primero se creará un punto de recuperación."
+
+msgid "Replace configuration"
+msgstr "Reemplazar configuración"
+
 msgid "Frontend"
 msgstr "Frontend"
 

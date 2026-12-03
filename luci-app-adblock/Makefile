@@ -1,13 +1,12 @@
-# Copyright 2017-2026 Dirk Brenken (dev@brenken.org)
+# Copyright (c) 2015-2026 Dirk Brenken (dev@brenken.org)
 # This is free software, licensed under the Apache License, Version 2.0
 
 include $(TOPDIR)/rules.mk
 
-LUCI_TITLE:=LuCI support for Adblock
-LUCI_DEPENDS:=+luci-base +luci-lib-uqr +adblock
 
-PKG_LICENSE:=Apache-2.0
-PKG_MAINTAINER:=Dirk Brenken <dev@brenken.org>
+LUCI_TITLE:=LuCI support for adblock
+LUCI_DEPENDS:=+luci-base +adblock +ucode-mod-math
+LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk
 

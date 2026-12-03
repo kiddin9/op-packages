@@ -1,13 +1,12 @@
 # dns based ad/abuse domain blocking
 # Copyright (c) 2015-2026 Dirk Brenken (dev@brenken.org)
 # This is free software, licensed under the GNU General Public License v3.
-#
 
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=adblock
 PKG_VERSION:=4.5.10
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_MAINTAINER:=Dirk Brenken <dev@brenken.org>
 
@@ -17,15 +16,12 @@ define Package/adblock
 	SECTION:=net
 	CATEGORY:=Network
 	TITLE:=adblock blocks ad/abuse domains by using DNS
-	DEPENDS:=+jshn +jsonfilter +firewall4 +coreutils +coreutils-sort +gawk +ca-bundle +rpcd +rpcd-mod-rpcsys
+	DEPENDS:=+jshn +jsonfilter +firewall4 +coreutils +coreutils-sort +gawk +ca-bundle +rpcd +rpcd-mod-rpcsys +(aarch64||x86_64):tcpdump-mini
 	PKGARCH:=all
 endef
 
 define Package/adblock/description
-adblock blocks ad/abuse domains via dnsmasq, unbound, named, smartdns or kresd.
-adblock consumes a minimum of memory, is very fast and supports custom domain blocklist feeds plus local block-, allow- and IP-list overrides.
-Please see https://github.com/openwrt/packages/blob/master/net/adblock/README.md for further information.
-
+Streamlined DNS & nftables ad/abuse blocking for OpenWrt with automatic rule format recognition, local allow/block/IP lists, DNS reporting and PassWall live sync.
 endef
 
 define Package/adblock/conffiles
@@ -65,16 +61,6 @@ define Package/adblock/install
 
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
 	$(INSTALL_BIN) ./files/95-adblock-housekeeping $(1)/etc/uci-defaults
-endef
-
-define Package/adblock/postinst
-#!/bin/sh
-if [ -z "$${IPKG_INSTROOT}" ]; then
-	[ -x /etc/uci-defaults/95-adblock-housekeeping ] && /etc/uci-defaults/95-adblock-housekeeping && rm -f /etc/uci-defaults/95-adblock-housekeeping
-	/etc/init.d/adblock enable >/dev/null 2>&1
-	/etc/init.d/adblock boot >/dev/null 2>&1
-fi
-exit 0
 endef
 
 $(eval $(call BuildPackage,adblock))

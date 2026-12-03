@@ -35,6 +35,9 @@ msgstr ""
 msgid "Active Feeds"
 msgstr ""
 
+msgid "Active entries: %d"
+msgstr ""
+
 msgid "AdGuard (default)"
 msgstr ""
 
@@ -102,6 +105,15 @@ msgid "Allowlist..."
 msgstr ""
 
 msgid "Allows temporary access to an unfiltered external DNS resolver, bypassing local adblock."
+msgstr ""
+
+msgid "Always allow these domains (one domain per line, '#' comments supported; pasted URLs or AdGuard rules are normalized automatically)."
+msgstr ""
+
+msgid "Always block these IP addresses or CIDR subnets via nftables when adblock is enabled (supports IPv4 & IPv6, one entry per line, '#' comments supported)."
+msgstr ""
+
+msgid "Always block these domains and their subdomains (one domain per line, '#' comments supported; pasted URLs or AdGuard rules are normalized automatically)."
 msgstr ""
 
 msgid "Answer"
@@ -191,6 +203,9 @@ msgstr ""
 msgid "DNS Backend"
 msgstr ""
 
+msgid "DNS Bridge"
+msgstr ""
+
 msgid "DNS Directory"
 msgstr ""
 
@@ -203,7 +218,7 @@ msgstr ""
 msgid "DNS Report"
 msgstr ""
 
-msgid "DNS Report capture is currently disabled. Enable 'DNS Report' in Overview > Advanced Settings and save to collect live DNS statistics."
+msgid "DNS Report is currently disabled. Enable DNS Report in Overview > General Settings and click Save & Apply to view statistics."
 msgstr ""
 
 msgid "DNS Restart Timeout"
@@ -216,6 +231,9 @@ msgid "DNSPod IPv6"
 msgstr ""
 
 msgid "Date"
+msgstr ""
+
+msgid "Debug Logging"
 msgstr ""
 
 msgid "Devices with listed MAC addresses will always use the configured filtered DNS server."
@@ -374,6 +392,12 @@ msgstr ""
 msgid "Filter criteria like date, domain or client (optional)"
 msgstr ""
 
+msgid "Filter logs..."
+msgstr ""
+
+msgid "Filtered DNS"
+msgstr ""
+
 msgid "Firewall LAN Devices/VLANs that should be forced locally."
 msgstr ""
 
@@ -395,7 +419,7 @@ msgstr ""
 msgid "Forced Ports"
 msgstr ""
 
-msgid "Gather DNS related network traffic via tcpdump and provide a DNS Report on demand. This needs the additional 'tcpdump' or 'tcpdump-mini' package installation and a full adblock service restart to take effect."
+msgid "Gather DNS query statistics via tcpdump and display the DNS Report tab."
 msgstr ""
 
 msgid "General Settings"
@@ -438,6 +462,9 @@ msgid "Invalid IP or CIDR on line %d: %s"
 msgstr ""
 
 msgid "Invalid characters in the tcpdump filter expression!"
+msgstr ""
+
+msgid "Invalid domain on line %d: %s"
 msgstr ""
 
 msgid "Invalid input, please submit a single valid (sub-)domain."
@@ -533,10 +560,16 @@ msgstr ""
 msgid "Normal Priority"
 msgstr ""
 
+msgid "Note: tcpdump or tcpdump-mini is not installed yet."
+msgstr ""
+
 msgid "Number of download attempts in case of an error (not supported by uclient-fetch)."
 msgstr ""
 
 msgid "Only domains on the allowlist are permitted, all other DNS requests are rejected."
+msgstr ""
+
+msgid "Open Overview"
 msgstr ""
 
 msgid "Optional tcpdump filter expression, logically ANDed to the internal port filter."
@@ -549,6 +582,9 @@ msgid "Overview"
 msgstr ""
 
 msgid "Overwrite the default target directory for the generated blocklist."
+msgstr ""
+
+msgid "Package tcpdump-mini or tcpdump is not installed. Please install tcpdump-mini and restart adblock to collect DNS statistics."
 msgstr ""
 
 msgid "Paused"
@@ -597,6 +633,9 @@ msgid "Refresh OK!"
 msgstr ""
 
 msgid "Refresh..."
+msgstr ""
+
+msgid "Remote DNS"
 msgstr ""
 
 msgid "Remote DNS Timeout"
@@ -656,10 +695,16 @@ msgstr ""
 msgid "Running"
 msgstr ""
 
+msgid "SafeSearch"
+msgstr ""
+
 msgid "Save"
 msgstr ""
 
 msgid "Save & Apply"
+msgstr ""
+
+msgid "Scheduled Update"
 msgstr ""
 
 msgid "Search"
@@ -689,10 +734,13 @@ msgstr ""
 msgid "Shift the final DNS blocklist to the backup directory and only set a soft link to this file in memory. As long as your backup directory resides on an external drive, enable this option to save memory."
 msgstr ""
 
+msgid "Short-Video Block"
+msgstr ""
+
 msgid "Show Advanced Settings"
 msgstr ""
 
-msgid "Show advanced options such as DNS backend, startup trigger, download parameters, firewall policies and DNS report."
+msgid "Show advanced options such as DNS backend, startup trigger, download parameters, firewall policies and report tuning."
 msgstr ""
 
 msgid "Startup Trigger Interface"
@@ -746,12 +794,6 @@ msgstr ""
 msgid "The top level domain compression removes thousands of needless host entries from the final DNS blocklist."
 msgstr ""
 
-msgid "This is the local adblock allowlist to always-allow certain domains.<br /> <em><b>Please note:</b></em> add only one domain per line. Comments introduced with '#' are allowed - ip addresses, wildcards and regex are not."
-msgstr ""
-
-msgid "This is the local adblock blocklist to always-block certain domains.<br /> <em><b>Please note:</b></em> add only one domain per line. Comments introduced with '#' are allowed - ip addresses, wildcards and regex are not."
-msgstr ""
-
 msgid "Time"
 msgstr ""
 
@@ -791,6 +833,9 @@ msgstr ""
 msgid "Unable to save modifications: %s"
 msgstr ""
 
+msgid "Unfiltered DNS"
+msgstr ""
+
 msgid "Update time (every day)"
 msgstr ""
 
@@ -798,9 +843,6 @@ msgid "Verbose Debug Logging"
 msgstr ""
 
 msgid "Version"
-msgstr ""
-
-msgid "Will Always block these IP addresses or CIDR subnets via nftables when adblock is enabled (supports IPv4 & IPv6, one entry per line, '#' for comments)."
 msgstr ""
 
 msgid "bind"
@@ -828,10 +870,4 @@ msgid "smartdns"
 msgstr ""
 
 msgid "unbound"
-msgstr ""
-
-msgid "This page belongs to the advanced mode. Enable Advanced Settings in Overview to use it."
-msgstr ""
-
-msgid "Open Overview"
 msgstr ""

@@ -563,6 +563,18 @@ msgstr "直近のシステムログ 500 件"
 msgid "No recognized traffic records in this sample."
 msgstr "この範囲に認識できるトラフィック記録はありません。"
 
+msgid "Use generated routes"
+msgstr "生成済みルートを使用"
+
+msgid "Use generated routes?"
+msgstr "生成済みルートを使用しますか？"
+
+msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "復元ポイントを作成してから、現在の HAProxy 設定を保存済みの UCI ルートで置き換え、HAProxy を再起動します。"
+
+msgid "Replace configuration"
+msgstr "設定を置き換える"
+
 msgid "Frontend"
 msgstr "フロントエンド"
 

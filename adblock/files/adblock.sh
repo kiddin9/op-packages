@@ -39,7 +39,7 @@ adb_dnsshift="0"
 adb_dnsflush="0"
 adb_dnstimeout="30"
 adb_safesearch="0"
-adb_report="0"
+adb_report=""
 adb_trigger=""
 adb_triggerdelay="5"
 adb_mail="0"
@@ -129,6 +129,15 @@ f_load() {
 	# load adblock config and set debug log file
 	#
 	f_conf
+	if [ -z "${adb_report}" ]; then
+		if [ -x "${adb_dumpcmd}" ]; then
+			adb_report="1"
+			uci_set adblock global adb_report "1"
+			f_uci "adblock"
+		else
+			adb_report="0"
+		fi
+	fi
 	if [ "${adb_debug}" = "1" ] && [ -d "${adb_basedir}" ]; then
 		adb_errorlog="${adb_basedir}/adb_error.log"
 	else
@@ -323,61 +332,27 @@ f_conf() {
 	config_load adblock
 }
 
-# domain validation
+# domain validation (single-column local / allow / google lists)
 #
 f_chkdom() {
-	local type prefix column separator
+	local type="${1}"
 
-	case "${1}" in
-	"feed" | "local" | "allow")
-		type="${1}"
-		case "${2}" in
-		[0-9])
-			prefix=""
-			column="${2}"
-			separator="${3:-[[:space:]]+}"
-			;;
-		*)
-			prefix="${2}"
-			column="${3}"
-			separator="${4:-[[:space:]]+}"
-			;;
-		esac
-		;;
-	"google")
-		type="${1}"
-		prefix=""
-		column="${2}"
-		separator="${3:-[[:space:]]+}"
-		;;
-	esac
-
-	"${adb_awkcmd}" -v type="${type}" -v pre="${prefix}" -v col="${column}" -v chk="${adb_lookupdomain}" -F "${separator}" '
+	"${adb_awkcmd}" -v type="${type}" -v chk="${adb_lookupdomain}" '
 	{
-		# check optional search prefix
-		if (pre != "" && index($0, pre) != 1) next
-		domain = $col
-		# remove carriage returns and trim the input
+		domain = $1
 		gsub(/\r|^[[:space:]]+|[[:space:]]+$/, "", domain)
-		# add www. for google safe search
 		if (type == "google" && domain ~ /^\.+/) { sub(/^\.+/, "", domain); domain = "www." domain }
-		# skip empty lines, comments, localhost/loopback (incl. subdomains) and the lookup domain (except in the allowlist)
 		if (domain == "" || domain ~ /^(#|(localhost|loopback)(\.|$))/ || (type != "allow" && domain == chk)) next
-		# check total length (253 characters)
 		len = length(domain)
 		if (len > 253) next
 		domain = tolower(domain)
-		# ASCII + hyphen, no empty label, no leading/trailing hyphen, no trailing dot, TLD starts with a letter
 		if (domain !~ /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z]([a-z0-9-]*[a-z0-9])?$/) next
-		# label length 1–63, can only be exceeded by domains longer than 63 characters
 		if (len > 63) {
 			n = split(domain, L, ".")
 			for (i = 1; i <= n; i++) if (length(L[i]) > 63) next
 		}
 		print domain
 	}'
-
-	f_log "debug" "f_chkdom ::: name: ${src_name}, type: ${type}, prefix: ${prefix:-"-"}, column: ${column:-"-"}, separator: ${separator:-"-"}"
 }
 
 # synchronize automatic rule update cron entry
@@ -994,7 +969,45 @@ f_extconf() {
 # synchronize and hot-reload PassWall / PassWall2 dedicated DNS instances
 #
 f_passwall_sync() {
-	local pw_dir pw_conf pw_acl pw_d pw_pidfile pw_sf pw_pid pw_cmd new_pid new_stime i
+	local pw_dir pw_conf pw_acl pw_d
+
+	_pw_reload_proc() {
+		local dir="${1}" conf="${2}" pidfile="${3}" fallback_dnsmasq="${4}"
+		local sf="" pid="" cmd="" new_pid="" new_stime="" i
+
+		if [ -d "${dir}/script_func" ]; then
+			for i in "${dir}"/script_func/*; do
+				[ -f "${i}" ] && "${adb_grepcmd}" -qF "${conf}" "${i}" 2>/dev/null && { sf="${i}"; break; }
+			done
+		fi
+		[ -s "${pidfile}" ] && read -r pid <"${pidfile}" 2>/dev/null
+		[ -z "${pid}" ] && [ -n "${sf}" ] && read -r pid <"${sf}" 2>/dev/null
+
+		if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+			kill "${pid}" 2>/dev/null
+			i=0
+			while [ "${i}" -lt 15 ] && kill -0 "${pid}" 2>/dev/null && ! "${adb_grepcmd}" -q "^State:.*Z" "/proc/${pid}/status" 2>/dev/null; do
+				sleep 0.1 2>/dev/null || sleep 1
+				i="$((i + 1))"
+			done
+			kill -0 "${pid}" 2>/dev/null && kill -9 "${pid}" 2>/dev/null
+		fi
+
+		if [ -n "${sf}" ]; then
+			cmd="$("${adb_sedcmd}" '1,2d' "${sf}" 2>/dev/null)"
+			if [ -n "${cmd}" ]; then
+				new_pid="$(sh -c "${cmd} </dev/null >/dev/null 2>&1 &
+echo \$!" 9>&- 2>/dev/null)"
+				if [ -n "${new_pid}" ]; then
+					sleep 0.05 2>/dev/null || true
+					new_stime="$("${adb_sedcmd}" 's/.*) //' "/proc/${new_pid}/stat" 2>/dev/null | "${adb_awkcmd}" '{print $20}')"
+					printf '%s\n%s\n%s\n' "${new_pid}" "${new_stime}" "${cmd}" >"${sf}"
+				fi
+			fi
+		elif [ "${fallback_dnsmasq}" = "1" ] && [ -n "${pid}" ]; then
+			dnsmasq -k -C "${conf}" -x "${pidfile}" >/dev/null 2>&1 &
+		fi
+	}
 
 	for pw_dir in /tmp/etc/passwall /tmp/etc/passwall2; do
 		[ -d "${pw_dir}/acl" ] || continue
@@ -1004,7 +1017,6 @@ f_passwall_sync() {
 				[ -f "${pw_conf}" ] || continue
 				pw_acl="${pw_conf%/dnsmasq.conf}"
 				pw_d="${pw_acl}/dnsmasq.d"
-				pw_pidfile="${pw_acl}/dnsmasq.pid"
 				mkdir -p "${pw_d}"
 				if ! "${adb_grepcmd}" -q "^conf-dir=${pw_d}$" "${pw_conf}" 2>/dev/null; then
 					printf 'conf-dir=%s\n' "${pw_d}" >>"${pw_conf}"
@@ -1014,99 +1026,18 @@ f_passwall_sync() {
 				else
 					"${adb_rmcmd}" -f "${pw_d}/${adb_dnsfile}"
 				fi
-
-				pw_sf=""
-				if [ -d "${pw_dir}/script_func" ]; then
-					for i in "${pw_dir}"/script_func/*; do
-						[ -f "${i}" ] || continue
-						if "${adb_grepcmd}" -qF "${pw_conf}" "${i}" 2>/dev/null; then
-							pw_sf="${i}"
-							break
-						fi
-					done
-				fi
-
-				pw_pid=""
-				[ -s "${pw_pidfile}" ] && read -r pw_pid <"${pw_pidfile}" 2>/dev/null
-				[ -z "${pw_pid}" ] && [ -n "${pw_sf}" ] && read -r pw_pid <"${pw_sf}" 2>/dev/null
-				if [ -n "${pw_pid}" ] && kill -0 "${pw_pid}" 2>/dev/null; then
-					kill "${pw_pid}" 2>/dev/null
-					i=0
-					while [ "${i}" -lt 15 ] && kill -0 "${pw_pid}" 2>/dev/null && ! "${adb_grepcmd}" -q "^State:.*Z" "/proc/${pw_pid}/status" 2>/dev/null; do
-						sleep 0.1 2>/dev/null || sleep 1
-						i="$((i + 1))"
-					done
-					kill -0 "${pw_pid}" 2>/dev/null && kill -9 "${pw_pid}" 2>/dev/null
-				fi
-
-				if [ -n "${pw_sf}" ]; then
-					pw_cmd="$("${adb_sedcmd}" '1,2d' "${pw_sf}" 2>/dev/null)"
-					if [ -n "${pw_cmd}" ]; then
-						new_pid="$(sh -c "${pw_cmd} </dev/null >/dev/null 2>&1 &
-echo \$!" 9>&- 2>/dev/null)"
-						if [ -n "${new_pid}" ]; then
-							sleep 0.05 2>/dev/null || true
-							new_stime="$("${adb_sedcmd}" 's/.*) //' "/proc/${new_pid}/stat" 2>/dev/null | "${adb_awkcmd}" '{print $20}')"
-							{
-								printf '%s\n' "${new_pid}" "${new_stime}"
-								printf '%s\n' "${pw_cmd}"
-							} >"${pw_sf}"
-						fi
-					fi
-				elif [ -n "${pw_pid}" ]; then
-					dnsmasq -k -C "${pw_conf}" -x "${pw_pidfile}" >/dev/null 2>&1 &
-				fi
+				_pw_reload_proc "${pw_dir}" "${pw_conf}" "${pw_acl}/dnsmasq.pid" "1"
 				f_log "debug" "f_passwall_sync ::: synced dnsmasq instance '${pw_conf}'"
 			done
 		elif [ "${adb_dns}" = "smartdns" ]; then
 			for pw_conf in "${pw_dir}"/acl/*/smartdns.conf; do
 				[ -f "${pw_conf}" ] || continue
 				pw_acl="${pw_conf%/smartdns.conf}"
-				pw_pidfile="${pw_acl}/smartdns.pid"
 				"${adb_sedcmd}" -i "\|conf-file \"${adb_finaldir}/${adb_dnsfile}\"|d" "${pw_conf}" 2>/dev/null
 				if [ -s "${adb_finaldir}/${adb_dnsfile}" ]; then
 					printf 'conf-file "%s"\n' "${adb_finaldir}/${adb_dnsfile}" >>"${pw_conf}"
 				fi
-
-				pw_sf=""
-				if [ -d "${pw_dir}/script_func" ]; then
-					for i in "${pw_dir}"/script_func/*; do
-						[ -f "${i}" ] || continue
-						if "${adb_grepcmd}" -qF "${pw_conf}" "${i}" 2>/dev/null; then
-							pw_sf="${i}"
-							break
-						fi
-					done
-				fi
-
-				pw_pid=""
-				[ -s "${pw_pidfile}" ] && read -r pw_pid <"${pw_pidfile}" 2>/dev/null
-				[ -z "${pw_pid}" ] && [ -n "${pw_sf}" ] && read -r pw_pid <"${pw_sf}" 2>/dev/null
-				if [ -n "${pw_pid}" ] && kill -0 "${pw_pid}" 2>/dev/null; then
-					kill "${pw_pid}" 2>/dev/null
-					i=0
-					while [ "${i}" -lt 15 ] && kill -0 "${pw_pid}" 2>/dev/null && ! "${adb_grepcmd}" -q "^State:.*Z" "/proc/${pw_pid}/status" 2>/dev/null; do
-						sleep 0.1 2>/dev/null || sleep 1
-						i="$((i + 1))"
-					done
-					kill -0 "${pw_pid}" 2>/dev/null && kill -9 "${pw_pid}" 2>/dev/null
-				fi
-
-				if [ -n "${pw_sf}" ]; then
-					pw_cmd="$("${adb_sedcmd}" '1,2d' "${pw_sf}" 2>/dev/null)"
-					if [ -n "${pw_cmd}" ]; then
-						new_pid="$(sh -c "${pw_cmd} </dev/null >/dev/null 2>&1 &
-echo \$!" 9>&- 2>/dev/null)"
-						if [ -n "${new_pid}" ]; then
-							sleep 0.05 2>/dev/null || true
-							new_stime="$("${adb_sedcmd}" 's/.*) //' "/proc/${new_pid}/stat" 2>/dev/null | "${adb_awkcmd}" '{print $20}')"
-							{
-								printf '%s\n' "${new_pid}" "${new_stime}"
-								printf '%s\n' "${pw_cmd}"
-							} >"${pw_sf}"
-						fi
-					fi
-				fi
+				_pw_reload_proc "${pw_dir}" "${pw_conf}" "${pw_acl}/smartdns.pid" "0"
 				f_log "debug" "f_passwall_sync ::: synced smartdns instance '${pw_conf}'"
 			done
 		fi
@@ -1211,95 +1142,60 @@ f_dnsup() {
 	return "${out_rc}"
 }
 
-# handle etag http header
+# handle etag http header (keyed by feed + url so URL edits invalidate stale cache)
 #
 f_etag() {
-	local http_head http_code etag_id etag_cnt etag_match out_rc="4" feed="${1}" feed_url="${2}" feed_suffix="${3}" feed_cnt="${4:-"1"}" feed_rm="${5:-"0"}"
+	local http_head http_code etag_id out_rc="4" feed="${1}" feed_url="${2}" mode="${3:-check}"
 
 	if [ -n "${adb_etagparm}" ]; then
-
-		# ensure etag file exists
-		#
 		[ ! -f "${adb_backupdir}/adblock.etag" ] && : >"${adb_backupdir}/adblock.etag"
 
-		if [ "${feed_rm}" = "0" ]; then
-
-			# fetch http headers and extract http code and etag/last-modified header
-			#
-			http_head="$("${adb_fetchcmd}" ${adb_etagparm} "${feed_url}${feed_suffix}" 2>&1)"
+		if [ "${mode}" = "check" ]; then
+			http_head="$("${adb_fetchcmd}" ${adb_etagparm} "${feed_url}" 2>&1)"
 			http_code="$(printf '%s' "${http_head}" | "${adb_awkcmd}" 'tolower($0)~/^[[:space:]]*http\/[0123\.]+ /{code=$2} END{printf "%s",code}')"
 			etag_id="$(printf '%s' "${http_head}" | "${adb_awkcmd}" 'tolower($0)~/^[[:space:]]*etag: /{gsub(/[\r"]/,"");id=$2} END{printf "%s",id}')"
-
-			# if etag header is not present, try to use last-modified header as fallback for change detection
-			#
 			if [ -z "${etag_id}" ]; then
 				etag_id="$(printf '%s' "${http_head}" | "${adb_awkcmd}" 'tolower($0)~/^[[:space:]]*last-modified: /{gsub(/[Ll]ast-[Mm]odified:|[[:space:]]|,|:/,"");lm=$1} END{printf "%s",lm}')"
 			fi
-
-			# if last-modified is also missing, fall back to a positive content-length as change indicator
-			#
 			if [ -z "${etag_id}" ]; then
 				etag_id="$(printf '%s' "${http_head}" | "${adb_awkcmd}" 'tolower($0)~/^[[:space:]]*content-length: /{gsub(/\r/,"");cl=$2} END{if(cl+0>0)printf "%s",cl}')"
 			fi
 		fi
 
-		# acquire exclusive lock on etag file to serialize concurrent read-modify-write from parallel feeds
-		#
 		exec 9>"${adb_etaglock}"
 		"${adb_flockcmd}" -x 9
 
-		if [ "${feed_rm}" = "0" ]; then
-
-			# compare http code and etag id with stored values, update etag file and return code accordingly
-			#
-			etag_cnt="$("${adb_awkcmd}" -v f="${feed}" -v s="${feed_suffix}" -v e="${etag_id}" '
-			BEGIN { matched = 0; cnt = 0; p = f " " s "\t" }
-			$1 == f { cnt++ }
-			index($0, p) == 1 {
-				rest = substr($0, length(p) + 1)
-				if (rest == e) { matched = 1 }
-			}
-			END { print cnt; exit !matched }' "${adb_backupdir}/adblock.etag")"
-			etag_match="${?}"
-		fi
-
-		# compare http code, etag count and etag id; update etag file and return code accordingly
-		#
-		if [ "${feed_rm}" = "sweep" ]; then
-
-			# drop entries for feeds no longer in the active feed list (${feed})
-			#
+		case "${mode}" in
+		"sweep")
 			"${adb_awkcmd}" -v feeds=" ${feed} " 'index(feeds, " " $1 " ")' \
 				"${adb_backupdir}/adblock.etag" >"${adb_backupdir}/adblock.etag.new" 2>>"${adb_errorlog}" &&
 				"${adb_mvcmd}" -f "${adb_backupdir}/adblock.etag.new" "${adb_backupdir}/adblock.etag"
 			out_rc="${?}"
-		elif [ "${feed_rm}" = "0" ] && [ "${http_code}" = "200" ] && [ "${etag_cnt}" = "${feed_cnt}" ] && [ -n "${etag_id}" ] && [ "${etag_match}" = "0" ]; then
-			out_rc="0"
-		elif [ -n "${etag_id}" ] || [ "${feed_rm}" = "1" ]; then
-
-			# if feed count is less than etag count, it means the feed source has been removed or disabled, so remove all entries for this feed,
-			# otherwise only remove the entry with the matching feed suffix (feed url) to allow multiple sources for the same feed
-			#
-			if [ "${feed_rm}" = "1" ] || [ "${feed_cnt}" -lt "${etag_cnt:-"0"}" ]; then
-				"${adb_awkcmd}" -v f="${feed}" '$1 != f' \
-					"${adb_backupdir}/adblock.etag" >"${adb_backupdir}/adblock.etag.new"
-			else
-				"${adb_awkcmd}" -v f="${feed}" -v s="${feed_suffix}" '
-				BEGIN { p = f " " s "\t" }
-				index($0, p) != 1' \
-					"${adb_backupdir}/adblock.etag" >"${adb_backupdir}/adblock.etag.new"
-			fi &&
+			;;
+		"drop")
+			"${adb_awkcmd}" -v f="${feed}" '$1 != f' \
+				"${adb_backupdir}/adblock.etag" >"${adb_backupdir}/adblock.etag.new" &&
 				"${adb_mvcmd}" -f "${adb_backupdir}/adblock.etag.new" "${adb_backupdir}/adblock.etag"
-			[ "${feed_rm}" = "0" ] && printf '%s\t%s\n' "${feed} ${feed_suffix}" "${etag_id}" >>"${adb_backupdir}/adblock.etag"
 			out_rc="2"
-		fi
+			;;
+		"check")
+			if [ "${http_code}" = "200" ] && [ -n "${etag_id}" ] &&
+				"${adb_awkcmd}" -v f="${feed}" -v u="${feed_url}" -v e="${etag_id}" 'BEGIN{m=0} $1==f && $2==u && $3==e {m=1} END{exit !m}' "${adb_backupdir}/adblock.etag"; then
+				out_rc="0"
+			elif [ -n "${etag_id}" ]; then
+				"${adb_awkcmd}" -v f="${feed}" '$1 != f' \
+					"${adb_backupdir}/adblock.etag" >"${adb_backupdir}/adblock.etag.new" &&
+					"${adb_mvcmd}" -f "${adb_backupdir}/adblock.etag.new" "${adb_backupdir}/adblock.etag"
+				printf '%s\t%s\t%s\n' "${feed}" "${feed_url}" "${etag_id}" >>"${adb_backupdir}/adblock.etag"
+				out_rc="2"
+			fi
+			;;
+		esac
 
-		# release lock
-		#
 		exec 9>&-
 	fi
 
-	f_log "debug" "f_etag   ::: feed: ${feed}, suffix: ${feed_suffix:-"-"}, http_code: ${http_code:-"-"}, feed/etag: ${feed_cnt}/${etag_cnt:-"0"}, rm: ${feed_rm}, rc: ${out_rc}"
+	f_log "debug" "f_etag   ::: feed: ${feed}, mode: ${mode}, http_code: ${http_code:-"-"}, rc: ${out_rc}"
 	return "${out_rc}"
 }
 
@@ -1516,7 +1412,7 @@ f_urlhost() {
 	host="${host%%[/?#]*}"
 	host="${host##*@}"
 	host="${host%:*}"
-	printf '%s\n' "${host}" | f_chkdom local 1
+	printf '%s\n' "${host}" | f_chkdom local
 }
 
 # backup/restore/remove blocklists
@@ -1537,7 +1433,7 @@ f_list() {
 					if [ "${adb_block_cnshort}" = "1" ]; then
 						printf '%s\n' amemv.com tiktokv.com snssdk.com douyin.com douyincdn.com douyinpic.com douyinvod.com iesdouyin.com ixigua.com pstatp.com ixiguavideo.com v.kandian.qq.com yximgs.com gifshow.com ksapisrv.com kuaishoupay.com ksyun.com live.xycdn.com danuoyi.alicdn.com v.weishi.qq.com pearvideo.com miaopai.com kuaishou.com qupai.me meipai.com huoshan.com ergengtv.com baijiahao.baidu.com xiongzhang.baidu.com
 					fi
-				} | f_chkdom local 1 >"${adb_tmpdir}/tmp.raw.${src_name}"
+				} | f_chkdom local >"${adb_tmpdir}/tmp.raw.${src_name}"
 				if [ "${adb_tld}" = "1" ]; then
 					if [ -s "${adb_tmpdir}/tmp.rem.allowlist" ]; then
 						"${adb_awkcmd}" '
@@ -1566,8 +1462,8 @@ f_list() {
 		"allowlist")
 			if [ -f "${adb_allowlist}" ] && [ "${adb_dnsallow}" = "1" ]; then
 				file_name="${adb_tmpdir}/tmp.raw.${src_name}"
-				[ "${adb_lookupdomain}" != "localhost" ] && { printf '%s\n' "${adb_lookupdomain}" | f_chkdom allow 1; } >"${file_name}"
-				f_chkdom allow 1 <"${adb_allowlist}" >>"${file_name}"
+				[ "${adb_lookupdomain}" != "localhost" ] && { printf '%s\n' "${adb_lookupdomain}" | f_chkdom allow; } >"${file_name}"
+				f_chkdom allow <"${adb_allowlist}" >>"${file_name}"
 				"${adb_catcmd}" "${file_name}" >"${adb_tmpdir}/tmp.rem.${src_name}"
 				f_dnsallow "${file_name}" >"${adb_tmpdir}/tmp.add.${src_name}"
 				out_rc="${?}"
@@ -1606,7 +1502,7 @@ f_list() {
 				fi
 			fi
 			[ -s "${adb_tmpdir}/tmp.load.safesearch.${src_name}" ] &&
-				safe_domains="$(f_chkdom google 1 <"${adb_tmpdir}/tmp.load.safesearch.${src_name}")"
+				safe_domains="$(f_chkdom google <"${adb_tmpdir}/tmp.load.safesearch.${src_name}")"
 			;;
 		"bing")
 			safe_cname="strict.bing.com"
@@ -1671,15 +1567,15 @@ f_list() {
 				f_list backup
 			elif [ "${adb_action}" != "boot" ] && [ "${adb_action}" != "start" ]; then
 				f_log "info" "preparation of '${src_name}' failed, rc: ${out_rc}"
-				[ "${adb_action}" = "reload" ] && f_etag "${src_name}" "" "" "" "1"
+				[ "${adb_action}" = "reload" ] && f_etag "${src_name}" "" "drop"
 				f_list restore
 				out_rc="${?}"
 				: >"${src_tmpfile}"
 			fi
 		else
-			f_log "info" "download of '${src_name}' failed, url: ${src_url}, rule: ${src_rset:-"-"}, categories: ${src_cat:-"-"}, rc: ${src_rc}"
+			f_log "info" "download of '${src_name}' failed, url: ${src_url}, rc: ${src_rc}"
 			if [ "${adb_action}" != "boot" ] && [ "${adb_action}" != "start" ]; then
-				[ "${adb_action}" = "reload" ] && f_etag "${src_name}" "" "" "" "1"
+				[ "${adb_action}" = "reload" ] && f_etag "${src_name}" "" "drop"
 				f_list restore
 				out_rc="${?}"
 			fi
@@ -1697,16 +1593,6 @@ f_list() {
 		if [ -n "${src_name}" ] && [ -s "${adb_backupdir}/adb_list.${src_name}.gz" ]; then
 			"${adb_zcatcmd}" "${adb_backupdir}/adb_list.${src_name}.gz" >"${src_tmpfile}"
 			out_rc="${?}"
-		elif [ -z "${src_name}" ]; then
-			for file in "${adb_backupdir}/adb_list."*.gz; do
-				if [ -r "${file}" ]; then
-					name="${file##*/}"
-					name="${name%.*}"
-					"${adb_zcatcmd}" "${file}" >"${adb_tmpfile}.${name}"
-					out_rc="${?}"
-					[ "${out_rc}" != "0" ] && break
-				fi
-			done
 		else
 			out_rc="4"
 		fi
@@ -2062,8 +1948,8 @@ f_search() {
 # update runtime information
 #
 f_jsnup() {
-	local s_shift s_custom s_unfiltered s_filtered s_remote s_bridge s_force s_flush s_tld s_search s_report s_mail
-	local s_jail s_debug pid pids object feeds end_time runtime backup_cnt dns dns_ver free_mem custom_feed="0" status="${1:-"enabled"}"
+	local s_shift s_cnshort s_cron s_unfiltered s_filtered s_remote s_bridge s_force s_flush s_tld s_search s_report s_mail
+	local s_jail s_debug pid pids object feeds end_time runtime backup_cnt dns dns_ver free_mem status="${1:-"enabled"}"
 	local vm_mem dns_mem="0" duration jail="0" nft_unfiltered="0" nft_filtered="0" nft_remote="0" nft_bridge="0" nft_force="0"
 
 	# get DNS memory usage and version
@@ -2099,7 +1985,6 @@ f_jsnup() {
 
 	# check for custom feed and nft rules
 	#
-	[ -n "${adb_feed}" ] && custom_feed="1"
 	if [ "${adb_nftforce}" = "1" ] && [ -n "${adb_nftdevforce}" ] && [ -n "${adb_nftportforce}" ]; then
 		nft_force="1"
 	fi
@@ -2168,7 +2053,8 @@ f_jsnup() {
 	# map flag values to status characters
 	#
 	case "${adb_dnsshift}" in "1") s_shift="✔" ;; *) s_shift="✘" ;; esac
-	case "${custom_feed}" in "1") s_custom="✔" ;; *) s_custom="✘" ;; esac
+	case "${adb_block_cnshort}" in "1") s_cnshort="✔" ;; *) s_cnshort="✘" ;; esac
+	case "${adb_cron_mode}" in "1") s_cron="✔" ;; *) s_cron="✘" ;; esac
 	case "${nft_unfiltered}" in "1") s_unfiltered="✔" ;; *) s_unfiltered="✘" ;; esac
 	case "${nft_filtered}" in "1") s_filtered="✔" ;; *) s_filtered="✘" ;; esac
 	case "${nft_remote}" in "1") s_remote="✔" ;; *) s_remote="✘" ;; esac
@@ -2200,7 +2086,7 @@ f_jsnup() {
 	json_add_string "dns_backend" "${adb_dns:-"-"} (${dns_ver:-"-"}), ${adb_finaldir:-"-"}, ${dns_mem:-"0"} MB"
 	json_add_string "run_ifaces" "trigger: ${adb_trigger:-"-"}, report: ${adb_repiface:-"-"}"
 	json_add_string "run_information" "base: ${adb_basedir}, dns: ${adb_dnsdir}, backup: ${adb_backupdir}, report: ${adb_reportdir}, error: ${adb_errorlog}"
-	json_add_string "run_flags" "shift: ${s_shift}, custom feed: ${s_custom}, ext. DNS (std/prot/remote/bridge): ${s_unfiltered}/${s_filtered}/${s_remote}/${s_bridge}, force: ${s_force}, flush: ${s_flush}, tld: ${s_tld}, search: ${s_search}, report: ${s_report}, mail: ${s_mail}, jail: ${s_jail}, debug: ${s_debug}"
+	json_add_string "run_flags" "shift: ${s_shift}, cnshort: ${s_cnshort}, cron: ${s_cron}, ext. DNS (std/prot/remote/bridge): ${s_unfiltered}/${s_filtered}/${s_remote}/${s_bridge}, force: ${s_force}, flush: ${s_flush}, tld: ${s_tld}, search: ${s_search}, report: ${s_report}, mail: ${s_mail}, jail: ${s_jail}, debug: ${s_debug}"
 	json_add_string "last_run" "${runtime:-"-"}"
 	json_add_string "system_info" "cores: ${adb_cores}, fetch: ${adb_fetchcmd##*/}, ${adb_sysver}"
 	json_dump >"${adb_rtfile}"
@@ -2232,8 +2118,8 @@ f_log() {
 # main function for blocklist processing
 #
 f_main() {
-	local src_name src_domain src_rset src_url src_cat src_item src_list src_entries src_suffix src_rc entry cnt
-	local src_tmpcat src_tmparchive src_tmpload src_tmprmfile src_tmpfile rm_file seen_domains feed_restore map_domain
+	local src_name src_domain src_url src_rc entry cnt
+	local src_tmpload src_tmprmfile src_tmpfile rm_file seen_domains feed_restore map_domain
 
 	# allow- and blocklist preparation
 	#
@@ -2321,8 +2207,6 @@ f_main() {
 			f_feedrm "${src_name}"
 			continue
 		fi
-		src_rset="auto"
-		src_cat=""
 		src_tmpload="${adb_tmpload}.${src_name}.load"
 		src_tmprmfile="${adb_tmpload}.${src_name}.remove"
 		src_tmpfile="${adb_tmpfile}.${src_name}"
@@ -2383,7 +2267,7 @@ f_main() {
 
 	# drop orphaned etag entries for feeds no longer in the active feed list
 	#
-	[ "${adb_action}" = "reload" ] && f_etag "${adb_feed}" "" "" "" "sweep"
+	[ "${adb_action}" = "reload" ] && f_etag "${adb_feed}" "" "sweep"
 
 	# tld compression and dns restart
 	#

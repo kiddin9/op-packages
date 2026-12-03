@@ -2,10 +2,11 @@
 'require view.adblock.common as Common';
 
 return Common.createListView({
+	title: 'Edit Blocklist',
 	file: '/etc/adblock/adblock.blocklist',
-	placeholder: 'ads.example.com',
+	placeholder: '# Custom blocked domains\nads.example.com',
 	applyAction: 'reload',
-	descr: 'This is the local adblock blocklist to always-block certain domains.<br /> <em><b>Please note:</b></em> add only one domain per line. Comments introduced with \'#\' are allowed - ip addresses, wildcards and regex are not.',
+	descr: 'Always block these domains and their subdomains (one domain per line, \'#\' comments supported; pasted URLs or AdGuard rules are normalized automatically).',
 	tooBigMsg: 'The blocklist is too big, unable to save modifications.',
 	savedMsg: 'Blocklist modifications have been saved, reload adblock that changes take effect.',
 	appliedMsg: 'Blocklist saved and adblock is reloading changes automatically.'

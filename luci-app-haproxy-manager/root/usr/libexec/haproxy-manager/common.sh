@@ -138,11 +138,14 @@ active_mode() {
 }
 
 config_source_mode() {
-	local mode
+	local mode saved
 	mode="$(active_mode)"
-	if [ "$mode" = none ] && [ -f "$HAPROXY_CFG" ] &&
-		/etc/init.d/haproxy status >/dev/null 2>&1 && ! package_config_unchanged; then
-		mode=raw
+	if [ "$mode" = none ] && [ -f "$HAPROXY_CFG" ] && ! package_config_unchanged; then
+		# A disabled, unmodified generated file can be enabled again without takeover.
+		saved="$(uci_get main generated_revision)"
+		if [ -z "$saved" ] || [ "$saved" != "$(config_revision)" ]; then
+			mode=raw
+		fi
 	fi
 	printf '%s\n' "$mode"
 }

@@ -31,12 +31,18 @@ operation_lock_acquire "$LOCK_DIR" || {
 	exit "$LOCK_BUSY_EXIT"
 }
 
-if [ "$(config_source_mode)" = raw ] && {
-	[ -z "$RAW_REVISION" ] || [ "$RAW_REVISION" != "$(config_revision)" ] ||
+SOURCE_MODE="$(config_source_mode)"
+if [ "$SOURCE_MODE" = raw ] && [ -z "$RAW_REVISION" ]; then
+	operation_lock_release "$LOCK_DIR"
+	echo "An active custom HAProxy configuration must be edited in Services or Raw Config." >&2
+	exit 1
+fi
+if [ -n "$RAW_REVISION" ] && {
+	[ "$SOURCE_MODE" != raw ] || [ "$RAW_REVISION" != "$(config_revision)" ] ||
 	[ "$(uci_get main enabled 0)" != 1 ]
 }; then
 	operation_lock_release "$LOCK_DIR"
-	echo "An active custom HAProxy configuration must be edited in Services or Raw Config." >&2
+	echo "Managed settings or the custom file changed. Reload Settings before switching modes." >&2
 	exit 1
 fi
 
@@ -169,6 +175,7 @@ fi
 /usr/libexec/haproxy-manager/firewall-sync >/dev/null
 atomic_install_file "$TMP_CFG" "$HAPROXY_CFG"
 uci set "$CONFIG.main.active_mode=generated"
+uci set "$CONFIG.main.generated_revision=$(config_revision)"
 uci commit "$CONFIG"
 /etc/init.d/haproxy enable >/dev/null 2>&1 || true
 

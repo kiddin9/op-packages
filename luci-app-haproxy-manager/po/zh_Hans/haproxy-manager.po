@@ -563,6 +563,18 @@ msgstr "最近 500 条系统日志"
 msgid "No recognized traffic records in this sample."
 msgstr "此范围内没有可识别的流量记录。"
 
+msgid "Use generated routes"
+msgstr "使用生成的路由"
+
+msgid "Use generated routes?"
+msgstr "使用生成的路由？"
+
+msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "将先创建恢复点，再用已保存的 UCI 路由替换当前 HAProxy 配置文件并重启 HAProxy。"
+
+msgid "Replace configuration"
+msgstr "替换配置"
+
 msgid "Frontend"
 msgstr "前端"
 

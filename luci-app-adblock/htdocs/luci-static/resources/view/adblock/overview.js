@@ -121,16 +121,23 @@ function handleQuickRefresh() {
 				? Promise.resolve()
 				: fs.exec_direct('/etc/init.d/adblock', ['reload']);
 
+			const prevLast = (document.getElementById('last')?.textContent || '').trim();
 			return triggerReload.then(function () {
 				let tries = 0;
-				const timer = setInterval(function () {
+				let sawProcessing = false;
+				if (window._adbRefreshTimer) clearInterval(window._adbRefreshTimer);
+				const timer = window._adbRefreshTimer = setInterval(function () {
 					tries++;
 					L.resolveDefault(fs.read_direct('/var/run/adblock/adblock.runtime.json'), null).then(function (res) {
 						let info = null;
 						try { info = res ? JSON.parse(res) : null; } catch (e) { }
-						if (!info || info.adblock_status === 'processing') {
+						if (info && info.adblock_status === 'processing') sawProcessing = true;
+						const curLast = info ? pickValue(parsePairs(info.last_run), 'date / time') : '-';
+						const stillStarting = appliedViaProcd && !sawProcessing && curLast === prevLast && tries <= 2;
+						if (!info || info.adblock_status === 'processing' || stillStarting) {
 							if (tries >= 60) {
 								clearInterval(timer);
+								window._adbRefreshTimer = null;
 								if (btn) {
 									btn.disabled = false;
 									btn.textContent = _('Refresh Data');
@@ -139,6 +146,7 @@ function handleQuickRefresh() {
 							return;
 						}
 						clearInterval(timer);
+						window._adbRefreshTimer = null;
 						if (btn) {
 							btn.disabled = false;
 							btn.textContent = _('Refresh Data');
@@ -189,6 +197,24 @@ function pickValue(pairs, key) {
 	return '-';
 }
 
+const FLAG_LABELS = {
+	'tld': 'TLD Compression',
+	'cnshort': 'Short-Video Block',
+	'cron': 'Scheduled Update',
+	'search': 'SafeSearch',
+	'report': 'DNS Report',
+	'force': 'Force Local DNS',
+	'shift': 'Shift DNS Blocklist',
+	'flush': 'Flush DNS Cache',
+	'mail': 'E-Mail Notification',
+	'jail': 'Jail Mode',
+	'debug': 'Debug Logging',
+	'ext. DNS std': 'Unfiltered DNS',
+	'ext. DNS prot': 'Filtered DNS',
+	'ext. DNS remote': 'Remote DNS',
+	'ext. DNS bridge': 'DNS Bridge'
+};
+
 function flagChips(text) {
 	const flags = [];
 	parsePairs(text).forEach(function (pair) {
@@ -204,11 +230,12 @@ function flagChips(text) {
 		}
 		flags.push(pair);
 	});
-	return flags.sort((a, b) => a[0].localeCompare(b[0])).map(function (flag) {
+	return flags.map(function (flag) {
 		const on = flag[1] === '\u2714';
+		const label = FLAG_LABELS[flag[0]] ? _(FLAG_LABELS[flag[0]]) : flag[0];
 		return E('span', { 'class': 'adb-chip ' + (on ? 'adb-chip-on' : 'adb-chip-off') }, [
 			E('span', { 'class': 'adb-mark' }, [on ? '\u2714' : '\u2718']),
-			flag[0]
+			label
 		]);
 	});
 }
@@ -233,7 +260,10 @@ function shortenUrl(u) {
 
 return view.extend({
 	load: function () {
-		return uci.load('adblock');
+		return Promise.all([
+			uci.load('adblock'),
+			Common.detectTcpdump()
+		]);
 	},
 
 	render: function () {
@@ -284,7 +314,7 @@ return view.extend({
 		}
 
 		let parseErrCount = 0;
-		poll.add(function () {
+		const pollFn = function () {
 			return L.resolveDefault(fs.read_direct('/var/run/adblock/adblock.runtime.json'), null).then(function (res) {
 				const status = document.getElementById('status');
 				if (!res || !res.trim()) {
@@ -353,7 +383,9 @@ return view.extend({
 				}
 				if (status) status._adbRuntime = res;
 			});
-		}, 2);
+		};
+		this._pollFn = pollFn;
+		poll.add(pollFn, 2);
 
 		/*
 			status dashboard
@@ -523,6 +555,17 @@ return view.extend({
 		o.depends('adb_cron_mode', '1');
 		o.rmempty = true;
 
+		const tcpdumpInstalled = Common.hasTcpdump();
+		const reportDesc = tcpdumpInstalled
+			? _('Gather DNS query statistics via tcpdump and display the DNS Report tab.')
+			: _('Gather DNS query statistics via tcpdump and display the DNS Report tab.') + '<br /><span style="color:#d97706;">' + _('Note: tcpdump or tcpdump-mini is not installed yet.') + '</span>';
+		o = s.taboption('general', form.Flag, 'adb_report', _('DNS Report'), reportDesc);
+		o.default = tcpdumpInstalled ? '1' : '0';
+		o.rmempty = false;
+		o.onchange = function (ev, section_id, value) {
+			Common.syncNav(value === '1');
+		};
+
 		const feedLink = `<a style="color:#37c;font-weight:bold;" href="${L.url('admin/services/adblock/feeds')}">${_('Custom Feed Editor')}</a>`;
 		o = s.taboption('general', form.MultiValue, 'adb_feed', _('Blocklist Sources'), _('Select active rule sources configured in %s (formats are recognized and deduplicated automatically).').format(feedLink));
 		o.widget = 'checkbox';
@@ -535,7 +578,7 @@ return view.extend({
 		o.optional = true;
 		o.rmempty = true;
 
-		o = s.taboption('general', form.Flag, 'adb_advanced', _('Show Advanced Settings'), _('Show advanced options such as DNS backend, startup trigger, download parameters, firewall policies and DNS report.'));
+		o = s.taboption('general', form.Flag, 'adb_advanced', _('Show Advanced Settings'), _('Show advanced options such as DNS backend, startup trigger, download parameters, firewall policies and report tuning.'));
 		o.default = '0';
 		o.rmempty = false;
 		o.onchange = function (ev, section_id, value) {
@@ -557,9 +600,6 @@ return view.extend({
 		o = markAdvanced(s.taboption('general', form.Flag, 'adb_tld', _('TLD Compression'), _('The top level domain compression removes thousands of needless host entries from the final DNS blocklist.')));
 		o.default = '1';
 		o.rmempty = true;
-
-		o = markAdvanced(s.taboption('general', form.Flag, 'adb_report', _('DNS Report'), _('Gather DNS related network traffic via tcpdump and provide a DNS Report on demand. This needs the additional \'tcpdump\' or \'tcpdump-mini\' package installation and a full adblock service restart to take effect.')));
-		o.rmempty = false;
 
 		o = markAdvanced(s.taboption('general', form.Flag, 'adb_mail', _('E-Mail Notification'), _('Send adblock related notification e-mails. This needs the additional \'msmtp\' package installation.')));
 		o.rmempty = false;
@@ -864,5 +904,23 @@ return view.extend({
 			Common.syncNav();
 			return mapEl;
 		});
+	},
+
+	handleReset: function () {
+		return Promise.resolve(view.prototype.handleReset.apply(this, arguments)).then(function () {
+			syncStatusMode(Common.isAdvancedEnabled());
+			return Common.syncNav();
+		});
+	},
+
+	unload: function () {
+		if (this._pollFn) {
+			poll.remove(this._pollFn);
+			this._pollFn = null;
+		}
+		if (window._adbRefreshTimer) {
+			clearInterval(window._adbRefreshTimer);
+			window._adbRefreshTimer = null;
+		}
 	}
 });

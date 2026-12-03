@@ -48,7 +48,7 @@ boot() {
 }
 
 start_service() {
-	local status backend blocklist repcfg cfg_enabled
+	local status backend blocklist repcfg cfg_enabled rep_enabled
 
 	if "${adb_init}" enabled; then
 		cfg_enabled="$(uci_get adblock global adb_enabled "0")"
@@ -84,8 +84,14 @@ start_service() {
 			return 0
 		fi
 
-		# Start the reporting capture if enabled and tcpdump is available
-		if [ "$(uci_get adblock global adb_report "0")" = "1" ] && command -v tcpdump >/dev/null 2>&1; then
+		# Auto-enable reporting if unset and tcpdump is installed; start capture if enabled
+		rep_enabled="$(uci_get adblock global adb_report)"
+		if [ -z "${rep_enabled}" ] && command -v tcpdump >/dev/null 2>&1; then
+			uci -q set adblock.global.adb_report='1'
+			uci -q commit adblock
+			rep_enabled="1"
+		fi
+		if [ "${rep_enabled}" = "1" ] && command -v tcpdump >/dev/null 2>&1; then
 			repcfg="$(uci_get adblock global adb_repiface)|$(uci_get adblock global adb_repport)|$(uci_get adblock global adb_repfilter)|$(uci_get adblock global adb_repchunksize)|$(uci_get adblock global adb_repchunkcnt)|$(uci_get adblock global adb_reportdir)"
 
 			procd_open_instance "report"
@@ -164,8 +170,10 @@ nftreload() {
 }
 
 report() {
+	local rep_enabled="$(uci_get adblock global adb_report)"
+	[ -z "${rep_enabled}" ] && command -v tcpdump >/dev/null 2>&1 && rep_enabled="1"
 	if [ "$(uci_get adblock global adb_enabled "0")" = "1" ] &&
-		[ "$(uci_get adblock global adb_report "0")" = "1" ] &&
+		[ "${rep_enabled}" = "1" ] &&
 		command -v tcpdump >/dev/null 2>&1; then
 		if ! ubus -S call service list '{"name":"adblock"}' 2>/dev/null | jsonfilter -q -e '@.adblock.instances.report.running' | grep -q "true"; then
 			"${adb_init}" start refresh >/dev/null 2>&1 &

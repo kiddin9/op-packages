@@ -2,9 +2,6 @@
 	"luci-app-adblock": {
 		"description": "Grant access to LuCI app adblock",
 		"write": {
-			"cgi-io": [
-				"upload"
-			],
 			"ubus": {
 				"file": [
 					"write"
@@ -34,16 +31,10 @@
 				"/etc/adblock/adblock.iplist": [
 					"write"
 				],
-				"/tmp/run/adblock/adblock.search": [
+				"/var/run/adblock/*": [
 					"write"
 				],
-				"/var/run/adblock/adblock.search": [
-					"write"
-				],
-				"/var/run/adblock/adblock.report": [
-					"write"
-				],
-				"/tmp/run/adblock/adblock.report": [
+				"/tmp/run/adblock/*": [
 					"write"
 				],
 				"/etc/init.d/adblock reload": [
@@ -73,37 +64,27 @@
 			}
 		},
 		"read": {
-			"cgi-io": [
-				"download",
-				"exec"
-			],
 			"file": {
 				"/etc/adblock/*": [
 					"read",
 					"list"
 				],
-				"/var/run/adblock/adblock.runtime.json": [
+				"/var/run/adblock/*": [
 					"read",
 					"list"
 				],
-				"/tmp/run/adblock/adblock.runtime.json": [
+				"/tmp/run/adblock/*": [
 					"read",
 					"list"
-				],
-				"/var/run/adblock/adblock.search": [
-					"read"
-				],
-				"/tmp/run/adblock/adblock.search": [
-					"read"
-				],
-				"/var/run/adblock/adblock.report": [
-					"read"
-				],
-				"/tmp/run/adblock/adblock.report": [
-					"read"
 				],
 				"/etc/init.d/adblock report json *": [
 					"exec"
+				],
+				"/usr/sbin/tcpdump": [
+					"read"
+				],
+				"/usr/bin/tcpdump": [
+					"read"
 				]
 			},
 			"ubus": {

@@ -7,78 +7,19 @@
 }
 EEOF
 }
-# Copyright (c) 2015-2026 Dirk Brenken (dev@brenken.org)
-# This is free software, licensed under the GNU General Public License v3.
 
-# shellcheck disable=all
-
-export LC_ALL=C
-export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
-
-config="adblock"
-custom_file="/etc/adblock/adblock.custom.feeds"
-
-# Register ucitrack entry so global LuCI Save & Apply triggers /etc/init.d/adblock
-if [ -e "/etc/config/ucitrack" ]; then
+if [ -e "/etc/config/ucitrack" ] && [ -z "$(uci -q get ucitrack.@adblock[0].init)" ]; then
 	uci -q batch <<-EOT
-		delete ucitrack.@adblock[-1]
 		add ucitrack adblock
 		set ucitrack.@adblock[-1].init='adblock'
 		commit ucitrack
 EOT
 fi
 
-# Migrate any legacy custom.feeds JSON entries into UCI 'config feed' sections
-if [ -s "${custom_file}" ] && [ -r "/usr/share/libubox/jshn.sh" ]; then
-	. /usr/share/libubox/jshn.sh
-	json_init
-	if json_load_file "${custom_file}" >/dev/null 2>&1; then
-		json_get_keys keys
-		for k in ${keys}; do
-			if json_select "${k}" >/dev/null 2>&1; then
-				json_get_var u "url"
-				json_get_var d "descr"
-				json_select ..
-				if [ -n "${u}" ] && ! uci -q get "${config}.${k}" >/dev/null 2>&1; then
-					uci -q set "${config}.${k}=feed"
-					uci -q set "${config}.${k}.name=${d:-${k}}"
-					uci -q set "${config}.${k}.url=${u}"
-				fi
-			fi
-		done
-	fi
+if [ -z "$(uci -q get adblock.global.adb_report)" ] &&
+	{ [ -x "/usr/sbin/tcpdump" ] || command -v tcpdump >/dev/null 2>&1; }; then
+	uci -q set adblock.global.adb_report='1'
+	uci -q commit adblock
 fi
 
-# Ensure default CN rule sources exist if no feed sections are present
-if ! uci -q show "${config}" | grep -q "=feed$"; then
-	uci -q batch <<-EOT
-		set ${config}.adblockfilters='feed'
-		set ${config}.adblockfilters.name='217heidai AdBlock Lite'
-		set ${config}.adblockfilters.url='https://cdn.jsdelivr.net/gh/217heidai/adblockfilters@main/rules/adblockdomainlite.txt'
-		set ${config}.anti_ad='feed'
-		set ${config}.anti_ad.name='anti-AD Domains'
-		set ${config}.anti_ad.url='https://cdn.jsdelivr.net/gh/privacy-protection-tools/anti-AD@master/anti-ad-domains.txt'
-EOT
-	if [ -z "$(uci -q get ${config}.global.adb_feed)" ]; then
-		uci -q add_list "${config}.global.adb_feed=adblockfilters"
-		uci -q add_list "${config}.global.adb_feed=anti_ad"
-	fi
-fi
-
-# Clean up legacy files and deprecated options
-rm -f /etc/adblock/adblock.feeds /etc/adblock/adblock.categories "${custom_file}"
-
-if [ "$(uci -q get ${config}.global.adb_repiface)" = "any" ] && [ -r "/lib/apk/db/installed" ]; then
-	if grep -q "^P:tcpdump-mini$" /lib/apk/db/installed 2>/dev/null; then
-		uci -q delete "${config}.global.adb_repiface"
-	fi
-fi
-
-for opt in adb_urls adb_sources adb_hag_sources adb_hst_sources adb_stb_sources adb_utc_sources \
-	adb_hag_feed adb_ipf_feed adb_stb_feed adb_utc_feed adb_hst_feed adb_flash adb_block_ios \
-	adb_maxqueue adb_backup adb_dnsfilereset adb_jaildir adb_dnsdenyip adb_dnsallowip; do
-	uci -q delete "${config}.global.${opt}"
-done
-
-[ -n "$(uci -q changes ${config})" ] && uci -q commit "${config}"
 exit 0

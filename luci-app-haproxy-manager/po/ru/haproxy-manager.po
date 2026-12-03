@@ -563,6 +563,18 @@ msgstr "Последние 500 сообщений системного журн�
 msgid "No recognized traffic records in this sample."
 msgstr "В этой выборке нет распознанных записей о трафике."
 
+msgid "Use generated routes"
+msgstr "Перейти на маршруты UCI"
+
+msgid "Use generated routes?"
+msgstr "Перейти на маршруты UCI?"
+
+msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "Действующий файл HAProxy будет заменён конфигурацией из сохранённых маршрутов UCI, а служба перезапустится. Перед заменой будет создана точка восстановления."
+
+msgid "Replace configuration"
+msgstr "Заменить конфигурацию"
+
 msgid "Frontend"
 msgstr "Входящий интерфейс HAProxy"
 

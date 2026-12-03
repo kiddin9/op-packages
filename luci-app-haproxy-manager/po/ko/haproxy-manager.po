@@ -563,6 +563,18 @@ msgstr "최근 시스템 로그 메시지 500개"
 msgid "No recognized traffic records in this sample."
 msgstr "이 범위에 인식된 트래픽 기록이 없습니다."
 
+msgid "Use generated routes"
+msgstr "생성된 경로 사용"
+
+msgid "Use generated routes?"
+msgstr "생성된 경로를 사용할까요?"
+
+msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "복구 지점을 먼저 만든 후 현재 HAProxy 파일을 저장된 UCI 경로로 바꾸고 HAProxy를 다시 시작합니다."
+
+msgid "Replace configuration"
+msgstr "설정 교체"
+
 msgid "Frontend"
 msgstr "프런트엔드"
 

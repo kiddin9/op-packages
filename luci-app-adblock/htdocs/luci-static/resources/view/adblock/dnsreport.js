@@ -6,6 +6,7 @@
 'require view.adblock.common as Common';
 
 let mapNotMsg = false;
+let activeReportPoller = null;
 
 function makeDomainLink(domain) {
 	return E('a', {
@@ -20,15 +21,16 @@ function triggerReportGen(topCount, resCount, search, onFail) {
 	return L.resolveDefault(fs.write('/var/run/adblock/adblock.report', ''), '').then(function () {
 		L.resolveDefault(fs.exec_direct('/etc/init.d/adblock', ['report', 'gen', topCount, resCount, search]), '');
 		let attempts = 0;
-		const poller = setInterval(function () {
+		if (activeReportPoller) clearInterval(activeReportPoller);
+		const poller = activeReportPoller = setInterval(function () {
 			L.resolveDefault(fs.read('/var/run/adblock/adblock.report'), '').then(function (res) {
 				res = (res || '').trim();
 				if (res === '1') {
-					clearInterval(poller);
+					clearInterval(poller); activeReportPoller = null;
 					ui.hideModal();
 					location.reload();
 				} else if (res !== '0' && ++attempts >= 25) {
-					clearInterval(poller);
+					clearInterval(poller); activeReportPoller = null;
 					if (onFail) onFail();
 					Common.notify(_('Failed to generate adblock report!'), 'error');
 				}
@@ -83,7 +85,8 @@ function showDomainModal(mode, initialDomain) {
 					'style': 'width:320px',
 					'spellcheck': 'false',
 					'id': 'adb_modal_dom',
-					'value': initialDomain || ''
+					'value': initialDomain || '',
+					'keydown': function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); submitDomain(true); } }
 				})
 			])
 		]),
@@ -130,7 +133,8 @@ function handleAction(ev) {
 						'placeholder': 'example.com',
 						'style': 'width:300px',
 						'spellcheck': 'false',
-						'id': 'search'
+						'id': 'search',
+						'keydown': function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.closest('.modal')?.querySelector('.cbi-button-action')?.click(); } }
 					})
 				])
 			]),
@@ -296,12 +300,13 @@ return view.extend({
 	load: function () {
 		return Promise.all([
 			L.resolveDefault(fs.exec_direct('/etc/init.d/adblock', ['report', 'json', '10', '100', '+']), ''),
-			uci.load('adblock')
+			uci.load('adblock'),
+			Common.detectTcpdump()
 		]);
 	},
 
 	render: function (dnsreport) {
-		if (!Common.isAdvancedEnabled())
+		if (!Common.isReportEnabled())
 			return Common.renderHiddenPage(_('DNS Report'));
 
 		let content = [{}];
@@ -312,7 +317,7 @@ return view.extend({
 			} catch (e) { }
 		}
 
-		const reportEnabled = uci.get('adblock', 'global', 'adb_report') === '1';
+		const tcpdumpReady = Common.hasTcpdump();
 		const mapEnabled = uci.get('adblock', 'global', 'adb_map') === '1';
 		const total = Number(content[0].total || 0);
 		const blocked = Number(content[0].blocked || 0);
@@ -526,8 +531,8 @@ return view.extend({
 		const page = E('div', { 'class': 'cbi-map', 'id': 'adb-dash' }, [
 			style,
 			E('div', { 'class': 'cbi-section' }, [
-				!reportEnabled
-					? E('div', { 'class': 'adb-tip' }, [_('DNS Report capture is currently disabled. Enable \'DNS Report\' in Overview > Advanced Settings and save to collect live DNS statistics.')])
+				!tcpdumpReady
+					? E('div', { 'class': 'adb-tip' }, [_('Package tcpdump-mini or tcpdump is not installed. Please install tcpdump-mini and restart adblock to collect DNS statistics.')])
 					: E('p', _('Live DNS query statistics parsed automatically from local capture. You can filter requests below or add domains directly to your allowlist/blocklist.')),
 				E('div', { 'class': 'adb-head' }, [
 					E('h3', {}, [_('Overview')]),
@@ -570,6 +575,16 @@ return view.extend({
 
 		Common.syncNav();
 		return page;
+	},
+	unload: function () {
+		if (activeReportPoller) {
+			clearInterval(activeReportPoller);
+			activeReportPoller = null;
+		}
+		if (window._adbSearchPoller) {
+			clearInterval(window._adbSearchPoller);
+			window._adbSearchPoller = null;
+		}
 	},
 	handleSaveApply: null,
 	handleSave: null,

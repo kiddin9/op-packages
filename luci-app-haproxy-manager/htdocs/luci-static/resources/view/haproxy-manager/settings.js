@@ -55,6 +55,35 @@ return view.extend({
 					}));
 				}
 				var initial = values(), busy = false;
+				var switchButton;
+				if (custom && m.data.get('haproxy_manager', 'main', 'enabled') === '1') {
+					switchButton = E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': function() {
+						if (busy || values() !== initial) return;
+						ui.showModal(_('Use generated routes?'), [
+							E('p', {}, _('This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first.')),
+							E('div', { 'class': 'right hm-modal-actions' }, [
+								E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+								E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply', 'click': function() {
+									if (busy || values() !== initial) return;
+									busy = true;
+									node.inert = true;
+									update();
+									ui.hideModal();
+									return hmUi.exec('/usr/libexec/haproxy-manager/apply', [ '--replace-raw', revision.hash ]).then(function() {
+										hmUi.notifyApplied();
+										hmUi.reloadAfterApply();
+									}).catch(function(err) {
+										busy = false;
+										node.inert = false;
+										update();
+										hmUi.notifyError(err);
+									});
+								} }, _('Replace configuration'))
+							])
+						], 'hm-editor-modal');
+					} }, _('Use generated routes'));
+					actions.push(switchButton);
+				}
 				var discard = E('button', { 'type': 'button', 'class': 'btn cbi-button', 'hidden': '',
 					'click': function() { initial = values(); window.location.reload(); } }, _('Discard draft'));
 				var saveButton = E('button', {
@@ -85,6 +114,7 @@ return view.extend({
 					saveButton.disabled = busy || !dirty;
 					discard.hidden = !dirty;
 					discard.disabled = busy;
+					if (switchButton) switchButton.disabled = busy || dirty;
 				}
 				node.addEventListener('input', update);
 				node.addEventListener('change', update);

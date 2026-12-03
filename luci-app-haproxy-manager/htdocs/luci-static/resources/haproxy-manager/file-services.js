@@ -181,8 +181,8 @@ var Editor = baseclass.extend({
 				fields.push(domainField([ route ], domainId));
 
 			if (writable && route.bind) {
-				var listenHost = E('input', { 'id': 'hm-edit-bind-host', 'class': 'cbi-input-text', 'type': 'text', 'value': route.bind.host });
-				var listenPort = E('input', { 'id': 'hm-edit-bind-port', 'class': 'cbi-input-text', 'type': 'number', 'min': '1', 'max': '65535', 'value': route.bind.port });
+				var listenHost = E('input', { 'id': 'hm-edit-bind-host-' + index, 'class': 'cbi-input-text', 'type': 'text', 'value': route.bind.host });
+				var listenPort = E('input', { 'id': 'hm-edit-bind-port-' + index, 'class': 'cbi-input-text', 'type': 'number', 'min': '1', 'max': '65535', 'value': route.bind.port });
 				fields.push(field(_('Local IP address'), listenHost.id, listenHost), field(_('Port'), listenPort.id, listenPort));
 				changes.push(function() {
 					var update = config.bindPatch(this.source, route.bind, listenHost.value, listenPort.value);

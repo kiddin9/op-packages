@@ -17,16 +17,18 @@ function isValidIpOrCidr(entry) {
 }
 
 return Common.createListView({
+	title: 'Block IP List',
 	file: '/etc/adblock/adblock.iplist',
-	placeholder: '203.0.113.10\n198.51.100.0/24',
+	placeholder: '# Block specific IPv4 / IPv6 or CIDR\n203.0.113.10\n198.51.100.0/24',
 	applyAction: 'nftreload',
-	descr: 'Will Always block these IP addresses or CIDR subnets via nftables when adblock is enabled (supports IPv4 & IPv6, one entry per line, \'#\' for comments).',
+	descr: 'Always block these IP addresses or CIDR subnets via nftables when adblock is enabled (supports IPv4 & IPv6, one entry per line, \'#\' comments supported).',
 	tooBigMsg: 'The IP blocklist is too big, unable to save modifications.',
 	savedMsg: 'IP blocklist modifications have been saved.',
 	appliedMsg: 'IP blocklist saved and firewall rules updated.',
 	parse: function (raw) {
 		const lines = raw.split('\n');
 		const cleaned = [];
+		const seen = new Set();
 		for (let i = 0; i < lines.length; i++) {
 			const line = lines[i].trim();
 			if (!line) continue;
@@ -34,11 +36,14 @@ return Common.createListView({
 				cleaned.push(line);
 				continue;
 			}
-			const addr = line.replace(/#.*$/, '').trim().toLowerCase();
+			const addr = line.replace(/\s+#.*$/, '').trim().toLowerCase();
 			if (!isValidIpOrCidr(addr)) {
 				return { error: _('Invalid IP or CIDR on line %d: %s').format(i + 1, addr) };
 			}
-			cleaned.push(addr);
+			if (!seen.has(addr)) {
+				seen.add(addr);
+				cleaned.push(addr);
+			}
 		}
 		return { content: cleaned.length ? (cleaned.join('\n') + '\n') : '' };
 	}

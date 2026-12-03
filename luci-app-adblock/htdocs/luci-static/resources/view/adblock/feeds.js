@@ -6,7 +6,7 @@
 
 return view.extend({
 	load: function () {
-		return uci.load('adblock');
+		return Promise.all([uci.load('adblock'), Common.detectTcpdump()]);
 	},
 
 	render: function () {
@@ -25,6 +25,24 @@ return view.extend({
 		s.nodescriptions = true;
 		s.addbtntitle = _('Add Rule Source');
 
+		s.handleAdd = function () {
+			const id = 'feed_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+			uci.add('adblock', 'feed', id);
+			const cur = L.toArray(uci.get('adblock', 'global', 'adb_feed'));
+			if (!cur.includes(id)) {
+				cur.push(id);
+				uci.set('adblock', 'global', 'adb_feed', cur);
+			}
+			return this.map.save(null, true);
+		};
+
+		s.handleRemove = function (section_id, ev) {
+			const cur = L.toArray(uci.get('adblock', 'global', 'adb_feed')).filter(v => v !== section_id);
+			if (cur.length) uci.set('adblock', 'global', 'adb_feed', cur);
+			else uci.unset('adblock', 'global', 'adb_feed');
+			return form.TableSection.prototype.handleRemove.apply(this, [section_id, ev]);
+		};
+
 		o = s.option(form.Value, 'name', _('Feed Name'));
 		o.placeholder = '217heidai AdBlock Lite';
 		o.width = '28%';
@@ -36,7 +54,7 @@ return view.extend({
 		o.validate = function (section_id, value) {
 			const v = String(value ?? '').trim();
 			if (!v) return _('Empty field not allowed');
-			return v.match(/^https?:\/\/[A-Za-z0-9[\]/.?&+_@%=:~#-]+$/)
+			return /^https?:\/\/[A-Za-z0-9[\]/.?&+_@%=:~#-]+$/.test(v)
 				? true
 				: _('Protocol/URL format not supported');
 		};
