@@ -20,25 +20,29 @@ function ingestCap(paused, rowLimit, fetchLinesMax) {
 	return paused ? fetchLinesMax : rowLimit;
 }
 
+function eventKey(row) {
+	/* Normalized poll rows carry a private time/message key; sparse callers keep ID behavior. */
+	if (row && row._clearKey != null) return String(row._clearKey);
+	return row && row.id != null ? String(row.id) : '';
+}
+
 function mergeById(entries, normalized, cap) {
 	if (!normalized || !normalized.length) {
 		if (!entries || !entries.length) return [];
 		return entries.slice(-cap);
 	}
 
-	const byId = {};
+	const byId = new Map();
 	let i;
 	if (entries) {
-		for (i = 0; i < entries.length; i++) byId[entries[i].id] = entries[i];
+		for (i = 0; i < entries.length; i++) byId.set(eventKey(entries[i]), entries[i]);
 	}
-	for (i = 0; i < normalized.length; i++) byId[normalized[i].id] = normalized[i];
+	for (i = 0; i < normalized.length; i++) byId.set(eventKey(normalized[i]), normalized[i]);
 
-	const merged = Object.keys(byId).map(function (id) {
-		return byId[id];
-	});
+	const merged = Array.from(byId.values());
 	merged.sort(function (a, b) {
-		const ta = a.timestamp || 0;
-		const tb = b.timestamp || 0;
+		const ta = a._pollTimeMs ?? (a.timestamp || 0) * 1000;
+		const tb = b._pollTimeMs ?? (b.timestamp || 0) * 1000;
 		if (ta !== tb) return ta - tb;
 		return (a.log_id || 0) - (b.log_id || 0);
 	});

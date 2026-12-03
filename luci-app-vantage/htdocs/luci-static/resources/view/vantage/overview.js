@@ -1290,8 +1290,23 @@ return view.extend({
 			var of = function(t) { return list.filter(function(s) { return s && s['.type'] === t; }); };
 			self.aliases = names.aliasMap(of('client').slice(0, names.ALIAS_MAX + 1));
 			self.quiet = names.quietSet(of('quiet').slice(0, names.QUIET_MAX + 1));
+			self.portNames = names.portMap(of('port').slice(0, names.PORT_MAX + 1));
 			return self.aliases;
 		});
+	},
+
+	/* the user's name for what the port on this device leads to (config
+	   port: { name, icon }), or null */
+	portName: function(dev) {
+		return (this.portNames && typeof dev === 'string' && this.portNames[dev]) || null;
+	},
+
+	/* the named ports' icons, for heroKey: a port box gets its icon when
+	   the path is built */
+	portIconKey: function() {
+		var p = this.portNames || {};
+		var list = Object.keys(p).filter(function(d) { return p[d].icon; }).map(function(d) { return d + ':' + p[d].icon; });
+		return list.length ? '\nporticons=' + list.join(',') : '';
 	},
 
 	/* The paired access points' report for a slow poll, kept in
@@ -3596,7 +3611,7 @@ return view.extend({
 	heroKey: function() {
 		/* an SSID node by its interface, 's:' before it: never the wired node's 'w' */
 		var m = this.m, aps = this.aps().map(function(a) { return a.id + (a.parent ? '<' + a.parent.id : '') + '=' + a.nodes.map(function(n) { return 's:' + n.id; }).concat(a.wired ? [ 'w' ] : []).join(','); }).join(';');
-		var tail = (this.pathForm === 'compact' ? '\ncompact' : '') + '\nwired=' + this.wiredPorts().join(',') + '\nlines=' + this.extraLines().map(function(x) { return x.iface; }).join(',') + (aps ? '\naps=' + aps : '');
+		var tail = (this.pathForm === 'compact' ? '\ncompact' : '') + '\nwired=' + this.wiredPorts().join(',') + '\nlines=' + this.extraLines().map(function(x) { return x.iface; }).join(',') + (aps ? '\naps=' + aps : '') + this.portIconKey();
 		/* a network that leads to its own port (ownPorts) is another tree */
 		var own = m.wired ? this.ownPorts() : null;
 		if (m.wired) return 'w\n' + this.pathNets().map(function(n) { return n.name + (own[n.name] ? '>' + own[n.name] : ''); }).join('\n') + tail;
@@ -3838,10 +3853,14 @@ return view.extend({
 		/* a port with wired hosts: the Wired node's, or a network's own,
 		   whose traffic is the network's, on the node it hangs from */
 		function portNode(p, own) {
-			var sn = { id: 'port:' + p, port: p, name: E('span'), count: span('vt-tn'), rate: own ? null : span('vt-node-sub vt-tn') };
-			sn.el = E('button', { 'type': 'button', 'class': 'vt-node vt-node-ssid', 'click': function() { self.showWired(p); } }, [
-				E('span', { 'class': 'vt-node-body' }, [ E('span', { 'class': 'vt-node-title vt-ssid-name' }, [ sn.name ]), E('span', { 'class': 'vt-node-sub' }, [ sn.count ]) ].concat(sn.rate ? [ sn.rate ] : []))
-			]);
+			var named = self.portName(p);
+			var sn = { id: 'port:' + p, port: p, name: E('span'), count: span('vt-tn'), rate: own ? null : span('vt-node-sub vt-tn'),
+				/* one named as an access point's looks like a paired one */
+				cls: named && named.icon === 'ap' ? ' vt-node-port-ap' : '' };
+			sn.el = E('button', { 'type': 'button', 'class': 'vt-node vt-node-ssid' + sn.cls, 'click': function() { self.showWired(p); } },
+				(named && named.icon ? [ E('span', { 'class': 'vt-node-ico' }, [ icon(named.icon) ]) ] : []).concat([
+					E('span', { 'class': 'vt-node-body' }, [ E('span', { 'class': 'vt-node-title vt-ssid-name' }, [ sn.name ]), E('span', { 'class': 'vt-node-sub' }, [ sn.count ]) ].concat(sn.rate ? [ sn.rate ] : []))
+				]));
 			return sn;
 		}
 		var own = this.ownPorts(), owned = Object.keys(own).map(function(k) { return own[k]; });
@@ -4119,10 +4138,12 @@ return view.extend({
 			var sw = on.length ? on[0].switch : null;
 			n += on.length;
 			if (r) { rx += r.rx; tx += r.tx; seen = true; }
-			setClass(sn.el, 'vt-node vt-node-ssid' + (on.length ? '' : ' vt-node-idle'));
+			/* a port the user named shows that name; its device stays in the tooltip */
+			var named = this.portName(sn.port), label = named ? named.name : sn.port;
+			setClass(sn.el, 'vt-node vt-node-ssid' + (sn.cls || '') + (on.length ? '' : ' vt-node-idle'));
 			setTitle(sn.el, _('Show the devices on %s').format(sn.port) + (r ? '\n' + _('Port total: %s').format('↓ ' + fmt.bits(r.tx) + ' · ↑ ' + fmt.bits(r.rx)) : '') +
 				(sw ? '\n' + switchNote(sw) : ''));
-			txt(sn.name, one ? sn.port + ' · ' + oneName : sn.port);
+			txt(sn.name, one ? label + ' · ' + oneName : label);
 			txt(sn.count, one ? (one.speed ? fmt.phyRate(one.speed.mbps * 1000) : fmt.DASH) : _('%d devices').format(on.length));
 			if (sn.rate) txt(sn.rate, r ? fmt.rates(r.tx, r.rx) : fmt.DASH);
 			sn.active = !!(r && r.rx + r.tx > 50e3);
@@ -5139,7 +5160,7 @@ return view.extend({
 			/* here: what this device lists, a host behind an access point too */
 			if (chip === 'here' && c.ap) return false;
 			if (/^ap:/.test(chip) && !this.behindAp(c, chip.slice(3))) return false;
-			hay = [ c.name, c.macLabel, c.mac, c.vendor, c.port, c.network, c.nameSourceLabel ].concat(this.apWords(c));
+			hay = [ c.name, c.macLabel, c.mac, c.vendor, c.port, (this.portName(c.port) || {}).name, c.network, c.nameSourceLabel ].concat(this.apWords(c));
 		}
 		else {
 			if (chip === 'weak' && !this.isWeak(c)) return false;
@@ -5177,7 +5198,8 @@ return view.extend({
 			out = [ [ 'all', _('All'), hosts.length ] ];
 			/* a host behind a paired access point is on no port here */
 			hosts.forEach(function(h) { if (!h.ap && ports.indexOf(h.port) < 0) ports.push(h.port); });
-			if (ports.length > 1) ports.sort().forEach(function(p) { out.push([ 'port:' + p, p, hosts.filter(function(h) { return h.port === p; }).length ]); });
+			/* a named port's chip goes by its name (config port) */
+			if (ports.length > 1) ports.sort().forEach(function(p) { out.push([ 'port:' + p, (self.portName(p) || { name: p }).name, hosts.filter(function(h) { return h.port === p; }).length ]); });
 			var via = this.aps().map(function(a) { return [ 'ap:' + a.id, _('Via %s').format(a.name), hosts.filter(function(h) { return self.behindAp(h, a.id); }).length ]; })
 				.filter(function(d) { return d[2] > 0; });
 			if (via.length) out = out.concat([ [ 'here', _('This device'), hosts.filter(function(h) { return !h.ap; }).length ] ], via);
@@ -5840,10 +5862,12 @@ return view.extend({
 			if (c && (c.rxErrors || c.txErrors)) counted.push(_('Errors: %s in · %s out').format(fmt.count(c.rxErrors), fmt.count(c.txErrors)));
 			if (c && (c.rxDropped || c.txDropped)) counted.push(_('Dropped: %s in · %s out').format(fmt.count(c.rxDropped), fmt.count(c.txDropped)));
 			if (c && c.collisions) counted.push(_('Collisions: %s').format(fmt.count(c.collisions)));
+			/* a named port (config port, by its device; not a switch chip's) shows that name */
+			var named = p.sw ? null : self.portName(p.id), label = named ? named.name : p.name;
 			var el = self.portCells[i];
 			setClass(el, 'vt-port' + (p.link ? '' : ' vt-port-off'));
 			setTitle(el, [
-				p.sw ? p.name + ' · ' + _('Port %s of %s').format(p.sw.num, p.sw.name) : p.name,
+				p.sw ? p.name + ' · ' + _('Port %s of %s').format(p.sw.num, p.sw.name) : named ? label + ' · ' + p.name : p.name,
 				p.link === null ? null : !p.link ? _('No link') : p.speed ? model.speedLabel(p.speed) : _('link up'),
 				line ? _('Uplink · %s').format(p.lines.join(', ')) : null,
 				r ? _('Received %s, sent %s').format(fmt.bits(r.rx), fmt.bits(r.tx)) : null
@@ -5851,7 +5875,7 @@ return view.extend({
 			patch(el, [
 				E('span', { 'class': 'vt-port-top' }, [
 					E('span', { 'class': 'vt-status vt-status-' + (p.link ? 'ok' : 'off'), 'aria-hidden': 'true' }),
-					E('span', { 'class': 'vt-port-name' }, [ p.name ]),
+					E('span', { 'class': 'vt-port-name' }, [ label ]),
 					line ? pill(several ? p.lines.join(', ') : _('Uplink', 'vantage'), 'accent') : ''
 				]),
 				E('span', { 'class': 'vt-port-link vt-tn' }, [ p.link === null ? fmt.DASH : !p.link ? _('No link')

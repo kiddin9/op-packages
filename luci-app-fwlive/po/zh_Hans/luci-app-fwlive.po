@@ -1158,3 +1158,6 @@ msgstr "%{field} <em>不是</em> %{value}"
 
 msgid "Live polling requires permission to read the system log."
 msgstr "实时轮询需要读取系统日志的权限。"
+
+msgid "Could not verify permissions for live polling — retrying…"
+msgstr "无法验证实时轮询权限，正在重试…"

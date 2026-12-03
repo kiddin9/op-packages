@@ -11,7 +11,7 @@ group them, then re-emit them in a format your client can consume.
 ## Installation
 
 > The version in the package name must match `PKG_VERSION` / `PKG_RELEASE` in the
-> [Makefile](Makefile) (currently `2.9.1-r1`).
+> [Makefile](Makefile) (currently `2.9.2-r1`).
 
 **Minimum supported: OpenWrt / ImmortalWrt 24.10** (older releases are out of scope).
 The backend is pure ucode since 2.8.0 and no longer depends on the Lua runtime.

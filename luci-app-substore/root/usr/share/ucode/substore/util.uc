@@ -7,7 +7,22 @@
 
 import { open, stat, chmod as fs_chmod, rename, unlink, mkdir,
 	error as fserror } from 'fs';
-import { floor, ceil, isnan, isinf, rand, srand } from 'math';
+import { isnan, rand, srand } from 'math';
+// floor / ceil / isinf 直到 ucode 2026-10-28 才进 math 模块：24.10（2025-07-18）
+// 与 25.12-6.12（2026-01-16）的模块没有这些导出，import 时会报
+// "Module does not export floor"（旧版 ucode 在 import 阶段就校验导出名）。
+// 这里给出同语义的本地实现；isnan / rand / srand 三版都有，继续从 math 取。
+function floor(x) {
+	let i = int(x);
+	return (i > x) ? i - 1 : i;
+}
+function ceil(x) {
+	let i = int(x);
+	return (i < x) ? i + 1 : i;
+}
+function isinf(x) {
+	return type(x) == 'double' && (x == 1 / 0 || x == 0 - 1 / 0);
+}
 // LuCI / cron 都用 require() 加载本模块，因此模块间依赖也用 require()：
 // ucode 的 import 要求文件是 module（export），而 require() 按普通脚本执行
 // （顶层 return 即模块值）。两者不能同时满足，统一走 require。

@@ -19,7 +19,7 @@
  *   state     - shallow copy: { rows, columns, viewMode, messageLayout,
  *                               expandedRowId, rowTint, showHostnames,
  *                               hostnameCache }
- *   callbacks - { onRowClick(rowId, ev), onFilterClick(field, value, ev),
+ *   callbacks - { onRowClick(rowId, ev, eventKey), onFilterClick(field, value, ev),
  *                 actionRowTintClass(action) }
  *
  * Internals (not a second public contract): columnLabel, columnCellClass,
@@ -56,6 +56,11 @@ function columnLabel(col) {
 }
 
 const EXPANSION_PANEL_ID = 'fwlive-expanded-message';
+
+function rowIdentity(row) {
+	if (row && row._clearKey != null) return String(row._clearKey);
+	return row && row.id != null ? String(row.id) : '';
+}
 
 function dirLabel(dir) {
 	const labels = {
@@ -147,7 +152,8 @@ function flowCell(row, state, callbacks) {
 }
 
 function rowExpandButton(row, state, callbacks) {
-	const expanded = state.expandedRowId === row.id;
+	const identity = rowIdentity(row);
+	const expanded = state.expandedRowId === identity;
 	const action = expanded ? _('Hide full message') : _('Show full message');
 	const button = E(
 		'button',
@@ -159,12 +165,13 @@ function rowExpandButton(row, state, callbacks) {
 			'aria-controls': expanded ? EXPANSION_PANEL_ID : null,
 			'click': function (ev) {
 				if (ev && ev.stopPropagation) ev.stopPropagation();
-				callbacks.onRowClick(row.id, ev);
+				callbacks.onRowClick(row.id, ev, identity);
 			}
 		},
 		[expanded ? '▾' : '▸']
 	);
 	button._fwliveRowId = String(row.id);
+	button._fwliveEventKey = identity;
 	return button;
 }
 
@@ -335,7 +342,7 @@ function rowRenderKey(row, state, columns) {
 		columns,
 		state.viewMode,
 		state.messageLayout,
-		state.expandedRowId === row.id,
+		state.expandedRowId === rowIdentity(row),
 		!!state.rowTint,
 		!!state.showHostnames,
 		hostnameCacheValue(row.src, state),
@@ -344,10 +351,11 @@ function rowRenderKey(row, state, columns) {
 }
 
 function rowClass(index, row, state, callbacks) {
+	const identity = rowIdentity(row);
 	return [
 		index % 2 ? 'fwlive-row-alt' : '',
 		state.viewMode === 'simple' ? 'fwlive-row-clickable' : '',
-		state.expandedRowId === row.id ? 'fwlive-row-expanded' : '',
+		state.expandedRowId === identity ? 'fwlive-row-expanded' : '',
 		state.rowTint ? callbacks.actionRowTintClass(row.action) : ''
 	]
 		.filter(Boolean)
@@ -368,6 +376,7 @@ function stampFilterLinkRowIds(node, rowId) {
 }
 
 function buildRow(row, index, state, columns, callbacks, key) {
+	const identity = rowIdentity(row);
 	const cells = [];
 	for (let c = 0; c < columns.length; c++)
 		cells.push(buildColumnCell(columns[c], row, state, callbacks));
@@ -376,11 +385,15 @@ function buildRow(row, index, state, columns, callbacks, key) {
 		'tr',
 		{
 			'class': rowClass(index, row, state, callbacks),
-			'click': state.viewMode === 'simple' ? (ev) => callbacks.onRowClick(row.id, ev) : null
+			'click':
+				state.viewMode === 'simple'
+					? (ev) => callbacks.onRowClick(row.id, ev, identity)
+					: null
 		},
 		cells
 	);
 	tr._fwliveRowId = String(row.id);
+	tr._fwliveEventKey = identity;
 	tr._fwliveRowKey = key === undefined ? rowRenderKey(row, state, columns) : key;
 	stampFilterLinkRowIds(tr, row.id);
 	return tr;
@@ -396,7 +409,7 @@ function buildExpansionRow(row, state, columns) {
 			])
 		])
 	]);
-	expansion._fwliveExpansionFor = String(row.id);
+	expansion._fwliveExpansionFor = rowIdentity(row);
 	expansion._fwliveExpansionKey = rowRenderKey(row, state, columns);
 	return expansion;
 }
@@ -405,8 +418,9 @@ function renderAllRows(host, rows, state, columns, callbacks) {
 	host.innerHTML = '';
 	for (let i = 0; i < rows.length; i++) {
 		const row = rows[i];
+		const identity = rowIdentity(row);
 		host.appendChild(buildRow(row, i, state, columns, callbacks));
-		if (state.viewMode === 'simple' && state.expandedRowId === row.id)
+		if (state.viewMode === 'simple' && state.expandedRowId === identity)
 			host.appendChild(buildExpansionRow(row, state, columns));
 	}
 }
@@ -425,7 +439,7 @@ function renderRows(host, state, callbacks) {
 	const oldChildren = Array.prototype.slice.call(host.childNodes);
 	for (let i = 0; i < oldChildren.length; i++) {
 		const child = oldChildren[i];
-		if (child._fwliveRowId != null) existingRows.set(child._fwliveRowId, child);
+		if (child._fwliveEventKey != null) existingRows.set(child._fwliveEventKey, child);
 		else if (child._fwliveExpansionFor != null)
 			existingExpansions.set(child._fwliveExpansionFor, child);
 	}
@@ -433,16 +447,15 @@ function renderRows(host, state, callbacks) {
 	const desired = [];
 	for (let i = 0; i < rows.length; i++) {
 		const row = rows[i];
-		const id = String(row.id);
+		const id = rowIdentity(row);
 		const key = rowRenderKey(row, state, columns);
 		let tr = existingRows.get(id);
 		if (!tr || tr._fwliveRowKey !== key) tr = buildRow(row, i, state, columns, callbacks, key);
 		else tr.setAttribute('class', rowClass(i, row, state, callbacks));
-		tr._fwliveRowId = id;
 		tr._fwliveRowKey = key;
 		desired.push(tr);
 
-		if (state.viewMode === 'simple' && state.expandedRowId === row.id) {
+		if (state.viewMode === 'simple' && state.expandedRowId === id) {
 			let expansion = existingExpansions.get(id);
 			if (!expansion || expansion._fwliveExpansionKey !== key)
 				expansion = buildExpansionRow(row, state, columns);

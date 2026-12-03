@@ -108,11 +108,11 @@ function expansionButtonRowId(button) {
 		!button ||
 		!button.classList ||
 		!button.classList.contains('fwlive-row-expand') ||
-		button._fwliveRowId == null
+		button._fwliveEventKey == null
 	)
 		return null;
 
-	return String(button._fwliveRowId);
+	return String(button._fwliveEventKey);
 }
 
 function restoreExpansionFocus(body, rowId, previousFocus) {
@@ -122,7 +122,7 @@ function restoreExpansionFocus(body, rowId, previousFocus) {
 	const activeElement = typeof document !== 'undefined' ? document.activeElement : null;
 	for (let i = 0; i < buttons.length; i++) {
 		const button = buttons[i];
-		if (String(button._fwliveRowId) !== String(rowId)) continue;
+		if (expansionButtonRowId(button) !== rowId) continue;
 		if (
 			(button !== previousFocus || activeElement !== button) &&
 			typeof button.focus === 'function'
@@ -209,7 +209,7 @@ return view.extend({
 	resolveErrorUntil: 0,
 	filterInputTimer: null,
 	messageLayout: 'wrap',
-	/* Session-new IDs from the last applied batch; this is not buffer growth. */
+	/* Session-new event identities from the last batch; not buffer growth. */
 	lastBatchNewIdCount: 0,
 	/* Monotonic time for age hints after successful empty poll batches. */
 	lastNonEmptyBatchAt: null,
@@ -758,14 +758,15 @@ return view.extend({
 		if (hasExtra) details.open = true;
 	},
 
-	onRowClick(rowId, ev) {
+	onRowClick(rowId, ev, eventKey) {
 		if (this.viewMode !== 'simple') return;
 
 		if (ev && ev.target && ev.target.closest && ev.target.closest('a.fwlive-filter-link'))
 			return;
 
 		const focusRowId = expansionButtonRowId(ev && ev.currentTarget);
-		this.expandedRowId = this.expandedRowId === rowId ? null : rowId;
+		const identity = eventKey == null ? String(rowId) : String(eventKey);
+		this.expandedRowId = this.expandedRowId === identity ? null : identity;
 		this.renderRows(true, focusRowId);
 	},
 
@@ -1193,22 +1194,28 @@ return view.extend({
 
 	normalizePollBatch(raw) {
 		const normalized = [];
-		const seen = {};
+		const seen = new Set();
 		let pollNew = 0;
 
 		for (let i = 0; i < raw.length; i++) {
 			if (!log.isFirewallEvent(raw[i])) continue;
 
-			const row = this.enrichEntry(log.normalizeEntry(raw[i]));
-			if (seen[row.id]) continue;
-			seen[row.id] = true;
+			const row = this.enrichEntry(log.normalizeEntry(raw[i], 'ms'));
 			/* Keep the original time precision: logd can reuse IDs after restart. */
 			const clearKey = JSON.stringify([row.id, raw[i].time, row.message]);
+			if (seen.has(clearKey)) continue;
+			seen.add(clearKey);
 			/* Free-text search enumerates row fields; this identity is private. */
-			Object.defineProperty(row, '_clearKey', { value: clearKey });
+			const pollTimeMs = Number(raw[i].time);
+			Object.defineProperties(row, {
+				_clearKey: { value: clearKey },
+				_pollTimeMs: {
+					value: row.timestamp != null && Number.isFinite(pollTimeMs) ? pollTimeMs : null
+				}
+			});
 			this.rememberRecentEntryKey(clearKey);
 			if (this.clearedEntryKeys && this.clearedEntryKeys.has(clearKey)) continue;
-			if (this.rememberSessionId(row.id)) pollNew++;
+			if (this.rememberSessionEvent(clearKey)) pollNew++;
 			normalized.push(row);
 		}
 
@@ -1372,11 +1379,11 @@ return view.extend({
 			this.recentEntryKeys.delete(this.recentEntryKeys.values().next().value);
 	},
 
-	rememberSessionId(id) {
+	rememberSessionEvent(key) {
 		if (!this.sessionSeen) this.sessionSeen = new Set();
-		if (this.sessionSeen.has(id)) return false;
+		if (this.sessionSeen.has(key)) return false;
 
-		this.sessionSeen.add(id);
+		this.sessionSeen.add(key);
 		const cap = Math.max(this.rowLimit * 2, constants.FETCH_LINES_MAX);
 		while (this.sessionSeen.size > cap) {
 			const oldest = this.sessionSeen.values().next().value;
@@ -1861,6 +1868,8 @@ return view.extend({
 		const code = this.lastPollErrorCode;
 		if (code === 'poll_access_denied')
 			return _('Live polling requires permission to read the system log.');
+		if (code === 'poll_auth_unavailable')
+			return _('Could not verify permissions for live polling — retrying…') + suffix;
 		if (INSTALL_POLL_ERRORS.indexOf(code) >= 0)
 			return _('Installation is incomplete. Reinstall luci-app-fwlive.');
 		if (code) return _('The router could not read the firewall log — retrying…') + suffix;
@@ -2419,7 +2428,7 @@ return view.extend({
 				hostnameCache: this.hostnameCache
 			},
 			{
-				onRowClick: (rowId, ev) => this.onRowClick(rowId, ev),
+				onRowClick: (rowId, ev, eventKey) => this.onRowClick(rowId, ev, eventKey),
 				onFilterClick: (field, value, ev) => this.filterClick(field, value, ev),
 				actionRowTintClass: (action) => this.actionRowTintClass(action)
 			}

@@ -843,7 +843,8 @@ fetch_firewall_logs() {
 poll_logs() {
 	# uhttpd supplies the session in rpcd stdin. Keep the bearer token out of
 	# process arguments and strip it before the existing poll parser runs.
-	if ! _poll_args=$(ucode -S -e '
+	_poll_auth_status=0
+	_poll_args=$(ucode -S -e '
 		import { stdin } from "fs";
 		import { connect } from "ubus";
 
@@ -851,7 +852,7 @@ poll_logs() {
 		const sid = request?.ubus_rpc_session;
 		if (type(sid) != "string" || length(sid) != 32 ||
 		    !match(sid, /^[a-f0-9]+$/) || sid == "00000000000000000000000000000000")
-			exit(1);
+			exit(2);
 
 		const conn = connect(null, 2);
 		if (!conn)
@@ -861,13 +862,20 @@ poll_logs() {
 			const reply = conn.call("session", "access", {
 				ubus_rpc_session: sid, scope: "ubus", object: check[0], "function": check[1]
 			});
+			if (reply?.access === false)
+				exit(2);
 			if (reply?.access !== true)
 				exit(1);
 		}
 
 		print(sprintf("%J", { addresses: request.addresses }));
-	' 2>/dev/null); then
-		printf '%s\n' '{"log":[],"error":"poll_access_denied"}'
+	' 2>/dev/null) || _poll_auth_status=$?
+	if [ "$_poll_auth_status" -ne 0 ]; then
+		if [ "$_poll_auth_status" -eq 2 ]; then
+			printf '%s\n' '{"log":[],"error":"poll_access_denied"}'
+		else
+			printf '%s\n' '{"log":[],"error":"poll_auth_unavailable"}'
+		fi
 		return 0
 	fi
 	fetch_firewall_logs "$_poll_args"

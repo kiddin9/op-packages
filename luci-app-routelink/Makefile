@@ -2,9 +2,9 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-routelink
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=MIT
-PKG_MAINTAINER:=tsix2019 <tsix2019@users.noreply.github.com>
+PKG_MAINTAINER:=Yongjun Tang <tsix2019@gmail.com>
 
 # the translation package follows the app version instead of file times
 PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)

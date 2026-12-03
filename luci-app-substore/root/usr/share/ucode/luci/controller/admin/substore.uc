@@ -18,7 +18,9 @@
 'use strict';
 
 import { urlencode } from 'luci.http';
-import { floor } from 'math';
+// 不 import math.floor：它直到 ucode 2026-10-28 才进 math 模块，24.10
+// （2025-07-18）与 25.12-6.12（2026-01-16）的 import 校验会直接报
+// "Module does not export floor"。下面的均值取整用 int()（值恒非负）。
 
 const util = require('substore.util');
 const msg = require('substore.msg');
@@ -727,7 +729,8 @@ return {
 			}
 		}
 
-		let avg = ok_count > 0 ? floor(sum / ok_count + 0.5) : null;
+		// sum / ok_count 恒非负；int(x + 0.5) 即四舍五入（旧版 ucode 无 math.floor）
+		let avg = ok_count > 0 ? int(sum / ok_count + 0.5) : null;
 
 		http.prepare_content('application/json; charset=utf-8');
 		http.write(util.json_encode({

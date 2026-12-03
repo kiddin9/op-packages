@@ -790,6 +790,10 @@ if IS_SHUNT_NODE and not only_global then
 end
 
 
+if is_file_nonzero("/tmp/smartdns/adb_list.overall") then
+	table.insert(config_lines, 'conf-file "/tmp/smartdns/adb_list.overall"')
+end
+
 if #config_lines > 0 then
 	local f_out = io.open(TMP_CONF_FILE, "w")
 	for i = 1, #config_lines do

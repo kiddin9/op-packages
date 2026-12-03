@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.9.2-r1] - 修复旧版 ucode 缺失 math.floor/ceil/isinf
+
+- 25.12-6.12 固件（ucode 2026.01.16）打开插件仍报
+  `Unhandled exception … Module does not export floor`：`floor` / `ceil` /
+  `isinf` 直到 ucode 2026-10-28 才加入 `math` 模块，旧版在 `import` 阶段就会
+  校验导出名并失败
+- `substore/util.uc` 不再从 `math` 导入这三个函数，改为等价语义的本地实现
+  （`int()` + 修正方向）；`math` 只保留三版都有的 `isnan` / `rand` / `srand`
+- 控制器统计平均延迟改用 `int(x + 0.5)`（值恒非负，即四舍五入），不再依赖
+  `math.floor`
+
+## [2.9.1-r1] - 移除数组解构声明，兼容旧版 ucode
+
+- 全仓 15 个文件约 114 处 `const [a] = …` / `let [a, b] = …` 数组解构声明改为
+  索引访问（该语法由 ucode 2026-10-28 才加入）
+- 修复 24.10-6.6（ucode 2025.07.18）与 25.12-6.12（ucode 2026.01.16）打开
+  「服务 → 订阅管理」时报 `Syntax error: Expecting variable name`
+  （`subscriptions.ut` 第 15、109 行）
+
 ## [2.9.0-r1] - 更新界面截图
 
 - 更新 README 中的界面截图（`screenshot.png`），与当前订阅列表一致：

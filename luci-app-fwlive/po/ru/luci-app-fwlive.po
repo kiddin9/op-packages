@@ -1239,3 +1239,6 @@ msgstr "%{field} <em>не равно</em> %{value}"
 
 msgid "Live polling requires permission to read the system log."
 msgstr "Для просмотра в реальном времени требуется разрешение на чтение системного журнала."
+
+msgid "Could not verify permissions for live polling — retrying…"
+msgstr "Не удалось проверить разрешения для просмотра в реальном времени — повторная попытка…"

@@ -31,6 +31,11 @@ var ALIAS_MAX = 512;
 /* quiet sections (#110: a station whose weak signal stays out of the
    warnings), likewise */
 var QUIET_MAX = 512;
+/* port sections (a name for what a port leads to); a board has far
+   fewer ports */
+var PORT_MAX = 64;
+/* a network device's name, as the model takes a switch's */
+var PORT_DEV = /^[A-Za-z0-9_.-]{1,32}$/;
 
 /* C0 (incl. tab, CR, LF), DEL and C1 controls */
 var CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
@@ -70,6 +75,7 @@ return baseclass.extend({
 	NAME_MAX: NAME_MAX,
 	ALIAS_MAX: ALIAS_MAX,
 	QUIET_MAX: QUIET_MAX,
+	PORT_MAX: PORT_MAX,
 	SOURCES: SOURCES,
 	ICONS: ICONS,
 
@@ -185,6 +191,22 @@ return baseclass.extend({
 			var mac = self.normMac(s.mac), v = self.validateAlias(s.name);
 			if (!mac || out[mac] || !v.ok || !v.value) return;
 			out[mac] = { sid: str(s['.name']), name: v.value, icon: self.validIcon(s.icon) };
+		});
+		return out;
+	},
+
+	/* port sections of /etc/config/vantage -> { dev: { name, icon } }: the
+	   user's name for what a port leads to (an access point that can't be
+	   paired, a switch), checked as a station's name is, and an icon of a
+	   station's or 'ap'; the first section for a device wins, past
+	   PORT_MAX are ignored */
+	portMap: function(sections) {
+		var out = Object.create(null), self = this, n = 0;
+		(Array.isArray(sections) ? sections : []).forEach(function(s) {
+			if (!s || s['.type'] !== 'port' || ++n > PORT_MAX) return;
+			var dev = str(s.device), v = self.validateAlias(s.name);
+			if (!PORT_DEV.test(dev) || out[dev] || !v.ok || !v.value) return;
+			out[dev] = { name: v.value, icon: s.icon === 'ap' ? 'ap' : self.validIcon(s.icon) };
 		});
 		return out;
 	},

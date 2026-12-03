@@ -60,12 +60,10 @@ function stampFilterField(node, field, value, slot) {
 
 function filterLinkRowId(node) {
 	if (!node) return null;
+	const row = node.closest ? node.closest('tr') : null;
+	if (row && row._fwliveEventKey != null) return String(row._fwliveEventKey);
 	if (node._fwliveRowId != null) return String(node._fwliveRowId);
-	if (node.closest) {
-		const row = node.closest('tr');
-		if (row && row._fwliveRowId != null) return String(row._fwliveRowId);
-	}
-	return null;
+	return row && row._fwliveRowId != null ? String(row._fwliveRowId) : null;
 }
 
 function filterLinkIdentity(node) {
