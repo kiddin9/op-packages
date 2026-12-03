@@ -127,7 +127,7 @@ jobs:
         ) &
         (
         git_clone https://github.com/sirpdboy/luci-app-taskplan taskplan && mvdir taskplan
-        # git_clone https://github.com/sirpdboy/luci-app-lucky oplucky && mvdir oplucky
+        git_clone https://github.com/gdy666/luci-app-lucky app-lucky && app-lucky/*lucky ./;rm -rf app-lucky
         git_clone https://github.com/sirpdboy/luci-app-partexp partexp && mvdir partexp
         git_clone https://github.com/sirpdboy/netspeedtest speedtest && mvdir speedtest
         git_clone https://github.com/sirpdboy/luci-app-parentcontrol
@@ -409,7 +409,6 @@ jobs:
         git_clone https://github.com/whzhni1/luci-app-tailscale app-tailscale && mv -f app-tailscale/luci* ./;rm -rf app-tailscale
         git_clone https://github.com/whzhni1/luci-app-harbor-file-pro harbor-file && mv -f harbor-file/luci* ./;rm -rf harbor-file
         git_clone https://github.com/whzhni1/luci-app-lucky app-lucky && mv -f app-lucky/luci* ./;rm -rf app-lucky
-        git_clone https://github.com/YunHair/luci-app-gately-plus gately-plus && mv -f gately-plus/luci* ./;rm -rf gately-plus
         git_clone https://github.com/Tokisaki-Galaxy/luci-app-tailscale-community tailscalec && mv -f tailscalec/luci-app* ./;rm -rf tailscalec
         git_clone https://github.com/szwjp/luci-app-ipsec-vpnd
         git_clone https://github.com/arafatrahmanzami/luci-app-easymesh;rm -rf luci-app-easymesh/meta-packages
