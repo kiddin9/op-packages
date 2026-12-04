@@ -1598,6 +1598,20 @@ function is_valid_day(d) {
 	return false;
 }
 
+function lower_day(s) {
+	let t = trim(as_str(s, ''));
+	let map = {
+		'MON': 'mon', 'Mon': 'mon', 'mon': 'mon', '1': 'mon',
+		'TUE': 'tue', 'Tue': 'tue', 'tue': 'tue', '2': 'tue',
+		'WED': 'wed', 'Wed': 'wed', 'wed': 'wed', '3': 'wed',
+		'THU': 'thu', 'Thu': 'thu', 'thu': 'thu', '4': 'thu',
+		'FRI': 'fri', 'Fri': 'fri', 'fri': 'fri', '5': 'fri',
+		'SAT': 'sat', 'Sat': 'sat', 'sat': 'sat', '6': 'sat',
+		'SUN': 'sun', 'Sun': 'sun', 'sun': 'sun', '0': 'sun', '7': 'sun'
+	};
+	return map[t] ?? '';
+}
+
 function parse_days_input(raw) {
 	let tokens = [];
 	if (type(raw) == 'array') {
@@ -1620,20 +1634,6 @@ function parse_days_input(raw) {
 		}
 	}
 	return out;
-}
-
-function lower_day(s) {
-	let t = trim(as_str(s, ''));
-	let map = {
-		'MON': 'mon', 'Mon': 'mon', 'mon': 'mon', '1': 'mon',
-		'TUE': 'tue', 'Tue': 'tue', 'tue': 'tue', '2': 'tue',
-		'WED': 'wed', 'Wed': 'wed', 'wed': 'wed', '3': 'wed',
-		'THU': 'thu', 'Thu': 'thu', 'thu': 'thu', '4': 'thu',
-		'FRI': 'fri', 'Fri': 'fri', 'fri': 'fri', '5': 'fri',
-		'SAT': 'sat', 'Sat': 'sat', 'sat': 'sat', '6': 'sat',
-		'SUN': 'sun', 'Sun': 'sun', 'sun': 'sun', '0': 'sun', '7': 'sun'
-	};
-	return map[t] ?? '';
 }
 
 function read_mem_stats() {

@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-gately
 PKG_VERSION:=0.7.4
-PKG_RELEASE:=19
+PKG_RELEASE:=20
 
 PKG_SOURCE:=gately-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/wangwanjie/gately/tar.gz/v$(PKG_VERSION)?
@@ -161,8 +161,6 @@ define Package/luci-app-gately/install
 	$(call GoPackage/Package/Install/Bin,$(1))
 
 	$(CP) $(PKG_BUILD_DIR)/deploy/openwrt/luci/root/. $(1)/
-	find $(1)/usr/lib $(1)/usr/share $(1)/www -type d -exec chmod 0755 {} + 2>/dev/null || true
-	find $(1)/usr/lib $(1)/usr/share $(1)/www -type f -exec chmod 0644 {} + 2>/dev/null || true
 	chmod 0755 $(1)/usr/libexec/rpcd/luci.gately
 
 	if [ ! -f "$(1)/usr/lib/lua/luci/i18n/gately.zh-cn.lmo" ] && [ -x "$(STAGING_DIR_HOSTPKG)/bin/po2lmo" ]; then \
@@ -192,7 +190,6 @@ define Package/luci-app-gately/install
 		'fi' \
 		'exit 0' \
 		> $(1)/etc/uci-defaults/99-luci-app-gately
-	chmod 0755 $(1)/etc/uci-defaults/99-luci-app-gately
 endef
 
 define Package/luci-app-gately/postrm
@@ -200,7 +197,7 @@ define Package/luci-app-gately/postrm
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.* /tmp/luci-gately-version
 rm -rf /tmp/luci-modulecache/
-killall -HUP rpcd 2>/dev/null || /etc/init.d/rpcd reload 2>/dev/null || true
+/etc/init.d/rpcd reload 2>/dev/null || true
 exit 0
 endef
 
