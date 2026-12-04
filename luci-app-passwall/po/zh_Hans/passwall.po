@@ -2075,3 +2075,168 @@ msgstr "显示全部行"
 
 msgid "The filter only hides rows on this page and changes nothing on the router. Select all skips hidden rows."
 msgstr "筛选只在本页隐藏行，不会改动路由器上的设置。全选会跳过隐藏行。"
+
+msgid "Shunt Mode"
+msgstr "分流方式"
+
+msgid "Standard Mode"
+msgstr "标准分流"
+
+msgid "Simple Mode"
+msgstr "简洁分流"
+
+msgid "Simple Shunt Rules"
+msgstr "简洁分流规则"
+
+msgid "Simple Shunt Rule"
+msgstr "简洁分流规则"
+
+msgid "Take over all traffic & DNS"
+msgstr "接管全局流量与 DNS"
+
+msgid "Recommended. Bypass external China/GFW firewall pre-filtering and let the core handle all traffic and DNS strictly according to the Simple Shunt table below."
+msgstr "推荐开启。绕过外部中国列表/GFW 列表预过滤，所有流量与 DNS 统一进入核心并严格按下方简洁分流表决策，避免规则冲突。"
+
+msgid "Direct DNS for domestic domains"
+msgstr "国内域名直连解析"
+
+msgid "Resolve unmatched mainland China domains (geosite:geolocation-cn / cn) via Direct DNS to preserve local CDN addresses. Explicit shunt rules below take precedence."
+msgstr "未命中显式代理规则的中国大陆域名（geosite:geolocation-cn / cn）自动使用直连 DNS 解析以保留本地 CDN 地址，下方显式分流规则优先。"
+
+msgid "Default Outbound"
+msgstr "默认出站"
+
+msgid "Outbound for traffic not matched by any rule below, and target of 'Use default outbound node'."
+msgstr "未命中下方任何分流规则时的默认出站，同时作为下方规则「使用默认出站节点」的目标节点。"
+
+msgid "Default Fallback Nodes"
+msgstr "默认出站后备节点"
+
+msgid "Ordered backup nodes when the default outbound is a proxy node."
+msgstr "默认出站为代理节点时的有序故障转移后备节点列表。"
+
+msgid "Default Outbound FakeDNS"
+msgstr "默认出站使用 FakeDNS"
+
+msgid "Enable FakeDNS for unmatched traffic routed through a proxy default outbound."
+msgstr "当默认出站为代理节点时，对未命中规则的代理域名启用 FakeDNS。"
+
+msgid "Used to check node availability for ordered failover."
+msgstr "用于检测节点可用性以实现按序故障转移。"
+
+msgid "Interval between health checks, e.g. 3m or 180s (minimum 10s)."
+msgstr "发起健康检查探测的时间间隔，如 3m 或 180s（最小 10s）。"
+
+msgid "Failback Tolerance (ms)"
+msgstr "故障回切容差（毫秒）"
+
+msgid "Default 30000 ms keeps the current healthy node in priority order without latency flapping. Lower it (e.g. 50) to automatically switch back when a faster primary recovers."
+msgstr "默认 30000 毫秒将稳定保持排在前面的可用节点而不因延迟波动频繁切换；调小（如 50）可在主节点恢复且延迟更低时自动切回。"
+
+msgid "Rule Set Source"
+msgstr "规则集来源"
+
+msgid "Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat, or choose Local GeoData for offline conversion via Geoview."
+msgstr "用于拼接内置 MetaCubeX/meta-rules-dat 规则集下载地址的镜像源，离线环境可选择本地 Geo 数据库（需 Geoview）。"
+
+msgid "Local GeoData (Geoview)"
+msgstr "本地 Geo 数据库 (Geoview)"
+
+msgid "Rule Set Download Node"
+msgstr "规则集下载节点"
+
+msgid "Node used to fetch remote .srs rule sets. Automatic reuses the first available proxy outbound (including its fallback chain)."
+msgstr "用于拉取远程 .srs 规则集的出站节点。「自动」将优先复用首个可用代理出站（含其故障转移链）。"
+
+msgid "Rule Set Update Interval"
+msgstr "规则集更新间隔"
+
+msgid "Refresh interval for remote rule sets, e.g. 1d or 12h."
+msgstr "远程规则集的自动更新周期，例如 1d 或 12h。"
+
+msgid "Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name or Edit to configure built-in rule sets, custom URLs, domains, IPs, and preproxy."
+msgstr "规则按从上到下顺序匹配（拖动右侧 ⠿ 可调整优先级）。点击规则名称或「修改」可配置内置规则集、自定义规则集地址、域名、IP 与前置代理。"
+
+msgid "Load Common Rule Presets"
+msgstr "导入常用分流预设"
+
+msgid "Fallback Nodes"
+msgstr "后备节点"
+
+msgid "Built-in Rule Sets"
+msgstr "内置规则集"
+
+msgid "Curated geosite / geoip rule sets from MetaCubeX/meta-rules-dat. Select multiple sets to route them all through the same target outbound."
+msgstr "精选自 MetaCubeX/meta-rules-dat 的常用 geosite / geoip 规则集，支持搜索与分组多选，同行的多个规则集将统一走下方目标出站。"
+
+msgid "Custom Rule Sets"
+msgstr "自定义规则集"
+
+msgid "Enter a full .srs/.json URL, local:/path/to/rule.srs, or an identifier such as geosite/bilibili or geoip/cloudflare. Bare names default to geosite."
+msgstr "可填写完整的 .srs/.json 下载地址、local:/路径/文件.srs 本地规则集，或如 geosite/bilibili、geoip/cloudflare 的标识（纯名称默认按 geosite 处理）。"
+
+msgid "Custom Domains"
+msgstr "自定义域名"
+
+msgid "One domain per line; matches both the root domain and all subdomains automatically (e.g. example.com)."
+msgstr "每行填写一个域名，默认同时匹配根域名及所有子域名（如 example.com）。"
+
+msgid "Optional prefixes: 'full:' (exact match), 'keyword:' (substring match), 'regexp:' (regular expression), '#' (comment)."
+msgstr "可选前缀：'full:'（完整精确匹配）、'keyword:'（关键字匹配）、'regexp:'（正则表达式）、'#'（注释行）。"
+
+msgid "Custom IP / CIDR"
+msgstr "自定义 IP / CIDR"
+
+msgid "One IPv4 / IPv6 address or CIDR block per line (e.g. 1.1.1.1 or 149.154.160.0/20). '#' for comments."
+msgstr "每行填写一个 IPv4 / IPv6 地址或 CIDR 网段（如 1.1.1.1 或 149.154.160.0/20），'#' 开头表示注释。"
+
+msgid "Primary target outbound for traffic matching any condition above (OR logic)."
+msgstr "命中上方任一条件（逻辑或 OR）时的主目标出站。"
+
+msgid "Ordered failover nodes (drag to reorder priority). Automatically used in sequence when the primary node fails health checks."
+msgstr "按优先级排列的故障转移后备节点（支持拖动调整顺序），当主节点健康检查失败时自动按序接管。"
+
+msgid "Optional pre-proxy node used to dial the primary node of this rule."
+msgstr "可选的前置代理节点，启用后该规则的主节点将通过此前置节点链式拨号。"
+
+msgid "Enable FakeDNS for domains matched by this rule (requires FakeDNS Main switch on the Shunt node)."
+msgstr "对该规则命中的代理域名启用 FakeDNS（需先在分流节点开启 FakeDNS 总开关）。"
+
+msgid "Optional target ports or ranges separated by commas, e.g. 80,443,1000:2000."
+msgstr "可选目标端口或端口范围，多个端口用英文逗号分隔，如 80,443,1000:2000。"
+
+msgid "Common & Regions"
+msgstr "常用与区域"
+
+msgid "AI Services"
+msgstr "AI 服务"
+
+msgid "Streaming & Media"
+msgstr "流媒体与视频"
+
+msgid "Social & Messaging"
+msgstr "社交与通讯"
+
+msgid "Gaming Platforms"
+msgstr "游戏平台"
+
+msgid "Cloud & Development"
+msgstr "开发与云服务"
+
+msgid "Finance & Payments"
+msgstr "金融与支付"
+
+msgid "Mainland China"
+msgstr "中国大陆服务"
+
+msgid "GeoIP · Services"
+msgstr "GeoIP · 服务商"
+
+msgid "GeoIP · Regions"
+msgstr "GeoIP · 国家与地区"
+
+msgid "Rule"
+msgstr "规则"
+
+msgid "Use default outbound node"
+msgstr "使用默认出站节点"

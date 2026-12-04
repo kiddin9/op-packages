@@ -43,25 +43,22 @@ local function get_write()
 	return function(self, section, value)
 		if node_save_before and node_save_before ~= current_node_id then return end
 		if load_shunt == "1" then return end
-		if verify_option then
-			if verify_option:formvalue(section) == current_node_id then
-				m:set(current_node_id, self.option, value)
-			end
-		else
-			m:set(current_node_id, self.option, value)
+		if verify_option and verify_option:formvalue(section) ~= current_node_id then
+			return
 		end
+		return m:set(current_node_id, self.option, value)
 	end
 end
 local function get_remove()
 	return function(self, section)
 		if node_save_before and node_save_before ~= current_node_id then return end
 		if load_shunt == "1" then return end
-		if verify_option then
-			if verify_option:formvalue(section) == current_node_id then
-				m:del(current_node_id, self.option)
-			end
-		else
+		if verify_option and verify_option:formvalue(section) ~= current_node_id then
+			return
+		end
+		if m:get(current_node_id, self.option) ~= nil then
 			m:del(current_node_id, self.option)
+			return true
 		end
 	end
 end
@@ -97,6 +94,16 @@ local function add_depends(o, deps)
 	else
 		o:depends(deps)
 	end
+end
+
+local shunt_mode = add_option(ListValue, "shunt_mode", translate("Shunt Mode"))
+shunt_mode:value("", translate("Standard Mode"))
+shunt_mode:value("simple", translate("Simple Mode"))
+shunt_mode.default = ""
+
+if (m:get(current_node_id, "shunt_mode") or "") == "simple" then
+	local simple_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/simple_shunt_options.lua")
+	return setfenv(simple_lua, getfenv(1))(m, s, data, add_option)
 end
 
 if current_node.type == "Xray" then

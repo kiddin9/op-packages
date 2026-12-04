@@ -780,20 +780,21 @@ wan_log_baseline_marker_matches_expected() {
 # Snapshot firewall.<wan>.log once before the first enable changes UCI.
 # An empty value in the versioned marker means the option was unset. Skipped
 # when a matching, zone-bound baseline already exists.
+# Return 2 for an unbound legacy marker and 1 for other failures.
 # Disable does not snapshot: a pre-existing/foreign log bit is an operator
 # request to turn logging off; uninstall must not put that bit back.
 maybe_snapshot_wan_log_baseline() {
 	zone="$1"
 	path="$(wan_log_baseline_path)"
 	[ -n "$zone" ] || return 1
-	wan_log_legacy_baseline_exists && return 1
+	wan_log_legacy_baseline_exists && return 2
 	[ -L "$path" ] && return 1
 	if [ -e "$path" ]; then
 		# A mutating Enable requires a baseline that belongs to this zone.
-		# Preserve legacy and malformed markers for manual recovery.
+		# Preserve malformed versioned markers for manual recovery.
 		wan_log_baseline_read "$path" || return 1
-		wan_log_baseline_identity_matches_zone "$zone"
-		return $?
+		wan_log_baseline_identity_matches_zone "$zone" || return 1
+		return 0
 	fi
 	_dir=$(dirname "$path")
 	[ -n "$_dir" ] || return 1
@@ -1612,8 +1613,7 @@ enable_wan_logging() {
 		# Already-on with a lost baseline: reconstruct the value before this
 		# package's owned filter-log bit was enabled. Preserve other log-mask
 		# bits so uninstall cannot erase unrelated logging settings. The helper
-		# skips an existing baseline. Failure stays best-effort and must not
-		# become baseline_snapshot_failed.
+		# skips an existing baseline. Snapshot failures are ignored on this path.
 		baseline=$(wan_filter_log_clear_value "$current")
 		maybe_snapshot_wan_log_baseline "$zone" "$baseline" || true
 		if ! wan_log_generation_bump >/dev/null; then
@@ -1626,9 +1626,14 @@ enable_wan_logging() {
 		return 0
 	fi
 
-	if ! maybe_snapshot_wan_log_baseline "$zone"; then
+	_snapshot_rc=0
+	maybe_snapshot_wan_log_baseline "$zone" || _snapshot_rc=$?
+	if [ "$_snapshot_rc" -ne 0 ]; then
 		release_wan_log_lock
-		wan_log_error_json "$zone_json" baseline_snapshot_failed
+		case "$_snapshot_rc" in
+			2) wan_log_error_json "$zone_json" legacy_baseline_present ;;
+			*) wan_log_error_json "$zone_json" baseline_snapshot_failed ;;
+		esac
 		return 0
 	fi
 

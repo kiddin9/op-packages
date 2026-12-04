@@ -245,7 +245,19 @@ load_acl() {
 			}
 
 			use_shunt_node=0
-			[ -n "$node" ] && [ "$(config_n_get $node protocol)" = "_shunt" ] && use_shunt_node=1
+			[ -n "$node" ] && [ "$(config_n_get $node protocol)" = "_shunt" ] && {
+				use_shunt_node=1
+				[ "${use_global_config}" = "0" ] && [ "$(config_n_get $node shunt_mode)" = "simple" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
+					use_direct_list=0
+					use_proxy_list=0
+					use_block_list=0
+					use_gfw_list=0
+					chn_list=0
+					tcp_proxy_mode="proxy"
+					udp_proxy_mode="proxy"
+					use_shunt_node=0
+				}
+			}
 
 			[ "${use_global_config}" = "1" ] && {
 				if [ "$(config_get_type $NODE)" = "socks" ]; then
@@ -382,18 +394,32 @@ load_acl() {
 							ipset -! create $shunt6_set_name nethash family inet6 maxelem 1048576 timeout 172800
 							# 预加载分流规则 ip 到 ipset
 							local GEOIP_CODE=""
-							local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 							local shunt_group=$(config_n_get $node shunt_group)
 							local shunt_id
-							for shunt_id in $shunt_ids; do
-								[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
-								config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $shunt_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-								config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $shunt6_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-								[ "$USE_GEOVIEW" = "1" ] && {
-									local geoip_code=$(config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-									[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
-								}
-							done
+							if [ "$(config_n_get $node shunt_mode)" = "simple" ]; then
+								local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+								for shunt_id in $spl_ids; do
+									[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
+									[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $shunt_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $shunt6_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+									[ "$USE_GEOVIEW" = "1" ] && {
+										local geoip_code=$( { uci -q get $CONFIG.$shunt_id.rule_sets; uci -q get $CONFIG.$shunt_id.rule_set_urls; uci -q get $CONFIG.$shunt_id.ip_cidrs; } | tr ' ' '\n' | grep -E "^geoip[/:]" | grep -Ev "^geoip[/:]private$" | sed -E 's/^geoip[/:](.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
+										[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
+									}
+								done
+							else
+								local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+								for shunt_id in $shunt_ids; do
+									[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+									config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $shunt_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+									config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $shunt6_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+									[ "$USE_GEOVIEW" = "1" ] && {
+										local geoip_code=$(config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
+										[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
+									}
+								done
+							fi
 							if [ -n "$GEOIP_CODE" ]; then
 								get_geoip $GEOIP_CODE ipv4 | sed -e "s/^/add $shunt_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 								get_geoip $GEOIP_CODE ipv6 | sed -e "s/^/add $shunt6_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
@@ -972,18 +998,34 @@ add_firewall_rule() {
 	#分流列表
 	[ "$USE_SHUNT_NODE" = "1" ] && {
 		local GEOIP_CODE=""
-		local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 		local shunt_group=$(config_n_get $NODE shunt_group)
 		local shunt_id
-		for shunt_id in $shunt_ids; do
-			[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
-			config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-			config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-			[ "$USE_GEOVIEW" = "1" ] && {
-				local geoip_code=$(config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-				[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
+		if [ "$(config_n_get $NODE shunt_mode)" = "simple" ]; then
+			[ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && {
+				local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+				for shunt_id in $spl_ids; do
+					[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
+					[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+					[ "$USE_GEOVIEW" = "1" ] && {
+						local geoip_code=$( { uci -q get $CONFIG.$shunt_id.rule_sets; uci -q get $CONFIG.$shunt_id.rule_set_urls; uci -q get $CONFIG.$shunt_id.ip_cidrs; } | tr ' ' '\n' | grep -E "^geoip[/:]" | grep -Ev "^geoip[/:]private$" | sed -E 's/^geoip[/:](.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
+						[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
+					}
+				done
 			}
-		done
+		else
+			local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+			for shunt_id in $shunt_ids; do
+				[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+				config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+				config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+				[ "$USE_GEOVIEW" = "1" ] && {
+					local geoip_code=$(config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
+					[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
+				}
+			done
+		fi
 		if [ -n "$GEOIP_CODE" ]; then
 			get_geoip $GEOIP_CODE ipv4 | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 			get_geoip $GEOIP_CODE ipv6 | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R

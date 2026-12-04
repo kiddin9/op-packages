@@ -50,6 +50,7 @@ function index()
 	entry({"admin", "services", appname, "node_subscribe_config"}, cbi(appname .. "/client/node_subscribe_config")).leaf = true
 	entry({"admin", "services", appname, "node_config"}, cbi(appname .. "/client/node_config")).leaf = true
 	entry({"admin", "services", appname, "shunt_rules"}, cbi(appname .. "/client/shunt_rules")).leaf = true
+	entry({"admin", "services", appname, "simple_shunt_rules"}, cbi(appname .. "/client/simple_shunt_rules")).leaf = true
 	entry({"admin", "services", appname, "socks_config"}, cbi(appname .. "/client/socks_config")).leaf = true
 	entry({"admin", "services", appname, "acl"}, cbi(appname .. "/client/acl"), _("Access control"), 98).leaf = true
 	entry({"admin", "services", appname, "acl_config"}, cbi(appname .. "/client/acl_config")).leaf = true
@@ -102,6 +103,7 @@ function index()
 	entry({"admin", "services", appname, "get_shunt_rules"}, call("get_shunt_rules")).leaf = true
 	entry({"admin", "services", appname, "add_shunt_rule"}, call("add_shunt_rule")).leaf = true
 	entry({"admin", "services", appname, "delete_select_shunt_rules"}, call("delete_select_shunt_rules")).leaf = true
+	entry({"admin", "services", appname, "init_simple_shunt_presets"}, call("init_simple_shunt_presets")).leaf = true
 
 	--[[rule_list]]
 	entry({"admin", "services", appname, "read_rulelist"}, call("read_rulelist")).leaf = true
@@ -630,7 +632,26 @@ function clear_all_nodes()
 		uci_del(t[".name"], "node")
 	end)
 	uci_foreach("nodes", function(node)
-		uci_del(node['.name'])
+		if node.protocol ~= "_shunt" then
+			uci_del(node['.name'])
+		else
+			uci_del(node['.name'], "default_fallback_nodes")
+			uci_del(node['.name'], "ruleset_download_detour")
+			if node.default_node and not node.default_node:find("^_") then
+				if node.shunt_mode == "simple" then
+					uci_del(node['.name'], "default_node")
+				else
+					uci_set(node['.name'], "default_node", "_direct")
+				end
+			end
+		end
+	end)
+	uci_foreach("simple_shunt_rule", function(r)
+		uci_del(r[".name"], "fallback_nodes")
+		uci_del(r[".name"], "proxy_tag")
+		if r.node and r.node ~= "" and not r.node:find("^_") then
+			uci_set(r[".name"], "node", "_default")
+		end
 	end)
 	uci_foreach("subscribe_list", function(t)
 		uci_del(t[".name"], "md5")
@@ -711,6 +732,56 @@ function delete_select_nodes()
 			end
 			if t["fallback_node"] == w then
 				uci_del(t[".name"], "fallback_node")
+			end
+			if t["ruleset_download_detour"] == w then
+				uci_del(t[".name"], "ruleset_download_detour")
+			end
+			if t["default_fallback_nodes"] then
+				local dfbs = uci:get_list(c_config, t[".name"], "default_fallback_nodes") or {}
+				local new_dfbs, dfb_changed = {}, false
+				for _, fn in ipairs(dfbs) do
+					if fn ~= w then new_dfbs[#new_dfbs + 1] = fn else dfb_changed = true end
+				end
+				if dfb_changed then uci_set(t[".name"], "default_fallback_nodes", new_dfbs) end
+			end
+			if t["default_node"] == w then
+				local dfbs = uci:get_list(c_config, t[".name"], "default_fallback_nodes") or {}
+				if #dfbs > 0 then
+					local promoted = table.remove(dfbs, 1)
+					uci_set(t[".name"], "default_node", promoted)
+					uci_set(t[".name"], "default_fallback_nodes", dfbs)
+				elseif t["shunt_mode"] == "simple" then
+					uci_del(t[".name"], "default_node")
+				else
+					uci_set(t[".name"], "default_node", "_direct")
+				end
+			end
+		end)
+		uci_foreach("simple_shunt_rule", function(r)
+			local rname = r[".name"]
+			if r["proxy_tag"] == w then
+				uci_del(rname, "proxy_tag")
+			end
+			local fbs = uci:get_list(c_config, rname, "fallback_nodes") or {}
+			local new_fbs, fb_changed = {}, false
+			for _, fn in ipairs(fbs) do
+				if fn ~= w then
+					new_fbs[#new_fbs + 1] = fn
+				else
+					fb_changed = true
+				end
+			end
+			if r["node"] == w then
+				if #new_fbs > 0 then
+					local promoted = table.remove(new_fbs, 1)
+					uci_set(rname, "node", promoted)
+					fb_changed = true
+				else
+					uci_set(rname, "node", "_default")
+				end
+			end
+			if fb_changed then
+				uci_set(rname, "fallback_nodes", new_fbs)
 			end
 		end)
 		uci_foreach("subscribe_list", function(t)
@@ -1333,6 +1404,39 @@ function delete_select_shunt_rules()
 		http.redirect(api.url("rule"))
 	else
 		uci_save(true, true)
+	end
+end
+
+function init_simple_shunt_presets()
+	local simple_util = require "luci.passwall.util_simple_shunt"
+	local group = api.trim(http.formvalue("group") or "")
+	if group:lower() == "default" then group = "" end
+	local from = http.formvalue("from") or ""
+	local src = http.formvalue("src") or ""
+
+	for _, p in ipairs(simple_util.DEFAULT_PRESETS) do
+		local uid = p.id
+		if group ~= "" or uci_get(uid) then
+			uid = "spl_" .. api.gen_random_char(6)
+		end
+		uci:section(c_config, "simple_shunt_rule", uid)
+		uci_set(uid, "enabled", p.enabled or "1")
+		uci_set(uid, "remarks", p.remarks)
+		uci_set(uid, "rule_sets", p.rule_sets)
+		uci_set(uid, "node", p.node or "_default")
+		if group ~= "" then
+			uci_set(uid, "group", group)
+		end
+	end
+	uci_set("@global[0]", "flush_set", "1")
+	uci_save()
+
+	if from == "acl" and src ~= "" then
+		http.redirect(api.url("acl_config", src))
+	elseif from == "node" and src ~= "" then
+		http.redirect(api.url("node_config", src))
+	else
+		http.redirect(api.url("settings"))
 	end
 end
 

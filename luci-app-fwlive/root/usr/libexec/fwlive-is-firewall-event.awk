@@ -225,7 +225,7 @@ function json_escape(s, out, i, c) {
 	}
 	return out
 }
-function summary_top(counts, limit, out, i, k, best, best_n) {
+function summary_top(counts, limit, shorten_rules, out, i, k, best, best_n, label) {
 	for (k in summary_picked) delete summary_picked[k]
 	out = "["
 	for (i = 0; i < limit; i++) {
@@ -237,8 +237,13 @@ function summary_top(counts, limit, out, i, k, best, best_n) {
 		}
 		if (best == "") break
 		summary_picked[best] = 1
+		label = best
+		# Rule labels are ASCII tokens and blanks in the C locale.
+		# Keep both ends within 64 bytes without changing the counting key.
+		if (shorten_rules && length(label) > 64)
+			label = substr(label, 1, 30) "..." substr(label, length(label) - 30)
 		if (i) out = out ","
-		out = out "{\"value\":\"" json_escape(best) "\",\"count\":" best_n "}"
+		out = out "{\"value\":\"" json_escape(label) "\",\"count\":" best_n "}"
 	}
 	return out "]"
 }
@@ -255,7 +260,7 @@ function summary_add(s, action, src, dst, rule) {
 function summary_json(out) {
 	out = "{\"scope\":\"top of shown sample\",\"top_talkers\":" summary_top(summary_talker_counts, 3)
 	out = out ",\"top_drops\":" summary_top(summary_drop_counts, 3)
-	out = out ",\"top_rules\":" summary_top(summary_rule_counts, 3) "}"
+	out = out ",\"top_rules\":" summary_top(summary_rule_counts, 3, 1) "}"
 	# LC_ALL=C makes this a byte budget; utf8_prefix keeps field cuts valid.
 	if (length(out) > 1024) return "{\"scope\":\"top of shown sample\",\"truncated\":true}"
 	return out

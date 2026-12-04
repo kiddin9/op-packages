@@ -1456,7 +1456,64 @@ function gen_config(var)
 			end
 		end
 
-		if node and node.protocol == "_shunt" then
+		if node and node.protocol == "_shunt" and node.shunt_mode == "simple" then
+			inner_fakedns = node.fakedns or "0"
+			local simple_util = require "luci.passwall.util_simple_shunt"
+			local spl_res = simple_util.build_xray_simple({
+				flag = flag,
+				node = node,
+				outbounds = outbounds,
+				balancers = balancers,
+				rules = rules,
+				dns_domain_rules = dns_domain_rules,
+				get_node_by_id = get_node_by_id,
+				gen_outbound_get_tag = gen_outbound_get_tag,
+				gen_loopback = gen_loopback,
+				xray_settings = xray_settings,
+				no_run = NO_RUN,
+				run_in_global = run_in_global,
+			})
+			COMMON.default_outbound_tag = spl_res.default_outbound_tag
+			if spl_res.default_fakedns then
+				remote_dns_fake = true
+			end
+			if spl_res.need_observatory then
+				if burstObservatory then
+					if not api.is_exist(burstObservatory.subjectSelector, "spln-") then
+						table.insert(burstObservatory.subjectSelector, "spln-")
+					end
+				elseif observatory then
+					if not api.is_exist(observatory.subjectSelector, "spln-") then
+						table.insert(observatory.subjectSelector, "spln-")
+					end
+				else
+					observatory = {
+						subjectSelector = { "spln-" },
+						probeUrl = spl_res.health_url,
+						probeInterval = spl_res.health_interval,
+						enableConcurrency = true,
+					}
+				end
+			end
+			if spl_res.default_outbound_tag then
+				local def_rule = {
+					_flag = "default",
+					outboundTag = spl_res.default_outbound_tag,
+				}
+				if (node.domainStrategy or "IPOnDemand") == "IPIfNonMatch" then
+					def_rule.port = "1-65535"
+				else
+					def_rule.network = "tcp,udp"
+				end
+				table.insert(rules, def_rule)
+			end
+			routing = {
+				domainStrategy = node.domainStrategy or "IPOnDemand",
+				domainMatcher = node.domainMatcher or "hybrid",
+				balancers = #balancers > 0 and balancers or nil,
+				rules = rules,
+			}
+		elseif node and node.protocol == "_shunt" then
 			inner_fakedns = node.fakedns or "0"
 
 			local function gen_shunt_node(rule_name, _node_id)

@@ -53,6 +53,11 @@
 .cbi-dynamiclist-panel li[data-key]:hover {
 	background-color: rgba(0, 123, 255, 0.1);
 }
+.cbi-dynamiclist-panel li[data-key].is-selected {
+	background: Highlight !important;
+	color: HighlightText !important;
+	font-weight: 600 !important;
+}
 
 .dl-dropdown-container {
 	display: inline-block;
@@ -473,12 +478,57 @@
 		panel.style.visibility = "";
 	}
 
+	function dl_syncActiveItem(cbid, listContainer, activeKey) {
+		if (!listContainer) return;
+		let targetLi = null;
+		listContainer.querySelectorAll("li[data-key]").forEach(li => {
+			if (activeKey && li.getAttribute("data-key") === activeKey) {
+				li.classList.add("is-selected");
+				targetLi = li;
+			} else {
+				li.classList.remove("is-selected");
+			}
+		});
+		if (targetLi) {
+			const parentGroup = targetLi.closest(".dl-group");
+			listContainer.querySelectorAll(".dl-group").forEach(gp => {
+				const gul = gp.querySelector(".dl-group-list");
+				const gname = gp.getAttribute("data-group");
+				const gar = document.getElementById("arrow-" + cbid + "-" + gname);
+				if (gp === parentGroup) {
+					if (gul) gul.style.display = "block";
+					if (gar) gar.className = "dl-arrow-down-small";
+				} else {
+					if (gul) gul.style.display = "none";
+					if (gar) gar.className = "dl-arrow-right";
+				}
+			});
+			requestAnimationFrame(() => {
+				targetLi.scrollIntoView({ block: "nearest" });
+			});
+		}
+	}
+
 	// 打开/关闭面板
 	function dl_openPanel(cbid, display, panel, listContainer, searchInput) {
+		if (panel._docClickHandler) {
+			document.removeEventListener("click", panel._docClickHandler);
+			panel._docClickHandler = null;
+		}
+		if (panel._repositionHandler) {
+			window.removeEventListener("scroll", panel._repositionHandler, true);
+			window.removeEventListener("resize", panel._repositionHandler);
+			panel._repositionHandler = null;
+		}
 		if (!panel._moved) {
 			document.body.appendChild(panel);
 			panel._moved = true;
 		}
+		panel._anchorEl = display;
+		const activeKey = (panel._replaceItem && panel._replaceItem.isConnected)
+			? panel._replaceItem.getAttribute("data-key")
+			: "";
+		dl_syncActiveItem(cbid, listContainer, activeKey);
 		panel.style.display = "block";
 		dl_repositionPanel(panel, display);
 		// 失焦监听
@@ -486,10 +536,10 @@
 			const target = e.target;
 			if (panel.style.display !== "none") {
 				if (!panel.contains(target) && !display.contains(target)) {
-					dl_closePanel(cbid, panel, listContainer, searchInput, display);
+					dl_closePanel(cbid, panel, listContainer, searchInput);
 				}
 			}
-		}
+		};
 		panel._docClickHandler = handler;
 		document.addEventListener("click", handler);
 		// 滚动 / resize 自动 reposition
@@ -499,7 +549,7 @@
 			ticking = true;
 			requestAnimationFrame(function () {
 				ticking = false;
-				dl_repositionPanel(panel, display);
+				dl_repositionPanel(panel, panel._anchorEl || display);
 			});
 		};
 		panel._repositionHandler = repositionHandler;
@@ -508,8 +558,13 @@
 	}
 	function dl_closePanel(cbid, panel, listContainer, searchInput) {
 		panel.style.display = "none";
-		searchInput.value = "";
-		dl_filterList("", cbid, listContainer, searchInput);
+		panel._replaceItem = null;
+		panel._anchorEl = null;
+		if (searchInput) searchInput.value = "";
+		if (listContainer && searchInput) {
+			dl_filterList("", cbid, listContainer, searchInput);
+			listContainer.querySelectorAll("li[data-key].is-selected").forEach(li => li.classList.remove("is-selected"));
+		}
 		// document click
 		if (panel._docClickHandler) {
 			document.removeEventListener("click", panel._docClickHandler);
@@ -523,21 +578,84 @@
 		}
 	}
 
+	function dl_find_selected_item(container, key) {
+		return Array.from(container.querySelectorAll(".dl-selected-item")).find(el => el.getAttribute("data-key") === key);
+	}
+
+	function dl_replace_item(cbid, targetItem, newKey, newLabel) {
+		const container = document.getElementById(cbid + ".selected");
+		if (!container || !targetItem) return;
+		const oldKey = targetItem.getAttribute("data-key") || "";
+		newLabel = (newLabel || newKey).trim();
+		if (oldKey === newKey) return;
+		const dup = dl_find_selected_item(container, newKey);
+		if (dup && dup !== targetItem) {
+			const oldLblEl = targetItem.querySelector(".dl-selected-label");
+			const oldLabel = oldLblEl ? oldLblEl.textContent : oldKey;
+			dup.setAttribute("data-key", oldKey);
+			const dupLbl = dup.querySelector(".dl-selected-label");
+			if (dupLbl) {
+				dupLbl.textContent = oldLabel;
+				dupLbl.title = oldLabel;
+			}
+		}
+		targetItem.setAttribute("data-key", newKey);
+		const lbl = targetItem.querySelector(".dl-selected-label");
+		if (lbl) {
+			lbl.textContent = newLabel;
+			lbl.title = newLabel;
+		}
+		dl_update_hidden(cbid);
+	}
+
 	function dl_add_item(cbid, key, label) {
 		const container = document.getElementById(cbid + ".selected");
-		const hidden = document.getElementById(cbid + ".hidden");
-		if (container.querySelector(`[data-key="${key}"]`)) return;
+		if (!container) return;
+		label = (label || key).trim();
+		if (dl_find_selected_item(container, key)) return;
 		const item = document.createElement("div");
 		item.className = "cbi-input-value cbi-input-select dl-dropdown-display dl-selected-item";
 		item.setAttribute("data-key", key);
+		const safeLabel = dl_escape_html(label);
 		item.innerHTML = `
-			<span class="dl-selected-label" style="cursor:grab;" title="${label}">${label}</span>
-			<span class="dl-remove">×</span>
+			<span class="dl-selected-label" style="cursor:pointer;text-overflow:ellipsis;" title="${safeLabel}">${safeLabel}</span>
+			<span class="dl-arrow-down" style="flex-shrink:0;"></span>
+			<span class="dl-remove" style="flex-shrink:0;">×</span>
 		`;
-		item.querySelector(".dl-remove").onclick = function(){
+		item.querySelector(".dl-remove").addEventListener("click", function(e){
+			e.stopPropagation();
+			const panel = document.getElementById(cbid + ".panel");
+			const listContainer = document.getElementById(cbid + ".list");
+			const searchInput = document.getElementById(cbid + ".search");
+			if (panel && panel._replaceItem === item) {
+				dl_closePanel(cbid, panel, listContainer, searchInput);
+			}
 			item.remove();
 			dl_update_hidden(cbid);
-		};
+		});
+		item.addEventListener("click", function(e){
+			e.stopPropagation();
+			if (container._dragging) return;
+			const panel = document.getElementById(cbid + ".panel");
+			const display = document.getElementById(cbid + ".display");
+			const labelSpan = document.getElementById(cbid + ".label");
+			const searchInput = document.getElementById(cbid + ".search");
+			const listContainer = document.getElementById(cbid + ".list");
+			if (!panel || !listContainer || !searchInput) return;
+			dl_render_dropdown_list(cbid, panel, listContainer, labelSpan, searchInput, display);
+			document.querySelectorAll(".cbi-dynamiclist-panel").forEach(p => {
+				if (p !== panel) p.style.display = "none";
+			});
+			if (panel.style.display !== "none" && panel._anchorEl === item) {
+				dl_closePanel(cbid, panel, listContainer, searchInput);
+			} else {
+				if (panel.style.display !== "none") {
+					dl_closePanel(cbid, panel, listContainer, searchInput);
+				}
+				panel._replaceItem = item;
+				dl_openPanel(cbid, item, panel, listContainer, searchInput);
+			}
+		});
 		container.appendChild(item);
 		dl_update_hidden(cbid);
 	}
@@ -592,7 +710,7 @@
 		}
 
 		// 分组项
-		data.group_order.forEach(gname => {
+		(Array.isArray(data.group_order) ? data.group_order : []).forEach(gname => {
 			const items = data.groups[gname];
 
 			html += `
@@ -635,9 +753,12 @@
 			while(li && li !== listContainer && !li.hasAttribute('data-key')) li = li.parentNode;
 			if(!li || li === listContainer) return;
 			const key = li.getAttribute('data-key') || "";
-			const text = li.querySelector(".dl-item-label")?.textContent || li.textContent || key;
-			//改值
-			dl_add_item(cbid, key, text);
+			const text = (li.querySelector(".dl-item-label")?.textContent || li.textContent || key).trim();
+			if (panel._replaceItem && panel._replaceItem.isConnected) {
+				dl_replace_item(cbid, panel._replaceItem, key, text);
+			} else {
+				dl_add_item(cbid, key, text);
+			}
 			labelSpan.innerText = "<%=translate("-- Please choose --")%>";
 			dl_closePanel(cbid,panel,listContainer,searchInput);
 		});
@@ -645,7 +766,7 @@
 		// 搜索功能
 		searchInput.addEventListener("input", function() {
 			dl_filterList(this.value, cbid, listContainer, searchInput);
-			dl_repositionPanel(panel, display);
+			dl_repositionPanel(panel, panel._anchorEl || display);
 		});
 		searchInput.addEventListener('keydown', function(e) {
 			const isEnter = e.key === "Enter" || e.keyCode === 13;
@@ -661,7 +782,7 @@
 				const g = this.closest(".dl-group")?.getAttribute("data-group");
 				if (g) {
 					dl_toggleGroup(listContainer, cbid, g);
-					dl_repositionPanel(panel, display);
+					dl_repositionPanel(panel, panel._anchorEl || display);
 				}
 			});
 		});

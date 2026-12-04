@@ -1,0 +1,312 @@
+local api = require "luci.passwall.api"
+local simple_util = require "luci.passwall.util_simple_shunt"
+api.set_default_cbi()
+
+local datatypes = api.datatypes
+local http = require "luci.http"
+
+m = Map()
+
+local from = http.formvalue("from") or ""
+local src = http.formvalue("src") or ""
+if from == "global" then
+	m.redirect = api.url("settings")
+elseif from == "acl" and src ~= "" then
+	m.redirect = api.url("acl_config", src)
+elseif from == "node" and src ~= "" then
+	m.redirect = api.url("node_config", src)
+else
+	m.redirect = api.url("settings")
+end
+
+if not arg[1] or not m:get(arg[1]) then
+	http.redirect(m.redirect)
+	return
+end
+
+m:appendTemplate("/cbi/nodes_dynamiclist_com")
+m:appendTemplate("/cbi/nodes_listvalue_com")
+
+function m.on_before_save(self)
+	self:set("@global[0]", "flush_set", "1")
+end
+
+m.description = (m.description or "") .. "\n" .. [[
+	<style>
+		div[id^="cbid.passwall."] .cbi-value-field {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0.8em;
+		}
+		div[id^="cbid.passwall."] .cbi-checkbox {
+			display: inline-flex;
+			align-items: center;
+		}
+	</style>
+]]
+
+local function clean_lines(text)
+	if not text then return {} end
+	local nbsp = string.char(0xC2, 0xA0)
+	local fw_space = string.char(0xE3, 0x80, 0x80)
+	text = tostring(text)
+		:gsub("\t", " ")
+		:gsub(nbsp, " ")
+		:gsub(fw_space, " ")
+		:gsub("\r\n", "\n")
+	local lines, seen = {}, {}
+	for line in text:gmatch("[^\n]+") do
+		line = api.trim(line)
+		if line ~= "" and not seen[line] then
+			seen[line] = true
+			lines[#lines + 1] = line
+		end
+	end
+	return lines
+end
+
+local current_group = (m:get(arg[1], "group") or ""):lower()
+local remarks_lookup = {}
+local groups = {}
+m:foreach("simple_shunt_rule", function(r)
+	if r[".name"] ~= arg[1] then
+		local rg = (r.group or ""):lower()
+		if r.remarks and rg == current_group then
+			remarks_lookup[r.remarks] = r[".name"]
+		end
+		if r.group and r.group ~= "" then
+			groups[r.group] = true
+		end
+	end
+end)
+
+local node_list = api.get_node_list()
+
+s = m:section(NamedSection, arg[1], "simple_shunt_rule", translate("Simple Shunt Rule"))
+s.addremove = false
+s.dynamic = false
+
+local o
+
+o = s:option(Flag, "enabled", translate("Enable"))
+o.default = "1"
+o.rmempty = false
+
+local remarks = s:option(Value, "remarks", translate("Remarks"))
+remarks.default = arg[1]
+remarks.rmempty = false
+remarks.validate = function(self, value)
+	value = api.trim(value or "")
+	if value == "" then
+		return nil, translate("Remark cannot be empty.")
+	end
+	if remarks_lookup[value] then
+		return nil, translate("This remark already exists, please change a new remark.")
+	end
+	return value
+end
+
+o = s:option(Value, "group", translate("Shunt Rule Group"))
+o.default = ""
+o:value("", translate("default"))
+for k, _ in pairs(groups) do
+	o:value(k)
+end
+o.write = function(self, section, value)
+	value = api.trim(value or "")
+	if value == "" or value:lower() == "default" then
+		return m:del(section, self.option)
+	end
+	return m:set(section, self.option, value)
+end
+
+-- 1. Built-in Rule Sets (searchable & grouped multi-select)
+local rs_opt = s:option(DynamicList, "rule_sets", translate("Built-in Rule Sets"),
+	translate("Curated geosite / geoip rule sets from MetaCubeX/meta-rules-dat. Select multiple sets to route them all through the same target outbound."))
+rs_opt.template = m:template_path("/cbi/nodes_dynamiclist")
+rs_opt.group = {}
+for _, item in ipairs(simple_util.SIMPLE_RULE_SETS) do
+	rs_opt:value(item.key, item.label)
+	rs_opt.group[#rs_opt.group + 1] = translate(item.group)
+end
+
+-- 2. Custom Rule Sets (URLs / local paths / arbitrary geosite or geoip identifiers)
+local custom_rs = s:option(DynamicList, "rule_set_urls", translate("Custom Rule Sets"),
+	translate("Enter a full .srs/.json URL, local:/path/to/rule.srs, or an identifier such as geosite/bilibili or geoip/cloudflare. Bare names default to geosite."))
+custom_rs.validate = function(self, value, t)
+	local arr = type(value) == "table" and value or { value }
+	for _, v in ipairs(arr) do
+		v = api.trim(v or "")
+		if v ~= "" then
+			local ok = false
+			if v:match("^https?://%S+$") or v:match("^local:/%S+$") or v:match("^/%S+$") then
+				ok = true
+			elseif v:match("^(geosite[/:])?[%w!@%.%_%-]+$") or v:match("^geoip[/:][%w!@%.%_%-]+$") then
+				ok = true
+			end
+			if not ok then
+				return nil, v .. " " .. translate("Not true format, please re-enter!")
+			end
+		end
+	end
+	return value
+end
+
+-- 3. Custom Domains (bulk multi-line textarea backed by clean UCI list)
+local dom_opt = s:option(TextValue, "domains", translate("Custom Domains"))
+dom_opt.rows = 6
+dom_opt.wrap = "off"
+dom_opt.description = "<ul>"
+	.. "<li>" .. translate("One domain per line; matches both the root domain and all subdomains automatically (e.g. example.com).") .. "</li>"
+	.. "<li>" .. translate("Optional prefixes: 'full:' (exact match), 'keyword:' (substring match), 'regexp:' (regular expression), '#' (comment).") .. "</li>"
+	.. "</ul>"
+dom_opt.cfgvalue = function(self, section)
+	local v = m:get(section, self.option)
+	if type(v) == "table" then
+		return table.concat(v, "\n")
+	end
+	return v or ""
+end
+dom_opt.validate = function(self, value)
+	for _, line in ipairs(clean_lines(value)) do
+		if line:sub(1, 1) ~= "#" then
+			local check_d = line
+			local need_host_check = true
+			if line:find("regexp:", 1, true) == 1 or line:find("keyword:", 1, true) == 1 then
+				need_host_check = false
+			elseif line:find("full:", 1, true) == 1 then
+				check_d = api.trim(line:sub(6))
+			elseif line:find("domain:", 1, true) == 1 then
+				check_d = api.trim(line:sub(8)):gsub("^%.+", "")
+			else
+				check_d = api.get_std_domain(line)
+			end
+			if need_host_check and (check_d == "" or not datatypes.hostname(check_d)) then
+				return nil, line .. " " .. translate("Not valid domain name, please re-enter!")
+			end
+		end
+	end
+	return value
+end
+dom_opt.write = function(self, section, value)
+	local lines = clean_lines(value)
+	if #lines == 0 then
+		return m:del(section, self.option)
+	end
+	return m:set(section, self.option, lines)
+end
+
+-- 4. Custom IP / CIDR (bulk multi-line textarea backed by clean UCI list)
+local ip_opt = s:option(TextValue, "ip_cidrs", translate("Custom IP / CIDR"))
+ip_opt.rows = 6
+ip_opt.wrap = "off"
+ip_opt.description = "<ul>"
+	.. "<li>" .. translate("One IPv4 / IPv6 address or CIDR block per line (e.g. 1.1.1.1 or 149.154.160.0/20). '#' for comments.") .. "</li>"
+	.. "</ul>"
+ip_opt.cfgvalue = function(self, section)
+	local v = m:get(section, self.option)
+	if type(v) == "table" then
+		return table.concat(v, "\n")
+	end
+	return v or ""
+end
+ip_opt.validate = function(self, value)
+	for _, line in ipairs(clean_lines(value)) do
+		if line:sub(1, 1) ~= "#" then
+			if line:find("^geoip[/:][%w_%-]+$") then
+				-- valid geoip shorthand
+			elseif not (datatypes.ipmask4(line) or datatypes.ipmask6(line)) then
+				return nil, line .. " " .. translate("Not valid IP format, please re-enter!")
+			end
+		end
+	end
+	return value
+end
+ip_opt.write = function(self, section, value)
+	local lines = clean_lines(value)
+	if #lines == 0 then
+		return m:del(section, self.option)
+	end
+	return m:set(section, self.option, lines)
+end
+
+-- 5. Target Node & Ordered Failover
+local r_node = s:option(ListValue, "node", translate("Node"),
+	translate("Primary target outbound for traffic matching any condition above (OR logic)."))
+r_node.template = m:template_path("/cbi/nodes_listvalue")
+r_node.group = { "", "", "", "" }
+r_node:value("", translate("Close (Not use)"))
+r_node:value("_default", translate("Use default outbound node"))
+r_node:value("_direct", translate("Direct Connection"))
+r_node:value("_blackhole", translate("Blackhole (Block)"))
+r_node.default = "_default"
+r_node.rmempty = false
+
+local r_fb = s:option(DynamicList, "fallback_nodes", translate("Fallback Nodes"),
+	translate("Ordered failover nodes (drag to reorder priority). Automatically used in sequence when the primary node fails health checks."))
+r_fb.template = m:template_path("/cbi/nodes_dynamiclist")
+r_fb.group = {}
+r_fb.rmempty = true
+r_fb.cfgvalue = function(self, section)
+	local val = m:get(section, self.option)
+	if type(val) == "string" then
+		return api.split(val, " ")
+	end
+	return val
+end
+r_fb.write = function(self, section, value)
+	local primary = r_node:formvalue(section) or m:get(section, "node")
+	local arr = type(value) == "table" and value or { value }
+	local clean, seen = {}, {}
+	for _, x in ipairs(arr) do
+		if x and x ~= "" and x ~= primary and not seen[x] then
+			seen[x] = true
+			clean[#clean + 1] = x
+		end
+	end
+	if #clean == 0 then
+		return self:remove(section)
+	end
+	return DynamicList.write(self, section, clean)
+end
+
+local r_pre = s:option(ListValue, "proxy_tag", translate("Preproxy"),
+	translate("Optional pre-proxy node used to dial the primary node of this rule."))
+r_pre.template = m:template_path("/cbi/nodes_listvalue")
+r_pre.group = { "" }
+r_pre:value("", translate("Close (Not use)"))
+
+for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list", "iface_list" }) do
+	for _, v in ipairs(node_list[k1] or {}) do
+		r_node:value(v.id, v.remark)
+		r_node.group[#r_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+		if k1 ~= "iface_list" then
+			r_fb:value(v.id, v.remark)
+			r_fb.group[#r_fb.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+		end
+		r_pre:value(v.id, v.remark)
+		r_pre.group[#r_pre.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+	end
+end
+
+o = s:option(Flag, "fakedns", "FakeDNS",
+	translate("Enable FakeDNS for domains matched by this rule (requires FakeDNS Main switch on the Shunt node)."))
+
+-- 6. Optional Protocol / Network / Port Filters
+local proto = s:option(MultiValue, "protocol", translate("Protocol"))
+proto:value("http")
+proto:value("tls")
+proto:value("quic")
+proto:value("bittorrent")
+proto.widget = "checkbox"
+
+local net = s:option(ListValue, "network", translate("Network"))
+net:value("tcp,udp", "TCP UDP")
+net:value("tcp", "TCP")
+net:value("udp", "UDP")
+net.default = "tcp,udp"
+
+o = s:option(Value, "port", translate("Port"),
+	translate("Optional target ports or ranges separated by commas, e.g. 80,443,1000:2000."))
+
+return api.return_map(m)

@@ -1,0 +1,226 @@
+<%
+local map = self.map
+local api = map.api
+local config = map.config
+local node_id = self.node_id
+local section_id = self.section_id
+local section_type = self.section_type
+local tab_name = self.tab_name
+-%>
+<style>
+.shunt_hidden {
+	display: none !important;
+	visibility: hidden !important;
+}
+
+#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td {
+	vertical-align: middle;
+}
+
+@media screen and (max-width: 1152px) {
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table,
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table > tbody {
+		display: block;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-titles {
+		display: none !important;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row {
+		display: flex;
+		flex-wrap: wrap;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td {
+		display: block;
+		box-sizing: border-box;
+		margin: 0;
+		flex: 1 1 50%;
+		min-width: 0;
+		width: auto !important;
+		height: auto;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td[data-title]::before {
+		content: attr(data-title);
+		display: block;
+		font-weight: 600;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td.cbi-section-actions {
+		flex: 1 1 100%;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td[data-name="enabled"] {
+		flex: 0 0 4.5em;
+	}
+
+	#cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td[data-name="remarks"] {
+		flex: 1 1 calc(100% - 4.5em);
+	}
+}
+</style>
+<script type="text/javascript">
+	//<![CDATA[
+	const shunt = {
+		tab() {
+			<% if tab_name then -%>
+			const shunt_taboption = document.getElementById("container.<%=config%>.<%=section_id%>.<%=tab_name%>");
+			if (shunt_taboption) {
+				const shunt_option_list = document.getElementById("cbi-<%=config%>-<%=section_type%>");
+				if (shunt_option_list) {
+					shunt_taboption.appendChild(shunt_option_list);
+				}
+			}
+			<%- end %>
+		},
+		hide() {
+			document.getElementById("cbi-<%=config%>-<%=section_type%>")?.classList.add('shunt_hidden');
+			<% if tab_name then -%>
+			try { document.getElementById("tab.<%=config%>.<%=section_id%>.<%=tab_name%>")?.classList.add('shunt_hidden'); } catch (error) {}
+			try { document.querySelector('li[data-tab*="<%=tab_name%>"]')?.classList.add('shunt_hidden'); } catch (error) {}
+			const shunt_taboption = document.getElementById("container.<%=config%>.<%=section_id%>.<%=tab_name%>");
+			if (shunt_taboption) {
+				[...shunt_taboption.querySelectorAll('[name]')].forEach(el => {
+					const nameValue = el.getAttribute('name');
+					el.setAttribute('o-name', nameValue);
+					el.removeAttribute('name');
+				});
+			}
+			<%- end %>
+		},
+		show() {
+			document.getElementById("cbi-<%=config%>-<%=section_type%>")?.classList.remove('shunt_hidden');
+			<% if tab_name then -%>
+			try { document.getElementById("tab.<%=config%>.<%=section_id%>.<%=tab_name%>")?.classList.remove('shunt_hidden'); } catch (error) {}
+			try { document.querySelector('li[data-tab*="<%=tab_name%>"]')?.classList.remove('shunt_hidden'); } catch (error) {}
+			const shunt_taboption = document.getElementById("container.<%=config%>.<%=section_id%>.<%=tab_name%>");
+			if (shunt_taboption) {
+				[...shunt_taboption.querySelectorAll('[o-name]')].forEach(el => {
+					const nameValue = el.getAttribute('o-name');
+					el.setAttribute('name', nameValue);
+					el.removeAttribute('o-name');
+				});
+			}
+			<%- end %>
+		}
+	};
+
+	(function() {
+		function isSpecialShuntTarget(val, allowDefault) {
+			if (!val || val === "" || val === "_direct" || val === "_blackhole") return true;
+			if (!allowDefault && val === "_default") return true;
+			return false;
+		}
+
+		function syncSimpleHeaderDepends() {
+			const defSel = document.getElementById("cbid.<%=config%>.<%=section_id%>.default_node") ||
+				document.getElementById("cbid.<%=config%>.<%=section_id%>.singbox_default_node") ||
+				document.getElementById("cbid.<%=config%>.<%=section_id%>.xray_default_node");
+			const fakeMain = document.getElementById("cbid.<%=config%>.<%=section_id%>.fakedns") ||
+				document.getElementById("cbid.<%=config%>.<%=section_id%>.singbox_fakedns") ||
+				document.getElementById("cbid.<%=config%>.<%=section_id%>.xray_fakedns");
+
+			const defVal = defSel ? defSel.value : "_direct";
+			const isProxyDef = !isSpecialShuntTarget(defVal, false);
+			const isFakeOn = fakeMain ? fakeMain.checked : false;
+
+			const fbRow = document.querySelector('[id$="default_fallback_nodes"][class*="cbi-value"]');
+			if (fbRow) {
+				fbRow.style.display = isProxyDef ? "" : "none";
+			}
+			const defFakeRow = document.querySelector('[id$="default_fakedns"][class*="cbi-value"]');
+			if (defFakeRow) {
+				defFakeRow.style.display = (isProxyDef && isFakeOn) ? "" : "none";
+			}
+
+			const rsBase = getOption("<%=config%>", "<%=section_id%>", "ruleset_url_base") ||
+				getOption("<%=config%>", "<%=section_id%>", "singbox_ruleset_url_base");
+			const isLocalRs = rsBase && rsBase.value === "local";
+			const dlRow = document.querySelector('[id$="ruleset_download_detour"][class*="cbi-value"]');
+			const updRow = document.querySelector('[id$="ruleset_update_interval"][class*="cbi-value"]');
+			if (dlRow) dlRow.style.display = isLocalRs ? "none" : "";
+			if (updRow) updRow.style.display = isLocalRs ? "none" : "";
+
+			return isFakeOn;
+		}
+
+		function syncSimpleRow(row, isFakeOn) {
+			if (!row || !row.id) return;
+			const sid = row.id.replace("cbi-<%=config%>-", "");
+			if (!sid) return;
+			const nodeSel = document.getElementById("cbid.<%=config%>." + sid + ".node");
+			const val = nodeSel ? nodeSel.value : "";
+
+			const fbMain = document.getElementById("cbid.<%=config%>." + sid + ".fallback_nodes.main");
+			if (fbMain) {
+				if (isSpecialShuntTarget(val, false)) {
+					fbMain.classList.add("shunt_hidden");
+				} else {
+					fbMain.classList.remove("shunt_hidden");
+				}
+			}
+
+			const fakeChk = document.getElementById("cbid.<%=config%>." + sid + ".fakedns");
+			if (fakeChk) {
+				if (!isFakeOn || isSpecialShuntTarget(val, true)) {
+					fakeChk.checked = false;
+					fakeChk.classList.add("shunt_hidden");
+				} else {
+					fakeChk.classList.remove("shunt_hidden");
+				}
+			}
+		}
+
+		function refreshAllSimple() {
+			const isFakeOn = syncSimpleHeaderDepends();
+			const tbl = document.getElementById("cbi-<%=config%>-<%=section_type%>");
+			if (!tbl) return;
+			tbl.querySelectorAll("tr.cbi-section-table-row").forEach(row => {
+				syncSimpleRow(row, isFakeOn);
+			});
+		}
+
+		document.addEventListener("DOMContentLoaded", function() {
+			shunt.tab();
+
+			waitForElement('select[name*="<%=config%>"][name*="shunt_mode"]', function(el) {
+				let o_val = el.value;
+				el.addEventListener("change", () => {
+					el.blur();
+					if (o_val !== el.value) {
+						update_config("<%=node_id%>", {
+							shunt_mode: el.value
+						}, get_current_url());
+					}
+				});
+			});
+
+			const sgInput = getOption("<%=config%>", "<%=section_id%>", "shunt_group") ||
+				getOption("<%=config%>", "<%=section_id%>", "singbox_shunt_group") ||
+				getOption("<%=config%>", "<%=section_id%>", "xray_shunt_group");
+			if (sgInput) {
+				let origSg = sgInput.value;
+				sgInput.addEventListener("change", () => {
+					if (origSg !== sgInput.value) {
+						let v = sgInput.value.trim();
+						if (v.toLowerCase() === "default") v = "";
+						update_config("<%=node_id%>", {
+							shunt_group: v
+						}, get_current_url());
+					}
+				});
+			}
+
+			setTimeout(() => {
+				refreshAllSimple();
+				document.addEventListener("change", function(ev) {
+					if (!ev.target) return;
+					refreshAllSimple();
+				});
+			}, 150);
+		});
+	})();
+	//]]>
+</script>

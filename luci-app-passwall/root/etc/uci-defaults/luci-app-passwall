@@ -109,6 +109,76 @@ for sid in $(uci show passwall | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=
 	uci -q delete "passwall.${sid}.udp_node"
 done
 
+if ! uci -q get passwall.simpleshunt >/dev/null; then
+	spl_core="sing-box"
+	[ ! -x "$(command -v sing-box)" ] && [ -x "$(command -v xray)" ] && spl_core="Xray"
+	uci -q batch <<-EOF
+		set passwall.simpleshunt='nodes'
+		set passwall.simpleshunt.remarks='简洁分流'
+		set passwall.simpleshunt.type='${spl_core}'
+		set passwall.simpleshunt.protocol='_shunt'
+		set passwall.simpleshunt.shunt_mode='simple'
+		set passwall.simpleshunt.simple_takeover='1'
+		set passwall.simpleshunt.simple_china_dns='1'
+		set passwall.simpleshunt.health_check_url='https://www.gstatic.com/generate_204'
+		set passwall.simpleshunt.health_check_interval='3m'
+		set passwall.simpleshunt.failback_tolerance='30000'
+		set passwall.simpleshunt.ruleset_url_base='https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo'
+		set passwall.simpleshunt.ruleset_update_interval='1d'
+	EOF
+	if ! uci -q show passwall | grep -q "=simple_shunt_rule$"; then
+		uci -q batch <<-EOF
+			set passwall.spl_direct='simple_shunt_rule'
+			set passwall.spl_direct.enabled='1'
+			set passwall.spl_direct.remarks='Direct'
+			add_list passwall.spl_direct.rule_sets='geosite/private'
+			add_list passwall.spl_direct.rule_sets='geosite/geolocation-cn'
+			add_list passwall.spl_direct.rule_sets='geosite/cn'
+			add_list passwall.spl_direct.rule_sets='geoip/private'
+			add_list passwall.spl_direct.rule_sets='geoip/cn'
+			set passwall.spl_direct.node='_direct'
+
+			set passwall.spl_ai='simple_shunt_rule'
+			set passwall.spl_ai.enabled='1'
+			set passwall.spl_ai.remarks='AI'
+			add_list passwall.spl_ai.rule_sets='geosite/category-ai-!cn'
+			add_list passwall.spl_ai.rule_sets='geosite/openai'
+			add_list passwall.spl_ai.rule_sets='geosite/anthropic'
+			add_list passwall.spl_ai.rule_sets='geosite/apple-intelligence'
+			set passwall.spl_ai.node='_default'
+
+			set passwall.spl_media='simple_shunt_rule'
+			set passwall.spl_media.enabled='1'
+			set passwall.spl_media.remarks='Streaming'
+			add_list passwall.spl_media.rule_sets='geosite/youtube'
+			add_list passwall.spl_media.rule_sets='geosite/netflix'
+			add_list passwall.spl_media.rule_sets='geosite/disney'
+			add_list passwall.spl_media.rule_sets='geosite/spotify'
+			add_list passwall.spl_media.rule_sets='geosite/tiktok'
+			add_list passwall.spl_media.rule_sets='geoip/netflix'
+			set passwall.spl_media.node='_default'
+
+			set passwall.spl_tg='simple_shunt_rule'
+			set passwall.spl_tg.enabled='1'
+			set passwall.spl_tg.remarks='Telegram'
+			add_list passwall.spl_tg.rule_sets='geosite/telegram'
+			add_list passwall.spl_tg.rule_sets='geoip/telegram'
+			set passwall.spl_tg.node='_default'
+
+			set passwall.spl_proxy='simple_shunt_rule'
+			set passwall.spl_proxy.enabled='1'
+			set passwall.spl_proxy.remarks='Proxy'
+			add_list passwall.spl_proxy.rule_sets='geosite/geolocation-!cn'
+			add_list passwall.spl_proxy.rule_sets='geosite/gfw'
+			add_list passwall.spl_proxy.rule_sets='geoip/google'
+			add_list passwall.spl_proxy.rule_sets='geoip/twitter'
+			set passwall.spl_proxy.node='_default'
+		EOF
+	fi
+elif [ "$(uci -q get passwall.simpleshunt.type)" = "sing-box" ] && [ ! -x "$(command -v sing-box)" ] && [ -x "$(command -v xray)" ]; then
+	uci -q set passwall.simpleshunt.type='Xray'
+fi
+
 uci -q commit passwall
 
 sed -i "s#add_from#group#g" /etc/config/passwall 2>/dev/null

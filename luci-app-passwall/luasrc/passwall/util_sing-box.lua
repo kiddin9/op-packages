@@ -1665,7 +1665,35 @@ function gen_config(var)
 
 		rules = {}
 
-		if node and node.protocol == "_shunt" then
+		if node and node.protocol == "_shunt" and node.shunt_mode == "simple" then
+			inner_fakedns = node.fakedns or "0"
+			local simple_util = require "luci.passwall.util_simple_shunt"
+			local spl_res = simple_util.build_singbox_simple({
+				flag = flag,
+				node = node,
+				outbounds = outbounds,
+				rules = rules,
+				dns_domain_rules = dns_domain_rules,
+				add_rule_set = add_rule_set,
+				geo_rule_set = geo_rule_set,
+				GEO_VAR = GEO_VAR,
+				get_node_by_id = get_node_by_id,
+				gen_outbound_get_tag = gen_outbound_get_tag,
+				singbox_settings = singbox_settings,
+				redir_port = redir_port,
+				tcp_proxy_way = tcp_proxy_way,
+				local_socks_port = local_socks_port,
+				version_ge_1_14_0 = version_ge_1_14_0,
+				no_run = NO_RUN,
+				run_in_global = run_in_global,
+			})
+			COMMON.default_outbound_tag = spl_res.default_outbound_tag
+			COMMON.ruleset_download_tag = spl_res.download_detour_tag
+			COMMON.has_remote_rs = spl_res.has_remote_rs
+			if spl_res.default_fakedns then
+				remote_dns_fake = true
+			end
+		elseif node and node.protocol == "_shunt" then
 			inner_fakedns = node.fakedns or "0"
 
 			local function gen_shunt_node(rule_name, _node_id)
@@ -2144,7 +2172,7 @@ function gen_config(var)
 			if node_id and redir_port then
 				local node = get_node_by_id(node_id)
 				if node.protocol == "_shunt" then
-					if node.default_node == "_direct" then
+					if COMMON.default_outbound_tag == "direct" or (node.shunt_mode ~= "simple" and (node.default_node or "_direct") == "_direct") then
 						default_dns_flag = "direct"
 					end
 				end
@@ -2215,13 +2243,20 @@ function gen_config(var)
 						end
 						dns_rule.client_subnet = remote_dns_client_ip
 						if value.outboundTag ~= COMMON.default_outbound_tag and (remote_server.address or remote_server.server) then
-							local remote_dns_server = api.clone(remote_server)
-							remote_dns_server.tag = value.shunt_tag
+							dns_detour_servers = dns_detour_servers or {}
 							local is_local = (remote_server.address and api.is_local_ip(remote_server.address)) or
 									(remote_server.server and api.is_local_ip(remote_server.server))  --dns为本地ip，不走代理
-							remote_dns_server.detour = is_local and "direct" or value.outboundTag
-							table.insert(dns.servers, remote_dns_server)
-							dns_rule.server = remote_dns_server.tag
+							local detour_target = is_local and "direct" or value.outboundTag
+							local srv_tag = dns_detour_servers[detour_target]
+							if not srv_tag then
+								local remote_dns_server = api.clone(remote_server)
+								srv_tag = value.shunt_tag
+								remote_dns_server.tag = srv_tag
+								remote_dns_server.detour = detour_target
+								table.insert(dns.servers, remote_dns_server)
+								dns_detour_servers[detour_target] = srv_tag
+							end
+							dns_rule.server = srv_tag
 						end
 						if value.fakedns then
 							local fakedns_dns_rule = api.clone(dns_rule)
@@ -2368,9 +2403,19 @@ function gen_config(var)
 		end
 	end
 
+	if COMMON.has_remote_rs then
+		if not experimental then experimental = {} end
+		if not experimental.cache_file then
+			experimental.cache_file = {
+				enabled = true,
+				path = api.CACHE_PATH .. "/singbox_" .. (flag or "global") .. ".db"
+			}
+		end
+	end
+
 	local http_clients
 	if outbounds then
-		local proxy_tag = COMMON.default_outbound_tag
+		local proxy_tag = COMMON.ruleset_download_tag or COMMON.default_outbound_tag
 		if proxy_tag == "block" or proxy_tag == "direct" then  -- 如默认节点是特殊节点，则选一个可用节点作为出口(urltest优先)
 			local first_node
 			for _, v in ipairs(outbounds) do

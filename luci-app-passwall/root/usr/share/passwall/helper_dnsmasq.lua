@@ -346,7 +346,7 @@ function add_rule(var)
 		local SHUNT_LIST = ""
 		if IS_SHUNT_NODE then
 			local t = api.uci_get_c(NODE)
-			api.uci_foreach_c("shunt_rules", function(s)
+			require("luci.passwall.util_simple_shunt").foreach_shunt_compat(t, function(s)
 				local _node_id = t[s[".name"]]
 				if _node_id and t["shunt_group"] == s.group then
 					SHUNT_LIST = SHUNT_LIST .. (s.domain_list or "") .. (_node_id:sub(1, 1) == "_" and "not-node" or "node")
@@ -661,7 +661,7 @@ function add_rule(var)
 		if IS_SHUNT_NODE and USE_CHINADNS_NG == "0" and only_global ~= 1 then
 			local t = api.uci_get_c(NODE)
 			local default_node_id = t["default_node"] or "_direct"
-			api.uci_foreach_c("shunt_rules", function(s)
+			require("luci.passwall.util_simple_shunt").foreach_shunt_compat(t, function(s)
 				local _node_id = t[s[".name"]]
 				if _node_id and t["shunt_group"] == s.group then
 					if _node_id == "_default" then

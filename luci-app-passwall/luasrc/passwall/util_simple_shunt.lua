@@ -1,0 +1,1292 @@
+-- Copyright (C) 2026 Openwrt-Passwall Organization
+-- Simple Shunt (简洁分流) core helper for Sing-Box, Xray, and DNS/Firewall helpers
+
+module("luci.passwall.util_simple_shunt", package.seeall)
+local api = require "luci.passwall.api"
+local datatypes = api.datatypes
+
+DEFAULT_RULESET_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
+DEFAULT_HEALTH_URL = "https://www.gstatic.com/generate_204"
+DEFAULT_HEALTH_INTERVAL = "3m"
+DEFAULT_FAILBACK_TOLERANCE = 30000
+DEFAULT_UPDATE_INTERVAL = "1d"
+
+RULESET_URL_BASES = {
+	{ key = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo", label = "jsDelivr CDN" },
+	{ key = "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo", label = "jsDelivr CDN (Fastly)" },
+	{ key = "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo", label = "jsDelivr CDN (Cloudflare)" },
+	{ key = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo", label = "GitHub Raw" },
+	{ key = "local", label = "Local GeoData (Geoview)" },
+}
+
+-- Curated rule sets from MetaCubeX/meta-rules-dat@sing/geo (compatible with Sing-Box .srs and Xray/Geoview geodat)
+SIMPLE_RULE_SETS = {
+	-- Common & Regions
+	{ key = "geosite/geolocation-cn", label = "GeoSite · geolocation-cn (China, by geography)", group = "Common & Regions" },
+	{ key = "geosite/cn", label = "GeoSite · cn (China, broad)", group = "Common & Regions" },
+	{ key = "geosite/tld-cn", label = "GeoSite · tld-cn (China TLDs)", group = "Common & Regions" },
+	{ key = "geosite/geolocation-!cn", label = "GeoSite · geolocation-!cn (Non-China)", group = "Common & Regions" },
+	{ key = "geosite/gfw", label = "GeoSite · gfw (GFW List)", group = "Common & Regions" },
+	{ key = "geosite/private", label = "GeoSite · private (LAN)", group = "Common & Regions" },
+	{ key = "geosite/category-ads-all", label = "GeoSite · category-ads-all (Ads)", group = "Common & Regions" },
+	{ key = "geosite/category-scholar-!cn", label = "GeoSite · category-scholar-!cn (Academic)", group = "Common & Regions" },
+	{ key = "geosite/category-speedtest", label = "GeoSite · category-speedtest (Speedtest)", group = "Common & Regions" },
+	{ key = "geosite/category-porn", label = "GeoSite · category-porn (Adult)", group = "Common & Regions" },
+
+	-- AI Services
+	{ key = "geosite/category-ai-!cn", label = "GeoSite · category-ai-!cn (AI Services)", group = "AI Services" },
+	{ key = "geosite/openai", label = "GeoSite · openai (ChatGPT / OpenAI)", group = "AI Services" },
+	{ key = "geosite/anthropic", label = "GeoSite · anthropic (Claude)", group = "AI Services" },
+	{ key = "geosite/google", label = "GeoSite · google (Google / Gemini)", group = "AI Services" },
+	{ key = "geosite/xai", label = "GeoSite · xai (Grok)", group = "AI Services" },
+	{ key = "geosite/perplexity", label = "GeoSite · perplexity", group = "AI Services" },
+	{ key = "geosite/huggingface", label = "GeoSite · huggingface", group = "AI Services" },
+	{ key = "geosite/deepseek", label = "GeoSite · deepseek", group = "AI Services" },
+	{ key = "geosite/apple-intelligence", label = "GeoSite · apple-intelligence", group = "AI Services" },
+
+	-- Streaming & Media
+	{ key = "geosite/category-media", label = "GeoSite · category-media (Media)", group = "Streaming & Media" },
+	{ key = "geosite/category-entertainment", label = "GeoSite · category-entertainment", group = "Streaming & Media" },
+	{ key = "geosite/youtube", label = "GeoSite · youtube", group = "Streaming & Media" },
+	{ key = "geosite/netflix", label = "GeoSite · netflix", group = "Streaming & Media" },
+	{ key = "geosite/disney", label = "GeoSite · disney (Disney+)", group = "Streaming & Media" },
+	{ key = "geosite/spotify", label = "GeoSite · spotify", group = "Streaming & Media" },
+	{ key = "geosite/tiktok", label = "GeoSite · tiktok", group = "Streaming & Media" },
+	{ key = "geosite/hbo", label = "GeoSite · hbo (HBO Max)", group = "Streaming & Media" },
+	{ key = "geosite/primevideo", label = "GeoSite · primevideo (Prime Video)", group = "Streaming & Media" },
+	{ key = "geosite/hulu", label = "GeoSite · hulu", group = "Streaming & Media" },
+	{ key = "geosite/twitch", label = "GeoSite · twitch", group = "Streaming & Media" },
+	{ key = "geosite/bahamut", label = "GeoSite · bahamut (Taiwan)", group = "Streaming & Media" },
+	{ key = "geosite/abema", label = "GeoSite · abema (Japan)", group = "Streaming & Media" },
+	{ key = "geosite/niconico", label = "GeoSite · niconico (Japan)", group = "Streaming & Media" },
+	{ key = "geosite/dailymotion", label = "GeoSite · dailymotion", group = "Streaming & Media" },
+
+	-- Social & Messaging
+	{ key = "geosite/category-social-media-!cn", label = "GeoSite · category-social-media-!cn", group = "Social & Messaging" },
+	{ key = "geosite/telegram", label = "GeoSite · telegram", group = "Social & Messaging" },
+	{ key = "geosite/twitter", label = "GeoSite · twitter (X)", group = "Social & Messaging" },
+	{ key = "geosite/facebook", label = "GeoSite · facebook (Meta)", group = "Social & Messaging" },
+	{ key = "geosite/instagram", label = "GeoSite · instagram", group = "Social & Messaging" },
+	{ key = "geosite/discord", label = "GeoSite · discord", group = "Social & Messaging" },
+	{ key = "geosite/reddit", label = "GeoSite · reddit", group = "Social & Messaging" },
+	{ key = "geosite/whatsapp", label = "GeoSite · whatsapp", group = "Social & Messaging" },
+	{ key = "geosite/signal", label = "GeoSite · signal", group = "Social & Messaging" },
+	{ key = "geosite/line", label = "GeoSite · line", group = "Social & Messaging" },
+	{ key = "geosite/messenger", label = "GeoSite · messenger", group = "Social & Messaging" },
+	{ key = "geosite/linkedin", label = "GeoSite · linkedin", group = "Social & Messaging" },
+
+	-- Gaming Platforms
+	{ key = "geosite/category-games", label = "GeoSite · category-games", group = "Gaming Platforms" },
+	{ key = "geosite/category-games@cn", label = "GeoSite · category-games@cn (CN Direct)", group = "Gaming Platforms" },
+	{ key = "geosite/steam", label = "GeoSite · steam", group = "Gaming Platforms" },
+	{ key = "geosite/playstation", label = "GeoSite · playstation", group = "Gaming Platforms" },
+	{ key = "geosite/xbox", label = "GeoSite · xbox", group = "Gaming Platforms" },
+	{ key = "geosite/nintendo", label = "GeoSite · nintendo", group = "Gaming Platforms" },
+	{ key = "geosite/epicgames", label = "GeoSite · epicgames", group = "Gaming Platforms" },
+	{ key = "geosite/ea", label = "GeoSite · ea (Electronic Arts)", group = "Gaming Platforms" },
+	{ key = "geosite/blizzard", label = "GeoSite · blizzard", group = "Gaming Platforms" },
+
+	-- Cloud, Dev & OS
+	{ key = "geosite/category-dev", label = "GeoSite · category-dev", group = "Cloud & Development" },
+	{ key = "geosite/github", label = "GeoSite · github", group = "Cloud & Development" },
+	{ key = "geosite/gitlab", label = "GeoSite · gitlab", group = "Cloud & Development" },
+	{ key = "geosite/docker", label = "GeoSite · docker", group = "Cloud & Development" },
+	{ key = "geosite/cloudflare", label = "GeoSite · cloudflare", group = "Cloud & Development" },
+	{ key = "geosite/aws", label = "GeoSite · aws (Amazon Web Services)", group = "Cloud & Development" },
+	{ key = "geosite/apple", label = "GeoSite · apple", group = "Cloud & Development" },
+	{ key = "geosite/microsoft", label = "GeoSite · microsoft", group = "Cloud & Development" },
+
+	-- Finance & Payments
+	{ key = "geosite/category-finance", label = "GeoSite · category-finance", group = "Finance & Payments" },
+	{ key = "geosite/category-cryptocurrency", label = "GeoSite · category-cryptocurrency", group = "Finance & Payments" },
+	{ key = "geosite/paypal", label = "GeoSite · paypal", group = "Finance & Payments" },
+	{ key = "geosite/stripe", label = "GeoSite · stripe", group = "Finance & Payments" },
+
+	-- Mainland China Services
+	{ key = "geosite/baidu", label = "GeoSite · baidu", group = "Mainland China" },
+	{ key = "geosite/alibaba", label = "GeoSite · alibaba", group = "Mainland China" },
+	{ key = "geosite/tencent", label = "GeoSite · tencent", group = "Mainland China" },
+	{ key = "geosite/bilibili", label = "GeoSite · bilibili", group = "Mainland China" },
+	{ key = "geosite/douyin", label = "GeoSite · douyin", group = "Mainland China" },
+	{ key = "geosite/iqiyi", label = "GeoSite · iqiyi", group = "Mainland China" },
+	{ key = "geosite/youku", label = "GeoSite · youku", group = "Mainland China" },
+
+	-- GeoIP Services
+	{ key = "geoip/cn", label = "GeoIP · cn (China)", group = "GeoIP · Services" },
+	{ key = "geoip/private", label = "GeoIP · private (LAN)", group = "GeoIP · Services" },
+	{ key = "geoip/telegram", label = "GeoIP · telegram", group = "GeoIP · Services" },
+	{ key = "geoip/google", label = "GeoIP · google (Google / YouTube)", group = "GeoIP · Services" },
+	{ key = "geoip/netflix", label = "GeoIP · netflix", group = "GeoIP · Services" },
+	{ key = "geoip/twitter", label = "GeoIP · twitter (X)", group = "GeoIP · Services" },
+	{ key = "geoip/facebook", label = "GeoIP · facebook (Meta)", group = "GeoIP · Services" },
+	{ key = "geoip/cloudflare", label = "GeoIP · cloudflare", group = "GeoIP · Services" },
+	{ key = "geoip/cloudfront", label = "GeoIP · cloudfront (AWS CDN)", group = "GeoIP · Services" },
+	{ key = "geoip/fastly", label = "GeoIP · fastly (CDN)", group = "GeoIP · Services" },
+	{ key = "geoip/tor", label = "GeoIP · tor", group = "GeoIP · Services" },
+
+	-- GeoIP Countries & Regions
+	{ key = "geoip/hk", label = "GeoIP · hk", group = "GeoIP · Regions" },
+	{ key = "geoip/tw", label = "GeoIP · tw", group = "GeoIP · Regions" },
+	{ key = "geoip/jp", label = "GeoIP · jp", group = "GeoIP · Regions" },
+	{ key = "geoip/sg", label = "GeoIP · sg", group = "GeoIP · Regions" },
+	{ key = "geoip/kr", label = "GeoIP · kr", group = "GeoIP · Regions" },
+	{ key = "geoip/us", label = "GeoIP · us", group = "GeoIP · Regions" },
+	{ key = "geoip/gb", label = "GeoIP · gb", group = "GeoIP · Regions" },
+	{ key = "geoip/de", label = "GeoIP · de", group = "GeoIP · Regions" },
+	{ key = "geoip/fr", label = "GeoIP · fr", group = "GeoIP · Regions" },
+	{ key = "geoip/nl", label = "GeoIP · nl", group = "GeoIP · Regions" },
+	{ key = "geoip/ru", label = "GeoIP · ru", group = "GeoIP · Regions" },
+	{ key = "geoip/ca", label = "GeoIP · ca", group = "GeoIP · Regions" },
+	{ key = "geoip/au", label = "GeoIP · au", group = "GeoIP · Regions" },
+	{ key = "geoip/ae", label = "GeoIP · ae", group = "GeoIP · Regions" },
+	{ key = "geoip/ar", label = "GeoIP · ar", group = "GeoIP · Regions" },
+	{ key = "geoip/at", label = "GeoIP · at", group = "GeoIP · Regions" },
+	{ key = "geoip/be", label = "GeoIP · be", group = "GeoIP · Regions" },
+	{ key = "geoip/br", label = "GeoIP · br", group = "GeoIP · Regions" },
+	{ key = "geoip/ch", label = "GeoIP · ch", group = "GeoIP · Regions" },
+	{ key = "geoip/cz", label = "GeoIP · cz", group = "GeoIP · Regions" },
+	{ key = "geoip/dk", label = "GeoIP · dk", group = "GeoIP · Regions" },
+	{ key = "geoip/es", label = "GeoIP · es", group = "GeoIP · Regions" },
+	{ key = "geoip/fi", label = "GeoIP · fi", group = "GeoIP · Regions" },
+	{ key = "geoip/id", label = "GeoIP · id", group = "GeoIP · Regions" },
+	{ key = "geoip/ie", label = "GeoIP · ie", group = "GeoIP · Regions" },
+	{ key = "geoip/il", label = "GeoSite/IP · il", group = "GeoIP · Regions" },
+	{ key = "geoip/in", label = "GeoIP · in", group = "GeoIP · Regions" },
+	{ key = "geoip/it", label = "GeoIP · it", group = "GeoIP · Regions" },
+	{ key = "geoip/mx", label = "GeoIP · mx", group = "GeoIP · Regions" },
+	{ key = "geoip/my", label = "GeoIP · my", group = "GeoIP · Regions" },
+	{ key = "geoip/no", label = "GeoIP · no", group = "GeoIP · Regions" },
+	{ key = "geoip/nz", label = "GeoIP · nz", group = "GeoIP · Regions" },
+	{ key = "geoip/ph", label = "GeoIP · ph", group = "GeoIP · Regions" },
+	{ key = "geoip/pl", label = "GeoIP · pl", group = "GeoIP · Regions" },
+	{ key = "geoip/pt", label = "GeoIP · pt", group = "GeoIP · Regions" },
+	{ key = "geoip/sa", label = "GeoIP · sa", group = "GeoIP · Regions" },
+	{ key = "geoip/se", label = "GeoIP · se", group = "GeoIP · Regions" },
+	{ key = "geoip/th", label = "GeoIP · th", group = "GeoIP · Regions" },
+	{ key = "geoip/tr", label = "GeoIP · tr", group = "GeoIP · Regions" },
+	{ key = "geoip/ua", label = "GeoIP · ua", group = "GeoIP · Regions" },
+	{ key = "geoip/vn", label = "GeoIP · vn", group = "GeoIP · Regions" },
+	{ key = "geoip/za", label = "GeoIP · za", group = "GeoIP · Regions" },
+}
+-- Fix label typo if any
+for _, item in ipairs(SIMPLE_RULE_SETS) do
+	if item.key == "geoip/il" then item.label = "GeoIP · il" end
+end
+
+DEFAULT_PRESETS = {
+	{
+		id = "spl_direct",
+		remarks = "Direct",
+		enabled = "1",
+		rule_sets = { "geosite/private", "geosite/geolocation-cn", "geosite/cn", "geoip/private", "geoip/cn" },
+		node = "_direct",
+	},
+	{
+		id = "spl_ai",
+		remarks = "AI",
+		enabled = "1",
+		rule_sets = { "geosite/category-ai-!cn", "geosite/openai", "geosite/anthropic", "geosite/apple-intelligence" },
+		node = "_default",
+	},
+	{
+		id = "spl_media",
+		remarks = "Streaming",
+		enabled = "1",
+		rule_sets = { "geosite/youtube", "geosite/netflix", "geosite/disney", "geosite/spotify", "geosite/tiktok", "geoip/netflix" },
+		node = "_default",
+	},
+	{
+		id = "spl_tg",
+		remarks = "Telegram",
+		enabled = "1",
+		rule_sets = { "geosite/telegram", "geoip/telegram" },
+		node = "_default",
+	},
+	{
+		id = "spl_proxy",
+		remarks = "Proxy",
+		enabled = "1",
+		rule_sets = { "geosite/geolocation-!cn", "geosite/gfw", "geoip/google", "geoip/twitter" },
+		node = "_default",
+	},
+}
+
+function is_simple_shunt(node)
+	return node and node.protocol == "_shunt" and node.shunt_mode == "simple"
+end
+
+function get_first_proxy_node_id()
+	local fallback_special = nil
+	for _, e in ipairs(api.get_valid_nodes()) do
+		if e.node_type == "normal" then
+			return e[".name"]
+		elseif not fallback_special and e.protocol and (e.protocol == "_urltest" or e.protocol == "_balancing") then
+			fallback_special = e[".name"]
+		end
+	end
+	if fallback_special then
+		return fallback_special
+	end
+	local first_socks = nil
+	api.uci_foreach_c("socks", function(s)
+		if not first_socks and s.enabled == "1" and s.node then
+			first_socks = s[".name"]
+		end
+	end)
+	return first_socks
+end
+
+function get_effective_default_node(node)
+	local val = node and node.default_node or nil
+	if val and val ~= "" then
+		if val == "_direct" or val == "_blackhole" or api.uci_get_c(val) then
+			return val
+		end
+		for _, fb in ipairs(to_array(node and node.default_fallback_nodes)) do
+			if fb ~= "_direct" and fb ~= "_blackhole" and fb ~= "_default" and api.uci_get_c(fb) then
+				return fb
+			end
+		end
+	end
+	return get_first_proxy_node_id() or "_direct"
+end
+
+function to_array(val)
+	if not val then return {} end
+	if type(val) == "table" then
+		local out = {}
+		for _, v in ipairs(val) do
+			v = api.trim(tostring(v))
+			if v ~= "" then out[#out + 1] = v end
+		end
+		return out
+	end
+	local s = api.trim(tostring(val))
+	if s == "" then return {} end
+	local out = {}
+	for line in s:gmatch("[^\r\n]+") do
+		line = api.trim(line)
+		if line ~= "" then out[#out + 1] = line end
+	end
+	return out
+end
+
+function parse_DurationSeconds(input, default_sec)
+	local go_str = api.format_go_time(input, nil)
+	if not go_str or go_str == "0s" then
+		return default_sec or 180
+	end
+	local sec = 0
+	for v, u in go_str:gmatch("(%d+)([hms])") do
+		v = tonumber(v) or 0
+		if u == "h" then sec = sec + v * 3600
+		elseif u == "m" then sec = sec + v * 60
+		else sec = sec + v end
+	end
+	return sec > 0 and sec or (default_sec or 180)
+end
+
+-- Normalize rule-set identifier:
+-- Returns { kind = "geo"|"remote"|"local", category = "geosite"|"geoip"|nil, name = ..., url = ..., path = ..., format = "binary"|"source" }
+function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
+	local v = api.trim(raw_val or "")
+	if v == "" or v:sub(1, 1) == "#" then return nil end
+
+	-- Strip optional PassWall prefixes rule-set: / rs:
+	if v:find("rule-set:", 1, true) == 1 then
+		v = v:sub(10)
+	elseif v:find("rs:", 1, true) == 1 then
+		v = v:sub(4)
+	end
+
+	-- Local file
+	if v:find("local:", 1, true) == 1 or v:sub(1, 1) == "/" then
+		local path = v:find("local:", 1, true) == 1 and v:sub(7) or v
+		local fmt = path:match("%.json$") and "source" or "binary"
+		local cat = nil
+		if path:lower():find("geoip", 1, true) then
+			cat = "geoip"
+		elseif path:lower():find("geosite", 1, true) then
+			cat = "geosite"
+		end
+		return {
+			kind = "local",
+			category = cat,
+			path = path,
+			format = fmt,
+		}
+	end
+
+	if v:find("remote:", 1, true) == 1 then
+		v = v:sub(8)
+	end
+
+	-- Full HTTP(S) URL
+	if v:match("^https?://") then
+		local fmt = v:match("%.json(%?.*)?$") and "source" or "binary"
+		local cat, gname = nil, nil
+		if v:find("/geoip/", 1, true) or v:find("geoip-", 1, true) then
+			cat = "geoip"
+			gname = v:match("/geoip/([^/%?#]+)%.srs") or v:match("geoip%-([^/%?#]+)%.srs")
+		elseif v:find("/geosite/", 1, true) or v:find("geosite-", 1, true) then
+			cat = "geosite"
+			gname = v:match("/geosite/([^/%?#]+)%.srs") or v:match("geosite%-([^/%?#]+)%.srs")
+		end
+		if gname then
+			gname = api.UrlDecode(gname)
+		end
+		local final_url = v
+		if use_direct_dl and gh_proxy and gh_proxy ~= "" and v:find("^https://raw%.githubusercontent%.com/") then
+			if gh_proxy:sub(-1) ~= "/" then gh_proxy = gh_proxy .. "/" end
+			final_url = gh_proxy .. v
+		end
+		return {
+			kind = "remote",
+			category = cat,
+			name = gname,
+			url = final_url,
+			format = fmt,
+		}
+	end
+
+	-- Identifier: geosite/xxx, geoip/xxx, geosite:xxx, geoip:xxx, or bare xxx
+	local cat, name = "geosite", v
+	local p1, p2 = v:match("^([%a]+)[/:](.+)$")
+	if p1 and (p1:lower() == "geosite" or p1:lower() == "geoip") then
+		cat = p1:lower()
+		name = p2
+	end
+	name = api.trim(name)
+	if name == "" then return nil end
+
+	if base == "local" then
+		return {
+			kind = "geo",
+			category = cat,
+			name = name,
+			format = "binary",
+		}
+	end
+
+	local clean_base = (base and base ~= "" and base or DEFAULT_RULESET_BASE):gsub("/+$", "")
+	local encoded_name = name:gsub("@", "%%40")
+	local url = clean_base .. "/" .. cat .. "/" .. encoded_name .. ".srs"
+	if use_direct_dl and gh_proxy and gh_proxy ~= "" and url:find("^https://raw%.githubusercontent%.com/") then
+		if gh_proxy:sub(-1) ~= "/" then gh_proxy = gh_proxy .. "/" end
+		url = gh_proxy .. url
+	end
+
+	return {
+		kind = "remote",
+		category = cat,
+		name = name,
+		url = url,
+		format = "binary",
+	}
+end
+
+-- Summarize a simple_shunt_rule section for table display
+function summarize_rule(r)
+	local parts = {}
+	local rs = to_array(r.rule_sets)
+	local rsu = to_array(r.rule_set_urls)
+	local total_rs = #rs + #rsu
+	if total_rs > 0 then
+		local preview = {}
+		for i = 1, math.min(3, #rs) do
+			preview[#preview + 1] = rs[i]:gsub("^geosite/", ""):gsub("^geoip/", "ip:")
+		end
+		if #preview < 3 then
+			for i = 1, math.min(3 - #preview, #rsu) do
+				local s = rsu[i]:match("([^/]+)%.srs$") or rsu[i]:gsub("^geosite[/:]", "")
+				preview[#preview + 1] = s
+			end
+		end
+		local txt = table.concat(preview, ", ")
+		if total_rs > #preview then
+			txt = txt .. " (+" .. (total_rs - #preview) .. ")"
+		end
+		parts[#parts + 1] = txt
+	end
+
+	local doms = 0
+	for _, d in ipairs(to_array(r.domains)) do
+		if d:sub(1, 1) ~= "#" then doms = doms + 1 end
+	end
+	if doms > 0 then
+		parts[#parts + 1] = api.i18n.translate("Domain") .. ":" .. doms
+	end
+
+	local ips = 0
+	for _, ip in ipairs(to_array(r.ip_cidrs)) do
+		if ip:sub(1, 1) ~= "#" then ips = ips + 1 end
+	end
+	if ips > 0 then
+		parts[#parts + 1] = "IP:" .. ips
+	end
+
+	if r.protocol and r.protocol ~= "" then
+		local proto_str = type(r.protocol) == "table" and table.concat(r.protocol, ",") or tostring(r.protocol):gsub("%s+", ",")
+		parts[#parts + 1] = proto_str:upper()
+	end
+	if r.port and api.trim(r.port) ~= "" then
+		parts[#parts + 1] = api.i18n.translate("Port") .. ":" .. api.trim(r.port)
+	end
+
+	if #parts == 0 then
+		return "-"
+	end
+	return table.concat(parts, " | ")
+end
+
+-- Compatibility iterator for external DNS helpers (ChinaDNS-NG / Dnsmasq / SmartDNS) when simple_takeover == "0"
+function foreach_shunt_compat(node_t, callback)
+	if not is_simple_shunt(node_t) then
+		return api.uci_foreach_c("shunt_rules", callback)
+	end
+	node_t["default_node"] = get_effective_default_node(node_t)
+	local node_group = (node_t["shunt_group"] or ""):lower()
+	api.uci_foreach_c("simple_shunt_rule", function(r)
+		if r.enabled == "0" then return end
+		local r_group = (r.group or ""):lower()
+		if r_group ~= node_group then return end
+		local target_node = r.node
+		if not target_node or target_node == "" then return end
+
+		-- If primary node was deleted, promote first valid fallback or mark blackhole
+		if target_node ~= "_direct" and target_node ~= "_blackhole" and target_node ~= "_default" then
+			local nsec = api.uci_get_c(target_node)
+			if not nsec then
+				local promoted = nil
+				for _, fb in ipairs(to_array(r.fallback_nodes)) do
+					if api.uci_get_c(fb) then
+						promoted = fb
+						break
+					end
+				end
+				target_node = promoted or "_blackhole"
+			end
+		end
+
+		local dom_lines = {}
+		for _, ident in ipairs(to_array(r.rule_sets)) do
+			local cat, name = ident:match("^([%a]+)/(.+)$")
+			if cat == "geosite" and name then
+				dom_lines[#dom_lines + 1] = "geosite:" .. name
+			end
+		end
+		for _, u in ipairs(to_array(r.rule_set_urls)) do
+			local spec = parse_ruleset_spec("local", u)
+			if spec and spec.category == "geosite" and spec.name then
+				dom_lines[#dom_lines + 1] = "geosite:" .. spec.name
+			end
+		end
+		for _, d in ipairs(to_array(r.domains)) do
+			if d:sub(1, 1) ~= "#" then
+				if d:find("^full:") or d:find("^domain:") or d:find("^regexp:") then
+					dom_lines[#dom_lines + 1] = d
+				elseif d:find("^keyword:") then
+					dom_lines[#dom_lines + 1] = d:sub(9)
+				else
+					dom_lines[#dom_lines + 1] = "domain:" .. d
+				end
+			end
+		end
+
+		local sid = r[".name"]
+		node_t[sid] = target_node
+		callback({
+			[".name"] = sid,
+			remarks = r.remarks or sid,
+			group = node_t["shunt_group"],
+			domain_list = table.concat(dom_lines, "\n"),
+		})
+	end)
+end
+
+-- Parse domain entries into categorized arrays
+local function collect_domains(raw_domains)
+	local exact, suffix, keyword, regex, xray_list = {}, {}, {}, {}, {}
+	for _, line in ipairs(to_array(raw_domains)) do
+		if line ~= "" and line:sub(1, 1) ~= "#" then
+			if line:find("full:", 1, true) == 1 then
+				local d = api.trim(line:sub(6))
+				if d ~= "" then
+					exact[#exact + 1] = d
+					xray_list[#xray_list + 1] = "full:" .. d
+				end
+			elseif line:find("domain:", 1, true) == 1 then
+				local d = api.trim(line:sub(8)):gsub("^%.+", "")
+				if d ~= "" then
+					suffix[#suffix + 1] = d
+					xray_list[#xray_list + 1] = "domain:" .. d
+				end
+			elseif line:find("keyword:", 1, true) == 1 then
+				local d = api.trim(line:sub(9))
+				if d ~= "" then
+					keyword[#keyword + 1] = d
+					xray_list[#xray_list + 1] = d
+				end
+			elseif line:find("regexp:", 1, true) == 1 then
+				local d = api.trim(line:sub(8))
+				if d ~= "" then
+					regex[#regex + 1] = d
+					xray_list[#xray_list + 1] = "regexp:" .. d
+				end
+			else
+				local d = api.get_std_domain(line)
+				if d ~= "" then
+					suffix[#suffix + 1] = d
+					xray_list[#xray_list + 1] = "domain:" .. d
+				end
+			end
+		end
+	end
+	return {
+		exact = exact,
+		suffix = suffix,
+		keyword = keyword,
+		regex = regex,
+		xray = xray_list,
+	}
+end
+
+-- Parse IP/CIDR entries
+local function collect_ips(raw_ips)
+	local cidrs, xray_ips = {}, {}
+	local is_private = false
+	for _, line in ipairs(to_array(raw_ips)) do
+		if line ~= "" and line:sub(1, 1) ~= "#" then
+			if line == "geoip:private" or line == "geoip/private" then
+				is_private = true
+				xray_ips[#xray_ips + 1] = "geoip:private"
+			elseif line:find("^geoip[/:]") then
+				local code = line:sub(7)
+				if code ~= "" then
+					xray_ips[#xray_ips + 1] = "geoip:" .. code
+				end
+			else
+				cidrs[#cidrs + 1] = line
+				xray_ips[#xray_ips + 1] = line
+			end
+		end
+	end
+	return {
+		cidrs = cidrs,
+		is_private = is_private,
+		xray = xray_ips,
+	}
+end
+
+-- Build Sing-Box configuration structures for Simple Shunt
+function build_singbox_simple(ctx)
+	local node = ctx.node
+	local flag = ctx.flag
+	local outbounds = ctx.outbounds
+	local rules = ctx.rules
+	local dns_domain_rules = ctx.dns_domain_rules
+	local add_rule_set = ctx.add_rule_set
+	local geo_rule_set = ctx.geo_rule_set
+	local GEO_VAR = ctx.GEO_VAR
+	local get_node_by_id = ctx.get_node_by_id
+	local gen_outbound_get_tag = ctx.gen_outbound_get_tag
+	local singbox_settings = ctx.singbox_settings or {}
+	local version_ge_1_14_0 = ctx.version_ge_1_14_0
+
+	local inner_fakedns = node.fakedns == "1"
+	local base = api.trim(node.ruleset_url_base or DEFAULT_RULESET_BASE)
+	if base == "" then base = DEFAULT_RULESET_BASE end
+	local update_interval = api.trim(node.ruleset_update_interval or DEFAULT_UPDATE_INTERVAL)
+	if not update_interval:match("^%d+[smhd]$") then
+		update_interval = DEFAULT_UPDATE_INTERVAL
+	end
+	local gh_proxy = api.uci_get_c("@global_rules[0]", "gh_proxy_url") or ""
+	local dl_mode = api.trim(node.ruleset_download_detour or "")
+	local use_direct_dl = (dl_mode == "_direct")
+
+	local health_url = api.trim(node.health_check_url or DEFAULT_HEALTH_URL)
+	if health_url == "" then health_url = DEFAULT_HEALTH_URL end
+	local interval_sec = parse_DurationSeconds(node.health_check_interval, 180)
+	if interval_sec < 10 then interval_sec = 10 end
+	local health_interval = api.format_go_time(tostring(interval_sec) .. "s", DEFAULT_HEALTH_INTERVAL)
+	local idle_sec = math.max(1800, interval_sec * 2)
+	local idle_timeout = api.format_go_time(tostring(idle_sec) .. "s", "30m")
+
+	local tolerance = tonumber(node.failback_tolerance)
+	if not tolerance or tolerance < 1 or tolerance > 30000 then
+		tolerance = DEFAULT_FAILBACK_TOLERANCE
+	end
+	tolerance = math.floor(tolerance)
+
+	local member_tag_cache = {}
+	local group_tag_cache = {}
+	local group_count = 0
+	local route_proxy_tags = {}
+
+	local function track_proxy_tag(tag)
+		if tag and tag ~= "direct" and tag ~= "block" and tag ~= "default" then
+			for _, t in ipairs(route_proxy_tags) do
+				if t == tag then return tag end
+			end
+			route_proxy_tags[#route_proxy_tags + 1] = tag
+		end
+		return tag
+	end
+
+	local function ensure_node_tag(nid, preproxy_id)
+		if not nid or nid == "" or nid == "nil" then return nil end
+		local ncfg = get_node_by_id(nid)
+		if not ncfg then return nil end
+
+		local cache_key = nid .. "|" .. (preproxy_id or "")
+		if member_tag_cache[cache_key] then
+			return member_tag_cache[cache_key]
+		end
+
+		local proxy_table = {
+			fragment = singbox_settings.fragment == "1",
+			record_fragment = singbox_settings.record_fragment == "1",
+		}
+		if preproxy_id and preproxy_id ~= "" and preproxy_id ~= nid and get_node_by_id(preproxy_id) then
+			proxy_table.chain_proxy = "2"
+			proxy_table.to_node = nid
+			local out_tag = gen_outbound_get_tag(flag, preproxy_id, "spl-" .. nid, proxy_table)
+			member_tag_cache[cache_key] = out_tag
+			return out_tag
+		end
+
+		-- Reuse existing outbound if already generated for same node without preproxy
+		for _, ob in ipairs(outbounds) do
+			if ob["_id"] == nid and not ob.detour then
+				member_tag_cache[cache_key] = ob.tag
+				return ob.tag
+			end
+		end
+
+		local out_tag = gen_outbound_get_tag(flag, nid, "spl-" .. nid, proxy_table)
+		member_tag_cache[cache_key] = out_tag
+		return out_tag
+	end
+
+	local function resolve_row_outbound(rule_label, primary_id, fallback_ids, preproxy_id, is_default_row)
+		if not primary_id or primary_id == "" then
+			return nil
+		end
+		if primary_id == "_direct" then
+			return "direct"
+		elseif primary_id == "_blackhole" then
+			return "block"
+		elseif primary_id == "_default" and not is_default_row then
+			return "default"
+		end
+
+		local valid_tags = {}
+		local seen_tags = {}
+
+		local p_tag = ensure_node_tag(primary_id, preproxy_id)
+		if p_tag then
+			valid_tags[#valid_tags + 1] = p_tag
+			seen_tags[p_tag] = true
+		end
+
+		for _, fb_id in ipairs(fallback_ids or {}) do
+			if fb_id ~= primary_id and fb_id ~= "_direct" and fb_id ~= "_blackhole" and fb_id ~= "_default" then
+				local fb_tag = ensure_node_tag(fb_id, nil)
+				if fb_tag and not seen_tags[fb_tag] then
+					valid_tags[#valid_tags + 1] = fb_tag
+					seen_tags[fb_tag] = true
+				end
+			end
+		end
+
+		if not p_tag then
+			if #valid_tags > 0 then
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 规则【%s】主节点已失效，自动启用后备节点：%s", rule_label, valid_tags[1]))
+				end
+			else
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 规则【%s】所选节点均不可用，安全阻断该规则流量", rule_label))
+				end
+				return "block"
+			end
+		end
+
+		if #valid_tags == 1 then
+			return track_proxy_tag(valid_tags[1])
+		end
+
+		local sig = table.concat(valid_tags, "|")
+		if group_tag_cache[sig] then
+			return group_tag_cache[sig]
+		end
+
+		group_count = group_count + 1
+		local grp_tag = "spl-grp-" .. group_count
+		group_tag_cache[sig] = grp_tag
+		table.insert(outbounds, {
+			type = "urltest",
+			tag = grp_tag,
+			outbounds = valid_tags,
+			url = health_url,
+			interval = health_interval,
+			tolerance = tolerance,
+			idle_timeout = idle_timeout,
+			interrupt_exist_connections = true,
+		})
+		return track_proxy_tag(grp_tag)
+	end
+
+	-- Default outbound
+	local default_node_id = get_effective_default_node(node)
+	local default_outbound_tag = resolve_row_outbound("Default", default_node_id, to_array(node.default_fallback_nodes), node.default_proxy_tag, true) or "direct"
+	local default_fakedns = (inner_fakedns and node.default_fakedns == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block")
+
+	-- Rule-set deduplication & registration
+	local remote_rs_tags = {}
+	local remote_rs_list = {}
+	local rs_counter = 0
+	local has_remote_rs = false
+
+	local function register_ruleset(raw_val)
+		local spec = parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
+		if not spec then return nil, nil end
+
+		if spec.category == "geoip" and spec.name == "private" then
+			return "__ip_is_private__", "geoip"
+		end
+
+		if spec.kind == "geo" then
+			local t = geo_rule_set(spec.category, spec.name)
+			if t then
+				if spec.category == "geosite" then
+					GEO_VAR.SITE_TAGS[spec.name] = true
+				else
+					GEO_VAR.IP_TAGS[spec.name] = true
+				end
+				add_rule_set(t)
+				return t.tag, spec.category
+			end
+			return nil, nil
+		elseif spec.kind == "local" then
+			rs_counter = rs_counter + 1
+			local tag = "spl_local_" .. rs_counter
+			add_rule_set({
+				type = "local",
+				tag = tag,
+				format = spec.format,
+				path = spec.path,
+			})
+			return tag, spec.category
+		else
+			local key = spec.url
+			if remote_rs_tags[key] then
+				return remote_rs_tags[key], spec.category
+			end
+			rs_counter = rs_counter + 1
+			local safe_name = (spec.name or tostring(rs_counter)):gsub("[^%w_%-]", "_")
+			local tag = "spl_" .. (spec.category or "rs") .. "_" .. safe_name .. "_" .. rs_counter
+			remote_rs_tags[key] = tag
+			has_remote_rs = true
+			local rs_entry = {
+				type = "remote",
+				tag = tag,
+				format = spec.format,
+				url = spec.url,
+				update_interval = update_interval,
+			}
+			remote_rs_list[#remote_rs_list + 1] = rs_entry
+			add_rule_set(rs_entry)
+			return tag, spec.category
+		end
+	end
+
+	local node_group = (node.shunt_group or ""):lower()
+	local row_idx = 0
+
+	api.uci_foreach_c("simple_shunt_rule", function(r)
+		if r.enabled == "0" then return end
+		if (r.group or ""):lower() ~= node_group then return end
+		if not r.node or r.node == "" then return end
+
+		local row_label = r.remarks or r[".name"]
+		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false)
+		if not out_tag then return end
+		if out_tag == "default" then
+			out_tag = default_outbound_tag
+		end
+
+		local all_rs_tags = {}
+		local dns_rs_tags = {}
+		local ip_is_private = false
+
+		for _, ident in ipairs(to_array(r.rule_sets)) do
+			local tag, cat = register_ruleset(ident)
+			if tag == "__ip_is_private__" then
+				ip_is_private = true
+			elseif tag then
+				all_rs_tags[#all_rs_tags + 1] = tag
+				if cat ~= "geoip" then
+					dns_rs_tags[#dns_rs_tags + 1] = tag
+				end
+			end
+		end
+
+		for _, custom_u in ipairs(to_array(r.rule_set_urls)) do
+			local tag, cat = register_ruleset(custom_u)
+			if tag == "__ip_is_private__" then
+				ip_is_private = true
+			elseif tag then
+				all_rs_tags[#all_rs_tags + 1] = tag
+				if cat == "geosite" or (cat == nil and not custom_u:match("^https?://")) then
+					dns_rs_tags[#dns_rs_tags + 1] = tag
+				end
+			end
+		end
+
+		local doms = collect_domains(r.domains)
+		local ips = collect_ips(r.ip_cidrs)
+		if ips.is_private then ip_is_private = true end
+
+		-- Also handle geoip:<code> typed inside ip_cidrs
+		for _, raw_ip in ipairs(to_array(r.ip_cidrs)) do
+			if raw_ip:find("^geoip[/:]") and raw_ip ~= "geoip:private" and raw_ip ~= "geoip/private" then
+				local tag = register_ruleset("geoip/" .. raw_ip:sub(7))
+				if tag and tag ~= "__ip_is_private__" then
+					all_rs_tags[#all_rs_tags + 1] = tag
+				end
+			end
+		end
+
+		local match_conds = {}
+		if #all_rs_tags > 0 then
+			match_conds[#match_conds + 1] = { rule_set = all_rs_tags }
+		end
+		if #doms.exact > 0 then
+			match_conds[#match_conds + 1] = { domain = doms.exact }
+		end
+		if #doms.suffix > 0 then
+			match_conds[#match_conds + 1] = { domain_suffix = doms.suffix }
+		end
+		if #doms.keyword > 0 then
+			match_conds[#match_conds + 1] = { domain_keyword = doms.keyword }
+		end
+		if #doms.regex > 0 then
+			match_conds[#match_conds + 1] = { domain_regex = doms.regex }
+		end
+		if #ips.cidrs > 0 then
+			match_conds[#match_conds + 1] = { ip_cidr = ips.cidrs }
+		end
+		if ip_is_private then
+			match_conds[#match_conds + 1] = { ip_is_private = true }
+		end
+
+		-- Optional protocol / network / port filters
+		local protocols = nil
+		if r.protocol and r.protocol ~= "" then
+			protocols = {}
+			local p_str = type(r.protocol) == "table" and table.concat(r.protocol, " ") or tostring(r.protocol)
+			for w in p_str:gmatch("%S+") do
+				protocols[#protocols + 1] = w
+			end
+			if #protocols == 0 then protocols = nil end
+		end
+
+		local network = nil
+		if r.network and r.network ~= "" and r.network ~= "tcp,udp" then
+			network = {}
+			for w in tostring(r.network):gmatch("[^,]+") do
+				network[#network + 1] = w
+			end
+		end
+
+		local port_list, port_ranges = nil, nil
+		if r.port and api.trim(r.port) ~= "" then
+			port_list, port_ranges = {}, {}
+			for w in api.trim(r.port):gmatch("[^,]+") do
+				w = api.trim(w):gsub("%-", ":")
+				local n = tonumber(w)
+				if n and n >= 1 and n <= 65535 then
+					port_list[#port_list + 1] = n
+				elseif w ~= "" then
+					port_ranges[#port_ranges + 1] = w
+				end
+			end
+			if #port_list == 0 then port_list = nil end
+			if #port_ranges == 0 then port_ranges = nil end
+		end
+
+		local has_filter = (protocols ~= nil) or (network ~= nil) or (port_list ~= nil) or (port_ranges ~= nil)
+		if #match_conds == 0 and not has_filter then
+			return
+		end
+
+		row_idx = row_idx + 1
+		local route_rule
+		if #match_conds == 0 then
+			route_rule = {
+				protocol = protocols,
+				network = network,
+				port = port_list,
+				port_range = port_ranges,
+			}
+		elseif #match_conds == 1 and not has_filter then
+			route_rule = api.clone(match_conds[1])
+		elseif not has_filter then
+			route_rule = {
+				type = "logical",
+				mode = "or",
+				rules = match_conds,
+			}
+		else
+			local filter_cond = {
+				protocol = protocols,
+				network = network,
+				port = port_list,
+				port_range = port_ranges,
+			}
+			local target_cond = (#match_conds == 1) and match_conds[1] or {
+				type = "logical",
+				mode = "or",
+				rules = match_conds,
+			}
+			route_rule = {
+				type = "logical",
+				mode = "and",
+				rules = { filter_cond, target_cond },
+			}
+		end
+
+		if out_tag == "block" then
+			route_rule.action = "reject"
+		else
+			route_rule.action = "route"
+			route_rule.outbound = out_tag
+		end
+		table.insert(rules, route_rule)
+
+		-- Register ordered DNS rules for pure domain/geosite conditions (skip protocol/port-only rules)
+		if not protocols and not port_list and not port_ranges then
+			local row_fakedns = (inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "block") or nil
+			local shunt_tag_base = "spl_dns_" .. row_idx
+
+			local function push_dns_cond(field, arr, suffix_id)
+				if arr and #arr > 0 then
+					local entry = {
+						shunt_tag = shunt_tag_base .. "_" .. suffix_id,
+						outboundTag = out_tag,
+						fakedns = row_fakedns,
+					}
+					entry[field] = arr
+					table.insert(dns_domain_rules, entry)
+				end
+			end
+
+			push_dns_cond("rule_set", dns_rs_tags, "rs")
+			push_dns_cond("domain", doms.exact, "dom")
+			push_dns_cond("domain_suffix", doms.suffix, "sfx")
+			push_dns_cond("domain_keyword", doms.keyword, "kw")
+			push_dns_cond("domain_regex", doms.regex, "re")
+		end
+	end)
+
+	-- Domestic DNS fallback: keep local CDN resolution for unmatched Chinese domains when default outbound is a proxy
+	if (node.simple_china_dns or "1") == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
+		local cn_rs = {}
+		local t1 = register_ruleset("geosite/geolocation-cn")
+		local t2 = register_ruleset("geosite/cn")
+		if t1 then cn_rs[#cn_rs + 1] = t1 end
+		if t2 and t2 ~= t1 then cn_rs[#cn_rs + 1] = t2 end
+		if #cn_rs > 0 then
+			table.insert(dns_domain_rules, {
+				shunt_tag = "spl_dns_cn_fallback",
+				outboundTag = "direct",
+				rule_set = cn_rs,
+			})
+		end
+	end
+
+	-- Finalize download detour / http_client for remote rule sets
+	local download_detour_tag = nil
+	if has_remote_rs then
+		if dl_mode == "_direct" then
+			download_detour_tag = "direct"
+		elseif dl_mode ~= "" then
+			download_detour_tag = ensure_node_tag(dl_mode, nil)
+		end
+		if not download_detour_tag then
+			download_detour_tag = route_proxy_tags[1]
+			if not download_detour_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
+				download_detour_tag = default_outbound_tag
+			end
+		end
+		for _, rs_entry in ipairs(remote_rs_list) do
+			if version_ge_1_14_0 then
+				rs_entry.http_client = (download_detour_tag == "direct" or not download_detour_tag) and "direct_http_client" or "remote_http_client"
+			elseif download_detour_tag and download_detour_tag ~= "direct" then
+				rs_entry.download_detour = download_detour_tag
+			end
+		end
+	end
+
+	return {
+		default_outbound_tag = default_outbound_tag,
+		default_fakedns = default_fakedns,
+		download_detour_tag = (download_detour_tag ~= "direct") and download_detour_tag or nil,
+		has_remote_rs = has_remote_rs,
+	}
+end
+
+-- Build Xray configuration structures for Simple Shunt
+function build_xray_simple(ctx)
+	local node = ctx.node
+	local flag = ctx.flag
+	local outbounds = ctx.outbounds
+	local balancers = ctx.balancers
+	local rules = ctx.rules
+	local dns_domain_rules = ctx.dns_domain_rules
+	local get_node_by_id = ctx.get_node_by_id
+	local gen_outbound_get_tag = ctx.gen_outbound_get_tag
+	local gen_loopback = ctx.gen_loopback
+	local xray_settings = ctx.xray_settings or {}
+
+	local inner_fakedns = node.fakedns == "1"
+	local health_url = api.trim(node.health_check_url or DEFAULT_HEALTH_URL)
+	if health_url == "" then health_url = DEFAULT_HEALTH_URL end
+	local interval_sec = parse_DurationSeconds(node.health_check_interval, 180)
+	if interval_sec < 10 then interval_sec = 10 end
+	local health_interval = api.format_go_time(tostring(interval_sec) .. "s", DEFAULT_HEALTH_INTERVAL)
+
+	local member_tag_cache = {}
+	local group_tag_cache = {}
+	local group_count = 0
+	local need_observatory = false
+
+	local function ensure_node_tag(nid, preproxy_id)
+		if not nid or nid == "" or nid == "nil" then return nil end
+		local ncfg = get_node_by_id(nid)
+		if not ncfg then return nil end
+
+		local cache_key = nid .. "|" .. (preproxy_id or "")
+		if member_tag_cache[cache_key] then
+			return member_tag_cache[cache_key]
+		end
+
+		local proxy_table = {
+			fragment = xray_settings.fragment == "1",
+			noise = xray_settings.noise == "1",
+		}
+		if preproxy_id and preproxy_id ~= "" and preproxy_id ~= nid and get_node_by_id(preproxy_id) then
+			proxy_table.chain_proxy = "2"
+			proxy_table.to_node = nid
+			local out_tag = gen_outbound_get_tag(flag, preproxy_id, "spln-" .. nid, proxy_table)
+			member_tag_cache[cache_key] = out_tag
+			return out_tag
+		end
+
+		local out_tag = gen_outbound_get_tag(flag, nid, "spln-" .. nid, proxy_table)
+		member_tag_cache[cache_key] = out_tag
+		return out_tag
+	end
+
+	-- Strict ordered multi-node failover via chained Xray balancers + loopback outbounds
+	local function resolve_row_outbound(rule_label, primary_id, fallback_ids, preproxy_id, is_default_row)
+		if not primary_id or primary_id == "" then
+			return nil
+		end
+		if primary_id == "_direct" then
+			return "direct"
+		elseif primary_id == "_blackhole" then
+			return "blackhole"
+		elseif primary_id == "_default" and not is_default_row then
+			return "default"
+		end
+
+		local valid_tags = {}
+		local seen_tags = {}
+
+		local p_tag = ensure_node_tag(primary_id, preproxy_id)
+		if p_tag then
+			valid_tags[#valid_tags + 1] = p_tag
+			seen_tags[p_tag] = true
+		end
+
+		for _, fb_id in ipairs(fallback_ids or {}) do
+			if fb_id ~= primary_id and fb_id ~= "_direct" and fb_id ~= "_blackhole" and fb_id ~= "_default" then
+				local fb_tag = ensure_node_tag(fb_id, nil)
+				if fb_tag and not seen_tags[fb_tag] then
+					valid_tags[#valid_tags + 1] = fb_tag
+					seen_tags[fb_tag] = true
+				end
+			end
+		end
+
+		if not p_tag then
+			if #valid_tags > 0 then
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 规则【%s】主节点已失效，自动启用后备节点：%s", rule_label, valid_tags[1]))
+				end
+			else
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 规则【%s】所选节点均不可用，安全阻断该规则流量", rule_label))
+				end
+				return "blackhole"
+			end
+		end
+
+		if #valid_tags == 1 then
+			return valid_tags[1]
+		end
+
+		local sig = table.concat(valid_tags, "|")
+		if group_tag_cache[sig] then
+			return group_tag_cache[sig]
+		end
+
+		need_observatory = true
+		group_count = group_count + 1
+		local gid = group_count
+
+		-- Chain from tail to head so valid_tags[1] -> valid_tags[2] -> ... -> valid_tags[N]
+		local next_fallback_tag = valid_tags[#valid_tags]
+		for idx = #valid_tags - 1, 1, -1 do
+			local bal_tag = string.format("splb-%d-%d", gid, idx)
+			local lo_tag = (idx == 1) and string.format("splg-%d", gid) or string.format("splg-%d-%d", gid, idx)
+			table.insert(balancers, {
+				tag = bal_tag,
+				selector = { valid_tags[idx] },
+				fallbackTag = next_fallback_tag,
+				strategy = { type = "random" },
+			})
+			local lo_out = gen_loopback(lo_tag, bal_tag)
+			table.insert(rules, {
+				inboundTag = { lo_out.settings.inboundTag },
+				balancerTag = bal_tag,
+			})
+			next_fallback_tag = lo_out.tag
+		end
+
+		group_tag_cache[sig] = next_fallback_tag
+		return next_fallback_tag
+	end
+
+	local default_node_id = get_effective_default_node(node)
+	local default_outbound_tag = resolve_row_outbound("Default", default_node_id, to_array(node.default_fallback_nodes), node.default_proxy_tag, true) or "direct"
+	local default_fakedns = (inner_fakedns and node.default_fakedns == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole")
+
+	local node_group = (node.shunt_group or ""):lower()
+	local row_idx = 0
+
+	api.uci_foreach_c("simple_shunt_rule", function(r)
+		if r.enabled == "0" then return end
+		if (r.group or ""):lower() ~= node_group then return end
+		if not r.node or r.node == "" then return end
+
+		local row_label = r.remarks or r[".name"]
+		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false)
+		if not out_tag then return end
+		if out_tag == "default" then
+			out_tag = default_outbound_tag
+		end
+
+		local domains = {}
+		local ips = {}
+
+		local function collect_xray_rs(raw_val)
+			local spec = parse_ruleset_spec("local", raw_val)
+			if not spec then return end
+			if spec.category == "geosite" and spec.name then
+				domains[#domains + 1] = "geosite:" .. spec.name
+			elseif spec.category == "geoip" and spec.name then
+				ips[#ips + 1] = "geoip:" .. spec.name
+			elseif not ctx.no_run and ctx.run_in_global then
+				api.log(string.format("  - [简洁分流] Xray 核心暂不支持非 Geo 规则集地址，已忽略：%s", raw_val))
+			end
+		end
+
+		for _, ident in ipairs(to_array(r.rule_sets)) do
+			collect_xray_rs(ident)
+		end
+		for _, custom_u in ipairs(to_array(r.rule_set_urls)) do
+			collect_xray_rs(custom_u)
+		end
+
+		local parsed_doms = collect_domains(r.domains)
+		for _, d in ipairs(parsed_doms.xray) do
+			domains[#domains + 1] = d
+		end
+		local parsed_ips = collect_ips(r.ip_cidrs)
+		for _, ip in ipairs(parsed_ips.xray) do
+			ips[#ips + 1] = ip
+		end
+
+		local protocols = nil
+		if r.protocol and r.protocol ~= "" then
+			protocols = {}
+			local p_str = type(r.protocol) == "table" and table.concat(r.protocol, " ") or tostring(r.protocol)
+			for w in p_str:gmatch("%S+") do
+				protocols[#protocols + 1] = w
+			end
+			if #protocols == 0 then protocols = nil end
+		end
+
+		local port_val = (r.port and api.trim(r.port) ~= "") and api.trim(r.port):gsub(":", "-") or nil
+		local net_val = (r.network and r.network ~= "") and r.network or "tcp,udp"
+
+		if #domains == 0 and #ips == 0 and not protocols and not port_val then
+			return
+		end
+
+		row_idx = row_idx + 1
+		local base_rule = {
+			ruleTag = row_label,
+			outboundTag = out_tag,
+			network = net_val,
+			port = port_val,
+			protocol = protocols,
+		}
+
+		if #domains > 0 then
+			local d_rule = api.clone(base_rule)
+			d_rule.ruleTag = d_rule.ruleTag .. " Domains"
+			d_rule.domains = domains
+			table.insert(rules, d_rule)
+
+			if not protocols and not port_val then
+				table.insert(dns_domain_rules, {
+					shunt_rule_name = "spl-" .. row_idx,
+					outboundTag = out_tag,
+					domain = api.clone(domains),
+					fakedns = (inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "blackhole") or nil,
+				})
+			end
+		end
+
+		if #ips > 0 then
+			local ip_rule = api.clone(base_rule)
+			ip_rule.ruleTag = ip_rule.ruleTag .. " IP"
+			ip_rule.ip = ips
+			table.insert(rules, ip_rule)
+		end
+
+		if #domains == 0 and #ips == 0 then
+			table.insert(rules, base_rule)
+		end
+	end)
+
+	if (node.simple_china_dns or "1") == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole" then
+		table.insert(dns_domain_rules, {
+			shunt_rule_name = "spl-cn-fallback",
+			outboundTag = "direct",
+			domain = { "geosite:geolocation-cn", "geosite:cn" },
+		})
+	end
+
+	return {
+		default_outbound_tag = default_outbound_tag,
+		default_fakedns = default_fakedns,
+		need_observatory = need_observatory,
+		health_url = health_url,
+		health_interval = health_interval,
+	}
+end

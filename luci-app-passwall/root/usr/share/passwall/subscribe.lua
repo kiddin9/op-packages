@@ -307,6 +307,59 @@ do
 		end)
 	end
 
+	uci_foreach("simple_shunt_rule", function(r)
+		local rid = r[".name"]
+		local r_label = r.remarks or rid
+		for _, opt in ipairs({ { "node", "主节点" }, { "proxy_tag", "前置代理" } }) do
+			local nid = r[opt[1]]
+			if nid and not nid:find("^_") then
+				local sec = uci_get(nid) or {}
+				if sec[".type"] == "nodes" then
+					CONFIG[#CONFIG + 1] = {
+						log = false,
+						currentNode = sec,
+						remarks = "简洁分流[" .. r_label .. "]" .. opt[2],
+						set = function(o, server)
+							if server and server ~= "" then
+								uci_set(rid, opt[1], server)
+								o.newNodeId = server
+							end
+						end
+					}
+				end
+			end
+		end
+		if r.fallback_nodes then
+			local cur_nodes, new_nodes = {}, {}
+			for _, fn in pairs(r.fallback_nodes) do
+				local sec = uci_get(fn) or {}
+				if sec[".type"] == "nodes" or sec[".type"] == "socks" then
+					cur_nodes[#cur_nodes + 1] = {
+						log = false,
+						node = fn,
+						currentNode = sec[".type"] == "socks" and { Socks = fn } or sec,
+						remarks = fn,
+						set = function(o, server)
+							if o and server and server ~= "nil" then
+								table.insert(o.newNodes, server)
+							end
+						end
+					}
+				end
+			end
+			CONFIG[#CONFIG + 1] = {
+				remarks = "简洁分流[" .. r_label .. "]后备节点",
+				currentNodes = cur_nodes,
+				newNodes = new_nodes,
+				set = function(o, newNodes)
+					if o then
+						uci_set(rid, "fallback_nodes", newNodes or o.newNodes or {})
+					end
+				end
+			}
+		end
+	end)
+
 	uci_foreach("nodes", function(node)
 		local node_id = node[".name"]
 		if node.protocol and node.protocol == '_shunt' then
@@ -328,6 +381,38 @@ do
 				[".name"] = "default_proxy_tag",
 				remarks = "默认 前置代理"
 			})
+			table.insert(rules, {
+				[".name"] = "ruleset_download_detour",
+				remarks = "规则集下载"
+			})
+
+			if node.default_fallback_nodes then
+				local dfb_cur, dfb_new = {}, {}
+				for _, fn in pairs(node.default_fallback_nodes) do
+					local sec = uci_get(fn) or {}
+					if sec[".type"] == "nodes" or sec[".type"] == "socks" then
+						dfb_cur[#dfb_cur + 1] = {
+							log = false,
+							node = fn,
+							currentNode = sec[".type"] == "socks" and { Socks = fn } or sec,
+							remarks = fn,
+							set = function(o, server)
+								if o and server and server ~= "nil" then
+									table.insert(o.newNodes, server)
+								end
+							end
+						}
+					end
+				end
+				CONFIG[#CONFIG + 1] = {
+					remarks = "分流默认后备节点[" .. node_id .. "]",
+					currentNodes = dfb_cur,
+					newNodes = dfb_new,
+					set = function(o, newNodes)
+						if o then uci_set(node_id, "default_fallback_nodes", newNodes or o.newNodes or {}) end
+					end
+				}
+			end
 
 			for k, e in pairs(rules) do
 				local _node_id = node[e[".name"]] or nil

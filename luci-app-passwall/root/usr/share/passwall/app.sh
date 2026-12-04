@@ -642,7 +642,7 @@ start_global() {
 		[ "$protocol" = "_shunt" ] && {
 			local geoip_path="${GEO_DIR%/}/geoip.dat"
 			local geosite_path="${GEO_DIR%/}/geosite.dat"
-			if [ ! -s "$geoip_path" ] || [ ! -s "$geosite_path" ]; then
+			if { [ "$(config_n_get $NODE shunt_mode)" != "simple" ] || [ "$(config_n_get $NODE ruleset_url_base)" = "local" ]; } && { [ ! -s "$geoip_path" ] || [ ! -s "$geosite_path" ]; }; then
 				echolog "* 缺少Geo规则文件，TCP Sing-Box分流节点无法正常使用！"
 			fi
 			[ "$(config_n_get $NODE fakedns)" = "1" ] && {
@@ -1523,6 +1523,17 @@ acl_app() {
 							type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
 							protocol=$(config_n_get $node protocol)
 						fi
+						[ "$protocol" = "_shunt" ] && [ "$(config_n_get $node shunt_mode)" = "simple" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
+							use_direct_list=0
+							use_proxy_list=0
+							use_block_list=0
+							use_gfw_list=0
+							chn_list=0
+							tcp_proxy_mode="proxy"
+							udp_proxy_mode="proxy"
+							dns_shunt="dnsmasq"
+							use_default_dns="remote"
+						}
 						([ "$type" = "sing-box" ] || [ "$type" = "xray" ]) && [ "$protocol" = "_shunt" ] && [ "$type" != "$dns_mode" ] && {
 							dns_mode=$type
 							[ "$type" = "xray" ] && {
@@ -1880,6 +1891,21 @@ get_config() {
 	[ "$DNS_SHUNT" = "smartdns" ] && DNS_MODE=$(config_n_get @global[0] smartdns_dns_mode socks)
 	REMOTE_DNS=$(normalize_dns "$(config_n_get @global[0] remote_dns 1.1.1.1)")
 	USE_DEFAULT_DNS=$(config_n_get @global[0] use_default_dns direct)
+	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && 		[ "$(config_n_get $NODE shunt_mode)" = "simple" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
+		USE_DIRECT_LIST=0
+		USE_PROXY_LIST=0
+		USE_BLOCK_LIST=0
+		USE_GFW_LIST=0
+		CHN_LIST=0
+		TCP_PROXY_MODE="proxy"
+		UDP_PROXY_MODE="proxy"
+		[ "${LOCALHOST_PROXY}" = 1 ] && {
+			LOCALHOST_TCP_PROXY_MODE="proxy"
+			LOCALHOST_UDP_PROXY_MODE="proxy"
+		}
+		DNS_SHUNT="dnsmasq"
+		USE_DEFAULT_DNS="remote"
+	fi
 	FILTER_PROXY_IPV6=$(config_n_get @global[0] filter_proxy_ipv6 0)
 	DNS_REDIRECT=$(config_n_get @global[0] dns_redirect 1)
 

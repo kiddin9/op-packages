@@ -165,6 +165,17 @@ local tab_name = self.tab_name
 	}
 	document.addEventListener("DOMContentLoaded", function () {
 		shunt.tab();
+		waitForElement('select[name*="<%=config%>"][name*="shunt_mode"]', function(el) {
+			let o_val = el.value;
+			el.addEventListener("change", () => {
+				el.blur();
+				if (o_val != el.value) {
+					update_config("<%=node_id%>", {
+						shunt_mode: el.value,
+					}, get_current_url());
+				}
+			});
+		});
 		waitForElement('select[name*="<%=config%>"][name*="shunt_group"]', function(el) {
 			let o_val = el.value;
 			el.addEventListener("change", () => {
