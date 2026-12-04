@@ -5,6 +5,7 @@ if not data.node or not data.node[".name"] then
 end
 
 local api = m.api
+local util = require "luci.util"
 local simple_util = require "luci.passwall.util_simple_shunt"
 local section_id = s.section
 local current_node = data.node
@@ -21,7 +22,6 @@ if not m._nodes_dynamiclist_com then
 	m._nodes_dynamiclist_com = true
 end
 if not m._nodes_listvalue_com and section_id == current_node_id then
-	-- node_config.lua already appends nodes_listvalue_com; safe guard
 	m._nodes_listvalue_com = true
 end
 
@@ -34,57 +34,55 @@ end)
 
 local o
 
-o = add_option(Flag, "simple_takeover", translate("Take over all traffic & DNS"),
-	translate("Recommended. Bypass external China/GFW firewall pre-filtering and let the core handle all traffic and DNS strictly according to the Simple Shunt table below."))
-o.default = "1"
-o.rmempty = false
+-- 1. Primary Beginner-First Controls: Default Outbound & Fallback Nodes
+local first_proxy_id = simple_util.get_first_proxy_node_id(node_save_before)
+local default_node_fallback = first_proxy_id or "_direct"
+local cur_global_node = m:get("@global[0]", "node") or ""
+local is_this_active_shunt = (cur_global_node == current_node_id)
+local saved_def_node = m:get(current_node_id, "default_node")
+local has_valid_saved_def = (saved_def_node and saved_def_node ~= "")
+	and (saved_def_node == "_direct" or saved_def_node == "_blackhole" or m:get(saved_def_node) ~= nil)
+local use_auto_def = (not has_valid_saved_def)
+	or (not is_this_active_shunt and m:get(current_node_id, "default_node_auto") == "1")
 
-o = add_option(Flag, "simple_china_dns", translate("Direct DNS for domestic domains"),
-	translate("Resolve unmatched mainland China domains (geosite:geolocation-cn / cn) via Direct DNS to preserve local CDN addresses. Explicit shunt rules below take precedence."))
-o.default = "1"
-o.rmempty = false
-
-if current_node.type == "Xray" then
-	o = add_option(ListValue, "domainStrategy", translate("Domain Strategy"))
-	o:value("AsIs")
-	o:value("IPIfNonMatch")
-	o:value("IPOnDemand")
-	o.default = "IPOnDemand"
-
-	o = add_option(ListValue, "domainMatcher", translate("Domain matcher"))
-	o:value("hybrid")
-	o:value("linear")
+local auto_pick_hint = ""
+if use_auto_def and first_proxy_id then
+	local fp_sec = m:get(first_proxy_id)
+	local fp_name = fp_sec and (api.get_node_remarks(fp_sec) or fp_sec.remarks) or first_proxy_id
+	auto_pick_hint = "<br><span style='color:#16a34a;font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. util.pcdata(fp_name) .. "</span>"
 end
 
-o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " .. translate("Main switch"),
-	translate("Use FakeDNS work in the domain that proxy.") .. "<br>" ..
-	translate("Suitable scenarios for let the node servers get the target domain names."))
-
-local first_proxy_id = simple_util.get_first_proxy_node_id()
-local default_node_fallback = first_proxy_id or "_direct"
-
 local def_node = add_option(ListValue, "default_node", translate("Default Outbound"),
-	translate("Outbound for traffic not matched by any rule below, and target of 'Use default outbound node'."))
+	translate("Outbound for traffic not matched by any rule below, and target of 'Use default outbound node'.") .. auto_pick_hint)
 def_node.template = m:template_path("/cbi/nodes_listvalue")
 def_node.group = { "", "" }
 def_node:value("_direct", translate("Direct Connection"))
 def_node:value("_blackhole", translate("Blackhole (Block)"))
 def_node.default = default_node_fallback
 def_node.rmempty = false
-def_node.forcewrite = (m:get(current_node_id, "default_node") == nil and first_proxy_id ~= nil)
+def_node.forcewrite = (use_auto_def and first_proxy_id ~= nil)
 def_node.cfgvalue = function(self, section)
-	local val = m:get(current_node_id, self.option)
-	if val and val ~= "" then
-		if val == "_direct" or val == "_blackhole" or m:get(val) then
-			return val
-		end
+	if not use_auto_def and has_valid_saved_def then
+		return saved_def_node
 	end
 	return default_node_fallback
 end
 local orig_def_node_write = def_node.write
 def_node.write = function(self, section, value)
-	if not first_proxy_id and value == "_direct" and not m:get(current_node_id, self.option) then
+	if (node_save_before and node_save_before ~= current_node_id) or load_shunt == "1" then
 		return
+	end
+	if not first_proxy_id and value == "_direct" and not has_valid_saved_def then
+		return
+	end
+	if use_auto_def then
+		if value == default_node_fallback and first_proxy_id ~= nil then
+			m:set(current_node_id, "default_node_auto", "1")
+		else
+			m:del(current_node_id, "default_node_auto")
+		end
+	elseif value ~= saved_def_node then
+		m:del(current_node_id, "default_node_auto")
 	end
 	return orig_def_node_write(self, section, value)
 end
@@ -118,6 +116,57 @@ def_fb.write = function(self, section, value)
 	end
 	return orig_def_fb_write(self, section, clean)
 end
+
+-- 2. Collapsible Advanced Shunt & Rule Set Options Toggle
+local adv_toggle = add_option(DummyValue, "_simple_adv_toggle", "　")
+adv_toggle.rawhtml = true
+adv_toggle.write = function() end
+adv_toggle.remove = function() end
+adv_toggle.cfgvalue = function()
+	return string.format([[
+		<button type="button" id="pw_simple_adv_btn" class="btn cbi-button cbi-button-edit" onclick="window.pwToggleSimpleAdv && window.pwToggleSimpleAdv(this)" data-expand="%s" data-collapse="%s">%s</button>
+		<span style="margin-left:8px;font-size:12px;opacity:0.75;">%s</span>
+	]],
+	translate("Show Advanced Shunt Options"),
+	translate("Hide Advanced Shunt Options"),
+	translate("Show Advanced Shunt Options"),
+	translate("DNS takeover, FakeDNS, health probe, and rule-set source settings (pre-configured for out-of-the-box use)."))
+end
+
+if data.show_core_type then
+	local core_o = add_option(ListValue, "type", translate("Shunt Core"),
+		translate("Sing-Box supports automatic remote .srs rule-set caching and native fallback groups; Xray uses local GeoIP/GeoSite files."))
+	core_o:value("sing-box", "Sing-Box")
+	core_o:value("Xray", "Xray")
+	core_o.default = current_node.type or "sing-box"
+	core_o.rmempty = false
+end
+
+o = add_option(Flag, "simple_takeover", translate("Take over all traffic & DNS"),
+	translate("Recommended. Bypass external China/GFW firewall pre-filtering and let the core handle all traffic and DNS strictly according to the Simple Shunt table below."))
+o.default = "1"
+o.rmempty = false
+
+o = add_option(Flag, "simple_china_dns", translate("Direct DNS for domestic domains"),
+	translate("Resolve unmatched mainland China domains (geosite:geolocation-cn / cn) via Direct DNS to preserve local CDN addresses. Explicit shunt rules below take precedence."))
+o.default = "1"
+o.rmempty = false
+
+if current_node.type == "Xray" then
+	o = add_option(ListValue, "domainStrategy", translate("Domain Strategy"))
+	o:value("AsIs")
+	o:value("IPIfNonMatch")
+	o:value("IPOnDemand")
+	o.default = "IPOnDemand"
+
+	o = add_option(ListValue, "domainMatcher", translate("Domain matcher"))
+	o:value("hybrid")
+	o:value("linear")
+end
+
+o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " .. translate("Main switch"),
+	translate("Use FakeDNS work in the domain that proxy.") .. "<br>" ..
+	translate("Suitable scenarios for let the node servers get the target domain names."))
 
 o = add_option(Flag, "default_fakedns", translate("Default Outbound FakeDNS"),
 	translate("Enable FakeDNS for unmatched traffic routed through a proxy default outbound."))
@@ -200,7 +249,9 @@ end
 
 -- Determine return context for rule edit page
 local from_query = "from=node&src=" .. api.UrlEncode(current_node_id)
-if section_id == "@global[0]" then
+if data.from == "simple_shunt" then
+	from_query = "from=simple_shunt&src=" .. api.UrlEncode(current_node_id)
+elseif section_id == "@global[0]" then
 	from_query = "from=global"
 elseif m:get(section_id, ".type") == "acl_rule" then
 	from_query = "from=acl&src=" .. api.UrlEncode(section_id)
@@ -230,7 +281,7 @@ local desc_html = translate("Rules are matched from top to bottom (drag ⠿ to r
 if rule_count == 0 then
 	local preset_url = string.format("%s?group=%s&%s", api.url("init_simple_shunt_presets"), api.UrlEncode(raw_group_val), from_query)
 	desc_html = desc_html .. string.format(
-		'&nbsp;&nbsp;<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="location.href=\'%s\'" />',
+		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="location.href='%s'" />]],
 		translate("Load Common Rule Presets"),
 		preset_url
 	)
@@ -280,8 +331,8 @@ o = s2:option(DummyValue, "remarks", translate("Rule"))
 o.rawhtml = true
 o.cfgvalue = function(self, section)
 	local r = m:get(section) or {}
-	local title = luci.util.pcdata(r.remarks or section)
-	local summary = luci.util.pcdata(simple_util.summarize_rule(r))
+	local title = util.pcdata(r.remarks or section)
+	local summary = util.pcdata(simple_util.summarize_rule(r))
 	local edit_href = s2.extedit:format(section)
 	return string.format(
 		'<a href="%s" style="font-weight:600;">%s</a><div style="font-size:12px;opacity:0.75;margin-top:2px;white-space:normal;">%s</div>',
@@ -343,7 +394,8 @@ end
 m:appendTemplate("/cbi/sortable", { sectiontype = s2.sectiontype })
 m:appendTemplate("/include/simple_shunt_options", {
 	node_id = current_node_id,
-	section_id = section_id or current_node_id,
+	section_id = section_id,
 	section_type = s2.sectiontype,
 	tab_name = data.tab,
+	is_dedicated_page = data.from == "simple_shunt",
 })

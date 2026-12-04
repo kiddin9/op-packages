@@ -86,6 +86,22 @@ function uci_foreach_c(stype, func)
 end
 
 function uci_get_c(section, option)
+	if section == "socks_failover" then
+		local tbl = {
+			[".type"] = "socks",
+			[".name"] = "socks_failover",
+			enabled = "1",
+			bind_local = "1",
+			port = get_cache_var("FAILOVER_PORT") or "1078",
+			http_port = "0",
+			uot = "0",
+			node = get_cache_var("FAILOVER_MAIN_NODE") or uci_get(c_config, "@global[0]", "node"),
+		}
+		if option then
+			return tbl[option]
+		end
+		return tbl
+	end
 	return uci_get(c_config, section, option)
 end
 
@@ -165,7 +181,7 @@ function sh_uci_commit(config)
 end
 
 function del_cache_var(key)
-	sys.call(string.format('. /usr/share/passwall2/utils.sh ; del_cache_var "%s"', key))
+	sys.call(string.format('. /usr/share/passwall/utils.sh ; del_cache_var %s', util.shellquote(tostring(key))))
 end
 
 function set_cache_var(key, val)
@@ -173,7 +189,7 @@ function set_cache_var(key, val)
 end
 
 function get_cache_var(key)
-	local val = sys.exec(string.format('. /usr/share/passwall/utils.sh ; echo -n $(get_cache_var "%s")', key))
+	local val = sys.exec(string.format('. /usr/share/passwall/utils.sh ; echo -n $(get_cache_var %s)', util.shellquote(tostring(key))))
 	if val == "" then val = nil end
 	return val
 end
@@ -2048,20 +2064,18 @@ function match_node_rule(name, rule)
 	return false
 end
 
-local normal_nodes = {}
 function get_batch_nodes(node)
-	if #normal_nodes == 0 then
-		for k, e in ipairs(get_valid_nodes()) do
-			if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") then
-				normal_nodes[#normal_nodes + 1] = {
-					id = e[".name"],
-					remarks = e["remarks"],
-					group = e["group"]
-				}
-			end
+	if not node or not node.node_group or node.node_group == "" then return {} end
+	local normal_nodes = {}
+	for k, e in ipairs(get_valid_nodes()) do
+		if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") then
+			normal_nodes[#normal_nodes + 1] = {
+				id = e[".name"],
+				remarks = e["remarks"],
+				group = e["group"]
+			}
 		end
 	end
-	if not node.node_group or node.node_group == "" then return {} end
 	local nodes = {}
 	for g in node.node_group:gmatch("%S+") do
 		g = UrlDecode(g)
@@ -2075,9 +2089,186 @@ function get_batch_nodes(node)
 	return nodes
 end
 
+local FAILOVER_INFO_KEYWORDS = {
+	"剩余流量", "流量剩余", "可用流量", "套餐剩余",
+	"套餐到期", "过期时间", "有效期至", "到期时间", "截止日期",
+	"距离下次重置", "流量重置", "重置剩余", "官网", "网址",
+	"群", "失联", "通知", "公告", "维护", "测试节点"
+}
+
+function is_failover_info_node(remarks)
+	if type(remarks) ~= "string" or remarks == "" then return false end
+	for _, kw in ipairs(FAILOVER_INFO_KEYWORDS) do
+		if remarks:find(kw, 1, true) then
+			return true
+		end
+	end
+	local discard_list = uci_get_c("@global_subscribe[0]", "filter_discard_list")
+	if type(discard_list) == "string" then discard_list = { discard_list } end
+	if type(discard_list) == "table" then
+		for _, row in ipairs(discard_list) do
+			for kw in tostring(row or ""):gmatch("[^|]+") do
+				if kw ~= "" and remarks:find(kw, 1, true) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+function is_node_type_available(ntype)
+	if ntype == "sing-box" then
+		return finded_com("sing-box") ~= nil
+	elseif ntype == "Xray" then
+		return finded_com("xray") ~= nil
+	elseif ntype == "Hysteria2" then
+		return finded_com("hysteria") ~= nil
+	elseif ntype == "SS-Rust" then
+		return is_finded("sslocal")
+	elseif ntype == "SSR" then
+		return is_finded("ssr-local") or is_finded("ssr-redir")
+	elseif ntype == "Naiveproxy" then
+		return is_finded("naive")
+	elseif ntype == "Socks" then
+		return is_finded("ipt2socks")
+	end
+	return false
+end
+
+function get_first_normal_node(exclude_id)
+	local exclude_id_lookup = {}
+	if type(exclude_id) == "table" then
+		for _, v in ipairs(exclude_id) do
+			exclude_id_lookup[v] = true
+		end
+	elseif type(exclude_id) == "string" and exclude_id ~= "" then
+		exclude_id_lookup[exclude_id] = true
+	end
+	local avail_cache = {}
+	local fallback = nil
+	for _, e in ipairs(get_valid_nodes()) do
+		if e.node_type == "normal" and not exclude_id_lookup[e[".name"]] then
+			local t = e.type or ""
+			if avail_cache[t] == nil then
+				avail_cache[t] = is_node_type_available(t)
+			end
+			if avail_cache[t] then
+				if not fallback then
+					fallback = e
+				end
+				local addr = trim(e.address or "")
+				if addr ~= "127.0.0.1" and addr ~= "0.0.0.0" and addr ~= "::" and addr ~= "::1" and not is_failover_info_node(e.remarks or "") then
+					return e
+				end
+			end
+		end
+	end
+	return fallback
+end
+
+function resolve_failover_main_node()
+	local gnode = uci_get_c("@global[0]", "node")
+	if not gnode or gnode == "" then
+		return nil, "none", nil
+	end
+	local sec = uci_get_c(gnode)
+	if not sec or sec[".type"] ~= "nodes" then
+		return nil, "unsupported", gnode
+	end
+	local proto = sec.protocol or ""
+	if proto == "_shunt" then
+		local def_node = sec.default_node
+		if (not def_node or def_node == "") and sec.shunt_mode == "simple" then
+			def_node = require("luci.passwall.util_simple_shunt").get_effective_default_node(sec)
+		end
+		if not def_node or def_node == "" or def_node:find("^_") then
+			return nil, "shunt_no_default", gnode
+		end
+		local def_sec = uci_get_c(def_node)
+		if not def_sec or def_sec[".type"] ~= "nodes" or (def_sec.protocol and def_sec.protocol:find("^_")) then
+			return nil, "shunt_unsupported_default", gnode
+		end
+		return def_node, "shunt", gnode
+	elseif proto:find("^_") then
+		return nil, "special", gnode
+	end
+	return gnode, "global", nil
+end
+
+function get_failover_backup_nodes_list(main_node)
+	main_node = main_node or get_cache_var("FAILOVER_MAIN_NODE")
+	if not main_node or main_node == "" then
+		main_node = resolve_failover_main_node()
+	end
+	local mode = uci_get_c("@global[0]", "failover_mode") or "auto"
+	local exclude_info = (uci_get_c("@global[0]", "failover_exclude_info") or "1") == "1"
+	local valid_nodes = get_valid_nodes()
+	local valid_map = {}
+	for _, e in ipairs(valid_nodes) do
+		if e.node_type == "normal" then
+			valid_map[e.id] = e
+		end
+	end
+
+	local raw = {}
+	if mode == "manual" then
+		local list = uci_get_c("@global[0]", "failover_backup_nodes") or {}
+		if type(list) == "string" then list = { list } end
+		for _, nid in ipairs(list) do
+			if valid_map[nid] then
+				raw[#raw + 1] = nid
+			end
+		end
+	elseif mode == "batch" then
+		local ng = uci_get_c("@global[0]", "failover_node_group")
+		if type(ng) == "table" then ng = table.concat(ng, " ") end
+		local rule = uci_get_c("@global[0]", "failover_match_rule")
+		if ng and trim(ng) ~= "" then
+			local batch = get_batch_nodes({
+				node_group = ng,
+				node_match_rule = rule,
+			})
+			for _, nid in ipairs(batch or {}) do
+				if valid_map[nid] then
+					raw[#raw + 1] = nid
+				end
+			end
+		else
+			for _, e in ipairs(valid_nodes) do
+				if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") and match_node_rule(e.remarks or "", rule) then
+					raw[#raw + 1] = e.id
+				end
+			end
+		end
+	else
+		for _, e in ipairs(valid_nodes) do
+			if e.node_type == "normal" then
+				local rmk = e.remarks or e.remark or ""
+				if not (exclude_info and is_failover_info_node(rmk)) then
+					raw[#raw + 1] = e.id
+				end
+			end
+		end
+	end
+
+	local result, seen = {}, {}
+	for _, nid in ipairs(raw) do
+		if nid ~= main_node and not seen[nid] then
+			seen[nid] = true
+			result[#result + 1] = nid
+		end
+	end
+	return result, valid_map
+end
+
 function get_socks_backup_nodes(id)
 	id = trim(id)
 	if id == "" then return "" end
+	if id == "socks_failover" then
+		local list = get_failover_backup_nodes_list()
+		return table.concat(list, " ")
+	end
 	local socks = uci_get_c(id)
 	local nodes
 	if socks.backup_node_add_mode and socks.backup_node_add_mode == "batch" then

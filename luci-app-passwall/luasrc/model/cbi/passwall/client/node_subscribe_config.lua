@@ -92,23 +92,35 @@ o.validate = function(self, value, section)
 end
 o.write = function(self, section, value)
 	local old = m:get(section, self.option) or ""
-	if old ~= value then
+	if old ~= "" and old ~= value then
+		local function rename_encoded_groups(raw)
+			if not raw or raw == "" then return nil end
+			local gs = ""
+			local changed = false
+			for g in raw:gmatch("%S+") do
+				if api.UrlDecode(g):lower() == old:lower() then
+					gs = gs .. " " .. api.UrlEncode(value)
+					changed = true
+				else
+					gs = gs .. " " .. g
+				end
+			end
+			return changed and api.trim(gs) or nil
+		end
 		m:foreach("nodes", function(e)
 			if e["group"] and e["group"]:lower() == old:lower() then
 				self.map:set(e[".name"], "group", value)
 			end
 			if e["protocol"] and (e["protocol"] == "_balancing" or e["protocol"] == "_urltest") and e["node_group"] then
-				local gs = ""
-				for g in e["node_group"]:gmatch("%S+") do
-					if api.UrlEncode(old) == g then
-						gs = gs .. " " .. api.UrlEncode(value)
-					else
-						gs = gs .. " " .. g
-					end
-				end
-				gs = api.trim(gs)
-				self.map:set(e[".name"], "node_group", gs)
+				local gs = rename_encoded_groups(e["node_group"])
+				if gs then self.map:set(e[".name"], "node_group", gs) end
 			end
+		end)
+		local fo_ng = rename_encoded_groups(m:get("@global[0]", "failover_node_group"))
+		if fo_ng then self.map:set("@global[0]", "failover_node_group", fo_ng) end
+		m:foreach("socks", function(sk)
+			local s_ng = rename_encoded_groups(sk["backup_node_group"])
+			if s_ng then self.map:set(sk[".name"], "backup_node_group", s_ng) end
 		end)
 	end
 	return Value.write(self, section, value)
@@ -122,6 +134,15 @@ o.validate = function(self, value)
 		return nil, translate("URL cannot be empty.")
 	end
 	return value:gsub("%s+", ""):gsub("%z", "")
+end
+
+o = s:option(DummyValue, "_quick_sub_now", translate("Quick Action"))
+o.rawhtml = true
+o.cfgvalue = function(self, section)
+	return string.format([[
+		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />
+		<span style="margin-left:8px;font-size:12px;opacity:0.75;">%s</span>
+	]], section, translate("Save & Subscribe Now"), translate("Directly save Remark & URL above and fetch subscription nodes immediately."))
 end
 
 o = s:option(ListValue, "domain_resolver", translate("Domain DNS Resolve"))
@@ -288,7 +309,9 @@ o = s:option(Value, "user_agent", translate("User-Agent"))
 o.default = "passwall"
 o:value("passwall", "PassWall")
 o:value("v2rayN/9.99", "v2rayN")
+o:value("clash-verge/v2.2.3", "Clash Verge")
 o:value("clash.meta/v9.99.99", "Clash.Meta")
+o:value("sing-box 1.12.0", "sing-box")
 o:value("Shadowrocket/9999 CFNetwork/3896.100.1.2.1 Darwin/27.0.0 iPhone19,7", "Shadowrocket")
 o:value("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0", "Edge for Linux")
 o:value("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0", "Edge for Windows")
@@ -331,5 +354,7 @@ for k, v in pairs(nodes_table) do
 		o2.group[#o2.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
 	end
 end
+
+m:appendTemplate("/node_subscribe/js")
 
 return api.return_map(m)

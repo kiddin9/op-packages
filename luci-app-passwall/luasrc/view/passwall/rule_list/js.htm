@@ -10,7 +10,7 @@ local api = map.api
 			.then(data => {
 				var total_lines = data.split("\n").filter(line => line.trim() !== "").length;
 				var textarea = document.getElementById('gfw_textarea');
-				textarea.innerHTML = data;
+				textarea.value = data;
 				//textarea.scrollTop = textarea.scrollHeight;
 				var totalLinesLabel = document.getElementById('gfw_total_lines');
 				totalLinesLabel.innerHTML = "<%:Total Lines%> " + total_lines;
@@ -23,7 +23,7 @@ local api = map.api
 			.then(data => {
 				var total_lines = data.split("\n").filter(line => line.trim() !== "").length;
 				var textarea = document.getElementById('chn_textarea');
-				textarea.innerHTML = data;
+				textarea.value = data;
 				//textarea.scrollTop = textarea.scrollHeight;
 				var totalLinesLabel = document.getElementById('chn_total_lines');
 				totalLinesLabel.innerHTML = "<%:Total Lines%> " + total_lines;
@@ -36,7 +36,7 @@ local api = map.api
 			.then(data => {
 				var total_lines = data.split("\n").filter(line => line.trim() !== "").length;
 				var textarea = document.getElementById('chnroute_textarea');
-				textarea.innerHTML = data;
+				textarea.value = data;
 				//textarea.scrollTop = textarea.scrollHeight;
 				var totalLinesLabel = document.getElementById('chnroute_total_lines');
 				totalLinesLabel.innerHTML = "<%:Total Lines%> " + total_lines;

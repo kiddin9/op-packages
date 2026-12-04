@@ -69,7 +69,7 @@ local tab_name = self.tab_name
 </style>
 <script type="text/javascript">
 	//<![CDATA[
-	var normal_list = JSON.parse('<%=self.normal_list%>');
+	var normal_list = <%=(self.normal_list or "[]"):gsub("</", "<\\/")%>;
 
 	function check_fakedns(id, val) {
 		const dom_id = "cbid.table." + id + ".";

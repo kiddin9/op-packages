@@ -111,6 +111,24 @@ o = s:taboption("Main", ListValue, "node", "<a style='color: red'>" .. translate
 o.template = m:template_path("/cbi/nodes_listvalue")
 o:value("", translate("Close"))
 o.group = {""}
+o.write = function(self, section, value)
+	if value and value ~= "" and m:get(value, "protocol") == "_shunt" and m:get(value, "shunt_mode") == "simple" then
+		local cur_gnode = m:get(section, self.option) or ""
+		local cur_def = m:get(value, "default_node")
+		local need_auto_def = (not cur_def or cur_def == "")
+			or (cur_def ~= "_direct" and cur_def ~= "_blackhole" and not m:get(cur_def))
+			or (cur_gnode ~= value and m:get(value, "default_node_auto") == "1")
+		if need_auto_def then
+			local simple_util = require "luci.passwall.util_simple_shunt"
+			local pref_def = simple_util.get_first_proxy_node_id(luci.http.formvalue("node_save_before"))
+			if pref_def then
+				m:set(value, "default_node", pref_def)
+				m:set(value, "default_node_auto", "1")
+			end
+		end
+	end
+	return ListValue.write(self, section, value)
+end
 
 current_node_id = m:get(s.section, "node")
 local node_value = s.fields["node"]:formvalue(s.section)
@@ -118,28 +136,52 @@ if node_value then
 	current_node_id = node_value
 end
 current_node = current_node_id and m:get(current_node_id) or {}
+if has_singbox or has_xray then
+	if current_node.protocol == "_shunt" and current_node.shunt_mode == "simple" then
+		s.fields["node"].description = string.format(
+			'%s <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+			translate("Simple Shunt mode selected."),
+			api.url("simple_shunt") .. (current_node_id ~= "simpleshunt" and ("?node=" .. api.UrlEncode(current_node_id)) or ""),
+			translate("Open Simple Shunt"))
+	end
+end
 
 -- Shunt Start
 if (has_singbox or has_xray) and #nodes_table > 0 then
-	if #normal_list > 0 or #iface_list > 0 then
-		if current_node.protocol == "_shunt" then
-			local shunt_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/shunt_options.lua")
-			setfenv(shunt_lua, getfenv(1))(m, s, {
-				node = current_node,
-				verify_option = s.fields["node"],
-				tab = "Shunt",
-				tab_desc = translate("Shunt Rule"),
-			})
-		end
-	else
+	if current_node.protocol == "_shunt" and (current_node.shunt_mode == "simple" or #normal_list > 0 or #iface_list > 0) then
+		local shunt_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/shunt_options.lua")
+		setfenv(shunt_lua, getfenv(1))(m, s, {
+			node = current_node,
+			verify_option = s.fields["node"],
+			tab = "Shunt",
+			tab_desc = (current_node.shunt_mode == "simple") and translate("Simple Shunt") or translate("Shunt Rule"),
+		})
+	end
+	if #normal_list == 0 and #iface_list == 0 then
 		local tips = s:taboption("Main", DummyValue, "tips", "　")
 		tips.rawhtml = true
 		tips.cfgvalue = function(t, n)
-			return string.format('<a style="color: red">%s</a>', translate("There are no available nodes, please add or subscribe nodes first."))
+			return string.format('<a style="color: #d97706; font-weight: 600;" href="#_pw_quickstart_box" onclick="window.pwOpenQuickSetup &amp;&amp; window.pwOpenQuickSetup(); return false;">%s</a>', translate("No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."))
 		end
 		tips:depends({ node = "", ['!reverse'] = true })
 	end
 end
+
+local is_simple_takeover = (current_node and current_node.protocol == "_shunt" and current_node.shunt_mode == "simple" and current_node.simple_takeover ~= "0")
+local function render_simple_takeover_notice()
+	local spl_href = api.url("simple_shunt") .. ((current_node_id and current_node_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(current_node_id)) or "")
+	return string.format([[
+		<div style="padding:10px 14px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:13px;line-height:1.6;">
+			<b>%s</b>：%s
+			<a href="%s" style="margin-left:8px;font-weight:600;text-decoration:underline;">%s →</a>
+		</div>
+	]],
+	translate("Simple Shunt Takeover Active"),
+	translate("Current node uses Simple Shunt to manage domestic/overseas traffic and China Direct DNS centrally. External GFW/China list switches are automatically bypassed."),
+	spl_href,
+	translate("Open Simple Shunt"))
+end
+
 
 o = s:taboption("Main", Value, "node_socks_port", translate("Node") .. " Socks " .. translate("Listen Port"))
 o.default = 1070
@@ -167,6 +209,11 @@ o:depends({ node = "__always__" })
 
 -- [[ DNS Settings ]]--
 s:tab("DNS", translate("DNS"))
+if is_simple_takeover then
+	o = s:taboption("DNS", DummyValue, "_simple_dns_tip", "　")
+	o.rawhtml = true
+	o.cfgvalue = function() return render_simple_takeover_notice() end
+end
 
 o = s:taboption("DNS", ListValue, "dns_shunt", "DNS " .. translate("Shunt"))
 o:value("dnsmasq", "Dnsmasq")
@@ -528,6 +575,11 @@ function o.cfgvalue(self, section)
 end
 
 s:tab("Proxy", translate("Mode"))
+if is_simple_takeover then
+	o = s:taboption("Proxy", DummyValue, "_simple_mode_tip", "　")
+	o.rawhtml = true
+	o.cfgvalue = function() return render_simple_takeover_notice() end
+end
 
 o = s:taboption("Proxy", Flag, "use_direct_list", translatef("Use %s", translate("Direct List")))
 o.default = "1"
@@ -593,6 +645,15 @@ o = s:taboption("Proxy", DummyValue, "_proxy_tips", "　")
 o.rawhtml = true
 o.cfgvalue = function(t, n)
 	return string.format('<a style="color: red" href="%s">%s</a>', api.url("acl"), translate("Want different devices to use different proxy modes/ports/nodes? Please use access control."))
+end
+
+local failover_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/failover_options.lua")
+if failover_lua then
+	setfenv(failover_lua, getfenv(1))(m, s, {
+		node = current_node,
+		nodes_table = nodes_table,
+		normal_list = normal_list,
+	})
 end
 
 s:tab("log", translate("Log"))
@@ -804,6 +865,52 @@ function s2.remove(e, t)
 		if s["fallback_node"] == t then
 			m:del(s[".name"], "fallback_node")
 		end
+		if s["ruleset_download_detour"] == t then
+			m:del(s[".name"], "ruleset_download_detour")
+		end
+		if s["default_fallback_nodes"] then
+			local dfbs = m.uci:get_list(api.c_config, s[".name"], "default_fallback_nodes") or {}
+			local new_dfbs, dfb_changed = {}, false
+			for _, fn in ipairs(dfbs) do
+				if fn ~= t then new_dfbs[#new_dfbs + 1] = fn else dfb_changed = true end
+			end
+			if dfb_changed then api.uci_set_c(s[".name"], "default_fallback_nodes", new_dfbs) end
+		end
+		if s["default_node"] == t then
+			local dfbs = m.uci:get_list(api.c_config, s[".name"], "default_fallback_nodes") or {}
+			if #dfbs > 0 then
+				local promoted = table.remove(dfbs, 1)
+				m:set(s[".name"], "default_node", promoted)
+				api.uci_set_c(s[".name"], "default_fallback_nodes", dfbs)
+			elseif s["shunt_mode"] == "simple" then
+				m:del(s[".name"], "default_node")
+			else
+				m:set(s[".name"], "default_node", "_direct")
+			end
+		end
+	end)
+	m:foreach("simple_shunt_rule", function(r)
+		local rname = r[".name"]
+		if r["proxy_tag"] == t then
+			m:del(rname, "proxy_tag")
+		end
+		local fbs = m.uci:get_list(api.c_config, rname, "fallback_nodes") or {}
+		local new_fbs, fb_changed = {}, false
+		for _, fn in ipairs(fbs) do
+			if fn ~= t then new_fbs[#new_fbs + 1] = fn else fb_changed = true end
+		end
+		if r["node"] == t then
+			if #new_fbs > 0 then
+				local promoted = table.remove(new_fbs, 1)
+				m:set(rname, "node", promoted)
+				fb_changed = true
+			else
+				m:set(rname, "node", "_default")
+			end
+		end
+		if fb_changed then
+			api.uci_set_c(rname, "fallback_nodes", new_fbs)
+		end
 	end)
 	TypedSection.remove(e, t)
 end
@@ -850,34 +957,34 @@ for k, v in pairs(socks_list) do
 	o_node.group[#o_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
 end
 for k, v in pairs(nodes_table) do
-	if #normal_list == 0 and #iface_list == 0 then
-		break
-	end
-	if v.protocol and v.protocol == "_shunt" then
-		if has_singbox or has_xray then
+	local allow_when_empty = (v.protocol == "_shunt" and m:get(v.id, "shunt_mode") == "simple")
+	if #normal_list > 0 or #iface_list > 0 or allow_when_empty then
+		if v.protocol and v.protocol == "_shunt" then
+			if has_singbox or has_xray then
+				o_node:value(v.id, v["remark"])
+				o_node.group[#o_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+
+				s.fields["_node_sel_shunt"]:depends({ node = v.id })
+				if m:get(v.id, "type") == "Xray" then
+					s.fields["xray_dns_mode"]:depends({ node = v.id })
+				else
+					s.fields["singbox_dns_mode"]:depends({ node = v.id })
+					s.fields["remote_rewrite_ttl"]:depends({ node = v.id })
+				end
+			end
+		else
 			o_node:value(v.id, v["remark"])
 			o_node.group[#o_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
-
-			s.fields["_node_sel_shunt"]:depends({ node = v.id })
-			if m:get(v.id, "type") == "Xray" then
-				s.fields["xray_dns_mode"]:depends({ node = v.id })
-			else
-				s.fields["singbox_dns_mode"]:depends({ node = v.id })
-				s.fields["remote_rewrite_ttl"]:depends({ node = v.id })
-			end
 		end
-	else
-		o_node:value(v.id, v["remark"])
-		o_node.group[#o_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
-	end
-	if v.type == "Socks" then
-		if has_singbox or has_xray then
+		if v.type == "Socks" then
+			if has_singbox or has_xray then
+				o_socks:value(v.id, v["remark"])
+				o_socks.group[#o_socks.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+			end
+		else
 			o_socks:value(v.id, v["remark"])
 			o_socks.group[#o_socks.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
 		end
-	else
-		o_socks:value(v.id, v["remark"])
-		o_socks.group[#o_socks.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
 	end
 end
 

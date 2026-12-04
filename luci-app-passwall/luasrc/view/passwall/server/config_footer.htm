@@ -18,8 +18,9 @@ local section = self.section
 					let save = true;
 					if (save) {
 						//document.getElementsByClassName('cbi-button-save')[0].click();
+						const enableEl = getOption("<%=config%>", node_id, "enable");
 						server_update_config(node_id, {
-							enable: getOption("<%=config%>", node_id, "enable").value,
+							enable: enableEl ? (enableEl.type === "checkbox" ? (enableEl.checked ? "1" : "0") : enableEl.value) : "0",
 							remarks: getOption("<%=config%>", node_id, "remarks").value,
 							type: getOption("<%=config%>", node_id, "type").value,
 							protocol: ''

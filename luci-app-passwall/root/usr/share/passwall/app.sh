@@ -568,7 +568,12 @@ start_global() {
 		fi
 		if [ "$is_socks_cfg" = "1" ] ; then
 			server_host="127.0.0.1"
-			remarks="Socks 配置($port 端口)"
+			if [ "$NODE" = "socks_failover" ]; then
+				local fo_main=$(get_cache_var "FAILOVER_MAIN_NODE")
+				remarks="故障转移托管($(config_n_get "$fo_main" remarks) / 端口:$port)"
+			else
+				remarks="Socks 配置($port 端口)"
+			fi
 		fi
 	fi
 
@@ -893,6 +898,59 @@ start_socks() {
 	}
 }
 
+start_failover() {
+	[ "$ENABLED_DEFAULT_ACL" != "1" ] && return
+	[ "$(config_n_get @global[0] failover_enable 0)" != "1" ] && return
+	[ -z "$NODE" ] || [ "$NODE" = "nil" ] && return
+	[ "$(config_get_type "$NODE")" != "nodes" ] && return
+
+	local main_node="" target_mode=""
+	local proto=$(config_n_get "$NODE" protocol)
+	if [ "$proto" = "_shunt" ]; then
+		local def_node=$(config_n_get "$NODE" default_node)
+		if [ -z "$def_node" ] && [ "$(config_n_get "$NODE" shunt_mode)" = "simple" ]; then
+			def_node=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '')")
+		fi
+		[ -z "$def_node" ] || [ "${def_node#_}" != "$def_node" ] && return
+		[ "$(config_get_type "$def_node")" != "nodes" ] && return
+		local def_proto=$(config_n_get "$def_node" protocol)
+		[ -n "$def_proto" ] && [ "${def_proto#_}" != "$def_proto" ] && return
+		main_node="$def_node"
+		target_mode="shunt"
+	elif [ -n "$proto" ] && [ "${proto#_}" != "$proto" ]; then
+		return
+	else
+		main_node="$NODE"
+		target_mode="global"
+	fi
+
+	set_cache_var "FAILOVER_MAIN_NODE" "$main_node"
+	local b_nodes=$(lua_api "get_socks_backup_nodes(\"socks_failover\")")
+	if [ -z "$b_nodes" ]; then
+		del_cache_var "FAILOVER_MAIN_NODE"
+		echolog "故障转移：未找到可用的后备候选节点，跳过故障转移守护。"
+		return
+	fi
+
+	local fo_port=$(get_new_port 1078 tcp,udp)
+	set_cache_var "FAILOVER_ACTIVE" "1"
+	set_cache_var "FAILOVER_PORT" "$fo_port"
+	set_cache_var "FAILOVER_TARGET" "$target_mode"
+	if [ "$target_mode" = "shunt" ]; then
+		set_cache_var "FAILOVER_SHUNT_NODE" "$NODE"
+	else
+		NODE="socks_failover"
+	fi
+
+	local log_file="socks_failover.log"
+	[ "$(config_n_get @global[0] log_node 0)" = "0" ] && log_file=""
+	echolog "启动故障转移守护：主节点 [$(config_n_get "$main_node" remarks)]，本地托管端口：$fo_port"
+	NO_REC_PROCESS=1 $APP_PATH/app.sh run_socks flag=socks_failover node=$main_node bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$log_file
+	set_cache_var "socks_failover" "$main_node"
+	$APP_PATH/socks_auto_switch.sh socks_failover > /dev/null 2>&1 &
+	echo "$!" > "${TMP_PATH}/socks_auto_switch_socks_failover.pid"
+}
+
 socks_node_switch() {
 	local flag new_node
 	eval_set_val "$@"
@@ -925,6 +983,8 @@ socks_node_switch() {
 		local http_config_file="${flag}_http.json"
 		LOG_FILE="/dev/null"
 		run_socks flag=$flag node=$new_node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file
+		local _use_tables=$(get_cache_var "USE_TABLES")
+		[ -n "$_use_tables" ] && [ -s "$TMP_PATH/direct_node_list" ] && $APP_PATH/${_use_tables}.sh filter_direct_node_list >/dev/null 2>&1 &
 		sleep 2s
 		[ "$(check_port_exists "$port" tcp)" = "0" ] && return 1
 		set_cache_var "${flag}" "$new_node"
@@ -1302,6 +1362,7 @@ start_dns() {
 			USE_DEFAULT_DNS="chinadns_ng"
 		else
 			DNS_SHUNT="dnsmasq"
+			set_cache_var "GLOBAL_DNS_SHUNT" "$DNS_SHUNT"
 			echolog "  * 未安装SmartDNS，默认使用Dnsmasq进行域名解析！"
 		fi
 	}
@@ -1367,12 +1428,12 @@ start_dns() {
 		#Rewrite the default DNS service configuration
 		#Modify the default dnsmasq service
 		lua $APP_PATH/helper_dnsmasq.lua stretch
-		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH ${GLOBAL_DNSMASQ_CONF_PATH} -DNSMASQ_CONF_FILE ${GLOBAL_DNSMASQ_CONF} \
-			-DEFAULT_DNS ${DEFAULT_DNS} -LOCAL_DNS ${LOCAL_DNS} -TUN_DNS ${DNSMASQ_TUN_DNS} \
-			-USE_DEFAULT_DNS "${USE_DEFAULT_DNS:-direct}" -CHINADNS_DNS ${china_ng_listen:-0} \
+		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH "${GLOBAL_DNSMASQ_CONF_PATH}" -DNSMASQ_CONF_FILE "${GLOBAL_DNSMASQ_CONF}" \
+			-DEFAULT_DNS "${DEFAULT_DNS}" -LOCAL_DNS "${LOCAL_DNS}" -TUN_DNS "${DNSMASQ_TUN_DNS}" \
+			-USE_DEFAULT_DNS "${USE_DEFAULT_DNS:-direct}" -CHINADNS_DNS "${china_ng_listen:-0}" \
 			-USE_DIRECT_LIST "${USE_DIRECT_LIST}" -USE_PROXY_LIST "${USE_PROXY_LIST}" -USE_BLOCK_LIST "${USE_BLOCK_LIST}" -USE_GFW_LIST "${USE_GFW_LIST}" -CHN_LIST "${CHN_LIST}" \
-			-NODE ${NODE} -DEFAULT_PROXY_MODE ${TCP_PROXY_MODE} -NO_PROXY_IPV6 ${DNSMASQ_FILTER_PROXY_IPV6:-0} -NFTFLAG ${nftflag:-0} \
-			-NO_LOGIC_LOG ${NO_LOGIC_LOG:-0}
+			-NODE "${NODE}" -DEFAULT_PROXY_MODE "${TCP_PROXY_MODE}" -NO_PROXY_IPV6 "${DNSMASQ_FILTER_PROXY_IPV6:-0}" -NFTFLAG "${nftflag:-0}" \
+			-NO_LOGIC_LOG "${NO_LOGIC_LOG:-0}"
 		uci -q delete dhcp.@dnsmasq[0].min_cache_ttl
 		uci -q add_list dhcp.@dnsmasq[0].addnmount=${GLOBAL_DNSMASQ_CONF_PATH}
 		uci -q commit dhcp
@@ -1386,12 +1447,12 @@ start_dns() {
 		GLOBAL_DNSMASQ_PORT=$(get_new_port 11400)
 		GLOBAL_DNSMASQ_CONF=${GLOBAL_ACL_PATH}/dnsmasq.conf
 		GLOBAL_DNSMASQ_CONF_PATH=${GLOBAL_ACL_PATH}/dnsmasq.d
-		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH ${GLOBAL_DNSMASQ_CONF_PATH} -DNSMASQ_CONF_FILE ${GLOBAL_DNSMASQ_CONF} \
-			-LISTEN_PORT ${GLOBAL_DNSMASQ_PORT} -DEFAULT_DNS ${DEFAULT_DNS} -LOCAL_DNS ${LOCAL_DNS} -TUN_DNS ${DNSMASQ_TUN_DNS} \
-			-USE_DEFAULT_DNS "${USE_DEFAULT_DNS:-direct}" -CHINADNS_DNS ${china_ng_listen:-0} \
+		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH "${GLOBAL_DNSMASQ_CONF_PATH}" -DNSMASQ_CONF_FILE "${GLOBAL_DNSMASQ_CONF}" \
+			-LISTEN_PORT "${GLOBAL_DNSMASQ_PORT}" -DEFAULT_DNS "${DEFAULT_DNS}" -LOCAL_DNS "${LOCAL_DNS}" -TUN_DNS "${DNSMASQ_TUN_DNS}" \
+			-USE_DEFAULT_DNS "${USE_DEFAULT_DNS:-direct}" -CHINADNS_DNS "${china_ng_listen:-0}" \
 			-USE_DIRECT_LIST "${USE_DIRECT_LIST}" -USE_PROXY_LIST "${USE_PROXY_LIST}" -USE_BLOCK_LIST "${USE_BLOCK_LIST}" -USE_GFW_LIST "${USE_GFW_LIST}" -CHN_LIST "${CHN_LIST}" \
-			-NODE ${NODE} -DEFAULT_PROXY_MODE ${TCP_PROXY_MODE} -NO_PROXY_IPV6 ${DNSMASQ_FILTER_PROXY_IPV6:-0} -NFTFLAG ${nftflag:-0} \
-			-NO_LOGIC_LOG ${NO_LOGIC_LOG:-0}
+			-NODE "${NODE}" -DEFAULT_PROXY_MODE "${TCP_PROXY_MODE}" -NO_PROXY_IPV6 "${DNSMASQ_FILTER_PROXY_IPV6:-0}" -NFTFLAG "${nftflag:-0}" \
+			-NO_LOGIC_LOG "${NO_LOGIC_LOG:-0}"
 		ln_run "$(first_type dnsmasq)" "dnsmasq_default" "/dev/null" -C ${GLOBAL_DNSMASQ_CONF} -x ${GLOBAL_ACL_PATH}/dnsmasq.pid
 		set_cache_var "ACL_default_dns_port" "${GLOBAL_DNSMASQ_PORT}"
 		DNS_REDIRECT_PORT=${GLOBAL_DNSMASQ_PORT}
@@ -1628,11 +1689,11 @@ acl_app() {
 							dnsmasq_port=$(get_new_port $(expr $dnsmasq_port + 1))
 							local dnsmasq_conf=${acl_path}/dnsmasq.conf
 							local dnsmasq_conf_path=${acl_path}/dnsmasq.d
-							lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG ${sid} -TMP_DNSMASQ_PATH ${dnsmasq_conf_path} -DNSMASQ_CONF_FILE ${dnsmasq_conf} \
-								-LISTEN_PORT ${dnsmasq_port} -DEFAULT_DNS ${DEFAULT_DNS} -LOCAL_DNS $LOCAL_DNS \
+							lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "${sid}" -TMP_DNSMASQ_PATH "${dnsmasq_conf_path}" -DNSMASQ_CONF_FILE "${dnsmasq_conf}" \
+								-LISTEN_PORT "${dnsmasq_port}" -DEFAULT_DNS "${DEFAULT_DNS}" -LOCAL_DNS "${LOCAL_DNS}" \
 								-USE_DIRECT_LIST "${use_direct_list}" -USE_PROXY_LIST "${use_proxy_list}" -USE_BLOCK_LIST "${use_block_list}" -USE_GFW_LIST "${use_gfw_list}" -CHN_LIST "${chn_list}" \
-								-TUN_DNS "127.0.0.1#${dns_fwd_port}" -USE_DEFAULT_DNS "${use_default_dns:-direct}" -CHINADNS_DNS ${_china_ng_listen:-0} \
-								-NODE $node -DEFAULT_PROXY_MODE ${tcp_proxy_mode} -NO_PROXY_IPV6 ${dnsmasq_filter_proxy_ipv6:-0} -NFTFLAG ${nftflag:-0} \
+								-TUN_DNS "127.0.0.1#${dns_fwd_port}" -USE_DEFAULT_DNS "${use_default_dns:-direct}" -CHINADNS_DNS "${_china_ng_listen:-0}" \
+								-NODE "${node}" -DEFAULT_PROXY_MODE "${tcp_proxy_mode}" -NO_PROXY_IPV6 "${dnsmasq_filter_proxy_ipv6:-0}" -NFTFLAG "${nftflag:-0}" \
 								-NO_LOGIC_LOG 1
 							ln_run "$(first_type dnsmasq)" "dnsmasq_${sid}" "/dev/null" -C ${dnsmasq_conf} -x ${acl_path}/dnsmasq.pid
 							set_cache_var "ACL_${sid}_dns_port" "${dnsmasq_port}"
@@ -1734,6 +1795,7 @@ start() {
 	ulimit -n 65535
 	start_haproxy
 	start_socks
+	start_failover
 	nftflag=0
 	USE_TABLES=""
 	check_run_environment
@@ -1906,6 +1968,7 @@ get_config() {
 		DNS_SHUNT="dnsmasq"
 		USE_DEFAULT_DNS="remote"
 	fi
+	set_cache_var "GLOBAL_DNS_SHUNT" "$DNS_SHUNT"
 	FILTER_PROXY_IPV6=$(config_n_get @global[0] filter_proxy_ipv6 0)
 	DNS_REDIRECT=$(config_n_get @global[0] dns_redirect 1)
 

@@ -13,7 +13,7 @@ test_url() {
 	local max_time=$((timeout + 3))
 	local retry_max_time=$((max_time * (try + 1) + try))
 	curl --help all | grep "\-\-retry-all-errors" > /dev/null
-	[ $? == 0 ] && extra_params="--retry-all-errors ${extra_params}"
+	[ $? -eq 0 ] && extra_params="--retry-all-errors ${extra_params}"
 	status=$(/usr/bin/curl -I -o /dev/null -skL $extra_params --connect-timeout ${timeout} --max-time ${max_time} --retry ${try} --retry-delay 1 --retry-max-time ${retry_max_time} -w %{http_code} "$url") || status=000
 	case "$status" in
 		204|\
@@ -53,7 +53,7 @@ url_test_node() (
 
 	set --
 	[ -n "${_type}" ] && {
-		if [ "${_type}" == "socks" ]; then
+		if [ "${_type}" = "socks" ]; then
 			# 防止socks节点密码包含 #、% 等字符，将地址和认证信息分开传递
 			_address=$(config_n_get "$node_id" address)
 			_port=$(config_n_get "$node_id" port)

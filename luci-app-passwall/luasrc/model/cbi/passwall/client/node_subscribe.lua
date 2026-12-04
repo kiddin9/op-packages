@@ -129,11 +129,11 @@ o = s:option(DummyValue, "_update", translate("Manual subscription All"))
 o.rawhtml = true
 o.cfgvalue = function(self, section)
 	return string.format([[
-		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribeAll()" value="%s" />]],
+		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribeAll(this)" value="%s" />]],
 		translate("Manual subscription All"))
 end
 
-s = m:section(TypedSection, "subscribe_list", "", "<font color='red'>" .. translate("When adding a new subscription, please save and apply before manually subscribing. If you only change the subscription URL, you can subscribe manually, and the system will save it automatically.") .. "</font>")
+s = m:section(TypedSection, "subscribe_list", "", translate("After entering a remark and subscription URL, click Manual subscription directly to auto-save and fetch nodes in one step."))
 s.addremove = true
 s.anonymous = true
 s.sortable = true
@@ -141,9 +141,22 @@ s.template = "cbi/tblsection"
 s.extedit = api.url("node_subscribe_config", "%s")
 function s.create(e, t)
 	local uid = "sub_" .. api.gen_random_char(5)
+	local existing = {}
+	m:foreach("subscribe_list", function( item )
+		if item.remark and item.remark ~= "" then
+			existing[item.remark:lower()] = true
+		end
+	end)
+	local base = translate("Subscribe")
+	local idx = 1
+	while existing[(base .. idx):lower()] do
+		idx = idx + 1
+	end
 	TypedSection.create(e, uid)
+	m:set(uid, "remark", base .. idx)
 	m:set(uid, "hysteria_up_mbps", "100")
 	m:set(uid, "hysteria_down_mbps", "100")
+	m.uci:save(m.config)
 	luci.http.redirect(e.extedit:format(uid))
 end
 
@@ -169,23 +182,35 @@ o.validate = function(self, value, section)
 end
 o.write = function(self, section, value)
 	local old = m:get(section, self.option) or ""
-	if old ~= value then
+	if old ~= "" and old ~= value then
+		local function rename_encoded_groups(raw)
+			if not raw or raw == "" then return nil end
+			local gs = ""
+			local changed = false
+			for g in raw:gmatch("%S+") do
+				if api.UrlDecode(g):lower() == old:lower() then
+					gs = gs .. " " .. api.UrlEncode(value)
+					changed = true
+				else
+					gs = gs .. " " .. g
+				end
+			end
+			return changed and api.trim(gs) or nil
+		end
 		m:foreach("nodes", function(e)
 			if e["group"] and e["group"]:lower() == old:lower() then
 				m:set(e[".name"], "group", value)
 			end
 			if e["protocol"] and (e["protocol"] == "_balancing" or e["protocol"] == "_urltest") and e["node_group"] then
-				local gs = ""
-				for g in e["node_group"]:gmatch("%S+") do
-					if api.UrlEncode(old) == g then
-						gs = gs .. " " .. api.UrlEncode(value)
-					else
-						gs = gs .. " " .. g
-					end
-				end
-				gs = api.trim(gs)
-				m:set(e[".name"], "node_group", gs)
+				local gs = rename_encoded_groups(e["node_group"])
+				if gs then m:set(e[".name"], "node_group", gs) end
 			end
+		end)
+		local fo_ng = rename_encoded_groups(m:get("@global[0]", "failover_node_group"))
+		if fo_ng then m:set("@global[0]", "failover_node_group", fo_ng) end
+		m:foreach("socks", function(sk)
+			local s_ng = rename_encoded_groups(sk["backup_node_group"])
+			if s_ng then m:set(sk[".name"], "backup_node_group", s_ng) end
 		end)
 	end
 	return Value.write(self, section, value)
@@ -194,20 +219,32 @@ end
 o = s:option(DummyValue, "_node_count", translate("Subscribe Info"))
 o.rawhtml = true
 o.cfgvalue = function(t, n)
+	local xml = require "luci.xml"
 	local remark = m:get(n, "remark") or ""
-	local str = m:get(n, "rem_traffic") or ""
+	local rem_traffic = m:get(n, "rem_traffic") or ""
 	local expired_date = m:get(n, "expired_date") or ""
-	if expired_date ~= "" then
-		str = str .. (str ~= "" and "/" or "") .. expired_date
-	end
-	str = str ~= "" and "<br>" .. str or ""
 	local num = 0
 	m:foreach("nodes", function(s)
-		if s["group"] and s["group"]:lower() == remark:lower() then
+		if remark ~= "" and s["group"] and s["group"]:lower() == remark:lower() then
 			num = num + 1
 		end
 	end)
-	return string.format("%s%s", translate("Node num") .. ": " .. num, str)
+	local badges = {}
+	local list_href = api.url("node_list") .. (remark ~= "" and ("?group=" .. api.UrlEncode(remark)) or "")
+	badges[#badges + 1] = string.format(
+		'<a href="%s" style="display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(59,130,246,0.12);color:#2563eb;font-size:12px;font-weight:600;text-decoration:none;" title="%s">%s: %d</a>',
+		list_href, translate("View nodes in this group"), translate("Node num"), num)
+	if rem_traffic ~= "" then
+		badges[#badges + 1] = string.format(
+			'<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(16,185,129,0.12);color:#059669;font-size:12px;">%s</span>',
+			xml.pcdata(rem_traffic))
+	end
+	if expired_date ~= "" then
+		badges[#badges + 1] = string.format(
+			'<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(245,158,11,0.14);color:#b45309;font-size:12px;">%s</span>',
+			xml.pcdata(expired_date))
+	end
+	return '<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center;">' .. table.concat(badges, "") .. '</div>'
 end
 
 o = s:option(Value, "url", translate("Subscribe URL"))
@@ -217,17 +254,19 @@ o.rmempty = false
 o = s:option(DummyValue, "_remove", translate("Delete the subscribed node"))
 o.rawhtml = true
 function o.cfgvalue(self, section)
+	local xml = require "luci.xml"
 	local remark = m:get(section, "remark") or ""
+	local js_remark = remark:gsub("\\", "\\\\"):gsub("'", "\\'")
 	return string.format(
 		[[<input type="button" class="btn cbi-button cbi-button-remove" onclick="return confirmDeleteNode('%s')" value="%s" />]],
-		remark, translate("Delete the subscribed node"))
+		xml.pcdata(js_remark), translate("Delete the subscribed node"))
 end
 
 o = s:option(DummyValue, "_update", translate("Manual subscription"))
 o.rawhtml = true
 o.cfgvalue = function(self, section)
 	return string.format([[
-		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s')" value="%s" />]],
+		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />]],
 		section, translate("Manual subscription"))
 end
 

@@ -942,7 +942,7 @@ add_firewall_rule() {
 	USE_GEOVIEW=$(config_n_get @global_rules[0] enable_geoview)
 	[ -z "$(first_type $(config_n_get @global_app[0] geoview_file) geoview)" ] && USE_GEOVIEW=0
 
-	[ -n "$NODE" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && USE_SHUNT_NODE=1
+	[ -n "$NODE" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && ! ([ "$(config_n_get $NODE shunt_mode)" = "simple" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]) && USE_SHUNT_NODE=1
 
 	for acl_section in $(uci show ${CONFIG} | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
 		[ "$(config_n_get $acl_section enabled)" != "1" ] && continue

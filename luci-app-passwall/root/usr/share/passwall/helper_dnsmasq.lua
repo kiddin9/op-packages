@@ -354,7 +354,7 @@ function add_rule(var)
 			end)
 		end
 		new_rules = new_rules .. api.md5_string(SHUNT_LIST)
-		return TMP_DNSMASQ_PATH .. DNSMASQ_CONF_FILE .. DEFAULT_DNS .. LOCAL_DNS .. TUN_DNS .. USE_DEFAULT_DNS .. CHINADNS_DNS .. USE_DIRECT_LIST .. USE_PROXY_LIST .. USE_BLOCK_LIST .. USE_GFW_LIST .. CHN_LIST .. DEFAULT_PROXY_MODE .. NO_PROXY_IPV6 .. address_md5 .. new_rules .. NFTFLAG
+		return (TMP_DNSMASQ_PATH or "") .. (DNSMASQ_CONF_FILE or "") .. (DEFAULT_DNS or "") .. (LOCAL_DNS or "") .. (TUN_DNS or "") .. (USE_DEFAULT_DNS or "") .. (CHINADNS_DNS or "") .. (USE_DIRECT_LIST or "") .. (USE_PROXY_LIST or "") .. (USE_BLOCK_LIST or "") .. (USE_GFW_LIST or "") .. (CHN_LIST or "") .. (DEFAULT_PROXY_MODE or "") .. (NO_PROXY_IPV6 or "") .. address_md5 .. new_rules .. (NFTFLAG or "0")
 	end
 
 	local dnsmasq_default_dns

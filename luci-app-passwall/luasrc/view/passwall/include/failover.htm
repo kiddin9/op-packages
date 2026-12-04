@@ -1,0 +1,552 @@
+<%
+local map = self.map
+local api = map.api
+-%>
+<style>
+.pw-fo-wrap {
+	margin: 4px 0 14px 0;
+	border-radius: 10px;
+	border: 1px solid rgba(128, 128, 128, 0.24);
+	background: rgba(128, 128, 128, 0.045);
+	padding: 14px 16px;
+	box-sizing: border-box;
+}
+.pw-fo-top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+.pw-fo-status-left {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+.pw-fo-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 4px 11px;
+	border-radius: 999px;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.4;
+	border: 1px solid rgba(128, 128, 128, 0.25);
+	background: rgba(128, 128, 128, 0.1);
+}
+.pw-fo-pill.is-guarding {
+	color: #15803d;
+	background: rgba(34, 197, 94, 0.14);
+	border-color: rgba(34, 197, 94, 0.36);
+}
+.pw-fo-pill.is-switched {
+	color: #b45309;
+	background: rgba(245, 158, 11, 0.16);
+	border-color: rgba(245, 158, 11, 0.42);
+}
+.pw-fo-pill.is-error {
+	color: #b91c1c;
+	background: rgba(239, 68, 68, 0.14);
+	border-color: rgba(239, 68, 68, 0.36);
+}
+@media (prefers-color-scheme: dark) {
+	.pw-fo-pill.is-guarding { color: #4ade80; }
+	.pw-fo-pill.is-switched { color: #fbbf24; }
+	.pw-fo-pill.is-error { color: #f87171; }
+}
+.pw-fo-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: currentColor;
+	display: inline-block;
+	flex-shrink: 0;
+}
+.pw-fo-pill.is-guarding .pw-fo-dot,
+.pw-fo-pill.is-switched .pw-fo-dot {
+	box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+	animation: pwFoPulse 2s infinite;
+}
+.pw-fo-pill.is-switched .pw-fo-dot {
+	box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.24);
+}
+@keyframes pwFoPulse {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.45; }
+}
+.pw-fo-meta {
+	font-size: 12px;
+	opacity: 0.78;
+}
+.pw-fo-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.pw-fo-actions .cbi-button {
+	margin: 0 !important;
+}
+.pw-fo-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	gap: 10px;
+}
+.pw-fo-card {
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid rgba(128, 128, 128, 0.18);
+	background: rgba(128, 128, 128, 0.04);
+	min-width: 0;
+}
+.pw-fo-card-label {
+	font-size: 12px;
+	opacity: 0.72;
+	margin-bottom: 4px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+.pw-fo-card-val {
+	font-size: 13.5px;
+	font-weight: 600;
+	line-height: 1.45;
+	word-break: break-word;
+}
+.pw-fo-card-val a {
+	text-decoration: none;
+}
+.pw-fo-card-val a:hover {
+	text-decoration: underline;
+}
+.pw-fo-tag {
+	display: inline-block;
+	font-size: 11px;
+	font-weight: 500;
+	padding: 1px 6px;
+	border-radius: 4px;
+	border: 1px solid rgba(128, 128, 128, 0.28);
+	opacity: 0.88;
+}
+.pw-fo-link-btn {
+	cursor: pointer;
+	font-size: 12px;
+	color: #2563eb;
+	background: none;
+	border: none;
+	padding: 0;
+	text-decoration: underline;
+}
+@media (prefers-color-scheme: dark) {
+	.pw-fo-link-btn { color: #60a5fa; }
+}
+.pw-fo-drawer {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px dashed rgba(128, 128, 128, 0.25);
+}
+.pw-fo-drawer-hint {
+	font-size: 12px;
+	opacity: 0.75;
+	margin-bottom: 8px;
+}
+.pw-fo-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	max-height: 185px;
+	overflow-y: auto;
+}
+.pw-fo-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 9px;
+	border-radius: 6px;
+	font-size: 12px;
+	border: 1px solid rgba(128, 128, 128, 0.26);
+	background: rgba(128, 128, 128, 0.06);
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
+	max-width: 100%;
+}
+.pw-fo-chip:hover {
+	border-color: rgba(37, 99, 235, 0.55);
+	background: rgba(37, 99, 235, 0.1);
+}
+.pw-fo-chip.is-active {
+	border-color: rgba(34, 197, 94, 0.6);
+	background: rgba(34, 197, 94, 0.14);
+	font-weight: 600;
+}
+.pw-fo-chip-idx {
+	opacity: 0.62;
+	font-size: 11px;
+}
+.pw-fo-log-box {
+	margin-top: 8px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: rgba(0, 0, 0, 0.78);
+	color: #e5e7eb;
+	font-family: monospace;
+	font-size: 12px;
+	line-height: 1.5;
+	max-height: 210px;
+	overflow-y: auto;
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+.pw-fo-lastlog {
+	margin-top: 9px;
+	font-size: 12px;
+	opacity: 0.82;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.pw-fo-key-btns {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 2px 0;
+}
+</style>
+
+<div class="cbi-value" id="cbi-<%=self.config.."-"..section.."-"..self.option%>">
+	<div class="pw-fo-wrap" id="pw-failover-panel">
+		<div class="pw-fo-top">
+			<div class="pw-fo-status-left">
+				<span id="pw-fo-pill" class="pw-fo-pill">
+					<span class="pw-fo-dot"></span>
+					<span id="pw-fo-state-text"><%:Loading...%></span>
+				</span>
+				<span id="pw-fo-meta" class="pw-fo-meta"></span>
+			</div>
+			<div class="pw-fo-actions">
+				<input id="pw-fo-btn-probe" class="btn cbi-button cbi-button-apply" type="button" value="<%:Check Now%>" onclick="pwFoAction('probe')" style="display:none;" />
+				<input id="pw-fo-btn-restore" class="btn cbi-button cbi-button-reload" type="button" value="<%:Switch to Primary%>" onclick="pwFoAction('restore')" style="display:none;" />
+				<input id="pw-fo-btn-log" class="btn cbi-button" type="button" value="<%:Failover Log%>" onclick="pwFoToggleLog()" />
+			</div>
+		</div>
+
+		<div class="pw-fo-grid">
+			<div class="pw-fo-card">
+				<div class="pw-fo-card-label">
+					<span><%:Primary Node%></span>
+					<span id="pw-fo-target-tag" class="pw-fo-tag" style="display:none;"></span>
+				</div>
+				<div id="pw-fo-main-node" class="pw-fo-card-val">-</div>
+			</div>
+
+			<div class="pw-fo-card">
+				<div class="pw-fo-card-label">
+					<span><%:Current Active Node%></span>
+					<span id="pw-fo-active-tag" class="pw-fo-tag" style="display:none;"></span>
+				</div>
+				<div id="pw-fo-active-node" class="pw-fo-card-val">-</div>
+			</div>
+
+			<div class="pw-fo-card">
+				<div class="pw-fo-card-label">
+					<span><%:Backup Candidate Pool%></span>
+					<button type="button" id="pw-fo-btn-preview" class="pw-fo-link-btn" onclick="pwFoTogglePreview()" style="display:none;"><%:Preview Pool%></button>
+				</div>
+				<div id="pw-fo-pool-summary" class="pw-fo-card-val">-</div>
+			</div>
+		</div>
+
+		<div id="pw-fo-lastlog" class="pw-fo-lastlog" style="display:none;"></div>
+
+		<div id="pw-fo-preview-drawer" class="pw-fo-drawer" style="display:none;">
+			<div id="pw-fo-preview-hint" class="pw-fo-drawer-hint"></div>
+			<div id="pw-fo-chips" class="pw-fo-chips"></div>
+		</div>
+
+		<div id="pw-fo-log-drawer" class="pw-fo-drawer" style="display:none;">
+			<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+				<span class="pw-fo-drawer-hint" style="margin:0;"><%:Recent Failover Events%></span>
+				<button type="button" class="pw-fo-link-btn" onclick="pwFoLoadLog()"><%:Refresh%></button>
+			</div>
+			<div id="pw-fo-log-content" class="pw-fo-log-box"><%:No failover events recorded yet.%></div>
+		</div>
+	</div>
+</div>
+
+<script type="text/javascript">
+//<![CDATA[
+(function() {
+	const statusUrl = '<%=api.url("failover_status")%>';
+	const actionUrl = '<%=api.url("failover_action")%>';
+	const nodeCfgUrl = '<%=api.url("node_config")%>';
+	let previewOpen = false;
+	let logOpen = false;
+	let lastStatus = null;
+	let busyTimer = null;
+
+	function escHtml(s) {
+		return String(s == null ? "" : s)
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")
+			.replace(/"/g, "&quot;")
+			.replace(/'/g, "&#39;");
+	}
+
+	function escJsAttr(s) {
+		return escHtml(String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"));
+	}
+
+	function renderNodeLink(id, remark) {
+		if (!id) return escHtml(remark || "<%:Not configured%>");
+		return '<a href="' + nodeCfgUrl + '/' + encodeURIComponent(id) + '">' + escHtml(remark || id) + '</a>';
+	}
+
+	function isFailoverTabVisible() {
+		const panel = document.getElementById("pw-failover-panel");
+		if (!panel) return false;
+		return panel.offsetParent !== null && document.visibilityState === "visible";
+	}
+
+	function updatePanel(res) {
+		if (!res) return;
+		lastStatus = res;
+		const pill = document.getElementById("pw-fo-pill");
+		const stateText = document.getElementById("pw-fo-state-text");
+		const meta = document.getElementById("pw-fo-meta");
+		const btnProbe = document.getElementById("pw-fo-btn-probe");
+		const btnRestore = document.getElementById("pw-fo-btn-restore");
+		const mainNodeEl = document.getElementById("pw-fo-main-node");
+		const targetTag = document.getElementById("pw-fo-target-tag");
+		const activeNodeEl = document.getElementById("pw-fo-active-node");
+		const activeTag = document.getElementById("pw-fo-active-tag");
+		const poolSummary = document.getElementById("pw-fo-pool-summary");
+		const btnPreview = document.getElementById("pw-fo-btn-preview");
+		const lastLogEl = document.getElementById("pw-fo-lastlog");
+
+		pill.className = "pw-fo-pill";
+		if (res.running) {
+			if (res.last_result === "2") {
+				pill.classList.add("is-error");
+				stateText.textContent = "<%:Network Unreachable%>";
+			} else if (res.is_switched) {
+				pill.classList.add("is-switched");
+				stateText.textContent = "<%:Failover Active · Backup Takeover%>";
+			} else {
+				pill.classList.add("is-guarding");
+				stateText.textContent = "<%:Guarding · Primary Online%>";
+			}
+		} else {
+			stateText.textContent = res.standby_reason || "<%:Not Running%>";
+		}
+
+		const metaParts = [];
+		if (res.running && res.interval) {
+			metaParts.push("<%:Interval%>: " + res.interval + "s");
+		}
+		if (res.last_check) {
+			metaParts.push("<%:Last Check%>: " + res.last_check);
+		}
+		meta.textContent = metaParts.join(" · ");
+
+		btnProbe.style.display = res.running ? "" : "none";
+		btnRestore.style.display = (res.running && res.is_switched && res.main_node_id) ? "" : "none";
+
+		if (res.main_node_id) {
+			mainNodeEl.innerHTML = renderNodeLink(res.main_node_id, res.main_node_remark);
+		} else {
+			mainNodeEl.textContent = res.main_node_hint || "<%:None selected%>";
+		}
+
+		if (res.target_label) {
+			targetTag.textContent = res.target_label;
+			targetTag.style.display = "";
+		} else {
+			targetTag.style.display = "none";
+		}
+
+		if (res.running && res.active_node_id) {
+			activeNodeEl.innerHTML = renderNodeLink(res.active_node_id, res.active_node_remark);
+			activeTag.style.display = "";
+			activeTag.textContent = res.is_switched ? "<%:Backup Node%>" : "<%:Primary Node%>";
+		} else if (res.global_running && res.main_node_id) {
+			activeNodeEl.innerHTML = renderNodeLink(res.main_node_id, res.main_node_remark);
+			activeTag.style.display = "none";
+		} else {
+			activeNodeEl.textContent = "<%:Not active%>";
+			activeTag.style.display = "none";
+		}
+
+		const count = Number(res.backup_count || 0);
+		poolSummary.textContent = count + " <%:candidate nodes%>" + (res.mode_label ? " · " + res.mode_label : "");
+		btnPreview.style.display = count > 0 ? "" : "none";
+		btnPreview.textContent = previewOpen ? "<%:Hide Pool%>" : "<%:Preview Pool%>";
+
+		if (res.last_log) {
+			lastLogEl.textContent = res.last_log;
+			lastLogEl.title = res.last_log;
+			lastLogEl.style.display = "";
+		} else {
+			lastLogEl.style.display = "none";
+		}
+
+		renderPreviewChips(res);
+	}
+
+	function renderPreviewChips(res) {
+		const drawer = document.getElementById("pw-fo-preview-drawer");
+		const chipsEl = document.getElementById("pw-fo-chips");
+		const hintEl = document.getElementById("pw-fo-preview-hint");
+		if (!previewOpen || !res || !Array.isArray(res.backup_preview) || res.backup_preview.length === 0) {
+			drawer.style.display = "none";
+			return;
+		}
+		drawer.style.display = "";
+		hintEl.textContent = res.running
+			? "<%:Ordered priority list. Click any candidate node below to hot-switch immediately without restarting service:%>"
+			: "<%:Ordered priority list based on saved configuration:%>";
+
+		let html = "";
+		res.backup_preview.forEach(function(item, idx) {
+			const isActive = res.running && item.id === res.active_node_id;
+			const cls = "pw-fo-chip" + (isActive ? " is-active" : "");
+			const clickAttr = res.running
+				? ' onclick="pwFoSwitchNode(\'' + escJsAttr(item.id) + '\', \'' + escJsAttr(item.remark) + '\')"'
+				: '';
+			html += '<span class="' + cls + '"' + clickAttr + ' title="' + escHtml(item.remark) + '">'
+				+ '<span class="pw-fo-chip-idx">#' + (idx + 1) + '</span>'
+				+ '<span>' + escHtml(item.remark) + '</span>'
+				+ '</span>';
+		});
+		if (res.backup_count > res.backup_preview.length) {
+			html += '<span class="pw-fo-chip" style="cursor:default;opacity:0.7;">+' + (res.backup_count - res.backup_preview.length) + '...</span>';
+		}
+		chipsEl.innerHTML = html;
+	}
+
+	function pollStatus() {
+		XHR.get(statusUrl, null, function(x, res) {
+			if (x && x.status === 200 && res) {
+				updatePanel(res);
+			}
+		});
+	}
+
+	window.pwFoTogglePreview = function() {
+		previewOpen = !previewOpen;
+		if (lastStatus) updatePanel(lastStatus);
+	};
+
+	window.pwFoLoadLog = function() {
+		const box = document.getElementById("pw-fo-log-content");
+		XHR.get(actionUrl, { act: "log" }, function(x, res) {
+			if (x && x.status === 200 && res) {
+				box.textContent = (res.log && res.log.trim() !== "") ? res.log : "<%:No failover events recorded yet.%>";
+				box.scrollTop = box.scrollHeight;
+			}
+		});
+	};
+
+	window.pwFoToggleLog = function() {
+		logOpen = !logOpen;
+		const drawer = document.getElementById("pw-fo-log-drawer");
+		drawer.style.display = logOpen ? "" : "none";
+		if (logOpen) window.pwFoLoadLog();
+	};
+
+	window.pwFoAction = function(act) {
+		const btnProbe = document.getElementById("pw-fo-btn-probe");
+		const btnRestore = document.getElementById("pw-fo-btn-restore");
+		const targetBtn = act === "restore" ? btnRestore : btnProbe;
+		const origVal = targetBtn ? targetBtn.value : "";
+		if (targetBtn) {
+			targetBtn.disabled = true;
+			targetBtn.value = "<%:Processing...%>";
+		}
+		XHR.get(actionUrl, { act: act }, function() {
+			if (busyTimer) clearTimeout(busyTimer);
+			busyTimer = setTimeout(function() {
+				if (targetBtn) {
+					targetBtn.disabled = false;
+					targetBtn.value = origVal;
+				}
+				pollStatus();
+				if (logOpen) window.pwFoLoadLog();
+			}, act === "restore" ? 2600 : 2200);
+		});
+	};
+
+	window.pwFoSwitchNode = function(nodeId, remark) {
+		if (!nodeId || !lastStatus || !lastStatus.running) return;
+		if (!confirm("<%:Switch current active node immediately to:%>\n" + remark)) return;
+		XHR.get(actionUrl, { act: "switch", node: nodeId }, function() {
+			setTimeout(function() {
+				pollStatus();
+				if (logOpen) window.pwFoLoadLog();
+			}, 2600);
+		});
+	};
+
+	window.pwFailoverBatchKey = function(cbid, mode) {
+		const container = document.getElementById(cbid + ".selected");
+		const data = window.dl_dropdown_data && window.dl_dropdown_data[cbid];
+		if (!container || !data) return;
+
+		if (mode === "clear") {
+			const items = Array.from(container.querySelectorAll(".dl-selected-item"));
+			if (items.length === 0) return;
+			if (!confirm("<%:Clear all nodes in the manual backup list?%>")) return;
+			items.forEach(el => el.remove());
+			if (typeof dl_update_hidden === "function") dl_update_hidden(cbid);
+			return;
+		}
+
+		const kw = prompt("<%:Please enter the node keyword, pay attention to distinguish between spaces, uppercase and lowercase.%>", "");
+		if (!kw) return;
+
+		if (mode === "add") {
+			const ungrouped = Array.isArray(data.ungrouped) ? data.ungrouped : [];
+			const groups = (data.groups && typeof data.groups === "object" && !Array.isArray(data.groups)) ? Object.values(data.groups) : [];
+			const allItems = ungrouped.concat(...groups);
+			allItems.forEach(function(item) {
+				if (item && item.key && item.label && item.label.indexOf(kw) !== -1) {
+					if (typeof dl_add_item === "function") {
+						dl_add_item(cbid, item.key, item.label);
+					}
+				}
+			});
+		} else if (mode === "remove") {
+			Array.from(container.querySelectorAll(".dl-selected-item")).forEach(function(el) {
+				const lbl = el.querySelector(".dl-selected-label");
+				const txt = lbl ? lbl.textContent : "";
+				if (txt.indexOf(kw) !== -1) {
+					el.remove();
+				}
+			});
+			if (typeof dl_update_hidden === "function") dl_update_hidden(cbid);
+		}
+	};
+
+	document.addEventListener("DOMContentLoaded", function() {
+		pollStatus();
+		setInterval(function() {
+			if (isFailoverTabVisible()) {
+				pollStatus();
+			}
+		}, 5000);
+		document.addEventListener("click", function(e) {
+			const li = e.target && e.target.closest && e.target.closest(".cbi-tab, .cbi-tab-disabled");
+			if (li) {
+				setTimeout(function() {
+					if (isFailoverTabVisible()) pollStatus();
+				}, 80);
+			}
+		});
+	});
+})();
+//]]>
+</script>

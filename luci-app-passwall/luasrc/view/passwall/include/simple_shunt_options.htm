@@ -6,6 +6,7 @@ local node_id = self.node_id
 local section_id = self.section_id
 local section_type = self.section_type
 local tab_name = self.tab_name
+local is_dedicated_page = self.is_dedicated_page and true or false
 -%>
 <style>
 .shunt_hidden {
@@ -114,6 +115,38 @@ local tab_name = self.tab_name
 			return false;
 		}
 
+		const ADV_OPTS = [
+			<% if is_dedicated_page then %>"type", <% end %>"simple_takeover", "simple_china_dns",
+			"domainStrategy", "domainMatcher", "fakedns", "default_fakedns",
+			"health_check_url", "health_check_interval", "failback_tolerance",
+			"ruleset_url_base", "ruleset_download_detour", "ruleset_update_interval",
+			"shunt_group"
+		];
+
+		function findSimpleRow(opt) {
+			const prefixes = ["", "singbox_", "xray_"];
+			for (let i = 0; i < prefixes.length; i++) {
+				const p = prefixes[i];
+				const direct = document.getElementById("cbi-<%=config%>-<%=section_id%>-" + p + opt);
+				if (direct) return direct;
+				const inp = getOption("<%=config%>", "<%=section_id%>", p + opt);
+				if (inp && inp.closest) {
+					const row = inp.closest(".cbi-value");
+					if (row) return row;
+				}
+			}
+			return null;
+		}
+
+		window._pwSimpleAdvOpen = false;
+		window.pwToggleSimpleAdv = function(btn) {
+			window._pwSimpleAdvOpen = !window._pwSimpleAdvOpen;
+			if (btn) {
+				btn.textContent = window._pwSimpleAdvOpen ? (btn.dataset.collapse || btn.textContent) : (btn.dataset.expand || btn.textContent);
+			}
+			syncSimpleHeaderDepends();
+		};
+
 		function syncSimpleHeaderDepends() {
 			const defSel = document.getElementById("cbid.<%=config%>.<%=section_id%>.default_node") ||
 				document.getElementById("cbid.<%=config%>.<%=section_id%>.singbox_default_node") ||
@@ -126,22 +159,29 @@ local tab_name = self.tab_name
 			const isProxyDef = !isSpecialShuntTarget(defVal, false);
 			const isFakeOn = fakeMain ? fakeMain.checked : false;
 
-			const fbRow = document.querySelector('[id$="default_fallback_nodes"][class*="cbi-value"]');
+			const fbRow = findSimpleRow("default_fallback_nodes");
 			if (fbRow) {
 				fbRow.style.display = isProxyDef ? "" : "none";
 			}
-			const defFakeRow = document.querySelector('[id$="default_fakedns"][class*="cbi-value"]');
-			if (defFakeRow) {
-				defFakeRow.style.display = (isProxyDef && isFakeOn) ? "" : "none";
-			}
 
+			const advOpen = !!window._pwSimpleAdvOpen;
 			const rsBase = getOption("<%=config%>", "<%=section_id%>", "ruleset_url_base") ||
 				getOption("<%=config%>", "<%=section_id%>", "singbox_ruleset_url_base");
 			const isLocalRs = rsBase && rsBase.value === "local";
-			const dlRow = document.querySelector('[id$="ruleset_download_detour"][class*="cbi-value"]');
-			const updRow = document.querySelector('[id$="ruleset_update_interval"][class*="cbi-value"]');
-			if (dlRow) dlRow.style.display = isLocalRs ? "none" : "";
-			if (updRow) updRow.style.display = isLocalRs ? "none" : "";
+
+			ADV_OPTS.forEach(function(opt) {
+				const row = findSimpleRow(opt);
+				if (!row) return;
+				if (!advOpen) {
+					row.style.display = "none";
+				} else if (opt === "default_fakedns") {
+					row.style.display = (isProxyDef && isFakeOn) ? "" : "none";
+				} else if (opt === "ruleset_download_detour" || opt === "ruleset_update_interval") {
+					row.style.display = isLocalRs ? "none" : "";
+				} else {
+					row.style.display = "";
+				}
+			});
 
 			return isFakeOn;
 		}
@@ -185,6 +225,20 @@ local tab_name = self.tab_name
 		document.addEventListener("DOMContentLoaded", function() {
 			shunt.tab();
 
+			syncSimpleHeaderDepends();
+			<% if is_dedicated_page then -%>
+			waitForElement('select[name="cbid.<%=config%>.<%=section_id%>.type"]', function(el) {
+				let o_type = el.value;
+				el.addEventListener("change", () => {
+					el.blur();
+					if (o_type !== el.value) {
+						update_config("<%=node_id%>", {
+							type: el.value
+						}, window.location.href);
+					}
+				});
+			});
+			<%- end %>
 			waitForElement('select[name*="<%=config%>"][name*="shunt_mode"]', function(el) {
 				let o_val = el.value;
 				el.addEventListener("change", () => {
@@ -192,7 +246,7 @@ local tab_name = self.tab_name
 					if (o_val !== el.value) {
 						update_config("<%=node_id%>", {
 							shunt_mode: el.value
-						}, get_current_url());
+						}, window.location.href);
 					}
 				});
 			});
@@ -208,7 +262,7 @@ local tab_name = self.tab_name
 						if (v.toLowerCase() === "default") v = "";
 						update_config("<%=node_id%>", {
 							shunt_group: v
-						}, get_current_url());
+						}, window.location.href);
 					}
 				});
 			}

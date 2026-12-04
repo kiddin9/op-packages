@@ -85,6 +85,11 @@ local api = map.api
 			.then(response => response.text())
 			.then(data => {
 				textarea.textContent = data;
+			})
+			.catch(() => {
+				textarea.textContent = '<%:Error%>';
+			})
+			.finally(() => {
 				lookup_btn.disabled = false;
 				extract_btn.disabled = false;
 				btn.value = '<%:Query%>';

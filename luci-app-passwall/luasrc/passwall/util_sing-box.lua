@@ -1346,6 +1346,11 @@ function gen_config(var)
 				node.address = server_host
 				node.port = server_port
 			end
+			if run_in_global and node.protocol == "_shunt" and api.get_cache_var("FAILOVER_SHUNT_NODE") == node_id then
+				node.default_node = "socks_failover"
+				node.default_fallback_nodes = nil
+				node.default_proxy_tag = nil
+			end
 		end
 
 		if local_socks_port then
@@ -1437,7 +1442,7 @@ function gen_config(var)
 					protocol = "socks",
 					address = "127.0.0.1",
 					port = section.port,
-					uot = "1"
+					uot = section.uot or "1"
 				}
 			end
 			if section[".type"] == "nodes" then
@@ -2171,7 +2176,7 @@ function gen_config(var)
 		else
 			if node_id and redir_port then
 				local node = get_node_by_id(node_id)
-				if node.protocol == "_shunt" then
+				if node and node.protocol == "_shunt" then
 					if COMMON.default_outbound_tag == "direct" or (node.shunt_mode ~= "simple" and (node.default_node or "_direct") == "_direct") then
 						default_dns_flag = "direct"
 					end
@@ -2511,10 +2516,7 @@ function gen_config(var)
 								reserved = value.reserved
 							}
 						},
-						domain_resolver = {
-							server = "direct",
-							strategy = value.domain_strategy
-						},
+						domain_resolver = value.domain_resolver,
 						detour = value.detour
 					}
 					endpoints[#endpoints + 1] = endpoint
@@ -2559,8 +2561,10 @@ function gen_proto_config(var)
 		}
 		if local_socks_username and local_socks_password and local_socks_username ~= "" and local_socks_password ~= "" then
 			inbound.users = {
-				username = local_socks_username,
-				password = local_socks_password
+				{
+					username = local_socks_username,
+					password = local_socks_password
+				}
 			}
 		end
 		table.insert(inbounds, inbound)

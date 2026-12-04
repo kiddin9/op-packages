@@ -249,10 +249,14 @@
 			const styleSelect = window.getComputedStyle(hiddenRef)
 			const styleOption = window.getComputedStyle(elOption)
 
-			const styleNode = document.createElement('style')
+			const styleId = 'pw-mv-style-' + cbid;
+			let styleNode = document.getElementById(styleId);
+			if (!styleNode) {
+				styleNode = document.createElement('style');
+				styleNode.id = styleId;
+				document.head.appendChild(styleNode);
+			}
 			const styleNames = ["width", "color", "height", "margin", "lineHeight", "borderRadius", "minWidth", "minHeight"]
-
-			document.head.appendChild(styleNode)
 			const colors = mv_getNodeSelectorColors(hiddenRef);
 			const panelRadius = styleSelect.borderRadius;
 			const optionColor = colors.backgroundColor;

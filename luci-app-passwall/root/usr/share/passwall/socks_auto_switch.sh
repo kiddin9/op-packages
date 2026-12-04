@@ -73,6 +73,8 @@ test_node() {
 			check_process
 			_tmp_port=$(get_new_port 48800 tcp,udp) || exit 1
 			NO_REC_PROCESS=1 "$APP_FILE" run_socks flag="$test_flag" node="$node_id" bind=127.0.0.1 socks_port="$_tmp_port" config_file="${test_flag}.json" 8>&- 9>&-
+			local _use_tables=$(get_cache_var "USE_TABLES")
+			[ -n "$_use_tables" ] && [ -s "$TMP_PATH/direct_node_list" ] && "${APP_PATH}/${_use_tables}.sh" filter_direct_node_list >/dev/null 2>&1 8>&- 9>&-
 			sleep 2s 8>&- 9>&-
 			curlx="socks5h://127.0.0.1:${_tmp_port}"
 			_proxy_status=$(test_url "${probe_url}" ${retry_num} ${connect_timeout} "-x $curlx" 1)
@@ -124,24 +126,24 @@ try_switch_backup() {
 		fi
 		node_type=$(config_n_get $new_node type)
 		node_remarks=$(config_n_get $new_node remarks)
-		echolog "Socks切换检测：端口[${socks_port}] 尝试${node_role}【${node_type}：[$node_remarks]】"
+		echolog "${log_prefix} 尝试${node_role}【${node_type}：[$node_remarks]】"
 
 		if test_node ${new_node}; then
 			check_process
-			echolog "Socks切换检测：端口[${socks_port}]【${node_type}：[$node_remarks]】正常，切换到此节点！"
+			echolog "${log_prefix}【${node_type}：[$node_remarks]】正常，切换到此节点！"
 			if NO_REC_PROCESS=1 "$APP_FILE" socks_node_switch flag="$id" new_node="$new_node" 9>&-; then
-				echolog "Socks切换检测：端口[${socks_port}] 节点切换完毕！"
+				echolog "${log_prefix} 节点切换完毕！"
 				return 0
 			fi
-			echolog "Socks切换检测：端口[${socks_port}] 节点切换失败，继续尝试其他节点！"
+			echolog "${log_prefix} 节点切换失败，继续尝试其他节点！"
 		else
-			echolog "Socks切换检测：端口[${socks_port}]【${node_type}：[$node_remarks]】异常。"
+			echolog "${log_prefix}【${node_type}：[$node_remarks]】异常。"
 		fi
 		now_node="$new_node"
 		tried=$((tried + 1))
 	done
 
-	echolog "Socks切换检测：端口[${socks_port}] 所有节点均不可用或切换失败！"
+	echolog "${log_prefix} 所有节点均不可用或切换失败！"
 	return 1
 }
 
@@ -152,14 +154,14 @@ test_auto_switch() {
 		if [ -n "$(get_cache_var "${id}")" ]; then
 			now_node=$(get_cache_var "${id}")
 		else
-			#echolog "Socks切换检测：未知错误"
 			return 1
 		fi
 	}
 
 	local status=$(test_proxy 9>&-)
+	printf '%s|%s\n' "$(date '+%H:%M:%S')" "$status" > "${TMP_PATH}/socks_auto_switch_${id}.state"
 	if [ "$status" = "2" ]; then
-		echolog "Socks切换检测：无法连接到网络，请检查网络是否正常！"
+		echolog "${log_title}：无法连接到网络，请检查网络是否正常！"
 		return 2
 	fi
 
@@ -168,24 +170,40 @@ test_auto_switch() {
 		test_node ${main_node}
 		[ $? -eq 0 ] && {
 			check_process
-			echolog "Socks切换检测：端口[${socks_port}] 主节点【$(config_n_get $main_node type)：[$(config_n_get $main_node remarks)]】正常，切换到主节点！"
+			echolog "${log_prefix} 主节点【$(config_n_get $main_node type)：[$(config_n_get $main_node remarks)]】恢复正常，切回主节点！"
 			if NO_REC_PROCESS=1 "$APP_FILE" socks_node_switch flag="$id" new_node="$main_node" 9>&-; then
-				echolog "Socks切换检测：端口[${socks_port}] 节点切换完毕！"
+				echolog "${log_prefix} 节点切换完毕！"
 				return 0
 			fi
-			echolog "Socks切换检测：端口[${socks_port}] 恢复主节点失败！"
+			echolog "${log_prefix} 恢复主节点失败！"
 			status=1
 		}
 	fi
 
 	[ "$status" = "0" ] && {
-		#echolog "Socks切换检测：${id}【$(config_n_get $now_node type)：[$(config_n_get $now_node remarks)]】正常。"
 		return 0
 	}
 
-	echolog "Socks切换检测：端口[${socks_port}]【$(config_n_get $now_node type)：[$(config_n_get $now_node remarks)]】异常。"
+	echolog "${log_prefix}【$(config_n_get $now_node type)：[$(config_n_get $now_node remarks)]】异常。"
 	try_switch_backup "$b_nodes" "$now_node"
 	return $?
+}
+
+prepare_backup_list() {
+	backup_node=$(lua_api "get_socks_backup_nodes(\"${id}\")")
+	[ -z "$backup_node" ] && return 1
+	backup_node_num=$(printf "%s\n" "$backup_node" | wc -w)
+	if [ "$backup_node_num" -eq 1 ]; then
+		[ "$main_node" = "$backup_node" ] && return 1
+	elif [ "$backup_node_num" -gt 1 ]; then
+		[ "$restore_switch" != "1" ] && {
+			case " $backup_node " in
+				*" $main_node "*) ;;
+				*) backup_node="${backup_node} ${main_node}" ;;
+			esac
+		}
+	fi
+	return 0
 }
 
 start() {
@@ -193,6 +211,9 @@ start() {
 	LOCK_FILE=${LOCK_PATH}/${CONFIG}_socks_auto_switch_${id}.lock
 	exec 9>"$LOCK_FILE"
 	flock -n 9 || return 0
+	echo "$$" > "${TMP_PATH}/socks_auto_switch_${id}.pid"
+	sleep_pid=""
+	trap '[ -n "$sleep_pid" ] && kill "$sleep_pid" 2>/dev/null' USR1
 	main_node=$(config_n_get $id node)
 	socks_port=$(config_n_get $id port 0)
 	delay=$(config_n_get $id autoswitch_testing_time 30)
@@ -200,29 +221,37 @@ start() {
 	retry_num=$(config_n_get $id autoswitch_retry_num 1)
 	restore_switch=$(config_n_get $id autoswitch_restore_switch 0)
 	probe_url=$(config_n_get $id autoswitch_probe_url "https://www.google.com/generate_204")
-	backup_node=$(lua_api "get_socks_backup_nodes(\"${id}\")")
-	if [ -n "$backup_node" ]; then
-		backup_node_num=$(printf "%s\n" "$backup_node" | wc -w)
-		echolog "  - Socks切换检测：端口[${socks_port}] 后备节点数量：${backup_node_num}"
-		if [ "$backup_node_num" -eq 1 ]; then
-			[ "$main_node" = "$backup_node" ] && return
-		elif [ "$backup_node_num" -gt 1 ]; then
-			[ "$restore_switch" != "1" ] && {
-				case " $backup_node " in
-					*" $main_node "*) ;;
-					*) backup_node="${backup_node} ${main_node}" ;;
-				esac
-			}
-		fi
+	if [ "$id" = "socks_failover" ]; then
+		log_title="故障转移检测"
+		log_prefix="故障转移检测："
 	else
-		echolog "  - Socks切换检测：端口[${socks_port}] 后备节点数量：0"
+		log_title="Socks切换检测"
+		log_prefix="Socks切换检测：端口[${socks_port}]"
+	fi
+	if prepare_backup_list; then
+		echolog "  - ${log_prefix} 后备节点数量：${backup_node_num}"
+	else
+		echolog "  - ${log_prefix} 后备节点数量：0"
+		rm -f "${TMP_PATH}/socks_auto_switch_${id}.pid"
 		return
 	fi
 	while [ -n "$backup_node" ]; do
+		[ "$id" = "socks_failover" ] && {
+			delay=$(config_n_get $id autoswitch_testing_time 30)
+			connect_timeout=$(config_n_get $id autoswitch_connect_timeout 3)
+			retry_num=$(config_n_get $id autoswitch_retry_num 1)
+			restore_switch=$(config_n_get $id autoswitch_restore_switch 1)
+			probe_url=$(config_n_get $id autoswitch_probe_url "https://www.gstatic.com/generate_204")
+			prepare_backup_list || break
+		}
 		check_process
 		test_auto_switch "$backup_node"
-		sleep ${delay} 9>&-
+		sleep ${delay} 8>&- 9>&- &
+		sleep_pid=$!
+		wait "$sleep_pid" 2>/dev/null
+		sleep_pid=""
 	done
+	rm -f "${TMP_PATH}/socks_auto_switch_${id}.pid"
 }
 
 start $@

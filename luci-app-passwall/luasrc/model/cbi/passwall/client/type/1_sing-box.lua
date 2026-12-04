@@ -35,7 +35,7 @@ local security_list = { "none", "auto", "aes-128-gcm", "chacha20-poly1305", "zer
 
 local singbox_tags = api.get_singbox_tags()
 
-local singbox_version = api.get_app_version("sing-box"):match("[^v]+")
+local singbox_version = (api.get_app_version("sing-box") or ""):match("[^v]+") or ""
 local version_ge_1_14_0 = api.compare_versions(singbox_version, ">=", "1.14.0")
 local version_ge_1_15_0 = api.compare_versions(singbox_version, ">=", "1.15.0")
 

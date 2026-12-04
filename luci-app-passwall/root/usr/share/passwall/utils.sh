@@ -47,11 +47,42 @@ clean_log() {
 }
 
 config_get_type() {
+	[ "$1" = "socks_failover" ] && { printf 'socks'; return; }
 	local ret=$(uci -q get "${CONFIG}.${1}" 2>/dev/null)
 	printf '%s' "${ret:=$2}"
 }
 
 config_n_get() {
+	if [ "$1" = "socks_failover" ]; then
+		local ret=""
+		local custom=$(uci -q get "${CONFIG}.@global[0].failover_custom_probe" 2>/dev/null)
+		case "$2" in
+			enabled|bind_local|enable_autoswitch) ret="1" ;;
+			http_port) ret="0" ;;
+			port) ret=$(get_cache_var "FAILOVER_PORT") ;;
+			node) ret=$(get_cache_var "FAILOVER_MAIN_NODE") ;;
+			log) ret=$(uci -q get "${CONFIG}.@global[0].log_node" 2>/dev/null); ret=${ret:-0} ;;
+			autoswitch_restore_switch) ret=$(uci -q get "${CONFIG}.@global[0].failover_restore" 2>/dev/null); ret=${ret:-1} ;;
+			autoswitch_testing_time)
+				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_testing_time" 2>/dev/null)
+				ret=${ret:-30}
+				;;
+			autoswitch_connect_timeout)
+				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_connect_timeout" 2>/dev/null)
+				ret=${ret:-3}
+				;;
+			autoswitch_retry_num)
+				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_retry_num" 2>/dev/null)
+				ret=${ret:-1}
+				;;
+			autoswitch_probe_url)
+				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_probe_url" 2>/dev/null)
+				ret=${ret:-https://www.gstatic.com/generate_204}
+				;;
+		esac
+		printf '%s' "${ret:=$3}"
+		return
+	fi
 	local ret=$(uci -q get "${CONFIG}.${1}.${2}" 2>/dev/null)
 	printf '%s' "${ret:=$3}"
 }

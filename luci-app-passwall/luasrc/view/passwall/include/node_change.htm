@@ -9,7 +9,7 @@ local section_id = verify_option.section.section
 <script type="text/javascript">
 	//<![CDATA[
 	document.addEventListener("DOMContentLoaded", () => {
-		const shunt_list = JSON.parse('<%=self.shunt_list%>');
+		const shunt_list = <%=(self.shunt_list or "[]"):gsub("</", "<\\/")%>;
 		const dom_node_id = "<%=verify_option:cbid(section_id)%>";
 		let uci_node_val = "";
 		const onChange = (e) => {

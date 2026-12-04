@@ -4,6 +4,9 @@
 
 offset=${offset#-}
 offset=${offset%.*}
+case "$offset" in
+	''|*[!0-9]*) exit 0 ;;
+esac
 
 # Skip service restart if the time adjustment is less than 120 seconds.
 [ "$offset" -lt 120 ] && exit 0

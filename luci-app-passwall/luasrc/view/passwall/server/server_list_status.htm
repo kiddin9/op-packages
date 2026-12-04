@@ -15,9 +15,10 @@ local sectiontype = self.sectiontype
 				id: id
 			},
 			function(x, result) {
+				if (!result || !_servers_status[result.index]) return;
 				_servers_status[result.index].setAttribute("style","font-weight:bold;");
 				_servers_status[result.index].setAttribute("color",result.status ? "green":"red");
-				_servers_status[result.index].innerHTML = (result.status ? '✓' : 'X');
+				_servers_status[result.index].textContent = (result.status ? '✓' : 'X');
 			}
 		);
 	}
@@ -27,11 +28,8 @@ local sectiontype = self.sectiontype
 		try {
 			var onclick_str = edit_btn[i].getAttribute("onclick");
 			var id = onclick_str.substring(onclick_str.lastIndexOf('/') + 1, onclick_str.length - 1);
-			var td = edit_btn[i].parentNode;
-			var new_div = "";
-			// Add `log` button
-			new_div += '<input class="btn cbi-button cbi-button-add" type="button" value="<%:Log%>" onclick="window.open(\'' + '<%=api.url("server_log")%>' + '?id=' + id + '\', \'_blank\')"/>&nbsp;&nbsp;';
-			td.innerHTML = new_div + td.innerHTML;
+			var new_div = '<input class="btn cbi-button cbi-button-add" type="button" value="<%:Log%>" onclick="window.open(\'' + '<%=api.url("server_log")%>' + '?id=' + encodeURIComponent(id) + '\', \'_blank\')"/>&nbsp;&nbsp;';
+			edit_btn[i].insertAdjacentHTML("beforebegin", new_div);
 		}
 		catch(err) {
 			console.error(err);

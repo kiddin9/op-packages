@@ -96,8 +96,8 @@ end
 				</div>
 				<!-- 组内容 -->
 				<ul id="group-<%=self.option%>-<%=idSafe(gname)%>" class="group-items" style="display:none;"
-					data-items='<%=json.stringify(items)%>'
-					data-selected='<%=json.stringify(selected)%>'>
+					data-items="<%=pcdata(json.stringify(items))%>"
+					data-selected="<%=pcdata(json.stringify(selected))%>">
 				</ul>
 			</li>
 			<% end %>

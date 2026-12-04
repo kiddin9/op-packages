@@ -318,12 +318,17 @@
 			const styleSelect = window.getComputedStyle(hiddenSelect)
 			const styleOption = window.getComputedStyle(elOption)
 
-			const styleNode = document.createElement('style')
+			const styleId = 'pw-lv-style-' + cbid;
+			let styleNode = document.getElementById(styleId);
+			if (!styleNode) {
+				styleNode = document.createElement('style');
+				styleNode.id = styleId;
+				document.head.appendChild(styleNode);
+			}
 			const styleNames = ["width", "color", "height", "padding", "margin", "lineHeight", "border", "borderRadius", "minWidth", "minHeight"]
 			if (styleSelect.borderBottomStyle !== "none") {
 				styleNames.push("borderBottomWidth", "borderBottomStyle", "borderBottomColor");
 			}
-			document.head.appendChild(styleNode)
 			const colors = lv_getNodeSelectorColors(hiddenSelect);
 			const panelRadius = styleSelect.borderRadius;
 			const optionColor = colors.backgroundColor;
@@ -556,6 +561,15 @@
 
 	// 打开/关闭面板
 	function lv_openPanel(cbid, display, panel, listContainer, hiddenSelect, searchInput) {
+		if (panel._docClickHandler) {
+			document.removeEventListener("click", panel._docClickHandler);
+			panel._docClickHandler = null;
+		}
+		if (panel._repositionHandler) {
+			window.removeEventListener("scroll", panel._repositionHandler, true);
+			window.removeEventListener("resize", panel._repositionHandler);
+			panel._repositionHandler = null;
+		}
 		if (!panel._moved) {
 			document.body.appendChild(panel);
 			panel._moved = true;

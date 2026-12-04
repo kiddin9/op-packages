@@ -189,7 +189,7 @@ local dropdown_data = {
 	});
 	v_registerAdaptive(cbid);
 	setTimeout(() => {
-		labelSpan.textContent = v_ellipsisByWidth(cbid, '<%=pcdata(current_label ~= "" and current_label or current_key)%>');
+		labelSpan.textContent = v_ellipsisByWidth(cbid, <%=(json.stringify(current_label ~= "" and current_label or current_key)):gsub("</", "<\\/")%>);
 	}, 100);
 })();
 //]]>

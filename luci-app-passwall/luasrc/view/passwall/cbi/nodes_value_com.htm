@@ -318,12 +318,17 @@
 			const styleSelect = window.getComputedStyle(hiddenRef)
 			const styleOption = window.getComputedStyle(elOption)
 
-			const styleNode = document.createElement('style')
+			const styleId = 'pw-v-style-' + cbid;
+			let styleNode = document.getElementById(styleId);
+			if (!styleNode) {
+				styleNode = document.createElement('style');
+				styleNode.id = styleId;
+				document.head.appendChild(styleNode);
+			}
 			const styleNames = ["color", "height", "padding", "margin", "lineHeight", "border", "borderRadius", "minWidth","minHeight"]
 			if (styleSelect.borderBottomStyle !== "none") {
 				styleNames.push("borderBottomWidth", "borderBottomStyle", "borderBottomColor");
 			}
-			document.head.appendChild(styleNode)
 			const colors = v_getNodeSelectorColors(hiddenRef);
 			const panelRadius = styleSelect.borderRadius;
 			const optionColor = colors.backgroundColor;
@@ -560,6 +565,15 @@
 
 	// 打开/关闭面板
 	function v_openPanel(cbid, display, panel, listContainer, hiddenInput, searchInput, customInput) {
+		if (panel._docClickHandler) {
+			document.removeEventListener("click", panel._docClickHandler);
+			panel._docClickHandler = null;
+		}
+		if (panel._repositionHandler) {
+			window.removeEventListener("scroll", panel._repositionHandler, true);
+			window.removeEventListener("resize", panel._repositionHandler);
+			panel._repositionHandler = null;
+		}
 		if (!panel._moved) {
 			document.body.appendChild(panel);
 			panel._moved = true;
@@ -573,7 +587,7 @@
 			const target = e.target;
 			if (panel.style.display !== "none") {
 				if (!panel.contains(target) && !display.contains(target)) {
-					v_closePanel(cbid, panel, listContainer, hiddenInput, searchInput, display, customInput);
+					v_closePanel(cbid, panel, listContainer, hiddenInput, searchInput, customInput);
 				}
 			}
 		}
@@ -617,7 +631,7 @@
 		if (!inputValue) {
 			return;
 		}
-		const existingItems = listContainer.querySelectorAll('li[data-key="' + inputValue + '"]');
+		const existingItems = listContainer.querySelectorAll('li[data-key="' + CSS.escape(inputValue) + '"]');
 		if (existingItems.length <= 0) {
 			let newLi = document.createElement('li');
 			newLi.setAttribute('data-key', inputValue);
@@ -645,6 +659,11 @@
 			v_updateGroupCounts(cbid, listContainer, hiddenInput, searchInput);
 		}
 		v_closePanel(cbid,panel,listContainer,hiddenInput,searchInput,customInput);
+		if (changed) {
+			setTimeout(() => {
+				hiddenInput.dispatchEvent(new Event('change', { bubbles: true }));
+			}, 0);
+		}
 	}
 
 	// 动态生成下拉框

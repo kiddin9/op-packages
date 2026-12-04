@@ -39,31 +39,45 @@ local api = map.api
 		return false;
 	}
 
-	function ManualSubscribe(sectionId) {
-		var urlInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".url']");
+	function ManualSubscribe(sectionId, btnEl) {
+		var remarkInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".remark']");
+		var urlInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".url']");
+		var currentRemark = remarkInput ? remarkInput.value.trim() : "";
 		var currentUrl = urlInput ? urlInput.value.trim() : "";
 		if (!currentUrl) {
 			alert("<%:Subscribe URL cannot be empty.%>");
+			if (urlInput) urlInput.focus();
 			return;
 		}
-
-		fetch('<%= api.url("subscribe_manual") %>?section='
-			+ encodeURIComponent(sectionId)
-			+ '&url='
-			+ encodeURIComponent(currentUrl))
+		var origVal = btnEl ? btnEl.value : "";
+		if (btnEl) { btnEl.disabled = true; btnEl.value = "<%:Subscribing...%>"; }
+		var params = new URLSearchParams();
+		params.append("section", sectionId);
+		params.append("url", currentUrl);
+		if (remarkInput) params.append("remark", currentRemark);
+		fetch('<%= api.url("subscribe_manual") %>', {
+			method: "POST",
+			body: params
+		})
 		.then(response => response.json())
 		.then(data => {
 			if (!data.success) {
-				alert(data.msg || "Operation failed");
+				if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+				alert(data.msg || "<%:Error%>");
 			} else {
-				window.location.href = '<%= api.url("log") %>'
+				window.location.href = '<%= api.url("log") %>';
 			}
+		})
+		.catch(() => {
+			if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+			alert("<%:Network Error%>");
 		});
 	}
 
-	function ManualSubscribeAll() {
+	function ManualSubscribeAll(btnEl) {
 		var sectionIds = [];
 		var urls = [];
+		var remarks = [];
 
 		var table = document.getElementById("cbi-" + appname + "-subscribe_list");
 		var editBtns = table ? table.getElementsByClassName("cbi-button cbi-button-edit") : [];
@@ -76,25 +90,33 @@ local api = map.api
 			var id = onclickStr.substring(onclickStr.lastIndexOf('/') + 1, onclickStr.length - 1);
 			if (!id) continue;
 
+			var remarkInput = document.querySelector("input[name='cbid." + appname + "." + id + ".remark']");
 			var urlInput = document.querySelector("input[name='cbid." + appname + "." + id + ".url']");
+			var currentRemark = remarkInput ? remarkInput.value.trim() : "";
 			var currentUrl = urlInput ? urlInput.value.trim() : "";
 			if (!currentUrl) {
 				alert("<%:Subscribe URL cannot be empty.%>");
+				if (urlInput) urlInput.focus();
 				return;
 			}
 
 			sectionIds.push(id);
 			urls.push(currentUrl);
+			remarks.push(currentRemark);
 		}
 
 		if (sectionIds.length === 0) {
-			//alert("No subscriptions found.");
+			alert("<%:Please add a subscription first.%>");
 			return;
 		}
 
+		var origVal = btnEl ? btnEl.value : "";
+		if (btnEl) { btnEl.disabled = true; btnEl.value = "<%:Subscribing...%>"; }
 		var params = new URLSearchParams();
 		params.append("sections", sectionIds.join(","));
 		params.append("urls", urls.join(","));
+		params.append("urls_json", JSON.stringify(urls));
+		params.append("remarks_json", JSON.stringify(remarks));
 
 		fetch('<%= api.url("subscribe_manual_all") %>', {
 			method: 'POST',
@@ -103,10 +125,15 @@ local api = map.api
 		.then(response => response.json())
 		.then(data => {
 			if (!data.success) {
-				alert(data.msg || "Operation failed");
+				if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+				alert(data.msg || "<%:Error%>");
 			} else {
-				window.location.href = '<%= api.url("log") %>'
+				window.location.href = '<%= api.url("log") %>';
 			}
+		})
+		.catch(() => {
+			if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+			alert("<%:Network Error%>");
 		});
 	}
 	//]]>

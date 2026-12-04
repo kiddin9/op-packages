@@ -4,6 +4,8 @@ local api = map.api
 local appname = map.config
 local is_js_luci = api.is_js_luci()
 local section_tag = is_js_luci and "div" or "fieldset"
+local global_enabled = map:get("@global[0]", "enabled") == "1"
+local has_shunt_core = api.finded_com("sing-box") or api.finded_com("xray")
 
 local shunt_rule_list = {}
 local node = map:get("@global[0]", "node")
@@ -374,9 +376,10 @@ table td, .table .td {
 	}
 
 	#nodes_link_text {
-		color: red;
-		font-size: 14px;
-		margin-top: 5px;
+		opacity: 0.8;
+		font-size: 12.5px;
+		line-height: 1.5;
+		margin-top: 6px;
 		text-align: center;
 		width: 100%;
 	}
@@ -653,7 +656,7 @@ table td, .table .td {
 				const master = document.getElementById("node_list");
 				const dom = master.getElementsByClassName("cbi-tab")[0];
 				const current_group = dom ? (dom.getAttribute("group_name") || "default") : "default";
-				window.location.href='<%=api.url("add_node")%>?redirect=1&group=' + current_group;
+				window.location.href='<%=api.url("add_node")%>?redirect=1&group=' + encodeURIComponent(current_group);
 				break;
 			case "copy":
 				window.location.href = '<%=api.url("copy_node")%>' + "?section=" + cbi_id;
@@ -858,7 +861,7 @@ table td, .table .td {
 	function get_now_use_node() {
 		XHR.get('<%=api.url("get_now_use_node")%>', null,
 			function(x, result) {
-				var id = result["global"];
+				var id = result && result["global"];
 				if (id) {
 					var dom = document.getElementById("cbi-<%=appname%>-" + id);
 					if (dom) {
@@ -876,8 +879,11 @@ table td, .table .td {
 		);
 	}
 
-	function urltest_node(cbi_id, dom) {
-		if (dom.dataset.busy == "1" || !cbi_id) return;
+	function urltest_node(cbi_id, dom, onDone) {
+		if (dom.dataset.busy == "1" || !cbi_id) {
+			if (typeof onDone === "function") onDone();
+			return;
+		}
 		dom.dataset.busy = "1";
 		dom.title = "<%:HTTP request latency, for reference only%>";
 		dom.style.color = "";
@@ -888,8 +894,8 @@ table td, .table .td {
 			function(x, result) {
 				let color = "red";
 				let text = "<%:Error%>";
-				if (x && x.status == 200) {
-					if (result.use_time == null || result.use_time.trim() == "") {
+				if (x && x.status == 200 && result) {
+					if (result.use_time == null || String(result.use_time).trim() == "") {
 						text = result.http_code >= 400 ? "HTTP " + result.http_code : "<%:Timeout%>";
 					} else {
 						let use_time = parseInt(result.use_time);
@@ -904,8 +910,64 @@ table td, .table .td {
 				dom.innerText = text;
 				dom.style.color = color;
 				dom.dataset.busy = "0";
+				if (typeof onDone === "function") onDone();
 			}
 		);
+	}
+
+	let _batchUrlTestState = null;
+	function urltest_visible_nodes(btn) {
+		if (_batchUrlTestState && _batchUrlTestState.running) {
+			_batchUrlTestState.stop = true;
+			return;
+		}
+		const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+		if (!visibleContainer) return;
+		const rows = Array.from(visibleContainer.querySelectorAll("tr.cbi-section-table-row")).filter(r => !r.classList.contains("pw-row-hidden"));
+		const checkedRows = rows.filter(r => {
+			const chk = r.querySelector(".nodes_select");
+			return chk && chk.checked;
+		});
+		const targetRows = checkedRows.length > 0 ? checkedRows : rows;
+		const tasks = [];
+		targetRows.forEach(r => {
+			const id = r.id.replace("cbi-<%=appname%>-", "");
+			const link = r.querySelector("td.pw-urltest a");
+			if (id && link) tasks.push({ id: id, dom: link });
+		});
+		if (tasks.length === 0) return;
+		const origLabel = btn.dataset.origLabel || btn.value;
+		btn.dataset.origLabel = origLabel;
+		const state = { running: true, stop: false, done: 0, total: tasks.length, idx: 0, active: 0 };
+		_batchUrlTestState = state;
+		const updateBtn = () => {
+			btn.value = "<%:Stop Test%> (" + state.done + "/" + state.total + ")";
+		};
+		const finishIfDone = () => {
+			if (state.active === 0 && (state.stop || state.idx >= state.total)) {
+				state.running = false;
+				btn.value = origLabel;
+			}
+		};
+		const nextTask = () => {
+			if (state.stop || state.idx >= state.total) {
+				finishIfDone();
+				return;
+			}
+			const item = tasks[state.idx++];
+			state.active++;
+			urltest_node(item.id, item.dom, function() {
+				state.active--;
+				state.done++;
+				if (state.running) updateBtn();
+				nextTask();
+			});
+		};
+		updateBtn();
+		const workers = Math.min(4, tasks.length);
+		for (let w = 0; w < workers; w++) {
+			nextTask();
+		}
 	}
 
 	function ping_node(cbi_id, dom, type) {
@@ -923,8 +985,8 @@ table td, .table .td {
 				function(x, result) {
 					let color = "red";
 					let text = "<%:Error%>";
-					if(x && x.status == 200) {
-						if (result.ping == null || result.ping.trim() == "") {
+					if (x && x.status == 200 && result) {
+						if (result.ping == null || String(result.ping).trim() == "") {
 							text = "<%:Timeout%>";
 						} else {
 							var ping = parseInt(result.ping);
@@ -996,7 +1058,7 @@ table td, .table .td {
 			const _xhr = (index) => {
 				return new Promise((res) => {
 					const dom = nodes[index];
-					if (!dom) res()
+					if (!dom) { res(); return; }
 					ajax.post('<%=api.url("ping_node")%>', {
 						index: dom.indexs,
 						address: dom.address,
@@ -1004,7 +1066,7 @@ table td, .table .td {
 						type: auto_detection_time
 					},
 					function(x, result) {
-						if (x && x.status == 200) {
+						if (x && x.status == 200 && result) {
 							let strs = dom.indexs.split(",");
 							for (let i = 0; i < strs.length; i++) {
 								const a = ping_value[strs[i]].firstElementChild;
@@ -1130,7 +1192,7 @@ table td, .table .td {
 	}
 
 	function escape_html(s) {
-		return s.replace(/[&<>"']/g, c => ({
+		return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
 			"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
 		}[c]));
 	}
@@ -1268,11 +1330,14 @@ table td, .table .td {
 		add_node() {
 			let nodes_link = document.getElementById("nodes_link").value;
 			const group = get_group_value("addlink_group_custom");
-			nodes_link = nodes_link.replace(/\t/g, "").replace(/\r\n|\r/g, "\n").replace(/<[^>]*>/g, '').trim();
+			nodes_link = nodes_link.replace(/\r\n|\r/g, "\n").trim();
 			if (nodes_link != "") {
-				nodes_link = decodeIfBase64(nodes_link);
-				let s = nodes_link.split('://');
-				if (s.length > 1) {
+				const isYaml = /(^|\n)\s*proxies\s*:/m.test(nodes_link);
+				if (!isYaml) {
+					nodes_link = nodes_link.replace(/\t/g, "").replace(/<[^>]*>/g, "").trim();
+					nodes_link = decodeIfBase64(nodes_link);
+				}
+				if (isYaml || nodes_link.indexOf("://") !== -1) {
 					this.close();
 					this.ajax_add_node(nodes_link, group);
 				} else {
@@ -1286,43 +1351,39 @@ table td, .table .td {
 			const dom = document.getElementById('modal-mask');
 			dom.style.display = 'block';
 			dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;"><%:Processing, please wait…%></div>';
-
-			const chunkSize = 1000;  // Fragmented sending to overcome uhttpd's limitations, with each fragment containing 1000 characters.
+			const chunkSize = 1000;
 			const totalChunks = Math.ceil(link.length / chunkSize);
 			let currentChunk = 0;
-
 			function sendNextChunk() {
-				if (currentChunk < totalChunks) {
-					const chunk = link.substring(currentChunk * chunkSize, (currentChunk + 1) * chunkSize);
-					const xhr = new XMLHttpRequest();
-					xhr.open('POST', '<%=api.url("link_add_node")%>', true);
-					xhr.onload = function () {
-						if (xhr.status === 200) {
-							currentChunk++;
-							sendNextChunk();
-						} else {
+				const chunk = link.substring(currentChunk * chunkSize, (currentChunk + 1) * chunkSize);
+				const formData = new FormData();
+				formData.append("chunk", chunk);
+				formData.append("chunk_index", currentChunk);
+				formData.append("total_chunks", totalChunks);
+				formData.append("group", group);
+				formData.append("auto_start", "0");
+				ajax.abortAll();
+				fetch('<%=api.url("quick_setup")%>', { method: "POST", body: formData })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (!res || res.code !== 1) {
 							dom.innerHTML = '';
 							dom.style.display = 'none';
-							alert("<%:Error%>");
+							alert((res && res.data && res.data.message) ? res.data.message : "<%:Error%>");
 							return;
 						}
-					};
-					xhr.onerror = function () {
+						currentChunk++;
+						if (currentChunk < totalChunks) {
+							sendNextChunk();
+						} else {
+							window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>';
+						}
+					})
+					.catch(function() {
 						dom.innerHTML = '';
 						dom.style.display = 'none';
 						alert("<%:Network Error%>");
-						return;
-					};
-					const formData = new FormData();
-					formData.append("chunk", chunk);
-					formData.append("chunk_index", currentChunk);
-					formData.append("total_chunks", totalChunks);
-					formData.append("group", group);
-					ajax.abortAll();
-					xhr.send(formData);
-				} else {
-					window.location.href = '<%=api.url("node_list")%>';
-				}
+					});
 			}
 			sendNextChunk();
 		}
@@ -1388,6 +1449,7 @@ table td, .table .td {
 		}
 	}
 
+	window._pwNodeListGlobalEnabled = <%=global_enabled and "true" or "false"%>;
 	const set_node_div = {
 		section: '',
 		open(cbi_id, protocol) {
@@ -1401,16 +1463,20 @@ table td, .table .td {
 			if (shunt_div) {
 				shunt_div.style.display = protocol === "_shunt" ? "none" : "";
 			}
+			const autoEnableWrap = document.getElementById("set_node_enable_wrap");
+			if (autoEnableWrap) {
+				autoEnableWrap.style.display = window._pwNodeListGlobalEnabled ? "none" : "";
+			}
 		},
 		close() {
 			document.getElementById("set_node_div").style.display="none";
 			document.getElementById("set_node_name").textContent = "";
 		},
 		set(type, config) {
-			if (confirm('<%:Are you sure set this node?%>') == true){
-				ajax.abortAll();
-				window.location.href = '<%=api.url("set_node")%>?type=' + type + '&config=' + config + '&section=' + this.section;
-			}
+			ajax.abortAll();
+			const enableChk = document.getElementById("set_node_enable_global");
+			const enableGlobal = (!window._pwNodeListGlobalEnabled && enableChk && enableChk.checked) ? "1" : "0";
+			window.location.href = '<%=api.url("set_node")%>?type=' + encodeURIComponent(type) + '&config=' + encodeURIComponent(config) + '&section=' + encodeURIComponent(this.section) + '&enable_global=' + enableGlobal;
 		}
 	}
 	//]]>
@@ -1419,6 +1485,10 @@ table td, .table .td {
 <div class="pw-toolbar">
 	<input class="btn cbi-button cbi-button-add" type="button" onclick="node_action('add')" value="<%:Add%>" />
 	<input class="btn cbi-button cbi-button-add" type="button" onclick="add_link_div.open()" value="<%:Add the node via the link%>" />
+	<input class="btn cbi-button cbi-button-apply" type="button" id="batch_urltest_btn" onclick="urltest_visible_nodes(this)" value="<%:Batch URL Test%>" />
+	<% if has_shunt_core then -%>
+	<input class="btn cbi-button cbi-button-edit" type="button" onclick="location.href='<%=api.url("simple_shunt")%>'" value="<%:Simple Shunt%>" />
+	<%- end %>
 	<input class="btn cbi-button cbi-button-remove" type="button" onclick="node_action('del_all')" value="<%:Clear all nodes%>" />
 	<input class="btn cbi-button cbi-button-remove" type="button" onclick="delete_select_nodes()" value="<%:Delete select nodes%>" />
 	<input class="btn cbi-button cbi-button-edit" type="button" id="select_all_btn" onclick="checked_all_node(this)" value="<%:Select all%>" />
@@ -1508,9 +1578,9 @@ table td, .table .td {
 
 	function get_remarks_name(o) {
 		let str = "";
-		let remarks = o["remarks"] || "";
+		let remarks = escape_html(o["remarks"] || "");
 		let type = o["type"] || "";
-		str += "<input type='hidden' id='cbid.<%=appname%>." + o[".name"] + ".type' value='" + type + "'/>";
+		str += "<input type='hidden' id='cbid.<%=appname%>." + o[".name"] + ".type' value='" + escape_html(type) + "'/>";
 		if (type == "sing-box" || type == "Xray") {
 			let protocol = o["protocol"]
 			let p = "";
@@ -1568,7 +1638,7 @@ table td, .table .td {
 
 	function loadNodeList() {
 		XHR.get('<%=api.url("get_node")%>', null, function(x, result) {
-			var node_list = result
+			var node_list = Array.isArray(result) ? result : []
 
 			var group_nodes = {}
 			for (let i = 0; i < node_list.length; i++) {
@@ -1620,22 +1690,22 @@ table td, .table .td {
 							innerHTML = innerHTML.split("{{url_test}}").join('<span class="ping" cbiid="{{id}}">---</span>');
 						}
 						innerHTML = innerHTML.split("{{id}}").join(o[".name"]);
-						innerHTML = innerHTML.split("{{group}}").join(o["group"] || "");
+						innerHTML = innerHTML.split("{{group}}").join(escape_html(o["group"] || ""));
 						let node_remarks = get_remarks_name(o);
 						if (show_node_info == "1") {
-							if (_port) _port = _port.replace(/:/g, '-');
+							if (_port) _port = String(_port).replace(/:/g, '-');
 							if (o["address"] && _port) {
 								let _address = o["address"]
 								if (o["full_address"])
 									_address = o["full_address"]
-								node_remarks += "<br>" + _address + ":" + _port
+								node_remarks += "<br>" + escape_html(_address) + ":" + escape_html(_port)
 							}
 						}
 						innerHTML = innerHTML.split("{{remarks}}").join(node_remarks);
-						innerHTML = innerHTML.split("{{remarks_val}}").join(o["remarks"]);
-						innerHTML = innerHTML.split("{{address_val}}").join(o["address"] || "");
-						innerHTML = innerHTML.split("{{port_val}}").join(o["port"] || "");
-						innerHTML = innerHTML.split("{{protocol}}").join(o["protocol"] || "");
+						innerHTML = innerHTML.split("{{remarks_val}}").join(escape_html(o["remarks"] || ""));
+						innerHTML = innerHTML.split("{{address_val}}").join(escape_html(o["address"] || ""));
+						innerHTML = innerHTML.split("{{port_val}}").join(escape_html(o["port"] || ""));
+						innerHTML = innerHTML.split("{{protocol}}").join(escape_html(o["protocol"] || ""));
 
 						node_tr_html += innerHTML
 					}
@@ -1672,14 +1742,41 @@ table td, .table .td {
 				return tab_ul_html + tab_content_html;
 			}
 
-			document.getElementById("node_list").innerHTML = addTabDOM(tab_ul_li_html, tab_content_html);
+			let normalCount = 0;
+			for (let i = 0; i < node_list.length; i++) {
+				const np = node_list[i].protocol || "";
+				if (!np.startsWith("_") && node_list[i].address) normalCount++;
+			}
+			let emptyGuideHtml = "";
+			if (normalCount === 0) {
+				emptyGuideHtml = '<div style="margin:0 0 10px;padding:10px 14px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.07);font-size:13px;line-height:1.6;">' +
+					'<b><%:No proxy nodes imported yet%></b>：<%:Click "Add the node via the link" above to paste a subscription URL, share links, or Clash YAML, or go to%> ' +
+					'<a href="<%=api.url("node_subscribe")%>" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.' +
+					'</div>';
+			}
+
+			document.getElementById("node_list").innerHTML = emptyGuideHtml + addTabDOM(tab_ul_li_html, tab_content_html);
 
 			for (let group in group_nodes) {
 				cbi_t_add("<%=appname%>.nodes", group)
 			}
 
-			if (default_group) {
-				cbi_t_switch("<%=appname%>.nodes", default_group)
+			let target_group = default_group;
+			try {
+				const sp = new URLSearchParams(window.location.search);
+				const reqGroup = sp.get("group") || sp.get("tab.<%=appname%>.nodes");
+				if (reqGroup) {
+					for (let g in group_nodes) {
+						if (g === reqGroup || g.toLowerCase() === reqGroup.toLowerCase()) {
+							target_group = g;
+							break;
+						}
+					}
+				}
+			} catch (e) {}
+
+			if (target_group) {
+				cbi_t_switch("<%=appname%>.nodes", target_group)
 			}
 
 			origin_group_node_order = {};
@@ -1692,12 +1789,15 @@ table td, .table .td {
 			//clear expire data
 			if (localStorage && localStorage.length > 0) {
 				const now = Date.now();
-				for (let i = 0; i < localStorage.length; i++) {
+				for (let i = localStorage.length - 1; i >= 0; i--) {
 					let key = localStorage.key(i);
-					if (key && (key.startsWith("icmp") || key.startsWith("tcping"))) {
-						let value_str = localStorage.getItem(key);
-						const value = JSON.parse(value_str);
-						if (!(value && value.savetime && (now - value.timestamp) < value.savetime)) {
+					if (key && (key.startsWith("icmp:") || key.startsWith("tcping:"))) {
+						try {
+							const value = JSON.parse(localStorage.getItem(key));
+							if (!(value && value.savetime && (now - value.timestamp) < value.savetime)) {
+								localStorage.removeItem(key);
+							}
+						} catch (e) {
 							localStorage.removeItem(key);
 						}
 					}
@@ -1748,16 +1848,30 @@ table td, .table .td {
 		}
 
 		function dom_event() {
+			waitForElement('select[name*="<%=appname%>"][name*="auto_detection_time"]', function(el) {
+				if (el._pw_bound) return;
+				el._pw_bound = true;
+				el.addEventListener("change", () => {
+					el.blur();
+					auto_detection_time = el.value;
+					onChange("auto_detection_time", auto_detection_time, true);
+				});
+			});
+
 			waitForElement('input[type="checkbox"][name*="<%=appname%>"][name*="show_node_info"]', function(el) {
+				if (el._pw_bound) return;
+				el._pw_bound = true;
 				el.addEventListener("change", () => {
 					el.blur();
 					show_node_info = el.checked ? "1" : "0";
-					onChange("auto_detection_time", auto_detection_time, true);
+					onChange("show_node_info", show_node_info, true);
 				});
 			});
 
 			<% if api.is_js_luci() then -%>
 				waitForElement('div[id*="cbid.<%=appname%>"][id*="url_test_url"]', function(el) {
+					if (el._pw_bound) return;
+					el._pw_bound = true;
 					el.addEventListener("cbi-dropdown-change", () => {
 						if (el.value && (!el.new_val || el.new_val != el.value)) {
 							onChange("url_test_url", el.value, false);
@@ -1767,6 +1881,8 @@ table td, .table .td {
 				});
 			<% else -%>
 				waitForElement('select[id*="<%=appname%>"][id*="url_test_url"]', function(el) {
+					if (el._pw_bound) return;
+					el._pw_bound = true;
 					el.addEventListener("change", () => {
 						if (el.value && (!el.new_val || el.new_val != el.value)) {
 							onChange("url_test_url", el.value, false);
@@ -1776,6 +1892,8 @@ table td, .table .td {
 				});
 
 				waitForElement('input[id*="<%=appname%>"][id*="url_test_url"]', function(el) {
+					if (el._pw_bound) return;
+					el._pw_bound = true;
 					el.addEventListener("change", () => {
 						if (el.value && (!el.new_val || el.new_val != el.value)) {
 							onChange("url_test_url", el.value, false);
@@ -1816,8 +1934,8 @@ table td, .table .td {
 	<div id="add_link_modal_container">
 		<h3><%:Add the node via the link%></h3>
 		<div class="value-custom">
-			<textarea id="nodes_link" rows="10"></textarea>
-			<p id="nodes_link_text"><%:Enter share links, one per line. Subscription links are not supported!%></p>
+			<textarea id="nodes_link" rows="10" placeholder="https://example.com/api/v1/client/subscribe?token=...&#10;vless://uuid@server:443?...#HK-01&#10;hy2://password@server:443?...#SG-01"></textarea>
+			<p id="nodes_link_text"><%:Supports share links (one per line), Base64 text, Clash YAML, or https:// subscription URLs.%></p>
 		</div>
 		<div class="value-custom">
 			<div class="value-field-custom">
@@ -1861,6 +1979,12 @@ table td, .table .td {
 			</button>
 		</div>
 		<div class="pw-set-node-sections">
+			<div id="set_node_enable_wrap" class="pw-set-node-section" style="<%=global_enabled and 'display:none;' or ''%>">
+				<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;">
+					<input id="set_node_enable_global" class="cbi-input-checkbox" type="checkbox" checked />
+					<span><%:Also enable main switch & start PassWall immediately%></span>
+				</label>
+			</div>
 			<div class="pw-set-node-section">
 				<div class="cbi-section-descr" style="text-align: left;"><a><%:Set as the main proxy node:%></a></div>
 				<div class="pw-set-node-buttons">
@@ -1872,7 +1996,7 @@ table td, .table .td {
 				<div class="cbi-section-descr" style="text-align: left;"><a><%:Set as the routing rule node:%></a></div>
 				<div class="pw-set-node-buttons">
 				<% for i, v in ipairs(shunt_rule_list) do %>
-					<input class="btn cbi-button cbi-button-edit" type="button" onclick="set_node_div.set('<%=v.target_section or node%>', '<%=v[".name"]%>')" value="<%=v.remarks%>" />
+					<input class="btn cbi-button cbi-button-edit" type="button" onclick="set_node_div.set('<%=pcdata(v.target_section or node)%>', '<%=pcdata(v[".name"])%>')" value="<%=pcdata(v.remarks or "")%>" />
 				<% end %>
 				</div>
 			</div>

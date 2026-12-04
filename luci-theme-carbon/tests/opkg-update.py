@@ -22,6 +22,21 @@ def docker(*args, input=None):
     return r.stdout.decode()
 
 
+def install_opkg_tools(container, image):
+    docker('exec', container, 'mkdir', '-p', '/var/lock')
+    # An unrelated feed can fail to refresh while all required packages are available.
+    # Stream opkg output so a failed download remains visible after container cleanup.
+    command = ['docker', 'exec', container, 'sh', '-c', 'opkg update; opkg install curl ca-bundle flock']
+    result = subprocess.run(command, timeout=180)
+    if result.returncode and image == IMAGES['23.05']:
+        print('Retrying OpenWrt 23.05 dependencies from archive.openwrt.org', flush=True)
+        docker('exec', container, 'sed', '-i',
+               's|https://downloads.openwrt.org/releases/|https://archive.openwrt.org/releases/|g',
+               '/etc/opkg/distfeeds.conf')
+        result = subprocess.run(command, timeout=180)
+    result.check_returncode()
+
+
 def archive(files):
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode='w:gz') as tar:
@@ -76,7 +91,7 @@ class OpkgUpgrade(unittest.TestCase):
         try:
             has_setsid = shell('if command -v setsid >/dev/null 2>&1; then echo yes; else echo no; fi').strip()
             self.assertEqual(has_setsid, 'yes' if expect_setsid else 'no')
-            shell('mkdir -p /var/lock; opkg update >/tmp/feeds.log 2>&1; opkg install curl ca-bundle flock >/tmp/tools.log 2>&1')
+            install_opkg_tools(c, image)
             shell('sh /source/tests/opkg-lock.sh')
             shell(f'opkg install /source/.cache/opkg-update/legacy-{legacy_version}.ipk; cp -r /source/root/usr/. /usr/; chmod 755 /usr/libexec/rpcd/luci.carbon_update')
             put('/tmp/release.json', json.dumps(dict(tag_name='v' + self.fullversion.split('-r')[0], draft=False, prerelease=False, body='IPK test',
@@ -149,7 +164,7 @@ esac
                 time.sleep(.1)
             self.fail('Worker did not finish')
         try:
-            shell('mkdir -p /var/lock; opkg update >/tmp/feeds.log 2>&1; opkg install curl ca-bundle flock >/tmp/tools.log 2>&1')
+            install_opkg_tools(c, IMAGES['23.05'])
             shell(f'opkg install /source/.cache/opkg-update/same-{same_sdk_ver}.ipk; cp -r /source/root/usr/. /usr/; chmod 755 /usr/libexec/rpcd/luci.carbon_update')
             put('/tmp/release.json', json.dumps(dict(tag_name='v' + self.fullversion.split('-r')[0], draft=False, prerelease=False, body='IPK test',
                 assets=[dict(name=self.name, size=len(self.content), digest='sha256:' + hashlib.sha256(self.content).hexdigest())])))

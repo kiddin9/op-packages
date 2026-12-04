@@ -52,6 +52,7 @@ update_lock:seek(0)
 api.uci:revert(c_config)
 math.randomseed(os.time() + math.floor(os.clock() * 1000))
 local restart_required = false
+local quick_start = arg[4] == "quickstart"
 -- [[ 逻辑锁 End ]] --
 
 local has_ss_rust = api.is_finded("sslocal")
@@ -185,6 +186,39 @@ do
 		}
 	end
 
+	do
+		local fo_nodes = uci_get("@global[0]", "failover_backup_nodes")
+		if type(fo_nodes) == "table" and #fo_nodes > 0 then
+			local flag = "故障转移备用节点列表"
+			local currentNodes, newNodes = {}, {}
+			for k, fn_id in ipairs(fo_nodes) do
+				local sec = fn_id and uci_get(fn_id) or {}
+				if sec[".type"] == "nodes" then
+					currentNodes[#currentNodes + 1] = {
+						log = false,
+						remarks = flag .. "[" .. k .. "]",
+						currentNode = sec,
+						set = function(o, server)
+							if server and server ~= "nil" then
+								table.insert(o.newNodes, server)
+							end
+						end
+					}
+				end
+			end
+			CONFIG[#CONFIG + 1] = {
+				remarks = flag,
+				currentNodes = currentNodes,
+				newNodes = newNodes,
+				set = function(o, newNodes)
+					if o then
+						uci_set("@global[0]", "failover_backup_nodes", newNodes or o.newNodes or {})
+					end
+				end
+			}
+		end
+	end
+
 	if true then
 		local i = 0
 		local option = "node"
@@ -310,25 +344,6 @@ do
 	uci_foreach("simple_shunt_rule", function(r)
 		local rid = r[".name"]
 		local r_label = r.remarks or rid
-		for _, opt in ipairs({ { "node", "主节点" }, { "proxy_tag", "前置代理" } }) do
-			local nid = r[opt[1]]
-			if nid and not nid:find("^_") then
-				local sec = uci_get(nid) or {}
-				if sec[".type"] == "nodes" then
-					CONFIG[#CONFIG + 1] = {
-						log = false,
-						currentNode = sec,
-						remarks = "简洁分流[" .. r_label .. "]" .. opt[2],
-						set = function(o, server)
-							if server and server ~= "" then
-								uci_set(rid, opt[1], server)
-								o.newNodeId = server
-							end
-						end
-					}
-				end
-			end
-		end
 		if r.fallback_nodes then
 			local cur_nodes, new_nodes = {}, {}
 			for _, fn in pairs(r.fallback_nodes) do
@@ -357,6 +372,39 @@ do
 					end
 				end
 			}
+		end
+		for _, opt in ipairs({ { "node", "主节点" }, { "proxy_tag", "前置代理" } }) do
+			local nid = r[opt[1]]
+			if nid and not nid:find("^_") then
+				local sec = uci_get(nid) or {}
+				if sec[".type"] == "nodes" then
+					CONFIG[#CONFIG + 1] = {
+						log = false,
+						currentNode = sec,
+						remarks = "简洁分流[" .. r_label .. "]" .. opt[2],
+						set = function(o, server)
+							if server and server ~= "" then
+								uci_set(rid, opt[1], server)
+								o.newNodeId = server
+							end
+						end,
+						delete = function(o)
+							if opt[1] == "proxy_tag" then
+								uci_del(rid, "proxy_tag")
+							else
+								local fbs = uci:get_list(c_config, rid, "fallback_nodes") or {}
+								if #fbs > 0 then
+									local promoted = table.remove(fbs, 1)
+									uci_set(rid, "node", promoted)
+									uci_set(rid, "fallback_nodes", fbs)
+								else
+									uci_set(rid, "node", "_default")
+								end
+							end
+						end
+					}
+				end
+			end
 		end
 	end)
 
@@ -427,6 +475,22 @@ do
 								if not server then server = "" end
 								uci_set(node_id, e[".name"], server)
 								o.newNodeId = server
+							end,
+							delete = function(o)
+								if e[".name"] == "default_node" then
+									local dfbs = uci:get_list(c_config, node_id, "default_fallback_nodes") or {}
+									if #dfbs > 0 then
+										local promoted = table.remove(dfbs, 1)
+										uci_set(node_id, "default_node", promoted)
+										uci_set(node_id, "default_fallback_nodes", dfbs)
+									elseif node.shunt_mode == "simple" then
+										uci_del(node_id, "default_node")
+									else
+										uci_set(node_id, "default_node", "_direct")
+									end
+								else
+									uci_del(node_id, e[".name"])
+								end
 							end
 						}
 					end
@@ -1980,7 +2044,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 end
 
 local function curl(url, file, ua, mode)
-	if not url or url == "" then return 22, 404 end
+	if not url or url == "" then return 22, 404, "" end
+	local http_code, header_str = 0, ""
 	local curl_args = {
 		"-fskL",
 		"--retry 3",
@@ -2335,8 +2400,12 @@ local function update_node(manual)
 	end
 	if next(CONFIG) then
 		local nodes = {}
+		nodes_table = {}
 		uci_foreach("nodes", function(node)
 			nodes[#nodes + 1] = node
+			if not (node.protocol and node.protocol:find("^_")) then
+				nodes_table[#nodes_table + 1] = node
+			end
 		end)
 
 		for _, config in pairs(CONFIG) do
@@ -2351,6 +2420,33 @@ local function update_node(manual)
 			else
 				select_node(nodes, config)
 			end
+		end
+	end
+
+	local cur_global_node = uci_get("@global[0]", "node")
+	if not quick_start and (not cur_global_node or cur_global_node == "") and #nodes_table > 0 then
+		local spl = uci_get("simpleshunt")
+		if spl and spl.protocol == "_shunt" and (has_singbox or has_xray) then
+			local spl_type = spl.type
+			if spl_type == "sing-box" and not has_singbox and has_xray then
+				spl_type = "Xray"
+				uci_set("simpleshunt", "type", "Xray")
+			elseif spl_type == "Xray" and not has_xray and has_singbox then
+				spl_type = "sing-box"
+				uci_set("simpleshunt", "type", "sing-box")
+			end
+			uci_set("@global[0]", "node", "simpleshunt")
+			local dns_shunt = uci_get("@global[0]", "dns_shunt")
+			local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
+			local new_dns_mode = (spl_type == "Xray") and "xray" or "sing-box"
+			if uci_get("@global[0]", dns_key) ~= new_dns_mode then
+				uci_set("@global[0]", dns_key, new_dns_mode)
+				uci_set("@global[0]", "v2ray_dns_mode", "tcp")
+			end
+			log("全局节点未设置，已自动选定【简洁分流】。")
+		else
+			uci_set("@global[0]", "node", nodes_table[1][".name"])
+			log("全局节点未设置，已自动选定节点：" .. (nodes_table[1].remarks or nodes_table[1][".name"]))
 		end
 	end
 
@@ -2387,6 +2483,12 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 		else
 			-- ssd 外的格式
 			if add_mode == "1" then
+				if not raw:find("://") then
+					local ok_b64, dec = pcall(base64Decode, raw)
+					if ok_b64 and dec and dec:find("://") then
+						raw = dec:gsub("\r\n", "\n")
+					end
+				end
 				nodes = split(raw, "\n")
 			else
 				nodes = split(base64Decode(raw):gsub("\r\n", "\n"), "\n")
@@ -2575,9 +2677,40 @@ local execute = function()
 		for _, result in ipairs(nodeResult) do
 			uci_set(result.sub_cfg[".name"], "md5", result.md5)
 		end
-		if nodes_changed or next(info_changed) then
+		local quick_start_ready = false
+		if quick_start then
+			local first_node = api.get_first_normal_node()
+			if first_node then
+				uci_set("@global[0]", "enabled", "1")
+				if uci_get("@global[0]", "node") ~= first_node[".name"] then
+					uci_set("@global[0]", "node", first_node[".name"])
+					uci_set("@global[0]", "flush_set", "1")
+				end
+				local dns_shunt = uci_get("@global[0]", "dns_shunt")
+				if dns_shunt == "smartdns" then
+					local cur_mode = uci_get("@global[0]", "smartdns_dns_mode")
+					if cur_mode == "sing-box" and not has_singbox then
+						uci_set("@global[0]", "smartdns_dns_mode", has_xray and "xray" or "socks")
+					elseif cur_mode == "xray" and not has_xray then
+						uci_set("@global[0]", "smartdns_dns_mode", has_singbox and "sing-box" or "socks")
+					end
+				else
+					local cur_mode = uci_get("@global[0]", "dns_mode")
+					if cur_mode == "sing-box" and not has_singbox then
+						uci_set("@global[0]", "dns_mode", has_xray and "xray" or "tcp")
+					elseif cur_mode == "xray" and not has_xray then
+						uci_set("@global[0]", "dns_mode", has_singbox and "sing-box" or "tcp")
+					end
+				end
+				log("一键导入：已自动开启主开关，代理节点已选中：" .. (first_node.remarks or first_node[".name"]))
+				quick_start_ready = true
+			else
+				log("一键导入：未获取到可用代理节点，请检查订阅地址或网络连接。")
+			end
+		end
+		if nodes_changed or next(info_changed) or quick_start_ready then
 			uci_save(true)
-			restart_required = nodes_changed
+			restart_required = nodes_changed or quick_start_ready
 			for _, value in ipairs(subscribe_list) do
 				if info_changed[value[".name"]] then
 					log(string.format('刷新订阅【%s】账户用量与到期时间信息。', (value.remark or "")))

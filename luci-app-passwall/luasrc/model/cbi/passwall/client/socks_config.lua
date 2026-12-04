@@ -55,7 +55,7 @@ o.default = "0"
 
 local n = 1
 m:foreach("socks", function(s)
-	if s[".name"] == section then
+	if s[".name"] == arg[1] then
 		return false
 	end
 	n = n + 1

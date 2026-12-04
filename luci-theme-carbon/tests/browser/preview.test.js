@@ -2116,8 +2116,9 @@ test('language listbox: keyboard, type-ahead and dismissal', async () => {
 	assert.equal(await page.evaluate(() => document.activeElement.classList.contains('cb-lb')), true, 'focus returns to the trigger');
 	assert.equal(new URL(page.url()).searchParams.get('lang'), 'en', 'nothing chosen yet');
 	await page.click('.cb-lang .cb-lb');
-	await page.mouse.click(700, 400);
-	assert.equal(await page.$('.cb-lb-list'), null, 'an outside click closes');
+	assert.equal(await page.getAttribute('.cb-lang .cb-lb', 'aria-expanded'), 'true');
+	await page.click('#cb-title');
+	assert.equal(await page.locator('.cb-lb-list').count(), 0, 'an outside click closes');
 	await page.focus('.cb-lang .cb-lb');
 	await page.keyboard.press('Enter');
 	await page.keyboard.press('ArrowDown');

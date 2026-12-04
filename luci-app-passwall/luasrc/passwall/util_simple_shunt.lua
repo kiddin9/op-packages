@@ -6,7 +6,7 @@ local api = require "luci.passwall.api"
 local datatypes = api.datatypes
 
 DEFAULT_RULESET_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
-DEFAULT_HEALTH_URL = "https://www.gstatic.com/generate_204"
+DEFAULT_HEALTH_URL = "https://www.google.com/generate_204"
 DEFAULT_HEALTH_INTERVAL = "3m"
 DEFAULT_FAILBACK_TOLERANCE = 30000
 DEFAULT_UPDATE_INTERVAL = "1d"
@@ -176,21 +176,21 @@ end
 DEFAULT_PRESETS = {
 	{
 		id = "spl_direct",
-		remarks = "Direct",
+		remarks = "国内直连",
 		enabled = "1",
 		rule_sets = { "geosite/private", "geosite/geolocation-cn", "geosite/cn", "geoip/private", "geoip/cn" },
 		node = "_direct",
 	},
 	{
 		id = "spl_ai",
-		remarks = "AI",
+		remarks = "AI 服务",
 		enabled = "1",
 		rule_sets = { "geosite/category-ai-!cn", "geosite/openai", "geosite/anthropic", "geosite/apple-intelligence" },
 		node = "_default",
 	},
 	{
 		id = "spl_media",
-		remarks = "Streaming",
+		remarks = "流媒体",
 		enabled = "1",
 		rule_sets = { "geosite/youtube", "geosite/netflix", "geosite/disney", "geosite/spotify", "geosite/tiktok", "geoip/netflix" },
 		node = "_default",
@@ -204,7 +204,7 @@ DEFAULT_PRESETS = {
 	},
 	{
 		id = "spl_proxy",
-		remarks = "Proxy",
+		remarks = "海外代理",
 		enabled = "1",
 		rule_sets = { "geosite/geolocation-!cn", "geosite/gfw", "geoip/google", "geoip/twitter" },
 		node = "_default",
@@ -215,21 +215,125 @@ function is_simple_shunt(node)
 	return node and node.protocol == "_shunt" and node.shunt_mode == "simple"
 end
 
-function get_first_proxy_node_id()
-	local fallback_special = nil
-	for _, e in ipairs(api.get_valid_nodes()) do
-		if e.node_type == "normal" then
-			return e[".name"]
-		elseif not fallback_special and e.protocol and (e.protocol == "_urltest" or e.protocol == "_balancing") then
-			fallback_special = e[".name"]
+local function is_usable_proxy_target(id, valid_map, avail_cache)
+	if not id or id == "" or id:find("^_") then
+		return false
+	end
+	local e = valid_map and valid_map[id]
+	if e then
+		if e.protocol == "_shunt" then
+			return false
+		end
+		if e.node_type == "normal" or e.protocol == "_urltest" or e.protocol == "_balancing" or e.protocol == "_iface" then
+			local t = e.type or ""
+			if avail_cache[t] == nil then
+				avail_cache[t] = api.is_node_type_available(t)
+			end
+			return avail_cache[t] == true
+		end
+		return false
+	end
+	local s = api.uci_get_c(id)
+	if s and s[".type"] == "socks" and s.enabled == "1" and s.node and s.node ~= "" then
+		return true
+	end
+	return false
+end
+
+function get_active_proxy_node_id(prefer_node_id, valid_list, valid_map, avail_cache)
+	local default_acl_on = api.get_cache_var("ENABLED_DEFAULT_ACL") == "1"
+	local global_enabled = api.uci_get_c("@global[0]", "enabled") == "1"
+	if not default_acl_on and not global_enabled then
+		return nil
+	end
+
+	if not valid_list then
+		valid_list = api.get_valid_nodes()
+	end
+	if not valid_map then
+		valid_map = {}
+		for _, e in ipairs(valid_list) do
+			valid_map[e[".name"]] = e
 		end
 	end
-	if fallback_special then
-		return fallback_special
+	avail_cache = avail_cache or {}
+
+	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or "") or ""
+	local cfg_node = (prefer_node_id and prefer_node_id ~= "") and prefer_node_id or (api.uci_get_c("@global[0]", "node") or "")
+
+	if is_usable_proxy_target(cfg_node, valid_map, avail_cache) then
+		if default_acl_on and run_node == "socks_failover" and api.get_cache_var("FAILOVER_MAIN_NODE") == cfg_node then
+			local fo_live = api.get_cache_var("socks_failover") or ""
+			if is_usable_proxy_target(fo_live, valid_map, avail_cache) then
+				return fo_live
+			end
+		end
+		return cfg_node
 	end
+
+	if cfg_node ~= "" then
+		local csec = api.uci_get_c(cfg_node)
+		if csec and csec.protocol == "_shunt" and csec.shunt_mode ~= "simple" then
+			if is_usable_proxy_target(csec.default_node, valid_map, avail_cache) then
+				return csec.default_node
+			end
+		end
+	end
+
+	if default_acl_on and run_node ~= "" then
+		if run_node == "socks_failover" then
+			local fo_live = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""
+			if is_usable_proxy_target(fo_live, valid_map, avail_cache) then
+				return fo_live
+			end
+		elseif is_usable_proxy_target(run_node, valid_map, avail_cache) then
+			return run_node
+		else
+			local rsec = api.uci_get_c(run_node)
+			if rsec and rsec.protocol == "_shunt" and rsec.shunt_mode ~= "simple" then
+				if is_usable_proxy_target(rsec.default_node, valid_map, avail_cache) then
+					return rsec.default_node
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+function get_first_proxy_node_id(prefer_node_id)
+	local valid_list = api.get_valid_nodes()
+	local valid_map = {}
+	for _, e in ipairs(valid_list) do
+		valid_map[e[".name"]] = e
+	end
+	local avail_cache = {}
+
+	local active_id = get_active_proxy_node_id(prefer_node_id, valid_list, valid_map, avail_cache)
+	if active_id then
+		return active_id
+	end
+
+	local first_norm = api.get_first_normal_node()
+	if first_norm then
+		return first_norm[".name"]
+	end
+
+	for _, e in ipairs(valid_list) do
+		if e.protocol and (e.protocol == "_urltest" or e.protocol == "_balancing") then
+			local t = e.type or ""
+			if avail_cache[t] == nil then
+				avail_cache[t] = api.is_node_type_available(t)
+			end
+			if avail_cache[t] then
+				return e[".name"]
+			end
+		end
+	end
+
 	local first_socks = nil
 	api.uci_foreach_c("socks", function(s)
-		if not first_socks and s.enabled == "1" and s.node then
+		if not first_socks and s.enabled == "1" and s.node and s.node ~= "" then
 			first_socks = s[".name"]
 		end
 	end)

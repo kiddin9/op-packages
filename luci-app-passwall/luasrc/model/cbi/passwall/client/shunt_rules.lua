@@ -233,8 +233,8 @@ ip_list.validate = function(self, value)
 --		elseif ipmask:find("ext:") and ipmask:find("ext:") == 1 and not ipmask:find("%s") then
 		elseif ipmask:find("rule-set:", 1, true) == 1 or ipmask:find("rs:") == 1 then
 			local w = ipmask:sub(ipmask:find(":") + 1, #ipmask)
-			if w:find("local:") == 1 or w:find("remote:") == 1 then
-				flag = 0
+			if not ((w:find("local:") == 1 and #w > 6) or (w:find("remote:") == 1 and #w > 7)) or ipmask:find("%s") then
+				return nil, ipmask .. " " .. translate("Not valid IP format, please re-enter!")
 			end
 		elseif ipmask:find("#") and ipmask:find("#") == 1 then
 		else

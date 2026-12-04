@@ -16,21 +16,21 @@ do
 	if [ "$CFG_UPDATE_INT" -ne 0 ]; then
 
 		restart_week_mode=$(config_n_get @global_delay[0] restart_week_mode)
-		restart_interval_mode=$(config_n_get @global_delay[0] restart_interval_mode)
-		restart_interval_mode=$(expr "$restart_interval_mode" \* 60)
-		if [ -n "$restart_week_mode" ]; then
-			[ "$restart_week_mode" = "8" ] && {
+		if [ "$restart_week_mode" = "8" ]; then
+			restart_interval_mode=$(config_n_get @global_delay[0] restart_interval_mode)
+			if [ -n "$restart_interval_mode" ] && [ "$restart_interval_mode" -gt 0 ] 2>/dev/null; then
+				restart_interval_mode=$(expr "$restart_interval_mode" \* 60)
 				[ "$(expr "$CFG_UPDATE_INT" % "$restart_interval_mode")" -eq 0 ] && { /etc/init.d/$CONFIG restart cron > /dev/null 2>&1 99>&- & }
-			}
+			fi
 		fi
 
 		rules_update_week_mode=$(config_n_get @global_rules[0] update_week_mode)
-		rules_update_interval_mode=$(config_n_get @global_rules[0] update_interval_mode)
-		rules_update_interval_mode=$(expr "$rules_update_interval_mode" \* 60)
-		if [ -n "$rules_update_week_mode" ]; then
-			[ "$rules_update_week_mode" = "8" ] && {
+		if [ "$rules_update_week_mode" = "8" ]; then
+			rules_update_interval_mode=$(config_n_get @global_rules[0] update_interval_mode)
+			if [ -n "$rules_update_interval_mode" ] && [ "$rules_update_interval_mode" -gt 0 ] 2>/dev/null; then
+				rules_update_interval_mode=$(expr "$rules_update_interval_mode" \* 60)
 				[ "$(expr "$CFG_UPDATE_INT" % "$rules_update_interval_mode")" -eq 0 ] && { lua "$APP_PATH/rule_update.lua" log all cron > /dev/null 2>&1 99>&- & }
-			}
+			fi
 		fi
 
 		TMP_SUB_PATH=$TMP_PATH/sub_tasks
@@ -49,9 +49,9 @@ do
 			for name in $(ls ${TMP_SUB_PATH}); do
 				sub_update_week_mode=${name%_*}
 				sub_update_interval_mode=${name#*_}
-				sub_update_interval_mode=$(expr "$sub_update_interval_mode" \* 60)
-				cfgids=$(tr '\n' ',' < "${TMP_SUB_PATH}/${name}" | sed 's/,$//')
-				[ "$sub_update_week_mode" = "8" ] && {
+				[ "$sub_update_week_mode" = "8" ] && [ -n "$sub_update_interval_mode" ] && [ "$sub_update_interval_mode" -gt 0 ] 2>/dev/null && {
+					sub_update_interval_mode=$(expr "$sub_update_interval_mode" \* 60)
+					cfgids=$(tr '\n' ',' < "${TMP_SUB_PATH}/${name}" | sed 's/,$//')
 					[ "$(expr "$CFG_UPDATE_INT" % "$sub_update_interval_mode")" -eq 0 ] && { lua "$APP_PATH/subscribe.lua" start "$cfgids" cron > /dev/null 2>&1 99>&- & }
 				}
 			done

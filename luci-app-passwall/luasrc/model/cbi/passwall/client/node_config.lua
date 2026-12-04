@@ -26,6 +26,13 @@ end)
 local s = m:section(NamedSection, arg[1], "nodes", translate("Node Config"))
 s.addremove = false
 s.dynamic = false
+if m:get(arg[1], "protocol") == "_shunt" and m:get(arg[1], "shunt_mode") == "simple" then
+	s.description = string.format(
+		'%s <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		translate("Tip: Manage Simple Shunt channels and default outbound more intuitively on the dedicated page:"),
+		api.url("simple_shunt") .. (arg[1] ~= "simpleshunt" and ("?node=" .. api.UrlEncode(arg[1])) or ""),
+		translate("Open Simple Shunt"))
+end
 
 o = s:option(DummyValue, "passwall", "　")
 o.rawhtml  = true

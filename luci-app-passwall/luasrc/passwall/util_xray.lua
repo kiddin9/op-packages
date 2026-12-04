@@ -747,7 +747,7 @@ function gen_config_server(node)
 				outbound_node_t = {
 					type = node.type,
 					protocol = node.outbound_node:gsub("_", ""),
-					transport = "tcp",
+					transport = "raw",
 					address = node.outbound_node_address,
 					port = node.outbound_node_port,
 					username = (node.outbound_node_username and node.outbound_node_username ~= "") and node.outbound_node_username or nil,
@@ -1071,6 +1071,11 @@ function gen_config(var)
 				node.address = server_host
 				node.port = server_port
 			end
+			if run_in_global and node.protocol == "_shunt" and api.get_cache_var("FAILOVER_SHUNT_NODE") == node_id then
+				node.default_node = "socks_failover"
+				node.default_fallback_nodes = nil
+				node.default_proxy_tag = nil
+			end
 		end
 		if local_socks_port then
 			local inbound = {
@@ -1136,7 +1141,7 @@ function gen_config(var)
 					protocol = "socks",
 					address = "127.0.0.1",
 					port = section.port,
-					transport = "tcp",
+					transport = "raw",
 					stream_security = "none"
 				}
 			end
@@ -1497,7 +1502,7 @@ function gen_config(var)
 			end
 			if spl_res.default_outbound_tag then
 				local def_rule = {
-					_flag = "default",
+					ruleTag = "default",
 					outboundTag = spl_res.default_outbound_tag,
 				}
 				if (node.domainStrategy or "IPOnDemand") == "IPIfNonMatch" then
@@ -1724,7 +1729,7 @@ function gen_config(var)
 
 			if default_outboundTag then
 				local rule = {
-					_flag = "default",
+					ruleTag = "default",
 					outboundTag = default_outboundTag
 				}
 				if node.domainStrategy == "IPIfNonMatch" then
@@ -1882,7 +1887,7 @@ function gen_config(var)
 			if api.is_ipv6(remote_dns_tcp_server) then
 				remote_dns_tcp_server = api.get_ipv6_full(remote_dns_tcp_server)
 			end
-			_remote_dns.address = "tcp://" .. remote_dns_tcp_server .. ":" .. tonumber(remote_dns_tcp_port) or 53
+			_remote_dns.address = "tcp://" .. remote_dns_tcp_server .. ":" .. (tonumber(remote_dns_tcp_port) or 53)
 			_remote_dns.port = tonumber(remote_dns_tcp_port) or 53
 
 		elseif remote_dns_doh then
@@ -1942,19 +1947,15 @@ function gen_config(var)
 				tag = dns_outbound_tag,
 				protocol = "socks",
 				streamSettings = {
-					network = "tcp",
+					method = "raw",
 					security = "none",
 					sockopt = {
 						mark = 255
 					}
 				},
 				settings = {
-					servers = {
-						{
-							address = dns_socks_address,
-							port = tonumber(dns_socks_port)
-						}
-					}
+					address = dns_socks_address,
+					port = tonumber(dns_socks_port)
 				}
 			})
 		else
@@ -2319,18 +2320,10 @@ function gen_proto_config(var)
 				security = "none"
 			},
 			settings = {
-				servers = {
-					{
-						address = server_address,
-						port = tonumber(server_port),
-						users = (server_username and server_password) and {
-							{
-								user = server_username,
-								pass = server_password
-							}
-						} or nil
-					}
-				}
+				address = server_address,
+				port = tonumber(server_port),
+				user = (server_username and server_password and server_username ~= "" and server_password ~= "") and server_username or nil,
+				pass = (server_username and server_password and server_username ~= "" and server_password ~= "") and server_password or nil
 			}
 		}
 		if outbound then table.insert(outbounds, outbound) end

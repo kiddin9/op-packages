@@ -175,7 +175,7 @@ local dropdown_data = {
 	});
 	lv_registerAdaptive(cbid);
 	setTimeout(() => {
-		labelSpan.textContent = lv_ellipsisByWidth(cbid, '<%=pcdata(current_label ~= "" and current_label or ("( "..translate("Not Set").." )"))%>');
+		labelSpan.textContent = lv_ellipsisByWidth(cbid, <%=(json.stringify(current_label ~= "" and current_label or ("( " .. translate("Not Set") .. " )"))):gsub("</", "<\\/")%>);
 	}, 100);
 })();
 //]]>

@@ -9,7 +9,9 @@ m = Map()
 
 local from = http.formvalue("from") or ""
 local src = http.formvalue("src") or ""
-if from == "global" then
+if from == "simple_shunt" then
+	m.redirect = api.url("simple_shunt") .. ((src ~= "" and src ~= "simpleshunt") and ("?node=" .. api.UrlEncode(src)) or "")
+elseif from == "global" then
 	m.redirect = api.url("settings")
 elseif from == "acl" and src ~= "" then
 	m.redirect = api.url("acl_config", src)

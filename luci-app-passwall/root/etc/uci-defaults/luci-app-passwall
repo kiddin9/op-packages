@@ -7,6 +7,14 @@
 }
 EEOF
 }
+[ ! -f "/usr/share/ucitrack/luci-app-passwall.json" ] && {
+    cat > /usr/share/ucitrack/luci-app-passwall.json << EEOF
+{
+    "config": "passwall",
+    "init": "passwall"
+}
+EEOF
+}
 
 if [ -e "/etc/config/ucitrack" ]; then
 	uci -q batch <<-EOF
@@ -130,7 +138,7 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 		uci -q batch <<-EOF
 			set passwall.spl_direct='simple_shunt_rule'
 			set passwall.spl_direct.enabled='1'
-			set passwall.spl_direct.remarks='Direct'
+			set passwall.spl_direct.remarks='国内直连'
 			add_list passwall.spl_direct.rule_sets='geosite/private'
 			add_list passwall.spl_direct.rule_sets='geosite/geolocation-cn'
 			add_list passwall.spl_direct.rule_sets='geosite/cn'
@@ -140,7 +148,7 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 
 			set passwall.spl_ai='simple_shunt_rule'
 			set passwall.spl_ai.enabled='1'
-			set passwall.spl_ai.remarks='AI'
+			set passwall.spl_ai.remarks='AI 服务'
 			add_list passwall.spl_ai.rule_sets='geosite/category-ai-!cn'
 			add_list passwall.spl_ai.rule_sets='geosite/openai'
 			add_list passwall.spl_ai.rule_sets='geosite/anthropic'
@@ -149,7 +157,7 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 
 			set passwall.spl_media='simple_shunt_rule'
 			set passwall.spl_media.enabled='1'
-			set passwall.spl_media.remarks='Streaming'
+			set passwall.spl_media.remarks='流媒体'
 			add_list passwall.spl_media.rule_sets='geosite/youtube'
 			add_list passwall.spl_media.rule_sets='geosite/netflix'
 			add_list passwall.spl_media.rule_sets='geosite/disney'
@@ -167,7 +175,7 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 
 			set passwall.spl_proxy='simple_shunt_rule'
 			set passwall.spl_proxy.enabled='1'
-			set passwall.spl_proxy.remarks='Proxy'
+			set passwall.spl_proxy.remarks='海外代理'
 			add_list passwall.spl_proxy.rule_sets='geosite/geolocation-!cn'
 			add_list passwall.spl_proxy.rule_sets='geosite/gfw'
 			add_list passwall.spl_proxy.rule_sets='geoip/google'
@@ -177,6 +185,19 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 	fi
 elif [ "$(uci -q get passwall.simpleshunt.type)" = "sing-box" ] && [ ! -x "$(command -v sing-box)" ] && [ -x "$(command -v xray)" ]; then
 	uci -q set passwall.simpleshunt.type='Xray'
+fi
+
+if [ "$(uci -q get passwall.@global[0].node)" = "simpleshunt" ]; then
+	if [ "$(uci -q get passwall.simpleshunt.type)" = "Xray" ] && [ -x "$(command -v xray)" ]; then
+		uci -q set passwall.@global[0].dns_mode='xray'
+		uci -q set passwall.@global[0].v2ray_dns_mode='tcp'
+	elif [ -x "$(command -v sing-box)" ]; then
+		uci -q set passwall.@global[0].dns_mode='sing-box'
+		uci -q set passwall.@global[0].v2ray_dns_mode='tcp'
+	else
+		uci -q delete passwall.@global[0].node
+		uci -q set passwall.@global[0].dns_mode='tcp'
+	fi
 fi
 
 uci -q commit passwall

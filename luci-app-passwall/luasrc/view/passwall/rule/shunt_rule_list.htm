@@ -331,7 +331,7 @@ table td, .table .td {
 <script type="text/javascript">
 	function loadNodeList() {
 		XHR.get('<%=api.url("get_shunt_rules")%>', null, function(x, result) {
-			var shunt_rule_list = result
+			var shunt_rule_list = Array.isArray(result) ? result : []
 
 			var group_shunt_rules = {}
 			if (shunt_rule_list.length > 0) {
@@ -370,8 +370,8 @@ table td, .table .td {
 						newDom.classList.add("cbi-rowstyle-" + (i % 2 + 1));
 						var innerHTML = newDom.innerHTML;
 						innerHTML = innerHTML.split("{{id}}").join(o[".name"]);
-						innerHTML = innerHTML.split("{{group}}").join(o["group"] || "");
-						innerHTML = innerHTML.split("{{remarks}}").join(o["remarks"] || "");
+						innerHTML = innerHTML.split("{{group}}").join(escape_html(o["group"] || ""));
+						innerHTML = innerHTML.split("{{remarks}}").join(escape_html(o["remarks"] || ""));
 
 						shunt_rule_tr_html += innerHTML
 					}

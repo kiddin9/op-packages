@@ -95,13 +95,27 @@ function resize() {
     });
 }
 
+function esc_status_html(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+        return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+    });
+}
+
 function write_status(data) {
-        document.querySelector(".flag img").src = _ASSETS + "flags/" + data.flag + ".svg";
-        document.querySelector(".status-info").innerHTML = data.ip + "<br>" + data.country + "&nbsp;" + data.isp;
-    document.querySelector(".i1").src = data.baidu ? _ASSETS + "img/site_icon_01.png" : _ASSETS + "img/site_icon1_01.png";
-    document.querySelector(".i2").src = data.taobao ? _ASSETS + "img/site_icon_02.png" : _ASSETS + "img/site_icon1_02.png";
-    document.querySelector(".i3").src = data.google ? _ASSETS + "img/site_icon_03.png" : _ASSETS + "img/site_icon1_03.png";
-    document.querySelector(".i4").src = data.youtube ? _ASSETS + "img/site_icon_04.png" : _ASSETS + "img/site_icon1_04.png";
+    if (!data) return;
+    const flag = /^[a-z0-9_-]+$/i.test(data.flag || "") ? data.flag : "un";
+    const flagImg = document.querySelector(".flag img");
+    const statusInfo = document.querySelector(".status-info");
+    if (flagImg) flagImg.src = _ASSETS + "flags/" + flag + ".svg";
+    if (statusInfo) statusInfo.innerHTML = esc_status_html(data.ip) + "<br>" + esc_status_html(data.country) + "&nbsp;" + esc_status_html(data.isp);
+    const i1 = document.querySelector(".i1");
+    const i2 = document.querySelector(".i2");
+    const i3 = document.querySelector(".i3");
+    const i4 = document.querySelector(".i4");
+    if (i1) i1.src = data.baidu ? _ASSETS + "img/site_icon_01.png" : _ASSETS + "img/site_icon1_01.png";
+    if (i2) i2.src = data.taobao ? _ASSETS + "img/site_icon_02.png" : _ASSETS + "img/site_icon1_02.png";
+    if (i3) i3.src = data.google ? _ASSETS + "img/site_icon_03.png" : _ASSETS + "img/site_icon1_03.png";
+    if (i4) i4.src = data.youtube ? _ASSETS + "img/site_icon_04.png" : _ASSETS + "img/site_icon1_04.png";
     setTimeout(function() {
         let event = new Event('iploaded');
         document.body.dispatchEvent(event);
@@ -109,19 +123,15 @@ function write_status(data) {
 }
 
 XHR.poll(5, CHECK_IP_URL, null,
-        function (x, data) {
+    function (x, data) {
+        if (x && x.status == 200 && data) {
             write_status(data);
         }
-    );
+    }
+);
 
 document.addEventListener('DOMContentLoaded', function() {
-    setTimeout("resize()",200)
-    fetch(CHECK_IP_URL)
-        .then(response => response.json())
-        .then(data => {
-            write_status(data);
-        })
-        .catch(error => console.error('Error:', error));
+    setTimeout(resize, 200);
 });
 
 window.addEventListener('resize', resize);

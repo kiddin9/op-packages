@@ -106,6 +106,7 @@ local sid = "@global[0]"
 					id: id
 				},
 				function(x, result) {
+					if (!result || !_status[i]) return;
 					const socks = _status[i].querySelector('._socks');
 					const http = _status[i].querySelector('._http');
 					if (socks) {
@@ -175,7 +176,7 @@ local sid = "@global[0]"
 		if (socks) {
 			const socks_enabled_dom = document.getElementById("cbi-<%=appname%>-" + global_id + "-socks_enabled");
 			const descr = socks.getElementsByClassName("cbi-section-descr")[0];
-			descr.replaceWith(socks_enabled_dom);
+			if (descr && socks_enabled_dom) descr.replaceWith(socks_enabled_dom);
 			const rows = socks.getElementsByClassName("cbi-section-table-row");
 			for (let i = 0; i < rows.length; i++) {
 				try {

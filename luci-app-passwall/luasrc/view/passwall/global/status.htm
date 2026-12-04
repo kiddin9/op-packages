@@ -59,6 +59,108 @@ https://github.com/pure-css/pure/blob/master/LICENSE.md
 	.check {
 		cursor: pointer;
 	}
+	.pw-ctrl-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px 14px;
+		margin: -2rem 0.5rem 0.65rem;
+		padding: 10px 14px;
+		border-radius: 8px;
+		border: 1px solid rgba(128, 128, 128, 0.2);
+		background: rgba(128, 128, 128, 0.05);
+	}
+	.pw-ctrl-summary {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 12px;
+		font-size: 13px;
+		line-height: 1.5;
+	}
+	.pw-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 2px 10px;
+		border-radius: 999px;
+		font-size: 12px;
+		font-weight: 600;
+	}
+	.pw-pill.is-on {
+		background: rgba(45, 206, 137, 0.16);
+		color: #16a34a;
+	}
+	.pw-pill.is-off {
+		background: rgba(251, 99, 64, 0.15);
+		color: #dc2626;
+	}
+	.pw-pill-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: currentColor;
+	}
+	.pw-ctrl-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+	.pw-quickstart {
+		margin: 0.4rem 0.5rem 0.75rem;
+		padding: 14px 16px;
+		border-radius: 10px;
+		border: 1px solid rgba(59, 130, 246, 0.35);
+		background: rgba(59, 130, 246, 0.06);
+	}
+	.pw-quickstart-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		margin-bottom: 8px;
+	}
+	.pw-quickstart-title {
+		font-size: 14px;
+		font-weight: 700;
+	}
+	.pw-quickstart-desc {
+		font-size: 12.5px;
+		opacity: 0.85;
+		margin-bottom: 10px;
+		line-height: 1.5;
+	}
+	.pw-quickstart textarea {
+		width: 100%;
+		box-sizing: border-box;
+		min-height: 76px;
+		font-family: monospace;
+		font-size: 12.5px;
+		padding: 8px 10px;
+		border-radius: 6px;
+		border: 1px solid rgba(128, 128, 128, 0.35);
+		margin-bottom: 10px;
+	}
+	.pw-quickstart-foot {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+	}
+	.pw-quickstart-opts {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 14px;
+		font-size: 12.5px;
+	}
+	.pw-quickstart-opts input[type="text"] {
+		width: 9.5em !important;
+		min-width: 7em !important;
+	}
 
 	@media screen and (max-width: 720px) {
 		.block {
@@ -86,10 +188,56 @@ https://github.com/pure-css/pure/blob/master/LICENSE.md
 
 </style>
 
+<%-
+local init_normal_count = 0
+map:foreach("nodes", function(n)
+	if not (n.protocol and n.protocol:find("^_")) and n.address and n.address ~= "" then
+		init_normal_count = init_normal_count + 1
+	end
+end)
+local init_enabled = map:get("@global[0]", "enabled") == "1"
+-%>
 <fieldset id="_passwall_status_fieldset" class="cbi-section">
 	<legend>
 		<%:Running Status%>
 	</legend>
+	<div class="pw-ctrl-bar">
+		<div class="pw-ctrl-summary">
+			<span id="pw_svc_pill" class="pw-pill <%=init_enabled and 'is-on' or 'is-off'%>">
+				<span class="pw-pill-dot"></span>
+				<span id="pw_svc_state_txt"><%=init_enabled and translate("RUNNING") or translate("NOT RUNNING")%></span>
+			</span>
+			<span><b><%:Active Outbound%>:</b> <span id="pw_active_route_txt"><%:Collecting data...%></span></span>
+			<span style="opacity:0.8;"><%:Available Nodes%>: <b id="pw_normal_node_cnt"><%=init_normal_count%></b></span>
+		</div>
+		<div class="pw-ctrl-actions">
+			<input id="pw_quick_toggle_btn" class="btn cbi-button <%=init_enabled and 'cbi-button-remove' or 'cbi-button-apply'%>" type="button" onclick="pwQuickToggle()" value="<%=init_enabled and translate('Pause Service') or translate('Start Now')%>" />
+			<input id="pw_quick_restart_btn" class="btn cbi-button cbi-button-reload" type="button" style="<%=init_enabled and '' or 'display:none;'%>" onclick="pwQuickRestart(this)" value="<%:Restart Service%>" />
+			<input class="btn cbi-button cbi-button-edit" type="button" onclick="pwCheckAllSites()" value="<%:Test All Connectivity%>" />
+			<input class="btn cbi-button cbi-button-add" type="button" onclick="pwToggleQuickSetup()" value="<%:Quick Import%>" />
+		</div>
+	</div>
+	<div id="_pw_quickstart_box" class="pw-quickstart" style="<%=init_normal_count == 0 and '' or 'display:none;'%>">
+		<div class="pw-quickstart-head">
+			<span class="pw-quickstart-title">⚡ <%:Quick Start & One-Click Import%></span>
+			<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById('_pw_quickstart_box').style.display='none'"><%:Hide%></a>
+		</div>
+		<div class="pw-quickstart-desc">
+			<%:Paste an airport subscription URL (https://...), node share links (vless://, hy2://, vmess://, ss://, trojan://, etc., one per line), or Clash YAML below. PassWall will automatically recognize the format, select the first available proxy node, and start PassWall in one click.%>
+		</div>
+		<textarea id="pw_qs_input" placeholder="https://example.com/api/v1/client/subscribe?token=...&#10;vless://uuid@server:443?security=reality...#HK-01&#10;hy2://password@server:443?...#SG-01"></textarea>
+		<div class="pw-quickstart-foot">
+			<div class="pw-quickstart-opts">
+				<label style="display:inline-flex;align-items:center;gap:5px;">
+					<span><%:Remark / Group%>:</span>
+					<input id="pw_qs_group" class="cbi-input-text" type="text" placeholder="<%:Optional%>" />
+				</label>
+			</div>
+			<div>
+				<input id="pw_qs_submit_btn" class="btn cbi-button cbi-button-apply" type="button" onclick="pwSubmitQuickSetup(this)" value="<%:Import & Start Now%>" />
+			</div>
+		</div>
+	</div>
 	<div class="pure-g status">
 		<div class="pure-u-1-4">
 			<div class="block pure-g">
@@ -238,8 +386,162 @@ https://github.com/pure-css/pure/blob/master/LICENSE.md
 							status_haproxy.innerHTML = 'HAPROXY<br /><span class="red"><%:NOT RUNNING%></span>';
 						}
 					}
+					var pill = document.getElementById("pw_svc_pill");
+					var pillTxt = document.getElementById("pw_svc_state_txt");
+					var routeTxt = document.getElementById("pw_active_route_txt");
+					var cntTxt = document.getElementById("pw_normal_node_cnt");
+					var toggleBtn = document.getElementById("pw_quick_toggle_btn");
+					var restartBtn = document.getElementById("pw_quick_restart_btn");
+					window._pwGlobalEnabled = !!data.global_enabled;
+					if (pill && pillTxt) {
+						var isRun = !!data.service_running;
+						pill.className = "pw-pill " + (isRun ? "is-on" : "is-off");
+						pillTxt.textContent = isRun ? "<%:RUNNING%>" : (data.global_enabled ? "<%:Starting / Standby%>" : "<%:NOT RUNNING%>");
+					}
+					if (routeTxt) {
+						routeTxt.textContent = "";
+						if (data.is_simple_shunt) {
+							var a = document.createElement("a");
+							a.href = '<%=api.url("simple_shunt")%>';
+							a.style.fontWeight = "600";
+							a.style.textDecoration = "underline";
+							a.title = "<%:Open Simple Shunt%>";
+							a.textContent = data.node_label || "<%:Simple Shunt%>";
+							routeTxt.appendChild(a);
+						} else {
+							routeTxt.textContent = data.node_label || "<%:Not Set%>";
+						}
+					}
+					if (cntTxt && data.normal_node_count != null) {
+						cntTxt.textContent = data.normal_node_count;
+					}
+					if (toggleBtn && !toggleBtn.disabled) {
+						toggleBtn.className = "btn cbi-button " + (data.global_enabled ? "cbi-button-remove" : "cbi-button-apply");
+						toggleBtn.value = data.global_enabled ? "<%:Pause Service%>" : "<%:Start Now%>";
+					}
+					if (restartBtn) {
+						restartBtn.style.display = data.global_enabled ? "" : "none";
+					}
 				}
 			});
+
+		window._pwGlobalEnabled = <%=init_enabled and "true" or "false"%>;
+
+		window.pwOpenQuickSetup = function() {
+			var box = document.getElementById("_pw_quickstart_box");
+			if (box) {
+				box.style.display = "";
+				var ta = document.getElementById("pw_qs_input");
+				if (ta) ta.focus();
+			}
+		};
+
+		function pwToggleQuickSetup() {
+			var box = document.getElementById("_pw_quickstart_box");
+			if (!box) return;
+			if (box.style.display === "none") {
+				window.pwOpenQuickSetup();
+			} else {
+				box.style.display = "none";
+			}
+		}
+
+		function pwCheckAllSites() {
+			check_connect("aliyun", "https://www.aliyun.com/");
+			check_connect("google", "https://www.google.com/generate_204");
+			check_connect("github", "https://github.com/");
+			check_connect("youtube", "https://www.youtube.com/generate_204");
+		}
+
+		function pwQuickToggle() {
+			var btn = document.getElementById("pw_quick_toggle_btn");
+			if (!btn || btn.disabled) return;
+			var act = window._pwGlobalEnabled ? "stop" : "start";
+			btn.disabled = true;
+			btn.value = "<%:Processing, please wait…%>";
+			XHR.get('<%=api.url("quick_toggle")%>', { act: act }, function(x, res) {
+				btn.disabled = false;
+				if (x && x.status == 200 && res && res.code == 1) {
+					window._pwGlobalEnabled = (act === "start");
+					var mainChk = document.querySelector('input[type="checkbox"][name$=".enabled"]');
+					if (mainChk) mainChk.checked = window._pwGlobalEnabled;
+					btn.className = "btn cbi-button " + (window._pwGlobalEnabled ? "cbi-button-remove" : "cbi-button-apply");
+					btn.value = window._pwGlobalEnabled ? "<%:Pause Service%>" : "<%:Start Now%>";
+					var rBtn = document.getElementById("pw_quick_restart_btn");
+					if (rBtn) rBtn.style.display = window._pwGlobalEnabled ? "" : "none";
+				} else {
+					btn.value = window._pwGlobalEnabled ? "<%:Pause Service%>" : "<%:Start Now%>";
+					var errMsg = (res && res.data && res.data.message) ? res.data.message : "<%:Error%>";
+					alert(errMsg);
+					if (act === "start") window.pwOpenQuickSetup();
+				}
+			});
+		}
+
+		function pwQuickRestart(btn) {
+			if (!btn || btn.disabled) return;
+			var orig = btn.value;
+			btn.disabled = true;
+			btn.value = "<%:Processing, please wait…%>";
+			XHR.get('<%=api.url("quick_toggle")%>', { act: "restart" }, function() {
+				setTimeout(function() {
+					btn.disabled = false;
+					btn.value = orig;
+				}, 1800);
+			});
+		}
+
+		function pwSubmitQuickSetup(btn) {
+			var ta = document.getElementById("pw_qs_input");
+			var raw = ta ? ta.value.replace(/\r\n|\r/g, "\n").trim() : "";
+			if (!raw) {
+				if (ta) ta.focus();
+				return;
+			}
+			if (typeof decodeIfBase64 === "function" && raw.indexOf("://") === -1 && raw.indexOf("proxies:") === -1) {
+				raw = decodeIfBase64(raw);
+			}
+			var group = (document.getElementById("pw_qs_group")?.value || "").trim();
+			var origTxt = btn.value;
+			btn.disabled = true;
+			btn.value = "<%:Processing, please wait…%>";
+
+			var chunkSize = 1000;
+			var totalChunks = Math.ceil(raw.length / chunkSize);
+			var idx = 0;
+			function sendChunk() {
+				var fd = new FormData();
+				fd.append("chunk", raw.substring(idx * chunkSize, (idx + 1) * chunkSize));
+				fd.append("chunk_index", idx);
+				fd.append("total_chunks", totalChunks);
+				fd.append("group", group);
+				fd.append("auto_start", "1");
+				fetch('<%=api.url("quick_setup")%>', { method: "POST", body: fd })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (!res || res.code !== 1) {
+							btn.disabled = false;
+							btn.value = origTxt;
+							alert((res && res.data && res.data.message) ? res.data.message : "<%:Error%>");
+							return;
+						}
+						idx++;
+						if (idx < totalChunks) {
+							sendChunk();
+						} else {
+							var mainChk = document.querySelector('input[type="checkbox"][name$=".enabled"]');
+							if (mainChk) mainChk.checked = true;
+							window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("log")%>';
+						}
+					})
+					.catch(function() {
+						btn.disabled = false;
+						btn.value = origTxt;
+						alert("<%:Network Error%>");
+					});
+			}
+			sendChunk();
+		}
 
 		function check_connect(type, url) {
 			var s = document.getElementById('_' + type + '_status');
@@ -254,7 +556,7 @@ https://github.com/pure-css/pure/blob/master/LICENSE.md
 						url : url
 					},
 					function(x, rv) {
-						if (rv.ping_type && rv.ping_type == "curl") {
+						if (rv && rv.ping_type && rv.ping_type == "curl") {
 							var use_time = rv.use_time;
 							if (use_time < 1000) {
 								s.className="green";
@@ -265,7 +567,7 @@ https://github.com/pure-css/pure/blob/master/LICENSE.md
 							}
 							s.innerHTML = use_time + " ms";
 							div.title += "\n<%:Initial handshake time%>: " + rv.handshake_time + " ms";
-						} else if (rv.status) {
+						} else if (rv && rv.status) {
 							s.className="green";
 							s.innerHTML = "<%:Working...%>";
 						}
