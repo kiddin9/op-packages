@@ -1,21 +1,5 @@
 package quickactions
 
-config failover 'failover'
-	option enabled '0'
-	option primary 'wan'
-	option backups 'wanb wanbpppoe usbwan wandhcp'
-	option check_ips '223.5.5.5 119.29.29.29'
-	option check_interval '60'
-	option ping_timeout '5'
-	option fail_threshold '2'
-	option recover_threshold '1'
-	option tailscale_restart '0'
-	option firewall_reset '1'
-	option log_healthy '0'
-
-config vlan 'vlan'
-	option tier 'auto'
-	option snapshot_keep '20'
 
 config essential 'reboot'
 	option order '10'

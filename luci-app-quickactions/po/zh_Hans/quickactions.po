@@ -753,95 +753,29 @@ msgstr "下载日志"
 msgid "Wizard"
 msgstr "配置向导"
 
-msgid "Library"
-msgstr "模板库"
-
-msgid "Import"
-msgstr "导入配置"
-
-msgid "Safety"
-msgstr "安全回滚"
-
 msgid "Diagnostics"
 msgstr "诊断工具"
-
-msgid "Guide"
-msgstr "使用指南"
-
-msgid "VLAN detect failed: %s"
-msgstr "VLAN 环境检测失败：%s"
-
-msgid "VLAN Management"
-msgstr "VLAN 管理"
-
-msgid "View, create, and edit VLANs on this router and generate matching configs for MikroTik, Cisco, and EdgeOS devices."
-msgstr "查看、创建并编辑本机 VLAN，同时支持为 MikroTik、Cisco、EdgeOS 等外部交换机生成配套配置。"
-
-msgid "Loading %s..."
-msgstr "正在加载 %s…"
 
 msgid "Error: %s"
 msgstr "错误：%s"
 
-msgid "Mode:"
-msgstr "架构模式："
-
-msgid "DSA (bridge VLAN filtering)"
-msgstr "DSA（网桥 VLAN 过滤）"
-
-msgid "swconfig (legacy)"
-msgstr "swconfig（传统交换机）"
-
 msgid "unknown"
 msgstr "未知"
-
-msgid "Kernel:"
-msgstr "内核版本："
-
-msgid "Memory:"
-msgstr "系统内存："
-
-msgid "Hostname:"
-msgstr "主机名："
-
-msgid "Resource mode:"
-msgstr "资源档位："
-
-msgid "Resolved:"
-msgstr "当前生效："
 
 msgid "anonymous"
 msgstr "匿名节"
 
-msgid "Platform"
-msgstr "平台信息"
-
-msgid "Bridges"
-msgstr "网桥"
-
 msgid "Name"
 msgstr "名称"
-
-msgid "VLAN filtering"
-msgstr "VLAN 过滤"
 
 msgid "Section"
 msgstr "配置节"
 
-msgid "VLANs"
-msgstr "VLAN 列表"
-
 msgid "Device"
 msgstr "设备"
 
-msgid "VLAN ID"
-msgstr "VLAN ID"
-
 msgid "Ports"
 msgstr "端口成员"
-
-msgid "(no bridge-vlan entries yet)"
-msgstr "（暂无 bridge-vlan 条目）"
 
 msgid "Interfaces"
 msgstr "网络接口"
@@ -852,20 +786,11 @@ msgstr "协议"
 msgid "IP address"
 msgstr "IP 地址"
 
-msgid "DHCP pools"
-msgstr "DHCP 地址池"
-
 msgid "Interface"
 msgstr "接口"
 
-msgid "Start offset"
-msgstr "起始偏移量"
-
 msgid "Limit"
 msgstr "分配上限"
-
-msgid "Firewall zones"
-msgstr "防火墙区域"
 
 msgid "Networks"
 msgstr "包含网络"
@@ -873,302 +798,38 @@ msgstr "包含网络"
 msgid "Wireless"
 msgstr "无线网络"
 
-msgid "OpenWrt DSA (this router)"
-msgstr "OpenWrt DSA（本机应用）"
-
-msgid "OpenWrt swconfig (this router)"
-msgstr "OpenWrt swconfig（本机应用）"
-
-msgid "MikroTik RouterOS 6/7 (generate CLI)"
-msgstr "MikroTik RouterOS 6/7（生成 CLI）"
-
-msgid "Cisco IOS / NX-OS (generate CLI)"
-msgstr "Cisco IOS / NX-OS（生成 CLI）"
-
-msgid "EdgeOS / EdgeSwitch (generate CLI)"
-msgstr "EdgeOS / EdgeSwitch（生成 CLI）"
-
-msgid "Generic 802.1Q (table + JSON)"
-msgstr "通用 802.1Q（表格 + JSON）"
-
-msgid "New bridge name"
-msgstr "新网桥名称"
-
-msgid "Create new bridge..."
-msgstr "新建网桥…"
-
 msgid "Port"
 msgstr "端口"
-
-msgid "— off"
-msgstr "— 不参与"
-
-msgid "Untagged"
-msgstr "不带标签 (Untagged)"
-
-msgid "Tagged"
-msgstr "带标签 (Tagged)"
-
-msgid "Interface name"
-msgstr "接口名称"
-
-msgid "Static"
-msgstr "静态地址"
-
-msgid "None"
-msgstr "无"
-
-msgid "Client limit"
-msgstr "分配数量上限"
-
-msgid "Lease time"
-msgstr "租期"
-
-msgid "Zone name"
-msgstr "区域名称"
-
-msgid "Forward to zone"
-msgstr "转发至目标区域"
-
-msgid "— none —"
-msgstr "— 无 —"
-
-msgid "Existing SSID"
-msgstr "现有 SSID"
-
-msgid "Apply with 90-second rollback?\n\nIf you lose access, the network will auto-restore after 90 seconds."
-msgstr "确定以 90 秒自动回滚模式应用吗？\n\n若操作后失联，系统将在 90 秒后自动恢复原网络配置。"
-
-msgid "Apply this VLAN plan to the router?\n\nA snapshot will be taken first. Network will reload."
-msgstr "确定将此 VLAN 方案应用到本机吗？\n\n应用前会自动创建快照，随后将重载网络。"
-
-msgid "Apply failed: %s"
-msgstr "应用失败：%s"
-
-msgid "Applied with rollback in 90s. Click Confirm in Safety subtab to keep."
-msgstr "已应用并启动 90 秒回滚倒计时，请前往“安全回滚”子页点击“确认保留”。"
-
-msgid "VLAN applied. Network reloaded."
-msgstr "VLAN 已应用，网络已重载。"
-
-msgid "⚠️ Connect via a LAN port you will NOT modify."
-msgstr "⚠️ 请通过不会被修改的 LAN 口连接。"
-
-msgid "Never apply VLAN changes over Wi-Fi or over the port you are changing."
-msgstr "切勿通过 Wi-Fi 或正在修改的网口应用 VLAN 变更。"
-
-msgid "Step 0 — Target platform"
-msgstr "步骤 0 — 目标平台"
 
 msgid "Target"
 msgstr "目标平台"
 
-msgid "Choose \"this router\" to apply directly. Other targets generate a CLI script to paste into the external device."
-msgstr "选择“本机应用”可直接写入当前路由器；选择其他平台将生成可粘贴至外部交换机的 CLI 脚本。"
-
-msgid "Step 1 — VLAN ID and parent bridge"
-msgstr "步骤 1 — VLAN ID 与所属网桥"
-
-msgid "VLAN ID (2–4094)"
-msgstr "VLAN ID (2–4094)"
-
-msgid "Avoid VLAN 0, 1 and 4095."
-msgstr "请避开保留值 VLAN 0、1 和 4095。"
-
-msgid "Parent bridge"
-msgstr "所属网桥"
-
-msgid "Step 2 — Port assignment"
-msgstr "步骤 2 — 端口分配"
-
-msgid "Choose per-port mode. Leave ports on \"off\" if unused."
-msgstr "设置各端口在此 VLAN 中的标签模式；不属于此 VLAN 的端口请保持“不参与”。"
-
-msgid "Step 3 — Logical interface"
-msgstr "步骤 3 — 逻辑网络接口"
-
-msgid "Create logical interface"
-msgstr "创建逻辑网络接口"
-
-msgid "Step 4 — DHCP server"
-msgstr "步骤 4 — DHCP 服务"
-
-msgid "Create DHCP pool"
-msgstr "创建 DHCP 地址池"
-
-msgid "Step 5 — Firewall zone"
-msgstr "步骤 5 — 防火墙区域"
-
-msgid "Create / update firewall zone"
-msgstr "创建 / 更新防火墙区域"
-
-msgid "Step 6 — Attach SSID (optional)"
-msgstr "步骤 6 — 绑定无线 SSID（可选）"
-
-msgid "Attach an existing SSID to this VLAN interface"
-msgstr "将现有无线 SSID 绑定至此 VLAN 接口"
-
-msgid "Preview plan"
-msgstr "预览方案"
-
-msgid "Apply to this router"
-msgstr "应用到本机"
-
-msgid "Apply with 90s rollback"
-msgstr "应用并开启 90 秒自动回滚"
-
-msgid "Generated CLI for %s"
-msgstr "已生成 %s 平台 CLI 配置"
-
-msgid "Copied to clipboard."
-msgstr "已复制到剪贴板。"
-
-msgid "Copy"
-msgstr "复制"
-
 msgid "Close"
 msgstr "关闭"
-
-msgid "Generate CLI for selected target"
-msgstr "为所选平台生成 CLI"
-
-msgid "Edit VLAN %s"
-msgstr "编辑 VLAN：%s"
-
-msgid "Ports (space-separated, use :t for tagged)"
-msgstr "端口成员（空格分隔，带标签端口加 :t 后缀）"
-
-msgid "Edit interface %s"
-msgstr "编辑接口：%s"
 
 msgid "Saved to memory."
 msgstr "修改已暂存。"
 
-msgid "Bridge-VLANs"
-msgstr "网桥 VLAN (bridge-vlan)"
-
-msgid "Save & Apply all VLAN changes"
-msgstr "保存并应用所有 VLAN 更改"
-
 msgid "Auto-detect"
 msgstr "自动识别"
-
-msgid "JSON (from this app)"
-msgstr "JSON（本插件导出格式）"
-
-msgid "Input is empty."
-msgstr "输入内容为空。"
-
-msgid "Could not detect format. Please pick one manually."
-msgstr "无法自动识别配置格式，请手动选择来源平台。"
-
-msgid "Paste a VLAN configuration from another platform. Parsers run in your browser — nothing is sent to the router until you click Apply."
-msgstr "粘贴来自其他设备的 VLAN 配置。解析完全在浏览器本地完成，在您点击“应用到本机”前不会向路由器写入任何数据。"
-
-msgid "Format"
-msgstr "配置格式"
-
-msgid "%d VLAN(s) parsed. Click Apply to write them."
-msgstr "已成功解析 %d 个 VLAN，点击“应用到本机”即可写入配置。"
-
-msgid "Parse"
-msgstr "解析配置"
-
-msgid "Nothing to apply — parse first."
-msgstr "无可应用内容，请先点击“解析配置”。"
-
-msgid "Apply %d VLAN(s) to this router? Snapshot will be taken first."
-msgstr "确定将解析出的 %d 个 VLAN 应用到本机吗？应用前会自动创建快照。"
 
 msgid "Applied"
 msgstr "已应用"
 
-msgid "Parse first."
-msgstr "请先解析配置。"
-
-msgid "Generate CLI for"
-msgstr "选择 CLI 目标平台"
-
-msgid "Generated %s CLI"
-msgstr "已生成 %s CLI 配置"
-
-msgid "Copied."
-msgstr "已复制。"
-
-msgid "Generate CLI"
-msgstr "生成 CLI"
-
-msgid "Every wireless interface on every radio — attach any SSID to a VLAN network with one click."
-msgstr "列出所有射频下的无线接口，一键将任意 SSID 绑定至指定的 VLAN 网络。"
-
-msgid "No templates yet. Save one from the Wizard after you build a plan."
-msgstr "暂无模板。可在“配置向导”生成方案后保存为模板。"
-
-msgid "Template loaded."
-msgstr "模板已加载。"
-
-msgid "Bad template JSON"
-msgstr "模板 JSON 格式无效。"
-
 msgid "Load"
 msgstr "加载"
-
-msgid "Delete template \"%s\"?"
-msgstr "确定删除模板“%s”吗？"
 
 msgid "Delete"
 msgstr "删除"
 
-msgid "No generated scripts yet. Generate CLI from the Wizard or Import subtab."
-msgstr "暂无已生成的 CLI 脚本，可在“配置向导”或“导入配置”子页中生成 CLI。"
-
 msgid "View"
 msgstr "查看"
-
-msgid "Delete generated script \"%s\"?"
-msgstr "确定删除已生成的脚本“%s”吗？"
-
-msgid "Build or preview a plan in the Wizard or Import first."
-msgstr "请先在“配置向导”或“导入配置”中构建或预览方案。"
-
-msgid "Save current plan as template"
-msgstr "将当前方案存为模板"
-
-msgid "Target platform"
-msgstr "目标平台"
-
-msgid "Notes"
-msgstr "备注"
 
 msgid "Name required"
 msgstr "请填写名称"
 
-msgid "Template saved"
-msgstr "模板已保存。"
-
-msgid "Templates"
-msgstr "方案模板"
-
-msgid "Generated scripts"
-msgstr "已生成的脚本"
-
-msgid "⚠️ Pending auto-rollback in %ds."
-msgstr "⚠️ 将在 %d 秒后自动回滚。"
-
-msgid "Click Confirm to keep the changes, or do nothing to revert."
-msgstr "点击“确认保留”可取消回滚并保留当前配置，不操作则倒计时结束后自动恢复。"
-
-msgid "Rollback cancelled."
-msgstr "已取消自动回滚，当前更改已保留。"
-
 msgid "Confirm"
 msgstr "确认保留"
-
-msgid "No snapshots yet."
-msgstr "暂无配置快照。"
-
-msgid "Timestamp"
-msgstr "快照文件 / 时间戳"
 
 msgid "Size"
 msgstr "大小"
@@ -1176,188 +837,20 @@ msgstr "大小"
 msgid "Note"
 msgstr "备注"
 
-msgid "Restore from %s?\n\nNetwork will reload."
-msgstr "确定从快照 %s 恢复吗？\n\n恢复后网络将会重载。"
-
-msgid "Restored."
-msgstr "已恢复配置。"
-
 msgid "Restore"
 msgstr "恢复"
-
-msgid "Snapshot / Restore"
-msgstr "快照与恢复"
-
-msgid "Every VLAN apply takes an automatic snapshot first. Restore if something goes wrong."
-msgstr "每次应用 VLAN 更改前都会自动备份快照；如遇配置异常可随时一键还原。"
-
-msgid "Snapshot note (optional):"
-msgstr "快照备注（可选）："
-
-msgid "Snapshot saved: %s"
-msgstr "快照已保存：%s"
-
-msgid "📸 Snapshot now"
-msgstr "📸 立即创建快照"
-
-msgid "(not loaded)"
-msgstr "（未加载）"
-
-msgid "Bridge VLAN table"
-msgstr "网桥 VLAN 映射表"
 
 msgid "(empty)"
 msgstr "（空）"
 
-msgid "Load bridge vlan show"
-msgstr "读取 bridge vlan show"
-
-msgid "Interface stats"
-msgstr "接口流量统计"
-
-msgid "Show stats"
-msgstr "查看统计信息"
-
-msgid "Cross-VLAN ping"
-msgstr "跨 VLAN Ping 测试"
-
-msgid "Pinging %s through %s..."
-msgstr "正在 Ping %s（出口接口：%s）…"
-
-msgid "Exit code: %s"
-msgstr "退出码：%s"
-
-msgid "Run ping"
-msgstr "开始 Ping 测试"
-
-msgid "VLAN Guide"
-msgstr "VLAN 使用指南"
-
-msgid "A VLAN (Virtual Local Area Network) divides one physical LAN into multiple logical networks. Devices on the same switch can be isolated into separate groups — as if they were on entirely different networks."
-msgstr "VLAN（虚拟局域网）可将同一物理局域网划分为多个逻辑隔离的网络。接入同一台交换机的设备可被分入不同分组，如同身处完全独立的物理网络。"
-
-msgid "⚠️ Connect via a LAN port you will NOT modify. Never apply VLAN changes over Wi-Fi or over the port you are changing. You will lock yourself out."
-msgstr "⚠️ 请务必通过不会被修改的 LAN 网口连接管理后台！切勿通过 Wi-Fi 或正在修改的网口应用 VLAN 变更，否则会导致失联锁定。"
-
-msgid "VLAN ID:"
-msgstr "VLAN ID："
-
-msgid "number 1–4094. Avoid 0, 1, 4095."
-msgstr "范围 1–4094，建议避开保留值 0、1 和 4095。"
-
-msgid "Access port:"
-msgstr "接入端口 (Access)："
-
-msgid "a port dedicated to one VLAN."
-msgstr "仅属于单一 VLAN 的终端接入端口（通常为 Untagged）。"
-
-msgid "Trunk port:"
-msgstr "中继端口 (Trunk)："
-
-msgid "a port carrying multiple VLANs (tagged)."
-msgstr "同时承载多个 VLAN 流量的互联端口（通常为 Tagged）。"
-
-msgid "Anti-lockout & rollback"
-msgstr "防失联保护与快照回滚"
-
-msgid "The Safety subtab above takes snapshots and supports a 90-second auto-rollback after every apply."
-msgstr "上方的“安全回滚”子页支持配置快照，并可在应用更改后提供 90 秒失联自动回滚保护。"
-
-msgid "(no recent log)"
-msgstr "（暂无近期日志）"
-
-msgid "STATUS: %s   ·   MODE: %s"
-msgstr "状态：%s   ·   当前线路：%s"
-
-msgid "BACKUP"
-msgstr "备用线路"
-
-msgid "PRIMARY"
-msgstr "主线路"
-
-msgid "(done)"
-msgstr "（已完成）"
-
-msgid "Failover — lightweight mwan3 alternative."
-msgstr "故障转移 — 轻量级 MWAN3 替代方案。"
-
-msgid "Cron-driven ping tests run once per minute through the primary interface. On repeated failure, the conntrack table is flushed so the kernel falls back to the backup with the lowest route metric. Zero background RAM when idle — a single ping run per minute."
-msgstr "由计划任务每分钟通过主线路执行一次 Ping 探测；连续失败时自动清空连接跟踪表（conntrack），使内核自动回落至跃点数（metric）最低的备用线路。空闲时零后台内存占用。"
-
-msgid "Enable failover cron + hotplug?"
-msgstr "确定启用故障转移的计划任务与热插拔监控吗？"
-
 msgid "Enable"
 msgstr "启用"
-
-msgid "Disable failover cron + hotplug?"
-msgstr "确定禁用故障转移的计划任务与热插拔监控吗？"
 
 msgid "Disable"
 msgstr "禁用"
 
-msgid "Run watchdog"
-msgstr "立即检测"
-
 msgid "Refresh"
 msgstr "刷新"
-
-msgid "Primary (fastest) interface"
-msgstr "主用（高速）接口"
-
-msgid "Backup interfaces (multi-select)"
-msgstr "备用接口（可多选）"
-
-msgid "Check IPs"
-msgstr "检测目标 IP"
-
-msgid "Space-separated. Pings go out through the primary interface."
-msgstr "多个地址以空格分隔，Ping 探测包将通过主线路发出。"
-
-msgid "Check interval (seconds)"
-msgstr "检测间隔（秒）"
-
-msgid "Seconds between cron runs."
-msgstr "计划任务每次巡检的间隔时间（秒）。"
-
-msgid "Ping timeout (seconds)"
-msgstr "Ping 超时时间（秒）"
-
-msgid "Per-ping timeout in seconds."
-msgstr "单次 Ping 探测的超时时间（秒）。"
-
-msgid "Failure threshold"
-msgstr "故障切换阈值"
-
-msgid "Consecutive failures before failover."
-msgstr "连续失败达到此次数后切换至备用线路。"
-
-msgid "Recovery threshold"
-msgstr "恢复回切阈值"
-
-msgid "Consecutive successes before switching back."
-msgstr "主线路连续恢复成功达到此次数后切回主线路。"
-
-msgid "Restart Tailscale on failover and recovery"
-msgstr "线路切换与恢复时重启 Tailscale"
-
-msgid "Fixes stuck tailscale0 routes when the WAN IP changes."
-msgstr "解决 WAN IP 变更后 tailscale0 路由卡死的问题。"
-
-msgid "Reset firewall on failover"
-msgstr "故障切换时重置防火墙"
-
-msgid "Prevents the \"LAN access lost\" bug on some OpenWrt forks."
-msgstr "避免部分 OpenWrt 分支在切换线路后出现 LAN 无法访问的问题。"
-
-msgid "Log every healthy check"
-msgstr "记录每次健康检测日志"
-
-msgid "Generates ~1440 log lines per day. Leave off unless debugging."
-msgstr "开启后每天约产生 1440 条日志，非调试排错时建议保持关闭。"
-
-msgid "Last log line"
-msgstr "最新日志"
 
 msgid "Reboot System"
 msgstr "重启系统"
@@ -1716,9 +1209,6 @@ msgstr "重启系统前允许失败次数"
 msgid "Save & Apply Hotplug"
 msgstr "保存并应用热插拔配置"
 
-msgid "Failover"
-msgstr "故障转移"
-
 msgid "Network"
 msgstr "网络"
 
@@ -1760,15 +1250,6 @@ msgstr "正在加载脚本列表…"
 
 msgid "+ Create new script"
 msgstr "+ 新建脚本"
-
-msgid "Install Failover-lite preset? Adds an editable MWAN3-substitute script."
-msgstr "确定安装轻量级故障转移 (Failover-lite) 预设吗？此操作将添加一个可编辑的 MWAN3 替代脚本。"
-
-msgid "Preset installed: %s"
-msgstr "预设已安装：%s"
-
-msgid "Install Failover-lite preset"
-msgstr "安装轻量故障转移预设"
 
 msgid "No scripts yet."
 msgstr "暂无脚本。"
@@ -2216,9 +1697,6 @@ msgstr "服务与日志"
 
 msgid "Advanced Edit"
 msgstr "高级编辑"
-
-msgid "WAN Failover"
-msgstr "多线故障转移"
 
 msgid "Crontab Builder"
 msgstr "计划任务生成器"

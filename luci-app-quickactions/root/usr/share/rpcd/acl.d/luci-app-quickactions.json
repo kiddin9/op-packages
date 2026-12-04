@@ -20,13 +20,7 @@
 				"luci.quickactions-taskplan": [
 					"*"
 				],
-				"luci.quickactions-failover": [
-					"*"
-				],
 				"luci.quickactions-scripts": [
-					"*"
-				],
-				"luci.quickactions-vlan": [
 					"*"
 				],
 				"luci.quickactions-advedit": [
@@ -91,25 +85,7 @@
 				"/etc/config/lighttpd": [
 					"read"
 				],
-				"/tmp/quickactions_wan_down.lock": [
-					"read"
-				],
-				"/tmp/quickactions_wan_fails.count": [
-					"read"
-				],
-				"/tmp/quickactions_wan_oks.count": [
-					"read"
-				],
 				"/etc/quickactions/scripts/*": [
-					"read"
-				],
-				"/etc/quickactions/vlan/*": [
-					"read"
-				],
-				"/etc/quickactions/vlan/templates/*": [
-					"read"
-				],
-				"/etc/quickactions/vlan/generated/*": [
 					"read"
 				],
 				"/usr/bin/ttyd": [
@@ -156,13 +132,7 @@
 				"luci.quickactions-taskplan": [
 					"*"
 				],
-				"luci.quickactions-failover": [
-					"*"
-				],
 				"luci.quickactions-scripts": [
-					"*"
-				],
-				"luci.quickactions-vlan": [
 					"*"
 				],
 				"luci.quickactions-advedit": [
@@ -220,17 +190,6 @@
 				],
 				"/etc/quickactions/scripts/*": [
 					"write"
-				],
-				"/etc/quickactions/vlan/*": [
-					"write"
-				],
-				"/etc/quickactions/vlan/templates/*": [
-					"read",
-					"write"
-				],
-				"/etc/quickactions/vlan/generated/*": [
-					"read",
-					"write"
 				]
 			},
 			"uci": [
@@ -277,12 +236,6 @@
 					"restart",
 					"start",
 					"stop"
-				],
-				"/usr/bin/quickactions-failover": [
-					"off",
-					"on",
-					"status",
-					"test"
 				],
 				"/usr/bin/quickactions-ram-release": [
 					"release",
