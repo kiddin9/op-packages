@@ -4,296 +4,446 @@ msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Last-Translator: Automatically generated\n"
 "Language-Team: none\n"
-"Language: zh-Hans\n"
+"Language: zh_Hans\n"
 "MIME-Version: 1.0\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:73
-msgid "Accept X-Forwarded-For header"
-msgstr "接受 X-Forwarded-For 头"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:788
+msgid ""
+"Additional FFmpeg arguments for snapshot generation. Common options: -"
+"hwaccel none, -hwaccel auto, -hwaccel vaapi (for Intel GPU)"
+msgstr ""
+"生成快照时传递给 FFmpeg 的额外参数。常用选项：-hwaccel none（无硬件加速）、-"
+"hwaccel auto（自动）、-hwaccel vaapi（Intel GPU）"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:18
-msgid "Add instance"
-msgstr "添加实例"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:423
+msgid "Advanced Interface Settings"
+msgstr "高级接口设置"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:154
-msgid "Additional FFmpeg arguments for snapshot generation."
-msgstr "用于快照生成的额外 FFmpeg 参数。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js
+msgid "App Path Prefix"
+msgstr "应用路径前缀"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:93
-msgid "Advanced settings"
-msgstr "高级设置"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:746
+msgid "Access Log Format"
+msgstr "访问日志格式"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:68
-msgid "Authentication token for HTTP requests."
-msgstr "HTTP 请求的认证令牌。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:723
+msgid "Access Log Path"
+msgstr "访问日志路径"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:24
-msgid "Bind address"
-msgstr "绑定地址"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:307
+msgid "Auto restart after crash"
+msgstr "程序崩溃后自动重启"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:135
-msgid "Buffer pool max size"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:290
+msgid "Basic Settings"
+msgstr "基础设置"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:523
+msgid "Buffer Pool Max Size"
 msgstr "缓冲池最大容量"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:70
-msgid "CORS allowed origin"
-msgstr "CORS 允许来源"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:717
+msgid "CORS Allow Origin"
+msgstr "CORS 允许的源"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:34
-msgid "Debug"
-msgstr "调试"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:326
+msgid "Config File Content"
+msgstr "配置文件内容"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:38
-msgid "Default interface for all upstream traffic."
-msgstr "所有上游流量的默认接口。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:748
+msgid ""
+"Nginx-style access log format. Empty uses the default format. Supported "
+"variables include $client_addr, $time_iso8601, $service_url, $service_type "
+"and $upstream_url."
+msgstr ""
+"Nginx 风格的访问日志格式。留空则使用默认格式。支持的变量包括 $client_addr、"
+"$time_iso8601、$service_url、$service_type 和 $upstream_url。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:95
-msgid "Disable udpxy compatibility"
-msgstr "禁用 udpxy 兼容性"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:424
+msgid "Configure separate interfaces for multicast, FCC and RTSP"
+msgstr "分别配置组播、FCC 和 RTSP 的接口"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:22
-msgid "Enable"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:436
+msgid ""
+"Default interface for all upstream traffic (multicast, FCC and RTSP). Leave "
+"empty to use routing table."
+msgstr "所有上游流量（组播、FCC 和 RTSP）使用的默认接口。留空则使用路由表。"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:327
+msgid "Edit the content of /etc/rtp2httpd.conf"
+msgstr "编辑 /etc/rtp2httpd.conf 的内容"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:764
+msgid ""
+"Enable video snapshot feature. When enabled, clients can request snapshots "
+"with snapshot=1 query parameter"
+msgstr ""
+"启用视频快照功能。启用后，客户端可以通过 snapshot=1 查询参数请求视频快照"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:296
+msgid "Enabled"
 msgstr "启用"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:146
+#: htdocs/luci-static/resources/view/rtp2httpd.js:599
+msgid "External M3U"
+msgstr "外部 M3U"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:611
+msgid "External M3U Update Interval"
+msgstr "外部 M3U 更新间隔"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:613
 msgid ""
-"Enable video snapshot feature. Clients can request snapshots with "
-"<code>snapshot=1</code> query parameter."
+"External M3U automatic update interval in seconds (default: 7200 = 2 hours). "
+"Set to 0 to disable automatic updates."
 msgstr ""
-"启用视频快照功能。客户端可以通过 <code>snapshot=1</code> 查询参数请求快照。"
+"外部 M3U 自动更新间隔（秒），默认 7200（2 小时）。设为 0 禁用自动更新。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:59
-msgid ""
-"Enable zero-copy send with <code>MSG_ZEROCOPY</code> for better performance."
-msgstr "启用 <code>MSG_ZEROCOPY</code> 零拷贝发送以提高性能。"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:31
-msgid "Error"
-msgstr "错误"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:76
-msgid "External M3U playlist URL"
-msgstr "外部 M3U 播放列表 URL"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:77
-msgid "External M3U playlist URL (file://, http://, https:// supported)."
-msgstr "外部 M3U 播放列表 URL（支持 file://、http://、https://）。"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:79
-msgid "External M3U playlist update interval"
-msgstr "外部 M3U 播放列表更新间隔"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:80
-msgid "External M3U playlist update interval in seconds."
-msgstr "外部 M3U 播放列表更新间隔（秒）。"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:121
-msgid "FCC listen port range"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:562
+msgid "FCC Listen Port Range"
 msgstr "FCC 监听端口范围"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:153
-msgid "FFmpeg arguments"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:786
+msgid "FFmpeg Arguments"
 msgstr "FFmpeg 参数"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:148
-msgid "FFmpeg path"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:774
+msgid "FFmpeg Path"
 msgstr "FFmpeg 路径"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:30
-msgid "Fatal"
-msgstr "致命"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:20
-msgid "General settings"
-msgstr "常规设置"
-
-#: applications/luci-app-rtp2httpd/root/usr/share/rpcd/acl.d/luci-app-rtp2httpd.json:3
-msgid "Grant UCI access for luci-app-rtp2httpd"
-msgstr "授予 luci-app-rtp2httpd 访问 UCI 配置的权限"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:64
+#: htdocs/luci-static/resources/view/rtp2httpd.js:601
 msgid ""
-"HTTP host header will be checked and must match this value to allow access "
-"when configured."
-msgstr "配置后将检查 HTTP Host 头并且必须匹配此值才允许访问。"
+"Fetch M3U playlist from a URL (file://, http://, https:// supported). "
+"Example: https://example.com/playlist.m3u or file:///path/to/playlist.m3u"
+msgstr ""
+"从 URL 获取 M3U 播放列表（支持 file://、http://、https://）。示例：https://"
+"example.com/playlist.m3u 或 file:///path/to/playlist.m3u"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:86
-msgid "HTTP path for player UI."
-msgstr "播放器页面 HTTP 路径。"
+#: root/usr/share/rpcd/acl.d/luci-app-rtp2httpd.json:3
+msgid "Grant UCI access for luci-app-rtp2httpd"
+msgstr "为 luci-app-rtp2httpd 授予 UCI 的访问权限"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:90
-msgid "HTTP path for status UI."
-msgstr "状态页面 HTTP 路径。"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:125
-msgid "HTTP proxy User-Agent"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:740
+msgid "HTTP Proxy User-Agent"
 msgstr "HTTP 代理 User-Agent"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:63
-msgid "Hostname"
-msgstr "主机名"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:33
-msgid "Info"
-msgstr "信息"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:98
-msgid "Interface for FCC unicast traffic (overrides upstream interface)."
-msgstr "用于 FCC 单播流量的接口（覆盖默认上游接口）。"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:104
+#: htdocs/luci-static/resources/view/rtp2httpd.js:361
 msgid ""
-"Interface for HTTP proxy upstream traffic (overrides upstream interface)."
-msgstr "用于 HTTP 代理上游流量的接口（覆盖默认上游接口）。"
+"HTTP listen addresses. Use a bare port for all addresses (e.g., 5140), "
+"address:port for IPv4/hostnames, [IPv6]:port, or an absolute Unix socket "
+"path."
+msgstr ""
+"HTTP 监听地址。使用裸端口表示监听所有地址（例如：5140），IPv4/主机名使用 "
+"address:port，IPv6 使用 [IPv6]:port，也可以使用 Unix socket 绝对路径。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:116
-msgid "Interface for RTSP unicast traffic (overrides upstream interface)."
-msgstr "用于 RTSP 单播流量的接口（覆盖默认上游接口）。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:695
+msgid "Hostname"
+msgstr "主机名/域名"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:110
-msgid "Interface for multicast traffic (overrides upstream interface)."
-msgstr "用于组播流量的接口（覆盖默认上游接口）。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:708
+msgid ""
+"If set, all HTTP requests must include r2h-token query parameter with "
+"matching value (e.g., http://server:port/rtp/ip:port?fcc=ip:port&r2h-"
+"token=your-token)"
+msgstr ""
+"设置后，所有 HTTP 请求必须携带 r2h-token 查询参数，且值与此配置匹配（例如："
+"http://server:port/rtp/ip:port?fcc=ip:port&r2h-token=your-token）"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:28
-msgid "Log level"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:463
+msgid ""
+"Interface to use for FCC unicast upstream media stream (default: use routing "
+"table)"
+msgstr "用于 FCC 单播上游媒体流的接口（默认：使用路由表）"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:489
+msgid ""
+"Interface to use for HTTP proxy upstream requests (default: use routing "
+"table)"
+msgstr "用于 HTTP 代理上游请求的接口（默认：使用路由表）"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:476
+msgid ""
+"Interface to use for RTSP unicast upstream media stream (default: use "
+"routing table)"
+msgstr "用于 RTSP 单播上游媒体流的接口（默认：使用路由表）"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:450
+msgid ""
+"Interface to use for multicast (RTP/UDP) upstream media stream (default: use "
+"routing table)"
+msgstr "用于组播（RTP/UDP）上游媒体流的接口（默认：使用路由表）"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:359
+msgid "Listen Addresses"
+msgstr "监听地址"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:564
+msgid ""
+"Local UDP port range for FCC client sockets (format: start-end, e.g., "
+"40000-40100). Leave empty to use random ports."
+msgstr ""
+"FCC 客户端套接字使用的本地 UDP 端口范围（格式：起始端口-结束端口，例如："
+"40000-40100）。留空则使用随机端口。"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:408
+msgid "Logging level"
 msgstr "日志级别"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:48
-msgid "Max clients"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:500
+msgid "Max clients allowed"
 msgstr "最大客户端数"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:136
-msgid "Maximum number of buffers in zero-copy pool."
-msgstr "零拷贝池中缓冲区的最大数量。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:525
+msgid ""
+"Maximum number of buffers in buffer pool. Each buffer is 1536 bytes. "
+"Default is 16384 (~24MB). Increase to improve throughput for multi-client "
+"concurrency."
+msgstr ""
+"缓冲池的最大缓冲区数量。每个缓冲区 1536 字节，默认 16384 个（约 "
+"24MB）。增大此值以提高多客户端并发时的吞吐量。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:13
-msgid "Multicast RTP/RTSP to Unicast HTTP stream converter."
-msgstr "组播 RTP/RTSP 到单播 HTTP 流转换器。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:293
+msgid "Monitoring & Advanced"
+msgstr "监控与高级功能"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:43
-msgid "Multicast rejoin interval"
-msgstr "组播重新加入间隔"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:549
+msgid "Multicast Rejoin Interval"
+msgstr "组播周期性重新加入间隔"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:54
-msgid "Number of worker processes with <code>SO_REUSEPORT</code>."
-msgstr "使用 <code>SO_REUSEPORT</code> 端口复用的工作进程数量。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:291
+msgid "Network & Performance"
+msgstr "网络与性能"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:126
-msgid "Override the User-Agent header sent to upstream HTTP proxy requests."
-msgstr "覆盖发送到上游 HTTP 代理请求的 User-Agent 头。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:636
+msgid "Note: The player page requires External M3U URL to be configured first."
+msgstr "注意：播放器页面需要先配置外部 M3U URL 才能使用。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:149
-msgid "Path to FFmpeg executable."
-msgstr "FFmpeg 可执行文件路径。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:512
+msgid ""
+"Number of worker processes. Set to 1 for resource-constrained devices, or "
+"CPU cores for best performance."
+msgstr ""
+"工作进程数量。资源紧凑设备建议设置为 1，最佳吞吐量可以设置为 CPU 核心数。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:44
-msgid "Periodic multicast rejoin interval in seconds."
-msgstr "周期性组播重新加入间隔（秒）。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:643
+msgid "Open Player Page"
+msgstr "打开播放器页面"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:85
-msgid "Player page path"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:675
+msgid "Open Status Dashboard"
+msgstr "打开状态面板"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:742
+msgid ""
+"Override the User-Agent header sent to upstream HTTP proxy requests. Leave "
+"empty to forward the client User-Agent as-is."
+msgstr ""
+"覆盖发送给上游 HTTP 代理请求的 User-Agent 请求头。留空则按原样转发客户端的 "
+"User-Agent。"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:776
+msgid ""
+"Path to FFmpeg executable. Leave empty to use system PATH (default: ffmpeg)"
+msgstr "FFmpeg 可执行文件的路径。留空则使用系统 PATH（默认：ffmpeg）"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:551
+msgid ""
+"Periodic multicast rejoin interval in seconds (0=disabled, default 0). "
+"Enable this (e.g., 30-120 seconds) if your network switches timeout "
+"multicast memberships due to missing IGMP Query messages. Only use when "
+"experiencing multicast stream interruptions."
+msgstr ""
+"周期性重新加入组播组的间隔时间（秒），0 表示禁用（默认 0）。如果您的网络交换"
+"机因缺少 IGMP Query 消息而导致组播成员关系超时，可以启用此功能（建议 30-120 "
+"秒）。仅在遭遇组播断流时需要启用。"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:292
+msgid "Player & M3U"
+msgstr "播放器与 M3U"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:642
+msgid "Player Page"
+msgstr "播放器页面"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:624
+msgid "Player Page Path"
 msgstr "播放器页面路径"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:67
-msgid "R2H token"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:661
+msgid "Please configure External M3U URL first"
+msgstr "请先配置外部 M3U URL"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js
+msgid "Public mount path prefix for all rtp2httpd HTTP resources, for example /app/rtp2httpd."
+msgstr "所有 rtp2httpd HTTP 资源的公开挂载路径前缀，例如 /app/rtp2httpd。"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:760
+msgid "Use Relative Paths in M3U"
+msgstr "M3U 使用相对路径"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:762
+msgid "When enabled, generated and rewritten M3U playlists omit the http://host prefix and use root-relative paths."
+msgstr "启用后，生成和改写后的 M3U 播放列表会省略 http://host 前缀，并使用站点根相对路径。"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:706
+msgid "R2H Token"
 msgstr "HTTP 请求认证令牌"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:128
-msgid "RTSP STUN server"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:586
+msgid "RTSP STUN Server"
 msgstr "RTSP STUN 服务器"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:132
+#: htdocs/luci-static/resources/view/rtp2httpd.js:751
 msgid "RTSP User-Agent"
 msgstr "RTSP User-Agent"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:122
-msgid "Restrict FCC UDP listen sockets to specific ports."
-msgstr "限制 FCC UDP 监听套接字到特定端口。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:306
+msgid "Respawn"
+msgstr "自动重启"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:129
-msgid "STUN server for RTSP NAT traversal."
-msgstr "用于 RTSP NAT 穿透的 STUN 服务器。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:719
+msgid ""
+"Set Access-Control-Allow-Origin header to enable CORS. Use * to allow all "
+"origins, or specify a domain (e.g., https://example.com). Leave empty to "
+"disable CORS."
+msgstr ""
+"设置 Access-Control-Allow-Origin 响应头以启用 CORS 跨域访问。设为 * 允许所有"
+"来源，或指定域名（如 https://example.com）。留空则禁用 CORS。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:49
-msgid "Serve max N requests simultaneously."
-msgstr "最多同时处理 N 个请求。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:673
+msgid "Status Dashboard"
+msgstr "状态面板"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:71
-msgid "Set <code>Access-Control-Allow-Origin</code> header to enable CORS."
-msgstr "设置 <code>Access-Control-Allow-Origin</code> 头以启用 CORS。"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:89
-msgid "Status page path"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:685
+msgid "Status Page Path"
 msgstr "状态页面路径"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:140
-msgid "UDP receive buffer size"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:536
+msgid "UDP Receive Buffer Size"
 msgstr "UDP 接收缓冲区大小"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:141
-msgid "UDP socket receive buffer size (in bytes) for multicast/FCC/RTSP."
-msgstr "用于组播/FCC/RTSP 的 UDP 套接字接收缓冲区大小（字节）。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:538
+msgid ""
+"UDP socket receive buffer size in bytes. Applies to multicast, FCC, and RTSP "
+"sockets. Default is 524288 (512KB). For 4K IPTV streams at ~30 Mbps, 512KB "
+"provides ~140ms of buffering. Increase to reduce packet loss. Note: actual "
+"size may be limited by kernel parameter net.core.rmem_max."
+msgstr ""
+"UDP 套接字接收缓冲区大小（字节）。作用于组播、FCC、RTSP socket。默认 524288"
+"（512KB）。对于 30 Mbps 的 4K IPTV 流，512KB 可提供约 140ms 的缓冲。增大此值"
+"以减少丢包。注意：实际大小可能受内核参数 net.core.rmem_max 限制。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:97
-msgid "Upstream FCC interface"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:625
+msgid "URL path for the player page (default: /player)"
+msgstr "播放器页面的 URL 路径（默认：/player）"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:686
+msgid "URL path for the status page (default: /status)"
+msgstr "状态页面的 URL 路径（默认：/status）"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:461
+msgid "Upstream FCC Interface"
 msgstr "上游 FCC 接口"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:103
-msgid "Upstream HTTP interface"
-msgstr "上游 HTTP 接口"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:487
+msgid "Upstream HTTP Proxy Interface"
+msgstr "上游 HTTP 代理接口"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:115
-msgid "Upstream RTSP interface"
-msgstr "上游 RTSP 接口"
-
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:37
-msgid "Upstream interface"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:434
+msgid "Upstream Interface"
 msgstr "上游接口"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:109
-msgid "Upstream multicast interface"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:448
+msgid "Upstream Multicast Interface"
 msgstr "上游组播接口"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:74
+#: htdocs/luci-static/resources/view/rtp2httpd.js:474
+msgid "Upstream RTSP Interface"
+msgstr "上游 RTSP 接口"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:316
+msgid "Use Config File"
+msgstr "使用配置文件"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:92
 msgid ""
-"Use <code>X-Forwarded-For</code> header as client address, also accepts "
-"<code>X-Forwarded-Host</code> / <code>X-Forwarded-Proto</code> headers as "
-"the base URL for M3U playlist conversion."
+"Use a bare port such as 5140 to listen on all addresses; *:5140 is not "
+"supported here."
+msgstr "使用 5140 这样的裸端口监听所有地址；这里不支持 *:5140。"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:317
+msgid "Use config file instead of individual options"
+msgstr "使用配置文件而不是单独的选项"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:98
+msgid ""
+"Use port, address:port, hostname:port, [IPv6]:port, or an absolute Unix "
+"socket path, for example 5140, 192.168.1.1:8081, or /var/run/rtp2httpd.sock."
 msgstr ""
-"使用 <code>X-Forwarded-For</code> 头作为客户端地址，并接受 <code>X-Forwarded-"
-"Host</code> / <code>X-Forwarded-Proto</code> 头作为 M3U 播放列表中的地址前"
-"缀。"
+"请使用端口、address:port、hostname:port、[IPv6]:port 或 Unix socket 绝对路径，"
+"例如 5140、192.168.1.1:8081 或 /var/run/rtp2httpd.sock。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:133
-msgid "User-Agent header for upstream RTSP requests."
-msgstr "用于上游 RTSP 请求的 User-Agent 头。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:753
+msgid ""
+"User-Agent header used for upstream RTSP requests. Leave empty to use the "
+"default rtp2httpd/{version}."
+msgstr ""
+"用于上游 RTSP 请求的 User-Agent 请求头。留空则使用默认的 rtp2httpd/"
+"{version}。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:145
-msgid "Video snapshot"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:762
+msgid "Video Snapshot"
 msgstr "视频快照"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:32
-msgid "Warn"
-msgstr "警告"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:588
+msgid ""
+"When RTSP server only supports UDP transport and client is behind NAT, try "
+"using STUN for NAT traversal (may not always succeed). Format: host:port or "
+"host (default port 3478). Example: stun.miwifi.com"
+msgstr ""
+"当 RTSP 服务器仅支持 UDP 传输且客户端位于 NAT 后面时，尝试使用 STUN 进行 NAT "
+"穿透（可能不总是成功）。格式：host:port 或 host（默认端口 3478）。示例：stun."
+"miwifi.com"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:61
-msgid "Web settings"
-msgstr "Web 设置"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:697
+msgid ""
+"When configured, HTTP Host header will be checked and must match this value "
+"to allow access."
+msgstr "配置后将会检查 HTTP Host 头，必须匹配这里的值才能访问。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:53
-msgid "Worker processes"
-msgstr "工作进程"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:730
+msgid ""
+"When enabled, uses HTTP X-Forwarded-For header as client address for status "
+"page display. Also accepts X-Forwarded-Host / X-Forwarded-Proto headers as "
+"the base URL for M3U playlist conversion. Only enable when running behind a "
+"reverse proxy."
+msgstr ""
+"启用后，将使用 HTTP X-Forwarded-For 头作为客户端地址，用于显示在状态面板上。"
+"并接受 X-Forwarded-Host / X-Forwarded-Proto 头作为 playlist.m3u 中的地址前"
+"缀。建议仅在使用反向代理时启用。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:58
-msgid "Zero-copy on send"
-msgstr "零拷贝发送"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:725
+msgid ""
+"Write one access log line for each media request. Leave empty to disable access logging."
+msgstr "为每个媒体请求写入一行访问日志。留空则禁用访问日志。"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:12
-#: applications/luci-app-rtp2httpd/root/usr/share/luci/menu.d/luci-app-rtp2httpd.json:3
+#: htdocs/luci-static/resources/view/rtp2httpd.js:510
+msgid "Workers"
+msgstr "工作进程数"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:728
+msgid "X-Forwarded-For"
+msgstr "X-Forwarded-For"
+
+#: htdocs/luci-static/resources/view/rtp2httpd.js:279
+#: root/usr/share/luci/menu.d/luci-app-rtp2httpd.json:3
 msgid "rtp2httpd"
 msgstr "rtp2httpd"
 
-#: applications/luci-app-rtp2httpd/htdocs/luci-static/resources/view/rtp2httpd.js:29
-msgid "syslog severity level."
-msgstr "系统日志级别。"
+#: htdocs/luci-static/resources/view/rtp2httpd.js:281
+msgid ""
+"rtp2httpd converts RTP/UDP/RTSP media into http stream. Here you can "
+"configure the settings."
+msgstr "rtp2httpd 用于将 RTP/UDP/RTSP 媒体流转换为 HTTP 流。在这里进行配置。"
