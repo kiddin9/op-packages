@@ -3479,7 +3479,7 @@
 
 	window.XHR = XHR;
 	window.LuCI = LuCI;
-	
+
 	/* Sync <html data-darkmode="true|false"> from html/body data-*(-mode|-theme*) attributes or prefers-color-scheme */
 	const rootEl = document.documentElement;
 	if (rootEl && typeof MutationObserver !== 'undefined') {
