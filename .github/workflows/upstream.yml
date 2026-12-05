@@ -85,15 +85,11 @@ jobs:
         }
         (
         git_clone https://github.com/kiddin9/my-packages && mvdir my-packages
-        # git_clone https://github.com/kiddin9/luci-app-dnsfilter
         git_clone https://github.com/kiddin9/aria2
-        # git_clone https://github.com/kiddin9/luci-theme-edge
-        # git_clone https://github.com/kiddin9/luci-app-adguardhome
         git_clone https://github.com/kiddin9/luci-app-cloudreve
         git_clone https://github.com/kiddin9/openwrt-filebrowser && mvdir openwrt-filebrowser
         git_clone https://github.com/kiddin9/luci-app-open-box
         git_clone https://github.com/kiddin9/openwrt-clouddrive2 && mvdir openwrt-clouddrive2
-        # git_clone https://github.com/kiddin9/nginx-ui-openwrt && mvdir nginx-ui-openwrt
         git_clone https://github.com/kiddin9/luci-app-quickactions
         git_clone https://github.com/kiddin9/openwrt-adblock && mvdir openwrt-adblock
         ) &
