@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-openclash
 PKG_VERSION:=0.48.002
-PKG_RELEASE:=11
+PKG_RELEASE:=12
 PKG_MAINTAINER:=vernesong <https://github.com/vernesong/OpenClash>
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
@@ -44,7 +44,7 @@ define Package/$(PKG_NAME)
 	TITLE:=LuCI support for clash
 	PKGARCH:=all
 	DEPENDS:=+dnsmasq-full +bash +curl +ca-bundle +ip-full \
-	+ruby +ruby-yaml +kmod-tun +unzip +luci-compat +kmod-inet-diag +kmod-nft-tproxy +dnsmasq_full_nftset
+	+ruby +ruby-yaml +kmod-tun +unzip +luci-compat +kmod-inet-diag
 	MAINTAINER:=vernesong
 endef
 

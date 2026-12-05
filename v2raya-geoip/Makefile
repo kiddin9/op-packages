@@ -9,8 +9,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=v2raya-geoip
-PKG_VERSION:=202611080027
-PKG_RELEASE:=3
+PKG_VERSION:=202612050636
+PKG_RELEASE:=4
 
 PKG_LICENSE:=CC-BY-SA-4.0
 PKG_MAINTAINER:=Amr Fateem <amr.fateem@yahoo.com>
@@ -18,7 +18,7 @@ PKG_MAINTAINER:=Amr Fateem <amr.fateem@yahoo.com>
 include $(INCLUDE_DIR)/package.mk
 
 GEOIP_FILE:=geoip.dat.$(PKG_VERSION)
-GEOIP_HASH:=eedb24b3b9fcba27e06b92c0428dab90d9496083091ae4cf39e11387fd99d0e2
+GEOIP_HASH:=abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579
 
 define Download/geoip
 	URL:=https://github.com/v2fly/geoip/releases/download/$(PKG_VERSION)/
