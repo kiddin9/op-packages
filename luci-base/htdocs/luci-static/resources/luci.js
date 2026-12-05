@@ -3479,7 +3479,7 @@
 
 	window.XHR = XHR;
 	window.LuCI = LuCI;
-
+	
 	/* Sync <html data-darkmode="true|false"> from html/body data-*(-mode|-theme*) attributes or prefers-color-scheme */
 	const rootEl = document.documentElement;
 	if (rootEl && typeof MutationObserver !== 'undefined') {
@@ -3491,58 +3491,32 @@
 			if (typeof val !== 'string')
 				return null;
 			const v = val.trim().toLowerCase();
-			if (v === 'dark')
-				return 'true';
-			if (v === 'light')
-				return 'false';
-			if (v === 'auto')
-				return 'auto';
-			return null;
+			return v === 'dark' ? 'true' : (v === 'light' ? 'false' : null);
 		};
 
 		const scanModeAttrs = el => {
 			if (!el || !el.attributes)
 				return null;
-			let sawAuto = false;
 			for (let i = 0; i < el.attributes.length; i++) {
 				const attr = el.attributes[i];
 				if (!modeAttrRe.test(attr.name))
 					continue;
 				const mapped = parseModeValue(attr.value);
-				if (mapped === 'true' || mapped === 'false')
+				if (mapped !== null)
 					return mapped;
-				if (mapped === 'auto')
-					sawAuto = true;
 			}
-			return sawAuto ? 'auto' : null;
-		};
-
-		/* Preserve explicit server/theme data-darkmode (e.g. bootstrap-light/dark) when no mode/theme attr is used */
-		const initDarkAttr = rootEl.getAttribute('data-darkmode');
-		let nativeDarkmode = (initDarkAttr === 'true' || initDarkAttr === 'false') &&
-			scanModeAttrs(rootEl) === null &&
-			scanModeAttrs(document.body) === null;
-
-		const getBrowserDarkMode = () => (mediaQuery && mediaQuery.matches) ? 'true' : 'false';
-
-		const resolveDarkMode = () => {
-			const rootMode = scanModeAttrs(rootEl);
-			if (rootMode === 'true' || rootMode === 'false')
-				return rootMode;
-
-			const bodyMode = scanModeAttrs(document.body);
-			if (bodyMode === 'true' || bodyMode === 'false')
-				return bodyMode;
-
-			if (nativeDarkmode && rootMode === null && bodyMode === null)
-				return null;
-
-			return getBrowserDarkMode();
+			return null;
 		};
 
 		const applyDarkMode = mapped => {
-			if (mapped !== null && rootEl.getAttribute('data-darkmode') !== mapped)
+			if (rootEl.getAttribute('data-darkmode') !== mapped)
 				rootEl.setAttribute('data-darkmode', mapped);
+		};
+
+		const syncDarkMode = () => {
+			const mapped = scanModeAttrs(rootEl) ?? scanModeAttrs(document.body) ??
+				((mediaQuery && mediaQuery.matches) ? 'true' : 'false');
+			applyDarkMode(mapped);
 		};
 
 		const attrObserver = new MutationObserver(mutations => {
@@ -3550,18 +3524,13 @@
 				const m = mutations[i];
 				if (m.type !== 'attributes' || !m.attributeName || !modeAttrRe.test(m.attributeName))
 					continue;
-				nativeDarkmode = false;
 				const direct = parseModeValue(m.target.getAttribute(m.attributeName));
-				if (direct === 'true' || direct === 'false')
+				if (direct !== null)
 					applyDarkMode(direct);
 				else
 					syncDarkMode();
 			}
 		});
-
-		const syncDarkMode = () => {
-			applyDarkMode(resolveDarkMode());
-		};
 
 		attrObserver.observe(rootEl, { attributes: true });
 
