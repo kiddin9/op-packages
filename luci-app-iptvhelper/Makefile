@@ -4,7 +4,7 @@ PKG_LICENSE:=MIT
 PKG_NAME:=luci-app-iptvhelper
 
 LUCI_TITLE:=Liaoning IPTV platform and publisher
-LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-openssl +python3-codecs +python3-sqlite3 +python3-urllib +python3-xml +openssl-util +ip-full +rtp2httpd
+LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-openssl +python3-codecs +python3-sqlite3 +python3-urllib +python3-xml +openssl-util +ip-full +luci-app-rtp2httpd
 LUCI_PKGARCH:=all
 
 define Build/Prepare/luci-app-iptvhelper
