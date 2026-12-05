@@ -2256,8 +2256,8 @@ msgstr "后备节点来源"
 msgid "Choose how candidate backup nodes are selected and ordered when the primary node fails."
 msgstr "选择主节点故障时后备候选节点的获取与排序方式。"
 
-msgid "All Available Nodes (Recommended)"
-msgstr "自动使用全部可用节点（推荐）"
+msgid "All Available Nodes"
+msgstr "自动使用全部可用节点"
 
 msgid "Manual Selection & Order"
 msgstr "手动选择与排序"

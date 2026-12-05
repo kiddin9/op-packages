@@ -7,14 +7,6 @@ m = Map()
 
 -- [[ Rule Settings ]]--
 s = m:section(NamedSection, "@global_rules[0]", "global_rules", translate("Rule status"))
-if has_xray or has_singbox then
-	s.description = string.format(
-		'<div style="margin:4px 0 8px;padding:10px 14px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:13px;line-height:1.6;"><b>%s</b>：%s <a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;">%s →</a></div>',
-		translate("Looking for traffic shunt rules?"),
-		translate("To configure Domestic Direct, AI, Streaming, and Telegram routing or assign nodes per channel, use Simple Shunt."),
-		api.url("simple_shunt"),
-		translate("Open Simple Shunt"))
-end
 
 --[[
 o = s:option(Flag, "adblock", translate("Enable adblock"))

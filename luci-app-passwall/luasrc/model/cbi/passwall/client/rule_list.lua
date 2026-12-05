@@ -27,14 +27,6 @@ end
 -- [[ Rule List Settings ]]--
 s = m:section(TypedSection, "global_rules")
 s.anonymous = true
-if api.finded_com("sing-box") or api.finded_com("xray") then
-	s.description = string.format(
-		'<div style="margin:4px 0 8px;padding:10px 14px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:13px;line-height:1.6;"><b>%s</b>：%s <a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;">%s →</a></div>',
-		translate("Looking for traffic shunt rules?"),
-		translate("When Simple Shunt takeover is enabled, custom domains, IPs, and rule sets should be configured directly in Simple Shunt."),
-		api.url("simple_shunt"),
-		translate("Open Simple Shunt"))
-end
 
 s:tab("direct_list", translate("Direct List"))
 s:tab("proxy_list", translate("Proxy List"))

@@ -28,7 +28,7 @@ o = s:taboption("Failover", ListValue, "failover_mode", translate("Backup Node S
 	translate("Choose how candidate backup nodes are selected and ordered when the primary node fails."))
 o:depends("failover_enable", true)
 o.default = "auto"
-o:value("auto", translate("All Available Nodes (Recommended)"))
+o:value("auto", translate("All Available Nodes"))
 o:value("manual", translate("Manual Selection & Order"))
 o:value("batch", translate("Group & Keyword Rules"))
 
