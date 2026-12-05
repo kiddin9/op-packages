@@ -1,0 +1,11 @@
+--- a/luci-app-iptvhelper/Makefile
++++ b/luci-app-iptvhelper/Makefile
+@@ -10,7 +10,7 @@ define Package/luci-app-iptvhelper
+   CATEGORY:=LuCI
+   SUBMENU:=3. Applications
+   TITLE:=Liaoning IPTV platform and publisher
+-  DEPENDS:=+luci-base +rpcd +python3-light +python3-openssl +python3-codecs +python3-sqlite3 +python3-urllib +python3-xml +openssl-util +ip-full +rtp2httpd
++  DEPENDS:=+luci-base +rpcd +python3-light +python3-openssl +python3-codecs +python3-sqlite3 +python3-urllib +python3-xml +openssl-util +ip-full +luci-app-rtp2httpd
+ endef
+ define Package/luci-app-iptvhelper/conffiles
+ /etc/config/iptvhelper
