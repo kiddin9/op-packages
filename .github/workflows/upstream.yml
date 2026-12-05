@@ -391,7 +391,7 @@ jobs:
         git_clone https://github.com/masmbit/luci-app-openvpn-plus
         git_clone https://github.com/xxi-arch/luci-app-device-manager
         git_clone https://github.com/jerrykuku/luci-theme-argon && rm -rf luci-theme-argon/compat
-        git_clone https://github.com/stackia/rtp2httpd rtp2httpd1 && mv -f rtp2httpd1/openwrt-support/* ./;rm -rf rtp2httpd1
+        git_clone https://github.com/stackia/rtp2httpd rtp2httpd1 && mv -f rtp2httpd1/openwrt-support/* ./;rm -rf rtp2httpd1;cp -rf luci-app-rtp2httpd/Makefile.versioned luci-app-rtp2httpd/Makefile;cp -rf rtp2httpd/Makefile.versioned rtp2httpd/Makefile
         ) &
         (
         git_clone https://github.com/VolanticSystems/luci-app-appflow
