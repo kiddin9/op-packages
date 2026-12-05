@@ -3479,4 +3479,99 @@
 
 	window.XHR = XHR;
 	window.LuCI = LuCI;
+
+	/* Sync <html data-darkmode="true|false"> from html/body data-*(-mode|-theme*) attributes or prefers-color-scheme */
+	const rootEl = document.documentElement;
+	if (rootEl && typeof MutationObserver !== 'undefined') {
+		const modeAttrRe = /^data.*(?:-mode|-theme.*)$/i;
+		const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+		let observedBody = null;
+
+		const parseModeValue = val => {
+			if (typeof val !== 'string')
+				return null;
+			const v = val.trim().toLowerCase();
+			if (v === 'dark')
+				return 'true';
+			if (v === 'light')
+				return 'false';
+			if (v === 'auto')
+				return 'auto';
+			return null;
+		};
+
+		const scanModeAttrs = el => {
+			if (!el || !el.attributes)
+				return null;
+			let sawAuto = false;
+			for (let i = 0; i < el.attributes.length; i++) {
+				const attr = el.attributes[i];
+				if (!modeAttrRe.test(attr.name))
+					continue;
+				const mapped = parseModeValue(attr.value);
+				if (mapped === 'true' || mapped === 'false')
+					return mapped;
+				if (mapped === 'auto')
+					sawAuto = true;
+			}
+			return sawAuto ? 'auto' : null;
+		};
+
+		/* Preserve explicit server/theme data-darkmode (e.g. bootstrap-light/dark) when no mode/theme attr is used */
+		const initDarkAttr = rootEl.getAttribute('data-darkmode');
+		let nativeDarkmode = (initDarkAttr === 'true' || initDarkAttr === 'false') &&
+			scanModeAttrs(rootEl) === null &&
+			scanModeAttrs(document.body) === null;
+
+		const getBrowserDarkMode = () => (mediaQuery && mediaQuery.matches) ? 'true' : 'false';
+
+		const resolveDarkMode = () => {
+			const rootMode = scanModeAttrs(rootEl);
+			if (rootMode === 'true' || rootMode === 'false')
+				return rootMode;
+
+			const bodyMode = scanModeAttrs(document.body);
+			if (bodyMode === 'true' || bodyMode === 'false')
+				return bodyMode;
+
+			if (nativeDarkmode && rootMode === null && bodyMode === null)
+				return null;
+
+			return getBrowserDarkMode();
+		};
+
+		const applyDarkMode = mapped => {
+			if (mapped !== null && rootEl.getAttribute('data-darkmode') !== mapped)
+				rootEl.setAttribute('data-darkmode', mapped);
+		};
+
+		const attrObserver = new MutationObserver(mutations => {
+			for (let i = 0; i < mutations.length; i++) {
+				const m = mutations[i];
+				if (m.type !== 'attributes' || !m.attributeName || !modeAttrRe.test(m.attributeName))
+					continue;
+				nativeDarkmode = false;
+				const direct = parseModeValue(m.target.getAttribute(m.attributeName));
+				if (direct === 'true' || direct === 'false')
+					applyDarkMode(direct);
+				else
+					syncDarkMode();
+			}
+		});
+
+		const syncDarkMode = () => {
+			applyDarkMode(resolveDarkMode());
+		};
+
+		attrObserver.observe(rootEl, { attributes: true });
+
+		if (mediaQuery) {
+			if (typeof mediaQuery.addEventListener === 'function')
+				mediaQuery.addEventListener('change', syncDarkMode);
+			else if (typeof mediaQuery.addListener === 'function')
+				mediaQuery.addListener(syncDarkMode);
+		}
+
+		syncDarkMode();
+	}
 })(window, document);
