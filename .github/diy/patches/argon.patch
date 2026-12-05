@@ -1,3 +1,15 @@
+--- a/luci-theme-argo/ucode/template/themes/argon/head.ut
++++ b/luci-theme-argo/ucode/template/themes/argon/head.ut
+@@ -69,7 +69,7 @@
+ 
+ -%}
+ <!DOCTYPE html>
+-<html lang="{{ dispatcher.lang }}" data-argon-mode="{{ mode }}">
++<html lang="{{ dispatcher.lang }}" data-argon-mode="{{ mode }}" {% if (mode == 'dark'): %} data-darkmode="true"{% elif (mode == 'light'): %} data-darkmode="false"{% endif %}>
+ 
+ <head>
+ 	{% if (!is_login): %}
+
 --- a/luci-theme-argon/root/etc/uci-defaults/30_luci-theme-argon
 +++ b/luci-theme-argon/root/etc/uci-defaults/30_luci-theme-argon
 @@ -63,7 +63,6 @@ if [ "$PKG_UPGRADE" != 1 ]; then
