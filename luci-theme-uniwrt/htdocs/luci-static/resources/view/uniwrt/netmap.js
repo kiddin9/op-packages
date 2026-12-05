@@ -204,6 +204,7 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			uci.load('uniwrt').catch(function() {}),
+			uci.load('wireless').catch(function() {}),
 			L.resolveDefault(callBoard(), {})
 		]);
 	},
@@ -436,7 +437,7 @@ return view.extend({
 			return E('div', {}, [ E('h2', {}, [ _('Network Map') ]),
 				E('div', { 'class': 'cbi-map-descr' }, [ _('The Network Map is part of the UniWRT theme. Switch to UniWRT under System → System → Language and Style to use it.') ]) ]);
 
-		this.board = data[1] || {};
+		this.board = data[2] || {};
 		var iv = parseInt(uci.get('uniwrt', 'global', 'netmap_interval'), 10);
 		this.interval = isNaN(iv) ? 5 : Math.min(60, Math.max(3, iv));   /* 3–60 s; junk → default */
 		this.animate = uci.get('uniwrt', 'global', 'netmap_animate') !== '0';
@@ -445,6 +446,7 @@ return view.extend({
 		this.root = E('div', { 'class': 'u-nm' + (this.animate ? '' : ' u-nm-still') }, [
 			E('div', { 'class': 'u-nm-bar' }, [
 				E('div', { 'class': 'u-nm-summary', 'id': 'u-nm-summary' }, [ _('Collecting data…') ]),
+				this.blockedLink(),
 				E('div', { 'class': 'u-nm-legend' }, [
 					E('span', { 'class': 'u-nm-dot u-nm-dot-on' }), _('active'),
 					E('span', { 'class': 'u-nm-dot' }), _('idle')
@@ -680,13 +682,128 @@ return view.extend({
 			]),
 			E('label', { 'class': 'u-nm-field' }, [ E('span', {}, [ _('Name') ]), nameInput ]),
 			E('div', { 'class': 'u-nm-field' }, [ E('span', {}, [ _('Icon') ]), tiles ]),
-			E('div', { 'class': 'right' }, [
+			E('div', { 'class': 'right u-nm-actions' }, [
+				c.wifi ? E('span', { 'class': 'u-nm-actions-left' }, [
+					E('button', { 'class': 'btn cbi-button', 'title': _('Drop the connection now. The device may reconnect after a minute.'),
+						'click': ui.createHandlerFn(this, 'disconnect', c, g) }, [ _('Disconnect') ]), ' ',
+					E('button', { 'class': 'btn cbi-button-negative', 'title': _('Keep this device off every Wi-Fi network of this router'),
+						'click': ui.createHandlerFn(this, 'confirmBlock', c, g) }, [ _('Block…') ])
+				]) : '',
 				E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Cancel') ]), ' ',
 				E('button', { 'class': 'btn cbi-button-positive important', 'click': ui.createHandlerFn(this, function() {
 					return self.save(c, nameInput.value.trim(), chosen);
 				}) }, [ _('Save') ])
 			])
 		], 'u-nm-modal');
+	},
+
+	/* -------------------------------------------- disconnect / block Wi-Fi */
+
+	/* the same call (and one-minute ban) as LuCI's own "Disconnect" button */
+	kick: function(ifname, mac) {
+		return rpc.declare({ object: 'hostapd.' + ifname, method: 'del_client', params: [ 'addr', 'deauth', 'reason', 'ban_time' ] })(mac, true, 5, 60000);
+	},
+
+	disconnect: function(c, g) {
+		return this.kick(g.id.replace(/^wifi:/, ''), c.mac).then(function() {
+			ui.hideModal();
+			ui.addNotification(null, E('p', [ _('%s was disconnected.').format(c.label) ]), 'info');
+		}).catch(function(e) {
+			ui.addNotification(null, E('p', [ _('Could not disconnect: %s').format(e.message || e) ]), 'error');
+		});
+	},
+
+	/* AP networks of this router, with their MAC filter */
+	apNets: function() {
+		return uci.sections('wireless', 'wifi-iface').filter(function(s) { return !s.mode || s.mode === 'ap'; }).map(function(s) {
+			return { sid: s['.name'], ssid: s.ssid || s['.name'], filter: s.macfilter || 'disable',
+			         list: L.toArray(s.maclist).map(function(m) { return String(m).toUpperCase(); }) };
+		});
+	},
+
+	/* MACs refused on at least one network */
+	blockedMacs: function() {
+		var out = [];
+		this.apNets().forEach(function(n) {
+			if (n.filter === 'deny') n.list.forEach(function(m) { if (out.indexOf(m) < 0) out.push(m); });
+		});
+		return out;
+	},
+
+	blockedLink: function() {
+		var n = this.blockedMacs().length;
+		return n ? E('button', { 'type': 'button', 'class': 'btn cbi-button u-nm-blocked', 'click': ui.createHandlerFn(this, 'showBlocked') },
+			[ N_(n, '%d blocked device', '%d blocked devices').format(n) ]) : '';
+	},
+
+	nameOf: function(mac) {
+		var o = this.overrides()[mac] || {}, h = ((this.lastData || {}).hints || {});
+		var hh = h[mac] || h[mac.toLowerCase()] || {};
+		return o.name || hh.name || mac;
+	},
+
+	confirmBlock: function(c, g) {
+		var self = this;
+		ui.showModal(_('Block %s?').format(c.label), [
+			E('p', {}, [ _('%s (%s) will be refused on every Wi-Fi network of this router, also after a restart. It isn’t blocked on wired ports.').format(c.label, c.mac) ]),
+			E('p', {}, [ _('The Wi-Fi networks restart for a few seconds to apply this, so other devices reconnect briefly. To allow it again, use the blocked devices list at the top of the Network Map.') ]),
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'btn cbi-button', 'click': function() { self.details(c.mac); } }, [ _('Cancel') ]), ' ',
+				E('button', { 'class': 'btn cbi-button-negative', 'click': ui.createHandlerFn(this, function() {
+					return self.setBlocked(c.mac, true, g.id.replace(/^wifi:/, ''));
+				}) }, [ _('Block') ])
+			])
+		]);
+	},
+
+	showBlocked: function() {
+		var self = this, macs = this.blockedMacs();
+		ui.showModal(_('Blocked devices'), [
+			E('p', {}, [ _('These devices are refused on this router’s Wi-Fi.') ]),
+			E('div', { 'class': 'u-nm-blocklist' }, macs.map(function(m) {
+				var name = self.nameOf(m);
+				return E('div', { 'class': 'u-kv' }, [
+					E('span', { 'class': 'k' }, [ name !== m ? name + ' · ' + m : m ]),
+					E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(self, 'setBlocked', m, false, null) }, [ _('Allow') ])
+				]);
+			})),
+			E('div', { 'class': 'right' }, [ E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Close') ]) ])
+		]);
+	},
+
+	/* Blocking adds the MAC to the deny list of every AP network (turning the
+	   filter on where it is off; with an allow list, the MAC is taken off it
+	   instead). Allowing removes it from the deny lists again. Applied with
+	   LuCI's own apply, which rolls back if the router stops answering. */
+	setBlocked: function(mac, block, ifname) {
+		var self = this;
+		return Promise.all([ uci.load('wireless'), uci.changes() ]).then(function(r) {
+			var pending = Object.keys(r[1] || {}).filter(function(k) { return k !== 'wireless' && (r[1][k] || []).length; }), changed = false;
+			self.apNets().forEach(function(n) {
+				var list = n.list.filter(function(m) { return m !== mac; });
+				if (block && n.filter !== 'allow') {
+					list.push(mac);
+					if (n.filter !== 'deny') uci.set('wireless', n.sid, 'macfilter', 'deny');
+				}
+				if (!block && n.filter === 'deny' && !list.length) { uci.unset('wireless', n.sid, 'macfilter'); changed = true; }
+				if (block && n.filter === 'disable') changed = true;
+				if (list.join() !== n.list.join()) { uci.set('wireless', n.sid, 'maclist', list.length ? list : null); changed = true; }
+			});
+			if (!changed) { ui.hideModal(); return; }
+			return uci.save().then(function() {
+				return block && ifname ? L.resolveDefault(self.kick(ifname, mac), null) : null;
+			}).then(function() {
+				ui.hideModal();
+				/* other unsaved changes are the user's to review, not ours to apply */
+				if (pending.length) {
+					ui.changes.init();
+					return ui.changes.displayChanges();
+				}
+				return ui.changes.apply(true);
+			});
+		}).catch(function(e) {
+			ui.addNotification(null, E('p', [ _('Could not save: %s').format(e.message || e) ]), 'error');
+		});
 	},
 
 	/* names and icons live in /etc/config/uniwrt (kept across upgrades); a

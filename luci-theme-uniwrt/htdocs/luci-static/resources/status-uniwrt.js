@@ -74,11 +74,19 @@ return baseclass.extend({
 		/* LuCI's poll loop keeps running in background tabs; don't make the
 		   router answer system.info for a page nobody is looking at */
 		if (document.hidden) return;
-		L.resolveDefault(callSystemInfo(), {}).then(function(info) {
+		/* system.info and the kernel's CPU counters go out in the same batch;
+		   CPU usage is the busy share of CPU time since the previous tick */
+		Promise.all([
+			L.resolveDefault(callSystemInfo(), {}),
+			L.resolveDefault(fs.read('/proc/stat'), '')
+		]).then(function(r) {
+			var info = r[0];
+			self.cpuUsage(r[1]);
 			self.updateSystem(info);
 			/* publish for same-page consumers (the overview dashboard) so the two
-			   widgets don't both hit ubus system.info every poll cycle */
-			try { window.__uniwrtInfo = { t: Date.now(), info: info }; } catch (e) {}
+			   widgets don't both hit the router every poll cycle, and show the
+			   same CPU figure */
+			try { window.__uniwrtInfo = { t: Date.now(), info: info, cpu: self.cpuPct }; } catch (e) {}
 		});
 
 		if (!this.netChecked) {
@@ -140,11 +148,25 @@ return baseclass.extend({
 		L.resolveDefault(callDeviceStatus(this.netDevice), {}).then(function(dev) { self.updateNet(dev); });
 	},
 
+	/* first line of /proc/stat: cpu user nice system idle iowait irq softirq steal ... */
+	cpuUsage: function(stat) {
+		var m = String(stat || '').match(/^cpu\s+([\d\s]+)/);
+		if (!m) { this.cpuPct = null; return; }
+		var v = m[1].trim().split(/\s+/).map(Number), total = 0;
+		for (var i = 0; i < v.length && i < 8; i++) total += v[i];   /* guest time is already in user */
+		var idle = v[3] + (v[4] || 0), p = this.prevCpu, now = Date.now();
+		/* after a pause (background tab) the difference would be a long average */
+		this.cpuPct = (p && total > p.total && now - p.t < 20000) ? Math.max(0, Math.min(100, (1 - (idle - p.idle) / (total - p.total)) * 100)) : null;
+		this.prevCpu = { total: total, idle: idle, t: now };
+	},
+
 	updateSystem: function(info) {
 		if (!info) return;
 		if (info.load && info.load.length) {
 			var load1 = info.load[0] / 65536;
-			var pct = Math.min(load1 / this.numCores, 1) * 100;
+			/* real CPU usage once two readings exist; the load average until then
+			   (and wherever the counters can't be read) */
+			var pct = this.cpuPct != null ? this.cpuPct : Math.min(load1 / this.numCores, 1) * 100;
 			var s = pct.toFixed(0) + '%';
 			this.cpuEl.querySelector('.indicator-value').textContent = s;
 			try { sessionStorage.setItem('uniwrt-stat-cpu', s); } catch(e) {}

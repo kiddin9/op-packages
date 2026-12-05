@@ -1,31 +1,85 @@
 {
 	"luci-theme-uniwrt": {
-		"description": "Grant access to UniWRT theme settings, overview widgets and network map",
+		"description": "Grant access to UniWRT theme settings, overview widgets, Internet check and network map",
 		"read": {
-			"uci": [ "uniwrt", "luci" ],
+			"uci": [
+				"uniwrt",
+				"luci",
+				"wireless"
+			],
 			"ubus": {
-				"system": [ "board", "info" ],
-				"luci-rpc": [ "getHostHints", "getWirelessDevices", "getNetworkDevices", "getBoardJSON" ],
-				"network.interface": [ "dump" ],
-				"network.device": [ "status" ],
-				"iwinfo": [ "assoclist" ],
-				"usteer": [ "get_clients" ],
-				"fingerprint": [ "fingerprint" ],
-				"file": [ "read", "exec" ]
+				"system": [
+					"board",
+					"info"
+				],
+				"luci-rpc": [
+					"getHostHints",
+					"getWirelessDevices",
+					"getNetworkDevices",
+					"getBoardJSON"
+				],
+				"network.interface": [
+					"dump"
+				],
+				"network.device": [
+					"status"
+				],
+				"iwinfo": [
+					"assoclist",
+					"survey"
+				],
+				"usteer": [
+					"get_clients"
+				],
+				"fingerprint": [
+					"fingerprint"
+				],
+				"file": [
+					"read",
+					"exec"
+				]
 			},
 			"file": {
 				"/proc/cpuinfo": [ "read" ],
-				"/usr/libexec/uniwrt-discover": [ "exec" ],
+				"/usr/libexec/uniwrt-discover": [
+					"exec"
+				],
 				"/sys/class/net/*/brforward": [ "read" ],
 				"/sys/class/net/*/brport/port_no": [ "read" ],
 				"/sys/devices/*/brforward": [ "read" ],
-				"/sys/devices/*/brport/port_no": [ "read" ]
+				"/sys/devices/*/brport/port_no": [ "read" ],
+				"/proc/stat": [ "read" ],
+				"/sys/class/thermal/thermal_zone*/type": [ "read" ],
+				"/sys/class/thermal/thermal_zone*/temp": [ "read" ],
+				"/sys/devices/virtual/thermal/thermal_zone*/type": [ "read" ],
+				"/sys/devices/virtual/thermal/thermal_zone*/temp": [ "read" ],
+				"/sys/class/hwmon/hwmon*/name": [ "read" ],
+				"/sys/class/hwmon/hwmon*/temp1_input": [ "read" ],
+				"/sys/devices/*/hwmon*/name": [ "read" ],
+				"/sys/devices/*/hwmon*/temp1_input": [ "read" ],
+				"/bin/ping": [
+					"exec"
+				],
+				"/usr/bin/nslookup": [
+					"exec"
+				]
 			}
 		},
 		"write": {
-			"uci": [ "uniwrt" ],
+			"uci": [
+				"uniwrt",
+				"wireless"
+			],
 			"ubus": {
-				"uci": [ "add", "set", "delete", "commit" ]
+				"uci": [
+					"add",
+					"set",
+					"delete",
+					"commit"
+				],
+				"hostapd.*": [
+					"del_client"
+				]
 			}
 		}
 	}

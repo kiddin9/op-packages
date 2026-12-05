@@ -596,3 +596,100 @@ msgstr "内存使用率"
 
 msgid "Show every section of the side menu opened up, instead of only the section of the current page. Sections can still be folded by clicking them."
 msgstr "展开侧栏菜单中的所有分组，而非仅展开当前页面所在的分组。仍可通过点击折叠分组。"
+
+msgid "%d%% busy"
+msgstr "%d%% 繁忙"
+
+msgid "%s (%s) will be refused on every Wi-Fi network of this router, also after a restart. It isn’t blocked on wired ports."
+msgstr "%s（%s）将被本路由器的所有 Wi-Fi 网络拒绝，重启后依然有效。有线端口不受影响。"
+
+msgid "%s was disconnected."
+msgstr "%s 已断开连接。"
+
+msgid "Allow"
+msgstr "允许"
+
+msgid "Block %s?"
+msgstr "屏蔽 %s？"
+
+msgid "Block"
+msgstr "屏蔽"
+
+msgid "Blocked devices"
+msgstr "已屏蔽的设备"
+
+msgid "Block…"
+msgstr "屏蔽…"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "Check Internet"
+msgstr "检查互联网"
+
+msgid "Checking…"
+msgstr "正在检查…"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Could not disconnect: %s"
+msgstr "无法断开连接：%s"
+
+msgid "Disconnect"
+msgstr "断开连接"
+
+msgid "Drop the connection now. The device may reconnect after a minute."
+msgstr "立即断开连接。设备可能在一分钟后重新连接。"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Gateway %s"
+msgstr "网关 %s"
+
+msgid "Internet (%s)"
+msgstr "互联网（%s）"
+
+msgid "Internet is working."
+msgstr "互联网连接正常。"
+
+msgid "Keep this device off every Wi-Fi network of this router"
+msgstr "禁止此设备连接本路由器的任何 Wi-Fi 网络"
+
+msgid "Name lookup (%s)"
+msgstr "域名解析（%s）"
+
+msgid "No answer"
+msgstr "无响应"
+
+msgid "OK"
+msgstr "正常"
+
+msgid "Ping the gateway and the Internet, and look up a name, from this router"
+msgstr "从本路由器 ping 网关和互联网，并解析一个域名"
+
+msgid "Share of time the channel was in use, by this router or its neighbours"
+msgstr "信道被本路由器或附近设备占用的时间比例"
+
+msgid "The Internet answers but name lookups fail: check the DNS settings."
+msgstr "互联网有响应，但域名解析失败：请检查 DNS 设置。"
+
+msgid "The Wi-Fi networks restart for a few seconds to apply this, so other devices reconnect briefly. To allow it again, use the blocked devices list at the top of the Network Map."
+msgstr "Wi-Fi 网络将重启几秒钟以应用此设置，其他设备会短暂重新连接。如需重新允许，请使用网络地图顶部的已屏蔽设备列表。"
+
+msgid "The check could not run: %s"
+msgstr "无法运行检查：%s"
+
+msgid "The gateway answers but the Internet doesn’t: check the main router or the Internet provider."
+msgstr "网关有响应，但互联网无响应：请检查主路由器或互联网服务商。"
+
+msgid "These devices are refused on this router’s Wi-Fi."
+msgstr "这些设备被本路由器的 Wi-Fi 拒绝。"
+
+msgid "This router can’t reach its gateway: check the cable or the uplink."
+msgstr "本路由器无法连接到网关：请检查网线或上行连接。"
+
+msgid "%d blocked device"
+msgid_plural "%d blocked devices"
+msgstr[0] "%d 台已屏蔽的设备"

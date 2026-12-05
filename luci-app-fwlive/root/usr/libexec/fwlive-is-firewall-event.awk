@@ -225,9 +225,9 @@ function json_escape(s, out, i, c) {
 	}
 	return out
 }
-function summary_top(counts, limit, shorten_rules, out, i, k, best, best_n, label) {
+function summary_top(counts, limit, shorten_rules, out, i, j, k, best, best_n, label, n, collision, pos, diff, start) {
 	for (k in summary_picked) delete summary_picked[k]
-	out = "["
+	n = 0; collision = 0
 	for (i = 0; i < limit; i++) {
 		best = ""; best_n = 0
 		for (k in counts) {
@@ -242,8 +242,38 @@ function summary_top(counts, limit, shorten_rules, out, i, k, best, best_n, labe
 		# Keep both ends within 64 bytes without changing the counting key.
 		if (shorten_rules && length(label) > 64)
 			label = substr(label, 1, 30) "..." substr(label, length(label) - 30)
+		summary_labels[i] = label; summary_keys[i] = best; summary_winner_counts[i] = best_n; n++
+		for (j = 0; j < i; j++) if (summary_labels[j] == label) collision = 1
+	}
+	if (shorten_rules && collision) {
+		# Show a window around the earliest difference from a colliding key.
+		for (i = 0; i < n; i++) {
+			diff = 0
+			for (j = 0; j < n; j++) if (i != j && summary_labels[i] == summary_labels[j]) {
+				pos = 1
+				while (pos <= length(summary_keys[i]) && pos <= length(summary_keys[j]) && substr(summary_keys[i], pos, 1) == substr(summary_keys[j], pos, 1)) pos++
+				if (!diff || pos < diff) diff = pos
+			}
+			if (diff) {
+				start = diff > 26 ? diff - 26 : 1
+				summary_new_labels[i] = "..." substr(summary_keys[i], start, 54) "..."
+			} else summary_new_labels[i] = summary_labels[i]
+		}
+		collision = 0
+		for (i = 0; i < n; i++)
+			for (j = 0; j < i; j++) if (summary_new_labels[i] == summary_new_labels[j]) collision = 1
+		for (i = 0; i < n; i++) summary_labels[i] = summary_new_labels[i]
+	}
+	out = "["
+	for (i = 0; i < n; i++) {
+		label = summary_labels[i]
+		# Rank suffixes guarantee uniqueness if windows still collide.
+		if (shorten_rules && collision) {
+			if (length(label) > 60) label = substr(label, 1, 30) "..." substr(label, length(label) - 26)
+			label = label " [" (i + 1) "]"
+		}
 		if (i) out = out ","
-		out = out "{\"value\":\"" json_escape(label) "\",\"count\":" best_n "}"
+		out = out "{\"value\":\"" json_escape(label) "\",\"count\":" summary_winner_counts[i] "}"
 	}
 	return out "]"
 }

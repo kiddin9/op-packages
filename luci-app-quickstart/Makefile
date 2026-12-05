@@ -11,7 +11,7 @@ LUCI_PKGARCH:=all
 
 PKG_VERSION:=0.18.0-r1
 # PKG_RELEASE MUST be empty for luci.mk
-PKG_RELEASE:=53
+PKG_RELEASE:=54
 
 ifeq ($(CONFIG_USE_APK),y)
 PKG_VERSION:=$(subst -rc,_rc,$(PKG_VERSION))

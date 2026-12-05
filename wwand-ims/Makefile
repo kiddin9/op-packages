@@ -30,12 +30,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wwand-ims
-PKG_VERSION:=0.2.0_pre27
-PKG_RELEASE:=18
+PKG_VERSION:=0.2.0_pre31
+PKG_RELEASE:=19
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/ddimension/wwand-ims.git
-PKG_SOURCE_VERSION:=fdafa66776960a74089a153f27de68022b6c2ce6
+PKG_SOURCE_VERSION:=fe64bd0630a82f9b67f7a541115baa610d4fbdbf
 PKG_MIRROR_HASH:=skip
 
 PKG_LICENSE:=GPL-2.0-only

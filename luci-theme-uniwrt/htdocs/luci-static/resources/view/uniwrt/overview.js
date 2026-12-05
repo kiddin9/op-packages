@@ -14,6 +14,8 @@ var callAssoc = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ '
 /* usteer (optional): stations of the other access points it peers with */
 var callUsteer = rpc.declare({ object: 'usteer', method: 'get_clients', expect: { '': {} } });
 var callNetDevs = rpc.declare({ object: 'network.device', method: 'status', expect: { '': {} } });
+/* how busy a radio's channel is: cumulative airtime counters, read per refresh */
+var callSurvey = rpc.declare({ object: 'iwinfo', method: 'survey', params: [ 'device' ], expect: { results: [] } });
 
 function svgNode(markup) {
 	if (markup.indexOf('xmlns') < 0)
@@ -163,7 +165,8 @@ return view.extend({
 			L.resolveDefault(callBoard(), {}),
 			L.resolveDefault(callInfo(), {}),
 			L.resolveDefault(fs.read('/proc/cpuinfo'), ''),
-			L.resolveDefault(ui.menu.load(), {})
+			L.resolveDefault(ui.menu.load(), {}),
+			this.findSensors()
 		]).then(function(d) {
 			/* core count comes from the ROUTER, never the browser */
 			var m = String(d[2] || '').match(/^processor\s*:/gm);
@@ -173,13 +176,38 @@ return view.extend({
 		});
 	},
 
+	/* Temperature sensors, found once per page load: thermal zones (the SoC)
+	   and hwmon devices (often the Wi-Fi chips). Only the sensors that exist
+	   are read again on each refresh. */
+	findSensors: function() {
+		var self = this, found = [];
+		function probe(dir, nameFile, valFile, kind) {
+			return L.resolveDefault(fs.read(dir + '/' + nameFile), null).then(function(n) {
+				n = n && String(n).trim();
+				if (n) found.push({ path: dir + '/' + valFile, name: n, kind: kind });
+			});
+		}
+		var p = [];
+		for (var i = 0; i < 4; i++) p.push(probe('/sys/class/thermal/thermal_zone' + i, 'type', 'temp', 'soc'));
+		for (var j = 0; j < 6; j++) p.push(probe('/sys/class/hwmon/hwmon' + j, 'name', 'temp1_input', 'hw'));
+		return Promise.all(p).then(function() {
+			var seen = {};
+			self.sensors = found.filter(function(s) {
+				if (seen[s.name]) return false;   /* a thermal zone can also appear as hwmon */
+				seen[s.name] = true;
+				if (s.kind === 'hw') s.kind = /phy|wifi|wlan|mt7[69]|ath1[01]|ath9|iwl|brcm|rtw|wmac/i.test(s.name) ? 'wifi' : 'soc';
+				return true;
+			});
+		});
+	},
+
 	render: function(data) {
 		var board = data[0] || {}, info = data[1] || {};
 		var self = this;
 
 		var grid = E('div', { 'class': 'u-grid', 'style': 'grid-template-columns:repeat(auto-fit,minmax(210px,1fr))' }, [
 			metricCard(ICO.box,   _('System'),  'u-ov-sys',  'u-ov-sys-sub',  false),
-			metricCard(ICO.chip,  _('CPU Load'),'u-ov-cpu',  'u-ov-cpu-sub',  true),
+			metricCard(ICO.chip,  _('CPU'),     'u-ov-cpu',  'u-ov-cpu-sub',  true),
 			metricCard(ICO.ram,   _('Memory'),  'u-ov-ram',  'u-ov-ram-sub',  true),
 			metricCard(ICO.clock, _('Uptime'),  'u-ov-up',   'u-ov-up-sub',   false)
 		]);
@@ -187,9 +215,13 @@ return view.extend({
 		var ifaceCard = E('div', { 'class': 'u-card' }, [
 			E('div', { 'class': 'u-card-head' }, [
 				E('div', { 'class': 'u-card-ico' }, [ svgNode(ICO.globe) ]),
-				E('div', { 'class': 'u-card-title' }, [ _('Network Interfaces') ])
+				E('div', { 'class': 'u-card-title' }, [ _('Network Interfaces') ]),
+				E('button', { 'type': 'button', 'class': 'btn cbi-button u-card-act', 'id': 'u-ov-inet-btn',
+					'title': _('Ping the gateway and the Internet, and look up a name, from this router'),
+					'click': function(ev) { self.checkInternet(ev.currentTarget); } }, [ _('Check Internet') ])
 			]),
-			E('div', { 'id': 'u-ov-ifaces' }, [ E('div', { 'class': 'u-card-sub' }, [ _('Loading…') ]) ])
+			E('div', { 'id': 'u-ov-ifaces' }, [ E('div', { 'class': 'u-card-sub' }, [ _('Loading…') ]) ]),
+			E('div', { 'class': 'u-ov-inet', 'id': 'u-ov-inet', 'hidden': 'hidden', 'aria-live': 'polite' })
 		]);
 
 		var wifiCard = E('div', { 'class': 'u-card' }, [
@@ -318,7 +350,7 @@ return view.extend({
 				? Promise.resolve(window.__uniwrtInfo.info) : null;
 			/* station lists for the AP interfaces seen last time, and usteer,
 			   go in the same batched request as everything else */
-			var apIfs = (self._apIfs || []).slice();
+			var apIfs = (self._apIfs || []).slice(), radios = (self._surveyIfs || []).slice();
 			return Promise.all([
 				cached || L.resolveDefault(callInfo(), {}),
 				L.resolveDefault(callIfDump(), []),
@@ -326,10 +358,15 @@ return view.extend({
 				L.resolveDefault(callHints(), {}),
 				L.resolveDefault(callNetDevs(), {}),
 				Promise.all(apIfs.map(function(ifn) { return L.resolveDefault(callAssoc(ifn), []); })),
-				L.resolveDefault(callUsteer(), {})
+				L.resolveDefault(callUsteer(), {}),
+				Promise.all(radios.map(function(r) { return L.resolveDefault(callSurvey(r.ifname), []); })),
+				Promise.all((self.sensors || []).map(function(t) { return L.resolveDefault(fs.read(t.path), ''); }))
 			]).then(function(d) {
+				self.readTemps(d[8]);
 				self.update(d[0]);
+				self._ifaces = d[1];
 				self.updateIfaces(d[1]);
+				self.channelBusy(radios, d[7]);
 				self.updateWifi(d[2]);
 				self.updateClients(d[3], d[4], d[1], d[2], { ifs: apIfs, r: [ d[5], d[6] ] });
 				self.updateThroughput(d[4], d[1]);
@@ -338,7 +375,7 @@ return view.extend({
 
 		/* first interface/wifi/clients/throughput paint */
 		Promise.all([ L.resolveDefault(callIfDump(), []), L.resolveDefault(callWifi(), {}), L.resolveDefault(callHints(), {}), L.resolveDefault(callNetDevs(), {}) ])
-			.then(function(d) { self.updateIfaces(d[0]); self.updateWifi(d[1]); self.updateClients(d[2], d[3], d[0], d[1]); self.updateThroughput(d[3], d[0]); });
+			.then(function(d) { self._ifaces = d[0]; self.updateIfaces(d[0]); self.updateWifi(d[1]); self.updateClients(d[2], d[3], d[0], d[1]); self.updateThroughput(d[3], d[0]); });
 
 		return root;
 	},
@@ -351,11 +388,17 @@ return view.extend({
 
 		if (info.load && info.load.length && $('u-ov-cpu')) {
 			var load1 = info.load[0] / 65536;
-			var pct = Math.min(load1 / cores, 1) * 100;
+			/* the header's CPU usage reading (busy share of CPU time), so both
+			   show the same figure; the load average until it has one */
+			var sh = window.__uniwrtInfo;
+			var pct = (sh && sh.cpu != null && Date.now() - sh.t < 12000) ? sh.cpu : Math.min(load1 / cores, 1) * 100;
 			$('u-ov-cpu').textContent = pct.toFixed(0) + '%';
 			var meter = $('u-ov-cpu-meter');
 			if (meter) { meter.className = 'u-meter ' + level(pct); setMeter(meter, pct); }
-			$('u-ov-cpu-sub').textContent = _('Load average') + ': ' + load1.toFixed(2) + ' (' + cores + ' ' + (cores === 1 ? _('core') : _('cores')) + ')';
+			var sub = $('u-ov-cpu-sub'), soc = (this.temps || []).filter(function(t) { return t.kind === 'soc'; })[0];
+			sub.textContent = _('Load average') + ': ' + load1.toFixed(2) + ' (' + cores + ' ' + (cores === 1 ? _('core') : _('cores')) + ')'
+				+ (soc ? ' · ' + soc.c.toFixed(0) + ' °C' : '');
+			sub.title = (this.temps || []).map(function(t) { return t.name + ': ' + t.c.toFixed(1) + ' °C'; }).join('\n');
 		}
 		if (info.memory && info.memory.total && $('u-ov-ram')) {
 			var total = info.memory.total, avail = info.memory.available || info.memory.free, used = total - avail;
@@ -374,6 +417,91 @@ return view.extend({
 			else if (info.localtime) $('u-ov-up-sub').textContent = new Date(info.localtime * 1000).toLocaleString(undefined, { timeZone: 'UTC' });
 		}
 		this.updateStorage(info);
+	},
+
+	readTemps: function(vals) {
+		var out = [];
+		(this.sensors || []).forEach(function(s, i) {
+			var c = parseInt(vals[i], 10) / 1000;
+			if (c > 0 && c < 150) out.push({ name: s.name, kind: s.kind, c: c });   /* skip unset/bogus readings */
+		});
+		/* hottest SoC sensor first */
+		this.temps = out.sort(function(a, b) { return (a.kind === b.kind ? 0 : a.kind === 'soc' ? -1 : 1) || b.c - a.c; });
+	},
+
+	/* busy share of each radio's channel since the previous refresh. Most
+	   drivers count airtime cumulatively; a few reset on every read, and then
+	   the reading itself is the interval. */
+	channelBusy: function(radios, results) {
+		var prev = this._svPrev || {}, next = {}, busy = {};
+		radios.forEach(function(r, i) {
+			var e = (Array.isArray(results[i]) ? results[i] : []).filter(function(x) { return x && x.mhz === r.freq; })[0];
+			if (!e || !(e.active_time > 0) || e.busy_time == null) return;
+			var p = prev[r.radio];
+			next[r.radio] = { a: e.active_time, b: e.busy_time };
+			var da = p ? e.active_time - p.a : 0;
+			var pct = !p ? null : da > 0 ? (e.busy_time - p.b) / da : e.busy_time / e.active_time;
+			if (pct != null && pct >= 0) busy[r.radio] = Math.min(100, pct * 100);
+		});
+		this._svPrev = next;
+		this.busy = busy;
+	},
+
+	/* On demand only: ping the gateway (on an access point, the main router),
+	   ping a public address, and look up a name with the router's own resolver.
+	   Says which of the three steps fails. */
+	checkInternet: function(btn) {
+		var self = this, box = (this.root || document).querySelector('#u-ov-inet');
+		if (!box || btn.disabled) return;
+		var gw = null;
+		(Array.isArray(this._ifaces) ? this._ifaces : []).some(function(i) {
+			return i.up && (i.route || []).some(function(r) {
+				if (r.target === '0.0.0.0' && r.mask === 0 && r.nexthop && r.nexthop !== '0.0.0.0') { gw = r.nexthop; return true; }
+			});
+		});
+		var HOST = '1.1.1.1', NAME = 'openwrt.org';
+		function ping(ip) {
+			return fs.exec('/bin/ping', [ '-c', '3', '-W', '2', '-w', '5', '-q', ip ]).then(function(r) {
+				var out = (r && r.stdout) || '', got = out.match(/(\d+) packets received/), rt = out.match(/= [\d.]+\/([\d.]+)\//);
+				return { ok: !!(got && +got[1] > 0), ms: rt ? parseFloat(rt[1]) : null };
+			}).catch(function(e) { return { ok: false, err: e }; });
+		}
+		function lookup(name) {
+			return fs.exec('/usr/bin/nslookup', [ name ]).then(function(r) {
+				var out = (r && r.stdout) || '', ans = out.split(/Name:\s*/).slice(1).join(' ').match(/Address(?: \d+)?:\s*([0-9a-fA-F.:]+)/);
+				return { ok: !!ans, addr: ans ? ans[1] : null };
+			}).catch(function(e) { return { ok: false, err: e }; });
+		}
+		function row(ok, label, value) {
+			return E('div', { 'class': 'u-kv' }, [
+				E('span', { 'class': 'k' }, [ E('span', { 'class': 'u-dot ' + (ok ? 'up' : 'down') }), label ]),
+				E('span', { 'class': 'v' }, [ value ])
+			]);
+		}
+		function ms(r) { return r.ok ? (r.ms != null ? r.ms.toFixed(r.ms < 10 ? 1 : 0) + ' ms' : _('OK')) : _('No answer'); }
+
+		btn.disabled = true;
+		btn.classList.add('spinning');
+		box.hidden = false;
+		box.replaceChildren(E('div', { 'class': 'u-card-sub' }, [ _('Checking…') ]));
+		return Promise.all([ gw ? ping(gw) : Promise.resolve(null), ping(HOST), lookup(NAME) ]).then(function(r) {
+			var g = r[0], net = r[1], dns = r[2], verdict;
+			if (r.every(function(x) { return x && x.err; }))
+				verdict = _('The check could not run: %s').format(net.err.message || net.err);
+			else if (net.ok && dns.ok) verdict = _('Internet is working.');
+			else if (g && !g.ok && !net.ok) verdict = _('This router can’t reach its gateway: check the cable or the uplink.');
+			else if (!net.ok) verdict = _('The gateway answers but the Internet doesn’t: check the main router or the Internet provider.');
+			else verdict = _('The Internet answers but name lookups fail: check the DNS settings.');
+			box.replaceChildren.apply(box, [
+				g ? row(g.ok, _('Gateway %s').format(gw), ms(g)) : null,
+				row(net.ok, _('Internet (%s)').format(HOST), ms(net)),
+				row(dns.ok, _('Name lookup (%s)').format(NAME), dns.ok ? dns.addr : _('Failed')),
+				E('div', { 'class': 'u-card-sub' }, [ verdict ])
+			].filter(Boolean));
+		}).finally(function() {
+			btn.disabled = false;
+			btn.classList.remove('spinning');
+		});
 	},
 
 	updateStorage: function(info) {
@@ -601,22 +729,27 @@ return view.extend({
 	updateWifi: function(wifi) {
 		var box = (this.root || document).querySelector('#u-ov-wifi');
 		if (!box || !wifi) return;
-		var rows = [];
+		var rows = [], busy = this.busy || {}, surveyIfs = [];
 		Object.keys(wifi).forEach(function(dev) {
 			var radio = wifi[dev] || {}, ifaces = radio.interfaces || [];
+			/* one interface per radio answers for its channel */
+			var first = ifaces.filter(function(i) { return i && i.ifname && (i.iwinfo || {}).frequency; })[0];
+			if (radio.up && first) surveyIfs.push({ radio: dev, ifname: first.ifname, freq: first.iwinfo.frequency });
 			ifaces.forEach(function(i) {
 				var cfg = i.config || {}, iw = i.iwinfo || {};
 				var ssid = cfg.ssid || iw.ssid || '–';
 				/* netifd reports 'up' per radio, not per network: a network is up
 				   when its radio is and it got an interface */
 				var up = ('up' in i) ? !!i.up : (!!radio.up && !!i.ifname && !radio.disabled && cfg.disabled != '1' && cfg.disabled !== true);
-				var meta = (iw.channel ? (_('Channel %s').format(iw.channel)) : '') + (iw.signal ? ('  ' + iw.signal + ' dBm') : '');
+				var meta = (iw.channel ? (_('Channel %s').format(iw.channel)) : '') + (iw.signal ? ('  ' + iw.signal + ' dBm') : '')
+					+ (up && busy[dev] != null ? ' · ' + _('%d%% busy').format(Math.round(busy[dev])) : '');
 				rows.push(E('div', { 'class': 'u-kv' }, [
 					E('span', { 'class': 'k' }, [ E('span', { 'class': 'u-dot ' + (up ? 'up' : 'down') }), ssid ]),
-					E('span', { 'class': 'v' }, [ meta || dev ])
+					E('span', { 'class': 'v', 'title': busy[dev] != null ? _('Share of time the channel was in use, by this router or its neighbours') : '' }, [ meta || dev ])
 				]));
 			});
 		});
+		this._surveyIfs = surveyIfs;
 		box.innerHTML = '';
 		rows.length ? rows.forEach(function(r) { box.appendChild(r); }) : box.appendChild(E('div', { 'class': 'u-card-sub' }, [ _('No wireless radios') ]));
 	},
