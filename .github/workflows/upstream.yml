@@ -391,6 +391,7 @@ jobs:
         git_clone https://github.com/masmbit/luci-app-openvpn-plus
         git_clone https://github.com/xxi-arch/luci-app-device-manager
         git_clone https://github.com/jerrykuku/luci-theme-argon && rm -rf luci-theme-argon/compat
+        git_clone https://github.com/stackia/rtp2httpd rtp2httpd1 && mv -f rtp2httpd1/openwrt-support/* ./;rm -rf rtp2httpd1
         ) &
         (
         git_clone https://github.com/VolanticSystems/luci-app-appflow
@@ -464,7 +465,7 @@ jobs:
         git_sparse_clone master "https://github.com/openwrt/packages" net/shunt
         git_sparse_clone master "https://github.com/immortalwrt/packages" net/n2n net/daed net/qbittorrent \
         net/amule net/cdnspeedtest net/minieap net/ddns-go net/sysuh3c net/3proxy utils/filebrowser net/cloudreve \
-        net/go-nats net/go-wol net/bitsrunlogin-go net/transfer net/udp2raw net/msd_lite net/rtp2httpd \
+        net/go-nats net/go-wol net/bitsrunlogin-go net/transfer net/udp2raw net/msd_lite \
         net/subconverter net/ngrokc net/scutclient net/gost net/ua2f net/qBittorrent-Enhanced-Edition \
         net/tinyportmapper net/nexttrace net/rustdesk-server net/tuic-server net/transmission-web-control \
         net/ipset-lists net/ShadowVPN net/nps net/dnsforwarder \
