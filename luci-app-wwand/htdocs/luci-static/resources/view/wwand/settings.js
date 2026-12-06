@@ -226,9 +226,11 @@ function bandPicker(known, selected) {
 var RAT_ORDER_LABELS = { gsm: 'GSM', umts: 'UMTS', lte: 'LTE', nr5g: 'NR5G',
 	'td-scdma': 'TD-SCDMA', cdma1x: 'CDMA 1x', evdo: 'EVDO' };
 
-function ratOrderPicker(current, writable) {
-	/* slots QMI cannot name (a BG96's eMTC/NB-IoT, read as 0): the daemon
-	   refuses to rewrite such an order, so it is shown, not offered */
+function ratOrderPicker(current, writable, fixed) {
+	/* slots QMI cannot name (a BG96's eMTC/NB-IoT, read as 0), or a firmware
+	   the daemon saw accept an order and keep its own (`rat_order_fixed`, a
+	   T99W175): the daemon refuses to rewrite either, so it is shown, not
+	   offered */
 	if (!writable)
 		return E('div', {}, [
 			/* in an array: the slots are the modem's values, and a bare
@@ -236,7 +238,9 @@ function ratOrderPicker(current, writable) {
 			E('div', {}, [ current.map(function(n) {
 				return RAT_ORDER_LABELS[n] || ((n === 0 || n === -1) ? _('(slot without a name)') : String(n));
 			}).join(' → ') ]),
-			E('em', {}, _('Read only: the list has entries this interface cannot name (IoT technologies). Change it with the modem vendor\'s command.'))
+			E('em', {}, fixed
+				? _('Read only: this modem accepts a new order and keeps its own, so it cannot be changed here.')
+				: _('Read only: the list has entries this interface cannot name (IoT technologies). Change it with the modem vendor\'s command.'))
 		]);
 
 	var names = current.slice();
@@ -1369,7 +1373,10 @@ return view.extend({
 		   modem fail (luci-app-wwand#9). */
 		var settable = Array.isArray(s.settable) ? s.settable : null;
 		var can = function(k) { return !settable || settable.indexOf(k) >= 0; };
-		var sharedNr = !!s.nr_bands_shared;
+		/* one NR list for SA and NSA: a Fibocom's +GTACT, or a Qualcomm
+		   firmware that reports only the combined mask (NAS TLV 0x28,
+		   `nr5g_bands_combined`) — the daemon refuses two different lists */
+		var sharedNr = !!s.nr_bands_shared || !!s.nr5g_bands_combined;
 		var sup = s.supported || {};
 		/* offer only the bands the module lists: +GTACT aborts the whole
 		   write on one it does not know */
@@ -1405,7 +1412,7 @@ return view.extend({
 		   passthrough): with nothing read there is nothing to reorder */
 		var ratOrder = Array.isArray(s.rat_order) ? s.rat_order : null;
 		var orderWritable = ratOrder && s.rat_order_writable !== false;
-		var orderPicker = ratOrder ? ratOrderPicker(ratOrder, orderWritable) : null;
+		var orderPicker = ratOrder ? ratOrderPicker(ratOrder, orderWritable, !!s.rat_order_fixed) : null;
 
 		var collect = function() {
 			// start from the bits we do not render, so they survive the save
