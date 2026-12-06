@@ -57,8 +57,17 @@ function action_word_prefix(first, words, n, i) {
 	}
 	return 0
 }
-function strip_leading_rule_hint(s, first, rest) {
-	sub(/^\[[[:space:]]*[0-9.]+\][[:space:]]*/, "", s)
+function strip_leading_rule_hint(s, first, rest, native) {
+	native = sub(/^\[[[:space:]]*[0-9.]+\][[:space:]]*/, "", s)
+	if (native && match(s, "^[A-Za-z0-9_.-]+([ 	]+[A-Za-z0-9_.-]+)+([ 	]+|:+[ 	]*)(IN=|OUT=|SRC=|DST=|PROTO=)")) {
+		rest = substr(s, 1, RLENGTH)
+		match(rest, "^[A-Za-z0-9_.-]+")
+		first = substr(rest, RSTART, RLENGTH)
+		if (!action_word_prefix(first)) {
+			match(rest, "(IN=|OUT=|SRC=|DST=|PROTO=)")
+			return substr(s, RSTART)
+		}
+	}
 	if (match(tolower(s), /^fw4:[[:space:]]*/))
 		s = substr(s, RSTART + RLENGTH)
 	if (match(s, "^[A-Za-z0-9_.-]+(:|[[:space:]]+)(IN=|OUT=|SRC=|DST=|PROTO=)")) {

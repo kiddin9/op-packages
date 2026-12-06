@@ -65,8 +65,9 @@ targets_add() {
 	esc_key="$1"
 	esc_val="$2"
 	[ -n "$esc_key" ] && [ -n "$esc_val" ] || return 0
-	case "$TARGETS_OUT" in
-		*"\"$esc_key\":"*) return 0 ;;
+	# A comma anchors the beginning of a complete serialized member.
+	case ",$TARGETS_OUT" in
+		*",\"$esc_key\":"*) return 0 ;;
 	esac
 	_pair_len=$(( ${#esc_key} + ${#esc_val} + 5 ))
 	_next_len=$(( ${#OUT} + ${#TARGETS_OUT} + _pair_len ))
@@ -91,8 +92,8 @@ map_add() {
 	case "$key" in
 		*[\"\\*?[]*) ;;
 		*)
-			case "$OUT" in
-				*"\"$key\":"*) return 0 ;;
+			case ",$OUT" in
+				*",\"$key\":"*) return 0 ;;
 			esac
 			;;
 	esac
@@ -102,13 +103,14 @@ map_add() {
 }
 
 # Prepared nft records contain JSON string content with no raw tab/newline.
+# The leading comma anchors a full JSON member, not a quoted key suffix.
 # Keep one global first-wins map and identical key/byte caps for both sources.
 map_add_escaped() {
 	esc_key="$1"
 	esc_val="$2"
 	[ -n "$esc_key" ] && [ -n "$esc_val" ] || return 0
-	case "$OUT" in
-		*"\"$esc_key\":"*) return 0 ;;
+	case ",$OUT" in
+		*",\"$esc_key\":"*) return 0 ;;
 	esac
 	_pair_len=$(( ${#esc_key} + ${#esc_val} + 5 ))
 	_next_len=$(( ${#OUT} + _pair_len ))
@@ -306,15 +308,18 @@ map_uci_rule_targets() {
 		slug="${rest%%${_tab}*}"
 		target="${rest#*"$_tab"}"
 		is_uci_style_name "$name" && is_uci_style_name "$target" || continue
-		# Do not attach targets to UCI names excluded by the rule-map caps.
-		case "$OUT" in
-			*"\"$name\":\"$name\""*) ;;
+		# Match the complete label member, including both JSON delimiters.
+		case ",$OUT," in
+			*",\"$name\":\"$name\","*) ;;
 			*) continue ;;
 		esac
 		targets_add "$name" "$target"
 		[ -n "$_targets_overflow" ] && break
 		if [ -n "$slug" ] && [ "$slug" != "$name" ]; then
-			targets_add "$slug" "$target"
+			# Only attach an alias when the label map assigned it to this rule.
+			case ",$OUT," in
+				*",\"$slug\":\"$name\","*) targets_add "$slug" "$target" ;;
+			esac
 		fi
 	done <<EOF
 $_uci_names

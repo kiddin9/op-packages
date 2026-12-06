@@ -1154,6 +1154,8 @@ return view.extend({
 		const own = Object.prototype.hasOwnProperty;
 		if (own.call(this.ruleTargets, hint) && typeof this.ruleTargets[hint] === 'string')
 			return this.ruleTargets[hint];
+		/* An exact label must not inherit a different rule's case-folded target. */
+		if (own.call(this.rulesMap, hint) && typeof this.rulesMap[hint] === 'string') return '';
 
 		const slug = hint.toLowerCase();
 		if (own.call(this.ruleTargets, slug) && typeof this.ruleTargets[slug] === 'string')
