@@ -340,6 +340,100 @@ function get_first_proxy_node_id(prefer_node_id)
 	return first_socks
 end
 
+function get_bootstrap_proxy_node_id(prefer_shunt_id)
+	local valid_list = api.get_valid_nodes()
+	local normal_map = {}
+	local avail_cache = {}
+	for _, e in ipairs(valid_list) do
+		if e.node_type == "normal" then
+			local t = e.type or ""
+			if avail_cache[t] == nil then
+				avail_cache[t] = api.is_node_type_available(t)
+			end
+			if avail_cache[t] then
+				normal_map[e[".name"]] = e
+			end
+		end
+	end
+	if not next(normal_map) then
+		return nil
+	end
+
+	local wg_fallback = nil
+	local function pick(id)
+		if not id or id == "" or id:find("^_") then return nil end
+		local item = normal_map[id]
+		if not item then return nil end
+		if item.protocol == "wireguard" then
+			wg_fallback = wg_fallback or id
+			return nil
+		end
+		return id
+	end
+
+	local snode = (prefer_shunt_id and prefer_shunt_id ~= "") and api.uci_get_c(prefer_shunt_id) or nil
+	if snode and snode[".type"] == "socks" and snode.node then
+		snode = api.uci_get_c(snode.node)
+	end
+	if not snode then
+		local gnode = api.uci_get_c("@global[0]", "node")
+		if gnode and gnode ~= "" then
+			local direct_pick = pick(gnode)
+			if direct_pick then return direct_pick end
+			snode = api.uci_get_c(gnode)
+			if snode and snode[".type"] == "socks" and snode.node then
+				local sp = pick(snode.node)
+				if sp then return sp end
+				snode = api.uci_get_c(snode.node)
+			end
+		end
+	end
+
+	if snode and snode.protocol == "_shunt" then
+		local c = pick(snode.ruleset_download_detour) or pick(snode.default_node)
+		if c then return c end
+		for _, fb in ipairs(to_array(snode.default_fallback_nodes)) do
+			c = pick(fb)
+			if c then return c end
+		end
+		local sgroup = (snode.shunt_group or ""):lower()
+		if snode.shunt_mode == "simple" then
+			local found
+			api.uci_foreach_c("simple_shunt_rule", function(r)
+				if found or r.enabled == "0" then return end
+				if (r.group or ""):lower() ~= sgroup then return end
+				found = pick(r.node)
+				if not found then
+					for _, fb in ipairs(to_array(r.fallback_nodes)) do
+						found = pick(fb)
+						if found then break end
+					end
+				end
+			end)
+			if found then return found end
+		else
+			local found
+			api.uci_foreach_c("shunt_rules", function(sr)
+				if found then return end
+				if (sr.group or ""):lower() ~= sgroup then return end
+				found = pick(snode[sr[".name"]])
+			end)
+			if found then return found end
+		end
+	end
+
+	local first_norm = api.get_first_normal_node()
+	if first_norm then
+		local fp = pick(first_norm[".name"])
+		if fp then return fp end
+	end
+	for _, e in ipairs(valid_list) do
+		local ep = pick(e[".name"])
+		if ep then return ep end
+	end
+	return wg_fallback
+end
+
 function get_effective_default_node(node)
 	local val = node and node.default_node or nil
 	if val and val ~= "" then
@@ -863,10 +957,15 @@ function build_singbox_simple(ctx)
 		if spec.kind == "geo" then
 			local t = geo_rule_set(spec.category, spec.name)
 			if t then
-				if spec.category == "geosite" then
-					GEO_VAR.SITE_TAGS[spec.name] = true
-				else
-					GEO_VAR.IP_TAGS[spec.name] = true
+				if t.type == "local" then
+					if spec.category == "geosite" then
+						GEO_VAR.SITE_TAGS[spec.name] = true
+					else
+						GEO_VAR.IP_TAGS[spec.name] = true
+					end
+				elseif t.type == "remote" then
+					has_remote_rs = true
+					remote_rs_list[#remote_rs_list + 1] = t
 				end
 				add_rule_set(t)
 				return t.tag, spec.category

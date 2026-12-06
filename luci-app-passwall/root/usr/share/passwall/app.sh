@@ -648,7 +648,7 @@ start_global() {
 			local geoip_path="${GEO_DIR%/}/geoip.dat"
 			local geosite_path="${GEO_DIR%/}/geosite.dat"
 			if { [ "$(config_n_get $NODE shunt_mode)" != "simple" ] || [ "$(config_n_get $NODE ruleset_url_base)" = "local" ]; } && { [ ! -s "$geoip_path" ] || [ ! -s "$geosite_path" ]; }; then
-				echolog "* 缺少Geo规则文件，TCP Sing-Box分流节点无法正常使用！"
+				echolog "* 未检测到本地 Geo 规则文件，Sing-Box 分流已自动回退使用远程 .srs 规则集。"
 			fi
 			[ "$(config_n_get $NODE fakedns)" = "1" ] && {
 				USE_FAKEDNS=1
@@ -1772,6 +1772,114 @@ acl_app() {
 	fi
 }
 
+node_needs_local_geodata() {
+	local nid="$1"
+	[ -z "$nid" ] || [ "$nid" = "nil" ] || [ "$nid" = "default" ] && return 1
+	if [ "$(config_get_type "$nid")" = "socks" ]; then
+		nid=$(config_n_get "$nid" node)
+		[ -z "$nid" ] && return 1
+	fi
+	[ "$(config_get_type "$nid")" = "nodes" ] || return 1
+	[ "$(config_n_get "$nid" protocol)" = "_shunt" ] || return 1
+
+	local ntype=$(echo "$(config_n_get "$nid" type)" | tr 'A-Z' 'a-z')
+	if [ "$ntype" = "xray" ]; then
+		return 0
+	elif [ "$ntype" = "sing-box" ]; then
+		if [ -z "$SINGBOX_BIN" ] && [ -n "$XRAY_BIN" ]; then
+			return 0
+		fi
+		if [ "$(config_n_get "$nid" shunt_mode)" = "simple" ] && [ "$(config_n_get "$nid" ruleset_url_base)" = "local" ]; then
+			return 0
+		fi
+	fi
+	return 1
+}
+
+ensure_local_geodata() {
+	local geoip_path="${GEO_DIR%/}/geoip.dat"
+	local geosite_path="${GEO_DIR%/}/geosite.dat"
+	[ -s "$geoip_path" ] && [ -s "$geosite_path" ] && return 0
+
+	local need_geo=0
+	local prefer_shunt=""
+
+	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && node_needs_local_geodata "$NODE"; then
+		need_geo=1
+		prefer_shunt="$NODE"
+	fi
+
+	if [ "$need_geo" = "0" ] && [ "$SOCKS_ENABLED" = "1" ]; then
+		local sid snode
+		for sid in $(uci -q show "$CONFIG" | grep "=socks$" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
+			[ "$(config_n_get "$sid" enabled 0)" = "1" ] || continue
+			snode=$(config_n_get "$sid" node)
+			if node_needs_local_geodata "$snode"; then
+				need_geo=1
+				prefer_shunt="$snode"
+				break
+			fi
+		done
+	fi
+
+	if [ "$need_geo" = "0" ] && [ "$ENABLED_ACLS" = "1" ]; then
+		local aid anode
+		for aid in $(uci -q show "$CONFIG" | grep "=acl_rule$" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
+			[ "$(config_n_get "$aid" enabled 0)" = "1" ] || continue
+			[ "$(config_n_get "$aid" use_global_config 0)" = "1" ] && continue
+			anode=$(config_n_get "$aid" node)
+			if node_needs_local_geodata "$anode"; then
+				need_geo=1
+				prefer_shunt="$anode"
+				break
+			fi
+		done
+	fi
+
+	if [ "$need_geo" = "0" ] && { [ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$ENABLED_ACLS" = "1" ]; }; then
+		if [ "$(config_n_get @global_rules[0] enable_geoview 0)" = "1" ] && \
+		   [ -n "$(first_type "$(config_n_get @global_app[0] geoview_file)" geoview)" ]; then
+			need_geo=1
+		fi
+	fi
+
+	[ "$need_geo" = "1" ] || return 0
+
+	local missing_geo=""
+	[ ! -s "$geoip_path" ] && missing_geo="geoip"
+	[ ! -s "$geosite_path" ] && missing_geo="${missing_geo:+$missing_geo,}geosite"
+	[ -z "$missing_geo" ] && return 0
+
+	echolog "检测到当前配置依赖本地 Geo 规则库且缺失 [${missing_geo}]，正在自动拉取到本地..."
+	mkdir -p "${GEO_DIR%/}" 2>/dev/null
+
+	local boot_socks="" boot_port=""
+	local boot_node=$(PASSWALL_PREFER_SHUNT="$prefer_shunt" lua -e "local s = require 'luci.passwall.util_simple_shunt'; print(s.get_bootstrap_proxy_node_id(os.getenv('PASSWALL_PREFER_SHUNT')) or '')" 2>/dev/null)
+	if [ -n "$boot_node" ]; then
+		boot_port=$(get_new_port 1090 tcp)
+		if [ -n "$boot_port" ]; then
+			NO_REC_PROCESS=1 run_socks flag=geo_boot node="$boot_node" bind=127.0.0.1 socks_port="$boot_port" config_file=geo_boot.json log_file=/dev/null
+			local _w
+			for _w in 1 2 3; do
+				if [ "$(check_port_exists "$boot_port" tcp)" != "0" ]; then
+					boot_socks="127.0.0.1:${boot_port}"
+					break
+				fi
+				sleep 1
+			done
+		fi
+	fi
+
+	PASSWALL_BOOT_SOCKS="$boot_socks" lua "$APP_PATH/rule_update.lua" log "$missing_geo" auto_sync
+
+	if [ -n "$boot_port" ]; then
+		local pf="$TMP_PATH/geo_boot_plugin.pid"
+		[ -s "$pf" ] && kill -9 "$(head -n1 "$pf")" >/dev/null 2>&1
+		busybox pgrep -af "$TMP_BIN_PATH" | awk '/geo_boot\.json/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
+		rm -rf "$TMP_PATH/geo_boot"* "$TMP_PATH/direct_node_list"
+	fi
+}
+
 start() {
 	busybox pgrep -f ${TMP_PATH}/bin > /dev/null 2>&1 && {
 		logger -t PSW-RESTART "Upgrade or overload residue is detected, and the subprocess is being called to perform complete cleaning..."
@@ -1782,6 +1890,7 @@ start() {
 	set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
 	get_config
 	GEO_DIR=$(config_n_get @global_rules[0] v2ray_location_asset "/usr/share/v2ray/")
+	ensure_local_geodata
 	export XRAY_LOCATION_ASSET="$TMP_PATH2/geodata"
 	mkdir -p "$XRAY_LOCATION_ASSET" 2>/dev/null
 	local geo_file

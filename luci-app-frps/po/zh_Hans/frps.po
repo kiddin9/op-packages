@@ -47,7 +47,7 @@ msgstr "允许的端口"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:449
 msgid "Assets dir"
-msgstr "资源目录"
+msgstr "静态资源目录"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:350
 msgid "Audience OIDC tokens should contain."
@@ -135,7 +135,7 @@ msgstr "已禁用"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:220
 msgid "Do not update traffic when TCPMUX passthrough is enabled."
-msgstr "启用 TCPMUX 透传时不更新流量。"
+msgstr "启用 TCPMUX 透传时不修改传输内容。"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:224
 msgid "Domain suffix for subdomain-based HTTP/HTTPS proxies."
@@ -168,6 +168,10 @@ msgstr "启用 TCP 流多路复用。此设置必须与 frpc 一致。"
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:453
 msgid "Enable pprof"
 msgstr "启用 pprof"
+
+#: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:102
+msgid "Enable service"
+msgstr "启用服务"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:402
 msgid "Enable web HTTPS"
@@ -284,7 +288,7 @@ msgstr "日志级别"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:371
 msgid "Log max days"
-msgstr "日志最大天数"
+msgstr "日志保留天数"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:363
 msgid "Log output"
@@ -296,15 +300,15 @@ msgstr "日志输出路径或 console。"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:112
 msgid "Log stderr"
-msgstr "错误日志"
+msgstr "记录标准错误"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:102
 msgid "Log stdout"
-msgstr "普通日志"
+msgstr "记录标准输出"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:475
 msgid "Max pool count"
-msgstr "最大连接池数量"
+msgstr "最大连接池大小"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:560
 msgid "Max ports per client"
@@ -316,7 +320,7 @@ msgstr "保留日志的最大天数。"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:476
 msgid "Maximum pool count for each proxy."
-msgstr "每个代理的最大连接池数量。"
+msgstr "每个代理的最大连接池大小。"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:561
 msgid "Maximum ports each client can use. 0 means no limit."
@@ -544,7 +548,7 @@ msgstr "启动设置"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:223
 msgid "Subdomain host"
-msgstr "子域主机"
+msgstr "子域名后缀"
 
 #: applications/luci-app-frps/htdocs/luci-static/resources/view/frps.js:495
 msgid "TCP keepalive"

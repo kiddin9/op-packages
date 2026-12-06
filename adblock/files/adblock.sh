@@ -81,6 +81,7 @@ adb_repchunksize="1"
 adb_represolve="0"
 adb_lookupdomain="localhost"
 adb_srtmem="8"
+adb_minmem="32"
 adb_action="${1}"
 adb_packages=""
 adb_cnt=""
@@ -179,6 +180,11 @@ f_load() {
 
 	adb_srtmem="$((${free_mem} / 2 / ${adb_cores}))"
 	[ "${adb_srtmem}" -lt "8" ] && adb_srtmem="8"
+	case "${adb_minmem}" in
+	"" | *[!0-9]*)
+		adb_minmem="32"
+		;;
+	esac
 
 	# sync cron schedule on service lifecycle actions
 	#
@@ -734,7 +740,7 @@ f_dns() {
 		done
 		if [ "${adb_action}" != "search" ] && [ "${adb_action}" != "report" ] &&
 			[ "${adb_action}" != "suspend" ] && [ "${adb_action}" != "resume" ]; then
-			if [ "${adb_dnsflush}" = "1" ] || [ "${free_mem:-"0"}" -lt "64" ]; then
+			if [ "${adb_dnsflush}" = "1" ] || [ "${free_mem:-"0"}" -lt "64" ] || [ "${free_mem:-"0"}" -lt "$((${adb_minmem:-32} + 16))" ]; then
 				printf '%b' "${adb_dnsheader}" >"${adb_finaldir}/${adb_dnsfile}"
 				f_dnsup
 			elif [ ! -f "${adb_finaldir}/${adb_dnsfile}" ]; then
@@ -1134,6 +1140,93 @@ f_passwall_sync() {
 			done
 		fi
 	done
+}
+
+# enforce dynamic available-memory budget cap on merged domain list (prevents multi-instance DNS OOM)
+#
+f_memcap() {
+	local src="${1}" tmp_cap="${1}.cap" raw_blk="${adb_tmpdir}/tmp.raw.blocklist" rem_allow="${adb_tmpdir}/tmp.rem.allowlist"
+	local free_mem usable_mb dns_mult="1" bpd dom_per_mb max_dom total_dom kept_dom pw_c
+
+	[ ! -s "${src}" ] || [ "${adb_dns}" = "raw" ] || [ "${adb_minmem:-0}" -le "0" ] && return 0
+
+	free_mem="$(f_mem)"
+	if [ "${adb_dns}" = "dnsmasq" ]; then
+		for pw_c in /tmp/etc/passwall/acl/*/dnsmasq.conf /tmp/etc/passwall2/acl/*_dnsmasq.conf; do
+			[ -f "${pw_c}" ] && dns_mult="$((dns_mult + 1))"
+		done
+	elif [ "${adb_dns}" = "smartdns" ]; then
+		for pw_c in /tmp/etc/passwall/acl/*/smartdns.conf; do
+			[ -f "${pw_c}" ] && dns_mult="$((dns_mult + 1))"
+		done
+	fi
+
+	bpd="$((dns_mult * 110))"
+	[ "${adb_dnsshift}" = "0" ] && bpd="$((bpd + 30))"
+	dom_per_mb="$((1048576 / bpd))"
+	usable_mb="$((free_mem - adb_minmem))"
+	if [ "${usable_mb}" -le "0" ]; then
+		max_dom="0"
+	else
+		max_dom="$((usable_mb * dom_per_mb))"
+	fi
+
+	total_dom="$("${adb_awkcmd}" 'END { print NR + 0 }' "${src}" 2>>"${adb_errorlog}")"
+	[ "${total_dom:-0}" -le "${max_dom}" ] && return 0
+
+	if [ "${max_dom}" -le "0" ]; then
+		if [ -s "${raw_blk}" ]; then
+			"${adb_awkcmd}" -v has_blk="1" '
+				FILENAME == ARGV[1] { prio[$1] = 1; next }
+				($0 in prio) { print }
+			' "${raw_blk}" "${src}" >"${tmp_cap}" 2>>"${adb_errorlog}"
+		else
+			: >"${tmp_cap}"
+		fi
+	else
+		"${adb_awkcmd}" -v cap="${max_dom}" -v blk="${raw_blk}" '
+			BEGIN {
+				FS = "."
+				if (blk != "") {
+					while ((getline line < blk) > 0) {
+						if (line != "") prio[line] = 1
+					}
+					close(blk)
+				}
+			}
+			NR == FNR {
+				if ($0 in prio) n1++
+				else if (NF == 2) n2++
+				else n3++
+				next
+			}
+			FNR == 1 {
+				q1 = (n1 <= cap) ? n1 : cap
+				rem = cap - q1
+				q2 = (n2 <= rem) ? n2 : rem
+				q3 = rem - q2
+				acc2 = 0; acc3 = 0; k1 = 0
+			}
+			{
+				if ($0 in prio) {
+					if (k1 < q1) { print; k1++ }
+				} else if (NF == 2) {
+					if (q2 > 0) {
+						acc2 += q2
+						if (acc2 >= n2) { print; acc2 -= n2 }
+					}
+				} else if (q3 > 0) {
+					acc3 += q3
+					if (acc3 >= n3) { print; acc3 -= n3 }
+				}
+			}
+		' "${src}" "${src}" >"${tmp_cap}" 2>>"${adb_errorlog}"
+	fi
+
+	[ -f "${tmp_cap}" ] && "${adb_mvcmd}" -f "${tmp_cap}" "${src}" || : >"${src}"
+	kept_dom="$("${adb_awkcmd}" 'END { print NR + 0 }' "${src}" 2>>"${adb_errorlog}")"
+	f_log "info" "low memory protection capped blocklist from ${total_dom} to ${kept_dom} domains (${free_mem} MB free, ${dns_mult} DNS instance(s), threshold ${adb_minmem} MB)"
+	return 0
 }
 
 # sanitize and pre-validate generated DNS blocklist file before applying to live DNS backend
@@ -1659,7 +1752,18 @@ f_list() {
 				{
 					[ -f "${adb_blocklist}" ] && "${adb_catcmd}" "${adb_blocklist}"
 					if [ "${adb_block_cnshort}" = "1" ]; then
-						printf '%s\n' amemv.com tiktokv.com snssdk.com douyin.com douyincdn.com douyinpic.com douyinvod.com iesdouyin.com ixigua.com pstatp.com ixiguavideo.com v.kandian.qq.com yximgs.com gifshow.com ksapisrv.com kuaishoupay.com ksyun.com live.xycdn.com danuoyi.alicdn.com v.weishi.qq.com pearvideo.com miaopai.com kuaishou.com qupai.me meipai.com huoshan.com ergengtv.com baijiahao.baidu.com xiongzhang.baidu.com
+						printf '%s\n' \
+							douyin.com iesdouyin.com douyincdn.com douyinpic.com douyinvod.com idouyinvod.com douyinstatic.com douyinliving.com \
+							amemv.com tiktokv.com snssdk.com pstatp.com huoshan.com huoshanzhibo.com huoshanstatic.com duoshan.com dig.bdurl.net \
+							hongguoduanju.com fqnovel.com fqnovelpic.com fqnovelvod.com fqnovelim.com fanqienovel.com changdunovel.com novelfm.com \
+							ixigua.com ixiguavideo.com bdxiguaimg.com bdxiguavod.com 365yg.com pipix.com pipixia.com \
+							kuaishou.com gifshow.com kwai.com kwai.net kwaicdn.com kwimgs.com yximgs.com kspkg.com ksapisrv.com \
+							kuaishoupay.com kuaishouzt.com kuaishouzt.cn kwaizt.cn inkuai.com hdns.ksyun.com kuaishou.httpdns.pro \
+							channels.weixin.qq.com finder.video.qq.com findermp.video.qq.com weishi.qq.com weishi.com v.kandian.qq.com \
+							dianzhong.com zqbkj.cn dzods.cn kuaikaw.cn hemajuchang.com \
+							haokan.baidu.com quanmin.baidu.com baijiahao.baidu.com xiongzhang.baidu.com \
+							izuiyou.com xiaochuankeji.cn ippzone.com meipai.com miaopai.com xiaokaxiu.com yixia.com \
+							pearvideo.com qupai.me ergengtv.com live.xycdn.com danuoyi.alicdn.com
 					fi
 				} | f_chkdom local >"${adb_tmpdir}/tmp.raw.${src_name}"
 				if [ "${adb_tld}" = "1" ]; then
@@ -2001,6 +2105,15 @@ f_switch() {
 	# resume adblock processing
 	#
 	elif [ "${status}" = "paused" ] && [ "${mode}" = "resume" ]; then
+		if [ "${adb_dns}" != "raw" ] && [ "${adb_minmem:-0}" -gt "0" ]; then
+			local cur_mem="$(f_mem)"
+			if [ "${cur_mem:-0}" -lt "${adb_minmem}" ]; then
+				f_log "info" "available memory (${cur_mem} MB) below protection threshold (${adb_minmem} MB), skipping blocklist load to prevent OOM"
+				f_jsnup "paused"
+				f_rmtemp
+				return 0
+			fi
+		fi
 
 		# resume via external DNS bridge
 		#
@@ -2377,6 +2490,21 @@ f_main() {
 	local need_net="0" probe_host="" boot_expected="0" boot_missing="0" jail_cand=""
 	adb_validate_failed="0"
 
+	# low-memory circuit breaker before downloading or merging blocklists
+	#
+	if [ "${adb_dns}" != "raw" ] && [ "${adb_minmem:-0}" -gt "0" ]; then
+		local cur_mem="$(f_mem)"
+		if [ "${cur_mem:-0}" -lt "${adb_minmem}" ]; then
+			printf '%b' "${adb_dnsheader}" >"${adb_finaldir}/${adb_dnsfile}"
+			f_dnsup >/dev/null 2>&1 || true
+			adb_cnt="0"
+			f_jsnup "error"
+			f_log "info" "available memory (${cur_mem} MB) below protection threshold (${adb_minmem} MB), skipping blocklist load to prevent OOM"
+			f_rmtemp
+			return 0
+		fi
+	fi
+
 	# allow- and blocklist preparation
 	#
 	for entry in ${adb_locallist}; do
@@ -2576,6 +2704,7 @@ f_main() {
 	#
 	if f_list merge && [ -s "${adb_tmpdir}/${adb_dnsfile}" ]; then
 		[ "${adb_tld}" = "1" ] && f_tld "${adb_tmpdir}/${adb_dnsfile}"
+		f_memcap "${adb_tmpdir}/${adb_dnsfile}"
 		f_list final
 	else
 		printf '%b' "${adb_dnsheader}" >"${adb_finaldir}/${adb_dnsfile}"

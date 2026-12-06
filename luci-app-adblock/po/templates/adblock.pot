@@ -197,7 +197,7 @@ msgstr ""
 msgid "Block Rate"
 msgstr ""
 
-msgid "Block mainstream domestic short-video apps and websites (Douyin, Kuaishou, Xigua, Weishi, etc.)."
+msgid "Block mainstream domestic short-video & micro-drama platforms (Douyin, Kuaishou, Hongguo, WeChat Channels, Xigua, Haokan, Weishi, Pipixia, Hema, etc.)."
 msgstr ""
 
 msgid "Blocked"
@@ -1131,4 +1131,22 @@ msgid "smartdns"
 msgstr ""
 
 msgid "unbound"
+msgstr ""
+
+msgid "32 MB (Default)"
+msgstr ""
+
+msgid "Available memory (%s MB) is below the protection threshold (%s MB); skipped blocklist loading to prevent OOM"
+msgstr ""
+
+msgid "Disabled (0 MB)"
+msgstr ""
+
+msgid "Low Memory Protection Threshold"
+msgstr ""
+
+msgid "Low memory protection active: capped blocklist from %s to %s domains (%s MB free across %s DNS instance(s), threshold %s MB)"
+msgstr ""
+
+msgid "Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for PassWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable."
 msgstr ""

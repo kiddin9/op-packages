@@ -37,22 +37,17 @@ function non_fw_prefix(s, lc) {
 	lc = tolower(s)
 	return lc ~ "^(dnsmasq|procd|ubusd|netifd|odhcpd|logd|dropbear|uhttpd|hostapd|wpad)([^a-z0-9_-]|$)"
 }
-function strip_kv(s, out, i, n, prev, rest) {
+function strip_kv(s, out, keep) {
 	# Same boundary as JS /\b[A-Z][A-Z0-9_]*=/. tagX=DROP keeps DROP.
 	out = ""
-	i = 1
-	n = length(s)
-	while (i <= n) {
-		prev = (i == 1) ? "" : substr(s, i - 1, 1)
-		rest = substr(s, i)
-		if ((prev == "" || prev !~ /[A-Za-z0-9_]/) && match(rest, /^[A-Z][A-Z0-9_]*=[^[:space:]]+/)) {
-			i += RLENGTH
-			continue
-		}
-		out = out substr(s, i, 1)
-		i++
+	while (match(s, /(^|[^A-Za-z0-9_])[A-Z][A-Z0-9_]*=[^[:space:]]+/)) {
+		keep = RSTART - 1
+		# Preserve the boundary byte when the match includes one.
+		if (substr(s, RSTART, 1) !~ /[A-Z]/) keep++
+		out = out substr(s, 1, keep)
+		s = substr(s, RSTART + RLENGTH)
 	}
-	return out
+	return out s
 }
 function action_word_prefix(first, words, n, i) {
 	n = split("ACCEPT ALLOW PASS DROP REJECT DENY BLOCK", words, " ")

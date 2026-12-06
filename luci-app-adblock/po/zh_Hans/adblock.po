@@ -201,8 +201,8 @@ msgstr "IP 黑名单"
 msgid "Block Rate"
 msgstr "拦截率"
 
-msgid "Block mainstream domestic short-video apps and websites (Douyin, Kuaishou, Xigua, Weishi, etc.)."
-msgstr "一键屏蔽抖音、快手、火山、西瓜视频、微视、秒拍等主流短视频平台域名。"
+msgid "Block mainstream domestic short-video & micro-drama platforms (Douyin, Kuaishou, Hongguo, WeChat Channels, Xigua, Haokan, Weishi, Pipixia, Hema, etc.)."
+msgstr "屏蔽国内主流短视频与微短剧平台（抖音、快手、红果短剧、微信视频号、西瓜、好看视频、微视、皮皮虾、河马剧场等）。"
 
 msgid "Blocked"
 msgstr "已拦截"
@@ -1136,3 +1136,21 @@ msgstr "smartdns"
 
 msgid "unbound"
 msgstr "unbound"
+
+msgid "32 MB (Default)"
+msgstr "32 MB（默认）"
+
+msgid "Available memory (%s MB) is below the protection threshold (%s MB); skipped blocklist loading to prevent OOM"
+msgstr "当前可用内存（%s MB）低于保护阈值（%s MB），已跳过规则加载以防止内存溢出（OOM）"
+
+msgid "Disabled (0 MB)"
+msgstr "禁用（0 MB）"
+
+msgid "Low Memory Protection Threshold"
+msgstr "低内存保护阈值"
+
+msgid "Low memory protection active: capped blocklist from %s to %s domains (%s MB free across %s DNS instance(s), threshold %s MB)"
+msgstr "已触发低内存保护：拦截规则已从 %s 条自动缩减至 %s 条（当前可用内存 %s MB，%s 个 DNS 实例，保底阈值 %s MB）"
+
+msgid "Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for PassWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable."
+msgstr "至少保留的系统可用内存（MB）。当规则过大或开启 PassWall 多实例时会自动按内存预算缩减规则上限，低于该阈值时跳过加载以防死机；设为 0 则禁用保护。"

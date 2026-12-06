@@ -1167,3 +1167,7 @@ msgstr "实时轮询需要读取系统日志的权限。"
 
 msgid "Could not verify permissions for live polling — retrying…"
 msgstr "无法验证实时轮询权限，正在重试…"
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
+msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
+msgstr "保存的 WAN 日志备份属于另一个区域。启用日志记录前，请检查 /etc/fwlive/wan-log-baseline-v2 并将其移至安全位置。"

@@ -96,15 +96,36 @@ local function add_depends(o, deps)
 	end
 end
 
+local function is_legacy_std_shunt(nid)
+	local raw_mode = m:get(nid, "shunt_mode")
+	if raw_mode == "simple" then return false end
+	if load_shunt == "1" then return false end
+	if m:get(nid, "default_node") ~= nil then return true end
+	local has_sr_opt = false
+	m:foreach("shunt_rules", function(sr)
+		if m:get(nid, sr[".name"]) ~= nil then
+			has_sr_opt = true
+			return false
+		end
+	end)
+	return has_sr_opt
+end
+
+if not is_legacy_std_shunt(current_node_id) then
+	if m:get(current_node_id, "shunt_mode") ~= "simple" then
+		m:set(current_node_id, "shunt_mode", "simple")
+		if load_shunt == "1" or luci.http.formvalue("cbi.submit") == "1" then
+			m.uci:save(m.config)
+		end
+	end
+	local simple_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/simple_shunt_options.lua")
+	return setfenv(simple_lua, getfenv(1))(m, s, data, add_option)
+end
+
 local shunt_mode = add_option(ListValue, "shunt_mode", translate("Shunt Mode"))
 shunt_mode:value("", translate("Standard Mode"))
 shunt_mode:value("simple", translate("Simple Mode"))
 shunt_mode.default = ""
-
-if (m:get(current_node_id, "shunt_mode") or "") == "simple" then
-	local simple_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/simple_shunt_options.lua")
-	return setfenv(simple_lua, getfenv(1))(m, s, data, add_option)
-end
 
 if current_node.type == "Xray" then
 	o = add_option(ListValue, "domainStrategy", translate("Domain Strategy"))

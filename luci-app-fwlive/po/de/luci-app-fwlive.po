@@ -1263,3 +1263,7 @@ msgstr "Für die Live-Abfrage ist eine Berechtigung zum Lesen des Systemprotokol
 
 msgid "Could not verify permissions for live polling — retrying…"
 msgstr "Berechtigungen für die Live-Abfrage konnten nicht geprüft werden — erneuter Versuch…"
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
+msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
+msgstr "Die gespeicherte WAN-Protokollsicherung gehört zu einer anderen Zone. Prüfen Sie /etc/fwlive/wan-log-baseline-v2 und verschieben Sie die Datei an einen sicheren Ort, bevor Sie die Protokollierung aktivieren."

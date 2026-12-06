@@ -66,7 +66,7 @@ msgstr "顯示在 frps 儀錶板上的註解。使用 key=value。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:464
 msgid "Assets dir"
-msgstr "資產目錄"
+msgstr "靜態資源目錄"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:1426
 msgid "Authentication"
@@ -245,11 +245,11 @@ msgstr "設定鍵：transport.quic.maxIncomingStreams。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:522
 msgid "Connect server local IP"
-msgstr "連線伺服器本地 IP"
+msgstr "連線伺服器時繫結的本機 IP"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:494
 msgid "Connection pool count"
-msgstr "連線池數量"
+msgstr "連線池大小"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:495
 msgid "Connections established in advance."
@@ -273,11 +273,11 @@ msgstr "DNS 伺服器"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:486
 msgid "Dial server keepalive"
-msgstr "撥號伺服器保活"
+msgstr "伺服器 TCP 連線保活間隔"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:482
 msgid "Dial server timeout"
-msgstr "撥號伺服器逾時"
+msgstr "伺服器連線逾時"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:903
 msgid "Disable NAT assisted addresses"
@@ -293,7 +293,7 @@ msgstr "停用用於 XTCP NAT 穿透的本地介面輔助位址。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:395
 msgid "Disable log color"
-msgstr "停用紀錄顏色"
+msgstr "停用日誌顏色"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:396
 msgid "Disable log colors when log output is console."
@@ -342,6 +342,10 @@ msgstr "啟用或停用此代理。"
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:468
 msgid "Enable pprof"
 msgstr "啟用 pprof"
+
+#: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:132
+msgid "Enable service"
+msgstr "啟用服務"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:417
 msgid "Enable web HTTPS"
@@ -476,7 +480,7 @@ msgstr "健康檢查間隔，單位為秒。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:792
 msgid "Health check max failed"
-msgstr "健康檢查最大失敗次數"
+msgstr "健康檢查最大連續失敗次數"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:800
 msgid "Health check path"
@@ -520,7 +524,7 @@ msgstr "心跳逾時時間，單位為秒。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:720
 msgid "Host header rewrite"
-msgstr "主機標頭重寫"
+msgstr "Host 標頭重寫"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:225
 msgid "Include config files"
@@ -604,19 +608,19 @@ msgstr "本地服務連接埠。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:711
 msgid "Locations"
-msgstr "地點"
+msgstr "HTTP 路徑前綴"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:1431
 msgid "Log Settings"
-msgstr "紀錄設定"
+msgstr "日誌設定"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:387
 msgid "Log level"
-msgstr "紀錄等級"
+msgstr "日誌等級"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:391
 msgid "Log max days"
-msgstr "紀錄最大天數"
+msgstr "日誌保留天數"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:383
 msgid "Log output"
@@ -628,11 +632,11 @@ msgstr "日誌輸出路徑或 console。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:142
 msgid "Log stderr"
-msgstr "紀錄 stderr"
+msgstr "記錄標準錯誤"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:132
 msgid "Log stdout"
-msgstr "紀錄 stdout"
+msgstr "記錄標準輸出"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:887
 msgid "Max retries per hour"
@@ -684,7 +688,7 @@ msgstr "OIDC 用戶端金鑰"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:373
 msgid "OIDC insecure skip verify"
-msgstr "OIDC 不安全跳過驗證"
+msgstr "OIDC 跳過 TLS 憑證驗證（不安全）"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:377
 msgid "OIDC proxy URL"
@@ -847,7 +851,7 @@ msgstr "代理名稱字首"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:696
 msgid "Proxy protocol version"
-msgstr "代理協議版本"
+msgstr "PROXY 協定版本"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:643
 msgid "Proxy type"
@@ -891,7 +895,7 @@ msgstr "請求標頭"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:155
 msgid "Respawn when crashed"
-msgstr "崩潰時重生"
+msgstr "崩潰時重新啟動"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:732
 msgid "Response headers"
@@ -899,7 +903,7 @@ msgstr "回應標頭"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:721
 msgid "Rewrite Host header."
-msgstr "重寫 Host 頭。"
+msgstr "重寫 Host 標頭。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:831
 msgid "Role"
@@ -951,11 +955,11 @@ msgstr "伺服器位址"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:847
 msgid "Server name"
-msgstr "伺服器名稱"
+msgstr "目標代理名稱"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:855
 msgid "Server name is required for visitors."
-msgstr "訪問者必須填寫伺服器名稱。"
+msgstr "訪問者必須填寫目標代理名稱。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:565
 msgid "Server name used for TLS verification."
@@ -967,15 +971,15 @@ msgstr "伺服器連接埠"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:848
 msgid "Server proxy name to visit."
-msgstr "要訪問的伺服器代理名稱。"
+msgstr "要訪問的目標代理名稱。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:843
 msgid "Server user"
-msgstr "伺服器使用者"
+msgstr "目標代理所屬使用者"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:844
 msgid "Server user for visitor."
-msgstr "訪問者對應的伺服器使用者。"
+msgstr "訪問者要訪問的目標代理所屬使用者。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:724
 msgid "Set request headers. Use Header=Value."
@@ -1009,7 +1013,7 @@ msgstr "靜態檔案本地路徑"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:962
 msgid "Static file strip prefix"
-msgstr "靜態檔案剝離字首"
+msgstr "移除請求路徑前綴"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:607
 msgid "Store file path"
@@ -1029,7 +1033,7 @@ msgstr "TCP 多路複用器。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:498
 msgid "TCP mux"
-msgstr "TCP 多路複用器"
+msgstr "TCP 多路複用"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:510
 msgid "TCP mux keepalive interval"
@@ -1212,7 +1216,7 @@ msgstr "頻寬限制位置。"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:518
 msgid "Wire protocol"
-msgstr "線路協議"
+msgstr "內部通訊協定版本"
 
 #: applications/luci-app-frpc/htdocs/luci-static/resources/view/frpc.js:879
 msgid "XTCP protocol"
@@ -1235,4 +1239,4 @@ msgstr "frp 用戶端"
 msgid ""
 "frp internal wire protocol. v2 requires frps support and must be enabled "
 "explicitly."
-msgstr "frp 內部線路協定。v2 需要 frps 支援，且必須明確啟用。"
+msgstr "frp 內部通訊協定。v2 需要 frps 支援，且必須明確啟用。"

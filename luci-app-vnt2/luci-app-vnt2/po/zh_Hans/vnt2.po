@@ -332,6 +332,12 @@ msgstr "vnt2_web 监听地址已保存"
 msgid "Save"
 msgstr "保存"
 
+msgid "Confirm Save"
+msgstr "确认保存"
+
+msgid "The following binary files will be deleted after saving: %s"
+msgstr "保存后将删除以下二进制文件: %s"
+
 msgid "vnt2_web Access Token"
 msgstr "vnt2_web 访问令牌"
 
@@ -543,7 +549,7 @@ msgid "VNTS Web External Access"
 msgstr "VNTS Web 外部访问"
 
 msgid "Requires web_bind configuration"
-msgstr "需要配置 web_bind"
+msgstr "需配置 web_bind"
 
 msgid "VNT2 Settings & Update"
 msgstr "VNT2 设置与更新"

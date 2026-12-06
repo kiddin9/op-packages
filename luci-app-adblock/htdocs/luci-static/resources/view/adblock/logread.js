@@ -96,6 +96,16 @@ const LOG_RULES = [
 		fn: m => _('Failed to parse or prepare rule source "%s" (exit code: %s)').format(m[1], m[2])
 	},
 	{
+		re: /^available memory \((\d+) MB\) below protection threshold \((\d+) MB\), skipping blocklist load to prevent OOM$/,
+		level: 'warn',
+		fn: m => _('Available memory (%s MB) is below the protection threshold (%s MB); skipped blocklist loading to prevent OOM').format(m[1], m[2])
+	},
+	{
+		re: /^low memory protection capped blocklist from (\d+) to (\d+) domains \((\d+) MB free, (\d+) DNS instance\(s\), threshold (\d+) MB\)$/,
+		level: 'warn',
+		fn: m => _('Low memory protection active: capped blocklist from %s to %s domains (%s MB free across %s DNS instance(s), threshold %s MB)').format(m[1], m[2], m[3], m[4], m[5])
+	},
+	{
 		re: /^stripped (\d+) malformed rule line\(s\) before loading into dnsmasq$/,
 		level: 'warn',
 		fn: m => _('Automatically stripped %s malformed rule line(s) before loading into dnsmasq').format(m[1])

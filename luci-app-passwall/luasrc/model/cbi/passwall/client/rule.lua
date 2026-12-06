@@ -148,7 +148,15 @@ end
 
 s:appendTemplate("/rule/rule_version")
 
-if has_xray or has_singbox then
+local has_std_shunt = false
+m.uci:foreach(m.config, "nodes", function(n)
+	if n.protocol == "_shunt" and n.shunt_mode ~= "simple" then
+		has_std_shunt = true
+		return false
+	end
+end)
+
+if (has_xray or has_singbox) and has_std_shunt then
 	m:appendTemplate("/rule/shunt_rule_list")
 
 	if luci.http.formvalue("cbi.submit") == "1" then

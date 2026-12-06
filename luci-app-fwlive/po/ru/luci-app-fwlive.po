@@ -1251,3 +1251,7 @@ msgstr "Для просмотра в реальном времени требу�
 
 msgid "Could not verify permissions for live polling — retrying…"
 msgstr "Не удалось проверить разрешения для просмотра в реальном времени — повторная попытка…"
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
+msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
+msgstr "Сохранённая резервная копия журналирования WAN относится к другой зоне. Проверьте /etc/fwlive/wan-log-baseline-v2 и переместите файл в безопасное место перед включением журналирования."

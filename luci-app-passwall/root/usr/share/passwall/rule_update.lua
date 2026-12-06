@@ -16,7 +16,7 @@ if not update_lock then
 end
 -- Scheduled updates wait for the lock; manual requests may skip a busy lock.
 if not update_lock:lock("tlock") then
-	if arg[3] ~= "cron" then
+	if arg[3] ~= "cron" and arg[3] ~= "auto_sync" then
 		api.log("订阅或规则更新正在运行，本次请求跳过。")
 		os.exit(0)
 	end
@@ -67,6 +67,8 @@ local geoip_update_ok, geosite_update_ok = false, false
 asset_location = asset_location:match("/$") and asset_location or (asset_location .. "/")
 local backup_path = "/tmp/bak_v2ray/"
 local rollback = false
+local is_auto_sync = (arg3 == "auto_sync")
+local boot_socks = api.trim(os.getenv("PASSWALL_BOOT_SOCKS") or "")
 
 if arg3 == "cron" then
 	arg2 = nil
@@ -133,9 +135,9 @@ local function curl(url, file)
 	local use_gh_proxy = gh_proxy_url ~= "" and host and (host:lower() == "github.com" or host:lower() == "raw.githubusercontent.com")
 	local args = {
 		"-fskL",
-		"--retry 3",
-		"--connect-timeout 3",
-		"--max-time 300",
+		is_auto_sync and "--retry 1" or "--retry 3",
+		is_auto_sync and "--connect-timeout 4" or "--connect-timeout 3",
+		is_auto_sync and "--max-time 120" or "--max-time 300",
 		"--speed-limit 51200 --speed-time 15",
 		"-H 'Accept: */*'",
 		'-A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"',
@@ -146,8 +148,23 @@ local function curl(url, file)
 		args[#args + 1] = "-o " .. file
 	end
 	local return_code, result
+	local function curl_via_boot_socks(target_url)
+		local p_args = api.clone(args)
+		p_args[#p_args + 1] = "-x socks5h://" .. boot_socks
+		return api.curl_base(target_url, nil, p_args)
+	end
 	if use_gh_proxy then
 		return_code, result = api.curl_direct(gh_proxy_url .. url, nil, args)
+		if (not return_code or return_code ~= 0) and boot_socks ~= "" then
+			if file then api.remove(file) end
+			return_code, result = curl_via_boot_socks(url)
+		end
+	elseif boot_socks ~= "" then
+		return_code, result = curl_via_boot_socks(url)
+		if not return_code or return_code ~= 0 then
+			if file then api.remove(file) end
+			return_code, result = api.curl_auto(url, nil, args)
+		end
 	else
 		return_code, result = api.curl_auto(url, nil, args)
 	end
@@ -813,7 +830,18 @@ local function remove_tmp_geofile(name)
 	api.remove("/tmp/" .. name .. ".dat.sha256sum")
 end
 
-if geo2rule == "1" then
+if geo2rule == "1" and not is_auto_sync then
+	if not rollback then
+		if geoip_update ~= "1" and (fs.stat(asset_location .. "geoip.dat", "size") or 0) == 0 then
+			log("检测到本地缺少 geoip.dat，自动启用拉取...")
+			geoip_update = "1"
+		end
+		if geosite_update ~= "1" and (fs.stat(asset_location .. "geosite.dat", "size") or 0) == 0 then
+			log("检测到本地缺少 geosite.dat，自动启用拉取...")
+			geosite_update = "1"
+		end
+	end
+
 	if geoip_update == "1" and not rollback then
 		log("geoip 开始更新...")
 		safe_call(fetch_geoip, "更新geoip发生错误...")
@@ -889,7 +917,7 @@ else
 	end
 end
 
-if not rollback then
+if not rollback and not is_auto_sync then
 	uci_set("@global_rules[0]", "gfwlist_update", gfwlist_update)
 	uci_set("@global_rules[0]", "chnroute_update", chnroute_update)
 	uci_set("@global_rules[0]", "chnroute6_update", chnroute6_update)
@@ -899,7 +927,7 @@ if not rollback then
 	uci_save(true)
 end
 
-if reboot == 1 then
+if reboot == 1 and not is_auto_sync then
 	log("重启服务，应用新的规则。")
 	uci_set("@global[0]", "flush_set", "1")
 	uci_save(true)
@@ -907,7 +935,7 @@ end
 log("规则更新完毕...\n")
 
 update_lock:close()
-if reboot == 1 then
+if reboot == 1 and not is_auto_sync then
 	local action = arg3 == "cron" and " cron" or ""
 	luci.sys.call("/etc/init.d/passwall restart" .. action .. " > /dev/null 2>&1 &")
 end

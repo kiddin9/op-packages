@@ -1,0 +1,697 @@
+msgid ""
+msgstr ""
+"Language: es\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid " (wired)"
+msgstr " (por cable)"
+
+msgid "%d Wi-Fi · %d wired"
+msgstr "%d Wi-Fi · %d por cable"
+
+msgid "10 seconds"
+msgstr "10 segundos"
+
+msgid "3 seconds"
+msgstr "3 segundos"
+
+msgid "30 seconds"
+msgstr "30 segundos"
+
+msgid "5 seconds"
+msgstr "5 segundos"
+
+msgid "<em>apk upgrade</em> failed with code <code>%d</code>."
+msgstr "<em>apk upgrade</em> falló con el código <code>%d</code>."
+
+msgid "Accent (dark mode)"
+msgstr "Color de acento (modo oscuro)"
+
+msgid "Accent (light mode)"
+msgstr "Color de acento (modo claro)"
+
+msgid "Accent Colour"
+msgstr "Color de acento"
+
+msgid "Access point"
+msgstr "Punto de acceso"
+
+msgid "Access point / Switch"
+msgstr "Punto de acceso / Switch"
+
+msgid "Active"
+msgstr "Activo"
+
+msgid "Add a custom live \"Overview\" dashboard entry to the menu."
+msgstr "Añade al menú una entrada «Vista general» con un panel en vivo."
+
+msgid "All packages were upgraded."
+msgstr "Se actualizaron todos los paquetes."
+
+msgid "Animate live traffic"
+msgstr "Animar el tráfico en vivo"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Appliance"
+msgstr "Electrodoméstico"
+
+msgid "Assigned by your main router (not visible to this access point)"
+msgstr "Asignada por el router principal (este punto de acceso no la ve)"
+
+msgid "Auto"
+msgstr "Automático"
+
+msgid "Auto (follow system)"
+msgstr "Automático (según el sistema)"
+
+msgid "Backup / Flash"
+msgstr "Respaldo / Instalar firmware"
+
+msgid "Base font size"
+msgstr "Tamaño base del texto"
+
+msgid "CPU Load"
+msgstr "Carga de CPU"
+
+msgid "Camera / CCTV"
+msgstr "Cámara / Videovigilancia"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Car"
+msgstr "Vehículo"
+
+msgid "Clients"
+msgstr "Clientes"
+
+msgid "Channel %s"
+msgstr "Canal %s"
+
+msgid "Collapse menu"
+msgstr "Contraer menú"
+
+msgid "Collapse navigation by default"
+msgstr "Contraer la navegación por defecto"
+
+msgid "Collecting data…"
+msgstr "Recopilando datos…"
+
+msgid "Computer"
+msgstr "Computadora"
+
+msgid "Configure the appearance of the UniWRT Portal theme. Changes apply after saving and reloading the page."
+msgstr "Configure la apariencia del tema UniWRT Portal. Los cambios se aplican después de guardar y recargar la página."
+
+msgid "Connected for"
+msgstr "Conectado desde hace"
+
+msgid "Connected via"
+msgstr "Conectado por"
+
+msgid "Could not save: %s"
+msgstr "No se pudo guardar: %s"
+
+msgid "core"
+msgstr "núcleo"
+
+msgid "cores"
+msgstr "núcleos"
+
+msgid "DHCP & DNS"
+msgstr "DHCP y DNS"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Dashboard & Status"
+msgstr "Panel y estado"
+
+msgid "Detected as"
+msgstr "Detectado como"
+
+msgid "Device icon"
+msgstr "Icono del dispositivo"
+
+msgid "Disk (root)"
+msgstr "Disco (raíz)"
+
+msgid "Dismiss"
+msgstr "Descartar"
+
+msgid "Download"
+msgstr "Descarga"
+
+msgid "Errors"
+msgstr "Errores"
+
+msgid "Expand all menu sections"
+msgstr "Expandir todas las secciones del menú"
+
+msgid "Expand menu"
+msgstr "Expandir menú"
+
+msgid "Expecting a colour in #RRGGBB format"
+msgstr "Se espera un color en formato #RRGGBB"
+
+msgid "Extra large (18px)"
+msgstr "Muy grande (18px)"
+
+msgid "Find device IP addresses on access points"
+msgstr "Buscar las IP de los dispositivos en puntos de acceso"
+
+msgid "Firewall"
+msgstr "Cortafuegos"
+
+msgid "Game console"
+msgstr "Consola de videojuegos"
+
+msgid "Go to password configuration..."
+msgstr "Ir a la configuración de la contraseña..."
+
+msgid "Grant access to UniWRT theme settings, overview widgets and network map"
+msgstr "Concede acceso a los ajustes del tema UniWRT, a los paneles de la vista general y al mapa de red"
+
+msgid "How often the map asks the router for new data while it is open. Longer intervals mean less work for low-end routers; nothing is polled while the map is closed or the browser tab is hidden."
+msgstr "Cada cuánto pide el mapa datos nuevos al router mientras está abierto. Un intervalo más largo da menos trabajo a los routers de gama baja; no se consulta nada mientras el mapa está cerrado o la pestaña del navegador está oculta."
+
+msgid "IP from main router"
+msgstr "IP del router principal"
+
+msgid "IPv4"
+msgstr "IPv4"
+
+msgid "IPv6"
+msgstr "IPv6"
+
+msgid "Icon"
+msgstr "Icono"
+
+msgid "Idle"
+msgstr "Inactivo"
+
+msgid "Interfaces"
+msgstr "Interfaces"
+
+msgid "Internet"
+msgstr "Internet"
+
+msgid "Internet %s"
+msgstr "Internet %s"
+
+msgid "Invalid username and/or password! Please try again."
+msgstr "¡Nombre de usuario y/o contraseña no válidos! Inténtelo de nuevo."
+
+msgid "JavaScript required!"
+msgstr "¡Se necesita JavaScript!"
+
+msgid "LAN"
+msgstr "LAN"
+
+msgid "Laptop"
+msgstr "Portátil"
+
+msgid "Large (16px)"
+msgstr "Grande (16px)"
+
+msgid "Last 24 h"
+msgstr "Últimas 24 h"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Link rate"
+msgstr "Velocidad de enlace"
+
+msgid "Live Throughput"
+msgstr "Tráfico en vivo"
+
+msgid "Live header status bar"
+msgstr "Barra de estado en vivo en la cabecera"
+
+msgid "Live overview of this device. Figures refresh automatically."
+msgstr "Vista general en vivo de este dispositivo. Las cifras se actualizan solas."
+
+msgid "Live view of the devices connected to this router. Tap a device to see details or change its icon."
+msgstr "Vista en vivo de los dispositivos conectados a este router. Toque un dispositivo para ver sus detalles o cambiar su icono."
+
+msgid "Load average"
+msgstr "Carga media"
+
+msgid "Loading…"
+msgstr "Cargando…"
+
+msgid "Log in"
+msgstr "Iniciar sesión"
+
+msgid "Login"
+msgstr "Iniciar sesión"
+
+msgid "Logout"
+msgstr "Cerrar sesión"
+
+msgid "MAC"
+msgstr "MAC"
+
+msgid "Main router"
+msgstr "Router principal"
+
+msgid "Measuring…"
+msgstr "Midiendo…"
+
+msgid "Memory"
+msgstr "Memoria"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Network Interfaces"
+msgstr "Interfaces de red"
+
+msgid "Network Map"
+msgstr "Mapa de red"
+
+msgid "No IP address"
+msgstr "Sin dirección IP"
+
+msgid "No devices"
+msgstr "No hay dispositivos"
+
+msgid "No interfaces"
+msgstr "No hay interfaces"
+
+msgid "No known clients"
+msgstr "No hay clientes conocidos"
+
+msgid "No password set!"
+msgstr "¡Sin contraseña!"
+
+msgid "No wireless radios"
+msgstr "No hay radios Wi-Fi"
+
+msgid "Normal (14px)"
+msgstr "Normal (14px)"
+
+msgid "Offline"
+msgstr "Sin conexión"
+
+msgid "OpenWrt’s notes on upgrading packages"
+msgstr "Notas de OpenWrt sobre la actualización de paquetes"
+
+msgid "Other"
+msgstr "Otro"
+
+msgid "Overview"
+msgstr "Vista general"
+
+msgid "Password"
+msgstr "Contraseña"
+
+msgid "Peak"
+msgstr "Pico"
+
+msgid "Phone"
+msgstr "Teléfono"
+
+msgid "Primary colour for links, active items and buttons in dark mode."
+msgstr "Color principal de los enlaces, los elementos activos y los botones en modo oscuro."
+
+msgid "Primary colour for links, active items and buttons in light mode."
+msgstr "Color principal de los enlaces, los elementos activos y los botones en modo claro."
+
+msgid "Printer"
+msgstr "Impresora"
+
+msgid "Quick Actions"
+msgstr "Acciones rápidas"
+
+msgid "RAM (tmp)"
+msgstr "RAM (tmp)"
+
+msgid "Reboot"
+msgstr "Reiniciar"
+
+msgid "Refresh interval"
+msgstr "Intervalo de actualización"
+
+msgid "Router"
+msgstr "Router"
+
+msgid "Run <em>Update lists…</em> first so the newest versions are known. Upgrading many packages at once can take a few minutes; keep this page open until it finishes. Installing a new firmware image (for example with Attended Sysupgrade) is still the most reliable way to update the whole system."
+msgstr "Ejecute primero <em>Actualizar listas…</em> para conocer las versiones más recientes. Actualizar muchos paquetes a la vez puede tardar unos minutos; mantenga esta página abierta hasta que termine. Instalar una nueva imagen de firmware (por ejemplo, con Attended Sysupgrade) sigue siendo la forma más fiable de actualizar todo el sistema."
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Scales all text in the interface."
+msgstr "Ajusta el tamaño de todo el texto de la interfaz."
+
+msgid "Server / NAS"
+msgstr "Servidor / NAS"
+
+msgid "Show CPU, memory, throughput and uptime chips in the header. Disable to reduce polling on low-end devices."
+msgstr "Muestra en la cabecera la CPU, la memoria, el tráfico y el tiempo de actividad. Desactívelo para reducir las consultas en equipos de gama baja."
+
+msgid "Start with all sections open and toggle each one independently. When disabled, opening a section closes the previous one."
+msgstr "Empieza con todas las secciones abiertas y cada una se abre o se cierra por separado. Si está desactivado, al abrir una sección se cierra la anterior."
+
+msgid "Show moving lines where traffic flows. Runs in your browser only; it does not affect the router."
+msgstr "Muestra líneas en movimiento por donde circula el tráfico. Solo funciona en su navegador; no afecta al router."
+
+msgid "Sign in to continue"
+msgstr "Inicie sesión para continuar"
+
+msgid "Signal"
+msgstr "Señal"
+
+msgid "Since restart"
+msgstr "Desde el reinicio"
+
+msgid "Skip to main content"
+msgstr "Saltar al contenido principal"
+
+msgid "Small (13px)"
+msgstr "Pequeño (13px)"
+
+msgid "Smart device"
+msgstr "Dispositivo inteligente"
+
+msgid "Software"
+msgstr "Software"
+
+msgid "Speaker"
+msgstr "Altavoz"
+
+msgid "Start with the side navigation rail collapsed to icons on desktop."
+msgstr "En el escritorio, empezar con la barra lateral contraída a iconos."
+
+msgid "Storage"
+msgstr "Almacenamiento"
+
+msgid "Storage info unavailable"
+msgstr "Información de almacenamiento no disponible"
+
+msgid "Swap"
+msgstr "Swap"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "System Log"
+msgstr "Registro del sistema"
+
+msgid "TV / Streamer"
+msgstr "TV / Reproductor multimedia"
+
+msgid "Tablet"
+msgstr "Tableta"
+
+msgid "The Network Map is part of the UniWRT theme. Switch to UniWRT under System → System → Language and Style to use it."
+msgstr "El mapa de red es parte del tema UniWRT. Para usarlo, cambie a UniWRT en Sistema → Sistema → Idioma y estilo."
+
+msgid "Theme mode"
+msgstr "Modo del tema"
+
+msgid "There is no password set on this router. Please configure a root password to protect the web interface."
+msgstr "No hay ninguna contraseña establecida en este router. Configure una contraseña de root para proteger la interfaz web."
+
+msgid "This router is working as an access point behind your main router"
+msgstr "Este router funciona como punto de acceso detrás de su router principal"
+
+msgid "This upgrades all %d packages listed under Updates, using <em>apk upgrade</em>."
+msgstr "Se actualizarán con <em>apk upgrade</em> los %d paquetes de la lista Actualizaciones."
+
+msgid "This upgrades every installed package that has a newer version, using <em>apk upgrade</em>."
+msgstr "Se actualizarán con <em>apk upgrade</em> todos los paquetes instalados que tengan una versión más reciente."
+
+msgid "Toggle menu"
+msgstr "Mostrar u ocultar el menú"
+
+msgid "Toggle theme"
+msgstr "Cambiar entre claro y oscuro"
+
+msgid "Traffic now"
+msgstr "Tráfico actual"
+
+msgid "Unable to run <em>apk upgrade</em>: %s"
+msgstr "No se pudo ejecutar <em>apk upgrade</em>: %s"
+
+msgid "UniWRT Overview page"
+msgstr "Página de vista general de UniWRT"
+
+msgid "UniWRT Theme"
+msgstr "Tema UniWRT"
+
+msgid "Upgrade all"
+msgstr "Actualizar todo"
+
+msgid "Upgrade all (%d)…"
+msgstr "Actualizar todo (%d)…"
+
+msgid "Upgrade all packages"
+msgstr "Actualizar todos los paquetes"
+
+msgid "Upgrade all…"
+msgstr "Actualizar todo…"
+
+msgid "Upgrading all packages"
+msgstr "Actualizando todos los paquetes"
+
+msgid "Uplink"
+msgstr "Enlace superior"
+
+msgid "Uplink %s"
+msgstr "Enlace superior %s"
+
+msgid "Upload"
+msgstr "Subida"
+
+msgid "Uptime"
+msgstr "Tiempo de actividad"
+
+msgid "Username"
+msgstr "Nombre de usuario"
+
+msgid "Waiting for <em>apk upgrade</em> to complete…"
+msgstr "Esperando a que termine <em>apk upgrade</em>…"
+
+msgid "Waiting for WAN device…"
+msgstr "Esperando el dispositivo WAN…"
+
+msgid "Watch"
+msgstr "Reloj inteligente"
+
+msgid "When this router is an access point behind a main router, it does not hand out IP addresses and so does not know them. While the map is open, the router briefly pings each address of its LAN every 5 minutes (at most 16 at a time) to learn them. Has no effect on a main router."
+msgstr "Cuando este router es un punto de acceso detrás de un router principal, no reparte direcciones IP y por eso no las conoce. Mientras el mapa está abierto, el router hace un ping breve a cada dirección de su LAN cada 5 minutos (16 como máximo a la vez) para conocerlas. No tiene efecto en un router principal."
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Wi-Fi device"
+msgstr "Dispositivo Wi-Fi"
+
+msgid "Wired devices can’t be listed here: this firmware does not let the map read the LAN bridge’s port table."
+msgstr "Aquí no se pueden mostrar los dispositivos por cable: este firmware no permite que el mapa lea la tabla de puertos del puente LAN."
+
+msgid "Wireless"
+msgstr "Wi-Fi"
+
+msgid "You must enable JavaScript in your browser or LuCI will not work properly."
+msgstr "Debe activar JavaScript en su navegador o LuCI no funcionará correctamente."
+
+msgid "active"
+msgstr "activo"
+
+msgid "device fingerprint"
+msgstr "huella del dispositivo"
+
+msgid "device name “%s”"
+msgstr "nombre del dispositivo «%s»"
+
+msgid "hardware maker"
+msgstr "fabricante del hardware"
+
+msgid "idle"
+msgstr "inactivo"
+
+msgid "no link"
+msgstr "sin enlace"
+
+msgid "port %s"
+msgstr "puerto %s"
+
+msgid "private Wi-Fi address (typical of phones)"
+msgstr "dirección Wi-Fi privada (típica de los teléfonos)"
+
+msgid "private address"
+msgstr "dirección privada"
+
+msgid "shown per port for wired devices"
+msgstr "se muestra por puerto en los dispositivos por cable"
+
+msgid "uplink to main router"
+msgstr "enlace al router principal"
+
+msgid "via %s"
+msgstr "por %s"
+
+msgid "wired device"
+msgstr "dispositivo por cable"
+
+msgid "%d device"
+msgid_plural "%d devices"
+msgstr[0] "%d dispositivo"
+msgstr[1] "%d dispositivos"
+
+msgid "\"Auto\" follows your operating system's light/dark preference. The header toggle can override this per-browser."
+msgstr "«Automático» sigue la preferencia de modo claro u oscuro de su sistema operativo. El botón de la cabecera puede cambiarlo en cada navegador."
+
+msgid "Connected"
+msgstr "Conectado"
+
+msgid "Disconnected"
+msgstr "Desconectado"
+
+msgid "Last %d h"
+msgstr "Últimas %d h"
+
+msgid "Measured over the last %s hours"
+msgstr "Medido en las últimas %s horas"
+
+msgid "+%d more · %d total"
+msgstr "+%d más · %d en total"
+
+msgid "%dd"
+msgstr "%d d"
+
+msgid "%dh"
+msgstr "%d h"
+
+msgid "%dm"
+msgstr "%d min"
+
+msgid "%dd %dh"
+msgstr "%d d %d h"
+
+msgid "%dh %dm"
+msgstr "%d h %d min"
+
+msgid "CPU: %s (load %s, cores: %d)"
+msgstr "CPU: %s (carga %s, núcleos: %d)"
+
+msgid "Memory: %s / %s (%s)"
+msgstr "Memoria: %s / %s (%s)"
+
+msgid "Uptime: %s"
+msgstr "Tiempo de actividad: %s"
+
+msgid "Throughput"
+msgstr "Tráfico"
+
+msgid "Memory Usage"
+msgstr "Uso de memoria"
+
+msgid "Show every section of the side menu opened up, instead of only the section of the current page. Sections can still be folded by clicking them."
+msgstr "Muestra abiertas todas las secciones del menú lateral, no solo la de la página actual. Las secciones se pueden seguir plegando con un clic."
+
+msgid "%d%% busy"
+msgstr "%d%% ocupado"
+
+msgid "%s (%s) will be refused on every Wi-Fi network of this router, also after a restart. It isn’t blocked on wired ports."
+msgstr "%s (%s) será rechazado en todas las redes Wi-Fi de este router, también después de reiniciar. No se bloquea en los puertos por cable."
+
+msgid "%s was disconnected."
+msgstr "%s se desconectó."
+
+msgid "Allow"
+msgstr "Permitir"
+
+msgid "Block %s?"
+msgstr "¿Bloquear %s?"
+
+msgid "Block"
+msgstr "Bloquear"
+
+msgid "Blocked devices"
+msgstr "Dispositivos bloqueados"
+
+msgid "Block…"
+msgstr "Bloquear…"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "Check Internet"
+msgstr "Comprobar Internet"
+
+msgid "Checking…"
+msgstr "Comprobando…"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Could not disconnect: %s"
+msgstr "No se pudo desconectar: %s"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Drop the connection now. The device may reconnect after a minute."
+msgstr "Corta la conexión ahora. El dispositivo puede volver a conectarse al cabo de un minuto."
+
+msgid "Failed"
+msgstr "Falló"
+
+msgid "Gateway %s"
+msgstr "Puerta de enlace %s"
+
+msgid "Internet (%s)"
+msgstr "Internet (%s)"
+
+msgid "Internet is working."
+msgstr "Internet funciona."
+
+msgid "Keep this device off every Wi-Fi network of this router"
+msgstr "Impedir que este dispositivo use cualquier red Wi-Fi de este router"
+
+msgid "Name lookup (%s)"
+msgstr "Resolución de nombres (%s)"
+
+msgid "No answer"
+msgstr "Sin respuesta"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Ping the gateway and the Internet, and look up a name, from this router"
+msgstr "Hacer ping a la puerta de enlace y a Internet, y resolver un nombre, desde este router"
+
+msgid "Share of time the channel was in use, by this router or its neighbours"
+msgstr "Parte del tiempo en que el canal estuvo ocupado, por este router o por sus vecinos"
+
+msgid "The Internet answers but name lookups fail: check the DNS settings."
+msgstr "Internet responde, pero la resolución de nombres falla: revise los ajustes de DNS."
+
+msgid "The Wi-Fi networks restart for a few seconds to apply this, so other devices reconnect briefly. To allow it again, use the blocked devices list at the top of the Network Map."
+msgstr "Las redes Wi-Fi se reinician unos segundos para aplicarlo, así que los demás dispositivos se reconectan brevemente. Para volver a permitirlo, use la lista de dispositivos bloqueados en la parte superior del mapa de red."
+
+msgid "The check could not run: %s"
+msgstr "No se pudo hacer la comprobación: %s"
+
+msgid "The gateway answers but the Internet doesn’t: check the main router or the Internet provider."
+msgstr "La puerta de enlace responde, pero Internet no: revise el router principal o el proveedor de Internet."
+
+msgid "These devices are refused on this router’s Wi-Fi."
+msgstr "Estos dispositivos se rechazan en el Wi-Fi de este router."
+
+msgid "This router can’t reach its gateway: check the cable or the uplink."
+msgstr "Este router no llega a su puerta de enlace: revise el cable o el enlace superior."
+
+msgid "%d blocked device"
+msgid_plural "%d blocked devices"
+msgstr[0] "%d dispositivo bloqueado"
+msgstr[1] "%d dispositivos bloqueados"

@@ -533,7 +533,7 @@ return view.extend({
 		o.default = '0';
 		o.rmempty = false;
 
-		o = s.taboption('general', form.Flag, 'adb_block_cnshort', _('Block CNshort APP and Website'), _('Block mainstream domestic short-video apps and websites (Douyin, Kuaishou, Xigua, Weishi, etc.).'));
+		o = s.taboption('general', form.Flag, 'adb_block_cnshort', _('Block CNshort APP and Website'), _('Block mainstream domestic short-video & micro-drama platforms (Douyin, Kuaishou, Hongguo, WeChat Channels, Xigua, Haokan, Weishi, Pipixia, Hema, etc.).'));
 		o.default = '0';
 		o.rmempty = false;
 
@@ -619,6 +619,13 @@ return view.extend({
 		o = markAdvanced(s.taboption('additional', form.ListValue, 'adb_cores', _('CPU Cores'), _('Limit the cpu cores used by adblock to save RAM, autodetected by default.')));
 		['1', '2', '4', '8', '16'].forEach(v => o.value(v));
 		o.placeholder = _('-- default --');
+		o.optional = true;
+		o.rmempty = true;
+
+		o = markAdvanced(s.taboption('additional', form.Value, 'adb_minmem', _('Low Memory Protection Threshold'), _('Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for PassWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable.')));
+		[['0', _('Disabled (0 MB)')], ['16', '16 MB'], ['32', _('32 MB (Default)')], ['48', '48 MB'], ['64', '64 MB'], ['128', '128 MB']].forEach(p => o.value(p[0], p[1]));
+		o.placeholder = '32';
+		o.datatype = 'range(0,512)';
 		o.optional = true;
 		o.rmempty = true;
 

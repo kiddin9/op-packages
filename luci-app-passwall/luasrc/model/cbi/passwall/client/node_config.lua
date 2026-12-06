@@ -26,7 +26,9 @@ end)
 local s = m:section(NamedSection, arg[1], "nodes", translate("Node Config"))
 s.addremove = false
 s.dynamic = false
-if m:get(arg[1], "protocol") == "_shunt" and m:get(arg[1], "shunt_mode") == "simple" then
+local is_shunt_proto = (m:get(arg[1], "protocol") == "_shunt") or (luci.http.formvalue(formvalue_key .. "protocol") == "_shunt")
+local is_legacy_std = is_shunt_proto and (m:get(arg[1], "shunt_mode") ~= "simple") and (luci.http.formvalue("load_shunt") ~= "1") and (m:get(arg[1], "default_node") ~= nil)
+if is_shunt_proto and not is_legacy_std then
 	s.description = string.format(
 		'%s <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Tip: Manage Simple Shunt channels and default outbound more intuitively on the dedicated page:"),

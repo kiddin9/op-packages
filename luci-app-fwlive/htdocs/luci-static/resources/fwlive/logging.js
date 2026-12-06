@@ -75,6 +75,10 @@ function toggleFailureNotice(code, fallback) {
 			return _(
 				'Review the old WAN logging backup at /etc/fwlive/wan-log-baseline and move it to a safe location before enabling logging.'
 			);
+		case 'baseline_identity_mismatch':
+			return _(
+				'The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging.'
+			);
 		case 'baseline_snapshot_failed':
 			return _('Could not snapshot the current logging state.');
 		case 'firewall_reload_failed':

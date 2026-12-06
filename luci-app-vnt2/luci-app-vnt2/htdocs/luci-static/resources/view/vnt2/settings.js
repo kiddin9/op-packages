@@ -69,6 +69,8 @@ return view.extend({
         self._fmt      = data[0].VNT2Format;
         self._sysinfo  = data[2] || {};
         self._binaries = data[3] || {};
+        self._installBinsDraft = null;
+        self._savingInstallBins = false;
         window.requestAnimationFrame(function() {
             var initHash = location.hash.replace('#','');
             var footer = document.querySelector('.cbi-page-actions');
@@ -419,6 +421,15 @@ return view.extend({
                     ].concat(self._buildVersionRows(sys, bins)))
                 ])
             ),
+            E('div', { 'class':'vnt2-row-flex', 'style':'justify-content:flex-end;margin-top:10px;' }, [
+                E('button', {
+                    'type':'button',
+                    'class':'btn',
+                    'id':'vnt2-install-bins-save',
+                    'disabled':'disabled',
+                    'click':function() { self._saveInstallBins(); }
+                }, _('Save'))
+            ]),
             E('h3', { 'style':'margin-top:14px;' }, _('Check Update')),
             self._buildUpdateBlock('luci-app-vnt2', _('LuCI Plugin (luci-app-vnt2)')),
             self._buildUpdateBlock('vnt',  _('VNT Client Web (vnt2_web)')),
@@ -428,31 +439,19 @@ return view.extend({
 
     _buildVersionRows: function(sys, bins) {
         var self = this;
-        var raw = String(bins.install_bins || '');
+        var raw = self._installBinsDraft != null ? self._installBinsDraft : String(bins.install_bins || '');
         var state = {};
         raw.split(',').forEach(function(n) { if (n && n !== 'none') state[n] = true; });
         return COMPONENTS.map(function(comp) {
             var installed = !!bins[comp.binKey];
             var toggle = self._ui.toggleSwitch('vnt2-install-bin-' + comp.binKey, !!state[comp.binKey], function(ev, input) {
-                var want = input.checked;
-                state[comp.binKey] = want;
+                state[comp.binKey] = input.checked;
                 var chosen = INSTALL_BIN_NAMES.filter(function(n) { return state[n]; });
-                callSaveInstallBins(chosen.length ? chosen.join(',') : 'none').then(function(res) {
-                    if (res && res.result === 'ok') {
-                        self._binaries.install_bins = (res && res.install_bins) || '';
-                        self._updateDownloadBtns();
-                        self._refreshVersionTable();
-                    } else {
-                        input.checked = !want;
-                        state[comp.binKey] = !want;
-                        self._ui.notify(_('Save failed: %s').format((res && (res.msg || res.code)) || ''), 'error');
-                    }
-                }).catch(function(err) {
-                    input.checked = !want;
-                    state[comp.binKey] = !want;
-                    self._ui.notify(_('Save failed: %s').format(String(err)), 'error');
-                });
-            });
+                var value = chosen.length ? chosen.join(',') : 'none';
+                self._installBinsDraft = value === self._installBinsValue(self._binaries.install_bins) ? null : value;
+                self._updateInstallBinsSaveBtn();
+                self._updateDownloadBtns();
+            }, null, self._savingInstallBins);
             return E('tr', { 'data-comp': comp.name }, [
                 E('td', {}, comp.name),
                 E('td', {}, toggle),
@@ -464,13 +463,76 @@ return view.extend({
         });
     },
 
+    _installBinsValue: function(value) {
+        var selected = {};
+        String(value || '').split(',').forEach(function(n) {
+            if (n && n !== 'none') selected[n] = true;
+        });
+        var bins = INSTALL_BIN_NAMES.filter(function(n) { return selected[n]; });
+        return bins.length ? bins.join(',') : 'none';
+    },
+
+    _installBinsList: function(value) {
+        var normalized = this._installBinsValue(value);
+        return normalized === 'none' ? [] : normalized.split(',');
+    },
+
+    _installBinsDirty: function() {
+        return this._installBinsDraft != null &&
+            this._installBinsValue(this._installBinsDraft) !== this._installBinsValue((this._binaries || {}).install_bins);
+    },
+
+    _updateInstallBinsSaveBtn: function() {
+        var self = this;
+        var btn = this._el('vnt2-install-bins-save');
+        if (btn) btn.disabled = this._savingInstallBins || !this._installBinsDirty();
+        INSTALL_BIN_NAMES.forEach(function(name) {
+            var input = self._el('vnt2-install-bin-' + name);
+            if (input) input.disabled = !!self._savingInstallBins;
+        });
+    },
+
+    _saveInstallBins: function() {
+        var self = this;
+        if (!self._installBinsDirty() || self._savingInstallBins) return Promise.resolve();
+        var current = self._installBinsList(self._binaries.install_bins);
+        var next = self._installBinsList(self._installBinsDraft);
+        var removed = current.filter(function(name) { return next.indexOf(name) < 0; });
+        var save = function() {
+            self._savingInstallBins = true;
+            self._updateInstallBinsSaveBtn();
+            return callSaveInstallBins(next.join(',') || 'none').then(function(res) {
+                self._savingInstallBins = false;
+                if (res && res.result === 'ok') {
+                    self._binaries.install_bins = res.install_bins || 'none';
+                    self._installBinsDraft = null;
+                    self._updateInstallBinsSaveBtn();
+                    self._updateDownloadBtns();
+                    self._refreshVersionTable();
+                } else {
+                    self._updateInstallBinsSaveBtn();
+                    self._ui.notify(_('Save failed: %s').format((res && (res.msg || res.code)) || ''), 'error');
+                }
+                return res;
+            }).catch(function(err) {
+                self._savingInstallBins = false;
+                self._updateInstallBinsSaveBtn();
+                self._ui.notify(_('Save failed: %s').format(String(err)), 'error');
+            });
+        };
+        var confirm = removed.length
+            ? self._ui.confirm(_('Confirm Save'), _('The following binary files will be deleted after saving: %s').format(removed.join(', ')))
+            : Promise.resolve(true);
+        return confirm.then(function(ok) { if (ok) return save(); });
+    },
+
     _binsEmpty: function() {
-        var b = String((this._binaries || {}).install_bins || '');
-        return !b || b === 'none';
+        var b = this._installBinsDraft != null ? this._installBinsDraft : (this._binaries || {}).install_bins;
+        return this._installBinsList(b).length === 0;
     },
 
     _updateDownloadBtns: function() {
-        var self = this, dis = self._binsEmpty();
+        var self = this, dis = self._binsEmpty() || self._installBinsDirty();
         ['luci-app-vnt2', 'vnt', 'vnts'].forEach(function(p) {
             var el = self._el('upd-' + p + '-btn');
             if (el) el.disabled = dis;
@@ -540,16 +602,14 @@ return view.extend({
                 btn.disabled = false;
                 if (ok) {
                     closeM();
-                    var cur = String((self._binaries || {}).install_bins || '').split(',').filter(function(n) { return n && n !== 'none'; });
+                    var raw = self._installBinsDraft != null ? self._installBinsDraft : (self._binaries || {}).install_bins;
+                    var cur = self._installBinsList(raw);
                     if (cur.indexOf(name) < 0) cur.push(name);
-                    callSaveInstallBins(cur.join(',')).then(function(res) {
-                        if (res && res.result === 'ok')
-                            self._binaries.install_bins = res.install_bins || cur.join(',');
-                        self._updateDownloadBtns();
-                        self._refreshVersionTable();
-                    }).catch(function() {
-                        self._refreshVersionTable();
-                    });
+                    var value = self._installBinsValue(cur.join(','));
+                    self._installBinsDraft = value === self._installBinsValue((self._binaries || {}).install_bins) ? null : value;
+                    self._updateInstallBinsSaveBtn();
+                    self._updateDownloadBtns();
+                    self._refreshVersionTable();
                 }
                 self._ui.notify(msg, ok ? 'success' : 'error');
             });

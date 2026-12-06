@@ -16,8 +16,11 @@ local GLOBAL = {
 	VPS_EXCLUDE = {}
 }
 
+local REMOTE_GEO_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
+
 local GEO_VAR = {
 	OK = nil,
+	WARNED = nil,
 	DIR = nil,
 	SITE_PATH = nil,
 	IP_PATH = nil,
@@ -26,17 +29,44 @@ local GEO_VAR = {
 	TO_SRS_PATH = CACHE_PATH .."/singbox_srss/"
 }
 
+local function init_geo_paths()
+	if not GEO_VAR.DIR then
+		GEO_VAR.DIR = (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "")
+		GEO_VAR.SITE_PATH = GEO_VAR.DIR .. "/geosite.dat"
+		GEO_VAR.IP_PATH = GEO_VAR.DIR .. "/geoip.dat"
+	end
+end
+
+local function can_use_local_geo(prefix)
+	init_geo_paths()
+	local dat_path = (prefix == "geosite") and GEO_VAR.SITE_PATH or GEO_VAR.IP_PATH
+	if not dat_path or (fs.stat(dat_path, "size") or 0) == 0 then
+		return false
+	end
+	if not GEO_VAR.OK then
+		GEO_VAR.OK = (api.finded_com("geoview") and api.compare_versions(api.get_app_version("geoview"), ">=", "0.1.10")) and 1 or 0
+	end
+	if GEO_VAR.OK == 1 then
+		if not fs.access(GEO_VAR.TO_SRS_PATH) then
+			fs.mkdir(GEO_VAR.TO_SRS_PATH)
+		end
+		return true
+	end
+	return false
+end
+
 function check_geoview()
+	init_geo_paths()
 	if not GEO_VAR.OK then
 		-- Only get once
 		GEO_VAR.OK = (api.finded_com("geoview") and api.compare_versions(api.get_app_version("geoview"), ">=", "0.1.10")) and 1 or 0
 	end
 	if GEO_VAR.OK == 0 then
-		api.log("！！！注意：缺少 Geoview 组件或版本过低，Sing-Box 分流无法启用！")
+		if not GEO_VAR.WARNED then
+			GEO_VAR.WARNED = true
+			api.log("提示：未检测到可用的 Geoview 组件，Sing-Box 本地 Geo 转换将自动回退为远程 .srs 规则集。")
+		end
 	else
-		GEO_VAR.DIR = GEO_VAR.DIR or (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):match("^(.*)/")
-		GEO_VAR.SITE_PATH = GEO_VAR.SITE_PATH or (GEO_VAR.DIR .. "/geosite.dat")
-		GEO_VAR.IP_PATH = GEO_VAR.IP_PATH or (GEO_VAR.DIR .. "/geoip.dat")
 		if not fs.access(GEO_VAR.TO_SRS_PATH) then
 			fs.mkdir(GEO_VAR.TO_SRS_PATH)
 		end
@@ -1318,6 +1348,9 @@ function gen_config(var)
 						if rs then
 							rule_set_tag = "rs_" .. rule_set_tag
 						end
+						if _type == "remote" then
+							COMMON.has_remote_rs = true
+						end
 						result = {
 							type = _type,
 							tag = rule_set_tag,
@@ -1335,8 +1368,42 @@ function gen_config(var)
 	end
 
 	function geo_rule_set(prefix, rule_name)
-		local output_srs_file = "local:" .. GEO_VAR.TO_SRS_PATH .. prefix .. "-" .. rule_name .. ".srs"
-		return parse_rule_set(output_srs_file)
+		if not prefix or not rule_name or rule_name == "" then
+			return nil
+		end
+		if can_use_local_geo(prefix) then
+			local srs_path = GEO_VAR.TO_SRS_PATH .. prefix .. "-" .. rule_name .. ".srs"
+			if not NO_RUN and not fs.access(srs_path) then
+				local geo_path = (prefix == "geosite") and GEO_VAR.SITE_PATH or GEO_VAR.IP_PATH
+				geo_convert_srs({
+					["geo_path"] = geo_path,
+					["prefix"] = prefix,
+					["rule_name"] = rule_name,
+				})
+			end
+			if NO_RUN or fs.access(srs_path) then
+				if prefix == "geosite" then
+					GEO_VAR.SITE_TAGS[rule_name] = true
+				else
+					GEO_VAR.IP_TAGS[rule_name] = true
+				end
+				return parse_rule_set("local:" .. srs_path)
+			end
+			if run_in_global and not NO_RUN then
+				api.log(string.format("  - 本地 %s.dat 未包含或无法转换 [%s]，已自动回退远程 .srs 规则集", prefix, rule_name))
+			end
+		end
+		local safe_name = rule_name:gsub("@", "_at_"):gsub("!", "_not_"):gsub("[^%w_%-]", "_")
+		local encoded_name = rule_name:gsub("@", "%%40")
+		COMMON.has_remote_rs = true
+		return {
+			type = "remote",
+			tag = "geo_rs_" .. prefix .. "_" .. safe_name,
+			format = "binary",
+			url = REMOTE_GEO_BASE .. "/" .. prefix .. "/" .. encoded_name .. ".srs",
+			update_interval = "1d",
+			http_client = version_ge_1_14_0 and "remote_http_client" or nil,
+		}
 	end
 
 	if node_id then
@@ -1763,12 +1830,12 @@ function gen_config(var)
 				local ip_list = read_proxy_list("/etc/passwall/rules/proxy_ip")
 
 				local bin = api.finded_com("geoview")
+				local gfw_rule
 				if bin then
-					local geo_file = (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):match("^(.*)/") .. "/geosite.dat"
-					local gfw_rule
-					if sys.call('"' .. bin .. '" -type geosite -input "' .. geo_file .. '" 2>/dev/null | grep -q "^GFW$"') == 0 then
+					local geo_file = (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "") .. "/geosite.dat"
+					if (fs.stat(geo_file, "size") or 0) > 0 and sys.call('"' .. bin .. '" -type geosite -input "' .. geo_file .. '" 2>/dev/null | grep -q "^GFW$"') == 0 then
 						gfw_rule = "geosite:gfw"
-					elseif api.compare_versions(api.get_app_version("geoview"), ">=", "0.2.8") then
+					elseif api.compare_versions(api.get_app_version("geoview"), ">=", "0.2.8") and (fs.stat("/usr/share/passwall/rules/gfwlist", "size") or 0) > 0 then
 						local output = GEO_VAR.TO_SRS_PATH .. "geosite-gfw.srs"
 						if not fs.access(output) then
 							fs.mkdirr(GEO_VAR.TO_SRS_PATH)
@@ -1778,10 +1845,9 @@ function gen_config(var)
 						end
 						gfw_rule = fs.access(output) and ("rule-set:local:" .. output) or nil
 					end
-					if gfw_rule then
-						domain_list = (domain_list == "") and gfw_rule or domain_list .. "\n" .. gfw_rule
-					end
 				end
+				gfw_rule = gfw_rule or "geosite:gfw"
+				domain_list = (domain_list == "") and gfw_rule or domain_list .. "\n" .. gfw_rule
 
 				if domain_list ~= "" or ip_list ~= "" then
 					node["GFW_Mode_List"] = "_default"
@@ -1921,7 +1987,9 @@ function gen_config(var)
 								local _geosite = w:sub(1 + #"geosite:")  --适配srs
 								local t = geo_rule_set("geosite", _geosite)
 								if t then
-									GEO_VAR.SITE_TAGS[_geosite] = true
+									if t.type == "local" then
+										GEO_VAR.SITE_TAGS[_geosite] = true
+									end
 									add_rule_set(t)
 									table.insert(rule_set, t.tag)
 									table.insert(domain_table.rule_set, t.tag)
@@ -1971,7 +2039,9 @@ function gen_config(var)
 								else
 									local t = geo_rule_set("geoip", _geoip)
 									if t then
-										GEO_VAR.IP_TAGS[_geoip] = true
+										if t.type == "local" then
+											GEO_VAR.IP_TAGS[_geoip] = true
+										end
 										add_rule_set(t)
 										table.insert(rule_set, t.tag)
 									end
@@ -2434,6 +2504,13 @@ function gen_config(var)
 			end
 			if proxy_tag == COMMON.default_outbound_tag then
 				proxy_tag = first_node
+			end
+		end
+		if not version_ge_1_14_0 and route.rule_set and proxy_tag and proxy_tag ~= "direct" and proxy_tag ~= "block" then
+			for _, rs in ipairs(route.rule_set) do
+				if rs.type == "remote" and not rs.download_detour then
+					rs.download_detour = proxy_tag
+				end
 			end
 		end
 		http_clients = {

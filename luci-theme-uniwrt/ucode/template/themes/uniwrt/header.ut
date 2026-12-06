@@ -49,7 +49,21 @@
   u_font_size      = u_one(u_font_size, [ '12', '13', '14', '15', '16', '17', '18' ], '14');
   u_rail_collapsed = u_one(u_rail_collapsed, [ '0', '1' ], '0');
   u_overview       = u_one(u_overview, [ '0', '1' ], '1');
+
   u_menu_expanded  = u_one(u_menu_expanded, [ '0', '1' ], '0');
+
+  /* UniWRT's own pages are left untitled in LuCI's shared menu, so other
+     themes don't list them, and LuCI only lands on a titled page. When the
+     dispatcher picked the landing page for a bare /admin (right after
+     signing in), go to the UniWRT dashboard instead. Signed-in users with
+     the theme's ACL only, so the sign-in page itself is never redirected;
+     not when the Overview page is turned off in the theme settings. */
+  if (ctx?.authsession && length(ctx.request_path ?? []) <= 1 &&
+      length(ctx.path ?? []) > length(ctx.request_path ?? []) &&
+      ctx.authacl?.['access-group']?.['luci-theme-uniwrt'] != null &&
+      u_overview != '0') {
+    http.redirect(dispatcher.build_url('admin/uniwrt-overview'));
+  }
 
   /* theme version doubles as the static-asset cache token: every release gets
      fresh URLs, so browsers can never serve a stale stylesheet after upgrade */
@@ -70,7 +84,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" id="u-meta-color" content="{{ u_mode == 'light' ? '#ffffff' : '#131416' }}">
-  <title>{{ hostname }}{{ node?.title ? ` - ${striptags(node.title)}` : '' }} - LuCI</title>
+  {% let page_title = node?.title ?? { 'uniwrt-overview': 'Overview', 'uniwrt-netmap': 'Network Map', 'uniwrt': 'UniWRT Theme' }[(ctx?.path ?? [])[length(ctx?.path ?? []) - 1]]; %}
+  <title>{{ hostname }}{{ page_title ? ` - ${striptags(_(page_title))}` : '' }} - LuCI</title>
   <link rel="icon" href="{{ media }}/img/uniwrt-logo.svg?v={{ uniwrt_version }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ media }}/css/cascade.css?v={{ uniwrt_version }}">
   <style id="u-dark" media="{{ dark_media }}">{{ dark_css }}</style>

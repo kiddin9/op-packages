@@ -557,7 +557,8 @@ rebuild_fw_zone() {
         "input=ACCEPT" \
         "output=ACCEPT" \
         "forward=ACCEPT" \
-        "masq=1"
+        "masq=1" \
+        "mtu_fix=1"
 }
 
 fw_reload_now() {
