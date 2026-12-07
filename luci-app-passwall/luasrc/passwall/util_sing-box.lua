@@ -48,7 +48,7 @@ local function can_use_local_geo(prefix)
 	end
 	if GEO_VAR.OK == 1 then
 		if not fs.access(GEO_VAR.TO_SRS_PATH) then
-			fs.mkdir(GEO_VAR.TO_SRS_PATH)
+			fs.mkdirr(GEO_VAR.TO_SRS_PATH)
 		end
 		return true
 	end
@@ -68,7 +68,7 @@ function check_geoview()
 		end
 	else
 		if not fs.access(GEO_VAR.TO_SRS_PATH) then
-			fs.mkdir(GEO_VAR.TO_SRS_PATH)
+			fs.mkdirr(GEO_VAR.TO_SRS_PATH)
 		end
 	end
 	return GEO_VAR.OK
@@ -1394,7 +1394,7 @@ function gen_config(var)
 			end
 		end
 		local safe_name = rule_name:gsub("@", "_at_"):gsub("!", "_not_"):gsub("[^%w_%-]", "_")
-		local encoded_name = rule_name:gsub("@", "%%40")
+		local encoded_name = rule_name:lower():gsub("@", "%%40")
 		COMMON.has_remote_rs = true
 		return {
 			type = "remote",
@@ -2506,10 +2506,23 @@ function gen_config(var)
 				proxy_tag = first_node
 			end
 		end
-		if not version_ge_1_14_0 and route.rule_set and proxy_tag and proxy_tag ~= "direct" and proxy_tag ~= "block" then
+		local has_proxy_outbound = (proxy_tag ~= nil and proxy_tag ~= "" and proxy_tag ~= "direct" and proxy_tag ~= "block")
+		if not has_proxy_outbound then
+			proxy_tag = "direct"
+		end
+		if route.rule_set then
+			local gh_proxy = not has_proxy_outbound and (api.uci_get_c("@global_rules[0]", "gh_proxy_url") or "") or nil
+			local simple_util = not has_proxy_outbound and require("luci.passwall.util_simple_shunt") or nil
 			for _, rs in ipairs(route.rule_set) do
-				if rs.type == "remote" and not rs.download_detour then
-					rs.download_detour = proxy_tag
+				if rs.type == "remote" then
+					if not has_proxy_outbound and rs.url and simple_util then
+						rs.url = simple_util.rewrite_direct_ruleset_url(rs.url, gh_proxy)
+					end
+					if version_ge_1_14_0 then
+						rs.http_client = has_proxy_outbound and "remote_http_client" or "direct_http_client"
+					elseif has_proxy_outbound and not rs.download_detour then
+						rs.download_detour = proxy_tag
+					end
 				end
 			end
 		end

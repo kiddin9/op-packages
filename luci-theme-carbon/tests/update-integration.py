@@ -101,7 +101,7 @@ esac
                    'rm -rf /tmp/carbon-update; rm -f /tmp/network-fail /tmp/slow-download /tmp/carbon-install-count; '
                    'rm -f /tmp/github-api-fail /tmp/github-api-bad /tmp/github-pkg-fail /tmp/github-pkg-corrupt '
                    '/tmp/pages-fail /tmp/mirror-hits /tmp/mirror-fail /tmp/mirror-corrupt /etc/config/carbon; '
-                   'cp /source/.cache/update-tests/keys/carbon-apk.pem /usr/share/carbon/keys/; '
+                   'cp /source/.cache/update-tests/keys/carbon-apk.pem /source/.cache/update-tests/keys/carbon-empty.adb /usr/share/carbon/keys/; '
                    'apk --keys-dir /usr/share/carbon/keys --repositories-file /dev/null --no-network add '
                    '/source/.cache/update-tests/luci-theme-carbon-1.0.0-r1.apk >/dev/null')
         self.candidate()
@@ -255,6 +255,19 @@ esac
         self.put('/tmp/metadata.json', json.dumps(self.metadata))
         self.assertFalse(self.checked()['can_upgrade'])
         self.assertEqual(self.rpc('upgrade', dict(version='0.9.0-r1'))['error'], 'stale')
+
+    def test_signed_upgrade_with_tagged_world_dependencies(self):
+        world_before = self.shell('cat /etc/apk/world')
+        self.addCleanup(self.put, '/etc/apk/world', world_before)
+        self.shell("sed -i 's/^busybox$/busybox@daeuniverse/; s/^zlib$/zlib@other_feed-1/' /etc/apk/world")
+        self.checked()
+        self.assertTrue(self.rpc('upgrade', dict(version='1.1.0-r1'))['started'])
+        result = self.wait()
+        self.assertEqual((result['state'], result['current']), ('success', '1.1.0-r1'), result)
+        self.assertNotIn('does not exist', result['log'])
+        world_after = self.shell('cat /etc/apk/world')
+        self.assertIn('busybox@daeuniverse\n', world_after)
+        self.assertIn('zlib@other_feed-1\n', world_after)
 
 
 if __name__ == '__main__':

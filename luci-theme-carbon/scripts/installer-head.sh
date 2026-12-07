@@ -120,6 +120,25 @@ install_files() {
 	cp -a "$WORK/files/." "$ROOT/" || die "failed to copy theme files"
 }
 
+# Build a --repositories-file that declares any @tag referenced in /etc/apk/world
+# using our Carbon-signed 0-package empty index, keeping apk add offline and
+# verified against Carbon's key alone.
+apk_repos_file() {
+	_index="$WORK/pkg/carbon-empty.adb"
+	[ -s "$_index" ] && [ -r "$ROOT/etc/apk/world" ] || { echo /dev/null; return 0; }
+	_tags=$(sed '/^[[:space:]]*#/d' "$ROOT/etc/apk/world" |
+		tr ' \t\r' '\n\n\n' |
+		sed -n 's/^[^@][^@]*@\([^=<>~]*\).*/\1/p' |
+		{ grep -E '^[A-Za-z0-9._+-]+$' || true; } | sort -u)
+	[ -n "$_tags" ] || { echo /dev/null; return 0; }
+	_file="$WORK/repositories"
+	: > "$_file"
+	for _tag in $_tags; do
+		printf '@%s %s\n' "$_tag" "$_index" >> "$_file"
+	done
+	echo "$_file"
+}
+
 # Native install through apk/opkg. Returns non-zero when the caller should
 # fall back to copying files; exits on a signature failure.
 install_native() {
@@ -165,7 +184,9 @@ install_native() {
 
 	say "Installing $PKG $target with $mgr ..."
 	case "$mgr" in
-		apk) apk --keys-dir "$WORK/keys" --repositories-file /dev/null --no-network add "$pkg" ;;
+		apk)
+			repos=$(apk_repos_file)
+			apk --keys-dir "$WORK/keys" --repositories-file "$repos" --no-network add "$pkg" ;;
 		opkg)
 			if [ "$reinstall" = 1 ]; then opkg install --force-reinstall "$pkg"
 			else opkg install "$pkg"; fi ;;

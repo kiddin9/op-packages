@@ -89,10 +89,11 @@ class InstallerTests(unittest.TestCase):
         OUT.mkdir(parents=True)
         fixture_ipk(OUT / 'fixture.ipk')
         key = FIXTURES / 'keys' / 'carbon-apk.pem'
-        cls.good = build('good', '--ipk', OUT / 'fixture.ipk', '--apk', FIXTURES / 'luci-theme-carbon-1.1.0-r1.apk', '--key', key)
+        index = FIXTURES / 'keys' / 'carbon-empty.adb'
+        cls.good = build('good', '--ipk', OUT / 'fixture.ipk', '--apk', FIXTURES / 'luci-theme-carbon-1.1.0-r1.apk', '--key', key, '--index', index)
         (OUT / 'bad').mkdir()
         shutil.copy(FIXTURES / 'wrong.apk', OUT / 'bad' / 'luci-theme-carbon-1.1.0-r1.apk')
-        cls.wrong = build('wrong', '--ipk', OUT / 'fixture.ipk', '--apk', OUT / 'bad' / 'luci-theme-carbon-1.1.0-r1.apk', '--key', key)
+        cls.wrong = build('wrong', '--ipk', OUT / 'fixture.ipk', '--apk', OUT / 'bad' / 'luci-theme-carbon-1.1.0-r1.apk', '--key', key, '--index', index)
         cls.key = key.read_text()
 
     def router(self, image):
@@ -135,6 +136,18 @@ class InstallerTests(unittest.TestCase):
         code, out = r.sh(f'{DEPS} sh {self.good}', check=False)
         self.assertEqual(code, 0, out)
         self.assertIn('luci-theme-carbon-1.1.0-r1', r.sh('apk list --installed luci-theme-carbon')[1])
+
+    def test_apk_install_with_tagged_world_dependencies(self):
+        r = self.router(APK_IMAGE)
+        r.sh("sed -i 's/^busybox$/busybox@daeuniverse/; s/^zlib$/zlib@other_feed-1/' /etc/apk/world")
+        code, out = r.sh(f"CARBON_DEPS='ca-bundle' sh {self.good}", check=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn('installed with apk', out)
+        self.assertNotIn('does not exist', out)
+        self.assertIn('luci-theme-carbon-1.1.0-r1', r.sh('apk list --installed luci-theme-carbon')[1])
+        world = r.sh('cat /etc/apk/world')[1]
+        self.assertIn('busybox@daeuniverse\n', world)
+        self.assertIn('zlib@other_feed-1\n', world)
 
     def assert_opkg_lifecycle(self, image):
         r = self.router(image)

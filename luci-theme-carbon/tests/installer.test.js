@@ -18,8 +18,10 @@ const STUBS = path.join(__dirname, 'installer-stubs');   // stub apk / opkg / uc
 test.before(() => {
 	tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'carbon-installer-'));
 	const fakeApk = path.join(tmp, 'luci-theme-carbon-9.9.9-r1.apk');
+	const fakeIndex = path.join(tmp, 'carbon-empty.adb');
 	fs.writeFileSync(fakeApk, 'signed apk stand-in');
-	execFileSync('sh', [path.join(REPO, 'scripts/build-installer.sh'), path.join(tmp, 'full'), '--apk', fakeApk], { stdio: 'pipe' });
+	fs.writeFileSync(fakeIndex, 'signed empty index stand-in');
+	execFileSync('sh', [path.join(REPO, 'scripts/build-installer.sh'), path.join(tmp, 'full'), '--apk', fakeApk, '--index', fakeIndex], { stdio: 'pipe' });
 	execFileSync('sh', [path.join(REPO, 'scripts/build-installer.sh'), path.join(tmp, 'plain')], { stdio: 'pipe' });
 	installer = path.join(tmp, 'full', 'carbon-install.sh');
 	plainInstaller = path.join(tmp, 'plain', 'carbon-install.sh');
@@ -53,6 +55,7 @@ function router(manager, { installed = {} } = {}) {
 	return {
 		root, run,
 		log: () => fs.readFileSync(path.join(state, 'log'), 'utf8'),
+		repos: () => { try { return fs.readFileSync(path.join(state, 'repos'), 'utf8'); } catch (e) { return null; } },
 		version: (name = 'luci-theme-carbon') => { try { return fs.readFileSync(path.join(state, 'pkgs', name), 'utf8').trim(); } catch (e) { return null; } },
 		theme: () => { try { return fs.readFileSync(path.join(state, 'theme'), 'utf8').trim(); } catch (e) { return null; } },
 		exists: (p) => fs.existsSync(path.join(root, p))
@@ -71,6 +74,29 @@ test('apk: installs the embedded signed package through apk with a private key d
 	assert.equal(r.exists('www/luci-static/carbon'), false, 'no loose files copied');
 	assert.equal(r.theme(), '/luci-static/carbon');
 	assert.match(out, /installed with apk/);
+});
+
+test('apk: declares world @tags against the embedded signed empty index while staying offline', () => {
+	const r = router('apk', { installed: { 'luci-base': '1', curl: '1', 'ca-bundle': '1', flock: '1' } });
+	fs.writeFileSync(path.join(r.root, 'etc/apk/world'), [
+		'busybox',
+		'dae@daeuniverse',
+		'honk@daeuniverse',
+		'zlib@other_feed-1=1.3.1-r1',
+		'# commented@ignored',
+		'bad@tag/with/slash',
+		'malformed@a@b',
+		''
+	].join('\n'));
+	const { code, out } = r.run();
+	assert.equal(code, 0, out);
+	assert.equal(r.version(), '9.9.9-r1');
+	assert.match(r.log(), /apk --keys-dir \S+ --repositories-file \/dev\/null --no-network verify \S+luci-theme-carbon\.apk/);
+	assert.match(r.log(), /apk --keys-dir \S+ --repositories-file \S+\/repositories --no-network add \S+luci-theme-carbon\.apk/);
+	const repos = r.repos();
+	assert.match(repos, /^@daeuniverse \S+\/pkg\/carbon-empty\.adb$/m);
+	assert.match(repos, /^@other_feed-1 \S+\/pkg\/carbon-empty\.adb$/m);
+	assert.equal(repos.trim().split('\n').length, 2, 'duplicates, comments and invalid tags are omitted');
 });
 
 test('apk: --trust-key also adds the embedded key to /etc/apk/keys', () => {

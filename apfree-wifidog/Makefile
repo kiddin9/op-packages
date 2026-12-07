@@ -8,12 +8,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=apfree-wifidog
-PKG_RELEASE:=16
+PKG_RELEASE:=17
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/liudf0716/apfree-wifidog.git
 PKG_SOURCE_DATE:=2026-12-03
-PKG_SOURCE_VERSION:=fefdfa2c45e19437912eb5a3872793bd9a8fcb60
+PKG_SOURCE_VERSION:=001e1e62e08095b8adeb1eb700ec892cf3f65ed1
 PKG_MIRROR_HASH:=skip
 
 PKG_MAINTAINER:=Dengfeng Liu <liudf0716@gmail.com>

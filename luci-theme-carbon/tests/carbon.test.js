@@ -2049,3 +2049,169 @@ test('Dashboard.mount matches primary bridged WAN gateway by nexthop/device when
 	const portNames = dash.querySelectorAll('.cb-topo-wired .cb-topo-row-name').map((el) => el.textContent);
 	assert.deepEqual(portNames, ['lan1'], 'only local LAN port lan1 appears in wired branch');
 });
+
+test('Dashboard wired filter stays aligned with topology count across DSA, swconfig, crowded, no-backend and routed LAN modes', async () => {
+	async function mountAndClickWired(P) {
+		const env = createDashboardEnv({ withTopology: true });
+		const host = env.document.createElement('div');
+		env.body.appendChild(host);
+		const dash = env.C.Dashboard.mount(host, P, {
+			dashboardAttr: 'hero=0;topology=1;sections=topology details;monitor=none;tiles=none;details=clients'
+		});
+		await env.flush();
+		dash.querySelector('.cb-topo-wired-head').click();
+		return {
+			topoBadge: dash.querySelector('.cb-topo-count').textContent,
+			wiredCount: dash.querySelector('.cb-topo-wired .cb-topo-count-btn').textContent,
+			filteredCount: dash.querySelector('.cb-clients .cb-count').textContent,
+			listText: dash.querySelector('.cb-clients .cb-list').textContent
+		};
+	}
+
+	const baseIfs = [
+		{ interface: 'wan', up: true, proto: 'dhcp', device: 'wan', l3_device: 'wan', route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+		{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+	];
+	const baseLeases = {
+		dhcp_leases: [
+			{ hostname: 'Desktop', ipaddr: '192.168.1.10', macaddr: 'e4:c7:67:12:7d:01', expires: 3600 },
+			{ hostname: 'DepartedPhone', ipaddr: '192.168.1.11', macaddr: 'e4:c7:67:12:7d:02', expires: 3600 }
+		]
+	};
+
+	// 1. Bridged DSA with an offline DHCP lease -> only attached Desktop matches
+	const dsa = await mountAndClickWired({
+		board: () => Promise.resolve({ hostname: 'DSA', model: 'Router' }),
+		interfaces: () => Promise.resolve(baseIfs),
+		allDevices: () => Promise.resolve({
+			wan: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1', 'lan2'] },
+			lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' },
+			lan2: { up: true, devtype: 'dsa', carrier: false }
+		}),
+		topologyWired: () => Promise.resolve({
+			hosts: [{ mac: 'e4:c7:67:12:7d:01', port: 'lan1', bridge: 'br-lan', seen: 2 }],
+			crowded: false
+		}),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'wan', metric: 0 }] }),
+		leases: () => Promise.resolve(baseLeases),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	});
+	assert.equal(dsa.topoBadge, '1');
+	assert.equal(dsa.wiredCount, '1 device ›');
+	assert.equal(dsa.filteredCount, '1 / 2');
+	assert.ok(dsa.listText.includes('Desktop') && !dsa.listText.includes('DepartedPhone'));
+
+	// 2. swconfig shared switch port (d.port is null on clients) -> still matches attached Desktop and excludes offline lease
+	const sw = await mountAndClickWired({
+		board: () => Promise.resolve({ hostname: 'Swconfig', model: 'Router' }),
+		interfaces: () => Promise.resolve(baseIfs),
+		allDevices: () => Promise.resolve({
+			wan: { up: true, devtype: 'vlan', carrier: true, speed: '1000F' },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['eth0.1'] },
+			'eth0.1': { up: true, devtype: 'vlan', carrier: true }
+		}),
+		topologyWired: () => Promise.resolve({
+			hosts: [{ mac: 'e4:c7:67:12:7d:01', port: 'eth0.1', bridge: 'br-lan', seen: 2 }],
+			crowded: false,
+			switches: { 'eth0.1': { name: 'switch0', vlan: 1, ports: [{ num: 1 }, { num: 2 }] } }
+		}),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'wan', metric: 0 }] }),
+		leases: () => Promise.resolve(baseLeases),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	});
+	assert.equal(sw.topoBadge, '1');
+	assert.equal(sw.wiredCount, '1 device ›');
+	assert.equal(sw.filteredCount, '1 / 2', 'swconfig wired filter still lists attached client despite null d.port');
+	assert.ok(sw.listText.includes('Desktop') && !sw.listText.includes('DepartedPhone'));
+
+	// 3. Crowded FDB fallback -> matches all non-Wi-Fi non-gateway devices instead of returning 0
+	const crowded = await mountAndClickWired({
+		board: () => Promise.resolve({ hostname: 'Crowded', model: 'Router' }),
+		interfaces: () => Promise.resolve(baseIfs),
+		allDevices: () => Promise.resolve({
+			wan: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'] },
+			lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' }
+		}),
+		topologyWired: () => Promise.resolve({ hosts: [], crowded: true }),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'wan', metric: 0 }] }),
+		leases: () => Promise.resolve(baseLeases),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	});
+	assert.equal(crowded.topoBadge, '2');
+	assert.equal(crowded.wiredCount, '2 devices ›');
+	assert.equal(crowded.filteredCount, '2 / 2', 'crowded FDB keeps wired filter aligned with aggregate count');
+
+	// 4. Missing topologyWired backend -> degrades to aggregate count and matches all non-Wi-Fi non-gateway clients
+	const noBackend = await mountAndClickWired({
+		board: () => Promise.resolve({ hostname: 'NoBackend', model: 'Router' }),
+		interfaces: () => Promise.resolve(baseIfs),
+		allDevices: () => Promise.resolve({
+			wan: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan1'] },
+			lan1: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' }
+		}),
+		topologyWired: () => Promise.reject(new Error('ubus code 4')),
+		topologyRoutes: () => Promise.reject(new Error('ubus code 4')),
+		leases: () => Promise.resolve(baseLeases),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	});
+	assert.equal(noBackend.topoBadge, '2');
+	assert.equal(noBackend.wiredCount, '2 devices ›');
+	assert.equal(noBackend.filteredCount, '2 / 2', 'missing backend keeps wired filter aligned with aggregate count');
+
+	// 5. Non-bridged routed LAN (empty AF_BRIDGE FDB) -> keeps wired clients in count and filter
+	const routed = await mountAndClickWired({
+		board: () => Promise.resolve({ hostname: 'Routed', model: 'x86' }),
+		interfaces: () => Promise.resolve([
+			{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth0', l3_device: 'eth0', route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+			{ interface: 'lan', up: true, proto: 'static', device: 'eth1', l3_device: 'eth1', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }] }
+		]),
+		allDevices: () => Promise.resolve({
+			eth0: { up: true, devtype: 'ethernet', carrier: true, speed: '1000F', 'link-supported': ['1000baseT/Full'] },
+			eth1: { up: true, devtype: 'ethernet', carrier: true, speed: '1000F', 'link-supported': ['1000baseT/Full'] }
+		}),
+		topologyWired: () => Promise.resolve({ hosts: [], crowded: false }),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'eth0', metric: 0 }] }),
+		leases: () => Promise.resolve(baseLeases),
+		wireless: () => Promise.resolve({}),
+		neighbors: () => Promise.resolve('')
+	});
+	assert.equal(routed.topoBadge, '2');
+	assert.equal(routed.wiredCount, '2 devices ›');
+	assert.equal(routed.filteredCount, '2 / 2', 'non-bridged LAN keeps wired clients in both count and filter');
+
+	// 6. Bridged DSA with only a Wi-Fi client and an offline lease (no wired link) -> badge 1, Wired 0, filter 0 / 2
+	const zeroWired = await mountAndClickWired({
+		board: () => Promise.resolve({ hostname: 'AX3000T', model: 'Xiaomi AX3000T' }),
+		interfaces: () => Promise.resolve(baseIfs),
+		allDevices: () => Promise.resolve({
+			wan: { up: true, devtype: 'dsa', carrier: true, speed: '1000F' },
+			'br-lan': { up: true, type: 'bridge', 'bridge-members': ['lan2', 'lan3', 'phy1-ap0'] },
+			lan2: { up: false, devtype: 'dsa', carrier: false },
+			lan3: { up: false, devtype: 'dsa', carrier: false }
+		}),
+		topologyWired: () => Promise.resolve({
+			hosts: [{ mac: 'e4:c7:67:12:7d:01', port: 'phy1-ap0', bridge: 'br-lan', seen: 1 }],
+			crowded: false
+		}),
+		topologyRoutes: () => Promise.resolve({ routes: [{ family: 4, dev: 'wan', metric: 0 }] }),
+		leases: () => Promise.resolve(baseLeases),
+		wireless: () => Promise.resolve({
+			radio1: {
+				up: true, config: { band: '5g', channel: '36', htmode: 'HE80' },
+				interfaces: [{ ifname: 'phy1-ap0', config: { mode: 'ap', ssid: 'Home-5G', encryption: 'sae' } }]
+			}
+		}),
+		stations: () => Promise.resolve([{ ifname: 'phy1-ap0', mac: 'e4:c7:67:12:7d:01', signal: -48 }]),
+		neighbors: () => Promise.resolve('')
+	});
+	assert.equal(zeroWired.topoBadge, '1');
+	assert.equal(zeroWired.wiredCount, '0 devices ›');
+	assert.equal(zeroWired.filteredCount, '0 / 2');
+});

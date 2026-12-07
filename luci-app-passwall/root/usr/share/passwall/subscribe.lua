@@ -429,10 +429,6 @@ do
 				[".name"] = "default_proxy_tag",
 				remarks = "默认 前置代理"
 			})
-			table.insert(rules, {
-				[".name"] = "ruleset_download_detour",
-				remarks = "规则集下载"
-			})
 
 			if node.default_fallback_nodes then
 				local dfb_cur, dfb_new = {}, {}

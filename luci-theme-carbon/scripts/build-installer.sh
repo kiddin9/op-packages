@@ -3,11 +3,13 @@
 # Build carbon-install.sh — a single self-extracting installer for opkg and
 # apk based OpenWrt / ImmortalWrt (LuCI 23.05+).
 #
-# Usage: sh scripts/build-installer.sh [output-dir] [--ipk FILE] [--apk FILE] [--key FILE]
-#   --ipk  .ipk to embed for opkg (default: built with scripts/build-ipk.sh)
-#   --apk  signed .apk to embed for apk systems (release builds). Without it,
-#          apk systems fall back to copying files (no online updates).
-#   --key  public key that verifies --apk (default: keys/carbon-apk.pem)
+# Usage: sh scripts/build-installer.sh [output-dir] [--ipk FILE] [--apk FILE] [--key FILE] [--index FILE]
+#   --ipk    .ipk to embed for opkg (default: built with scripts/build-ipk.sh)
+#   --apk    signed .apk to embed for apk systems (release builds). Without it,
+#            apk systems fall back to copying files (no online updates).
+#   --key    public key that verifies --apk (default: keys/carbon-apk.pem)
+#   --index  signed empty .adb index (0 packages) for offline apk installs when
+#            /etc/apk/world has @tag entries (default: keys/carbon-empty.adb if present)
 #
 # The --files payload is taken from the .ipk, so both install modes ship
 # exactly the same theme files.
@@ -19,12 +21,14 @@ OUT=''
 IPK=''
 APK=''
 KEY="$ROOT/keys/carbon-apk.pem"
+INDEX=''
 die() { echo "build-installer: $*" >&2; exit 1; }
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 		--ipk) [ "$#" -ge 2 ] || die "--ipk needs a file"; IPK=$2; shift 2 ;;
 		--apk) [ "$#" -ge 2 ] || die "--apk needs a file"; APK=$2; shift 2 ;;
 		--key) [ "$#" -ge 2 ] || die "--key needs a file"; KEY=$2; shift 2 ;;
+		--index) [ "$#" -ge 2 ] || die "--index needs a file"; INDEX=$2; shift 2 ;;
 		-*) die "unknown option $1" ;;
 		*) OUT=$1; shift ;;
 	esac
@@ -63,6 +67,12 @@ if [ -n "$APK" ]; then
 	[ -n "$apk_version" ] || die "expected luci-theme-carbon-VERSION-rN.apk, got $(basename "$APK")"
 	cp "$APK" "$PAYLOAD/pkg/luci-theme-carbon.apk"
 	printf '%s\n' "$apk_version" > "$PAYLOAD/pkg/apk.version"
+	if [ -n "$INDEX" ]; then
+		[ -s "$INDEX" ] || die "missing empty index: $INDEX"
+		cp "$INDEX" "$PAYLOAD/pkg/carbon-empty.adb"
+	elif [ -s "$ROOT/keys/carbon-empty.adb" ]; then
+		cp "$ROOT/keys/carbon-empty.adb" "$PAYLOAD/pkg/carbon-empty.adb"
+	fi
 else
 	echo "build-installer: no --apk given; apk systems will fall back to copying files" >&2
 fi

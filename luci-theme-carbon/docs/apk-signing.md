@@ -35,6 +35,16 @@ sh scripts/sign-apk.sh .private/carbon-apk.private.pem keys/carbon-apk.pem dist/
 apk --keys-dir keys verify dist/*.apk
 ```
 
+Offline installs and online upgrades also support routers whose `/etc/apk/world` contains tagged dependencies (e.g. `dae@daeuniverse`) via a static 0-package signed empty index (`carbon-empty.adb`). The release workflow generates it automatically for `carbon-install.sh`; to bundle it in the package for LuCI online upgrades as well, generate and commit it once with the project key (it contains no packages and does not expire):
+
+```sh
+docker run --rm --network none \
+  -v "$PWD:/work" -w /work \
+  alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
+  sh -c 'sh scripts/make-empty-index.sh .private/carbon-apk.private.pem keys/carbon-apk.pem keys/carbon-empty.adb'
+cp keys/carbon-empty.adb root/usr/share/carbon/keys/carbon-empty.adb
+```
+
 The integration test needs apk-tools 3, OpenSSL and an unsigned SDK package. It creates disposable keys and checks rejection of unsigned packages, missing/mismatched keys, untrusted keys and damaged payloads, plus successful verification after signing:
 
 ```sh

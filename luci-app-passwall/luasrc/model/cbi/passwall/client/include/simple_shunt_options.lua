@@ -202,20 +202,6 @@ if current_node.type ~= "Xray" then
 	o.default = simple_util.DEFAULT_RULESET_BASE
 	o.rmempty = false
 
-	local dl_detour = add_option(ListValue, "ruleset_download_detour", translate("Rule Set Download Node"),
-		translate("Node used to fetch remote .srs rule sets. Automatic reuses the first available proxy outbound (including its fallback chain)."))
-	dl_detour.template = m:template_path("/cbi/nodes_listvalue")
-	dl_detour.group = { "", "" }
-	dl_detour:value("", translate("Auto"))
-	dl_detour:value("_direct", translate("Direct Connection"))
-	dl_detour.default = ""
-	for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list" }) do
-		for _, v in ipairs(node_list[k1] or {}) do
-			dl_detour:value(v.id, v.remark)
-			dl_detour.group[#dl_detour.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
-		end
-	end
-
 	o = add_option(Value, "ruleset_update_interval", translate("Rule Set Update Interval"),
 		translate("Refresh interval for remote rule sets, e.g. 1d or 12h."))
 	o.default = simple_util.DEFAULT_UPDATE_INTERVAL

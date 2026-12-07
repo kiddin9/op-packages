@@ -133,6 +133,8 @@ local function curl(url, file)
 	local header_str = ""
 	local host = url:match("^https?://([^/:?#]+)")
 	local use_gh_proxy = gh_proxy_url ~= "" and host and (host:lower() == "github.com" or host:lower() == "raw.githubusercontent.com")
+	local is_gh_host = host and (host:lower() == "github.com" or host:lower() == "raw.githubusercontent.com")
+	local proxy_running = (boot_socks ~= "") or (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1") or ((api.get_cache_var("GLOBAL_SOCKS_server") or "") ~= "")
 	local args = {
 		"-fskL",
 		is_auto_sync and "--retry 1" or "--retry 3",
@@ -153,20 +155,32 @@ local function curl(url, file)
 		p_args[#p_args + 1] = "-x socks5h://" .. boot_socks
 		return api.curl_base(target_url, nil, p_args)
 	end
-	if use_gh_proxy then
-		return_code, result = api.curl_direct(gh_proxy_url .. url, nil, args)
-		if (not return_code or return_code ~= 0) and boot_socks ~= "" then
-			if file then api.remove(file) end
-			return_code, result = curl_via_boot_socks(url)
-		end
-	elseif boot_socks ~= "" then
+	if boot_socks ~= "" and not use_gh_proxy then
 		return_code, result = curl_via_boot_socks(url)
 		if not return_code or return_code ~= 0 then
 			if file then api.remove(file) end
 			return_code, result = api.curl_auto(url, nil, args)
 		end
+	elseif use_gh_proxy and not proxy_running then
+		return_code, result = api.curl_direct(gh_proxy_url .. url, nil, args)
+	elseif use_gh_proxy then
+		return_code, result = api.curl_direct(gh_proxy_url .. url, nil, args)
+		if (not return_code or return_code ~= 0) and boot_socks ~= "" then
+			if file then api.remove(file) end
+			return_code, result = curl_via_boot_socks(url)
+		end
 	else
 		return_code, result = api.curl_auto(url, nil, args)
+	end
+	if (not return_code or return_code ~= 0) and not proxy_running and is_gh_host and not use_gh_proxy then
+		local ok_mod, simple_util = pcall(require, "luci.passwall.util_simple_shunt")
+		if ok_mod and simple_util and simple_util.rewrite_direct_ruleset_url then
+			local mirror_url = simple_util.rewrite_direct_ruleset_url(url, "")
+			if mirror_url and mirror_url ~= url then
+				if file then api.remove(file) end
+				return_code, result = api.curl_direct(mirror_url, nil, args)
+			end
+		end
 	end
 	if result and result ~= "" then
 		local body, code = result:match("^(.-)%s*([0-9]+)$")

@@ -5,8 +5,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-gately
-PKG_VERSION:=0.7.4
-PKG_RELEASE:=20
+PKG_VERSION:=0.7.5
+PKG_RELEASE:=21
 
 PKG_SOURCE:=gately-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/wangwanjie/gately/tar.gz/v$(PKG_VERSION)?

@@ -17,4 +17,5 @@ cp luci-theme-carbon-1.1.0-r1.apk unsigned.apk
 cp unsigned.apk wrong.apk
 apk adbsign --allow-untrusted --sign-key wrong/private.pem wrong.apk
 sh /source/scripts/sign-apk.sh private.pem keys/carbon-apk.pem luci-theme-carbon-*.apk
+sh /source/scripts/make-empty-index.sh private.pem keys/carbon-apk.pem keys/carbon-empty.adb
 rm private.pem wrong/private.pem

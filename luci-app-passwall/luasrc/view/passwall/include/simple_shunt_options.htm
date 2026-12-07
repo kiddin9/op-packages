@@ -119,7 +119,7 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 			<% if is_dedicated_page then %>"type", <% end %>"simple_takeover", "simple_china_dns",
 			"domainStrategy", "domainMatcher", "fakedns", "default_fakedns",
 			"health_check_url", "health_check_interval", "failback_tolerance",
-			"ruleset_url_base", "ruleset_download_detour", "ruleset_update_interval",
+			"ruleset_url_base", "ruleset_update_interval",
 			"shunt_group"
 		];
 
@@ -176,7 +176,7 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 					row.style.display = "none";
 				} else if (opt === "default_fakedns") {
 					row.style.display = (isProxyDef && isFakeOn) ? "" : "none";
-				} else if (opt === "ruleset_download_detour" || opt === "ruleset_update_interval") {
+				} else if (opt === "ruleset_update_interval") {
 					row.style.display = isLocalRs ? "none" : "";
 				} else {
 					row.style.display = "";

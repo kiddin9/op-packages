@@ -6,6 +6,7 @@ local api = require "luci.passwall.api"
 local datatypes = api.datatypes
 
 DEFAULT_RULESET_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
+DEFAULT_FALLBACK_GH_PROXY = "https://gh-proxy.org/"
 DEFAULT_HEALTH_URL = "https://www.google.com/generate_204"
 DEFAULT_HEALTH_INTERVAL = "3m"
 DEFAULT_FAILBACK_TOLERANCE = 30000
@@ -340,6 +341,52 @@ function get_first_proxy_node_id(prefer_node_id)
 	return first_socks
 end
 
+function rewrite_direct_ruleset_url(url, gh_proxy)
+	local u = api.trim(url or "")
+	if u == "" then return u end
+
+	local proxy_prefix = api.trim(gh_proxy or "")
+	if proxy_prefix ~= "" and proxy_prefix:sub(-1) ~= "/" then
+		proxy_prefix = proxy_prefix .. "/"
+	end
+
+	if u:find("^https://raw%.githubusercontent%.com/") then
+		if proxy_prefix ~= "" then
+			return proxy_prefix .. u
+		end
+		local owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/refs/heads/([^/]+)/(.+)$")
+		if not owner then
+			owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/refs/tags/([^/]+)/(.+)$")
+		end
+		if not owner then
+			owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/([^/]+)/(.+)$")
+		end
+		if owner and repo and ref and path then
+			return string.format("https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", owner, repo, ref, path)
+		end
+		return DEFAULT_FALLBACK_GH_PROXY .. u
+	end
+
+	if u:find("^https://github%.com/") then
+		if proxy_prefix ~= "" then
+			return proxy_prefix .. u
+		end
+		local owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/refs/heads/([^/]+)/(.+)$")
+		if not owner then
+			owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/refs/tags/([^/]+)/(.+)$")
+		end
+		if not owner then
+			owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/([^/]+)/(.+)$")
+		end
+		if owner and repo and ref and path then
+			return string.format("https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", owner, repo, ref, path)
+		end
+		return DEFAULT_FALLBACK_GH_PROXY .. u
+	end
+
+	return u
+end
+
 function get_bootstrap_proxy_node_id(prefer_shunt_id)
 	local valid_list = api.get_valid_nodes()
 	local normal_map = {}
@@ -390,7 +437,7 @@ function get_bootstrap_proxy_node_id(prefer_shunt_id)
 	end
 
 	if snode and snode.protocol == "_shunt" then
-		local c = pick(snode.ruleset_download_detour) or pick(snode.default_node)
+		local c = pick(snode.default_node)
 		if c then return c end
 		for _, fb in ipairs(to_array(snode.default_fallback_nodes)) do
 			c = pick(fb)
@@ -799,8 +846,7 @@ function build_singbox_simple(ctx)
 		update_interval = DEFAULT_UPDATE_INTERVAL
 	end
 	local gh_proxy = api.uci_get_c("@global_rules[0]", "gh_proxy_url") or ""
-	local dl_mode = api.trim(node.ruleset_download_detour or "")
-	local use_direct_dl = (dl_mode == "_direct")
+	local use_direct_dl = false
 
 	local health_url = api.trim(node.health_check_url or DEFAULT_HEALTH_URL)
 	if health_url == "" then health_url = DEFAULT_HEALTH_URL end
@@ -1209,24 +1255,22 @@ function build_singbox_simple(ctx)
 		end
 	end
 
-	-- Finalize download detour / http_client for remote rule sets
+	-- Automatically route remote rule sets via active proxy outbound, or rewrite to mirror/reverse-proxy when direct
 	local download_detour_tag = nil
 	if has_remote_rs then
-		if dl_mode == "_direct" then
-			download_detour_tag = "direct"
-		elseif dl_mode ~= "" then
-			download_detour_tag = ensure_node_tag(dl_mode, nil)
-		end
-		if not download_detour_tag then
+		if default_outbound_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
+			download_detour_tag = default_outbound_tag
+		elseif #route_proxy_tags > 0 then
 			download_detour_tag = route_proxy_tags[1]
-			if not download_detour_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
-				download_detour_tag = default_outbound_tag
-			end
 		end
+		local is_direct_dl = (not download_detour_tag or download_detour_tag == "direct")
 		for _, rs_entry in ipairs(remote_rs_list) do
+			if is_direct_dl and rs_entry.url then
+				rs_entry.url = rewrite_direct_ruleset_url(rs_entry.url, gh_proxy)
+			end
 			if version_ge_1_14_0 then
-				rs_entry.http_client = (download_detour_tag == "direct" or not download_detour_tag) and "direct_http_client" or "remote_http_client"
-			elseif download_detour_tag and download_detour_tag ~= "direct" then
+				rs_entry.http_client = is_direct_dl and "direct_http_client" or "remote_http_client"
+			elseif not is_direct_dl then
 				rs_entry.download_detour = download_detour_tag
 			end
 		end

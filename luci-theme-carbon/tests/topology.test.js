@@ -2573,3 +2573,115 @@ test('topologyModel matches per-uplink gateway by default-route nexthop and devi
 	assert.equal(model.uplinks[1].port, 'wan4', 'secondary bridged WAN also resolves its own physical port');
 	assert.deepEqual(model.wired.ports.map((p) => p.port), ['lan1']);
 });
+
+test('wired totalCount ignores devices without a bridge port', () => {
+	const C = loadAll();
+	const M = C.topologyModel;
+
+	const devs = {
+		'br-lan': { type: 'bridge', up: true, 'bridge-members': ['lan1', 'lan2', 'phy0-ap0'], macaddr: '02:00:00:00:00:10' },
+		lan2: { devtype: 'dsa', up: true, carrier: true, speed: '1000F' }
+	};
+	const ifs = [
+		{ interface: 'loopback', up: true, proto: 'static', device: 'lo', l3_device: 'lo', route: [] },
+		{
+			interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan',
+			'ipv4-address': [{ address: '192.168.1.1', mask: 24 }], route: []
+		}
+	];
+	const fdb = [{ mac: 'aa:bb:cc:dd:ee:20', port: 'lan2', bridge: 'br-lan', seen: 2 }];
+	const devices = [
+		{ macaddr: 'aa:bb:cc:dd:ee:20', hostname: 'Desktop', ipaddr: '192.168.1.20', wifi: null, gateway: false, port: 'lan2' },
+		// DHCP lease of a device that left the network: no Wi-Fi association, no bridge port
+		{ macaddr: 'aa:bb:cc:dd:ee:21', hostname: '', ipaddr: '192.168.1.21', wifi: null, gateway: false, port: null, lease: true }
+	];
+
+	const model = plain(M.build({
+		board: { hostname: 'Router' },
+		info: { uptime: 600 },
+		ifs, devs, devices, fdb, crowded: false
+	}));
+
+	assert.equal(model.wired.totalCount, 1, 'a lease without a bridge port is not a wired client');
+	assert.deepEqual(model.wired.macs, ['aa:bb:cc:dd:ee:20']);
+	assert.deepEqual(model.wired.ports.map((p) => p.port), ['lan2']);
+	assert.equal(model.totalDevices, 1, 'the topology badge counts attached clients only');
+});
+
+test('wired client counting respects FDB recency, swconfig, malformed MACs, and non-bridged routed LANs', () => {
+	const C = loadAll();
+	const M = C.topologyModel;
+
+	// 1. Bridged DSA LAN: roamed client with stale wired FDB, malformed FDB MAC, and wireless d.port are excluded
+	const dsaDevs = {
+		'br-lan': { type: 'bridge', up: true, 'bridge-members': ['lan1', 'lan2', 'phy1-ap0'], macaddr: '02:00:00:00:00:10' },
+		lan1: { devtype: 'dsa', up: true, carrier: true, speed: '1000F' },
+		lan2: { devtype: 'dsa', up: true, carrier: true, speed: '1000F' }
+	};
+	const dsaIfs = [
+		{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }], route: [] }
+	];
+	const dsaFdb = [
+		{ mac: 'aa:bb:cc:dd:ee:01', port: 'lan1', bridge: 'br-lan', seen: 120 }, // stale wired entry
+		{ mac: 'aa:bb:cc:dd:ee:01', port: 'phy1-ap0', bridge: 'br-lan', seen: 2 }, // fresher wireless entry -> wins
+		{ mac: 'aa:bb:cc:dd:ee:02', port: 'lan2', bridge: 'br-lan', seen: 5 },
+		{ mac: 'aa:bb:cc:dd:ee:03', port: 'lan1', bridge: 'br-lan', seen: 4 },
+		{ mac: '00:00:00:00:00:00', port: 'lan1', bridge: 'br-lan', seen: 1 } // invalid MAC must not poison Set
+	];
+	const dsaDevices = [
+		{ macaddr: 'aa:bb:cc:dd:ee:01', hostname: 'Roamed', ipaddr: '192.168.1.11', wifi: null, gateway: false, port: null },
+		{ macaddr: 'aa:bb:cc:dd:ee:02', hostname: 'Desktop', ipaddr: '192.168.1.12', wifi: null, gateway: false, port: null },
+		{ macaddr: 'aa:bb:cc:dd:ee:03', hostname: 'BadPort', ipaddr: '192.168.1.13', wifi: null, gateway: false, port: 'phy1-ap0' },
+		{ macaddr: 'invalid-mac', hostname: 'Malformed', ipaddr: '192.168.1.14', wifi: null, gateway: false, port: null }
+	];
+	const dsaModel = plain(M.build({
+		board: { hostname: 'DSA' }, info: { uptime: 100 },
+		ifs: dsaIfs, devs: dsaDevs, devices: dsaDevices, fdb: dsaFdb, crowded: false
+	}));
+	assert.equal(dsaModel.wired.totalCount, 1, 'roamed, wireless-port, and invalid-MAC entries are excluded');
+	assert.deepEqual(dsaModel.wired.macs, ['aa:bb:cc:dd:ee:02']);
+	assert.deepEqual(dsaModel.wired.ports.map((p) => p.port), ['lan2']);
+	assert.equal(dsaModel.totalDevices, 1);
+
+	// 2. swconfig shared switch port: attached host is counted and exposed in wired.macs while lease-only host is dropped
+	const swDevs = {
+		'br-lan': { type: 'bridge', up: true, 'bridge-members': ['eth0.1'] },
+		'eth0.1': { devtype: 'vlan', up: true, carrier: true }
+	};
+	const switches = { 'eth0.1': { name: 'switch0', vlan: 1, ports: [{ num: 1 }, { num: 2 }] } };
+	const swModel = plain(M.build({
+		board: { hostname: 'Swconfig' }, info: { uptime: 100 },
+		ifs: dsaIfs, devs: swDevs, switches, crowded: false,
+		fdb: [{ mac: 'aa:bb:cc:dd:ee:10', port: 'eth0.1', bridge: 'br-lan', seen: 3 }],
+		devices: [
+			{ macaddr: 'aa:bb:cc:dd:ee:10', hostname: 'WiredBox', ipaddr: '192.168.1.10', wifi: null, gateway: false, port: null },
+			{ macaddr: 'aa:bb:cc:dd:ee:11', hostname: 'DepartedPhone', ipaddr: '192.168.1.11', wifi: null, gateway: false, port: null, lease: true }
+		]
+	}));
+	assert.equal(swModel.wired.mode, 'aggregate');
+	assert.equal(swModel.wired.totalCount, 1);
+	assert.deepEqual(swModel.wired.macs, ['aa:bb:cc:dd:ee:10']);
+	assert.equal(swModel.totalDevices, 1);
+
+	// 3. Non-bridged (routed) LAN: empty AF_BRIDGE FDB must not wipe out active wired clients
+	const routedDevs = {
+		eth0: { devtype: 'ethernet', up: true, carrier: true, speed: '1000F', 'link-supported': ['1000baseT/Full'] },
+		eth1: { devtype: 'ethernet', up: true, carrier: true, speed: '1000F', 'link-supported': ['1000baseT/Full'] }
+	};
+	const routedIfs = [
+		{ interface: 'wan', up: true, proto: 'dhcp', device: 'eth0', l3_device: 'eth0', route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] },
+		{ interface: 'lan', up: true, proto: 'static', device: 'eth1', l3_device: 'eth1', 'ipv4-address': [{ address: '192.168.1.1', mask: 24 }], route: [] }
+	];
+	const routedDevices = [
+		{ macaddr: 'aa:bb:cc:dd:ee:30', hostname: 'Workstation', ipaddr: '192.168.1.30', wifi: null, gateway: false, port: null, active: true },
+		{ macaddr: 'aa:bb:cc:dd:ee:31', hostname: 'NAS', ipaddr: '192.168.1.31', wifi: null, gateway: false, port: null, active: true }
+	];
+	const routedModel = plain(M.build({
+		board: { hostname: 'x86Router' }, info: { uptime: 100 },
+		ifs: routedIfs, devs: routedDevs, devices: routedDevices, fdb: [], crowded: false
+	}));
+	assert.equal(routedModel.wired.mode, 'aggregate');
+	assert.equal(routedModel.wired.totalCount, 2, 'non-bridged LAN keeps wired clients even when AF_BRIDGE FDB is empty');
+	assert.deepEqual(routedModel.wired.macs, ['aa:bb:cc:dd:ee:30', 'aa:bb:cc:dd:ee:31']);
+	assert.equal(routedModel.totalDevices, 2);
+});

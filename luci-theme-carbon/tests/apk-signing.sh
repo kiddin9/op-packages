@@ -34,4 +34,10 @@ reject verify "$work/wrong" "$work/package.apk"
 size=$(wc -c < "$work/package.apk")
 dd if="$work/package.apk" of="$work/damaged.apk" bs=1 count="$((size / 2))" 2>/dev/null
 reject verify "$work/keys" "$work/damaged.apk"
-echo 'PASS: unsigned, missing/mismatched key, untrusted key and damaged payload rejected; signed package verified'
+
+# Empty repository index signing and verification (for tagged /etc/apk/world entries).
+reject sh "$repo/scripts/make-empty-index.sh" "$work/private.pem" "$work/wrong/public.pem" "$work/empty.adb"
+sh "$repo/scripts/make-empty-index.sh" "$work/private.pem" "$work/keys/public.pem" "$work/empty.adb"
+verify "$work/keys" "$work/empty.adb"
+reject verify "$work/wrong" "$work/empty.adb"
+echo 'PASS: unsigned, missing/mismatched key, untrusted key and damaged payload rejected; signed package and empty index verified'
