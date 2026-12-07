@@ -1255,3 +1255,6 @@ msgstr "Не удалось проверить разрешения для пр�
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
 msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
 msgstr "Сохранённая резервная копия журналирования WAN относится к другой зоне. Проверьте /etc/fwlive/wan-log-baseline-v2 и переместите файл в безопасное место перед включением журналирования."
+
+msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
+msgstr "Настроенный файл системного журнала превысил ограничение по размеру. Были прочитаны только последние байты."

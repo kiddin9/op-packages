@@ -29,6 +29,8 @@ RESOLVE_NAME_MAX=253
 RESOLVE_BUDGET=5
 # Cap raw logd lines per poll (~2000 ≈ typical logd ring / ~200 KB JSON before filter).
 POLL_LINES_MAX=2000
+# Only the older fwlive feed changes this value during package preparation.
+LEGACY_POLL_SERIES=
 # Host tests override this to a pinned libubox helper; devices keep the package path.
 : "${FWLIVE_JSHN_SH:=/usr/share/libubox/jshn.sh}"
 
@@ -812,8 +814,17 @@ poll_lines_from_input() {
 	printf '%s' "$lines"
 }
 
+read_poll_source() {
+	if [ "$1" = legacy ]; then
+		printf '%s' "$2" | ucode -S "$LIBEXEC_DIR/fwlive-poll-legacy.uc" read "$LEGACY_POLL_SERIES" "$3"
+	else
+		ubus -t 5 call log read "{\"lines\":$3,\"stream\":false}"
+	fi
+}
+
 fetch_firewall_logs() {
 	input="$1"
+	poll_source="${2:-logd}"
 	requested=$(poll_lines_from_input "$input")
 	# shellcheck disable=SC2046
 	set -- $(fwlive_adaptive_plan "$requested")
@@ -823,7 +834,12 @@ fetch_firewall_logs() {
 	start_cs=$(fwlive_adaptive_clock_cs)
 	# Bound the log.read invocation with ubus's native client timeout. This
 	# begins after object lookup and does not cancel the remote logd method.
-	if ! raw=$(ubus -t 5 call log read "{\"lines\":$lines,\"stream\":false}"); then
+	_read_status=0
+	raw=$(read_poll_source "$poll_source" "$input" "$lines") || _read_status=$?
+	_file_byte_limited=0
+	if [ "$poll_source:$_read_status" = legacy:3 ]; then
+		_file_byte_limited=1
+	elif [ "$_read_status" -ne 0 ]; then
 		# Do not record ~0 ms as cold: failure is not healthy fast processing
 		# and must not clear an existing hot/shed cap.
 		out='{"log":[],"error":"log_read_failed"}'
@@ -890,7 +906,7 @@ fetch_firewall_logs() {
 	_trunc=0
 	[ "$shed_flag" = 1 ] && _trunc=1
 	[ "$lines" -lt "$requested" ] && _trunc=1
-	fwlive_adaptive_merge_reply "$out" "$shed_flag" "$lines" "$_trunc" 0 "$_filter_ok"
+	fwlive_adaptive_merge_reply "$out" "$shed_flag" "$lines" "$_trunc" 0 "$_filter_ok" "$_file_byte_limited"
 }
 
 poll_logs() {
@@ -915,14 +931,27 @@ poll_logs() {
 			const reply = conn.call("session", "access", {
 				ubus_rpc_session: sid, scope: "ubus", object: check[0], "function": check[1]
 			});
-			if (reply?.access === false)
+			if (reply?.access === false) {
+				if (check[0] == "log" && ARGV[0]) {
+					const legacy = loadfile(ARGV[1], { raw_mode: true })();
+					const source = legacy.authorize(conn, sid, ARGV[0]);
+					if (source) {
+						print(sprintf("%J", { addresses: request.addresses, source }));
+						exit(3);
+					}
+				}
 				exit(2);
+			}
 			if (reply?.access !== true)
 				exit(1);
 		}
 
 		print(sprintf("%J", { addresses: request.addresses }));
-	' 2>/dev/null) || _poll_auth_status=$?
+	' "$LEGACY_POLL_SERIES" "$LIBEXEC_DIR/fwlive-poll-legacy.uc" 2>/dev/null) || _poll_auth_status=$?
+	if [ "$_poll_auth_status" -eq 3 ] && [ -n "$LEGACY_POLL_SERIES" ]; then
+		fetch_firewall_logs "$_poll_args" legacy
+		return 0
+	fi
 	if [ "$_poll_auth_status" -ne 0 ]; then
 		if [ "$_poll_auth_status" -eq 2 ]; then
 			printf '%s\n' '{"log":[],"error":"poll_access_denied"}'

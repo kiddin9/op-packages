@@ -478,7 +478,7 @@ fwlive_adaptive_is_hot() {
 # Merge adaptive siblings into a JSON object ending with }. A successful
 # filter already carries the exact messages_received count; do not append a
 # duplicate key in that case.
-# Args: json_body shed_flag limit truncated messages_received success_flag
+# Args: json_body shed_flag limit truncated messages_received success_flag file_byte_limited
 fwlive_adaptive_merge_reply() {
 	_body=$1
 	_shed=$2
@@ -504,6 +504,13 @@ fwlive_adaptive_merge_reply() {
 		*',"messages_received":'*) ;;
 		*) _tail="${_tail},\"messages_received\":$_msgs" ;;
 	esac
+	if [ "$_success" = 1 ] && [ "${7:-0}" = 1 ]; then
+		_tail="${_tail},\"file_byte_limited\":1"
+		_trunc=1
+		if [ "$_adapt" = 0 ]; then
+			_tail="${_tail},\"truncated\":1"
+		fi
+	fi
 	if [ "$_adapt" = 1 ]; then
 		if [ "$_success" = 1 ]; then
 			_tail="${_tail},\"effective_limit\":$_limit"

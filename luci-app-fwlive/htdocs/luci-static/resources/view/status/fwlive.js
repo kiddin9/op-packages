@@ -197,6 +197,7 @@ return view.extend({
 	rttStreakCount: 0,
 	serverAdaptive: undefined,
 	serverTruncated: 0,
+	serverFileByteLimited: false,
 	serverShed: null,
 	lastPollRequestedLines: null,
 	lastPollEffectiveLimit: null,
@@ -1261,6 +1262,8 @@ return view.extend({
 	/* Caller must discard stale epochs before this synchronous application.
 	 * This updates transport/adaptive state, summary/banner UI, rows, and buffer. */
 	failPollReply(rtt, errorCode) {
+		this.serverTruncated = 0;
+		this.serverFileByteLimited = false;
 		this.lastPollError = true;
 		this.lastPollErrorCode = typeof errorCode === 'string' ? errorCode : null;
 		this.lastBatchNewIdCount = 0;
@@ -1298,6 +1301,7 @@ return view.extend({
 		else if (reply.adaptive === 1 || reply.adaptive === true) this.serverAdaptive = 1;
 		else this.serverAdaptive = undefined;
 		this.serverTruncated = reply.truncated ? 1 : 0;
+		this.serverFileByteLimited = reply.file_byte_limited === 1;
 		this.serverShed =
 			reply.shed && typeof reply.shed === 'object' && !Array.isArray(reply.shed)
 				? reply.shed
@@ -1437,11 +1441,10 @@ return view.extend({
 			bits.push(
 				_('display limited to %d rows').format(constants.WEAK_DEVICE_DISPLAY_ROW_CAP)
 			);
-		if (this.diagnosticMode) {
-			if (this.degradedSampling) bits.push(_('polling slowed'));
-			if (this.serverTruncated) bits.push(_('server limited fetch'));
-			if (this.resolveLoadShed) bits.push(_('hostname lookup paused'));
-		}
+		if (this.diagnosticMode && this.degradedSampling) bits.push(_('polling slowed'));
+		if (this.serverFileByteLimited || (this.diagnosticMode && this.serverTruncated))
+			bits.push(_('server limited fetch'));
+		if (this.diagnosticMode && this.resolveLoadShed) bits.push(_('hostname lookup paused'));
 		if (!this.tablePaused && !this.followLive)
 			bits.push(_('scroll frozen — scroll to top to follow live'));
 		return bits.length ? ' — ' + bits.join(', ') : '';
@@ -1615,13 +1618,25 @@ return view.extend({
 			parts.push(
 				_('Polling slowed: the router is responding slowly, so polls run less often.')
 			);
+		if (this.serverFileByteLimited)
+			parts.push(
+				_(
+					'Configured System Log file exceeded the byte limit. Only its most recent bytes were read.'
+				)
+			);
 		if (this.serverShed && this.serverShed.limit)
 			parts.push(
 				_(
 					'Server limited fetch: the router is under load; at most %d log lines per poll.'
 				).format(this.serverShed.limit)
 			);
-		else if (this.serverTruncated)
+		else if (
+			this.serverTruncated &&
+			(!this.serverFileByteLimited ||
+				(this.lastPollEffectiveLimit !== null &&
+					this.lastPollRequestedLines !== null &&
+					this.lastPollEffectiveLimit < this.lastPollRequestedLines))
+		)
 			parts.push(
 				_('Server limited fetch: this poll returned fewer lines to protect the router.')
 			);
@@ -1887,7 +1902,8 @@ return view.extend({
 
 		if (shown) return _('%d matching · %d/%d stored').format(shown, stored, limit) + suffix;
 
-		if (stored) return _('0 matching · %d/%d stored').format(stored, limit) + suffix;
+		if (stored || this.serverFileByteLimited)
+			return _('0 matching · %d/%d stored').format(stored, limit) + suffix;
 
 		return '';
 	},

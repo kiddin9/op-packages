@@ -403,7 +403,7 @@ var SetupWizardModule = baseclass.extend({
 		};
 		if (this.hasQuickstart)
 			landingChoices['quickstart'] = _('iStoreOS');
-		landingChoices['status/dashboard'] = _('Dashboard');
+		landingChoices['dashboard'] = _('Dashboard');
 		if (this.hasRoutergo)
 			landingChoices['routerdog'] = _('RouterDog');
 		if (this.hasQuickstart) {

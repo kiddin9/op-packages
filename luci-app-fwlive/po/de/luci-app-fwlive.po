@@ -1267,3 +1267,6 @@ msgstr "Berechtigungen für die Live-Abfrage konnten nicht geprüft werden — e
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
 msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
 msgstr "Die gespeicherte WAN-Protokollsicherung gehört zu einer anderen Zone. Prüfen Sie /etc/fwlive/wan-log-baseline-v2 und verschieben Sie die Datei an einen sicheren Ort, bevor Sie die Protokollierung aktivieren."
+
+msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
+msgstr "Die konfigurierte Systemprotokolldatei hat die Byte-Grenze überschritten. Nur ihre neuesten Bytes wurden gelesen."
