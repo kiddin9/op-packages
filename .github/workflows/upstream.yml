@@ -601,7 +601,6 @@ jobs:
         cp -rf luci-app-passwall/root/www/luci-static/passwall/* luci-app-ssr-plus/root/www/luci-static/shadowsocksr/
         
         sed -i 's/+php8-cgi /+php8-cgi +php8-fpm /' luci-theme-spectra/Makefile
-        sed -i 's/+luci-base/+luci-base +luci-app-oui +luci-app-vantage/' luci-mod-status/Makefile
         sed -i \
           -e 's/data-page=admin-dashboard/data-page=admin-status-dashboard/g' \
           -e '$a\
