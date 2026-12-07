@@ -40,20 +40,6 @@
 
 --- a/luci-base/ucode/dispatcher.uc
 +++ b/luci-base/ucode/dispatcher.uc
-@@ -939,7 +939,12 @@ dispatch = function(_http, path) {
- 				let cookie_name = (http.getenv('HTTPS') == 'on') ? 'sysauth_https' : 'sysauth_http',
- 				    cookie_secure = (http.getenv('HTTPS') == 'on') ? '; secure' : '';
- 
--				http.header('Set-Cookie', `${cookie_name}=${session.sid}; path=${build_url()}; SameSite=strict; HttpOnly${cookie_secure}`);
-+				let cookie_p = uci.get('luci', 'main', 'persistent_cookies');
-+				if (cookie_p == '0') {
-+					http.header('Set-Cookie', `${cookie_name}=${session.sid}; path=${build_url()}; SameSite=strict; HttpOnly${cookie_secure}`);
-+				} else {
-+					http.header('Set-Cookie', `${cookie_name}=${session.sid}; Max-Age=2147483647; path=${build_url()}; SameSite=strict; HttpOnly${cookie_secure}`);
-+				}
- 				http.redirect(build_url(...resolved.ctx.request_path));
- 
- 				return;
 @@ -623,6 +623,57 @@ function resolve_firstchild(node, session, login_allowed, ctx) {
  	return true;
  }
@@ -127,7 +113,21 @@
  		let resolved = resolve_page(menu, path);
  
  		runtime.env.ctx = resolved.ctx;
-@@ -999,13 +1058,29 @@ dispatch = function(_http, path) {
+@@ -963,7 +1022,12 @@ dispatch = function(_http, path) {
+ 				let cookie_name = (http.getenv('HTTPS') == 'on') ? 'sysauth_https' : 'sysauth_http',
+ 				    cookie_secure = (http.getenv('HTTPS') == 'on') ? '; secure' : '';
+ 
+-				http.header('Set-Cookie', `${cookie_name}=${session.sid}; path=${build_url()}; SameSite=strict; HttpOnly${cookie_secure}`);
++				let cookie_p = uci.get('luci', 'main', 'persistent_cookies');
++				if (cookie_p == '0') {
++					http.header('Set-Cookie', `${cookie_name}=${session.sid}; path=${build_url()}; SameSite=strict; HttpOnly${cookie_secure}`);
++				} else {
++					http.header('Set-Cookie', `${cookie_name}=${session.sid}; Max-Age=2147483647; path=${build_url()}; SameSite=strict; HttpOnly${cookie_secure}`);
++				}
+ 				http.redirect(build_url(...resolved.ctx.request_path));
+ 
+ 				return;
+@@ -994,13 +1058,29 @@ dispatch = function(_http, path) {
  			let perm = check_acl_depends(resolved.ctx.acls, resolved.ctx.authacl?.['access-group']);
  
  			if (perm == null) {
