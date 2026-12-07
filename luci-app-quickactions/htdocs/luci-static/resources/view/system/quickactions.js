@@ -109,8 +109,17 @@ function notifyToast(title, body, style, timeoutMs) {
 
 function buildLuciUrl(rawPath) {
 	var clean = String(rawPath || '').trim().replace(/^\/+|\/+$/g, '').replace(/^cgi-bin\/luci\/?/i, '');
-	if (!clean) return L.url('admin', 'status', 'overview');
+	if (!clean) return L.url();
 	return L.url.apply(L, clean.split('/'));
+}
+
+function normalizeLandingPath(val) {
+	var p = String(val || '').trim()
+		.replace(/[?#].*$/, '')
+		.replace(/^.*?\/?cgi-bin\/luci(?:\/?;stok=[^/]+)?|^https?:\/\/[^/]+/i, '')
+		.replace(/\/+/g, '/').replace(/^\/|\/$/g, '')
+		.replace(/^admin(?:\/|$)/i, '');
+	return (p.toLowerCase() === 'auto') ? '' : p;
 }
 
 function ensureScopedStyles() {
@@ -360,7 +369,7 @@ var SetupWizardModule = baseclass.extend({
 			ipv6: ipv6Off ? '0' : '1',
 			https: httpsState === '1' ? '1' : '0',
 			persistent_cookies: uci.get('luci', 'main', 'persistent_cookies') || '1',
-			landing_page: uci.get('luci', 'main', 'landing_page') || '',
+			landing_page: normalizeLandingPath(uci.get('luci', 'main', 'landing_page')),
 			autoupgrade_fm: uci.get('luci', 'main', 'autoupgrade_fm') || '0',
 			coremark: uci.get('wizard', 'default', 'coremark') || '0',
 			wifi_ssid: baseSsid || (this.hasWireless ? 'Kwrt' : ''),
@@ -420,7 +429,7 @@ var SetupWizardModule = baseclass.extend({
 			{ tab: 'firmware', type: form.Flag, id: 'https', title: _('Enforce HTTPS Access'), desc: _('Automatically redirect HTTP requests to secure HTTPS.') },
 			{ tab: 'firmware', type: form.Value, id: 'landing_page', title: _('Landing Dashboard Mode'),
 				desc: _('You can enter a custom path directly, e.g. services/passwall'),
-				choices: landingChoices }
+				choices: landingChoices, optional: true }
 		];
 
 		if (this.hasWireless) {
@@ -437,6 +446,7 @@ var SetupWizardModule = baseclass.extend({
 			opt.default = sys[f.id];
 			opt.write = function() {};
 			opt.remove = function() {};
+			if (f.optional) opt.optional = true;
 			if (f.password) opt.password = true;
 			if (f.datatype) opt.datatype = f.datatype;
 			if (f.placeholder) opt.placeholder = f.placeholder;
@@ -475,11 +485,7 @@ var SetupWizardModule = baseclass.extend({
 					cur[f.id] = (v != null) ? v : '';
 			});
 			cur.lan_dns = toArray(cur.lan_dns);
-			cur.landing_page = String(cur.landing_page || '').trim()
-				.replace(/[?#].*$/, '')
-				.replace(/^.*?\/?cgi-bin\/luci(?:\/?;stok=[^/]+)?|^https?:\/\/[^/]+/i, '')
-				.replace(/\/+/g, '/').replace(/^\/|\/$/g, '')
-				.replace(/^admin(?:\/|$)/i, '');
+			cur.landing_page = normalizeLandingPath(cur.landing_page);
 
 			var changed = self.fields.map(function(f) { return f.id; }).filter(function(id) {
 				return !isEqual(cur[id], self.initialValues[id]);
@@ -632,11 +638,15 @@ var SetupWizardModule = baseclass.extend({
 			if (has(changed, 'https'))
 				uci.set('wizard', 'default', 'https', cur.https);
 
-			// I. Session & Landing Page
+			// I. Session & Landing Page (unset UCI option completely when Auto is selected)
 			if (has(changed, 'persistent_cookies'))
 				uci.set('luci', 'main', 'persistent_cookies', cur.persistent_cookies);
-			if (has(changed, 'landing_page'))
-				uci.set('luci', 'main', 'landing_page', cur.landing_page);
+			if (has(changed, 'landing_page')) {
+				if (cur.landing_page)
+					uci.set('luci', 'main', 'landing_page', cur.landing_page);
+				else
+					safeUnset('luci', 'main', 'landing_page');
+			}
 
 			// J. Firmware upgrade notice & CoreMark
 			if (has(changed, 'autoupgrade_fm'))

@@ -623,6 +623,57 @@ function resolve_firstchild(node, session, login_allowed, ctx) {
 	return true;
 }
 
+function probe_menu_target(tree, segs) {
+	let node = tree;
+
+	for (let i = 0; i < length(segs); i++) {
+		let child = node.children?.[segs[i]];
+
+		if (!child?.satisfied)
+			return null;
+
+		node = child;
+
+		if (node.wildcard) {
+			let next_seg = segs[i + 1];
+
+			if (!next_seg || !node.children?.[next_seg]?.satisfied)
+				return (type(node.wildcardaction ?? node.action) == 'object') ? segs : null;
+		}
+	}
+
+	if (type(node?.action) != 'object')
+		return null;
+
+	if (node.action.type == 'firstchild') {
+		let probe_ctx = {};
+
+		if (!resolve_firstchild(node, null, true, probe_ctx))
+			return null;
+	}
+
+	return segs;
+}
+
+function resolve_landing_path(tree, raw) {
+	let clean = trim(raw ?? '', '/ \t\r\n');
+
+	if (!length(clean) || lc(clean) == 'auto')
+		return null;
+
+	clean = replace(clean, /^cgi-bin\/luci\/+/, '');
+
+	let segs = filter(split(clean, '/'), length);
+
+	if (!length(segs))
+		return null;
+
+	if (segs[0] == 'admin')
+		return (length(segs) > 1) ? probe_menu_target(tree, segs) : null;
+
+	return probe_menu_target(tree, [ 'admin', ...segs ]) ?? probe_menu_target(tree, segs);
+}
+
 function resolve_page(tree, request_path) {
 	let node = tree;
 	let login = false;
@@ -918,6 +969,14 @@ dispatch = function(_http, path) {
 
 		path ??= map(match(http.getenv('PATH_INFO'), /[^\/]+/g), m => urldecode(m[0]));
 
+		let is_root_request = (!length(path) || (length(path) == 1 && path[0] == 'admin'));
+		let landing_target = is_root_request
+			? resolve_landing_path(menu, cursor().get('luci', 'main', 'landing_page'))
+			: null;
+
+		if (landing_target)
+			path = [ ...landing_target ];
+
 		let resolved = resolve_page(menu, path);
 
 		runtime.env.ctx = resolved.ctx;
@@ -999,13 +1058,29 @@ dispatch = function(_http, path) {
 			let perm = check_acl_depends(resolved.ctx.acls, resolved.ctx.authacl?.['access-group']);
 
 			if (perm == null) {
-				http.status(403, 'Forbidden');
+				if (landing_target) {
+					landing_target = null;
+					path = [];
+					resolved = resolve_page(menu, path);
+					runtime.env.ctx = resolved.ctx;
+					runtime.env.dispatched = resolved.node;
+					runtime.env.requested = resolved.node;
+				}
+				else {
+					http.status(403, 'Forbidden');
 
-				return;
+					return;
+				}
 			}
-
-			if (resolved.node)
+			else if (resolved.node) {
 				resolved.node.readonly = !perm;
+			}
+		}
+
+		if (landing_target && http.getenv('REQUEST_METHOD') == 'GET') {
+			http.redirect(build_url(...(length(resolved.ctx.request_path) ? resolved.ctx.request_path : resolved.ctx.path)));
+
+			return;
 		}
 
 		let action = resolved.node.action;
