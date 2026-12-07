@@ -23,5 +23,5 @@
 +		o.default = 'yes';
 +		o.rmempty = false;
  
- 		o = s.option(form.Value, 'users', _('Allowed users'));
- 		o.rmempty = true;
+ 		o = s.option(widgets.UserSelect, 'users', _('Allowed users'));
+ 		o.create = true;
