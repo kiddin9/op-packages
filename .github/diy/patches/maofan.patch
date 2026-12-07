@@ -1,0 +1,11 @@
+--- a/luci-theme-maofan/Makefile
++++ b//luci-theme-maofan/Makefile
+@@ -10,7 +10,7 @@ define Package/luci-theme-maofan
+   SECTION:=luci
+   CATEGORY:=LuCI
+   TITLE:=Maofan theme
+-  DEPENDS:=+luci-base
++  DEPENDS:=+luci-base +luci-app-maofan
+ endef
+ 
+ define Build/Compile
