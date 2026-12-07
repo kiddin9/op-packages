@@ -157,7 +157,11 @@ if current_node.type == "Xray" then
 	o:value("AsIs")
 	o:value("IPIfNonMatch")
 	o:value("IPOnDemand")
-	o.default = "IPOnDemand"
+	o.default = "IPIfNonMatch"
+	o.description = "<br /><ul><li>" .. translate("'AsIs': Only use domain for routing. Default value.")
+		.. "</li><li>" .. translate("'IPIfNonMatch': When no rule matches current domain, resolves it into IP addresses (A or AAAA records) and try all rules again.")
+		.. "</li><li>" .. translate("'IPOnDemand': As long as there is a IP-based rule, resolves the domain into IP immediately.")
+		.. "</li></ul>"
 
 	o = add_option(ListValue, "domainMatcher", translate("Domain matcher"))
 	o:value("hybrid")

@@ -85,7 +85,15 @@ function m.on_before_save(self)
 		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
 		if self:get("@global[0]", dns_key) ~= new_dns_mode then
 			self:set("@global[0]", dns_key, new_dns_mode)
-			self:set("@global[0]", "v2ray_dns_mode", "tcp")
+			local cur_dm = self:get("@global[0]", "v2ray_dns_mode")
+			if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+				self:set("@global[0]", "v2ray_dns_mode", "doh")
+			elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
+				self:set("@global[0]", "v2ray_dns_mode", "tcp")
+			end
+			if not self:get("@global[0]", "remote_dns_doh") then
+				self:set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
+			end
 		end
 		if normal_count > 0 then
 			self:set("@global[0]", "enabled", "1")

@@ -771,7 +771,15 @@ function update_config()
 				local new_dns_mode = (data_t.type == "Xray") and "xray" or "sing-box"
 				if uci_get("@global[0]", dns_key) ~= new_dns_mode then
 					uci_set("@global[0]", dns_key, new_dns_mode)
-					uci_set("@global[0]", "v2ray_dns_mode", "tcp")
+					local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
+					if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+						uci_set("@global[0]", "v2ray_dns_mode", "doh")
+					elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
+						uci_set("@global[0]", "v2ray_dns_mode", "tcp")
+					end
+					if not uci_get("@global[0]", "remote_dns_doh") then
+						uci_set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
+					end
 				end
 			end
 			uci_set("@global[0]", "flush_set", "1")
@@ -849,7 +857,15 @@ function set_node()
 			local new_dns_mode = (node_type == "Xray") and "xray" or "sing-box"
 			if dns_mode ~= new_dns_mode then
 				uci_set(type, dns_key, new_dns_mode)
-				uci_set(type, "v2ray_dns_mode", "tcp")
+				local cur_dm = uci_get(type, "v2ray_dns_mode")
+				if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+					uci_set(type, "v2ray_dns_mode", "doh")
+				elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
+					uci_set(type, "v2ray_dns_mode", "tcp")
+				end
+				if not uci_get(type, "remote_dns_doh") then
+					uci_set(type, "remote_dns_doh", "https://1.1.1.1/dns-query")
+				end
 			end
 		end
 	else
@@ -1890,14 +1906,25 @@ function activate_simple_shunt()
 		end
 	end
 
-	uci_set("@global[0]", "node", target)
+	local should_switch_global = (enable ~= "0") or (cur_gnode == "") or (not uci_get(cur_gnode))
 	uci_set("@global[0]", "flush_set", "1")
-	local dns_shunt = uci_get("@global[0]", "dns_shunt")
-	local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
-	local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
-	if uci_get("@global[0]", dns_key) ~= new_dns_mode then
-		uci_set("@global[0]", dns_key, new_dns_mode)
-		uci_set("@global[0]", "v2ray_dns_mode", "tcp")
+	if should_switch_global then
+		uci_set("@global[0]", "node", target)
+		local dns_shunt = uci_get("@global[0]", "dns_shunt")
+		local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
+		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
+		if uci_get("@global[0]", dns_key) ~= new_dns_mode then
+			uci_set("@global[0]", dns_key, new_dns_mode)
+			local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
+			if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+				uci_set("@global[0]", "v2ray_dns_mode", "doh")
+			elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
+				uci_set("@global[0]", "v2ray_dns_mode", "tcp")
+			end
+			if not uci_get("@global[0]", "remote_dns_doh") then
+				uci_set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
+			end
+		end
 	end
 	if enable == "1" then
 		uci_set("@global[0]", "enabled", "1")
@@ -1950,7 +1977,15 @@ local function ensure_default_global_node()
 		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
 		if uci_get("@global[0]", dns_key) ~= new_dns_mode then
 			uci_set("@global[0]", dns_key, new_dns_mode)
-			uci_set("@global[0]", "v2ray_dns_mode", "tcp")
+			local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
+			if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+				uci_set("@global[0]", "v2ray_dns_mode", "doh")
+			elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
+				uci_set("@global[0]", "v2ray_dns_mode", "tcp")
+			end
+			if not uci_get("@global[0]", "remote_dns_doh") then
+				uci_set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
+			end
 		end
 		return "simpleshunt"
 	end

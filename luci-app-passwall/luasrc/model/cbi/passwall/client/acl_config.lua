@@ -198,6 +198,24 @@ o.group = {}
 o:depends({ _hide_node_option = false, use_global_config = false })
 o.template = m:template_path("/cbi/nodes_listvalue")
 o.description = translate("Use global configuration when using the global node.")
+o.write = function(self, section, value)
+	if value and value ~= "" and m:get(value, "protocol") == "_shunt" and m:get(value, "shunt_mode") == "simple" then
+		local cur_anode = m:get(section, self.option) or ""
+		local cur_def = m:get(value, "default_node")
+		local need_auto_def = (not cur_def or cur_def == "")
+			or (cur_def ~= "_direct" and cur_def ~= "_blackhole" and not m:get(cur_def))
+			or (cur_anode ~= value and m:get(value, "default_node_auto") == "1")
+		if need_auto_def then
+			local simple_util = require "luci.passwall.util_simple_shunt"
+			local pref_def = simple_util.get_first_proxy_node_id(luci.http.formvalue("node_save_before"))
+			if pref_def then
+				m:set(value, "default_node", pref_def)
+				m:set(value, "default_node_auto", "1")
+			end
+		end
+	end
+	return ListValue.write(self, section, value)
+end
 
 current_node_id = m:get(arg[1], "node")
 local node_value = s.fields["node"]:formvalue(s.section)
@@ -330,7 +348,7 @@ o.write = function(self, section, value)
 end
 
 o = s:taboption("DNS", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"), translate("Experimental feature."))
-o.default = "0"
+o.default = "1"
 o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
 
 ---- DNS Forward Mode
@@ -374,7 +392,7 @@ o.remove = function(self, section)
 end
 
 o = s:taboption("DNS", ListValue, "xray_dns_mode", translate("Request protocol"))
-o.default = "tcp"
+o.default = "doh"
 o:value("tcp", "TCP")
 o:value("udp", "UDP")
 o:value("doh", "DoH")
@@ -389,7 +407,7 @@ o.write = function(self, section, value)
 end
 
 o = s:taboption("DNS", ListValue, "singbox_dns_mode", translate("Request protocol"))
-o.default = "tcp"
+o.default = "doh"
 o:value("tcp", "TCP")
 o:value("udp", "UDP")
 o:value("doh", "DoH")
@@ -441,11 +459,17 @@ o:value("https://doh.libredns.gr/ads,116.202.176.26", "116.202.176.26 (LibreDNS-
 o.default = o.keylist[1]
 o.validate = function(self, value, t)
 	if value ~= "" then
-		value = api.trim(value)
+		value = api.trim(value):gsub("%s+", "")
 		local flag = 0
+		if value:find("[;'\"`$\\&|<>()]") then
+			flag = 1
+		end
 		local util = require "luci.util"
 		local val = util.split(value, ",")
 		local url = val[1]
+		if not url or not url:match("^https://[^/]+") then
+			flag = 1
+		end
 		val[1] = nil
 		for i = 1, #val do
 			local v = val[i]
@@ -623,7 +647,7 @@ if current_node.protocol == "_shunt" and current_node[".name"] ~= NODE then
 		node = current_node,
 		verify_option = s.fields["node"],
 		tab = "Shunt",
-		tab_desc = translate("Shunt Rule"),
+		tab_desc = (current_node.shunt_mode == "simple") and translate("Simple Shunt") or translate("Shunt Rule"),
 	})
 end
 

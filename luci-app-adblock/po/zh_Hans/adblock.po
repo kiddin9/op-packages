@@ -756,7 +756,7 @@ msgstr "可选的 tcpdump 筛选表达式，逻辑上等同于内部端口筛选
 msgid "Override the pre-configured download options for the selected download utility. The output flag, e.g. '-o' for curl or '-O' for wget, must be the last parameter."
 msgstr "覆盖所选下载工具的预配置下载选项。输出标记，如 curl 的 '-o' 或 wget 的 '-O'，必须是最后一个参数。"
 
-msgid "Overview"
+msgid "General Settings"
 msgstr "基本设置"
 
 msgid "Overwrite the default target directory for the generated blocklist."

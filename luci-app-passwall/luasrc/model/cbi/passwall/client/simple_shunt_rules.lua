@@ -67,16 +67,16 @@ local function clean_lines(text)
 	return lines
 end
 
-local current_group = (m:get(arg[1], "group") or ""):lower()
+local current_group = simple_util.normalize_group(m:get(arg[1], "group"))
 local remarks_lookup = {}
 local groups = {}
 m:foreach("simple_shunt_rule", function(r)
 	if r[".name"] ~= arg[1] then
-		local rg = (r.group or ""):lower()
+		local rg = simple_util.normalize_group(r.group)
 		if r.remarks and rg == current_group then
 			remarks_lookup[r.remarks] = r[".name"]
 		end
-		if r.group and r.group ~= "" then
+		if r.group and r.group ~= "" and rg ~= "" then
 			groups[r.group] = true
 		end
 	end

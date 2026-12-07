@@ -297,10 +297,58 @@ EOF
 	fi
 }
 
-# Reuse the captured UCI records after nft enrichment. Target truncation must
-# neither consume rule-label space nor stop the labeled/unlabeled nft passes.
+# Reuse captured UCI records after nft enrichment, so target byte overflow
+# cannot consume rule-label space or interrupt the labeled/unlabeled passes.
 map_uci_rule_targets() {
 	_targets_overflow=''
+	# A truncated name walk cannot prove that a later rule has the same name.
+	[ -z "$_uci_names_truncated" ] || return 0
+	# Aggregate once in first-seen order. An empty, invalid, or differing
+	# target from any rule with the same exact name makes that name ambiguous.
+	if _target_names=$(printf '%s\n' "$_uci_names" | awk '
+		{
+			first = index($0, "\t")
+			if (!first) next
+			name = substr($0, 1, first - 1)
+			rest = substr($0, first + 1)
+			second = index(rest, "\t")
+			if (!second || name !~ /^[A-Za-z0-9_-]+$/) next
+			slug = substr(rest, 1, second - 1)
+			target = substr(rest, second + 1)
+			expected = tolower(name)
+			gsub(/_/, "-", expected)
+			if (slug != expected) next
+			valid = target ~ /^[A-Za-z0-9_-]+$/
+			if (!(name in seen)) {
+				seen[name] = 1
+				order[++count] = name
+				values[name] = target
+				slugs[name] = slug
+				invalid[name] = !valid
+			} else if (!valid || values[name] != target) {
+				invalid[name] = 1
+			}
+		}
+		END {
+			# Any ambiguous exact name makes its folded group unsuitable
+			# for fallback, regardless of which name won the label alias.
+			for (i = 1; i <= count; i++) {
+				name = order[i]
+				if (invalid[name]) ambiguous_slug[slugs[name]] = 1
+			}
+			for (i = 1; i <= count; i++) {
+				name = order[i]
+				if (invalid[name]) continue
+				alias = slugs[name]
+				if (alias in ambiguous_slug) alias = ""
+				print name "\t" alias "\t" values[name]
+			}
+		}
+	'); then
+		:
+	else
+		return 0
+	fi
 	while IFS= read -r line || [ -n "$line" ]; do
 		[ -n "$_targets_overflow" ] && break
 		name="${line%%${_tab}*}"
@@ -322,7 +370,7 @@ map_uci_rule_targets() {
 			esac
 		fi
 	done <<EOF
-$_uci_names
+$_target_names
 EOF
 	# Target overflow omits remaining suffixes only. Do not set
 	# _map_overflow: truncated means rule labels were capped.

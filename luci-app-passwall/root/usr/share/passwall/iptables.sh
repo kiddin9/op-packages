@@ -394,13 +394,20 @@ load_acl() {
 							ipset -! create $shunt6_set_name nethash family inet6 maxelem 1048576 timeout 172800
 							# 预加载分流规则 ip 到 ipset
 							local GEOIP_CODE=""
-							local shunt_group=$(config_n_get $node shunt_group)
-							local shunt_id
+							local shunt_group=$(echo "$(config_n_get $node shunt_group)" | tr 'A-Z' 'a-z')
+							[ "$shunt_group" = "default" ] && shunt_group=""
+							local shunt_id r_group r_target
 							if [ "$(config_n_get $node shunt_mode)" = "simple" ]; then
+								local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$node')) or '_direct')" 2>/dev/null)
 								local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 								for shunt_id in $spl_ids; do
 									[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
-									[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+									r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
+									[ "$r_group" = "default" ] && r_group=""
+									[ "${shunt_group}" != "${r_group}" ] && continue
+									r_target=$(config_n_get ${shunt_id} node)
+									[ "$r_target" = "_default" ] && r_target="$eff_def"
+									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $shunt_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $shunt6_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 									[ "$USE_GEOVIEW" = "1" ] && {
@@ -411,7 +418,12 @@ load_acl() {
 							else
 								local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 								for shunt_id in $shunt_ids; do
-									[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+									r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
+									[ "$r_group" = "default" ] && r_group=""
+									[ "${shunt_group}" != "${r_group}" ] && continue
+									r_target=$(config_n_get $node ${shunt_id})
+									[ "$r_target" = "_default" ] && r_target=$(config_n_get $node default_node _direct)
+									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 									config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $shunt_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 									config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $shunt6_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 									[ "$USE_GEOVIEW" = "1" ] && {
@@ -431,6 +443,14 @@ load_acl() {
 					[ -n "${DIRECT_DNSMASQ_PORT}" ] && dns_redirect=${DIRECT_DNSMASQ_PORT}
 				fi
 				if [ -n "$dns_redirect" ]; then
+					if { [ -n "$tcp_port" ] && [ -n "${tcp_proxy_mode}" ]; } || { [ -n "$udp_port" ] && [ -n "${udp_proxy_mode}" ]; }; then
+						if [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
+							$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} --dport 853 -j MARK --set-mark 88
+							[ "$_ipv4" != "1" ] && $ip6t_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} --dport 853 -j MARK --set-mark 88 2>/dev/null
+							$ipt_m -A PSW $(comment "$remarks") -p tcp ${_ipt_source} --dport 853 -j MARK --set-mark 88
+							[ "$_ipv4" != "1" ] && $ip6t_m -A PSW $(comment "$remarks") -p tcp ${_ipt_source} --dport 853 -j MARK --set-mark 88 2>/dev/null
+						fi
+					fi
 					$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} --dport 53 -j RETURN
 					$ip6t_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} --dport 53 -j RETURN 2>/dev/null
 					$ipt_m -A PSW $(comment "$remarks") -p tcp ${_ipt_source} --dport 53 -j RETURN
@@ -487,9 +507,7 @@ load_acl() {
 					}
 
 					$ipt_m -A PSW $(comment "$remarks") ${_ipt_source} -m mark --mark 88 -j ACCEPT 2>/dev/null
-					[ "$PROXY_IPV6" = "1" ] && {
-						$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -m mark --mark 88 -j ACCEPT 2>/dev/null
-					}
+					$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -m mark --mark 88 -j ACCEPT 2>/dev/null
 				}
 
 				[ -n "$tcp_port" ] && {
@@ -620,6 +638,12 @@ load_acl() {
 		fi
 
 		if [ -n "$DNS_REDIRECT" ]; then
+			if [ -n "$NODE" ] && { [ -n "${TCP_PROXY_MODE}" ] || [ -n "${UDP_PROXY_MODE}" ]; } && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
+				$ipt_m -A PSW $(comment "默认") -p udp --dport 853 -j MARK --set-mark 88
+				$ip6t_m -A PSW $(comment "默认") -p udp --dport 853 -j MARK --set-mark 88 2>/dev/null
+				$ipt_m -A PSW $(comment "默认") -p tcp --dport 853 -j MARK --set-mark 88
+				$ip6t_m -A PSW $(comment "默认") -p tcp --dport 853 -j MARK --set-mark 88 2>/dev/null
+			fi
 			$ipt_m -A PSW $(comment "默认") -p udp --dport 53 -j RETURN
 			$ip6t_m -A PSW $(comment "默认") -p udp --dport 53 -j RETURN 2>/dev/null
 			$ipt_m -A PSW $(comment "默认") -p tcp --dport 53 -j RETURN
@@ -678,9 +702,7 @@ load_acl() {
 			}
 
 			$ipt_m -A PSW $(comment "默认") -m mark --mark 88 -j ACCEPT 2>/dev/null
-			[ "$PROXY_IPV6" = "1" ] && {
-				$ip6t_m -A PSW $(comment "默认") -m mark --mark 88 -j ACCEPT 2>/dev/null
-			}
+			$ip6t_m -A PSW $(comment "默认") -m mark --mark 88 -j ACCEPT 2>/dev/null
 		}
 
 		#  加载TCP默认代理模式
@@ -998,14 +1020,21 @@ add_firewall_rule() {
 	#分流列表
 	[ "$USE_SHUNT_NODE" = "1" ] && {
 		local GEOIP_CODE=""
-		local shunt_group=$(config_n_get $NODE shunt_group)
-		local shunt_id
+		local shunt_group=$(echo "$(config_n_get $NODE shunt_group)" | tr 'A-Z' 'a-z')
+		[ "$shunt_group" = "default" ] && shunt_group=""
+		local shunt_id r_group r_target
 		if [ "$(config_n_get $NODE shunt_mode)" = "simple" ]; then
 			[ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && {
+				local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '_direct')" 2>/dev/null)
 				local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 				for shunt_id in $spl_ids; do
 					[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
-					[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+					r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
+					[ "$r_group" = "default" ] && r_group=""
+					[ "${shunt_group}" != "${r_group}" ] && continue
+					r_target=$(config_n_get ${shunt_id} node)
+					[ "$r_target" = "_default" ] && r_target="$eff_def"
+					[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 					[ "$USE_GEOVIEW" = "1" ] && {
@@ -1017,7 +1046,12 @@ add_firewall_rule() {
 		else
 			local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 			for shunt_id in $shunt_ids; do
-				[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+				r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
+				[ "$r_group" = "default" ] && r_group=""
+				[ "${shunt_group}" != "${r_group}" ] && continue
+				r_target=$(config_n_get $NODE ${shunt_id})
+				[ "$r_target" = "_default" ] && r_target=$(config_n_get $NODE default_node _direct)
+				[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 				config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 				config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 				[ "$USE_GEOVIEW" = "1" ] && {
@@ -1268,10 +1302,40 @@ add_firewall_rule() {
 
 		if [ -n "$NODE" ] && ([ -n "${LOCALHOST_TCP_PROXY_MODE}" ] || [ -n "${LOCALHOST_UDP_PROXY_MODE}" ]); then
 			[ -n "$DNS_REDIRECT_PORT" ] && {
-				$ipt_n -A OUTPUT $(comment "PSW_DNS") -p udp -o lo --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT
-				$ip6t_n -A OUTPUT $(comment "PSW_DNS") -p udp -o lo --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT 2>/dev/null
-				$ipt_n -A OUTPUT $(comment "PSW_DNS") -p tcp -o lo --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT
-				$ip6t_n -A OUTPUT $(comment "PSW_DNS") -p tcp -o lo --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT 2>/dev/null
+				$ipt_n -N PSW_OUTPUT_DNS 2>/dev/null
+				$ip6t_n -N PSW_OUTPUT_DNS 2>/dev/null
+				$ipt_n -A PSW_OUTPUT_DNS -m mark --mark 0xff/0xff -j RETURN
+				$ip6t_n -A PSW_OUTPUT_DNS -m mark --mark 0xff/0xff -j RETURN 2>/dev/null
+				if [ -n "$IPT_APPEND_DNS" ]; then
+					local _odns _oaddr _oport
+					for _odns in $(echo "$IPT_APPEND_DNS" | tr ',' ' '); do
+						_oaddr=$(echo "$_odns" | sed -E 's/(@|\[)?([0-9a-fA-F:.]+)(@|#|$).*/\2/')
+						_oport=$(echo "$_odns" | sed -nE 's/.*#([0-9]+)$/\1/p')
+						[ "${_oport:-53}" = "53" ] || continue
+						if echo "$_oaddr" | grep -q -v ':'; then
+							$ipt_n -A PSW_OUTPUT_DNS -p udp -d "${_oaddr}" --dport 53 -j RETURN
+							$ipt_n -A PSW_OUTPUT_DNS -p tcp -d "${_oaddr}" --dport 53 -j RETURN
+						else
+							$ip6t_n -A PSW_OUTPUT_DNS -p udp -d "${_oaddr}" --dport 53 -j RETURN 2>/dev/null
+							$ip6t_n -A PSW_OUTPUT_DNS -p tcp -d "${_oaddr}" --dport 53 -j RETURN 2>/dev/null
+						fi
+					done
+				fi
+				if [ "$DNS_SHUNT" = "smartdns" ]; then
+					$ipt_n -A PSW_OUTPUT_DNS -p udp -o lo --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT
+					$ip6t_n -A PSW_OUTPUT_DNS -p udp -o lo --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT 2>/dev/null
+					$ipt_n -A PSW_OUTPUT_DNS -p tcp -o lo --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT
+					$ip6t_n -A PSW_OUTPUT_DNS -p tcp -o lo --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT 2>/dev/null
+				else
+					$ipt_n -A PSW_OUTPUT_DNS -p udp --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT
+					$ip6t_n -A PSW_OUTPUT_DNS -p udp --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT 2>/dev/null
+					$ipt_n -A PSW_OUTPUT_DNS -p tcp --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT
+					$ip6t_n -A PSW_OUTPUT_DNS -p tcp --dport 53 -j REDIRECT --to-ports $DNS_REDIRECT_PORT 2>/dev/null
+				fi
+				$ipt_n -A OUTPUT $(comment "PSW_DNS") -p udp --dport 53 -j PSW_OUTPUT_DNS
+				$ip6t_n -A OUTPUT $(comment "PSW_DNS") -p udp --dport 53 -j PSW_OUTPUT_DNS 2>/dev/null
+				$ipt_n -A OUTPUT $(comment "PSW_DNS") -p tcp --dport 53 -j PSW_OUTPUT_DNS
+				$ip6t_n -A OUTPUT $(comment "PSW_DNS") -p tcp --dport 53 -j PSW_OUTPUT_DNS 2>/dev/null
 			}
 		fi
 
@@ -1485,7 +1549,7 @@ delete_iptables_batch() {
 			changed = 1
 			print command
 		}
-		BEGIN { psw_chain = "PSW(_(OUTPUT|DIVERT|DNS|RULE))?" }
+		BEGIN { psw_chain = "PSW(_(OUTPUT|OUTPUT_DNS|DIVERT|DNS|RULE))?" }
 		/^\*/ {
 			table = $1
 			chain_count = changed = 0

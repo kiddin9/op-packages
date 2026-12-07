@@ -94,9 +94,13 @@ run_ipt2socks() {
 	ln_run "$(first_type ipt2socks)" "ipt2socks_${flag}" "$log_file" -l "$local_port" -b 0.0.0.0 -B :: -s "$socks_address" -p "$socks_port" "$@"
 }
 
+sanitize_doh_val() {
+	printf '%s' "$1" | tr -d ' \t\r\n;\x27"`$\\&|<>()'
+}
+
 run_singbox() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
-	local dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
+	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
 	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list run_in_global
 	eval_set_val "$@"
 	[ -z "$type" ] && {
@@ -141,9 +145,14 @@ run_singbox() {
 		json_add_string "dns_socks_port" "${dns_socks_port}"
 	}
 	[ -n "$dns_listen_port" ] && json_add_string "dns_listen_port" "${dns_listen_port}"
+	[ -n "$direct_dns_listen_port" ] && json_add_string "direct_dns_listen_port" "${direct_dns_listen_port}"
 	[ -n "$dns_cache" ] && json_add_string "dns_cache" "${dns_cache}"
 
-	if [ -n "$direct_dns_udp_server" ]; then
+	if [ -n "$direct_dns_doh" ]; then
+		json_add_string "direct_dns_doh" "$direct_dns_doh"
+		[ "$direct_dns_http3" = "1" ] && json_add_string "direct_dns_http3" "1"
+		[ -n "$bootstrap_dns_server" ] && json_add_string "bootstrap_dns_server" "$bootstrap_dns_server"
+	elif [ -n "$direct_dns_udp_server" ]; then
 		direct_dns_port=$(echo ${direct_dns_udp_server} | awk -F '#' '{print $2}')
 		json_add_string "direct_dns_udp_server" "$(echo ${direct_dns_udp_server} | awk -F '#' '{print $1}')"
 	elif [ -n "$direct_dns_tcp_server" ]; then
@@ -213,7 +222,7 @@ run_singbox() {
 
 run_xray() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
-	local dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy dns_cache dns_socks_address dns_socks_port
+	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy dns_cache dns_socks_address dns_socks_port
 	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list run_in_global
 	eval_set_val "$@"
 	[ -z "$type" ] && {
@@ -250,8 +259,12 @@ run_xray() {
 		json_add_string "dns_socks_port" "${dns_socks_port}"
 	}
 	[ -n "$dns_listen_port" ] && json_add_string "dns_listen_port" "${dns_listen_port}"
+	[ -n "$direct_dns_listen_port" ] && json_add_string "direct_dns_listen_port" "${direct_dns_listen_port}"
 
-	if [ -n "$direct_dns_udp_server" ]; then
+	if [ -n "$direct_dns_doh" ]; then
+		json_add_string "direct_dns_doh" "$direct_dns_doh"
+		[ -n "$bootstrap_dns_server" ] && json_add_string "bootstrap_dns_server" "$bootstrap_dns_server"
+	elif [ -n "$direct_dns_udp_server" ]; then
 		direct_dns_port=$(echo ${direct_dns_udp_server} | awk -F '#' '{print $2}')
 		json_add_string "direct_dns_udp_server" "$(echo ${direct_dns_udp_server} | awk -F '#' '{print $1}')"
 	elif [ -n "$direct_dns_tcp_server" ]; then
@@ -639,7 +652,7 @@ start_global() {
 		}
 
 		local protocol=$(config_n_get $NODE protocol)
-		local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode tcp)
+		local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
 		[ "${DNS_MODE}" != "sing-box" ] && [ "$protocol" = "_shunt" ] && {
 			DNS_MODE="sing-box"
 		}
@@ -647,8 +660,9 @@ start_global() {
 		[ "$protocol" = "_shunt" ] && {
 			local geoip_path="${GEO_DIR%/}/geoip.dat"
 			local geosite_path="${GEO_DIR%/}/geosite.dat"
-			if { [ "$(config_n_get $NODE shunt_mode)" != "simple" ] || [ "$(config_n_get $NODE ruleset_url_base)" = "local" ]; } && { [ ! -s "$geoip_path" ] || [ ! -s "$geosite_path" ]; }; then
-				echolog "* 未检测到本地 Geo 规则文件，Sing-Box 分流已自动回退使用远程 .srs 规则集。"
+			if { [ "$(config_n_get $NODE shunt_mode)" != "simple" ] || [ "$(config_n_get $NODE ruleset_url_base)" = "local" ]; } && \
+			   { [ ! -s "$geoip_path" ] || [ ! -s "$geosite_path" ] || [ -z "$(first_type "$(config_n_get @global_app[0] geoview_file)" geoview)" ]; }; then
+				echolog "* 未检测到本地 Geo 规则文件或 Geoview 组件，Sing-Box 分流已自动回退使用远程 .srs 规则集。"
 			fi
 			[ "$(config_n_get $NODE fakedns)" = "1" ] && {
 				USE_FAKEDNS=1
@@ -666,13 +680,27 @@ start_global() {
 			resolve_dns_port=$(get_new_port "$NEXT_DNS_LISTEN_PORT" tcp,udp)
 			[ -n "$resolve_dns_port" ] || return 1
 			_args="${_args} dns_listen_port=${resolve_dns_port}"
+			NEXT_DNS_LISTEN_PORT=$(expr $resolve_dns_port + 1)
 
-			case "$(get_direct_dns_mode)" in
+			local _sb_direct_mode="$(get_direct_dns_mode)"
+			case "$_sb_direct_mode" in
 				udp)
 					_args="${_args} direct_dns_udp_server=$(normalize_dns "$(config_n_get @global[0] direct_dns 223.5.5.5:53)")"
 				;;
 				tcp)
 					_args="${_args} direct_dns_tcp_server=$(normalize_dns "$(config_n_get @global[0] direct_dns 223.5.5.5:53)")"
+				;;
+				doh|http3)
+					local _direct_doh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "https://223.5.5.5/dns-query")")
+					_args="${_args} direct_dns_doh=${_direct_doh} bootstrap_dns_server=${LOCAL_DNS}"
+					[ "$_sb_direct_mode" = "http3" ] && _args="${_args} direct_dns_http3=1"
+					if [ "$ENABLED_ACLS" = "1" ] || { [ "$DNS_SHUNT" != "smartdns" ] && ! { [ "$DNS_SHUNT" = "dnsmasq" ] && [ "$USE_DEFAULT_DNS" = "remote" ] && [ "$USE_DIRECT_LIST" = "0" ] && [ "$CHN_LIST" = "0" ]; }; }; then
+						DIRECT_RESOLVE_DNS_PORT=$(get_new_port "$NEXT_DNS_LISTEN_PORT" tcp,udp)
+						if [ -n "$DIRECT_RESOLVE_DNS_PORT" ]; then
+							_args="${_args} direct_dns_listen_port=${DIRECT_RESOLVE_DNS_PORT}"
+							NEXT_DNS_LISTEN_PORT=$(expr $DIRECT_RESOLVE_DNS_PORT + 1)
+						fi
+					fi
 				;;
 			esac
 
@@ -687,7 +715,7 @@ start_global() {
 					resolve_dns_log="Sing-Box DNS(127.0.0.1#${resolve_dns_port}) -> ${v2ray_dns_mode}://${REMOTE_DNS}"
 				;;
 				doh|http3)
-					local remote_dns_doh=$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")
+					local remote_dns_doh=$(sanitize_doh_val "$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")")
 					_args="${_args} remote_dns_doh=${remote_dns_doh}"
 					resolve_dns_log="Sing-Box DNS(127.0.0.1#${resolve_dns_port}) -> ${remote_dns_doh}"
 				;;
@@ -700,7 +728,6 @@ start_global() {
 				USE_FAKEDNS=1
 			}
 			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
-			NEXT_DNS_LISTEN_PORT=$(expr $resolve_dns_port + 1)
 		}
 		_args="${_args} use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
 		run_singbox flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args}
@@ -718,12 +745,14 @@ start_global() {
 		}
 
 		local protocol=$(config_n_get $NODE protocol)
-		local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode tcp)
+		local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
 		[ "${DNS_MODE}" != "xray" ] && [ "$protocol" = "_shunt" ] && {
 			DNS_MODE="xray"
-			case "$v2ray_dns_mode" in http3|tls|quic)
-				v2ray_dns_mode="tcp"
-				REMOTE_DNS="1.1.1.1#53"
+			case "$v2ray_dns_mode" in
+				http3) v2ray_dns_mode="doh" ;;
+				tls|quic)
+					v2ray_dns_mode="tcp"
+					REMOTE_DNS="1.1.1.1#53"
 				;;
 			esac
 		}
@@ -758,6 +787,10 @@ start_global() {
 				tcp)
 					_args="${_args} direct_dns_tcp_server=$(normalize_dns "$(config_n_get @global[0] direct_dns 223.5.5.5:53)")"
 				;;
+				doh|http3)
+					local _direct_doh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "https://223.5.5.5/dns-query")")
+					_args="${_args} direct_dns_doh=${_direct_doh} bootstrap_dns_server=${LOCAL_DNS}"
+				;;
 			esac
 
 			_args="${_args} remote_dns_protocol=${v2ray_dns_mode}"
@@ -768,7 +801,7 @@ start_global() {
 					resolve_dns_log="Xray DNS(127.0.0.1#${resolve_dns_port}) -> ${_proto}://${REMOTE_DNS}"
 				;;
 				doh)
-					local remote_dns_doh=$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")
+					local remote_dns_doh=$(sanitize_doh_val "$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")")
 					_args="${_args} remote_dns_doh=${remote_dns_doh}"
 					resolve_dns_log="Xray DNS(127.0.0.1#${resolve_dns_port}) -> ${remote_dns_doh}"
 				;;
@@ -1177,6 +1210,59 @@ start_dns() {
 				NEXT_DNS_LISTEN_PORT=$(expr $NEXT_DNS_LISTEN_PORT + 1)
 			fi
 		;;
+		doh|http3)
+			local _direct_doh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "https://223.5.5.5/dns-query")")
+			local _bootstrap_dns="${LOCAL_DNS}"
+			IPT_APPEND_DNS=""
+			local _doh_url _doh_host _doh_port _doh_boot
+			parse_doh "$_direct_doh" _doh_url _doh_host _doh_port _doh_boot
+			[ -n "$_doh_boot" ] && DIRECT_DNS="${_doh_boot}#${_doh_port:-443}"
+
+			v2ray_local_dns="direct_dns_doh=${_direct_doh} bootstrap_dns_server=${_bootstrap_dns}"
+			[ "$direct_dns_mode" = "http3" ] && [ "$DNS_MODE" = "sing-box" ] && v2ray_local_dns="${v2ray_local_dns} direct_dns_http3=1"
+
+			local _need_local_doh_port=0
+			if [ "$ENABLED_ACLS" = "1" ] || { [ "$DNS_SHUNT" != "smartdns" ] && ! { [ "$DNS_SHUNT" = "dnsmasq" ] && [ "$USE_DEFAULT_DNS" = "remote" ] && [ "$USE_DIRECT_LIST" = "0" ] && [ "$CHN_LIST" = "0" ]; }; }; then
+				_need_local_doh_port=1
+			fi
+
+			if [ -n "${DIRECT_RESOLVE_DNS_PORT}" ]; then
+				LOCAL_DNS="127.0.0.1#${DIRECT_RESOLVE_DNS_PORT}"
+				set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
+				china_ng_local_dns="${LOCAL_DNS}"
+				echolog "  - Sing-Box 直连 DoH(${LOCAL_DNS}) -> ${_direct_doh}"
+			elif [ "$_need_local_doh_port" = "1" ]; then
+				DIRECT_RESOLVE_DNS_PORT=$(get_new_port "$NEXT_DNS_LISTEN_PORT" tcp,udp)
+				if [ -n "$DIRECT_RESOLVE_DNS_PORT" ]; then
+					NEXT_DNS_LISTEN_PORT=$(get_new_port "$(expr $DIRECT_RESOLVE_DNS_PORT + 1)" tcp,udp)
+					if [ -z "${NO_PLUGIN_DNS}" ] && [ "$DNS_MODE" = "sing-box" ]; then
+						SINGBOX_DIRECT_PORT_ARG="direct_dns_listen_port=${DIRECT_RESOLVE_DNS_PORT}"
+						LOCAL_DNS="127.0.0.1#${DIRECT_RESOLVE_DNS_PORT}"
+						set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
+						china_ng_local_dns="${LOCAL_DNS}"
+						echolog "  - Sing-Box 直连 DoH(${LOCAL_DNS}) -> ${_direct_doh}"
+					elif [ -n "$SINGBOX_BIN" ]; then
+						local _d_cfg="${GLOBAL_ACL_PATH}/DIRECT_DNS.json"
+						local _d_args="type=sing-box config_file=${_d_cfg} log_file=/dev/null direct_dns_listen_port=${DIRECT_RESOLVE_DNS_PORT} direct_dns_doh=${_direct_doh} bootstrap_dns_server=${_bootstrap_dns} direct_dns_query_strategy=${DIRECT_DNS_QUERY_STRATEGY}"
+						[ "$direct_dns_mode" = "http3" ] && _d_args="${_d_args} direct_dns_http3=1"
+						run_singbox ${_d_args}
+						LOCAL_DNS="127.0.0.1#${DIRECT_RESOLVE_DNS_PORT}"
+						set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
+						china_ng_local_dns="${LOCAL_DNS}"
+						echolog "  - Sing-Box 直连 DoH(${LOCAL_DNS}) -> ${_direct_doh}"
+					elif [ -n "$XRAY_BIN" ]; then
+						local _d_cfg="${GLOBAL_ACL_PATH}/DIRECT_DNS.json"
+						run_xray type=xray config_file="${_d_cfg}" log_file=/dev/null direct_dns_listen_port="${DIRECT_RESOLVE_DNS_PORT}" direct_dns_doh="${_direct_doh}" bootstrap_dns_server="${_bootstrap_dns}" direct_dns_query_strategy="${DIRECT_DNS_QUERY_STRATEGY}"
+						LOCAL_DNS="127.0.0.1#${DIRECT_RESOLVE_DNS_PORT}"
+						set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
+						china_ng_local_dns="${LOCAL_DNS}"
+						echolog "  - Xray 直连 DoH(${LOCAL_DNS}) -> ${_direct_doh}"
+					fi
+				fi
+			else
+				echolog "  - 直连 DNS DoH -> ${_direct_doh}"
+			fi
+		;;
 		auto)
 			#Automatic logic is already done by default
 			:
@@ -1226,7 +1312,7 @@ start_dns() {
 			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
 			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
 			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
-			local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode tcp)
+			local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
 			_args="${_args} dns_listen_port=${NEXT_DNS_LISTEN_PORT}"
 			_args="${_args} remote_dns_protocol=${v2ray_dns_mode}"
 			case "$v2ray_dns_mode" in
@@ -1239,13 +1325,14 @@ start_dns() {
 					echolog "  - Sing-Box DNS(${TUN_DNS}) -> ${v2ray_dns_mode}://${REMOTE_DNS}"
 				;;
 				doh|http3)
-					local remote_dns_doh=$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")
+					local remote_dns_doh=$(sanitize_doh_val "$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")")
 					_args="${_args} remote_dns_doh=${remote_dns_doh}"
 					echolog "  - Sing-Box DNS(${TUN_DNS}) -> ${remote_dns_doh}"
 				;;
 			esac
 			_args="${_args} dns_socks_address=127.0.0.1 dns_socks_port=${GLOBAL_SOCKS_port}"
 			[ -n "${v2ray_local_dns}" ] && _args="${_args} ${v2ray_local_dns}"
+			[ -n "${SINGBOX_DIRECT_PORT_ARG}" ] && _args="${_args} ${SINGBOX_DIRECT_PORT_ARG}"
 			run_singbox ${_args}
 		}
 	;;
@@ -1267,7 +1354,7 @@ start_dns() {
 			}
 			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
 			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
-			local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode tcp)
+			local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
 			_args="${_args} dns_listen_port=${NEXT_DNS_LISTEN_PORT}"
 			_args="${_args} remote_dns_protocol=${v2ray_dns_mode}"
 			case "$v2ray_dns_mode" in
@@ -1277,7 +1364,7 @@ start_dns() {
 					echolog "  - Xray DNS(${TUN_DNS}) -> ${_proto}://${REMOTE_DNS}"
 				;;
 				doh)
-					local remote_dns_doh=$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")
+					local remote_dns_doh=$(sanitize_doh_val "$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")")
 					_args="${_args} remote_dns_doh=${remote_dns_doh}"
 					echolog "  - Xray DNS(${TUN_DNS}) -> ${remote_dns_doh}"
 				;;
@@ -1492,6 +1579,30 @@ acl_app() {
 		chinadns_port=11500
 		for sid in $items; do
 			[ "$(config_n_get $sid enabled)" = "1" ] || continue
+			if [ -z "$has_enabled" ] && [ "$ENABLED_DEFAULT_ACL" != "1" ] && [ -z "$DIRECT_RESOLVE_DNS_PORT" ]; then
+				local _acl_ddm=$(config_n_get @global[0] direct_dns_mode "auto")
+				if [ "$_acl_ddm" = "doh" ] || [ "$_acl_ddm" = "http3" ]; then
+					local _acl_ddoh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "https://223.5.5.5/dns-query")")
+					local _acl_boot="${LOCAL_DNS}"
+					v2ray_local_dns="direct_dns_doh=${_acl_ddoh} bootstrap_dns_server=${_acl_boot}"
+					[ "$_acl_ddm" = "http3" ] && [ -n "$SINGBOX_BIN" ] && v2ray_local_dns="${v2ray_local_dns} direct_dns_http3=1"
+					DIRECT_RESOLVE_DNS_PORT=$(get_new_port "$NEXT_DNS_LISTEN_PORT" tcp,udp)
+					if [ -n "$DIRECT_RESOLVE_DNS_PORT" ]; then
+						NEXT_DNS_LISTEN_PORT=$(get_new_port "$(expr $DIRECT_RESOLVE_DNS_PORT + 1)" tcp,udp)
+						if [ -n "$SINGBOX_BIN" ]; then
+							local _acl_d_args="type=sing-box config_file=${TMP_ACL_PATH}/DIRECT_DNS.json log_file=/dev/null direct_dns_listen_port=${DIRECT_RESOLVE_DNS_PORT} direct_dns_doh=${_acl_ddoh} bootstrap_dns_server=${_acl_boot} direct_dns_query_strategy=${DIRECT_DNS_QUERY_STRATEGY}"
+							[ "$_acl_ddm" = "http3" ] && _acl_d_args="${_acl_d_args} direct_dns_http3=1"
+							run_singbox ${_acl_d_args}
+							LOCAL_DNS="127.0.0.1#${DIRECT_RESOLVE_DNS_PORT}"
+							set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
+						elif [ -n "$XRAY_BIN" ]; then
+							run_xray type=xray config_file="${TMP_ACL_PATH}/DIRECT_DNS.json" log_file=/dev/null direct_dns_listen_port="${DIRECT_RESOLVE_DNS_PORT}" direct_dns_doh="${_acl_ddoh}" bootstrap_dns_server="${_acl_boot}" direct_dns_query_strategy="${DIRECT_DNS_QUERY_STRATEGY}"
+							LOCAL_DNS="127.0.0.1#${DIRECT_RESOLVE_DNS_PORT}"
+							set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
+						fi
+					fi
+				fi
+			fi
 			has_enabled=1
 			eval $(uci -q show "${CONFIG}.${sid}" | cut -d'.' -sf 3-)
 
@@ -1543,10 +1654,13 @@ acl_app() {
 				chn_list=${chn_list:-direct}
 				tcp_proxy_mode=${tcp_proxy_mode:-proxy}
 				udp_proxy_mode=${udp_proxy_mode:-proxy}
-				filter_proxy_ipv6=${filter_proxy_ipv6:-0}
+				if [ -z "$filter_proxy_ipv6" ]; then
+					[ "$PROXY_IPV6" = "1" ] && filter_proxy_ipv6=0 || filter_proxy_ipv6=1
+				fi
 				dnsmasq_filter_proxy_ipv6=${filter_proxy_ipv6}
 				dns_shunt=${dns_shunt:-dnsmasq}
 				dns_mode=${dns_mode:-dns2socks}
+				v2ray_dns_mode=${v2ray_dns_mode:-doh}
 				remote_dns=$(normalize_dns "${remote_dns:-1.1.1.1}")
 				use_default_dns=${use_default_dns:-direct}
 			fi
@@ -1598,9 +1712,11 @@ acl_app() {
 						([ "$type" = "sing-box" ] || [ "$type" = "xray" ]) && [ "$protocol" = "_shunt" ] && [ "$type" != "$dns_mode" ] && {
 							dns_mode=$type
 							[ "$type" = "xray" ] && {
-								case "$v2ray_dns_mode" in http3|tls|quic)
-									v2ray_dns_mode="tcp"
-									remote_dns="1.1.1.1#53"
+								case "$v2ray_dns_mode" in
+									http3) v2ray_dns_mode="doh" ;;
+									tls|quic)
+										v2ray_dns_mode="tcp"
+										remote_dns="1.1.1.1#53"
 									;;
 								esac
 							}
@@ -1622,7 +1738,7 @@ acl_app() {
 									run_dns2socks flag=acl_${sid} socks_address=127.0.0.1 socks_port=$socks_port listen_address=0.0.0.0 listen_port=$dns_fwd_port dns=$remote_dns cache=1
 								elif [ "$dns_mode" = "sing-box" ] || [ "$dns_mode" = "xray" ]; then
 									config_file=$TMP_ACL_PATH/${node}_SOCKS_${socks_port}_DNS.json
-									remote_dns_doh=${remote_dns_doh:-https://1.1.1.1/dns-query}
+									remote_dns_doh=$(sanitize_doh_val "${remote_dns_doh:-https://1.1.1.1/dns-query}")
 									local type=${dns_mode}
 									[ "${dns_mode}" = "sing-box" ] && type="singbox"
 									dnsmasq_filter_proxy_ipv6=0
@@ -1633,7 +1749,7 @@ acl_app() {
 									}
 									run_${type} flag=acl_${sid} type=$dns_mode dns_socks_address=127.0.0.1 dns_socks_port=$socks_port dns_listen_port=$dns_fwd_port \
 										remote_dns_protocol=${v2ray_dns_mode} remote_dns_udp_server=${remote_dns} remote_dns_tcp_server=${remote_dns} remote_dns_doh="${remote_dns_doh}" \
-										remote_dns_query_strategy=${remote_dns_query_strategy} remote_dns_client_ip=${remote_dns_client_ip} remote_rewrite_ttl=${remote_rewrite_ttl:-30} config_file=$config_file
+										remote_dns_query_strategy=${remote_dns_query_strategy} remote_dns_client_ip=${remote_dns_client_ip} remote_rewrite_ttl=${remote_rewrite_ttl:-30} ${v2ray_local_dns} config_file=$config_file
 								fi
 								set_cache_var "node_${node}_${dns_cache_key}" "$dns_fwd_port"
 							}
@@ -1733,9 +1849,10 @@ acl_app() {
 										remote_dns_query_strategy="UseIPv4"
 										set_cache_var "node_${node}_${dns_cache_key}_ipv6" "0"
 									}
-									remote_dns_doh=${remote_dns_doh:-https://1.1.1.1/dns-query}
+									remote_dns_doh=$(sanitize_doh_val "${remote_dns_doh:-https://1.1.1.1/dns-query}")
 									_extra_param="${_extra_param} dns_listen_port=${_dns_port} remote_dns_protocol=${v2ray_dns_mode} remote_dns_udp_server=${remote_dns} remote_dns_tcp_server=${remote_dns}"
 									_extra_param="${_extra_param} remote_dns_doh=${remote_dns_doh} remote_dns_query_strategy=${remote_dns_query_strategy} remote_fakedns=${remote_fakedns:-0} remote_dns_client_ip=${remote_dns_client_ip}"
+									[ -n "${v2ray_local_dns}" ] && _extra_param="${_extra_param} ${v2ray_local_dns}"
 								}
 								_extra_param="${_extra_param} tcp_proxy_way=$TCP_PROXY_WAY"
 								config_file="$TMP_PATH/$config_file"
@@ -1789,7 +1906,8 @@ node_needs_local_geodata() {
 		if [ -z "$SINGBOX_BIN" ] && [ -n "$XRAY_BIN" ]; then
 			return 0
 		fi
-		if [ "$(config_n_get "$nid" shunt_mode)" = "simple" ] && [ "$(config_n_get "$nid" ruleset_url_base)" = "local" ]; then
+		if [ "$(config_n_get "$nid" shunt_mode)" = "simple" ] && [ "$(config_n_get "$nid" ruleset_url_base)" = "local" ] && \
+		   [ -n "$(first_type "$(config_n_get @global_app[0] geoview_file)" geoview)" ]; then
 			return 0
 		fi
 	fi
@@ -1880,6 +1998,28 @@ ensure_local_geodata() {
 	fi
 }
 
+wait_ntp_sync_on_boot() {
+	[ "$1" = "boot" ] || return 0
+	[ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$ENABLED_ACLS" = "1" ] || return 0
+	local _vmode=$(config_n_get @global[0] v2ray_dns_mode doh)
+	local _dmode=$(config_n_get @global[0] direct_dns_mode auto)
+	case "${_vmode}_${_dmode}" in
+		*doh*|*http3*) ;;
+		*) return 0 ;;
+	esac
+	[ -f /var/run/ntpd.synced ] && return 0
+	echolog "冷启动检测到启用 DoH 且 NTP 尚未同步，最多等待 12 秒同步系统时间..."
+	local _i
+	for _i in $(seq 1 12); do
+		if [ -f /var/run/ntpd.synced ]; then
+			echolog "  - 系统时间已完成 NTP 同步。"
+			return 0
+		fi
+		sleep 1
+	done
+	echolog "  - NTP 暂未同步完成，已为系统 NTP 服务器保留明文 UDP 直连引导并继续启动。"
+}
+
 start() {
 	busybox pgrep -f ${TMP_PATH}/bin > /dev/null 2>&1 && {
 		logger -t PSW-RESTART "Upgrade or overload residue is detected, and the subprocess is being called to perform complete cleaning..."
@@ -1889,6 +2029,7 @@ start() {
 	mkdir -p /tmp/etc /tmp/log $TMP_PATH $TMP_BIN_PATH $TMP_SCRIPT_FUNC_PATH $TMP_ROUTE_PATH $TMP_ACL_PATH $TMP_PATH2
 	set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
 	get_config
+	wait_ntp_sync_on_boot "$1"
 	GEO_DIR=$(config_n_get @global_rules[0] v2ray_location_asset "/usr/share/v2ray/")
 	ensure_local_geodata
 	export XRAY_LOCATION_ASSET="$TMP_PATH2/geodata"
@@ -2078,7 +2219,7 @@ get_config() {
 		USE_DEFAULT_DNS="remote"
 	fi
 	set_cache_var "GLOBAL_DNS_SHUNT" "$DNS_SHUNT"
-	FILTER_PROXY_IPV6=$(config_n_get @global[0] filter_proxy_ipv6 0)
+	FILTER_PROXY_IPV6=$(config_n_get @global[0] filter_proxy_ipv6 "$([ "$PROXY_IPV6" = "1" ] && echo 0 || echo 1)")
 	DNS_REDIRECT=$(config_n_get @global[0] dns_redirect 1)
 
 	REDIRECT_LIST="socks ss-rust ssr sing-box xray naiveproxy hysteria2"

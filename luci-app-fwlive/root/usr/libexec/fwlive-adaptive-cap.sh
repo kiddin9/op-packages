@@ -301,8 +301,8 @@ fwlive_adaptive_double() {
 # Args: requested_limit duration_ms prev_limit prev_bucket prev_warm
 #       prev_completed_cs planning
 # Prints next limit. Sample-sequence only: completed_cs > 0 means a prior
-# decision exists. A full-sized cold sample may retain one upward probe
-# above the number of lines served; planning then holds that retained probe.
+# decision exists. Recording can grow the retained cap after a poll that
+# used that cap. Planning only applies the result to the current request.
 fwlive_adaptive_compute_limit() {
 	_req=$1
 	_ms=$2
@@ -314,27 +314,33 @@ fwlive_adaptive_compute_limit() {
 	_max="${POLL_LINES_MAX:-2000}"
 	_bucket=$(fwlive_adaptive_bucket_for_ms "$_ms")
 	_limit=$_max
-	_probe=0
+	_retain=0
 
-	# Hot/warm: hold the previous limit while samples stay hot or warm, and
-	# probe upward on the first healthy sample. A hot sample never holds a
-	# limit above the hot floor. Record may retain a healthy step above the
-	# lines just served (same as a full-sized cold probe).
+	# A successful poll that used the retained cap can earn one recovery
+	# step. Size it for the healthy time budget at the observed cost, with
+	# double the previous cap as a ceiling (including a zero-ms sample).
+	if [ "$_planning" = 0 ] && [ "$_prev_c" -gt 0 ] &&
+		[ "$_req" -eq "$_prev_l" ] && [ "$_ms" -le "$FWLIVE_ADAPTIVE_HOT_EXIT_MS" ]; then
+		_limit=$_req
+		fwlive_adaptive_double "$_max"
+		if [ "$_ms" -gt 0 ]; then
+			_target=$((_req * FWLIVE_ADAPTIVE_HOT_EXIT_MS / _ms))
+			[ "$_limit" -gt "$_target" ] && _limit=$_target
+		fi
+		fwlive_adaptive_clamp "$_max" "$_max"
+		printf '%s\n' "$_limit"
+		return 0
+	fi
+
+	# Reuse the recorded hot/warm limit during planning and when a short
+	# healthy poll or a late completion cannot earn a recovery step.
 	case "$_prev_b" in
 		hot|warm)
 			if [ "$_prev_c" -gt 0 ]; then
-				if [ "$_ms" -gt "$FWLIVE_ADAPTIVE_HOT_EXIT_MS" ] || \
-					[ "$_bucket" = hot ]; then
-					_limit=$_prev_l
+				_limit=$_prev_l
+				if [ "$_planning" = 1 ] || [ "$_ms" -gt "$FWLIVE_ADAPTIVE_HOT_EXIT_MS" ]; then
 					[ "$_bucket" = hot ] && [ "$_limit" -gt "$FWLIVE_ADAPTIVE_HOT_FLOOR" ] && \
 						_limit=$FWLIVE_ADAPTIVE_HOT_FLOOR
-					fwlive_adaptive_clamp "$_req" "$_max"
-					printf '%s\n' "$_limit"
-					return 0
-				fi
-				_limit=$_prev_l
-				fwlive_adaptive_double "$_max"
-				if [ "$_planning" = 1 ]; then
 					fwlive_adaptive_clamp "$_req" "$_max"
 				else
 					fwlive_adaptive_clamp "$_max" "$_max"
@@ -352,24 +358,23 @@ fwlive_adaptive_compute_limit() {
 			if [ "$_planning" = 1 ]; then
 				# Keep a cold probe at the limit that was actually retained.
 				_limit=$_base
-			elif [ "$_req" -ge "$_base" ]; then
-				# A full-sized cold sample earns one doubling, not a jump
-				# from the 250-line floor straight to the maximum.
+			elif [ "$_prev_c" -eq 0 ] && [ "$_req" -ge "$_base" ]; then
 				_limit=$_base
 				fwlive_adaptive_double "$_max"
-				[ "$_prev_l" -ge 1 ] && _probe=1
+				[ "$_prev_l" -ge 1 ] && _retain=1
 			else
-				# A short cold sample does not prove the larger request is safe.
+				# A short poll or a late completion at a different limit
+				# leaves an existing cap in place.
 				_limit=$_base
+				[ "$_prev_c" -gt 0 ] && _retain=1
 			fi
 			;;
 		cool)
-			# Retain a raised limit while samples stay cold or cool once a
-			# prior decision exists. A fresh state still applies the 250-line
-			# cool cap.
-			if [ "$_prev_l" -gt "$FWLIVE_ADAPTIVE_COOL_CAP" ] && \
-				[ "$_prev_c" -gt 0 ]; then
+			# Otherwise hold an existing cool cap and apply the request
+			# only during planning.
+			if [ "$_prev_c" -gt 0 ] && [ "$_prev_l" -gt 0 ]; then
 				_limit=$_prev_l
+				[ "$_planning" = 0 ] && _retain=1
 			else
 				_limit=$FWLIVE_ADAPTIVE_COOL_CAP
 			fi
@@ -380,15 +385,24 @@ fwlive_adaptive_compute_limit() {
 			else
 				_base=$_prev_l
 				[ "$_base" -lt 1 ] && _base=$_max
+				if [ "$_planning" = 0 ] && [ "$_req" -lt "$_base" ]; then
+					_base=$_req
+				fi
 				_limit=$((_base / 2))
 				[ "$_limit" -lt "$FWLIVE_ADAPTIVE_WARM_MIN" ] && \
 					_limit=$FWLIVE_ADAPTIVE_WARM_MIN
+				[ "$_limit" -gt "$_base" ] && _limit=$_base
 			fi
 			;;
-		hot) _limit=$FWLIVE_ADAPTIVE_HOT_FLOOR ;;
+		hot)
+			_limit=$FWLIVE_ADAPTIVE_HOT_FLOOR
+			if [ "$_prev_c" -gt 0 ] && [ "$_prev_l" -lt "$_limit" ]; then
+				_limit=$_prev_l
+			fi
+			;;
 	esac
 
-	if [ "$_probe" = 1 ]; then
+	if [ "$_retain" = 1 ]; then
 		fwlive_adaptive_clamp "$_max" "$_max"
 	else
 		fwlive_adaptive_clamp "$_req" "$_max"

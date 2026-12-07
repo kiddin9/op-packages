@@ -74,12 +74,18 @@ m:foreach("socks", function(s)
 end)
 
 local doh_validate = function(self, value, t)
-	value = value:gsub("%s+", "")
 	if value ~= "" then
+		value = api.trim(value):gsub("%s+", "")
 		local flag = 0
+		if value:find("[;'\"`$\\&|<>()]") then
+			flag = 1
+		end
 		local util = require "luci.util"
 		local val = util.split(value, ",")
 		local url = val[1]
+		if not url or not url:match("^https://[^/]+") then
+			flag = 1
+		end
 		val[1] = nil
 		for i = 1, #val do
 			local v = val[i]
@@ -233,6 +239,12 @@ o = s:taboption("DNS", ListValue, "direct_dns_mode", translate("Direct DNS") .. 
 o:value("", translate("Auto"))
 o:value("udp", translatef("Requery DNS By %s", "UDP"))
 o:value("tcp", translatef("Requery DNS By %s", "TCP"))
+if has_singbox or has_xray then
+	o:value("doh", translatef("Requery DNS By %s", "DoH"))
+end
+if has_singbox then
+	o:value("http3", translatef("Requery DNS By %s", "HTTP3(DoH3)"))
+end
 o:depends({dns_shunt = "dnsmasq"})
 o:depends({dns_shunt = "chinadns-ng"})
 
@@ -251,6 +263,23 @@ o:depends({dns_shunt = "dnsmasq", direct_dns_mode = "tcp"})
 o:depends({dns_shunt = "chinadns-ng", direct_dns_mode = "udp"})
 o:depends({dns_shunt = "chinadns-ng", direct_dns_mode = "tcp"})
 
+if has_singbox or has_xray then
+	o = s:taboption("DNS", Value, "direct_dns_doh", translate("Direct DNS DoH"))
+	o.description = translate("Format: URL[,IP] (optional IP to map the domain in the URL)")
+	o:value("https://223.5.5.5/dns-query", "223.5.5.5 (AliDNS)")
+	o:value("https://223.6.6.6/dns-query", "223.6.6.6 (AliDNS)")
+	o:value("https://dns.alidns.com/dns-query,223.5.5.5", "dns.alidns.com (AliDNS)")
+	o:value("https://1.12.12.12/dns-query", "1.12.12.12 (DNSPod)")
+	o:value("https://120.53.53.53/dns-query", "120.53.53.53 (DNSPod)")
+	o:value("https://doh.pub/dns-query,1.12.12.12", "doh.pub (DNSPod)")
+	o.default = o.keylist[1]
+	o.validate = doh_validate
+	o:depends({dns_shunt = "dnsmasq", direct_dns_mode = "doh"})
+	o:depends({dns_shunt = "chinadns-ng", direct_dns_mode = "doh"})
+	o:depends({dns_shunt = "dnsmasq", direct_dns_mode = "http3"})
+	o:depends({dns_shunt = "chinadns-ng", direct_dns_mode = "http3"})
+end
+
 if has_smartdns then
 	o = s:taboption("DNS", DynamicList, "smartdns_direct_dns", translate("Direct DNS"))
 	o.placeholder = translate("Auto")
@@ -267,7 +296,7 @@ if has_smartdns then
 end
 
 o = s:taboption("DNS", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"))
-o.default = "0"
+o.default = "1"
 
 -- 分流时dns过滤模式保存逻辑
 function dns_mode_save(section)
@@ -383,7 +412,7 @@ if has_smartdns then
 end
 
 o = s:taboption("DNS", ListValue, "xray_dns_mode", translate("Remote DNS") .. " " .. translate("Request protocol"))
-o.default = "tcp"
+o.default = "doh"
 o:value("tcp", "TCP")
 o:value("udp", "UDP")
 o:value("doh", "DoH")
@@ -400,7 +429,7 @@ o.write = function(self, section, value)
 end
 
 o = s:taboption("DNS", ListValue, "singbox_dns_mode", translate("Remote DNS") .. " " .. translate("Request protocol"))
-o.default = "tcp"
+o.default = "doh"
 o:value("tcp", "TCP")
 o:value("udp", "UDP")
 o:value("doh", "DoH")
@@ -455,8 +484,9 @@ o:depends({singbox_dns_mode = "quic"})
 ---- DoH
 o = s:taboption("DNS", Value, "remote_dns_doh", translate("Remote DNS DoH"))
 o.description = translate("Format: URL[,IP] (optional IP to map the domain in the URL)")
-o.default = o.keylist[1]
 o:value("https://1.1.1.1/dns-query", "1.1.1.1 (CloudFlare)")
+o:value("https://cloudflare-dns.com/dns-query,1.1.1.1", "cloudflare-dns.com (CloudFlare)")
+o:value("https://dns.google/dns-query,8.8.8.8", "dns.google (Google)")
 o:value("https://1.1.1.2/dns-query", "1.1.1.2 (CloudFlare-Security)")
 o:value("https://8.8.4.4/dns-query", "8.8.4.4 (Google)")
 o:value("https://8.8.8.8/dns-query", "8.8.8.8 (Google)")
@@ -466,6 +496,7 @@ o:value("https://208.67.222.222/dns-query", "208.67.222.222 (OpenDNS)")
 o:value("https://dns.adguard.com/dns-query,94.140.14.14", "94.140.14.14 (AdGuard)")
 o:value("https://doh.libredns.gr/dns-query,116.202.176.26", "116.202.176.26 (LibreDNS)")
 o:value("https://doh.libredns.gr/ads,116.202.176.26", "116.202.176.26 (LibreDNS-NoAds)")
+o.default = o.keylist[1]
 o.validate = doh_validate
 o:depends({xray_dns_mode = "doh"})
 o:depends({singbox_dns_mode = "doh"})

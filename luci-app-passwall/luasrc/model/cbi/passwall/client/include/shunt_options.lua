@@ -153,12 +153,12 @@ for k, v in pairs(groups) do
 	shunt_group:value(k)
 end
 
-local shunt_group_val = m:get(current_node_id, "shunt_group") or ""
-shunt_group_val = shunt_group_val:lower()
+local shunt_group_val = (m:get(current_node_id, "shunt_group") or ""):lower()
+if shunt_group_val == "default" then shunt_group_val = "" end
 local shunt_rules = {}
 m:foreach("shunt_rules", function(e)
-	local group = e.group or ""
-	group = group:lower()
+	local group = (e.group or ""):lower()
+	if group == "default" then group = "" end
 	if group == shunt_group_val then
 		e.id = e[".name"]
 		e.remarks = e.remarks or e[".name"]

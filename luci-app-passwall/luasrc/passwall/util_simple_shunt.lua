@@ -7,7 +7,7 @@ local datatypes = api.datatypes
 
 DEFAULT_RULESET_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
 DEFAULT_FALLBACK_GH_PROXY = "https://gh-proxy.org/"
-DEFAULT_HEALTH_URL = "https://www.google.com/generate_204"
+DEFAULT_HEALTH_URL = "https://www.gstatic.com/generate_204"
 DEFAULT_HEALTH_INTERVAL = "3m"
 DEFAULT_FAILBACK_TOLERANCE = 30000
 DEFAULT_UPDATE_INTERVAL = "1d"
@@ -216,6 +216,14 @@ function is_simple_shunt(node)
 	return node and node.protocol == "_shunt" and node.shunt_mode == "simple"
 end
 
+function normalize_group(g)
+	local s = api.trim(tostring(g or "")):lower()
+	if s == "default" then
+		return ""
+	end
+	return s
+end
+
 local function is_usable_proxy_target(id, valid_map, avail_cache)
 	if not id or id == "" or id:find("^_") then
 		return false
@@ -346,8 +354,13 @@ function rewrite_direct_ruleset_url(url, gh_proxy)
 	if u == "" then return u end
 
 	local proxy_prefix = api.trim(gh_proxy or "")
-	if proxy_prefix ~= "" and proxy_prefix:sub(-1) ~= "/" then
-		proxy_prefix = proxy_prefix .. "/"
+	if proxy_prefix ~= "" then
+		if proxy_prefix:sub(-1) ~= "/" then
+			proxy_prefix = proxy_prefix .. "/"
+		end
+		if u:sub(1, #proxy_prefix) == proxy_prefix then
+			return u
+		end
 	end
 
 	if u:find("^https://raw%.githubusercontent%.com/") then
@@ -443,12 +456,12 @@ function get_bootstrap_proxy_node_id(prefer_shunt_id)
 			c = pick(fb)
 			if c then return c end
 		end
-		local sgroup = (snode.shunt_group or ""):lower()
+		local sgroup = normalize_group(snode.shunt_group)
 		if snode.shunt_mode == "simple" then
 			local found
 			api.uci_foreach_c("simple_shunt_rule", function(r)
 				if found or r.enabled == "0" then return end
-				if (r.group or ""):lower() ~= sgroup then return end
+				if normalize_group(r.group) ~= sgroup then return end
 				found = pick(r.node)
 				if not found then
 					for _, fb in ipairs(to_array(r.fallback_nodes)) do
@@ -462,7 +475,7 @@ function get_bootstrap_proxy_node_id(prefer_shunt_id)
 			local found
 			api.uci_foreach_c("shunt_rules", function(sr)
 				if found then return end
-				if (sr.group or ""):lower() ~= sgroup then return end
+				if normalize_group(sr.group) ~= sgroup then return end
 				found = pick(snode[sr[".name"]])
 			end)
 			if found then return found end
@@ -549,9 +562,10 @@ function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
 		local path = v:find("local:", 1, true) == 1 and v:sub(7) or v
 		local fmt = path:match("%.json$") and "source" or "binary"
 		local cat = nil
-		if path:lower():find("geoip", 1, true) then
+		local lp = path:lower()
+		if lp:find("geoip", 1, true) or lp:find("ipcidr", 1, true) or lp:match("[/%-_]ip%.srs$") or lp:match("[/%-_]ip%.json$") then
 			cat = "geoip"
-		elseif path:lower():find("geosite", 1, true) then
+		elseif lp:find("geosite", 1, true) then
 			cat = "geosite"
 		end
 		return {
@@ -568,23 +582,22 @@ function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
 
 	-- Full HTTP(S) URL
 	if v:match("^https?://") then
-		local fmt = v:match("%.json(%?.*)?$") and "source" or "binary"
+		local clean_lv = v:lower():gsub("[?#].*$", "")
+		local fmt = clean_lv:match("%.json$") and "source" or "binary"
 		local cat, gname = nil, nil
-		if v:find("/geoip/", 1, true) or v:find("geoip-", 1, true) then
+		if clean_lv:find("/geoip/", 1, true) or clean_lv:find("geoip-", 1, true) then
 			cat = "geoip"
-			gname = v:match("/geoip/([^/%?#]+)%.srs") or v:match("geoip%-([^/%?#]+)%.srs")
-		elseif v:find("/geosite/", 1, true) or v:find("geosite-", 1, true) then
+			gname = clean_lv:match("/geoip/([^/]+)%.srs$") or clean_lv:match("geoip%-([^/]+)%.srs$")
+		elseif clean_lv:find("/geosite/", 1, true) or clean_lv:find("geosite-", 1, true) then
 			cat = "geosite"
-			gname = v:match("/geosite/([^/%?#]+)%.srs") or v:match("geosite%-([^/%?#]+)%.srs")
+			gname = clean_lv:match("/geosite/([^/]+)%.srs$") or clean_lv:match("geosite%-([^/]+)%.srs$")
+		elseif clean_lv:find("ipcidr", 1, true) or clean_lv:match("[/%-_]ip%.srs$") or clean_lv:match("[/%-_]ip%.json$") then
+			cat = "geoip"
 		end
 		if gname then
-			gname = api.UrlDecode(gname)
+			gname = api.UrlDecode(gname):lower()
 		end
-		local final_url = v
-		if use_direct_dl and gh_proxy and gh_proxy ~= "" and v:find("^https://raw%.githubusercontent%.com/") then
-			if gh_proxy:sub(-1) ~= "/" then gh_proxy = gh_proxy .. "/" end
-			final_url = gh_proxy .. v
-		end
+		local final_url = use_direct_dl and rewrite_direct_ruleset_url(v, gh_proxy) or v
 		return {
 			kind = "remote",
 			category = cat,
@@ -601,7 +614,7 @@ function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
 		cat = p1:lower()
 		name = p2
 	end
-	name = api.trim(name)
+	name = api.trim(name):lower()
 	if name == "" then return nil end
 
 	if base == "local" then
@@ -616,9 +629,8 @@ function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
 	local clean_base = (base and base ~= "" and base or DEFAULT_RULESET_BASE):gsub("/+$", "")
 	local encoded_name = name:gsub("@", "%%40")
 	local url = clean_base .. "/" .. cat .. "/" .. encoded_name .. ".srs"
-	if use_direct_dl and gh_proxy and gh_proxy ~= "" and url:find("^https://raw%.githubusercontent%.com/") then
-		if gh_proxy:sub(-1) ~= "/" then gh_proxy = gh_proxy .. "/" end
-		url = gh_proxy .. url
+	if use_direct_dl then
+		url = rewrite_direct_ruleset_url(url, gh_proxy)
 	end
 
 	return {
@@ -687,19 +699,29 @@ end
 -- Compatibility iterator for external DNS helpers (ChinaDNS-NG / Dnsmasq / SmartDNS) when simple_takeover == "0"
 function foreach_shunt_compat(node_t, callback)
 	if not is_simple_shunt(node_t) then
-		return api.uci_foreach_c("shunt_rules", callback)
+		return api.uci_foreach_c("shunt_rules", function(s)
+			if normalize_group(node_t["shunt_group"]) ~= normalize_group(s.group) then
+				return
+			end
+			local copy = api.clone(s)
+			copy.group = node_t["shunt_group"]
+			callback(copy)
+		end)
 	end
-	node_t["default_node"] = get_effective_default_node(node_t)
-	local node_group = (node_t["shunt_group"] or ""):lower()
+	local eff_def = get_effective_default_node(node_t)
+	node_t["default_node"] = eff_def
+	local node_group = normalize_group(node_t["shunt_group"])
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if r.enabled == "0" then return end
-		local r_group = (r.group or ""):lower()
-		if r_group ~= node_group then return end
+		if normalize_group(r.group) ~= node_group then return end
 		local target_node = r.node
 		if not target_node or target_node == "" then return end
+		if target_node == "_default" then
+			target_node = eff_def
+		end
 
 		-- If primary node was deleted, promote first valid fallback or mark blackhole
-		if target_node ~= "_direct" and target_node ~= "_blackhole" and target_node ~= "_default" then
+		if target_node ~= "_direct" and target_node ~= "_blackhole" then
 			local nsec = api.uci_get_c(target_node)
 			if not nsec then
 				local promoted = nil
@@ -894,7 +916,7 @@ function build_singbox_simple(ctx)
 		if preproxy_id and preproxy_id ~= "" and preproxy_id ~= nid and get_node_by_id(preproxy_id) then
 			proxy_table.chain_proxy = "2"
 			proxy_table.to_node = nid
-			local out_tag = gen_outbound_get_tag(flag, preproxy_id, "spl-" .. nid, proxy_table)
+			local out_tag = gen_outbound_get_tag(flag, preproxy_id, "splp-" .. preproxy_id .. "-" .. nid, proxy_table)
 			member_tag_cache[cache_key] = out_tag
 			return out_tag
 		end
@@ -1050,12 +1072,59 @@ function build_singbox_simple(ctx)
 		end
 	end
 
-	local node_group = (node.shunt_group or ""):lower()
+	local node_group = normalize_group(node.shunt_group)
 	local row_idx = 0
+	local primary_phase_rules = {}
+	local deferred_geoip_rules = {}
+	local covered_dns_geosite = {}
+
+	local function build_phase_route_rule(conds, has_filter, protocols, network, port_list, port_ranges, out_tag)
+		local route_rule
+		if #conds == 0 then
+			route_rule = {
+				protocol = protocols,
+				network = network,
+				port = port_list,
+				port_range = port_ranges,
+			}
+		elseif #conds == 1 and not has_filter then
+			route_rule = api.clone(conds[1])
+		elseif not has_filter then
+			route_rule = {
+				type = "logical",
+				mode = "or",
+				rules = conds,
+			}
+		else
+			local filter_cond = {
+				protocol = protocols,
+				network = network,
+				port = port_list,
+				port_range = port_ranges,
+			}
+			local target_cond = (#conds == 1) and conds[1] or {
+				type = "logical",
+				mode = "or",
+				rules = conds,
+			}
+			route_rule = {
+				type = "logical",
+				mode = "and",
+				rules = { filter_cond, target_cond },
+			}
+		end
+		if out_tag == "block" then
+			route_rule.action = "reject"
+		else
+			route_rule.action = "route"
+			route_rule.outbound = out_tag
+		end
+		return route_rule
+	end
 
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if r.enabled == "0" then return end
-		if (r.group or ""):lower() ~= node_group then return end
+		if normalize_group(r.group) ~= node_group then return end
 		if not r.node or r.node == "" then return end
 
 		local row_label = r.remarks or r[".name"]
@@ -1065,30 +1134,44 @@ function build_singbox_simple(ctx)
 			out_tag = default_outbound_tag
 		end
 
-		local all_rs_tags = {}
+		local dom_rs_tags = {}
+		local geoip_rs_tags = {}
 		local dns_rs_tags = {}
+		local row_geosite_names = {}
 		local ip_is_private = false
 
 		for _, ident in ipairs(to_array(r.rule_sets)) do
+			local spec = parse_ruleset_spec("local", ident)
 			local tag, cat = register_ruleset(ident)
 			if tag == "__ip_is_private__" then
 				ip_is_private = true
 			elseif tag then
-				all_rs_tags[#all_rs_tags + 1] = tag
-				if cat ~= "geoip" then
+				if cat == "geoip" then
+					geoip_rs_tags[#geoip_rs_tags + 1] = tag
+				else
+					dom_rs_tags[#dom_rs_tags + 1] = tag
 					dns_rs_tags[#dns_rs_tags + 1] = tag
+					if spec and spec.category == "geosite" and spec.name then
+						row_geosite_names[#row_geosite_names + 1] = spec.name
+					end
 				end
 			end
 		end
 
 		for _, custom_u in ipairs(to_array(r.rule_set_urls)) do
+			local spec = parse_ruleset_spec(base, custom_u, gh_proxy, false)
 			local tag, cat = register_ruleset(custom_u)
 			if tag == "__ip_is_private__" then
 				ip_is_private = true
 			elseif tag then
-				all_rs_tags[#all_rs_tags + 1] = tag
-				if cat == "geosite" or (cat == nil and not custom_u:match("^https?://")) then
+				if cat == "geoip" then
+					geoip_rs_tags[#geoip_rs_tags + 1] = tag
+				else
+					dom_rs_tags[#dom_rs_tags + 1] = tag
 					dns_rs_tags[#dns_rs_tags + 1] = tag
+					if spec and spec.category == "geosite" and spec.name then
+						row_geosite_names[#row_geosite_names + 1] = spec.name
+					end
 				end
 			end
 		end
@@ -1102,32 +1185,44 @@ function build_singbox_simple(ctx)
 			if raw_ip:find("^geoip[/:]") and raw_ip ~= "geoip:private" and raw_ip ~= "geoip/private" then
 				local tag = register_ruleset("geoip/" .. raw_ip:sub(7))
 				if tag and tag ~= "__ip_is_private__" then
-					all_rs_tags[#all_rs_tags + 1] = tag
+					geoip_rs_tags[#geoip_rs_tags + 1] = tag
 				end
 			end
 		end
 
-		local match_conds = {}
-		if #all_rs_tags > 0 then
-			match_conds[#match_conds + 1] = { rule_set = all_rs_tags }
-		end
-		if #doms.exact > 0 then
-			match_conds[#match_conds + 1] = { domain = doms.exact }
-		end
-		if #doms.suffix > 0 then
-			match_conds[#match_conds + 1] = { domain_suffix = doms.suffix }
-		end
-		if #doms.keyword > 0 then
-			match_conds[#match_conds + 1] = { domain_keyword = doms.keyword }
-		end
-		if #doms.regex > 0 then
-			match_conds[#match_conds + 1] = { domain_regex = doms.regex }
+		local has_dom = (#dom_rs_tags > 0) or (#doms.exact > 0) or (#doms.suffix > 0) or (#doms.keyword > 0) or (#doms.regex > 0)
+		local primary_conds = {}
+		if ip_is_private then
+			primary_conds[#primary_conds + 1] = { ip_is_private = true }
 		end
 		if #ips.cidrs > 0 then
-			match_conds[#match_conds + 1] = { ip_cidr = ips.cidrs }
+			primary_conds[#primary_conds + 1] = { ip_cidr = ips.cidrs }
 		end
-		if ip_is_private then
-			match_conds[#match_conds + 1] = { ip_is_private = true }
+		if #dom_rs_tags > 0 then
+			primary_conds[#primary_conds + 1] = { rule_set = dom_rs_tags }
+		end
+		if #doms.exact > 0 then
+			primary_conds[#primary_conds + 1] = { domain = doms.exact }
+		end
+		if #doms.suffix > 0 then
+			primary_conds[#primary_conds + 1] = { domain_suffix = doms.suffix }
+		end
+		if #doms.keyword > 0 then
+			primary_conds[#primary_conds + 1] = { domain_keyword = doms.keyword }
+		end
+		if #doms.regex > 0 then
+			primary_conds[#primary_conds + 1] = { domain_regex = doms.regex }
+		end
+
+		-- If this is a pure IP/GeoIP rule (no domain conditions), keep its GeoIP in exact row priority!
+		-- If this is a mixed (domain + GeoIP) rule (e.g. spl_direct), defer coarse GeoIP to pass 2!
+		local deferred_conds = {}
+		if #geoip_rs_tags > 0 then
+			if has_dom then
+				deferred_conds[#deferred_conds + 1] = { rule_set = geoip_rs_tags }
+			else
+				primary_conds[#primary_conds + 1] = { rule_set = geoip_rs_tags }
+			end
 		end
 
 		-- Optional protocol / network / port filters
@@ -1166,53 +1261,20 @@ function build_singbox_simple(ctx)
 		end
 
 		local has_filter = (protocols ~= nil) or (network ~= nil) or (port_list ~= nil) or (port_ranges ~= nil)
-		if #match_conds == 0 and not has_filter then
+		if #primary_conds == 0 and #deferred_conds == 0 and not has_filter then
 			return
 		end
 
 		row_idx = row_idx + 1
-		local route_rule
-		if #match_conds == 0 then
-			route_rule = {
-				protocol = protocols,
-				network = network,
-				port = port_list,
-				port_range = port_ranges,
-			}
-		elseif #match_conds == 1 and not has_filter then
-			route_rule = api.clone(match_conds[1])
-		elseif not has_filter then
-			route_rule = {
-				type = "logical",
-				mode = "or",
-				rules = match_conds,
-			}
-		else
-			local filter_cond = {
-				protocol = protocols,
-				network = network,
-				port = port_list,
-				port_range = port_ranges,
-			}
-			local target_cond = (#match_conds == 1) and match_conds[1] or {
-				type = "logical",
-				mode = "or",
-				rules = match_conds,
-			}
-			route_rule = {
-				type = "logical",
-				mode = "and",
-				rules = { filter_cond, target_cond },
-			}
+		if #primary_conds > 0 then
+			primary_phase_rules[#primary_phase_rules + 1] = build_phase_route_rule(primary_conds, has_filter, protocols, network, port_list, port_ranges, out_tag)
 		end
-
-		if out_tag == "block" then
-			route_rule.action = "reject"
-		else
-			route_rule.action = "route"
-			route_rule.outbound = out_tag
+		if #deferred_conds > 0 then
+			deferred_geoip_rules[#deferred_geoip_rules + 1] = build_phase_route_rule(deferred_conds, has_filter, protocols, network, port_list, port_ranges, out_tag)
 		end
-		table.insert(rules, route_rule)
+		if #primary_conds == 0 and #deferred_conds == 0 and has_filter then
+			primary_phase_rules[#primary_phase_rules + 1] = build_phase_route_rule({}, true, protocols, network, port_list, port_ranges, out_tag)
+		end
 
 		-- Register ordered DNS rules for pure domain/geosite conditions (skip protocol/port-only rules)
 		if not protocols and not port_list and not port_ranges then
@@ -1236,16 +1298,31 @@ function build_singbox_simple(ctx)
 			push_dns_cond("domain_suffix", doms.suffix, "sfx")
 			push_dns_cond("domain_keyword", doms.keyword, "kw")
 			push_dns_cond("domain_regex", doms.regex, "re")
+			for _, gname in ipairs(row_geosite_names) do
+				covered_dns_geosite[gname] = true
+			end
 		end
 	end)
 
+	for _, pr in ipairs(primary_phase_rules) do
+		table.insert(rules, pr)
+	end
+	for _, dr in ipairs(deferred_geoip_rules) do
+		table.insert(rules, dr)
+	end
+
 	-- Domestic DNS fallback: keep local CDN resolution for unmatched Chinese domains when default outbound is a proxy
+	-- Skip GeoSite CN tags that were already unconditionally matched in dns_domain_rules above (e.g. spl_direct)
 	if (node.simple_china_dns or "1") == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
 		local cn_rs = {}
-		local t1 = register_ruleset("geosite/geolocation-cn")
-		local t2 = register_ruleset("geosite/cn")
-		if t1 then cn_rs[#cn_rs + 1] = t1 end
-		if t2 and t2 ~= t1 then cn_rs[#cn_rs + 1] = t2 end
+		if not covered_dns_geosite["geolocation-cn"] then
+			local t1 = register_ruleset("geosite/geolocation-cn")
+			if t1 then cn_rs[#cn_rs + 1] = t1 end
+		end
+		if not covered_dns_geosite["cn"] then
+			local t2 = register_ruleset("geosite/cn")
+			if t2 and t2 ~= cn_rs[1] then cn_rs[#cn_rs + 1] = t2 end
+		end
 		if #cn_rs > 0 then
 			table.insert(dns_domain_rules, {
 				shunt_tag = "spl_dns_cn_fallback",
@@ -1305,9 +1382,19 @@ function build_xray_simple(ctx)
 	local health_interval = api.format_go_time(tostring(interval_sec) .. "s", DEFAULT_HEALTH_INTERVAL)
 
 	local member_tag_cache = {}
+	local member_count = 0
 	local group_tag_cache = {}
 	local group_count = 0
 	local need_observatory = false
+	local obs_selectors = { "spln-" }
+	local obs_selector_seen = { ["spln-"] = true }
+
+	local function track_obs_tag(tag)
+		if tag and tag:sub(1, 5) ~= "spln-" and not obs_selector_seen[tag] then
+			obs_selector_seen[tag] = true
+			obs_selectors[#obs_selectors + 1] = tag
+		end
+	end
 
 	local function ensure_node_tag(nid, preproxy_id)
 		if not nid or nid == "" or nid == "nil" then return nil end
@@ -1319,6 +1406,7 @@ function build_xray_simple(ctx)
 			return member_tag_cache[cache_key]
 		end
 
+		member_count = member_count + 1
 		local proxy_table = {
 			fragment = xray_settings.fragment == "1",
 			noise = xray_settings.noise == "1",
@@ -1326,13 +1414,17 @@ function build_xray_simple(ctx)
 		if preproxy_id and preproxy_id ~= "" and preproxy_id ~= nid and get_node_by_id(preproxy_id) then
 			proxy_table.chain_proxy = "2"
 			proxy_table.to_node = nid
-			local out_tag = gen_outbound_get_tag(flag, preproxy_id, "spln-" .. nid, proxy_table)
+			local pre_tag = string.format("splp-%d-%s", member_count, preproxy_id)
+			local out_tag = gen_outbound_get_tag(flag, preproxy_id, pre_tag, proxy_table)
 			member_tag_cache[cache_key] = out_tag
+			track_obs_tag(out_tag)
 			return out_tag
 		end
 
-		local out_tag = gen_outbound_get_tag(flag, nid, "spln-" .. nid, proxy_table)
+		local base_tag = string.format("spln-%d-%s", member_count, nid)
+		local out_tag = gen_outbound_get_tag(flag, nid, base_tag, proxy_table)
 		member_tag_cache[cache_key] = out_tag
+		track_obs_tag(out_tag)
 		return out_tag
 	end
 
@@ -1421,12 +1513,15 @@ function build_xray_simple(ctx)
 	local default_outbound_tag = resolve_row_outbound("Default", default_node_id, to_array(node.default_fallback_nodes), node.default_proxy_tag, true) or "direct"
 	local default_fakedns = (inner_fakedns and node.default_fakedns == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole")
 
-	local node_group = (node.shunt_group or ""):lower()
+	local node_group = normalize_group(node.shunt_group)
 	local row_idx = 0
+	local xray_primary_rules = {}
+	local xray_deferred_geoip_rules = {}
+	local covered_dns_geosite = {}
 
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if r.enabled == "0" then return end
-		if (r.group or ""):lower() ~= node_group then return end
+		if normalize_group(r.group) ~= node_group then return end
 		if not r.node or r.node == "" then return end
 
 		local row_label = r.remarks or r[".name"]
@@ -1493,11 +1588,27 @@ function build_xray_simple(ctx)
 			protocol = protocols,
 		}
 
+		local inline_ips, deferred_geoips = {}, {}
+		for _, ip_entry in ipairs(ips) do
+			if #domains > 0 and ip_entry:find("^geoip:") and ip_entry ~= "geoip:private" then
+				deferred_geoips[#deferred_geoips + 1] = ip_entry
+			else
+				inline_ips[#inline_ips + 1] = ip_entry
+			end
+		end
+
+		if #inline_ips > 0 then
+			local ip_rule = api.clone(base_rule)
+			ip_rule.ruleTag = ip_rule.ruleTag .. " IP"
+			ip_rule.ip = inline_ips
+			xray_primary_rules[#xray_primary_rules + 1] = ip_rule
+		end
+
 		if #domains > 0 then
 			local d_rule = api.clone(base_rule)
 			d_rule.ruleTag = d_rule.ruleTag .. " Domains"
 			d_rule.domains = domains
-			table.insert(rules, d_rule)
+			xray_primary_rules[#xray_primary_rules + 1] = d_rule
 
 			if not protocols and not port_val then
 				table.insert(dns_domain_rules, {
@@ -1506,33 +1617,56 @@ function build_xray_simple(ctx)
 					domain = api.clone(domains),
 					fakedns = (inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "blackhole") or nil,
 				})
+				for _, dom_entry in ipairs(domains) do
+					local gname = dom_entry:match("^geosite:(.+)$")
+					if gname then
+						covered_dns_geosite[gname:lower()] = true
+					end
+				end
 			end
 		end
 
-		if #ips > 0 then
-			local ip_rule = api.clone(base_rule)
-			ip_rule.ruleTag = ip_rule.ruleTag .. " IP"
-			ip_rule.ip = ips
-			table.insert(rules, ip_rule)
+		if #deferred_geoips > 0 then
+			local g_rule = api.clone(base_rule)
+			g_rule.ruleTag = g_rule.ruleTag .. " GeoIP"
+			g_rule.ip = deferred_geoips
+			xray_deferred_geoip_rules[#xray_deferred_geoip_rules + 1] = g_rule
 		end
 
 		if #domains == 0 and #ips == 0 then
-			table.insert(rules, base_rule)
+			xray_primary_rules[#xray_primary_rules + 1] = base_rule
 		end
 	end)
 
+	for _, pr in ipairs(xray_primary_rules) do
+		table.insert(rules, pr)
+	end
+	for _, gr in ipairs(xray_deferred_geoip_rules) do
+		table.insert(rules, gr)
+	end
+
 	if (node.simple_china_dns or "1") == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole" then
-		table.insert(dns_domain_rules, {
-			shunt_rule_name = "spl-cn-fallback",
-			outboundTag = "direct",
-			domain = { "geosite:geolocation-cn", "geosite:cn" },
-		})
+		local cn_doms = {}
+		if not covered_dns_geosite["geolocation-cn"] then
+			cn_doms[#cn_doms + 1] = "geosite:geolocation-cn"
+		end
+		if not covered_dns_geosite["cn"] then
+			cn_doms[#cn_doms + 1] = "geosite:cn"
+		end
+		if #cn_doms > 0 then
+			table.insert(dns_domain_rules, {
+				shunt_rule_name = "spl-cn-fallback",
+				outboundTag = "direct",
+				domain = cn_doms,
+			})
+		end
 	end
 
 	return {
 		default_outbound_tag = default_outbound_tag,
 		default_fakedns = default_fakedns,
 		need_observatory = need_observatory,
+		obs_selectors = obs_selectors,
 		health_url = health_url,
 		health_interval = health_interval,
 	}

@@ -435,13 +435,20 @@ load_acl() {
 							gen_nftset $shunt6_set_name_static ipv6_addr 0
 							# 预加载分流规则 ip 到 nftset
 							local GEOIP_CODE=""
-							local shunt_group=$(config_n_get $node shunt_group)
-							local shunt_id
+							local shunt_group=$(echo "$(config_n_get $node shunt_group)" | tr 'A-Z' 'a-z')
+							[ "$shunt_group" = "default" ] && shunt_group=""
+							local shunt_id r_group r_target
 							if [ "$(config_n_get $node shunt_mode)" = "simple" ]; then
+								local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$node')) or '_direct')" 2>/dev/null)
 								local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 								for shunt_id in $spl_ids; do
 									[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
-									[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+									r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
+									[ "$r_group" = "default" ] && r_group=""
+									[ "${shunt_group}" != "${r_group}" ] && continue
+									r_target=$(config_n_get ${shunt_id} node)
+									[ "$r_target" = "_default" ] && r_target="$eff_def"
+									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
 									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
 									[ "$USE_GEOVIEW" = "1" ] && {
@@ -452,7 +459,12 @@ load_acl() {
 							else
 								local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 								for shunt_id in $shunt_ids; do
-									[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+									r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
+									[ "$r_group" = "default" ] && r_group=""
+									[ "${shunt_group}" != "${r_group}" ] && continue
+									r_target=$(config_n_get $node ${shunt_id})
+									[ "$r_target" = "_default" ] && r_target=$(config_n_get $node default_node _direct)
+									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 									config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
 									config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
 									[ "$USE_GEOVIEW" = "1" ] && {
@@ -473,6 +485,14 @@ load_acl() {
 				fi
 
 				if [ -n "$dns_redirect" ]; then
+					if { [ -n "$tcp_port" ] && [ -n "${tcp_proxy_mode}" ]; } || { [ -n "$udp_port" ] && [ -n "${udp_proxy_mode}" ]; }; then
+						if [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
+							nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} udp dport 853 counter reject comment \"$remarks\""
+							nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp ${_ipt_source} tcp dport 853 counter reject comment \"$remarks\""
+							[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME PSW_NAT ip protocol tcp ${_ipt_source} tcp dport 853 counter reject comment \"$remarks\""
+							[ "$_ipv4" != "1" ] && nft "add rule $NFTABLE_NAME PSW_DNS_BLOCK6 ${_ipt_source} meta l4proto { tcp, udp } th dport 853 counter reject comment \"$remarks\""
+						fi
+					fi
 					nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} udp dport 53 counter return comment \"$remarks\""
 					nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp ${_ipt_source} tcp dport 53 counter return comment \"$remarks\""
 					nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp ${_ipt_source} udp dport 53 counter return comment \"$remarks\""
@@ -481,6 +501,7 @@ load_acl() {
 					nft "add rule $NFTABLE_NAME PSW_DNS meta l4proto tcp ${_ipt_source} tcp dport 53 counter redirect to :$dns_redirect comment \"$remarks\""
 					[ -z "$(get_cache_var "ACL_${sid}_default")" ] && echolog "     - ${msg}节点不同于全局配置，DNS 重定向到专用服务器[${dns_redirect}]"
 				fi
+				[ "$_ipv4" != "1" ] && nft "add rule $NFTABLE_NAME PSW_DNS_BLOCK6 ${_ipt_source} counter return comment \"$remarks\"" 
 
 				[ -n "$tcp_port" ] || [ -n "$udp_port" ] && {
 					[ "${use_block_list}" = "1" ] && nft_rule_dual "PSW_MANGLE" "${_ipt_source} ip daddr" "$NFTSET_BLOCK" "counter reject comment \"$remarks\""
@@ -659,6 +680,12 @@ load_acl() {
 		fi
 
 		if [ -n "$DNS_REDIRECT" ]; then
+			if [ -n "$NODE" ] && { [ -n "${TCP_PROXY_MODE}" ] || [ -n "${UDP_PROXY_MODE}" ]; } && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
+				nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp udp dport 853 counter reject comment \"默认\""
+				nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp tcp dport 853 counter reject comment \"默认\""
+				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME PSW_NAT ip protocol tcp tcp dport 853 counter reject comment \"默认\""
+				nft "add rule $NFTABLE_NAME PSW_DNS_BLOCK6 meta l4proto { tcp, udp } th dport 853 counter reject comment \"默认\""
+			fi
 			nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp udp dport 53 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp tcp dport 53 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp udp dport 53 counter return comment \"默认\""
@@ -1086,14 +1113,21 @@ add_firewall_rule() {
 	#分流列表
 	[ "$USE_SHUNT_NODE" = "1" ] && {
 		local GEOIP_CODE=""
-		local shunt_group=$(config_n_get $NODE shunt_group)
-		local shunt_id
+		local shunt_group=$(echo "$(config_n_get $NODE shunt_group)" | tr 'A-Z' 'a-z')
+		[ "$shunt_group" = "default" ] && shunt_group=""
+		local shunt_id r_group r_target
 		if [ "$(config_n_get $NODE shunt_mode)" = "simple" ]; then
 			[ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && {
+				local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '_direct')" 2>/dev/null)
 				local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 				for shunt_id in $spl_ids; do
 					[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
-					[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+					r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
+					[ "$r_group" = "default" ] && r_group=""
+					[ "${shunt_group}" != "${r_group}" ] && continue
+					r_target=$(config_n_get ${shunt_id} node)
+					[ "$r_target" = "_default" ] && r_target="$eff_def"
+					[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
 					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
 					[ "$USE_GEOVIEW" = "1" ] && {
@@ -1105,7 +1139,12 @@ add_firewall_rule() {
 		else
 			local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 			for shunt_id in $shunt_ids; do
-				[ "${shunt_group}" != "$(config_n_get ${shunt_id} group)" ] && continue
+				r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
+				[ "$r_group" = "default" ] && r_group=""
+				[ "${shunt_group}" != "${r_group}" ] && continue
+				r_target=$(config_n_get $NODE ${shunt_id})
+				[ "$r_target" = "_default" ] && r_target=$(config_n_get $NODE default_node _direct)
+				[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 				config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
 				config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
 				[ "$USE_GEOVIEW" = "1" ] && {
@@ -1181,6 +1220,11 @@ add_firewall_rule() {
 
 	nft "add chain $NFTABLE_NAME PSW_DNS"
 	nft "flush chain $NFTABLE_NAME PSW_DNS"
+	nft "add chain $NFTABLE_NAME PSW_DNS_BLOCK6"
+	nft "flush chain $NFTABLE_NAME PSW_DNS_BLOCK6"
+	if [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
+		nft "add rule $NFTABLE_NAME mangle_prerouting ip6 saddr @${NFTSET_LAN6} meta l4proto { tcp, udp } th dport 853 jump PSW_DNS_BLOCK6 comment \"PSW_DNS\""
+	fi
 	if [ $(config_n_get @global[0] dns_redirect "1") = "0" ]; then
 		#Only hijack when dest address is local IP
 		nft "insert rule $NFTABLE_NAME dstnat ip saddr @${NFTSET_LAN} ip daddr @${NFTSET_LOCAL} jump PSW_DNS"
@@ -1338,8 +1382,30 @@ add_firewall_rule() {
 
 		if [ -n "$NODE" ] && ([ -n "${LOCALHOST_TCP_PROXY_MODE}" ] || [ -n "${LOCALHOST_UDP_PROXY_MODE}" ]); then
 			[ -n "$DNS_REDIRECT_PORT" ] && {
-				nft "add rule $NFTABLE_NAME nat_output meta l4proto udp oif lo udp dport 53 counter redirect to :$DNS_REDIRECT_PORT comment \"PSW_DNS\""
-				nft "add rule $NFTABLE_NAME nat_output meta l4proto tcp oif lo tcp dport 53 counter redirect to :$DNS_REDIRECT_PORT comment \"PSW_DNS\""
+				nft "add chain $NFTABLE_NAME PSW_OUTPUT_DNS"
+				nft "flush chain $NFTABLE_NAME PSW_OUTPUT_DNS"
+				nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta mark and 0xff == 0xff counter return"
+				if [ -n "$IPT_APPEND_DNS" ]; then
+					local _odns _oaddr _oport
+					for _odns in $(echo "$IPT_APPEND_DNS" | tr ',' ' '); do
+						_oaddr=$(echo "$_odns" | sed -E 's/(@|\[)?([0-9a-fA-F:.]+)(@|#|$).*/\2/')
+						_oport=$(echo "$_odns" | sed -nE 's/.*#([0-9]+)$/\1/p')
+						[ "${_oport:-53}" = "53" ] || continue
+						if echo "$_oaddr" | grep -q -v ':'; then
+							nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS ip daddr ${_oaddr} meta l4proto { tcp, udp } th dport 53 counter return"
+						else
+							nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS ip6 daddr ${_oaddr} meta l4proto { tcp, udp } th dport 53 counter return"
+						fi
+					done
+				fi
+				if [ "$DNS_SHUNT" = "smartdns" ]; then
+					nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto udp oif lo udp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
+					nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto tcp oif lo tcp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
+				else
+					nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto udp udp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
+					nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto tcp tcp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
+				fi
+				nft "add rule $NFTABLE_NAME nat_output meta l4proto { tcp, udp } th dport 53 jump PSW_OUTPUT_DNS comment \"PSW_DNS\""
 			}
 		fi
 

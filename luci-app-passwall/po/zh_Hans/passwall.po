@@ -139,6 +139,9 @@ msgstr "格式必须为："
 msgid "Request protocol"
 msgstr "请求协议"
 
+msgid "Direct DNS DoH"
+msgstr "直连 DNS DoH"
+
 msgid "Remote DNS DoH"
 msgstr "远程 DNS DoH"
 

@@ -188,16 +188,24 @@ elif [ "$(uci -q get passwall.simpleshunt.type)" = "sing-box" ] && [ ! -x "$(com
 fi
 
 if [ "$(uci -q get passwall.@global[0].node)" = "simpleshunt" ]; then
+	cur_v2_dns=$(uci -q get passwall.@global[0].v2ray_dns_mode)
 	if [ "$(uci -q get passwall.simpleshunt.type)" = "Xray" ] && [ -x "$(command -v xray)" ]; then
 		uci -q set passwall.@global[0].dns_mode='xray'
-		uci -q set passwall.@global[0].v2ray_dns_mode='tcp'
+		case "$cur_v2_dns" in
+			udp|tcp|doh) ;;
+			tls|quic) uci -q set passwall.@global[0].v2ray_dns_mode='tcp' ;;
+			*) uci -q set passwall.@global[0].v2ray_dns_mode='doh' ;;
+		esac
+		[ -z "$(uci -q get passwall.@global[0].remote_dns_doh)" ] && uci -q set passwall.@global[0].remote_dns_doh='https://1.1.1.1/dns-query'
 	elif [ -x "$(command -v sing-box)" ]; then
 		uci -q set passwall.@global[0].dns_mode='sing-box'
-		uci -q set passwall.@global[0].v2ray_dns_mode='tcp'
+		[ -z "$cur_v2_dns" ] && uci -q set passwall.@global[0].v2ray_dns_mode='doh'
+		[ -z "$(uci -q get passwall.@global[0].remote_dns_doh)" ] && uci -q set passwall.@global[0].remote_dns_doh='https://1.1.1.1/dns-query'
 	else
 		uci -q delete passwall.@global[0].node
 		uci -q set passwall.@global[0].dns_mode='tcp'
 	fi
+	unset cur_v2_dns
 fi
 
 uci -q commit passwall
