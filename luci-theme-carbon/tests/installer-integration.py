@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tarfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,9 +71,21 @@ class Router:
                          '--mount', f'type=bind,source={ROOT},target=/source,readonly',
                          image, 'sleep', '900')[1].strip()
         self.sh(PREPARE)
+        if image == OPKG_23_IMAGE:
+            self.sh("sed -i 's|https://downloads.openwrt.org/releases/|https://archive.openwrt.org/releases/|g' /etc/opkg/distfeeds.conf")
 
     def sh(self, command, check=True):
         return docker('exec', self.id, 'sh', '-c', command, check=check)
+
+    def install(self, command):
+        code, out = 1, ''
+        for attempt in range(1, 4):
+            code, out = self.sh(command, check=False)
+            if 'WARNING: could not install' not in out:
+                return code, out
+            if attempt < 3:
+                time.sleep(attempt * 3)
+        return code, out
 
     def close(self):
         docker('rm', '-f', self.id, check=False)
@@ -103,16 +116,16 @@ class InstallerTests(unittest.TestCase):
 
     def test_apk_native_install_trust_key_and_uninstall(self):
         r = self.router(APK_IMAGE)
-        code, out = r.sh(f'{DEPS} sh {self.good}', check=False)
+        code, out = r.install(f'{DEPS} sh {self.good}')
         self.assertEqual(code, 0, out)
-        self.assertIn('installed with apk', out)
+        self.assertIn('Done. Carbon is installed with apk', out)
         self.assertIn('luci-theme-carbon-1.1.0-r1', r.sh('apk list --installed luci-theme-carbon')[1])
         self.assertEqual(r.sh('test -e /etc/apk/keys/carbon-apk.pem', check=False)[0], 1, 'system trust unchanged')
         self.assertEqual(r.sh('uci get luci.main.mediaurlbase')[1].strip(), '/luci-static/carbon')
         # signature checks stay enabled for everything else
         self.assertEqual(r.sh('apk verify /source/.cache/update-tests/luci-theme-carbon-1.1.0-r1.apk', check=False)[0] != 0, True)
 
-        code, out = r.sh(f'{DEPS} sh {self.good} --trust-key', check=False)
+        code, out = r.install(f'{DEPS} sh {self.good} --trust-key')
         self.assertEqual(code, 0, out)
         self.assertEqual(r.sh('cat /etc/apk/keys/carbon-apk.pem')[1], self.key)
 
@@ -133,16 +146,17 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(r.sh(f'sh {self.good} --files', check=False)[0], 0)
         self.assertEqual(r.sh('cat /www/luci-static/carbon/marker')[1], 'ipk-1.1.0-r1\n')
         self.assertEqual(r.sh('apk list --installed luci-theme-carbon')[1].strip(), '')
-        code, out = r.sh(f'{DEPS} sh {self.good}', check=False)
+        code, out = r.install(f'{DEPS} sh {self.good}')
         self.assertEqual(code, 0, out)
+        self.assertIn('Done. Carbon is installed with apk', out)
         self.assertIn('luci-theme-carbon-1.1.0-r1', r.sh('apk list --installed luci-theme-carbon')[1])
 
     def test_apk_install_with_tagged_world_dependencies(self):
         r = self.router(APK_IMAGE)
         r.sh("sed -i 's/^busybox$/busybox@daeuniverse/; s/^zlib$/zlib@other_feed-1/' /etc/apk/world")
-        code, out = r.sh(f"CARBON_DEPS='ca-bundle' sh {self.good}", check=False)
+        code, out = r.install(f"CARBON_DEPS='ca-bundle' sh {self.good}")
         self.assertEqual(code, 0, out)
-        self.assertIn('installed with apk', out)
+        self.assertIn('Done. Carbon is installed with apk', out)
         self.assertNotIn('does not exist', out)
         self.assertIn('luci-theme-carbon-1.1.0-r1', r.sh('apk list --installed luci-theme-carbon')[1])
         world = r.sh('cat /etc/apk/world')[1]
@@ -152,9 +166,9 @@ class InstallerTests(unittest.TestCase):
     def assert_opkg_lifecycle(self, image):
         r = self.router(image)
         self.assertEqual(r.sh(f'sh {self.good} --files', check=False)[0], 0)
-        code, out = r.sh(f'{DEPS} sh {self.good}', check=False)
+        code, out = r.install(f'{DEPS} sh {self.good}')
         self.assertEqual(code, 0, out)
-        self.assertIn('installed with opkg', out)
+        self.assertIn('Done. Carbon is installed with opkg', out)
         status = r.sh('opkg status luci-theme-carbon')[1]
         self.assertIn('Version: 1.1.0-r1', status)
         self.assertRegex(status, r'Status: .* installed')
@@ -178,14 +192,15 @@ class InstallerTests(unittest.TestCase):
         fixture_ipk(OUT / 'sdk-same.ipk', version='1.1.0-1', deps='')
         r = self.router(OPKG_23_IMAGE)
         r.sh('opkg install /source/.cache/installer-tests/sdk-newer.ipk')
-        code, out = r.sh(f'{DEPS} sh {self.good}', check=False)
+        code, out = r.install(f'{DEPS} sh {self.good}')
         self.assertEqual(code, 0, out)
         self.assertIn('newer than this installer', out)
         self.assertIn('Version: 1.1.0-2', r.sh('opkg status luci-theme-carbon')[1])
 
         r.sh('opkg remove luci-theme-carbon && opkg install /source/.cache/installer-tests/sdk-same.ipk')
-        code, out = r.sh(f'{DEPS} sh {self.good}', check=False)
+        code, out = r.install(f'{DEPS} sh {self.good}')
         self.assertEqual(code, 0, out)
+        self.assertIn('Done. Carbon is installed with opkg', out)
         self.assertIn('Version: 1.1.0-r1', r.sh('opkg status luci-theme-carbon')[1])
 
 

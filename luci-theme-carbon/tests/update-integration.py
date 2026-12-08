@@ -34,7 +34,14 @@ class UpdateTests(unittest.TestCase):
         cls.container = docker('run', '-d', '--mount', f'type=bind,source={ROOT},target=/source,readonly',
                                OPENWRT, 'sleep', '3600').stdout.strip()
         try:
-            cls.shell('apk add curl ca-bundle flock')
+            for attempt in range(1, 4):
+                try:
+                    cls.shell('apk add curl ca-bundle flock')
+                    break
+                except subprocess.CalledProcessError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(attempt * 3)
             cls.shell('mkdir -p /usr/share/carbon/keys /usr/libexec/rpcd /tmp/transport; '
                       'cp /source/root/usr/libexec/rpcd/luci.carbon_update ' + RPC + '; chmod 755 ' + RPC)
             cls.put('/tmp/transport/curl', '''#!/bin/sh

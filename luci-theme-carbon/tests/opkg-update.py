@@ -24,16 +24,22 @@ def docker(*args, input=None):
 
 def install_opkg_tools(container, image):
     docker('exec', container, 'mkdir', '-p', '/var/lock')
-    # An unrelated feed can fail to refresh while all required packages are available.
-    # Stream opkg output so a failed download remains visible after container cleanup.
-    command = ['docker', 'exec', container, 'sh', '-c', 'opkg update; opkg install curl ca-bundle flock']
-    result = subprocess.run(command, timeout=180)
-    if result.returncode and image == IMAGES['23.05']:
-        print('Retrying OpenWrt 23.05 dependencies from archive.openwrt.org', flush=True)
+    if image == IMAGES['23.05']:
         docker('exec', container, 'sed', '-i',
                's|https://downloads.openwrt.org/releases/|https://archive.openwrt.org/releases/|g',
                '/etc/opkg/distfeeds.conf')
+    # An unrelated feed can fail to refresh while all required packages are available.
+    # Stream opkg output so a failed download remains visible after container cleanup.
+    command = ['docker', 'exec', container, 'sh', '-c', 'opkg update; opkg install curl ca-bundle flock']
+    result = None
+    for attempt in range(1, 4):
         result = subprocess.run(command, timeout=180)
+        if result.returncode == 0:
+            return
+        if attempt < 3:
+            delay = attempt * 3
+            print(f'Retrying opkg dependencies (attempt {attempt + 1}/3) in {delay}s', flush=True)
+            time.sleep(delay)
     result.check_returncode()
 
 

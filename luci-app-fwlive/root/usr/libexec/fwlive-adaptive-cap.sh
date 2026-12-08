@@ -124,14 +124,14 @@ fwlive_adaptive_state_dir_ok() {
 }
 
 # Extract a decimal integer field from a one-line JSON object (builtin only).
-# Prints default ($2) when missing/corrupt.
+# Sets _field_int to the default ($3) when missing or corrupt.
 fwlive_adaptive_json_int() {
 	_blob=$1
 	_key=$2
-	_def=$3
+	_field_int=$3
 	case "$_blob" in
 		*"\"$_key\""*) ;;
-		*) printf '%s\n' "$_def"; return 0 ;;
+		*) return 0 ;;
 	esac
 	_rest=${_blob#*"\"$_key\""}
 	_rest=${_rest#*:}
@@ -143,16 +143,13 @@ fwlive_adaptive_json_int() {
 		case "$_rest" in
 			'') break ;;
 		esac
-		_c=${_rest%"${_rest#?}"}
-		case "$_c" in
-			[0-9]) _num="${_num}${_c}"; _rest=${_rest#?} ;;
+		_digit=${_rest%"${_rest#?}"}
+		case "$_digit" in
+			[0-9]) _num="${_num}${_digit}"; _rest=${_rest#?} ;;
 			*) break ;;
 		esac
 	done
-	case "$_num" in
-		''|*[!0-9]*) printf '%s\n' "$_def" ;;
-		*) printf '%s\n' "$_num" ;;
-	esac
+	[ -z "$_num" ] || _field_int=$_num
 }
 
 # Extract a lowercase alpha string field.
@@ -179,7 +176,7 @@ fwlive_adaptive_json_str() {
 	esac
 }
 
-# Print: duration_ms limit bucket warm_halved shed completed_cs
+# Print: duration_ms limit bucket warm_halved shed completed_cs recovery_limit
 fwlive_adaptive_read_state() {
 	_d=0
 	_l="${POLL_LINES_MAX:-2000}"
@@ -187,21 +184,29 @@ fwlive_adaptive_read_state() {
 	_w=0
 	_s=0
 	_c=0
+	_r=0
 	_raw=
 	if [ -f "$FWLIVE_ADAPTIVE_STATE_FILE" ]; then
 		IFS= read -r _raw <"$FWLIVE_ADAPTIVE_STATE_FILE" || _raw=
 	fi
 	if [ -n "$_raw" ]; then
-		_d=$(fwlive_adaptive_json_int "$_raw" duration_ms 0)
-		_l=$(fwlive_adaptive_json_int "$_raw" limit "${POLL_LINES_MAX:-2000}")
+		fwlive_adaptive_json_int "$_raw" duration_ms 0
+		_d=$_field_int
+		fwlive_adaptive_json_int "$_raw" limit "${POLL_LINES_MAX:-2000}"
+		_l=$_field_int
 		_b=$(fwlive_adaptive_json_str "$_raw" bucket cold)
-		_w=$(fwlive_adaptive_json_int "$_raw" warm_halved 0)
-		_s=$(fwlive_adaptive_json_int "$_raw" shed 0)
-		_c=$(fwlive_adaptive_json_int "$_raw" completed_cs 0)
+		fwlive_adaptive_json_int "$_raw" warm_halved 0
+		_w=$_field_int
+		fwlive_adaptive_json_int "$_raw" shed 0
+		_s=$_field_int
+		fwlive_adaptive_json_int "$_raw" completed_cs 0
+		_c=$_field_int
+		fwlive_adaptive_json_int "$_raw" recovery_limit 0
+		_r=$_field_int
 		case "$_w" in 0|1) ;; *) _w=0 ;; esac
 		case "$_s" in 0|1) ;; *) _s=0 ;; esac
 	fi
-	printf '%s %s %s %s %s %s\n' "$_d" "$_l" "$_b" "$_w" "$_s" "$_c"
+	printf '%s %s %s %s %s %s %s\n' "$_d" "$_l" "$_b" "$_w" "$_s" "$_c" "$_r"
 }
 
 fwlive_adaptive_write_state() {
@@ -211,13 +216,14 @@ fwlive_adaptive_write_state() {
 	_w=$4
 	_s=$5
 	_c=$6
+	_r=${7:-0}
 	# Refuse to follow a symlinked state path (same discipline as logging.lock).
 	[ -L "$FWLIVE_ADAPTIVE_STATE_FILE" ] && return 0
 	_tmp="${FWLIVE_ADAPTIVE_STATE_FILE}.tmp.$$"
 	(
 		umask 077
-		printf '{"duration_ms":%s,"limit":%s,"bucket":"%s","warm_halved":%s,"shed":%s,"completed_cs":%s}\n' \
-			"$_d" "$_l" "$_b" "$_w" "$_s" "$_c" >"$_tmp" 2>/dev/null
+		printf '{"duration_ms":%s,"limit":%s,"bucket":"%s","warm_halved":%s,"shed":%s,"completed_cs":%s,"recovery_limit":%s}\n' \
+			"$_d" "$_l" "$_b" "$_w" "$_s" "$_c" "$_r" >"$_tmp" 2>/dev/null
 	) || {
 		rm -f "$_tmp"
 		return 0
@@ -411,9 +417,11 @@ fwlive_adaptive_compute_limit() {
 }
 
 # Apply cap using *previous* poll duration. Prints: lines shed_flag bucket
+# With optional second argument 1, append the retained cap observed by the plan.
 # Unlocked read (stale OK) — flock reserved for record().
 fwlive_adaptive_plan() {
 	_req=$1
+	_include_cap=${2:-0}
 	_max="${POLL_LINES_MAX:-2000}"
 	if ! fwlive_adaptive_enabled; then
 		_l=$_req
@@ -434,20 +442,62 @@ fwlive_adaptive_plan() {
 	_shed=0
 	[ "$_nb" = hot ] && _shed=1
 	[ "$_s" = 1 ] && [ "$_b" = hot ] && _shed=1
-	printf '%s %s %s\n' "$_l" "$_shed" "$_nb"
+	if [ "$_include_cap" = 1 ]; then
+		printf '%s %s %s %s\n' "$_l" "$_shed" "$_nb" "$_prev_l"
+	else
+		printf '%s %s %s\n' "$_l" "$_shed" "$_nb"
+	fi
 }
 
 fwlive_adaptive__record_body() {
 	_ms=$1
 	_served=$2
+	_planned_cap=${3:-}
 	# shellcheck disable=SC2046
 	set -- $(fwlive_adaptive_read_state)
 	_prev_l=$2
 	_prev_b=$3
 	_prev_w=$4
 	_prev_c=$6
+	_recovery_limit=$7
+	_max="${POLL_LINES_MAX:-2000}"
 	_bucket=$(fwlive_adaptive_bucket_for_ms "$_ms")
-	_limit=$(fwlive_adaptive_compute_limit "$_served" "$_ms" "$_prev_l" "$_prev_b" "$_prev_w" "$_prev_c")
+	if [ -n "$_planned_cap" ] && [ "$_prev_c" -gt 0 ] &&
+		[ "$_planned_cap" -ne "$_prev_l" ] && [ "$_served" -ne "$_prev_l" ] &&
+		[ "$_bucket" != hot ]; then
+		# This completion did not probe the current cap. Do not rewrite
+		# its phase or estimate, including when the lock is busy.
+		return 0
+	fi
+	if [ "$_prev_c" -gt 0 ] && [ "$_served" -ne "$_prev_l" ] &&
+		[ "$_ms" -le "$FWLIVE_ADAPTIVE_HOT_EXIT_MS" ]; then
+		# A short request or late completion can update load feedback. It
+		# cannot shrink the shared cap or replace the last probe's estimate.
+		_limit=$_prev_l
+		fwlive_adaptive_clamp "$_max" "$_max"
+	else
+		_limit=$(fwlive_adaptive_compute_limit "$_served" "$_ms" "$_prev_l" "$_prev_b" "$_prev_w" "$_prev_c")
+		# Size growth against both representative samples. The earlier
+		# estimate can delay a probe, but cannot reduce a healthy cap.
+		if [ "$_prev_c" -gt 0 ] && [ "$_recovery_limit" -gt 0 ] &&
+			[ "$_limit" -gt "$_prev_l" ] && [ "$_limit" -gt "$_recovery_limit" ]; then
+			_limit=$_recovery_limit
+			[ "$_limit" -lt "$_prev_l" ] && _limit=$_prev_l
+		fi
+		_estimate=$_max
+		if [ "$_ms" -gt 0 ]; then
+			_estimate=$((_served * FWLIVE_ADAPTIVE_HOT_EXIT_MS / _ms))
+			[ "$_estimate" -lt 1 ] && _estimate=1
+			[ "$_estimate" -gt "$_max" ] && _estimate=$_max
+		fi
+		# A hot completion at a different size may tighten, but cannot
+		# relax, the last representative estimate.
+		if [ "$_bucket" != hot ] || [ "$_prev_c" -eq 0 ] ||
+			[ "$_served" -eq "$_prev_l" ] || [ "$_recovery_limit" -eq 0 ] ||
+			[ "$_estimate" -lt "$_recovery_limit" ]; then
+			_recovery_limit=$_estimate
+		fi
+	fi
 	_warm=0
 	_shed=0
 	case "$_bucket" in
@@ -456,14 +506,14 @@ fwlive_adaptive__record_body() {
 	esac
 	# 1 means a decision was recorded. 0 is fresh, so a missing uptime
 	# must not be stored here or the next sample drops hot/warm protection.
-	fwlive_adaptive_write_state "$_ms" "$_limit" "$_bucket" "$_warm" "$_shed" 1
+	fwlive_adaptive_write_state "$_ms" "$_limit" "$_bucket" "$_warm" "$_shed" 1 "$_recovery_limit"
 }
 
 fwlive_adaptive_record() {
 	_ms=$1
 	_served=$2
 	fwlive_adaptive_enabled || return 0
-	fwlive_adaptive_with_lock fwlive_adaptive__record_body "$_ms" "$_served"
+	fwlive_adaptive_with_lock fwlive_adaptive__record_body "$_ms" "$_served" "${3:-}"
 }
 
 fwlive_adaptive_is_hot() {

@@ -849,10 +849,11 @@ fetch_firewall_logs() {
 	poll_source="${2:-logd}"
 	requested=$(poll_lines_from_input "$input")
 	# shellcheck disable=SC2046
-	set -- $(fwlive_adaptive_plan "$requested")
+	set -- $(fwlive_adaptive_plan "$requested" 1)
 	lines=$1
 	shed_flag=${2:-0}
-	# Adaptive plan prints: lines shed bucket
+	# Adaptive plan also returns the retained cap observed before this poll.
+	planned_cap=${4:-}
 	start_cs=$(fwlive_adaptive_clock_cs)
 	# Bound the log.read invocation with ubus's native client timeout. This
 	# begins after object lookup and does not cancel the remote logd method.
@@ -925,7 +926,7 @@ fetch_firewall_logs() {
 	if [ "$_filter_ok" = 1 ] && [ "$start_cs" -gt 0 ] && \
 		[ "$end_cs" -gt 0 ] && [ "$end_cs" -ge "$start_cs" ]; then
 		_dur=$(((end_cs - start_cs) * 10))
-		fwlive_adaptive_record "$_dur" "$lines"
+		fwlive_adaptive_record "$_dur" "$lines" "$planned_cap"
 	fi
 	# The filter carries messages_received from its jsonfilter enumeration;
 	# failed/read-invalid paths keep the merge fallback at 0.
