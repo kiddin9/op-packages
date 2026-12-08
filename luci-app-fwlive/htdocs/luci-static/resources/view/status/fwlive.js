@@ -249,6 +249,7 @@ return view.extend({
 	followLive: true,
 	rulesMap: {},
 	ruleTargets: {},
+	ruleTargetFolds: null,
 	firewallBackend: 'nft',
 	viewMode: 'simple',
 	/* Hash diag=1: adaptive banner and unactionable Watching tags. */
@@ -805,6 +806,14 @@ return view.extend({
 				res && res.targets && typeof res.targets === 'object' && !Array.isArray(res.targets)
 					? res.targets
 					: {};
+			/* Older helpers have no fold markers; retain their legacy map behavior. */
+			this.ruleTargetFolds =
+				res &&
+				res.target_folds &&
+				typeof res.target_folds === 'object' &&
+				!Array.isArray(res.target_folds)
+					? res.target_folds
+					: null;
 			this.rulesMapTruncated = !!(res && res.truncated === true);
 			this.rulesMapLoaded = true;
 			this.firewallBackend = (res && res.backend) || 'nft';
@@ -1173,6 +1182,11 @@ return view.extend({
 		if (own.call(this.rulesMap, hint) && typeof this.rulesMap[hint] === 'string') return '';
 
 		const slug = hint.toLowerCase();
+		if (this.ruleTargetFolds) {
+			const foldKey = slug.replace(/_/g, '-');
+			if (!own.call(this.ruleTargetFolds, foldKey) || this.ruleTargetFolds[foldKey] !== true)
+				return '';
+		}
 		if (own.call(this.ruleTargets, slug) && typeof this.ruleTargets[slug] === 'string')
 			return this.ruleTargets[slug];
 
