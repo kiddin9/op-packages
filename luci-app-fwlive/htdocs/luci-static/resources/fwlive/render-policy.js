@@ -25,6 +25,7 @@ function displayRowCap(opts) {
  * @param {object} opts
  * @param {number} opts.visibleRowCount - Number of candidate visible rows.
  * @param {*} opts.visibleHeadId - First candidate row identity.
+ * @param {boolean} opts.visibleRowsChanged - Any visible identity changed at equal length.
  * @param {number} opts.lastRenderedRowCount - Count from the previous render.
  * @param {*} opts.lastRenderedHeadId - First row identity from the previous render.
  * @param {number} opts.lastBatchNewIdCount - Session-new IDs in the last batch.
@@ -38,9 +39,10 @@ function renderCost(opts) {
 	const lastRenderedRowCount = opts.lastRenderedRowCount || 0;
 	const lastRenderedHeadId = opts.lastRenderedHeadId || '';
 
-	/* This cheap identity check intentionally does not compare full row content. */
+	/* Identities include event incarnation; forced paints handle other content edits. */
 	if (!count && !lastRenderedRowCount) return 0;
-	if (count === lastRenderedRowCount && headId === lastRenderedHeadId) return 0;
+	if (count === lastRenderedRowCount && headId === lastRenderedHeadId && !opts.visibleRowsChanged)
+		return 0;
 
 	/* Count changes must stay cheap so Limit/filter/trim updates remain paintable. */
 	if (count !== lastRenderedRowCount) return 1;

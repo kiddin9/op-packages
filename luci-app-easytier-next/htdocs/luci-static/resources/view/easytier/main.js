@@ -2065,6 +2065,18 @@ return view.extend({
 		);
 		o.default = '0';
 
+		o = s.taboption('advanced', form.ListValue, 'log_level', _('Log Level'),
+			_('Console log output verbosity level (Corresponding flag: --console-log-level).')
+		);
+		o.value('off', _('Off'));
+		o.value('error', 'Error');
+		o.value('warn', 'Warn');
+		o.value('info', 'Info');
+		o.value('debug', 'Debug');
+		o.value('trace', 'Trace');
+		o.default = 'warn';
+		o.rmempty = false;
+
 		o = s.taboption('advanced', form.Value, 'custom_params', _('Custom Command Parameters'),
 			_('Additional command-line parameters appended to easytier-core.')
 		);

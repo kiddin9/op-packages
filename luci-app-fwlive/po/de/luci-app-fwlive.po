@@ -602,6 +602,9 @@ msgstr ""
 "Keine WAN-Zone gefunden; Protokollierung kann ohne eine solche nicht "
 "umgeschaltet werden."
 
+msgid "WAN zone verification failed. Review pending firewall changes before retrying."
+msgstr "Die WAN-Zone konnte nicht überprüft werden. Prüfen Sie ausstehende Firewall-Änderungen, bevor Sie es erneut versuchen."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:381
 msgid ""
 "No WAN zone log_limit is configured. Kernel/logd may still constrain total "
@@ -1267,6 +1270,12 @@ msgstr "Berechtigungen für die Live-Abfrage konnten nicht geprüft werden — e
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
 msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
 msgstr "Die gespeicherte WAN-Protokollsicherung gehört zu einer anderen Zone. Prüfen Sie /etc/fwlive/wan-log-baseline-v2 und verschieben Sie die Datei an einen sicheren Ort, bevor Sie die Protokollierung aktivieren."
+
+msgid "The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
+msgstr "Die gespeicherte Sicherung der WAN-Protokollierung weicht von der aktuell deaktivierten Einstellung ab. Prüfen Sie /etc/fwlive/wan-log-baseline-v2 und verschieben Sie die Datei an einen sicheren Ort, bevor Sie die Protokollierung aktivieren."
+
+msgid "WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed."
+msgstr "Die WAN-Protokollierung ist deaktiviert. Die gespeicherte Sicherung unter /etc/fwlive/wan-log-baseline-v2 konnte nicht entfernt werden."
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "Die konfigurierte Systemprotokolldatei hat die Byte-Grenze überschritten. Nur ihre neuesten Bytes wurden gelesen."

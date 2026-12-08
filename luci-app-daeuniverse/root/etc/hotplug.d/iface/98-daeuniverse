@@ -3,12 +3,9 @@
 [ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifupdate" ] || exit 0
 [ "$ACTION" = "ifupdate" ] && [ -z "$IFUPDATE_ADDRESSES" ] && [ -z "$IFUPDATE_DATA" ] && exit 0
 
-UPTIME=$(cut -d. -f1 /proc/uptime 2>/dev/null)
-[ -n "$UPTIME" ] && [ "$UPTIME" -lt 30 ] && exit 0
-
 [ "$(uci -q get daeuniverse.config.enabled)" = "1" ] || exit 0
-# honk tracks netlink interface/address updates internally; only dae needs WAN reload.
 [ "$(uci -q get daeuniverse.config.core)" = "dae" ] || exit 0
+/etc/init.d/daeuniverse running || exit 0
 
 . /lib/functions/network.sh
 network_flush_cache
@@ -26,9 +23,8 @@ echo "$my_gen" > "$DEBOUNCE_FILE"
     sleep 5
     [ "$(cat "$DEBOUNCE_FILE" 2>/dev/null)" = "$my_gen" ] || exit 0
 
-    if /etc/init.d/daeuniverse running; then
-        /etc/init.d/daeuniverse hot_reload
-    else
-        /etc/init.d/daeuniverse start
-    fi
+    [ "$(uci -q get daeuniverse.config.enabled)" = "1" ] || exit 0
+    [ "$(uci -q get daeuniverse.config.core)" = "dae" ] || exit 0
+    /etc/init.d/daeuniverse running || exit 0
+    /etc/init.d/daeuniverse hot_reload
 ) &

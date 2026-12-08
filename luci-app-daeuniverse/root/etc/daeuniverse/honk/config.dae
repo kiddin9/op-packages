@@ -1,5 +1,3 @@
-# /etc/daeuniverse/honk/config.dae
-# Load all honk files placed in ./config.d/.
 include {
     config.d/*.dae
 }
@@ -15,7 +13,6 @@ global {
     data_dir: '/etc/daeuniverse/honk'
     log_file: '/var/log/daeuniverse/daeuniverse.log'
     store_subscribe: true
-    # if u not using dns bind, set dial_mode to domain++ prefer
     dial_mode: domain
     bootstrap_resolver: '223.5.5.5:53'
     tcp_check_url: 'https://cp.cloudflare.com/generate_204'

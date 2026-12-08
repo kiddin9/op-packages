@@ -8,12 +8,12 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-daeuniverse
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=7
+PKG_RELEASE:=8
 
 LUCI_TITLE:=LuCI support for DAE Universe (honk / dae)
 LUCI_PKGARCH:=all
 LUCI_DEPENDS:=@(aarch64||x86_64) \
-	+luci-base +unzip \
+	+luci-base +unzip +curl \
 	+DAEU_WITH_HONK:honk \
 	+DAEU_WITH_DAE:dae
 PKG_CONFIG_DEPENDS:=CONFIG_DAEU_WITH_HONK CONFIG_DAEU_WITH_DAE

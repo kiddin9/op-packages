@@ -14,5 +14,5 @@ return daeu.createConfigFileView(
 			: _('Configure DNS settings for HONK (/etc/daeuniverse/honk/config.d/dns.dae).');
 	},
 	_('DNS Configuration'),
-	_('DNS configuration saved and service reloaded.')
+	_('DNS configuration saved and service reload triggered successfully.')
 );

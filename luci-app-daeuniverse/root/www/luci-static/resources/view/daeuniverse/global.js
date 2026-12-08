@@ -95,17 +95,16 @@ return view.extend({
 		o.depends('advanced', '1');
 		o.rows = 25;
 		o.wrap = 'off';
-		o.load = function() {
-			return daeu.readFile(globalFilePath);
-		};
-		o.write = function(section_id, formvalue) {
-			if (!this.isActive(section_id) || formvalue == null) return;
-			return daeu.writeFile(globalFilePath, formvalue);
-		};
-
 		this._editorDirty = false;
 		this._initialCore = initialCore;
+		this._syncedDashboard = uci.get('daeuniverse', sid, 'dashboard') || 'doona';
+		this._syncedDashboardCore = initialCore;
+		this._configMap = m;
 		var self = this;
+		daeu.bindConfigSave(m, initialCore);
+		daeu.configFileOption(m, o, globalFilePath, function() {
+			self._editorDirty = true;
+		});
 		daeu.bindCodeMirrorToMap(m, function() {
 			self._editorDirty = true;
 		});
@@ -115,17 +114,14 @@ return view.extend({
 	handleSaveApply: function(ev, mode) {
 		var sections = uci.sections('daeuniverse', 'daeuniverse');
 		var sid = (sections && sections[0]) ? sections[0]['.name'] : '@daeuniverse[0]';
-		var oldDash = uci.get('daeuniverse', sid, 'dashboard') || 'doona';
 		var oldCore = uci.get('daeuniverse', sid, 'core') || 'honk';
-		var initialCore = this._initialCore || oldCore;
-		var editorDirty = !!this._editorDirty;
 		var selectedCore = (this._coreOption && this._coreOption.formvalue(sid)) || oldCore;
 		var self = this;
 
 		// Validate the target core before touching UCI or files.
 		var preCheck = (selectedCore !== oldCore)
 			? daeu.callPrepareCoreSwitch(selectedCore).then(function(res) {
-				if (!res || res.success === false)
+				if (!res || res.success !== true)
 					throw new Error(daeu.msgText(res, _('Failed to prepare target core')));
 				if (res.warning)
 					daeu.showNotification(null, E('p', daeu.msgText(res.warning)), 'warning', 6000);
@@ -141,48 +137,41 @@ return view.extend({
 
 			daeu.applyTabVisibility();
 
-			var dashStep = (newDash !== oldDash)
-				? daeu.switchDashboardAndWait(newDash, true).then(function(res) {
+			var dashStep = (newDash !== self._syncedDashboard || newCore !== self._syncedDashboardCore)
+				? daeu.switchDashboardAndWait(newDash, true, newCore).then(function(res) {
+					self._syncedDashboard = newDash;
+					self._syncedDashboardCore = newCore;
 					if (res && res.pending)
 						daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
 				})
 				: Promise.resolve();
 
 			return dashStep.then(function() {
-				self._editorDirty = false;
+				return uci.changes().then(function(changes) {
+					var hasUciChanges = !!(changes && changes.daeuniverse && changes.daeuniverse.length);
+					if (hasUciChanges) {
+						if (!ui.changes || typeof ui.changes.apply !== 'function')
+							throw new Error(_('Unable to apply service settings'));
+						var applyResult = ui.changes.apply(mode == '0');
+						return Promise.resolve(applyResult).then(function(result) {
+							if (result === false || (result && result.success === false))
+								throw new Error(_('Failed to apply service settings'));
+							return { applyPending: applyResult === undefined };
+						});
+					}
 
-				var validateEdited = (editorDirty && newEnabled === '1')
-					? daeu.callValidateConfig(initialCore).then(function(vres) {
-						if (vres && vres.valid === false)
-							throw new Error(daeu.msgText(vres, _('Configuration validation failed')));
-						if (vres && vres.warning)
-							daeu.showNotification(null, E('p', daeu.msgText(vres.warning)), 'warning', 6000);
-					})
-					: Promise.resolve();
+					if (self._editorDirty && newEnabled === '1') {
+						return daeu.callReload().then(function(resp) {
+							daeu.checkOperationResult(resp);
+							daeu.showNotification(null, E('p', _('Configuration saved and service reload triggered successfully.')), 'info');
+						});
+					}
 
-				return validateEdited.then(function() {
-					return uci.changes().then(function(changes) {
-						var hasUciChanges = !!(changes && changes.daeuniverse && changes.daeuniverse.length);
-						if (hasUciChanges) {
-							if (ui.changes && typeof ui.changes.apply === 'function')
-								return ui.changes.apply(mode == '0');
-							return null;
-						}
-
-						if (editorDirty && newEnabled === '1') {
-							return daeu.callReload().then(function(r) {
-								if (!r || r.success === false)
-									throw new Error(daeu.msgText(r, _('Service did not accept the request')));
-								return daeu.callStatus();
-							}).then(function(st) {
-								daeu.updateStatus(st);
-								daeu.showNotification(null, E('p', _('Configuration applied and service reloaded.')), 'info');
-							});
-						}
-
-						daeu.showNotification(null, E('p', _('Configuration saved.')), 'info');
-						return null;
-					});
+					daeu.showNotification(null, E('p', _('Configuration saved.')), 'info');
+				}).then(function(result) {
+					if (result && result.applyPending) return;
+					self._editorDirty = false;
+					self._configMap._configDirty = false;
 				});
 			});
 		}).catch(function(err) {

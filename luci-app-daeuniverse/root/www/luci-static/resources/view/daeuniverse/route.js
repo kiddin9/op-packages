@@ -14,5 +14,5 @@ return daeu.createConfigFileView(
 			: _('Configure routing rules for HONK (/etc/daeuniverse/honk/config.d/route.dae).');
 	},
 	_('Route Configuration'),
-	_('Routing configuration saved and service reloaded.')
+	_('Routing configuration saved and service reload triggered successfully.')
 );

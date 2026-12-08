@@ -9,6 +9,7 @@
 'require view';
 'require form';
 'require session';
+'require daeuniverse.editor as editor';
 
 function showNotification(title, children, type, timeout) {
 	timeout = (timeout != null) ? timeout : 3000;
@@ -59,16 +60,23 @@ var callValidateConfig = rpc.declare({
 	expect: { }
 });
 
+var callSaveConfig = rpc.declare({
+	object: 'luci.daeuniverse',
+	method: 'save_config',
+	params: [ 'core', 'files' ],
+	expect: { }
+});
+
 var callReload = rpc.declare({
 	object: 'luci.daeuniverse',
 	method: 'reload',
-	expect: { success: true }
+	expect: { }
 });
 
 var callRestart = rpc.declare({
 	object: 'luci.daeuniverse',
 	method: 'restart',
-	expect: { success: true }
+	expect: { }
 });
 
 var callGetLog = rpc.declare({
@@ -106,7 +114,7 @@ var callDownloadStatus = rpc.declare({
 var callSwitchDashboardApi = rpc.declare({
 	object: 'luci.daeuniverse',
 	method: 'switch_dashboard_api',
-	params: [ 'type', 'defer_apply' ],
+	params: [ 'type', 'defer_apply', 'core' ],
 	expect: { }
 });
 
@@ -168,38 +176,11 @@ function addElementPoll(fn, el, interval, onDetach) {
 	return pollFn;
 }
 
-function waitForServiceState(wantRunning, attempts) {
-	attempts = attempts || 10;
-
-	return new Promise(function(resolve) {
-		var tries = 0;
-
-		function step() {
-			callStatus().then(function(st) {
-				var running = !!(st && st.running);
-
-				if (running === wantRunning || ++tries >= attempts) {
-					updateStatus(st);
-					if (poll && typeof(poll.start) === 'function')
-						poll.start();
-					resolve({ running: running, status: st });
-				} else {
-					setTimeout(step, 1200);
-				}
-			}).catch(function() {
-				if (++tries >= attempts) {
-					updateStatus({ running: false });
-					if (poll && typeof(poll.start) === 'function')
-						poll.start();
-					resolve({ running: null });
-				} else {
-					setTimeout(step, 1200);
-				}
-			});
-		}
-
-		step();
-	});
+function checkOperationResult(resp) {
+	if (!resp || resp.success !== true || resp.queued === true)
+		throw new Error(msgText(resp, _('Service did not complete the request')));
+	if (resp.status) updateStatus(resp.status);
+	return resp;
 }
 
 function msgText(res, fallback) {
@@ -241,20 +222,10 @@ function msgText(res, fallback) {
 	return (res && res.message) || fallback;
 }
 
-function switchDashboardAndWait(type, deferApply) {
-	return callSwitchDashboardApi(type, !!deferApply).then(function(resp) {
-		if (!resp || resp.success === false)
-			throw new Error(msgText(resp, _('Service did not accept the request')));
-
-		if (resp.pending_download)
-			return { pending: true };
-
-		if (deferApply || !isServiceEnabled())
-			return { pending: false, running: null };
-
-		return waitForServiceState(true).then(function(st) {
-			return { pending: false, running: st.running };
-		});
+function switchDashboardAndWait(type, deferApply, core) {
+	return callSwitchDashboardApi(type, !!deferApply, core || getConfiguredCore()).then(function(resp) {
+		checkOperationResult(resp);
+		return { pending: !!resp.pending_download, running: resp.status ? !!resp.status.running : null };
 	});
 }
 
@@ -266,7 +237,8 @@ function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 	progressWrap.style.display = 'block';
 	logBox.innerText = _('Initializing download task...\n');
 
-	var ticks = 0, stale = 0, lastStatus = '', lastLog = '', pollFn = null;
+	var ticks = 0, stale = 0, idleTicks = 0, lastStatus = '', lastLog = '', pollFn = null;
+	var statusError = false, logBeforeError = '';
 
 	if (activeDownloadCancel)
 		activeDownloadCancel();
@@ -318,8 +290,13 @@ function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 			}
 
 			return callDownloadStatus().then(function(sResp) {
-				if (!sResp)
-					return;
+				if (!sResp || typeof sResp.status !== 'string' || !sResp.status)
+					throw new Error(_('Unknown error'));
+
+				if (statusError) {
+					logBox.innerText = logBeforeError;
+					statusError = false;
+				}
 
 				if (sResp.status !== lastStatus || sResp.log !== lastLog) {
 					lastStatus = sResp.status;
@@ -334,6 +311,8 @@ function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 					logBox.scrollTop = logBox.scrollHeight;
 				}
 
+				idleTicks = (sResp.status === 'IDLE') ? idleTicks + 1 : 0;
+
 				if (sResp.status === 'SUCCESS') {
 					stop();
 					logBox.scrollTop = logBox.scrollHeight;
@@ -341,10 +320,18 @@ function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 						onFinish(true);
 				} else if (sResp.status === 'FAILED') {
 					fail(null);
+				} else if (idleTicks >= 5) {
+					fail(_('Download task did not start. Check the system log.'));
 				} else if (stale > DOWNLOAD_STALE_TICKS) {
 					fail(_('Download task stopped reporting progress.'));
 				}
-			}).catch(function() { });
+			}).catch(function(err) {
+				if (!statusError) logBeforeError = logBox.innerText;
+				statusError = true;
+				logBox.innerText = logBeforeError + '\n' + _('Failed to fetch download status:') + ' ' +
+					(err.message || err) + ' ' + _('Retrying automatically.');
+				logBox.scrollTop = logBox.scrollHeight;
+			});
 		};
 
 		poll.add(pollFn, 1);
@@ -355,386 +342,71 @@ function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 
 function readFile(path) {
 	if (fs.read_direct) {
-		return fs.read_direct(path).catch(function() {
-			return L.resolveDefault(fs.read(path), '');
-		});
+		return fs.read_direct(path);
 	}
-	return L.resolveDefault(fs.read(path), '');
+	return fs.read(path);
 }
 
-function writeFile(path, content) {
-	var clean = (content || '').replace(/\r\n/g, '\n');
-	return fs.write(path, clean);
-}
-
-function loadStyle(href) {
-	if (!document.querySelector('link[href="' + href + '"]')) {
-		var link = document.createElement('link');
-		link.rel = 'stylesheet';
-		link.href = href;
-		document.head.appendChild(link);
-	}
-}
-
-function loadScript(src) {
-	return new Promise(function(resolve, reject) {
-		var existing = document.querySelector('script[src="' + src + '"]');
-		if (existing) {
-			resolve();
-			return;
-		}
-		var s = document.createElement('script');
-		s.src = src;
-		s.async = false;
-		s.onload = function() { resolve(); };
-		s.onerror = function() { reject(new Error('Failed to load ' + src)); };
-		document.head.appendChild(s);
-	});
-}
-
-function ensureEditorStyles() {
-	if (document.getElementById('daeu-editor-custom-style')) return;
-
-	var style = document.createElement('style');
-	style.id = 'daeu-editor-custom-style';
-	style.textContent = [
-		'.cbi-value.hidden { display: none !important; }',
-		'.daeu-status-field { display: inline-flex !important; align-items: center !important; justify-content: flex-start !important; gap: 16px !important; flex-wrap: wrap !important; min-height: 32px !important; }',
-		'.daeu-editor-toolbar { margin-bottom: 6px !important; margin-top: 0 !important; display: flex !important; align-items: center !important; justify-content: flex-start !important; }',
-		'.cm-format-btn { margin: 0 !important; cursor: pointer !important; }',
-		'.daeu-code-row { display: block !important; }',
-		'.daeu-code-row > .cbi-value-title { display: block !important; width: auto !important; flex: none !important; padding: 0 0 6px 0 !important; }',
-		'.daeu-code-row > .cbi-value-field { display: block !important; width: auto !important; flex: none !important; }',
-		'.daeu-editor { display: block !important; width: 100% !important; min-width: 0 !important; }',
-		'.daeu-editor > .CodeMirror { width: 100% !important; }',
-		'.daeu-editor-compact > .CodeMirror { min-height: 240px !important; }',
-		'.CodeMirror {',
-		'	border: 1px solid var(--border, #d5d9de) !important;',
-		'	border: 1px solid var(--border, light-dark(#d5d9de, #2a2f37)) !important;',
-		'	border-radius: var(--radius-base, 4px);',
-		'	height: auto;',
-		'	min-height: 480px;',
-		'	font-family: var(--font-mono, monospace);',
-		'	font-size: 13px;',
-		'	background: var(--background, var(--background-color-high, #ffffff)) !important;',
-		'	background: var(--background, var(--background-color-high, light-dark(#ffffff, #16181c))) !important;',
-		'	color: var(--foreground, var(--text, var(--text-color-highest, #1f2328))) !important;',
-		'	color: var(--foreground, var(--text, var(--text-color-highest, light-dark(#1f2328, #e6e8ea)))) !important;',
-		'	box-shadow: none;',
-		'}',
-		'.CodeMirror-gutters {',
-		'	border-right: 1px solid var(--border, light-dark(#e3e6ea, #262b33)) !important;',
-		'	background: var(--surface-raised, var(--surface-sunken, var(--background-color-low, #f7f7f7))) !important;',
-		'	background: var(--surface-raised, var(--surface-sunken, var(--background-color-low, light-dark(#f7f7f7, #111317)))) !important;',
-		'}',
-		'.CodeMirror-linenumber { color: var(--muted-foreground, var(--text-muted, #8a919b)) !important; }',
-		'.CodeMirror-linenumber { color: var(--muted-foreground, var(--text-muted, light-dark(#8a919b, #6b7686))) !important; }',
-		'.CodeMirror-cursor { border-left: 1px solid var(--foreground, var(--text, light-dark(#1f2328, #e6e8ea))) !important; }',
-		'.CodeMirror-activeline-background { background: light-dark(#f3f6f9, #1b2027) !important; }',
-		'div.CodeMirror-selected { background: light-dark(#d9e2ec, #2b3440) !important; }',
-		'.CodeMirror-focused div.CodeMirror-selected { background: light-dark(#b9cfe7, #33414f) !important; }',
-		'.cm-s-default .cm-comment { color: light-dark(#a50, #7b8794) !important; }',
-		'.cm-s-default .cm-keyword { color: light-dark(#708, #c792ea) !important; }',
-		'.cm-s-default .cm-string { color: light-dark(#a11, #7ec699) !important; }',
-		'.cm-s-default .cm-number { color: light-dark(#164, #f78c6c) !important; }',
-		'.cm-s-default .cm-def { color: light-dark(#00f, #82aaff) !important; }',
-		'.cm-s-default .cm-variable { color: light-dark(#1f2328, #e6e8ea) !important; }',
-		'.cm-s-default .cm-variable-2 { color: light-dark(#05a, #82aaff) !important; }',
-		'.cm-s-default .cm-variable-3, .cm-s-default .cm-type { color: light-dark(#085, #7fdbca) !important; }',
-		'.cm-s-default .cm-operator { color: light-dark(#1f2328, #a8b3c2) !important; }',
-		'.cm-s-default .cm-bracket { color: light-dark(#997, #8b98a9) !important; }',
-		'.cm-s-default .cm-meta, .cm-s-default .cm-qualifier { color: light-dark(#555, #8b98a9) !important; }',
-		'.cm-s-default .cm-builtin { color: light-dark(#30a, #c792ea) !important; }',
-		'.cm-s-default .cm-tag { color: light-dark(#170, #7ec699) !important; }',
-		'.cm-s-default .cm-attribute { color: light-dark(#00c, #82aaff) !important; }',
-		'.CodeMirror-foldmarker { color: light-dark(#1f2328, #e6e8ea) !important; background: light-dark(#eef2f6, #262b33) !important; }'
-	].join('\n');
-	document.head.appendChild(style);
-}
-
-var _cmPromise = null;
-
-function ensureCodeMirror() {
-	if (_cmPromise) {
-		return _cmPromise;
-	}
-
-	loadStyle(L.resource('daeuniverse/lib/codemirror.css'));
-	loadStyle(L.resource('daeuniverse/addon/fold/foldgutter.css'));
-	ensureEditorStyles();
-
-	if (window.CodeMirror && window.CodeMirror.modes && window.CodeMirror.modes.dae) {
-		_cmPromise = Promise.resolve(window.CodeMirror);
-		return _cmPromise;
-	}
-
-	_cmPromise = loadScript(L.resource('daeuniverse/lib/codemirror.js'))
-		.then(function() {
-			return Promise.all([
-				loadScript(L.resource('daeuniverse/addon/edit/matchbrackets.js')),
-				loadScript(L.resource('daeuniverse/addon/edit/closebrackets.js')),
-				loadScript(L.resource('daeuniverse/addon/fold/foldcode.js')),
-				loadScript(L.resource('daeuniverse/addon/fold/foldgutter.js')),
-				loadScript(L.resource('daeuniverse/addon/fold/indent-fold.js')),
-				loadScript(L.resource('daeuniverse/mode/dae/dae.js'))
-			]);
-		})
-		.then(function() {
-			return window.CodeMirror;
-		}).catch(function(err) {
-			_cmPromise = null;
-			throw err;
-		});
-
-	return _cmPromise;
-}
-
-function preloadCodeMirror() {
-	if (window.requestIdleCallback) {
-		requestIdleCallback(function() {
-			ensureCodeMirror().catch(function() {});
-		}, { timeout: 2000 });
-	} else {
-		setTimeout(function() {
-			ensureCodeMirror().catch(function() {});
-		}, 300);
-	}
-}
-
-function formatEditor(ed) {
-	ed.operation(function() {
-		var cursor = ed.getCursor();
-		var content = ed.getValue();
-
-		var exprPrefixes = [
-			'geosite', 'geoip', 'keyword', 'full', 'suffix', 'regex', 'domain',
-			'pname', 'subtag', 'name', 'mac', 'dip', 'sip', 'dport', 'sport',
-			'l4proto', 'ipversion_prefer', 'fallback', 'qtype', 'qname',
-			'upstream', 'ip', 'tag', 'inlist'
-		];
-		var exprRegex = new RegExp('\\b(' + exprPrefixes.join('|') + ')\\s*:\\s*', 'g');
-
-		var formatCodeSegment = function(str) {
-			str = str.replace(/\s*->\s*/g, ' -> ');
-			str = str.replace(/\s*&&\s*/g, ' && ');
-			str = str.replace(/([^\s])\s*\{/g, '$1 {');
-			str = str.replace(/\s*,\s*/g, ', ');
-			str = str.replace(exprRegex, '$1: ');
-			return str;
-		};
-
-		var formatLineCode = function(lineStr) {
-			lineStr = lineStr.replace(/^(\s*[a-zA-Z0-9_-]+)\s*:\s*(\S.*)$/, '$1: $2');
-			lineStr = lineStr.replace(/^(\s*[a-zA-Z0-9_-]+)\s*:\s*$/, '$1:');
-
-			var out = '';
-			var seg = '';
-			var inQuote = '';
-			var escaped = false;
-			for (var j = 0; j < lineStr.length; j++) {
-				var ch = lineStr.charAt(j);
-				if (inQuote) {
-					out += ch;
-					if (escaped) {
-						escaped = false;
-					} else if (ch === '\\') {
-						escaped = true;
-					} else if (ch === inQuote) {
-						inQuote = '';
-					}
-					continue;
-				}
-				if (ch === "'" || ch === '"') {
-					out += formatCodeSegment(seg) + ch;
-					seg = '';
-					inQuote = ch;
-					continue;
-				}
-				if (ch === '#') {
-					var formattedSeg = formatCodeSegment(seg);
-					if (formattedSeg.length > 0 && !/\s$/.test(formattedSeg)) {
-						formattedSeg += ' ';
-					}
-					out += formattedSeg + lineStr.slice(j).trimEnd();
-					seg = '';
-					return out.trimEnd();
-				}
-				seg += ch;
-			}
-			out += formatCodeSegment(seg);
-			return out.trimEnd();
-		};
-
-		var lines = content.split('\n');
-		var formattedLines = lines.map(function(line) {
-			var trimmed = line.trim();
-			if (!trimmed) {
-				return '';
-			}
-
-			if (trimmed.startsWith('#')) {
-				var afterComment = trimmed.slice(1);
-
-				var kvMatch = afterComment.match(/^(\s*)([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
-				if (kvMatch) {
-					var space = kvMatch[1];
-					var key = kvMatch[2];
-					var val = kvMatch[3].trim();
-					return (line.match(/^\s*/)[0] + '#' + space + key + ': ' + val).trimEnd();
-				}
-
-				if (afterComment.indexOf('->') !== -1 || afterComment.indexOf('&&') !== -1) {
-					var leadingWs = line.match(/^\s*/)[0];
-					var formattedCommentCode = formatLineCode(afterComment);
-					return (leadingWs + '#' + (afterComment.startsWith(' ') ? ' ' : '') + formattedCommentCode.trim()).trimEnd();
-				}
-
-				return line.trimEnd();
-			}
-
-			return formatLineCode(line);
-		});
-
-		ed.setValue(formattedLines.join('\n'));
-
-		for (var i = 0; i < ed.lineCount(); i++) {
-			ed.indentLine(i, 'smart');
-		}
-		ed.setCursor(cursor);
-	});
-}
-
-function bindCodeMirrorToMap(m, onSaveCallback) {
-	if (!m || m._cmHooked) return;
-	m._cmHooked = true;
-	ensureEditorStyles();
-
-	var origRenderContents = m.renderContents;
-	m.renderContents = function() {
-		return origRenderContents.apply(this, arguments).then(function(mapNode) {
-			var target = mapNode || m.root || document.getElementById('cbi-' + m.config) || document;
-			target.querySelectorAll('textarea').forEach(function(ta) {
-				if (ta.dataset.cmInitialized === 'true' || ta._editor) return;
-
-				if (ta.offsetParent !== null) {
-					initCodeMirror(ta, onSaveCallback);
-				} else if (window.IntersectionObserver) {
-					var row = ta.closest('.cbi-value') || ta;
-					var io = new IntersectionObserver(function(entries) {
-						if (entries[0] && entries[0].isIntersecting) {
-							io.disconnect();
-							initCodeMirror(ta, onSaveCallback).then(function(editor) {
-								if (editor) {
-									requestAnimationFrame(function() {
-										editor.refresh();
-									});
-								}
-							});
-						}
-					});
-					io.observe(row);
-				} else {
-					initCodeMirror(ta, onSaveCallback);
-				}
+// Map.save invokes its callback after every option has parsed, before reloading files.
+function bindConfigSave(m, core) {
+	m._pendingConfig = {};
+	m._loadedConfig = {};
+	m._configDirty = false;
+	var save = m.save;
+	m.save = function(callback, silent) {
+		m._pendingConfig = {};
+		return save.call(this, function() {
+			return Promise.resolve().then(function() {
+				return callback ? callback() : null;
+			}).then(function() {
+				var files = Object.keys(m._pendingConfig).map(function(path) {
+					return { path: path, content: m._pendingConfig[path] };
+				});
+				if (!files.length) return;
+				return callSaveConfig(core, files).then(function(resp) {
+					if (!resp || resp.success !== true)
+						throw new Error(msgText(resp, _('Failed to save configuration')));
+					m._pendingConfig = {};
+				});
 			});
-			return mapNode;
-		});
+		}, silent);
 	};
 }
 
-function initCodeMirror(textarea, onSaveCallback) {
-	if (textarea.dataset.cmInitialized === 'true' || textarea._editor) {
-		return Promise.resolve(textarea._editor);
-	}
-	textarea.dataset.cmInitialized = 'true';
-
-	return ensureCodeMirror().then(function(CodeMirror) {
-		var editor = CodeMirror.fromTextArea(textarea, {
-			mode: 'dae',
-			indentUnit: 4,
-			tabSize: 4,
-			styleActiveLine: true,
-			lineNumbers: true,
-			theme: 'default',
-			lineWrapping: true,
-			matchBrackets: true,
-			autoCloseBrackets: true,
-			foldGutter: true,
-			gutters: ['CodeMirror-linenumbers', 'CodeMirror-foldgutter']
+function configFileOption(m, o, path, onChange) {
+	o.load = function() {
+		delete m._loadedConfig[path];
+		return readFile(path).then(function(content) {
+			if (typeof content !== 'string')
+				throw new Error(_('Failed to read configuration') + ': ' + path);
+			m._loadedConfig[path] = content;
+			return content;
 		});
-		textarea._editor = editor;
-
-		var syncTextarea = function() {
-			textarea.value = editor.getValue();
-			textarea.dispatchEvent(new Event('input', { bubbles: true }));
-			textarea.dispatchEvent(new Event('change', { bubbles: true }));
-			if (typeof onSaveCallback === 'function') {
-				onSaveCallback(textarea.value);
-			}
-		};
-
-		editor.on('change', syncTextarea);
-
-		var formatBtn = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button cm-format-btn',
-			'click': function() {
-				try {
-					formatEditor(editor);
-					syncTextarea();
-					formatBtn.textContent = '\u2713 ' + _('Formatted');
-					formatBtn.classList.add('cbi-button-positive');
-					clearTimeout(formatBtn._resetTimer);
-					formatBtn._resetTimer = setTimeout(function() {
-						formatBtn.textContent = _('Format Code');
-						formatBtn.classList.remove('cbi-button-positive');
-					}, 1500);
-				} catch (e) {
-					console.error('Format failed:', e);
-					showNotification(null, E('p', _('Failed to format code:') + ' ' + (e.message || e)), 'error');
-				}
-			}
-		}, _('Format Code'));
-
-		var toolbar = E('div', { 'class': 'daeu-editor-toolbar' }, [ formatBtn ]);
-
-		var wrapper = editor.getWrapperElement();
-		var holderClass = (textarea.rows && parseInt(textarea.rows, 10) < 20)
-			? 'daeu-editor daeu-editor-compact'
-			: 'daeu-editor';
-		var holder = E('div', { 'class': holderClass });
-
-		wrapper.parentNode.insertBefore(holder, wrapper);
-		holder.appendChild(toolbar);
-		holder.appendChild(wrapper);
-
-		var row = textarea.closest('.cbi-value');
-		if (row)
-			row.classList.add('daeu-code-row');
-
-		editor.refresh();
-
-		if (window.IntersectionObserver) {
-			var observer = new IntersectionObserver(function(entries) {
-				for (var i = 0; i < entries.length; i++) {
-					if (entries[i].isIntersecting) {
-						editor.refresh();
-					}
-				}
-			});
-			observer.observe(wrapper);
+	};
+	o.write = function(section_id, formvalue) {
+		if (!this.isActive(section_id) || formvalue == null) return;
+		if (!Object.prototype.hasOwnProperty.call(m._loadedConfig, path))
+			throw new Error(_('Configuration must be read successfully before saving') + ': ' + path);
+		var content = formvalue.replace(/\r\n/g, '\n');
+		if (content === m._loadedConfig[path]) {
+			delete m._pendingConfig[path];
+			return;
 		}
+		m._pendingConfig[path] = content;
+		m._configDirty = true;
+		if (onChange) onChange();
+	};
+	o.remove = function(section_id) {
+		return this.write(section_id, '');
+	};
+}
 
-		var mapEl = textarea.closest('.cbi-map');
-		if (mapEl) {
-			var mapInst = (window.L && window.L.dom) ? window.L.dom.findClassInstance(mapEl) : null;
-			if (mapInst && !mapInst._cmHooked) {
-				bindCodeMirrorToMap(mapInst, onSaveCallback);
-			}
-		}
+function bindCodeMirrorToMap(m, onSaveCallback) {
+	return editor.bindCodeMirrorToMap(m, onSaveCallback, showNotification);
+}
 
-		return editor;
-	});
+function initCodeMirror(textarea, onSaveCallback) {
+	return editor.initCodeMirror(textarea, onSaveCallback, showNotification);
 }
 
 function renderHiddenPage(title, reason) {
@@ -798,19 +470,14 @@ function createConfigFileView(filesOrPath, mapTitle, mapDesc, fieldTitle, succes
 			s.anonymous = true;
 			s.addremove = false;
 
+			bindConfigSave(m, initialCore);
+			this._configMap = m;
 			entries.forEach(function(entry, idx) {
 				var optName = entry.name || ('_content_' + idx);
 				var o = s.option(form.TextValue, optName, entry.title, entry.description || undefined);
 				o.rows = entry.rows || 25;
 				o.wrap = 'off';
-				o.load = function() {
-					return readFile(entry.path).then(function(content) {
-						return content || '';
-					});
-				};
-				o.write = function(section_id, formvalue) {
-					return writeFile(entry.path, formvalue);
-				};
+				configFileOption(m, o, entry.path);
 			});
 
 			bindCodeMirrorToMap(m);
@@ -818,44 +485,18 @@ function createConfigFileView(filesOrPath, mapTitle, mapDesc, fieldTitle, succes
 		},
 
 		handleSaveApply: function(ev, mode) {
-			var core = initialCore;
+			var m = this._configMap;
 			return this.handleSave(ev).then(function() {
-				if (!isServiceEnabled())
-					return { skipped: true };
-
-				return callValidateConfig(core).then(function(vres) {
-					if (vres && vres.valid === false)
-						throw new Error(msgText(vres, _('Configuration validation failed')));
-
-					if (vres && vres.warning)
-						showNotification(null, E('p', msgText(vres.warning)), 'warning', 6000);
-
-					var call = needRestart ? callRestart : callReload;
-					return call().then(function(resp) {
-						if (!resp || resp.success === false)
-							throw new Error(msgText(resp, _('Service did not accept the request')));
-
-						return needRestart ? waitForServiceState(true) : callStatus().then(function(st) {
-							updateStatus(st);
-							return { running: !!(st && st.running) };
-						});
-					});
-				});
-			}).then(function(st) {
-				if (st.skipped) {
-					showNotification(null, E('p', _('Configuration saved. DAE Universe is disabled, so the service was not started.')), 'info');
-					return;
-				}
-
-				if (st.running === false)
-					throw new Error(_('Service did not come back up; check the logs'));
-
-				if (st.running === null) {
-					showNotification(null, E('p', _('Configuration saved, but the service state could not be confirmed.')), 'warning');
-					return;
-				}
-
-				showNotification(null, E('p', successMsg || _('Configuration applied and service reloaded.')), 'info');
+				if (!m._configDirty) return { unchanged: true };
+				if (!isServiceEnabled()) return { skipped: true };
+				return (needRestart ? callRestart() : callReload()).then(checkOperationResult);
+			}).then(function(resp) {
+				m._configDirty = false;
+				if (resp.unchanged) return;
+				var message = resp.skipped
+					? _('Configuration saved. DAE Universe is disabled, so the service was not started.')
+					: (successMsg || _('Configuration saved and service reload triggered successfully.'));
+				showNotification(null, E('p', message), 'info');
 			}).catch(function(err) {
 				showNotification(null, E('p', _('Failed to apply configuration:') + ' ' + (err.message || err)), 'error', 6000);
 			});
@@ -1022,7 +663,8 @@ function renderStatusHeader() {
 			var btn = ev.target;
 			btn.disabled = true;
 			btn.innerText = _('Reloading...');
-			callReload().then(function() {
+			callReload().then(function(resp) {
+				checkOperationResult(resp);
 				btn.disabled = false;
 				btn.innerText = _('Reload Service');
 				showNotification(null, E('p', _('Service reload triggered successfully.')), 'info');
@@ -1034,6 +676,7 @@ function renderStatusHeader() {
 		}
 	}, _('Reload Service'));
 
+	var statusError = E('span', { 'class': 'label warning', 'style': 'display: none;', 'role': 'status' });
 	var section = E('div', { 'class': 'cbi-section' }, [
 		E('h3', {}, _('Status')),
 		E('div', { 'class': 'cbi-section-node' }, [
@@ -1041,28 +684,32 @@ function renderStatusHeader() {
 				E('label', { 'class': 'cbi-value-title' }, _('Running Status')),
 				E('div', { 'class': 'cbi-value-field daeu-status-field' }, [
 					statusEl,
+					statusError,
 					reloadBtn
 				])
 			])
 		])
 	]);
 
-	callStatus().then(function(st) {
-		updateStatus(st, statusEl);
-	});
-
-	var pollStatusFn = function() {
+	function refreshStatus() {
 		return callStatus().then(function(st) {
+			if (!st || typeof st.running !== 'boolean')
+				throw new Error(_('Unknown error'));
 			updateStatus(st, statusEl);
-		}).catch(function() { });
-	};
+			statusError.style.display = 'none';
+		}).catch(function(err) {
+			statusError.innerText = _('Failed to fetch service status:') + ' ' + (err.message || err) + ' ' + _('Retrying automatically.');
+			statusError.style.display = 'inline';
+		});
+	}
 
-	addElementPoll(pollStatusFn, statusEl, 5);
+	refreshStatus();
+	addElementPoll(refreshStatus, statusEl, 5);
 
 	return section;
 }
 
-preloadCodeMirror();
+editor.preloadCodeMirror();
 
 return baseclass.extend({
 	applyTabVisibility: applyTabVisibility,
@@ -1071,6 +718,10 @@ return baseclass.extend({
 	callGetCores: callGetCores,
 	callPrepareCoreSwitch: callPrepareCoreSwitch,
 	callValidateConfig: callValidateConfig,
+	callSaveConfig: callSaveConfig,
+	bindConfigSave: bindConfigSave,
+	configFileOption: configFileOption,
+	checkOperationResult: checkOperationResult,
 	callReload: callReload,
 	callRestart: callRestart,
 	callGetLog: callGetLog,
@@ -1080,16 +731,14 @@ return baseclass.extend({
 	callDownloadStatus: callDownloadStatus,
 	callSwitchDashboardApi: callSwitchDashboardApi,
 	readFile: readFile,
-	writeFile: writeFile,
-	ensureCodeMirror: ensureCodeMirror,
-	preloadCodeMirror: preloadCodeMirror,
-	formatEditor: formatEditor,
+	ensureCodeMirror: editor.ensureCodeMirror,
+	preloadCodeMirror: editor.preloadCodeMirror,
+	formatEditor: editor.formatEditor,
 	initCodeMirror: initCodeMirror,
 	bindCodeMirrorToMap: bindCodeMirrorToMap,
 	renderStatusHeader: renderStatusHeader,
 	createConfigFileView: createConfigFileView,
 	triggerDashboardDownload: triggerDashboardDownload,
-	waitForServiceState: waitForServiceState,
 	switchDashboardAndWait: switchDashboardAndWait,
 	isServiceEnabled: isServiceEnabled,
 	getConfiguredCore: getConfiguredCore,

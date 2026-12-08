@@ -3,8 +3,7 @@
 #
 #   ./dae/build_dae_core.sh [--if-needed] <arch|target_triple> [output_file] [source_dir]
 #
-# --if-needed skips an output whose .stamp matches the target. An output
-# without a stamp is treated as prebuilt.
+# --if-needed reuses only a validated binary with matching source/build metadata.
 set -euo pipefail
 
 IF_NEEDED=0
@@ -45,20 +44,6 @@ case "$OUT_FILE" in
   *) OUT_FILE="$PWD/$OUT_FILE" ;;
 esac
 
-if [ "$IF_NEEDED" = 1 ] && [ -f "$OUT_FILE" ]; then
-  if [ ! -f "$OUT_FILE.stamp" ]; then
-    echo "==> using prebuilt dae (no stamp): $OUT_FILE"
-    exit 0
-  fi
-  if [ "$(cat "$OUT_FILE.stamp")" = "$STAMP_TARGET" ]; then
-    echo "==> dae is up to date: $OUT_FILE"
-    exit 0
-  fi
-  echo "==> dae target changed, rebuilding: $OUT_FILE"
-fi
-
-rm -f "$OUT_FILE" "$OUT_FILE.stamp"
-
 MAKEFILE="${DAE_MAKEFILE:-$SCRIPT_DIR/Makefile}"
 [ -f "$MAKEFILE" ] || { echo "ERROR: Makefile not found: $MAKEFILE" >&2; exit 1; }
 
@@ -71,10 +56,40 @@ DAE_SHORT_VERSION="${DAE_SRC_VERSION:0:7}"
   exit 1
 }
 
+
+# Hash the recipe so flag changes invalidate cached binaries.
+BUILD_METADATA="$(printf '%s\n' 'format=2' 'core=dae' \
+  "source_url=$DAE_SRC_URL" "revision=$DAE_SRC_VERSION" \
+  "target=$STAMP_TARGET" "recipe=$(sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1)" \
+  "GOFLAGS=${GOFLAGS:-}" "GOAMD64=${GOAMD64:-v1}")"
+
+validate_binary() {
+  local desc
+  desc="$(file -b "$1")" || return 1
+  case "$desc" in *interpreter*|*dynamically\ linked*) return 1 ;; esac
+  case "$desc" in ELF*statically\ linked*) ;; *) return 1 ;; esac
+  case "$desc" in *"$ELF_EXPECT"*) ;; *) return 1 ;; esac
+}
+
+artifact_metadata() {
+  printf '%s\nsha256=%s\n' "$BUILD_METADATA" "$(sha256sum "$1" | cut -d' ' -f1)"
+}
+
+if [ "$IF_NEEDED" = 1 ] && [ -f "$OUT_FILE" ]; then
+  if [ -f "$OUT_FILE.stamp" ] && \
+      [ "$(<"$OUT_FILE.stamp")" = "$(artifact_metadata "$OUT_FILE")" ] && \
+      validate_binary "$OUT_FILE"; then
+    echo "==> dae is up to date: $OUT_FILE"
+    exit 0
+  fi
+  echo "==> Invalid or stale dae metadata/binary; rebuilding: $OUT_FILE" >&2
+fi
+
 if [ -z "$SRC_DIR" ]; then
   SRC_DIR="$SCRIPT_DIR/dae-src"
   CACHED_REV=$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null || true)
-  if [ -d "$SRC_DIR/control/kern" ] && [ "$CACHED_REV" = "$DAE_SRC_VERSION" ]; then
+  if [ -d "$SRC_DIR/control/kern" ] && [ "$CACHED_REV" = "$DAE_SRC_VERSION" ] &&
+      [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null || true)" = "$DAE_SRC_URL" ]; then
     echo "==> Reusing $SRC_DIR at ${DAE_SRC_VERSION}"
   else
     if [ -n "$CACHED_REV" ]; then
@@ -92,6 +107,9 @@ if [ -z "$SRC_DIR" ]; then
 fi
 
 SRC_DIR="$(cd "$SRC_DIR" && pwd)"
+[ "$(git -C "$SRC_DIR" rev-parse HEAD)" = "$DAE_SRC_VERSION" ] || {
+  echo "ERROR: source checkout does not match pinned revision" >&2; exit 1;
+}
 echo "==> Source: $SRC_DIR"
 echo "==> Target: linux/$GO_ARCH ($STAMP_TARGET)"
 
@@ -156,7 +174,8 @@ DAE_GOEXPERIMENT="${DAE_GOEXPERIMENT:-newinliner,simd,heapminimum512kib,randomiz
 
 mkdir -p "$(dirname "$OUT_FILE")"
 TMP_BIN="$(mktemp "${OUT_FILE}.tmp.XXXXXX")"
-trap 'rm -f "$TMP_BIN"' EXIT
+TMP_STAMP="$(mktemp "${OUT_FILE}.stamp.tmp.XXXXXX")"
+trap 'rm -f "$TMP_BIN" "$TMP_STAMP"' EXIT
 
 echo "==> Building dae for linux/$GO_ARCH (GOEXPERIMENT=$DAE_GOEXPERIMENT)..."
 CGO_ENABLED=0 \
@@ -169,19 +188,13 @@ go build -tags trace -trimpath -buildvcs=false -pgo=auto \
 
 [ -f "$TMP_BIN" ] || { echo "ERROR: expected output not found at $TMP_BIN" >&2; exit 1; }
 
+validate_binary "$TMP_BIN" || { echo "ERROR: invalid static ELF or target architecture" >&2; exit 1; }
 FILE_DESC=$(file -b "$TMP_BIN")
-case "$FILE_DESC" in
-  ELF*statically\ linked*) ;;
-  *) echo "ERROR: output is not a statically linked ELF binary: $FILE_DESC" >&2; exit 1 ;;
-esac
-case "$FILE_DESC" in
-  *"$ELF_EXPECT"*) ;;
-  *) echo "ERROR: unexpected arch ($ELF_EXPECT expected): $FILE_DESC" >&2; exit 1 ;;
-esac
 
 chmod +x "$TMP_BIN"
+artifact_metadata "$TMP_BIN" > "$TMP_STAMP"
 mv -f "$TMP_BIN" "$OUT_FILE"
-printf '%s\n' "$STAMP_TARGET" > "$OUT_FILE.stamp"
+mv -f "$TMP_STAMP" "$OUT_FILE.stamp"
 
 echo "==> Build succeeded: $OUT_FILE"
 echo "==> $FILE_DESC"

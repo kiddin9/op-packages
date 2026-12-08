@@ -17,12 +17,12 @@ function samefile(st, major, minor, inode) {
 	return st && st.type == 'file' && st.dev &&
 		st.dev.major == major && st.dev.minor == minor && st.inode == inode;
 }
-// ucode's JSON formatter copies invalid UTF-8 bytes unchanged. Reject them
-// per record instead of producing JSON that downstream consumers cannot decode.
-function valid_utf8(s) {
-	// Most log records are printable ASCII. Avoid one ucode call per byte on
-	// that common path; embedded NUL must bypass the C regexp fast path.
-	if (index(s, chr(0)) < 0 && match(s, /^[ -~\t\r]*$/)) return true;
+// ucode's regexp can stop at NUL and its JSON formatter copies invalid UTF-8.
+// Validate the complete record before either operation.
+function valid_record_text(s) {
+	if (index(s, chr(0)) >= 0) return false;
+	// Most log records are printable ASCII. Avoid one call per byte in that case.
+	if (match(s, /^[ -~\t\r]*$/)) return true;
 	for (let i = 0; i < length(s); i++) {
 		let a = ord(s, i);
 		if (a < 128) continue;
@@ -120,6 +120,7 @@ let priorities = { emerg: 0, panic: 0, alert: 1, crit: 2, err: 3, error: 3,
 	warn: 4, warning: 4, notice: 5, info: 6, debug: 7 };
 for (let record in records) {
 	let line = record.text;
+	if (!valid_record_text(line)) continue;
 	let recordOffset = record.offset;
 	// Stock logread writes ctime, facility.priority, then the logd message.
 	let m = match(line, /^[A-Za-z]{3} ([A-Za-z]{3}) +([0-9]{1,2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([0-9]{4}) (\[[0-9]+\.[0-9]{3}\] )?([^ .]+)\.([^ ]+) (kernel: )?(.*)$/);
@@ -140,10 +141,12 @@ for (let record in records) {
 		source = m[10] ? 0 : 1;
 		msg = m[11];
 	}
-	if (!valid_utf8(msg)) continue;
 	push(out, { id: sprintf('file:%d:%d:%d:%d', major, minor, inode, recordOffset), time: ts, priority: priority, source: source, msg: msg });
 }
-printf('%J\n', { log: out });
+// Keep the descriptor snapshot in a bounded first line of the JSON reply.
+// rpcd can validate it without parsing the potentially large log array again.
+printf('{"file_snapshot":{"id":"%d:%d:%d","size":"%d"},\n"log":%J}\n',
+	major, minor, inode, pinned.size, out);
 // Status 3 carries a successful sample whose byte window could hide earlier
 // complete records. The supervising reader must still verify the source.
 if (start > 0 && length(records) < limit)

@@ -41,5 +41,5 @@ return daeu.createConfigFileView(
 			: _('Configure nodes, subscriptions, and groups for HONK (/etc/daeuniverse/honk/config.d/node.dae).');
 	},
 	null,
-	_('Node configuration saved and service reloaded.')
+	_('Node configuration saved and service reload triggered successfully.')
 );

@@ -381,3 +381,12 @@ msgstr ""
 
 msgid "Path"
 msgstr ""
+
+msgid "Log Level"
+msgstr ""
+
+msgid "Console log output verbosity level (Corresponding flag: --console-log-level)."
+msgstr ""
+
+msgid "Off"
+msgstr ""

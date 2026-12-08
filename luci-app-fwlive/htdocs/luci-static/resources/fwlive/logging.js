@@ -67,6 +67,10 @@ function toggleFailureNotice(code, fallback) {
 			return _('Another change is staged for the firewall; apply or revert it first.');
 		case 'no_wan_zone':
 			return _('No WAN zone found; cannot toggle logging without one.');
+		case 'wan_zone_identity_changed':
+			return _(
+				'WAN zone verification failed. Review pending firewall changes before retrying.'
+			);
 		case 'lock_failed':
 			return _('Could not acquire the logging lock.');
 		case 'rollback_tracking_failed':
@@ -78,6 +82,14 @@ function toggleFailureNotice(code, fallback) {
 		case 'baseline_identity_mismatch':
 			return _(
 				'The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging.'
+			);
+		case 'baseline_value_mismatch':
+			return _(
+				'The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging.'
+			);
+		case 'baseline_cleanup_failed':
+			return _(
+				'WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed.'
 			);
 		case 'baseline_snapshot_failed':
 			return _('Could not snapshot the current logging state.');

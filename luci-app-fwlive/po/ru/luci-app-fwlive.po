@@ -593,6 +593,9 @@ msgstr "WAN-зона не найдена"
 msgid "No WAN zone found; cannot toggle logging without one."
 msgstr "WAN-зона не найдена; без неё нельзя переключить журналирование."
 
+msgid "WAN zone verification failed. Review pending firewall changes before retrying."
+msgstr "Не удалось проверить зону WAN. Проверьте ожидающие применения изменения межсетевого экрана перед повторной попыткой."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:381
 msgid ""
 "No WAN zone log_limit is configured. Kernel/logd may still constrain total "
@@ -1255,6 +1258,12 @@ msgstr "Не удалось проверить разрешения для пр�
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
 msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
 msgstr "Сохранённая резервная копия журналирования WAN относится к другой зоне. Проверьте /etc/fwlive/wan-log-baseline-v2 и переместите файл в безопасное место перед включением журналирования."
+
+msgid "The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
+msgstr "Сохранённая резервная копия журналирования WAN отличается от текущей отключённой настройки. Проверьте /etc/fwlive/wan-log-baseline-v2 и переместите файл в безопасное место перед включением журналирования."
+
+msgid "WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed."
+msgstr "Журналирование WAN отключено. Не удалось удалить сохранённую резервную копию /etc/fwlive/wan-log-baseline-v2."
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "Настроенный файл системного журнала превысил ограничение по размеру. Были прочитаны только последние байты."

@@ -1,4 +1,3 @@
-# node.dae
 node {
     node1: 'socks5://127.0.0.1:1080'
     # node2: 'vless://...'
@@ -9,8 +8,8 @@ subscription {
     # sub: 'https://example.com/sub'
     # sub_ua: 'https://example.com/sub'(honk/1.0)
 
-    # 块形式可按订阅名设置 url / ua / interval；interval 为 0 时不刷新。
-    # 注释里不要留大括号，否则会触发 legacy-comment-brace 警告。
+    # 块形式支持 url、ua、interval；interval 为 0 时不刷新。
+    # 注释中的大括号会触发 legacy-comment-brace 警告。
 }
 
 group {

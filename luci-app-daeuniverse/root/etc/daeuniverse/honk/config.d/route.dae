@@ -1,10 +1,9 @@
-# route.dae
 routing {
     pname(dnsmasq, zerotier-one) -> direct(must)
     dip(geoip: private) && !dport(53) -> direct(must)
     domain(geosite: category-bank-cn, geosite: boc@!cn, geosite: synology) -> direct
 
-    # block quic, if u node has poor quic support, enable this line
+    # 节点不支持 QUIC 时可禁用 UDP/443。
     # l4proto(udp) && dport(443) -> block
 
     domain(geosite: spotify) -> proxy
@@ -16,10 +15,8 @@ routing {
     dip(geoip: telegram) -> proxy
 
     dip(geoip: cn) -> direct
-    # geoip:cn always using chinese asn, can use domain rule to override
     # domain(geosite: cn) -> direct
 
-    # using proxy for ssh, http, https, and common ports, avoid (bt, or other p2p)
     # dport(22, 80, 443, 8080, 6443, 9090) -> proxy
 
     # fallback: direct

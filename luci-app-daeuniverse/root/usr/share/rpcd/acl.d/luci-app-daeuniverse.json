@@ -3,9 +3,19 @@
 		"description": "Grant access for luci-app-daeuniverse",
 		"read": {
 			"ubus": {
-				"luci.daeuniverse": [ "*" ]
+				"luci.daeuniverse": [
+					"status",
+					"get_cores",
+					"prepare_core_switch",
+					"validate_config",
+					"get_log",
+					"get_dashboard_info",
+					"download_status"
+				]
 			},
-			"uci": [ "daeuniverse" ],
+			"uci": [
+				"daeuniverse"
+			],
 			"file": [
 				"/etc/daeuniverse/honk/config.dae",
 				"/etc/daeuniverse/honk/config.d/*",
@@ -19,18 +29,17 @@
 		},
 		"write": {
 			"ubus": {
-				"luci.daeuniverse": [ "*" ]
+				"luci.daeuniverse": [
+					"reload",
+					"restart",
+					"clear_log",
+					"download_dashboard",
+					"switch_dashboard_api",
+					"save_config"
+				]
 			},
-			"uci": [ "daeuniverse" ],
-			"file": [
-				"/etc/daeuniverse/honk/config.dae",
-				"/etc/daeuniverse/honk/config.d/*",
-				"/etc/daeuniverse/dae/config.dae",
-				"/etc/daeuniverse/dae/api.dae",
-				"/etc/daeuniverse/dae/config.d/*",
-				"/etc/daeuniverse/doona/*",
-				"/etc/daeuniverse/doona-lite/*",
-				"/etc/daeuniverse/zashboard/*"
+			"uci": [
+				"daeuniverse"
 			]
 		}
 	}

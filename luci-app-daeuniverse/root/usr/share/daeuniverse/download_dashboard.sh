@@ -1,242 +1,156 @@
 #!/bin/sh
-# Download and install Dashboard for DAE Universe
-
+umask 077
+LOCKED=0
+if [ "${1:-}" = "--locked" ]; then
+    LOCKED=1
+    shift
+fi
 TARGET_DIR="${1:-}"
 DOWNLOAD_URL="${2:-}"
 TARGET_TYPE="${3:-}"
+RUN_DIR="/var/run/daeuniverse-dashboard"
+ROOT_DIR="/etc/daeuniverse"
+LOG_FILE="$RUN_DIR/download.log"
+STATUS_FILE="$RUN_DIR/download.status"
+TMP_DIR=""
+STAGE_DIR=""
+COMMITTED=0
 
-LOG_FILE="/tmp/daeuniverse_dashboard_download.log"
-STATUS_FILE="/tmp/daeuniverse_dashboard_download.status"
-LOCK_DIR="/tmp/daeuniverse_dashboard_download.lock"
-TMP_DIR="/tmp/dashboard_dl_$$"
-cleanup() {
-    rm -rf "$TMP_DIR"
-    if [ "${OWNS_LOCK:-0}" = "1" ]; then
-        rmdir "$LOCK_DIR" 2>/dev/null || true
-    fi
-}
-trap cleanup EXIT INT TERM
-
-log() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE"
-}
-
+[ ! -L "$RUN_DIR" ] || exit 1
+if [ ! -d "$RUN_DIR" ]; then
+    mkdir -m 700 "$RUN_DIR" || exit 1
+fi
+[ "$(ucode -e 'import { stat } from "fs"; let dir = stat(ARGV[0]); if (!dir) exit(1); print(dir.uid);' -- "$RUN_DIR")" = "$(id -u)" ] || exit 1
+chmod 700 "$RUN_DIR" || exit 1
+for state in download.log download.status download.lock; do
+    [ ! -L "$RUN_DIR/$state" ] || exit 1
+done
+# The worker inherits the same lock, so it stays held if the parent is killed.
+if [ "$LOCKED" = 0 ]; then
+    # shellcheck disable=SC2016 # The child shell expands its own positional parameters.
+    exec ucode -e '
+        import { open } from "fs";
+        let lock = open(ARGV[0], "a", 0600);
+        if (!lock || !lock.lock("xn")) exit(1);
+        let rc = system(["/bin/sh", ARGV[1], "--locked", ARGV[2], ARGV[3], ARGV[4]]);
+        // Repair abrupt worker exits before releasing the parent lock.
+        if (rc != 0)
+            system(["/bin/sh", "-c", "tmp=$(mktemp \"$1/status.XXXXXX\") && printf \"FAILED\\n\" > \"$tmp\" && mv -f \"$tmp\" \"$1/download.status\"", "sh", ARGV[5]]);
+        exit(rc);
+    ' -- "$RUN_DIR/download.lock" "$0" "$TARGET_DIR" "$DOWNLOAD_URL" "$TARGET_TYPE" "$RUN_DIR"
+fi
+: > "$LOG_FILE" || exit 1
+log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE"; }
 set_status() {
-    echo "$1" > "$STATUS_FILE"
-    log "STATUS -> $1"
+    local status_tmp
+    status_tmp=$(mktemp "$RUN_DIR/status.XXXXXX") || return 1
+    printf '%s\n' "$1" > "$status_tmp" && mv -f "$status_tmp" "$STATUS_FILE"
 }
-
-if [ -z "$TARGET_DIR" ] || [ -z "$DOWNLOAD_URL" ]; then
-    : > "$LOG_FILE"
-    log "Error: usage: $0 <target-dir> <archive-url> [target-type]"
-    set_status "FAILED"
-    exit 1
-fi
-
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    old_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
-    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
-        log "Error: another download task is already running (PID $old_pid)."
-        exit 1
+fail() { log "Error: $1"; set_status FAILED; exit 1; }
+cleanup() {
+    if [ -n "$STAGE_DIR" ]; then
+        if [ "$COMMITTED" = 0 ] && [ -d "$STAGE_DIR/old" ]; then
+            if [ ! -e "$TARGET_DIR" ] && [ ! -L "$TARGET_DIR" ]; then
+                mv "$STAGE_DIR/old" "$TARGET_DIR" || log "Rollback failed; old dashboard preserved at $STAGE_DIR/old"
+            fi
+        fi
+        # Keep the backup when rollback fails.
+        if [ "$COMMITTED" = 1 ] || [ ! -d "$STAGE_DIR/old" ]; then
+            rm -rf "$STAGE_DIR"
+        fi
     fi
-    rm -rf "$LOCK_DIR"
-    mkdir "$LOCK_DIR" 2>/dev/null || exit 1
-fi
-echo "$$" > "$LOCK_DIR/pid"
-OWNS_LOCK=1
+    [ -z "$TMP_DIR" ] || rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+trap 'fail "Interrupted"' HUP INT TERM
 
-: > "$LOG_FILE"
-
-set_status "DOWNLOADING"
-log "Deploying dashboard to: $TARGET_DIR"
-log "Download URL: $DOWNLOAD_URL"
+[ -n "$TARGET_DIR" ] && [ -n "$DOWNLOAD_URL" ] || fail 'Usage: download_dashboard.sh <target-dir> <archive-url> [target-type]'
+case "$TARGET_DIR" in "$ROOT_DIR"/*) ;; *) fail 'Invalid target directory' ;; esac
+base=${TARGET_DIR#"$ROOT_DIR"/}
+base=${base%/}
+case "$base" in ''|.*|honk|dae|*[!A-Za-z0-9._-]*) fail 'Invalid or reserved dashboard directory' ;; esac
+[ ! -L "$ROOT_DIR" ] || fail 'Configuration root is a symlink'
+mkdir -p "$ROOT_DIR" || fail 'Cannot create configuration root'
+TARGET_DIR="$ROOT_DIR/$base"
+[ ! -L "$TARGET_DIR" ] || fail 'Dashboard target is a symlink'
+[ ! -e "$TARGET_DIR" ] || [ -d "$TARGET_DIR" ] || fail 'Dashboard target is not a directory'
+TMP_DIR=$(mktemp -d "$RUN_DIR/work.XXXXXX") || fail 'Cannot create private workspace'
+set_status DOWNLOADING || exit 1
 
 download_file() {
     local url="$1" output="$2"
-    if command -v curl >/dev/null 2>&1; then
-        curl -s -S -k -L -f --connect-timeout 15 --max-time 180 -o "$output" "$url" >> "$LOG_FILE" 2>&1
-    elif command -v wget >/dev/null 2>&1; then
-        wget --no-check-certificate -T 15 -t 3 -O "$output" "$url" >> "$LOG_FILE" 2>&1
-    elif command -v uclient-fetch >/dev/null 2>&1; then
-        uclient-fetch --no-check-certificate --timeout 15 -O "$output" "$url" >> "$LOG_FILE" 2>&1
-    else
-        log "Error: No download tool found (curl, wget, or uclient-fetch)!"
-        return 1
-    fi
-}
-
-fetch_text() {
-    local url="$1"
-    if command -v curl >/dev/null 2>&1; then
-        curl -s -k -L -f --connect-timeout 8 --max-time 15 "$url" 2>/dev/null
-    elif command -v wget >/dev/null 2>&1; then
-        wget --no-check-certificate -q -T 8 -t 1 -O - "$url" 2>/dev/null
-    elif command -v uclient-fetch >/dev/null 2>&1; then
-        uclient-fetch --no-check-certificate -q --timeout 8 -O - "$url" 2>/dev/null
-    fi
+    case "$url" in https://?*) ;; *) log 'HTTPS URL required'; return 1 ;; esac
+    curl -sS -f -L --proto '=https' --proto-redir '=https' \
+        --connect-timeout 15 --max-time 180 -o "$output" "$url" >> "$LOG_FILE" 2>&1
 }
 
 case "$DOWNLOAD_URL" in
-    *github.com/Zakkaus/doona|*github.com/Zakkaus/doona/)
+    https://github.com/Zakkaus/doona|https://github.com/Zakkaus/doona/|https://ghfast.top/https://github.com/Zakkaus/doona|https://ghproxy.net/https://github.com/Zakkaus/doona)
         PREFIX="${DOWNLOAD_URL%%https://github.com/*}"
-        log "Checking latest release..."
-
-        IS_LITE=0
-        case "$TARGET_TYPE" in
-            *lite*) IS_LITE=1 ;;
-        esac
-        case "$TARGET_DIR" in
-            *lite*) IS_LITE=1 ;;
-        esac
-
-        RESOLVED_URL=""
-        MAX_RETRIES=3
-        attempt=1
-
-        while [ "$attempt" -le "$MAX_RETRIES" ]; do
-            RELEASES_HTML=$(fetch_text "${PREFIX}https://github.com/Zakkaus/doona/releases")
-            [ -n "$RELEASES_HTML" ] || [ -z "$PREFIX" ] || RELEASES_HTML=$(fetch_text "https://github.com/Zakkaus/doona/releases")
-            LATEST_TAG=$(printf "%s" "$RELEASES_HTML" | grep -o '/Zakkaus/doona/releases/tag/[^"/]*' | head -n 1 | sed 's|/Zakkaus/doona/releases/tag/||')
-            if [ -z "$LATEST_TAG" ]; then
-                RELEASES_HTML=$(fetch_text "${PREFIX}https://github.com/Zakkaus/doona/releases.atom")
-                [ -n "$RELEASES_HTML" ] || [ -z "$PREFIX" ] || RELEASES_HTML=$(fetch_text "https://github.com/Zakkaus/doona/releases.atom")
-                LATEST_TAG=$(printf "%s" "$RELEASES_HTML" | grep -o 'Zakkaus/doona/releases/tag/[^<"]*' | head -n 1 | sed 's|Zakkaus/doona/releases/tag/||')
-            fi
-
-            if [ -n "$LATEST_TAG" ]; then
-                log "Latest tag: $LATEST_TAG"
-                TAG_NO_V="${LATEST_TAG#[vV]}"
-                ASSETS_HTML=$(fetch_text "${PREFIX}https://github.com/Zakkaus/doona/releases/expanded_assets/$LATEST_TAG")
-                [ -n "$ASSETS_HTML" ] || [ -z "$PREFIX" ] || ASSETS_HTML=$(fetch_text "https://github.com/Zakkaus/doona/releases/expanded_assets/$LATEST_TAG")
-                if [ "$IS_LITE" -eq 1 ]; then
-                    ASSET_PATH=$(printf "%s" "$ASSETS_HTML" | grep -o '/Zakkaus/doona/releases/download/[^"]*/doona-lite-[^"]*\.tar\.gz' | head -n 1)
-                    if [ -n "$ASSET_PATH" ]; then
-                        RESOLVED_URL="https://github.com${ASSET_PATH}"
-                        log "Found package: $ASSET_PATH"
-                    else
-                        RESOLVED_URL="https://github.com/Zakkaus/doona/releases/download/${LATEST_TAG}/doona-lite-${TAG_NO_V}.tar.gz"
-                        log "Inferred package URL: $RESOLVED_URL"
-                    fi
-                else
-                    ASSET_PATH=$(printf "%s" "$ASSETS_HTML" | grep -o '/Zakkaus/doona/releases/download/[^"]*/doona-[^"]*\.tar\.gz' | grep -v 'fonts' | grep -v 'lite' | grep -v 'precompressed' | head -n 1)
-                    if [ -n "$ASSET_PATH" ]; then
-                        RESOLVED_URL="https://github.com${ASSET_PATH}"
-                        log "Found package: $ASSET_PATH"
-                    else
-                        RESOLVED_URL="https://github.com/Zakkaus/doona/releases/download/${LATEST_TAG}/doona-${TAG_NO_V}.tar.gz"
-                        log "Inferred package URL: $RESOLVED_URL"
-                    fi
-                fi
-                break
-            fi
-
-            log "Failed to fetch latest tag (attempt $attempt/$MAX_RETRIES). Retrying in 2s..."
-            sleep 2
-            attempt=$((attempt + 1))
-        done
-
-        if [ -n "$RESOLVED_URL" ]; then
-            DOWNLOAD_URL="${PREFIX}${RESOLVED_URL}"
-            log "Resolved URL: $DOWNLOAD_URL"
-        else
-            log "Error: Failed to obtain latest release version after $MAX_RETRIES attempts."
-            set_status "FAILED"
-            exit 1
-        fi
+        . /usr/share/daeuniverse/release_asset.sh
+        DOWNLOAD_URL=$(doona_release_url "${TARGET_TYPE:-doona}" "$PREFIX" "$TMP_DIR" 2>> "$LOG_FILE") || fail 'Cannot resolve release asset'
         ;;
 esac
 
-normalize_target_dir() {
-    case "$TARGET_DIR" in
-        *..*) return 1 ;;
-        /etc/daeuniverse/*) ;;
-        *) return 1 ;;
-    esac
-
-    TARGET_DIR="${TARGET_DIR%/}"
-    local base="${TARGET_DIR##*/}"
-    case "$base" in
-        ''|.|..) return 1 ;;
-    esac
-
-    mkdir -p /etc/daeuniverse 2>/dev/null || true
-    local canon_root
-    canon_root="$(cd /etc/daeuniverse 2>/dev/null && pwd -P)" || return 1
-    TARGET_DIR="$canon_root/$base"
-
-    [ -L "$TARGET_DIR" ] && return 1
-    return 0
-}
-
-if ! normalize_target_dir; then
-    log "Error: Invalid target directory (must be a direct subdirectory of /etc/daeuniverse): $TARGET_DIR"
-    set_status "FAILED"
-    exit 1
-fi
-
-log "Downloading package..."
-mkdir -p "$TMP_DIR"
-ARCHIVE_FILE="$TMP_DIR/package.tmp"
-
-if ! download_file "$DOWNLOAD_URL" "$ARCHIVE_FILE" || [ ! -s "$ARCHIVE_FILE" ]; then
-    log "Error: Download failed or file is empty."
-    set_status "FAILED"
-    exit 1
-fi
-
-log "Extracting archive..."
-set_status "EXTRACTING"
+# URLs may have no extension or end with a query string.
+ARCHIVE_FILE="$TMP_DIR/package"
+download_file "$DOWNLOAD_URL" "$ARCHIVE_FILE" && [ -s "$ARCHIVE_FILE" ] || fail 'Download failed or empty archive'
+set_status EXTRACTING || exit 1
 EXTRACT_DIR="$TMP_DIR/extracted"
-mkdir -p "$EXTRACT_DIR"
-
-if case "$DOWNLOAD_URL" in *.tar.gz|*.tgz) true ;; *) false ;; esac; then
-    if ! command -v tar >/dev/null 2>&1; then
-        log "Error: 'tar' command not found!"
-        set_status "FAILED"
-        exit 1
-    fi
-    if ! tar -xzf "$ARCHIVE_FILE" -C "$EXTRACT_DIR" >> "$LOG_FILE" 2>&1; then
-        log "Error: Failed to extract tar.gz archive."
-        set_status "FAILED"
-        exit 1
-    fi
+mkdir "$EXTRACT_DIR" || fail 'Cannot create extraction directory'
+magic=$(ucode -e 'import { readfile } from "fs"; let bytes = readfile(ARGV[0], 4); if (!bytes) exit(1); print(hexenc(bytes));' -- "$ARCHIVE_FILE") || fail 'Cannot inspect archive'
+case "$magic" in
+    1f8b08*)
+        tar -tzf "$ARCHIVE_FILE" > "$TMP_DIR/names" 2>> "$LOG_FILE" &&
+        tar -tvzf "$ARCHIVE_FILE" > "$TMP_DIR/types" 2>> "$LOG_FILE" || fail 'Invalid tar archive'
+        # BusyBox displays hard links with regular-file mode and " -> target".
+        awk '(substr($0,1,1) != "-" && substr($0,1,1) != "d") || / -> / { exit 1 }' "$TMP_DIR/types" || fail 'Archive contains links or special files'
+        format=tar ;;
+    504b0304|504b0506)
+        /usr/bin/unzip -Z -1 "$ARCHIVE_FILE" > "$TMP_DIR/names" 2>> "$LOG_FILE" &&
+        /usr/bin/unzip -Z -l "$ARCHIVE_FILE" > "$TMP_DIR/types" 2>> "$LOG_FILE" || fail 'Invalid zip archive (InfoZIP required)'
+        # BusyBox ash may otherwise select its built-in unzip, which lacks -Z.
+        awk '
+            NR == FNR { expected++; next }
+            length($1) == 10 {
+                if ($1 !~ /^[-d][rwxstST-]+$/) exit 1
+                count++
+            }
+            END { if (!count || count != expected) exit 1 }
+        ' "$TMP_DIR/names" "$TMP_DIR/types" || fail 'Zip contains links, special files or unknown modes'
+        format=zip ;;
+    *) fail 'Unsupported archive format' ;;
+esac
+awk '
+    $0 !~ "^[A-Za-z0-9._/-]+$" || substr($0,1,1) == "/" { exit 1 }
+    { n=split($0, parts, "/"); for (i=1;i<=n;i++) if (parts[i] == "..") exit 1; count++ }
+    END { if (!count) exit 1 }
+' "$TMP_DIR/names" || fail 'Unsafe archive member path'
+if [ "$format" = tar ]; then
+    tar -xzf "$ARCHIVE_FILE" -C "$EXTRACT_DIR" >> "$LOG_FILE" 2>&1 || fail 'Failed to extract tar archive'
 else
-    if ! command -v unzip >/dev/null 2>&1; then
-        log "Error: 'unzip' command not found! Please run 'opkg update && opkg install unzip'."
-        set_status "FAILED"
-        exit 1
-    fi
-    if ! unzip -o -q "$ARCHIVE_FILE" -d "$EXTRACT_DIR" >> "$LOG_FILE" 2>&1; then
-        log "Error: Failed to unzip archive."
-        set_status "FAILED"
-        exit 1
-    fi
+    /usr/bin/unzip -oq "$ARCHIVE_FILE" -d "$EXTRACT_DIR" >> "$LOG_FILE" 2>&1 || fail 'Failed to extract zip archive'
 fi
-
+find "$EXTRACT_DIR" ! -type d ! -type f > "$TMP_DIR/unsafe" || fail 'Cannot inspect extracted archive'
+[ ! -s "$TMP_DIR/unsafe" ] || fail 'Extracted archive contains links or special files'
 DEPLOY_SRC="$EXTRACT_DIR"
 if [ ! -f "$DEPLOY_SRC/index.html" ]; then
-    DEPLOY_SRC="$(find "$EXTRACT_DIR" -maxdepth 3 -name "index.html" -exec dirname {} + 2>/dev/null | head -n 1)"
+    index=$(find "$EXTRACT_DIR" -maxdepth 3 -type f -name index.html | head -n 1)
+    [ -n "$index" ] || fail 'index.html missing from archive'
+    DEPLOY_SRC=${index%/*}
 fi
-
-if [ -z "$DEPLOY_SRC" ] || [ ! -f "$DEPLOY_SRC/index.html" ]; then
-    log "Error: index.html not found in extracted package."
-    set_status "FAILED"
-    exit 1
+# Keep staging on the target filesystem for rename.
+STAGE_DIR=$(mktemp -d "$ROOT_DIR/.dashboard.XXXXXX") || fail 'Cannot create staging directory'
+mkdir "$STAGE_DIR/new" || fail 'Cannot create staged dashboard'
+cp -R "$DEPLOY_SRC/." "$STAGE_DIR/new/" || fail 'Failed to copy complete dashboard'
+[ -f "$STAGE_DIR/new/index.html" ] && [ ! -L "$STAGE_DIR/new/index.html" ] || fail 'Staged index.html missing'
+find "$STAGE_DIR/new" -type d -exec chmod 755 {} + &&
+find "$STAGE_DIR/new" -type f -exec chmod 644 {} + || fail 'Cannot set dashboard permissions'
+if [ -d "$TARGET_DIR" ]; then
+    mv "$TARGET_DIR" "$STAGE_DIR/old" || fail 'Cannot preserve old dashboard'
 fi
-
-log "Deploying files to $TARGET_DIR..."
-mkdir -p "$TARGET_DIR"
-rm -rf "${TARGET_DIR:?}"/* "${TARGET_DIR:?}"/.[!.]* 2>/dev/null || true
-cp -rf "$DEPLOY_SRC/." "$TARGET_DIR/"
-find "$TARGET_DIR" -type d -exec chmod 755 {} +
-find "$TARGET_DIR" -type f -exec chmod 644 {} +
-
-if [ -f "$TARGET_DIR/index.html" ]; then
-    log "Installed successfully."
-    set_status "SUCCESS"
-    exit 0
-else
-    log "Error: Failed to deploy files to $TARGET_DIR."
-    set_status "FAILED"
-    exit 1
-fi
+mv "$STAGE_DIR/new" "$TARGET_DIR" || fail 'Cannot install staged dashboard; restoring backup'
+COMMITTED=1
+log 'Installed successfully.'
+set_status SUCCESS || exit 1
+exit 0

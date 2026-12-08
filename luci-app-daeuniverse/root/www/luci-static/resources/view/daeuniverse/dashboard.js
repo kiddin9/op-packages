@@ -26,7 +26,11 @@ return view.extend({
 
 		var profile = dash.getProfile(dashType);
 		var currentInfo = null;
+		var infoError = false;
 		var iframeLoaded = false;
+		var loadedUrl = '';
+		var loadingUrl = '';
+		var loadId = 0;
 		var serviceRunning = false;
 		var loadState = 'idle';
 
@@ -147,6 +151,15 @@ return view.extend({
 			E('p', {}, E('em', {}, _('Checking Dashboard and API configuration...')))
 		]);
 
+		var rpcErrorText = E('span');
+		var rpcError = E('div', { 'class': 'alert-message warning', 'style': 'display: none;', 'role': 'status' }, [
+			rpcErrorText, ' ',
+			E('button', {
+				'type': 'button', 'class': 'cbi-button',
+				'click': function() { return infoError || !currentInfo ? loadInfo() : dashStatusPollFn(); }
+			}, _('Retry'))
+		]);
+
 		var quickEnableMsg = E('span', { 'style': 'margin-left: 8px;' });
 		var enableBtnText = _('One-click Enable Default Native API');
 		var btnQuickEnable = E('button', {
@@ -212,64 +225,102 @@ return view.extend({
 		var metaController = E('td', {}, dash.defaults.host + ':' + dash.defaults.port);
 		var metaSecret = E('td', {}, _('(Not set)'));
 
-		var radioGithub = E('input', { 'type': 'radio', 'class': 'cbi-input-radio', 'name': 'dash_dl_src', 'value': profile.githubRelease, 'checked': 'checked' });
-		var radioMirror1 = E('input', { 'type': 'radio', 'class': 'cbi-input-radio', 'name': 'dash_dl_src', 'value': profile.ghfastMirror });
-		var radioMirror2 = E('input', { 'type': 'radio', 'class': 'cbi-input-radio', 'name': 'dash_dl_src', 'value': profile.ghproxyMirror });
-		var radioCustom = E('input', { 'type': 'radio', 'class': 'cbi-input-radio', 'name': 'dash_dl_src', 'value': 'custom' });
-		var inputCustomUrl = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'placeholder': 'https://.../' + profile.pkgName });
-		var customUrlWrap = E('div', { 'style': 'display: none; margin-top: 8px;' }, [ inputCustomUrl ]);
-
-		var dlLogBox = E('div', { 'class': 'dash-log-box' });
-		var dlProgressWrap = E('div', { 'style': 'display: none; margin: 12px 0;' }, [
-			E('div', { 'style': 'font-weight: bold; margin-bottom: 4px;' }, _('Preparing download...')),
-			dlLogBox
-		]);
-
-		function updateCustomVisibility() {
-			customUrlWrap.style.display = radioCustom.checked ? 'block' : 'none';
+		function finishDashboardInstall() {
+			daeu.switchDashboardAndWait(dashType).then(function(res) {
+				if (res && res.pending)
+					daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
+				loadInfo(true);
+			}).catch(function(err) {
+				daeu.showNotification(null, E('p', _('Failed to switch dashboard:') + ' ' + (err.message || err)), 'error');
+				loadInfo(true);
+			});
 		}
-		radioGithub.addEventListener('change', updateCustomVisibility);
-		radioMirror1.addEventListener('change', updateCustomVisibility);
-		radioMirror2.addEventListener('change', updateCustomVisibility);
-		radioCustom.addEventListener('change', updateCustomVisibility);
 
-		var btnStartDownload = E('button', {
-			'type': 'button',
-			'class': 'cbi-button cbi-button-apply',
-			'click': function() {
-				var url = '';
-				if (radioCustom.checked) {
-					url = (inputCustomUrl.value || '').trim();
-					if (!url) {
-						daeu.showNotification(null, E('p', _('Please enter a valid download URL')), 'error');
-						return;
-					}
-				} else if (radioMirror1.checked) {
-					url = radioMirror1.value;
-				} else if (radioMirror2.checked) {
-					url = radioMirror2.value;
-				} else {
-					url = radioGithub.value;
+		function createDownloadControls(modal) {
+			var sources = [
+				[profile.githubRelease, _('GitHub Release '), '(' + profile.pkgName + ')'],
+				[profile.ghfastMirror, modal ? _('Mirror') : _('Mirror 1'), '(ghfast.top)']
+			];
+			if (!modal) {
+				sources.push([profile.ghproxyMirror, _('Mirror 2'), '(ghproxy.net)']);
+				sources.push(['custom', _('Custom URL'), '']);
+			}
+			var customInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'placeholder': 'https://.../' + profile.pkgName });
+			var customWrap = E('div', { 'style': 'display: none; margin-top: 8px;' }, [ customInput ]);
+			var radios = [];
+			var sourceList = E('div', { 'style': 'display: flex; flex-direction: column; gap: 8px;' }, sources.map(function(source, i) {
+				var radio = E('input', { 'type': 'radio', 'class': 'cbi-input-radio', 'name': modal ? 'modal_dl_src' : 'dash_dl_src', 'value': source[0] });
+				if (i === 0) radio.checked = true;
+				radios.push(radio);
+				radio.addEventListener('change', function() {
+					customWrap.style.display = radio.value === 'custom' && radio.checked ? 'block' : 'none';
+				});
+				return E('label', { 'style': 'display: flex; align-items: center; gap: 8px; cursor: pointer;' }, [
+					radio, E('span', {}, [ E('strong', {}, source[1] + (i > 0 && source[2] ? ' ' : '')), source[2] ])
+				]);
+			}));
+			var logBox = E('div', { 'class': 'dash-log-box' });
+			var status = E('div', { 'class': 'alert-message', 'style': 'display: none; margin-bottom: 8px;' });
+			var progress = E('div', { 'style': modal ? 'display: none; margin-top: 12px;' : 'display: none; margin: 12px 0;' }, [
+				modal ? status : E('div', { 'style': 'font-weight: bold; margin-bottom: 4px;' }, _('Preparing download...')), logBox
+			]);
+			var cancel = modal ? E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')) : null;
+			var buttonClass = modal ? 'btn cbi-button cbi-button-action' : 'cbi-button cbi-button-apply';
+			var buttonText = modal ? _('Start Update') : _('Start Download & Install Dashboard');
+			var button = E('button', { 'type': 'button', 'class': buttonClass }, buttonText);
+
+			function resetButton() {
+				button.disabled = false;
+				button.className = buttonClass;
+				button.innerText = buttonText;
+				button.onclick = start;
+				if (cancel) {
+					cancel.style.display = '';
+					cancel.disabled = false;
 				}
+			}
 
-				btnStartDownload.disabled = true;
-				btnStartDownload.innerText = _('Processing...');
-				daeu.triggerDashboardDownload(url, dashType, dlLogBox, dlProgressWrap, function(success) {
-					btnStartDownload.disabled = false;
-					btnStartDownload.innerText = _('Start Download & Install Dashboard');
-					if (success) {
-						daeu.switchDashboardAndWait(dashType).then(function(res) {
-							if (res && res.pending)
-								daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
-
-							loadInfo(true);
-						}).catch(function() {
-							loadInfo(true);
-						});
+			function start() {
+				var selected = radios.filter(function(radio) { return radio.checked; })[0] || radios[0];
+				var url = selected.value === 'custom' ? (customInput.value || '').trim() : selected.value;
+				if (!url) {
+					daeu.showNotification(null, E('p', _('Please enter a valid download URL')), 'error');
+					return;
+				}
+				button.disabled = true;
+				button.innerText = _('Processing...');
+				if (cancel) cancel.disabled = true;
+				status.style.display = 'none';
+				daeu.triggerDashboardDownload(url, dashType, logBox, progress, function(success) {
+					resetButton();
+					if (modal) {
+						status.className = 'alert-message ' + (success ? 'success' : 'warning');
+						status.innerText = success ? _('Installation completed successfully!') : _('Installation failed. Please check logs.');
+						status.style.display = 'block';
+						if (success) {
+							button.className = 'btn cbi-button cbi-button-apply';
+							button.innerText = _('Close');
+							button.onclick = function() { ui.hideModal(); };
+							cancel.style.display = 'none';
+							cancel.disabled = true;
+						}
 					}
+					if (success) finishDashboardInstall();
 				});
 			}
-		}, _('Start Download & Install Dashboard'));
+			button.onclick = start;
+			return {
+				sources: sourceList, custom: customWrap, progress: progress, button: button, cancel: cancel,
+				reset: function() {
+					progress.style.display = 'none';
+					status.style.display = 'none';
+					logBox.innerText = '';
+					resetButton();
+				}
+			};
+		}
+
+		var download = createDownloadControls(false);
 
 		var selectDashboardMissing = createDashboardSelect();
 		var stateMissingUi = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
@@ -287,24 +338,11 @@ return view.extend({
 				E('label', { 'style': 'font-weight: bold; display: block; margin-bottom: 8px;' },
 					_('Download Source:')
 				),
-				E('div', { 'style': 'display: flex; flex-direction: column; gap: 8px;' }, [
-					E('label', { 'style': 'display: flex; align-items: center; gap: 8px; cursor: pointer;' }, [
-						radioGithub, E('span', {}, [ E('strong', {}, _('GitHub Release ')), '(' + profile.pkgName + ')' ])
-					]),
-					E('label', { 'style': 'display: flex; align-items: center; gap: 8px; cursor: pointer;' }, [
-						radioMirror1, E('span', {}, [ E('strong', {}, _('Mirror 1') + ' '), '(ghfast.top)' ])
-					]),
-					E('label', { 'style': 'display: flex; align-items: center; gap: 8px; cursor: pointer;' }, [
-						radioMirror2, E('span', {}, [ E('strong', {}, _('Mirror 2') + ' '), '(ghproxy.net)' ])
-					]),
-					E('label', { 'style': 'display: flex; align-items: center; gap: 8px; cursor: pointer;' }, [
-						radioCustom, E('span', {}, E('strong', {}, _('Custom URL')))
-					])
-				]),
-				customUrlWrap
+				download.sources,
+				download.custom
 			]),
-			dlProgressWrap,
-			E('div', { 'style': 'margin-top: 16px;' }, [ btnStartDownload ])
+			download.progress,
+			E('div', { 'style': 'margin-top: 16px;' }, [ download.button ])
 		]);
 
 		var httpsAlert = E('div', { 'class': 'alert-message warning', 'style': 'display: none; margin-bottom: 10px; justify-content: space-between; align-items: center;' }, [
@@ -472,8 +510,11 @@ return view.extend({
 		}
 
 		function loadDashboard(forceFresh) {
-			if (!currentInfo || !serviceRunning || loadState === 'loading') return;
-
+			if (!currentInfo || !serviceRunning) return;
+			var stableUrl = dash.buildUrl(dashType, currentInfo, false);
+			if (loadState === 'loading' && loadingUrl === stableUrl && !forceFresh) return;
+			var id = ++loadId;
+			loadingUrl = stableUrl;
 			var wasError = (loadState === 'error');
 			var url = dash.buildUrl(dashType, currentInfo, forceFresh);
 			loadState = 'loading';
@@ -483,14 +524,15 @@ return view.extend({
 				showLoadOverlay('loading');
 
 			probeDashboard(url).then(function() {
-				if (!serviceRunning) return;
+				if (!serviceRunning || id !== loadId) return;
 				setTimeout(function() {
-					if (!serviceRunning) return;
+					if (!serviceRunning || id !== loadId) return;
 					iframeLoaded = true;
+					loadedUrl = stableUrl;
 					iframe.src = url;
 				}, 60);
 			}).catch(function() {
-				if (!serviceRunning) return;
+				if (!serviceRunning || id !== loadId) return;
 				loadState = 'error';
 				iframeLoaded = false;
 				iframe.src = 'about:blank';
@@ -508,75 +550,14 @@ return view.extend({
 			'style': 'background: var(--surface-sunken, var(--background-color-low, rgba(128, 128, 128, 0.12))); padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono, monospace); font-weight: bold;'
 		}, profile.defaultDir);
 
-		var modalRadioGithub = E('input', { 'type': 'radio', 'class': 'cbi-input-radio', 'name': 'modal_dl_src', 'value': profile.githubRelease, 'checked': 'checked' });
-		var modalRadioMirror = E('input', { 'type': 'radio', 'class': 'cbi-input-radio', 'name': 'modal_dl_src', 'value': profile.ghfastMirror });
-		var modalLogBox = E('div', { 'class': 'dash-log-box' });
-		var modalStatusAlert = E('div', { 'class': 'alert-message', 'style': 'display: none; margin-bottom: 8px;' });
-		var modalProgressWrap = E('div', { 'style': 'display: none; margin-top: 12px;' }, [ modalStatusAlert, modalLogBox ]);
-
-		var btnCancelModal = E('button', {
-			'type': 'button',
-			'class': 'btn cbi-button',
-			'click': ui.hideModal
-		}, _('Cancel'));
-
-		var btnConfirmUpdate = E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-action' }, _('Start Update'));
-
-		function startModalUpdate() {
-			var url = modalRadioMirror.checked ? modalRadioMirror.value : modalRadioGithub.value;
-			btnConfirmUpdate.disabled = true;
-			btnConfirmUpdate.innerText = _('Processing...');
-			btnCancelModal.disabled = true;
-			modalStatusAlert.style.display = 'none';
-
-			daeu.triggerDashboardDownload(url, dashType, modalLogBox, modalProgressWrap, function(success) {
-				if (success) {
-					modalStatusAlert.className = 'alert-message success';
-					modalStatusAlert.innerText = _('Installation completed successfully!');
-					modalStatusAlert.style.display = 'block';
-					btnConfirmUpdate.disabled = false;
-					btnConfirmUpdate.className = 'btn cbi-button cbi-button-apply';
-					btnConfirmUpdate.innerText = _('Close');
-					btnConfirmUpdate.onclick = function() { ui.hideModal(); };
-					btnCancelModal.style.display = 'none';
-					daeu.switchDashboardAndWait(dashType).then(function(res) {
-						if (res && res.pending)
-							daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
-
-						loadInfo(true);
-					}).catch(function() {
-						loadInfo(true);
-					});
-				} else {
-					modalStatusAlert.className = 'alert-message warning';
-					modalStatusAlert.innerText = _('Installation failed. Please check logs.');
-					modalStatusAlert.style.display = 'block';
-					btnConfirmUpdate.disabled = false;
-					btnConfirmUpdate.className = 'btn cbi-button cbi-button-action';
-					btnConfirmUpdate.innerText = _('Start Update');
-					btnConfirmUpdate.onclick = startModalUpdate;
-					btnCancelModal.style.display = '';
-					btnCancelModal.disabled = false;
-				}
-			});
-		}
-
-		btnConfirmUpdate.onclick = startModalUpdate;
+		var update = createDownloadControls(true);
 
 		var btnUpdateDashboard = E('button', {
 			'type': 'button',
 			'class': 'btn cbi-button',
 			'title': _('Update to latest') + ' ' + profile.name,
 			'click': function() {
-				modalProgressWrap.style.display = 'none';
-				modalStatusAlert.style.display = 'none';
-				modalLogBox.innerText = '';
-				btnConfirmUpdate.disabled = false;
-				btnConfirmUpdate.className = 'btn cbi-button cbi-button-action';
-				btnConfirmUpdate.innerText = _('Start Update');
-				btnConfirmUpdate.onclick = startModalUpdate;
-				btnCancelModal.style.display = '';
-				btnCancelModal.disabled = false;
+				update.reset();
 
 				ui.showModal(_('Update Dashboard') + ' - ' + profile.name, [
 					E('p', { 'class': 'cbi-section-descr' }, [
@@ -585,23 +566,16 @@ return view.extend({
 						updateTargetLabel
 					]),
 					E('div', { 'class': 'alert-message info', 'style': 'margin: 8px 0;' },
-						_('Tip: If the dashboard still shows the old version, press Ctrl+F5 or open in a new tab to bypass PWA cache.')
+						_('If an old PWA still opens, close its tabs and clear this dashboard site\'s data in your browser settings.')
 					),
 					E('div', { 'class': 'cbi-value' }, [
 						E('label', { 'class': 'cbi-value-title' }, _('Select download source')),
-						E('div', { 'class': 'cbi-value-field', 'style': 'display: flex; flex-direction: column; gap: 8px;' }, [
-							E('label', { 'style': 'display: flex; align-items: center; gap: 8px; cursor: pointer;' }, [
-								modalRadioGithub, E('span', {}, [ E('strong', {}, _('GitHub Release ')), '(' + profile.pkgName + ')' ])
-							]),
-							E('label', { 'style': 'display: flex; align-items: center; gap: 8px; cursor: pointer;' }, [
-								modalRadioMirror, E('span', {}, [ E('strong', {}, _('Mirror') + ' '), '(ghfast.top)' ])
-							])
-						])
+						E('div', { 'class': 'cbi-value-field' }, [ update.sources ])
 					]),
-					modalProgressWrap,
+					update.progress,
 					E('div', { 'class': 'right', 'style': 'margin-top: 16px; display: flex; justify-content: flex-end; gap: 10px;' }, [
-						btnCancelModal,
-						btnConfirmUpdate
+						update.cancel,
+						update.button
 					])
 				]);
 			}
@@ -724,6 +698,7 @@ return view.extend({
 				dashToolbar.style.display = 'none';
 				iframeWrap.style.display = 'none';
 				loadState = 'idle';
+				loadId++;
 				if (iframeLoaded) {
 					iframe.src = 'about:blank';
 					iframeLoaded = false;
@@ -737,12 +712,19 @@ return view.extend({
 				showState('none');
 				return;
 			}
-			daeu.callDashboardInfo(dashType).then(function(data) {
-				if (!data || !data.configured) {
+			return daeu.callDashboardInfo(dashType).then(function(data) {
+				if (!data || typeof data.configured !== 'boolean' || (data.configured && typeof data.has_ui !== 'boolean'))
+					throw new Error(_('Unknown error'));
+				infoError = false;
+				rpcError.style.display = 'none';
+				if (currentInfo && !data.ui_revision && data.has_ui &&
+				    data.external_ui === currentInfo.external_ui && data.external_controller === currentInfo.external_controller)
+					data.ui_revision = currentInfo.ui_revision;
+				currentInfo = data;
+				if (data.configured === false) {
 					showState('unconfigured');
 					return;
 				}
-				currentInfo = data;
 
 				if (!data.has_ui) {
 					metaUiDir.innerText = data.external_ui || profile.defaultDir;
@@ -757,7 +739,7 @@ return view.extend({
 				var port = data.port || profile.defaultPort;
 				var fullUrl = dash.buildUrl(dashType, data);
 
-				updateServiceRunningState(data.running, port, data.active_core || data.configured_core, forceReload);
+				updateServiceRunningState(data.running, port, data.active_core || data.configured_core, true);
 
 				statusEndpointPill.innerText = targetHost + ':' + port;
 				if (data.secret) {
@@ -777,12 +759,15 @@ return view.extend({
 					httpsAlert.style.display = 'none';
 				}
 
-				if (data.running && forceReload)
-					loadDashboard(true);
+				if (data.running && (forceReload || !iframeLoaded || loadedUrl !== fullUrl))
+					loadDashboard(!!forceReload);
 
 				updateTargetLabel.innerText = data.external_ui || profile.defaultDir;
-			}).catch(function() {
-				showState('unconfigured');
+			}).catch(function(err) {
+				infoError = true;
+				stateLoading.style.display = 'none';
+				rpcErrorText.innerText = _('Failed to fetch dashboard information:') + ' ' + (err.message || err) + ' ' + _('Retrying automatically.');
+				rpcError.style.display = 'block';
 			});
 		}
 
@@ -792,19 +777,14 @@ return view.extend({
 			if (document.hidden) {
 				return Promise.resolve();
 			}
-			if (currentInfo && currentInfo.configured && currentInfo.has_ui) {
-				return daeu.callStatus().then(function(res) {
-					var isRunning = (res && res.running);
-					updateServiceRunningState(isRunning, currentInfo.port, res && (res.active_core || res.configured_core));
-				}).catch(function() { });
-			}
-			return Promise.resolve();
+			return loadInfo();
 		};
 
 		daeu.addElementPoll(dashStatusPollFn, iframe, 5);
 
 		return E('div', { 'class': 'dash-wrap' }, [
 			style,
+			rpcError,
 			stateLoading,
 			stateNone,
 			stateUnconfigured,

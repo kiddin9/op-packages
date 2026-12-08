@@ -46,7 +46,7 @@ msgid "dae is not installed on this system."
 msgstr "系统尚未安装 dae 核心。"
 
 msgid "Select the proxy engine core. Each core uses its own native configuration directory under /etc/daeuniverse/."
-msgstr "选择代理核心引擎。两个核心在 /etc/daeuniverse/ 下各自使用独立的原生配置目录，互不干扰。"
+msgstr "选择代理核心引擎。各核心使用 /etc/daeuniverse/ 下各自的原生配置目录。"
 
 msgid "Entry File"
 msgstr "入口配置"
@@ -286,7 +286,7 @@ msgid "Failed to trigger download:"
 msgstr "触发下载失败："
 
 msgid "Installation completed successfully!"
-msgstr "安装成功，最新版本已部署。"
+msgstr "安装成功。"
 
 msgid "Installation failed. Please check logs."
 msgstr "安装失败，请检查日志。"
@@ -330,8 +330,8 @@ msgstr "镜像源 1"
 msgid "Mirror 2"
 msgstr "镜像源 2"
 
-msgid "Tip: If the dashboard still shows the old version, press Ctrl+F5 or open in a new tab to bypass PWA cache."
-msgstr "提示：若更新后仍显示旧版本，请按 Ctrl+F5 强刷或在新标签页中打开以绕过 PWA 缓存。"
+msgid "If an old PWA still opens, close its tabs and clear this dashboard site's data in your browser settings."
+msgstr "若 PWA 仍显示旧版，请关闭其标签页，并在浏览器设置中清除此面板站点的数据。"
 
 msgid "Advanced Settings"
 msgstr "高级设置"
@@ -509,3 +509,54 @@ msgstr "控制面板没有响应。请确认 API 正在监听，然后重试。"
 
 msgid "Retry"
 msgstr "重试"
+
+msgid "Service did not complete the request"
+msgstr "服务未完成该请求"
+
+msgid "Failed to save configuration"
+msgstr "保存配置失败"
+
+msgid "Failed to read configuration"
+msgstr "读取配置失败"
+
+msgid "Configuration must be read successfully before saving"
+msgstr "必须成功读取配置后才能保存"
+
+msgid "Configuration saved and service reload triggered successfully."
+msgstr "配置已保存，已成功触发服务重载。"
+
+msgid "DNS configuration saved and service reload triggered successfully."
+msgstr "DNS 配置已保存，已成功触发服务重载。"
+
+msgid "Node configuration saved and service reload triggered successfully."
+msgstr "节点配置已保存，已成功触发服务重载。"
+
+msgid "Routing configuration saved and service reload triggered successfully."
+msgstr "路由配置已保存，已成功触发服务重载。"
+
+msgid "Unable to apply service settings"
+msgstr "无法应用服务设置"
+
+msgid "Failed to apply service settings"
+msgstr "应用服务设置失败"
+
+msgid "Failed to fetch download status:"
+msgstr "获取下载状态失败："
+
+msgid "Failed to fetch service status:"
+msgstr "获取服务状态失败："
+
+msgid "Failed to fetch dashboard information:"
+msgstr "获取控制面板信息失败："
+
+msgid "Failed to fetch logs:"
+msgstr "获取日志失败："
+
+msgid "Retrying automatically."
+msgstr "正在自动重试。"
+
+msgid "Download task did not start. Check the system log."
+msgstr "下载任务未能启动，请检查系统日志。"
+
+msgid "Indentation left unchanged: multiline or incomplete string."
+msgstr "检测到跨行或未闭合字符串，已保留原有缩进。"

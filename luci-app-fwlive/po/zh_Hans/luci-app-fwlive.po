@@ -550,6 +550,9 @@ msgstr "未找到 WAN 区域"
 msgid "No WAN zone found; cannot toggle logging without one."
 msgstr "未找到 WAN 区域；没有它无法切换日志记录。"
 
+msgid "WAN zone verification failed. Review pending firewall changes before retrying."
+msgstr "无法验证 WAN 区域。请检查待应用的防火墙更改后再试。"
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:381
 msgid ""
 "No WAN zone log_limit is configured. Kernel/logd may still constrain total "
@@ -1171,6 +1174,12 @@ msgstr "无法验证实时轮询权限，正在重试…"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
 msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
 msgstr "保存的 WAN 日志备份属于另一个区域。启用日志记录前，请检查 /etc/fwlive/wan-log-baseline-v2 并将其移至安全位置。"
+
+msgid "The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
+msgstr "保存的 WAN 日志备份与当前关闭的设置不同。启用日志前，请检查 /etc/fwlive/wan-log-baseline-v2 并将其移至安全位置。"
+
+msgid "WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed."
+msgstr "WAN 日志已关闭。无法删除保存在 /etc/fwlive/wan-log-baseline-v2 的备份。"
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "配置的系统日志文件超过字节限制。仅读取了其最新的字节。"

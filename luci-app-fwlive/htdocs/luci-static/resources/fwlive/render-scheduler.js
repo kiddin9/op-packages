@@ -7,9 +7,9 @@
 /* Own queued render intent and the token bucket; the view owns DOM work.
  * Adapters supply the epoch, paint callback, cost policy, clock and frame APIs.
  * Without a frame API, schedule() paints synchronously. */
-function headIdentity(rows) {
+function rowIdentity(row) {
 	/* logd may reuse IDs after restart; the view preserves raw time/message. */
-	return rows.length ? rows[0]._clearKey || rows[0].id : '';
+	return row._clearKey || row.id;
 }
 
 function createScheduler(options) {
@@ -26,7 +26,7 @@ function createScheduler(options) {
 	let bucketMs = null;
 	let floodSuppressed = false;
 	let lastRenderedRowCount = 0;
-	let lastRenderedHeadId = '';
+	let lastRenderedIds = [];
 	let disposed = false;
 
 	function schedule(force) {
@@ -76,9 +76,14 @@ function createScheduler(options) {
 
 		const cost = renderCost({
 			visibleRowCount: rows.length,
-			visibleHeadId: headIdentity(rows),
+			visibleHeadId: rows.length ? rowIdentity(rows[0]) : '',
+			visibleRowsChanged:
+				rows.length === lastRenderedIds.length &&
+				rows.some(function (row, i) {
+					return rowIdentity(row) !== lastRenderedIds[i];
+				}),
 			lastRenderedRowCount: lastRenderedRowCount,
-			lastRenderedHeadId: lastRenderedHeadId,
+			lastRenderedHeadId: lastRenderedIds.length ? lastRenderedIds[0] : '',
 			lastBatchNewIdCount: lastBatchNewIdCount
 		});
 		if (cost <= 0) {
@@ -106,7 +111,7 @@ function createScheduler(options) {
 
 	function markRendered(rows) {
 		lastRenderedRowCount = rows.length;
-		lastRenderedHeadId = headIdentity(rows);
+		lastRenderedIds = rows.map(rowIdentity);
 	}
 
 	function resetBudget() {

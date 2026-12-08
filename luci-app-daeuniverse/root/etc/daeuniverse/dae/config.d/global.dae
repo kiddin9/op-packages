@@ -1,4 +1,3 @@
-# /etc/daeuniverse/dae/config.d/global.dae
 global {
     tproxy_port: 12345
     log_level: warn

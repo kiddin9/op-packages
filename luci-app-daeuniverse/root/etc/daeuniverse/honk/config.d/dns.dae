@@ -1,4 +1,3 @@
-# dns.dae
 dns {
     #bind: 'tcp+udp://[::]:53530'
     client_subnet: auto

@@ -822,6 +822,28 @@ read_poll_source() {
 	fi
 }
 
+# The file worker emits its descriptor snapshot on the first JSON line.
+# Decode only that bounded header. Only decimal components are returned, so
+# the values can be included in JSON without a second parse of the log body.
+read_legacy_file_snapshot() {
+	case "$1" in '{"file_snapshot":'*) ;; *) return 0 ;; esac
+	_snapshot_header=${1%%'
+'*}
+	[ "${#_snapshot_header}" -le 128 ] || return 0
+	case "$_snapshot_header" in
+		'{"file_snapshot":{"id":"'[0-9]*:[0-9]*:[0-9]*'","size":"'[0-9]*'"},') ;;
+		*) return 0 ;;
+	esac
+	_snapshot_value=${_snapshot_header#'{"file_snapshot":{"id":"'}
+	_snapshot_id=${_snapshot_value%%'","size":"'*}
+	_snapshot_size=${_snapshot_value#*'","size":"'}
+	_snapshot_size=${_snapshot_size%'"},'}
+	case "$_snapshot_id" in *[!0-9:]*|*:*:*:*) return 0 ;; esac
+	case "$_snapshot_size" in *[!0-9]*) return 0 ;; esac
+	[ "${#_snapshot_id}" -le 62 ] && [ "${#_snapshot_size}" -le 20 ] || return 0
+	_file_snapshot="{\"id\":\"$_snapshot_id\",\"size\":\"$_snapshot_size\"}"
+}
+
 fetch_firewall_logs() {
 	input="$1"
 	poll_source="${2:-logd}"
@@ -893,6 +915,10 @@ fetch_firewall_logs() {
 		*'"messages_received":'[0-9]*) ;;
 		*) _filter_ok=0 ;;
 	esac
+	_file_snapshot=''
+	if [ "$poll_source" = legacy ] && [ "$_filter_ok" = 1 ]; then
+		read_legacy_file_snapshot "$raw"
+	fi
 	end_cs=$(fwlive_adaptive_clock_cs)
 	# Missing uptime (zero) or wrap/skew is not a healthy cold sample.
 	# Equal nonzero samples remain a valid sub-centisecond duration.
@@ -906,7 +932,7 @@ fetch_firewall_logs() {
 	_trunc=0
 	[ "$shed_flag" = 1 ] && _trunc=1
 	[ "$lines" -lt "$requested" ] && _trunc=1
-	fwlive_adaptive_merge_reply "$out" "$shed_flag" "$lines" "$_trunc" 0 "$_filter_ok" "$_file_byte_limited"
+	fwlive_adaptive_merge_reply "$out" "$shed_flag" "$lines" "$_trunc" 0 "$_filter_ok" "$_file_byte_limited" "$_file_snapshot"
 }
 
 poll_logs() {

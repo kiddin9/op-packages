@@ -3,7 +3,7 @@
 
 var DEFAULT_HOST = '0.0.0.0';
 var DEFAULT_PORT = '9527';
-var DEFAULT_SECRET = 'daeuniverse114514';
+var DEFAULT_SECRET = 'dae114514';
 
 var DASHBOARD_PROFILES = {
 	zashboard: {
@@ -73,14 +73,15 @@ var DASHBOARD_PROFILES = {
 };
 
 function exampleConfig(profile, core) {
+	var secret = DEFAULT_SECRET;
 	if (core === 'dae') {
 		return "api {\n    enabled: true\n    listen: '" + DEFAULT_HOST + ":" + profile.defaultPort +
-			"'\n    secret: '" + DEFAULT_SECRET +
+			"'\n    secret: '" + secret +
 			"'\n    ui: '" + profile.defaultDir +
 			"'\n    config_write: true\n}";
 	}
 	return "experimental {\n    native_api {\n        enabled: true\n        listen: '" + DEFAULT_HOST + ":" + profile.defaultPort +
-		"'\n        secret: '" + DEFAULT_SECRET +
+		"'\n        secret: '" + secret +
 		"'\n        ui: '" + profile.defaultDir +
 		"'\n        config_write: true\n    }\n}";
 }
@@ -104,7 +105,11 @@ function buildUrl(type, info, forceFresh) {
 	var port = info.port || profile.defaultPort;
 	var secret = info.secret || '';
 	var protocol = 'http';
-	return profile.buildUrl(info, targetHost, port, secret, protocol, forceFresh);
+	var url = profile.buildUrl(info, targetHost, port, secret, protocol, forceFresh);
+	if (!info.ui_revision) return url;
+	var parts = url.split('#');
+	parts[0] += (parts[0].indexOf('?') === -1 ? '?' : '&') + '_v=' + encodeURIComponent(info.ui_revision);
+	return parts.join('#');
 }
 
 return baseclass.extend({

@@ -511,6 +511,9 @@ fwlive_adaptive_merge_reply() {
 			_tail="${_tail},\"truncated\":1"
 		fi
 	fi
+	if [ "$_success" = 1 ] && [ -n "${8:-}" ]; then
+		_tail="${_tail},\"file_snapshot\":$8"
+	fi
 	if [ "$_adapt" = 1 ]; then
 		if [ "$_success" = 1 ]; then
 			_tail="${_tail},\"effective_limit\":$_limit"

@@ -381,3 +381,12 @@ msgstr "本地节点: %s"
 
 msgid "Path"
 msgstr "路径"
+
+msgid "Log Level"
+msgstr "日志级别"
+
+msgid "Console log output verbosity level (Corresponding flag: --console-log-level)."
+msgstr "控制台日志输出详细级别 (对应参数：--console-log-level)。"
+
+msgid "Off"
+msgstr "关闭"
