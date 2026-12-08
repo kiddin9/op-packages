@@ -41,8 +41,8 @@
 +    background:none !important;
 +}
  .vt-app .vt-head {
- 	display: flex; align-items: center; gap: 14px;
- 	margin: 2px 0 var(--vt-sp-4);
+ 	display: flex; align-items: center; gap: .875rem;
+ 	margin: .125rem 0 var(--vt-sp-4);
 
 --- a/luci-theme-vantage/htdocs/luci-static/vantage/vantage.css
 +++ b/luci-theme-vantage/htdocs/luci-static/vantage/vantage.css
