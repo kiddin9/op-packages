@@ -12,7 +12,7 @@ LUCI_DEPENDS:=+luci-base +logd +jsonfilter +ucode +ucode-mod-fs +ucode-mod-ubus
 LUCI_PKGARCH:=all
 
 PKG_VERSION:=0.1.59
-PKG_RELEASE:=85
+PKG_RELEASE:=86
 
 # Reproducible build: honor SOURCE_DATE_EPOCH from the build environment (set by docker-sdk.sh / CI).
 ifdef SOURCE_DATE_EPOCH

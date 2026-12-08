@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doti-kids-router
 PKG_VERSION:=2.3.6
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 UPDATER_VERSION:=2.1.1
 
@@ -84,8 +84,8 @@ define Build/Compile
 			$(PKG_BUILD_DIR)/staged-main/etc/uci-defaults/99_doti; \
 	fi
 
-	# 兼容 OpenWrt 24.10+ opkg 的 -r1 版本后缀识别
-	$(SED) 's|/-\[0-9\]+$$/|/-r?[0-9]+$$/|' \
+	# 兼容 OpenWrt 24.10+ opkg 的 -r1 版本后缀识别（用 \x24 避免 Build/DefaultTargets 二次展开问题）
+	$(SED) 's|/-\[0-9\]+\x24/|/-r?[0-9]+\x24/|' \
 		$(PKG_BUILD_DIR)/staged-updater/usr/share/doti-updater/doti-update.uc
 
 	# 调用上游脚本编译 dnsmasq 屏蔽名单与 manifest.json
@@ -93,26 +93,34 @@ define Build/Compile
 	python3 $(PKG_BUILD_DIR)/blocklist.py \
 		$(PKG_BUILD_DIR)/staged-main/usr/share/doti/blocklist
 
-	# 写入版本、CHANGELOG 发布日期与云端/门铃地址元数据
+	# 写入版本、CHANGELOG 发布日期与云端/门铃地址元数据（全程不使用 shell 变量与命令替换）
 	printf '%s\n' "$(PKG_VERSION)" > $(PKG_BUILD_DIR)/staged-main/usr/share/doti/version
 	if [ -f $(PKG_BUILD_DIR)/CHANGELOG.md ]; then \
-		rel=$$(sed -nE 's/^## \[$(subst .,\\.,$(PKG_VERSION))\] - ([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/p' $(PKG_BUILD_DIR)/CHANGELOG.md | head -n1); \
-		[ -n "$$rel" ] || rel=$$(sed -nE 's/^## \[[^]]+\] - ([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/p' $(PKG_BUILD_DIR)/CHANGELOG.md | head -n1); \
-		[ -z "$$rel" ] || printf '%s\n' "$$rel" > $(PKG_BUILD_DIR)/staged-main/usr/share/doti/released; \
+		sed -nE 's/^## \[[^]]+\] - ([0-9]{4}-[0-9]{2}-[0-9]{2}).*/\1/p' \
+			$(PKG_BUILD_DIR)/CHANGELOG.md | head -n1 \
+			> $(PKG_BUILD_DIR)/staged-main/usr/share/doti/released; \
+		[ -s $(PKG_BUILD_DIR)/staged-main/usr/share/doti/released ] || \
+			rm -f $(PKG_BUILD_DIR)/staged-main/usr/share/doti/released; \
 	fi
-	[ ! -s $(PKG_BUILD_DIR)/cloud.url ] || awk 'NF{print $$1; exit}' $(PKG_BUILD_DIR)/cloud.url > $(PKG_BUILD_DIR)/staged-main/usr/share/doti/cloud
-	[ ! -s $(PKG_BUILD_DIR)/bell.host ] || awk 'NF{print $$1; exit}' $(PKG_BUILD_DIR)/bell.host > $(PKG_BUILD_DIR)/staged-main/usr/share/doti/bell
-	[ ! -s $(PKG_BUILD_DIR)/cloud-backup.url ] || awk 'NF{print $$1; exit}' $(PKG_BUILD_DIR)/cloud-backup.url > $(PKG_BUILD_DIR)/staged-main/usr/share/doti/cloud-backup
+	[ ! -s $(PKG_BUILD_DIR)/cloud.url ] || \
+		sed -nE 's/^[[:space:]]*([^[:space:]]+).*/\1/p' $(PKG_BUILD_DIR)/cloud.url | head -n1 \
+		> $(PKG_BUILD_DIR)/staged-main/usr/share/doti/cloud
+	[ ! -s $(PKG_BUILD_DIR)/bell.host ] || \
+		sed -nE 's/^[[:space:]]*([^[:space:]]+).*/\1/p' $(PKG_BUILD_DIR)/bell.host | head -n1 \
+		> $(PKG_BUILD_DIR)/staged-main/usr/share/doti/bell
+	[ ! -s $(PKG_BUILD_DIR)/cloud-backup.url ] || \
+		sed -nE 's/^[[:space:]]*([^[:space:]]+).*/\1/p' $(PKG_BUILD_DIR)/cloud-backup.url | head -n1 \
+		> $(PKG_BUILD_DIR)/staged-main/usr/share/doti/cloud-backup
 
 	# 从 cgi 动态提取 PUB / ADMIN 接口表并建立 /www-doti 软链
 	mkdir -p $(PKG_BUILD_DIR)/staged-main/www-doti/pub/doti \
 		$(PKG_BUILD_DIR)/staged-main/www-doti/admin/doti
-	for ep in $$(awk '/^const PUB = \{/,/\};/' $(PKG_BUILD_DIR)/staged-main/usr/libexec/doti/cgi | grep -oE '[A-Za-z0-9_]+:' | tr -d ':'); do \
-		ln -sf /usr/libexec/doti/cgi $(PKG_BUILD_DIR)/staged-main/www-doti/pub/doti/$$ep; \
-	done
-	for ep in $$(awk '/^const ADMIN = \{/,/\};/' $(PKG_BUILD_DIR)/staged-main/usr/libexec/doti/cgi | grep -oE '[A-Za-z0-9_]+:' | tr -d ':'); do \
-		ln -sf /usr/libexec/doti/cgi $(PKG_BUILD_DIR)/staged-main/www-doti/admin/doti/$$ep; \
-	done
+	awk '/^const PUB = \{/,/\};/' $(PKG_BUILD_DIR)/staged-main/usr/libexec/doti/cgi | \
+		grep -oE '[A-Za-z0-9_]+:' | tr -d ':' | \
+		xargs -r -I{} ln -sf /usr/libexec/doti/cgi $(PKG_BUILD_DIR)/staged-main/www-doti/pub/doti/{}
+	awk '/^const ADMIN = \{/,/\};/' $(PKG_BUILD_DIR)/staged-main/usr/libexec/doti/cgi | \
+		grep -oE '[A-Za-z0-9_]+:' | tr -d ':' | \
+		xargs -r -I{} ln -sf /usr/libexec/doti/cgi $(PKG_BUILD_DIR)/staged-main/www-doti/admin/doti/{}
 
 	# 统一修正目录与可执行脚本权限
 	find $(PKG_BUILD_DIR)/staged-main $(PKG_BUILD_DIR)/staged-updater -type d -exec chmod 0755 {} +
