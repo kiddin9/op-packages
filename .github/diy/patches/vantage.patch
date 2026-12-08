@@ -26,8 +26,8 @@
     details' banner above the head, as high as its close button, which
     goes to the end. The text is the link, as high as the line for a
     finger, and wraps where a phone has no room for it in one line */
--.vt-app .vt-banner.vt-news { margin: 0 0 var(--vt-sp-4); padding: 0 0 0 10px; }
-+.vt-app .vt-banner.vt-news { margin: 0 0 var(--vt-sp-4); padding: 0 0 0 10px; display:none; }
+-.vt-app .vt-banner.vt-news { margin: 0 0 var(--vt-sp-4); padding: 0 0 0 .625rem; }
++.vt-app .vt-banner.vt-news { margin: 0 0 var(--vt-sp-4); padding: 0 0 0 .625rem; display:none; }
  .vt-app .vt-news .vt-link { align-self: stretch; min-width: 0; padding: 4px 0; white-space: normal; }
  .vt-app .vt-news .vt-icon-action { margin-left: auto; }
 -
@@ -61,26 +61,26 @@
  	--fs-sm: .75rem;
  	--fs-base: .8125rem;
  	--fs-md: .875rem;
-@@ -73,7 +73,7 @@
- 	--r-xl: 12px;
+@@ -74,7 +74,7 @@
+ 	--r-xl: .75rem;
  
- 	--rail-w: 56px;
--	--rail-w-pinned: 224px;
-+	--rail-w-pinned: 204px;
- 	--top-h: 52px;
- 	--ctl-h: 36px;              /* every control: inputs, selects, buttons, tabs, chips */
- 	--label-w: 180px;           /* form label column */
-@@ -451,7 +451,7 @@ html[data-rail="pinned"] .vt-brand-name:not([hidden]) { display: block; }
+ 	--rail-w: 3.5rem;
+-	--rail-w-pinned: 14rem;
++	--rail-w-pinned: 12.8rem;
+ 	--top-h: 3.25rem;
+ 	--ctl-h: 2.25rem;              /* every control: inputs, selects, buttons, tabs, chips */
+ 	--label-w: 11.25rem;           /* form label column */
+@@ -474,7 +474,7 @@ html[data-rail="pinned"] .vt-brand-name:not([hidden]) { display: block; }
  	white-space: nowrap;
  }
- .vt-rail-link svg { flex: none; width: 20px; height: 20px; }
+ .vt-rail-link svg { flex: none; width: 1.25rem; height: 1.25rem; }
 -.vt-rail-label { overflow: hidden; text-overflow: ellipsis; display: none; flex: 1 1 auto; }
 +.vt-rail-label { overflow: hidden; text-overflow: ellipsis; display: none; flex: 1 1 auto; font-size: var(--fs-md); }
- .vt-rail-caret { display: none; width: 14px; height: 14px; color: var(--text-3); transition: transform .15s; }
+ .vt-rail-caret { display: none; width: .875rem; height: .875rem; color: var(--text-3); transition: transform .15s; }
  
  .vt-rail-link:hover, .vt-rail-item.is-open > .vt-rail-link { background: var(--s3); color: var(--text); }
-@@ -493,7 +493,7 @@ html[data-rail="pinned"] .vt-frame { margin-left: var(--rail-w-pinned); }
- 	padding: 5px 10px;
+@@ -526,7 +526,7 @@ html[data-rail="pinned"] .vt-frame { margin-left: var(--rail-w-pinned); }
+ 	padding: .3125rem .625rem;
  	border-left: 1px solid var(--line-2);
  	color: var(--text-2);
 -	font-size: var(--fs-sm);
@@ -88,36 +88,37 @@
  	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
  	text-decoration: none !important;
  }
-@@ -635,7 +635,8 @@ a.vt-crumb:hover { color: var(--text); }
- .vt-appear-note[hidden] { display: none; }
+@@ -716,7 +716,8 @@ a.vt-crumb:hover { color: var(--text); }
+ .vt-text-probe { position: absolute; visibility: hidden; font-size: medium; }
  /* the daily check's line of help, under its options */
- .vt-appear-set > .vt-appear-note { margin-top: 6px; }
+ .vt-appear-set > .vt-appear-note { margin-top: .375rem; }
 -.vt-appear-ver { margin: 0; color: var(--text-3); font-size: var(--fs-micro); }
 +.vt-appear-ver { margin: 0; color: var(--text-3); font-size: var(--fs-micro); display:none; }
 +fieldset[aria-describedby="vt-update-help"] {display:none; }
  .vt-appear-num { font-family: var(--mono); }
- .vt-appear-check { margin: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+ .vt-appear-check { margin: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: .125rem; }
  .vt-appear-check[aria-disabled="true"] { color: var(--text-3); cursor: default; text-decoration: none; }
-@@ -883,6 +883,12 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
+@@ -983,7 +984,13 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
  	border-radius: var(--r-lg);
  	box-shadow: var(--v-shadow);
  	min-width: 0;
 +	background-clip: padding-box;
-+}
-+.cbi-section > legend:first-child{
-+    margin-left: 10px !important;
-+    padding: 10px !important;
-+    border: none !important;
  }
++.cbi-section > legend:first-child{
++    margin-left: .625rem !important;
++    padding: .625rem !important;
++    border: none !important;
++ }
  /* Card padding supplies the space after the final paragraph. */
  .cbi-section > p:last-child { margin-bottom: 0; }
-@@ -2621,7 +2627,22 @@ html:not([data-darkmode="true"]) .vt-login-page {
+ /* card header row */
+@@ -2767,7 +2774,22 @@ html:not([data-darkmode="true"]) .vt-login-page {
  }
  /* the backdrop (login.js: packets or starfield), between the grid and the card */
  .vt-login-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
--.vt-login { position: relative; width: min(380px, 100%); }
+-.vt-login { position: relative; width: min(23.75rem, 100%); }
 +.vt-login {
-+	position: relative; width: min(380px, 100%);
++	position: relative; width: min(23.75rem, 100%);
 +	z-index: 1;
 +}
 +.vt-login-page::before {
@@ -125,7 +126,7 @@
 +	position: absolute;
 +	inset: 0;
 +	background-image: url('/luci-static/vantage/pattern.svg');
-+	background-size: 440px auto;
++	background-size: 27.5rem auto;
 +	background-position: center;
 +	opacity: 0.4;
 +}
@@ -135,12 +136,12 @@
  .vt-login-card {
  	padding: var(--sp-6);
  	background: var(--s1);
-@@ -2691,7 +2715,7 @@ body[data-page="admin-statistics-graphs"] p.controls > .nowrap > .cbi-button { m
- .cbi-section-table .ifacebox-body img { width: 18px; height: 18px; }
+@@ -2844,7 +2866,7 @@ body[data-page="admin-statistics-graphs"] p.controls > .nowrap > .cbi-button { m
+ .cbi-section-table .ifacebox-body img { width: 1.125rem; height: 1.125rem; }
  [id$="-ifc-description"], .cbi-value-field > div[id$="-ifc-description"] {
  	display: flex; flex-wrap: wrap; align-items: flex-start;
--	gap: 10px 28px;
-+	gap: 10px 40px;
+-	gap: .625rem 1.75rem;
++	gap: .625rem 2.5rem;
  	max-width: 72rem;
  }
  [id$="-ifc-description"] > br { display: none; }
@@ -172,8 +173,8 @@
  {% if (authed): %}
  	<nav class="vt-rail" id="vt-rail" aria-label="{{ entityencode(_('Main navigation', 'vantage-theme'), true) }}">
  		<a class="vt-brand" href="{{ dispatcher.build_url('admin') }}" aria-label="{{ entityencode(_('Home', 'vantage-theme'), true) }}">
--			<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7" class="vt-brand-tile"/><path d="M9 10.5 16 22" class="vt-brand-l"/><path d="M16 22 23 10.5" class="vt-brand-r"/><circle cx="23" cy="10.5" r="1.9" class="vt-brand-dot"/></svg>
-+			<svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+-			<svg class="vt-svg" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7" class="vt-brand-tile"/><path d="M9 10.5 16 22" class="vt-brand-l"/><path d="M16 22 23 10.5" class="vt-brand-r"/><circle cx="23" cy="10.5" r="1.9" class="vt-brand-dot"/></svg>
++			<svg class="vt-svg" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
 +			<rect x="1" y="1" width="30" height="30" rx="7" class="vt-brand-tile"></rect>
 +			<path d="M10 10.5 10 21.5" class="vt-brand-l"></path>
 +			<path d="M10 16 21.5 10.5" class="vt-brand-r"></path>
@@ -191,8 +192,8 @@
  <main class="vt-login">
  	<div class="vt-login-card">
  		<div class="vt-login-head">
--			<svg class="vt-login-mark" viewBox="0 0 32 32" width="44" height="44" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7" class="vt-brand-tile"/><path d="M9 10.5 16 22" class="vt-brand-l"/><path d="M16 22 23 10.5" class="vt-brand-r"/><circle cx="23" cy="10.5" r="1.9" class="vt-brand-dot"/></svg>
-+			<svg class="vt-login-mark" viewBox="0 0 32 32" width="44" height="44" aria-hidden="true">
+-			<svg class="vt-login-mark vt-svg" viewBox="0 0 32 32" width="44" height="44" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7" class="vt-brand-tile"/><path d="M9 10.5 16 22" class="vt-brand-l"/><path d="M16 22 23 10.5" class="vt-brand-r"/><circle cx="23" cy="10.5" r="1.9" class="vt-brand-dot"/></svg>
++			<svg class="vt-login-mark vt-svg" viewBox="0 0 32 32" width="44" height="44" aria-hidden="true">
 +			<rect x="1" y="1" width="30" height="30" rx="7" class="vt-brand-tile"></rect>
 +			<path d="M10 10.5 10 21.5" class="vt-brand-l"></path>
 +			<path d="M10 16 21.5 10.5" class="vt-brand-r"></path>
