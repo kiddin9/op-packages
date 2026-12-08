@@ -119,7 +119,12 @@ return view.extend({
 			var args = arguments;
 			return Promise.resolve().then(function() {
 				self.assertLayoutWritable();
-				return mapSave.apply(m, args);
+				return mapSave.apply(m, args).then(function(result) {
+					self._layoutValues = layoutOptions.map(function(option) {
+						return JSON.stringify(option.formvalue(sid));
+					});
+					return result;
+				});
 			});
 		};
 		var viewSave = this.handleSave;
@@ -160,8 +165,7 @@ return view.extend({
 
 	hasLayoutEdits: function() {
 		var self = this;
-		return this._editorDirty || this._configMap._configDirty ||
-			!this._layoutValues || this._layoutOptions.some(function(option, index) {
+		return !this._layoutValues || this._layoutOptions.some(function(option, index) {
 				return JSON.stringify(option.formvalue(self._sectionId)) !== self._layoutValues[index];
 			});
 	},
@@ -217,10 +221,7 @@ return view.extend({
 			// Files may have changed even if the success response is incomplete.
 			self._layoutNeedsRefresh = true;
 			if (resp.layout !== (mode === 'merge' ? 'merged' : 'split') || typeof resp.changed !== 'boolean' ||
-				typeof resp.backup_dir !== 'string' || (resp.changed && !resp.backup_dir) ||
-				!Array.isArray(resp.files) || !resp.files.length ||
-				!resp.files.every(function(path) { return typeof path === 'string' && path.charAt(0) === '/'; }) ||
-				resp.requires_reload !== true)
+				typeof resp.backup_dir !== 'string' || (resp.changed && !resp.backup_dir))
 				throw new Error(_('Invalid configuration layout response.'));
 			var finishing = false;
 			var reloadError = E('p', { 'class': 'alert-message warning', 'role': 'alert', 'style': 'display:none' });

@@ -162,8 +162,10 @@
 /* nav list */
 .cb-nav {
 	flex: 1;
+	min-height: 0;
 	overflow-y: auto;
 	overflow-x: hidden;
+	overscroll-behavior: contain;
 	margin: 0 -10px;
 	padding: 2px 10px 12px;
 	scrollbar-width: none;
@@ -439,7 +441,7 @@
 	align-items: center;
 	justify-content: center;
 	gap: 5px;
-	height: 30px;
+	height: 32px;
 	padding: 0 10px;
 	border-radius: 9px;
 	color: var(--cb-red);

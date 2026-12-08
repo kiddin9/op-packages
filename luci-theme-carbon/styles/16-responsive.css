@@ -2,12 +2,11 @@
    16. Responsive
    ========================================================================== */
 
-/* wide screens: pages that profit from width (the dashboard grid, tables)
-   grow in steps; plain forms keep a readable 1240px */
-@media (min-width: 1800px) { :root { --cb-content-wide: 1480px; } }
-@media (min-width: 2300px) { :root { --cb-content-wide: 1720px; } }
-body.cb-has-dash,
-body:has(#maincontent .table) { --cb-content-max: var(--cb-content-wide); }
+/* wide screens: all pages share one stepped width ceiling so switching tabs
+   or pages never shifts layout; full-width mode removes the ceiling */
+@media (min-width: 1800px) { :root { --cb-content-max: 1480px; } }
+@media (min-width: 2300px) { :root { --cb-content-max: 1720px; } }
+:root[data-content-width="full"] { --cb-content-max: none; }
 
 /* a wide devices card lays its list out in two columns */
 .cb-clients { container-type: inline-size; }

@@ -32,6 +32,7 @@ if (params.has('native')) window.Carbon = null;
 const L = { hasViewPermission: () => !params.has('readonly'), env: { cgi_base: '/cgi-bin' }, url: (...parts) => '/' + parts.join('/') };
 const data = {
 	current: '1.1.3-r1', latest: '1.1.4-r1', can_upgrade: true, manager: 'opkg', notes: '', mirror: '',
+	content_width: params.get('width') === 'full' ? 'full' : 'standard',
 	dashboard_custom: true, simple_menu_custom: true,
 	logo: '../../htdocs/luci-static/carbon/logo.svg'
 };
@@ -39,6 +40,10 @@ const requests = [];
 const stubs = {
 	view: { extend: (o) => o }, rpc: { declare: ({ method }) => async (...args) => {
 		requests.push({ method, args });
+		if (method === 'set_content_width') {
+			data.content_width = args[0] === 'full' ? 'full' : 'standard';
+			return { content_width: data.content_width };
+		}
 		return data;
 	}, getSessionID: () => 'test' },
 	poll: { add() {} }, ui: { menu: { flushCache() {} } }, request: {}

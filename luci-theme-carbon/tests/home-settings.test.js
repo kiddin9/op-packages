@@ -38,24 +38,45 @@ test('aliases to overview do not count as custom homepages and loops fail closed
 	assert.equal(home.inspect(tree).hasOverview, false);
 });
 
-function settings({ tree = menu({ dashboard: custom }), enabled = false, writable = true, failure } = {}) {
+function settings({ tree = menu({ dashboard: custom }), enabled = false, contentWidth = 'standard', writable = true, failure, carbon = false } = {}) {
 	const nodes = [], writes = [];
+	const rootAttrs = {};
+	const documentElement = {
+		getAttribute: (k) => (k in rootAttrs ? rootAttrs[k] : null),
+		setAttribute: (k, v) => { rootAttrs[k] = String(v); },
+		removeAttribute: (k) => { delete rootAttrs[k]; }
+	};
 	const E = (tag, attrs = {}, children) => {
-		const node = { tag, attrs, children, textContent: '', disabled: false, checked: false };
+		const node = { tag, attrs, children, textContent: '', disabled: false, checked: false, value: '' };
 		nodes.push(node); return node;
 	};
+	let pickerState = null;
+	const win = carbon ? {
+		Carbon: {
+			contentWidth: {
+				get: () => (rootAttrs['data-content-width'] === 'full' ? 'full' : 'standard'),
+				set: (v) => { if (v === 'full') documentElement.setAttribute('data-content-width', 'full'); else documentElement.removeAttribute('data-content-width'); }
+			},
+			listbox: (opts) => {
+				const el = E('button', { class: 'cb-lb' });
+				pickerState = { value: opts.value, opts, el };
+				return { el, set: (v) => { pickerState.value = v; } };
+			}
+		}
+	} : {};
 	const source = fs.readFileSync('htdocs/luci-static/resources/view/system/carbon-update.js', 'utf8');
 	const subject = new Function('view', 'rpc', 'poll', 'ui', 'markdown', 'home', 'document', 'E', 'L', 'window', '_', source)(
 		{ extend: value => value }, { declare: spec => async (...args) => {
-			if (spec.method === 'status') return { default_home: enabled };
+			if (spec.method === 'status') return { default_home: enabled, content_width: contentWidth };
 			writes.push([spec.method, ...args]);
 			if (failure instanceof Error) throw failure;
 			if (failure) return { error: failure };
+			if (spec.method === 'set_content_width') return { content_width: args[0] === 'full' ? 'full' : 'standard' };
 			return { default_home: args[0] === '1' };
 		} }, { add() {} }, { menu: { load: async () => tree } }, { render: s => s }, home,
-		{ querySelectorAll: () => [] }, E, { hasViewPermission: () => writable }, {}, s => s
+		{ querySelectorAll: () => [], documentElement }, E, { hasViewPermission: () => writable }, win, s => s
 	);
-	return { subject, nodes, writes };
+	return { subject, nodes, writes, rootAttrs, getPicker: () => pickerState };
 }
 
 test('settings omits the device traffic source control', async () => {
@@ -90,4 +111,40 @@ test('settings saves both states, reflects read-only access and restores the che
 	}
 	const ro = settings({ writable: false }); ro.subject.render(await ro.subject.load());
 	assert.equal(ro.nodes.find(n => n.attrs.id === 'carbon-default-home').disabled, true);
+});
+
+test('content width setting saves both modes, applies live DOM state, handles fallback and rolls back on failure', async () => {
+	/* Native <select> fallback (non-Carbon theme) */
+	const f = settings(); f.subject.render(await f.subject.load());
+	const select = f.nodes.find(n => n.id === 'carbon-content-width');
+	assert.ok(select);
+	assert.equal(select.tag, 'select');
+	assert.equal(select.value, 'standard');
+	select.value = 'full'; await select.attrs.change();
+	assert.deepEqual(f.writes[0], ['set_content_width', 'full']);
+	assert.equal(select.value, 'full');
+	assert.equal(f.rootAttrs['data-content-width'], 'full');
+	select.value = 'standard'; await select.attrs.change();
+	assert.deepEqual(f.writes[1], ['set_content_width', 'standard']);
+	assert.equal(select.value, 'standard');
+	assert.equal(f.rootAttrs['data-content-width'], undefined);
+
+	/* Carbon listbox mode + rollback on RPC error / denied */
+	const c = settings({ carbon: true, contentWidth: 'full' }); c.subject.render(await c.subject.load());
+	assert.equal(c.getPicker().value, 'full');
+	await c.getPicker().opts.onChange('standard');
+	assert.deepEqual(c.writes[0], ['set_content_width', 'standard']);
+	assert.equal(c.getPicker().value, 'standard');
+
+	for (const failure of ['state', new Error('Access denied')]) {
+		const failed = settings({ carbon: true, failure }); failed.subject.render(await failed.subject.load());
+		const picker = failed.getPicker();
+		await picker.opts.onChange('full');
+		assert.equal(picker.value, 'standard');
+		assert.equal(picker.el.disabled, false);
+		assert.equal(failed.rootAttrs['data-content-width'], undefined);
+	}
+
+	const ro = settings({ writable: false }); ro.subject.render(await ro.subject.load());
+	assert.equal(ro.nodes.find(n => n.id === 'carbon-content-width').disabled, true);
 });

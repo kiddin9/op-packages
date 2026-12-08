@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-open-box
 PKG_VERSION:=0.1.482
-PKG_RELEASE:=101
+PKG_RELEASE:=102
 
 PKG_MAINTAINER:=liandu2024
 PKG_LICENSE:=Proprietary GPL-3.0-or-later MIT
@@ -215,17 +215,6 @@ define Package/luci-app-open-box/prerm
 		fi
 	fi
 }
-exit 0
-endef
-
-# 6. 安装后钩子：在线安装时立即执行初始化脚本（固件预编译时留待首次开机自动执行）
-define Package/luci-app-open-box/postinst
-#!/bin/sh
-if [ -z "$${IPKG_INSTROOT}" ]; then
-	if [ -x /etc/uci-defaults/99-luci-app-open-box ]; then
-		/etc/uci-defaults/99-luci-app-open-box && rm -f /etc/uci-defaults/99-luci-app-open-box
-	fi
-fi
 exit 0
 endef
 

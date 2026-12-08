@@ -173,6 +173,7 @@
 .cb-lb:hover,
 .cb-lb[aria-expanded="true"] { background-image: linear-gradient(var(--cb-nav-hover), var(--cb-nav-hover)); }
 .cb-lb:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--cb-focus); }
+.cb-lb:disabled { opacity: .5; cursor: default; pointer-events: none; }
 .cb-lb-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cb-lb-chev { display: inline-flex; flex: none; color: var(--cb-text-2); transition: transform .2s var(--cb-ease); }
 .cb-lb-chev svg { width: 14px; height: 14px; }

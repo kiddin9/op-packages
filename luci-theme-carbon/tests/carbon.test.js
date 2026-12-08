@@ -89,6 +89,76 @@ test('byte formatting', () => {
 	assert.deepEqual(Array.from(C.fmt.bytes(null)), ['—', '']);
 });
 
+test('sensorName formats common Qualcomm, MediaTek, x86 and SoC sensors cleanly', () => {
+	const en = load();
+	assert.equal(en.fmt.sensorName('ath11k_hwmon'), 'Wi-Fi');
+	assert.equal(en.fmt.sensorName('ath10k_hwmon'), 'Wi-Fi');
+	assert.equal(en.fmt.sensorName('gephy-thermal'), 'GbE PHY');
+	assert.equal(en.fmt.sensorName('cpu-thermal'), 'CPU');
+	assert.equal(en.fmt.sensorName('cpu0-thermal'), 'CPU 0');
+	assert.equal(en.fmt.sensorName('ubi32-thermal'), 'NPU');
+	assert.equal(en.fmt.sensorName('nss-top-thermal'), 'NPU');
+	assert.equal(en.fmt.sensorName('top-glue-thermal'), 'Top Glue');
+	assert.equal(en.fmt.sensorName('mt7986_phy1'), 'Wi-Fi 1');
+	assert.equal(en.fmt.sensorName('mt7915_phy0'), 'Wi-Fi 0');
+	assert.equal(en.fmt.sensorName('iwlwifi_1'), 'Wi-Fi');
+	assert.equal(en.fmt.sensorName('coretemp'), 'CPU');
+	assert.equal(en.fmt.sensorName('k10temp'), 'CPU');
+	assert.equal(en.fmt.sensorName('x86_pkg_temp'), 'CPU');
+	assert.equal(en.fmt.sensorName('acpitz'), 'ACPI');
+	assert.equal(en.fmt.sensorName('nvme'), 'NVMe');
+	assert.equal(en.fmt.sensorName('soc-thermal'), 'SoC');
+	assert.equal(en.fmt.sensorName('ddr-thermal'), 'DDR');
+	assert.equal(en.fmt.sensorName('gpu-thermal'), 'GPU');
+	assert.equal(en.fmt.sensorName('pmic-thermal'), 'PMIC');
+	assert.equal(en.fmt.sensorName('nct6775'), 'nct6775');
+	assert.equal(en.fmt.sensorName(''), '');
+
+	const zh = load({ lang: 'zh-cn', catalogue: { 'GbE PHY': '千兆 PHY', CPU: 'CPU', 'Wi-Fi': 'Wi-Fi' } });
+	assert.equal(zh.fmt.sensorName('gephy'), '千兆 PHY');
+	const de = load({ lang: 'de', catalogue: { 'Wi-Fi': 'WLAN' } });
+	assert.equal(de.fmt.sensorName('ath11k_hwmon'), 'WLAN');
+});
+
+test('sensors formats tooltips with raw names and disambiguates duplicate friendly labels', () => {
+	const zh = load({
+		lang: 'zh-cn',
+		catalogue: { Temperature: '温度', 'GbE PHY': '千兆 PHY', CPU: 'CPU', 'Wi-Fi': 'Wi-Fi' }
+	});
+	const qcom = zh.fmt.sensors([
+		{ name: 'ath11k_hwmon', value: 84000 },
+		{ name: 'gephy-thermal', value: 76000 },
+		{ name: 'cpu-thermal', value: 73000 },
+		{ name: 'ubi32-thermal', value: 70000 },
+		{ name: 'top-glue-thermal', value: 70000 }
+	]);
+	assert.deepEqual(qcom.map((x) => [x.label, x.tip]), [
+		['Wi-Fi', 'Wi-Fi (ath11k_hwmon): 84.0 °C'],
+		['千兆 PHY', '千兆 PHY (gephy-thermal): 76.0 °C'],
+		['CPU', 'CPU: 73.0 °C'],
+		['NPU', 'NPU (ubi32-thermal): 70.0 °C'],
+		['Top Glue', 'Top Glue: 70.0 °C']
+	]);
+
+	const en = load();
+	const dup = en.fmt.sensors([
+		{ name: 'ath11k_hwmon', value: 84000 },
+		{ name: 'ath10k_hwmon', value: 75000 }
+	]);
+	assert.deepEqual(dup.map((x) => [x.label, x.tip]), [
+		['Wi-Fi (ath11k)', 'Wi-Fi (ath11k_hwmon): 84.0 °C'],
+		['Wi-Fi (ath10k)', 'Wi-Fi (ath10k_hwmon): 75.0 °C']
+	]);
+
+	const unnamed = zh.fmt.sensors([{ name: '', value: 45000 }]);
+	assert.deepEqual(unnamed.map((x) => [x.label, x.tip]), [['', '温度: 45.0 °C']]);
+
+	const ru = load({ lang: 'ru', catalogue: { CPU: 'ЦП' } });
+	assert.deepEqual(ru.fmt.sensors([{ name: 'cpu-thermal', value: 60000 }]).map((x) => [x.label, x.tip]), [
+		['ЦП', 'ЦП (cpu-thermal): 60.0 °C']
+	]);
+});
+
 test('device speeds use per-MAC counter deltas with correct directions and actual elapsed time', () => {
 	const tracker = new (load().DeviceRates)();
 	const sample = (data) => ({ interval: 30, columns: ['tx_bytes', 'mac', 'rx_bytes'], data });
@@ -967,6 +1037,7 @@ function createDashboardEnv({ withTopology = true, reducedMotion = false } = {})
 	const navAssigned = [];
 	const scrolled = [];
 	const storage = new Map();
+	const session = new Map();
 	let hidden = false;
 
 	const addMap = (map, k, fn) => {
@@ -1177,6 +1248,11 @@ function createDashboardEnv({ withTopology = true, reducedMotion = false } = {})
 			getItem: (k) => (storage.has(k) ? storage.get(k) : null),
 			setItem: (k, v) => { storage.set(k, String(v)); },
 			removeItem: (k) => { storage.delete(k); }
+		},
+		sessionStorage: {
+			getItem: (k) => (session.has(k) ? session.get(k) : null),
+			setItem: (k, v) => { session.set(k, String(v)); },
+			removeItem: (k) => { session.delete(k); }
 		},
 		matchMedia: (q) => ({
 			matches: /prefers-reduced-motion:\s*reduce/.test(q) ? reducedMotion : false,
@@ -2214,4 +2290,77 @@ test('Dashboard wired filter stays aligned with topology count across DSA, swcon
 	assert.equal(zeroWired.topoBadge, '1');
 	assert.equal(zeroWired.wiredCount, '0 devices ›');
 	assert.equal(zeroWired.filteredCount, '0 / 2');
+});
+
+test('renderNav scrolls only #topmenu without scrollIntoView and preserves scrollTop per mode', () => {
+	const env = createDashboardEnv({ withTopology: false });
+	const { C, document, window } = env;
+	const nav = document.createElement('nav');
+	nav.clientHeight = 200;
+	nav.clientTop = 0;
+	nav.scrollHeight = 600;
+	nav.getBoundingClientRect = () => ({ left: 0, top: 100, right: 260, bottom: 300, width: 260, height: 200 });
+	document.getElementById = (id) => id === 'topmenu' ? nav : null;
+
+	const node = (path, title, children = []) => ({
+		name: path.split('/').pop(), path, title, url: '/' + path, children
+	});
+	const categories = [
+		node('admin/status', 'Status', [node('admin/status/overview', 'Overview')]),
+		node('admin/services', 'Services', [
+			node('admin/services/a', 'Service A'),
+			node('admin/services/b', 'Service B'),
+			node('admin/services/c', 'Service C')
+		])
+	];
+
+	/* Assign deterministic vertical positions relative to nav.scrollTop whenever items are created. */
+	const origCreate = document.createElement;
+	const itemTops = {
+		'/admin/status/overview': 20,
+		'/admin/services/a': 240,
+		'/admin/services/b': 340,
+		'/admin/services/c': 440
+	};
+	document.createElement = (tag) => {
+		const el = origCreate(tag);
+		if (tag === 'a') {
+			el.getBoundingClientRect = () => {
+				const href = el.getAttribute('href');
+				const y = itemTops[href];
+				if (y == null) return { left: 0, top: 0, right: 200, bottom: 34, width: 200, height: 34 };
+				const top = 100 + y - nav.scrollTop;
+				return { left: 0, top, right: 240, bottom: top + 34, width: 240, height: 34 };
+			};
+		}
+		return el;
+	};
+
+	C.mode.set('pro');
+	/* 1. Active item below the fold scrolls only nav.scrollTop (never scrollIntoView). */
+	C.renderNav({ root: 'admin', activePath: ['admin', 'services', 'b'], categories, url: (p) => '/' + p });
+	assert.equal(env.scrolled.length, 0, 'renderNav must not call Element.scrollIntoView');
+	assert.equal(nav.scrollTop, 174, 'scrolls nav just enough to align bottom of active item (340 + 34 - 200)');
+
+	/* 2. User scrolls to 260 and navigates to another visible item: scrollTop is restored with zero jump. */
+	nav.scrollTop = 260;
+	nav.dispatchEvent({ type: 'scroll', target: nav });
+	assert.equal(window.sessionStorage.getItem('carbon.navScroll.pro'), '260');
+
+	C.renderNav({ root: 'admin', activePath: ['admin', 'services', 'b'], categories, url: (p) => '/' + p });
+	assert.equal(env.scrolled.length, 0);
+	assert.equal(nav.scrollTop, 260, 'keeps saved scrollTop when active item is already in view');
+
+	/* 3. Navigating to an item above the restored scrollTop scrolls nav up to reveal it. */
+	C.renderNav({ root: 'admin', activePath: ['admin', 'status', 'overview'], categories, url: (p) => '/' + p });
+	assert.equal(env.scrolled.length, 0);
+	assert.equal(nav.scrollTop, 20, 'aligns top of active item when above restored scrollTop');
+
+	/* 4. Switching to Simple mode uses its own scroll slot without clobbering Pro scrollTop. */
+	nav.scrollTop = 260;
+	nav.dispatchEvent({ type: 'scroll', target: nav });
+	C.mode.set('simple');
+	C.renderNav({ root: 'admin', activePath: ['admin', 'status', 'overview'], categories, url: (p) => '/' + p });
+	assert.equal(nav.scrollTop, 0);
+	assert.equal(window.sessionStorage.getItem('carbon.navScroll.pro'), '260');
 });

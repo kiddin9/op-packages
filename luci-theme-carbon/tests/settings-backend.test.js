@@ -1060,3 +1060,25 @@ test('homepage preference writes require the existing Carbon settings write ACL'
 	assert.ok(acl.write.ubus['luci.carbon_update'].includes('set_default_home'));
 	assert.ok(!acl.read.ubus['luci.carbon_update'].includes('set_default_home'));
 });
+
+test('content width preference defaults to standard, persists both modes, rejects invalid input and rolls back a failed save', () => {
+	const b = dashboardBackend('set_content_width');
+	assert.equal(b.readUci('carbon.layout.content_width'), null);
+	assert.deepEqual(b.call({ width: 'full' }), { content_width: 'full' });
+	assert.equal(b.readUci('carbon.layout.content_width'), 'full');
+	assert.deepEqual(b.call({ width: 'standard' }), { content_width: 'standard' });
+	assert.equal(b.readUci('carbon.layout.content_width'), 'standard');
+	for (const width of ['', 'wide', 'none', '1480px', 'full; reboot']) {
+		assert.deepEqual(b.call({ width }), { error: 'invalid_width' });
+		assert.equal(b.readUci('carbon.layout.content_width'), 'standard');
+	}
+	assert.deepEqual(b.call({ width: 'full' }, { UCI_FAIL_COMMIT: '1' }), { error: 'state' });
+	assert.equal(b.readUci('carbon.layout.content_width'), 'standard');
+	assert.deepEqual(b.reverts(), ['carbon.layout']);
+});
+
+test('content width preference writes require the existing Carbon settings write ACL', () => {
+	const acl = JSON.parse(fs.readFileSync('root/usr/share/rpcd/acl.d/luci-theme-carbon-update.json', 'utf8'))['luci-theme-carbon-update'];
+	assert.ok(acl.write.ubus['luci.carbon_update'].includes('set_content_width'));
+	assert.ok(!acl.read.ubus['luci.carbon_update'].includes('set_content_width'));
+});

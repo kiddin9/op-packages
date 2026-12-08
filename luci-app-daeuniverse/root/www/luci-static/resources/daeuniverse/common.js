@@ -140,9 +140,7 @@ function loadHonkLayout() {
 	honkLayoutRequest = callGetHonkLayout().then(function(resp) {
 		if (!resp || resp.supported !== true) {
 			honkLayout = { supported: false, message: (resp && resp.message) || _('Configuration layout conversion is unavailable.') };
-		} else if ([ 'merged', 'split', 'mixed' ].indexOf(resp.layout) === -1 ||
-			!Array.isArray(resp.files) || !resp.files.length ||
-			!resp.files.every(function(path) { return typeof path === 'string' && path.charAt(0) === '/'; })) {
+		} else if ([ 'merged', 'split', 'mixed' ].indexOf(resp.layout) === -1) {
 			honkLayout = { supported: false, message: _('Invalid configuration layout response.') };
 		} else {
 			honkLayout = resp;
