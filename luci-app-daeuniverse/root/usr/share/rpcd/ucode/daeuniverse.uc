@@ -19,6 +19,7 @@ import {
 	download_status,
 	switch_dashboard_api
 } from 'daeuniverse_management';
+import { get_honk_layout, convert_honk_layout } from 'daeuniverse_layout';
 
 return {
 	"luci.daeuniverse": {
@@ -59,6 +60,17 @@ return {
 
 		get_log: {
 			call: get_log
+		},
+
+		get_honk_layout: {
+			call: get_honk_layout
+		},
+
+		convert_honk_layout: {
+			args: { mode: "string" },
+			call: function(req) {
+				return convert_honk_layout(req.args ? req.args.mode : null);
+			}
 		},
 
 		save_config: {

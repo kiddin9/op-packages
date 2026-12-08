@@ -560,3 +560,75 @@ msgstr "下载任务未能启动，请检查系统日志。"
 
 msgid "Indentation left unchanged: multiline or incomplete string."
 msgstr "检测到跨行或未闭合字符串，已保留原有缩进。"
+
+msgid "Configuration layout conversion is unavailable."
+msgstr "当前配置布局不支持转换。"
+
+msgid "Invalid configuration layout response."
+msgstr "配置布局响应无效。"
+
+msgid "Failed to read configuration layout:"
+msgstr "读取配置布局失败："
+
+msgid "This configuration is merged. Edit it in Global Settings, or split the configuration to use this page."
+msgstr "配置已合并，请在全局设置中编辑；拆分后可使用本页。"
+
+msgid "Save or revert all unsaved changes, then refresh this page before converting the configuration layout."
+msgstr "请先保存或撤销修改，刷新本页后再转换布局。"
+
+msgid "Merged configuration"
+msgstr "合并"
+
+msgid "Split configuration"
+msgstr "拆分"
+
+msgid "Mixed configuration"
+msgstr "混合"
+
+msgid "Merge Configuration"
+msgstr "合并配置"
+
+msgid "Split Configuration"
+msgstr "拆分配置"
+
+msgid "Configuration Layout"
+msgstr "配置布局"
+
+msgid "Current layout:"
+msgstr "当前布局："
+
+msgid "Merge effective configuration into the main file, or split DNS, nodes and routing into separate files. API configuration always stays separate."
+msgstr "合并到主文件，或按 DNS、节点和路由拆分。API 配置保持独立。"
+
+msgid "Save or revert the core selection, then refresh this page before converting the configuration layout."
+msgstr "核心选择尚未保存，请先保存或撤销，再刷新本页。"
+
+msgid "Failed to convert configuration layout."
+msgstr "转换配置布局失败。"
+
+msgid "Configuration layout converted."
+msgstr "配置布局已转换。"
+
+msgid "Configuration layout is already in the requested mode."
+msgstr "当前已是所选布局。"
+
+msgid "Backup directory:"
+msgstr "备份目录："
+
+msgid "No files changed."
+msgstr "未修改文件。"
+
+msgid "Reload and Refresh"
+msgstr "重载并刷新"
+
+msgid "Refresh Page"
+msgstr "刷新页面"
+
+msgid "Failed to convert configuration layout:"
+msgstr "转换配置布局失败："
+
+msgid "Configuration layout changed. Refresh this page before editing or saving."
+msgstr "配置布局已改变，请刷新本页后再编辑。"
+
+msgid "Configuration layout conversion is in progress. Wait before editing or saving."
+msgstr "正在转换配置布局，请稍候。"

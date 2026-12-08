@@ -9,6 +9,7 @@
 					"prepare_core_switch",
 					"validate_config",
 					"get_log",
+					"get_honk_layout",
 					"get_dashboard_info",
 					"download_status"
 				]
@@ -35,7 +36,8 @@
 					"clear_log",
 					"download_dashboard",
 					"switch_dashboard_api",
-					"save_config"
+					"save_config",
+					"convert_honk_layout"
 				]
 			},
 			"uci": [
