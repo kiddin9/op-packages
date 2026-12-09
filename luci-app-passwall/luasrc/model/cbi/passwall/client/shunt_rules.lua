@@ -114,13 +114,33 @@ network:value("tcp,udp", "TCP UDP")
 network:value("tcp", "TCP")
 network:value("udp", "UDP")
 
+local mac_t = {}
+api.sys.net.mac_hints(function(e, t)
+	mac_t[#mac_t + 1] = {
+		ip = t,
+		mac = e
+	}
+end)
+table.sort(mac_t, function(a, b)
+	if #a.ip < #b.ip then
+		return true
+	elseif #a.ip == #b.ip then
+		return a.ip < b.ip
+	end
+	return false
+end)
+
 source = s:option(DynamicList, "source", translate("Source"))
 source.description = "<ul><li>" .. translate("Example:")
-.. "</li><li>" .. translate("IP") .. ": 192.168.1.100"
+.. "</li><li>" .. translate("MAC") .. ": 00:00:00:FF:FF:FF (" .. translate("Only support Sing-Box.") .. " 1.14+)"
+.. "</li><li>" .. translate("IP") .. ": 192.168.1.100 / fd00::100"
 .. "</li><li>" .. translate("IP CIDR") .. ": 192.168.1.0/24"
 .. "</li><li>" .. translate("GeoIP") .. ": geoip:private"
 .. "</li></ul>"
 source.cast = "string"
+for _, key in ipairs(mac_t) do
+	source:value(key.mac, "%s (%s)" % { key.mac, key.ip })
+end
 source.cfgvalue = function(self, section)
 	local value
 	if self.tag_error[section] then
@@ -138,12 +158,13 @@ end
 source.validate = function(self, value, t)
 	local err = {}
 	for _, v in ipairs(value) do
+		v = api.trim(v or "")
 		local flag = false
-		if datatypes.ip4addr(v) then
+		if datatypes.ip4addr(v) or datatypes.ipmask4(v) or datatypes.ip6addr(v) or datatypes.ipmask6(v) or datatypes.macaddr(v) then
 			flag = true
 		end
 
-		if flag == false and v:find("geoip:") and v:find("geoip:") == 1 then
+		if flag == false and v:find("geoip:") == 1 then
 			flag = true
 		end
 

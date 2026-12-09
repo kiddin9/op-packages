@@ -2717,3 +2717,21 @@ msgstr "保存并切换为简洁分流模式"
 
 msgid "Switch to Simple Shunt Mode"
 msgstr "立即切换为简洁分流模式"
+
+msgid "TLS SNI Spoof"
+msgstr "TLS SNI 伪造欺骗"
+
+msgid "Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."
+msgstr "在真实 TLS 握手前注入携带白名单 SNI 域名的伪造 ClientHello（如 www.bing.com）以绕过中间盒 SNI 审查；底层默认采用最优 wrong-sequence 模式，并对 REALITY、QUIC、纯 IP 或链式代理节点自动跳过，留空则禁用。"
+
+msgid "Disable Chrome QUIC Parrot"
+msgstr "禁用 Chrome QUIC 握手伪装"
+
+msgid "Sing-Box 1.14+ mimics Chrome QUIC handshake by default, which fails against servers using Ed25519 TLS certificates. Enable this option if handshake fails on Ed25519 servers."
+msgstr "Sing-Box 1.14+ 默认模仿 Chrome 的 QUIC 握手，但 Chrome 不支持 Ed25519 证书会导致自建 Ed25519 服务端握手失败；若遇到此问题请勾选禁用。"
+
+msgid "Source Devices / Addresses"
+msgstr "源设备 / 源地址"
+
+msgid "Optional LAN source MAC addresses (Sing-Box 1.14+) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."
+msgstr "可选指定局域网设备源 MAC 地址（需 Sing-Box 1.14+）或源 IP/CIDR，在单实例内按设备精细分流而无需多开 ACL 进程；留空则匹配所有设备。"

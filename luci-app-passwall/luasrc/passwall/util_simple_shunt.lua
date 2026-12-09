@@ -682,6 +682,16 @@ function summarize_rule(r)
 		parts[#parts + 1] = "IP:" .. ips
 	end
 
+	local srcs = 0
+	for _, s_item in ipairs(to_array(r.sources)) do
+		for tok in s_item:gmatch("%S+") do
+			if tok:sub(1, 1) ~= "#" then srcs = srcs + 1 end
+		end
+	end
+	if srcs > 0 then
+		parts[#parts + 1] = api.i18n.translate("Source") .. ":" .. srcs
+	end
+
 	if r.protocol and r.protocol ~= "" then
 		local proto_str = type(r.protocol) == "table" and table.concat(r.protocol, ",") or tostring(r.protocol):gsub("%s+", ",")
 		parts[#parts + 1] = proto_str:upper()
@@ -714,6 +724,7 @@ function foreach_shunt_compat(node_t, callback)
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if r.enabled == "0" then return end
 		if normalize_group(r.group) ~= node_group then return end
+		if #to_array(r.sources) > 0 then return end
 		local target_node = r.node
 		if not target_node or target_node == "" then return end
 		if target_node == "_default" then
@@ -845,6 +856,40 @@ local function collect_ips(raw_ips)
 	}
 end
 
+-- Parse LAN source devices / addresses (MAC, IPv4/IPv6 CIDR, geoip:private)
+local function collect_sources(raw_sources, allow_mac)
+	local macs, cidrs, xray_sources = {}, {}, {}
+	local is_private = false
+	local had_mac = false
+	for _, entry in ipairs(to_array(raw_sources)) do
+		for token in entry:gmatch("%S+") do
+			token = api.trim(token)
+			if token ~= "" and token:sub(1, 1) ~= "#" then
+				if token == "geoip:private" or token == "geoip/private" then
+					is_private = true
+					xray_sources[#xray_sources + 1] = "geoip:private"
+				elseif datatypes.macaddr(token) then
+					had_mac = true
+					if allow_mac then
+						macs[#macs + 1] = token:lower()
+					end
+				else
+					cidrs[#cidrs + 1] = token
+					xray_sources[#xray_sources + 1] = token
+				end
+			end
+		end
+	end
+	return {
+		macs = macs,
+		cidrs = cidrs,
+		is_private = is_private,
+		xray = xray_sources,
+		had_mac = had_mac,
+		has_any = (#macs > 0) or (#cidrs > 0) or is_private,
+	}
+end
+
 -- Build Sing-Box configuration structures for Simple Shunt
 function build_singbox_simple(ctx)
 	local node = ctx.node
@@ -909,9 +954,11 @@ function build_singbox_simple(ctx)
 			return member_tag_cache[cache_key]
 		end
 
+		local spoof = api.trim(singbox_settings.tls_spoof or "")
 		local proxy_table = {
 			fragment = singbox_settings.fragment == "1",
 			record_fragment = singbox_settings.record_fragment == "1",
+			tls_spoof = (version_ge_1_14_0 and spoof ~= "") and spoof or nil,
 		}
 		if preproxy_id and preproxy_id ~= "" and preproxy_id ~= nid and get_node_by_id(preproxy_id) then
 			proxy_table.chain_proxy = "2"
@@ -1059,11 +1106,25 @@ function build_singbox_simple(ctx)
 			local tag = "spl_" .. (spec.category or "rs") .. "_" .. safe_name .. "_" .. rs_counter
 			remote_rs_tags[key] = tag
 			has_remote_rs = true
+			local seed_path = nil
+			if version_ge_1_14_0 and not ctx.no_run and spec.format == "binary" and spec.category and spec.name then
+				local fname = spec.category .. "-" .. spec.name .. ".srs"
+				for _, cand in ipairs({
+					(GEO_VAR and GEO_VAR.TO_SRS_PATH or (api.CACHE_PATH .. "/singbox_srss/")) .. fname,
+					"/usr/share/sing-box/" .. fname,
+				}) do
+					if (api.fs.stat(cand, "size") or 0) > 0 then
+						seed_path = cand
+						break
+					end
+				end
+			end
 			local rs_entry = {
 				type = "remote",
 				tag = tag,
 				format = spec.format,
 				url = spec.url,
+				initial_path = seed_path,
 				update_interval = update_interval,
 			}
 			remote_rs_list[#remote_rs_list + 1] = rs_entry
@@ -1078,39 +1139,36 @@ function build_singbox_simple(ctx)
 	local deferred_geoip_rules = {}
 	local covered_dns_geosite = {}
 
-	local function build_phase_route_rule(conds, has_filter, protocols, network, port_list, port_ranges, out_tag)
+	local function build_phase_route_rule(conds, src_cond, has_filter, protocols, network, port_list, port_ranges, out_tag)
+		local and_parts = {}
+		if src_cond then
+			and_parts[#and_parts + 1] = api.clone(src_cond)
+		end
+		if has_filter then
+			and_parts[#and_parts + 1] = {
+				protocol = protocols,
+				network = network,
+				port = port_list,
+				port_range = port_ranges,
+			}
+		end
+		if #conds == 1 then
+			and_parts[#and_parts + 1] = api.clone(conds[1])
+		elseif #conds > 1 then
+			and_parts[#and_parts + 1] = {
+				type = "logical",
+				mode = "or",
+				rules = conds,
+			}
+		end
 		local route_rule
-		if #conds == 0 then
-			route_rule = {
-				protocol = protocols,
-				network = network,
-				port = port_list,
-				port_range = port_ranges,
-			}
-		elseif #conds == 1 and not has_filter then
-			route_rule = api.clone(conds[1])
-		elseif not has_filter then
-			route_rule = {
-				type = "logical",
-				mode = "or",
-				rules = conds,
-			}
+		if #and_parts == 1 then
+			route_rule = and_parts[1]
 		else
-			local filter_cond = {
-				protocol = protocols,
-				network = network,
-				port = port_list,
-				port_range = port_ranges,
-			}
-			local target_cond = (#conds == 1) and conds[1] or {
-				type = "logical",
-				mode = "or",
-				rules = conds,
-			}
 			route_rule = {
 				type = "logical",
 				mode = "and",
-				rules = { filter_cond, target_cond },
+				rules = and_parts,
 			}
 		end
 		if out_tag == "block" then
@@ -1128,6 +1186,36 @@ function build_singbox_simple(ctx)
 		if not r.node or r.node == "" then return end
 
 		local row_label = r.remarks or r[".name"]
+		local parsed_srcs = collect_sources(r.sources, version_ge_1_14_0)
+		if parsed_srcs.had_mac and not version_ge_1_14_0 then
+			if not parsed_srcs.has_any then
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 当前 Sing-Box 版本低于 1.14.0，不支持按源 MAC 分流，已跳过规则【%s】", row_label))
+				end
+				return
+			elseif not ctx.no_run and ctx.run_in_global then
+				api.log(string.format("  - [简洁分流] 当前 Sing-Box 版本低于 1.14.0，规则【%s】中的源 MAC 已忽略", row_label))
+			end
+		end
+		local src_cond = nil
+		if parsed_srcs.has_any then
+			local src_parts = {}
+			if parsed_srcs.is_private then
+				src_parts[#src_parts + 1] = { source_ip_is_private = true }
+			end
+			if #parsed_srcs.cidrs > 0 then
+				src_parts[#src_parts + 1] = { source_ip_cidr = parsed_srcs.cidrs }
+			end
+			if #parsed_srcs.macs > 0 then
+				src_parts[#src_parts + 1] = { source_mac_address = parsed_srcs.macs }
+			end
+			src_cond = (#src_parts == 1) and src_parts[1] or {
+				type = "logical",
+				mode = "or",
+				rules = src_parts,
+			}
+		end
+
 		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false)
 		if not out_tag then return end
 		if out_tag == "default" then
@@ -1261,24 +1349,25 @@ function build_singbox_simple(ctx)
 		end
 
 		local has_filter = (protocols ~= nil) or (network ~= nil) or (port_list ~= nil) or (port_ranges ~= nil)
-		if #primary_conds == 0 and #deferred_conds == 0 and not has_filter then
+		local has_source = (src_cond ~= nil)
+		if #primary_conds == 0 and #deferred_conds == 0 and not has_filter and not has_source then
 			return
 		end
 
 		row_idx = row_idx + 1
 		if #primary_conds > 0 then
-			primary_phase_rules[#primary_phase_rules + 1] = build_phase_route_rule(primary_conds, has_filter, protocols, network, port_list, port_ranges, out_tag)
+			primary_phase_rules[#primary_phase_rules + 1] = build_phase_route_rule(primary_conds, src_cond, has_filter, protocols, network, port_list, port_ranges, out_tag)
 		end
 		if #deferred_conds > 0 then
-			deferred_geoip_rules[#deferred_geoip_rules + 1] = build_phase_route_rule(deferred_conds, has_filter, protocols, network, port_list, port_ranges, out_tag)
+			deferred_geoip_rules[#deferred_geoip_rules + 1] = build_phase_route_rule(deferred_conds, src_cond, has_filter, protocols, network, port_list, port_ranges, out_tag)
 		end
-		if #primary_conds == 0 and #deferred_conds == 0 and has_filter then
-			primary_phase_rules[#primary_phase_rules + 1] = build_phase_route_rule({}, true, protocols, network, port_list, port_ranges, out_tag)
+		if #primary_conds == 0 and #deferred_conds == 0 and (has_filter or has_source) then
+			primary_phase_rules[#primary_phase_rules + 1] = build_phase_route_rule({}, src_cond, has_filter, protocols, network, port_list, port_ranges, out_tag)
 		end
 
-		-- Register ordered DNS rules for pure domain/geosite conditions (skip protocol/port-only rules)
-		if not protocols and not port_list and not port_ranges then
-			local row_fakedns = (inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "block") or nil
+		-- Register ordered DNS rules for domain/geosite conditions (guard device-scoped rules against blocking/polluting LAN-wide DNS)
+		if not protocols and not port_list and not port_ranges and not (has_source and (out_tag == "direct" or out_tag == "block")) then
+			local row_fakedns = (not has_source and inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "block") or nil
 			local shunt_tag_base = "spl_dns_" .. row_idx
 
 			local function push_dns_cond(field, arr, suffix_id)
@@ -1298,8 +1387,10 @@ function build_singbox_simple(ctx)
 			push_dns_cond("domain_suffix", doms.suffix, "sfx")
 			push_dns_cond("domain_keyword", doms.keyword, "kw")
 			push_dns_cond("domain_regex", doms.regex, "re")
-			for _, gname in ipairs(row_geosite_names) do
-				covered_dns_geosite[gname] = true
+			if not has_source then
+				for _, gname in ipairs(row_geosite_names) do
+					covered_dns_geosite[gname] = true
+				end
 			end
 		end
 	end)
@@ -1525,6 +1616,18 @@ function build_xray_simple(ctx)
 		if not r.node or r.node == "" then return end
 
 		local row_label = r.remarks or r[".name"]
+		local parsed_srcs = collect_sources(r.sources, false)
+		if parsed_srcs.had_mac then
+			if #parsed_srcs.xray == 0 then
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] Xray 核心暂不支持按源 MAC 分流，已跳过规则【%s】", row_label))
+				end
+				return
+			elseif not ctx.no_run and ctx.run_in_global then
+				api.log(string.format("  - [简洁分流] Xray 核心暂不支持源 MAC，规则【%s】仅匹配其余源 IP", row_label))
+			end
+		end
+		local has_source = (#parsed_srcs.xray > 0)
 		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false)
 		if not out_tag then return end
 		if out_tag == "default" then
@@ -1575,7 +1678,7 @@ function build_xray_simple(ctx)
 		local port_val = (r.port and api.trim(r.port) ~= "") and api.trim(r.port):gsub(":", "-") or nil
 		local net_val = (r.network and r.network ~= "") and r.network or "tcp,udp"
 
-		if #domains == 0 and #ips == 0 and not protocols and not port_val then
+		if #domains == 0 and #ips == 0 and not protocols and not port_val and not has_source then
 			return
 		end
 
@@ -1584,6 +1687,7 @@ function build_xray_simple(ctx)
 			ruleTag = row_label,
 			outboundTag = out_tag,
 			network = net_val,
+			source = has_source and parsed_srcs.xray or nil,
 			port = port_val,
 			protocol = protocols,
 		}
@@ -1610,19 +1714,21 @@ function build_xray_simple(ctx)
 			d_rule.domains = domains
 			xray_primary_rules[#xray_primary_rules + 1] = d_rule
 
-			if not protocols and not port_val then
+			if not protocols and not port_val and not (has_source and (out_tag == "direct" or out_tag == "blackhole")) then
 				table.insert(dns_domain_rules, {
 					shunt_rule_name = "spl-" .. row_idx,
 					outboundTag = out_tag,
 					domain = api.clone(domains),
-					fakedns = (inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "blackhole") or nil,
+					fakedns = (not has_source and inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "blackhole") or nil,
 				})
-				for _, dom_entry in ipairs(domains) do
-					local gname = dom_entry:match("^geosite:(.+)$")
-					if gname then
-						covered_dns_geosite[gname:lower()] = true
+				if not has_source then
+					for _, dom_entry in ipairs(domains) do
+						local gname = dom_entry:match("^geosite:(.+)$")
+						if gname then
+							covered_dns_geosite[gname:lower()] = true
+						end
 					end
-				end
+			end
 			end
 		end
 

@@ -1697,6 +1697,27 @@ function gen_config(var)
 							end
 						end
 					end
+					local source = nil
+					if e.source then
+						source = {}
+						local had_mac = false
+						string.gsub(e.source, '[^' .. " " .. ']+', function(w)
+							w = api.trim(w)
+							if w == "" then return end
+							if api.datatypes.macaddr(w) then
+								had_mac = true
+							else
+								table.insert(source, w)
+							end
+						end)
+						if #source == 0 then
+							source = nil
+							if had_mac then
+								return
+							end
+						end
+					end
+					local has_source = (source ~= nil)
 					local domains = nil
 					if e.domain_list then
 						local domain_table = {
@@ -1714,11 +1735,11 @@ function gen_config(var)
 							table.insert(domains, w)
 							table.insert(domain_table.domain, w)
 						end)
-						if inner_fakedns == "1" and node[e[".name"] .. "_fakedns"] == "1" and #domains > 0 then
+						if not has_source and inner_fakedns == "1" and node[e[".name"] .. "_fakedns"] == "1" and #domains > 0 then
 							domain_table.fakedns = true
 						end
 						if #domains == 0 then domains = nil end
-						if outbound_tag and domains then
+						if outbound_tag and domains and not (has_source and (outbound_tag == "direct" or outbound_tag == "blackhole")) then
 							table.insert(dns_domain_rules, api.clone(domain_table))
 						end
 					end
@@ -1733,13 +1754,6 @@ function gen_config(var)
 							table.insert(ip, w)
 						end)
 						if #ip == 0 then ip = nil end
-					end
-					local source = nil
-					if e.source then
-						source = {}
-						string.gsub(e.source, '[^' .. " " .. ']+', function(w)
-							table.insert(source, w)
-						end)
 					end
 					local rule = {
 						ruleTag = e.remarks,
@@ -1763,7 +1777,7 @@ function gen_config(var)
 						_rule.ip = ip
 						table.insert(rules, _rule)
 					end
-					if not domains and not ip and protocols then
+					if not domains and not ip and (protocols or source) then
 						table.insert(rules, rule)
 					end
 				end

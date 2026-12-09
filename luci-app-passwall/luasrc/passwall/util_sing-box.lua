@@ -151,6 +151,45 @@ local function get_log_level(s)
 	return s
 end
 
+local function find_local_srs_seed(prefix, rule_name)
+	if not prefix or not rule_name or rule_name == "" then return nil end
+	init_geo_paths()
+	local fname = prefix .. "-" .. rule_name .. ".srs"
+	for _, candidate in ipairs({
+		GEO_VAR.TO_SRS_PATH .. fname,
+		"/usr/share/sing-box/" .. fname,
+	}) do
+		if (fs.stat(candidate, "size") or 0) > 0 then
+			return candidate
+		end
+	end
+	return nil
+end
+
+local function get_adaptive_mem_profile()
+	local meminfo = fs.readfile("/proc/meminfo")
+	local mem_kb = meminfo and tonumber(meminfo:match("MemTotal:%s*(%d+)")) or nil
+	if not mem_kb or mem_kb <= 0 then
+		return nil, nil
+	end
+	if mem_kb <= 262144 then
+		return 2048, "64 MB"
+	elseif mem_kb <= 524288 then
+		return 4096, "112 MB"
+	end
+	return nil, nil
+end
+
+local function build_proxy_tls_opts(singbox_settings)
+	singbox_settings = singbox_settings or {}
+	local spoof = api.trim(singbox_settings.tls_spoof or "")
+	return {
+		fragment = singbox_settings.fragment == "1" or nil,
+		record_fragment = singbox_settings.record_fragment == "1" or nil,
+		tls_spoof = (version_ge_1_14_0 and spoof ~= "") and spoof or nil,
+	}
+end
+
 local function add_ech_dns(dns, outbounds)
 	local domains, seen = {}, {}
 	for _, outbound in ipairs(outbounds) do
@@ -194,11 +233,12 @@ function gen_outbound(flag, node, tag, proxy_table)
 		end
 		local remarks = node.remarks
 
-		local proxy_tag, fragment, record_fragment
+		local proxy_tag, fragment, record_fragment, tls_spoof
 		if proxy_table ~= nil and type(proxy_table) == "table" then
 			proxy_tag = proxy_table.tag or nil
 			fragment = (proxy_table.fragment and node.protocol ~= "naive" and node.protocol ~= "masque" and not node.hysteria2_realms) and true or nil
 			record_fragment = (proxy_table.record_fragment and node.protocol ~= "naive" and node.protocol ~= "masque" and not node.hysteria2_realms) and true or nil
+			tls_spoof = proxy_table.tls_spoof or nil
 		end
 
 		if node.type ~= "sing-box" then
@@ -394,6 +434,16 @@ function gen_outbound(flag, node, tag, proxy_table)
 					short_id = node.reality_shortId
 				} or nil
 			}
+			if version_ge_1_14_0 and tls_spoof and tls_spoof ~= "" then
+				local is_tcp_tls = (node.protocol ~= "hysteria" and node.protocol ~= "hysteria2" and node.protocol ~= "tuic" and node.protocol ~= "naive" and node.protocol ~= "masque" and node.transport ~= "quic")
+				local is_direct_dial = (not proxy_tag and not node.detour and node.chain_proxy ~= "1")
+				local eff_sni = (node.tls_serverName and node.tls_serverName ~= "") and node.tls_serverName or node.address
+				if is_tcp_tls and is_direct_dial and node.reality ~= "1" and node.tls_disable_sni ~= "1"
+					and eff_sni and not api.is_ip(eff_sni) and api.datatypes.hostname(eff_sni)
+					and eff_sni:lower() ~= tls_spoof:lower() then
+					tls.spoof = tls_spoof
+				end
+			end
 			if version_ge_1_15_0 then
 				if node.tls_pinSHA256 and node.tls_pinSHA256 ~= "" then
 					tls.certificate_sha256 = { api.sha256_xray_sb(node.tls_pinSHA256) }
@@ -737,6 +787,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 				stream_receive_window = tonumber(node.hysteria2_stream_recv_win) and tonumber(node.hysteria2_stream_recv_win) .. " MB" or nil,
 				connection_receive_window = tonumber(node.hysteria2_conn_recv_win) and tonumber(node.hysteria2_conn_recv_win) .. " MB" or nil,
 				disable_path_mtu_discovery = version_ge_1_14_0 and (node.hysteria2_disable_mtu_discovery == "1") or nil,
+				disable_chrome_parrot = (version_ge_1_14_0 and node.hysteria2_disable_chrome_parrot == "1") and true or nil,
 				tls = tls,
 				realm = node.hysteria2_realms and (function()
 					result.server = nil
@@ -1436,12 +1487,14 @@ function gen_config(var)
 		end
 		local safe_name = rule_name:gsub("@", "_at_"):gsub("!", "_not_"):gsub("[^%w_%-]", "_")
 		local encoded_name = rule_name:lower():gsub("@", "%%40")
+		local seed_path = (version_ge_1_14_0 and not NO_RUN) and find_local_srs_seed(prefix, rule_name:lower()) or nil
 		COMMON.has_remote_rs = true
 		return {
 			type = "remote",
 			tag = "geo_rs_" .. prefix .. "_" .. safe_name,
 			format = "binary",
 			url = REMOTE_GEO_BASE .. "/" .. prefix .. "/" .. encoded_name .. ".srs",
+			initial_path = seed_path,
 			update_interval = "1d",
 			http_client = version_ge_1_14_0 and "remote_http_client" or nil,
 		}
@@ -1501,12 +1554,17 @@ function gen_config(var)
 			table.insert(inbounds, inbound)
 		end
 
+		local auto_udp_nat_max, auto_mem_limit
+		if version_ge_1_14_0 and not NO_RUN then
+			auto_udp_nat_max, auto_mem_limit = get_adaptive_mem_profile()
+		end
 		if redir_port then
 			local inbound_tproxy = {
 				type = "tproxy",
 				tag = "tproxy",
 				listen = "::",
 				listen_port = tonumber(redir_port),
+				udp_nat_max = auto_udp_nat_max,
 			}
 			if tcp_proxy_way ~= "tproxy" then
 				local inbound = {
@@ -1593,7 +1651,7 @@ function gen_config(var)
 					end
 				end
 				if not outboundTag then
-					outboundTag = gen_outbound_get_tag(flag, ut_node_id, ut_node_tag, { fragment = singbox_settings.fragment == "1" or nil, record_fragment = singbox_settings.record_fragment == "1" or nil })
+					outboundTag = gen_outbound_get_tag(flag, ut_node_id, ut_node_tag, build_proxy_tls_opts(singbox_settings))
 				end
 				-- URLTest 组内的成员标签必须唯一，复用已有出站时也需要去重。
 				if outboundTag and not valid_node_tags[outboundTag] then
@@ -1819,10 +1877,7 @@ function gen_config(var)
 				elseif _node_id == "_default" and rule_name ~= "default" then
 					return "default"
 				elseif _node_id then
-					local proxy_table = {
-						fragment = singbox_settings.fragment == "1",
-						record_fragment = singbox_settings.record_fragment == "1",
-					}
+					local proxy_table = build_proxy_tls_opts(singbox_settings)
 					local preproxy_node_id = node[rule_name .. "_proxy_tag"]
 					if preproxy_node_id == _node_id then preproxy_node_id = nil end
 					if preproxy_node_id then
@@ -1958,22 +2013,41 @@ function gen_config(var)
 						rule.network = network
 					end
 
+					local has_source = false
 					if e.source then
 						local source_ip_cidr = {}
+						local source_mac = {}
 						local is_private = false
+						local had_unsupported_mac = false
 						string.gsub(e.source, '[^' .. " " .. ']+', function(w)
+							w = api.trim(w)
+							if w == "" then return end
 							if w:find("geoip") == 1 then
 								local _geoip = w:sub(1 + #"geoip:")     --适配srs
 								if _geoip == "private" then
 									is_private = true
 								end
+							elseif api.datatypes.macaddr(w) then
+								if version_ge_1_14_0 then
+									table.insert(source_mac, w:lower())
+								else
+									had_unsupported_mac = true
+								end
 							else
 								table.insert(source_ip_cidr, w)
 							end
 						end)
+						if had_unsupported_mac and not is_private and #source_ip_cidr == 0 and #source_mac == 0 then
+							if run_in_global and not NO_RUN then
+								api.log(string.format("  - 当前 Sing-Box 版本低于 1.14.0，不支持按源 MAC 分流，已跳过规则【%s】", e.remarks))
+							end
+							return
+						end
 						rule.source_ip_is_private = is_private and true or nil
 						rule.source_ip_cidr = #source_ip_cidr > 0 and source_ip_cidr or nil
+						rule.source_mac_address = #source_mac > 0 and source_mac or nil
 						if is_private or #source_ip_cidr > 0 then rule.rule_set_ip_cidr_match_source = true end
+						has_source = is_private or (#source_ip_cidr > 0) or (#source_mac > 0)
 					end
 
 					--[[
@@ -2058,11 +2132,12 @@ function gen_config(var)
 						rule.domain_keyword = #domain_table.domain_keyword > 0 and domain_table.domain_keyword or nil
 						rule.domain_regex = #domain_table.domain_regex > 0 and domain_table.domain_regex or nil
 						rule.rule_set = #domain_table.rule_set > 0 and domain_table.rule_set or nil
-						if inner_fakedns == "1" and node[e[".name"] .. "_fakedns"] == "1" then
+						if not has_source and inner_fakedns == "1" and node[e[".name"] .. "_fakedns"] == "1" then
 							domain_table.fakedns = true
 						end
 
-						if outboundTag and (rule.domain or rule.domain_suffix or rule.domain_keyword or rule.domain_regex or rule.rule_set) then
+						if outboundTag and (rule.domain or rule.domain_suffix or rule.domain_keyword or rule.domain_regex or rule.rule_set)
+							and not (has_source and (outboundTag == "direct" or outboundTag == "block")) then
 							table.insert(dns_domain_rules, api.clone(domain_table))
 						end
 					end
@@ -2118,10 +2193,7 @@ function gen_config(var)
 				})
 			end
 		else
-			COMMON.default_outbound_tag = gen_outbound_get_tag(flag, node or node_id, nil, {
-				fragment = singbox_settings.fragment == "1" or nil,
-				record_fragment = singbox_settings.record_fragment == "1" or nil,
-			})
+			COMMON.default_outbound_tag = gen_outbound_get_tag(flag, node or node_id, nil, build_proxy_tls_opts(singbox_settings))
 		end
 
 		for index, value in ipairs(rules) do
@@ -2133,13 +2205,17 @@ function gen_config(var)
 		route.final = COMMON.default_outbound_tag
 	end
 
+	local use_optimistic_dns = (version_ge_1_14_0 and dns_listen_port ~= nil)
 	if dns_listen_port or direct_dns_listen_port then
+		local disable_dns_cache = (not use_optimistic_dns) and ((dns_cache and dns_cache == "0") and true or false) or false
 		dns = {
 			servers = {},
 			rules = {},
-			disable_cache = (dns_cache and dns_cache == "0") and true or false,
+			timeout = version_ge_1_14_0 and "5s" or nil,
+			disable_cache = disable_dns_cache,
 			disable_expire = false, --禁用 DNS 缓存过期。
-			independent_cache = false, --使每个 DNS 服务器的缓存独立，以满足特殊目的。如果启用，将轻微降低性能。
+			independent_cache = (not version_ge_1_14_0) and false or nil, --sing-box 1.14.0 已废弃，1.16.0 移除。
+			optimistic = (use_optimistic_dns and not disable_dns_cache) and true or nil,
 			reverse_mapping = true, --在响应 DNS 查询后存储 IP 地址的反向映射以为路由目的提供域名。
 		}
 
@@ -2528,7 +2604,7 @@ function gen_config(var)
 			end
 			local remote_dns_rule = {
 				server = "remote",
-				disable_cache = true,
+				disable_cache = (not use_optimistic_dns) and true or false,
 				rewrite_ttl = tonumber(remote_rewrite_ttl)
 			}
 			table.insert(dns.rules, remote_dns_rule)
@@ -2675,12 +2751,27 @@ function gen_config(var)
 		end
 	end
 
-	if COMMON.has_remote_rs then
+	if COMMON.has_remote_rs or (use_optimistic_dns and not NO_RUN) then
 		if not experimental then experimental = {} end
 		if not experimental.cache_file then
 			experimental.cache_file = {
 				enabled = true,
 				path = api.CACHE_PATH .. "/singbox_" .. (flag or "global") .. ".db"
+			}
+		end
+		if use_optimistic_dns and not NO_RUN and dns and not dns.disable_cache then
+			experimental.cache_file.store_dns = true
+			local cid_raw = tostring(node_id or "") .. "_" .. tostring(COMMON.default_outbound_tag or "direct")
+			experimental.cache_file.cache_id = cid_raw:gsub("[^%w_%-]", "_"):sub(1, 64)
+		end
+	end
+
+	if version_ge_1_14_0 and not NO_RUN and (redir_port or dns_listen_port) then
+		local _, auto_mem_limit = get_adaptive_mem_profile()
+		if auto_mem_limit then
+			if not experimental then experimental = {} end
+			experimental.debug = {
+				memory_limit = auto_mem_limit
 			}
 		end
 	end
@@ -2733,6 +2824,9 @@ function gen_config(var)
 				detour = "direct"
 			}
 		}
+		if version_ge_1_14_0 then
+			route.default_http_client = has_proxy_outbound and "remote_http_client" or "direct_http_client"
+		end
 	end
 
 	if inbounds or outbounds then

@@ -483,6 +483,13 @@ if singbox_tags:find("with_quic") then
 	o = s:option(Flag, "hysteria2_disable_mtu_discovery", translate("Disable MTU detection"))
 	o.default = "0"
 	o:depends({ protocol = "hysteria2"})
+
+	if version_ge_1_14_0 then
+		o = s:option(Flag, "hysteria2_disable_chrome_parrot", translate("Disable Chrome QUIC Parrot"),
+			translate("Sing-Box 1.14+ mimics Chrome QUIC handshake by default, which fails against servers using Ed25519 TLS certificates. Enable this option if handshake fails on Ed25519 servers."))
+		o.default = "0"
+		o:depends({ protocol = "hysteria2" })
+	end
 end
 
 -- [[ SSH config start ]] --

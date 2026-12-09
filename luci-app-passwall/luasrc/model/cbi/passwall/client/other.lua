@@ -242,6 +242,9 @@ if has_xray then
 end
 
 if has_singbox then
+	local singbox_version = (api.get_app_version("sing-box") or ""):match("[^v]+") or ""
+	local sb_ge_1_14 = api.compare_versions(singbox_version, ">=", "1.14.0")
+
 	s = m:section(NamedSection, "@global_singbox[0]", "global_singbox", "Sing-Box " .. translate("Settings"))
 
 	o = s:option(Flag, "record_fragment", "TLS Record " .. translate("Fragment"),
@@ -251,6 +254,13 @@ if has_singbox then
 	o = s:option(Flag, "fragment", "TLS TCP " .. translate("Fragment"),
 		translate("Split handshake into multiple TCP segments. Enhances obfuscation. May increase delay. Use only if needed."))
 	o.default = 0
+
+	if sb_ge_1_14 then
+		o = s:option(Value, "tls_spoof", translate("TLS SNI Spoof"),
+			translate("Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."))
+		o.datatype = "hostname"
+		o.placeholder = "www.bing.com"
+	end
 end
 
 return api.return_map(m)

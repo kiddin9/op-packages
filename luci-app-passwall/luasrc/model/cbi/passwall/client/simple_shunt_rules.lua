@@ -294,7 +294,46 @@ end
 o = s:option(Flag, "fakedns", "FakeDNS",
 	translate("Enable FakeDNS for domains matched by this rule (requires FakeDNS Main switch on the Shunt node)."))
 
--- 6. Optional Protocol / Network / Port Filters
+-- 6. Optional LAN Source Devices / Addresses (Single-instance per-device routing)
+local mac_t = {}
+api.sys.net.mac_hints(function(e, t)
+	mac_t[#mac_t + 1] = {
+		ip = t,
+		mac = e
+	}
+end)
+table.sort(mac_t, function(a, b)
+	if #a.ip < #b.ip then
+		return true
+	elseif #a.ip == #b.ip then
+		return a.ip < b.ip
+	end
+	return false
+end)
+
+local src_opt = s:option(DynamicList, "sources", translate("Source Devices / Addresses"),
+	translate("Optional LAN source MAC addresses (Sing-Box 1.14+) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."))
+for _, key in ipairs(mac_t) do
+	src_opt:value(key.mac, "%s (%s)" % { key.mac, key.ip })
+end
+src_opt.validate = function(self, value)
+	local arr = type(value) == "table" and value or { value }
+	for _, v in ipairs(arr) do
+		v = api.trim(v or "")
+		if v ~= "" then
+			local ok = datatypes.macaddr(v)
+				or datatypes.ip4addr(v) or datatypes.ipmask4(v)
+				or datatypes.ip6addr(v) or datatypes.ipmask6(v)
+				or v == "geoip:private" or v == "geoip/private"
+			if not ok then
+				return nil, v .. " " .. translate("Not true format, please re-enter!")
+			end
+		end
+	end
+	return value
+end
+
+-- 7. Optional Protocol / Network / Port Filters
 local proto = s:option(MultiValue, "protocol", translate("Protocol"))
 proto:value("http")
 proto:value("tls")
