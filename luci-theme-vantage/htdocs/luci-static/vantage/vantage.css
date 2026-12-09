@@ -88,12 +88,12 @@
 	/* light: cool paper grey, olive accent text */
 	--bg: #f2f6fb;
 	--bg-rail: #eaf0f8;
-	--s1: #f8f9fa;
-	--s2: #ffffff;
-	--s3: #eef0f3;
-	--s4: #e1e4e8;
-	--line: #d6dade;
-	--line-2: #c1c7ce;
+	--s1: #ffffff;
+    --s2: #f6f9fd;
+    --s3: #e9eff7;
+    --s4: #dce5f1;
+    --line: #dce4ee;
+    --line-2: #c1cddb;
 	--text: #14171a;
 	--text-2: #4a515a;
 	--text-3: #5f666f;
@@ -1002,6 +1002,7 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
 	padding: .75rem var(--card-px);
 	border-bottom: 1px solid var(--line);
 	font-size: var(--fs-md); font-weight: 600; letter-spacing: -.005em;
+	background-color: #f6f8fa;
 }
 .cbi-section > .cbi-title > h3 { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; margin: 0; font-size: var(--fs-md); font-weight: 600; }
 /* headings further down a card: sub-section title with a hairline above */
