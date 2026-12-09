@@ -65,9 +65,12 @@ set_nft_redirect() {
 
     local WAN_NFT_SET=""
     for IF in $WAN_IFS; do
-        WAN_NFT_SET="${WAN_NFT_SET} \"$IF\","
+        if [ -z "$WAN_NFT_SET" ]; then
+            WAN_NFT_SET="\"$IF\""
+        else
+            WAN_NFT_SET="${WAN_NFT_SET}, \"$IF\""
+        fi
     done
-    WAN_NFT_SET=$(echo "$WAN_NFT_SET" | sed 's/,$//')
 
     local wan_skip_rule=""
     if [ -n "$WAN_NFT_SET" ]; then
@@ -88,7 +91,7 @@ clear_nft_redirect() {
         > "$NFT_RULES_FILE"
         changed=1
     fi
-    if nft list chain inet fw4 adg_prerouting >/dev/null 2>&1 || nft list chain inet fw4 adg_output >/dev/null 2>&1; then
+    if nft list chain inet fw4 adg_prerouting >/dev/null 2>&1; then
         changed=1
     fi
     if [ "$changed" -eq 1 ]; then
@@ -278,6 +281,9 @@ _do_redirect() {
         "$redirect" "$state_port" "$enabled" > "$STATE_FILE"
 
     if [ "$enabled" = "0" ] || [ "$adguardhome_PORT" = "0" ]; then
+        if [ "$enabled" = "0" ]; then
+            clear_nft_redirect
+        fi
         printf '%s' "0" > /var/run/AdGredir
         return 1
     fi

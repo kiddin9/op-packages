@@ -1,19 +1,19 @@
-From 7fc418b09cf22c84c4a6c43647d1ea0a9c5d6cfd Mon Sep 17 00:00:00 2001
+From efc82f83dd41558d1eddf60aaf2645bacc42d928 Mon Sep 17 00:00:00 2001
 From: Jackie Han <jackie.han@gmail.com>
-Date: Wed, 9 Dec 2026 17:57:03 +0800
+Date: Wed, 9 Dec 2026 21:47:34 +0800
 Subject: [PATCH] Add control script for AdGuardHome management
 
 ---
- root/usr/share/AdGuardHome/control.sh | 296 +++++++++++++++++++++++++
- 1 file changed, 296 insertions(+)
+ root/usr/share/AdGuardHome/control.sh | 302 ++++++++++++++++++++++++++
+ 1 file changed, 302 insertions(+)
  create mode 100644 root/usr/share/AdGuardHome/control.sh
 
 diff --git a/root/usr/share/AdGuardHome/control.sh b/root/usr/share/AdGuardHome/control.sh
 new file mode 100644
-index 0000000..2865635
+index 0000000..534d98a
 --- /dev/null
 +++ b/root/usr/share/AdGuardHome/control.sh
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,302 @@
 +#!/bin/sh
 +# /usr/share/AdGuardHome/control.sh
 +. /usr/share/AdGuardHome/helper.sh
@@ -81,9 +81,12 @@ index 0000000..2865635
 +
 +    local WAN_NFT_SET=""
 +    for IF in $WAN_IFS; do
-+        WAN_NFT_SET="${WAN_NFT_SET} \"$IF\","
++        if [ -z "$WAN_NFT_SET" ]; then
++            WAN_NFT_SET="\"$IF\""
++        else
++            WAN_NFT_SET="${WAN_NFT_SET}, \"$IF\""
++        fi
 +    done
-+    WAN_NFT_SET=$(echo "$WAN_NFT_SET" | sed 's/,$//')
 +
 +    local wan_skip_rule=""
 +    if [ -n "$WAN_NFT_SET" ]; then
@@ -104,7 +107,7 @@ index 0000000..2865635
 +        > "$NFT_RULES_FILE"
 +        changed=1
 +    fi
-+    if nft list chain inet fw4 adg_prerouting >/dev/null 2>&1 || nft list chain inet fw4 adg_output >/dev/null 2>&1; then
++    if nft list chain inet fw4 adg_prerouting >/dev/null 2>&1; then
 +        changed=1
 +    fi
 +    if [ "$changed" -eq 1 ]; then
@@ -294,6 +297,9 @@ index 0000000..2865635
 +        "$redirect" "$state_port" "$enabled" > "$STATE_FILE"
 +
 +    if [ "$enabled" = "0" ] || [ "$adguardhome_PORT" = "0" ]; then
++        if [ "$enabled" = "0" ]; then
++            clear_nft_redirect
++        fi
 +        printf '%s' "0" > /var/run/AdGredir
 +        return 1
 +    fi
