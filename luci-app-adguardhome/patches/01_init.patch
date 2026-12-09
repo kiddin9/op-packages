@@ -1,15 +1,15 @@
-From 2cfa7fa8e6b2c20824bdb81a3d7449c9757ae793 Mon Sep 17 00:00:00 2001
-From: Jackie264 <125248570+Jackie264@users.noreply.github.com>
-Date: Sat, 6 Jun 2026 23:21:32 +0800
-Subject: [PATCH] Enhance AdGuardHome init script with new features
+From b6317e21591ac48e4bba3f17210f9b7882020f15 Mon Sep 17 00:00:00 2001
+From: Jackie Han <jackie.han@gmail.com>
+Date: Wed, 9 Dec 2026 22:04:09 +0800
+Subject: [PATCH] Enhance AdGuard Home init script functionality
 
-Add extra commands and improve cron handling in AdGuardHome init script.
+Added extra commands and improved configuration handling for AdGuard Home service.
 ---
- root/etc/init.d/adguardhome | 164 +++++++++++++++++++++++++++++++++++-
- 1 file changed, 162 insertions(+), 2 deletions(-)
+ root/etc/init.d/adguardhome | 175 +++++++++++++++++++++++++++++++++++-
+ 1 file changed, 173 insertions(+), 2 deletions(-)
 
 diff --git a/root/etc/init.d/adguardhome b/root/etc/init.d/adguardhome
-index 4712913..1383834 100755
+index 4712913..ae99bca 100755
 --- a/root/etc/init.d/adguardhome
 +++ b/root/etc/init.d/adguardhome
 @@ -3,6 +3,7 @@
@@ -189,7 +189,7 @@ index 4712913..1383834 100755
  	procd_set_param stdout 1
  	procd_set_param stderr 1
  	procd_set_param user "$user"
-@@ -91,10 +203,58 @@ start_service() {
+@@ -91,10 +203,69 @@ start_service() {
  
  	procd_add_jail_mount '/etc/hosts'
  	procd_add_jail_mount '/etc/ssl/certs'
@@ -212,7 +212,13 @@ index 4712913..1383834 100755
 +		fi
 +	fi
 +
-+	(sleep 10 && [ -z "$(pgrep -f "$(basename "$PROG")")" ] && logger -t adguardhome "no process in 10s cancel redirect" && $CONTROL_SCRIPT 0 ) &
++	(
++	sleep 10
++		if ! pgrep -x "$(basename "$PROG")" >/dev/null 2>&1; then
++			logger -t adguardhome "no process in 10s cancel redirect"
++			"$CONTROL_SCRIPT" 0
++		fi
++	) &
 +}
 +
 +stop_service() {
@@ -244,7 +250,12 @@ index 4712913..1383834 100755
 +}
 +
 +force_reload() {
-+	_isrunning && procd_send_signal adguardhome || start
++	if _isrunning; then
++		procd_send_signal adguardhome
++		"$CONTROL_SCRIPT" 1
++	else
++		start
++	fi
  }
  
  service_triggers() {

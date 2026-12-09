@@ -153,7 +153,7 @@ function mergeById(entries, normalized, cap) {
 		ingestOrder.set(row, index - fill.length);
 	});
 	const retained = new Set(primary.concat(fill));
-	const ordered = fill.concat(primary);
+	const retainedRows = fill.concat(primary);
 	const anchors = new Set(
 		(entries || [])
 			.filter(function (row) {
@@ -163,11 +163,15 @@ function mergeById(entries, normalized, cap) {
 				return byId.get(eventKey(row));
 			})
 	);
+	return orderRowsForDisplay(retainedRows, anchors, entries);
+}
+
+function orderRowsForDisplay(rows, anchors, previousEntries) {
 	/* Keep old positions as anchors, plus the first row of each new file
 	 * incarnation. Sort each incarnation once, then attach its other rows to
 	 * neighboring anchors. This affects painting only, never eviction. */
 	const fileGroups = new Map();
-	ordered.forEach(function (row) {
+	rows.forEach(function (row) {
 		const position = filePosition(row);
 		if (!position) return;
 		if (!fileGroups.has(position.generation)) fileGroups.set(position.generation, []);
@@ -198,7 +202,7 @@ function mergeById(entries, normalized, cap) {
 		if (pending.length) after.set(lastAnchor, pending);
 	});
 	const arranged = [];
-	ordered.forEach(function (row) {
+	rows.forEach(function (row) {
 		if (filePosition(row) && !anchors.has(row)) return;
 		if (before.has(row)) arranged.push.apply(arranged, before.get(row));
 		arranged.push(row);
@@ -208,13 +212,13 @@ function mergeById(entries, normalized, cap) {
 	/* Keep a source group's first-observed tie order while any of its rows
 	 * survive. Otherwise dropping its first row can reorder every same-time
 	 * row of that group on the next poll. */
-	(entries || []).forEach(function (row) {
+	(previousEntries || []).forEach(function (row) {
 		const position = filePosition(row);
 		const key = position ? 'file:' + position.generation : 'logd';
 		const rank = groupOrder.get(row);
 		if (rank != null) groups.set(key, rank);
 	});
-	(entries || []).forEach(function (row) {
+	(previousEntries || []).forEach(function (row) {
 		const position = filePosition(row);
 		const key = position ? 'file:' + position.generation : 'logd';
 		if (!groups.has(key)) groups.set(key, nextGroupOrder++);

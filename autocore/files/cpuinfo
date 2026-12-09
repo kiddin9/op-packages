@@ -7,21 +7,11 @@ CPUFREQ_PATH="/sys/devices/system/cpu/cpufreq"
 THERMAL_PATH="/sys/class/thermal"
 
 cpu_arch="$(awk -F ': ' '/model name/ {print $2}' "$CPUINFO_PATH" | head -n1)"
-[ -n "${cpu_arch}" ] || cpu_arch="ARMv8 Processor"
+[ -n "${cpu_arch}" ] || cpu_arch="?"
 
 case "$DISTRIB_TARGET" in
 "x86"/*)
-	procs="$(grep -c "processor" "$CPUINFO_PATH")"
-	sibs="$(awk -F ': *' '/^siblings/ {print $2; exit}' "$CPUINFO_PATH")"
-	case "$sibs" in ''|*[!0-9]*) sibs="" ;; esac
-	if [ -n "$sibs" ] && [ "$procs" -lt "$sibs" ]; then
-		# Partial CPU view (e.g. LXC container): host core ids leak
-		# through /proc/cpuinfo and can repeat - count the assigned
-		# CPUs as cores/threads
-		cpu_cores="${procs}C ${procs}T"
-	else
-		cpu_cores="$(grep "core id" "$CPUINFO_PATH" | sort -u | wc -l)C ${procs}T"
-	fi ;;
+	cpu_cores="$(grep "core id" "$CPUINFO_PATH" | sort -u | wc -l)C $(grep -c "processor" "$CPUINFO_PATH")T" ;;
 *)
 	cpu_cores="$(grep -c "processor" "$CPUINFO_PATH")" ;;
 esac
@@ -53,7 +43,6 @@ case "$DISTRIB_TARGET" in
 	elif grep -q "AuthenticAMD" "/proc/cpuinfo"; then
 		cpu_temp="$(sensors "k10temp-*" 2>"/dev/null" | awk '/Tctl|Tdie/ {print $2}' | head -n1 | tr -d "+")"
 	fi
-	[ -n "${cpu_temp}" ] || cpu_temp="$(sensors 2>/dev/null | grep 'Core 0' | cut -c12-)"
 	;;
 *)
 	[ ! -e "$THERMAL_PATH/thermal_zone0/temp" ] || \

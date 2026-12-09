@@ -222,7 +222,13 @@ start_service() {
 		fi
 	fi
 
-	(sleep 10 && [ -z "$(pgrep -f "$(basename "$PROG")")" ] && logger -t adguardhome "no process in 10s cancel redirect" && $CONTROL_SCRIPT 0 ) &
+	(
+	sleep 10
+		if ! pgrep -x "$(basename "$PROG")" >/dev/null 2>&1; then
+			logger -t adguardhome "no process in 10s cancel redirect"
+			"$CONTROL_SCRIPT" 0
+		fi
+	) &
 }
 
 stop_service() {
@@ -254,7 +260,12 @@ isrunning() {
 }
 
 force_reload() {
-	_isrunning && procd_send_signal adguardhome || start
+	if _isrunning; then
+		procd_send_signal adguardhome
+		"$CONTROL_SCRIPT" 1
+	else
+		start
+	fi
 }
 
 service_triggers() {
