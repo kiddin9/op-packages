@@ -121,7 +121,7 @@
  .vt-appear-num { font-family: var(--mono); }
  .vt-appear-check { margin: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: .125rem; }
  .vt-appear-check[aria-disabled="true"] { color: var(--text-3); cursor: default; text-decoration: none; }
-@@ -983,7 +984,13 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
+@@ -983,7 +984,14 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
  	border-radius: var(--r-lg);
  	box-shadow: var(--v-shadow);
  	min-width: 0;
@@ -131,6 +131,7 @@
 +    margin-left: .625rem !important;
 +    padding: .625rem !important;
 +    border: none !important;
++    background: none !important;
 + }
  /* Card padding supplies the space after the final paragraph. */
  .cbi-section > p:last-child { margin-bottom: 0; }
