@@ -70,6 +70,17 @@
  	--top-h: 3.25rem;
  	--ctl-h: 2.25rem;              /* every control: inputs, selects, buttons, tabs, chips */
  	--label-w: 11.25rem;           /* form label column */
+@@ -86,8 +86,8 @@
+ 	--main-max: clamp(calc(var(--content-max) + 2 * var(--sp-6)), 100% - 25rem, calc(var(--content-wide) + 2 * var(--sp-6)));
+ 
+ 	/* light: cool paper grey, olive accent text */
+-	--bg: #e9ecef;
+-	--bg-rail: #f4f5f7;
++	--bg: #f2f6fb;
++	--bg-rail: #eaf0f8;
+ 	--s1: #f8f9fa;
+ 	--s2: #ffffff;
+ 	--s3: #eef0f3;
 @@ -474,7 +474,7 @@ html[data-rail="pinned"] .vt-brand-name:not([hidden]) { display: block; }
  	white-space: nowrap;
  }
