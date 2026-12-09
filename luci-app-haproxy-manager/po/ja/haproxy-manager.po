@@ -569,8 +569,23 @@ msgstr "生成済みルートを使用"
 msgid "Use generated routes?"
 msgstr "生成済みルートを使用しますか？"
 
-msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
-msgstr "復元ポイントを作成してから、現在の HAProxy 設定を保存済みの UCI ルートで置き換え、HAProxy を再起動します。"
+msgid "Edit UCI routes"
+msgstr "UCI ルートを編集"
+
+msgid "Add or enable a UCI route before switching."
+msgstr "切り替える前に UCI ルートを追加または有効化してください。"
+
+msgid "This enables managed configuration, replaces the active file with saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "復元ポイントを作成し、UCI 管理を有効にして現在のファイルを保存済みルートで置き換え、HAProxy を再起動します。"
+
+msgid "UCI routes saved. The active file is unchanged."
+msgstr "UCI ルートを保存しました。現在のファイルに変更はありません。"
+
+msgid "Only the saved UCI route will be removed."
+msgstr "保存済みの UCI ルートのみ削除します。"
+
+msgid "Not applied"
+msgstr "未適用"
 
 msgid "Replace configuration"
 msgstr "設定を置き換える"

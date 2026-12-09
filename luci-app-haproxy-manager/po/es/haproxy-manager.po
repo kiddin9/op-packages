@@ -569,8 +569,23 @@ msgstr "Usar rutas generadas"
 msgid "Use generated routes?"
 msgstr "¿Usar rutas generadas?"
 
-msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
-msgstr "Se sustituirá el archivo activo de HAProxy por las rutas UCI guardadas y se reiniciará HAProxy. Primero se creará un punto de recuperación."
+msgid "Edit UCI routes"
+msgstr "Editar rutas UCI"
+
+msgid "Add or enable a UCI route before switching."
+msgstr "Añada o active una ruta UCI antes de cambiar."
+
+msgid "This enables managed configuration, replaces the active file with saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "Se activará la gestión mediante UCI, se reemplazará el archivo activo por las rutas guardadas y se reiniciará HAProxy. Primero se creará un punto de recuperación."
+
+msgid "UCI routes saved. The active file is unchanged."
+msgstr "Rutas UCI guardadas. El archivo activo no ha cambiado."
+
+msgid "Only the saved UCI route will be removed."
+msgstr "Solo se eliminará la ruta UCI guardada."
+
+msgid "Not applied"
+msgstr "Sin aplicar"
 
 msgid "Replace configuration"
 msgstr "Reemplazar configuración"

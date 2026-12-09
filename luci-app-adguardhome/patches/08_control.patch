@@ -1,22 +1,19 @@
-From f4c481cf075efcf2dc99a5a62a60e44e0d9de82a Mon Sep 17 00:00:00 2001
+From 7fc418b09cf22c84c4a6c43647d1ea0a9c5d6cfd Mon Sep 17 00:00:00 2001
 From: Jackie Han <jackie.han@gmail.com>
-Date: Sun, 25 Oct 2026 15:11:25 +0800
+Date: Wed, 9 Dec 2026 17:57:03 +0800
 Subject: [PATCH] Add control script for AdGuardHome management
 
-This script manages the AdGuardHome service, including input validation, port management, and redirect handling.
-
-In exchange mode the saved old_port is recorded in the same sense it is compared later (the port dnsmasq holds once the swap is in place), so repeated runs no longer tear the swap down and rebuild it.
 ---
- root/usr/share/AdGuardHome/control.sh | 284 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 284 insertions(+)
+ root/usr/share/AdGuardHome/control.sh | 296 +++++++++++++++++++++++++
+ 1 file changed, 296 insertions(+)
  create mode 100644 root/usr/share/AdGuardHome/control.sh
 
 diff --git a/root/usr/share/AdGuardHome/control.sh b/root/usr/share/AdGuardHome/control.sh
 new file mode 100644
-index 0000000..5917abb
+index 0000000..2865635
 --- /dev/null
 +++ b/root/usr/share/AdGuardHome/control.sh
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,296 @@
 +#!/bin/sh
 +# /usr/share/AdGuardHome/control.sh
 +. /usr/share/AdGuardHome/helper.sh
@@ -88,19 +85,31 @@ index 0000000..5917abb
 +    done
 +    WAN_NFT_SET=$(echo "$WAN_NFT_SET" | sed 's/,$//')
 +
-+    sed -e "s/__WAN_EXCLUDES__/${WAN_NFT_SET}/g" -e "s/__AGH_PORT__/${port}/g" "$NFT_RULES_TPL" > "$NFT_RULES_FILE"
++    local wan_skip_rule=""
++    if [ -n "$WAN_NFT_SET" ]; then
++        wan_skip_rule="        iifname { ${WAN_NFT_SET} } return"
++    fi
 +
-+    nft delete table inet "$NFT_TABLE" 2>/dev/null
++    sed -e "s|__WAN_SKIP_RULE__|${wan_skip_rule}|g" \
++        -e "s/__AGH_PORT__/${port}/g" \
++        "$NFT_RULES_TPL" > "$NFT_RULES_FILE"
++
 +    fw4 reload
 +    logger -t adguardhome "nft table $NFT_TABLE applied on port $port, WAN excludes: $WAN_NFT_SET"
 +}
 +
 +clear_nft_redirect() {
-+    if nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then
-+        [ -f "$NFT_RULES_FILE" ] && > "$NFT_RULES_FILE"
-+        nft delete table inet "$NFT_TABLE" 2>/dev/null
-+        fw4 reload
-+        logger -t adguardhome "nft table $NFT_TABLE cleared"
++    local changed=0
++    if [ -s "$NFT_RULES_FILE" ]; then
++        > "$NFT_RULES_FILE"
++        changed=1
++    fi
++    if nft list chain inet fw4 adg_prerouting >/dev/null 2>&1 || nft list chain inet fw4 adg_output >/dev/null 2>&1; then
++        changed=1
++    fi
++    if [ "$changed" -eq 1 ]; then
++        fw4 reload >/dev/null 2>&1
++        logger -t adguardhome "nft redirect rules cleared via fw4 reload"
 +    fi
 +}
 +
@@ -202,7 +211,7 @@ index 0000000..5917abb
 +    if [ "$enabled" = "1" ] && [ "$redirect" != "none" ]; then
 +        flag=1
 +        if [ "$redirect" = "redirect" ]; then
-+            nft list table inet "$NFT_TABLE" >/dev/null 2>&1 || flag=0
++            nft list chain inet fw4 adg_prerouting >/dev/null 2>&1 || flag=0
 +        elif [ "$redirect" = "dnsmasq-upstream" ]; then
 +            local s
 +            s="$(uci -q get dhcp.@dnsmasq[0].server | tr '\n' ' ')"

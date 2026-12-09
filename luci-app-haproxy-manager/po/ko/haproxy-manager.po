@@ -569,8 +569,23 @@ msgstr "생성된 경로 사용"
 msgid "Use generated routes?"
 msgstr "생성된 경로를 사용할까요?"
 
-msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
-msgstr "복구 지점을 먼저 만든 후 현재 HAProxy 파일을 저장된 UCI 경로로 바꾸고 HAProxy를 다시 시작합니다."
+msgid "Edit UCI routes"
+msgstr "UCI 경로 편집"
+
+msgid "Add or enable a UCI route before switching."
+msgstr "전환하기 전에 UCI 경로를 추가하거나 활성화하세요."
+
+msgid "This enables managed configuration, replaces the active file with saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "복구 지점을 만든 다음 UCI 관리를 활성화하고 현재 파일을 저장된 경로로 바꾼 후 HAProxy를 다시 시작합니다."
+
+msgid "UCI routes saved. The active file is unchanged."
+msgstr "UCI 경로가 저장되었습니다. 현재 파일은 변경되지 않았습니다."
+
+msgid "Only the saved UCI route will be removed."
+msgstr "저장된 UCI 경로만 삭제됩니다."
+
+msgid "Not applied"
+msgstr "적용되지 않음"
 
 msgid "Replace configuration"
 msgstr "설정 교체"

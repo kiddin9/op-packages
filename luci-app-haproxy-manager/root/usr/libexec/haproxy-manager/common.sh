@@ -314,7 +314,7 @@ required_ports() {
 
 	http_port="$(uci_get main http_port 80)"
 	https_port="$(uci_get main https_port 443)"
-	[ "$(uci_get main enabled 0)" = 1 ] || return 0
+	[ "$(uci_get main enabled 0)" = 1 ] || [ "${HM_REPLACE_RAW:-0}" = 1 ] || return 0
 
 	for section in $(route_sections); do
 		enabled="$(uci_get "$section" enabled 1)"

@@ -569,8 +569,23 @@ msgstr "使用生成的路由"
 msgid "Use generated routes?"
 msgstr "使用生成的路由？"
 
-msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
-msgstr "将先创建恢复点，再用已保存的 UCI 路由替换当前 HAProxy 配置文件并重启 HAProxy。"
+msgid "Edit UCI routes"
+msgstr "编辑 UCI 路由"
+
+msgid "Add or enable a UCI route before switching."
+msgstr "切换前请添加或启用 UCI 路由。"
+
+msgid "This enables managed configuration, replaces the active file with saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "将先创建恢复点，然后启用托管配置，用保存的 UCI 路由替换当前文件并重启 HAProxy。"
+
+msgid "UCI routes saved. The active file is unchanged."
+msgstr "UCI 路由已保存。当前文件未更改。"
+
+msgid "Only the saved UCI route will be removed."
+msgstr "仅删除已保存的 UCI 路由。"
+
+msgid "Not applied"
+msgstr "未应用"
 
 msgid "Replace configuration"
 msgstr "替换配置"

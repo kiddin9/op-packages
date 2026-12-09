@@ -99,12 +99,13 @@ return view.extend({
 			rawFile.revision(),
 			hosts.load()
 		]).then(function(data) {
-			if (data[0].mode === 'raw')
+			var prepare = window.location.hash === '#prepare' && data[0].mode === 'raw';
+			if (data[0].mode === 'raw' && !prepare)
 				return rawFile.load().then(function(snapshot) { return [ snapshot, data[1] ]; });
 
 			return hmUi.exec('/usr/libexec/haproxy-manager/firewall-plan', []).catch(function() {
 				return { stdout: '' };
-			}).then(function(firewall) { return [ null, data[1], firewall ]; });
+			}).then(function(firewall) { return [ null, data[1], firewall, prepare ]; });
 		});
 	},
 
@@ -114,6 +115,7 @@ return view.extend({
 
 		var m, s, o;
 		var firewall = parseFirewall(data[2].stdout);
+		var prepare = data[3];
 
 		hmUi.ensureStyles();
 
@@ -311,13 +313,16 @@ return view.extend({
 		};
 
 		function applied(reload) {
-			hmUi.notifyApplied();
+			if (prepare)
+				hmUi.notify(_('UCI routes saved. The active file is unchanged.'), 'info');
+			else
+				hmUi.notifyApplied();
 			if (reload)
 				hmUi.reloadAfterApply();
 		}
 
 		function applyMap(reload) {
-			return hmUi.saveAndApply(m).then(function() {
+			return (prepare ? hmUi.saveSettings(m) : hmUi.saveAndApply(m)).then(function() {
 				applied(reload);
 			}).catch(function(error) {
 				hmUi.notifyError(error);
@@ -331,9 +336,10 @@ return view.extend({
 			var mapNode = this.getActiveModalMap();
 			var activeMap = dom.findClassInstance(mapNode);
 
-			return activeMap.save(null, true).then(function() {
+			var save = prepare ? hmUi.saveSettings(activeMap) : activeMap.save(null, true).then(function() {
 				return hmUi.commitAndApply();
-			}).then(function() {
+			});
+			return save.then(function() {
 				return this.handleModalCancel(modalMap, ev, true);
 			}.bind(this)).then(function() {
 				applied(true);
@@ -344,7 +350,7 @@ return view.extend({
 
 		s.handleRemove = function(sectionId) {
 			ui.showModal(_('Delete service?'), [
-				E('p', _('The service will be removed from HAProxy and the firewall immediately.')),
+				E('p', prepare ? _('Only the saved UCI route will be removed.') : _('The service will be removed from HAProxy and the firewall immediately.')),
 				E('div', { 'class': 'right' }, [
 					E('button', {
 						'class': 'btn cbi-button',
@@ -358,7 +364,7 @@ return view.extend({
 							m.data.remove('haproxy_manager', sectionId);
 							return applyMap(true);
 						})
-					}, _('Delete and apply'))
+					}, prepare ? _('Delete') : _('Delete and apply'))
 				])
 			]);
 		};
@@ -440,7 +446,10 @@ return view.extend({
 				]), node.firstChild.nextSibling);
 			}
 
-			var actions = [
+			var actions = prepare ? [
+				E('a', { 'class': 'btn cbi-button cbi-button-action',
+					'href': L.url('admin/services/haproxy-manager/settings') }, _('HAProxy Settings'))
+			] : [
 				E('button', {
 					'class': 'btn cbi-button cbi-button-action',
 					'type': 'button',
@@ -469,7 +478,8 @@ return view.extend({
 			];
 
 			updateFilter();
-			return hmUi.workspace(_('HAProxy Services'), E('span', { 'class': 'hm-wb-tag' }, _('Generated routes')),
+			return hmUi.workspace(prepare ? _('Edit UCI routes') : _('HAProxy Services'),
+				E('span', { 'class': 'hm-wb-tag' }, prepare ? _('Not applied') : _('Generated routes')),
 				actions, [ node ], 'hm-wb-settings');
 		}.bind(this));
 	},

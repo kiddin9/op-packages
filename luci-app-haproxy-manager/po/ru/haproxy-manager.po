@@ -569,8 +569,23 @@ msgstr "Перейти на маршруты UCI"
 msgid "Use generated routes?"
 msgstr "Перейти на маршруты UCI?"
 
-msgid "This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first."
-msgstr "Действующий файл HAProxy будет заменён конфигурацией из сохранённых маршрутов UCI, а служба перезапустится. Перед заменой будет создана точка восстановления."
+msgid "Edit UCI routes"
+msgstr "Настроить маршруты UCI"
+
+msgid "Add or enable a UCI route before switching."
+msgstr "Сначала добавьте или включите маршрут UCI."
+
+msgid "This enables managed configuration, replaces the active file with saved UCI routes and restarts HAProxy. A recovery point is created first."
+msgstr "Менеджер включит управление через UCI, заменит текущий файл сохранёнными маршрутами и перезапустит HAProxy. Перед заменой будет создана точка восстановления."
+
+msgid "UCI routes saved. The active file is unchanged."
+msgstr "Маршруты UCI сохранены. Действующий файл не изменён."
+
+msgid "Only the saved UCI route will be removed."
+msgstr "Удалится только сохранённый маршрут UCI."
+
+msgid "Not applied"
+msgstr "Не применено"
 
 msgid "Replace configuration"
 msgstr "Заменить конфигурацию"

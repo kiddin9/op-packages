@@ -56,11 +56,23 @@ return view.extend({
 				}
 				var initial = values(), busy = false;
 				var switchButton;
-				if (custom && m.data.get('haproxy_manager', 'main', 'enabled') === '1') {
+				if (custom) {
+					var routes = m.data.sections('haproxy_manager', 'route').filter(function(route) {
+						return route.enabled !== '0';
+					});
+					actions.push(E('a', { 'class': 'btn cbi-button',
+						'href': L.url('admin/services/haproxy-manager/routes') + '#prepare' }, _('Edit UCI routes')));
 					switchButton = E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': function() {
 						if (busy || values() !== initial) return;
+						if (!routes.length) {
+							hmUi.notify(_('Add or enable a UCI route before switching.'), 'warning');
+							return;
+						}
 						ui.showModal(_('Use generated routes?'), [
-							E('p', {}, _('This replaces the active HAProxy file with the saved UCI routes and restarts HAProxy. A recovery point is created first.')),
+							E('p', {}, _('This enables managed configuration, replaces the active file with saved UCI routes and restarts HAProxy. A recovery point is created first.')),
+							E('ul', {}, routes.map(function(route) {
+								return E('li', {}, route.name || route.host || route['.name']);
+							})),
 							E('div', { 'class': 'right hm-modal-actions' }, [
 								E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
 								E('button', { 'type': 'button', 'class': 'btn cbi-button cbi-button-apply', 'click': function() {

@@ -69,19 +69,31 @@ set_nft_redirect() {
     done
     WAN_NFT_SET=$(echo "$WAN_NFT_SET" | sed 's/,$//')
 
-    sed -e "s/__WAN_EXCLUDES__/${WAN_NFT_SET}/g" -e "s/__AGH_PORT__/${port}/g" "$NFT_RULES_TPL" > "$NFT_RULES_FILE"
+    local wan_skip_rule=""
+    if [ -n "$WAN_NFT_SET" ]; then
+        wan_skip_rule="        iifname { ${WAN_NFT_SET} } return"
+    fi
 
-    nft delete table inet "$NFT_TABLE" 2>/dev/null
+    sed -e "s|__WAN_SKIP_RULE__|${wan_skip_rule}|g" \
+        -e "s/__AGH_PORT__/${port}/g" \
+        "$NFT_RULES_TPL" > "$NFT_RULES_FILE"
+
     fw4 reload
     logger -t adguardhome "nft table $NFT_TABLE applied on port $port, WAN excludes: $WAN_NFT_SET"
 }
 
 clear_nft_redirect() {
-    if nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then
-        [ -f "$NFT_RULES_FILE" ] && > "$NFT_RULES_FILE"
-        nft delete table inet "$NFT_TABLE" 2>/dev/null
-        fw4 reload
-        logger -t adguardhome "nft table $NFT_TABLE cleared"
+    local changed=0
+    if [ -s "$NFT_RULES_FILE" ]; then
+        > "$NFT_RULES_FILE"
+        changed=1
+    fi
+    if nft list chain inet fw4 adg_prerouting >/dev/null 2>&1 || nft list chain inet fw4 adg_output >/dev/null 2>&1; then
+        changed=1
+    fi
+    if [ "$changed" -eq 1 ]; then
+        fw4 reload >/dev/null 2>&1
+        logger -t adguardhome "nft redirect rules cleared via fw4 reload"
     fi
 }
 
@@ -183,7 +195,7 @@ mark_redirect_flag() {
     if [ "$enabled" = "1" ] && [ "$redirect" != "none" ]; then
         flag=1
         if [ "$redirect" = "redirect" ]; then
-            nft list table inet "$NFT_TABLE" >/dev/null 2>&1 || flag=0
+            nft list chain inet fw4 adg_prerouting >/dev/null 2>&1 || flag=0
         elif [ "$redirect" = "dnsmasq-upstream" ]; then
             local s
             s="$(uci -q get dhcp.@dnsmasq[0].server | tr '\n' ' ')"

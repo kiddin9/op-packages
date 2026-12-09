@@ -12,7 +12,7 @@ HTTP_PORT="$(uci_get main http_port 80)"
 HTTPS_PORT="$(uci_get main https_port 443)"
 WAN_IP="$(wan_ip || true)"
 
-if [ "$ENABLED" != 1 ]; then
+if [ "$ENABLED" != 1 ] && [ "${HM_REPLACE_RAW:-0}" != 1 ]; then
 	echo "Managed HAProxy configuration is disabled." >&2
 	exit 2
 fi
