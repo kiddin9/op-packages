@@ -259,10 +259,6 @@ _do_redirect() {
                 rm_port53
             fi
         fi
-    elif [ "$old_enabled" = "1" ] && [ "$enabled" = "1" ]; then
-        if [ "$old_redirect" = "redirect" ] && [ "$old_port" != "0" ]; then
-            clear_nft_redirect
-        fi
     fi
 
     # In exchange mode old_port is compared later against the port dnsmasq

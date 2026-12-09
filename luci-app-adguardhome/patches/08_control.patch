@@ -4,8 +4,8 @@ Date: Wed, 9 Dec 2026 21:47:34 +0800
 Subject: [PATCH] Add control script for AdGuardHome management
 
 ---
- root/usr/share/AdGuardHome/control.sh | 302 ++++++++++++++++++++++++++
- 1 file changed, 302 insertions(+)
+ root/usr/share/AdGuardHome/control.sh | 298 ++++++++++++++++++++++++++
+ 1 file changed, 298 insertions(+)
  create mode 100644 root/usr/share/AdGuardHome/control.sh
 
 diff --git a/root/usr/share/AdGuardHome/control.sh b/root/usr/share/AdGuardHome/control.sh
@@ -13,7 +13,7 @@ new file mode 100644
 index 0000000..534d98a
 --- /dev/null
 +++ b/root/usr/share/AdGuardHome/control.sh
-@@ -0,0 +1,302 @@
+@@ -0,0 +1,298 @@
 +#!/bin/sh
 +# /usr/share/AdGuardHome/control.sh
 +. /usr/share/AdGuardHome/helper.sh
@@ -274,10 +274,6 @@ index 0000000..534d98a
 +            elif [ "$old_redirect" = "exchange" ]; then
 +                rm_port53
 +            fi
-+        fi
-+    elif [ "$old_enabled" = "1" ] && [ "$enabled" = "1" ]; then
-+        if [ "$old_redirect" = "redirect" ] && [ "$old_port" != "0" ]; then
-+            clear_nft_redirect
 +        fi
 +    fi
 +

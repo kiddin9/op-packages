@@ -224,7 +224,7 @@ start_service() {
 
 	(
 	sleep 10
-		if ! pgrep -x "$(basename "$PROG")" >/dev/null 2>&1; then
+		if ! _isrunning && ! pgrep -f "/usr/bin/AdGuardHome|AdGuardHome" >/dev/null 2>&1; then
 			logger -t adguardhome "no process in 10s cancel redirect"
 			"$CONTROL_SCRIPT" 0
 		fi
