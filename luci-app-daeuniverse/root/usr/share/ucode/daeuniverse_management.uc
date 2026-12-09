@@ -47,18 +47,18 @@ function get_uci_dashboard_type(u) {
 		});
 	}
 	return requested_type;
-}
+};
 
 function normalize_dashboard_type(type) {
 	if (type == "doona-lite")
 		return "doona_lite";
 	return type;
-}
+};
 
 function get_dashboard_dir(type) {
 	type = normalize_dashboard_type(type);
 	return DASHBOARD_DIRS[type] || DASHBOARD_DIRS.doona;
-}
+};
 
 function is_other_default_ui(ui_path, current_type) {
 	current_type = normalize_dashboard_type(current_type);
@@ -67,7 +67,7 @@ function is_other_default_ui(ui_path, current_type) {
 			return true;
 	}
 	return false;
-}
+};
 
 function is_valid_dashboard_type(type) {
 	if (type == "none")
@@ -79,7 +79,7 @@ function is_valid_dashboard_type(type) {
 			return true;
 
 	return false;
-}
+};
 
 function is_safe_ui_dir(path) {
 	if (!path || !match(path, /^\/etc\/daeuniverse\/[^\/]+$/))
@@ -87,7 +87,7 @@ function is_safe_ui_dir(path) {
 
 	let base = substr(path, 17);
 	return base != "." && base != ".." && base != "honk" && base != "dae";
-}
+};
 
 export function get_dashboard_info(requested_type) {
 	let u = cursor();
@@ -151,7 +151,7 @@ export function get_dashboard_info(requested_type) {
 	}
 
 	return res;
-}
+};
 
 export function download_dashboard(requested_type, url) {
 	if (!is_valid_dashboard_type(requested_type)) {
@@ -193,7 +193,7 @@ export function download_dashboard(requested_type, url) {
 		return { success: false, code: "download_failed", message: "failed to dispatch the download task" };
 
 	return { success: true, target_dir: target_dir, url: url, queued: true };
-}
+};
 
 function api_dashboard_file(core, target_type, target_ui, has_target_ui) {
 	let path = get_core_api_file(core);
@@ -212,7 +212,7 @@ function api_dashboard_file(core, target_type, target_ui, has_target_ui) {
 	let check = validate_api_for_core(core, cfg);
 	if (!check.ok) die(check.message);
 	return { path: path, content: render_api_file(core, cfg, raw), expected: raw };
-}
+};
 
 function validate_candidate(core, files, stage) {
 	let api = readfile(get_core_api_file(core));
@@ -236,7 +236,7 @@ function validate_candidate(core, files, stage) {
 	}
 	let result = run_dae_validate(candidate + "/config.dae");
 	if (!result.ok) die(result.message);
-}
+};
 
 export function save_config(core, files) {
 	let names = core == "dae"
@@ -264,7 +264,7 @@ export function save_config(core, files) {
 	} catch (e) {
 		return { success: false, code: "config_save_failed", message: e.message };
 	}
-}
+};
 
 export function switch_dashboard_api(target_type, defer_apply, core) {
 	target_type = normalize_dashboard_type(target_type);
@@ -302,7 +302,7 @@ export function switch_dashboard_api(target_type, defer_apply, core) {
 	} catch (e) {
 		return { success: false, code: "config_save_failed", message: e.message };
 	}
-}
+};
 
 export function download_status() {
 	let status_raw = readfile(DL_STATUS_FILE) || "IDLE";
@@ -310,4 +310,4 @@ export function download_status() {
 	let status_m = match(status_raw, /[^ \t\r\n]+/);
 	let status = status_m ? status_m[0] : "IDLE";
 	return { status: status, log: log };
-}
+};

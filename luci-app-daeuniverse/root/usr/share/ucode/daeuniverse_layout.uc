@@ -1,7 +1,7 @@
 'use strict';
 
-import { readfile, writefile, lstat, realpath, glob, mkdir, mkdtemp, chmod, lsdir, unlink, rmdir } from 'fs';
-import { commit_files } from 'daeuniverse_files';
+import { readfile, writefile, lstat, realpath, glob, mkdir, chmod, lsdir, unlink, rmdir } from 'fs';
+import { commit_files, make_private_directory } from 'daeuniverse_files';
 import { get_uci_core, get_core_config_file, get_running_core } from 'daeuniverse_runtime';
 
 const ROOT = "/etc/daeuniverse/honk";
@@ -11,12 +11,12 @@ const MAX_BACKUPS = 3;
 const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
 const TARGETS = { dns: "dns", node: "node", subscription: "node", group: "node", routing: "route" };
 
-function fail(code, message) { die(code + "|" + message); }
+function fail(code, message) { die(code + "|" + message); };
 function error_result(e) {
 	let parts = split(e.message || "Layout conversion failed", "|");
 	return { success: false, code: length(parts) > 1 ? parts[0] : "layout_conversion_failed",
 		message: length(parts) > 1 ? join("|", slice(parts, 1)) : parts[0] };
-}
+};
 function guard() {
 	if (get_uci_core() != "honk") fail("unsupported_core", "Layout conversion is available only for Honk");
 	if (get_core_config_file("honk") != MAIN)
@@ -32,8 +32,8 @@ function guard() {
 	}
 	if (realpath(ROOT) != ROOT || realpath(ROOT + "/config.d") != ROOT + "/config.d")
 		fail("unsafe_config_directory", "The default Honk directory and config.d must exist without symlinks");
-}
-function white(c) { return c != "" && index(" \t\r\n\v\f", c) >= 0; }
+};
+function white(c) { return c != "" && index(" \t\r\n\v\f", c) >= 0; };
 
 // Require separate brace tokens to distinguish blocks from unquoted values.
 function tokens(text, adjacent_quotes) {
@@ -71,7 +71,7 @@ function tokens(text, adjacent_quotes) {
 		push(out, { raw: raw, start: start, end: i });
 	}
 	return out;
-}
+};
 function sections(text) {
 	let ts = tokens(text, false), out = [], cursor = 0;
 	for (let i = 0; i < length(ts);) {
@@ -93,7 +93,7 @@ function sections(text) {
 		cursor = closing.end;
 	}
 	return { blocks: out, tail: substr(text, cursor) };
-}
+};
 function include_paths(block) {
 	let ts = tokens(block.body, true), paths = [], trivia = "", cursor = 0;
 	for (let _, t in ts) {
@@ -118,7 +118,7 @@ function include_paths(block) {
 	}
 	trivia += substr(block.body, cursor);
 	return { paths: paths, trivia: block.prefix + substr(block.header, length(block.name), length(block.header) - length(block.name) - 1) + trivia };
-}
+};
 function read_source(path, missing) {
 	let info = lstat(path);
 	if (!info && missing) return null;
@@ -128,8 +128,8 @@ function read_source(path, missing) {
 	if (text == null) fail("unreadable_config", "Unable to read configuration: " + path);
 	if (length(text) > 4 * 1024 * 1024) fail("config_too_large", "Configuration exceeds the layout conversion size limit");
 	return text;
-}
-function child_names() { return sort(glob(ROOT + "/config.d/*.dae") || []); }
+};
+function child_names() { return sort(glob(ROOT + "/config.d/*.dae") || []); };
 function snapshot() {
 	guard();
 	let docs = [], original = {}, active = {}, names = child_names();
@@ -155,7 +155,7 @@ function snapshot() {
 	for (let _, value in original) total += length(value);
 	if (total > 4 * 1024 * 1024 || length(docs) > 64) fail("config_too_large", "Configuration set exceeds layout conversion limits");
 	return { docs: docs, original: original, active: active, names: names };
-}
+};
 // Extract direct native_api children; preserve other experimental settings.
 function native_parts(block) {
 	if (block.name != "experimental") return { count: 0, rest: block.raw, api: "" };
@@ -188,15 +188,15 @@ function native_parts(block) {
 	rest += substr(block.body, last);
 	return { count: length(found), rest: block.prefix + block.header + rest + "}",
 		api: "experimental {\n" + api + "\n}\n", only_api: !length(tokens(rest, false)) };
-}
+};
 function append(output, text) {
 	return output + (length(output) && substr(output, -1) != "\n" && length(text) && substr(text, 0, 1) != "\n" && substr(text, 0, 1) != "\r" ? "\n" : "") + text;
-}
+};
 function append_section(output, text) {
 	let section = replace(text, /^[ \t\r\n]+|[ \t\r\n]+$/g, "");
 	if (!length(section)) return output;
 	return length(output) ? output + "\n" + section : section;
-}
+};
 function indent_sections(text) {
 	let lines = split(text, "\n"), depth = 0, output = [];
 	for (let _, line in lines) {
@@ -211,7 +211,7 @@ function indent_sections(text) {
 		}
 	}
 	return join("\n", output);
-}
+};
 
 function inspect(s) {
 	let inline = false, misplaced = false, api_dirty = false, count = 0;
@@ -228,7 +228,7 @@ function inspect(s) {
 	let nonapi_refs = false;
 	for (let path, _ in s.active) if (path != MAIN && path != API) nonapi_refs = true;
 	return { layout: inline || api_dirty || (nonapi_refs && misplaced) ? "mixed" : nonapi_refs ? "split" : "merged", inline_api: inline };
-}
+};
 export function get_honk_layout() {
 	try {
 		let s = snapshot(), state = inspect(s);
@@ -238,7 +238,7 @@ export function get_honk_layout() {
 		let result = error_result(e);
 		return { supported: false, code: result.code, message: result.message, files: [] };
 	}
-}
+};
 function check_snapshot(s) {
 	guard();
 	if (join("\n", child_names()) != join("\n", s.names)) fail("configuration_changed", "The config.d file set changed before conversion");
@@ -246,12 +246,12 @@ function check_snapshot(s) {
 		if (value == null ? lstat(path) != null : read_source(path, false) != value)
 			fail("configuration_changed", "A configuration file changed before conversion: " + path);
 	}
-}
+};
 function checked_write(path, text) {
 	let n = writefile(path, text);
 	if (n == null || n != length(text) || !chmod(path, 0600) || readfile(path) != text)
 		fail("backup_failed", "Unable to write and verify a private layout backup");
-}
+};
 function backup_inventory(dir) {
 	let directory = lstat(dir);
 	if (directory?.type != "directory" || realpath(dir) != dir)
@@ -273,7 +273,7 @@ function backup_inventory(dir) {
 		}
 	}
 	return { dir: dir, names: names, bytes: bytes, modified: modified, sequence: sequence };
-}
+};
 // Check directory contents before deleting backup files.
 function remove_backup(dir, allowed) {
 	let names = lsdir(dir);
@@ -285,7 +285,7 @@ function remove_backup(dir, allowed) {
 	for (let _, name in names)
 		if (!unlink(dir + "/" + name)) fail("backup_cleanup_failed", "Unable to remove layout backup file: " + dir + "/" + name);
 	if (!rmdir(dir)) fail("backup_cleanup_failed", "Unable to remove layout backup directory: " + dir);
-}
+};
 function backup(s, mode, changes) {
 	let base = ROOT + "/.layout-backups", info = lstat(base);
 	if (!info && !mkdir(base, 0700)) fail("backup_failed", "Unable to create the layout backup directory");
@@ -299,7 +299,7 @@ function backup(s, mode, changes) {
 		let item = backup_inventory(base + "/" + name);
 		push(existing, item); sequence = max(sequence, item.sequence);
 	}
-	let dir = mkdtemp(base + "/conversion-XXXXXX"), created = [];
+	let dir = make_private_directory(base + "/conversion-XXXXXX"), created = [];
 	if (!dir) fail("backup_failed", "Unable to create a private conversion backup");
 	try {
 		if (!chmod(dir, 0700)) fail("backup_failed", "Unable to secure the conversion backup: " + dir);
@@ -330,7 +330,7 @@ function backup(s, mode, changes) {
 		remove_backup(dir, created);
 		die(e.message);
 	}
-}
+};
 export function convert_honk_layout(mode) {
 	let backup_dir = "";
 	try {
@@ -393,4 +393,4 @@ export function convert_honk_layout(mode) {
 		if (backup_dir) result.backup_dir = backup_dir;
 		return result;
 	}
-}
+};

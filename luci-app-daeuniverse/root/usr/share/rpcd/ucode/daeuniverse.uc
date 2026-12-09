@@ -19,7 +19,20 @@ import {
 	download_status,
 	switch_dashboard_api
 } from 'daeuniverse_management';
-import { get_honk_layout, convert_honk_layout } from 'daeuniverse_layout';
+let layout_module;
+
+function call_layout(method, mode) {
+	try {
+		if (!layout_module) {
+			let initialize = loadstring("import { get_honk_layout, convert_honk_layout } from 'daeuniverse_layout'; return { get_honk_layout, convert_honk_layout };");
+			layout_module = initialize();
+		}
+	} catch (e) {
+		return { success: false, supported: false, code: "layout_unavailable",
+			message: "Unable to load configuration layout support: " + e.message };
+	}
+	return layout_module[method](mode);
+};
 
 return {
 	"luci.daeuniverse": {
@@ -63,13 +76,15 @@ return {
 		},
 
 		get_honk_layout: {
-			call: get_honk_layout
+			call: function(req) {
+				return call_layout("get_honk_layout");
+			}
 		},
 
 		convert_honk_layout: {
 			args: { mode: "string" },
 			call: function(req) {
-				return convert_honk_layout(req.args ? req.args.mode : null);
+				return call_layout("convert_honk_layout", req.args ? req.args.mode : null);
 			}
 		},
 

@@ -1457,6 +1457,19 @@ restore_wan_log_baseline() {
 		logger -t fwlive "WAN log baseline restore skipped: disabled value differs from baseline" 2>/dev/null || true
 		return 1
 	fi
+	# The marker owns only the filter-log bit. A later operator change to any
+	# other bit must not be replaced by the older saved mask on uninstall.
+	# Compare decimal values so raw spellings such as 002 and 2 agree. Empty
+	# denotes an unset/zero baseline; malformed or oversized masks fail closed.
+	_baseline_off=$(wan_filter_log_decimal "${baseline:-0}") || _baseline_off=''
+	_current_off=$(wan_filter_log_clear_value "$current")
+	_current_off=$(wan_filter_log_decimal "${_current_off:-0}") || _current_off=''
+	if [ -z "$_baseline_off" ] || [ -z "$_current_off" ] \
+		|| [ "$_current_off" != "$_baseline_off" ]; then
+		release_wan_log_lock
+		logger -t fwlive "WAN log baseline restore skipped: enabled mask differs from saved baseline; marker retained for review" 2>/dev/null || true
+		return 1
+	fi
 	_commit_rc=0
 	commit_wan_log_change "$zone" "$zone_json" "$baseline" \
 		"$write_zone" baseline_identity "$current" || _commit_rc=$?
@@ -2349,6 +2362,7 @@ enable_wan_logging() {
 disable_wan_logging() {
 	wan_log_toggle_preamble || return 0
 	WAN_LOG_DISABLE_IDENTITY_READY=0
+	WAN_LOG_DISABLE_SELECTOR="$zone"
 	if wan_log_zone_identity_capture "$zone"; then
 		WAN_LOG_DISABLE_IDENTITY_READY=1
 		WAN_LOG_DISABLE_IDENTITY_NAME="$WAN_LOG_ZONE_IDENTITY_NAME"
@@ -2394,7 +2408,30 @@ disable_wan_logging() {
 				wan_log_error_json "$zone_json" firewall_reload_failed
 				return 0
 			fi
-			if ! drop_wan_log_baseline_after_disable "$zone" "$_disable_generation"; then
+			_disable_cleanup_failed=0
+			drop_wan_log_baseline_after_disable "$zone" "$_disable_generation" \
+				|| _disable_cleanup_failed=1
+			# The reload ran without the logging lock. If a privileged writer
+			# enabled this same WAN meanwhile, do not restore a retired marker;
+			# uninstall must not overwrite the operator's mask. Check a coherent
+			# selected-zone snapshot before claiming this Disable stayed a no-op.
+			# An old anonymous ordinal that now names another zone is not proof
+			# that the WAN logging bit changed.
+			# A verified on-mask takes precedence over the cleanup notice, which
+			# says logging is off. The cleanup helper logs any unlink failure.
+			if [ "$WAN_LOG_DISABLE_IDENTITY_READY" = 1 ] \
+				&& wan_log_zone_identity_capture "$WAN_LOG_DISABLE_SELECTOR" \
+				&& [ "$WAN_LOG_ZONE_IDENTITY_NAME" = "$WAN_LOG_DISABLE_IDENTITY_NAME" ] \
+				&& [ "$WAN_LOG_ZONE_IDENTITY_NETWORK" = "$WAN_LOG_DISABLE_IDENTITY_NETWORK" ] \
+				&& [ "$WAN_LOG_ZONE_IDENTITY_DEVICE" = "$WAN_LOG_DISABLE_IDENTITY_DEVICE" ] \
+				&& [ "$WAN_LOG_ZONE_IDENTITY_SECTION" = "$WAN_LOG_DISABLE_IDENTITY_SECTION" ] \
+				&& wan_log_snapshot_read_current "$WAN_LOG_DISABLE_SELECTOR" \
+				&& wan_filter_log_enabled "$current"; then
+				logger -t fwlive "WAN log already-off disable raced with an operator on-mask; baseline cleanup attempted" 2>/dev/null || true
+				wan_log_error_json "$zone_json" firewall_commit_raced
+				return 0
+			fi
+			if [ "$_disable_cleanup_failed" = 1 ]; then
 				wan_log_error_json "$zone_json" baseline_cleanup_failed
 				return 0
 			fi

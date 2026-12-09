@@ -16,6 +16,24 @@ chmod 600 /etc/daeuniverse/honk/config.dae /etc/daeuniverse/dae/config.dae /etc/
           /etc/daeuniverse/honk/config.d/*.dae /etc/daeuniverse/dae/config.d/*.dae 2>/dev/null || true
 
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache /tmp/luci-*.lmo
-/etc/init.d/rpcd reload 2>/dev/null
+if ! diagnostic=$(ucode /usr/share/rpcd/ucode/daeuniverse.uc 2>&1 >/dev/null); then
+    logger -p daemon.err -t daeuniverse "RPC module failed to load: $diagnostic"
+    exit 1
+fi
 
-exit 0
+if ! diagnostic=$(/etc/init.d/rpcd reload 2>&1); then
+    logger -p daemon.err -t daeuniverse "rpcd reload failed: $diagnostic"
+    exit 1
+fi
+
+attempt=0
+while [ "$attempt" -lt 5 ]; do
+    if [ "$(ubus -t 2 list luci.daeuniverse 2>/dev/null)" = "luci.daeuniverse" ]; then
+        exit 0
+    fi
+    attempt=$((attempt + 1))
+    [ "$attempt" -ge 5 ] || sleep 1
+done
+
+logger -p daemon.err -t daeuniverse "RPC object luci.daeuniverse was not registered after reload; check rpcd logs"
+exit 1

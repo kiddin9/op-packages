@@ -2130,7 +2130,7 @@ return view.extend({
 		const n =
 			constants.ROW_LIMIT_OPTIONS.indexOf(limit) >= 0 ? limit : constants.DEFAULT_ROW_LIMIT;
 		this.rowLimit = n;
-		if (!this.tablePaused && this.entries.length > n) this.entries = this.entries.slice(-n);
+		if (!this.tablePaused) this.entries = buffer.mergeById(this.entries, [], n);
 	},
 
 	updateStreamControlsUi() {

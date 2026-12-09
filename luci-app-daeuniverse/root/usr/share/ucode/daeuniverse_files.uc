@@ -1,16 +1,24 @@
 'use strict';
 
-import { readfile, writefile, lstat, realpath, open, mkdtemp, chmod, rename } from 'fs';
+import { readfile, writefile, lstat, realpath, open, popen, chmod, rename } from 'fs';
 
 export function shell_quote(value) {
 	return "'" + replace(value, "'", "'\\''") + "'";
-}
+};
+
+export function make_private_directory(template) {
+	let pipe = popen("umask 077; mktemp -d " + shell_quote(template), "r");
+	if (!pipe) return null;
+	let path = trim(pipe.read("all") || "");
+	let status = pipe.close();
+	return status == 0 && length(path) ? path : null;
+};
 
 function write_checked(path, content) {
 	let written = writefile(path, content);
 	if (written == null || written != length(content) || !chmod(path, 0600) || readfile(path) != content)
 		die("Unable to write complete configuration: " + path);
-}
+};
 
 // Callers restrict paths; all replacements share one lock and filesystem.
 export function commit_files(files, validate, after_commit, options) {
@@ -26,7 +34,7 @@ export function commit_files(files, validate, after_commit, options) {
 		if (lock) lock.close();
 		die("Another configuration save is in progress");
 	}
-	let stage = mkdtemp(root + "/.save-XXXXXX");
+	let stage = make_private_directory(root + "/.save-XXXXXX");
 	if (!stage) {
 		lock.close();
 		die("Unable to stage configuration");
@@ -83,4 +91,4 @@ export function commit_files(files, validate, after_commit, options) {
 	if (failure)
 		die(failure + (preserve ? "; recovery copies retained at " + stage : ""));
 	return { success: true, queued: false };
-}
+};

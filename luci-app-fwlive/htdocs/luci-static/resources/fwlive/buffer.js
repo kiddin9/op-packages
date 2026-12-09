@@ -49,6 +49,8 @@ function compareOffsets(a, b) {
  * order across merges so capacity eviction does not lose the new event. */
 const ingestOrder = new WeakMap();
 let nextIngestOrder = 0;
+const groupOrder = new WeakMap();
+let nextGroupOrder = 0;
 
 function orderOf(row) {
 	if (!ingestOrder.has(row)) ingestOrder.set(row, nextIngestOrder++);
@@ -79,7 +81,16 @@ function mergeById(entries, normalized, cap) {
 	const history = [];
 	const historyKeys = new Set();
 	const highWaterByGeneration = new Map();
+	const existingKeys = new Set((entries || []).map(eventKey));
+	let lastLogdOverlap = -1;
 	let i;
+	/* A wider oldest-first logd reply can reveal older rows before a retained
+	 * overlap. Their first sighting is lookback, not a new append. A reply
+	 * without overlap (ring replacement) remains eligible as current data. */
+	for (i = 0; i < normalized.length; i++) {
+		if (!filePosition(normalized[i]) && existingKeys.has(eventKey(normalized[i])))
+			lastLogdOverlap = i;
+	}
 	if (entries) {
 		for (i = 0; i < entries.length; i++) {
 			orderOf(entries[i]);
@@ -107,7 +118,10 @@ function mergeById(entries, normalized, cap) {
 		 * unused slot, but cannot displace a retained row or current arrival. */
 		if (
 			!previous &&
-			(row._previouslyObserved === true || row._fileLookback === true || lowerLookback)
+			(row._previouslyObserved === true ||
+				row._fileLookback === true ||
+				lowerLookback ||
+				(!position && i < lastLogdOverlap))
 		) {
 			if (!historyKeys.has(key)) {
 				historyKeys.add(key);
@@ -191,10 +205,26 @@ function mergeById(entries, normalized, cap) {
 		if (after.has(row)) arranged.push.apply(arranged, after.get(row));
 	});
 	const groups = new Map();
+	/* Keep a source group's first-observed tie order while any of its rows
+	 * survive. Otherwise dropping its first row can reorder every same-time
+	 * row of that group on the next poll. */
+	(entries || []).forEach(function (row) {
+		const position = filePosition(row);
+		const key = position ? 'file:' + position.generation : 'logd';
+		const rank = groupOrder.get(row);
+		if (rank != null) groups.set(key, rank);
+	});
+	(entries || []).forEach(function (row) {
+		const position = filePosition(row);
+		const key = position ? 'file:' + position.generation : 'logd';
+		if (!groups.has(key)) groups.set(key, nextGroupOrder++);
+		groupOrder.set(row, groups.get(key));
+	});
 	const merged = arranged.map(function (row) {
 		const position = filePosition(row);
 		const group = position ? 'file:' + position.generation : 'logd';
-		if (!groups.has(group)) groups.set(group, groups.size);
+		if (!groups.has(group)) groups.set(group, nextGroupOrder++);
+		groupOrder.set(row, groups.get(group));
 		return { row: row, position: position, group: groups.get(group) };
 	});
 	merged.sort(function (a, b) {

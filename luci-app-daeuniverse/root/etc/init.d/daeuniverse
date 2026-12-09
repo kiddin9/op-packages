@@ -167,7 +167,7 @@ start_service() {
     fi
 
     cleanup_netns
-    hijack_resolv_conf || return 1
+    hijack_resolv_conf || logger -p daemon.warn -t daeuniverse "system DNS takeover failed; continuing startup"
 
     procd_open_instance "$CONF"
     if [ "$core" = "honk" ]; then
@@ -234,7 +234,7 @@ hot_reload() {
                 return 1
             fi
         fi
-        hijack_resolv_conf || return 1
+        hijack_resolv_conf || logger -p daemon.warn -t daeuniverse "system DNS refresh failed; continuing core reload"
         "$prog" reload || {
             logger -t daeuniverse "$core hot_reload failed"
             return 1

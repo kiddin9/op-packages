@@ -2575,25 +2575,39 @@ test('content width stays uniform across table and non-table pages and toggles f
 		} finally { await context.close(); }
 	}
 
-	/* 2. Settings page Content width control saves via RPC and updates <html> live */
+	/* 2. Settings page Content width control saves via RPC and updates <html> and .cb-update live */
 	const settings = await open('/src/tests/fixtures/settings.html', { width: 1920, height: 900 });
 	try {
 		await settings.page.waitForSelector('body[data-ready]');
-		const beforeW = await settings.page.evaluate(() => Math.round(document.querySelector('.cb-content').getBoundingClientRect().width));
-		assert.equal(beforeW, 1480, 'settings page starts at standard 1480px width on 1920px viewport');
+		const measureSettings = () => settings.page.evaluate(() => {
+			const content = document.querySelector('.cb-content');
+			const update = document.querySelector('.cb-update');
+			const cs = getComputedStyle(content);
+			const inner = Math.round(content.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+			return {
+				content: Math.round(content.getBoundingClientRect().width),
+				update: Math.round(update.getBoundingClientRect().width),
+				inner
+			};
+		});
+		const before = await measureSettings();
+		assert.equal(before.content, 1480, 'settings page starts at standard 1480px width on 1920px viewport');
+		assert.equal(before.update, before.inner, 'settings card fills the standard content width instead of staying capped at 920px');
 		assert.equal(await settings.page.evaluate(() => document.documentElement.getAttribute('data-content-width')), null);
 
 		await settings.page.click('#carbon-content-width');
 		await settings.page.locator('.cb-lb-list [role="option"]', { hasText: '全宽' }).click();
 		await settings.page.waitForFunction(() => document.documentElement.getAttribute('data-content-width') === 'full');
-		const fullW = await settings.page.evaluate(() => Math.round(document.querySelector('.cb-content').getBoundingClientRect().width));
-		assert.ok(fullW > 1800, `settings page expands immediately to full width (got ${fullW})`);
+		const full = await measureSettings();
+		assert.ok(full.content > 1800, `settings page expands immediately to full width (got ${full.content})`);
+		assert.equal(full.update, full.inner, `settings card expands with full-width mode (got ${full.update} vs ${full.inner})`);
 
 		await settings.page.click('#carbon-content-width');
 		await settings.page.locator('.cb-lb-list [role="option"]', { hasText: '标准' }).click();
 		await settings.page.waitForFunction(() => document.documentElement.getAttribute('data-content-width') === null);
-		const afterW = await settings.page.evaluate(() => Math.round(document.querySelector('.cb-content').getBoundingClientRect().width));
-		assert.equal(afterW, 1480, 'switching back to standard restores 1480px width');
+		const after = await measureSettings();
+		assert.equal(after.content, 1480, 'switching back to standard restores 1480px width');
+		assert.equal(after.update, after.inner, 'switching back to standard keeps settings card aligned with content width');
 		assert.deepEqual(settings.errors, []);
 	} finally { await settings.context.close(); }
 });

@@ -30,14 +30,14 @@ function is_executable(path) {
 	if (!s || s.type != "file") return false;
 	let safe = replace(path, "'", "'\\''");
 	return system("test -x '" + safe + "'") == 0;
-}
+};
 
 function get_installed_cores() {
 	return {
 		honk: is_executable(CORE_BINS.honk),
 		dae: is_executable(CORE_BINS.dae)
 	};
-}
+};
 
 export function get_uci_core() {
 	let u = cursor();
@@ -55,7 +55,7 @@ export function get_uci_core() {
 		}
 	}
 	return (core == "dae" || core == "honk") ? core : "honk";
-}
+};
 
 export function get_core_config_file(core) {
 	core = (core == "dae") ? "dae" : "honk";
@@ -66,11 +66,11 @@ export function get_core_config_file(core) {
 		p = u.get("daeuniverse", "config", (core == "dae") ? "dae_config_file" : "honk_config_file");
 	}
 	return p || CORE_DEFAULTS[core].config_file;
-}
+};
 
 export function get_core_api_file(core) {
 	return (core == "dae") ? CORE_DEFAULTS.dae.api_file : CORE_DEFAULTS.honk.api_file;
-}
+};
 
 function match_core_pid(pid, core_name, bin_name) {
 	if (!pid) return false;
@@ -88,7 +88,7 @@ function match_core_pid(pid, core_name, bin_name) {
 
 	// Ignore one-shot subcommands (reload, mode, proxy, delay, config, admin).
 	return length(argv) == 1 || (length(argv) > 1 && substr(argv[1], 0, 1) == "-");
-}
+};
 
 function find_pid_by_bin(core_name, bin_name) {
 	let p = popen("pidof " + bin_name + " 2>/dev/null");
@@ -100,7 +100,7 @@ function find_pid_by_bin(core_name, bin_name) {
 			return token;
 	}
 	return null;
-}
+};
 
 export function get_running_core() {
 	let bus = connect();
@@ -128,7 +128,7 @@ export function get_running_core() {
 		return { pid: dae_pid, core: "dae" };
 
 	return { pid: null, core: null };
-}
+};
 
 function get_core_version(core) {
 	let bin = CORE_BINS[core];
@@ -142,7 +142,7 @@ function get_core_version(core) {
 	let ver = parts[length(parts) - 1];
 	let m = match(ver, /^[0-9]{4}\.[0-9]{2}\.[0-9]{2}~(.+)$/);
 	return m ? m[1] : ver;
-}
+};
 
 export function check_dae_managed_layout(config_file) {
 	let raw = readfile(config_file);
@@ -151,7 +151,7 @@ export function check_dae_managed_layout(config_file) {
 	if (!match(flat, /^include *\{ *(config\.d\/\*\.dae +api\.dae|api\.dae +config\.d\/\*\.dae) *\}$/))
 		return { code: "layout_unmanaged", detail: config_file };
 	return null;
-}
+};
 
 export function run_dae_validate(config_file) {
 	if (!is_executable(CORE_BINS.dae))
@@ -165,7 +165,7 @@ export function run_dae_validate(config_file) {
 		return { ok: false, code: "dae_validate_failed", message: trim(out || "dae config validation failed") };
 	}
 	return { ok: true };
-}
+};
 
 export function get_api_config(core) {
 	if (core != "dae" && core != "honk")
@@ -177,7 +177,7 @@ export function get_api_config(core) {
 		raw: raw,
 		parsed: parse_api_config(raw)
 	};
-}
+};
 
 export function prepare_core_switch(target_core) {
 	if (target_core != "honk" && target_core != "dae")
@@ -209,12 +209,12 @@ export function prepare_core_switch(target_core) {
 		core: target_core,
 		warning: warning
 	};
-}
+};
 
 function service_status() {
 	let proc = get_running_core();
 	return { running: !!proc.pid, active_core: proc.core || get_uci_core(), pid: proc.pid };
-}
+};
 
 export function run_service(action) {
 	let previous = get_running_core();
@@ -238,7 +238,7 @@ export function run_service(action) {
 		}
 	}
 	return { success: true, queued: false, status: status };
-}
+};
 
 export function get_status() {
 	let proc = get_running_core();
@@ -262,7 +262,7 @@ export function get_status() {
 		configured_core: configured_core,
 		installed_cores: installed
 	};
-}
+};
 
 export function get_cores() {
 	let proc = get_running_core();
@@ -278,7 +278,7 @@ export function get_cores() {
 			dae: installed.dae ? get_core_version("dae") : ""
 		}
 	};
-}
+};
 
 export function validate_config(c) {
 	if (!c) c = get_uci_core();
@@ -296,17 +296,17 @@ export function validate_config(c) {
 		return { valid: true, warning: layout_warn };
 	}
 	return { valid: true };
-}
+};
 
 export function get_log() {
 	let p = popen("tail -n 1000 " + LOG_FILE + " 2>/dev/null");
 	let content = p ? p.read("all") : "";
 	if (p) p.close();
 	return { log: content || "" };
-}
+};
 
 export function clear_log() {
 	system("mkdir -p /var/log/daeuniverse");
 	writefile(LOG_FILE, "");
 	return { success: true };
-}
+};
