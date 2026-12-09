@@ -14,7 +14,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=v2raya
 PKG_VERSION:=2.5.17
-PKG_RELEASE:=20
+PKG_RELEASE:=21
 
 PKG_SOURCE:=v2rayA-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/v2rayA/v2rayA/tar.gz/v$(PKG_VERSION)?
@@ -37,7 +37,7 @@ PKG_BUILD_FLAGS:=no-mips16
 # shipped by older OpenWrt releases is older than that, so let GOTOOLCHAIN
 # fetch the matching toolchain from proxy.golang.org during the build.
 # scripts/update-version.sh refreshes this after a major Go bump.
-V2RAYA_GO_TOOLCHAIN?=go1.27.4+auto
+V2RAYA_GO_TOOLCHAIN?=go1.27.5+auto
 
 GO_PKG:=github.com/v2rayA/v2rayA
 GO_PKG_BUILD_PKG:=github.com/v2rayA/v2rayA

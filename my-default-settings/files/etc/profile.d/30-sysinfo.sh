@@ -7,7 +7,7 @@ _sysinfo_tty_type="pts"
 if [ -z "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ] && [ -t 1 ]; then
 	_sysinfo_t=""
 	[ -e /proc/self/fd/1 ] && _sysinfo_t=$(readlink /proc/self/fd/1 2>/dev/null)
-	[ -n "$_sysinfo_t" ] \vert{}\vert{} _sysinfo_t=$(tty 2>/dev/null)
+	[ -n "$_sysinfo_t" ] || _sysinfo_t=$(tty 2>/dev/null)
 	case "$_sysinfo_t" in
 		/dev/tty[0-9]*)
 			_sysinfo_tty_type="vt"
@@ -83,9 +83,9 @@ fi
 			_status=$(ubus call network.interface.lan status 2>/dev/null)
 			if [ -n "$_status" ]; then
 				if command -v jsonfilter >/dev/null 2>&1; then
-					_ip=$(printf '\%s\n' "$_status" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
+					_ip=$(printf '%s\n' "$_status" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)
 				else
-					_ip=$(printf '\%s\n' "$_status" | awk -F'"' '
+					_ip=$(printf '%s\n' "$_status" | awk -F'"' '
 						/"ipv4-address"/ { in_v4 = 1 }
 						in_v4 && $2 == "address" && $4 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { print $4; exit }
 						in_v4 && /\]/ { in_v4 = 0 }
@@ -108,13 +108,13 @@ fi
 		for _d in $_lan_dev br-lan; do
 			[ -n "$_d" ] && [ -e "/sys/class/net/$_d" ] || continue
 			if command -v ip >/dev/null 2>&1; then
-				_ip=$(ip -4 addr show dev "$_d" 2>/dev/null \vert{} awk '$1 == "inet" { sub(/\/.*/, "", $2); print $2; exit }')
+				_ip=$(ip -4 addr show dev "$_d" 2>/dev/null | awk '$1 == "inet" { sub(/\/.*/, "", $2); print $2; exit }')
 			elif command -v ifconfig >/dev/null 2>&1; then
 				_ip=$(ifconfig "$_d" 2>/dev/null | awk '
 					/inet (addr:)?[0-9]/ {
 						for (i = 1; i <= NF; i++) {
 							if ($i ~ /^(addr:)?[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {
-								sub(/^addr:/, "", $i); print$i; exit
+								sub(/^addr:/, "", $i); print $i; exit
 							}
 						}
 					}
@@ -159,7 +159,7 @@ fi
 	wait_local_boot() {
 		[ -f "$BOOT_READY_FLAG" ] && return 0
 		[ -z "${FAILSAFE:-}" ] || return 0
-		[ "$_tty_type" = "vt" ] \vert{}\vert{} [ "$_tty_type" = "serial" ] || return 0
+		[ "$_tty_type" = "vt" ] || [ "$_tty_type" = "serial" ] || return 0
 
 		_b_up=0
 		[ -r /proc/uptime ] && read -r _b_up _ < /proc/uptime
@@ -229,9 +229,9 @@ fi
 		case "$1" in
 			*.*)
 				_f="${1#*.}00"
-				_d1=${_f\%${_f#?}}
+				_d1=${_f%${_f#?}}
 				_r=${_f#?}
-				_d2=${_r\%${_r#?}}
+				_d2=${_r%${_r#?}}
 				case "$_d1$_d2" in *[!0-9]*) return 1 ;; esac
 				;;
 			*)
@@ -315,4 +315,154 @@ fi
 			[ "$_use_en" -eq 1 ] && _l_tag="Smooth" || _l_tag="流畅"
 		elif [ "$_pct" -lt 70 ]; then
 			_l_clr="92"
-			[ "$_use_en
+			[ "$_use_en" -eq 1 ] && _l_tag="Normal" || _l_tag="正常"
+		elif [ "$_pct" -lt 100 ]; then
+			_l_clr="93"
+			[ "$_use_en" -eq 1 ] && _l_tag="Busy" || _l_tag="繁忙"
+		else
+			_l_clr="91"
+			[ "$_use_en" -eq 1 ] && _l_tag="Overload" || _l_tag="过载"
+		fi
+
+		format_label "$L_LOAD"
+		_l_str="${_pct}% (${_l_tag})"
+		if [ "$_use_en" -eq 1 ]; then
+			_vis_w=${#_l_str}
+		else
+			# "${_pct}% (" 占 ${#_pct}+3 列，2 个汉字占 4 列，")" 占 1 列
+			_vis_w=$(( ${#_pct} + 8 ))
+		fi
+		_spc=$(( 21 - _vis_w ))
+		[ "$_spc" -lt 1 ] && _spc=1
+
+		emit_cell "$_lbl" "$_l_clr" "$_l_str" "" "$_spc"
+	}
+
+	display_info() {
+		[ -n "$2" ] || return 0
+		format_label "$1"
+		_spc=$(( 21 - ${#2} ))
+		[ "$_spc" -lt 1 ] && _spc=1
+
+		emit_cell "$_lbl" "92" "$2" "" "$_spc"
+	}
+
+	# 根分区存储信息
+	set -f
+	set -- $(df -Ph / 2>/dev/null | awk 'NR==2 { sub(/%/, "", $(NF-1)); print $(NF-1), $(NF-4) }')
+	set +f
+	root_usage=${1:-0}
+	root_total=${2:-}
+	case "$root_usage" in ''|*[!0-9]*) root_usage=0 ;; esac
+
+	# CPU 核心数
+	_cpus=0
+	if [ -r /proc/cpuinfo ]; then
+		while read -r _k _; do
+			case "$_k" in processor|processor:) _cpus=$(( _cpus + 1 )) ;; esac
+		done < /proc/cpuinfo
+	fi
+	[ "$_cpus" -gt 0 ] || _cpus=1
+
+	# 运行时间与折算负载百分比
+	_secs=0
+	if [ -r /proc/uptime ]; then
+		read -r _up _ < /proc/uptime
+		_secs=${_up%%.*}
+	fi
+	case "$_secs" in ''|*[!0-9]*) _secs=0 ;; esac
+	_ud=$(( _secs / 86400 ))
+	_uh=$(( (_secs % 86400) / 3600 ))
+	_um=$(( (_secs % 3600) / 60 ))
+	[ "${#_uh}" -lt 2 ] && _uh="0$_uh"
+	[ "${#_um}" -lt 2 ] && _um="0$_um"
+	if [ "$_ud" -gt 0 ]; then
+		if [ "$_use_en" -eq 1 ]; then
+			time="${_ud}d ${_uh}:${_um}"
+		else
+			time="${_ud}天 ${_uh}:${_um}"
+		fi
+	else
+		time="${_uh}:${_um}"
+	fi
+
+	_l1="0.00"
+	if [ -r /proc/loadavg ]; then
+		read -r _l1 _ < /proc/loadavg
+	fi
+	to_centi "$_l1" || _centi=0
+	load_pct=$(( (_centi + _cpus / 2) / _cpus ))
+
+	# 物理内存信息
+	_mt=0; _mf=0; _mb=0; _mc=0
+	if [ -r /proc/meminfo ]; then
+		while read -r _k _v _; do
+			case "$_k" in
+				MemTotal:) _mt=$_v ;;
+				MemFree:)  _mf=$_v ;;
+				Buffers:)  _mb=$_v ;;
+				Cached:)   _mc=$_v ;;
+			esac
+		done < /proc/meminfo
+	fi
+
+	_mem_used=$(( _mt - _mf - _mb - _mc ))
+	[ "$_mem_used" -lt 0 ] && _mem_used=0
+	if [ "$_mt" -gt 10000000 ]; then
+		memory_usage=$(( ((_mem_used / 1024) * 100 + (_mt / 2048)) / (_mt / 1024) ))
+	elif [ "$_mt" -gt 0 ]; then
+		memory_usage=$(( (_mem_used * 100 + _mt / 2) / _mt ))
+	else
+		memory_usage=0
+	fi
+	memory_total=$(( _mt / 1024 ))
+
+	# 获取后台管理 IP
+	ip_address=$(get_lan_ip)
+	if [ -z "$ip_address" ] && [ "$_tty_type" = "pts" ]; then
+		_c=0
+		while [ -z "$ip_address" ] && [ "$_c" -lt 2 ]; do
+			sleep 1
+			_c=$(( _c + 1 ))
+			ip_address=$(get_lan_ip)
+		done
+	fi
+
+	# CPU 信息（英文模式下清洗中文字符与 ℃ 符号）
+	cpu_info=""
+	if [ -x /sbin/cpuinfo ]; then
+		if [ "$_use_en" -eq 1 ]; then
+			cpu_info=$(/sbin/cpuinfo 2>/dev/null | sed \
+				-e 's/℃/C/g' \
+				-e 's/°C/C/g' \
+				-e 's/核心/C/g' \
+				-e 's/核/C/g' \
+				-e 's/线程/T/g' | LC_ALL=C tr -cd '\40-\176\n' | awk '{
+				out = ""
+				for (i = 1; i <= 7 && i <= NF; i++) out = out (i > 1 ? " " : "") $i
+				print out
+			}')
+		else
+			cpu_info=$(/sbin/cpuinfo 2>/dev/null | awk '{
+				out = ""
+				for (i = 1; i <= 7 && i <= NF; i++) out = out (i > 1 ? " " : "") $i
+				print out
+			}')
+		fi
+	fi
+
+	# 双列自动对齐输出（固定 3 行 × 2 列）
+	display_load "$load_pct"
+	display_info "$L_UPTIME" "$time"
+
+	display "$L_MEM" "$memory_usage" "70" "0" "%" " of ${memory_total}MB"
+	display_info "$L_IP" "${ip_address:--}"
+
+	[ -n "$root_total" ] && display "$L_STORAGE" "$root_usage" "90" "0" "%" " of $root_total"
+	display_info "$L_CPU" "$cpu_info"
+
+	flush_row
+	printf '\n'
+)
+
+unset _sysinfo_tty_type
