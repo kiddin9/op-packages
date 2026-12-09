@@ -70,17 +70,29 @@
  	--top-h: 3.25rem;
  	--ctl-h: 2.25rem;              /* every control: inputs, selects, buttons, tabs, chips */
  	--label-w: 11.25rem;           /* form label column */
-@@ -86,8 +86,8 @@
+@@ -86,14 +86,14 @@
  	--main-max: clamp(calc(var(--content-max) + 2 * var(--sp-6)), 100% - 25rem, calc(var(--content-wide) + 2 * var(--sp-6)));
  
  	/* light: cool paper grey, olive accent text */
 -	--bg: #e9ecef;
 -	--bg-rail: #f4f5f7;
+-	--s1: #f8f9fa;
+-	--s2: #ffffff;
+-	--s3: #eef0f3;
+-	--s4: #e1e4e8;
+-	--line: #d6dade;
+-	--line-2: #c1c7ce;
 +	--bg: #f2f6fb;
 +	--bg-rail: #eaf0f8;
- 	--s1: #f8f9fa;
- 	--s2: #ffffff;
- 	--s3: #eef0f3;
++	--s1: #ffffff;
++    --s2: #f6f9fd;
++    --s3: #e9eff7;
++    --s4: #dce5f1;
++    --line: #dce4ee;
++    --line-2: #c1cddb;
+ 	--text: #14171a;
+ 	--text-2: #4a515a;
+ 	--text-3: #5f666f;
 @@ -474,7 +474,7 @@ html[data-rail="pinned"] .vt-brand-name:not([hidden]) { display: block; }
  	white-space: nowrap;
  }
@@ -123,7 +135,15 @@
  /* Card padding supplies the space after the final paragraph. */
  .cbi-section > p:last-child { margin-bottom: 0; }
  /* card header row */
-@@ -2767,7 +2774,22 @@ html:not([data-darkmode="true"]) .vt-login-page {
+@@ -995,6 +1002,7 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
+ 	padding: .75rem var(--card-px);
+ 	border-bottom: 1px solid var(--line);
+ 	font-size: var(--fs-md); font-weight: 600; letter-spacing: -.005em;
++	background-color: #f6f8fa;
+ }
+ .cbi-section > .cbi-title > h3 { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; margin: 0; font-size: var(--fs-md); font-weight: 600; }
+ /* headings further down a card: sub-section title with a hairline above */
+@@ -2767,7 +2775,22 @@ html:not([data-darkmode="true"]) .vt-login-page {
  }
  /* the backdrop (login.js: packets or starfield), between the grid and the card */
  .vt-login-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -147,7 +167,7 @@
  .vt-login-card {
  	padding: var(--sp-6);
  	background: var(--s1);
-@@ -2844,7 +2866,7 @@ body[data-page="admin-statistics-graphs"] p.controls > .nowrap > .cbi-button { m
+@@ -2844,7 +2867,7 @@ body[data-page="admin-statistics-graphs"] p.controls > .nowrap > .cbi-button { m
  .cbi-section-table .ifacebox-body img { width: 1.125rem; height: 1.125rem; }
  [id$="-ifc-description"], .cbi-value-field > div[id$="-ifc-description"] {
  	display: flex; flex-wrap: wrap; align-items: flex-start;
