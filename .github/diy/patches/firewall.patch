@@ -1,23 +1,14 @@
 --- a/firewall4/Makefile
 +++ b/firewall4/Makefile
-@@ -25,7 +25,8 @@ define Package/firewall4
- 	+kmod-nft-core +kmod-nft-fib +kmod-nft-offload \
- 	+kmod-nft-nat +kmod-nft-fullcone \
+@@ -54,7 +54,7 @@ define Package/firewall4
+ 	+kmod-nft-core +kmod-nft-fib +kmod-tcp-bbr +kmod-nft-offload \
+ 	+kmod-nft-nat +kmod-nft-nat6 +kmod-nft-fullcone \
  	+nftables-json \
 -	+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci
-+	+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci \
-+	+iptables +ip6tables +kmod-nft-fullcone +kmod-nft-socket +kmod-nft-tproxy
++	+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +iptables +ip6tables +kmod-nft-socket +kmod-nft-tproxy
    EXTRA_DEPENDS:=ucode (>=2022.03.22)
    PROVIDES:=uci-firewall
-   DEFAULT_VARIANT:=1
-@@ -39,6 +40,7 @@ endef
- define Package/firewall4/conffiles
- /etc/config/firewall
- /etc/nftables.d/
-+/etc/firewall.user
  endef
- 
- define Package/firewall4/install
 
 --- a/firewall/Makefile
 +++ b/firewall/Makefile
