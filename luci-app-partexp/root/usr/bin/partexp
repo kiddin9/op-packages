@@ -1,853 +1,1656 @@
 #!/bin/sh
-
 #
-# Copyright (C) 2021-2026  sirpdboy  <herboy2008@gmail.com> https://github.com/sirpdboy/luci-app-partexp
-#
-# This is free software, licensed under the Apache License, Version 2.0 .
+# Copyright (C) 2021-2026 Sirpdboy <herboy2008@gmail.com> https://github.com/sirpdboy/luci-app-partexp
+# Licensed under the Apache License, Version 2.0.
 #
 
 CONFIG="partexp"
-LOCK=/var/lock/$CONFIG.lock
-LOGD=/var/$CONFIG
-LOG=$LOGD/bk$CONFIG.log
+LOCK="/var/lock/partexp.lock"
+LOGD="/var/partexp"
+BK_LOG="$LOGD/bkpartexp.log"
+UI_LOG="/tmp/partexp.log"
+STATUS_FILE="/tmp/partexp.status"
 
-[ -d "$LOGD" ] || mkdir -p $LOGD
+FROM_RPCD=0
+ORIG_ANON_MOUNT=""
+ORIG_AUTO_MOUNT=""
+FSTAB_MODIFIED=0
+DOCKER_WAS_RUNNING=0
+LOCK_OWNED=0
 
+mkdir -p "$LOGD" /var/lock
 
-init_env() {
-    [ ! -f "$LOG" ] && echo " " > $LOG
+emit_line() {
+	local line="$1"
+	printf '%s\n' "$line"
+	printf '%s\n' "$line" >> "$BK_LOG" 2>/dev/null
+	if [ "$FROM_RPCD" -eq 0 ]; then
+		printf '%s\n' "$line" >> "$UI_LOG" 2>/dev/null
+	fi
 }
 
-gen_log() {
-    log " == 开始执行 == " | tee -a $LOG
+log() {
+	emit_line " $(date +'%Y-%m-%d %H:%M:%S') $*"
 }
 
-log(){
-    echo -e " $(date +'%Y-%m-%d %H:%M:%S') $*" | tee -a $LOG
+logn() {
+	emit_line " $*"
 }
 
-logn(){
-    echo -e " $*" | tee -a $LOG
+is_pid_alive() {
+	local pid="$1"
+	[ -n "$pid" ] || return 1
+	case "$pid" in
+		*[!0-9]*) return 1 ;;
+	esac
+	kill -0 "$pid" 2>/dev/null || return 1
+	if [ -r "/proc/$pid/comm" ]; then
+		grep -q "partexp" "/proc/$pid/comm" 2>/dev/null && return 0
+	fi
+	if [ -r "/proc/$pid/cmdline" ]; then
+		tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "partexp" || return 1
+	fi
+	return 0
 }
 
-# 获取当前 overlay 的数据目录。
-# 不要写死 /overlay：部分固件（如 Kwrt/ImmortalWrt 的部分机型）把 rootfs_data
-# 挂在 /rom/overlay，而 /overlay 只存在于 preinit 的挂载命名空间里。
-get_overlay_src() {
-    local src upper
-    upper=$(sed -n 's/.*upperdir=\([^,]*\).*/\1/p' /proc/self/mountinfo 2>/dev/null | head -1)
-    src="${upper%/upper}"
-    if [ -n "$src" ] && [ -d "$src" ]; then
-        echo "$src"
-        return 0
-    fi
-    for src in /overlay /rom/overlay; do
-        if [ -d "$src" ]; then
-            echo "$src"
-            return 0
-        fi
-    done
-    return 1
+acquire_lock() {
+	if [ -f "$LOCK" ]; then
+		local old_pid
+		old_pid=$(cat "$LOCK" 2>/dev/null | tr -d ' \r\n')
+		if [ -n "$old_pid" ] && [ "$old_pid" != "$$" ] && is_pid_alive "$old_pid"; then
+			log "错误：已有另一个分区扩容任务正在运行 (PID: $old_pid)"
+			exit 1
+		fi
+	fi
+	echo "$$" > "$LOCK"
+	LOCK_OWNED=1
 }
 
-load_uci_config() {
-    if [ -f "/etc/config/$CONFIG" ]; then
-        target_function=$(uci -q get $CONFIG.global.target_function)
-        target_disk=$(uci -q get $CONFIG.global.target_disk)
-        keep_config=$(uci -q get $CONFIG.global.keep_config)
-        format_type=$(uci -q get $CONFIG.global.format_type)
+cleanup_and_exit() {
+	local code="${1:-1}"
+	trap - INT TERM
 
-        target_function="${target_function:-/opt}"
-        keep_config="${keep_config:-0}"
-        format_type="${format_type:-0}"
-        
-        return 0
-    else
-        log "警告：配置文件不存在"
-        return 1
-    fi
-}
+	if [ "$FSTAB_MODIFIED" -eq 1 ]; then
+		[ -n "$ORIG_ANON_MOUNT" ] && uci -q set fstab.@global[0].anon_mount="$ORIG_ANON_MOUNT"
+		[ -n "$ORIG_AUTO_MOUNT" ] && uci -q set fstab.@global[0].auto_mount="$ORIG_AUTO_MOUNT"
+		uci -q commit fstab
+		FSTAB_MODIFIED=0
+	fi
 
-is_disk_mounted() {
-    DISK=$1
-    if mount | grep -q "$DISK "; then
-        return 0
-    else
-        return 1
-    fi
-}
+	if [ "$DOCKER_WAS_RUNNING" -eq 1 ] && [ -x /etc/init.d/dockerd ]; then
+		log "正在恢复启动 Docker 服务..."
+		/etc/init.d/dockerd start >/dev/null 2>&1
+		DOCKER_WAS_RUNNING=0
+	fi
 
-mount_device() {
-    local DEVICE=$1
-    local MOUNT_POINT=$2
-    local TYPE=$3
-    
-    if [ ! -e "$DEVICE" ]; then
-        log "设备 $DEVICE 不存在"
-        return 1
-    fi
+	if [ "$code" -eq 0 ]; then
+		echo "success" > "$STATUS_FILE" 2>/dev/null
+		log "[100%] == 操作完成 =="
+	elif [ "$code" -eq 2 ]; then
+		echo "need_reboot" > "$STATUS_FILE" 2>/dev/null
+		log "提示：请重启设备以使新的分区挂载配置完全生效（重启设备）"
+		log "[100%] == 操作完成 =="
+	else
+		echo "error" > "$STATUS_FILE" 2>/dev/null
+		log "== 操作失败（已安全中止） =="
+	fi
 
-    if [ ! -d "$MOUNT_POINT" ]; then
-        log "挂载点 $MOUNT_POINT 不存在，正在创建..."
-        mkdir -p "$MOUNT_POINT"
-        if [ $? -ne 0 ]; then
-            log "无法创建挂载点 $MOUNT_POINT"
-            return 1
-        fi
-    fi
-
-    if mount | grep -q "$DEVICE"; then
-        log "设备 $DEVICE 已挂载到其他位置"
-        return 1
-    fi
-
-    if mount | grep -q "$MOUNT_POINT"; then
-        log "挂载点 $MOUNT_POINT 已被其他设备占用"
-        return 1
-    fi
-
-    log "正在挂载 $DEVICE 到 $MOUNT_POINT..."
-    
-    mount $TYPE "$DEVICE" "$MOUNT_POINT" >/dev/null 2> /dev/null
-    
-    if [ $? -eq 0 ]; then
-        log "挂载成功: $DEVICE -> $MOUNT_POINT"
-        return 0
-    else
-        log "挂载失败: $DEVICE -> $MOUNT_POINT"
-        return 1
-    fi
-}
-
-# 取消硬盘挂载
-umount_disk() {
-    DISK=$1
-    MOUNT=''
-    eval $(block info "$DISK" | grep -o -e "MOUNT=\S*")
-    if [ "$MOUNT" ]; then
-        umount $DISK 2>/dev/null
-        if [ $? -eq 0 ]; then
-            log "取消挂载:$DISK成功"
-        else
-            log "取消挂载:$DISK失败,请手动操作"
-        fi
-    else
-        log "设备/dev/$DISK未挂载"
-    fi
-}
-
-# 从 block info 中提取指定字段的值
-get_block() {
-    local DISK=$1
-    local TYPE=$2
-    local value
-    value=`mount | grep $DISK |awk -F $TYPE '{print $2}' |awk '{print $1}' | head -1`
-    echo $value
-}
-
-# 检查是否有共享挂载（如 Samba 或 NFS）
-check_shared_mount() {
-    DISK=$1
-    if [ -f /etc/config/samba ]; then
-        SHARED=$(grep -q "/dev/$DISK" /etc/config/samba)
-        if [ $? -eq 0 ]; then
-            log "检测到 Samba 共享挂载: /dev/$DISK"
-            return 0
-        fi
-    fi
-    
-    if [ -f /etc/exports ]; then
-        SHARED=$(grep -q "/dev/$DISK" /etc/exports)
-        if [ $? -eq 0 ]; then
-            log "检测到 NFS 共享挂载: /dev/$DISK"
-            return 0
-        fi
-    fi
-    return 1
-}
-
-usamba(){
-    s=$1
-    [ -e "/etc/config/$s" ] && {
-        msum=$(grep -c "config sambashare" /etc/config/$s)
-        for i in $(seq 0 $((msum)));do
-            pdev=`uci -q get $s.@sambashare[$i].path `
-            [ "$pdev" = "$2" ] && {
-                uci delete $s.@sambashare[$i] 
-                uci commit $s
-                log "分区/dev/$b被挂载$MOUNT共享使用，删除$s共享成功！"  
-                sleep 5
-            }
-        done
-    }
-    
-    if [ -f /etc/config/$s ]; then
-        sed -i "/\/dev\/$b/d" /etc/config/$s
-        /etc/init.d/$s restart
-    fi
-    
-    if [ -f /etc/exports ]; then
-        sed -i "/\/dev\/$b/d" /etc/exports
-        /etc/init.d/nfs restart
-    fi
-}
-
-is_disk_partitioned() {
-    PARTITION_COUNT=$(fdisk -l /dev/$1 2>/dev/null | grep -E "^/dev/$2" | wc -l)
-    if [[ "$PARTITION_COUNT" -gt 0 ]]; then
-        echo 1 
-    else
-        echo 0 
-    fi
-}
-
-partednew(){
-    DISK=$1
-    parted -s /dev/$DISK mklabel gpt
-    parted -s /dev/$DISK mkpart primary ext4 1MiB -1
-}
-
-fdisknew(){
-    echo -e "n\np\n\n\n\nw" | fdisk /dev/$1 >/dev/null 2> /dev/null
-}
-
-fdisksave(){
-    echo -e "n\w" | fdisk /dev/$1 >/dev/null 2> /dev/null
-}
-
-# 格式化磁盘函数 DISK=/dev/sda1 ;TYPE=btrfs
-format_disk() {   
-    local DISK=$1
-    local TYPE=$2
-    [[ $TYPE == '0' || $TYPE == '' ]] && TYPE="ext4"
-    log "正在格式化 $DISK "
-    mkfs.$TYPE -F "$DISK" >/dev/null 2>/dev/null
-    if [ $? -eq 0 ]; then
-        log "格式化 $TYPE 成功 $DISK"
-        return 0
-    else
-        log "格式化 $TYPE 失败 $DISK"
-        return 1
-    fi
-}
-
-
-# 获取系统盘
-get_system_disk() {
-    rom_dev=$(df -h 2>/dev/null | grep boot | awk '{print $1}' | head -1 )
-    [ -z "${rom_dev}" ] && rom_dev=$(df -P /boot 2>/dev/null | awk 'NR==2 {print $1}')
-    [ -z "${rom_dev}" ] && rom_dev=$(blkid -t TYPE="squashfs" 2>/dev/null | awk -F : 'NR==1 {print $1}')
-    [ -z "${rom_dev}" ] && TDISK=`lsblk -l -o NAME,MOUNTPOINTS | grep -E '/rom'| grep -v '/rom/' | head -1 | awk '{print $1}'` && rom_dev="/dev/$TDISK"
-    if [ -n "$rom_dev" ]; then
-        case "$rom_dev" in
-            /dev/sd[a-z][0-9]*)
-                disk=$(echo "$rom_dev" | sed 's/[0-9]*$//')
-                ;;
-            /dev/nvme[0-9]*n[0-9]*p[0-9]*)
-                disk=$(echo "$rom_dev" | sed 's/p[0-9]*$//')
-                ;;
-            /dev/mmcblk[0-9]*p[0-9]*)
-                disk=$(echo "$rom_dev" | sed 's/p[0-9]*$//')
-                ;;
-            /dev/vd[a-z][0-9]*)
-                disk=$(echo "$rom_dev" | sed 's/[0-9]*$//')
-                ;;
-            /dev/mtdblock*)
-                disk="$rom_dev"
-                ;;
-            /dev/ubiblock*)
-                disk="$rom_dev"
-                ;;
-            /dev/root)
-                # 特殊处理 /dev/root
-                disk=$(lsblk -no PKNAME / 2>/dev/null)
-                if [ -n "$disk" ]; then
-                    disk="/dev/$disk"
-                fi
-                ;;
-            *)
-                # 尝试通用匹配
-                if echo "$rom_dev" | grep -qE '^/dev/[a-z]+[0-9]+'; then
-                    disk=$(echo "$rom_dev" | sed 's/[0-9]*$//')
-                fi
-                ;;
-        esac
-    fi
-    
-    if [ -n "$disk" ] && [ ! -b "$disk" ]; then
-        disk=""
-    fi
-    
-    echo "$disk"
-}
-
-get_all_disks() {
-    DISKS=`find /dev -regex '.*/\(sd[a-z]\|mmcblk[0-9]\+\|sata[a-z]\|nvme[0-9]\+n[0-9]\+\|vd[a-z]\)$'`
-    echo "$DISKS"
-}
-
-check_part_space() {
-    DISK=$1 
-    info=$(lsblk -no SIZE,FSTYPE,MOUNTPOINT "$DISK" | awk '{print $1}')
-    if [ -z "$info" ]; then
-        echo "物理大小: 未知（可能是未格式化的裸分区）"
-    else
-        echo $info |awk -F '.' '{print $1}' | sed 's/[A-Za-z]//g'
-    fi
-}
-
-check_free_space() {
-    DISK=$1 
-    PARTED_OUTPUT=$(parted -s /dev/$DISK unit GB print free 2>/dev/null)
-    FREE_SPACE=$(echo "$PARTED_OUTPUT" | awk '/Free Space/ {last=$3} END {print last}' | sed 's/GB$//')
-    echo $FREE_SPACE | cut -d'.' -f1
-}
-
-show_partition_info() {
-    local partition="$1" 
-    if [ ! -e "$partition" ]; then
-        logn "错误：分区 $partition 不存在！"
-        return 1
-    fi
-    logn " === 分区信息 [$partition] ==="
-    local lsblk_info=$(lsblk -no SIZE,FSTYPE,MOUNTPOINT "$partition" 2>/dev/null)
-    if [ -z "$lsblk_info" ]; then
-        logn "物理大小: 未知（可能是未格式化的裸分区）"
-    else
-        local size=$(echo "$lsblk_info" | awk '{print $1}')
-        local fstype=$(echo "$lsblk_info" | awk '{print $2}')
-        local mountpoint=$(echo "$lsblk_info" | awk '{print $3}')
-        logn "物理大小: $size    文件系统: ${fstype:-未知}  挂载点: ${mountpoint:-未挂载}"
-    fi
-    if df "$partition" &>/dev/null; then
-        local df_info=$(df -h "$partition" | tail -n 1  | awk 'NR=2 {print $2,$3,$4,$5}')
-        logn "[已挂载] 空间使用情况:"
-        logn "总容量: $(echo "$df_info" | awk '{print $1}')  已用: $(echo "$df_info" | awk '{print $2}') 剩余: $(echo "$df_info" | awk '{print $3}')    使用率: $(echo "$df_info" | awk '{print $4}')"
-
-    else
-        logn "[未挂载] 无法查询使用情况（需先挂载）"
-    fi
-
-    local disk="${partition%[0-9]*}" 
-    local part_num="${partition##*[!0-9]}"
-    logn "分区表信息:"
-    logn `parted -s "$disk" unit MiB print | grep -w "^ $part_num" | awk '{print "起始: " $2 " MiB | 结束: " $3 " MiB | 类型: " $5}'`
-    
-}
-
-get_next_partition_number() {
-    DISK=$1
-    PARTITIONS=$(fdisk -l /dev/$DISK 2>/dev/null | grep -v boot | grep -E "^/dev/$DISK" | awk '{print $1}' | sed 's/\/dev\/[a-z]*//g' | awk -F '[^0-9]+' '{print $NF}')
-    MAX_PARTITION=$(echo "$PARTITIONS" | sort -n | tail -n 1)
-    NEXT_PARTITION=$(awk -v n="$MAX_PARTITION" 'BEGIN { print n + 1 }')
-    echo "$NEXT_PARTITION"
-}
-
-get_last_partition_number() {
-    DISK=$1
-    PARTITIONS=$(fdisk -l /dev/$DISK 2>/dev/null | grep -v boot | grep -E "^/dev/$DISK" | awk '{print $1}' | sed 's/\/dev\/[a-z]*//g' | awk -F '[^0-9]+' '{print $NF}')
-    MAX_PARTITION=$(echo "$PARTITIONS" | sort -n | tail -n 1)
-    echo "$MAX_PARTITION"
-}
-
-get_partition_number() {
-    DISK=$1
-    PARTITIONS=$(fdisk -l /dev/$DISK 2>/dev/null | grep -v boot | grep -E "^/dev/$DISK" | awk '{print $1}' | sed 's/\/dev\/[a-z]*//g' | wc -l)
-    echo "$PARTITIONS"
-}
-
-rootpt_resize() {
-    if [ ! -e /etc/rootpt-resize ]; then
-        log "--->请稍侯，系统根分区扩展中<---"
-        ROOTBLK="$(readlink -f /sys/dev/block/"$(awk -e '$9="/dev/root"{print $3}' /proc/self/mountinfo)")"
-        ROOTDISK="/dev/$(basename "${ROOTBLK%/}")"
-        ROOTPART="${ROOTBLK##*[^0-9]}"
-        partplace=$(fdisk -l 2>/dev/null | grep "$ROOTDISK" | awk '{print $5}' )
-        log "--->根分区$ROOTDISK：$partplace <---" 
-        sleep 3
-        parted -f -s "${ROOTDISK}" resizepart "${ROOTPART}" 100%
-        mount_root done
-        touch /etc/rootpt-resize
-        sleep 3
-        log "--->系统根分区扩展成功！<---" 
-        partplace=$(fdisk -l 2>/dev/null | grep "$ROOTDISK" | awk '{print $5}' )
-        log "--->根分区$ROOTDISK扩展后容量：$partplace <---" 
-        log "--->如果没生效，请重启设备<---"
-        expquit 2
-    else
-        log "已经扩展过或者挂载分区过，请删除分区或者重置重新操作或者联系作者sirpdboy！"
-        expquit 1
-    fi
-}
-
-rootfs_resize() {
-    if [ ! -e /etc/rootfs-resize ] && [ -e /etc/rootpt-resize ]; then
-        log "--->请稍侯，系统根分区扩展中<---"
-        ROOTBLK="$(readlink -f /sys/dev/block/"$(awk -e '$9="/dev/root"{print $3}' /proc/self/mountinfo)")"
-        ROOTPART="${ROOTBLK##*[^0-9]}"
-        ROOTDISK="/dev/$(basename "${ROOTBLK%/}")"
-        partplace=$(fdisk -l 2>/dev/null | grep "$ROOTDISK" | awk '{print $5}' )
-        log "--->根分区$ROOTDISK：$partplace <---" 
-        sleep 3
-        parted -f -s "${ROOTDISK}" resizepart "${ROOTPART}" 100%
-        mount_root done
-        touch /etc/rootpt-resize
-        sleep 3
-        log "--->系统根分区扩展成功！<---" 
-        partplace=$(fdisk -l 2>/dev/null | grep "$ROOTDISK" | awk '{print $5}' )
-        log "--->根分区$ROOTDISK扩展后容量：$partplace <---" 
-        log "--->请稍侯，系统overlay扩展中<---"
-        df -h /overlay | awk 'NR=2 {printf " overlay扩展前: 总容量: %s 已用: %s 剩余: %s 使用率: %s", $2, $3, $4, $5}'
-        LOOPDEV="$(awk -e '$5="/overlay"{print $9}' /proc/self/mountinfo)"
-        if [ -z "${LOOPDEV}" ]; then
-            LOOP_DEV="$(losetup -f)"
-            losetup "${LOOPDEV}" "${ROOTDEV}"
-        fi
-        
-        FSTYPE=$(blkid -o value -s TYPE "$LOOPDEV" 2>/dev/null)
-        umount -l /overlay
-        mount -t tmpfs -o size=128M tmpfs /overlay
-        losetup -d /dev/loop0
-        losetup -fP ${ROOTDISK}
-        
-        case "$FSTYPE" in
-            f2fs)
-                umount /overlay || { log "错误：无法卸载 /overlay"; expquit 1; }
-                fsck.f2fs -f "$LOOPDEV" 
-                resize.f2fs -f "$LOOPDEV" || { log "错误：f2fs 调整大小失败"; expquit 1; }
-                ;;
-            ext4)
-                resize2fs -f "$LOOPDEV" || { log "错误：ext4 调整大小失败"; expquit 1; }
-                ;;
-            *)
-                log "--->分区格式 $FSTYPE 不识别，overlay 扩展失败！<---"
-                expquit 1
-                ;;
-        esac
-        
-        mount_root done
-        touch /etc/rootfs-resize
-        sleep 3
-        log "--->系统overlay扩展成功！<---" 
-        df -h /overlay | awk 'NR=2 {printf " overlay扩展后: 总容量: %s 已用: %s 剩余: %s 使用率: %s", $2, $3, $4, $5}'
-        log "--->如果没生效，请重启设备<---"
-        expquit 2
-    else
-        log "已经扩展过或者挂载分区过，请删除分区或者重置重新操作或者联系作者sirpdboy！"
-        expquit 1
-    fi
-}
-
-
-# 修改 fdiskB 函数，使用环境变量参数
-fdiskB() {
-    a=$1
-    b=$1$2
-    log "开始检测目标$a信息"
-    log "检测/dev/$a是否需要分区和格式化"
-    
-    block detect > /etc/config/fstab
-    uci -q set fstab.@global[0].anon_mount='0'
-    uci -q set fstab.@global[0].auto_mount='0'
-    # 注意：'uci commit fstab' 会让 procd 重载 /etc/init.d/fstab，而它的
-    # stop() 是 '/sbin/block umount'，会把 /rom 和当前 /overlay 一起卸载。
-    # 扩展 overlay 时当前 overlay 正是配置拷贝源，所以此时不能提交。
-    [ "$target_function" = "/overlay" ] || uci commit fstab
-    
-    if [ "$target_function" = '/opt' ]; then
-        /etc/init.d/dockerd stop >/dev/null 2> /dev/null
-        amount=`mount |grep /opt | awk '{print $1}'`
-        if [ -n "$amount" ]; then
-            umount $amount >/dev/null 2> /dev/null
-            log "取消/opt之前的挂载$amount成功！"
-        fi
-        for OPT in $(mount |grep /opt | awk '{print $3}');do
-            umount $OPT >/dev/null 2> /dev/null
-            log "取消/opt之前的挂载$OPT成功！"
-        done
-    fi
-    
-    [ -d "/mnt/$b" ] || mkdir -p /mnt/$b
-    
-    if is_disk_mounted "/dev/$b"; then
-        log "设备 /dev/$b 已挂载，尝试取消挂载..."
-        if check_shared_mount $b; then
-            usamba samba4 $MOUNT
-            usamba samba $MOUNT
-            sleep 5
-        fi
-        umount_disk "/dev/$b" 
-        [ $? -ne 0 ] || umount_disk "/mnt/$b"
-    else
-        log "设备/dev/$b未挂载"
-        isfdisk=0
-        isP=$(is_disk_partitioned $a $b)
-        if [ "$isP" = '0' ]; then
-            fdisksave $a  
-            fdisknew $a
-            sleep 2
-            isfdisk=1
-        fi
-        isP=$(is_disk_partitioned $a $b)
-        if [[ "$isP" = '1' && "$isfdisk" = 1 ]]; then
-            log "分区$b建立成功！"
-        elif [[ "$isP" = '1' && "$isfdisk" = 0 ]]; then
-            log "检测目标分区$b已存在."
-        else
-            log "分区$b建立失败，请检查$b硬盘空间！"
-            expquit 1
-        fi
-        sleep 1
-    fi
-    
-    if is_disk_mounted "/dev/$b"; then
-        umount /dev/$b >/dev/null 2> /dev/null
-        [ $? -ne 0 ] && block umount /dev/$b >/dev/null 2> /dev/null
-    fi
-    sleep 5
-    if [[ "$target_function" = "/" || "$target_function" = "/overlay" ]]; then
-        # 整盘被自动挂载（如 /dev/sda -> /mnt/sda）时 mkfs 会拒绝执行
-        # （"apparently in use by the system"），所以先卸载整盘。
-        if mount | grep -q "^/dev/$a "; then
-            log "取消整盘挂载 /dev/$a ..."
-            block umount /dev/$a >/dev/null 2> /dev/null
-            umount /dev/$a >/dev/null 2> /dev/null
-            sleep 1
-        fi
-        format_disk "/dev/$b" $format_type
-    elif [[ "$format_type" != "0" || "$isfdisk" = "1" ]]; then
-        format_disk "/dev/$b" $format_type
-    else
-        log "设备/dev/$b如果未格式化,可能无法正常使用."
-    fi
-
-    TYPE=''
-    eval $(blkid "/dev/$b" | grep -o -e "TYPE=\S*")
-    log "检测设备/dev/$b分区$TYPE格式！"
-
-     sleep 1
-    if [ "$TYPE" = "ntfs" ]; then
-        if [ `which ntfs-3g` ]; then
-            if is_disk_mounted "/mnt/$b"; then
-                mount_device /dev/$b /mnt/$b "-t ntfs-3g"
-            fi
-        else 
-            if is_disk_mounted "/mnt/$b"; then
-                mount_device /dev/$b /mnt/$b "-t ntfs3"
-            fi
-        fi
-    else
-        mount /dev/$b /mnt/$b >/dev/null 2> /dev/null
-    fi
-
-     sleep 1
-    UUID=''
-    eval $(block info /dev/$b | grep -o -e "UUID=\S*")
-    if [ ! "$UUID" ]; then 
-        log "获取/dev/$b设备UUID信息失败!"
-        expquit 1
-    else
-        log "获取/dev/$b设备UUID信息成功!" 
-    fi
-
-     sleep 1
-    case "$target_function" in
-        "/overlay") 
-            if [ "$keep_config" = "1" ]; then
-                SRC=$(get_overlay_src)
-                if [ -z "$SRC" ]; then
-                    log "错误：找不到当前 overlay 数据目录，已中止（未修改 fstab）"
-                    expquit 1
-                fi
-                log "正在从 $SRC 拷贝配置到 /mnt/$b ..."
-                if ! tar -C "$SRC" -cf - . | tar -C /mnt/$b/ -xf -; then
-                    log "错误：配置拷贝失败，已中止（未修改 fstab，系统未受影响）"
-                    umount /dev/$b >/dev/null 2> /dev/null
-                    expquit 1
-                fi
-                if [ ! -f "/mnt/$b/upper/etc/config/network" ] && [ ! -f "/mnt/$b/etc/config/network" ]; then
-                    log "错误：拷贝校验失败（未找到 etc/config/network），已中止（未修改 fstab）"
-                    umount /dev/$b >/dev/null 2> /dev/null
-                    expquit 1
-                fi
-                umount /dev/$b >/dev/null 2> /dev/null 
-                [ $? -ne 0 ] && umount /mnt/$b >/dev/null 2> /dev/null 
-                [ $? -ne 0 ] && block umount /dev/$b >/dev/null 2> /dev/null 
-                block detect > /etc/config/fstab
-                OVERLAY=`uci -q get fstab.@mount[0].target`
-                if [[ "$OVERLAY" = "/overlay" || "$OVERLAY" = "/dev/loop0" ]]; then
-                    uci -q set fstab.@mount[0].uuid="${UUID}"
-                    uci -q set fstab.@mount[0].target='/overlay'
-                    uci -q set fstab.@mount[0].enabled='0'
-                fi
-                msum=$(grep -c "'mount'" /etc/config/fstab)
-                for i in $(seq 0 $((msum-1)))
-                do
-                    zuuid=`uci -q get fstab.@mount[$i].uuid`
-                    [ $? -ne 0 ] && break
-                    if [ "$zuuid" = "$UUID" ]; then
-                        uci -q set fstab.@mount[$i].target="/overlay"
-                        uci -q set fstab.@mount[$i].enabled='1'
-                    fi
-                done
-                uci set fstab.@global[0].delay_root="15"
-                uci commit fstab
-                log "保留数据overlay扩展/dev/$b成功！"
-                eval $(block info /dev/$b | grep -o -e "MOUNT=\S*")
-                echo $MOUNT $a> /etc/partexppath
-                log "扩容成功！可直接【在线升级】扩容升级了！"
-		show_partition_info /dev/$b
-                sleep 3
-
-                expquit 2
-            else
-                umount /dev/$b >/dev/null 2> /dev/null 
-                [ $? -ne 0 ] && umount /mnt/$b >/dev/null 2> /dev/null 
-                [ $? -ne 0 ] && block umount /dev/$b >/dev/null 2> /dev/null 
-                block detect > /etc/config/fstab
-                OVERLAY=`uci -q get fstab.@mount[0].target`
-                if [[ "$OVERLAY" = "/overlay" || "$OVERLAY" = "/dev/loop0" ]]; then
-                    uci -q set fstab.@mount[0].uuid="${UUID}"
-                    uci -q set fstab.@mount[0].target='/overlay'
-                    uci -q set fstab.@mount[0].enabled='0'
-                fi
-                msum=$(grep -c "'mount'" /etc/config/fstab)
-                for i in $(seq 0 $((msum-1)))
-                do
-                    zuuid=`uci -q get fstab.@mount[$i].uuid`
-                    [ $? -ne 0 ] && break
-                    if [ "$zuuid" = "$UUID" ]; then
-                        uci -q set fstab.@mount[$i].target="/overlay"
-                        uci -q set fstab.@mount[$i].enabled='1'
-                    fi
-                done
-                uci set fstab.@global[0].delay_root="15"
-                uci commit fstab
-                log "不保留数据overlay扩展/dev/$b成功！"
-                eval $(block info /dev/$b | grep -o -e "MOUNT=\S*")
-                echo $MOUNT $a> /etc/partexppath
-                log "扩容成功！可直接【在线升级】扩容升级了！"
-		show_partition_info /dev/$b
-                sleep 3
-                expquit 2
-            fi
-            ;;
-        "/opt")  
-            umount /dev/$b >/dev/null 2> /dev/null 
-            [ $? -ne 0 ] && umount /mnt/$b >/dev/null 2> /dev/null 
-            [ $? -ne 0 ] && block umount /dev/$b >/dev/null 2> /dev/null 
-            block detect > /etc/config/fstab
-            mkdir -p $target_function
-            msum=$(grep -c "'mount'" /etc/config/fstab)
-            mount_device /dev/$b "$target_function"
-            for i in $(seq 0 $((msum-1)))
-            do
-                zuuid=`uci -q get fstab.@mount[$i].uuid`
-                [ $? -ne 0 ] && break
-                if [ "$zuuid" = "$UUID" ]; then
-                    uci -q set fstab.@mount[$i].target="$target_function"
-                    uci -q set fstab.@mount[$i].enabled='1'
-                fi
-            done
-            uci commit fstab
-            if is_disk_mounted "/opt"; then
-                log "/dev/$b分区扩容和挂载到$target_function成功！"
-                eval $(block info /dev/$b | grep -o -e "MOUNT=\S*")
-                echo $MOUNT $a> /etc/partexppath
-                log "扩容成功！可直接【在线升级】扩容升级了！"
-		show_partition_info /dev/$b
-                expquit 2
-            else
-                log "/dev/$b分区扩容和挂载到$target_function失败！" 
-            fi
-            ;;
-        "/")
-            ROOTBLK="$(readlink -f /sys/dev/block/"$(awk '$9="/dev/root"{print $3}' /proc/self/mountinfo)")"
-            [ -z "$ROOTBLK" ] && { log "错误：无法获取根分区块设备"; expquit 1; }
-            ROOTDISK="/dev/$(basename "${ROOTBLK%/}")"
-            FSTYPE=$(blkid -o value -s TYPE "$ROOTDISK" 2>/dev/null)
-            if [[ "$FSTYPE" != "squashfs" && -n "$FSTYPE" ]]; then
-                if [ "$target_function" = '/' ]; then
-                    FREE_SPACE=$(check_free_space $(basename $DISK))
-                    log "目标盘 $ROOT_PART $FSTYPE有剩余空间: $FREE_SPACE Gb"
-                    if [[ "$FREE_SPACE" -gt 2 ]]; then
-                        rootpt_resize
-                        expquit 2
-                    else
-                        log "目标盘 $SYSTEM_DISK $FSTYPE没有足够的剩余空间！"
-                        expquit 1
-                    fi
-                fi
-                if [ "$target_function" = '/overlay' ]; then
-                    FREE_SPACE=$(check_free_space $(basename $DISK))
-                    log "目标盘 $ROOT_PART $FSTYPE有剩余空间: $FREE_SPACE Gb"
-                    if [[ "$FREE_SPACE" -gt 2 ]]; then
-                        rootfs_resize
-                        eval $(block info /dev/$b | grep -o -e "MOUNT=\S*")
-                        log "/dev/$b分区扩容和挂载到$target_function成功！"
-                        echo $MOUNT $a> /etc/partexppath
-                        log "扩容成功！可直接【在线升级】扩容升级了！"
-			show_partition_info /dev/$b
-                        expquit 2
-                    else
-                        log "目标盘 $SYSTEM_DISK $FSTYPE没有足够的剩余空间！"
-                        expquit 1
-                    fi
-                fi
-            else
-                log "目标硬盘不支持/根分区扩展！请换EXT4固件！"
-            fi
-            sleep 3
-            expquit 2
-            ;;
-        *)
-            umount /dev/$b >/dev/null 2> /dev/null 
-            [ $? -ne 0 ] && umount /mnt/$b >/dev/null 2> /dev/null 
-            [ $? -ne 0 ] && block umount /dev/$b >/dev/null 2> /dev/null 
-            block detect > /etc/config/fstab
-            mkdir -p /mnt/$b
-            msum=$(grep -c "'mount'" /etc/config/fstab)
-            mount_device /dev/$b /mnt/$b
-            for i in $(seq 0 $((msum-1)))
-            do
-                zuuid=`uci -q get fstab.@mount[$i].uuid`
-                [ $? -ne 0 ] && break
-                if [ "$zuuid" = "$UUID" ]; then
-                    uci -q set fstab.@mount[$i].target="/mnt/$b"
-                    uci -q set fstab.@mount[$i].enabled='1'
-                fi
-            done
-            uci commit fstab
-            if is_disk_mounted /mnt/$b; then
-                log "/dev/$b分区扩容和挂载到/mnt/$b成功！" 
-                eval $(block info /dev/$b | grep -o -e "MOUNT=\S*")
-                echo $MOUNT $a> /etc/partexppath
-                log "扩容成功！可直接【在线升级】扩容升级了！"
-		show_partition_info /dev/$b
-                expquit 2
-            else
-                log "/dev/$b分区扩容和挂载到/mnt/$b失败！" 
-            fi
-            ;;
-    esac
-}
-
-autopart() {
-
-    [ -f $LOCK ] && expquit 1
-    if [ -f "/etc/config/$CONFIG" ]; then
-        target_function=$(uci -q get partexp.global.target_function)
-        target_disk=$(uci -q get partexp.global.target_disk)
-        keep_config=$(uci -q get partexp.global.keep_config)
-        format_type=$(uci -q get partexp.global.format_type)
-        export target_function="${target_function:-/opt}"
-        export keep_config="${keep_config:-0}"
-        export format_type="${format_type:-0}"
-        export target_disk="${target_disk:-sda}"
-    fi
-    touch $LOCK
-    init_env
-    gen_log
-    
-    uci -q set fstab.@global[0].anon_mount='0'
-    uci -q set fstab.@global[0].auto_mount='0'
-    uci commit fstab
-    
-    [ -e "/etc/config/dockerd" ] && /etc/init.d/dockerd stop >/dev/null 2> /dev/null 
-    
-    DISK=${target_disk}
-    NEXTPART=1
-    DISKSALL=$(get_all_disks)
-    DISK_COUNT=$(echo "$DISKSALL" | wc -l) 
-    log "系统中检测到的硬盘数量: $DISK_COUNT"
-    log "硬盘信息列表:" $DISKSALL
-    
-    SYSTEM_DISK=$(get_system_disk)
-    log "系统盘: "$SYSTEM_DISK
-    
-    case "$SYSTEM_DISK" in
-        /dev/$DISK*) 
-            fdisksave /dev/$DISK
-            log "操作功能：$target_function ，系统盘：/dev/$DISK"
-
-            PARTITIONSUM=$(get_partition_number $DISK)
-            log "目标盘 $DISK 一共有分区数: $PARTITIONSUM个"
-            
-            if [[ "$PARTITIONSUM" -gt 2 ]]; then
-                FREE_SPACE=$(check_free_space $(basename $DISK))
-                log "目标盘 $DISK 有剩余空间: $FREE_SPACE Gb"
-                if [[ "$FREE_SPACE" -gt 2 ]]; then
-                    NEXTPART=$(get_next_partition_number $DISK)
-                else
-                    NEXTPART=$(get_last_partition_number $DISK)
-                fi
-            else 
-                FREE_SPACE=$(check_free_space $(basename $DISK))
-                log "目标盘 $DISK 有剩余空间: $FREE_SPACE Gb"
-                if [[ "$FREE_SPACE" -gt 2 ]]; then
-                    NEXTPART=$(get_next_partition_number $DISK)
-                else
-                    log "目标盘 $SYSTEM_DISK 没有足够的剩余空间！"
-                    expquit 1
-                fi
-            fi
-            ;;
-        *)
-            log "操作功能：$target_function ，非系统盘：/dev/$DISK"
-            PARTITIONSUM=$(get_partition_number $DISK)
-            log "目标盘 $DISK 一共有分区数: $PARTITIONSUM个"
-            
-            if [[ "$PARTITIONSUM" -gt 1 ]]; then
-                FREE_SPACE=$(check_free_space $(basename $DISK))
-                log "目标盘 $DISK 有剩余空间: $FREE_SPACE Gb"
-                [[ $FREE_SPACE -gt 2 ]] && NEXTPART=$(get_next_partition_number $DISK) || NEXTPART=$(get_last_partition_number $DISK)
-            else 
-                NEXTPART=1
-            fi
-            ;;
-    esac
-    
-    log "定位到操作目标设备分区:/dev/$DISK$NEXTPART"
-    
-    case "$DISK" in
-        vd*|sd*) fdiskB $DISK $NEXTPART;;
-        nvme*|mmc*) fdiskB $DISK p$NEXTPART;;
-        # mtdblock*|ubiblock*) fdiskB $DISK $NEXTPART;;
-        *)
-            log "目标设备/dev/$DISK暂不支持！请联系作者sirpdboy！"
-            ;;
-    esac
-    expquit 1
-}
-
-
-stop() {
-    rm -f $LOCK 2>/dev/null
+	if [ "$LOCK_OWNED" -eq 1 ]; then
+		rm -f "$LOCK" 2>/dev/null
+		LOCK_OWNED=0
+	fi
+	exit "$code"
 }
 
 expquit() {
-    rm -f $LOCK
-    # 只有非 overlay 模式才在开头改过 anon_mount/auto_mount，需要恢复；
-    # overlay 模式为避免 block umount 没有提交，这里也就不能再 commit。
-    if [ "$target_function" != "/overlay" ]; then
-        uci -q set fstab.@global[0].anon_mount='1'
-        uci -q set fstab.@global[0].auto_mount='1'
-        uci commit fstab
-    fi
-    [ -e "/etc/config/dockerd" ] && /etc/init.d/dockerd restart >/dev/null 2> /dev/null 
-    [ "$1" = "2" ] && log "如果没生效，请重启设备"
-    sleep 1
-    log "== 操作完成 =="
-    [ "$1" = "3" ] && log "重启中...\n" && reboot 
-    exit $1
+	cleanup_and_exit "${1:-1}"
+}
+
+on_signal() {
+	log "警告：收到中断信号，正在清理并退出..."
+	cleanup_and_exit 1
+}
+
+make_part_name() {
+	local disk="$1"
+	local pnum="$2"
+	case "$disk" in
+		*[0-9]) printf '%sp%s' "$disk" "$pnum" ;;
+		*)      printf '%s%s' "$disk" "$pnum" ;;
+	esac
+}
+
+sectors_to_mib() {
+	awk -v s="${1:-0}" 'BEGIN { printf "%.0f", int((s + 0.0) / 2048.0) }'
+}
+
+format_size_human() {
+	local mb="$1"
+	awk -v mb="${mb:-0}" 'BEGIN {
+		v = mb + 0.0
+		if (v >= 1048576.0)
+			printf "%.2f TB", v / 1048576.0
+		else if (v >= 1024.0)
+			printf "%.2f GB", v / 1024.0
+		else
+			printf "%.0f MB", v
+	}'
+}
+
+get_dev_majmin() {
+	local dev="$1"
+	local bname="${dev#/dev/}"
+	[ -r "/sys/class/block/$bname/dev" ] && \
+		cat "/sys/class/block/$bname/dev" 2>/dev/null | tr -d ' \r\n'
+}
+
+get_mount_info() {
+	local mp="$1"
+	awk -v mp="$mp" '
+	function unesc(s) {
+		gsub(/\\040/, " ", s)
+		gsub(/\\011/, "\t", s)
+		gsub(/\\134/, "\\", s)
+		return s
+	}
+	unesc($5) == mp {
+		majmin = $3
+		fstype = ""
+		src = ""
+		for (i = 1; i <= NF; i++) {
+			if ($i == "-") {
+				fstype = $(i + 1)
+				src = unesc($(i + 2))
+				break
+			}
+		}
+	}
+	END {
+		if (majmin != "")
+			printf "%s\t%s\t%s\n", majmin, fstype, src
+	}
+	' /proc/self/mountinfo 2>/dev/null
+}
+
+get_overlay_src() {
+	local src upper
+	upper=$(awk '
+	$5 == "/" {
+		for (i = 1; i <= NF; i++) {
+			if ($i ~ /upperdir=/) {
+				s = $i
+				sub(/.*upperdir=/, "", s)
+				sub(/,.*/, "", s)
+				val = s
+			}
+		}
+	}
+	END { if (val != "") print val }
+	' /proc/self/mountinfo 2>/dev/null)
+
+	src="${upper%/upper}"
+	if [ -n "$src" ] && [ -d "$src" ]; then
+		echo "$src"
+		return 0
+	fi
+	for src in /overlay /rom/overlay; do
+		if [ -d "$src" ]; then
+			echo "$src"
+			return 0
+		fi
+	done
+	return 1
+}
+
+resolve_syspath_backing() {
+	local syspath="$1"
+	case "$syspath" in
+		*/block/loop*)
+			local loop_name bf
+			loop_name=$(basename "$syspath")
+			if [ -r "/sys/class/block/$loop_name/loop/backing_file" ]; then
+				bf=$(cat "/sys/class/block/$loop_name/loop/backing_file" 2>/dev/null)
+				if [ -b "$bf" ]; then
+					syspath=$(readlink -f "/sys/class/block/$(basename "$bf")" 2>/dev/null)
+				fi
+			fi
+			;;
+	esac
+	printf '%s' "$syspath"
+}
+
+resolve_system_storage() {
+	ROOT_FSTYPE=""
+	SYS_PART_DEV=""
+	SYS_PART_NUM=""
+	SYS_DISK_NAME=""
+	SYS_DISK_DEV=""
+	ACTIVE_OVERLAY_DEV=""
+
+	local info majmin fstype syspath
+	info=$(get_mount_info "/")
+	if [ -n "$info" ]; then
+		majmin=$(printf '%s' "$info" | cut -f1)
+		fstype=$(printf '%s' "$info" | cut -f2)
+		ROOT_FSTYPE="$fstype"
+	fi
+
+	if [ "$ROOT_FSTYPE" = "overlay" ]; then
+		local ov_src ov_info ov_mm raw_ov_sys ov_sys
+		ov_src=$(get_overlay_src 2>/dev/null)
+		if [ -n "$ov_src" ]; then
+			ov_info=$(get_mount_info "$ov_src")
+			if [ -n "$ov_info" ]; then
+				ov_mm=$(printf '%s' "$ov_info" | cut -f1)
+				raw_ov_sys=$(readlink -f "/sys/dev/block/$ov_mm" 2>/dev/null)
+				ov_sys=$(resolve_syspath_backing "$raw_ov_sys")
+				case "$raw_ov_sys" in
+					*/block/loop*) ;;
+					*)
+						[ -n "$ov_sys" ] && [ -e "$ov_sys" ] && ACTIVE_OVERLAY_DEV="/dev/$(basename "$ov_sys")"
+						;;
+				esac
+			fi
+		fi
+
+		local rom_info rom_mm
+		rom_info=$(get_mount_info "/rom")
+		if [ -n "$rom_info" ]; then
+			rom_mm=$(printf '%s' "$rom_info" | cut -f1)
+			syspath=$(readlink -f "/sys/dev/block/$rom_mm" 2>/dev/null)
+			syspath=$(resolve_syspath_backing "$syspath")
+		fi
+		[ -z "$syspath" ] && [ -n "$ov_sys" ] && syspath="$ov_sys"
+	else
+		if [ -n "$majmin" ]; then
+			syspath=$(readlink -f "/sys/dev/block/$majmin" 2>/dev/null)
+			syspath=$(resolve_syspath_backing "$syspath")
+		fi
+	fi
+
+	if [ -z "$syspath" ] || [ ! -e "$syspath" ]; then
+		local boot_info boot_mm sq_dev
+		boot_info=$(get_mount_info "/boot")
+		if [ -n "$boot_info" ]; then
+			boot_mm=$(printf '%s' "$boot_info" | cut -f1)
+			syspath=$(readlink -f "/sys/dev/block/$boot_mm" 2>/dev/null)
+		fi
+		if [ -z "$syspath" ] || [ ! -e "$syspath" ]; then
+			sq_dev=$(blkid -c /dev/null -t TYPE="squashfs" -o device 2>/dev/null | head -n 1)
+			[ -n "$sq_dev" ] && syspath=$(readlink -f "/sys/class/block/$(basename "$sq_dev")" 2>/dev/null)
+		fi
+	fi
+
+	if [ -n "$syspath" ] && [ -e "$syspath" ]; then
+		if [ -f "$syspath/partition" ]; then
+			SYS_PART_DEV="/dev/$(basename "$syspath")"
+			SYS_PART_NUM=$(cat "$syspath/partition" 2>/dev/null | tr -d ' \r\n')
+			SYS_DISK_NAME=$(basename "$(dirname "$syspath")")
+			SYS_DISK_DEV="/dev/$SYS_DISK_NAME"
+		else
+			SYS_DISK_NAME=$(basename "$syspath")
+			SYS_DISK_DEV="/dev/$SYS_DISK_NAME"
+		fi
+	fi
+}
+
+is_protected_partition() {
+	local target_dev="$1"
+	local base_name syspath mp info mm msys pnum pdisk
+
+	[ -n "$target_dev" ] || return 1
+	[ "$target_dev" = "$SYS_PART_DEV" ] && return 0
+	[ "$target_dev" = "$SYS_DISK_DEV" ] && return 0
+	[ "$target_dev" = "$ACTIVE_OVERLAY_DEV" ] && return 0
+
+	for mp in / /rom /boot /boot/efi /efi /overlay /rom/overlay; do
+		info=$(get_mount_info "$mp")
+		[ -n "$info" ] || continue
+		mm=$(printf '%s' "$info" | cut -f1)
+		msys=$(readlink -f "/sys/dev/block/$mm" 2>/dev/null)
+		msys=$(resolve_syspath_backing "$msys")
+		if [ -n "$msys" ] && [ "/dev/$(basename "$msys")" = "$target_dev" ]; then
+			return 0
+		fi
+	done
+
+	base_name=$(basename "$target_dev")
+	syspath=$(readlink -f "/sys/class/block/$base_name" 2>/dev/null)
+	if [ -n "$syspath" ] && [ -f "$syspath/partition" ]; then
+		pdisk=$(basename "$(dirname "$syspath")")
+		pnum=$(cat "$syspath/partition" 2>/dev/null | tr -d ' \r\n')
+		if [ -n "$SYS_DISK_NAME" ] && [ "$pdisk" = "$SYS_DISK_NAME" ] && [ -n "$SYS_PART_NUM" ] && [ -n "$pnum" ]; then
+			if [ "$pnum" -le "$SYS_PART_NUM" ]; then
+				return 0
+			fi
+		fi
+	fi
+
+	return 1
+}
+
+disk_has_any_protected_partition() {
+	local disk_name="$1"
+	local pdir pbase
+	[ "$disk_name" = "$SYS_DISK_NAME" ] && return 0
+	is_protected_partition "/dev/$disk_name" && return 0
+	for pdir in "/sys/class/block/$disk_name"/"$disk_name"*; do
+		[ -f "$pdir/partition" ] || continue
+		pbase=$(basename "$pdir")
+		if is_protected_partition "/dev/$pbase"; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+parted_supports_fix() {
+	LC_ALL=C parted -h 2>&1 | grep -q -- '--fix'
+}
+
+fix_gpt_if_needed() {
+	local disk_dev="$1"
+	local out
+	[ -b "$disk_dev" ] || return 1
+
+	out=$(LC_ALL=C parted -s "$disk_dev" print 2>&1)
+	if printf '%s' "$out" | grep -qiE 'Not all of the space available|backup GPT table is not at the end|GPT PMBR size mismatch'; then
+		log "检测到 $disk_dev GPT 备份分区表未对齐磁盘末尾，正在自动修正..."
+		if parted_supports_fix; then
+			LC_ALL=C parted -f -s "$disk_dev" print >/dev/null 2>&1
+		else
+			printf 'Fix\n' | LC_ALL=C parted ---pretend-input-tty "$disk_dev" print >/dev/null 2>&1
+		fi
+		if command -v sgdisk >/dev/null 2>&1; then
+			sgdisk -e "$disk_dev" >/dev/null 2>&1
+		fi
+		partprobe "$disk_dev" >/dev/null 2>&1 || true
+	fi
+}
+
+list_sysfs_partitions() {
+	local disk_name="$1"
+	local pdir psize pnum
+	for pdir in "/sys/class/block/$disk_name"/"$disk_name"*; do
+		[ -f "$pdir/partition" ] || continue
+		psize=$(cat "$pdir/size" 2>/dev/null | tr -d ' \r\n')
+		# Skip 2-sector MBR extended container placeholder entries
+		case "$psize" in
+			""|*[!0-9]*) continue ;;
+		esac
+		[ "$psize" -le 16 ] && continue
+		pnum=$(cat "$pdir/partition" 2>/dev/null | tr -d ' \r\n')
+		printf '%s\t%s\n' "${pnum:-0}" "$(basename "$pdir")"
+	done | sort -n | awk '{ print $2 }'
+}
+
+probe_disk_geometry() {
+	local disk_dev="$1"
+	local disk_name
+	disk_name=$(basename "$disk_dev")
+
+	DISK_LABEL="none"
+	DISK_SEC_SIZE=512
+	DISK_TOTAL_SEC=0
+	DISK_PART_COUNT=0
+	DISK_MBR_PRIMARY_SLOTS=0
+	DISK_MAX_PART_NUM=0
+	DISK_LAST_PART_NUM=0
+	DISK_TAIL_START_SEC=0
+	DISK_TAIL_FREE_MIB=0
+
+	[ -r "/sys/class/block/$disk_name/size" ] && \
+		DISK_TOTAL_SEC=$(cat "/sys/class/block/$disk_name/size" 2>/dev/null | tr -d ' \r\n')
+	DISK_TOTAL_SEC=${DISK_TOTAL_SEC:-0}
+
+	local pout
+	pout=$(LC_ALL=C parted -m -s "$disk_dev" unit s print free 2>/dev/null)
+	if [ -z "$pout" ] || printf '%s' "$pout" | grep -qi "unrecognised disk label"; then
+		DISK_LABEL="none"
+		DISK_TAIL_START_SEC=2048
+		DISK_TAIL_FREE_MIB=$(sectors_to_mib "$DISK_TOTAL_SEC")
+		return 0
+	fi
+
+	local parsed
+	parsed=$(printf '%s\n' "$pout" | awk -F: '
+	NR == 2 {
+		sec_sz = $4 + 0.0
+		if (sec_sz <= 0) sec_sz = 512.0
+		label = $6
+	}
+	NR > 2 {
+		s = $2; sub(/s$/, "", s); s += 0.0
+		e = $3; sub(/s$/, "", e); e += 0.0
+		sz = $4; sub(/s$/, "", sz); sz += 0.0
+		kind = $5; sub(/;$/, "", kind)
+		if (kind == "free") {
+			last_is_free = 1
+			free_start = s
+			free_sec = sz
+		} else {
+			last_is_free = 0
+			pnum = int($1 + 0)
+			if (pnum >= 1 && pnum <= 4) mbr_pri++
+			if (sz > 16) {
+				pcount++
+				if (pnum > max_pnum) max_pnum = pnum
+				last_pnum = pnum
+			}
+		}
+	}
+	END {
+		if (sec_sz <= 0) sec_sz = 512.0
+		if (last_is_free) {
+			free_mib = int(free_sec / (1048576.0 / sec_sz))
+		} else {
+			free_start = 0
+			free_mib = 0
+		}
+		printf "%s|%.0f|%d|%d|%d|%d|%.0f|%.0f\n", label, sec_sz, pcount, mbr_pri, max_pnum, last_pnum, free_start, free_mib
+	}')
+
+	DISK_LABEL=$(printf '%s' "$parsed" | cut -d'|' -f1)
+	DISK_SEC_SIZE=$(printf '%s' "$parsed" | cut -d'|' -f2)
+	DISK_PART_COUNT=$(printf '%s' "$parsed" | cut -d'|' -f3)
+	DISK_MBR_PRIMARY_SLOTS=$(printf '%s' "$parsed" | cut -d'|' -f4)
+	DISK_MAX_PART_NUM=$(printf '%s' "$parsed" | cut -d'|' -f5)
+	DISK_LAST_PART_NUM=$(printf '%s' "$parsed" | cut -d'|' -f6)
+	DISK_TAIL_START_SEC=$(printf '%s' "$parsed" | cut -d'|' -f7)
+	DISK_TAIL_FREE_MIB=$(printf '%s' "$parsed" | cut -d'|' -f8)
+
+	DISK_SEC_SIZE=${DISK_SEC_SIZE:-512}
+	DISK_PART_COUNT=${DISK_PART_COUNT:-0}
+	DISK_MBR_PRIMARY_SLOTS=${DISK_MBR_PRIMARY_SLOTS:-0}
+	DISK_MAX_PART_NUM=${DISK_MAX_PART_NUM:-0}
+	DISK_LAST_PART_NUM=${DISK_LAST_PART_NUM:-0}
+	DISK_TAIL_START_SEC=${DISK_TAIL_START_SEC:-0}
+	DISK_TAIL_FREE_MIB=${DISK_TAIL_FREE_MIB:-0}
+}
+
+refresh_kernel_parttable() {
+	local disk_dev="$1"
+	partprobe "$disk_dev" >/dev/null 2>&1 || true
+	command -v partx >/dev/null 2>&1 && partx -u "$disk_dev" >/dev/null 2>&1 || true
+	command -v blockdev >/dev/null 2>&1 && blockdev --rereadpt "$disk_dev" >/dev/null 2>&1 || true
+}
+
+wait_for_block_dev() {
+	local bdev="$1"
+	local disk_dev="$2"
+	local tries=0
+
+	refresh_kernel_parttable "$disk_dev"
+	while [ "$tries" -lt 10 ]; do
+		[ -b "$bdev" ] && return 0
+		sleep 1
+		tries=$((tries + 1))
+	done
+	[ -b "$bdev" ]
+}
+
+get_blkid_tag() {
+	local dev="$1"
+	local tag="$2"
+	local val=""
+
+	val=$(blkid -c /dev/null -o value -s "$tag" "$dev" 2>/dev/null | head -n 1 | tr -d '\r\n')
+	if [ -z "$val" ]; then
+		val=$(block info "$dev" 2>/dev/null | sed -n "s/.*${tag}=\"\([^\"]*\)\".*/\1/p" | head -n 1)
+	fi
+	printf '%s' "$val"
+}
+
+is_dev_active_swap() {
+	local dev="$1"
+	[ -r /proc/swaps ] || return 1
+	awk -v d="$dev" '
+	function unesc(s) { gsub(/\\040/, " ", s); return s }
+	NR > 1 && unesc($1) == d { found = 1 }
+	END { exit !found }
+	' /proc/swaps 2>/dev/null
+}
+
+disable_swap_on_dev() {
+	local dev="$1"
+	is_dev_active_swap "$dev" || return 0
+	log "检测到 $dev 当前作为 Swap 交换分区启用中，正在执行 swapoff ..."
+	if command -v swapoff >/dev/null 2>&1 && swapoff "$dev" >/dev/null 2>&1; then
+		log "已关闭 $dev 上的 Swap 交换空间"
+		return 0
+	fi
+	if is_dev_active_swap "$dev"; then
+		log "错误：无法关闭 $dev 上的 Swap 交换分区，设备处于占用状态"
+		return 1
+	fi
+	return 0
+}
+
+is_dev_or_mp_mounted() {
+	local target="$1"
+	local mm=""
+	case "$target" in
+		/dev/*) mm=$(get_dev_majmin "$target") ;;
+	esac
+	if [ -n "$mm" ]; then
+		awk -v mm="$mm" '$3 == mm { found = 1 } END { exit !found }' /proc/self/mountinfo 2>/dev/null && return 0
+	fi
+	awk -v t="$target" '
+	function unesc(s) {
+		gsub(/\\040/, " ", s)
+		gsub(/\\011/, "\t", s)
+		gsub(/\\134/, "\\", s)
+		return s
+	}
+	unesc($5) == t || unesc($1) == t { found = 1 }
+	END { exit !found }
+	' /proc/self/mountinfo 2>/dev/null && return 0
+
+	awk -v t="$target" '
+	function unesc(s) {
+		gsub(/\\040/, " ", s)
+		gsub(/\\011/, "\t", s)
+		gsub(/\\134/, "\\", s)
+		return s
+	}
+	unesc($1) == t || unesc($2) == t { found = 1 }
+	END { exit !found }
+	' /proc/mounts 2>/dev/null
+}
+
+get_dev_mountpoints() {
+	local dev="$1"
+	local mm
+	mm=$(get_dev_majmin "$dev")
+	if [ -n "$mm" ]; then
+		local out
+		out=$(awk -v mm="$mm" '
+		function unesc(s) {
+			gsub(/\\040/, " ", s)
+			gsub(/\\011/, "\t", s)
+			gsub(/\\134/, "\\", s)
+			return s
+		}
+		$3 == mm { print unesc($5) }
+		' /proc/self/mountinfo 2>/dev/null)
+		if [ -n "$out" ]; then
+			printf '%s\n' "$out"
+			return 0
+		fi
+	fi
+	awk -v d="$dev" '
+	function unesc(s) {
+		gsub(/\\040/, " ", s)
+		gsub(/\\011/, "\t", s)
+		gsub(/\\134/, "\\", s)
+		return s
+	}
+	unesc($1) == d { print unesc($2) }
+	' /proc/mounts 2>/dev/null
+}
+
+get_submounts_deepest_first() {
+	local root_mp="$1"
+	awk -v p="$root_mp" '
+	function unesc(s) {
+		gsub(/\\040/, " ", s)
+		gsub(/\\011/, "\t", s)
+		gsub(/\\134/, "\\", s)
+		return s
+	}
+	{
+		m = unesc($5)
+		if (m == p || index(m, p "/") == 1)
+			printf "%05d\t%s\n", length(m), m
+	}
+	' /proc/self/mountinfo 2>/dev/null | sort -rn | cut -f2-
+}
+
+find_occupying_processes() {
+	local mp="$1"
+	local p pid comm target holders=""
+	for p in /proc/[0-9]*; do
+		pid="${p#/proc/}"
+		[ "$pid" = "$$" ] && continue
+		target=$(readlink "$p/cwd" 2>/dev/null)
+		case "$target" in
+			"$mp"|"$mp"/*)
+				comm=$(cat "$p/comm" 2>/dev/null | tr -d '\r\n')
+				holders="${holders}${holders:+, }${comm:-proc}($pid)"
+				continue
+				;;
+		esac
+		for fd in "$p"/fd/*; do
+			[ -L "$fd" ] || continue
+			target=$(readlink "$fd" 2>/dev/null)
+			case "$target" in
+				"$mp"|"$mp"/*)
+					comm=$(cat "$p/comm" 2>/dev/null | tr -d '\r\n')
+					holders="${holders}${holders:+, }${comm:-proc}($pid)"
+					break
+					;;
+			esac
+		done
+	done
+	printf '%s' "$holders"
+}
+
+clean_network_shares_for_path() {
+	local mp="$1"
+	local dev="$2"
+	local svc count i pdev changed
+
+	[ -n "$mp" ] || [ -n "$dev" ] || return 0
+
+	for svc in samba4 samba; do
+		if [ -f "/etc/config/$svc" ]; then
+			changed=0
+			count=$(grep -c "config sambashare" "/etc/config/$svc" 2>/dev/null || echo 0)
+			if [ "$count" -gt 0 ]; then
+				i=$((count - 1))
+				while [ "$i" -ge 0 ]; do
+					pdev=$(uci -q get "$svc.@sambashare[$i].path")
+					if [ -n "$mp" ] && [ "$pdev" = "$mp" ]; then
+						uci -q delete "$svc.@sambashare[$i]"
+						changed=1
+					fi
+					i=$((i - 1))
+				done
+			fi
+			if [ "$changed" -eq 1 ]; then
+				uci -q commit "$svc"
+				log "已清理指向 $mp 的 $svc 共享配置"
+				[ -x "/etc/init.d/$svc" ] && /etc/init.d/$svc reload >/dev/null 2>&1
+			fi
+		fi
+	done
+
+	if [ -f /etc/exports ] && [ -n "$mp" ]; then
+		if awk -v m="$mp" '$1 == m { found = 1 } END { exit !found }' /etc/exports 2>/dev/null; then
+			awk -v m="$mp" '$1 != m { print }' /etc/exports > /tmp/exports.partexp && \
+				mv /tmp/exports.partexp /etc/exports
+			log "已清理指向 $mp 的 NFS 共享配置"
+			[ -x /etc/init.d/nfsd ] && /etc/init.d/nfsd reload >/dev/null 2>&1
+			[ -x /etc/init.d/nfs ] && /etc/init.d/nfs reload >/dev/null 2>&1
+		fi
+	fi
+}
+
+unmount_mountpoint_tree() {
+	local root_mp="$1"
+	local dev_hint="$2"
+	local sub_mp attempt holders
+
+	case "$root_mp" in
+		/|/rom|/boot|/boot/efi|/efi|/overlay|/rom/overlay)
+			log "错误：拒绝卸载核心系统挂载点 $root_mp"
+			return 1
+			;;
+	esac
+
+	clean_network_shares_for_path "$root_mp" "$dev_hint"
+
+	while IFS= read -r sub_mp; do
+		[ -n "$sub_mp" ] || continue
+		attempt=0
+		while is_dev_or_mp_mounted "$sub_mp" && [ "$attempt" -lt 3 ]; do
+			sync
+			umount "$sub_mp" >/dev/null 2>&1 || \
+				{ [ -n "$dev_hint" ] && [ "$sub_mp" = "$root_mp" ] && block umount "$dev_hint" >/dev/null 2>&1; }
+			is_dev_or_mp_mounted "$sub_mp" || break
+			sleep 1
+			attempt=$((attempt + 1))
+		done
+		if is_dev_or_mp_mounted "$sub_mp"; then
+			holders=$(find_occupying_processes "$sub_mp")
+			log "错误：挂载点 $sub_mp 正被进程占用，无法安全卸载${holders:+ [占用进程: $holders]}"
+			log "提示：请先停止占用该目录的服务或终端会话后再重试。"
+			return 1
+		fi
+	done << EOF
+$(get_submounts_deepest_first "$root_mp")
+EOF
+	return 0
+}
+
+unmount_device_all() {
+	local dev="$1"
+	local mp
+
+	disable_swap_on_dev "$dev" || return 1
+	is_dev_or_mp_mounted "$dev" || return 0
+
+	while IFS= read -r mp; do
+		[ -n "$mp" ] || continue
+		log "正在卸载 $dev (挂载点: $mp)..."
+		unmount_mountpoint_tree "$mp" "$dev" || return 1
+	done << EOF
+$(get_dev_mountpoints "$dev")
+EOF
+
+	if is_dev_or_mp_mounted "$dev"; then
+		log "错误：设备 $dev 仍处于挂载占用状态，无法继续操作"
+		return 1
+	fi
+	log "成功卸载 $dev"
+	return 0
+}
+
+remove_fstab_entries_for_dev_or_uuid() {
+	local dev="$1"
+	local uuid="$2"
+	[ -s /etc/config/fstab ] || return 0
+
+	local stype count idx m_uuid m_dev changed=0
+	for stype in mount swap; do
+		count=0
+		while uci -q get "fstab.@${stype}[$count]" >/dev/null 2>&1; do
+			count=$((count + 1))
+		done
+		idx=$((count - 1))
+		while [ "$idx" -ge 0 ]; do
+			m_uuid=$(uci -q get "fstab.@${stype}[$idx].uuid")
+			m_dev=$(uci -q get "fstab.@${stype}[$idx].device")
+			if { [ -n "$uuid" ] && [ "$m_uuid" = "$uuid" ]; } || \
+			   { [ -n "$dev" ] && [ "$m_dev" = "$dev" ]; }; then
+				uci -q delete "fstab.@${stype}[$idx]"
+				changed=1
+			fi
+			idx=$((idx - 1))
+		done
+	done
+	[ "$changed" -eq 1 ] && uci -q commit fstab
+}
+
+verify_safe_mount_dir() {
+	local mp="$1"
+	if [ -L "$mp" ]; then
+		log "错误：目标挂载路径 $mp 是符号链接，出于安全保护已拒绝挂载！"
+		return 1
+	fi
+	mkdir -p "$mp" || {
+		log "错误：无法创建挂载目录 $mp"
+		return 1
+	}
+	local real_mp
+	real_mp=$(readlink -f "$mp" 2>/dev/null)
+	case "$real_mp" in
+		/opt|/mnt/?*|/media/?*|/srv/?*|/tmp/partexp_*)
+			return 0
+			;;
+		*)
+			log "错误：挂载路径 $mp 解析到受限目录 ($real_mp)，已拒绝挂载！"
+			return 1
+			;;
+	esac
+}
+
+mount_device_smart() {
+	local dev="$1"
+	local mp="$2"
+	local fstype="$3"
+	local err_out=""
+
+	if [ ! -b "$dev" ]; then
+		log "错误：块设备 $dev 不存在"
+		return 1
+	fi
+
+	verify_safe_mount_dir "$mp" || return 1
+
+	[ -z "$fstype" ] && fstype=$(get_blkid_tag "$dev" "TYPE")
+	log "正在挂载 $dev (${fstype:-auto}) 到 $mp ..."
+
+	case "$fstype" in
+		ntfs)
+			if mount -t ntfs3 -o iocharset=utf8,rw "$dev" "$mp" >/dev/null 2>&1; then
+				:
+			elif mount -t ntfs3 "$dev" "$mp" >/dev/null 2>&1; then
+				:
+			elif command -v ntfs-3g >/dev/null 2>&1 && ntfs-3g "$dev" "$mp" >/dev/null 2>&1; then
+				:
+			else
+				err_out=$(mount "$dev" "$mp" 2>&1)
+			fi
+			;;
+		btrfs)
+			mount -t btrfs -o compress=zstd,noatime "$dev" "$mp" >/dev/null 2>&1 || \
+				mount -t btrfs "$dev" "$mp" >/dev/null 2>&1 || \
+				err_out=$(mount "$dev" "$mp" 2>&1)
+			;;
+		exfat|vfat)
+			mount -t "$fstype" -o iocharset=utf8,rw "$dev" "$mp" >/dev/null 2>&1 || \
+				err_out=$(mount "$dev" "$mp" 2>&1)
+			;;
+		"")
+			err_out=$(mount "$dev" "$mp" 2>&1)
+			;;
+		*)
+			mount -t "$fstype" "$dev" "$mp" >/dev/null 2>&1 || \
+				err_out=$(mount "$dev" "$mp" 2>&1)
+			;;
+	esac
+
+	if is_dev_or_mp_mounted "$mp"; then
+		log "挂载成功: $dev -> $mp"
+		return 0
+	fi
+
+	log "错误：挂载失败 ($dev -> $mp) ${err_out:+[$err_out]}"
+	return 1
+}
+
+sanitize_fs_label() {
+	local lbl="$1"
+	[ -n "$lbl" ] || return 0
+	case "$lbl" in
+		*[!a-zA-Z0-9._-]*) return 0 ;;
+	esac
+	printf '%.16s' "$lbl"
+}
+
+sanitize_custom_mount() {
+	local cm="$1"
+	[ -n "$cm" ] || return 0
+	cm="${cm%/}"
+	case "$cm" in
+		*".."*|*"//"*|*"/."*|*[!a-zA-Z0-9._/-]*) return 0 ;;
+		/mnt/?*|/media/?*|/srv/?*) printf '%s' "$cm" ;;
+	esac
+}
+
+wipe_old_superblocks() {
+	local dev="$1"
+	command -v wipefs >/dev/null 2>&1 && wipefs -a "$dev" >/dev/null 2>&1 || true
+	# Zero first 256 KiB to clear residual ext4 (1 KiB), f2fs, NTFS/exFAT (0 B), and Btrfs (64 KiB) superblocks
+	dd if=/dev/zero of="$dev" bs=64k count=4 conv=notrunc >/dev/null 2>&1 || true
+}
+
+format_partition() {
+	local dev="$1"
+	local fstype="$2"
+	local vol_label
+	vol_label=$(sanitize_fs_label "$3")
+	local rc=1
+	local mkfs_out=""
+
+	[ -z "$fstype" ] || [ "$fstype" = "0" ] && fstype="ext4"
+
+	if is_protected_partition "$dev"; then
+		log "严重警告：检测到 $dev 为受保护系统分区，已阻止格式化操作！"
+		return 1
+	fi
+
+	case "$fstype" in
+		exfat) [ -n "$vol_label" ] && vol_label=$(printf '%.15s' "$vol_label") ;;
+		vfat)  [ -n "$vol_label" ] && vol_label=$(printf '%.11s' "$vol_label") ;;
+	esac
+
+	log "[60%] 正在将 $dev 格式化为 $fstype 文件系统${vol_label:+ (卷标: $vol_label)}..."
+
+	case "$fstype" in
+		ext4)
+			command -v mkfs.ext4 >/dev/null 2>&1 || { log "错误：未安装 mkfs.ext4 (e2fsprogs)"; return 1; }
+			wipe_old_superblocks "$dev"
+			if [ -n "$vol_label" ]; then
+				mkfs_out=$(mkfs.ext4 -F -m 0 -L "$vol_label" "$dev" 2>&1)
+			else
+				mkfs_out=$(mkfs.ext4 -F -m 0 "$dev" 2>&1)
+			fi
+			rc=$?
+			;;
+		btrfs)
+			command -v mkfs.btrfs >/dev/null 2>&1 || { log "错误：未安装 mkfs.btrfs (btrfs-progs)"; return 1; }
+			wipe_old_superblocks "$dev"
+			if [ -n "$vol_label" ]; then
+				mkfs_out=$(mkfs.btrfs -f -L "$vol_label" "$dev" 2>&1)
+			else
+				mkfs_out=$(mkfs.btrfs -f "$dev" 2>&1)
+			fi
+			rc=$?
+			;;
+		f2fs)
+			command -v mkfs.f2fs >/dev/null 2>&1 || { log "错误：未安装 mkfs.f2fs (f2fs-tools)"; return 1; }
+			wipe_old_superblocks "$dev"
+			if [ -n "$vol_label" ]; then
+				mkfs_out=$(mkfs.f2fs -f -l "$vol_label" "$dev" 2>&1)
+			else
+				mkfs_out=$(mkfs.f2fs -f "$dev" 2>&1)
+			fi
+			rc=$?
+			;;
+		ntfs)
+			if command -v mkfs.ntfs >/dev/null 2>&1; then
+				wipe_old_superblocks "$dev"
+				if [ -n "$vol_label" ]; then
+					mkfs_out=$(mkfs.ntfs -f -F -L "$vol_label" "$dev" 2>&1)
+				else
+					mkfs_out=$(mkfs.ntfs -f -F "$dev" 2>&1)
+				fi
+				rc=$?
+			elif command -v mkntfs >/dev/null 2>&1; then
+				wipe_old_superblocks "$dev"
+				if [ -n "$vol_label" ]; then
+					mkfs_out=$(mkntfs -f -F -L "$vol_label" "$dev" 2>&1)
+				else
+					mkfs_out=$(mkntfs -f -F "$dev" 2>&1)
+				fi
+				rc=$?
+			else
+				log "错误：系统未安装 mkfs.ntfs (ntfs-3g-utils / ntfsprogs)，无法格式化为 NTFS"
+				return 1
+			fi
+			;;
+		exfat)
+			command -v mkfs.exfat >/dev/null 2>&1 || { log "错误：系统未安装 mkfs.exfat (exfat-mkfs)"; return 1; }
+			wipe_old_superblocks "$dev"
+			if [ -n "$vol_label" ]; then
+				mkfs_out=$(mkfs.exfat -L "$vol_label" "$dev" 2>&1) || \
+					mkfs_out=$(mkfs.exfat -n "$vol_label" "$dev" 2>&1)
+			else
+				mkfs_out=$(mkfs.exfat "$dev" 2>&1)
+			fi
+			rc=$?
+			;;
+		*)
+			if command -v "mkfs.$fstype" >/dev/null 2>&1; then
+				wipe_old_superblocks "$dev"
+				mkfs_out=$("mkfs.$fstype" "$dev" 2>&1)
+				rc=$?
+			else
+				log "错误：不支持的格式化类型 $fstype"
+				return 1
+			fi
+			;;
+	esac
+
+	if [ "$rc" -eq 0 ]; then
+		sync
+		sleep 1
+		log "格式化 $dev ($fstype) 成功"
+		return 0
+	fi
+
+	log "错误：格式化 $dev ($fstype) 失败 (返回码: $rc)"
+	[ -n "$mkfs_out" ] && logn "$mkfs_out"
+	return 1
+}
+
+update_fstab_entry() {
+	local uuid="$1"
+	local dev="$2"
+	local target_mp="$3"
+	local is_overlay="$4"
+	local fstype="$5"
+
+	if [ ! -s /etc/config/fstab ]; then
+		block detect > /etc/config/fstab 2>/dev/null
+	fi
+	if ! uci -q get fstab.@global[0] >/dev/null 2>&1; then
+		local gsec
+		gsec=$(uci add fstab global)
+		uci -q set "fstab.$gsec.anon_swap=0"
+		uci -q set "fstab.$gsec.anon_mount=1"
+		uci -q set "fstab.$gsec.auto_swap=1"
+		uci -q set "fstab.$gsec.auto_mount=1"
+		uci -q set "fstab.$gsec.check_fs=0"
+	fi
+
+	local count=0
+	while uci -q get "fstab.@mount[$count]" >/dev/null 2>&1; do
+		count=$((count + 1))
+	done
+
+	local idx=$((count - 1))
+	local m_uuid m_dev m_target
+	while [ "$idx" -ge 0 ]; do
+		m_uuid=$(uci -q get "fstab.@mount[$idx].uuid")
+		m_dev=$(uci -q get "fstab.@mount[$idx].device")
+		m_target=$(uci -q get "fstab.@mount[$idx].target")
+		if { [ -n "$uuid" ] && [ "$m_uuid" = "$uuid" ]; } || \
+		   { [ -n "$dev" ] && [ "$m_dev" = "$dev" ]; } || \
+		   { [ -n "$target_mp" ] && [ "$m_target" = "$target_mp" ]; }; then
+			uci -q delete "fstab.@mount[$idx]"
+		fi
+		idx=$((idx - 1))
+	done
+
+	local sec
+	sec=$(uci add fstab mount)
+	[ -n "$uuid" ] && uci -q set "fstab.$sec.uuid=$uuid" || uci -q set "fstab.$sec.device=$dev"
+	uci -q set "fstab.$sec.target=$target_mp"
+	uci -q set "fstab.$sec.enabled=1"
+	if [ "$fstype" = "btrfs" ] && [ "$is_overlay" != "1" ]; then
+		uci -q set "fstab.$sec.options=compress=zstd,noatime"
+	fi
+
+	if [ "$is_overlay" = "1" ]; then
+		uci -q set fstab.@global[0].delay_root='15'
+	fi
+
+	[ -n "$ORIG_ANON_MOUNT" ] && uci -q set fstab.@global[0].anon_mount="$ORIG_ANON_MOUNT"
+	[ -n "$ORIG_AUTO_MOUNT" ] && uci -q set fstab.@global[0].auto_mount="$ORIG_AUTO_MOUNT"
+	FSTAB_MODIFIED=0
+
+	uci commit fstab
+}
+
+show_partition_info() {
+	local part_dev="$1"
+	local base_name syspath size_sec size_mb size_str fstype uuid lbl mp df_line
+
+	if [ ! -b "$part_dev" ]; then
+		logn "错误：块设备 $part_dev 不存在！"
+		return 1
+	fi
+
+	base_name=$(basename "$part_dev")
+	syspath=$(readlink -f "/sys/class/block/$base_name" 2>/dev/null)
+	size_sec=0
+	[ -r "$syspath/size" ] && size_sec=$(cat "$syspath/size" 2>/dev/null | tr -d ' \r\n')
+	size_mb=$(sectors_to_mib "${size_sec:-0}")
+	size_str=$(format_size_human "$size_mb")
+	fstype=$(get_blkid_tag "$part_dev" "TYPE")
+	uuid=$(get_blkid_tag "$part_dev" "UUID")
+	lbl=$(get_blkid_tag "$part_dev" "LABEL")
+	mp=$(get_dev_mountpoints "$part_dev" | head -n 1)
+
+	logn "=== 分区状态摘要 [$part_dev] ==="
+	logn "物理容量: $size_str | 文件系统: ${fstype:-未知}${lbl:+ | 卷标: $lbl} | UUID: ${uuid:-无}"
+	if [ -n "$mp" ]; then
+		df_line=$(df -h "$mp" 2>/dev/null | awk 'NR==2 {printf "总计: %s | 已用: %s | 可用: %s | 使用率: %s", $2, $3, $4, $5}')
+		logn "当前挂载: $mp ($df_line)"
+	else
+		logn "当前挂载: 未挂载（将在系统重启后按 fstab 自动挂载）"
+	fi
+}
+
+run_parted_resizepart() {
+	local disk_dev="$1"
+	local part_num="$2"
+
+	if parted_supports_fix; then
+		LC_ALL=C parted -f -s "$disk_dev" resizepart "$part_num" 100% >/dev/null 2>&1 && return 0
+	fi
+	printf 'Yes\n' | LC_ALL=C parted ---pretend-input-tty "$disk_dev" resizepart "$part_num" 100% >/dev/null 2>&1 && return 0
+	LC_ALL=C parted -s "$disk_dev" resizepart "$part_num" 100% >/dev/null 2>&1
+}
+
+expand_root_inplace() {
+	log "[20%] 正在检查根分区 (/) 在线扩容条件..."
+
+	if [ "$ROOT_FSTYPE" = "overlay" ]; then
+		log "错误：当前固件根文件系统为 SquashFS + OverlayFS，只读根目录 (/) 不支持直接在线扩展。"
+		log "提示：请在上方功能中选择「扩展软件包与应用空间 overlay (/overlay)」并指定目标硬盘执行扩容！"
+		expquit 1
+	fi
+
+	case "$ROOT_FSTYPE" in
+		ext4|btrfs) ;;
+		f2fs)
+			log "错误：Linux 内核与 resize.f2fs 不支持对已挂载运行中的 F2FS 根分区执行在线扩容！"
+			expquit 1
+			;;
+		*)
+			log "错误：当前根文件系统类型 (${ROOT_FSTYPE:-未知}) 暂不支持根分区在线扩容！"
+			expquit 1
+			;;
+	esac
+
+	if [ -z "$SYS_PART_DEV" ] || [ ! -b "$SYS_PART_DEV" ] || [ -z "$SYS_DISK_DEV" ] || [ -z "$SYS_PART_NUM" ]; then
+		log "错误：无法唯一定位根分区对应的物理磁盘与分区号 (SYS_PART_DEV=$SYS_PART_DEV)"
+		expquit 1
+	fi
+
+	local before_df after_df resize_out
+	before_df=$(df -h / 2>/dev/null | awk 'NR==2 {printf "总容量 %s, 已用 %s, 可用 %s (%s)", $2, $3, $4, $5}')
+	log "定位到根分区: $SYS_PART_DEV (磁盘 $SYS_DISK_DEV 第 $SYS_PART_NUM 分区, 类型 $ROOT_FSTYPE)"
+	log "扩容前根目录空间: $before_df"
+
+	fix_gpt_if_needed "$SYS_DISK_DEV"
+	probe_disk_geometry "$SYS_DISK_DEV"
+
+	if [ "$DISK_LAST_PART_NUM" -ne "$SYS_PART_NUM" ] && [ "$DISK_LAST_PART_NUM" -gt 0 ]; then
+		local blocking_part
+		blocking_part="/dev/$(make_part_name "$SYS_DISK_NAME" "$DISK_LAST_PART_NUM")"
+		log "错误：根分区 $SYS_PART_DEV 之后存在其他分区 ($blocking_part)，无法向后连续扩展根分区！"
+		log "提示：请先删除末尾阻碍分区，或改用「用作 Docker 数据盘 (/opt)」/「挂载为常规数据存储盘 (/mnt)」功能。"
+		expquit 1
+	fi
+
+	if [ "$DISK_TAIL_FREE_MIB" -ge 32 ]; then
+		log "[45%] 检测到磁盘末尾未分配空间 $(format_size_human "$DISK_TAIL_FREE_MIB")，正在无损扩展分区表..."
+		if ! run_parted_resizepart "$SYS_DISK_DEV" "$SYS_PART_NUM"; then
+			log "错误：parted 扩展根分区 $SYS_PART_DEV 失败！"
+			expquit 1
+		fi
+		wait_for_block_dev "$SYS_PART_DEV" "$SYS_DISK_DEV"
+		log "分区表扩展完成"
+	else
+		log "[45%] 根分区 $SYS_PART_DEV 已占用磁盘末尾全部空间，正在校验文件系统大小..."
+	fi
+
+	log "[75%] 正在在线扩展 $ROOT_FSTYPE 文件系统..."
+	case "$ROOT_FSTYPE" in
+		ext4)
+			resize_out=$(resize2fs "$SYS_PART_DEV" 2>&1)
+			if [ $? -ne 0 ]; then
+				log "错误：resize2fs 扩展 $SYS_PART_DEV 失败！"
+				[ -n "$resize_out" ] && logn "$resize_out"
+				expquit 1
+			fi
+			;;
+		btrfs)
+			resize_out=$(btrfs filesystem resize max / 2>&1)
+			if [ $? -ne 0 ]; then
+				log "错误：btrfs 在线扩展根目录失败！"
+				[ -n "$resize_out" ] && logn "$resize_out"
+				expquit 1
+			fi
+			;;
+	esac
+
+	sync
+	after_df=$(df -h / 2>/dev/null | awk 'NR==2 {printf "总容量 %s, 已用 %s, 可用 %s (%s)", $2, $3, $4, $5}')
+	log "[95%] 根分区在线扩容成功！扩容后根目录空间: $after_df"
+	show_partition_info "$SYS_PART_DEV"
+	expquit 0
+}
+
+wipe_and_rebuild_disk() {
+	local disk_dev="$1"
+	local disk_name="$2"
+	local pdir pbase pdev old_uuid p_err part_name part_dev
+
+	if disk_has_any_protected_partition "$disk_name"; then
+		log "严重错误：磁盘 $disk_dev 包含系统引导或活动受保护分区，严禁执行整盘清空重建！"
+		return 1
+	fi
+
+	log "[30%] 正在卸载并清理数据盘 $disk_dev 上的所有旧分区与 Swap..."
+	for pdir in "/sys/class/block/$disk_name"/"$disk_name"*; do
+		[ -f "$pdir/partition" ] || continue
+		pbase=$(basename "$pdir")
+		pdev="/dev/$pbase"
+		old_uuid=$(get_blkid_tag "$pdev" "UUID")
+		unmount_device_all "$pdev" || return 1
+		remove_fstab_entries_for_dev_or_uuid "$pdev" "$old_uuid"
+	done
+	unmount_device_all "$disk_dev" || return 1
+	old_uuid=$(get_blkid_tag "$disk_dev" "UUID")
+	remove_fstab_entries_for_dev_or_uuid "$disk_dev" "$old_uuid"
+
+	log "[40%] 正在重建 $disk_dev 为全新的 GPT 单一主分区..."
+	wipe_old_superblocks "$disk_dev"
+
+	p_err=$(LC_ALL=C parted -s "$disk_dev" mklabel gpt 2>&1) || {
+		log "错误：在 $disk_dev 上重建 GPT 分区表失败！$p_err"
+		return 1
+	}
+	p_err=$(LC_ALL=C parted -s -a optimal "$disk_dev" mkpart partexp 1MiB 100% 2>&1) || {
+		log "错误：在 $disk_dev 上创建全容量主分区失败！$p_err"
+		return 1
+	}
+
+	part_name=$(make_part_name "$disk_name" 1)
+	part_dev="/dev/$part_name"
+	if ! wait_for_block_dev "$part_dev" "$disk_dev"; then
+		log "错误：整盘重建后未能识别到新分区节点 $part_dev"
+		return 1
+	fi
+
+	SELECTED_PART_NAME="$part_name"
+	SELECTED_PART_DEV="$part_dev"
+	NEW_PART_CREATED=1
+	log "整盘重建分区成功: $SELECTED_PART_DEV"
+	return 0
+}
+
+word_in_list() {
+	local needle="$1"
+	local item
+	shift
+	for item in "$@"; do
+		[ "$item" = "$needle" ] && return 0
+	done
+	return 1
+}
+
+create_new_partition() {
+	local disk_dev="$1"
+	local disk_name="$2"
+	local before_parts after_parts cand found_part="" part_dev aligned_start p_err tries=0
+
+	before_parts=$(list_sysfs_partitions "$disk_name")
+
+	if [ "$DISK_LABEL" = "none" ]; then
+		log "[40%] 磁盘 $disk_dev 尚未建立分区表，正在初始化 GPT 分区表并创建主分区..."
+		p_err=$(LC_ALL=C parted -s "$disk_dev" mklabel gpt 2>&1) || {
+			log "错误：在 $disk_dev 上初始化 GPT 分区表失败！$p_err"
+			return 1
+		}
+		p_err=$(LC_ALL=C parted -s -a optimal "$disk_dev" mkpart partexp 1MiB 100% 2>&1) || {
+			log "错误：在 $disk_dev 上创建分区失败！$p_err"
+			return 1
+		}
+	else
+		if [ "$DISK_LABEL" = "msdos" ] && [ "$DISK_MBR_PRIMARY_SLOTS" -ge 4 ]; then
+			log "错误：$disk_dev 为 MBR (msdos) 分区表且 4 个主/扩展分区槽位已满，无法继续新建主分区！"
+			log "提示：若该盘为独立数据盘，可勾选「重建整盘分区」将其转换为 GPT 分区表。"
+			return 1
+		fi
+
+		aligned_start=$(awk -v st="${DISK_TAIL_START_SEC:-0}" -v ss="${DISK_SEC_SIZE:-512}" 'BEGIN {
+			step = int(1048576.0 / (ss > 0 ? ss : 512.0))
+			if (step < 1) step = 2048
+			s = st + 0.0
+			aligned = int((s + step - 1) / step) * step
+			if (aligned < step) aligned = step
+			printf "%.0f", aligned
+		}')
+
+		log "[40%] 正在使用 $disk_dev 末尾 $(format_size_human "$DISK_TAIL_FREE_MIB") 未分配空间新建分区..."
+
+		if [ "$DISK_LABEL" = "gpt" ]; then
+			p_err=$(LC_ALL=C parted -s -a optimal "$disk_dev" mkpart partexp "${aligned_start}s" 100% 2>&1)
+		else
+			p_err=$(LC_ALL=C parted -s -a optimal "$disk_dev" mkpart primary "${aligned_start}s" 100% 2>&1)
+		fi
+		if [ $? -ne 0 ]; then
+			log "错误：parted 在 $disk_dev 上新建分区失败！$p_err"
+			return 1
+		fi
+	fi
+
+	refresh_kernel_parttable "$disk_dev"
+	while [ "$tries" -lt 10 ]; do
+		after_parts=$(list_sysfs_partitions "$disk_name")
+		for cand in $after_parts; do
+			# shellcheck disable=SC2086
+			if ! word_in_list "$cand" $before_parts; then
+				if [ -b "/dev/$cand" ]; then
+					found_part="$cand"
+					break 2
+				fi
+			fi
+		done
+		sleep 1
+		refresh_kernel_parttable "$disk_dev"
+		tries=$((tries + 1))
+	done
+
+	if [ -z "$found_part" ]; then
+		log "错误：新建分区后内核未能生成对应的块设备节点！"
+		return 1
+	fi
+
+	part_dev="/dev/$found_part"
+	SELECTED_PART_NAME="$found_part"
+	SELECTED_PART_DEV="$part_dev"
+	NEW_PART_CREATED=1
+	log "新建分区成功: $SELECTED_PART_DEV"
+	return 0
+}
+
+dev_belongs_to_disk() {
+	local dev="$1"
+	local disk_name="$2"
+	local bname="${dev#/dev/}"
+	[ "$bname" = "$disk_name" ] && return 0
+	[ -f "/sys/class/block/$disk_name/$bname/partition" ] && return 0
+	return 1
+}
+
+autopart() {
+	acquire_lock
+	trap on_signal INT TERM
+
+	: > "$BK_LOG"
+	[ "$FROM_RPCD" -eq 0 ] && : > "$UI_LOG"
+	echo "running" > "$STATUS_FILE" 2>/dev/null
+
+	log "[10%] == 开始执行分区扩容与挂载任务 =="
+
+	if [ ! -f "/etc/config/$CONFIG" ]; then
+		log "错误：配置文件 /etc/config/$CONFIG 不存在"
+		expquit 1
+	fi
+
+	target_function=$(uci -q get "$CONFIG.global.target_function")
+	target_disk=$(uci -q get "$CONFIG.global.target_disk")
+	keep_config=$(uci -q get "$CONFIG.global.keep_config")
+	format_type=$(uci -q get "$CONFIG.global.format_type")
+	custom_mount=$(uci -q get "$CONFIG.global.custom_mount")
+	fs_label=$(uci -q get "$CONFIG.global.fs_label")
+	wipe_disk=$(uci -q get "$CONFIG.global.wipe_disk")
+
+	target_function="${target_function:-/opt}"
+	keep_config="${keep_config:-1}"
+	format_type="${format_type:-0}"
+	wipe_disk="${wipe_disk:-0}"
+	custom_mount=$(sanitize_custom_mount "$custom_mount")
+	fs_label=$(sanitize_fs_label "$fs_label")
+
+	resolve_system_storage
+	log "检测到根文件系统类型: ${ROOT_FSTYPE:-未知} | 系统启动盘: ${SYS_DISK_DEV:-未识别}"
+
+	if [ "$target_function" = "/" ]; then
+		expand_root_inplace
+		return
+	fi
+
+	if [ -z "$target_disk" ]; then
+		log "错误：未指定目标硬盘，请先在界面中选择目标硬盘！"
+		expquit 1
+	fi
+
+	local disk_name="${target_disk#/dev/}"
+	local disk_dev="/dev/$disk_name"
+
+	if [ ! -b "$disk_dev" ] || [ -f "/sys/class/block/$disk_name/partition" ]; then
+		log "错误：目标磁盘 $disk_dev 不存在或不是有效的整盘块设备！"
+		expquit 1
+	fi
+
+	local ro_flag="0"
+	[ -r "/sys/class/block/$disk_name/ro" ] && ro_flag=$(cat "/sys/class/block/$disk_name/ro" 2>/dev/null | tr -d ' \r\n')
+	if [ "$ro_flag" = "1" ]; then
+		log "错误：目标磁盘 $disk_dev 处于只读写保护状态，无法操作！"
+		expquit 1
+	fi
+
+	log "[20%] 操作模式: $target_function | 目标磁盘: $disk_dev | 格式化: $format_type | 保留数据: $keep_config${wipe_disk:+ | 整盘重建: $wipe_disk}"
+
+	if uci -q get fstab.@global[0] >/dev/null 2>&1; then
+		ORIG_ANON_MOUNT=$(uci -q get fstab.@global[0].anon_mount)
+		ORIG_AUTO_MOUNT=$(uci -q get fstab.@global[0].auto_mount)
+		ORIG_ANON_MOUNT="${ORIG_ANON_MOUNT:-1}"
+		ORIG_AUTO_MOUNT="${ORIG_AUTO_MOUNT:-1}"
+		uci -q set fstab.@global[0].anon_mount='0'
+		uci -q set fstab.@global[0].auto_mount='0'
+		uci -q commit fstab
+		FSTAB_MODIFIED=1
+	fi
+
+	if [ "$target_function" = "/opt" ]; then
+		if [ -x /etc/init.d/dockerd ] && pgrep -f dockerd >/dev/null 2>&1; then
+			log "检测到 Docker 服务正在运行，正在临时停止以安全切换 /opt 挂载..."
+			DOCKER_WAS_RUNNING=1
+			/etc/init.d/dockerd stop >/dev/null 2>&1
+			sleep 2
+		fi
+		# Only unmount /opt upfront if /opt is already hosted on the target disk we are about to modify;
+		# if /opt is on rootfs or on another disk, keep it mounted until after data migration!
+		local opt_info opt_mm opt_sys opt_bdev=""
+		opt_info=$(get_mount_info "/opt")
+		if [ -n "$opt_info" ]; then
+			opt_mm=$(printf '%s' "$opt_info" | cut -f1)
+			opt_sys=$(readlink -f "/sys/dev/block/$opt_mm" 2>/dev/null)
+			[ -n "$opt_sys" ] && opt_bdev="/dev/$(basename "$opt_sys")"
+		fi
+		if [ -n "$opt_bdev" ] && dev_belongs_to_disk "$opt_bdev" "$disk_name"; then
+			unmount_mountpoint_tree "/opt" "$opt_bdev" || expquit 1
+			log "已卸载目标磁盘上原有的 /opt 挂载点"
+		fi
+	fi
+
+	SELECTED_PART_NAME=""
+	SELECTED_PART_DEV=""
+	NEW_PART_CREATED=0
+
+	if [ "$wipe_disk" = "1" ]; then
+		if [ "$disk_name" = "$SYS_DISK_NAME" ] || disk_has_any_protected_partition "$disk_name"; then
+			log "错误：禁止对系统启动盘或含受保护分区的磁盘 ($disk_dev) 执行整盘重建！"
+			expquit 1
+		fi
+		wipe_and_rebuild_disk "$disk_dev" "$disk_name" || expquit 1
+	else
+		fix_gpt_if_needed "$disk_dev"
+		probe_disk_geometry "$disk_dev"
+
+		if [ "$disk_name" = "$SYS_DISK_NAME" ]; then
+			log "目标磁盘 $disk_dev 为系统启动盘 (有效分区: ${DISK_PART_COUNT} 个, 末尾未分配空间: $(format_size_human "$DISK_TAIL_FREE_MIB"))"
+			if [ "$DISK_TAIL_FREE_MIB" -ge 100 ]; then
+				create_new_partition "$disk_dev" "$disk_name" || expquit 1
+			else
+				if [ "$DISK_LAST_PART_NUM" -gt 0 ]; then
+					local cand_name cand_dev
+					cand_name=$(make_part_name "$disk_name" "$DISK_LAST_PART_NUM")
+					cand_dev="/dev/$cand_name"
+					if is_protected_partition "$cand_dev"; then
+						if [ "$cand_dev" = "$ACTIVE_OVERLAY_DEV" ]; then
+							log "错误：分区 $cand_dev 当前正作为系统活动 /overlay 运行中，无法在运行时直接覆盖格式化！"
+							log "提示：如需重新操作该分区，请先在「系统 -> 挂载点」中禁用该挂载项并重启设备。"
+						else
+							log "错误：系统盘 $disk_dev 已无足够的未分配空间（剩余 ${DISK_TAIL_FREE_MIB} MB < 100 MB），且末尾分区 $cand_dev 为系统核心分区，已安全中止！"
+						fi
+						expquit 1
+					fi
+					SELECTED_PART_NAME="$cand_name"
+					SELECTED_PART_DEV="$cand_dev"
+					log "系统盘无剩余未分配空间，定位到可复用的末尾数据分区: $SELECTED_PART_DEV"
+				else
+					log "错误：系统盘 $disk_dev 没有足够的可用未分配空间！"
+					expquit 1
+				fi
+			fi
+		else
+			log "目标磁盘 $disk_dev 为独立数据盘 (有效分区: ${DISK_PART_COUNT} 个, 末尾未分配空间: $(format_size_human "$DISK_TAIL_FREE_MIB"))"
+			if [ "$DISK_PART_COUNT" -eq 0 ]; then
+				local raw_fstype
+				raw_fstype=$(get_blkid_tag "$disk_dev" "TYPE")
+				if [ "$format_type" = "0" ] && [ "$target_function" != "/overlay" ] && [ -n "$raw_fstype" ] && [ "$raw_fstype" != "swap" ]; then
+					SELECTED_PART_NAME="$disk_name"
+					SELECTED_PART_DEV="$disk_dev"
+					log "检测到整盘直格文件系统 ($raw_fstype) 且选择了不格式化，直接挂载 $SELECTED_PART_DEV"
+				else
+					unmount_device_all "$disk_dev" || expquit 1
+					create_new_partition "$disk_dev" "$disk_name" || expquit 1
+				fi
+			elif [ "$DISK_TAIL_FREE_MIB" -ge 256 ]; then
+				create_new_partition "$disk_dev" "$disk_name" || expquit 1
+			else
+				SELECTED_PART_NAME=$(make_part_name "$disk_name" "$DISK_LAST_PART_NUM")
+				SELECTED_PART_DEV="/dev/$SELECTED_PART_NAME"
+				log "定位到目标分区: $SELECTED_PART_DEV"
+			fi
+		fi
+	fi
+
+	if is_protected_partition "$SELECTED_PART_DEV"; then
+		log "错误：目标设备 $SELECTED_PART_DEV 属于当前运行中的系统/overlay保护分区，已阻止操作！"
+		expquit 1
+	fi
+
+	log "[45%] 已锁定操作目标设备: $SELECTED_PART_DEV"
+
+	if [ "$SELECTED_PART_DEV" != "$disk_dev" ]; then
+		unmount_device_all "$disk_dev" || expquit 1
+	fi
+	unmount_device_all "$SELECTED_PART_DEV" || expquit 1
+
+	local do_format=0
+	local eff_format="$format_type"
+
+	if [ "$target_function" = "/overlay" ]; then
+		do_format=1
+		if [ "$eff_format" != "ext4" ] && [ "$eff_format" != "f2fs" ]; then
+			[ "$eff_format" != "0" ] && log "提示：/overlay 扩展仅支持原生 Linux 文件系统 (ext4/f2fs)，已自动切换为 ext4"
+			eff_format="ext4"
+		fi
+	elif [ "$NEW_PART_CREATED" -eq 1 ]; then
+		do_format=1
+		[ "$eff_format" = "0" ] && eff_format="ext4"
+	elif [ "$format_type" != "0" ]; then
+		do_format=1
+	fi
+
+	if [ "$do_format" -eq 1 ]; then
+		local eff_label="$fs_label"
+		[ "$target_function" = "/overlay" ] && [ -z "$eff_label" ] && eff_label="rootfs_data"
+		format_partition "$SELECTED_PART_DEV" "$eff_format" "$eff_label" || expquit 1
+	else
+		local existing_fs
+		existing_fs=$(get_blkid_tag "$SELECTED_PART_DEV" "TYPE")
+		if [ -z "$existing_fs" ] || [ "$existing_fs" = "swap" ]; then
+			log "错误：$SELECTED_PART_DEV 未检测到可挂载的文件系统 (${existing_fs:-无}) 且选择了「无需格式化」，请选择格式化类型后重试！"
+			expquit 1
+		fi
+		log "[60%] 保留原有文件系统 ($existing_fs)，跳过格式化"
+	fi
+
+	local part_fstype part_uuid
+	part_fstype=$(get_blkid_tag "$SELECTED_PART_DEV" "TYPE")
+	part_uuid=$(get_blkid_tag "$SELECTED_PART_DEV" "UUID")
+
+	if [ -z "$part_uuid" ]; then
+		log "错误：无法读取 $SELECTED_PART_DEV 的 UUID 信息！"
+		expquit 1
+	fi
+	log "[75%] 分区校验通过: 类型=$part_fstype, UUID=$part_uuid"
+
+	case "$target_function" in
+		"/overlay")
+			local tmp_mnt="/tmp/partexp_overlay_$$"
+			mkdir -p "$tmp_mnt"
+			mount_device_smart "$SELECTED_PART_DEV" "$tmp_mnt" "$part_fstype" || {
+				rmdir "$tmp_mnt" 2>/dev/null
+				expquit 1
+			}
+
+			if [ "$keep_config" = "1" ]; then
+				local ov_src
+				ov_src=$(get_overlay_src)
+				if [ -z "$ov_src" ]; then
+					log "错误：无法找到当前系统的 overlay 数据源目录，已安全中止（未修改 fstab）！"
+					umount "$tmp_mnt" >/dev/null 2>&1
+					rmdir "$tmp_mnt" 2>/dev/null
+					expquit 1
+				fi
+				log "[85%] 正在将现有配置与软件包数据从 $ov_src 迁移至 $SELECTED_PART_DEV ..."
+				if [ -d "$ov_src/upper" ]; then
+					rm -rf "$tmp_mnt/upper" "$tmp_mnt/work" 2>/dev/null
+					if ! cp -a "$ov_src/upper" "$tmp_mnt/upper"; then
+						log "错误：overlay 数据拷贝失败（请检查目标盘空间与读写状态），已安全中止（未修改 fstab）！"
+						umount "$tmp_mnt" >/dev/null 2>&1
+						rmdir "$tmp_mnt" 2>/dev/null
+						expquit 1
+					fi
+					mkdir -p "$tmp_mnt/work"
+					[ -L "$ov_src/.fs_state" ] && ln -sf "$(readlink "$ov_src/.fs_state")" "$tmp_mnt/.fs_state"
+				else
+					if ! cp -a "$ov_src"/. "$tmp_mnt"/; then
+						log "错误：overlay 数据拷贝失败，已安全中止（未修改 fstab）！"
+						umount "$tmp_mnt" >/dev/null 2>&1
+						rmdir "$tmp_mnt" 2>/dev/null
+						expquit 1
+					fi
+				fi
+			else
+				log "[85%] 未勾选保留配置，新 /overlay 将以纯净初始状态挂载"
+				mkdir -p "$tmp_mnt/upper/etc/config" "$tmp_mnt/work"
+			fi
+
+			rm -f "$tmp_mnt/etc/.extroot-uuid" "$tmp_mnt/upper/etc/.extroot-uuid" 2>/dev/null
+
+			update_fstab_entry "$part_uuid" "$SELECTED_PART_DEV" "/overlay" "1" "$part_fstype"
+
+			if [ -d "$tmp_mnt/upper/etc/config" ]; then
+				cp -af /etc/config/fstab "$tmp_mnt/upper/etc/config/fstab" 2>/dev/null
+			elif [ -d "$tmp_mnt/etc/config" ]; then
+				cp -af /etc/config/fstab "$tmp_mnt/etc/config/fstab" 2>/dev/null
+			fi
+
+			sync
+			umount "$tmp_mnt" >/dev/null 2>&1 || umount -l "$tmp_mnt" >/dev/null 2>&1
+			rmdir "$tmp_mnt" 2>/dev/null
+
+			echo "/overlay $disk_name" > /etc/partexppath
+			log "[95%] /overlay 扩容配置写入完成 ($SELECTED_PART_DEV -> /overlay)"
+			show_partition_info "$SELECTED_PART_DEV"
+			expquit 2
+			;;
+
+		"/opt")
+			mkdir -p /opt
+			if [ "$keep_config" = "1" ] && [ -n "$(ls -A /opt 2>/dev/null)" ]; then
+				local tmp_opt="/tmp/partexp_opt_$$"
+				mkdir -p "$tmp_opt"
+				mount_device_smart "$SELECTED_PART_DEV" "$tmp_opt" "$part_fstype" || {
+					rmdir "$tmp_opt" 2>/dev/null
+					expquit 1
+				}
+				log "[85%] 正在将现有 /opt 目录数据迁移至新磁盘 $SELECTED_PART_DEV ..."
+				if ! cp -a /opt/. "$tmp_opt"/; then
+					log "错误：/opt 数据迁移失败（目标分区空间可能不足），已中止挂载切换！"
+					umount "$tmp_opt" >/dev/null 2>&1
+					rmdir "$tmp_opt" 2>/dev/null
+					expquit 1
+				fi
+				sync
+				umount "$tmp_opt" >/dev/null 2>&1 || {
+					log "错误：无法卸载临时迁移目录 $tmp_opt"
+					expquit 1
+				}
+				rmdir "$tmp_opt" 2>/dev/null
+			fi
+
+			if is_dev_or_mp_mounted "/opt"; then
+				unmount_mountpoint_tree "/opt" "" || expquit 1
+			fi
+
+			log "[88%] 正在挂载 $SELECTED_PART_DEV 到 /opt 并写入自动挂载配置..."
+			mount_device_smart "$SELECTED_PART_DEV" "/opt" "$part_fstype" || expquit 1
+			update_fstab_entry "$part_uuid" "$SELECTED_PART_DEV" "/opt" "0" "$part_fstype"
+
+			mkdir -p /opt/docker
+			if [ -f /etc/config/dockerd ]; then
+				local cur_droot
+				cur_droot=$(uci -q get dockerd.globals.data_root)
+				if [ -z "$cur_droot" ]; then
+					uci -q set dockerd.globals.data_root='/opt/docker/'
+					uci -q commit dockerd
+					log "已同步配置 Docker 数据目录为 /opt/docker/"
+				fi
+			fi
+
+			echo "/opt $disk_name" > /etc/partexppath
+			log "[95%] $SELECTED_PART_DEV 已成功挂载至 /opt (Docker 数据盘就绪)"
+			show_partition_info "$SELECTED_PART_DEV"
+			expquit 0
+			;;
+
+		"/mnt"|*)
+			local target_mp="/mnt/$SELECTED_PART_NAME"
+			[ -n "$custom_mount" ] && target_mp="$custom_mount"
+			if is_dev_or_mp_mounted "$target_mp"; then
+				case "$target_mp" in
+					/|/rom|/boot*|/efi*|/overlay*|/opt*)
+						log "错误：目标挂载点 $target_mp 与系统目录冲突！"
+						expquit 1
+						;;
+				esac
+				unmount_mountpoint_tree "$target_mp" "" || expquit 1
+			fi
+			log "[88%] 正在挂载 $SELECTED_PART_DEV 到 $target_mp 并写入自动挂载配置..."
+			mount_device_smart "$SELECTED_PART_DEV" "$target_mp" "$part_fstype" || expquit 1
+			update_fstab_entry "$part_uuid" "$SELECTED_PART_DEV" "$target_mp" "0" "$part_fstype"
+
+			echo "$target_mp $disk_name" > /etc/partexppath
+			log "[95%] $SELECTED_PART_DEV 已成功挂载至 $target_mp"
+			show_partition_info "$SELECTED_PART_DEV"
+			expquit 0
+			;;
+	esac
 }
 
 case "$1" in
-    autopart)
-        "$1"
-        ;;
-    *)
-        echo "Usage: $0 {autopart}"
-        exit 1
-        ;;
+	autopart)
+		[ "$2" = "--from-rpcd" ] && FROM_RPCD=1
+		autopart
+		;;
+	*)
+		echo "Usage: $0 {autopart}"
+		exit 1
+		;;
 esac

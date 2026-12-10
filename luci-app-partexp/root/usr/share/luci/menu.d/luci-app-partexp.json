@@ -6,10 +6,8 @@
             "type": "view",
             "path": "partexp"
         },
-        "acl": ["luci-app-partexp"],
         "depends": {
             "acl": ["luci-app-partexp"]
         }
     }
 }
-

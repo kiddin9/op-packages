@@ -1,10 +1,10 @@
-# Translation file for partexp.js
-# Copyright (C) 2022-2025 Sirpdboy <herboy2008@gmail.com>
+# Translation file for luci-app-partexp
+# Copyright (C) 2022-2026 Sirpdboy <herboy2008@gmail.com>
 # Licensed to the public under the Apache License 2.0
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: partexp\n"
+"Project-Id-Version: luci-app-partexp\n"
 "Report-Msgid-Bugs-To: \n"
 "Last-Translator: \n"
 "Language-Team: Chinese (Simplified)\n"
@@ -13,190 +13,434 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
-"X-Generator: Generated from partexp.js\n"
-
-#: JavaScript UI strings
-
-msgid "One click partition expansion mounting tool"
-msgstr "一键分区扩容挂载工具"
 
 msgid "Partition Expansion"
 msgstr "分区扩容"
 
-msgid "Automatically format and mount the target device partition. If there are multiple partitions, it is recommended to manually delete all partitions before using this tool."
-msgstr "自动格式化并挂载目标设备分区。如果有多个分区，建议在使用此工具前手动删除所有分区。"
+msgid "Grant access for luci-app-partexp"
+msgstr "授予 luci-app-partexp 访问权限"
 
-msgid "For specific usage, see:"
-msgstr "具体用法请参见："
+msgid "One-click Partition Expansion & Mounting Tool"
+msgstr "一键分区扩容与挂载工具"
 
-msgid "Select function"
-msgstr "选择功能"
+msgid "Visual storage manager for OpenWrt 25.12+: lossless root expansion, extroot (/overlay) migration, Docker (/opt) disk setup, and persistent multi-filesystem mounting."
+msgstr "面向 OpenWrt 25.12+ 的可视化存储与扩容管理工具：支持根分区在线无损扩容、外部 overlay (/overlay) 无缝迁移、Docker 数据盘 (/opt) 自动配置与多格式持久化挂载。"
 
-msgid "Used to extend to the root directory of EXT4 firmware(Ext4 /)"
-msgstr "用于扩展到EXT4固件的根目录(Ext4 /)"
+msgid "Project documentation:"
+msgstr "项目说明文档："
+
+msgid "Unknown Type"
+msgstr "未知类型"
+
+msgid "Not detected"
+msgstr "未识别"
+
+msgid "System Disk: %s"
+msgstr "系统启动盘：%s"
+
+msgid "Root Filesystem: %s"
+msgstr "根文件系统：%s"
+
+msgid "Package Manager: %s"
+msgstr "包管理器：%s"
+
+msgid "Storage & Partition Topology Overview"
+msgstr "存储空间与磁盘分区拓扑总览"
+
+msgid "Refresh storage status"
+msgstr "刷新存储状态"
+
+msgid "System Root (/)"
+msgstr "系统根目录 (/)"
+
+msgid "Application Space (/overlay)"
+msgstr "应用空间 (/overlay)"
+
+msgid "Docker Space (/opt)"
+msgstr "Docker 数据盘 (/opt)"
+
+msgid "Memory Temp (/tmp)"
+msgstr "内存临时盘 (/tmp)"
+
+msgid "%s / %s (%d%%)"
+msgstr "%s / %s (%d%%)"
+
+msgid "Free: %s"
+msgstr "可用：%s"
+
+msgid "No writable physical block disks detected."
+msgstr "未检测到可写的物理块磁盘设备。"
+
+msgid "Unpartitioned"
+msgstr "未分区"
+
+msgid "Protected"
+msgstr "受保护"
+
+msgid "System Disk"
+msgstr "系统盘"
+
+msgid "Selected"
+msgstr "当前选中"
+
+msgid "Select"
+msgstr "选择"
+
+msgid "Disk Device"
+msgstr "磁盘设备"
+
+msgid "Total Capacity"
+msgstr "物理总容量"
+
+msgid "Unallocated"
+msgstr "末尾未分配"
+
+msgid "Current Partitions"
+msgstr "当前分区布局"
+
+msgid "Action"
+msgstr "操作"
+
+msgid "Target Function"
+msgstr "目标功能"
+
+msgid "Select the expansion or mounting target"
+msgstr "选择要执行的分区扩容或挂载目标"
+
+msgid "Extend root partition online (EXT4 / Btrfs /)"
+msgstr "在线无损扩展根分区容量 (EXT4 / Btrfs 固件根目录 /)"
+
+msgid "Extend root partition online (/)"
+msgstr "在线无损扩展根分区容量 (/)"
 
 msgid "Expand application space overlay (/overlay)"
-msgstr "扩展应用空间overlay (/overlay)"
+msgstr "扩展软件包与应用空间 overlay (/overlay)"
 
 msgid "Used as Docker data disk (/opt)"
-msgstr "用作Docker数据盘 (/opt)"
+msgstr "用作 Docker 数据盘 (/opt)"
 
-msgid "Normal mount and use by device name(/mnt/x1)"
-msgstr "普通挂载并按设备名称使用(/mnt/x1)"
+msgid "Mount as data storage (/mnt/sdX or custom path)"
+msgstr "挂载为常规数据存储盘 (/mnt/sdX 或自定义路径)"
 
-msgid "Select the function to be performed"
-msgstr "选择要执行的功能"
+msgid "Mount as data storage (/mnt)"
+msgstr "挂载为常规数据存储盘 (/mnt)"
 
 msgid "Destination hard disk"
 msgstr "目标硬盘"
 
-msgid "Loading devices..."
-msgstr "正在加载设备..."
+msgid "You can also click \"Select\" on any disk row in the topology table above"
+msgstr "也可直接点击上方磁盘拓扑表对应行的“选择”按钮快速切换"
 
-msgid "Select the hard disk device to operate"
-msgstr "选择要操作的硬盘设备"
+msgid "Rebuild whole disk"
+msgstr "重建整盘分区"
+
+msgid "Delete all existing partitions on this non-system disk and merge into one GPT partition"
+msgstr "清空该独立数据盘上的全部旧分区，合并重建为单一 GPT 全容量分区"
+
+msgid "Useful for repurposing old multi-partition drives; disabled automatically on the system boot disk"
+msgstr "适用于回收曾安装过其他系统的多分区旧硬盘/U盘；系统启动盘上自动禁用以确保安全"
+
+msgid "Filesystem Format"
+msgstr "文件系统格式"
+
+msgid "Btrfs automatically enables zstd compression; EXT4 reclaims the 5% reserved blocks for full capacity"
+msgstr "Btrfs 自动启用 zstd 透明压缩；EXT4 自动释放 5% 默认保留块以最大化可用空间"
+
+msgid "Linux standard filesystem (EXT4 - Recommended)"
+msgstr "Linux 标准文件系统 (EXT4 - 推荐)"
+
+msgid "Flash-friendly filesystem (F2FS - eMMC / SD / USB)"
+msgstr "闪存友好文件系统 (F2FS - 适合 eMMC / SD / U盘)"
+
+msgid "mkfs.exfat not installed"
+msgstr "未安装 mkfs.exfat"
+
+msgid "mkfs.ntfs not installed"
+msgstr "未安装 mkfs.ntfs"
+
+msgid "No formatting required (keep existing filesystem)"
+msgstr "无需格式化（保留原有文件系统与数据）"
+
+msgid "Linux standard filesystem (EXT4)"
+msgstr "Linux 标准文件系统 (EXT4)"
+
+msgid "Flash-friendly filesystem (F2FS)"
+msgstr "闪存友好文件系统 (F2FS)"
+
+msgid "Modern CoW filesystem (Btrfs + zstd)"
+msgstr "现代写时复制文件系统 (Btrfs + zstd 压缩)"
+
+msgid "Cross-platform storage (exFAT)"
+msgstr "跨平台大容量存储 (exFAT)"
+
+msgid "Windows filesystem (NTFS)"
+msgstr "Windows 文件系统 (NTFS)"
+
+msgid "Custom mount path"
+msgstr "自定义挂载路径"
+
+msgid "Leave empty to mount by partition name (e.g. /mnt/sda1), or specify a subdirectory under /mnt/, /media/, or /srv/"
+msgstr "留空则按分区设备名自动挂载（如 /mnt/sda1），也可指定 /mnt/、/media/ 或 /srv/ 下的有效子目录"
+
+msgid "Volume label"
+msgstr "文件系统卷标"
+
+msgid "Optional (e.g. OpenWrtData)"
+msgstr "可选（例如 OpenWrtData）"
+
+msgid "Optional volume label applied when formatting (1-16 letters, digits, dots, underscores, or hyphens)"
+msgstr "格式化时写入的分区卷标（可选，支持 1-16 位英文字母、数字、点、下划线或连字符）"
 
 msgid "Keep configuration"
-msgstr "保留配置"
+msgstr "保留配置与数据"
 
-msgid "Tick means to retain the settings"
-msgstr "勾选表示保留设置"
+msgid "Tick to retain existing configuration and data"
+msgstr "勾选以保留现有配置与数据"
 
-msgid "Format system type"
-msgstr "格式化系统类型"
+msgid "Tick to migrate existing OpenWrt settings and installed packages to the new /overlay"
+msgstr "勾选将现有 OpenWrt 系统配置与已安装插件完整迁移至新 /overlay 分区"
 
-msgid "No formatting required"
-msgstr "无需格式化"
+msgid "Configures external overlay (extroot) with automatic fstab synchronization. Reboot the device after completion to activate."
+msgstr "自动配置外部 overlay (extroot) 并双向同步 fstab 挂载表，完成后重启设备即可生效。"
 
-msgid "Linux system partition(EXT4)"
-msgstr "Linux系统分区(EXT4)"
+msgid "Tick to migrate existing files in /opt (if any) before mounting the new disk"
+msgstr "勾选在挂载新磁盘前自动迁移 /opt 目录内已有数据，并自动同步 Docker 数据目录"
 
-msgid "Large capacity storage devices(Btrfs)"
-msgstr "大容量存储设备(Btrfs)"
+msgid "Formatting utility for %s is not installed on this firmware. Install via SSH first: %s"
+msgstr "当前固件尚未安装 %s 格式化工具，请先通过终端执行安装：%s"
 
-msgid "Windows system partition(NTFS)"
-msgstr "Windows系统分区(NTFS)"
-
-msgid "Perform operation"
-msgstr "执行操作"
+msgid "Execution Plan & Action"
+msgstr "执行预演与操作"
 
 msgid "Click to execute"
 msgstr "点击执行"
 
-msgid "Starting operation..."
-msgstr "正在启动操作..."
-
-msgid "Operation Log"
-msgstr "操作日志"
-
-msgid "Are you sure you want to execute partition expansion?"
-msgstr "确定要执行分区扩容吗？"
-
-msgid "Function:"
-msgstr "功能："
-
-msgid "Disk:"
-msgstr "磁盘："
-
-msgid "Keep config:"
-msgstr "保留配置："
-
-msgid "Format type:"
-msgstr "格式化类型："
-
-msgid "This operation may take several minutes."
-msgstr "此操作可能需要几分钟时间。"
-
 msgid "Executing..."
 msgstr "正在执行..."
 
-msgid "Operation started successfully"
-msgstr "操作启动成功"
+msgid "Reboot now"
+msgstr "立即重启"
 
-msgid "Operation failed"
-msgstr "操作失败"
+msgid "Idle / Ready"
+msgstr "空闲 / 就绪"
 
-msgid "Failed to start operation:"
-msgstr "启动操作失败："
+msgid "Unallocated: %s"
+msgstr "未分配：%s"
+
+msgid "No available disk devices found"
+msgstr "未检测到可用磁盘设备"
+
+msgid "Empty response"
+msgstr "响应数据为空"
+
+msgid "Storage status refreshed (%d disk(s) detected)"
+msgstr "存储状态已刷新（共检测到 %d 块物理磁盘）"
+
+msgid "Failed to load devices: %s"
+msgstr "加载磁盘设备失败：%s"
 
 msgid "Unknown error"
 msgstr "未知错误"
 
-msgid "Operation in progress..."
-msgstr "操作正在进行中..."
+msgid "Current firmware uses SquashFS + OverlayFS (read-only /rom). Root directory (/) cannot be expanded directly; please use \"Expand application space overlay (/overlay)\" instead."
+msgstr "当前固件采用 SquashFS + OverlayFS（只读 /rom），不支持直接扩展根目录 (/)；请切换至“扩展软件包与应用空间 overlay (/overlay)”模式。"
 
-msgid "Operation in progress..."
-msgstr "操作正在进行中..."
+msgid "Switch to /overlay expansion"
+msgstr "一键切换至 /overlay 扩容"
 
-msgid "Operation in progress..."
-msgstr "操作正在进行中..."
+msgid "Online lossless root expansion resizes the boot partition (%s) to 100%% of unallocated space and preserves all settings automatically."
+msgstr "根分区在线无损扩容会将根分区 (%s) 扩展至启动盘末尾 100%% 未分配空间，无需重启且自动保留全部配置与数据。"
 
-msgid "Extend to root directory"
-msgstr "扩展到根目录"
+msgid "Direct root (/) expansion is unavailable on the current root filesystem. Switch to /overlay mode above."
+msgstr "当前根文件系统不支持直接在线扩展根目录 (/)，请在上方切换至 /overlay 扩容模式。"
 
-msgid "Expand overlay"
-msgstr "扩展overlay"
+msgid "Plan: Expand system root partition (%s) online to 100%% of trailing unallocated space and grow %s filesystem live without formatting."
+msgstr "执行预演：在线无损扩展系统根分区 (%s) 至磁盘末尾 100%% 未分配空间，并实时扩展 %s 文件系统（不格式化、不丢数据）。"
 
-msgid "Docker data disk"
-msgstr "Docker数据盘"
+msgid "No target disk selected."
+msgstr "尚未选择目标磁盘。"
 
-msgid "Normal mount"
-msgstr "普通挂载"
+msgid "Blocked: System disk %s has less than 100 MB of unallocated space and no reusable non-system data partition. Protected boot/root/overlay partitions will not be touched."
+msgstr "已拦截：系统启动盘 %s 末尾未分配空间不足 100 MB，且无可复用的非系统数据分区（受保护的引导/根分区/活动 overlay 不会被修改）。"
 
-msgid "No formatting"
-msgstr "不格式化"
+msgid "Blocked: Target partition on %s is currently active or protected."
+msgstr "已拦截：磁盘 %s 上的目标分区处于活动挂载或系统保护状态，无法覆盖。"
 
-msgid "Operation completed"
-msgstr "操作完成"
+msgid "Plan: Wipe %s (%d existing partition(s)) -> create single GPT partition %s (%s) -> format as %s -> mount at %s."
+msgstr "执行预演：清空数据盘 %s（原有 %d 个分区） -> 重建单一 GPT 分区 %s (%s) -> 格式化为 %s -> 挂载至 %s。"
 
-msgid "Getting device information"
-msgstr "正在获取设备信息"
+msgid "Plan: Use %s (%s unallocated space) -> create new partition %s -> format as %s -> mount at %s."
+msgstr "执行预演：利用磁盘 %s（末尾 %s 未分配空间） -> 新建分区 %s -> 格式化为 %s -> 挂载至 %s。"
 
-msgid "Checking partition format"
-msgstr "正在检查分区格式"
+msgid "Plan: Format existing partition %s as %s -> mount at %s."
+msgstr "执行预演：将现有分区 %s 格式化为 %s -> 挂载至 %s。"
 
-msgid "Checking target device"
-msgstr "正在检查目标设备"
+msgid "Plan: Keep existing filesystem on %s without formatting -> mount at %s."
+msgstr "执行预演：保留现有分区 %s 原有文件系统（不格式化） -> 挂载至 %s。"
 
-msgid "Locating target partition"
-msgstr "正在定位目标分区"
+msgid "(Existing OpenWrt settings & packages will be migrated.)"
+msgstr "（将自动迁移现有 OpenWrt 系统配置与已安装插件。）"
 
-msgid "Checking free space"
-msgstr "正在检查可用空间"
-
-msgid "Starting operation"
-msgstr "正在开始操作"
-
-msgid "Initializing..."
-msgstr "正在初始化..."
-
-msgid "Starting"
-msgstr "开始"
-
-#: Device status messages
-msgid "Loading device list..."
-msgstr "正在加载设备列表..."
-
-msgid "No devices found"
-msgstr "未找到设备"
-
-msgid "Failed to load devices"
-msgstr "加载设备失败"
+msgid "(Clean initial overlay without migrating old settings.)"
+msgstr "（不迁移旧数据，将以纯净初始状态挂载 /overlay。）"
 
 msgid "Please select a target disk"
-msgstr "请选择目标磁盘"
+msgstr "请先选择目标硬盘"
 
-msgid "Settings saved"
-msgstr "设置已保存"
+msgid "Custom mount path must be a valid subdirectory under /mnt/, /media/, or /srv/"
+msgstr "自定义挂载路径必须为 /mnt/、/media/ 或 /srv/ 下的有效子目录"
 
-msgid "Failed to save settings"
-msgstr "保存设置失败"
+msgid "Filesystem label must be 1-16 alphanumeric characters"
+msgstr "卷标需为 1-16 位英文字母、数字、点、下划线或连字符"
 
-msgid "Loading saved configuration..."
-msgstr "正在加载保存的配置..."
+msgid "Target Partition"
+msgstr "操作目标分区"
 
-msgid "Configuration loaded"
-msgstr "配置已加载"
+msgid "Mount Point"
+msgstr "目标挂载点"
 
-msgid "Failed to load configuration"
-msgstr "加载配置失败"
+msgid "Yes (lossless online resize)"
+msgstr "是（在线无损扩容）"
+
+msgid "Yes"
+msgstr "是"
+
+msgid "No (clean reset)"
+msgstr "否（纯净初始挂载）"
+
+msgid "Migrate /opt data"
+msgstr "迁移 /opt 原有数据"
+
+msgid "No"
+msgstr "否"
+
+msgid "Please verify the execution plan before starting:"
+msgstr "执行前请核对以下操作计划："
+
+msgid "CRITICAL WARNING: Whole-disk rebuild is enabled! ALL existing partitions and data on this target data disk will be permanently erased."
+msgstr "高危警告：已启用“重建整盘分区”！该目标数据盘上的所有旧分区与全部数据将被永久清除！"
+
+msgid "Warning: Formatting will erase existing data on %s. System boot and active root partitions remain protected."
+msgstr "警告：格式化将清除目标分区 %s 上的原有数据（系统引导与当前运行分区受自动保护）。"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Confirm & Execute"
+msgstr "确认并执行"
+
+msgid "Confirm Partition Operation"
+msgstr "确认分区操作"
+
+msgid "Starting operation..."
+msgstr "正在启动任务..."
+
+msgid "Operation started, reading live logs..."
+msgstr "任务已启动，正在同步实时日志..."
+
+msgid "Operation failed to start"
+msgstr "启动分区任务失败"
+
+msgid "RPC request failed: %s"
+msgstr "RPC 请求失败：%s"
+
+msgid "Operation timed out after 20 minutes. Please check system logs."
+msgstr "操作已超过 20 分钟未完成，请检查系统日志。"
+
+msgid "Lost connection while polling operation logs. Please refresh the page to check status."
+msgstr "轮询实时日志时连接中断，请刷新页面查看最新状态。"
+
+msgid "Operation aborted or failed - see log for details"
+msgstr "操作已中止或执行失败，请查看下方日志详情"
+
+msgid "Expansion completed - reboot required to take effect"
+msgstr "扩容配置已完成，请点击“立即重启”使新分区生效"
+
+msgid "Operation completed successfully"
+msgstr "分区扩容与挂载操作已成功完成"
+
+msgid "Operation in progress..."
+msgstr "操作正在进行中..."
+
+msgid "Migrating data and configuring mount points..."
+msgstr "正在迁移数据并写入持久化挂载配置..."
+
+msgid "Formatting and verifying filesystem..."
+msgstr "正在格式化并校验文件系统..."
+
+msgid "Creating or adjusting target partition..."
+msgstr "正在创建或调整目标分区..."
+
+msgid "Inspecting disk geometry and partition table..."
+msgstr "正在检测磁盘几何结构与分区表..."
+
+msgid "Initializing..."
+msgstr "正在初始化运行环境..."
+
+msgid "Operation Log"
+msgstr "操作日志"
+
+msgid "Copy log"
+msgstr "复制日志"
+
+msgid "Download log"
+msgstr "下载日志"
+
+msgid "Clear log view"
+msgstr "清空显示"
+
+msgid "No operation logs yet."
+msgstr "暂无操作日志。"
+
+msgid "Log copied to clipboard"
+msgstr "操作日志已复制到剪贴板"
+
+msgid "Reboot Device"
+msgstr "重启设备"
+
+msgid "Reboot the device now to activate the new /overlay partition?"
+msgstr "是否立即重启设备以激活新的 /overlay 分区？"
+
+msgid "Rebooting..."
+msgstr "正在重启..."
+
+msgid "The device is rebooting. Please wait a moment and reconnect..."
+msgstr "设备正在重启中，请稍候重新连接..."
+
+msgid "Invalid target_function parameter"
+msgstr "无效的目标功能参数"
+
+msgid "Invalid target_disk parameter"
+msgstr "无效的目标磁盘参数"
+
+msgid "Invalid format_type parameter"
+msgstr "无效的格式化类型参数"
+
+msgid "Failed to commit UCI configuration"
+msgstr "保存 UCI 配置失败"
+
+msgid "Missing target_function parameter"
+msgstr "缺少目标功能参数"
+
+msgid "Configuration saved"
+msgstr "配置已保存"
+
+msgid "Another partition operation is already in progress"
+msgstr "已有另一个分区扩容任务正在运行中"
+
+msgid "Partition expansion started"
+msgstr "分区扩容任务已启动"
+msgid "Whole-disk FS"
+msgstr "整盘直格"
+
+msgid "Current root filesystem (%s) does not support live mounted online expansion."
+msgstr "当前根文件系统 (%s) 不支持已挂载运行状态下的在线无损扩容。"
+
+msgid "Blocked: Target disk %s is currently active or protected."
+msgstr "已拦截：目标磁盘 %s 当前处于活动挂载或系统保护状态。"
+
+msgid "Custom mount path cannot be a symbolic link"
+msgstr "自定义挂载路径不能为符号链接（软链接）"
+
+msgid "Unable to access clipboard automatically; please select and copy manually."
+msgstr "当前环境无法自动写入剪贴板，请手动全选复制。"
