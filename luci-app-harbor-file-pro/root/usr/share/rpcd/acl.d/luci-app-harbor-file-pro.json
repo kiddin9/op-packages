@@ -12,8 +12,8 @@
                     "get_paths",
                     "print_config",
                     "get_theme",
-                    "get_upstream_version",
-                    "get_update_status"
+                    "getUpstreamVersion",
+                    "getUpdateStatus"
                 ]
             }
         },
@@ -26,7 +26,7 @@
                     "init_account",
                     "migrate_config",
                     "set_theme",
-                    "do_update"
+                    "doUpdate"
                 ]
             }
         }

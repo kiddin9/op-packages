@@ -6,22 +6,32 @@
 
 const ASSET_VERSION = '2.0.0-r23';
 const THEME_KEY = 'harbor-theme';
+const RPC_OBJECT = 'luci.harbor-file-pro';
+const RPC_METHODS = [
+    [ 'status',              [] ],
+    [ 'logs',                [ 'lines', 'type' ] ],
+    [ 'clear_logs',          [ 'type' ] ],
+    [ 'action',              [ 'action' ] ],
+    [ 'init_account',        [ 'username', 'password' ] ],
+    [ 'init_account_status', [] ],
+    [ 'migrate_config',      [ 'from', 'to' ] ],
+    [ 'get_paths',           [] ],
+    [ 'print_config',        [] ],
+    [ 'get_theme',           [] ],
+    [ 'set_theme',           [ 'theme' ] ],
+    [ 'getUpstreamVersion',  [ 'project', 'mirror', 'force' ] ],
+    [ 'doUpdate',            [ 'project', 'tag', 'filename' ] ],
+    [ 'getUpdateStatus',     [ 'project', 'task_id' ], [ '', '' ] ]
+];
 
-var callJobStatus          = rpc.declare({ object: 'luci.harbor-file-pro', method: 'job_status', params: ['id'] });
-var callStatus             = rpc.declare({ object: 'luci.harbor-file-pro', method: 'status', params: [] });
-var callLogs               = rpc.declare({ object: 'luci.harbor-file-pro', method: 'logs', params: ['lines'] });
-var callClearLogs          = rpc.declare({ object: 'luci.harbor-file-pro', method: 'clear_logs', params: [] });
-var callAction             = rpc.declare({ object: 'luci.harbor-file-pro', method: 'action', params: ['action'] });
-var callInitAccountStatus  = rpc.declare({ object: 'luci.harbor-file-pro', method: 'init_account_status', params: [] });
-var callInitAccount        = rpc.declare({ object: 'luci.harbor-file-pro', method: 'init_account', params: ['username', 'password'] });
-var callMigrateConfig      = rpc.declare({ object: 'luci.harbor-file-pro', method: 'migrate_config', params: ['from', 'to'] });
-var callGetPaths           = rpc.declare({ object: 'luci.harbor-file-pro', method: 'get_paths', params: [] });
-var callPrintConfig        = rpc.declare({ object: 'luci.harbor-file-pro', method: 'print_config', params: [] });
-var callGetTheme           = rpc.declare({ object: 'luci.harbor-file-pro', method: 'get_theme', params: [] });
-var callSetTheme           = rpc.declare({ object: 'luci.harbor-file-pro', method: 'set_theme', params: ['theme'] });
-var callGetUpstreamVersion = rpc.declare({ object: 'luci.harbor-file-pro', method: 'get_upstream_version', params: ['project', 'mirror', 'force'] });
-var callDoUpdate           = rpc.declare({ object: 'luci.harbor-file-pro', method: 'do_update', params: ['project', 'tag', 'filename'] });
-var callGetUpdateStatus    = rpc.declare({ object: 'luci.harbor-file-pro', method: 'get_update_status', params: ['project', 'task_id'] });
+const NO_BATCH = { getUpstreamVersion: true, getUpdateStatus: true, doUpdate: true };
+
+var callJobStatus = rpc.declare({ object: RPC_OBJECT, method: 'job_status', params: [ 'id' ] });
+
+function jobPollDelay(start) {
+    var elapsed = Date.now() - start;
+    return elapsed < 1000 ? 250 : elapsed < 3000 ? 500 : 3000;
+}
 
 function asyncRpc(call) {
     return function() {
@@ -38,9 +48,9 @@ function asyncRpc(call) {
                     }
                     callJobStatus(id).then(function(r) {
                         if (!r || !r.ok) { reject(new Error('Background task unavailable')); return; }
-                        if (r.pending) { setTimeout(next, 3000); return; }
+                        if (r.pending) { setTimeout(next, jobPollDelay(start)); return; }
                         resolve(r.result);
-                    }).catch(function() { setTimeout(next, 3000); });
+                    }).catch(function() { setTimeout(next, jobPollDelay(start)); });
                 }
                 next();
             });
@@ -48,24 +58,26 @@ function asyncRpc(call) {
     };
 }
 
-var asyncGetUpdateStatus = asyncRpc(callGetUpdateStatus);
+function rpcAlias(name) {
+    return name.replace(/_([a-z])/g, function(_, c) { return c.toUpperCase(); });
+}
 
-var HarborRpc = {
-    status: asyncRpc(callStatus),
-    logs: asyncRpc(callLogs),
-    clearLogs: asyncRpc(callClearLogs),
-    action: asyncRpc(callAction),
-    initAccount: callInitAccount,
-    initAccountStatus: callInitAccountStatus,
-    migrateConfig: asyncRpc(callMigrateConfig),
-    getPaths: asyncRpc(callGetPaths),
-    printConfig: asyncRpc(callPrintConfig),
-    getTheme: callGetTheme,
-    setTheme: callSetTheme,
-    getUpstreamVersion: asyncRpc(callGetUpstreamVersion),
-    doUpdate: asyncRpc(callDoUpdate),
-    getUpdateStatus: function(project, taskId) { return asyncGetUpdateStatus(project, taskId || ''); }
-};
+function withDefaults(call, defaults) {
+    return function() {
+        var args = Array.prototype.slice.call(arguments);
+        for (var i = 0; i < defaults.length; i++)
+            if (args[i] == null) args[i] = defaults[i];
+        return call.apply(null, args);
+    };
+}
+
+var HarborRpc = {};
+RPC_METHODS.forEach(function(entry) {
+    var spec = { object: RPC_OBJECT, method: entry[0], params: entry[1] };
+    if (NO_BATCH[entry[0]]) spec.nobatch = true;
+    var call = rpc.declare(spec);
+    HarborRpc[rpcAlias(entry[0])] = asyncRpc(entry[2] ? withDefaults(call, entry[2]) : call);
+});
 
 var HarborFormat = {
     version: function(s) {
@@ -161,8 +173,6 @@ var HarborUI = {
         return btn;
     },
 
-    /* Icon-only action button: ghost style, tooltip, aria-label, micro
-       animations via opts { tone: 'green'|'blue'|'red', anim: 'play'|'stop'|'rotate'|'wiggle' }. */
     iconActionButton: function(icon, label, onClick, opts) {
         opts = opts || {};
         var btn = E('button', {
@@ -334,7 +344,7 @@ function cycleTheme() {
     var next = cur === 'auto' ? 'dark' : (cur === 'dark' ? 'light' : 'auto');
     try { window.localStorage.setItem(THEME_KEY, next); } catch (e) {}
     applyTheme(next);
-    callSetTheme(next).catch(function() {});
+    HarborRpc.setTheme(next).catch(function() {});
 }
 
 (function() {
@@ -360,7 +370,7 @@ function cycleTheme() {
             : '/luci-static/resources/harbor/style.css') + '?v=' + ASSET_VERSION;
         document.head.appendChild(link);
     }
-    callGetTheme().then(function(r) {
+    HarborRpc.getTheme().then(function(r) {
         var t = (r && (r.theme === 'dark' || r.theme === 'light')) ? r.theme : 'auto';
         try { window.localStorage.setItem(THEME_KEY, t); } catch (e) {}
         applyTheme(t);

@@ -1000,10 +1000,15 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
 	display: flex; align-items: center; gap: var(--sp-2);
 	min-height: 3rem;
 	margin: calc(-1 * var(--card-py)) calc(-1 * var(--card-px)) var(--card-py);
-	padding: .75rem var(--card-px);
+	padding: .55rem var(--card-px);
 	border-bottom: 1px solid var(--line);
 	font-size: var(--fs-md); font-weight: 600; letter-spacing: -.005em;
-	background-color: #f6f8fa;
+}
+html[data-darkmode="false"] :is(.cbi-section > h3:first-child, .cbi-section > legend:first-child, .cbi-section > .cbi-title:first-child,
+.cbi-section > .cbi-section-remove:first-child + .cbi-title) {
+  background-color: #f6f8fa;
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
 }
 .cbi-section > .cbi-title > h3 { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; margin: 0; font-size: var(--fs-md); font-weight: 600; }
 /* headings further down a card: sub-section title with a hairline above */

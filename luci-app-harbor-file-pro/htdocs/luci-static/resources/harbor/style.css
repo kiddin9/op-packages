@@ -601,3 +601,19 @@ html[data-harbor-theme] body[data-page^="admin-system-harbor-file-pro"] .cbi-che
         animation: none;
     }
 }
+
+.harbor-kv {
+    border: 1px solid var(--border-color-medium, rgba(128, 128, 128, 0.25));
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin-top: 14px;
+}
+
+.harbor-stat .v {
+    transition: transform 0.25s ease, color 0.25s ease;
+}
+
+.harbor-stat .v.harbor-pulse {
+    transform: scale(1.04);
+    color: var(--primary, #3b82f6);
+}

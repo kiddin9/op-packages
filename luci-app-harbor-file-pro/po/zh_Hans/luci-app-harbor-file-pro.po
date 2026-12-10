@@ -431,6 +431,9 @@ msgstr "工作线程"
 msgid "Working…"
 msgstr "正在处理…"
 
+msgid "auto = automatic detection (detected: %(arch)s), or specify manually e.g. armv7 musleabihf."
+msgstr "auto 为自动识别(识别结果：%(arch)s)，也可手动指定如 armv7 musleabihf。"
+
 msgid "auto = automatic detection, or specify manually e.g. armv7 musleabihf."
 msgstr "auto 为自动识别，也可手动指定如 armv7 musleabihf。"
 
@@ -500,8 +503,8 @@ msgstr "配置迁移失败或超时。重试前请检查当前使用的配置。
 msgid "Update time"
 msgstr "更新时间"
 
-msgid "Loads web assets from ./assets on disk and shows a DEV badge. For development only."
-msgstr "从磁盘 ./assets 加载界面资源并显示 DEV 标识，仅供开发调试。"
+msgid "Loads web assets from /www/harbor-core/assets on disk and shows a DEV badge. For development only."
+msgstr "从磁盘 /www/harbor-core/assets 加载界面资源并显示 DEV 标识，仅供开发调试。"
 
 msgid "Local time in 24-hour format, for example 00:00."
 msgstr "使用本地 24 小时时间，例如 00:00。"

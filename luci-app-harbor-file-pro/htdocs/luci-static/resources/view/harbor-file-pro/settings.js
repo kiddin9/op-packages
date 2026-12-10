@@ -17,6 +17,12 @@ function absPath(value) {
     return true;
 }
 
+function archDescription(detected) {
+    if (detected)
+        return t('auto = automatic detection (detected: %(arch)s), or specify manually e.g. armv7 musleabihf.').replace('%(arch)s', detected);
+    return t('auto = automatic detection, or specify manually e.g. armv7 musleabihf.');
+}
+
 return view.extend({
     load: function() {
         Rpc = harbor.HarborRpc; Fmt = harbor.HarborFormat; UI = harbor.HarborUI;
@@ -46,11 +52,7 @@ return view.extend({
         }).catch(function() {});
         Rpc.getPaths().then(function(paths) {
             self._detected = paths && (paths.detected_target || paths.detected_arch) || '';
-            if (self._archOption && self._detected) {
-                self._archOption.description = t('auto = automatic detection, or specify manually e.g. armv7 musleabihf.') + ' ' + t('Detected:') + ' ' + self._detected;
-                var desc = content.querySelector('[data-name="arch"] .cbi-value-description');
-                if (desc) desc.textContent = self._archOption.description;
-            }
+            self._applyArchDescription(content);
         }).catch(function() {});
         uci.load('harbor_file_pro').then(function() {
             var pointer = uci.get('harbor_file_pro', 'main', 'config_file') || '';
@@ -63,11 +65,7 @@ return view.extend({
             });
         }).then(function(node) {
             content.replaceChildren(node);
-            if (self._archOption && self._detected) {
-                self._archOption.description = t('auto = automatic detection, or specify manually e.g. armv7 musleabihf.') + ' ' + t('Detected:') + ' ' + self._detected;
-                var desc = content.querySelector('[data-name="arch"] .cbi-value-description');
-                if (desc) desc.textContent = self._archOption.description;
-            }
+            self._applyArchDescription(content);
             self._ready = true;
         }).catch(function() {
             self.map = null;
@@ -75,6 +73,13 @@ return view.extend({
             content.replaceChildren(UI.card(t('Failed'), [ E('p', {}, t('Failed to load settings. Please reload the page.')) ]));
         });
         return page;
+    },
+
+    _applyArchDescription: function(root) {
+        if (!this._archOption || !this._detected) return;
+        this._archOption.description = archDescription(this._detected);
+        var desc = root.querySelector('[data-name="arch"] .cbi-value-description');
+        if (desc) desc.textContent = this._archOption.description;
     },
 
     _renderSettings: function(paths) {
@@ -274,7 +279,7 @@ return view.extend({
         o.default = '5';
 
         o = s.taboption('advanced', form.Flag, 'dev_mode', t('Developer mode'),
-            t('Loads web assets from ./assets on disk and shows a DEV badge. For development only.'));
+            t('Loads web assets from /www/harbor-core/assets on disk and shows a DEV badge. For development only.'));
         o.default = '0';
         o.rmempty = false;
 
@@ -288,9 +293,7 @@ return view.extend({
         o.default = 'auto';
         o.rmempty = false;
 
-        o = s.taboption('update', form.Value, 'arch', t('Core architecture'), detected
-            ? t('auto = automatic detection, or specify manually e.g. armv7 musleabihf.') + ' ' + t('Detected:') + ' ' + detected
-            : t('auto = automatic detection, or specify manually e.g. armv7 musleabihf.'));
+        o = s.taboption('update', form.Value, 'arch', t('Core architecture'), archDescription(detected));
         this._archOption = o;
         o.default = 'auto';
         o.rmempty = false;
@@ -388,6 +391,11 @@ return view.extend({
 
     _saveSettings: function(ev) {
         var self = this;
+        function migrationFailed() {
+            self._migrateFailed = true;
+            ui.showModal(t('Configuration migration failed'),
+                E('p', {}, t('Migration failed or timed out. Check the active config before retrying.')));
+        }
         if (!this._ready || !this.map)
             return Promise.reject(new Error(t('Settings are still loading. Please wait.')));
         this._migrateFailed = false;
@@ -399,18 +407,11 @@ return view.extend({
             if (!target || !self._oldCfgFile || target === self._oldCfgFile)
                 return;
             return Rpc.migrateConfig(self._oldCfgFile, target).then(function(r) {
-                if (r && r.ok) {
+                if (r && r.ok)
                     self._oldCfgFile = target;
-                } else {
-                    self._migrateFailed = true;
-                    ui.showModal(t('Configuration migration failed'),
-                        E('p', {}, t('Migration failed or timed out. Check the active config before retrying.')));
-                }
-            }).catch(function() {
-                self._migrateFailed = true;
-                ui.showModal(t('Configuration migration failed'),
-                    E('p', {}, t('Migration failed or timed out. Check the active config before retrying.')));
-            });
+                else
+                    migrationFailed();
+            }).catch(migrationFailed);
         });
     },
 
@@ -446,16 +447,16 @@ return view.extend({
                 return true;
             }
         }
+        function notify(text) {
+            try { ui.addNotification(t('Settings saved'), E('p', {}, text), 'info'); } catch (e) {}
+        }
         this._restartKeys.forEach(function(key) { if (differs(key)) restart = true; });
         this._firewallKeys.forEach(function(key) { if (differs(key)) firewall = true; });
         if (!restart && !firewall)
             return;
         if (!restart) {
             Rpc.action('sync_wan').then(function() {
-                try {
-                    ui.addNotification(t('Settings saved'),
-                        E('p', {}, t('The firewall rule has been updated.')), 'info');
-                } catch (e) {}
+                notify(t('The firewall rule has been updated.'));
             }).catch(function() {});
             return;
         }
@@ -466,9 +467,7 @@ return view.extend({
             ? t('The service has been stopped.')
             : t('The service is restarting to apply changes.');
         Rpc.action(stopping ? 'stop' : 'restart').then(function() {
-            try {
-                ui.addNotification(t('Settings saved'), E('p', {}, message), 'info');
-            } catch (e) {}
+            notify(message);
         }).catch(function() {});
     }
 });

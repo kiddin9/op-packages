@@ -37,5 +37,18 @@
                 "luci-app-harbor-file-pro"
             ]
         }
+    },
+    "admin/system/harbor-file-pro/logs": {
+        "title": "Logs",
+        "order": 30,
+        "action": {
+            "type": "view",
+            "path": "harbor-file-pro/logs"
+        },
+        "depends": {
+            "acl": [
+                "luci-app-harbor-file-pro"
+            ]
+        }
     }
 }

@@ -1,15 +1,15 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-harbor-file-pro
-PKG_VERSION:=2.0.1
-PKG_RELEASE:=1
+PKG_VERSION:=2.0.2
+PKG_RELEASE:=2
 PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)
 
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=whzhni1
 
 LUCI_TITLE:=LuCI support for Harbor File Pro
-LUCI_DEPENDS:=+luci-base +rpcd +ucode +ucode-mod-fs +ucode-mod-uci +curl +tar +jsonfilter
+LUCI_DEPENDS:=+luci-base +rpcd +ucode +ucode-mod-fs +ucode-mod-uci +curl
 LUCI_PKGARCH:=all
 
 define Build/Prepare/$(PKG_NAME)
@@ -27,17 +27,34 @@ define Package/$(PKG_NAME)/prerm
 BACKUP_DIR=/tmp/harbor-file-pro-backup
 UPGRADE_MARKER=/tmp/harbor-file-pro-upgrade
 
-case "$${1:-remove}" in
-	upgrade)
-		: > "$${UPGRADE_MARKER}"
-		exit 0
-		;;
-esac
-[ "$${PKG_UPGRADE}" = "1" ] && { : > "$${UPGRADE_MARKER}"; exit 0; }
+pkg_upgrading() {
+	[ "$${PKG_UPGRADE}" = "1" ] && return 0
+	case " $$* " in *" upgrade "*) return 0 ;; esac
+	local pid="$${PPID}" depth=0 args
+	while [ "$${depth}" -lt 16 ]; do
+		case "$${pid}" in ''|*[!0-9]*|0|1) return 1 ;; esac
+		args="$$(tr '\\0' ' ' <"/proc/$${pid}/cmdline" 2>/dev/null)"
+		case "$${args%% *}" in
+			opkg|*/opkg) case " $$args " in *" install "*|*" upgrade "*) return 0 ;; esac ;;
+			apk|*/apk) case " $$args " in *" add "*|*" upgrade "*|*" fix "*) return 0 ;; esac ;;
+		esac
+		pid="$$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$${pid}/status" 2>/dev/null)"
+		depth=$$((depth + 1))
+	done
+	return 1
+}
+
+if pkg_upgrading "$$@"; then
+	: > "$${UPGRADE_MARKER}"
+	exit 0
+fi
+
+rm -f "$${UPGRADE_MARKER}"
 
 rm -rf "$${BACKUP_DIR}"
 mkdir -p "$${BACKUP_DIR}"
 cp -f /etc/config/harbor_file_pro "$${BACKUP_DIR}/harbor_file_pro" 2>/dev/null
+[ -d /etc/harbor ] && cp -a /etc/harbor "$${BACKUP_DIR}/harbor" 2>/dev/null || :
 /etc/init.d/harbor-core stop >/dev/null 2>&1
 /etc/init.d/harbor-core disable >/dev/null 2>&1
 exit 0
@@ -57,7 +74,7 @@ BACKUP_DIR=/tmp/harbor-file-pro-backup
 UPGRADE_MARKER=/tmp/harbor-file-pro-upgrade
 
 upgrade=0
-if [ "$${PKG_UPGRADE}" = "1" ] || [ -e "$${UPGRADE_MARKER}" ]; then
+if [ "$${PKG_UPGRADE}" = "1" ] || [ -e "$${UPGRADE_MARKER}" ] || pidof harbor-core >/dev/null 2>&1; then
 	upgrade=1
 fi
 rm -f "$${UPGRADE_MARKER}"
@@ -65,6 +82,8 @@ rm -f "$${UPGRADE_MARKER}"
 if [ "$$upgrade" = "0" ]; then
 	if [ -d "$${BACKUP_DIR}" ]; then
 		[ -f "$${BACKUP_DIR}/harbor_file_pro" ] && cp -f "$${BACKUP_DIR}/harbor_file_pro" /etc/config/harbor_file_pro
+		mkdir -p /etc/harbor 2>/dev/null || :
+		[ -d "$${BACKUP_DIR}/harbor" ] && cp -a "$${BACKUP_DIR}/harbor"/* /etc/harbor/ 2>/dev/null || :
 		rm -rf "$${BACKUP_DIR}"
 	fi
 fi
@@ -82,11 +101,23 @@ define Package/$(PKG_NAME)/postrm
 case "$${1:-remove}" in
 	upgrade) exit 0 ;;
 esac
-[ "$${PKG_UPGRADE}" = "1" ] && exit 0
+	if [ -x /etc/init.d/harbor-core ]; then
+		exit 0
+	fi
 
 uci -q delete harbor_file_pro 2>/dev/null
 uci -q commit harbor_file_pro 2>/dev/null
+BACKUP_DIR=/tmp/harbor-file-pro-backup
+rm -rf "$${BACKUP_DIR}"
+mkdir -p "$${BACKUP_DIR}"
+[ -d /etc/harbor ] && cp -a /etc/harbor "$${BACKUP_DIR}/harbor" 2>/dev/null || :
+[ -f /etc/config/harbor_file_pro ] && cp -f /etc/config/harbor_file_pro "$${BACKUP_DIR}/harbor_file_pro" 2>/dev/null || :
 rm -f /etc/config/harbor_file_pro 2>/dev/null
+
+/etc/init.d/harbor-core stop >/dev/null 2>&1
+/etc/init.d/harbor-core disable >/dev/null 2>&1
+rm -f /usr/sbin/harbor-core 2>/dev/null
+rm -rf /etc/harbor 2>/dev/null
 
 if uci -q get firewall.harbor_wan >/dev/null 2>&1; then
 	uci -q delete firewall.harbor_wan 2>/dev/null
@@ -101,4 +132,5 @@ exit 0
 endef
 
 include $(TOPDIR)/feeds/luci/luci.mk
+
 $(eval $(call BuildPackage,$(PKG_NAME)))

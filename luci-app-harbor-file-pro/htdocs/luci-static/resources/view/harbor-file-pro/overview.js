@@ -8,7 +8,9 @@
 
 var Rpc = null, Fmt = null, UI = null;
 var state = null;
+var prevCpu = null;
 var statusTimer = null;
+var statusBusy = false;
 var updateCards = {};
 
 function t(s) { return _(s); }
@@ -177,11 +179,12 @@ function buildUpdateCard(project, title) {
         fileSel: E('select', { 'class': 'cbi-input-select' }),
         note: E('div', { 'class': 'harbor-meta', 'style': 'min-height:18px;margin-top:6px' }),
         progress: UI.progress(),
-        releases: []
+        releases: [],
+        keepNote: false
     };
     refs.fileSel.disabled = true;
     refs.fileRow = E('div', { 'class': 'harbor-file-row', 'style': 'display:none' }, [ E('label', {}, t('Release file')), refs.fileSel ]);
-    var checkBtn = UI.iconActionButton('refresh', t('Check'), function() { checkUpdate(project, true); }, { anim: 'rotate' });
+    var checkBtn = UI.iconActionButton('refresh', t('Check'), function() { refs.keepNote = false; checkUpdate(project, true); }, { anim: 'rotate' });
     var updateBtn = UI.iconButton('download', t('Update'), function() { startUpdate(project); }, true);
     refs.checkBtn = checkBtn;
     refs.updateBtn = updateBtn;
@@ -201,6 +204,30 @@ function buildUpdateCard(project, title) {
     return refs.el;
 }
 
+function hideReleasePicker(refs) {
+    refs.updateBtn.disabled = true;
+    refs.fileSel.disabled = true;
+    refs.fileRow.style.display = 'none';
+}
+
+function showCheckError(project, msg) {
+    var refs = updateCards[project];
+    if (!refs) return;
+    refs.checkBtn.disabled = false;
+    refs.keepNote = false;
+    hideReleasePicker(refs);
+    UI.setPill(refs.pill, t('Check failed'), 'err');
+    UI.note(refs.note, 'err', msg || t('Check failed'));
+}
+
+function selectOption(sel, value) {
+    if (!value) return false;
+    for (var i = 0; i < sel.options.length; i++) {
+        if (sel.options[i].value === value) { sel.selectedIndex = i; return true; }
+    }
+    return false;
+}
+
 function fillUpdateCard(project, res, currentOverride) {
     var refs = updateCards[project];
     if (!refs) return;
@@ -210,11 +237,10 @@ function fillUpdateCard(project, res, currentOverride) {
     refs.version.textContent = current ? 'v' + Fmt.version(current) : '—';
     var releases = (res && res.releases) || [];
     refs.releases = releases;
+    var currentSel = refs.fileSel.value;
     refs.fileSel.innerHTML = '';
     if (!releases.length) {
-        refs.fileSel.disabled = true;
-        refs.updateBtn.disabled = true;
-        refs.fileRow.style.display = 'none';
+        hideReleasePicker(refs);
         UI.setPill(refs.pill, t('Check failed'), 'err');
         refs.meta.textContent = t('Unable to fetch release information');
         return;
@@ -225,12 +251,8 @@ function fillUpdateCard(project, res, currentOverride) {
         refs.fileSel.appendChild(E('option', { 'value': f.name }, f.name));
     });
     refs.fileSel.disabled = !files.length;
-    var detected = latest.detectedFile || '';
-    if (detected) {
-        for (var i = 0; i < refs.fileSel.options.length; i++) {
-            if (refs.fileSel.options[i].value === detected) { refs.fileSel.selectedIndex = i; break; }
-        }
-    }
+    if (!selectOption(refs.fileSel, currentSel))
+        selectOption(refs.fileSel, latest.detectedFile || '');
     var latestVer = Fmt.version(latest.tag || latest.version || '');
     var hasNew = current && latestVer && Fmt.isNewer(latestVer, Fmt.version(current));
     UI.setPill(refs.pill, !current ? t('Not installed') : hasNew ? t('Update available') : t('Up to date'), !current ? 'off' : hasNew ? 'warn' : 'ok');
@@ -246,76 +268,27 @@ function finishCheck(project, res) {
     if (!refs) return;
     refs.checkBtn.disabled = false;
     refs.checkResult = res;
+    var ok = res && res.ok !== false && res.status !== 'error';
     fillUpdateCard(project, res);
-    UI.note(refs.note, res && res.ok ? 'ok' : 'err', res && res.ok ? t('Check complete') : t('Check failed'));
+    if (!refs.keepNote)
+        UI.note(refs.note, ok ? 'ok' : 'err', ok ? t('Check complete') : t('Check failed'));
+    refs.keepNote = false;
 }
 
-function failCheck(project) {
-    var refs = updateCards[project];
-    if (!refs) return;
-    refs.checkBtn.disabled = false;
-    refs.updateBtn.disabled = true;
-    refs.fileSel.disabled = true;
-    refs.fileRow.style.display = 'none';
-    UI.setPill(refs.pill, t('Check failed'), 'err');
-    UI.note(refs.note, 'err', t('Check failed'));
-}
-
-function pollCheck(project, attempts, started) {
-    started = started || Date.now();
-    if (Date.now() - started > 480000) { failCheck(project); return; }
-    var refs = updateCards[project];
-    if (!refs) return;
-    Rpc.getUpdateStatus(project).then(function(r) {
-        var status = (r && r.status) || '';
-        if (status === 'checking' || status === 'downloading' || status === 'installing' || status.indexOf('downloading:') === 0) {
-            UI.note(refs.note, '', t('Checking for updates…'));
-            setTimeout(function() { pollCheck(project, attempts, started); }, 3000);
-            return;
-        }
-        if (status.indexOf('ready:') === 0 || status.indexOf('done') === 0) {
-            Rpc.getUpstreamVersion(project, '', false).then(function(res) {
-                if (res && res.pending) {
-                    setTimeout(function() { pollCheck(project, attempts, started); }, 3000);
-                    return;
-                }
-                finishCheck(project, res);
-            }).catch(function() { failCheck(project); });
-            return;
-        }
-        if (status.indexOf('error') === 0) {
-            failCheck(project);
-            return;
-        }
-        if ((attempts || 0) < 5) {
-            setTimeout(function() { pollCheck(project, (attempts || 0) + 1, started); }, 3000);
-            return;
-        }
-        failCheck(project);
-    }).catch(function() {
-        if ((attempts || 0) < 5)
-            setTimeout(function() { pollCheck(project, (attempts || 0) + 1, started); }, 3000);
-        else
-            failCheck(project);
-    });
-}
-
-function checkUpdate(project, force) {
+function checkUpdate(project, force, silent) {
     var refs = updateCards[project];
     if (!refs) return Promise.resolve();
-    UI.note(refs.note, '', t('Checking for updates…'));
+    if (!silent) UI.note(refs.note, '', t('Checking for updates…'));
     refs.checkBtn.disabled = true;
-    refs.updateBtn.disabled = true;
-    refs.fileSel.disabled = true;
-    refs.fileRow.style.display = 'none';
-    return Rpc.getUpstreamVersion(project, '', !!force).then(function(res) {
-        if (res && res.pending) {
-            pollCheck(project, 0);
-            return;
+    hideReleasePicker(refs);
+    return Rpc.getUpstreamVersion(project, '', !!force).then(function(r) {
+        if (r && r.ok !== false && r.status !== 'error') {
+            finishCheck(project, r);
+        } else {
+            showCheckError(project, r && r.msg ? r.msg : t('Check failed'));
         }
-        finishCheck(project, res);
     }).catch(function() {
-        failCheck(project);
+        showCheckError(project);
     });
 }
 
@@ -329,13 +302,6 @@ function startUpdate(project) {
     refs.checkBtn.disabled = true;
     UI.note(refs.note, '', t('Updating, please do not close this page…'));
     Rpc.doUpdate(project, tag, filename).then(function(r) {
-        if (!r || !r.ok) {
-            refs.updateBtn.disabled = false;
-            refs.checkBtn.disabled = false;
-            UI.note(refs.note, 'err', r && r.error ? r.error : t('Failed to start update'));
-            return;
-        }
-        refs.taskId = r.task_id || r.job_id || '';
         pollUpdate(project);
     }).catch(function() {
         refs.updateBtn.disabled = false;
@@ -344,25 +310,39 @@ function startUpdate(project) {
     });
 }
 
+function isSelectOpen() {
+    try {
+        return !!document.querySelector('select:focus, select:open, select[open]');
+    } catch (e) {
+        return !!document.querySelector('select:focus');
+    }
+}
+
+function isUpdateRunning(status) {
+    return status === 'downloading' || status === 'installing' || status.indexOf('downloading:') === 0;
+}
+
 function pollUpdate(project) {
     var refs = updateCards[project];
-    Rpc.getUpdateStatus(project, refs.taskId || '').then(function(r) {
-        if (!r || !r.ok) {
-            refs.checkBtn.disabled = false;
-            refs.updateBtn.disabled = refs.fileRow.style.display === 'none' || !refs.fileSel.value;
-            UI.note(refs.note, 'err', t('Failed to query update status'));
+    if (isSelectOpen()) {
+        setTimeout(function() { pollUpdate(project); }, 1000);
+        return;
+    }
+    Rpc.getUpdateStatus(project).then(function(r) {
+        var status = (r && r.status) || '';
+        if (status === 'downloading' || status === 'installing' || status.indexOf('downloading:') === 0) {
+            UI.note(refs.note, '', t('Updating, please do not close this page…'));
+            var pct = 0;
+            if (r && r.progress) pct = r.progress.pct || 0;
+            UI.setProgress(refs.progress, pct);
+            var log = (r && r.log) || [];
+            if (log.length) refs.note.textContent = log[log.length - 1];
+            refs.note.style.color = 'var(--harbor-muted)';
+            setTimeout(function() { pollUpdate(project); }, 1000);
             return;
         }
-        var status = r.status || '';
-        var pct = 0;
-        var m = status.match(/^downloading:(-?\d+):/) || status.match(/^progress:(\d+)$/);
-        if (m) pct = parseInt(m[1]);
-        else if (status.indexOf('done') === 0) pct = 100;
-        UI.setProgress(refs.progress, pct);
-        var log = (r && r.log) || [];
-        if (log.length) refs.note.textContent = log[log.length - 1];
-        refs.note.style.color = 'var(--harbor-muted)';
-        if (status.indexOf('done') === 0) {
+        if (status === 'done') {
+            UI.setProgress(refs.progress, 100);
             UI.note(refs.note, 'ok', t('Update complete'));
             refs.updateBtn.disabled = false;
             refs.checkBtn.disabled = false;
@@ -375,8 +355,8 @@ function pollUpdate(project) {
             });
             return;
         }
-        if (status.indexOf('error') === 0) {
-            UI.note(refs.note, 'err', status);
+        if (status === 'error') {
+            UI.note(refs.note, 'err', r && r.msg ? r.msg : t('Update failed'));
             refs.updateBtn.disabled = refs.fileRow.style.display === 'none' || !refs.fileSel.value;
             refs.checkBtn.disabled = false;
             return;
@@ -387,6 +367,53 @@ function pollUpdate(project) {
     });
 }
 
+function resumeCard(project) {
+    var refs = updateCards[project];
+    if (!refs) return Promise.resolve();
+    return Rpc.getUpdateStatus(project).then(function(r) {
+        var status = (r && r.status) || '';
+        if (isUpdateRunning(status)) {
+            refs.checkBtn.disabled = true;
+            refs.updateBtn.disabled = true;
+            UI.note(refs.note, '', t('Updating, please do not close this page…'));
+            pollUpdate(project);
+        } else {
+            if (status === 'done') {
+                UI.note(refs.note, 'ok', t('Update complete'));
+            } else if (status === 'error') {
+                UI.note(refs.note, 'err', r && r.msg ? r.msg : t('Update failed'));
+                refs.keepNote = true;
+            }
+            checkUpdate(project, false, true);
+        }
+    }).catch(function() { checkUpdate(project, false, true); });
+}
+
+function startChecks() {
+    return Promise.all([
+        resumeCard('harbor-core'),
+        resumeCard('luci-app-harbor-file-pro')
+    ]);
+}
+
+function dangerAction(label, title, text, actionLabel, action) {
+    return E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': function() {
+        confirmDialog(title, text, actionLabel, function(note, done) {
+            Rpc.action(action).then(function(r) {
+                ui.hideModal();
+                if (r && r.ok) { refreshStatusDelayed(); return; }
+                UI.note(note, 'err', t('Action failed'));
+                done();
+            }).catch(function() { UI.note(note, 'err', t('Action failed')); done(); });
+        });
+    } }, label);
+}
+
+function accountName(st) {
+    if (!st.account) return '—';
+    return st.account.needs_setup ? t('Not initialized') : (st.account.username || '');
+}
+
 var refs = {};
 
 function updateActionButtons(st) {
@@ -395,6 +422,20 @@ function updateActionButtons(st) {
     refs.startBtn.disabled = unavailable || !!st.running;
     refs.stopBtn.disabled = unavailable || !st.running;
     refs.restartBtn.disabled = unavailable || !st.running;
+}
+
+function pulseValue(el, text) {
+    if (!el) return;
+    if (el.textContent !== text) {
+        var had = el.textContent && el.textContent !== '—';
+        el.textContent = text;
+        if (had) {
+            el.classList.remove('harbor-pulse');
+            void el.offsetWidth;
+            el.classList.add('harbor-pulse');
+            setTimeout(function() { el.classList.remove('harbor-pulse'); }, 350);
+        }
+    }
 }
 
 function renderStatus(st) {
@@ -412,12 +453,45 @@ function renderStatus(st) {
     }
     refs.healthStat.textContent = st.health ? (st.health.status || 'ok') : '—';
     refs.healthSub.textContent = st.health ? (t('Running %(time)s').replace('%(time)s', Fmt.uptime(st.health.uptime)) + ' · ' + t('Version') + ' ' + (st.health.version || '')) : t('No data');
-    refs.accountStat.textContent = !st.account ? '—' : st.account.needs_setup ? t('Not initialized') : (st.account.username || '');
+    refs.accountStat.textContent = accountName(st);
     refs.accountSub.textContent = !st.account ? t('No data') : st.account.needs_setup ? t('Set an administrator account first') : (st.account.totp_enabled ? t('Initialized · 2FA enabled') : t('Initialized · 2FA disabled'));
     refs.accessStat.textContent = !st.installed ? '—' : st.wan_actual ? t('LAN + WAN') : t('LAN only');
     refs.accessSub.textContent = !st.installed ? t('No data') : st.wan_actual ? t('Reachable from WAN') : t('LAN only');
     refs.versionStat.textContent = st.version ? 'v' + Fmt.version(st.version) : '—';
     refs.versionSub.textContent = st.installed ? (t('LuCI package') + ' ' + (st.luci_version ? 'v' + Fmt.version(st.luci_version) : '—')) : t('Not installed');
+    var ss = st.sys_stats;
+    if (st.running && ss) {
+        if (prevCpu && ss.cpu_total > prevCpu.total && ss.proc_cpu >= prevCpu.proc) {
+            var dTotal = ss.cpu_total - prevCpu.total;
+            var dProc = ss.proc_cpu - prevCpu.proc;
+            var pct = Math.max(0, Math.min(100, dProc * 100 / dTotal));
+            pulseValue(refs.cpuStat, pct.toFixed(1) + '%');
+            refs.cpuSub.textContent = t('Core CPU');
+        } else {
+            refs.cpuStat.textContent = '—';
+            refs.cpuSub.textContent = t('Sampling…');
+        }
+        prevCpu = { total: ss.cpu_total, proc: ss.proc_cpu };
+
+        if (ss.proc_rss_kb > 0) {
+            var memText = ss.proc_rss_kb >= 1024 ? (ss.proc_rss_kb / 1024).toFixed(1) + ' MB' : ss.proc_rss_kb + ' KB';
+            pulseValue(refs.memStat, memText);
+            refs.memSub.textContent = ss.mem_total_kb > 0
+                ? ((ss.proc_rss_kb * 100 / ss.mem_total_kb).toFixed(1) + '% ' + t('of system'))
+                : t('Core memory');
+        } else {
+            refs.memStat.textContent = '—';
+            refs.memSub.textContent = t('No data');
+        }
+    } else {
+        prevCpu = null;
+        refs.cpuStat.textContent = '—';
+        refs.cpuSub.textContent = st.installed ? t('Not running') : t('Not installed');
+        refs.memStat.textContent = '—';
+        refs.memSub.textContent = st.installed ? t('Not running') : t('Not installed');
+    }
+    refs.procStat.textContent = st.running ? ('PID ' + st.pid) : t('Stopped');
+    refs.procSub.textContent = st.running ? t('Running') : (st.installed ? t('Not running') : t('Not installed'));
     var addr = Fmt.joinUrl(window.location.hostname, st.port);
     refs.panelLink.href = addr;
     refs.kvListen.textContent = (st.listen || '') + ':' + (st.port || '');
@@ -427,7 +501,7 @@ function renderStatus(st) {
     refs.kvPolicy.textContent = pol === 'allowlist' ? t('Whitelist') :
         pol === 'denylist' ? t('Blacklist') :
         pol === 'unrestricted' ? t('Unrestricted') : '—';
-    refs.kvAccount.textContent = !st.account ? '—' : st.account.needs_setup ? t('Not initialized') : (st.account.username || '');
+    refs.kvAccount.textContent = accountName(st);
     refs.kvVersion.textContent = st.version ? 'v' + Fmt.version(st.version) : '—';
     refs.openBtn.disabled = !st.installed || !st.running;
     updateActionButtons(st);
@@ -435,30 +509,6 @@ function renderStatus(st) {
         var card = updateCards[project];
         if (card && card.checkResult && !card.checkBtn.disabled)
             fillUpdateCard(project, card.checkResult);
-    });
-}
-
-function clearLogs() {
-    refs.clearLogsBtn.disabled = true;
-    Rpc.clearLogs().then(function(r) {
-        if (!r || !r.ok) throw new Error('log_clear_failed');
-        refs.logBody.textContent = t('No logs');
-        refs.logNote.textContent = t('Logs cleared');
-    }).catch(function() {
-        refs.logNote.textContent = t('Failed to clear logs');
-    }).finally(function() { refs.clearLogsBtn.disabled = false; });
-}
-
-function loadLogs() {
-    refs.logNote.textContent = t('Loading…');
-    Rpc.logs(200).then(function(r) {
-        if (!r || !r.ok) throw new Error('log_fetch_failed');
-        var lines = ((r && r.lines) || []).filter(function(line) { return String(line || '').trim() !== ''; });
-        refs.logBody.textContent = lines.length ? lines.join('\n') : t('No logs');
-        refs.logNote.textContent = '';
-    }).catch(function() {
-        refs.logBody.textContent = '';
-        refs.logNote.textContent = t('Failed to load logs');
     });
 }
 
@@ -487,14 +537,18 @@ return view.extend({
         refs.accessSub = E('div', { 'class': 's' }, '');
         refs.versionStat = E('div', { 'class': 'v' }, '—');
         refs.versionSub = E('div', { 'class': 's' }, '');
+        refs.cpuStat = E('div', { 'class': 'v' }, '—');
+        refs.cpuSub = E('div', { 'class': 's' }, '');
+        refs.memStat = E('div', { 'class': 'v' }, '—');
+        refs.memSub = E('div', { 'class': 's' }, '');
+        refs.procStat = E('div', { 'class': 'v' }, '—');
+        refs.procSub = E('div', { 'class': 's' }, '');
         refs.kvListen = E('dd', {});
         refs.kvAddress = E('dd', {});
         refs.kvWan = E('dd', {});
         refs.kvPolicy = E('dd', {});
         refs.kvAccount = E('dd', {});
         refs.kvVersion = E('dd', {});
-        refs.logBody = E('pre', { 'class': 'harbor-log' }, '');
-        refs.logNote = E('span', { 'class': 'harbor-meta' });
 
         var actionArea = refs.actionArea = E('div', { 'class': 'harbor-row' }, [
             refs.startBtn = UI.iconActionButton('start', t('Start'), function() { doAction('start', actionArea); }, { tone: 'green', anim: 'play' }),
@@ -505,26 +559,12 @@ return view.extend({
 
         var dangerArea = E('div', {}, [
             E('div', { 'class': 'harbor-row' }, [
-                E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': function() {
-                    confirmDialog(t('Reset authentication'), t('This clears the administrator password and 2FA. You will need to set up the account again. Continue?'), t('Reset'), function(note, done) {
-                        Rpc.action('reset_auth').then(function(r) {
-                            ui.hideModal();
-                            if (r && r.ok) { refreshStatusDelayed(); return; }
-                            UI.note(note, 'err', t('Action failed'));
-                            done();
-                        }).catch(function() { UI.note(note, 'err', t('Action failed')); done(); });
-                    });
-                } }, t('Reset authentication')),
-                E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': function() {
-                    confirmDialog(t('Uninstall core'), t('This stops the service and removes the core binary. Configuration and data are kept. Continue?'), t('Uninstall'), function(note, done) {
-                        Rpc.action('uninstall_core').then(function(r) {
-                            ui.hideModal();
-                            if (r && r.ok) { refreshStatusDelayed(); return; }
-                            UI.note(note, 'err', t('Action failed'));
-                            done();
-                        }).catch(function() { UI.note(note, 'err', t('Action failed')); done(); });
-                    });
-                } }, t('Uninstall core'))
+                dangerAction(t('Reset authentication'), t('Reset authentication'),
+                    t('This clears the administrator password and 2FA. You will need to set up the account again. Continue?'),
+                    t('Reset'), 'reset_auth'),
+                dangerAction(t('Uninstall core'), t('Uninstall core'),
+                    t('This stops the service and removes the core binary. Configuration and data are kept. Continue?'),
+                    t('Uninstall'), 'uninstall_core')
             ])
         ]);
 
@@ -545,7 +585,10 @@ return view.extend({
                     E('div', { 'class': 'harbor-stat' }, [ E('div', { 'class': 'k' }, t('Health')), refs.healthStat, refs.healthSub ]),
                     E('div', { 'class': 'harbor-stat' }, [ E('div', { 'class': 'k' }, t('Account')), refs.accountStat, refs.accountSub ]),
                     E('div', { 'class': 'harbor-stat' }, [ E('div', { 'class': 'k' }, t('Access scope')), refs.accessStat, refs.accessSub ]),
-                    E('div', { 'class': 'harbor-stat' }, [ E('div', { 'class': 'k' }, t('Core version')), refs.versionStat, refs.versionSub ])
+                    E('div', { 'class': 'harbor-stat' }, [ E('div', { 'class': 'k' }, t('Core version')), refs.versionStat, refs.versionSub ]),
+                    E('div', { 'class': 'harbor-stat' }, [ E('div', { 'class': 'k' }, t('CPU')), refs.cpuStat, refs.cpuSub ]),
+                    E('div', { 'class': 'harbor-stat' }, [ E('div', { 'class': 'k' }, t('Memory')), refs.memStat, refs.memSub ]),
+                    E('div', { 'class': 'harbor-stat' }, [ E('div', { 'class': 'k' }, t('Process')), refs.procStat, refs.procSub ])
                 ]),
                 E('dl', { 'class': 'harbor-kv' }, [
                     E('dt', {}, t('Listen')), refs.kvListen,
@@ -560,14 +603,6 @@ return view.extend({
                 buildUpdateCard('harbor-core', t('Core version')),
                 buildUpdateCard('luci-app-harbor-file-pro', t('LuCI package'))
             ]),
-            UI.card(t('Recent logs'), [
-                E('div', { 'class': 'harbor-row', 'style': 'margin-bottom:10px' }, [
-                    UI.iconActionButton('refresh', t('Refresh logs'), loadLogs, { anim: 'rotate' }),
-                    refs.clearLogsBtn = UI.iconActionButton('trash', t('Clear logs'), clearLogs, { tone: 'red', anim: 'wiggle' }),
-                    refs.logNote
-                ]),
-                refs.logBody
-            ]),
             E('div', { 'class': 'cbi-section harbor-card harbor-danger-card' }, [
                 E('h3', {}, t('Danger zone')),
                 dangerArea
@@ -575,28 +610,15 @@ return view.extend({
         ]);
 
         updateActionButtons(null);
+        startChecks();
+        statusBusy = true;
         Rpc.status().then(renderStatus).catch(function() {
             UI.setPill(refs.statusPill, t('Failed'), 'err');
-        });
-        loadLogs();
-        Rpc.getUpdateStatus('harbor-core', 'last').then(function(r) {
-            if (r && r.ok && (r.state === 'queued' || r.state === 'running')) {
-                var card = updateCards['harbor-core'];
-                card.taskId = r.task_id;
-                card.checkBtn.disabled = true;
-                card.updateBtn.disabled = true;
-                UI.note(card.note, '', t('Updating, please do not close this page…'));
-                pollUpdate('harbor-core');
-            } else if (r && r.ok && r.state === 'failed') {
-                var failedCard = updateCards['harbor-core'];
-                UI.note(failedCard.note, 'err', r.status || t('Update failed'));
-            } else {
-                checkUpdate('harbor-core', false);
-            }
-        }).catch(function() { checkUpdate('harbor-core', false); });
-        checkUpdate('luci-app-harbor-file-pro', false);
+        }).then(function() { statusBusy = false; });
         poll.add(function() {
-            return Rpc.status().then(renderStatus).catch(function() {});
+            if (isSelectOpen() || statusBusy) return;
+            statusBusy = true;
+            return Rpc.status().then(renderStatus).catch(function() {}).then(function() { statusBusy = false; });
         }, 3);
         return page;
     },

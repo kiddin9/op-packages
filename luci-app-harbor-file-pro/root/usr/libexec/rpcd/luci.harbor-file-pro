@@ -8,9 +8,7 @@ import { cursor } from "uci";
 
 const UPDATE_SCRIPT = "/usr/libexec/harbor/harbor-update.sh";
 const UPDATE_DIR = "/tmp/harbor_update";
-const CORE_UPDATE_ROOT = "/tmp/harbor-core-update";
-const LOG_SCRIPT = "/usr/libexec/harbor/harbor-logs.sh";
-const SERVICE_LOG = "/tmp/harbor-core-logs/service.log";
+const CORE_LOG = "/tmp/harbor_file_pro/harbor-core.log";
 const INIT_SCRIPT = "/etc/init.d/harbor-core";
 const DEFAULT_CFG = "harbor_file_pro";
 const AUTH_JOB = "/tmp/harbor-auth-init";
@@ -35,17 +33,25 @@ function execOutput(cmd) {
     return out ? out : "";
 }
 
+function splitLines(text) {
+    let result = [];
+    for (let line in split(text ? text : "", "\n")) {
+        if (trim(line)) push(result, line);
+    }
+    return result;
+}
+
 function runDetached(cmd) {
     systemCmd(`if command -v setsid >/dev/null 2>&1; then setsid sh -c ${shQuote(cmd)}; else sh -c ${shQuote(cmd)}; fi </dev/null >/dev/null 2>&1 &`);
 }
 
 function fileExists(path) {
-    return stat(path) != null;
+    return stat(path);
 }
 
 function isExecutable(path) {
     let s = stat(path);
-    return s != null && s.perm != null && s.perm.user_exec === true;
+    return s && s.perm && s.perm.user_exec === true;
 }
 
 function validDir(s, fallback) {
@@ -83,12 +89,12 @@ function binPath(cfg) {
 }
 
 function parseJson(text) {
-    if (!text) return null;
+    if (!text) return "";
     try {
         let v = json(text);
         return v;
     } catch (e) {
-        return null;
+        return "";
     }
 }
 
@@ -117,6 +123,38 @@ function getPid() {
     return pidAlive(pid) ? pid : "";
 }
 
+function readSysStats(pid) {
+    let cpuTotal = 0;
+    let statRaw = readfile("/proc/stat") || "";
+    let m = match(statRaw, /^cpu[ \t]+([0-9]+)[ \t]+([0-9]+)[ \t]+([0-9]+)[ \t]+([0-9]+)[ \t]+([0-9]+)[ \t]+([0-9]+)[ \t]+([0-9]+)/);
+    if (m) {
+        for (let i = 1; i <= 7; i++) cpuTotal += int(m[i]);
+    }
+    let memTotal = 0;
+    let memRaw = readfile("/proc/meminfo") || "";
+    let mt = match(memRaw, /MemTotal:[ \t]+([0-9]+)/);
+    if (mt) memTotal = int(mt[1]);
+    let procRss = 0, procCpu = 0;
+    if (pid) {
+        let pRaw = readfile(`/proc/${pid}/status`) || "";
+        let pr = match(pRaw, /VmRSS:[ \t]+([0-9]+)/);
+        if (pr) procRss = int(pr[1]);
+        let psRaw = readfile(`/proc/${pid}/stat`) || "";
+        let rp = rindex(psRaw, ")");
+        if (rp >= 0) {
+            let fields = split(trim(substr(psRaw, rp + 1)), /[ \t]+/);
+            if (length(fields) > 12)
+                procCpu = int(fields[11]) + int(fields[12]);
+        }
+    }
+    return {
+        cpu_total: cpuTotal,
+        proc_cpu: procCpu,
+        mem_total_kb: memTotal,
+        proc_rss_kb: procRss
+    };
+}
+
 function cmdStatus(args) {
     let cfg = loadCfg();
     let bin = binPath(cfg);
@@ -124,10 +162,10 @@ function cmdStatus(args) {
     let pid = installed ? getPid() : "";
     let host = loopbackHost(cfg.listen);
     let base = `http://${host}:${cfg.port}`;
-    let health = installed ? fetchJson(`${base}/healthz`) : null;
-    let account = installed ? fetchJson(`${base}/api/v1/auth_status`) : null;
-    let info = installed ? fetchJson(`${base}/api/v1/service_info`) : null;
-    let verInfo = installed ? fetchJson(`${base}/api/v1/version`) : null;
+    let health = installed ? fetchJson(`${base}/healthz`) : "";
+    let account = installed ? fetchJson(`${base}/api/v1/auth_status`) : "";
+    let info = installed ? fetchJson(`${base}/api/v1/service_info`) : "";
+    let verInfo = installed ? fetchJson(`${base}/api/v1/version`) : "";
     if (account && !account.needs_setup && !account.username)
         account.username = trim(readfile(cfg.state_dir + "/username") || "");
     let version = "";
@@ -159,30 +197,38 @@ function cmdStatus(args) {
         cfg_name: cfg.name,
         cfg_file: cfg.file,
         bin_dir: cfg.bin_dir,
-        state_dir: cfg.state_dir
+        state_dir: cfg.state_dir,
+        sys_stats: readSysStats(pid)
     };
 }
 
+function coreLogPath() {
+    let p = loadCfg().get("log_file");
+    return validDir(p, CORE_LOG);
+}
+
+function readCoreLogs(lines, history) {
+    let logF = coreLogPath() + (history ? ".1" : "");
+    if (!fileExists(logF)) return [];
+    let out = execOutput(sprintf("tail -n %d %s 2>/dev/null", lines, shQuote(logF)));
+    return splitLines(out);
+}
+
 function cmdLogs(args) {
-    let lines = int(args.lines) || 100;
+    let lines = int(args.lines) || 200;
     if (lines < 50) lines = 50;
     if (lines > 500) lines = 500;
-    let out = "";
-    if (systemCmd(`${LOG_SCRIPT} sync`) === 0)
-        out = execOutput(sprintf("tail -n %d %s 2>/dev/null", lines, shQuote(SERVICE_LOG)));
-    if (!trim(out))
-        out = execOutput(sprintf("logread -e harbor-core 2>/dev/null | tail -n %d", lines));
-    if (!trim(out))
-        out = execOutput(sprintf("logread 2>/dev/null | grep -F harbor-core | tail -n %d", lines));
-    let result = [];
-    for (let line in split(out || "", "\n")) {
-        if (trim(line)) push(result, line);
-    }
-    return { ok: true, lines: result };
+    let isHist = `${args.type || ""}` === "history";
+    let hasHist = !!fileExists(coreLogPath() + ".1");
+    return { ok: true, lines: readCoreLogs(lines, isHist), has_history: hasHist };
 }
 
 function cmdClearLogs(args) {
-    return { ok: systemCmd(`${LOG_SCRIPT} clear`) === 0 };
+    let logF = coreLogPath();
+    if (fileExists(logF))
+        systemCmd(sprintf(": > %s", shQuote(logF)));
+    systemCmd(sprintf("rm -f %s", shQuote(logF + ".1")));
+    return { ok: true };
 }
 
 function cmdAction(args) {
@@ -227,8 +273,8 @@ function cmdInitAccount(args) {
         return { ok: false, error: "invalid_password" };
     if (!mkdir(AUTH_JOB, 448))
         return { ok: false, error: "init_busy" };
-    if (writefile(AUTH_JOB + "/input", `${username}\n${password}\n${password}\n`) == null ||
-        writefile(AUTH_JOB + "/status", "running\n") == null) {
+    if (!writefile(AUTH_JOB + "/input", `${username}\n${password}\n${password}\n`) ||
+        !writefile(AUTH_JOB + "/status", "running\n")) {
         unlink(AUTH_JOB + "/input");
         unlink(AUTH_JOB + "/status");
         rmdir(AUTH_JOB);
@@ -257,25 +303,25 @@ function validConfigPath(p) {
 }
 
 function cmdMigrateConfig(args) {
-    let from = `${args.from || ""}`;
-    let to = `${args.to || ""}`;
-    if (!validConfigPath(from) || !validConfigPath(to))
+    let srcPath = `${args["from"] || ""}`;
+    let dstPath = `${args["to"] || ""}`;
+    if (!validConfigPath(srcPath) || !validConfigPath(dstPath))
         return { ok: false, error: "invalid_path" };
-    if (from === to)
+    if (srcPath === dstPath)
         return { ok: true, migrated: false };
-    if (!fileExists(from))
+    if (!fileExists(srcPath))
         return { ok: false, error: "source_missing" };
-    let rc = systemCmd(sprintf("cp -f %s %s", shQuote(from), shQuote(to)));
+    let rc = systemCmd(sprintf("cp -f %s %s", shQuote(srcPath), shQuote(dstPath)));
     if (rc !== 0)
         return { ok: false, error: "copy_failed" };
-    let newName = substr(to, 12);
+    let newName = substr(dstPath, 12);
     let u = cursor();
     u.load(DEFAULT_CFG);
-    u.set(DEFAULT_CFG, "main", "config_file", to);
+    u.set(DEFAULT_CFG, "main", "config_file", dstPath);
     u.commit(DEFAULT_CFG);
     u.load(newName);
-    if (u.get(newName, "main") != null) {
-        u.set(newName, "main", "config_file", to);
+    if (u.get(newName, "main")) {
+        u.set(newName, "main", "config_file", dstPath);
         u.commit(newName);
     }
     return { ok: true, migrated: true };
@@ -325,13 +371,54 @@ function updFile(proj, ext) {
     return `${UPDATE_DIR}/${proj}.${ext}`;
 }
 
+function safeRead(path) {
+    let v = readfile(path);
+    return v ? v : "";
+}
+
+function resetUpdateState(project) {
+    systemCmd(`mkdir -p '${UPDATE_DIR}'`);
+    systemCmd(`rm -f '${updFile(project, "status")}' '${updFile(project, "log")}' '${updFile(project, "events")}'`);
+}
+
+function latestEvent(project) {
+    let f = open(updFile(project, "events"), "r");
+    if (!f) return "";
+    let raw = f.read("all");
+    let lines = split(raw ? raw : "", "\n");
+    f.close();
+    for (let i = length(lines) - 1; i >= 0; i--) {
+        let line = trim(lines[i]);
+        let m = match(line, /^\[[^]]+\] EVENT ([A-Za-z0-9_]+)(.*)$/);
+        if (!m) continue;
+        let args = {};
+        let m2 = m[2];
+        let rest = trim(m2 ? m2 : "");
+        if (rest) {
+            let parts = split(rest, " ");
+            for (let j = 0; j < length(parts); j++) {
+                let eq = index(parts[j], "=");
+                if (eq > 0)
+                    args[substr(parts[j], 0, eq)] = substr(parts[j], eq + 1);
+            }
+        }
+        return { event: m[1], args };
+    }
+    return "";
+}
+
+function statusPrefix(status, prefix) {
+    return substr(status, 0, length(prefix)) === prefix
+        ? substr(status, length(prefix)) : "";
+}
+
 function validProject(proj) {
     return proj === "harbor-core" || proj === "luci-app-harbor-file-pro";
 }
 
 function normalizeReleases(proj, slim) {
     let out = [];
-    let rels = slim && slim.releases ? slim.releases : [];
+    let rels = (type(slim) === "object" && type(slim.releases) === "array") ? slim.releases : [];
     let triple = "";
     let ext = "";
     if (proj === "harbor-core")
@@ -363,8 +450,15 @@ function normalizeReleases(proj, slim) {
 }
 
 function updateBusy(status) {
-    return status === "checking" || status === "downloading" || status === "installing" ||
-        substr(status, 0, 12) === "downloading:";
+    return status === "checking" || status === "downloading" || status === "installing";
+}
+
+function runUpdateTask(proj, action, params) {
+    resetUpdateState(proj);
+    let cmd = `${shQuote(UPDATE_SCRIPT)} ${action}`;
+    for (let p in params)
+        cmd += ` ${shQuote(p)}`;
+    runDetached(`${cmd} >> ${shQuote(updFile(proj, "log"))} 2>&1`);
 }
 
 function cmdGetUpstreamVersion(args) {
@@ -374,41 +468,18 @@ function cmdGetUpstreamVersion(args) {
     let mirror = `${args.mirror || ""}`;
     if (mirror !== "" && !match(mirror, /^(github|gitlab|gitee|cloudflare|random|auto)$/))
         return { ok: false, error: "invalid_mirror", releases: [] };
-    let slim = parseJson(readfile(updFile(proj, "slim.json")) || "");
-    let status = trim(readfile(updFile(proj, "status")) || "");
-    let current = trim(execOutput(sprintf("%s installed %s 2>/dev/null", shQuote(UPDATE_SCRIPT), shQuote(proj))));
-    if (updateBusy(status)) {
-        return {
-            ok: true,
-            pending: true,
-            project: proj,
-            releases: [],
-            current: current,
-            status: status
-        };
+    let cmd = `${shQuote(UPDATE_SCRIPT)} check ${shQuote(proj)} ${shQuote(mirror)}`;
+    if (args.force) cmd += " --force";
+    let out = trim(execOutput(`${cmd} 2>/dev/null`));
+    let parsed = parseJson(out);
+    if (type(parsed) === "object" && parsed.ok) {
+        let slimF = updFile(proj, "slim.json");
+        let slim = fileExists(slimF) ? parseJson(safeRead(slimF)) : "";
+        return { ok: true, status: "ready", releases: normalizeReleases(proj, slim) };
     }
-    if (args.force || !slim) {
-        systemCmd(sprintf("mkdir -p %s", shQuote(UPDATE_DIR)));
-        writefile(updFile(proj, "status"), "checking\n");
-        runDetached(sprintf("HARBOR_CHECK_FORCE=1 %s check %s %s",
-            shQuote(UPDATE_SCRIPT), shQuote(proj), shQuote(mirror)));
-        return {
-            ok: true,
-            pending: true,
-            project: proj,
-            releases: [],
-            current: current,
-            status: "checking"
-        };
-    }
-    return {
-        ok: !!slim,
-        pending: false,
-        project: proj,
-        releases: normalizeReleases(proj, slim),
-        current: current,
-        status: status
-    };
+    let st = trim(safeRead(updFile(proj, "status")));
+    let err = statusPrefix(st, "error:") || (type(parsed) === "object" && parsed.message) || "Check failed";
+    return { ok: false, status: "error", msg: err, releases: [] };
 }
 
 function cmdDoUpdate(args) {
@@ -421,120 +492,73 @@ function cmdDoUpdate(args) {
         return { ok: false, error: "invalid_tag" };
     if (!match(filename, /^[A-Za-z0-9._+-]+$/))
         return { ok: false, error: "invalid_filename" };
-    if (proj === "harbor-core") {
-        let cfg = loadCfg();
-        let mirror = cfg.get("update_mirror") || cfg.get("mirror") || "auto";
-        if (mirror === "random") mirror = "auto";
-        if (!match(mirror, /^(auto|github|gitlab|gitee|cloudflare)$/)) mirror = "auto";
-        let target = trim(execOutput(sprintf("%s detect_target 2>/dev/null", shQuote(UPDATE_SCRIPT))));
-        let m = match(tag, /^v?([0-9]+\.[0-9]+\.[0-9]+)$/);
-        if (!m || !match(target, /^[a-z0-9_-]+$/) || filename !== `harbor-core-${m[1]}-${target}.tar.gz`)
-            return { ok: false, error: "invalid_core_asset" };
-        let current = trim(execOutput(sprintf("timeout 10 %s installed harbor-core 2>/dev/null", shQuote(UPDATE_SCRIPT))));
-        if (!current && !isExecutable(binPath(cfg))) current = "0.0.0";
-        if (!match(current, /^[0-9]+\.[0-9]+\.[0-9]+$/))
-            return { ok: false, error: "current_version_unavailable" };
-        let common = sprintf("--current-version %s --target %s --mirror %s", shQuote(current), shQuote(target), shQuote(mirror));
-        let check = parseJson(execOutput(sprintf("timeout 18 %s check %s 2>/dev/null", shQuote(UPDATE_SCRIPT), common)));
-        if (!check || !check.ok || !check.update_available || !check.installable || check.asset_name !== filename)
-            return { ok: false, error: "core_update_not_available" };
-        let random = open("/dev/urandom", "r");
-        if (!random) return { ok: false, error: "job_random_failed" };
-        let bytes = random.read(24);
-        random.close();
-        let id = replace(b64enc(bytes || "") || "", /[^A-Za-z0-9]/g, "");
-        if (!match(id, /^[A-Za-z0-9]{20,40}$/)) return { ok: false, error: "job_random_failed" };
-        let result = parseJson(execOutput(sprintf("timeout 15 %s start --task-id %s %s 2>/dev/null", shQuote(UPDATE_SCRIPT), shQuote(id), common)));
-        if (!result || result.task_id !== id || !match(result.state || "", /^(queued|running|succeeded)$/))
-            return { ok: false, error: result && result.error ? result.error : "core_start_failed" };
-        return { ok: true, project: proj, task_id: id };
-    }
-    let slimText = readfile(updFile(proj, "slim.json")) || "";
-    if (index(slimText, filename) < 0)
-        return { ok: false, error: "file_not_in_release" };
     let fnames = filename;
     if (proj === "luci-app-harbor-file-pro" && index(filename, "i18n") < 0) {
+        let slimText = safeRead(updFile(proj, "slim.json"));
         let lang = trim(execOutput(sprintf("%s i18n_asset %s 2>/dev/null", shQuote(UPDATE_SCRIPT), shQuote(proj))));
         if (lang && lang !== filename && index(slimText, lang) >= 0)
             fnames = filename + " " + lang;
     }
-    runDetached(sprintf("%s download %s %s %s", shQuote(UPDATE_SCRIPT), shQuote(proj), shQuote(tag), shQuote(fnames)));
-    return { ok: true, project: proj };
+    runUpdateTask(proj, "download", [ proj, tag, fnames ]);
+    return { result: "ok" };
+}
+
+function updateState(proj, status) {
+    let ev = latestEvent(proj);
+    let logF = updFile(proj, "log");
+    return {
+        status: status,
+        event: ev && ev.event ? ev.event : "",
+        args: ev && ev.args ? ev.args : {},
+        log: fileExists(logF)
+            ? splitLines(execOutput(sprintf("tail -n 20 %s 2>/dev/null", shQuote(logF)))) : []
+    };
 }
 
 function cmdGetUpdateStatus(args) {
     let proj = `${args.project || ""}`;
     if (!validProject(proj))
         return { ok: false, error: "invalid_project", status: "", log: [] };
-    let taskId = `${args.task_id || ""}`;
-    if (proj === "harbor-core" && taskId) {
-        if (taskId === "last") {
-            let cfg = loadCfg();
-            taskId = trim(readfile(CORE_UPDATE_ROOT + "/last") || "");
+    if (!fileExists(updFile(proj, "status"))) return { status: "idle" };
+    let status = trim(safeRead(updFile(proj, "status")));
+    let dlArg = statusPrefix(status, "downloading:");
+    let phase = dlArg ? "downloading" : status;
+    if (updateBusy(phase)) {
+        let r = updateState(proj, phase);
+        r.code = phase === "checking" ? "version_checking"
+            : phase === "downloading" ? "download_in_progress"
+            : "installation_in_progress";
+        if (dlArg) {
+            let parts = split(dlArg, ":");
+            r.progress = { pct: int(parts[0]), done: int(parts[1]), total: int(parts[2]) };
         }
-        if (!match(taskId, /^[A-Za-z0-9_-]{1,64}$/))
-            return { ok: false, error: "invalid_task_id", status: "", log: [] };
-        let result = parseJson(execOutput(sprintf("timeout 6 %s status --task-id %s 2>/dev/null", shQuote(UPDATE_SCRIPT), shQuote(taskId))));
-        if (!result || result.task_id !== taskId || !match(result.state || "", /^(queued|running|succeeded|failed)$/))
-            return { ok: false, error: result && result.error ? result.error : "task_status_failed", status: "", log: [] };
-        let status = result.state === "succeeded" ? "done" : result.state === "failed" ? "error:" + (result.error || "Update failed") : "progress:" + (int(result.progress) || 0);
-        return { ok: true, project: proj, task_id: taskId, state: result.state, status: status, progress: int(result.progress) || 0, log: result.message ? [ result.message ] : [] };
+        return r;
     }
-    let status = trim(readfile(updFile(proj, "status")) || "");
-    let logText = readfile(updFile(proj, "log")) || "";
-    let lines = split(trim(logText), "\n");
-    if (length(lines) > 80)
-        lines = slice(lines, length(lines) - 80);
-    return { ok: true, project: proj, status: status, log: lines };
+    let readyVal = statusPrefix(status, "ready:");
+    if (readyVal) {
+        let slimF = updFile(proj, "slim.json");
+        let r = updateState(proj, "ready");
+        r.code = "version_list_ready";
+        r.count = int(readyVal);
+        r.releases = normalizeReleases(proj, fileExists(slimF) ? parseJson(safeRead(slimF)) : "");
+        return r;
+    }
+    let doneVal = statusPrefix(status, "done:");
+    if (doneVal) {
+        let r = updateState(proj, "done");
+        r.code = "installation_complete";
+        r.installed = doneVal;
+        return r;
+    }
+    let errorVal = statusPrefix(status, "error:");
+    if (errorVal) {
+        let r = updateState(proj, "error");
+        r.code = "update_failed";
+        r.msg = errorVal;
+        return r;
+    }
+    return { status: "idle" };
 }
-
-const METHODS = {
-    status:               cmdStatus,
-    logs:                 cmdLogs,
-    clear_logs:           cmdClearLogs,
-    action:               cmdAction,
-    init_account:         cmdInitAccount,
-    init_account_status:  cmdInitAccountStatus,
-    migrate_config:       cmdMigrateConfig,
-    get_paths:            cmdGetPaths,
-    print_config:         cmdPrintConfig,
-    get_theme:            cmdGetTheme,
-    set_theme:            cmdSetTheme,
-    get_upstream_version: cmdGetUpstreamVersion,
-    do_update:            cmdDoUpdate,
-    get_update_status:    cmdGetUpdateStatus
-};
-
-const SIGNATURES = {
-    status:               {},
-    logs:                 { lines: "Integer" },
-    clear_logs:           {},
-    action:               { action: "String" },
-    init_account:         { username: "String", password: "String" },
-    init_account_status:  {},
-    migrate_config:       { from: "String", to: "String" },
-    get_paths:            {},
-    print_config:         {},
-    get_theme:            {},
-    set_theme:            { theme: "String" },
-    get_upstream_version: { project: "String", mirror: "String", force: "Boolean" },
-    do_update:            { project: "String", tag: "String", filename: "String" },
-    get_update_status:    { project: "String", task_id: "String" },
-    job_status:           { id: "String" }
-};
-
-const ASYNC_METHODS = {
-    status: true,
-    logs: true,
-    clear_logs: true,
-    action: true,
-    migrate_config: true,
-    get_paths: true,
-    print_config: true,
-    get_upstream_version: true,
-    do_update: true,
-    get_update_status: true
-};
 
 function validJobId(id) {
     return match(id || "", /^[A-Za-z0-9]{20,40}$/);
@@ -572,7 +596,7 @@ function startJob(method, args) {
     if (!validJobId(id)) return { ok: false, error: "job_random_failed" };
     let dir = JOB_ROOT + "/" + id;
     if (!mkdir(dir, 448)) return { ok: false, error: "job_storage_failed" };
-    if (writefile(dir + "/request", sprintf("%J", { method: method, args: args })) == null) {
+    if (!writefile(dir + "/request", sprintf("%J", { method: method, args: args }))) {
         cleanupJob(dir);
         return { ok: false, error: "job_storage_failed" };
     }
@@ -591,13 +615,41 @@ function cmdJobStatus(args) {
     return { ok: true, pending: false, result: result };
 }
 
+const METHOD_TABLE = [
+    [ "status",              cmdStatus,             {},                                                        true ],
+    [ "logs",                cmdLogs,               { lines: "Integer", type: "String" },                        true ],
+    [ "clear_logs",          cmdClearLogs,          { type: "String" },                                          true ],
+    [ "action",              cmdAction,             { action: "String" },                                      true ],
+    [ "init_account",        cmdInitAccount,        { username: "String", password: "String" },                false ],
+    [ "init_account_status", cmdInitAccountStatus,  {},                                                        false ],
+    [ "migrate_config",      cmdMigrateConfig,      { "from": "String", "to": "String" },                      true ],
+    [ "get_paths",           cmdGetPaths,           {},                                                        true ],
+    [ "print_config",        cmdPrintConfig,        {},                                                        true ],
+    [ "get_theme",           cmdGetTheme,           {},                                                        false ],
+    [ "set_theme",           cmdSetTheme,           { theme: "String" },                                       false ],
+    [ "getUpstreamVersion",  cmdGetUpstreamVersion, { project: "String", mirror: "String", force: "Boolean" }, false ],
+    [ "doUpdate",            cmdDoUpdate,           { project: "String", tag: "String", filename: "String" },  false ],
+    [ "getUpdateStatus",     cmdGetUpdateStatus,    { project: "String", task_id: "String" },                   false ],
+    [ "job_status",          cmdJobStatus,          { id: "String" },                                          false ]
+];
+
+const METHODS = {};
+const SIGNATURES = {};
+const ASYNC_METHODS = {};
+
+for (let entry in METHOD_TABLE) {
+    METHODS[entry[0]] = entry[1];
+    SIGNATURES[entry[0]] = entry[2];
+    if (entry[3]) ASYNC_METHODS[entry[0]] = true;
+}
+
 function runJob(id) {
     if (!validJobId(id) || !jobRootReady()) return;
     let dir = JOB_ROOT + "/" + id;
     let request = parseJson(readfile(dir + "/request") || "");
     unlink(dir + "/request");
     let result;
-    if (!request || !ASYNC_METHODS[request.method] || !METHODS[request.method]) {
+    if (!request || !ASYNC_METHODS[request.method]) {
         result = { ok: false, error: "invalid_job" };
     } else {
         try {
@@ -606,7 +658,7 @@ function runJob(id) {
             result = { ok: false, error: "rpc_exception" };
         }
     }
-    if (writefile(dir + "/result.tmp", sprintf("%J", result)) != null)
+    if (writefile(dir + "/result.tmp", sprintf("%J", result)))
         rename(dir + "/result.tmp", dir + "/result");
 }
 
@@ -620,13 +672,22 @@ switch (argv[0]) {
         break;
     case "call": {
         let method = argv[1];
-        let input = json(readfile("/dev/stdin") ?? "{}") ?? {};
-        let fn = method === "job_status" ? cmdJobStatus : METHODS[method];
+        let stdin = readfile("/dev/stdin");
+        let parsed = json(stdin ? stdin : "{}");
+        let input = parsed ? parsed : {};
+        let fn = METHODS[method];
         if (!fn) {
             print(sprintf("%J", { error: "Unknown method", code: "unknown_method" }), "\n");
         } else {
             try {
-                let ret = ASYNC_METHODS[method] ? startJob(method, input) : fn(input);
+                let ret;
+                if (ASYNC_METHODS[method]) {
+                    ret = startJob(method, input);
+                    if (!ret || !ret.ok)
+                        ret = fn(input);
+                } else {
+                    ret = fn(input);
+                }
                 print(sprintf("%J", ret), "\n");
             } catch (e) {
                 print(sprintf("%J", { error: `${e}`, code: "rpc_exception" }), "\n");
