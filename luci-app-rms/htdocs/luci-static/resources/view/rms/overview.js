@@ -3,6 +3,44 @@
 'require form';
 'require uci';
 'require fs';
+'require ui';
+
+const RichMultiValueCSS = [
+	'.cbi-dropdown.cbi-richmultivalue:not(.btn):not(.cbi-button) { width: 100%; max-width: 560px; height: auto; min-height: 30px; }',
+	'.cbi-dropdown.cbi-richmultivalue > ul { flex-wrap: wrap; }',
+	'.cbi-dropdown.cbi-richmultivalue > ul > li, .cbi-dropdown.cbi-richmultivalue > ul > li[display]:not([display="0"]) { border-left: none; flex-grow: 0; }',
+	'.cbi-dropdown.cbi-richmultivalue > ul > li .hide-open { display: inline-block; padding: 1px 8px; color: var(--on-primary-color, #fff); background: var(--primary-color-medium, #df826f); border: 1px solid var(--primary-color-low, #95110F); border-radius: 3px; }',
+	'.cbi-dropdown.cbi-richmultivalue > ul > li .hide-close { min-width: 25vw; margin-left: .5em; }',
+	'.cbi-dropdown.cbi-richmultivalue > ul > li .hide-close em { white-space: normal; }'
+].join('\n');
+
+const RichMultiValue = form.MultiValue.extend({
+	__name__: 'CBI.RichMultiValue',
+
+	value(key, title, description) {
+		if (!description)
+			return this.super('value', [ key, title ]);
+
+		return this.super('value', [ key, E([], [
+			E('span', { 'class': 'hide-open' }, [ title ]),
+			E('div', { 'class': 'hide-close' }, [
+				E('strong', [ title ]),
+				E('br'),
+				E('em', description)
+			])
+		]) ]);
+	},
+
+	renderWidget(section_id, option_index, cfgvalue) {
+		if (!document.getElementById('cbi-richmultivalue-style'))
+			document.head.appendChild(E('style', { 'id': 'cbi-richmultivalue-style' }, RichMultiValueCSS));
+
+		this.display_size = this.display_size || this.keylist.length;
+		const node = this.super('renderWidget', [ section_id, option_index, cfgvalue ]);
+		node.classList.add('cbi-richmultivalue');
+		return node;
+	}
+});
 
 function requireWhenSelfhosted(o, is_file) {
 	o.rmempty = true;
@@ -95,17 +133,63 @@ return view.extend({
 		o.enable_remove = true;
 		requireWhenSelfhosted(o, true);
 
-		o = s.option(form.Value, 'interval', _('Telemetry interval, s'), _('Interval at which the device sends status data to the server. Range: 300 to 3600 s.'));
-		o.datatype = 'range(300,3600)';
-		o.default = '300';
-		o.placeholder = '300';
-		o.rmempty = false;
+		o = s.option(form.Value, 'facade', _('HTTPS address'), _('Host or host:port of the platform HTTPS service for file transfer and the remote console. Empty — management platform address, port 443.'));
+		o.depends('mode', 'selfhosted');
+		o.datatype = 'or(host,hostport)';
+
+		o = s.option(form.FileUpload, 'facade_ca', _('HTTPS CA certificate'), _('Root certificate of the platform HTTPS service (file transfer, remote console). Empty — system root certificates.'));
+		o.depends('mode', 'selfhosted');
+		o.root_directory = '/etc/rms/certs/selfhosted';
+		o.enable_upload = true;
+		o.enable_remove = true;
 
 		o = s.option(form.Value, 'keepalive', _('Keepalive interval, s'), _('Interval at which the device reports to the server that it is online and the connection is active. Range: 60 to 3600 s.'));
 		o.datatype = 'range(60,3600)';
 		o.default = '60';
 		o.placeholder = '60';
 		o.rmempty = false;
+
+		o = s.option(form.Flag, 'io_control', _('I/O line control'), _('Devices with I/O lines only. Allows controlling the output (open collector) from the RMS.'));
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.option(form.Flag, 'console', _('Remote console'), _('Access to the device command line from the RMS.'));
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'interval', _('Telemetry interval, s'), _('Interval at which the device sends status data to the server. Range: 300 to 3600 s.'));
+		o.datatype = 'range(300,3600)';
+		o.default = '300';
+		o.placeholder = '300';
+		o.rmempty = false;
+
+		o = s.option(RichMultiValue, 'metrics', _('Telemetry content'), _('Groups of data the device sends to the server. System parameters are always sent.'));
+		o.value('modem', _('Mobile network'), _('Signal level, network technology, SIM card, operator, traffic'));
+		o.value('wlan', _('Wi-Fi'), _('Wi-Fi capable devices only. Mode, network, signal level, traffic'));
+		o.value('phy', _('Physical ports'), _('Link, speed, traffic and port errors'));
+		o.value('iface', _('Interfaces'), _('State, IP address, DHCP lease'));
+		o.value('route', _('Routes'), _('Routing table'));
+		o.value('gnss', _('GNSS'), _('GNSS capable devices only. Coordinates, speed, course, accuracy'));
+		o.value('iostate', _('I/O line state'), _('Devices with I/O lines only. Line mode, voltage, output state'));
+		o.value('ioevent', _('I/O line events'), _('Devices with I/O lines only. Input trigger and output switch reported immediately'));
+		o.value('storage', _('Storage'), _('Size and free space of memory cards and partitions'));
+		o.cast = 'string';
+		o.default = 'modem wlan phy iface route gnss iostate ioevent storage';
+		o.rmempty = false;
+
+		o = s.option(form.Button, '_reconnect', ' ', _('Until the device is activated in the system, connection attempts run automatically every 5 minutes. Click to connect immediately without waiting for the next attempt.'));
+		o.inputtitle = _('Retry connection');
+		o.inputstyle = 'action important';
+		o.onclick = function () {
+			return Promise.all([
+				fs.exec('/etc/init.d/rms-agent', ['restart']),
+				fs.exec('/etc/init.d/rms-telemetry', ['restart'])
+			]).then(function () {
+				ui.addNotification(null, E('p', _('RMS services restarted.')), 'info');
+			}).catch(function (e) {
+				ui.addNotification(null, E('p', _('Restart failed: %s').format(e.message)), 'error');
+			});
+		};
 
 		return m.render();
 	}
