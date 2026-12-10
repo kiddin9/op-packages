@@ -991,7 +991,7 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
     padding: .625rem !important;
     border: none !important;
     background: none !important;
- }
+}
 /* Card padding supplies the space after the final paragraph. */
 .cbi-section > p:last-child { margin-bottom: 0; }
 /* card header row */
