@@ -104,6 +104,7 @@ jobs:
         git_clone https://github.com/kiddin9/luci-app-aliddns
         git_clone https://github.com/kiddin9/homeproxy luci-app-homeproxy
         git_clone https://github.com/kiddin9/tencentcloud-openwrt-plugin-ddns luci-app-tencentddns
+        git_clone https://github.com/sirpdboy/luci-app-partexp partexp && mvdir partexp
         ) &
         (
         git_clone https://github.com/Openwrt-Passwall/openwrt-passwall-packages && mvdir openwrt-passwall-packages;rm -rf xray-core
@@ -122,7 +123,6 @@ jobs:
         (
         git_clone https://github.com/sirpdboy/luci-app-taskplan taskplan && mvdir taskplan
         git clone https://github.com/gdy666/luci-app-lucky app-lucky && mv -f app-lucky/*lucky ./;rm -rf app-lucky
-        git_clone https://github.com/sirpdboy/luci-app-partexp partexp && mvdir partexp
         git_clone https://github.com/sirpdboy/netspeedtest speedtest && mvdir speedtest
         git_clone https://github.com/sirpdboy/luci-app-parentcontrol
         git_clone https://github.com/sirpdboy/luci-app-poweroffdevice poweroffdevice && mvdir poweroffdevice
