@@ -67,6 +67,8 @@ var DASHBOARD_PROFILES = {
 	}
 };
 
+var DASHBOARD_ORDER = [ 'doona', 'doona_lite', 'zashboard' ];
+
 function exampleConfig(profile, core) {
 	var secret = DEFAULT_SECRET;
 	if (core === 'dae') {
@@ -109,6 +111,7 @@ function buildUrl(type, info, forceFresh) {
 
 return baseclass.extend({
 	profiles: DASHBOARD_PROFILES,
+	order: DASHBOARD_ORDER,
 	defaults: { host: DEFAULT_HOST, port: DEFAULT_PORT, secret: DEFAULT_SECRET },
 	exampleConfig: exampleConfig,
 	getProfile: getProfile,

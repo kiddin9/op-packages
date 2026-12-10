@@ -693,3 +693,29 @@ msgstr "本路由器无法连接到网关：请检查网线或上行连接。"
 msgid "%d blocked device"
 msgid_plural "%d blocked devices"
 msgstr[0] "%d 台已屏蔽的设备"
+
+msgid "Busiest right now"
+msgstr "当前最活跃"
+
+msgid "Wi-Fi devices"
+msgstr "Wi-Fi 设备"
+
+msgid "No Wi-Fi traffic right now"
+msgstr "当前无 Wi-Fi 流量"
+
+msgid "Active connections"
+msgstr "活动连接"
+
+msgid "Connections this router is tracking right now, and the most it can track"
+msgstr "本路由器当前跟踪的连接数，以及可跟踪的最大连接数"
+
+msgid "max %s Mbps"
+msgstr "峰值 %s Mbps"
+
+msgid "Last minute"
+msgid_plural "Last %d minutes"
+msgstr[0] "最近 %d 分钟"
+
+msgid "%d device connected"
+msgid_plural "%d devices connected"
+msgstr[0] "已连接 %d 台设备"

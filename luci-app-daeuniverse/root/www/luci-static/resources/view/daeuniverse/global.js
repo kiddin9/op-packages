@@ -4,6 +4,7 @@
 'require ui';
 'require uci';
 'require daeuniverse.common as daeu';
+'require daeuniverse.dashprofiles as dash';
 
 return view.extend({
 	load: function() {
@@ -81,9 +82,7 @@ return view.extend({
 		layoutOptions.push(o);
 		o = s.option(form.ListValue, 'dashboard', _('Dashboard Type'), _('Select the active web dashboard.'));
 		o.value('none', _('None'));
-		o.value('doona', _('Doona'));
-		o.value('doona_lite', _('Doona Lite'));
-		o.value('zashboard', _('Zashboard'));
+		dash.order.forEach(function(k) { o.value(k, dash.profiles[k].label()); });
 		o.default = 'doona';
 		layoutOptions.push(o);
 		var self = this;

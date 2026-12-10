@@ -166,7 +166,8 @@ return view.extend({
 			L.resolveDefault(callInfo(), {}),
 			L.resolveDefault(fs.read('/proc/cpuinfo'), ''),
 			L.resolveDefault(ui.menu.load(), {}),
-			this.findSensors()
+			this.findSensors(),
+			this.findConnMax()
 		]).then(function(d) {
 			/* core count comes from the ROUTER, never the browser */
 			var m = String(d[2] || '').match(/^processor\s*:/gm);
@@ -201,6 +202,14 @@ return view.extend({
 		});
 	},
 
+	/* the conntrack limit, read once; no conntrack (or no access) hides the row */
+	findConnMax: function() {
+		var self = this;
+		return L.resolveDefault(fs.read('/proc/sys/net/netfilter/nf_conntrack_max'), '').then(function(v) {
+			self.connMax = parseInt(v, 10) || 0;
+		});
+	},
+
 	render: function(data) {
 		var board = data[0] || {}, info = data[1] || {};
 		var self = this;
@@ -221,6 +230,11 @@ return view.extend({
 					'click': function(ev) { self.checkInternet(ev.currentTarget); } }, [ _('Check Internet') ])
 			]),
 			E('div', { 'id': 'u-ov-ifaces' }, [ E('div', { 'class': 'u-card-sub' }, [ _('Loading…') ]) ]),
+			E('div', { 'class': 'u-kv u-ov-conn', 'id': 'u-ov-conn', 'hidden': 'hidden',
+				'title': _('Connections this router is tracking right now, and the most it can track') }, [
+				E('span', { 'class': 'k' }, [ _('Active connections') ]),
+				E('span', { 'class': 'v', 'id': 'u-ov-conn-v' }, [ '' ])
+			]),
 			E('div', { 'class': 'u-ov-inet', 'id': 'u-ov-inet', 'hidden': 'hidden', 'aria-live': 'polite' })
 		]);
 
@@ -237,7 +251,11 @@ return view.extend({
 				E('div', { 'class': 'u-card-ico' }, [ svgNode(ICO.users) ]),
 				E('div', { 'class': 'u-card-title' }, [ _('Clients') ])
 			]),
-			E('div', { 'id': 'u-ov-clients' }, [ E('div', { 'class': 'u-card-sub' }, [ _('Loading…') ]) ])
+			E('div', { 'id': 'u-ov-clients' }, [ E('div', { 'class': 'u-card-sub' }, [ _('Loading…') ]) ]),
+			E('div', { 'class': 'u-ov-top', 'id': 'u-ov-top', 'hidden': 'hidden' }, [
+				E('div', { 'class': 'u-ov-top-title' }, [ _('Busiest right now'), E('span', {}, [ _('Wi-Fi devices') ]) ]),
+				E('div', { 'id': 'u-ov-top-list' })
+			])
 		]);
 
 		/* ---- Storage card: root + RAM filesystem usage with bars ---- */
@@ -273,6 +291,15 @@ return view.extend({
 					E('div', { 'class': 'u-thru-val', 'id': 'u-ov-tx' }, [ '0.00' ]),
 					E('div', { 'class': 'u-thru-unit' }, [ 'Mbps' ])
 				])
+			]),
+			/* last five minutes, drawn from the readings this page already takes */
+			svgNode('<svg class="u-tp-graph" id="u-ov-graph" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">'
+				+ '<line class="u-tp-grid" x1="0" y1="40" x2="300" y2="40"/>'
+				+ '<path class="u-tp-area-rx" d=""/><path class="u-tp-area-tx" d=""/>'
+				+ '<path class="u-tp-line-rx" d=""/><path class="u-tp-line-tx" d=""/></svg>'),
+			E('div', { 'class': 'u-tp-graph-meta' }, [
+				E('span', { 'id': 'u-ov-graph-span' }, [ _('Last minute') ]),
+				E('span', { 'id': 'u-ov-graph-max' }, [ '' ])
 			]),
 			E('div', { 'class': 'u-tp-stats' }, [
 				E('div', { 'class': 'u-tp-row u-tp-headrow' }, [
@@ -360,15 +387,20 @@ return view.extend({
 				Promise.all(apIfs.map(function(ifn) { return L.resolveDefault(callAssoc(ifn), []); })),
 				L.resolveDefault(callUsteer(), {}),
 				Promise.all(radios.map(function(r) { return L.resolveDefault(callSurvey(r.ifname), []); })),
-				Promise.all((self.sensors || []).map(function(t) { return L.resolveDefault(fs.read(t.path), ''); }))
+				Promise.all((self.sensors || []).map(function(t) { return L.resolveDefault(fs.read(t.path), ''); })),
+				self.connMax ? L.resolveDefault(fs.read('/proc/sys/net/netfilter/nf_conntrack_count'), '') : ''
 			]).then(function(d) {
 				self.readTemps(d[8]);
+				self.updateConn(d[9]);
+				self.staCount = {};
+				apIfs.forEach(function(ifn, i) { self.staCount[ifn] = Array.isArray(d[5][i]) ? d[5][i].length : 0; });
 				self.update(d[0]);
 				self._ifaces = d[1];
 				self.updateIfaces(d[1]);
 				self.channelBusy(radios, d[7]);
 				self.updateWifi(d[2]);
 				self.updateClients(d[3], d[4], d[1], d[2], { ifs: apIfs, r: [ d[5], d[6] ] });
+				self.updateTop(apIfs, d[5]);
 				self.updateThroughput(d[4], d[1]);
 			});
 		}, 5);
@@ -417,6 +449,87 @@ return view.extend({
 			else if (info.localtime) $('u-ov-up-sub').textContent = new Date(info.localtime * 1000).toLocaleString(undefined, { timeZone: 'UTC' });
 		}
 		this.updateStorage(info);
+	},
+
+	updateConn: function(v) {
+		var row = (this.root || document).querySelector('#u-ov-conn'), n = parseInt(v, 10);
+		if (!row) return;
+		row.hidden = !(this.connMax && n >= 0);
+		if (row.hidden) return;
+		var loc = function(x) { try { return x.toLocaleString(); } catch (e) { return String(x); } };
+		row.querySelector('#u-ov-conn-v').textContent = loc(n) + ' / ' + loc(this.connMax);
+		row.classList.toggle('is-high', n / this.connMax > 0.8);
+	},
+
+	/* Busiest Wi-Fi devices: live speed from the station byte counters the
+	   page already fetches (wired devices have no per-device counters
+	   without connection accounting, so they're not ranked). Rates in bytes/s. */
+	updateTop: function(apIfs, assoc) {
+		var box = (this.root || document).querySelector('#u-ov-top');
+		if (!box) return;
+		var now = Date.now(), prev = this._staPrev || {}, next = {}, rows = [], hints = this._hints || {};
+		apIfs.forEach(function(ifn, i) {
+			(Array.isArray(assoc[i]) ? assoc[i] : []).forEach(function(s) {
+				if (!s || !s.mac) return;
+				/* station counters are from the router's side: tx = to the device */
+				var mac = String(s.mac).toUpperCase(), up = (s.rx || {}).bytes || 0, down = (s.tx || {}).bytes || 0, p = prev[mac];
+				next[mac] = { up: up, down: down, t: now };
+				if (!p || now <= p.t || up < p.up || down < p.down || now - p.t > 20000) return;
+				var dt = (now - p.t) / 1000, rd = (down - p.down) / dt, ru = (up - p.up) / dt;
+				if (rd + ru >= 1000) rows.push({ mac: mac, down: rd, up: ru });
+			});
+		});
+		this._staPrev = next;
+		box.hidden = !apIfs.length;
+		if (box.hidden) return;
+		rows.sort(function(a, b) { return (b.down + b.up) - (a.down + a.up); });
+		rows = rows.slice(0, 5);
+		var max = rows.length ? rows[0].down + rows[0].up : 1, list = box.querySelector('#u-ov-top-list');
+		list.replaceChildren.apply(list, rows.length ? rows.map(function(r) {
+			var h = hints[r.mac] || hints[r.mac.toLowerCase()] || {}, name = h.name || (h.ipaddrs || [])[0] || h.ipv4 || r.mac;
+			return E('div', { 'class': 'u-ov-top-row', 'title': r.mac }, [
+				E('span', { 'class': 'u-ov-top-name' }, [ name ]),
+				E('span', { 'class': 'u-ov-top-rate' }, [ '\u2193 ' + fmtRate(r.down) + '  \u2191 ' + fmtRate(r.up) + ' Mbps' ]),
+				E('span', { 'class': 'u-ov-top-bar' }, [ E('i', { 'style': 'transform:scaleX(' + ((r.down + r.up) / max).toFixed(3) + ')' }) ])
+			]);
+		}) : [ E('div', { 'class': 'u-card-sub' }, [ this._staSeen ? _('No Wi-Fi traffic right now') : _('Measuring…') ]) ]);
+		this._staSeen = true;
+	},
+
+	/* Download/upload over the last five minutes (bytes/s): one SVG with four
+	   path attributes updated per refresh. The readings are kept for the
+	   browser session, so the graph survives switching pages. */
+	drawGraph: function(rx, tx) {
+		var svg = (this.root || document).querySelector('#u-ov-graph');
+		if (!svg) return;
+		var now = Date.now(), key = 'uniwrt-graph-' + this._wan, pts = this._pts;
+		if (!pts) { try { pts = JSON.parse(sessionStorage.getItem(key) || '[]'); } catch (e) {} }
+		if (!Array.isArray(pts)) pts = [];
+		if (rx != null) pts.push([ now, rx, tx ]);
+		pts = pts.filter(function(p) { return now - p[0] <= 300000; });
+		this._pts = pts;
+		try { sessionStorage.setItem(key, JSON.stringify(pts)); } catch (e) {}
+
+		var max = 0;
+		pts.forEach(function(p) { max = Math.max(max, p[1], p[2]); });
+		var top = Math.max(max * 1.15, 125000);   /* never zoom in below 1 Mbps */
+		/* the time axis grows with the readings, from one minute up to five */
+		var span = pts.length ? Math.min(300, Math.max(60, Math.ceil((now - pts[0][0]) / 60000) * 60)) : 60;
+		function xOf(t) { return 300 - (now - t) / 1000 / span * 300; }
+		function path(i, area) {
+			if (pts.length < 2) return '';
+			var d = pts.map(function(p, k) {
+				return (k ? 'L' : 'M') + xOf(p[0]).toFixed(1) + ' ' + (80 - p[i] / top * 76).toFixed(1);
+			}).join('');
+			return area ? d + 'L300 80L' + xOf(pts[0][0]).toFixed(1) + ' 80Z' : d;
+		}
+		var el = svg.children;
+		el[1].setAttribute('d', path(1, true)); el[2].setAttribute('d', path(2, true));
+		el[3].setAttribute('d', path(1, false)); el[4].setAttribute('d', path(2, false));
+		var lbl = (this.root || document).querySelector('#u-ov-graph-span');
+		if (lbl) lbl.textContent = N_(span / 60, 'Last minute', 'Last %d minutes').format(span / 60);
+		var m = (this.root || document).querySelector('#u-ov-graph-max');
+		if (m) m.textContent = pts.length > 1 ? _('max %s Mbps').format(fmtRate(max)) : _('Measuring…');
 	},
 
 	readTemps: function(vals) {
@@ -570,10 +683,12 @@ return view.extend({
 				var txRate = Math.max(0, (tx - this._lastTx) / dt);
 				rxEl.textContent = fmtRate(rxRate);
 				txEl.textContent = fmtRate(txRate);
+				this.drawGraph(rxRate, txRate);
 				if (rxRate > rec.peakRx) rec.peakRx = rxRate;
 				if (txRate > rec.peakTx) rec.peakTx = txRate;
 			}
 		}
+		if (!this._lastT) this.drawGraph(null, null);   /* earlier readings from this session */
 		this._lastRx = rx; this._lastTx = tx; this._lastT = now;
 
 		/* append a sparse snapshot (~every 5 min), keep ~25h */
@@ -638,6 +753,7 @@ return view.extend({
 		var self = this;
 		var box = (this.root || document).querySelector('#u-ov-clients');
 		if (!box || !hints) return;
+		this._hints = hints;
 		/* host hints also cover this router's own interfaces and the gateways
 		   it talks to (ISP, or the main router on an access point) */
 		var own = {}, gws = {};
@@ -729,7 +845,7 @@ return view.extend({
 	updateWifi: function(wifi) {
 		var box = (this.root || document).querySelector('#u-ov-wifi');
 		if (!box || !wifi) return;
-		var rows = [], busy = this.busy || {}, surveyIfs = [];
+		var self = this, rows = [], busy = this.busy || {}, surveyIfs = [];
 		Object.keys(wifi).forEach(function(dev) {
 			var radio = wifi[dev] || {}, ifaces = radio.interfaces || [];
 			/* one interface per radio answers for its channel */
@@ -743,8 +859,10 @@ return view.extend({
 				var up = ('up' in i) ? !!i.up : (!!radio.up && !!i.ifname && !radio.disabled && cfg.disabled != '1' && cfg.disabled !== true);
 				var meta = (iw.channel ? (_('Channel %s').format(iw.channel)) : '') + (iw.signal ? ('  ' + iw.signal + ' dBm') : '')
 					+ (up && busy[dev] != null ? ' · ' + _('%d%% busy').format(Math.round(busy[dev])) : '');
+				var n = (self.staCount || {})[i.ifname];
 				rows.push(E('div', { 'class': 'u-kv' }, [
-					E('span', { 'class': 'k' }, [ E('span', { 'class': 'u-dot ' + (up ? 'up' : 'down') }), ssid ]),
+					E('span', { 'class': 'k' }, [ E('span', { 'class': 'u-dot ' + (up ? 'up' : 'down') }), ssid,
+						n != null && up ? E('span', { 'class': 'u-count', 'title': N_(n, '%d device connected', '%d devices connected').format(n) }, [ String(n) ]) : '' ]),
 					E('span', { 'class': 'v', 'title': busy[dev] != null ? _('Share of time the channel was in use, by this router or its neighbours') : '' }, [ meta || dev ])
 				]));
 			});

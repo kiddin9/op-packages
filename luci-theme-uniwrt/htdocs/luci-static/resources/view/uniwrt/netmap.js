@@ -465,6 +465,7 @@ return view.extend({
 		};
 		refresh();
 		poll.add(refresh, this.interval);
+		this.replayBump();
 
 		/* traffic lines stop animating while the map is scrolled out of view */
 		if ('IntersectionObserver' in window) {
@@ -750,7 +751,10 @@ return view.extend({
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'btn cbi-button', 'click': function() { self.details(c.mac); } }, [ _('Cancel') ]), ' ',
 				E('button', { 'class': 'btn cbi-button-negative', 'click': ui.createHandlerFn(this, function() {
-					return self.setBlocked(c.mac, true, g.id.replace(/^wifi:/, ''));
+					ui.hideModal();
+					return self.playBlock(c.mac).then(function() {
+						return self.setBlocked(c.mac, true, g.id.replace(/^wifi:/, ''));
+					});
 				}) }, [ _('Block') ])
 			])
 		]);
@@ -764,11 +768,72 @@ return view.extend({
 				var name = self.nameOf(m);
 				return E('div', { 'class': 'u-kv' }, [
 					E('span', { 'class': 'k' }, [ name !== m ? name + ' · ' + m : m ]),
-					E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(self, 'setBlocked', m, false, null) }, [ _('Allow') ])
+					E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(self, function(ev) {
+						return self.playAllow(ev.currentTarget.parentNode).then(function() { return self.setBlocked(m, false, null); });
+					}) }, [ _('Allow') ])
 				]);
 			})),
 			E('div', { 'class': 'right' }, [ E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Close') ]) ])
 		]);
+	},
+
+	/* ------------------------------------------- block / allow animation
+	   Transform and opacity only (composited, no layout work), under a second,
+	   and skipped when live animation is off or the device asks for reduced
+	   motion. LuCI reloads the page after applying, so the counter's bump is
+	   replayed once after the reload. */
+
+	motionOK: function() {
+		return this.animate && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+	},
+
+	wait: function(ms) { return new Promise(function(r) { window.setTimeout(r, ms); }); },
+
+	/* the device card flashes red and folds away while a copy of its icon
+	   flies into the blocked-devices counter */
+	playBlock: function(mac) {
+		var self = this, root = this.root;
+		try { sessionStorage.setItem('uniwrt-nm-bump', '1'); } catch (e) {}
+		var card = root && root.querySelector('.u-nm-client[data-mac="' + mac + '"]');
+		if (!card || !this.motionOK()) return Promise.resolve();
+		var n = this.blockedMacs().length + 1, counter = root.querySelector('.u-nm-blocked');
+		if (!counter) {
+			counter = E('button', { 'type': 'button', 'class': 'btn cbi-button u-nm-blocked is-new' }, [ '…' ]);
+			root.querySelector('.u-nm-bar').insertBefore(counter, root.querySelector('.u-nm-legend'));
+		}
+		var ico = card.querySelector('.u-nm-ico') || card, a = ico.getBoundingClientRect(), b = counter.getBoundingClientRect();
+		var ghost = ico.cloneNode(true);
+		ghost.classList.add('u-nm-ghost');
+		ghost.style.cssText = 'left:' + a.left + 'px;top:' + a.top + 'px;width:' + a.width + 'px;height:' + a.height + 'px';
+		document.body.appendChild(ghost);
+		card.classList.add('is-blocking');
+		return this.wait(260).then(function() {
+			var dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2);
+			ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(.35)';
+			ghost.style.opacity = '.25';
+			return self.wait(480);
+		}).then(function() {
+			ghost.remove();
+			counter.textContent = N_(n, '%d blocked device', '%d blocked devices').format(n);
+			counter.classList.remove('is-bump'); void counter.offsetWidth; counter.classList.add('is-bump');
+			return self.wait(260);
+		});
+	},
+
+	/* the row in the blocked list turns green and slides out */
+	playAllow: function(row) {
+		try { sessionStorage.setItem('uniwrt-nm-bump', '1'); } catch (e) {}
+		if (!row || !this.motionOK()) return Promise.resolve();
+		row.classList.add('is-allowing');
+		return this.wait(520);
+	},
+
+	/* after the apply's reload: bump the counter once */
+	replayBump: function() {
+		var flag = null;
+		try { flag = sessionStorage.getItem('uniwrt-nm-bump'); sessionStorage.removeItem('uniwrt-nm-bump'); } catch (e) {}
+		var counter = flag && this.root && this.root.querySelector('.u-nm-blocked');
+		if (counter && this.motionOK()) window.setTimeout(function() { counter.classList.add('is-bump'); }, 300);
 	},
 
 	/* Blocking adds the MAC to the deny list of every AP network (turning the

@@ -695,3 +695,31 @@ msgid "%d blocked device"
 msgid_plural "%d blocked devices"
 msgstr[0] "%d dispositivo bloqueado"
 msgstr[1] "%d dispositivos bloqueados"
+
+msgid "Busiest right now"
+msgstr "Más activos ahora"
+
+msgid "Wi-Fi devices"
+msgstr "Dispositivos Wi-Fi"
+
+msgid "No Wi-Fi traffic right now"
+msgstr "Sin tráfico Wi-Fi ahora mismo"
+
+msgid "Active connections"
+msgstr "Conexiones activas"
+
+msgid "Connections this router is tracking right now, and the most it can track"
+msgstr "Conexiones que este router está siguiendo ahora y el máximo que puede seguir"
+
+msgid "max %s Mbps"
+msgstr "máx. %s Mbps"
+
+msgid "Last minute"
+msgid_plural "Last %d minutes"
+msgstr[0] "Último minuto"
+msgstr[1] "Últimos %d minutos"
+
+msgid "%d device connected"
+msgid_plural "%d devices connected"
+msgstr[0] "%d dispositivo conectado"
+msgstr[1] "%d dispositivos conectados"

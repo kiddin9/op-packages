@@ -41,9 +41,7 @@
 			},
 			"file": {
 				"/proc/cpuinfo": [ "read" ],
-				"/usr/libexec/uniwrt-discover": [
-					"exec"
-				],
+				"/usr/libexec/uniwrt-discover": [ "exec" ],
 				"/sys/class/net/*/brforward": [ "read" ],
 				"/sys/class/net/*/brport/port_no": [ "read" ],
 				"/sys/devices/*/brforward": [ "read" ],
@@ -57,12 +55,10 @@
 				"/sys/class/hwmon/hwmon*/temp1_input": [ "read" ],
 				"/sys/devices/*/hwmon*/name": [ "read" ],
 				"/sys/devices/*/hwmon*/temp1_input": [ "read" ],
-				"/bin/ping": [
-					"exec"
-				],
-				"/usr/bin/nslookup": [
-					"exec"
-				]
+				"/bin/ping": [ "exec" ],
+				"/usr/bin/nslookup": [ "exec" ],
+				"/proc/sys/net/netfilter/nf_conntrack_count": [ "read" ],
+				"/proc/sys/net/netfilter/nf_conntrack_max": [ "read" ]
 			}
 		},
 		"write": {

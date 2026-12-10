@@ -1383,8 +1383,8 @@ function to_check(arch, app_name)
 	}
 end
 
-function to_download(app_name, url, size, task_id, keep_files)
-	local result = app_name == appname and {code = 0} or check_path(app_name)
+function to_download(app_name, url, size, task_id)
+	local result = check_path(app_name)
 	if result.code ~= 0 then
 		return result
 	end
@@ -1399,7 +1399,7 @@ function to_download(app_name, url, size, task_id, keep_files)
 		return {code = 1, error = i18n.translate("File verification failed.")}
 	end
 
-	if not keep_files then remove("/tmp/" .. app_name .. "_download.*") end
+	remove("/tmp/" .. app_name .. "_download.*")
 
 	local tmp_file
 	if task_id and task_id:match("^[%w_-]+$") then
@@ -1453,12 +1453,7 @@ function to_download_progress(app_name, task_id, total_size)
 
 	total_size = tonumber(total_size) or 0
 	local tmp_file = "/tmp/" .. app_name .. "_download." .. task_id
-	local downloaded
-	if app_name == appname then
-		downloaded = (tonumber((fs.stat(tmp_file .. "1", "size"))) or 0) + (tonumber((fs.stat(tmp_file .. "2", "size"))) or 0)
-	else
-		downloaded = tonumber((fs.stat(tmp_file, "size"))) or 0
-	end
+	local downloaded = tonumber((fs.stat(tmp_file, "size"))) or 0
 	local percent
 	if total_size > 0 then
 		-- The download request has not completed yet, so leave 100% for its success callback.
@@ -1613,74 +1608,6 @@ function get_version()
 	version = (version or ""):match("^%s*(.-)%s*$")
 	-- Normalize APK's -rN release notation while retaining the release number.
 	return (version:gsub("%-r(%d+)$", "-%1"))
-end
-
-function to_check_self()
-	local release = get_api_json(com[appname]:get_url())
-	if type(release) == "table" and #release > 0 then
-		release = release[1]
-	end
-	if type(release) ~= "table" or not release.tag_name then
-		return {code = 1, error = i18n.translate("Get remote version info failed.")}
-	end
-	local local_version  = get_version()
-	-- Keep the release suffix (-1, -2, ...) so package revisions are compared too.
-	local remote_version = release.tag_name:gsub("^v", "")
-	local has_update = compare_versions(local_version, "<", remote_version)
-	local prefix, extension
-	if sys.call("command -v apk >/dev/null 2>&1") == 0 then
-		prefix, extension = "25.12+_", ".apk"
-	else
-		if sys.call("command -v uname >/dev/null 2>&1") ~= 0 then return {code = 1} end
-		local kernel = trim(sys.exec("uname -r 2>/dev/null")):match("^(%d+%.%d+)")
-		if not kernel then return {code = 1} end
-		prefix = compare_versions(kernel, "<", "5.11") and "22.03-_" or "23.05-24.10_"
-		extension = ".ipk"
-	end
-	local main, i18n_package
-	for _, search_prefix in ipairs({prefix, ""}) do
-		for _, asset in ipairs(release.assets or {}) do
-			local name = asset.name or ""
-			if name:find(search_prefix, 1, true) == 1 and name:sub(-#extension) == extension then
-				name = name:sub(#search_prefix + 1)
-				if not main and name:match("^luci%-app%-" .. appname .. "[_%-]%d") then main = asset end
-				if not i18n_package and name:match("^luci%-i18n%-" .. appname .. "%-zh%-cn[_%-]%d") then i18n_package = asset end
-			end
-		end
-		if main and i18n_package then break end
-	end
-	if not main or not i18n_package then
-		return {code = 1, error = i18n.translate("Get remote version info failed.")}
-	end
-	cache_update_digests(appname, {main, i18n_package})
-	return {
-		code = 0, has_update = has_update, local_version = local_version,
-		remote_version = remote_version, html_url = release.html_url,
-		data = main, i18n = i18n_package
-	}
-end
-
-function to_install_self(id, force)
-	if not id or not id:match("^[%w_-]+$") then return {code = 1} end
-	local dir = "/tmp/" .. appname .. "_luci_update." .. id
-	local manager = sys.call("command -v apk >/dev/null 2>&1") == 0 and "apk" or "opkg"
-	local extension = manager == "apk" and ".apk" or ".ipk"
-	local status_dir = "/www/luci-static/resources/" .. appname .. "-update"
-	local status = status_dir .. "/" .. id .. ".json"
-	fs.mkdir(dir)
-	fs.mkdir(status_dir)
-	exec("/bin/mv", {"/tmp/" .. appname .. "_download." .. id .. "1", dir .. "/luci-app-" .. appname .. extension})
-	exec("/bin/mv", {"/tmp/" .. appname .. "_download." .. id .. "2", dir .. "/luci-i18n-" .. appname .. "-zh-cn" .. extension})
-	local script = dir .. "/luci_update.sh"
-	if exec("/bin/cp", {"/usr/share/" .. appname .. "/luci_update.sh", script}) ~= 0 then
-		remove(dir)
-		return {code = 1}
-	end
-	chmod_755(script)
-	fs.writefile(status, '{"installing":true}')
-	sys.call("nohup " .. script .. " " .. dir .. " " .. status .. " " .. manager .. " " ..
-		(force == "1" and "1" or "0") .. " >/dev/null 2>&1 </dev/null &")
-	return {code = 0}
 end
 
 function is_js_luci()

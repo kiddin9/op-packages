@@ -7,14 +7,6 @@
 }
 EEOF
 }
-[ ! -f "/usr/share/ucitrack/luci-app-passwall.json" ] && {
-    cat > /usr/share/ucitrack/luci-app-passwall.json << EEOF
-{
-    "config": "passwall",
-    "init": "passwall"
-}
-EEOF
-}
 
 if [ -e "/etc/config/ucitrack" ]; then
 	uci -q batch <<-EOF
@@ -360,7 +352,7 @@ uci -q commit passwall
 sed -i "s#add_from#group#g" /etc/config/passwall 2>/dev/null
 
 rm -f /usr/share/passwall/rules/*.nft
-rm -rf /tmp/etc/passwall_tmp
+rm -rf /tmp/etc/passwall_tmp /tmp/etc/passwall_tmp2/passwall_version /www/luci-static/resources/passwall-update
 
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache
