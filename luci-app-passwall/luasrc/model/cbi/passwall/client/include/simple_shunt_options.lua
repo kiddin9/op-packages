@@ -199,7 +199,7 @@ if current_node.type ~= "Xray" then
 	o.placeholder = tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE)
 
 	o = add_option(Value, "ruleset_url_base", translate("Rule Set Source"),
-		translate("Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat, or choose Local GeoData for offline conversion via Geoview."))
+		translate("Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat."))
 	for _, b in ipairs(simple_util.RULESET_URL_BASES) do
 		o:value(b.key, translate(b.label))
 	end

@@ -9,6 +9,7 @@ const MAIN = ROOT + "/config.dae";
 const API = ROOT + "/config.d/api.dae";
 const MAX_BACKUPS = 3;
 const MAX_BACKUP_BYTES = 16 * 1024 * 1024;
+const SPLIT_FILES = [ "dns", "node", "route" ];
 const TARGETS = { dns: "dns", node: "node", subscription: "node", group: "node", routing: "route" };
 
 function fail(code, message) { die(code + "|" + message); };
@@ -227,7 +228,13 @@ function inspect(s) {
 	if (count > 1) fail("multiple_native_api", "Multiple native_api blocks cannot be converted losslessly");
 	let nonapi_refs = false;
 	for (let path, _ in s.active) if (path != MAIN && path != API) nonapi_refs = true;
-	return { layout: inline || api_dirty || (nonapi_refs && misplaced) ? "mixed" : nonapi_refs ? "split" : "merged", inline_api: inline };
+	let layout = "merged";
+	if (nonapi_refs) {
+		layout = misplaced ? "mixed" : "split";
+		for (let name in SPLIT_FILES)
+			if (!s.active[ROOT + "/config.d/" + name + ".dae"]) layout = "mixed";
+	}
+	return { layout: inline || api_dirty ? "mixed" : layout, inline_api: inline };
 };
 export function get_honk_layout() {
 	try {
@@ -336,6 +343,9 @@ export function convert_honk_layout(mode) {
 	try {
 		if (mode != "merge" && mode != "split") fail("invalid_layout", "Layout mode must be merge or split");
 		let s = snapshot(), state = inspect(s), desired = mode == "merge" ? "merged" : "split";
+		if (state.layout == desired)
+			return { success: true, layout: desired, changed: false, backup_dir: "",
+				files: map(s.docs, d => d.path), requires_reload: false };
 		let output = {}, main = "", api = "", extracted = false;
 		for (let _, doc in s.docs) {
 			let keep_api = "";
@@ -362,7 +372,7 @@ export function convert_honk_layout(mode) {
 		}
 		let refs = [];
 		if (s.active[API] || extracted) { output[API] = api; push(refs, "config.d/api.dae"); }
-		for (let name in [ "dns", "node", "route" ]) {
+		for (let name in SPLIT_FILES) {
 			let path = ROOT + "/config.d/" + name + ".dae";
 			if (mode == "split") {
 				output[path] = output[path] || "";
@@ -380,14 +390,13 @@ export function convert_honk_layout(mode) {
 			if (s.original[path] != text) push(changes, { path: path, content: text,
 				expected: s.original[path], expected_missing: s.original[path] == null });
 		}
-		if (state.layout == desired && !state.inline_api) changes = [];
 		if (length(changes)) commit_files(changes, function() {
 			check_snapshot(s);
 			backup_dir = backup(s, mode, changes);
 			check_snapshot(s);
 		}, null, { allow_create: true });
 		return { success: true, layout: desired, changed: length(changes) > 0, backup_dir: backup_dir,
-			files: length(changes) ? keys(output) : map(s.docs, d => d.path), requires_reload: true };
+			files: length(changes) ? keys(output) : map(s.docs, d => d.path), requires_reload: length(changes) > 0 };
 	} catch (e) {
 		let result = error_result(e);
 		if (backup_dir) result.backup_dir = backup_dir;

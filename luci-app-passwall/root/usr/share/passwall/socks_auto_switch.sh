@@ -78,9 +78,6 @@ test_node() {
 			sleep 2s 8>&- 9>&-
 			curlx="socks5h://127.0.0.1:${_tmp_port}"
 			_proxy_status=$(test_url "${probe_url}" ${retry_num} ${connect_timeout} "-x $curlx" 1)
-			# 结束 SS 插件进程
-			pid_file="${TMP_PATH}/${test_flag}_plugin.pid"
-			[ -s "$pid_file" ] && kill -9 "$(head -n 1 "$pid_file")" >/dev/null 2>&1
 			busybox pgrep -af "${TMP_PATH}/${test_flag}[._]" | awk '! /socks_auto_switch\.sh/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 			rm -f "$TMP_PATH/${test_flag}"*.*
 			if [ "${_proxy_status}" -eq 200 ]; then

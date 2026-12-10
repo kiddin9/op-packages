@@ -117,6 +117,7 @@ export function get_running_core() {
 				}
 			}
 		}
+		if (svc != null) return { pid: null, core: null };
 	}
 
 	let honk_pid = find_pid_by_bin("honk", "honk-core");
@@ -299,14 +300,16 @@ export function validate_config(c) {
 };
 
 export function get_log() {
-	let p = popen("tail -n 1000 " + LOG_FILE + " 2>/dev/null");
-	let content = p ? p.read("all") : "";
-	if (p) p.close();
-	return { log: content || "" };
+	let p = popen("if [ -e " + LOG_FILE + " ]; then tail -n 1000 " + LOG_FILE + "; fi");
+	if (p) {
+		let content = p.read("all");
+		if (p.close() == 0) return { log: content || "" };
+	}
+	return { success: false, message: "Unable to read service log" };
 };
 
 export function clear_log() {
-	system("mkdir -p /var/log/daeuniverse");
-	writefile(LOG_FILE, "");
+	if (system("mkdir -p /var/log/daeuniverse") != 0 || writefile(LOG_FILE, "") != 0)
+		return { success: false, code: "log_clear_failed", message: "Unable to clear log file" };
 	return { success: true };
 };

@@ -15,7 +15,6 @@ o.rmempty = false
 
 ---- gfwlist URL
 o = s:option(DynamicList, "gfwlist_url", translate("GFW domains(gfwlist) Update URL"))
-o:depends("geo2rule", false)
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/gfw.txt", translate("Loyalsoldier/v2ray-rules-dat"))
 o:value("https://raw.githubusercontent.com/YW5vbnltb3Vz/domain-list-community/release/gfwlist.txt", translate("v2fly/domain-list-community"))
 o:value("https://raw.githubusercontent.com/Loukky/gfwlist-by-loukky/HEAD/gfwlist.txt", translate("Loukky/gfwlist-by-loukky"))
@@ -25,7 +24,6 @@ o.default = o.keylist[1]
 
 ----chnroute  URL
 o = s:option(DynamicList, "chnroute_url", translate("China IPs(chnroute) Update URL"))
-o:depends("geo2rule", false)
 o:value("https://ispip.clang.cn/all_cn.txt", translate("Clang.CN"))
 o:value("https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt", translate("gaoyifan/china-operator-ip/china"))
 o:value("https://raw.githubusercontent.com/soffchen/GeoIP2-CN/release/CN-ip-cidr.txt", translate("soffchen/GeoIP2-CN"))
@@ -36,7 +34,6 @@ o.default = o.keylist[1]
 
 ----chnroute6 URL
 o = s:option(DynamicList, "chnroute6_url", translate("China IPv6s(chnroute6) Update URL"))
-o:depends("geo2rule", false)
 o:value("https://ispip.clang.cn/all_cn_ipv6.txt", translate("Clang.CN.IPv6"))
 o:value("https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt", translate("gaoyifan/china-operator-ip/china6"))
 o:value("https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/ChinaMax/ChinaMax_IP.txt", translate("ios_rule_script/ChinaMax_IP"))
@@ -45,7 +42,6 @@ o.default = o.keylist[1]
 
 ----chnlist URL
 o = s:option(DynamicList, "chnlist_url", translate("China List(Chnlist) Update URL"))
-o:depends("geo2rule", false)
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt", translate("Loyalsoldier/china-list"))
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt", translate("Loyalsoldier/apple-cn"))
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/google-cn.txt", translate("Loyalsoldier/google-cn"))
@@ -56,7 +52,7 @@ o:value("https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/r
 o:value("https://raw.githubusercontent.com/pexcn/daily/gh-pages/chinalist/chinalist.txt", translate("pexcn/chinalist"))
 o.default = o.keylist[1]
 
-if has_xray or has_singbox then
+if has_xray then
 	o = s:option(Value, "geoip_url", translate("GeoIP Update URL"))
 	o:value("https://github.com/Loyalsoldier/geoip/releases/latest/download/geoip.dat", translate("Loyalsoldier/geoip"))
 	o:value("https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geoip.dat", translate("MetaCubeX/geoip"))
@@ -71,30 +67,6 @@ if has_xray or has_singbox then
 	o.default = "/usr/share/v2ray/"
 	o.placeholder = "/usr/share/v2ray/"
 	o.rmempty = false
-
-	if api.is_finded("geoview") then
-		o = s:option(Flag, "geo2rule", translate("Generate Rule List from Geo"))
-		o.default = 0
-		o.rmempty = false
-		o.description = translate("Generate rule lists such as GFW, China domains, and China IP ranges based on Geo files.") .. "<br><font color='red'>" ..
-			translate("GeoSite files without GFW rules cannot generate a GFW list (e.g. the original v2fly/Xray files).") .. "</font>"
-
-		o = s:option(Flag, "enable_geoview", translate("Enable Geo Data Parsing"))
-		o.default = 0
-		o.rmempty = false
-		o.description = "<ul>"
-			.. "<li>" .. translate("Experimental feature.") .. "</li>"
-			.. "<li>" .. "1." .. translate("Parses and preloads GeoIP/Geosite data to improve Sing-box/Xray routing performance.") .. "</li>"
-			.. "<li>" .. "2." .. translate("Once enabled, the rule list can support GeoIP/Geosite rules.") .. "</li>"
-			.. "</ul>"
-		function o.write(self, section, value)
-			local old = m:get(section, self.option) or "0"
-			if old ~= value then
-				m:set("@global[0]", "flush_set", "1")
-			end
-			return Flag.write(self, section, value)
-		end
-	end
 end
 
 o = s:option(Value, "gh_proxy_url", translate("GitHub Proxy"))
@@ -138,9 +110,12 @@ o.rmempty = true
 
 ---- 更新选项，始终被js隐藏
 local flags = {
-	"gfwlist_update", "chnroute_update", "chnroute6_update",
-	"chnlist_update", "geoip_update", "geosite_update"
+	"gfwlist_update", "chnroute_update", "chnroute6_update", "chnlist_update"
 }
+if has_xray then
+	flags[#flags + 1] = "geoip_update"
+	flags[#flags + 1] = "geosite_update"
+end
 for _, f in ipairs(flags) do
 	o = s:option(Flag, f)
 	o.rmempty = false

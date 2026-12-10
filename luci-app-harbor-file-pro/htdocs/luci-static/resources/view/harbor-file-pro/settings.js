@@ -18,9 +18,8 @@ function absPath(value) {
 }
 
 function archDescription(detected) {
-    if (detected)
-        return t('auto = automatic detection (detected: %(arch)s), or specify manually e.g. armv7 musleabihf.').replace('%(arch)s', detected);
-    return t('auto = automatic detection, or specify manually e.g. armv7 musleabihf.');
+    return t('auto = automatic detection (detected: %(arch)s), or specify manually e.g. armv7 musleabihf.')
+        .replace('%(arch)s', detected || t('unknown'));
 }
 
 return view.extend({

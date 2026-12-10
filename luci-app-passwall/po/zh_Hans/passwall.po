@@ -10,9 +10,6 @@ msgstr "运行中"
 msgid "NOT RUNNING"
 msgstr "未运行"
 
-msgid "UNINSTALLED"
-msgstr "未安装"
-
 msgid "Working..."
 msgstr "连接正常"
 
@@ -39,12 +36,6 @@ msgstr "节点列表"
 
 msgid "Other Settings"
 msgstr "高级设置"
-
-msgid "Load Balancing"
-msgstr "负载均衡"
-
-msgid "Enter interface"
-msgstr "进入界面"
 
 msgid "Rule Manage"
 msgstr "规则管理"
@@ -121,14 +112,8 @@ msgstr "远程 DNS"
 msgid "Requery DNS By %s"
 msgstr "通过 %s 请求 DNS"
 
-msgid "Socks Server"
-msgstr "Socks 服务器"
-
 msgid "Misconfigured"
 msgstr "配置不当"
-
-msgid "Make sure socks service is available on this address."
-msgstr "请确保此 Socks 服务可用。"
 
 msgid "%s request address"
 msgstr "%s 请求地址"
@@ -154,9 +139,6 @@ msgstr "用于 DNS 查询时通知 DNS 服务器，客户端所在的地理位�
 msgid "This feature requires the DNS server to support the Edns Client Subnet (RFC7871)."
 msgstr "此功能需要 DNS 服务器支持 EDNS Client Subnet（RFC7871）。"
 
-msgid "ChinaDNS-NG (recommended)"
-msgstr "ChinaDNS-NG (推荐)"
-
 msgid "Default DNS"
 msgstr "默认 DNS"
 
@@ -177,9 +159,6 @@ msgstr "智能，接受直连 DNS 空响应"
 
 msgid "Smart: Forward to both direct and remote DNS, if the direct DNS resolution result is a mainland China IP, then use the direct result, otherwise use the remote result."
 msgstr "智能：同时转发给直连和远程 DNS，如果直连 DNS 解析结果是大陆 IP，则使用直连结果，否则使用远程结果。"
-
-msgid "Auto: Prefer mainland China IPs returned by direct DNS and fall back to remote DNS when no usable result is available."
-msgstr "自动：优先使用直连 DNS 返回的大陆 IP，无可用结果时回退到远程 DNS。"
 
 msgid "In smart mode, no-ip reply from Direct DNS:"
 msgstr "使用智能模式，直连 DNS 返回空响应时:"
@@ -776,74 +755,14 @@ msgstr "通过关键字删除备用节点列表的节点"
 msgid "Please enter the node keyword, pay attention to distinguish between spaces, uppercase and lowercase."
 msgstr "请输入节点关键字，注意区分空格、大写和小写。"
 
-msgid "Enable Load Balancing"
-msgstr "开启负载均衡"
-
-msgid "Console Login Auth"
-msgstr "控制台登录认证"
-
-msgid "Console Username"
-msgstr "控制台账号"
-
-msgid "Console Password"
-msgstr "控制台密码"
-
-msgid "Console Port"
-msgstr "控制台端口"
-
-msgid "In the browser input routing IP plus port access, such as:192.168.1.1:1188"
-msgstr "在浏览器输入路由IP加端口访问，如：192.168.1.1:1188"
-
-msgid "Haproxy Port"
-msgstr "负载均衡端口"
-
-msgid "Health Check Type"
-msgstr "健康检查类型"
-
-msgid "Inner implement"
-msgstr "内置实现"
-
-msgid "Health Check Inter"
-msgstr "健康检查节点间隔时间"
-
-msgid "Note: Frequent health checks increase CPU usage; an interval ≥ 60 seconds is recommended."
-msgstr "注意：检测过于频繁会增加 CPU 负载，建议间隔 ≥60 秒。"
-
-msgid "When the URL test is used, the load balancing node will be converted into a Socks node. when node list set customizing, must be a Socks node, otherwise the health check will be invalid."
-msgstr "当使用 URL 测试时，负载均衡节点将转换成 Socks 节点。下面的节点列表自定义时必须为 Socks 节点，否则健康检查将无效。"
-
-msgid "Add a node, Export Of Multi WAN Only support Multi Wan. Load specific gravity range 1-256. Multiple primary servers can be load balanced, standby will only be enabled when the primary server is offline! Multiple groups can be set, Haproxy port same one for each group."
-msgstr "添加节点，指定出口功能是为多 WAN 用户准备的。负载比重范围 1-256。多个主服务器可以负载均衡，备用只有在主服务器离线时才会启用！可以设置多个组，负载均衡端口相同则为一组。"
-
-msgid "Note that the node configuration parameters for load balancing must be consistent when use TCP health check type, otherwise it cannot be used normally!"
-msgstr "注意，当使用 TCP 健康检查时负载均衡的节点配置参数必须一致，否则无法正常使用！"
-
 msgid "Node"
 msgstr "节点"
-
-msgid "Node Address"
-msgstr "节点地址"
-
-msgid "Node address cannot be empty."
-msgstr "节点地址不能为空。"
-
-msgid "Node Weight"
-msgstr "负载比重"
-
-msgid "Export Of Multi WAN"
-msgstr "多 WAN 指定出口"
 
 msgid "Main"
 msgstr "主要"
 
 msgid "Mode"
 msgstr "模式"
-
-msgid "Primary"
-msgstr "主要"
-
-msgid "Standby"
-msgstr "备用"
 
 msgid "Check update"
 msgstr "检查更新"
@@ -931,24 +850,6 @@ msgstr "Geo 规则文件目录"
 
 msgid "This variable specifies a directory where geoip.dat and geosite.dat files are."
 msgstr "此变量指定 geoip.dat 和 geosite.dat 文件所在的目录。"
-
-msgid "Generate Rule List from Geo"
-msgstr "从 Geo 文件生成规则"
-
-msgid "Generate rule lists such as GFW, China domains, and China IP ranges based on Geo files."
-msgstr "根据 Geo 文件生成规则列表，包括 GFW、中国域名和中国 IP 段等。"
-
-msgid "GeoSite files without GFW rules cannot generate a GFW list (e.g. the original v2fly/Xray files)."
-msgstr "不含 GFW 规则的 GeoSite 文件无法生成 GFW 列表（如 v2fly/Xray 原版）。"
-
-msgid "Enable Geo Data Parsing"
-msgstr "开启 Geo 数据解析"
-
-msgid "Parses and preloads GeoIP/Geosite data to improve Sing-box/Xray routing performance."
-msgstr "解析和预加载 GeoIP/Geosite 数据，以增强 Sing-box/Xray 的分流效果。"
-
-msgid "Once enabled, the rule list can support GeoIP/Geosite rules."
-msgstr "启用后，规则列表可以支持 GeoIP/Geosite 规则。"
 
 msgid "Shunt Rule"
 msgstr "分流规则"
@@ -1250,9 +1151,6 @@ msgstr "需要节点支持"
 msgid "plugin"
 msgstr "插件"
 
-msgid "Supports custom SIP003 plugins, Make sure the plugin is installed."
-msgstr "支持自定义 SIP003 插件，请确保插件已安装。"
-
 msgid "opts"
 msgstr "插件选项"
 
@@ -1345,9 +1243,6 @@ msgstr "<br />none：默认值，不进行伪装，发送的数据是没有特�
 
 msgid "Use it together with the DNS disguised type. You can fill in any domain."
 msgstr "配合伪装类型 DNS 使用，可随便填一个域名。"
-
-msgid "Auth"
-msgstr "身份认证"
 
 msgid "This username already exists."
 msgstr "该用户名已存在。"
@@ -1459,27 +1354,6 @@ msgstr "启用节点日志"
 
 msgid "Log Level"
 msgstr "日志等级"
-
-msgid "Log Size"
-msgstr "日志大小"
-
-msgid "Enable WebUI"
-msgstr "启用 WebUI"
-
-msgid "Open WebUI"
-msgstr "打开 WebUI"
-
-msgid "WebUI Port"
-msgstr "WebUI 端口"
-
-msgid "WebUI Database Directory"
-msgstr "WebUI 数据库目录"
-
-msgid "WebUI Log Retention Days"
-msgstr "WebUI 日志保存天数"
-
-msgid "An absolute path without spaces is required."
-msgstr "请输入不含空格的绝对路径。"
 
 msgid "Not enabled log"
 msgstr "未启用日志"
@@ -1887,36 +1761,6 @@ msgstr "必须是 JSON 文本内容！"
 msgid "Must be UUID format!"
 msgstr "必须是 UUID 格式！"
 
-msgid "Geo View"
-msgstr "Geo 查询"
-
-msgid "Query"
-msgstr "查询"
-
-msgid "Querying"
-msgstr "查询中"
-
-msgid "Please enter query content!"
-msgstr "请输入查询内容！"
-
-msgid "No results were found!"
-msgstr "未找到任何结果！"
-
-msgid "Rules containing this value:"
-msgstr "所在规则列表："
-
-msgid "Domain/IP Query"
-msgstr "域名/IP 查询"
-
-msgid "GeoIP/Geosite Query"
-msgstr "GeoIP/Geosite 查询"
-
-msgid "Enter a domain or IP to query the Geo rule list they belong to."
-msgstr "输入域名/IP，查询它们所在的 Geo 规则列表。"
-
-msgid "Enter a GeoIP or Geosite to extract the domains/IPs they contain. Format: geoip:cn or geosite:gfw"
-msgstr "输入 GeoIP/Geosite，提取它们所包含的域名/IP。格式：geoip:cn 或 geosite:gfw"
-
 msgid "Tips:"
 msgstr "小贴士："
 
@@ -2142,11 +1986,8 @@ msgstr "默认 30000 毫秒将稳定保持排在前面的可用节点而不因�
 msgid "Rule Set Source"
 msgstr "规则集来源"
 
-msgid "Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat, or choose Local GeoData for offline conversion via Geoview."
-msgstr "用于拼接内置 MetaCubeX/meta-rules-dat 规则集下载地址的镜像源，离线环境可选择本地 Geo 数据库（需 Geoview）。"
-
-msgid "Local GeoData (Geoview)"
-msgstr "本地 Geo 数据库 (Geoview)"
+msgid "Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat."
+msgstr "用于拼接内置 MetaCubeX/meta-rules-dat 规则集下载地址的镜像源。"
 
 msgid "Rule Set Download Node"
 msgstr "规则集下载节点"

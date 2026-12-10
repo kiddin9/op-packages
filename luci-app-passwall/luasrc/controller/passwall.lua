@@ -44,9 +44,6 @@ function index()
 		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Simple Shunt"), 4).dependent = true
 	end
 	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("Other Settings"), 92).leaf = true
-	if api.is_finded("haproxy") then
-		entry({"admin", "services", appname, "haproxy"}, cbi(appname .. "/client/haproxy"), _("Load Balancing"), 93).leaf = true
-	end
 	entry({"admin", "services", appname, "app_update"}, cbi(appname .. "/client/app_update"), _("App Update"), 95).leaf = true
 	entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Rule Manage"), 96).leaf = true
 	entry({"admin", "services", appname, "rule_list"}, cbi(appname .. "/client/rule_list", {autoapply = true}), _("Rule List"), 97).leaf = true
@@ -80,11 +77,9 @@ function index()
 	entry({"admin", "services", appname, "get_redir_log"}, call("get_redir_log")).leaf = true
 	entry({"admin", "services", appname, "get_socks_log"}, call("get_socks_log")).leaf = true
 	entry({"admin", "services", appname, "get_chinadns_log"}, call("get_chinadns_log")).leaf = true
-	entry({"admin", "services", appname, "get_smartdns_log"}, call("get_smartdns_log")).leaf = true
 	entry({"admin", "services", appname, "get_log"}, call("get_log")).leaf = true
 	entry({"admin", "services", appname, "clear_log"}, call("clear_log")).leaf = true
 	entry({"admin", "services", appname, "index_status"}, call("index_status")).leaf = true
-	entry({"admin", "services", appname, "haproxy_status"}, call("haproxy_status")).leaf = true
 	entry({"admin", "services", appname, "socks_status"}, call("socks_status")).leaf = true
 	entry({"admin", "services", appname, "connect_status"}, call("connect_status")).leaf = true
 	entry({"admin", "services", appname, "ping_node"}, call("ping_node")).leaf = true
@@ -131,9 +126,6 @@ function index()
 	entry({"admin", "services", appname, "create_backup"}, call("create_backup")).leaf = true
 	entry({"admin", "services", appname, "restore_backup"}, call("restore_backup")).leaf = true
 	entry({"admin", "services", appname, "reset_config"}, call("reset_config")).leaf = true
-
-	--[[geoview]]
-	entry({"admin", "services", appname, "geo_view"}, call("geo_view")).leaf = true
 
 	entry({"admin", "services", appname, "fetch_certsha256"}, call("fetch_certsha256")).leaf = true
 	entry({"admin", "services", appname, "gen_wireguard_key"}, call("gen_wireguard_key")).leaf = true
@@ -499,17 +491,6 @@ function get_chinadns_log()
 	end
 end
 
-function get_smartdns_log()
-	local path = api.TMP_PATH .. "/acl/default/smartdns.log"
-	if fs.access(path) then
-		http.prepare_content("text/plain; charset=utf-8")
-		http.write(luci.sys.exec("tail -n 5000 " .. util.shellquote(path)))
-	else
-		http.prepare_content("text/html; charset=utf-8")
-		http.write(string.format("<script>alert('%s');window.close();</script>", i18n.translate("Not enabled log")))
-	end
-end
-
 function get_log()
 	-- luci.sys.exec("[ -f /tmp/log/passwall.log ] && sed '1!G;h;$!d' /tmp/log/passwall.log > /tmp/log/passwall_show.log")
 	http.write(luci.sys.exec("[ -f '/tmp/log/passwall.log' ] && cat /tmp/log/passwall.log"))
@@ -577,13 +558,12 @@ end
 function index_status()
 	local e = {}
 	local default_acl_on = api.get_cache_var("ENABLED_DEFAULT_ACL") == "1"
-	local dns_shunt = (default_acl_on and api.get_cache_var("GLOBAL_DNS_SHUNT")) or uci_get("@global[0]", "dns_shunt") or "dnsmasq"
-	if dns_shunt == "smartdns" then
-		local config_file = api.TMP_PATH .. "/acl/default/smartdns.conf"
-		e.dns_mode_status = luci.sys.call("/bin/busybox top -bn1 | grep -v 'grep' | grep -F %s | grep 'smartdns' >/dev/null" % util.shellquote(config_file)) == 0
-	elseif dns_shunt == "chinadns-ng" then
+	local dns_mode_backend = default_acl_on and (api.get_cache_var("GLOBAL_DNS_BACKEND") or "chinadns-ng") or "chinadns-ng"
+	if not default_acl_on then
+		e.dns_mode_status = false
+	elseif dns_mode_backend == "chinadns-ng" then
 		e.dns_mode_status = luci.sys.call("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep 'default' | grep 'chinadns_ng' >/dev/null" % api.TMP_PATH) == 0
-	elseif default_acl_on then
+	else
 		local dnsmasq_pid_file = api.TMP_PATH .. "/acl/default/dnsmasq.pid"
 		if fs.access(dnsmasq_pid_file) then
 			local dpid = api.trim(fs.readfile(dnsmasq_pid_file) or "")
@@ -592,13 +572,6 @@ function index_status()
 			local g_conf = api.get_cache_var("GLOBAL_DNSMASQ_CONF")
 			e.dns_mode_status = (g_conf and fs.access(g_conf) and luci.sys.call("/bin/busybox pgrep dnsmasq >/dev/null 2>&1") == 0) or false
 		end
-	else
-		e.dns_mode_status = false
-	end
-
-	e.haproxy_status = "-1"
-	if api.is_finded("haproxy") then
-		e.haproxy_status = (luci.sys.call("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep haproxy >/dev/null" % appname) == 0) and "0" or "1"
 	end
 
 	if default_acl_on then
@@ -656,12 +629,6 @@ function index_status()
 			e.node_label = get_node_short_remark(run_node) or run_node
 		end
 	end
-	http_write_json(e)
-end
-
-function haproxy_status()
-	local e = {}
-	e["status"] = luci.sys.call("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/bin/' | grep haproxy >/dev/null" % appname) == 0
 	http_write_json(e)
 end
 
@@ -766,11 +733,9 @@ function update_config()
 				uci_set(id, k, v)
 			end
 			if data_t.type and uci_get("@global[0]", "node") == id and uci_get(id, "protocol") == "_shunt" then
-				local dns_shunt = uci_get("@global[0]", "dns_shunt")
-				local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
 				local new_dns_mode = (data_t.type == "Xray") and "xray" or "sing-box"
-				if uci_get("@global[0]", dns_key) ~= new_dns_mode then
-					uci_set("@global[0]", dns_key, new_dns_mode)
+				if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
+					uci_set("@global[0]", "dns_mode", new_dns_mode)
 					local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
 					if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
 						uci_set("@global[0]", "v2ray_dns_mode", "doh")
@@ -802,14 +767,10 @@ function add_node()
 		uci_set(uid, "group", group)
 	end
 
-	if api.is_finded("ipt2socks") then
-		uci_set(uid, "type", "Socks")
-	elseif api.finded_com("sing-box") then
+	if api.finded_com("sing-box") then
 		uci_set(uid, "type", "sing-box")
 	elseif api.finded_com("xray") then
 		uci_set(uid, "type", "Xray")
-	elseif api.is_finded("sslocal") then
-		uci_set(uid, "type", "SS-Rust")
 	elseif api.is_finded("ssr-local") then
 		uci_set(uid, "type", "SSR")
 	elseif api.finded_com("hysteria") then
@@ -851,12 +812,10 @@ function set_node()
 				end
 			end
 			local node_type = uci_get(section, "type")
-			local dns_shunt = uci_get(type, "dns_shunt")
-			local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
-			local dns_mode = uci_get(type, dns_key)
+			local dns_mode = uci_get(type, "dns_mode")
 			local new_dns_mode = (node_type == "Xray") and "xray" or "sing-box"
 			if dns_mode ~= new_dns_mode then
-				uci_set(type, dns_key, new_dns_mode)
+				uci_set(type, "dns_mode", new_dns_mode)
 				local cur_dm = uci_get(type, "v2ray_dns_mode")
 				if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
 					uci_set(type, "v2ray_dns_mode", "doh")
@@ -905,13 +864,9 @@ end
 function clear_all_nodes()
 	uci_set('@global[0]', "enabled", "0")
 	uci_set('@global[0]', "socks_enabled", "0")
-	uci_set('@global_haproxy[0]', "balancing_enable", "0")
 	uci_del('@global[0]', "node")
 	uci_del('@global[0]', "failover_backup_nodes")
 	uci_foreach("socks", function(t)
-		uci_del(t[".name"])
-	end)
-	uci_foreach("haproxy_config", function(t)
 		uci_del(t[".name"])
 	end)
 	uci_foreach("acl_rule", function(t)
@@ -998,11 +953,6 @@ function delete_select_nodes()
 				else
 					uci_set(t[".name"], "enabled", "0")
 				end
-			end
-		end)
-		uci_foreach("haproxy_config", function(t)
-			if t["lbss"] == w then
-				uci_del(t[".name"])
 			end
 		end)
 		uci_foreach("acl_rule", function(t)
@@ -1204,19 +1154,14 @@ end
 
 function rollback_rules()
 	local arg_type = http.formvalue("type")
-	local rules = http.formvalue("rules") or ""
 	if arg_type ~= "geoip" and arg_type ~= "geosite" then
 		http_write_json_error()
 		return
 	end
 	local bak_dir = "/tmp/bak_v2ray/"
 	local geo_dir = (uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "") .. "/"
-	local geo2rule = uci_get("@global_rules[0]", "geo2rule") or "0"
 	fs.move(bak_dir .. arg_type .. ".dat", geo_dir .. arg_type .. ".dat")
 	fs.rmdir(bak_dir)
-	if geo2rule == "1" and rules ~= "" then
-		luci.sys.call("lua /usr/share/passwall/rule_update.lua log " .. util.shellquote(rules) .. " rollback > /dev/null")
-	end
 	uci_set("@global[0]", "flush_set", "1")
 	uci_save(true)
 	http_write_json_ok()
@@ -1475,95 +1420,6 @@ function reset_config()
 		luci.sys.call("echo '' > /tmp/log/passwall_server.log")
 		luci.sys.call('/etc/init.d/passwall_server stop')
 		luci.sys.call("echo \"config global 'global'\" > /etc/config/passwall_server")
-	end
-end
-
-function geo_view()
-	local action = http.formvalue("action")
-	local value = http.formvalue("value")
-	if not value or value == "" then
-		http.prepare_content("text/plain")
-		http.write(i18n.translate("Please enter query content!"))
-		return
-	end
-	local function get_rules(str, type)
-		local rules = {}
-		uci_foreach("shunt_rules", function(s)
-			local list
-			if type == "geoip" then list = s.ip_list else list = s.domain_list end
-			for line in string.gmatch((list or ""), "[^\r\n]+") do
-				if line ~= "" and not line:find("#") then
-					local prefix, main = line:match("^(.-):(.*)")
-					if not main then main = line end
-					if type == "geoip" and (api.datatypes.ipaddr(str) or api.datatypes.ip6addr(str)) then
-						if main:find(str, 1, true) then
-							table.insert(rules, {id = s[".name"], group = s.group or i18n.translate("default")})
-						end
-					else
-						if main == str then
-							table.insert(rules, {id = s[".name"], group = s.group or i18n.translate("default")})
-						end
-					end
-				end
-			end
-		end)
-		return rules
-	end
-	local geo_dir = (uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "")
-	local geosite_path = geo_dir .. "/geosite.dat"
-	local geoip_path = geo_dir .. "/geoip.dat"
-	local geo_type, file_path, cmd
-	local geo_string = ""
-	local bin = api.finded_com("geoview")
-	if action == "lookup" then
-		if api.datatypes.ipaddr(value) or api.datatypes.ip6addr(value) then
-			geo_type, file_path = "geoip", geoip_path
-		else
-			geo_type, file_path = "geosite", geosite_path
-		end
-		cmd = string.format("%q -type %q -action lookup -input %q -value %q -lowmem=true", bin, geo_type, file_path, value)
-		geo_string = luci.sys.exec(cmd):lower()
-		if geo_string ~= "" then
-			local lines, rules, seen = {}, {}, {}
-			for line in geo_string:gmatch("([^\n]+)") do
-				lines[#lines + 1] = geo_type .. ":" .. line
-				for _, r in ipairs(get_rules(line, geo_type) or {}) do
-					if not seen[r.id] then
-						seen[r.id] = true
-						rules[#rules + 1] = string.format("[%s]%s", r.group, r.id)
-					end
-				end
-			end
-			for _, r in ipairs(get_rules(value, geo_type) or {}) do
-				if not seen[r.id] then
-					seen[r.id] = true
-					rules[#rules + 1] = string.format("[%s]%s", r.group, r.id)
-				end
-			end
-			geo_string = table.concat(lines, "\n")
-			if #rules > 0 then
-				geo_string = geo_string .. "\n--------------------\n"
-				geo_string = geo_string .. i18n.translate("Rules containing this value:") .. "\n"
-				geo_string = geo_string .. table.concat(rules, "\n")
-			end
-		end
-	elseif action == "extract" then
-		local prefix, list = value:match("^(geoip:)(.*)$")
-		if not prefix then
-			prefix, list = value:match("^(geosite:)(.*)$")
-		end
-		if prefix and list and list ~= "" then
-			geo_type = prefix:sub(1, -2)
-			file_path = (geo_type == "geoip") and geoip_path or geosite_path
-			cmd = string.format("%q -type %q -action extract -input %q -list %q -lowmem=true", bin, geo_type, file_path, list)
-			geo_string = luci.sys.exec(cmd)
-		end
-	end
-	http.prepare_content("text/plain")
-	if geo_string and geo_string ~="" then
-		http.write(geo_string)
-	else
-		http.write(i18n.translate("No results were found!"))
 	end
 end
 
@@ -1910,11 +1766,9 @@ function activate_simple_shunt()
 	uci_set("@global[0]", "flush_set", "1")
 	if should_switch_global then
 		uci_set("@global[0]", "node", target)
-		local dns_shunt = uci_get("@global[0]", "dns_shunt")
-		local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
 		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
-		if uci_get("@global[0]", dns_key) ~= new_dns_mode then
-			uci_set("@global[0]", dns_key, new_dns_mode)
+		if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
+			uci_set("@global[0]", "dns_mode", new_dns_mode)
 			local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
 			if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
 				uci_set("@global[0]", "v2ray_dns_mode", "doh")
@@ -1954,68 +1808,29 @@ function gen_wireguard_key()
 	end
 end
 
+local function ensure_normal_dns_mode()
+	local has_sb = api.finded_com("sing-box")
+	local has_xr = api.finded_com("xray")
+	local cur_mode = uci_get("@global[0]", "dns_mode")
+	if cur_mode == "sing-box" and not has_sb then
+		uci_set("@global[0]", "dns_mode", has_xr and "xray" or "tcp")
+	elseif cur_mode == "xray" and not has_xr then
+		uci_set("@global[0]", "dns_mode", has_sb and "sing-box" or "tcp")
+	end
+end
+
 local function ensure_default_global_node()
 	local cur = uci_get("@global[0]", "node") or ""
 	if cur ~= "" and uci_get(cur) then
 		return cur
 	end
-	local has_sb = api.finded_com("sing-box")
-	local has_xr = api.finded_com("xray")
-	local spl = uci_get("simpleshunt")
-	if spl and spl.protocol == "_shunt" and (has_sb or has_xr) then
-		local stype = spl.type
-		if stype == "sing-box" and not has_sb and has_xr then
-			stype = "Xray"
-			uci_set("simpleshunt", "type", "Xray")
-		elseif stype == "Xray" and not has_xr and has_sb then
-			stype = "sing-box"
-			uci_set("simpleshunt", "type", "sing-box")
-		end
-		uci_set("@global[0]", "node", "simpleshunt")
-		local dns_shunt = uci_get("@global[0]", "dns_shunt")
-		local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
-		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
-		if uci_get("@global[0]", dns_key) ~= new_dns_mode then
-			uci_set("@global[0]", dns_key, new_dns_mode)
-			local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
-			if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
-				uci_set("@global[0]", "v2ray_dns_mode", "doh")
-			elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
-				uci_set("@global[0]", "v2ray_dns_mode", "tcp")
-			end
-			if not uci_get("@global[0]", "remote_dns_doh") then
-				uci_set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
-			end
-		end
-		return "simpleshunt"
-	end
 	local first_norm = api.get_first_normal_node()
 	if first_norm then
 		uci_set("@global[0]", "node", first_norm[".name"])
+		ensure_normal_dns_mode()
 		return first_norm[".name"]
 	end
 	return ""
-end
-
-local function ensure_normal_dns_mode()
-	local has_sb = api.finded_com("sing-box")
-	local has_xr = api.finded_com("xray")
-	local dns_shunt = uci_get("@global[0]", "dns_shunt")
-	if dns_shunt == "smartdns" then
-		local cur_mode = uci_get("@global[0]", "smartdns_dns_mode")
-		if cur_mode == "sing-box" and not has_sb then
-			uci_set("@global[0]", "smartdns_dns_mode", has_xr and "xray" or "socks")
-		elseif cur_mode == "xray" and not has_xr then
-			uci_set("@global[0]", "smartdns_dns_mode", has_sb and "sing-box" or "socks")
-		end
-	else
-		local cur_mode = uci_get("@global[0]", "dns_mode")
-		if cur_mode == "sing-box" and not has_sb then
-			uci_set("@global[0]", "dns_mode", has_xr and "xray" or "tcp")
-		elseif cur_mode == "xray" and not has_xr then
-			uci_set("@global[0]", "dns_mode", has_sb and "sing-box" or "tcp")
-		end
-	end
 end
 
 local function select_first_usable_global_node()
@@ -2214,7 +2029,6 @@ function quick_setup()
 		luci.sys.call("(/etc/init.d/passwall restart) </dev/null >/dev/null 2>&1 &")
 		http_write_json_ok({ mode = "links", redirect = api.url("log") })
 	else
-		ensure_default_global_node()
 		uci_save(true, true)
 		local list_url = api.url("node_list") .. (grp ~= "default" and ("?group=" .. api.UrlEncode(grp)) or "")
 		http_write_json_ok({ mode = "links", redirect = list_url })

@@ -17,10 +17,9 @@ RULESET_URL_BASES = {
 	{ key = "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo", label = "jsDelivr CDN (Fastly)" },
 	{ key = "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo", label = "jsDelivr CDN (Cloudflare)" },
 	{ key = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo", label = "GitHub Raw" },
-	{ key = "local", label = "Local GeoData (Geoview)" },
 }
 
--- Curated rule sets from MetaCubeX/meta-rules-dat@sing/geo (compatible with Sing-Box .srs and Xray/Geoview geodat)
+-- Curated rule sets from MetaCubeX/meta-rules-dat@sing/geo (compatible with Sing-Box .srs and Xray geodat)
 SIMPLE_RULE_SETS = {
 	-- Common & Regions
 	{ key = "geosite/geolocation-cn", label = "GeoSite · geolocation-cn (China, by geography)", group = "Common & Regions" },
@@ -617,16 +616,7 @@ function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
 	name = api.trim(name):lower()
 	if name == "" then return nil end
 
-	if base == "local" then
-		return {
-			kind = "geo",
-			category = cat,
-			name = name,
-			format = "binary",
-		}
-	end
-
-	local clean_base = (base and base ~= "" and base or DEFAULT_RULESET_BASE):gsub("/+$", "")
+	local clean_base = (base and base ~= "" and base ~= "local" and base or DEFAULT_RULESET_BASE):gsub("/+$", "")
 	local encoded_name = name:gsub("@", "%%40")
 	local url = clean_base .. "/" .. cat .. "/" .. encoded_name .. ".srs"
 	if use_direct_dl then
@@ -706,7 +696,7 @@ function summarize_rule(r)
 	return table.concat(parts, " | ")
 end
 
--- Compatibility iterator for external DNS helpers (ChinaDNS-NG / Dnsmasq / SmartDNS) when simple_takeover == "0"
+-- Compatibility iterator for external DNS helpers (ChinaDNS-NG / Dnsmasq) when simple_takeover == "0"
 function foreach_shunt_compat(node_t, callback)
 	if not is_simple_shunt(node_t) then
 		return api.uci_foreach_c("shunt_rules", function(s)
@@ -898,8 +888,6 @@ function build_singbox_simple(ctx)
 	local rules = ctx.rules
 	local dns_domain_rules = ctx.dns_domain_rules
 	local add_rule_set = ctx.add_rule_set
-	local geo_rule_set = ctx.geo_rule_set
-	local GEO_VAR = ctx.GEO_VAR
 	local get_node_by_id = ctx.get_node_by_id
 	local gen_outbound_get_tag = ctx.gen_outbound_get_tag
 	local singbox_settings = ctx.singbox_settings or {}
@@ -907,7 +895,7 @@ function build_singbox_simple(ctx)
 
 	local inner_fakedns = node.fakedns == "1"
 	local base = api.trim(node.ruleset_url_base or DEFAULT_RULESET_BASE)
-	if base == "" then base = DEFAULT_RULESET_BASE end
+	if base == "" or base == "local" then base = DEFAULT_RULESET_BASE end
 	local update_interval = api.trim(node.ruleset_update_interval or DEFAULT_UPDATE_INTERVAL)
 	if not update_interval:match("^%d+[smhd]$") then
 		update_interval = DEFAULT_UPDATE_INTERVAL
@@ -1069,24 +1057,7 @@ function build_singbox_simple(ctx)
 			return "__ip_is_private__", "geoip"
 		end
 
-		if spec.kind == "geo" then
-			local t = geo_rule_set(spec.category, spec.name)
-			if t then
-				if t.type == "local" then
-					if spec.category == "geosite" then
-						GEO_VAR.SITE_TAGS[spec.name] = true
-					else
-						GEO_VAR.IP_TAGS[spec.name] = true
-					end
-				elseif t.type == "remote" then
-					has_remote_rs = true
-					remote_rs_list[#remote_rs_list + 1] = t
-				end
-				add_rule_set(t)
-				return t.tag, spec.category
-			end
-			return nil, nil
-		elseif spec.kind == "local" then
+		if spec.kind == "local" then
 			rs_counter = rs_counter + 1
 			local tag = "spl_local_" .. rs_counter
 			add_rule_set({
@@ -1108,15 +1079,9 @@ function build_singbox_simple(ctx)
 			has_remote_rs = true
 			local seed_path = nil
 			if version_ge_1_14_0 and not ctx.no_run and spec.format == "binary" and spec.category and spec.name then
-				local fname = spec.category .. "-" .. spec.name .. ".srs"
-				for _, cand in ipairs({
-					(GEO_VAR and GEO_VAR.TO_SRS_PATH or (api.CACHE_PATH .. "/singbox_srss/")) .. fname,
-					"/usr/share/sing-box/" .. fname,
-				}) do
-					if (api.fs.stat(cand, "size") or 0) > 0 then
-						seed_path = cand
-						break
-					end
+				local cand = "/usr/share/sing-box/" .. spec.category .. "-" .. spec.name .. ".srs"
+				if (api.fs.stat(cand, "size") or 0) > 0 then
+					seed_path = cand
 				end
 			end
 			local rs_entry = {

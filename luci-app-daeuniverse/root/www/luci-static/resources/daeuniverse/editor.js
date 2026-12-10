@@ -124,18 +124,6 @@ function ensureCodeMirror() {
 	return _cmPromise;
 }
 
-function preloadCodeMirror() {
-	if (window.requestIdleCallback) {
-		requestIdleCallback(function() {
-			ensureCodeMirror().catch(function() {});
-		}, { timeout: 2000 });
-	} else {
-		setTimeout(function() {
-			ensureCodeMirror().catch(function() {});
-		}, 300);
-	}
-}
-
 function formatEditor(ed) {
 	var lines = ed.getValue().split('\n');
 	for (var i = 0; i < lines.length; i++) {
@@ -306,7 +294,6 @@ function initCodeMirror(textarea, onSaveCallback, showNotification) {
 
 return baseclass.extend({
 	ensureCodeMirror: ensureCodeMirror,
-	preloadCodeMirror: preloadCodeMirror,
 	formatEditor: formatEditor,
 	initCodeMirror: initCodeMirror,
 	bindCodeMirrorToMap: bindCodeMirrorToMap

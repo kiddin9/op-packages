@@ -15,6 +15,7 @@ return view.extend({
 
 	render: function() {
 		var scrolled = false;
+		var logRequest = 0;
 
 		var logTextarea = E('textarea', {
 			'id': 'log_textarea',
@@ -30,8 +31,11 @@ return view.extend({
 			'class': 'btn cbi-button cbi-button-remove',
 			'click': function() {
 				btnClear.disabled = true;
-				daeu.callClearLog().then(function() {
+				daeu.callClearLog().then(function(res) {
+					if (!res || res.success !== true)
+						throw new Error(daeu.msgText(res, _('Failed to clear logs')));
 					btnClear.disabled = false;
+					logRequest++;
 					logTextarea.value = '';
 					logTextarea.scrollTop = 0;
 					scrolled = false;
@@ -50,9 +54,11 @@ return view.extend({
 		]);
 
 		function updateLog() {
+			var request = ++logRequest;
 			return daeu.callGetLog().then(function(data) {
+				if (request !== logRequest) return;
 				if (!data || typeof data.log !== 'string')
-					throw new Error(_('Unknown error'));
+					throw new Error(daeu.msgText(data, _('Unknown error')));
 				logError.style.display = 'none';
 				var content = data.log;
 				var atBottom = !scrolled || (logTextarea.scrollHeight - logTextarea.scrollTop - logTextarea.clientHeight < 50);
@@ -62,6 +68,7 @@ return view.extend({
 					scrolled = true;
 				}
 			}).catch(function(err) {
+				if (request !== logRequest) return;
 				logErrorText.innerText = _('Failed to fetch logs:') + ' ' + (err.message || err) + ' ' + _('Retrying automatically.');
 				logError.style.display = 'block';
 			});

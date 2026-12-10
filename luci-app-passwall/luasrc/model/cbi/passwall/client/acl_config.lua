@@ -334,28 +334,15 @@ o = s:taboption("Main", HideValue, "_node_sel_shunt", "")
 o:depends({ node = "__always__" })
 
 ---- DNS
-o = s:taboption("DNS", ListValue, "dns_shunt", "DNS " .. translate("Shunt"))
-o.default = "chinadns-ng"
-o:value("dnsmasq", "Dnsmasq")
-o:value("chinadns-ng", translate("ChinaDNS-NG (recommended)"))
-o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
-o.write = function(self, section, value)
-	local old = m:get(section, self.option)
-	if old and old ~= value then
-		m:set("@global[0]", "flush_set", "1")
-	end
-	return ListValue.write(self, section, value)
-end
-
 o = s:taboption("DNS", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"), translate("Experimental feature."))
 o.default = "1"
 o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
 
 ---- DNS Forward Mode
 o = s:taboption("DNS", ListValue, "dns_mode", translate("Filter Mode"))
-if api.is_finded("dns2socks") then
-	o:value("dns2socks", "dns2socks")
-end
+o.default = has_singbox and "sing-box" or (has_xray and "xray" or "tcp")
+o:value("udp", translatef("Requery DNS By %s", "UDP"))
+o:value("tcp", translatef("Requery DNS By %s", "TCP"))
 if has_singbox then
 	o:value("sing-box", "Sing-Box")
 end
@@ -364,7 +351,7 @@ if has_xray then
 end
 o:depends({ _acl_node_bool = "1", _node_sel_shunt = "", _diff_global_node = "1" })
 o.write = function(self, section, value)
-	if value == "dns2socks" then
+	if value ~= "sing-box" and value ~= "xray" then
 		m:del(section, "v2ray_dns_mode")
 	end
 	return ListValue.write(self, section, value)
@@ -436,7 +423,8 @@ o:value("9.9.9.9", "9.9.9.9 (Quad9-Recommended)")
 o:value("149.112.112.112", "149.112.112.112 (Quad9-Recommended)")
 o:value("208.67.220.220", "208.67.220.220 (OpenDNS)")
 o:value("208.67.222.222", "208.67.222.222 (OpenDNS)")
-o:depends({dns_mode = "dns2socks"})
+o:depends({dns_mode = "tcp"})
+o:depends({dns_mode = "udp"})
 o:depends({xray_dns_mode = "udp"})
 o:depends({xray_dns_mode = "tcp"})
 o:depends({singbox_dns_mode = "udp"})
@@ -536,19 +524,12 @@ o.description = desc
 		.. "<li>" .. translate("Do not accept: Wait and use Remote DNS Reply.") .. "</li>"
 		.. "<li>" .. translate("Accept: Trust the Reply, using this option can improve DNS resolution speeds for some mainland IPv4-only sites.") .. "</li>"
 		.. "</ul>"
-o:depends({dns_shunt = "chinadns-ng", tcp_proxy_mode = "proxy", chn_list = "direct"})
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1", tcp_proxy_mode = "proxy", chn_list = "direct" })
 
 o = s:taboption("DNS", Flag, "force_https_soa", translate("Force HTTPS SOA"), translate("Force queries with qtype 65 to respond with an SOA record."))
 o.default = "0"
 o.rmempty = false
-o:depends({dns_shunt = "chinadns-ng"})
-
-o = s:taboption("DNS", ListValue, "use_default_dns", translate("Default DNS"))
-o.default = "direct"
-o:value("remote", translate("Remote DNS"))
-o:value("direct", translate("Direct DNS"))
-o.description = desc .. "</ul>"
-o:depends({dns_shunt = "dnsmasq", tcp_proxy_mode = "proxy", chn_list = "direct"})
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
 
 ---- Log
 o = s:taboption("Log", Flag, "log", translate("Enable Node Log"))
@@ -585,7 +566,7 @@ o:depends("log", "1")
 o = s:taboption("Log", Flag, "log_chinadns_ng", translate("Enable") .. " ChinaDNS-NG " .. translate("Log"))
 o.default = "0"
 o.rmempty = false
-o:depends("dns_shunt", "chinadns-ng")
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
 
 o = s:taboption("Log", DummyValue, "_chinadns_ng_log", translate("Log File"))
 o.rawhtml = true

@@ -50,7 +50,6 @@ FWI=$(uci -q get firewall.passwall.path 2>/dev/null)
 FAKE_IP="198.18.0.0/16"
 FAKE_IP_6="2001:2::/48"
 
-USE_GEOVIEW=0
 EXCLUDE_VPSIP="^(0\.0\.0\.0|127\.0\.0\.1|1\.1\.1\.1|1\.1\.1\.2|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9)$"
 
 factor() {
@@ -451,10 +450,6 @@ load_acl() {
 									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
 									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
-									[ "$USE_GEOVIEW" = "1" ] && {
-										local geoip_code=$( { uci -q get $CONFIG.$shunt_id.rule_sets; uci -q get $CONFIG.$shunt_id.rule_set_urls; uci -q get $CONFIG.$shunt_id.ip_cidrs; } | tr ' ' '\n' | grep -E "^geoip[/:]" | grep -Ev "^geoip[/:]private$" | sed -E 's/^geoip[/:](.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-										[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
-									}
 								done
 							else
 								local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
@@ -467,15 +462,7 @@ load_acl() {
 									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 									config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
 									config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
-									[ "$USE_GEOVIEW" = "1" ] && {
-										local geoip_code=$(config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-										[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
-									}
 								done
-							fi
-							if [ -n "$GEOIP_CODE" ]; then
-								get_geoip $GEOIP_CODE ipv4 | insert_nftset $shunt_set_name_static
-								get_geoip $GEOIP_CODE ipv6 | insert_nftset $shunt6_set_name_static
 							fi
 						}
 					}
@@ -844,14 +831,6 @@ load_acl() {
 	}
 }
 
-filter_haproxy() {
-	[ "$(config_n_get @global_haproxy[0] balancing_enable 0)" != "1" ] && return
-	for item in $(uci show $CONFIG | grep ".lbss=" | cut -d "'" -f 2); do
-		get_host_ip "ipv4" "$(echo $item | awk -F ":" '{print $1}')" 1
-	done | grep -Ev "$EXCLUDE_VPSIP" | insert_nftset $NFTSET_VPS
-	echolog "  - [$?]加入负载均衡节点IP到nftset[$NFTSET_VPS]直连完成"
-}
-
 filter_vps_addr() {
 	for server_host in "$@"; do
 		get_host_ip "ipv4" "${server_host}"
@@ -1054,8 +1033,6 @@ add_firewall_rule() {
 	local USE_DIRECT_LIST_ALL=${USE_DIRECT_LIST}
 	local USE_BLOCK_LIST_ALL=${USE_BLOCK_LIST}
 	USE_SHUNT_NODE=0
-	USE_GEOVIEW=$(config_n_get @global_rules[0] enable_geoview)
-	[ -z "$(first_type $(config_n_get @global_app[0] geoview_file) geoview)" ] && USE_GEOVIEW=0
 
 	[ -n "$NODE" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && ! ([ "$(config_n_get $NODE shunt_mode)" = "simple" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]) && USE_SHUNT_NODE=1
 
@@ -1072,42 +1049,18 @@ add_firewall_rule() {
 	[ "$USE_DIRECT_LIST_ALL" = "1" ] && {
 		cat $USER_RULES_PATH/direct_ip | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_WHITE_STATIC
 		cat $USER_RULES_PATH/direct_ip | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_WHITE6_STATIC
-		[ "$USE_GEOVIEW" = "1" ] && {
-			local GEOIP_CODE=$(cat $USER_RULES_PATH/direct_ip | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-			if [ -n "$GEOIP_CODE" ]; then
-				get_geoip $GEOIP_CODE ipv4 | insert_nftset $NFTSET_WHITE_STATIC
-				get_geoip $GEOIP_CODE ipv6 | insert_nftset $NFTSET_WHITE6_STATIC
-				echolog "  - [$?]解析并加入[直连列表] GeoIP 到 NFTSET 完成"
-			fi
-		}
 	}
 
 	#代理列表
 	[ "$USE_PROXY_LIST_ALL" = "1" ] && {
 		cat $USER_RULES_PATH/proxy_ip | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLACK_STATIC
 		cat $USER_RULES_PATH/proxy_ip | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLACK6_STATIC
-		[ "$USE_GEOVIEW" = "1" ] && {
-			local GEOIP_CODE=$(cat $USER_RULES_PATH/proxy_ip | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-			if [ -n "$GEOIP_CODE" ]; then
-				get_geoip $GEOIP_CODE ipv4 | insert_nftset $NFTSET_BLACK_STATIC
-				get_geoip $GEOIP_CODE ipv6 | insert_nftset $NFTSET_BLACK6_STATIC
-				echolog "  - [$?]解析并加入[代理列表] GeoIP 到 NFTSET 完成"
-			fi
-		}
 	}
 
 	#屏蔽列表
 	[ "$USE_BLOCK_LIST_ALL" = "1" ] && {
 		cat $USER_RULES_PATH/block_ip | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLOCK_STATIC
 		cat $USER_RULES_PATH/block_ip | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLOCK6_STATIC
-		[ "$USE_GEOVIEW" = "1" ] && {
-			local GEOIP_CODE=$(cat $USER_RULES_PATH/block_ip | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-			if [ -n "$GEOIP_CODE" ]; then
-				get_geoip $GEOIP_CODE ipv4 | insert_nftset $NFTSET_BLOCK_STATIC
-				get_geoip $GEOIP_CODE ipv6 | insert_nftset $NFTSET_BLOCK6_STATIC
-				echolog "  - [$?]解析并加入[屏蔽列表] GeoIP 到 NFTSET 完成"
-			fi
-		}
 	}
 
 	#分流列表
@@ -1130,10 +1083,6 @@ add_firewall_rule() {
 					[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
 					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
-					[ "$USE_GEOVIEW" = "1" ] && {
-						local geoip_code=$( { uci -q get $CONFIG.$shunt_id.rule_sets; uci -q get $CONFIG.$shunt_id.rule_set_urls; uci -q get $CONFIG.$shunt_id.ip_cidrs; } | tr ' ' '\n' | grep -E "^geoip[/:]" | grep -Ev "^geoip[/:]private$" | sed -E 's/^geoip[/:](.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-						[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
-					}
 				done
 			}
 		else
@@ -1147,16 +1096,7 @@ add_firewall_rule() {
 				[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
 				config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
 				config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
-				[ "$USE_GEOVIEW" = "1" ] && {
-					local geoip_code=$(config_n_get $shunt_id ip_list | tr -s "\r\n" "\n" | sed -e "/^$/d" | grep -E "^geoip:" | grep -v "^geoip:private" | sed -E 's/^geoip:(.*)/\1/' | sed ':a;N;$!ba;s/\n/,/g')
-					[ -n "$geoip_code" ] && GEOIP_CODE="${GEOIP_CODE:+$GEOIP_CODE,}$geoip_code"
-				}
 			done
-		fi
-		if [ -n "$GEOIP_CODE" ]; then
-			get_geoip $GEOIP_CODE ipv4 | insert_nftset $NFTSET_SHUNT_STATIC
-			get_geoip $GEOIP_CODE ipv6 | insert_nftset $NFTSET_SHUNT6_STATIC
-			echolog "  - [$?]解析并加入[分流节点] GeoIP 到 NFTSET 完成"
 		fi
 	}
 
@@ -1196,7 +1136,6 @@ add_firewall_rule() {
 
 	#  过滤所有节点IP
 	filter_vpsip > /dev/null 2>&1 &
-	filter_haproxy > /dev/null 2>&1 &
 	# Prevent some conditions
 	filter_vps_addr $(config_n_get $NODE address) $(config_n_get $NODE download_address) > /dev/null 2>&1 &
 
@@ -1398,13 +1337,8 @@ add_firewall_rule() {
 						fi
 					done
 				fi
-				if [ "$DNS_SHUNT" = "smartdns" ]; then
-					nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto udp oif lo udp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
-					nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto tcp oif lo tcp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
-				else
-					nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto udp udp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
-					nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto tcp tcp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
-				fi
+				nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto udp udp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
+				nft "add rule $NFTABLE_NAME PSW_OUTPUT_DNS meta l4proto tcp tcp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
 				nft "add rule $NFTABLE_NAME nat_output meta l4proto { tcp, udp } th dport 53 jump PSW_OUTPUT_DNS comment \"PSW_DNS\""
 			}
 		fi

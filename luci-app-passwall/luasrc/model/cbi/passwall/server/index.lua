@@ -62,8 +62,6 @@ e.cfgvalue = function(t, n)
 			protocol = "VLESS"
 		elseif protocol == "shadowsocks" then
 			protocol = "SS"
-		elseif protocol == "shadowsocksr" then
-			protocol = "SSR"
 		elseif protocol == "wireguard" then
 			protocol = "WG"
 		elseif protocol == "hysteria" then

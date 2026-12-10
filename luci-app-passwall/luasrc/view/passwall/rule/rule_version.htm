@@ -2,8 +2,9 @@
 local map = self.map
 local api = map.api
 local fs = api.fs
-local has_old_geoip = fs.access("/tmp/bak_v2ray/geoip.dat")
-local has_old_geosite = fs.access("/tmp/bak_v2ray/geosite.dat")
+local has_xray = api.finded_com("xray")
+local has_old_geoip = has_xray and fs.access("/tmp/bak_v2ray/geoip.dat")
+local has_old_geosite = has_xray and fs.access("/tmp/bak_v2ray/geosite.dat")
 -%>
 
 <style>
@@ -39,6 +40,7 @@ local has_old_geosite = fs.access("/tmp/bak_v2ray/geosite.dat")
 				<input class="cbi-input-checkbox" type="checkbox" name="chnlist" value="1" />
 				chnlist
 			</label>
+			<% if has_xray then %>
 			<label>
 				<input class="cbi-input-checkbox" type="checkbox" name="geoip" value="1" />
 				geoip
@@ -47,6 +49,7 @@ local has_old_geosite = fs.access("/tmp/bak_v2ray/geosite.dat")
 				<input class="cbi-input-checkbox" type="checkbox" name="geosite" value="1" />
 				geosite
 			</label>
+			<% end %>
 			<br><br>
 			<input class="btn cbi-button cbi-button-apply" type="button" id="update_rules_btn" onclick="update_rules(this)" value="<%:Manually update%>" />
 			<% if has_old_geoip then %>
@@ -63,8 +66,7 @@ local has_old_geosite = fs.access("/tmp/bak_v2ray/geosite.dat")
 	//<![CDATA[
 	document.addEventListener('DOMContentLoaded', function () {
 		const flags = [
-			"gfwlist_update","chnroute_update","chnroute6_update",
-			"chnlist_update","geoip_update","geosite_update"
+			"gfwlist_update","chnroute_update","chnroute6_update","chnlist_update"<% if has_xray then %>,"geoip_update","geosite_update"<% end %>
 		];
 		const bindFlags = () => {
 			let allBound = true;
@@ -94,29 +96,7 @@ local has_old_geosite = fs.access("/tmp/bak_v2ray/geosite.dat")
 			return allBound;
 		};
 
-		const geo2ruleFlag = () => {
-			const geoEl = document.querySelector('input[type="checkbox"][name*="passwall"][name*="geo2rule"]');
-			if (!geoEl) return;
-			const updateCheckboxes = (disabled) => {
-				flags.filter(flag => !flag.includes('geo')).forEach(flag => {
-					const custom = document.querySelector(`.cbi-input-checkbox[name="${flag.replace('_update','')}"]`);
-					if (custom) {
-						//if (disabled) custom.checked = true;
-						custom.parentElement.style.display = disabled ? 'none' : '';
-					}
-				});
-			};
-			updateCheckboxes(geoEl.checked);
-			geoEl.addEventListener("change", () => {
-				geoEl.blur();
-				updateCheckboxes(geoEl.checked);
-			});
-		};
-
-		const bindAll = () => {
-			bindFlags();
-			geo2ruleFlag();
-		};
+		const bindAll = () => bindFlags();
 
 		const target = document.querySelector('form') || document.body;
 		const observer = new MutationObserver(() => bindAll() ? observer.disconnect() : 0);
@@ -157,24 +137,8 @@ local has_old_geosite = fs.access("/tmp/bak_v2ray/geosite.dat")
 		let ori_val = btn.value;
 		btn.disabled = true;
 		btn.value = '<%:Rollbacking...%>';
-		var div = document.getElementById('_rule_div');
-		var domList = div.getElementsByTagName('input');
-		var checkBoxList = [];
-		var len = domList.length;
-		while(len--) {
-			var dom = domList[len];
-			if(dom.type == 'checkbox' && dom.checked) {
-				if(type == 'geoip' && (dom.name === 'chnroute' || dom.name === 'chnroute6')) {
-					checkBoxList.push(dom.name);
-				}
-				if(type == 'geosite' && (dom.name === 'gfwlist' || dom.name === 'chnlist')) {
-					checkBoxList.push(dom.name);
-				}
-			}
-		}
 		XHR.get('<%=api.url("rollback_rules")%>', {
-			type: type,
-			rules: checkBoxList.join(",")
+			type: type
 			},
 			function(x, data) {
 				if(x && x.status == 200 && data.code == 1) {

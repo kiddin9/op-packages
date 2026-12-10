@@ -58,22 +58,18 @@ local chnlist_url = uci_get("@global_rules[0]", "chnlist_url") or {"https://gith
 local geoip_url = uci_get("@global_rules[0]", "geoip_url") or "https://github.com/Loyalsoldier/geoip/releases/latest/download/geoip.dat"
 local geosite_url = uci_get("@global_rules[0]", "geosite_url") or "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
 local asset_location = uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
-local geo2rule = uci_get("@global_rules[0]", "geo2rule") or "0"
 local gh_proxy_url = uci_get("@global_rules[0]", "gh_proxy_url") or ""
 if gh_proxy_url ~= "" and gh_proxy_url:sub(-1) ~= "/" then
 	gh_proxy_url = gh_proxy_url .. "/"
 end
-local geoip_update_ok, geosite_update_ok = false, false
 asset_location = asset_location:match("/$") and asset_location or (asset_location .. "/")
 local backup_path = "/tmp/bak_v2ray/"
-local rollback = false
 local is_auto_sync = (arg3 == "auto_sync")
 local boot_socks = api.trim(os.getenv("PASSWALL_BOOT_SOCKS") or "")
+local has_xray = api.finded_com("xray") ~= nil
 
 if arg3 == "cron" then
 	arg2 = nil
-elseif arg3 == "rollback" then
-	rollback, geoip_update_ok, geosite_update_ok = true, true, true
 end
 
 local log = function(...)
@@ -530,36 +526,6 @@ local function validate_geo_file(file_path, geo_type)
 	return valid
 end
 
-local function GeoToRule(rule_name, rule_type, out_path)
-	local bin = api.finded_com("geoview")
-	if not (bin and api.compare_versions(api.get_app_version("geoview"), ">=", "0.1.10")) then
-		log("[警告] Geoview 组件缺失或版本过低，规则生成流程已被跳过。")
-		return false
-	end
-	local geo_type = (rule_type == "domain") and "geosite" or "geoip"
-	local geo_tag = (rule_type == "domain" and rule_name == "gfwlist") and "gfw" or "cn"
-	local file_path = asset_location .. geo_type .. ".dat"
-	if sys.call(string.format('"%s" -type %s -input "%s" | grep -q "^%s$"', bin, geo_type, file_path, geo_tag:upper())) ~= 0 then
-		log(string.format("%s 生成失败：%s.dat 中缺少 %s 标签。", rule_name, geo_type, geo_tag))
-		return false
-	end
-	local geo_arg = "-type " .. geo_type .. " -list " .. geo_tag
-	if rule_type == "ip4" then
-		geo_arg = geo_arg .. " -ipv6=false"
-	elseif rule_type == "ip6" then
-		geo_arg = geo_arg .. " -ipv4=false"
-	end
-	local cmd = string.format(bin .. " -input '%s' %s -lowmem=true -output '%s'", file_path, geo_arg, out_path)
-	local code, out = api.exec_call(cmd)
-	local local_file_size = tonumber(fs.stat(out_path, "size") or 0)
-	if code ~= 0 or local_file_size == 0 then
-		api.remove(out_path)
-		log(rule_name .. " 生成失败，原因：" .. out)
-		return false
-	end
-	return true
-end
-
 --fetch rule
 local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries)
 	local sret = 0
@@ -567,36 +533,26 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 	local rule_dataset = {}
 	local file_tmp = "/tmp/" .. rule_name .. "_tmp"
 	local rule_final_path = rule_path .. "/" .. rule_name
-	if geo2rule == "1" then
-		url = {"geo2rule"}
-		log(rule_name.. " 开始生成...")
-	else
-		log(rule_name.. " 开始更新...")
-	end
+	log(rule_name.. " 开始更新...")
 
 	for k, v in ipairs(url) do
 		local current_file = "/tmp/" .. rule_name .. "_dl" .. k
 		local success = false
 
-		if v ~= "geo2rule" then
-			for i = 1, max_attempts do
-				local return_code, http_code, header = curl(v, current_file)
-				if return_code == 0 and not non_file_check(current_file, header) then
-					success = true
-					break
-				end
-				api.remove(current_file)
-				log(string.format("%s 第%d条规则下载失败 (HTTP:%s)，正在进行第%d次尝试...", rule_name, k, tostring(http_code), i))
+		for i = 1, max_attempts do
+			local return_code, http_code, header = curl(v, current_file)
+			if return_code == 0 and not non_file_check(current_file, header) then
+				success = true
+				break
 			end
-		else
-			if not GeoToRule(rule_name, rule_type, current_file) then return 1 end
-			success = true
+			api.remove(current_file)
+			log(string.format("%s 第%d条规则下载失败 (HTTP:%s)，正在进行第%d次尝试...", rule_name, k, tostring(http_code), i))
 		end
 
 		if success then
 			local f = io.open(current_file, "r")
 			if f then
-				if rule_name == "gfwlist" and geo2rule == "0" then
+				if rule_name == "gfwlist" then
 					local decode = api.base64Decode(f:read("*all"))
 					for line in string.gmatch(decode, "[^\r\n]+") do
 						line = line:gsub("full:", "")
@@ -736,11 +692,6 @@ local function fetch_geofile(geo_name, geo_type, url)
 				sys.call(string.format("mkdir -p %s && mv -f %s %s", asset_location, tmp_path, asset_path))
 				reboot = 1
 				log(geo_type .. " 更新成功。")
-				if geo_type == "geoip" then
-					geoip_update_ok = true
-				else
-					geosite_update_ok = true
-				end
 			else
 				log(geo_type .. " 更新失败，请稍后重试或更换更新URL。")
 				return 1
@@ -758,11 +709,6 @@ local function fetch_geofile(geo_name, geo_type, url)
 			sys.call(string.format("mkdir -p %s && mv -f %s %s", asset_location, tmp_path, asset_path))
 			reboot = 1
 			log(geo_type .. " 更新成功。")
-			if geo_type == "geoip" then
-				geoip_update_ok = true
-			else
-				geosite_update_ok = true
-			end
 		end
 	else
 		log(geo_type .. " 更新失败，请稍后重试或更换更新URL。")
@@ -816,16 +762,15 @@ if arg2 then
 			geosite_update = "1"
 		end
 	end)
-	if rollback then arg2 = nil end
 else
 	gfwlist_update = uci_get("@global_rules[0]", "gfwlist_update") or "1"
 	chnroute_update = uci_get("@global_rules[0]", "chnroute_update") or "1"
 	chnroute6_update = uci_get("@global_rules[0]", "chnroute6_update") or "1"
 	chnlist_update = uci_get("@global_rules[0]", "chnlist_update") or "1"
-	geoip_update = uci_get("@global_rules[0]", "geoip_update") or "1"
-	geosite_update = uci_get("@global_rules[0]", "geosite_update") or "1"
+	geoip_update = has_xray and (uci_get("@global_rules[0]", "geoip_update") or "0") or "0"
+	geosite_update = has_xray and (uci_get("@global_rules[0]", "geosite_update") or "0") or "0"
 end
-if geo2rule ~= "1" and gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geoip_update == "0" and geosite_update == "0" then
+if gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geoip_update == "0" and geosite_update == "0" then
 	update_lock:close()
 	return
 end
@@ -844,100 +789,43 @@ local function remove_tmp_geofile(name)
 	api.remove("/tmp/" .. name .. ".dat.sha256sum")
 end
 
-if geo2rule == "1" and not is_auto_sync then
-	if not rollback then
-		if geoip_update ~= "1" and (fs.stat(asset_location .. "geoip.dat", "size") or 0) == 0 then
-			log("检测到本地缺少 geoip.dat，自动启用拉取...")
-			geoip_update = "1"
-		end
-		if geosite_update ~= "1" and (fs.stat(asset_location .. "geosite.dat", "size") or 0) == 0 then
-			log("检测到本地缺少 geosite.dat，自动启用拉取...")
-			geosite_update = "1"
-		end
-	end
-
-	if geoip_update == "1" and not rollback then
-		log("geoip 开始更新...")
-		safe_call(fetch_geoip, "更新geoip发生错误...")
-		remove_tmp_geofile("geoip")
-	end
-
-	if geosite_update == "1" and not rollback then
-		log("geosite 开始更新...")
-		safe_call(fetch_geosite, "更新geosite发生错误...")
-		remove_tmp_geofile("geosite")
-	end
-
-	-- 如果是手动更新(arg2存在)始终生成规则
-	if arg2 then
-		geoip_update_ok, geosite_update_ok = true, true
-	end
-	if not rollback then
-		chnroute_update, chnroute6_update, gfwlist_update, chnlist_update = "1", "1", "1", "1"
-	end
-
-	if geoip_update_ok then
-		if fs.access(asset_location .. "geoip.dat") then
-			if chnroute_update == "1" then
-				safe_call(fetch_chnroute, "生成chnroute发生错误...")
-			end
-			if chnroute6_update == "1" then
-				safe_call(fetch_chnroute6, "生成chnroute6发生错误...")
-			end
-		else
-			log("geoip.dat 文件不存在,跳过规则生成。")
-		end
-	end
-
-	if geosite_update_ok then
-		if fs.access(asset_location .. "geosite.dat") then
-			if gfwlist_update == "1" then
-				safe_call(fetch_gfwlist, "生成gfwlist发生错误...")
-			end
-			if chnlist_update == "1" then
-				safe_call(fetch_chnlist, "生成chnlist发生错误...")
-			end
-		else
-			log("geosite.dat 文件不存在,跳过规则生成。")
-		end
-	end
-else
-	if gfwlist_update == "1" then
-		safe_call(fetch_gfwlist, "更新gfwlist发生错误...")
-	end
-
-	if chnroute_update == "1" then
-		safe_call(fetch_chnroute, "更新chnroute发生错误...")
-	end
-
-	if chnroute6_update == "1" then
-		safe_call(fetch_chnroute6, "更新chnroute6发生错误...")
-	end
-
-	if chnlist_update == "1" then
-		safe_call(fetch_chnlist, "更新chnlist发生错误...")
-	end
-
-	if geoip_update == "1" then
-		log("geoip 开始更新...")
-		safe_call(fetch_geoip, "更新geoip发生错误...")
-		remove_tmp_geofile("geoip")
-	end
-
-	if geosite_update == "1" then
-		log("geosite 开始更新...")
-		safe_call(fetch_geosite, "更新geosite发生错误...")
-		remove_tmp_geofile("geosite")
-	end
+if gfwlist_update == "1" then
+	safe_call(fetch_gfwlist, "更新gfwlist发生错误...")
 end
 
-if not rollback and not is_auto_sync then
+if chnroute_update == "1" then
+	safe_call(fetch_chnroute, "更新chnroute发生错误...")
+end
+
+if chnroute6_update == "1" then
+	safe_call(fetch_chnroute6, "更新chnroute6发生错误...")
+end
+
+if chnlist_update == "1" then
+	safe_call(fetch_chnlist, "更新chnlist发生错误...")
+end
+
+if geoip_update == "1" then
+	log("geoip 开始更新...")
+	safe_call(fetch_geoip, "更新geoip发生错误...")
+	remove_tmp_geofile("geoip")
+end
+
+if geosite_update == "1" then
+	log("geosite 开始更新...")
+	safe_call(fetch_geosite, "更新geosite发生错误...")
+	remove_tmp_geofile("geosite")
+end
+
+if not is_auto_sync then
 	uci_set("@global_rules[0]", "gfwlist_update", gfwlist_update)
 	uci_set("@global_rules[0]", "chnroute_update", chnroute_update)
 	uci_set("@global_rules[0]", "chnroute6_update", chnroute6_update)
 	uci_set("@global_rules[0]", "chnlist_update", chnlist_update)
-	uci_set("@global_rules[0]", "geoip_update", geoip_update)
-	uci_set("@global_rules[0]", "geosite_update", geosite_update)
+	if has_xray then
+		uci_set("@global_rules[0]", "geoip_update", geoip_update)
+		uci_set("@global_rules[0]", "geosite_update", geosite_update)
+	end
 	uci_save(true)
 end
 

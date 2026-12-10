@@ -114,15 +114,18 @@ return {
 		},
 
 		download_status: {
-			call: download_status
+			args: { task_id: "string" },
+			call: function(req) {
+				return download_status(req && req.args ? req.args.task_id : null);
+			}
 		},
 
 		switch_dashboard_api: {
-			args: { type: "string", defer_apply: true, core: "string" },
+			args: { type: "string", defer_apply: true, core: "string", ui_dir: "string" },
 			call: function(req) {
 				let t = req.args ? req.args.type : "none";
 				let defer_apply = !!(req.args && req.args.defer_apply);
-				return switch_dashboard_api(t, defer_apply, req.args ? req.args.core : null);
+				return switch_dashboard_api(t, defer_apply, req.args ? req.args.core : null, req.args ? req.args.ui_dir : null);
 			}
 		}
 	}

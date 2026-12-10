@@ -1,4 +1,4 @@
-if not api.is_finded("ipt2socks") then
+if not api.finded_com("sing-box") and not api.finded_com("xray") then
 	return
 end
 

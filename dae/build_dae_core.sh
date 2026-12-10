@@ -67,7 +67,7 @@ validate_binary() {
   local desc
   desc="$(file -b "$1")" || return 1
   case "$desc" in *interpreter*|*dynamically\ linked*) return 1 ;; esac
-  case "$desc" in ELF*statically\ linked*) ;; *) return 1 ;; esac
+  case "$desc" in ELF*statically\ linked*|ELF*static-pie\ linked*) ;; *) return 1 ;; esac
   case "$desc" in *"$ELF_EXPECT"*) ;; *) return 1 ;; esac
 }
 
@@ -87,20 +87,20 @@ fi
 
 if [ -z "$SRC_DIR" ]; then
   SRC_DIR="$SCRIPT_DIR/dae-src"
-  CACHED_REV=$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null || true)
-  if [ -d "$SRC_DIR/control/kern" ] && [ "$CACHED_REV" = "$DAE_SRC_VERSION" ] &&
-      [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null || true)" = "$DAE_SRC_URL" ]; then
-    echo "==> Reusing $SRC_DIR at ${DAE_SRC_VERSION}"
-  else
-    if [ -n "$CACHED_REV" ]; then
-      echo "==> dae-src is at ${CACHED_REV}, expected ${DAE_SRC_VERSION}; refetching..."
-    fi
-    rm -rf "$SRC_DIR"
-    echo "==> Fetching dae source (${DAE_SRC_URL} @ ${DAE_SRC_VERSION})..."
-    git init -q "$SRC_DIR"
-    git -C "$SRC_DIR" remote add origin "$DAE_SRC_URL"
-    git -C "$SRC_DIR" fetch --depth 1 origin "$DAE_SRC_VERSION"
-    git -C "$SRC_DIR" checkout -q --detach FETCH_HEAD
+  if [ -e "$SRC_DIR" ] && { [ "$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null)" != "$DAE_SRC_VERSION" ] ||
+      [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null)" != "$DAE_SRC_URL" ]; }; then
+    SRC_DIR="$SCRIPT_DIR/target/sources/$DAE_SRC_VERSION"
+  fi
+  if [ ! -d "$SRC_DIR" ]; then
+    mkdir -p "$(dirname "$SRC_DIR")"
+    checkout=$(mktemp -d "${SRC_DIR}.XXXXXX")
+    trap 'rm -rf "$checkout"' EXIT
+    git init -q "$checkout"
+    git -C "$checkout" remote add origin "$DAE_SRC_URL"
+    git -C "$checkout" fetch --depth 1 origin "$DAE_SRC_VERSION"
+    git -C "$checkout" checkout -q --detach FETCH_HEAD
+    mv -T "$checkout" "$SRC_DIR"
+    trap - EXIT
   fi
   git -C "$SRC_DIR" submodule sync --recursive >/dev/null
   git -C "$SRC_DIR" submodule update --init --recursive --depth 1
@@ -185,8 +185,6 @@ GOEXPERIMENT="$DAE_GOEXPERIMENT" \
 go build -tags trace -trimpath -buildvcs=false -pgo=auto \
   -ldflags "-s -w -buildid= -X github.com/daeuniverse/dae/cmd.Version=${DAE_SHORT_VERSION:-unstable} -X github.com/daeuniverse/dae/common/consts.MaxMatchSetLen_=1024" \
   -o "$TMP_BIN" .
-
-[ -f "$TMP_BIN" ] || { echo "ERROR: expected output not found at $TMP_BIN" >&2; exit 1; }
 
 validate_binary "$TMP_BIN" || { echo "ERROR: invalid static ELF or target architecture" >&2; exit 1; }
 FILE_DESC=$(file -b "$TMP_BIN")

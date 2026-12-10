@@ -27,7 +27,6 @@ return view.extend({
 		var profile = dash.getProfile(dashType);
 		var currentInfo = null;
 		var infoError = false;
-		var iframeLoaded = false;
 		var loadedUrl = '';
 		var loadingUrl = '';
 		var loadId = 0;
@@ -37,6 +36,7 @@ return view.extend({
 		function createDashboardSelect() {
 			var sel = E('select', {
 				'class': 'cbi-input-select',
+				'aria-label': _('Dashboard Type'),
 				'change': function(ev) {
 					var newType = ev.target.value;
 					sel.disabled = true;
@@ -45,10 +45,18 @@ return view.extend({
 							daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
 						}
 
-						daeu.refreshTabVisibility().then(function() {
+						return daeu.refreshTabVisibility().then(function() {
 							window.location.reload();
 						});
 					}).catch(function(err) {
+						if (err.saved) {
+							ui.showModal(_('Failed to restart service'), [
+								E('p', {}, err.message),
+								E('button', { 'class': 'btn', 'click': function() { window.location.reload(); } }, _('Close'))
+							]);
+							return;
+						}
+						sel.value = dashType;
 						sel.disabled = false;
 						daeu.showNotification(null, E('p', _('Failed to switch dashboard:') + ' ' + (err.message || err)), 'error');
 					});
@@ -64,6 +72,7 @@ return view.extend({
 			});
 			return sel;
 		}
+
 
 		function reloadIframe(forceFresh) {
 			loadDashboard(forceFresh);
@@ -200,33 +209,25 @@ return view.extend({
 				)
 			]),
 			E('div', { 'style': 'margin-top: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;' }, [
-				createDashboardSelect(),
 				E('a', { 'href': L.url('admin/services/daeuniverse/api'), 'class': 'cbi-button' }, _('Configure in API Settings')),
 				btnQuickEnable,
 				quickEnableMsg
 			])
 		]);
 
-		var selectDashboardNone = createDashboardSelect();
 		var stateNone = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
 			E('h3', {}, _('Dashboard Disabled')),
 			E('div', { 'class': 'cbi-section-descr' },
 				_('Dashboard type is currently set to "None". Web dashboard and API listener are disabled.')
-			),
-			E('table', { 'class': 'table', 'style': 'margin: 14px 0;' }, [
-				E('tr', {}, [
-					E('th', { 'style': 'width: 25%; vertical-align: middle;' }, _('Dashboard Type')),
-					E('td', {}, selectDashboardNone)
-				])
-			])
+			)
 		]);
 
 		var metaUiDir = E('td', {}, profile.defaultDir);
 		var metaController = E('td', {}, dash.defaults.host + ':' + dash.defaults.port);
 		var metaSecret = E('td', {}, _('(Not set)'));
 
-		function finishDashboardInstall() {
-			daeu.switchDashboardAndWait(dashType).then(function(res) {
+		function finishDashboardInstall(targetDir) {
+			daeu.switchDashboardAndWait(dashType, false, activeCore, targetDir).then(function(res) {
 				if (res && res.pending)
 					daeu.showNotification(null, E('p', _('Saved, but the panel files are not installed yet — download the panel first.')), 'warning');
 				loadInfo(true);
@@ -291,7 +292,7 @@ return view.extend({
 				button.innerText = _('Processing...');
 				if (cancel) cancel.disabled = true;
 				status.style.display = 'none';
-				daeu.triggerDashboardDownload(url, dashType, logBox, progress, function(success) {
+				daeu.triggerDashboardDownload(url, dashType, logBox, progress, function(success, targetDir) {
 					resetButton();
 					if (modal) {
 						status.className = 'alert-message ' + (success ? 'success' : 'warning');
@@ -305,7 +306,7 @@ return view.extend({
 							cancel.disabled = true;
 						}
 					}
-					if (success) finishDashboardInstall();
+					if (success) finishDashboardInstall(targetDir);
 				});
 			}
 			button.onclick = start;
@@ -322,14 +323,12 @@ return view.extend({
 
 		var download = createDownloadControls(false);
 
-		var selectDashboardMissing = createDashboardSelect();
 		var stateMissingUi = E('div', { 'class': 'cbi-section', 'style': 'display: none;' }, [
 			E('h3', {}, _('%s UI Files Not Found').format(profile.name)),
 			E('div', { 'class': 'cbi-section-descr' },
 				_('Native API is configured, but dashboard files are missing in the UI directory. You can download and deploy it directly.')
 			),
 			E('table', { 'class': 'table', 'style': 'margin: 14px 0;' }, [
-				E('tr', {}, [ E('th', { 'style': 'width: 25%;' }, _('Target Dashboard')), E('td', {}, selectDashboardMissing) ]),
 				E('tr', {}, [ E('th', {}, _('Target Directory (ui)')), metaUiDir ]),
 				E('tr', {}, [ E('th', {}, _('Listen Address & Port')), metaController ]),
 				E('tr', {}, [ E('th', {}, _('API Secret')), metaSecret ])
@@ -439,7 +438,7 @@ return view.extend({
 
 		applyScale();
 
-		window.addEventListener('resize', function() {
+		function onResize() {
 			if (!localStorage.getItem(scaleStorageKey)) {
 				var mob = (window.innerWidth <= 768);
 				var newScale = mob ? '0.85' : '1';
@@ -449,7 +448,8 @@ return view.extend({
 					applyScale();
 				}
 			}
-		});
+		}
+		window.addEventListener('resize', onResize);
 
 		var btnExitFullscreen = E('button', {
 			'id': 'dash_exit_fullscreen_btn',
@@ -499,7 +499,9 @@ return view.extend({
 				}, 5000);
 				var opts = { mode: 'no-cors', cache: 'no-store' };
 				if (ctrl) opts.signal = ctrl.signal;
-				fetch(url, opts).then(function() {
+				fetch(url, opts).then(function(response) {
+					// An opaque cross-origin response only proves network reachability.
+					if (response.type !== 'opaque' && response.ok === false) throw new Error(String(response.status));
 					clearTimeout(timer);
 					resolve();
 				}).catch(function(err) {
@@ -518,8 +520,7 @@ return view.extend({
 			var wasError = (loadState === 'error');
 			var url = dash.buildUrl(dashType, currentInfo, forceFresh);
 			loadState = 'loading';
-			iframeLoaded = false;
-			iframe.src = 'about:blank';
+
 			if (!wasError)
 				showLoadOverlay('loading');
 
@@ -527,22 +528,23 @@ return view.extend({
 				if (!serviceRunning || id !== loadId) return;
 				setTimeout(function() {
 					if (!serviceRunning || id !== loadId) return;
-					iframeLoaded = true;
-					loadedUrl = stableUrl;
 					iframe.src = url;
+					loadedUrl = stableUrl;
+					loadState = 'navigating';
 				}, 60);
 			}).catch(function() {
 				if (!serviceRunning || id !== loadId) return;
 				loadState = 'error';
-				iframeLoaded = false;
+				loadedUrl = '';
 				iframe.src = 'about:blank';
 				showLoadOverlay('error');
 			});
 		}
 
+
 		iframe.addEventListener('load', function() {
-			if (!serviceRunning || !iframeLoaded) return;
-			loadState = 'ok';
+			if (loadState !== 'navigating') return;
+			loadState = 'navigated';
 			showLoadOverlay('none');
 		});
 
@@ -620,21 +622,17 @@ return view.extend({
 			applyScale();
 		}
 
-		document.addEventListener('fullscreenchange', function() {
-			if (!document.fullscreenElement && iframeWrap.classList.contains('fullscreen')) {
+		function onFullscreenChange() {
+			if (!document.fullscreenElement && !document.webkitFullscreenElement && iframeWrap.classList.contains('fullscreen'))
 				toggleFullscreen(false);
-			}
-		});
-		document.addEventListener('webkitfullscreenchange', function() {
-			if (!document.webkitFullscreenElement && iframeWrap.classList.contains('fullscreen')) {
+		}
+		function onKeydown(e) {
+			if (e.key === 'Escape' && iframeWrap.classList.contains('fullscreen'))
 				toggleFullscreen(false);
-			}
-		});
-		document.addEventListener('keydown', function(e) {
-			if (e.key === 'Escape' && iframeWrap.classList.contains('fullscreen')) {
-				toggleFullscreen(false);
-			}
-		});
+		}
+		document.addEventListener('fullscreenchange', onFullscreenChange);
+		document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+		document.addEventListener('keydown', onKeydown);
 
 		var btnToggleFullscreen = E('button', {
 			'type': 'button',
@@ -645,7 +643,6 @@ return view.extend({
 			}
 		}, _('Fullscreen'));
 
-		var selectDashboard = createDashboardSelect();
 
 		var dashToolbar = E('div', { 'class': 'dash-toolbar' }, [
 			E('div', { 'class': 'dash-toolbar-info' }, [
@@ -654,7 +651,6 @@ return view.extend({
 				tokenPill
 			]),
 			E('div', { 'class': 'dash-toolbar-actions' }, [
-				selectDashboard,
 				btnToggleFullscreen,
 				btnRefreshIframe,
 				btnScale,
@@ -688,7 +684,7 @@ return view.extend({
 				serviceStopAlert.style.display = 'none';
 				dashToolbar.style.display = '';
 				iframeWrap.style.display = '';
-				if (!skipLoad && !iframeLoaded && loadState !== 'loading')
+				if (!skipLoad && !loadedUrl && loadState !== 'loading')
 					loadDashboard(false);
 			} else {
 				statusServicePill.className = 'label warning';
@@ -699,9 +695,9 @@ return view.extend({
 				iframeWrap.style.display = 'none';
 				loadState = 'idle';
 				loadId++;
-				if (iframeLoaded) {
+				if (loadedUrl) {
 					iframe.src = 'about:blank';
-					iframeLoaded = false;
+					loadedUrl = '';
 				}
 				showLoadOverlay('none');
 			}
@@ -759,7 +755,7 @@ return view.extend({
 					httpsAlert.style.display = 'none';
 				}
 
-				if (data.running && (forceReload || !iframeLoaded || loadedUrl !== fullUrl))
+				if (data.running && (forceReload || loadedUrl !== fullUrl))
 					loadDashboard(!!forceReload);
 
 				updateTargetLabel.innerText = data.external_ui || profile.defaultDir;
@@ -780,10 +776,16 @@ return view.extend({
 			return loadInfo();
 		};
 
-		daeu.addElementPoll(dashStatusPollFn, iframe, 5);
+		daeu.addElementPoll(dashStatusPollFn, iframe, 5, function() {
+			window.removeEventListener('resize', onResize);
+			document.removeEventListener('fullscreenchange', onFullscreenChange);
+			document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+			document.removeEventListener('keydown', onKeydown);
+		});
 
 		return E('div', { 'class': 'dash-wrap' }, [
 			style,
+			createDashboardSelect(),
 			rpcError,
 			stateLoading,
 			stateNone,

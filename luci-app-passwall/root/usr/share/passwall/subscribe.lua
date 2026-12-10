@@ -55,7 +55,6 @@ local restart_required = false
 local quick_start = arg[4] == "quickstart"
 -- [[ 逻辑锁 End ]] --
 
-local has_ss_rust = api.is_finded("sslocal")
 local has_ssr = api.is_finded("ssr-local") and api.is_finded("ssr-redir")
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
@@ -82,7 +81,7 @@ local DEFAULT_FILTER_KEYWORD = {
 	keep_list = split_filter_keywords(uci_get("@global_subscribe[0]", "filter_keep_list"))
 }
 -- 取节点使用core类型（节点订阅页面未设置时，自动取默认）
-local DEFAULT_SS_TYPE = api.get_core("ss_type", {{has_ss_rust,"shadowsocks-rust"},{has_singbox,"sing-box"},{has_xray,"xray"}})
+local DEFAULT_SS_TYPE = api.get_core("ss_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
 local DEFAULT_TROJAN_TYPE =  api.get_core("trojan_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
 local DEFAULT_VMESS_TYPE = api.get_core("vmess_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
 local DEFAULT_VLESS_TYPE = api.get_core("vless_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
@@ -91,7 +90,6 @@ local DEFAULT_OTHER_TYPE = api.get_core("other_type", {{has_singbox,"sing-box"},
 local core_has = {
 	["xray"] = has_xray,
 	["sing-box"] = has_singbox,
-	["shadowsocks-rust"] = has_ss_rust,
 	["hysteria2"] = has_hysteria2
 }
 -- 每个订阅只准备一次过滤配置，5 / 未设置时继承全局。
@@ -274,44 +272,6 @@ do
 					end
 				}
 			end
-		end)
-	end
-
-	if true then
-		local i = 0
-		local option = "lbss"
-		local usedNodes = {}
-		local function is_ip_port(str)
-			if type(str) ~= "string" then return false end
-			local ip, port = str:match("^([%d%.]+):(%d+)$")
-			return ip and datatypes.ipaddr(ip) and tonumber(port) and tonumber(port) <= 65535
-		end
-		uci_foreach("haproxy_config", function(t)
-			i = i + 1
-			local node_id = t[option]
-			-- 同一监听端口共用已选节点记录，避免多个后端替换成同一节点。
-			local port = t.haproxy_port or ""
-			usedNodes[port] = usedNodes[port] or {}
-			CONFIG[#CONFIG + 1] = {
-				log = true,
-				id = t[".name"],
-				usedNodes = usedNodes[port],
-				remarks = "HAProxy负载均衡节点列表[" .. i .. "]",
-				currentNode = node_id and uci_get(node_id) or nil,
-				set = function(o, server)
-					-- 如果当前 lbss 值不是 ip:port 格式，才进行修改
-					if not is_ip_port(t[option]) then
-						uci_set(t[".name"], option, server)
-						o.newNodeId = server
-					end
-				end,
-				delete = function(o)
-					-- 如果当前 lbss 值不是 ip:port 格式，才进行删除
-					if not is_ip_port(t[option]) then
-						uci_del(t[".name"])
-					end
-				end
-			}
 		end)
 	end
 
@@ -682,15 +642,20 @@ end
 
 -- 设置 ss 协议实现类型
 local function set_ss_implementation(ss_type, result)
-	if ss_type == "shadowsocks-rust" and has_ss_rust then
-		result.type = 'SS-Rust'
-	elseif ss_type == "xray" and has_xray then
+	if ss_type == "xray" and has_xray then
 		result.type = 'Xray'
 		result.protocol = 'shadowsocks'
 		result.transport = 'raw'
-	elseif ss_type == "sing-box" and has_singbox then
+	elseif (ss_type == "sing-box" or ss_type == "shadowsocks-rust") and has_singbox then
 		result.type = 'sing-box'
 		result.protocol = 'shadowsocks'
+	elseif has_singbox then
+		result.type = 'sing-box'
+		result.protocol = 'shadowsocks'
+	elseif has_xray then
+		result.type = 'Xray'
+		result.protocol = 'shadowsocks'
+		result.transport = 'raw'
 	else
 		log("跳过 SS 节点，因未适配到 SS 核心程序，或未正确设置节点使用类型。")
 		return nil
@@ -1044,22 +1009,19 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				(_method == "xchacha20-poly1305" and "xchacha20-ietf-poly1305") or _method
 
 			result.method = method
-			result.ss_method = method
 			result.password = password
 			result.uot = params.uot
 			result.tcp_fast_open = params.tfo
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
 
-			local need_upgrade = (result.type ~= "Xray" and result.type ~= "sing-box")
-				and (params.type and params.type ~= "tcp")
-				and (params.headerType and params.headerType ~= "none")
-			if has_xray and (need_upgrade or params.type == "xhttp") then
+			if has_xray and params.type == "xhttp" then
 				result.type = "Xray"
 				result.protocol = "shadowsocks"
-			elseif has_singbox and need_upgrade then
+			elseif has_singbox and result.type == "Xray" and (params["shadow-tls"] or (result.plugin and result.plugin ~= "obfs-local")) then
 				result.type = "sing-box"
 				result.protocol = "shadowsocks"
+				result.transport = nil
 			end
 
 			if result.plugin then
@@ -1122,7 +1084,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				else
 					result.transport = params.type
 				end
-				if result.type ~= "SS-Rust" then
+				if result.type == "sing-box" or result.type == "Xray" then
 					if params.type == 'ws' then
 						result.ws_host = params.host
 						result.ws_path = params.path
@@ -1210,32 +1172,19 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 
 			if params["shadow-tls"] then
-				if result.type ~= "sing-box" and result.type ~= "SS-Rust" then
-					result.error_msg =  sub_ss_type .. " 不支持 shadow-tls 插件。"
+				if result.type ~= "sing-box" then
+					result.error_msg = sub_ss_type .. " 不支持 shadow-tls 插件。"
 				else
 					-- 解析SS Shadow-TLS 专用参数
 					local function parseShadowTLSParams(b64str, out)
 						local ok, data = pcall(jsonParse, base64Decode(b64str))
-						if not ok or type(data) ~= "table" then return "" end
+						if not ok or type(data) ~= "table" then return end
 						if type(out) == "table" then
 							for k, v in pairs(data) do out[k] = v end
 						end
-						local t = {}
-						if data.version then t[#t+1] = "v" .. data.version .. "=1" end
-						if data.password then t[#t+1] = "passwd=" .. data.password end
-						for k, v in pairs(data) do
-							if k ~= "version" and k ~= "password" then
-								t[#t+1] = k .. "=" .. tostring(v)
-							end
-						end
-						return table.concat(t, ";")
 					end
 
-					if result.type == "SS-Rust" then
-						result.plugin_enabled = "1"
-						result.plugin = "shadow-tls"
-						result.plugin_opts = parseShadowTLSParams(params["shadow-tls"])
-					elseif result.type == "sing-box" then
+					if result.type == "sing-box" then
 						local shadowtlsOpt = {}
 						parseShadowTLSParams(params["shadow-tls"], shadowtlsOpt)
 						if next(shadowtlsOpt) then
@@ -1388,7 +1337,6 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.port = content.port
 		result.password = content.password
 		result.method = content.encryption
-		result.ss_method = content.encryption
 		result.plugin = content.plugin
 		result.plugin_opts = content.plugin_options
 		result.group = content.airport
@@ -2265,7 +2213,7 @@ local function select_node(nodes, config, parentConfig)
 				config.set(config, server)
 			end
 		elseif usedNodes and config.delete then
-			-- HAProxy 没有剩余匹配节点时，删除失效引用。
+			-- 没有剩余匹配节点时，删除失效引用。
 			config.delete(config)
 		end
 	else
@@ -2416,41 +2364,6 @@ local function update_node(manual)
 			else
 				select_node(nodes, config)
 			end
-		end
-	end
-
-	local cur_global_node = uci_get("@global[0]", "node")
-	if not quick_start and (not cur_global_node or cur_global_node == "") and #nodes_table > 0 then
-		local spl = uci_get("simpleshunt")
-		if spl and spl.protocol == "_shunt" and (has_singbox or has_xray) then
-			local spl_type = spl.type
-			if spl_type == "sing-box" and not has_singbox and has_xray then
-				spl_type = "Xray"
-				uci_set("simpleshunt", "type", "Xray")
-			elseif spl_type == "Xray" and not has_xray and has_singbox then
-				spl_type = "sing-box"
-				uci_set("simpleshunt", "type", "sing-box")
-			end
-			uci_set("@global[0]", "node", "simpleshunt")
-			local dns_shunt = uci_get("@global[0]", "dns_shunt")
-			local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
-			local new_dns_mode = (spl_type == "Xray") and "xray" or "sing-box"
-			if uci_get("@global[0]", dns_key) ~= new_dns_mode then
-				uci_set("@global[0]", dns_key, new_dns_mode)
-				local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
-				if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
-					uci_set("@global[0]", "v2ray_dns_mode", "doh")
-				elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
-					uci_set("@global[0]", "v2ray_dns_mode", "tcp")
-				end
-				if not uci_get("@global[0]", "remote_dns_doh") then
-					uci_set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
-				end
-			end
-			log("全局节点未设置，已自动选定【简洁分流】。")
-		else
-			uci_set("@global[0]", "node", nodes_table[1][".name"])
-			log("全局节点未设置，已自动选定节点：" .. (nodes_table[1].remarks or nodes_table[1][".name"]))
 		end
 	end
 
@@ -2690,21 +2603,11 @@ local execute = function()
 					uci_set("@global[0]", "node", first_node[".name"])
 					uci_set("@global[0]", "flush_set", "1")
 				end
-				local dns_shunt = uci_get("@global[0]", "dns_shunt")
-				if dns_shunt == "smartdns" then
-					local cur_mode = uci_get("@global[0]", "smartdns_dns_mode")
-					if cur_mode == "sing-box" and not has_singbox then
-						uci_set("@global[0]", "smartdns_dns_mode", has_xray and "xray" or "socks")
-					elseif cur_mode == "xray" and not has_xray then
-						uci_set("@global[0]", "smartdns_dns_mode", has_singbox and "sing-box" or "socks")
-					end
-				else
-					local cur_mode = uci_get("@global[0]", "dns_mode")
-					if cur_mode == "sing-box" and not has_singbox then
-						uci_set("@global[0]", "dns_mode", has_xray and "xray" or "tcp")
-					elseif cur_mode == "xray" and not has_xray then
-						uci_set("@global[0]", "dns_mode", has_singbox and "sing-box" or "tcp")
-					end
+				local cur_mode = uci_get("@global[0]", "dns_mode")
+				if cur_mode == "sing-box" and not has_singbox then
+					uci_set("@global[0]", "dns_mode", has_xray and "xray" or "tcp")
+				elseif cur_mode == "xray" and not has_xray then
+					uci_set("@global[0]", "dns_mode", has_singbox and "sing-box" or "tcp")
 				end
 				log("一键导入：已自动开启主开关，代理节点已选中：" .. (first_node.remarks or first_node[".name"]))
 				quick_start_ready = true

@@ -65,7 +65,11 @@ cleanup_netns() {
 
 hijack_resolv_conf() {
     local dns_list WANS status mounted=0 next backup dns
-    grep -q ' /tmp/resolv\.conf ' /proc/mounts && mounted=1
+    if grep -q ' /tmp/resolv\.conf ' /proc/mounts; then
+        [ /tmp/resolv.conf -ef "$RESOLV_FILE" ] || return 1
+        chmod 644 "$RESOLV_FILE" || return 1
+        mounted=1
+    fi
 
     . /lib/functions/network.sh
     unset -v __NETWORK_CACHE
@@ -75,9 +79,9 @@ hijack_resolv_conf() {
         if status=$(ubus call "network.interface.$1" status 2>/dev/null); then
             dns_list=$(printf '%s\n' "$status" | jsonfilter -e '@["dns-server"][*]' 2>/dev/null) || dns_list=
         fi
-        if [ -z "$dns_list" ] && [ -f /tmp/resolv.conf.d/resolv.conf.auto ]; then
-            dns_list=$(awk '/^nameserver[ \t]/{print $2}' /tmp/resolv.conf.d/resolv.conf.auto) || dns_list=
-        fi
+    fi
+    if [ -z "$dns_list" ] && [ -f /tmp/resolv.conf.d/resolv.conf.auto ]; then
+        dns_list=$(awk '/^nameserver[ \t]/{print $2}' /tmp/resolv.conf.d/resolv.conf.auto) || dns_list=
     fi
 
     # A failed/empty WAN read must not replace the last working snapshot.
@@ -89,7 +93,6 @@ hijack_resolv_conf() {
         dns_list="119.29.29.29 223.5.5.5"
     fi
 
-    umask 077
     next=$(mktemp "${RESOLV_FILE}.XXXXXX") || return 1
     [ -f /tmp/resolv.conf ] || touch /tmp/resolv.conf || { rm -f "$next"; return 1; }
     # awk returns success for an empty search/domain set, but fails on read errors.
@@ -120,6 +123,7 @@ hijack_resolv_conf() {
         fi
         rm -f "$next" "$backup"
     else
+        chmod 644 "$next" || { rm -f "$next"; return 1; }
         mv -f "$next" "$RESOLV_FILE" || { rm -f "$next"; return 1; }
         mount --bind "$RESOLV_FILE" /tmp/resolv.conf || return 1
         if ! mount -o remount,ro,bind /tmp/resolv.conf; then
@@ -131,8 +135,8 @@ hijack_resolv_conf() {
 
 restore_resolv_conf() {
     while grep -q ' /tmp/resolv\.conf ' /proc/mounts; do
-        mount -o remount,rw,bind /tmp/resolv.conf 2>/dev/null
-        umount /tmp/resolv.conf 2>/dev/null || break
+        [ /tmp/resolv.conf -ef "$RESOLV_FILE" ] || return 0
+        umount /tmp/resolv.conf || return 1
     done
     rm -f "$RESOLV_FILE"
 }

@@ -108,13 +108,14 @@ var callDownloadDashboard = rpc.declare({
 var callDownloadStatus = rpc.declare({
 	object: 'luci.daeuniverse',
 	method: 'download_status',
+	params: [ 'task_id' ],
 	expect: { }
 });
 
 var callSwitchDashboardApi = rpc.declare({
 	object: 'luci.daeuniverse',
 	method: 'switch_dashboard_api',
-	params: [ 'type', 'defer_apply', 'core' ],
+	params: [ 'type', 'defer_apply', 'core', 'ui_dir' ],
 	expect: { }
 });
 
@@ -248,8 +249,12 @@ function msgText(res, fallback) {
 			return _('Refusing to deploy to an unsafe target directory');
 		case 'script_missing':
 			return _('Download script not found') + (d ? ': ' + d : '');
+		case 'download_busy':
+			return _('A dashboard download is already running.');
 		case 'download_failed':
 			return _('Failed to start download task');
+		case 'log_clear_failed':
+			return _('Failed to clear logs');
 		case 'invalid_dashboard_type':
 			return _('Invalid dashboard type');
 		case 'native_secret_required':
@@ -262,45 +267,33 @@ function msgText(res, fallback) {
 	return (res && res.message) || fallback;
 }
 
-function switchDashboardAndWait(type, deferApply, core) {
-	return callSwitchDashboardApi(type, !!deferApply, core || getConfiguredCore()).then(function(resp) {
+function switchDashboardAndWait(type, deferApply, core, uiDir) {
+	return callSwitchDashboardApi(type, !!deferApply, core || getConfiguredCore(), uiDir).then(function(resp) {
+		if (resp && resp.saved && !resp.success) {
+			var err = new Error(_('Settings were saved, but the service failed to restart.') + ' ' + (resp.message || ''));
+			err.saved = true;
+			throw err;
+		}
 		checkOperationResult(resp);
 		return { pending: !!resp.pending_download, running: resp.status ? !!resp.status.running : null };
 	});
 }
 
 var DOWNLOAD_MAX_TICKS = 900;
-var DOWNLOAD_STALE_TICKS = 90;
-var activeDownloadCancel = null;
 
 function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 	progressWrap.style.display = 'block';
 	logBox.innerText = _('Initializing download task...\n');
 
-	var ticks = 0, stale = 0, idleTicks = 0, lastStatus = '', lastLog = '', pollFn = null;
+	var ticks = 0, pollFn = null;
 	var statusError = false, logBeforeError = '';
-
-	if (activeDownloadCancel)
-		activeDownloadCancel();
 
 	function stop() {
 		if (pollFn) {
 			poll.remove(pollFn);
 			pollFn = null;
 		}
-
-		if (activeDownloadCancel === cancel)
-			activeDownloadCancel = null;
 	}
-
-	function cancel() {
-		stop();
-
-		if (onFinish)
-			onFinish(false);
-	}
-
-	activeDownloadCancel = cancel;
 
 	function fail(message) {
 		stop();
@@ -313,7 +306,7 @@ function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 	}
 
 	callDownloadDashboard(url, type).then(function(resp) {
-		if (!resp || resp.success === false) {
+		if (!resp || resp.success !== true || !resp.task_id) {
 			fail(_('Failed to trigger download:') + ' ' + (resp ? msgText(resp, _('Unknown error')) : _('Unknown error')));
 			return;
 		}
@@ -329,7 +322,8 @@ function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 				return Promise.resolve();
 			}
 
-			return callDownloadStatus().then(function(sResp) {
+			return callDownloadStatus(resp.task_id).then(function(sResp) {
+				if (!pollFn) return;
 				if (!sResp || typeof sResp.status !== 'string' || !sResp.status)
 					throw new Error(_('Unknown error'));
 
@@ -338,34 +332,25 @@ function triggerDashboardDownload(url, type, logBox, progressWrap, onFinish) {
 					statusError = false;
 				}
 
-				if (sResp.status !== lastStatus || sResp.log !== lastLog) {
-					lastStatus = sResp.status;
-					lastLog = sResp.log || '';
-					stale = 0;
-				} else {
-					stale++;
-				}
-
 				if (sResp.log) {
 					logBox.innerText = sResp.log;
 					logBox.scrollTop = logBox.scrollHeight;
 				}
 
-				idleTicks = (sResp.status === 'IDLE') ? idleTicks + 1 : 0;
-
 				if (sResp.status === 'SUCCESS') {
 					stop();
 					logBox.scrollTop = logBox.scrollHeight;
 					if (onFinish)
-						onFinish(true);
+						onFinish(true, resp.target_dir);
 				} else if (sResp.status === 'FAILED') {
 					fail(null);
-				} else if (idleTicks >= 5) {
-					fail(_('Download task did not start. Check the system log.'));
-				} else if (stale > DOWNLOAD_STALE_TICKS) {
-					fail(_('Download task stopped reporting progress.'));
+				} else if (sResp.status === 'BUSY') {
+					fail(_('A dashboard download is already running.'));
+				} else if (sResp.status === 'SUPERSEDED') {
+					fail(_('Download status is no longer available for this task.'));
 				}
 			}).catch(function(err) {
+				if (!pollFn) return;
 				if (!statusError) logBeforeError = logBox.innerText;
 				statusError = true;
 				logBox.innerText = logBeforeError + '\n' + _('Failed to fetch download status:') + ' ' +
@@ -400,12 +385,13 @@ function bindConfigSave(m, core) {
 				return callback ? callback() : null;
 			}).then(function() {
 				var files = Object.keys(m._pendingConfig).map(function(path) {
-					return { path: path, content: m._pendingConfig[path] };
+					return { path: path, content: m._pendingConfig[path], expected: m._loadedConfig[path] };
 				});
 				if (!files.length) return;
 				return callSaveConfig(core, files).then(function(resp) {
 					if (!resp || resp.success !== true)
 						throw new Error(msgText(resp, _('Failed to save configuration')));
+					files.forEach(function(file) { m._loadedConfig[file.path] = file.content; });
 					m._pendingConfig = {};
 				});
 			});
@@ -757,8 +743,6 @@ function renderStatusHeader() {
 	return section;
 }
 
-editor.preloadCodeMirror();
-
 return baseclass.extend({
 	loadHonkLayout: loadHonkLayout,
 	callConvertHonkLayout: callConvertHonkLayout,
@@ -782,7 +766,6 @@ return baseclass.extend({
 	callSwitchDashboardApi: callSwitchDashboardApi,
 	readFile: readFile,
 	ensureCodeMirror: editor.ensureCodeMirror,
-	preloadCodeMirror: editor.preloadCodeMirror,
 	formatEditor: editor.formatEditor,
 	initCodeMirror: initCodeMirror,
 	bindCodeMirrorToMap: bindCodeMirrorToMap,

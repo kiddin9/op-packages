@@ -84,43 +84,7 @@ local function start()
 			local config_file = CONFIG_PATH .. "/" .. id .. ".json"
 			local udp_forward = 1
 			local type = server.type or ""
-			if type == "Socks" then
-				local auth = ""
-				if server.auth and server.auth == "1" then
-					local user = nil
-					if server.user then
-						user = api.uci_get_s(server.user)
-					end
-					local username = user and user.username or ""
-					local password = user and user.password or ""
-					if username ~= "" and password ~= "" then
-						username = "-u " .. username
-						password = "-P " .. password
-						auth = username .. " " .. password
-					end
-				end
-				bin = ln_run("/usr/bin/microsocks", "microsocks_" .. id, string.format("-i :: -p %s %s", port, auth), log_path)
-			elseif type == "SSR" then
-				if server.custom == "1" and server.config_str then
-					config = jsonc.parse(api.base64Decode(server.config_str))
-				else
-					config = require(require_dir .. "util_shadowsocks").gen_config_server(server)
-				end
-				local udp_param = ""
-				udp_forward = tonumber(server.udp_forward) or 1
-				if udp_forward == 1 then
-					udp_param = "-u"
-				end
-				type = type:lower()
-				bin = ln_run("/usr/bin/" .. type .. "-server", type .. "-server", "-c " .. config_file .. " " .. udp_param, log_path)
-			elseif type == "SS-Rust" then
-				if server.custom == "1" and server.config_str then
-					config = jsonc.parse(api.base64Decode(server.config_str))
-				else
-					config = require(require_dir .. "util_shadowsocks").gen_config_server(server)
-				end
-				bin = ln_run("/usr/bin/ssserver", "ssserver", "-c " .. config_file, log_path)
-			elseif type == "Xray" then
+			if type == "Xray" then
 				if server.custom == "1" and server.config_str then
 					config = jsonc.parse(api.base64Decode(server.config_str))
 					if log_path then

@@ -64,7 +64,7 @@ validate_binary() {
   local desc
   desc="$(file -b "$1")" || return 1
   case "$desc" in *interpreter*|*dynamically\ linked*) return 1 ;; esac
-  case "$desc" in ELF*statically\ linked*) ;; *) return 1 ;; esac
+  case "$desc" in ELF*statically\ linked*|ELF*static-pie\ linked*) ;; *) return 1 ;; esac
   case "$desc" in *"$ELF_EXPECT"*) ;; *) return 1 ;; esac
 }
 
@@ -82,25 +82,22 @@ if [ "$IF_NEEDED" = 1 ] && [ -f "$OUT_FILE" ]; then
   echo "==> Invalid or stale honk metadata/binary; rebuilding: $OUT_FILE" >&2
 fi
 
-if [ -n "$SRC_DIR" ]; then
-  eval "$("$SCRIPT_DIR/honk_toolchain.sh" --src "$SRC_DIR" "$MAKEFILE")"
-else
-  eval "$("$SCRIPT_DIR/honk_toolchain.sh" "$MAKEFILE")"
+if [ -z "$SRC_DIR" ]; then
   SRC_DIR="$SCRIPT_DIR/honk-src"
-  CACHED_REV=$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null || true)
-  if [ -d "$SRC_DIR/crates/honk-core" ] && [ "$CACHED_REV" = "$HONK_SRC_VERSION" ] &&
-      [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null || true)" = "$HONK_SRC_URL" ]; then
-    echo "==> Reusing $SRC_DIR at ${HONK_SRC_VERSION}"
-  else
-    if [ -n "$CACHED_REV" ]; then
-      echo "==> honk-src is at ${CACHED_REV}, expected ${HONK_SRC_VERSION}; refetching..."
-    fi
-    rm -rf "$SRC_DIR"
-    echo "==> Fetching honk source (${HONK_SRC_URL} @ ${HONK_SRC_VERSION})..."
-    git init -q "$SRC_DIR"
-    git -C "$SRC_DIR" remote add origin "$HONK_SRC_URL"
-    git -C "$SRC_DIR" fetch --depth 1 origin "$HONK_SRC_VERSION"
-    git -C "$SRC_DIR" checkout -q --detach FETCH_HEAD
+  if [ -e "$SRC_DIR" ] && { [ "$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null)" != "$HONK_SRC_VERSION" ] ||
+      [ "$(git -C "$SRC_DIR" remote get-url origin 2>/dev/null)" != "$HONK_SRC_URL" ]; }; then
+    SRC_DIR="$SCRIPT_DIR/target/sources/$HONK_SRC_VERSION"
+  fi
+  if [ ! -d "$SRC_DIR" ]; then
+    mkdir -p "$(dirname "$SRC_DIR")"
+    checkout=$(mktemp -d "${SRC_DIR}.XXXXXX")
+    trap 'rm -rf "$checkout"' EXIT
+    git init -q "$checkout"
+    git -C "$checkout" remote add origin "$HONK_SRC_URL"
+    git -C "$checkout" fetch --depth 1 origin "$HONK_SRC_VERSION"
+    git -C "$checkout" checkout -q --detach FETCH_HEAD
+    mv -T "$checkout" "$SRC_DIR"
+    trap - EXIT
   fi
 fi
 
@@ -146,13 +143,15 @@ if command -v readelf >/dev/null 2>&1; then
 fi
 
 # bindgen needs the target's headers, not the host's.
-export BINDGEN_EXTRA_CLANG_ARGS="$(
+BINDGEN_EXTRA_CLANG_ARGS="$(
   zig cc -target "$ZIG_TARGET" -E -x c /dev/null -v 2>&1 |
     tr ' ' '\n' |
     awk '/^-triple$/ { getline; printf "--target=%s ", $0 }
          /^-isystem$/ { getline; printf "-isystem %s ", $0 }
          /^-D$/ { getline; if ($0 != "_DEBUG") printf "-D%s ", $0 }'
 )"
+
+export BINDGEN_EXTRA_CLANG_ARGS
 
 # Inherited target linkers override cargo-zigbuild and break musl CRT linking.
 unset "CARGO_TARGET_$(printf '%s' "$RUST_TARGET" | tr 'a-z-' 'A-Z_')_LINKER"

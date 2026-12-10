@@ -36,6 +36,39 @@ for sid in $(uci -q show passwall_server | sed -n 's/^passwall_server\.\([^.=]*\
 	uci -q set "passwall_server.${sid}.protocol=tunnel"
 done
 
+srv_core="sing-box"
+[ ! -x "$(command -v sing-box)" ] && [ -x "$(command -v xray)" ] && srv_core="Xray"
+for sid in $(uci -q show passwall_server | sed -n 's/^passwall_server\.\([^.=]*\)=server$/\1/p'); do
+	_stype="$(uci -q get "passwall_server.${sid}.type")"
+	if [ "$_stype" = "Socks" ]; then
+		uci -q set "passwall_server.${sid}.type=${srv_core}"
+		uci -q set "passwall_server.${sid}.protocol=socks"
+		uci -q set "passwall_server.${sid}.udp_forward=1"
+		_suser="$(uci -q get "passwall_server.${sid}.user")"
+		if [ "$(uci -q get "passwall_server.${sid}.auth")" = "1" ] && [ -n "$_suser" ]; then
+			uci -q delete "passwall_server.${sid}.users"
+			uci -q add_list "passwall_server.${sid}.users=${_suser}"
+		fi
+		uci -q delete "passwall_server.${sid}.user"
+		uci -q delete "passwall_server.${sid}.auth"
+	elif [ "$_stype" = "SS-Rust" ]; then
+		uci -q set "passwall_server.${sid}.type=${srv_core}"
+		uci -q set "passwall_server.${sid}.protocol=shadowsocks"
+		[ "$(uci -q get "passwall_server.${sid}.method")" = "plain" ] && uci -q set "passwall_server.${sid}.method=none"
+		_suser="$(uci -q get "passwall_server.${sid}.user")"
+		if [ -n "$_suser" ]; then
+			_spw="$(uci -q get "passwall_server.${_suser}.password")"
+			[ -n "$_spw" ] && uci -q set "passwall_server.${sid}.ss_password=${_spw}"
+			uci -q delete "passwall_server.${sid}.users"
+		fi
+		uci -q delete "passwall_server.${sid}.user"
+	elif [ "$_stype" = "SSR" ]; then
+		uci -q set "passwall_server.${sid}.enable=0"
+	fi
+	unset _stype _suser _spw
+done
+unset srv_core
+
 uci -q commit passwall_server
 
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*

@@ -1,13 +1,5 @@
 #!/bin/sh
 
-for s in \
-	/usr/share/daeuniverse/download_dashboard.sh \
-	/etc/init.d/daeuniverse \
-	/etc/hotplug.d/iface/98-daeuniverse
-do
-	[ -f "$s" ] && chmod +x "$s"
-done
-
 mkdir -p /etc/daeuniverse/honk/config.d /etc/daeuniverse/honk/state \
          /etc/daeuniverse/dae/config.d /var/log/daeuniverse
 chmod 700 /etc/daeuniverse /etc/daeuniverse/honk /etc/daeuniverse/honk/config.d /etc/daeuniverse/honk/state \

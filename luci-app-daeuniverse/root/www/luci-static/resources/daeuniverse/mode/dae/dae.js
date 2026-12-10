@@ -75,7 +75,7 @@ CodeMirror.defineMode("dae", function(config) {
       var cur = stream.current();
       if (style === "operator marker") {
         state.expectOutbound = true;
-      } else if (style === "variable-3" && cur === "fallback") {
+      } else if (style === "variable-2" && cur === "fallback") {
         state.expectOutbound = true;
       } else if (style !== null && style !== "comment" && !/^\s*:?\s*$/.test(cur)) {
         state.expectOutbound = false;
@@ -90,7 +90,7 @@ CodeMirror.defineMode("dae", function(config) {
       return n * indentUnit;
     },
     lineComment: "#",
-    fold: "brace"
+    fold: "indent"
   };
 });
 

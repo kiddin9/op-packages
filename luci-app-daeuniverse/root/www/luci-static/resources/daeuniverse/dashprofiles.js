@@ -5,6 +5,15 @@ var DEFAULT_HOST = '0.0.0.0';
 var DEFAULT_PORT = '9527';
 var DEFAULT_SECRET = 'dae114514';
 
+function buildDoonaUrl(info, targetHost, port, secret, protocol, forceFresh) {
+	var hostPart = (targetHost.indexOf(':') !== -1 && targetHost.charAt(0) !== '[') ? '[' + targetHost + ']' : targetHost;
+	var url = protocol + '://' + hostPart + ':' + port + '/ui/';
+	if (forceFresh) {
+		url += '?_t=' + Date.now();
+	}
+	return url;
+}
+
 var DASHBOARD_PROFILES = {
 	zashboard: {
 		name: 'Zashboard',
@@ -38,14 +47,7 @@ var DASHBOARD_PROFILES = {
 		apiName: 'Native API',
 		defaultPort: DEFAULT_PORT,
 		defaultDir: '/etc/daeuniverse/doona',
-		buildUrl: function(info, targetHost, port, secret, protocol, forceFresh) {
-			var hostPart = (targetHost.indexOf(':') !== -1 && targetHost.charAt(0) !== '[') ? '[' + targetHost + ']' : targetHost;
-			var url = protocol + '://' + hostPart + ':' + port + '/ui/';
-			if (forceFresh) {
-				url += '?_t=' + Date.now();
-			}
-			return url;
-		},
+		buildUrl: buildDoonaUrl,
 		githubRelease: 'https://github.com/Zakkaus/doona',
 		ghfastMirror: 'https://ghfast.top/https://github.com/Zakkaus/doona',
 		ghproxyMirror: 'https://ghproxy.net/https://github.com/Zakkaus/doona',
@@ -57,14 +59,7 @@ var DASHBOARD_PROFILES = {
 		apiName: 'Native API',
 		defaultPort: DEFAULT_PORT,
 		defaultDir: '/etc/daeuniverse/doona-lite',
-		buildUrl: function(info, targetHost, port, secret, protocol, forceFresh) {
-			var hostPart = (targetHost.indexOf(':') !== -1 && targetHost.charAt(0) !== '[') ? '[' + targetHost + ']' : targetHost;
-			var url = protocol + '://' + hostPart + ':' + port + '/ui/';
-			if (forceFresh) {
-				url += '?_t=' + Date.now();
-			}
-			return url;
-		},
+		buildUrl: buildDoonaUrl,
 		githubRelease: 'https://github.com/Zakkaus/doona',
 		ghfastMirror: 'https://ghfast.top/https://github.com/Zakkaus/doona',
 		ghproxyMirror: 'https://ghproxy.net/https://github.com/Zakkaus/doona',

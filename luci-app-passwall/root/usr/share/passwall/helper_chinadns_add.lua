@@ -30,12 +30,7 @@ local CACHE_RULES_PATH = api.CACHE_PATH .. "/user_rules"
 local FLAG_PATH = TMP_PATH .. "/acl/" .. FLAG
 local config_lines = {}
 local tmp_lines = {}
-local USE_GEOVIEW = api.uci_get_c("@global_rules[0]", "enable_geoview")
 local IS_SHUNT_NODE = api.uci_get_c(NODE, "protocol") == "_shunt"
-
-if not api.is_finded("geoview") then
-	USE_GEOVIEW = "0"
-end
 
 local function log(...)
 	if NO_LOGIC_LOG == "1" then
@@ -88,18 +83,6 @@ local function insert_array_after(array1, array2, target) --将array2插入到ar
 	merge_array(array1, array2)
 end
 
-local function get_geosite(list_arg, out_path)
-	local geosite_path = api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
-	geosite_path = geosite_path:match("^(.*)/") .. "/geosite.dat"
-	if not is_file_nonzero(geosite_path) then return 1, "File geosite.dat not found" end
-	if not list_arg or list_arg == "" then return 1, "Site list cannot be empty" end
-	if not out_path or out_path == "" then return 1, "Output path cannot be empty" end
-	local bin = api.finded_com("geoview")
-	local cmd = string.format("%q -type geosite -append=true -input %q -list %q -output %q -lowmem=true",
-		bin, geosite_path, list_arg, out_path)
-	return api.exec_call(cmd)
-end
-
 sys.call("mkdir -p %s" % FLAG_PATH)
 sys.call("mkdir -p %s" % CACHE_RULES_PATH)
 
@@ -126,19 +109,14 @@ local file_block_host = CACHE_RULES_PATH .. "/block_host"
 if not fs.access(file_block_host .. "_ok") then
 	api.remove(file_block_host .. "*")
 end
-local block_geosite_flag = fs.access(file_block_host) and fs.access(file_block_host .. "_ok") and fs.access(file_block_host .. "_geo")
 if USE_BLOCK_LIST == "1" and not fs.access(file_block_host) then
 	local block_domain, lookup_block_domain = {}, {}
-	local geosite_arg = ""
 	local f = io.open(USER_RULES_PATH .. "/block_host")
 	if f then
 		for line in f:lines() do
-			if not line:find("#") and line:find("geosite:") then
-				line = string.match(line, ":([^:]+)$")
-				geosite_arg = geosite_arg .. (geosite_arg ~= "" and "," or "") .. line
-			else
+			if not line:find("#") and not line:find("geosite:") then
 				line = api.get_std_domain(line)
-				if line ~= "" and not line:find("#") then
+				if line ~= "" and not line:find("#") and not line:find(":") then
 					insert_unique(block_domain, line, lookup_block_domain)
 				end
 			end
@@ -151,26 +129,10 @@ if USE_BLOCK_LIST == "1" and not fs.access(file_block_host) then
 			f_out:write(block_domain[i] .. "\n")
 		end
 		f_out:close()
-	end
-	local success = true
-	if USE_GEOVIEW == "1" and geosite_arg ~= "" then
-		local code, out = get_geosite(geosite_arg, file_block_host)
-		if code == 0 then
-			log("  - 解析[屏蔽列表] Geosite 到屏蔽域名表(blocklist)完成")
-			sys.call("touch " .. file_block_host .. "_geo")
-		else
-			log("  - 解析[屏蔽列表] Geosite 到屏蔽域名表(blocklist)失败！[" .. out .. "]")
-			success = false
-		end
-	end
-	if success and fs.access(file_block_host) then
 		sys.call("touch " .. file_block_host .. "_ok")
 	end
 end
 if USE_BLOCK_LIST == "1" and is_file_nonzero(file_block_host) then
-	if block_geosite_flag then
-		log("  - [屏蔽列表] Geosite 使用缓存结果，跳过重复解析")
-	end
 	tmp_lines = {
 		"group null",
 		"group-dnl " .. file_block_host
@@ -217,17 +179,12 @@ local file_direct_host = CACHE_RULES_PATH .. "/direct_host"
 if not fs.access(file_direct_host .. "_ok") then
 	api.remove(file_direct_host .. "*")
 end
-local direct_geosite_flag = fs.access(file_direct_host) and fs.access(file_direct_host .. "_ok") and fs.access(file_direct_host .. "_geo")
 if USE_DIRECT_LIST == "1" and not fs.access(file_direct_host) then
 	local direct_domain, lookup_direct_domain = {}, {}
-	local geosite_arg = ""
 	local f = io.open(USER_RULES_PATH .. "/direct_host")
 	if f then
 		for line in f:lines() do
-			if not line:find("#") and line:find("geosite:") then
-				line = string.match(line, ":([^:]+)$")
-				geosite_arg = geosite_arg .. (geosite_arg ~= "" and "," or "") .. line
-			else
+			if not line:find("#") and not line:find("geosite:") then
 				line = api.get_std_domain(line)
 				if line ~= "" and not line:find("#") and not line:find(":") then
 					insert_unique(direct_domain, line, lookup_direct_domain)
@@ -242,26 +199,10 @@ if USE_DIRECT_LIST == "1" and not fs.access(file_direct_host) then
 			f_out:write(direct_domain[i] .. "\n")
 		end
 		f_out:close()
-	end
-	local success = true
-	if USE_GEOVIEW == "1" and geosite_arg ~= "" then
-		local code, out = get_geosite(geosite_arg, file_direct_host)
-		if code == 0 then
-			log("  - 解析[直连列表] Geosite 到域名白名单(whitelist)完成")
-			sys.call("touch " .. file_direct_host .. "_geo")
-		else
-			log("  - 解析[直连列表] Geosite 到域名白名单(whitelist)失败！[" .. out .. "]")
-			success = false
-		end
-	end
-	if success and fs.access(file_direct_host) then
 		sys.call("touch " .. file_direct_host .. "_ok")
 	end
 end
 if USE_DIRECT_LIST == "1" and is_file_nonzero(file_direct_host) then
-	if direct_geosite_flag then
-		log("  - [直连列表] Geosite 使用缓存结果，跳过重复解析")
-	end
 	local sets = {
 		setflag .. "psw_white",
 		setflag .. "psw_white6"
@@ -281,17 +222,12 @@ local file_proxy_host = CACHE_RULES_PATH .. "/proxy_host"
 if not fs.access(file_proxy_host .. "_ok") then
 	api.remove(file_proxy_host .. "*")
 end
-local proxy_geosite_flag = fs.access(file_proxy_host) and fs.access(file_proxy_host .. "_ok") and fs.access(file_proxy_host .. "_geo")
 if USE_PROXY_LIST == "1" and not fs.access(file_proxy_host) then
 	local proxy_domain, lookup_proxy_domain = {}, {}
-	local geosite_arg = ""
 	local f = io.open(USER_RULES_PATH .. "/proxy_host")
 	if f then
 		for line in f:lines() do
-			if not line:find("#") and line:find("geosite:") then
-				line = string.match(line, ":([^:]+)$")
-				geosite_arg = geosite_arg .. (geosite_arg ~= "" and "," or "") .. line
-			else
+			if not line:find("#") and not line:find("geosite:") then
 				line = api.get_std_domain(line)
 				if line ~= "" and not line:find("#") and not line:find(":") then
 					insert_unique(proxy_domain, line, lookup_proxy_domain)
@@ -306,26 +242,10 @@ if USE_PROXY_LIST == "1" and not fs.access(file_proxy_host) then
 			f_out:write(proxy_domain[i] .. "\n")
 		end
 		f_out:close()
-	end
-	local success = true
-	if USE_GEOVIEW == "1" and geosite_arg ~= "" then
-		local code, out = get_geosite(geosite_arg, file_proxy_host)
-		if code == 0 then
-			log("  - 解析[代理列表] Geosite 到代理域名表(blacklist)完成")
-			sys.call("touch " .. file_proxy_host .. "_geo")
-		else
-			log("  - 解析[代理列表] Geosite 到代理域名表(blacklist)失败！[" .. out .. "]")
-			success = false
-		end
-	end
-	if success and fs.access(file_proxy_host) then
 		sys.call("touch " .. file_proxy_host .. "_ok")
 	end
 end
 if USE_PROXY_LIST == "1" and is_file_nonzero(file_proxy_host) then
-	if proxy_geosite_flag then
-		log("  - [代理列表] Geosite 使用缓存结果，跳过重复解析")
-	end
 	local sets = {
 		setflag .. "psw_black",
 		setflag .. "psw_black6"
@@ -415,7 +335,6 @@ if IS_SHUNT_NODE and not only_global then
 	local shunt_direct_host_tmp = shunt_direct_host .. "_tmp"
 	local shunt_proxy_host = CACHE_FLAG_PATH .. "/shunt_proxy_host"
 	local shunt_black_host = CACHE_FLAG_PATH .. "/shunt_black_host"
-	local geosite_direct_arg, geosite_proxy_arg, geosite_black_arg = "", "", ""
 	local SHUNT_LIST = ""
 
 	local t = api.uci_get_c(NODE)
@@ -430,16 +349,7 @@ if IS_SHUNT_NODE and not only_global then
 			local domain_list = s.domain_list or ""
 			for line in string.gmatch(domain_list, "[^\r\n]+") do
 				if line ~= "" and not line:find("#") and not line:find("regexp:") and not line:find("ext:") and not line:find("rule-set:") and not line:find("rs:") then
-					if line:find("geosite:") then
-						line = string.match(line, ":([^:]+)$")
-						if _node_id == "_direct" then
-							geosite_direct_arg = geosite_direct_arg .. (geosite_direct_arg ~= "" and "," or "") .. line
-						elseif  _node_id == "_blackhole" then
-							geosite_black_arg = geosite_black_arg .. (geosite_black_arg ~= "" and "," or "") .. line
-						else
-							geosite_proxy_arg = geosite_proxy_arg .. (geosite_proxy_arg ~= "" and "," or "") .. line
-						end
-					else
+					if not line:find("geosite:") then
 						if line:find("domain:") or line:find("full:") then
 							line = string.match(line, ":([^:]+)$")
 						end
@@ -467,7 +377,6 @@ if IS_SHUNT_NODE and not only_global then
 
 	local MD5_FILE = CACHE_FLAG_PATH .. "/md5.txt"
 	local cache_md5 = ""
-	local USE_CACHE = true
 	if fs.access(MD5_FILE) then
 		cache_md5 = fs.readfile(MD5_FILE)
 	end
@@ -476,7 +385,6 @@ if IS_SHUNT_NODE and not only_global then
 		api.remove(CACHE_FLAG_PATH)
 		sys.call("mkdir -p %s" % CACHE_FLAG_PATH)
 		fs.writefile(MD5_FILE, new_md5)
-		USE_CACHE = false
 	end
 
 	if not is_file_nonzero(shunt_direct_host_tmp) then
@@ -507,30 +415,6 @@ if IS_SHUNT_NODE and not only_global then
 			end
 			f_out:close()
 		end
-	end
-
-	if not USE_CACHE and USE_GEOVIEW == "1" then
-		local ok = true
-		local function resolve(arg, dest)
-		if arg == "" then return end
-			local code, out = get_geosite(arg, dest)
-			if code ~= 0 then
-				ok = false
-				log("  - 解析[分流节点] Geosite 失败！[" .. out .. "]")
-			end
-		end
-		resolve(geosite_direct_arg, shunt_direct_host_tmp)
-		resolve(geosite_proxy_arg,  shunt_proxy_host)
-		resolve(geosite_black_arg,  shunt_black_host)
-		if ok then
-			log("  - 解析[分流节点] Geosite 完成")
-		else
-			api.remove(MD5_FILE)
-		end
-	end
-
-	if USE_CACHE and USE_GEOVIEW == "1" and (geosite_direct_arg ~= "" or geosite_proxy_arg ~= "" or geosite_black_arg ~= "") then
-		log("  - [分流节点] Geosite 使用缓存结果，跳过重复解析")
 	end
 
 	-- 与 chnlist 比对

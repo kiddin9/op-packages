@@ -80,11 +80,9 @@ function m.on_before_save(self)
 	if http.formvalue("pw_apply_simple_shunt") == "1" then
 		self:set("@global[0]", "node", current_node_id)
 		local stype = self:get(current_node_id, "type") or current_node.type or (has_singbox and "sing-box" or "Xray")
-		local dns_shunt = self:get("@global[0]", "dns_shunt")
-		local dns_key = (dns_shunt == "smartdns") and "smartdns_dns_mode" or "dns_mode"
 		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
-		if self:get("@global[0]", dns_key) ~= new_dns_mode then
-			self:set("@global[0]", dns_key, new_dns_mode)
+		if self:get("@global[0]", "dns_mode") ~= new_dns_mode then
+			self:set("@global[0]", "dns_mode", new_dns_mode)
 			local cur_dm = self:get("@global[0]", "v2ray_dns_mode")
 			if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
 				self:set("@global[0]", "v2ray_dns_mode", "doh")

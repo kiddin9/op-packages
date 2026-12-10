@@ -82,12 +82,11 @@ function is_valid_dashboard_type(type) {
 };
 
 function is_safe_ui_dir(path) {
-	if (!path || !match(path, /^\/etc\/daeuniverse\/[^\/]+$/))
-		return false;
-
-	let base = substr(path, 17);
-	return base != "." && base != ".." && base != "honk" && base != "dae";
+	return !!path && match(path, /^\/etc\/daeuniverse\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/) &&
+		path != "/etc/daeuniverse/honk" && path != "/etc/daeuniverse/dae";
 };
+
+let revision_cache = {};
 
 export function get_dashboard_info(requested_type) {
 	let u = cursor();
@@ -134,36 +133,38 @@ export function get_dashboard_info(requested_type) {
 		let s = stat(res.external_ui + "/index.html");
 		res.has_ui = (s && s.type == "file") ? true : false;
 		if (res.has_ui) {
-			let digest = popen("sha256sum " + shell_quote(res.external_ui + "/index.html"));
-			let output = digest ? digest.read("all") : "";
-			let rc = digest ? digest.close() : -1;
-			let m = match(output || "", /^([0-9a-f]{64}) /);
-			if (rc == 0 && m) res.ui_revision = m[1];
+			// stat timestamps have one-second resolution. Cache only settled entries.
+			let signature = sprintf("%J", [res.external_ui, s.dev, s.inode, s.size, s.mtime, s.ctime]);
+			if (revision_cache.signature != signature) {
+				let digest = popen("sha256sum " + shell_quote(res.external_ui + "/index.html"));
+				let output = digest ? digest.read("all") : "";
+				let rc = digest ? digest.close() : -1;
+				let m = match(output || "", /^([0-9a-f]{64}) /);
+				if (rc == 0 && m) {
+					res.ui_revision = m[1];
+					if (s.ctime < time()) revision_cache = { signature: signature, digest: m[1] };
+				}
+			}
+			if (revision_cache.signature == signature) res.ui_revision = revision_cache.digest;
 		}
 
-		if (!res.has_ui) {
-			res.configured = true;
-		} else if (parsed.ui && !is_other_default_ui(parsed.ui, requested_type)) {
-			res.configured = true;
-		} else {
-			res.configured = false;
-		}
+		res.configured = !res.has_ui || (!!parsed.ui && !is_other_default_ui(parsed.ui, requested_type));
 	}
 
 	return res;
 };
 
 export function download_dashboard(requested_type, url) {
-	if (!is_valid_dashboard_type(requested_type)) {
+	if (requested_type == null) {
 		requested_type = get_uci_dashboard_type(cursor());
+		if (!requested_type || requested_type == "none") requested_type = "doona";
 	}
-	if (!is_valid_dashboard_type(requested_type) || requested_type == "none") {
-		requested_type = "doona";
-	}
+	if (!is_valid_dashboard_type(requested_type) || requested_type == "none")
+		return { success: false, code: "invalid_dashboard_type", message: "Invalid dashboard type" };
 	requested_type = normalize_dashboard_type(requested_type);
 
 	url = url || "";
-	if (!match(url, /^https:\/\//) || match(url, /[ \t\r\n'"`]/)) {
+	if (!match(url, /^https:\/\//) || match(url, /[ \t\r\n"`]/)) {
 		return { success: false, code: "invalid_url", message: "Invalid URL" };
 	}
 
@@ -171,8 +172,7 @@ export function download_dashboard(requested_type, url) {
 	let api_cfg = get_api_config(configured_core);
 	let parsed = api_cfg.parsed;
 	let target_dir = get_dashboard_dir(requested_type);
-	if (parsed && parsed.ui && !is_other_default_ui(parsed.ui, requested_type) &&
-	    is_safe_ui_dir(parsed.ui)) {
+	if (parsed && parsed.ui && !is_other_default_ui(parsed.ui, requested_type)) {
 		target_dir = parsed.ui;
 	}
 
@@ -182,17 +182,24 @@ export function download_dashboard(requested_type, url) {
 	if (!stat(DL_SCRIPT)) {
 		return { success: false, code: "script_missing", detail: DL_SCRIPT, message: "Script not found: " + DL_SCRIPT };
 	}
+	if (system(["/bin/sh", DL_SCRIPT, "--prepare"]) != 0)
+		return { success: false, code: "download_failed", message: "Unable to prepare download directory" };
 
-	let safe_script = replace(DL_SCRIPT, "'", "'\\''");
-	let safe_target = replace(target_dir, "'", "'\\''");
-	let safe_url = replace(url, "'", "'\\''");
-	let safe_type = replace(requested_type, "'", "'\\''");
-
-	let cmd = sprintf("/bin/sh '%s' '%s' '%s' '%s' >/dev/null 2>&1 &", safe_script, safe_target, safe_url, safe_type);
-	if (system(cmd) != 0)
+	let task = trim(readfile("/proc/sys/kernel/random/uuid") || "");
+	if (!match(task, /^[0-9a-f-]{36}$/))
+		return { success: false, code: "download_failed", message: "Unable to create download task" };
+	let status_file = DL_STATUS_FILE + "." + task;
+	let status = "QUEUED " + task + "\n";
+	if (writefile(status_file, status) != length(status))
+		return { success: false, code: "download_failed", message: "Unable to initialize download task" };
+	let cmd = sprintf("/bin/sh %s %s %s %s %s >/dev/null 2>&1 &",
+		shell_quote(DL_SCRIPT), shell_quote(target_dir), shell_quote(url),
+		shell_quote(requested_type), shell_quote(task));
+	if (system(cmd) != 0) {
+		writefile(status_file, "FAILED " + task + "\n");
 		return { success: false, code: "download_failed", message: "failed to dispatch the download task" };
-
-	return { success: true, target_dir: target_dir, url: url, queued: true };
+	}
+	return { success: true, target_dir: target_dir, url: url, queued: true, task_id: task };
 };
 
 function api_dashboard_file(core, target_type, target_ui, has_target_ui) {
@@ -207,7 +214,7 @@ function api_dashboard_file(core, target_type, target_ui, has_target_ui) {
 		if (!cfg.secret && !cfg.password_auth)
 			cfg.secret = DEFAULT_SECRET;
 		if (has_target_ui) cfg.ui = target_ui;
-		else if (cfg.ui && !stat(cfg.ui + "/index.html")) cfg.ui = "";
+		else cfg.ui = "";
 	}
 	let check = validate_api_for_core(core, cfg);
 	if (!check.ok) die(check.message);
@@ -220,7 +227,12 @@ function validate_candidate(core, files, stage) {
 		if (file.path == get_core_api_file(core)) api = file.content;
 	let check = validate_api_for_core(core, parse_api_config(api || ""));
 	if (!check.ok) die(check.message);
-	if (core != "dae") return;
+	if (core == "honk") {
+		for (let _, file in files)
+			if (file.path == CORE_DEFAULTS.honk.config_file && get_core_config_file(core) != file.path)
+				die("The selected Honk entry file has changed; refresh the page");
+		return;
+	}
 	let config = get_core_config_file(core);
 	if (config != CORE_DEFAULTS.dae.config_file || check_dae_managed_layout(config))
 		die("Managed editing requires the default dae include layout");
@@ -266,14 +278,16 @@ export function save_config(core, files) {
 	}
 };
 
-export function switch_dashboard_api(target_type, defer_apply, core) {
+export function switch_dashboard_api(target_type, defer_apply, core, target_ui) {
 	target_type = normalize_dashboard_type(target_type);
 	if (!is_valid_dashboard_type(target_type))
 		return { success: false, code: "invalid_dashboard_type", message: "Invalid dashboard type" };
 	let active_core = core || get_uci_core();
 	if (active_core != "dae" && active_core != "honk")
 		return { success: false, code: "invalid_core", message: "Invalid core" };
-	let target_ui = get_dashboard_dir(target_type);
+	if (target_ui && !is_safe_ui_dir(target_ui))
+		return { success: false, code: "unsafe_target", message: "Refusing to use an unsafe target directory" };
+	target_ui = target_ui || get_dashboard_dir(target_type);
 	let s = stat(target_ui + "/index.html");
 	let has_ui = s && s.type == "file";
 	let files = [];
@@ -292,9 +306,12 @@ export function switch_dashboard_api(target_type, defer_apply, core) {
 				die("Unable to save dashboard preference");
 			}
 		});
-		if (!defer_apply) {
+		if (!defer_apply && u.get("daeuniverse", "config", "enabled") == "1") {
 			result = run_service("restart");
-			if (!result.success) return result;
+			if (!result.success) {
+				result.saved = true;
+				return result;
+			}
 		}
 		result.type = target_type;
 		result.pending_download = target_type != "none" && !has_ui;
@@ -304,10 +321,18 @@ export function switch_dashboard_api(target_type, defer_apply, core) {
 	}
 };
 
-export function download_status() {
-	let status_raw = readfile(DL_STATUS_FILE) || "IDLE";
-	let log = readfile(DL_LOG_FILE) || "";
-	let status_m = match(status_raw, /[^ \t\r\n]+/);
-	let status = status_m ? status_m[0] : "IDLE";
-	return { status: status, log: log };
+export function download_status(task_id) {
+	if (task_id != null) {
+		if (!match(task_id, /^[0-9a-f-]{36}$/))
+			return { status: "SUPERSEDED", log: "" };
+		let raw = readfile(DL_STATUS_FILE + "." + task_id);
+		if (raw == null) return { status: "SUPERSEDED", log: "" };
+		let fields = split(trim(raw), /[ \t]+/);
+		let status = fields[0] || "QUEUED";
+		let log = status == "QUEUED" ? "" : readfile(DL_LOG_FILE + "." + task_id) || "";
+		return { status: status, log: log };
+	}
+	let raw = readfile(DL_STATUS_FILE) || "IDLE";
+	let status = split(trim(raw), /[ \t]+/)[0] || "IDLE";
+	return { status: status, log: readfile(DL_LOG_FILE) || "" };
 };

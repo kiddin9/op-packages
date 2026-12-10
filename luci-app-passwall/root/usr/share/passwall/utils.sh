@@ -162,26 +162,6 @@ get_enabled_anonymous_secs() {
 	uci -q show "${CONFIG}" | grep "${1}\[.*\.enabled='1'" | cut -d '.' -sf2
 }
 
-get_geoip() {
-	local geo_output_path="$TMP_PATH2/geo_output"
-	mkdir -p ${geo_output_path}
-	local geoip_code="$1"
-	local geoip_type_flag=""
-	local output_path="${geo_output_path}/geoip-${geoip_code}-$2"
-	[ ! -s "${output_path}" ] && {
-		local geoip_path="$(config_n_get @global_rules[0] v2ray_location_asset)"
-		geoip_path="${geoip_path%*/}/geoip.dat"
-		local bin="$(first_type $(config_n_get @global_app[0] geoview_file) geoview)"
-		[ -n "$bin" ] && [ -s "$geoip_path" ] || { echo ""; return; }
-		case "$2" in
-			"ipv4") geoip_type_flag="-ipv6=false" ;;
-			"ipv6") geoip_type_flag="-ipv4=false" ;;
-		esac
-		"$bin" -input "$geoip_path" -list "$geoip_code" $geoip_type_flag -lowmem=true -output ${output_path}
-	}
-	[ -s "${output_path}" ] && cat "${output_path}"
-}
-
 get_host_ip() {
 	local host=$2
 	local count=$3
@@ -500,7 +480,6 @@ ln_run() {
 	shift 3;
 	case "$ln_name" in
 		dnsmasq*) set -- -k "$@" ;;
-		haproxy) set -- -db "$@" ;;
 	esac
 	if [  "${file_func%%/*}" != "${file_func}" ]; then
 		[ ! -L "${file_func}" ] && {

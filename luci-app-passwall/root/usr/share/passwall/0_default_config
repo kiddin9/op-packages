@@ -1,17 +1,13 @@
 
 config global
 	option enabled '0'
-	option node 'simpleshunt'
 	option socks_enabled '0'
 	option node_socks_port '1070'
 	option filter_proxy_ipv6 '1'
-	option dns_shunt 'chinadns-ng'
 	option dns_mode 'sing-box'
 	option v2ray_dns_mode 'doh'
 	option remote_dns '1.1.1.1'
 	option remote_dns_doh 'https://1.1.1.1/dns-query'
-	list smartdns_remote_dns 'https://1.1.1.1/dns-query'
-	option use_default_dns 'direct'
 	option chinadns_ng_default_tag 'none'
 	option dns_redirect '1'
 	option use_direct_list '1'
@@ -31,9 +27,6 @@ config global
 	option log_node '0'
 	option loglevel 'error'
 	option log_chinadns_ng '0'
-
-config global_haproxy
-	option balancing_enable '0'
 
 config global_delay
 	option start_daemon '1'
@@ -79,7 +72,6 @@ config global_rules
 	option geosite_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat'
 
 config global_app
-	option geoview_file '/usr/bin/geoview'
 	option sing_box_file '/usr/bin/sing-box'
 	option xray_file '/usr/bin/xray'
 	option hysteria_file '/usr/bin/hysteria'

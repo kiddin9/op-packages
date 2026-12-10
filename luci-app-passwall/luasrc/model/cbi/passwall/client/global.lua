@@ -3,7 +3,6 @@ datatypes = api.datatypes
 local fs = api.fs
 has_singbox = api.finded_com("sing-box")
 has_xray = api.finded_com("xray")
-local has_smartdns = api.is_finded("smartdns")
 local has_gfwlist = fs.access("/usr/share/passwall/rules/gfwlist")
 local has_chnlist = fs.access("/usr/share/passwall/rules/chnlist")
 local has_chnroute = fs.access("/usr/share/passwall/rules/chnroute")
@@ -43,35 +42,17 @@ for _, v in pairs(nodes_table) do
 end
 
 local socks_list = {}
-
-local socks_server = "127.0.0.1" .. ":" .. (m:get("@global[0]", "node_socks_port") or "1070")
-local socks_table = {}
-socks_table[#socks_table + 1] = {
-	id = socks_server,
-	remark = socks_server .. " - " .. translate("Proxy Node")
-}
-m:foreach("socks", function(s)
-	if s.enabled == "1" and s.node then
-		local id, remark
-		for k, n in pairs(nodes_table) do
-			if (s.node == n.id) then
-				remark = n["remark"]; break
-			end
-		end
-		id = "127.0.0.1" .. ":" .. s.port
-		socks_table[#socks_table + 1] = {
-			id = id,
-			remark = id .. " - " .. (remark or translate("Misconfigured"))
-		}
-		if has_singbox or has_xray then
+if has_singbox or has_xray then
+	m:foreach("socks", function(s)
+		if s.enabled == "1" and s.node then
 			socks_list[#socks_list + 1] = {
 				id = s[".name"],
 				remark = translate("Socks Config") .. " " .. string.format("[%s %s]", s.port, translate("Port")),
 				group = "Socks"
 			}
 		end
-	end
-end)
+	end)
+end
 
 local doh_validate = function(self, value, t)
 	if value ~= "" then
@@ -221,20 +202,6 @@ if is_simple_takeover then
 	o.cfgvalue = function() return render_simple_takeover_notice() end
 end
 
-o = s:taboption("DNS", ListValue, "dns_shunt", "DNS " .. translate("Shunt"))
-o:value("dnsmasq", "Dnsmasq")
-o:value("chinadns-ng", translate("ChinaDNS-NG (recommended)"))
-o.write = function(self, section, value)
-	local old = m:get(section, self.option)
-	if old and old ~= value then
-		m:set(section, "flush_set", "1")
-	end
-	return ListValue.write(self, section, value)
-end
-if has_smartdns then
-	o:value("smartdns", "SmartDNS")
-end
-
 o = s:taboption("DNS", ListValue, "direct_dns_mode", translate("Direct DNS") .. " " .. translate("Request protocol"))
 o:value("", translate("Auto"))
 o:value("udp", translatef("Requery DNS By %s", "UDP"))
@@ -245,8 +212,6 @@ end
 if has_singbox then
 	o:value("http3", translatef("Requery DNS By %s", "HTTP3(DoH3)"))
 end
-o:depends({dns_shunt = "dnsmasq"})
-o:depends({dns_shunt = "chinadns-ng"})
 
 o = s:taboption("DNS", Value, "direct_dns", translate("Direct DNS"))
 o.datatype = "or(ipaddr,ipaddrport(1))"
@@ -258,10 +223,8 @@ o:value("180.184.2.2")
 o:value("114.114.114.114")
 o:value("114.114.115.115")
 o:value("119.28.28.28")
-o:depends({dns_shunt = "dnsmasq", direct_dns_mode = "udp"})
-o:depends({dns_shunt = "dnsmasq", direct_dns_mode = "tcp"})
-o:depends({dns_shunt = "chinadns-ng", direct_dns_mode = "udp"})
-o:depends({dns_shunt = "chinadns-ng", direct_dns_mode = "tcp"})
+o:depends({direct_dns_mode = "udp"})
+o:depends({direct_dns_mode = "tcp"})
 
 if has_singbox or has_xray then
 	o = s:taboption("DNS", Value, "direct_dns_doh", translate("Direct DNS DoH"))
@@ -274,25 +237,8 @@ if has_singbox or has_xray then
 	o:value("https://doh.pub/dns-query,1.12.12.12", "doh.pub (DNSPod)")
 	o.default = o.keylist[1]
 	o.validate = doh_validate
-	o:depends({dns_shunt = "dnsmasq", direct_dns_mode = "doh"})
-	o:depends({dns_shunt = "chinadns-ng", direct_dns_mode = "doh"})
-	o:depends({dns_shunt = "dnsmasq", direct_dns_mode = "http3"})
-	o:depends({dns_shunt = "chinadns-ng", direct_dns_mode = "http3"})
-end
-
-if has_smartdns then
-	o = s:taboption("DNS", DynamicList, "smartdns_direct_dns", translate("Direct DNS"))
-	o.placeholder = translate("Auto")
-	o.rmempty = true
-	o:value("223.5.5.5")
-	o:value("119.29.29.29")
-	o:value("tcp://223.5.5.5")
-	o:value("tcp://114.114.114.114")
-	o:value("tls://dot.pub,1.12.12.12")
-	o:value("tls://dns.alidns.com,223.5.5.5")
-	o:value("https://223.5.5.5/dns-query")
-	o:value("https://1.12.12.12/dns-query")
-	o:depends({dns_shunt = "smartdns"})
+	o:depends({direct_dns_mode = "doh"})
+	o:depends({direct_dns_mode = "http3"})
 end
 
 o = s:taboption("DNS", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"))
@@ -309,14 +255,11 @@ function dns_mode_save(section)
 		if v.id == id_val then
 			local type_val = v.type
 			if type_val and (type_val == "Xray" or type_val == "sing-box") then
-				local dns_shunt_val = s.fields["dns_shunt"]:formvalue(section)
-				local dns_mode_val = (dns_shunt_val ~= "smartdns") and "dns_mode" or "smartdns_dns_mode"
-				local current_val = m:get(section, dns_mode_val) or ""
+				local current_val = m:get(section, "dns_mode") or ""
 				local new_val = (type_val == "Xray") and "xray" or "sing-box"
 
 				if current_val ~= new_val then
-					m:set(section, dns_mode_val, new_val)
-					m:del(section, (dns_mode_val == "dns_mode") and "smartdns_dns_mode" or "dns_mode")
+					m:set(section, "dns_mode", new_val)
 				end
 
 				local dns_field = s.fields[type_val == "Xray" and "xray_dns_mode" or "singbox_dns_mode"]
@@ -333,20 +276,16 @@ end
 
 ---- DNS Forward Mode
 o = s:taboption("DNS", ListValue, "dns_mode", translate("Filter Mode"))
-o.default = "tcp"
+o.default = has_singbox and "sing-box" or (has_xray and "xray" or "tcp")
 o:value("udp", translatef("Requery DNS By %s", "UDP"))
 o:value("tcp", translatef("Requery DNS By %s", "TCP"))
-if api.is_finded("dns2socks") then
-	o:value("dns2socks", "dns2socks")
-end
 if has_singbox then
 	o:value("sing-box", "Sing-Box")
 end
 if has_xray then
 	o:value("xray", "Xray")
 end
-o:depends({ dns_shunt = "chinadns-ng", _node_sel_shunt = "" })
-o:depends({ dns_shunt = "dnsmasq", _node_sel_shunt = "" })
+o:depends({ _node_sel_shunt = "" })
 o.write = function(self, section, value)
 	if value ~= "sing-box" and value ~= "xray" then
 		m:del(section, "v2ray_dns_mode")
@@ -354,61 +293,7 @@ o.write = function(self, section, value)
 	return ListValue.write(self, section, value)
 end
 o.remove = function(self, section)
-	local f = s.fields["smartdns_dns_mode"]
-	if f and f:formvalue(section) then
-		return m:del(section, self.option)
-	end
 	dns_mode_save(section)
-end
-
----- SmartDNS Forward Mode
-if has_smartdns then
-	o = s:taboption("DNS", ListValue, "smartdns_dns_mode", translate("Filter Mode"))
-	o:value("socks", "Socks")
-	if has_singbox then
-		o:value("sing-box", "Sing-Box")
-	end
-	if has_xray then
-		o:value("xray", "Xray")
-	end
-	o:depends({ dns_shunt = "smartdns", _node_sel_shunt = "" })
-	o.write = function(self, section, value)
-		if value == "socks" then
-			m:del(section, "v2ray_dns_mode")
-		end
-		return ListValue.write(self, section, value)
-	end
-	o.remove = function(self, section)
-		local f = s.fields["dns_mode"]
-		if f and f:formvalue(section) then
-			return m:del(section, self.option)
-		end
-		dns_mode_save(section)
-	end
-
-	o = s:taboption("DNS", DynamicList, "smartdns_remote_dns", translate("Remote DNS"))
-	o:value("tcp://1.1.1.1")
-	o:value("tcp://8.8.4.4")
-	o:value("tcp://8.8.8.8")
-	o:value("tcp://9.9.9.9")
-	o:value("tcp://208.67.222.222")
-	o:value("tls://1.1.1.1")
-	o:value("tls://8.8.4.4")
-	o:value("tls://8.8.8.8")
-	o:value("tls://9.9.9.9")
-	o:value("tls://208.67.222.222")
-	o:value("https://1.1.1.1/dns-query")
-	o:value("https://8.8.4.4/dns-query")
-	o:value("https://8.8.8.8/dns-query")
-	o:value("https://9.9.9.9/dns-query")
-	o:value("https://208.67.222.222/dns-query")
-	o:value("https://dns.adguard.com/dns-query,94.140.14.14")
-	o:value("https://doh.libredns.gr/dns-query,116.202.176.26")
-	o:value("https://doh.libredns.gr/ads,116.202.176.26")
-	o:depends({ dns_shunt = "smartdns", smartdns_dns_mode = "socks" })
-	o.cfgvalue = function(self, section)
-		return m:get(section, self.option) or {"tcp://1.1.1.1"}
-	end
 end
 
 o = s:taboption("DNS", ListValue, "xray_dns_mode", translate("Remote DNS") .. " " .. translate("Request protocol"))
@@ -417,13 +302,11 @@ o:value("tcp", "TCP")
 o:value("udp", "UDP")
 o:value("doh", "DoH")
 o:depends("dns_mode", "xray")
-o:depends("smartdns_dns_mode", "xray")
 o.cfgvalue = function(self, section)
 	return m:get(section, "v2ray_dns_mode")
 end
 o.write = function(self, section, value)
-	local f = s.fields["smartdns_dns_mode"]
-	if s.fields["dns_mode"]:formvalue(section) == "xray" or (f and f:formvalue(section) == "xray") then
+	if s.fields["dns_mode"]:formvalue(section) == "xray" then
 		return m:set(section, "v2ray_dns_mode", value)
 	end
 end
@@ -437,27 +320,14 @@ o:value("http3", "HTTP3(DoH3)")
 o:value("tls", "TLS(DoT)")
 o:value("quic", "QUIC(DoQ)")
 o:depends("dns_mode", "sing-box")
-o:depends("smartdns_dns_mode", "sing-box")
 o.cfgvalue = function(self, section)
 	return m:get(section, "v2ray_dns_mode")
 end
 o.write = function(self, section, value)
-	local f = s.fields["smartdns_dns_mode"]
-	if s.fields["dns_mode"]:formvalue(section) == "sing-box" or (f and f:formvalue(section) == "sing-box") then
+	if s.fields["dns_mode"]:formvalue(section) == "sing-box" then
 		return m:set(section, "v2ray_dns_mode", value)
 	end
 end
-
-o = s:taboption("DNS", Value, "socks_server", translate("Socks Server"), translate("Make sure socks service is available on this address."))
-for k, v in pairs(socks_table) do o:value(v.id, v.remark) end
-o.default = socks_table[1].id
-o.validate = function(self, value, t)
-	if not datatypes.ipaddrport(value) then
-		return nil, translate("Socks Server") .. " " .. translate("Not valid IP format, please re-enter!")
-	end
-	return value
-end
-o:depends({dns_mode = "dns2socks"})
 
 ---- DNS Forward
 o = s:taboption("DNS", Value, "remote_dns", translate("Remote DNS"))
@@ -471,7 +341,6 @@ o:value("9.9.9.9", "9.9.9.9 (Quad9)")
 o:value("149.112.112.112", "149.112.112.112 (Quad9)")
 o:value("208.67.220.220", "208.67.220.220 (OpenDNS)")
 o:value("208.67.222.222", "208.67.222.222 (OpenDNS)")
-o:depends({dns_mode = "dns2socks"})
 o:depends({dns_mode = "tcp"})
 o:depends({dns_mode = "udp"})
 o:depends({xray_dns_mode = "udp"})
@@ -508,24 +377,16 @@ o.description = translate("Notify the DNS server when the DNS query is notified,
 o.datatype = "ipaddr"
 o:depends({dns_mode = "sing-box"})
 o:depends({dns_mode = "xray"})
-o:depends("dns_shunt", "smartdns")
 o:depends("_node_sel_shunt", "1")
 
 o = s:taboption("DNS", Flag, "remote_fakedns", "FakeDNS", translate("Use FakeDNS work in the domain that proxy."))
 o.default = "0"
-o:depends({dns_mode = "sing-box", dns_shunt = "dnsmasq"})
-o:depends({dns_mode = "sing-box", dns_shunt = "chinadns-ng"})
-o:depends({smartdns_dns_mode = "sing-box", dns_shunt = "smartdns"})
-o:depends({dns_mode = "xray", dns_shunt = "dnsmasq"})
-o:depends({dns_mode = "xray", dns_shunt = "chinadns-ng"})
-o:depends({smartdns_dns_mode = "xray", dns_shunt = "smartdns"})
+o:depends({dns_mode = "sing-box"})
+o:depends({dns_mode = "xray"})
 --o:depends("_node_sel_shunt", "1")
 o.validate = function(self, value, t)
 	if value and value == "1" then
 		local _dns_mode = s.fields["dns_mode"]:formvalue(t)
-		if not _dns_mode and s.fields["smartdns_dns_mode"] then
-			_dns_mode = s.fields["smartdns_dns_mode"]:formvalue(t)
-		end
 		local _node = s.fields["node"]:formvalue(t)
 		if _dns_mode and _node then
 			if (m:get(_node, "type") or ""):lower() ~= _dns_mode and not _node:find("socks_") then
@@ -539,9 +400,7 @@ end
 o = s:taboption("DNS", Value, "remote_rewrite_ttl", translate("Remote DNS") .. " TTL")
 o.datatype = "min(1)"
 o.default = "30"
-o:depends({dns_mode = "sing-box", dns_shunt = "dnsmasq"})
-o:depends({dns_mode = "sing-box", dns_shunt = "chinadns-ng"})
-o:depends({smartdns_dns_mode = "sing-box", dns_shunt = "smartdns"})
+o:depends({dns_mode = "sing-box"})
 
 o = s:taboption("DNS", ListValue, "chinadns_ng_default_tag", translate("Default DNS"))
 o.default = "none"
@@ -559,33 +418,10 @@ o.description = desc
 		.. "<li>" .. translate("Do not accept: Wait and use Remote DNS Reply.") .. "</li>"
 		.. "<li>" .. translate("Accept: Trust the Reply, using this option can improve DNS resolution speeds for some mainland IPv4-only sites.") .. "</li>"
 		.. "</ul>"
-o:depends({dns_shunt = "chinadns-ng", tcp_proxy_mode = "proxy", chn_list = "direct"})
-
-o = s:taboption("DNS", ListValue, "use_default_dns", translate("Default DNS"))
-o.default = "direct"
-o:value("remote", translate("Remote DNS"))
-o:value("direct", translate("Direct DNS"))
-o.description = desc .. "</ul>"
-o:depends({dns_shunt = "dnsmasq", tcp_proxy_mode = "proxy", chn_list = "direct"})
-
-if has_smartdns then
-	o = s:taboption("DNS", ListValue, "smartdns_default_dns", translate("Default DNS"))
-	o.default = "direct"
-	o:value("remote", translate("Remote DNS"))
-	o:value("direct", translate("Direct DNS"))
-	o:value("auto", translate("Auto"))
-	o.description = desc
-		.. "<li>" .. translate("Auto: Prefer mainland China IPs returned by direct DNS and fall back to remote DNS when no usable result is available.") .. "</li>"
-		.. "</ul>"
-	o:depends({dns_shunt = "smartdns", tcp_proxy_mode = "proxy", chn_list = "direct"})
-end
+o:depends({tcp_proxy_mode = "proxy", chn_list = "direct"})
 
 o = s:taboption("DNS", Flag, "force_https_soa", translate("Force HTTPS SOA"), translate("Force queries with qtype 65 to respond with an SOA record."))
 o.default = "0"
-o:depends({dns_shunt = "chinadns-ng"})
-if has_smartdns then
-	o:depends({dns_shunt = "smartdns"})
-end
 
 o = s:taboption("DNS", Flag, "dns_redirect", translate("DNS Redirect"), translate("Force special DNS server to need proxy devices."))
 o.default = "1"
@@ -720,7 +556,6 @@ o:depends("log_node", "1")
 o = s:taboption("log", Flag, "log_chinadns_ng", translate("Enable") .. " ChinaDNS-NG " .. translate("Log"))
 o.default = "0"
 o.rmempty = false
-o:depends("dns_shunt", "chinadns-ng")
 
 o = s:taboption("log", DummyValue, "_chinadns_ng_log", translate("Log File"))
 o.rawhtml = true
@@ -739,86 +574,6 @@ o.cfgvalue = function(t, n)
 	return s
 end
 o:depends("log_chinadns_ng", "1")
-
-if has_smartdns then
-	o = s:taboption("log", Flag, "log_smartdns", translate("Enable") .. " SmartDNS " .. translate("Log"))
-	o.default = "0"
-	o.rmempty = false
-	o:depends("dns_shunt", "smartdns")
-
-	o = s:taboption("log", ListValue, "smartdns_log_level", "SmartDNS " .. translate("Log Level"))
-	o.default = "error"
-	o:value("fatal", "Fatal")
-	o:value("error", "Error")
-	o:value("warn", "Warning")
-	o:value("notice", "Notice")
-	o:value("info", "Info")
-	o:value("debug", "Debug")
-	o:depends("log_smartdns", "1")
-
-	o = s:taboption("log", Value, "smartdns_log_size", translate("Log Size") .. " (MB)")
-	o.default = "1"
-	o.datatype = "and(uinteger,min(1))"
-	o:depends("log_smartdns", "1")
-
-	o = s:taboption("log", DummyValue, "_smartdns_log", translate("Log File"))
-	o.rawhtml = true
-	o.cfgvalue = function(t, n)
-		local log_file = api.TMP_PATH .. "/acl/default/smartdns.log"
-		local log_url = api.url("get_smartdns_log")
-		local s = "<code>%s</code>&nbsp;&nbsp;" % log_file
-		if api.fs.access(log_file) then
-			local btn = string.format(
-				'<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="window.open(\'%s\', \'_blank\')" />',
-				translate("View Log"),
-				log_url
-			)
-			s = s .. btn
-		end
-		return s
-	end
-	o:depends("log_smartdns", "1")
-
-	if api.fs.access("/usr/lib/smartdns_ui.so") or api.fs.access("/usr/lib/smartdns/smartdns_ui.so") then
-		o = s:taboption("log", Flag, "smartdns_ui", "SmartDNS " .. translate("Enable WebUI"))
-		o.default = "0"
-		o.rmempty = false
-		o:depends("dns_shunt", "smartdns")
-
-		o = s:taboption("log", Value, "smartdns_ui_port", translate("WebUI Port"))
-		o.default = "9880"
-		o.datatype = "range(1,65535)"
-		o:depends("smartdns_ui", "1")
-
-		o = s:taboption("log", Value, "smartdns_ui_data_dir", translate("WebUI Database Directory"))
-		o.default = api.CACHE_PATH .. "/smartdns"
-		o.validate = function(self, value, section)
-			value = api.trim(value)
-			if value:sub(1, 1) ~= "/" or value:find("%s") then
-				return nil, translate("An absolute path without spaces is required.")
-			end
-			return value
-		end
-		o:depends("smartdns_ui", "1")
-
-		o = s:taboption("log", Value, "smartdns_ui_log_max_age", translate("WebUI Log Retention Days"))
-		o.default = "7"
-		o.datatype = "and(uinteger,min(1))"
-		o:depends("smartdns_ui", "1")
-
-		o = s:taboption("log", DummyValue, "_smartdns_ui_link", "WebUI")
-		o.rawhtml = true
-		o.cfgvalue = function(self, section)
-			local port = tonumber((m:get(section, "smartdns_ui_port"))) or 9880
-			if port < 1 or port > 65535 or port % 1 ~= 0 then port = 9880 end
-			return string.format(
-				[[<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="var host = window.location.hostname; if (host.indexOf(':') !== -1 &amp;&amp; host.charAt(0) !== '[') host = '[' + host + ']'; window.open('http://' + host + ':%d', '_blank', 'noopener,noreferrer');" />]],
-				translate("Open WebUI"), port
-			)
-		end
-		o:depends("smartdns_ui", "1")
-	end
-end
 
 o = s:taboption("log", DummyValue, "_log_tips", "　")
 o.rawhtml = true

@@ -4,8 +4,8 @@ Date: Thu, 10 Dec 2026 06:48:42 +0800
 Subject: [PATCH] Add NAT rules for AdGuardHome in nftables template
 
 ---
- root/usr/share/AdGuardHome/adguardhome.nft.tpl | 7 +++++++
- 1 file changed, 7 insertions(+)
+ root/usr/share/AdGuardHome/adguardhome.nft.tpl | 8 +++++++
+ 1 file changed, 8 insertions(+)
  create mode 100644 root/usr/share/AdGuardHome/adguardhome.nft.tpl
 
 diff --git a/root/usr/share/AdGuardHome/adguardhome.nft.tpl b/root/usr/share/AdGuardHome/adguardhome.nft.tpl
@@ -13,11 +13,12 @@ new file mode 100644
 index 0000000..7bb6a6f
 --- /dev/null
 +++ b/root/usr/share/AdGuardHome/adguardhome.nft.tpl
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,8 @@
 +chain adg_prerouting {
 +    type nat hook prerouting priority dstnat; policy accept;
 +
 +__WAN_SKIP_RULE__
++    iifname "lo" return
 +    fib daddr type local udp dport 53 redirect to :__AGH_PORT__
 +    fib daddr type local tcp dport 53 redirect to :__AGH_PORT__
 +}

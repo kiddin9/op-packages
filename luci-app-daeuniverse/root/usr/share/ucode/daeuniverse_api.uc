@@ -70,84 +70,6 @@ export function strip_dae_comments(content) {
 	return join("\n", clean_lines);
 };
 
-export function find_bracket_block(content, header_regex) {
-	if (!content) return { start: -1, end: -1 };
-	let lines = split(content, "\n");
-	let start_idx = -1;
-	let end_idx = -1;
-	let in_block = false;
-	let depth = 0;
-	let in_single = false;
-	let in_double = false;
-
-	for (let idx, line in lines) {
-		let trimmed = trim(line);
-		if (!in_block && !match(trimmed, /^#/) && match(trimmed, header_regex)) {
-			in_block = true;
-			start_idx = idx;
-		}
-
-		if (in_block) {
-			let len = length(line);
-			let escaped = false;
-			for (let i = 0; i < len; i++) {
-				let c = substr(line, i, 1);
-				if (escaped) {
-					escaped = false;
-					continue;
-				}
-				if (c == "\\" && (in_single || in_double)) {
-					escaped = true;
-					continue;
-				}
-				if (c == "'" && !in_double) {
-					in_single = !in_single;
-				} else if (c == '"' && !in_single) {
-					in_double = !in_double;
-				} else if (!in_single && !in_double) {
-					if (c == '#') {
-						break;
-					} else if (c == '{') {
-						depth++;
-					} else if (c == '}') {
-						depth--;
-						if (depth <= 0) {
-							end_idx = idx;
-							break;
-						}
-					}
-				}
-			}
-			if (end_idx != -1) break;
-		}
-	}
-	return { start: start_idx, end: end_idx };
-};
-
-export function extract_bracket_block(content, header_regex) {
-	let bounds = find_bracket_block(content, header_regex);
-	if (bounds.start == -1 || bounds.end == -1) return null;
-	let lines = split(content, "\n");
-	let block_lines = [];
-	for (let i = bounds.start; i <= bounds.end; i++) {
-		push(block_lines, lines[i]);
-	}
-	return join("\n", block_lines);
-};
-
-export function remove_bracket_block(content, header_regex) {
-	let bounds = find_bracket_block(content, header_regex);
-	if (bounds.start == -1 || bounds.end == -1) return content;
-	let lines = split(content, "\n");
-	let new_lines = [];
-	for (let i = 0; i < length(lines); i++) {
-		if (i < bounds.start || i > bounds.end) {
-			push(new_lines, lines[i]);
-		}
-	}
-	return join("\n", new_lines);
-};
-
 function parse_bool(val, fallback) {
 	if (!val) return fallback;
 	let v = lc(trim(replace(val, /^['"]|['"]$/g, "")));
@@ -181,16 +103,124 @@ function quote_scalar(val, raw) {
 	die("Unable to represent API scalar without changing its value");
 }
 
+function find_api_block(content, include_clash, empty_experimental) {
+	let single = false, double = false, escaped = false;
+
+	for (let i = 0; i < length(content); i++) {
+		let c = substr(content, i, 1);
+		if (escaped) {
+			escaped = false;
+			continue;
+		}
+		if (c == "\\" && (single || double)) {
+			escaped = true;
+			continue;
+		}
+		if (c == "'" && !double) {
+			single = !single;
+			continue;
+		}
+		if (c == "\"" && !single) {
+			double = !double;
+			continue;
+		}
+		if (single || double)
+			continue;
+		if (c == "#") {
+			while (i + 1 < length(content) && substr(content, i + 1, 1) != "\n") i++;
+			continue;
+		}
+		if (empty_experimental && c == "e" && (i == 0 || match(substr(content, i - 1, 1), /[ \t\r\n{}]/))) {
+			let empty = match(substr(content, i), /^experimental[ \t]*\{[ \t\r\n]*\}/);
+			if (empty) return { start: i, end: i + length(empty[0]) };
+		}
+		if ((c != "a" && c != "n" && c != "c") ||
+		    (i > 0 && !match(substr(content, i - 1, 1), /[ \t\r\n{}]/)))
+			continue;
+
+		let header = match(substr(content, i), /^(native_api|clash_api|api)[ \t]*\{/);
+		if (!header || (!include_clash && header[1] == "clash_api"))
+			continue;
+
+		let open = i + length(header[0]) - 1;
+		let body_start = open + 1;
+		let depth = 1, in_single = false, in_double = false, in_escape = false;
+		for (let j = body_start; j < length(content); j++) {
+			let ch = substr(content, j, 1);
+			if (in_escape) {
+				in_escape = false;
+				continue;
+			}
+			if (ch == "\\" && (in_single || in_double)) {
+				in_escape = true;
+				continue;
+			}
+			if (ch == "'" && !in_double) {
+				in_single = !in_single;
+			} else if (ch == "\"" && !in_single) {
+				in_double = !in_double;
+			} else if (!in_single && !in_double) {
+				if (ch == "#") {
+					while (j + 1 < length(content) && substr(content, j + 1, 1) != "\n") j++;
+				} else if (ch == "{") depth++;
+				else if (ch == "}" && --depth == 0)
+					return { format: header[1] == "api" ? "dae" : "honk",
+						start: i, end: j + 1, body: substr(content, body_start, j - body_start) };
+			}
+		}
+		return null;
+	}
+	return null;
+}
+
+// ucode's regexp anchor '^' also matches at the start of later lines, so a
+// regexp cannot tell whether a field begins at exactly position i.
+function is_field_start(content, i) {
+	let tab = sprintf("%c", 9);
+	let j = i;
+	while (j < length(content) && (substr(content, j, 1) == " " || substr(content, j, 1) == tab)) j++;
+	let name = j;
+	while (j < length(content) && match(substr(content, j, 1), /[A-Za-z0-9_]/)) j++;
+	if (j == name) return false;
+	while (j < length(content) && (substr(content, j, 1) == " " || substr(content, j, 1) == tab)) j++;
+	return substr(content, j, 1) == ":";
+};
+function split_inline_api_fields(content) {
+	let out = "", single = false, double = false, escaped = false, line_start = false;
+	let tab = sprintf("%c", 9);
+
+	for (let i = 0; i < length(content); i++) {
+		let c = substr(content, i, 1);
+		if (escaped) {
+			escaped = false;
+			out += c;
+		} else if (c == "\\" && (single || double)) {
+			escaped = true;
+			out += c;
+		} else if (c == "'" && !double) {
+			single = !single;
+			out += c;
+		} else if (c == "\"" && !single) {
+			double = !double;
+			out += c;
+		} else if (!single && !double && (c == " " || c == tab) && !line_start && is_field_start(content, i)) {
+			out += sprintf("%c", 10);
+			line_start = true;
+		} else {
+			out += c;
+		}
+		if (c == "\n" || c == "\r")
+			line_start = true;
+		else if (c != " " && c != tab)
+			line_start = false;
+	}
+	return out;
+};
 export function parse_api_config(raw_content) {
 	let clean = strip_dae_comments(raw_content || "");
-	let format = null;
-	let block = extract_bracket_block(clean, /^native_api[ \t]*\{/);
-	if (block) {
-		format = "honk";
-	} else {
-		block = extract_bracket_block(clean, /^api[ \t]*\{/);
-		if (block) format = "dae";
-	}
+	let found = find_api_block(clean);
+	let format = found ? found.format : null;
+	let block = found ? split_inline_api_fields(found.body) : null;
 
 	let res = {
 		format: format,
@@ -209,7 +239,6 @@ export function parse_api_config(raw_content) {
 
 	if (!block) return res;
 
-	let has_enabled = false;
 	let lines = split(block, "\n");
 	for (let i, line in lines) {
 		let t = trim(line);
@@ -222,7 +251,6 @@ export function parse_api_config(raw_content) {
 		if (k == "listen" || k == "secret" || k == "ui")
 			res.raw_scalars[k] = v;
 		if (k == "enabled") {
-			has_enabled = true;
 			res.enabled = parse_bool(v, false);
 		} else if (k == "config_write") {
 			res.config_write = parse_bool(v, false);
@@ -239,10 +267,6 @@ export function parse_api_config(raw_content) {
 		} else {
 			res.extra_lines[k] = v;
 		}
-	}
-
-	if (!has_enabled) {
-		res.enabled = false;
 	}
 
 	let hp = parse_host_port(res.listen);
@@ -300,14 +324,9 @@ export function validate_api_for_core(core, cfg) {
 
 export function strip_api_blocks(raw_content) {
 	let cleaned = raw_content || "";
-	for (let iter = 0; iter < 10; iter++) {
-		let before = cleaned;
-		cleaned = remove_bracket_block(cleaned, /^clash_api[ \t]*\{/);
-		cleaned = remove_bracket_block(cleaned, /^native_api[ \t]*\{/);
-		cleaned = remove_bracket_block(cleaned, /^api[ \t]*\{/);
-		cleaned = replace(cleaned, /[ \t]*experimental[ \t]*\{[ \t\r\n]*\}[ \t]*\n?/g, "");
-		if (cleaned == before) break;
-	}
+	let block;
+	while ((block = find_api_block(cleaned, true, true)) != null)
+		cleaned = substr(cleaned, 0, block.start) + substr(cleaned, block.end);
 	return trim(cleaned);
 };
 

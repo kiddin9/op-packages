@@ -4,12 +4,11 @@ local map = self.map
 local api = map.api
 local config = map.config
 
-local has_ss_rust = api.is_finded("sslocal")
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
 local has_hysteria2 = api.finded_com("hysteria")
 
-local ss_type = api.get_core("ss_type", {{has_ss_rust,"shadowsocks-rust"},{has_singbox,"sing-box"},{has_xray,"xray"}})
+local ss_type = api.get_core("ss_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
 local trojan_type = api.get_core("trojan_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
 local vmess_type = api.get_core("vmess_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
 local vless_type = api.get_core("vless_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
@@ -210,10 +209,7 @@ local current_node = map:get(section)
 
 		var dom_prefix = null
 		var protocol = ""
-		if (v_type === "SS-Rust") {
-			dom_prefix = "ssrust_"
-			protocol = "ss"
-		} else if (v_type === "SSR") {
+		if (v_type === "SSR") {
 			dom_prefix = "ssr_"
 			protocol = "ssr"
 		} else if (v_type === "Hysteria2") {
@@ -240,7 +236,7 @@ local current_node = map:get(section)
 			}
 		}
 		var url = null;
-		if (v_type === "SS-Rust" || ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "shadowsocks")) {
+		if ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "shadowsocks") {
 			protocol = "ss"
 			var v_port = opt.get(dom_prefix + "port");
 			var v_method = opt.get(dom_prefix + "method") || opt.get(dom_prefix + "ss_method");
@@ -277,7 +273,7 @@ local current_node = map:get(section)
 			opt.get(dom_prefix + "tcp_fast_open")?.checked && (params += "&tfo=1");
 
 			var v_plugin_dom = opt.get(dom_prefix + "plugin");
-			if (v_plugin_dom) {
+			if (opt.get(dom_prefix + "plugin_enabled")?.checked && v_plugin_dom) {
 				var v_plugin = v_plugin_dom.value;
 				if (v_plugin && v_plugin != "none") {
 					if (v_plugin == "simple-obfs" || v_plugin == "obfs-local") {
@@ -1140,20 +1136,17 @@ local current_node = map:get(section)
 				pluginOpts = pluginParams.join(";");
 			}
 
-			const needUpgrade = ss_type !== "Xray" && ss_type !== "sing-box" &&
-					queryParam.type && queryParam.type !== "tcp" &&
-					queryParam.headerType && queryParam.headerType !== "none";
-			if (has_xray && (ss_type == "xray" || needUpgrade || queryParam.type === "xhttp")) {
+			const needSingboxPlugin = has_singbox && (Boolean(queryParam["shadow-tls"]) || (plugin && plugin !== "none" && plugin !== "obfs-local" && plugin !== "simple-obfs"));
+			if (has_xray && !needSingboxPlugin && (ss_type == "xray" || !has_singbox || queryParam.type === "xhttp")) {
 				dom_prefix = "xray_";
 				opt.set('type', "Xray");
 				opt.set(dom_prefix + 'protocol', "shadowsocks");
-			} else if (has_singbox && (ss_type == "sing-box" || needUpgrade)) {
+			} else if (has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
 				opt.set(dom_prefix + 'protocol', "shadowsocks");
 			} else {
-				dom_prefix = "ssrust_";
-				opt.set('type', "SS-Rust");
+				return;
 			}
 
 			const _method = (method || "none").toLowerCase();
@@ -1196,9 +1189,7 @@ local current_node = map:get(section)
 				if (plugin === "shadow-tls") {
 					pluginOpts = pluginOpts.replace(/(^|;)password=/, '$1passwd=');
 					pluginOpts = pluginOpts.replace(/(^|;)version=([123])(?=;|$)/, '$1v$2=1');
-					if (dom_prefix === "ssrust_") {
-						opt.set(dom_prefix + 'plugin_opts', pluginOpts || "");
-					} else if (dom_prefix === "singbox_") {
+					if (dom_prefix === "singbox_") {
 						const opts = Object.fromEntries(pluginOpts.split(';').map(item => item.split('=', 2)));
 						const host = opts.host;
 						const password = opts.passwd;
@@ -1332,12 +1323,7 @@ local current_node = map:get(section)
 							return "";
 						}
 					}
-					if (dom_prefix === "ssrust_") {
-						opt.set(dom_prefix + 'plugin_enabled', true);
-						opt.set(dom_prefix + 'plugin', "shadow-tls");
-						let shadowtlsOpt = parseShadowTLSParams(queryParam["shadow-tls"]);
-						opt.set(dom_prefix + 'plugin_opts', shadowtlsOpt || "");
-					} else if (dom_prefix === "singbox_") {
+					if (dom_prefix === "singbox_") {
 						let shadowtlsOpt = {};
 						parseShadowTLSParams(queryParam["shadow-tls"], shadowtlsOpt);
 						if (Object.keys(shadowtlsOpt).length > 0) {

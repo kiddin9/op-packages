@@ -55,97 +55,6 @@ local KNOWN_DOH_IPS = {
 	["doh.360.cn"] = "101.226.4.6",
 }
 
-local GEO_VAR = {
-	OK = nil,
-	WARNED = nil,
-	DIR = nil,
-	SITE_PATH = nil,
-	IP_PATH = nil,
-	SITE_TAGS = {},
-	IP_TAGS = {},
-	TO_SRS_PATH = CACHE_PATH .."/singbox_srss/"
-}
-
-local function init_geo_paths()
-	if not GEO_VAR.DIR then
-		GEO_VAR.DIR = (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "")
-		GEO_VAR.SITE_PATH = GEO_VAR.DIR .. "/geosite.dat"
-		GEO_VAR.IP_PATH = GEO_VAR.DIR .. "/geoip.dat"
-	end
-end
-
-local function can_use_local_geo(prefix)
-	init_geo_paths()
-	local dat_path = (prefix == "geosite") and GEO_VAR.SITE_PATH or GEO_VAR.IP_PATH
-	if not dat_path or (fs.stat(dat_path, "size") or 0) == 0 then
-		return false
-	end
-	if not GEO_VAR.OK then
-		GEO_VAR.OK = (api.finded_com("geoview") and api.compare_versions(api.get_app_version("geoview"), ">=", "0.1.10")) and 1 or 0
-	end
-	if GEO_VAR.OK == 1 then
-		if not fs.access(GEO_VAR.TO_SRS_PATH) then
-			fs.mkdirr(GEO_VAR.TO_SRS_PATH)
-		end
-		return true
-	end
-	return false
-end
-
-function check_geoview()
-	init_geo_paths()
-	if not GEO_VAR.OK then
-		-- Only get once
-		GEO_VAR.OK = (api.finded_com("geoview") and api.compare_versions(api.get_app_version("geoview"), ">=", "0.1.10")) and 1 or 0
-	end
-	if GEO_VAR.OK == 0 then
-		if not GEO_VAR.WARNED then
-			GEO_VAR.WARNED = true
-			api.log("提示：未检测到可用的 Geoview 组件，Sing-Box 本地 Geo 转换将自动回退为远程 .srs 规则集。")
-		end
-	else
-		if not fs.access(GEO_VAR.TO_SRS_PATH) then
-			fs.mkdirr(GEO_VAR.TO_SRS_PATH)
-		end
-	end
-	return GEO_VAR.OK
-end
-
-function geo_convert_srs(var)
-	if check_geoview() ~= 1 then
-		return
-	end
-	local geo_path = var["geo_path"]
-	local prefix = var["prefix"]
-	local rule_name = var["rule_name"]
-	local output_srs_file = GEO_VAR.TO_SRS_PATH .. prefix .. "-" .. rule_name .. ".srs"
-	local bin = api.finded_com("geoview")
-	if not fs.access(output_srs_file) and bin then
-		local cmd = string.format("%q -type %q -action convert -input %q -list %q -output %q -lowmem=true",
-			bin, prefix, geo_path, rule_name, output_srs_file)
-		local code, out = api.exec_call(cmd)
-		if code ~= 0 or not fs.access(output_srs_file) then
-			api.log(string.format("  - %s:%s 转换为srs格式：%s [%s]", prefix, rule_name, "failed!", out))
-		end
-	end
-end
-
-local function convert_geofile()
-	if check_geoview() ~= 1 then
-		return
-	end
-	local function convert(file_path, prefix, tags)
-		if next(tags) and fs.access(file_path) then
-			for k in pairs(tags) do
-				geo_convert_srs({["geo_path"] = file_path, ["prefix"] = prefix, ["rule_name"] = k})
-			end
-		end
-	end
-	--api.log("Sing-Box 规则集转换：")
-	convert(GEO_VAR.SITE_PATH, "geosite", GEO_VAR.SITE_TAGS)
-	convert(GEO_VAR.IP_PATH, "geoip", GEO_VAR.IP_TAGS)
-end
-
 local function get_log_level(s)
 	if s == "warning" then s = "warn" end
 	return s
@@ -153,15 +62,9 @@ end
 
 local function find_local_srs_seed(prefix, rule_name)
 	if not prefix or not rule_name or rule_name == "" then return nil end
-	init_geo_paths()
-	local fname = prefix .. "-" .. rule_name .. ".srs"
-	for _, candidate in ipairs({
-		GEO_VAR.TO_SRS_PATH .. fname,
-		"/usr/share/sing-box/" .. fname,
-	}) do
-		if (fs.stat(candidate, "size") or 0) > 0 then
-			return candidate
-		end
+	local candidate = "/usr/share/sing-box/" .. prefix .. "-" .. rule_name .. ".srs"
+	if (fs.stat(candidate, "size") or 0) > 0 then
+		return candidate
 	end
 	return nil
 end
@@ -1463,28 +1366,6 @@ function gen_config(var)
 		if not prefix or not rule_name or rule_name == "" then
 			return nil
 		end
-		if can_use_local_geo(prefix) then
-			local srs_path = GEO_VAR.TO_SRS_PATH .. prefix .. "-" .. rule_name .. ".srs"
-			if not NO_RUN and not fs.access(srs_path) then
-				local geo_path = (prefix == "geosite") and GEO_VAR.SITE_PATH or GEO_VAR.IP_PATH
-				geo_convert_srs({
-					["geo_path"] = geo_path,
-					["prefix"] = prefix,
-					["rule_name"] = rule_name,
-				})
-			end
-			if NO_RUN or fs.access(srs_path) then
-				if prefix == "geosite" then
-					GEO_VAR.SITE_TAGS[rule_name] = true
-				else
-					GEO_VAR.IP_TAGS[rule_name] = true
-				end
-				return parse_rule_set("local:" .. srs_path)
-			end
-			if run_in_global and not NO_RUN then
-				api.log(string.format("  - 本地 %s.dat 未包含或无法转换 [%s]，已自动回退远程 .srs 规则集", prefix, rule_name))
-			end
-		end
 		local safe_name = rule_name:gsub("@", "_at_"):gsub("!", "_not_"):gsub("[^%w_%-]", "_")
 		local encoded_name = rule_name:lower():gsub("@", "%%40")
 		local seed_path = (version_ge_1_14_0 and not NO_RUN) and find_local_srs_seed(prefix, rule_name:lower()) or nil
@@ -1846,8 +1727,6 @@ function gen_config(var)
 				rules = rules,
 				dns_domain_rules = dns_domain_rules,
 				add_rule_set = add_rule_set,
-				geo_rule_set = geo_rule_set,
-				GEO_VAR = GEO_VAR,
 				get_node_by_id = get_node_by_id,
 				gen_outbound_get_tag = gen_outbound_get_tag,
 				singbox_settings = singbox_settings,
@@ -1925,24 +1804,7 @@ function gen_config(var)
 				local domain_list = read_proxy_list("/etc/passwall/rules/proxy_host")
 				local ip_list = read_proxy_list("/etc/passwall/rules/proxy_ip")
 
-				local bin = api.finded_com("geoview")
-				local gfw_rule
-				if bin then
-					local geo_file = (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "") .. "/geosite.dat"
-					if (fs.stat(geo_file, "size") or 0) > 0 and sys.call('"' .. bin .. '" -type geosite -input "' .. geo_file .. '" 2>/dev/null | grep -q "^GFW$"') == 0 then
-						gfw_rule = "geosite:gfw"
-					elseif api.compare_versions(api.get_app_version("geoview"), ">=", "0.2.8") and (fs.stat("/usr/share/passwall/rules/gfwlist", "size") or 0) > 0 then
-						local output = GEO_VAR.TO_SRS_PATH .. "geosite-gfw.srs"
-						if not fs.access(output) then
-							fs.mkdirr(GEO_VAR.TO_SRS_PATH)
-							local cmd = string.format("%s -type geosite -action convert -input /usr/share/passwall/rules/gfwlist -list '*' -output %s -format srs",
-								api.util.shellquote(bin), api.util.shellquote(output))
-							if api.exec_call(cmd) ~= 0 then fs.unlink(output) end
-						end
-						gfw_rule = fs.access(output) and ("rule-set:local:" .. output) or nil
-					end
-				end
-				gfw_rule = gfw_rule or "geosite:gfw"
+				local gfw_rule = "geosite:gfw"
 				domain_list = (domain_list == "") and gfw_rule or domain_list .. "\n" .. gfw_rule
 
 				if domain_list ~= "" or ip_list ~= "" then
@@ -2014,12 +1876,14 @@ function gen_config(var)
 					end
 
 					local has_source = false
+					local mixed_ip_mac_or = nil
 					if e.source then
 						local source_ip_cidr = {}
 						local source_mac = {}
 						local is_private = false
 						local had_unsupported_mac = false
-						string.gsub(e.source, '[^' .. " " .. ']+', function(w)
+						local raw_source = type(e.source) == "table" and table.concat(e.source, " ") or tostring(e.source)
+						string.gsub(raw_source, '[^' .. " " .. ']+', function(w)
 							w = api.trim(w)
 							if w == "" then return end
 							if w:find("geoip") == 1 then
@@ -2043,11 +1907,24 @@ function gen_config(var)
 							end
 							return
 						end
-						rule.source_ip_is_private = is_private and true or nil
-						rule.source_ip_cidr = #source_ip_cidr > 0 and source_ip_cidr or nil
-						rule.source_mac_address = #source_mac > 0 and source_mac or nil
-						if is_private or #source_ip_cidr > 0 then rule.rule_set_ip_cidr_match_source = true end
-						has_source = is_private or (#source_ip_cidr > 0) or (#source_mac > 0)
+						local has_ip_src = is_private or (#source_ip_cidr > 0)
+						local has_mac_src = (#source_mac > 0)
+						has_source = has_ip_src or has_mac_src
+						if has_ip_src and has_mac_src then
+							local ip_part = {
+								source_ip_is_private = is_private and true or nil,
+								source_ip_cidr = #source_ip_cidr > 0 and source_ip_cidr or nil,
+							}
+							mixed_ip_mac_or = {
+								type = "logical",
+								mode = "or",
+								rules = { ip_part, { source_mac_address = source_mac } },
+							}
+						else
+							rule.source_ip_is_private = is_private and true or nil
+							rule.source_ip_cidr = #source_ip_cidr > 0 and source_ip_cidr or nil
+							rule.source_mac_address = has_mac_src and source_mac or nil
+						end
 					end
 
 					--[[
@@ -2102,9 +1979,6 @@ function gen_config(var)
 								local _geosite = w:sub(1 + #"geosite:")  --适配srs
 								local t = geo_rule_set("geosite", _geosite)
 								if t then
-									if t.type == "local" then
-										GEO_VAR.SITE_TAGS[_geosite] = true
-									end
 									add_rule_set(t)
 									table.insert(rule_set, t.tag)
 									table.insert(domain_table.rule_set, t.tag)
@@ -2155,9 +2029,6 @@ function gen_config(var)
 								else
 									local t = geo_rule_set("geoip", _geoip)
 									if t then
-										if t.type == "local" then
-											GEO_VAR.IP_TAGS[_geoip] = true
-										end
 										add_rule_set(t)
 										table.insert(rule_set, t.tag)
 									end
@@ -2179,7 +2050,30 @@ function gen_config(var)
 					end
 
 					rule.rule_set = #rule_set > 0 and rule_set or nil --适配srs
-					rule.invert = e.invert == "1" and true or nil
+					local is_invert = (e.invert == "1") and true or nil
+					if mixed_ip_mac_or then
+						local r_action = rule.action
+						local r_outbound = rule.outbound
+						rule.action = nil
+						rule.outbound = nil
+						if next(rule) ~= nil then
+							rule = {
+								type = "logical",
+								mode = "and",
+								invert = is_invert,
+								action = r_action,
+								outbound = r_outbound,
+								rules = { mixed_ip_mac_or, rule },
+							}
+						else
+							mixed_ip_mac_or.invert = is_invert
+							mixed_ip_mac_or.action = r_action
+							mixed_ip_mac_or.outbound = r_outbound
+							rule = mixed_ip_mac_or
+						end
+					else
+						rule.invert = is_invert
+					end
 
 					table.insert(rules, rule)
 				end
@@ -2924,14 +2818,39 @@ function gen_proto_config(var)
 	local local_http_port = var["local_http_port"]
 	local local_http_username = var["local_http_username"]
 	local local_http_password = var["local_http_password"]
+	local local_redir_port = var["local_redir_port"]
+	local tcp_proxy_way = var["tcp_proxy_way"] or "redirect"
 	local server_proto = var["server_proto"]
 	local server_address = var["server_address"]
 	local server_port = var["server_port"]
 	local server_username = var["server_username"]
 	local server_password = var["server_password"]
+	local log_file = var["log_file"]
 
 	local inbounds = {}
 	local outbounds = {}
+
+	if local_redir_port then
+		local auto_udp_nat_max = version_ge_1_14_0 and select(1, get_adaptive_mem_profile()) or nil
+		local inbound_tproxy = {
+			type = "tproxy",
+			tag = "tproxy",
+			listen = "::",
+			listen_port = tonumber(local_redir_port),
+			udp_nat_max = auto_udp_nat_max,
+		}
+		if tcp_proxy_way ~= "tproxy" then
+			table.insert(inbounds, {
+				type = "redirect",
+				tag = "redirect_tcp",
+				listen = "::",
+				listen_port = tonumber(local_redir_port),
+			})
+			inbound_tproxy.tag = "tproxy_udp"
+			inbound_tproxy.network = "udp"
+		end
+		table.insert(inbounds, inbound_tproxy)
+	end
 
 	if local_socks_address and local_socks_port then
 		local inbound = {
@@ -2970,35 +2889,45 @@ function gen_proto_config(var)
 		table.insert(inbounds, inbound)
 	end
 
-	if server_proto ~= "nil" and server_address ~= "nil" and server_port ~= "nil" then
+	if server_proto and server_proto ~= "nil" and server_address and server_address ~= "nil" and server_port and server_port ~= "nil" then
+		local has_auth = server_username and server_username ~= "" and server_password and server_password ~= ""
 		local outbound = {
 			type = server_proto,
 			tag = "out",
 			server = server_address,
 			server_port = tonumber(server_port),
-			username = (server_username and server_password) and server_username or nil,
-			password = (server_username and server_password) and server_password or nil,
+			username = has_auth and server_username or nil,
+			password = has_auth and server_password or nil,
+			routing_mark = 255,
 		}
-		if outbound then table.insert(outbounds, outbound) end
+		table.insert(outbounds, outbound)
+	else
+		table.insert(outbounds, {
+			type = "direct",
+			tag = "out",
+			routing_mark = 255,
+		})
 	end
 
+	local has_log = (log_file and log_file ~= "" and log_file ~= "/dev/null")
 	local config = {
 		log = {
-			disabled = true,
+			disabled = not has_log,
 			level = "warn",
 			timestamp = true,
+			output = has_log and log_file or nil,
 		},
-		-- 传入连接
 		inbounds = inbounds,
-		-- 传出连接
 		outbounds = outbounds,
+		route = {
+			final = "out",
+		},
 	}
 	return jsonc.stringify(config, 1)
 end
 
 _G.gen_config = gen_config
 _G.gen_proto_config = gen_proto_config
-_G.geo_convert_srs = geo_convert_srs
 
 if arg[1] then
 	local func =_G[arg[1]]
@@ -3008,8 +2937,5 @@ if arg[1] then
 			var = jsonc.parse(arg[2])
 		end
 		print(func(var))
-		if (next(GEO_VAR.SITE_TAGS) or next(GEO_VAR.IP_TAGS)) and not NO_RUN then
-			convert_geofile()
-		end
 	end
 end

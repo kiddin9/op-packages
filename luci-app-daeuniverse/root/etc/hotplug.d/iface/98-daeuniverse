@@ -3,9 +3,13 @@
 [ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifupdate" ] || exit 0
 [ "$ACTION" = "ifupdate" ] && [ -z "$IFUPDATE_ADDRESSES" ] && [ -z "$IFUPDATE_DATA" ] && exit 0
 
-[ "$(uci -q get daeuniverse.config.enabled)" = "1" ] || exit 0
-[ "$(uci -q get daeuniverse.config.core)" = "dae" ] || exit 0
-/etc/init.d/daeuniverse running || exit 0
+dae_running() {
+    [ "$(uci -q get daeuniverse.config.enabled)" = "1" ] &&
+    [ "$(uci -q get daeuniverse.config.core)" = "dae" ] &&
+    /etc/init.d/daeuniverse running
+}
+
+dae_running || exit 0
 
 . /lib/functions/network.sh
 network_flush_cache
@@ -23,8 +27,6 @@ echo "$my_gen" > "$DEBOUNCE_FILE"
     sleep 5
     [ "$(cat "$DEBOUNCE_FILE" 2>/dev/null)" = "$my_gen" ] || exit 0
 
-    [ "$(uci -q get daeuniverse.config.enabled)" = "1" ] || exit 0
-    [ "$(uci -q get daeuniverse.config.core)" = "dae" ] || exit 0
-    /etc/init.d/daeuniverse running || exit 0
+    dae_running || exit 0
     /etc/init.d/daeuniverse hot_reload
 ) &

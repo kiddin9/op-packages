@@ -68,8 +68,6 @@ chmod +x /usr/share/passwall/*.sh
 uci -q delete passwall.@global_xray[0].sniffing
 uci -q delete passwall.@global_xray[0].route_only
 
-[ "$(uci -q get passwall.@global_haproxy[0].health_check_type)" = "passwall_logic" ] && uci -q set passwall.@global_haproxy[0].health_check_type='script_logic'
-
 for sid in $(uci show passwall | grep "=socks" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}'); do
 	if [ -z "$(echo ${sid} | grep '^socks_')" ]; then
 		new_id="socks_$(head /dev/urandom | tr -dc A-Za-z0-9 | head -c 5)"
@@ -206,6 +204,155 @@ if [ "$(uci -q get passwall.@global[0].node)" = "simpleshunt" ]; then
 		uci -q set passwall.@global[0].dns_mode='tcp'
 	fi
 	unset cur_v2_dns
+fi
+
+old_sdns_mode="$(uci -q get passwall.@global[0].smartdns_dns_mode)"
+if [ -n "$old_sdns_mode" ]; then
+	case "$old_sdns_mode" in
+		sing-box|xray)
+			uci -q set passwall.@global[0].dns_mode="$old_sdns_mode"
+			;;
+		socks)
+			if [ -x "$(command -v sing-box)" ]; then
+				uci -q set passwall.@global[0].dns_mode='sing-box'
+			elif [ -x "$(command -v xray)" ]; then
+				uci -q set passwall.@global[0].dns_mode='xray'
+			else
+				uci -q set passwall.@global[0].dns_mode='tcp'
+			fi
+			;;
+	esac
+fi
+unset old_sdns_mode
+uci -q delete "passwall.@global[0].dns_shunt"
+uci -q delete "passwall.@global[0].use_default_dns"
+uci -q delete "passwall.@global[0].socks_server"
+if [ "$(uci -q get passwall.@global[0].dns_mode)" = "dns2socks" ]; then
+	if [ -x "$(command -v sing-box)" ]; then
+		uci -q set passwall.@global[0].dns_mode='sing-box'
+	elif [ -x "$(command -v xray)" ]; then
+		uci -q set passwall.@global[0].dns_mode='xray'
+	else
+		uci -q set passwall.@global[0].dns_mode='tcp'
+	fi
+fi
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=acl_rule$/\1/p'); do
+	uci -q delete "passwall.${sid}.dns_shunt"
+	uci -q delete "passwall.${sid}.use_default_dns"
+	if [ "$(uci -q get "passwall.${sid}.dns_mode")" = "dns2socks" ]; then
+		if [ -x "$(command -v sing-box)" ]; then
+			uci -q set "passwall.${sid}.dns_mode=sing-box"
+		elif [ -x "$(command -v xray)" ]; then
+			uci -q set "passwall.${sid}.dns_mode=xray"
+		else
+			uci -q delete "passwall.${sid}.dns_mode"
+		fi
+	fi
+done
+while uci -q delete passwall.@global_haproxy[0] >/dev/null 2>&1; do :; done
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=haproxy_config$/\1/p'); do
+	uci -q delete "passwall.${sid}"
+done
+[ "$(uci -q get passwall.@global_subscribe[0].ss_type)" = "shadowsocks-rust" ] && uci -q delete passwall.@global_subscribe[0].ss_type
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=subscribe_list$/\1/p'); do
+	[ "$(uci -q get "passwall.${sid}.ss_type")" = "shadowsocks-rust" ] && uci -q delete "passwall.${sid}.ss_type"
+done
+ss_mig_core="sing-box"
+[ ! -x "$(command -v sing-box)" ] && [ -x "$(command -v xray)" ] && ss_mig_core="Xray"
+for sid in $(uci -q show passwall | sed -n "s/^passwall\.\([^.=]*\)\.type='SS-Rust'$/\1/p"); do
+	uci -q set "passwall.${sid}.type=${ss_mig_core}"
+	uci -q set "passwall.${sid}.protocol=shadowsocks"
+	_m="$(uci -q get "passwall.${sid}.method")"
+	_ssm="$(uci -q get "passwall.${sid}.ss_method")"
+	[ -z "$_m" ] && [ -n "$_ssm" ] && _m="$_ssm"
+	[ "$_m" = "plain" ] && _m="none"
+	[ -n "$_m" ] && uci -q set "passwall.${sid}.method=${_m}"
+	uci -q delete "passwall.${sid}.ss_method"
+	[ "$ss_mig_core" = "Xray" ] && uci -q set "passwall.${sid}.transport=raw"
+	_plg="$(uci -q get "passwall.${sid}.plugin")"
+	[ "$_plg" = "simple-obfs" ] && _plg="obfs-local" && uci -q set "passwall.${sid}.plugin=obfs-local"
+	if [ "$ss_mig_core" = "Xray" ]; then
+		if [ "$(uci -q get "passwall.${sid}.plugin_enabled")" = "1" ] && [ "$_plg" = "obfs-local" ]; then
+			_popts="$(uci -q get "passwall.${sid}.plugin_opts")"
+			_obfs=""
+			_ohost=""
+			for _kv in $(printf '%s' "$_popts" | tr ';' ' '); do
+				case "$_kv" in
+					obfs=*) _obfs="${_kv#obfs=}" ;;
+					obfs-host=*) _ohost="${_kv#obfs-host=}" ;;
+				esac
+			done
+			if [ "$_obfs" = "http" ]; then
+				uci -q set "passwall.${sid}.tcp_guise=http"
+				[ -n "$_ohost" ] && uci -q add_list "passwall.${sid}.tcp_guise_http_host=${_ohost}"
+				uci -q add_list "passwall.${sid}.tcp_guise_http_path=/"
+			elif [ "$_obfs" = "tls" ]; then
+				uci -q set "passwall.${sid}.tls=1"
+				[ -n "$_ohost" ] && uci -q set "passwall.${sid}.tls_serverName=${_ohost}"
+				uci -q set "passwall.${sid}.tls_allowInsecure=1"
+			fi
+		fi
+		uci -q delete "passwall.${sid}.plugin_enabled"
+		uci -q delete "passwall.${sid}.plugin"
+		uci -q delete "passwall.${sid}.plugin_opts"
+	elif [ "$_plg" = "shadow-tls" ]; then
+		_popts="$(uci -q get "passwall.${sid}.plugin_opts")"
+		uci -q set "passwall.${sid}.shadowtls=1"
+		for _kv in $(printf '%s' "$_popts" | tr ';' ' '); do
+			case "$_kv" in
+				host=*) uci -q set "passwall.${sid}.shadowtls_serverName=${_kv#host=}" ;;
+				passwd=*|password=*) uci -q set "passwall.${sid}.shadowtls_password=${_kv#*=}" ;;
+				v1=1|version=1) uci -q set "passwall.${sid}.shadowtls_version=1" ;;
+				v2=1|version=2) uci -q set "passwall.${sid}.shadowtls_version=2" ;;
+				v3=1|version=3) uci -q set "passwall.${sid}.shadowtls_version=3" ;;
+			esac
+		done
+		uci -q delete "passwall.${sid}.plugin_enabled"
+		uci -q delete "passwall.${sid}.plugin"
+		uci -q delete "passwall.${sid}.plugin_opts"
+	elif [ "$_plg" = "xray-plugin" ] || [ "$_plg" = "none" ]; then
+		uci -q delete "passwall.${sid}.plugin_enabled"
+		uci -q delete "passwall.${sid}.plugin"
+		uci -q delete "passwall.${sid}.plugin_opts"
+	fi
+	unset _m _ssm _plg _popts _kv _obfs _ohost
+done
+unset ss_mig_core
+for opt in \
+	smartdns_direct_dns \
+	smartdns_dns_mode \
+	smartdns_remote_dns \
+	smartdns_default_dns \
+	log_smartdns \
+	smartdns_log_level \
+	smartdns_log_size \
+	smartdns_ui \
+	smartdns_ui_port \
+	smartdns_ui_data_dir \
+	smartdns_ui_log_max_age
+do
+	uci -q delete "passwall.@global[0].${opt}"
+done
+
+uci -q delete "passwall.@global_rules[0].enable_geoview"
+uci -q delete "passwall.@global_rules[0].geo2rule"
+uci -q delete "passwall.@global_app[0].geoview_file"
+for sid in $(uci -q show passwall | grep "\.ruleset_url_base='local'$" | cut -d '.' -sf 2); do
+	uci -q set "passwall.${sid}.ruleset_url_base=https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
+done
+
+if [ "$(uci -q get passwall.@global[0].dns_mode)" = "sing-box" ] && [ ! -x "$(command -v sing-box)" ]; then
+	if [ -x "$(command -v xray)" ]; then
+		uci -q set passwall.@global[0].dns_mode='xray'
+	else
+		uci -q set passwall.@global[0].dns_mode='tcp'
+	fi
+elif [ "$(uci -q get passwall.@global[0].dns_mode)" = "xray" ] && [ ! -x "$(command -v xray)" ]; then
+	if [ -x "$(command -v sing-box)" ]; then
+		uci -q set passwall.@global[0].dns_mode='sing-box'
+	else
+		uci -q set passwall.@global[0].dns_mode='tcp'
+	fi
 fi
 
 uci -q commit passwall

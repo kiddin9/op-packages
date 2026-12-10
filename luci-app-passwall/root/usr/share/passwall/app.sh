@@ -22,24 +22,22 @@ check_run_environment() {
 	local prefer_nft=$(config_n_get @global_forwarding[0] prefer_nft 1)
 	local dnsmasq_info=$(dnsmasq -v 2>/dev/null)
 	local dnsmasq_ver=$(echo "$dnsmasq_info" | sed -n '1s/.*version \([0-9.]*\).*/\1/p')
-	# local dnsmasq_opts=$(echo "$dnsmasq_info" | grep -i "Compile time options")
-	local dnsmasq_ipset=0; echo "$dnsmasq_info" | grep -qw "ipset" && dnsmasq_ipset=1
-	local dnsmasq_nftset=0; echo "$dnsmasq_info" | grep -qw "nftset" && dnsmasq_nftset=1
 	local has_ipt=0; { command -v iptables-legacy || command -v iptables; } >/dev/null && has_ipt=1
 	local has_ipset=$(command -v ipset >/dev/null && echo 1 || echo 0)
 	local has_fw4=$(command -v fw4 >/dev/null && echo 1 || echo 0)
+	local has_nft=$(command -v nft >/dev/null && echo 1 || echo 0)
 	if [ "$prefer_nft" = "1" ]; then
-		if [ "$dnsmasq_nftset" -eq 1 ] && [ "$has_fw4" -eq 1 ]; then
+		if [ "$has_fw4" -eq 1 ] && [ "$has_nft" -eq 1 ]; then
 			USE_TABLES="nftables"
-		elif [ "$has_ipset" -eq 1 ] && [ "$has_ipt" -eq 1 ] && [ "$dnsmasq_ipset" -eq 1 ]; then
-			echolog "警告：nftables (fw4) 应用环境不完整，切换至 iptables。(has_fw4:$has_fw4/dnsmasq_nftset:$dnsmasq_nftset)"
+		elif [ "$has_ipset" -eq 1 ] && [ "$has_ipt" -eq 1 ]; then
+			echolog "警告：nftables (fw4) 应用环境不完整，切换至 iptables。(has_fw4:$has_fw4/has_nft:$has_nft)"
 			USE_TABLES="iptables"
 		fi
 	else
-		if [ "$has_ipset" -eq 1 ] && [ "$has_ipt" -eq 1 ] && [ "$dnsmasq_ipset" -eq 1 ]; then
+		if [ "$has_ipset" -eq 1 ] && [ "$has_ipt" -eq 1 ]; then
 			USE_TABLES="iptables"
-		elif [ "$dnsmasq_nftset" -eq 1 ] && [ "$has_fw4" -eq 1 ]; then
-			echolog "警告：iptables (fw3) 应用环境不完整，切换至 nftables。(has_ipt:$has_ipt/has_ipset:$has_ipset/dnsmasq_ipset:$dnsmasq_ipset)"
+		elif [ "$has_fw4" -eq 1 ] && [ "$has_nft" -eq 1 ]; then
+			echolog "警告：iptables (fw3) 应用环境不完整，切换至 nftables。(has_ipt:$has_ipt/has_ipset:$has_ipset)"
 			USE_TABLES="nftables"
 		fi
 	fi
@@ -67,12 +65,12 @@ check_run_environment() {
 			fi
 		done
 	else
-		echolog "警告：不满足任何透明代理系统环境。(has_fw4:$has_fw4/has_ipt:$has_ipt/has_ipset:$has_ipset/dnsmasq_nftset:$dnsmasq_nftset/dnsmasq_ipset:$dnsmasq_ipset)"
+		echolog "警告：不满足任何透明代理系统环境。(has_fw4:$has_fw4/has_nft:$has_nft/has_ipt:$has_ipt/has_ipset:$has_ipset)"
 	fi
 }
 
-run_ipt2socks() {
-	local flag tcp_tproxy local_port socks_address socks_port socks_username socks_password log_file param
+run_redir2socks() {
+	local flag tcp_tproxy local_port socks_address socks_port socks_username socks_password config_file log_file param
 	for param in "$@"; do
 		case "$param" in
 			flag=*) flag="${param#*=}" ;;
@@ -82,16 +80,52 @@ run_ipt2socks() {
 			socks_port=*) socks_port="${param#*=}" ;;
 			socks_username=*) socks_username="${param#*=}" ;;
 			socks_password=*) socks_password="${param#*=}" ;;
+			config_file=*) config_file="${param#*=}" ;;
 			log_file=*) log_file="${param#*=}" ;;
 		esac
 	done
 	[ -n "$log_file" ] || log_file="/dev/null"
-	socks_address=$(get_host_ip "ipv4" "$socks_address")
-	set -- -o 60 -n 65535 -v
-	[ -n "$socks_username" ] && [ -n "$socks_password" ] && set -- "$@" -a "$socks_username" -k "$socks_password"
-	[ -n "$tcp_tproxy" ] || set -- "$@" -R
-	flag="${flag}_TCP_UDP"
-	ln_run "$(first_type ipt2socks)" "ipt2socks_${flag}" "$log_file" -l "$local_port" -b 0.0.0.0 -B :: -s "$socks_address" -p "$socks_port" "$@"
+	socks_address="${socks_address#[}"
+	socks_address="${socks_address%]}"
+	if ! printf '%s' "$socks_address" | grep -Eq "^(${IPv4_REGEX})$" && ! printf '%s' "$socks_address" | grep -Eq "^(${IPv6_REGEX})$"; then
+		local _resolved=$(get_host_ip "ipv4" "$socks_address")
+		[ -z "$_resolved" ] && _resolved=$(get_host_ip "ipv6" "$socks_address")
+		[ -n "$_resolved" ] && socks_address="$_resolved"
+	fi
+	local _way="redirect"
+	[ -n "$tcp_tproxy" ] && _way="tproxy"
+	local _bin="" _util="" _name=""
+	if [ -n "${SINGBOX_BIN}" ]; then
+		_bin="${SINGBOX_BIN}"
+		_util="${UTIL_SINGBOX}"
+		_name="sing-box"
+	elif [ -n "${XRAY_BIN}" ]; then
+		_bin="${XRAY_BIN}"
+		_util="${UTIL_XRAY}"
+		_name="xray"
+	else
+		echolog "  - 缺少 Sing-Box 或 Xray 核心，无法启动透明代理桥接 (${flag})！"
+		return 1
+	fi
+	local _cfg="${config_file}"
+	if [ -z "$_cfg" ]; then
+		if [ "$flag" = "default" ]; then
+			_cfg="${GLOBAL_ACL_PATH}/global_redir2socks_${local_port}.json"
+		else
+			_cfg="${TMP_ACL_PATH}/redir2socks_${flag}_${local_port}.json"
+		fi
+	fi
+	json_init
+	json_add_string "local_redir_port" "${local_port}"
+	json_add_string "tcp_proxy_way" "${_way}"
+	json_add_string "server_proto" "socks"
+	json_add_string "server_address" "${socks_address}"
+	json_add_string "server_port" "${socks_port}"
+	json_add_string "server_username" "${socks_username}"
+	json_add_string "server_password" "${socks_password}"
+	json_add_string "log_file" "${log_file}"
+	lua ${_util} gen_proto_config "$(json_dump)" > "${_cfg}"
+	ln_run "${_bin}" "${_name}_r2s_${flag}" "${log_file}" run -c "${_cfg}"
 }
 
 sanitize_doh_val() {
@@ -323,24 +357,6 @@ run_xray() {
 	[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
 }
 
-run_dns2socks() {
-	local flag socks socks_address socks_port socks_username socks_password listen_address listen_port dns cache log_file
-	local _extra_param=""
-	eval_set_val "$@"
-	[ -n "$flag" ] && flag="_${flag}"
-	[ -n "$log_file" ] || log_file="/dev/null"
-	dns=$(format_dns $dns 53)
-	[ -n "$socks" ] && {
-		socks="${socks//#/:}"
-		socks_address=$(echo $socks | awk -F ':' '{print $1}')
-		socks_port=$(echo $socks | awk -F ':' '{print $2}')
-	}
-	[ -n "$socks_username" ] && [ -n "$socks_password" ] && _extra_param="${_extra_param} /u $socks_username /p $socks_password"
-	[ -z "$cache" ] && cache=1
-	[ "$cache" = "0" ] && _extra_param="${_extra_param} /d"
-	ln_run "$(first_type dns2socks)" "dns2socks${flag}" $log_file ${_extra_param} "${socks_address}:${socks_port}" "${dns}" "${listen_address}:${listen_port}"
-}
-
 run_chinadns_ng() {
 	local _flag _listen_port _dns_local _dns_trust _no_ipv6_trust _use_direct_list _use_proxy_list _gfwlist _chnlist _default_mode _default_tag _no_logic_log _node _filter_https _log
 	local _extra_param=""
@@ -488,23 +504,6 @@ run_socks() {
 		json_add_string "local_port" "$socks_port"
 		lua $UTIL_SS gen_config "$(json_dump)" > $config_file
 		[ -n "$no_run" ] || ln_run "$(first_type ssr-local)" "ssr-local" $log_file -c "$config_file" -v -u
-	;;
-	ss-rust)
-		[ "$http_port" != "0" ] && {
-			http_flag=1
-			config_file="${config_file%%.*}+http${config_file#${config_file%%.*}}"
-			json_add_string "local_http_address" "$bind"
-			json_add_string "local_http_port" "$http_port"
-		}
-		[ -n "$no_run" ] || {
-			local plugin_sh="${config_file%.json}_plugin.sh"
-			json_add_string "plugin_sh" "$plugin_sh"
-		}
-		json_add_string "local_socks_address" "$bind"
-		json_add_string "local_socks_port" "$socks_port"
-		json_add_string "loglevel" "$loglevel"
-		lua $UTIL_SS gen_config "$(json_dump)" > $config_file
-		[ -n "$no_run" ] || ln_run "$(first_type sslocal)" "sslocal" $log_file -c "$config_file" -v
 	;;
 	hysteria2)
 		[ "$http_port" != "0" ] && {
@@ -657,23 +656,14 @@ start_global() {
 			DNS_MODE="sing-box"
 		}
 
-		[ "$protocol" = "_shunt" ] && {
-			local geoip_path="${GEO_DIR%/}/geoip.dat"
-			local geosite_path="${GEO_DIR%/}/geosite.dat"
-			if { [ "$(config_n_get $NODE shunt_mode)" != "simple" ] || [ "$(config_n_get $NODE ruleset_url_base)" = "local" ]; } && \
-			   { [ ! -s "$geoip_path" ] || [ ! -s "$geosite_path" ] || [ -z "$(first_type "$(config_n_get @global_app[0] geoview_file)" geoview)" ]; }; then
-				echolog "* 未检测到本地 Geo 规则文件或 Geoview 组件，Sing-Box 分流已自动回退使用远程 .srs 规则集。"
-			fi
-			[ "$(config_n_get $NODE fakedns)" = "1" ] && {
-				USE_FAKEDNS=1
-				GLOBAL_SHUNT_NODE_FAKEDNS=1
-			}
+		[ "$protocol" = "_shunt" ] && [ "$(config_n_get $NODE fakedns)" = "1" ] && {
+			USE_FAKEDNS=1
+			GLOBAL_SHUNT_NODE_FAKEDNS=1
 		}
 
 		[ "${DNS_MODE}" = "sing-box" ] && {
 			NO_PLUGIN_DNS=1
 			_args="${_args} remote_dns_query_strategy=${REMOTE_DNS_QUERY_STRATEGY}"
-			DNSMASQ_FILTER_PROXY_IPV6=0
 			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
 			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
 			[ "${DNS_CACHE}" = "0" ] && _args="${_args} dns_cache=0"
@@ -694,7 +684,7 @@ start_global() {
 					local _direct_doh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "https://223.5.5.5/dns-query")")
 					_args="${_args} direct_dns_doh=${_direct_doh} bootstrap_dns_server=${LOCAL_DNS}"
 					[ "$_sb_direct_mode" = "http3" ] && _args="${_args} direct_dns_http3=1"
-					if [ "$ENABLED_ACLS" = "1" ] || { [ "$DNS_SHUNT" != "smartdns" ] && ! { [ "$DNS_SHUNT" = "dnsmasq" ] && [ "$USE_DEFAULT_DNS" = "remote" ] && [ "$USE_DIRECT_LIST" = "0" ] && [ "$CHN_LIST" = "0" ]; }; }; then
+					if [ "$ENABLED_ACLS" = "1" ] || [ "$SIMPLE_DNS_PASSTHROUGH" != "1" ]; then
 						DIRECT_RESOLVE_DNS_PORT=$(get_new_port "$NEXT_DNS_LISTEN_PORT" tcp,udp)
 						if [ -n "$DIRECT_RESOLVE_DNS_PORT" ]; then
 							_args="${_args} direct_dns_listen_port=${DIRECT_RESOLVE_DNS_PORT}"
@@ -772,7 +762,6 @@ start_global() {
 		[ "${DNS_MODE}" = "xray" ] && {
 			NO_PLUGIN_DNS=1
 			_args="${_args} remote_dns_query_strategy=${REMOTE_DNS_QUERY_STRATEGY}"
-			DNSMASQ_FILTER_PROXY_IPV6=0
 			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
 			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
 			[ "${DNS_CACHE}" = "0" ] && _args="${_args} dns_cache=0"
@@ -834,25 +823,6 @@ start_global() {
 		lua $UTIL_SS gen_config "$(json_dump)" > $config_file
 		ln_run "$(first_type ssr-redir)" "ssr-redir" $log_file -c "$config_file" -v ${_extra_param}
 	;;
-	ss-rust)
-		json_add_string "local_redir_port" "$REDIR_PORT"
-		[ "$PROXY_IPV6" = "1" ] && json_add_string "local_redir_address" "::"
-		[ "${TCP_PROXY_WAY}" = "tproxy" ] && json_add_string "tcp_tproxy" "true"
-		[ "$on_node_socks" = "1" ] && {
-			node_socks_flag=1
-			json_add_string "local_socks_address" "${node_socks_bind}"
-			json_add_string "local_socks_port" "${GLOBAL_SOCKS_port}"
-		}
-		[ "$on_node_http" = "1" ] && {
-			node_http_flag=1
-			json_add_string "local_http_port" "${GLOBAL_HTTP_port}"
-		}
-		local plugin_sh="${config_file%.json}_plugin.sh"
-		json_add_string "plugin_sh" "$plugin_sh"
-		json_add_string "loglevel" "$(config_n_get @global[0] loglevel "warn")"
-		lua $UTIL_SS gen_config "$(json_dump)" > $config_file
-		ln_run "$(first_type sslocal)" "sslocal" $log_file -c "$config_file" -v
-	;;
 	hysteria2)
 		json_add_string "local_redir_port" "$REDIR_PORT"
 		[ "$on_node_socks" = "1" ] && {
@@ -874,7 +844,7 @@ start_global() {
 	if [ -n "${_socks_flag}" ]; then
 		local _socks_tproxy=""
 		[ "${TCP_PROXY_WAY}" = "tproxy" ] && _socks_tproxy="1"
-		run_ipt2socks flag=default tcp_tproxy="${_socks_tproxy}" local_port="${REDIR_PORT}" socks_address="${_socks_address}" socks_port="${_socks_port}" socks_username="${_socks_username}" socks_password="${_socks_password}" log_file="${log_file}"
+		run_redir2socks flag=default tcp_tproxy="${_socks_tproxy}" local_port="${REDIR_PORT}" socks_address="${_socks_address}" socks_port="${_socks_port}" socks_username="${_socks_username}" socks_password="${_socks_password}" log_file="${log_file}"
 	fi
 
 	[ -z "$node_socks_flag" ] && {
@@ -988,13 +958,7 @@ socks_node_switch() {
 	local flag new_node
 	eval_set_val "$@"
 	[ -n "$flag" ] && [ -n "$new_node" ] && {
-		local suffix pf filename
-		# 结束 SS 插件进程
-		for suffix in "" "+http"; do
-			pf="$TMP_PATH/${flag}${suffix}_plugin.pid"
-			[ -s "$pf" ] && kill -9 "$(head -n1 "$pf")" >/dev/null 2>&1
-		done
-
+		local suffix filename
 		busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="${flag}" 'BEGIN{IGNORECASE=1}$0~P1 && !/acl\/|acl_/{print $1}' | xargs kill -9 >/dev/null 2>&1
 		for suffix in "" "+http" "_http"; do
 			rm -rf "$TMP_PATH/${flag}${suffix}"*
@@ -1163,12 +1127,7 @@ stop_crontab() {
 }
 
 get_direct_dns_mode() {
-	# SmartDNS 使用独立直连列表，其余 DNS 分流模式继续读取原来的设置。
-	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$DNS_SHUNT" = "smartdns" ]; then
-		echo auto
-	else
-		config_n_get @global[0] direct_dns_mode "auto"
-	fi
+	config_n_get @global[0] direct_dns_mode "auto"
 }
 
 start_dns() {
@@ -1177,16 +1136,6 @@ start_dns() {
 	local china_ng_local_dns="${LOCAL_DNS}"
 	local v2ray_local_dns
 	local direct_dns_mode=$(get_direct_dns_mode)
-
-	#获取访问控制节点所使用的DNS分流模式
-	local ACL_RULE_DNSMASQ=0
-	for acl_section in $(uci show ${CONFIG} | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
-		if [ "$(config_n_get $acl_section enabled)" = "1" ] && \
-			[ "$(config_n_get $acl_section dns_shunt)" = "dnsmasq" ]; then
-			ACL_RULE_DNSMASQ=1
-			break
-		fi
-	done
 
 	case "$direct_dns_mode" in
 		udp)
@@ -1199,16 +1148,6 @@ start_dns() {
 			local DIRECT_DNS=$(normalize_dns "$(config_n_get @global[0] direct_dns 223.5.5.5:53)")
 			china_ng_local_dns="tcp://${DIRECT_DNS}"
 			v2ray_local_dns="direct_dns_tcp_server=${DIRECT_DNS}"
-
-			# ChinaDNS-NG and SmartDNS can query TCP upstreams directly.
-			if { [ "$DNS_SHUNT" != "chinadns-ng" ] && [ "$DNS_SHUNT" != "smartdns" ]; } || [ "$ACL_RULE_DNSMASQ" = "1" ]; then
-				LOCAL_DNS="127.0.0.1#${NEXT_DNS_LISTEN_PORT}"
-				set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
-				ln_run "$(first_type chinadns-ng)" chinadns-ng "/dev/null" -b :: -l ${NEXT_DNS_LISTEN_PORT} -c ${china_ng_local_dns} -d chn
-				echolog "  - ChinaDNS-NG(${LOCAL_DNS}) -> ${china_ng_local_dns}"
-				echolog "  * 请确保上游直连 DNS 支持 TCP 查询。"
-				NEXT_DNS_LISTEN_PORT=$(expr $NEXT_DNS_LISTEN_PORT + 1)
-			fi
 		;;
 		doh|http3)
 			local _direct_doh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "https://223.5.5.5/dns-query")")
@@ -1222,7 +1161,7 @@ start_dns() {
 			[ "$direct_dns_mode" = "http3" ] && [ "$DNS_MODE" = "sing-box" ] && v2ray_local_dns="${v2ray_local_dns} direct_dns_http3=1"
 
 			local _need_local_doh_port=0
-			if [ "$ENABLED_ACLS" = "1" ] || { [ "$DNS_SHUNT" != "smartdns" ] && ! { [ "$DNS_SHUNT" = "dnsmasq" ] && [ "$USE_DEFAULT_DNS" = "remote" ] && [ "$USE_DIRECT_LIST" = "0" ] && [ "$CHN_LIST" = "0" ]; }; }; then
+			if [ "$ENABLED_ACLS" = "1" ] || [ "$SIMPLE_DNS_PASSTHROUGH" != "1" ]; then
 				_need_local_doh_port=1
 			fi
 
@@ -1288,11 +1227,6 @@ start_dns() {
 	[ -n "${NO_PLUGIN_DNS}" ] && TUN_DNS="127.0.0.1#${resolve_dns_port}"
 
 	case "$DNS_MODE" in
-	dns2socks)
-		local dns2socks_socks_server=$(echo $(config_n_get @global[0] socks_server 127.0.0.1:1080) | sed "s/#/:/g")
-		run_dns2socks socks=$dns2socks_socks_server listen_address=127.0.0.1 listen_port=${NEXT_DNS_LISTEN_PORT} dns=$REMOTE_DNS cache=$DNS_CACHE
-		echolog "  - dns2socks(${TUN_DNS})，${dns2socks_socks_server} -> tcp://${REMOTE_DNS}"
-	;;
 	sing-box)
 		[ -z "${NO_PLUGIN_DNS}" ] && {
 			local config_file=${GLOBAL_ACL_PATH}/DNS.json
@@ -1302,7 +1236,6 @@ start_dns() {
 			[ "${DNS_CACHE}" = "0" ] && _args="${_args} dns_cache=0"
 			_args="${_args} direct_dns_query_strategy=${DIRECT_DNS_QUERY_STRATEGY}"
 			_args="${_args} remote_dns_query_strategy=${REMOTE_DNS_QUERY_STRATEGY}"
-			DNSMASQ_FILTER_PROXY_IPV6=0
 			local remote_fakedns=$(config_n_get @global[0] remote_fakedns 0)
 			[ "${remote_fakedns}" = "1" ] && {
 				REMOTE_FAKEDNS=1
@@ -1345,7 +1278,6 @@ start_dns() {
 			[ "${DNS_CACHE}" = "0" ] && _args="${_args} dns_cache=0"
 			_args="${_args} direct_dns_query_strategy=${DIRECT_DNS_QUERY_STRATEGY}"
 			_args="${_args} remote_dns_query_strategy=${REMOTE_DNS_QUERY_STRATEGY}"
-			DNSMASQ_FILTER_PROXY_IPV6=0
 			local remote_fakedns=$(config_n_get @global[0] remote_fakedns 0)
 			[ "${remote_fakedns}" = "1" ] && {
 				REMOTE_FAKEDNS=1
@@ -1378,25 +1310,13 @@ start_dns() {
 		UDP_PROXY_DNS=1
 		local china_ng_listen_port=${NEXT_DNS_LISTEN_PORT}
 		local china_ng_trust_dns="udp://${REMOTE_DNS}"
-		if [ "$DNS_SHUNT" != "chinadns-ng" ] && [ "$FILTER_PROXY_IPV6" = "1" ]; then
-			DNSMASQ_FILTER_PROXY_IPV6=0
-			local no_ipv6_trust="-N"
-			ln_run "$(first_type chinadns-ng)" chinadns-ng "/dev/null" -b :: -l ${china_ng_listen_port} -t ${china_ng_trust_dns} -d gfw ${no_ipv6_trust}
-			echolog "  - ChinaDNS-NG(${TUN_DNS}) -> ${china_ng_trust_dns}"
-		else
-			TUN_DNS=${REMOTE_DNS}
-			echolog "  - udp://${TUN_DNS}"
-		fi
+		TUN_DNS=${REMOTE_DNS}
+		echolog "  - udp://${TUN_DNS}"
 	;;
 	tcp)
 		TCP_PROXY_DNS=1
 		local china_ng_listen_port=${NEXT_DNS_LISTEN_PORT}
 		local china_ng_trust_dns="tcp://${REMOTE_DNS}"
-		[ "$DNS_SHUNT" != "chinadns-ng" ] && {
-			[ "$FILTER_PROXY_IPV6" = "1" ] && DNSMASQ_FILTER_PROXY_IPV6=0 && local no_ipv6_trust="-N"
-			ln_run "$(first_type chinadns-ng)" chinadns-ng "/dev/null" -b :: -l ${china_ng_listen_port} -t ${china_ng_trust_dns} -d gfw ${no_ipv6_trust}
-			echolog "  - ChinaDNS-NG(${TUN_DNS}) -> ${china_ng_trust_dns}"
-		}
 	;;
 	esac
 
@@ -1406,62 +1326,14 @@ start_dns() {
 	[ -n "${UDP_PROXY_DNS}" ] && echolog "  * 请确认上游 DNS 支持 UDP 查询并已使用 UDP 节点，如上游 DNS 非直连地址，确保 UDP 代理打开，并且已经正确转发！"
 
 	local china_ng_listen=0
-	[ "${DNS_SHUNT}" = "smartdns" ] && {
-		local smartdns_bin=$(first_type smartdns)
-		if [ -n "$smartdns_bin" ]; then
-			rm -rf $TMP_PATH2/dnsmasq_default*
-			local smartdns_remote_dns=$(config_n_get @global[0] smartdns_remote_dns)
-			if [ -n "${smartdns_remote_dns}" ] && [ "${smartdns_remote_dns}" != "nil" ]; then
-				smartdns_remote_dns=$(echo ${smartdns_remote_dns} | tr -s ' ' '|')
-			else
-				smartdns_remote_dns="tcp://1.1.1.1"
-			fi
-			local smartdns_default_dns=$(config_n_get @global[0] smartdns_default_dns direct)
-			local smartdns_listen_port=$(get_new_port "$(expr $NEXT_DNS_LISTEN_PORT + 1)")
-			[ -n "$smartdns_listen_port" ] || {
-				echolog "  * SmartDNS 无法获取可用的 DNS 监听端口！"
-				return 1
-			}
-			local smartdns_config="${GLOBAL_ACL_PATH}/smartdns.conf"
-			local subnet_ip=$(config_n_get @global[0] remote_dns_client_ip)
-			echolog "  - SmartDNS(127.0.0.1#${smartdns_listen_port})，直连 DNS：${SMARTDNS_DIRECT_DNS} -> 分组(direct)"
-			[ "${SMARTDNS_LOCAL_PORT:-0}" != "0" ] && echolog "  - SmartDNS 直连入口：${LOCAL_DNS} -> 分组(direct)"
 
-			lua "$APP_PATH/helper_smartdns_add.lua" -FLAG "default" \
-				-LISTEN_PORT "$smartdns_listen_port" -DIRECT_DNS "$SMARTDNS_DIRECT_DNS" -LOCAL_PORT "${SMARTDNS_LOCAL_PORT:-0}" -DNS_REDIRECT "${DNS_REDIRECT}" \
-				-REMOTE_PROXY_SERVER "${GLOBAL_SOCKS_server}" -USE_DEFAULT_DNS "${smartdns_default_dns}" \
-				-REMOTE_DNS "${smartdns_remote_dns}" -DNS_MODE "${DNS_MODE:-socks}" -TUN_DNS "${TUN_DNS}" \
-				-USE_DIRECT_LIST "${USE_DIRECT_LIST}" -USE_PROXY_LIST "${USE_PROXY_LIST}" -USE_BLOCK_LIST "${USE_BLOCK_LIST}" -USE_GFW_LIST "${USE_GFW_LIST}" -CHN_LIST "${CHN_LIST}" \
-				-NODE "${NODE}" -DEFAULT_PROXY_MODE "${TCP_PROXY_MODE}" -NO_PROXY_IPV6 "${FILTER_PROXY_IPV6:-0}" -NFTFLAG "${nftflag:-0}" \
-				-SUBNET "${subnet_ip:-0}" -NO_LOGIC_LOG "${NO_LOGIC_LOG:-0}" \
-				-LOG "$(config_n_get @global[0] log_smartdns 0)" \
-				-LOG_LEVEL "$(config_n_get @global[0] smartdns_log_level error)" \
-				-LOG_SIZE "$(config_n_get @global[0] smartdns_log_size 1)" \
-				-UI "$(config_n_get @global[0] smartdns_ui 0)" \
-				-UI_PORT "$(config_n_get @global[0] smartdns_ui_port 9880)" \
-				-UI_DATA_DIR "$(config_n_get @global[0] smartdns_ui_data_dir "$TMP_PATH2/smartdns")" \
-				-UI_LOG_MAX_AGE "$(config_n_get @global[0] smartdns_ui_log_max_age 7)" || {
-				echolog "  * SmartDNS 配置生成失败！"
-				return 1
-			}
-			ln_run "$smartdns_bin" smartdns "/dev/null" -f -c "$smartdns_config" -p "${GLOBAL_ACL_PATH}/smartdns.pid"
-			china_ng_listen="127.0.0.1#${smartdns_listen_port},::1#${smartdns_listen_port}"
-			USE_DEFAULT_DNS="chinadns_ng"
-		else
-			DNS_SHUNT="dnsmasq"
-			set_cache_var "GLOBAL_DNS_SHUNT" "$DNS_SHUNT"
-			echolog "  * 未安装SmartDNS，默认使用Dnsmasq进行域名解析！"
-		fi
-	}
-
-	[ "${DNS_SHUNT}" = "chinadns-ng" ] && [ -n "$(first_type chinadns-ng)" ] && {
+	if [ "$SIMPLE_DNS_PASSTHROUGH" != "1" ] && [ -n "$(first_type chinadns-ng)" ]; then
 		chinadns_ng_min=2024.04.13
 		chinadns_ng_now=$($(first_type chinadns-ng) -V | grep -i "ChinaDNS-NG " | awk '{print $2}')
 		if [ $(check_ver "$chinadns_ng_now" "$chinadns_ng_min") = 1 ]; then
 			echolog "  * 注意：当前 ChinaDNS-NG 版本为[ $chinadns_ng_now ]，请更新到[ $chinadns_ng_min ]或以上版本，否则 DNS 有可能无法正常工作！"
 		fi
 
-		[ "$FILTER_PROXY_IPV6" = "1" ] && DNSMASQ_FILTER_PROXY_IPV6=0
 		[ -z "${china_ng_listen_port}" ] && local china_ng_listen_port=$(expr $NEXT_DNS_LISTEN_PORT + 1)
 		china_ng_listen="127.0.0.1#${china_ng_listen_port}"
 		[ -z "${china_ng_trust_dns}" ] && local china_ng_trust_dns=${TUN_DNS}
@@ -1487,78 +1359,36 @@ start_dns() {
 			_node=${NODE} \
 			_filter_https=$(config_n_get @global[0] force_https_soa 0) \
 			_log=$(config_n_get @global[0] log_chinadns_ng 0)
-
-		USE_DEFAULT_DNS="chinadns_ng"
-	}
-
-	[ "$USE_DEFAULT_DNS" = "remote" ] && {
-		dnsmasq_version=$(dnsmasq -v | grep -i "Dnsmasq version " | awk '{print $3}')
-		[ "$(check_ver "$dnsmasq_version" "2.87")" = "1" ] && echolog "Dnsmasq版本低于2.87，有可能无法正常使用！！！"
-	}
+	fi
 
 	local DNSMASQ_TUN_DNS=$(normalize_dns $TUN_DNS 53)
-	local RUN_NEW_DNSMASQ=1
-	RUN_NEW_DNSMASQ=${DNS_REDIRECT}
+	local RUN_NEW_DNSMASQ=${DNS_REDIRECT}
 	if [ "${RUN_NEW_DNSMASQ}" = "0" ]; then
-		#The old logic will be removed in the future.
-		#Run a copy dnsmasq instance, DNS hijack that don't need a proxy devices.
-		[ "1" = "0" ] && {
-			DIRECT_DNSMASQ_PORT=$(get_new_port 11400)
-			DIRECT_DNSMASQ_CONF=${GLOBAL_ACL_PATH}/direct_dnsmasq.conf
-			DIRECT_DNSMASQ_CONF_PATH=${GLOBAL_ACL_PATH}/direct_dnsmasq.d
-			mkdir -p ${DIRECT_DNSMASQ_CONF_PATH}
-			lua $APP_PATH/helper_dnsmasq.lua copy_instance -LISTEN_PORT ${DIRECT_DNSMASQ_PORT} -DNSMASQ_CONF ${DIRECT_DNSMASQ_CONF} -TMP_DNSMASQ_PATH ${DIRECT_DNSMASQ_CONF_PATH}
-			ln_run "$(first_type dnsmasq)" "dnsmasq_direct" "/dev/null" -C ${DIRECT_DNSMASQ_CONF} -x ${GLOBAL_ACL_PATH}/direct_dnsmasq.pid
-			echo "${DIRECT_DNSMASQ_PORT}" > ${GLOBAL_ACL_PATH}/direct_dnsmasq_port
-		}
-
-		#Rewrite the default DNS service configuration
-		#Modify the default dnsmasq service
 		lua $APP_PATH/helper_dnsmasq.lua stretch
 		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH "${GLOBAL_DNSMASQ_CONF_PATH}" -DNSMASQ_CONF_FILE "${GLOBAL_DNSMASQ_CONF}" \
-			-DEFAULT_DNS "${DEFAULT_DNS}" -LOCAL_DNS "${LOCAL_DNS}" -TUN_DNS "${DNSMASQ_TUN_DNS}" \
-			-USE_DEFAULT_DNS "${USE_DEFAULT_DNS:-direct}" -CHINADNS_DNS "${china_ng_listen:-0}" \
-			-USE_DIRECT_LIST "${USE_DIRECT_LIST}" -USE_PROXY_LIST "${USE_PROXY_LIST}" -USE_BLOCK_LIST "${USE_BLOCK_LIST}" -USE_GFW_LIST "${USE_GFW_LIST}" -CHN_LIST "${CHN_LIST}" \
-			-NODE "${NODE}" -DEFAULT_PROXY_MODE "${TCP_PROXY_MODE}" -NO_PROXY_IPV6 "${DNSMASQ_FILTER_PROXY_IPV6:-0}" -NFTFLAG "${nftflag:-0}" \
-			-NO_LOGIC_LOG "${NO_LOGIC_LOG:-0}"
-		uci -q delete dhcp.@dnsmasq[0].min_cache_ttl
-		uci -q add_list dhcp.@dnsmasq[0].addnmount=${GLOBAL_DNSMASQ_CONF_PATH}
-		uci -q commit dhcp
+			-DEFAULT_DNS "${DEFAULT_DNS}" -TUN_DNS "${DNSMASQ_TUN_DNS}" -CHINADNS_DNS "${china_ng_listen:-0}"
+		local _dhcp_dirty=0
+		if [ -n "$(uci -q get dhcp.@dnsmasq[0].min_cache_ttl)" ]; then
+			uci -q delete dhcp.@dnsmasq[0].min_cache_ttl
+			_dhcp_dirty=1
+		fi
+		if uci -q get dhcp.@dnsmasq[0].addnmount 2>/dev/null | grep -qF "${GLOBAL_DNSMASQ_CONF_PATH}"; then
+			uci -q del_list dhcp.@dnsmasq[0].addnmount="${GLOBAL_DNSMASQ_CONF_PATH}"
+			_dhcp_dirty=1
+		fi
+		[ "$_dhcp_dirty" = "1" ] && uci -q commit dhcp
 		lua $APP_PATH/helper_dnsmasq.lua logic_restart -LOG 1
-	elif [ "${DNS_SHUNT}" = "smartdns" ]; then
-		# SmartDNS reads DHCP leases itself; no forwarding dnsmasq instance is needed.
-		DNS_REDIRECT_PORT=${smartdns_listen_port}
-		set_cache_var "ACL_default_dns_port" "${DNS_REDIRECT_PORT}"
 	else
-		#Run a copy dnsmasq instance, DNS hijack for that need proxy devices.
 		GLOBAL_DNSMASQ_PORT=$(get_new_port 11400)
 		GLOBAL_DNSMASQ_CONF=${GLOBAL_ACL_PATH}/dnsmasq.conf
 		GLOBAL_DNSMASQ_CONF_PATH=${GLOBAL_ACL_PATH}/dnsmasq.d
 		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH "${GLOBAL_DNSMASQ_CONF_PATH}" -DNSMASQ_CONF_FILE "${GLOBAL_DNSMASQ_CONF}" \
-			-LISTEN_PORT "${GLOBAL_DNSMASQ_PORT}" -DEFAULT_DNS "${DEFAULT_DNS}" -LOCAL_DNS "${LOCAL_DNS}" -TUN_DNS "${DNSMASQ_TUN_DNS}" \
-			-USE_DEFAULT_DNS "${USE_DEFAULT_DNS:-direct}" -CHINADNS_DNS "${china_ng_listen:-0}" \
-			-USE_DIRECT_LIST "${USE_DIRECT_LIST}" -USE_PROXY_LIST "${USE_PROXY_LIST}" -USE_BLOCK_LIST "${USE_BLOCK_LIST}" -USE_GFW_LIST "${USE_GFW_LIST}" -CHN_LIST "${CHN_LIST}" \
-			-NODE "${NODE}" -DEFAULT_PROXY_MODE "${TCP_PROXY_MODE}" -NO_PROXY_IPV6 "${DNSMASQ_FILTER_PROXY_IPV6:-0}" -NFTFLAG "${nftflag:-0}" \
-			-NO_LOGIC_LOG "${NO_LOGIC_LOG:-0}"
+			-LISTEN_PORT "${GLOBAL_DNSMASQ_PORT}" -DEFAULT_DNS "${DEFAULT_DNS}" -TUN_DNS "${DNSMASQ_TUN_DNS}" -CHINADNS_DNS "${china_ng_listen:-0}"
 		ln_run "$(first_type dnsmasq)" "dnsmasq_default" "/dev/null" -C ${GLOBAL_DNSMASQ_CONF} -x ${GLOBAL_ACL_PATH}/dnsmasq.pid
 		set_cache_var "ACL_default_dns_port" "${GLOBAL_DNSMASQ_PORT}"
 		DNS_REDIRECT_PORT=${GLOBAL_DNSMASQ_PORT}
-		#dhcp.leases to hosts
 		$APP_PATH/lease2hosts.sh > /dev/null 2>&1 &
 	fi
-}
-
-start_haproxy() {
-	[ "$(config_n_get @global_haproxy[0] balancing_enable 0)" != "1" ] && return
-	local haproxy_ver=$($(first_type haproxy) -v 2>/dev/null | awk 'NR==1 {print $3}' | cut -d'-' -f1)
-	if [ "$(check_ver "$haproxy_ver" "3.0.0")" = "1" ]; then
-		echolog "* 注意：haproxy($haproxy_ver) 程序版本低，HAPROXY 负载均衡启动失败，请更新到 3.0 以上版本。"
-		return
-	fi
-	local haproxy_path=$TMP_PATH/haproxy
-	local haproxy_conf="config.cfg"
-	lua $APP_PATH/haproxy.lua -path ${haproxy_path} -conf ${haproxy_conf}
-	ln_run "$(first_type haproxy)" haproxy "/dev/null" -f "${haproxy_path}/${haproxy_conf}"
 }
 
 acl_app() {
@@ -1657,12 +1487,18 @@ acl_app() {
 				if [ -z "$filter_proxy_ipv6" ]; then
 					[ "$PROXY_IPV6" = "1" ] && filter_proxy_ipv6=0 || filter_proxy_ipv6=1
 				fi
-				dnsmasq_filter_proxy_ipv6=${filter_proxy_ipv6}
-				dns_shunt=${dns_shunt:-dnsmasq}
-				dns_mode=${dns_mode:-dns2socks}
+				simple_dns_passthrough=0
+				if [ -z "$dns_mode" ] || [ "$dns_mode" = "dns2socks" ]; then
+					if [ -n "$SINGBOX_BIN" ]; then
+						dns_mode="sing-box"
+					elif [ -n "$XRAY_BIN" ]; then
+						dns_mode="xray"
+					else
+						dns_mode="tcp"
+					fi
+				fi
 				v2ray_dns_mode=${v2ray_dns_mode:-doh}
 				remote_dns=$(normalize_dns "${remote_dns:-1.1.1.1}")
-				use_default_dns=${use_default_dns:-direct}
 			fi
 
 			[ -n "$node" ] && {
@@ -1684,19 +1520,20 @@ acl_app() {
 				else
 					([ "$(config_get_type $node)" = "nodes" ] || [ "$(config_get_type $node)" = "socks" ]) && {
 						local type protocol
-						if [ "$(config_get_type $node)" = "socks" ]; then
-							if [ "${dns_mode}" = "xray" ]; then
+						if [ "$(config_get_type $node)" != "socks" ]; then
+							type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
+							protocol=$(config_n_get $node protocol)
+						fi
+						if [ "$(config_get_type $node)" = "socks" ] || [ "$type" = "socks" ]; then
+							if [ "${dns_mode}" = "xray" ] && [ -n "${XRAY_BIN}" ]; then
 								type="xray"
-							elif [ "${dns_mode}" = "sing-box" ]; then
+							elif [ "${dns_mode}" = "sing-box" ] && [ -n "${SINGBOX_BIN}" ]; then
 								type="sing-box"
 							elif [ -n "${SINGBOX_BIN}" ]; then
 								type="sing-box"
 							elif [ -n "${XRAY_BIN}" ]; then
 								type="xray"
 							fi
-						else
-							type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
-							protocol=$(config_n_get $node protocol)
 						fi
 						[ "$protocol" = "_shunt" ] && [ "$(config_n_get $node shunt_mode)" = "simple" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
 							use_direct_list=0
@@ -1706,8 +1543,7 @@ acl_app() {
 							chn_list=0
 							tcp_proxy_mode="proxy"
 							udp_proxy_mode="proxy"
-							dns_shunt="dnsmasq"
-							use_default_dns="remote"
+							simple_dns_passthrough=1
 						}
 						([ "$type" = "sing-box" ] || [ "$type" = "xray" ]) && [ "$protocol" = "_shunt" ] && [ "$type" != "$dns_mode" ] && {
 							dns_mode=$type
@@ -1731,37 +1567,37 @@ acl_app() {
 
 						run_dns() {
 							local dns_fwd_port=$1
+							local _acl_trust_dns=""
+							local _china_ng_listen=""
 							[ -z "$dns_fwd_port" ] && {
-								dns_port=$(get_new_port $(expr $dns_port + 1))
-								dns_fwd_port=$dns_port
-								if [ "$dns_mode" = "dns2socks" ]; then
-									run_dns2socks flag=acl_${sid} socks_address=127.0.0.1 socks_port=$socks_port listen_address=0.0.0.0 listen_port=$dns_fwd_port dns=$remote_dns cache=1
-								elif [ "$dns_mode" = "sing-box" ] || [ "$dns_mode" = "xray" ]; then
+								if ([ "$dns_mode" = "sing-box" ] && [ -n "$SINGBOX_BIN" ]) || ([ "$dns_mode" = "xray" ] && [ -n "$XRAY_BIN" ]); then
+									dns_port=$(get_new_port $(expr $dns_port + 1))
+									dns_fwd_port=$dns_port
 									config_file=$TMP_ACL_PATH/${node}_SOCKS_${socks_port}_DNS.json
 									remote_dns_doh=$(sanitize_doh_val "${remote_dns_doh:-https://1.1.1.1/dns-query}")
 									local type=${dns_mode}
 									[ "${dns_mode}" = "sing-box" ] && type="singbox"
-									dnsmasq_filter_proxy_ipv6=0
 									remote_dns_query_strategy="UseIP"
-									[ "$filter_proxy_ipv6" = "1" ] && {
-										remote_dns_query_strategy="UseIPv4"
-										set_cache_var "node_${node}_${dns_cache_key}_ipv6" "0"
-									}
+									[ "$filter_proxy_ipv6" = "1" ] && remote_dns_query_strategy="UseIPv4"
 									run_${type} flag=acl_${sid} type=$dns_mode dns_socks_address=127.0.0.1 dns_socks_port=$socks_port dns_listen_port=$dns_fwd_port \
 										remote_dns_protocol=${v2ray_dns_mode} remote_dns_udp_server=${remote_dns} remote_dns_tcp_server=${remote_dns} remote_dns_doh="${remote_dns_doh}" \
 										remote_dns_query_strategy=${remote_dns_query_strategy} remote_dns_client_ip=${remote_dns_client_ip} remote_rewrite_ttl=${remote_rewrite_ttl:-30} ${v2ray_local_dns} config_file=$config_file
+									set_cache_var "node_${node}_${dns_cache_key}" "$dns_fwd_port"
+								elif [ "$dns_mode" = "udp" ]; then
+									_acl_trust_dns="udp://${remote_dns}"
+								else
+									_acl_trust_dns="tcp://${remote_dns}"
 								fi
-								set_cache_var "node_${node}_${dns_cache_key}" "$dns_fwd_port"
 							}
+							[ -n "$dns_fwd_port" ] && _acl_trust_dns="127.0.0.1#${dns_fwd_port}"
 
-							[ "$dns_shunt" = "chinadns-ng" ] && [ -n "$(first_type chinadns-ng)" ] && {
+							if [ "$simple_dns_passthrough" != "1" ] && [ -n "$(first_type chinadns-ng)" ]; then
 								chinadns_ng_min=2024.04.13
 								chinadns_ng_now=$($(first_type chinadns-ng) -V | grep -i "ChinaDNS-NG " | awk '{print $2}')
 								if [ $(check_ver "$chinadns_ng_now" "$chinadns_ng_min") = 1 ]; then
 									echolog "  * 注意：当前 ChinaDNS-NG 版本为[ $chinadns_ng_now ]，请更新到[ $chinadns_ng_min ]或以上版本，否则 DNS 有可能无法正常工作！"
 								fi
 
-								[ "$filter_proxy_ipv6" = "1" ] && dnsmasq_filter_proxy_ipv6=0
 								chinadns_port=$(expr $chinadns_port + 1)
 								_china_ng_listen="127.0.0.1#${chinadns_port},::1#${chinadns_port}"
 
@@ -1780,7 +1616,7 @@ acl_app() {
 									_flag="$sid" \
 									_listen_port=${chinadns_port} \
 									_dns_local=${_chinadns_local_dns} \
-									_dns_trust=127.0.0.1#${dns_fwd_port} \
+									_dns_trust=${_acl_trust_dns} \
 									_no_ipv6_trust=${filter_proxy_ipv6} \
 									_use_direct_list=${use_direct_list} \
 									_use_proxy_list=${use_proxy_list} \
@@ -1793,27 +1629,18 @@ acl_app() {
 									_node=${node} \
 									_filter_https=${force_https_soa:-0} \
 									_log=${log_chinadns_ng}
-
-								use_default_dns="chinadns_ng"
-							}
-
-							([ "$filter_proxy_ipv6" = "1" ] && [ "$dnsmasq_filter_proxy_ipv6" = "1" ]) && {
-								dnsmasq_filter_proxy_ipv6=$(get_cache_var "node_${node}_${dns_cache_key}_ipv6")
-								dnsmasq_filter_proxy_ipv6=${dnsmasq_filter_proxy_ipv6:-1}
-							}
+							fi
 
 							dnsmasq_port=$(get_new_port $(expr $dnsmasq_port + 1))
 							local dnsmasq_conf=${acl_path}/dnsmasq.conf
 							local dnsmasq_conf_path=${acl_path}/dnsmasq.d
+							local _acl_tun_dns="127.0.0.1#${dns_fwd_port:-53}"
+							[ -z "$dns_fwd_port" ] && _acl_tun_dns="$(normalize_dns "$remote_dns" 53)"
 							lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "${sid}" -TMP_DNSMASQ_PATH "${dnsmasq_conf_path}" -DNSMASQ_CONF_FILE "${dnsmasq_conf}" \
-								-LISTEN_PORT "${dnsmasq_port}" -DEFAULT_DNS "${DEFAULT_DNS}" -LOCAL_DNS "${LOCAL_DNS}" \
-								-USE_DIRECT_LIST "${use_direct_list}" -USE_PROXY_LIST "${use_proxy_list}" -USE_BLOCK_LIST "${use_block_list}" -USE_GFW_LIST "${use_gfw_list}" -CHN_LIST "${chn_list}" \
-								-TUN_DNS "127.0.0.1#${dns_fwd_port}" -USE_DEFAULT_DNS "${use_default_dns:-direct}" -CHINADNS_DNS "${_china_ng_listen:-0}" \
-								-NODE "${node}" -DEFAULT_PROXY_MODE "${tcp_proxy_mode}" -NO_PROXY_IPV6 "${dnsmasq_filter_proxy_ipv6:-0}" -NFTFLAG "${nftflag:-0}" \
-								-NO_LOGIC_LOG 1
+								-LISTEN_PORT "${dnsmasq_port}" -DEFAULT_DNS "${DEFAULT_DNS}" \
+								-TUN_DNS "${_acl_tun_dns}" -CHINADNS_DNS "${_china_ng_listen:-0}"
 							ln_run "$(first_type dnsmasq)" "dnsmasq_${sid}" "/dev/null" -C ${dnsmasq_conf} -x ${acl_path}/dnsmasq.pid
 							set_cache_var "ACL_${sid}_dns_port" "${dnsmasq_port}"
-							#dhcp.leases to hosts
 							$APP_PATH/lease2hosts.sh > /dev/null 2>&1 &
 						}
 						local _redir_port=$(get_cache_var "acl_node_${node}_redir_port")
@@ -1843,12 +1670,8 @@ acl_app() {
 								[ "${type}" = "${dns_mode}" ] && {
 									dns_port=$(get_new_port $(expr $dns_port + 1))
 									_dns_port=$dns_port
-									dnsmasq_filter_proxy_ipv6=0
 									remote_dns_query_strategy="UseIP"
-									[ "$filter_proxy_ipv6" = "1" ] && {
-										remote_dns_query_strategy="UseIPv4"
-										set_cache_var "node_${node}_${dns_cache_key}_ipv6" "0"
-									}
+									[ "$filter_proxy_ipv6" = "1" ] && remote_dns_query_strategy="UseIPv4"
 									remote_dns_doh=$(sanitize_doh_val "${remote_dns_doh:-https://1.1.1.1/dns-query}")
 									_extra_param="${_extra_param} dns_listen_port=${_dns_port} remote_dns_protocol=${v2ray_dns_mode} remote_dns_udp_server=${remote_dns} remote_dns_tcp_server=${remote_dns}"
 									_extra_param="${_extra_param} remote_dns_doh=${remote_dns_doh} remote_dns_query_strategy=${remote_dns_query_strategy} remote_fakedns=${remote_fakedns:-0} remote_dns_client_ip=${remote_dns_client_ip}"
@@ -1862,12 +1685,20 @@ acl_app() {
 								}
 								_extra_param="${_extra_param} use_proxy_list=$use_proxy_list use_gfw_list=$use_gfw_list chn_list=$chn_list"
 								run_${type} flag=$node node=$node redir_port=$redir_port ${_extra_param} config_file=$config_file log_file=$log_file loglevel=$loglevel
+							elif [ "$type" = "ssr" ] && [ -z "$SINGBOX_BIN" ] && [ -z "$XRAY_BIN" ]; then
+								config_file="$TMP_PATH/acl/${node}_${redir_port}.json"
+								json_init
+								json_add_string "node" "$node"
+								json_add_string "local_addr" "0.0.0.0"
+								json_add_string "local_port" "$redir_port"
+								[ -n "${is_tproxy}" ] && json_add_string "tcp_tproxy" "true"
+								lua $UTIL_SS gen_config "$(json_dump)" > $config_file
+								ln_run "$(first_type ssr-redir)" "ssr-redir" $log_file -c "$config_file" -v -u
 							else
 								config_file="acl/${node}_SOCKS_${socks_port}.json"
 								run_socks flag=$node node=$node bind=127.0.0.1 socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel
-								# log_file=$TMP_ACL_PATH/ipt2socks_${node}_${redir_port}.log
 								log_file="/dev/null"
-								run_ipt2socks flag=acl_${node} tcp_tproxy=${is_tproxy} local_port=$redir_port socks_address=127.0.0.1 socks_port=$socks_port log_file=$log_file
+								run_redir2socks flag=acl_${node} tcp_tproxy=${is_tproxy} local_port=$redir_port socks_address=127.0.0.1 socks_port=$socks_port log_file=$log_file
 							fi
 							run_dns ${_dns_port}
 						fi
@@ -1879,7 +1710,7 @@ acl_app() {
 			}
 			unset enabled sid remarks sources interface tcp_no_redir_ports udp_no_redir_ports use_global_config node use_direct_list use_proxy_list use_block_list use_gfw_list chn_list tcp_proxy_mode udp_proxy_mode filter_proxy_ipv6 dns_mode remote_dns v2ray_dns_mode remote_dns_doh remote_dns_client_ip
 			unset _ip _mac _iprange _ipset _ip_or_mac source_list node_port config_file _extra_param dns_cache_key log loglevel log_chinadns_ng
-			unset _china_ng_listen _chinadns_local_dns _direct_dns_mode chinadns_ng_default_tag dnsmasq_filter_proxy_ipv6 remote_fakedns force_https_soa use_fakedns remote_rewrite_ttl dns_shunt use_default_dns
+			unset _china_ng_listen _chinadns_local_dns _direct_dns_mode chinadns_ng_default_tag remote_fakedns force_https_soa use_fakedns remote_rewrite_ttl simple_dns_passthrough
 		done
 		unset socks_port redir_port dns_port dnsmasq_port chinadns_port
 		[ -n "${has_enabled}" ] || {
@@ -1902,14 +1733,8 @@ node_needs_local_geodata() {
 	local ntype=$(echo "$(config_n_get "$nid" type)" | tr 'A-Z' 'a-z')
 	if [ "$ntype" = "xray" ]; then
 		return 0
-	elif [ "$ntype" = "sing-box" ]; then
-		if [ -z "$SINGBOX_BIN" ] && [ -n "$XRAY_BIN" ]; then
-			return 0
-		fi
-		if [ "$(config_n_get "$nid" shunt_mode)" = "simple" ] && [ "$(config_n_get "$nid" ruleset_url_base)" = "local" ] && \
-		   [ -n "$(first_type "$(config_n_get @global_app[0] geoview_file)" geoview)" ]; then
-			return 0
-		fi
+	elif [ "$ntype" = "sing-box" ] && [ -z "$SINGBOX_BIN" ] && [ -n "$XRAY_BIN" ]; then
+		return 0
 	fi
 	return 1
 }
@@ -1954,13 +1779,6 @@ ensure_local_geodata() {
 		done
 	fi
 
-	if [ "$need_geo" = "0" ] && { [ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$ENABLED_ACLS" = "1" ]; }; then
-		if [ "$(config_n_get @global_rules[0] enable_geoview 0)" = "1" ] && \
-		   [ -n "$(first_type "$(config_n_get @global_app[0] geoview_file)" geoview)" ]; then
-			need_geo=1
-		fi
-	fi
-
 	[ "$need_geo" = "1" ] || return 0
 
 	local missing_geo=""
@@ -1991,8 +1809,6 @@ ensure_local_geodata() {
 	PASSWALL_BOOT_SOCKS="$boot_socks" lua "$APP_PATH/rule_update.lua" log "$missing_geo" auto_sync
 
 	if [ -n "$boot_port" ]; then
-		local pf="$TMP_PATH/geo_boot_plugin.pid"
-		[ -s "$pf" ] && kill -9 "$(head -n1 "$pf")" >/dev/null 2>&1
 		busybox pgrep -af "$TMP_BIN_PATH" | awk '/geo_boot\.json/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 		rm -rf "$TMP_PATH/geo_boot"* "$TMP_PATH/direct_node_list"
 	fi
@@ -2041,9 +1857,7 @@ start() {
 	done
 	export ENABLE_DEPRECATED_GEOSITE=true
 	export ENABLE_DEPRECATED_GEOIP=true
-	export SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN=1
 	ulimit -n 65535
-	start_haproxy
 	start_socks
 	start_failover
 	nftflag=0
@@ -2107,20 +1921,10 @@ stop() {
 	eval_cache_var
 	[ -n "$USE_TABLES" ] && source $APP_PATH/${USE_TABLES}.sh stop
 	delete_ip2route
-	# 结束 SS 插件进程
-	# kill_all xray-plugin v2ray-plugin obfs-local shadow-tls
-	local pid_file pid
-	find "$TMP_PATH" -type f -name '*_plugin.pid' 2>/dev/null | while read -r pid_file; do
-		read -r pid < "$pid_file"
-		if [ -n "$pid" ]; then
-			kill -9 "$pid" >/dev/null 2>&1
-		fi
-	done
 	busybox pgrep -af "${CONFIG}/monitor\.sh" | xargs -r kill -9 >/dev/null 2>&1
 	busybox pgrep -f "sleep.*(6s|9s|58s)" | xargs -r kill -9 >/dev/null 2>&1
 	busybox pgrep -af "${CONFIG}/" | awk '! /app\.sh|subscribe\.lua|rule_update\.lua|tasks\.sh|server_app\.lua|ujail/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 	unset XRAY_LOCATION_ASSET
-	unset SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN
 	stop_crontab "$1"
 	rm -rf $GLOBAL_DNSMASQ_CONF
 	rm -rf $GLOBAL_DNSMASQ_CONF_PATH
@@ -2134,8 +1938,10 @@ stop() {
 			uci -q commit ${CONFIG}
 		}
 		if [ -z "${ACL_default_dns_port}" ] || [ -n "${bak_dnsmasq_dns_redirect}" ]; then
-			uci -q del_list dhcp.@dnsmasq[0].addnmount="${GLOBAL_DNSMASQ_CONF_PATH}"
-			uci -q commit dhcp
+			if uci -q get dhcp.@dnsmasq[0].addnmount 2>/dev/null | grep -qF "${GLOBAL_DNSMASQ_CONF_PATH}"; then
+				uci -q del_list dhcp.@dnsmasq[0].addnmount="${GLOBAL_DNSMASQ_CONF_PATH}"
+				uci -q commit dhcp
+			fi
 			# 重启前后都由全局代理使用系统 dnsmasq 时，交给 start_dns() 加载新配置。
 			# 单独停服、禁用全局代理、切换模式或启动失败时，由 stop() 恢复系统 DNS。
 			local restart_dnsmasq=1
@@ -2197,12 +2003,18 @@ get_config() {
 		LOCALHOST_UDP_PROXY_MODE=$UDP_PROXY_MODE
 	}
 	CLIENT_PROXY=$(config_n_get @global[0] client_proxy 1)
-	DNS_SHUNT=$(config_n_get @global[0] dns_shunt dnsmasq)
-	[ -z "$(first_type $DNS_SHUNT)" ] && DNS_SHUNT="dnsmasq"
-	DNS_MODE=$(config_n_get @global[0] dns_mode tcp)
-	[ "$DNS_SHUNT" = "smartdns" ] && DNS_MODE=$(config_n_get @global[0] smartdns_dns_mode socks)
+	SIMPLE_DNS_PASSTHROUGH=0
+	DNS_MODE=$(config_n_get @global[0] dns_mode sing-box)
+	if [ "$DNS_MODE" = "dns2socks" ] || { [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; } || { [ "$DNS_MODE" = "xray" ] && [ -z "$XRAY_BIN" ]; }; then
+		if [ -n "$SINGBOX_BIN" ]; then
+			DNS_MODE="sing-box"
+		elif [ -n "$XRAY_BIN" ]; then
+			DNS_MODE="xray"
+		else
+			DNS_MODE="tcp"
+		fi
+	fi
 	REMOTE_DNS=$(normalize_dns "$(config_n_get @global[0] remote_dns 1.1.1.1)")
-	USE_DEFAULT_DNS=$(config_n_get @global[0] use_default_dns direct)
 	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && 		[ "$(config_n_get $NODE shunt_mode)" = "simple" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
 		USE_DIRECT_LIST=0
 		USE_PROXY_LIST=0
@@ -2215,15 +2027,18 @@ get_config() {
 			LOCALHOST_TCP_PROXY_MODE="proxy"
 			LOCALHOST_UDP_PROXY_MODE="proxy"
 		}
-		DNS_SHUNT="dnsmasq"
-		USE_DEFAULT_DNS="remote"
+		SIMPLE_DNS_PASSTHROUGH=1
 	fi
-	set_cache_var "GLOBAL_DNS_SHUNT" "$DNS_SHUNT"
+	if [ "$SIMPLE_DNS_PASSTHROUGH" = "1" ]; then
+		set_cache_var "GLOBAL_DNS_BACKEND" "passthrough"
+	else
+		set_cache_var "GLOBAL_DNS_BACKEND" "chinadns-ng"
+	fi
 	FILTER_PROXY_IPV6=$(config_n_get @global[0] filter_proxy_ipv6 "$([ "$PROXY_IPV6" = "1" ] && echo 0 || echo 1)")
 	DNS_REDIRECT=$(config_n_get @global[0] dns_redirect 1)
 
-	REDIRECT_LIST="socks ss-rust ssr sing-box xray naiveproxy hysteria2"
-	TPROXY_LIST="socks ss-rust ssr sing-box xray hysteria2"
+	REDIRECT_LIST="socks ssr sing-box xray naiveproxy hysteria2"
+	TPROXY_LIST="socks ssr sing-box xray hysteria2"
 
 	NEXT_DNS_LISTEN_PORT=$(get_new_port 15353 tcp,udp)
 	TUN_DNS="127.0.0.1#${NEXT_DNS_LISTEN_PORT}"
@@ -2231,7 +2046,6 @@ get_config() {
 	DIRECT_DNS_QUERY_STRATEGY="UseIP"
 	REMOTE_DNS_QUERY_STRATEGY="UseIP"
 	[ "$FILTER_PROXY_IPV6" = "1" ] && REMOTE_DNS_QUERY_STRATEGY="UseIPv4"
-	DNSMASQ_FILTER_PROXY_IPV6=${FILTER_PROXY_IPV6}
 
 	IPT_APPEND_DNS=${LOCAL_DNS}
 
@@ -2247,37 +2061,6 @@ get_config() {
 	fi
 	set_cache_var GLOBAL_DNSMASQ_CONF ${DNSMASQ_CONF_DIR}/dnsmasq-${CONFIG}.conf
 	set_cache_var GLOBAL_DNSMASQ_CONF_PATH ${GLOBAL_ACL_PATH}/dnsmasq.d
-
-	SMARTDNS_LOCAL_PORT=0
-	SMARTDNS_DIRECT_DNS=
-	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$DNS_SHUNT" = "smartdns" ]; then
-		# 显式列出空白字符，兼容未启用字符类支持的 BusyBox tr。
-		SMARTDNS_DIRECT_DNS=$(config_n_get @global[0] smartdns_direct_dns | tr -s ' \t\r\n\v\f' '|' | sed 's/^|//;s/|$//')
-		[ "$SMARTDNS_DIRECT_DNS" = "nil" ] && SMARTDNS_DIRECT_DNS=
-		if [ -z "$SMARTDNS_DIRECT_DNS" ]; then
-			SMARTDNS_DIRECT_DNS="$LOCAL_DNS"
-		else
-			local smartdns_single_dns="${SMARTDNS_DIRECT_DNS%%,*}"
-			local smartdns_protocol=udp
-			case "$smartdns_single_dns" in
-				*://*)
-					smartdns_protocol=$(printf '%s' "${smartdns_single_dns%%://*}" | tr 'A-Z' 'a-z')
-					smartdns_single_dns="${smartdns_single_dns#*://}"
-				;;
-			esac
-			if [ "${SMARTDNS_DIRECT_DNS#*|}" = "$SMARTDNS_DIRECT_DNS" ] && [ "$smartdns_protocol" = "udp" ]; then
-				LOCAL_DNS=$(normalize_dns "$smartdns_single_dns" 53)
-				local smartdns_host_ip="${SMARTDNS_DIRECT_DNS#*,}"
-				[ "$smartdns_host_ip" != "$SMARTDNS_DIRECT_DNS" ] && [ -n "$smartdns_host_ip" ] && \
-					LOCAL_DNS=$(normalize_dns "$smartdns_host_ip" "${LOCAL_DNS##*#}")
-			else
-				SMARTDNS_LOCAL_PORT=${NEXT_DNS_LISTEN_PORT}
-				NEXT_DNS_LISTEN_PORT=$(expr $NEXT_DNS_LISTEN_PORT + 1)
-				LOCAL_DNS="127.0.0.1#${SMARTDNS_LOCAL_PORT}"
-			fi
-		fi
-		set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
-	fi
 }
 
 get_local_dns() {

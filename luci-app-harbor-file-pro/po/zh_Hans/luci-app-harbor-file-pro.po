@@ -434,8 +434,8 @@ msgstr "正在处理…"
 msgid "auto = automatic detection (detected: %(arch)s), or specify manually e.g. armv7 musleabihf."
 msgstr "auto 为自动识别(识别结果：%(arch)s)，也可手动指定如 armv7 musleabihf。"
 
-msgid "auto = automatic detection, or specify manually e.g. armv7 musleabihf."
-msgstr "auto 为自动识别，也可手动指定如 armv7 musleabihf。"
+msgid "unknown"
+msgstr "未知"
 
 msgid "Detected:"
 msgstr "识别结果："
@@ -553,3 +553,54 @@ msgstr "同时更新 LuCI 软件包"
 
 msgid "Update failed"
 msgstr "更新失败"
+
+msgid "All levels"
+msgstr "全部级别"
+
+msgid "Bottom"
+msgstr "底部"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "Core CPU"
+msgstr "内核 CPU"
+
+msgid "Core memory"
+msgstr "内核内存"
+
+msgid "Core runtime logs"
+msgstr "内核运行日志"
+
+msgid "Current"
+msgstr "当前"
+
+msgid "History"
+msgstr "历史"
+
+msgid "Logs"
+msgstr "日志"
+
+msgid "Memory"
+msgstr "内存"
+
+msgid "Not running"
+msgstr "未运行"
+
+msgid "Pause"
+msgstr "暂停"
+
+msgid "Process"
+msgstr "进程"
+
+msgid "Resume"
+msgstr "恢复"
+
+msgid "Sampling…"
+msgstr "采样中…"
+
+msgid "Top"
+msgstr "顶部"
+
+msgid "of system"
+msgstr "占系统内存"

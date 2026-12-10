@@ -314,18 +314,6 @@ end
 
 m:appendTemplate("/rule_list/js")
 
-local geo_dir = (api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "")
-local geosite_path = geo_dir .. "/geosite.dat"
-local geoip_path = geo_dir .. "/geoip.dat"
-if api.finded_com("geoview") and fs.access(geosite_path) and fs.access(geoip_path) then
-	if api.compare_versions(api.get_app_version("geoview"), ">=", "0.1.0") then
-		s:tab("geoview", translate("Geo View"))
-		o = s:taboption("geoview", DummyValue, "_geoview_fieldset")
-		o.rawhtml = true
-		o.template = m:template_path("/rule_list/geoview")
-	end
-end
-
 m.on_before_save = function(self)
 	m:set("@global[0]", "flush_set", "1")
 end

@@ -632,3 +632,18 @@ msgstr "配置布局已改变，请刷新本页后再编辑。"
 
 msgid "Configuration layout conversion is in progress. Wait before editing or saving."
 msgstr "正在转换配置布局，请稍候。"
+
+msgid "A dashboard download is already running."
+msgstr "控制面板正在下载。"
+
+msgid "Download status is no longer available for this task."
+msgstr "此下载任务的状态已不可用。"
+
+msgid "Failed to clear logs"
+msgstr "清除日志失败"
+
+msgid "Settings were saved, but the service failed to restart."
+msgstr "设置已保存，但服务重启失败。"
+
+msgid "The built-in editor only supports the default managed configuration entry."
+msgstr "内置编辑器仅支持默认的托管配置入口。"

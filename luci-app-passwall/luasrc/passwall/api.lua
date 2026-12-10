@@ -2124,14 +2124,12 @@ function is_node_type_available(ntype)
 		return finded_com("xray") ~= nil
 	elseif ntype == "Hysteria2" then
 		return finded_com("hysteria") ~= nil
-	elseif ntype == "SS-Rust" then
-		return is_finded("sslocal")
 	elseif ntype == "SSR" then
 		return is_finded("ssr-local") or is_finded("ssr-redir")
 	elseif ntype == "Naiveproxy" then
 		return is_finded("naive")
 	elseif ntype == "Socks" then
-		return is_finded("ipt2socks")
+		return finded_com("sing-box") ~= nil or finded_com("xray") ~= nil
 	end
 	return false
 end
