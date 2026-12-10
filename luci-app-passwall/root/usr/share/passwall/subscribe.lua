@@ -2001,7 +2001,7 @@ local function curl(url, file, ua, mode)
 	}
 
 	ua = (ua and ua ~= "") and ua or "passwall"
-	ua = (ua == "passwall") and ("passwall/" .. api.get_version():match("^([^-]+)")) or ua
+	ua = (ua == "passwall") and ("passwall/" .. api.get_version():match("^([^-]+)") .. " v2rayN/9.99") or ua
 	curl_args[#curl_args + 1] = '--user-agent "' .. ua .. '"'
 
 	local cookie_file = "/tmp/cookie_" .. api.gen_random_char(5)
@@ -2504,28 +2504,57 @@ local execute = function()
 				log('正在订阅:【' .. remark .. '】' .. url)
 				url_is_local = true
 				tmp_file = url
-			else
+			end
+			local is_auto_ua = (not value.user_agent or value.user_agent == "" or value.user_agent == "passwall")
+			local access_mode = value.access_mode
+			if not url_is_local then
 				ua = value.user_agent
-				local access_mode = value.access_mode
 				local result = (not access_mode) and "自动" or (access_mode == "direct" and "直连" or (access_mode == "proxy" and "代理" or "自动"))
 				log('正在订阅:【' .. remark .. '】' .. url .. ' [' .. result .. ']')
 				tmp_file = "/tmp/" .. cfgid
 				local return_code
 				return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode)
+				if (return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400) and is_auto_ua then
+					api.remove(tmp_file)
+					return_code, value.http_code, headers = curl(url, tmp_file, "clash.meta/v1.19.0", access_mode)
+					is_auto_ua = false
+				end
 				if return_code ~= 0 then
 					fail_list[#fail_list + 1] = value
 					api.remove(tmp_file)
 				end
 			end
 			if fs.access(tmp_file) then
-				if luci.sys.call("[ -f " .. tmp_file .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. tmp_file) == 0 then
+				local function read_and_parse_sub_file()
+					if luci.sys.call("[ -f " .. tmp_file .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. tmp_file) ~= 0 then
+						return nil, nil, nil
+					end
 					local f = io.open(tmp_file, "r")
+					if not f then return nil, nil, nil end
 					local stdout = f:read("*all")
 					f:close()
-					local raw_data = api.trim(stdout)
-					local auto_dns = value.domain_resolver == nil or value.domain_resolver == ""
-					local resolver
-					raw_data, resolver = parseClashNode(raw_data, remark, auto_dns)
+					local rdata = api.trim(stdout)
+					local adns = value.domain_resolver == nil or value.domain_resolver == ""
+					local resv
+					rdata, resv = parseClashNode(rdata, remark, adns)
+					log_buffer = {}
+					local pnodes = parse_link(rdata, "2", remark, value)
+					return pnodes, adns, resv
+				end
+
+				local orig_dr, orig_dr_dns, orig_dr_https = value.domain_resolver, value.domain_resolver_dns, value.domain_resolver_dns_https
+				local parsed_nodes, auto_dns, resolver = read_and_parse_sub_file()
+				if (not parsed_nodes or #parsed_nodes == 0) and not url_is_local and is_auto_ua then
+					api.remove(tmp_file)
+					subscribe_info[cfgid] = nil
+					value.domain_resolver, value.domain_resolver_dns, value.domain_resolver_dns_https = orig_dr, orig_dr_dns, orig_dr_https
+					local rc2, hc2, hd2 = curl(url, tmp_file, "clash.meta/v1.19.0", access_mode)
+					if rc2 == 0 and fs.access(tmp_file) then
+						value.http_code, headers = hc2, hd2
+						parsed_nodes, auto_dns, resolver = read_and_parse_sub_file()
+					end
+				end
+				if parsed_nodes then
 					if auto_dns and resolver then
 						-- Only enrich this run's sub_cfg; keep the subscription's Auto setting.
 						value.domain_resolver = resolver.domain_resolver
@@ -2534,11 +2563,8 @@ local execute = function()
 					end
 					-- 优先提取标准 Clash 订阅响应头中的账户用量与到期时间（不受节点变化与否影响）
 					if headers and headers ~= "" then
-						subscribe_info[cfgid] = parse_clash_sub_info(headers)
+						subscribe_info[cfgid] = parse_clash_sub_info(headers) or subscribe_info[cfgid]
 					end
-					-- 开启日志事务缓冲：前置解析期间日志暂存，未变更时静默丢弃，避免定时任务刷屏
-					log_buffer = {}
-					local parsed_nodes = parse_link(raw_data, "2", remark, value)
 					if auto_dns and resolver and resolver.nodes then
 						for _, node in ipairs(parsed_nodes) do
 							local dns = resolver.nodes[node.address:lower():gsub("%.$", "")]

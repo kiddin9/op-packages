@@ -846,6 +846,70 @@ local function collect_ips(raw_ips)
 	}
 end
 
+-- Parse port specifications ("443", "80,443,1000:2000") into normalized [lo, hi] intervals
+local function parse_port_intervals(spec)
+	if not spec then return nil end
+	spec = api.trim(tostring(spec))
+	if spec == "" or spec == "disable" then return nil end
+	local ivs = {}
+	for item in spec:gsub("%s+", ""):gmatch("[^,]+") do
+		local p_num = tonumber(item)
+		if p_num and p_num >= 1 and p_num <= 65535 then
+			p_num = math.floor(p_num)
+			ivs[#ivs + 1] = { p_num, p_num }
+		else
+			local a, b = item:match("^(%d+)[:%-](%d+)$")
+			a, b = tonumber(a), tonumber(b)
+			if a and b and a >= 1 and b <= 65535 and a <= b then
+				ivs[#ivs + 1] = { a, b }
+			end
+		end
+	end
+	return #ivs > 0 and ivs or nil
+end
+
+local function intersect_port_intervals(row_ivs, drop_ivs)
+	if not drop_ivs then return nil end
+	if not row_ivs then return drop_ivs end
+	local out = {}
+	for _, r in ipairs(row_ivs) do
+		for _, d in ipairs(drop_ivs) do
+			local lo = math.max(r[1], d[1])
+			local hi = math.min(r[2], d[2])
+			if lo <= hi then
+				out[#out + 1] = { lo, hi }
+			end
+		end
+	end
+	return #out > 0 and out or nil
+end
+
+local function intervals_to_singbox(ivs)
+	if not ivs then return nil, nil end
+	local ports, ranges = {}, {}
+	for _, iv in ipairs(ivs) do
+		if iv[1] == iv[2] then
+			ports[#ports + 1] = iv[1]
+		else
+			ranges[#ranges + 1] = iv[1] .. ":" .. iv[2]
+		end
+	end
+	return (#ports > 0 and ports or nil), (#ranges > 0 and ranges or nil)
+end
+
+local function intervals_to_xray(ivs)
+	if not ivs then return nil end
+	local parts = {}
+	for _, iv in ipairs(ivs) do
+		if iv[1] == iv[2] then
+			parts[#parts + 1] = tostring(iv[1])
+		else
+			parts[#parts + 1] = iv[1] .. "-" .. iv[2]
+		end
+	end
+	return #parts > 0 and table.concat(parts, ",") or nil
+end
+
 -- Parse LAN source devices / addresses (MAC, IPv4/IPv6 CIDR, geoip:private)
 local function collect_sources(raw_sources, allow_mac)
 	local macs, cidrs, xray_sources = {}, {}, {}
@@ -1104,7 +1168,68 @@ function build_singbox_simple(ctx)
 	local deferred_geoip_rules = {}
 	local covered_dns_geosite = {}
 
-	local function build_phase_route_rule(conds, src_cond, has_filter, protocols, network, port_list, port_ranges, out_tag)
+	local tcp_drop_ivs = ctx.redir_port and parse_port_intervals(ctx.tcp_proxy_drop_ports) or nil
+	local udp_drop_ivs = ctx.redir_port and parse_port_intervals(ctx.udp_proxy_drop_ports) or nil
+	local tcp_drop_inb = (ctx.tcp_proxy_way == "tproxy") and { "tproxy" } or { "redirect_tcp" }
+	local udp_drop_inb = (ctx.tcp_proxy_way == "tproxy") and { "tproxy" } or { "tproxy_udp" }
+
+	local function build_sb_drop_cond(row_net_tbl, row_port_ivs)
+		if not tcp_drop_ivs and not udp_drop_ivs then return nil end
+		local allow_tcp, allow_udp = true, true
+		if row_net_tbl and #row_net_tbl > 0 then
+			allow_tcp, allow_udp = false, false
+			for _, n in ipairs(row_net_tbl) do
+				if n == "tcp" then allow_tcp = true end
+				if n == "udp" then allow_udp = true end
+			end
+		end
+		local parts = {}
+		if allow_tcp and tcp_drop_ivs then
+			local iv = intersect_port_intervals(row_port_ivs, tcp_drop_ivs)
+			if iv then
+				local p, pr = intervals_to_singbox(iv)
+				parts[#parts + 1] = { inbound = tcp_drop_inb, network = { "tcp" }, port = p, port_range = pr }
+			end
+		end
+		if allow_udp and udp_drop_ivs then
+			local iv = intersect_port_intervals(row_port_ivs, udp_drop_ivs)
+			if iv then
+				local p, pr = intervals_to_singbox(iv)
+				parts[#parts + 1] = { inbound = udp_drop_inb, network = { "udp" }, port = p, port_range = pr }
+			end
+		end
+		if #parts == 0 then return nil end
+		if #parts == 1 then return parts[1] end
+		return { type = "logical", mode = "or", rules = parts }
+	end
+
+	local function append_phase_route_rule(phase_tbl, conds, src_cond, has_filter, protocols, network, port_list, port_ranges, row_port_ivs, out_tag)
+		if out_tag ~= "direct" and out_tag ~= "block" then
+			local drop_cond = build_sb_drop_cond(network, row_port_ivs)
+			if drop_cond then
+				local drop_parts = {}
+				if src_cond then
+					drop_parts[#drop_parts + 1] = api.clone(src_cond)
+				end
+				if protocols then
+					drop_parts[#drop_parts + 1] = { protocol = protocols }
+				end
+				drop_parts[#drop_parts + 1] = drop_cond
+				if #conds == 1 then
+					drop_parts[#drop_parts + 1] = api.clone(conds[1])
+				elseif #conds > 1 then
+					drop_parts[#drop_parts + 1] = { type = "logical", mode = "or", rules = api.clone(conds) }
+				end
+				local drop_rule = (#drop_parts == 1) and drop_parts[1] or {
+					type = "logical",
+					mode = "and",
+					rules = drop_parts,
+				}
+				drop_rule.action = "reject"
+				phase_tbl[#phase_tbl + 1] = drop_rule
+			end
+		end
+
 		local and_parts = {}
 		if src_cond then
 			and_parts[#and_parts + 1] = api.clone(src_cond)
@@ -1142,7 +1267,7 @@ function build_singbox_simple(ctx)
 			route_rule.action = "route"
 			route_rule.outbound = out_tag
 		end
-		return route_rule
+		phase_tbl[#phase_tbl + 1] = route_rule
 	end
 
 	api.uci_foreach_c("simple_shunt_rule", function(r)
@@ -1319,15 +1444,16 @@ function build_singbox_simple(ctx)
 			return
 		end
 
+		local row_port_ivs = r.port and parse_port_intervals(r.port) or nil
 		row_idx = row_idx + 1
 		if #primary_conds > 0 then
-			primary_phase_rules[#primary_phase_rules + 1] = build_phase_route_rule(primary_conds, src_cond, has_filter, protocols, network, port_list, port_ranges, out_tag)
+			append_phase_route_rule(primary_phase_rules, primary_conds, src_cond, has_filter, protocols, network, port_list, port_ranges, row_port_ivs, out_tag)
 		end
 		if #deferred_conds > 0 then
-			deferred_geoip_rules[#deferred_geoip_rules + 1] = build_phase_route_rule(deferred_conds, src_cond, has_filter, protocols, network, port_list, port_ranges, out_tag)
+			append_phase_route_rule(deferred_geoip_rules, deferred_conds, src_cond, has_filter, protocols, network, port_list, port_ranges, row_port_ivs, out_tag)
 		end
 		if #primary_conds == 0 and #deferred_conds == 0 and (has_filter or has_source) then
-			primary_phase_rules[#primary_phase_rules + 1] = build_phase_route_rule({}, src_cond, has_filter, protocols, network, port_list, port_ranges, out_tag)
+			append_phase_route_rule(primary_phase_rules, {}, src_cond, has_filter, protocols, network, port_list, port_ranges, row_port_ivs, out_tag)
 		end
 
 		-- Register ordered DNS rules for domain/geosite conditions (guard device-scoped rules against blocking/polluting LAN-wide DNS)
@@ -1365,6 +1491,13 @@ function build_singbox_simple(ctx)
 	end
 	for _, dr in ipairs(deferred_geoip_rules) do
 		table.insert(rules, dr)
+	end
+	if default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
+		local final_drop = build_sb_drop_cond(nil, nil)
+		if final_drop then
+			final_drop.action = "reject"
+			table.insert(rules, final_drop)
+		end
 	end
 
 	-- Domestic DNS fallback: keep local CDN resolution for unmatched Chinese domains when default outbound is a proxy
@@ -1657,6 +1790,39 @@ function build_xray_simple(ctx)
 			protocol = protocols,
 		}
 
+		local xr_tcp_drop = ctx.redir_port and parse_port_intervals(ctx.tcp_proxy_drop_ports) or nil
+		local xr_udp_drop = ctx.redir_port and parse_port_intervals(ctx.udp_proxy_drop_ports) or nil
+		local row_port_ivs = r.port and parse_port_intervals(r.port) or nil
+		local function push_xray_rule(tbl, r_obj)
+			if r_obj.outboundTag ~= "direct" and r_obj.outboundTag ~= "blackhole" then
+				if xr_tcp_drop and net_val:find("tcp", 1, true) then
+					local iv = intersect_port_intervals(row_port_ivs, xr_tcp_drop)
+					if iv then
+						local dr = api.clone(r_obj)
+						dr.ruleTag = dr.ruleTag .. " DropTCP"
+						dr.outboundTag = "blackhole"
+						dr.inboundTag = { "tcp_redir" }
+						dr.network = "tcp"
+						dr.port = intervals_to_xray(iv)
+						tbl[#tbl + 1] = dr
+					end
+				end
+				if xr_udp_drop and net_val:find("udp", 1, true) then
+					local iv = intersect_port_intervals(row_port_ivs, xr_udp_drop)
+					if iv then
+						local dr = api.clone(r_obj)
+						dr.ruleTag = dr.ruleTag .. " DropUDP"
+						dr.outboundTag = "blackhole"
+						dr.inboundTag = { "udp_redir" }
+						dr.network = "udp"
+						dr.port = intervals_to_xray(iv)
+						tbl[#tbl + 1] = dr
+					end
+				end
+			end
+			tbl[#tbl + 1] = r_obj
+		end
+
 		local inline_ips, deferred_geoips = {}, {}
 		for _, ip_entry in ipairs(ips) do
 			if #domains > 0 and ip_entry:find("^geoip:") and ip_entry ~= "geoip:private" then
@@ -1670,14 +1836,14 @@ function build_xray_simple(ctx)
 			local ip_rule = api.clone(base_rule)
 			ip_rule.ruleTag = ip_rule.ruleTag .. " IP"
 			ip_rule.ip = inline_ips
-			xray_primary_rules[#xray_primary_rules + 1] = ip_rule
+			push_xray_rule(xray_primary_rules, ip_rule)
 		end
 
 		if #domains > 0 then
 			local d_rule = api.clone(base_rule)
 			d_rule.ruleTag = d_rule.ruleTag .. " Domains"
 			d_rule.domains = domains
-			xray_primary_rules[#xray_primary_rules + 1] = d_rule
+			push_xray_rule(xray_primary_rules, d_rule)
 
 			if not protocols and not port_val and not (has_source and (out_tag == "direct" or out_tag == "blackhole")) then
 				table.insert(dns_domain_rules, {
@@ -1701,11 +1867,11 @@ function build_xray_simple(ctx)
 			local g_rule = api.clone(base_rule)
 			g_rule.ruleTag = g_rule.ruleTag .. " GeoIP"
 			g_rule.ip = deferred_geoips
-			xray_deferred_geoip_rules[#xray_deferred_geoip_rules + 1] = g_rule
+			push_xray_rule(xray_deferred_geoip_rules, g_rule)
 		end
 
 		if #domains == 0 and #ips == 0 then
-			xray_primary_rules[#xray_primary_rules + 1] = base_rule
+			push_xray_rule(xray_primary_rules, base_rule)
 		end
 	end)
 
@@ -1714,6 +1880,28 @@ function build_xray_simple(ctx)
 	end
 	for _, gr in ipairs(xray_deferred_geoip_rules) do
 		table.insert(rules, gr)
+	end
+	if ctx.redir_port and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole" then
+		local xr_tcp_final = intervals_to_xray(parse_port_intervals(ctx.tcp_proxy_drop_ports))
+		local xr_udp_final = intervals_to_xray(parse_port_intervals(ctx.udp_proxy_drop_ports))
+		if xr_tcp_final then
+			table.insert(rules, {
+				ruleTag = "default DropTCP",
+				outboundTag = "blackhole",
+				inboundTag = { "tcp_redir" },
+				network = "tcp",
+				port = xr_tcp_final,
+			})
+		end
+		if xr_udp_final then
+			table.insert(rules, {
+				ruleTag = "default DropUDP",
+				outboundTag = "blackhole",
+				inboundTag = { "udp_redir" },
+				network = "udp",
+				port = xr_udp_final,
+			})
+		end
 	end
 
 	if (node.simple_china_dns or "1") == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole" then

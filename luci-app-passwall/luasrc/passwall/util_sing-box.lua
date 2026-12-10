@@ -1293,6 +1293,8 @@ function gen_config(var)
 	local use_proxy_list = var["use_proxy_list"]
 	local use_gfw_list = var["use_gfw_list"]
 	local chn_list = var["chn_list"]
+	local tcp_proxy_drop_ports = var["tcp_proxy_drop_ports"]
+	local udp_proxy_drop_ports = var["udp_proxy_drop_ports"]
 	local run_in_global = var["run_in_global"]
 	NO_RUN = var["no_run"]
 
@@ -1413,7 +1415,8 @@ function gen_config(var)
 			table.insert(inbounds, inbound)
 			table.insert(route.rules, {
 				action = "sniff",
-				inbound = inbound.tag
+				inbound = inbound.tag,
+				timeout = "100ms"
 			})
 		end
 
@@ -1457,7 +1460,8 @@ function gen_config(var)
 				table.insert(inbounds, inbound)
 				table.insert(route.rules, {
 					action = "sniff",
-					inbound = inbound.tag
+					inbound = inbound.tag,
+					timeout = "100ms"
 				})
 
 				inbound_tproxy.tag = "tproxy_udp"
@@ -1467,7 +1471,8 @@ function gen_config(var)
 			table.insert(inbounds, inbound_tproxy)
 			table.insert(route.rules, {
 				action = "sniff",
-				inbound = inbound_tproxy.tag
+				inbound = inbound_tproxy.tag,
+				timeout = "100ms"
 			})
 		end
 
@@ -1733,6 +1738,8 @@ function gen_config(var)
 				redir_port = redir_port,
 				tcp_proxy_way = tcp_proxy_way,
 				local_socks_port = local_socks_port,
+				tcp_proxy_drop_ports = tcp_proxy_drop_ports,
+				udp_proxy_drop_ports = udp_proxy_drop_ports,
 				version_ge_1_14_0 = version_ge_1_14_0,
 				no_run = NO_RUN,
 				run_in_global = run_in_global,
@@ -2100,6 +2107,8 @@ function gen_config(var)
 	end
 
 	local use_optimistic_dns = (version_ge_1_14_0 and dns_listen_port ~= nil)
+	local ipv6_tproxy_on = (api.uci_get_c("@global_forwarding[0]", "ipv6_tproxy") == "1")
+	local default_dual_strategy = ipv6_tproxy_on and "prefer_ipv6" or "prefer_ipv4"
 	if dns_listen_port or direct_dns_listen_port then
 		local disable_dns_cache = (not use_optimistic_dns) and ((dns_cache and dns_cache == "0") and true or false) or false
 		dns = {
@@ -2146,7 +2155,7 @@ function gen_config(var)
 				})
 			end
 
-			remote_strategy = "prefer_ipv6"
+			remote_strategy = default_dual_strategy
 			if remote_dns_query_strategy == "UseIPv4" then
 				remote_strategy = "ipv4_only"
 			elseif remote_dns_query_strategy == "UseIPv6" then
@@ -2259,7 +2268,7 @@ function gen_config(var)
 				end
 			end
 
-			direct_strategy = "prefer_ipv6"
+			direct_strategy = default_dual_strategy
 			if direct_dns_query_strategy == "UseIPv4" then
 				direct_strategy = "ipv4_only"
 			elseif direct_dns_query_strategy == "UseIPv6" then
@@ -2367,7 +2376,7 @@ function gen_config(var)
 			end
 		end
 		dns.final = default_dns_flag
-		dns.strategy = dns_listen_port and ((default_dns_flag == "direct") and (direct_strategy or "prefer_ipv6") or (remote_strategy or "prefer_ipv6")) or (direct_strategy or "prefer_ipv6")
+		dns.strategy = dns_listen_port and ((default_dns_flag == "direct") and (direct_strategy or default_dual_strategy) or (remote_strategy or default_dual_strategy)) or (direct_strategy or default_dual_strategy)
 
 		--按分流顺序DNS
 		if dns_domain_rules and #dns_domain_rules > 0 then
@@ -2513,7 +2522,8 @@ function gen_config(var)
 			table.insert(inbounds, dns_in_inbound)
 			table.insert(route.rules, {
 				action = "sniff",
-				inbound = dns_in_inbound.tag
+				inbound = dns_in_inbound.tag,
+				timeout = "100ms"
 			})
 			table.insert(route.rules, 1, {
 				action = "hijack-dns",
@@ -2530,7 +2540,8 @@ function gen_config(var)
 			table.insert(inbounds, direct_dns_inbound)
 			table.insert(route.rules, {
 				action = "sniff",
-				inbound = direct_dns_inbound.tag
+				inbound = direct_dns_inbound.tag,
+				timeout = "100ms"
 			})
 			table.insert(route.rules, 1, {
 				action = "hijack-dns",

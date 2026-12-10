@@ -2117,6 +2117,44 @@ function is_failover_info_node(remarks)
 	return false
 end
 
+function is_high_multiplier_node(remarks)
+	if type(remarks) ~= "string" or remarks == "" then return false end
+	if remarks:find("高倍率", 1, true) then return true end
+	local s = remarks:lower()
+		:gsub("×", "x")
+		:gsub("✕", "x")
+		:gsub("✖", "x")
+		:gsub("＊", "x")
+		:gsub("x86_64", " ")
+		:gsub("x86", " ")
+		:gsub("x64", " ")
+	local padded = " " .. s .. " "
+
+	-- 1. Suffix 'x': 3x, 5.0x, 10x (bounded by non-alphanumeric/dot)
+	for pre, num, post in padded:gmatch("([^%w%.])(%d+%.?%d*)%s*x([^%w%.])") do
+		local v = tonumber(num)
+		if v and v >= 3 and v <= 100 then return true end
+	end
+
+	-- 2. Prefix 'x': x3, x5, x10, x3.5 (bounded by non-alphanumeric/dot)
+	for pre, num, post in padded:gmatch("([^%w%.])x%s*(%d+%.?%d*)([^%w%.])") do
+		local v = tonumber(num)
+		if v and v >= 3 and v <= 100 then return true end
+	end
+
+	-- 3. Chinese '倍' / '倍率': 3倍, 5倍率, 倍率5, 倍率:5
+	for pre, num in padded:gmatch("([^%w%.])(%d+%.?%d*)%s*倍") do
+		local v = tonumber(num)
+		if v and v >= 3 and v <= 100 then return true end
+	end
+	for num in s:gmatch("倍率%s*[:：]?%s*(%d+%.?%d*)") do
+		local v = tonumber(num)
+		if v and v >= 3 and v <= 100 then return true end
+	end
+
+	return false
+end
+
 function is_node_type_available(ntype)
 	if ntype == "sing-box" then
 		return finded_com("sing-box") ~= nil
@@ -2145,6 +2183,7 @@ function get_first_normal_node(exclude_id)
 	end
 	local avail_cache = {}
 	local fallback = nil
+	local high_mult_fallback = nil
 	for _, e in ipairs(get_valid_nodes()) do
 		if e.node_type == "normal" and not exclude_id_lookup[e[".name"]] then
 			local t = e.type or ""
@@ -2156,13 +2195,18 @@ function get_first_normal_node(exclude_id)
 					fallback = e
 				end
 				local addr = trim(e.address or "")
-				if addr ~= "127.0.0.1" and addr ~= "0.0.0.0" and addr ~= "::" and addr ~= "::1" and not is_failover_info_node(e.remarks or "") then
-					return e
+				local rmk = e.remarks or ""
+				if addr ~= "127.0.0.1" and addr ~= "0.0.0.0" and addr ~= "::" and addr ~= "::1" and not is_failover_info_node(rmk) then
+					if not is_high_multiplier_node(rmk) then
+						return e
+					elseif not high_mult_fallback then
+						high_mult_fallback = e
+					end
 				end
 			end
 		end
 	end
-	return fallback
+	return high_mult_fallback or fallback
 end
 
 function resolve_failover_main_node()
@@ -2240,13 +2284,30 @@ function get_failover_backup_nodes_list(main_node)
 			end
 		end
 	else
+		local high_mult_raw = {}
 		for _, e in ipairs(valid_nodes) do
 			if e.node_type == "normal" then
 				local rmk = e.remarks or e.remark or ""
 				if not (exclude_info and is_failover_info_node(rmk)) then
-					raw[#raw + 1] = e.id
+					if exclude_info and is_high_multiplier_node(rmk) then
+						if e.id ~= main_node then
+							high_mult_raw[#high_mult_raw + 1] = e.id
+						end
+					else
+						raw[#raw + 1] = e.id
+					end
 				end
 			end
+		end
+		local has_non_high = false
+		for _, nid in ipairs(raw) do
+			if nid ~= main_node then
+				has_non_high = true
+				break
+			end
+		end
+		if not has_non_high and #high_mult_raw > 0 then
+			raw = high_mult_raw
 		end
 	end
 

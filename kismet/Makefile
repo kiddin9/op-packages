@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=kismet
 PKG_VERSION:=2016-07-R1
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 PKG_LICENSE:=LGPLv2.1
 PKG_CPE_ID:=cpe:/a:kismet:kismet
@@ -17,6 +17,8 @@ PKG_CPE_ID:=cpe:/a:kismet:kismet
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=http://www.kismetwireless.net/code
 PKG_HASH:=skip
+
+PKG_APK_VERSION:=$(subst -R,.,$(subst -07,.07,$(PKG_VERSION)))-r$(PKG_RELEASE)
 
 include $(INCLUDE_DIR)/package.mk
 

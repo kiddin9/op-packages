@@ -135,7 +135,7 @@ sanitize_doh_val() {
 run_singbox() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
 	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
-	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list run_in_global
+	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global
 	eval_set_val "$@"
 	[ -z "$type" ] && {
 		type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
@@ -158,6 +158,8 @@ run_singbox() {
 	[ -n "$use_proxy_list" ] && json_add_string "use_proxy_list" "$use_proxy_list"
 	[ -n "$use_gfw_list" ] && json_add_string "use_gfw_list" "$use_gfw_list"
 	[ -n "$chn_list" ] && json_add_string "chn_list" "$chn_list"
+	[ -n "$tcp_proxy_drop_ports" ] && json_add_string "tcp_proxy_drop_ports" "$tcp_proxy_drop_ports"
+	[ -n "$udp_proxy_drop_ports" ] && json_add_string "udp_proxy_drop_ports" "$udp_proxy_drop_ports"
 	[ -n "$server_host" ] && json_add_string "server_host" "$server_host"
 	[ -n "$server_port" ] && json_add_string "server_port" "$server_port"
 	[ -n "$redir_port" ] && json_add_string "redir_port" "$redir_port"
@@ -257,7 +259,7 @@ run_singbox() {
 run_xray() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
 	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy dns_cache dns_socks_address dns_socks_port
-	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list run_in_global
+	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global
 	eval_set_val "$@"
 	[ -z "$type" ] && {
 		type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
@@ -272,6 +274,8 @@ run_xray() {
 	[ -n "$use_proxy_list" ] && json_add_string "use_proxy_list" "$use_proxy_list"
 	[ -n "$use_gfw_list" ] && json_add_string "use_gfw_list" "$use_gfw_list"
 	[ -n "$chn_list" ] && json_add_string "chn_list" "$chn_list"
+	[ -n "$tcp_proxy_drop_ports" ] && json_add_string "tcp_proxy_drop_ports" "$tcp_proxy_drop_ports"
+	[ -n "$udp_proxy_drop_ports" ] && json_add_string "udp_proxy_drop_ports" "$udp_proxy_drop_ports"
 	[ -n "$server_host" ] && json_add_string "server_host" "$server_host"
 	[ -n "$server_port" ] && json_add_string "server_port" "$server_port"
 	[ -n "$redir_port" ] && json_add_string "redir_port" "$redir_port"
@@ -720,6 +724,18 @@ start_global() {
 			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
 		}
 		_args="${_args} use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
+		if [ "$SIMPLE_DNS_PASSTHROUGH" = "1" ]; then
+			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
+				_args="${_args} tcp_proxy_drop_ports=$TCP_PROXY_DROP_PORTS"
+				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 TCP 端口[${TCP_PROXY_DROP_PORTS}]（直连保留）"
+			}
+			[ "$UDP_PROXY_MODE" != "disable" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
+				_args="${_args} udp_proxy_drop_ports=$UDP_PROXY_DROP_PORTS"
+				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 UDP 端口[${UDP_PROXY_DROP_PORTS}]（直连保留 QUIC/HTTP3）"
+			}
+			GLOBAL_CORE_DROP_PORTS=1
+			set_cache_var "GLOBAL_CORE_DROP_PORTS" "1"
+		fi
 		run_singbox flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args}
 	;;
 	xray)
@@ -805,6 +821,18 @@ start_global() {
 			NEXT_DNS_LISTEN_PORT=$(expr $resolve_dns_port + 1)
 		}
 		_args="${_args} use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
+		if [ "$SIMPLE_DNS_PASSTHROUGH" = "1" ]; then
+			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
+				_args="${_args} tcp_proxy_drop_ports=$TCP_PROXY_DROP_PORTS"
+				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 TCP 端口[${TCP_PROXY_DROP_PORTS}]（直连保留）"
+			}
+			[ "$UDP_PROXY_MODE" != "disable" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
+				_args="${_args} udp_proxy_drop_ports=$UDP_PROXY_DROP_PORTS"
+				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 UDP 端口[${UDP_PROXY_DROP_PORTS}]（直连保留 QUIC/HTTP3）"
+			}
+			GLOBAL_CORE_DROP_PORTS=1
+			set_cache_var "GLOBAL_CORE_DROP_PORTS" "1"
+		fi
 		run_xray flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args}
 	;;
 	naiveproxy)
@@ -1473,6 +1501,10 @@ acl_app() {
 			}
 			tcp_no_redir_ports=${tcp_no_redir_ports:-${TCP_NO_REDIR_PORTS}}
 			udp_no_redir_ports=${udp_no_redir_ports:-${UDP_NO_REDIR_PORTS}}
+			local _acl_tcp_drop="${tcp_proxy_drop_ports:-default}"
+			local _acl_udp_drop="${udp_proxy_drop_ports:-default}"
+			[ "$_acl_tcp_drop" = "default" ] && _acl_tcp_drop="$TCP_PROXY_DROP_PORTS"
+			[ "$_acl_udp_drop" = "default" ] && _acl_udp_drop="$UDP_PROXY_DROP_PORTS"
 			if has_1_65535 "$tcp_no_redir_ports" && has_1_65535 "$udp_no_redir_ports"; then
 				unset use_global_config
 				unset node
@@ -1513,6 +1545,7 @@ acl_app() {
 						set_cache_var "ACL_${sid}_redir_port" "${GLOBAL_redir_port}"
 						set_cache_var "ACL_${sid}_dns_port" "${DNS_REDIRECT_PORT:-${GLOBAL_DNSMASQ_PORT}}"
 						set_cache_var "ACL_${sid}_default" "1"
+						[ "$GLOBAL_CORE_DROP_PORTS" = "1" ] && [ "$_acl_tcp_drop" = "$TCP_PROXY_DROP_PORTS" ] && [ "$_acl_udp_drop" = "$UDP_PROXY_DROP_PORTS" ] && set_cache_var "ACL_${sid}_core_drop_ports" "1"
 						[ "$GLOBAL_SHUNT_NODE_FAKEDNS" = "1" ] && use_fakedns=1
 					else
 						echolog "  - 全局节点未启用，跳过【${remarks}】"
@@ -1646,17 +1679,21 @@ acl_app() {
 						local _redir_port=$(get_cache_var "acl_node_${node}_redir_port")
 						local _socks_port=$(get_cache_var "acl_node_${node}_socks_port")
 						local _enable_log=$(get_cache_var "acl_node_${node}_enable_log")
+						local _drop_sig=$(get_cache_var "acl_node_${node}_drop_sig")
+						local _cur_drop_sig="${_acl_tcp_drop}_${_acl_udp_drop}"
 						local _dns_port
-						if [ -n "${_socks_port}" ] && [ -n "${_redir_port}" ] && [ "${_enable_log}" != "1" ] && [ "${log}" != "1" ]; then
+						if [ -n "${_socks_port}" ] && [ -n "${_redir_port}" ] && [ "${_enable_log}" != "1" ] && [ "${log}" != "1" ] && [ "${_drop_sig}" = "${_cur_drop_sig}" ]; then
 							socks_port=${_socks_port}
 							node_port=${_redir_port}
 							_dns_port=$(get_cache_var "node_${node}_${dns_cache_key}")
+							[ "$simple_dns_passthrough" = "1" ] && ([ "${type}" = "sing-box" ] || [ "${type}" = "xray" ]) && set_cache_var "ACL_${sid}_core_drop_ports" "1"
 							run_dns ${_dns_port}
 						else
 							socks_port=$(get_new_port $(expr $socks_port + 1))
 							set_cache_var "acl_node_${node}_socks_port" "${socks_port}"
 							redir_port=$(get_new_port $(expr $redir_port + 1))
 							set_cache_var "acl_node_${node}_redir_port" "${redir_port}"
+							set_cache_var "acl_node_${node}_drop_sig" "${_cur_drop_sig}"
 							node_port=$redir_port
 							local log_file="/dev/null"
 							[ "${log}" = "1" ] && {
@@ -1684,6 +1721,11 @@ acl_app() {
 									_extra_param="${_extra_param} remote_rewrite_ttl=${remote_rewrite_ttl:-30}"
 								}
 								_extra_param="${_extra_param} use_proxy_list=$use_proxy_list use_gfw_list=$use_gfw_list chn_list=$chn_list"
+								if [ "$simple_dns_passthrough" = "1" ]; then
+									[ "$tcp_proxy_mode" != "disable" ] && [ "$_acl_tcp_drop" != "disable" ] && _extra_param="${_extra_param} tcp_proxy_drop_ports=$_acl_tcp_drop"
+									[ "$udp_proxy_mode" != "disable" ] && [ "$_acl_udp_drop" != "disable" ] && _extra_param="${_extra_param} udp_proxy_drop_ports=$_acl_udp_drop"
+									set_cache_var "ACL_${sid}_core_drop_ports" "1"
+								fi
 								run_${type} flag=$node node=$node redir_port=$redir_port ${_extra_param} config_file=$config_file log_file=$log_file loglevel=$loglevel
 							elif [ "$type" = "ssr" ] && [ -z "$SINGBOX_BIN" ] && [ -z "$XRAY_BIN" ]; then
 								config_file="$TMP_PATH/acl/${node}_${redir_port}.json"
@@ -1708,7 +1750,7 @@ acl_app() {
 				fi
 				[ "${use_fakedns}" = "1" ] && set_cache_var "ACL_${sid}_fakedns" "1"
 			}
-			unset enabled sid remarks sources interface tcp_no_redir_ports udp_no_redir_ports use_global_config node use_direct_list use_proxy_list use_block_list use_gfw_list chn_list tcp_proxy_mode udp_proxy_mode filter_proxy_ipv6 dns_mode remote_dns v2ray_dns_mode remote_dns_doh remote_dns_client_ip
+			unset enabled sid remarks sources interface tcp_no_redir_ports udp_no_redir_ports tcp_proxy_drop_ports udp_proxy_drop_ports use_global_config node use_direct_list use_proxy_list use_block_list use_gfw_list chn_list tcp_proxy_mode udp_proxy_mode filter_proxy_ipv6 dns_mode remote_dns v2ray_dns_mode remote_dns_doh remote_dns_client_ip
 			unset _ip _mac _iprange _ipset _ip_or_mac source_list node_port config_file _extra_param dns_cache_key log loglevel log_chinadns_ng
 			unset _china_ng_listen _chinadns_local_dns _direct_dns_mode chinadns_ng_default_tag remote_fakedns force_https_soa use_fakedns remote_rewrite_ttl simple_dns_passthrough
 		done
@@ -1844,6 +1886,7 @@ start() {
 	}
 	mkdir -p /tmp/etc /tmp/log $TMP_PATH $TMP_BIN_PATH $TMP_SCRIPT_FUNC_PATH $TMP_ROUTE_PATH $TMP_ACL_PATH $TMP_PATH2
 	set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
+	set_cache_var "AUTO_LOCAL_DNS" "${DEFAULT_DNS:-223.5.5.5}"
 	get_config
 	wait_ntp_sync_on_boot "$1"
 	GEO_DIR=$(config_n_get @global_rules[0] v2ray_location_asset "/usr/share/v2ray/")
@@ -1987,7 +2030,8 @@ get_config() {
 	TCP_NO_REDIR_PORTS=$(config_n_get @global_forwarding[0] tcp_no_redir_ports 'disable')
 	UDP_NO_REDIR_PORTS=$(config_n_get @global_forwarding[0] udp_no_redir_ports 'disable')
 	TCP_PROXY_DROP_PORTS=$(config_n_get @global_forwarding[0] tcp_proxy_drop_ports 'disable')
-	UDP_PROXY_DROP_PORTS=$(config_n_get @global_forwarding[0] udp_proxy_drop_ports '80,443')
+	UDP_PROXY_DROP_PORTS=$(config_n_get @global_forwarding[0] udp_proxy_drop_ports '443')
+	GLOBAL_CORE_DROP_PORTS=0
 	USE_DIRECT_LIST=$(config_n_get @global[0] use_direct_list 1)
 	USE_PROXY_LIST=$(config_n_get @global[0] use_proxy_list 1)
 	USE_BLOCK_LIST=$(config_n_get @global[0] use_block_list 1)

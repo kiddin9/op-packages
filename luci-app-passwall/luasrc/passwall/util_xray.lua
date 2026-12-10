@@ -1052,6 +1052,8 @@ function gen_config(var)
 	local use_proxy_list = var["use_proxy_list"]
 	local use_gfw_list = var["use_gfw_list"]
 	local chn_list = var["chn_list"]
+	local tcp_proxy_drop_ports = var["tcp_proxy_drop_ports"]
+	local udp_proxy_drop_ports = var["udp_proxy_drop_ports"]
 	local run_in_global = var["run_in_global"]
 	NO_RUN = var["no_run"]
 
@@ -1521,6 +1523,9 @@ function gen_config(var)
 				gen_outbound_get_tag = gen_outbound_get_tag,
 				gen_loopback = gen_loopback,
 				xray_settings = xray_settings,
+				redir_port = redir_port,
+				tcp_proxy_drop_ports = tcp_proxy_drop_ports,
+				udp_proxy_drop_ports = udp_proxy_drop_ports,
 				no_run = NO_RUN,
 				run_in_global = run_in_global,
 			})

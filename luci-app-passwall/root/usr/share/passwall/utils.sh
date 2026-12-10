@@ -576,3 +576,37 @@ get_local_ips() {
 		echo "$ip"
 	done
 }
+
+sync_wan_ip_cache_and_conntrack() {
+	local family="$1"
+	local new_ips="$2"
+	[ -d "$TMP_PATH" ] || mkdir -p "$TMP_PATH" 2>/dev/null
+	local cache_file="${TMP_PATH}/wan_${family}.cache"
+	local old_ips=""
+	[ -f "$cache_file" ] && old_ips=$(cat "$cache_file" 2>/dev/null)
+	printf '%s\n' "$new_ips" > "$cache_file"
+	[ -n "$old_ips" ] || return 0
+
+	local has_ct=0
+	command -v conntrack >/dev/null 2>&1 && has_ct=1
+	local old_ip flushed=0
+	for old_ip in $old_ips; do
+		case " $new_ips " in
+			*" $old_ip "*) ;;
+			*)
+				echo "$old_ip"
+				if [ "$has_ct" = "1" ]; then
+					if [ "$family" = "ip6" ]; then
+						conntrack -D -f ipv6 -p udp --reply-dst "$old_ip" >/dev/null 2>&1
+						conntrack -D -f ipv6 -p udp --orig-src "$old_ip" >/dev/null 2>&1
+					else
+						conntrack -D -p udp --reply-dst "$old_ip" >/dev/null 2>&1
+					fi
+				fi
+				flushed=1
+			;;
+		esac
+	done
+	[ "$flushed" = "1" ] && ip route flush cache >/dev/null 2>&1
+	return 0
+}

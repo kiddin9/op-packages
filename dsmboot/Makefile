@@ -8,7 +8,8 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=dsmboot
 PKG_VERSION:=5.2
-PKG_RELEASE:=2
+PKG_RELEASE:=3
+PKG_APK_VERSION:=$(PKG_VERSION).$(PKG_RELEASE)
 
 include $(INCLUDE_DIR)/package.mk
 

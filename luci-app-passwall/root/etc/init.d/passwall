@@ -28,10 +28,20 @@ unset_lock() {
 
 boot_func() {
 	rm -f ${LOCK_PATH}/${CONFIG}_ready.lock
-	local delay=$(uci -q get ${CONFIG}.@global_delay[0].start_delay || echo 1)
-	if [ "$delay" -gt 0 ]; then
-		echolog "执行启动延时 $delay 秒后再启动!"
-		sleep $delay
+	if [ "$(uci -q get ${CONFIG}.@global[0].enabled)" = "1" ] || 	   [ "$(uci -q get ${CONFIG}.@global[0].socks_enabled)" = "1" ] || 	   [ "$(uci -q get ${CONFIG}.@global[0].acl_enable)" = "1" ]; then
+		local delay=$(uci -q get ${CONFIG}.@global_delay[0].start_delay || echo 1)
+		if [ "$delay" -gt 0 ] 2>/dev/null; then
+			echolog "执行启动延时 $delay 秒后再启动!"
+			sleep $delay
+		fi
+		local _w=0
+		while [ "$_w" -lt 10 ]; do
+			if [ -n "$(ip route show default 2>/dev/null)" ] || [ -n "$(ip -6 route show default 2>/dev/null)" ]; then
+				break
+			fi
+			sleep 1
+			_w=$((_w + 1))
+		done
 	fi
 	restart boot || return 1
 	touch ${LOCK_PATH}/${CONFIG}_ready.lock

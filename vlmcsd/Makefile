@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=vlmcsd
 PKG_VERSION:=svn1113
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/Wind4/vlmcsd/tar.gz/$(PKG_VERSION)?
@@ -13,6 +13,8 @@ PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=fuyumi <280604399@qq.com>
 
 PKG_BUILD_PARALLEL:=1
+
+PKG_APK_VERSION:=$(patsubst svn%,0_svn%,$(PKG_VERSION))-r$(PKG_RELEASE)
 
 include $(INCLUDE_DIR)/package.mk
 

@@ -30,7 +30,7 @@ config global
 
 config global_delay
 	option start_daemon '1'
-	option start_delay '30'
+	option start_delay '1'
 
 config global_forwarding
 	option tcp_no_redir_ports 'disable'

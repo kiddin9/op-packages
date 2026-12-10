@@ -18,6 +18,29 @@ if [ "$ACTION" = "ifupdate" ]; then
 	exit 0
 fi
 
+can_hot_refresh_on_ifup() {
+	USE_TABLES=$(get_cache_var "USE_TABLES")
+	[ -n "$USE_TABLES" ] && [ -x "${APP_PATH}/${USE_TABLES}.sh" ] || return 1
+	busybox pgrep -f "${TMP_PATH}/bin/" >/dev/null 2>&1 || return 1
+
+	# If any configured node binds directly to a network interface (new ifindex on PPPoE redial), do full restart.
+	if uci -q show "${CONFIG}" 2>/dev/null | grep -Eq "\.(protocol='_iface'|chain_proxy='3'|outbound_iface=)"; then
+		return 1
+	fi
+
+	# Recompute current LOCAL_DNS and compare with cached LOCAL_DNS from last start.
+	local rfile="/tmp/resolv.conf.d/resolv.conf.auto"
+	[ -s "$rfile" ] || rfile="/tmp/resolv.conf.auto"
+	local isp_dns=$(grep -Eo "$IPv4_REGEX" "$rfile" 2>/dev/null | grep -Ev '^(0\.0\.0\.0|127\.0\.0\.1)$' | awk '!seen[$0]++')
+	local def_dns=$(uci -q show dhcp.@dnsmasq[0] 2>/dev/null | grep "\.server=" | awk -F '=' '{print $2}' | sed "s/'//g" | tr ' ' '\n' | grep -v "\/" | sed ':label;N;s/\n/,/;b label')
+	[ -z "$def_dns" ] && [ -n "$isp_dns" ] && def_dns=$(echo -n "$isp_dns" | tr ' ' '\n' | tr '\n' ',' | sed 's/,$//')
+	local cur_auto_dns="${def_dns:-223.5.5.5}"
+	local old_auto_dns=$(get_cache_var "AUTO_LOCAL_DNS")
+	[ -n "$old_auto_dns" ] && [ "$cur_auto_dns" != "$old_auto_dns" ] && return 1
+
+	return 0
+}
+
 mkdir -p "$LOCK_PATH" || {
 	logger -p err -t network -s "${CONFIG}: cannot create lock directory $LOCK_PATH"
 	exit 1
@@ -30,10 +53,15 @@ mkdir -p "$LOCK_PATH" || {
 	}
 	flock -xn 9 || exit 0
 
-	# Keep this lock file: removing it would allow locks on different inodes.
-	# The worker holds the lock until restart returns; children must not inherit it.
-	logger -p notice -t network -s "${CONFIG}: restart when $INTERFACE ifup" 9>&-
-	"/etc/init.d/${CONFIG}" restart 9>&-
+	if can_hot_refresh_on_ifup; then
+		"${APP_PATH}/${USE_TABLES}.sh" update_wan_sets log 9>&-
+		"${APP_PATH}/${USE_TABLES}.sh" filter_direct_node_list 9>&-
+		echolog "WAN 接口 (${INTERFACE}/${DEVICE}) 重连：已热刷新 WAN 豁免集合并清理陈旧 UDP NAT 会话，核心免重启保持不断流。"
+		logger -p notice -t network -s "${CONFIG}: hot-refreshed WAN sets & conntrack on $INTERFACE ifup" 9>&-
+	else
+		logger -p notice -t network -s "${CONFIG}: restart when $INTERFACE ifup" 9>&-
+		"/etc/init.d/${CONFIG}" restart 9>&-
+	fi
 ) </dev/null >/dev/null 2>&1 &
 
 exit 0
