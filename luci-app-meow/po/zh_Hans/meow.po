@@ -1,0 +1,674 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-meow\n"
+"POT-Creation-Date: 2026-12-11 00:00+0800\n"
+"PO-Revision-Date: 2026-12-11 00:00+0800\n"
+"Last-Translator: meow-rs contributors\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: root/usr/share/luci/menu.d/luci-app-meow.json
+#: htdocs/luci-static/resources/view/meow/overview.js
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "meow"
+msgstr "meow"
+
+#: root/usr/share/luci/menu.d/luci-app-meow.json
+msgid "Overview"
+msgstr "概览"
+
+#: root/usr/share/luci/menu.d/luci-app-meow.json
+msgid "Panel"
+msgstr "控制面板"
+
+#: root/usr/share/luci/menu.d/luci-app-meow.json
+msgid "Configuration"
+msgstr "配置文件"
+
+#: root/usr/share/luci/menu.d/luci-app-meow.json
+msgid "Clients"
+msgstr "客户端"
+
+#: root/usr/share/luci/menu.d/luci-app-meow.json
+msgid "Settings"
+msgstr "设置"
+
+#: root/usr/share/luci/menu.d/luci-app-meow.json
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Log"
+msgstr "日志"
+
+#: root/usr/share/rpcd/acl.d/luci-app-meow.json
+msgid "Grant access to meow service configuration"
+msgstr "授予访问 meow 服务配置的权限"
+
+#: htdocs/luci-static/resources/tools/meow.js
+msgid "Unable to reach meow API"
+msgstr "无法连接 meow API"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Invalid port: "
+msgstr "无效端口："
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "The YAML configuration must be a mapping."
+msgstr "YAML 配置顶层必须为键值映射（Mapping）。"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Panel port"
+msgstr "面板端口"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Unknown transparent proxy mode."
+msgstr "未知的透明代理模式。"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "listeners must be a YAML sequence."
+msgstr "listeners 字段必须为 YAML 列表（Sequence）。"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Tproxy port"
+msgstr "透明代理端口"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "DNS port"
+msgstr "DNS 端口"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Panel, transparent proxy and DNS ports must be different."
+msgstr "控制面板端口、透明代理端口与 DNS 端口不能相同。"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Transparent proxy port is already used by listener: "
+msgstr "透明代理端口已被以下监听器占用："
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Transparent proxy port is already used by "
+msgstr "透明代理端口已被以下配置项占用："
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "dns must be a YAML mapping."
+msgstr "dns 字段必须为 YAML 键值映射（Mapping）。"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Upload request failed"
+msgstr "配置上传请求失败"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "LuCI edits require /etc/meow/config.yaml and working directory /etc/meow."
+msgstr "通过 LuCI 编辑配置要求配置文件为 /etc/meow/config.yaml 且工作目录为 /etc/meow。"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Configuration test failed; settings were not saved."
+msgstr "配置校验未通过，设置未保存。"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Configuration changed during validation. Reload and try again."
+msgstr "校验期间配置文件已被修改，请刷新页面后重试。"
+
+#: htdocs/luci-static/resources/tools/meow_settings.js
+msgid "Cannot restore YAML: configuration was changed by another session."
+msgstr "无法回滚 YAML 配置：文件已被其他会话修改。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Traffic follows your rules (recommended)."
+msgstr "按分流规则转发流量（推荐）。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "All traffic goes through the proxy selected in the GLOBAL group."
+msgstr "所有流量均通过 GLOBAL 策略组中所选节点转发。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "All traffic bypasses the proxies."
+msgstr "所有流量均不经过代理，直接连接。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "meow is not enabled."
+msgstr "meow 尚未启用。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Add your proxies in the Configuration tab (or import a subscription in the Panel), then enable the service. "
+msgstr "请先在「配置文件」中添加代理节点（或在「控制面板」中导入订阅），然后启用服务。 "
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Enable and start"
+msgstr "启用并启动"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "meow is stopped."
+msgstr "meow 已停止运行。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "If you did not stop it, the configuration probably failed to load; the reason is in the "
+msgstr "若非手动停止，通常是配置文件加载失败所致，具体原因请查看"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Running"
+msgstr "运行中"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Not running"
+msgstr "未运行"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Disabled"
+msgstr "未启用"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Active"
+msgstr "已生效"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Waiting"
+msgstr "等待就绪"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Rules load once meow is listening."
+msgstr "透明代理规则将在 meow 启动监听后自动加载。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Off"
+msgstr "已关闭"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "enable in Settings"
+msgstr "前往「设置」开启"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Available while meow is running."
+msgstr "需在 meow 运行时切换。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Failed to switch mode: %s"
+msgstr "切换代理模式失败：%s"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Command failed"
+msgstr "命令执行失败"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "meow did not start; see the Log tab."
+msgstr "meow 启动失败，请前往「日志」页签排查原因。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "meow is still running."
+msgstr "meow 仍在运行中。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "meow started."
+msgstr "meow 已启动。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "meow stopped."
+msgstr "meow 已停止。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "meow restarted."
+msgstr "meow 已重启。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Failed to enable: %s"
+msgstr "启用服务失败：%s"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Collecting data…"
+msgstr "正在获取数据…"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Start"
+msgstr "启动"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Stop"
+msgstr "停止"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Restart"
+msgstr "重启"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Rule-based proxy, compatible with mihomo (Clash Meta) configurations. Pick proxies, manage subscriptions and inspect connections in the Panel tab."
+msgstr "兼容 mihomo（Clash Meta）配置的规则分流代理内核。节点选择、订阅管理与连接查看请前往「控制面板」页签。"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Service"
+msgstr "服务"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Transparent proxy"
+msgstr "透明代理"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Proxy mode"
+msgstr "代理模式"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Current speed"
+msgstr "实时速率"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Total traffic"
+msgstr "累计流量"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Active connections"
+msgstr "活跃连接"
+
+#: htdocs/luci-static/resources/view/meow/overview.js
+msgid "Open panel"
+msgstr "打开控制面板"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "Failed to set the panel password: %s"
+msgstr "设置面板密码失败：%s"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "The panel is only reachable from the router itself."
+msgstr "当前控制面板仅允许从路由器本机访问。"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "No panel password (API secret) is set, so meow keeps its web panel off the LAN. Set a password to open the panel from this browser; LuCI passes it to the panel automatically."
+msgstr "尚未设置面板密码（API 密钥），出于安全考虑 meow 未向局域网开放 Web 面板。设置密码后即可在当前浏览器中直接访问，LuCI 会自动完成密钥认证。"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "Generate a password and enable the panel"
+msgstr "自动生成密码并开启面板"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "or choose one in Settings"
+msgstr "或前往「设置」自定义密码"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "(meow restarts briefly)"
+msgstr "（meow 将短暂重启）"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "Open the panel in a new tab. The standalone panel uses HTTP and cannot be embedded in an HTTPS page."
+msgstr "请点击上方链接在新标签页中打开控制面板。内置面板使用 HTTP 协议，浏览器安全策略禁止将其内嵌至当前 HTTPS 页面中。"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "meow Panel"
+msgstr "meow 控制面板"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "Built-in web panel served by the meow REST API. "
+msgstr "由 meow REST API 提供的内置 Web 控制面板。 "
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "Built-in web panel served by the meow REST API."
+msgstr "由 meow REST API 提供的内置 Web 控制面板。"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "Open in a new tab"
+msgstr "在新标签页中打开"
+
+#: htdocs/luci-static/resources/view/meow/panel.js
+msgid "Blank frame? meow may be stopped (see Overview), or a firewall blocks port %s from your device."
+msgstr "页面空白？可能是 meow 服务未启动（请查看「概览」），或防火墙拦截了当前设备对端口 %s 的访问。"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Configuration test failed"
+msgstr "配置校验失败"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Invalid configuration"
+msgstr "配置无效"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Configuration test passed"
+msgstr "配置校验通过"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Unable to validate: %s"
+msgstr "无法执行校验：%s"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Invalid configuration, not saved"
+msgstr "配置无效，未保存"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Service restart failed"
+msgstr "服务重启失败"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Service did not start"
+msgstr "服务未能启动"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Configuration saved and service restarted."
+msgstr "配置已保存，服务已重启。"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Configuration saved; service remains stopped."
+msgstr "配置已保存（服务保持停止状态）。"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Configuration saved, but restart failed: %s"
+msgstr "配置已保存，但重启服务失败：%s"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Unable to save: %s"
+msgstr "保存失败：%s"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "%d lines · %s"
+msgstr "%d 行 · %s"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Unsaved changes"
+msgstr "有未保存的更改"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Saved"
+msgstr "已保存"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Revert"
+msgstr "还原"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "meow Configuration"
+msgstr "meow 配置文件"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Raw YAML configuration at %s (mihomo / Clash Meta format). Settings from the Settings tab are applied and the result is validated before saving; an invalid configuration is never written. Tab indents, Ctrl/Cmd+S saves."
+msgstr "直接编辑位于 %s 的 YAML 配置文件（兼容 mihomo / Clash Meta 格式）。保存前会自动同步「设置」页签中的参数并执行配置校验，校验不通过不会写入磁盘。支持 Tab 缩进与 Ctrl/Cmd+S 快捷保存。"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Validate"
+msgstr "校验配置"
+
+#: htdocs/luci-static/resources/view/meow/config.js
+msgid "Save"
+msgstr "保存"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "DHCP"
+msgstr "DHCP"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Static"
+msgstr "静态租约"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Neighbour"
+msgstr "邻居发现"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Offline"
+msgstr "离线"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Bypass"
+msgstr "绕过"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Steer"
+msgstr "接管"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Hostname"
+msgstr "主机名"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "IP address"
+msgstr "IP 地址"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "MAC address"
+msgstr "MAC 地址"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Source"
+msgstr "来源"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "No LAN clients known yet. DHCP leases and neighbours appear here once clients are active."
+msgstr "暂未发现局域网客户端。客户端联网活动后，DHCP 租约与邻居设备将自动显示在此处。"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "No DHCP clients. Enable ARP client steering below to list other LAN neighbours."
+msgstr "暂无 DHCP 客户端。如需查看局域网内其他邻居设备，可在下方启用「ARP 客户端接管」。"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Tick a client to bypass the transparent proxy: its traffic (including DNS) goes out directly. Clients are matched by MAC address, so a new DHCP lease keeps the setting."
+msgstr "勾选「绕过」可使对应设备跳过透明代理：其所有流量（含 DNS 查询）均直接联网。设备按 MAC 地址识别，DHCP 租约更新后设置依然保留。"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Transparent proxy is disabled (Settings), so no client is proxied right now."
+msgstr "当前透明代理未开启（可在「设置」中启用），所有客户端均未被代理。"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "ARP client steering (advanced)"
+msgstr "ARP 客户端接管（高级）"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "For the clients you tick in the Steer column, this router announces itself as their gateway (ARP spoofing) so meow transparently proxies them without touching the client or the main router. Only use it for devices you administer on a network you control. Untick a client to release it. Transparent proxy must be enabled (Settings) for steered traffic to be handled."
+msgstr "对于在「接管」列中勾选的设备，本路由器会通过单播 ARP 欺骗向其声明自身为默认网关，从而无需修改客户端或主路由设置即可由 meow 透明代理其流量。请仅在受控网络中对您自行管理的设备使用此功能。取消勾选并应用即可释放设备。注意：必须在「设置」中开启透明代理，被接管的流量才会被正常转发。"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Enable steering"
+msgstr "启用 ARP 接管"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Master switch. Shows the Steer column and non-DHCP LAN neighbours; when off, no client is steered."
+msgstr "总开关。开启后将显示「接管」列及非 DHCP 局域网邻居设备；关闭时不会接管任何客户端。"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "meow Clients"
+msgstr "meow 客户端管理"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Reload list"
+msgstr "刷新列表"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Bypassing %d client(s); steering %d."
+msgstr "已设置绕过 %d 台设备，ARP 接管 %d 台设备。"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Bypassing %d client(s); steering disabled."
+msgstr "已设置绕过 %d 台设备（ARP 接管未开启）。"
+
+#: htdocs/luci-static/resources/view/meow/clients.js
+msgid "Failed to apply: %s"
+msgstr "应用更改失败：%s"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "RUNNING"
+msgstr "运行中"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "NOT RUNNING"
+msgstr "未运行"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Service and transparent-proxy settings. Saving also updates the YAML configuration to match; Save & Apply restarts meow. Proxies, rules and upstream DNS are edited in the Configuration tab."
+msgstr "配置主服务与透明代理参数。保存时会自动同步更新 YAML 配置文件，「保存并应用」将重启 meow 使配置生效。代理节点、分流规则及上游 DNS 请在「配置文件」页签中编辑。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Basic"
+msgstr "基本设置"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Advanced"
+msgstr "高级设置"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Status"
+msgstr "运行状态"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Enable meow"
+msgstr "启用 meow"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Start meow now and at every boot. Save & Apply restarts it."
+msgstr "立即启动 meow 并设为开机自启；点击「保存并应用」将重启服务。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Web panel port"
+msgstr "Web 面板端口"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Port of the built-in web panel and REST API (external-controller in the YAML)."
+msgstr "内置 Web 控制面板与 REST API 的监听端口（对应 YAML 中的 external-controller）。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Panel password"
+msgstr "面板访问密码"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "The API secret. Leave empty to allow the panel only from this router; set it to open the panel from other LAN devices."
+msgstr "即 API 访问密钥（secret）。留空时仅允许路由器本机访问面板；设置密码后可从局域网其他设备打开控制面板。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Use printable ASCII characters without trailing spaces."
+msgstr "请使用可打印的 ASCII 字符，且末尾不能包含空格。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Configuration file"
+msgstr "配置文件路径"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Fixed path used by the managed service; edit it in the Configuration tab."
+msgstr "托管服务使用的固定配置文件路径，请在「配置文件」页签中编辑内容。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Working directory"
+msgstr "工作目录"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "GeoIP databases, caches and downloaded rule sets are kept here."
+msgstr "用于存放 GeoIP/GeoSite 数据库、运行缓存及已下载的规则集文件。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Proxy LAN devices without configuring each of them: devices that use this router as their gateway (and DNS) are proxied automatically. Local and private destinations are never proxied. Individual devices can be excluded in the Clients tab. The YAML configuration is updated to match on save."
+msgstr "无需在每台局域网设备上单独配置代理：凡是将本路由器作为网关（及 DNS）的设备，其流量均会自动经过透明代理。局域网与私有地址流量始终直连，也可在「客户端」页签中排除指定设备。保存时将自动同步更新 YAML 配置。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Not active — waiting for meow (check the Log tab if this persists)"
+msgstr "未生效 — 正在等待 meow 启动监听（若长时间未恢复，请前往「日志」页签排查）"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Proxy LAN devices"
+msgstr "开启局域网透明代理"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Traffic to proxy"
+msgstr "代理流量范围"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "TCP and UDP (recommended)"
+msgstr "TCP 与 UDP（推荐）"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "TCP only (for kernels without TPROXY support)"
+msgstr "仅 TCP（适用于无 TPROXY 内核支持的固件）"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "LAN interface"
+msgstr "局域网接口"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Devices connected through this interface are proxied."
+msgstr "仅代理通过该网络接口接入的局域网设备流量。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Handle LAN DNS"
+msgstr "接管局域网 DNS"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Answer every DNS query from LAN devices with meow. Required for fake-ip mode."
+msgstr "将局域网设备的 DNS 查询交由 meow 内置解析器响应（Fake-IP 模式必须开启）。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Listener port"
+msgstr "透明代理监听端口"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Port of the transparent-proxy listener created in the YAML configuration."
+msgstr "写入 YAML 配置文件中透明代理监听器（tproxy-lan）的本地端口。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Port meow's DNS server listens on (dns.listen in the YAML)."
+msgstr "meow 内置 DNS 服务器的监听端口（对应 YAML 中的 dns.listen）。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Proxy IPv6"
+msgstr "代理 IPv6 流量"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Also proxy IPv6 traffic (TCP, plus UDP in TPROXY mode). Leave off with IPv4-only fake-ip."
+msgstr "同时透明代理 IPv6 流量（TCP，以及 TPROXY 模式下的 UDP）。若仅启用了 IPv4 Fake-IP，请保持关闭。"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Never proxy these destinations"
+msgstr "始终直连的目标网段"
+
+#: htdocs/luci-static/resources/view/meow/settings.js
+msgid "Extra networks (CIDR, e.g. 203.0.113.0/24) that always go direct, on top of private and reserved ranges."
+msgstr "除私有地址与保留网段外，额外指定始终直连、不经过透明代理的目标网段（CIDR 格式，例如 203.0.113.0/24）。"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "Unable to read log: %s"
+msgstr "读取系统日志失败：%s"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "No entries match the filter."
+msgstr "没有符合筛选条件的日志记录。"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "No log entries."
+msgstr "暂无日志记录。"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "%d of %d entries"
+msgstr "显示 %d / %d 条"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "Resume"
+msgstr "继续"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "Pause"
+msgstr "暂停"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "Filter…"
+msgstr "筛选日志…"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "All levels"
+msgstr "全部级别"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "Warnings and errors"
+msgstr "警告与错误"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "Errors only"
+msgstr "仅错误"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "meow Log"
+msgstr "meow 运行日志"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "meow entries from the system log, oldest first; refreshes every 5 seconds. Errors are shown in red and warnings in orange."
+msgstr "来自系统日志的 meow 运行记录（按时间正序排列，每 5 秒自动刷新；错误以红色显示，警告以橙色显示）。"
+
+#: htdocs/luci-static/resources/view/meow/log.js
+msgid "Download"
+msgstr "下载日志"

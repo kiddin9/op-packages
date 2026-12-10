@@ -348,14 +348,22 @@ parted_supports_fix() {
 	LC_ALL=C parted -h 2>&1 | grep -q -- '--fix'
 }
 
+run_parted() {
+	if parted_supports_fix; then
+		LC_ALL=C parted -f -s "$@"
+	else
+		LC_ALL=C parted -s "$@"
+	fi
+}
+
 fix_gpt_if_needed() {
 	local disk_dev="$1"
 	local out
 	[ -b "$disk_dev" ] || return 1
 
 	out=$(LC_ALL=C parted -s "$disk_dev" print 2>&1)
-	if printf '%s' "$out" | grep -qiE 'Not all of the space available|backup GPT table is not at the end|GPT PMBR size mismatch'; then
-		log "检测到 $disk_dev GPT 备份分区表未对齐磁盘末尾，正在自动修正..."
+	if printf '%s' "$out" | grep -qiE 'Not all of the space available|backup GPT table is not at the end|backup GPT table is corrupt|GPT PMBR size mismatch'; then
+		log "检测到 $disk_dev GPT 备份分区表异常或未对齐磁盘末尾，正在自动修正..."
 		if parted_supports_fix; then
 			LC_ALL=C parted -f -s "$disk_dev" print >/dev/null 2>&1
 		else
@@ -404,7 +412,7 @@ probe_disk_geometry() {
 	DISK_TOTAL_SEC=${DISK_TOTAL_SEC:-0}
 
 	local pout
-	pout=$(LC_ALL=C parted -m -s "$disk_dev" unit s print free 2>/dev/null)
+	pout=$(LC_ALL=C parted -m -s "$disk_dev" unit s print free 2>&1)
 	if [ -z "$pout" ] || printf '%s' "$pout" | grep -qi "unrecognised disk label"; then
 		DISK_LABEL="none"
 		DISK_TAIL_START_SEC=2048
@@ -414,12 +422,18 @@ probe_disk_geometry() {
 
 	local parsed
 	parsed=$(printf '%s\n' "$pout" | awk -F: '
-	NR == 2 {
+	$0 == "BYT;" || $0 == "CHS;" || $0 == "CYL;" {
+		seen_hdr = 1
+		next
+	}
+	seen_hdr == 1 {
 		sec_sz = $4 + 0.0
 		if (sec_sz <= 0) sec_sz = 512.0
 		label = $6
+		seen_hdr = 2
+		next
 	}
-	NR > 2 {
+	seen_hdr == 2 && NF >= 5 {
 		s = $2; sub(/s$/, "", s); s += 0.0
 		e = $3; sub(/s$/, "", e); e += 0.0
 		sz = $4; sub(/s$/, "", sz); sz += 0.0
@@ -459,6 +473,20 @@ probe_disk_geometry() {
 	DISK_TAIL_START_SEC=$(printf '%s' "$parsed" | cut -d'|' -f7)
 	DISK_TAIL_FREE_MIB=$(printf '%s' "$parsed" | cut -d'|' -f8)
 
+	# Treat unknown / raw loop / unpartitioned labels uniformly as "none" so GPT will be initialized
+	case "$DISK_LABEL" in
+		gpt|msdos) ;;
+		*)
+			DISK_LABEL="none"
+			DISK_PART_COUNT=0
+			DISK_MBR_PRIMARY_SLOTS=0
+			DISK_MAX_PART_NUM=0
+			DISK_LAST_PART_NUM=0
+			DISK_TAIL_START_SEC=2048
+			DISK_TAIL_FREE_MIB=$(sectors_to_mib "$DISK_TOTAL_SEC")
+			;;
+	esac
+
 	DISK_SEC_SIZE=${DISK_SEC_SIZE:-512}
 	DISK_PART_COUNT=${DISK_PART_COUNT:-0}
 	DISK_MBR_PRIMARY_SLOTS=${DISK_MBR_PRIMARY_SLOTS:-0}
@@ -497,6 +525,12 @@ get_blkid_tag() {
 	val=$(blkid -c /dev/null -o value -s "$tag" "$dev" 2>/dev/null | head -n 1 | tr -d '\r\n')
 	if [ -z "$val" ]; then
 		val=$(block info "$dev" 2>/dev/null | sed -n "s/.*${tag}=\"\([^\"]*\)\".*/\1/p" | head -n 1)
+	fi
+	if [ -z "$val" ]; then
+		val=$(block info 2>/dev/null | awk -v p="${dev}:" 'index($0, p) == 1 { print }' | sed -n "s/.*${tag}=\"\([^\"]*\)\".*/\1/p" | head -n 1)
+	fi
+	if [ -z "$val" ]; then
+		val=$(blkid "$dev" 2>/dev/null | sed -n "s/.*${tag}=\"\([^\"]*\)\".*/\1/p" | head -n 1)
 	fi
 	printf '%s' "$val"
 }
@@ -1183,11 +1217,12 @@ wipe_and_rebuild_disk() {
 	log "[40%] 正在重建 $disk_dev 为全新的 GPT 单一主分区..."
 	wipe_old_superblocks "$disk_dev"
 
-	p_err=$(LC_ALL=C parted -s "$disk_dev" mklabel gpt 2>&1) || {
+	p_err=$(run_parted "$disk_dev" mklabel gpt 2>&1) || {
 		log "错误：在 $disk_dev 上重建 GPT 分区表失败！$p_err"
 		return 1
 	}
-	p_err=$(LC_ALL=C parted -s -a optimal "$disk_dev" mkpart partexp 1MiB 100% 2>&1) || {
+	sync
+	p_err=$(run_parted -a optimal "$disk_dev" mkpart partexp ext4 1MiB 100% 2>&1) || {
 		log "错误：在 $disk_dev 上创建全容量主分区失败！$p_err"
 		return 1
 	}
@@ -1223,13 +1258,15 @@ create_new_partition() {
 
 	before_parts=$(list_sysfs_partitions "$disk_name")
 
-	if [ "$DISK_LABEL" = "none" ]; then
-		log "[40%] 磁盘 $disk_dev 尚未建立分区表，正在初始化 GPT 分区表并创建主分区..."
-		p_err=$(LC_ALL=C parted -s "$disk_dev" mklabel gpt 2>&1) || {
+	if [ "$DISK_LABEL" != "gpt" ] && [ "$DISK_LABEL" != "msdos" ]; then
+		log "[40%] 磁盘 $disk_dev 尚未建立分区表，正在初始化 GPT 分区表并创建全容量主分区..."
+		wipe_old_superblocks "$disk_dev"
+		p_err=$(run_parted "$disk_dev" mklabel gpt 2>&1) || {
 			log "错误：在 $disk_dev 上初始化 GPT 分区表失败！$p_err"
 			return 1
 		}
-		p_err=$(LC_ALL=C parted -s -a optimal "$disk_dev" mkpart partexp 1MiB 100% 2>&1) || {
+		sync
+		p_err=$(run_parted -a optimal "$disk_dev" mkpart partexp ext4 1MiB 100% 2>&1) || {
 			log "错误：在 $disk_dev 上创建分区失败！$p_err"
 			return 1
 		}
@@ -1252,9 +1289,9 @@ create_new_partition() {
 		log "[40%] 正在使用 $disk_dev 末尾 $(format_size_human "$DISK_TAIL_FREE_MIB") 未分配空间新建分区..."
 
 		if [ "$DISK_LABEL" = "gpt" ]; then
-			p_err=$(LC_ALL=C parted -s -a optimal "$disk_dev" mkpart partexp "${aligned_start}s" 100% 2>&1)
+			p_err=$(run_parted -a optimal "$disk_dev" mkpart partexp ext4 "${aligned_start}s" 100% 2>&1)
 		else
-			p_err=$(LC_ALL=C parted -s -a optimal "$disk_dev" mkpart primary "${aligned_start}s" 100% 2>&1)
+			p_err=$(run_parted -a optimal "$disk_dev" mkpart primary ext4 "${aligned_start}s" 100% 2>&1)
 		fi
 		if [ $? -ne 0 ]; then
 			log "错误：parted 在 $disk_dev 上新建分区失败！$p_err"
@@ -1359,7 +1396,7 @@ autopart() {
 		expquit 1
 	fi
 
-	log "[20%] 操作模式: $target_function | 目标磁盘: $disk_dev | 格式化: $format_type | 保留数据: $keep_config${wipe_disk:+ | 整盘重建: $wipe_disk}"
+	log "[20%] 操作模式: $target_function | 目标磁盘: $disk_dev | 格式化: $format_type | 保留数据: $([ "$keep_config" = "1" ] && echo 是 || echo 否) | 整盘重建: $([ "$wipe_disk" = "1" ] && echo 是 || echo 否)"
 
 	if uci -q get fstab.@global[0] >/dev/null 2>&1; then
 		ORIG_ANON_MOUNT=$(uci -q get fstab.@global[0].anon_mount)
@@ -1549,6 +1586,7 @@ autopart() {
 			else
 				log "[85%] 未勾选保留配置，新 /overlay 将以纯净初始状态挂载"
 				mkdir -p "$tmp_mnt/upper/etc/config" "$tmp_mnt/work"
+				ln -sf 2 "$tmp_mnt/.fs_state"
 			fi
 
 			rm -f "$tmp_mnt/etc/.extroot-uuid" "$tmp_mnt/upper/etc/.extroot-uuid" 2>/dev/null

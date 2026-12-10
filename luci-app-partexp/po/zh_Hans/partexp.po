@@ -444,3 +444,27 @@ msgstr "自定义挂载路径不能为符号链接（软链接）"
 
 msgid "Unable to access clipboard automatically; please select and copy manually."
 msgstr "当前环境无法自动写入剪贴板，请手动全选复制。"
+
+msgid "EXT4 is recommended for stability and reclaims the 5% reserved blocks; F2FS suits eMMC, SD, and USB flash drives"
+msgstr "EXT4 兼顾稳定性并自动释放 5% 默认保留块；F2FS 针对 eMMC、SD 卡与 U 盘闪存介质优化"
+
+msgid "Reboot the device now to activate the new partition configuration? Once online, this page will refresh automatically."
+msgstr "是否立即重启设备以激活新分区配置？设备重启上线后将自动刷新并跳转回当前页面。"
+
+msgid "Sending reboot command, waiting for device to restart..."
+msgstr "正在发送重启指令，等待设备开始重启..."
+
+msgid "Shutting down services and restarting (%ds)..."
+msgstr "系统正在关闭服务并重启 (%ds)..."
+
+msgid "Device is restarting, waiting for reconnection (%ds)..."
+msgstr "设备正在重启中，等待重新上线并自动刷新当前页 (%ds)..."
+
+msgid "Device is back online, refreshing current page..."
+msgstr "设备已重新上线，正在自动刷新当前页..."
+
+msgid "Refresh current page"
+msgstr "立即刷新当前页"
+
+msgid "Automatic reconnection timed out. If the router IP changed, please reconnect manually or click below to refresh."
+msgstr "自动重连等待超时；若设备管理 IP 已变更请手动访问新地址，或点击下方按钮刷新当前页。"

@@ -50,6 +50,19 @@ function makePartName(diskName, partNum) {
 	return /[0-9]$/.test(diskName) ? (diskName + 'p' + partNum) : (diskName + partNum);
 }
 
+function setElemVisible(el, visible) {
+	if (!el)
+		return;
+	if (visible) {
+		el.classList.remove('hidden');
+		el.classList.remove('partexp-hidden');
+		el.removeAttribute('hidden');
+	} else {
+		el.classList.add('hidden');
+		el.classList.add('partexp-hidden');
+	}
+}
+
 return view.extend({
 	load: function() {
 		return Promise.all([
@@ -66,6 +79,7 @@ return view.extend({
 		var logResp = data[2] || {};
 
 		this.deviceInfo = devResp;
+		this.bootId = String(statusResp.boot_id || devResp.boot_id || '');
 		this.devices = Array.isArray(devResp.devices) ? devResp.devices : [];
 		this.tools = devResp.tools || { ext4: true, f2fs: true, btrfs: true, exfat: false, ntfs: false };
 		this.pkgMgr = devResp.pkg_mgr || 'apk';
@@ -90,12 +104,14 @@ return view.extend({
 		this.pollErrorCount = 0;
 		this.pollingStartTime = 0;
 		this.autoSaveTimer = null;
+		this.rebootTimer = null;
 
 		this.pollFn = L.bind(this.pollLogTick, this);
 
 		var styleEl = E('style', {}, [
 			'.partexp-wrap { --pe-surface: var(--background-color-high, rgba(127,127,127,0.06)); --pe-border: var(--border-color-medium, rgba(127,127,127,0.22)); --pe-muted: var(--text-color-medium, #6b7280); }',
 			'[data-darkmode="true"] .partexp-wrap, .dark .partexp-wrap { --pe-surface: rgba(255,255,255,0.05); --pe-border: rgba(255,255,255,0.14); --pe-muted: #9ca3af; }',
+			'.partexp-wrap .partexp-hidden, .partexp-wrap .cbi-value.hidden, .partexp-modal-hidden { display: none !important; }',
 			'.partexp-banner { padding: 12px 16px; margin: 8px 0 16px; border-radius: 8px; border-left: 4px solid var(--primary-color-high, #3b82f6); background: rgba(59, 130, 246, 0.08); line-height: 1.6; }',
 			'.partexp-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }',
 			'.partexp-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(127, 127, 127, 0.15); }',
@@ -122,13 +138,22 @@ return view.extend({
 			'.partexp-part-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 5px; font-size: 11.5px; border: 1px solid var(--pe-border); background: rgba(127,127,127,0.08); }',
 			'.partexp-part-chip.is-prot { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.10); }',
 			'.partexp-part-chip.is-active { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.12); }',
-			'.partexp-callout { padding: 10px 14px; margin-top: 8px; border-radius: 6px; font-size: 13px; line-height: 1.55; }',
+			'.partexp-wrap .partexp-form-node { width: 100%; margin: 0 !important; padding: 0 !important; border: 0 !important; box-sizing: border-box; }',
+			'.partexp-wrap .partexp-form-node > .cbi-value:not(.hidden) { display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; align-items: flex-start !important; gap: 16px; width: 100% !important; margin: 0 !important; padding: 10px 0 !important; clear: both !important; box-sizing: border-box !important; }',
+			'.partexp-wrap .partexp-form-node > .cbi-value:not(.hidden) > .cbi-value-title { flex: 0 0 16rem !important; width: 16rem !important; max-width: 34% !important; float: none !important; position: static !important; margin: 0 !important; padding: 8px 8px 0 0 !important; line-height: 1.45; box-sizing: border-box !important; }',
+			'.partexp-wrap .partexp-form-node > .cbi-value:not(.hidden) > .cbi-value-field { display: block !important; flex: 1 1 0% !important; min-width: 0 !important; width: auto !important; max-width: 100% !important; float: none !important; position: static !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; }',
+			'.partexp-wrap .partexp-form-node .cbi-input-select, .partexp-wrap .partexp-form-node .cbi-input-text { width: min(100%, 460px); max-width: 100%; box-sizing: border-box; }',
+			'.partexp-wrap .partexp-form-node .cbi-value-description { display: block !important; margin: 5px 0 0 0 !important; font-size: 12.5px; line-height: 1.5; color: var(--pe-muted); word-break: break-word; }',
+			'.partexp-wrap .partexp-check-wrap { display: inline-flex !important; align-items: flex-start; gap: 8px; padding-top: 6px; cursor: pointer; line-height: 1.5; max-width: 100%; word-break: break-word; }',
+			'.partexp-wrap .partexp-check-wrap input[type="checkbox"] { flex: 0 0 auto; margin: 3px 0 0 0 !important; }',
+			'@media (max-width: 767.98px) { .partexp-wrap .partexp-form-node > .cbi-value:not(.hidden) { flex-direction: column !important; gap: 6px; } .partexp-wrap .partexp-form-node > .cbi-value:not(.hidden) > .cbi-value-title, .partexp-wrap .partexp-form-node > .cbi-value:not(.hidden) > .cbi-value-field { flex: 1 1 auto !important; width: 100% !important; max-width: 100% !important; padding-right: 0 !important; text-align: left !important; } .partexp-wrap .partexp-check-wrap { padding-top: 2px; } }',
+			'.partexp-callout { padding: 10px 14px; margin-top: 8px; border-radius: 6px; font-size: 13px; line-height: 1.55; max-width: 100%; box-sizing: border-box; word-break: break-word; }',
 			'.partexp-callout.warn { border-left: 4px solid #f59e0b; background: rgba(245, 158, 11, 0.12); }',
 			'.partexp-callout.danger { border-left: 4px solid #ef4444; background: rgba(239, 68, 68, 0.11); }',
 			'.partexp-callout.info { border-left: 4px solid #10b981; background: rgba(16, 185, 129, 0.10); }',
-			'.partexp-plan-box { padding: 11px 14px; margin: 4px 0 12px; border-radius: 6px; border: 1px dashed var(--pe-border); background: var(--pe-surface); font-size: 13px; line-height: 1.55; }',
-			'.partexp-progress-box { margin: 12px 0 4px; padding: 13px 16px; border-radius: 7px; border: 1px solid var(--pe-border); background: var(--pe-surface); }',
-			'.partexp-progress-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 600; font-size: 13px; }',
+			'.partexp-plan-box { padding: 11px 14px; margin: 4px 0 12px; border-radius: 6px; border: 1px dashed var(--pe-border); background: var(--pe-surface); font-size: 13px; line-height: 1.55; max-width: 100%; box-sizing: border-box; word-break: break-word; }',
+			'.partexp-progress-box { margin: 12px 0 4px; padding: 13px 16px; border-radius: 7px; border: 1px solid var(--pe-border); background: var(--pe-surface); max-width: 100%; box-sizing: border-box; }',
+			'.partexp-progress-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 600; font-size: 13px; }',
 			'.partexp-progress-track { width: 100%; height: 16px; background: rgba(127, 127, 127, 0.22); border-radius: 999px; overflow: hidden; }',
 			'.partexp-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #10b981, #34d399); transition: width 0.35s ease; border-radius: 999px; }',
 			'.partexp-progress-fill.is-error { background: linear-gradient(90deg, #ef4444, #f87171); }',
@@ -171,13 +196,12 @@ return view.extend({
 			E('option', { 'value': '/mnt' }, _('Mount as data storage (/mnt/sdX or custom path)'))
 		]);
 
-		var rootCallout = E('div', { 'style': 'display:none;' });
+		var rootCallout = E('div', { 'class': 'partexp-callout partexp-hidden' });
 
 		var selectDisk = E('select', {
 			'class': 'cbi-input-select',
 			'id': 'target_disk',
-			'name': 'target_disk',
-			'style': 'min-width: 280px; max-width: 100%;'
+			'name': 'target_disk'
 		});
 
 		var wipeCheckbox = E('input', {
@@ -193,7 +217,9 @@ return view.extend({
 			'id': 'format_type',
 			'name': 'format_type'
 		});
-		var toolHintCallout = E('div', { 'style': 'display:none;' });
+		var formatDescEl = E('div', { 'class': 'cbi-value-description' },
+			_('Btrfs automatically enables zstd compression; EXT4 reclaims the 5% reserved blocks for full capacity'));
+		var toolHintCallout = E('div', { 'class': 'partexp-callout partexp-hidden' });
 
 		var inputCustomMount = E('input', {
 			'type': 'text',
@@ -220,10 +246,7 @@ return view.extend({
 			'value': '1'
 		});
 
-		var keepDescLabel = E('label', {
-			'for': 'keep_config',
-			'style': 'margin-left: 6px;'
-		}, _('Tick to retain existing configuration and data'));
+		var keepDescSpan = E('span', {}, _('Tick to retain existing configuration and data'));
 
 		var planBoxEl = E('div', { 'class': 'partexp-plan-box' });
 
@@ -237,10 +260,10 @@ return view.extend({
 			}
 		}, _('Click to execute'));
 
+		var showRebootInit = (this.taskState === 'need_reboot' && !this.isRunning);
 		var rebootBtn = E('button', {
 			'type': 'button',
-			'class': 'btn cbi-button cbi-button-action',
-			'style': (this.taskState === 'need_reboot' && !this.isRunning) ? '' : 'display:none;',
+			'class': 'btn cbi-button cbi-button-action' + (showRebootInit ? '' : ' partexp-hidden'),
 			'click': function(ev) {
 				ev.preventDefault();
 				self.confirmReboot();
@@ -251,14 +274,22 @@ return view.extend({
 		var progressPercentEl = E('span', {}, '0%');
 		var progressFillEl = E('div', { 'class': 'partexp-progress-fill' });
 		var progressBoxEl = E('div', {
-			'class': 'partexp-progress-box',
-			'style': this.isRunning ? '' : 'display:none;'
+			'class': 'partexp-progress-box' + (this.isRunning ? '' : ' partexp-hidden')
 		}, [
 			E('div', { 'class': 'partexp-progress-head' }, [progressStatusEl, progressPercentEl]),
 			E('div', { 'class': 'partexp-progress-track' }, [progressFillEl])
 		]);
 
-		var rowDisk = E('div', { 'class': 'cbi-value' }, [
+		var rowFunction = E('div', { 'class': 'cbi-value', 'data-name': 'target_function' }, [
+			E('label', { 'class': 'cbi-value-title', 'for': 'target_function' }, _('Target Function')),
+			E('div', { 'class': 'cbi-value-field' }, [
+				selectFunction,
+				E('div', { 'class': 'cbi-value-description' }, _('Select the expansion or mounting target')),
+				rootCallout
+			])
+		]);
+
+		var rowDisk = E('div', { 'class': 'cbi-value', 'data-name': 'target_disk' }, [
 			E('label', { 'class': 'cbi-value-title', 'for': 'target_disk' }, _('Destination hard disk')),
 			E('div', { 'class': 'cbi-value-field' }, [
 				selectDisk,
@@ -266,26 +297,28 @@ return view.extend({
 			])
 		]);
 
-		var rowWipe = E('div', { 'class': 'cbi-value', 'style': 'display:none;' }, [
+		var rowWipe = E('div', { 'class': 'cbi-value hidden partexp-hidden', 'data-name': 'wipe_disk' }, [
 			E('label', { 'class': 'cbi-value-title', 'for': 'wipe_disk' }, _('Rebuild whole disk')),
 			E('div', { 'class': 'cbi-value-field' }, [
-				wipeCheckbox,
-				E('label', { 'for': 'wipe_disk', 'style': 'margin-left: 6px; font-weight: 600; color: #d97706;' },
-					_('Delete all existing partitions on this non-system disk and merge into one GPT partition')),
+				E('label', { 'class': 'partexp-check-wrap' }, [
+					wipeCheckbox,
+					E('span', { 'style': 'font-weight: 600; color: #d97706;' },
+						_('Delete all existing partitions on this non-system disk and merge into one GPT partition'))
+				]),
 				E('div', { 'class': 'cbi-value-description' }, _('Useful for repurposing old multi-partition drives; disabled automatically on the system boot disk'))
 			])
 		]);
 
-		var rowFormat = E('div', { 'class': 'cbi-value' }, [
+		var rowFormat = E('div', { 'class': 'cbi-value', 'data-name': 'format_type' }, [
 			E('label', { 'class': 'cbi-value-title', 'for': 'format_type' }, _('Filesystem Format')),
 			E('div', { 'class': 'cbi-value-field' }, [
 				selectFormat,
-				E('div', { 'class': 'cbi-value-description' }, _('Btrfs automatically enables zstd compression; EXT4 reclaims the 5% reserved blocks for full capacity')),
+				formatDescEl,
 				toolHintCallout
 			])
 		]);
 
-		var rowCustomMount = E('div', { 'class': 'cbi-value', 'style': 'display:none;' }, [
+		var rowCustomMount = E('div', { 'class': 'cbi-value hidden partexp-hidden', 'data-name': 'custom_mount' }, [
 			E('label', { 'class': 'cbi-value-title', 'for': 'custom_mount' }, _('Custom mount path')),
 			E('div', { 'class': 'cbi-value-field' }, [
 				inputCustomMount,
@@ -293,7 +326,7 @@ return view.extend({
 			])
 		]);
 
-		var rowFsLabel = E('div', { 'class': 'cbi-value', 'style': 'display:none;' }, [
+		var rowFsLabel = E('div', { 'class': 'cbi-value hidden partexp-hidden', 'data-name': 'fs_label' }, [
 			E('label', { 'class': 'cbi-value-title', 'for': 'fs_label' }, _('Volume label')),
 			E('div', { 'class': 'cbi-value-field' }, [
 				inputFsLabel,
@@ -301,12 +334,14 @@ return view.extend({
 			])
 		]);
 
-		var rowKeep = E('div', { 'class': 'cbi-value' }, [
+		var rowKeep = E('div', { 'class': 'cbi-value', 'data-name': 'keep_config' }, [
 			E('label', { 'class': 'cbi-value-title', 'for': 'keep_config' }, _('Keep configuration')),
-			E('div', { 'class': 'cbi-value-field' }, [keepCheckbox, keepDescLabel])
+			E('div', { 'class': 'cbi-value-field' }, [
+				E('label', { 'class': 'partexp-check-wrap' }, [keepCheckbox, keepDescSpan])
+			])
 		]);
 
-		var rowExecute = E('div', { 'class': 'cbi-value cbi-value-last' }, [
+		var rowExecute = E('div', { 'class': 'cbi-value cbi-value-last', 'data-name': 'execute_action' }, [
 			E('label', { 'class': 'cbi-value-title' }, _('Execution Plan & Action')),
 			E('div', { 'class': 'cbi-value-field' }, [
 				planBoxEl,
@@ -375,22 +410,17 @@ return view.extend({
 				mountsGridEl,
 				diskTableWrapEl
 			]),
-			E('div', { 'class': 'cbi-section cbi-section-node' }, [
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title', 'for': 'target_function' }, _('Target Function')),
-					E('div', { 'class': 'cbi-value-field' }, [
-						selectFunction,
-						E('div', { 'class': 'cbi-value-description' }, _('Select the expansion or mounting target')),
-						rootCallout
-					])
-				]),
-				rowDisk,
-				rowWipe,
-				rowFormat,
-				rowCustomMount,
-				rowFsLabel,
-				rowKeep,
-				rowExecute
+			E('div', { 'class': 'cbi-section', 'style': 'padding: 10px 18px;' }, [
+				E('div', { 'class': 'cbi-section-node partexp-form-node' }, [
+					rowFunction,
+					rowDisk,
+					rowWipe,
+					rowFormat,
+					rowCustomMount,
+					rowFsLabel,
+					rowKeep,
+					rowExecute
+				])
 			]),
 			E('div', { 'class': 'cbi-section', 'style': 'padding: 14px 18px;' }, [
 				E('div', { 'class': 'partexp-sec-head' }, [
@@ -410,8 +440,9 @@ return view.extend({
 			refreshDiskBtn: refreshDiskBtn,
 			wipeDisk: wipeCheckbox,
 			keepConfig: keepCheckbox,
-			keepDescLabel: keepDescLabel,
+			keepDescLabel: keepDescSpan,
 			formatType: selectFormat,
+			formatDesc: formatDescEl,
 			toolHintCallout: toolHintCallout,
 			customMount: inputCustomMount,
 			fsLabel: inputFsLabel,
@@ -494,7 +525,8 @@ return view.extend({
 			this.setRunningUI(true);
 			this.startLogPolling();
 		} else if (this.taskState === 'need_reboot') {
-			this.dom.progressBox.style.display = '';
+			setElemVisible(this.dom.progressBox, true);
+			setElemVisible(this.dom.rebootBtn, true);
 			this.setProgress(100, _('Expansion completed - reboot required to take effect'), 'is-reboot');
 		}
 
@@ -506,10 +538,10 @@ return view.extend({
 		grid.innerHTML = '';
 
 		if (!Array.isArray(mounts) || mounts.length === 0) {
-			grid.style.display = 'none';
+			setElemVisible(grid, false);
 			return;
 		}
-		grid.style.display = '';
+		setElemVisible(grid, true);
 
 		mounts.forEach(function(m) {
 			var pct = Number(m.percent) || 0;
@@ -739,6 +771,8 @@ return view.extend({
 				throw new Error(_('Empty response'));
 
 			self.deviceInfo = resp;
+			if (resp.boot_id)
+				self.bootId = String(resp.boot_id);
 			self.devices = Array.isArray(resp.devices) ? resp.devices : [];
 			self.tools = resp.tools || self.tools;
 			self.pkgMgr = resp.pkg_mgr || self.pkgMgr;
@@ -773,20 +807,20 @@ return view.extend({
 		var selDev = this.getSelectedDeviceObject();
 		var fmt = this.dom.formatType.value;
 
-		this.dom.toolHintCallout.style.display = 'none';
+		setElemVisible(this.dom.toolHintCallout, false);
 
 		if (func === '/') {
-			this.dom.rowDisk.style.display = 'none';
-			this.dom.rowWipe.style.display = 'none';
-			this.dom.rowFormat.style.display = 'none';
-			this.dom.rowCustomMount.style.display = 'none';
-			this.dom.rowFsLabel.style.display = 'none';
-			this.dom.rowKeep.style.display = 'none';
+			setElemVisible(this.dom.rowDisk, false);
+			setElemVisible(this.dom.rowWipe, false);
+			setElemVisible(this.dom.rowFormat, false);
+			setElemVisible(this.dom.rowCustomMount, false);
+			setElemVisible(this.dom.rowFsLabel, false);
+			setElemVisible(this.dom.rowKeep, false);
 
 			this.dom.rootCallout.innerHTML = '';
 			if (!canExpandRoot && rootFsType === 'overlay') {
 				this.dom.rootCallout.className = 'partexp-callout warn';
-				this.dom.rootCallout.style.display = '';
+				setElemVisible(this.dom.rootCallout, true);
 				this.dom.rootCallout.appendChild(E('div', {}, _('Current firmware uses SquashFS + OverlayFS (read-only /rom). Root directory (/) cannot be expanded directly; please use "Expand application space overlay (/overlay)" instead.')));
 				this.dom.rootCallout.appendChild(E('button', {
 					'type': 'button',
@@ -804,13 +838,13 @@ return view.extend({
 					this.dom.executeBtn.disabled = true;
 			} else if (!canExpandRoot) {
 				this.dom.rootCallout.className = 'partexp-callout warn';
-				this.dom.rootCallout.style.display = '';
+				setElemVisible(this.dom.rootCallout, true);
 				this.dom.rootCallout.textContent = _('Current root filesystem (%s) does not support live mounted online expansion.').format((rootFsType || _('Unknown Type')).toUpperCase());
 				if (!this.isRunning)
 					this.dom.executeBtn.disabled = true;
 			} else {
 				this.dom.rootCallout.className = 'partexp-callout info';
-				this.dom.rootCallout.style.display = '';
+				setElemVisible(this.dom.rootCallout, true);
 				this.dom.rootCallout.textContent = _('Online lossless root expansion resizes the boot partition (%s) to 100%% of unallocated space and preserves all settings automatically.').format(this.deviceInfo.system_part || this.deviceInfo.system_disk || '/dev/root');
 				if (!this.isRunning)
 					this.dom.executeBtn.disabled = false;
@@ -819,36 +853,39 @@ return view.extend({
 			return;
 		}
 
-		this.dom.rowDisk.style.display = '';
-		this.dom.rowFormat.style.display = '';
+		setElemVisible(this.dom.rowDisk, true);
+		setElemVisible(this.dom.rowFormat, true);
 
 		var canWipe = Boolean(selDev && !selDev.is_system && !selDev.has_protected && (selDev.partitions > 0 || selDev.raw_fstype));
 		if (!canWipe)
 			this.dom.wipeDisk.checked = false;
-		this.dom.rowWipe.style.display = canWipe ? '' : 'none';
+		setElemVisible(this.dom.rowWipe, canWipe);
 
 		var isNewBlankDisk = Boolean(selDev && selDev.partitions === 0 && !selDev.raw_fstype);
 		var showLabelField = Boolean(fmt !== '0' || this.dom.wipeDisk.checked || isNewBlankDisk);
 
 		if (func === '/overlay') {
-			this.dom.rowCustomMount.style.display = 'none';
-			this.dom.rowFsLabel.style.display = 'none';
-			this.dom.rowKeep.style.display = '';
+			this.dom.formatDesc.textContent = _('EXT4 is recommended for stability and reclaims the 5% reserved blocks; F2FS suits eMMC, SD, and USB flash drives');
+			setElemVisible(this.dom.rowCustomMount, false);
+			setElemVisible(this.dom.rowFsLabel, false);
+			setElemVisible(this.dom.rowKeep, true);
 			this.dom.keepDescLabel.textContent = _('Tick to migrate existing OpenWrt settings and installed packages to the new /overlay');
 			this.dom.rootCallout.className = 'partexp-callout info';
-			this.dom.rootCallout.style.display = '';
+			setElemVisible(this.dom.rootCallout, true);
 			this.dom.rootCallout.textContent = _('Configures external overlay (extroot) with automatic fstab synchronization. Reboot the device after completion to activate.');
 		} else if (func === '/opt') {
-			this.dom.rowCustomMount.style.display = 'none';
-			this.dom.rowFsLabel.style.display = showLabelField ? '' : 'none';
-			this.dom.rowKeep.style.display = '';
+			this.dom.formatDesc.textContent = _('Btrfs automatically enables zstd compression; EXT4 reclaims the 5% reserved blocks for full capacity');
+			setElemVisible(this.dom.rowCustomMount, false);
+			setElemVisible(this.dom.rowFsLabel, showLabelField);
+			setElemVisible(this.dom.rowKeep, true);
 			this.dom.keepDescLabel.textContent = _('Tick to migrate existing files in /opt (if any) before mounting the new disk');
-			this.dom.rootCallout.style.display = 'none';
+			setElemVisible(this.dom.rootCallout, false);
 		} else {
-			this.dom.rowCustomMount.style.display = '';
-			this.dom.rowFsLabel.style.display = showLabelField ? '' : 'none';
-			this.dom.rowKeep.style.display = 'none';
-			this.dom.rootCallout.style.display = 'none';
+			this.dom.formatDesc.textContent = _('Btrfs automatically enables zstd compression; EXT4 reclaims the 5% reserved blocks for full capacity');
+			setElemVisible(this.dom.rowCustomMount, true);
+			setElemVisible(this.dom.rowFsLabel, showLabelField);
+			setElemVisible(this.dom.rowKeep, false);
+			setElemVisible(this.dom.rootCallout, false);
 		}
 
 		var missingPkgCmd = '';
@@ -860,7 +897,7 @@ return view.extend({
 
 		if (missingPkgCmd) {
 			this.dom.toolHintCallout.className = 'partexp-callout danger';
-			this.dom.toolHintCallout.style.display = '';
+			setElemVisible(this.dom.toolHintCallout, true);
 			this.dom.toolHintCallout.textContent = _('Formatting utility for %s is not installed on this firmware. Install via SSH first: %s').format(fmt.toUpperCase(), missingPkgCmd);
 		}
 
@@ -1147,7 +1184,7 @@ return view.extend({
 		this.logPosition = '0';
 		this.rawLogBuffer = '';
 		this.logClearOffset = 0;
-		this.dom.rebootBtn.style.display = 'none';
+		setElemVisible(this.dom.rebootBtn, false);
 		this.dom.logView.value = _('Starting operation...');
 		this.setRunningUI(true);
 		this.setProgress(5, _('Starting operation...'), '');
@@ -1206,7 +1243,7 @@ return view.extend({
 		this.dom.executeBtn.textContent = running ? _('Executing...') : _('Click to execute');
 		this.renderDiskTopologyTable();
 		if (running)
-			this.dom.progressBox.style.display = '';
+			setElemVisible(this.dom.progressBox, true);
 		else
 			this.updateFormVisibility();
 	},
@@ -1283,7 +1320,7 @@ return view.extend({
 			this.setProgress(100, _('Operation aborted or failed - see log for details'), 'is-error');
 		} else if (finalState === 'need_reboot') {
 			this.setProgress(100, _('Expansion completed - reboot required to take effect'), 'is-reboot');
-			this.dom.rebootBtn.style.display = '';
+			setElemVisible(this.dom.rebootBtn, true);
 			this.refreshDevices(false);
 		} else {
 			this.setProgress(100, _('Operation completed successfully'), '');
@@ -1329,7 +1366,7 @@ return view.extend({
 
 	setProgress: function(percent, message, extraClass) {
 		var pct = Math.max(0, Math.min(100, percent));
-		this.dom.progressBox.style.display = '';
+		setElemVisible(this.dom.progressBox, true);
 		this.dom.progressFill.style.width = pct + '%';
 		this.dom.progressFill.className = 'partexp-progress-fill' + (extraClass ? ' ' + extraClass : '');
 		this.dom.progressPercent.textContent = pct + '%';
@@ -1392,9 +1429,194 @@ return view.extend({
 		URL.revokeObjectURL(url);
 	},
 
+	reloadCurrentPage: function(targetUrl) {
+		var cleanCurrent = window.location.href.split('#')[0];
+		if (cleanCurrent === targetUrl) {
+			window.location.reload();
+		} else {
+			window.location.replace(targetUrl);
+		}
+	},
+
+	startRebootAndAwaitCurrentPage: function() {
+		var self = this;
+		var targetUrl = window.location.href.split('#')[0];
+		var preBootId = this.bootId || (this.deviceInfo && this.deviceInfo.boot_id) || '';
+
+		if (this.rebootTimer) {
+			clearInterval(this.rebootTimer);
+			this.rebootTimer = null;
+		}
+
+		this.stopLogPolling();
+		try {
+			if (poll.active())
+				poll.stop();
+		} catch (e) {}
+
+		var statusEl = E('p', { 'class': 'spinning' },
+			_('Sending reboot command, waiting for device to restart...'));
+		var manualWrapEl = E('div', { 'class': 'right partexp-modal-hidden', 'style': 'margin-top: 12px;' }, [
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-action',
+				'click': function(ev) {
+					ev.preventDefault();
+					self.reloadCurrentPage(targetUrl);
+				}
+			}, _('Refresh current page'))
+		]);
+
+		ui.showModal(_('Rebooting...'), [statusEl, manualWrapEl]);
+
+		var beginPolling = function() {
+			var startTs = Date.now();
+			var sawOffline = false;
+			var probeInFlight = false;
+			var done = false;
+
+			var completeReconnect = function() {
+				if (done)
+					return;
+				done = true;
+				if (self.rebootTimer) {
+					clearInterval(self.rebootTimer);
+					self.rebootTimer = null;
+				}
+				statusEl.textContent = _('Device is back online, refreshing current page...');
+				window.setTimeout(function() {
+					self.reloadCurrentPage(targetUrl);
+				}, 600);
+			};
+
+			var probeOnce = function() {
+				if (done || probeInFlight)
+					return;
+
+				var elapsedSec = Math.max(1, Math.floor((Date.now() - startTs) / 1000));
+				if (elapsedSec >= 10)
+					manualWrapEl.classList.remove('partexp-modal-hidden');
+
+				if (elapsedSec >= 180) {
+					if (self.rebootTimer) {
+						clearInterval(self.rebootTimer);
+						self.rebootTimer = null;
+					}
+					statusEl.classList.remove('spinning');
+					statusEl.textContent = _('Automatic reconnection timed out. If the router IP changed, please reconnect manually or click below to refresh.');
+					manualWrapEl.classList.remove('partexp-modal-hidden');
+					return;
+				}
+
+				probeInFlight = true;
+				var sep = (targetUrl.indexOf('?') === -1) ? '?' : '&';
+				var probeUrl = targetUrl + sep + '_partexp_ping=' + Date.now();
+				var controller = (typeof AbortController === 'function') ? new AbortController() : null;
+				var abortTimer = controller ? window.setTimeout(function() {
+					try { controller.abort(); } catch (e) {}
+				}, 2500) : null;
+
+				var fetchOpts = {
+					method: 'GET',
+					cache: 'no-store',
+					credentials: 'same-origin',
+					redirect: 'manual'
+				};
+				if (controller)
+					fetchOpts.signal = controller.signal;
+
+				fetch(probeUrl, fetchOpts).then(function(resp) {
+					if (abortTimer)
+						clearTimeout(abortTimer);
+
+					if (!resp || resp.status >= 500) {
+						probeInFlight = false;
+						sawOffline = true;
+						statusEl.textContent = _('Device is restarting, waiting for reconnection (%ds)...').format(elapsedSec);
+						return;
+					}
+
+					var isAuthRedirect = (resp.type === 'opaqueredirect' || resp.status === 401 || resp.status === 403);
+					var isHttpOk = (resp.status >= 200 && resp.status < 400);
+
+					if (sawOffline && (isAuthRedirect || isHttpOk)) {
+						probeInFlight = false;
+						completeReconnect();
+						return;
+					}
+
+					if (isAuthRedirect) {
+						probeInFlight = false;
+						completeReconnect();
+						return;
+					}
+
+					if (isHttpOk) {
+						callPartExpGetStatus().then(function(st) {
+							probeInFlight = false;
+							var curBoot = (st && st.boot_id) ? String(st.boot_id) : '';
+							if ((preBootId && curBoot && curBoot !== preBootId) ||
+								(st && st.state && st.state !== 'need_reboot')) {
+								completeReconnect();
+							} else {
+								statusEl.textContent = _('Shutting down services and restarting (%ds)...').format(elapsedSec);
+							}
+						}).catch(function(err) {
+							probeInFlight = false;
+							var emsg = String((err && err.message) || err || '');
+							if (/Access denied|-32002|Session/i.test(emsg)) {
+								completeReconnect();
+							} else {
+								sawOffline = true;
+								statusEl.textContent = _('Device is restarting, waiting for reconnection (%ds)...').format(elapsedSec);
+							}
+						});
+						return;
+					}
+
+					probeInFlight = false;
+				}).catch(function() {
+					if (abortTimer)
+						clearTimeout(abortTimer);
+					probeInFlight = false;
+					sawOffline = true;
+					statusEl.textContent = _('Device is restarting, waiting for reconnection (%ds)...').format(elapsedSec);
+				});
+			};
+
+			window.setTimeout(function() {
+				if (done)
+					return;
+				probeOnce();
+				self.rebootTimer = window.setInterval(probeOnce, 2000);
+			}, 3000);
+		};
+
+		callSystemReboot().then(function(res) {
+			var code = (res && typeof res === 'object' && 'result' in res) ? res.result : res;
+			if (typeof code === 'number' && code !== 0) {
+				ui.hideModal();
+				try { poll.start(); } catch (e) {}
+				ui.addNotification(null, E('p', _('RPC request failed: %s').format('exit ' + code)), 'danger');
+				return;
+			}
+			beginPolling();
+		}).catch(function(err) {
+			var emsg = String((err && err.message) || err || '');
+			if (/Access denied|Permission|Method not found|-32000|-32001|-32002|-32601/i.test(emsg)) {
+				ui.hideModal();
+				try { poll.start(); } catch (e) {}
+				ui.addNotification(null, E('p', _('RPC request failed: %s').format(emsg)), 'danger');
+				return;
+			}
+			beginPolling();
+		});
+	},
+
 	confirmReboot: function() {
+		var self = this;
 		ui.showModal(_('Reboot Device'), [
-			E('p', {}, _('Reboot the device now to activate the new /overlay partition?')),
+			E('p', {}, _('Reboot the device now to activate the new partition configuration? Once online, this page will refresh automatically.')),
 			E('div', { 'class': 'right' }, [
 				E('button', { 'type': 'button', 'class': 'btn', 'click': ui.hideModal }, _('Cancel')),
 				' ',
@@ -1403,10 +1625,7 @@ return view.extend({
 					'class': 'btn cbi-button cbi-button-action important',
 					'click': function() {
 						ui.hideModal();
-						ui.showModal(_('Rebooting...'), [
-							E('p', { 'class': 'spinning' }, _('The device is rebooting. Please wait a moment and reconnect...'))
-						]);
-						callSystemReboot().catch(function() {});
+						self.startRebootAndAwaitCurrentPage();
 					}
 				}, _('Reboot now'))
 			])

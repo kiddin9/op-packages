@@ -583,6 +583,7 @@ const methods = {
 			}
 
 			return {
+				boot_id: read_trimmed('/proc/sys/kernel/random/boot_id'),
 				system_disk: (sys.sys_disk_name !== '') ? ('/dev/' + sys.sys_disk_name) : '',
 				system_disk_name: sys.sys_disk_name,
 				system_part: sys.sys_part_dev,
@@ -608,7 +609,8 @@ const methods = {
 		call: function() {
 			return {
 				running: is_task_running(),
-				state: get_task_state()
+				state: get_task_state(),
+				boot_id: read_trimmed('/proc/sys/kernel/random/boot_id')
 			};
 		}
 	},

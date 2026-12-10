@@ -7,8 +7,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-partexp
-PKG_VERSION:=2.2.1
-PKG_RELEASE:=7
+PKG_VERSION:=2.2.3
+PKG_RELEASE:=8
 
 LUCI_TITLE:=LuCI Support for Automatic Partition Expansion and Mount
 LUCI_PKGARCH:=all

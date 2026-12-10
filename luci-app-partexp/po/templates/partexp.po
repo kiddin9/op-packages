@@ -443,3 +443,27 @@ msgstr ""
 
 msgid "Unable to access clipboard automatically; please select and copy manually."
 msgstr ""
+
+msgid "EXT4 is recommended for stability and reclaims the 5% reserved blocks; F2FS suits eMMC, SD, and USB flash drives"
+msgstr ""
+
+msgid "Reboot the device now to activate the new partition configuration? Once online, this page will refresh automatically."
+msgstr ""
+
+msgid "Sending reboot command, waiting for device to restart..."
+msgstr ""
+
+msgid "Shutting down services and restarting (%ds)..."
+msgstr ""
+
+msgid "Device is restarting, waiting for reconnection (%ds)..."
+msgstr ""
+
+msgid "Device is back online, refreshing current page..."
+msgstr ""
+
+msgid "Refresh current page"
+msgstr ""
+
+msgid "Automatic reconnection timed out. If the router IP changed, please reconnect manually or click below to refresh."
+msgstr ""
