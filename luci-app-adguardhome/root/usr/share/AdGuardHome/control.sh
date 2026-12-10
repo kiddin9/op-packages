@@ -98,6 +98,9 @@ clear_nft_redirect() {
         fw4 reload >/dev/null 2>&1
         logger -t adguardhome "nft redirect rules cleared via fw4 reload"
     fi
+    if nft list chain inet fw4 adg_prerouting >/dev/null 2>&1; then
+        nft delete chain inet fw4 adg_prerouting >/dev/null 2>&1
+    fi
 }
 
 set_forward_dnsmasq() {

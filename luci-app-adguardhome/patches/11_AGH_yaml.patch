@@ -4,8 +4,8 @@ Date: Sat, 30 May 2026 17:40:57 +0800
 Subject: [PATCH] Add initial configuration for AdGuard Home
 
 ---
- root/etc/adguardhome/adguardhome.yaml | 308 ++++++++++++++++++++++++++
- 1 file changed, 308 insertions(+)
+ root/etc/adguardhome/adguardhome.yaml | 307 ++++++++++++++++++++++++++
+ 1 file changed, 307 insertions(+)
  create mode 100644 root/etc/adguardhome/adguardhome.yaml
 
 diff --git a/root/etc/adguardhome/adguardhome.yaml b/root/etc/adguardhome/adguardhome.yaml
@@ -13,7 +13,7 @@ new file mode 100644
 index 0000000..f7a1a94
 --- /dev/null
 +++ b/root/etc/adguardhome/adguardhome.yaml
-@@ -0,0 +1,308 @@
+@@ -0,0 +1,307 @@
 +http:
 +  pprof:
 +    port: 6060
@@ -92,7 +92,6 @@ index 0000000..f7a1a94
 +  private_networks: []
 +  use_private_ptr_resolvers: true
 +  local_ptr_upstreams:
-+    - 127.0.0.1:1745
 +  use_dns64: false
 +  dns64_prefixes: []
 +  serve_http3: false

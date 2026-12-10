@@ -76,7 +76,6 @@ dns:
   private_networks: []
   use_private_ptr_resolvers: true
   local_ptr_upstreams:
-    - 127.0.0.1:1745
   use_dns64: false
   dns64_prefixes: []
   serve_http3: false

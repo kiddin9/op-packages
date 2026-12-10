@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=UDPspeeder
 PKG_VERSION:=20261202.0
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_VERSION:=2118a590ded931ae29ff688a75d57b559eee2eb5
@@ -37,7 +37,7 @@ define Package/UDPspeeder/description
   A Tunnel which Improves your Network Quality on a High-latency Lossy Link by using Forward Error Correction,for All Traffics(TCP/UDP/ICMP)
 endef
 
-MAKE_FLAGS += cross gitversion="$(PKG_VERSION)"
+MAKE_FLAGS += cross_cxx gitversion="$(PKG_VERSION)"
 
 define Package/UDPspeeder/install
 	$(INSTALL_DIR) $(1)/usr/bin

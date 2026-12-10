@@ -4,8 +4,8 @@ Date: Wed, 9 Dec 2026 21:47:34 +0800
 Subject: [PATCH] Add control script for AdGuardHome management
 
 ---
- root/usr/share/AdGuardHome/control.sh | 298 ++++++++++++++++++++++++++
- 1 file changed, 298 insertions(+)
+ root/usr/share/AdGuardHome/control.sh | 301 ++++++++++++++++++++++++++
+ 1 file changed, 301 insertions(+)
  create mode 100644 root/usr/share/AdGuardHome/control.sh
 
 diff --git a/root/usr/share/AdGuardHome/control.sh b/root/usr/share/AdGuardHome/control.sh
@@ -13,7 +13,7 @@ new file mode 100644
 index 0000000..534d98a
 --- /dev/null
 +++ b/root/usr/share/AdGuardHome/control.sh
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,301 @@
 +#!/bin/sh
 +# /usr/share/AdGuardHome/control.sh
 +. /usr/share/AdGuardHome/helper.sh
@@ -113,6 +113,9 @@ index 0000000..534d98a
 +    if [ "$changed" -eq 1 ]; then
 +        fw4 reload >/dev/null 2>&1
 +        logger -t adguardhome "nft redirect rules cleared via fw4 reload"
++    fi
++    if nft list chain inet fw4 adg_prerouting >/dev/null 2>&1; then
++        nft delete chain inet fw4 adg_prerouting >/dev/null 2>&1
 +    fi
 +}
 +
