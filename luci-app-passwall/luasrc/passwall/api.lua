@@ -2256,20 +2256,76 @@ function get_socks_backup_nodes(id)
 		return table.concat(list, " ")
 	end
 	local socks = uci_get_c(id)
-	local nodes
-	if socks.backup_node_add_mode and socks.backup_node_add_mode == "batch" then
-		local node = {}
-		node.node_group = socks.backup_node_group
-		node.node_match_rule = socks.backup_node_match_rule
-		nodes = get_batch_nodes(node)
+	if not socks then return "" end
+	local valid_nodes = get_valid_nodes()
+	local valid_map = {}
+	for _, e in ipairs(valid_nodes) do
+		if e.node_type == "normal" then
+			valid_map[e.id] = e
+		end
+	end
+	local saved_manual = socks.autoswitch_backup_node
+	local has_manual = (type(saved_manual) == "table" and #saved_manual > 0)
+		or (type(saved_manual) == "string" and trim(saved_manual) ~= "")
+	local mode = socks.backup_node_add_mode
+	if not mode or mode == "" then
+		mode = has_manual and "manual" or "auto"
+	end
+	local raw = {}
+	if mode == "manual" then
+		local list = saved_manual or {}
+		if type(list) == "string" then list = { list } end
+		for _, nid in ipairs(list) do
+			if valid_map[nid] then
+				raw[#raw + 1] = nid
+			end
+		end
+	elseif mode == "batch" then
+		local ng = socks.backup_node_group
+		if type(ng) == "table" then ng = table.concat(ng, " ") end
+		local rule = socks.backup_node_match_rule
+		if ng and trim(ng) ~= "" then
+			local batch = get_batch_nodes({ node_group = ng, node_match_rule = rule })
+			for _, nid in ipairs(batch or {}) do
+				if valid_map[nid] then raw[#raw + 1] = nid end
+			end
+		else
+			for _, e in ipairs(valid_nodes) do
+				if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") and match_node_rule(e.remarks or "", rule) then
+					raw[#raw + 1] = e.id
+				end
+			end
+		end
 	else
-		nodes = socks.autoswitch_backup_node
+		local exclude_info = (socks.autoswitch_exclude_info ~= "0")
+		local high_mult_raw = {}
+		for _, e in ipairs(valid_nodes) do
+			if e.node_type == "normal" then
+				local rmk = e.remarks or e.remark or ""
+				if not (exclude_info and is_failover_info_node(rmk)) then
+					if exclude_info and is_high_multiplier_node(rmk) then
+						if e.id ~= socks.node then
+							high_mult_raw[#high_mult_raw + 1] = e.id
+						end
+					else
+						raw[#raw + 1] = e.id
+					end
+				end
+			end
+		end
+		local has_non_high = false
+		for _, nid in ipairs(raw) do
+			if nid ~= socks.node then has_non_high = true; break end
+		end
+		if not has_non_high and #high_mult_raw > 0 then
+			raw = high_mult_raw
+		end
 	end
 	local backup_nodes, seen = {}, {}
-	for _, v in ipairs(nodes or {}) do
-		if v ~= socks.node and not seen[v] then
-			seen[v] = true
-			table.insert(backup_nodes, v)
+	for _, nid in ipairs(raw) do
+		if nid ~= socks.node and not seen[nid] then
+			seen[nid] = true
+			backup_nodes[#backup_nodes + 1] = nid
 		end
 	end
 	return table.concat(backup_nodes, " ")
@@ -2277,6 +2333,9 @@ end
 
 function get_core(field, candidates)
 	local v = uci_get_c("@global_subscribe[0]", field)
+	if not v or v == "" then
+		v = uci_get_c("@global_subscribe[0]", "default_core_type")
+	end
 	if v and v ~= "" then
 		for _, c in ipairs(candidates) do
 			if c[2] == v and c[1] then
@@ -2539,4 +2598,113 @@ end
 
 function set_socks_port_to_cache(node_id, v)
 	set_cache_var("node_%s_socks_port" % { node_id }, v)
+end
+
+function get_lan_devices()
+	local by_mac = {}
+	local by_ip = {}
+	local list = {}
+
+	local function ipv4_to_num(ip)
+		local a, b, c, d = (ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+		if not a then return 4294967295 end
+		return ((tonumber(a) * 256 + tonumber(b)) * 256 + tonumber(c)) * 256 + tonumber(d)
+	end
+
+	local function upsert(mac, ip, name)
+		if not mac or mac == "" then return end
+		mac = trim(mac):upper()
+		if mac == "00:00:00:00:00:00" or not datatypes.macaddr(mac) then return end
+		local entry = by_mac[mac]
+		if not entry then
+			entry = { mac = mac, ip = "", name = "" }
+			by_mac[mac] = entry
+			by_mac[mac:lower()] = entry
+			list[#list + 1] = entry
+		end
+		if ip and ip ~= "" and datatypes.ip4addr(ip) then
+			if entry.ip == "" then
+				entry.ip = ip
+			end
+			by_ip[ip] = entry
+		end
+		if name and name ~= "" and name ~= "*" and name ~= "-" and not datatypes.ip4addr(name) and not datatypes.ip6addr(name) then
+			if entry.name == "" then
+				entry.name = name
+			end
+		end
+	end
+
+	pcall(function()
+		uci:foreach("dhcp", "host", function(s)
+			local hname = s.name or ""
+			local hip = s.ip or ""
+			local macs = s.mac
+			if type(macs) == "table" then
+				for _, m in ipairs(macs) do
+					for tok in tostring(m):gmatch("[^%s,]+") do
+						upsert(tok, hip, hname)
+					end
+				end
+			elseif type(macs) == "string" then
+				for tok in macs:gmatch("[^%s,]+") do
+					upsert(tok, hip, hname)
+				end
+			end
+		end)
+	end)
+
+	local leasefile = "/tmp/dhcp.leases"
+	pcall(function()
+		local lf = uci:get("dhcp", "@dnsmasq[0]", "leasefile")
+		if lf and lf ~= "" then leasefile = lf end
+	end)
+	if fs.access(leasefile) then
+		for line in io.lines(leasefile) do
+			local _, mac, ip, host = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+			if mac then
+				upsert(mac, ip, host)
+			end
+		end
+	end
+
+	if fs.access("/proc/net/arp") then
+		for line in io.lines("/proc/net/arp") do
+			local ip, _, flags, mac = line:match("^(%d+%.%d+%.%d+%.%d+)%s+(%S+)%s+(%S+)%s+(%S+)")
+			if ip and mac and flags ~= "0x0" then
+				upsert(mac, ip, nil)
+			end
+		end
+	end
+
+	pcall(function()
+		sys.net.mac_hints(function(mac, hint)
+			if datatypes.ip4addr(hint or "") then
+				upsert(mac, hint, nil)
+			else
+				upsert(mac, nil, hint)
+			end
+		end)
+	end)
+
+	for _, dev in ipairs(list) do
+		if dev.name ~= "" and dev.ip ~= "" then
+			dev.label = string.format("%s (%s | %s)", dev.name, dev.ip, dev.mac)
+		elseif dev.name ~= "" then
+			dev.label = string.format("%s (%s)", dev.name, dev.mac)
+		elseif dev.ip ~= "" then
+			dev.label = string.format("%s (%s)", dev.ip, dev.mac)
+		else
+			dev.label = dev.mac
+		end
+	end
+
+	table.sort(list, function(a, b)
+		local na, nb = ipv4_to_num(a.ip), ipv4_to_num(b.ip)
+		if na ~= nb then return na < nb end
+		if (a.name ~= "") ~= (b.name ~= "") then return a.name ~= "" end
+		return a.mac < b.mac
+	end)
+
+	return list, by_mac, by_ip
 end

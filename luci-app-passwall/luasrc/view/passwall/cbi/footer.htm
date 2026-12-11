@@ -2,60 +2,138 @@
 local map = self.map
 -%>
 <!-- map footer -->
+<%
+local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_after_save) and true or false
+-%>
 <script type="text/javascript">
-	document.addEventListener("DOMContentLoaded", function () {
-		setTimeout(updateElements, 200);
-		function updateElements() {
-			//删除value控件和描述之间多余换行
-			document.querySelectorAll("div.cbi-value-description").forEach(function(descDiv) {
-				var prev = descDiv.previousSibling;
-				while (prev && prev.nodeType === Node.TEXT_NODE && prev.textContent.trim() === "") {
-					prev = prev.previousSibling;
+	(function () {
+		var TAB_STORE_KEY = "pw_cbi_tab:" + window.location.pathname;
+		var IS_APPLYING = <%= is_applying and "true" or "false" %>;
+
+		function saveActiveTabs() {
+			try {
+				var tabs = [];
+				document.querySelectorAll("ul.cbi-tabmenu > li.cbi-tab").forEach(function(li) {
+					if (li.id && li.id.indexOf("tab.") === 0) {
+						tabs.push({ id: li.id });
+					} else if (li.dataset && li.dataset.tab) {
+						tabs.push({ tab: li.dataset.tab });
+					}
+				});
+				if (tabs.length > 0) {
+					sessionStorage.setItem(TAB_STORE_KEY, JSON.stringify({ ts: Date.now(), tabs: tabs }));
 				}
-				if (prev && prev.nodeType === Node.ELEMENT_NODE && prev.tagName === "BR") {
-					prev.remove();
-				}
-			});
+			} catch (e) {}
 		}
-	});
+
+		function switchQueryTab() {
+			try {
+				var qTab = new URLSearchParams(window.location.search).get("tab");
+				if (!qTab) return false;
+				var li = document.querySelector('ul.cbi-tabmenu > li[id$=".' + qTab + '"], ul.cbi-tabmenu > li[data-tab="' + qTab + '"]');
+				if (!li) return false;
+				var m = li.id && li.id.match(/^tab\.(.+)\.([^.]+)$/);
+				if (m && typeof cbi_t_switch === "function") {
+					try { cbi_t_switch(m[1], m[2]); } catch (e) {}
+				}
+				var link = li.querySelector("a") || li;
+				if (link && !li.classList.contains("cbi-tab")) {
+					link.click();
+				}
+				if (window.history && window.history.replaceState) {
+					var u = new URL(window.location.href);
+					u.searchParams.delete("tab");
+					window.history.replaceState(null, "", u.pathname + (u.search || "") + (u.hash || ""));
+				}
+				return true;
+			} catch (e) {}
+			return false;
+		}
+
+		function restoreActiveTabs(consume) {
+			if (switchQueryTab()) return;
+			if (window.location.hash) return;
+			try {
+				var raw = sessionStorage.getItem(TAB_STORE_KEY);
+				if (!raw) return;
+				var parsed = JSON.parse(raw);
+				if (!parsed || !Array.isArray(parsed.tabs) || (Date.now() - (parsed.ts || 0) > 15000)) {
+					sessionStorage.removeItem(TAB_STORE_KEY);
+					return;
+				}
+				parsed.tabs.forEach(function(item) {
+					var li = item.id
+						? document.getElementById(item.id)
+						: document.querySelector('ul.cbi-tabmenu > li[data-tab="' + item.tab + '"]');
+					if (!li) return;
+					var m = item.id && item.id.match(/^tab\.(.+)\.([^.]+)$/);
+					if (m && typeof cbi_t_switch === "function") {
+						try { cbi_t_switch(m[1], m[2]); } catch (e) {}
+					}
+					var link = li.querySelector("a") || li;
+					if (link && !li.classList.contains("cbi-tab")) {
+						link.click();
+					}
+				});
+				if (consume) {
+					sessionStorage.removeItem(TAB_STORE_KEY);
+				} else {
+					sessionStorage.setItem(TAB_STORE_KEY, JSON.stringify({ ts: Date.now(), tabs: parsed.tabs }));
+				}
+			} catch (e) {}
+		}
+
+		document.addEventListener("DOMContentLoaded", function () {
+			var form = document.querySelector('form[name="cbi"]');
+			if (form) {
+				form.addEventListener("submit", saveActiveTabs);
+			}
+			restoreActiveTabs(false);
+			setTimeout(function () { restoreActiveTabs(!IS_APPLYING); }, 70);
+			setTimeout(updateElements, 200);
+			function updateElements() {
+				//删除value控件和描述之间多余换行
+				document.querySelectorAll("div.cbi-value-description").forEach(function(descDiv) {
+					var prev = descDiv.previousSibling;
+					while (prev && prev.nodeType === Node.TEXT_NODE && prev.textContent.trim() === "") {
+						prev = prev.previousSibling;
+					}
+					if (prev && prev.nodeType === Node.ELEMENT_NODE && prev.tagName === "BR") {
+						prev.remove();
+					}
+				});
+			}
+		});
+	})();
 </script>
 
-<% if map.is_js_luci and (luci.http.formvalue("cbi.apply") == "1" or map.redirect_after_save) then -%>
+<% if map.is_js_luci and is_applying then -%>
 <script type="text/javascript">
 	document.addEventListener("luci-loaded", function() {
-		//L.env.apply_display = 2; //Write whatever you want, it's all just a fake progress bar anyway.
-		//L.env.apply_holdoff = 1;
-
 		let tt;
-		let flag = 2;
-		if (flag == 1) {
-			L.ui.changes.confirm(false, Date.now() + L.env.apply_rollback * 1000);
-		} else {
-			let ts = Date.now();
-			const deadline = Date.now() + L.env.apply_rollback * 1000;
-			const tick = () => {
-				const now = Date.now();
+		let ts = Date.now();
+		const deadline = Date.now() + L.env.apply_rollback * 1000;
+		const tick = () => {
+			const now = Date.now();
 
-				L.ui.changes.displayStatus('notice spinning',
-					E('p', _('Applying configuration changes… %ds')
-						.format(Math.max(Math.floor((deadline - Date.now()) / 1000), 0))));
+			L.ui.changes.displayStatus('notice spinning',
+				E('p', _('Applying configuration changes… %ds')
+					.format(Math.max(Math.floor((deadline - Date.now()) / 1000), 0))));
 
-				if (now >= deadline)
-					return;
+			if (now >= deadline)
+				return;
 
-				tt = window.setTimeout(tick, 1000 - (now - ts));
-				ts = now;
-			};
-			tick();
-		}
+			tt = window.setTimeout(tick, 1000 - (now - ts));
+			ts = now;
+		};
+		tick();
 
 		window.setTimeout(() => {
 			if (tt)
 				window.clearTimeout(tt);
 			L.ui.changes.displayStatus(false);
 			<% if not map.redirect then -%>
-				//window.location = window.location.href.split('#')[0];
-				window.location = "<%=map.api.url("log")%>";
+				window.location.replace(window.location.pathname + window.location.search + window.location.hash);
 			<%- else %>
 				window.location.href = "<%=map.redirect%>";
 			<%- end %>
@@ -63,3 +141,69 @@ local map = self.map
 	});
 </script>
 <%- end %>
+<style>
+	.pw-adv-hidden {
+		display: none !important;
+	}
+	.pw-collapse-btn {
+		appearance: none;
+		border: 1px solid rgba(59, 130, 246, 0.35);
+		background: rgba(59, 130, 246, 0.08);
+		color: #2563eb;
+		font-size: 12.5px;
+		font-weight: 600;
+		padding: 4px 12px;
+		border-radius: 6px;
+		cursor: pointer;
+		transition: background 0.15s ease;
+	}
+	.pw-collapse-btn:hover {
+		background: rgba(59, 130, 246, 0.15);
+	}
+</style>
+<script type="text/javascript">
+	(function() {
+		function findFieldRows(fieldNames) {
+			var rows = [];
+			(fieldNames || []).forEach(function(fn) {
+				var sels = [
+					'div.cbi-value[data-name="' + fn + '"]',
+					'div.cbi-value[id$="-' + fn + '"]',
+					'div.cbi-value[id$=".' + fn + '"]'
+				];
+				document.querySelectorAll(sels.join(",")).forEach(function(el) {
+					if (rows.indexOf(el) === -1) rows.push(el);
+				});
+			});
+			return rows;
+		}
+		window.pwSetCollapsibleState = function(btnId, fieldNames, collapsed) {
+			var rows = findFieldRows(fieldNames);
+			rows.forEach(function(el) {
+				el.classList.toggle("pw-adv-hidden", !!collapsed);
+			});
+			var btn = document.getElementById(btnId);
+			if (btn) {
+				btn.setAttribute("data-collapsed", collapsed ? "1" : "0");
+				var showTxt = btn.getAttribute("data-show-text") || "";
+				var hideTxt = btn.getAttribute("data-hide-text") || showTxt;
+				btn.textContent = (collapsed ? showTxt + " ▾" : hideTxt + " ▴");
+			}
+		};
+		window.pwToggleCollapsible = function(btnId, fieldNames) {
+			var btn = document.getElementById(btnId);
+			var isCollapsed = !btn || btn.getAttribute("data-collapsed") !== "0";
+			window.pwSetCollapsibleState(btnId, fieldNames, !isCollapsed);
+		};
+		window.pwInitCollapsibleGroup = function(btnId, fieldNames, startCollapsed) {
+			var apply = function() {
+				var btn = document.getElementById(btnId);
+				var cur = (btn && btn.getAttribute("data-collapsed") === "0") ? false : !!startCollapsed;
+				window.pwSetCollapsibleState(btnId, fieldNames, cur);
+			};
+			apply();
+			setTimeout(apply, 120);
+		};
+	})();
+</script>
+<%+passwall/global/subscribe_modal%>

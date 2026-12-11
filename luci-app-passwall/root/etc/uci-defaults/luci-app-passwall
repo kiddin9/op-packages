@@ -101,10 +101,20 @@ migrate_option "@global[0]" tcp_node_socks_port node_socks_port
 migrate_option "@global[0]" tcp_node_socks_bind_local node_socks_bind_local
 migrate_option "@global[0]" log_tcp log_node
 uci -q delete "passwall.@global[0].log_udp"
+for opt in stop_week_mode stop_time_mode stop_interval_mode start_week_mode start_time_mode start_interval_mode; do
+	uci -q delete "passwall.@global_delay[0].${opt}"
+done
 
 for sid in $(uci show passwall | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
 	migrate_option "${sid}" tcp_node node
 	uci -q delete "passwall.${sid}.udp_node"
+	if [ -z "$(uci -q get "passwall.${sid}.mode")" ]; then
+		if [ "$(uci -q get "passwall.${sid}.use_global_config")" = "1" ] || [ -n "$(uci -q get "passwall.${sid}.node")" ]; then
+			uci -q set "passwall.${sid}.mode=1"
+		else
+			uci -q set "passwall.${sid}.mode=0"
+		fi
+	fi
 done
 
 if ! uci -q get passwall.simpleshunt >/dev/null; then
@@ -346,6 +356,37 @@ elif [ "$(uci -q get passwall.@global[0].dns_mode)" = "xray" ] && [ ! -x "$(comm
 		uci -q set passwall.@global[0].dns_mode='tcp'
 	fi
 fi
+
+for opt in accept_icmp accept_icmpv6 prefer_nft use_nft tcp_proxy_way tcp_proxy_drop_ports; do
+	uci -q delete "passwall.@global_forwarding[0].${opt}"
+done
+_udp_drop="$(uci -q get passwall.@global_forwarding[0].udp_proxy_drop_ports)"
+if [ -n "$_udp_drop" ] && [ "$_udp_drop" != "disable" ] && [ "$_udp_drop" != "0" ] && [ "$_udp_drop" != "443" ]; then
+	uci -q set passwall.@global_forwarding[0].udp_proxy_drop_ports='443'
+fi
+unset _udp_drop
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=acl_rule$/\1/p'); do
+	for _aopt in tcp_proxy_drop_ports dns_mode v2ray_dns_mode remote_dns remote_dns_doh remote_dns_client_ip remote_rewrite_ttl chinadns_ng_default_tag force_https_soa filter_proxy_ipv6 log loglevel log_chinadns_ng; do
+		uci -q delete "passwall.${sid}.${_aopt}"
+	done
+	unset _aopt
+	_acl_udrop="$(uci -q get "passwall.${sid}.udp_proxy_drop_ports")"
+	if [ -n "$_acl_udrop" ] && [ "$_acl_udrop" != "disable" ] && [ "$_acl_udrop" != "0" ] && [ "$_acl_udrop" != "443" ]; then
+		uci -q set "passwall.${sid}.udp_proxy_drop_ports=443"
+	fi
+done
+unset _acl_udrop
+
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=xray_noise_packets$/\1/p'); do
+	if [ "$(uci -q get "passwall.${sid}.enabled")" = "1" ] && [ "$(uci -q get "passwall.${sid}.type")" = "rand" ]; then
+		_np="$(uci -q get "passwall.${sid}.packet")"
+		_nd="$(uci -q get "passwall.${sid}.delay")"
+		[ -z "$(uci -q get passwall.@global_xray[0].noise_packet)" ] && [ -n "$_np" ] && uci -q set "passwall.@global_xray[0].noise_packet=${_np}"
+		[ -z "$(uci -q get passwall.@global_xray[0].noise_delay)" ] && [ -n "$_nd" ] && uci -q set "passwall.@global_xray[0].noise_delay=${_nd}"
+	fi
+	uci -q delete "passwall.${sid}"
+done
+unset _np _nd
 
 uci -q commit passwall
 

@@ -275,6 +275,13 @@ html[data-theme="dark"]  .u-ico-dark { display: block; }
 .u-chip[data-level="crit"]   { color: var(--u-crit); }
 .u-chip[data-level="active"] { color: var(--u-accent); }
 .u-chip[data-level="busy"]   { color: var(--u-accent); }
+.u-inet .u-inet-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--u-text-3); flex: 0 0 auto; transition: background-color .4s var(--u-ease); }
+.u-inet[data-state="up"] .u-inet-dot   { background: var(--u-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--u-ok) 22%, transparent); }
+.u-inet[data-state="down"] .u-inet-dot { background: var(--u-crit); box-shadow: 0 0 0 3px color-mix(in srgb, var(--u-crit) 22%, transparent); }
+.u-inet[data-state="down"] { color: var(--u-crit); }
+.u-nm-router { position: relative; }
+.u-nm-live { position: absolute; top: 10px; right: 10px; display: flex; }
+.u-nm-live[data-state="off"] { display: none; }
 
 /* LuCI system indicators (ui.showIndicator -> #indicators): the clickable
    "Unsaved Changes" badge, poll Refreshing/Paused, etc. Styled to match the
@@ -1046,6 +1053,8 @@ hr { border: 0; border-top: 1px solid var(--u-line); margin: 18px 0; }
 .u-ov-top-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--u-ok), var(--u-accent)); transform-origin: left; transition: transform 1.2s cubic-bezier(.22, .61, .36, 1); }
 /* five-minute throughput graph */
 .u-tp-graph { position: relative; height: 84px; margin-top: 14px; overflow: hidden; }
+/* when the Clients card next to it is taller, the graph takes the spare height */
+.u-ov-live > .u-card > .u-tp-graph { flex: 1 1 84px; height: auto; min-height: 84px; max-height: 260px; }
 .u-tp-roll { display: block; width: 100%; height: 100%; overflow: visible; will-change: transform; }
 .u-tp-grid { stroke: var(--u-line); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
 .u-tp-area-rx { fill: var(--u-ok); fill-opacity: .14; }

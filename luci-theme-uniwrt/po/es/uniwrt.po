@@ -741,3 +741,69 @@ msgstr "Desactivada"
 
 msgid "%ds"
 msgstr "%ds"
+
+msgid "Checking internet access…"
+msgstr "Comprobando el acceso a internet…"
+
+msgid "Connections"
+msgstr "Conexiones"
+
+msgid "connections"
+msgstr "conexiones"
+
+msgid "Could not read the connection table."
+msgstr "No se pudo leer la tabla de conexiones."
+
+msgid "Countries"
+msgstr "Países"
+
+msgid "Country"
+msgstr "País"
+
+msgid "Country lookup runs in your browser; nothing is sent elsewhere."
+msgstr "La búsqueda de países se hace en tu navegador; no se envía nada a ningún sitio."
+
+msgid "Internet light"
+msgstr "Indicador de internet"
+
+msgid "Map: Natural Earth"
+msgstr "Mapa: Natural Earth"
+
+msgid "No internet connections pass through this router at the moment. If this device is an access point behind another router, the main router handles internet traffic and this map stays mostly empty."
+msgstr "En este momento no pasa ninguna conexión a internet por este router. Si este equipo es un punto de acceso detrás de otro router, el router principal gestiona el tráfico de internet y este mapa se queda casi vacío."
+
+msgid "No traffic to show yet."
+msgstr "Aún no hay tráfico que mostrar."
+
+msgid "Online"
+msgstr "En línea"
+
+msgid "Show a green or red light in the header for whether the router can reach the internet. While LuCI is open it sends one ping to 1.1.1.1 (8.8.8.8 if that fails) every 30 seconds."
+msgstr "Muestra en la cabecera una luz verde o roja según si el router llega a internet. Mientras LuCI está abierto envía un ping a 1.1.1.1 (a 8.8.8.8 si falla) cada 30 segundos."
+
+msgid "The country database could not be loaded in this browser, so traffic is listed as Unknown."
+msgstr "No se pudo cargar la base de datos de países en este navegador, así que el tráfico aparece como Desconocido."
+
+msgid "The router can reach the internet"
+msgstr "El router tiene acceso a internet"
+
+msgid "The router cannot reach the internet"
+msgstr "El router no tiene acceso a internet"
+
+msgid "Traffic Map"
+msgstr "Mapa de tráfico"
+
+msgid "Traffic accounting is switched off on this router, so only connection counts are shown. It is switched on when the Full edition is installed; a reboot may be needed."
+msgstr "La contabilidad de tráfico está desactivada en este router, así que solo se muestra el número de conexiones. Se activa al instalar la edición Full; puede hacer falta reiniciar."
+
+msgid "Transferred"
+msgstr "Transferido"
+
+msgid "Unknown"
+msgstr "Desconocido"
+
+msgid "Where this router's internet traffic is going right now, by country. Figures refresh automatically while this page is open."
+msgstr "A qué países va ahora el tráfico de internet de este router. Las cifras se actualizan solas mientras la página está abierta."
+
+msgid "World map"
+msgstr "Mapa del mundo"

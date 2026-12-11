@@ -90,6 +90,12 @@ return view.extend({
 		o.value('0', _('Off'));
 		o.default = 'auto';
 
+		o = s.option(form.Flag, 'internet_light', _('Internet light'),
+			_('Show a green or red light in the header for whether the router can reach the internet. While LuCI is open it sends one ping to 1.1.1.1 (8.8.8.8 if that fails) every 30 seconds.'));
+		o.default = '1';
+		o.rmempty = false;
+		o.depends('status_bar', '1');
+
 		o = s.option(form.Flag, 'overview', _('UniWRT Overview page'),
 			_('Add a custom live "Overview" dashboard entry to the menu.'));
 		o.default = '1';

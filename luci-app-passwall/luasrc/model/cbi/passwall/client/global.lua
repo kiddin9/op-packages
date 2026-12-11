@@ -170,21 +170,7 @@ local function render_simple_takeover_notice()
 end
 
 
-o = s:taboption("Main", Value, "node_socks_port", translate("Node") .. " Socks " .. translate("Listen Port"))
-o.default = 1070
-o.placeholder = 1070
-o.datatype = "range(1,65535)"
-o:depends({ node = "", ['!reverse'] = true })
---[[
-if has_singbox or has_xray then
-	o = s:taboption("Main", Value, "node_http_port", translate("Node") .. " HTTP " .. translate("Listen Port") .. " " .. translate("0 is not use"))
-	o.default = 0
-	o.datatype = "port"
-end
-]]--
-o = s:taboption("Main", Flag, "node_socks_bind_local", translate("Node") .. " Socks " .. translate("Bind Local"), translate("When selected, it can only be accessed localhost."))
-o.default = "1"
-o:depends({ node = "", ['!reverse'] = true })
+
 
 o = s:taboption("Main", HideValue, "node_save_before", "")
 o.value = current_node[".name"]
@@ -371,6 +357,31 @@ o:depends({xray_dns_mode = "doh"})
 o:depends({singbox_dns_mode = "doh"})
 o:depends({singbox_dns_mode = "http3"})
 
+local adv_dns_js = '["filter_proxy_ipv6","remote_dns_client_ip","remote_rewrite_ttl","chinadns_ng_default_tag","force_https_soa","dns_redirect","flush_set_on_reboot"]'
+o = s:taboption("DNS", DummyValue, "_dns_adv_collapse", translate("Advanced Options"))
+o.rawhtml = true
+o.cfgvalue = function()
+	return string.format([[
+		<button type="button" class="pw-collapse-btn" id="pw_btn_dns_adv"
+			onclick='window.pwToggleCollapsible("pw_btn_dns_adv", %s)'
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>
+		<div class="cbi-value-description">%s</div>
+		<script type="text/javascript">
+			document.addEventListener("DOMContentLoaded", function() {
+				if (window.pwInitCollapsibleGroup) {
+					window.pwInitCollapsibleGroup("pw_btn_dns_adv", %s, true);
+				}
+			});
+		</script>
+	]],
+	adv_dns_js,
+	translate("Show Advanced DNS Tuning"),
+	translate("Hide Advanced DNS Tuning"),
+	translate("Show Advanced DNS Tuning"),
+	translate("Configure IPv6 AAAA filtering, EDNS Client Subnet, DNS TTL, ChinaDNS-NG fallback policy, HTTPS SOA, and DNS redirect."),
+	adv_dns_js)
+end
+
 o = s:taboption("DNS", Value, "remote_dns_client_ip", translate("EDNS Client Subnet"))
 o.description = translate("Notify the DNS server when the DNS query is notified, the location of the client (cannot be a private IP address).") .. "<br />" ..
 		translate("This feature requires the DNS server to support the Edns Client Subnet (RFC7871).")
@@ -418,7 +429,12 @@ o.description = desc
 		.. "<li>" .. translate("Do not accept: Wait and use Remote DNS Reply.") .. "</li>"
 		.. "<li>" .. translate("Accept: Trust the Reply, using this option can improve DNS resolution speeds for some mainland IPv4-only sites.") .. "</li>"
 		.. "</ul>"
-o:depends({tcp_proxy_mode = "proxy", chn_list = "direct"})
+if is_simple_takeover then
+	o:depends({ node = "__never__" })
+else
+	o:depends({ _proxy_preset = "chnroute" })
+	o:depends({ _proxy_preset = "custom", tcp_proxy_mode = "proxy", chn_list = "direct" })
+end
 
 o = s:taboption("DNS", Flag, "force_https_soa", translate("Force HTTPS SOA"), translate("Force queries with qtype 65 to respond with an SOA record."))
 o.default = "0"
@@ -427,18 +443,32 @@ o = s:taboption("DNS", Flag, "dns_redirect", translate("DNS Redirect"), translat
 o.default = "1"
 o.rmempty = false
 
-local prefer_nft = m:get("@global_forwarding[0]", "prefer_nft") == "1"
-local set_title = api.i18n.translate(prefer_nft and "Clear NFTSET on Reboot" or "Clear IPSET on Reboot")
+local has_nft_backend = api.is_finded("fw4") and api.is_finded("nft")
+local set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET on Reboot" or "Clear IPSET on Reboot")
 o = s:taboption("DNS", Flag, "flush_set_on_reboot", set_title, translate("Clear IPSET/NFTSET on service reboot. This may increase reboot time."))
 o.default = "0"
 
-set_title = api.i18n.translate(prefer_nft and "Clear NFTSET" or "Clear IPSET")
+set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET" or "Clear IPSET")
 o = s:taboption("DNS", DummyValue, "clear_ipset", set_title, translate("Try this feature if the rule modification does not take effect."))
 o.rawhtml = true
 function o.cfgvalue(self, section)
-	return string.format(
-		[[<button type="button" class="cbi-button cbi-button-remove" onclick="location.href='%s'">%s</button>]],
-		api.url("flush_set") .. "?redirect=1&reload=1", set_title)
+	return string.format([[
+		<button type="button" class="btn cbi-button cbi-button-remove" onclick="window.pwFlushRuleSet(this)">%s</button>
+		<span id="pw_flush_set_msg" style="margin-left:8px;font-size:12.5px;color:#16a34a;display:none;">✓ %s</span>
+		<script type="text/javascript">
+			window.pwFlushRuleSet = function(btn) {
+				btn.disabled = true;
+				XHR.get('%s', { reload: '1', ajax: '1' }, function(x, data) {
+					btn.disabled = false;
+					var tip = document.getElementById('pw_flush_set_msg');
+					if (tip && x && x.status === 200) {
+						tip.style.display = 'inline';
+						setTimeout(function() { tip.style.display = 'none'; }, 3500);
+					}
+				});
+			};
+		</script>
+	]], set_title, translate("Rule cache cleared and service reloading in background."), api.url("flush_set"))
 end
 
 s:tab("Proxy", translate("Mode"))
@@ -446,44 +476,152 @@ if is_simple_takeover then
 	o = s:taboption("Proxy", DummyValue, "_simple_mode_tip", "　")
 	o.rawhtml = true
 	o.cfgvalue = function() return render_simple_takeover_notice() end
-end
+else
+	local function detect_proxy_preset(sec)
+		local u_dir = m:get(sec, "use_direct_list") or "1"
+		local u_prx = m:get(sec, "use_proxy_list") or "1"
+		local u_blk = m:get(sec, "use_block_list") or "1"
+		if u_dir ~= "1" or u_prx ~= "1" or u_blk ~= "1" then
+			return "custom"
+		end
+		local gfw = has_gfwlist and (m:get(sec, "use_gfw_list") or "1") or "0"
+		local chn = (has_chnlist or has_chnroute) and (m:get(sec, "chn_list") or "direct") or "0"
+		local tcp_m = m:get(sec, "tcp_proxy_mode") or "proxy"
+		local udp_m = m:get(sec, "udp_proxy_mode") or "proxy"
+		if chn == "direct" and tcp_m == "proxy" and udp_m == "proxy" then
+			return "chnroute"
+		elseif gfw == "1" and chn == "0" and tcp_m == "disable" and udp_m == "disable" then
+			return "gfwlist"
+		elseif gfw ~= "1" and chn == "0" and tcp_m == "proxy" and udp_m == "proxy" then
+			return "global"
+		elseif gfw ~= "1" and chn == "proxy" and tcp_m == "disable" and udp_m == "disable" then
+			return "returnhome"
+		end
+		return "custom"
+	end
 
-o = s:taboption("Proxy", Flag, "use_direct_list", translatef("Use %s", translate("Direct List")))
-o.default = "1"
+	o = s:taboption("Proxy", ListValue, "_proxy_preset", translate("Proxy Routing Preset"),
+		translate("Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all standard presets."))
+	o.default = "chnroute"
+	if has_chnlist or has_chnroute then
+		o:value("chnroute", translate("Bypass Mainland China (Recommended)"))
+	end
+	if has_gfwlist then
+		o:value("gfwlist", translate("GFW List Only"))
+	end
+	o:value("global", translate("Global Proxy"))
+	if has_chnlist or has_chnroute then
+		o:value("returnhome", translate("Return-to-China Mode"))
+	end
+	o:value("custom", translate("Custom Combination (Advanced)"))
+	o.cfgvalue = function(self, section)
+		return detect_proxy_preset(section)
+	end
+	o.write = function(self, section, value)
+		if value ~= self:cfgvalue(section) then
+			self.map.changed = true
+		end
+		if value == "chnroute" then
+			m:set(section, "use_direct_list", "1")
+			m:set(section, "use_proxy_list", "1")
+			m:set(section, "use_block_list", "1")
+			if has_gfwlist then m:set(section, "use_gfw_list", "1") end
+			if has_chnlist or has_chnroute then m:set(section, "chn_list", "direct") end
+			m:set(section, "tcp_proxy_mode", "proxy")
+			m:set(section, "udp_proxy_mode", "proxy")
+		elseif value == "gfwlist" then
+			m:set(section, "use_direct_list", "1")
+			m:set(section, "use_proxy_list", "1")
+			m:set(section, "use_block_list", "1")
+			if has_gfwlist then m:set(section, "use_gfw_list", "1") end
+			if has_chnlist or has_chnroute then m:set(section, "chn_list", "0") end
+			m:set(section, "tcp_proxy_mode", "disable")
+			m:set(section, "udp_proxy_mode", "disable")
+		elseif value == "global" then
+			m:set(section, "use_direct_list", "1")
+			m:set(section, "use_proxy_list", "1")
+			m:set(section, "use_block_list", "1")
+			if has_gfwlist then m:set(section, "use_gfw_list", "0") end
+			if has_chnlist or has_chnroute then m:set(section, "chn_list", "0") end
+			m:set(section, "tcp_proxy_mode", "proxy")
+			m:set(section, "udp_proxy_mode", "proxy")
+		elseif value == "returnhome" then
+			m:set(section, "use_direct_list", "1")
+			m:set(section, "use_proxy_list", "1")
+			m:set(section, "use_block_list", "1")
+			if has_gfwlist then m:set(section, "use_gfw_list", "0") end
+			if has_chnlist or has_chnroute then m:set(section, "chn_list", "proxy") end
+			m:set(section, "tcp_proxy_mode", "disable")
+			m:set(section, "udp_proxy_mode", "disable")
+		end
+	end
+	o.remove = function() end
 
-o = s:taboption("Proxy", Flag, "use_proxy_list", translatef("Use %s", translate("Proxy List")))
-o.default = "1"
+	local function preserve_unless_custom(opt_obj)
+		local orig_write = opt_obj.write
+		local orig_remove = opt_obj.remove
+		opt_obj.write = function(self, section, value)
+			local pf = s.fields["_proxy_preset"]
+			if pf and pf:formvalue(section) ~= "custom" then return end
+			return orig_write(self, section, value)
+		end
+		opt_obj.remove = function(self, section)
+			local pf = s.fields["_proxy_preset"]
+			if pf and pf:formvalue(section) ~= "custom" then return end
+			return orig_remove(self, section)
+		end
+	end
 
-o = s:taboption("Proxy", Flag, "use_block_list", translatef("Use %s", translate("Block List")))
-o.default = "1"
-
-if has_gfwlist then
-	o = s:taboption("Proxy", Flag, "use_gfw_list", translatef("Use %s", translate("GFW List")))
+	o = s:taboption("Proxy", Flag, "use_direct_list", translatef("Use %s", translate("Direct List")))
 	o.default = "1"
-end
+	o.rmempty = false
+	o:depends("_proxy_preset", "custom")
+	preserve_unless_custom(o)
 
-if has_chnlist or has_chnroute then
-	o = s:taboption("Proxy", ListValue, "chn_list", translate("China List"))
-	o:value("0", translate("Close(Not use)"))
-	o:value("direct", translate("Direct Connection"))
+	o = s:taboption("Proxy", Flag, "use_proxy_list", translatef("Use %s", translate("Proxy List")))
+	o.default = "1"
+	o.rmempty = false
+	o:depends("_proxy_preset", "custom")
+	preserve_unless_custom(o)
+
+	o = s:taboption("Proxy", Flag, "use_block_list", translatef("Use %s", translate("Block List")))
+	o.default = "1"
+	o.rmempty = false
+	o:depends("_proxy_preset", "custom")
+	preserve_unless_custom(o)
+
+	if has_gfwlist then
+		o = s:taboption("Proxy", Flag, "use_gfw_list", translatef("Use %s", translate("GFW List")))
+		o.default = "1"
+		o.rmempty = false
+		o:depends("_proxy_preset", "custom")
+		preserve_unless_custom(o)
+	end
+
+	if has_chnlist or has_chnroute then
+		o = s:taboption("Proxy", ListValue, "chn_list", translate("China List"))
+		o:value("0", translate("Close(Not use)"))
+		o:value("direct", translate("Direct Connection"))
+		o:value("proxy", translate("Proxy"))
+		o.default = "direct"
+		o:depends("_proxy_preset", "custom")
+		preserve_unless_custom(o)
+	end
+
+	o = s:taboption("Proxy", ListValue, "tcp_proxy_mode", "TCP " .. translate("Default Proxy Mode"))
+	o:value("disable", translate("No Proxy"))
 	o:value("proxy", translate("Proxy"))
-	o.default = "direct"
+	o.default = "proxy"
+	o:depends("_proxy_preset", "custom")
+	preserve_unless_custom(o)
+
+	o = s:taboption("Proxy", ListValue, "udp_proxy_mode", "UDP " .. translate("Default Proxy Mode"))
+	o:value("disable", translate("No Proxy"))
+	o:value("proxy", translate("Proxy"))
+	o.default = "proxy"
+	o:depends("_proxy_preset", "custom")
+	preserve_unless_custom(o)
 end
-
----- TCP Default Proxy Mode
-o = s:taboption("Proxy", ListValue, "tcp_proxy_mode", "TCP " .. translate("Default Proxy Mode"))
-o:value("disable", translate("No Proxy"))
-o:value("proxy", translate("Proxy"))
-o.default = "proxy"
-
----- UDP Default Proxy Mode
-o = s:taboption("Proxy", ListValue, "udp_proxy_mode", "UDP " .. translate("Default Proxy Mode"))
-o:value("disable", translate("No Proxy"))
-o:value("proxy", translate("Proxy"))
-o.default = "proxy"
-
-o = s:taboption("Proxy", DummyValue, "switch_mode", "")
-o.template = m:template_path("/global/proxy")
 
 if api.get_transparent_proxy_support() then
 	o = s:taboption("Proxy", Flag, "localhost_proxy", translate("Localhost Proxy"), translate("When selected, localhost can transparent proxy."))
@@ -523,79 +661,164 @@ if failover_lua then
 	})
 end
 
-s:tab("log", translate("Log"))
-o = s:taboption("log", Flag, "log_node", translate("Enable Node Log"))
+s:tab("Socks", translate("Socks Config"))
+local has_active_socks = false
+m:foreach("socks", function(sk)
+	if sk.enabled == "1" then
+		has_active_socks = true
+		return false
+	end
+end)
+o = s:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Main switch"),
+	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
+o.rmempty = false
+if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
+	o.description = o.description .. "<br /><span style='color:#d97706;font-weight:600;'>"
+		.. translate("Enabled Socks instances exist below. Turn on the Socks Main switch and Save & Apply to activate them.")
+		.. "</span>"
+end
+
+s:tab("maintain", translate("Maintain"))
+o = s:taboption("maintain", DummyValue, "")
+o.template = m:template_path("/global/backup")
+
+o = s:taboption("maintain", Flag, "log_node", translate("Enable Node Log"))
 o.default = "0"
 o.rmempty = false
 
-o = s:taboption("log", ListValue, "loglevel", translate("Log Level"))
+o = s:taboption("maintain", ListValue, "loglevel", translate("Log Level"))
 o.default = "warn"
 o:value("debug", "Debug")
 o:value("info", "Info")
 o:value("warn", "Warning")
 o:value("error", "Error")
 
-o = s:taboption("log", DummyValue, "_node_log", translate("Log File"))
+o = s:taboption("maintain", DummyValue, "_node_log", translate("Log File"))
 o.rawhtml = true
 o.cfgvalue = function(t, n)
 	local log_file = api.TMP_PATH .. "/acl/default/global.log"
-	local log_url = api.url("get_redir_log") .. "?id=default"
-	local s = "<code>%s</code>&nbsp;&nbsp;" % log_file
-	if api.fs.access(log_file) then
-		local btn = string.format(
-			'<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="window.open(\'%s\', \'_blank\')" />',
-			translate("View Log"),
-			log_url
-		)
-		s = s .. btn
-	end
-	return s
+	local log_url = api.url("log") .. "?type=node"
+	return string.format(
+		'<code>%s</code>&nbsp;&nbsp;<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="location.href=\'%s\'" />',
+		log_file, translate("View Log"), log_url)
 end
 o:depends("log_node", "1")
 
-o = s:taboption("log", Flag, "log_chinadns_ng", translate("Enable") .. " ChinaDNS-NG " .. translate("Log"))
+o = s:taboption("maintain", Flag, "log_chinadns_ng", translate("Enable") .. " ChinaDNS-NG " .. translate("Log"))
 o.default = "0"
 o.rmempty = false
 
-o = s:taboption("log", DummyValue, "_chinadns_ng_log", translate("Log File"))
+o = s:taboption("maintain", DummyValue, "_chinadns_ng_log", translate("Log File"))
 o.rawhtml = true
 o.cfgvalue = function(t, n)
 	local log_file = api.TMP_PATH .. "/acl/default/chinadns_ng.log"
-	local log_url = api.url("get_chinadns_log") .. "?flag=default"
-	local s = "<code>%s</code>&nbsp;&nbsp;" % log_file
-	if api.fs.access(log_file) then
-		local btn = string.format(
-			'<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="window.open(\'%s\', \'_blank\')" />',
-			translate("View Log"),
-			log_url
-		)
-		s = s .. btn
-	end
-	return s
+	local log_url = api.url("log") .. "?type=dns"
+	return string.format(
+		'<code>%s</code>&nbsp;&nbsp;<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="location.href=\'%s\'" />',
+		log_file, translate("View Log"), log_url)
 end
 o:depends("log_chinadns_ng", "1")
 
-o = s:taboption("log", DummyValue, "_log_tips", "　")
-o.rawhtml = true
-o.cfgvalue = function(t, n)
-	return string.format('<font color="red">%s</font>', translate("It is recommended to disable logging during regular use to reduce system overhead."))
+-- [[ Consolidated Component Versions & Updates (from app_update.lua) ]] --
+local com = require "luci.passwall.com"
+local app_sec_id = nil
+m:foreach("global_app", function(ga)
+	app_sec_id = ga[".name"]
+	return false
+end)
+local function ensure_app_sec()
+	if not app_sec_id then
+		app_sec_id = m.uci:add(m.config, "global_app")
+	end
+	return app_sec_id
 end
 
-s:tab("faq", "FAQ")
-o = s:taboption("faq", DummyValue, "")
-o.template = m:template_path("/global/faq")
+o = s:taboption("maintain", DummyValue, "_app_version_embed")
+o.template = m:template_path("/app_update/app_version")
+o.com = com
 
-s:tab("maintain", translate("Maintain"))
-o = s:taboption("maintain", DummyValue, "")
-o.template = m:template_path("/global/backup")
+o = s:taboption("maintain", Value, "app_gh_proxy_url", translate("GitHub Proxy"),
+	translate("Use GitHub instead of proxy nodes for component updates."))
+o.default = ""
+o:value("", translate("Close(Not use)"))
+o:value("https://gh-proxy.org")
+o:value("https://v4.gh-proxy.org")
+o:value("https://cdn.gh-proxy.org")
+o:value("https://ghfast.top")
+o.cfgvalue = function()
+	return app_sec_id and m:get(app_sec_id, "gh_proxy_url") or ""
+end
+o.write = function(self, section, value)
+	m:set(ensure_app_sec(), "gh_proxy_url", value)
+end
+o.remove = function()
+	if app_sec_id then m:del(app_sec_id, "gh_proxy_url") end
+end
+
+local app_path_fields = {}
+local has_custom_app_path = false
+for _, k in ipairs(com.order) do
+	if k ~= "chinadns-ng" then
+		local opt_k = k:gsub("%-", "_") .. "_file"
+		app_path_fields[#app_path_fields + 1] = opt_k
+		local def_p = com[k].default_path or ("/usr/bin/" .. k)
+		local cur_p = app_sec_id and m:get(app_sec_id, opt_k)
+		if cur_p and cur_p ~= "" and cur_p ~= def_p then
+			has_custom_app_path = true
+		end
+	end
+end
+local app_path_js = '["' .. table.concat(app_path_fields, '","') .. '"]'
+
+o = s:taboption("maintain", DummyValue, "_app_paths_collapse", translate("Component Binary Paths"))
+o.rawhtml = true
+o.cfgvalue = function()
+	return string.format([[
+		<button type="button" class="pw-collapse-btn" id="pw_btn_app_paths"
+			onclick='window.pwToggleCollapsible("pw_btn_app_paths", %s)'
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>
+		<div class="cbi-value-description">%s</div>
+		<script type="text/javascript">
+			document.addEventListener("DOMContentLoaded", function() {
+				if (window.pwInitCollapsibleGroup) {
+					window.pwInitCollapsibleGroup("pw_btn_app_paths", %s, %s);
+				}
+			});
+		</script>
+	]],
+	app_path_js,
+	translate("Customize Binary Paths (e.g. /tmp RAM Run)"),
+	translate("Hide Binary Paths"),
+	translate("Customize Binary Paths (e.g. /tmp RAM Run)"),
+	translate("if you want to run from memory, change the path, /tmp beginning then save the application and update it manually."),
+	app_path_js,
+	has_custom_app_path and "false" or "true")
+end
+
+for _, k in ipairs(com.order) do
+	if k ~= "chinadns-ng" then
+		local v = com[k]
+		local opt_k = k:gsub("%-", "_") .. "_file"
+		local def_p = v.default_path or ("/usr/bin/" .. k)
+		o = s:taboption("maintain", Value, opt_k, translatef("%s App Path", v.name))
+		o.default = def_p
+		o.placeholder = def_p
+		o.cfgvalue = function()
+			return (app_sec_id and m:get(app_sec_id, opt_k)) or def_p
+		end
+		o.write = function(self, section, value)
+			m:set(ensure_app_sec(), opt_k, (value and value ~= "") and value or def_p)
+		end
+		o.remove = function()
+			m:set(ensure_app_sec(), opt_k, def_p)
+		end
+	end
+end
 
 m:appendTemplate("/include/node_change", { verify_option = s.fields["node"], shunt_list = api.jsonc.stringify(shunt_list) })
 
 -- [[ Socks Server ]]--
-o = s:taboption("Main", Flag, "socks_enabled", "Socks " .. translate("Main switch"))
-o.rmempty = false
-
-s2 = m:section(TypedSection, "socks", translate("Socks Config"))
+s2 = m:section(TypedSection, "socks")
 s2.template = "cbi/tblsection"
 s2.sortable = true
 s2.anonymous = true
@@ -603,16 +826,25 @@ s2.addremove = true
 s2.extedit = api.url("socks_config", "%s")
 function s2.create(e, t)
 	local uid = "socks_" .. api.gen_random_char(5)
-	local n = 1
-	m:foreach("socks", function(s)
-		if s[".name"] == section then
-			return false
-		end
-		n = n + 1
+	local used_ports = {}
+	m:foreach("socks", function(sk)
+		local p = tonumber(sk.port)
+		if p then used_ports[p] = true end
 	end)
+	local next_port = 1081
+	while used_ports[next_port] do
+		next_port = next_port + 1
+	end
 	TypedSection.create(e, uid)
-	m:set(uid, "port", 1080 + n)
-	m:set(uid, "http_port", 0)
+	m:set(uid, "enabled", "1")
+	m:set(uid, "port", tostring(next_port))
+	m:set(uid, "http_port", "0")
+	m:set(uid, "log", "0")
+	local first_norm = api.get_first_normal_node()
+	if first_norm then
+		m:set(uid, "node", first_norm[".name"])
+	end
+	m.uci:save(m.config)
 	luci.http.redirect(e.extedit:format(uid))
 end
 function s2.remove(e, t)
@@ -710,30 +942,43 @@ o = s2:option(ListValue, "node", translate("Socks Node"))
 o.template = m:template_path("/cbi/nodes_listvalue")
 o.group = {}
 
-o = s2:option(DummyValue, "now_node", translate("Current Node"))
-o.rawhtml = true
-o.cfgvalue = function(_, n)
-	local current_node = api.get_cache_var(n)
-	if current_node then
-		local node = m:get(current_node)
-		if node then
-			return (api.get_node_remarks(node) or ""):gsub("(：)%[", "%1<br>[")
-		end
-	end
-end
+o = s2:option(Value, "port", "Socks " .. translate("Listen Port"))
+o.datatype = "range(1,65535)"
+o.width = "7.5em"
+o.rmempty = false
 
 o = s2:option(DummyValue, "port_status", translate("Port Status"))
 o.rawhtml = true
 o.cfgvalue = function(t, n)
-	local socks = m:get(n, "port") or "0"
-	local http = m:get(n, "http_port") or "0"
-	return string.format([[
-	<div class="_socks_status" socks_id="%s">
-		<span class="_socks"></span> SOCKS: %s
-		<br>
-		<span class="_http"></span> HTTP: %s
-	</div>
-	]], n, socks, http)
+	local xml = require "luci.xml"
+	local socks_port = m:get(n, "port") or "0"
+	local http_port = tonumber(m:get(n, "http_port") or 0) or 0
+	local bind_addr = (m:get(n, "bind_local") == "1") and "127.0.0.1" or "0.0.0.0"
+	local is_active = (m:get("@global[0]", "socks_enabled") == "1" and m:get(n, "enabled") == "1") and "1" or "0"
+	local has_log = (m:get(n, "log") == "1") and "1" or "0"
+	local lines = {
+		string.format('<span class="_socks"></span> SOCKS5: <code>%s:%s</code>', xml.pcdata(bind_addr), xml.pcdata(socks_port))
+	}
+	if http_port > 0 then
+		lines[#lines + 1] = string.format('<span class="_http"></span> HTTP: <code>%s:%d</code>', xml.pcdata(bind_addr), http_port)
+	end
+	local cfg_node = m:get(n, "node") or ""
+	local run_node = api.get_cache_var(n)
+	if is_active == "1" and run_node and run_node ~= "" and (run_node ~= cfg_node or m:get(n, "enable_autoswitch") == "1") then
+		local rn_sec = m:get(run_node)
+		if rn_sec then
+			local rmk = rn_sec.remarks or api.get_node_remarks(rn_sec) or run_node
+			lines[#lines + 1] = string.format(
+				'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(37,99,235,0.12);color:#2563eb;font-size:11.5px;font-weight:600;">%s: %s</span>',
+				xml.pcdata(translate("Current Node")), xml.pcdata(rmk))
+		end
+	elseif m:get(n, "enable_autoswitch") == "1" then
+		lines[#lines + 1] = string.format(
+			'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(100,116,139,0.13);font-size:11.5px;opacity:0.85;">%s</span>',
+			xml.pcdata(translate("Auto Switch")))
+	end
+	return string.format('<div class="_socks_status" socks_id="%s" data-active="%s" data-has-log="%s">%s</div>',
+		xml.pcdata(n), is_active, has_log, table.concat(lines, "<br />"))
 end
 
 local o_node = s.fields["node"]

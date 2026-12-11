@@ -737,3 +737,69 @@ msgstr "关闭"
 
 msgid "%ds"
 msgstr "%d秒"
+
+msgid "Checking internet access…"
+msgstr "正在检查互联网连接…"
+
+msgid "Connections"
+msgstr "连接"
+
+msgid "connections"
+msgstr "个连接"
+
+msgid "Could not read the connection table."
+msgstr "无法读取连接表。"
+
+msgid "Countries"
+msgstr "国家/地区"
+
+msgid "Country"
+msgstr "国家/地区"
+
+msgid "Country lookup runs in your browser; nothing is sent elsewhere."
+msgstr "国家/地区查询在您的浏览器中完成，不会向任何地方发送数据。"
+
+msgid "Internet light"
+msgstr "互联网指示灯"
+
+msgid "Map: Natural Earth"
+msgstr "地图：Natural Earth"
+
+msgid "No internet connections pass through this router at the moment. If this device is an access point behind another router, the main router handles internet traffic and this map stays mostly empty."
+msgstr "目前没有经过此路由器的互联网连接。如果此设备是另一台路由器后面的接入点，互联网流量由主路由器处理，此地图基本会保持空白。"
+
+msgid "No traffic to show yet."
+msgstr "暂无流量可显示。"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Show a green or red light in the header for whether the router can reach the internet. While LuCI is open it sends one ping to 1.1.1.1 (8.8.8.8 if that fails) every 30 seconds."
+msgstr "在顶栏显示绿灯或红灯，表示路由器能否访问互联网。LuCI 打开期间，每 30 秒向 1.1.1.1 发送一次 ping（失败时改用 8.8.8.8）。"
+
+msgid "The country database could not be loaded in this browser, so traffic is listed as Unknown."
+msgstr "无法在此浏览器中加载国家/地区数据库，因此流量显示为“未知”。"
+
+msgid "The router can reach the internet"
+msgstr "路由器可以访问互联网"
+
+msgid "The router cannot reach the internet"
+msgstr "路由器无法访问互联网"
+
+msgid "Traffic Map"
+msgstr "流量地图"
+
+msgid "Traffic accounting is switched off on this router, so only connection counts are shown. It is switched on when the Full edition is installed; a reboot may be needed."
+msgstr "此路由器未开启流量统计，因此只显示连接数。安装完整版时会开启它，可能需要重启。"
+
+msgid "Transferred"
+msgstr "已传输"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Where this router's internet traffic is going right now, by country. Figures refresh automatically while this page is open."
+msgstr "此路由器的互联网流量当前流向哪些国家/地区。页面打开期间数据会自动刷新。"
+
+msgid "World map"
+msgstr "世界地图"

@@ -216,8 +216,8 @@ start() {
 	delay=$(config_n_get $id autoswitch_testing_time 30)
 	connect_timeout=$(config_n_get $id autoswitch_connect_timeout 3)
 	retry_num=$(config_n_get $id autoswitch_retry_num 1)
-	restore_switch=$(config_n_get $id autoswitch_restore_switch 0)
-	probe_url=$(config_n_get $id autoswitch_probe_url "https://www.google.com/generate_204")
+	restore_switch=$(config_n_get $id autoswitch_restore_switch 1)
+	probe_url=$(config_n_get $id autoswitch_probe_url "https://www.gstatic.com/generate_204")
 	if [ "$id" = "socks_failover" ]; then
 		log_title="故障转移检测"
 		log_prefix="故障转移检测："

@@ -51,10 +51,14 @@ local api = map.api
 		}
 		var origVal = btnEl ? btnEl.value : "";
 		if (btnEl) { btnEl.disabled = true; btnEl.value = "<%:Subscribing...%>"; }
+		var accessInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".access_mode']");
+		var uaInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".user_agent'], select[name='cbid." + appname + "." + sectionId + ".user_agent']");
 		var params = new URLSearchParams();
 		params.append("section", sectionId);
 		params.append("url", currentUrl);
 		if (remarkInput) params.append("remark", currentRemark);
+		if (accessInput) params.append("access_mode", accessInput.value);
+		if (uaInput && uaInput.value.trim() !== "") params.append("user_agent", uaInput.value.trim());
 		fetch('<%= api.url("subscribe_manual") %>', {
 			method: "POST",
 			body: params
@@ -64,8 +68,15 @@ local api = map.api
 			if (!data.success) {
 				if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
 				alert(data.msg || "<%:Error%>");
+			} else if (window.pwOpenSubscribeModal) {
+				window.pwOpenSubscribeModal({
+					onClose: function(done) {
+						if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+						if (done) location.reload();
+					}
+				});
 			} else {
-				window.location.href = '<%= api.url("log") %>';
+				window.location.href = '<%= api.url("settings") %>';
 			}
 		})
 		.catch(() => {
@@ -79,15 +90,11 @@ local api = map.api
 		var urls = [];
 		var remarks = [];
 
-		var table = document.getElementById("cbi-" + appname + "-subscribe_list");
-		var editBtns = table ? table.getElementsByClassName("cbi-button cbi-button-edit") : [];
-
-		for (var i = 0; i < editBtns.length; i++) {
-			var btn = editBtns[i];
-			var onclickStr = btn.getAttribute("onclick");
-			if (!onclickStr) continue;
-
-			var id = onclickStr.substring(onclickStr.lastIndexOf('/') + 1, onclickStr.length - 1);
+		var table = document.getElementById("cbi-" + appname + "-subscribe_list") || document;
+		var urlInputs = table.querySelectorAll("input[name^='cbid." + appname + ".'][name$='.url']");
+		for (var i = 0; i < urlInputs.length; i++) {
+			var m = urlInputs[i].name.match(/^cbid\.[^.]+\.([^.]+)\.url$/);
+			var id = m ? m[1] : "";
 			if (!id) continue;
 
 			var remarkInput = document.querySelector("input[name='cbid." + appname + "." + id + ".remark']");
@@ -127,8 +134,15 @@ local api = map.api
 			if (!data.success) {
 				if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
 				alert(data.msg || "<%:Error%>");
+			} else if (window.pwOpenSubscribeModal) {
+				window.pwOpenSubscribeModal({
+					onClose: function(done) {
+						if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+						if (done) location.reload();
+					}
+				});
 			} else {
-				window.location.href = '<%= api.url("log") %>';
+				window.location.href = '<%= api.url("settings") %>';
 			}
 		})
 		.catch(() => {

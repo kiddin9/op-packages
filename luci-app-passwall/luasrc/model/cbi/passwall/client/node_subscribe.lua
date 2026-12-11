@@ -4,131 +4,85 @@ api.set_default_cbi()
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
 local has_hysteria2 = api.finded_com("hysteria")
-local ss_type = {}
-local trojan_type = {}
-local vmess_type = {}
-local vless_type = {}
-local hysteria2_type = {}
-local other_type = {}
 local xray_version = api.get_app_version("xray")
-if has_singbox then
-	local s = "sing-box"
-	table.insert(trojan_type, s)
-	table.insert(ss_type, s)
-	table.insert(vmess_type, s)
-	table.insert(vless_type, s)
-	table.insert(hysteria2_type, s)
-	table.insert(other_type, s)
-end
-if has_xray then
-	local s = "xray"
-	table.insert(trojan_type, s)
-	table.insert(ss_type, s)
-	table.insert(vmess_type, s)
-	table.insert(vless_type, s)
-	table.insert(other_type, s)
-	if api.compare_versions(xray_version, ">=", "26.1.13") then
-		table.insert(hysteria2_type, s)
+local xray_has_hy2 = has_xray and api.compare_versions(xray_version, ">=", "26.1.13")
+local multi_core = (has_singbox and has_xray) or ((has_singbox or has_xray) and has_hysteria2)
+
+local function has_nonempty_list(val)
+	if type(val) == "table" then
+		for _, item in ipairs(val) do
+			if api.trim(tostring(item or "")) ~= "" then return true end
+		end
+		return false
+	elseif type(val) == "string" then
+		return api.trim(val) ~= ""
 	end
+	return false
 end
-if has_hysteria2 then
-	local s = "hysteria2"
-	table.insert(hysteria2_type, s)
+
+local function compute_filter_mode(discard_val, keep_val)
+	local has_d = has_nonempty_list(discard_val)
+	local has_k = has_nonempty_list(keep_val)
+	if has_d and has_k then
+		return "3"
+	elseif has_d then
+		return "1"
+	elseif has_k then
+		return "2"
+	end
+	return "0"
+end
+
+local function detect_global_core_pref(map_obj, sec_id)
+	local pref = map_obj:get(sec_id, "default_core_type")
+	if pref and pref ~= "" then return pref end
+	local s_t = map_obj:get(sec_id, "ss_type") or ""
+	local v_t = map_obj:get(sec_id, "vless_type") or ""
+	if s_t ~= "" and s_t == v_t then
+		return s_t
+	end
+	return ""
+end
+
+local function sync_global_core_fields(map_obj, sec_id, core_val)
+	core_val = core_val or ""
+	local fields = { "ss_type", "trojan_type", "vmess_type", "vless_type", "other_type" }
+	for _, f in ipairs(fields) do
+		if core_val == "" then
+			map_obj:del(sec_id, f)
+		else
+			map_obj:set(sec_id, f, core_val)
+		end
+	end
+	if core_val == "sing-box" and has_singbox then
+		map_obj:set(sec_id, "hysteria2_type", "sing-box")
+	elseif core_val == "xray" and xray_has_hy2 then
+		map_obj:set(sec_id, "hysteria2_type", "xray")
+	else
+		map_obj:del(sec_id, "hysteria2_type")
+	end
 end
 
 m = Map()
+
+local gsub_sec_id = "@global_subscribe[0]"
+m:foreach("global_subscribe", function(gs)
+	gsub_sec_id = gs[".name"]
+	return false
+end)
 
 function m.on_before_save(self)
 	self:foreach("subscribe_list", function(e)
 		self:del(e[".name"], "md5")
 	end)
+	local d_val = self:get(gsub_sec_id, "filter_discard_list")
+	local k_val = self:get(gsub_sec_id, "filter_keep_list")
+	self:set(gsub_sec_id, "filter_keyword_mode", compute_filter_mode(d_val, k_val))
 end
 
--- [[ Subscribe Settings ]]--
-s = m:section(NamedSection, "@global_subscribe[0]", "global_subscribe")
-
-o = s:option(ListValue, "filter_keyword_mode", translate("Filter keyword Mode"))
-o:value("0", translate("Close"))
-o:value("1", translate("Discard List"))
-o:value("2", translate("Keep List"))
-o:value("3", translate("Discard List,But Keep List First"))
-o:value("4", translate("Keep List,But Discard List First"))
-
-o = s:option(DynamicList, "filter_discard_list", translate("Discard List"))
-
-o = s:option(DynamicList, "filter_keep_list", translate("Keep List"))
-
-if #ss_type > 0 then
-	o = s:option(ListValue, "ss_type", translatef("%s Node Use Type", "Shadowsocks"))
-	o:value("", translate("Auto"))
-	for key, value in pairs(ss_type) do
-		o:value(value)
-	end
-end
-
-if #trojan_type > 0 then
-	o = s:option(ListValue, "trojan_type", translatef("%s Node Use Type", "Trojan"))
-	o:value("", translate("Auto"))
-	for key, value in pairs(trojan_type) do
-		o:value(value)
-	end
-end
-
-if #vmess_type > 0 then
-	o = s:option(ListValue, "vmess_type", translatef("%s Node Use Type", "VMess"))
-	o:value("", translate("Auto"))
-	for key, value in pairs(vmess_type) do
-		o:value(value)
-	end
-end
-
-if #vless_type > 0 then
-	o = s:option(ListValue, "vless_type", translatef("%s Node Use Type", "VLESS"))
-	o:value("", translate("Auto"))
-	for key, value in pairs(vless_type) do
-		o:value(value)
-	end
-end
-
-if #hysteria2_type > 0 then
-	o = s:option(ListValue, "hysteria2_type", translatef("%s Node Use Type", "Hysteria2"))
-	o:value("", translate("Auto"))
-	for key, value in pairs(hysteria2_type) do
-		o:value(value)
-	end
-end
-
-if #other_type > 0 then
-	o = s:option(ListValue, "other_type", translatef("%s Node Use Type", translate("Other")))
-	o:value("", translate("Auto"))
-	for key, value in pairs(other_type) do
-		o:value(value)
-	end
-end
-
-if #ss_type > 0 or #trojan_type > 0 or #vmess_type > 0 or #vless_type > 0 or #hysteria2_type > 0 or #other_type > 0 then
-	o.description = string.format("<font color='red'>%s</font>",
-			translate("The configured type also applies to the core specified when manually importing nodes."))
-end
-
----- Subscribe Delete All
-o = s:option(DummyValue, "_stop", translate("Delete All Subscribe Node"))
-o.rawhtml = true
-function o.cfgvalue(self, section)
-	return string.format(
-		[[<input type="button" class="btn cbi-button cbi-button-remove" onclick="return confirmDeleteAll()" value="%s" />]],
-		translate("Delete All Subscribe Node"))
-end
-
-o = s:option(DummyValue, "_update", translate("Manual subscription All"))
-o.rawhtml = true
-o.cfgvalue = function(self, section)
-	return string.format([[
-		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribeAll(this)" value="%s" />]],
-		translate("Manual subscription All"))
-end
-
-s = m:section(TypedSection, "subscribe_list", "", translate("After entering a remark and subscription URL, click Manual subscription directly to auto-save and fetch nodes in one step."))
+-- [[ 1. Subscription List First ]] --
+s = m:section(TypedSection, "subscribe_list", translate("Node Subscribe"),
+	translate("Click Add to insert a row in place, paste the subscription URL, and click Manual subscription to save and fetch nodes in one step."))
 s.addremove = true
 s.anonymous = true
 s.sortable = true
@@ -137,7 +91,7 @@ s.extedit = api.url("node_subscribe_config", "%s")
 function s.create(e, t)
 	local uid = "sub_" .. api.gen_random_char(5)
 	local existing = {}
-	m:foreach("subscribe_list", function( item )
+	m:foreach("subscribe_list", function(item)
 		if item.remark and item.remark ~= "" then
 			existing[item.remark:lower()] = true
 		end
@@ -152,11 +106,10 @@ function s.create(e, t)
 	m:set(uid, "hysteria_up_mbps", "100")
 	m:set(uid, "hysteria_down_mbps", "100")
 	m.uci:save(m.config)
-	luci.http.redirect(e.extedit:format(uid))
 end
 
 o = s:option(Value, "remark", translate("Remarks"))
-o.width = "auto"
+o.width = "16%"
 o.rmempty = false
 o.validate = function(self, value, section)
 	value = api.trim(value)
@@ -219,8 +172,8 @@ o.cfgvalue = function(t, n)
 	local rem_traffic = m:get(n, "rem_traffic") or ""
 	local expired_date = m:get(n, "expired_date") or ""
 	local num = 0
-	m:foreach("nodes", function(s)
-		if remark ~= "" and s["group"] and s["group"]:lower() == remark:lower() then
+	m:foreach("nodes", function(nd)
+		if remark ~= "" and nd["group"] and nd["group"]:lower() == remark:lower() then
 			num = num + 1
 		end
 	end)
@@ -244,7 +197,16 @@ end
 
 o = s:option(Value, "url", translate("Subscribe URL"))
 o.width = "auto"
+o.placeholder = "https://..."
 o.rmempty = false
+
+o = s:option(DummyValue, "_update", translate("Manual subscription"))
+o.rawhtml = true
+o.cfgvalue = function(self, section)
+	return string.format(
+		[[<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />]],
+		section, translate("Manual subscription"))
+end
 
 o = s:option(DummyValue, "_remove", translate("Delete the subscribed node"))
 o.rawhtml = true
@@ -257,16 +219,89 @@ function o.cfgvalue(self, section)
 		xml.pcdata(js_remark), translate("Delete the subscribed node"))
 end
 
-o = s:option(DummyValue, "_update", translate("Manual subscription"))
+-- [[ 2. Batch Actions & Collapsible Global Filter / Core Preferences ]] --
+s_global = m:section(NamedSection, "@global_subscribe[0]", "global_subscribe", translate("Global Subscription Actions & Filter"))
+
+o = s_global:option(DummyValue, "_batch_actions", translate("Batch Operations"))
 o.rawhtml = true
-o.cfgvalue = function(self, section)
+o.cfgvalue = function()
 	return string.format([[
-		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />]],
-		section, translate("Manual subscription"))
+		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+			<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribeAll(this)" value="%s" />
+			<input type="button" class="btn cbi-button cbi-button-remove" onclick="return confirmDeleteAll()" value="%s" />
+		</div>
+	]], translate("Manual subscription All"), translate("Delete All Subscribe Node"))
+end
+
+local adv_sub_fields = { "filter_discard_list", "filter_keep_list" }
+if multi_core then
+	adv_sub_fields[#adv_sub_fields + 1] = "default_core_type"
+end
+local adv_sub_js = '["' .. table.concat(adv_sub_fields, '","') .. '"]'
+
+o = s_global:option(DummyValue, "_global_sub_collapse", translate("Keyword Filter & Core"))
+o.rawhtml = true
+o.cfgvalue = function()
+	local d_cnt = 0
+	local d_list = m:get(gsub_sec_id, "filter_discard_list")
+	if type(d_list) == "table" then d_cnt = #d_list elseif type(d_list) == "string" and d_list ~= "" then d_cnt = 1 end
+	return string.format([[
+		<button type="button" class="pw-collapse-btn" id="pw_btn_global_sub_adv"
+			onclick='window.pwToggleCollapsible("pw_btn_global_sub_adv", %s)'
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>
+		<span style="margin-left:8px;font-size:12px;opacity:0.78;">%s (%d)</span>
+		<script type="text/javascript">
+			document.addEventListener("DOMContentLoaded", function() {
+				if (window.pwInitCollapsibleGroup) {
+					window.pwInitCollapsibleGroup("pw_btn_global_sub_adv", %s, true);
+				}
+			});
+		</script>
+	]],
+	adv_sub_js,
+	translate("Configure Keyword Filter & Core Preference"),
+	translate("Hide Keyword Filter & Core Preference"),
+	translate("Configure Keyword Filter & Core Preference"),
+	translate("Active exclusion keyword groups"),
+	d_cnt,
+	adv_sub_js)
+end
+
+o = s_global:option(DynamicList, "filter_discard_list", translate("Exclude Node Keywords"),
+	translate("Skip subscription nodes matching any keyword (separate multiple words with |; leave empty to disable)."))
+
+o = s_global:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords (Whitelist)"),
+	translate("Leave empty to import all non-excluded nodes. When filled, only nodes matching these keywords are imported (overrides exclusions above)."))
+
+if multi_core then
+	o = s_global:option(ListValue, "default_core_type", translate("Default Core Preference"),
+		translate("Applies to both subscriptions and manually imported share links. Auto chooses the optimal installed core per protocol."))
+	o.default = ""
+	o:value("", translate("Auto"))
+	if has_singbox then
+		o:value("sing-box", "Sing-Box")
+	end
+	if has_xray then
+		o:value("xray", "Xray")
+	end
+	o.cfgvalue = function(self, section)
+		return detect_global_core_pref(m, section)
+	end
+	o.write = function(self, section, value)
+		sync_global_core_fields(m, section, value)
+		if value == "" then
+			m:del(section, self.option)
+		else
+			m:set(section, self.option, value)
+		end
+	end
+	o.remove = function(self, section)
+		sync_global_core_fields(m, section, "")
+		m:del(section, self.option)
+	end
 end
 
 m:appendTemplate("/cbi/sortable", {sectiontype = s.sectiontype})
-
 m:appendTemplate("/node_subscribe/js")
 
 return api.return_map(m)

@@ -1,0 +1,484 @@
+<%
+local api = require "luci.passwall.api"
+-%>
+<style>
+.pw-sub-modal-mask {
+	position: fixed;
+	inset: 0;
+	z-index: 10050;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	box-sizing: border-box;
+	background: rgba(15, 23, 42, 0.6);
+	backdrop-filter: blur(2px);
+	-webkit-backdrop-filter: blur(2px);
+}
+.pw-sub-modal-mask.is-open {
+	display: flex;
+}
+.pw-sub-modal-card {
+	width: min(880px, 100%);
+	max-height: calc(100vh - 32px);
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	padding: 20px 24px 22px;
+	border-radius: 14px;
+	background: #ffffff;
+	color: #0f172a;
+	border: 1px solid rgba(15, 23, 42, 0.08);
+	box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+	animation: pwSubModalIn 0.16s ease-out;
+}
+.pw-sub-modal-card.is-dark {
+	background: #1e293b;
+	color: #f8fafc;
+	border-color: rgba(148, 163, 184, 0.2);
+	box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+@keyframes pwSubModalIn {
+	from { opacity: 0; transform: translateY(8px) scale(0.985); }
+	to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pw-sub-modal-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 10px;
+}
+.pw-sub-modal-title-wrap {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+.pw-sub-modal-title {
+	margin: 0;
+	font-size: 19px;
+	font-weight: 700;
+	line-height: 1.3;
+	color: inherit;
+}
+.pw-sub-spinner {
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	border: 2.2px solid rgba(37, 99, 235, 0.22);
+	border-top-color: #2563eb;
+	animation: pwSubSpin 0.75s linear infinite;
+	flex-shrink: 0;
+}
+.pw-sub-modal-card.is-dark .pw-sub-spinner {
+	border-color: rgba(96, 165, 250, 0.22);
+	border-top-color: #60a5fa;
+}
+@keyframes pwSubSpin {
+	to { transform: rotate(360deg); }
+}
+.pw-sub-modal-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+}
+.pw-sub-btn {
+	appearance: none;
+	border: none;
+	border-radius: 7px;
+	padding: 6px 15px;
+	font-size: 13.5px;
+	font-weight: 600;
+	line-height: 1.4;
+	cursor: pointer;
+	transition: background 0.15s ease, opacity 0.15s ease;
+}
+.pw-sub-btn-close {
+	background: #334155;
+	color: #ffffff !important;
+}
+.pw-sub-btn-close:hover {
+	background: #1e293b;
+}
+.pw-sub-modal-card.is-dark .pw-sub-btn-close {
+	background: #475569;
+}
+.pw-sub-modal-card.is-dark .pw-sub-btn-close:hover {
+	background: #64748b;
+}
+.pw-sub-btn-primary {
+	background: #2563eb;
+	color: #ffffff !important;
+}
+.pw-sub-btn-primary:hover {
+	background: #1d4ed8;
+}
+.pw-sub-status-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 2px 0 14px;
+	min-height: 26px;
+}
+.pw-sub-status-text {
+	font-size: 17px;
+	font-weight: 700;
+	line-height: 1.45;
+}
+.pw-sub-status-text.is-running {
+	color: #2563eb;
+	font-size: 15.5px;
+}
+.pw-sub-status-text.is-ok {
+	color: #16a34a;
+}
+.pw-sub-status-text.is-warn {
+	color: #d97706;
+}
+.pw-sub-status-text.is-error {
+	color: #dc2626;
+	font-size: 15.5px;
+}
+.pw-sub-modal-card.is-dark .pw-sub-status-text.is-running { color: #60a5fa; }
+.pw-sub-modal-card.is-dark .pw-sub-status-text.is-ok { color: #4ade80; }
+.pw-sub-modal-card.is-dark .pw-sub-status-text.is-warn { color: #fbbf24; }
+.pw-sub-modal-card.is-dark .pw-sub-status-text.is-error { color: #f87171; }
+.pw-sub-pause-link {
+	appearance: none;
+	border: 1px solid rgba(100, 116, 139, 0.35);
+	background: transparent;
+	color: inherit;
+	opacity: 0.78;
+	border-radius: 999px;
+	padding: 2px 10px;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+}
+.pw-sub-pause-link:hover {
+	opacity: 1;
+	background: rgba(100, 116, 139, 0.12);
+}
+.pw-sub-terminal {
+	margin: 0;
+	padding: 16px 20px;
+	border-radius: 10px;
+	background: #0f172a;
+	color: #e2e8f0;
+	border: 1px solid rgba(148, 163, 184, 0.16);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+	font-size: 13px;
+	line-height: 1.68;
+	min-height: 280px;
+	max-height: min(58vh, 470px);
+	overflow-y: auto;
+	white-space: pre-wrap;
+	word-break: break-all;
+	scrollbar-width: thin;
+	scrollbar-color: #334155 #0f172a;
+}
+.pw-sub-line {
+	display: block;
+}
+.pw-sub-ts {
+	color: #94a3b8;
+	margin-right: 8px;
+	user-select: text;
+}
+.pw-sub-msg-ok { color: #86efac; }
+.pw-sub-msg-info { color: #f1f5f9; }
+.pw-sub-msg-muted { color: #93c5fd; }
+.pw-sub-msg-warn { color: #fcd34d; }
+.pw-sub-msg-err { color: #fca5a5; }
+@media screen and (max-width: 600px) {
+	.pw-sub-modal-card {
+		padding: 16px;
+		border-radius: 12px;
+	}
+	.pw-sub-modal-title {
+		font-size: 17px;
+	}
+	.pw-sub-status-text {
+		font-size: 15px;
+	}
+	.pw-sub-terminal {
+		padding: 12px 14px;
+		font-size: 12px;
+		min-height: 220px;
+	}
+}
+</style>
+<script type="text/javascript">
+//<![CDATA[
+(function() {
+	if (window.pwOpenSubscribeModal) return;
+
+	var I18N = {
+		title: "<%=translate("Subscription Log")%>",
+		close: "<%=translate("Close")%>",
+		goSettings: "<%=translate("Go to Basic Settings")%>",
+		running: "<%=translate("Fetching and parsing subscription nodes, please wait...")%>",
+		doneTpl: "<%=translate("Subscription completed, redirecting to Basic Settings in %s seconds...")%>",
+		warnTpl: "<%=translate("Subscription finished with warnings, redirecting to Basic Settings in %s seconds...")%>",
+		errMsg: "<%=translate("Subscription failed, auto-redirect paused. Please check the log below.")%>",
+		pausedMsg: "<%=translate("Auto-redirect paused.")%>",
+		pauseBtn: "<%=translate("Pause")%>"
+	};
+
+	var STATUS_URL = '<%=api.url("subscribe_status")%>';
+	var SETTINGS_URL = '<%=api.url("settings")%>';
+
+	var dom = null;
+	var pollTimer = null;
+	var countdownTimer = null;
+	var activeOpts = null;
+	var isFinished = false;
+	var lastRawLog = null;
+
+	function escapeHtml(s) {
+		return String(s)
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")
+			.replace(/"/g, "&quot;");
+	}
+
+	function detectDarkTheme() {
+		try {
+			var docEl = document.documentElement;
+			var body = document.body;
+			if (docEl.getAttribute("data-darkmode") === "true" || body.getAttribute("data-darkmode") === "true") {
+				return true;
+			}
+			var probe = document.querySelector(".cbi-section") || body;
+			var bg = window.getComputedStyle(probe).backgroundColor || "";
+			var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+			if (m) {
+				var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+				if (r + g + b > 0 && (0.299 * r + 0.587 * g + 0.114 * b) < 115) {
+					return true;
+				}
+			}
+		} catch (e) {}
+		return false;
+	}
+
+	function classifyMsg(msg) {
+		if (/失败|发生错误|异常中断|无法|未获取到可用|请求跳过|校验不一致/.test(msg)) return "pw-sub-msg-err";
+		if (/没有变化|无需更新|版本一致/.test(msg)) return "pw-sub-msg-muted";
+		if (/丢弃|跳过|内容为空/.test(msg)) return "pw-sub-msg-warn";
+		if (/订阅完毕|规则更新完毕|更新成功|下载成功|成功解析|已自动开启|更新【|刷新订阅/.test(msg)) return "pw-sub-msg-ok";
+		return "pw-sub-msg-info";
+	}
+
+	function renderLogLines(raw) {
+		if (!raw) return "";
+		var lines = raw.replace(/\r\n|\r/g, "\n").split("\n");
+		var out = [];
+		for (var i = 0; i < lines.length; i++) {
+			var line = lines[i];
+			if (!line) continue;
+			var m = line.match(/^(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}):?\s*(.*)$/);
+			if (m) {
+				var cls = classifyMsg(m[2]);
+				out.push('<span class="pw-sub-line"><span class="pw-sub-ts">' + escapeHtml(m[1]) + '</span><span class="' + cls + '">' + escapeHtml(m[2]) + '</span></span>');
+			} else {
+				var cls2 = classifyMsg(line);
+				out.push('<span class="pw-sub-line ' + cls2 + '">' + escapeHtml(line) + '</span>');
+			}
+		}
+		return out.join("");
+	}
+
+	function stopTimers() {
+		if (pollTimer) {
+			clearTimeout(pollTimer);
+			pollTimer = null;
+		}
+		if (countdownTimer) {
+			clearInterval(countdownTimer);
+			countdownTimer = null;
+		}
+	}
+
+	function ensureDom() {
+		if (dom) return dom;
+		var mask = document.createElement("div");
+		mask.className = "pw-sub-modal-mask";
+		mask.innerHTML =
+			'<div class="pw-sub-modal-card" role="dialog" aria-modal="true">' +
+				'<div class="pw-sub-modal-head">' +
+					'<div class="pw-sub-modal-title-wrap">' +
+						'<span class="pw-sub-spinner" id="pw_sub_spinner"></span>' +
+						'<h3 class="pw-sub-modal-title" id="pw_sub_title_txt">' + escapeHtml(I18N.title) + '</h3>' +
+					'</div>' +
+					'<div class="pw-sub-modal-actions">' +
+						'<button type="button" class="pw-sub-btn pw-sub-btn-primary" id="pw_sub_go_btn" style="display:none;">' + escapeHtml(I18N.goSettings) + '</button>' +
+						'<button type="button" class="pw-sub-btn pw-sub-btn-close" id="pw_sub_close_btn">' + escapeHtml(I18N.close) + '</button>' +
+					'</div>' +
+				'</div>' +
+				'<div class="pw-sub-status-bar">' +
+					'<span class="pw-sub-status-text is-running" id="pw_sub_status_txt"></span>' +
+					'<button type="button" class="pw-sub-pause-link" id="pw_sub_pause_btn" style="display:none;">' + escapeHtml(I18N.pauseBtn) + '</button>' +
+				'</div>' +
+				'<div class="pw-sub-terminal" id="pw_sub_log_box"></div>' +
+			'</div>';
+		document.body.appendChild(mask);
+
+		dom = {
+			mask: mask,
+			card: mask.querySelector(".pw-sub-modal-card"),
+			titleTxt: mask.querySelector("#pw_sub_title_txt"),
+			spinner: mask.querySelector("#pw_sub_spinner"),
+			goBtn: mask.querySelector("#pw_sub_go_btn"),
+			closeBtn: mask.querySelector("#pw_sub_close_btn"),
+			statusTxt: mask.querySelector("#pw_sub_status_txt"),
+			pauseBtn: mask.querySelector("#pw_sub_pause_btn"),
+			logBox: mask.querySelector("#pw_sub_log_box")
+		};
+
+		dom.closeBtn.addEventListener("click", function() {
+			closeModal();
+		});
+		dom.goBtn.addEventListener("click", function() {
+			stopTimers();
+			var target = (activeOpts && activeOpts.redirectUrl) || SETTINGS_URL;
+			window.location.href = target;
+		});
+		dom.pauseBtn.addEventListener("click", function() {
+			if (countdownTimer) {
+				clearInterval(countdownTimer);
+				countdownTimer = null;
+			}
+			dom.pauseBtn.style.display = "none";
+			dom.statusTxt.textContent = I18N.pausedMsg;
+		});
+		document.addEventListener("keydown", function(ev) {
+			if (ev.key === "Escape" && dom && dom.mask.classList.contains("is-open")) {
+				closeModal();
+			}
+		});
+		return dom;
+	}
+
+	function closeModal() {
+		stopTimers();
+		if (dom) {
+			dom.mask.classList.remove("is-open");
+		}
+		document.body.style.overflow = "";
+		var cb = activeOpts && activeOpts.onClose;
+		var done = isFinished;
+		activeOpts = null;
+		if (typeof cb === "function") {
+			cb(done);
+		}
+	}
+
+	function updateLogContent(raw, forceBottom) {
+		if (!dom || raw === lastRawLog) return;
+		var box = dom.logBox;
+		var nearBottom = forceBottom || (box.scrollHeight - box.scrollTop - box.clientHeight < 48);
+		lastRawLog = raw;
+		box.innerHTML = renderLogLines(raw);
+		if (nearBottom) {
+			box.scrollTop = box.scrollHeight;
+		}
+	}
+
+	function startCountdown(statusKind) {
+		var cls = (statusKind === "warn") ? "is-warn" : "is-ok";
+		if (activeOpts && activeOpts.autoRedirect === false) {
+			dom.statusTxt.className = "pw-sub-status-text " + cls;
+			dom.statusTxt.textContent = (statusKind === "warn")
+				? (activeOpts.warnText || I18N.warnTpl.replace("%s", "0"))
+				: (activeOpts.doneText || I18N.doneTpl.replace("%s", "0"));
+			dom.pauseBtn.style.display = "none";
+			return;
+		}
+		var target = (activeOpts && activeOpts.redirectUrl) || SETTINGS_URL;
+		var remain = (activeOpts && activeOpts.countdownSec) || (statusKind === "warn" ? 8 : 5);
+		var tpl = (statusKind === "warn")
+			? ((activeOpts && activeOpts.warnTpl) || I18N.warnTpl)
+			: ((activeOpts && activeOpts.doneTpl) || I18N.doneTpl);
+
+		dom.statusTxt.className = "pw-sub-status-text " + cls;
+		dom.statusTxt.textContent = tpl.replace("%s", remain);
+		dom.pauseBtn.style.display = "inline-block";
+
+		countdownTimer = setInterval(function() {
+			remain--;
+			if (remain <= 0) {
+				stopTimers();
+				window.location.href = target;
+				return;
+			}
+			dom.statusTxt.textContent = tpl.replace("%s", remain);
+		}, 1000);
+	}
+
+	function pollStatus() {
+		if (!dom || !dom.mask.classList.contains("is-open")) return;
+		var pollUrl = (activeOpts && activeOpts.statusUrl) || STATUS_URL;
+		fetch(pollUrl + "?_t=" + Date.now(), {
+			method: "GET",
+			cache: "no-store",
+			credentials: "same-origin"
+		})
+		.then(function(r) { return r.json(); })
+		.then(function(res) {
+			if (!dom || !dom.mask.classList.contains("is-open")) return;
+			if (res && typeof res.log === "string") {
+				updateLogContent(res.log, false);
+			}
+			if (res && res.running === false && res.status !== "idle") {
+				isFinished = true;
+				dom.spinner.style.display = "none";
+				dom.goBtn.style.display = (activeOpts && activeOpts.autoRedirect === false) ? "none" : "inline-block";
+				if (res.status === "error") {
+					dom.statusTxt.className = "pw-sub-status-text is-error";
+					dom.statusTxt.textContent = (activeOpts && activeOpts.errMsg) || I18N.errMsg;
+					dom.pauseBtn.style.display = "none";
+				} else {
+					startCountdown(res.status === "warn" ? "warn" : "ok");
+				}
+				return;
+			}
+			pollTimer = setTimeout(pollStatus, 800);
+		})
+		.catch(function() {
+			if (!dom || !dom.mask.classList.contains("is-open")) return;
+			pollTimer = setTimeout(pollStatus, 1200);
+		});
+	}
+
+	window.pwOpenSubscribeModal = function(opts) {
+		stopTimers();
+		ensureDom();
+		activeOpts = opts || {};
+		isFinished = false;
+		lastRawLog = null;
+
+		if (detectDarkTheme()) {
+			dom.card.classList.add("is-dark");
+		} else {
+			dom.card.classList.remove("is-dark");
+		}
+		if (dom.titleTxt) dom.titleTxt.textContent = activeOpts.title || I18N.title;
+		dom.spinner.style.display = "inline-block";
+		dom.goBtn.style.display = "none";
+		dom.pauseBtn.style.display = "none";
+		dom.statusTxt.className = "pw-sub-status-text is-running";
+		dom.statusTxt.textContent = activeOpts.runningText || I18N.running;
+		dom.logBox.innerHTML = "";
+
+		dom.mask.classList.add("is-open");
+		document.body.style.overflow = "hidden";
+		pollStatus();
+	};
+})();
+//]]>
+</script>

@@ -295,26 +295,11 @@ o = s:option(Flag, "fakedns", "FakeDNS",
 	translate("Enable FakeDNS for domains matched by this rule (requires FakeDNS Main switch on the Shunt node)."))
 
 -- 6. Optional LAN Source Devices / Addresses (Single-instance per-device routing)
-local mac_t = {}
-api.sys.net.mac_hints(function(e, t)
-	mac_t[#mac_t + 1] = {
-		ip = t,
-		mac = e
-	}
-end)
-table.sort(mac_t, function(a, b)
-	if #a.ip < #b.ip then
-		return true
-	elseif #a.ip == #b.ip then
-		return a.ip < b.ip
-	end
-	return false
-end)
-
+local lan_devs = api.get_lan_devices()
 local src_opt = s:option(DynamicList, "sources", translate("Source Devices / Addresses"),
 	translate("Optional LAN source MAC addresses (Sing-Box 1.14+) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."))
-for _, key in ipairs(mac_t) do
-	src_opt:value(key.mac, "%s (%s)" % { key.mac, key.ip })
+for _, dev in ipairs(lan_devs) do
+	src_opt:value(dev.mac, dev.label)
 end
 src_opt.validate = function(self, value)
 	local arr = type(value) == "table" and value or { value }

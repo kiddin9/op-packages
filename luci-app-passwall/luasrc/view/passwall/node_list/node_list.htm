@@ -1375,6 +1375,17 @@ table td, .table .td {
 						currentChunk++;
 						if (currentChunk < totalChunks) {
 							sendNextChunk();
+						} else if (res.data && res.data.mode === "subscribe" && window.pwOpenSubscribeModal) {
+							dom.innerHTML = '';
+							dom.style.display = 'none';
+							const addDiv = document.getElementById("add_link_div");
+							if (addDiv) addDiv.style.display = "none";
+							document.body.classList.remove('modal-open');
+							window.pwOpenSubscribeModal({
+								onClose: function(done) {
+									if (done) location.reload();
+								}
+							});
 						} else {
 							window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>';
 						}

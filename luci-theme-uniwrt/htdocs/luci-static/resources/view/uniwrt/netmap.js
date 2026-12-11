@@ -21,6 +21,16 @@
  * detection, rate maths and animation all run in the browser.
  */
 
+/* the header's Internet light (status-uniwrt.js) shares its last answer */
+function inetState() {
+	if (document.documentElement.getAttribute('data-uniwrt-inet') === '0') return 'off';
+	try { var l = JSON.parse(sessionStorage.getItem('uniwrt-inet') || 'null'); if (l) return l.ok ? 'up' : 'down'; } catch (e) {}
+	return 'unknown';
+}
+document.addEventListener('uniwrt-internet', function(ev) {
+	document.querySelectorAll('.u-nm-live').forEach(function(el) { el.setAttribute('data-state', ev.detail.ok ? 'up' : 'down'); });
+});
+
 var callHints   = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 var callWifi    = rpc.declare({ object: 'luci-rpc', method: 'getWirelessDevices', expect: { '': {} } });
 var callNetDevs = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
@@ -513,6 +523,7 @@ return view.extend({
 				E('div', { 'class': 'u-nm-node-rate', 'data-rate': 'inet' }, [ fmtRate(m.wanRate) ])
 			]),
 			E('div', { 'class': 'u-nm-node u-nm-router', 'data-node': 'router' }, [
+				E('span', { 'class': 'u-inet u-nm-live', 'data-state': inetState() }, [ E('i', { 'class': 'u-inet-dot' }) ]),
 				icon(m.ap ? 'network' : 'router', 'u-nm-node-ico'),
 				E('div', { 'class': 'u-nm-node-title' }, [ (this.board.model || {}).name || 'OpenWrt' ]),
 				E('div', { 'class': 'u-nm-node-sub' }, [ m.ap ? _('Access point') + ' · ' + (((wan['ipv4-address'] || [])[0] || {}).address || '') : _('Router') ])

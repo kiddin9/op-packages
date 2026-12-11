@@ -518,7 +518,17 @@ local init_enabled = map:get("@global[0]", "enabled") == "1"
 						} else {
 							var mainChk = document.querySelector('input[type="checkbox"][name$=".enabled"]');
 							if (mainChk) mainChk.checked = true;
-							window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("log")%>';
+							if (res.data && res.data.mode === "subscribe" && window.pwOpenSubscribeModal) {
+								window.pwOpenSubscribeModal({
+									onClose: function(done) {
+										btn.disabled = false;
+										btn.value = origTxt;
+										if (done) window.location.href = '<%=api.url("settings")%>';
+									}
+								});
+							} else {
+								window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("settings")%>';
+							}
 						}
 					})
 					.catch(function() {

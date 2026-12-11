@@ -18,6 +18,8 @@ config global 'global'
 	# Enhanced animation: CPU, memory and traffic refresh every 2 s instead of 5 s
 	# auto = on for routers with 2 or more CPU cores | 1 = on | 0 = off
 	option enhanced_motion 'auto'
+	# Internet light in the header: pings 1.1.1.1 (8.8.8.8 as fallback) every 30 s while LuCI is open
+	option internet_light '1'
 	# Network map: refresh interval in seconds (3-60) and live traffic animation
 	option netmap_interval '5'
 	option netmap_animate '1'

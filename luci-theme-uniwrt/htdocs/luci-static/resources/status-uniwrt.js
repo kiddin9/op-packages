@@ -57,6 +57,7 @@ return baseclass.extend({
 			try { sessionStorage.setItem('uniwrt-cores', n); } catch (e) {}
 			return n;
 		});
+		this.knownCores = known;
 		this.cores.then(function(n) { self.numCores = n; });
 		this.setup();
 	},
@@ -110,16 +111,85 @@ return baseclass.extend({
 		this.box.appendChild(this.cpuEl);
 		this.box.appendChild(this.ramEl);
 		this.box.appendChild(this.uptimeEl);
+		if (document.documentElement.getAttribute('data-uniwrt-inet') !== '0')
+			this.setupInternet();
 		this.tick();
 		/* use LuCI's poll loop instead of setInterval so it batches with the
 		   framework's polling; tick() itself skips while the tab is hidden */
-		var self = this;
+		/* Start straight away, as LuCI's own loop expects: starting it later,
+		   after LuCI has set up its header indicators, would add a
+		   "Refreshing" badge. The pace is the remembered one (or 5 s on the
+		   very first page), switched once the core count is known; the new
+		   task is added before the old one goes, so the loop never stops. */
+		var self = this, task = L.bind(this.tick, this);
+		this.every = this.knownCores ? this.interval(this.knownCores) : 5;
+		try { window.__uniwrtEvery = this.every; } catch (e) {}
+		poll.add(task, this.every);
+		poll.start();
 		this.cores.then(function(n) {
-			self.every = self.interval(n);
-			try { window.__uniwrtEvery = self.every; } catch (e) {}
-			poll.add(L.bind(self.tick, self), self.every);
-			poll.start();
+			var every = self.interval(n);
+			if (every === self.every) return;
+			poll.add(L.bind(self.tick, self), every);
+			poll.remove(task);
+			self.every = every;
+			try { window.__uniwrtEvery = every; } catch (e) {}
 		});
+	},
+
+	/* Internet light: one ping to 1.1.1.1 (8.8.8.8 if that fails) every 30 s,
+	   only while the tab is visible. The last answer is kept for the browser
+	   session so a page change shows it at once instead of re-checking. */
+	setupInternet: function() {
+		var el = document.createElement('span'), dot = document.createElement('i'), txt = document.createElement('span');
+		el.className = 'u-chip u-inet';
+		dot.className = 'u-inet-dot';
+		txt.className = 'indicator-value';
+		el.appendChild(dot); el.appendChild(txt);
+		this.box.insertBefore(el, this.box.firstChild);
+		this.inetEl = el; this.inetTxt = txt;
+
+		var last = null, self = this;
+		try { last = JSON.parse(sessionStorage.getItem('uniwrt-inet') || 'null'); } catch (e) {}
+		this.showInternet(last ? last.ok : null);
+		var wait = last ? Math.max(0, 30000 - (Date.now() - last.t)) : 0;
+		var run = function() {
+			if (document.hidden) { self.inetTimer = setTimeout(run, 5000); return; }
+			self.checkInternet().then(function() { self.inetTimer = setTimeout(run, 30000); });
+		};
+		this.inetTimer = setTimeout(run, wait);
+		document.addEventListener('visibilitychange', function() {
+			if (document.hidden) return;
+			var l = null;
+			try { l = JSON.parse(sessionStorage.getItem('uniwrt-inet') || 'null'); } catch (e) {}
+			if (!l || Date.now() - l.t > 30000) { clearTimeout(self.inetTimer); run(); }
+		});
+	},
+
+	checkInternet: function() {
+		var self = this;
+		if (this.inetBusy) return this.inetBusy;
+		/* true: replies; false: no reply; null: could not run ping at all
+		   (e.g. the login session expired), which says nothing about the
+		   internet, so the light is left as it was */
+		var ping = function(ip) {
+			return fs.exec('/bin/ping', [ '-c', '1', '-W', '2', '-q', ip ])
+				.then(function(r) { return r && r.code === 0; }, function() { return null; });
+		};
+		return (this.inetBusy = ping('1.1.1.1').then(function(ok) { return ok || ping('8.8.8.8').then(function(ok2) { return ok2 == null ? ok : ok2; }); }).then(function(ok) {
+			self.inetBusy = null;
+			if (ok == null) return;
+			try { sessionStorage.setItem('uniwrt-inet', JSON.stringify({ ok: ok, t: Date.now() })); } catch (e) {}
+			self.showInternet(ok);
+			document.dispatchEvent(new CustomEvent('uniwrt-internet', { detail: { ok: ok } }));
+		}));
+	},
+
+	showInternet: function(ok) {
+		if (!this.inetEl) return;
+		this.inetEl.setAttribute('data-state', ok == null ? 'unknown' : ok ? 'up' : 'down');
+		this.inetTxt.textContent = ok == null ? _('Internet') : ok ? _('Online') : _('Offline');
+		this.inetEl.title = ok == null ? _('Checking internet access…')
+			: ok ? _('The router can reach the internet') : _('The router cannot reach the internet');
 	},
 
 	tick: function() {

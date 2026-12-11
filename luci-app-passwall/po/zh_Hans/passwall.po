@@ -40,9 +40,6 @@ msgstr "高级设置"
 msgid "Rule Manage"
 msgstr "规则管理"
 
-msgid "Rule List"
-msgstr "规则列表"
-
 msgid "Access control"
 msgstr "访问控制"
 
@@ -217,27 +214,6 @@ msgstr "强制使 qtype 65 查询返回 SOA。"
 msgid "Are you sure to hide?"
 msgstr "你确定要隐藏吗？"
 
-msgid "DNS related issues:"
-msgstr "DNS 相关问题："
-
-msgid "Certain browsers such as Chrome have built-in DNS service, which may affect DNS resolution settings. You can go to 'Settings -> Privacy and security -> Use secure DNS' menu to turn it off."
-msgstr "某些浏览器如 Chrome 等内置此功能，这会影响设置的 DNS 解析。您可以进入 '设置->私隐和安全->使用安全 DNS' 菜单,将其关闭。"
-
-msgid "If you are unable to access the internet after reboot, please try clearing the cache of your terminal devices (make sure to close all open browser application windows first, this step is especially important):"
-msgstr "如果在重启后无法上网，请尝试清除终端设备的缓存（先关闭所有正在使用的浏览器应用程序，这一步尤其重要）："
-
-msgid "For Windows systems, open Command Prompt and run the command 'ipconfig /flushdns'."
-msgstr "对于Windows系统，请在命令提示符中运行命令 'ipconfig /flushdns'."
-
-msgid "For Mac systems, open Terminal and run the command 'sudo killall -HUP mDNSResponder'."
-msgstr "对于Mac系统，在终端中运行命令 'sudo killall -HUP mDNSResponder'."
-
-msgid "For mobile devices, you can clear it by reconnecting to the network, such as toggling Airplane Mode and reconnecting to WiFi."
-msgstr "对于移动设备，可通过重新接入网络的方式清除。比如开关一次飞行模式，重新连接 WiFi。"
-
-msgid "Please make sure your device's network settings point both the DNS server and default gateway to this router, to ensure DNS queries are properly routed."
-msgstr "请确认您设备的网络设置，客户端 DNS 服务器和默认网关应均指向本路由器，以确保 DNS 查询正确路由。"
-
 msgid "Browser access:"
 msgstr "浏览器访问："
 
@@ -279,9 +255,6 @@ msgstr "中国列表以外"
 
 msgid "China List"
 msgstr "中国列表"
-
-msgid "Switch Mode"
-msgstr "切换模式"
 
 msgid "Localhost Proxy"
 msgstr "路由器本机代理"
@@ -381,9 +354,6 @@ msgstr "负载均衡"
 
 msgid "Node Addition Method"
 msgstr "节点添加方式"
-
-msgid "Backup Node Addition Method"
-msgstr "后备节点添加方式"
 
 msgid "Manual"
 msgstr "手动"
@@ -641,24 +611,6 @@ msgstr "开机时延时启动"
 msgid "Units:seconds"
 msgstr "单位：秒"
 
-msgid "stop automatically mode"
-msgstr "定时关闭模式"
-
-msgid "stop Time"
-msgstr "关闭时间"
-
-msgid "stop Interval(Hour)"
-msgstr "关闭间隔(小时)"
-
-msgid "start automatically mode"
-msgstr "定时开启模式"
-
-msgid "start Time"
-msgstr "开启时间"
-
-msgid "start Interval(Hour)"
-msgstr "开启间隔(小时)"
-
 msgid "restart automatically mode"
 msgstr "定时重启模式"
 
@@ -682,12 +634,6 @@ msgstr "填写你不希望被代理转发的端口，优先级最高。"
 
 msgid "The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."
 msgstr "以上端口设置支持单端口和端口范围。<br>多个端口用英文逗号(,)隔开。<br>例：21,80,443,1000:2000。"
-
-msgid "TCP Proxy Drop Ports"
-msgstr "TCP 转发屏蔽端口"
-
-msgid "UDP Proxy Drop Ports"
-msgstr "UDP 转发屏蔽端口"
 
 msgid "TCP Redir Ports"
 msgstr "TCP 转发端口"
@@ -716,15 +662,6 @@ msgstr "默认"
 msgid "Close"
 msgstr "关闭"
 
-msgid "Hijacking ICMP (PING)"
-msgstr "劫持ICMP (PING)"
-
-msgid "Hijacking ICMPv6 (IPv6 PING)"
-msgstr "劫持ICMPv6 (IPv6 PING)"
-
-msgid "TCP Proxy Way"
-msgstr "TCP 代理方式"
-
 msgid "Auto Switch"
 msgstr "自动切换"
 
@@ -740,17 +677,8 @@ msgstr "超时重试次数"
 msgid "List of backup nodes"
 msgstr "备用节点的列表"
 
-msgid "Restore Switch"
-msgstr "恢复切换"
-
 msgid "Immediately switch back to the main node when it becomes available."
 msgstr "当主节点可用时，立即切换回主节点。"
-
-msgid "Add nodes to the standby node list by keywords"
-msgstr "通过关键字添加节点到备用节点列表"
-
-msgid "Delete nodes in the standby node list by keywords"
-msgstr "通过关键字删除备用节点列表的节点"
 
 msgid "Please enter the node keyword, pay attention to distinguish between spaces, uppercase and lowercase."
 msgstr "请输入节点关键字，注意区分空格、大写和小写。"
@@ -962,20 +890,11 @@ msgstr "备注不能为空。"
 msgid "URL cannot be empty."
 msgstr "网址不能为空。"
 
-msgid "Filter keyword Mode"
-msgstr "过滤关键字模式"
-
 msgid "Discard List"
 msgstr "丢弃列表"
 
 msgid "Keep List"
 msgstr "保留列表"
-
-msgid "Discard List,But Keep List First"
-msgstr "丢弃列表，但保留列表优先"
-
-msgid "Keep List,But Discard List First"
-msgstr "保留列表，但丢弃列表优先"
 
 msgid "Use global config"
 msgstr "使用全局配置"
@@ -983,26 +902,14 @@ msgstr "使用全局配置"
 msgid "User-Agent"
 msgstr "用户代理(User-Agent)"
 
-msgid "Used when the node link does not include this parameter."
-msgstr "当节点链接未包含该参数时，将使用此设置。"
-
 msgid "Add"
 msgstr "添加"
 
 msgid "ACLs"
 msgstr "访问控制"
 
-msgid "ACLs is a tools which used to designate specific IP proxy mode."
-msgstr "访问控制列表是用于指定特殊 IP 代理模式的工具。"
-
-msgid "Use global configuration when using the global node."
-msgstr "与全局节点相同时，将使用全局配置。"
-
 msgid "Example:"
 msgstr "例："
-
-msgid "IP range"
-msgstr "IP 范围"
 
 msgid "Source Interface"
 msgstr "源接口"
@@ -1037,12 +944,6 @@ msgstr "屏蔽列表"
 msgid "Lan IP List"
 msgstr "局域网 IP 列表"
 
-msgid "Route Hosts"
-msgstr "路由 Hosts 文件"
-
-msgid "Join the direct hosts list of domain names will not proxy."
-msgstr "加入的域名不走代理，对所有模式有效。且优先级最高。"
-
 msgid "These had been joined ip addresses will not proxy. Please input the ip address or ip address segment,every line can input only one ip address. For example: 192.168.0.0/24 or 223.5.5.5."
 msgstr "加入的 IP 段不走代理，对所有模式有效。且优先级最高。可输入 IP 地址或地址段，如：192.168.0.0/24 或 223.5.5.5，每个地址段一行。"
 
@@ -1060,9 +961,6 @@ msgstr "列表中为 IPv4 的局域网 IP 列表，代表局域网直连 IP。�
 
 msgid "The list is the IPv6 LAN IP list, which represents the direct connection IP of the LAN. If you need the LAN IP in the proxy list, please clear it from the list. Do not modify this list by default."
 msgstr "列表中为 IPv6 的局域网 IP 列表，代表局域网直连 IP。如果需要代理列表中的局域网 IP，请将其在该列表中清除，并将其添加到代理列表中。默认情况下不要修改这个列表。"
-
-msgid "Configure routing etc/hosts file, if you don't know what you are doing, please don't change the content."
-msgstr "配置路由 etc/hosts 文件，如果你不知道自己在做什么，请不要改动内容。"
 
 msgid "These had been joined ip addresses will be block. Please input the ip address or ip address segment, every line can input only one ip address."
 msgstr "加入的 IP 段将屏蔽。可输入 IP 地址或地址段，每个地址段一行。"
@@ -1246,9 +1144,6 @@ msgstr "配合伪装类型 DNS 使用，可随便填一个域名。"
 
 msgid "This username already exists."
 msgstr "该用户名已存在。"
-
-msgid "Prefer firewall tools"
-msgstr "首选防火墙工具"
 
 msgid "IPv6 TProxy"
 msgstr "IPv6 透明代理(TProxy)"
@@ -1586,15 +1481,6 @@ msgstr "噪声"
 msgid "UDP noise, Under some circumstances it can bypass some UDP based protocol restrictions."
 msgstr "UDP 噪声，在某些情况下可以绕过一些针对 UDP 协议的限制。"
 
-msgid "To send noise packets, select \"Noise\" in Xray Settings."
-msgstr "在 Xray 设置中勾选 “噪声” 以发送噪声包。"
-
-msgid "Xray Noise Packets"
-msgstr "Xray 噪声数据包"
-
-msgid "Packet | Rand Length"
-msgstr "数据包 | Rand 长度"
-
 msgid "Delay (ms)"
 msgstr "延迟（ms）"
 
@@ -1609,9 +1495,6 @@ msgstr "如果节点地址是域名，则将使用此 DNS 进行解析。"
 
 msgid "Note: For node-specific DNS only. Keep Auto to avoid extra overhead."
 msgstr "注意：仅用于节点专用 DNS，通常请保持自动，以免增加开销。"
-
-msgid "Note: Auto tries to extract node DNS from Clash subscriptions. Disable skips extraction."
-msgstr "注意：自动尝试提取 Clash 订阅中的节点 DNS，禁用则不提取。"
 
 msgid "Enable Happy Eyeballs"
 msgstr "启用 Happy Eyeballs"
@@ -1641,14 +1524,8 @@ msgstr ""
 "链式代理仅支持 Xray 或 Sing-box 节点。<br>"
 "仅支持手动添加或导入的节点用作链式节点。"
 
-msgid "Only work with using the %s node."
-msgstr "与使用 %s 节点时生效。"
-
 msgid "Total Lines"
 msgstr "总行数："
-
-msgid "Read List"
-msgstr "读取列表"
 
 msgid "Maintain"
 msgstr "维护"
@@ -1790,9 +1667,6 @@ msgstr "客户端版本"
 
 msgid "Random version will be used if empty."
 msgstr "如留空，则使用随机版本。"
-
-msgid "The configured type also applies to the core specified when manually importing nodes."
-msgstr "配置的类型同样适用于手动导入节点时所指定的核心程序。"
 
 msgid "Group Name"
 msgstr "分组名"
@@ -2262,9 +2136,6 @@ msgstr "全部不勾选时默认在所有分组中匹配。"
 msgid "Client BBR Flow Control"
 msgstr "客户端 BBR 流控"
 
-msgid "DoH request address"
-msgstr "DoH 请求地址"
-
 msgid "EDNS Client Subnet"
 msgstr "EDNS 客户端子网"
 
@@ -2316,17 +2187,8 @@ msgstr "查看日志"
 msgid "format: dest,path,xver"
 msgstr "格式：dest,path,xver"
 
-msgid "or less"
-msgstr "及以下"
-
-msgid "or more"
-msgstr "及以上"
-
 msgid "Active Outbound"
 msgstr "当前出站"
-
-msgid "After entering a remark and subscription URL, click Manual subscription directly to auto-save and fetch nodes in one step."
-msgstr "填写备注与订阅链接后，可直接点击“手动订阅”，系统将自动保存并立即拉取节点。"
 
 msgid "Also enable main switch & start PassWall immediately"
 msgstr "同时开启主开关并立即启动 PassWall"
@@ -2567,3 +2429,351 @@ msgstr "源设备 / 源地址"
 
 msgid "Optional LAN source MAC addresses (Sing-Box 1.14+) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."
 msgstr "可选指定局域网设备源 MAC 地址（需 Sing-Box 1.14+）或源 IP/CIDR，在单实例内按设备精细分流而无需多开 ACL 进程；留空则匹配所有设备。"
+
+msgid "Subscription Log"
+msgstr "订阅日志"
+
+msgid "Go to Basic Settings"
+msgstr "前往基本设置"
+
+msgid "Fetching and parsing subscription nodes, please wait..."
+msgstr "正在拉取并解析订阅节点，请稍候..."
+
+msgid "Subscription completed, redirecting to Basic Settings in %s seconds..."
+msgstr "订阅已完成，将在倒数 %s 秒后跳转到基本设置..."
+
+msgid "Subscription finished with warnings, redirecting to Basic Settings in %s seconds..."
+msgstr "订阅已结束（部分失败），将在倒数 %s 秒后跳转到基本设置..."
+
+msgid "Subscription failed, auto-redirect paused. Please check the log below."
+msgstr "订阅失败，已暂停自动跳转，请检查下方日志或订阅地址。"
+
+msgid "Auto-redirect paused."
+msgstr "已暂停自动跳转。"
+
+msgid "Pause"
+msgstr "暂停跳转"
+
+msgid "Disable Proxy QUIC (UDP 443)"
+msgstr "屏蔽代理 QUIC (UDP 443)"
+
+msgid "Block UDP 443 on proxied destinations so browsers fall back to TCP/TLS, avoiding ISP UDP QoS throttling and improving domain shunt accuracy."
+msgstr "阻断代理流量的 UDP 443 端口以迫使浏览器回退至 TCP/TLS，避免运营商对海外 UDP 限速并提升域名分流精度。"
+
+msgid "Random Noise Length"
+msgstr "随机噪声长度"
+
+msgid "Random padding byte length or range (e.g. 10-30). Applies to mKCP and XHTTP (HTTP/3) UDP connections."
+msgstr "随机填充字节长度或范围（如 10-30），对 mKCP 与 XHTTP (HTTP/3) 等 UDP 传输生效。"
+
+msgid "Configure per-device proxy policies by LAN hostname, MAC, or IP (direct bypass, follow global proxy, or dedicated node)."
+msgstr "按局域网设备名称、MAC 或 IP 精细设置代理策略（直连绕过、跟随全局代理或指定独立节点）。"
+
+msgid "Enabled device rules exist below. Turn on the Main switch and Save & Apply to activate them."
+msgstr "下方已有启用的设备规则，请开启此处“总开关”并保存并应用以使其生效。"
+
+msgid "Device Rule"
+msgstr "设备规则"
+
+msgid "No device specified"
+msgstr "未指定设备"
+
+msgid "Proxy Policy"
+msgstr "代理策略"
+
+msgid "Direct Bypass (No Proxy)"
+msgstr "不代理（直连绕过）"
+
+msgid "Follow Global Proxy"
+msgstr "跟随全局代理"
+
+msgid "Dedicated Node"
+msgstr "指定独立节点"
+
+msgid "Node Invalid"
+msgstr "节点已失效"
+
+msgid "Select LAN devices directly from the dropdown, or enter MAC, IPv4, CIDR (e.g. 192.168.1.0/24), or IP range (e.g. 192.168.1.100-192.168.1.200)."
+msgstr "可从下拉列表直接选择局域网设备，或手动输入 MAC、IPv4、CIDR 网段（如 192.168.1.0/24）及 IP 范围（如 192.168.1.100-192.168.1.200）。"
+
+msgid "Proxy Scope"
+msgstr "代理范围"
+
+msgid "China Mainland Whitelist (Domestic Direct / Overseas Proxy)"
+msgstr "中国大陆白名单分流（国内直连 / 海外代理）"
+
+msgid "GFW List Only (Blocked Domains Proxy / Others Direct)"
+msgstr "GFW 列表分流（仅被墙域名走代理 / 其余直连）"
+
+msgid "Global Proxy (All Traffic via Node, Ideal for TV Box / Console)"
+msgstr "全局代理（所有流量走该节点，适合电视盒子与游戏主机）"
+
+msgid "Return-to-China Mode (Mainland China Traffic Only)"
+msgstr "回国模式（仅中国大陆流量走代理）"
+
+msgid "Return virtual IPs for proxied domains to reduce DNS latency and assist streaming media unlocking."
+msgstr "对代理域名返回虚拟 IP，可降低 DNS 查询延迟并辅助流媒体解锁。"
+
+msgid "Custom Port & QUIC Policy"
+msgstr "自定义端口与 QUIC 策略"
+
+msgid "Override global forwarded/exempted ports or QUIC blocking for this device (e.g. open all ports 1:65535 for game consoles)."
+msgstr "单独覆盖该设备的转发/豁免端口或 QUIC 屏蔽策略（例如为游戏主机开启全端口 1:65535）。"
+
+msgid "Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."
+msgstr "在路由器上开启独立的本地 SOCKS5 / HTTP 代理监听端口，供浏览器插件、局域网设备或分流前置链式代理调用。"
+
+msgid "Enabled Socks instances exist below. Turn on the Socks Main switch and Save & Apply to activate them."
+msgstr "下方已有启用的 Socks 实例，请开启此处“Socks 总开关”并保存并应用以使其生效。"
+
+msgid "Enable HTTP Proxy"
+msgstr "同时开启 HTTP 代理"
+
+msgid "Expose an additional HTTP/HTTPS proxy port alongside SOCKS5 on the same node."
+msgstr "在同一节点上额外开放 HTTP/HTTPS 代理监听端口，方便不支持 SOCKS5 的设备或终端命令行使用。"
+
+msgid "Listen on 0.0.0.0 by default so LAN devices can connect; enable to restrict to 127.0.0.1 (router localhost only)."
+msgstr "默认监听 0.0.0.0 允许局域网设备连接；勾选后仅绑定 127.0.0.1 供路由器自身调用。"
+
+msgid "Simple Shunt core takeover is active: DNS shunting runs inside the core without ChinaDNS-NG. View DNS queries in Node Log."
+msgstr "当前启用简易分流核心接管，DNS 分流由核心直接完成（无需运行 ChinaDNS-NG），请前往“核心节点日志”查看解析记录。"
+
+msgid "Custom Rule Lists"
+msgstr "自定义分流列表"
+
+msgid "Rule Library & Update"
+msgstr "规则库状态与更新"
+
+msgid "Direct Domains"
+msgstr "直连域名列表"
+
+msgid "One domain per line (supports # comments and geosite: tags). Matched traffic always connects directly."
+msgstr "每行一个域名（支持 # 注释与 geosite: 标签），匹配到的流量始终直连不走代理。"
+
+msgid "Direct IPs / CIDRs"
+msgstr "直连 IP / 网段列表"
+
+msgid "One IPv4/IPv6 address or CIDR per line. Matched destination IPs bypass proxy."
+msgstr "每行一个 IPv4/IPv6 地址或 CIDR 网段，匹配到的目标 IP 直接放行不走代理。"
+
+msgid "Proxy Domains"
+msgstr "代理域名列表"
+
+msgid "One domain per line (supports # comments and geosite: tags). Matched traffic is routed via proxy."
+msgstr "每行一个域名（支持 # 注释与 geosite: 标签），匹配到的流量强制通过代理转发。"
+
+msgid "Proxy IPs / CIDRs"
+msgstr "代理 IP / 网段列表"
+
+msgid "One IPv4/IPv6 address or CIDR per line. Matched destination IPs are routed via proxy."
+msgstr "每行一个 IPv4/IPv6 地址或 CIDR 网段，匹配到的目标 IP 强制走代理。"
+
+msgid "Block Domains"
+msgstr "屏蔽域名列表"
+
+msgid "One domain per line. Matched requests are rejected immediately."
+msgstr "每行一个域名，匹配到的访问请求将被直接拦截。"
+
+msgid "Block IPs / CIDRs"
+msgstr "屏蔽 IP / 网段列表"
+
+msgid "One IPv4/IPv6 address or CIDR per line. Matched destination IPs are dropped."
+msgstr "每行一个 IPv4/IPv6 地址或 CIDR 网段，匹配到的目标 IP 连接将被丢弃。"
+
+msgid "LAN Direct Subnets"
+msgstr "局域网直连网段"
+
+msgid "Edit LAN Direct Subnets (Advanced)"
+msgstr "编辑局域网直连网段（高级）"
+
+msgid "Hide LAN Direct Subnets"
+msgstr "收起局域网直连网段"
+
+msgid "Built-in private LAN subnets bypass proxy automatically. Do not modify unless routing a remote LAN subnet through proxy."
+msgstr "默认已内置全部私有局域网段自动直连，除非需要将特定远端内网网段送入代理，否则请勿修改。"
+
+msgid "Rule Source URLs"
+msgstr "规则更新源地址"
+
+msgid "Customize Rule Update URLs"
+msgstr "自定义规则更新源地址"
+
+msgid "Hide Rule Update URLs"
+msgstr "收起规则更新源地址"
+
+msgid "Built-in curated upstream mirrors are preconfigured; expand only if you use custom rule feeds."
+msgstr "默认已预置精选规则源，仅在需要切换或自建规则源地址时展开。"
+
+msgid "Not downloaded"
+msgstr "未下载"
+
+msgid "entries"
+msgstr "条"
+
+msgid "Please select at least one rule item to update."
+msgstr "请至少勾选一项需要更新的规则。"
+
+msgid "Rule Update Log"
+msgstr "规则更新日志"
+
+msgid "Downloading and verifying selected rule files, please wait..."
+msgstr "正在下载并校验所选规则文件，请稍候..."
+
+msgid "Rule update completed."
+msgstr "规则更新已完成。"
+
+msgid "Rule update finished with warnings."
+msgstr "规则更新完成（部分条目已跳过或存在提示）。"
+
+msgid "Rule update failed. Please check the log below."
+msgstr "规则更新失败，请查看下方日志排查原因。"
+
+msgid "Service & Script Log"
+msgstr "主服务与脚本日志"
+
+msgid "Node Log"
+msgstr "核心节点日志"
+
+msgid "This log is disabled by default during daily use to save memory and flash wear."
+msgstr "日常使用默认关闭此项日志以节省内存与闪存开销，需要排障时可一键开启。"
+
+msgid "Enable Log Now"
+msgstr "立即开启日志"
+
+msgid "Disable Log"
+msgstr "关闭此日志"
+
+msgid "Auto Scroll"
+msgstr "自动滚动"
+
+msgid "Advanced Options"
+msgstr "高级选项"
+
+msgid "Show Advanced DNS Tuning"
+msgstr "展开高级 DNS 选项"
+
+msgid "Hide Advanced DNS Tuning"
+msgstr "收起高级 DNS 选项"
+
+msgid "Configure IPv6 AAAA filtering, EDNS Client Subnet, DNS TTL, ChinaDNS-NG fallback policy, HTTPS SOA, and DNS redirect."
+msgstr "配置代理域名 IPv6 过滤、EDNS 客户端子网、缓存 TTL、ChinaDNS-NG 兜底策略、HTTPS SOA 及 DNS 重定向。"
+
+msgid "Rule cache cleared and service reloading in background."
+msgstr "已清空规则缓存集合并在后台重载生效。"
+
+msgid "Proxy Routing Preset"
+msgstr "代理分流模式"
+
+msgid "Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all standard presets."
+msgstr "“规则管理”中的自定义直连、代理与屏蔽列表在所有标准预设模式下均自动生效。"
+
+msgid "Bypass Mainland China (Recommended)"
+msgstr "绕过中国大陆（大陆白名单，推荐）"
+
+msgid "GFW List Only"
+msgstr "仅代理 GFW 列表"
+
+msgid "Return-to-China Mode"
+msgstr "回国模式（仅代理中国大陆）"
+
+msgid "Custom Combination (Advanced)"
+msgstr "自定义高级组合"
+
+msgid "Component Binary Paths"
+msgstr "组件运行路径"
+
+msgid "Customize Binary Paths (e.g. /tmp RAM Run)"
+msgstr "自定义组件路径（如 /tmp 内存运行）"
+
+msgid "Hide Binary Paths"
+msgstr "收起组件路径"
+
+msgid "Check installed core component versions or update binaries online."
+msgstr "查看已安装核心组件版本或在线检查更新二进制文件。"
+
+msgid "Available Flash Space"
+msgstr "可用存储空间"
+
+msgid "Available flash space is low (< 15 MB). Updating into /usr/bin may fill up overlay storage. Continue anyway?"
+msgstr "当前固件可用存储空间不足 15 MB，直接在线更新至 /usr/bin 可能导致 overlay 空间写满并丢失配置。确定继续吗？"
+
+msgid "Click Add to insert a row in place, paste the subscription URL, and click Manual subscription to save and fetch nodes in one step."
+msgstr "点击“添加”直接在表格新增一行，填入备注与订阅网址后点“手动订阅”即可一步完成保存与拉取。"
+
+msgid "Global Subscription Actions & Filter"
+msgstr "全局订阅操作与过滤"
+
+msgid "Batch Operations"
+msgstr "批量操作"
+
+msgid "Keyword Filter & Core"
+msgstr "关键字过滤与核心"
+
+msgid "Configure Keyword Filter & Core Preference"
+msgstr "配置全局关键字过滤与默认核心"
+
+msgid "Hide Keyword Filter & Core Preference"
+msgstr "收起关键字过滤与默认核心"
+
+msgid "Active exclusion keyword groups"
+msgstr "当前生效排除词组数"
+
+msgid "Exclude Node Keywords"
+msgstr "排除节点关键字"
+
+msgid "Skip subscription nodes matching any keyword (separate multiple words with |; leave empty to disable)."
+msgstr "包含任一关键字的订阅节点将被跳过不导入（同一行可用 | 分隔多个词，留空则不排除）。"
+
+msgid "Keep Only Keywords (Whitelist)"
+msgstr "仅保留关键字（白名单）"
+
+msgid "Leave empty to import all non-excluded nodes. When filled, only nodes matching these keywords are imported (overrides exclusions above)."
+msgstr "留空表示导入全部未排除节点；填写后仅导入包含关键字的节点（优先生效，可豁免上方排除词）。"
+
+msgid "Default Core Preference"
+msgstr "默认导入核心"
+
+msgid "Applies to both subscriptions and manually imported share links. Auto chooses the optimal installed core per protocol."
+msgstr "同时作用于订阅拉取与手动导入分享链接；“自动”会按协议智能选用最佳已安装核心。"
+
+msgid "Keyword Filter"
+msgstr "关键字过滤"
+
+msgid "Custom Filter for This Subscription"
+msgstr "单独自定义此订阅过滤"
+
+msgid "Show Advanced Connection & Chain Options"
+msgstr "展开高级连接与链式代理选项"
+
+msgid "Hide Advanced Connection & Chain Options"
+msgstr "收起高级连接与链式代理选项"
+
+msgid "Configure subscription fetch proxy/UA, node DNS resolver, TLS certificate verification, Hysteria2 bandwidth, or chain pre-proxy."
+msgstr "配置订阅拉取通道与 UA、节点域名解析 DNS、跳过证书验证、Hysteria2 带宽及前置/落地链式代理。"
+
+msgid "Internal Node Socks"
+msgstr "主节点本地 Socks"
+
+msgid "Customize Main Node Local Socks Port"
+msgstr "自定义主节点本地 Socks 端口"
+
+msgid "Hide Main Node Local Socks Port"
+msgstr "收起主节点本地 Socks 端口"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Disabled"
+msgstr "未启用"
+
+msgid "Open Server-Side Panel"
+msgstr "进入服务端面板"
+
+msgid "Pin Server-Side to Top Menu"
+msgstr "在顶栏常驻显示服务端"
+
+msgid "Server-Side appears in the top bar automatically while enabled; check this to keep it pinned even when disabled."
+msgstr "开启服务端后会自动在顶栏展示；未开启服务端时也可勾选此项使其常驻顶栏。"
+
+msgid "Back to Client Settings"
+msgstr "返回客户端设置"

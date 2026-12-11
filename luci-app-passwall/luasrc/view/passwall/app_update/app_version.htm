@@ -2,8 +2,19 @@
 <%
 local map = self.map
 local api = map.api
-local com = self.com
+local com = self.com or require "luci.passwall.com"
+local free_kb = tonumber(api.trim(api.sys.exec("df -Pk /overlay / 2>/dev/null | awk 'NR==2{print $4}'")) or "") or 0
+local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) or ""
 -%>
+<div class="cbi-section" style="margin-top: 14px;">
+	<h3><%:App Update%></h3>
+	<div class="cbi-section-descr">
+		<%:Check installed core component versions or update binaries online.%>
+		<% if free_mb_str ~= "" then %>
+		<span style="margin-left:8px;font-weight:600;color:<%=free_kb < 15360 and '#d97706' or '#16a34a'%>;"><%:Available Flash Space%>: <%=free_mb_str%></span>
+		<% end %>
+	</div>
+</div>
 
 <script type="text/javascript">
 	//<![CDATA[
@@ -126,11 +137,19 @@ local com = self.com
 		}, 300);
 	}
 
+	var pwFreeFlashKb = <%=free_kb%>;
+	var lowSpaceConfirmTpl = '<%:Available flash space is low (< 15 MB). Updating into /usr/bin may fill up overlay storage. Continue anyway?%>';
+
 	function doUpdate(btn, app) {
 		var appInfo = appInfoList[app];
 		if (!appInfo || !appInfo.data || !appInfo.data.browser_download_url) {
 			onRequestError(btn, updateFailedText);
 			return;
+		}
+		var pathInput = document.querySelector('input[name$=".' + app.replace(/-/g, '_') + '_file"]');
+		var targetPath = pathInput ? pathInput.value.trim() : ('/usr/bin/' + app);
+		if (pwFreeFlashKb > 0 && pwFreeFlashKb < 15360 && targetPath.indexOf('/tmp/') !== 0) {
+			if (!confirm(lowSpaceConfirmTpl)) return;
 		}
 
 		setButtonDisabled(btn, true);

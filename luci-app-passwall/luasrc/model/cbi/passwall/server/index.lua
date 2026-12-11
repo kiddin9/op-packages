@@ -4,7 +4,9 @@ api.set_default_cbi()
 m = Map(api.s_config)
 m.redirect = api.url("server")
 
-t = m:section(NamedSection, "global", "global", translate("Server-Side"))
+t = m:section(NamedSection, "global", "global", translate("Server-Side"),
+	string.format('<input type="button" class="btn cbi-button cbi-button-neutral" onclick="location.href=\'%s\'" value="← %s" />',
+		api.url("settings"), translate("Back to Client Settings")))
 t.anonymous = true
 t.addremove = false
 
@@ -12,7 +14,7 @@ e = t:option(Flag, "enable", translate("Enable"))
 e.rmempty = false
 
 e = t:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
-e.default = "90"
+e.default = "5"
 e.datatype = "range(0,600)"
 e.rmempty = false
 
@@ -87,7 +89,7 @@ end
 e = s_server:option(DummyValue, "port", translate("Port"))
 
 e = s_server:option(Flag, "log", translate("Log"))
-e.default = "1"
+e.default = "0"
 e.rmempty = false
 
 m:appendTemplate("/cbi/sortable", {sectiontype = s_server.sectiontype})

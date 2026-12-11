@@ -829,5 +829,46 @@
 			});
 		}
 	});
+	if (!window.pwFailoverBatchKey) {
+		window.pwFailoverBatchKey = function(cbid, mode) {
+			const container = document.getElementById(cbid + ".selected");
+			const data = window.dl_dropdown_data && window.dl_dropdown_data[cbid];
+			if (!container || !data) return;
+
+			if (mode === "clear") {
+				const items = Array.from(container.querySelectorAll(".dl-selected-item"));
+				if (items.length === 0) return;
+				if (!confirm("<%=translate("Clear all nodes in the manual backup list?")%>")) return;
+				items.forEach(el => el.remove());
+				if (typeof dl_update_hidden === "function") dl_update_hidden(cbid);
+				return;
+			}
+
+			const kw = prompt("<%=translate("Please enter the node keyword, pay attention to distinguish between spaces, uppercase and lowercase.")%>", "");
+			if (!kw) return;
+
+			if (mode === "add") {
+				const ungrouped = Array.isArray(data.ungrouped) ? data.ungrouped : [];
+				const groups = (data.groups && typeof data.groups === "object" && !Array.isArray(data.groups)) ? Object.values(data.groups) : [];
+				const allItems = ungrouped.concat(...groups);
+				allItems.forEach(function(item) {
+					if (item && item.key && item.label && item.label.indexOf(kw) !== -1) {
+						if (typeof dl_add_item === "function") {
+							dl_add_item(cbid, item.key, item.label);
+						}
+					}
+				});
+			} else if (mode === "remove") {
+				Array.from(container.querySelectorAll(".dl-selected-item")).forEach(function(el) {
+					const lbl = el.querySelector(".dl-selected-label");
+					const txt = lbl ? lbl.textContent : "";
+					if (txt.indexOf(kw) !== -1) {
+						el.remove();
+					}
+				});
+				if (typeof dl_update_hidden === "function") dl_update_hidden(cbid);
+			}
+		};
+	}
 //]]>
 </script>

@@ -8,48 +8,69 @@ if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
 end
 
-function m.on_before_save(self)
-	self:del(arg[1], "md5")
+local has_singbox = api.finded_com("sing-box")
+local has_xray = api.finded_com("xray")
+local has_hysteria2 = api.finded_com("hysteria")
+local xray_version = api.get_app_version("xray")
+local xray_has_hy2 = has_xray and api.compare_versions(xray_version, ">=", "26.1.13")
+local multi_core = (has_singbox and has_xray) or ((has_singbox or has_xray) and has_hysteria2)
+local has_hy2_any = has_singbox or xray_has_hy2 or has_hysteria2
+
+local function has_nonempty_list(val)
+	if type(val) == "table" then
+		for _, item in ipairs(val) do
+			if api.trim(tostring(item or "")) ~= "" then return true end
+		end
+		return false
+	elseif type(val) == "string" then
+		return api.trim(val) ~= ""
+	end
+	return false
+end
+
+local function compute_filter_mode(discard_val, keep_val)
+	local has_d = has_nonempty_list(discard_val)
+	local has_k = has_nonempty_list(keep_val)
+	if has_d and has_k then
+		return "3"
+	elseif has_d then
+		return "1"
+	elseif has_k then
+		return "2"
+	end
+	return "0"
+end
+
+local function detect_sub_core_pref(map_obj, sec_id)
+	local pref = map_obj:get(sec_id, "default_core_type")
+	if pref and pref ~= "" then return pref end
+	local s_t = map_obj:get(sec_id, "ss_type") or "global"
+	local v_t = map_obj:get(sec_id, "vless_type") or "global"
+	if s_t ~= "global" and s_t == v_t then
+		return s_t
+	end
+	return "global"
+end
+
+local function sync_sub_core_fields(map_obj, sec_id, core_val)
+	core_val = (core_val and core_val ~= "") and core_val or "global"
+	local fields = { "ss_type", "trojan_type", "vmess_type", "vless_type", "other_type" }
+	for _, f in ipairs(fields) do
+		map_obj:set(sec_id, f, core_val)
+	end
+	if core_val == "sing-box" and has_singbox then
+		map_obj:set(sec_id, "hysteria2_type", "sing-box")
+	elseif core_val == "xray" and xray_has_hy2 then
+		map_obj:set(sec_id, "hysteria2_type", "xray")
+	else
+		map_obj:set(sec_id, "hysteria2_type", "global")
+	end
 end
 
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
-local has_singbox = api.finded_com("sing-box")
-local has_xray = api.finded_com("xray")
-local has_hysteria2 = api.finded_com("hysteria")
-local ss_type = {}
-local trojan_type = {}
-local vmess_type = {}
-local vless_type = {}
-local hysteria2_type = {}
-local other_type = {}
-local xray_version = api.get_app_version("xray")
-if has_singbox then
-	local s = "sing-box"
-	table.insert(trojan_type, s)
-	table.insert(ss_type, s)
-	table.insert(vmess_type, s)
-	table.insert(vless_type, s)
-	table.insert(hysteria2_type, s)
-	table.insert(other_type, s)
-end
-if has_xray then
-	local s = "xray"
-	table.insert(trojan_type, s)
-	table.insert(ss_type, s)
-	table.insert(vmess_type, s)
-	table.insert(vless_type, s)
-	table.insert(other_type, s)
-	if api.compare_versions(xray_version, ">=", "26.1.13") then
-		table.insert(hysteria2_type, s)
-	end
-end
-if has_hysteria2 then
-	local s = "hysteria2"
-	table.insert(hysteria2_type, s)
-end
 local nodes_table = {}
-for k, e in ipairs(api.get_valid_nodes()) do
+for _, e in ipairs(api.get_valid_nodes()) do
 	if e.node_type == "normal" then
 		nodes_table[#nodes_table + 1] = {
 			id = e[".name"],
@@ -66,6 +87,7 @@ s = m:section(NamedSection, arg[1])
 s.addremove = false
 s.dynamic = false
 
+-- [[ Primary Subscription Fields ]] --
 o = s:option(Value, "remark", translate("Subscribe Remark"))
 o.rmempty = false
 o.validate = function(self, value, section)
@@ -122,7 +144,7 @@ o.write = function(self, section, value)
 end
 
 o = s:option(TextValue, "url", translate("Subscribe URL"))
-o.rows = 5
+o.rows = 4
 o.rmempty = false
 o.validate = function(self, value)
 	if not value or value == "" then
@@ -139,129 +161,6 @@ o.cfgvalue = function(self, section)
 		<span style="margin-left:8px;font-size:12px;opacity:0.75;">%s</span>
 	]], section, translate("Save & Subscribe Now"), translate("Directly save Remark & URL above and fetch subscription nodes immediately."))
 end
-
-o = s:option(ListValue, "domain_resolver", translate("Domain DNS Resolve"))
-o.description = translate("If the node address is a domain name, this DNS will be used for resolution.") .. "<br>" ..
-		translate("Supports only Xray or Sing-box node types.") .. "<br>" .. string.format('<font color="red">%s</font>',
-		translate("Note: Auto tries to extract node DNS from Clash subscriptions. Disable skips extraction."))
-o.default = ""
-o:value("disable", translate("Disable"))
-o:value("", translate("Auto"))
-o:value("tcp", "TCP")
-o:value("udp", "UDP")
-o:value("https", "DoH")
-
-o = s:option(Value, "domain_resolver_dns", "DNS")
-o.datatype = "or(ipaddr,ipaddrport)"
-o:value("114.114.114.114")
-o:value("223.5.5.5:53")
-o.default = o.keylist[1]
-o:depends({ domain_resolver = "tcp" })
-o:depends({ domain_resolver = "udp" })
-
-o = s:option(Value, "domain_resolver_dns_https", "DNS")
-o:value("https://120.53.53.53/dns-query", "DNSPod")
-o:value("https://223.5.5.5/dns-query", "AliDNS")
-o.default = o.keylist[1]
-o:depends({ domain_resolver = "https" })
-
-o = s:option(ListValue, "domain_strategy", translate("Domain Strategy"), translate("If is domain name, The requested domain name will be resolved to IP before connect."))
-o.default = ""
-o:value("", translate("Auto"))
-o:value("UseIPv4v6", translate("Prefer IPv4"))
-o:value("UseIPv6v4", translate("Prefer IPv6"))
-o:value("UseIPv4", translate("IPv4 Only"))
-o:value("UseIPv6", translate("IPv6 Only"))
-
-o = s:option(Flag, "allowInsecure", translate("allowInsecure"))
-o.default = "0"
-o.rmempty = false
-o.description = translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped.") .. "<br>" ..
-		translate("Used when the node link does not include this parameter.")
-
-o = s:option(ListValue, "filter_keyword_mode", translate("Filter keyword Mode"))
-o.default = "5"
-o:value("0", translate("Close"))
-o:value("1", translate("Discard List"))
-o:value("2", translate("Keep List"))
-o:value("3", translate("Discard List,But Keep List First"))
-o:value("4", translate("Keep List,But Discard List First"))
-o:value("5", translate("Use global config"))
-
-o = s:option(DynamicList, "filter_discard_list", translate("Discard List"))
-o:depends("filter_keyword_mode", "1")
-o:depends("filter_keyword_mode", "3")
-o:depends("filter_keyword_mode", "4")
-
-o = s:option(DynamicList, "filter_keep_list", translate("Keep List"))
-o:depends("filter_keyword_mode", "2")
-o:depends("filter_keyword_mode", "3")
-o:depends("filter_keyword_mode", "4")
-
-if #ss_type > 0 then
-	o = s:option(ListValue, "ss_type", translatef("%s Node Use Type", "Shadowsocks"))
-	o.default = "global"
-	o:value("global", translate("Use global config"))
-	for key, value in pairs(ss_type) do
-		o:value(value)
-	end
-end
-
-if #trojan_type > 0 then
-	o = s:option(ListValue, "trojan_type", translatef("%s Node Use Type", "Trojan"))
-	o.default = "global"
-	o:value("global", translate("Use global config"))
-	for key, value in pairs(trojan_type) do
-		o:value(value)
-	end
-end
-
-if #vmess_type > 0 then
-	o = s:option(ListValue, "vmess_type", translatef("%s Node Use Type", "VMess"))
-	o.default = "global"
-	o:value("global", translate("Use global config"))
-	for key, value in pairs(vmess_type) do
-		o:value(value)
-	end
-end
-
-if #vless_type > 0 then
-	o = s:option(ListValue, "vless_type", translatef("%s Node Use Type", "VLESS"))
-	o.default = "global"
-	o:value("global", translate("Use global config"))
-	for key, value in pairs(vless_type) do
-		o:value(value)
-	end
-end
-
-if #hysteria2_type > 0 then
-	o = s:option(ListValue, "hysteria2_type", translatef("%s Node Use Type", "Hysteria2"))
-	o.default = "global"
-	o:value("global", translate("Use global config"))
-	for key, value in pairs(hysteria2_type) do
-		o:value(value)
-	end
-end
-
-if #other_type > 0 then
-	o = s:option(ListValue, "other_type", translatef("%s Node Use Type", translate("Other")))
-	o.default = "global"
-	o:value("global", translate("Use global config"))
-	for key, value in pairs(other_type) do
-		o:value(value)
-	end
-end
-
-if #hysteria2_type > 0 then
-	o = s:option(Value, "hysteria_up_mbps", "Hy/Hy2 " .. translate("Max upload Mbps"))
-	o.datatype = "uinteger"
-
-	o = s:option(Value, "hysteria_down_mbps", "Hy/Hy2 " .. translate("Max download Mbps"))
-	o.datatype = "uinteger"
-end
-
-o = s:option(Flag, "boot_update", translate("Update Once on Boot"), translate("Updates the subscription the first time PassWall runs automatically after each system boot."))
-o.default = 0
 
 o = s:option(ListValue, "update_week_mode", translate("Auto Update Mode"))
 o:value("", translate("Disable"))
@@ -294,6 +193,88 @@ o.default = 2
 o:depends("update_week_mode", "8")
 o.rmempty = true
 
+o = s:option(Flag, "boot_update", translate("Update Once on Boot"), translate("Updates the subscription the first time PassWall runs automatically after each system boot."))
+o.default = 0
+
+o = s:option(ListValue, "_sub_filter_scope", translate("Keyword Filter"))
+o.default = "global"
+o:value("global", translate("Use global config"))
+o:value("custom", translate("Custom Filter for This Subscription"))
+o.cfgvalue = function(self, section)
+	local fm = m:get(section, "filter_keyword_mode") or "5"
+	return (fm == "5" or fm == "") and "global" or "custom"
+end
+o.write = function(self, section, value)
+	if value ~= self:cfgvalue(section) then self.map.changed = true end
+end
+o.remove = function() end
+
+o = s:option(DynamicList, "filter_discard_list", translate("Exclude Node Keywords"))
+o:depends("_sub_filter_scope", "custom")
+
+o = s:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords (Whitelist)"))
+o:depends("_sub_filter_scope", "custom")
+
+if multi_core then
+	o = s:option(ListValue, "default_core_type", translate("Default Core Preference"))
+	o.default = "global"
+	o:value("global", translate("Use global config"))
+	if has_singbox then
+		o:value("sing-box", "Sing-Box")
+	end
+	if has_xray then
+		o:value("xray", "Xray")
+	end
+	o.cfgvalue = function(self, section)
+		return detect_sub_core_pref(m, section)
+	end
+	o.write = function(self, section, value)
+		sync_sub_core_fields(m, section, value)
+		m:set(section, self.option, value)
+	end
+end
+
+-- [[ Collapsible Advanced Subscription Options ]] --
+local adv_fields = {
+	"access_mode", "user_agent", "domain_resolver", "domain_resolver_dns",
+	"domain_resolver_dns_https", "domain_strategy", "allowInsecure",
+	"chain_proxy", "preproxy_node", "to_node", "outbound_iface"
+}
+if has_hy2_any then
+	adv_fields[#adv_fields + 1] = "hysteria_up_mbps"
+	adv_fields[#adv_fields + 1] = "hysteria_down_mbps"
+end
+local adv_fields_js = '["' .. table.concat(adv_fields, '","') .. '"]'
+
+o = s:option(DummyValue, "_sub_adv_collapse", translate("Advanced Options"))
+o.rawhtml = true
+o.cfgvalue = function(self, section)
+	local has_custom_adv = ((m:get(section, "chain_proxy") or "") ~= "")
+		or ((m:get(section, "access_mode") or "") ~= "")
+		or ((m:get(section, "domain_resolver") or "") ~= "")
+		or ((m:get(section, "allowInsecure") or "0") == "1")
+	return string.format([[
+		<button type="button" class="pw-collapse-btn" id="pw_btn_sub_cfg_adv"
+			onclick='window.pwToggleCollapsible("pw_btn_sub_cfg_adv", %s)'
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>
+		<div class="cbi-value-description">%s</div>
+		<script type="text/javascript">
+			document.addEventListener("DOMContentLoaded", function() {
+				if (window.pwInitCollapsibleGroup) {
+					window.pwInitCollapsibleGroup("pw_btn_sub_cfg_adv", %s, %s);
+				}
+			});
+		</script>
+	]],
+	adv_fields_js,
+	translate("Show Advanced Connection & Chain Options"),
+	translate("Hide Advanced Connection & Chain Options"),
+	translate("Show Advanced Connection & Chain Options"),
+	translate("Configure subscription fetch proxy/UA, node DNS resolver, TLS certificate verification, Hysteria2 bandwidth, or chain pre-proxy."),
+	adv_fields_js,
+	has_custom_adv and "false" or "true")
+end
+
 o = s:option(ListValue, "access_mode", translate("Subscribe URL Access Method"))
 o.default = ""
 o:value("", translate("Auto"))
@@ -310,6 +291,51 @@ o:value("sing-box 1.14.8", "sing-box")
 o:value("Shadowrocket/9999 CFNetwork/3896.100.1.2.1 Darwin/27.0.0 iPhone19,7", "Shadowrocket")
 o:value("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0", "Edge for Linux")
 o:value("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0", "Edge for Windows")
+
+o = s:option(ListValue, "domain_resolver", translate("Domain DNS Resolve"))
+o.description = translate("If the node address is a domain name, this DNS will be used for resolution.") .. "<br>" ..
+		translate("Supports only Xray or Sing-box node types.")
+o.default = ""
+o:value("disable", translate("Disable"))
+o:value("", translate("Auto"))
+o:value("tcp", "TCP")
+o:value("udp", "UDP")
+o:value("https", "DoH")
+
+o = s:option(Value, "domain_resolver_dns", "DNS")
+o.datatype = "or(ipaddr,ipaddrport)"
+o:value("114.114.114.114")
+o:value("223.5.5.5:53")
+o.default = o.keylist[1]
+o:depends({ domain_resolver = "tcp" })
+o:depends({ domain_resolver = "udp" })
+
+o = s:option(Value, "domain_resolver_dns_https", "DNS")
+o:value("https://120.53.53.53/dns-query", "DNSPod")
+o:value("https://223.5.5.5/dns-query", "AliDNS")
+o.default = o.keylist[1]
+o:depends({ domain_resolver = "https" })
+
+o = s:option(ListValue, "domain_strategy", translate("Domain Strategy"), translate("If is domain name, The requested domain name will be resolved to IP before connect."))
+o.default = ""
+o:value("", translate("Auto"))
+o:value("UseIPv4v6", translate("Prefer IPv4"))
+o:value("UseIPv6v4", translate("Prefer IPv6"))
+o:value("UseIPv4", translate("IPv4 Only"))
+o:value("UseIPv6", translate("IPv6 Only"))
+
+o = s:option(Flag, "allowInsecure", translate("allowInsecure"))
+o.default = "0"
+o.rmempty = false
+o.description = translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped.")
+
+if has_hy2_any then
+	o = s:option(Value, "hysteria_up_mbps", "Hy/Hy2 " .. translate("Max upload Mbps"))
+	o.datatype = "uinteger"
+
+	o = s:option(Value, "hysteria_down_mbps", "Hy/Hy2 " .. translate("Max download Mbps"))
+	o.datatype = "uinteger"
+end
 
 o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"))
 o:value("", translate("Close(Not use)"))
@@ -341,12 +367,25 @@ for _, d in ipairs(iface) do
 	o3:value(d.name, d.label)
 end
 
-for k, v in pairs(nodes_table) do
+for _, v in pairs(nodes_table) do
 	if (v.type == "Xray" or v.type == "sing-box") and (not v.chain_proxy or v.chain_proxy == "") and v.add_mode ~= "2" then
 		o1:value(v.id, v.remark)
 		o1.group[#o1.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
 		o2:value(v.id, v.remark)
 		o2.group[#o2.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+	end
+end
+
+function m.on_before_save(self)
+	self:del(arg[1], "md5")
+	local scope_f = s.fields["_sub_filter_scope"]
+	local scope_val = scope_f and scope_f:formvalue(arg[1]) or "global"
+	if scope_val == "global" then
+		self:set(arg[1], "filter_keyword_mode", "5")
+	else
+		local d_val = self:get(arg[1], "filter_discard_list")
+		local k_val = self:get(arg[1], "filter_keep_list")
+		self:set(arg[1], "filter_keyword_mode", compute_filter_mode(d_val, k_val))
 	end
 end
 

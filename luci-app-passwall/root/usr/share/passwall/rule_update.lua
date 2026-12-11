@@ -68,16 +68,53 @@ local is_auto_sync = (arg3 == "auto_sync")
 local boot_socks = api.trim(os.getenv("PASSWALL_BOOT_SOCKS") or "")
 local has_xray = api.finded_com("xray") ~= nil
 
+local is_manual_session = (arg3 == "manual")
+local rule_manual_log = api.CACHE_PATH .. "/rule_manual.log"
+local rule_manual_state = api.CACHE_PATH .. "/rule_manual.state"
+local rule_had_error = false
+local rule_had_warn = false
+
+local function write_rule_state(st)
+	if is_manual_session then
+		fs.mkdirr(api.CACHE_PATH)
+		fs.writefile(rule_manual_state, st .. "|" .. tostring(os.time()))
+	end
+end
+
+local function append_rule_log(msg)
+	if is_manual_session then
+		fs.mkdirr(api.CACHE_PATH)
+		local f = io.open(rule_manual_log, "a")
+		if f then
+			f:write(os.date("%Y-%m-%d %H:%M:%S: ") .. tostring(msg) .. "\n")
+			f:close()
+		end
+	end
+end
+
+if is_manual_session then
+	write_rule_state("running")
+end
+
 if arg3 == "cron" then
 	arg2 = nil
 end
 
 local log = function(...)
+	local msg = table.concat({...}, " ")
+	if msg:find("发生错误") or msg:find("失败") or msg:find("异常") then
+		rule_had_error = true
+	elseif msg:find("跳过") or msg:find("警告") then
+		rule_had_warn = true
+	end
+	if is_manual_session then
+		append_rule_log(msg)
+	end
 	if arg1 then
 		if arg1 == "log" then
 			api.log(...)
 		elseif arg1 == "print" then
-			local result = os.date("%Y-%m-%d %H:%M:%S: ") .. table.concat({...}, " ")
+			local result = os.date("%Y-%m-%d %H:%M:%S: ") .. msg
 			print(result)
 		end
 	end
@@ -771,6 +808,8 @@ else
 	geosite_update = has_xray and (uci_get("@global_rules[0]", "geosite_update") or "0") or "0"
 end
 if gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geoip_update == "0" and geosite_update == "0" then
+	append_rule_log("未勾选需要更新的规则项。")
+	write_rule_state("warn")
 	update_lock:close()
 	return
 end
@@ -835,6 +874,7 @@ if reboot == 1 and not is_auto_sync then
 	uci_save(true)
 end
 log("规则更新完毕...\n")
+write_rule_state(rule_had_error and "error" or "ok")
 
 update_lock:close()
 if reboot == 1 and not is_auto_sync then
