@@ -452,6 +452,42 @@ local function gateway_graceful_stop_cmd()
 	return "if [ -x " .. shellquote(oc_cli) .. " ]; then " .. shellquote(oc_cli) .. " gateway stop >/dev/null 2>&1 || true; fi"
 end
 
+-- 按 argv 找服务进程。pgrep -f 是子串匹配，sys.exec 自己的 sh -c 命令行就含 "openclaw-gateway"，
+-- 会把调用者和任何恰好含该词的进程一起杀掉。
+local function oc_service_pids(include_pty)
+	local pids = {}
+	local iter = nixio.fs.dir("/proc")
+	if not iter then return pids end
+	for name in iter do
+		if name:match("^%d+$") then
+			local f = io.open("/proc/" .. name .. "/cmdline", "rb")
+			local raw = f and f:read(4096) or ""
+			if f then f:close() end
+			local argv = {}
+			for a in raw:gmatch("[^%z]+") do argv[#argv + 1] = a end
+			local a0 = argv[1] or ""
+			local is_node = a0 == "node" or a0:match("/node$") ~= nil
+			local hit = a0:match("^openclaw%-gateway%s*$") ~= nil
+			if not hit and is_node then
+				for i = 2, #argv - 1 do
+					if argv[i] == "gateway" and argv[i + 1] == "run" then hit = true break end
+				end
+				if include_pty and (argv[2] or ""):match("/web%-pty%.js$") then hit = true end
+			end
+			if hit then pids[#pids + 1] = name end
+		end
+	end
+	return pids
+end
+
+local function kill_oc_service_pids(signal, include_pty)
+	local sys = require "luci.sys"
+	local pids = oc_service_pids(include_pty)
+	if #pids > 0 then
+		sys.exec("kill -" .. signal .. " " .. table.concat(pids, " ") .. " >/dev/null 2>&1 || true")
+	end
+end
+
 local function ensure_port_free(port)
 	local sys = require "luci.sys"
 	if not port or port == "" then return end
@@ -490,11 +526,11 @@ local function ensure_port_free(port)
 			end
 		else
 			-- 未能解析 PID，则尝试批量杀死关键进程名
-			sys.exec("pgrep -f openclaw-gateway 2>/dev/null | xargs -r kill -TERM 2>/dev/null || true")
+			kill_oc_service_pids("TERM")
 			os.execute("sleep 1")
 			local still3 = sys.exec(check_cmd) or ""
 			if still3:match("%S") then
-				sys.exec("pgrep -f openclaw-gateway 2>/dev/null | xargs -r kill -9 2>/dev/null || true")
+				kill_oc_service_pids("KILL")
 			end
 		end
 	end
@@ -711,15 +747,46 @@ function action_status()
 			-- 内存 (VmRSS from /proc)
 			local rss = sys.exec("awk '/VmRSS/{print $2}' /proc/" .. pid .. "/status 2>/dev/null"):gsub("%s+", "")
 			result.memory_kb = tonumber(rss) or 0
-			-- 运行时间
-			local stat_time = sys.exec("stat -c %Y /proc/" .. pid .. " 2>/dev/null"):gsub("%s+", "")
-			local start_ts = tonumber(stat_time) or 0
-			if start_ts > 0 then
-				local uptime_s = os.time() - start_ts
-				local hours = math.floor(uptime_s / 3600)
+			-- 运行时间: 直接读取 /proc/uptime 与 /proc/<pid>/stat (不依赖 BusyBox 缺失的 stat 命令，也不受 NTP 校时影响)
+			local uptime_s
+			local uf = io.open("/proc/uptime", "r")
+			local sf = io.open("/proc/" .. pid .. "/stat", "r")
+			if uf and sf then
+				local sys_up = tonumber((uf:read("*l") or ""):match("^([%d%.]+)"))
+				local stat_line = sf:read("*l") or ""
+				local rest = stat_line:match("^.*%)%s+(.+)$")
+				if sys_up and rest then
+					local idx, start_ticks = 0, nil
+					for tok in rest:gmatch("%S+") do
+						idx = idx + 1
+						if idx == 20 then
+							start_ticks = tonumber(tok)
+							break
+						end
+					end
+					if start_ticks then
+						uptime_s = math.floor(sys_up - start_ticks / 100)
+					end
+				end
+			end
+			if uf then uf:close() end
+			if sf then sf:close() end
+			if not uptime_s then
+				local ok_fs, nfs = pcall(require, "nixio.fs")
+				local mtime = ok_fs and nfs and nfs.stat("/proc/" .. pid, "mtime") or 0
+				if mtime and mtime > 0 then
+					uptime_s = os.time() - mtime
+				end
+			end
+			if uptime_s then
+				if uptime_s < 0 then uptime_s = 0 end
+				local days = math.floor(uptime_s / 86400)
+				local hours = math.floor((uptime_s % 86400) / 3600)
 				local mins = math.floor((uptime_s % 3600) / 60)
 				local secs = uptime_s % 60
-				if hours > 0 then
+				if days > 0 then
+					result.uptime = string.format("%dd %dh %dm", days, hours, mins)
+				elseif hours > 0 then
 					result.uptime = string.format("%dh %dm %ds", hours, mins, secs)
 				elseif mins > 0 then
 					result.uptime = string.format("%dm %ds", mins, secs)
@@ -1021,7 +1088,7 @@ function action_uninstall()
 	-- 3. 终极无感化清理僵尸进程
 	sys.exec("for p in " .. port .. " " .. pty_port .. "; do pid=$(netstat -tulnp 2>/dev/null | grep \":$p \" | awk '{print $7}' | cut -d'/' -f1); [ -n \"$pid\" ] && kill -9 \"$pid\" 2>/dev/null; done")
 	sys.exec("ss -tulnp 2>/dev/null | awk '/:" .. port .. " |:" .. pty_port .. " /{print $NF}' | awk -F',' '{print $2}' | awk -F'=' '{print $2}' | xargs -r kill -9 2>/dev/null")
-	sys.exec("pgrep -f 'openclaw-gateway|web-pty.js' 2>/dev/null | xargs -r kill -9 2>/dev/null")
+	kill_oc_service_pids("KILL", true)
 	-- BusyBox pgrep 没有 -u，按 /proc 属主枚举服务用户的进程
 	sys.exec("ls -ld /proc/[0-9]* 2>/dev/null | awk '$3 == \"openclaw\" { p = $NF; sub(\".*/\", \"\", p); print p }' | xargs -r kill -9 2>/dev/null")
 
@@ -1254,21 +1321,75 @@ function action_backup()
 
 	-- NODE_ICU_DATA: musl 小 ICU 构建的 Node.js 缺少它时 OpenClaw 启动即崩溃
 	-- (Invalid regular expression ... \p{Extended_Pictographic})，备份因此从未成功过。
-	local env_prefix = string.format(
-		"HOME=%s OPENCLAW_HOME=%s " ..
-		"OPENCLAW_STATE_DIR=%s OPENCLAW_CONFIG_PATH=%s " ..
-		"NODE_ICU_DATA=%s PATH=%s:%s:$PATH ",
-		shellquote(install_path .. "/data"), shellquote(install_path .. "/data"),
-		shellquote(install_path .. "/data/.openclaw"), shellquote(install_path .. "/data/.openclaw/openclaw.json"),
-		shellquote(install_path .. "/node/share/icu"),
-		shellquote(install_path .. "/node/bin"), shellquote(install_path .. "/global/bin")
-	)
+	-- 必须以 openclaw 用户 + export 环境变量 + TMPDIR 运行 CLI：
+	-- OpenClaw 2026.9.36+ 以 root (UID 0) 访问属主为 openclaw 的 data/.cache/openclaw-0 会报 Unsafe fallback temp dir。
+	local data_dir = install_path .. "/data"
+	local oc_data_dir = data_dir .. "/.openclaw"
+	local tmp_dir = data_dir .. "/.tmp"
+	local cache_dir = data_dir .. "/.cache"
 	local cli = shellquote(node_bin) .. " " .. shellquote(oc_entry)
 
-	-- 备份目录 (openclaw backup create 输出到 CWD，需要 cd)
-	local oc_data_dir = install_path .. "/data/.openclaw"
-	local backup_dir = oc_data_dir .. "/backups"
-	local cd_prefix = "mkdir -p " .. shellquote(backup_dir) .. " && cd " .. shellquote(backup_dir) .. " && "
+	-- 备份目录必须位于 OPENCLAW_STATE_DIR (.openclaw) 之外，避免完整备份递归打包已有备份
+	-- 与 openclaw-upgrade-state.sh / oc-config.sh 统一使用 data/backups，并兼容迁移旧位置 data/.openclaw/backups
+	local backup_dir = data_dir .. "/backups"
+	local legacy_backup_dir = oc_data_dir .. "/backups"
+	local legacy_iter = nixio.fs.dir(legacy_backup_dir)
+	if legacy_iter then
+		local migrated = false
+		for name in legacy_iter do
+			if oc_backup.valid_name(name) then
+				local src = legacy_backup_dir .. "/" .. name
+				local st = nixio.fs.stat(src)
+				if st and st.type == "reg" then
+					if not migrated then
+						sys.exec("mkdir -p " .. shellquote(backup_dir))
+						migrated = true
+					end
+					local dst = backup_dir .. "/" .. name
+					if not nixio.fs.stat(dst, "type") then
+						os.rename(src, dst)
+					end
+				end
+			end
+		end
+	end
+
+	local function run_backup_cli(subcmd)
+		local state_db_dir = oc_data_dir .. "/state"
+		local prep = string.format(
+			"mkdir -p %s %s %s 2>/dev/null; " ..
+			"if id openclaw >/dev/null 2>&1; then " ..
+			"chown openclaw:openclaw %s %s %s %s 2>/dev/null || true; " ..
+			-- 备份目录要递归改属主: 上传的和旧目录迁来的备份属 root (600)，verify 以 openclaw 运行会读不到
+			"chown -R openclaw:openclaw %s %s %s 2>/dev/null || true; " ..
+			"[ -d %s ] && chown -R openclaw:openclaw %s 2>/dev/null || true; " ..
+			"chmod 700 %s 2>/dev/null || true; " ..
+			"chmod 755 %s %s 2>/dev/null || true; " ..
+			"fi; ",
+			shellquote(backup_dir), shellquote(tmp_dir), shellquote(cache_dir),
+			shellquote(data_dir), shellquote(backup_dir), shellquote(tmp_dir), shellquote(cache_dir),
+			shellquote(backup_dir), shellquote(tmp_dir), shellquote(cache_dir),
+			shellquote(state_db_dir), shellquote(state_db_dir),
+			shellquote(backup_dir),
+			shellquote(tmp_dir), shellquote(cache_dir)
+		)
+		local inner = string.format(
+			"cd %s && export HOME=%s OPENCLAW_HOME=%s OPENCLAW_STATE_DIR=%s OPENCLAW_CONFIG_PATH=%s " ..
+			"NODE_ICU_DATA=%s TMPDIR=%s PATH=%s:%s:$PATH && %s %s",
+			shellquote(backup_dir),
+			shellquote(data_dir), shellquote(data_dir),
+			shellquote(oc_data_dir), shellquote(oc_data_dir .. "/openclaw.json"),
+			shellquote(install_path .. "/node/share/icu"),
+			shellquote(tmp_dir),
+			shellquote(install_path .. "/node/bin"), shellquote(install_path .. "/global/bin"),
+			cli, subcmd
+		)
+		local full_cmd = prep .. openclaw_user_runner_cmd() ..
+			"if [ \"$(id -u 2>/dev/null || echo 1)\" = \"0\" ] && id openclaw >/dev/null 2>&1; then " ..
+			"_oc_as_openclaw " .. shellquote(inner) .. " 2>&1; " ..
+			"else sh -c " .. shellquote(inner) .. " 2>&1; fi"
+		return sys.exec(full_cmd) or ""
+	end
 
 	local function list_backup_names()
 		local names = {}
@@ -1350,15 +1471,15 @@ function action_backup()
 
 	if action == "create" then
 		local only_config = http.formvalue("only_config") or "1"
-		local backup_cmd
+		local subcmd
 		if only_config == "1" then
-			backup_cmd = cd_prefix .. env_prefix .. cli .. " backup create --only-config --no-include-workspace 2>&1"
+			subcmd = "backup create --only-config --no-include-workspace"
 		else
-			backup_cmd = cd_prefix .. "HOME=" .. shellquote(backup_dir) .. " " .. env_prefix .. cli .. " backup create --no-include-workspace 2>&1"
+			subcmd = "backup create --no-include-workspace"
 		end
-		local output = sys.exec(backup_cmd) or ""
+		local output = run_backup_cli(subcmd)
 		-- 完整备份可能输出到 HOME，移动到 backup_dir
-		sys.exec("mv " .. shellquote(install_path .. "/data") .. "/*-openclaw-backup.tar.gz " .. shellquote(backup_dir) .. "/ 2>/dev/null")
+		sys.exec("mv " .. shellquote(data_dir) .. "/*-openclaw-backup.tar.gz " .. shellquote(backup_dir) .. "/ 2>/dev/null")
 		-- 以归档实际落盘为准判断成败，CLI 崩溃时不能返回 ok
 		local reported = output:match("([%S]+%-openclaw%-backup%.tar%.gz)")
 		local created = reported and oc_backup.valid_name(reported:match("([^/]+)$") or "")
@@ -1381,7 +1502,7 @@ function action_backup()
 			return
 		end
 		local latest = backup_dir .. "/" .. names[1].name
-		local output = sys.exec(env_prefix .. cli .. " backup verify " .. shellquote(latest) .. " 2>&1")
+		local output = run_backup_cli("backup verify " .. shellquote(latest))
 		reply({
 			status = "ok",
 			action = "verify",
@@ -1436,7 +1557,15 @@ function action_backup()
 		-- 等待端口释放
 		sys.exec("sleep 2")
 
-		-- 5) 只解压备份中的状态目录子树，写入当前状态目录
+		-- 5) 删掉将被替换的 SQLite 库残留的 -wal/-shm/-journal，否则旧日志会回放到恢复出的库上
+		for _, rel in ipairs(oc_backup.sqlite_members(names_text, info)) do
+			local target = oc_data_dir .. "/" .. rel
+			for _, suffix in ipairs({ "-wal", "-shm", "-journal" }) do
+				os.remove(target .. suffix)
+			end
+		end
+
+		-- 6) 只解压备份中的状态目录子树，写入当前状态目录
 		--    (兼容从其它安装路径迁移，且归档中的其它路径不会被写到磁盘)
 		sys.exec("mkdir -p " .. shellquote(oc_data_dir))
 		local extract_out = sys.exec(string.format(
@@ -1446,10 +1575,10 @@ function action_backup()
 		local extract_rc = tonumber(extract_out:match("__EXIT:(%d+)__") or "1")
 		extract_out = extract_out:gsub("%s*__EXIT:%d+__%s*$", "")
 
-		-- 6) 修复权限
+		-- 7) 修复权限
 		fix_openclaw_state_permissions(install_path .. "/data")
 
-		-- 7) 重启服务
+		-- 8) 重启服务
 		sys.exec("/etc/init.d/openclaw start >/dev/null 2>&1 &")
 
 		if extract_rc ~= 0 then
@@ -1495,6 +1624,7 @@ function action_backup()
 			reply({ status = "error", message = name })
 			return
 		end
+		local st = nixio.fs.stat(path)
 		local f = io.open(path, "rb")
 		if not f then
 			reply({ status = "error", message = "无法读取备份文件" })
@@ -1502,11 +1632,21 @@ function action_backup()
 		end
 		http.header("Content-Disposition", 'attachment; filename="' .. name .. '"')
 		http.header("Cache-Control", "no-store")
+		if st and st.size then
+			http.header("Content-Length", tostring(st.size))
+		end
 		http.prepare_content("application/gzip")
+		-- OpenWrt 23.05+ (ucode LuCI) 下 luci.http.write() 走 L.print() 会被 render_action() 整包缓存在内存，
+		-- 直接调用 _G.L.http:write() 可绕过缓冲流式写出，避免大备份 OOM 或超时；旧版 Lua LuCI 回退到 http.write()。
+		local use_ucode_stream = (_G.L and _G.L.http and _G.L.http.write ~= nil)
 		while true do
 			local block = f:read(65536)
 			if not block then break end
-			http.write(block)
+			if use_ucode_stream then
+				_G.L.http:write(block)
+			else
+				http.write(block)
+			end
 		end
 		f:close()
 	elseif action == "upload_begin" then
@@ -1533,7 +1673,7 @@ function action_backup()
 			return
 		end
 		f:close()
-		reply({ status = "ok", upload_id = id, chunk_b64 = 262144 })
+		reply({ status = "ok", upload_id = id, chunk_b64 = 65536 })
 	elseif action == "upload_chunk" then
 		local id = oc_backup.valid_upload_id(http.formvalue("upload_id"))
 		local offset = tonumber(http.formvalue("offset") or "")
@@ -2718,7 +2858,7 @@ function action_devices_approve()
 	end
 	http.write_json({
 		status = status,
-		error_code = status == "ok" and nil or (aggregate_error_code or "APPROVAL_FAILED"),
+		error_code = status ~= "ok" and (aggregate_error_code or "APPROVAL_FAILED") or nil,
 		success_count = success_count,
 		fail_count = fail_count,
 		unconfirmed_count = unconfirmed_count,

@@ -15,6 +15,9 @@ config global 'global'
 	option rail_collapsed '0'
 	# Open every section of the side menu, not just the current one
 	option menu_expanded '0'
+	# Enhanced animation: CPU, memory and traffic refresh every 2 s instead of 5 s
+	# auto = on for routers with 2 or more CPU cores | 1 = on | 0 = off
+	option enhanced_motion 'auto'
 	# Network map: refresh interval in seconds (3-60) and live traffic animation
 	option netmap_interval '5'
 	option netmap_animate '1'

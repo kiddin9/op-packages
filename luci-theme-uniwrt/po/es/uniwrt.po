@@ -723,3 +723,21 @@ msgid "%d device connected"
 msgid_plural "%d devices connected"
 msgstr[0] "%d dispositivo conectado"
 msgstr[1] "%d dispositivos conectados"
+
+msgid "Enhanced animation"
+msgstr "Animación mejorada"
+
+msgid "Refresh CPU, memory and traffic every 2 seconds instead of 5, for the smoothest live figures and graph. Each refresh is a few small requests, so turn it off on a slow router."
+msgstr "Actualiza CPU, memoria y tráfico cada 2 segundos en lugar de 5, para que las cifras y el gráfico en vivo sean lo más fluidos posible. Cada actualización son unas pocas solicitudes pequeñas, así que desactívala en un router lento."
+
+msgid "Automatic (on for routers with 2 or more CPU cores)"
+msgstr "Automático (activada en routers con 2 o más núcleos de CPU)"
+
+msgid "On"
+msgstr "Activada"
+
+msgid "Off"
+msgstr "Desactivada"
+
+msgid "%ds"
+msgstr "%ds"

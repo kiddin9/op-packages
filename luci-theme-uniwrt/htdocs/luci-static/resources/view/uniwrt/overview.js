@@ -14,6 +14,13 @@ var callAssoc = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ '
 /* usteer (optional): stations of the other access points it peers with */
 var callUsteer = rpc.declare({ object: 'usteer', method: 'get_clients', expect: { '': {} } });
 var callNetDevs = rpc.declare({ object: 'network.device', method: 'status', expect: { '': {} } });
+var callNetDev  = rpc.declare({ object: 'network.device', method: 'status', params: [ 'name' ], expect: { '': {} } });
+
+/* per-tab session memory: figures that never change while the router runs
+   (board, cores, sensors, conntrack limit) and the last readings, so coming
+   back to the Overview paints at once and refreshes in the background */
+function sget(k) { try { return JSON.parse(sessionStorage.getItem('uniwrt-ov-' + k) || 'null'); } catch (e) { return null; } }
+function sset(k, v) { try { sessionStorage.setItem('uniwrt-ov-' + k, JSON.stringify(v)); } catch (e) {} }
 /* how busy a radio's channel is: cumulative airtime counters, read per refresh */
 var callSurvey = rpc.declare({ object: 'iwinfo', method: 'survey', params: [ 'device' ], expect: { results: [] } });
 
@@ -108,6 +115,41 @@ function resolvePath(tree, candidates, re, hint) {
 	return re ? searchTree(tree, re, hint) : null;
 }
 
+/* Count a number shown in `el` from its previous value to `to` over `ms`
+   (one shared requestAnimationFrame loop for the whole page, running only
+   while something is moving; text is rewritten only when the formatted
+   value changes). `to` may be an array for texts built from several numbers.
+   Skipped (set directly) for reduced motion and hidden tabs. */
+function tween(el, to, fmt, ms) {
+	if (!el) return;
+	var T = window.__uniwrtTween || (window.__uniwrtTween = (function() {
+		var items = new Map(), raf = 0;
+		function ease(k) { return k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; }
+		function mix(a, b, e) { return Array.isArray(b) ? b.map(function(v, i) { return a[i] + (v - a[i]) * e; }) : a + (b - a) * e; }
+		function show(el, v, fmt) { var s = fmt(v); if (el.textContent !== s) el.textContent = s; }
+		function step(t) {
+			raf = 0;
+			items.forEach(function(it, el) {
+				var k = Math.min(1, (t - it.t0) / it.ms);
+				el._uv = mix(it.from, it.to, ease(k));
+				/* text changes need layout: ~20 updates a second reads as smooth counting */
+				if (k >= 1 || t - (it.shown || 0) >= 48) { it.shown = t; show(el, el._uv, it.fmt); }
+				if (k >= 1) items.delete(el);
+			});
+			if (items.size) raf = window.requestAnimationFrame(step);
+		}
+		return function(el, to, fmt, ms) {
+			var from = el._uv, still = document.hidden ||
+				(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+			var ok = from != null && (Array.isArray(to) ? Array.isArray(from) && from.length === to.length && to.every(isFinite) && from.every(isFinite) : isFinite(from) && isFinite(to));
+			if (!ok || still) { items.delete(el); el._uv = to; show(el, to, fmt); return; }
+			items.set(el, { from: from, to: to, fmt: fmt, ms: ms || 800, t0: window.performance.now() });
+			if (!raf) raf = window.requestAnimationFrame(step);
+		};
+	})());
+	T(el, to, fmt, ms);
+}
+
 /* meters are driven by a composited transform rather than width */
 function setMeter(meterEl, pct) {
 	if (!meterEl) return;
@@ -160,7 +202,15 @@ return view.extend({
 	cores: 1,
 
 	load: function() {
-		var self = this;
+		var self = this, st = sget('static'), last = sget('info');
+		/* known from earlier in this session: only the (cached) menu is awaited */
+		if (st && last) {
+			self.cores = st.cores; self.sensors = st.sensors; self.connMax = st.connMax;
+			return L.resolveDefault(ui.menu.load(), {}).then(function(menu) {
+				self.menuTree = menu || {};
+				return [ st.board, last, '', menu ];
+			});
+		}
 		return Promise.all([
 			L.resolveDefault(callBoard(), {}),
 			L.resolveDefault(callInfo(), {}),
@@ -173,6 +223,8 @@ return view.extend({
 			var m = String(d[2] || '').match(/^processor\s*:/gm);
 			self.cores = (m && m.length) || 1;
 			self.menuTree = d[3] || {};
+			sset('static', { board: d[0], cores: self.cores, sensors: self.sensors || [], connMax: self.connMax || 0 });
+			sset('info', Object.assign({ _at: Date.now() }, d[1]));
 			return d;
 		});
 	},
@@ -293,10 +345,13 @@ return view.extend({
 				])
 			]),
 			/* last five minutes, drawn from the readings this page already takes */
-			svgNode('<svg class="u-tp-graph" id="u-ov-graph" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">'
-				+ '<line class="u-tp-grid" x1="0" y1="40" x2="300" y2="40"/>'
-				+ '<path class="u-tp-area-rx" d=""/><path class="u-tp-area-tx" d=""/>'
-				+ '<path class="u-tp-line-rx" d=""/><path class="u-tp-line-tx" d=""/></svg>'),
+			/* the box clips; the SVG inside slides (a composited layer) */
+			E('div', { 'class': 'u-tp-graph' }, [
+				svgNode('<svg class="u-tp-roll" id="u-ov-graph" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">'
+					+ '<line class="u-tp-grid" x1="-300" y1="40" x2="600" y2="40"/>'
+					+ '<path class="u-tp-area-rx" d=""/><path class="u-tp-area-tx" d=""/>'
+					+ '<path class="u-tp-line-rx" d=""/><path class="u-tp-line-tx" d=""/></svg>')
+			]),
 			E('div', { 'class': 'u-tp-graph-meta' }, [
 				E('span', { 'id': 'u-ov-graph-span' }, [ _('Last minute') ]),
 				E('span', { 'id': 'u-ov-graph-max' }, [ '' ])
@@ -401,15 +456,75 @@ return view.extend({
 				self.updateWifi(d[2]);
 				self.updateClients(d[3], d[4], d[1], d[2], { ifs: apIfs, r: [ d[5], d[6] ] });
 				self.updateTop(apIfs, d[5]);
-				self.updateThroughput(d[4], d[1]);
+				if (!self.fast) self.updateThroughput(d[4], d[1]);
+				sset('info', Object.assign({ _at: Date.now() }, d[0]));
+				sset('snap', { ifaces: d[1], wifi: d[2], hints: d[3], apIfs: apIfs, surveyIfs: self._surveyIfs, staCount: self.staCount,
+				               busy: self.busy, temps: self.temps, conn: d[9], wan: self._wan, wanName: self._wanName });
 			});
 		}, 5);
 
+		/* Enhanced animation (System -> UniWRT Theme): the WAN counters are read
+		   every 2 s on their own, one small call, so throughput and the graph
+		   move in finer steps; CPU and memory come from the header, which
+		   refreshes at the same pace. */
+		this.fast = (window.__uniwrtEvery || 5) <= 2 || this.motionSetting() === '1' ||
+			(this.motionSetting() !== '0' && (this.cores || 1) >= 2);
+		if (this.fast) poll.add(function() {
+			if (document.hidden || !self._wan) return;
+			return L.resolveDefault(callNetDev(self._wan), null).then(function(st) {
+				if (!st || !st.statistics) return;
+				var devs = {}; devs[self._wan] = st;
+				self.updateThroughput(devs, self._ifaces);
+				var sh = window.__uniwrtInfo;
+				if (sh && Date.now() - sh.t < 3000) self.update(sh.info);
+			});
+		}, 2);
+
+		/* coming back within this session: paint the last readings at once */
+		var snap = sget('snap');
+		if (snap) {
+			self._ifaces = snap.ifaces; self._apIfs = snap.apIfs || []; self._surveyIfs = snap.surveyIfs || [];
+			self.staCount = snap.staCount || {}; self.busy = snap.busy || {}; self.temps = snap.temps || [];
+			self._wan = snap.wan; self._wanName = snap.wanName;
+			self.updateConn(snap.conn);
+			self.update(info);
+			self.updateIfaces(snap.ifaces); self.updateWifi(snap.wifi);
+			if (snap.pre) self.updateClients(snap.hints, null, snap.ifaces, snap.wifi, snap.pre);
+			self.drawGraph(null, null);
+			var lastPt = (self._pts || [])[(self._pts || []).length - 1];
+			if (lastPt) { tween(root.querySelector('#u-ov-rx'), lastPt[1], fmtRate); tween(root.querySelector('#u-ov-tx'), lastPt[2], fmtRate); }
+		}
+
 		/* first interface/wifi/clients/throughput paint */
 		Promise.all([ L.resolveDefault(callIfDump(), []), L.resolveDefault(callWifi(), {}), L.resolveDefault(callHints(), {}), L.resolveDefault(callNetDevs(), {}) ])
-			.then(function(d) { self._ifaces = d[0]; self.updateIfaces(d[0]); self.updateWifi(d[1]); self.updateClients(d[2], d[3], d[0], d[1]); self.updateThroughput(d[3], d[0]); });
+			.then(function(d) {
+				self._ifaces = d[0]; self.updateIfaces(d[0]); self.updateWifi(d[1]); self.updateClients(d[2], d[3], d[0], d[1]); self.updateThroughput(d[3], d[0]);
+				var old = sget('snap') || {};
+				sset('snap', Object.assign(old, { ifaces: d[0], wifi: d[1], hints: d[2], wan: self._wan, wanName: self._wanName }));
+			});
+
+		/* the uptime card is a clock: it ticks every second in the browser
+		   from the last reading, no router request involved */
+		window.setInterval(function() { if (!document.hidden) self.clock(); }, 1000);
 
 		return root;
+	},
+
+	motionSetting: function() {
+		return document.documentElement.getAttribute('data-uniwrt-motion') || 'auto';
+	},
+
+	clock: function() {
+		var u = this._up, root = this.root;
+		if (!u || !root) return;
+		var gone = Math.floor((Date.now() - u.at) / 1000), el = root.querySelector('#u-ov-up'), sub = root.querySelector('#u-ov-up-sub');
+		var up = u.uptime + gone, d = Math.floor(up / 86400), h = Math.floor(up % 86400 / 3600), m = Math.floor(up % 3600 / 60), sec = up % 60;
+		var txt = (d ? _('%dd').format(d) + ' ' : '') + ((d || h) ? _('%dh').format(h) + ' ' : '') + _('%dm').format(m) + ' ' + _('%ds').format(sec);
+		if (el && el.textContent !== txt) el.textContent = txt;
+		if (sub && u.clock) {
+			var t = new Date((u.clock + gone) * 1000);
+			sub.textContent = u.utc ? t.toLocaleString(undefined, { timeZone: 'UTC' }) : t.toLocaleString();
+		}
 	},
 
 	update: function(info) {
@@ -424,7 +539,7 @@ return view.extend({
 			   show the same figure; the load average until it has one */
 			var sh = window.__uniwrtInfo;
 			var pct = (sh && sh.cpu != null && Date.now() - sh.t < 12000) ? sh.cpu : Math.min(load1 / cores, 1) * 100;
-			$('u-ov-cpu').textContent = pct.toFixed(0) + '%';
+			tween($('u-ov-cpu'), pct, function(v) { return v.toFixed(0) + '%'; });
 			var meter = $('u-ov-cpu-meter');
 			if (meter) { meter.className = 'u-meter ' + level(pct); setMeter(meter, pct); }
 			var sub = $('u-ov-cpu-sub'), soc = (this.temps || []).filter(function(t) { return t.kind === 'soc'; })[0];
@@ -435,18 +550,23 @@ return view.extend({
 		if (info.memory && info.memory.total && $('u-ov-ram')) {
 			var total = info.memory.total, avail = info.memory.available || info.memory.free, used = total - avail;
 			var pctR = used / total * 100;
-			$('u-ov-ram').textContent = pctR.toFixed(0) + '%';
+			tween($('u-ov-ram'), pctR, function(v) { return v.toFixed(0) + '%'; });
 			var mr = $('u-ov-ram-meter');
 			if (mr) { mr.className = 'u-meter ' + level(pctR); setMeter(mr, pctR); }
 			$('u-ov-ram-sub').textContent = fmtBytes(used) + ' / ' + fmtBytes(total);
 		}
 		if (info.uptime && $('u-ov-up')) {
-			$('u-ov-up').textContent = fmtUptime(info.uptime);
-			$('u-ov-up').style.fontSize = '1.4rem';
+			/* the clock() ticker carries it on between readings */
 			/* 'unixtime' is the real instant; 'localtime' is already shifted by the
-			   router's UTC offset, so it may only be shown as if it were UTC */
-			if (info.unixtime) $('u-ov-up-sub').textContent = new Date(info.unixtime * 1000).toLocaleString();
-			else if (info.localtime) $('u-ov-up-sub').textContent = new Date(info.localtime * 1000).toLocaleString(undefined, { timeZone: 'UTC' });
+			   router's UTC offset, so it may only be shown as if it were UTC.
+			   A reading remembered from earlier carries the time it was taken. */
+			var at = info._at || Date.now(), u = this._up;
+			/* keep ticking from the running clock unless it drifted: a fresh
+			   reading must never make it step back a second */
+			var drift = u ? Math.abs(u.uptime + (at - u.at) / 1000 - info.uptime) : 99;
+			if (drift > 2) this._up = { uptime: info.uptime, at: at, clock: info.unixtime || info.localtime || 0, utc: !info.unixtime };
+			$('u-ov-up').style.fontSize = '1.4rem';
+			this.clock();
 		}
 		this.updateStorage(info);
 	},
@@ -485,20 +605,40 @@ return view.extend({
 		rows.sort(function(a, b) { return (b.down + b.up) - (a.down + a.up); });
 		rows = rows.slice(0, 5);
 		var max = rows.length ? rows[0].down + rows[0].up : 1, list = box.querySelector('#u-ov-top-list');
-		list.replaceChildren.apply(list, rows.length ? rows.map(function(r) {
-			var h = hints[r.mac] || hints[r.mac.toLowerCase()] || {}, name = h.name || (h.ipaddrs || [])[0] || h.ipv4 || r.mac;
-			return E('div', { 'class': 'u-ov-top-row', 'title': r.mac }, [
-				E('span', { 'class': 'u-ov-top-name' }, [ name ]),
-				E('span', { 'class': 'u-ov-top-rate' }, [ '\u2193 ' + fmtRate(r.down) + '  \u2191 ' + fmtRate(r.up) + ' Mbps' ]),
-				E('span', { 'class': 'u-ov-top-bar' }, [ E('i', { 'style': 'transform:scaleX(' + ((r.down + r.up) / max).toFixed(3) + ')' }) ])
-			]);
-		}) : [ E('div', { 'class': 'u-card-sub' }, [ this._staSeen ? _('No Wi-Fi traffic right now') : _('Measuring…') ]) ]);
+		/* rows are kept per device and updated in place, so their bars glide
+		   and a change of ranking only moves rows */
+		var old = {};
+		Array.prototype.forEach.call(list.children, function(c) { if (c.getAttribute('data-mac')) old[c.getAttribute('data-mac')] = c; });
+		if (!rows.length) {
+			list.replaceChildren(E('div', { 'class': 'u-card-sub' }, [ this._staSeen ? _('No Wi-Fi traffic right now') : _('Measuring…') ]));
+		} else {
+			Array.prototype.slice.call(list.children).forEach(function(c) { if (!c.getAttribute('data-mac')) c.remove(); });
+			rows.forEach(function(r) {
+				var h = hints[r.mac] || hints[r.mac.toLowerCase()] || {}, name = h.name || (h.ipaddrs || [])[0] || h.ipv4 || r.mac;
+				var el = old[r.mac], fresh = !el;
+				if (fresh) el = E('div', { 'class': 'u-ov-top-row', 'data-mac': r.mac, 'title': r.mac }, [
+					E('span', { 'class': 'u-ov-top-name' }, [ '' ]),
+					E('span', { 'class': 'u-ov-top-rate' }, [ '' ]),
+					E('span', { 'class': 'u-ov-top-bar' }, [ E('i') ])
+				]);
+				delete old[r.mac];
+				if (el.firstChild.textContent !== name) el.firstChild.textContent = name;
+				tween(el.children[1], [ r.down, r.up ], function(v) { return '↓ ' + fmtRate(v[0]) + '  ↑ ' + fmtRate(v[1]) + ' Mbps'; });
+				list.appendChild(el);   /* moves an existing row into its new place */
+				var bar = el.lastChild.firstChild, w = 'scaleX(' + ((r.down + r.up) / max).toFixed(3) + ')';
+				if (fresh) window.requestAnimationFrame(function() { bar.style.transform = w; }); else bar.style.transform = w;
+			});
+			Object.keys(old).forEach(function(m) { old[m].remove(); });
+		}
 		this._staSeen = true;
 	},
 
-	/* Download/upload over the last five minutes (bytes/s): one SVG with four
-	   path attributes updated per refresh. The readings are kept for the
-	   browser session, so the graph survives switching pages. */
+	/* Download/upload over the last five minutes (bytes/s), drawn as one SVG.
+	   The graph runs one reading behind: each new point is drawn just past the
+	   right edge and the curves glide left over the next refresh interval (a
+	   composited transform, no redraw per frame), so it scrolls continuously
+	   instead of jumping every 5 s. Readings are kept for the browser session,
+	   so the graph survives switching pages. */
 	drawGraph: function(rx, tx) {
 		var svg = (this.root || document).querySelector('#u-ov-graph');
 		if (!svg) return;
@@ -506,30 +646,49 @@ return view.extend({
 		if (!pts) { try { pts = JSON.parse(sessionStorage.getItem(key) || '[]'); } catch (e) {} }
 		if (!Array.isArray(pts)) pts = [];
 		if (rx != null) pts.push([ now, rx, tx ]);
-		pts = pts.filter(function(p) { return now - p[0] <= 300000; });
+		pts = pts.filter(function(p) { return now - p[0] <= 320000; });
 		this._pts = pts;
 		try { sessionStorage.setItem(key, JSON.stringify(pts)); } catch (e) {}
 
 		var max = 0;
 		pts.forEach(function(p) { max = Math.max(max, p[1], p[2]); });
-		var top = Math.max(max * 1.15, 125000);   /* never zoom in below 1 Mbps */
+		/* the scale grows at once but shrinks gently, so the curves don't jump */
+		var want = Math.max(max * 1.15, 125000);   /* never zoom in below 1 Mbps */
+		var top = this._top = this._top ? Math.max(want, this._top * .8 + want * .2) : want;
+		var n = pts.length, tEnd = n ? pts[n - 1][0] : now;
+		var step = n > 1 ? Math.min(15000, Math.max(1000, tEnd - pts[n - 2][0])) : 5000;
 		/* the time axis grows with the readings, from one minute up to five */
-		var span = pts.length ? Math.min(300, Math.max(60, Math.ceil((now - pts[0][0]) / 60000) * 60)) : 60;
-		function xOf(t) { return 300 - (now - t) / 1000 / span * 300; }
+		var span = n ? Math.min(300, Math.max(60, Math.ceil((tEnd - pts[0][0]) / 60000) * 60)) : 60;
+		var dx = step / 1000 / span * 300;
+		var P = pts.map(function(p) { return [ 300 + dx - (tEnd - p[0]) / 1000 / span * 300 ]; });
 		function path(i, area) {
-			if (pts.length < 2) return '';
-			var d = pts.map(function(p, k) {
-				return (k ? 'L' : 'M') + xOf(p[0]).toFixed(1) + ' ' + (80 - p[i] / top * 76).toFixed(1);
-			}).join('');
-			return area ? d + 'L300 80L' + xOf(pts[0][0]).toFixed(1) + ' 80Z' : d;
+			if (n < 2) return '';
+			var xy = P.map(function(x, k) { return [ x[0], 80 - pts[k][i] / top * 76 ]; }), f = function(v) { return v.toFixed(1); };
+			/* gently curved: each reading is a control point, segments meet halfway */
+			var d = 'M' + f(xy[0][0]) + ' ' + f(xy[0][1]);
+			for (var k = 1; k < n; k++)
+				d += 'Q' + f(xy[k - 1][0]) + ' ' + f(xy[k - 1][1]) + ' ' + f((xy[k - 1][0] + xy[k][0]) / 2) + ' ' + f((xy[k - 1][1] + xy[k][1]) / 2);
+			d += 'L' + f(xy[n - 1][0]) + ' ' + f(xy[n - 1][1]);
+			return area ? d + 'L' + f(xy[n - 1][0]) + ' 80L' + f(xy[0][0]) + ' 80Z' : d;
 		}
-		var el = svg.children;
-		el[1].setAttribute('d', path(1, true)); el[2].setAttribute('d', path(2, true));
-		el[3].setAttribute('d', path(1, false)); el[4].setAttribute('d', path(2, false));
+		var roll = svg, el = svg.querySelectorAll('path');
+		el[0].setAttribute('d', path(1, true)); el[1].setAttribute('d', path(2, true));
+		el[2].setAttribute('d', path(1, false)); el[3].setAttribute('d', path(2, false));
+		/* one interval in screen pixels: the SVG stretches its 300 units over the box */
+		var dxPx = dx / 300 * (svg.parentNode.clientWidth || 300);
+		var glide = rx != null && n > 1 && !document.hidden &&
+			!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+		roll.style.transition = 'none';
+		roll.style.transform = glide ? 'translateX(0px)' : 'translateX(' + (-dxPx).toFixed(1) + 'px)';
+		if (glide) {
+			void roll.getBoundingClientRect();
+			roll.style.transition = 'transform ' + step + 'ms linear';
+			roll.style.transform = 'translateX(' + (-dxPx).toFixed(1) + 'px)';
+		}
 		var lbl = (this.root || document).querySelector('#u-ov-graph-span');
 		if (lbl) lbl.textContent = N_(span / 60, 'Last minute', 'Last %d minutes').format(span / 60);
 		var m = (this.root || document).querySelector('#u-ov-graph-max');
-		if (m) m.textContent = pts.length > 1 ? _('max %s Mbps').format(fmtRate(max)) : _('Measuring…');
+		if (m) m.textContent = n > 1 ? _('max %s Mbps').format(fmtRate(max)) : _('Measuring…');
 	},
 
 	readTemps: function(vals) {
@@ -681,8 +840,8 @@ return view.extend({
 			if (dt > 0) {
 				var rxRate = Math.max(0, (rx - this._lastRx) / dt);
 				var txRate = Math.max(0, (tx - this._lastTx) / dt);
-				rxEl.textContent = fmtRate(rxRate);
-				txEl.textContent = fmtRate(txRate);
+				tween(rxEl, rxRate, fmtRate);
+				tween(txEl, txRate, fmtRate);
 				this.drawGraph(rxRate, txRate);
 				if (rxRate > rec.peakRx) rec.peakRx = rxRate;
 				if (txRate > rec.peakTx) rec.peakTx = txRate;
@@ -788,6 +947,8 @@ return view.extend({
 			L.resolveDefault(callUsteer(), {})
 		])).then(function(r) {
 			if (token !== self._clientsToken) return;
+			/* remembered with the other readings for an instant return */
+			var o = sget('snap'); if (o) { o.pre = { ifs: apIfs, r: r }; sset('snap', o); }
 			var list = [], seen = {};
 			function add(mac, kind, sub, signal) {
 				mac = String(mac).toUpperCase();

@@ -83,6 +83,13 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
+		o = s.option(form.ListValue, 'enhanced_motion', _('Enhanced animation'),
+			_('Refresh CPU, memory and traffic every 2 seconds instead of 5, for the smoothest live figures and graph. Each refresh is a few small requests, so turn it off on a slow router.'));
+		o.value('auto', _('Automatic (on for routers with 2 or more CPU cores)'));
+		o.value('1', _('On'));
+		o.value('0', _('Off'));
+		o.default = 'auto';
+
 		o = s.option(form.Flag, 'overview', _('UniWRT Overview page'),
 			_('Add a custom live "Overview" dashboard entry to the menu.'));
 		o.default = '1';

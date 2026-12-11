@@ -719,3 +719,21 @@ msgstr[0] "最近 %d 分钟"
 msgid "%d device connected"
 msgid_plural "%d devices connected"
 msgstr[0] "已连接 %d 台设备"
+
+msgid "Enhanced animation"
+msgstr "增强动画"
+
+msgid "Refresh CPU, memory and traffic every 2 seconds instead of 5, for the smoothest live figures and graph. Each refresh is a few small requests, so turn it off on a slow router."
+msgstr "每 2 秒（而不是 5 秒）刷新一次 CPU、内存和流量，让实时数据和图表最流畅。每次刷新都会发出几个小请求，因此在性能较弱的路由器上请关闭。"
+
+msgid "Automatic (on for routers with 2 or more CPU cores)"
+msgstr "自动（CPU 为 2 核或以上的路由器开启）"
+
+msgid "On"
+msgstr "开启"
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "%ds"
+msgstr "%d秒"

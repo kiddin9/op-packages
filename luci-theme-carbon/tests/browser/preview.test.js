@@ -2004,6 +2004,34 @@ test('settings page: buttons, links, fields and status text share one centre lin
 	}
 });
 
+test('settings page: expanded installation log keeps bottom padding inside its card', async () => {
+	for (const [width, expectedBottom] of [[1200, 20], [390, 16]]) {
+		const { page, context, errors } = await open('/src/tests/fixtures/settings.html', { width });
+		try {
+			await page.waitForSelector('body[data-ready]');
+			const logFold = page.locator('.cb-set-card > .cb-set-fold').last();
+			await logFold.locator('> summary').click();
+			const gaps = await page.evaluate(() => {
+				const folds = [...document.querySelectorAll('.cb-set-card > .cb-set-fold')];
+				const notesFold = folds[0], logFold = folds[folds.length - 1];
+				const card = logFold.closest('.cb-set-card').getBoundingClientRect();
+				const pre = logFold.querySelector('pre').getBoundingClientRect();
+				const link = notesFold.querySelector('.cb-set-link').getBoundingClientRect();
+				const nextRow = notesFold.nextElementSibling.getBoundingClientRect();
+				return {
+					logLeft: Math.round(pre.left - card.left),
+					logBottom: Math.round(card.bottom - pre.bottom),
+					notesBottom: Math.round(nextRow.top - link.bottom)
+				};
+			});
+			assert.equal(gaps.logBottom, expectedBottom, `${width}px: installation log bottom gap ${gaps.logBottom}px`);
+			assert.equal(gaps.logBottom, gaps.logLeft, `${width}px: bottom gap matches horizontal card padding`);
+			assert.equal(gaps.notesBottom, 16, `${width}px: release notes keeps 16px bottom gap without double margin`);
+			assert.deepEqual(errors, []);
+		} finally { await context.close(); }
+	}
+});
+
 test('settings page: device traffic source is automatic and has no setting', async () => {
 	for (const [width, query] of [[1200, ''], [390, '?readonly'], [320, '?native']]) {
 		const { page, context, errors } = await open('/src/tests/fixtures/settings.html' + query, { width });
