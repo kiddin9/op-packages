@@ -1,4 +1,3 @@
-<div id="app_version">
 <%
 local map = self.map
 local api = map.api
@@ -6,7 +5,7 @@ local com = self.com or require "luci.passwall.com"
 local free_kb = tonumber(api.trim(api.sys.exec("df -Pk /overlay / 2>/dev/null | awk 'NR==2{print $4}'")) or "") or 0
 local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) or ""
 -%>
-<div class="cbi-section" style="margin-top: 14px;">
+<div id="app_version" class="cbi-section" style="margin-top: 12px;">
 	<h3><%:App Update%></h3>
 	<div class="cbi-section-descr">
 		<%:Check installed core component versions or update binaries online.%>
@@ -14,7 +13,6 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		<span style="margin-left:8px;font-weight:600;color:<%=free_kb < 15360 and '#d97706' or '#16a34a'%>;"><%:Available Flash Space%>: <%=free_mb_str%></span>
 		<% end %>
 	</div>
-</div>
 
 <script type="text/javascript">
 	//<![CDATA[
@@ -248,20 +246,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 </script>
 
 <style>
-	#app_version > .cbi-value {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		margin-top: 0;
-		margin-bottom: 0;
-		padding-top: .25rem;
-		padding-bottom: .25rem;
-	}
-	#app_version > .cbi-value > .cbi-value-title {
-		padding-top: 0;
-		padding-bottom: 0;
-		line-height: 1.2;
-	}
+
 	#app_version .app-version-sub {
 		display: block;
 		font-size: .85em;

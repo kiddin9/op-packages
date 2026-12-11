@@ -6,6 +6,7 @@ m.redirect = api.url("node_subscribe")
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
+	return m
 end
 
 local has_singbox = api.finded_com("sing-box")

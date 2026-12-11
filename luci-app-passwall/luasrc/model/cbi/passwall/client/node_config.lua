@@ -6,6 +6,7 @@ m.redirect = api.url("node_list")
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
+	return m
 end
 
 formvalue_key = "cbid." .. m.config .. "." .. arg[1] .. "."

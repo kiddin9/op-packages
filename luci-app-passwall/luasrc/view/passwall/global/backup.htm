@@ -3,14 +3,13 @@ local map = self.map
 local api = map.api
 -%>
 
-<div class="cbi-section">
+<div class="cbi-section" id="pw_maintain_backup_sec">
 	<h3><%:Backup and Restore%></h3>
 	<div class="cbi-section-descr">
 		<%:Backup or Restore Client and Server Configurations.%>
 		<br>
 		<font color="red"><%:Note: Restoring configurations across different versions may cause compatibility issues.%></font>
 	</div>
-</div>
 
 <div class="cbi-value" id="_backup_div">
 	<label class="cbi-value-title"><%:Create Backup File%></label>
@@ -41,8 +40,8 @@ local api = map.api
 </div>
 
 <%
-local hide_menu_label = (translate("Hide in main menu:"):gsub("[:：]$", ""))
-local show_menu_label = (translate("Show in main menu:"):gsub("[:：]$", ""))
+local hide_menu_label = (translate("Hide in main menu:"):gsub("：$", ""):gsub(":$", ""))
+local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub(":$", ""))
 -%>
 <div class="cbi-value">
 	<label class="cbi-value-title"><%=hide_menu_label%></label>
@@ -59,8 +58,9 @@ local show_menu_label = (translate("Show in main menu:"):gsub("[:：]$", ""))
 		<span style="margin-left:8px;font-size:0.9em;opacity:0.85;"><%:Browser access:%> <a id="_pw_show_url" href="#"></a></span>
 	</div>
 </div>
+</div>
 
-<div class="cbi-section" style="margin-top: 12px;">
+<div class="cbi-section" id="pw_maintain_log_sec" style="margin-top: 12px;">
 	<h3><%=translate("Log")%></h3>
 	<div class="cbi-section-descr">
 		<font color="red"><%=translate("It is recommended to disable logging during regular use to reduce system overhead.")%></font>

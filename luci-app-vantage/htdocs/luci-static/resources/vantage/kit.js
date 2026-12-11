@@ -715,6 +715,7 @@ return baseclass.extend({
 	writeChartStyle: writeChartStyle,
 	readPathForm: readPathForm,
 	writePathForm: writePathForm,
+	BACKDROP_KEY: BACKDROP_KEY,
 	readBackdrop: readBackdrop,
 	writeBackdrop: writeBackdrop,
 	gapMs: gapMs,

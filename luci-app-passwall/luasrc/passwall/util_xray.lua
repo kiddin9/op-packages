@@ -1298,15 +1298,15 @@ function gen_config(var)
 					end
 				end
 			end
+			local max_rtt_sec = math.max(1, tonumber(_node.maxRTT) or 3)
 			if _node.balancingStrategy == "leastLoad" then
 				strategy = {
 					type = _node.balancingStrategy,
 					settings = {
-						expected = _node.expected and tonumber(_node.expected) and tonumber(_node.expected) or 2,
-						maxRTT = "1s",
+						expected = math.max(2, tonumber(_node.expected) or 2),
+						maxRTT = max_rtt_sec .. "s",
 						tolerance = (function(t)
-							t = tonumber(t) or 0
-							if t < 1 then return nil end
+							t = math.max(1, tonumber(t) or 10)
 							if t > 100 then t = 100 end
 							return t / 100
 						end)(_node.tolerance)
@@ -1335,7 +1335,7 @@ function gen_config(var)
 							destination = _node.useCustomProbeUrl and _node.probeUrl or nil,
 							interval = t,
 							sampling = 3,
-							timeout = "5s"
+							timeout = math.max(5, max_rtt_sec + 2) .. "s"
 						}
 					}
 				else

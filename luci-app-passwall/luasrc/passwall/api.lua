@@ -2074,7 +2074,8 @@ function is_high_multiplier_node(remarks)
 		local v = tonumber(num)
 		if v and v >= 3 and v <= 100 then return true end
 	end
-	for num in s:gmatch("倍率%s*[:：]?%s*(%d+%.?%d*)") do
+	s = s:gsub("：", ":")
+	for num in s:gmatch("倍率%s*:?%s*(%d+%.?%d*)") do
 		local v = tonumber(num)
 		if v and v >= 3 and v <= 100 then return true end
 	end

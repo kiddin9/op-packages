@@ -8,6 +8,7 @@ m.redirect = api.url("rule")
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
+	return m
 end
 
 function m.on_before_save(self)

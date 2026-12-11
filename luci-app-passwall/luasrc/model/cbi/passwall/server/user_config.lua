@@ -6,6 +6,7 @@ m.redirect = api.url("server")
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
+	return m
 end
 
 s = m:section(NamedSection, arg[1], "user", translate("User Config"))

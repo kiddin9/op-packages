@@ -220,14 +220,14 @@ if load_balancing_options then -- [[ Load balancing Start ]]
 
 	o = s:option(Value, "expected", translate("Preferred Node Count"))
 	o:depends({ balancingStrategy = "leastLoad" })
-	o.datatype = "uinteger"
+	o.datatype = "and(uinteger,min(2))"
 	o.default = "2"
 	o.placeholder = "2"
 	o.description = translate("The load balancer selects the optimal number of nodes, and traffic is randomly distributed among them.")
 
 	o = s:option(Value, "tolerance", translate("Failure Tolerance (%)"))
 	o:depends({ balancingStrategy = "leastLoad" })
-	o.datatype = "uinteger"
+	o.datatype = "and(uinteger,range(1,100))"
 	o.default = "10"
 	o.placeholder = "10"
 	o.description = translate("The maximum acceptable speed test failure rate. For example, 1 means allowing a 1% failure rate.")

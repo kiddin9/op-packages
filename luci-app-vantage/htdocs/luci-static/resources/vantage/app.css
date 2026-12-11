@@ -857,6 +857,8 @@ header.bg-primary {
 .vt-app .vt-node-net, .vt-app .vt-node-net:hover { text-decoration: none; color: var(--vt-text); }
 .vt-app .vt-node-ssid { padding: .375rem .625rem; }
 .vt-app .vt-node-ssid .vt-node-title { display: flex; align-items: center; gap: .375rem; font-size: var(--vt-fs-base); }
+/* the count ("14 clients · 3 weak") goes under the dots in a narrow card, never cut */
+.vt-app .vt-node-ssid .vt-node-sub { flex-wrap: wrap; row-gap: 1px; white-space: normal; }
 /* only an open or weak network carries a lock */
 .vt-app .vt-node-ssid .vt-node-title .vt-ico { color: var(--vt-warn); }
 .vt-app .vt-ssid-name span { overflow: hidden; text-overflow: ellipsis; }

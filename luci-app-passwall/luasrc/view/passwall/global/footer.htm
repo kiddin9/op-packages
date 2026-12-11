@@ -118,9 +118,31 @@ local sid = "@global[0]"
 		}
 	}
 
+	function mountMaintainSections() {
+		const logSec = document.getElementById("pw_maintain_log_sec");
+		const appSec = document.getElementById("app_version");
+		const maintainBox = (logSec && logSec.parentElement) || (appSec && appSec.parentElement);
+		if (!maintainBox) return;
+		let afterApp = false;
+		Array.from(maintainBox.children).forEach(function(el) {
+			if (el === appSec) {
+				afterApp = true;
+				return;
+			}
+			if (!el.classList || !el.classList.contains("cbi-value")) return;
+			if (!afterApp && logSec) {
+				logSec.appendChild(el);
+			} else if (afterApp && appSec) {
+				appSec.appendChild(el);
+			}
+		});
+	}
+
 	mountSocksTab();
+	mountMaintainSections();
 	document.addEventListener("DOMContentLoaded", function() {
 		mountSocksTab();
+		mountMaintainSections();
 		setTimeout(activateSocksTabIfNeeded, 50);
 	});
 

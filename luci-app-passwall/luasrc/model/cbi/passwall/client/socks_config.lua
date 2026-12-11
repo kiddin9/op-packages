@@ -301,7 +301,7 @@ o.cfgvalue = function()
 	local html = "<code>" .. log_path .. "</code>"
 	if api.fs.access(log_path) then
 		html = html .. string.format(
-			'&nbsp;&nbsp;<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="window.open('%s', '_blank')" />',
+			[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="window.open('%s', '_blank')" />]],
 			translate("View Log"), log_url)
 	end
 	return html

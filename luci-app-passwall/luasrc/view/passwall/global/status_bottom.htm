@@ -7,11 +7,35 @@
 .pure-img {
     max-height: 100%;
     width: auto;
-   display: inline-block;
+    display: inline-block;
 }
 .flag .pure-img {
+    max-width: 100%;
     max-height: none;
     margin-top: -0.34rem;
+}
+.flag .flag-text {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    top: 8%;
+    width: 100%;
+    height: 84%;
+    padding: 0 0.25em;
+    box-sizing: border-box;
+    border-radius: 5px;
+    background: rgba(100, 116, 139, 0.14);
+    border: 1px solid rgba(100, 116, 139, 0.3);
+    color: #334155;
+    font-size: 0.88em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    user-select: none;
 }
 .status-bar {
     position: sticky;
@@ -26,12 +50,19 @@ html[data-darkmode="true"] .status-bar,html[data-argon-mode="dark"] .status-bar,
     background: #2f2f2fcc;
 }
 
+html[data-darkmode="true"] .flag .flag-text,html[data-argon-mode="dark"] .flag .flag-text,html[data-theme="dark"] .flag .flag-text {
+    background: rgba(148, 163, 184, 0.2);
+    border-color: rgba(148, 163, 184, 0.36);
+    color: #f1f5f9;
+}
+
 .status-bar .inner {
     padding: 0.5em;
 }
 
 .status-bar .inner .flag {
     height: 2.6em;
+    width: 3.47em;
     display: block;
     float: left;
     margin: 0 1em;
@@ -60,7 +91,7 @@ html[data-darkmode="true"] .status-bar,html[data-argon-mode="dark"] .status-bar,
     <div class="inner">
         <div class="pure-g">
             <div class="pure-1-2">
-                <span class="flag"><img src="/luci-static/passwall/flags/loading.svg" class="pure-img"></span> <span
+                <span class="flag"><img src="/luci-static/passwall/flags/loading.svg" class="pure-img" alt=""><span class="flag-text"></span></span> <span
                     class="status-info">获取中...</span>
             </div>
             <div class="pure-1-2">
@@ -82,8 +113,11 @@ const CHECK_IP_URL = '<%=url([[admin]], [[services]], [[passwall]], [[ip]])%>';
 let statusBar = document.querySelector(".status-bar");
 
 function resize() {
+    if (!statusBar) return;
     let flagElement = statusBar.querySelector(".flag");
-    flagElement.style.width = (flagElement.offsetHeight / 3 * 4) + 'px';
+    if (flagElement && flagElement.offsetHeight > 0) {
+        flagElement.style.width = Math.round(flagElement.offsetHeight / 3 * 4) + 'px';
+    }
 
     document.querySelectorAll(".flag-icon").forEach(function(el) {
         if (el.offsetHeight < 60) {
@@ -101,12 +135,56 @@ function esc_status_html(s) {
     });
 }
 
+function show_flag_text(flagImg, flagText, label, tip) {
+    if (flagImg) {
+        flagImg.onload = null;
+        flagImg.onerror = null;
+        flagImg.removeAttribute("data-flag");
+        flagImg.removeAttribute("src");
+        flagImg.style.display = "none";
+    }
+    if (flagText) {
+        flagText.textContent = label;
+        flagText.title = tip || label;
+        flagText.style.display = "flex";
+    }
+}
+
 function write_status(data) {
     if (!data) return;
-    const flag = /^[a-z0-9_-]+$/i.test(data.flag || "") ? data.flag : "un";
-    const flagImg = document.querySelector(".flag img");
-    const statusInfo = document.querySelector(".status-info");
-    if (flagImg) flagImg.src = _ASSETS + "flags/" + flag + ".svg";
+    const rawFlag = /^[a-z0-9_-]+$/i.test(data.flag || "") ? String(data.flag).toLowerCase() : "un";
+    const code = /^[a-z0-9_-]+$/i.test(data.flag_code || "")
+        ? String(data.flag_code).toUpperCase()
+        : (rawFlag !== "un" ? rawFlag.toUpperCase() : "");
+    const fallbackText = code || (data.country && data.country !== "Unknown" ? String(data.country).slice(0, 3) : "--");
+    const tipText = (data.country && data.country !== "Unknown")
+        ? (code ? (data.country + " (" + code + ")") : String(data.country))
+        : (code || "Unknown");
+    const flagImg = statusBar ? statusBar.querySelector(".flag img") : document.querySelector(".flag img");
+    const flagText = statusBar ? statusBar.querySelector(".flag .flag-text") : document.querySelector(".flag .flag-text");
+    const statusInfo = statusBar ? statusBar.querySelector(".status-info") : document.querySelector(".status-info");
+
+    if (rawFlag === "un" || data.has_flag === false) {
+        show_flag_text(flagImg, flagText, fallbackText, tipText);
+    } else if (flagImg) {
+        if (flagText) flagText.style.display = "none";
+        flagImg.title = tipText;
+        flagImg.alt = fallbackText;
+        flagImg.onload = function() {
+            if (flagText) flagText.style.display = "none";
+            flagImg.style.display = "inline-block";
+        };
+        flagImg.onerror = function() {
+            show_flag_text(flagImg, flagText, fallbackText, tipText);
+        };
+        const targetSrc = _ASSETS + "flags/" + rawFlag + ".svg";
+        flagImg.style.display = "inline-block";
+        if (flagImg.getAttribute("data-flag") !== rawFlag) {
+            flagImg.setAttribute("data-flag", rawFlag);
+            flagImg.src = targetSrc;
+        }
+    }
+
     if (statusInfo) statusInfo.innerHTML = esc_status_html(data.ip) + "<br>" + esc_status_html(data.country) + "&nbsp;" + esc_status_html(data.isp);
     const i1 = document.querySelector(".i1");
     const i2 = document.querySelector(".i2");
