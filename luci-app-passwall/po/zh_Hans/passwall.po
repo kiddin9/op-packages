@@ -2777,3 +2777,18 @@ msgstr "开启服务端后会自动在顶栏展示；未开启服务端时也可
 
 msgid "Back to Client Settings"
 msgstr "返回客户端设置"
+
+msgid "AliCloud"
+msgstr "阿里云"
+
+msgid "Fetching exit IP..."
+msgstr "正在获取出口 IP..."
+
+msgid "Click to refresh exit IP"
+msgstr "点击刷新出口 IP"
+
+msgid "Failed to fetch exit IP"
+msgstr "获取出口 IP 失败"
+
+msgid "Latency Test"
+msgstr "连通测速"

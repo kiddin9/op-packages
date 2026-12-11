@@ -533,16 +533,6 @@ function log_center_toggle()
 	http_write_json_ok()
 end
 
-function check_site(host, port)
-    local nixio = require "nixio"
-    local socket = nixio.socket("inet", "stream")
-    socket:setopt("socket", "rcvtimeo", 2)
-    socket:setopt("socket", "sndtimeo", 2)
-    local ret = socket:connect(host, port)
-    socket:close()
-    return ret
-end
-
 local COUNTRY_NAMES = {
     AD = "安道尔", AE = "阿联酋", AF = "阿富汗", AG = "安提瓜和巴布达", AI = "安圭拉",
     AL = "阿尔巴尼亚", AM = "亚美尼亚", AO = "安哥拉", AQ = "南极洲", AR = "阿根廷",
@@ -601,40 +591,34 @@ function get_country_name(countryCode)
 end
 
 function get_ip_geo_info()
-    local result = luci.sys.exec('curl --retry 3 -m 10 -LfsA "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.183 Safari/537.36" http://ip-api.com/json/')
-    local json = require "luci.jsonc"
-    local info = json.parse(result or "") or {}
-    local raw_cc = (type(info.countryCode) == "string") and info.countryCode:match("^[A-Za-z][A-Za-z0-9_%-]*$") or nil
-    local cc = raw_cc and string.upper(raw_cc) or nil
-    local flag = cc and string.lower(cc) or "un"
-    local has_flag = (flag ~= "un") and (fs.access("/www/luci-static/passwall/flags/" .. flag .. ".svg") and true or false) or false
-    local api_country = (type(info.country) == "string" and info.country ~= "") and info.country or nil
-    return {
-        flag = flag,
-        flag_code = cc or "",
-        has_flag = has_flag,
-        country = (cc and get_country_name(cc)) or api_country or (cc or "Unknown"),
-        ip = info.query or "",
-        isp = info.isp or ""
-    }
+	local localhost_proxy = uci_get("@global[0]", "localhost_proxy") or "1"
+	local socks_server = (localhost_proxy == "0" and api.get_cache_var("ENABLED_DEFAULT_ACL") == "1") and api.get_cache_var("GLOBAL_SOCKS_server") or ""
+	local chn_list = uci_get("@global[0]", "chn_list") or "direct"
+	local gfw_list = uci_get("@global[0]", "use_gfw_list") or "1"
+	local proxy_mode = uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
+	local proxy_arg = ""
+	if socks_server and socks_server ~= "" and not (chn_list == "proxy" and gfw_list == "0" and proxy_mode ~= "proxy") then
+		proxy_arg = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " "
+	end
+	local result = luci.sys.exec('/usr/bin/curl --connect-timeout 3 -m 5 -LfsA "Mozilla/5.0" ' .. proxy_arg .. 'http://ip-api.com/json/')
+	local info = jsonParse(result or "") or {}
+	local raw_cc = (type(info.countryCode) == "string") and info.countryCode:match("^[A-Za-z][A-Za-z0-9_%-]*$") or nil
+	local cc = raw_cc and string.upper(raw_cc) or nil
+	local flag = cc and string.lower(cc) or "un"
+	local has_flag = (flag ~= "un") and (fs.access("/www/luci-static/passwall/flags/" .. flag .. ".svg") and true or false) or false
+	local api_country = (type(info.country) == "string" and info.country ~= "") and info.country or nil
+	return {
+		flag = flag,
+		flag_code = cc or "",
+		has_flag = has_flag,
+		country = (cc and get_country_name(cc)) or api_country or (cc or "Unknown"),
+		ip = info.query or "",
+		isp = info.isp or ""
+	}
 end
 
 function check_ip()
-    local e = {}
-    local port = 80
-    local geo_info = get_ip_geo_info()
-    e.ip = geo_info.ip
-    e.flag = geo_info.flag
-    e.flag_code = geo_info.flag_code
-    e.has_flag = geo_info.has_flag
-    e.country = geo_info.country
-    e.isp = geo_info.isp
-    e.baidu = check_site('www.baidu.com', port)
-    e.taobao = check_site('www.taobao.com', port)
-    e.google = check_site('www.google.com', port)
-    e.youtube = check_site('www.youtube.com', port)
-    luci.http.prepare_content('application/json')
-    luci.http.write_json(e)
+	http_write_json(get_ip_geo_info())
 end
 
 function index_status()
@@ -671,18 +655,12 @@ function index_status()
 		end
 	end
 
-	local normal_count = 0
-	uci_foreach("nodes", function(n)
-		if not (n.protocol and n.protocol:find("^_")) and n.address and n.address ~= "" then
-			normal_count = normal_count + 1
-		end
-	end)
-	e.normal_node_count = normal_count
 	e.global_enabled = uci_get("@global[0]", "enabled") == "1"
 	e.service_running = default_acl_on and (e["tcp_status"] == true)
 
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
+	e.run_node_id = run_node
 	if run_node == "socks_failover" then
 		local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
 		e.node_label = i18n.translate("Failover") .. " → " .. (get_node_short_remark(fo_act) or fo_act or "")
