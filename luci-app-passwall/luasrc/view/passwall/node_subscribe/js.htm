@@ -1,7 +1,18 @@
 <%
 local map = self.map
 local api = map.api
+local show_batch_bar = self.show_batch_bar and true or false
+local section_tag = api.is_js_luci() and "div" or "fieldset"
 -%>
+<% if show_batch_bar then -%>
+<<%=section_tag%> class="cbi-section" id="pw_sub_batch_bar" style="padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;">
+	<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribeAll(this)" value="<%:Manual subscription All%>" />
+		<input type="button" class="btn cbi-button cbi-button-remove" onclick="return confirmDeleteAll()" value="<%:Delete All Subscribe Node%>" />
+	</div>
+	<a href="#" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab('prefs');}" style="font-size:12.5px;font-weight:600;text-decoration:underline;"><%:Configure Keyword Filter & Core Preference%> →</a>
+</<%=section_tag%>>
+<%- end %>
 
 <script type="text/javascript">
 	//<![CDATA[

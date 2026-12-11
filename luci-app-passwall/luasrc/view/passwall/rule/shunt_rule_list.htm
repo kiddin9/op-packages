@@ -57,14 +57,14 @@ table td, .table .td {
 
 /* enable flex for small screens*/
 @media screen and (max-width: 1152px) {
-	.cbi-section-table-row {
+	#pw_std_shunt_rule_sec .cbi-section-table-row {
 		display: flex;
 		flex-direction: row;
 		flex-wrap: wrap;
 		justify-content: space-between;
 	}
 
-	.cbi-section-table-titles {
+	#pw_std_shunt_rule_sec .cbi-section-table-titles {
 		display: none !important;
 	}
 
@@ -322,11 +322,34 @@ table td, .table .td {
 	</tr>
 </script>
 
-<<%=section_tag%> class="cbi-section">
+<% if self.mount_to_tab then -%>
+<style>
+#pw_std_shunt_rule_sec:not(.pw-shunt-tab-mounted) { display: none !important; }
+</style>
+<%- end %>
+<<%=section_tag%> class="cbi-section" id="pw_std_shunt_rule_sec">
 	<<%=title_tag%>>Sing-Box/Xray <%:Shunt Rule%></<%=title_tag%>>
 	<div class="cbi-section-descr"><a style="color: red"><%:Please note attention to the priority, the higher the order, the higher the priority.%></a></div>
 	<div id="shunt_rule_list"></div>
 </<%=section_tag%>>
+<% if self.mount_to_tab then -%>
+<script type="text/javascript">
+	(function() {
+		function mountStdShuntRules() {
+			var sec = document.getElementById("pw_std_shunt_rule_sec");
+			if (!sec) return;
+			var box = document.querySelector('[id^="container.<%=appname%>."][id$=".<%=self.mount_to_tab%>"]')
+				|| document.querySelector('.cbi-tabcontainer[data-tab="<%=self.mount_to_tab%>"]');
+			if (box && sec.parentElement !== box) {
+				box.appendChild(sec);
+			}
+			sec.classList.add("pw-shunt-tab-mounted");
+		}
+		mountStdShuntRules();
+		document.addEventListener("DOMContentLoaded", mountStdShuntRules);
+	})();
+</script>
+<%- end %>
 
 <script type="text/javascript">
 	function loadNodeList() {

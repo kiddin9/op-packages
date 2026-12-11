@@ -5,7 +5,7 @@ local com = self.com or require "luci.passwall.com"
 local free_kb = tonumber(api.trim(api.sys.exec("df -Pk /overlay / 2>/dev/null | awk 'NR==2{print $4}'")) or "") or 0
 local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) or ""
 -%>
-<div id="app_version" class="cbi-section" style="margin-top: 12px;">
+<div id="app_version" class="cbi-section">
 	<h3><%:App Update%></h3>
 	<div class="cbi-section-descr">
 		<%:Check installed core component versions or update binaries online.%>

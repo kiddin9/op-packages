@@ -2085,9 +2085,6 @@ msgstr "执行中..."
 msgid "Switch current active node immediately to:"
 msgstr "确定立即将当前生效节点热切换至："
 
-msgid "All Available Nodes"
-msgstr "自动全部节点"
-
 msgid "Manual List"
 msgstr "手动列表"
 
@@ -2792,3 +2789,54 @@ msgstr "获取出口 IP 失败"
 
 msgid "Latency Test"
 msgstr "连通测速"
+
+msgid "Node Manage"
+msgstr "节点管理"
+
+msgid "Advanced DNS"
+msgstr "DNS 高级"
+
+msgid "Core Settings"
+msgstr "核心设置"
+
+msgid "System & Maintain"
+msgstr "系统与维护"
+
+msgid "Proxy & Routing"
+msgstr "代理与分流"
+
+msgid "Core outbound switch, active node, and traffic shunt mode"
+msgstr "核心出站开关、当前生效节点与流量分流预设"
+
+msgid "Transparent Proxy Scope"
+msgstr "透明代理范围"
+
+msgid "Control whether the router itself and LAN client devices use transparent proxy"
+msgstr "控制路由器本机与局域网终端设备是否接入透明代理"
+
+msgid "DNS Resolution"
+msgstr "DNS 解析"
+
+msgid "Remote anti-pollution DNS and domestic Direct DNS (engine auto-matches active node)"
+msgstr "海外防污染远程 DNS 与国内直连 DNS（解析后端自动跟随当前节点核心）"
+
+msgid "Preferences & Filter"
+msgstr "偏好与过滤"
+
+msgid "List Display & Probe"
+msgstr "列表显示与测速"
+
+msgid "Global Subscription Filter & Core"
+msgstr "全局订阅过滤与核心偏好"
+
+msgid "Shunt Rules"
+msgstr "分流规则"
+
+msgid "Shunt Parameters"
+msgstr "分流参数"
+
+msgid "Auto Follow Core (Recommended)"
+msgstr "自动跟随核心（推荐）"
+
+msgid "Auto-matches the active proxy node's core (Sing-Box / Xray) by default. Override only if you need a fixed DNS engine or legacy TCP/UDP port-53 forwarding."
+msgstr "默认自动匹配当前代理节点所使用的核心（Sing-Box / Xray），无需手动切换；仅在需要强制指定解析引擎或使用传统 TCP/UDP 53 端口直发时修改。"

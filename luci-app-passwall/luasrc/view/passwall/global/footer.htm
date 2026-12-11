@@ -5,7 +5,20 @@ local appname = map.config
 local sid = "@global[0]"
 -%>
 <style>
-#cbi-<%=appname%>-socks:not(.pw-socks-mounted) {
+#cbi-<%=appname%>-acl_rule:not(.pw-acl-mounted),
+#cbi-<%=appname%>-socks:not(.pw-socks-mounted),
+.cbi-section:has(> #cbi-<%=appname%>-acl_rule):not(.pw-acl-mounted),
+.cbi-section:has(> #cbi-<%=appname%>-socks):not(.pw-socks-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_delay[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_forwarding[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_singbox[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_xray[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_other[0]"]:not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_delay[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_forwarding[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_singbox[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_xray[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]):not(.pw-adv-mounted) {
 	display: none !important;
 }
 
@@ -20,20 +33,25 @@ local sid = "@global[0]"
 
 	/* Use the same narrow-screen table layout across themes. */
 	#cbi-<%=appname%>-socks .cbi-section-table,
-	#cbi-<%=appname%>-socks .cbi-section-table > tbody {
+	#cbi-<%=appname%>-socks .cbi-section-table > tbody,
+	#cbi-<%=appname%>-acl_rule .cbi-section-table,
+	#cbi-<%=appname%>-acl_rule .cbi-section-table > tbody {
 		display: block;
 	}
 
-	#cbi-<%=appname%>-socks .cbi-section-table-titles {
+	#cbi-<%=appname%>-socks .cbi-section-table-titles,
+	#cbi-<%=appname%>-acl_rule .cbi-section-table-titles {
 		display: none !important;
 	}
 
-	#cbi-<%=appname%>-socks .cbi-section-table-row {
+	#cbi-<%=appname%>-socks .cbi-section-table-row,
+	#cbi-<%=appname%>-acl_rule .cbi-section-table-row {
 		display: flex;
 		flex-wrap: wrap;
 	}
 
-	#cbi-<%=appname%>-socks .cbi-section-table-row > .td {
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td,
+	#cbi-<%=appname%>-acl_rule .cbi-section-table-row > .td {
 		display: block;
 		box-sizing: border-box;
 		margin: 0;
@@ -43,28 +61,34 @@ local sid = "@global[0]"
 		height: auto;
 	}
 
-	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-title]::before {
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-title]::before,
+	#cbi-<%=appname%>-acl_rule .cbi-section-table-row > .td[data-title]::before {
 		content: attr(data-title);
 		display: block;
 	}
 
-	#cbi-<%=appname%>-socks .cbi-section-table-row > .td.cbi-section-actions {
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td.cbi-section-actions,
+	#cbi-<%=appname%>-acl_rule .cbi-section-table-row > .td.cbi-section-actions {
 		flex: 1 1 100%;
 	}
 
 	#cbi-<%=appname%>-socks .cbi-value-field input:not([type="checkbox"], [type="radio"], [type="hidden"]),
-	#cbi-<%=appname%>-socks .cbi-value-field select {
+	#cbi-<%=appname%>-socks .cbi-value-field select,
+	#cbi-<%=appname%>-acl_rule .cbi-value-field input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+	#cbi-<%=appname%>-acl_rule .cbi-value-field select {
 		box-sizing: border-box;
 		min-width: 0;
 		max-width: 100%;
 	}
 
 	/* Keep the enable column compact in mobile table cards. */
-	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-name="enabled"] {
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-name="enabled"],
+	#cbi-<%=appname%>-acl_rule .cbi-section-table-row > .td[data-name="enabled"] {
 		flex: 0 0 4.5em;
 	}
 
-	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-name="node"] {
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-name="node"],
+	#cbi-<%=appname%>-acl_rule .cbi-section-table-row > .td[data-name="remarks"] {
 		flex: 1 1 calc(100% - 4.5em);
 		min-width: 0;
 	}
@@ -74,15 +98,102 @@ local sid = "@global[0]"
 	//<![CDATA[
 	let global_id = "<%=sid%>";
 
+	function findTabContainer(tabName) {
+		return document.getElementById("container.<%=appname%>." + global_id + "." + tabName)
+			|| document.querySelector('[id^="container.<%=appname%>."][id$=".' + tabName + '"]')
+			|| document.querySelector('.cbi-tabcontainer[data-tab="' + tabName + '"]');
+	}
+
+	function resolveSectionOuter(secName) {
+		const inner = document.getElementById("cbi-<%=appname%>-" + secName);
+		if (!inner) return null;
+		const cand = (inner.closest && inner.closest(".cbi-section")) || inner;
+		// Never climb up to the tabbed parent s_global .cbi-section (which contains .cbi-tabcontainer)
+		const outer = (cand !== inner && cand.querySelector && cand.querySelector(".cbi-tabcontainer")) ? inner : cand;
+		return { inner: inner, outer: outer };
+	}
+
+	function mountCategorizedSections() {
+		// 1. Port Forwarding -> unwrap inner .cbi-section-node into forwarding tab and remove empty outer shell once
+		const fwdContainer = findTabContainer("forwarding");
+		const fwdRef = resolveSectionOuter("@global_forwarding[0]");
+		if (fwdRef) {
+			if (fwdContainer && fwdRef.inner.getAttribute("data-pw-mounted") !== "1") {
+				const origOuter = (fwdRef.outer !== fwdRef.inner && !fwdRef.outer.contains(fwdContainer)) ? fwdRef.outer : null;
+				if (fwdRef.inner.parentElement !== fwdContainer) {
+					fwdContainer.appendChild(fwdRef.inner);
+				}
+				if (origOuter && origOuter.parentElement && !origOuter.querySelector(".cbi-section-node, .cbi-tabcontainer, .cbi-value")) {
+					origOuter.parentElement.removeChild(origOuter);
+				}
+				fwdRef.inner.setAttribute("data-pw-mounted", "1");
+			}
+			fwdRef.inner.classList.add("pw-adv-mounted");
+			if (fwdRef.outer !== fwdRef.inner && !fwdRef.outer.querySelector(".cbi-tabcontainer")) {
+				fwdRef.outer.classList.add("pw-adv-mounted");
+			}
+		}
+
+		// 2. Sing-Box & Xray -> move full outer .cbi-section cards (preserving <h3> headers) into core tab
+		const coreContainer = findTabContainer("core");
+		["@global_singbox[0]", "@global_xray[0]"].forEach(function(sName) {
+			const ref = resolveSectionOuter(sName);
+			if (!ref) return;
+			if (coreContainer && ref.outer.parentElement !== coreContainer && !ref.outer.contains(coreContainer)) {
+				coreContainer.appendChild(ref.outer);
+			}
+			ref.inner.classList.add("pw-adv-mounted");
+			ref.outer.classList.add("pw-adv-mounted");
+		});
+
+		// 3. Timer/Daemon & Server-Side Entry -> move full outer .cbi-section cards to top of maintain tab
+		const maintainContainer = findTabContainer("maintain");
+		const backupSec = document.getElementById("pw_maintain_backup_sec");
+		["@global_delay[0]", "@global_other[0]"].forEach(function(sName) {
+			const ref = resolveSectionOuter(sName);
+			if (!ref) return;
+			if (maintainContainer && ref.outer.parentElement !== maintainContainer && !ref.outer.contains(maintainContainer)) {
+				if (backupSec && backupSec.parentElement === maintainContainer) {
+					maintainContainer.insertBefore(ref.outer, backupSec);
+				} else {
+					maintainContainer.insertBefore(ref.outer, maintainContainer.firstChild);
+				}
+			}
+			ref.inner.classList.add("pw-adv-mounted");
+			ref.outer.classList.add("pw-adv-mounted");
+		});
+	}
+
+	function mountAclTab() {
+		const ref = resolveSectionOuter("acl_rule");
+		if (!ref) return;
+		const aclSec = ref.outer;
+		const container = findTabContainer("acl");
+		if (container && aclSec.parentElement !== container && !aclSec.contains(container)) {
+			container.appendChild(aclSec);
+		}
+		ref.inner.classList.add("pw-acl-mounted");
+		aclSec.classList.add("pw-acl-mounted");
+		if (!aclSec._pwTabEventsBound) {
+			aclSec._pwTabEventsBound = true;
+			aclSec.addEventListener("click", function(ev) {
+				const t = ev.target;
+				if (t && (t.classList.contains("cbi-button-add") || t.classList.contains("cbi-button-remove") || t.classList.contains("cbi-button-edit"))) {
+					try { sessionStorage.setItem("pw_global_active_tab", "acl"); } catch (e) {}
+				}
+			});
+		}
+	}
+
 	function mountSocksTab() {
-		const socks = document.getElementById("cbi-<%=appname%>-socks");
-		if (!socks) return;
-		const container = document.getElementById("container.<%=appname%>." + global_id + ".Socks")
-			|| document.querySelector('[id^="container.<%=appname%>."][id$=".Socks"]')
-			|| document.querySelector('.cbi-tabcontainer[data-tab="Socks"]');
-		if (container && socks.parentElement !== container) {
+		const ref = resolveSectionOuter("socks");
+		if (!ref) return;
+		const socks = ref.outer;
+		const container = findTabContainer("Socks");
+		if (container && socks.parentElement !== container && !socks.contains(container)) {
 			container.appendChild(socks);
 		}
+		ref.inner.classList.add("pw-socks-mounted");
 		socks.classList.add("pw-socks-mounted");
 		if (!socks._pwTabEventsBound) {
 			socks._pwTabEventsBound = true;
@@ -95,25 +206,30 @@ local sid = "@global[0]"
 		}
 	}
 
-	function activateSocksTabIfNeeded() {
-		let wantSocks = (window.location.hash === "#Socks");
+	function activateSubTabIfNeeded() {
+		let targetTab = "";
+		if (window.location.hash && window.location.hash.length > 1) {
+			targetTab = window.location.hash.slice(1);
+		}
 		try {
-			if (sessionStorage.getItem("pw_global_active_tab") === "Socks") {
-				wantSocks = true;
+			const stored = sessionStorage.getItem("pw_global_active_tab");
+			if (stored) {
+				if (!targetTab) targetTab = stored;
 				sessionStorage.removeItem("pw_global_active_tab");
 			}
 		} catch (e) {}
-		if (!wantSocks) return;
+		if (!targetTab) return;
+		const tabEl = document.getElementById("tab.<%=appname%>." + global_id + "." + targetTab)
+			|| document.querySelector('li[data-tab="' + targetTab + '"]');
+		if (!tabEl) return;
 		if (typeof cbi_t_switch === "function") {
-			try { cbi_t_switch("<%=appname%>." + global_id, "Socks"); } catch (e) {}
+			try { cbi_t_switch("<%=appname%>." + global_id, targetTab); } catch (e) {}
 		}
-		const tabEl = document.getElementById("tab.<%=appname%>." + global_id + ".Socks")
-			|| document.querySelector('li[data-tab="Socks"]');
-		if (tabEl) {
-			const link = tabEl.querySelector("a") || tabEl;
+		const link = tabEl.querySelector("a") || tabEl;
+		if (link && !tabEl.classList.contains("cbi-tab")) {
 			link.click();
 		}
-		if (window.location.hash === "#Socks" && window.history && window.history.replaceState) {
+		if (window.location.hash === ("#" + targetTab) && window.history && window.history.replaceState) {
 			window.history.replaceState(null, "", window.location.pathname + window.location.search);
 		}
 	}
@@ -138,12 +254,16 @@ local sid = "@global[0]"
 		});
 	}
 
+	mountCategorizedSections();
+	mountAclTab();
 	mountSocksTab();
 	mountMaintainSections();
 	document.addEventListener("DOMContentLoaded", function() {
+		mountCategorizedSections();
+		mountAclTab();
 		mountSocksTab();
 		mountMaintainSections();
-		setTimeout(activateSocksTabIfNeeded, 50);
+		setTimeout(activateSubTabIfNeeded, 50);
 	});
 
 	function to_edit_node(btn, stype) {
@@ -208,7 +328,6 @@ local sid = "@global[0]"
 
 		const global = document.getElementById("cbi-<%=appname%>-" + global_id);
 		if (global) {
-			// 分流规则节点提前加入 “编辑” 占位符，以保证节点列表左对齐
 			document.querySelectorAll('.td[data-widget="nodes_listvalue"][data-name="_node"] > div').forEach(container => {
 				if (!container.querySelector('.shunt-node-placeholder')) {
 					const placeholder = document.createElement('div');
@@ -222,14 +341,13 @@ local sid = "@global[0]"
 
 			const all_node = global.querySelectorAll("[id]");
 			const reg1 = /^cbid\..*node\.main$/;
-			//const reg1 = /^cbid\..*\.(tcp_node|udp_node)\.main$/;
 
 			for (let i = 0; i < all_node.length; i++) {
 				const el = all_node[i];
 				if (!reg1.test(el.id)) continue;
 
 				const node_select = el;
-				if (!node_select) continue;
+				if (!node_select || node_select.querySelector(".node-actions")) continue;
 				const cbid = el.id.replace(/\.main$/, "");
 				const hidden_select = document.getElementById(cbid);
 				const node_select_value = hidden_select?.options[0]?.value;
@@ -244,7 +362,7 @@ local sid = "@global[0]"
 					html += '<a href="<%=api.url("log")%>?type=node"><%:Log%></a>';
 				}
 
-				html = '<div class="node-actions" style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; margin-left:4px;">' + html + '</div>'
+				html = '<div class="node-actions" style="display:inline-flex; align-items:center; gap:4px; flex-wrap:wrap; margin-left:4px;">' + html + '</div>';
 
 				const placeholder = node_select.parentElement.querySelector('.shunt-node-placeholder');
 				if (placeholder) {
@@ -255,6 +373,8 @@ local sid = "@global[0]"
 			}
 		}
 
+		mountCategorizedSections();
+		mountAclTab();
 		mountSocksTab();
 		const socks = document.getElementById("cbi-<%=appname%>-socks");
 		if (socks) {
@@ -289,8 +409,11 @@ local sid = "@global[0]"
 	(function () {
 		let lastCount = 0;
 		let stableTimes = 0;
+		let totalFrames = 0;
 		const STABLE_THRESHOLD = 5;
+		const MAX_EMPTY_FRAMES = 60;
 		function waitStable() {
+			totalFrames++;
 			const list = document.querySelectorAll('[id^="cbid.<%=appname%>."][id$="node.main"]');
 			const count = list.length;
 			if (count === lastCount && count > 0) {
@@ -299,7 +422,7 @@ local sid = "@global[0]"
 				stableTimes = 0;
 				lastCount = count;
 			}
-			if (stableTimes >= STABLE_THRESHOLD) {
+			if (stableTimes >= STABLE_THRESHOLD || (count === 0 && totalFrames >= MAX_EMPTY_FRAMES)) {
 				go();
 				return;
 			}

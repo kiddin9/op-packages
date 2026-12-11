@@ -225,7 +225,7 @@ table td, .table .td {
 
 /* enable flex for small screens*/
 @media screen and (max-width: 1152px) {
-	.cbi-section-table-row {
+	#node_list .cbi-section-table-row {
 		display: flex;
 		flex-direction: row;
 		flex-wrap: wrap;
@@ -236,7 +236,7 @@ table td, .table .td {
 		margin: 0;
 	}
 
-	.cbi-section-table-titles {
+	#node_list .cbi-section-table-titles {
 		display: none !important;
 	}
 
@@ -1493,7 +1493,7 @@ table td, .table .td {
 	//]]>
 </script>
 
-<div class="pw-toolbar">
+<div class="pw-toolbar" id="pw_nodelist_toolbar">
 	<input class="btn cbi-button cbi-button-add" type="button" onclick="node_action('add')" value="<%:Add%>" />
 	<input class="btn cbi-button cbi-button-add" type="button" onclick="add_link_div.open()" value="<%:Add the node via the link%>" />
 	<input class="btn cbi-button cbi-button-apply" type="button" id="batch_urltest_btn" onclick="urltest_visible_nodes(this)" value="<%:Batch URL Test%>" />
@@ -1762,7 +1762,7 @@ table td, .table .td {
 			if (normalCount === 0) {
 				emptyGuideHtml = '<div style="margin:0 0 10px;padding:10px 14px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.07);font-size:13px;line-height:1.6;">' +
 					'<b><%:No proxy nodes imported yet%></b>：<%:Click "Add the node via the link" above to paste a subscription URL, share links, or Clash YAML, or go to%> ' +
-					'<a href="<%=api.url("node_subscribe")%>" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.' +
+					'<a href="<%=api.url("node_list")%>?tab=subscribe" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.' +
 					'</div>';
 			}
 
@@ -1772,10 +1772,15 @@ table td, .table .td {
 				cbi_t_add("<%=appname%>.nodes", group)
 			}
 
+			window._pwNodeGroupsMap = group_nodes;
+			window._pwNodeListLoaded = true;
+			window._pwNodeListLoading = false;
+
 			let target_group = default_group;
 			try {
 				const sp = new URLSearchParams(window.location.search);
-				const reqGroup = sp.get("group") || sp.get("tab.<%=appname%>.nodes");
+				const reqGroup = window._pwPendingGroup || sp.get("group") || sp.get("tab.<%=appname%>.nodes");
+				window._pwPendingGroup = null;
 				if (reqGroup) {
 					for (let g in group_nodes) {
 						if (g === reqGroup || g.toLowerCase() === reqGroup.toLowerCase()) {
@@ -1823,20 +1828,46 @@ table td, .table .td {
 		});
 	}
 
-	loadNodeList();
+	window.pwSwitchToNodeGroup = function(reqGroup) {
+		if (!reqGroup || !window._pwNodeGroupsMap) return;
+		for (let g in window._pwNodeGroupsMap) {
+			if (g === reqGroup || g.toLowerCase() === reqGroup.toLowerCase()) {
+				cbi_t_switch("<%=appname%>.nodes", g);
+				break;
+			}
+		}
+	};
+
+	window.pwEnsureNodeListLoaded = function(preferredGroup) {
+		if (window._pwNodeListLoaded) {
+			if (preferredGroup) window.pwSwitchToNodeGroup(preferredGroup);
+			return;
+		}
+		if (preferredGroup) window._pwPendingGroup = preferredGroup;
+		if (!window._pwNodeListLoading) {
+			window._pwNodeListLoading = true;
+			loadNodeList();
+		}
+	};
+
+	if (window.pwNodeMgrActiveTab !== "subscribe") {
+		window.pwEnsureNodeListLoaded();
+	}
 
 	document.addEventListener("DOMContentLoaded", function () {
 		// Themes space sections differently, so add padding on the side with the smaller gap.
-		const toolbar = document.querySelector(".pw-toolbar");
+		const toolbar = document.getElementById("pw_nodelist_toolbar") || document.querySelector(".pw-toolbar");
 		const nodes = document.getElementById("node_list");
-		const section = toolbar.parentElement.querySelector(".cbi-section");
+		const section = document.getElementById("pw_nodemgr_tabs") || document.getElementById("_passwall_status_fieldset") || (toolbar && toolbar.parentElement.querySelector(".cbi-section"));
 		function updateToolbarSpacing() {
+			if (!toolbar || !nodes || !section || toolbar.offsetParent === null || section.offsetParent === null) return;
 			const bounds = toolbar.getBoundingClientRect();
 			const above = bounds.top - section.getBoundingClientRect().bottom;
 			const below = nodes.getBoundingClientRect().top - bounds.bottom;
 			toolbar.style.setProperty("--pw-extra-top", Math.max(0, below - above) + "px");
 			toolbar.style.setProperty("--pw-extra-bottom", Math.max(0, above - below) + "px");
 		}
+		window.pwUpdateNodeToolbarSpacing = updateToolbarSpacing;
 		updateToolbarSpacing();
 		window.addEventListener("resize", updateToolbarSpacing);
 
@@ -1850,7 +1881,13 @@ table td, .table .td {
 				if (x && x.status == 200) {
 					if (refresh) {
 						document.getElementById("node_list").innerHTML = "";
-						loadNodeList();
+						window._pwNodeListLoaded = false;
+						if (window.pwNodeMgrActiveTab === "list") {
+							window._pwNodeListLoading = true;
+							loadNodeList();
+						} else {
+							window._pwNodeListLoading = false;
+						}
 					}
 				} else {
 					alert("<%:Error%>");

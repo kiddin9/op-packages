@@ -88,17 +88,31 @@ local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, 
 	return o
 end
 
-s = m:section(NamedSection, "@global_rules[0]", "global_rules", translate("Rule Manage"))
+local has_std_shunt = false
+m.uci:foreach(m.config, "nodes", function(n)
+	if n.protocol == "_shunt" and n.shunt_mode ~= "simple" then
+		has_std_shunt = true
+		return false
+	end
+end)
+local show_std_shunt_tab = (has_xray or has_singbox) and has_std_shunt
+
+s = m:section(NamedSection, "@global_rules[0]", "global_rules")
 
 s:tab("custom_list", translate("Custom Rule Lists"))
+s:tab("lan_list", translate("LAN Direct Subnets"))
 s:tab("rule_update", translate("Rule Library & Update"))
+s:tab("rule_sources", translate("Rule Source URLs"))
+if show_std_shunt_tab then
+	s:tab("shunt_rules", translate("Shunt Rule"))
+end
 
 -- [[ Tab 1: Custom Direct / Proxy / Block Lists ]] --
 add_rule_file_option(
 	s, "custom_list", "direct_host", "direct_host",
 	translate("Direct Domains"),
 	translate("One domain per line (supports # comments and geosite: tags). Matched traffic always connects directly."),
-	7, validate_domain_lines, "example.cn\ngeosite:cn"
+	6, validate_domain_lines, "example.cn\ngeosite:cn"
 )
 
 add_rule_file_option(
@@ -112,7 +126,7 @@ add_rule_file_option(
 	s, "custom_list", "proxy_host", "proxy_host",
 	translate("Proxy Domains"),
 	translate("One domain per line (supports # comments and geosite: tags). Matched traffic is routed via proxy."),
-	7, validate_domain_lines, "google.com\ngeosite:openai"
+	6, validate_domain_lines, "google.com\ngeosite:openai"
 )
 
 add_rule_file_option(
@@ -136,33 +150,12 @@ add_rule_file_option(
 	5, validate_ip_lines, ""
 )
 
-o = s:taboption("custom_list", DummyValue, "_lan_collapse_btn", translate("LAN Direct Subnets"))
-o.rawhtml = true
-o.cfgvalue = function()
-	return string.format([[
-		<button type="button" class="pw-collapse-btn" id="pw_btn_lan_subnets"
-			onclick="window.pwToggleCollapsible('pw_btn_lan_subnets', ['lanlist_ipv4','lanlist_ipv6'])"
-			data-show-text="%s" data-hide-text="%s">%s ▾</button>
-		<div class="cbi-value-description">%s</div>
-		<script type="text/javascript">
-			document.addEventListener("DOMContentLoaded", function() {
-				if (window.pwInitCollapsibleGroup) {
-					window.pwInitCollapsibleGroup("pw_btn_lan_subnets", ["lanlist_ipv4", "lanlist_ipv6"], true);
-				}
-			});
-		</script>
-	]],
-	translate("Edit LAN Direct Subnets (Advanced)"),
-	translate("Hide LAN Direct Subnets"),
-	translate("Edit LAN Direct Subnets (Advanced)"),
-	translate("Built-in private LAN subnets bypass proxy automatically. Do not modify unless routing a remote LAN subnet through proxy."))
-end
-
+-- [[ Tab 2: LAN Direct Subnets ]] --
 local o_lan4 = add_rule_file_option(
-	s, "custom_list", "lanlist_ipv4", "lanlist_ipv4",
+	s, "lan_list", "lanlist_ipv4", "lanlist_ipv4",
 	"IPv4 " .. translate("Lan IP List"),
 	translate("The list is the IPv4 LAN IP list, which represents the direct connection IP of the LAN. If you need the LAN IP in the proxy list, please clear it from the list. Do not modify this list by default."),
-	8, function(self, value)
+	10, function(self, value)
 		local ipmasks = {}
 		value = clean_text(value)
 		string.gsub(value, "[^\r\n]+", function(w) table.insert(ipmasks, api.trim(w)) end)
@@ -177,10 +170,10 @@ local o_lan4 = add_rule_file_option(
 o_lan4.remove = function() end
 
 local o_lan6 = add_rule_file_option(
-	s, "custom_list", "lanlist_ipv6", "lanlist_ipv6",
+	s, "lan_list", "lanlist_ipv6", "lanlist_ipv6",
 	"IPv6 " .. translate("Lan IP List"),
 	translate("The list is the IPv6 LAN IP list, which represents the direct connection IP of the LAN. If you need the LAN IP in the proxy list, please clear it from the list. Do not modify this list by default."),
-	8, function(self, value)
+	10, function(self, value)
 		local ipmasks = {}
 		value = clean_text(value)
 		string.gsub(value, "[^\r\n]+", function(w) table.insert(ipmasks, api.trim(w)) end)
@@ -194,7 +187,7 @@ local o_lan6 = add_rule_file_option(
 )
 o_lan6.remove = function() end
 
--- [[ Tab 2: Rule Library Status & Auto Update ]] --
+-- [[ Tab 3: Rule Library Status & Auto Update ]] --
 local flags = { "gfwlist_update", "chnroute_update", "chnroute6_update", "chnlist_update" }
 if has_xray then
 	flags[#flags + 1] = "geoip_update"
@@ -247,39 +240,8 @@ o:value("https://v4.gh-proxy.org")
 o:value("https://cdn.gh-proxy.org")
 o:value("https://ghfast.top")
 
-local url_fields = { "gfwlist_url", "chnroute_url", "chnroute6_url", "chnlist_url" }
-if has_xray then
-	url_fields[#url_fields + 1] = "geoip_url"
-	url_fields[#url_fields + 1] = "geosite_url"
-	url_fields[#url_fields + 1] = "v2ray_location_asset"
-end
-local url_fields_js = '["' .. table.concat(url_fields, '","') .. '"]'
-
-o = s:taboption("rule_update", DummyValue, "_rule_urls_collapse_btn", translate("Rule Source URLs"))
-o.rawhtml = true
-o.cfgvalue = function()
-	return string.format([[
-		<button type="button" class="pw-collapse-btn" id="pw_btn_rule_urls"
-			onclick='window.pwToggleCollapsible("pw_btn_rule_urls", %s)'
-			data-show-text="%s" data-hide-text="%s">%s ▾</button>
-		<div class="cbi-value-description">%s</div>
-		<script type="text/javascript">
-			document.addEventListener("DOMContentLoaded", function() {
-				if (window.pwInitCollapsibleGroup) {
-					window.pwInitCollapsibleGroup("pw_btn_rule_urls", %s, true);
-				}
-			});
-		</script>
-	]],
-	url_fields_js,
-	translate("Customize Rule Update URLs"),
-	translate("Hide Rule Update URLs"),
-	translate("Customize Rule Update URLs"),
-	translate("Built-in curated upstream mirrors are preconfigured; expand only if you use custom rule feeds."),
-	url_fields_js)
-end
-
-o = s:taboption("rule_update", DynamicList, "gfwlist_url", translate("GFW domains(gfwlist) Update URL"))
+-- [[ Tab 4: Rule Source URLs ]] --
+o = s:taboption("rule_sources", DynamicList, "gfwlist_url", translate("GFW domains(gfwlist) Update URL"))
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/gfw.txt", "Loyalsoldier/v2ray-rules-dat")
 o:value("https://raw.githubusercontent.com/YW5vbnltb3Vz/domain-list-community/release/gfwlist.txt", "v2fly/domain-list-community")
 o:value("https://raw.githubusercontent.com/Loukky/gfwlist-by-loukky/HEAD/gfwlist.txt", "Loukky/gfwlist-by-loukky")
@@ -287,7 +249,7 @@ o:value("https://raw.githubusercontent.com/gfwlist/gfwlist/HEAD/gfwlist.txt", "g
 o:value("https://raw.githubusercontent.com/pexcn/daily/gh-pages/gfwlist/gfwlist.txt", "pexcn/gfwlist")
 o.default = o.keylist[1]
 
-o = s:taboption("rule_update", DynamicList, "chnroute_url", translate("China IPs(chnroute) Update URL"))
+o = s:taboption("rule_sources", DynamicList, "chnroute_url", translate("China IPs(chnroute) Update URL"))
 o:value("https://ispip.clang.cn/all_cn.txt", "Clang.CN")
 o:value("https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt", "gaoyifan/china-operator-ip/china")
 o:value("https://raw.githubusercontent.com/soffchen/GeoIP2-CN/release/CN-ip-cidr.txt", "soffchen/GeoIP2-CN")
@@ -296,14 +258,14 @@ o:value("https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/r
 o:value("https://raw.githubusercontent.com/pexcn/daily/gh-pages/chnroute/chnroute.txt", "pexcn/chnroute")
 o.default = o.keylist[1]
 
-o = s:taboption("rule_update", DynamicList, "chnroute6_url", translate("China IPv6s(chnroute6) Update URL"))
+o = s:taboption("rule_sources", DynamicList, "chnroute6_url", translate("China IPv6s(chnroute6) Update URL"))
 o:value("https://ispip.clang.cn/all_cn_ipv6.txt", "Clang.CN.IPv6")
 o:value("https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt", "gaoyifan/china-operator-ip/china6")
 o:value("https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/ChinaMax/ChinaMax_IP.txt", "ios_rule_script/ChinaMax_IP")
 o:value("https://raw.githubusercontent.com/pexcn/daily/gh-pages/chnroute/chnroute6.txt", "pexcn/chnroute6")
 o.default = o.keylist[1]
 
-o = s:taboption("rule_update", DynamicList, "chnlist_url", translate("China List(Chnlist) Update URL"))
+o = s:taboption("rule_sources", DynamicList, "chnlist_url", translate("China List(Chnlist) Update URL"))
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt", "Loyalsoldier/china-list")
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt", "Loyalsoldier/apple-cn")
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/google-cn.txt", "Loyalsoldier/google-cn")
@@ -315,17 +277,17 @@ o:value("https://raw.githubusercontent.com/pexcn/daily/gh-pages/chinalist/chinal
 o.default = o.keylist[1]
 
 if has_xray then
-	o = s:taboption("rule_update", Value, "geoip_url", translate("GeoIP Update URL"))
+	o = s:taboption("rule_sources", Value, "geoip_url", translate("GeoIP Update URL"))
 	o:value("https://github.com/Loyalsoldier/geoip/releases/latest/download/geoip.dat", "Loyalsoldier/geoip")
 	o:value("https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geoip.dat", "MetaCubeX/geoip")
 	o.default = o.keylist[1]
 
-	o = s:taboption("rule_update", Value, "geosite_url", translate("Geosite Update URL"))
+	o = s:taboption("rule_sources", Value, "geosite_url", translate("Geosite Update URL"))
 	o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat", "Loyalsoldier/geosite")
 	o:value("https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geosite.dat", "MetaCubeX/geosite")
 	o.default = o.keylist[1]
 
-	o = s:taboption("rule_update", Value, "v2ray_location_asset", translate("Location of Geo rule files"), translate("This variable specifies a directory where geoip.dat and geosite.dat files are."))
+	o = s:taboption("rule_sources", Value, "v2ray_location_asset", translate("Location of Geo rule files"), translate("This variable specifies a directory where geoip.dat and geosite.dat files are."))
 	o.default = "/usr/share/v2ray/"
 	o.placeholder = "/usr/share/v2ray/"
 	o.rmempty = false
@@ -335,16 +297,12 @@ m.on_before_save = function(self)
 	self:set("@global[0]", "flush_set", "1")
 end
 
-local has_std_shunt = false
-m.uci:foreach(m.config, "nodes", function(n)
-	if n.protocol == "_shunt" and n.shunt_mode ~= "simple" then
-		has_std_shunt = true
-		return false
-	end
-end)
+-- [[ Tab 5 (Optional): Traditional Shunt Rules Table ]] --
+if show_std_shunt_tab then
+	o = s:taboption("shunt_rules", DummyValue, "_shunt_rules_holder", "")
+	o.template = m:template_path("/cbi/tab_holder")
 
-if (has_xray or has_singbox) and has_std_shunt then
-	m:appendTemplate("/rule/shunt_rule_list")
+	m:appendTemplate("/rule/shunt_rule_list", { mount_to_tab = "shunt_rules" })
 
 	if luci.http.formvalue("cbi.submit") == "1" then
 		local group_order = luci.http.formvaluetable("group.order")

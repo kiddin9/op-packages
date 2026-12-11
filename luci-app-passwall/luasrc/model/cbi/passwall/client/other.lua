@@ -1,15 +1,51 @@
 local api = require "luci.passwall.api"
+local xml = require "luci.xml"
+local datatypes = api.datatypes
+local fs = api.fs
 api.set_default_cbi()
 
-local fs = api.fs
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
+local has_nft_backend = api.is_finded("fw4") and api.is_finded("nft")
 
 local port_validate = function(self, value, t)
 	return value:gsub("-", ":")
 end
 
+local function resolve_auto_dns_mode(map_obj, node_id)
+	local ref_id = node_id
+	if ref_id and ref_id ~= "" then
+		local ref_sec = map_obj:get(ref_id)
+		if ref_sec and ref_sec[".type"] == "socks" then
+			ref_id = ref_sec.node
+		end
+	end
+	local ntype = (ref_id and ref_id ~= "") and (map_obj:get(ref_id, "type") or "") or ""
+	if ntype == "Xray" and has_xray then
+		return "xray"
+	elseif ntype == "sing-box" and has_singbox then
+		return "sing-box"
+	end
+	return has_singbox and "sing-box" or (has_xray and "xray" or "tcp")
+end
+
+local function detect_dns_backend_override(map_obj, sec)
+	local dm = map_obj:get(sec, "dns_mode") or ""
+	if dm == "tcp" or dm == "udp" then
+		return dm
+	end
+	if map_obj:get(sec, "dns_mode_auto") == "0" then
+		if dm == "sing-box" and has_singbox then
+			return "sing-box"
+		elseif dm == "xray" and has_xray then
+			return "xray"
+		end
+	end
+	return "auto"
+end
+
 m = Map()
+m:appendTemplate("/cbi/nodes_listvalue_com")
 
 local global_sec_id = "@global[0]"
 m:foreach("global", function(gs)
@@ -17,49 +53,308 @@ m:foreach("global", function(gs)
 	return false
 end)
 
--- [[ 1. Startup & Daemon Settings (Streamlined from 11 fields to 3) ]] --
-s = m:section(NamedSection, "@global_delay[0]", "global_delay", translate("Delay Settings"))
+local nodes_table = {}
+local normal_list = {}
+local iface_list = {}
+for _, e in ipairs(api.get_valid_nodes()) do
+	nodes_table[#nodes_table + 1] = e
+	if e.node_type == "normal" then
+		normal_list[#normal_list + 1] = e
+	end
+	if e.protocol and e.protocol == "_iface" then
+		iface_list[#iface_list + 1] = e
+	end
+end
 
-o = s:option(Flag, "start_daemon", translate("Open and close Daemon"))
-o.default = 1
+-- [[ Unified Advanced & Other Settings Hub (Categorized Sub-Tabs) ]] --
+-- Sub-Tabs:
+--   1. adv        : Advanced DNS & Rule Cache
+--   2. forwarding : Port Forwarding & Transparent Proxy
+--   3. core       : Sing-Box & Xray Core Parameters (when installed)
+--   4. acl        : Per-Device Access Control
+--   5. Socks      : Local Multi-Port SOCKS5 / HTTP Instances
+--   6. maintain   : Timer/Daemon, Server-Side Entry, Backup & Component Updates
+s_global = m:section(NamedSection, "@global[0]", "global")
+
+-- 1. Sub-Tab: Advanced DNS (adv)
+s_global:tab("adv", translate("Advanced DNS"))
+
+local set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET" or "Clear IPSET")
+o = s_global:taboption("adv", DummyValue, "clear_ipset", set_title, translate("Try this feature if the rule modification does not take effect."))
+o.rawhtml = true
+function o.cfgvalue(self, section)
+	return string.format([[
+		<button type="button" class="btn cbi-button cbi-button-remove" onclick="window.pwFlushRuleSet(this)">%s</button>
+		<span id="pw_flush_set_msg" style="margin-left:8px;font-size:12.5px;color:#16a34a;display:none;">✓ %s</span>
+		<script type="text/javascript">
+			window.pwFlushRuleSet = function(btn) {
+				btn.disabled = true;
+				XHR.get('%s', { reload: '1', ajax: '1' }, function(x, data) {
+					btn.disabled = false;
+					var tip = document.getElementById('pw_flush_set_msg');
+					if (tip && x && x.status === 200) {
+						tip.style.display = 'inline';
+						setTimeout(function() { tip.style.display = 'none'; }, 3500);
+					}
+				});
+			};
+		</script>
+	]], set_title, translate("Rule cache cleared and service reloading in background."), api.url("flush_set"))
+end
+
+o = s_global:taboption("adv", ListValue, "_dns_backend", translate("Filter Mode"),
+	translate("Auto-matches the active proxy node's core (Sing-Box / Xray) by default. Override only if you need a fixed DNS engine or legacy TCP/UDP port-53 forwarding."))
+o.default = "auto"
+o:value("auto", translate("Auto Follow Core (Recommended)"))
+if has_singbox then
+	o:value("sing-box", "Sing-Box")
+end
+if has_xray then
+	o:value("xray", "Xray")
+end
+o:value("tcp", translatef("Requery DNS By %s", "TCP"))
+o:value("udp", translatef("Requery DNS By %s", "UDP"))
+o.cfgvalue = function(self, section)
+	return detect_dns_backend_override(m, section)
+end
+o.write = function(self, section, value)
+	if value ~= self:cfgvalue(section) then
+		self.map.changed = true
+	end
+	if value == "auto" then
+		m:del(section, "dns_mode_auto")
+		local auto_dm = resolve_auto_dns_mode(m, m:get(section, "node"))
+		m:set(section, "dns_mode", auto_dm)
+		local cur_v2 = m:get(section, "v2ray_dns_mode") or ""
+		if auto_dm == "xray" then
+			if cur_v2 == "" or cur_v2 == "http3" then
+				m:set(section, "v2ray_dns_mode", "doh")
+			elseif cur_v2 == "tls" or cur_v2 == "quic" then
+				m:set(section, "v2ray_dns_mode", "tcp")
+			end
+		elseif auto_dm == "sing-box" and cur_v2 == "" then
+			m:set(section, "v2ray_dns_mode", "doh")
+		end
+	else
+		m:set(section, "dns_mode_auto", "0")
+		m:set(section, "dns_mode", value)
+		if value == "tcp" or value == "udp" then
+			m:del(section, "v2ray_dns_mode")
+		elseif value == "xray" then
+			local cur_v2 = m:get(section, "v2ray_dns_mode") or ""
+			if cur_v2 == "" or cur_v2 == "http3" then
+				m:set(section, "v2ray_dns_mode", "doh")
+			elseif cur_v2 == "tls" or cur_v2 == "quic" then
+				m:set(section, "v2ray_dns_mode", "tcp")
+			end
+		elseif value == "sing-box" then
+			if (m:get(section, "v2ray_dns_mode") or "") == "" then
+				m:set(section, "v2ray_dns_mode", "doh")
+			end
+		end
+	end
+end
+o.remove = function() end
+
+o = s_global:taboption("adv", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"))
+o.default = "1"
+
+o = s_global:taboption("adv", ListValue, "chinadns_ng_default_tag", translate("Default DNS"))
+o.default = "none"
+o:value("gfw", translate("Remote DNS"))
+o:value("chn", translate("Direct DNS"))
+o:value("none", translate("Smart, Do not accept no-ip reply from Direct DNS"))
+o:value("none_noip", translate("Smart, Accept no-ip reply from Direct DNS"))
+o.description = "<ul>"
+	.. "<li>" .. translate("When not matching any domain name list:") .. "</li>"
+	.. "<li>" .. translate("Remote DNS: Can avoid more DNS leaks, but some domestic domain names maybe to proxy!") .. "</li>"
+	.. "<li>" .. translate("Direct DNS: Internet experience may be better, but DNS will be leaked!") .. "</li>"
+	.. "<li>" .. translate("Smart: Forward to both direct and remote DNS, if the direct DNS resolution result is a mainland China IP, then use the direct result, otherwise use the remote result.") .. "</li>"
+	.. "<li>" .. translate("In smart mode, no-ip reply from Direct DNS:") .. "</li>"
+	.. "<li>" .. translate("Do not accept: Wait and use Remote DNS Reply.") .. "</li>"
+	.. "<li>" .. translate("Accept: Trust the Reply, using this option can improve DNS resolution speeds for some mainland IPv4-only sites.") .. "</li>"
+	.. "</ul>"
+
+o = s_global:taboption("adv", Flag, "dns_redirect", translate("DNS Redirect"), translate("Force special DNS server to need proxy devices."))
+o.default = "1"
 o.rmempty = false
 
-o = s:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
-o.default = "1"
-o.rmempty = true
+if has_singbox or has_xray then
+	o = s_global:taboption("adv", Value, "remote_dns_client_ip", translate("EDNS Client Subnet"))
+	o.description = translate("Notify the DNS server when the DNS query is notified, the location of the client (cannot be a private IP address).") .. "<br />" ..
+		translate("This feature requires the DNS server to support the Edns Client Subnet (RFC7871).")
+	o.datatype = "ipaddr"
+end
 
-o = s:option(ListValue, "restart_week_mode", translate("restart automatically mode"))
-o:value("", translate("Disable"))
-o:value(8, translate("Loop Mode"))
-o:value(7, translate("Every day"))
-o:value(1, translate("Every Monday"))
-o:value(2, translate("Every Tuesday"))
-o:value(3, translate("Every Wednesday"))
-o:value(4, translate("Every Thursday"))
-o:value(5, translate("Every Friday"))
-o:value(6, translate("Every Saturday"))
-o:value(0, translate("Every Sunday"))
+if has_singbox then
+	o = s_global:taboption("adv", Value, "remote_rewrite_ttl", translate("Remote DNS") .. " TTL")
+	o.datatype = "min(1)"
+	o.default = "30"
+end
 
-o = s:option(Value, "restart_time_mode", translate("restart Time"))
-for t = 0, 23 do o:value(t .. ":00") end
-o.default = "4:00"
-o.datatype = "timehhmm"
-o:depends("restart_week_mode", "0")
-o:depends("restart_week_mode", "1")
-o:depends("restart_week_mode", "2")
-o:depends("restart_week_mode", "3")
-o:depends("restart_week_mode", "4")
-o:depends("restart_week_mode", "5")
-o:depends("restart_week_mode", "6")
-o:depends("restart_week_mode", "7")
+o = s_global:taboption("adv", Flag, "force_https_soa", translate("Force HTTPS SOA"), translate("Force queries with qtype 65 to respond with an SOA record."))
+o.default = "0"
 
-o = s:option(ListValue, "restart_interval_mode", translate("restart Interval(Hour)"))
-for t = 1, 24 do o:value(t, t .. " " .. translate("Hour")) end
-o.default = 6
-o:depends("restart_week_mode", "8")
+local reboot_set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET on Reboot" or "Clear IPSET on Reboot")
+o = s_global:taboption("adv", Flag, "flush_set_on_reboot", reboot_set_title, translate("Clear IPSET/NFTSET on service reboot. This may increase reboot time."))
+o.default = "0"
 
--- [[ 2. Forwarding Settings + Collapsible Main Node Local Socks ]] --
-s = m:section(NamedSection, "@global_forwarding[0]", "global_forwarding", translate("Forwarding Settings"))
+-- 2. Sub-Tab: Port Forwarding (forwarding)
+s_global:tab("forwarding", translate("Forwarding Settings"))
+o = s_global:taboption("forwarding", DummyValue, "_forwarding_holder", "")
+o.template = m:template_path("/cbi/tab_holder")
+
+-- 3. Sub-Tab: Core Parameters (core)
+if has_singbox or has_xray then
+	s_global:tab("core", translate("Core Settings"))
+	o = s_global:taboption("core", DummyValue, "_core_holder", "")
+	o.template = m:template_path("/cbi/tab_holder")
+end
+
+-- 4. Sub-Tab: Access Control (acl)
+s_global:tab("acl", translate("Access control"))
+local has_active_acl_rules = false
+m:foreach("acl_rule", function(r)
+	if r.enabled == "1" then
+		has_active_acl_rules = true
+		return false
+	end
+end)
+o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") .. " " .. translate("Main switch"),
+	translate("Configure per-device proxy policies by LAN hostname, MAC, or IP (direct bypass, follow global proxy, or dedicated node)."))
+o.rmempty = false
+o.default = "0"
+if has_active_acl_rules and m:get("@global[0]", "acl_enable") ~= "1" then
+	o.description = o.description .. "<br /><span style='color:#d97706;font-weight:600;'>"
+		.. translate("Enabled device rules exist below. Turn on the Main switch and Save & Apply to activate them.")
+		.. "</span>"
+end
+
+-- 5. Sub-Tab: Local Socks (Socks)
+s_global:tab("Socks", translate("Socks Config"))
+local has_active_socks = false
+m:foreach("socks", function(sk)
+	if sk.enabled == "1" then
+		has_active_socks = true
+		return false
+	end
+end)
+o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Main switch"),
+	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
+o.rmempty = false
+if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
+	o.description = o.description .. "<br /><span style='color:#d97706;font-weight:600;'>"
+		.. translate("Enabled Socks instances exist below. Turn on the Socks Main switch and Save & Apply to activate them.")
+		.. "</span>"
+end
+
+-- 6. Sub-Tab: System & Maintain (maintain)
+s_global:tab("maintain", translate("System & Maintain"))
+o = s_global:taboption("maintain", DummyValue, "")
+o.template = m:template_path("/global/backup")
+
+-- 7. Sub-Tab: Component Updates (app_update)
+s_global:tab("app_update", translate("App Update"))
+
+local com = require "luci.passwall.com"
+local app_sec_id = nil
+m:foreach("global_app", function(ga)
+	app_sec_id = ga[".name"]
+	return false
+end)
+local function ensure_app_sec()
+	if not app_sec_id then
+		app_sec_id = m.uci:add(m.config, "global_app")
+	end
+	return app_sec_id
+end
+
+o = s_global:taboption("app_update", DummyValue, "_app_version_embed")
+o.template = m:template_path("/app_update/app_version")
+o.com = com
+
+o = s_global:taboption("app_update", Value, "app_gh_proxy_url", translate("GitHub Proxy"),
+	translate("Use GitHub instead of proxy nodes for component updates."))
+o.default = ""
+o:value("", translate("Close(Not use)"))
+o:value("https://gh-proxy.org")
+o:value("https://v4.gh-proxy.org")
+o:value("https://cdn.gh-proxy.org")
+o:value("https://ghfast.top")
+o.cfgvalue = function()
+	return app_sec_id and m:get(app_sec_id, "gh_proxy_url") or ""
+end
+o.write = function(self, section, value)
+	m:set(ensure_app_sec(), "gh_proxy_url", value)
+end
+o.remove = function()
+	if app_sec_id then m:del(app_sec_id, "gh_proxy_url") end
+end
+
+local app_path_fields = {}
+local has_custom_app_path = false
+for _, k in ipairs(com.order) do
+	if k ~= "chinadns-ng" then
+		local opt_k = k:gsub("%-", "_") .. "_file"
+		app_path_fields[#app_path_fields + 1] = opt_k
+		local def_p = com[k].default_path or ("/usr/bin/" .. k)
+		local cur_p = app_sec_id and m:get(app_sec_id, opt_k)
+		if cur_p and cur_p ~= "" and cur_p ~= def_p then
+			has_custom_app_path = true
+		end
+	end
+end
+local app_path_js = '["' .. table.concat(app_path_fields, '","') .. '"]'
+
+o = s_global:taboption("app_update", DummyValue, "_app_paths_collapse", translate("Component Binary Paths"))
+o.rawhtml = true
+o.cfgvalue = function()
+	return string.format([[
+		<button type="button" class="pw-collapse-btn" id="pw_btn_app_paths"
+			onclick='window.pwToggleCollapsible("pw_btn_app_paths", %s)'
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>
+		<div class="cbi-value-description">%s</div>
+		<script type="text/javascript">
+			document.addEventListener("DOMContentLoaded", function() {
+				if (window.pwInitCollapsibleGroup) {
+					window.pwInitCollapsibleGroup("pw_btn_app_paths", %s, %s);
+				}
+			});
+		</script>
+	]],
+	app_path_js,
+	translate("Customize Binary Paths (e.g. /tmp RAM Run)"),
+	translate("Hide Binary Paths"),
+	translate("Customize Binary Paths (e.g. /tmp RAM Run)"),
+	translate("if you want to run from memory, change the path, /tmp beginning then save the application and update it manually."),
+	app_path_js,
+	has_custom_app_path and "false" or "true")
+end
+
+for _, k in ipairs(com.order) do
+	if k ~= "chinadns-ng" then
+		local v = com[k]
+		local opt_k = k:gsub("%-", "_") .. "_file"
+		local def_p = v.default_path or ("/usr/bin/" .. k)
+		o = s_global:taboption("app_update", Value, opt_k, translatef("%s App Path", v.name))
+		o.default = def_p
+		o.placeholder = def_p
+		o.cfgvalue = function()
+			return (app_sec_id and m:get(app_sec_id, opt_k)) or def_p
+		end
+		o.write = function(self, section, value)
+			m:set(ensure_app_sec(), opt_k, (value and value ~= "") and value or def_p)
+		end
+		o.remove = function()
+			m:set(ensure_app_sec(), opt_k, def_p)
+		end
+	end
+end
+
+-- [[ Mounted Sections for Categorized Sub-Tabs ]] --
+
+-- A. Mounted into `forwarding` Tab: Port Forwarding Settings
+s = m:section(NamedSection, "@global_forwarding[0]", "global_forwarding")
 
 o = s:option(Value, "tcp_no_redir_ports", translate("TCP No Redir Ports"))
 o.default = "disable"
@@ -108,30 +403,6 @@ if has_tproxy and has_ipv6_tproxy then
 	o.rmempty = false
 end
 
-o = s:option(DummyValue, "_node_socks_collapse", translate("Internal Node Socks"))
-o.rawhtml = true
-o.cfgvalue = function()
-	local cur_p = m:get(global_sec_id, "node_socks_port") or "1070"
-	local cur_b = (m:get(global_sec_id, "node_socks_bind_local") ~= "0") and "127.0.0.1" or "0.0.0.0"
-	return string.format([[
-		<button type="button" class="pw-collapse-btn" id="pw_btn_node_socks"
-			onclick="window.pwToggleCollapsible('pw_btn_node_socks', ['node_socks_port','node_socks_bind_local'])"
-			data-show-text="%s" data-hide-text="%s">%s ▾</button>
-		<span style="margin-left:8px;font-size:12px;opacity:0.78;">%s:%s</span>
-		<script type="text/javascript">
-			document.addEventListener("DOMContentLoaded", function() {
-				if (window.pwInitCollapsibleGroup) {
-					window.pwInitCollapsibleGroup("pw_btn_node_socks", ["node_socks_port", "node_socks_bind_local"], true);
-				}
-			});
-		</script>
-	]],
-	translate("Customize Main Node Local Socks Port"),
-	translate("Hide Main Node Local Socks Port"),
-	translate("Customize Main Node Local Socks Port"),
-	cur_b, cur_p)
-end
-
 o = s:option(Value, "node_socks_port", translate("Node") .. " Socks " .. translate("Listen Port"))
 o.default = "1070"
 o.placeholder = "1070"
@@ -155,7 +426,7 @@ o.write = function(self, section, value)
 	m:set(global_sec_id, "node_socks_bind_local", value)
 end
 
--- [[ 3. Sing-Box Settings ]] --
+-- B. Mounted into `core` Tab: Sing-Box & Xray Settings
 if has_singbox then
 	local singbox_version = (api.get_app_version("sing-box") or ""):match("[^v]+") or ""
 	local sb_ge_1_14 = api.compare_versions(singbox_version, ">=", "1.14.0")
@@ -178,7 +449,6 @@ if has_singbox then
 	end
 end
 
--- [[ 4. Xray Settings ]] --
 if has_xray then
 	s_xray = m:section(NamedSection, "@global_xray[0]", "global_xray", "Xray " .. translate("Settings"))
 
@@ -244,7 +514,47 @@ if has_xray then
 	o.datatype = "uinteger"
 end
 
--- [[ 5. Consolidated Server-Side Entry ]] --
+-- C. Mounted into Top of `maintain` Tab: Startup/Timer & Server-Side Entry
+s = m:section(NamedSection, "@global_delay[0]", "global_delay", translate("Delay Settings"))
+
+o = s:option(Flag, "start_daemon", translate("Open and close Daemon"))
+o.default = 1
+o.rmempty = false
+
+o = s:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
+o.default = "1"
+o.rmempty = true
+
+o = s:option(ListValue, "restart_week_mode", translate("restart automatically mode"))
+o:value("", translate("Disable"))
+o:value(8, translate("Loop Mode"))
+o:value(7, translate("Every day"))
+o:value(1, translate("Every Monday"))
+o:value(2, translate("Every Tuesday"))
+o:value(3, translate("Every Wednesday"))
+o:value(4, translate("Every Thursday"))
+o:value(5, translate("Every Friday"))
+o:value(6, translate("Every Saturday"))
+o:value(0, translate("Every Sunday"))
+
+o = s:option(Value, "restart_time_mode", translate("restart Time"))
+for t = 0, 23 do o:value(t .. ":00") end
+o.default = "4:00"
+o.datatype = "timehhmm"
+o:depends("restart_week_mode", "0")
+o:depends("restart_week_mode", "1")
+o:depends("restart_week_mode", "2")
+o:depends("restart_week_mode", "3")
+o:depends("restart_week_mode", "4")
+o:depends("restart_week_mode", "5")
+o:depends("restart_week_mode", "6")
+o:depends("restart_week_mode", "7")
+
+o = s:option(ListValue, "restart_interval_mode", translate("restart Interval(Hour)"))
+for t = 1, 24 do o:value(t, t .. " " .. translate("Hour")) end
+o.default = 6
+o:depends("restart_week_mode", "8")
+
 s_srv = m:section(NamedSection, "@global_other[0]", "global_other", translate("Server-Side"))
 
 o = s_srv:option(DummyValue, "_server_panel_entry", translate("Servers Manager"))
@@ -272,5 +582,313 @@ o = s_srv:option(Flag, "show_server_menu", translate("Pin Server-Side to Top Men
 	translate("Server-Side appears in the top bar automatically while enabled; check this to keep it pinned even when disabled."))
 o.default = "0"
 o.rmempty = false
+
+-- D. Mounted into `acl` Tab: Access Control Rules Table
+local _, lan_by_mac, lan_by_ip = api.get_lan_devices()
+s_acl = m:section(TypedSection, "acl_rule")
+s_acl.template = "cbi/tblsection"
+s_acl.sortable = true
+s_acl.anonymous = true
+s_acl.addremove = true
+s_acl.extedit = api.url("acl_config", "%s")
+function s_acl.create(e, t)
+	local uid = "acl_" .. api.gen_random_char(5)
+	local used = {}
+	m:foreach("acl_rule", function(r)
+		if r.remarks and r.remarks ~= "" then
+			used[r.remarks:lower()] = true
+		end
+	end)
+	local base = translate("Device Rule")
+	local idx = 1
+	while used[(base .. " " .. idx):lower()] do
+		idx = idx + 1
+	end
+	TypedSection.create(e, uid)
+	m:set(uid, "enabled", "1")
+	m:set(uid, "remarks", base .. " " .. idx)
+	m:set(uid, "mode", "0")
+	m.uci:save(m.config)
+	luci.http.redirect(e.extedit:format(uid))
+end
+function s_acl.remove(e, t)
+	api.remove(api.CACHE_PATH .. "/dnsmasq_" .. t .. "*")
+	TypedSection.remove(e, t)
+end
+
+o = s_acl:option(Flag, "enabled", translate("Enable"))
+o.default = 1
+o.rmempty = false
+
+o = s_acl:option(Value, "remarks", translate("Remarks"))
+o.rmempty = true
+
+o = s_acl:option(DummyValue, "sources", translate("Source"))
+o.rawhtml = true
+o.cfgvalue = function(t, n)
+	local lines = {}
+	local iface = m:get(n, "interface") or ""
+	local raw = Value.cfgvalue(t, n) or ""
+	if type(raw) == "table" then
+		raw = table.concat(raw, " ")
+	end
+	for tok in tostring(raw):gmatch("%S+") do
+		local dev = lan_by_mac[tok] or lan_by_mac[tok:upper()] or lan_by_ip[tok]
+		if dev and dev.name ~= "" then
+			local detail = (dev.ip ~= "" and tok:find(":")) and (dev.ip .. " | " .. dev.mac) or tok
+			lines[#lines + 1] = string.format("<b>%s</b> <span style='opacity:0.78;'>(%s)</span>",
+				xml.pcdata(dev.name), xml.pcdata(detail))
+		elseif dev and dev.ip ~= "" and tok:find(":") then
+			lines[#lines + 1] = string.format("%s <span style='opacity:0.78;'>(%s)</span>",
+				xml.pcdata(dev.ip), xml.pcdata(dev.mac))
+		else
+			lines[#lines + 1] = xml.pcdata(tok)
+		end
+	end
+	local html = (#lines > 0) and table.concat(lines, "<br />")
+		or ("<span style='opacity:0.6;'>" .. xml.pcdata(translate("No device specified")) .. "</span>")
+	if iface ~= "" then
+		html = string.format("<span style='display:inline-block;padding:0 6px;margin-right:4px;border-radius:4px;background:rgba(100,116,139,0.14);font-size:11.5px;'>%s</span>",
+			xml.pcdata(iface)) .. html
+	end
+	return html
+end
+
+o = s_acl:option(DummyValue, "_policy", translate("Proxy Policy"))
+o.rawhtml = true
+o.cfgvalue = function(t, n)
+	local raw_mode = m:get(n, "mode")
+	local use_global = m:get(n, "use_global_config") == "1"
+	local nid = m:get(n, "node") or ""
+	local mode = raw_mode or ((use_global or nid ~= "") and "1" or "0")
+	local tcp_no = m:get(n, "tcp_no_redir_ports") or ""
+	local udp_no = m:get(n, "udp_no_redir_ports") or ""
+	if mode ~= "1" or (tcp_no == "1:65535" and udp_no == "1:65535") then
+		return string.format(
+			"<span style='display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(100,116,139,0.14);color:#64748b;font-size:12px;font-weight:600;'>%s</span>",
+			xml.pcdata(translate("Direct Bypass (No Proxy)")))
+	end
+	if use_global or nid == "" or nid == "default" then
+		return string.format(
+			"<span style='display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(37,99,235,0.13);color:#2563eb;font-size:12px;font-weight:600;'>%s</span>",
+			xml.pcdata(translate("Follow Global Proxy")))
+	end
+	local nsec = m:get(nid)
+	if not nsec then
+		return string.format(
+			"<span style='display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(220,38,38,0.14);color:#dc2626;font-size:12px;font-weight:600;'>%s</span>",
+			xml.pcdata(translate("Node Invalid")))
+	end
+	local nlabel
+	if nsec[".type"] == "socks" then
+		nlabel = translate("Socks Config") .. string.format(" [%s %s]", nsec.port or "", translate("Port"))
+	else
+		nlabel = api.get_node_remarks(nsec) or nsec.remarks or nid
+	end
+	local scope_tag = ""
+	if nsec.protocol ~= "_shunt" then
+		local chn = m:get(n, "chn_list") or "direct"
+		local tpm = m:get(n, "tcp_proxy_mode") or "proxy"
+		if chn == "proxy" then
+			scope_tag = translate("China List")
+		elseif (chn == "0" or chn == "") and tpm == "disable" then
+			scope_tag = translate("GFW List")
+		elseif (chn == "0" or chn == "") and tpm ~= "disable" then
+			scope_tag = translate("Global Proxy")
+		else
+			scope_tag = translate("Not China List")
+		end
+	end
+	local badge = string.format(
+		"<span style='display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(22,163,74,0.14);color:#16a34a;font-size:12px;font-weight:600;'>%s</span>",
+		xml.pcdata(nlabel))
+	if scope_tag ~= "" then
+		badge = badge .. string.format(
+			" <span style='display:inline-block;padding:1px 7px;border-radius:999px;background:rgba(100,116,139,0.13);font-size:11.5px;opacity:0.85;'>%s</span>",
+			xml.pcdata(scope_tag))
+	end
+	return badge
+end
+
+-- E. Mounted into `Socks` Tab: Socks Server Table
+s2 = m:section(TypedSection, "socks")
+s2.template = "cbi/tblsection"
+s2.sortable = true
+s2.anonymous = true
+s2.addremove = true
+s2.extedit = api.url("socks_config", "%s")
+function s2.create(e, t)
+	local uid = "socks_" .. api.gen_random_char(5)
+	local used_ports = {}
+	m:foreach("socks", function(sk)
+		local p = tonumber(sk.port)
+		if p then used_ports[p] = true end
+	end)
+	local next_port = 1081
+	while used_ports[next_port] do
+		next_port = next_port + 1
+	end
+	TypedSection.create(e, uid)
+	m:set(uid, "enabled", "1")
+	m:set(uid, "port", tostring(next_port))
+	m:set(uid, "http_port", "0")
+	m:set(uid, "log", "0")
+	local first_norm = api.get_first_normal_node()
+	if first_norm then
+		m:set(uid, "node", first_norm[".name"])
+	end
+	m.uci:save(m.config)
+	luci.http.redirect(e.extedit:format(uid))
+end
+function s2.remove(e, t)
+	local new_node = ""
+	local node0 = m:get("@nodes[0]") or nil
+	if node0 then
+		new_node = node0[".name"]
+	end
+	if (m:get("@global[0]", "node") or "") == t then
+		m:set('@global[0]', "node", new_node)
+	end
+	m:foreach("acl_rule", function(s)
+		if s["node"] and s["node"] == t then
+			m:set(s[".name"], "node", "default")
+		end
+	end)
+	m:foreach("nodes", function(s)
+		local list_name = s["urltest_node"] and "urltest_node" or (s["balancing_node"] and "balancing_node")
+		if list_name then
+			local nodes = m.uci:get_list(api.c_config, s[".name"], list_name)
+			if nodes then
+				local changed = false
+				local new_nodes = {}
+				for _, node in ipairs(nodes) do
+					if node ~= t then
+						table.insert(new_nodes, node)
+					else
+						changed = true
+					end
+				end
+				if changed then
+					api.uci_set_c(s[".name"], list_name, new_nodes)
+				end
+			end
+		end
+		if s["fallback_node"] == t then
+			m:del(s[".name"], "fallback_node")
+		end
+		if s["ruleset_download_detour"] == t then
+			m:del(s[".name"], "ruleset_download_detour")
+		end
+		if s["default_fallback_nodes"] then
+			local dfbs = m.uci:get_list(api.c_config, s[".name"], "default_fallback_nodes") or {}
+			local new_dfbs, dfb_changed = {}, false
+			for _, fn in ipairs(dfbs) do
+				if fn ~= t then new_dfbs[#new_dfbs + 1] = fn else dfb_changed = true end
+			end
+			if dfb_changed then api.uci_set_c(s[".name"], "default_fallback_nodes", new_dfbs) end
+		end
+		if s["default_node"] == t then
+			local dfbs = m.uci:get_list(api.c_config, s[".name"], "default_fallback_nodes") or {}
+			if #dfbs > 0 then
+				local promoted = table.remove(dfbs, 1)
+				m:set(s[".name"], "default_node", promoted)
+				api.uci_set_c(s[".name"], "default_fallback_nodes", dfbs)
+			elseif s["shunt_mode"] == "simple" then
+				m:del(s[".name"], "default_node")
+			else
+				m:set(s[".name"], "default_node", "_direct")
+			end
+		end
+	end)
+	m:foreach("simple_shunt_rule", function(r)
+		local rname = r[".name"]
+		if r["proxy_tag"] == t then
+			m:del(rname, "proxy_tag")
+		end
+		local fbs = m.uci:get_list(api.c_config, rname, "fallback_nodes") or {}
+		local new_fbs, fb_changed = {}, false
+		for _, fn in ipairs(fbs) do
+			if fn ~= t then new_fbs[#new_fbs + 1] = fn else fb_changed = true end
+		end
+		if r["node"] == t then
+			if #new_fbs > 0 then
+				local promoted = table.remove(new_fbs, 1)
+				m:set(rname, "node", promoted)
+				fb_changed = true
+			else
+				m:set(rname, "node", "_default")
+			end
+		end
+		if fb_changed then
+			api.uci_set_c(rname, "fallback_nodes", new_fbs)
+		end
+	end)
+	TypedSection.remove(e, t)
+end
+
+o = s2:option(Flag, "enabled", translate("Enable"))
+o.default = 1
+o.rmempty = false
+
+local o_socks = s2:option(ListValue, "node", translate("Socks Node"))
+o_socks.template = m:template_path("/cbi/nodes_listvalue")
+o_socks.group = {}
+
+o = s2:option(Value, "port", "Socks " .. translate("Listen Port"))
+o.datatype = "range(1,65535)"
+o.width = "7.5em"
+o.rmempty = false
+
+o = s2:option(DummyValue, "port_status", translate("Port Status"))
+o.rawhtml = true
+o.cfgvalue = function(t, n)
+	local socks_port = m:get(n, "port") or "0"
+	local http_port = tonumber(m:get(n, "http_port") or 0) or 0
+	local bind_addr = (m:get(n, "bind_local") == "1") and "127.0.0.1" or "0.0.0.0"
+	local is_active = (m:get("@global[0]", "socks_enabled") == "1" and m:get(n, "enabled") == "1") and "1" or "0"
+	local has_log = (m:get(n, "log") == "1") and "1" or "0"
+	local lines = {
+		string.format('<span class="_socks"></span> SOCKS5: <code>%s:%s</code>', xml.pcdata(bind_addr), xml.pcdata(socks_port))
+	}
+	if http_port > 0 then
+		lines[#lines + 1] = string.format('<span class="_http"></span> HTTP: <code>%s:%d</code>', xml.pcdata(bind_addr), http_port)
+	end
+	local cfg_node = m:get(n, "node") or ""
+	local run_node = api.get_cache_var(n)
+	if is_active == "1" and run_node and run_node ~= "" and (run_node ~= cfg_node or m:get(n, "enable_autoswitch") == "1") then
+		local rn_sec = m:get(run_node)
+		if rn_sec then
+			local rmk = rn_sec.remarks or api.get_node_remarks(rn_sec) or run_node
+			lines[#lines + 1] = string.format(
+				'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(37,99,235,0.12);color:#2563eb;font-size:11.5px;font-weight:600;">%s: %s</span>',
+				xml.pcdata(translate("Current Node")), xml.pcdata(rmk))
+		end
+	elseif m:get(n, "enable_autoswitch") == "1" then
+		lines[#lines + 1] = string.format(
+			'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(100,116,139,0.13);font-size:11.5px;opacity:0.85;">%s</span>',
+			xml.pcdata(translate("Auto Switch")))
+	end
+	return string.format('<div class="_socks_status" socks_id="%s" data-active="%s" data-has-log="%s">%s</div>',
+		xml.pcdata(n), is_active, has_log, table.concat(lines, "<br />"))
+end
+
+for _, v in pairs(nodes_table) do
+	local allow_when_empty = (v.protocol == "_shunt" and m:get(v.id, "shunt_mode") == "simple")
+	if #normal_list > 0 or #iface_list > 0 or allow_when_empty then
+		if v.type == "Socks" then
+			if has_singbox or has_xray then
+				o_socks:value(v.id, v["remark"])
+				o_socks.group[#o_socks.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+			end
+		else
+			o_socks:value(v.id, v["remark"])
+			o_socks.group[#o_socks.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+		end
+	end
+end
+
+m:appendTemplate("/global/footer")
+m:appendTemplate("/cbi/sortable", {sectiontype = s_acl.sectiontype})
+m:appendTemplate("/cbi/sortable", {sectiontype = s2.sectiontype})
 
 return api.return_map(m)

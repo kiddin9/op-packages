@@ -2,7 +2,7 @@ local api = require "luci.passwall.api"
 api.set_default_cbi()
 
 m = Map()
-m.redirect = api.url("acl")
+m.redirect = api.url("other") .. "?tab=acl"
 
 local sec_id = arg[1]
 if not sec_id or not m:get(sec_id) then

@@ -117,20 +117,22 @@ def_fb.write = function(self, section, value)
 	return orig_def_fb_write(self, section, clean)
 end
 
--- 2. Collapsible Advanced Shunt & Rule Set Options Toggle
-local adv_toggle = add_option(DummyValue, "_simple_adv_toggle", "　")
-adv_toggle.rawhtml = true
-adv_toggle.write = function() end
-adv_toggle.remove = function() end
-adv_toggle.cfgvalue = function()
-	return string.format([[
-		<button type="button" id="pw_simple_adv_btn" class="btn cbi-button cbi-button-edit" onclick="window.pwToggleSimpleAdv && window.pwToggleSimpleAdv(this)" data-expand="%s" data-collapse="%s">%s</button>
-		<span style="margin-left:8px;font-size:12px;opacity:0.75;">%s</span>
-	]],
-	translate("Show Advanced Shunt Options"),
-	translate("Hide Advanced Shunt Options"),
-	translate("Show Advanced Shunt Options"),
-	translate("DNS takeover, FakeDNS, health probe, and rule-set source settings (pre-configured for out-of-the-box use)."))
+-- 2. Collapsible Advanced Shunt & Rule Set Options Toggle (only needed when embedded inside node_config)
+if data.from ~= "simple_shunt" then
+	local adv_toggle = add_option(DummyValue, "_simple_adv_toggle", "　")
+	adv_toggle.rawhtml = true
+	adv_toggle.write = function() end
+	adv_toggle.remove = function() end
+	adv_toggle.cfgvalue = function()
+		return string.format([[
+			<button type="button" id="pw_simple_adv_btn" class="btn cbi-button cbi-button-edit" onclick="window.pwToggleSimpleAdv && window.pwToggleSimpleAdv(this)" data-expand="%s" data-collapse="%s">%s</button>
+			<span style="margin-left:8px;font-size:12px;opacity:0.75;">%s</span>
+		]],
+		translate("Show Advanced Shunt Options"),
+		translate("Hide Advanced Shunt Options"),
+		translate("Show Advanced Shunt Options"),
+		translate("DNS takeover, FakeDNS, health probe, and rule-set source settings (pre-configured for out-of-the-box use)."))
+	end
 end
 
 if data.show_core_type then

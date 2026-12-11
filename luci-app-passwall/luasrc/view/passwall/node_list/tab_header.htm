@@ -1,0 +1,206 @@
+<%
+local map = self.map
+local appname = map.config
+local raw_tab = tostring(self.init_tab or "list")
+local init_tab = (raw_tab == "subscribe" or raw_tab == "prefs") and raw_tab or "list"
+local node_count = tonumber(self.node_count) or 0
+local sub_count = tonumber(self.sub_count) or 0
+-%>
+<style>
+	.pw-nodemgr-tabs {
+		margin-bottom: 12px !important;
+	}
+	.pw-nodemgr-tabs > li > a {
+		display: inline-flex !important;
+		align-items: center;
+		gap: 6px;
+	}
+	.pw-nm-badge {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 18px;
+		height: 18px;
+		padding: 0 6px;
+		border-radius: 999px;
+		font-size: 11.5px;
+		font-weight: 600;
+		line-height: 1;
+		background: rgba(100, 116, 139, 0.16);
+		color: inherit;
+	}
+	.pw-nodemgr-tabs > li.cbi-tab .pw-nm-badge {
+		background: rgba(37, 99, 235, 0.16);
+		color: #2563eb;
+	}
+	html[data-darkmode="true"] .pw-nodemgr-tabs > li.cbi-tab .pw-nm-badge,
+	html[data-argon-mode="dark"] .pw-nodemgr-tabs > li.cbi-tab .pw-nm-badge,
+	html[data-theme="dark"] .pw-nodemgr-tabs > li.cbi-tab .pw-nm-badge,
+	body[data-theme="dark"] .pw-nodemgr-tabs > li.cbi-tab .pw-nm-badge {
+		background: rgba(96, 165, 250, 0.22);
+		color: #60a5fa;
+	}
+</style>
+<style id="pw_nm_view_style">
+<% if init_tab == "subscribe" then -%>
+#pw_nodelist_toolbar,
+#node_list,
+.pw-nm-prefs-card,
+.cbi-section[id="cbi-<%=appname%>-@global_other[0]"],
+.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) {
+	display: none !important;
+}
+<%- elseif init_tab == "prefs" then -%>
+#pw_nodelist_toolbar,
+#node_list,
+.pw-nm-sub-card,
+#cbi-<%=appname%>-subscribe_list,
+.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),
+#pw_sub_batch_bar {
+	display: none !important;
+}
+<%- else -%>
+.pw-nm-sub-card,
+#cbi-<%=appname%>-subscribe_list,
+.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),
+#pw_sub_batch_bar,
+.pw-nm-prefs-card,
+.cbi-section[id="cbi-<%=appname%>-@global_other[0]"],
+.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) {
+	display: none !important;
+}
+<%- end %>
+</style>
+<input type="hidden" name="pw_nm_active_tab" id="pw_nm_active_tab" value="<%=init_tab%>" />
+<ul class="cbi-tabmenu pw-nodemgr-tabs" id="pw_nodemgr_tabs">
+	<li id="pw_nm_tab_list" data-nm-tab="list" class="<%=init_tab == 'list' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="#" onclick="this.blur(); return window.pwSwitchNodeMgrTab('list');">
+			<span><%:Node List%></span>
+			<span class="pw-nm-badge"><%=node_count%></span>
+		</a>
+	</li>
+	<li id="pw_nm_tab_subscribe" data-nm-tab="subscribe" class="<%=init_tab == 'subscribe' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="#" onclick="this.blur(); return window.pwSwitchNodeMgrTab('subscribe');">
+			<span><%:Node Subscribe%></span>
+			<span class="pw-nm-badge"><%=sub_count%></span>
+		</a>
+	</li>
+	<li id="pw_nm_tab_prefs" data-nm-tab="prefs" class="<%=init_tab == 'prefs' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="#" onclick="this.blur(); return window.pwSwitchNodeMgrTab('prefs');">
+			<span><%:Preferences & Filter%></span>
+		</a>
+	</li>
+</ul>
+<script type="text/javascript">
+	//<![CDATA[
+	window.pwNodeMgrActiveTab = "<%=init_tab%>";
+
+	window.pwTagNodeMgrSections = function() {
+		function tagCard(innerId, cls) {
+			var el = document.getElementById(innerId);
+			if (!el) return;
+			var card = (el.closest && el.closest(".cbi-section")) || el;
+			card.classList.add(cls);
+		}
+		tagCard("cbi-<%=appname%>-@global_other[0]", "pw-nm-prefs-card");
+		tagCard("cbi-<%=appname%>-@global_subscribe[0]", "pw-nm-prefs-card");
+		tagCard("cbi-<%=appname%>-subscribe_list", "pw-nm-sub-card");
+	};
+
+	window.pwSwitchNodeMgrTab = function(mode, targetGroup, skipUrlSync) {
+		if (mode !== "subscribe" && mode !== "prefs") mode = "list";
+		window.pwNodeMgrActiveTab = mode;
+		window.pwTagNodeMgrSections();
+
+		var hid = document.getElementById("pw_nm_active_tab");
+		if (hid) hid.value = mode;
+
+		["list", "subscribe", "prefs"].forEach(function(k) {
+			var li = document.getElementById("pw_nm_tab_" + k);
+			if (li) li.className = (mode === k) ? "cbi-tab" : "cbi-tab-disabled";
+		});
+
+		var st = document.getElementById("pw_nm_view_style");
+		if (st) {
+			if (mode === "subscribe") {
+				st.textContent = [
+					'#pw_nodelist_toolbar, #node_list, .pw-nm-prefs-card,',
+					'.cbi-section[id="cbi-<%=appname%>-@global_other[0]"],',
+					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
+					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]),',
+					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
+				].join(" ");
+			} else if (mode === "prefs") {
+				st.textContent = [
+					'#pw_nodelist_toolbar, #node_list, .pw-nm-sub-card,',
+					'#cbi-<%=appname%>-subscribe_list,',
+					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
+					'#pw_sub_batch_bar { display: none !important; }'
+				].join(" ");
+			} else {
+				st.textContent = [
+					'.pw-nm-sub-card, #cbi-<%=appname%>-subscribe_list,',
+					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
+					'#pw_sub_batch_bar, .pw-nm-prefs-card,',
+					'.cbi-section[id="cbi-<%=appname%>-@global_other[0]"],',
+					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
+					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]),',
+					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
+				].join(" ");
+			}
+		}
+
+		if (!skipUrlSync && window.history && window.history.replaceState) {
+			try {
+				var u = new URL(window.location.href);
+				if (mode === "subscribe" || mode === "prefs") {
+					u.searchParams.set("tab", mode);
+					u.searchParams.delete("group");
+				} else {
+					u.searchParams.delete("tab");
+					if (targetGroup) {
+						u.searchParams.set("group", targetGroup);
+					}
+				}
+				window.history.replaceState(null, "", u.pathname + (u.search || "") + (u.hash || ""));
+			} catch (e) {}
+		}
+
+		if (mode === "list") {
+			if (typeof window.pwEnsureNodeListLoaded === "function") {
+				window.pwEnsureNodeListLoaded(targetGroup);
+			}
+			if (typeof window.pwUpdateNodeToolbarSpacing === "function") {
+				setTimeout(window.pwUpdateNodeToolbarSpacing, 20);
+			}
+		}
+		return false;
+	};
+
+	document.addEventListener("DOMContentLoaded", function() {
+		window.pwTagNodeMgrSections();
+		var target = "";
+		try {
+			var sp = new URLSearchParams(window.location.search);
+			var qt = sp.get("tab");
+			if (qt === "subscribe" || qt === "prefs") {
+				target = qt;
+			} else if (window.location.hash === "#subscribe" || window.location.hash === "#prefs") {
+				target = window.location.hash.slice(1);
+			}
+		} catch (e) {}
+		if (document.querySelector('#cbi-<%=appname%>-subscribe_list .cbi-input-invalid, #cbi-<%=appname%>-subscribe_list .cbi-value-error')) {
+			target = "subscribe";
+		} else if (document.querySelector('[id="cbi-<%=appname%>-@global_other[0]"] .cbi-input-invalid, [id="cbi-<%=appname%>-@global_subscribe[0]"] .cbi-input-invalid')) {
+			target = "prefs";
+		}
+		if (target && window.pwNodeMgrActiveTab !== target) {
+			window.pwSwitchNodeMgrTab(target, null, true);
+		}
+	});
+	//]]>
+</script>

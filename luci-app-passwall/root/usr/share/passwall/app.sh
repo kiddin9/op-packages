@@ -765,6 +765,10 @@ start_global() {
 		}
 
 		[ "${DNS_MODE}" = "xray" ] && {
+			case "$v2ray_dns_mode" in
+				http3) v2ray_dns_mode="doh" ;;
+				tls|quic) v2ray_dns_mode="tcp" ;;
+			esac
 			NO_PLUGIN_DNS=1
 			_args="${_args} remote_dns_query_strategy=${REMOTE_DNS_QUERY_STRATEGY}"
 			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
@@ -1300,6 +1304,10 @@ start_dns() {
 			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
 			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
 			local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
+			case "$v2ray_dns_mode" in
+				http3) v2ray_dns_mode="doh" ;;
+				tls|quic) v2ray_dns_mode="tcp" ;;
+			esac
 			_args="${_args} dns_listen_port=${NEXT_DNS_LISTEN_PORT}"
 			_args="${_args} remote_dns_protocol=${v2ray_dns_mode}"
 			case "$v2ray_dns_mode" in
@@ -2060,7 +2068,23 @@ get_config() {
 	CLIENT_PROXY=$(config_n_get @global[0] client_proxy 1)
 	SIMPLE_DNS_PASSTHROUGH=0
 	DNS_MODE=$(config_n_get @global[0] dns_mode sing-box)
-	if [ "$DNS_MODE" = "dns2socks" ] || { [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; } || { [ "$DNS_MODE" = "xray" ] && [ -z "$XRAY_BIN" ]; }; then
+	DNS_MODE_AUTO=$(config_n_get @global[0] dns_mode_auto 1)
+	if [ "$DNS_MODE_AUTO" != "0" ] && [ "$DNS_MODE" != "tcp" ] && [ "$DNS_MODE" != "udp" ]; then
+		local _dns_ref_node="$NODE"
+		[ "$(config_get_type "$_dns_ref_node")" = "socks" ] && _dns_ref_node=$(config_n_get "$_dns_ref_node" node)
+		local _dns_ref_type=$(echo $(config_n_get "$_dns_ref_node" type) | tr 'A-Z' 'a-z')
+		if [ "$_dns_ref_type" = "xray" ] && [ -n "$XRAY_BIN" ]; then
+			DNS_MODE="xray"
+		elif [ "$_dns_ref_type" = "sing-box" ] && [ -n "$SINGBOX_BIN" ]; then
+			DNS_MODE="sing-box"
+		elif [ -n "$SINGBOX_BIN" ]; then
+			DNS_MODE="sing-box"
+		elif [ -n "$XRAY_BIN" ]; then
+			DNS_MODE="xray"
+		else
+			DNS_MODE="tcp"
+		fi
+	elif [ "$DNS_MODE" = "dns2socks" ] || { [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; } || { [ "$DNS_MODE" = "xray" ] && [ -z "$XRAY_BIN" ]; }; then
 		if [ -n "$SINGBOX_BIN" ]; then
 			DNS_MODE="sing-box"
 		elif [ -n "$XRAY_BIN" ]; then

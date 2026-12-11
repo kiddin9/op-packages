@@ -1,0 +1,11 @@
+<%
+local title = self.divider_title or ""
+local desc = self.divider_desc or ""
+local is_first = self.is_first and true or false
+-%>
+<div class="pw-sec-divider<%=is_first and ' is-first' or ''%>" style="margin:<%=is_first and '2px 0 10px' or '18px 0 10px'%>;padding:<%=is_first and '0 0 6px' or '12px 0 6px'%>;border-top:<%=is_first and 'none' or '1px solid rgba(128,128,128,0.18)'%>;border-bottom:1px dashed rgba(128,128,128,0.16);display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;">
+	<span style="font-size:13.5px;font-weight:700;letter-spacing:0.01em;opacity:0.92;"><%=pcdata(title)%></span>
+	<% if desc ~= "" then -%>
+	<span style="font-size:12px;opacity:0.68;"><%=pcdata(desc)%></span>
+	<%- end %>
+</div>

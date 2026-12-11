@@ -13,6 +13,12 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 	display: none !important;
 	visibility: hidden !important;
 }
+<% if tab_name then -%>
+#cbi-<%=config%>-<%=section_type%>:not(.pw-shunt-mounted),
+.cbi-section:has(> #cbi-<%=config%>-<%=section_type%>):not(.pw-shunt-mounted) {
+	display: none !important;
+}
+<%- end %>
 
 #cbi-<%=config%>-<%=section_type%> .cbi-section-table-row > .td {
 	vertical-align: middle;
@@ -67,12 +73,18 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 	const shunt = {
 		tab() {
 			<% if tab_name then -%>
-			const shunt_taboption = document.getElementById("container.<%=config%>.<%=section_id%>.<%=tab_name%>");
-			if (shunt_taboption) {
-				const shunt_option_list = document.getElementById("cbi-<%=config%>-<%=section_type%>");
-				if (shunt_option_list) {
-					shunt_taboption.appendChild(shunt_option_list);
+			const shunt_taboption = document.getElementById("container.<%=config%>.<%=section_id%>.<%=tab_name%>")
+				|| document.querySelector('[id^="container.<%=config%>."][id$=".<%=tab_name%>"]')
+				|| document.querySelector('.cbi-tabcontainer[data-tab="<%=tab_name%>"]');
+			const shunt_inner = document.getElementById("cbi-<%=config%>-<%=section_type%>");
+			if (shunt_inner) {
+				const cand = (shunt_inner.closest && shunt_inner.closest(".cbi-section")) || shunt_inner;
+				const shunt_card = (cand !== shunt_inner && cand.querySelector && cand.querySelector(".cbi-tabcontainer")) ? shunt_inner : cand;
+				if (shunt_taboption && shunt_card.parentElement !== shunt_taboption && !shunt_card.contains(shunt_taboption)) {
+					shunt_taboption.appendChild(shunt_card);
 				}
+				shunt_inner.classList.add("pw-shunt-mounted");
+				shunt_card.classList.add("pw-shunt-mounted");
 			}
 			<%- end %>
 		},
@@ -108,6 +120,8 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 		}
 	};
 
+	shunt.tab();
+
 	(function() {
 		function isSpecialShuntTarget(val, allowDefault) {
 			if (!val || val === "" || val === "_direct" || val === "_blackhole") return true;
@@ -129,16 +143,18 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 				const p = prefixes[i];
 				const direct = document.getElementById("cbi-<%=config%>-<%=section_id%>-" + p + opt);
 				if (direct) return direct;
-				const inp = getOption("<%=config%>", "<%=section_id%>", p + opt);
-				if (inp && inp.closest) {
-					const row = inp.closest(".cbi-value");
-					if (row) return row;
+				if (typeof getOption === "function") {
+					const inp = getOption("<%=config%>", "<%=section_id%>", p + opt);
+					if (inp && inp.closest) {
+						const row = inp.closest(".cbi-value");
+						if (row) return row;
+					}
 				}
 			}
 			return null;
 		}
 
-		window._pwSimpleAdvOpen = false;
+		window._pwSimpleAdvOpen = <%= is_dedicated_page and "true" or "false" %>;
 		window.pwToggleSimpleAdv = function(btn) {
 			window._pwSimpleAdvOpen = !window._pwSimpleAdvOpen;
 			if (btn) {
@@ -165,8 +181,10 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 			}
 
 			const advOpen = !!window._pwSimpleAdvOpen;
-			const rsBase = getOption("<%=config%>", "<%=section_id%>", "ruleset_url_base") ||
-				getOption("<%=config%>", "<%=section_id%>", "singbox_ruleset_url_base");
+			const rsBase = (typeof getOption === "function") && (
+				getOption("<%=config%>", "<%=section_id%>", "ruleset_url_base") ||
+				getOption("<%=config%>", "<%=section_id%>", "singbox_ruleset_url_base")
+			);
 			const isLocalRs = rsBase && rsBase.value === "local";
 
 			ADV_OPTS.forEach(function(opt) {
@@ -227,33 +245,39 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 
 			syncSimpleHeaderDepends();
 			<% if is_dedicated_page then -%>
-			waitForElement('select[name="cbid.<%=config%>.<%=section_id%>.type"]', function(el) {
-				let o_type = el.value;
-				el.addEventListener("change", () => {
-					el.blur();
-					if (o_type !== el.value) {
-						update_config("<%=node_id%>", {
-							type: el.value
-						}, window.location.href);
-					}
+			if (typeof waitForElement === "function") {
+				waitForElement('select[name="cbid.<%=config%>.<%=section_id%>.type"]', function(el) {
+					let o_type = el.value;
+					el.addEventListener("change", () => {
+						el.blur();
+						if (o_type !== el.value) {
+							update_config("<%=node_id%>", {
+								type: el.value
+							}, window.location.href);
+						}
+					});
 				});
-			});
+			}
 			<%- end %>
-			waitForElement('select[name*="<%=config%>"][name*="shunt_mode"]', function(el) {
-				let o_val = el.value;
-				el.addEventListener("change", () => {
-					el.blur();
-					if (o_val !== el.value) {
-						update_config("<%=node_id%>", {
-							shunt_mode: el.value
-						}, window.location.href);
-					}
+			if (typeof waitForElement === "function") {
+				waitForElement('select[name*="<%=config%>"][name*="shunt_mode"]', function(el) {
+					let o_val = el.value;
+					el.addEventListener("change", () => {
+						el.blur();
+						if (o_val !== el.value) {
+							update_config("<%=node_id%>", {
+								shunt_mode: el.value
+							}, window.location.href);
+						}
+					});
 				});
-			});
+			}
 
-			const sgInput = getOption("<%=config%>", "<%=section_id%>", "shunt_group") ||
+			const sgInput = (typeof getOption === "function") && (
+				getOption("<%=config%>", "<%=section_id%>", "shunt_group") ||
 				getOption("<%=config%>", "<%=section_id%>", "singbox_shunt_group") ||
-				getOption("<%=config%>", "<%=section_id%>", "xray_shunt_group");
+				getOption("<%=config%>", "<%=section_id%>", "xray_shunt_group")
+			);
 			if (sgInput) {
 				let origSg = sgInput.value;
 				sgInput.addEventListener("change", () => {

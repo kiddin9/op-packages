@@ -39,14 +39,15 @@ function index()
 	e.acl_depends = { "luci-app-passwall" }
 	--[[ Client ]]
 	entry({"admin", "services", appname, "settings"}, cbi(appname .. "/client/global"), _("Basic Settings"), 1).dependent = true
-	entry({"admin", "services", appname, "node_list"}, cbi(appname .. "/client/node_list"), _("Node List"), 2).dependent = true
-	entry({"admin", "services", appname, "node_subscribe"}, cbi(appname .. "/client/node_subscribe"), _("Node Subscribe"), 3).dependent = true
+	entry({"admin", "services", appname, "node_list"}, cbi(appname .. "/client/node_list"), _("Node Manage"), 2).dependent = true
+	entry({"admin", "services", appname, "node_subscribe"}, call("redirect_to_node_subscribe")).leaf = true
 	if api.is_finded("sing-box") or api.is_finded("xray") then
-		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Simple Shunt"), 4).dependent = true
+		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Simple Shunt"), 3).dependent = true
 	end
+	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover"), _("Failover"), 4).leaf = true
 	entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Rule Manage"), 5).leaf = true
-	entry({"admin", "services", appname, "acl"}, cbi(appname .. "/client/acl"), _("Access control"), 6).leaf = true
-	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("Other Settings"), 7).leaf = true
+	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("Other Settings"), 6).leaf = true
+	entry({"admin", "services", appname, "acl"}, call("redirect_to_acl")).leaf = true
 	entry({"admin", "services", appname, "app_update"}, call("redirect_to_maintain")).leaf = true
 	entry({"admin", "services", appname, "rule_list"}, call("redirect_to_rule")).leaf = true
 	entry({"admin", "services", appname, "node_subscribe_config"}, cbi(appname .. "/client/node_subscribe_config")).leaf = true
@@ -58,11 +59,11 @@ function index()
 
 	--[[ Server (auto-consolidated unless enabled or pinned) ]]
 	if api.uci_get_s("global", "enable") == "1" or api.uci_get_c("@global_other[0]", "show_server_menu") == "1" then
-		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index"), _("Server-Side"), 8).leaf = true
+		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index"), _("Server-Side"), 7).leaf = true
 	else
 		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index")).leaf = true
 	end
-	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Runtime Logs"), 9).leaf = true
+	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Runtime Logs"), 8).leaf = true
 	entry({"admin", "services", appname, "server_config"}, cbi(appname .. "/server/server_config")).leaf = true
 	entry({"admin", "services", appname, "server_user_config"}, cbi(appname .. "/server/user_config")).leaf = true
 
@@ -455,8 +456,16 @@ function get_chinadns_log()
 	end
 end
 
+function redirect_to_node_subscribe()
+	http.redirect(api.url("node_list") .. "?tab=subscribe")
+end
+
+function redirect_to_acl()
+	http.redirect(api.url("other") .. "?tab=acl")
+end
+
 function redirect_to_maintain()
-	http.redirect(api.url("settings") .. "?tab=maintain")
+	http.redirect(api.url("other") .. "?tab=app_update")
 end
 
 function redirect_to_rule()
@@ -884,6 +893,29 @@ function set_node()
 				end
 				if not uci_get(type, "remote_dns_doh") then
 					uci_set(type, "remote_dns_doh", "https://1.1.1.1/dns-query")
+				end
+			end
+		elseif uci_get(type, "dns_mode_auto") ~= "0" then
+			local cur_dns_mode = uci_get(type, "dns_mode") or ""
+			if cur_dns_mode ~= "tcp" and cur_dns_mode ~= "udp" then
+				local has_sb = api.finded_com("sing-box")
+				local has_xr = api.finded_com("xray")
+				local node_type = uci_get(section, "type") or ""
+				local new_dns_mode = (node_type == "Xray" and has_xr) and "xray"
+					or ((node_type == "sing-box" and has_sb) and "sing-box"
+					or (has_sb and "sing-box" or (has_xr and "xray" or "tcp")))
+				if cur_dns_mode ~= new_dns_mode then
+					uci_set(type, "dns_mode", new_dns_mode)
+					local cur_dm = uci_get(type, "v2ray_dns_mode")
+					if new_dns_mode == "xray" then
+						if not cur_dm or cur_dm == "" or cur_dm == "http3" then
+							uci_set(type, "v2ray_dns_mode", "doh")
+						elseif cur_dm == "tls" or cur_dm == "quic" then
+							uci_set(type, "v2ray_dns_mode", "tcp")
+						end
+					elseif new_dns_mode == "sing-box" and (not cur_dm or cur_dm == "") then
+						uci_set(type, "v2ray_dns_mode", "doh")
+					end
 				end
 			end
 		end
@@ -2011,8 +2043,17 @@ end
 local function ensure_normal_dns_mode()
 	local has_sb = api.finded_com("sing-box")
 	local has_xr = api.finded_com("xray")
-	local cur_mode = uci_get("@global[0]", "dns_mode")
-	if cur_mode == "sing-box" and not has_sb then
+	local cur_mode = uci_get("@global[0]", "dns_mode") or ""
+	if uci_get("@global[0]", "dns_mode_auto") ~= "0" and cur_mode ~= "tcp" and cur_mode ~= "udp" then
+		local gnode = uci_get("@global[0]", "node") or ""
+		local ntype = (gnode ~= "") and (uci_get(gnode, "type") or "") or ""
+		local target = (ntype == "Xray" and has_xr) and "xray"
+			or ((ntype == "sing-box" and has_sb) and "sing-box"
+			or (has_sb and "sing-box" or (has_xr and "xray" or "tcp")))
+		if cur_mode ~= target then
+			uci_set("@global[0]", "dns_mode", target)
+		end
+	elseif cur_mode == "sing-box" and not has_sb then
 		uci_set("@global[0]", "dns_mode", has_xr and "xray" or "tcp")
 	elseif cur_mode == "xray" and not has_xr then
 		uci_set("@global[0]", "dns_mode", has_sb and "sing-box" or "tcp")
