@@ -65,6 +65,21 @@ o = s:option(Flag, "enabled", translate("Enable"))
 o.default = 1
 o.rmempty = false
 
+local auto_acl_main = nil
+if m:get("@global[0]", "acl_enable") ~= "1" then
+	auto_acl_main = s:option(Flag, "_auto_enable_acl_main", translate("Also Enable Access Control Main Switch"),
+		translate("Access Control main switch is currently off. Keep checked so this device rule takes effect immediately upon Save & Apply."))
+	auto_acl_main.default = "1"
+	auto_acl_main.rmempty = false
+	auto_acl_main:depends("enabled", true)
+	auto_acl_main.cfgvalue = function() return "1" end
+	auto_acl_main.write = function(self)
+		m:set("@global[0]", "acl_enable", "1")
+		self.map.changed = true
+	end
+	auto_acl_main.remove = function() end
+end
+
 o = s:option(Value, "remarks", translate("Remarks"))
 o.default = sec_id
 o.rmempty = false

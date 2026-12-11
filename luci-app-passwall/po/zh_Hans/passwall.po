@@ -2106,8 +2106,8 @@ msgstr "待机中 · 主开关未开启"
 msgid "Standby · No Proxy Node Selected"
 msgstr "待机中 · 未选择主节点"
 
-msgid "Select a node in Main -> Proxy Node first"
-msgstr "请先在「主要 -> 代理节点」中选择节点"
+msgid "Select a node in Basic Settings -> Proxy Node first"
+msgstr "请先在「基本设置 -> 代理节点」中选择节点"
 
 msgid "Standby · Shunt Default Is Not a Proxy Node"
 msgstr "待机中 · 分流默认节点非代理节点"
@@ -2840,3 +2840,102 @@ msgstr "自动跟随核心（推荐）"
 
 msgid "Auto-matches the active proxy node's core (Sing-Box / Xray) by default. Override only if you need a fixed DNS engine or legacy TCP/UDP port-53 forwarding."
 msgstr "默认自动匹配当前代理节点所使用的核心（Sing-Box / Xray），无需手动切换；仅在需要强制指定解析引擎或使用传统 TCP/UDP 53 端口直发时修改。"
+
+msgid "Access Control Active"
+msgstr "访问控制已启用"
+
+msgid "Access Control main switch is currently off. Keep checked so this device rule takes effect immediately upon Save & Apply."
+msgstr "当前「访问控制」总开关未开启，保持勾选可在点击保存并应用时同步开启总开关使本规则立即生效。"
+
+msgid "Also Enable Access Control Main Switch"
+msgstr "同步开启「访问控制」总开关"
+
+msgid "Also Enable Socks Main Switch"
+msgstr "同步开启「Socks」总开关"
+
+msgid "Bind this Simple Shunt node to a specific rule group"
+msgstr "将当前简洁分流节点绑定到指定的分流规则分组"
+
+msgid "Configure Failover"
+msgstr "配置故障转移"
+
+msgid "Configure Shunt"
+msgstr "配置分流"
+
+msgid "Core & Traffic Takeover"
+msgstr "核心与流量接管"
+
+msgid "Domestic/overseas DNS shunting is currently handled directly inside the Simple Shunt core (ChinaDNS-NG Default DNS below is bypassed, while DNS Redirect, IPv6 Filter, EDNS, and TTL remain effective)."
+msgstr "当前国内外 DNS 分流由简洁分流核心直接接管（下方 ChinaDNS-NG「默认 DNS」已自动旁路；DNS 重定向、IPv6 过滤、EDNS 与 TTL 仍正常生效）。"
+
+msgid "Failover Guard Enabled"
+msgstr "故障转移守护已开启"
+
+msgid "FakeDNS & Health Check"
+msgstr "FakeDNS 与健康检测"
+
+msgid "Filter Mode Locked"
+msgstr "已固定过滤模式"
+
+msgid "Global Failover is currently enabled and takes over primary default-outbound switching."
+msgstr "当前已开启全局「故障转移」，默认出站的主备切换已由故障转移守护统一接管。"
+
+msgid "Global traffic and domain/IP shunting are currently managed centrally by Simple Shunt. Lists on this tab apply when using a normal proxy node (or when Simple Shunt full takeover is turned off); LAN Direct Subnets always take effect."
+msgstr "当前全局流量与域名/IP 分流由「简洁分流」统一接管。本标签列表在切换为普通代理节点（或关闭简洁分流全局接管）时生效；「局域网直连网段」始终生效。"
+
+msgid "Manage Device Policies"
+msgstr "管理分设备策略"
+
+msgid "Need automatic backup hot-switching when the primary node drops?"
+msgstr "主节点异常时需要自动无缝热切后备节点？"
+
+msgid "Notice"
+msgstr "提示"
+
+msgid "Open Failover"
+msgstr "前往故障转移"
+
+msgid "Remote anti-pollution DNS and domestic Direct DNS"
+msgstr "远程防污染 DNS 与国内直连 DNS"
+
+msgid "Remote rule-set mirror source, auto-refresh interval, and rule group binding"
+msgstr "远程规则集镜像源、自动刷新周期与分流规则分组绑定"
+
+msgid "Rule Group"
+msgstr "规则分组"
+
+msgid "Rule Set & Group"
+msgstr "规则集与分组"
+
+msgid "Shunt engine selection, full traffic/DNS takeover, and domestic Direct DNS"
+msgstr "选择分流核心、开启全局流量与 DNS 接管及国内域名直连解析"
+
+msgid "Simple Shunt DNS Takeover Active"
+msgstr "简洁分流 DNS 接管生效中"
+
+msgid "Simple Shunt Rule Sets"
+msgstr "简洁分流规则集说明"
+
+msgid "Sing-Box Simple Shunt automatically downloads and refreshes .srs rule sets according to Shunt Parameters; the GFW/China lists below are used by normal node presets (and Xray GeoIP/Geosite when Xray is used)."
+msgstr "Sing-Box 简洁分流会按「分流参数」自动下载并刷新 .srs 规则集；下方 GFW/中国规则库供普通节点分流预设（以及 Xray 核心的 GeoIP/Geosite）使用。"
+
+msgid "Socks main switch is currently off. Keep checked so this local proxy port starts immediately upon Save & Apply."
+msgstr "当前「Socks」总开关未开启，保持勾选可在点击保存并应用时同步开启总开关使该本地代理端口立即启动。"
+
+msgid "Subscription completed, opening Node List in %s seconds..."
+msgstr "订阅完成，%s 秒后自动打开节点列表..."
+
+msgid "Subscription finished with warnings, opening Node List in %s seconds..."
+msgstr "订阅完成（含提示），%s 秒后自动打开节点列表..."
+
+msgid "The following custom lists are currently unchecked in Basic Settings:"
+msgstr "以下自定义列表当前在「基本设置」中未勾选启用："
+
+msgid "View Node List"
+msgstr "查看节点列表"
+
+msgid "View Status / Configure"
+msgstr "查看状态 / 配置"
+
+msgid "Virtual IP acceleration and ordered backup node probe parameters"
+msgstr "虚拟 IP 秒开加速及后备节点顺序健康探测参数"

@@ -80,14 +80,19 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 				if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
 				alert(data.msg || "<%:Error%>");
 			} else if (window.pwOpenSubscribeModal) {
+				var listTarget = '<%= api.url("node_list") %>' + ((currentRemark && currentRemark.toLowerCase() !== "default") ? ('?group=' + encodeURIComponent(currentRemark)) : '');
 				window.pwOpenSubscribeModal({
+					redirectUrl: listTarget,
+					goText: "<%:View Node List%>",
+					doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
+					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
 					onClose: function(done) {
 						if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
 						if (done) location.reload();
 					}
 				});
 			} else {
-				window.location.href = '<%= api.url("settings") %>';
+				window.location.href = '<%= api.url("node_list") %>';
 			}
 		})
 		.catch(() => {
@@ -147,13 +152,17 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 				alert(data.msg || "<%:Error%>");
 			} else if (window.pwOpenSubscribeModal) {
 				window.pwOpenSubscribeModal({
+					redirectUrl: '<%= api.url("node_list") %>',
+					goText: "<%:View Node List%>",
+					doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
+					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
 					onClose: function(done) {
 						if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
 						if (done) location.reload();
 					}
 				});
 			} else {
-				window.location.href = '<%= api.url("settings") %>';
+				window.location.href = '<%= api.url("node_list") %>';
 			}
 		})
 		.catch(() => {

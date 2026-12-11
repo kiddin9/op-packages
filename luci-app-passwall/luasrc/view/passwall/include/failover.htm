@@ -52,11 +52,9 @@ local api = map.api
 	background: rgba(239, 68, 68, 0.14);
 	border-color: rgba(239, 68, 68, 0.36);
 }
-@media (prefers-color-scheme: dark) {
-	.pw-fo-pill.is-guarding { color: #4ade80; }
-	.pw-fo-pill.is-switched { color: #fbbf24; }
-	.pw-fo-pill.is-error { color: #f87171; }
-}
+html[data-darkmode="true"] .pw-fo-pill.is-guarding { color: #4ade80; }
+html[data-darkmode="true"] .pw-fo-pill.is-switched { color: #fbbf24; }
+html[data-darkmode="true"] .pw-fo-pill.is-error { color: #f87171; }
 .pw-fo-dot {
 	width: 8px;
 	height: 8px;
@@ -141,9 +139,7 @@ local api = map.api
 	padding: 0;
 	text-decoration: underline;
 }
-@media (prefers-color-scheme: dark) {
-	.pw-fo-link-btn { color: #60a5fa; }
-}
+html[data-darkmode="true"] .pw-fo-link-btn { color: #60a5fa; }
 .pw-fo-drawer {
 	margin-top: 10px;
 	padding-top: 10px;
@@ -268,9 +264,12 @@ local api = map.api
 		</div>
 
 		<div id="pw-fo-log-drawer" class="pw-fo-drawer" style="display:none;">
-			<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+			<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
 				<span class="pw-fo-drawer-hint" style="margin:0;"><%:Recent Failover Events%></span>
-				<button type="button" class="pw-fo-link-btn" onclick="pwFoLoadLog()"><%:Refresh%></button>
+				<span style="display:inline-flex;align-items:center;gap:10px;">
+					<button type="button" class="pw-fo-link-btn" onclick="pwFoLoadLog()"><%:Refresh%></button>
+					<a class="pw-fo-link-btn" href="<%=api.url('log')%>?type=failover"><%:Runtime Logs%> →</a>
+				</span>
 			</div>
 			<div id="pw-fo-log-content" class="pw-fo-log-box"><%:No failover events recorded yet.%></div>
 		</div>
@@ -358,6 +357,8 @@ local api = map.api
 
 		if (res.main_node_id) {
 			mainNodeEl.innerHTML = renderNodeLink(res.main_node_id, res.main_node_remark);
+		} else if (res.main_node_hint && res.main_node_hint_url) {
+			mainNodeEl.innerHTML = '<a href="' + escHtml(res.main_node_hint_url) + '" style="color:#2563eb;text-decoration:underline;">' + escHtml(res.main_node_hint) + ' →</a>';
 		} else {
 			mainNodeEl.textContent = res.main_node_hint || "<%:None selected%>";
 		}
@@ -491,45 +492,7 @@ local api = map.api
 		});
 	};
 
-	window.pwFailoverBatchKey = function(cbid, mode) {
-		const container = document.getElementById(cbid + ".selected");
-		const data = window.dl_dropdown_data && window.dl_dropdown_data[cbid];
-		if (!container || !data) return;
-
-		if (mode === "clear") {
-			const items = Array.from(container.querySelectorAll(".dl-selected-item"));
-			if (items.length === 0) return;
-			if (!confirm("<%:Clear all nodes in the manual backup list?%>")) return;
-			items.forEach(el => el.remove());
-			if (typeof dl_update_hidden === "function") dl_update_hidden(cbid);
-			return;
-		}
-
-		const kw = prompt("<%:Please enter the node keyword, pay attention to distinguish between spaces, uppercase and lowercase.%>", "");
-		if (!kw) return;
-
-		if (mode === "add") {
-			const ungrouped = Array.isArray(data.ungrouped) ? data.ungrouped : [];
-			const groups = (data.groups && typeof data.groups === "object" && !Array.isArray(data.groups)) ? Object.values(data.groups) : [];
-			const allItems = ungrouped.concat(...groups);
-			allItems.forEach(function(item) {
-				if (item && item.key && item.label && item.label.indexOf(kw) !== -1) {
-					if (typeof dl_add_item === "function") {
-						dl_add_item(cbid, item.key, item.label);
-					}
-				}
-			});
-		} else if (mode === "remove") {
-			Array.from(container.querySelectorAll(".dl-selected-item")).forEach(function(el) {
-				const lbl = el.querySelector(".dl-selected-label");
-				const txt = lbl ? lbl.textContent : "";
-				if (txt.indexOf(kw) !== -1) {
-					el.remove();
-				}
-			});
-			if (typeof dl_update_hidden === "function") dl_update_hidden(cbid);
-		}
-	};
+	// Keyword batch helper shared via cbi/nodes_dynamiclist_com.htm
 
 	document.addEventListener("DOMContentLoaded", function() {
 		pollStatus();

@@ -70,6 +70,15 @@ m:foreach("global_subscribe", function(gs)
 	gsub_sec_id = gs[".name"]
 	return false
 end)
+local function serialize_opt(v)
+	if type(v) == "table" then return table.concat(v, "\n") end
+	return tostring(v or "")
+end
+local orig_gsub_sig = table.concat({
+	serialize_opt(m:get(gsub_sec_id, "filter_discard_list")),
+	serialize_opt(m:get(gsub_sec_id, "filter_keep_list")),
+	detect_global_core_pref(m, gsub_sec_id),
+}, "||")
 
 local normal_node_count = 0
 m:foreach("nodes", function(nd)
@@ -118,14 +127,19 @@ end
 
 function m.on_before_save(self)
 	apply_node_group_reorder(self)
-	if init_tab == "subscribe" or init_tab == "prefs" then
+	local d_val = self:get(gsub_sec_id, "filter_discard_list")
+	local k_val = self:get(gsub_sec_id, "filter_keep_list")
+	self:set(gsub_sec_id, "filter_keyword_mode", compute_filter_mode(d_val, k_val))
+	local new_gsub_sig = table.concat({
+		serialize_opt(d_val),
+		serialize_opt(k_val),
+		detect_global_core_pref(self, gsub_sec_id),
+	}, "||")
+	if init_tab == "subscribe" or new_gsub_sig ~= orig_gsub_sig then
 		self:foreach("subscribe_list", function(e)
 			self:del(e[".name"], "md5")
 		end)
 	end
-	local d_val = self:get(gsub_sec_id, "filter_discard_list")
-	local k_val = self:get(gsub_sec_id, "filter_keep_list")
-	self:set(gsub_sec_id, "filter_keyword_mode", compute_filter_mode(d_val, k_val))
 end
 
 m:appendTemplate("/node_list/tab_header", {

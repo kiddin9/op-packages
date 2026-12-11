@@ -148,9 +148,13 @@ local function add_divider(key, title, desc, is_first)
 end
 
 local simple_takeover_map = {}
+local simple_node_map = {}
 for _, v in ipairs(shunt_list) do
-	if m:get(v.id, "shunt_mode") == "simple" and m:get(v.id, "simple_takeover") ~= "0" then
-		simple_takeover_map[v.id] = true
+	if m:get(v.id, "shunt_mode") == "simple" then
+		simple_node_map[v.id] = true
+		if m:get(v.id, "simple_takeover") ~= "0" then
+			simple_takeover_map[v.id] = true
+		end
 	end
 end
 
@@ -170,6 +174,15 @@ o = s:option(ListValue, "node", "<a style='color: red'>" .. translate("Proxy Nod
 o.template = m:template_path("/cbi/nodes_listvalue")
 o:value("", translate("Close"))
 o.group = {""}
+if m:get("@global[0]", "failover_enable") == "1" then
+	o.description = string.format(
+		'<span style="color:#16a34a;font-weight:600;">● %s</span> · <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		translate("Failover Guard Enabled"), api.url("failover"), translate("View Status / Configure"))
+else
+	o.description = string.format(
+		'<span style="opacity:0.78;">%s</span> <a href="%s" style="text-decoration:underline;">%s →</a>',
+		translate("Need automatic backup hot-switching when the primary node drops?"), api.url("failover"), translate("Configure Failover"))
+end
 o.write = function(self, section, value)
 	if value and value ~= "" and m:get(value, "protocol") == "_shunt" and m:get(value, "shunt_mode") == "simple" then
 		local cur_gnode = m:get(section, self.option) or ""
@@ -259,7 +272,8 @@ local function detect_proxy_preset(sec)
 end
 
 o = s:option(ListValue, "_proxy_preset", translate("Proxy Routing Preset"),
-	translate("Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all standard presets."))
+	translate("Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all standard presets.")
+	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("rule"), translate("Rule Manage")))
 o.default = "chnroute"
 if has_chnlist or has_chnroute then
 	o:value("chnroute", translate("Bypass Mainland China (Recommended)"))
@@ -387,8 +401,21 @@ preserve_unless_custom(o)
 ---- Group 2: Transparent Proxy Scope
 add_divider("_div_scope", translate("Transparent Proxy Scope"), translate("Control whether the router itself and LAN client devices use transparent proxy"))
 
-local acl_tip_html = string.format('<a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
-	api.url("other") .. "?tab=acl", translate("Want different devices to use different proxy modes/ports/nodes? Please use access control."))
+local active_acl_cnt = 0
+if m:get("@global[0]", "acl_enable") == "1" then
+	m:foreach("acl_rule", function(r)
+		if r.enabled == "1" then active_acl_cnt = active_acl_cnt + 1 end
+	end)
+end
+local acl_tip_html
+if m:get("@global[0]", "acl_enable") == "1" and active_acl_cnt > 0 then
+	acl_tip_html = string.format(
+		'<span style="color:#16a34a;font-weight:600;">● %s (%d)</span> · <a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
+		translate("Access Control Active"), active_acl_cnt, api.url("other") .. "?tab=acl", translate("Manage Device Policies"))
+else
+	acl_tip_html = string.format('<a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
+		api.url("other") .. "?tab=acl", translate("Want different devices to use different proxy modes/ports/nodes? Please use access control."))
+end
 
 if api.get_transparent_proxy_support() then
 	o = s:option(Flag, "localhost_proxy", translate("Localhost Proxy"), translate("When selected, localhost can transparent proxy."))
@@ -416,7 +443,29 @@ else
 end
 
 ---- Group 3: Primary DNS Resolution (DNS backend auto-follows active node; manual override in Advanced Settings)
-add_divider("_div_dns", translate("DNS Resolution"), translate("Remote anti-pollution DNS and domestic Direct DNS (engine auto-matches active node)"))
+local dns_adv_url = api.url("other") .. "?tab=adv"
+local dns_engine_desc
+if is_manual_l4_dns then
+	dns_engine_desc = string.format(
+		'%s · <span style="color:#d97706;font-weight:600;">%s: %s</span> (<a href="%s" style="text-decoration:underline;">%s →</a>)',
+		translate("Remote anti-pollution DNS and domestic Direct DNS"),
+		translate("Filter Mode Locked"),
+		translatef("Requery DNS By %s", saved_dns_mode:upper()),
+		dns_adv_url, translate("Advanced DNS"))
+elseif saved_dns_auto == "0" and (saved_dns_mode == "sing-box" or saved_dns_mode == "xray") then
+	dns_engine_desc = string.format(
+		'%s · <span style="color:#2563eb;font-weight:600;">%s: %s</span> (<a href="%s" style="text-decoration:underline;">%s →</a>)',
+		translate("Remote anti-pollution DNS and domestic Direct DNS"),
+		translate("Filter Mode Locked"),
+		(saved_dns_mode == "sing-box" and "Sing-Box" or "Xray"),
+		dns_adv_url, translate("Advanced DNS"))
+else
+	dns_engine_desc = string.format(
+		'%s (<a href="%s" style="text-decoration:underline;">%s →</a>)',
+		translate("Remote anti-pollution DNS and domestic Direct DNS (engine auto-matches active node)"),
+		dns_adv_url, translate("Advanced DNS"))
+end
+add_divider("_div_dns", translate("DNS Resolution"), dns_engine_desc)
 
 local allow_sb_ext_proto = has_singbox and not is_locked_xray_dns
 
@@ -584,6 +633,8 @@ for _, v in pairs(nodes_table) do
 	end
 end
 
-m:appendTemplate("/global/footer")
+m:appendTemplate("/global/basic_footer", {
+	simple_map_json = api.jsonc.stringify(simple_node_map) or "{}"
+})
 
 return api.return_map(m)

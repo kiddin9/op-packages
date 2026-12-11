@@ -5,13 +5,22 @@ m = Map(api.s_config)
 m.redirect = api.url("server")
 
 t = m:section(NamedSection, "global", "global", translate("Server-Side"),
-	string.format('<input type="button" class="btn cbi-button cbi-button-neutral" onclick="location.href=\'%s\'" value="← %s" />',
-		api.url("settings"), translate("Back to Client Settings")))
+	string.format(
+		'<div style="display:flex;flex-wrap:wrap;gap:8px;"><input type="button" class="btn cbi-button cbi-button-neutral" onclick="location.href=\'%s\'" value="← %s" /><input type="button" class="btn cbi-button cbi-button-neutral" onclick="location.href=\'%s\'" value="%s" /></div>',
+		api.url("settings"), translate("Back to Client Settings"),
+		api.url("other") .. "?tab=maintain", translate("System & Maintain")))
 t.anonymous = true
 t.addremove = false
 
+local orig_srv_enable = m:get("global", "enable") or "0"
 e = t:option(Flag, "enable", translate("Enable"))
 e.rmempty = false
+e.write = function(self, section, value)
+	Flag.write(self, section, value)
+	if tostring(value or "0") ~= orig_srv_enable then
+		api.remove("/tmp/luci-*")
+	end
+end
 
 e = t:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
 e.default = "5"

@@ -5,7 +5,6 @@ local appname = map.config
 local is_js_luci = api.is_js_luci()
 local section_tag = is_js_luci and "div" or "fieldset"
 local global_enabled = map:get("@global[0]", "enabled") == "1"
-local has_shunt_core = api.finded_com("sing-box") or api.finded_com("xray")
 
 local shunt_rule_list = {}
 local node = map:get("@global[0]", "node")
@@ -1382,6 +1381,10 @@ table td, .table .td {
 							if (addDiv) addDiv.style.display = "none";
 							document.body.classList.remove('modal-open');
 							window.pwOpenSubscribeModal({
+								redirectUrl: (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>',
+								goText: "<%:View Node List%>",
+								doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
+								warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
 								onClose: function(done) {
 									if (done) location.reload();
 								}
@@ -1497,9 +1500,6 @@ table td, .table .td {
 	<input class="btn cbi-button cbi-button-add" type="button" onclick="node_action('add')" value="<%:Add%>" />
 	<input class="btn cbi-button cbi-button-add" type="button" onclick="add_link_div.open()" value="<%:Add the node via the link%>" />
 	<input class="btn cbi-button cbi-button-apply" type="button" id="batch_urltest_btn" onclick="urltest_visible_nodes(this)" value="<%:Batch URL Test%>" />
-	<% if has_shunt_core then -%>
-	<input class="btn cbi-button cbi-button-edit" type="button" onclick="location.href='<%=api.url("simple_shunt")%>'" value="<%:Simple Shunt%>" />
-	<%- end %>
 	<input class="btn cbi-button cbi-button-remove" type="button" onclick="node_action('del_all')" value="<%:Clear all nodes%>" />
 	<input class="btn cbi-button cbi-button-remove" type="button" onclick="delete_select_nodes()" value="<%:Delete select nodes%>" />
 	<input class="btn cbi-button cbi-button-edit" type="button" id="select_all_btn" onclick="checked_all_node(this)" value="<%:Select all%>" />

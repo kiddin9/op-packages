@@ -69,6 +69,20 @@ o = s:option(Flag, "enabled", translate("Enable"))
 o.default = "1"
 o.rmempty = false
 
+if m:get("@global[0]", "socks_enabled") ~= "1" then
+	local auto_socks_main = s:option(Flag, "_auto_enable_socks_main", translate("Also Enable Socks Main Switch"),
+		translate("Socks main switch is currently off. Keep checked so this local proxy port starts immediately upon Save & Apply."))
+	auto_socks_main.default = "1"
+	auto_socks_main.rmempty = false
+	auto_socks_main:depends("enabled", true)
+	auto_socks_main.cfgvalue = function() return "1" end
+	auto_socks_main.write = function(self)
+		m:set("@global[0]", "socks_enabled", "1")
+		self.map.changed = true
+	end
+	auto_socks_main.remove = function() end
+end
+
 local auto_switch_tip
 local current_node = api.get_cache_var(sec_id)
 if current_node and tonumber(m:get(sec_id, "enable_autoswitch") or 0) == 1 then

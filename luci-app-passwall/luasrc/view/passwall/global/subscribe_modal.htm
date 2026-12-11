@@ -247,23 +247,7 @@ local api = require "luci.passwall.api"
 	}
 
 	function detectDarkTheme() {
-		try {
-			var docEl = document.documentElement;
-			var body = document.body;
-			if (docEl.getAttribute("data-darkmode") === "true" || body.getAttribute("data-darkmode") === "true") {
-				return true;
-			}
-			var probe = document.querySelector(".cbi-section") || body;
-			var bg = window.getComputedStyle(probe).backgroundColor || "";
-			var m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-			if (m) {
-				var r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
-				if (r + g + b > 0 && (0.299 * r + 0.587 * g + 0.114 * b) < 115) {
-					return true;
-				}
-			}
-		} catch (e) {}
-		return false;
+		return document.documentElement.getAttribute("data-darkmode") === "true";
 	}
 
 	function classifyMsg(msg) {
@@ -468,6 +452,7 @@ local api = require "luci.passwall.api"
 			dom.card.classList.remove("is-dark");
 		}
 		if (dom.titleTxt) dom.titleTxt.textContent = activeOpts.title || I18N.title;
+		if (dom.goBtn) dom.goBtn.textContent = activeOpts.goText || I18N.goSettings;
 		dom.spinner.style.display = "inline-block";
 		dom.goBtn.style.display = "none";
 		dom.pauseBtn.style.display = "none";

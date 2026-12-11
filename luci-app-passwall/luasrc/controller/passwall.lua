@@ -310,10 +310,17 @@ function failover_status()
 			e.standby_reason = i18n.translate("Standby · Main Switch Off")
 		elseif target_kind == "none" then
 			e.standby_reason = i18n.translate("Standby · No Proxy Node Selected")
-			e.main_node_hint = i18n.translate("Select a node in Main -> Proxy Node first")
+			e.main_node_hint = i18n.translate("Select a node in Basic Settings -> Proxy Node first")
+			e.main_node_hint_url = api.url("settings")
 		elseif target_kind == "shunt_no_default" or target_kind == "shunt_unsupported_default" then
 			e.standby_reason = i18n.translate("Standby · Shunt Default Is Not a Proxy Node")
 			e.main_node_hint = i18n.translate("Set Shunt Default Node to a normal proxy node")
+			local rsec = ref_node and uci_get(ref_node) or nil
+			if rsec and rsec.shunt_mode == "simple" then
+				e.main_node_hint_url = api.url("simple_shunt") .. ((ref_node ~= "simpleshunt") and ("?node=" .. api.UrlEncode(ref_node)) or "")
+			elseif ref_node and ref_node ~= "" then
+				e.main_node_hint_url = api.url("node_config", ref_node)
+			end
 		elseif target_kind == "special" or target_kind == "unsupported" then
 			e.standby_reason = i18n.translate("Standby · Current Node Has Built-in Switching")
 			e.main_node_hint = i18n.translate("Current node is URLTest / Balancing / Socks")
@@ -483,6 +490,12 @@ function clear_log()
 		target = api.TMP_PATH .. "/acl/default/global.log"
 	elseif ltype == "dns" then
 		target = api.TMP_PATH .. "/acl/default/chinadns_ng.log"
+	elseif ltype == "failover" then
+		if fs.access(target) then
+			luci.sys.call("grep -v -E '故障转移|socks_failover' /tmp/log/passwall.log > /tmp/log/passwall.log.tmp 2>/dev/null; mv -f /tmp/log/passwall.log.tmp /tmp/log/passwall.log")
+		end
+		http_write_json({ code = 1 })
+		return
 	end
 	if fs.access(target) then
 		fs.writefile(target, "")
@@ -505,7 +518,11 @@ function log_center_data()
 		enabled = dns_on
 	end
 	local content = ""
-	if fs.access(target) then
+	if ltype == "failover" then
+		if fs.access(target) then
+			content = luci.sys.exec("grep -E '故障转移|socks_failover' " .. util.shellquote(target) .. " 2>/dev/null | tail -n 800") or ""
+		end
+	elseif fs.access(target) then
 		content = luci.sys.exec("tail -n 3000 " .. util.shellquote(target)) or ""
 	end
 	http_write_json({
@@ -670,11 +687,14 @@ function index_status()
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
 	e.run_node_id = run_node
+	e.failover_active = (default_acl_on and api.get_cache_var("FAILOVER_ACTIVE") == "1") and true or false
 	if run_node == "socks_failover" then
+		e.is_failover = true
 		local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
 		e.node_label = i18n.translate("Failover") .. " → " .. (get_node_short_remark(fo_act) or fo_act or "")
 	elseif run_node ~= "" then
 		local nsec = uci_get(run_node)
+		e.is_shunt = (nsec and nsec.protocol == "_shunt") and true or false
 		e.is_simple_shunt = (nsec and nsec.protocol == "_shunt" and nsec.shunt_mode == "simple") and true or false
 		if nsec and nsec.protocol == "_shunt" then
 			local s_title = nsec.remarks or i18n.translate("Shunt")
@@ -1878,7 +1898,7 @@ function delete_select_shunt_rules()
 	end)
 	if redirect == "1" then
 		uci_save()
-		http.redirect(api.url("rule"))
+		http.redirect(api.url("rule") .. "?tab=shunt_rules")
 	else
 		uci_save(true, true)
 	end
@@ -2234,7 +2254,8 @@ function quick_setup()
 		local sid_arg = util.shellquote(table.concat(sids, ","))
 		local qs_arg = auto_start and " quickstart" or ""
 		start_manual_subscribe("start " .. sid_arg .. " manual" .. qs_arg)
-		http_write_json_ok({ mode = "subscribe", redirect = api.url("settings") })
+		local target_redir = auto_start and api.url("settings") or api.url("node_list")
+		http_write_json_ok({ mode = "subscribe", redirect = target_redir })
 		return
 	end
 

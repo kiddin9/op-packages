@@ -1,0 +1,79 @@
+<%
+local map = self.map
+local api = map.api
+local appname = map.config
+local sid = "@global[0]"
+local simple_json = self.simple_map_json or "{}"
+-%>
+<script type="text/javascript">
+	//<![CDATA[
+	(function() {
+		const SIMPLE_NODES = <%=simple_json%>;
+		const NODE_CFG_BASE = '<%=api.url("node_config")%>';
+		const SOCKS_CFG_BASE = '<%=api.url("socks_config")%>';
+		const SIMPLE_BASE = '<%=api.url("simple_shunt")%>';
+		const LOG_URL = '<%=api.url("log")%>?type=node';
+
+		function refreshGlobalNodeActions() {
+			const cbid = "cbid.<%=appname%>." + "<%=sid%>" + ".node";
+			const mainEl = document.getElementById(cbid + ".main");
+			const hiddenSel = document.getElementById(cbid);
+			if (!mainEl || !hiddenSel) return;
+
+			let actWrap = mainEl.parentElement.querySelector(".pw-basic-node-actions");
+			const val = (hiddenSel.options && hiddenSel.options[0]) ? hiddenSel.options[0].value : hiddenSel.value;
+			if (!val || val === "" || val.indexOf("tcp") === 0 || val.indexOf("_default") === 0 || val.indexOf("_direct") === 0 || val.indexOf("_blackhole") === 0) {
+				if (actWrap) actWrap.innerHTML = "";
+				return;
+			}
+
+			let editUrl = NODE_CFG_BASE + "/" + encodeURIComponent(val);
+			let editText = "<%:Edit%>";
+			if (SIMPLE_NODES[val]) {
+				editUrl = SIMPLE_BASE + (val !== "simpleshunt" ? ("?node=" + encodeURIComponent(val)) : "");
+				editText = "<%:Configure Shunt%>";
+			} else if (val.indexOf("socks_") === 0) {
+				editUrl = SOCKS_CFG_BASE + "/" + encodeURIComponent(val);
+			}
+
+			const html = '<a href="' + editUrl + '" style="font-weight:600;">' + editText + '</a>'
+				+ '<a href="' + LOG_URL + '"><%:Log%></a>';
+
+			if (!actWrap) {
+				actWrap = document.createElement("div");
+				actWrap.className = "node-actions pw-basic-node-actions";
+				actWrap.style.cssText = "display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; margin-left:8px; font-size:12.5px;";
+				mainEl.insertAdjacentElement("afterend", actWrap);
+			}
+			actWrap.innerHTML = html;
+		}
+
+		function bindWhenReady() {
+			const cbid = "cbid.<%=appname%>." + "<%=sid%>" + ".node";
+			const hiddenSel = document.getElementById(cbid);
+			const mainEl = document.getElementById(cbid + ".main");
+			if (!hiddenSel || !mainEl) return false;
+			refreshGlobalNodeActions();
+			if (!hiddenSel._pwBasicBound) {
+				hiddenSel._pwBasicBound = true;
+				hiddenSel.addEventListener("change", refreshGlobalNodeActions);
+				const obs = new MutationObserver(refreshGlobalNodeActions);
+				obs.observe(hiddenSel, { childList: true, subtree: true, attributes: true });
+			}
+			return true;
+		}
+
+		let tries = 0;
+		function pollBind() {
+			tries++;
+			if (bindWhenReady() || tries > 60) return;
+			requestAnimationFrame(pollBind);
+		}
+		if (document.readyState === "loading") {
+			document.addEventListener("DOMContentLoaded", pollBind);
+		} else {
+			pollBind();
+		}
+	})();
+	//]]>
+</script>

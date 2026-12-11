@@ -79,6 +79,27 @@ s_global = m:section(NamedSection, "@global[0]", "global")
 -- 1. Sub-Tab: Advanced DNS (adv)
 s_global:tab("adv", translate("Advanced DNS"))
 
+local cur_gnode_id = m:get("@global[0]", "node") or ""
+local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
+local is_simple_dns_takeover = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.shunt_mode == "simple" and cur_gnode_sec.simple_takeover ~= "0")
+if is_simple_dns_takeover then
+	local spl_params_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id) .. "&tab=params") or "?tab=params")
+	o = s_global:taboption("adv", DummyValue, "_simple_dns_notice", "　")
+	o.rawhtml = true
+	o.cfgvalue = function()
+		return string.format([[
+			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
+				<b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			</div>
+		]],
+		translate("Simple Shunt DNS Takeover Active"),
+		translate("Domestic/overseas DNS shunting is currently handled directly inside the Simple Shunt core (ChinaDNS-NG Default DNS below is bypassed, while DNS Redirect, IPv6 Filter, EDNS, and TTL remain effective)."),
+		spl_params_url,
+		translate("Shunt Parameters"))
+	end
+end
+
 local set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET" or "Clear IPSET")
 o = s_global:taboption("adv", DummyValue, "clear_ipset", set_title, translate("Try this feature if the rule modification does not take effect."))
 o.rawhtml = true
@@ -212,14 +233,15 @@ if has_singbox or has_xray then
 end
 
 -- 4. Sub-Tab: Access Control (acl)
-s_global:tab("acl", translate("Access control"))
-local has_active_acl_rules = false
+local active_acl_count = 0
 m:foreach("acl_rule", function(r)
 	if r.enabled == "1" then
-		has_active_acl_rules = true
-		return false
+		active_acl_count = active_acl_count + 1
 	end
 end)
+local has_active_acl_rules = (active_acl_count > 0)
+local acl_tab_title = translate("Access control") .. (active_acl_count > 0 and string.format(" (%d)", active_acl_count) or "")
+s_global:tab("acl", acl_tab_title)
 o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") .. " " .. translate("Main switch"),
 	translate("Configure per-device proxy policies by LAN hostname, MAC, or IP (direct bypass, follow global proxy, or dedicated node)."))
 o.rmempty = false
@@ -231,14 +253,15 @@ if has_active_acl_rules and m:get("@global[0]", "acl_enable") ~= "1" then
 end
 
 -- 5. Sub-Tab: Local Socks (Socks)
-s_global:tab("Socks", translate("Socks Config"))
-local has_active_socks = false
+local active_socks_count = 0
 m:foreach("socks", function(sk)
 	if sk.enabled == "1" then
-		has_active_socks = true
-		return false
+		active_socks_count = active_socks_count + 1
 	end
 end)
+local has_active_socks = (active_socks_count > 0)
+local socks_tab_title = translate("Socks Config") .. (active_socks_count > 0 and string.format(" (%d)", active_socks_count) or "")
+s_global:tab("Socks", socks_tab_title)
 o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Main switch"),
 	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
 o.rmempty = false
@@ -578,10 +601,17 @@ o.cfgvalue = function()
 	]], badge_bg, badge_fg, badge_txt, api.url("server"), translate("Open Server-Side Panel"))
 end
 
+local orig_show_srv_menu = m:get("@global_other[0]", "show_server_menu") or "0"
 o = s_srv:option(Flag, "show_server_menu", translate("Pin Server-Side to Top Menu"),
 	translate("Server-Side appears in the top bar automatically while enabled; check this to keep it pinned even when disabled."))
 o.default = "0"
 o.rmempty = false
+o.write = function(self, section, value)
+	Flag.write(self, section, value)
+	if tostring(value or "0") ~= orig_show_srv_menu then
+		api.remove("/tmp/luci-*")
+	end
+end
 
 -- D. Mounted into `acl` Tab: Access Control Rules Table
 local _, lan_by_mac, lan_by_ip = api.get_lan_devices()

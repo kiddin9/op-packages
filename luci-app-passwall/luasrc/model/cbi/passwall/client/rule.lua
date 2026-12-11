@@ -108,6 +108,50 @@ if show_std_shunt_tab then
 end
 
 -- [[ Tab 1: Custom Direct / Proxy / Block Lists ]] --
+local cur_gnode_id = m:get("@global[0]", "node") or ""
+local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
+local is_simple_takeover_active = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.shunt_mode == "simple" and cur_gnode_sec.simple_takeover ~= "0")
+
+if is_simple_takeover_active then
+	local spl_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id)) or "")
+	local o_notice = s:taboption("custom_list", DummyValue, "_custom_list_scope_tip", "　")
+	o_notice.rawhtml = true
+	o_notice.cfgvalue = function()
+		return string.format([[
+			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
+				<b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			</div>
+		]],
+		translate("Simple Shunt Takeover Active"),
+		translate("Global traffic and domain/IP shunting are currently managed centrally by Simple Shunt. Lists on this tab apply when using a normal proxy node (or when Simple Shunt full takeover is turned off); LAN Direct Subnets always take effect."),
+		spl_url,
+		translate("Open Simple Shunt"))
+	end
+else
+	local disabled_lists = {}
+	if (m:get("@global[0]", "use_direct_list") or "1") ~= "1" then disabled_lists[#disabled_lists + 1] = translate("Direct List") end
+	if (m:get("@global[0]", "use_proxy_list") or "1") ~= "1" then disabled_lists[#disabled_lists + 1] = translate("Proxy List") end
+	if (m:get("@global[0]", "use_block_list") or "1") ~= "1" then disabled_lists[#disabled_lists + 1] = translate("Block List") end
+	if #disabled_lists > 0 then
+		local o_warn = s:taboption("custom_list", DummyValue, "_custom_list_disabled_tip", "　")
+		o_warn.rawhtml = true
+		o_warn.cfgvalue = function()
+			return string.format([[
+				<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(245,158,11,0.4);background:rgba(245,158,11,0.09);font-size:12.5px;line-height:1.6;">
+					<b style="color:#d97706;">%s</b>：%s (%s)
+					<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+				</div>
+			]],
+			translate("Notice"),
+			translate("The following custom lists are currently unchecked in Basic Settings:"),
+			table.concat(disabled_lists, " / "),
+			api.url("settings"),
+			translate("Basic Settings"))
+		end
+	end
+end
+
 add_rule_file_option(
 	s, "custom_list", "direct_host", "direct_host",
 	translate("Direct Domains"),
@@ -196,6 +240,24 @@ end
 for _, f in ipairs(flags) do
 	o = s:taboption("rule_update", Flag, f)
 	o.rmempty = false
+end
+
+if is_simple_takeover_active then
+	local spl_rs_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id) .. "&tab=params") or "?tab=params")
+	local o_ru_tip = s:taboption("rule_update", DummyValue, "_rule_update_simple_tip", "　")
+	o_ru_tip.rawhtml = true
+	o_ru_tip.cfgvalue = function()
+		return string.format([[
+			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
+				<b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			</div>
+		]],
+		translate("Simple Shunt Rule Sets"),
+		translate("Sing-Box Simple Shunt automatically downloads and refreshes .srs rule sets according to Shunt Parameters; the GFW/China lists below are used by normal node presets (and Xray GeoIP/Geosite when Xray is used)."),
+		spl_rs_url,
+		translate("Shunt Parameters"))
+	end
 end
 
 o = s:taboption("rule_update", DummyValue, "_rule_version_panel")

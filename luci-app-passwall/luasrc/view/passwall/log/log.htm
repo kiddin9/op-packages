@@ -4,6 +4,7 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
 local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_singbox and "Sing-Box" or (has_xray and "Xray" or translate("Node")))
+local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>
 <style>
@@ -107,6 +108,10 @@ local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_sing
 			<span class="pw-log-dot" id="pw_dot_dns"></span>
 			<span>ChinaDNS-NG <%:Log%></span>
 		</button>
+		<button type="button" class="pw-log-tab" data-log-type="failover" onclick="pwSwitchLogTab('failover')">
+			<span class="pw-log-dot <%=fo_on and 'is-on' or ''%>" id="pw_dot_fo"></span>
+			<span><%:Failover Log%></span>
+		</button>
 	</div>
 
 	<div class="pw-log-banner" id="pw_log_simple_dns_banner" style="border-color:rgba(59,130,246,0.38);background:rgba(59,130,246,0.09);">
@@ -155,7 +160,7 @@ local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_sing
 	function pwGetQueryTab() {
 		try {
 			var t = new URLSearchParams(window.location.search).get("type");
-			if (t === "main" || t === "node" || t === "dns") return t;
+			if (t === "main" || t === "node" || t === "dns" || t === "failover") return t;
 		} catch (e) {}
 		return "main";
 	}
@@ -186,7 +191,7 @@ local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_sing
 	}
 
 	function pwToggleCurrentLog(enable) {
-		if (pwCurLogType === "main" || pwToggling) return;
+		if (pwCurLogType === "main" || pwCurLogType === "failover" || pwToggling) return;
 		pwToggling = true;
 		var btn = document.getElementById(enable ? "pw_enable_log_btn" : "pw_disable_log_btn");
 		if (btn) btn.disabled = true;
@@ -232,7 +237,7 @@ local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_sing
 			var banner = document.getElementById("pw_log_disabled_banner");
 			var toggleWrap = document.getElementById("pw_log_toggle_wrap");
 			var lvlSel = document.getElementById("pw_loglevel_sel");
-			if (reqType === "main") {
+			if (reqType === "main" || reqType === "failover") {
 				if (simpleBanner) simpleBanner.style.display = "none";
 				if (banner) banner.style.display = "none";
 				if (toggleWrap) toggleWrap.style.display = "none";
