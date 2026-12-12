@@ -599,22 +599,7 @@ jobs:
         #sed -i 's?"http://" + window.location.hostname?window.location.protocol + "//" + window.location.hostname?g' `find luci-app*/luasrc/view/ -maxdepth 2 -name "*.htm"`
         sed -i "s/default n/default y/" dockerd/Config.in
         sed -i "s/.tar.gz/.tar.xz/" openwrt-natmap/Makefile
-        mkdir -p luci-app-passwall2/root/www/luci-static/passwall2 luci-app-ssr-plus/root/www/luci-static/shadowsocksr
-        cp -rf luci-app-passwall/root/www/luci-static/passwall/* luci-app-passwall2/root/www/luci-static/passwall2/
-        cp -rf luci-app-passwall/root/www/luci-static/passwall/* luci-app-ssr-plus/root/www/luci-static/shadowsocksr/
-        
         sed -i 's/+php8-cgi /+php8-cgi +php8-fpm /' luci-theme-spectra/Makefile
-        sed -i \
-          -e 's/data-page=admin-dashboard/data-page=admin-status-dashboard/g' \
-          -e '$a\
-        .modal>pre,.modal>textarea{color: #ccc}\
-        input[placeholder]::placeholder {color: #888888;opacity: 1}' \
-          luci-theme-argon/htdocs/luci-static/argon/css/dark.css
-        sed -i \
-          -e 's/data-page=admin-dashboard/data-page=admin-status-dashboard/g' \
-          -e '$a\
-        input[placeholder]::placeholder {color: #888888;opacity: 1}' \
-          luci-theme-noobwrt/htdocs/luci-static/noobwrt/css/dark.css
         sed -i "s/color:#0000;/color:#0000 !important;background:transparent !important;/g" luci-app-footstrap-files/htdocs/luci-static/resources/view/footstrap-files/vendor/pce/layout.css
 
         while [[ ! -f /tmp/ok || ! -f /tmp/ok2 || ! -f /tmp/ok3 ]]; do
