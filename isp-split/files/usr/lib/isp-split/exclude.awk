@@ -12,6 +12,12 @@ function pad(n,	s) {
 	return s
 }
 
+# AUDIT-FIX2-R3-5: BusyBox awk 的 "010"+0 是八进制；零填充区间必须先剥 0。
+function num(s) {
+	sub(/^0+/, "", s)
+	return s + 0
+}
+
 BEGIN {
 	if (claimed == "") {
 		print "exclude.awk: 缺少参数 -v claimed=<已占用区间文件>" > "/dev/stderr"
@@ -23,15 +29,15 @@ BEGIN {
 		if (n < 2)
 			continue
 		nc++
-		cs[nc] = f[1] + 0
-		ce[nc] = f[2] + 0
+		cs[nc] = num(f[1])
+		ce[nc] = num(f[2])
 	}
 	close(claimed)
 	ci = 1
 }
 {
-	s = $1 + 0
-	e = $2 + 0
+	s = num($1)
+	e = num($2)
 	if (s > e)
 		next
 

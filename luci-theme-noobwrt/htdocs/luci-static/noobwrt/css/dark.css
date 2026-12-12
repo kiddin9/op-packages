@@ -974,4 +974,3 @@ body.amoled-theme {
   --color-bg-1: #000;
   --color-border: #3c3c3c;
 }
-input[placeholder]::placeholder {color: #888888;opacity: 1}

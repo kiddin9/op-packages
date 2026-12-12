@@ -126,9 +126,81 @@ log() {
 }
 
 die() {
-	_op_lock_cleanup
+	# AUDIT-FIX2-R3-4: 不在 die() 里提前释放操作锁。旧写法先解锁、再 logger、
+	# 最后 exit 才触发 EXIT trap 的业务清理（wire 的 uci revert / init 的私有
+	# 目录）：等待中的进程可在 logger 期间拿到锁并写入，随后死亡进程的 trap
+	# 在无锁状态下把新改动 revert 掉。现在统一由 EXIT trap“先业务清理、后释放
+	# 锁”（默认 trap、_init_cleanup、_wire_cleanup 都在末尾调用 _op_lock_cleanup）。
 	log "错误: $*"
 	exit 1
+}
+
+# 原子发布锁元数据：先写同目录临时文件再 rename，读侧永远不会看到半截
+# pid/started。任一步失败返回 1，调用方必须放弃持锁（AUDIT-FIX2-R2-1/R2-3）。
+_lock_publish() { # <锁目录>
+	_lp_dir=$1
+	_lp_now=$(date +%s 2>/dev/null)
+	case "$_lp_now" in '' | *[!0-9]*) return 1 ;; esac
+	printf '%s\n' "$_lp_now" >"$_lp_dir/.started.$$" 2>/dev/null || return 1
+	printf '%s\n' "$$" >"$_lp_dir/.pid.$$" 2>/dev/null || return 1
+	mv -f "$_lp_dir/.started.$$" "$_lp_dir/started" 2>/dev/null || return 1
+	mv -f "$_lp_dir/.pid.$$" "$_lp_dir/pid" 2>/dev/null || return 1
+	[ "$(cat "$_lp_dir/pid" 2>/dev/null)" = "$$" ] || return 1
+	[ -n "$(cat "$_lp_dir/started" 2>/dev/null)" ] || return 1
+	return 0
+}
+
+# 陈旧锁回收标记：mkdir 是唯一原子入口；清理者崩溃留下的标记只在属主 pid
+# 已死（或没有 pid 且超过 30s）时用 rename 原子搬走，绝不做“stat -> rm ->
+# mkdir”三步——那正是两个回收者互相删掉对方刚取得标记的窗口（R2-2/A1b）。
+_lock_reclaim_begin() { # <锁目录>
+	_lrb_rec=$1.reclaim
+	if mkdir "$_lrb_rec" 2>/dev/null; then
+		# AUDIT-FIX2-R2-2: 标记本身也必须可验证所有权；pid/started 写不进去
+		# 就放弃本次回收，不能留下一个“无主”标记让下一个回收者误判。
+		_lock_publish "$_lrb_rec" >/dev/null 2>&1 || {
+			rm -rf "$_lrb_rec" 2>/dev/null
+			return 1
+		}
+		return 0
+	fi
+	_lrb_p=$(cat "$_lrb_rec/pid" 2>/dev/null)
+	case "$_lrb_p" in '' | *[!0-9]*) _lrb_p="" ;; esac
+	_lrb_t=$(stat -c %Y "$_lrb_rec" 2>/dev/null)
+	case "$_lrb_t" in '' | *[!0-9]*) _lrb_t=0 ;; esac
+	if [ -n "$_lrb_p" ] && kill -0 "$_lrb_p" 2>/dev/null; then
+		# 属主还活着：即使它被暂停超过 30s 也不抢，避免暂停/恢复后双持有者。
+		# 只有 pid 被复用且标记超过 1 小时才兜底回收。
+		if [ "$_lrb_t" -gt 0 ] &&
+			[ $(( $(date +%s) - _lrb_t )) -ge 3600 ]; then
+			:
+		else
+			return 1
+		fi
+	else
+		# 没有 pid 的旧格式标记：30s 宽限，覆盖 mkdir -> 写 pid 窗口。
+		if [ -z "$_lrb_p" ] && [ "$_lrb_t" -gt 0 ] &&
+			[ $(( $(date +%s) - _lrb_t )) -lt 30 ]; then
+			return 1
+		fi
+	fi
+	_lrb_stale=$_lrb_rec.stale.$$
+	rm -rf "$_lrb_stale" 2>/dev/null
+	# rename 只有一个赢家：输家直接让出，不会再删掉赢家刚建的新标记。
+	mv "$_lrb_rec" "$_lrb_stale" 2>/dev/null || return 1
+	rm -rf "$_lrb_stale" 2>/dev/null
+	mkdir "$_lrb_rec" 2>/dev/null || return 1
+	_lock_publish "$_lrb_rec" >/dev/null 2>&1 || {
+		rm -rf "$_lrb_rec" 2>/dev/null
+		return 1
+	}
+	return 0
+}
+
+_lock_reclaim_end() { # <锁目录>
+	[ "$(cat "$1.reclaim/pid" 2>/dev/null)" = "$$" ] &&
+		rm -rf "$1.reclaim" 2>/dev/null
+	return 0
 }
 
 # ---- 全局操作锁（F-28）----
@@ -176,10 +248,15 @@ _op_lock_try() {
 	OP_LOCK_AGE=""
 	mkdir -p "$STATE_DIR" 2>/dev/null || return 2
 	if mkdir "$OP_LOCK" 2>/dev/null; then
-		date +%s >"$OP_LOCK/started" 2>/dev/null || true
-		printf '%s\n' "$$" >"$OP_LOCK/pid" 2>/dev/null || true
-		OP_LOCK_OWNER=1
-		return 0
+		# AUDIT-FIX2-R2-1: 元数据发布失败（满盘/只读/中断）不得进入临界区：
+		# 旧写法 `|| true` 之后照样 OWNER=1，5 秒后另一进程按陈旧锁回收，
+		# 同一时刻出现两个持锁者。发布失败就删掉刚建的空目录并报错。
+		if _lock_publish "$OP_LOCK"; then
+			OP_LOCK_OWNER=1
+			return 0
+		fi
+		rm -rf "$OP_LOCK" 2>/dev/null
+		return 2
 	fi
 	_ol_p=$(cat "$OP_LOCK/pid" 2>/dev/null)
 	case "$_ol_p" in '' | *[!0-9]*) _ol_p="" ;; esac
@@ -187,8 +264,11 @@ _op_lock_try() {
 	case "$_ol_s" in '' | *[!0-9]*) _ol_s="" ;; esac
 	_ol_age=$(_op_lock_age)
 	case "$_ol_age" in '' | *[!0-9]*) _ol_age=0 ;; esac
-	# 元数据还没写全：锁刚 mkdir，持锁者正在写；宽限期内按在跑处理。
-	if [ -z "$_ol_p" ] && [ -z "$_ol_s" ]; then
+	# AUDIT-FIX-A1: 元数据为空（mkdir 之后、写 pid/started 之前崩溃，或满盘写不进去）
+	# 不能无条件判"在跑"：那样每次等待都超时，重启路由器也不会自愈——就是永久
+	# 死锁。宽限期内仍按在跑处理（覆盖 mkdir -> 写文件窗口），超过宽限期按陈旧
+	# 锁回收（下面 age<5 的分支会拦住刚建好的锁）。
+	if [ -z "$_ol_p" ] && [ -z "$_ol_s" ] && [ "$_ol_age" -lt 5 ]; then
 		OP_LOCK_AGE=$_ol_age
 		return 1
 	fi
@@ -204,18 +284,44 @@ _op_lock_try() {
 		OP_LOCK_AGE=$_ol_age
 		return 1
 	fi
-	# 陈旧锁：rename 原子搬走再重建，避免 A 刚 rm、B 又 rm 掉 A 的新锁。
+	# AUDIT-FIX-A1: 陈旧锁回收必须串行 + 复核身份。旧写法只 mv 一次：两个
+	# 回收者可能都按"陈旧"判断，A 搬走旧锁并建了新锁，B 的 mv 就把 A 的新锁
+	# 搬走（同一时刻两个持锁者）。这里先用 .reclaim 目录互斥，再在互斥内复核
+	# pid/started 仍是刚才看到的那把锁，才动手。
+	if ! _lock_reclaim_begin "$OP_LOCK"; then
+		# 已有活着的回收者在处理：让出本轮。标记属主已死/无 pid 超时的
+		# 情况由 _lock_reclaim_begin 用 rename 原子接管，不会互相删标记。
+		OP_LOCK_AGE=$_ol_age
+		return 1
+	fi
+	_np=$(cat "$OP_LOCK/pid" 2>/dev/null)
+	case "$_np" in '' | *[!0-9]*) _np="" ;; esac
+	_ns=$(cat "$OP_LOCK/started" 2>/dev/null)
+	case "$_ns" in '' | *[!0-9]*) _ns="" ;; esac
+	if [ "$_np" != "$_ol_p" ] || [ "$_ns" != "$_ol_s" ]; then
+		# 锁已被别人重建/交接：放弃本次回收，按在跑处理。
+		_lock_reclaim_end "$OP_LOCK"
+		OP_LOCK_AGE=$_ol_age
+		[ -n "$_np" ] && OP_LOCK_PID=$_np
+		return 1
+	fi
 	_stale=$OP_LOCK.stale.$$
 	rm -rf "$_stale" 2>/dev/null
 	if mv "$OP_LOCK" "$_stale" 2>/dev/null; then
 		rm -rf "$_stale" 2>/dev/null
 		if mkdir "$OP_LOCK" 2>/dev/null; then
-			date +%s >"$OP_LOCK/started" 2>/dev/null || true
-			printf '%s\n' "$$" >"$OP_LOCK/pid" 2>/dev/null || true
-			OP_LOCK_OWNER=1
-			return 0
+			if _lock_publish "$OP_LOCK"; then
+				_lock_reclaim_end "$OP_LOCK"
+				OP_LOCK_OWNER=1
+				return 0
+			fi
+			# R2-1: 回收成功路径同样不得在元数据发布失败时持锁。
+			rm -rf "$OP_LOCK" 2>/dev/null
+			_lock_reclaim_end "$OP_LOCK"
+			return 2
 		fi
 	fi
+	_lock_reclaim_end "$OP_LOCK"
 	OP_LOCK_AGE=$_ol_age
 	return 1
 }
@@ -279,6 +385,117 @@ need_nft() {
 	command -v nft >/dev/null 2>&1 || die "未找到 nft 命令"
 	nft list table inet mwan3 >/dev/null 2>&1 ||
 		die "table inet mwan3 不存在，请确认 mwan3-nft 已启动"
+}
+
+# ---- 私有 UCI 事务（AUDIT-FIX2-R1-2 / R3-3）----
+#
+# 为什么 uci -t 不够：上游 CLI 的 -t 只设置 savedir，libuci 初始化时已经把
+# 默认目录 /tmp/.uci 加进 delta_path，换 savedir 只是把新目录排到列表末尾；
+# 加载时仍会遍历 /tmp/.uci，管理员未提交的 mwan3 变化会混进来，commit 时
+# 也可能把别人的 delta 一起截断。
+#
+# 正确做法：把包名一并改掉（mwan3 -> mwan3_txn_<pid>），配置副本放在私有
+# confdir 里，delta 也放私有 savedir。全局 /tmp/.uci/mwan3 与这个临时包名
+# 无关，既不会被读入，也不会被提交/丢弃。commit 后把临时包文件原子替换回
+# 正式 /etc/config/mwan3（文件内容用 config/option 语法，不含包名前缀）。
+# 包名里**不能有点**：libuci 的路径语法按第一个 '.' 切 package，带点的包名
+# 会被解析成 package "mwan3_txn" + section "<pid>"，所有 get/set 都落空。
+#
+# 所有 uci 调用通过同名函数 `uci` 路由：事务外逐字节等价于原来的
+# `uci ...`（command uci），事务内自动加 -c/-t 并翻译包名/输出前缀。
+_UCI_TXN_DIR=""
+_UCI_TXN_REAL=""
+_UCI_TXN_PKG=""
+_UCI_TXN_DELTA=""
+_UCI_TXN_ORIG=""
+
+_uci_txn_run() {
+	_ut_n=$#
+	_ut_i=0
+	# 旋转位置参数：逐个取出、翻译、再追加到末尾。n 次后顺序恢复。
+	while [ "$_ut_i" -lt "$_ut_n" ]; do
+		_ut_i=$((_ut_i + 1))
+		_ut_a=$1
+		shift
+		case "$_ut_a" in
+		"$_UCI_TXN_REAL") _ut_a=$_UCI_TXN_PKG ;;
+		"$_UCI_TXN_REAL".*) _ut_a=$_UCI_TXN_PKG.${_ut_a#"$_UCI_TXN_REAL".} ;;
+		esac
+		set -- "$@" "$_ut_a"
+	done
+	_ut_out=$_UCI_TXN_DIR/.out.$$
+	_ut_err=$_UCI_TXN_DIR/.err.$$
+	command uci -c "$_UCI_TXN_DIR" -t "$_UCI_TXN_DELTA" "$@" \
+		>"$_ut_out" 2>"$_ut_err"
+	_ut_rc=$?
+	# show/changes 的输出带包名前缀，翻译回 mwan3.*，既有 sed 解析不变。
+	sed "s/^${_UCI_TXN_PKG}\./${_UCI_TXN_REAL}./" "$_ut_out" 2>/dev/null
+	cat "$_ut_err" >&2 2>/dev/null
+	rm -f "$_ut_out" "$_ut_err"
+	return "$_ut_rc"
+}
+
+uci() {
+	if [ -n "${_UCI_TXN_DIR:-}" ]; then
+		_uci_txn_run "$@"
+	else
+		command uci "$@"
+	fi
+}
+
+_uci_txn_begin() { # <正式包名>
+	_UCI_TXN_REAL=$1
+	_UCI_TXN_PKG="${1}_txn_$$"
+	_UCI_TXN_DIR=$WORK/uci-txn.$$
+	_UCI_TXN_DELTA=$_UCI_TXN_DIR/.delta
+	rm -rf "$_UCI_TXN_DIR"
+	mkdir -p "$_UCI_TXN_DELTA" || {
+		_UCI_TXN_DIR=""
+		return 1
+	}
+	cp "$CFG_MWAN3" "$_UCI_TXN_DIR/$_UCI_TXN_PKG" || {
+		rm -rf "$_UCI_TXN_DIR"
+		_UCI_TXN_DIR=""
+		return 1
+	}
+	_UCI_TXN_ORIG=$(md5sum "$CFG_MWAN3" 2>/dev/null | awk '{ print $1 }')
+	[ -n "$_UCI_TXN_ORIG" ] || {
+		rm -rf "$_UCI_TXN_DIR"
+		_UCI_TXN_DIR=""
+		return 1
+	}
+	return 0
+}
+
+# 把 delta 合并进私有包文件并做解析校验。
+_uci_txn_commit() {
+	[ -n "$_UCI_TXN_DIR" ] || return 1
+	uci commit "$_UCI_TXN_REAL" || return 1
+	[ -f "$_UCI_TXN_DIR/$_UCI_TXN_PKG" ] || return 1
+	command uci -c "$_UCI_TXN_DIR" -t "$_UCI_TXN_DELTA" \
+		show "$_UCI_TXN_PKG" >/dev/null 2>&1 || return 1
+	return 0
+}
+
+# 正式配置在事务期间被外部（LuCI/mwan3）改过就拒绝替换，避免覆盖别人的写入。
+_uci_txn_unchanged() {
+	_utc_cur=$(md5sum "$CFG_MWAN3" 2>/dev/null | awk '{ print $1 }')
+	[ -n "$_utc_cur" ] && [ "$_utc_cur" = "$_UCI_TXN_ORIG" ]
+}
+
+_uci_txn_install() {
+	_uci_txn_unchanged || return 2
+	_mwan3_atomic_install "$_UCI_TXN_DIR/$_UCI_TXN_PKG"
+}
+
+_uci_txn_end() {
+	[ -n "${_UCI_TXN_DIR:-}" ] && rm -rf "$_UCI_TXN_DIR" 2>/dev/null
+	_UCI_TXN_DIR=""
+	_UCI_TXN_REAL=""
+	_UCI_TXN_PKG=""
+	_UCI_TXN_DELTA=""
+	_UCI_TXN_ORIG=""
+	return 0
 }
 
 # ---- OpenClash fake-ip 模式检测（BUG-17）----
@@ -577,7 +794,24 @@ _source_has_map() {
 
 # ---- 源健康状态：$BASE/state/sources.tsv ----
 # 列：name  role  last_ok  fail_days  jaccard  note
+#
+# AUDIT-FIX2-R2-13: 失败日期与失败计数是同一件事，必须放在同一条权威记录里
+# 原子更新。旧实现把日期写 sources.faildate、计数写 sources.tsv，两次 rename
+# 之间崩溃就只发布其一（日期新、计数旧，或反过来）。现在权威记录是
+# state/sources.faildate 的三列 name/date/count（一次 rename 同时更新），
+# sources.tsv 只作为 0.4.1 兼容的六列视图，读侧优先权威记录。
+_state_faildate_file() { printf '%s/sources.faildate' "$STATE_DIR"; }
+
 _state_get() {
+	# fail 计数优先读权威记录（即使 sources.tsv 视图还没刷新）。
+	if [ "$2" = "fail" ]; then
+		_sg_v=$(awk -F '\t' -v n="$1" '$1 == n { print $3; exit }' \
+			"$(_state_faildate_file)" 2>/dev/null)
+		case "${_sg_v:-}" in
+		'' | *[!0-9]*) ;;
+		*) printf '%s' "$_sg_v"; return 0 ;;
+		esac
+	fi
 	[ -f "$SOURCE_STATE" ] || return 0
 	awk -F "$(printf '\t')" -v n="$1" -v f="$2" '
 		$1 == n {
@@ -590,18 +824,87 @@ _state_get() {
 		}' "$SOURCE_STATE"
 }
 
+# 兼容旧调用：只更新日期，保留该源现有计数（三列记录一次 rename 发布）。
+_state_fail_date_set() { # <源名> <YYYYmmdd>
+	mkdir -p "$STATE_DIR" 2>/dev/null || return 0
+	_sfd_tmp=$STATE_DIR/.faildate.$$
+	awk -F '\t' -v n="$1" -v d="$2" -v OFS='\t' '
+		$1 == n { if (!done) { print n, d, ($3 + 0); done = 1 } next }
+		{ print }
+		END { if (!done) print n, d, 0 }
+	' "$(_state_faildate_file)" 2>/dev/null >"$_sfd_tmp" ||
+		printf '%s\t%s\t0\n' "$1" "$2" >"$_sfd_tmp"
+	mv -f "$_sfd_tmp" "$(_state_faildate_file)" 2>/dev/null || rm -f "$_sfd_tmp"
+	return 0
+}
+
 # 连续失败计数 +1；返回新的失败天数
+#
+# AUDIT-FIX-C13: 按"失败日期"去重——同一天多次失败只计一次。旧实现每失败一次
+# 就 +1，cron 一天跑一次还好，但用户手动重试几次就能把 ISP_SOURCE_MAX_FAIL_DAYS
+# 天耗尽，更新被提前冻结（校验源那边还会直接升级成"拒绝更新"）。
+# AUDIT-FIX2-R2-13: 日期与计数由 _state_put 一次写入权威记录。
 _state_fail_plus() {
 	_sf_prev=$(_state_get "$1" fail)
 	case "${_sf_prev:-}" in '' | *[!0-9]*) _sf_prev=0 ;; esac
-	_sf_new=$((_sf_prev + 1))
+	_sf_today=$(date +%Y%m%d)
+	_sf_last=$(awk -F '\t' -v n="$1" '$1 == n { print $2; exit }' \
+		"$(_state_faildate_file)" 2>/dev/null)
+	if [ "${_sf_last:-}" = "$_sf_today" ]; then
+		_sf_new=$_sf_prev
+	else
+		_sf_new=$((_sf_prev + 1))
+	fi
 	_state_put "$1" "$2" "$(_state_get "$1" last_ok)" "$_sf_new" \
-		"$(_state_get "$1" jaccard)" "$3"
+		"$(_state_get "$1" jaccard)" "$3" "$_sf_today"
 	printf '%s' "$_sf_new"
 }
 
-_state_put() {
+_state_put() { # <name> <role> <last_ok> <fail> <jaccard> <note> [faildate]
 	mkdir -p "$STATE_DIR" || return 1
+	# 1) 权威记录：日期 + 计数一次 rename 原子发布。
+	_sp_fd=$(_state_faildate_file)
+	_sp_fdtmp=$(mktemp "$STATE_DIR/.faildate.XXXXXX" 2>/dev/null) || return 1
+	if [ -f "$_sp_fd" ]; then
+		awk -F '\t' -v OFS='\t' -v n="$1" -v d="${7:-}" -v c="${4:-0}" '
+			$1 == n {
+				if (!done) {
+					# 成功（c=0）清空日期，避免“失败->成功->同日再失败”被日期
+					# 残留压成 0；失败且没显式给日期时保留旧日期。
+					if (c + 0 == 0) print n, "", 0
+					else print n, (d != "" ? d : $2), c + 0
+					done = 1
+				}
+				next
+			}
+			{ print }
+			END {
+				if (!done) {
+					if (c + 0 == 0) print n, "", 0
+					else print n, d, c + 0
+				}
+			}
+		' "$_sp_fd" >"$_sp_fdtmp" ||
+			{ rm -f "$_sp_fdtmp"; return 1; }
+	else
+		if [ "${4:-0}" = "0" ]; then
+			printf '%s\t%s\t%s\n' "$1" "" 0 >"$_sp_fdtmp" || {
+				rm -f "$_sp_fdtmp"
+				return 1
+			}
+		else
+			printf '%s\t%s\t%s\n' "$1" "${7:-}" "${4:-0}" >"$_sp_fdtmp" || {
+				rm -f "$_sp_fdtmp"
+				return 1
+			}
+		fi
+	fi
+	mv -f "$_sp_fdtmp" "$_sp_fd" 2>/dev/null || {
+		rm -f "$_sp_fdtmp"
+		return 1
+	}
+
+	# 2) 六列兼容视图（0.4.1 读取端/status 仍按 6 列解析）。
 	_sp_tmp=$(mktemp "$STATE_DIR/.sources.XXXXXX" 2>/dev/null) || return 1
 	if [ -f "$SOURCE_STATE" ]; then
 		awk -F "$(printf '\t')" -v OFS="$(printf '\t')" \
@@ -619,6 +922,7 @@ _state_put() {
 	# 用户读；统一 700/600（升级前已存在的旧权限也在这里被纠正）。
 	chmod 700 "$STATE_DIR" 2>/dev/null || true
 	chmod 600 "$SOURCE_STATE" 2>/dev/null || true
+	chmod 600 "$_sp_fd" 2>/dev/null || true
 	return 0
 }
 
@@ -930,10 +1234,17 @@ _delta_check() { # <源名> <新目录>
 			fi
 		fi
 		[ -f "$_dc_new/$_dc_f" ] && [ -f "$RAW_ARCHIVE/$_dc_name/$_dc_f" ] || continue
+		# AUDIT-FIX2-R2-7: 先排序求并集再数地址。旧写法直接把每个 CIDR 的
+		# 区间长度相加，重复/嵌套 CIDR 会被重复计数，变化率被扭曲（同一份
+		# 数据里 1.0.0.0/24 与 1.0.0.0/25 应只算 256 个地址）。
 		_dc_old_n=$(awk -f "$LIB/cidr2range.awk" "$RAW_ARCHIVE/$_dc_name/$_dc_f" |
-			awk '{ t += $2 - $1 + 1 } END { printf "%.0f", t }')
+			sort | awk -f "$LIB/merge.awk" |
+			awk '{ sub(/^0+/, "", $1); sub(/^0+/, "", $2); t += $2 - $1 + 1 }
+				END { printf "%.0f", t }')
 		_dc_new_n=$(awk -f "$LIB/cidr2range.awk" "$_dc_new/$_dc_f" |
-			awk '{ t += $2 - $1 + 1 } END { printf "%.0f", t }')
+			sort | awk -f "$LIB/merge.awk" |
+			awk '{ sub(/^0+/, "", $1); sub(/^0+/, "", $2); t += $2 - $1 + 1 }
+				END { printf "%.0f", t }')
 		[ "${_dc_old_n:-0}" -gt 0 ] || continue
 		_dc_pct=$(awk -v a="$_dc_old_n" -v b="$_dc_new_n" \
 			'BEGIN { d = b - a; if (d < 0) d = -d; printf "%.1f", d * 100 / a }')
@@ -1418,6 +1729,9 @@ _cmd_fetch_body() {
 	# ---- 2) 校验源/审计源：默认不启用 ----
 	_verify_ok=""
 	_verify_fail=""
+	# AUDIT-FIX-A3: 是否"配置了校验源并启用"。日变化闸门只看这个 + 本地主源
+	# 基线，不再要求校验源这次真的拉到了。
+	_verify_declared=0
 	for _row in $(_source_rows); do
 		_source_split "$_row"
 		case "$_s_role" in
@@ -1428,6 +1742,7 @@ _cmd_fetch_body() {
 			log "跳过校验源 $_s_name（配置里显式 ISP_VERIFY_ENABLE=0）"
 			continue
 		fi
+		_verify_declared=1
 
 		log "校验源: $_s_name（$_s_base）"
 		if _fetch_source "$_s_name" "$_s_base" "$FETCH_STAGE/$_s_name" "$_s_role"; then
@@ -1452,9 +1767,13 @@ _cmd_fetch_body() {
 	done
 
 	# ---- 3) 闸门：日变化 + 与校验源的差异（都在写任何东西之前）----
-	# 日变化闸门只跟"校验源已启用且拉到了"一起生效：单源兼容模式
-	# （ISP_SOURCES 为空）不能凭空多出一道会拒更新的闸门，0.1.x 行为保持不变。
-	if [ -n "$_verify_ok" ] && [ "$_force" != "1" ]; then
+	# 日变化闸门跟"校验源已配置且启用"一起生效：单源兼容模式（ISP_SOURCES 为空）
+	# 不能凭空多出一道会拒更新的闸门，0.1.x 行为保持不变。
+	# AUDIT-FIX-A3: 旧写法绑在 $_verify_ok（"这次拉到了"）上——校验源短暂离线
+	# 降级时，日变化检查被一起关掉，而它只依赖本地主源存档（RAW_ARCHIVE），
+	# 根本不需要校验源在线。主源某集合大幅缩水但仍非空时，总量上限和翻倍
+	# 检查都发现不了，等于降级即失守。_delta_check 自己在没有基线时返回 0。
+	if { [ -n "$_verify_ok" ] || [ "$_verify_declared" = "1" ]; } && [ "$_force" != "1" ]; then
 		if ! _delta_check "$_primary" "$WORK/raw.new/$_primary"; then
 			echo "已拒绝本次更新（现有数据未改动）。确认数据无误可设 ISP_SPLIT_FORCE_FETCH=1 再试。"
 			exit 3
@@ -1532,17 +1851,32 @@ _cmd_fetch_body() {
 
 	# 熔断：单个集合地址数超过 IPv4 总量 50% 时拒绝本次更新。
 	# 正常运营商数据远低于该比例；出现这种结果通常意味着坏 CIDR 或源被污染。
+	# AUDIT-FIX-A6: 用"逐次乘 2"代替 2^(32-len)。裁剪版 BusyBox awk 不带 libm 时
+	# ^ 会直接报错（cidr2range.awk 同一个坑），而这里报错等于熔断静默失效。
+	_awk_guard='
+		function blk(k,	v) {
+			v = 1
+			while (k-- > 0) v = v * 2
+			return v
+		}
+		{
+			split($0, p, "/")
+			if (p[2] !~ /^[0-9]+$/) next
+			t += blk(32 - (p[2] + 0))
+		}
+	'
 	_fetch_guard() {
 		_gf=$WORK/out.new/$1.txt
 		[ -s "$_gf" ] || return 0
-		if ! awk '
-			{
-				split($0, p, "/")
-				if (p[2] !~ /^[0-9]+$/) next
-				t += 2 ^ (32 - (p[2] + 0))
-			}
-			END { exit (t > 2147483648 ? 1 : 0) }
-		' "$_gf"; then
+		# AUDIT-FIX2-R2-9: 单集合阈值保持 v0.4.1 的严格大于（恰好 2^31 仍
+		# 允许）；计算失败必须单独报错，不能把 awk 报错当成“未超限”放行。
+		_gf_n=$(awk "$_awk_guard"' END { printf "%.0f", t }' "$_gf" 2>/dev/null) ||
+			die "无法计算集合 $2 的地址数（awk 失败），拒绝本次更新"
+		case "${_gf_n:-}" in '' | *[!0-9]*)
+			die "无法计算集合 $2 的地址数（结果非法: '${_gf_n:-}'），拒绝本次更新"
+			;;
+		esac
+		if awk -v t="$_gf_n" 'BEGIN { exit !(t > 2147483648) }'; then
 			die "集合 $2 地址数超过 IPv4 总量的 50%，拒绝本次更新"
 		fi
 	}
@@ -1554,36 +1888,58 @@ _cmd_fetch_body() {
 	# 这里补两条上限：总量绝对值（25% IPv4）与相对上一份数据的增幅（2 倍）。
 	# 运营商表变化时跳过增幅比较——启用/停用运营商会合法地改变总量。
 	# 两条都能用 ISP_SPLIT_FORCE_FETCH=1 显式放行（源站大改版时的逃生口）。
-	_addr_total=0
-	_addr_add() {
-		[ -s "$1" ] || return 0
-		_at_v=$(awk '
-			{
-				split($0, p, "/")
-				if (p[2] !~ /^[0-9]+$/) next
-				t += 2 ^ (32 - (p[2] + 0))
-			}
-			END { printf "%.0f", t }
-		' "$1" 2>/dev/null)
-		_addr_total=$((_addr_total + ${_at_v:-0}))
+	# AUDIT-FIX2-R2-9: 总量比较全部在 awk 里做（IEEE double 对 <2^53 的整数
+	# 精确），不经过 32 位 shell 算术，也不再有“溢出标志”。v0.4.1 的语义是
+	# **严格大于** 25%：恰好 2^30 必须允许，否则老配置在边界上从可用变拒绝。
+	ADDR_LIMIT=1073741824
+	_addr_sum() { # <文件...>
+		[ $# -gt 0 ] || {
+			printf '0'
+			return 0
+		}
+		awk "$_awk_guard"' END { printf "%.0f", t }' "$@"
 	}
-	_addr_new() { _addr_add "$WORK/out.new/$1.txt"; }
-	_addr_old() { _addr_add "$DATA/$1.txt"; }
+	_addr_files_new=""
+	_addr_files_old=""
+	_addr_collect_new() {
+		[ -f "$WORK/out.new/$1.txt" ] &&
+			_addr_files_new="$_addr_files_new $WORK/out.new/$1.txt"
+		return 0
+	}
+	_addr_collect_old() {
+		[ -f "$DATA/$1.txt" ] &&
+			_addr_files_old="$_addr_files_old $DATA/$1.txt"
+		return 0
+	}
+	foreach_enabled _addr_collect_new
+	foreach_enabled _addr_collect_old
 
-	_addr_total=0
-	foreach_enabled _addr_new
-	_new_total=$_addr_total
-	_addr_total=0
-	foreach_enabled _addr_old
-	_old_total=$_addr_total
+	# shellcheck disable=SC2086
+	_new_total=$(_addr_sum $_addr_files_new 2>/dev/null) ||
+		die "无法计算新数据的地址总量（awk 失败），拒绝本次更新"
+	case "${_new_total:-}" in '' | *[!0-9]*)
+		die "无法计算新数据的地址总量（结果非法: '${_new_total:-}'），拒绝本次更新"
+		;;
+	esac
+	# shellcheck disable=SC2086
+	_old_total=$(_addr_sum $_addr_files_old 2>/dev/null) ||
+		die "无法计算上一份数据的地址总量（awk 失败），拒绝本次更新"
+	case "${_old_total:-}" in '' | *[!0-9]*)
+		die "无法计算上一份数据的地址总量（结果非法: '${_old_total:-}'），拒绝本次更新"
+		;;
+	esac
 
-	if [ "$_new_total" -gt 1073741824 ] && [ "$_force" != "1" ]; then
+	if [ "$_force" != "1" ] &&
+		awk -v n="$_new_total" -v lim="$ADDR_LIMIT" \
+			'BEGIN { exit !(n > lim) }'; then
 		die "所有集合合计 $_new_total 个地址，超过 IPv4 总量的 25%，拒绝本次更新（疑似源数据被污染；确认数据无误可设 ISP_SPLIT_FORCE_FETCH=1 再试）"
 	fi
 	_sets_prev=$(cat "$DATA/.sets" 2>/dev/null || true)
+	# 增幅比较同样用 awk：$_old_total * 2 在 32 位上会回绕。
 	if [ "$_old_total" -gt 0 ] && [ -n "$_sets_prev" ] &&
 		[ "$_sets_prev" = "$(_enabled_src_list)" ] &&
-		[ "$_new_total" -gt $((_old_total * 2)) ] && [ "$_force" != "1" ]; then
+		awk -v n="$_new_total" -v o="$_old_total" 'BEGIN { exit !(n > o * 2) }' &&
+		[ "$_force" != "1" ]; then
 		die "本次数据地址数比上一份翻倍以上（$_old_total -> $_new_total），拒绝本次更新（疑似分步投毒；确认数据无误可设 ISP_SPLIT_FORCE_FETCH=1 再试）"
 	fi
 
@@ -1796,37 +2152,68 @@ _apply_one() {
 	# 手动补段（IP_SPLIT）在渲染时已合并进 .ipsplit/，有手动段时读渲染产物。
 	_file=$(_set_data_file "$_src" "$_set")
 
+	# AUDIT-FIX2-R4: 逐段检查写入结果。非空只说明“写了前几段”，满盘时
+	# 重定向失败会留下语法完整但缺集合的半份批文件（nft 仍会整批接受）。
 	if [ "$TABLE" = "mwan3" ] && nft list set inet mwan3 "$_set" >/dev/null 2>&1; then
 		# 即使数据文件为空也必须 flush：否则上游当天把该运营商完全
 		# 覆盖（或源返回空）时，旧网段会永远留在 nft 里继续分流。
-		echo "flush set inet $TABLE $_set" >> "$BATCH"
+		echo "flush set inet $TABLE $_set" >> "$BATCH" || BATCH_OK=0
 	else
 		[ "$TABLE" = "mwan3" ] && log "集合 $_set 不存在，创建"
 		# 按 mwan3 的声明方式创建，保证标志位一致，
 		# 否则下次 mwan3 reload 会判定标志不同而删掉重建。
 		echo "add set inet $TABLE $_set { type ipv4_addr; flags interval; auto-merge; counter; }" \
-			>> "$BATCH"
+			>> "$BATCH" || BATCH_OK=0
 	fi
 
 	if [ -s "$_file" ]; then
-		_emit_elements "$_set" "$_file" >> "$BATCH"
+		_emit_elements "$_set" "$_file" >> "$BATCH" || BATCH_OK=0
 	else
 		log "集合 $_set 无数据，已清空"
 	fi
 }
 
+# 清理历史遗留批文件：反复失败不能无限占用 overlay。只保留最近 4 个。
+# 批文件包含大量地址，单个可达数 MB；这不是“临时文件无所谓”的场景。
+_prune_batch_files() {
+	for _pbf_pat in \
+		"$WORK"/batch.*.nft \
+		"$WORK"/check.*.nft \
+		"$WORK"/check.*.nft.err \
+		"$WORK"/rollback.check.*.nft; do
+		# shellcheck disable=SC2086
+		set -- $_pbf_pat
+		[ -e "$1" ] || continue
+		[ $# -le 4 ] && continue
+		ls -1td "$@" 2>/dev/null | tail -n +5 |
+			while IFS= read -r _pbf_f; do
+				rm -f "$_pbf_f" 2>/dev/null || true
+			done
+	done
+	return 0
+}
+
 # 生成 nft 批处理语句
 #   $1 输出文件；$2 表名（mwan3 或自检用的独立表）；$3=1 时先建表
+# AUDIT-FIX2-R4: 任一段写盘失败都返回非 0；调用方必须当致命错误处理。
 _gen_batch() {
 	_gen_out=$1
 	_gen_tbl=${2:-mwan3}
 	_gen_new=${3:-0}
-	: > "$_gen_out"
+	# 不用 `: >`：dash 把 `:` 当特殊内建，重定向失败会直接退出整个 shell，
+	# `|| return 1` 根本没机会执行。裸重定向只让这条命令失败。
+	> "$_gen_out" || return 1
 	TABLE=$_gen_tbl
 	BATCH=$_gen_out
-	[ "$_gen_new" = "1" ] && echo "add table inet $_gen_tbl" >> "$_gen_out"
+	BATCH_OK=1
+	if [ "$_gen_new" = "1" ]; then
+		echo "add table inet $_gen_tbl" >> "$_gen_out" || BATCH_OK=0
+	fi
 	_apply_one_all() { _apply_one "$@"; }
 	foreach_enabled _apply_one_all
+	[ "$BATCH_OK" = "1" ] || return 1
+	[ -s "$_gen_out" ] || return 1
+	return 0
 }
 
 # 兜底流量计数器：插在本工具规则块之后、既有端口/兜底规则之前。
@@ -2026,11 +2413,19 @@ _cmd_apply_body() {
 	# rollback 换回旧数据后同样按"旧数据 + 当前手动段"重算。
 	_ipsplit_render "$DATA" ||
 		die "手动补段（IP_SPLIT）合并失败，未做任何改动"
-	_gen_batch "$WORK/batch.nft" mwan3
-	[ -s "$WORK/batch.nft" ] || die "没有可应用的集合"
+	# AUDIT-FIX-B7: 批文件按调用隔离（pid + 秒级时间戳）。旧写法 check（无锁）与
+	# apply（持锁）共用 $WORK/batch.nft：check 正在分段写、apply 已经开始 nft -f，
+	# 读到的可能是"语法完整的前半批"，于是把集合清空/半填充后成功提交。
+	_ap_batch=$WORK/batch.$$.$(date +%s).nft
+	rm -f "$_ap_batch"
+	_prune_batch_files
+	_gen_batch "$_ap_batch" mwan3 ||
+		{ rm -f "$_ap_batch"; die "生成 nft 批文件失败（work 目录不可写或磁盘已满），线上规则未改动"; }
+	[ -s "$_ap_batch" ] || { rm -f "$_ap_batch"; die "没有可应用的集合"; }
 
 	# nft -f 对整份文件是一个事务：要么全成功，要么全不变。
-	nft -f "$WORK/batch.nft" || die "nft 批量加载失败，线上规则未改动"
+	nft -f "$_ap_batch" || die "nft 批量加载失败，线上规则未改动（批文件保留在 $_ap_batch 便于排查）"
+	rm -f "$_ap_batch"
 	# 兜底计数规则失败以前是静默的：status 里"兜底"行直接消失，用户只会
 	# 看到数字不再增长，很容易误判成"没有兜底流量"。至少留一条可查的日志。
 	_fallback_counter ||
@@ -2056,22 +2451,41 @@ cmd_apply() {
 
 # 干跑校验：让 nft 完整解析并检查，但不提交任何改动。
 # 用来提前发现"某条元素非法导致整批被拒"这类失败模式。
+#
+# AUDIT-FIX-B7：干跑与 apply 共用 $WORK 下的补段渲染产物（ipsplit.*）和批文件，
+# 必须进同一把操作锁；批文件再按调用加 pid/时间戳后缀，双保险。
 cmd_check() {
+	_op_lock_acquire ||
+		die "另一个 isp-split 操作正在运行（锁: $OP_LOCK），本次未做任何改动；稍后重试"
+	_cmd_check_body "$@"
+	_rc=$?
+	_op_lock_release
+	return $_rc
+}
+
+_cmd_check_body() {
 	need_nft
 	[ -f "$DATA/.stamp" ] || die "还没有数据，先执行: isp-split fetch"
 	_work_writable || die "work 目录不可写（$WORK），未做任何改动"
 	# D1：干跑必须按与 apply 相同的合并结果校验，否则"check 通过、apply 失败"。
 	_ipsplit_render "$DATA" ||
 		die "手动补段（IP_SPLIT）合并失败，未做任何改动"
-	_gen_batch "$WORK/batch.nft" mwan3
-	[ -s "$WORK/batch.nft" ] || die "没有可应用的集合"
+	_ck_batch=$WORK/check.$$.$(date +%s).nft
+	rm -f "$_ck_batch" "$_ck_batch.err"
+	_prune_batch_files
+	_gen_batch "$_ck_batch" mwan3 ||
+		{ rm -f "$_ck_batch"; die "生成 nft 批文件失败（work 目录不可写或磁盘已满），未提交任何改动"; }
+	[ -s "$_ck_batch" ] || { rm -f "$_ck_batch"; die "没有可应用的集合"; }
 
-	if nft -c -f "$WORK/batch.nft" 2>"$WORK/check.err"; then
-		log "干跑校验通过：$(wc -l < "$WORK/batch.nft") 条语句，未提交任何改动"
+	if nft -c -f "$_ck_batch" 2>"$_ck_batch.err"; then
+		_ck_n=$(wc -l < "$_ck_batch")
+		rm -f "$_ck_batch" "$_ck_batch.err"
+		log "干跑校验通过：$_ck_n 条语句，未提交任何改动"
 	else
 		log "干跑校验失败，未提交任何改动。"
 		echo "---- nft 报错（原始）----" >&2
-		head -6 "$WORK/check.err" >&2
+		head -6 "$_ck_batch.err" >&2
+		rm -f "$_ck_batch"
 
 		# nft 对非法条目只会说 "Could not resolve hostname"，对用户毫无指向性。
 		# 这里再扫一遍数据文件，把具体哪一行有问题指出来。
@@ -2099,7 +2513,18 @@ cmd_check() {
 
 # 实弹自检：在一张独立的临时表里真跑一遍，测完立刻删除。
 # inet mwan3 全程不受影响，也验证了真实加载耗时与元素数。
+# AUDIT-FIX2-R4/B7: selftest 也写共享的 $WORK/ipsplit.* 与 selftest.nft，
+# 必须与 apply/wire/fetch 共用同一把操作锁，否则会把别人的渲染结果读进自检。
 cmd_selftest() {
+	_op_lock_acquire ||
+		die "另一个 isp-split 操作正在运行（锁: $OP_LOCK），本次未做任何改动；稍后重试"
+	_cmd_selftest_body "$@"
+	_rc=$?
+	_op_lock_release
+	return $_rc
+}
+
+_cmd_selftest_body() {
 	need_nft
 	[ -f "$DATA/.stamp" ] || die "还没有数据，先执行: isp-split fetch"
 	_work_writable || die "work 目录不可写（$WORK），未做任何改动"
@@ -2108,10 +2533,12 @@ cmd_selftest() {
 	# 与 apply 同一份合并结果：手动补段也要一起测（否则"测了 13k 条"漏掉补段）
 	_ipsplit_render "$DATA" || die "手动补段（IP_SPLIT）合并失败，未做任何改动"
 	nft delete table inet isptest 2>/dev/null
-	_gen_batch "$WORK/selftest.nft" isptest 1
+	_gen_batch "$WORK/selftest.nft" isptest 1 ||
+		die "生成自检批文件失败（work 目录不可写或磁盘已满），未做任何改动"
 	_t0=$(date +%s)
 	if ! nft -f "$WORK/selftest.nft"; then
 		nft delete table inet isptest 2>/dev/null
+		rm -f "$WORK/selftest.nft"
 		die "自检加载失败，临时表已清理"
 	fi
 	_t1=$(date +%s)
@@ -2131,6 +2558,7 @@ cmd_selftest() {
 	echo "  （元素数少于 CIDR 数是正常的：auto-merge 会把相邻网段合并成区间）"
 
 	nft delete table inet isptest 2>/dev/null
+	rm -f "$WORK/selftest.nft"
 	log "自检完成，临时表已删除"
 }
 
@@ -2306,6 +2734,7 @@ _prune_orphan_ipsets() {
 	_po_keep=$(_keep_set_names)
 	_po_refs=$(_rule_ipset_refs)
 	_po_changed=0
+	_po_err=0
 	for _po_sec in $(uci -q show mwan3 2>/dev/null |
 		sed -n 's/^mwan3\.\([^=]*\)=ipset$/\1/p'); do
 		_po_name=$(uci -q get "mwan3.$_po_sec.name" 2>/dev/null) || continue
@@ -2332,11 +2761,14 @@ _prune_orphan_ipsets() {
 			log "已清理孤儿 ipset 段 $_po_sec（$_po_name）"
 			_po_changed=1
 		else
-			log "警告：清理 ipset 段 $_po_sec 失败，保留"
+			log "错误：清理 ipset 段 $_po_sec 失败"
+			_po_err=1
 		fi
 	done
-	[ "$_po_changed" = "1" ] && uci -q commit mwan3 2>/dev/null
-	return 0
+	if [ "$_po_changed" = "1" ]; then
+		uci -q commit mwan3 2>/dev/null || _po_err=1
+	fi
+	return "$_po_err"
 }
 
 # F-14：卸载时的 ipset 段清理已并入 usr/lib/isp-split/teardown.sh
@@ -2442,8 +2874,12 @@ _precheck_policies() {
 
 # ---------- 接口发现（init） ----------
 
+# AUDIT-FIX2-R4: 这里的 _uci_init 调用发生在 _cmd_init_body 建立私有 UCI
+# 事务**之前**（_discover_ifaces 在 `_uci_txn_begin` 之前执行），因此读的是
+# 正式 /etc/config/mwan3（以及 /tmp/.uci 里管理员待提交的 delta）。这是
+# 有意的只读发现：必须先看到真实接口清单，才能决定私有事务里写什么。
 _mwan3_iface_sections() {
-	uci -q show mwan3 2>/dev/null |
+	_uci_init -q show mwan3 2>/dev/null |
 		sed -n 's/^mwan3\.\([^=]*\)=interface$/\1/p'
 }
 
@@ -2495,19 +2931,19 @@ _discover_ifaces() {
 	_di_any=0
 	for _di_sec in $(_mwan3_iface_sections); do
 		_di_any=1
-		_di_en=$(uci -q get "mwan3.$_di_sec.enabled" 2>/dev/null)
+		_di_en=$(_uci_init -q get "mwan3.$_di_sec.enabled" 2>/dev/null)
 		[ -n "$_di_en" ] || _di_en=1
-		_di_fam=$(uci -q get "mwan3.$_di_sec.family" 2>/dev/null)
+		_di_fam=$(_uci_init -q get "mwan3.$_di_sec.family" 2>/dev/null)
 		[ -n "$_di_fam" ] || _di_fam=ipv4
-		if [ -n "$(uci -q get "network.$_di_sec" 2>/dev/null)" ]; then
+		if [ -n "$(_uci_init -q get "network.$_di_sec" 2>/dev/null)" ]; then
 			_di_net=$_di_sec
 		else
 			_di_net="(未关联)"
 		fi
-		_di_proto=$(uci -q get "network.$_di_sec.proto" 2>/dev/null)
-		_di_dev=$(uci -q get "network.$_di_sec.device" 2>/dev/null)
+		_di_proto=$(_uci_init -q get "network.$_di_sec.proto" 2>/dev/null)
+		_di_dev=$(_uci_init -q get "network.$_di_sec.device" 2>/dev/null)
 		[ -n "$_di_dev" ] ||
-			_di_dev=$(uci -q get "network.$_di_sec.device" 2>/dev/null)
+			_di_dev=$(_uci_init -q get "network.$_di_sec.device" 2>/dev/null)
 		_di_l3=$(_iface_l3_device "$_di_sec")
 		[ -n "$_di_net" ] || _di_net="(未关联)"
 		[ -n "$_di_proto" ] || _di_proto="-"
@@ -2598,50 +3034,95 @@ _init_member_name() {
 	printf 'isp_split_%s_m1\n' "$(printf '%s' "$1" | sed 's/[^A-Za-z0-9_]/_/g')"
 }
 
+# AUDIT-FIX2-R1-2: init/wire/bootstrap 事务内的 uci 调用统一走 `uci` 路由
+# 函数：事务外等价于 command uci，事务内自动带 -c/-t 并翻译临时包名。
+# 保留 _uci_init 这个名字，避免大范围改调用点（接口发现等只读路径在事务
+# 开始前调用，读的是正式配置，见下方注释）。
+_uci_init() {
+	uci "$@"
+}
+
+# AUDIT-FIX3-R5-1/R5-2: 净机新装路径上，刚建的策略/接口段里 use_member、
+# track_ip 本来就不存在，而 `uci delete` 对"选项不存在"同样返回非 0。
+# 旧写法把这种正常情况当致命错误，于是首次 `init --bind` /
+# `bootstrap --apply` 直接失败（B8 回归）。这里先查存在再删：
+# "已经不存在"视为成功；存在却删不掉才是真失败（不能让真实故障静默通过）。
+_uci_drop_opt() { # <pkg.section.option>：已存在则删除，返回是否成功
+	_dro_path=$1
+	case "$_dro_path" in
+	*.*.*) ;;
+	*) return 1 ;;
+	esac
+	_dro_sec=${_dro_path%.*}
+	# get 对"列表/空值"的返回值在 libuci 各版本上并不完全一致，再补一条
+	# show：任一条能读到就说明选项存在。两条都失败才进入"不存在"分支。
+	if _uci_init -q get "$_dro_path" >/dev/null 2>&1 ||
+		_uci_init -q show "$_dro_path" >/dev/null 2>&1; then
+		_uci_init -q delete "$_dro_path"
+		return $?
+	fi
+	# 选项读不到时再确认段本身还在：段都不在说明事务目录/路径出了问题，
+	# 不能把真实故障当成"已不存在"糊过去。
+	_uci_init -q get "$_dro_sec" >/dev/null 2>&1 || return 1
+	return 0
+}
+
 # 写入/更新一个策略的绑定。幂等：同名带标记段只更新成员，不追加。
 _init_apply_bind() {
 	_ab_pol=$1
 	_ab_if=$2
-	_ab_type=$(uci -q get "mwan3.$_ab_pol" 2>/dev/null)
+	_ab_type=$(_uci_init -q get "mwan3.$_ab_pol" 2>/dev/null)
 	if [ -n "$_ab_type" ]; then
 		if [ "$_ab_type" != "policy" ]; then
 			die "mwan3 中已存在同名段 '$_ab_pol'（类型 $_ab_type，不是 policy），init 不做改动"
 		fi
-		if [ "$(uci -q get "mwan3.$_ab_pol.isp_split" 2>/dev/null)" != "1" ]; then
+		if [ "$(_uci_init -q get "mwan3.$_ab_pol.isp_split" 2>/dev/null)" != "1" ]; then
 			die "mwan3 中已存在同名策略 '$_ab_pol' 且没有 isp_split 标记；为保护现有配置，init 不做改动（请先在 mwan3 中删除/改名，或改用其它策略名）"
 		fi
 	else
-		uci set "mwan3.$_ab_pol=policy" ||
+		_uci_init set "mwan3.$_ab_pol=policy" ||
 			die "无法创建 mwan3 策略段 '$_ab_pol'"
 	fi
 
 	_ab_mem=$(_init_member_name "$_ab_pol")
-	_ab_mtype=$(uci -q get "mwan3.$_ab_mem" 2>/dev/null)
+	_ab_mtype=$(_uci_init -q get "mwan3.$_ab_mem" 2>/dev/null)
 	if [ -n "$_ab_mtype" ]; then
 		if [ "$_ab_mtype" != "member" ]; then
 			die "mwan3 中已存在同名段 '$_ab_mem'（类型 $_ab_mtype，不是 member），init 不做改动"
 		fi
-		if [ "$(uci -q get "mwan3.$_ab_mem.isp_split" 2>/dev/null)" != "1" ]; then
+		if [ "$(_uci_init -q get "mwan3.$_ab_mem.isp_split" 2>/dev/null)" != "1" ]; then
 			die "mwan3 中已存在同名成员段 '$_ab_mem' 且没有 isp_split 标记；为保护现有配置，init 不做改动"
 		fi
 	else
-		uci set "mwan3.$_ab_mem=member" ||
+		_uci_init set "mwan3.$_ab_mem=member" ||
 			die "无法创建 mwan3 成员段 '$_ab_mem'"
 	fi
 
-	uci set "mwan3.$_ab_pol.isp_split=1"
-	uci set "mwan3.$_ab_mem.interface=$_ab_if"
-	uci set "mwan3.$_ab_mem.metric=1"
-	uci set "mwan3.$_ab_mem.weight=1"
-	uci set "mwan3.$_ab_mem.isp_split=1"
-	uci -q delete "mwan3.$_ab_pol.use_member"
-	uci add_list "mwan3.$_ab_pol.use_member=$_ab_mem" ||
+	# AUDIT-FIX-B8: 逐项检查返回值——旧写法只有 add_list 检查过，前面任何一条
+	# 写失败都会带着半套配置继续 commit。
+	_uci_init set "mwan3.$_ab_pol.isp_split=1" ||
+		die "无法写入策略 '$_ab_pol' 的 isp_split 标记"
+	_uci_init set "mwan3.$_ab_mem.interface=$_ab_if" ||
+		die "无法写入成员 '$_ab_mem' 的 interface"
+	_uci_init set "mwan3.$_ab_mem.metric=1" ||
+		die "无法写入成员 '$_ab_mem' 的 metric"
+	_uci_init set "mwan3.$_ab_mem.weight=1" ||
+		die "无法写入成员 '$_ab_mem' 的 weight"
+	_uci_init set "mwan3.$_ab_mem.isp_split=1" ||
+		die "无法写入成员 '$_ab_mem' 的 isp_split 标记"
+	# AUDIT-FIX2-R1-2: 删除旧 use_member 也必须检查。旧写法忽略失败后继续
+	# add_list，会把“旧成员还在 + 新成员又加进去”的半套策略提交。
+	# AUDIT-FIX3-R5-1: 但净机首次 init 时该选项还不存在（delete 返回 1 是
+	# 正常现象），必须先查存在再删，否则首次 `init --bind` 必定失败。
+	_uci_drop_opt "mwan3.$_ab_pol.use_member" ||
+		die "无法清理策略 '$_ab_pol' 的旧 use_member"
+	_uci_init add_list "mwan3.$_ab_pol.use_member=$_ab_mem" ||
 		die "无法把成员 '$_ab_mem' 写入策略 '$_ab_pol'"
 
 	# 上一版 init 可能生成过别的成员名（例如策略改名后的残留）：
 	# 只删本策略命名空间内、带标记且不是当前成员的段。
 	_ab_san=$(printf '%s' "$_ab_pol" | sed 's/[^A-Za-z0-9_]/_/g')
-	for _ab_old in $(uci -q show mwan3 2>/dev/null |
+	for _ab_old in $(_uci_init -q show mwan3 2>/dev/null |
 		sed -n 's/^mwan3\.\([^=]*\)=member$/\1/p'); do
 		# 必须精确到 _m<数字>：否则策略 wan 会误删策略 wan_only 的成员
 		# （isp_split_wan_only_m1 也以 isp_split_wan_ 开头）。
@@ -2650,8 +3131,8 @@ _init_apply_bind() {
 		*) continue ;;
 		esac
 		[ "$_ab_old" = "$_ab_mem" ] && continue
-		[ "$(uci -q get "mwan3.$_ab_old.isp_split" 2>/dev/null)" = "1" ] || continue
-		uci -q delete "mwan3.$_ab_old" &&
+		[ "$(_uci_init -q get "mwan3.$_ab_old.isp_split" 2>/dev/null)" = "1" ] || continue
+		_uci_init -q delete "mwan3.$_ab_old" &&
 			log "已移除策略 $_ab_pol 的旧成员段 $_ab_old"
 	done
 	return 0
@@ -2663,17 +3144,18 @@ _prune_orphan_policies() {
 	[ -f "$CFG_MWAN3" ] || return 0
 	_pop_keep=" $(_isp_policies | tr '\n' ' ') "
 	_pop_rule_refs=" "
-	for _pop_rsec in $(uci -q show mwan3 2>/dev/null |
+	for _pop_rsec in $(_uci_init -q show mwan3 2>/dev/null |
 		sed -n 's/^mwan3\.\([^=]*\)=rule$/\1/p'); do
-		for _pop_x in $(uci -q get "mwan3.$_pop_rsec.use_policy" 2>/dev/null); do
+		for _pop_x in $(_uci_init -q get "mwan3.$_pop_rsec.use_policy" 2>/dev/null); do
 			_pop_rule_refs="$_pop_rule_refs$_pop_x "
 		done
 	done
 
 	_pop_changed=0
-	for _pop_sec in $(uci -q show mwan3 2>/dev/null |
+	_pop_err=0
+	for _pop_sec in $(_uci_init -q show mwan3 2>/dev/null |
 		sed -n 's/^mwan3\.\([^=]*\)=policy$/\1/p'); do
-		[ "$(uci -q get "mwan3.$_pop_sec.isp_split" 2>/dev/null)" = "1" ] || continue
+		[ "$(_uci_init -q get "mwan3.$_pop_sec.isp_split" 2>/dev/null)" = "1" ] || continue
 		case "$_pop_keep" in *" $_pop_sec "*) continue ;; esac
 		case "$_pop_rule_refs" in
 		*" $_pop_sec "*)
@@ -2681,35 +3163,39 @@ _prune_orphan_policies() {
 			continue
 			;;
 		esac
-		if uci -q delete "mwan3.$_pop_sec" 2>/dev/null; then
+		if _uci_init -q delete "mwan3.$_pop_sec" 2>/dev/null; then
 			log "已清理孤儿策略段 $_pop_sec"
 			_pop_changed=1
 		else
-			log "警告：清理策略段 $_pop_sec 失败，保留"
+			log "错误：清理策略段 $_pop_sec 失败"
+			_pop_err=1
 		fi
 	done
 
 	# 重新统计仍被任何策略引用的成员（包括用户自建的无标记策略）
 	_pop_refs=" "
-	for _pop_psec in $(uci -q show mwan3 2>/dev/null |
+	for _pop_psec in $(_uci_init -q show mwan3 2>/dev/null |
 		sed -n 's/^mwan3\.\([^=]*\)=policy$/\1/p'); do
-		for _pop_x in $(uci -q get "mwan3.$_pop_psec.use_member" 2>/dev/null); do
+		for _pop_x in $(_uci_init -q get "mwan3.$_pop_psec.use_member" 2>/dev/null); do
 			_pop_refs="$_pop_refs$_pop_x "
 		done
 	done
-	for _pop_sec in $(uci -q show mwan3 2>/dev/null |
+	for _pop_sec in $(_uci_init -q show mwan3 2>/dev/null |
 		sed -n 's/^mwan3\.\([^=]*\)=member$/\1/p'); do
-		[ "$(uci -q get "mwan3.$_pop_sec.isp_split" 2>/dev/null)" = "1" ] || continue
+		[ "$(_uci_init -q get "mwan3.$_pop_sec.isp_split" 2>/dev/null)" = "1" ] || continue
 		case "$_pop_refs" in *" $_pop_sec "*) continue ;; esac
-		if uci -q delete "mwan3.$_pop_sec" 2>/dev/null; then
+		if _uci_init -q delete "mwan3.$_pop_sec" 2>/dev/null; then
 			log "已清理孤儿成员段 $_pop_sec"
 			_pop_changed=1
 		else
-			log "警告：清理成员段 $_pop_sec 失败，保留"
+			log "错误：清理成员段 $_pop_sec 失败"
+			_pop_err=1
 		fi
 	done
-	[ "$_pop_changed" = "1" ] && uci -q commit mwan3 2>/dev/null
-	return 0
+	if [ "$_pop_changed" = "1" ]; then
+		_uci_init -q commit mwan3 2>/dev/null || _pop_err=1
+	fi
+	return "$_pop_err"
 }
 
 # F-14：卸载时的 policy/member 清理同样在 teardown.sh，见上。
@@ -2973,51 +3459,51 @@ _bt_print_plan() {
 
 # 事务写入：私有 confdir 里改 -> commit -> 解析校验 -> rename 原子替换
 _bt_apply() {
-	_bt_tmp=$WORK/boot-uci.$$
-	rm -rf "$_bt_tmp"
-	mkdir -p "$_bt_tmp" || die "无法创建事务目录 $_bt_tmp（配置未改动）"
-	cp "$CFG_MWAN3" "$_bt_tmp/mwan3" || {
-		rm -rf "$_bt_tmp"
-		die "无法复制 $CFG_MWAN3 到事务目录（配置未改动）"
-	}
-	_bt_cleanup() { rm -rf "$_bt_tmp"; }
+	# AUDIT-FIX2-R3-3: 与 init/wire 同一套私有 UCI 事务：包名改名为
+	# mwan3_txn_<pid>，delta 也放私有 savedir。旧写法只用 `uci -c` 且包名
+	# 仍叫 mwan3，libuci 照样会读入 /tmp/.uci/mwan3 里管理员的待提交改动。
+	_uci_txn_begin mwan3 ||
+		die "无法建立私有 UCI 事务目录（配置未改动）"
+	_bt_cleanup() { _uci_txn_end; }
 	# 备份（只作留档；回滚走 isp_split 标记，不靠备份覆盖用户改动）
 	mkdir -p "$STATE_DIR" 2>/dev/null || true
 	_bt_ts=$(date +%s)
 	cp "$CFG_MWAN3" "$STATE_DIR/mwan3.bootstrap.$_bt_ts.bak" 2>/dev/null ||
 		log "警告：无法写入备份 $STATE_DIR/mwan3.bootstrap.$_bt_ts.bak（继续）"
 
-	# 1) 写入（只在私有 confdir 里）
+	# 1) 写入（只在私有事务里）
 	_bt_wr() {
 		_bt_t=$1
 		_bt_nm=$2
 		_bt_arg=$3
-		uci -c "$_bt_tmp" set "mwan3.$_bt_nm=$_bt_t" ||
+		uci set "mwan3.$_bt_nm=$_bt_t" ||
 			return 1
 		case "$_bt_t" in
 		interface)
-			uci -c "$_bt_tmp" set "mwan3.$_bt_nm.enabled=1" || return 1
-			uci -c "$_bt_tmp" set "mwan3.$_bt_nm.family=ipv4" || return 1
-			uci -c "$_bt_tmp" set "mwan3.$_bt_nm.track_method=ping" || return 1
-			uci -c "$_bt_tmp" set "mwan3.$_bt_nm.initial_state=online" || return 1
-			uci -c "$_bt_tmp" -q delete "mwan3.$_bt_nm.track_ip" 2>/dev/null || true
+			uci set "mwan3.$_bt_nm.enabled=1" || return 1
+			uci set "mwan3.$_bt_nm.family=ipv4" || return 1
+			uci set "mwan3.$_bt_nm.track_method=ping" || return 1
+			uci set "mwan3.$_bt_nm.initial_state=online" || return 1
+			# AUDIT-FIX3-R5-2: 新建接口段还没有 track_ip，delete 返回非 0
+			# 是正常情况；旧写法 || return 1 会让净机 bootstrap 直接失败。
+			_uci_drop_opt "mwan3.$_bt_nm.track_ip" 2>/dev/null || return 1
 			for _bt_tip in $BT_TRACK; do
-				uci -c "$_bt_tmp" add_list "mwan3.$_bt_nm.track_ip=$_bt_tip" || return 1
+				uci add_list "mwan3.$_bt_nm.track_ip=$_bt_tip" || return 1
 			done
 			;;
 		member)
-			uci -c "$_bt_tmp" set "mwan3.$_bt_nm.interface=$_bt_arg" || return 1
-			uci -c "$_bt_tmp" set "mwan3.$_bt_nm.metric=1" || return 1
-			uci -c "$_bt_tmp" set "mwan3.$_bt_nm.weight=1" || return 1
+			uci set "mwan3.$_bt_nm.interface=$_bt_arg" || return 1
+			uci set "mwan3.$_bt_nm.metric=1" || return 1
+			uci set "mwan3.$_bt_nm.weight=1" || return 1
 			;;
 		policy)
-			uci -c "$_bt_tmp" -q delete "mwan3.$_bt_nm.use_member" 2>/dev/null || true
+			uci -q delete "mwan3.$_bt_nm.use_member" 2>/dev/null || true
 			for _bt_mm in $_bt_arg; do
-				uci -c "$_bt_tmp" add_list "mwan3.$_bt_nm.use_member=$_bt_mm" || return 1
+				uci add_list "mwan3.$_bt_nm.use_member=$_bt_mm" || return 1
 			done
 			;;
 		esac
-		uci -c "$_bt_tmp" set "mwan3.$_bt_nm.isp_split=1" || return 1
+		uci set "mwan3.$_bt_nm.isp_split=1" || return 1
 		return 0
 	}
 
@@ -3037,21 +3523,17 @@ BOOTPLAN
 		die "写入段 '$_bt_nm' 失败：正式配置未改动（事务目录已丢弃）"
 	fi
 
-	# 2) commit 到事务目录 + 解析校验（旧写法永远通过，所以必须校验新文件）
-	if ! uci -c "$_bt_tmp" commit mwan3; then
+	# 2) commit 到私有包 + 解析校验（旧写法永远通过，所以必须校验新文件）
+	if ! _uci_txn_commit; then
 		_bt_cleanup
 		die "事务 commit 失败：正式配置未改动"
-	fi
-	if ! uci -c "$_bt_tmp" show mwan3 >/dev/null 2>&1; then
-		_bt_cleanup
-		die "生成的 mwan3 配置无法解析：正式配置未改动"
 	fi
 
 	# 3) 复核：每个计划段都在、类型对、带标记（防止 uci 把同名段合并掉）
 	while IFS='|' read -r _bt_t _bt_nm _bt_arg; do
 		[ -n "${_bt_t:-}" ] || continue
-		_bt_got=$(uci -c "$_bt_tmp" get "mwan3.$_bt_nm" 2>/dev/null) || _bt_got=""
-		_bt_mark=$(uci -c "$_bt_tmp" get "mwan3.$_bt_nm.isp_split" 2>/dev/null) || _bt_mark=""
+		_bt_got=$(uci get "mwan3.$_bt_nm" 2>/dev/null) || _bt_got=""
+		_bt_mark=$(uci get "mwan3.$_bt_nm.isp_split" 2>/dev/null) || _bt_mark=""
 		if [ "$_bt_got" != "$_bt_t" ] || [ "$_bt_mark" != "1" ]; then
 			_bt_cleanup
 			die "校验失败：$_bt_t '$_bt_nm' 未按预期落盘（type=${_bt_got:-空} mark=${_bt_mark:-空}）：正式配置未改动"
@@ -3060,8 +3542,13 @@ BOOTPLAN
 $BT_CREATE
 BOOTPLAN
 
-	# 4) 原子替换（rename），模式沿用原文件
-	if ! _mwan3_atomic_install "$_bt_tmp/mwan3"; then
+	# 4) 原子替换（rename），模式沿用原文件；外部并发修改则拒绝覆盖
+	_uci_txn_install
+	_bt_rc=$?
+	if [ "$_bt_rc" -eq 2 ]; then
+		_bt_cleanup
+		die "事务期间正式 mwan3 配置被其它进程修改，本次未覆盖（备份 $STATE_DIR/mwan3.bootstrap.$_bt_ts.bak）"
+	elif [ "$_bt_rc" -ne 0 ]; then
 		_bt_cleanup
 		die "无法原子替换 $CFG_MWAN3：正式配置未改动（备份 $STATE_DIR/mwan3.bootstrap.$_bt_ts.bak）"
 	fi
@@ -3165,8 +3652,12 @@ BOOTHELP
 		# --i-know-what-im-doing：BASE 可能被 ISP_SPLIT_BASE 覆盖（自检/沙箱），
 		# 而 mwan3 作用域只删 UCI 段、从不删 BASE 下的文件，所以这里的显式确认
 		# 不比 uninstall（会 rm -rf BASE）的风险高。
+		# AUDIT-FIX3-R5-3: 回滚走私有 UCI 事务（ISP_SPLIT_UCI_TXN=1），
+		# 不再全局 commit mwan3——否则 /tmp/.uci/mwan3 里管理员未提交的
+		# 改动会被回滚顺手落盘。路径也显式传给 teardown。
 		ISP_SPLIT_BASE=$BASE ISP_SPLIT_CONF=$CONF ISP_SPLIT_CRONTAB=$CRONTAB \
 			ISP_SPLIT_LIB=$LIB MWAN3_SERVICE=$MWAN3_SERVICE \
+			ISP_SPLIT_UCI_TXN=1 ISP_SPLIT_MWAN3=$CFG_MWAN3 \
 			DNSDIR=$DNSDIR DNSMASQ_DEFAULT_DIR=$DNSMASQ_DEFAULT_DIR \
 			DNSMASQ_CONF_GLOB=$DNSMASQ_CONF_GLOB \
 			sh "$LIB/teardown.sh" mwan3 --i-know-what-im-doing ||
@@ -3336,14 +3827,21 @@ _cmd_init_body() {
 
 	echo
 	echo "== 将写入的绑定"
-	# uci set 只写暂存区，commit 才落盘。中途 die 必须把暂存区撤掉，
-	# 否则半套策略会留在 /tmp/.uci/mwan3，被下一次无关的 uci commit 带进配置。
-	INIT_DIRTY=0
+	# AUDIT-FIX2-R1-2: 私有 UCI 事务。包名改成 mwan3_txn_<pid>，配置副本与
+	# delta 都放在 $WORK/uci-txn.<pid> 里；全局 /tmp/.uci/mwan3 既不读也不
+	# commit/revert。这样 LuCI 的待提交改动不会被 init 提前落盘或整包丢掉。
+	mkdir -p "$WORK" 2>/dev/null || die "无法创建 work 目录 $WORK"
+	_uci_txn_begin mwan3 ||
+		die "无法建立私有 UCI 事务目录（$WORK 不可写？），正式配置未改动"
 	_init_cleanup() {
-		[ "${INIT_DIRTY:-0}" = "1" ] && uci -q revert mwan3 2>/dev/null
+		_uci_txn_end
+		_op_lock_cleanup
 	}
-	trap _init_cleanup EXIT INT TERM
-	INIT_DIRTY=1
+	# AUDIT-FIX-A1: 不能覆盖 OP_LOCK 的 EXIT trap——否则 init 中途退出会把
+	# 操作锁永久留在磁盘上（下一次运行全部超时）。INT/TERM 必须真的退出，
+	# 旧写法只 revert 不 exit，中断后还会继续往下 commit 半套配置。
+	trap '_init_cleanup' EXIT
+	trap '_init_cleanup; exit 130' INT TERM
 	_idx=0
 	for _in_pol in $(_isp_policies); do
 		_idx=$((_idx + 1))
@@ -3363,12 +3861,27 @@ _cmd_init_body() {
 		_init_apply_bind "$_in_pol" "$_in_if"
 	done
 
-	uci commit mwan3 || die "写入 mwan3 配置失败（暂存区已回滚）"
-	INIT_DIRTY=0
-	trap - EXIT INT TERM
+	# 孤儿清理也放在同一事务里：它要读“本次新写入的策略/成员”，并在同一份
+	# 私有包上 delete/commit，不能等落盘后再开第二个全局 delta。
+	_prune_orphan_policies ||
+		die "清理孤儿策略/成员失败（私有事务已丢弃，正式配置未改动）"
+	_uci_txn_commit ||
+		die "写入 mwan3 配置失败（私有事务已丢弃，正式配置未改动）"
+	_uci_txn_install
+	_rc=$?
+	if [ "$_rc" -eq 2 ]; then
+		_uci_txn_end
+		die "事务期间正式 mwan3 配置被其它进程修改，本次未覆盖；请重试"
+	elif [ "$_rc" -ne 0 ]; then
+		_uci_txn_end
+		die "无法原子替换 $CFG_MWAN3（私有事务已丢弃，正式配置未改动）"
+	fi
 	log "已写入 mwan3 策略/成员（isp_split=1 标记）"
 
-	_prune_orphan_policies
+	# AUDIT-FIX2-R1-2: 事务目录用完即弃；AUDIT-FIX-A1: 恢复 OP_LOCK 的两个 trap。
+	_uci_txn_end
+	trap '_op_lock_cleanup' EXIT
+	trap '_op_lock_cleanup; exit 130' INT TERM
 
 	echo
 	echo "== init 完成，以下为 plan 摘要"
@@ -3527,22 +4040,24 @@ _cmd_wire_body() {
 	_wire_check_all() { _wire_ipset_check "$2"; }
 	foreach_enabled _wire_check_all
 
-	# 3. uci set 只写暂存区，不 commit。中途任何 die 都由 trap 撤销，
-	#    避免半套 ipset 段留在 /tmp/.uci 被下一次无关 commit 带进配置。
-	WIRE_DIRTY=1
-	_wire_cleanup() {
-		[ "${WIRE_DIRTY:-0}" = "1" ] && uci -q revert mwan3 2>/dev/null
-	}
+	# 3. 私有 UCI 事务：包名 mwan3_txn_<pid>，set/commit/revert 全在私有
+	#    confdir + 私有 savedir 里完成，不碰全局 /tmp/.uci/mwan3。
+	#    AUDIT-FIX2-R1-2: 旧写法只加 -t，仍会读入管理员待提交的全局 delta。
+	_uci_txn_begin mwan3 ||
+		die "无法建立私有 UCI 事务目录（配置未改动）"
+	_wire_cleanup() { _uci_txn_end; }
 	trap '_wire_cleanup; _op_lock_cleanup' EXIT
 	trap '_wire_cleanup; _op_lock_cleanup; exit 130' INT TERM
 	_wire_all() { _wire_ipset "$1" "$2"; }
 	foreach_enabled _wire_all
 
-	# 4. 生成候选配置：备份原文 -> 文本级重写 ipset 段 -> splice 规则。
-	#    此时正式配置仍未被改动（只有 uci 暂存区）。
+	# 4. 生成候选配置：先 commit 私有事务（得到含 ipset 段的包文件），
+	#    再文本级重写 ipset 段 + splice 规则。正式配置仍未改动。
 	cp "$CFG_MWAN3" "$WORK/mwan3.bak" ||
 		die "无法备份 $CFG_MWAN3 到 $WORK/mwan3.bak，配置未改动"
-	cp "$WORK/mwan3.bak" "$WORK/mwan3.base" ||
+	_uci_txn_commit ||
+		die "私有 UCI 事务 commit 失败（配置未改动）"
+	cp "$_UCI_TXN_DIR/$_UCI_TXN_PKG" "$WORK/mwan3.base" ||
 		die "无法生成待校验配置（$WORK/mwan3.base），配置未改动"
 	_wire_text_all() {
 		_wire_ipset_text "$1" "$2" ||
@@ -3557,8 +4072,8 @@ _cmd_wire_body() {
 		die "规则注入失败（锚点缺失或配置不可写），配置未改动"
 
 	# 冒烟检查：必须用新生成的 mwan3.new 做 uci 解析，而不是读旧的
-	# /etc/config/mwan3（旧写法永远通过，等于没检查）。把新文件放到临时
-	# 目录并命名为 mwan3，校验通过后才替换正式配置。
+	# /etc/config/mwan3（旧写法永远通过，等于没检查）。用 command uci
+	# 绕开事务路由，避免与显式 -c 叠成两个 confdir。
 	_ucitmp=$WORK/uci-check
 	rm -rf "$_ucitmp"
 	mkdir -p "$_ucitmp" || die "无法创建 uci 校验临时目录"
@@ -3566,35 +4081,36 @@ _cmd_wire_body() {
 		rm -rf "$_ucitmp"
 		die "无法复制待校验配置，已放弃（备份在 $WORK/mwan3.bak）"
 	}
-	if ! uci -q -c "$_ucitmp" show mwan3 >/dev/null 2>&1; then
+	if ! command uci -q -c "$_ucitmp" show mwan3 >/dev/null 2>&1; then
 		rm -rf "$_ucitmp"
 		die "注入后的 mwan3 配置无法解析，已放弃（备份在 $WORK/mwan3.bak）"
 	fi
 	rm -rf "$_ucitmp"
 
-	# 5. 内容校验通过后，才原子替换正式配置。
-	_mwan3_atomic_install "$WORK/mwan3.new" ||
-		die "无法原子替换 $CFG_MWAN3（已放弃，备份在 $WORK/mwan3.bak）"
+	# 5. 把 splice 结果放回私有包文件（清掉旧 delta），在同一事务里做孤儿
+	#    清理——此时 uci show 能看到新规则，不会把仍被引用的策略误删。
+	cp "$WORK/mwan3.new" "$_UCI_TXN_DIR/$_UCI_TXN_PKG" ||
+		die "无法回写私有事务包文件（配置未改动）"
+	rm -rf "$_UCI_TXN_DELTA"/*
+	_prune_orphan_ipsets ||
+		die "清理孤儿 ipset 段失败（私有事务已丢弃，配置未改动）"
+	_prune_orphan_policies ||
+		die "清理孤儿策略/成员失败（私有事务已丢弃，配置未改动）"
+	_uci_txn_commit ||
+		die "私有 UCI 事务最终 commit 失败（配置未改动）"
 
-	# 6. 落盘之后才 commit uci 暂存区。文件里已经是同一份校验过的内容；
-	#    commit 失败也只清暂存区并告警，不把已校验的配置回退成旧的。
-	if uci -q commit mwan3; then
-		WIRE_DIRTY=0
-		trap '_op_lock_cleanup' EXIT
-		trap '_op_lock_cleanup; exit 130' INT TERM
-	else
-		uci -q revert mwan3 2>/dev/null
-		WIRE_DIRTY=0
-		trap '_op_lock_cleanup' EXIT
-		trap '_op_lock_cleanup; exit 130' INT TERM
-		log "警告：uci commit mwan3 失败；$CFG_MWAN3 已按校验通过的内容原子替换"
+	# 6. 内容校验通过、且正式配置在事务期间未被外部改写，才原子替换。
+	_uci_txn_install
+	_wire_rc=$?
+	if [ "$_wire_rc" -eq 2 ]; then
+		die "事务期间正式 mwan3 配置被其它进程修改，本次未覆盖（备份: $WORK/mwan3.bak）"
+	elif [ "$_wire_rc" -ne 0 ]; then
+		die "无法原子替换 $CFG_MWAN3（已放弃，备份在 $WORK/mwan3.bak）"
 	fi
+	_uci_txn_end
+	trap '_op_lock_cleanup' EXIT
+	trap '_op_lock_cleanup; exit 130' INT TERM
 	log "mwan3 配置已写入（备份: $WORK/mwan3.bak），正在 reload…"
-	# 7. 收敛孤儿 ipset / policy / member 段：必须放在规则块重写之后 ——
-	# 改名时旧规则这一刻才消失；若在注入前做，旧规则仍引用旧段，会被
-	# 误判成"保留"。
-	_prune_orphan_ipsets
-	_prune_orphan_policies
 	if ! "$MWAN3_SERVICE" reload; then
 		die "mwan3 reload 失败：新配置已写入 $CFG_MWAN3 但未生效（备份: $WORK/mwan3.bak）。回滚: cp $WORK/mwan3.bak $CFG_MWAN3 && $MWAN3_SERVICE reload；或检查 mwan3 日志后重试 wire"
 	fi
@@ -5350,32 +5866,53 @@ _cmd_dns_body() {
 _conf_val() {
 	# 第二个参数可指定文件（写入后回读校验用），默认读 $CONF。
 	# 逐行去掉 CR：CRLF 保存的配置会让值尾多一个 \r。
+	# AUDIT-FIX-C12: 与 _conf_write 同一个状态机边界——收尾引号后面允许跟行尾
+	# # 注释，否则 KEY="v" # 说明 会被当成多行值的开头，把后面的配置行一起
+	# 读成这个键的值（_conf_table 拿到的就是脏数据）。
+	# AUDIT-FIX2-R2-12: 与 _conf_write 统一成 shell 词法解析：单/双引号、
+	# 反斜杠转义、引号外行尾注释，以及合法的相邻引号拼接（KEY="a""b" -> ab）。
+	# 旧状态机遇到第一个未转义引号就判断“是否收尾”，拼接写法被当成多行值，
+	# 把后面的无关键一起读进值里。
 	awk -v key="$1" '
+		function is_ws(c) { return c == " " || c == "\t" }
 		{
 			sub(/\r$/, "")
-			if (inb) {
-				if ($0 ~ /^"[[:space:]]*$/) { inb = 0; next }
-				# 多行值的收尾引号也可能跟在最后一行末尾：KEY="a\nb"
-				if ($0 ~ /"[[:space:]]*$/) {
-					sub(/"[[:space:]]*$/, "", $0)
-					out = (out == "" ? "" : out "\n") $0
-					inb = 0
-					next
-				}
-				out = (out == "" ? "" : out "\n") $0
-				next
+			if (done) next
+			if (!found) {
+				# KEY 后允许空白再跟 =（兼容手写对齐）
+				if ($0 !~ "^" key "[ \t]*=") next
+				found = 1
+				line = substr($0, index($0, "=") + 1)
+			} else {
+				line = $0
+				# 上一行引号未收尾：多行值保留换行
+				if (q != "") out = out "\n"
 			}
-			if (index($0, key "=\"") == 1) {
-				rest = substr($0, length(key) + 3)
-				if (rest ~ /"[[:space:]]*$/) {
-					sub(/"[[:space:]]*$/, "", rest)
-					out = rest
-					inb = 0
-				} else {
-					out = rest
-					inb = 1
+			n = length(line)
+			for (i = 1; i <= n; i++) {
+				c = substr(line, i, 1)
+				if (q == "\"") {
+					if (esc) { out = out c; esc = 0; continue }
+					if (c == "\\") { esc = 1; continue }
+					if (c == "\"") { q = ""; continue }
+					out = out c
+					continue
 				}
+				if (q == "\047") {
+					if (c == "\047") { q = ""; continue }
+					out = out c
+					continue
+				}
+				if (c == "\"" || c == "\047") { q = c; started = 1; continue }
+				if (c == "#" && (i == 1 || is_ws(substr(line, i - 1, 1)))) break
+				if (is_ws(c)) {
+					if (started) break
+					continue
+				}
+				out = out c
+				started = 1
 			}
+			if (q == "") done = 1
 		}
 		END { print out }
 	' "${2:-$CONF}"
@@ -5969,23 +6506,89 @@ _conf_write() {
 			for (i = 1; i <= n; i++) if (L[i] != "") print L[i]
 			print "\""
 		}
+		# AUDIT-FIX-C12: 判断"引号是否在本行收尾"要跳过转义引号，并允许收尾引号
+		# 后面跟行尾 # 注释。旧实现只认 /"[[:space:]]*$/，于是
+		# KEY="v"   # 说明  被当成多行值的开头，后面的无关配置整段被吞掉。
+		# AUDIT-FIX2-R2-12: 合法拼接 KEY="a""b" 旧实现会进入多行跳过态并删掉
+		# 后继键。这里检测引号段/无引号段相邻拼接，返回 3 让 shell 拒绝改写、
+		# 保留原件。注意 KEY="" 是单个空串，不是拼接。
+		function has_concat(s,	i, n, c, esc, q, seg, unq) {
+			n = length(s); esc = 0; q = ""; seg = 0; unq = 0
+			for (i = 1; i <= n; i++) {
+				c = substr(s, i, 1)
+				if (q == "\"") {
+					if (esc) { esc = 0; continue }
+					if (c == "\\") { esc = 1; continue }
+					if (c == "\"") { q = ""; seg = 1; continue }
+					continue
+				}
+				if (q == "\047") {
+					if (c == "\047") { q = ""; seg = 1; continue }
+					continue
+				}
+				if (c == "\"" || c == "\047") {
+					if (seg || unq) return 1
+					q = c
+					continue
+				}
+				if (c == " " || c == "\t") {
+					if (seg) return 0
+					continue
+				}
+				if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/))
+					return 0
+				if (seg) return 1
+				unq = 1
+			}
+			return 0
+		}
+		# AUDIT-FIX2-R2-12: 引号状态必须跨行保留（全局 Q）。旧 closes() 每行都
+		# 从"没有引号"开始，多行值的续行 `two"` 会被当成"引号刚打开"，于是
+		# inb 永远不结束，后面的键被整段吞掉。scan() 用全局 Q 扫描一行，
+		# 返回 1 表示这一行的值已经收尾（或本来就没有引号）。
+		function scan(s,	i, n, c, esc) {
+			n = length(s); esc = 0
+			for (i = 1; i <= n; i++) {
+				c = substr(s, i, 1)
+				if (Q == "\"") {
+					if (esc) { esc = 0; continue }
+					if (c == "\\") { esc = 1; continue }
+					if (c == "\"") { Q = ""; continue }
+					continue
+				}
+				if (Q == "\047") {
+					if (c == "\047") { Q = ""; continue }
+					continue
+				}
+				if (c == "\"" || c == "\047") { Q = c; continue }
+				if (c == " " || c == "\t") return 1
+				if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t]/)) return 1
+			}
+			return (Q == "")
+		}
 		{
 			sub(/\r$/, "")
 			if (inb) {
 				# 旧值的续行：直到收尾引号（可能是独立一行，
 				# 也可能跟在最后一行内容末尾 KEY="a\nb"）
-				if ($0 ~ /"[[:space:]]*$/) { inb = 0 }
+				if (scan($0)) { inb = 0 }
 				next
 			}
 			if (index($0, key "=") == 1) {
 				found = 1
 				rest = substr($0, length(key) + 2)
-				# 单行写法：KEY="值" / KEY='值' / KEY=值
-				if (rest ~ /^".*"[[:space:]]*$/ || rest !~ /^"/) {
+				if (has_concat(rest)) {
+					# 读写规则无法在不改变语义的前提下安全重写
+					unsupported = 1
+					exit 3
+				}
+				# 单行写法：KEY="值" / KEY='值' / KEY=值（允许行尾 # 注释）
+				Q = ""
+				if (scan(rest)) {
 					emit(val)
 					next
 				}
-				# 其余是以 " 开头但没在同一行收尾的多行写法：
+				# 其余是引号开头但没在同一行收尾的多行写法：
 				# 输出新值后跳过旧值的续行
 				emit(val)
 				inb = 1
@@ -5994,8 +6597,16 @@ _conf_write() {
 			print
 		}
 		END { if (!found) emit(val) }
-	' "$_backup" > "$_tmp" ||
-		{ rm -f "$_tmp" "$_backup"; die "写入失败，已回滚"; }
+	' "$_backup" > "$_tmp"
+	_aw=$?
+	if [ "$_aw" -eq 3 ]; then
+		rm -f "$_tmp" "$_backup"
+		die "配置项 $_key 使用了不支持的引号拼接写法（如 KEY=\"a\"\"b\"）；为避免误删后续配置，拒绝改写，原文件未改动"
+	fi
+	if [ "$_aw" -ne 0 ]; then
+		rm -f "$_tmp" "$_backup"
+		die "写入失败，已回滚"
+	fi
 
 	if ! sh -n "$_tmp" 2>/dev/null; then
 		rm -f "$_tmp" "$_backup"
@@ -6014,9 +6625,23 @@ _conf_write() {
 	fi
 
 	mv -f "$_tmp" "$_target" || {
-		rm -f "$_tmp" "$_backup"
-		cp -f "$_backup" "$_target" 2>/dev/null
-		die "替换配置失败，已回滚"
+		# AUDIT-FIX-A4: 旧写法先 rm 备份再 cp 回写——备份已经没了，回滚必败。
+		# AUDIT-FIX2-R2-8: 也不能直接 `cp -f 备份 现用文件`：cp 先截断目标，
+		# 满盘/中断会把唯一完整的现用配置也毁掉。先写同目录临时文件，成功
+		# 后再 rename 原子替换；临时文件失败就保留备份并给出手工命令。
+		_rb_tmp=$_target.rb.$$
+		rm -f "$_rb_tmp"
+		_rb_ok=1
+		cp -f "$_backup" "$_rb_tmp" 2>/dev/null || _rb_ok=0
+		[ "$_rb_ok" = "1" ] &&
+			mv -f "$_rb_tmp" "$_target" 2>/dev/null || _rb_ok=0
+		rm -f "$_tmp"
+		if [ "$_rb_ok" = "1" ]; then
+			rm -f "$_backup"
+			die "替换配置失败，已回滚（原文件已恢复）"
+		fi
+		rm -f "$_rb_tmp" 2>/dev/null
+		die "替换配置失败且回滚失败：备份保留在 $_backup，请手工执行 cp $_backup $_target"
 	}
 	rm -f "$_backup"
 }
@@ -6108,7 +6733,46 @@ cmd_conf() {
 #   mihomo / OpenClash : rule-provider，behavior=ipcidr，format=yaml
 #   sing-box           : rule_set，type=local，format=source
 #                        （必须是 {"version":1,"rules":[{"ip_cidr":[...]}]}）
+# AUDIT-FIX2-R4: 在 mkdir 之前解析“现存父目录 + 尚不存在的尾段”的真实路径，
+# 这样 /tmp/link-to-etc/config/x 这类目标在创建任何目录之前就会被黑名单拒绝。
+_export_resolve_target() { # <目标目录> -> 真实路径
+	_ert=$1
+	case "$_ert" in
+	/ | "") return 1 ;;
+	*..*) return 1 ;;
+	/*) ;;
+	# 相对路径先转绝对：否则 ${p%/*} 对 "dir" 还是 "dir"，下面的
+	# "向上找现存父目录" 循环永远退不出去（旧实现在这里直接挂死）。
+	*) _ert=$(pwd -P 2>/dev/null)/$_ert || return 1 ;;
+	esac
+	_ert=${_ert%/}
+	if [ -d "$_ert" ]; then
+		cd "$_ert" 2>/dev/null && pwd -P
+		return $?
+	fi
+	_ert_parent=${_ert%/*}
+	[ -n "$_ert_parent" ] || _ert_parent=/
+	_ert_tail=""
+	while [ ! -d "$_ert_parent" ]; do
+		_ert_tail="/${_ert_parent##*/}$_ert_tail"
+		_ert_parent=${_ert_parent%/*}
+		[ -n "$_ert_parent" ] || _ert_parent=/
+	done
+	_ert_real=$(cd "$_ert_parent" 2>/dev/null && pwd -P) || return 1
+	[ "$_ert_real" = "/" ] && _ert_real=""
+	printf '%s%s/%s\n' "$_ert_real" "$_ert_tail" "${_ert##*/}"
+}
+
 cmd_export() {
+	_op_lock_acquire ||
+		die "另一个 isp-split 操作正在运行（锁: $OP_LOCK），本次未做任何改动；稍后重试"
+	_cmd_export_body "$@"
+	_rc=$?
+	_op_lock_release
+	return $_rc
+}
+
+_cmd_export_body() {
 	_fmt=${1:-}
 	_dir=${2:-}
 	[ -n "$_fmt" ] || die "用法: isp-split export <mihomo|singbox|text> <输出目录>"
@@ -6129,20 +6793,35 @@ cmd_export() {
 	esac
 	case "$_dir" in
 	*..*) die "输出目录不能包含 '..': $_dir" ;;
-	/etc/init.d | /etc/init.d/* | /etc/uci-defaults | /etc/uci-defaults/* | \
-		/etc/crontabs | /etc/crontabs/* | /etc/rc.d | /etc/rc.d/* | \
-		/etc/config | /etc/config/* | /etc/hotplug.d | /etc/hotplug.d/* | \
-		/etc/profile.d | /etc/profile.d/* | /etc/rc.local.d | /etc/rc.local.d/* | \
-		/usr/sbin | /usr/sbin/* | /usr/bin | /usr/bin/* | \
-		/bin | /bin/* | /sbin | /sbin/* | /lib | /lib/* | \
-		/usr/lib | /usr/lib/* | /usr/share/rpcd | /usr/share/rpcd/* | \
-		/usr/share/luci | /usr/share/luci/* | /www | /www/*)
-		die "拒绝导出到系统目录: $_dir" ;;
 	esac
+	_dir=${_dir%/}
+	[ -n "$_dir" ] || _dir=/
+	[ "$_dir" = "/" ] && die "拒绝导出到系统目录: /"
+	# A-09：字面黑名单挡不住 /tmp/link-to-etc；先在“尚未创建”的状态解析
+	# 真实路径并复查，再 mkdir。旧写法先 mkdir -p 后 pwd -P，拒绝时目录
+	# 已经建出来了（可能在 /etc/config 下）。
+	_dir_real_pre=$(_export_resolve_target "$_dir") || _dir_real_pre=""
+	[ -n "$_dir_real_pre" ] ||
+		die "无法解析输出目录的真实路径: $_dir"
+	for _dchk in "$_dir" "$_dir_real_pre"; do
+		case "$_dchk" in
+		/ | /etc | /usr | /var | /bin | /sbin | /lib | /boot | /dev | /proc | /sys | /www | /root)
+			die "拒绝导出到系统目录: $_dchk（$_dir）" ;;
+		/etc/init.d | /etc/init.d/* | /etc/uci-defaults | /etc/uci-defaults/* | \
+			/etc/crontabs | /etc/crontabs/* | /etc/rc.d | /etc/rc.d/* | \
+			/etc/config | /etc/config/* | /etc/hotplug.d | /etc/hotplug.d/* | \
+			/etc/profile.d | /etc/profile.d/* | /etc/rc.local.d | /etc/rc.local.d/* | \
+			/usr/sbin | /usr/sbin/* | /usr/bin | /usr/bin/* | \
+			/bin | /bin/* | /sbin | /sbin/* | /lib | /lib/* | \
+			/usr/lib | /usr/lib/* | /usr/share/rpcd | /usr/share/rpcd/* | \
+			/usr/share/luci | /usr/share/luci/* | /www | /www/*)
+			die "拒绝导出到系统目录: $_dchk（$_dir 的真实路径）" ;;
+		esac
+	done
+
 	mkdir -p "$_dir" || die "无法创建 $_dir"
-	# A-09：上面的黑名单按字面匹配，/tmp/link-to-etc 这类目录可以绕过。
-	# 建目录后再解析一次真实路径（pwd -P 是 busybox 也有的最小原语），
-	# 对真实路径重复同一张黑名单；不解析到真实路径就不写任何文件。
+	# 建目录后再解析一次（防解析后/创建前被换链的 TOCTOU），确认最终目录
+	# 仍是允许的位置才写文件。
 	_dir_real=$(cd "$_dir" 2>/dev/null && pwd -P) || _dir_real=""
 	[ -n "$_dir_real" ] || die "无法解析输出目录的真实路径: $_dir"
 	for _dchk in "$_dir" "$_dir_real"; do
@@ -6313,45 +6992,139 @@ EOF
 
 # ---------------------------------------------------------------- rollback
 
+# AUDIT-FIX2-R1-1: rollback 的失败路径全部用 return 传播，绝不 die。die 会
+# 触发 EXIT trap 释放父操作锁；而这里必须在整把锁持续持有期间完成“目录恢复
+# + 原批重放”。返回非 0 由 cmd_rollback 统一释放一层锁。
 _cmd_rollback_body() {
 	_last=$(ls -1d "$BASE/.history"/*/ 2>/dev/null | sort | tail -1)
-	[ -n "$_last" ] || die "没有可回滚的历史数据"
+	if [ -z "$_last" ]; then
+		log "错误: 没有可回滚的历史数据"
+		return 1
+	fi
+	# AUDIT-FIX-A4: 快照时间戳校验。目录名必须是 fetch 写的 <YYYYmmdd-HHMMSS>，
+	# .stamp 必须是 epoch 且不在未来——否则回滚的可能是一份来源不明/时钟错乱
+	# 的数据（.stamp 还会被原样沿用，status 会显示一个假时间）。
+	_last_name=${_last%/}
+	_last_name=${_last_name##*/}
+	case "$_last_name" in
+	[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+	*)
+		log "错误: 历史快照目录名 '$_last_name' 不是 <YYYYmmdd-HHMMSS> 格式，拒绝回滚；现有数据未改动"
+		return 1
+		;;
+	esac
+	# AUDIT-FIX2-R1-1: .stamp 是快照完整性的强制条件，不再“有就检查、没有就
+	# 放行”。缺戳快照正是 Codex 复现的反例：nft 替身返回成功后，DATA 已被
+	# 换成来源不明的一份数据。
+	if [ ! -f "$_last/.stamp" ]; then
+		log "错误: 快照 $_last 缺少 .stamp（快照不完整/来源不明），拒绝回滚；现有数据未改动"
+		return 1
+	fi
+	_rb_st=$(cat "$_last/.stamp" 2>/dev/null)
+	case "${_rb_st:-}" in
+	'' | *[!0-9]*)
+		log "错误: 快照 $_last 的 .stamp 不是合法 epoch 时间戳，拒绝回滚；现有数据未改动"
+		return 1
+		;;
+	esac
+	if [ "$_rb_st" -gt $(( $(date +%s) + 86400 )) ]; then
+		log "错误: 快照 $_last 的 .stamp 在未来（$_rb_st），时钟或快照异常，拒绝回滚；现有数据未改动"
+		return 1
+	fi
 
 	# 快照可能是空的、或上次 fetch 被磁盘满/断电打断只拷了一半。
 	# 旧写法先 rm 掉现有数据再 cp，cp 失败被忽略，接着 apply 会把所有集合
 	# flush 成空集，最后打印"已生效"返回 0 —— 一次 rollback 静默清空分流。
-	# 因此先把快照拷到暂存目录校验，确认无误后才原子替换。
+	# 因此先把快照整目录（含 .stamp/.sets/.ipsplit）拷到暂存目录校验。
 	mkdir -p "$WORK" 2>/dev/null || true
 	_stage=$WORK/rollback.new
 	rm -rf "$_stage"
-	mkdir -p "$_stage" || die "无法创建回滚暂存目录 $_stage"
-	if ! cp "$_last"*.txt "$_stage/" 2>/dev/null; then
+	mkdir -p "$_stage" || {
+		log "错误: 无法创建回滚暂存目录 $_stage"
+		return 1
+	}
+	if ! cp -a "$_last/." "$_stage/" 2>/dev/null; then
 		rm -rf "$_stage"
-		die "历史快照 $_last 为空或已损坏（没有 .txt），拒绝回滚；现有数据未改动"
+		log "错误: 历史快照 $_last 为空或已损坏，拒绝回滚；现有数据未改动"
+		return 1
 	fi
+	[ -f "$_stage/.stamp" ] || {
+		rm -rf "$_stage"
+		log "错误: 快照拷贝缺少 .stamp，拒绝回滚；现有数据未改动"
+		return 1
+	}
+	_rb_missing=""
 	_chk_rb() {
-		[ -s "$_stage/$1.txt" ] || {
-			rm -rf "$_stage"
-			die "历史快照缺少 $1.txt（快照不完整），拒绝回滚；现有数据未改动"
-		}
+		[ -s "$_stage/$1.txt" ] || _rb_missing="$_rb_missing $1"
 	}
 	foreach_enabled _chk_rb
+	if [ -n "$_rb_missing" ]; then
+		rm -rf "$_stage"
+		log "错误: 历史快照缺少$_rb_missing .txt（快照不完整），拒绝回滚；现有数据未改动"
+		return 1
+	fi
 
-	_old=$BASE/data.old
+	# AUDIT-FIX2-R1-1: 在换目录之前，先用 stage 生成批文件并 nft -c 预验。
+	# 子 shell 里显式 OP_LOCK_OWNER=0：即使 _gen_batch/die 退出，也不会释放
+	# 父进程的操作锁（die 已不再主动解锁，EXIT trap 见 owner=0 直接跳过）。
+	_rb_batch=$WORK/rollback.check.$$.nft
+	rm -f "$_rb_batch"
+	( OP_LOCK_OWNER=0; DATA=$_stage; IPS_ACTIVE=0; IPS_DIR=""; _gen_batch "$_rb_batch" mwan3 ) ||
+		{
+			rm -rf "$_stage"
+			rm -f "$_rb_batch"
+			log "错误: 无法为回滚快照生成 nft 批文件，拒绝回滚；现有数据未改动"
+			return 1
+		}
+	if [ ! -s "$_rb_batch" ]; then
+		rm -rf "$_stage"
+		rm -f "$_rb_batch"
+		log "错误: 回滚快照生成的批文件为空，拒绝回滚；现有数据未改动"
+		return 1
+	fi
+	if ! nft -c -f "$_rb_batch" >/dev/null 2>&1; then
+		rm -rf "$_stage"
+		rm -f "$_rb_batch"
+		log "错误: 回滚快照无法通过 nft 干跑校验，拒绝回滚；现有数据未改动"
+		return 1
+	fi
+	rm -f "$_rb_batch"
+
+	# 用唯一名字保存原目录，绝不先 rm 掉上一次失败遗留的 data.old（那可能
+	# 是仅存的一份可恢复数据）。
+	_old=$BASE/data.old.$$
 	rm -rf "$_old"
 	if [ -d "$DATA" ]; then
-		mv "$DATA" "$_old" || { rm -rf "$_stage"; die "无法替换数据目录，现有数据未改动"; }
+		mv "$DATA" "$_old" || {
+			rm -rf "$_stage"
+			log "错误: 无法替换数据目录，现有数据未改动"
+			return 1
+		}
 	fi
 	if ! mv "$_stage" "$DATA"; then
 		[ -d "$_old" ] && mv "$_old" "$DATA"
-		die "回滚替换失败，已恢复原数据"
+		log "错误: 回滚替换失败，已恢复原数据"
+		return 1
+	fi
+	# .stamp 已随 cp -a 一起进来；.sets 也保留（供下一次增量比较）。
+	log "回滚到 $_last"
+
+	# AUDIT-FIX2-R1-1: 原数据目录必须保留到 nft 真的加载成功为止。apply 走
+	# 子 shell + OP_LOCK_OWNER=0：_cmd_apply_body 内部的 die 只结束子 shell，
+	# 不会释放父锁；父进程据返回码恢复目录并重放原数据。
+	( OP_LOCK_OWNER=0; _cmd_apply_body ) >/dev/null 2>&1
+	_rb_rc=$?
+	if [ "$_rb_rc" -ne 0 ]; then
+		rm -rf "$DATA"
+		[ -d "$_old" ] && mv "$_old" "$DATA"
+		log "错误: 回滚后的 apply 失败，已恢复回滚前的数据目录，正在重放原数据"
+		( OP_LOCK_OWNER=0; _cmd_apply_body ) >/dev/null 2>&1 ||
+			log "警告: 重放原数据也失败，线上可能仍是旧集合；请手工执行 isp-split apply"
+		log "错误: 回滚未生效（线上仍是回滚前的集合）"
+		return 1
 	fi
 	rm -rf "$_old"
-	# 快照里带 .stamp 就沿用，status 才能显示这份数据的真实时间
-	[ -f "$_last/.stamp" ] && cp "$_last/.stamp" "$DATA/.stamp" 2>/dev/null
-
-	log "回滚到 $_last"
-	cmd_apply
+	return 0
 }
 
 # F-28：rollback 同样 mv DATA 并调用 apply，必须与 fetch/wire 互斥。
@@ -6408,10 +7181,14 @@ _sg_sets_ranges() { # <输出文件>
 			split(s, p, ".")
 			return p[1] * 16777216 + p[2] * 65536 + p[3] * 256 + p[4]
 		}
-		function cidr(s,	p, n, blk) {
+		function cidr(s,	p, n, blk, k) {
 			n = split(s, p, "/")
 			if (n != 2) return -1
-			blk = 2 ^ (32 - (p[2] + 0))
+			# AUDIT-FIX2-R3-5: 不用 2^k。无 libm 的 BusyBox awk 上 ^ 会报错，
+			# 整个建议流程静默失效；逐次乘 2 在 2^32 内仍是精确整数。
+			blk = 1
+			k = 32 - (p[2] + 0)
+			while (k-- > 0) blk = blk * 2
 			cs = int(ip2n(p[1]) / blk) * blk
 			ce = cs + blk - 1
 			return 1
@@ -6527,6 +7304,8 @@ _sg_scan() { # <ct文件> <区间文件> <min_conns> <min_bytes>
 			split(s, p, ".")
 			return p[1] * 16777216 + p[2] * 65536 + p[3] * 256 + p[4]
 		}
+		# AUDIT-FIX2-R3-5: 零填充区间在 BusyBox awk 上会被当八进制（"010"+0==8）。
+		function rnum(s) { sub(/^0+/, "", s); return s + 0 }
 		# 非公网/特殊用途地址不可能是"运营商段表该覆盖却没覆盖"的目标
 		function public(n) {
 			if (n < 16777216) return 0			# 0.0.0.0/8
@@ -6546,8 +7325,8 @@ _sg_scan() { # <ct文件> <区间文件> <min_conns> <min_bytes>
 				n = split(l, f, " ")
 				if (n < 2) continue
 				nr++
-				rs[nr] = f[1] + 0
-				re[nr] = f[2] + 0
+				rs[nr] = rnum(f[1])
+				re[nr] = rnum(f[2])
 			}
 			close(rng)
 			ci = 1
@@ -6870,7 +7649,30 @@ _cron_rewrite() {
 
 	_cr_tmp=$(_tmp_next_to "${_cr_target%/*}")
 	[ -n "$_cr_tmp" ] || return 1
-	grep -v 'isp-split' "$_cr_target" > "$_cr_tmp" 2>/dev/null || true
+	# AUDIT-FIX2-R2-4: 精确匹配本插件生成的 refresh 任务：5 段 cron 字段 +
+	# /usr/sbin/isp-split refresh + 可选重定向 + 行尾 `# isp-split`。旧正则
+	# 只要求“isp-split 后有空白或行尾”，管理员任务尾注 `# isp-split 数据备份`
+	# 仍会被删；命令参数里的同形文字也会命中。这里只认完整命令形态。
+	# AUDIT-FIX-A2: awk 的读取错误必须处理（rc>1 中止），不能把 ENOSPC/读失败
+	# 和“没有匹配行”混为一谈：满盘时写出半截/空文件，随后的 mv 会清空 crontab。
+	awk '
+		{
+			line = $0
+			sub(/\r$/, "", line)
+			if (line ~ /^[[:space:]]*[0-9*\/,.-]+[[:space:]]+[0-9*\/,.-]+[[:space:]]+[0-9*\/,.-]+[[:space:]]+[0-9*\/,.-]+[[:space:]]+[0-9*\/,.-]+[[:space:]]+\/usr\/sbin\/isp-split[[:space:]]+refresh([[:space:]]+(>[[:space:]]*\/dev\/null([[:space:]]+2>&1)?|2>&1))?[[:space:]]+#[[:space:]]*isp-split[[:space:]]*$/)
+				next
+			print line
+		}
+	' "$_cr_target" > "$_cr_tmp" 2>/dev/null
+	_cr_rc=$?
+	# AUDIT-FIX2-R2-4: 任何非 0 都是失败。gawk 读不到文件返回 2，BusyBox awk
+	# 返回 1；只判 `>1` 会把 BusyBox 的读错误当成“没有匹配行”，然后用空文件
+	# 覆盖 root crontab。awk 正常处理（包括一行都不删）只会返回 0。
+	if [ "$_cr_rc" -ne 0 ]; then
+		log "错误：读取 $_cr_target 失败（rc=$_cr_rc），未改动 crontab"
+		rm -f "$_cr_tmp"
+		return 1
+	fi
 	if [ -n "${1:-}" ]; then
 		printf '%s\n' "$1" >> "$_cr_tmp" || { rm -f "$_cr_tmp"; return 1; }
 	fi
@@ -6882,20 +7684,46 @@ _cron_rewrite() {
 # 一个 "* * * * * root id > /tmp/x" 就能让 root 跑任意命令。
 # 只接受 5 段纯时间字段（数字和 * , - /）。
 _cron_expr_ok() {
+	# AUDIT-FIX-A2: 换行/回车直接拒绝。crontab 是行式格式，含换行的"5 段表达式"
+	# 会被 for 分词拆开、写进 crontab 后变成额外一行没有标记的命令——既是注入，
+	# 也能逃过 _cron_rewrite 的标记过滤。
+	_ce_nl='
+'
+	_ce_cr=$(printf '\r')
+	case "${1:-}" in
+	*"$_ce_nl"* | *"$_ce_cr"*) return 1 ;;
+	esac
 	# 拆字段时要临时关掉 glob：cron 表达式里合法地包含 *，
 	# 不关的话 `for f in $ISP_CRON` 会把 * 展开成当前目录的文件名，
 	# 合法表达式反而被判成非法（实测踩过）。
 	_ce_had_f=0
 	case $- in *f*) _ce_had_f=1 ;; esac
 	[ "$_ce_had_f" = "1" ] || set -f
+	# AUDIT-FIX-A2: 显式把 IFS 限成空格/制表符（换行上面已拒绝），
+	# 不再依赖环境里可能被改过的 IFS。
+	# AUDIT-FIX2-R2-6: 必须分别记录“IFS 是否设置”和值。旧写法用
+	# `[ -n "$IFS" ] && IFS=$old || unset IFS`，原值为空（已设置但为空）
+	# 时会被 unset，重新启用默认分词——调用者原本禁止的分词又回来了。
+	_ce_had_ifs=0
+	case "${IFS+x}" in x) _ce_had_ifs=1 ;; esac
+	_ce_oifs=${IFS-}
+	IFS='	 '
 	_ce_n=0
 	_ce_bad=0
 	for _ce_f in ${1:-}; do
 		_ce_n=$((_ce_n + 1))
+		# AUDIT-FIX-A2: `,-/` 在字符类里是范围（0x2c-0x2f），把 '.' 也放进来了。
+		# 改成显式列举：数字、*、逗号、斜杠，短横放在末尾（末尾的 - 是字面量）。
 		case "$_ce_f" in
-		"" | *[!0-9*,-/]*) _ce_bad=1 ;;
+		"" | *[!0-9,*/-]*) _ce_bad=1 ;;
 		esac
 	done
+	# 恢复 IFS：原本已设置（哪怕值为空）就恢复原值，只有原本 unset 才 unset。
+	if [ "$_ce_had_ifs" = "1" ]; then
+		IFS=$_ce_oifs
+	else
+		unset IFS
+	fi
 	[ "$_ce_had_f" = "1" ] || set +f
 	[ "$_ce_bad" = "0" ] && [ "$_ce_n" -eq 5 ]
 }
@@ -6913,13 +7741,36 @@ _cmd_install_body() {
 	_cron_expr_ok "$ISP_CRON" ||
 		die "ISP_CRON 格式非法（必须是 5 段 cron 时间字段）: $ISP_CRON"
 	# crontab
-	mkdir -p /etc/crontabs
-	touch /etc/crontabs/root
-	_cron_rewrite "$ISP_CRON /usr/sbin/isp-split refresh >/dev/null 2>&1 # isp-split"
-	/etc/init.d/cron restart >/dev/null 2>&1 || true
+	mkdir -p "${CRONTAB%/*}" 2>/dev/null || true
+	touch "$CRONTAB" 2>/dev/null || true
+	# AUDIT-FIX-A2: 重写失败必须中止（例如满盘/读不到 crontab），
+	# 不能当作成功继续打印"已注册"。
+	_cron_rewrite "$ISP_CRON /usr/sbin/isp-split refresh >/dev/null 2>&1 # isp-split" ||
+		die "写入 $CRONTAB 失败，root 的其它定时任务未被改动"
 
-	/etc/init.d/isp-split enable >/dev/null 2>&1 || true
-	log "已注册：每日 $ISP_CRON 自动更新，开机自动应用"
+	# AUDIT-FIX2-R2-5: 两个服务操作分别检查，准确报告已经完成的步骤。旧写法
+	# `|| true` 吞掉失败后仍打印“已注册”，用户以为开机自启/定时任务都好了。
+	_cr_restart=0
+	_cr_enable=0
+	/etc/init.d/cron restart >/dev/null 2>&1 && _cr_restart=1
+	/etc/init.d/isp-split enable >/dev/null 2>&1 && _cr_enable=1
+	if [ "$_cr_restart" = "1" ] && [ "$_cr_enable" = "1" ]; then
+		log "已注册：每日 $ISP_CRON 自动更新，开机自动应用"
+		return 0
+	fi
+	# 逐步报告：成功的那一步也要说“已完成”，不能只报失败项。
+	log "部分完成：crontab 已写入"
+	if [ "$_cr_restart" = "1" ]; then
+		log "已完成：cron 重启"
+	else
+		log "未完成：/etc/init.d/cron restart 失败；定时任务要等 cron 重新加载后才生效"
+	fi
+	if [ "$_cr_enable" = "1" ]; then
+		log "已完成：开机自启（/etc/init.d/isp-split enable）"
+	else
+		log "未完成：/etc/init.d/isp-split enable 失败；开机不会自动应用"
+	fi
+	return 1
 }
 
 # A-02：uninstall 会删 $BASE，必须与 fetch/wire/refresh 互斥。
@@ -7069,7 +7920,11 @@ _lc_in_net() { # <ip> <net> <bits>
 		if (split(ip, a, ".") != 4 || split(net, b, ".") != 4) exit 1
 		ipn = ((a[1] * 256 + a[2]) * 256 + a[3]) * 256 + a[4]
 		nn  = ((b[1] * 256 + b[2]) * 256 + b[3]) * 256 + b[4]
-		scale = 2 ^ (32 - bits)
+		# AUDIT-FIX2-R3-5: 无 libm 的 BusyBox awk 上 ^ 会报错，导致 CGNAT/
+		# 私网全部被误判成 public；逐次乘 2 与 cidr2range.awk 同一实现。
+		scale = 1
+		k = 32 - bits
+		while (k-- > 0) scale = scale * 2
 		exit (int(ipn / scale) == int(nn / scale) ? 0 : 1)
 	}'
 }
@@ -8954,11 +9809,15 @@ _lc_lock_try() {
 	LC_LOCK_AGE=""
 	mkdir -p "$STATE_DIR" 2>/dev/null || return 2
 	if mkdir "$LC_LOCK" 2>/dev/null; then
-		# 先写 started 再写 pid：任一步失败都不影响“已持锁”的事实。
-		_lc_now >"$LC_LOCK/started" 2>/dev/null || true
-		printf '%s\n' "$$" >"$LC_LOCK/pid" 2>/dev/null || true
-		LC_LOCK_OWNER=1
-		return 0
+		# AUDIT-FIX2-R2-3: 元数据发布失败不得报“已持锁”。旧写法 `|| true`
+		# 让调用方以为拿到了锁，实际 pid/started 可能都空，随后被别人按
+		# 陈旧锁回收；体检结果发布与锁所有权脱节。
+		if _lock_publish "$LC_LOCK"; then
+			LC_LOCK_OWNER=1
+			return 0
+		fi
+		rm -rf "$LC_LOCK" 2>/dev/null
+		return 2
 	fi
 	_p=$(cat "$LC_LOCK/pid" 2>/dev/null)
 	case "$_p" in '' | *[!0-9]*) _p="" ;; esac
@@ -8967,9 +9826,10 @@ _lc_lock_try() {
 	_age=$(_lc_lock_age)
 	case "$_age" in '' | *[!0-9]*) _age=0 ;; esac
 	# 0) 元数据不全（pid/started 都没写全）= 锁刚 mkdir、持锁者还没写完。
-	#    这种状态只能判 running：宽限期内绝不做陈旧回收，否则 16 连点
-	#    会在“目录已建、文件未落”的窗口里各自抢到一次锁。
-	if [ -z "$_p" ] && [ -z "$_s" ]; then
+	#    AUDIT-FIX-A1: 与操作锁同一个缺陷——旧实现无条件 return 1，于是崩溃/
+	#    满盘留下的空锁目录会让体检**永久**判定"已有体检在跑"，重启也不自愈。
+	#    宽限期（5s）内仍按在跑处理，超过宽限期交给下面的陈旧回收。
+	if [ -z "$_p" ] && [ -z "$_s" ] && [ "$_age" -lt 5 ]; then
 		LC_LOCK_AGE=$_age
 		return 1
 	fi
@@ -8986,19 +9846,39 @@ _lc_lock_try() {
 		LC_LOCK_AGE=$_age
 		return 1
 	fi
-	# 3) 真正陈旧：用 rename 原子地把旧锁搬走（同一父目录下只有一个竞争者
-	#    能成功），再 mkdir 新锁。这样不会出现 A 刚 rm、B 又 rm 掉 A 新锁。
+	# 3) 真正陈旧：先取得回收标记（与操作锁同一套 rename 原子接管协议），
+	#    再在标记内复核 pid/started 未被别人重建，最后 rename 旧锁。这样两个
+	#    回收者不会互相删标记，也不会搬走对方刚建的新锁（R2-3/A1d）。
+	if ! _lock_reclaim_begin "$LC_LOCK"; then
+		LC_LOCK_AGE=$_age
+		return 1
+	fi
+	_np=$(cat "$LC_LOCK/pid" 2>/dev/null)
+	case "$_np" in '' | *[!0-9]*) _np="" ;; esac
+	_ns=$(cat "$LC_LOCK/started" 2>/dev/null)
+	case "$_ns" in '' | *[!0-9]*) _ns="" ;; esac
+	if [ "$_np" != "$_p" ] || [ "$_ns" != "$_s" ]; then
+		_lock_reclaim_end "$LC_LOCK"
+		LC_LOCK_AGE=$_age
+		[ -n "$_np" ] && LC_LOCK_PID=$_np
+		return 1
+	fi
 	_stale=$LC_LOCK.stale.$$
 	rm -rf "$_stale" 2>/dev/null
 	if mv "$LC_LOCK" "$_stale" 2>/dev/null; then
 		rm -rf "$_stale" 2>/dev/null
 		if mkdir "$LC_LOCK" 2>/dev/null; then
-			_lc_now >"$LC_LOCK/started" 2>/dev/null || true
-			printf '%s\n' "$$" >"$LC_LOCK/pid" 2>/dev/null || true
-			LC_LOCK_OWNER=1
-			return 0
+			if _lock_publish "$LC_LOCK"; then
+				_lock_reclaim_end "$LC_LOCK"
+				LC_LOCK_OWNER=1
+				return 0
+			fi
+			rm -rf "$LC_LOCK" 2>/dev/null
+			_lock_reclaim_end "$LC_LOCK"
+			return 2
 		fi
 	fi
+	_lock_reclaim_end "$LC_LOCK"
 	# 抢锁失败（别人先搬走/先建好）：按“已有体检在跑”处理，不报错。
 	LC_LOCK_AGE=$_age
 	return 1
@@ -9271,13 +10151,18 @@ cmd_linecheck() {
 		# 进程表里带 "isp-split linecheck" 的只剩唯一这个持锁监督者。
 		_tok=${ISP_SPLIT_LC_LOCK_TOKEN:-}
 		_cur=$(cat "$LC_LOCK/pid" 2>/dev/null)
-		if [ -n "$_tok" ] && [ -n "$_cur" ] && [ "$_cur" != "$_tok" ]; then
-			printf 'linecheck: 锁已被其他进程接管，本次放弃探测\n' >&2
+		# AUDIT-FIX2-R2-3: 接管必须是“可验证的所有权”转移：token 非空且仍
+		# 等于锁里的 pid 才允许；锁目录不存在时绝不 mkdir -p 重建（那会把
+		# 已被回收的锁重新造出来，制造第二个持锁者）。旧写法只比较“非空且
+		# 不同”，token 丢失或锁已删时会静默接管。
+		if [ -z "$_tok" ] || [ "$_cur" != "$_tok" ] || [ ! -d "$LC_LOCK" ]; then
+			printf 'linecheck: 锁已被其他进程接管或已回收，本次放弃探测\n' >&2
 			return 3
 		fi
-		mkdir -p "$LC_LOCK" 2>/dev/null || true
-		_lc_now >"$LC_LOCK/started" 2>/dev/null || true
-		printf '%s\n' "$$" >"$LC_LOCK/pid" 2>/dev/null || true
+		if ! _lock_publish "$LC_LOCK"; then
+			printf 'linecheck: 无法发布 worker 锁元数据，本次放弃探测\n' >&2
+			return 3
+		fi
 		LC_LOCK_OWNER=1
 		_lc_trap_on
 		if [ -f "$LC_RUN" ]; then

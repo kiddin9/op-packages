@@ -16,6 +16,12 @@
 # 注意：awk 函数里除第一个参数外多写的形参才是局部变量，这里用显式形参
 #       （i/j/k/s/e 都是全局的，只用一次，不影响正确性）。
 
+# AUDIT-FIX2-R3-5: 零填充区间在 BusyBox awk 上会被当八进制（"010"+0 == 8）。
+function num(s) {
+	sub(/^0+/, "", s)
+	return s + 0
+}
+
 BEGIN {
 	nv = 0
 	while ((getline line < vf) > 0) {
@@ -23,8 +29,8 @@ BEGIN {
 		split(line, a, " ")
 		if (a[1] == "" || a[2] == "") continue
 		nv++
-		vs[nv] = a[1] + 0
-		ve[nv] = a[2] + 0
+		vs[nv] = num(a[1])
+		ve[nv] = num(a[2])
 	}
 	close(vf)
 	np = 0
@@ -33,8 +39,8 @@ BEGIN {
 {
 	if ($1 == "" || $2 == "") next
 	np++
-	ps[np] = $1 + 0
-	pe[np] = $2 + 0
+	ps[np] = num($1)
+	pe[np] = num($2)
 }
 
 END {
@@ -57,6 +63,9 @@ END {
 	}
 
 	# 仅主源区间（主源减去校验源）
+	# AUDIT-FIX-C9: 一律用 printf "%.0f" 输出。print 受 CONVFMT（默认 %.6g）
+	# 影响，>=128.0.0.0（2147483648）会被打成 2.14748e+09，隔离 CIDR 直接损坏；
+	# "%.0f" 在 double 范围内是精确整数，与 cidr2range.awk 的 pad() 同口径。
 	if (outp != "") {
 		j = 1
 		for (i = 1; i <= np; i++) {
@@ -65,12 +74,12 @@ END {
 			while (j <= nv && ve[j] < s) j++
 			k = j
 			while (k <= nv && vs[k] <= e) {
-				if (vs[k] > s) print s " " (vs[k] - 1) > outp
+				if (vs[k] > s) printf "%.0f %.0f\n", s, (vs[k] - 1) > outp
 				if (ve[k] + 1 > s) s = ve[k] + 1
 				if (s > e) break
 				k++
 			}
-			if (s <= e) print s " " e > outp
+			if (s <= e) printf "%.0f %.0f\n", s, e > outp
 		}
 		close(outp)
 	}
@@ -84,12 +93,12 @@ END {
 			while (i <= np && pe[i] < s) i++
 			k = i
 			while (k <= np && ps[k] <= e) {
-				if (ps[k] > s) print s " " (ps[k] - 1) > outv
+				if (ps[k] > s) printf "%.0f %.0f\n", s, (ps[k] - 1) > outv
 				if (pe[k] + 1 > s) s = pe[k] + 1
 				if (s > e) break
 				k++
 			}
-			if (s <= e) print s " " e > outv
+			if (s <= e) printf "%.0f %.0f\n", s, e > outv
 		}
 		close(outv)
 	}

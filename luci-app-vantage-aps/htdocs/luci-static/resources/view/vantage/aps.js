@@ -402,11 +402,15 @@ return view.extend({
 		this.skipped = false;
 		/* a status asked before one already shown is older: kept for
 		   STATUS_MS, it would hide what an action just changed */
-		var n = withStatus ? (this.statusSeq = (this.statusSeq || 0) + 1) : 0;
+		var n = this.readSeq = (this.readSeq || 0) + 1;
 		return Promise.all([ withStatus ? L.resolveDefault(callStatus(), null) : null, L.resolveDefault(callReport(), null) ]).then(function(r) {
 			var s = withStatus && n > (self.statusShown || 0) ? normStatus(r[0]) : null;
 			if (s) { self.status = s; self.statusAt = Date.now(); self.statusShown = n; }
-			self.report = isObject(r[1]) ? r[1] : null;
+			/* Report-only polls can finish after an action's refresh too. */
+			if (n > (self.reportShown || 0)) {
+				self.report = isObject(r[1]) ? r[1] : null;
+				self.reportShown = n;
+			}
 			self.paint();
 		});
 	},

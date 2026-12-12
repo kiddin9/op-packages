@@ -11,6 +11,21 @@
 #
 # Entry point (rpcd plugin). Sourced helpers inherit these options.
 set -eu
+
+# Older package builds retain the shell status reader.
+LEGACY_POLL_SERIES=
+if [ "${1:-}" = call ] && [ "${2:-}" = logging_status ] &&
+	[ -z "$LEGACY_POLL_SERIES" ] && command -v ucode >/dev/null 2>&1; then
+	# Keep the status reader in rpcd's direct worker process.
+	case "$0" in
+		*/*) status_dir="${0%/*}/.." ;;
+		*) status_dir=.. ;;
+	esac
+	# Bound allocation even if a root-managed UCI file grows during loading.
+	# shellcheck disable=SC3045 # OpenWrt BusyBox ash supports RLIMIT_AS.
+	ulimit -v 32768 || exit 1
+	LC_ALL=C exec ucode -S "$status_dir/fwlive-logging-status-worker.uc"
+fi
 # shellcheck disable=SC3040
 (set -o pipefail) 2>/dev/null && set -o pipefail
 
@@ -29,8 +44,6 @@ RESOLVE_NAME_MAX=253
 RESOLVE_BUDGET=5
 # Cap raw logd lines per poll (~2000 ≈ typical logd ring / ~200 KB JSON before filter).
 POLL_LINES_MAX=2000
-# Only the older fwlive feed changes this value during package preparation.
-LEGACY_POLL_SERIES=
 # Host tests override this to a pinned libubox helper; devices keep the package path.
 : "${FWLIVE_JSHN_SH:=/usr/share/libubox/jshn.sh}"
 

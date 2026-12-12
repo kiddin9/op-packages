@@ -13,6 +13,12 @@ function int2ip(n,	a, b, c, d) {
 	return a "." b "." c "." d
 }
 
+# AUDIT-FIX2-R3-5: 零填充区间在 BusyBox awk 上会被当八进制。
+function num(s) {
+	sub(/^0+/, "", s)
+	return s + 0
+}
+
 function log2(x,	r) {
 	r = 0
 	while (x > 1) {
@@ -23,8 +29,8 @@ function log2(x,	r) {
 }
 
 {
-	s = $1 + 0
-	e = $2 + 0
+	s = num($1)
+	e = num($2)
 	if (s > e)
 		next
 

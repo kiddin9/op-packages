@@ -148,38 +148,69 @@ paintLc = function(box, snap) {
 	]));
 };
 
+/* AUDIT-FIX-C11: 轮询的每一个出口（完成/超时/页面已卸载）都必须复位 busy
+   并恢复按钮。旧实现只在"启动失败"分支里复位：轮询一结束 busy 永远为 true，
+   下一次 lcRun 在 `if (self.busy) return;` 直接返回，按钮也一直是灰的——
+   向导在这一步死锁，只能重开页面。
+   AUDIT-FIX2-R2-11: 每次 lcRun 领一个 token；旧的 setInterval / loadLc
+   Promise 回调在 token 已过期时一律不再改 UI，避免慢响应清掉新 timer、
+   解除新任务的 busy 或把旧结果画到新任务上。 */
+function lcDone(view, token) {
+	if (token !== undefined && view._lcToken !== token)
+		return;
+	if (view._lcTimer) {
+		window.clearInterval(view._lcTimer);
+		view._lcTimer = null;
+	}
+	view.busy = false;
+	if (view._lcBtn) {
+		view._lcBtn.disabled = false;
+		view._lcBtn = null;
+	}
+}
+
+function lcNewToken(view) {
+	view._lcToken = (+view._lcToken || 0) + 1;
+	return view._lcToken;
+}
+
 /* 后台探测：起进程 → 每 2.5s 读快照比对 generated，最多 90s */
-function lcPoll(view, baseGen) {
+function lcPoll(view, baseGen, token) {
 	var start = Date.now();
 	if (view._lcTimer)
 		window.clearInterval(view._lcTimer);
 
-	view._lcTimer = window.setInterval(function() {
+	var timer = window.setInterval(function() {
+		/* 新一轮 lcRun 已开始：这条旧 interval 直接退出，绝不碰新 timer/按钮。 */
+		if (view._lcToken !== token) {
+			window.clearInterval(timer);
+			return;
+		}
 		if (!view.body || !document.body.contains(view.body)) {
-			window.clearInterval(view._lcTimer);
-			view._lcTimer = null;
+			lcDone(view, token);
 			return;
 		}
 		var waited = Date.now() - start;
 		if (waited > LC_POLL_MAX_MS) {
-			window.clearInterval(view._lcTimer);
-			view._lcTimer = null;
+			lcDone(view, token);
 			view.setOut(_('后台体检超过 90 秒还没出结果：稍后重开本页即可看到结果。'), null, 'bad');
 			return;
 		}
 		loadLc().then(function(d) {
+			if (view._lcToken !== token)
+				return;
 			if (!d || (+d.generated || 0) <= baseGen) {
 				view.setNote(_('后台体检中（已等待 ') + Math.round(waited / 1000) + _(' 秒）…'));
 				return;
 			}
-			window.clearInterval(view._lcTimer);
-			view._lcTimer = null;
+			lcDone(view, token);
 			view.lc = d;
 			view.setNote('');
 			view.paintStep();
 			view.setOut(_('体检完成。'), null, 'ok');
 		}).catch(function() { /* 文件还没写出来，下一轮再看 */ });
 	}, LC_POLL_MS);
+	view._lcTimer = timer;
 }
 /* 起一次后台探测：只有完整版会渲染「跑一次体检」按钮（剥离版走 paintLc 的桩） */
 function lcRun(view, btn) {
@@ -187,28 +218,33 @@ function lcRun(view, btn) {
 	if (self.busy)
 		return;
 	self.busy = true;
+	var token = lcNewToken(self);
+	/* AUDIT-FIX-C11: 记下按钮，交给 lcDone 统一恢复（轮询结束/超时也要恢复）。 */
+	self._lcBtn = btn || null;
 	if (btn)
 		btn.disabled = true;
 	self.setNote(_('正在启动后台体检…'));
 
 	return self.runWizard('linecheck_bg').then(function(res) {
+		if (self._lcToken !== token)
+			return;
 		var out = ((res && res.stdout) || '') + ((res && res.stderr) || '');
 		var d = parseJsonStr((res && res.stdout) || '');
 		self.setOut(_('命令：isp-split linecheck --background') + '\n\n' + (out.trim() || _('(无输出)')),
 			res, (res && res.code) ? 'bad' : '');
 
 		if (!d) {
-			self.busy = false;
-			if (btn)
-				btn.disabled = false;
+			lcDone(self, token);
 			self.setNote('');
 			throw new Error(out.trim() || _('linecheck --background 没有返回可解析的状态'));
 		}
 
 		var base = self.lc ? (+self.lc.generated || 0) : 0;
 		if (d.started && d.finished) {
-			self.busy = false;
+			lcDone(self, token);
 			return loadLc().then(function(snap) {
+				if (self._lcToken !== token)
+					return;
 				self.lc = snap;
 				self.setNote('');
 				self.paintStep();
@@ -216,14 +252,14 @@ function lcRun(view, btn) {
 		}
 		if (d.started || d.running) {
 			self.setNote(_('后台体检中（pid ') + (d.pid || 0) + _('），真实探测 20-60 秒…'));
-			lcPoll(self, base);
+			lcPoll(self, base, token);
 			return;
 		}
-		self.busy = false;
-		if (btn)
-			btn.disabled = false;
+		lcDone(self, token);
 		if (d.cached) {
 			return loadLc().then(function(snap) {
+				if (self._lcToken !== token)
+					return;
 				self.lc = snap;
 				self.paintStep();
 				self.setOut(_('60 秒内刚测过，直接用缓存结果。'), null, 'ok');
@@ -231,9 +267,9 @@ function lcRun(view, btn) {
 		}
 		throw new Error(d.error || _('未知状态'));
 	}).catch(function(err) {
-		self.busy = false;
-		if (btn)
-			btn.disabled = false;
+		if (self._lcToken !== token)
+			return;
+		lcDone(self, token);
 		self.setNote('');
 		ui.addNotification(null, E('p', {}, [ _('体检失败：') + String(err) ]), 'danger');
 	});
@@ -352,6 +388,10 @@ return view.extend({
 		this.doctorBusy = false;
 		this.busy = false;
 		this._lcTimer = null;
+		/* AUDIT-FIX2-R2-11: 每轮体检的 token，旧 Promise 回调据此失效。 */
+		this._lcToken = 0;
+		/* AUDIT-FIX-C11: 轮询期间记住按钮，结束时由 lcDone 恢复。 */
+		this._lcBtn = null;
 		this._redirectTimer = null;
 		this._dryRun = null;
 
@@ -478,12 +518,36 @@ return view.extend({
 		return false;
 	},
 
+	/* AUDIT-FIX2-R3-1: gate.can_wire=false 只该拦“已经初始化”的机器。
+	   净机（mwan3 表还没建、低内存 warn）本来就要靠第 2 步 bootstrap 补
+	   骨架；把 wire/apply 门前移到第 0 步会把向导鸡生蛋锁死。 */
+	isInitialized: function() {
+		var mw = (this.doctor && this.doctor.host && this.doctor.host.mwan3) || {};
+		return !!(mw.installed && mw.nft && mw.table);
+	},
+
+	gateBlocked: function() {
+		var gate = this.doctor && this.doctor.gate;
+		if (!gate || gate.can_wire !== false)
+			return false;
+		if (!this.isInitialized())
+			return false;
+		return true;
+	},
+
+	gateReasons: function() {
+		var gate = this.doctor && this.doctor.gate;
+		return (gate && gate.reasons) || [];
+	},
+
 	/* 第 0 步是硬门：doctor 有 fail 就不许往下走（W1 的要求）。
 	   读不到 doctor 结果不是 fail，是"不知道"——同样不放行，文案说清楚。 */
 	canProceed: function() {
 		if (this.state.step !== 0)
 			return true;
 		if (!this.doctor || this.doctorFailed())
+			return false;
+		if (this.gateBlocked())
 			return false;
 		return true;
 	},
@@ -493,11 +557,20 @@ return view.extend({
 			return;
 
 		if (!this.canProceed()) {
-			ui.addNotification(null, E('p', {}, [
-				this.doctorErr
-					? _('环境自检没跑成功，先修好再继续：') + this.doctorErr
-					: _('环境自检里有会静默失效的项（fail）。按上面的建议处理后点「重新自检」再继续。')
-			]), 'danger');
+			var msg;
+			if (this.gateBlocked()) {
+				/* AUDIT-FIX2-R3-1: gate 阻断不是 fail，不能误报“存在 fail 项”。 */
+				msg = _('wire/apply 门被阻断：') +
+					(this.gateReasons().join(', ') || _('未知原因')) +
+					_('。按上面提示处理后再继续。');
+			}
+			else if (this.doctorErr) {
+				msg = _('环境自检没跑成功，先修好再继续：') + this.doctorErr;
+			}
+			else {
+				msg = _('环境自检里有会静默失效的项（fail）。按上面的建议处理后点「重新自检」再继续。');
+			}
+			ui.addNotification(null, E('p', {}, [ msg ]), 'danger');
 			return;
 		}
 
@@ -584,6 +657,23 @@ return view.extend({
 					E('div', {}, [ String(this.doctorErr) ]),
 					E('div', { 'class': 'isp-banner-hint' }, [
 						_('自检是只读的。修好上面的错误（多半是 rpcd 权限或 isp-split 版本不匹配），再点「重新自检」。')
+					])
+				])
+			]));
+			return;
+		}
+
+		if (this.state.step === 0 && this.gateBlocked() && !this.doctorFailed()) {
+			/* AUDIT-FIX2-R3-1: gate 阻断不是 fail；单独一条横幅，不能复用
+			   “有 N 项 fail” 的文案（会误导用户去修不存在的 fail）。 */
+			this.bannerBox.appendChild(E('div', { 'class': 'isp-banner is-bad' }, [
+				E('div', { 'class': 'isp-banner-msg' }, [
+					E('strong', {}, [ _('wire/apply 门被阻断') ]),
+					E('div', {}, [
+						(this.gateReasons().join(', ') || _('未知原因'))
+					]),
+					E('div', { 'class': 'isp-banner-hint' }, [
+						_('这些条件会让后面的 wire/apply 必然失败。按上面的建议处理后再点「重新自检」。')
 					])
 				])
 			]));
@@ -782,9 +872,12 @@ return view.extend({
 
 		var gate = d.gate || {};
 		if (gate.can_wire === false) {
-			this.checkBox.appendChild(E('div', { 'class': 'wz-block' }, [
-				_('wire/apply 门：阻断（') + ((gate.reasons || []).join(', ') || '?') + '）'
-			]));
+			/* AUDIT-FIX2-R3-1: 净机未初始化时 gate 只作提示，不阻断第 0 步。 */
+			var gateTxt = this.gateBlocked()
+				? _('wire/apply 门：阻断（') + ((gate.reasons || []).join(', ') || '?') + '）'
+				: _('wire/apply 门当前不拦截：mwan3 尚未初始化，先由第 2 步 bootstrap 补骨架（gate 原因：') +
+					((gate.reasons || []).join(', ') || '?') + '）';
+			this.checkBox.appendChild(E('div', { 'class': 'wz-block' }, [ gateTxt ]));
 		}
 
 		this.paintBanner();

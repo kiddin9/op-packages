@@ -65,7 +65,15 @@ for isp in $PRIORITY; do
 	# 统计
 	n_raw=$(awk -f "$LIB/cidr2range.awk" "$src" | wc -l | tr -d ' ')
 	n_out=$(wc -l < "$OUT/$isp.txt" | tr -d ' ')
-	n_addr=$(awk '{ split($0, p, "/"); t += 2 ^ (32 - (p[2] + 0)) } END { printf "%.0f", t }' "$OUT/$isp.txt")
+	# AUDIT-FIX2-R3-5: 统计也不用 2^k——裁剪版 BusyBox awk（无 libm）会
+	# 直接报错，整条构建的地址数统计随之失效。逐次乘 2 在 32 位内精确。
+	n_addr=$(awk '{
+		split($0, p, "/")
+		v = 1
+		k = 32 - (p[2] + 0)
+		while (k-- > 0) v = v * 2
+		t += v
+	} END { printf "%.0f", t }' "$OUT/$isp.txt")
 	printf '%-16s %8s %8s %14s\n' "$isp" "$n_raw" "$n_out" "$n_addr" >> "$WORK/report"
 done
 

@@ -28,6 +28,8 @@ LuCI **Firewall Live View** — client-side JS view polling `ubus fwlive poll` (
 | `root/usr/libexec/rpcd/fwlive` | rpcd plugin (`rules`, `poll`, `resolve`, `logging_status`, `enable_wan_logging`, `disable_wan_logging`) |
 | `root/usr/libexec/fwlive-adaptive-cap.sh` | Layer 1 adaptive poll cap (sourced by `rpcd/fwlive`) |
 | `root/usr/libexec/fwlive-logging.sh` | WAN zone logging helpers |
+| `root/usr/libexec/fwlive-logging-status.uc` | Native read-only logging status for current feed builds |
+| `root/usr/libexec/fwlive-logging-status-worker.uc` | Native logging status RPC entry point |
 | `root/lib/upgrade/keep.d/luci-app-fwlive` | Keep `/etc/fwlive/` across sysupgrade |
 | `/etc/fwlive/wan-log-baseline-v2` | Records the original WAN zone identity and log value on first **Enable logging** (and best-effort on already-on enable with no baseline file, recording the current mask with fwlive's filter-log bit cleared); `prerm` restores it on uninstall when the zone identity still matches. Legacy single-value markers in `/etc/fwlive/wan-log-baseline` are retained for manual recovery. A raced Enable commit retains the marker for uninstall recovery because the committed value may have changed. A successful disable/reload, including an already-disabled retry, drops the marker when its zone identity still matches, no legacy marker exists, and no later fwlive toggle has taken ownership; this preserves operator changes to other log-mask bits, including staged edits. A disable commit race (`firewall_commit_raced`) is still reported as a failure, but a successful reload can still retire the marker under the same checks. If logging is already off but the marker remains, Disable retries `/etc/init.d/firewall reload`; pending UCI changes return `firewall_changes_pending` without reloading, and reload failure returns `firewall_reload_failed` while retaining the marker. Lock, read, or generation mismatch also keeps it for uninstall recovery. Restore is skipped (file kept; `fwlive` syslog only) when there is no WAN zone, the lock is unavailable, firewall changes are pending, the commit does not verify, reload fails, or the value after reload does not match the baseline. Disable of a pre-existing/foreign log bit is not snapshotted, so uninstall will not restore that bit. |
 | `root/usr/libexec/fwlive-log-filter.sh` | Server-side firewall-only filter (`isFirewallEvent` parity) |
@@ -39,7 +41,7 @@ No `luasrc/` — modern JS-only app.
 
 ## Dependencies
 
-- `luci-base`, `logd`, `jsonfilter`, `ucode`, `ucode-mod-fs`, and `ucode-mod-ubus` (declared in `LUCI_DEPENDS`; `rpcd` via `luci-base`)
+- `luci-base`, `logd`, `jsonfilter`, `ucode`, `ucode-mod-fs`, `ucode-mod-ubus`, and `ucode-mod-uci` (declared in `LUCI_DEPENDS`; `rpcd` via `luci-base`)
 - The live poll requires both the app read grant and a separate system-log read grant for the same LuCI session.
 - Optional reverse DNS uses BusyBox `nslookup` (stock image; not a package depend)
 - No hard `firewall4` dependency

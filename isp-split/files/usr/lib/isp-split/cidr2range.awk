@@ -52,7 +52,12 @@ function pad(n,	s) {
 	if (ip < 0 || ip > 4294967295)
 		next
 
-	blk = 2 ^ (32 - len)
+	# AUDIT-FIX-C9: 不用 2^(32-len)。裁剪版 BusyBox awk（无 libm）里 ^ 会直接
+	# 报错，整个转换就废了；逐次乘 2 是纯整数运算，任何 awk 都成立，且在
+	# double 的 2^53 精确范围内。
+	blk = 1
+	for (k = 32 - len; k > 0; k--)
+		blk = blk * 2
 	s = int(ip / blk) * blk
 	e = s + blk - 1
 	print pad(s), pad(e)

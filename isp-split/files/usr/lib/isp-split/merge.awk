@@ -12,12 +12,19 @@ function pad(n,	s) {
 	return s
 }
 
+# AUDIT-FIX2-R3-5: BusyBox awk 把前导 0 的字符串按八进制转数字（"010"+0 == 8），
+# 零填充区间会被算成完全不同的地址。这里先剥掉前导 0 再转数值。
+function num(s) {
+	sub(/^0+/, "", s)
+	return s + 0
+}
+
 BEGIN {
 	have = 0
 }
 {
-	s = $1 + 0
-	e = $2 + 0
+	s = num($1)
+	e = num($2)
 	if (s > e)
 		next
 

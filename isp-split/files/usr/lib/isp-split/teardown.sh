@@ -83,6 +83,107 @@ SCOPE=""
 
 say() { printf '[teardown] %s\n' "$*"; }
 
+# ---------------------------------------------------------------- uci 事务
+# AUDIT-FIX3-R5-3: 回滚入口的私有 UCI 事务（与主脚本 AUDIT-FIX2-R1-2 同一方案）。
+#
+# `bootstrap --rollback` 走 cmd_mwan3，旧写法最后直接 `uci commit mwan3`。
+# libuci 会把 /tmp/.uci/mwan3 里管理员（LuCI / mwan3 自身）尚未提交的 delta
+# 一并落盘——回滚本插件自己的段，却捎带提交了别人的改动。
+#
+# 打开方式只有 bootstrap --rollback：它给 teardown 传 ISP_SPLIT_UCI_TXN=1。
+# 此时包名改成 mwan3_txn_<pid>，配置副本与 delta 都放私有目录，commit 后
+# 原子替换正式文件；事务期间正式文件被外部改过则拒绝覆盖（返回 2）。
+# 默认关闭：uninstall / 包 postrm 等其它入口仍是原来的全局 commit，行为不变。
+# 包名里不能有点：libuci 按第一个 '.' 切 package，带点会解析成
+# package "mwan3_txn" + section "<pid>"，所有 get/set 都落空。
+_TW_TXN=${ISP_SPLIT_UCI_TXN:-0}
+MWAN3_CONF=${ISP_SPLIT_MWAN3:-$DESTDIR/etc/config/mwan3}
+_TW_DIR=""
+_TW_PKG=""
+_TW_DELTA=""
+_TW_ORIG=""
+
+_tw_run() {
+	_tw_n=$#
+	_tw_i=0
+	# 旋转位置参数：逐个取出、翻译包名、再追加到末尾；n 次后顺序恢复。
+	while [ "$_tw_i" -lt "$_tw_n" ]; do
+		_tw_i=$((_tw_i + 1))
+		_tw_a=$1
+		shift
+		case "$_tw_a" in
+		mwan3) _tw_a=$_TW_PKG ;;
+		mwan3.*) _tw_a=$_TW_PKG.${_tw_a#mwan3.} ;;
+		esac
+		set -- "$@" "$_tw_a"
+	done
+	_tw_out=$_TW_DIR/.out.$$
+	_tw_err=$_TW_DIR/.err.$$
+	command uci -c "$_TW_DIR" -t "$_TW_DELTA" "$@" >"$_tw_out" 2>"$_tw_err"
+	_tw_rc=$?
+	# show/get 输出带临时包名前缀，翻译回 mwan3.*，上层 sed 解析不变。
+	sed "s/^${_TW_PKG}\./mwan3./" "$_tw_out" 2>/dev/null
+	cat "$_tw_err" >&2 2>/dev/null
+	rm -f "$_tw_out" "$_tw_err"
+	return "$_tw_rc"
+}
+
+# 只有 uci 真的在的时候才定义包装函数：否则 have uci 会把这个函数当成
+# 命令找到，"没有 uci，跳过 mwan3 段清理"的分支就永远走不到。
+if command -v uci >/dev/null 2>&1; then
+	uci() {
+		if [ "$_TW_TXN" = "1" ] && [ -n "${_TW_DIR:-}" ]; then
+			_tw_run "$@"
+		else
+			command uci "$@"
+		fi
+	}
+fi
+
+_tw_end() {
+	[ -n "${_TW_DIR:-}" ] && rm -rf "$_TW_DIR"
+	_TW_DIR=""
+	_TW_PKG=""
+	_TW_DELTA=""
+	_TW_ORIG=""
+	return 0
+}
+
+_tw_begin() {
+	[ -f "$MWAN3_CONF" ] || return 1
+	# 事务目录放在 BASE/work（与 /etc/config 同一文件系统）才能保证最后一步
+	# 的 mv 是 rename(2) 原子替换；/tmp 可能是 tmpfs，跨设备 mv 是先拷贝再删。
+	# BASE 不可写时退回临时目录：功能仍正确，只损失"替换瞬间原子"这一点。
+	_TW_DIR=""
+	if [ -n "${BASE:-}" ] && mkdir -p "$BASE/work" 2>/dev/null; then
+		_TW_DIR=$BASE/work/uci-txn.$$
+	fi
+	[ -n "$_TW_DIR" ] || _TW_DIR=${TMPDIR:-/tmp}/isp-split-uci-txn.$$
+	_TW_PKG="mwan3_txn_$$"
+	_TW_DELTA=$_TW_DIR/.delta
+	rm -rf "$_TW_DIR"
+	mkdir -p "$_TW_DELTA" || { _tw_end; return 1; }
+	cp "$MWAN3_CONF" "$_TW_DIR/$_TW_PKG" || { _tw_end; return 1; }
+	_TW_ORIG=$(md5sum "$MWAN3_CONF" 2>/dev/null | awk '{ print $1 }')
+	[ -n "$_TW_ORIG" ] || { _tw_end; return 1; }
+	trap '_tw_end' EXIT
+	return 0
+}
+
+# commit 私有包 -> 解析校验 -> 正式文件未被外部改过才原子替换。
+# 返回 2 = 事务期间正式配置被外部修改，调用方必须报告而不是静默覆盖。
+_tw_commit_install() {
+	[ -n "$_TW_DIR" ] || return 1
+	uci -q commit mwan3 || return 1
+	[ -f "$_TW_DIR/$_TW_PKG" ] || return 1
+	command uci -c "$_TW_DIR" -t "$_TW_DELTA" show "$_TW_PKG" >/dev/null 2>&1 || return 1
+	_tw_cur=$(md5sum "$MWAN3_CONF" 2>/dev/null | awk '{ print $1 }')
+	[ -n "$_tw_cur" ] && [ "$_tw_cur" = "$_TW_ORIG" ] || return 2
+	_tw_mode=$(stat -c %a "$MWAN3_CONF" 2>/dev/null) || _tw_mode=600
+	chmod "$_tw_mode" "$_TW_DIR/$_TW_PKG" 2>/dev/null || true
+	mv -f "$_TW_DIR/$_TW_PKG" "$MWAN3_CONF"
+}
+
 # A-10：BASE 是 `rm -rf "$BASE"` 的唯一根，必须在任何删除之前过白名单。
 # 真实事故：ISP_SPLIT_BASE=/etc 时，旧 cmd_files 直接 rm -rf /etc，
 # 而固定清单还会按 DESTDIR 删真实安装文件（附录 C）。
@@ -215,6 +316,14 @@ cmd_mwan3() {
 		say "没有 uci，跳过 mwan3 段清理"
 		return 0
 	fi
+	# AUDIT-FIX3-R5-3: 只有 bootstrap --rollback 打开私有事务；其它入口
+	# （uninstall / postrm）保持原来的全局 commit，行为不变。
+	if [ "$_TW_TXN" = "1" ]; then
+		_tw_begin || {
+			say "错误：无法建立私有 UCI 事务（$MWAN3_CONF 不可读/不可写？），未做任何改动"
+			return 1
+		}
+	fi
 	_mw_n=0
 	for _mw_sec in $(uci -q show mwan3 2>/dev/null |
 		sed -n 's/^mwan3\.\([^=]*\)=ipset$/\1/p'); do
@@ -282,7 +391,21 @@ cmd_mwan3() {
 		esac
 		uci -q delete "mwan3.$_mw_sec" 2>/dev/null && _mw_ni=$((_mw_ni + 1))
 	done
-	uci -q commit mwan3 2>/dev/null || true
+	if [ "$_TW_TXN" = "1" ]; then
+		# 私有副本里 commit，再把结果原子替换回正式配置；失败一律不落盘。
+		_tw_commit_install
+		_mw_txn_rc=$?
+		_tw_end
+		if [ "$_mw_txn_rc" -eq 2 ]; then
+			say "错误：事务期间正式 mwan3 配置被其它进程修改，本次回滚未落盘（请重试）"
+			return 1
+		elif [ "$_mw_txn_rc" -ne 0 ]; then
+			say "错误：私有事务提交失败，正式 mwan3 配置未改动"
+			return 1
+		fi
+	else
+		uci -q commit mwan3 2>/dev/null || true
+	fi
 
 	[ "$_mw_n" -gt 0 ] &&
 		say "已删除 $_mw_n 个带 isp_split 标记的 ipset 段（含改名/删除的孤儿段）"
