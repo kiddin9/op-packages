@@ -26,7 +26,7 @@ test_url() {
 
 test_proxy() {
 	result=0
-	status=$(test_url "https://www.google.com/generate_204" ${retry_num} ${connect_timeout})
+	status=$(test_url "https://www.gstatic.com/generate_204" ${retry_num} ${connect_timeout})
 	if [ "$status" = "200" ]; then
 		result=0
 	else
@@ -81,7 +81,7 @@ url_test_node() (
 			flock -u 8
 			exec 8>&-
 		fi
-		probeUrl=$(config_n_get @global_other[0] url_test_url https://www.google.com/generate_204)
+		probeUrl=$(config_n_get @global_other[0] url_test_url https://www.gstatic.com/generate_204)
 		# 预热代理链路，减轻首次请求的冷启动影响，提高部分节点的测试成功率和延迟稳定性
 		curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk -A 'Mozilla/5.0' "$@" -x "$curlx" "$probeUrl" >/dev/null 2>&1
 		result=$(curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk -A 'Mozilla/5.0' -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$@" -x "$curlx" "${probeUrl}") || result=0

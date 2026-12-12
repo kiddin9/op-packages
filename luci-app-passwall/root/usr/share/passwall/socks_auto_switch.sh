@@ -27,6 +27,33 @@ detect_curl_retry_flag() {
 	fi
 }
 
+# Detect active heavy router traffic (> 512 KB/s on any non-loopback interface over 1s)
+is_heavy_traffic_active() {
+	[ ! -r /proc/net/dev ] && return 1
+	local snap1 snap2 max_delta
+	snap1=$(awk -F'[: ]+' 'NR>2 && $2 != "lo" && $2 != "" { printf "%s:%s ", $2, ($3 + $11) }' /proc/net/dev 2>/dev/null)
+	[ -z "$snap1" ] && return 1
+	sleep 1 8>&- 9>&-
+	snap2=$(awk -F'[: ]+' 'NR>2 && $2 != "lo" && $2 != "" { printf "%s:%s ", $2, ($3 + $11) }' /proc/net/dev 2>/dev/null)
+	max_delta=$(awk -v s1="$snap1" -v s2="$snap2" 'BEGIN {
+		n1 = split(s1, a1, " ")
+		for (i = 1; i <= n1; i++) {
+			if (split(a1[i], kv, ":") == 2) m1[kv[1]] = kv[2] + 0
+		}
+		maxd = 0
+		n2 = split(s2, a2, " ")
+		for (i = 1; i <= n2; i++) {
+			if (split(a2[i], kv, ":") == 2 && (kv[1] in m1)) {
+				d = (kv[2] + 0) - m1[kv[1]]
+				if (d > maxd) maxd = d
+			}
+		}
+		printf "%.0f", maxd
+	}')
+	[ -n "$max_delta" ] && [ "$max_delta" -gt 524288 ] 2>/dev/null && return 0
+	return 1
+}
+
 # Returns "<status>:<rtt_ms>", where HTTP 204 is normalized to 200.
 test_url_rtt() {
 	local url="$1"
@@ -96,7 +123,7 @@ update_cooldown_record() {
 	fi
 	new_fails=$((prev_fails + 1))
 	if [ "$new_fails" -ge 2 ]; then
-		cd_until=$((now_ts + 900))
+		cd_until=$((now_ts + 1200))
 	else
 		cd_until=0
 	fi
@@ -109,6 +136,7 @@ update_cooldown_record() {
 }
 
 # Returns "<result>:<rtt_ms>" (result: 0=ok, 1=proxy_fail, 2=wan_down)
+# Uses 2-strike confirmation when the local proxy port is alive to filter transient 1-packet jitter.
 test_proxy_rtt() {
 	if [ "$(check_port_exists "$socks_port" tcp)" = "0" ]; then
 		local wan_chk
@@ -130,6 +158,16 @@ test_proxy_rtt() {
 		return
 	fi
 
+	# Second-chance confirmation after 3s pause before declaring outage on a live local port
+	sleep 3 8>&- 9>&-
+	res=$(test_url_rtt "${probe_url}" "${retry_num}" "${connect_timeout}" "-x socks5h://127.0.0.1:${socks_port}")
+	status="${res%%:*}"
+	ms="${res#*:}"
+	if [ "$status" = "200" ]; then
+		printf '0:%s' "${ms:-1}"
+		return
+	fi
+
 	local res2
 	res2=$(test_url_rtt "https://www.baidu.com" "${retry_num}" "${connect_timeout}")
 	if [ "${res2%%:*}" = "200" ]; then
@@ -143,17 +181,35 @@ test_proxy_rtt() {
 	fi
 }
 
+parse_dual_rtt() {
+	local r1="$1"
+	local r2="$2"
+	local dual="$3"
+	awk -v a="$r1" -v b="$r2" -v mode="$dual" 'BEGIN {
+		split(a, p1, ":")
+		c1 = p1[1]; if (c1 == "204") c1 = "200"
+		m1 = int((p1[2] + 0) * 1000 + 0.5); if (c1 == "200" && m1 < 1) m1 = 1
+		if (c1 != "200") { printf "0"; exit }
+		if (mode != "2") { printf "%d", m1; exit }
+		split(b, p2, ":")
+		c2 = p2[1]; if (c2 == "204") c2 = "200"
+		m2 = int((p2[2] + 0) * 1000 + 0.5); if (c2 == "200" && m2 < 1) m2 = 1
+		if (c2 != "200") { printf "0"; exit }
+		printf "%d", int((m1 + m2 + 1) / 2)
+	}'
+}
+
 # Stage 2 real end-to-end HTTP 204 test for a single node.
-# Prints measured integer RTT ms (>0) and exits 0 on success; prints 0 and exits 1 on failure.
+# $4 = "2" enables dual-sample confirmation (both samples must succeed; returns average ms).
 test_node_rtt() {
 	local node_id="$1"
 	local reuse_now_node="$2"
 	local reuse_now_rtt="$3"
+	local sample_cnt="${4:-1}"
 
 	[ -z "$node_id" ] && { printf '0'; return 1; }
 	[ "$(config_get_type "$node_id")" != "nodes" ] && { printf '0'; return 1; }
 
-	# If candidate is already the healthy active node on socks_port, measure warm RTT directly without spawning a temp process
 	if [ -n "$reuse_now_node" ] && [ "$node_id" = "$reuse_now_node" ] && [ "$(check_port_exists "$socks_port" tcp)" -gt 0 ]; then
 		local live_res live_code live_ms
 		live_res=$(test_url_rtt "${probe_url}" 1 "${connect_timeout}" "-x socks5h://127.0.0.1:${socks_port}")
@@ -174,7 +230,7 @@ test_node_rtt() {
 	local out_ms
 	out_ms=$(
 		exec 9>&-
-		local _type _address _port _username _password _tmp_port curlx res code ms waited _use_tables
+		local _type _address _port _username _password _tmp_port curlx res1 res2="200:0" waited _use_tables
 		_type=$(echo $(config_n_get "${node_id}" type) | tr 'A-Z' 'a-z')
 		[ -z "${_type}" ] && { printf '0'; exit 1; }
 
@@ -192,7 +248,10 @@ test_node_rtt() {
 			set --
 			[ -n "${_username}" ] && [ -n "${_password}" ] && set -- --proxy-user "${_username}:${_password}"
 			/usr/bin/curl -skI -A 'Mozilla/5.0' -o /dev/null --connect-timeout 2 --max-time 4 "$@" -x "$curlx" "${probe_url}" >/dev/null 2>&1
-			res=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) "$@" -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null) || res="000:0"
+			res1=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) "$@" -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null) || res1="000:0"
+			if [ "$sample_cnt" = "2" ]; then
+				res2=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) "$@" -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null) || res2="000:0"
+			fi
 		else
 			exec 8>"${LOCK_PATH}/${CONFIG}_socks_auto_switch_test.lock"
 			flock -x 8 || { printf '0'; exit 1; }
@@ -213,25 +272,17 @@ test_node_rtt() {
 				exec 8>&-
 			fi
 			curlx="socks5h://127.0.0.1:${_tmp_port}"
-			# Warm up proxy tunnel handshake once before timing HTTP 204 RTT
 			/usr/bin/curl -skI -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 2)) -x "$curlx" "${probe_url}" >/dev/null 2>&1 8>&-
-			res=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null 8>&-) || res="000:0"
+			res1=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null 8>&-) || res1="000:0"
+			if [ "$sample_cnt" = "2" ]; then
+				res2=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null 8>&-) || res2="000:0"
+			fi
 			busybox pgrep -af "${TMP_PATH}/${test_flag}[._]" | awk '! /socks_auto_switch\.sh/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 			rm -f "$TMP_PATH/${test_flag}"*.*
 			trap - EXIT INT TERM
 		fi
 
-		printf '%s' "$res" | awk -F: '{
-			code = $1
-			if (code == "204") code = "200"
-			ms = int(($2 + 0) * 1000 + 0.5)
-			if (code == "200") {
-				if (ms < 1) ms = 1
-				printf "%d", ms
-			} else {
-				printf "0"
-			}
-		}'
+		parse_dual_rtt "$res1" "$res2" "$sample_cnt"
 	)
 	if [ -n "$out_ms" ] && [ "$out_ms" -gt 0 ] 2>/dev/null; then
 		update_rtt_record "$node_id" "$out_ms" "http"
@@ -245,16 +296,32 @@ test_node_rtt() {
 	return 1
 }
 
+update_ewma_rtt() {
+	local node_id="$1"
+	local sample="$2"
+	[ -z "$sample" ] || [ "$sample" -le 0 ] 2>/dev/null && return
+	if [ "$ewma_node" != "$node_id" ] || [ "${ewma_rtt:-0}" -le 0 ]; then
+		ewma_node="$node_id"
+		ewma_rtt="$sample"
+		return
+	fi
+	# Cap single momentary spike contribution to (2x baseline + 40ms) so transient bursts don't skew baseline
+	local cap=$((ewma_rtt * 2 + 40))
+	local eff="$sample"
+	[ "$eff" -gt "$cap" ] && eff="$cap"
+	ewma_rtt=$(( (ewma_rtt * 7 + eff * 3 + 5) / 10 ))
+}
+
 perform_switch() {
 	local target_node="$1"
 	local expected_prev="$2"
 	local switch_reason="$3"
 	local target_rtt="$4"
+	local is_opt_switch="${5:-0}"
 
 	[ -z "$target_node" ] && return 1
 	check_process
 
-	# Guard against clobbering a concurrent manual UI switch
 	if [ -n "$expected_prev" ]; then
 		local live_cur
 		live_cur=$(get_cache_var "${id}")
@@ -270,9 +337,18 @@ perform_switch() {
 
 	echolog "${log_prefix} ${switch_reason}【${n_type}：[${n_rmk}]】${rtt_tag}"
 	if NO_REC_PROCESS=1 "$APP_FILE" socks_node_switch flag="$id" new_node="$target_node" 9>&-; then
-		last_switch_ts=$(now_epoch)
+		local now_ts
+		now_ts=$(now_epoch)
+		last_switch_ts="$now_ts"
+		if [ "$is_opt_switch" = "1" ] && [ -n "$expected_prev" ]; then
+			prev_from_node="$expected_prev"
+			prev_from_ts="$now_ts"
+		fi
+		ewma_node="$target_node"
+		ewma_rtt="${target_rtt:-0}"
 		streak_node=""
 		streak_count=0
+		restore_ok_streak=0
 		write_state_file "0" "${target_rtt:-0}"
 		return 0
 	fi
@@ -286,7 +362,6 @@ write_state_file() {
 	printf '%s|%s|%s|%s\n' "$(date '+%H:%M:%S')" "$st" "${rtt:-0}" "${strategy:-failover}" > "${TMP_PATH}/socks_auto_switch_${id}.state"
 }
 
-# Ordered manual sequential failover (used when strategy=failover and pool_mode=manual, or non-global socks instances)
 try_switch_sequential() {
 	local b_nodes="$1"
 	local now_node="$2"
@@ -317,7 +392,7 @@ try_switch_sequential() {
 
 		cand_rtt=$(test_node_rtt "$new_node")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
-			if perform_switch "$new_node" "$2" "当前节点异常，容灾切换至" "$cand_rtt"; then
+			if perform_switch "$new_node" "$2" "当前节点异常，容灾切换至" "$cand_rtt" "0"; then
 				return 0
 			fi
 		fi
@@ -329,7 +404,6 @@ try_switch_sequential() {
 	return 1
 }
 
-# Funnel latency-optimal recovery when current node is down (Stage 1 TCP pre-screen -> Stage 2 HTTP 204 fastest live node)
 try_switch_funnel_recovery() {
 	local b_nodes="$1"
 	local failed_node="$2"
@@ -345,7 +419,6 @@ try_switch_funnel_recovery() {
 				best_rtt="$cand_rtt"
 				best_node="$cand"
 			fi
-			# Fast path during outage: if we already found a <80ms healthy node, switch right away to minimize downtime
 			if [ "$best_rtt" -le 80 ]; then
 				break
 			fi
@@ -353,18 +426,17 @@ try_switch_funnel_recovery() {
 	done
 
 	if [ -n "$best_node" ]; then
-		if perform_switch "$best_node" "$failed_node" "当前节点异常，优选接管至" "$best_rtt"; then
+		if perform_switch "$best_node" "$failed_node" "当前节点异常，优选接管至" "$best_rtt" "0"; then
 			return 0
 		fi
 	fi
 
-	# Fallback sweep across any remaining untried candidates if shortlist all failed Stage 2
 	for cand in $b_nodes; do
 		[ "$cand" = "$failed_node" ] && continue
 		case "$tested_set" in *" $cand "*) continue ;; esac
 		cand_rtt=$(test_node_rtt "$cand")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
-			if perform_switch "$cand" "$failed_node" "当前节点异常，容灾接管至" "$cand_rtt"; then
+			if perform_switch "$cand" "$failed_node" "当前节点异常，容灾接管至" "$cand_rtt" "0"; then
 				return 0
 			fi
 		fi
@@ -374,17 +446,15 @@ try_switch_funnel_recovery() {
 	return 1
 }
 
-# Periodic / manual Smart Optimal evaluation when current node is healthy
 run_optimal_evaluation() {
 	local now_node="$1"
 	local cur_rtt="$2"
 	local is_forced="$3"
-	local now_ts shortlist cand cand_rtt best_node="" best_rtt=999999
+	local now_ts shortlist cand cand_rtt best_node="" best_rtt=999999 eff_cur_rtt
 
 	now_ts=$(now_epoch)
-	last_opt_ts="$now_ts"
 
-	# Respect manual UI switch cooldown window unless user explicitly clicked "Check Now"
+	# Sync manual UI switch timestamp into sticky dwell timer
 	local manual_ts_file="${TMP_PATH}/socks_auto_switch_${id}.manual_ts"
 	if [ -f "$manual_ts_file" ]; then
 		local m_ts
@@ -396,32 +466,72 @@ run_optimal_evaluation() {
 		fi
 	fi
 
-	local min_dwell="$opt_interval"
-	[ "${min_dwell:-0}" -lt 180 ] && min_dwell=180
+	# 1. Long sticky dwell cooldown: at least max(2 * opt_interval, 900s) after any switch
+	local min_dwell=$((opt_interval * 2))
+	[ "${min_dwell:-0}" -lt 900 ] && min_dwell=900
 	if [ "$is_forced" != "1" ] && [ "$initial_opt_done" = "1" ] && [ "$last_switch_ts" -gt 0 ]; then
 		if [ $((now_ts - last_switch_ts)) -lt "$min_dwell" ]; then
+			last_opt_ts="$now_ts"
 			return 0
 		fi
 	fi
 
-	# Re-measure current active node warm RTT so comparison is strictly apples-to-apples
-	local warm_cur
-	warm_cur=$(test_node_rtt "$now_node" "$now_node" "$cur_rtt")
-	if [ $? -eq 0 ] && [ "${warm_cur:-0}" -gt 0 ]; then
-		cur_rtt="$warm_cur"
-		write_state_file "0" "$cur_rtt"
+	# Compute effective baseline RTT = min(ewma_rtt, cur_rtt) so transient single-sample spikes never trigger unnecessary probes
+	eff_cur_rtt="$cur_rtt"
+	if [ "$ewma_node" = "$now_node" ] && [ "${ewma_rtt:-0}" -gt 0 ] && [ "$ewma_rtt" -lt "$eff_cur_rtt" ]; then
+		eff_cur_rtt="$ewma_rtt"
 	fi
 
+	# 2. Good-Enough Comfort Floor: if current node is already <= comfort_rtt (default 130ms), stay silent & stable
+	if [ "$is_forced" != "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+		last_opt_ts="$now_ts"
+		streak_node=""
+		streak_count=0
+		initial_opt_done=1
+		return 0
+	fi
+
+	# 3. Active High-Throughput Traffic Guard (> 512 KB/s while healthy < 350ms): defer probe so active downloads/streams never stutter
+	if [ "$is_forced" != "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -lt 350 ]; then
+		if is_heavy_traffic_active; then
+			return 0
+		fi
+	fi
+
+	last_opt_ts="$now_ts"
+
+	# Re-verify current active node warm RTT right now; if it already recovered into Comfort Floor, skip candidate probing
+	local warm_cur
+	warm_cur=$(test_node_rtt "$now_node" "$now_node" "$cur_rtt" "1")
+	if [ $? -eq 0 ] && [ "${warm_cur:-0}" -gt 0 ]; then
+		cur_rtt="$warm_cur"
+		update_ewma_rtt "$now_node" "$cur_rtt"
+		write_state_file "0" "$cur_rtt"
+		eff_cur_rtt="$cur_rtt"
+		if [ "$ewma_node" = "$now_node" ] && [ "${ewma_rtt:-0}" -gt 0 ] && [ "$ewma_rtt" -lt "$eff_cur_rtt" ]; then
+			eff_cur_rtt="$ewma_rtt"
+		fi
+		if [ "$is_forced" != "1" ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+			streak_node=""
+			streak_count=0
+			initial_opt_done=1
+			return 0
+		fi
+	fi
+
+	# Run Stage 1 TCP pre-screen + Stage 2 dual-sample HTTP 204 check on Top 4 candidates
+	local sample_mode="2"
+	[ "$is_forced" = "1" ] && sample_mode="1"
 	shortlist=$(lua -e "local api = require 'luci.passwall.api'; print(api.smart_prescreen_nodes('$id', 4, '', '$is_forced') or '')" 2>/dev/null)
 	for cand in $shortlist; do
 		if [ "$cand" = "$now_node" ]; then
-			if [ "${cur_rtt:-0}" -gt 0 ] && [ "$cur_rtt" -lt "$best_rtt" ]; then
-				best_rtt="$cur_rtt"
+			if [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -lt "$best_rtt" ]; then
+				best_rtt="$eff_cur_rtt"
 				best_node="$now_node"
 			fi
 			continue
 		fi
-		cand_rtt=$(test_node_rtt "$cand" "$now_node" "$cur_rtt")
+		cand_rtt=$(test_node_rtt "$cand" "$now_node" "$cur_rtt" "$sample_mode")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
 			if [ "$cand_rtt" -lt "$best_rtt" ]; then
 				best_rtt="$cand_rtt"
@@ -430,36 +540,55 @@ run_optimal_evaluation() {
 		fi
 	done
 
-	if [ -z "$best_node" ] || [ "$best_node" = "$now_node" ] || [ "${cur_rtt:-0}" -le 0 ]; then
+	if [ -z "$best_node" ] || [ "$best_node" = "$now_node" ] || [ "${eff_cur_rtt:-0}" -le 0 ]; then
 		streak_node=""
 		streak_count=0
-		if [ "$is_forced" = "1" ] || [ "$initial_opt_done" = "0" ]; then
+		if [ "$is_forced" = "1" ]; then
 			echolog "${log_prefix} 优选评估完成，当前节点【$(config_n_get "$now_node" type)：[$(config_n_get "$now_node" remarks)]】已是较优节点 (${cur_rtt}ms)"
 		fi
 		initial_opt_done=1
 		return 0
 	fi
 
-	local diff_ms=$((cur_rtt - best_rtt))
-	# Hysteresis threshold: new candidate must beat current node by >= min_diff ms AND >= 30%
-	if [ "$diff_ms" -lt "$min_diff" ] || [ $((diff_ms * 100)) -lt $((cur_rtt * 30)) ]; then
+	# 4. Hysteresis + Anti-Ping-Pong penalty if switching back to a recently left node within 30 minutes
+	local req_diff="$min_diff"
+	local req_pct=35
+	if [ "$is_forced" != "1" ] && [ -n "$prev_from_node" ] && [ "$best_node" = "$prev_from_node" ] && [ $((now_ts - prev_from_ts)) -lt 1800 ]; then
+		req_diff=$((min_diff + 30))
+		req_pct=45
+	fi
+
+	local diff_ms=$((eff_cur_rtt - best_rtt))
+	if [ "$diff_ms" -lt "$req_diff" ] || [ $((diff_ms * 100)) -lt $((eff_cur_rtt * req_pct)) ]; then
 		streak_node=""
 		streak_count=0
 		if [ "$is_forced" = "1" ]; then
-			echolog "${log_prefix} 候选【$(config_n_get "$best_node" remarks)】(${best_rtt}ms) 与当前节点 (${cur_rtt}ms) 差距未达防抖阈值 (${min_diff}ms / 30%)，保持当前连接稳定"
+			echolog "${log_prefix} 候选【$(config_n_get "$best_node" remarks)】(${best_rtt}ms) 与当前节点 (${eff_cur_rtt}ms) 差距未达防抖阈值 (${req_diff}ms / ${req_pct}%)，保持当前连接稳定"
 		fi
 		initial_opt_done=1
 		return 0
 	fi
 
-	# Immediate switch on manual "Check Now", initial boot pass, or severely degraded current node (>= 600ms)
-	if [ "$is_forced" = "1" ] || [ "$initial_opt_done" = "0" ] || [ "$cur_rtt" -ge 600 ]; then
+	# Manual "Optimize Now" switches immediately once threshold is met
+	if [ "$is_forced" = "1" ]; then
 		initial_opt_done=1
-		perform_switch "$best_node" "$now_node" "发现更优节点（优于当前 ${cur_rtt}ms），平滑切换至" "$best_rtt"
+		perform_switch "$best_node" "$now_node" "手动触发优选（优于当前 ${eff_cur_rtt}ms），平滑切换至" "$best_rtt" "1"
 		return $?
 	fi
 
-	# Routine periodic scan requires 2 consecutive wins against current node to eliminate transient jitter
+	# Initial boot pass only switches in 1 round if boot node is genuinely slow (> comfort_rtt + min_diff)
+	if [ "$initial_opt_done" = "0" ]; then
+		initial_opt_done=1
+		if [ "$eff_cur_rtt" -gt $((comfort_rtt + min_diff)) ]; then
+			perform_switch "$best_node" "$now_node" "初始节点延迟偏高 (${eff_cur_rtt}ms)，优选切换至" "$best_rtt" "1"
+			return $?
+		fi
+		streak_node="$best_node"
+		streak_count=1
+		return 0
+	fi
+
+	# 5. Routine background scans strictly require 2 consecutive wins by the candidate to eliminate transient jitter
 	if [ "$streak_node" = "$best_node" ]; then
 		streak_count=$((streak_count + 1))
 	else
@@ -468,7 +597,7 @@ run_optimal_evaluation() {
 	fi
 
 	if [ "$streak_count" -ge 2 ]; then
-		perform_switch "$best_node" "$now_node" "连续 2 轮确认更优（优于当前 ${cur_rtt}ms），平滑切换至" "$best_rtt"
+		perform_switch "$best_node" "$now_node" "连续 2 轮确认明显更优（优于当前 ${eff_cur_rtt}ms），平滑切换至" "$best_rtt" "1"
 		return $?
 	fi
 
@@ -483,7 +612,6 @@ test_auto_switch() {
 	now_node=$(get_cache_var "${id}")
 	[ -z "$now_node" ] && return 1
 
-	# If active node was deleted from UCI while running, switch immediately
 	if [ "$(config_get_type "$now_node")" != "nodes" ]; then
 		echolog "${log_prefix} 当前驻留节点已从节点列表中移除，立即重新选路！"
 		if [ "$id" = "socks_failover" ] && { [ "$strategy" = "optimal" ] || [ "$pool_mode" != "manual" ]; }; then
@@ -501,6 +629,7 @@ test_auto_switch() {
 
 	write_state_file "$status" "$cur_rtt"
 	if [ "$status" = "0" ] && [ "${cur_rtt:-0}" -gt 0 ]; then
+		update_ewma_rtt "$now_node" "$cur_rtt"
 		update_rtt_record "$now_node" "$cur_rtt" "http"
 		update_cooldown_record "$now_node" "1"
 	fi
@@ -510,15 +639,22 @@ test_auto_switch() {
 		return 2
 	fi
 
-	# Primary-Backup Failover strategy: auto-restore back to primary node when healthy
+	# Primary-Backup Failover strategy: require 2 consecutive healthy checks before restoring back to primary node
 	if [ "$strategy" != "optimal" ] && [ "$restore_switch" = "1" ] && [ -n "$main_node" ] && [ "$now_node" != "$main_node" ] && [ "$(config_get_type "$main_node")" = "nodes" ]; then
 		local main_rtt
 		main_rtt=$(test_node_rtt "$main_node")
 		if [ $? -eq 0 ] && [ "${main_rtt:-0}" -gt 0 ]; then
-			if perform_switch "$main_node" "$now_node" "主节点恢复正常，自动切回" "$main_rtt"; then
-				return 0
+			restore_ok_streak=$((restore_ok_streak + 1))
+			if [ "$is_forced" = "1" ] || [ "$restore_ok_streak" -ge 2 ]; then
+				if perform_switch "$main_node" "$now_node" "主节点已连续稳定恢复，自动切回" "$main_rtt" "0"; then
+					return 0
+				fi
 			fi
+		else
+			restore_ok_streak=0
 		fi
+	else
+		restore_ok_streak=0
 	fi
 
 	if [ "$status" = "0" ]; then
@@ -534,7 +670,7 @@ test_auto_switch() {
 
 	update_rtt_record "$now_node" "0" "fail"
 	update_cooldown_record "$now_node" "0"
-	echolog "${log_prefix}【$(config_n_get "$now_node" type)：[$(config_n_get "$now_node" remarks)]】连通性异常。"
+	echolog "${log_prefix}【$(config_n_get "$now_node" type)：[$(config_n_get "$now_node" remarks)]】经二次复核确认连通性异常。"
 	if [ "$id" = "socks_failover" ] && { [ "$strategy" = "optimal" ] || [ "$pool_mode" != "manual" ]; }; then
 		try_switch_funnel_recovery "$b_nodes" "$now_node"
 	else
@@ -576,18 +712,21 @@ reload_runtime_params() {
 	probe_url=$(config_n_get "$id" autoswitch_probe_url "https://www.gstatic.com/generate_204")
 	if [ "$id" = "socks_failover" ]; then
 		strategy=$(config_n_get "$id" autoswitch_strategy "optimal")
-		opt_interval=$(config_n_get "$id" autoswitch_opt_interval 300)
-		min_diff=$(config_n_get "$id" autoswitch_min_diff 40)
+		opt_interval=$(config_n_get "$id" autoswitch_opt_interval 600)
+		comfort_rtt=$(config_n_get "$id" autoswitch_comfort_rtt 130)
+		min_diff=$(config_n_get "$id" autoswitch_min_diff 60)
 		pool_mode=$(config_n_get "$id" autoswitch_pool_mode "auto")
 	else
 		strategy="failover"
-		opt_interval=300
-		min_diff=40
+		opt_interval=600
+		comfort_rtt=130
+		min_diff=60
 		pool_mode="manual"
 	fi
 	[ "${delay:-0}" -lt 10 ] 2>/dev/null && delay=10
 	[ "${opt_interval:-0}" -lt 60 ] 2>/dev/null && opt_interval=60
-	[ "${min_diff:-0}" -lt 15 ] 2>/dev/null && min_diff=15
+	[ "${comfort_rtt:-0}" -lt 40 ] 2>/dev/null && comfort_rtt=40
+	[ "${min_diff:-0}" -lt 20 ] 2>/dev/null && min_diff=20
 }
 
 start() {
@@ -604,6 +743,11 @@ start() {
 	initial_opt_done=0
 	streak_node=""
 	streak_count=0
+	restore_ok_streak=0
+	ewma_node=""
+	ewma_rtt=0
+	prev_from_node=""
+	prev_from_ts=0
 
 	reload_runtime_params
 	if [ "$id" = "socks_failover" ]; then
@@ -633,6 +777,7 @@ start() {
 				initial_opt_done=0
 				streak_node=""
 				streak_count=0
+				restore_ok_streak=0
 			}
 			prepare_backup_list || break
 		}

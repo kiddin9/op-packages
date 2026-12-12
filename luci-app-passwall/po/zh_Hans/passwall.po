@@ -3083,3 +3083,30 @@ msgstr "全局「智能优选」已启用，当前自动托管默认出站的延
 
 msgid "Open Smart Optimal"
 msgstr "前往智能优选"
+
+msgid "5 Minutes"
+msgstr "5 分钟"
+
+msgid "10 Minutes (Recommended)"
+msgstr "10 分钟（推荐）"
+
+msgid "60 Minutes"
+msgstr "60 分钟"
+
+msgid "Comfort Latency Ceiling"
+msgstr "达标免扰延迟"
+
+msgid "Units:ms. As long as the active node stays at or below this HTTP 204 latency (or active high-bandwidth traffic is running), routine background probing and switching stay silent."
+msgstr "单位：毫秒。只要当前节点平滑延迟不高于此值（或正在进行大流量下载/视频传输），后台自动保持静默免扰，不测速也不切换。"
+
+msgid "80 ms (Aggressive)"
+msgstr "80 毫秒（积极优选）"
+
+msgid "130 ms (Balanced Recommended)"
+msgstr "130 毫秒（均衡推荐）"
+
+msgid "200 ms (Conservative Stable)"
+msgstr "200 毫秒（保守稳定）"
+
+msgid "Units:ms. Above the comfort ceiling, a challenger must pass dual-sample verification and beat the active node by at least 35% and this margin across 2 consecutive scans before switching."
+msgstr "单位：毫秒。当前节点超出达标免扰延迟后，候选节点需通过双次采样校验，且连续 2 轮比当前节点快 35% 以上并领先不少于此差值才会切换。"

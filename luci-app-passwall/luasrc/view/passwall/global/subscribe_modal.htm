@@ -384,7 +384,7 @@ local api = require "luci.passwall.api"
 			return;
 		}
 		var target = (activeOpts && activeOpts.redirectUrl) || SETTINGS_URL;
-		var remain = (activeOpts && activeOpts.countdownSec) || (statusKind === "warn" ? 8 : 5);
+		var remain = (activeOpts && activeOpts.countdownSec) || 3;
 		var tpl = (statusKind === "warn")
 			? ((activeOpts && activeOpts.warnTpl) || I18N.warnTpl)
 			: ((activeOpts && activeOpts.doneTpl) || I18N.doneTpl);

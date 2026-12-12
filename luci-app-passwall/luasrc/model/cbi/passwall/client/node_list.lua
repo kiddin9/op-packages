@@ -298,12 +298,15 @@ m:appendTemplate("/node_subscribe/js", { show_batch_bar = true })
 s = m:section(NamedSection, "@global_other[0]", "global_other", translate("List Display & Probe"))
 
 o = s:option(ListValue, "auto_detection_time", translate("Automatic detection delay"))
+o.default = "0"
+o.rmempty = false
 o:value("0", translate("Close"))
 o:value("icmp", "Ping")
 o:value("tcping", "TCP Ping")
 
 o = s:option(Flag, "show_node_info", translate("Show server address and port"))
 o.default = "0"
+o.rmempty = false
 
 o = s:option(Value, "url_test_url", translate("URL Test Address"))
 o:value("https://cp.cloudflare.com/", "Cloudflare")
@@ -313,7 +316,7 @@ o:value("https://www.youtube.com/generate_204", "YouTube")
 o:value("https://connect.rom.miui.com/generate_204", "MIUI (CN)")
 o:value("https://connectivitycheck.platform.hicloud.com/generate_204", "HiCloud (CN)")
 o:value("https://wifi.vivo.com.cn/generate_204", "VIVO (CN)")
-o.default = o.keylist[3]
+o.default = "https://www.gstatic.com/generate_204"
 
 s_gsub = m:section(NamedSection, "@global_subscribe[0]", "global_subscribe", translate("Global Subscription Filter & Core"))
 

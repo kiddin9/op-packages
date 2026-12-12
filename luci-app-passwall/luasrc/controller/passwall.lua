@@ -239,8 +239,9 @@ function failover_status()
 	local fo_mode = uci_get("@global[0]", "failover_mode") or "auto"
 	local custom_probe = uci_get("@global[0]", "failover_custom_probe") == "1"
 	local interval = tonumber(custom_probe and uci_get("@global[0]", "failover_testing_time") or nil) or 30
-	local opt_interval = tonumber(uci_get("@global[0]", "failover_opt_interval")) or 300
-	local min_diff = tonumber(uci_get("@global[0]", "failover_min_diff")) or 40
+	local opt_interval = tonumber(uci_get("@global[0]", "failover_opt_interval")) or 600
+	local comfort_rtt = tonumber(uci_get("@global[0]", "failover_comfort_rtt")) or 130
+	local min_diff = tonumber(uci_get("@global[0]", "failover_min_diff")) or 60
 
 	local mode_labels = {
 		auto = i18n.translate("All Available Nodes"),
@@ -255,6 +256,7 @@ function failover_status()
 	e.global_running = api.get_cache_var("ACL_GLOBAL_node") ~= nil
 	e.interval = interval
 	e.opt_interval = opt_interval
+	e.comfort_rtt = comfort_rtt
 	e.min_diff = min_diff
 
 	local cfg_main, target_kind, ref_node = api.resolve_failover_main_node()

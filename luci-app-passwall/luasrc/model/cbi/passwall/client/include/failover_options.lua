@@ -145,19 +145,29 @@ div_probe:depends("failover_enable", true)
 o = add_opt(Value, "failover_opt_interval", translate("Optimal Scan Interval"),
 	translate("Units:seconds") .. " · " .. translate("How often to run two-stage latency funnel evaluation when the current node is online (outages are still detected every health-check cycle)."))
 o.datatype = "min(60)"
-o.default = "300"
-o.placeholder = "300"
-o:value("180", translate("3 Minutes"))
-o:value("300", translate("5 Minutes (Recommended)"))
-o:value("600", translate("10 Minutes"))
+o.default = "600"
+o.placeholder = "600"
+o:value("300", translate("5 Minutes"))
+o:value("600", translate("10 Minutes (Recommended)"))
 o:value("1800", translate("30 Minutes"))
+o:value("3600", translate("60 Minutes"))
+o:depends({ failover_enable = true, failover_strategy = "optimal" })
+
+o = add_opt(Value, "failover_comfort_rtt", translate("Comfort Latency Ceiling"),
+	translate("Units:ms. As long as the active node stays at or below this HTTP 204 latency (or active high-bandwidth traffic is running), routine background probing and switching stay silent."))
+o.datatype = "range(40,500)"
+o.default = "130"
+o.placeholder = "130"
+o:value("80", translate("80 ms (Aggressive)"))
+o:value("130", translate("130 ms (Balanced Recommended)"))
+o:value("200", translate("200 ms (Conservative Stable)"))
 o:depends({ failover_enable = true, failover_strategy = "optimal" })
 
 o = add_opt(Value, "failover_min_diff", translate("Anti-Flap Latency Margin"),
-	translate("Units:ms. While the active node is healthy, a candidate must beat it by at least 30% and this margin across 2 consecutive scans before switching."))
-o.datatype = "range(15,300)"
-o.default = "40"
-o.placeholder = "40"
+	translate("Units:ms. Above the comfort ceiling, a challenger must pass dual-sample verification and beat the active node by at least 35% and this margin across 2 consecutive scans before switching."))
+o.datatype = "range(20,400)"
+o.default = "60"
+o.placeholder = "60"
 o:depends({ failover_enable = true, failover_strategy = "optimal" })
 
 o = add_opt(Flag, "failover_restore", translate("Auto Switch Back to Primary"),

@@ -25,8 +25,9 @@ config global
 	option failover_mode 'auto'
 	option failover_exclude_info '1'
 	option failover_exclude_mult '1'
-	option failover_opt_interval '300'
-	option failover_min_diff '40'
+	option failover_opt_interval '600'
+	option failover_comfort_rtt '130'
+	option failover_min_diff '60'
 	option failover_restore '1'
 	option log_node '0'
 	option loglevel 'error'
@@ -52,6 +53,7 @@ config global_singbox
 config global_other
 	option auto_detection_time 'tcping'
 	option show_node_info '0'
+	option url_test_url 'https://www.gstatic.com/generate_204'
 
 config global_rules
 	option chnlist_update '1'
