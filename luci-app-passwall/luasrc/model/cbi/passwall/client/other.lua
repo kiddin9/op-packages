@@ -84,7 +84,8 @@ local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
 local is_simple_dns_takeover = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.shunt_mode == "simple" and cur_gnode_sec.simple_takeover ~= "0")
 if is_simple_dns_takeover then
 	local spl_params_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id) .. "&tab=params") or "?tab=params")
-	o = s_global:taboption("adv", DummyValue, "_simple_dns_notice", "　")
+	o = s_global:taboption("adv", DummyValue, "_simple_dns_notice", "")
+	o.template = m:template_path("/cbi/fullwidth_html")
 	o.rawhtml = true
 	o.cfgvalue = function()
 		return string.format([[

@@ -2055,29 +2055,30 @@ function is_high_multiplier_node(remarks)
 		:gsub("x86_64", " ")
 		:gsub("x86", " ")
 		:gsub("x64", " ")
+		:gsub("x32", " ")
 	local padded = " " .. s .. " "
 
-	-- 1. Suffix 'x': 3x, 5.0x, 10x (bounded by non-alphanumeric/dot)
+	-- 1. Suffix 'x': 2x, 2.5x, 5.0x, 10x (bounded by non-alphanumeric/dot)
 	for pre, num, post in padded:gmatch("([^%w%.])(%d+%.?%d*)%s*x([^%w%.])") do
 		local v = tonumber(num)
-		if v and v >= 3 and v <= 100 then return true end
+		if v and v >= 2 and v <= 100 then return true end
 	end
 
-	-- 2. Prefix 'x': x3, x5, x10, x3.5 (bounded by non-alphanumeric/dot)
+	-- 2. Prefix 'x': x2, x3, x5, x10, x2.5 (bounded by non-alphanumeric/dot)
 	for pre, num, post in padded:gmatch("([^%w%.])x%s*(%d+%.?%d*)([^%w%.])") do
 		local v = tonumber(num)
-		if v and v >= 3 and v <= 100 then return true end
+		if v and v >= 2 and v <= 100 then return true end
 	end
 
-	-- 3. Chinese '倍' / '倍率': 3倍, 5倍率, 倍率5, 倍率:5
+	-- 3. Chinese '倍' / '倍率': 2倍, 3倍, 5倍率, 倍率2, 倍率:5
 	for pre, num in padded:gmatch("([^%w%.])(%d+%.?%d*)%s*倍") do
 		local v = tonumber(num)
-		if v and v >= 3 and v <= 100 then return true end
+		if v and v >= 2 and v <= 100 then return true end
 	end
 	s = s:gsub("：", ":")
 	for num in s:gmatch("倍率%s*:?%s*(%d+%.?%d*)") do
 		local v = tonumber(num)
-		if v and v >= 3 and v <= 100 then return true end
+		if v and v >= 2 and v <= 100 then return true end
 	end
 
 	return false
@@ -2166,22 +2167,51 @@ function resolve_failover_main_node()
 	return gnode, "global", nil
 end
 
-function get_failover_backup_nodes_list(main_node)
+local function is_placeholder_node_addr(addr)
+	addr = trim(addr or "")
+	return addr == "" or addr == "127.0.0.1" or addr == "0.0.0.0" or addr == "::" or addr == "::1"
+end
+
+function get_failover_backup_nodes_list(main_node, include_main)
 	main_node = main_node or get_cache_var("FAILOVER_MAIN_NODE")
 	if not main_node or main_node == "" then
 		main_node = resolve_failover_main_node()
 	end
+	local strategy = uci_get_c("@global[0]", "failover_strategy") or "optimal"
 	local mode = uci_get_c("@global[0]", "failover_mode") or "auto"
 	local exclude_info = (uci_get_c("@global[0]", "failover_exclude_info") or "1") == "1"
+	local exclude_mult = (uci_get_c("@global[0]", "failover_exclude_mult") or "1") == "1"
 	local valid_nodes = get_valid_nodes()
 	local valid_map = {}
+	local avail_cache = {}
 	for _, e in ipairs(valid_nodes) do
 		if e.node_type == "normal" then
-			valid_map[e.id] = e
+			local t = e.type or ""
+			if avail_cache[t] == nil then
+				avail_cache[t] = is_node_type_available(t)
+			end
+			if avail_cache[t] then
+				valid_map[e.id] = e
+			end
 		end
 	end
 
 	local raw = {}
+	local high_mult_raw = {}
+	local function accept_auto_or_batch(e)
+		if not e or not valid_map[e.id] then return end
+		if is_placeholder_node_addr(e.address) then return end
+		local rmk = e.remarks or e.remark or ""
+		if exclude_info and is_failover_info_node(rmk) then return end
+		if exclude_mult and is_high_multiplier_node(rmk) then
+			if include_main or e.id ~= main_node then
+				high_mult_raw[#high_mult_raw + 1] = e.id
+			end
+			return
+		end
+		raw[#raw + 1] = e.id
+	end
+
 	if mode == "manual" then
 		local list = uci_get_c("@global[0]", "failover_backup_nodes") or {}
 		if type(list) == "string" then list = { list } end
@@ -2200,36 +2230,25 @@ function get_failover_backup_nodes_list(main_node)
 				node_match_rule = rule,
 			})
 			for _, nid in ipairs(batch or {}) do
-				if valid_map[nid] then
-					raw[#raw + 1] = nid
-				end
+				accept_auto_or_batch(valid_map[nid])
 			end
 		else
 			for _, e in ipairs(valid_nodes) do
-				if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") and match_node_rule(e.remarks or "", rule) then
-					raw[#raw + 1] = e.id
+				if valid_map[e.id] and (not e.chain_proxy or e.chain_proxy == "") and match_node_rule(e.remarks or "", rule) then
+					accept_auto_or_batch(e)
 				end
 			end
 		end
 	else
-		local high_mult_raw = {}
 		for _, e in ipairs(valid_nodes) do
-			if e.node_type == "normal" then
-				local rmk = e.remarks or e.remark or ""
-				if not (exclude_info and is_failover_info_node(rmk)) then
-					if exclude_info and is_high_multiplier_node(rmk) then
-						if e.id ~= main_node then
-							high_mult_raw[#high_mult_raw + 1] = e.id
-						end
-					else
-						raw[#raw + 1] = e.id
-					end
-				end
-			end
+			accept_auto_or_batch(e)
 		end
+	end
+
+	if mode ~= "manual" and strategy ~= "optimal" then
 		local has_non_high = false
 		for _, nid in ipairs(raw) do
-			if nid ~= main_node then
+			if include_main or nid ~= main_node then
 				has_non_high = true
 				break
 			end
@@ -2241,7 +2260,7 @@ function get_failover_backup_nodes_list(main_node)
 
 	local result, seen = {}, {}
 	for _, nid in ipairs(raw) do
-		if nid ~= main_node and not seen[nid] then
+		if (include_main or nid ~= main_node) and not seen[nid] then
 			seen[nid] = true
 			result[#result + 1] = nid
 		end
@@ -2249,11 +2268,352 @@ function get_failover_backup_nodes_list(main_node)
 	return result, valid_map
 end
 
+function get_failover_pool_nodes(main_node)
+	local strategy = uci_get_c("@global[0]", "failover_strategy") or "optimal"
+	return get_failover_backup_nodes_list(main_node, strategy == "optimal")
+end
+
+function resolve_smart_seed_node(main_node)
+	local strategy = uci_get_c("@global[0]", "failover_strategy") or "optimal"
+	if strategy ~= "optimal" then
+		return main_node or ""
+	end
+	local pool, valid_map = get_failover_backup_nodes_list(main_node, true)
+	if #pool == 0 then
+		return main_node or ""
+	end
+	if main_node and main_node ~= "" then
+		for _, nid in ipairs(pool) do
+			if nid == main_node then
+				return main_node
+			end
+		end
+	end
+	-- Prefer lowest cached HTTP RTT node from pool if available
+	local rtt_map = read_smart_rtt_map("socks_failover")
+	local best_id, best_rtt = nil, nil
+	for _, nid in ipairs(pool) do
+		local rec = rtt_map[nid]
+		if rec and rec.stage == "http" and rec.rtt and rec.rtt > 0 then
+			if not best_rtt or rec.rtt < best_rtt then
+				best_rtt = rec.rtt
+				best_id = nid
+			end
+		end
+	end
+	return best_id or pool[1]
+end
+
+function read_smart_rtt_map(id)
+	id = trim(id or "socks_failover")
+	local rtt_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".rtt"
+	local map = {}
+	if not fs.access(rtt_file) then return map end
+	local content = fs.readfile(rtt_file) or ""
+	for line in content:gmatch("[^\r\n]+") do
+		local nid, ms, stage, tstr, ts = line:match("^([^|]+)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
+		if nid and nid ~= "" then
+			map[nid] = {
+				rtt = tonumber(ms) or 0,
+				stage = (stage ~= "" and stage) or "http",
+				time = tstr or "",
+				ts = tonumber(ts) or 0,
+			}
+		end
+	end
+	return map
+end
+
+local function read_monotonic_ms()
+	local up = fs.readfile("/proc/uptime")
+	if up then
+		local sec = tonumber(up:match("^([%d%.]+)"))
+		if sec then return math.floor(sec * 1000 + 0.5) end
+	end
+	return (os.time() or 0) * 1000
+end
+
+local function is_udp_only_node(sec)
+	if not sec then return true end
+	local ntype = (sec.type or ""):lower()
+	local proto = (sec.protocol or ""):lower()
+	local trans = (sec.transport or sec.stream_security or ""):lower()
+	local net = (sec.net or ""):lower()
+	if ntype == "hysteria2" or ntype == "hysteria" or ntype == "tuic" or ntype == "wireguard" then
+		return true
+	end
+	if proto == "hysteria2" or proto == "hysteria" or proto == "tuic" or proto == "wireguard" or proto == "quic" then
+		return true
+	end
+	if trans == "quic" or net == "quic" or net == "kcp" or trans == "kcp" then
+		return true
+	end
+	return false
+end
+
+-- Stage 1 Direct WAN pre-screening (immune to localhost_proxy & FakeDNS via DIRECT_GID)
+function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd)
+	id = trim(id or "socks_failover")
+	top_n = tonumber(top_n) or 4
+	skip_node = trim(skip_node or "")
+	local force_no_cd = (tostring(ignore_cd or "") == "1")
+	local now = os.time() or 0
+
+	local pool = {}
+	if id == "socks_failover" then
+		pool = get_failover_pool_nodes()
+	else
+		local raw_str = get_socks_backup_nodes(id)
+		for nid in tostring(raw_str or ""):gmatch("%S+") do
+			pool[#pool + 1] = nid
+		end
+	end
+	if #pool == 0 then return "" end
+
+	local cd_map = {}
+	if not force_no_cd then
+		local cd_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".cd"
+		if fs.access(cd_file) then
+			for line in (fs.readfile(cd_file) or ""):gmatch("[^\r\n]+") do
+				local nid, _, until_ts = line:match("^([^|]+)|([^|]*)|(.*)$")
+				local u = tonumber(until_ts) or 0
+				if nid and u > now then
+					cd_map[nid] = u
+				end
+			end
+		end
+	end
+
+	local eligible = {}
+	for _, nid in ipairs(pool) do
+		if nid ~= skip_node and not cd_map[nid] then
+			eligible[#eligible + 1] = nid
+		end
+	end
+	-- If all nodes were cooled down (e.g. after temporary WAN outage), ignore cooldown
+	if #eligible == 0 then
+		for _, nid in ipairs(pool) do
+			if nid ~= skip_node then
+				eligible[#eligible + 1] = nid
+			end
+		end
+	end
+	if #eligible == 0 then return "" end
+
+	local rtt_map = read_smart_rtt_map(id)
+	local tcp_all, udp_all = {}, {}
+	for _, nid in ipairs(eligible) do
+		local sec = uci_get_c(nid)
+		if sec and sec[".type"] == "nodes" then
+			local port_num = tonumber(sec.port)
+			if port_num and port_num >= 1 and port_num <= 65535 and not is_placeholder_node_addr(sec.address) and (not sec.chain_proxy or sec.chain_proxy == "") and not is_udp_only_node(sec) then
+				tcp_all[#tcp_all + 1] = { id = nid, address = trim(sec.address), port = port_num }
+			else
+				udp_all[#udp_all + 1] = nid
+			end
+		end
+	end
+
+	-- Cap per-round TCP probes to 32 nodes using cached-best + rotating cursor so large subscriptions stay feather-light
+	local tcp_cands = {}
+	if #tcp_all <= 32 then
+		tcp_cands = tcp_all
+	else
+		local picked = {}
+		local with_rtt = {}
+		for _, item in ipairs(tcp_all) do
+			local r = rtt_map[item.id]
+			if r and r.rtt and r.rtt > 0 then
+				with_rtt[#with_rtt + 1] = { item = item, rtt = r.rtt }
+			end
+		end
+		table.sort(with_rtt, function(a, b) return a.rtt < b.rtt end)
+		for i = 1, math.min(12, #with_rtt) do
+			tcp_cands[#tcp_cands + 1] = with_rtt[i].item
+			picked[with_rtt[i].item.id] = true
+		end
+		local cur_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".cursor"
+		local cursor = tonumber(fs.readfile(cur_file) or "1") or 1
+		if cursor < 1 or cursor > #tcp_all then cursor = 1 end
+		local idx = cursor
+		local scanned = 0
+		while #tcp_cands < 32 and scanned < #tcp_all do
+			local cand = tcp_all[idx]
+			if not picked[cand.id] then
+				tcp_cands[#tcp_cands + 1] = cand
+				picked[cand.id] = true
+			end
+			idx = (idx % #tcp_all) + 1
+			scanned = scanned + 1
+		end
+		fs.mkdirr(TMP_PATH)
+		fs.writefile(cur_file, tostring(idx))
+	end
+
+	-- Resolve domain hosts under DIRECT_GID (10-minute cache, immune to FakeDNS)
+	local dns_cache_file = TMP_PATH .. "/smart_dns_cache.txt"
+	local dns_cache = {}
+	if fs.access(dns_cache_file) then
+		for line in (fs.readfile(dns_cache_file) or ""):gmatch("[^\r\n]+") do
+			local h, ip, exp = line:match("^([^|]+)|([^|]+)|(%d+)$")
+			if h and ip and (tonumber(exp) or 0) > now then
+				dns_cache[h] = ip
+			end
+		end
+	end
+	local dns_dirty = false
+	for _, item in ipairs(tcp_cands) do
+		local host = item.address:gsub("^%[(.-)%]$", "%1")
+		if datatypes.ip4addr(host) or datatypes.ip6addr(host) then
+			item.ip = host
+		elseif dns_cache[host] then
+			item.ip = dns_cache[host]
+		else
+			local ips = resolve_domain(host)
+			if ips and ips[1] then
+				item.ip = ips[1]
+				dns_cache[host] = ips[1]
+				dns_dirty = true
+			end
+		end
+	end
+	if dns_dirty then
+		local lines = {}
+		for h, ip in pairs(dns_cache) do
+			lines[#lines + 1] = string.format("%s|%s|%d", h, ip, now + 600)
+		end
+		fs.mkdirr(TMP_PATH)
+		fs.writefile(dns_cache_file, table.concat(lines, "\n") .. "\n")
+	end
+
+	-- Parallel tcping under DIRECT_GID in batches of 8
+	local has_tcping = (sys.exec("command -v tcping 2>/dev/null") or "") ~= ""
+	local tcp_results = {}
+	if has_tcping and #tcp_cands > 0 then
+		local batch_size = 8
+		for bstart = 1, #tcp_cands, batch_size do
+			local workers = {}
+			for i = bstart, math.min(bstart + batch_size - 1, #tcp_cands) do
+				local item = tcp_cands[i]
+				if item.ip then
+					local rfd, wfd = nixio.pipe()
+					if rfd and wfd then
+						local pid = nixio.fork()
+						if pid == 0 then
+							rfd:close()
+							pcall(nixio.setgid, DIRECT_GID)
+							local t0 = read_monotonic_ms()
+							local cmd = string.format("tcping -q -c 1 -i 1 -t 2 -p %d %s 2>&1", item.port, util.shellquote(item.ip))
+							local ph = io.popen(cmd)
+							local out = ph and ph:read("*a") or ""
+							if ph then ph:close() end
+							local elapsed = math.max(1, read_monotonic_ms() - t0)
+							local parsed = tonumber(out:match("time=([%d%.]+)"))
+							local ms = 0
+							if parsed then
+								ms = math.max(1, math.floor(parsed + 0.5))
+							elseif out:find("open", 1, true) or out:find("0%% packet loss", 1, true) or out:find("1 successful", 1, true) then
+								ms = elapsed
+							end
+							wfd:write(tostring(ms))
+							wfd:close()
+							os.exit(0)
+						elseif pid and pid > 0 then
+							wfd:close()
+							workers[#workers + 1] = { pid = pid, rfd = rfd, id = item.id }
+						else
+							rfd:close()
+							wfd:close()
+						end
+					end
+				else
+					tcp_results[item.id] = 0
+				end
+			end
+			for _, w in ipairs(workers) do
+				local buf = w.rfd:read(64) or "0"
+				w.rfd:close()
+				pcall(nixio.waitpid, w.pid)
+				tcp_results[w.id] = tonumber(buf) or 0
+			end
+		end
+	else
+		-- Fallback if tcping binary is unavailable: pass first top_n candidates straight to Stage 2
+		local out = {}
+		for i = 1, math.min(top_n, #eligible) do
+			out[#out + 1] = eligible[i]
+		end
+		return table.concat(out, " ")
+	end
+
+	-- Persist Stage 1 TCP RTTs into .rtt map without overwriting fresh HTTP RTT measurements
+	local tstr = os.date("%H:%M:%S")
+	for nid, ms in pairs(tcp_results) do
+		local prev = rtt_map[nid]
+		if ms > 0 then
+			if not (prev and prev.stage == "http" and prev.rtt > 0 and (now - (prev.ts or 0)) < 600) then
+				rtt_map[nid] = { rtt = ms, stage = "tcp", time = tstr, ts = now }
+			end
+		else
+			if not (prev and prev.stage == "http" and prev.rtt > 0 and (now - (prev.ts or 0)) < 180) then
+				rtt_map[nid] = { rtt = 0, stage = "fail", time = tstr, ts = now }
+			end
+		end
+	end
+	do
+		local rtt_lines = {}
+		for nid, rec in pairs(rtt_map) do
+			rtt_lines[#rtt_lines + 1] = string.format("%s|%d|%s|%s|%d", nid, rec.rtt or 0, rec.stage or "tcp", rec.time or tstr, rec.ts or now)
+		end
+		fs.mkdirr(TMP_PATH)
+		local rtt_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".rtt"
+		local tmp_f = rtt_file .. ".tmp"
+		fs.writefile(tmp_f, table.concat(rtt_lines, "\n") .. "\n")
+		fs.rename(tmp_f, rtt_file)
+	end
+
+	local live_tcp = {}
+	for _, item in ipairs(tcp_cands) do
+		local ms = tcp_results[item.id] or 0
+		if ms > 0 then
+			live_tcp[#live_tcp + 1] = { id = item.id, rtt = ms }
+		end
+	end
+	table.sort(live_tcp, function(a, b) return a.rtt < b.rtt end)
+
+	local shortlist, seen = {}, {}
+	for i = 1, math.min(top_n, #live_tcp) do
+		shortlist[#shortlist + 1] = live_tcp[i].id
+		seen[live_tcp[i].id] = true
+	end
+
+	-- Sort UDP-only candidates by cached HTTP RTT (or untested first) and include up to 2
+	table.sort(udp_all, function(a, b)
+		local ra = rtt_map[a] and rtt_map[a].rtt or 0
+		local rb = rtt_map[b] and rtt_map[b].rtt or 0
+		if ra > 0 and rb > 0 then return ra < rb end
+		if ra > 0 then return true end
+		if rb > 0 then return false end
+		return a < b
+	end)
+	local udp_added = 0
+	for _, nid in ipairs(udp_all) do
+		if not seen[nid] then
+			shortlist[#shortlist + 1] = nid
+			seen[nid] = true
+			udp_added = udp_added + 1
+			if udp_added >= 2 then break end
+		end
+	end
+
+	return table.concat(shortlist, " ")
+end
+
 function get_socks_backup_nodes(id)
 	id = trim(id)
 	if id == "" then return "" end
 	if id == "socks_failover" then
-		local list = get_failover_backup_nodes_list()
+		local list = get_failover_pool_nodes()
 		return table.concat(list, " ")
 	end
 	local socks = uci_get_c(id)

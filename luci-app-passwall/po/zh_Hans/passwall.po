@@ -2939,3 +2939,147 @@ msgstr "查看状态 / 配置"
 
 msgid "Virtual IP acceleration and ordered backup node probe parameters"
 msgstr "虚拟 IP 秒开加速及后备节点顺序健康探测参数"
+
+msgid "Smart Optimal"
+msgstr "智能优选"
+
+msgid "Enable Smart Optimal"
+msgstr "启用智能优选"
+
+msgid "Host outbound switching on a local managed port (supports global proxy and Simple Shunt default outbound) for zero-reload node optimization and instant outage recovery."
+msgstr "通过本地托管端口承载出站切换（同时支持全局代理与简洁分流默认出站），无需重载防火墙即可平滑优选低延迟节点并在断连时秒级容灾。"
+
+msgid "Strategy & Candidate Pool"
+msgstr "调度策略与候选节点池"
+
+msgid "Unify latency-based optimal node selection and primary-backup automatic disaster recovery"
+msgstr "统一整合延迟自动优选驻留与主备故障自动容灾"
+
+msgid "Scheduling Strategy"
+msgstr "调度策略"
+
+msgid "Latency Optimal periodically picks and dwells on faster nodes with anti-flap hysteresis while immediately recovering on failure; Primary-Backup stays pinned to your chosen primary node unless it drops."
+msgstr "「延迟优选」在故障秒切基础上定时筛选更低延迟节点并通过防抖机制稳定驻留；「主备容灾」平时固定使用所选主节点，仅在主节点异常时接管。"
+
+msgid "Latency Optimal + Auto Failover (Recommended)"
+msgstr "延迟优选 + 故障自愈（推荐）"
+
+msgid "Primary-Backup Failover (Primary Node First)"
+msgstr "主备容灾（固定主节点优先）"
+
+msgid "Latency Optimal"
+msgstr "延迟优选"
+
+msgid "Primary-Backup Failover"
+msgstr "主备容灾"
+
+msgid "Candidate Node Scope"
+msgstr "候选节点范围"
+
+msgid "Define which proxy nodes participate in optimal probing and failover takeover."
+msgstr "指定参与自动优选探测与故障接管的代理节点范围。"
+
+msgid "Exclude High-Multiplier Nodes"
+msgstr "排除高倍率节点"
+
+msgid "Automatically skip nodes marked with 2x, 3x, or high-multiplier tags so background probing and switching never burn premium quota."
+msgstr "自动跳过备注含 2x、3倍、高倍率 等标识的节点，避免后台测速与自动切换消耗高倍率专线流量。"
+
+msgid "Candidate Node List"
+msgstr "候选节点列表"
+
+msgid "Drag to adjust priority order. In Primary-Backup mode, nodes are tried in sequence; in Latency Optimal mode, optimal probing runs within this list."
+msgstr "可拖拽调整顺序。主备容灾模式下按此顺序依次接管；延迟优选模式下在此列表范围内自动择优。"
+
+msgid "Anti-Flap Thresholds & Health Probe"
+msgstr "切换防抖与连通性探测"
+
+msgid "Prevent exit IP oscillation while keeping outage self-healing responsive"
+msgstr "抑制出口 IP 频繁横跳，同时保持断连故障快速自愈"
+
+msgid "Optimal Scan Interval"
+msgstr "优选测速周期"
+
+msgid "How often to run two-stage latency funnel evaluation when the current node is online (outages are still detected every health-check cycle)."
+msgstr "当前节点正常在线时执行两级漏斗测速评估的间隔（节点断连仍按连通性巡检秒数快速检测）。"
+
+msgid "3 Minutes"
+msgstr "3 分钟"
+
+msgid "5 Minutes (Recommended)"
+msgstr "5 分钟（推荐）"
+
+msgid "10 Minutes"
+msgstr "10 分钟"
+
+msgid "30 Minutes"
+msgstr "30 分钟"
+
+msgid "Anti-Flap Latency Margin"
+msgstr "防抖切换延迟差"
+
+msgid "Units:ms. While the active node is healthy, a candidate must beat it by at least 30% and this margin across 2 consecutive scans before switching."
+msgstr "单位：毫秒。当前节点正常时，新候选需连续 2 轮比当前节点快 30% 以上且延迟差不低于此阈值才会切换，防止出口 IP 来回横跳。"
+
+msgid "Optimize Now"
+msgstr "立即优选"
+
+msgid "Smart Optimal Log"
+msgstr "智能优选日志"
+
+msgid "Initial Seed Node"
+msgstr "初始基准节点"
+
+msgid "Candidate Node Pool"
+msgstr "候选节点池"
+
+msgid "Recent Smart Optimal Events"
+msgstr "最近智能优选与切换记录"
+
+msgid "No Smart Optimal events recorded yet."
+msgstr "暂无智能优选与切换日志记录。"
+
+msgid "Smart Optimal Active · Switched to Better Node"
+msgstr "智能优选运行中 · 已切换至更优节点"
+
+msgid "Smart Optimal Active · Optimal Node Online"
+msgstr "智能优选运行中 · 当前节点较优在线"
+
+msgid "Health"
+msgstr "巡检"
+
+msgid "Optimal"
+msgstr "优选"
+
+msgid "Optimal Switched"
+msgstr "已优选切换"
+
+msgid "Active Optimal"
+msgstr "当前最优"
+
+msgid "Smart Optimal Disabled"
+msgstr "智能优选未启用"
+
+msgid "Ranked by latest probe latency when available. Click any candidate node below to hot-switch immediately without restarting service:"
+msgstr "已探测节点按最新延迟从低到高排列；点击下方任意候选节点即可免重启立即平滑热切："
+
+msgid "Candidate node pool based on saved configuration:"
+msgstr "基于当前已保存配置的候选节点池预览："
+
+msgid "Smart Optimal Enabled (Latency Optimal + Auto Failover)"
+msgstr "智能优选守护已开启（延迟优选 + 故障自愈）"
+
+msgid "Smart Optimal Enabled (Primary-Backup Failover)"
+msgstr "智能优选守护已开启（主备容灾）"
+
+msgid "Need automatic lowest-latency node selection or outage hot-switching?"
+msgstr "需要自动优选低延迟节点或断线无感热切？"
+
+msgid "Configure Smart Optimal"
+msgstr "配置智能优选"
+
+msgid "Global Smart Optimal is currently enabled and manages default-outbound latency selection and failover."
+msgstr "全局「智能优选」已启用，当前自动托管默认出站的延迟优选与故障切换。"
+
+msgid "Open Smart Optimal"
+msgstr "前往智能优选"

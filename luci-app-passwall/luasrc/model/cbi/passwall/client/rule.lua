@@ -114,7 +114,8 @@ local is_simple_takeover_active = (cur_gnode_sec and cur_gnode_sec.protocol == "
 
 if is_simple_takeover_active then
 	local spl_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id)) or "")
-	local o_notice = s:taboption("custom_list", DummyValue, "_custom_list_scope_tip", "　")
+	local o_notice = s:taboption("custom_list", DummyValue, "_custom_list_scope_tip", "")
+	o_notice.template = m:template_path("/cbi/fullwidth_html")
 	o_notice.rawhtml = true
 	o_notice.cfgvalue = function()
 		return string.format([[
@@ -134,7 +135,8 @@ else
 	if (m:get("@global[0]", "use_proxy_list") or "1") ~= "1" then disabled_lists[#disabled_lists + 1] = translate("Proxy List") end
 	if (m:get("@global[0]", "use_block_list") or "1") ~= "1" then disabled_lists[#disabled_lists + 1] = translate("Block List") end
 	if #disabled_lists > 0 then
-		local o_warn = s:taboption("custom_list", DummyValue, "_custom_list_disabled_tip", "　")
+		local o_warn = s:taboption("custom_list", DummyValue, "_custom_list_disabled_tip", "")
+		o_warn.template = m:template_path("/cbi/fullwidth_html")
 		o_warn.rawhtml = true
 		o_warn.cfgvalue = function()
 			return string.format([[
@@ -244,7 +246,8 @@ end
 
 if is_simple_takeover_active then
 	local spl_rs_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id) .. "&tab=params") or "?tab=params")
-	local o_ru_tip = s:taboption("rule_update", DummyValue, "_rule_update_simple_tip", "　")
+	local o_ru_tip = s:taboption("rule_update", DummyValue, "_rule_update_simple_tip", "")
+	o_ru_tip.template = m:template_path("/cbi/fullwidth_html")
 	o_ru_tip.rawhtml = true
 	o_ru_tip.cfgvalue = function()
 		return string.format([[

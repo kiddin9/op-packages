@@ -697,6 +697,7 @@ msgstr "Несущая"
 msgid "Centre frequency"
 msgstr "Центральная частота"
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/hero.js
 #: luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js
 msgid "Ch %d"
 msgstr "Канал %d"

@@ -504,7 +504,7 @@ var METHODS = {
 			setClass(b.badge, 'vt-band vt-band-' + (r.band || 'x'));
 			txt(b.badge, wifi.bandLabel(r.band));
 			txt(b.gen, r.gen || '');
-			txt(b.title, r.channel ? _('Ch %d · %d MHz').format(r.channel, r.width || 20) : _('Channel —'));
+			txt(b.title, r.channel ? (r.width ? _('Ch %d · %d MHz').format(r.channel, r.width) : _('Ch %d').format(r.channel)) : _('Channel —'));
 			txt(b.sub, r.disabled ? _('Disabled') : !r.up ? _('Down', 'vantage') : rr ? fmt.rates(rr.tx, rr.rx) : fmt.DASH);
 			b.active = !!(rr && rr.rx + rr.tx > 50e3);
 			b.rate = rr ? rr.rx + rr.tx : 0;

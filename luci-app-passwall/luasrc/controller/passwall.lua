@@ -44,7 +44,7 @@ function index()
 	if api.is_finded("sing-box") or api.is_finded("xray") then
 		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Simple Shunt"), 3).dependent = true
 	end
-	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover"), _("Failover"), 4).leaf = true
+	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover"), _("Smart Optimal"), 4).leaf = true
 	entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Rule Manage"), 5).leaf = true
 	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("Other Settings"), 6).leaf = true
 	entry({"admin", "services", appname, "acl"}, call("redirect_to_acl")).leaf = true
@@ -235,20 +235,27 @@ function failover_status()
 	local e = {}
 	local global_enabled = uci_get("@global[0]", "enabled") == "1"
 	local fo_enabled = uci_get("@global[0]", "failover_enable") == "1"
+	local fo_strategy = uci_get("@global[0]", "failover_strategy") or "optimal"
 	local fo_mode = uci_get("@global[0]", "failover_mode") or "auto"
 	local custom_probe = uci_get("@global[0]", "failover_custom_probe") == "1"
 	local interval = tonumber(custom_probe and uci_get("@global[0]", "failover_testing_time") or nil) or 30
+	local opt_interval = tonumber(uci_get("@global[0]", "failover_opt_interval")) or 300
+	local min_diff = tonumber(uci_get("@global[0]", "failover_min_diff")) or 40
 
 	local mode_labels = {
 		auto = i18n.translate("All Available Nodes"),
 		manual = i18n.translate("Manual List"),
 		batch = i18n.translate("Group & Rules"),
 	}
+	e.strategy = fo_strategy
+	e.strategy_label = (fo_strategy == "optimal") and i18n.translate("Latency Optimal") or i18n.translate("Primary-Backup Failover")
 	e.mode = fo_mode
 	e.mode_label = mode_labels[fo_mode] or mode_labels.auto
 	e.enabled = fo_enabled
 	e.global_running = api.get_cache_var("ACL_GLOBAL_node") ~= nil
 	e.interval = interval
+	e.opt_interval = opt_interval
+	e.min_diff = min_diff
 
 	local cfg_main, target_kind, ref_node = api.resolve_failover_main_node()
 	local runtime_active = api.get_cache_var("FAILOVER_ACTIVE") == "1"
@@ -263,6 +270,10 @@ function failover_status()
 	e.running = runtime_active and daemon_alive
 
 	local main_id = e.running and (api.get_cache_var("FAILOVER_MAIN_NODE") or cfg_main) or cfg_main
+	if not e.running and fo_strategy == "optimal" and main_id then
+		local seeded = api.resolve_smart_seed_node(main_id)
+		if seeded and seeded ~= "" then main_id = seeded end
+	end
 	e.main_node_id = main_id
 	e.main_node_remark = get_node_short_remark(main_id)
 
@@ -275,15 +286,47 @@ function failover_status()
 		e.target_label = i18n.translate("Global Proxy Node")
 	end
 
-	local b_list, valid_map = api.get_failover_backup_nodes_list(main_id)
+	local b_list, valid_map = api.get_failover_pool_nodes(main_id)
+	local rtt_map = api.read_smart_rtt_map("socks_failover")
 	e.backup_count = #b_list
-	local preview = {}
-	for idx = 1, math.min(#b_list, 60) do
-		local nid = b_list[idx]
+
+	local entries = {}
+	for idx, nid in ipairs(b_list) do
 		local item = valid_map[nid]
-		preview[#preview + 1] = {
+		local rec = rtt_map[nid]
+		entries[#entries + 1] = {
 			id = nid,
+			orig_idx = idx,
 			remark = (item and item.remark) or get_node_short_remark(nid) or nid,
+			rtt = (rec and rec.rtt) or 0,
+			rtt_stage = (rec and rec.stage) or "",
+		}
+	end
+	-- Sort by measured latency in optimal mode (or auto/batch failover), preserving manual drag order in manual failover
+	if fo_strategy == "optimal" or fo_mode ~= "manual" then
+		table.sort(entries, function(a, b)
+			local a_ok = (a.rtt > 0 and a.rtt_stage ~= "fail")
+			local b_ok = (b.rtt > 0 and b.rtt_stage ~= "fail")
+			if a_ok and b_ok then
+				if a.rtt ~= b.rtt then return a.rtt < b.rtt end
+				return a.orig_idx < b.orig_idx
+			end
+			if a_ok ~= b_ok then return a_ok end
+			local a_fail = (a.rtt_stage == "fail")
+			local b_fail = (b.rtt_stage == "fail")
+			if a_fail ~= b_fail then return not a_fail end
+			return a.orig_idx < b.orig_idx
+		end)
+	end
+
+	local preview = {}
+	for idx = 1, math.min(#entries, 80) do
+		local ent = entries[idx]
+		preview[#preview + 1] = {
+			id = ent.id,
+			remark = ent.remark,
+			rtt = ent.rtt,
+			rtt_stage = ent.rtt_stage,
 		}
 	end
 	e.backup_preview = preview
@@ -297,15 +340,23 @@ function failover_status()
 		local state_file = api.TMP_PATH .. "/socks_auto_switch_socks_failover.state"
 		if fs.access(state_file) then
 			local raw = api.trim(fs.readfile(state_file) or "")
-			local t, st = raw:match("^([^|]+)|(.*)$")
+			local t, st, rtt_s = raw:match("^([^|]+)|([^|]*)|?([^|]*)")
 			if t then
 				e.last_check = t
 				e.last_result = st
+				local ms = tonumber(rtt_s) or 0
+				if ms <= 0 and act_id and rtt_map[act_id] then
+					ms = tonumber(rtt_map[act_id].rtt) or 0
+				end
+				e.active_rtt = ms
 			end
+		elseif act_id and rtt_map[act_id] then
+			e.active_rtt = tonumber(rtt_map[act_id].rtt) or 0
 		end
 	else
+		local insufficient_pool = (#b_list == 0) or (fo_strategy == "optimal" and #b_list == 1 and b_list[1] == cfg_main)
 		if not fo_enabled then
-			e.standby_reason = i18n.translate("Failover Disabled")
+			e.standby_reason = i18n.translate("Smart Optimal Disabled")
 		elseif not global_enabled then
 			e.standby_reason = i18n.translate("Standby · Main Switch Off")
 		elseif target_kind == "none" then
@@ -324,7 +375,7 @@ function failover_status()
 		elseif target_kind == "special" or target_kind == "unsupported" then
 			e.standby_reason = i18n.translate("Standby · Current Node Has Built-in Switching")
 			e.main_node_hint = i18n.translate("Current node is URLTest / Balancing / Socks")
-		elseif #b_list == 0 then
+		elseif insufficient_pool then
 			e.standby_reason = i18n.translate("Standby · No Backup Candidates")
 		else
 			e.standby_reason = i18n.translate("Pending Apply · Click Save & Apply")
@@ -333,7 +384,7 @@ function failover_status()
 
 	local log_path = "/tmp/log/passwall.log"
 	if fs.access(log_path) then
-		local last_line = api.trim(luci.sys.exec("grep -E '故障转移|socks_failover' /tmp/log/passwall.log 2>/dev/null | tail -n 1") or "")
+		local last_line = api.trim(luci.sys.exec("grep -E '智能优选|故障转移|socks_failover' /tmp/log/passwall.log 2>/dev/null | tail -n 1") or "")
 		if last_line ~= "" then
 			e.last_log = last_line
 		end
@@ -347,7 +398,7 @@ function failover_action()
 	if act == "log" then
 		local out = ""
 		if fs.access("/tmp/log/passwall.log") then
-			out = luci.sys.exec("grep -E '故障转移|socks_failover' /tmp/log/passwall.log 2>/dev/null | tail -n 80") or ""
+			out = luci.sys.exec("grep -E '智能优选|故障转移|socks_failover' /tmp/log/passwall.log 2>/dev/null | tail -n 80") or ""
 		end
 		http_write_json({ code = 0, log = out })
 		return
@@ -363,6 +414,7 @@ function failover_action()
 		if fs.access(pid_file) then
 			local pid = api.trim(fs.readfile(pid_file) or "")
 			if pid:match("^%d+$") then
+				fs.writefile(api.TMP_PATH .. "/socks_auto_switch_socks_failover.force", "1")
 				luci.sys.call("kill -USR1 " .. pid .. " >/dev/null 2>&1")
 			end
 		end
@@ -373,12 +425,12 @@ function failover_action()
 		if target and target ~= "" and uci_get(target) then
 			local rmk = uci_get(target, "remarks") or target
 			local ntype = uci_get(target, "type") or ""
-			local label = (act == "restore") and "手动切回主节点" or "手动切换候选节点"
+			local label = (act == "restore") and "手动切回初始主节点" or "手动切换候选节点"
 			local cmd = string.format(
-				"( . /usr/share/passwall/utils.sh; echolog %s; NO_REC_PROCESS=1 /usr/share/passwall/app.sh socks_node_switch flag=socks_failover new_node=%s && echolog %s ) </dev/null >/dev/null 2>&1 &",
-				util.shellquote("故障转移检测：" .. label .. "【" .. ntype .. "：[" .. rmk .. "]】"),
+				"( . /usr/share/passwall/utils.sh; echolog %s; NO_REC_PROCESS=1 /usr/share/passwall/app.sh socks_node_switch flag=socks_failover new_node=%s manual=1 && echolog %s ) </dev/null >/dev/null 2>&1 &",
+				util.shellquote("智能优选检测：" .. label .. "【" .. ntype .. "：[" .. rmk .. "]】"),
 				util.shellquote(target),
-				util.shellquote("故障转移检测：节点切换完毕！")
+				util.shellquote("智能优选检测：节点切换完毕！")
 			)
 			luci.sys.call(cmd)
 			http_write_json({ code = 0 })
@@ -492,7 +544,7 @@ function clear_log()
 		target = api.TMP_PATH .. "/acl/default/chinadns_ng.log"
 	elseif ltype == "failover" then
 		if fs.access(target) then
-			luci.sys.call("grep -v -E '故障转移|socks_failover' /tmp/log/passwall.log > /tmp/log/passwall.log.tmp 2>/dev/null; mv -f /tmp/log/passwall.log.tmp /tmp/log/passwall.log")
+			luci.sys.call("grep -v -E '智能优选|故障转移|socks_failover' /tmp/log/passwall.log > /tmp/log/passwall.log.tmp 2>/dev/null; mv -f /tmp/log/passwall.log.tmp /tmp/log/passwall.log")
 		end
 		http_write_json({ code = 1 })
 		return
@@ -520,7 +572,7 @@ function log_center_data()
 	local content = ""
 	if ltype == "failover" then
 		if fs.access(target) then
-			content = luci.sys.exec("grep -E '故障转移|socks_failover' " .. util.shellquote(target) .. " 2>/dev/null | tail -n 800") or ""
+			content = luci.sys.exec("grep -E '智能优选|故障转移|socks_failover' " .. util.shellquote(target) .. " 2>/dev/null | tail -n 800") or ""
 		end
 	elseif fs.access(target) then
 		content = luci.sys.exec("tail -n 3000 " .. util.shellquote(target)) or ""
@@ -688,10 +740,20 @@ function index_status()
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
 	e.run_node_id = run_node
 	e.failover_active = (default_acl_on and api.get_cache_var("FAILOVER_ACTIVE") == "1") and true or false
+	if e.failover_active then
+		local st_file = api.TMP_PATH .. "/socks_auto_switch_socks_failover.state"
+		if fs.access(st_file) then
+			local raw_st = api.trim(fs.readfile(st_file) or "")
+			local _, st_code, st_ms = raw_st:match("^([^|]+)|([^|]*)|?([^|]*)")
+			local ms_num = (st_code == "0") and tonumber(st_ms) or 0
+			if ms_num and ms_num > 0 then e.failover_rtt = ms_num end
+		end
+	end
 	if run_node == "socks_failover" then
 		e.is_failover = true
 		local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
-		e.node_label = i18n.translate("Failover") .. " → " .. (get_node_short_remark(fo_act) or fo_act or "")
+		local rtt_suffix = e.failover_rtt and (" (" .. e.failover_rtt .. "ms)") or ""
+		e.node_label = i18n.translate("Smart Optimal") .. " → " .. (get_node_short_remark(fo_act) or fo_act or "") .. rtt_suffix
 	elseif run_node ~= "" then
 		local nsec = uci_get(run_node)
 		e.is_shunt = (nsec and nsec.protocol == "_shunt") and true or false

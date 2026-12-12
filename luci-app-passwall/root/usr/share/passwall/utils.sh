@@ -62,6 +62,10 @@ config_n_get() {
 			port) ret=$(get_cache_var "FAILOVER_PORT") ;;
 			node) ret=$(get_cache_var "FAILOVER_MAIN_NODE") ;;
 			log) ret=$(uci -q get "${CONFIG}.@global[0].log_node" 2>/dev/null); ret=${ret:-0} ;;
+			autoswitch_strategy) ret=$(uci -q get "${CONFIG}.@global[0].failover_strategy" 2>/dev/null); ret=${ret:-optimal} ;;
+			autoswitch_opt_interval) ret=$(uci -q get "${CONFIG}.@global[0].failover_opt_interval" 2>/dev/null); ret=${ret:-300} ;;
+			autoswitch_min_diff) ret=$(uci -q get "${CONFIG}.@global[0].failover_min_diff" 2>/dev/null); ret=${ret:-40} ;;
+			autoswitch_pool_mode) ret=$(uci -q get "${CONFIG}.@global[0].failover_mode" 2>/dev/null); ret=${ret:-auto} ;;
 			autoswitch_restore_switch) ret=$(uci -q get "${CONFIG}.@global[0].failover_restore" 2>/dev/null); ret=${ret:-1} ;;
 			autoswitch_testing_time)
 				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_testing_time" 2>/dev/null)

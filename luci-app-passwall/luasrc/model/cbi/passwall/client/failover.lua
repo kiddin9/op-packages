@@ -12,6 +12,23 @@ for _, e in ipairs(api.get_valid_nodes()) do
 	end
 end
 
+function m.on_before_save(self)
+	if self:get("@global[0]", "failover_enable") == "1" then
+		local gnode = self:get("@global[0]", "node") or ""
+		if gnode == "" or gnode == "nil" or not self:get(gnode) then
+			local seed = api.resolve_smart_seed_node("")
+			if not seed or seed == "" then
+				local first_n = api.get_first_normal_node()
+				seed = first_n and first_n[".name"] or ""
+			end
+			if seed ~= "" then
+				self:set("@global[0]", "node", seed)
+				self:set("@global[0]", "flush_set", "1")
+			end
+		end
+	end
+end
+
 local current_node_id = m:get("@global[0]", "node")
 local current_node = (current_node_id and current_node_id ~= "") and m:get(current_node_id) or {}
 

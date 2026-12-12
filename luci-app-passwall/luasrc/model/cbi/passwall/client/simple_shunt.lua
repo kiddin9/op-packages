@@ -48,7 +48,8 @@ end
 if not current_node then
 	local s_empty = m:section(NamedSection, "@global[0]", "global", translate("Simple Shunt"))
 	s_empty.addremove = false
-	local o_init = s_empty:option(DummyValue, "_init_simple", "　")
+	local o_init = s_empty:option(DummyValue, "_init_simple", "")
+	o_init.template = m:template_path("/cbi/fullwidth_html")
 	o_init.rawhtml = true
 	o_init.cfgvalue = function()
 		local init_url = api.url("activate_simple_shunt") .. "?enable=0&redirect=simple_shunt"
@@ -116,7 +117,8 @@ s.dynamic = false
 s:tab("rules", translate("Shunt Rules"))
 s:tab("params", translate("Shunt Parameters"))
 
-local o_banner = s:taboption("rules", DummyValue, "_simple_page_banner", "　")
+local o_banner = s:taboption("rules", DummyValue, "_simple_page_banner", "")
+o_banner.template = m:template_path("/cbi/fullwidth_html")
 o_banner.rawhtml = true
 o_banner.write = function() end
 o_banner.remove = function() end

@@ -90,9 +90,9 @@ end
 local def_fb_desc = translate("Ordered backup nodes when the default outbound is a proxy node.")
 if is_this_active_shunt and m:get("@global[0]", "failover_enable") == "1" then
 	def_fb_desc = def_fb_desc .. string.format(
-		'<br><span style="color:#d97706;font-weight:600;">● %s</span> <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Global Failover is currently enabled and takes over primary default-outbound switching."),
-		api.url("failover"), translate("Open Failover"))
+		'<br><span style="color:#2563eb;font-weight:600;">● %s</span> <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		translate("Global Smart Optimal is currently enabled and manages default-outbound latency selection and failover."),
+		api.url("failover"), translate("Open Smart Optimal"))
 end
 local def_fb = add_option(DynamicList, "default_fallback_nodes", translate("Default Fallback Nodes"), def_fb_desc)
 def_fb.template = m:template_path("/cbi/nodes_dynamiclist")

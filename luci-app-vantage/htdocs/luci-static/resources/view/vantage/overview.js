@@ -62,6 +62,11 @@ var LOW_IDLE_POLL_MS = 30 * 1000;
    The noise floor, which moves, comes every poll from luci.vantage
    survey (1.5-2.5 ms a radio), its entry for the radio's channel */
 var IWINFO_MS = 30 * 1000;
+/* hostapd's get_clients gives what each station said when it joined (its
+   capabilities, WPS name, MFP, WMM), up to a kilobyte a station: asked
+   again when an interface's stations change, by the last poll's lists,
+   else after HAPD_MS; in between, its last answer */
+var HAPD_MS = 30 * 1000;
 /* luci-rpc getHostHints reads the DHCP leases and the ARP table: asked
    again after HINTS_MS, and on each of the HINTS_HOT polls after a
    station or wired host first appears, since its lease follows its
@@ -589,6 +594,10 @@ function heldCpu(v, now) {
 function writeStore(v) {
 	try { window.sessionStorage.setItem(STORE_KEY, JSON.stringify(v)); } catch (e) {}
 }
+/* the history is read only by the next page load (readStore), and is
+   tens of KB of JSON: written at the first answered poll, then at most
+   this often, and when the page is hidden or left (saveStore) */
+var STORE_SAVE_MS = 30 * 1000;
 
 /* "What's new", once after an upgrade: this browser keeps the dashboard's
    version as it last saw it (localStorage; a version number is nothing
@@ -1252,6 +1261,13 @@ return view.extend(Object.assign({
 			   every poll, as the network's own, and nothing else of it
 			   (1.2 ms each on a four-core access point) */
 			var vlans = model.wifiVlans(wifiDevs);
+			/* an interface's stations and its VLANs' (whose capabilities
+			   come from its answer), as the last poll listed them */
+			var hc = self.hapdAsk || (self.hapdAsk = Object.create(null)), staLast = self.staKeys || {};
+			function hapdDue(ifn) {
+				var e = hc[ifn], age = e ? started - e.at : -1;
+				return !e || e.key !== staLast[ifn] || !(age >= 0 && age < HAPD_MS);
+			}
 			Object.keys(vlans).forEach(function(of) {
 				vlans[of].forEach(function(ifn) { per.push(L.resolveDefault(callAssoc(ifn), []).then(function(v) { return [ 'assoc', ifn, v ]; })); });
 			});
@@ -1260,7 +1276,7 @@ return view.extend(Object.assign({
 				   stations iwinfo gives no traffic (stationCounters) */
 				per.push(L.resolveDefault(callAssoc(ifn), []).then(function(v) { return fromConfig[ifn] ? stationCounters(ifn, v) : v; })
 					.then(function(v) { return [ 'assoc', ifn, v ]; }));
-				if (slow) per.push(hostapd(ifn, 'get_clients').then(function(v) { return [ 'hapd', ifn, v ]; }));
+				if (slow && hapdDue(ifn)) per.push(hostapd(ifn, 'get_clients').then(function(v) { return [ 'hapd', ifn, v ]; }));
 				per.push(hostapd(ifn, 'get_status').then(function(v) { return [ 'hapdStatus', ifn, v ]; }));
 				if (slow && (radioFirst[ifn] || !hapdKnown[ifn]) && iwDue(ifn))
 					per.push(L.resolveDefault(callIwInfo(ifn), {}).then(function(v) { return [ 'iwinfo', ifn, v ]; }));
@@ -1292,6 +1308,26 @@ return view.extend(Object.assign({
 					return ifnames.indexOf(ifn) >= 0 && (radioFirst[ifn] || !(h && typeof h.bssid === 'string' && h.bssid));
 				};
 				Object.keys(iwc).forEach(function(ifn) { if (!wantIw(ifn)) delete iwc[ifn]; });
+				/* get_clients: an answer kept with the stations it was asked
+				   beside (a failed one, null, is asked again at the next
+				   poll), the last answer for one not asked; an interface
+				   gone is forgotten */
+				var staKeys = Object.create(null);
+				ifnames.forEach(function(ifn) {
+					var macs = [];
+					[ ifn ].concat(vlans[ifn] || []).forEach(function(n) {
+						(Array.isArray(assoc[n]) ? assoc[n] : []).forEach(function(s) { if (s && typeof s.mac === 'string') macs.push(s.mac.toLowerCase()); });
+					});
+					staKeys[ifn] = macs.sort().join(' ');
+					if (!slow) return;
+					if (ifn in hapd) {
+						if (hapd[ifn] != null) hc[ifn] = { at: started, key: staKeys[ifn], reply: hapd[ifn] };
+						else delete hc[ifn];
+					}
+					else if (hc[ifn]) hapd[ifn] = hc[ifn].reply;
+				});
+				Object.keys(hc).forEach(function(ifn) { if (ifnames.indexOf(ifn) < 0) delete hc[ifn]; });
+				self.staKeys = staKeys;
 				if (slow) Object.keys(iwc).forEach(function(ifn) { if (!(ifn in iwinfo)) iwinfo[ifn] = iwc[ifn].reply; });
 				self.hapdLast = hapdStatus;
 				/* kept only when all three answered: a failure is asked again
@@ -1605,11 +1641,32 @@ return view.extend(Object.assign({
 		Object.keys(st.bestStd).forEach(function(mac) {
 			if (!seen.firstSeen[mac]) delete st.bestStd[mac];
 		});
+		this.storeDirty = true;
+		this.saveStore(false);
+	},
+
+	/* the history as keepSeen left it, for the next page load: at the
+	   first answered poll, then every STORE_SAVE_MS, and at once (force)
+	   when the page is hidden or left; only what an answered poll changed,
+	   so a page that lost its device never writes over what was saved */
+	/* the history kept for the next page load, with what came since its
+	   last write: when the page is hidden or left */
+	watchStore: function() {
+		var self = this;
+		window.addEventListener('pagehide', function() { self.saveStore(true); });
+		document.addEventListener('visibilitychange', function() { if (document.hidden) self.saveStore(true); });
+	},
+
+	saveStore: function(force) {
+		var st = this.st, now = Date.now(), d = now - (this.storeAt || 0);
+		if (!this.storeDirty || (!force && this.storeAt != null && d >= 0 && d < STORE_SAVE_MS)) return;
 		var keepClients = {};
 		Object.keys(st.clientHist).slice(0, 32).forEach(function(mac) {
 			keepClients[mac] = st.clientHist[mac].slice(-60).filter(function(p) { return p.every(function(v) { return isFinite(v); }); });
 		});
 		writeStore({ sid: storeOwner(), net: st.hist.net, cpu: st.hist.cpu, mem: st.hist.mem, clients: keepClients });
+		this.storeDirty = false;
+		this.storeAt = now;
 	},
 
 	/* Wired-only: the wireless status answered and lists no radios. A
@@ -2209,6 +2266,7 @@ return view.extend(Object.assign({
 		this.focused = typeof document.hasFocus !== 'function' || document.hasFocus();
 		window.addEventListener('blur', function() { self.focused = false; self.paintLive(); });
 		window.addEventListener('focus', function() { self.focused = true; self.paintLive(); });
+		this.watchStore();
 		document.addEventListener('visibilitychange', function() {
 			/* the tab shown again: someone is looking */
 			if (!document.hidden) self.inputAt = Date.now();
@@ -2768,7 +2826,7 @@ return view.extend(Object.assign({
 			return E('button', { 'type': 'button', 'class': 'vt-rsum', 'click': function() { self.openDrawer('radio', r.id); } }, [
 				E('span', { 'class': 'vt-status vt-status-' + (r.disabled ? 'off' : r.up ? 'ok' : 'err'), 'aria-hidden': 'true' }),
 				bandBadge(r.band),
-				E('span', { 'class': 'vt-rsum-main vt-tn' }, [ r.channel ? _('Ch %d · %d MHz').format(r.channel, r.width || 20) : fmt.DASH ]),
+				E('span', { 'class': 'vt-rsum-main vt-tn' }, [ r.channel ? (r.width ? _('Ch %d · %d MHz').format(r.channel, r.width) : _('Ch %d').format(r.channel)) : fmt.DASH ]),
 				E('span', { 'class': 'vt-rsum-sub vt-tn' }, [ r.clients === 1 ? _('1 client') : _('%d clients').format(r.clients) ]),
 				E('span', { 'class': 'vt-rsum-rate vt-tn' }, [ r.disabled ? _('Disabled') : !r.up ? _('Down', 'vantage') : rr ? '↓ ' + fmt.bits(rr.tx) : fmt.DASH ]),
 				icon('chevron', 'vt-ico-sm')
@@ -3582,7 +3640,7 @@ return view.extend(Object.assign({
 		give('radio', m.radios.map(function(r) {
 			return {
 				title: cut([ r.bandLabel, r.gen || r.id ], ' · ', 64),
-				detail: r.channel ? _('Ch %d · %d MHz').format(r.channel, r.width || 20) : '',
+				detail: r.channel ? (r.width ? _('Ch %d · %d MHz').format(r.channel, r.width) : _('Ch %d').format(r.channel)) : '',
 				words: cut([ r.id, r.htmode, r.channel ? _('Channel') + ' ' + r.channel : null ], ' ', 256),
 				run: function() { self.openDrawer('radio', r.id); }
 			};

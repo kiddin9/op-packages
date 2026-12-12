@@ -669,6 +669,7 @@ msgstr ""
 msgid "Centre frequency"
 msgstr ""
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/hero.js
 #: luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js
 msgid "Ch %d"
 msgstr ""

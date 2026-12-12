@@ -575,7 +575,7 @@ start_global() {
 			server_host="127.0.0.1"
 			if [ "$NODE" = "socks_failover" ]; then
 				local fo_main=$(get_cache_var "FAILOVER_MAIN_NODE")
-				remarks="故障转移托管($(config_n_get "$fo_main" remarks) / 端口:$port)"
+				remarks="智能优选托管($(config_n_get "$fo_main" remarks) / 端口:$port)"
 			else
 				remarks="Socks 配置($port 端口)"
 			fi
@@ -948,11 +948,18 @@ start_failover() {
 		target_mode="global"
 	fi
 
+	local fo_strategy=$(config_n_get @global[0] failover_strategy optimal)
+	local orig_main_node="$main_node"
+	if [ "$fo_strategy" = "optimal" ]; then
+		local seed_node=$(lua_api "resolve_smart_seed_node(\"${main_node}\")")
+		[ -n "$seed_node" ] && [ "$seed_node" != "nil" ] && main_node="$seed_node"
+	fi
 	set_cache_var "FAILOVER_MAIN_NODE" "$main_node"
 	local b_nodes=$(lua_api "get_socks_backup_nodes(\"socks_failover\")")
-	if [ -z "$b_nodes" ]; then
+	local b_cnt=$(printf "%s\n" "$b_nodes" | wc -w)
+	if [ -z "$b_nodes" ] || { [ "$fo_strategy" = "optimal" ] && [ "$b_cnt" -le 1 ] && [ "$b_nodes" = "$orig_main_node" ]; }; then
 		del_cache_var "FAILOVER_MAIN_NODE"
-		echolog "故障转移：未找到可用的后备候选节点，跳过故障转移守护。"
+		echolog "智能优选：候选节点池无可切换节点，跳过智能优选守护。"
 		return
 	fi
 
@@ -968,7 +975,9 @@ start_failover() {
 
 	local log_file="socks_failover.log"
 	[ "$(config_n_get @global[0] log_node 0)" = "0" ] && log_file=""
-	echolog "启动故障转移守护：主节点 [$(config_n_get "$main_node" remarks)]，本地托管端口：$fo_port"
+	local strat_txt="主备容灾"
+	[ "$fo_strategy" = "optimal" ] && strat_txt="延迟优选 + 故障自愈"
+	echolog "启动智能优选守护（${strat_txt}）：初始节点 [$(config_n_get "$main_node" remarks)]，本地托管端口：$fo_port"
 	NO_REC_PROCESS=1 $APP_PATH/app.sh run_socks flag=socks_failover node=$main_node bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$log_file
 	set_cache_var "socks_failover" "$main_node"
 	$APP_PATH/socks_auto_switch.sh socks_failover > /dev/null 2>&1 &
@@ -976,38 +985,52 @@ start_failover() {
 }
 
 socks_node_switch() {
-	local flag new_node
+	local flag new_node manual
 	eval_set_val "$@"
 	[ -n "$flag" ] && [ -n "$new_node" ] && {
-		local suffix filename
-		busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="${flag}" 'BEGIN{IGNORECASE=1}$0~P1 && !/acl\/|acl_/{print $1}' | xargs kill -9 >/dev/null 2>&1
-		for suffix in "" "+http" "_http"; do
-			rm -rf "$TMP_PATH/${flag}${suffix}"*
-		done
+		(
+			exec 7>"${LOCK_PATH}/${CONFIG}_socks_switch_${flag}.lock"
+			flock -x -w 20 7 || exit 1
+			local suffix filename waited=0
+			busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="${flag}" 'BEGIN{IGNORECASE=1}$0~P1 && !/acl\/|acl_/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
+			for suffix in "" "+http" "_http"; do
+				rm -rf "$TMP_PATH/${flag}${suffix}"*
+			done
 
-		for filename in $(ls ${TMP_SCRIPT_FUNC_PATH}); do
-			grep -q "${flag}" "${TMP_SCRIPT_FUNC_PATH}/${filename}" && \
-				rm -f "${TMP_SCRIPT_FUNC_PATH}/${filename}" "${TMP_PATH}/script_rstats/${filename}.count"
-		done
-		local bind_local=$(config_n_get $flag bind_local 0)
-		local bind="0.0.0.0"
-		[ "$bind_local" = "1" ] && bind="127.0.0.1"
-		local port=$(config_n_get $flag port)
-		local config_file="${flag}.json"
-		local log_file="${flag}.log"
-		local log=$(config_n_get $flag log 1)
-		[ "$log" = "0" ] && log_file=""
-		local http_port=$(config_n_get $flag http_port 0)
-		local http_config_file="${flag}_http.json"
-		LOG_FILE="/dev/null"
-		run_socks flag=$flag node=$new_node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file
-		local _use_tables=$(get_cache_var "USE_TABLES")
-		[ -n "$_use_tables" ] && [ -s "$TMP_PATH/direct_node_list" ] && $APP_PATH/${_use_tables}.sh filter_direct_node_list >/dev/null 2>&1 &
-		sleep 2s
-		[ "$(check_port_exists "$port" tcp)" = "0" ] && return 1
-		set_cache_var "${flag}" "$new_node"
-		return 0
+			for filename in $(ls ${TMP_SCRIPT_FUNC_PATH} 2>/dev/null); do
+				grep -q "${flag}" "${TMP_SCRIPT_FUNC_PATH}/${filename}" 2>/dev/null && \
+					rm -f "${TMP_SCRIPT_FUNC_PATH}/${filename}" "${TMP_PATH}/script_rstats/${filename}.count"
+			done
+			local bind_local=$(config_n_get $flag bind_local 0)
+			local bind="0.0.0.0"
+			[ "$bind_local" = "1" ] && bind="127.0.0.1"
+			local port=$(config_n_get $flag port)
+			local config_file="${flag}.json"
+			local log_file="${flag}.log"
+			local log=$(config_n_get $flag log 1)
+			[ "$log" = "0" ] && log_file=""
+			local http_port=$(config_n_get $flag http_port 0)
+			local http_config_file="${flag}_http.json"
+			LOG_FILE="/dev/null"
+			run_socks flag=$flag node=$new_node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file 7>&-
+			if [ -s "$TMP_PATH/direct_node_list" ]; then
+				awk '!seen[$0]++' "$TMP_PATH/direct_node_list" > "$TMP_PATH/direct_node_list.tmp" 2>/dev/null && mv -f "$TMP_PATH/direct_node_list.tmp" "$TMP_PATH/direct_node_list"
+				local _use_tables=$(get_cache_var "USE_TABLES")
+				[ -n "$_use_tables" ] && $APP_PATH/${_use_tables}.sh filter_direct_node_list >/dev/null 2>&1 7>&- &
+			fi
+			while [ "$waited" -lt 10 ]; do
+				[ "$(check_port_exists "$port" tcp)" != "0" ] && break
+				sleep 0.25 2>/dev/null || sleep 1
+				waited=$((waited + 1))
+			done
+			[ "$(check_port_exists "$port" tcp)" = "0" ] && exit 1
+			set_cache_var "${flag}" "$new_node"
+			[ "$manual" = "1" ] && date +%s > "${TMP_PATH}/socks_auto_switch_${flag}.manual_ts" 2>/dev/null
+			exit 0
+		)
+		return $?
 	}
+	return 1
 }
 
 clean_crontab() {

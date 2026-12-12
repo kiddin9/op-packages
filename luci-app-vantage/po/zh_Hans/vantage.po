@@ -661,6 +661,7 @@ msgstr "链路状态"
 msgid "Centre frequency"
 msgstr "中心频率"
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/hero.js
 #: luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js
 msgid "Ch %d"
 msgstr "信道 %d"

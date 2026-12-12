@@ -434,6 +434,7 @@ end
 			max-width: 220px;
 		}
 	}
+	html[data-darkmode="true"] #pw_fo_guard_badge { color: #60a5fa !important; background: rgba(96, 165, 250, 0.16) !important; }
 </style>
 
 <div id="_passwall_status_fieldset" class="cbi-section pw-status-card">
@@ -454,7 +455,7 @@ end
 			<div class="pw-outbound-wrap">
 				<span class="pw-outbound-lbl"><%:Active Outbound%>:</span>
 				<span id="pw_active_route_txt" class="pw-outbound-val"><a href="<%=init_route_href%>" style="font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:2px;" title="<%=xml.pcdata(init_route_tip)%>"><%=xml.pcdata(init_node_label)%></a></span>
-				<a id="pw_fo_guard_badge" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(37,99,235,0.13);color:#2563eb;text-decoration:none;white-space:nowrap;" title="<%:Failover%>"><%:Failover%></a>
+				<a id="pw_fo_guard_badge" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(37,99,235,0.13);color:#2563eb;text-decoration:none;white-space:nowrap;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
 			</div>
 		</div>
 		<div class="pw-ctrl-actions">
@@ -693,7 +694,7 @@ end
 					var nid = data.run_node_id || "";
 					if (data.is_failover) {
 						a.href = FAILOVER_URL;
-						a.title = "<%:Failover%>";
+						a.title = "<%:Smart Optimal%>";
 					} else if (data.is_simple_shunt) {
 						a.href = SIMPLE_SHUNT_BASE + ((nid && nid !== "simpleshunt") ? ("?node=" + encodeURIComponent(nid)) : "");
 						a.title = "<%:Open Simple Shunt%>";
@@ -715,6 +716,7 @@ end
 				var foBadge = document.getElementById("pw_fo_guard_badge");
 				if (foBadge) {
 					foBadge.style.display = (data.failover_active && !data.is_failover) ? "inline-block" : "none";
+					foBadge.textContent = "<%:Smart Optimal%>" + (data.failover_rtt ? (" · " + data.failover_rtt + "ms") : "");
 				}
 
 				var toggleBtn = document.getElementById("pw_quick_toggle_btn");

@@ -13,7 +13,7 @@ if not m._nodes_dynamiclist_com then
 end
 
 if use_tab then
-	s:tab("Failover", translate("Failover"))
+	s:tab("Failover", translate("Smart Optimal"))
 end
 
 local function add_opt(...)
@@ -23,33 +23,59 @@ local function add_opt(...)
 	return s:option(...)
 end
 
+local function add_divider(key, title, desc, is_first)
+	local d = add_opt(DummyValue, key, "")
+	d.template = m:template_path("/cbi/section_divider")
+	d.divider_title = title
+	d.divider_desc = desc or ""
+	d.is_first = is_first
+	return d
+end
+
 local o
 
 o = add_opt(DummyValue, "_failover_status_panel", "")
 o.rawhtml = true
 o.template = m:template_path("/include/failover")
 
-o = add_opt(Flag, "failover_enable", translate("Enable Failover"),
-	translate("Automatically monitor the primary node (supports normal nodes and shunt default nodes) and hot-switch to an available backup node upon failure without manual Socks configuration."))
+add_divider("_div_smart_pool", translate("Strategy & Candidate Pool"), translate("Unify latency-based optimal node selection and primary-backup automatic disaster recovery"), true)
+
+o = add_opt(Flag, "failover_enable", translate("Enable Smart Optimal"),
+	translate("Host outbound switching on a local managed port (supports global proxy and Simple Shunt default outbound) for zero-reload node optimization and instant outage recovery."))
 o.default = "0"
 o.rmempty = false
 
-o = add_opt(ListValue, "failover_mode", translate("Backup Node Source"),
-	translate("Choose how candidate backup nodes are selected and ordered when the primary node fails."))
+o = add_opt(ListValue, "failover_strategy", translate("Scheduling Strategy"),
+	translate("Latency Optimal periodically picks and dwells on faster nodes with anti-flap hysteresis while immediately recovering on failure; Primary-Backup stays pinned to your chosen primary node unless it drops."))
+o:depends("failover_enable", true)
+o.default = "optimal"
+o:value("optimal", translate("Latency Optimal + Auto Failover (Recommended)"))
+o:value("failover", translate("Primary-Backup Failover (Primary Node First)"))
+
+o = add_opt(ListValue, "failover_mode", translate("Candidate Node Scope"),
+	translate("Define which proxy nodes participate in optimal probing and failover takeover."))
 o:depends("failover_enable", true)
 o.default = "auto"
 o:value("auto", translate("All Available Nodes"))
-o:value("manual", translate("Manual Selection & Order"))
 o:value("batch", translate("Group & Keyword Rules"))
+o:value("manual", translate("Manual Selection & Order"))
 
 o = add_opt(Flag, "failover_exclude_info", translate("Exclude Info & Quota Nodes"),
 	translate("Automatically skip non-proxy informational entries such as remaining traffic, expiration date, website, or maintenance notices."))
 o.default = "1"
 o.rmempty = false
 o:depends({ failover_enable = true, failover_mode = "auto" })
+o:depends({ failover_enable = true, failover_mode = "batch" })
 
-local dl = add_opt(DynamicList, "failover_backup_nodes", translate("List of backup nodes"),
-	translate("Ordered failover nodes (drag to reorder priority). Automatically used in sequence when the primary node fails health checks."))
+o = add_opt(Flag, "failover_exclude_mult", translate("Exclude High-Multiplier Nodes"),
+	translate("Automatically skip nodes marked with 2x, 3x, or high-multiplier tags so background probing and switching never burn premium quota."))
+o.default = "1"
+o.rmempty = false
+o:depends({ failover_enable = true, failover_mode = "auto" })
+o:depends({ failover_enable = true, failover_mode = "batch" })
+
+local dl = add_opt(DynamicList, "failover_backup_nodes", translate("Candidate Node List"),
+	translate("Drag to adjust priority order. In Primary-Backup mode, nodes are tried in sequence; in Latency Optimal mode, optimal probing runs within this list."))
 dl:depends({ failover_enable = true, failover_mode = "manual" })
 dl.template = m:template_path("/cbi/nodes_dynamiclist")
 dl.group = {}
@@ -113,11 +139,32 @@ descrStr = descrStr .. "Multiple groups can be separated by <code>||</code> (OR)
 descrStr = descrStr .. "Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
 o.description = translate(descrStr)
 
+local div_probe = add_divider("_div_smart_probe", translate("Anti-Flap Thresholds & Health Probe"), translate("Prevent exit IP oscillation while keeping outage self-healing responsive"), false)
+div_probe:depends("failover_enable", true)
+
+o = add_opt(Value, "failover_opt_interval", translate("Optimal Scan Interval"),
+	translate("Units:seconds") .. " · " .. translate("How often to run two-stage latency funnel evaluation when the current node is online (outages are still detected every health-check cycle)."))
+o.datatype = "min(60)"
+o.default = "300"
+o.placeholder = "300"
+o:value("180", translate("3 Minutes"))
+o:value("300", translate("5 Minutes (Recommended)"))
+o:value("600", translate("10 Minutes"))
+o:value("1800", translate("30 Minutes"))
+o:depends({ failover_enable = true, failover_strategy = "optimal" })
+
+o = add_opt(Value, "failover_min_diff", translate("Anti-Flap Latency Margin"),
+	translate("Units:ms. While the active node is healthy, a candidate must beat it by at least 30% and this margin across 2 consecutive scans before switching."))
+o.datatype = "range(15,300)"
+o.default = "40"
+o.placeholder = "40"
+o:depends({ failover_enable = true, failover_strategy = "optimal" })
+
 o = add_opt(Flag, "failover_restore", translate("Auto Switch Back to Primary"),
 	translate("Immediately switch back to the main node when it becomes available."))
 o.default = "1"
 o.rmempty = false
-o:depends("failover_enable", true)
+o:depends({ failover_enable = true, failover_strategy = "failover" })
 
 o = add_opt(Flag, "failover_custom_probe", translate("Custom Health Check Settings"),
 	translate("Use built-in balanced probe parameters by default (Gstatic 204 check every 30s, 3s timeout, 1 retry). Enable to customize."))
