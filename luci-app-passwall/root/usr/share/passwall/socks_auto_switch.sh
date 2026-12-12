@@ -55,6 +55,7 @@ is_heavy_traffic_active() {
 }
 
 # Returns "<status>:<rtt_ms>", where HTTP 204 is normalized to 200.
+# Uses (time_starttransfer - time_pretransfer) * 1000 to match PassWall homepage & node-list URLTest latency.
 test_url_rtt() {
 	local url="$1"
 	local try="${2:-1}"
@@ -70,13 +71,16 @@ test_url_rtt() {
 	raw=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null ${extra_params} \
 		--connect-timeout "${timeout}" --max-time "${max_time}" \
 		--retry "${try}" --retry-delay 1 --retry-max-time "${retry_max_time}" \
-		-w "%{http_code}:%{time_starttransfer}" "$url" 2>/dev/null 8>&- 9>&-) || raw="000:0"
+		-w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$url" 2>/dev/null 8>&- 9>&-) || raw="000:0:0"
 
 	printf '%s' "$raw" | awk -F: '{
 		code = $1
 		if (code == "204") code = "200"
 		if (code == "" || length(code) < 3) code = "000"
-		ms = int(($2 + 0) * 1000 + 0.5)
+		pre = $2 + 0
+		st = $3 + 0
+		diff = (st >= pre && pre >= 0) ? (st - pre) : st
+		ms = int(diff * 1000 + 0.5)
 		if (code == "200" && ms < 1) ms = 1
 		if (code != "200") ms = 0
 		printf "%s:%d", code, ms
@@ -185,16 +189,24 @@ parse_dual_rtt() {
 	local r1="$1"
 	local r2="$2"
 	local dual="$3"
-	awk -v a="$r1" -v b="$r2" -v mode="$dual" 'BEGIN {
-		split(a, p1, ":")
-		c1 = p1[1]; if (c1 == "204") c1 = "200"
-		m1 = int((p1[2] + 0) * 1000 + 0.5); if (c1 == "200" && m1 < 1) m1 = 1
-		if (c1 != "200") { printf "0"; exit }
+	awk -v a="$r1" -v b="$r2" -v mode="$dual" '
+	function calc_ms(s,   p, c, pre, st, d, m) {
+		split(s, p, ":")
+		c = p[1]; if (c == "204") c = "200"
+		if (c != "200") return 0
+		pre = p[2] + 0
+		st = p[3] + 0
+		d = (st >= pre && pre >= 0) ? (st - pre) : st
+		m = int(d * 1000 + 0.5)
+		if (m < 1) m = 1
+		return m
+	}
+	BEGIN {
+		m1 = calc_ms(a)
+		if (m1 <= 0) { printf "0"; exit }
 		if (mode != "2") { printf "%d", m1; exit }
-		split(b, p2, ":")
-		c2 = p2[1]; if (c2 == "204") c2 = "200"
-		m2 = int((p2[2] + 0) * 1000 + 0.5); if (c2 == "200" && m2 < 1) m2 = 1
-		if (c2 != "200") { printf "0"; exit }
+		m2 = calc_ms(b)
+		if (m2 <= 0) { printf "0"; exit }
 		printf "%d", int((m1 + m2 + 1) / 2)
 	}'
 }
@@ -230,7 +242,7 @@ test_node_rtt() {
 	local out_ms
 	out_ms=$(
 		exec 9>&-
-		local _type _address _port _username _password _tmp_port curlx res1 res2="200:0" waited _use_tables
+		local _type _address _port _username _password _tmp_port curlx res1 res2="200:0:0.001" waited _use_tables
 		_type=$(echo $(config_n_get "${node_id}" type) | tr 'A-Z' 'a-z')
 		[ -z "${_type}" ] && { printf '0'; exit 1; }
 
@@ -248,9 +260,9 @@ test_node_rtt() {
 			set --
 			[ -n "${_username}" ] && [ -n "${_password}" ] && set -- --proxy-user "${_username}:${_password}"
 			/usr/bin/curl -skI -A 'Mozilla/5.0' -o /dev/null --connect-timeout 2 --max-time 4 "$@" -x "$curlx" "${probe_url}" >/dev/null 2>&1
-			res1=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) "$@" -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null) || res1="000:0"
+			res1=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) "$@" -x "$curlx" -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "${probe_url}" 2>/dev/null) || res1="000:0:0"
 			if [ "$sample_cnt" = "2" ]; then
-				res2=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) "$@" -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null) || res2="000:0"
+				res2=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) "$@" -x "$curlx" -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "${probe_url}" 2>/dev/null) || res2="000:0:0"
 			fi
 		else
 			exec 8>"${LOCK_PATH}/${CONFIG}_socks_auto_switch_test.lock"
@@ -273,9 +285,9 @@ test_node_rtt() {
 			fi
 			curlx="socks5h://127.0.0.1:${_tmp_port}"
 			/usr/bin/curl -skI -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 2)) -x "$curlx" "${probe_url}" >/dev/null 2>&1 8>&-
-			res1=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null 8>&-) || res1="000:0"
+			res1=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) -x "$curlx" -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "${probe_url}" 2>/dev/null 8>&-) || res1="000:0:0"
 			if [ "$sample_cnt" = "2" ]; then
-				res2=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) -x "$curlx" -w "%{http_code}:%{time_starttransfer}" "${probe_url}" 2>/dev/null 8>&-) || res2="000:0"
+				res2=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null --connect-timeout "${connect_timeout}" --max-time $((connect_timeout + 3)) -x "$curlx" -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "${probe_url}" 2>/dev/null 8>&-) || res2="000:0:0"
 			fi
 			busybox pgrep -af "${TMP_PATH}/${test_flag}[._]" | awk '! /socks_auto_switch\.sh/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 			rm -f "$TMP_PATH/${test_flag}"*.*
