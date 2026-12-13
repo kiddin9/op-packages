@@ -46,13 +46,22 @@ local KNOWN_DOH_IPS = {
 	["dns.google"] = "8.8.8.8",
 	["dns64.dns.google"] = "8.8.8.8",
 	["dns.quad9.net"] = "9.9.9.9",
-	["doh.opendns.com"] = "208.67.222.222",
+	["doh.opendns.com"] = "146.112.41.2",
+	["dns.opendns.com"] = "208.67.222.222",
 	["dns.adguard-dns.com"] = "94.140.14.14",
 	["dns.adguard.com"] = "94.140.14.14",
+	["unfiltered.adguard-dns.com"] = "94.140.14.140",
+	["freedns.controld.com"] = "76.76.2.11",
+	["p0.freedns.controld.com"] = "76.76.2.11",
+	["p1.freedns.controld.com"] = "76.76.2.11",
+	["p2.freedns.controld.com"] = "76.76.2.11",
+	["p3.freedns.controld.com"] = "76.76.2.11",
+	["dns.mullvad.net"] = "194.242.2.2",
 	["dns.alidns.com"] = "223.5.5.5",
 	["doh.pub"] = "1.12.12.12",
 	["dot.pub"] = "1.12.12.12",
 	["doh.360.cn"] = "101.226.4.6",
+	["dot.360.cn"] = "101.226.4.6",
 }
 
 local function get_log_level(s)
@@ -1825,23 +1834,74 @@ function gen_config(var)
 				detour = default_outTag,
 			}
 
+			local function parse_dot_doq_spec(raw, fallback_port)
+				local s = api.trim(tostring(raw or "")):gsub("^tls://", ""):gsub("^quic://", ""):gsub("/.*$", "")
+				local main_part, bind_ip = s:match("^([^,]+),(.+)$")
+				if not main_part then main_part = s end
+				if bind_ip then bind_ip = api.trim(bind_ip):gsub("^%[", ""):gsub("%]$", "") end
+				local host, port_str
+				if main_part:sub(1, 1) == "[" then
+					host, port_str = main_part:match("^%[([^%]]+)%][:#]?(%d*)$")
+				else
+					local colon_cnt = select(2, main_part:gsub(":", ""))
+					if main_part:find("#") then
+						host, port_str = main_part:match("^([^#]+)#(%d+)$")
+					elseif colon_cnt == 1 then
+						host, port_str = main_part:match("^([^:]+):(%d+)$")
+					end
+				end
+				host = api.trim(host or main_part)
+				local pnum = tonumber(port_str) or tonumber(fallback_port) or 853
+				return host, pnum, (bind_ip and bind_ip ~= "" and bind_ip or nil)
+			end
+
+			local function bind_encrypted_dns_hostname(hostname, explicit_ip)
+				if not hostname or hostname == "" or api.is_ip(hostname) or not api.datatypes.hostname(hostname) then
+					return
+				end
+				local rip = explicit_ip or KNOWN_DOH_IPS[hostname:lower()]
+				if rip then
+					if not hosts_predefined then hosts_predefined = {} end
+					hosts_predefined[hostname] = rip
+					remote_server_domain_resolver = "hosts"
+				elseif default_outTag and default_outTag ~= "direct" and default_outTag ~= "block" and not api.is_local_ip(hostname) then
+					table.insert(dns.servers, {
+						tag = "remote_bootstrap",
+						type = "tcp",
+						server = api.is_returnhome_mode() and "223.5.5.5" or "1.1.1.1",
+						server_port = 53,
+						detour = default_outTag,
+					})
+					remote_server_domain_resolver = "remote_bootstrap"
+				else
+					GLOBAL.DNS_HOSTNAME[hostname] = true
+					remote_server_domain_resolver = "direct"
+				end
+			end
+
 			if remote_dns_udp_server then
-				local server_port = tonumber(remote_dns_udp_port) or 53
-				remote_server.type = "udp"
-				remote_server.server = remote_dns_udp_server
-				remote_server.server_port = server_port
 				if remote_dns_quic then
+					local q_host, q_port, q_ip = parse_dot_doq_spec(remote_dns_udp_server, tonumber(remote_dns_udp_port) or 853)
 					remote_server.type = "quic"
-					remote_server.server_port = tonumber(remote_dns_udp_port) or 853
+					remote_server.server = q_host
+					remote_server.server_port = q_port
+					bind_encrypted_dns_hostname(q_host, q_ip)
+				else
+					remote_server.type = "udp"
+					remote_server.server = remote_dns_udp_server
+					remote_server.server_port = tonumber(remote_dns_udp_port) or 53
 				end
 			elseif remote_dns_tcp_server then
-				local server_port = tonumber(remote_dns_tcp_port) or 53
-				remote_server.type = "tcp"
-				remote_server.server = remote_dns_tcp_server
-				remote_server.server_port = server_port
 				if remote_dns_tls then
+					local t_host, t_port, t_ip = parse_dot_doq_spec(remote_dns_tcp_server, tonumber(remote_dns_tcp_port) or 853)
 					remote_server.type = "tls"
-					remote_server.server_port = tonumber(remote_dns_tcp_port) or 853
+					remote_server.server = t_host
+					remote_server.server_port = t_port
+					bind_encrypted_dns_hostname(t_host, t_ip)
+				else
+					remote_server.type = "tcp"
+					remote_server.server = remote_dns_tcp_server
+					remote_server.server_port = tonumber(remote_dns_tcp_port) or 53
 				end
 			elseif remote_dns_doh then
 				local _a = api.parseDoH(remote_dns_doh)

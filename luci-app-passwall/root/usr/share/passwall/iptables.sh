@@ -228,6 +228,8 @@ load_acl() {
 			[ "$udp_proxy_drop_ports" = "default" ] && udp_proxy_drop_ports=$UDP_PROXY_DROP_PORTS
 			[ "$tcp_redir_ports" = "default" ] && tcp_redir_ports=$TCP_REDIR_PORTS
 			[ "$udp_redir_ports" = "default" ] && udp_redir_ports=$UDP_REDIR_PORTS
+			[ "$tcp_redir_ports" = "disable" ] && tcp_no_redir_ports="1:65535"
+			[ "$udp_redir_ports" = "disable" ] && udp_no_redir_ports="1:65535"
 
 			[ -n "$(get_cache_var "ACL_${sid}_node")" ] && node=$(get_cache_var "ACL_${sid}_node")
 			[ -n "$(get_cache_var "ACL_${sid}_redir_port")" ] && {
@@ -457,7 +459,7 @@ load_acl() {
 						[ "${use_direct_list}" = "1" ] && $ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} $(dst $IPSET_WHITE6) -j RETURN 2>/dev/null
 					}
 
-					[ "$acl_core_drop" != "1" ] && [ "$tcp_proxy_drop_ports" != "disable" ] && {
+					[ -n "$tcp_port" ] && [ "$acl_core_drop" != "1" ] && [ "$tcp_proxy_drop_ports" != "disable" ] && {
 						[ "$PROXY_IPV6" = "1" ] && [ "$_ipv4" != "1" ] && {
 							[ "${use_fakedns}" = "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $tcp_proxy_drop_ports "-d $FAKE_IP_6 -j MARK --set-mark 88" 2>/dev/null
 							[ "${use_proxy_list}" = "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $tcp_proxy_drop_ports "$(dst $black6_set_name) -j MARK --set-mark 88" 2>/dev/null
@@ -475,7 +477,7 @@ load_acl() {
 						echolog "     - ${msg}屏蔽代理 TCP 端口[${tcp_proxy_drop_ports}]"
 					}
 
-					[ "$acl_core_drop" != "1" ] && [ "$udp_proxy_drop_ports" != "disable" ] && {
+					[ -n "$udp_port" ] && [ "$acl_core_drop" != "1" ] && [ "$udp_proxy_drop_ports" != "disable" ] && {
 						[ "$PROXY_IPV6" = "1" ] && [ "$_ipv4" != "1" ] && {
 							[ "${use_fakedns}" = "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_proxy_drop_ports "-d $FAKE_IP_6 -j MARK --set-mark 88" 2>/dev/null
 							[ "${use_proxy_list}" = "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_proxy_drop_ports "$(dst $black6_set_name) -j MARK --set-mark 88" 2>/dev/null
@@ -577,23 +579,27 @@ load_acl() {
 		msg="【默认】，"
 		local ipt_tmp=$ipt_n
 		[ -n "${is_tproxy}" ] && ipt_tmp=$ipt_m
+		local _cl_tcp_no_redir="$TCP_NO_REDIR_PORTS"
+		local _cl_udp_no_redir="$UDP_NO_REDIR_PORTS"
+		[ "$TCP_REDIR_PORTS" = "disable" ] && _cl_tcp_no_redir="1:65535"
+		[ "$UDP_REDIR_PORTS" = "disable" ] && _cl_udp_no_redir="1:65535"
 
-		[ "$TCP_NO_REDIR_PORTS" != "disable" ] && {
-			add_port_rules "$ip6t_m -A PSW $(comment "默认") -p tcp" $TCP_NO_REDIR_PORTS "-j RETURN"
-			add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $TCP_NO_REDIR_PORTS "-j RETURN"
-			if ! has_1_65535 "$TCP_NO_REDIR_PORTS"; then
-				echolog "     - ${msg}不代理 TCP 端口[${TCP_NO_REDIR_PORTS}]"
+		[ "$_cl_tcp_no_redir" != "disable" ] && {
+			add_port_rules "$ip6t_m -A PSW $(comment "默认") -p tcp" $_cl_tcp_no_redir "-j RETURN"
+			add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_cl_tcp_no_redir "-j RETURN"
+			if ! has_1_65535 "$_cl_tcp_no_redir"; then
+				echolog "     - ${msg}不代理 TCP 端口[${_cl_tcp_no_redir}]"
 			else
 				unset TCP_PROXY_MODE
 				echolog "     - ${msg}不代理所有 TCP 端口"
 			fi
 		}
 
-		[ "$UDP_NO_REDIR_PORTS" != "disable" ] && {
-			add_port_rules "$ip6t_m -A PSW $(comment "默认") -p udp" $UDP_NO_REDIR_PORTS "-j RETURN"
-			add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_NO_REDIR_PORTS "-j RETURN"
-			if ! has_1_65535 "$UDP_NO_REDIR_PORTS"; then
-				echolog "     - ${msg}不代理 UDP 端口[${UDP_NO_REDIR_PORTS}]"
+		[ "$_cl_udp_no_redir" != "disable" ] && {
+			add_port_rules "$ip6t_m -A PSW $(comment "默认") -p udp" $_cl_udp_no_redir "-j RETURN"
+			add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $_cl_udp_no_redir "-j RETURN"
+			if ! has_1_65535 "$_cl_udp_no_redir"; then
+				echolog "     - ${msg}不代理 UDP 端口[${_cl_udp_no_redir}]"
 			else
 				unset UDP_PROXY_MODE
 				echolog "     - ${msg}不代理所有 UDP 端口"
@@ -636,7 +642,7 @@ load_acl() {
 				[ "${USE_DIRECT_LIST}" = "1" ] && $ip6t_m -A PSW $(comment "默认") $(dst $IPSET_WHITE6) -j RETURN 2>/dev/null
 			}
 
-			[ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ -n "${TCP_PROXY_MODE}" ] && [ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "默认") -p tcp" $TCP_PROXY_DROP_PORTS "-d $FAKE_IP_6 -j MARK --set-mark 88"
 					[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "默认") -p tcp" $TCP_PROXY_DROP_PORTS "$(dst $IPSET_BLACK6) -j MARK --set-mark 88"
@@ -654,7 +660,7 @@ load_acl() {
 				echolog "     - ${msg}屏蔽代理 TCP 端口[${TCP_PROXY_DROP_PORTS}]"
 			}
 
-			[ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ -n "${UDP_PROXY_MODE}" ] && [ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "默认") -p udp" $UDP_PROXY_DROP_PORTS "-d $FAKE_IP_6 -j MARK --set-mark 88"
 					[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ip6t_m -A PSW $(comment "默认") -p udp" $UDP_PROXY_DROP_PORTS "$(dst $IPSET_BLACK6) -j MARK --set-mark 88"
@@ -1162,22 +1168,27 @@ add_firewall_rule() {
 		fi
 
 		msg="【路由器本机】，"
-		[ "$TCP_NO_REDIR_PORTS" != "disable" ] && {
-			add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $TCP_NO_REDIR_PORTS "-j RETURN"
-			add_port_rules "$ip6t_m -A PSW_OUTPUT -p tcp" $TCP_NO_REDIR_PORTS "-j RETURN"
-			if ! has_1_65535 "$TCP_NO_REDIR_PORTS"; then
-				echolog "  - ${msg}不代理 TCP 端口[${TCP_NO_REDIR_PORTS}]"
+		local _lo_tcp_no_redir="$TCP_NO_REDIR_PORTS"
+		local _lo_udp_no_redir="$UDP_NO_REDIR_PORTS"
+		[ "$TCP_REDIR_PORTS" = "disable" ] && _lo_tcp_no_redir="1:65535"
+		[ "$UDP_REDIR_PORTS" = "disable" ] && _lo_udp_no_redir="1:65535"
+
+		[ "$_lo_tcp_no_redir" != "disable" ] && {
+			add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_tcp_no_redir "-j RETURN"
+			add_port_rules "$ip6t_m -A PSW_OUTPUT -p tcp" $_lo_tcp_no_redir "-j RETURN"
+			if ! has_1_65535 "$_lo_tcp_no_redir"; then
+				echolog "  - ${msg}不代理 TCP 端口[${_lo_tcp_no_redir}]"
 			else
 				unset LOCALHOST_TCP_PROXY_MODE
 				echolog "  - ${msg}不代理所有 TCP 端口"
 			fi
 		}
 
-		[ "$UDP_NO_REDIR_PORTS" != "disable" ] && {
-			add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_NO_REDIR_PORTS "-j RETURN"
-			add_port_rules "$ip6t_m -A PSW_OUTPUT -p udp" $UDP_NO_REDIR_PORTS "-j RETURN"
-			if ! has_1_65535 "$UDP_NO_REDIR_PORTS"; then
-				echolog "  - ${msg}不代理 UDP 端口[${UDP_NO_REDIR_PORTS}]"
+		[ "$_lo_udp_no_redir" != "disable" ] && {
+			add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $_lo_udp_no_redir "-j RETURN"
+			add_port_rules "$ip6t_m -A PSW_OUTPUT -p udp" $_lo_udp_no_redir "-j RETURN"
+			if ! has_1_65535 "$_lo_udp_no_redir"; then
+				echolog "  - ${msg}不代理 UDP 端口[${_lo_udp_no_redir}]"
 			else
 				unset LOCALHOST_UDP_PROXY_MODE
 				echolog "  - ${msg}不代理所有 UDP 端口"
@@ -1217,7 +1228,7 @@ add_firewall_rule() {
 		fi
 
 		[ -n "${LOCALHOST_TCP_PROXY_MODE}" ] || [ -n "${LOCALHOST_UDP_PROXY_MODE}" ] && {
-			[ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ -n "${LOCALHOST_TCP_PROXY_MODE}" ] && [ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && add_port_rules "$ip6t_m -A PSW_OUTPUT -p tcp" $TCP_PROXY_DROP_PORTS "-d $FAKE_IP_6 -j MARK --set-mark 88"
 					[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ip6t_m -A PSW_OUTPUT -p tcp" $TCP_PROXY_DROP_PORTS "$(dst $IPSET_BLACK6) -j MARK --set-mark 88"
@@ -1235,7 +1246,7 @@ add_firewall_rule() {
 				echolog "  - ${msg}屏蔽代理 TCP 端口[${TCP_PROXY_DROP_PORTS}]"
 			}
 
-			[ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ -n "${LOCALHOST_UDP_PROXY_MODE}" ] && [ "$GLOBAL_CORE_DROP_PORTS" != "1" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && add_port_rules "$ip6t_m -A PSW_OUTPUT -p udp" $UDP_PROXY_DROP_PORTS "-d $FAKE_IP_6 -j MARK --set-mark 88"
 					[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ip6t_m -A PSW_OUTPUT -p udp" $UDP_PROXY_DROP_PORTS "$(dst $IPSET_BLACK6) -j MARK --set-mark 88"

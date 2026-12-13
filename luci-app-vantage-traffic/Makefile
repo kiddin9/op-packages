@@ -15,8 +15,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vantage-traffic
-PKG_VERSION:=1.3.7
-PKG_RELEASE:=10
+PKG_VERSION:=1.3.8
+PKG_RELEASE:=11
 PKG_LICENSE:=GPL-3.0-or-later
 
 LUCI_TITLE:=Vantage per-device traffic (experimental)

@@ -10,8 +10,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-theme-vantage
-PKG_VERSION:=1.3.7
-PKG_RELEASE:=75
+PKG_VERSION:=1.3.8
+PKG_RELEASE:=76
 PKG_LICENSE:=GPL-3.0-or-later OFL-1.1
 
 LUCI_TITLE:=Vantage theme

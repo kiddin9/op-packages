@@ -118,7 +118,112 @@ run_redir2socks() {
 }
 
 sanitize_doh_val() {
-	printf '%s' "$1" | tr -d ' \t\r\n;\x27"`$\\&|<>()'
+	local v
+	v=$(printf '%s' "$1" | tr -d ' \t\r\n;\047"`$\\&|<>()')
+	case "$v" in
+		https://208.67.222.222/dns-query*|https://208.67.220.220/dns-query*)
+			v="https://doh.opendns.com/dns-query,146.112.41.2"
+		;;
+		https://dns.adguard.com/dns-query*)
+			v="https://dns.adguard-dns.com/dns-query,94.140.14.14"
+		;;
+		https://doh.libredns.gr/ads*)
+			v="https://doh.libredns.gr/noads,116.202.176.26"
+		;;
+	esac
+	printf '%s' "$v"
+}
+
+resolve_effective_doh() {
+	local raw=$(sanitize_doh_val "$1")
+	local is_rh="${2:-0}"
+	local proto="${3:-doh}"
+	if [ "$is_rh" = "1" ]; then
+		case "$raw" in
+			""|*1.1.1.*|*1.0.0.*|*cloudflare*|*8.8.*|*dns.google*|*9.9.9.9*|*149.112.*|*quad9*|*208.67.*|*146.112.*|*opendns*|*adguard*|*controld*|*libredns*|*mullvad*)
+				raw="https://223.5.5.5/dns-query"
+			;;
+		esac
+		if [ "$proto" = "http3" ]; then
+			case "$raw" in
+				*1.12.12.12*|*120.53.53.53*|*doh.pub*|*dot.pub*|*360.cn*|*101.226.*)
+					raw="https://223.5.5.5/dns-query"
+				;;
+			esac
+		fi
+	else
+		case "$raw" in
+			""|*223.5.5.5*|*223.6.6.6*|*alidns*|*1.12.12.12*|*120.53.53.53*|*doh.pub*|*dot.pub*|*360.cn*|*101.226.*)
+				raw="https://1.1.1.1/dns-query"
+			;;
+		esac
+		if [ "$proto" = "http3" ]; then
+			case "$raw" in
+				*9.9.9.9*|*149.112.*|*quad9*|*208.67.*|*146.112.*|*opendns*|*libredns*)
+					raw="https://1.1.1.1/dns-query"
+				;;
+			esac
+		fi
+	fi
+	printf '%s' "$raw"
+}
+
+resolve_effective_dot_doq() {
+	local raw=$(sanitize_dns_endpoint "$1")
+	local is_rh="${2:-0}"
+	local proto="${3:-tls}"
+	local low=$(printf '%s' "$raw" | tr 'A-Z' 'a-z')
+	local host="${low%%,*}"
+	host="${host%%[:#]*}"
+	if [ "$is_rh" = "1" ]; then
+		case "$host" in
+			""|1.1.1.*|1.0.0.*|*cloudflare*|one.one.one.one|8.8.*|*dns.google*|9.9.9.9|149.112.*|*quad9*|208.67.*|146.112.*|*opendns*|94.140.*|*adguard*|76.76.*|*controld*|*libredns*|*mullvad*|119.29.*|119.28.*|114.114.*|180.184.*)
+				raw="dns.alidns.com,223.5.5.5"
+			;;
+		esac
+		if [ "$proto" = "quic" ]; then
+			host=$(printf '%s' "${raw%%,*}" | tr 'A-Z' 'a-z')
+			host="${host%%[:#]*}"
+			case "$host" in
+				1.12.12.12|120.53.53.53|dot.pub|doh.pub|dot.360.cn|doh.360.cn|101.226.*)
+					raw="dns.alidns.com,223.5.5.5"
+				;;
+				223.5.5.5) raw="dns.alidns.com,223.5.5.5" ;;
+				223.6.6.6) raw="dns.alidns.com,223.6.6.6" ;;
+			esac
+		fi
+	else
+		case "$host" in
+			""|223.5.5.5|223.6.6.6|*alidns*|1.12.12.12|120.53.53.53|dot.pub|doh.pub|119.29.*|119.28.*|114.114.*|180.184.*|*360.cn*|101.226.*)
+				if [ "$proto" = "quic" ]; then
+					raw="dns.adguard-dns.com,94.140.14.14"
+				else
+					raw="1.1.1.1"
+				fi
+			;;
+		esac
+		if [ "$proto" = "quic" ]; then
+			host=$(printf '%s' "${raw%%,*}" | tr 'A-Z' 'a-z')
+			host="${host%%[:#]*}"
+			case "$host" in
+				1.1.1.*|1.0.0.*|*cloudflare*|one.one.one.one|8.8.*|*dns.google*|9.9.9.9|149.112.*|*quad9*|208.67.*|146.112.*|*opendns*|*libredns*)
+					raw="dns.adguard-dns.com,94.140.14.14"
+				;;
+				94.140.14.14) raw="dns.adguard-dns.com,94.140.14.14" ;;
+				94.140.14.140) raw="unfiltered.adguard-dns.com,94.140.14.140" ;;
+				76.76.2.11) raw="p0.freedns.controld.com,76.76.2.11" ;;
+			esac
+		else
+			host=$(printf '%s' "${raw%%,*}" | tr 'A-Z' 'a-z')
+			host="${host%%[:#]*}"
+			case "$host" in
+				208.67.222.222|208.67.220.220) raw="dns.opendns.com,${host}" ;;
+				94.140.14.14) raw="dns.adguard-dns.com,94.140.14.14" ;;
+				94.140.14.140) raw="unfiltered.adguard-dns.com,94.140.14.140" ;;
+			esac
+		fi
+	fi
+	printf '%s' "$raw"
 }
 
 run_singbox() {
@@ -193,27 +298,27 @@ run_singbox() {
 
 	[ -n "$remote_dns_query_strategy" ] && json_add_string "remote_dns_query_strategy" "${remote_dns_query_strategy}"
 	case "$remote_dns_protocol" in
-		udp|quic)
+		udp)
 			local _dns_address=$(echo "$remote_dns_udp_server" | awk -F '#' '{print $1}')
-			local default_port=53
-			[ "$remote_dns_protocol" = "quic" ] && {
-				default_port=853
-				json_add_string "remote_dns_quic" "1"
-			}
-			local _dns_port=$(echo "$remote_dns_udp_server" | awk -F '#' -v def="$default_port" '{print ($2 ? $2 : def)}')
+			local _dns_port=$(echo "$remote_dns_udp_server" | awk -F '#' '{print ($2 ? $2 : 53)}')
 			json_add_string "remote_dns_udp_server" "$_dns_address"
 			json_add_string "remote_dns_udp_port" "$_dns_port"
 		;;
-		tcp|tls)
+		quic)
+			json_add_string "remote_dns_quic" "1"
+			json_add_string "remote_dns_udp_server" "$remote_dns_udp_server"
+			json_add_string "remote_dns_udp_port" "853"
+		;;
+		tcp)
 			local _dns_address=$(echo "$remote_dns_tcp_server" | awk -F '#' '{print $1}')
-			local default_port=53
-			[ "$remote_dns_protocol" = "tls" ] && {
-				default_port=853
-				json_add_string "remote_dns_tls" "1"
-			}
-			local _dns_port=$(echo "$remote_dns_tcp_server" | awk -F '#' -v def="$default_port" '{print ($2 ? $2 : def)}')
+			local _dns_port=$(echo "$remote_dns_tcp_server" | awk -F '#' '{print ($2 ? $2 : 53)}')
 			json_add_string "remote_dns_tcp_server" "$_dns_address"
 			json_add_string "remote_dns_tcp_port" "$_dns_port"
+		;;
+		tls)
+			json_add_string "remote_dns_tls" "1"
+			json_add_string "remote_dns_tcp_server" "$remote_dns_tcp_server"
+			json_add_string "remote_dns_tcp_port" "853"
 		;;
 		doh|http3)
 			json_add_string "remote_dns_doh" "$remote_dns_doh"
@@ -675,7 +780,9 @@ start_global() {
 					_args="${_args} direct_dns_tcp_server=$(normalize_dns "$(config_n_get @global[0] direct_dns "${DEF_DIRECT_DNS_IP}:53")")"
 				;;
 				doh|http3)
-					local _direct_doh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH}")")
+					local _ddoh_is_rh=0
+					is_returnhome_mode || _ddoh_is_rh=1
+					local _direct_doh=$(resolve_effective_doh "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH}")" "${_ddoh_is_rh}" "${_sb_direct_mode}")
 					_args="${_args} direct_dns_doh=${_direct_doh} bootstrap_dns_server=${LOCAL_DNS}"
 					[ "$_sb_direct_mode" = "http3" ] && _args="${_args} direct_dns_http3=1"
 					if [ "$ENABLED_ACLS" = "1" ] || [ "$SIMPLE_DNS_PASSTHROUGH" != "1" ]; then
@@ -690,13 +797,21 @@ start_global() {
 
 			_args="${_args} remote_dns_protocol=${v2ray_dns_mode}"
 			case "$v2ray_dns_mode" in
-				udp|quic)
+				udp)
 					_args="${_args} remote_dns_udp_server=${REMOTE_DNS}"
-					resolve_dns_log="Sing-Box DNS(127.0.0.1#${resolve_dns_port}) -> ${v2ray_dns_mode}://${REMOTE_DNS}"
+					resolve_dns_log="Sing-Box DNS(127.0.0.1#${resolve_dns_port}) -> udp://${REMOTE_DNS}"
 				;;
-				tcp|tls)
+				quic)
+					_args="${_args} remote_dns_udp_server=${EFFECTIVE_REMOTE_DOT}"
+					resolve_dns_log="Sing-Box DNS(127.0.0.1#${resolve_dns_port}) -> quic://${EFFECTIVE_REMOTE_DOT}"
+				;;
+				tcp)
 					_args="${_args} remote_dns_tcp_server=${REMOTE_DNS}"
-					resolve_dns_log="Sing-Box DNS(127.0.0.1#${resolve_dns_port}) -> ${v2ray_dns_mode}://${REMOTE_DNS}"
+					resolve_dns_log="Sing-Box DNS(127.0.0.1#${resolve_dns_port}) -> tcp://${REMOTE_DNS}"
+				;;
+				tls)
+					_args="${_args} remote_dns_tcp_server=${EFFECTIVE_REMOTE_DOT}"
+					resolve_dns_log="Sing-Box DNS(127.0.0.1#${resolve_dns_port}) -> tls://${EFFECTIVE_REMOTE_DOT}"
 				;;
 				doh|http3)
 					local remote_dns_doh="${EFFECTIVE_REMOTE_DOH}"
@@ -715,11 +830,11 @@ start_global() {
 		}
 		_args="${_args} use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
 		if [ "$SIMPLE_DNS_PASSTHROUGH" = "1" ]; then
-			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_REDIR_PORTS" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				_args="${_args} tcp_proxy_drop_ports=$TCP_PROXY_DROP_PORTS"
 				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 TCP 端口[${TCP_PROXY_DROP_PORTS}]（直连保留）"
 			}
-			[ "$UDP_PROXY_MODE" != "disable" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ "$UDP_PROXY_MODE" != "disable" ] && [ "$UDP_REDIR_PORTS" != "disable" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
 				_args="${_args} udp_proxy_drop_ports=$UDP_PROXY_DROP_PORTS"
 				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 UDP 端口[${UDP_PROXY_DROP_PORTS}]（直连保留 QUIC/HTTP3）"
 			}
@@ -786,7 +901,9 @@ start_global() {
 					_args="${_args} direct_dns_tcp_server=$(normalize_dns "$(config_n_get @global[0] direct_dns "${DEF_DIRECT_DNS_IP}:53")")"
 				;;
 				doh|http3)
-					local _direct_doh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH}")")
+					local _xr_ddoh_is_rh=0
+					is_returnhome_mode || _xr_ddoh_is_rh=1
+					local _direct_doh=$(resolve_effective_doh "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH}")" "${_xr_ddoh_is_rh}" "doh")
 					_args="${_args} direct_dns_doh=${_direct_doh} bootstrap_dns_server=${LOCAL_DNS}"
 				;;
 				*)
@@ -818,11 +935,11 @@ start_global() {
 		}
 		_args="${_args} use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
 		if [ "$SIMPLE_DNS_PASSTHROUGH" = "1" ]; then
-			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_REDIR_PORTS" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				_args="${_args} tcp_proxy_drop_ports=$TCP_PROXY_DROP_PORTS"
 				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 TCP 端口[${TCP_PROXY_DROP_PORTS}]（直连保留）"
 			}
-			[ "$UDP_PROXY_MODE" != "disable" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
+			[ "$UDP_PROXY_MODE" != "disable" ] && [ "$UDP_REDIR_PORTS" != "disable" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
 				_args="${_args} udp_proxy_drop_ports=$UDP_PROXY_DROP_PORTS"
 				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 UDP 端口[${UDP_PROXY_DROP_PORTS}]（直连保留 QUIC/HTTP3）"
 			}
@@ -1193,7 +1310,11 @@ start_dns() {
 			v2ray_local_dns="direct_dns_tcp_server=${DIRECT_DNS}"
 		;;
 		doh|http3)
-			local _direct_doh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH:-https://223.5.5.5/dns-query}")")
+			local _st_ddoh_is_rh=0
+			is_returnhome_mode || _st_ddoh_is_rh=1
+			local _st_ddoh_proto="doh"
+			[ "$direct_dns_mode" = "http3" ] && [ "$DNS_MODE" = "sing-box" ] && _st_ddoh_proto="http3"
+			local _direct_doh=$(resolve_effective_doh "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH:-https://223.5.5.5/dns-query}")" "${_st_ddoh_is_rh}" "${_st_ddoh_proto}")
 			local _bootstrap_dns="${LOCAL_DNS}"
 			IPT_APPEND_DNS=""
 			local _doh_url _doh_host _doh_port _doh_boot
@@ -1292,13 +1413,21 @@ start_dns() {
 			_args="${_args} dns_listen_port=${NEXT_DNS_LISTEN_PORT}"
 			_args="${_args} remote_dns_protocol=${v2ray_dns_mode}"
 			case "$v2ray_dns_mode" in
-				udp|quic)
+				udp)
 					_args="${_args} remote_dns_udp_server=${REMOTE_DNS}"
-					echolog "  - Sing-Box DNS(${TUN_DNS}) -> ${v2ray_dns_mode}://${REMOTE_DNS}"
+					echolog "  - Sing-Box DNS(${TUN_DNS}) -> udp://${REMOTE_DNS}"
 				;;
-				tcp|tls)
+				quic)
+					_args="${_args} remote_dns_udp_server=${EFFECTIVE_REMOTE_DOT}"
+					echolog "  - Sing-Box DNS(${TUN_DNS}) -> quic://${EFFECTIVE_REMOTE_DOT}"
+				;;
+				tcp)
 					_args="${_args} remote_dns_tcp_server=${REMOTE_DNS}"
-					echolog "  - Sing-Box DNS(${TUN_DNS}) -> ${v2ray_dns_mode}://${REMOTE_DNS}"
+					echolog "  - Sing-Box DNS(${TUN_DNS}) -> tcp://${REMOTE_DNS}"
+				;;
+				tls)
+					_args="${_args} remote_dns_tcp_server=${EFFECTIVE_REMOTE_DOT}"
+					echolog "  - Sing-Box DNS(${TUN_DNS}) -> tls://${EFFECTIVE_REMOTE_DOT}"
 				;;
 				doh|http3)
 					local remote_dns_doh="${EFFECTIVE_REMOTE_DOH}"
@@ -1465,7 +1594,11 @@ acl_app() {
 			if [ -z "$has_enabled" ] && [ "$ENABLED_DEFAULT_ACL" != "1" ] && [ -z "$DIRECT_RESOLVE_DNS_PORT" ]; then
 				local _acl_ddm=$(config_n_get @global[0] direct_dns_mode "auto")
 				if [ "$_acl_ddm" = "doh" ] || [ "$_acl_ddm" = "http3" ]; then
-					local _acl_ddoh=$(sanitize_doh_val "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH:-https://223.5.5.5/dns-query}")")
+					local _acl_ddoh_is_rh=0
+					is_returnhome_mode || _acl_ddoh_is_rh=1
+					local _acl_ddoh_proto="doh"
+					[ "$_acl_ddm" = "http3" ] && [ -n "$SINGBOX_BIN" ] && _acl_ddoh_proto="http3"
+					local _acl_ddoh=$(resolve_effective_doh "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH:-https://223.5.5.5/dns-query}")" "${_acl_ddoh_is_rh}" "${_acl_ddoh_proto}")
 					local _acl_boot="${LOCAL_DNS}"
 					v2ray_local_dns="direct_dns_doh=${_acl_ddoh} bootstrap_dns_server=${_acl_boot}"
 					[ "$_acl_ddm" = "http3" ] && [ -n "$SINGBOX_BIN" ] && v2ray_local_dns="${v2ray_local_dns} direct_dns_http3=1"
@@ -1579,35 +1712,27 @@ acl_app() {
 					_acl_is_rh=1
 				fi
 				if [ "$_acl_is_rh" = "1" ]; then
-					local _acl_raw_rdns="${remote_dns:-$(config_n_get @global[0] remote_dns '223.5.5.5')}"
+					local _acl_raw_rdns=$(normalize_plain_dns "${remote_dns:-$(config_n_get @global[0] remote_dns '223.5.5.5')}" "223.5.5.5")
 					case "${_acl_raw_rdns%%[:#]*}" in
-						""|1.1.1.1|1.1.1.2|8.8.8.8|8.8.4.4|9.9.9.9|149.112.112.112|208.67.220.220|208.67.222.222)
+						""|1.1.1.*|1.0.0.*|8.8.*|9.9.9.9|149.112.*|208.67.*|146.112.*|94.140.*|76.76.*)
 							_acl_raw_rdns="223.5.5.5"
-							;;
+						;;
 					esac
 					remote_dns=$(normalize_dns "$_acl_raw_rdns")
-					local _acl_raw_rdoh=$(sanitize_doh_val "${remote_dns_doh:-$(config_n_get @global[0] remote_dns_doh 'https://223.5.5.5/dns-query')}")
-					case "$_acl_raw_rdoh" in
-						""|*1.1.1.*|*cloudflare-dns*|*8.8.*|*dns.google*|*9.9.9.9*|*149.112.*|*208.67.*|*adguard*|*libredns*)
-							_acl_raw_rdoh="https://223.5.5.5/dns-query"
-							;;
-					esac
-					remote_dns_doh="$_acl_raw_rdoh"
+					local _acl_raw_rdot="${remote_dns_dot:-$(config_n_get @global[0] remote_dns_dot "${remote_dns}")}"
+					remote_dns_dot=$(resolve_effective_dot_doq "$_acl_raw_rdot" "1" "$v2ray_dns_mode")
+					remote_dns_doh=$(resolve_effective_doh "${remote_dns_doh:-$(config_n_get @global[0] remote_dns_doh 'https://223.5.5.5/dns-query')}" "1" "$v2ray_dns_mode")
 				else
-					local _acl_raw_rdns="${remote_dns:-$(config_n_get @global[0] remote_dns '1.1.1.1')}"
+					local _acl_raw_rdns=$(normalize_plain_dns "${remote_dns:-$(config_n_get @global[0] remote_dns '1.1.1.1')}" "1.1.1.1")
 					case "${_acl_raw_rdns%%[:#]*}" in
-						""|223.5.5.5|223.6.6.6|119.29.29.29|119.28.28.28|114.114.114.114|114.114.115.115|180.184.1.1|180.184.2.2)
+						""|223.5.5.5|223.6.6.6|119.29.*|119.28.*|114.114.*|180.184.*|1.12.12.12|120.53.53.53|101.226.*)
 							_acl_raw_rdns="1.1.1.1"
-							;;
+						;;
 					esac
 					remote_dns=$(normalize_dns "$_acl_raw_rdns")
-					local _acl_raw_rdoh=$(sanitize_doh_val "${remote_dns_doh:-$(config_n_get @global[0] remote_dns_doh 'https://1.1.1.1/dns-query')}")
-					case "$_acl_raw_rdoh" in
-						""|*223.5.5.5*|*223.6.6.6*|*alidns*|*1.12.12.12*|*120.53.53.53*|*doh.pub*)
-							_acl_raw_rdoh="https://1.1.1.1/dns-query"
-							;;
-					esac
-					remote_dns_doh="$_acl_raw_rdoh"
+					local _acl_raw_rdot="${remote_dns_dot:-$(config_n_get @global[0] remote_dns_dot "${remote_dns}")}"
+					remote_dns_dot=$(resolve_effective_dot_doq "$_acl_raw_rdot" "0" "$v2ray_dns_mode")
+					remote_dns_doh=$(resolve_effective_doh "${remote_dns_doh:-$(config_n_get @global[0] remote_dns_doh 'https://1.1.1.1/dns-query')}" "0" "$v2ray_dns_mode")
 				fi
 			fi
 
@@ -1687,7 +1812,7 @@ acl_app() {
 							echolog "  * 访问控制【${remarks}】节点非单进程原生核心接管，已自动回退 FakeDNS 为真实远程 DNS 解析。"
 						fi
 
-						local dns_cache_str="${dns_mode}_${v2ray_dns_mode}_${remote_dns}_${remote_dns_doh}_${remote_dns_client_ip}_${remote_fakedns}_${remote_rewrite_ttl}_${filter_proxy_ipv6}_${_acl_is_rh}"
+						local dns_cache_str="${dns_mode}_${v2ray_dns_mode}_${remote_dns}_${remote_dns_dot}_${remote_dns_doh}_${remote_dns_client_ip}_${remote_fakedns}_${remote_rewrite_ttl}_${filter_proxy_ipv6}_${_acl_is_rh}"
 						dns_cache_key="$(echo -n "${dns_cache_str}" | md5sum | cut -d " " -f1)"
 
 						if [ "$remote_fakedns" = "1" ] || ([ "$protocol" = "_shunt" ] && [ "$(config_n_get $node fakedns)" = "1" ]); then
@@ -1708,8 +1833,11 @@ acl_app() {
 									[ "${dns_mode}" = "sing-box" ] && type="singbox"
 									remote_dns_query_strategy="UseIP"
 									[ "$filter_proxy_ipv6" = "1" ] && remote_dns_query_strategy="UseIPv4"
+									local _acl_udp_srv="${remote_dns}" _acl_tcp_srv="${remote_dns}"
+									[ "${v2ray_dns_mode}" = "quic" ] && _acl_udp_srv="${remote_dns_dot:-${remote_dns}}"
+									[ "${v2ray_dns_mode}" = "tls" ] && _acl_tcp_srv="${remote_dns_dot:-${remote_dns}}"
 									run_${type} flag=acl_${sid} type=$dns_mode dns_socks_address=127.0.0.1 dns_socks_port=$socks_port dns_listen_port=$dns_fwd_port \
-										remote_dns_protocol=${v2ray_dns_mode} remote_dns_udp_server=${remote_dns} remote_dns_tcp_server=${remote_dns} remote_dns_doh="${remote_dns_doh}" \
+										remote_dns_protocol=${v2ray_dns_mode} remote_dns_udp_server=${_acl_udp_srv} remote_dns_tcp_server=${_acl_tcp_srv} remote_dns_doh="${remote_dns_doh}" \
 										remote_dns_query_strategy=${remote_dns_query_strategy} remote_dns_client_ip=${remote_dns_client_ip} remote_rewrite_ttl=${remote_rewrite_ttl:-30} ${v2ray_local_dns} config_file=$config_file
 									set_cache_var "node_${node}_${dns_cache_key}" "$dns_fwd_port"
 								elif [ "$dns_mode" = "udp" ]; then
@@ -1816,7 +1944,10 @@ acl_app() {
 									remote_dns_query_strategy="UseIP"
 									[ "$filter_proxy_ipv6" = "1" ] && remote_dns_query_strategy="UseIPv4"
 									remote_dns_doh=$(sanitize_doh_val "${remote_dns_doh:-${EFFECTIVE_REMOTE_DOH}}")
-									_extra_param="${_extra_param} dns_listen_port=${_dns_port} remote_dns_protocol=${v2ray_dns_mode} remote_dns_udp_server=${remote_dns} remote_dns_tcp_server=${remote_dns}"
+									local _acl_in_udp="${remote_dns}" _acl_in_tcp="${remote_dns}"
+									[ "${v2ray_dns_mode}" = "quic" ] && _acl_in_udp="${remote_dns_dot:-${EFFECTIVE_REMOTE_DOT}}"
+									[ "${v2ray_dns_mode}" = "tls" ] && _acl_in_tcp="${remote_dns_dot:-${EFFECTIVE_REMOTE_DOT}}"
+									_extra_param="${_extra_param} dns_listen_port=${_dns_port} remote_dns_protocol=${v2ray_dns_mode} remote_dns_udp_server=${_acl_in_udp} remote_dns_tcp_server=${_acl_in_tcp}"
 									_extra_param="${_extra_param} remote_dns_doh=${remote_dns_doh} remote_dns_query_strategy=${remote_dns_query_strategy} remote_fakedns=${remote_fakedns:-0} remote_dns_client_ip=${remote_dns_client_ip}"
 									[ -n "${v2ray_local_dns}" ] && _extra_param="${_extra_param} ${v2ray_local_dns}"
 								}
@@ -1828,8 +1959,12 @@ acl_app() {
 								}
 								_extra_param="${_extra_param} use_proxy_list=$use_proxy_list use_gfw_list=$use_gfw_list chn_list=$chn_list"
 								if [ "$simple_dns_passthrough" = "1" ]; then
-									[ "$tcp_proxy_mode" != "disable" ] && [ "$_acl_tcp_drop" != "disable" ] && _extra_param="${_extra_param} tcp_proxy_drop_ports=$_acl_tcp_drop"
-									[ "$udp_proxy_mode" != "disable" ] && [ "$_acl_udp_drop" != "disable" ] && _extra_param="${_extra_param} udp_proxy_drop_ports=$_acl_udp_drop"
+									local _acl_eff_tredir="${tcp_redir_ports:-$TCP_REDIR_PORTS}"
+									local _acl_eff_uredir="${udp_redir_ports:-$UDP_REDIR_PORTS}"
+									[ "$_acl_eff_tredir" = "default" ] && _acl_eff_tredir="$TCP_REDIR_PORTS"
+									[ "$_acl_eff_uredir" = "default" ] && _acl_eff_uredir="$UDP_REDIR_PORTS"
+									[ "$tcp_proxy_mode" != "disable" ] && [ "$_acl_eff_tredir" != "disable" ] && [ "$_acl_tcp_drop" != "disable" ] && _extra_param="${_extra_param} tcp_proxy_drop_ports=$_acl_tcp_drop"
+									[ "$udp_proxy_mode" != "disable" ] && [ "$_acl_eff_uredir" != "disable" ] && [ "$_acl_udp_drop" != "disable" ] && _extra_param="${_extra_param} udp_proxy_drop_ports=$_acl_udp_drop"
 									set_cache_var "ACL_${sid}_core_drop_ports" "1"
 								fi
 								run_${type} flag=$node node=$node redir_port=$redir_port ${_extra_param} config_file=$config_file log_file=$log_file loglevel=$loglevel
@@ -2190,23 +2325,20 @@ get_config() {
 			DNS_MODE="tcp"
 		fi
 	fi
+	local _init_v2_proto=$(config_n_get @global[0] v2ray_dns_mode doh)
 	if is_returnhome_mode; then
 		DEF_DIRECT_DNS_IP="1.1.1.1"
 		DEF_DIRECT_DOH="https://1.1.1.1/dns-query"
-		local _raw_rdns=$(config_n_get @global[0] remote_dns 223.5.5.5)
+		local _raw_rdns=$(normalize_plain_dns "$(config_n_get @global[0] remote_dns 223.5.5.5)" "223.5.5.5")
 		case "${_raw_rdns%%[:#]*}" in
-			""|1.1.1.1|1.1.1.2|8.8.8.8|8.8.4.4|9.9.9.9|149.112.112.112|208.67.220.220|208.67.222.222)
+			""|1.1.1.*|1.0.0.*|8.8.*|9.9.9.9|149.112.*|208.67.*|146.112.*|94.140.*|76.76.*)
 				_raw_rdns="223.5.5.5"
-				;;
+			;;
 		esac
 		REMOTE_DNS=$(normalize_dns "$_raw_rdns")
-		local _raw_rdoh=$(sanitize_doh_val "$(config_n_get @global[0] remote_dns_doh "https://223.5.5.5/dns-query")")
-		case "$_raw_rdoh" in
-			""|*1.1.1.*|*cloudflare-dns*|*8.8.*|*dns.google*|*9.9.9.9*|*149.112.*|*208.67.*|*adguard*|*libredns*)
-				_raw_rdoh="https://223.5.5.5/dns-query"
-				;;
-		esac
-		EFFECTIVE_REMOTE_DOH="$_raw_rdoh"
+		local _raw_rdot=$(config_n_get @global[0] remote_dns_dot "${REMOTE_DNS}")
+		EFFECTIVE_REMOTE_DOT=$(resolve_effective_dot_doq "$_raw_rdot" "1" "$_init_v2_proto")
+		EFFECTIVE_REMOTE_DOH=$(resolve_effective_doh "$(config_n_get @global[0] remote_dns_doh "https://223.5.5.5/dns-query")" "1" "$_init_v2_proto")
 		if [ "$(config_n_get $NODE protocol)" != "_shunt" ]; then
 			USE_GFW_LIST=0
 			if [ "$CHN_LIST" = "0" ] && [ "$TCP_PROXY_MODE" = "proxy" ]; then
@@ -2226,8 +2358,16 @@ get_config() {
 	else
 		DEF_DIRECT_DNS_IP="223.5.5.5"
 		DEF_DIRECT_DOH="https://223.5.5.5/dns-query"
-		REMOTE_DNS=$(normalize_dns "$(config_n_get @global[0] remote_dns 1.1.1.1)")
-		EFFECTIVE_REMOTE_DOH=$(sanitize_doh_val "$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")")
+		local _raw_rdns=$(normalize_plain_dns "$(config_n_get @global[0] remote_dns 1.1.1.1)" "1.1.1.1")
+		case "${_raw_rdns%%[:#]*}" in
+			""|223.5.5.5|223.6.6.6|119.29.*|119.28.*|114.114.*|180.184.*|1.12.12.12|120.53.53.53|101.226.*)
+				_raw_rdns="1.1.1.1"
+			;;
+		esac
+		REMOTE_DNS=$(normalize_dns "$_raw_rdns")
+		local _raw_rdot=$(config_n_get @global[0] remote_dns_dot "${REMOTE_DNS}")
+		EFFECTIVE_REMOTE_DOT=$(resolve_effective_dot_doq "$_raw_rdot" "0" "$_init_v2_proto")
+		EFFECTIVE_REMOTE_DOH=$(resolve_effective_doh "$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")" "0" "$_init_v2_proto")
 	fi
 	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
 		USE_DIRECT_LIST=0

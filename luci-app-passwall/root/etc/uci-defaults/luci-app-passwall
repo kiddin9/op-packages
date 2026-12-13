@@ -222,11 +222,15 @@ if [ "$(uci -q get passwall.@global[0].node)" = "simpleshunt" ]; then
 			tls|quic) uci -q set passwall.@global[0].v2ray_dns_mode='tcp' ;;
 			*) uci -q set passwall.@global[0].v2ray_dns_mode='doh' ;;
 		esac
-		[ -z "$(uci -q get passwall.@global[0].remote_dns_doh)" ] && uci -q set passwall.@global[0].remote_dns_doh='https://1.1.1.1/dns-query'
+		if [ -z "$(uci -q get passwall.@global[0].remote_dns_doh)" ]; then
+			[ "$(uci -q get passwall.@global[0].network_mode)" = "returnhome" ] && uci -q set passwall.@global[0].remote_dns_doh='https://223.5.5.5/dns-query' || uci -q set passwall.@global[0].remote_dns_doh='https://1.1.1.1/dns-query'
+		fi
 	elif [ -x "$(command -v sing-box)" ]; then
 		uci -q set passwall.@global[0].dns_mode='sing-box'
 		[ -z "$cur_v2_dns" ] && uci -q set passwall.@global[0].v2ray_dns_mode='doh'
-		[ -z "$(uci -q get passwall.@global[0].remote_dns_doh)" ] && uci -q set passwall.@global[0].remote_dns_doh='https://1.1.1.1/dns-query'
+		if [ -z "$(uci -q get passwall.@global[0].remote_dns_doh)" ]; then
+			[ "$(uci -q get passwall.@global[0].network_mode)" = "returnhome" ] && uci -q set passwall.@global[0].remote_dns_doh='https://223.5.5.5/dns-query' || uci -q set passwall.@global[0].remote_dns_doh='https://1.1.1.1/dns-query'
+		fi
 	else
 		uci -q delete passwall.@global[0].node
 		uci -q set passwall.@global[0].dns_mode='tcp'
@@ -252,6 +256,21 @@ if [ -n "$old_sdns_mode" ]; then
 	esac
 fi
 unset old_sdns_mode
+for _doh_opt in remote_dns_doh direct_dns_doh; do
+	_cur_doh="$(uci -q get "passwall.@global[0].${_doh_opt}")"
+	case "$_cur_doh" in
+		https://208.67.222.222/dns-query*|https://208.67.220.220/dns-query*)
+			uci -q set "passwall.@global[0].${_doh_opt}=https://doh.opendns.com/dns-query,146.112.41.2"
+		;;
+		https://dns.adguard.com/dns-query*)
+			uci -q set "passwall.@global[0].${_doh_opt}=https://dns.adguard-dns.com/dns-query,94.140.14.14"
+		;;
+		https://doh.libredns.gr/ads*)
+			uci -q set "passwall.@global[0].${_doh_opt}=https://doh.libredns.gr/noads,116.202.176.26"
+		;;
+	esac
+done
+unset _doh_opt _cur_doh
 uci -q delete "passwall.@global[0].dns_shunt"
 uci -q delete "passwall.@global[0].use_default_dns"
 uci -q delete "passwall.@global[0].socks_server"

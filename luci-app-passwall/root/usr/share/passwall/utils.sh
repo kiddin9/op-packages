@@ -347,6 +347,45 @@ check_host() {
 	return 0
 }
 
+sanitize_dns_endpoint() {
+	printf '%s' "$1" | tr -d ' \t\r\n;\047"`$\\&|<>()' | sed -e 's#^[tT][lL][sS]://##' -e 's#^[qQ][uU][iI][cC]://##'
+}
+
+normalize_plain_dns() {
+	local raw=$(sanitize_dns_endpoint "$1")
+	local def_ip="${2:-1.1.1.1}"
+	local host_part="${raw%%,*}"
+	local ip_part=""
+	case "$raw" in
+		*,*) ip_part="${raw#*,}" ;;
+	esac
+	local cand="${ip_part:-$host_part}"
+	local base="${cand%%[:#]*}"
+	case "$base" in
+		""|dot.pub|doh.pub|1.12.12.12|120.53.53.53)
+			if [ -z "$base" ]; then
+				cand="$def_ip"
+			else
+				cand="119.29.29.29"
+			fi
+		;;
+		dns.alidns.com) cand="223.5.5.5" ;;
+		dot.360.cn|doh.360.cn) cand="101.226.4.6" ;;
+		dns.adguard-dns.com|dns.adguard.com) cand="94.140.14.14" ;;
+		unfiltered.adguard-dns.com) cand="94.140.14.140" ;;
+		*controld.com) cand="76.76.2.11" ;;
+		*opendns.com|146.112.41.*) cand="208.67.222.222" ;;
+		*quad9.net) cand="9.9.9.9" ;;
+		dns.google) cand="8.8.8.8" ;;
+		*cloudflare*|one.one.one.one) cand="1.1.1.1" ;;
+	esac
+	# Strip DoT/DoQ :853 or #853 when falling back to plain port-53 DNS
+	case "$cand" in
+		*:853|*#853) cand="${cand%[:#]853}" ;;
+	esac
+	normalize_dns "$cand" "$3"
+}
+
 normalize_dns() {
 	local s="$1"
 	local addr port="${2-}"

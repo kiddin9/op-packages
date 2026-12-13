@@ -9,10 +9,38 @@ local has_xray = api.finded_com("xray")
 local has_nft_backend = api.is_finded("fw4") and api.is_finded("nft")
 
 local port_validate = function(self, value, t)
-	return value:gsub("-", ":")
+	value = api.trim(value or ""):gsub("%s+", ""):gsub("-", ":")
+	if value == "" then
+		return self.default or "disable"
+	end
+	if value == "disable" then
+		return "disable"
+	end
+	for part in value:gmatch("[^,]+") do
+		local p1, p2 = part:match("^(%d+):(%d+)$")
+		if p1 and p2 then
+			local n1, n2 = tonumber(p1), tonumber(p2)
+			if not (n1 and n2 and n1 >= 1 and n2 <= 65535 and n1 <= n2) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		elseif part:match("^%d+$") then
+			local n = tonumber(part)
+			if not (n and n >= 1 and n <= 65535) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		else
+			return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+		end
+	end
+	return value
 end
 
 local function resolve_auto_dns_mode(map_obj, node_id)
+	local v2m = map_obj:get("@global[0]", "v2ray_dns_mode") or ""
+	local is_shunt = (node_id and node_id ~= "" and map_obj:get(node_id, "protocol") == "_shunt")
+	if not is_shunt and has_singbox and (v2m == "http3" or v2m == "tls" or v2m == "quic") then
+		return "sing-box"
+	end
 	local ref_id = node_id
 	if ref_id and ref_id ~= "" then
 		local ref_sec = map_obj:get(ref_id)
@@ -221,10 +249,54 @@ local reboot_set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET on
 o = s_global:taboption("adv", Flag, "flush_set_on_reboot", reboot_set_title, translate("Clear IPSET/NFTSET on service reboot. This may increase reboot time."))
 o.default = "0"
 
--- 2. Sub-Tab: Port Forwarding (forwarding)
+local active_acl_count = 0
+m:foreach("acl_rule", function(r)
+	if r.enabled == "1" then
+		active_acl_count = active_acl_count + 1
+	end
+end)
+local has_active_acl_rules = (active_acl_count > 0)
+
+-- 2. Sub-Tab: Port Forwarding & Transparent Proxy Scope (forwarding)
 s_global:tab("forwarding", translate("Forwarding Settings"))
-o = s_global:taboption("forwarding", DummyValue, "_forwarding_holder", "")
-o.template = m:template_path("/cbi/tab_holder")
+
+local o_fwd_div1 = s_global:taboption("forwarding", DummyValue, "_div_fwd_scope", "")
+o_fwd_div1.template = m:template_path("/cbi/section_divider")
+o_fwd_div1.divider_title = translate("Transparent Proxy Scope")
+o_fwd_div1.divider_desc = translate("Control whether the router itself and LAN client devices use transparent proxy")
+o_fwd_div1.is_first = true
+
+local fwd_acl_tip_html
+if m:get("@global[0]", "acl_enable") == "1" and active_acl_count > 0 then
+	fwd_acl_tip_html = string.format(
+		'<span style="color:#16a34a;font-weight:600;">● %s (%d)</span> · <a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
+		translate("Access Control Active"), active_acl_count, api.url("other") .. "?tab=acl", translate("Manage Device Policies"))
+else
+	fwd_acl_tip_html = string.format('<a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
+		api.url("other") .. "?tab=acl", translate("Want different devices to use different proxy modes/ports/nodes? Please use access control."))
+end
+
+local has_tproxy_glob, has_ipv6_tproxy_glob = api.get_transparent_proxy_support()
+if has_tproxy_glob then
+	o = s_global:taboption("forwarding", Flag, "localhost_proxy", translate("Localhost Proxy"), translate("When selected, localhost can transparent proxy."))
+	o.default = "1"
+	o.rmempty = false
+
+	o = s_global:taboption("forwarding", Flag, "client_proxy", translate("Client Proxy"),
+		translate("When selected, devices in LAN can transparent proxy. Otherwise, it will not be proxy. But you can still use access control to allow the designated device to proxy.")
+		.. "<br />" .. fwd_acl_tip_html)
+	o.default = "1"
+	o.rmempty = false
+else
+	local missing_html = string.format([[<div class="cbi-checkbox"><input class="cbi-input-checkbox" type="checkbox" disabled></div><div class="cbi-value-description"><font color="red">%s</font></div>]], translate("Missing components, transparent proxy is unavailable."))
+	o = s_global:taboption("forwarding", DummyValue, "localhost_proxy", translate("Localhost Proxy"))
+	o.rawhtml = true
+	o.cfgvalue = function() return missing_html end
+
+	o = s_global:taboption("forwarding", DummyValue, "client_proxy", translate("Client Proxy"), fwd_acl_tip_html)
+	o.rawhtml = true
+	o.cfgvalue = function() return missing_html end
+end
 
 -- 3. Sub-Tab: Core Parameters (core)
 if has_singbox or has_xray then
@@ -234,13 +306,6 @@ if has_singbox or has_xray then
 end
 
 -- 4. Sub-Tab: Access Control (acl)
-local active_acl_count = 0
-m:foreach("acl_rule", function(r)
-	if r.enabled == "1" then
-		active_acl_count = active_acl_count + 1
-	end
-end)
-local has_active_acl_rules = (active_acl_count > 0)
 local acl_tab_title = translate("Access control") .. (active_acl_count > 0 and string.format(" (%d)", active_acl_count) or "")
 s_global:tab("acl", acl_tab_title)
 o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") .. " " .. translate("Main switch"),
@@ -377,8 +442,18 @@ end
 
 -- [[ Mounted Sections for Categorized Sub-Tabs ]] --
 
--- A. Mounted into `forwarding` Tab: Port Forwarding Settings
+-- A. Mounted into `forwarding` Tab: Port Exemptions & Advanced Forwarding
 s = m:section(NamedSection, "@global_forwarding[0]", "global_forwarding")
+
+local o_fwd_div2 = s:option(DummyValue, "_div_fwd_adv", "")
+o_fwd_div2.template = m:template_path("/cbi/section_divider")
+o_fwd_div2.divider_title = translate("Port Exemptions & Advanced Forwarding")
+o_fwd_div2.divider_desc_html = string.format(
+	'<span style="opacity:0.68;">%s · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+	translate("Excluded destination ports, QUIC policy, and node local Socks listener"),
+	api.url("settings"),
+	translate("Common TCP/UDP forwarding ports are configured in Basic Settings"))
+o_fwd_div2.is_first = false
 
 o = s:option(Value, "tcp_no_redir_ports", translate("TCP No Redir Ports"))
 o.default = "disable"
@@ -393,20 +468,6 @@ o:value("disable", translate("No patterns are used"))
 o:value("1:65535", translate("All"))
 o.validate = port_validate
 
-o = s:option(Value, "tcp_redir_ports", translate("TCP Redir Ports"))
-o:value("1:65535", translate("All"))
-o:value("22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418", translate("Common Use"))
-o:value("80,443", translate("Only Web"))
-o.default = o.keylist[2]
-o.validate = port_validate
-
-o = s:option(Value, "udp_redir_ports", translate("UDP Redir Ports"),
-	(translate("The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."):gsub("<br>", " ")))
-o.default = "1:65535"
-o:value("1:65535", translate("All"))
-o:value("53", "DNS")
-o.validate = port_validate
-
 o = s:option(Flag, "udp_proxy_drop_ports", translate("Disable Proxy QUIC (UDP 443)"),
 	translate("Block UDP 443 on proxied destinations so browsers fall back to TCP/TLS, avoiding ISP UDP QoS throttling and improving domain shunt accuracy."))
 o.enabled = "443"
@@ -419,7 +480,7 @@ o.cfgvalue = function(self, section)
 	return (val ~= "disable" and val ~= "" and val ~= "0") and "443" or "disable"
 end
 
-local has_tproxy, has_ipv6_tproxy = api.get_transparent_proxy_support()
+local has_tproxy, has_ipv6_tproxy = has_tproxy_glob, has_ipv6_tproxy_glob
 if has_tproxy and has_ipv6_tproxy then
 	o = s:option(Flag, "ipv6_tproxy", translate("IPv6 TProxy"),
 		translate("Experimental feature. Make sure that your node supports IPv6."))

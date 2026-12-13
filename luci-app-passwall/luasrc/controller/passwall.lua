@@ -2152,10 +2152,17 @@ local function ensure_normal_dns_mode()
 	local cur_mode = uci_get("@global[0]", "dns_mode") or ""
 	if uci_get("@global[0]", "dns_mode_auto") ~= "0" and cur_mode ~= "tcp" and cur_mode ~= "udp" then
 		local gnode = uci_get("@global[0]", "node") or ""
+		local is_shunt = (gnode ~= "" and uci_get(gnode, "protocol") == "_shunt")
+		local v2m = uci_get("@global[0]", "v2ray_dns_mode") or ""
 		local ntype = (gnode ~= "") and (uci_get(gnode, "type") or "") or ""
-		local target = (ntype == "Xray" and has_xr) and "xray"
-			or ((ntype == "sing-box" and has_sb) and "sing-box"
-			or (has_sb and "sing-box" or (has_xr and "xray" or "tcp")))
+		local target
+		if not is_shunt and has_sb and (v2m == "http3" or v2m == "tls" or v2m == "quic") then
+			target = "sing-box"
+		else
+			target = (ntype == "Xray" and has_xr) and "xray"
+				or ((ntype == "sing-box" and has_sb) and "sing-box"
+				or (has_sb and "sing-box" or (has_xr and "xray" or "tcp")))
+		end
 		if cur_mode ~= target then
 			uci_set("@global[0]", "dns_mode", target)
 		end

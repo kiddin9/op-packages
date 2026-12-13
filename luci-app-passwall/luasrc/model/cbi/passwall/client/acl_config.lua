@@ -19,7 +19,27 @@ local has_chn = api.fs.access("/usr/share/passwall/rules/chnlist") or api.fs.acc
 local global_node = m:get("@global[0]", "node") or ""
 
 local port_validate = function(self, value, t)
-	return (value or ""):gsub("-", ":")
+	value = api.trim(value or ""):gsub("%s+", ""):gsub("-", ":")
+	if value == "" or value == "disable" then
+		return value
+	end
+	for part in value:gmatch("[^,]+") do
+		local p1, p2 = part:match("^(%d+):(%d+)$")
+		if p1 and p2 then
+			local n1, n2 = tonumber(p1), tonumber(p2)
+			if not (n1 and n2 and n1 >= 1 and n2 <= 65535 and n1 <= n2) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		elseif part:match("^%d+$") then
+			local n = tonumber(part)
+			if not (n and n >= 1 and n <= 65535) then
+				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+			end
+		else
+			return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
+		end
+	end
+	return value
 end
 
 local nodes_table = {}
@@ -323,22 +343,34 @@ o.validate = port_validate
 o:depends({ _policy_mode = "global", _custom_ports = "1" })
 o:depends({ _policy_mode = "custom", _custom_ports = "1" })
 
-local TCP_REDIR_PORTS = m:get("@global_forwarding[0]", "tcp_redir_ports") or ""
+local COMMON_TCP_PORTS = "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418"
+local function fmt_global_port_label(v)
+	if not v or v == "" then return "" end
+	if v == COMMON_TCP_PORTS then return translate("Common Use") end
+	if v == "1:65535" then return translate("All") end
+	if v == "80,443" then return translate("Only Web") end
+	if v == "disable" then return translate("Do Not Forward (Disable)") end
+	return v
+end
+
+local TCP_REDIR_PORTS = m:get("@global_forwarding[0]", "tcp_redir_ports") or COMMON_TCP_PORTS
 o = s:option(Value, "tcp_redir_ports", translate("TCP Redir Ports"))
-o:value("", translate("Use global config") .. " (" .. TCP_REDIR_PORTS .. ")")
+o:value("", translate("Use global config") .. " (" .. fmt_global_port_label(TCP_REDIR_PORTS) .. ")")
 o:value("1:65535", translate("All"))
-o:value("22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418", translate("Common Use"))
+o:value(COMMON_TCP_PORTS, translate("Common Use"))
 o:value("80,443", translate("Only Web"))
+o:value("disable", translate("Do Not Forward (Disable)"))
 o.validate = port_validate
 o:depends({ _policy_mode = "global", _custom_ports = "1" })
 o:depends({ _policy_mode = "custom", _custom_ports = "1" })
 
-local UDP_REDIR_PORTS = m:get("@global_forwarding[0]", "udp_redir_ports") or ""
+local UDP_REDIR_PORTS = m:get("@global_forwarding[0]", "udp_redir_ports") or "1:65535"
 o = s:option(Value, "udp_redir_ports", translate("UDP Redir Ports"),
 	(translate("The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."):gsub("<br>", " ")))
-o:value("", translate("Use global config") .. " (" .. UDP_REDIR_PORTS .. ")")
+o:value("", translate("Use global config") .. " (" .. fmt_global_port_label(UDP_REDIR_PORTS) .. ")")
 o:value("1:65535", translate("All"))
-o:value("53", "DNS")
+o:value("disable", translate("Do Not Forward (Disable)"))
+o:value("53", "DNS (53)")
 o.validate = port_validate
 o:depends({ _policy_mode = "global", _custom_ports = "1" })
 o:depends({ _policy_mode = "custom", _custom_ports = "1" })
@@ -360,6 +392,7 @@ function m.on_before_save(self)
 		"dns_mode",
 		"v2ray_dns_mode",
 		"remote_dns",
+		"remote_dns_dot",
 		"remote_dns_doh",
 		"remote_dns_client_ip",
 		"remote_rewrite_ttl",

@@ -3228,3 +3228,45 @@ msgstr "全局回国（所有流量走回国节点，适合海外电视盒）"
 
 msgid "Recommended. Let Sing-Box/Xray handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."
 msgstr "推荐保持开启，由 Sing-Box/Xray 核心完全按简洁分流表统一接管流量与 DNS。取消勾选则进入混合分流模式（前置生效“基本设置”分流预设与“规则管理”自定义直连/代理/屏蔽列表）。"
+
+msgid "Remote DNS (DoT)"
+msgstr "远程 DNS (DoT)"
+
+msgid "Remote DNS (DoQ)"
+msgstr "远程 DNS (DoQ)"
+
+msgid "Format: Host[:Port][,IP] or IP[:Port] (optional IP avoids bootstrap DNS lookup)"
+msgstr "格式：域名[:端口][,IP] 或 IP[:端口]（可选绑定 IP 免引导解析）"
+
+msgid "Forwarding Ports"
+msgstr "转发端口"
+
+msgid "TCP and UDP destination ports intercepted by transparent proxy"
+msgstr "透明代理拦截转发的 TCP 与 UDP 目标端口"
+
+msgid "Do Not Forward (Disable)"
+msgstr "不转发（关闭）"
+
+msgid "Invalid port or port range (e.g. 80,443,1000:2000)"
+msgstr "端口或端口范围格式无效（示例：80,443,1000:2000）"
+
+msgid "Port Exemptions & Advanced Forwarding"
+msgstr "端口豁免与高级转发"
+
+msgid "Excluded destination ports, QUIC policy, and node local Socks listener"
+msgstr "不转发端口黑名单、QUIC 策略及节点本地 Socks 监听"
+
+msgid "Common TCP/UDP forwarding ports are configured in Basic Settings"
+msgstr "常用 TCP/UDP 转发端口请在基本设置中调整"
+
+msgid "Missing TProxy Components"
+msgstr "缺少透明代理组件"
+
+msgid "Transparent Proxy Off"
+msgstr "本机与客户端透明代理已关"
+
+msgid "Client Proxy Off"
+msgstr "客户端透明代理已关"
+
+msgid "Localhost Proxy Off"
+msgstr "本机透明代理已关"

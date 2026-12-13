@@ -38,13 +38,22 @@ local KNOWN_DOH_IPS = {
 	["dns.google"] = "8.8.8.8",
 	["dns64.dns.google"] = "8.8.8.8",
 	["dns.quad9.net"] = "9.9.9.9",
-	["doh.opendns.com"] = "208.67.222.222",
+	["doh.opendns.com"] = "146.112.41.2",
+	["dns.opendns.com"] = "208.67.222.222",
 	["dns.adguard-dns.com"] = "94.140.14.14",
 	["dns.adguard.com"] = "94.140.14.14",
+	["unfiltered.adguard-dns.com"] = "94.140.14.140",
+	["freedns.controld.com"] = "76.76.2.11",
+	["p0.freedns.controld.com"] = "76.76.2.11",
+	["p1.freedns.controld.com"] = "76.76.2.11",
+	["p2.freedns.controld.com"] = "76.76.2.11",
+	["p3.freedns.controld.com"] = "76.76.2.11",
+	["dns.mullvad.net"] = "194.242.2.2",
 	["dns.alidns.com"] = "223.5.5.5",
 	["doh.pub"] = "1.12.12.12",
 	["dot.pub"] = "1.12.12.12",
 	["doh.360.cn"] = "101.226.4.6",
+	["dot.360.cn"] = "101.226.4.6",
 }
 
 local xray_version = api.get_app_version("xray")
