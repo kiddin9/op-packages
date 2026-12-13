@@ -10,11 +10,13 @@ type SetupPhase = 'checking' | 'required' | 'ready' | 'error';
 interface AuthenticatedEntryProps {
   onAdministratorPasswordChanged: () => void;
   onPasswordConfigured: (recovery: boolean) => void;
+  onSetupUnavailable?: (() => void) | undefined;
 }
 
 export function AuthenticatedEntry({
   onAdministratorPasswordChanged,
   onPasswordConfigured,
+  onSetupUnavailable,
 }: AuthenticatedEntryProps) {
   const [phase, setPhase] = useState<SetupPhase>('checking');
   const [passwordRecovery, setPasswordRecovery] = useState(false);
@@ -24,12 +26,18 @@ export function AuthenticatedEntry({
 
     try {
       const status = await readRootPasswordStatus();
+      // A setup-only session must never mount the management application,
+      // even if another browser sets the password before this status request.
+      if (status.configured && onSetupUnavailable) {
+        onSetupUnavailable();
+        return;
+      }
       setPasswordRecovery(status.recovery);
       setPhase(status.configured ? 'ready' : 'required');
     } catch {
       setPhase('error');
     }
-  }, []);
+  }, [onSetupUnavailable]);
 
   useEffect(() => {
     void refresh();

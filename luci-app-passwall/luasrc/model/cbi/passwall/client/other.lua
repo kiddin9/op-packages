@@ -81,9 +81,9 @@ s_global:tab("adv", translate("Advanced DNS"))
 
 local cur_gnode_id = m:get("@global[0]", "node") or ""
 local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
-local is_simple_dns_takeover = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.shunt_mode == "simple" and cur_gnode_sec.simple_takeover ~= "0")
+local is_simple_dns_takeover = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.simple_takeover ~= "0")
 if is_simple_dns_takeover then
-	local spl_params_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id) .. "&tab=params") or "?tab=params")
+	local spl_params_url = api.url("simple_shunt") .. "?tab=params"
 	o = s_global:taboption("adv", DummyValue, "_simple_dns_notice", "")
 	o.template = m:template_path("/cbi/fullwidth_html")
 	o.rawhtml = true
@@ -824,10 +824,8 @@ function s2.remove(e, t)
 				local promoted = table.remove(dfbs, 1)
 				m:set(s[".name"], "default_node", promoted)
 				api.uci_set_c(s[".name"], "default_fallback_nodes", dfbs)
-			elseif s["shunt_mode"] == "simple" then
-				m:del(s[".name"], "default_node")
 			else
-				m:set(s[".name"], "default_node", "_direct")
+				m:del(s[".name"], "default_node")
 			end
 		end
 	end)
@@ -904,7 +902,7 @@ o.cfgvalue = function(t, n)
 end
 
 for _, v in pairs(nodes_table) do
-	local allow_when_empty = (v.protocol == "_shunt" and m:get(v.id, "shunt_mode") == "simple")
+	local allow_when_empty = (v.protocol == "_shunt")
 	if #normal_list > 0 or #iface_list > 0 or allow_when_empty then
 		if v.type == "Socks" then
 			if has_singbox or has_xray then

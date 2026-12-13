@@ -668,7 +668,11 @@ function get_valid_nodes()
 			local type_name = e.type
 			if e.type == "sing-box" then type_name = "Sing-Box" end
 			if e.protocol and (e.protocol == "_balancing" or e.protocol == "_shunt" or e.protocol == "_iface" or e.protocol == "_urltest") then
-				e["remark"] = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(e.protocol), e.remarks})
+				if e.protocol == "_shunt" then
+					e["remark"] = trim("%s：[%s]" % {type_name, i18n.translate("Simple Shunt")})
+				else
+					e["remark"] = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(e.protocol), e.remarks})
+				end
 				e["node_type"] = "special"
 				if not e.group or e.group == "" then
 					default_nodes[#default_nodes + 1] = e
@@ -776,7 +780,11 @@ function get_node_remarks(n)
 		local type_name = n.type
 		if n.type == "sing-box" then type_name = "Sing-Box" end
 		if n.protocol and (n.protocol == "_balancing" or n.protocol == "_shunt" or n.protocol == "_iface" or n.protocol == "_urltest") then
-			remarks = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(n.protocol), n.remarks})
+			if n.protocol == "_shunt" then
+				remarks = trim("%s：[%s]" % {type_name, i18n.translate("Simple Shunt")})
+			else
+				remarks = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(n.protocol), n.remarks})
+			end
 		else
 			if (n.type == "sing-box" or n.type == "Xray") and n.protocol then
 				local protocol = n.protocol
@@ -2150,7 +2158,7 @@ function resolve_failover_main_node()
 	local proto = sec.protocol or ""
 	if proto == "_shunt" then
 		local def_node = sec.default_node
-		if (not def_node or def_node == "") and sec.shunt_mode == "simple" then
+		if not def_node or def_node == "" then
 			def_node = require("luci.passwall.util_simple_shunt").get_effective_default_node(sec)
 		end
 		if not def_node or def_node == "" or def_node:find("^_") then

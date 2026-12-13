@@ -1,0 +1,144 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Read-only, LAN-only launcher and strictly enumerated local assets. No RPC.
+set -eu
+set -f
+MANAGER="${SMARTSAFEHUB_APPS_MANAGER_BIN:-/usr/libexec/smartsafehub-apps-manager}"
+reject() {
+ printf 'Status: %s\r\nContent-Type: text/plain; charset=UTF-8\r\nCache-Control: no-store\r\n\r\n%s\n' "$1" "$2"
+ exit 0
+}
+case "${REQUEST_METHOD:-}" in GET|HEAD) ;; *) reject '405 Method Not Allowed' 'Method not allowed';; esac
+# A CGI environment variable is not a client-supplied HTTP header. Check the
+# kernel route to the actual peer, not X-Forwarded-For or a claimed Host.
+[ -z "${QUERY_STRING:-}" ] || reject '404 Not Found' 'Not found'
+asset="${PATH_INFO:-}"
+case "$asset" in
+ ''|/style.css|/launcher.mjs|/qr.svg) ;;
+ *) reject '404 Not Found' 'Not found';;
+esac
+case "${REMOTE_ADDR:-}" in ''|*[!0-9a-fA-F:.]*) reject '403 Forbidden' 'LAN only';; esac
+lan="$(ubus -t 2 call network.interface.lan status 2>/dev/null)" || reject '503 Service Unavailable' 'LAN unavailable'
+[ "$(printf '%s' "$lan" | jsonfilter -e '@.up' 2>/dev/null)" = true ] || reject '503 Service Unavailable' 'LAN unavailable'
+lan_device="$(printf '%s' "$lan" | jsonfilter -e '@.l3_device' 2>/dev/null)" || reject '503 Service Unavailable' 'LAN unavailable'
+lan_ip="$(printf '%s' "$lan" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null)" || reject '503 Service Unavailable' 'LAN unavailable'
+case "$lan_ip" in ''|*[!0-9.]*) reject '503 Service Unavailable' 'LAN unavailable';; esac
+case "$lan_device" in ''|*[!A-Za-z0-9_.:-]*) reject '503 Service Unavailable' 'LAN unavailable';; esac
+host="$(printf '%s' "${HTTP_HOST:-}" | tr 'A-Z' 'a-z')"
+case "$host" in apps.smartsafehub.com|apps.smartsafehub.com:80|apps.smartsafehub.com:443|apps.smartsafehub.com.|apps.smartsafehub.com.:80|apps.smartsafehub.com.:443|"$lan_ip"|"$lan_ip:80"|"$lan_ip:443") ;; *) reject '403 Forbidden' 'Invalid host';; esac
+# Match the actual destination against the LAN addresses (including IPv6).
+[ -n "${SERVER_ADDR:-}" ] && {
+ for expr in '@["ipv4-address"][*].address' '@["ipv6-address"][*].address' '@["ipv6-prefix-assignment"][*]["local-address"].address'; do
+  printf '%s' "$lan" | jsonfilter -e "$expr" 2>/dev/null || :
+ done
+} | grep -Fx "$SERVER_ADDR" >/dev/null || reject '403 Forbidden' 'LAN only'
+case "$REMOTE_ADDR" in *:*) family=-6;; *) family=-4;; esac
+route="$(ip "$family" route get "$REMOTE_ADDR" 2>/dev/null)" || reject '403 Forbidden' 'LAN only'
+printf '%s\n' "$route" | awk -v peer="$REMOTE_ADDR" -v dev="$lan_device" '
+ NR == 1 {
+  if ($1 != peer) exit 1
+  for (i=2; i<=NF; i++) {
+   if ($i == "via") exit 1
+   if ($i == "dev") { if ($(i+1) != dev) exit 1; d++ }
+  }
+  if (d != 1) exit 1
+  ok=1
+ }
+ END { if (!ok) exit 1 }
+' || reject '403 Forbidden' 'LAN only'
+# Preserve the application's old origin (including its browser storage).
+# Do not trust HTTP_HOST; the domain is a launcher-only origin in Phase 0.
+scheme=http
+[ "${HTTPS:-}" != on ] || scheme=https
+escape_html() { sed -e 's/\&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g' -e "s/'/\&\#39;/g"; }
+# All resources share exactly the same LAN/host checks as the page.
+assets="${SMARTSAFEHUB_LAUNCHER_ASSETS:-/usr/lib/smartsafehub/launcher}"
+if [ -n "$asset" ]; then
+ case "$asset" in
+  /style.css) file="$assets/style.css"; mime='text/css; charset=UTF-8';;
+  /launcher.mjs) file="$assets/launcher.mjs"; mime='text/javascript; charset=UTF-8';;
+  /qr.svg) file="$assets/qr.svg"; mime='image/svg+xml';;
+ esac
+ [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ] || reject '404 Not Found' 'Not found'
+ printf 'Content-Type: %s\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n' "$mime"
+ [ "$REQUEST_METHOD" != HEAD ] || exit 0
+ cat "$file"
+ exit 0
+fi
+printf 'Content-Type: text/html; charset=UTF-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src '\''none'\''; script-src '\''self'\''; style-src '\''self'\''; img-src '\''self'\'' https://www.smartsafehub.com/media/app-icons/; base-uri '\''none'\''; form-action '\''none'\''; frame-ancestors '\''none'\''\r\n\r\n'
+[ "$REQUEST_METHOD" != HEAD ] || exit 0
+# Reuse the existing single-flight catalog job (10-minute success TTL and
+# bounded error backoff). Never wait for network I/O or accept a URL from LAN.
+JOBS="${SMARTSAFEHUB_LAUNCHER_JOBS_BIN:-/usr/libexec/smartsafehub-rpc-jobs}"
+if [ -x "$JOBS" ]; then "$JOBS" ensure catalog >/dev/null 2>&1 || :; fi
+cat "$assets/page-start.html"
+rows="$("$MANAGER" launcher-store 2>/dev/null || :)"
+if [ -z "$rows" ]; then
+ printf '<div class="empty" id="no-apps"><strong data-i18n="noApps">열 수 있는 앱이 없습니다.</strong><p data-i18n="noAppsHelp">공유기 관리 화면의 Apps에서 앱을 설치하거나 앱 목록을 새로고침해 주세요.</p></div>\n'
+else
+ printf '%s\n' "$rows" | while IFS="$(printf '\t')" read -r slug label category summary icon state kind; do
+  case "$slug" in ''|*[!a-z0-9-]*|-*|*-|cgi-bin|luci-static|luci|ubus|smartsafehub) continue;; esac
+  [ "${#slug}" -le 80 ] || continue
+  case "$category" in entertainment|utilities|network|security|smart_home|other) ;; *) category=other;; esac
+  title="$(printf '%s' "${label:-$slug}" | escape_html)"
+  [ "$summary" != - ] || summary=''
+  desc="$(printf '%s' "$summary" | escape_html)"
+  # Only these reviewed native routes can leave the launcher for an
+  # authenticated management page. No catalog-controlled URL or RPC.
+  kind="${kind:-static}"
+  case "$kind:$slug" in
+   admin:network-usage-monitor) launch_path=/cgi-bin/luci/admin/services/nlbw/display;;
+   admin:wake-on-lan) launch_path=/cgi-bin/luci/admin/services/wol;;
+   admin:travelmate) launch_path=/cgi-bin/luci/admin/services/travelmate;;
+   admin:jarbis) launch_path='/#smarthome';;
+   static:network-usage-monitor|static:wake-on-lan|static:travelmate|static:jarbis) continue;;
+   static:*) launch_path="/$slug/";;
+   *) continue;;
+  esac
+  # Uninstalled or incomplete apps only link to the authenticated Apps UI.
+  # This is a navigation hint, never an install request or an RPC endpoint.
+  target=
+  case "$state" in
+   installed)
+    path="$launch_path"; status_label='설치됨'
+    if [ "$kind" = admin ]; then action=openAdmin; action_label='관리 화면 열기'; else action=launch; action_label='실행하기'; fi;;
+   uninstalled) target=' target="_blank"'; path='/#apps'; action=installGuide; action_label='설치 안내'; status_label='미설치';;
+   unavailable) target=' target="_blank"'; path='/#apps'; action=repairGuide; action_label='앱 관리'; status_label='확인 필요';;
+   *) continue;;
+  esac
+  # Defense in depth: only the exact Hub PNG path, even if a fixture or
+  # corrupted display snapshot bypasses the manager's URL validation.
+  prefix='https://www.smartsafehub.com/media/app-icons/'
+  official_icon=
+  case "$icon" in
+   "$prefix"*.png)
+    key="${icon#"$prefix"}"; key="${key%.png}"
+    case "$key" in ''|*[!a-f0-9]*) ;; *)
+     if [ "${#key}" -eq 32 ]; then
+      official_icon="$icon"
+     fi;;
+    esac;;
+  esac
+  printf '<article class="app-card %s" data-id="%s" data-category="%s" data-status="%s"><a class="app" href="%s://%s%s"%s rel="noopener noreferrer"><div class="art"><div class="icon-frame"><span class="app-icon" aria-hidden="true">' "$category" "$slug" "$category" "$state" "$scheme" "$lan_ip" "$path" "$target"
+  # Inline, local graphical fallbacks (not letters or remote assets).
+  case "$slug:$category" in
+   merge-it:*) printf '<svg viewBox="0 0 48 48" fill="none"><rect x="5" y="5" width="17" height="17" rx="5" fill="currentColor" opacity=".65"/><rect x="26" y="26" width="17" height="17" rx="5" fill="currentColor" opacity=".65"/><rect x="26" y="5" width="17" height="17" rx="5" fill="currentColor"/><rect x="5" y="26" width="17" height="17" rx="5" fill="currentColor"/><path d="M10 34h7m-3.5-3.5v7M31 13.5h7m-3.5-3.5v7" stroke="#ad653d" stroke-width="2" stroke-linecap="round"/></svg>';;
+   sudoku:*) printf '<svg viewBox="0 0 48 48" fill="none"><rect x="7" y="7" width="34" height="34" rx="5" stroke="currentColor" stroke-width="2.5"/><path d="M18 7v34M30 7v34M7 18h34M7 30h34" stroke="currentColor" stroke-width="1.5"/><rect x="19" y="19" width="10" height="10" rx="2" fill="currentColor"/><rect x="8" y="8" width="9" height="9" rx="2" fill="currentColor" opacity=".5"/><rect x="31" y="31" width="9" height="9" rx="2" fill="currentColor" opacity=".5"/></svg>';;
+   block-puzzle:*) printf '<svg viewBox="0 0 48 48" fill="none"><path d="M8 8h13v13H8zM23 8h13v13H23zM8 23h13v13H8z" fill="currentColor"/><rect x="23" y="23" width="13" height="13" rx="2" fill="currentColor" opacity=".35"/><rect x="8" y="38" width="13" height="4" rx="1" fill="currentColor" opacity=".35"/><rect x="23" y="38" width="13" height="4" rx="1" fill="currentColor" opacity=".35"/></svg>';;
+   potion-sort:*) printf '<svg viewBox="0 0 48 48" fill="none"><path d="M14 6h20M18 6v12L8 33a6 6 0 0 0 5 9h22a6 6 0 0 0 5-9L30 18V6" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><path d="M12 33h24l3 4-3 3H12l-3-3Z" fill="currentColor" opacity=".75"/><circle cx="24" cy="27" r="3" fill="currentColor"/></svg>';;
+   *:entertainment) printf '<svg viewBox="0 0 48 48" fill="none"><path d="M14 16h20c6 0 10 17 6 20-4 3-8-5-11-5H19c-3 0-7 8-11 5-4-3 0-20 6-20Z" stroke="currentColor" stroke-width="3.5"/><path d="M16 21v9m-4-4h8m10-2h.1m5 5h.1" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>';;
+   *:utilities) printf '<svg viewBox="0 0 48 48" fill="none"><rect x="11" y="9" width="26" height="30" rx="5" stroke="currentColor" stroke-width="3"/><path d="M17 19h14m-14 7h14m-14 7h8" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';;
+   *:network) printf '<svg viewBox="0 0 48 48" fill="none"><path d="M8 18a24 24 0 0 1 32 0M14 25a15 15 0 0 1 20 0m-14 7a6 6 0 0 1 8 0" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><circle cx="24" cy="38" r="2.5" fill="currentColor"/></svg>';;
+   *:security) printf '<svg viewBox="0 0 48 48" fill="none"><path d="M24 7 39 13v11c0 8-7 14-15 17-8-3-15-9-15-17V13Z" stroke="currentColor" stroke-width="3"/><path d="m17 24 5 5 10-11" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';;
+   *:smart_home) printf '<svg viewBox="0 0 48 48" fill="none"><path d="m8 23 16-14 16 14v15H29V27H19v11H8Z" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>';;
+   *) printf '<svg viewBox="0 0 48 48" fill="none"><rect x="9" y="9" width="12" height="12" rx="3" fill="currentColor"/><rect x="27" y="9" width="12" height="12" rx="3" fill="currentColor"/><rect x="9" y="27" width="12" height="12" rx="3" fill="currentColor"/><rect x="27" y="27" width="12" height="12" rx="3" fill="currentColor"/></svg>';;
+  esac
+  printf '</span>'
+  [ -z "$official_icon" ] || printf '<img class="official-icon" src="%s" alt="" width="96" height="96" loading="lazy" decoding="async" referrerpolicy="no-referrer">' "$official_icon"
+  case "$category" in entertainment) category_label='게임';; utilities) category_label='유용한 도구';; network) category_label='네트워크';; security) category_label='보안';; smart_home) category_label='스마트홈';; *) category_label='기타';; esac
+  admin_badge=''
+  [ "$kind" != admin ] || admin_badge='<span class="admin-label" data-i18n="adminRequired">관리자 전용</span>'
+  printf '</div></div><div class="app-info"><div class="card-meta"><span class="category" data-category-label="%s">%s</span><span class="app-status" data-i18n="%s">%s</span>%s</div><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="%s">%s</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$state" "$status_label" "$admin_badge" "$title" "$desc" "$action" "$action_label"
+ done
+fi
+cat "$assets/page-end.html"

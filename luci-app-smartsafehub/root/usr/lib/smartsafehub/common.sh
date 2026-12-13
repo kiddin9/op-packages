@@ -22,6 +22,16 @@ ascii_lower() {
 	printf '%s' "${1:-}" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz'
 }
 
+# Read a small text source with a reader (e.g. cat, tr, awk). Open and read
+# under stderr redirection; never emit partial stdout when the reader fails.
+# Callers must handle the status. Not for large streams or binary data.
+ssh_read_complete() {
+	local file="$1" output
+	shift
+	output="$("$@" 2>/dev/null < "$file")" || return 1
+	printf '%s' "$output"
+}
+
 # A mkdir directory is the mutex; the pid is an advisory owner marker. A
 # missing pid is NOT evidence of a stale mutex (mkdir -> pid write is a race).
 # All of these helpers operate on /tmp locks; no persistent flash writes.

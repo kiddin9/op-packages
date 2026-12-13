@@ -211,16 +211,31 @@ DEFAULT_PRESETS = {
 	},
 }
 
+SINGLETON_ID = "simpleshunt"
+
 function is_simple_shunt(node)
-	return node and node.protocol == "_shunt" and node.shunt_mode == "simple"
+	return node and node.protocol == "_shunt"
 end
 
 function normalize_group(g)
-	local s = api.trim(tostring(g or "")):lower()
-	if s == "default" then
-		return ""
+	return ""
+end
+
+-- Check which built-in presets are missing (matches by preset section ID or preset remark)
+function get_missing_default_presets()
+	local existing_ids = {}
+	local existing_remarks = {}
+	api.uci_foreach_c("simple_shunt_rule", function(r)
+		if r[".name"] then existing_ids[r[".name"]] = true end
+		if r.remarks and r.remarks ~= "" then existing_remarks[r.remarks] = true end
+	end)
+	local missing = {}
+	for _, p in ipairs(DEFAULT_PRESETS) do
+		if not existing_ids[p.id] and not existing_remarks[p.remarks] then
+			missing[#missing + 1] = p
+		end
 	end
-	return s
+	return missing
 end
 
 local function is_usable_proxy_target(id, valid_map, avail_cache)
@@ -279,15 +294,6 @@ function get_active_proxy_node_id(prefer_node_id, valid_list, valid_map, avail_c
 		return cfg_node
 	end
 
-	if cfg_node ~= "" then
-		local csec = api.uci_get_c(cfg_node)
-		if csec and csec.protocol == "_shunt" and csec.shunt_mode ~= "simple" then
-			if is_usable_proxy_target(csec.default_node, valid_map, avail_cache) then
-				return csec.default_node
-			end
-		end
-	end
-
 	if default_acl_on and run_node ~= "" then
 		if run_node == "socks_failover" then
 			local fo_live = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""
@@ -296,13 +302,6 @@ function get_active_proxy_node_id(prefer_node_id, valid_list, valid_map, avail_c
 			end
 		elseif is_usable_proxy_target(run_node, valid_map, avail_cache) then
 			return run_node
-		else
-			local rsec = api.uci_get_c(run_node)
-			if rsec and rsec.protocol == "_shunt" and rsec.shunt_mode ~= "simple" then
-				if is_usable_proxy_target(rsec.default_node, valid_map, avail_cache) then
-					return rsec.default_node
-				end
-			end
 		end
 	end
 
@@ -449,36 +448,28 @@ function get_bootstrap_proxy_node_id(prefer_shunt_id)
 	end
 
 	if snode and snode.protocol == "_shunt" then
+		if api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_SHUNT_NODE") == snode[".name"] then
+			local fo_cur = pick(api.get_cache_var("socks_failover"))
+			if fo_cur then return fo_cur end
+		end
 		local c = pick(snode.default_node)
 		if c then return c end
 		for _, fb in ipairs(to_array(snode.default_fallback_nodes)) do
 			c = pick(fb)
 			if c then return c end
 		end
-		local sgroup = normalize_group(snode.shunt_group)
-		if snode.shunt_mode == "simple" then
-			local found
-			api.uci_foreach_c("simple_shunt_rule", function(r)
-				if found or r.enabled == "0" then return end
-				if normalize_group(r.group) ~= sgroup then return end
-				found = pick(r.node)
-				if not found then
-					for _, fb in ipairs(to_array(r.fallback_nodes)) do
-						found = pick(fb)
-						if found then break end
-					end
+		local found
+		api.uci_foreach_c("simple_shunt_rule", function(r)
+			if found or r.enabled == "0" then return end
+			found = pick(r.node)
+			if not found then
+				for _, fb in ipairs(to_array(r.fallback_nodes)) do
+					found = pick(fb)
+					if found then break end
 				end
-			end)
-			if found then return found end
-		else
-			local found
-			api.uci_foreach_c("shunt_rules", function(sr)
-				if found then return end
-				if normalize_group(sr.group) ~= sgroup then return end
-				found = pick(snode[sr[".name"]])
-			end)
-			if found then return found end
-		end
+			end
+		end)
+		if found then return found end
 	end
 
 	local first_norm = api.get_first_normal_node()
@@ -682,12 +673,29 @@ function summarize_rule(r)
 		parts[#parts + 1] = api.i18n.translate("Source") .. ":" .. srcs
 	end
 
+	if r.inbound and r.inbound ~= "" then
+		local inb_str = type(r.inbound) == "table" and table.concat(r.inbound, ",") or tostring(r.inbound):gsub("%s+", ",")
+		if inb_str ~= "" then
+			parts[#parts + 1] = "IN:" .. inb_str:upper()
+		end
+	end
 	if r.protocol and r.protocol ~= "" then
 		local proto_str = type(r.protocol) == "table" and table.concat(r.protocol, ",") or tostring(r.protocol):gsub("%s+", ",")
 		parts[#parts + 1] = proto_str:upper()
 	end
+	if r.network and r.network ~= "" and r.network ~= "tcp,udp" then
+		parts[#parts + 1] = tostring(r.network):upper()
+	end
 	if r.port and api.trim(r.port) ~= "" then
 		parts[#parts + 1] = api.i18n.translate("Port") .. ":" .. api.trim(r.port)
+	end
+	if r.proxy_tag and r.proxy_tag ~= "" then
+		local psec = api.uci_get_c(r.proxy_tag)
+		local pname = psec and (psec.remarks or r.proxy_tag) or r.proxy_tag
+		parts[#parts + 1] = api.i18n.translate("Preproxy") .. ":" .. pname
+	end
+	if r.invert == "1" then
+		parts[#parts + 1] = "!" .. api.i18n.translate("Invert")
 	end
 
 	if #parts == 0 then
@@ -696,25 +704,16 @@ function summarize_rule(r)
 	return table.concat(parts, " | ")
 end
 
--- Compatibility iterator for external DNS helpers (ChinaDNS-NG / Dnsmasq) when simple_takeover == "0"
+-- Compatibility iterator for external DNS helpers (ChinaDNS-NG) when simple_takeover == "0"
 function foreach_shunt_compat(node_t, callback)
-	if not is_simple_shunt(node_t) then
-		return api.uci_foreach_c("shunt_rules", function(s)
-			if normalize_group(node_t["shunt_group"]) ~= normalize_group(s.group) then
-				return
-			end
-			local copy = api.clone(s)
-			copy.group = node_t["shunt_group"]
-			callback(copy)
-		end)
-	end
 	local eff_def = get_effective_default_node(node_t)
 	node_t["default_node"] = eff_def
-	local node_group = normalize_group(node_t["shunt_group"])
 	api.uci_foreach_c("simple_shunt_rule", function(r)
-		if r.enabled == "0" then return end
-		if normalize_group(r.group) ~= node_group then return end
+		if r.enabled == "0" or r.invert == "1" then return end
 		if #to_array(r.sources) > 0 then return end
+		if r.inbound and r.inbound ~= "" and (type(r.inbound) ~= "table" or #r.inbound > 0) then return end
+		if r.protocol and r.protocol ~= "" and (type(r.protocol) ~= "table" or #r.protocol > 0) then return end
+		if r.port and api.trim(r.port) ~= "" then return end
 		local target_node = r.node
 		if not target_node or target_node == "" then return end
 		if target_node == "_default" then
@@ -751,7 +750,14 @@ function foreach_shunt_compat(node_t, callback)
 		end
 		for _, d in ipairs(to_array(r.domains)) do
 			if d:sub(1, 1) ~= "#" then
-				if d:find("^full:") or d:find("^domain:") or d:find("^regexp:") then
+				if d:find("^geosite[/:]") then
+					dom_lines[#dom_lines + 1] = "geosite:" .. d:sub(9)
+				elseif d:find("^rule%-set:") or d:find("^rs:") then
+					local spec = parse_ruleset_spec("local", d)
+					if spec and spec.category == "geosite" and spec.name then
+						dom_lines[#dom_lines + 1] = "geosite:" .. spec.name
+					end
+				elseif d:find("^full:") or d:find("^domain:") or d:find("^regexp:") then
 					dom_lines[#dom_lines + 1] = d
 				elseif d:find("^keyword:") then
 					dom_lines[#dom_lines + 1] = d:sub(9)
@@ -766,18 +772,47 @@ function foreach_shunt_compat(node_t, callback)
 		callback({
 			[".name"] = sid,
 			remarks = r.remarks or sid,
-			group = node_t["shunt_group"],
 			domain_list = table.concat(dom_lines, "\n"),
 		})
 	end)
 end
 
--- Parse domain entries into categorized arrays
+-- Parse inbound tags ("tproxy", "socks")
+local function collect_inbounds(raw_inbound)
+	local has_spec, want_tproxy, want_socks = false, false, false
+	if raw_inbound and raw_inbound ~= "" then
+		local s = type(raw_inbound) == "table" and table.concat(raw_inbound, " ") or tostring(raw_inbound)
+		for tok in s:gmatch("%S+") do
+			local low = tok:lower()
+			if low == "tproxy" then
+				has_spec = true
+				want_tproxy = true
+			elseif low == "socks" then
+				has_spec = true
+				want_socks = true
+			end
+		end
+	end
+	return {
+		has_spec = has_spec,
+		want_tproxy = want_tproxy,
+		want_socks = want_socks,
+	}
+end
+
+-- Parse domain entries into categorized arrays (including inline geosite: and rule-set: lines)
 local function collect_domains(raw_domains)
-	local exact, suffix, keyword, regex, xray_list = {}, {}, {}, {}, {}
+	local exact, suffix, keyword, regex, xray_list, rulesets = {}, {}, {}, {}, {}, {}
 	for _, line in ipairs(to_array(raw_domains)) do
 		if line ~= "" and line:sub(1, 1) ~= "#" then
-			if line:find("full:", 1, true) == 1 then
+			if line:find("^geosite[/:]") then
+				local gname = api.trim(line:sub(9))
+				if gname ~= "" then
+					rulesets[#rulesets + 1] = "geosite/" .. gname
+				end
+			elseif line:find("rule-set:", 1, true) == 1 or line:find("rs:", 1, true) == 1 then
+				rulesets[#rulesets + 1] = line
+			elseif line:find("full:", 1, true) == 1 then
 				local d = api.trim(line:sub(6))
 				if d ~= "" then
 					exact[#exact + 1] = d
@@ -816,12 +851,13 @@ local function collect_domains(raw_domains)
 		keyword = keyword,
 		regex = regex,
 		xray = xray_list,
+		rulesets = rulesets,
 	}
 end
 
--- Parse IP/CIDR entries
+-- Parse IP/CIDR entries (including inline geoip: and rule-set: lines)
 local function collect_ips(raw_ips)
-	local cidrs, xray_ips = {}, {}
+	local cidrs, xray_ips, rulesets = {}, {}, {}
 	local is_private = false
 	for _, line in ipairs(to_array(raw_ips)) do
 		if line ~= "" and line:sub(1, 1) ~= "#" then
@@ -829,10 +865,12 @@ local function collect_ips(raw_ips)
 				is_private = true
 				xray_ips[#xray_ips + 1] = "geoip:private"
 			elseif line:find("^geoip[/:]") then
-				local code = line:sub(7)
+				local code = api.trim(line:sub(7))
 				if code ~= "" then
-					xray_ips[#xray_ips + 1] = "geoip:" .. code
+					rulesets[#rulesets + 1] = "geoip/" .. code
 				end
+			elseif line:find("rule-set:", 1, true) == 1 or line:find("rs:", 1, true) == 1 then
+				rulesets[#rulesets + 1] = line
 			else
 				cidrs[#cidrs + 1] = line
 				xray_ips[#xray_ips + 1] = line
@@ -843,6 +881,7 @@ local function collect_ips(raw_ips)
 		cidrs = cidrs,
 		is_private = is_private,
 		xray = xray_ips,
+		rulesets = rulesets,
 	}
 end
 
@@ -1162,7 +1201,6 @@ function build_singbox_simple(ctx)
 		end
 	end
 
-	local node_group = normalize_group(node.shunt_group)
 	local row_idx = 0
 	local primary_phase_rules = {}
 	local deferred_geoip_rules = {}
@@ -1203,8 +1241,8 @@ function build_singbox_simple(ctx)
 		return { type = "logical", mode = "or", rules = parts }
 	end
 
-	local function append_phase_route_rule(phase_tbl, conds, src_cond, has_filter, protocols, network, port_list, port_ranges, row_port_ivs, out_tag)
-		if out_tag ~= "direct" and out_tag ~= "block" then
+	local function append_phase_route_rule(phase_tbl, conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, out_tag, is_invert)
+		if not is_invert and out_tag ~= "direct" and out_tag ~= "block" and (not inbound_tags or api.is_exist(inbound_tags, "tproxy") or api.is_exist(inbound_tags, "redirect_tcp") or api.is_exist(inbound_tags, "tproxy_udp")) then
 			local drop_cond = build_sb_drop_cond(network, row_port_ivs)
 			if drop_cond then
 				local drop_parts = {}
@@ -1236,6 +1274,7 @@ function build_singbox_simple(ctx)
 		end
 		if has_filter then
 			and_parts[#and_parts + 1] = {
+				inbound = inbound_tags,
 				protocol = protocols,
 				network = network,
 				port = port_list,
@@ -1261,6 +1300,9 @@ function build_singbox_simple(ctx)
 				rules = and_parts,
 			}
 		end
+		if is_invert then
+			route_rule.invert = true
+		end
 		if out_tag == "block" then
 			route_rule.action = "reject"
 		else
@@ -1272,7 +1314,6 @@ function build_singbox_simple(ctx)
 
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if r.enabled == "0" then return end
-		if normalize_group(r.group) ~= node_group then return end
 		if not r.node or r.node == "" then return end
 
 		local row_label = r.remarks or r[".name"]
@@ -1354,20 +1395,63 @@ function build_singbox_simple(ctx)
 			end
 		end
 
+		local parsed_inb = collect_inbounds(r.inbound)
+		local inbound_tags = nil
+		if parsed_inb.has_spec then
+			inbound_tags = {}
+			if parsed_inb.want_tproxy and ctx.redir_port then
+				if ctx.tcp_proxy_way == "tproxy" then
+					inbound_tags[#inbound_tags + 1] = "tproxy"
+				else
+					inbound_tags[#inbound_tags + 1] = "redirect_tcp"
+					inbound_tags[#inbound_tags + 1] = "tproxy_udp"
+				end
+			end
+			if parsed_inb.want_socks and ctx.local_socks_port then
+				inbound_tags[#inbound_tags + 1] = "socks-in"
+			end
+			if #inbound_tags == 0 then
+				return
+			end
+		end
+
 		local doms = collect_domains(r.domains)
 		local ips = collect_ips(r.ip_cidrs)
 		if ips.is_private then ip_is_private = true end
 
-		-- Also handle geoip:<code> typed inside ip_cidrs
-		for _, raw_ip in ipairs(to_array(r.ip_cidrs)) do
-			if raw_ip:find("^geoip[/:]") and raw_ip ~= "geoip:private" and raw_ip ~= "geoip/private" then
-				local tag = register_ruleset("geoip/" .. raw_ip:sub(7))
-				if tag and tag ~= "__ip_is_private__" then
+		for _, inline_drs in ipairs(doms.rulesets) do
+			local spec = parse_ruleset_spec(base, inline_drs, gh_proxy, false)
+			local tag, cat = register_ruleset(inline_drs)
+			if tag == "__ip_is_private__" then
+				ip_is_private = true
+			elseif tag then
+				if cat == "geoip" then
+					geoip_rs_tags[#geoip_rs_tags + 1] = tag
+				else
+					dom_rs_tags[#dom_rs_tags + 1] = tag
+					dns_rs_tags[#dns_rs_tags + 1] = tag
+					if spec and spec.category == "geosite" and spec.name then
+						row_geosite_names[#row_geosite_names + 1] = spec.name
+					end
+				end
+			end
+		end
+
+		for _, inline_irs in ipairs(ips.rulesets) do
+			local tag, cat = register_ruleset(inline_irs)
+			if tag == "__ip_is_private__" then
+				ip_is_private = true
+			elseif tag then
+				if cat == "geosite" then
+					dom_rs_tags[#dom_rs_tags + 1] = tag
+					dns_rs_tags[#dns_rs_tags + 1] = tag
+				else
 					geoip_rs_tags[#geoip_rs_tags + 1] = tag
 				end
 			end
 		end
 
+		local is_invert = (r.invert == "1")
 		local has_dom = (#dom_rs_tags > 0) or (#doms.exact > 0) or (#doms.suffix > 0) or (#doms.keyword > 0) or (#doms.regex > 0)
 		local primary_conds = {}
 		if ip_is_private then
@@ -1392,18 +1476,17 @@ function build_singbox_simple(ctx)
 			primary_conds[#primary_conds + 1] = { domain_regex = doms.regex }
 		end
 
-		-- If this is a pure IP/GeoIP rule (no domain conditions), keep its GeoIP in exact row priority!
-		-- If this is a mixed (domain + GeoIP) rule (e.g. spl_direct), defer coarse GeoIP to pass 2!
+		-- Keep inverted rules in a single combined condition (De Morgan's Law); defer coarse GeoIP only on non-inverted mixed rules!
 		local deferred_conds = {}
 		if #geoip_rs_tags > 0 then
-			if has_dom then
+			if has_dom and not is_invert then
 				deferred_conds[#deferred_conds + 1] = { rule_set = geoip_rs_tags }
 			else
 				primary_conds[#primary_conds + 1] = { rule_set = geoip_rs_tags }
 			end
 		end
 
-		-- Optional protocol / network / port filters
+		-- Optional inbound / protocol / network / port filters
 		local protocols = nil
 		if r.protocol and r.protocol ~= "" then
 			protocols = {}
@@ -1438,7 +1521,7 @@ function build_singbox_simple(ctx)
 			if #port_ranges == 0 then port_ranges = nil end
 		end
 
-		local has_filter = (protocols ~= nil) or (network ~= nil) or (port_list ~= nil) or (port_ranges ~= nil)
+		local has_filter = (inbound_tags ~= nil) or (protocols ~= nil) or (network ~= nil) or (port_list ~= nil) or (port_ranges ~= nil)
 		local has_source = (src_cond ~= nil)
 		if #primary_conds == 0 and #deferred_conds == 0 and not has_filter and not has_source then
 			return
@@ -1447,40 +1530,56 @@ function build_singbox_simple(ctx)
 		local row_port_ivs = r.port and parse_port_intervals(r.port) or nil
 		row_idx = row_idx + 1
 		if #primary_conds > 0 then
-			append_phase_route_rule(primary_phase_rules, primary_conds, src_cond, has_filter, protocols, network, port_list, port_ranges, row_port_ivs, out_tag)
+			append_phase_route_rule(primary_phase_rules, primary_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, out_tag, is_invert)
 		end
 		if #deferred_conds > 0 then
-			append_phase_route_rule(deferred_geoip_rules, deferred_conds, src_cond, has_filter, protocols, network, port_list, port_ranges, row_port_ivs, out_tag)
+			append_phase_route_rule(deferred_geoip_rules, deferred_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, out_tag, false)
 		end
 		if #primary_conds == 0 and #deferred_conds == 0 and (has_filter or has_source) then
-			append_phase_route_rule(primary_phase_rules, {}, src_cond, has_filter, protocols, network, port_list, port_ranges, row_port_ivs, out_tag)
+			append_phase_route_rule(primary_phase_rules, {}, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, out_tag, is_invert)
 		end
 
-		-- Register ordered DNS rules for domain/geosite conditions (guard device-scoped rules against blocking/polluting LAN-wide DNS)
-		if not protocols and not port_list and not port_ranges and not (has_source and (out_tag == "direct" or out_tag == "block")) then
+		-- Register ordered DNS rules for domain/geosite conditions (guard device/inbound/port-scoped rules against polluting global DNS)
+		if not inbound_tags and not protocols and not port_list and not port_ranges and not (has_source and (out_tag == "direct" or out_tag == "block")) then
 			local row_fakedns = (not has_source and inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "block") or nil
 			local shunt_tag_base = "spl_dns_" .. row_idx
 
-			local function push_dns_cond(field, arr, suffix_id)
-				if arr and #arr > 0 then
-					local entry = {
-						shunt_tag = shunt_tag_base .. "_" .. suffix_id,
+			if is_invert then
+				if has_dom and not has_source and not ip_is_private and #ips.cidrs == 0 and #geoip_rs_tags == 0 then
+					table.insert(dns_domain_rules, {
+						shunt_tag = shunt_tag_base .. "_inv",
 						outboundTag = out_tag,
 						fakedns = row_fakedns,
-					}
-					entry[field] = arr
-					table.insert(dns_domain_rules, entry)
+						invert = true,
+						rule_set = (#dns_rs_tags > 0) and dns_rs_tags or nil,
+						domain = (#doms.exact > 0) and doms.exact or nil,
+						domain_suffix = (#doms.suffix > 0) and doms.suffix or nil,
+						domain_keyword = (#doms.keyword > 0) and doms.keyword or nil,
+						domain_regex = (#doms.regex > 0) and doms.regex or nil,
+					})
 				end
-			end
+			else
+				local function push_dns_cond(field, arr, suffix_id)
+					if arr and #arr > 0 then
+						local entry = {
+							shunt_tag = shunt_tag_base .. "_" .. suffix_id,
+							outboundTag = out_tag,
+							fakedns = row_fakedns,
+						}
+						entry[field] = arr
+						table.insert(dns_domain_rules, entry)
+					end
+				end
 
-			push_dns_cond("rule_set", dns_rs_tags, "rs")
-			push_dns_cond("domain", doms.exact, "dom")
-			push_dns_cond("domain_suffix", doms.suffix, "sfx")
-			push_dns_cond("domain_keyword", doms.keyword, "kw")
-			push_dns_cond("domain_regex", doms.regex, "re")
-			if not has_source then
-				for _, gname in ipairs(row_geosite_names) do
-					covered_dns_geosite[gname] = true
+				push_dns_cond("rule_set", dns_rs_tags, "rs")
+				push_dns_cond("domain", doms.exact, "dom")
+				push_dns_cond("domain_suffix", doms.suffix, "sfx")
+				push_dns_cond("domain_keyword", doms.keyword, "kw")
+				push_dns_cond("domain_regex", doms.regex, "re")
+				if not has_source then
+					for _, gname in ipairs(row_geosite_names) do
+						covered_dns_geosite[gname] = true
+					end
 				end
 			end
 		end
@@ -1702,7 +1801,6 @@ function build_xray_simple(ctx)
 	local default_outbound_tag = resolve_row_outbound("Default", default_node_id, to_array(node.default_fallback_nodes), node.default_proxy_tag, true) or "direct"
 	local default_fakedns = (inner_fakedns and node.default_fakedns == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole")
 
-	local node_group = normalize_group(node.shunt_group)
 	local row_idx = 0
 	local xray_primary_rules = {}
 	local xray_deferred_geoip_rules = {}
@@ -1710,10 +1808,30 @@ function build_xray_simple(ctx)
 
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if r.enabled == "0" then return end
-		if normalize_group(r.group) ~= node_group then return end
 		if not r.node or r.node == "" then return end
 
 		local row_label = r.remarks or r[".name"]
+		if r.invert == "1" then
+			if not ctx.no_run and ctx.run_in_global then
+				api.log(string.format("  - [简洁分流] Xray 核心不支持反转匹配，已跳过规则【%s】", row_label))
+			end
+			return
+		end
+		local parsed_inb = collect_inbounds(r.inbound)
+		local inbound_tags = nil
+		if parsed_inb.has_spec then
+			inbound_tags = {}
+			if parsed_inb.want_tproxy and ctx.redir_port then
+				inbound_tags[#inbound_tags + 1] = "tcp_redir"
+				inbound_tags[#inbound_tags + 1] = "udp_redir"
+			end
+			if parsed_inb.want_socks and ctx.local_socks_port then
+				inbound_tags[#inbound_tags + 1] = "socks-in"
+			end
+			if #inbound_tags == 0 then
+				return
+			end
+		end
 		local parsed_srcs = collect_sources(r.sources, false)
 		if parsed_srcs.had_mac then
 			if #parsed_srcs.xray == 0 then
@@ -1755,10 +1873,16 @@ function build_xray_simple(ctx)
 		end
 
 		local parsed_doms = collect_domains(r.domains)
+		for _, inline_drs in ipairs(parsed_doms.rulesets) do
+			collect_xray_rs(inline_drs)
+		end
 		for _, d in ipairs(parsed_doms.xray) do
 			domains[#domains + 1] = d
 		end
 		local parsed_ips = collect_ips(r.ip_cidrs)
+		for _, inline_irs in ipairs(parsed_ips.rulesets) do
+			collect_xray_rs(inline_irs)
+		end
 		for _, ip in ipairs(parsed_ips.xray) do
 			ips[#ips + 1] = ip
 		end
@@ -1776,13 +1900,14 @@ function build_xray_simple(ctx)
 		local port_val = (r.port and api.trim(r.port) ~= "") and api.trim(r.port):gsub(":", "-") or nil
 		local net_val = (r.network and r.network ~= "") and r.network or "tcp,udp"
 
-		if #domains == 0 and #ips == 0 and not protocols and not port_val and not has_source then
+		if #domains == 0 and #ips == 0 and not inbound_tags and not protocols and not port_val and not has_source then
 			return
 		end
 
 		row_idx = row_idx + 1
 		local base_rule = {
 			ruleTag = row_label,
+			inboundTag = inbound_tags,
 			outboundTag = out_tag,
 			network = net_val,
 			source = has_source and parsed_srcs.xray or nil,
@@ -1793,8 +1918,9 @@ function build_xray_simple(ctx)
 		local xr_tcp_drop = ctx.redir_port and parse_port_intervals(ctx.tcp_proxy_drop_ports) or nil
 		local xr_udp_drop = ctx.redir_port and parse_port_intervals(ctx.udp_proxy_drop_ports) or nil
 		local row_port_ivs = r.port and parse_port_intervals(r.port) or nil
+		local allow_tproxy_drop = (not inbound_tags) or api.is_exist(inbound_tags, "tcp_redir")
 		local function push_xray_rule(tbl, r_obj)
-			if r_obj.outboundTag ~= "direct" and r_obj.outboundTag ~= "blackhole" then
+			if allow_tproxy_drop and r_obj.outboundTag ~= "direct" and r_obj.outboundTag ~= "blackhole" then
 				if xr_tcp_drop and net_val:find("tcp", 1, true) then
 					local iv = intersect_port_intervals(row_port_ivs, xr_tcp_drop)
 					if iv then
@@ -1845,7 +1971,7 @@ function build_xray_simple(ctx)
 			d_rule.domains = domains
 			push_xray_rule(xray_primary_rules, d_rule)
 
-			if not protocols and not port_val and not (has_source and (out_tag == "direct" or out_tag == "blackhole")) then
+			if not inbound_tags and not protocols and not port_val and not (has_source and (out_tag == "direct" or out_tag == "blackhole")) then
 				table.insert(dns_domain_rules, {
 					shunt_rule_name = "spl-" .. row_idx,
 					outboundTag = out_tag,
@@ -1929,4 +2055,300 @@ function build_xray_simple(ctx)
 		health_url = health_url,
 		health_interval = health_interval,
 	}
+end
+
+-- Ensure and consolidate Global Singleton 'simpleshunt', migrating any legacy Standard Shunt or extra _shunt nodes
+local function raw_grp(g)
+	local s = api.trim(tostring(g or "")):lower()
+	return (s == "default") and "" or s
+end
+
+function ensure_singleton_shunt()
+	local uci = api.uci
+	local cfg = api.c_config
+	local changed = false
+	local has_sb = api.finded_com("sing-box")
+	local has_xr = api.finded_com("xray")
+	local fallback_core = (has_sb and "sing-box") or (has_xr and "Xray") or "sing-box"
+
+	local _seq = 0
+	local function alloc_rule_uid(hint)
+		if hint and hint ~= "" and not uci:get_all(cfg, hint) then
+			return hint
+		end
+		for _ = 1, 12 do
+			local r = api.gen_random_char(6)
+			if r and r ~= "" and not uci:get_all(cfg, "spl_" .. r) then
+				return "spl_" .. r
+			end
+		end
+		while true do
+			_seq = _seq + 1
+			local cand = string.format("spl_%d_%d", os.time() % 100000, _seq)
+			if not uci:get_all(cfg, cand) then
+				return cand
+			end
+		end
+	end
+
+	-- Step 1: Migrate any legacy Standard Shunt shunt_rules sections into simple_shunt_rule
+	local legacy_rules = {}
+	uci:foreach(cfg, "shunt_rules", function(sr)
+		legacy_rules[#legacy_rules + 1] = api.clone(sr)
+	end)
+
+	if #legacy_rules > 0 then
+		local gnode = uci:get(cfg, "@global[0]", "node") or ""
+		local donor = nil
+		uci:foreach(cfg, "nodes", function(n)
+			if n.protocol == "_shunt" and n.shunt_mode ~= "simple" then
+				if not donor or n[".name"] == gnode then
+					donor = api.clone(n)
+				end
+			end
+		end)
+		if donor then
+			local orig_grp = raw_grp(donor.shunt_group)
+			local donor_tag = "shunt_" .. donor[".name"]
+			for _, sr in ipairs(legacy_rules) do
+				if raw_grp(sr.group) == orig_grp then
+					local sid = sr[".name"]
+					local bound_node = donor[sid]
+					if bound_node and bound_node ~= "" then
+						local uid = alloc_rule_uid("spl_" .. sid)
+						uci:section(cfg, "simple_shunt_rule", uid)
+						uci:set(cfg, uid, "enabled", "1")
+						uci:set(cfg, uid, "remarks", sr.remarks or sid)
+						uci:set(cfg, uid, "group", donor_tag)
+						uci:set(cfg, uid, "node", bound_node)
+						if donor[sid .. "_proxy_tag"] and donor[sid .. "_proxy_tag"] ~= "" then
+							uci:set(cfg, uid, "proxy_tag", donor[sid .. "_proxy_tag"])
+						end
+						if donor[sid .. "_fakedns"] == "1" then
+							uci:set(cfg, uid, "fakedns", "1")
+						end
+						local doms = to_array(sr.domain_list)
+						if #doms > 0 then
+							local clean_d = {}
+							for _, d in ipairs(doms) do
+								if not d:find("^#") and not d:find("^geosite:") and not d:find("^full:") and not d:find("^domain:") and not d:find("^regexp:") and not d:find("^keyword:") and not d:find("^rule%-set:") and not d:find("^rs:") then
+									clean_d[#clean_d + 1] = "keyword:" .. d
+								else
+									clean_d[#clean_d + 1] = d
+								end
+							end
+							uci:set_list(cfg, uid, "domains", clean_d)
+						end
+						local ips = to_array(sr.ip_list)
+						if #ips > 0 then
+							uci:set_list(cfg, uid, "ip_cidrs", ips)
+						end
+						if sr.source then
+							local srcs = {}
+							local raw_s = type(sr.source) == "table" and table.concat(sr.source, " ") or tostring(sr.source)
+							for tok in raw_s:gmatch("%S+") do
+								srcs[#srcs + 1] = tok
+							end
+							if #srcs > 0 then uci:set_list(cfg, uid, "sources", srcs) end
+						end
+						if sr.protocol and sr.protocol ~= "" then
+							uci:set(cfg, uid, "protocol", sr.protocol)
+						end
+						if sr.inbound and sr.inbound ~= "" then
+							uci:set(cfg, uid, "inbound", sr.inbound)
+						end
+						if sr.network and sr.network ~= "" then
+							uci:set(cfg, uid, "network", sr.network)
+						end
+						if sr.port and sr.port ~= "" then
+							uci:set(cfg, uid, "port", sr.port)
+						end
+						if sr.invert == "1" then
+							uci:set(cfg, uid, "invert", "1")
+						end
+					end
+				end
+			end
+			uci:set(cfg, donor[".name"], "shunt_group", donor_tag)
+		end
+		for _, sr in ipairs(legacy_rules) do
+			uci:delete(cfg, sr[".name"])
+		end
+		changed = true
+	end
+
+	-- Step 2: Collect all _shunt nodes and consolidate extras into 'simpleshunt'
+	local spl = uci:get_all(cfg, SINGLETON_ID)
+	local extra_shunts = {}
+	uci:foreach(cfg, "nodes", function(n)
+		if n.protocol == "_shunt" and n[".name"] ~= SINGLETON_ID then
+			extra_shunts[#extra_shunts + 1] = api.clone(n)
+		end
+	end)
+
+	local gnode = uci:get(cfg, "@global[0]", "node") or ""
+	local active_extra = nil
+	for _, ex in ipairs(extra_shunts) do
+		if ex[".name"] == gnode then
+			active_extra = ex
+			break
+		end
+	end
+	if not active_extra and not spl and #extra_shunts > 0 then
+		active_extra = extra_shunts[1]
+	end
+
+	local created_fresh = false
+	if not spl then
+		created_fresh = true
+		uci:section(cfg, "nodes", SINGLETON_ID)
+		uci:set(cfg, SINGLETON_ID, "remarks", "简洁分流")
+		uci:set(cfg, SINGLETON_ID, "type", fallback_core)
+		uci:set(cfg, SINGLETON_ID, "protocol", "_shunt")
+		uci:set(cfg, SINGLETON_ID, "shunt_mode", "simple")
+		uci:set(cfg, SINGLETON_ID, "simple_takeover", "1")
+		uci:set(cfg, SINGLETON_ID, "simple_china_dns", "1")
+		uci:set(cfg, SINGLETON_ID, "health_check_url", DEFAULT_HEALTH_URL)
+		uci:set(cfg, SINGLETON_ID, "health_check_interval", DEFAULT_HEALTH_INTERVAL)
+		uci:set(cfg, SINGLETON_ID, "failback_tolerance", tostring(DEFAULT_FAILBACK_TOLERANCE))
+		uci:set(cfg, SINGLETON_ID, "ruleset_url_base", DEFAULT_RULESET_BASE)
+		uci:set(cfg, SINGLETON_ID, "ruleset_update_interval", DEFAULT_UPDATE_INTERVAL)
+		spl = uci:get_all(cfg, SINGLETON_ID)
+		changed = true
+	else
+		if spl.protocol ~= "_shunt" then uci:set(cfg, SINGLETON_ID, "protocol", "_shunt"); changed = true end
+		if spl.shunt_mode ~= "simple" then uci:set(cfg, SINGLETON_ID, "shunt_mode", "simple"); changed = true end
+		if spl.remarks ~= "简洁分流" then uci:set(cfg, SINGLETON_ID, "remarks", "简洁分流"); changed = true end
+	end
+
+	if active_extra then
+		for _, k in ipairs({
+			"type", "default_node", "default_node_auto", "default_fallback_nodes", "default_proxy_tag",
+			"simple_takeover", "simple_china_dns", "fakedns", "default_fakedns",
+			"health_check_url", "health_check_interval", "failback_tolerance",
+			"ruleset_url_base", "ruleset_update_interval", "domainStrategy", "domainMatcher"
+		}) do
+			if active_extra[k] ~= nil then
+				if type(active_extra[k]) == "table" then
+					uci:set_list(cfg, SINGLETON_ID, k, active_extra[k])
+				else
+					uci:set(cfg, SINGLETON_ID, k, active_extra[k])
+				end
+			end
+		end
+		changed = true
+	end
+
+	-- Validate core availability on simpleshunt
+	local cur_type = uci:get(cfg, SINGLETON_ID, "type") or fallback_core
+	if cur_type == "sing-box" and not has_sb and has_xr then
+		uci:set(cfg, SINGLETON_ID, "type", "Xray")
+		changed = true
+	elseif cur_type == "Xray" and not has_xr and has_sb then
+		uci:set(cfg, SINGLETON_ID, "type", "sing-box")
+		changed = true
+	end
+
+	if uci:get(cfg, SINGLETON_ID, "shunt_group") ~= nil then
+		uci:delete(cfg, SINGLETON_ID, "shunt_group")
+		changed = true
+	end
+
+	-- Consolidate rule groups: keep active group's rules first, deduplicate cloned remarks from inactive extra shunts
+	local preferred_grp = active_extra and raw_grp(active_extra.shunt_group) or raw_grp(spl and spl.shunt_group)
+	local extra_id_map = {}
+	for _, ex in ipairs(extra_shunts) do
+		extra_id_map[ex[".name"]] = true
+	end
+
+	if #extra_shunts > 0 then
+		local kept_remarks = {}
+		local tier1, tier2, tier3 = {}, {}, {}
+		uci:foreach(cfg, "simple_shunt_rule", function(r)
+			local c = api.clone(r)
+			local rg = raw_grp(c.group)
+			if rg == preferred_grp then
+				tier1[#tier1 + 1] = c
+			elseif rg == "" then
+				tier2[#tier2 + 1] = c
+			else
+				tier3[#tier3 + 1] = c
+			end
+		end)
+		for _, tier in ipairs({ tier1, tier2, tier3 }) do
+			for _, r in ipairs(tier) do
+				if r.remarks and kept_remarks[r.remarks] then
+					uci:delete(cfg, r[".name"])
+					changed = true
+				else
+					if r.remarks then kept_remarks[r.remarks] = true end
+					if r.group ~= nil then
+						uci:delete(cfg, r[".name"], "group")
+						changed = true
+					end
+				end
+			end
+		end
+
+		if extra_id_map[gnode] then
+			uci:set(cfg, "@global[0]", "node", SINGLETON_ID)
+			changed = true
+		end
+		uci:foreach(cfg, "acl_rule", function(t)
+			if t.node and extra_id_map[t.node] then
+				uci:set(cfg, t[".name"], "node", SINGLETON_ID)
+				changed = true
+			end
+		end)
+		uci:foreach(cfg, "socks", function(t)
+			if t.node and extra_id_map[t.node] then
+				uci:set(cfg, t[".name"], "node", SINGLETON_ID)
+				changed = true
+			end
+		end)
+		for _, ex in ipairs(extra_shunts) do
+			uci:delete(cfg, ex[".name"])
+			changed = true
+		end
+	else
+		local strip_ids = {}
+		uci:foreach(cfg, "simple_shunt_rule", function(r)
+			if r.group ~= nil then
+				strip_ids[#strip_ids + 1] = r[".name"]
+			end
+		end)
+		for _, rid in ipairs(strip_ids) do
+			uci:delete(cfg, rid, "group")
+			changed = true
+		end
+	end
+
+	-- Step 3: Seed built-in presets ONLY when 'simpleshunt' was freshly created and zero rules exist
+	if created_fresh then
+		local rule_cnt = 0
+		uci:foreach(cfg, "simple_shunt_rule", function()
+			rule_cnt = rule_cnt + 1
+		end)
+		if rule_cnt == 0 then
+			for _, p in ipairs(DEFAULT_PRESETS) do
+				local uid = alloc_rule_uid(p.id)
+				uci:section(cfg, "simple_shunt_rule", uid)
+				uci:set(cfg, uid, "enabled", p.enabled or "1")
+				uci:set(cfg, uid, "remarks", p.remarks)
+				uci:set_list(cfg, uid, "rule_sets", p.rule_sets)
+				uci:set(cfg, uid, "node", p.node or "_default")
+			end
+			changed = true
+		end
+	end
+
+	if changed then
+		api.uci_save(uci, cfg, true, true)
+	end
+	return SINGLETON_ID, changed
+end
+
+function migrate_legacy_standard_shunts()
+	local _, changed = ensure_singleton_shunt()
+	return changed
 end

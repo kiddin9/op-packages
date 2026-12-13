@@ -1,0 +1,156 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SMARTSAFEHUB_FIRSTBOOT_STORAGE_CONTRACT=1
+# SMARTSAFEHUB_FIRSTBOOT_STABLE_CONTRACT=1
+# ROM-enabled AX3000SM storage preparation. Never infer first install from volume size alone.
+# OEM layout is deliberately narrow; unknown files and all OpenWrt overlays win.
+sshstorage_log() { echo "SmartSafeHub firstboot storage: $*"; }
+
+sshstorage_oem_layout() (
+    set +f
+    local root="$1" entry name
+    [ -d "$root/etc/econf" ] && [ ! -L "$root/etc" ] && [ ! -L "$root/etc/econf" ] &&
+        [ -d "$root/otf" ] && [ ! -L "$root/otf" ] || exit 1
+    # A directory read failure must not look like an empty directory.
+    ls -a "$root" "$root/etc" "$root/etc/econf" "$root/otf" >/dev/null 2>&1 || exit 1
+    # Include hidden entries; never source any files from OEM storage.
+    for entry in "$root"/* "$root"/.[!.]* "$root"/..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        name="${entry##*/}"
+        [ -d "$entry" ] && [ ! -L "$entry" ] || exit 1
+        case "$name" in etc|otf) ;; *) exit 1 ;; esac
+    done
+    for entry in "$root/etc"/* "$root/etc"/.[!.]* "$root/etc"/..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        [ "${entry##*/}" = econf ] && [ -d "$entry" ] && [ ! -L "$entry" ] || exit 1
+    done
+    # Require nonempty OEM configuration, not just an empty directory shape.
+    name=
+    for entry in "$root/etc/econf"/* "$root/etc/econf"/.[!.]* "$root/etc/econf"/..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        [ ! -L "$entry" ] && { [ -f "$entry" ] || [ -d "$entry" ]; } || exit 1
+        name=present
+    done
+    [ "${name:-}" = present ]
+)
+
+# Exact five-volume AX3000SM layout (or four when overlay is absent). Sizes of
+# preserved volumes are compared across the operation, not hardcoded.
+sshstorage_layout() (
+    set -- $1
+    [ "$#" = 6 ] || exit 1
+    case "$3" in 0:kernel:dynamic:*) ;; *) exit 1 ;; esac
+    case "$4" in 1:rootfs:dynamic:*) ;; *) exit 1 ;; esac
+    case "$5" in 3:kernel2:dynamic:*) ;; *) exit 1 ;; esac
+    case "$6" in 4:rootfs2:dynamic:*) ;; *) exit 1 ;; esac
+)
+
+# Verify the exact temporary mount and requested access mode. Do not inspect
+# directory contents if the mount did not resolve to the expected volume.
+sshstorage_mount_is() {
+    awk -v target="$sshstorage_mount" -v mode="$1" '
+        $5==target {
+            count++
+            for (i=7; i<=NF && $i!="-"; i++) {}
+            if (i+3<=NF && $(i+1)=="ubifs" &&
+                ($(i+2)=="ubi0:rootfs_data" || $(i+2)=="/dev/ubi0_2") &&
+                $6 ~ ("(^|,)" mode "(,|$)") && $(i+3) ~ ("(^|,)" mode "(,|$)")) ok++
+        }
+        END { exit !(count==1 && ok==1) }' /proc/self/mountinfo
+}
+
+sshstorage_unmount() {
+    umount "$sshstorage_mount" && sshrec_mount_safe || {
+        # Never proceed to mount_root if a temporary UBIFS mount is still live.
+        sshstorage_log UNSAFE_UNMOUNT
+        sshrec_pilot_stop
+    }
+}
+
+sshstorage_find_remove_tool() {
+    local p
+    recovery_tool=''
+    for p in /usr/sbin/ubirmvol /sbin/ubirmvol /usr/bin/ubirmvol /bin/ubirmvol; do
+        if [ -x "$p" ]; then recovery_tool="$p"; break; fi
+    done
+    [ -n "$recovery_tool" ]
+}
+
+# All hardware operations use the existing fixed-path snapshot and mount guards.
+sshstorage_expand() (
+    local before available overlay preserved after target result
+    before="$(recovery_snapshot /sys)" && sshstorage_layout "$before" && sshrec_mount_safe || {
+        sshstorage_log SKIP_LAYOUT; exit 0;
+    }
+    set -- $before
+    available="$1"; overlay="$2"; shift 2; preserved="$*"
+    [ "$available" -ge 64 ] || { sshstorage_log SKIP_CAPACITY; exit 0; }
+    # This destructive pilot only recognizes the observed 265-LEB OEM layout.
+    # An absent volume can be created without removing anything (also recovers
+    # a power loss between the removal and creation operations).
+    case "$overlay" in 0|265) ;; *) sshstorage_log SKIP_SIZE; exit 0 ;; esac
+    recovery_find_create_tool || { sshstorage_log SKIP_TOOLS; exit 0; }
+    if [ "$overlay" != 0 ]; then sshstorage_find_remove_tool || { sshstorage_log SKIP_TOOLS; exit 0; }; fi
+    sshrec_runtime_ready || { sshstorage_log SKIP_RUNTIME; exit 0; }
+    sshstorage_mount="$sshrec_runtime/storage-firstboot"
+    mkdir -m 700 "$sshstorage_mount" || { sshstorage_log SKIP_RUNTIME; exit 0; }
+    if [ "$overlay" != 0 ]; then
+        if ! mount -t ubifs -o ro,noatime ubi0:rootfs_data "$sshstorage_mount"; then
+            sshrec_mount_safe || sshrec_pilot_stop
+            sshstorage_log SKIP_READONLY_PROBE; exit 0
+        fi
+        result=0
+        sshstorage_mount_is ro && sshstorage_oem_layout "$sshstorage_mount" && result=1
+        sshstorage_unmount
+        [ "$result" = 1 ] || { sshstorage_log SKIP_NOT_OEM; exit 0; }
+    fi
+    target=$((available + overlay))
+    [ "$target" -ge 265 ] && [ "$target" -le 880 ] || { sshstorage_log SKIP_CAPACITY; exit 0; }
+    sync && sshrec_mount_safe && [ "$(recovery_snapshot /sys)" = "$before" ] || {
+        sshstorage_log SKIP_CHANGED; exit 0;
+    }
+    if [ "$overlay" != 0 ]; then
+        sshstorage_log "REMOVE_OEM overlay_lebs=$overlay"
+        recovery_remove_overlay && sync || { sshstorage_log REMOVE_FAILED; exit 0; }
+    fi
+    after="$(recovery_snapshot /sys)" || { sshstorage_log POSTCHECK_FAILED; exit 0; }
+    [ "$after" = "$target 0 $preserved" ] && sshrec_mount_safe || {
+        sshstorage_log POSTCHECK_FAILED; exit 0;
+    }
+    sshstorage_log "CREATE overlay_lebs=$target"
+    "$recovery_create_tool" /dev/ubi0 -n 2 -N rootfs_data -s "$((target * 126976))" -t dynamic && sync || {
+        sshstorage_log CREATE_FAILED; exit 0;
+    }
+    [ "$(recovery_snapshot /sys)" = "0 $target $preserved" ] && sshrec_mount_safe || {
+        sshstorage_log POSTCHECK_FAILED; exit 0;
+    }
+    # Initialize UBIFS only on the volume just created in this boot. Do not
+    # write to an existing volume or change kernel/rootfs/bootloader contents.
+    if ! mount -t ubifs -o rw,noatime ubi0:rootfs_data "$sshstorage_mount"; then
+        sshrec_mount_safe || sshrec_pilot_stop
+        sshstorage_log INIT_FAILED; exit 0
+    fi
+    sshstorage_mount_is rw && sync || { sshstorage_unmount; sshstorage_log INIT_FAILED; exit 0; }
+    sshstorage_unmount
+    [ "$(recovery_snapshot /sys)" = "0 $target $preserved" ] || { sshstorage_log POSTCHECK_FAILED; exit 0; }
+    sshstorage_log "READY overlay_lebs=$target"
+)
+
+sshstorage_channel_supported() {
+    case "$1" in beta|stable) return 0 ;; *) return 1 ;; esac
+}
+
+sshstorage_preinit() (
+    [ "${pi_preinit_no_failsafe:-}" != y ] || exit 0
+    case "${FAILSAFE:-}" in ''|false|0) ;; *) exit 0 ;; esac
+    local marker=/usr/share/smartsafehub/storage-firstboot-v1
+    [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(cat "$marker")" = storage-firstboot-v1 ] || exit 0
+    . /usr/lib/smartsafehub/recovery-pilot.sh
+    . /usr/lib/smartsafehub/recovery-prepare.sh
+    sshrec_restore_gate '' && sshrec_mount_safe || exit 0
+    sshstorage_channel_supported "$(jsonfilter -i /usr/share/smartsafehub/firmware.json -e '@.channel' 2>/dev/null)" &&
+        [ "$(jsonfilter -i /usr/share/smartsafehub/firmware.json -e '@.device_code' 2>/dev/null)" = iptime-ax3000sm ] || exit 0
+    sshstorage_expand
+)
+
+boot_hook_add preinit_main sshstorage_preinit

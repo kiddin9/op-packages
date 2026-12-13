@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { AppsIcon, ReloadIcon } from '../components/Icons';
+import { AppsIcon, ReloadIcon, QrCodeIcon } from '../components/Icons';
 import { AppsStorageCard } from '../components/AppsStorageCard';
 import { AppsArtwork } from '../components/AppsArtwork';
 import { AppsCategoryIcon, appsCategoryOf } from '../components/AppsCategoryIcon';
@@ -10,6 +10,7 @@ import { SectionHeading } from '../components/SectionHeading';
 import type { AppsCatalog, AppsInstallStatus, AppsMetrics, VerifiedApp } from '../types/apps';
 import { errorMessage } from '../utils/errors';
 import { approvedAppPath } from '../utils/appsWebUi';
+import { createQrMatrix } from '../utils/qrMatrix';
 import { formatStorageBytes } from '../utils/appsStorage';
 import { isFirstPartyPublisher } from '../utils/appsPublisher';
 import { appsJobNoticeKey, readDismissedAppsJob, saveDismissedAppsJob } from '../utils/appsJobNotice';
@@ -86,6 +87,35 @@ function OperationIndicator({ action }: { action: AppAction }) {
       {removing ? '제거 중…' : action === 'update' ? '업데이트 중…' : action === 'repair' ? '복원 중…' : '설치 중…'}
     </span>
   );
+}
+
+const APPS_LAUNCHER_URL = 'http://apps.smartsafehub.com/';
+
+function AppsLauncherCard() {
+  const [showQr, setShowQr] = useState(false);
+  const matrix = useMemo(() => showQr ? createQrMatrix(APPS_LAUNCHER_URL) : [], [showQr]);
+  const size = matrix.length + 8;
+  return <section aria-label="내 앱 실행하기" class="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="min-w-0">
+        <h3 class="m-0 text-base font-black text-slate-950">내 앱 실행하기</h3>
+        <p class="mt-1 mb-0 text-sm text-slate-600">SmartSafeHub Wi-Fi에 연결하고 아래 주소에 접속하세요.</p>
+        <a class="mt-2 inline-block break-all text-sm font-bold text-teal-700 underline" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer">apps.smartsafehub.com</a>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <a class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-bold text-white hover:bg-teal-800" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer"><AppsIcon class="size-4" />내 앱 열기</a>
+        <button type="button" aria-expanded={showQr} aria-controls="apps-launcher-qr" onClick={() => setShowQr(value => !value)} class="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700"><QrCodeIcon class="size-4" />{showQr ? 'QR 코드 닫기' : 'QR 코드'}</button>
+      </div>
+    </div>
+    {showQr ? <div id="apps-launcher-qr" class="mt-4 flex flex-col items-center gap-2 rounded-xl border border-slate-200 p-4 sm:items-start">
+      <svg class="h-auto w-44 max-w-full rounded bg-white" role="img" aria-label="SmartSafeHub Apps 접속 QR 코드" viewBox={`0 0 ${size} ${size}`} shape-rendering="crispEdges">
+        <rect width={size} height={size} fill="white" />
+        {matrix.map((row, y) => row.map((dark, x) => dark ? <rect key={`${x}-${y}`} x={x + 4} y={y + 4} width="1" height="1" fill="black" /> : null))}
+      </svg>
+      <p class="m-0 text-xs text-slate-600">스마트폰 카메라로 스캔한 후 즐겨찾기에 추가하세요.</p>
+    </div> : null}
+    <p class="mt-3 mb-0 text-xs text-slate-500">주소로 접속할 수 없나요? <a class="font-bold underline" href="/cgi-bin/smartsafehub-app-launcher" target="_blank" rel="noopener noreferrer">현재 공유기에서 열기</a></p>
+  </section>;
 }
 
 export function AppsPage({ data, error, loading, refreshing, onRetry, installStatus, metrics, statusError,
@@ -302,6 +332,7 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
           title="Apps"
           description="SmartSafeHub에서 직접 검증한 앱으로 공유기의 기능을 확장하세요."
         />
+        {!demo ? <AppsLauncherCard /> : null}
         <div class="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,18.5rem)]">
           <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -414,7 +445,7 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
                   const activeAction = pending?.appId === app.id ? pending.action : running && job?.appId === app.id ? jobAction : null;
                   const disabled = !installStatus || Boolean(statusError) || pending !== null || running || restoring;
                   const removable = managed && (installed || Boolean(state?.partial));
-                  const launchPath = installed && state?.webUiReady ? approvedAppPath(app.webUi) : null;
+                  const launchPath = installed && state?.webUiReady ? approvedAppPath(app.id, app.webUi) : null;
                   return (
                     <article
                       class={`flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${isHighlighted ? 'ssh-apps-highlight-card' : ''}`}

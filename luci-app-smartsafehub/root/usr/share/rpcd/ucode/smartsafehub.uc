@@ -46,6 +46,7 @@ import {
 import {
 	read_wifi_summary,
 	read_wifi_qr,
+	restore_wifi_regulatory,
 	update_wifi
 } from './smartsafehub/wifi-management.uc';
 import {
@@ -146,6 +147,12 @@ const methods = {
 		args: { section: '' },
 		call: require_root_password(function(request) {
 			return read_wifi_qr(request);
+		}),
+	},
+	wifi_regulatory_restore: {
+		args: { confirm: '' },
+		call: require_root_password(function(request) {
+			return restore_wifi_regulatory(request);
 		}),
 	},
 	wifi_update: {

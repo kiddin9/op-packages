@@ -14,6 +14,10 @@ const SHADOW_FILE = '/etc/shadow';
 const PASSWORD_RECOVERY_MARKER = '/etc/smartsafehub/password-recovery';
 const PASSWORD_RECOVERY_HELPER = '/usr/libexec/smartsafehub-password-recovery';
 
+// rpcd may serve more than one setup session at once. Serialize the deferred
+// initial-password operation so a second request cannot overwrite the first.
+let initial_password_pending = false;
+
 function root_password_hash() {
 	const shadow = fs.readfile(SHADOW_FILE);
 	if (type(shadow) != 'string') {
@@ -27,7 +31,7 @@ function root_password_hash() {
 
 		const fields = split(line, /:/);
 		if (fields[0] == 'root') {
-			return fields[1] ?? '';
+			return length(fields) >= 3 ? fields[1] : null;
 		}
 	}
 
@@ -248,6 +252,14 @@ export function set_initial_root_password(request) {
 		return policy_error;
 	}
 
+	if (initial_password_pending) {
+		return failure(
+			'SYSTEM_ROOT_PASSWORD_SETUP_BUSY',
+			'다른 관리자 비밀번호 설정 요청이 진행 중입니다. 잠시 후 다시 시도해 주세요.'
+		);
+	}
+	initial_password_pending = true;
+
 	// OpenWrt 25.12 exposes luci.setPassword with only username/password.
 	// Keep the request to that common contract so the same call also remains
 	// compatible with newer LuCI versions where additional args are optional.
@@ -255,6 +267,7 @@ export function set_initial_root_password(request) {
 		username: 'root',
 		password: request.args.password,
 	}, function(code, response) {
+		initial_password_pending = false;
 		if (code != 0 || response?.result != true) {
 			request.reply(failure(
 				'SYSTEM_ROOT_PASSWORD_SET_FAILED',
@@ -300,6 +313,7 @@ export function set_initial_root_password(request) {
 	});
 
 	if (password_request == null) {
+		initial_password_pending = false;
 		return failure(
 			'SYSTEM_ROOT_PASSWORD_REQUEST_FAILED',
 			'관리자 비밀번호 설정 요청을 시작하지 못했습니다.'

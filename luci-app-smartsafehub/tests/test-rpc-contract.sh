@@ -60,6 +60,17 @@ jq -e \
 	'.["luci-app-smartsafehub"].read.ubus.safeshield | index("statistics") != null' \
 	"$ACL" >/dev/null || fail 'safeshield statistics is missing from read ACL'
 
+assert_rpc_method wifi_regulatory_restore
+assert_acl_method write wifi_regulatory_restore
+if jq -e '."luci-app-smartsafehub".read.ubus.smartsafehub | index("wifi_regulatory_restore") != null' "$ACL" >/dev/null; then
+    fail 'regulatory restore must not be granted by read ACL'
+fi
+grep -Fq "return restore_wifi_regulatory(request);" "$RPC_ENTRY" || fail 'missing regulatory restore handler'
+grep -Fq "system(['/usr/libexec/smartsafehub-regulatory-apply', '--reload'], 30000)" "$ROOT_DIR/root/usr/share/rpcd/ucode/smartsafehub/wifi-management.uc" || fail 'regulatory RPC must use shared package helper'
+grep -Fq "data.regulatory?.status === 'config_mismatch'" "$ROOT_DIR/frontend/src/pages/WifiPage.tsx" || fail 'missing mismatch-only UI'
+if grep -Fq '사용 국가:' "$ROOT_DIR/frontend/src/pages/WifiPage.tsx"; then
+    fail 'normal Wi-Fi screen must not show country'
+fi
 assert_acl_method read system_root_password_status
 assert_acl_method read status
 assert_acl_method write system_root_password_set

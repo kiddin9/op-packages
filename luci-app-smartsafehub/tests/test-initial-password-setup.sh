@@ -9,6 +9,7 @@ ACL="$ROOT_DIR/root/usr/share/rpcd/acl.d/luci-app-smartsafehub.json"
 LOGIN="$ROOT_DIR/frontend/src/login/LoginApp.tsx"
 SESSION="$ROOT_DIR/frontend/src/auth/session.ts"
 ENTRY="$ROOT_DIR/frontend/src/app/AuthenticatedEntry.tsx"
+MAIN="$ROOT_DIR/frontend/src/main.tsx"
 SETUP_PAGE="$ROOT_DIR/frontend/src/pages/InitialPasswordSetupPage.tsx"
 SETUP_API="$ROOT_DIR/frontend/src/api/initialSetup.ts"
 PASSWORD_UTIL="$ROOT_DIR/frontend/src/utils/password.ts"
@@ -20,7 +21,7 @@ fail() {
 	exit 1
 }
 
-for file in "$RPC_ENTRY" "$SECURITY_MODULE" "$ACL" "$LOGIN" "$SESSION" "$ENTRY" "$SETUP_PAGE" "$SETUP_API" "$PASSWORD_UTIL" "$STYLES" "$FEATURES"; do
+for file in "$RPC_ENTRY" "$SECURITY_MODULE" "$ACL" "$LOGIN" "$SESSION" "$ENTRY" "$MAIN" "$SETUP_PAGE" "$SETUP_API" "$PASSWORD_UTIL" "$STYLES" "$FEATURES"; do
 	[ -f "$file" ] || fail "missing initial password setup file: ${file#$ROOT_DIR/}"
 done
 
@@ -68,6 +69,17 @@ grep -Fq "'SYSTEM_ROOT_PASSWORD_REQUIRED'" "$RPC_ENTRY" || \
 [ "$(grep -Fc 'call: require_root_password(function(request)' "$RPC_ENTRY")" -ge 20 ] || \
 	fail 'normal SmartSafeHub management RPCs must remain behind the root password gate'
 
+# The initial password setter must serialize asynchronous writes from multiple
+# setup sessions and release the guard after completion or failure to start.
+grep -Fq 'if (initial_password_pending)' "$SECURITY_MODULE" || fail 'concurrent setup must be rejected'
+grep -Fq 'initial_password_pending = true;' "$SECURITY_MODULE" || fail 'setup must acquire its pending guard before deferring the password write'
+[ "$(grep -Fc 'initial_password_pending = false;' "$SECURITY_MODULE")" -eq 3 ] || fail 'pending guard must be initialized and released on both write paths'
+
+# Restricted entry sessions can never mount the normal management application.
+grep -Fq 'renderAuthenticated(host, mountPoint, setupSessionId, true);' "$MAIN" || fail 'factory setup must use a setup-only entry'
+grep -Fq 'if (status.configured && onSetupUnavailable)' "$ENTRY" || fail 'a setup-only session must return to login if the password was configured concurrently'
+grep -Fq 'onSetupUnavailable={setupOnly ? () => renderLogin(host, mountPoint) : undefined}' "$MAIN" || fail 'restricted entry must return to login rather than mounting App'
+
 # The factory-default root account can authenticate with an empty password. The
 # login form must therefore allow that one case so the authenticated setup gate
 # can be reached, while non-root accounts still require a password.
@@ -101,6 +113,25 @@ grep -Fq 'if (password !== confirmation)' "$SETUP_PAGE" || \
 	fail 'initial setup must require password confirmation'
 grep -Fq 'autoComplete="new-password"' "$SETUP_PAGE" || \
 	fail 'initial password fields must expose new-password autocomplete semantics'
+# Native keyboard order must follow the two fields and submit before the eye.
+awk '
+	/id="smartsafehub-new-root-password"/ { new_field = NR }
+	/id="smartsafehub-confirm-root-password"/ { confirm = NR }
+	/class="ssh-login-submit"/ { submit = NR }
+	/class="ssh-login-password-toggle"/ { eye = NR }
+	END { exit !(new_field && new_field < confirm && confirm < submit && submit < eye) }
+' "$SETUP_PAGE" || fail 'Tab must visit new password, confirmation and submit before visibility toggle'
+if grep -Eq 'tabIndex=|tabindex=' "$SETUP_PAGE"; then
+	fail 'initial password form must preserve native keyboard navigation without tabindex overrides'
+fi
+grep -Fq 'class="ssh-login-form ssh-password-setup-form"' "$SETUP_PAGE" || \
+	fail 'initial setup must use the dedicated grid layout'
+grep -Fq 'class="ssh-login-field ssh-password-setup-new-field"' "$SETUP_PAGE" || \
+	fail 'new password must occupy the first grid cell'
+grep -Fq '.ssh-password-setup-form > .ssh-login-password-toggle {' "$STYLES" || \
+	fail 'visibility button must retain its position next to the new password field'
+grep -Fq 'aria-pressed={showPassword}' "$SETUP_PAGE" || \
+	fail 'visibility toggle must retain its accessible state'
 grep -Fq 'await setInitialRootPassword(password);' "$SETUP_PAGE" || \
 	fail 'initial setup form must call the dedicated server-side password setter'
 grep -Fq 'await logoutLuciSession();' "$SETUP_PAGE" || \

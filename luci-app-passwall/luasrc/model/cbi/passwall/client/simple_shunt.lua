@@ -1,7 +1,6 @@
 local api = require "luci.passwall.api"
 local simple_util = require "luci.passwall.util_simple_shunt"
 local http = require "luci.http"
-local util = require "luci.util"
 local xml = require "luci.xml"
 
 api.set_default_cbi()
@@ -9,66 +8,36 @@ api.set_default_cbi()
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
 
-m = Map()
-m:appendTemplate("/cbi/nodes_listvalue_com")
-
-local simple_nodes = {}
-m:foreach("nodes", function(n)
-	if n.protocol == "_shunt" and n.shunt_mode == "simple" then
-		simple_nodes[#simple_nodes + 1] = n
-	end
-end)
-
-local global_node = m:get("@global[0]", "node") or ""
-local global_enabled = m:get("@global[0]", "enabled") == "1"
-local req_node = api.trim(http.formvalue("node") or "")
-
-local current_node = nil
-if req_node ~= "" then
-	local cand = m:get(req_node)
-	if cand and cand.protocol == "_shunt" and cand.shunt_mode == "simple" then
-		current_node = cand
-	end
-end
-if not current_node and global_node ~= "" then
-	local cand = m:get(global_node)
-	if cand and cand.protocol == "_shunt" and cand.shunt_mode == "simple" then
-		current_node = cand
-	end
-end
-if not current_node then
-	local spl = m:get("simpleshunt")
-	if spl and spl.protocol == "_shunt" and spl.shunt_mode == "simple" then
-		current_node = spl
-	elseif #simple_nodes > 0 then
-		current_node = simple_nodes[1]
-	end
-end
-
-if not current_node then
+if not has_singbox and not has_xray then
+	m = Map()
 	local s_empty = m:section(NamedSection, "@global[0]", "global", translate("Simple Shunt"))
 	s_empty.addremove = false
-	local o_init = s_empty:option(DummyValue, "_init_simple", "")
-	o_init.template = m:template_path("/cbi/fullwidth_html")
-	o_init.rawhtml = true
-	o_init.cfgvalue = function()
-		local init_url = api.url("activate_simple_shunt") .. "?enable=0&redirect=simple_shunt"
+	local o_warn = s_empty:option(DummyValue, "_no_shunt_core", "")
+	o_warn.template = m:template_path("/cbi/fullwidth_html")
+	o_warn.rawhtml = true
+	o_warn.cfgvalue = function()
 		return string.format([[
-			<div style="padding:14px 16px;border-radius:10px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.07);line-height:1.7;">
-				<div style="font-weight:700;font-size:14px;margin-bottom:6px;">%s</div>
-				<div style="font-size:13px;opacity:0.85;margin-bottom:10px;">%s</div>
-				<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="location.href='%s'" />
+			<div style="padding:14px 16px;border-radius:10px;border:1px solid rgba(245,158,11,0.38);background:rgba(245,158,11,0.08);line-height:1.7;">
+				<div style="font-weight:700;font-size:14px;margin-bottom:4px;">%s</div>
+				<div style="font-size:13px;opacity:0.86;">%s</div>
 			</div>
 		]],
-		translate("Simple Shunt is not initialized yet"),
-		translate("Create a default Simple Shunt node with built-in Domestic Direct, AI, Streaming, Telegram, and Overseas Proxy rules in one click."),
-		translate("Initialize Simple Shunt Now"),
-		init_url)
+		xml.pcdata(translate("No Shunt Core Detected")),
+		xml.pcdata(translate("Simple Shunt requires Sing-Box or Xray. Install either core component first to enable rule-based traffic and DNS shunting.")))
 	end
 	return api.return_map(m)
 end
 
-local current_node_id = current_node[".name"]
+-- Auto-ensure & consolidate Global Singleton 'simpleshunt' before loading CBI Map
+local current_node_id = simple_util.ensure_singleton_shunt()
+
+m = Map()
+m:appendTemplate("/cbi/nodes_listvalue_com")
+
+local current_node = m:get(current_node_id) or {}
+local global_node = m:get("@global[0]", "node") or ""
+local global_enabled = m:get("@global[0]", "enabled") == "1"
+
 local normal_count = 0
 m:foreach("nodes", function(n)
 	if not (n.protocol and n.protocol:find("^_")) and n.address and n.address ~= "" then
@@ -76,27 +45,50 @@ m:foreach("nodes", function(n)
 	end
 end)
 
+local total_rules, enabled_rules = 0, 0
+m:foreach("simple_shunt_rule", function(r)
+	total_rules = total_rules + 1
+	if r.enabled ~= "0" and r.node and r.node ~= "" then
+		enabled_rules = enabled_rules + 1
+	end
+end)
+
+local function sync_global_dns_for_shunt(map_obj, core_type)
+	local new_dns_mode = (core_type == "Xray") and "xray" or "sing-box"
+	if map_obj:get("@global[0]", "dns_mode") ~= new_dns_mode then
+		map_obj:set("@global[0]", "dns_mode", new_dns_mode)
+		local cur_dm = map_obj:get("@global[0]", "v2ray_dns_mode")
+		if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+			map_obj:set("@global[0]", "v2ray_dns_mode", "doh")
+		elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
+			map_obj:set("@global[0]", "v2ray_dns_mode", "tcp")
+		end
+		if not map_obj:get("@global[0]", "remote_dns_doh") then
+			map_obj:set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
+		end
+	end
+end
+
 function m.on_before_save(self)
 	self:set("@global[0]", "flush_set", "1")
-	if http.formvalue("pw_apply_simple_shunt") == "1" then
+	self:set(current_node_id, "protocol", "_shunt")
+	self:set(current_node_id, "shunt_mode", "simple")
+	self:set(current_node_id, "remarks", "简洁分流")
+	if self:get(current_node_id, "shunt_group") ~= nil then
+		self:del(current_node_id, "shunt_group")
+	end
+
+	local apply_now = (http.formvalue("pw_apply_simple_shunt") == "1")
+	if apply_now then
 		self:set("@global[0]", "node", current_node_id)
-		local stype = self:get(current_node_id, "type") or current_node.type or (has_singbox and "sing-box" or "Xray")
-		local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
-		if self:get("@global[0]", "dns_mode") ~= new_dns_mode then
-			self:set("@global[0]", "dns_mode", new_dns_mode)
-			local cur_dm = self:get("@global[0]", "v2ray_dns_mode")
-			if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
-				self:set("@global[0]", "v2ray_dns_mode", "doh")
-			elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
-				self:set("@global[0]", "v2ray_dns_mode", "tcp")
-			end
-			if not self:get("@global[0]", "remote_dns_doh") then
-				self:set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
-			end
-		end
 		if normal_count > 0 then
 			self:set("@global[0]", "enabled", "1")
 		end
+	end
+
+	if (self:get("@global[0]", "node") or "") == current_node_id then
+		local stype = self:get(current_node_id, "type") or current_node.type or (has_singbox and "sing-box" or "Xray")
+		sync_global_dns_for_shunt(self, stype)
 	end
 end
 
@@ -138,7 +130,7 @@ o_banner.cfgvalue = function()
 		if normal_count > 0 then
 			act_html = string.format(
 				[[<button class="btn cbi-button cbi-button-apply" type="submit" name="cbi.apply" value="1" onclick="return window.pwSubmitSimpleShunt(this);">%s</button>]],
-				translate("Save & Start PassWall"))
+				xml.pcdata(translate("Save & Start PassWall")))
 		end
 	else
 		pill_bg = "rgba(59,130,246,0.14)"
@@ -152,25 +144,62 @@ o_banner.cfgvalue = function()
 			or translate("Save & Switch to Simple Shunt")
 		act_html = string.format(
 			[[<button class="btn cbi-button cbi-button-apply" type="submit" name="cbi.apply" value="1" onclick="return window.pwSubmitSimpleShunt(this);">%s</button>]],
-			btn_title)
+			xml.pcdata(btn_title))
 	end
+
+	local core_lbl = (current_node.type == "Xray") and "Xray" or "Sing-Box"
+	local core_badge = string.format(
+		[[<a href="javascript:void(0)" onclick="window.pwOpenShuntParamsTab && window.pwOpenShuntParamsTab();return false;" title="%s" style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid rgba(128,128,128,0.28);background:rgba(128,128,128,0.08);color:inherit;">%s</a>]],
+		xml.pcdata(translate("Shunt Parameters")),
+		xml.pcdata(core_lbl))
+
+	local fo_enabled = (m:get("@global[0]", "failover_enable") == "1")
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local fo_live_active = (is_global_this and global_enabled and default_acl_on and api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_SHUNT_NODE") == current_node_id)
+	local eff_def = current_node.default_node
+	if fo_live_active then
+		eff_def = api.get_cache_var("socks_failover") or eff_def
+	end
+	if not eff_def or eff_def == "" then
+		eff_def = simple_util.get_effective_default_node(current_node)
+	end
+	local def_label = ""
+	if eff_def == "_direct" then
+		def_label = translate("Direct Connection")
+	elseif eff_def == "_blackhole" then
+		def_label = translate("Blackhole (Block)")
+	elseif eff_def and eff_def ~= "" then
+		local dsec = m:get(eff_def)
+		def_label = (dsec and (dsec.remarks or api.get_node_remarks(dsec))) or eff_def
+	end
+
+	local out_badge = ""
+	if is_global_this and fo_enabled and def_label ~= "" and eff_def ~= "_direct" and eff_def ~= "_blackhole" then
+		out_badge = string.format(
+			[[<a href="%s" style="display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid rgba(37,99,235,0.3);background:rgba(37,99,235,0.09);color:#2563eb;">%s → %s</a>]],
+			api.url("failover"),
+			xml.pcdata(translate("Smart Optimal")),
+			xml.pcdata(def_label))
+	elseif def_label ~= "" then
+		out_badge = string.format(
+			[[<span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;border:1px solid rgba(128,128,128,0.24);background:rgba(128,128,128,0.06);">%s: <b style="margin-left:3px;">%s</b></span>]],
+			xml.pcdata(translate("Default Outbound")),
+			xml.pcdata(def_label))
+	end
+
+	local rule_badge = string.format(
+		[[<span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;border:1px solid rgba(128,128,128,0.24);background:rgba(128,128,128,0.06);">%s</span>]],
+		xml.pcdata(string.format(translate("%d / %d rules enabled"), enabled_rules, total_rules)))
+
+	local urltest_btn = string.format(
+		[[<button class="btn cbi-button cbi-button-edit" type="button" onclick="window.pwUrlTestShuntNode && window.pwUrlTestShuntNode(this)" title="%s">%s</button>]],
+		xml.pcdata(translate("HTTP request latency, for reference only")),
+		xml.pcdata(translate("URL Test")))
+	act_html = urltest_btn .. (act_html ~= "" and (" " .. act_html) or "")
 
 	if normal_count == 0 then
 		act_html = act_html .. string.format([[ <input class="btn cbi-button cbi-button-add" type="button" value="%s" onclick="location.href='%s'" />]],
-			translate("Subscribe / Import Nodes"), api.url("node_list") .. "?tab=subscribe")
-	end
-
-	local switcher_html = ""
-	if #simple_nodes > 1 then
-		local opts = {}
-		for _, sn in ipairs(simple_nodes) do
-			local sid = sn[".name"]
-			local sel = (sid == current_node_id) and ' selected="selected"' or ""
-			opts[#opts + 1] = string.format('<option value="%s"%s>%s</option>', xml.pcdata(sid), sel, xml.pcdata(sn.remarks or sid))
-		end
-		switcher_html = string.format(
-			[[<label style="display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-size:12.5px;"><span>%s:</span><select class="cbi-input-select" style="width:auto;min-width:8em;height:1.85rem;padding:0 6px;" onchange="location.href='%s?node='+encodeURIComponent(this.value)">%s</select></label>]],
-			translate("Shunt Node"), api.url("simple_shunt"), table.concat(opts, ""))
+			xml.pcdata(translate("Subscribe / Import Nodes")), api.url("node_list") .. "?tab=subscribe")
 	end
 
 	return string.format([[
@@ -186,24 +215,71 @@ o_banner.cfgvalue = function()
 				}
 				return true;
 			};
+			window.pwOpenShuntParamsTab = function() {
+				var tabLink = document.querySelector('li[data-tab="params"] > a, #tab\\.passwall\\.%s\\.params > a');
+				if (tabLink) {
+					tabLink.click();
+				}
+			};
+			window.pwUrlTestShuntNode = function(btn) {
+				if (!btn || btn.dataset.busy === "1") return;
+				btn.dataset.busy = "1";
+				if (!btn.dataset.origText) btn.dataset.origText = btn.textContent;
+				btn.style.color = "";
+				btn.textContent = "%s";
+				XHR.get('%s', { id: %s }, function(x, res) {
+					btn.dataset.busy = "0";
+					if (x && x.status === 200 && res) {
+						if (res.no_proxy_node) {
+							btn.textContent = btn.dataset.origText + " · %s";
+							btn.style.color = "#d97706";
+						} else if (res.use_time != null && String(res.use_time).trim() !== "") {
+							var ms = parseInt(res.use_time, 10);
+							btn.textContent = btn.dataset.origText + " · " + ms + " ms";
+							btn.style.color = (ms < 1000) ? "#16a34a" : ((ms < 2000) ? "#d97706" : "#dc2626");
+							if (res.handshake_time) {
+								btn.title = "%s: " + res.handshake_time + " ms";
+							}
+						} else {
+							btn.textContent = btn.dataset.origText + " · " + (res.http_code >= 400 ? ("HTTP " + res.http_code) : "%s");
+							btn.style.color = "#dc2626";
+						}
+					} else {
+						btn.textContent = btn.dataset.origText + " · %s";
+						btn.style.color = "#dc2626";
+					}
+				});
+			};
 		</script>
 		<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 15px;border-radius:9px;border:1px solid rgba(128,128,128,0.22);background:rgba(128,128,128,0.05);line-height:1.6;">
-			<div style="flex:1 1 320px;min-width:0;">
-				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:4px;">
+			<div style="flex:1 1 360px;min-width:0;">
+				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:5px;">
 					<span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;background:%s;color:%s;">
 						<span style="width:7px;height:7px;border-radius:50%%;background:currentColor;"></span>%s
-					</span>%s
+					</span>%s%s%s
 				</div>
 				<div style="font-size:12.5px;opacity:0.88;">%s</div>
 			</div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">%s</div>
 		</div>
-	]], pill_bg, pill_fg, pill_txt, switcher_html, desc_txt, act_html)
+	]],
+	xml.pcdata(current_node_id),
+	xml.pcdata(translate("Check...")),
+	api.url("urltest_node"),
+	api.jsonc.stringify(current_node_id) or '"simpleshunt"',
+	xml.pcdata(translate("No proxy node")),
+	xml.pcdata(translate("Initial handshake time")),
+	xml.pcdata(translate("Timeout")),
+	xml.pcdata(translate("Error")),
+	pill_bg, pill_fg, xml.pcdata(pill_txt),
+	core_badge, out_badge, rule_badge,
+	desc_txt, act_html)
 end
 
 local rules_tab_opts = {
 	default_node = true,
 	default_fallback_nodes = true,
+	default_proxy_tag = true,
 }
 
 local function add_option(class, option_name, option_title, option_desc)
@@ -245,6 +321,8 @@ if simple_lua then
 		node_list = api.get_node_list(),
 		from = "simple_shunt",
 		tab = "rules",
+		has_singbox = has_singbox and true or false,
+		has_xray = has_xray and true or false,
 		show_core_type = (has_singbox and has_xray) and true or false,
 	}, add_option)
 end

@@ -82,6 +82,28 @@ recovery_remove_overlay() {
     "$recovery_tool" /dev/ubi0 -N rootfs_data >&2
 }
 
+# AX3000SM OEM trial: fixed model policy, never supplied by the client.
+# Creating an empty dynamic UBI volume leaves filesystem initialization to OEM.
+recovery_oem_reserved=0
+recovery_oem_log() {
+    [ ! -c /dev/console ] || printf 'SmartSafeHub OEM storage: %s\n' "$1" 2>/dev/null > /dev/console || :
+}
+recovery_find_create_tool() {
+    recovery_create_tool=''
+    for tool in /usr/sbin/ubimkvol /sbin/ubimkvol /usr/bin/ubimkvol /bin/ubimkvol; do
+        if [ -x "$tool" ]; then recovery_create_tool="$tool"; break; fi
+    done
+    [ -n "$recovery_create_tool" ]
+}
+recovery_create_oem() {
+    "$recovery_create_tool" /dev/ubi0 -n 2 -N rootfs_data -s 33648640 -t dynamic >&2
+}
+recovery_free_after() {
+    # Existing minimum is the conservative transport bound, IN ADDITION to OEM reserve.
+    [ "$(( $1 + $2 ))" -ge "$(( $3 + recovery_oem_reserved ))" ] || return 1
+    printf '%s\n' "$(( $1 + $2 - recovery_oem_reserved ))"
+}
+
 # Inputs are a sysfs root and procfs root; tests substitute fixtures, never the CLI.
 recovery_prepare() (
     sys="$1"; proc="$2"; minimum="$3"
@@ -90,10 +112,11 @@ recovery_prepare() (
     set -- $before
     available="$1"; overlay="$2"; shift 2; preserved="$*"
     [ "$overlay" -gt 0 ] || { recovery_error OVERLAY_ABSENT_NO_RECEIPT; exit 1; }
-    [ "$((available + overlay))" -ge "$minimum" ] || { recovery_error INSUFFICIENT_SPACE; exit 1; }
+    recovery_free_after "$available" "$overlay" "$minimum" >/dev/null || { recovery_error INSUFFICIENT_SPACE; exit 1; }
+    if [ "$recovery_oem_reserved" -gt 0 ]; then recovery_find_create_tool || { recovery_error UBIMKVOL_MISSING; exit 1; }; fi
     recovery_mount_safe "$proc" || { recovery_error OVERLAY_OR_ROOT_UNSAFE; exit 1; }
     sync || exit 1
-    # Recheck immediately before the only destructive operation.
+    # Recheck immediately before removing the old volume.
     [ "$(recovery_snapshot "$sys")" = "$before" ] && recovery_mount_safe "$proc" || exit 1
     # Automatic wrapper supplies a live authenticated state check at the final boundary.
     if [ "${recovery_auto:-}" = 1 ]; then recovery_verify_state || exit 1; fi
@@ -106,7 +129,49 @@ recovery_prepare() (
         [ "$new_available" -ge "$((available + overlay))" ] && [ "$new_available" -ge "$minimum" ] || {
         recovery_error POSTCHECK_FAILED; exit 1;
     }
-    printf 'PREPARED available_pebs=%s released_pebs=%s\n' "$new_available" "$overlay"
+    if [ "$recovery_oem_reserved" -gt 0 ]; then
+        # No mount, mkfs, or raw flash write; only recreate the named volume.
+        # The destructive latch is already held. A failure must not be retried.
+        [ "$new_available" -ge "$((minimum + recovery_oem_reserved))" ] &&
+            recovery_mount_safe "$proc" && [ "$(recovery_snapshot "$sys")" = "$after" ] || exit 1
+        if [ "${recovery_auto:-}" = 1 ]; then recovery_verify_state || exit 1; fi
+        recovery_oem_log CREATE
+        recovery_create_oem || { recovery_oem_log CREATE_FAILED; recovery_error OEM_CREATE_FAILED; exit 1; }
+        sync || exit 1
+        final="$(recovery_snapshot "$sys")" || { recovery_error OEM_POSTCHECK_FAILED; exit 1; }
+        set -- $final
+        final_available="$1"; final_overlay="$2"; shift 2
+        [ "$final_overlay" = "$recovery_oem_reserved" ] && [ "$*" = "$preserved" ] &&
+            [ "$final_available" -eq "$((new_available - recovery_oem_reserved))" ] &&
+            [ "$final_available" -ge "$minimum" ] && recovery_mount_safe "$proc" || {
+            recovery_error OEM_POSTCHECK_FAILED; exit 1;
+        }
+        recovery_oem_log READY
+        printf 'PREPARED available_pebs=%s released_pebs=%s oem_reserved_pebs=%s\n' "$final_available" "$overlay" "$final_overlay"
+    else
+        printf 'PREPARED available_pebs=%s released_pebs=%s\n' "$new_available" "$overlay"
+    fi
+)
+
+# Inspect-only fw_printenv: avoid an unbounded userspace read while holding the
+# restore command lock. If the kernel cannot terminate a blocked child, wait
+# deliberately keeps the lock held (fail closed, no automatic destructive action).
+recovery_inspect_env() (
+    local tool="$1" dir="$2" pid elapsed=0
+    "$tool" -c "$dir/fw_env.config" product_id ethaddr >"$dir/env.out" 2>"$dir/env.err" &
+    pid=$!
+    trap 'kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 1' HUP INT TERM
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$elapsed" -ge 10 ]; then
+            kill -KILL "$pid" 2>/dev/null || :
+            wait "$pid" 2>/dev/null || :
+            exit 1
+        fi
+        sleep 1
+        elapsed="$((elapsed + 1))"
+    done
+    wait "$pid" || exit 1
+    cat "$dir/env.out"
 )
 
 # Read (never write) the actual bootloader Ethernet MAC. OpenWrt's LAN MAC
@@ -131,7 +196,11 @@ recovery_boot_mac() (
     # A bad CRC/default environment warning is never accepted. Keep all files in RAM.
     dir="$recovery_lock_dir"
     printf '%s 0x0 0x20000 0x20000 1\n' "$envdev" > "$dir/fw_env.config" || exit 1
-    values="$("$tool" -c "$dir/fw_env.config" product_id ethaddr 2>"$dir/env.err")" || exit 1
+    if [ "${recovery_inspect:-0}" = 1 ]; then
+        values="$(recovery_inspect_env "$tool" "$dir")" || exit 1
+    else
+        values="$("$tool" -c "$dir/fw_env.config" product_id ethaddr 2>"$dir/env.err")" || exit 1
+    fi
     [ ! -s "$dir/env.err" ] || exit 1
     [ "$(printf '%s\n' "$values" | grep -c '^product_id=ax3ksm$')" = 1 ] || exit 1
     [ "$(printf '%s\n' "$values" | grep -c '^ethaddr=')" = 1 ] || exit 1
@@ -144,9 +213,11 @@ recovery_boot_mac() (
 )
 
 recovery_verify_state() {
+    local compatible board
     [ "$(id -u)" = 0 ] && [ -f /tmp/failsafe ] &&
-        [ "$(cat /tmp/sysinfo/board_name)" = iptime,ax3000sm ] &&
-        tr '\000' '\n' < /proc/device-tree/compatible | grep -qx 'iptime,ax3000sm' || {
+        board="$(cat /tmp/sysinfo/board_name)" && [ "$board" = iptime,ax3000sm ] &&
+        compatible="$(tr '\000' '\n' < /proc/device-tree/compatible)" &&
+        printf '%s\n' "$compatible" | grep -x 'iptime,ax3000sm' >/dev/null || {
         recovery_error NOT_AX3000SM_FAILSAFE; return 1;
     }
     recovery_mount_safe /proc || { recovery_error OVERLAY_OR_ROOT_UNSAFE; return 1; }

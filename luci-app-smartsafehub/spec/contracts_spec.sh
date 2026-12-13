@@ -29,6 +29,13 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     The error should be blank
   End
 
+  It '최초 부팅 저장공간 자동 준비와 기존 데이터 보호를 검증한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-storage-firstboot.sh"
+    The status should be success
+    The output should start with 'PASS:'
+    The error should be blank
+  End
+
   It '셸 문법과 JSON 유효성을 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-static-validation.sh"
     The status should be success
@@ -434,6 +441,13 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     The error should be blank
   End
 
+  It 'SmartSafeHub 앱 실행 화면의 DNS, 설치 목록 및 접근 제한을 검증한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-apps-launcher.sh"
+    The status should be success
+    The output should start with 'PASS: Apps launcher'
+    The error should be blank
+  End
+
   It 'SmartSafeHub Apps 공식 UI 새 탭 실행과 알림 닫기 계약을 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-apps-launch.sh"
     The status should be success
@@ -459,6 +473,13 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-travelmate.sh"
     The status should be success
     The output should start with 'PASS: Travelmate Apps demo and catalog contract'
+    The error should be blank
+  End
+
+  It '무선 국가 정책의 부팅 복원과 패키지 업데이트 안전성을 검증한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-regulatory.sh"
+    The status should be success
+    The output should start with 'PASS:'
     The error should be blank
   End
 

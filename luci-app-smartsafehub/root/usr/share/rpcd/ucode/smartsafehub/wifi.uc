@@ -3,6 +3,7 @@
 
 import {
 	new_uci_cursor,
+	read_json_object,
 	safe_call,
 	string_value
 } from './core.uc';
@@ -160,6 +161,23 @@ export function wifi_is_managed_section(ctx, section_name, device) {
 	return selected_name == section_name;
 };
 
+export function wifi_regulatory_summary(ctx) {
+	const identity = read_json_object('/rom/usr/share/smartsafehub/firmware.json', 4096);
+	const policy = read_json_object('/rom/usr/share/smartsafehub/regulatory.json', 4096);
+	if (policy?.schema !== 1 ||
+	    (policy?.country != 'KR' && policy?.country != 'JP') ||
+	    policy.region !== policy.country || identity?.region !== policy.region)
+		return { country: null, status: 'unverified' };
+	let mismatch = false;
+	let count = 0;
+	const iterated = ctx.foreach('wireless', 'wifi-device', function(section) {
+		count++;
+		if (section.country != policy.country)
+			mismatch = true;
+	});
+	return { country: policy.country, status: iterated == null || !count ? 'unverified' : mismatch ? 'config_mismatch' : 'configured' };
+};
+
 export function wifi_summary_payload() {
 	const ctx = new_uci_cursor();
 	if (!ctx) {
@@ -220,5 +238,6 @@ export function wifi_summary_payload() {
 	return {
 		networks: networks,
 		totalClients: total_clients,
+		regulatory: wifi_regulatory_summary(ctx),
 	};
 };

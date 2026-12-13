@@ -6,41 +6,7 @@ local is_js_luci = api.is_js_luci()
 local section_tag = is_js_luci and "div" or "fieldset"
 local global_enabled = map:get("@global[0]", "enabled") == "1"
 
-local shunt_rule_list = {}
-local node = map:get("@global[0]", "node")
-if node then
-	local node_protocol = map:get(node, "protocol")
-	if node_protocol == "_shunt" then
-		local node_shunt_group = (map:get(node, "shunt_group") or ""):lower()
-		if node_shunt_group == "default" then node_shunt_group = "" end
-		if map:get(node, "shunt_mode") == "simple" then
-			map:foreach("simple_shunt_rule", function(e)
-				local eg = (e.group or ""):lower()
-				if eg == "default" then eg = "" end
-				if e[".name"] and e.enabled ~= "0" and eg == node_shunt_group then
-					shunt_rule_list[#shunt_rule_list + 1] = {
-						target_section = e[".name"],
-						[".name"] = "node",
-						remarks = e.remarks or e[".name"]
-					}
-				end
-			end)
-		else
-			map:foreach("shunt_rules", function(e)
-				local eg = (e.group or ""):lower()
-				if eg == "default" then eg = "" end
-				if e[".name"] and e.remarks and eg == node_shunt_group then
-					shunt_rule_list[#shunt_rule_list + 1] = e
-				end
-			end)
-		end
-		shunt_rule_list[#shunt_rule_list + 1] = {
-			target_section = node,
-			[".name"] = "default_node",
-			remarks = translate("Default")
-		}
-	end
-end
+
 -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js"></script>
 <script src="<%=resource%>/view/<%=appname%>/node_list_sort.js"></script>
@@ -1473,10 +1439,7 @@ table td, .table .td {
 			setNodeDiv.style.display = "block";
 			const node_name = document.getElementById("cbid.<%=appname%>." + cbi_id + ".remarks").value;
 			document.getElementById("set_node_name").textContent = node_name;
-			const shunt_div = document.getElementById("set_node_shunt_div");
-			if (shunt_div) {
-				shunt_div.style.display = protocol === "_shunt" ? "none" : "";
-			}
+
 			const autoEnableWrap = document.getElementById("set_node_enable_wrap");
 			if (autoEnableWrap) {
 				autoEnableWrap.style.display = window._pwNodeListGlobalEnabled ? "none" : "";
@@ -1599,8 +1562,6 @@ table td, .table .td {
 				p = "<%:Balancing%>";
 			} else if (protocol == "_urltest") {
 				p = "URLTest";
-			} else if (protocol == "_shunt") {
-				p = "<%:Shunt%>";
 			} else if (protocol == "_iface") {
 				p = "<%:Interface%>";
 			} else if (protocol == "vmess") {
@@ -1695,7 +1656,8 @@ table td, .table .td {
 						} else {
 							innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a href="javascript:void(0)" style="color:inherit">---</a></span>');
 						}
-						if (o["address"] && _port) {
+						let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_balancing" || o["protocol"] === "_iface");
+						if ((o["address"] && _port) || _is_virtual_testable) {
 							innerHTML = innerHTML.split("{{url_test}}").join('<span class="ping"><a href="javascript:void(0)" onclick="javascript:urltest_node(\'{{id}}\', this)" title="<%:HTTP request latency, for reference only%>"><%:Test%></a></span>');
 						} else {
 							innerHTML = innerHTML.split("{{url_test}}").join('<span class="ping" cbiid="{{id}}">---</span>');
@@ -1950,16 +1912,7 @@ table td, .table .td {
 					<input class="btn cbi-button cbi-button-edit" type="button" onclick="set_node_div.set('@global[0]', 'node')" value="<%:OK%>" />
 				</div>
 			</div>
-			<% if #shunt_rule_list > 0 then %>
-			<div id="set_node_shunt_div" class="pw-set-node-section">
-				<div class="cbi-section-descr" style="text-align: left;"><a><%:Set as the routing rule node:%></a></div>
-				<div class="pw-set-node-buttons">
-				<% for i, v in ipairs(shunt_rule_list) do %>
-					<input class="btn cbi-button cbi-button-edit" type="button" onclick="set_node_div.set('<%=pcdata(v.target_section or node)%>', '<%=pcdata(v[".name"])%>')" value="<%=pcdata(v.remarks or "")%>" />
-				<% end %>
-				</div>
-			</div>
-			<% end %>
+
 		</div>
 	</div>
 </div>

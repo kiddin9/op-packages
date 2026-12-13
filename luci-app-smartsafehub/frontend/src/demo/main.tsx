@@ -117,7 +117,7 @@ function DemoApp() {
     case 'wifi':
       content = <WifiPage data={demoWifi} error={null} feedback={null} loading={false}
         updatingSection={null} onDismissFeedback={dismiss} onRetry={reset}
-        onUpdate={disabledAction} onUpdateGuest={disabledAction}
+        onUpdate={disabledAction} onUpdateGuest={disabledAction} onRestoreRegulatory={disabledAction}
         onLoadQr={demoWifiQr} onLoadGuestQr={demoGuestWifiQr} />;
       break;
     case 'rules':

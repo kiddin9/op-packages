@@ -155,12 +155,20 @@ grep -Fq "return '앱으로 확장하기';" "$NAVIGATION" || \
 # Dedicated surface colors avoid rendering a pale grey overlay in dark mode.
 # The active route keeps the shared teal selection style; only unselected Apps
 # receives the subtle theme-specific expansion treatment.
-python3 - "$NAVIGATION" "$STYLES" <<'PY_APPS_NAV' || fail 'Apps sidebar theme contract failed'
+python3 - "$NAVIGATION" "$STYLES" "$ICONS" <<'PY_APPS_NAV' || fail 'Apps sidebar theme contract failed'
 from pathlib import Path
 import re
 import sys
 
-nav, css = (Path(p).read_text(encoding='utf-8') for p in sys.argv[1:])
+nav, css, icons = (Path(p).read_text(encoding='utf-8') for p in sys.argv[1:])
+# Keep the router's original outline icon independent of the public launcher mark.
+apps_icon = icons.split('export function AppsIcon(', 1)[1].split('export function ', 1)[0]
+assert '<IconBase {...props}>' in apps_icon
+assert apps_icon.count('<rect ') == 3
+for x, y in [(3, 3), (14, 3), (3, 14)]:
+    assert f'<rect x="{x}" y="{y}" width="7" height="7" rx="1.5" />' in apps_icon
+assert '<path d="M17.5 14v7M14 17.5h7" />' in apps_icon
+assert 'fill=' not in apps_icon
 assert "return '앱으로 확장하기';" in nav
 assert '<AppsIcon class="size-5" />' in nav
 assert "class={navigationClass(active, collapsed, routeName)}" in nav

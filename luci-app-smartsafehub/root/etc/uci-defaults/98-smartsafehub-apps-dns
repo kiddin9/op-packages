@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+[ -x /usr/libexec/smartsafehub-apps-dns ] || exit 0
+/usr/libexec/smartsafehub-apps-dns --install

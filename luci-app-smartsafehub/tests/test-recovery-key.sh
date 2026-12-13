@@ -53,20 +53,24 @@ printf '%s\n' "$KEY"
 EOF
 chmod +x "$TMP/control"
 sed "s|/usr/libexec/smartsafehub-recovery|$TMP/control|g" "$ROOT/root/www/cgi-bin/smartsafehub-recovery-key" > "$TMP/cgi"
-REQUEST_METHOD=GET SERVER_ADDR=192.168.1.1 REMOTE_ADDR=192.168.1.100 HTTP_HOST=192.168.1.1 HTTP_X_SMARTSAFEHUB_RECOVERY=1
-export REQUEST_METHOD SERVER_ADDR REMOTE_ADDR HTTP_HOST HTTP_X_SMARTSAFEHUB_RECOVERY
+REQUEST_METHOD=GET SERVER_ADDR=192.168.1.1 REMOTE_ADDR=192.168.1.100 HTTP_HOST=192.168.1.1 QUERY_STRING=schema=1
+export REQUEST_METHOD SERVER_ADDR REMOTE_ADDR HTTP_HOST QUERY_STRING
 sh "$TMP/cgi" > "$TMP/out"; grep -q '^Status: 200 OK' "$TMP/out" || fail cgi_ok
 grep -Fq "\"publicKey\":\"$KEY\"" "$TMP/out" || fail cgi_key
 check_denied() { "$@" sh "$TMP/cgi" > "$TMP/out"; grep -q '^Status: 403 Forbidden' "$TMP/out" || fail cgi_deny; if grep -q publicKey "$TMP/out"; then fail key_leak; fi; }
 check_denied env REMOTE_ADDR=192.168.1.101
 check_denied env SERVER_ADDR=192.168.0.1
 check_denied env HTTP_HOST=example.com
-check_denied env HTTP_X_SMARTSAFEHUB_RECOVERY=
+check_denied env QUERY_STRING=
+check_denied env QUERY_STRING= HTTP_X_SMARTSAFEHUB_RECOVERY=1
 check_denied env REQUEST_METHOD=POST
-check_denied env QUERY_STRING=anything
+for query in anything schema=2 schema=%31 schema=01 'schema=1&schema=1' 'schema=1&x=1'; do
+    check_denied env QUERY_STRING="$query"
+done
 check_denied env PATH_INFO=/extra
 check_denied env HTTP_AUTHORIZATION=secret
 check_denied env HTTP_COOKIE=secret
 check_denied env CONTENT_LENGTH=2
 check_denied env MOCK_DENY=1
+python3 "$ROOT/tools/check_cgi_http.py" recovery "$TMP/cgi"
 printf 'PASS: LAN1 bridge FDB and route/neighbor checks, credential-free CGI request gates\n'

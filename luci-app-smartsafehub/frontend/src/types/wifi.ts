@@ -20,6 +20,7 @@ export interface WifiNetworkSummary {
 export interface WifiSummary {
   networks: WifiNetworkSummary[];
   totalClients: number;
+  regulatory?: { country: 'KR' | 'JP' | null; status: 'configured' | 'config_mismatch' | 'unverified' };
   guest: GuestWifiSummary | null;
   guestError?: boolean;
 }

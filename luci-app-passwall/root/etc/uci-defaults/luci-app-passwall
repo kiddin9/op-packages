@@ -187,6 +187,15 @@ elif [ "$(uci -q get passwall.simpleshunt.type)" = "sing-box" ] && [ ! -x "$(com
 	uci -q set passwall.simpleshunt.type='Xray'
 fi
 
+lua -e 'local ok, s = pcall(require, "luci.passwall.util_simple_shunt"); if ok and s and s.ensure_singleton_shunt then pcall(s.ensure_singleton_shunt) end' >/dev/null 2>&1
+uci -q delete passwall.simpleshunt.shunt_group
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=simple_shunt_rule$/\1/p'); do
+	uci -q delete "passwall.${sid}.group"
+done
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=shunt_rules$/\1/p'); do
+	uci -q delete "passwall.${sid}"
+done
+
 if [ "$(uci -q get passwall.@global[0].node)" = "simpleshunt" ]; then
 	cur_v2_dns=$(uci -q get passwall.@global[0].v2ray_dns_mode)
 	if [ "$(uci -q get passwall.simpleshunt.type)" = "Xray" ] && [ -x "$(command -v xray)" ]; then

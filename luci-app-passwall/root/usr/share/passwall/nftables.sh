@@ -301,7 +301,7 @@ load_acl() {
 			use_shunt_node=0
 			[ -n "$node" ] && [ "$(config_n_get $node protocol)" = "_shunt" ] && {
 				use_shunt_node=1
-				[ "${use_global_config}" = "0" ] && [ "$(config_n_get $node shunt_mode)" = "simple" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
+				[ "${use_global_config}" = "0" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
 					use_direct_list=0
 					use_proxy_list=0
 					use_block_list=0
@@ -441,37 +441,23 @@ load_acl() {
 							gen_nftset $shunt6_set_name ipv6_addr "2d"
 							gen_nftset $shunt6_set_name_static ipv6_addr 0
 							# 预加载分流规则 ip 到 nftset
-							local GEOIP_CODE=""
-							local shunt_group=$(echo "$(config_n_get $node shunt_group)" | tr 'A-Z' 'a-z')
-							[ "$shunt_group" = "default" ] && shunt_group=""
-							local shunt_id r_group r_target
-							if [ "$(config_n_get $node shunt_mode)" = "simple" ]; then
-								local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$node')) or '_direct')" 2>/dev/null)
-								local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
-								for shunt_id in $spl_ids; do
-									[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
-									r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
-									[ "$r_group" = "default" ] && r_group=""
-									[ "${shunt_group}" != "${r_group}" ] && continue
-									r_target=$(config_n_get ${shunt_id} node)
-									[ "$r_target" = "_default" ] && r_target="$eff_def"
-									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
-									uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
-								done
-							else
-								local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
-								for shunt_id in $shunt_ids; do
-									r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
-									[ "$r_group" = "default" ] && r_group=""
-									[ "${shunt_group}" != "${r_group}" ] && continue
-									r_target=$(config_n_get $node ${shunt_id})
-									[ "$r_target" = "_default" ] && r_target=$(config_n_get $node default_node _direct)
-									[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-									config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
-									config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
-								done
-							fi
+							local shunt_id r_target r_inb
+							local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$node')) or '_direct')" 2>/dev/null)
+							local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+							for shunt_id in $spl_ids; do
+								[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
+								[ "$(config_n_get ${shunt_id} invert 0)" = "1" ] && continue
+								[ -n "$(uci -q get $CONFIG.$shunt_id.sources)" ] && continue
+								[ -n "$(config_n_get ${shunt_id} port)" ] && continue
+								[ -n "$(uci -q get $CONFIG.$shunt_id.protocol)" ] && continue
+								r_inb="$(uci -q get $CONFIG.$shunt_id.inbound)"
+								[ -n "$r_inb" ] && ! echo " $r_inb " | grep -q " tproxy " && continue
+								r_target=$(config_n_get ${shunt_id} node)
+								[ "$r_target" = "_default" ] && r_target="$eff_def"
+								[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
+								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
+								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
+							done
 						}
 					}
 					[ -n "${dns_redirect_port}" ] && dns_redirect=${dns_redirect_port}
@@ -1019,7 +1005,7 @@ add_firewall_rule() {
 	local USE_BLOCK_LIST_ALL=${USE_BLOCK_LIST}
 	USE_SHUNT_NODE=0
 
-	[ -n "$NODE" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && ! ([ "$(config_n_get $NODE shunt_mode)" = "simple" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]) && USE_SHUNT_NODE=1
+	[ -n "$NODE" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && USE_SHUNT_NODE=1
 
 	for acl_section in $(uci show ${CONFIG} | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
 		[ "$(config_n_get $acl_section enabled)" != "1" ] && continue
@@ -1050,39 +1036,25 @@ add_firewall_rule() {
 
 	#分流列表
 	[ "$USE_SHUNT_NODE" = "1" ] && {
-		local GEOIP_CODE=""
-		local shunt_group=$(echo "$(config_n_get $NODE shunt_group)" | tr 'A-Z' 'a-z')
-		[ "$shunt_group" = "default" ] && shunt_group=""
-		local shunt_id r_group r_target
-		if [ "$(config_n_get $NODE shunt_mode)" = "simple" ]; then
-			[ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && {
-				local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '_direct')" 2>/dev/null)
-				local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
-				for shunt_id in $spl_ids; do
-					[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
-					r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
-					[ "$r_group" = "default" ] && r_group=""
-					[ "${shunt_group}" != "${r_group}" ] && continue
-					r_target=$(config_n_get ${shunt_id} node)
-					[ "$r_target" = "_default" ] && r_target="$eff_def"
-					[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
-					uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
-				done
-			}
-		else
-			local shunt_ids=$(uci show $CONFIG | grep "=shunt_rules" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
-			for shunt_id in $shunt_ids; do
-				r_group=$(echo "$(config_n_get ${shunt_id} group)" | tr 'A-Z' 'a-z')
-				[ "$r_group" = "default" ] && r_group=""
-				[ "${shunt_group}" != "${r_group}" ] && continue
-				r_target=$(config_n_get $NODE ${shunt_id})
-				[ "$r_target" = "_default" ] && r_target=$(config_n_get $NODE default_node _direct)
+		local shunt_id r_target r_inb
+		[ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && {
+			local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '_direct')" 2>/dev/null)
+			local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+			for shunt_id in $spl_ids; do
+				[ "$(config_n_get ${shunt_id} enabled 1)" = "0" ] && continue
+				[ "$(config_n_get ${shunt_id} invert 0)" = "1" ] && continue
+				[ -n "$(uci -q get $CONFIG.$shunt_id.sources)" ] && continue
+				[ -n "$(config_n_get ${shunt_id} port)" ] && continue
+				[ -n "$(uci -q get $CONFIG.$shunt_id.protocol)" ] && continue
+				r_inb="$(uci -q get $CONFIG.$shunt_id.inbound)"
+				[ -n "$r_inb" ] && ! echo " $r_inb " | grep -q " tproxy " && continue
+				r_target=$(config_n_get ${shunt_id} node)
+				[ "$r_target" = "_default" ] && r_target="$eff_def"
 				[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-				config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
-				config_n_get $shunt_id ip_list | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
+				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
+				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
 			done
-		fi
+		}
 	}
 
 	get_local_ips ip4 | insert_nftset $NFTSET_LOCAL

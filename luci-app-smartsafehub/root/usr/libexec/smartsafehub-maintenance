@@ -184,7 +184,7 @@ day_number() {
 
 system_uptime_seconds() {
 	local raw
-	raw="$(cut -d ' ' -f 1 "$UPTIME_FILE" 2>/dev/null || true)"
+	raw="$(cut -d ' ' -f 1 "$UPTIME_FILE" 2>/dev/null)" || raw=''
 	raw="${raw%%.*}"
 	case "$raw" in
 		''|*[!0-9]*) printf '0' ;;

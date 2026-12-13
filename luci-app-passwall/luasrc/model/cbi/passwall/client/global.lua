@@ -154,11 +154,9 @@ end
 local simple_takeover_map = {}
 local simple_node_map = {}
 for _, v in ipairs(shunt_list) do
-	if m:get(v.id, "shunt_mode") == "simple" then
-		simple_node_map[v.id] = true
-		if m:get(v.id, "simple_takeover") ~= "0" then
-			simple_takeover_map[v.id] = true
-		end
+	simple_node_map[v.id] = true
+	if m:get(v.id, "simple_takeover") ~= "0" then
+		simple_takeover_map[v.id] = true
 	end
 end
 
@@ -190,7 +188,7 @@ else
 		translate("Need automatic lowest-latency node selection or outage hot-switching?"), api.url("failover"), translate("Configure Smart Optimal"))
 end
 o.write = function(self, section, value)
-	if value and value ~= "" and m:get(value, "protocol") == "_shunt" and m:get(value, "shunt_mode") == "simple" then
+	if value and value ~= "" and m:get(value, "protocol") == "_shunt" then
 		local cur_gnode = m:get(section, self.option) or ""
 		local cur_def = m:get(value, "default_node")
 		local need_auto_def = (not cur_def or cur_def == "")
@@ -240,7 +238,7 @@ o:depends({ node = "__always__" })
 o = s:option(DummyValue, "_simple_mode_tip", translate("Proxy Routing Preset"))
 o.rawhtml = true
 o.cfgvalue = function()
-	local spl_href = api.url("simple_shunt") .. ((current_node_id and current_node_id ~= "simpleshunt" and simple_takeover_map[current_node_id]) and ("?node=" .. api.UrlEncode(current_node_id)) or "")
+	local spl_href = api.url("simple_shunt")
 	return string.format([[
 		<div style="padding:8px 12px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.55;">
 			<b>%s</b>：%s
@@ -618,7 +616,7 @@ for _, v in pairs(socks_list) do
 	o_node.group[#o_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 end
 for _, v in pairs(nodes_table) do
-	local allow_when_empty = (v.protocol == "_shunt" and m:get(v.id, "shunt_mode") == "simple")
+	local allow_when_empty = (v.protocol == "_shunt")
 	if #normal_list > 0 or #iface_list > 0 or allow_when_empty then
 		if v.protocol and v.protocol == "_shunt" then
 			if has_singbox or has_xray then

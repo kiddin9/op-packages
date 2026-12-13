@@ -172,6 +172,21 @@ export SMARTSAFEHUB_FIRMWARE_SHA256SUM_BIN="$(command -v sha256sum)"
 export SMARTSAFEHUB_FIRMWARE_UBUS_BIN="$TMP/bin/ubus"
 export SMARTSAFEHUB_FIRMWARE_SYSUPGRADE_BIN="$TMP/bin/sysupgrade"
 
+# Regional firmware sends the ROM country and rejects missing/different replies.
+export SMARTSAFEHUB_FIRMWARE_ROM_METADATA_FILE="$TMP/rom-firmware.json"
+jq '.region = "KR"' "$TMP/firmware.json" > "$TMP/rom-firmware.json"
+jq '.region = "KR" | .release.region = "KR"' "$TMP/resolve.json" > "$TMP/resolve-kr.json"
+MOCK_RESOLVE_FILE="$TMP/resolve-kr.json" "$FIRMWARE" check
+jq -e '.region == "KR"' "$TMP/request.json" >/dev/null || fail 'missing ROM region'
+if "$FIRMWARE" check; then fail 'regional firmware accepted unlabelled response'; fi
+jq '.region = "JP"' "$TMP/resolve-kr.json" > "$TMP/resolve-jp.json"
+if MOCK_RESOLVE_FILE="$TMP/resolve-jp.json" "$FIRMWARE" check; then fail 'regional firmware accepted JP response'; fi
+MOCK_RESOLVE_FILE="$TMP/resolve-kr.json" "$FIRMWARE" check
+jq '.release.region = "JP"' "$TMP/resolved.json" > "$TMP/mismatch.json"
+mv "$TMP/mismatch.json" "$TMP/resolved.json"
+if "$FIRMWARE" prepare; then fail 'regional firmware accepted JP release'; fi
+rm "$TMP/rom-firmware.json"
+
 "$FIRMWARE" check
 jq -e '.schema == 1 and .device_code == "iptime-ax3000sm" and .channel == "stable" and .current_build_id == "current-build"' "$TMP/request.json" >/dev/null || \
 	fail 'resolve request must contain schema, exact device code, channel and immutable current build id'

@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SMARTSAFEHUB_REGULATORY_PACKAGE_CONTRACT=1
+# uci-defaults also runs on live package upgrades. Enable only; S15 boot
+# applies the policy before network startup, without reloading live Wi-Fi.
+/etc/init.d/smartsafehub-regulatory enable

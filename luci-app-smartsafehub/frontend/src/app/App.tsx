@@ -374,6 +374,7 @@ export function App({ onAdministratorPasswordChanged }: AppProps) {
           onRetry={() => void wifi.refresh()}
           onUpdate={wifi.update}
           onUpdateGuest={wifi.updateGuest}
+          onRestoreRegulatory={wifi.restoreRegulatory}
           onLoadQr={fetchWifiQr}
           onLoadGuestQr={fetchGuestWifiQr}
           updatingSection={wifi.updatingSection}

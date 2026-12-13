@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SMARTSAFEHUB_REGULATORY_PACKAGE_CONTRACT=1
+# Boot: no reload; RPC (--reload) is called under the Wi-Fi update lock.
+# RPC exit status: 0 unchanged, 10 changed/reloaded, 11 saved/reload failed.
+case "$#:$*" in 0:|1:--reload) ;; *) exit 1 ;; esac
+policy=/rom/usr/share/smartsafehub/regulatory.json
+identity=/rom/usr/share/smartsafehub/firmware.json
+region="$(jsonfilter -i "$identity" -e '@.region' 2>/dev/null)" || region=
+# Older firmware has no policy: package installation must not assume KR.
+if [ ! -e "$policy" ] && [ ! -L "$policy" ]; then
+    [ -z "$region" ] && [ "$#" = 0 ] && exit 0
+    exit 1
+fi
+country="$(jsonfilter -i "$policy" -e '@.country' 2>/dev/null)" || exit 1
+case "$country" in KR|JP) ;; *) exit 1 ;; esac
+[ "$(jsonfilter -i "$policy" -e '@.schema' 2>/dev/null)" = 1 ] || exit 1
+[ "$(jsonfilter -i "$policy" -e '@.region' 2>/dev/null)" = "$country" ] || exit 1
+[ "$region" = "$country" ] || exit 1
+sections="$(uci -q show wireless)" || exit 1
+radios="$(printf '%s\n' "$sections" | sed -n 's/^wireless\.\([^=]*\)=wifi-device$/\1/p')"
+[ -n "$radios" ] || exit 1
+set -f
+changed=0
+# Do not commit or revert staged edits belonging to another UCI client.
+pending="$(uci -q changes wireless)" || exit 1
+[ -z "$pending" ] || exit 1
+for radio in $radios; do
+    current="$(uci -q get "wireless.$radio.country" || true)"
+    [ "$current" != "$country" ] || continue
+    # A fixed channel or custom output may be invalid in the new country.
+    uci -q set "wireless.$radio.country=$country" &&
+    uci -q set "wireless.$radio.channel=auto" || { uci -q revert wireless; exit 1; }
+    if uci -q get "wireless.$radio.txpower" >/dev/null 2>&1; then
+        uci -q delete "wireless.$radio.txpower" || { uci -q revert wireless; exit 1; }
+    fi
+    changed=1
+done
+[ "$changed" = 1 ] || exit 0
+uci -q commit wireless || { uci -q revert wireless; exit 1; }
+if [ "$#" = 1 ]; then
+    /sbin/wifi reload || exit 11
+    exit 10
+fi
+exit 0

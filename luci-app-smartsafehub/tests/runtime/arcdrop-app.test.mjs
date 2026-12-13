@@ -12,7 +12,7 @@ test('ArcDrop 실행은 Hub 승인된 로컬 경로와 패키지 이름으로만
   const helper = read('frontend/src/utils/appsWebUi.ts');
   assert.match(catalog, /id == 'arcdrop'[\s\S]*?web_ui\?\.path == '\/arcdrop\/'/);
   assert.match(catalog, /web_ui\?\.package == 'smartsafehub-app-arcdrop'/);
-  assert.match(helper, /\['\/retro-arcade\/', '\/arcdrop\/'\]/);
+  assert.match(helper, /webUi\.path === `\/\$\{id\}\/`/);
   assert.doesNotMatch(helper, /https?:\/\/evil/);
 });
 

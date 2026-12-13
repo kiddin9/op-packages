@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SMARTSAFEHUB_REGULATORY_PACKAGE_CONTRACT=1
+# After boot (10) creates wireless config, before network (20) starts Wi-Fi.
+START=15
+
+# OpenWrt also invokes start on live package installation. Only boot may apply.
+start() { :; }
+
+boot() {
+    /usr/libexec/smartsafehub-regulatory-apply || {
+        logger -t smartsafehub-regulatory "Unable to apply wireless country defaults before network startup"
+        return 1
+    }
+}

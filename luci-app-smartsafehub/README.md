@@ -41,6 +41,17 @@ SmartSafeHub는 OpenWrt 공유기를 위한 통합 홈 게이트웨이 관리 UI
 
 기능별 동작과 현재 제약은 [docs/FEATURES.md](docs/FEATURES.md)에서 확인할 수 있습니다.
 
+## SmartSafeHub Apps 실행
+
+SmartSafeHub Wi-Fi에 연결한 PC나 스마트폰에서 `http://apps.smartsafehub.com/`을 열면 설치된 웹 앱을 바로 실행할 수 있습니다. 공유기 관리 화면의 Apps 메뉴에서 주소와 QR 코드를 확인할 수도 있습니다.
+
+- 앱을 실행할 때는 기존 공유기 IP의 앱 주소를 그대로 사용합니다. HTTP로 사용하던 앱의 브라우저 저장 데이터는 LAN IP가 동일한 경우 유지됩니다.
+- 관리자가 설치하는 앱과 일반 사용자가 실행할 수 있는 웹 앱은 구분됩니다. LuCI 및 스마트홈 관리 화면은 실행 목록에 포함하지 않습니다.
+- 앱 실행 화면은 인터넷 연결 없이도 마지막 승인 목록과 실제 설치 상태를 확인합니다. 첫 사용 전에는 Apps 메뉴에서 한 번 목록을 받아야 합니다.
+- HTTPS 및 PWA는 이후 제공 예정입니다. 보안 DNS 또는 사용자 지정 DNS로 도메인에 접속하지 못하면 관리 화면의 ‘현재 공유기에서 열기’ 링크를 사용하세요.
+
+개발 및 실기기 검증 방법은 [docs/APPS-LAUNCHER.md](docs/APPS-LAUNCHER.md)를 참고하세요.
+
 ## 패키지 버전
 
 아래 표는 SmartSafeHub 관련 패키지가 Stable 및 Beta 채널에 현재 배포되어 있는 버전을 보여줍니다.

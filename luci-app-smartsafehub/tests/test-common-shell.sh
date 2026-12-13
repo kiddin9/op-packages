@@ -29,6 +29,25 @@ expected='path\\name\"value  next'
 [ "$actual" = "$expected" ] || fail "json_escape 결과가 올바르지 않습니다: $actual"
 [ -z "$(json_escape '')" ] || fail 'json_escape는 빈 문자열을 그대로 처리해야 합니다.'
 
+# The actual reader may return plausible partial output and then fail.
+# Never trust that output or leak transient open/read errors to package hooks.
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+printf 'first\nsecond\n' > "$TMP/input"
+[ "$(ssh_read_complete "$TMP/input" cat)" = "$(cat "$TMP/input")" ] || fail 'complete read changed output'
+partial_reader() { printf 'valid-looking output'; printf 'read error\n' >&2; return 1; }
+if ssh_read_complete "$TMP/input" partial_reader > "$TMP/out" 2> "$TMP/err"; then
+	fail 'partial failed read returned success'
+fi
+[ ! -s "$TMP/out" ] && [ ! -s "$TMP/err" ] || fail 'partial failed read leaked output'
+if ssh_read_complete "$TMP/disappeared" cat > "$TMP/out" 2> "$TMP/err"; then
+	fail 'disappeared file returned success'
+fi
+[ ! -s "$TMP/out" ] && [ ! -s "$TMP/err" ] || fail 'disappeared file leaked diagnostics'
+: > "$TMP/empty"
+ssh_read_complete "$TMP/empty" cat > "$TMP/out" || fail 'empty successful read must remain distinct from failure'
+[ ! -s "$TMP/out" ] || fail 'empty read produced output'
+
 for file in \
 	root/usr/libexec/smartsafehub-events \
 	root/usr/libexec/smartsafehub-updater \

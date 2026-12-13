@@ -8,11 +8,12 @@ reply() {
 }
 deny() { reply '403 Forbidden' '{"error":"forbidden"}'; }
 [ "${REQUEST_METHOD:-}" = GET ] || deny
-[ -z "${PATH_INFO:-}${QUERY_STRING:-}${HTTP_AUTHORIZATION:-}${HTTP_COOKIE:-}" ] || deny
+[ -z "${PATH_INFO:-}${HTTP_AUTHORIZATION:-}${HTTP_COOKIE:-}" ] || deny
 [ "${CONTENT_LENGTH:-0}" = 0 ] || [ -z "${CONTENT_LENGTH:-}" ] || deny
 [ "${SERVER_ADDR:-}" = 192.168.1.1 ] && [ "${REMOTE_ADDR:-}" = 192.168.1.100 ] || deny
 case "${HTTP_HOST:-}" in 192.168.1.1|192.168.1.1:80) ;; *) deny ;; esac
-[ "${HTTP_X_SMARTSAFEHUB_RECOVERY:-}" = 1 ] || deny
+# Explicit protocol selection, not authentication. Keep all LAN1/key gates.
+[ "${QUERY_STRING:-}" = schema=1 ] || deny
 key="$(/usr/libexec/smartsafehub-recovery web-host-key 2>/dev/null)" || deny
 [ "${#key}" = 68 ] || deny
 case "$key" in AAAAC3NzaC1lZDI1NTE5AAAAI*) ;; *) deny ;; esac

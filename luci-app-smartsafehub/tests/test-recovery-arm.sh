@@ -34,6 +34,13 @@ sed \
     -e 's|/usr/lib/smartsafehub/recovery-restore.sh|${WORK}/live/usr/lib/smartsafehub/recovery-restore.sh|g' \
     "$ROOT/root/usr/lib/smartsafehub/recovery-pilot.sh" > "$TMP/helper"
 cat > "$TMP/mocks" <<'MOCKS'
+tr() {
+    if [ "$FAULT" = partial_compatible ] && [ "$*" = '\000 \n' ]; then
+        printf 'iptime,ax3000sm\n'
+        return 1
+    fi
+    command tr "$@"
+}
 # All paths are private fixtures. The ROM prefix is prepended by the real gate.
 sshrec_marker="$WORK/live/usr/share/smartsafehub/recovery-pilot-v1"
 sshrec_helper="$WORK/live/usr/lib/smartsafehub/recovery-pilot.sh"
@@ -181,6 +188,7 @@ reset; run arm-restore "$SESSION" "$KEY" "$KEY"; error ROM_UNSUPPORTED; no_reboo
 reset; rm "$WORK/rom$WORK/live/usr/share/smartsafehub/recovery-pilot-v1"; arm; error ROM_UNSUPPORTED; no_reboot; no_pending
 reset; printf 'iptime,ax3000se\n' > "$WORK/board"; arm; error ROM_UNSUPPORTED; no_reboot; no_pending
 reset; printf 'iptime,ax3000se\000' > "$WORK/compatible"; arm; error ROM_UNSUPPORTED; no_reboot; no_pending
+reset; FAULT=partial_compatible; arm; error ROM_UNSUPPORTED; no_reboot; no_pending; clean
 reset; printf 'changed\n' >> "$WORK/live/usr/libexec/smartsafehub-recovery"; arm; error ROM_UNSUPPORTED; no_reboot; no_pending
 reset; SSH_CONNECTION='192.168.1.101 1234 192.168.1.1 22'; arm; error LOCAL_SSH_REQUIRED; no_reboot; no_pending
 reset; run arm "$SESSION" "$KEY" "$OTHER"; error ARGUMENTS; no_reboot; no_pending; clean

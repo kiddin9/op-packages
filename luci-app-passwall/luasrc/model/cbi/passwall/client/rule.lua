@@ -88,32 +88,20 @@ local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, 
 	return o
 end
 
-local has_std_shunt = false
-m.uci:foreach(m.config, "nodes", function(n)
-	if n.protocol == "_shunt" and n.shunt_mode ~= "simple" then
-		has_std_shunt = true
-		return false
-	end
-end)
-local show_std_shunt_tab = (has_xray or has_singbox) and has_std_shunt
-
 s = m:section(NamedSection, "@global_rules[0]", "global_rules")
 
 s:tab("custom_list", translate("Custom Rule Lists"))
 s:tab("lan_list", translate("LAN Direct Subnets"))
 s:tab("rule_update", translate("Rule Library & Update"))
 s:tab("rule_sources", translate("Rule Source URLs"))
-if show_std_shunt_tab then
-	s:tab("shunt_rules", translate("Shunt Rule"))
-end
 
 -- [[ Tab 1: Custom Direct / Proxy / Block Lists ]] --
 local cur_gnode_id = m:get("@global[0]", "node") or ""
 local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
-local is_simple_takeover_active = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.shunt_mode == "simple" and cur_gnode_sec.simple_takeover ~= "0")
+local is_simple_takeover_active = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.simple_takeover ~= "0")
 
 if is_simple_takeover_active then
-	local spl_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id)) or "")
+	local spl_url = api.url("simple_shunt")
 	local o_notice = s:taboption("custom_list", DummyValue, "_custom_list_scope_tip", "")
 	o_notice.template = m:template_path("/cbi/fullwidth_html")
 	o_notice.rawhtml = true
@@ -245,7 +233,7 @@ for _, f in ipairs(flags) do
 end
 
 if is_simple_takeover_active then
-	local spl_rs_url = api.url("simple_shunt") .. ((cur_gnode_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(cur_gnode_id) .. "&tab=params") or "?tab=params")
+	local spl_rs_url = api.url("simple_shunt") .. "?tab=params"
 	local o_ru_tip = s:taboption("rule_update", DummyValue, "_rule_update_simple_tip", "")
 	o_ru_tip.template = m:template_path("/cbi/fullwidth_html")
 	o_ru_tip.rawhtml = true
@@ -360,31 +348,6 @@ end
 
 m.on_before_save = function(self)
 	self:set("@global[0]", "flush_set", "1")
-end
-
--- [[ Tab 5 (Optional): Traditional Shunt Rules Table ]] --
-if show_std_shunt_tab then
-	o = s:taboption("shunt_rules", DummyValue, "_shunt_rules_holder", "")
-	o.template = m:template_path("/cbi/tab_holder")
-
-	m:appendTemplate("/rule/shunt_rule_list", { mount_to_tab = "shunt_rules" })
-
-	if luci.http.formvalue("cbi.submit") == "1" then
-		local group_order = luci.http.formvaluetable("group.order")
-		if group_order then
-			for _, v in pairs(group_order) do
-				if v and v ~= "" then
-					local new_order = {}
-					string.gsub(v, "[^ ]+", function(w)
-						new_order[#new_order + 1] = w
-					end)
-					for idx, name in ipairs(new_order) do
-						m.uci:reorder(m.config, name, idx - 1)
-					end
-				end
-			end
-		end
-	end
 end
 
 return api.return_map(m)

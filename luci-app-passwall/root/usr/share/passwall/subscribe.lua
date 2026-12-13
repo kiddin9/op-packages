@@ -422,24 +422,10 @@ do
 	uci_foreach("nodes", function(node)
 		local node_id = node[".name"]
 		if node.protocol and node.protocol == '_shunt' then
-			local rules = {}
-			uci_foreach("shunt_rules", function(e)
-				if e[".name"] and e.remarks then
-					table.insert(rules, e)
-					table.insert(rules, {
-						[".name"] = e[".name"] .. "_proxy_tag",
-						remarks = e.remarks .. " 前置代理"
-					})
-				end
-			end)
-			table.insert(rules, {
-				[".name"] = "default_node",
-				remarks = "默认"
-			})
-			table.insert(rules, {
-				[".name"] = "default_proxy_tag",
-				remarks = "默认 前置代理"
-			})
+			local rules = {
+				{ [".name"] = "default_node", remarks = "默认" },
+				{ [".name"] = "default_proxy_tag", remarks = "默认 前置代理" },
+			}
 
 			if node.default_fallback_nodes then
 				local dfb_cur, dfb_new = {}, {}
@@ -460,7 +446,7 @@ do
 					end
 				end
 				CONFIG[#CONFIG + 1] = {
-					remarks = "分流默认后备节点[" .. node_id .. "]",
+					remarks = "简洁分流默认后备节点",
 					currentNodes = dfb_cur,
 					newNodes = dfb_new,
 					set = function(o, newNodes)
@@ -471,33 +457,37 @@ do
 
 			for k, e in pairs(rules) do
 				local _node_id = node[e[".name"]] or nil
-				if _node_id then
+				if _node_id and not _node_id:find("^_") then
 					local section = uci_get(_node_id) or {}
 					if section[".type"] == "nodes" then
+						local function do_del()
+							if e[".name"] == "default_node" then
+								local dfbs = uci:get_list(c_config, node_id, "default_fallback_nodes") or {}
+								if #dfbs > 0 then
+									local promoted = table.remove(dfbs, 1)
+									uci_set(node_id, "default_node", promoted)
+									uci_set(node_id, "default_fallback_nodes", dfbs)
+								else
+									uci_del(node_id, "default_node")
+								end
+							else
+								uci_del(node_id, e[".name"])
+							end
+						end
 						CONFIG[#CONFIG + 1] = {
 							log = false,
 							currentNode = section,
-							remarks = "分流" .. e.remarks .. "节点",
+							remarks = "简洁分流" .. e.remarks .. "节点",
 							set = function(o, server)
-								if not server then server = "" end
+								if not server or server == "" then
+									do_del()
+									return
+								end
 								uci_set(node_id, e[".name"], server)
 								o.newNodeId = server
 							end,
 							delete = function(o)
-								if e[".name"] == "default_node" then
-									local dfbs = uci:get_list(c_config, node_id, "default_fallback_nodes") or {}
-									if #dfbs > 0 then
-										local promoted = table.remove(dfbs, 1)
-										uci_set(node_id, "default_node", promoted)
-										uci_set(node_id, "default_fallback_nodes", dfbs)
-									elseif node.shunt_mode == "simple" then
-										uci_del(node_id, "default_node")
-									else
-										uci_set(node_id, "default_node", "_direct")
-									end
-								else
-									uci_del(node_id, e[".name"])
-								end
+								do_del()
 							end
 						}
 					end
@@ -2247,13 +2237,21 @@ local function select_node(nodes, config, parentConfig)
 			end
 		end
 		if not parentConfig and not usedNodes then
-			-- 还不行 随便找一个
+			-- 还不行 优先挑选首个非信息提示类有效代理节点
 			if not server then
 				if #nodes_table > 0 then
-					if config.log == nil or config.log == true then
-						log('【' .. config.remarks .. '】' .. '无法找到最匹配的节点，当前已更换为：' .. nodes_table[1].remarks)
+					local pick_node = nil
+					for _, cand in ipairs(nodes_table) do
+						if not api.is_info_node_remark(cand.remarks or "") and not api.is_local_ip(cand.address or "") then
+							pick_node = cand
+							break
+						end
 					end
-					server = nodes_table[1][".name"]
+					pick_node = pick_node or nodes_table[1]
+					if config.log == nil or config.log == true then
+						log('【' .. config.remarks .. '】' .. '无法找到最匹配的节点，当前已更换为：' .. pick_node.remarks)
+					end
+					server = pick_node[".name"]
 				end
 			end
 		end
@@ -2270,7 +2268,11 @@ local function select_node(nodes, config, parentConfig)
 		end
 	else
 		if not parentConfig then
-			config.set(config, "")
+			if config.delete then
+				config.delete(config)
+			else
+				config.set(config, "")
+			end
 		end
 	end
 end

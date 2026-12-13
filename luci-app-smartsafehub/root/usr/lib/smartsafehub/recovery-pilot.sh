@@ -71,8 +71,11 @@ sshrec_read_request() {
 }
 
 sshrec_model_ok() {
-	[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = iptime,ax3000sm ] &&
-		tr '\000' '\n' < /proc/device-tree/compatible | grep -qx 'iptime,ax3000sm'
+	local compatible board
+	board="$(cat /tmp/sysinfo/board_name 2>/dev/null)" || return 1
+	[ "$board" = iptime,ax3000sm ] || return 1
+	compatible="$(tr '\000' '\n' 2>/dev/null < /proc/device-tree/compatible)" || return 1
+	printf '%s\n' "$compatible" | grep -x 'iptime,ax3000sm' >/dev/null
 }
 
 sshrec_gate() {

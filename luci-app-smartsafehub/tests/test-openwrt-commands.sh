@@ -9,12 +9,12 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # Never silently enlarge the allowlist to hide a build failure. These applets
 # are specifically disabled by OpenWrt 25.12 stock BusyBox configuration.
-for applet in od xxd realpath stat wget; do
+for applet in od xxd realpath stat wget timeout; do
     if grep -Eq "^${applet}$" "$POLICY"; then
         fail "$applet must not be listed as an OpenWrt 25.12 default command"
     fi
 done
-for applet in dd sha256sum hexdump cmp; do
+for applet in dd sha256sum hexdump cmp nslookup; do
     grep -Eq "^${applet}$" "$POLICY" || fail "missing default BusyBox applet: $applet"
 done
 

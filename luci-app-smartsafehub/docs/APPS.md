@@ -74,6 +74,18 @@ OpenWrt 25.12의 패키지 인덱스는 `packages.adb` 형식일 수 있으며, 
 - 승인된 APK 전체와 인덱스의 해시를 확인하며, 설치 관리자는 승인된 릴리스 ID를 필수로 요구합니다.
 - `luci-app-nlbwmon`은 OpenWrt LuCI 인증을 다시 요구할 수 있습니다.
 
+## 신규 정적 웹 앱 열기 (0.2.37-r6)
+
+- Hub의 `web_ui`에 `type: static`, `path: /<앱 ID>/`, `package: <앱 ID>` 또는
+  `smartsafehub-app-<앱 ID>`가 등록되어 있으면 새 앱별 공유기 웹사이트 수정 없이 열 수 있습니다.
+- 승인된 APK의 설치 상태와 `/www/<앱 ID>/index.html`의 실제 파일 및
+  `/lib/apk/packages/<패키지>.list`의 소유 경로를 확인합니다. 심볼릭 링크, 다른 앱의 경로,
+  외부 URL, 관리 경로, 쿼리/프래그먼트는 허용하지 않습니다.
+- 기존 Retro Arcade, ArcDrop(실행 가능한 CGI 필요), Jarbis 및 LuCI 앱의 특수 실행 정책은 유지합니다.
+- Merge it은 Hub Migration에서 `/merge-it/`으로 등록되므로 기존 설치 APK를 다시 설치할 필요가 없습니다.
+  공유기 웹사이트 패키지 업데이트 후 Apps 목록을 새로고침합니다.
+- 실행 경로 검증은 앱 JavaScript의 런타임 격리가 아닙니다. 외부 앱은 계속 소스 및 패키지 심사를 받아야 합니다.
+
 ## 동작과 제한
 
 - 설치 시작 시 **Hub에서 승인 목록을 다시 조회**합니다. 인터넷이 끊겼거나 승인이 취소된 앱은 신규 설치가 불가능합니다.

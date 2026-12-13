@@ -338,10 +338,11 @@ if IS_SHUNT_NODE and not only_global then
 	local SHUNT_LIST = ""
 
 	local t = api.uci_get_c(NODE)
-	local default_node_id = t["default_node"] or "_direct"
-	require("luci.passwall.util_simple_shunt").foreach_shunt_compat(t, function(s)
+	local simple_util = require("luci.passwall.util_simple_shunt")
+	local default_node_id = simple_util.get_effective_default_node(t)
+	simple_util.foreach_shunt_compat(t, function(s)
 		local _node_id = t[s[".name"]]
-		if _node_id and t["shunt_group"] == s.group then
+		if _node_id then
 			if _node_id == "_default" then
 				_node_id = default_node_id
 			end

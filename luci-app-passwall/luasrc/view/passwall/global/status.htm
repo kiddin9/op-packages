@@ -20,11 +20,11 @@ if init_node_id ~= "" then
 	local nsec = map:get(init_node_id)
 	if nsec then
 		init_is_shunt = (nsec.protocol == "_shunt")
-		init_is_simple = (init_is_shunt and nsec.shunt_mode == "simple")
+		init_is_simple = init_is_shunt
 		if init_is_shunt then
-			local s_title = nsec.remarks or translate("Shunt")
+			local s_title = translate("Simple Shunt")
 			local eff_def = nsec.default_node
-			if (not eff_def or eff_def == "") and init_is_simple then
+			if not eff_def or eff_def == "" then
 				local ok, s_util = pcall(require, "luci.passwall.util_simple_shunt")
 				if ok and s_util then
 					eff_def = s_util.get_effective_default_node(nsec)
@@ -47,12 +47,9 @@ if init_node_id ~= "" then
 end
 local init_route_href = api.url("node_list")
 local init_route_tip = translate("Node Manage")
-if init_is_simple then
-	init_route_href = api.url("simple_shunt") .. ((init_node_id ~= "" and init_node_id ~= "simpleshunt") and ("?node=" .. api.UrlEncode(init_node_id)) or "")
+if init_is_shunt then
+	init_route_href = api.url("simple_shunt")
 	init_route_tip = translate("Open Simple Shunt")
-elseif init_is_shunt then
-	init_route_href = api.url("node_config", init_node_id)
-	init_route_tip = translate("Edit")
 end
 -%>
 
@@ -695,12 +692,9 @@ end
 					if (data.is_failover) {
 						a.href = FAILOVER_URL;
 						a.title = "<%:Smart Optimal%>";
-					} else if (data.is_simple_shunt) {
-						a.href = SIMPLE_SHUNT_BASE + ((nid && nid !== "simpleshunt") ? ("?node=" + encodeURIComponent(nid)) : "");
+					} else if (data.is_shunt) {
+						a.href = SIMPLE_SHUNT_BASE;
 						a.title = "<%:Open Simple Shunt%>";
-					} else if (data.is_shunt && nid) {
-						a.href = NODE_CFG_URL + "/" + encodeURIComponent(nid);
-						a.title = "<%:Edit%>";
 					} else {
 						a.href = NODE_LIST_URL;
 						a.title = "<%:Node Manage%>";

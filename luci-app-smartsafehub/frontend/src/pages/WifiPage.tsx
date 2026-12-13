@@ -28,6 +28,7 @@ interface WifiPageProps {
   onRetry: () => void;
   onUpdate: (input: WifiUpdateInput) => Promise<boolean>;
   onUpdateGuest: (input: GuestWifiUpdateInput) => Promise<boolean>;
+  onRestoreRegulatory: () => Promise<boolean>;
   onLoadQr: (section: string) => Promise<WifiQrCredentials>;
   onLoadGuestQr: () => Promise<WifiQrCredentials>;
 }
@@ -361,6 +362,7 @@ export function WifiPage({
   onRetry,
   onUpdate,
   onUpdateGuest,
+  onRestoreRegulatory,
   onLoadQr,
   onLoadGuestQr,
 }: WifiPageProps) {
@@ -395,6 +397,16 @@ export function WifiPage({
         </p>
       </section>
 
+      {data.regulatory?.status === 'config_mismatch' ? (
+        <section role="alert" class="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+          <h2 class="m-0 text-base font-bold">Wi-Fi 설정 확인 필요</h2>
+          <p class="mt-2 mb-3 text-sm">현재 무선 설정이 권장 설정과 다릅니다. 전파 관련 규정 준수를 위해 권장 설정으로 복원해 주세요.</p>
+          <button type="button" class="rounded-lg border border-amber-700 px-3 py-2 text-sm font-bold disabled:opacity-50" disabled={updatingSection !== null}
+            onClick={() => { if (window.confirm('Wi-Fi 연결이 잠시 끊어질 수 있습니다. 가능하면 유선으로 연결한 뒤 복원해 주세요. 계속하시겠습니까?')) void onRestoreRegulatory(); }}>
+            {updatingSection === 'regulatory' ? '복원 중…' : '권장 설정으로 복원'}
+          </button>
+        </section>
+      ) : null}
       <SectionHeading eyebrow="Wireless" title="기본 Wi-Fi" description="무선 네트워크의 이름, 비밀번호, 보안 방식과 QR 코드를 관리합니다." />
       {data.networks.length ? (
         <section aria-label="기본 Wi-Fi 설정" class="grid gap-5 xl:grid-cols-2">

@@ -37,6 +37,7 @@ export interface HealthReporterStatus {
 }
 
 export interface HealthStatus {
+  wirelessRegulatory?: { country: 'KR' | 'JP' | null; status: 'configured' | 'config_mismatch' | 'unverified' };
   schema: number;
   generatedAt: number;
   overall: HealthSeverity;

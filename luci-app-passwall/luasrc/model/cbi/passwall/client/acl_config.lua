@@ -178,7 +178,7 @@ o_node.write = function(self, section, value)
 	if (policy:formvalue(section) or "direct") ~= "custom" then
 		return
 	end
-	if value and value ~= "" and m:get(value, "protocol") == "_shunt" and m:get(value, "shunt_mode") == "simple" then
+	if value and value ~= "" and m:get(value, "protocol") == "_shunt" then
 		local cur_anode = m:get(section, self.option) or ""
 		local cur_def = m:get(value, "default_node")
 		local need_auto_def = (not cur_def or cur_def == "")
@@ -186,7 +186,7 @@ o_node.write = function(self, section, value)
 			or (cur_anode ~= value and m:get(value, "default_node_auto") == "1")
 		if need_auto_def then
 			local simple_util = require "luci.passwall.util_simple_shunt"
-			local pref_def = simple_util.get_first_proxy_node_id(luci.http.formvalue("node_save_before"))
+			local pref_def = simple_util.get_first_proxy_node_id()
 			if pref_def then
 				m:set(value, "default_node", pref_def)
 				m:set(value, "default_node_auto", "1")
@@ -269,26 +269,16 @@ for _, v in ipairs(nodes_table) do
 	end
 end
 
----- 7. Inline Shunt Node Rules (when a dedicated shunt node other than global is selected)
-if current_node.protocol == "_shunt" and current_node[".name"] ~= global_node then
-	local before_cnt = #s.children
-	local shunt_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/shunt_options.lua")
-	setfenv(shunt_lua, getfenv(1))(m, s, {
-		node = current_node,
-		verify_option = o_node,
-	})
-	for i = before_cnt + 1, #s.children do
-		local child = s.children[i]
-		if child and child.deps then
-			if #child.deps > 0 then
-				for _, dep in ipairs(child.deps) do
-					dep["_policy_mode"] = "custom"
-				end
-			else
-				child:depends("_policy_mode", "custom")
-			end
-		end
-	end
+---- 7. Link to Simple Shunt when a Shunt node is selected
+local o_acl_shunt_tip = s:option(DummyValue, "_acl_shunt_tip", translate("Simple Shunt"))
+o_acl_shunt_tip.rawhtml = true
+o_acl_shunt_tip:depends({ _policy_mode = "custom", _node_sel_shunt = "1" })
+o_acl_shunt_tip.cfgvalue = function()
+	return string.format(
+		'<span style="font-size:12.5px;">%s <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a></span>',
+		translate("Simple Shunt rules and parameters are managed centrally:"),
+		api.url("simple_shunt"),
+		translate("Open Simple Shunt"))
 end
 
 ---- 8. Optional Collapsible Per-Device Port & QUIC Overrides
@@ -462,7 +452,5 @@ function m.on_before_save(self)
 		end
 	end
 end
-
-m:appendTemplate("/include/node_change", { verify_option = o_node, shunt_list = api.jsonc.stringify(shunt_list) })
 
 return api.return_map(m)

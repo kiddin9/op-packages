@@ -44,7 +44,7 @@ function installBootstrap(sessionId: string, host: HTMLElement): void {
     sessionId,
     rpcUrl: luciUrl('/admin/ubus'),
     assetBase: host.dataset.assetBase ?? '/luci-static/smartsafehub/',
-    assetVersion: host.dataset.assetVersion ?? '0.2.37-r1',
+    assetVersion: host.dataset.assetVersion ?? '0.2.38-r1',
     locale: document.documentElement.lang || 'ko',
   });
 }
@@ -97,11 +97,13 @@ function renderAuthenticated(
   host: HTMLElement,
   mountPoint: HTMLElement,
   sessionId: string,
+  setupOnly = false,
 ): void {
   installBootstrap(sessionId, host);
   mountPoint.className = 'smartsafehub-shadow-root';
   render(
     <AuthenticatedEntry
+      onSetupUnavailable={setupOnly ? () => renderLogin(host, mountPoint) : undefined}
       onAdministratorPasswordChanged={() => {
         renderLogin(
           host,
@@ -176,15 +178,15 @@ async function bootstrapEntry(): Promise<void> {
   );
 
   try {
-    const recoverySessionId = await requestPasswordRecoverySession();
+    const setupSessionId = await requestPasswordRecoverySession();
 
-    if (recoverySessionId) {
-      renderAuthenticated(host, mountPoint, recoverySessionId);
+    if (setupSessionId) {
+      renderAuthenticated(host, mountPoint, setupSessionId, true);
       return;
     }
   } catch {
-    // Recovery session creation is deliberately best-effort here. If the
-    // public recovery bridge is temporarily unavailable, keep the normal LuCI
+    // Initial setup/recovery session creation is best-effort. If the
+    // public setup bridge is temporarily unavailable, keep the normal LuCI
     // login path reachable instead of leaving the entry page blank.
   }
 

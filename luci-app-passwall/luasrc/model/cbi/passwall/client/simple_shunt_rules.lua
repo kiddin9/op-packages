@@ -9,16 +9,12 @@ m = Map()
 
 local from = http.formvalue("from") or ""
 local src = http.formvalue("src") or ""
-if from == "simple_shunt" then
-	m.redirect = api.url("simple_shunt") .. ((src ~= "" and src ~= "simpleshunt") and ("?node=" .. api.UrlEncode(src)) or "")
-elseif from == "global" then
+if from == "global" then
 	m.redirect = api.url("settings")
 elseif from == "acl" and src ~= "" then
 	m.redirect = api.url("acl_config", src)
-elseif from == "node" and src ~= "" then
-	m.redirect = api.url("node_config", src)
 else
-	m.redirect = api.url("settings")
+	m.redirect = api.url("simple_shunt")
 end
 
 if not arg[1] or not m:get(arg[1]) then
@@ -31,6 +27,9 @@ m:appendTemplate("/cbi/nodes_listvalue_com")
 
 function m.on_before_save(self)
 	self:set("@global[0]", "flush_set", "1")
+	if self:get(arg[1], "group") ~= nil then
+		self:del(arg[1], "group")
+	end
 end
 
 m.description = (m.description or "") .. "\n" .. [[
@@ -67,18 +66,10 @@ local function clean_lines(text)
 	return lines
 end
 
-local current_group = simple_util.normalize_group(m:get(arg[1], "group"))
 local remarks_lookup = {}
-local groups = {}
 m:foreach("simple_shunt_rule", function(r)
-	if r[".name"] ~= arg[1] then
-		local rg = simple_util.normalize_group(r.group)
-		if r.remarks and rg == current_group then
-			remarks_lookup[r.remarks] = r[".name"]
-		end
-		if r.group and r.group ~= "" and rg ~= "" then
-			groups[r.group] = true
-		end
+	if r[".name"] ~= arg[1] and r.remarks and r.remarks ~= "" then
+		remarks_lookup[r.remarks] = r[".name"]
 	end
 end)
 
@@ -106,20 +97,6 @@ remarks.validate = function(self, value)
 		return nil, translate("This remark already exists, please change a new remark.")
 	end
 	return value
-end
-
-o = s:option(Value, "group", translate("Shunt Rule Group"))
-o.default = ""
-o:value("", translate("default"))
-for k, _ in pairs(groups) do
-	o:value(k)
-end
-o.write = function(self, section, value)
-	value = api.trim(value or "")
-	if value == "" or value:lower() == "default" then
-		return m:del(section, self.option)
-	end
-	return m:set(section, self.option, value)
 end
 
 -- 1. Built-in Rule Sets (searchable & grouped multi-select)
@@ -161,6 +138,7 @@ dom_opt.wrap = "off"
 dom_opt.description = "<ul>"
 	.. "<li>" .. translate("One domain per line; matches both the root domain and all subdomains automatically (e.g. example.com).") .. "</li>"
 	.. "<li>" .. translate("Optional prefixes: 'full:' (exact match), 'keyword:' (substring match), 'regexp:' (regular expression), '#' (comment).") .. "</li>"
+	.. "<li>" .. translate("Also supports 'geosite:name' and 'rule-set:remote:https://...' / 'rule-set:local:/path'.") .. "</li>"
 	.. "</ul>"
 dom_opt.cfgvalue = function(self, section)
 	local v = m:get(section, self.option)
@@ -176,6 +154,15 @@ dom_opt.validate = function(self, value)
 			local need_host_check = true
 			if line:find("regexp:", 1, true) == 1 or line:find("keyword:", 1, true) == 1 then
 				need_host_check = false
+			elseif line:find("^geosite[/:][%w!@%.%_%-]+$") then
+				need_host_check = false
+			elseif line:find("rule-set:", 1, true) == 1 or line:find("rs:", 1, true) == 1 then
+				local rest = line:sub((line:find(":", 1, true) or 0) + 1)
+				if (rest:find("remote:https?://") == 1 or rest:find("local:/%S+$") == 1) and not line:find("%s") then
+					need_host_check = false
+				else
+					return nil, line .. " " .. translate("Not valid domain name, please re-enter!")
+				end
 			elseif line:find("full:", 1, true) == 1 then
 				check_d = api.trim(line:sub(6))
 			elseif line:find("domain:", 1, true) == 1 then
@@ -204,6 +191,7 @@ ip_opt.rows = 6
 ip_opt.wrap = "off"
 ip_opt.description = "<ul>"
 	.. "<li>" .. translate("One IPv4 / IPv6 address or CIDR block per line (e.g. 1.1.1.1 or 149.154.160.0/20). '#' for comments.") .. "</li>"
+	.. "<li>" .. translate("Also supports 'geoip:code' and 'rule-set:remote:https://...' / 'rule-set:local:/path'.") .. "</li>"
 	.. "</ul>"
 ip_opt.cfgvalue = function(self, section)
 	local v = m:get(section, self.option)
@@ -215,8 +203,13 @@ end
 ip_opt.validate = function(self, value)
 	for _, line in ipairs(clean_lines(value)) do
 		if line:sub(1, 1) ~= "#" then
-			if line:find("^geoip[/:][%w_%-]+$") then
+			if line:find("^geoip[/:][%w!@%.%_%-]+$") then
 				-- valid geoip shorthand
+			elseif line:find("rule-set:", 1, true) == 1 or line:find("rs:", 1, true) == 1 then
+				local rest = line:sub((line:find(":", 1, true) or 0) + 1)
+				if not ((rest:find("remote:https?://") == 1 or rest:find("local:/%S+$") == 1) and not line:find("%s")) then
+					return nil, line .. " " .. translate("Not valid IP format, please re-enter!")
+				end
 			elseif not (datatypes.ipmask4(line) or datatypes.ipmask6(line)) then
 				return nil, line .. " " .. translate("Not valid IP format, please re-enter!")
 			end
@@ -318,7 +311,13 @@ src_opt.validate = function(self, value)
 	return value
 end
 
--- 7. Optional Protocol / Network / Port Filters
+-- 7. Optional Inbound / Protocol / Network / Port / Invert Filters
+local inb = s:option(MultiValue, "inbound", translate("Inbound Tag"),
+	translate("Optional inbound filter. Leave unchecked to match both transparent proxy and local Socks traffic."))
+inb:value("tproxy", translate("Transparent proxy"))
+inb:value("socks", "Socks")
+inb.widget = "checkbox"
+
 local proto = s:option(MultiValue, "protocol", translate("Protocol"))
 proto:value("http")
 proto:value("tls")
@@ -334,5 +333,8 @@ net.default = "tcp,udp"
 
 o = s:option(Value, "port", translate("Port"),
 	translate("Optional target ports or ranges separated by commas, e.g. 80,443,1000:2000."))
+
+o = s:option(Flag, "invert", translate("Invert"),
+	translate("Match traffic NOT hitting the conditions above (Sing-Box only)."))
 
 return api.return_map(m)

@@ -18,11 +18,12 @@ fail() {
 [ -x "$UCI_DEFAULT" ] || fail 'root entry uci-default must be executable'
 
 jq -e '
-  .request == [
-    ["if", ["eq", "REQUEST_URI", "/"], ["rewrite", "/cgi-bin/luci/"]]
-  ]
-' "$HANDLER" >/dev/null || \
-	fail 'uHTTPd handler must rewrite only the exact root request to /cgi-bin/luci/'
+  .request[0][0] == "if" and
+  .request[0][1][0:2] == ["regex", "HTTP_HOST"] and
+  .request[0][2][2] == ["rewrite", "/cgi-bin/smartsafehub-app-launcher"] and
+  .request[0][2][3][2] == ["redirect", "/", 403, "Forbidden"] and
+  .request[0][3] == ["if", ["eq", "REQUEST_URI", "/"], ["rewrite", "/cgi-bin/luci/"]]
+' "$HANDLER" >/dev/null || fail 'launcher routing must preserve exact-root management and deny other app-host URLs'
 
 if grep -R -F 'uhttpd.main.index_page' "$HELPER" "$UCI_DEFAULT" "$MAKEFILE" >/dev/null 2>&1; then
 	fail 'SmartSafeHub root entry must not modify the global uHTTPd index_page setting'
@@ -112,6 +113,9 @@ cat > "$TMP_DIR/bin/pidof" <<'STUB'
 #!/bin/sh
 set -eu
 [ "${1:-}" = 'uhttpd' ] || exit 1
+if [ "${SMARTSAFEHUB_TEST_STALE_PID:-0}" = '1' ]; then
+	printf '%s\n' '4241'
+fi
 printf '%s\n' '4242'
 STUB
 chmod +x "$TMP_DIR/bin/pidof"
@@ -124,6 +128,7 @@ set -eu
 : "${SMARTSAFEHUB_TEST_HANDLER:?}"
 : "${SMARTSAFEHUB_TEST_CMDLINE:?}"
 [ "${1:-}" = 'restart' ] || exit 1
+[ "${SMARTSAFEHUB_TEST_RESTART_FAILURE:-0}" = 0 ] || exit 1
 count="$(cat "$SMARTSAFEHUB_TEST_RESTART" 2>/dev/null || printf '0')"
 printf '%s\n' "$((count + 1))" > "$SMARTSAFEHUB_TEST_RESTART"
 
@@ -201,6 +206,62 @@ sh "$HELPER" --remove --reconcile
 [ "$(cat "$STATE_FILE")" = "$expected" ] || fail 'repeated remove must be idempotent'
 [ "$(cat "$COMMIT_FILE")" = '2' ] || fail 'idempotent remove must not commit again'
 [ "$(cat "$RESTART_FILE")" = '3' ] || fail 'synchronized repeated remove must not restart uhttpd again'
+
+# Package upgrade must load the changed JSON handler even when -H already exists.
+sh "$HELPER" --install --reconcile
+[ "$(cat "$RESTART_FILE")" = '4' ] || fail 'reinstall must restart'
+sh "$HELPER" --install --reconcile --refresh
+[ "$(cat "$RESTART_FILE")" = '5' ] || fail 'refresh must restart with existing -H'
+
+# Simulate a PID that passes -r but exits while tr reads /proc/PID/cmdline.
+# A failing read may even return partial output; it must not count as a match.
+mkdir -p "$TMP_DIR/proc/4241"
+printf '/usr/sbin/uhttpd\0-f\0' > "$TMP_DIR/proc/4241/cmdline"
+SMARTSAFEHUB_TEST_REAL_TR="$(command -v tr)"
+SMARTSAFEHUB_TEST_READ_FAILURE="$TMP_DIR/read-failure"
+SMARTSAFEHUB_TEST_STALE_PID=1
+export SMARTSAFEHUB_TEST_REAL_TR SMARTSAFEHUB_TEST_READ_FAILURE SMARTSAFEHUB_TEST_STALE_PID
+cat > "$TMP_DIR/bin/tr" <<'STUB'
+#!/bin/sh
+if [ "${SMARTSAFEHUB_TEST_READ_FAILURE_ALL:-0}" = 1 ] || [ -f "$SMARTSAFEHUB_TEST_READ_FAILURE" ]; then
+	rm -f "$SMARTSAFEHUB_TEST_READ_FAILURE"
+	printf 'uhttpd -H %s ' "$SMARTSAFEHUB_TEST_HANDLER"
+	printf 'tr: read error: No such process\n' >&2
+	exit 1
+fi
+exec "$SMARTSAFEHUB_TEST_REAL_TR" "$@"
+STUB
+chmod +x "$TMP_DIR/bin/tr"
+: > "$SMARTSAFEHUB_TEST_READ_FAILURE"
+sh "$HELPER" --install --reconcile 2> "$TMP_DIR/race.err"
+[ ! -e "$SMARTSAFEHUB_TEST_READ_FAILURE" ] || fail 'race injection must be exercised'
+[ ! -s "$TMP_DIR/race.err" ] || fail 'transient proc read errors must not leak to package output'
+[ "$(cat "$RESTART_FILE")" = '5' ] || fail 'stale PID must not cause a restart when another PID has the handler'
+
+# A partial match from the failed read cannot conceal a missing runtime handler.
+printf '/usr/sbin/uhttpd\0-f\0' > "$CMDLINE_FILE"
+: > "$SMARTSAFEHUB_TEST_READ_FAILURE"
+sh "$HELPER" --install --reconcile 2> "$TMP_DIR/race.err"
+[ ! -s "$TMP_DIR/race.err" ] || fail 'transient proc read errors must not leak during repair'
+[ "$(cat "$RESTART_FILE")" = '6' ] || fail 'failed partial read must not hide missing handler'
+[ "$(cat "$COMMIT_FILE")" = '3' ] || fail 'race repair must not change UCI unnecessarily'
+tr '\000' '\n' < "$CMDLINE_FILE" | grep -Fxq "$HANDLER" || fail 'repair must restore the handler'
+
+# Unknown runtime state is not proof that the old handler was removed.
+export SMARTSAFEHUB_TEST_READ_FAILURE_ALL=1
+if sh "$HELPER" --remove --reconcile 2> "$TMP_DIR/race.err"; then
+	fail 'persistent unreadable PIDs must not report successful removal'
+fi
+[ ! -s "$TMP_DIR/race.err" ] || fail 'persistent read errors must not leak raw stderr'
+[ "$(cat "$RESTART_FILE")" = '7' ] || fail 'unknown runtime state must trigger one bounded restart'
+unset SMARTSAFEHUB_TEST_READ_FAILURE_ALL
+sh "$HELPER" --remove --reconcile || fail 'removal must succeed once a verified clean runtime is available'
+export SMARTSAFEHUB_TEST_RESTART_FAILURE=1
+if sh "$HELPER" --install --reconcile; then
+	fail 'restart failure must not be reported as success'
+fi
+unset SMARTSAFEHUB_TEST_RESTART_FAILURE
+sh "$HELPER" --install --reconcile || fail 'install must recover after restart failure'
 
 if grep -Fq 'index_page' "$LOG_FILE"; then
 	fail 'root entry helper must never read or write index_page'

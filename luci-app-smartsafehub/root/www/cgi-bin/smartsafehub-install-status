@@ -14,7 +14,17 @@ unavailable() { reply '503 Service Unavailable' '{"error":"unavailable"}'; }
 
 [ "${REQUEST_METHOD:-}" = GET ] || reply '405 Method Not Allowed' '{"error":"method"}'
 [ -z "${PATH_INFO:-}" ] || reply '404 Not Found' '{"error":"path"}'
-[ -z "${QUERY_STRING:-}" ] || reply '400 Bad Request' '{"error":"query"}'
+# uhttpd exports QUERY_STRING, but not arbitrary X-* headers to CGI.
+# Only these exact raw queries are accepted; no decoding or duplicate keys.
+case "${QUERY_STRING:-}" in
+	''|schema=2) schema=2 ;;
+	schema=3) schema=3 ;;
+	schema=4) schema=4 ;;
+	schema=5) schema=5 ;;
+	schema=6) schema=6 ;;
+	schema=*) reply '400 Bad Request' '{"error":"schema"}' ;;
+	*) reply '400 Bad Request' '{"error":"query"}' ;;
+esac
 # Installer uses only the factory IPv4 address. CGI exposes socket addresses,
 # not the incoming interface; the normal fw4 LAN/WAN/guest isolation must hold.
 [ "${SERVER_ADDR:-}" = 192.168.1.1 ] || deny
@@ -68,5 +78,204 @@ esac
 build="$(jsonfilter -i "$rom" -e '@.build_id' 2>/dev/null)" || unavailable
 case "$build" in ''|.|..|*[!A-Za-z0-9._-]*) unavailable ;; esac
 [ "${#build}" -le 128 ] || unavailable
+# Inspect only kernel state. A directory alone is not proof of persistence.
+# Test harness substitutions are process environment, never CGI HTTP headers.
+# Only a known AX3000SM layout with a missing data volume qualifies for stage 2.
+# No UBI writes are made here. A generic tmpfs fallback is NOT sufficient.
+factory_pending() (
+ set +f
+ local sys="$1" b="$1/ubi/ubi0" mtd path id name count=0 available
+ mtd="$(cat "$b/mtd_num" 2>/dev/null)" || return 1
+ case "$mtd" in ''|*[!0-9]*) return 1 ;; esac
+ [ "$(cat "$sys/mtd/mtd$mtd/name" 2>/dev/null)" = ubi ] &&
+ [ "$(cat "$sys/mtd/mtd$mtd/size" 2>/dev/null)" = 115343360 ] &&
+ [ "$(cat "$sys/mtd/mtd$mtd/erasesize" 2>/dev/null)" = 131072 ] &&
+ [ "$(cat "$b/eraseblock_size" 2>/dev/null)" = 126976 ] &&
+ [ "$(cat "$b/ro_mode" 2>/dev/null)" = 0 ] || return 1
+ available="$(cat "$b/avail_eraseblocks" 2>/dev/null)" || return 1
+ case "$available" in ''|*[!0-9]*) return 1 ;; esac
+ # Conservative lower bound; not a guarantee that sysupgrade will succeed.
+ [ "$available" -ge 64 ] && [ "$available" -le 880 ] || return 1
+ for path in "${b}_"*; do
+  [ -d "$path" ] || return 1
+  id="${path##*_}"
+  case "$id" in 0) name=kernel ;; 1) name=rootfs ;; 3) name=kernel2 ;; 4) name=rootfs2 ;; *) return 1 ;; esac
+  [ "$(cat "$path/name" 2>/dev/null)" = "$name" ] &&
+  [ "$(cat "$path/type" 2>/dev/null)" = dynamic ] &&
+  [ "$(cat "$path/corrupted" 2>/dev/null)" = 0 ] &&
+  [ "$(cat "$path/upd_marker" 2>/dev/null)" = 0 ] || return 1
+  count=$((count + 1))
+ done
+ [ "$count" = 4 ]
+)
+ram_mounts() {
+ awk '
+ function has(opt,value,a,n,j) {n=split(opt,a,","); for(j=1;j<=n;j++) if(a[j]==value) return 1; return 0}
+ $2=="/rom" {r++; if($3=="squashfs" && has($4,"ro")) rom=1}
+ $2=="/tmp/root" {t++; if($3=="tmpfs" && has($4,"rw")) ram=1}
+ $2=="/overlay" {o++}
+ $2=="/" {nroot++; if($3=="overlay" && has($4,"rw") && has($4,"upperdir=/tmp/root/upper") && has($4,"workdir=/tmp/root/work")) root=1}
+ END {exit !(r==1 && t==1 && o==0 && nroot==1 && rom && ram && root)}' "$1"
+}
+storage_state() {
+ local mounts="${SMARTSAFEHUB_INSTALL_MOUNTS:-/proc/mounts}"
+ local init_mounts="${SMARTSAFEHUB_INSTALL_INIT_MOUNTS:-/proc/1/mounts}"
+ local sys="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}" b mtd f
+ b="$sys/ubi/ubi0"
+ [ -r "$mounts" ] && [ -r "$init_mounts" ] || { echo unknown; return; }
+ if ram_mounts "$mounts" && ram_mounts "$init_mounts" && factory_pending "$sys"; then
+  echo factory_pending; return
+ fi
+ for f in "$mounts" "$init_mounts"; do
+  [ -r "$f" ] || { echo unknown; return; }
+  if awk '$2=="/tmp/root" && $3=="tmpfs" {v=1} $2=="/" && $3=="overlay" && $4 ~ /(^|,)upperdir=\/tmp\// {v=1} END {exit !v}' "$f"; then
+   echo volatile; return
+  fi
+  awk '
+   function has(opt, value, a,n,j) { n=split(opt,a,","); for(j=1;j<=n;j++) if(a[j]==value) return 1; return 0 }
+   $2=="/rom" {r++; if($3=="squashfs" && has($4,"ro")) rom=1}
+   $2=="/overlay" {o++; if($3=="ubifs" && ($1=="/dev/ubi0_2" || $1=="ubi0:rootfs_data") && has($4,"rw")) ov=1}
+   $2=="/" {nroot++; if($3=="overlay" && has($4,"rw") && has($4,"upperdir=/overlay/upper") && has($4,"workdir=/overlay/work")) root=1}
+   END {exit !(r==1 && o==1 && nroot==1 && rom && ov && root)}' "$f" || { echo invalid; return; }
+ done
+ mtd="$(cat "$b/mtd_num" 2>/dev/null)" || { echo unknown; return; }
+ case "$mtd" in ''|*[!0-9]*) echo invalid; return ;; esac
+ if [ "$(cat "$sys/mtd/mtd$mtd/name" 2>/dev/null)" = ubi ] &&
+    [ "$(cat "$sys/mtd/mtd$mtd/size" 2>/dev/null)" = 115343360 ] &&
+    [ "$(cat "$sys/mtd/mtd$mtd/erasesize" 2>/dev/null)" = 131072 ] &&
+    [ "$(cat "$b/eraseblock_size" 2>/dev/null)" = 126976 ] &&
+    [ "$(cat "$b/ro_mode" 2>/dev/null)" = 0 ] &&
+    [ "$(cat "${b}_2/name" 2>/dev/null)" = rootfs_data ] &&
+    [ "$(cat "${b}_2/type" 2>/dev/null)" = dynamic ] &&
+    [ "$(cat "${b}_2/corrupted" 2>/dev/null)" = 0 ] &&
+    [ "$(cat "${b}_2/upd_marker" 2>/dev/null)" = 0 ]; then
+  echo persistent
+ else
+  echo invalid
+ fi
+}
+storage=unknown
+[ "$code" != iptime-ax3000sm ] || storage="$(storage_state)"
+# SMARTSAFEHUB_INSTALL_IDENTITY_SCHEMA=5
+# SMARTSAFEHUB_INSTALL_IDENTITY_SCHEMA=6
+# Read-only capacity evidence. Unknown layout or failed reads never offer optimization.
+allocation() (
+ set +f
+ local b="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/ubi/ubi0" path id name count=0 sum=0 n data=0 free total kib
+ [ "$storage" = persistent ] && [ "$overlay_metadata" = matches ] || return 1
+ for path in "${b}_"*; do
+  [ -d "$path" ] || return 1
+  id="${path##*_}"
+  case "$id" in 0) name=kernel ;; 1) name=rootfs ;; 2) name=rootfs_data ;; 3) name=kernel2 ;; 4) name=rootfs2 ;; *) return 1 ;; esac
+  [ "$(cat "$path/name" 2>/dev/null)" = "$name" ] &&
+  [ "$(cat "$path/type" 2>/dev/null)" = dynamic ] &&
+  [ "$(cat "$path/corrupted" 2>/dev/null)" = 0 ] &&
+  [ "$(cat "$path/upd_marker" 2>/dev/null)" = 0 ] || return 1
+  n="$(cat "$path/reserved_ebs" 2>/dev/null)" || return 1
+  case "$n" in ""|0*|*[!0-9]*) return 1 ;; esac
+  [ "${#n}" -le 3 ] && [ "$n" -le 880 ] || return 1
+  sum=$((sum+n)); count=$((count+1))
+  [ "$id" != 2 ] || data="$n"
+ done
+ [ "$count" = 5 ] || return 1
+ free="$(cat "$b/avail_eraseblocks" 2>/dev/null)" || return 1
+ total="$(cat "$b/total_eraseblocks" 2>/dev/null)" || return 1
+ case "$free" in 0) ;; ""|0*|*[!0-9]*) return 1 ;; esac
+ case "$total" in ""|0*|*[!0-9]*) return 1 ;; esac
+ [ "${#free}" -le 3 ] && [ "${#total}" -le 3 ] && [ "$total" -le 880 ] &&
+ [ "$((sum+free))" -le "$total" ] || return 1
+ kib="$(df -Pk /overlay 2>/dev/null | awk 'NR==2 && ($1=="/dev/ubi0_2" || $1=="ubi0:rootfs_data") && $6=="/overlay" {print $2}')"
+ case "$kib" in ""|0*|*[!0-9]*) return 1 ;; esac
+ [ "${#kib}" -le 6 ] && [ "$kib" -le "$((data*124))" ] || return 1
+ printf '{"overlay_lebs":%s,"available_lebs":%s,"overlay_total_kib":%s}' "$data" "$free" "$kib"
+)
+# Only fixed read-only U-Boot variables are requested, after LAN/ROM checks.
+# No cache: do not trust a mutable /tmp identity across CGI invocations.
+valid_mac() {
+ [ "${#1}" = 17 ] && [ "$1" != 00:00:00:00:00:00 ] &&
+ printf '%s\n' "$1" | grep -Eq '^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$' &&
+ printf '%s\n' "$1" | grep -Eq '^[0-9a-fA-F][02468aAcCeE]:'
+}
+bootloader_mac() (
+ set +f
+ local sys="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}" envdev='' entry tool values mac elapsed=0
+ # Trap state must live in the subshell, not the function's local scope.
+ # Older Bash can unwind locals before running the subshell EXIT trap.
+ dir=''
+ pid=''
+ for entry in "$sys"/mtd/mtd[0-9]*; do
+  [ -r "$entry/name" ] || continue
+  [ "$(cat "$entry/name")" = u-boot-env ] || continue
+  [ -z "$envdev" ] && [ "$(cat "$entry/size")" = 524288 ] &&
+   [ "$(cat "$entry/erasesize")" = 131072 ] || exit 1
+  envdev="${SMARTSAFEHUB_INSTALL_DEV:-/dev}/${entry##*/}"
+ done
+ [ -n "$envdev" ] && [ -c "$envdev" ] || exit 1
+ tool="${SMARTSAFEHUB_INSTALL_FW_PRINTENV:-}"
+ if [ -z "$tool" ]; then
+  for entry in /usr/sbin/fw_printenv /sbin/fw_printenv /usr/bin/fw_printenv /bin/fw_printenv; do
+   [ -x "$entry" ] && { tool="$entry"; break; }
+  done
+ fi
+ [ -n "$tool" ] && [ -x "$tool" ] || exit 1
+ umask 077
+ dir="$(mktemp -d /tmp/ssh-install-id.XXXXXX)" || exit 1
+ trap 'rm -rf "$dir"' EXIT
+ trap 'exit 1' HUP INT TERM
+ printf '%s 0x0 0x20000 0x20000 1\n' "$envdev" > "$dir/fw_env.config" || exit 1
+ "$tool" -c "$dir/fw_env.config" product_id ethaddr >"$dir/env.out" 2>"$dir/env.err" &
+ pid=$!
+ trap 'kill -KILL "$pid" 2>/dev/null || :; exit 1' HUP INT TERM
+ while kill -0 "$pid" 2>/dev/null; do
+  if [ "$elapsed" -ge 2 ]; then
+   kill -KILL "$pid" 2>/dev/null || :
+   exit 1
+  fi
+  sleep 1
+  elapsed=$((elapsed + 1))
+ done
+ wait "$pid" || exit 1
+ values="$(cat "$dir/env.out")" || exit 1
+ [ ! -s "$dir/env.err" ] || exit 1
+ [ "$(printf '%s\n' "$values" | grep -c '^product_id=ax3ksm$')" = 1 ] || exit 1
+ [ "$(printf '%s\n' "$values" | grep -c '^ethaddr=')" = 1 ] || exit 1
+ mac="$(printf '%s\n' "$values" | sed -n 's/^ethaddr=//p')"
+ valid_mac "$mac" || exit 1
+ printf '%s\n' "$mac" | tr 'A-F' 'a-f'
+)
+if [ "$schema" = 5 ] || [ "$schema" = 6 ]; then
+ [ "$code" = iptime-ax3000sm ] || reply '400 Bad Request' '{"error":"schema"}'
+ # Use the actual L3 LAN interface already checked against the direct route.
+ lan_mac="$(cat "${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/net/$dev/address" 2>/dev/null)" || unavailable
+ valid_mac "$lan_mac" || unavailable
+ lan_mac="$(printf '%s' "$lan_mac" | tr 'A-F' 'a-f')"
+ boot_mac="$(bootloader_mac)" || unavailable
+ # Metadata mismatch is evidence of an old upper layer, not a reset test.
+ overlay_metadata=unknown
+ active="${SMARTSAFEHUB_INSTALL_ACTIVE_FILE:-/usr/share/smartsafehub/firmware.json}"
+ if [ "$storage" = persistent ] && [ -r "$active" ]; then
+  active_size="$(wc -c < "$active")" || active_size=0
+  if [ "$active_size" -gt 0 ] && [ "$active_size" -le 16384 ]; then
+   active_build="$(jsonfilter -i "$active" -e '@.build_id' 2>/dev/null)" || active_build=''
+   if [ -n "$active_build" ]; then
+    if [ "$active_build" = "$build" ]; then overlay_metadata=matches; else overlay_metadata=stale; fi
+   fi
+  fi
+ fi
+ if [ "$schema" = 6 ]; then
+  capacity="$(allocation)" || capacity=null
+  reply '200 OK' "{\"schema\":6,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\",\"bootloader_mac\":\"$boot_mac\",\"lan_mac\":\"$lan_mac\",\"overlay_metadata\":\"$overlay_metadata\",\"allocation\":$capacity}"
+ fi
+ reply '200 OK' "{\"schema\":5,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\",\"bootloader_mac\":\"$boot_mac\",\"lan_mac\":\"$lan_mac\",\"overlay_metadata\":\"$overlay_metadata\"}"
+fi
+if [ "$schema" = 4 ]; then
+ reply '200 OK' "{\"schema\":4,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\"}"
+fi
+[ "$storage" != factory_pending ] || storage=volatile
+if [ "$schema" = 3 ]; then
+ reply '200 OK' "{\"schema\":3,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\"}"
+fi
+# Older clients cannot interpret storage. Do not advertise success on a RAM overlay.
+[ "$code" != iptime-ax3000sm ] || [ "$storage" = persistent ] || unavailable
 # Only fixed model codes and validated ASCII build IDs reach JSON interpolation.
 reply '200 OK' "{\"schema\":2,\"device_code\":\"$code\",\"build_id\":\"$build\"}"

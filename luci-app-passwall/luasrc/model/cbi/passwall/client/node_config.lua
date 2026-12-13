@@ -9,6 +9,11 @@ if not arg[1] or not m:get(arg[1]) then
 	return m
 end
 
+if m:get(arg[1], "protocol") == "_shunt" then
+	luci.http.redirect(api.url("simple_shunt"))
+	return m
+end
+
 formvalue_key = "cbid." .. m.config .. "." .. arg[1] .. "."
 
 m:appendTemplate("/node_config/header", {section = arg[1]})
@@ -17,7 +22,7 @@ m:appendTemplate("/cbi/nodes_listvalue_com")
 
 groups = {}
 m:foreach("nodes", function(s)
-	if s[".name"] ~= arg[1] then
+	if s[".name"] ~= arg[1] and s.protocol ~= "_shunt" then
 		if s.group and s.group ~= "" then
 			groups[s.group] = true
 		end
@@ -27,27 +32,6 @@ end)
 local s = m:section(NamedSection, arg[1], "nodes", translate("Node Config"))
 s.addremove = false
 s.dynamic = false
-local is_shunt_proto = (m:get(arg[1], "protocol") == "_shunt") or (luci.http.formvalue(formvalue_key .. "protocol") == "_shunt")
-local is_legacy_std = false
-if is_shunt_proto and (m:get(arg[1], "shunt_mode") ~= "simple") and (luci.http.formvalue("load_shunt") ~= "1") then
-	if m:get(arg[1], "default_node") ~= nil then
-		is_legacy_std = true
-	else
-		m:foreach("shunt_rules", function(sr)
-			if m:get(arg[1], sr[".name"]) ~= nil then
-				is_legacy_std = true
-				return false
-			end
-		end)
-	end
-end
-if is_shunt_proto and not is_legacy_std then
-	s.description = string.format(
-		'%s <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Tip: Manage Simple Shunt channels and default outbound more intuitively on the dedicated page:"),
-		api.url("simple_shunt") .. (arg[1] ~= "simpleshunt" and ("?node=" .. api.UrlEncode(arg[1])) or ""),
-		translate("Open Simple Shunt"))
-end
 
 o = s:option(DummyValue, "passwall", "　")
 o.rawhtml  = true

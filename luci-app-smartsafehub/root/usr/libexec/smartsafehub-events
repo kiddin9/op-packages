@@ -133,7 +133,7 @@ next_sequence() {
 
 boot_id() {
 	local value
-	value="$(cat "$BOOT_ID_FILE" 2>/dev/null || true)"
+	value="$(ssh_read_complete "$BOOT_ID_FILE" cat)" || value=''
 	value="$(printf '%s' "$value" | tr -cd 'A-Za-z0-9-')"
 	[ -n "$value" ] || value='unknown'
 	printf '%s' "$value"
@@ -289,6 +289,7 @@ record_boot() {
 	local current previous metadata
 	mkdir -p "$RUNTIME_DIR" || return 1
 	current="$(boot_id)"
+	[ "$current" != unknown ] || return 1
 	previous="$(cat "$BOOT_MARKER_FILE" 2>/dev/null || true)"
 	[ "$current" != "$previous" ] || return 0
 	metadata="{\"boot_id\":\"$(json_escape "$current")\"}"

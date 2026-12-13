@@ -40,6 +40,73 @@ function luci_web_ui_path(value) {
 	return value;
 }
 
+// A static launch must be the app's own single directory, never a router
+// administration endpoint, escaped URL, query, fragment or another app.
+function static_app_id(id) {
+	return type(id) == 'string' && match(id, /^[a-z0-9]([a-z0-9-]{0,78}[a-z0-9])?$/) != null &&
+		id != 'cgi-bin' && id != 'luci-static' && id != 'luci' && id != 'ubus' && id != 'smartsafehub';
+}
+
+export function approved_web_ui(item, id) {
+	let path = '';
+	let kind = item?.web_ui?.type;
+	let pkg = item?.web_ui?.package;
+	if (id == 'travelmate') {
+		if (item?.web_ui?.type == 'luci' &&
+			item?.web_ui?.path == '/cgi-bin/luci/admin/services/travelmate' &&
+			item?.web_ui?.package == 'luci-app-travelmate')
+			path = '/cgi-bin/luci/admin/services/travelmate';
+	}
+	else if (id == 'wake-on-lan') {
+		if (item?.web_ui?.type == 'luci' &&
+			item?.web_ui?.path == '/cgi-bin/luci/admin/services/wol' &&
+			item?.web_ui?.package == 'luci-app-wol')
+			path = '/cgi-bin/luci/admin/services/wol';
+	}
+	else if (id == 'jarbis') {
+		// Never let an alternate LuCI/static path override Jarbis' fixed
+		// internal SmartSafeHub route, even when catalog data changes.
+		if (item?.web_ui?.type == 'smartsafehub' &&
+			item?.web_ui?.path == '#smarthome' && item?.web_ui?.package == 'jarbis')
+			path = '#smarthome';
+	}
+	else if (id == 'arcdrop') {
+		if (item?.web_ui?.type == 'static' &&
+			item?.web_ui?.path == '/arcdrop/' &&
+			item?.web_ui?.package == 'smartsafehub-app-arcdrop')
+			path = '/arcdrop/';
+	}
+	else if (id == 'retro-arcade') {
+		if (item?.web_ui?.type == 'static' &&
+			item?.web_ui?.path == '/retro-arcade/' &&
+			item?.web_ui?.package == 'smartsafehub-app-retro-arcade')
+			path = '/retro-arcade/';
+	}
+	else if (id == 'network-usage-monitor') {
+		// Only catalogs predating web_ui may use the historical fallback.
+		if (item?.web_ui == null || (kind == 'luci' &&
+			item?.web_ui?.path == '/cgi-bin/luci/admin/services/nlbw/display' && pkg == 'luci-app-nlbwmon')) {
+			kind = 'luci';
+			pkg = 'luci-app-nlbwmon';
+			path = '/cgi-bin/luci/admin/services/nlbw/display';
+		}
+	}
+	else if (kind == 'static') {
+		if (static_app_id(id) && item?.web_ui?.path == '/' + id + '/' &&
+			(pkg == id || pkg == 'smartsafehub-app-' + id))
+			path = item.web_ui.path;
+	}
+	else if (kind == 'luci')
+		path = luci_web_ui_path(item.web_ui.path);
+	if (!length(path) || type(item?.packages) != 'array' || length(item.packages) > 32)
+		return null;
+	for (let pin in item.packages) {
+		if (type(pin) == 'object' && pin?.name == pkg)
+			return { type: kind, path: path };
+	}
+	return null;
+};
+
 // This endpoint is *read-only*. The catalog never supplies executable
 // commands, repository URLs or permissions to a package installer. The
 // separate privileged installer must revalidate every approval in the future.
@@ -96,44 +163,6 @@ export function read_apps_catalog(request) {
 		if (!length(id) || !length(name) || match(id, /^[a-z0-9][a-z0-9-]{0,79}$/) == null) {
 			continue;
 		}
-		// Backward-compatible route for the already approved nlbwmon catalog.
-		// The page is only launchable if its UI package is actually installed.
-		let path = '';
-		if (id == 'travelmate') {
-			if (item?.web_ui?.type == 'luci' &&
-				item?.web_ui?.path == '/cgi-bin/luci/admin/services/travelmate' &&
-				item?.web_ui?.package == 'luci-app-travelmate')
-				path = '/cgi-bin/luci/admin/services/travelmate';
-		}
-		else if (id == 'wake-on-lan') {
-			if (item?.web_ui?.type == 'luci' &&
-				item?.web_ui?.path == '/cgi-bin/luci/admin/services/wol' &&
-				item?.web_ui?.package == 'luci-app-wol')
-				path = '/cgi-bin/luci/admin/services/wol';
-		}
-		else if (id == 'jarbis') {
-			// Never let an alternate LuCI/static path override Jarbis' fixed
-			// internal SmartSafeHub route, even when catalog data changes.
-			if (item?.web_ui?.type == 'smartsafehub' &&
-				item?.web_ui?.path == '#smarthome' && item?.web_ui?.package == 'jarbis')
-				path = '#smarthome';
-		}
-		else if (id == 'arcdrop') {
-			if (item?.web_ui?.type == 'static' &&
-				item?.web_ui?.path == '/arcdrop/' &&
-				item?.web_ui?.package == 'smartsafehub-app-arcdrop')
-				path = '/arcdrop/';
-		}
-		else if (id == 'retro-arcade') {
-			if (item?.web_ui?.type == 'static' &&
-				item?.web_ui?.path == '/retro-arcade/' &&
-				item?.web_ui?.package == 'smartsafehub-app-retro-arcade')
-				path = '/retro-arcade/';
-		}
-		else if (item?.web_ui?.type == 'luci')
-			path = luci_web_ui_path(item.web_ui.path);
-		else if (id == 'network-usage-monitor')
-			path = '/cgi-bin/luci/admin/services/nlbw/display';
 		// Only UI copy crosses into the unprivileged browser. All package hashes,
 		// permissions and install descriptors remain server-side until an installer
 		// with independent verification is implemented.
@@ -149,7 +178,7 @@ export function read_apps_catalog(request) {
 			developerWebsiteUrl: public_https_url(item?.developer?.website_url, false),
 			iconImageUrl: public_https_url(item?.icon_image_url, true),
 			version: text(item?.version, 64),
-			webUi: length(path) ? { type: id == 'jarbis' && path == '#smarthome' ? 'smartsafehub' : ((id == 'retro-arcade' && path == '/retro-arcade/' || id == 'arcdrop' && path == '/arcdrop/') ? 'static' : 'luci'), path: path } : null,
+			webUi: approved_web_ui(item, id),
 		});
 	}
 	return success({

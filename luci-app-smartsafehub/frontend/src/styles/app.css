@@ -1468,6 +1468,29 @@
     color 150ms ease;
 }
 
+/* Preserve the eye's visual location without interrupting the password form's
+ * native Tab order. The button is a sibling of the label, not nested in it. */
+.ssh-password-setup-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ssh-password-setup-new-field {
+  grid-area: 1 / 1;
+}
+
+.ssh-password-setup-new-field .ssh-login-input-wrap input {
+  padding-right: 3.6rem;
+}
+
+.ssh-password-setup-form > .ssh-login-password-toggle {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: end;
+  margin-right: calc(0.45rem + 2px);
+  margin-bottom: calc(0.4rem + 2px);
+  z-index: 1;
+}
+
 .ssh-login-password-toggle svg {
   width: 1.05rem;
   height: 1.05rem;

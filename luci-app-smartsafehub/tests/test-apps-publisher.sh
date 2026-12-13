@@ -39,6 +39,6 @@ assert all(value == 'third_party' for slug, value in fixtures.items() if slug !=
 
 # No new elevated RPC rights, remote URLs or installer catalog trust.
 assert "item.runtime != 'router' || item.installer != 'apk'" in rpc
-assert "webUi: length(path)" in rpc
+assert "webUi: approved_web_ui(item, id)" in rpc
 PY_TEST
 printf '%s\n' 'PASS: Apps publisher type and official badge contract'

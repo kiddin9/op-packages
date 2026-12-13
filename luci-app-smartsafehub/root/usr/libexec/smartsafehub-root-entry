@@ -2,14 +2,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -eu
 
+COMMON_LIB="${SMARTSAFEHUB_COMMON_LIB:-$(dirname "$0")/../lib/smartsafehub/common.sh}"
+[ -r "$COMMON_LIB" ] || exit 1
+. "$COMMON_LIB"
+
 HANDLER_FILE="${SMARTSAFEHUB_ROOT_HANDLER:-/etc/uhttpd/smartsafehub-root.json}"
 UHTTPD_INIT="${SMARTSAFEHUB_UHTTPD_INIT:-/etc/init.d/uhttpd}"
 PROC_ROOT="${SMARTSAFEHUB_PROC_ROOT:-/proc}"
 ACTION='install'
 RECONCILE_RUNTIME=0
+REFRESH_RUNTIME=0
 
 usage() {
-	echo "usage: $0 [--install|--remove] [--reconcile]" >&2
+	echo "usage: $0 [--install|--remove] [--reconcile] [--refresh]" >&2
 	exit 2
 }
 
@@ -18,27 +23,35 @@ for arg in "$@"; do
 		--install) ACTION='install' ;;
 		--remove) ACTION='remove' ;;
 		--reconcile) RECONCILE_RUNTIME=1 ;;
+		--refresh) REFRESH_RUNTIME=1 ;;
 		*) usage ;;
 	esac
 done
 
 runtime_has_handler() {
-	local pid cmdline
+	local pid cmdline unknown=0 pids
 
-	for pid in $(pidof uhttpd 2>/dev/null || true); do
-		[ -r "$PROC_ROOT/$pid/cmdline" ] || continue
-		cmdline="$(tr '\000' ' ' < "$PROC_ROOT/$pid/cmdline")"
+	pids="$(pidof uhttpd 2>/dev/null)" || return 2
+	for pid in $pids; do
+		case "$pid" in ''|0*|*[!0-9]*) unknown=1; continue ;; esac
+		# Failed reads are not evidence that a still-live process lacks -H.
+		if ! cmdline="$(ssh_read_complete "$PROC_ROOT/$pid/cmdline" tr '\000' ' ')"; then
+			[ ! -d "$PROC_ROOT/$pid" ] || unknown=1
+			continue
+		fi
 		case " $cmdline " in
 			*" -H $HANDLER_FILE "*) return 0 ;;
 		esac
+		[ -n "$cmdline" ] || { [ ! -d "$PROC_ROOT/$pid" ] || unknown=1; }
 	done
 
+	[ "$unknown" -eq 0 ] || return 2
 	return 1
 }
 
 restart_uhttpd_if_mismatched() {
 	local should_have_handler="$1"
-	local runtime_has=0
+	local runtime_has=0 result
 
 	[ "$RECONCILE_RUNTIME" -eq 1 ] || return 0
 	[ -x "$UHTTPD_INIT" ] || return 0
@@ -46,16 +59,21 @@ restart_uhttpd_if_mismatched() {
 
 	if runtime_has_handler; then
 		runtime_has=1
+	else
+		result=$?
+		[ "$result" -eq 1 ] || runtime_has=2
 	fi
 
-	[ "$runtime_has" -ne "$should_have_handler" ] || return 0
+	[ "$runtime_has" -ne "$should_have_handler" ] || [ "$REFRESH_RUNTIME" -eq 1 ] || return 0
 
-	"$UHTTPD_INIT" restart >/dev/null 2>&1
+	"$UHTTPD_INIT" restart >/dev/null 2>&1 || return 1
 
-	if [ "$should_have_handler" -eq 1 ]; then
-		runtime_has_handler
+	# Removal requires evidence of absence, not just a failed read.
+	if runtime_has_handler; then
+		[ "$should_have_handler" -eq 1 ]
 	else
-		! runtime_has_handler
+		result=$?
+		[ "$result" -eq 1 ] && [ "$should_have_handler" -eq 0 ]
 	fi
 }
 

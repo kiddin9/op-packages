@@ -1,0 +1,104 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Use OpenWrt interface_name rather than a fixed IP or an upstream exception.
+set -eu
+set -f
+name='apps.smartsafehub.com'
+key='dhcp.lan.interface_name'
+init="${SMARTSAFEHUB_DNSMASQ_INIT:-/etc/init.d/dnsmasq}"
+action="${1:-}"
+case "$action" in --install|--remove|--check) ;; *) exit 2;; esac
+[ "$#" -le 2 ] || exit 2
+[ "${2:-}" = '' ] || [ "$2" = --reload ] || exit 2
+[ "$action" != --check ] || [ "$#" -eq 1 ] || exit 2
+
+log() {
+ printf '%s\n' "smartsafehub-apps-dns: $*" >&2
+ logger -t smartsafehub-apps-dns -- "$*" 2>/dev/null || :
+}
+
+lan_address() {
+ local status
+ status="$(ubus -t 2 call network.interface.lan status 2>/dev/null)" || return 1
+ [ "$(printf '%s' "$status" | jsonfilter -e '@.up' 2>/dev/null)" = true ] || return 1
+ printf '%s' "$status" | jsonfilter -e '@["ipv4-address"][0].address' 2>/dev/null
+}
+
+# Match an answer, not nslookup's resolver address or an NXDOMAIN message.
+# OpenWrt BusyBox uses Name:/Address: (older variants use Address 1:).
+resolved() {
+ local answer
+ # OpenWrt ships BusyBox NSLOOKUP_BIG; use its own bounded query options.
+ answer="$(nslookup -timeout=2 -retry=1 -type=A "$name" 127.0.0.1 2>/dev/null)" || return 1
+ printf '%s\n' "$answer" | awk -v domain="$name" -v expected="$lan_ip" '
+  $1 == "Name:" { n=tolower($2); sub(/\.$/, "", n); matching=(n==domain) }
+  matching && $1 == "Address:" && $2 == expected { ok=1 }
+  matching && $1 == "Address" && $2 ~ /^[0-9]+:$/ && $3 == expected { ok=1 }
+  END { exit !ok }
+ '
+}
+
+get_lan() {
+ lan_ip="$(lan_address)" || return 1
+ case "$lan_ip" in ''|*[!0-9.]*) return 1;; esac
+}
+
+if [ "$action" = --check ]; then
+ if get_lan && resolved; then
+  printf '%s resolves to %s via 127.0.0.1\n' "$name" "$lan_ip"
+  exit 0
+ fi
+ log 'local DNS check failed (LAN unavailable or DNS answer missing/stale)'
+ exit 1
+fi
+
+[ "$(uci -q get dhcp.lan || :)" = dhcp ] || exit 0
+[ "$(uci -q get dhcp.lan.interface || :)" = lan ] || exit 0
+found=0
+for item in $(uci -q get "$key" || :); do
+ [ "$item" != "$name" ] || found=1
+done
+changed=0
+case "$action:$found" in
+ --install:0) uci -q add_list "$key=$name"; changed=1;;
+ --remove:1) uci -q del_list "$key=$name"; changed=1;;
+esac
+[ "$changed" = 0 ] || uci -q commit dhcp
+# First boot: only write UCI; OpenWrt starts dnsmasq with the final config.
+[ "${2:-}" = --reload ] || exit 0
+[ -x "$init" ] || { log 'dnsmasq init script unavailable'; exit 1; }
+
+if [ "$action" = --remove ]; then
+ [ "$changed" = 1 ] || exit 0
+ pidof dnsmasq >/dev/null 2>&1 || exit 0
+ "$init" restart >/dev/null 2>&1 || { log 'dnsmasq restart failed after removal'; exit 1; }
+ exit 0
+fi
+
+# Do not start/restart DNS while LAN is down or dnsmasq is intentionally stopped.
+if ! get_lan; then
+ log 'LAN not ready; DNS configuration saved for normal service startup'
+ exit 0
+fi
+if [ "$changed" = 0 ] && resolved; then exit 0; fi
+if ! pidof dnsmasq >/dev/null 2>&1; then
+ log 'dnsmasq not running; DNS configuration saved for normal service startup'
+ exit 0
+fi
+# A reload may leave the generated config unchanged. The observed field
+# failure was repaired by a restart; allow exactly one restart per invocation.
+log 'app DNS configuration changed or answer missing; restarting dnsmasq once'
+if ! "$init" restart >/dev/null 2>&1; then
+ log 'dnsmasq restart failed'
+ exit 1
+fi
+# procd starts the daemon asynchronously. Bound verification; no restart loop.
+for attempt in 1 2 3; do
+ if get_lan && resolved; then
+  log "local DNS ready: $name -> $lan_ip"
+  exit 0
+ fi
+ [ "$attempt" = 3 ] || sleep 1
+done
+log 'local DNS still unavailable after one restart; check dnsmasq and LAN configuration'
+exit 1

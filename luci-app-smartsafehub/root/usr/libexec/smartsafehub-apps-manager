@@ -27,6 +27,7 @@ LUCI_INDEX_CACHE="${SMARTSAFEHUB_APPS_LUCI_INDEX_CACHE:-/tmp/luci-indexcache}"
 LOCK="$RUNTIME/apps-operation.lock"
 STATE="$RUNTIME/apps-operation.state"
 CATALOG="$RUNTIME/apps-catalog.json"
+LAUNCHER_CACHE="${SMARTSAFEHUB_APPS_LAUNCHER_CACHE:-/etc/smartsafehub/apps-launcher.tsv}"
 
 field() { "$JSONFILTER" -i "$1" -e "$2" 2>/dev/null | head -n 1; }
 # A wildcard expression returns multiple app IDs. Scalar fields above must
@@ -457,6 +458,27 @@ local_package_arch() {
  case "$native" in aarch64_cortex-a53|mipsel_24kc|x86_64) printf '%s\n' "$native";; esac
 }
 
+# New static apps may only launch their own top-level directory. This list
+# reserves router administration paths, not a list of allowed apps.
+static_app_id() {
+ valid_id "$1" || return 1
+ case "$1" in cgi-bin|luci-static|luci|ubus|smartsafehub) return 1;; esac
+}
+
+static_app_ready() {
+ (
+  static_app_id "$1" && valid_package "$2" || return 1
+  web_root="${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}"
+  entry="$web_root/$1/index.html"
+  # New apps must own their own entry point; merely having a file left by
+  # another package or a symlink to a router page is not enough.
+  [ -d "$web_root/$1" ] && [ ! -L "$web_root/$1" ] &&
+   [ -f "$entry" ] && [ -r "$entry" ] && [ ! -L "$entry" ] || return 1
+  list="${SMARTSAFEHUB_APPS_PACKAGE_LIST_DIR:-/lib/apk/packages}/$2.list"
+  [ -f "$list" ] && [ ! -L "$list" ] && grep -Fxq "/www/$1/index.html" "$list"
+ )
+}
+
 # Web UI is never considered ready based only on the daemon package.
 # Network usage is explicitly known to require a separate LuCI package.
 # Other apps opt in via an approved web_ui.package that is also in their
@@ -464,8 +486,16 @@ local_package_arch() {
 web_ui_package() {
  id="$1"; idx="$2"
  if [ "$id" = network-usage-monitor ]; then
-  printf '%s\n' luci-app-nlbwmon
-  return 0
+  # Preserve older catalogs without web_ui; explicit disabled/invalid routes fail closed.
+  kind="$(field "$CATALOG" "@.apps[$idx].web_ui.type")"
+  if [ -n "$kind" ]; then
+   [ "$kind" = luci ] || return 1
+   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.path")" = /cgi-bin/luci/admin/services/nlbw/display ] || return 1
+   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.package")" = luci-app-nlbwmon ] || return 1
+  fi
+  name=luci-app-nlbwmon
+ else
+  name="$(field "$CATALOG" "@.apps[$idx].web_ui.package")"
  fi
  if [ "$id" = travelmate ]; then
   # Only the reviewed Travelmate LuCI route may be launched.
@@ -495,10 +525,17 @@ web_ui_package() {
   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.type")" = static ] || return 1
   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.path")" = /retro-arcade/ ] || return 1
   [ "$(field "$CATALOG" "@.apps[$idx].web_ui.package")" = smartsafehub-app-retro-arcade ] || return 1
- elif [ "$id" != jarbis ] && [ "$id" != arcdrop ]; then
-  [ "$(field "$CATALOG" "@.apps[$idx].web_ui.type")" = luci ] || return 1
+ elif [ "$id" != jarbis ] && [ "$id" != arcdrop ] && [ "$id" != network-usage-monitor ]; then
+  case "$(field "$CATALOG" "@.apps[$idx].web_ui.type")" in
+   static)
+    static_app_id "$id" || return 1
+    [ "$(field "$CATALOG" "@.apps[$idx].web_ui.path")" = "/$id/" ] || return 1
+    case "$name" in "$id"|"smartsafehub-app-$id") ;; *) return 1;; esac
+    ;;
+   luci) ;;
+   *) return 1;;
+  esac
  fi
- name="$(field "$CATALOG" "@.apps[$idx].web_ui.package")"
  valid_package "$name" || return 1
  p=0
  while [ "$p" -le 32 ]; do
@@ -509,6 +546,131 @@ web_ui_package() {
  done
  return 1
 }
+
+# Display fields never authorize a package or route. Keep TSV fields nonempty
+# (POSIX read collapses consecutive tab separators) and strip controls.
+launcher_text() {
+ "$JSONFILTER" -i "$CATALOG" -e "$1" 2>/dev/null | LC_ALL=C awk -v max="$2" '
+  { gsub(/[[:cntrl:]]/, " "); if (NR == 1 && length($0) <= max) printf "%s", $0 }
+ '
+}
+launcher_category() {
+ case "$1" in entertainment|utilities|network|security|smart_home|other) printf '%s' "$1";;
+  iot) printf smart_home;;
+  *)
+   case "$2" in
+    jarbis) printf smart_home;;
+    travelmate|wake-on-lan|network-usage-monitor) printf network;;
+    retro-arcade|merge-it|sudoku|block-puzzle|potion-sort) printf entertainment;;
+    image-studio|pdf-studio|qr-studio|arcdrop) printf utilities;;
+    *) printf other;;
+   esac;;
+ esac
+}
+launcher_icon_key() (
+ case "$1" in *.png) key="${1%.png}";; *) return 1;; esac
+ [ "${#key}" -eq 32 ] || return 1
+ case "$key" in *[!a-f0-9]*) return 1;; esac
+)
+# Same first-party URL contract as the authenticated Apps catalog UI.
+launcher_icon_url() (
+ prefix='https://www.smartsafehub.com/media/app-icons/'
+ case "$1" in "$prefix"*) key="${1#"$prefix"}";; *) return 1;; esac
+ launcher_icon_key "$key"
+)
+
+# Display-only projection of the last verified catalog. Never use this file
+# for APK authorization, update or installation. No network access on launch.
+launcher_catalog_rows() (
+ set -f
+ [ -s "$CATALOG" ] || return 1
+ [ "$(field "$CATALOG" '@.schema')" = 1 ] || return 1
+ ids="$(catalog_ids)" || return 1
+ idx=0
+ for slug in $ids; do
+  current="$idx"; idx=$((idx + 1))
+  [ "$idx" -le 100 ] || break
+  static_app_id "$slug" || continue
+  [ "$(field "$CATALOG" "@.apps[$current].id")" = "$slug" ] || continue
+  [ "$(field "$CATALOG" "@.apps[$current].runtime")" = router ] || continue
+  [ "$(field "$CATALOG" "@.apps[$current].installer")" = apk ] || continue
+  kind="$(field "$CATALOG" "@.apps[$current].web_ui.type")"
+  pkg="$(web_ui_package "$slug" "$current" || :)"
+  # Match Hub's reviewed native route policy. Never persist an arbitrary
+  # destination URL; the CGI uses a fixed route for each native app.
+  case "$slug:$kind:$pkg" in
+   network-usage-monitor:luci:luci-app-nlbwmon|network-usage-monitor::luci-app-nlbwmon|wake-on-lan:luci:luci-app-wol|travelmate:luci:luci-app-travelmate|jarbis:smartsafehub:jarbis) kind=admin;;
+   *:static:*) case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac;;
+   *) continue;;
+  esac
+  label="$(launcher_text "@.apps[$current].name" 480)"
+  summary="$(launcher_text "@.apps[$current].summary" 720)"
+  category="$(launcher_category "$(field "$CATALOG" "@.apps[$current].category")" "$slug")"
+  url="$(launcher_text "@.apps[$current].icon_image_url" 200)"
+  launcher_icon_url "$url" || url=-
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$slug" "$pkg" "${label:-$slug}" "$category" "${summary:--}" "$url" "$kind"
+ done
+)
+
+launcher_cache() (
+ [ -s "$CATALOG" ] || return 0
+ umask 077
+ mkdir -p "$(dirname "$LAUNCHER_CACHE")" || return 1
+ tmp="$(mktemp "$LAUNCHER_CACHE.XXXXXXXX")" || return 1
+ trap 'rm -f "$tmp"' EXIT HUP INT TERM
+ launcher_catalog_rows > "$tmp" || return 1
+ # Avoid flash writes when repeated catalog refreshes are unchanged.
+ if [ -f "$LAUNCHER_CACHE" ] && cmp -s "$tmp" "$LAUNCHER_CACHE"; then return 0; fi
+ mv -f "$tmp" "$LAUNCHER_CACHE"
+)
+
+launcher_list() (
+ # Use the latest persisted display projection (no JSON scans on page load); it
+ # permits offline access after reboot. Verify actual APK/file ownership again.
+ if [ -f "$LAUNCHER_CACHE" ] && [ ! -L "$LAUNCHER_CACHE" ]; then cat "$LAUNCHER_CACHE"
+ elif [ -s "$CATALOG" ]; then launcher_catalog_rows
+ fi | while IFS="$(printf '\t')" read -r slug pkg label category summary icon kind; do
+  [ -z "${2:-}" ] || [ "$slug" = "$2" ] || continue
+  static_app_id "$slug" || continue
+  kind="${kind:-static}" # r14-r17 offline caches had no kind column.
+  case "$kind:$slug:$pkg" in
+   admin:network-usage-monitor:luci-app-nlbwmon|admin:wake-on-lan:luci-app-wol|admin:travelmate:luci-app-travelmate|admin:jarbis:jarbis)
+    # Preserve the legacy static-only launcher-list/details contract.
+    [ "${1:-}" = store ] || continue;;
+   static:arcdrop:smartsafehub-app-arcdrop|static:retro-arcade:smartsafehub-app-retro-arcade) ;;
+   static:arcdrop:*|static:retro-arcade:*|static:network-usage-monitor:*|static:wake-on-lan:*|static:travelmate:*|static:jarbis:*) continue;;
+   static:*) case "$pkg" in "$slug"|"smartsafehub-app-$slug") ;; *) continue;; esac;;
+   *) continue;;
+  esac
+  # A catalog entry alone must never create a launch link. Distinguish an
+  # absent package from a present package whose web entry needs repair.
+  state=uninstalled
+  if installed "$pkg"; then
+   state=unavailable
+   if [ "$kind" = admin ] || static_app_ready "$slug" "$pkg"; then
+    state=installed
+    if [ "$slug" = arcdrop ]; then
+     cgi="${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/cgi-bin/arcdrop"
+     [ -x "$cgi" ] && [ ! -L "$cgi" ] || state=unavailable
+    fi
+   fi
+  fi
+  [ "${1:-}" = store ] || [ "$state" = installed ] || continue
+  if [ "${1:-}" = details ] || [ "${1:-}" = store ]; then
+   category="$(launcher_category "$category" "$slug")"
+   # r15 persisted a basename; migrate in memory even without a Hub connection.
+   if launcher_icon_key "${icon:--}"; then
+    icon="https://www.smartsafehub.com/media/app-icons/$icon"
+   fi
+   launcher_icon_url "${icon:--}" || icon=-
+   printf '%s\t%s\t%s\t%s\t%s' "$slug" "${label:-$slug}" "$category" "${summary:--}" "$icon"
+   if [ "${1:-}" = store ]; then printf '\t%s\t%s' "$state" "$kind"; fi
+   printf '\n'
+  else
+   printf '%s\t%s\n' "$slug" "${label:-$slug}"
+  fi
+ done
+)
 
 status() {
  tmp="$(mktemp "$RUNTIME/apps-status.XXXXXXXX")" || return 1
@@ -558,7 +720,13 @@ status() {
      [ -r "${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/arcdrop/index.html" ] &&
       [ -x "${SMARTSAFEHUB_APPS_WEB_ROOT:-/www}/cgi-bin/arcdrop" ] && ui_ready=1
      ;;
-    *) ui_ready=1 ;;
+    *)
+     if [ "$(field "$CATALOG" "@.apps[$idx].web_ui.type")" = static ]; then
+      static_app_ready "$id" "$ui_package" && ui_ready=1
+     else
+      ui_ready=1
+     fi
+     ;;
    esac
   fi
   # Updates require reviewed exact pins. An external primary may be adopted
@@ -732,7 +900,7 @@ preflight_install() {
  case "$memory" in ''|*[!0-9]*) return 26;; esac
  case "$storage" in ''|*[!0-9]*) return 26;; esac
  [ "$memory" -le 131072 ] && [ "$storage" -le 131072 ] || return 26
- available_memory="$(awk '/^MemTotal:/ {print int($2/1024); exit}' "$MEMINFO" 2>/dev/null)"
+ available_memory="$(awk '/^MemTotal:/ {print int($2/1024); exit}' "$MEMINFO" 2>/dev/null)" || return 26
  available_storage="$(df -Pk "$OVERLAY" 2>/dev/null | awk 'END {print int($4/1024)}')"
  [ -n "$available_memory" ] && [ "$available_memory" -ge "$memory" ] || return 26
  [ -n "$available_storage" ] && [ "$available_storage" -ge "$storage" ] || return 26
@@ -1068,6 +1236,10 @@ start() {
 }
 
 case "${1:-}" in
+ launcher-cache) [ "$#" -eq 1 ] || exit 2; launcher_cache;;
+ launcher-list) [ "$#" -eq 1 ] || exit 2; launcher_list;;
+ launcher-details) [ "$#" -eq 1 ] || exit 2; launcher_list details;;
+ launcher-store) [ "$#" -eq 1 ] || exit 2; launcher_list store;;
  status) mkdir -p "$RUNTIME"; status;;
  sizes) mkdir -p "$RUNTIME"; sizes;;
  start) [ "$#" -ge 3 ] && [ "$#" -le 4 ] || exit 2; start "$2" "$3" "${4:-user}";;

@@ -55,6 +55,7 @@
           "system_root_password_change",
           "smarthome_featured_sensor_set",
           "wifi_update",
+          "wifi_regulatory_restore",
           "wifi_qr",
           "system_timezone_initialize",
           "system_timezone_update",

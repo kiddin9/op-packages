@@ -112,7 +112,7 @@ startup_grace_s() {
 }
 
 system_uptime_s() {
-	awk '{ split($1, parts, "."); print parts[1]; exit }' "$UPTIME_FILE" 2>/dev/null || true
+	ssh_read_complete "$UPTIME_FILE" awk '{ split($1, parts, "."); print parts[1]; exit }' || return 0
 }
 
 in_startup_grace() {
@@ -120,7 +120,7 @@ in_startup_grace() {
 	uptime="$(system_uptime_s)"
 	grace="$(startup_grace_s)"
 	case "$uptime:$grace" in
-		*[!0-9:]*) return 1 ;;
+		:*|*:|*[!0-9:]*) return 1 ;;
 	esac
 	[ "$grace" -gt 0 ] 2>/dev/null || return 1
 	[ "$uptime" -lt "$grace" ] 2>/dev/null
@@ -240,8 +240,8 @@ add_check() {
 
 collect_memory() {
 	local total available percent status code message
-	total="$(awk '$1 == "MemTotal:" { print $2; exit }' "$MEMINFO_FILE" 2>/dev/null || true)"
-	available="$(awk '$1 == "MemAvailable:" { print $2; exit }' "$MEMINFO_FILE" 2>/dev/null || true)"
+	total="$(ssh_read_complete "$MEMINFO_FILE" awk '$1 == "MemTotal:" { print $2; exit }')" || total=''
+	available="$(ssh_read_complete "$MEMINFO_FILE" awk '$1 == "MemAvailable:" { print $2; exit }')" || available=''
 	case "$total:$available" in
 		*[!0-9:]*|:*|*:) add_check system.memory '메모리' unknown '' '사용 가능한 메모리 정보를 확인하지 못했습니다.' null '%' ; return ;;
 	esac
@@ -259,8 +259,11 @@ collect_memory() {
 
 collect_load() {
 	local load1 cores ratio status code message
-	load1="$(awk '{ print $1; exit }' "$LOADAVG_FILE" 2>/dev/null || true)"
-	cores="$(awk '/^processor[[:space:]]*:/ { count += 1 } END { print count + 0 }' "$CPUINFO_FILE" 2>/dev/null || true)"
+	load1="$(ssh_read_complete "$LOADAVG_FILE" awk '{ print $1; exit }')" || load1=''
+	if ! cores="$(ssh_read_complete "$CPUINFO_FILE" awk '/^processor[[:space:]]*:/ { count += 1 } END { print count + 0 }')"; then
+		add_check system.load '시스템 부하' unknown '' '시스템 부하를 확인하지 못했습니다.' null 'load/core'
+		return
+	fi
 	case "$cores" in ''|0|*[!0-9]*) cores=1 ;; esac
 	case "$load1" in ''|*[!0-9.]*) add_check system.load '시스템 부하' unknown '' '시스템 부하를 확인하지 못했습니다.' null 'load/core'; return ;; esac
 	ratio="$(awk -v load_value="$load1" -v cores="$cores" 'BEGIN { if (cores < 1) cores=1; printf "%d", (load_value * 100 / cores) + 0.5 }')"

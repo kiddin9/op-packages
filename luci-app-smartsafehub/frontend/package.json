@@ -1,10 +1,10 @@
 {
   "name": "luci-app-smartsafehub-frontend",
   "private": true,
-  "version": "0.2.37",
+  "version": "0.2.38",
   "type": "module",
   "engines": {
-    "node": ">=24.0"
+    "node": ">=24 <25"
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -14,15 +14,15 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "chart.js": "4.6.1",
-    "preact": "11.2.0"
+    "chart.js": "4.6.2",
+    "preact": "11.3.0"
   },
   "devDependencies": {
     "@preact/preset-vite": "2.10.6",
     "@tailwindcss/vite": "4.3.5",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "vite": "8.3.8"
+    "vite": "8.4.1"
   }
 }

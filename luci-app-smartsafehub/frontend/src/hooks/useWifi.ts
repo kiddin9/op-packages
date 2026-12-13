@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
-import { fetchWifiSummary, updateGuestWifi, updateWifiNetwork } from '../api/smartsafehub';
+import { fetchWifiSummary, restoreWifiRegulatory, updateGuestWifi, updateWifiNetwork } from '../api/smartsafehub';
 import { RpcError } from '../api/rpc';
 import type { GuestWifiUpdateInput, WifiUpdateInput } from '../types/wifi';
 import { errorMessage } from '../utils/errors';
@@ -26,6 +26,7 @@ export function useWifi(active: boolean) {
     active,
     fallbackError: 'Wi-Fi 설정을 처리하지 못했습니다.',
     loader: fetchWifiSummary,
+    staleTimeMs: 0,
   });
   const mounted = useRef(true);
   const activeRef = useRef(active);
@@ -138,6 +139,23 @@ export function useWifi(active: boolean) {
     [resource.refresh, refreshRuntimeAfterReload],
   );
 
+  const restoreRegulatory = useCallback(async (): Promise<boolean> => {
+    setMutation({ updatingSection: 'regulatory', feedback: null });
+    try {
+      const result = await restoreWifiRegulatory();
+      await resource.refresh();
+      setMutation({ updatingSection: null, feedback: { kind: 'success', message: '권장 무선 설정을 저장했습니다.' } });
+      if (result.reloaded) void refreshRuntimeAfterReload();
+      return true;
+    } catch (error) {
+      const disconnected = error instanceof RpcError && ['NETWORK_ERROR', 'RPC_TIMEOUT'].includes(error.code);
+      setMutation({ updatingSection: null, feedback: { kind: disconnected ? 'warning' : 'error', message: disconnected
+        ? '무선 연결이 끊어졌을 수 있습니다. 다시 연결한 뒤 화면을 새로고침해 주세요.'
+        : errorMessage(error, '권장 무선 설정을 복원하지 못했습니다.') } });
+      return false;
+    }
+  }, [resource.refresh, refreshRuntimeAfterReload]);
+
   const dismissFeedback = useCallback(() => {
     setMutation((current) => ({ ...current, feedback: null }));
   }, []);
@@ -147,6 +165,7 @@ export function useWifi(active: boolean) {
     ...mutation,
     update,
     updateGuest,
+    restoreRegulatory,
     dismissFeedback,
   };
 }

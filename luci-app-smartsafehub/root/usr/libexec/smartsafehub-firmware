@@ -340,8 +340,24 @@ validate_firmware_image() {
 	"$SYSUPGRADE_BIN" --test "$IMAGE_FILE" >/dev/null 2>&1
 }
 
+firmware_region() {
+	# Read only immutable firmware identity, never a restored overlay value.
+	json_value "$ROM_FIRMWARE_METADATA_FILE" '@.region'
+}
+
+regional_response_matches() {
+	local file="$1" field="$2" region incoming
+	region="$(firmware_region)"
+	incoming="$(json_value "$file" "$field")"
+	case "$region" in
+		KR|JP) [ "$incoming" = "$region" ] ;;
+		'') [ -z "$incoming" ] || [ "$incoming" = KR ] ;;
+		*) return 1 ;;
+	esac
+}
+
 perform_check() {
-	local device_code channel current_build_id base request_file response_tmp schema response_device response_channel response_build update_available
+	local device_code channel current_build_id base request_file response_tmp schema response_device response_channel response_build update_available region region_json
 
 	sync_firmware_identity
 	acquire_lock || return 75
@@ -368,8 +384,14 @@ perform_check() {
 	request_file="${STATE_FILE}.request.$$"
 	response_tmp="${RESOLVE_FILE}.tmp.$$"
 
+	region="$(firmware_region)"
+	case "$region" in
+		KR|JP) region_json=",\"region\":\"$region\"" ;;
+		'') region_json='' ;;
+		*) set_error 'FIRMWARE_REGION_INVALID' '펌웨어 사용 국가를 확인하지 못했습니다.'; return 1 ;;
+	esac
 	cat > "$request_file" <<EOF2
-{"schema":1,"device_code":"$device_code","channel":"$channel","current_build_id":"$current_build_id"}
+{"schema":1,"device_code":"$device_code","channel":"$channel","current_build_id":"$current_build_id"$region_json}
 EOF2
 
 	if ! ssh_http_request POST "$response_tmp" "$CHECK_TIMEOUT_S" \
@@ -386,7 +408,7 @@ EOF2
 	response_build="$(json_value "$response_tmp" '@.current_build_id')"
 	update_available="$(json_value "$response_tmp" '@.update_available')"
 
-	if [ "$schema" != "1" ] || [ "$response_device" != "$device_code" ] || [ "$response_channel" != "$channel" ] || [ "$response_build" != "$current_build_id" ]; then
+	if [ "$schema" != "1" ] || [ "$response_device" != "$device_code" ] || [ "$response_channel" != "$channel" ] || [ "$response_build" != "$current_build_id" ] || ! regional_response_matches "$response_tmp" '@.region'; then
 		rm -f "$response_tmp"
 		set_error 'FIRMWARE_RESOLVE_INVALID' '펌웨어 업데이트 서버가 올바르지 않은 응답을 반환했습니다.'
 		return 1
@@ -430,7 +452,7 @@ perform_prepare_online() {
 	expected_build="$(json_value "$RESOLVE_FILE" '@.release.build_id')"
 	filename="$(json_value "$RESOLVE_FILE" '@.release.sysupgrade.filename')"
 
-	if [ "$release_device" != "$(firmware_device_code 2>/dev/null || true)" ] || [ "$release_channel" != "$(firmware_channel)" ]; then
+	if [ "$release_device" != "$(firmware_device_code 2>/dev/null || true)" ] || [ "$release_channel" != "$(firmware_channel)" ] || ! regional_response_matches "$RESOLVE_FILE" '@.release.region'; then
 		set_error 'FIRMWARE_RELEASE_MISMATCH' '배포된 펌웨어 정보가 현재 장치 또는 업데이트 채널과 일치하지 않습니다.'
 		return 1
 	fi

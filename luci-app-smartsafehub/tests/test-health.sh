@@ -331,6 +331,26 @@ jq -e '.schema == 1 and .overall == "ok" and .summary.total >= 8' "$HEALTH_FILE"
 grep -Eq '^enabled[[:space:]]+0$' "$REPORT_STATE" || fail '원격 상태 보고는 opt-in 방식이며 기본값이 OFF여야 합니다.'
 [ ! -s "$FETCH_ARGS" ] || fail '로컬 전용 진단은 서버 요청을 보내면 안 됩니다.'
 
+# A read can produce numeric-looking stdout and still fail. Diagnostics must
+# remain unknown rather than publishing those partial values.
+REAL_AWK="$(command -v awk)"
+export REAL_AWK
+cat > "$TMP/bin/awk" <<'EOF_AWK'
+#!/bin/sh
+case "$1" in
+    *MemTotal:*) printf '100000\n'; exit 1 ;;
+    *MemAvailable:*) printf '50000\n'; exit 1 ;;
+    *processor*count*) printf '2\n'; exit 1 ;;
+esac
+exec "$REAL_AWK" "$@"
+EOF_AWK
+chmod +x "$TMP/bin/awk"
+run_health_case MOCK_ENTITLEMENT_PLAN=FREE MOCK_ENTITLEMENT_STATUS=active -- run-once
+jq -e 'any(.checks[]; .id == "system.memory" and .status == "unknown") and
+    any(.checks[]; .id == "system.load" and .status == "unknown")' "$HEALTH_FILE" >/dev/null || \
+    fail 'failed partial proc reads must report unknown health'
+rm -f "$TMP/bin/awk"
+
 # dnsmasq의 짧은 reload/restart 공백은 재확인으로 흡수하고, 연속 실패만 실제 장애로 판정한다.
 rm -f "$DNSMASQ_CALL_STATE" "$EVENT_STATE"
 : > "$SLEEP_LOG"

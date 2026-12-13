@@ -1,12 +1,12 @@
 <%
 local map = self.map
-local api = map.api
 local config = map.config
-local node_id = self.node_id
 local section_id = self.section_id
 local section_type = self.section_type
 local tab_name = self.tab_name
-local is_dedicated_page = self.is_dedicated_page and true or false
+local init_core_type = self.init_core_type or "sing-box"
+local copy_rule_url = self.copy_rule_url or ""
+local from_query = self.from_query or "from=simple_shunt"
 -%>
 <style>
 .shunt_hidden {
@@ -92,42 +92,16 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 				shunt_card.classList.add("pw-shunt-mounted");
 			}
 			<%- end %>
-		},
-		hide() {
-			document.getElementById("cbi-<%=config%>-<%=section_type%>")?.classList.add('shunt_hidden');
-			<% if tab_name then -%>
-			try { document.getElementById("tab.<%=config%>.<%=section_id%>.<%=tab_name%>")?.classList.add('shunt_hidden'); } catch (error) {}
-			try { document.querySelector('li[data-tab*="<%=tab_name%>"]')?.classList.add('shunt_hidden'); } catch (error) {}
-			const shunt_taboption = document.getElementById("container.<%=config%>.<%=section_id%>.<%=tab_name%>");
-			if (shunt_taboption) {
-				[...shunt_taboption.querySelectorAll('[name]')].forEach(el => {
-					const nameValue = el.getAttribute('name');
-					el.setAttribute('o-name', nameValue);
-					el.removeAttribute('name');
-				});
-			}
-			<%- end %>
-		},
-		show() {
-			document.getElementById("cbi-<%=config%>-<%=section_type%>")?.classList.remove('shunt_hidden');
-			<% if tab_name then -%>
-			try { document.getElementById("tab.<%=config%>.<%=section_id%>.<%=tab_name%>")?.classList.remove('shunt_hidden'); } catch (error) {}
-			try { document.querySelector('li[data-tab*="<%=tab_name%>"]')?.classList.remove('shunt_hidden'); } catch (error) {}
-			const shunt_taboption = document.getElementById("container.<%=config%>.<%=section_id%>.<%=tab_name%>");
-			if (shunt_taboption) {
-				[...shunt_taboption.querySelectorAll('[o-name]')].forEach(el => {
-					const nameValue = el.getAttribute('o-name');
-					el.setAttribute('name', nameValue);
-					el.removeAttribute('o-name');
-				});
-			}
-			<%- end %>
 		}
 	};
 
 	shunt.tab();
 
 	(function() {
+		const INIT_CORE_TYPE = "<%=pcdata(init_core_type)%>";
+		const COPY_RULE_URL = "<%=copy_rule_url%>";
+		const FROM_QUERY = "<%=from_query%>";
+
 		function isSpecialShuntTarget(val, allowDefault) {
 			if (!val || val === "" || val === "_direct" || val === "_blackhole") return true;
 			if (!allowDefault && val === "_default") return true;
@@ -135,47 +109,42 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 		}
 
 		const ADV_OPTS = [
-			<% if is_dedicated_page then %>"type", <% end %>"simple_takeover", "simple_china_dns",
+			"type", "simple_takeover", "simple_china_dns",
 			"domainStrategy", "domainMatcher", "fakedns", "default_fakedns",
 			"health_check_url", "health_check_interval", "failback_tolerance",
-			"ruleset_url_base", "ruleset_update_interval",
-			"shunt_group"
+			"_div_spl_rs", "ruleset_url_base", "ruleset_update_interval"
 		];
+		const XRAY_ONLY_OPTS = {
+			domainStrategy: true,
+			domainMatcher: true
+		};
+		const SINGBOX_ONLY_OPTS = {
+			failback_tolerance: true,
+			_div_spl_rs: true,
+			ruleset_url_base: true,
+			ruleset_update_interval: true
+		};
 
 		function findSimpleRow(opt) {
-			const prefixes = ["", "singbox_", "xray_"];
-			for (let i = 0; i < prefixes.length; i++) {
-				const p = prefixes[i];
-				const direct = document.getElementById("cbi-<%=config%>-<%=section_id%>-" + p + opt);
-				if (direct) return direct;
-				if (typeof getOption === "function") {
-					const inp = getOption("<%=config%>", "<%=section_id%>", p + opt);
-					if (inp && inp.closest) {
-						const row = inp.closest(".cbi-value");
-						if (row) return row;
-					}
+			const direct = document.getElementById("cbi-<%=config%>-<%=section_id%>-" + opt);
+			if (direct) return direct;
+			if (typeof getOption === "function") {
+				const inp = getOption("<%=config%>", "<%=section_id%>", opt);
+				if (inp && inp.closest) {
+					const row = inp.closest(".cbi-value");
+					if (row) return row;
 				}
 			}
 			return null;
 		}
 
-		window._pwSimpleAdvOpen = <%= is_dedicated_page and "true" or "false" %>;
-		window.pwToggleSimpleAdv = function(btn) {
-			window._pwSimpleAdvOpen = !window._pwSimpleAdvOpen;
-			if (btn) {
-				btn.textContent = window._pwSimpleAdvOpen ? (btn.dataset.collapse || btn.textContent) : (btn.dataset.expand || btn.textContent);
-			}
-			syncSimpleHeaderDepends();
-		};
-
 		function syncSimpleHeaderDepends() {
-			const defSel = document.getElementById("cbid.<%=config%>.<%=section_id%>.default_node") ||
-				document.getElementById("cbid.<%=config%>.<%=section_id%>.singbox_default_node") ||
-				document.getElementById("cbid.<%=config%>.<%=section_id%>.xray_default_node");
-			const fakeMain = document.getElementById("cbid.<%=config%>.<%=section_id%>.fakedns") ||
-				document.getElementById("cbid.<%=config%>.<%=section_id%>.singbox_fakedns") ||
-				document.getElementById("cbid.<%=config%>.<%=section_id%>.xray_fakedns");
+			const defSel = document.getElementById("cbid.<%=config%>.<%=section_id%>.default_node");
+			const fakeMain = document.getElementById("cbid.<%=config%>.<%=section_id%>.fakedns");
+			const typeSel = document.getElementById("cbid.<%=config%>.<%=section_id%>.type");
 
+			const curCore = typeSel ? typeSel.value : INIT_CORE_TYPE;
+			const isXray = (curCore === "Xray");
 			const defVal = defSel ? defSel.value : "_direct";
 			const isProxyDef = !isSpecialShuntTarget(defVal, false);
 			const isFakeOn = fakeMain ? fakeMain.checked : false;
@@ -184,23 +153,25 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 			if (fbRow) {
 				fbRow.style.display = isProxyDef ? "" : "none";
 			}
+			const preRow = findSimpleRow("default_proxy_tag");
+			if (preRow) {
+				preRow.style.display = isProxyDef ? "" : "none";
+			}
 
-			const advOpen = !!window._pwSimpleAdvOpen;
-			const rsBase = (typeof getOption === "function") && (
-				getOption("<%=config%>", "<%=section_id%>", "ruleset_url_base") ||
-				getOption("<%=config%>", "<%=section_id%>", "singbox_ruleset_url_base")
-			);
+			const rsBase = (typeof getOption === "function") && getOption("<%=config%>", "<%=section_id%>", "ruleset_url_base");
 			const isLocalRs = rsBase && rsBase.value === "local";
 
 			ADV_OPTS.forEach(function(opt) {
 				const row = findSimpleRow(opt);
 				if (!row) return;
-				if (!advOpen) {
+				if (XRAY_ONLY_OPTS[opt] && !isXray) {
+					row.style.display = "none";
+				} else if (SINGBOX_ONLY_OPTS[opt] && isXray) {
 					row.style.display = "none";
 				} else if (opt === "default_fakedns") {
 					row.style.display = (isProxyDef && isFakeOn) ? "" : "none";
 				} else if (opt === "ruleset_update_interval") {
-					row.style.display = isLocalRs ? "none" : "";
+					row.style.display = (isXray || isLocalRs) ? "none" : "";
 				} else {
 					row.style.display = "";
 				}
@@ -236,6 +207,33 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 			}
 		}
 
+		function injectRuleCopyButtons(tbl) {
+			if (!tbl || !COPY_RULE_URL) return;
+			tbl.querySelectorAll("tr.cbi-section-table-row").forEach(function(row) {
+				if (!row.id || row.querySelector(".pw-copy-shunt-rule")) return;
+				const sid = row.id.replace("cbi-<%=config%>-", "");
+				if (!sid) return;
+				const editBtn = row.querySelector(".cbi-section-actions .cbi-button-edit, td.cbi-section-actions input.cbi-button-edit");
+				const rmBtn = row.querySelector(".cbi-section-actions .cbi-button-remove");
+				const anchor = editBtn || rmBtn;
+				if (!anchor || !anchor.parentNode) return;
+				const btn = document.createElement("input");
+				btn.type = "button";
+				btn.className = "btn cbi-button cbi-button-add pw-copy-shunt-rule";
+				btn.value = "<%:Copy%>";
+				btn.title = "<%:Clone this rule above the original for quick per-device or custom overrides%>";
+				btn.style.marginRight = "4px";
+				btn.addEventListener("click", function() {
+					window.location.href = COPY_RULE_URL + "?id=" + encodeURIComponent(sid) + (FROM_QUERY ? ("&" + FROM_QUERY) : "");
+				});
+				if (editBtn && editBtn.nextSibling) {
+					anchor.parentNode.insertBefore(btn, editBtn.nextSibling);
+				} else {
+					anchor.parentNode.insertBefore(btn, anchor);
+				}
+			});
+		}
+
 		function tagFakeDnsColumn(tbl) {
 			if (!tbl || tbl._pwFakeColTagged) return;
 			const sampleChk = tbl.querySelector('input[id^="cbid.<%=config%>."][id$=".fakedns"]');
@@ -257,6 +255,7 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 			const isFakeOn = syncSimpleHeaderDepends();
 			const tbl = document.getElementById("cbi-<%=config%>-<%=section_type%>");
 			if (!tbl) return;
+			injectRuleCopyButtons(tbl);
 			tagFakeDnsColumn(tbl);
 			tbl.classList.toggle("pw-fakedns-off", !isFakeOn);
 			tbl.querySelectorAll("tr.cbi-section-table-row").forEach(row => {
@@ -266,63 +265,7 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 
 		document.addEventListener("DOMContentLoaded", function() {
 			shunt.tab();
-
 			syncSimpleHeaderDepends();
-			function buildDedicatedReloadUrl(tabName) {
-				try {
-					const u = new URL(window.location.href);
-					if (tabName) u.searchParams.set("tab", tabName);
-					return u.pathname + u.search + u.hash;
-				} catch (e) {
-					return window.location.href;
-				}
-			}
-			<% if is_dedicated_page then -%>
-			if (typeof waitForElement === "function") {
-				waitForElement('select[name="cbid.<%=config%>.<%=section_id%>.type"]', function(el) {
-					let o_type = el.value;
-					el.addEventListener("change", () => {
-						el.blur();
-						if (o_type !== el.value) {
-							update_config("<%=node_id%>", {
-								type: el.value
-							}, buildDedicatedReloadUrl("params"));
-						}
-					});
-				});
-			}
-			<%- end %>
-			if (typeof waitForElement === "function") {
-				waitForElement('select[name*="<%=config%>"][name*="shunt_mode"]', function(el) {
-					let o_val = el.value;
-					el.addEventListener("change", () => {
-						el.blur();
-						if (o_val !== el.value) {
-							update_config("<%=node_id%>", {
-								shunt_mode: el.value
-							}, window.location.href);
-						}
-					});
-				});
-			}
-
-			const sgInput = (typeof getOption === "function") && (
-				getOption("<%=config%>", "<%=section_id%>", "shunt_group") ||
-				getOption("<%=config%>", "<%=section_id%>", "singbox_shunt_group") ||
-				getOption("<%=config%>", "<%=section_id%>", "xray_shunt_group")
-			);
-			if (sgInput) {
-				let origSg = sgInput.value;
-				sgInput.addEventListener("change", () => {
-					if (origSg !== sgInput.value) {
-						let v = sgInput.value.trim();
-						if (v.toLowerCase() === "default") v = "";
-						update_config("<%=node_id%>", {
-							shunt_group: v
-						}, <%= is_dedicated_page and 'buildDedicatedReloadUrl("params")' or 'window.location.href' %>);
-					}
-				});
-			}
 
 			setTimeout(() => {
 				refreshAllSimple();
@@ -330,7 +273,7 @@ local is_dedicated_page = self.is_dedicated_page and true or false
 					if (!ev.target) return;
 					refreshAllSimple();
 				});
-			}, 150);
+			}, 120);
 		});
 	})();
 	//]]>

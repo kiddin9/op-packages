@@ -187,8 +187,8 @@ export function InitialPasswordSetupPage({
               </div>
             ) : null}
 
-            <form class="ssh-login-form" onSubmit={submit} noValidate>
-              <label class="ssh-login-field" for="smartsafehub-new-root-password">
+            <form class="ssh-login-form ssh-password-setup-form" onSubmit={submit} noValidate>
+              <label class="ssh-login-field ssh-password-setup-new-field" for="smartsafehub-new-root-password">
                 <span class="ssh-login-label">새 비밀번호</span>
                 <span class="ssh-login-input-wrap">
                   <span class="ssh-login-field-icon" aria-hidden="true">
@@ -208,17 +208,6 @@ export function InitialPasswordSetupPage({
                     {...(showPassword ? { type: 'text' as const } : { type: 'password' as const })}
                     value={password}
                   />
-                  <button
-                    aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 표시'}
-                    aria-pressed={showPassword}
-                    class="ssh-login-password-toggle"
-                    disabled={submitting}
-                    onClick={() => setShowPassword((visible) => !visible)}
-                    title={showPassword ? '비밀번호 숨기기' : '비밀번호 표시'}
-                    type="button"
-                  >
-                    {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                  </button>
                 </span>
               </label>
 
@@ -273,6 +262,19 @@ export function InitialPasswordSetupPage({
                   <ReloadIcon class="ssh-login-submit-spinner" aria-hidden="true" />
                 ) : null}
                 <span>{submitting ? '설정 중…' : '비밀번호 설정'}</span>
+              </button>
+
+              {/* Keep the visibility control after the submit button in keyboard order. */}
+              <button
+                aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 표시'}
+                aria-pressed={showPassword}
+                class="ssh-login-password-toggle"
+                disabled={submitting}
+                onClick={() => setShowPassword((visible) => !visible)}
+                title={showPassword ? '비밀번호 숨기기' : '비밀번호 표시'}
+                type="button"
+              >
+                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
               </button>
             </form>
 

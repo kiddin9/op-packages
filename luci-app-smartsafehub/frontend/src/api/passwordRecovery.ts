@@ -10,6 +10,7 @@ function isRecoverySessionResponse(value: unknown): value is RecoverySessionResp
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// The same restricted bridge handles factory setup and physical recovery.
 export async function requestPasswordRecoverySession(): Promise<string | null> {
   const response = await fetch(RECOVERY_ENDPOINT, {
     cache: 'no-store',

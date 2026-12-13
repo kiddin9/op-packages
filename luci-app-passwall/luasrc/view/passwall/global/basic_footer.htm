@@ -30,7 +30,7 @@ local simple_json = self.simple_map_json or "{}"
 			let editUrl = NODE_CFG_BASE + "/" + encodeURIComponent(val);
 			let editText = "<%:Edit%>";
 			if (SIMPLE_NODES[val]) {
-				editUrl = SIMPLE_BASE + (val !== "simpleshunt" ? ("?node=" + encodeURIComponent(val)) : "");
+				editUrl = SIMPLE_BASE;
 				editText = "<%:Configure Shunt%>";
 			} else if (val.indexOf("socks_") === 0) {
 				editUrl = SOCKS_CFG_BASE + "/" + encodeURIComponent(val);

@@ -534,6 +534,9 @@ function HealthDiagnosticCard(props: {
             </div>
           </div>
 
+          {data?.wirelessRegulatory?.status === 'config_mismatch' ? (
+            <p role="alert" class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Wi-Fi 설정이 권장 설정과 다릅니다. Wi-Fi 설정 화면에서 복원할 수 있습니다.</p>
+          ) : null}
           {data && (
             <div class="mt-4 grid grid-cols-3 gap-2">
               <div class="rounded-xl bg-slate-50 p-3">

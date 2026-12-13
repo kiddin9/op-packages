@@ -395,6 +395,10 @@ export async function fetchWifiSummary(): Promise<WifiSummary> {
   }
 }
 
+export function restoreWifiRegulatory(): Promise<{ changed: boolean; reloaded: boolean }> {
+  return callApi(API_OBJECT, 'wifi_regulatory_restore', { confirm: 'RESTORE' }, { timeoutMs: 35_000 });
+}
+
 export function updateWifiNetwork(
   input: WifiUpdateInput,
 ): Promise<WifiUpdateResult> {

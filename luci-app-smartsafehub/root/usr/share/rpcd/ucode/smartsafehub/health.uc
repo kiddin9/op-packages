@@ -14,6 +14,8 @@ import {
 	success
 } from './core.uc';
 
+import { wifi_regulatory_summary } from './wifi.uc';
+
 const HEALTH_FILE = '/tmp/smartsafehub/health.json';
 const REPORT_STATE_FILE = '/tmp/smartsafehub/health-reporter.state';
 const HEALTH_HELPER = '/usr/libexec/smartsafehub-health';
@@ -109,6 +111,8 @@ function health_payload() {
 		document = empty_health_document();
 	}
 
+	const ctx = new_uci_cursor();
+	document.wirelessRegulatory = ctx ? wifi_regulatory_summary(ctx) : { country: null, status: 'unverified' };
 	return success(attach_reporter(document));
 }
 

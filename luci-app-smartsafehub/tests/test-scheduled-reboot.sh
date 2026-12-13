@@ -146,6 +146,42 @@ grep -Eq '^last_result[[:space:]]+rebooting$' "$STATE" || fail 'successful sched
 MOCK_ENABLED=1 MOCK_FREQUENCY=daily run_helper run-once
 [ "$(wc -l < "$REBOOT_LOG" | tr -d ' ')" -eq 1 ] || fail 'same schedule key must not cause a duplicate reboot'
 
+# A plausible uptime from a failed reader must never allow a reboot.
+rm -f "$STATE"
+: > "$REBOOT_LOG"
+# Only fail the uptime read. State serialization also uses cut (with stdin),
+# and replacing that invocation would close the tr pipe prematurely and
+# corrupt state fields instead of exercising just the uptime failure.
+MOCK_REAL_CUT="$(command -v cut)"
+export MOCK_REAL_CUT
+cat > "$TMP/bin/cut" <<'EOF_CUT'
+#!/bin/sh
+set -eu
+if [ "$#" -eq 5 ] && [ "$1" = -d ] && [ "$2" = ' ' ] &&
+   [ "$3" = -f ] && [ "$4" = 1 ] &&
+   [ "$5" = "$SMARTSAFEHUB_MAINTENANCE_UPTIME_FILE" ]; then
+    printf '7200.00\n'
+    exit 1
+fi
+exec "$MOCK_REAL_CUT" "$@"
+EOF_CUT
+chmod +x "$TMP/bin/cut"
+MOCK_ENABLED=1 MOCK_FREQUENCY=daily run_helper run-once 2> "$TMP/uptime-failure.err"
+if [ -s "$TMP/uptime-failure.err" ]; then
+    cat "$TMP/uptime-failure.err" >&2
+    fail 'partial uptime failure must not leak stderr'
+fi
+[ ! -s "$REBOOT_LOG" ] || fail 'failed partial uptime must not authorize a scheduled reboot'
+# Verify the failure really exercised the uptime guard, not an unrelated
+# serialization failure, and that all text state fields remain intact.
+awk -F '\t' '$1 == "last_key" && $2 == "2027-01-17-04:00" { found = 1 }
+    END { exit !found }' "$STATE" || fail 'failed uptime must preserve the schedule key'
+awk -F '\t' '$1 == "pending_key" && $2 == "" { found = 1 }
+    END { exit !found }' "$STATE" || fail 'failed uptime must not leave a pending reboot'
+grep -Eq '^last_result[[:space:]]+skipped_recent_boot$' "$STATE" || fail 'failed uptime must record the uptime guard result'
+rm -f "$TMP/bin/cut"
+unset MOCK_REAL_CUT
+
 # A recently booted router must not enter a reboot loop in the same schedule minute.
 rm -f "$STATE"
 : > "$REBOOT_LOG"

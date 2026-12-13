@@ -244,6 +244,13 @@ run_events list > "$TMP/boot-list.json"
 jq -e '.events | length == 1 and .[0].event_type == "system.booted" and .[0].source == "system" and .[0].metadata.boot_id == "11111111-2222-3333-4444-555555555555"' "$TMP/boot-list.json" >/dev/null || \
 	fail '같은 boot_id에서는 system.booted 이벤트가 중복되면 안 됩니다.'
 
+# A missing boot identity must not replace the existing boot marker or
+# generate a spurious boot event. A later successful read can be retried.
+mv "$TMP/boot_id" "$TMP/boot_id.saved"
+if run_events boot; then fail 'unreadable boot identity must not be recorded'; fi
+[ "$(cat "$TMP/runtime/events.boot-id")" = '11111111-2222-3333-4444-555555555555' ] || \
+    fail 'failed boot identity read changed the marker'
+mv "$TMP/boot_id.saved" "$TMP/boot_id"
 printf '%s\n' 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' > "$TMP/boot_id"
 MOCK_EVENT_EPOCH=1800002000 run_events boot
 run_events list > "$TMP/boot-list.json"

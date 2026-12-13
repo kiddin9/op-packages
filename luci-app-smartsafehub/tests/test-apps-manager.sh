@@ -369,6 +369,22 @@ printf '%s\n' "$first_operation_id" | grep -Eq '^[0-9]{10}-[0-9]+-[0-9a-f]{16}$'
 repeat_operation_id="$(awk -F '\t' '$1 == "operation_id" { print $2; exit }' "$TMP/runtime/apps-operation.state")"
 [ "$repeat_operation_id" != "$first_operation_id" ] || fail 'repeated E22 failure reused dismissed operation ID'
 [ "$(sed -n '2p' "$APPS_TEST_OPERATION_START_LOG")" = "$repeat_operation_id" ] || fail 'repeated failure changed identity between phases'
+# The preflight must reject a failed proc read even with plausible capacity.
+REAL_AWK="$(command -v awk)"
+export REAL_AWK
+cat > "$TMP/bin/awk" <<'SH_AWK'
+#!/bin/sh
+case "$1" in
+    *MemTotal:*) printf '256\n'; exit 1 ;;
+esac
+exec "$REAL_AWK" "$@"
+SH_AWK
+chmod +x "$TMP/bin/awk"
+APPS_TEST_OPERATION_START_LOG="$TMP/memory-fault-ids" "$MANAGER" start install network-usage-monitor || fail 'memory fault not queued'
+rm -f "$TMP/bin/awk"
+grep -Fqx "$(printf 'code\tE26')" "$TMP/runtime/apps-operation.state" || fail 'failed memory read was accepted'
+[ ! -s "$APPS_TEST_INSTALLED" ] || fail 'memory read failure installed APKs'
+[ ! -e "$TMP/owned/network-usage-monitor" ] || fail 'memory read failure created ownership'
 "$MANAGER" start install network-usage-monitor || fail 'install did not queue'
 grep -Fqx "$(printf 'phase\tsuccess')" "$TMP/runtime/apps-operation.state" || fail 'three APK installation failed'
 second_operation_id="$(awk -F '\t' '$1 == "operation_id" { print $2; exit }' "$TMP/runtime/apps-operation.state")"

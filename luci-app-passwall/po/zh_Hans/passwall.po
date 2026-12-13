@@ -367,18 +367,8 @@ msgstr "选择分组"
 msgid "Node Matching Rules"
 msgstr "节点匹配规则"
 
-msgid ""
-"Example: <code>^A && B && !C && D$</code><br>"
-"This means the node remark must start with A (^), include B, exclude C (!), and end with D ($).<br>"
-"Conditions are joined by <code>&&</code> (AND), and their order does not affect the result.<br>"
-"Multiple groups can be separated by <code>||</code> (OR), matching succeeds if any group matches.<br>"
-"Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
-msgstr ""
-"示例：<code>^A && B && !C && D$</code><br>"
-"表示节点备注需同时满足：以 A 开头（^）、包含 B、不包含 C（!）、并以 D 结尾（$）。<br>"
-"多个条件使用 <code>&&</code>（与）连接，条件顺序不影响结果。<br>"
-"多组条件之间可使用 <code>||</code>（或）分隔，任意一组匹配即视为成功。<br>"
-"示例：<code>A && B || C && D</code> 表示 (A 且 B) 或 (C 且 D)。"
+msgid "Example: <code>^A && B && !C && D$</code><br>This means the node remark must start with A (^), include B, exclude C (!), and end with D ($).<br>Conditions are joined by <code>&&</code> (AND), and their order does not affect the result.<br>Multiple groups can be separated by <code>||</code> (OR), matching succeeds if any group matches.<br>Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
+msgstr "示例：<code>^A && B && !C && D$</code><br>表示节点备注需同时满足：以 A 开头（^）、包含 B、不包含 C（!）、并以 D 结尾（$）。<br>多个条件使用 <code>&&</code>（与）连接，条件顺序不影响结果。<br>多组条件之间可使用 <code>||</code>（或）分隔，任意一组匹配即视为成功。<br>示例：<code>A && B || C && D</code> 表示 (A 且 B) 或 (C 且 D)。"
 
 msgid "Balancing Strategy"
 msgstr "负载均衡策略"
@@ -781,9 +771,6 @@ msgstr "此变量指定 geoip.dat 和 geosite.dat 文件所在的目录。"
 
 msgid "Shunt Rule"
 msgstr "分流规则"
-
-msgid "Shunt Rule Group"
-msgstr "分流规则组"
 
 msgid "Please note attention to the priority, the higher the order, the higher the priority."
 msgstr "请注意优先级问题，排序越上面优先级越高。"
@@ -1517,12 +1504,8 @@ msgstr "落地节点"
 msgid "Only support a layer of proxy."
 msgstr "仅支持一层代理。"
 
-msgid ""
-"Chained proxy works only with Xray or Sing-box nodes.<br>"
-"You can only use manual or imported nodes as chained nodes."
-msgstr ""
-"链式代理仅支持 Xray 或 Sing-box 节点。<br>"
-"仅支持手动添加或导入的节点用作链式节点。"
+msgid "Chained proxy works only with Xray or Sing-box nodes.<br>You can only use manual or imported nodes as chained nodes."
+msgstr "链式代理仅支持 Xray 或 Sing-box 节点。<br>仅支持手动添加或导入的节点用作链式节点。"
 
 msgid "Total Lines"
 msgstr "总行数："
@@ -2304,15 +2287,6 @@ msgstr "当前已启用简洁分流模式。"
 msgid "Tip: Use Simple Shunt to route Domestic, AI, Streaming, and Telegram traffic automatically."
 msgstr "提示：推荐使用「简洁分流」自动分流国内外、AI、流媒体与 Telegram 流量："
 
-msgid "Simple Shunt is not initialized yet"
-msgstr "简洁分流尚未初始化"
-
-msgid "Create a default Simple Shunt node with built-in Domestic Direct, AI, Streaming, Telegram, and Overseas Proxy rules in one click."
-msgstr "一键创建简洁分流节点，并自动加载国内直连、AI 服务、流媒体、Telegram 与海外代理等常用规则预设。"
-
-msgid "Initialize Simple Shunt Now"
-msgstr "一键初始化简洁分流"
-
 msgid "Active Globally"
 msgstr "全局生效中"
 
@@ -2345,9 +2319,6 @@ msgstr "设为全局主出站"
 
 msgid "Subscribe / Import Nodes"
 msgstr "去订阅 / 导入节点"
-
-msgid "Shunt Node"
-msgstr "分流节点"
 
 msgid "Show Advanced Shunt Options"
 msgstr "⚙ 展开高级分流与规则集参数"
@@ -2853,9 +2824,6 @@ msgstr "同步开启「访问控制」总开关"
 msgid "Also Enable Socks Main Switch"
 msgstr "同步开启「Socks」总开关"
 
-msgid "Bind this Simple Shunt node to a specific rule group"
-msgstr "将当前简洁分流节点绑定到指定的分流规则分组"
-
 msgid "Configure Failover"
 msgstr "配置故障转移"
 
@@ -2897,15 +2865,6 @@ msgstr "前往故障转移"
 
 msgid "Remote anti-pollution DNS and domestic Direct DNS"
 msgstr "远程防污染 DNS 与国内直连 DNS"
-
-msgid "Remote rule-set mirror source, auto-refresh interval, and rule group binding"
-msgstr "远程规则集镜像源、自动刷新周期与分流规则分组绑定"
-
-msgid "Rule Group"
-msgstr "规则分组"
-
-msgid "Rule Set & Group"
-msgstr "规则集与分组"
 
 msgid "Shunt engine selection, full traffic/DNS takeover, and domestic Direct DNS"
 msgstr "选择分流核心、开启全局流量与 DNS 接管及国内域名直连解析"
@@ -3110,3 +3069,102 @@ msgstr "200 毫秒（保守稳定）"
 
 msgid "Units:ms. Above the comfort ceiling, a challenger must pass dual-sample verification and beat the active node by at least 35% and this margin across 2 consecutive scans before switching."
 msgstr "单位：毫秒。当前节点超出达标免扰延迟后，候选节点需通过双次采样校验，且连续 2 轮比当前节点快 35% 以上并领先不少于此差值才会切换。"
+
+msgid "Standard Shunt"
+msgstr "标准分流"
+
+msgid "Manage Shunt Rules"
+msgstr "管理分流规则"
+
+msgid "Create Standard Shunt Node"
+msgstr "创建标准分流节点"
+
+msgid "Standard Mode matches rules defined in Rule Manage -> Shunt Rule."
+msgstr "标准分流按「规则管理 -> 分流规则」中定义的规则列表逐条匹配。"
+
+msgid "Current node uses Standard Shunt and matches rules defined in Rule Manage -> Shunt Rule:"
+msgstr "当前节点为标准分流模式，匹配「规则管理 -> 分流规则」中的规则列表："
+
+msgid "Need custom rule-by-rule routing? Create a Standard Shunt node:"
+msgstr "如需使用传统自定义分流规则逐条指定出站，可新建标准分流节点："
+
+msgid "Define matching rules below, then assign outbound nodes in a Standard Shunt node and select it in Basic Settings."
+msgstr "在下方定义域名 / IP / Geo 匹配规则后，进入标准分流节点为各规则绑定出站节点，并在「基本设置」中选用该节点即可生效。"
+
+msgid "Standard Shunt Nodes"
+msgstr "已创建的标准分流节点"
+
+msgid "Default Outbound Preproxy"
+msgstr "默认出站前置代理"
+
+msgid "Optional pre-proxy node used to dial the default outbound node (chain proxy)."
+msgstr "可选的前置代理节点，用于中转拨号默认出站节点（链式代理）。"
+
+msgid "Invert"
+msgstr "反转匹配"
+
+msgid "Create"
+msgstr "创建"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Optional inbound filter. Leave unchecked to match both transparent proxy and local Socks traffic."
+msgstr "可选入站过滤；均不勾选时同时匹配透明代理与本地 Socks 入站流量。"
+
+msgid "Match traffic NOT hitting the conditions above (Sing-Box only)."
+msgstr "匹配未命中上述条件的流量（仅 Sing-Box 核心支持）。"
+
+msgid "Also supports 'geosite:name' and 'rule-set:remote:https://...' / 'rule-set:local:/path'."
+msgstr "同时支持直接粘贴 'geosite:名称' 以及 'rule-set:remote:https://...' / 'rule-set:local:/路径'。"
+
+msgid "Also supports 'geoip:code' and 'rule-set:remote:https://...' / 'rule-set:local:/path'."
+msgstr "同时支持直接粘贴 'geoip:代码' 以及 'rule-set:remote:https://...' / 'rule-set:local:/路径'。"
+
+msgid "No Shunt Core Detected"
+msgstr "未检测到分流核心组件"
+
+msgid "Simple Shunt requires Sing-Box or Xray. Install either core component first to enable rule-based traffic and DNS shunting."
+msgstr "简洁分流依赖 Sing-Box 或 Xray 核心组件，请先安装其中任意一种核心以启用基于规则的流量与 DNS 分流。"
+
+msgid "%d / %d rules enabled"
+msgstr "已启用 %d / %d 条规则"
+
+msgid "No proxy node"
+msgstr "未配置代理节点"
+
+msgid "Smart Optimal (Primary-Backup) is enabled: this node is monitored as primary, automatically failing over on outage and restoring on recovery."
+msgstr "智能优选（主备容灾）已开启：此处所选节点将作为主节点监控，故障时自动切换备选并在恢复后切回。"
+
+msgid "Smart Optimal (Latency Optimal) is enabled: default outbound is automatically managed and switched to the optimal node (this selection serves as the initial baseline)."
+msgstr "智能优选（延迟优选）已开启：默认出站由智能优选自动托管并择优切换（此处所选仅作初始基准节点）。"
+
+msgid "Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected."
+msgstr "全局智能优选开启期间由智能优选统一接管默认出站切换，此项暂不生效；下方各分流规则独立指定的备用节点与前置代理不受影响。"
+
+msgid "Engine selection, full traffic/DNS takeover, and domestic Direct DNS"
+msgstr "分流核心选择、全量流量/DNS 接管与国内域名直连 DNS"
+
+msgid "Rule Set Settings"
+msgstr "规则集设置"
+
+msgid "Remote rule-set mirror source and auto-refresh interval"
+msgstr "远程规则集镜像源与自动更新周期"
+
+msgid "Restore missing built-in rule presets without overwriting your existing custom rules?"
+msgstr "将补全缺失的内置常用分流规则（不会覆盖或删除您已有的自定义规则），确定继续？"
+
+msgid "Complete Default Presets"
+msgstr "补全默认预设"
+
+msgid "Custom Rule"
+msgstr "自定义规则"
+
+msgid "Duplicate Copy"
+msgstr "副本"
+
+msgid "Clone this rule above the original for quick per-device or custom overrides"
+msgstr "在此规则上方克隆一条副本，便于快速配置按设备或特定域名的优先分流覆盖"
+
+msgid "Simple Shunt rules and parameters are managed centrally:"
+msgstr "简洁分流规则与参数在此统一管理："

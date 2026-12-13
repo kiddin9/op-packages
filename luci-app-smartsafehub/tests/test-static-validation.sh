@@ -36,6 +36,9 @@ fi
 sh "$ROOT_DIR/tools/check_shell_syntax.sh" "$ROOT_DIR" || \
     fail 'shell syntax validation failed'
 
+# Reject unsafe volatile procfs reads, including detector mutation fixtures.
+python3 "$ROOT_DIR/tools/check_proc_reads.py" || fail 'proc read safety validation failed'
+
 # 실제 ucode 컴파일은 test-ucode-syntax.sh가 OpenWrt 전용 모듈 stub과
 # target module search path를 구성한 뒤 단일 진입점으로 수행해야 합니다.
 # 기능별 계약 테스트가 raw `ucode -c`를 추가하면 host CI에서는 ubus/uci/fs

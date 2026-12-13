@@ -59,7 +59,7 @@ case "${1:-}" in
 		printf 'RECOVERY_PILOT_SUPPORTED schema=1 model=iptime,ax3000sm host=ssh-ed25519 %s\n' "$pin" ;;
 	restore-support)
 		[ "$#" = 1 ] && sshrec_restore_gate /rom || fail ROM_UNSUPPORTED
-		printf 'RECOVERY_RESTORE_SUPPORTED schema=1 model=iptime,ax3000sm host=ssh-ed25519 %s\n' "$pin" ;;
+		printf 'RECOVERY_RESTORE_SUPPORTED schema=2 model=iptime,ax3000sm host=ssh-ed25519 %s\n' "$pin" ;;
 	arm|arm-restore|cancel)
 		action="$1"
 		sshrec_runtime_ready || fail RUNTIME

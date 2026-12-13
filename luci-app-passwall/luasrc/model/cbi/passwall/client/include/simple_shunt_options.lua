@@ -11,8 +11,8 @@ local section_id = s.section
 local current_node = data.node
 local current_node_id = current_node[".name"]
 local node_list = data.node_list or api.get_node_list()
-local node_save_before = luci.http.formvalue("node_save_before")
-local load_shunt = luci.http.formvalue("load_shunt")
+local has_singbox = (data.has_singbox ~= false)
+local has_xray = (data.has_xray ~= false)
 
 if not m._nodes_dynamiclist_com then
 	local cbi = require "luci.cbi"
@@ -25,35 +25,40 @@ if not m._nodes_listvalue_com and section_id == current_node_id then
 	m._nodes_listvalue_com = true
 end
 
-local groups = {}
-m:foreach("simple_shunt_rule", function(r)
-	if r.group and r.group ~= "" then
-		groups[r.group] = true
-	end
-end)
-
 local o
 
--- 1. Primary Beginner-First Controls: Default Outbound & Fallback Nodes
-local first_proxy_id = simple_util.get_first_proxy_node_id(node_save_before)
+-- 1. Primary Controls: Default Outbound, Fallback Nodes & Optional Preproxy
+local first_proxy_id = simple_util.get_first_proxy_node_id()
 local default_node_fallback = first_proxy_id or "_direct"
 local cur_global_node = m:get("@global[0]", "node") or ""
 local is_this_active_shunt = (cur_global_node == current_node_id)
+local fo_enabled = (m:get("@global[0]", "failover_enable") == "1")
+local fo_strategy = m:get("@global[0]", "failover_strategy") or "optimal"
 local saved_def_node = m:get(current_node_id, "default_node")
 local has_valid_saved_def = (saved_def_node and saved_def_node ~= "")
 	and (saved_def_node == "_direct" or saved_def_node == "_blackhole" or m:get(saved_def_node) ~= nil)
 local use_auto_def = (not has_valid_saved_def)
 	or (not is_this_active_shunt and m:get(current_node_id, "default_node_auto") == "1")
 
-local auto_pick_hint = ""
+local def_extra_hint = ""
 if use_auto_def and first_proxy_id then
 	local fp_sec = m:get(first_proxy_id)
 	local fp_name = fp_sec and (api.get_node_remarks(fp_sec) or fp_sec.remarks) or first_proxy_id
-	auto_pick_hint = "<br><span style='color:#16a34a;font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. util.pcdata(fp_name) .. "</span>"
+	def_extra_hint = def_extra_hint .. "<br><span style='color:#16a34a;font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. util.pcdata(fp_name) .. "</span>"
+end
+if is_this_active_shunt and fo_enabled then
+	local fo_tip = (fo_strategy == "failover")
+		and translate("Smart Optimal (Primary-Backup) is enabled: this node is monitored as primary, automatically failing over on outage and restoring on recovery.")
+		or translate("Smart Optimal (Latency Optimal) is enabled: default outbound is automatically managed and switched to the optimal node (this selection serves as the initial baseline).")
+	def_extra_hint = def_extra_hint .. string.format(
+		'<br><span style="color:#2563eb;font-weight:600;">● %s</span> <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		util.pcdata(fo_tip),
+		api.url("failover"),
+		util.pcdata(translate("Open Smart Optimal")))
 end
 
 local def_node = add_option(ListValue, "default_node", translate("Default Outbound"),
-	translate("Outbound for traffic not matched by any rule below, and target of 'Use default outbound node'.") .. auto_pick_hint)
+	translate("Outbound for traffic not matched by any rule below, and target of 'Use default outbound node'.") .. def_extra_hint)
 def_node.template = m:template_path("/cbi/nodes_listvalue")
 def_node.group = { "", "" }
 def_node:value("_direct", translate("Direct Connection"))
@@ -69,9 +74,6 @@ def_node.cfgvalue = function(self, section)
 end
 local orig_def_node_write = def_node.write
 def_node.write = function(self, section, value)
-	if (node_save_before and node_save_before ~= current_node_id) or load_shunt == "1" then
-		return
-	end
 	if not first_proxy_id and value == "_direct" and not has_valid_saved_def then
 		return
 	end
@@ -87,14 +89,13 @@ def_node.write = function(self, section, value)
 	return orig_def_node_write(self, section, value)
 end
 
-local def_fb_desc = translate("Ordered backup nodes when the default outbound is a proxy node.")
-if is_this_active_shunt and m:get("@global[0]", "failover_enable") == "1" then
-	def_fb_desc = def_fb_desc .. string.format(
-		'<br><span style="color:#2563eb;font-weight:600;">● %s</span> <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		translate("Global Smart Optimal is currently enabled and manages default-outbound latency selection and failover."),
-		api.url("failover"), translate("Open Smart Optimal"))
+local fo_override_note = ""
+if is_this_active_shunt and fo_enabled then
+	fo_override_note = "<br><span style='color:#d97706;font-size:12px;'>" .. util.pcdata(translate("Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected.")) .. "</span>"
 end
-local def_fb = add_option(DynamicList, "default_fallback_nodes", translate("Default Fallback Nodes"), def_fb_desc)
+
+local def_fb = add_option(DynamicList, "default_fallback_nodes", translate("Default Fallback Nodes"),
+	translate("Ordered backup nodes when the default outbound is a proxy node.") .. fo_override_note)
 def_fb.template = m:template_path("/cbi/nodes_dynamiclist")
 def_fb.group = {}
 def_fb.rmempty = true
@@ -107,7 +108,6 @@ def_fb.cfgvalue = function(self, section)
 end
 local orig_def_fb_write = def_fb.write
 def_fb.write = function(self, section, value)
-	if (node_save_before and node_save_before ~= current_node_id) or load_shunt == "1" then return end
 	local primary = def_node:formvalue(section) or def_node:cfgvalue(section)
 	local arr = type(value) == "table" and value or { value }
 	local clean, seen = {}, {}
@@ -123,34 +123,30 @@ def_fb.write = function(self, section, value)
 	return orig_def_fb_write(self, section, clean)
 end
 
--- 2. Collapsible Advanced Shunt & Rule Set Options Toggle (only needed when embedded inside node_config)
-if data.from ~= "simple_shunt" then
-	local adv_toggle = add_option(DummyValue, "_simple_adv_toggle", "　")
-	adv_toggle.rawhtml = true
-	adv_toggle.write = function() end
-	adv_toggle.remove = function() end
-	adv_toggle.cfgvalue = function()
-		return string.format([[
-			<button type="button" id="pw_simple_adv_btn" class="btn cbi-button cbi-button-edit" onclick="window.pwToggleSimpleAdv && window.pwToggleSimpleAdv(this)" data-expand="%s" data-collapse="%s">%s</button>
-			<span style="margin-left:8px;font-size:12px;opacity:0.75;">%s</span>
-		]],
-		translate("Show Advanced Shunt Options"),
-		translate("Hide Advanced Shunt Options"),
-		translate("Show Advanced Shunt Options"),
-		translate("DNS takeover, FakeDNS, health probe, and rule-set source settings (pre-configured for out-of-the-box use)."))
+local def_pre = add_option(ListValue, "default_proxy_tag", translate("Default Outbound Preproxy"),
+	translate("Optional pre-proxy node used to dial the default outbound node (chain proxy).") .. fo_override_note)
+def_pre.template = m:template_path("/cbi/nodes_listvalue")
+def_pre.group = { "" }
+def_pre:value("", translate("Close (Not use)"))
+local orig_def_pre_write = def_pre.write
+def_pre.write = function(self, section, value)
+	local primary = def_node:formvalue(section) or def_node:cfgvalue(section)
+	if not value or value == "" or value == primary or primary == "_direct" or primary == "_blackhole" then
+		return self:remove(section)
 	end
+	return orig_def_pre_write(self, section, value)
 end
 
 local function add_params_divider(key, title, desc, is_first)
-	if data.from ~= "simple_shunt" then return end
 	local d = s:taboption("params", DummyValue, key, "")
 	d.template = m:template_path("/cbi/section_divider")
 	d.divider_title = title
 	d.divider_desc = desc or ""
 	d.is_first = is_first
+	return d
 end
 
-add_params_divider("_div_spl_core", translate("Core & Traffic Takeover"), translate("Shunt engine selection, full traffic/DNS takeover, and domestic Direct DNS"), true)
+add_params_divider("_div_spl_core", translate("Core & Traffic Takeover"), translate("Engine selection, full traffic/DNS takeover, and domestic Direct DNS"), true)
 
 if data.show_core_type then
 	local core_o = add_option(ListValue, "type", translate("Shunt Core"),
@@ -171,7 +167,7 @@ o = add_option(Flag, "simple_china_dns", translate("Direct DNS for domestic doma
 o.default = "1"
 o.rmempty = false
 
-if current_node.type == "Xray" then
+if has_xray then
 	o = add_option(ListValue, "domainStrategy", translate("Domain Strategy"))
 	o:value("AsIs")
 	o:value("IPIfNonMatch")
@@ -212,14 +208,14 @@ o = add_option(Value, "health_check_interval", translate("Probe Interval"),
 o.default = simple_util.DEFAULT_HEALTH_INTERVAL
 o.placeholder = simple_util.DEFAULT_HEALTH_INTERVAL
 
-if current_node.type ~= "Xray" then
+if has_singbox then
 	o = add_option(Value, "failback_tolerance", translate("Failback Tolerance (ms)"),
 		translate("Default 30000 ms keeps the current healthy node in priority order without latency flapping. Lower it (e.g. 50) to automatically switch back when a faster primary recovers."))
 	o.datatype = "range(1,30000)"
 	o.default = tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE)
 	o.placeholder = tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE)
 
-	add_params_divider("_div_spl_rs", translate("Rule Set & Group"), translate("Remote rule-set mirror source, auto-refresh interval, and rule group binding"), false)
+	add_params_divider("_div_spl_rs", translate("Rule Set Settings"), translate("Remote rule-set mirror source and auto-refresh interval"), false)
 
 	o = add_option(Value, "ruleset_url_base", translate("Rule Set Source"),
 		translate("Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat."))
@@ -235,23 +231,6 @@ if current_node.type ~= "Xray" then
 	o.placeholder = simple_util.DEFAULT_UPDATE_INTERVAL
 end
 
-if current_node.type == "Xray" then
-	add_params_divider("_div_spl_rs", translate("Rule Group"), translate("Bind this Simple Shunt node to a specific rule group"), false)
-end
-local shunt_group = add_option(Value, "shunt_group", translate("Shunt Rule Group"))
-shunt_group:value("", translate("default"))
-for k, _ in pairs(groups) do
-	shunt_group:value(k)
-end
-local orig_sg_write = shunt_group.write
-shunt_group.write = function(self, section, value)
-	value = api.trim(value or "")
-	if value == "" or value:lower() == "default" then
-		return shunt_group.remove(self, section)
-	end
-	return orig_sg_write(self, section, value)
-end
-
 for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list", "iface_list" }) do
 	for _, v in ipairs(node_list[k1] or {}) do
 		def_node:value(v.id, v.remark)
@@ -260,31 +239,29 @@ for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_li
 			def_fb:value(v.id, v.remark)
 			def_fb.group[#def_fb.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 		end
+		def_pre:value(v.id, v.remark)
+		def_pre.group[#def_pre.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 	end
 end
 
 -- Determine return context for rule edit page
-local from_query = "from=node&src=" .. api.UrlEncode(current_node_id)
-if data.from == "simple_shunt" then
-	from_query = "from=simple_shunt&src=" .. api.UrlEncode(current_node_id)
-elseif section_id == "@global[0]" then
+local from_query = "from=simple_shunt"
+if section_id == "@global[0]" then
 	from_query = "from=global"
 elseif m:get(section_id, ".type") == "acl_rule" then
 	from_query = "from=acl&src=" .. api.UrlEncode(section_id)
 end
 
-local raw_group_val = m:get(current_node_id, "shunt_group") or ""
-local shunt_group_val = raw_group_val:lower()
-if shunt_group_val == "default" then shunt_group_val = "" end
-
 local rule_count = 0
+local existing_remarks = {}
 m:foreach("simple_shunt_rule", function(r)
-	local g = (r.group or ""):lower()
-	if g == "default" then g = "" end
-	if g == shunt_group_val then
-		rule_count = rule_count + 1
+	rule_count = rule_count + 1
+	if r.remarks and r.remarks ~= "" then
+		existing_remarks[r.remarks] = true
 	end
 end)
+
+local missing_presets = simple_util.get_missing_default_presets()
 
 local s2 = m:section(TypedSection, "simple_shunt_rule", translate("Simple Shunt Rules"))
 s2.template = "cbi/tblsection"
@@ -295,26 +272,26 @@ s2.extedit = api.url("simple_shunt_rules", "%s") .. "?" .. from_query
 
 local desc_html = translate("Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name or Edit to configure built-in rule sets, custom URLs, domains, IPs, and preproxy.")
 if rule_count == 0 then
-	local preset_url = string.format("%s?group=%s&%s", api.url("init_simple_shunt_presets"), api.UrlEncode(raw_group_val), from_query)
+	local preset_url = string.format("%s?%s", api.url("init_simple_shunt_presets"), from_query)
 	desc_html = desc_html .. string.format(
 		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="location.href='%s'" />]],
-		translate("Load Common Rule Presets"),
+		util.pcdata(translate("Load Common Rule Presets")),
+		preset_url
+	)
+elseif #missing_presets > 0 then
+	local preset_url = string.format("%s?mode=missing&%s", api.url("init_simple_shunt_presets"), from_query)
+	local confirm_js = api.jsonc.stringify(translate("Restore missing built-in rule presets without overwriting your existing custom rules?")) or '""'
+	desc_html = desc_html .. string.format(
+		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-edit" type="button" value="%s" onclick='if(window.confirm(%s))location.href=%q;' />]],
+		util.pcdata(translate("Complete Default Presets")),
+		confirm_js,
 		preset_url
 	)
 end
 s2.description = desc_html
 
-s2.filter = function(self, section)
-	local g = (self.map:get(section, "group") or ""):lower()
-	if g == "default" then g = "" end
-	return g == shunt_group_val
-end
-
 local orig_s2_parse = s2.parse
 s2.parse = function(self, readinput)
-	if (node_save_before and node_save_before ~= current_node_id) or load_shunt == "1" then
-		return
-	end
 	if luci.http.formvalue("cbi.submit") == "1" then
 		m:set("@global[0]", "flush_set", "1")
 	end
@@ -322,14 +299,34 @@ s2.parse = function(self, readinput)
 end
 
 s2.create = function(self, section)
-	local uid = "spl_" .. api.gen_random_char(6)
+	local uid = nil
+	for _ = 1, 12 do
+		local r = api.gen_random_char(6)
+		if r and r ~= "" and not m:get("spl_" .. r) then
+			uid = "spl_" .. r
+			break
+		end
+	end
+	if not uid then
+		local seq = 1
+		while m:get(string.format("spl_%d_%d", os.time() % 100000, seq)) do
+			seq = seq + 1
+		end
+		uid = string.format("spl_%d_%d", os.time() % 100000, seq)
+	end
+
+	local base_title = translate("Custom Rule")
+	local idx = 1
+	local default_rmk = base_title .. " " .. tostring(idx)
+	while existing_remarks[default_rmk] do
+		idx = idx + 1
+		default_rmk = base_title .. " " .. tostring(idx)
+	end
+
 	TypedSection.create(self, uid)
 	m:set(uid, "enabled", "1")
-	m:set(uid, "remarks", uid)
+	m:set(uid, "remarks", default_rmk)
 	m:set(uid, "node", "_default")
-	if raw_group_val ~= "" and raw_group_val:lower() ~= "default" then
-		m:set(uid, "group", raw_group_val)
-	end
 	m.uci:save(m.config)
 	luci.http.redirect(self.extedit:format(uid))
 end
@@ -413,5 +410,7 @@ m:appendTemplate("/include/simple_shunt_options", {
 	section_id = section_id,
 	section_type = s2.sectiontype,
 	tab_name = data.tab,
-	is_dedicated_page = data.from == "simple_shunt",
+	init_core_type = current_node.type or (has_singbox and "sing-box" or "Xray"),
+	copy_rule_url = api.url("copy_simple_shunt_rule"),
+	from_query = from_query,
 })

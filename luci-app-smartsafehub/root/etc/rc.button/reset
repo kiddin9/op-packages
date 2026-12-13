@@ -11,7 +11,7 @@ FACTORYRESET_BIN="${SMARTSAFEHUB_RESET_FACTORYRESET_BIN:-factoryreset}"
 SYNC_BIN="${SMARTSAFEHUB_RESET_SYNC_BIN:-sync}"
 CONSOLE_FILE="${SMARTSAFEHUB_RESET_CONSOLE_FILE:-/dev/console}"
 DIAG_SH="${SMARTSAFEHUB_RESET_DIAG_SH:-/etc/diag.sh}"
-OVERLAY="$(grep ' /overlay ' "$PROC_MOUNTS" 2>/dev/null || true)"
+OVERLAY="$(grep ' /overlay ' "$PROC_MOUNTS" 2>/dev/null)" || OVERLAY=''
 
 console_log() {
 	printf '%s\n' "$*" > "$CONSOLE_FILE" 2>/dev/null || true

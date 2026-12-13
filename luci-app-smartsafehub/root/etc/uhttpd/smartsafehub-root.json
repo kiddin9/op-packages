@@ -1,9 +1,13 @@
 {
   "request": [
-    [
-      "if",
-      ["eq", "REQUEST_URI", "/"],
-      ["rewrite", "/cgi-bin/luci/"]
+    ["if", ["regex", "HTTP_HOST", "^[Aa][Pp][Pp][Ss]\\.[Ss][Mm][Aa][Rr][Tt][Ss][Aa][Ff][Ee][Hh][Uu][Bb]\\.[Cc][Oo][Mm]\\.?(:[0-9]+)?$"],
+      ["if", ["eq", "REQUEST_URI", "/"],
+        ["rewrite", "/cgi-bin/smartsafehub-app-launcher"],
+        ["if", ["not", ["regex", "REQUEST_URI", "^/cgi-bin/smartsafehub-app-launcher(/(style\\.css|launcher\\.mjs|qr\\.svg))?$"]],
+          ["redirect", "/", 403, "Forbidden"]
+        ]
+      ],
+      ["if", ["eq", "REQUEST_URI", "/"], ["rewrite", "/cgi-bin/luci/"]]
     ]
   ]
 }

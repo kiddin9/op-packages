@@ -52,7 +52,6 @@ function index()
 	entry({"admin", "services", appname, "rule_list"}, call("redirect_to_rule")).leaf = true
 	entry({"admin", "services", appname, "node_subscribe_config"}, cbi(appname .. "/client/node_subscribe_config")).leaf = true
 	entry({"admin", "services", appname, "node_config"}, cbi(appname .. "/client/node_config")).leaf = true
-	entry({"admin", "services", appname, "shunt_rules"}, cbi(appname .. "/client/shunt_rules")).leaf = true
 	entry({"admin", "services", appname, "simple_shunt_rules"}, cbi(appname .. "/client/simple_shunt_rules")).leaf = true
 	entry({"admin", "services", appname, "socks_config"}, cbi(appname .. "/client/socks_config")).leaf = true
 	entry({"admin", "services", appname, "acl_config"}, cbi(appname .. "/client/acl_config")).leaf = true
@@ -105,11 +104,9 @@ function index()
 	entry({"admin", "services", appname, "subscribe_manual_all"}, call("subscribe_manual_all")).leaf = true
 	entry({"admin", "services", appname, "subscribe_status"}, call("subscribe_status")).leaf = true
 	entry({"admin", "services", appname, "flush_set"}, call("flush_set")).leaf = true
-	entry({"admin", "services", appname, "get_shunt_rules"}, call("get_shunt_rules")).leaf = true
-	entry({"admin", "services", appname, "add_shunt_rule"}, call("add_shunt_rule")).leaf = true
-	entry({"admin", "services", appname, "delete_select_shunt_rules"}, call("delete_select_shunt_rules")).leaf = true
 	entry({"admin", "services", appname, "init_simple_shunt_presets"}, call("init_simple_shunt_presets")).leaf = true
 	entry({"admin", "services", appname, "activate_simple_shunt"}, call("activate_simple_shunt")).leaf = true
+	entry({"admin", "services", appname, "copy_simple_shunt_rule"}, call("copy_simple_shunt_rule")).leaf = true
 	entry({"admin", "services", appname, "quick_toggle"}, call("quick_toggle")).leaf = true
 	entry({"admin", "services", appname, "quick_setup"}, call("quick_setup")).leaf = true
 
@@ -368,11 +365,8 @@ function failover_status()
 		elseif target_kind == "shunt_no_default" or target_kind == "shunt_unsupported_default" then
 			e.standby_reason = i18n.translate("Standby · Shunt Default Is Not a Proxy Node")
 			e.main_node_hint = i18n.translate("Set Shunt Default Node to a normal proxy node")
-			local rsec = ref_node and uci_get(ref_node) or nil
-			if rsec and rsec.shunt_mode == "simple" then
-				e.main_node_hint_url = api.url("simple_shunt") .. ((ref_node ~= "simpleshunt") and ("?node=" .. api.UrlEncode(ref_node)) or "")
-			elseif ref_node and ref_node ~= "" then
-				e.main_node_hint_url = api.url("node_config", ref_node)
+			if ref_node and ref_node ~= "" then
+				e.main_node_hint_url = api.url("simple_shunt")
 			end
 		elseif target_kind == "special" or target_kind == "unsupported" then
 			e.standby_reason = i18n.translate("Standby · Current Node Has Built-in Switching")
@@ -759,14 +753,14 @@ function index_status()
 	elseif run_node ~= "" then
 		local nsec = uci_get(run_node)
 		e.is_shunt = (nsec and nsec.protocol == "_shunt") and true or false
-		e.is_simple_shunt = (nsec and nsec.protocol == "_shunt" and nsec.shunt_mode == "simple") and true or false
+		e.is_simple_shunt = e.is_shunt
 		if nsec and nsec.protocol == "_shunt" then
-			local s_title = nsec.remarks or i18n.translate("Shunt")
+			local s_title = i18n.translate("Simple Shunt")
 			local eff_def = nsec.default_node
 			if default_acl_on and api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_SHUNT_NODE") == run_node then
 				eff_def = api.get_cache_var("socks_failover") or eff_def
 			end
-			if (not eff_def or eff_def == "") and nsec.shunt_mode == "simple" then
+			if not eff_def or eff_def == "" then
 				eff_def = require("luci.passwall.util_simple_shunt").get_effective_default_node(nsec)
 			end
 			local sub_label = ""
@@ -864,6 +858,14 @@ function urltest_node()
 	local id = http.formvalue("id")
 	local e = {}
 	e.index = index
+	if id and id ~= "" and uci_get(id, "protocol") == "_shunt" then
+		local simple_util = require "luci.passwall.util_simple_shunt"
+		if not simple_util.get_bootstrap_proxy_node_id(id) then
+			e.no_proxy_node = true
+			http_write_json(e)
+			return
+		end
+	end
 	local result = luci.sys.exec("/usr/share/passwall/test.sh url_test_node " .. util.shellquote(id or ""))
 	local code, pretransfer, starttransfer = result:match("^%s*(%d+):([%d%.]+):([%d%.]+)%s*$")
 	code, pretransfer, starttransfer = tonumber(code), tonumber(pretransfer), tonumber(starttransfer)
@@ -949,19 +951,17 @@ function set_node()
 	if type == "@global[0]" then
 		local node_protocol = uci_get(section, "protocol")
 		if node_protocol == "_shunt" then
-			if uci_get(section, "shunt_mode") == "simple" then
-				local simple_util = require "luci.passwall.util_simple_shunt"
-				local cur_gnode = uci_get("@global[0]", "node") or ""
-				local cur_def = uci_get(section, "default_node")
-				local need_auto_def = (not cur_def or cur_def == "")
-					or (cur_def ~= "_direct" and cur_def ~= "_blackhole" and not uci_get(cur_def))
-					or (cur_gnode ~= section and uci_get(section, "default_node_auto") == "1")
-				if need_auto_def then
-					local pref_def = simple_util.get_first_proxy_node_id()
-					if pref_def then
-						uci_set(section, "default_node", pref_def)
-						uci_set(section, "default_node_auto", "1")
-					end
+			local simple_util = require "luci.passwall.util_simple_shunt"
+			local cur_gnode = uci_get("@global[0]", "node") or ""
+			local cur_def = uci_get(section, "default_node")
+			local need_auto_def = (not cur_def or cur_def == "")
+				or (cur_def ~= "_direct" and cur_def ~= "_blackhole" and not uci_get(cur_def))
+				or (cur_gnode ~= section and uci_get(section, "default_node_auto") == "1")
+			if need_auto_def then
+				local pref_def = simple_util.get_first_proxy_node_id()
+				if pref_def then
+					uci_set(section, "default_node", pref_def)
+					uci_set(section, "default_node_auto", "1")
 				end
 			end
 			local node_type = uci_get(section, "type")
@@ -1026,7 +1026,7 @@ end
 function copy_node()
 	local section = http.formvalue("section")
 	local sec = section and uci_get(section)
-	if not sec then
+	if not sec or sec.protocol == "_shunt" then
 		http.redirect(api.url("node_list"))
 		return
 	end
@@ -1061,19 +1061,8 @@ function clear_all_nodes()
 			uci_del(node['.name'], "default_fallback_nodes")
 			uci_del(node['.name'], "default_proxy_tag")
 			uci_del(node['.name'], "ruleset_download_detour")
-			uci_foreach("shunt_rules", function(sr)
-				local r_val = node[sr[".name"]]
-				if r_val and not r_val:find("^_") then
-					uci_del(node['.name'], sr[".name"])
-				end
-				uci_del(node['.name'], sr[".name"] .. "_proxy_tag")
-			end)
 			if node.default_node and not node.default_node:find("^_") then
-				if node.shunt_mode == "simple" then
-					uci_del(node['.name'], "default_node")
-				else
-					uci_set(node['.name'], "default_node", "_direct")
-				end
+				uci_del(node['.name'], "default_node")
 			end
 		end
 	end)
@@ -1099,6 +1088,7 @@ function delete_select_nodes()
 	local redirect = http.formvalue("redirect")
 	local ids_t = {}
 	string.gsub(ids, '[^' .. "," .. ']+', function(w)
+		if uci_get(w, "protocol") == "_shunt" then return end
 		ids_t[#ids_t + 1] = w
 		if (uci_get("@global[0]", "node") or "") == w then
 			uci_del('@global[0]', "node")
@@ -1178,16 +1168,6 @@ function delete_select_nodes()
 			if t["default_proxy_tag"] == w then
 				uci_del(t[".name"], "default_proxy_tag")
 			end
-			if t["protocol"] == "_shunt" then
-				uci_foreach("shunt_rules", function(sr)
-					if t[sr[".name"]] == w then
-						uci_del(t[".name"], sr[".name"])
-					end
-					if t[sr[".name"] .. "_proxy_tag"] == w then
-						uci_del(t[".name"], sr[".name"] .. "_proxy_tag")
-					end
-				end)
-			end
 			if t["default_fallback_nodes"] then
 				local dfbs = uci:get_list(c_config, t[".name"], "default_fallback_nodes") or {}
 				local new_dfbs, dfb_changed = {}, false
@@ -1202,10 +1182,8 @@ function delete_select_nodes()
 					local promoted = table.remove(dfbs, 1)
 					uci_set(t[".name"], "default_node", promoted)
 					uci_set(t[".name"], "default_fallback_nodes", dfbs)
-				elseif t["shunt_mode"] == "simple" then
-					uci_del(t[".name"], "default_node")
 				else
-					uci_set(t[".name"], "default_node", "_direct")
+					uci_del(t[".name"], "default_node")
 				end
 			end
 		end)
@@ -1288,6 +1266,7 @@ function get_node()
 		local default_nodes = {}
 		local other_nodes = {}
 		uci_foreach("nodes", function(t)
+			if t.protocol == "_shunt" then return end
 			add_is_ipv6_key(t)
 			if not t.group or t.group == "" then
 				default_nodes[#default_nodes + 1] = t
@@ -1897,173 +1876,139 @@ function fetch_certsha256()
 	http_write_json(data ~= "" and { code = 1, data = data } or { code = 0 })
 end
 
-function get_shunt_rules()
-	local id = http.formvalue("id")
-	local result = {}
-
-	if id then
-		result = uci_get(id)
-	else
-		local default_items = {}
-		local other_items = {}
-		uci_foreach("shunt_rules", function(t)
-			if not t.group or t.group == "" then
-				default_items[#default_items + 1] = t
-			else
-				other_items[#other_items + 1] = t
-			end
-		end)
-		for i = 1, #default_items do result[#result + 1] = default_items[i] end
-		for i = 1, #other_items do result[#result + 1] = other_items[i] end
+function copy_simple_shunt_rule()
+	local src_id = api.trim(http.formvalue("id") or "")
+	local from = http.formvalue("from") or ""
+	local src = http.formvalue("src") or ""
+	local from_q = "from=simple_shunt"
+	if from == "global" then
+		from_q = "from=global"
+	elseif from == "acl" and src ~= "" then
+		from_q = "from=acl&src=" .. api.UrlEncode(src)
 	end
-	http_write_json(result)
-end
 
-function add_shunt_rule()
-	local add_name = http.formvalue("add_name")
-	local redirect = http.formvalue("redirect")
+	local src_sec = (src_id ~= "") and uci_get(src_id) or nil
+	if not src_sec or src_sec[".type"] ~= "simple_shunt_rule" then
+		http.redirect(api.url("simple_shunt"))
+		return
+	end
 
-	local uid = add_name
-	if add_name then
-		local has = uci_get(uid)
-		if has then
-			http_write_json_error({ message = i18n.translate("This ID already exists.") })
-			return
+	local uid = nil
+	for _ = 1, 12 do
+		local r = api.gen_random_char(6)
+		if r and r ~= "" and not uci_get("spl_" .. r) then
+			uid = "spl_" .. r
+			break
 		end
-	else
-		uid = api.gen_random_char()
 	end
-	uci:section(c_config, "shunt_rules", uid)
-
-	local group = http.formvalue("group")
-	if group and group ~= "default" then
-		uci_set(uid, "group", group)
+	if not uid then
+		local seq = 1
+		while uci_get(string.format("spl_%d_%d", os.time() % 100000, seq)) do
+			seq = seq + 1
+		end
+		uid = string.format("spl_%d_%d", os.time() % 100000, seq)
 	end
 
-	if redirect == "1" then
-		uci_save()
-		http.redirect(api.url("shunt_rules", uid))
-	else
-		uci_save()
-		http_write_json_ok({uid = uid, redirect_url = api.url("shunt_rules", uid)})
-	end
-end
-
-function delete_select_shunt_rules()
-	local ids = http.formvalue("ids") or ""
-	local redirect = http.formvalue("redirect")
-	string.gsub(ids, '[^' .. "," .. ']+', function(w)
-		uci_foreach("nodes", function(s)
-			if s["protocol"] and s["protocol"] == "_shunt" then
-				uci_del(s[".name"], w)
-			end
-		end)
-		uci_del(w)
+	local existing_remarks = {}
+	uci_foreach("simple_shunt_rule", function(r)
+		if r.remarks and r.remarks ~= "" then
+			existing_remarks[r.remarks] = true
+		end
 	end)
-	if redirect == "1" then
-		uci_save()
-		http.redirect(api.url("rule") .. "?tab=shunt_rules")
-	else
-		uci_save(true, true)
+	local copy_lbl = i18n.translate("Duplicate Copy")
+	local esc_lbl = copy_lbl:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+	local base_rmk = (src_sec.remarks or src_id):gsub("%s*%(" .. esc_lbl .. "[^%)]*%)$", "")
+	local new_rmk = string.format("%s (%s)", base_rmk, copy_lbl)
+	local cidx = 2
+	while existing_remarks[new_rmk] do
+		new_rmk = string.format("%s (%s %d)", base_rmk, copy_lbl, cidx)
+		cidx = cidx + 1
 	end
+
+	uci:section(c_config, "simple_shunt_rule", uid)
+	for k, v in pairs(src_sec) do
+		if not k:match("^%.") and k ~= "group" and k ~= "remarks" then
+			uci_set(uid, k, v)
+		end
+	end
+	uci_set(uid, "remarks", new_rmk)
+
+	-- Place cloned rule immediately ABOVE source rule so specialized overrides match first
+	if src_sec[".index"] ~= nil then
+		pcall(function()
+			uci:reorder(c_config, uid, tonumber(src_sec[".index"]))
+		end)
+	end
+
+	uci_set("@global[0]", "flush_set", "1")
+	uci_save(true, true)
+	http.redirect(api.url("simple_shunt_rules", uid) .. "?" .. from_q)
 end
 
 function init_simple_shunt_presets()
 	local simple_util = require "luci.passwall.util_simple_shunt"
-	local group = api.trim(http.formvalue("group") or "")
-	if group:lower() == "default" then group = "" end
+	local mode = http.formvalue("mode") or ""
 	local from = http.formvalue("from") or ""
 	local src = http.formvalue("src") or ""
 
-	for _, p in ipairs(simple_util.DEFAULT_PRESETS) do
-		local uid = p.id
-		if group ~= "" or uci_get(uid) then
-			uid = "spl_" .. api.gen_random_char(6)
+	local presets = (mode == "missing") and simple_util.get_missing_default_presets() or simple_util.DEFAULT_PRESETS
+	local existing_remarks = {}
+	uci_foreach("simple_shunt_rule", function(r)
+		if r.remarks and r.remarks ~= "" then
+			existing_remarks[r.remarks] = true
 		end
-		uci:section(c_config, "simple_shunt_rule", uid)
-		uci_set(uid, "enabled", p.enabled or "1")
-		uci_set(uid, "remarks", p.remarks)
-		uci_set(uid, "rule_sets", p.rule_sets)
-		uci_set(uid, "node", p.node or "_default")
-		if group ~= "" then
-			uci_set(uid, "group", group)
-		end
-	end
-	uci_set("@global[0]", "flush_set", "1")
-	uci_save(true, true)
-
-	if from == "simple_shunt" then
-		local extra = (src ~= "" and src ~= "simpleshunt") and ("?node=" .. api.UrlEncode(src)) or ""
-		http.redirect(api.url("simple_shunt") .. extra)
-	elseif from == "acl" and src ~= "" then
-		http.redirect(api.url("acl_config", src))
-	elseif from == "node" and src ~= "" then
-		http.redirect(api.url("node_config", src))
-	else
-		http.redirect(api.url("settings"))
-	end
-end
-
-function activate_simple_shunt()
-	local simple_util = require "luci.passwall.util_simple_shunt"
-	local target = api.trim(http.formvalue("node") or "")
-	local enable = http.formvalue("enable")
-	local redir = http.formvalue("redirect") or "simple_shunt"
-	local has_sb = api.finded_com("sing-box")
-	local has_xr = api.finded_com("xray")
-
-	if target == "" or not target:match("^[%w_%-]+$") then
-		target = "simpleshunt"
-	end
-
-	local sec = uci_get(target)
-	if not sec or sec.protocol ~= "_shunt" or sec.shunt_mode ~= "simple" then
-		target = "simpleshunt"
-		sec = uci_get(target)
-		if not sec then
-			local core_type = has_sb and "sing-box" or "Xray"
-			uci:section(c_config, "nodes", target)
-			uci_set(target, "remarks", "简洁分流")
-			uci_set(target, "type", core_type)
-			uci_set(target, "protocol", "_shunt")
-			uci_set(target, "shunt_mode", "simple")
-			uci_set(target, "simple_takeover", "1")
-			uci_set(target, "simple_china_dns", "1")
-			uci_set(target, "health_check_url", simple_util.DEFAULT_HEALTH_URL)
-			uci_set(target, "health_check_interval", simple_util.DEFAULT_HEALTH_INTERVAL)
-			uci_set(target, "failback_tolerance", tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE))
-			uci_set(target, "ruleset_url_base", simple_util.DEFAULT_RULESET_BASE)
-			uci_set(target, "ruleset_update_interval", simple_util.DEFAULT_UPDATE_INTERVAL)
-			sec = uci_get(target)
-		else
-			uci_set(target, "protocol", "_shunt")
-			uci_set(target, "shunt_mode", "simple")
-		end
-	end
-
-	local rule_cnt = 0
-	uci_foreach("simple_shunt_rule", function()
-		rule_cnt = rule_cnt + 1
 	end)
-	if rule_cnt == 0 then
-		for _, p in ipairs(simple_util.DEFAULT_PRESETS) do
-			local uid = uci_get(p.id) and ("spl_" .. api.gen_random_char(6)) or p.id
+
+	local _seq = 0
+	local function alloc_uid(pref_id)
+		if pref_id and pref_id ~= "" and not uci_get(pref_id) then
+			return pref_id
+		end
+		for _ = 1, 12 do
+			local r = api.gen_random_char(6)
+			if r and r ~= "" and not uci_get("spl_" .. r) then
+				return "spl_" .. r
+			end
+		end
+		while true do
+			_seq = _seq + 1
+			local cand = string.format("spl_%d_%d", os.time() % 100000, _seq)
+			if not uci_get(cand) then return cand end
+		end
+	end
+
+	for _, p in ipairs(presets) do
+		if not existing_remarks[p.remarks] then
+			local uid = alloc_uid(p.id)
 			uci:section(c_config, "simple_shunt_rule", uid)
 			uci_set(uid, "enabled", p.enabled or "1")
 			uci_set(uid, "remarks", p.remarks)
 			uci_set(uid, "rule_sets", p.rule_sets)
 			uci_set(uid, "node", p.node or "_default")
+			existing_remarks[p.remarks] = true
 		end
 	end
+	uci_set("@global[0]", "flush_set", "1")
+	uci_save(true, true)
 
-	local stype = uci_get(target, "type") or (has_sb and "sing-box" or "Xray")
-	if stype == "sing-box" and not has_sb and has_xr then
-		stype = "Xray"
-		uci_set(target, "type", "Xray")
-	elseif stype == "Xray" and not has_xr and has_sb then
-		stype = "sing-box"
-		uci_set(target, "type", "sing-box")
+	if from == "acl" and src ~= "" then
+		http.redirect(api.url("acl_config", src))
+	elseif from == "global" then
+		http.redirect(api.url("settings"))
+	else
+		http.redirect(api.url("simple_shunt"))
 	end
+end
+
+function activate_simple_shunt()
+	local simple_util = require "luci.passwall.util_simple_shunt"
+	local enable = http.formvalue("enable")
+	local redir = http.formvalue("redirect") or "simple_shunt"
+	local has_sb = api.finded_com("sing-box")
+	local has_xr = api.finded_com("xray")
+
+	local target = simple_util.ensure_singleton_shunt()
+	local stype = uci_get(target, "type") or (has_sb and "sing-box" or "Xray")
 
 	local cur_gnode = uci_get("@global[0]", "node") or ""
 	local cur_def = uci_get(target, "default_node")
@@ -2110,8 +2055,7 @@ function activate_simple_shunt()
 	elseif redir == "settings" then
 		http.redirect(api.url("settings"))
 	else
-		local extra = (target ~= "simpleshunt") and ("?node=" .. api.UrlEncode(target)) or ""
-		http.redirect(api.url("simple_shunt") .. extra)
+		http.redirect(api.url("simple_shunt"))
 	end
 end
 

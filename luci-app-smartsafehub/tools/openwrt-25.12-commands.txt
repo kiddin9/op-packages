@@ -40,6 +40,9 @@ mknod
 mktemp
 mount
 mv
+# BUSYBOX_DEFAULT_NSLOOKUP=y, FEATURE_NSLOOKUP_BIG=y in OpenWrt 25.12;
+# verified on the AX3000SM field device. TIMEOUT remains disabled.
+nslookup
 pidof
 passwd
 ping

@@ -932,7 +932,7 @@ start_failover() {
 	local proto=$(config_n_get "$NODE" protocol)
 	if [ "$proto" = "_shunt" ]; then
 		local def_node=$(config_n_get "$NODE" default_node)
-		if [ -z "$def_node" ] && [ "$(config_n_get "$NODE" shunt_mode)" = "simple" ]; then
+		if [ -z "$def_node" ]; then
 			def_node=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '')")
 		fi
 		[ -z "$def_node" ] || [ "${def_node#_}" != "$def_node" ] && return
@@ -1606,7 +1606,7 @@ acl_app() {
 								type="xray"
 							fi
 						fi
-						[ "$protocol" = "_shunt" ] && [ "$(config_n_get $node shunt_mode)" = "simple" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
+						[ "$protocol" = "_shunt" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
 							use_direct_list=0
 							use_proxy_list=0
 							use_block_list=0
@@ -2117,7 +2117,7 @@ get_config() {
 		fi
 	fi
 	REMOTE_DNS=$(normalize_dns "$(config_n_get @global[0] remote_dns 1.1.1.1)")
-	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && 		[ "$(config_n_get $NODE shunt_mode)" = "simple" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
+	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
 		USE_DIRECT_LIST=0
 		USE_PROXY_LIST=0
 		USE_BLOCK_LIST=0
