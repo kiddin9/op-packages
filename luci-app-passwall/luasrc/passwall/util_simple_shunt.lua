@@ -5,7 +5,9 @@ module("luci.passwall.util_simple_shunt", package.seeall)
 local api = require "luci.passwall.api"
 local datatypes = api.datatypes
 
-DEFAULT_RULESET_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
+OFFICIAL_RULESET_BASE = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo"
+MIRROR_RULESET_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
+DEFAULT_RULESET_BASE = "auto"
 DEFAULT_FALLBACK_GH_PROXY = "https://gh-proxy.org/"
 DEFAULT_HEALTH_URL = "https://www.gstatic.com/generate_204"
 DEFAULT_HEALTH_INTERVAL = "3m"
@@ -13,6 +15,7 @@ DEFAULT_FAILBACK_TOLERANCE = 30000
 DEFAULT_UPDATE_INTERVAL = "1d"
 
 RULESET_URL_BASES = {
+	{ key = "auto", label = "Auto (GitHub Raw when proxied, jsDelivr CDN when direct)" },
 	{ key = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo", label = "jsDelivr CDN" },
 	{ key = "https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo", label = "jsDelivr CDN (Fastly)" },
 	{ key = "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo", label = "jsDelivr CDN (Cloudflare)" },
@@ -446,58 +449,23 @@ function get_first_proxy_node_id(prefer_node_id)
 
 	local first_socks = nil
 	api.uci_foreach_c("socks", function(s)
-		if not first_socks and s.enabled == "1" and s.node and s.node ~= "" then
+		if not first_socks and s.enabled == "1" and s.node and s.node ~= "" and s.node ~= "default" then
 			first_socks = s[".name"]
 		end
 	end)
 	return first_socks
 end
 
-function rewrite_direct_ruleset_url(url, gh_proxy)
+function rewrite_direct_ruleset_url(url)
 	local u = api.trim(url or "")
 	if u == "" then return u end
 
-	local proxy_prefix = api.trim(gh_proxy or "")
-	if proxy_prefix ~= "" then
-		if proxy_prefix:sub(-1) ~= "/" then
-			proxy_prefix = proxy_prefix .. "/"
-		end
-		if u:sub(1, #proxy_prefix) == proxy_prefix then
-			return u
-		end
+	if api.rewrite_github_raw_jsdelivr then
+		local jsd = api.rewrite_github_raw_jsdelivr(u, "cdn.jsdelivr.net")
+		if jsd then return jsd end
 	end
 
-	if u:find("^https://raw%.githubusercontent%.com/") then
-		if proxy_prefix ~= "" then
-			return proxy_prefix .. u
-		end
-		local owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/refs/heads/([^/]+)/(.+)$")
-		if not owner then
-			owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/refs/tags/([^/]+)/(.+)$")
-		end
-		if not owner then
-			owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/([^/]+)/(.+)$")
-		end
-		if owner and repo and ref and path then
-			return string.format("https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", owner, repo, ref, path)
-		end
-		return DEFAULT_FALLBACK_GH_PROXY .. u
-	end
-
-	if u:find("^https://github%.com/") then
-		if proxy_prefix ~= "" then
-			return proxy_prefix .. u
-		end
-		local owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/refs/heads/([^/]+)/(.+)$")
-		if not owner then
-			owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/refs/tags/([^/]+)/(.+)$")
-		end
-		if not owner then
-			owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/([^/]+)/(.+)$")
-		end
-		if owner and repo and ref and path then
-			return string.format("https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", owner, repo, ref, path)
-		end
+	if u:find("^https://raw%.githubusercontent%.com/") or u:find("^https://github%.com/") then
 		return DEFAULT_FALLBACK_GH_PROXY .. u
 	end
 
@@ -713,7 +681,7 @@ function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
 	name = api.trim(name):lower()
 	if name == "" then return nil end
 
-	local clean_base = (base and base ~= "" and base ~= "local" and base or DEFAULT_RULESET_BASE):gsub("/+$", "")
+	local clean_base = ((base and base ~= "" and base ~= "local" and base ~= "auto") and base or OFFICIAL_RULESET_BASE):gsub("/+$", "")
 	local encoded_name = name:gsub("@", "%%40")
 	local url = clean_base .. "/" .. cat .. "/" .. encoded_name .. ".srs"
 	if use_direct_dl then
@@ -1104,12 +1072,12 @@ function build_singbox_simple(ctx)
 
 	local inner_fakedns = node.fakedns == "1"
 	local base = api.trim(node.ruleset_url_base or DEFAULT_RULESET_BASE)
-	if base == "" or base == "local" then base = DEFAULT_RULESET_BASE end
+	if base == "" or base == "local" or base == "auto" then base = OFFICIAL_RULESET_BASE end
 	local update_interval = api.trim(node.ruleset_update_interval or DEFAULT_UPDATE_INTERVAL)
 	if not update_interval:match("^%d+[smhd]$") then
 		update_interval = DEFAULT_UPDATE_INTERVAL
 	end
-	local gh_proxy = api.uci_get_c("@global_rules[0]", "gh_proxy_url") or ""
+	local gh_proxy = ""
 	local use_direct_dl = false
 
 	local is_returnhome = api.is_returnhome_mode()
@@ -1560,7 +1528,7 @@ function build_singbox_simple(ctx)
 		local is_invert = (r.invert == "1")
 		local has_dom = (#dom_rs_tags > 0) or (#doms.exact > 0) or (#doms.suffix > 0) or (#doms.keyword > 0) or (#doms.regex > 0)
 		local primary_conds = {}
-		if ip_is_private then
+		if ip_is_private and not (has_dom and not is_invert) then
 			primary_conds[#primary_conds + 1] = { ip_is_private = true }
 		end
 		if #ips.cidrs > 0 then
@@ -1584,6 +1552,9 @@ function build_singbox_simple(ctx)
 
 		-- Keep inverted rules in a single combined condition (De Morgan's Law); defer coarse GeoIP only on non-inverted mixed rules!
 		local deferred_conds = {}
+		if ip_is_private and has_dom and not is_invert then
+			deferred_conds[#deferred_conds + 1] = { ip_is_private = true }
+		end
 		if #geoip_rs_tags > 0 then
 			if has_dom and not is_invert then
 				deferred_conds[#deferred_conds + 1] = { rule_set = geoip_rs_tags }
@@ -1697,6 +1668,29 @@ function build_singbox_simple(ctx)
 	for _, dr in ipairs(deferred_geoip_rules) do
 		table.insert(rules, dr)
 	end
+
+	-- Reject QUIC or UDP/443 traffic when sniffing did not resolve a domain.
+	-- Placed after user domain/IP/GeoIP shunt rules and before final fallback so un-sniffed QUIC falls back to TCP/TLS.
+	table.insert(rules, {
+		type = "logical",
+		mode = "and",
+		rules = {
+			{
+				type = "logical",
+				mode = "or",
+				rules = {
+					{ network = { "udp" }, port = { 443 } },
+					{ protocol = { "quic" } }
+				}
+			},
+			{
+				domain_regex = { ".+" },
+				invert = true
+			}
+		},
+		action = "reject"
+	})
+
 	local final_outbound_tag = is_returnhome and "direct" or default_outbound_tag
 	local final_fakedns = (not is_returnhome) and default_fakedns or false
 
@@ -2061,7 +2055,7 @@ function build_xray_simple(ctx)
 
 		local inline_ips, deferred_geoips = {}, {}
 		for _, ip_entry in ipairs(ips) do
-			if #domains > 0 and ip_entry:find("^geoip:") and ip_entry ~= "geoip:private" then
+			if #domains > 0 and ip_entry:find("^geoip:") then
 				deferred_geoips[#deferred_geoips + 1] = ip_entry
 			else
 				inline_ips[#inline_ips + 1] = ip_entry

@@ -95,7 +95,6 @@ function index()
 	entry({"admin", "services", appname, "delete_select_nodes"}, call("delete_select_nodes")).leaf = true
 	entry({"admin", "services", appname, "reassign_group"}, call("reassign_group")).leaf = true
 	entry({"admin", "services", appname, "get_node"}, call("get_node")).leaf = true
-	entry({"admin", "services", appname, "save_node_list_opt"}, call("save_node_list_opt")).leaf = true
 	entry({"admin", "services", appname, "update_rules"}, call("update_rules")).leaf = true
 	entry({"admin", "services", appname, "rollback_rules"}, call("rollback_rules")).leaf = true
 	entry({"admin", "services", appname, "subscribe_del_node"}, call("subscribe_del_node")).leaf = true
@@ -1325,10 +1324,9 @@ end
 function get_node()
 	local id = http.formvalue("id")
 	local result = {}
-	local show_node_info = uci_get("@global_other[0]", "show_node_info") or "0"
 
 	local function add_is_ipv6_key(o)
-		if o and o.address and show_node_info == "1" then
+		if o and o.address and o.address:find(":", 1, true) then
 			local f = api.get_ipv6_full(o.address)
 			if f ~= "" then
 				o.ipv6 = true
@@ -1369,15 +1367,6 @@ function reassign_group()
 		end
 	end
 	api.sh_uci_commit(c_config)
-	http_write_json({ status = "ok" })
-end
-
-function save_node_list_opt()
-	local option = http.formvalue("option") or ""
-	local value = http.formvalue("value") or ""
-	if option ~= "" then
-		api.sh_uci_set(c_config, "@global_other[0]", option, value, true)
-	end
 	http_write_json({ status = "ok" })
 end
 
@@ -1557,8 +1546,6 @@ local backup_files = {
 	"/etc/passwall/rules/direct_ip",
 	"/etc/passwall/rules/proxy_host",
 	"/etc/passwall/rules/proxy_ip",
-	"/etc/passwall/rules/lanlist_ipv4",
-	"/etc/passwall/rules/lanlist_ipv6",
 	"/etc/passwall/rules/domains_excluded"
 }
 
@@ -1672,7 +1659,7 @@ function reset_config()
 			luci.sys.call('cp -f /usr/share/passwall/0_default_config /etc/config/passwall')
 			local files = {
 				"direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip",
-				"lanlist_ipv4", "lanlist_ipv6", "domains_excluded"
+				"domains_excluded"
 			}
 			for _, f in ipairs(files) do
 				luci.sys.call("cp -f /usr/share/passwall/rules/" .. f .. " /etc/passwall/rules/" .. f)
@@ -1759,6 +1746,8 @@ local function upsert_subscribe_item(section, remark, current_url)
 	end
 	if not existing then
 		uci:section(c_config, "subscribe_list", section)
+		uci_set(section, "update_week_mode", "7")
+		uci_set(section, "update_time_mode", "04:30")
 		uci_set(section, "hysteria_up_mbps", "100")
 		uci_set(section, "hysteria_down_mbps", "100")
 	elseif existing.remark and existing.remark ~= remark then
@@ -2324,6 +2313,8 @@ function quick_setup()
 					uci:section(c_config, "subscribe_list", sid)
 					uci_set(sid, "remark", rmk)
 					uci_set(sid, "url", u)
+					uci_set(sid, "update_week_mode", "7")
+					uci_set(sid, "update_time_mode", "04:30")
 					uci_set(sid, "hysteria_up_mbps", "100")
 					uci_set(sid, "hysteria_down_mbps", "100")
 					sids[#sids + 1] = sid

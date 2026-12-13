@@ -258,8 +258,13 @@ run_singbox() {
 	[ -n "$server_port" ] && json_add_string "server_port" "$server_port"
 	[ -n "$redir_port" ] && json_add_string "redir_port" "$redir_port"
 	[ -n "$tcp_proxy_way" ] && json_add_string "tcp_proxy_way" "$tcp_proxy_way"
+	[ -z "$socks_username" ] && [ -n "$PW_IN_USER" ] && socks_username="$PW_IN_USER"
+	[ -z "$socks_password" ] && [ -n "$PW_IN_PASS" ] && socks_password="$PW_IN_PASS"
+	[ -z "$http_username" ] && [ -n "$socks_username" ] && http_username="$socks_username"
+	[ -z "$http_password" ] && [ -n "$socks_password" ] && http_password="$socks_password"
 	[ -n "$socks_address" ] && json_add_string "local_socks_address" "$socks_address"
 	[ -n "$socks_port" ] && json_add_string "local_socks_port" "$socks_port"
+	[ -n "$PW_IN_MIXED" ] && json_add_string "local_socks_mixed" "$PW_IN_MIXED"
 	[ -n "$socks_username" ] && [ -n "$socks_password" ] && {
 		json_add_string "local_socks_username" "$socks_username"
 		json_add_string "local_socks_password" "$socks_password"
@@ -374,6 +379,10 @@ run_xray() {
 	[ -n "$server_port" ] && json_add_string "server_port" "$server_port"
 	[ -n "$redir_port" ] && json_add_string "redir_port" "$redir_port"
 	[ -n "$tcp_proxy_way" ] && json_add_string "tcp_proxy_way" "$tcp_proxy_way"
+	[ -z "$socks_username" ] && [ -n "$PW_IN_USER" ] && socks_username="$PW_IN_USER"
+	[ -z "$socks_password" ] && [ -n "$PW_IN_PASS" ] && socks_password="$PW_IN_PASS"
+	[ -z "$http_username" ] && [ -n "$socks_username" ] && http_username="$socks_username"
+	[ -z "$http_password" ] && [ -n "$socks_password" ] && http_password="$socks_password"
 	[ -n "$socks_address" ] && json_add_string "local_socks_address" "$socks_address"
 	[ -n "$socks_port" ] && json_add_string "local_socks_port" "$socks_port"
 	[ -n "$socks_username" ] && [ -n "$socks_password" ] && {
@@ -488,15 +497,56 @@ run_socks() {
 	fi
 	loglevel=${loglevel:-warn}
 
-	local type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
-	local remarks=$(config_n_get $node remarks)
-	local server_host=$(config_n_get $node address)
-	local server_port=$(config_n_get $node port)
+	local _is_follow_default=0 _bridged_default=0
+	local type="" remarks="" server_host="" server_port=""
+	if [ "$node" = "default" ]; then
+		_is_follow_default=1
+		local _ed_acl="${ENABLED_DEFAULT_ACL:-$(get_cache_var "ENABLED_DEFAULT_ACL")}"
+		local _fo_act="$(get_cache_var "FAILOVER_ACTIVE")"
+		local _fo_prt="$(get_cache_var "FAILOVER_PORT")"
+		local _g_run="${ACL_GLOBAL_node:-$(get_cache_var "ACL_GLOBAL_node")}"
+		local _gs="${GLOBAL_SOCKS_server:-$(get_cache_var "GLOBAL_SOCKS_server")}"
+		if [ "$_ed_acl" = "1" ] && { [ -n "${SINGBOX_BIN}" ] || [ -n "${XRAY_BIN}" ]; }; then
+			if [ "$_g_run" = "socks_failover" ] && [ "$_fo_act" = "1" ] && [ -n "$_fo_prt" ]; then
+				type="socks"
+				server_host="127.0.0.1"
+				server_port="$_fo_prt"
+				remarks="跟随当前主节点(智能优选 127.0.0.1:${_fo_prt})"
+				_bridged_default=1
+			elif [ -n "$_gs" ] && [ "${_gs#*:}" != "$_gs" ]; then
+				type="socks"
+				server_host="127.0.0.1"
+				server_port="${_gs##*:}"
+				remarks="跟随当前主节点(127.0.0.1:${server_port})"
+				_bridged_default=1
+			fi
+		fi
+		if [ "$_bridged_default" != "1" ]; then
+			local _cfg_main=$(config_n_get @global[0] node)
+			if [ "$_ed_acl" = "1" ] && [ "$_g_run" = "socks_failover" ]; then
+				_cfg_main="$(get_cache_var "socks_failover")"
+				[ -z "$_cfg_main" ] && _cfg_main="$(get_cache_var "FAILOVER_MAIN_NODE")"
+			fi
+			if [ -n "$_cfg_main" ] && [ "$_cfg_main" != "nil" ] && [ "$_cfg_main" != "$flag" ] && \
+			   ! { [ "$(config_get_type "$_cfg_main")" = "socks" ] && [ "$(config_n_get "$_cfg_main" node)" = "default" ]; }; then
+				node="$_cfg_main"
+			else
+				echolog "  - Socks节点：[跟随当前主节点]，当前未配置可用主出站节点，跳过启动 ${bind}:${socks_port}"
+				return 1
+			fi
+		fi
+	fi
+	if [ "$_bridged_default" != "1" ]; then
+		type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
+		remarks=$(config_n_get $node remarks)
+		server_host=$(config_n_get $node address)
+		server_port=$(config_n_get $node port)
 
-	if [ "$(config_get_type $node)" = "socks" ]; then
-		type="socks"
-		server_host="127.0.0.1"
-		remarks="Socks 配置($server_port 端口)"
+		if [ "$(config_get_type $node)" = "socks" ]; then
+			type="socks"
+			server_host="127.0.0.1"
+			remarks="Socks 配置($server_port 端口)"
+		fi
 	fi
 
 	[ -n "$relay_port" ] && {
@@ -533,24 +583,49 @@ run_socks() {
 	}
 	[ "$bind" != "127.0.0.1" ] && echolog "  - Socks节点：[$remarks]${tmp}，启动 ${bind}:${socks_port}"
 
+	local _in_mixed="0" _in_user="" _in_pass=""
+	if [ "$(config_get_type "$flag")" = "socks" ] && [ "$flag" != "socks_failover" ]; then
+		_in_mixed=$(config_n_get "$flag" mixed 1)
+		if [ "$(config_n_get "$flag" enable_auth 0)" = "1" ]; then
+			_in_user=$(config_n_get "$flag" username)
+			_in_pass=$(config_n_get "$flag" password)
+			if [ -z "$_in_user" ] || [ -z "$_in_pass" ]; then
+				_in_user=""
+				_in_pass=""
+			fi
+		fi
+	fi
+
 	json_init
 	json_add_string "node" "${node}"
 	json_add_string "server_host" "${server_host}"
 	json_add_string "server_port" "${server_port}"
 	case "$type" in
 	socks)
-		local socks_username=$(config_n_get $node username)
-		local socks_password=$(config_n_get $node password)
+		local socks_username="" socks_password=""
+		if [ "$_bridged_default" != "1" ] && { [ "$(config_get_type "$node")" != "socks" ] || [ "$(config_n_get "$node" enable_auth 0)" = "1" ]; }; then
+			socks_username=$(config_n_get $node username)
+			socks_password=$(config_n_get $node password)
+		fi
 		[ "$http_port" != "0" ] && {
 			http_flag=1
 			config_file="${config_file%%.*}+http${config_file#${config_file%%.*}}"
 			json_add_string "local_http_address" "$bind"
 			json_add_string "local_http_port" "$http_port"
+			[ -n "$_in_user" ] && [ -n "$_in_pass" ] && {
+				json_add_string "local_http_username" "$_in_user"
+				json_add_string "local_http_password" "$_in_pass"
+			}
 		}
 		json_add_null "server_host"
 		json_add_null "server_port"
 		json_add_string "local_socks_address" "$bind"
 		json_add_string "local_socks_port" "$socks_port"
+		json_add_string "local_socks_mixed" "$_in_mixed"
+		[ -n "$_in_user" ] && [ -n "$_in_pass" ] && {
+			json_add_string "local_socks_username" "$_in_user"
+			json_add_string "local_socks_password" "$_in_pass"
+		}
 		json_add_string "server_proto" "socks"
 		json_add_string "server_address" "${server_host}"
 		json_add_string "server_port" "${server_port}"
@@ -572,24 +647,26 @@ run_socks() {
 		unset bin util
 	;;
 	sing-box)
+		local _args=""
 		[ "$http_port" != "0" ] && {
 			http_flag=1
 			config_file="${config_file%%.*}+http${config_file#${config_file%%.*}}"
-			local _args="http_address=$bind http_port=$http_port"
+			_args="http_address=$bind http_port=$http_port"
 		}
 		[ -n "$relay_port" ] && _args="${_args} server_host=$server_host server_port=$server_port"
 		[ -n "$no_run" ] && _args="${_args} no_run=1"
-		run_singbox flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args}
+		PW_IN_MIXED="$_in_mixed" PW_IN_USER="$_in_user" PW_IN_PASS="$_in_pass" 			run_singbox flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args}
 	;;
 	xray)
+		local _args=""
 		[ "$http_port" != "0" ] && {
 			http_flag=1
 			config_file="${config_file%%.*}+http${config_file#${config_file%%.*}}"
-			local _args="http_address=$bind http_port=$http_port"
+			_args="http_address=$bind http_port=$http_port"
 		}
 		[ -n "$relay_port" ] && _args="${_args} server_host=$server_host server_port=$server_port"
 		[ -n "$no_run" ] && _args="${_args} no_run=1"
-		run_xray flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args}
+		PW_IN_USER="$_in_user" PW_IN_PASS="$_in_pass" 			run_xray flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args}
 	;;
 	naiveproxy)
 		json_add_string "run_type" "socks"
@@ -610,9 +687,17 @@ run_socks() {
 			config_file="${config_file%%.*}+http${config_file#${config_file%%.*}}"
 			json_add_string "local_http_address" "$bind"
 			json_add_string "local_http_port" "$http_port"
+			[ -n "$_in_user" ] && [ -n "$_in_pass" ] && {
+				json_add_string "local_http_username" "$_in_user"
+				json_add_string "local_http_password" "$_in_pass"
+			}
 		}
 		json_add_string "local_socks_address" "$bind"
 		json_add_string "local_socks_port" "$socks_port"
+		[ -n "$_in_user" ] && [ -n "$_in_pass" ] && {
+			json_add_string "local_socks_username" "$_in_user"
+			json_add_string "local_socks_password" "$_in_pass"
+		}
 		lua $UTIL_HYSTERIA2 gen_config "$(json_dump)" > $config_file
 		[ -n "$no_run" ] || {
 			HYSTERIA_LOG_LEVEL="$loglevel" \
@@ -627,6 +712,10 @@ run_socks() {
 		json_init
 		json_add_string "local_http_address" "$bind"
 		json_add_string "local_http_port" "$http_port"
+		[ -n "$_in_user" ] && [ -n "$_in_pass" ] && {
+			json_add_string "local_http_username" "$_in_user"
+			json_add_string "local_http_password" "$_in_pass"
+		}
 		json_add_string "server_proto" "socks"
 		json_add_string "server_address" "127.0.0.1"
 		json_add_string "server_port" "$socks_port"
@@ -650,6 +739,7 @@ run_socks() {
 	unset http_flag
 
 	[ -z "$no_run" ] && [ "${server_host}" != "127.0.0.1" ] && [ "$type" != "sing-box" ] && [ "$type" != "xray" ] && echo "${node}" >> $TMP_PATH/direct_node_list
+	return 0
 }
 
 start_global() {
@@ -699,12 +789,13 @@ start_global() {
 	}
 	echolog "全局节点：[$remarks]，监听端口：$REDIR_PORT"
 	local on_node_socks=1
-	local node_socks_bind_local=$(config_n_get @global[0] node_socks_bind_local 1)
 	local node_socks_bind="127.0.0.1"
-	[ "${node_socks_bind_local}" != "1" ] && node_socks_bind="0.0.0.0"
-	GLOBAL_SOCKS_port=$(config_n_get @global[0] node_socks_port 1070)
-	GLOBAL_HTTP_port=$(config_n_get @global[0] node_http_port 0)
-	[ "$GLOBAL_HTTP_port" != "0" ] && local on_node_http=1
+	GLOBAL_SOCKS_port=$(get_new_port 1070 tcp,udp)
+	if [ -z "$GLOBAL_SOCKS_port" ]; then
+		echolog "全局节点：内部回环端口分配失败，无法启动！"
+		return 1
+	fi
+	set_cache_var "reserved_socks_port_${GLOBAL_SOCKS_port}" "1"
 	if [ $PROXY_IPV6 = "1" ]; then
 		echolog "开启实验性IPv6透明代理(TProxy)，请确认您的节点及类型支持IPv6！"
 	fi
@@ -718,21 +809,22 @@ start_global() {
 	json_init
 	json_add_string "node" "$NODE"
 
-	local _socks_flag node_socks_flag node_http_flag _socks_address _socks_port _socks_username _socks_password
+	local _socks_flag node_socks_flag _socks_address _socks_port _socks_username _socks_password
 	case "$type" in
 	socks)
 		_socks_flag=1
 		_socks_address=$server_host
 		_socks_port=$port
-		_socks_username=$(config_n_get $NODE username)
-		_socks_password=$(config_n_get $NODE password)
+		if [ "$is_socks_cfg" != "1" ] || [ "$(config_n_get $NODE enable_auth 0)" = "1" ]; then
+			_socks_username=$(config_n_get $NODE username)
+			_socks_password=$(config_n_get $NODE password)
+		fi
 		[ -z "$can_ipt" ] && {
 			local _config_file="global_${NODE}_socks.json"
 			_socks_address="127.0.0.1"
 			_socks_port=$GLOBAL_SOCKS_port
-			run_socks flag="global" node=$NODE bind=${node_socks_bind} socks_port=${_socks_port} config_file=${_config_file} http_port=${GLOBAL_HTTP_port} http_config_file=${GLOBAL_ACL_PATH}/global_socks_http.json
+			run_socks flag="global" node=$NODE bind=${node_socks_bind} socks_port=${_socks_port} config_file=${_config_file}
 			node_socks_flag=1
-			[ "$on_node_http" = "1" ] && node_http_flag=1
 			unset _socks_username
 			unset _socks_password
 		}
@@ -743,10 +835,6 @@ start_global() {
 		[ "$on_node_socks" = "1" ] && {
 			node_socks_flag=1
 			_args="${_args} socks_address=${node_socks_bind} socks_port=${GLOBAL_SOCKS_port}"
-		}
-		[ "$on_node_http" = "1" ] && {
-			node_http_flag=1
-			_args="${_args} http_port=${GLOBAL_HTTP_port}"
 		}
 
 		local protocol=$(config_n_get $NODE protocol)
@@ -849,10 +937,6 @@ start_global() {
 		[ "$on_node_socks" = "1" ] && {
 			node_socks_flag=1
 			_args="${_args} socks_address=${node_socks_bind} socks_port=${GLOBAL_SOCKS_port}"
-		}
-		[ "$on_node_http" = "1" ] && {
-			node_http_flag=1
-			_args="${_args} http_port=${GLOBAL_HTTP_port}"
 		}
 
 		local protocol=$(config_n_get $NODE protocol)
@@ -971,10 +1055,6 @@ start_global() {
 			json_add_string "local_socks_address" "${node_socks_bind}"
 			json_add_string "local_socks_port" "${GLOBAL_SOCKS_port}"
 		}
-		[ "$on_node_http" = "1" ] && {
-			node_http_flag=1
-			json_add_string "local_http_port" "${GLOBAL_HTTP_port}"
-		}
 		json_add_string "tcp_proxy_way" "${TCP_PROXY_WAY}"
 		lua $UTIL_HYSTERIA2 gen_config "$(json_dump)" > $config_file
 		local loglevel=$(config_n_get @global[0] loglevel "warn")
@@ -992,12 +1072,7 @@ start_global() {
 		[ "$on_node_socks" = "1" ] && {
 			local config_file=${GLOBAL_ACL_PATH}/global_socks.json
 			local log_file=${GLOBAL_ACL_PATH}/global_socks.log
-			local http_port=0
-			local http_config_file=${GLOBAL_ACL_PATH}/global_socks_http.json
-			[ "$on_node_http" = "1" ] && [ -z "$node_http_flag" ] && {
-				http_port=$GLOBAL_HTTP_port
-			}
-			run_socks flag=TCP node=$NODE bind=$node_socks_bind socks_port=$GLOBAL_SOCKS_port config_file=$config_file http_port=$http_port http_config_file=$http_config_file
+			run_socks flag=TCP node=$NODE bind=$node_socks_bind socks_port=$GLOBAL_SOCKS_port config_file=$config_file
 		}
 	}
 
@@ -1019,7 +1094,7 @@ start_socks() {
 				local enabled=$(config_n_get $id enabled 0)
 				[ "$enabled" = "0" ] && continue
 				local node=$(config_n_get $id node)
-				[ -z "$node" ] && continue
+				[ -z "$node" ] || [ "$node" = "default" ] && continue
 				local bind_local=$(config_n_get $id bind_local 0)
 				local bind="0.0.0.0"
 				[ "$bind_local" = "1" ] && bind="127.0.0.1"
@@ -1040,6 +1115,32 @@ start_socks() {
 			done
 		}
 	}
+}
+
+start_default_socks() {
+	[ "$SOCKS_ENABLED" = "1" ] || return 0
+	local ids=$(uci show $CONFIG | grep "=socks" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
+	[ -n "$ids" ] || return 0
+	for id in $ids; do
+		local enabled=$(config_n_get $id enabled 0)
+		[ "$enabled" = "0" ] && continue
+		local node=$(config_n_get $id node)
+		[ "$node" = "default" ] || continue
+		local bind_local=$(config_n_get $id bind_local 0)
+		local bind="0.0.0.0"
+		[ "$bind_local" = "1" ] && bind="127.0.0.1"
+		local port=$(config_n_get $id port)
+		local config_file="${id}.json"
+		local log_file="${id}.log"
+		local log=$(config_n_get $id log 0)
+		[ "$log" = "0" ] && log_file=""
+		local http_port=$(config_n_get $id http_port 0)
+		local http_config_file="${id}_http.json"
+		if $APP_PATH/app.sh run_socks flag=$id node=default bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file; then
+			local _target_ref="${NODE:-$(config_n_get @global[0] node)}"
+			set_cache_var "${id}" "${_target_ref:-default}"
+		fi
+	done
 }
 
 start_failover() {
@@ -1084,6 +1185,7 @@ start_failover() {
 	fi
 
 	local fo_port=$(get_new_port 1078 tcp,udp)
+	[ -n "$fo_port" ] && set_cache_var "reserved_socks_port_${fo_port}" "1"
 	set_cache_var "FAILOVER_ACTIVE" "1"
 	set_cache_var "FAILOVER_PORT" "$fo_port"
 	set_cache_var "FAILOVER_TARGET" "$target_mode"
@@ -1181,7 +1283,7 @@ start_crontab() {
 
 	clean_crontab
 
-	if [ "$ENABLED" != "1" ]; then
+	if [ "$ENABLED" != "1" ] && [ "$SOCKS_ENABLED" != "1" ] && [ "$ENABLED_ACLS" != "1" ]; then
 		[ -x /etc/init.d/cron ] && /etc/init.d/cron restart >/dev/null 2>&1
 		return
 	fi
@@ -1224,42 +1326,75 @@ start_crontab() {
 	# ===== restart =====
 	add_service_cron "$(config_n_get @global_delay[0] restart_week_mode)" "$(config_n_get @global_delay[0] restart_time_mode)" "restart" "配置定时任务：自动重启服务。"
 
-	# ===== rule update =====
+	# ===== rule update (native crond for daily, weekly, and fixed 6h/12h intervals) =====
 	local rules_update_week_mode=$(config_n_get @global_rules[0] update_week_mode)
-	local rules_update_time_mode=$(config_n_get @global_rules[0] update_time_mode)
+	local rules_update_time_mode=$(config_n_get @global_rules[0] update_time_mode "06:30")
+	[ "$rules_update_time_mode" = "0:00" ] || [ "$rules_update_time_mode" = "00:00" ] && rules_update_time_mode="06:30"
 	if [ -n "$rules_update_week_mode" ]; then
-		local rule_t=$(build_time "$rules_update_week_mode" "$rules_update_time_mode")
 		if [ "$rules_update_week_mode" = "8" ]; then
-			update_loop=1
+			local rules_iv=$(config_n_get @global_rules[0] update_interval_mode "12")
+			case "$rules_iv" in
+				6|12) ;;
+				*) [ "${rules_iv:-12}" -le 8 ] 2>/dev/null && rules_iv=6 || rules_iv=12 ;;
+			esac
+			local jitter_m=$(cat /etc/machine-id /proc/sys/kernel/hostname 2>/dev/null | cksum | awk '{print ($1 % 50) + 5}')
+			[ -z "$jitter_m" ] && jitter_m=25
+			echo "${jitter_m} */${rules_iv} * * * ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		else
+			local rule_t=$(build_time "$rules_update_week_mode" "${rules_update_time_mode:-06:30}")
 			echo "$rule_t ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		fi
 		echolog "配置定时任务：自动更新规则。"
 	fi
 
-	# ===== subscribe =====
+	# ===== subscribe (native crond for daily, weekly, and fixed 3h/6h/12h intervals) =====
 	local TMP_SUB_PATH=$TMP_PATH/sub_crontabs
 	mkdir -p "$TMP_SUB_PATH"
-	local item remark sub_update_week_mode sub_update_time_mode
+	local item remark sub_update_week_mode sub_update_time_mode sub_iv
 	for item in $(uci show ${CONFIG} | grep "=subscribe_list" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
 		sub_update_week_mode=$(config_n_get $item update_week_mode)
 		if [ -n "$sub_update_week_mode" ]; then
 			remark=$(config_n_get "$item" remark)
-			sub_update_time_mode=$(config_n_get $item update_time_mode)
-			echo "$item" >> "$TMP_SUB_PATH/${sub_update_week_mode}_${sub_update_time_mode}"
+			if [ "$sub_update_week_mode" = "8" ]; then
+				sub_iv=$(config_n_get "$item" update_interval_mode "12")
+				case "$sub_iv" in
+					3|6|12) ;;
+					*)
+						if [ "${sub_iv:-12}" -le 4 ] 2>/dev/null; then
+							sub_iv=3
+						elif [ "${sub_iv:-12}" -le 8 ] 2>/dev/null; then
+							sub_iv=6
+						else
+							sub_iv=12
+						fi
+					;;
+				esac
+				echo "$item" >> "$TMP_SUB_PATH/8_${sub_iv}"
+			else
+				case "$sub_update_week_mode" in
+					0|2|3|4|5|6) sub_update_week_mode="1" ;;
+				esac
+				sub_update_time_mode=$(config_n_get "$item" update_time_mode "04:30")
+				[ -z "$sub_update_time_mode" ] || [ "$sub_update_time_mode" = "0:00" ] || [ "$sub_update_time_mode" = "00:00" ] && sub_update_time_mode="04:30"
+				echo "$item" >> "$TMP_SUB_PATH/${sub_update_week_mode}_$(printf '%s' "$sub_update_time_mode" | tr ':' '-')"
+			fi
 			echolog "配置定时任务：自动更新【$remark】订阅。"
 		fi
 	done
 	if [ -d "$TMP_SUB_PATH" ]; then
-		local name cfgids
+		local name cfgids sub_jitter_m
+		sub_jitter_m=$(cat /etc/machine-id /proc/sys/kernel/hostname 2>/dev/null | cksum | awk '{print (($1 + 17) % 50) + 5}')
+		[ -z "$sub_jitter_m" ] && sub_jitter_m=42
 		for name in $(ls "$TMP_SUB_PATH"); do
 			sub_update_week_mode=${name%_*}
-			sub_update_time_mode=${name#*_}
 			cfgids=$(tr '\n' ',' < "$TMP_SUB_PATH/$name" | sed 's/,$//')
-			local sub_t=$(build_time "$sub_update_week_mode" "$sub_update_time_mode")
+			[ -n "$cfgids" ] || continue
 			if [ "$sub_update_week_mode" = "8" ]; then
-				update_loop=1
+				sub_iv=${name#*_}
+				echo "${sub_jitter_m} */${sub_iv} * * * ${setsid_cmd}lua $APP_PATH/subscribe.lua start $cfgids cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 			else
+				sub_update_time_mode=$(printf '%s' "${name#*_}" | tr '-' ':')
+				local sub_t=$(build_time "$sub_update_week_mode" "$sub_update_time_mode")
 				echo "$sub_t ${setsid_cmd}lua $APP_PATH/subscribe.lua start $cfgids cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 			fi
 		done
@@ -2171,6 +2306,7 @@ start() {
 			return 1
 		}
 	}
+	start_default_socks
 	[ -n "$USE_TABLES" ] && source $APP_PATH/${USE_TABLES}.sh start
 	set_cache_var "USE_TABLES" "$USE_TABLES"
 	if [ "$ENABLED_DEFAULT_ACL" = 1 ] || [ "$ENABLED_ACLS" = 1 ]; then
@@ -2252,13 +2388,24 @@ stop() {
 
 get_config() {
 	ENABLED_DEFAULT_ACL=0
-	REDIR_PORT=$(echo $(get_new_port 1041 tcp,udp))
 	ENABLED=$(config_n_get @global[0] enabled 0)
 	SOCKS_ENABLED=$(config_n_get @global[0] socks_enabled 0)
+	if [ "$SOCKS_ENABLED" = "1" ]; then
+		local _sk_id _sk_p _sk_hp
+		for _sk_id in $(uci show $CONFIG 2>/dev/null | grep "=socks" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}'); do
+			[ "$(config_n_get "$_sk_id" enabled 0)" = "1" ] || continue
+			_sk_p=$(config_n_get "$_sk_id" port)
+			[ -n "$_sk_p" ] && set_cache_var "reserved_socks_port_${_sk_p}" "1"
+			_sk_hp=$(config_n_get "$_sk_id" http_port 0)
+			[ -n "$_sk_hp" ] && [ "$_sk_hp" != "0" ] && set_cache_var "reserved_socks_port_${_sk_hp}" "1"
+		done
+	fi
+	REDIR_PORT=$(echo $(get_new_port 1041 tcp,udp))
+	[ -n "$REDIR_PORT" ] && set_cache_var "reserved_socks_port_${REDIR_PORT}" "1"
 	NODE=$(config_n_get @global[0] node)
 
 	[ "$ENABLED" = 1 ] && {
-		if [ -n "$NODE" ] && ([ "$(config_get_type $NODE)" = "nodes" ] || [ "$(config_get_type $NODE)" = "socks" ]); then
+		if [ -n "$NODE" ] && { [ "$(config_get_type $NODE)" = "nodes" ] || { [ "$(config_get_type $NODE)" = "socks" ] && [ "$(config_n_get $NODE node)" != "default" ]; }; }; then
 			ENABLED_DEFAULT_ACL=1
 		fi
 	}

@@ -1269,6 +1269,7 @@ function gen_config(var)
 	local redir_port = var["redir_port"]
 	local local_socks_address = var["local_socks_address"] or "0.0.0.0"
 	local local_socks_port = var["local_socks_port"]
+	local local_socks_mixed = var["local_socks_mixed"]
 	local local_socks_username = var["local_socks_username"]
 	local local_socks_password = var["local_socks_password"]
 	local local_http_address = var["local_http_address"] or "0.0.0.0"
@@ -1408,7 +1409,7 @@ function gen_config(var)
 
 		if local_socks_port then
 			local inbound = {
-				type = "socks",
+				type = (local_socks_mixed == "1") and "mixed" or "socks",
 				tag = "socks-in",
 				listen = local_socks_address,
 				listen_port = tonumber(local_socks_port),
@@ -1496,6 +1497,7 @@ function gen_config(var)
 				return nil
 			end
 			if section[".type"] == "socks" then
+				local use_auth = (section.enable_auth == "1" and section.username and section.username ~= "" and section.password and section.password ~= "")
 				return {
 					[".name"] = section[".name"],
 					remarks = "socks[%s]" % section.port,
@@ -1503,6 +1505,8 @@ function gen_config(var)
 					protocol = "socks",
 					address = "127.0.0.1",
 					port = section.port,
+					username = use_auth and section.username or nil,
+					password = use_auth and section.password or nil,
 					uot = section.uot or "1"
 				}
 			end
@@ -2424,7 +2428,7 @@ function gen_config(var)
 		end
 		if route.rule_set then
 			local is_rh_direct = api.is_returnhome_mode()
-			local gh_proxy = (not has_proxy_outbound and not is_rh_direct) and (api.uci_get_c("@global_rules[0]", "gh_proxy_url") or "") or nil
+			local gh_proxy = ""
 			local simple_util = (not has_proxy_outbound and not is_rh_direct) and require("luci.passwall.util_simple_shunt") or nil
 			for _, rs in ipairs(route.rule_set) do
 				if rs.type == "remote" then
@@ -2543,6 +2547,7 @@ end
 function gen_proto_config(var)
 	local local_socks_address = var["local_socks_address"] or "0.0.0.0"
 	local local_socks_port = var["local_socks_port"]
+	local local_socks_mixed = var["local_socks_mixed"]
 	local local_socks_username = var["local_socks_username"]
 	local local_socks_password = var["local_socks_password"]
 	local local_http_address = var["local_http_address"] or "0.0.0.0"
@@ -2585,7 +2590,7 @@ function gen_proto_config(var)
 
 	if local_socks_address and local_socks_port then
 		local inbound = {
-			type = "socks",
+			type = (local_socks_mixed == "1") and "mixed" or "socks",
 			tag = "socks-in",
 			listen = local_socks_address,
 			listen_port = tonumber(local_socks_port),

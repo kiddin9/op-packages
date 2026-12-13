@@ -362,24 +362,6 @@ o = s_global:taboption("app_update", DummyValue, "_app_version_embed")
 o.template = m:template_path("/app_update/app_version")
 o.com = com
 
-o = s_global:taboption("app_update", Value, "app_gh_proxy_url", translate("GitHub Proxy"),
-	translate("Use GitHub instead of proxy nodes for component updates."))
-o.default = ""
-o:value("", translate("Close(Not use)"))
-o:value("https://gh-proxy.org")
-o:value("https://v4.gh-proxy.org")
-o:value("https://cdn.gh-proxy.org")
-o:value("https://ghfast.top")
-o.cfgvalue = function()
-	return app_sec_id and m:get(app_sec_id, "gh_proxy_url") or ""
-end
-o.write = function(self, section, value)
-	m:set(ensure_app_sec(), "gh_proxy_url", value)
-end
-o.remove = function()
-	if app_sec_id then m:del(app_sec_id, "gh_proxy_url") end
-end
-
 local app_path_fields = {}
 local has_custom_app_path = false
 for _, k in ipairs(com.order) do
@@ -488,30 +470,6 @@ if has_tproxy and has_ipv6_tproxy then
 	o.rmempty = false
 end
 
-o = s:option(Value, "node_socks_port", translate("Node") .. " Socks " .. translate("Listen Port"))
-o.default = "1070"
-o.placeholder = "1070"
-o.datatype = "range(1,65535)"
-o.cfgvalue = function()
-	return m:get(global_sec_id, "node_socks_port") or "1070"
-end
-o.write = function(self, section, value)
-	m:set(global_sec_id, "node_socks_port", value)
-end
-o.remove = function() end
-
-o = s:option(Flag, "node_socks_bind_local", translate("Node") .. " Socks " .. translate("Bind Local"),
-	translate("When selected, it can only be accessed localhost.")
-	.. " "
-	.. translate("This port tunnels directly through the active outbound node without ipset/ChinaDNS-NG shunting; for a rule-shunted LAN SOCKS5 port, use Simple Shunt."))
-o.default = "1"
-o.rmempty = false
-o.cfgvalue = function()
-	return m:get(global_sec_id, "node_socks_bind_local") or "1"
-end
-o.write = function(self, section, value)
-	m:set(global_sec_id, "node_socks_bind_local", value)
-end
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings
 if has_singbox then
@@ -827,12 +785,11 @@ function s2.create(e, t)
 	TypedSection.create(e, uid)
 	m:set(uid, "enabled", "1")
 	m:set(uid, "port", tostring(next_port))
+	m:set(uid, "mixed", "1")
+	m:set(uid, "enable_auth", "0")
 	m:set(uid, "http_port", "0")
 	m:set(uid, "log", "0")
-	local first_norm = api.get_first_normal_node()
-	if first_norm then
-		m:set(uid, "node", first_norm[".name"])
-	end
+	m:set(uid, "node", "default")
 	m.uci:save(m.config)
 	luci.http.redirect(e.extedit:format(uid))
 end
@@ -926,9 +883,23 @@ o.rmempty = false
 
 local o_socks = s2:option(ListValue, "node", translate("Socks Node"))
 o_socks.template = m:template_path("/cbi/nodes_listvalue")
-o_socks.group = {}
+o_socks.group = { "" }
+o_socks:value("default", translate("Follow Current Main Node"))
+o_socks.default = "default"
+o_socks.validate = function(self, value, section)
+	if value == "default" and m:get("@global[0]", "node") == section then
+		return nil, translate("This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node.")
+	end
+	return value
+end
+o_socks.write = function(self, section, value)
+	if value == "default" then
+		m:set(section, "enable_autoswitch", "0")
+	end
+	return ListValue.write(self, section, value)
+end
 
-o = s2:option(Value, "port", "Socks " .. translate("Listen Port"))
+o = s2:option(Value, "port", translate("Listen Port"))
 o.datatype = "range(1,65535)"
 o.width = "7.5em"
 o.rmempty = false
@@ -941,15 +912,73 @@ o.cfgvalue = function(t, n)
 	local bind_addr = (m:get(n, "bind_local") == "1") and "127.0.0.1" or "0.0.0.0"
 	local is_active = (m:get("@global[0]", "socks_enabled") == "1" and m:get(n, "enabled") == "1") and "1" or "0"
 	local has_log = (m:get(n, "log") == "1") and "1" or "0"
+	local cfg_nid = m:get(n, "node") or ""
+	local cfg_nsec = (cfg_nid ~= "") and m:get(cfg_nid) or nil
+	local ntype = cfg_nsec and tostring(cfg_nsec.type or ""):lower() or ""
+	local core_supports_mixed = (ntype == "sing-box" or ntype == "xray" or (ntype == "socks" and (has_singbox or has_xray)) or (ntype == "" and (has_singbox or has_xray)))
+	local is_mixed = core_supports_mixed and ((m:get(n, "mixed") or "1") ~= "0" or ntype == "xray")
+	local proto_lbl = is_mixed and "Mixed (SOCKS5+HTTP)" or "SOCKS5"
 	local lines = {
-		string.format('<span class="_socks"></span> SOCKS5: <code>%s:%s</code>', xml.pcdata(bind_addr), xml.pcdata(socks_port))
+		string.format('<span class="_socks"></span> %s: <code>%s:%s</code>', proto_lbl, xml.pcdata(bind_addr), xml.pcdata(socks_port))
 	}
 	if http_port > 0 then
 		lines[#lines + 1] = string.format('<span class="_http"></span> HTTP: <code>%s:%d</code>', xml.pcdata(bind_addr), http_port)
 	end
+	local auth_user = api.trim(tostring(m:get(n, "username") or ""))
+	local auth_pass = tostring(m:get(n, "password") or "")
+	if m:get(n, "enable_auth") == "1" and auth_user ~= "" and auth_pass ~= "" then
+		lines[#lines + 1] = string.format(
+			'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(22,163,74,0.12);color:#15803d;font-size:11.5px;font-weight:600;">%s: %s</span>',
+			xml.pcdata(translate("Auth")), xml.pcdata(auth_user))
+	end
 	local cfg_node = m:get(n, "node") or ""
 	local run_node = api.get_cache_var(n)
-	if is_active == "1" and run_node and run_node ~= "" and (run_node ~= cfg_node or m:get(n, "enable_autoswitch") == "1") then
+	if cfg_node == "default" then
+		local eff_lbl = ""
+		if api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" then
+			local g_run = api.get_cache_var("ACL_GLOBAL_node") or m:get("@global[0]", "node") or ""
+			if g_run == "socks_failover" then
+				local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""
+				local fo_sec = (fo_act ~= "") and m:get(fo_act) or nil
+				local fo_rmk = (fo_sec and (fo_sec.remarks or api.get_node_remarks(fo_sec))) or fo_act
+				eff_lbl = translate("Smart Optimal") .. (fo_rmk ~= "" and (" → " .. fo_rmk) or "")
+			elseif g_run ~= "" then
+				local g_sec = m:get(g_run)
+				if g_sec and g_sec.protocol == "_shunt" then
+					local eff_def = g_sec.default_node or ""
+					if api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_SHUNT_NODE") == g_run then
+						eff_def = api.get_cache_var("socks_failover") or eff_def
+					end
+					if eff_def == "" then
+						eff_def = require("luci.passwall.util_simple_shunt").get_effective_default_node(g_sec) or ""
+					end
+					local sub_lbl = ""
+					if eff_def == "_direct" then
+						sub_lbl = translate("Direct Connection")
+					elseif eff_def == "_blackhole" then
+						sub_lbl = translate("Blackhole (Block)")
+					elseif eff_def ~= "" then
+						local d_sec = m:get(eff_def)
+						sub_lbl = (d_sec and (d_sec.remarks or api.get_node_remarks(d_sec))) or eff_def
+					end
+					eff_lbl = translate("Simple Shunt") .. (sub_lbl ~= "" and (" → " .. sub_lbl) or "")
+				elseif g_sec then
+					eff_lbl = g_sec.remarks or api.get_node_remarks(g_sec) or g_run
+				end
+			end
+		else
+			local fb_id = (run_node and run_node ~= "" and run_node ~= "default") and run_node or (m:get("@global[0]", "node") or "")
+			local fb_sec = (fb_id ~= "" and fb_id ~= "default") and m:get(fb_id) or nil
+			if fb_sec then
+				eff_lbl = (fb_sec.protocol == "_shunt") and translate("Simple Shunt") or (fb_sec.remarks or api.get_node_remarks(fb_sec) or fb_id)
+			end
+		end
+		if eff_lbl ~= "" then
+			lines[#lines + 1] = string.format(
+				'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(37,99,235,0.12);color:#2563eb;font-size:11.5px;font-weight:600;">%s: %s</span>',
+				xml.pcdata(translate("Current Node")), xml.pcdata(eff_lbl))
+		end
+	elseif is_active == "1" and run_node and run_node ~= "" and (run_node ~= cfg_node or m:get(n, "enable_autoswitch") == "1") then
 		local rn_sec = m:get(run_node)
 		if rn_sec then
 			local rmk = rn_sec.remarks or api.get_node_remarks(rn_sec) or run_node

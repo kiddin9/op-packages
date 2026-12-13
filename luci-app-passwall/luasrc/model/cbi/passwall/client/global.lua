@@ -36,7 +36,7 @@ end
 local socks_list = {}
 if has_singbox or has_xray then
 	m:foreach("socks", function(s)
-		if s.enabled == "1" and s.node then
+		if s.enabled == "1" and s.node and s.node ~= "default" then
 			socks_list[#socks_list + 1] = {
 				id = s[".name"],
 				remark = translate("Socks Config") .. " " .. string.format("[%s %s]", s.port, translate("Port")),

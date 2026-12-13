@@ -95,20 +95,40 @@ if auto_switch_tip then
 	socks_node.description = auto_switch_tip
 end
 socks_node.template = m:template_path("/cbi/nodes_listvalue")
-socks_node.group = {}
+socks_node.group = { "" }
+socks_node:value("default", translate("Follow Current Main Node"))
+socks_node.default = "default"
+socks_node.validate = function(self, value, section)
+	if value == "default" and m:get("@global[0]", "node") == section then
+		return nil, translate("This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node.")
+	end
+	return value
+end
 
----- 2. Listen Ports & Bind Scope
+---- 2. Listen Ports, Mixed Protocol, Bind Scope & Optional Authentication
 local def_socks_port = next_free_socks_port(sec_id)
-o = s:option(Value, "port", "Socks " .. translate("Listen Port"))
-o.default = tostring(def_socks_port)
-o.datatype = "range(1,65535)"
-o.rmempty = false
+local o_port = s:option(Value, "port", translate("Listen Port"))
+o_port.default = tostring(def_socks_port)
+o_port.datatype = "range(1,65535)"
+o_port.rmempty = false
+
+if has_singbox or has_xray then
+	local o_mixed = s:option(Flag, "mixed", translate("Mixed Port (SOCKS5 + HTTP)"),
+		translate("Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box & Xray nodes)."))
+	o_mixed.default = "1"
+	o_mixed.rmempty = false
+	o_mixed.forcewrite = true
+	o_mixed.cfgvalue = function(self, section)
+		local v = m:get(section, "mixed")
+		return (v == nil) and "1" or v
+	end
+end
 
 local enable_http
 if has_singbox or has_xray then
 	local saved_http = tonumber(m:get(sec_id, "http_port") or 0) or 0
-	enable_http = s:option(Flag, "_enable_http", translate("Enable HTTP Proxy"),
-		translate("Expose an additional HTTP/HTTPS proxy port alongside SOCKS5 on the same node."))
+	enable_http = s:option(Flag, "_enable_http", translate("Separate HTTP Port"),
+		translate("Optional. Expose an additional standalone HTTP port (only needed when Mixed Port is disabled or when using a standalone non-Mixed core such as native Hysteria2)."))
 	enable_http.default = "0"
 	enable_http.rmempty = false
 	enable_http.cfgvalue = function(self, section)
@@ -138,6 +158,17 @@ if has_singbox or has_xray then
 		local sp = tonumber(m:get(section, "port")) or def_socks_port
 		return tostring((sp + 1000 <= 65535) and (sp + 1000) or 8080)
 	end
+	o.validate = function(self, value, section)
+		local hp = tonumber(value)
+		if not hp or hp < 1 or hp > 65535 then
+			return nil, translate("Port must be between 1 and 65535.")
+		end
+		local sp = tonumber(o_port:formvalue(section) or m:get(section, "port"))
+		if sp and hp == sp then
+			return nil, translate("Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port.")
+		end
+		return tostring(hp)
+	end
 	o.write = function(self, section, value)
 		if enable_http and enable_http:formvalue(section) ~= "1" then
 			return m:set(section, "http_port", "0")
@@ -151,6 +182,40 @@ o = s:option(Flag, "bind_local", translate("Bind Local"),
 	translate("Listen on 0.0.0.0 by default so LAN devices can connect; enable to restrict to 127.0.0.1 (router localhost only)."))
 o.default = "0"
 o.rmempty = false
+
+local o_auth = s:option(Flag, "enable_auth", translate("Enable Authentication"),
+	translate("Require username and password on this instance (shared across Mixed, SOCKS5, and HTTP ports; recommended on shared LANs or remote access)."))
+o_auth.default = "0"
+o_auth.rmempty = false
+
+local o_user = s:option(Value, "username", translate("Username"))
+o_user:depends("enable_auth", true)
+o_user.rmempty = false
+o_user.validate = function(self, value)
+	local u = api.trim(tostring(value or ""))
+	if u == "" then
+		return nil, translate("Username cannot be empty when authentication is enabled.")
+	end
+	if u:find(":", 1, true) or u:find("[%c%s]") then
+		return nil, translate("Username cannot contain spaces, colons (:), or control characters.")
+	end
+	return u
+end
+
+local o_pass = s:option(Value, "password", translate("Password"))
+o_pass.password = true
+o_pass:depends("enable_auth", true)
+o_pass.rmempty = false
+o_pass.validate = function(self, value)
+	local p = tostring(value or "")
+	if api.trim(p) == "" then
+		return nil, translate("Password cannot be empty when authentication is enabled.")
+	end
+	if p:find("%c") then
+		return nil, translate("Password cannot contain control characters.")
+	end
+	return p
+end
 
 ---- 3. Modernized Auto Switch (Aligned with Global Failover UX)
 local o_as = s:option(Flag, "enable_autoswitch", translate("Auto Switch"))
@@ -307,6 +372,9 @@ end
 o:depends("log", true)
 
 function m.on_before_save(self)
+	if socks_node:formvalue(sec_id) == "default" then
+		self:set(sec_id, "enable_autoswitch", "0")
+	end
 	if enable_http and enable_http:formvalue(sec_id) ~= "1" then
 		self:set(sec_id, "http_port", "0")
 	end

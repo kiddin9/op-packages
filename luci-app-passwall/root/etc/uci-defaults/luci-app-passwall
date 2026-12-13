@@ -47,12 +47,11 @@ for file in \
 	proxy_ip \
 	block_host \
 	block_ip \
-	lanlist_ipv4 \
-	lanlist_ipv6 \
 	domains_excluded
 do
 	[ -f "/etc/passwall/rules/$file" ] || cp "/usr/share/passwall/rules/$file" "/etc/passwall/rules/$file"
 done
+rm -f /etc/passwall/rules/lanlist_ipv4 /etc/passwall/rules/lanlist_ipv6
 
 chmod +x /usr/share/passwall/*.sh
 
@@ -97,8 +96,42 @@ migrate_option() {
 
 migrate_option "@global[0]" tcp_node node
 uci -q delete "passwall.@global[0].udp_node"
-migrate_option "@global[0]" tcp_node_socks_port node_socks_port
-migrate_option "@global[0]" tcp_node_socks_bind_local node_socks_bind_local
+_legacy_ns_bind="$(uci -q get passwall.@global[0].node_socks_bind_local)"
+[ -z "$_legacy_ns_bind" ] && _legacy_ns_bind="$(uci -q get passwall.@global[0].tcp_node_socks_bind_local)"
+if [ "$_legacy_ns_bind" = "0" ]; then
+	_legacy_ns_port="$(uci -q get passwall.@global[0].node_socks_port)"
+	[ -z "$_legacy_ns_port" ] && _legacy_ns_port="$(uci -q get passwall.@global[0].tcp_node_socks_port)"
+	case "$_legacy_ns_port" in
+		''|*[!0-9]*) _legacy_ns_port="1070" ;;
+	esac
+	if [ "$_legacy_ns_port" -lt 1 ] 2>/dev/null || [ "$_legacy_ns_port" -gt 65535 ] 2>/dev/null; then
+		_legacy_ns_port="1070"
+	fi
+	_has_dup_sk=0
+	for _sk_sid in $(uci show passwall 2>/dev/null | grep "=socks$" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
+		if [ "$(uci -q get "passwall.${_sk_sid}.port")" = "$_legacy_ns_port" ] || [ "$(uci -q get "passwall.${_sk_sid}.node")" = "default" ]; then
+			_has_dup_sk=1
+			break
+		fi
+	done
+	if [ "$_has_dup_sk" = "0" ]; then
+		uci -q batch <<-EOF
+			set passwall.socks_main='socks'
+			set passwall.socks_main.enabled='1'
+			set passwall.socks_main.node='default'
+			set passwall.socks_main.port='${_legacy_ns_port}'
+			set passwall.socks_main.mixed='1'
+			set passwall.socks_main.bind_local='0'
+			set passwall.socks_main.enable_auth='0'
+			set passwall.socks_main.http_port='0'
+			set passwall.socks_main.log='0'
+			set passwall.@global[0].socks_enabled='1'
+		EOF
+	fi
+fi
+for _obs_opt in tcp_node_socks_port tcp_node_socks_bind_local node_socks_port node_socks_bind_local node_http_port; do
+	uci -q delete "passwall.@global[0].${_obs_opt}"
+done
 migrate_option "@global[0]" log_tcp log_node
 uci -q delete "passwall.@global[0].log_udp"
 for opt in stop_week_mode stop_time_mode stop_interval_mode start_week_mode start_time_mode start_interval_mode; do
@@ -130,7 +163,7 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 		set passwall.simpleshunt.simple_china_dns='1'
 		set passwall.simpleshunt.health_check_interval='3m'
 		set passwall.simpleshunt.failback_tolerance='30000'
-		set passwall.simpleshunt.ruleset_url_base='https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo'
+		set passwall.simpleshunt.ruleset_url_base='auto'
 		set passwall.simpleshunt.ruleset_update_interval='1d'
 	EOF
 	if ! uci -q show passwall | grep -q "=simple_shunt_rule$"; then
@@ -190,6 +223,8 @@ lua -e 'local ok, s = pcall(require, "luci.passwall.util_simple_shunt"); if ok a
 uci -q delete passwall.simpleshunt.shunt_group
 uci -q delete passwall.simpleshunt.health_check_url
 uci -q delete passwall.@global_other[0].url_test_url
+uci -q delete passwall.@global_other[0].auto_detection_time
+uci -q delete passwall.@global_other[0].show_node_info
 uci -q delete passwall.@global[0].failover_probe_url
 if [ -z "$(uci -q get passwall.@global[0].network_mode)" ]; then
 	if [ "$(uci -q get passwall.@global[0].chn_list)" = "proxy" ] && [ "$(uci -q get passwall.@global[0].tcp_proxy_mode)" = "disable" ]; then
@@ -208,6 +243,31 @@ for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=socks$/\1/p'
 done
 for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=simple_shunt_rule$/\1/p'); do
 	uci -q delete "passwall.${sid}.group"
+done
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=subscribe_list$/\1/p'); do
+	_swm="$(uci -q get "passwall.${sid}.update_week_mode")"
+	case "$_swm" in
+		0|2|3|4|5|6) uci -q set "passwall.${sid}.update_week_mode=1" ;;
+	esac
+	_stm="$(uci -q get "passwall.${sid}.update_time_mode")"
+	if [ "$_stm" = "0:00" ] || [ "$_stm" = "00:00" ]; then
+		uci -q set "passwall.${sid}.update_time_mode=04:30"
+	fi
+	_siv="$(uci -q get "passwall.${sid}.update_interval_mode")"
+	if [ -n "$_siv" ]; then
+		case "$_siv" in
+			3|6|12) ;;
+			*)
+				if [ "$_siv" -le 4 ] 2>/dev/null; then
+					uci -q set "passwall.${sid}.update_interval_mode=3"
+				elif [ "$_siv" -le 8 ] 2>/dev/null; then
+					uci -q set "passwall.${sid}.update_interval_mode=6"
+				else
+					uci -q set "passwall.${sid}.update_interval_mode=12"
+				fi
+			;;
+		esac
+	fi
 done
 for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=shunt_rules$/\1/p'); do
 	uci -q delete "passwall.${sid}"
@@ -384,8 +444,20 @@ done
 uci -q delete "passwall.@global_rules[0].enable_geoview"
 uci -q delete "passwall.@global_rules[0].geo2rule"
 uci -q delete "passwall.@global_app[0].geoview_file"
-for sid in $(uci -q show passwall | grep "\.ruleset_url_base='local'$" | cut -d '.' -sf 2); do
-	uci -q set "passwall.${sid}.ruleset_url_base=https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo"
+uci -q delete passwall.@global_rules[0].gh_proxy_url
+uci -q delete passwall.@global_app[0].gh_proxy_url
+_rw_mode="$(uci -q get passwall.@global_rules[0].update_week_mode)"
+case "$_rw_mode" in
+	0|2|3|4|5|6) uci -q set passwall.@global_rules[0].update_week_mode='1' ;;
+esac
+_rt_mode="$(uci -q get passwall.@global_rules[0].update_time_mode)"
+[ "$_rt_mode" = "0:00" ] || [ "$_rt_mode" = "00:00" ] && uci -q set passwall.@global_rules[0].update_time_mode='06:30'
+_ri_mode="$(uci -q get passwall.@global_rules[0].update_interval_mode)"
+if [ -n "$_ri_mode" ] && [ "$_ri_mode" != "6" ] && [ "$_ri_mode" != "12" ]; then
+	[ "$_ri_mode" -le 8 ] 2>/dev/null && uci -q set passwall.@global_rules[0].update_interval_mode='6' || uci -q set passwall.@global_rules[0].update_interval_mode='12'
+fi
+for sid in $(uci -q show passwall | grep -E "\.ruleset_url_base='(local|https://cdn\.jsdelivr\.net/gh/MetaCubeX/meta-rules-dat@sing/geo)'$" | cut -d '.' -sf 2); do
+	uci -q set "passwall.${sid}.ruleset_url_base=auto"
 done
 
 if [ "$(uci -q get passwall.@global[0].dns_mode)" = "sing-box" ] && [ ! -x "$(command -v sing-box)" ]; then

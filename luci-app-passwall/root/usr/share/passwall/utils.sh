@@ -58,7 +58,7 @@ config_n_get() {
 		local custom=$(uci -q get "${CONFIG}.@global[0].failover_custom_probe" 2>/dev/null)
 		case "$2" in
 			enabled|bind_local|enable_autoswitch) ret="1" ;;
-			http_port) ret="0" ;;
+			http_port|mixed|enable_auth) ret="0" ;;
 			port) ret=$(get_cache_var "FAILOVER_PORT") ;;
 			node) ret=$(get_cache_var "FAILOVER_MAIN_NODE") ;;
 			log) ret=$(uci -q get "${CONFIG}.@global[0].log_node" 2>/dev/null); ret=${ret:-0} ;;
@@ -463,6 +463,9 @@ get_new_port() {
 	local start_port=$port
 	while :; do
 		local result=$(check_port_exists "$port" "$protocol")
+		if [ -n "$(get_cache_var "reserved_socks_port_${port}")" ]; then
+			result=1
+		fi
 		if [ "$is_auto" = "1" ] && [ -n "$(get_cache_var "get_port_${port}")" ]; then
 			# The port has already been allocated, continue to the next port.
 			result=1
@@ -613,11 +616,159 @@ kill_all() {
 }
 
 gen_lanlist() {
-	cat $USER_RULES_PATH/lanlist_ipv4 | tr -s '\n' | grep -v "^#"
+	cat "${RULES_PATH}/lanlist_ipv4" | tr -s '\n' | grep -v "^#"
 }
 
 gen_lanlist_6() {
-	cat $USER_RULES_PATH/lanlist_ipv6 | tr -s '\n' | grep -v "^#"
+	cat "${RULES_PATH}/lanlist_ipv6" | tr -s '\n' | grep -v "^#"
+}
+
+collect_raw_proxy_ip_candidates() {
+	local is_rh="${1:-0}" use_proxy_all="${2:-1}"
+	[ "$use_proxy_all" = "1" ] && filter_stock_user_ip_rules proxy_ip "$is_rh"
+
+	local has_active_shunt=0
+	[ -n "$NODE" ] && [ "$(config_n_get "$NODE" protocol)" = "_shunt" ] && has_active_shunt=1
+	if [ "$has_active_shunt" != "1" ]; then
+		local _asid _anode
+		for _asid in $(uci show "${CONFIG}" 2>/dev/null | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
+			[ "$(config_n_get "$_asid" enabled)" = "1" ] || continue
+			_anode=$(config_n_get "$_asid" node)
+			if [ -n "$_anode" ] && [ "$(config_n_get "$_anode" protocol)" = "_shunt" ]; then
+				has_active_shunt=1
+				break
+			fi
+		done
+	fi
+
+	if [ "$has_active_shunt" = "1" ]; then
+		local _sdef=$(config_n_get "simpleshunt" default_node)
+		local _sid _rtgt
+		for _sid in $(uci show "${CONFIG}" 2>/dev/null | grep "=simple_shunt_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
+			[ "$(config_n_get "$_sid" enabled 1)" = "0" ] && continue
+			[ "$(config_n_get "$_sid" invert 0)" = "1" ] && continue
+			_rtgt=$(config_n_get "$_sid" node)
+			[ "$_rtgt" = "_default" ] && _rtgt="$_sdef"
+			[ "$_rtgt" = "_direct" ] || [ "$_rtgt" = "_blackhole" ] && continue
+			uci -q get "${CONFIG}.${_sid}.ip_cidrs" | tr ' ' '\n' | sed 's/#.*//'
+		done
+	fi
+}
+
+filter_routable_private_cidrs() {
+	local family="${1:-ipv4}" local_lans="${2:-}"
+	if [ "$family" = "ipv4" ]; then
+		awk -v lans="$local_lans" '
+			function parse_v4(s, out,    slash, ip, plen, n, o, i, num, sz, st) {
+				gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+				if (s == "") return 0
+				slash = index(s, "/")
+				if (slash > 0) {
+					ip = substr(s, 1, slash - 1)
+					plen = substr(s, slash + 1)
+					if (plen !~ /^[0-9]+$/) return 0
+					plen = plen + 0
+					if (plen < 8 || plen > 32) return 0
+				} else {
+					ip = s
+					plen = 32
+				}
+				n = split(ip, o, ".")
+				if (n != 4) return 0
+				num = 0
+				for (i = 1; i <= 4; i++) {
+					if (o[i] !~ /^[0-9]+$/) return 0
+					o[i] = o[i] + 0
+					if (o[i] < 0 || o[i] > 255) return 0
+					num = num * 256 + o[i]
+				}
+				sz = pow2[32 - plen]
+				st = int(num / sz) * sz
+				out["start"] = st
+				out["end"] = st + sz - 1
+				out["plen"] = plen
+				out["norm"] = sprintf("%d.%d.%d.%d%s",
+					int(st / 16777216) % 256,
+					int(st / 65536) % 256,
+					int(st / 256) % 256,
+					st % 256,
+					(plen == 32 ? "" : "/" plen))
+				return 1
+			}
+			BEGIN {
+				pow2[0] = 1
+				for (i = 1; i <= 32; i++) pow2[i] = pow2[i - 1] * 2
+				# Routable RFC 1918 & RFC 6598 blocks: 10/8, 172.16/12, 192.168/16, 100.64/10
+				r_st[1] = 167772160;  r_en[1] = 184549375
+				r_st[2] = 2886729728; r_en[2] = 2887778303
+				r_st[3] = 3232235520; r_en[3] = 3232301055
+				r_st[4] = 1681915904; r_en[4] = 1686110207
+
+				ln = split(lans, larr, /[[:space:]]+/)
+				lcnt = 0
+				for (i = 1; i <= ln; i++) {
+					if (parse_v4(larr[i], tmp)) {
+						lcnt++
+						l_st[lcnt] = tmp["start"]
+						l_en[lcnt] = tmp["end"]
+					}
+				}
+			}
+			{
+				sub(/#.*/, "")
+				if (!parse_v4($0, cur)) next
+				in_priv = 0
+				for (i = 1; i <= 4; i++) {
+					if (cur["start"] >= r_st[i] && cur["end"] <= r_en[i]) {
+						in_priv = 1
+						break
+					}
+				}
+				if (!in_priv) next
+				# Never hijack subnets overlapping the router directly attached LAN subnet
+				overlap = 0
+				for (i = 1; i <= lcnt; i++) {
+					if (!(cur["end"] < l_st[i] || cur["start"] > l_en[i])) {
+						overlap = 1
+						break
+					}
+				}
+				if (overlap) next
+				if (!seen[cur["norm"]]++) print cur["norm"]
+			}
+		'
+	else
+		awk -v lans="$local_lans" '
+			BEGIN {
+				ln = split(lans, larr, /[[:space:]]+/)
+				for (i = 1; i <= ln; i++) {
+					s = tolower(larr[i])
+					gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+					if (s != "") local_map[s] = 1
+				}
+			}
+			{
+				sub(/#.*/, "")
+				s = tolower($0)
+				gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+				if (s == "") next
+				# Match IPv6 ULA fc00::/7 only (never ::1, fe80::, ff00::)
+				if (s !~ /^f[cd][0-9a-f]?[0-9a-f]?:[0-9a-f:]*(\/[0-9]+)?$/) next
+				slash = index(s, "/")
+				if (slash > 0) {
+					plen = substr(s, slash + 1) + 0
+					if (plen < 7 || plen > 128) next
+				}
+				if (s in local_map) next
+				if (!seen[s]++) print s
+			}
+		'
+	fi
+}
+
+collect_explicit_private_proxy_cidrs() {
+	local family="${1:-ipv4}" local_lans="${2:-}" is_rh="${3:-0}" use_proxy_all="${4:-1}"
+	collect_raw_proxy_ip_candidates "$is_rh" "$use_proxy_all" | filter_routable_private_cidrs "$family" "$local_lans"
 }
 
 get_wan_ips() {

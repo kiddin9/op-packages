@@ -174,6 +174,8 @@ function s_sub.create(e, t)
 	end
 	TypedSection.create(e, uid)
 	m:set(uid, "remark", base .. idx)
+	m:set(uid, "update_week_mode", "7")
+	m:set(uid, "update_time_mode", "04:30")
 	m:set(uid, "hysteria_up_mbps", "100")
 	m:set(uid, "hysteria_down_mbps", "100")
 	m.uci:save(m.config)
@@ -264,6 +266,48 @@ o.cfgvalue = function(t, n)
 			'<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(245,158,11,0.14);color:#b45309;font-size:12px;">%s</span>',
 			xml.pcdata(expired_date))
 	end
+	local wm = tostring(m:get(n, "update_week_mode") or "")
+	local tm = api.trim(tostring(m:get(n, "update_time_mode") or ""))
+	if tm == "" or tm == "0:00" or tm == "00:00" then tm = "04:30" end
+	local iv_num = tonumber(m:get(n, "update_interval_mode"))
+	local iv = (not iv_num and "12") or (iv_num <= 4 and "3") or (iv_num <= 8 and "6" or "12")
+	local boot_on = (m:get(n, "boot_update") == "1")
+	local boot_sfx = boot_on and translate("+Boot") or ""
+	local sched_txt, sched_on = "", true
+	if wm == "7" then
+		sched_txt = translate("Daily") .. " " .. tm .. boot_sfx
+	elseif wm == "8" then
+		sched_txt = translate((iv == "3" and "Every 3 hours") or (iv == "6" and "Every 6 hours") or "Every 12 hours") .. boot_sfx
+	elseif wm ~= "" then
+		sched_txt = translate("Every Monday") .. " " .. tm .. boot_sfx
+	elseif boot_on then
+		sched_txt = translate("Boot Update")
+	else
+		sched_txt = translate("Manual Update")
+		sched_on = false
+	end
+	local edit_href = api.url("node_subscribe_config", n)
+	local sched_style = sched_on
+		and "display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(22,163,74,0.12);color:#15803d;font-size:12px;font-weight:600;text-decoration:none;"
+		or "display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(100,116,139,0.13);color:#64748b;font-size:12px;text-decoration:none;"
+	badges[#badges + 1] = string.format(
+		'<a href="%s" style="%s" title="%s">%s</a>',
+		edit_href, sched_style, xml.pcdata(translate("Click to configure subscription auto-update schedule")), xml.pcdata(sched_txt))
+	local last_ts = tonumber(m:get(n, "last_update"))
+	local last_st = tostring(m:get(n, "last_status") or "")
+	if last_ts and last_ts > 0 then
+		local is_fail = (last_st == "fail")
+		local short_t = os.date("%m-%d %H:%M", last_ts)
+		local full_t = os.date("%Y-%m-%d %H:%M:%S", last_ts)
+		local st_desc = is_fail and translate("Fetch failed")
+			or ((last_st == "unchanged") and translate("Nodes unchanged") or translate("Updated successfully"))
+		local pill_txt = (is_fail and translate("Update Failed") or translate("Updated")) .. " " .. short_t
+		local pill_tip = string.format("%s: %s (%s)", translate("Last Update"), full_t, st_desc)
+		local pill_cls = is_fail and "pw-sub-time-pill is-fail" or "pw-sub-time-pill"
+		badges[#badges + 1] = string.format(
+			'<span class="%s" title="%s">%s</span>',
+			pill_cls, xml.pcdata(pill_tip), xml.pcdata(pill_txt))
+	end
 	return '<div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center;">' .. table.concat(badges, "") .. '</div>'
 end
 
@@ -294,20 +338,7 @@ end
 m:appendTemplate("/cbi/sortable", {sectiontype = s_sub.sectiontype})
 m:appendTemplate("/node_subscribe/js", { show_batch_bar = true })
 
--- [[ 3. Sub-Tab `prefs`: List Display/Probe Preferences & Global Import Filter ]] --
-s = m:section(NamedSection, "@global_other[0]", "global_other", translate("List Display & Probe"))
-
-o = s:option(ListValue, "auto_detection_time", translate("Automatic detection delay"))
-o.default = "0"
-o.rmempty = false
-o:value("0", translate("Close"))
-o:value("icmp", "Ping")
-o:value("tcping", "TCP Ping")
-
-o = s:option(Flag, "show_node_info", translate("Show server address and port"))
-o.default = "0"
-o.rmempty = false
-
+-- [[ 3. Sub-Tab `prefs`: Global Subscription Filter & Core Preference ]] --
 s_gsub = m:section(NamedSection, "@global_subscribe[0]", "global_subscribe", translate("Global Subscription Filter & Core"))
 
 o = s_gsub:option(DynamicList, "filter_discard_list", translate("Exclude Node Keywords"),

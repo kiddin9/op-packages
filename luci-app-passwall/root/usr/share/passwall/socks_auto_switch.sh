@@ -61,6 +61,7 @@ test_url_rtt() {
 	local try="${2:-1}"
 	local timeout="${3:-3}"
 	local extra_params="$4"
+	local proxy_auth="$5"
 
 	detect_curl_retry_flag
 	[ "$curl_retry_all_errors" = "1" ] && extra_params="--retry-all-errors ${extra_params}"
@@ -68,7 +69,9 @@ test_url_rtt() {
 	local max_time=$((timeout + 3))
 	local retry_max_time=$((max_time * (try + 1) + try))
 	local raw
-	raw=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null ${extra_params} \
+	set --
+	[ -n "$proxy_auth" ] && set -- --proxy-user "$proxy_auth"
+	raw=$(/usr/bin/curl -skIL -A 'Mozilla/5.0' -o /dev/null ${extra_params} "$@" \
 		--connect-timeout "${timeout}" --max-time "${max_time}" \
 		--retry "${try}" --retry-delay 1 --retry-max-time "${retry_max_time}" \
 		-w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$url" 2>/dev/null 8>&- 9>&-) || raw="000:0:0"
@@ -152,7 +155,7 @@ test_proxy_rtt() {
 	fi
 
 	local res status ms
-	res=$(test_url_rtt "${probe_url}" "${retry_num}" "${connect_timeout}" "-x socks5h://127.0.0.1:${socks_port}")
+	res=$(test_url_rtt "${probe_url}" "${retry_num}" "${connect_timeout}" "-x socks5h://127.0.0.1:${socks_port}" "${socks_proxy_auth}")
 	status="${res%%:*}"
 	ms="${res#*:}"
 	if [ "$status" = "200" ]; then
@@ -162,7 +165,7 @@ test_proxy_rtt() {
 
 	# Second-chance confirmation after 3s pause before declaring outage on a live local port
 	sleep 3 8>&- 9>&-
-	res=$(test_url_rtt "${probe_url}" "${retry_num}" "${connect_timeout}" "-x socks5h://127.0.0.1:${socks_port}")
+	res=$(test_url_rtt "${probe_url}" "${retry_num}" "${connect_timeout}" "-x socks5h://127.0.0.1:${socks_port}" "${socks_proxy_auth}")
 	status="${res%%:*}"
 	ms="${res#*:}"
 	if [ "$status" = "200" ]; then
@@ -216,7 +219,7 @@ test_node_rtt() {
 
 	if [ -n "$reuse_now_node" ] && [ "$node_id" = "$reuse_now_node" ] && [ "$(check_port_exists "$socks_port" tcp)" -gt 0 ]; then
 		local live_res live_code live_ms
-		live_res=$(test_url_rtt "${probe_url}" 1 "${connect_timeout}" "-x socks5h://127.0.0.1:${socks_port}")
+		live_res=$(test_url_rtt "${probe_url}" 1 "${connect_timeout}" "-x socks5h://127.0.0.1:${socks_port}" "${socks_proxy_auth}")
 		live_code="${live_res%%:*}"
 		live_ms="${live_res#*:}"
 		if [ "$live_code" = "200" ] && [ "${live_ms:-0}" -gt 0 ]; then
@@ -709,6 +712,12 @@ prepare_backup_list() {
 reload_runtime_params() {
 	main_node=$(config_n_get "$id" node)
 	socks_port=$(config_n_get "$id" port 0)
+	socks_proxy_auth=""
+	if [ "$id" != "socks_failover" ] && [ "$(config_n_get "$id" enable_auth 0)" = "1" ]; then
+		local _su=$(config_n_get "$id" username)
+		local _sp=$(config_n_get "$id" password)
+		[ -n "$_su" ] && [ -n "$_sp" ] && socks_proxy_auth="${_su}:${_sp}"
+	fi
 	delay=$(config_n_get "$id" autoswitch_testing_time 30)
 	connect_timeout=$(config_n_get "$id" autoswitch_connect_timeout 3)
 	retry_num=$(config_n_get "$id" autoswitch_retry_num 1)

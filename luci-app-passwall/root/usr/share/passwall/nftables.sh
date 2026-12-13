@@ -8,6 +8,7 @@ NFTABLE_NAME="inet passwall"
 NFTSET_LOCAL="psw_local"
 NFTSET_WAN="psw_wan"
 NFTSET_LAN="psw_lan"
+NFTSET_LAN_PROXY="psw_lan_proxy"
 NFTSET_VPS="psw_vps"
 NFTSET_SHUNT="psw_shunt"
 NFTSET_GFW="psw_gfw"
@@ -19,6 +20,7 @@ NFTSET_BLOCK="psw_block"
 NFTSET_LOCAL6="psw_local6"
 NFTSET_WAN6="psw_wan6"
 NFTSET_LAN6="psw_lan6"
+NFTSET_LAN_PROXY6="psw_lan_proxy6"
 NFTSET_VPS6="psw_vps6"
 NFTSET_SHUNT6="psw_shunt6"
 NFTSET_GFW6="psw_gfw6"
@@ -1105,6 +1107,24 @@ add_firewall_rule() {
 		[ -n "$lan_ip6" ] && echo $lan_ip6 | insert_nftset $NFTSET_LAN6
 	}
 
+	local _lan_proxy_v4=$(collect_explicit_private_proxy_cidrs ipv4 "$lan_ip" "$_nft_rh" "$USE_PROXY_LIST_ALL")
+	local _lan_proxy_v6=$(collect_explicit_private_proxy_cidrs ipv6 "$lan_ip6" "$_nft_rh" "$USE_PROXY_LIST_ALL")
+	local _has_lan_proxy_v4=0 _has_lan_proxy_v6=0
+	[ -n "$_lan_proxy_v4" ] && {
+		gen_nftset $NFTSET_LAN_PROXY ipv4_addr 0
+		nft "flush set $NFTABLE_NAME $NFTSET_LAN_PROXY" 2>/dev/null
+		printf '%s\n' "$_lan_proxy_v4" | insert_nftset $NFTSET_LAN_PROXY
+		_has_lan_proxy_v4=1
+		echolog "  - 检测到显式代理私有 IPv4 网段，已自动开启内网穿透放行：$(echo $_lan_proxy_v4)"
+	}
+	[ -n "$_lan_proxy_v6" ] && {
+		gen_nftset $NFTSET_LAN_PROXY6 ipv6_addr 0
+		nft "flush set $NFTABLE_NAME $NFTSET_LAN_PROXY6" 2>/dev/null
+		printf '%s\n' "$_lan_proxy_v6" | insert_nftset $NFTSET_LAN_PROXY6
+		_has_lan_proxy_v6=1
+		echolog "  - 检测到显式代理私有 IPv6 网段，已自动开启内网穿透放行：$(echo $_lan_proxy_v6)"
+	}
+
 	update_wan_sets "log"
 	add_fw4_flow_offload_bypass
 
@@ -1172,13 +1192,23 @@ add_firewall_rule() {
 	#ipv4 tproxy mode and udp
 	nft "add chain $NFTABLE_NAME PSW_MANGLE"
 	nft "flush chain $NFTABLE_NAME PSW_MANGLE"
-	nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_LAN counter return"
+	if [ "$_has_lan_proxy_v4" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_LOCAL counter return"
+		nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_LAN ip daddr != @$NFTSET_LAN_PROXY counter return"
+	else
+		nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_LAN counter return"
+	fi
 	nft "add rule $NFTABLE_NAME PSW_MANGLE ip daddr @$NFTSET_VPS counter return"
 	nft "add rule $NFTABLE_NAME PSW_MANGLE ct direction reply counter return"
 
 	nft "add chain $NFTABLE_NAME PSW_OUTPUT_MANGLE"
 	nft "flush chain $NFTABLE_NAME PSW_OUTPUT_MANGLE"
-	nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_LAN counter return"
+	if [ "$_has_lan_proxy_v4" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_LOCAL counter return"
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_LAN ip daddr != @$NFTSET_LAN_PROXY counter return"
+	else
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_LAN counter return"
+	fi
 	nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE ip daddr @$NFTSET_VPS counter return"
 	[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE" "ip daddr" "$NFTSET_BLOCK" "counter reject"
 	[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE" "ip daddr" "$NFTSET_WHITE" "counter return"
@@ -1194,13 +1224,23 @@ add_firewall_rule() {
 	[ -z "${is_tproxy}" ] && {
 		nft "add chain $NFTABLE_NAME PSW_NAT"
 		nft "flush chain $NFTABLE_NAME PSW_NAT"
+		if [ "$_has_lan_proxy_v4" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_NAT ip daddr @$NFTSET_LOCAL counter return"
+		nft "add rule $NFTABLE_NAME PSW_NAT ip daddr @$NFTSET_LAN ip daddr != @$NFTSET_LAN_PROXY counter return"
+	else
 		nft "add rule $NFTABLE_NAME PSW_NAT ip daddr @$NFTSET_LAN counter return"
+	fi
 		nft "add rule $NFTABLE_NAME PSW_NAT ip daddr @$NFTSET_VPS counter return"
 		nft "add rule $NFTABLE_NAME dstnat ip protocol tcp counter jump PSW_NAT"
 
 		nft "add chain $NFTABLE_NAME PSW_OUTPUT_NAT"
 		nft "flush chain $NFTABLE_NAME PSW_OUTPUT_NAT"
+		if [ "$_has_lan_proxy_v4" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_NAT ip daddr @$NFTSET_LOCAL counter return"
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_NAT ip daddr @$NFTSET_LAN ip daddr != @$NFTSET_LAN_PROXY counter return"
+	else
 		nft "add rule $NFTABLE_NAME PSW_OUTPUT_NAT ip daddr @$NFTSET_LAN counter return"
+	fi
 		nft "add rule $NFTABLE_NAME PSW_OUTPUT_NAT ip daddr @$NFTSET_VPS counter return"
 		[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_NAT" "ip daddr" "$NFTSET_BLOCK" "counter reject"
 		[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_NAT" "ip daddr" "$NFTSET_WHITE" "counter return"
@@ -1217,13 +1257,23 @@ add_firewall_rule() {
 	#ipv6 tproxy mode and udp
 	nft "add chain $NFTABLE_NAME PSW_MANGLE_V6"
 	nft "flush chain $NFTABLE_NAME PSW_MANGLE_V6"
-	nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
+	if [ "$_has_lan_proxy_v6" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_LOCAL6 counter return"
+		nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 ip6 daddr != @$NFTSET_LAN_PROXY6 counter return"
+	else
+		nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
+	fi
 	nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ip6 daddr @$NFTSET_VPS6 counter return"
 	nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 ct direction reply counter return"
 
 	nft "add chain $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6"
 	nft "flush chain $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6"
-	nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
+	if [ "$_has_lan_proxy_v6" = "1" ]; then
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LOCAL6 counter return"
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 ip6 daddr != @$NFTSET_LAN_PROXY6 counter return"
+	else
+		nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
+	fi
 	nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_VPS6 counter return"
 	[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_BLOCK6" "counter reject"
 	[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_WHITE6" "counter return"
@@ -1503,7 +1553,7 @@ delete_nftables_batch() {
 
 	local sets="$NFTSET_LOCAL $NFTSET_LOCAL6"
 	sets="$sets $NFTSET_WAN $NFTSET_WAN6"
-	sets="$sets $NFTSET_LAN $NFTSET_LAN6"
+	sets="$sets $NFTSET_LAN $NFTSET_LAN6 $NFTSET_LAN_PROXY $NFTSET_LAN_PROXY6"
 	sets="$sets $NFTSET_VPS $NFTSET_VPS6"
 	#sets="$sets $NFTSET_SHUNT $NFTSET_SHUNT6"
 	sets="$sets $NFTSET_SHUNT_STATIC $NFTSET_SHUNT6_STATIC"

@@ -503,6 +503,56 @@ table td, .table .td {
 		font-weight: bold;
 		opacity: 1;
 	}
+
+	.pw-node-addr {
+		font-size: 12px;
+		line-height: 1.35;
+		margin-top: 2px;
+		color: #64748b;
+		word-break: break-all;
+	}
+
+	html[data-darkmode="true"] .pw-node-addr {
+		color: #94a3b8;
+	}
+
+	#node_list:not(.pw-show-node-addr) .pw-node-addr {
+		display: none !important;
+	}
+
+	.pw-nl-toggles {
+		display: inline-flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin-left: auto;
+		padding: 3px 10px;
+		border-radius: 999px;
+		background: rgba(100, 116, 139, 0.1);
+		border: 1px solid rgba(100, 116, 139, 0.2);
+		font-size: 12.5px;
+		line-height: 1.4;
+	}
+
+	html[data-darkmode="true"] .pw-nl-toggles {
+		background: rgba(148, 163, 184, 0.12);
+		border-color: rgba(148, 163, 184, 0.24);
+	}
+
+	.pw-nl-toggles label {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		margin: 0 !important;
+		cursor: pointer;
+		user-select: none;
+		white-space: nowrap;
+	}
+
+	.pw-nl-toggles input[type="checkbox"] {
+		margin: 0 !important;
+		cursor: pointer;
+	}
 </style>
 
 <script type="text/javascript">
@@ -554,8 +604,23 @@ table td, .table .td {
 
 <script type="text/javascript">
 	//<![CDATA[
-	let auto_detection_time = "<%=map:get("@global_other[0]", "auto_detection_time") or "0"%>"
-	let show_node_info = "<%=map:get("@global_other[0]", "show_node_info") or "0"%>"
+	const PW_LS_AUTO_TCPING = "pw_nl_auto_tcping";
+	const PW_LS_SHOW_ADDR = "pw_nl_show_addr";
+	function pwReadLocalPref(key, defVal) {
+		try {
+			const v = window.localStorage && localStorage.getItem(key);
+			return (v === "0" || v === "1") ? v : defVal;
+		} catch (e) {
+			return defVal;
+		}
+	}
+	function pwWriteLocalPref(key, val) {
+		try {
+			if (window.localStorage) localStorage.setItem(key, val);
+		} catch (e) {}
+	}
+	let auto_detection_time = (pwReadLocalPref(PW_LS_AUTO_TCPING, "1") === "1") ? "tcping" : "0";
+	let show_node_info = pwReadLocalPref(PW_LS_SHOW_ADDR, "0");
 
 	var ajax = {
 		list: [],
@@ -935,8 +1000,37 @@ table td, .table .td {
 		}
 	}
 
-	function ping_node(cbi_id, dom, type) {
-		if (dom.dataset.busy == "1" || !cbi_id) return;
+	function readCachedTcping(address, port) {
+		if (!address || !port) return null;
+		try {
+			const raw = window.localStorage && localStorage.getItem("tcping:" + address + ":" + port);
+			if (!raw) return null;
+			const obj = JSON.parse(raw);
+			if (obj && obj.savetime && (Date.now() - obj.timestamp) < obj.savetime) {
+				return obj;
+			}
+			localStorage.removeItem("tcping:" + address + ":" + port);
+		} catch (e) {}
+		return null;
+	}
+
+	function saveCachedPing(type, address, port, val) {
+		if ((type !== "tcping" && type !== "icmp") || !address) return;
+		try {
+			if (!window.localStorage) return;
+			localStorage.setItem(type + ":" + address + ":" + port, JSON.stringify({
+				timestamp: Date.now(),
+				savetime: (val >= 0 ? 150 : 60) * 1000,
+				value: val
+			}));
+		} catch (e) {}
+	}
+
+	function ping_node(cbi_id, dom, type, onDone) {
+		if (!dom || dom.dataset.busy == "1" || !cbi_id) {
+			if (typeof onDone === "function") onDone();
+			return;
+		}
 		const full = get_address_full(cbi_id);
 		if ((type == "icmp" && full.address != "" ) || (type == "tcping" && full.address != "" && full.port != "")) {
 			dom.dataset.busy = "1";
@@ -953,20 +1047,123 @@ table td, .table .td {
 					if (x && x.status == 200 && result) {
 						if (result.ping == null || String(result.ping).trim() == "") {
 							text = "<%:Timeout%>";
+							saveCachedPing(type, full.address, full.port, -1);
 						} else {
-							var ping = parseInt(result.ping);
+							var ping = parseInt(result.ping, 10);
 							if (ping < 100)
 								color = "green";
 							else if (ping < 200)
 								color = "#fb9a05";
 							text = result.ping + " ms";
+							saveCachedPing(type, full.address, full.port, ping);
 						}
 					}
 					dom.innerText = text;
 					dom.style.color = color;
 					dom.dataset.busy = "0";
+					if (typeof onDone === "function") onDone();
 				}
 			);
+		} else {
+			if (typeof onDone === "function") onDone();
+		}
+	}
+
+	let _batchTcpingState = null;
+	function tcping_visible_nodes(btn) {
+		if (_batchTcpingState && _batchTcpingState.running) {
+			_batchTcpingState.stop = true;
+			return;
+		}
+		const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+		if (!visibleContainer) return;
+		const rows = Array.from(visibleContainer.querySelectorAll("tr.cbi-section-table-row")).filter(r => !r.classList.contains("pw-row-hidden"));
+		const checkedRows = rows.filter(r => {
+			const chk = r.querySelector(".nodes_select");
+			return chk && chk.checked;
+		});
+		const targetRows = checkedRows.length > 0 ? checkedRows : rows;
+		const tasks = [];
+		targetRows.forEach(r => {
+			const id = r.id.replace("cbi-<%=appname%>-", "");
+			const full = get_address_full(id);
+			const link = r.querySelector("td.pw-tcping a");
+			if (id && full.address && full.port && link) {
+				tasks.push({ id: id, dom: link });
+			}
+		});
+		if (tasks.length === 0) return;
+		const origLabel = btn.dataset.origLabel || btn.value;
+		btn.dataset.origLabel = origLabel;
+		const state = { running: true, stop: false, done: 0, total: tasks.length, idx: 0, active: 0 };
+		_batchTcpingState = state;
+		const updateBtn = () => {
+			btn.value = "<%:Stop Test%> (" + state.done + "/" + state.total + ")";
+		};
+		const finishIfDone = () => {
+			if (state.active === 0 && (state.stop || state.idx >= state.total)) {
+				state.running = false;
+				btn.value = origLabel;
+			}
+		};
+		const nextTask = () => {
+			if (state.stop || state.idx >= state.total) {
+				finishIfDone();
+				return;
+			}
+			const item = tasks[state.idx++];
+			state.active++;
+			ping_node(item.id, item.dom, "tcping", function() {
+				state.active--;
+				state.done++;
+				if (state.running) updateBtn();
+				nextTask();
+			});
+		};
+		updateBtn();
+		const workers = Math.min(8, tasks.length);
+		for (let w = 0; w < workers; w++) {
+			nextTask();
+		}
+	}
+
+	function toggle_show_node_addr(chk) {
+		show_node_info = (chk && chk.checked) ? "1" : "0";
+		pwWriteLocalPref(PW_LS_SHOW_ADDR, show_node_info);
+		const root = document.getElementById("node_list");
+		if (root) {
+			root.classList.toggle("pw-show-node-addr", show_node_info === "1");
+		}
+	}
+
+	function toggle_auto_tcping(chk) {
+		const on = !!(chk && chk.checked);
+		pwWriteLocalPref(PW_LS_AUTO_TCPING, on ? "1" : "0");
+		auto_detection_time = on ? "tcping" : "0";
+		if (on) {
+			const spans = document.getElementsByClassName("tcping_value");
+			for (let i = 0; i < spans.length; i++) {
+				const a = spans[i].firstElementChild;
+				if (a && a.innerText.trim() === "<%:Test%>") {
+					a.innerText = "---";
+					a.style.color = "inherit";
+				}
+			}
+			pingAllNodes();
+		} else {
+			ajax.abortAll();
+			const spans = document.getElementsByClassName("tcping_value");
+			for (let i = 0; i < spans.length; i++) {
+				const cbi_id = spans[i].getAttribute("cbiid");
+				const a = spans[i].firstElementChild;
+				if (a && a.innerText.trim() === "---") {
+					a.innerText = "<%:Test%>";
+					a.style.color = "";
+					a.onclick = function () {
+						ping_node(cbi_id, this, "tcping");
+					};
+				}
+			}
 		}
 	}
 
@@ -1462,15 +1659,32 @@ table td, .table .td {
 <div class="pw-toolbar" id="pw_nodelist_toolbar">
 	<input class="btn cbi-button cbi-button-add" type="button" onclick="node_action('add')" value="<%:Add%>" />
 	<input class="btn cbi-button cbi-button-add" type="button" onclick="add_link_div.open()" value="<%:Add the node via the link%>" />
+	<input class="btn cbi-button cbi-button-apply" type="button" id="batch_tcping_btn" onclick="tcping_visible_nodes(this)" value="<%:Batch TCPing%>" />
 	<input class="btn cbi-button cbi-button-apply" type="button" id="batch_urltest_btn" onclick="urltest_visible_nodes(this)" value="<%:Batch URL Test%>" />
 	<input class="btn cbi-button cbi-button-remove" type="button" onclick="node_action('del_all')" value="<%:Clear all nodes%>" />
 	<input class="btn cbi-button cbi-button-remove" type="button" onclick="delete_select_nodes()" value="<%:Delete select nodes%>" />
 	<input class="btn cbi-button cbi-button-edit" type="button" id="select_all_btn" onclick="checked_all_node(this)" value="<%:Select all%>" />
 	<input class="btn cbi-button cbi-button-edit" type="button" onclick="reassign_group_div.open()" value="<%:Reassign Group%>" />
-	<input class="btn cbi-button cbi-button-apply" type="submit" name="cbi.apply" value="<%:Save & Apply%>" />
-	<!--<input class="btn cbi-button cbi-button-save" type="submit" name="cbi.save" value="<%:Save%>" />-->
-	<!--<input class="btn cbi-button cbi-button-reset" type="button" value="<%:Reset%>" onclick="location.href='<%=REQUEST_URI%>'" />-->
+	<button class="btn cbi-button cbi-button-apply" type="submit" name="cbi.apply" value="1"><%:Save & Apply%></button>
+	<span class="pw-nl-toggles">
+		<label title="<%:Automatically test TCPing on page load (cached for 2.5m; uncheck for large node lists)%>">
+			<input type="checkbox" id="pw_toggle_auto_tcping" onchange="toggle_auto_tcping(this)" />
+			<span><%:Auto TCPing%></span>
+		</label>
+		<label title="<%:Temporarily display server address and port below node remarks%>">
+			<input type="checkbox" id="pw_toggle_show_addr" onchange="toggle_show_node_addr(this)" />
+			<span><%:Show Address%></span>
+		</label>
+	</span>
 </div>
+<script type="text/javascript">
+	(function() {
+		var cAuto = document.getElementById("pw_toggle_auto_tcping");
+		var cAddr = document.getElementById("pw_toggle_show_addr");
+		if (cAuto) cAuto.checked = (auto_detection_time === "tcping");
+		if (cAddr) cAddr.checked = (show_node_info === "1");
+	})();
+</script>
 
 <script type="text/template" id="nodes-table-template">
 	<<%=section_tag%> class="cbi-section cbi-tblsection" id="cbi-<%=appname%>-nodes-{{group}}-fieldset">
@@ -1646,15 +1860,31 @@ table td, .table .td {
 						var newDom = node_template.cloneNode(true);
 						newDom.classList.add("cbi-rowstyle-" + (i % 2 + 1));
 						var innerHTML = newDom.innerHTML;
-						if (auto_detection_time != "icmp" && o["address"]) {
+						let _probe_port = o["port"] || (_port ? String(_port).split(/[:-]/)[0] : "");
+						if (o["address"]) {
 							innerHTML = innerHTML.split("{{ping}}").join('<span class="ping"><a href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'icmp\')"><%:Test%></a></span>');
 						} else {
-							innerHTML = innerHTML.split("{{ping}}").join('<span class="ping_value" cbiid="{{id}}"><a href="javascript:void(0)" style="color:inherit">---</a></span>');
+							innerHTML = innerHTML.split("{{ping}}").join('<span class="ping_value" cbiid="{{id}}">---</span>');
 						}
-						if (auto_detection_time != "tcping" && o["address"] && o["port"]) {
-							innerHTML = innerHTML.split("{{tcping}}").join('<span class="ping"><a href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')"><%:Test%></a></span>');
+						if (o["address"] && _probe_port) {
+							if (auto_detection_time === "tcping") {
+								innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')" style="color:inherit">---</a></span>');
+							} else {
+								const _cached = readCachedTcping(o["address"], _probe_port);
+								if (_cached) {
+									let _cColor = "red";
+									let _cText = "<%:Timeout%>";
+									if (_cached.value >= 0) {
+										_cText = _cached.value + " ms";
+										_cColor = _cached.value < 100 ? "green" : (_cached.value < 200 ? "#fb9a05" : "red");
+									}
+									innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')" style="color:' + _cColor + '">' + _cText + '</a></span>');
+								} else {
+									innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')"><%:Test%></a></span>');
+								}
+							}
 						} else {
-							innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a href="javascript:void(0)" style="color:inherit">---</a></span>');
+							innerHTML = innerHTML.split("{{tcping}}").join('<span class="ping" cbiid="{{id}}">---</span>');
 						}
 						let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_balancing" || o["protocol"] === "_iface");
 						if ((o["address"] && _port) || _is_virtual_testable) {
@@ -1665,19 +1895,15 @@ table td, .table .td {
 						innerHTML = innerHTML.split("{{id}}").join(o[".name"]);
 						innerHTML = innerHTML.split("{{group}}").join(escape_html(o["group"] || ""));
 						let node_remarks = get_remarks_name(o);
-						if (show_node_info == "1") {
-							if (_port) _port = String(_port).replace(/:/g, '-');
-							if (o["address"] && _port) {
-								let _address = o["address"]
-								if (o["full_address"])
-									_address = o["full_address"]
-								node_remarks += "<br>" + escape_html(_address) + ":" + escape_html(_port)
-							}
+						if (_port && o["address"]) {
+							let _disp_port = String(_port).replace(/:/g, '-');
+							let _address = o["full_address"] || o["address"];
+							node_remarks += '<div class="pw-node-addr">' + escape_html(_address) + ':' + escape_html(_disp_port) + '</div>';
 						}
 						innerHTML = innerHTML.split("{{remarks}}").join(node_remarks);
 						innerHTML = innerHTML.split("{{remarks_val}}").join(escape_html(o["remarks"] || ""));
 						innerHTML = innerHTML.split("{{address_val}}").join(escape_html(o["address"] || ""));
-						innerHTML = innerHTML.split("{{port_val}}").join(escape_html(o["port"] || ""));
+						innerHTML = innerHTML.split("{{port_val}}").join(escape_html(_probe_port));
 						innerHTML = innerHTML.split("{{protocol}}").join(escape_html(o["protocol"] || ""));
 
 						node_tr_html += innerHTML
@@ -1728,7 +1954,9 @@ table td, .table .td {
 					'</div>';
 			}
 
-			document.getElementById("node_list").innerHTML = emptyGuideHtml + addTabDOM(tab_ul_li_html, tab_content_html);
+			const nodeListRoot = document.getElementById("node_list");
+			nodeListRoot.classList.toggle("pw-show-node-addr", show_node_info === "1");
+			nodeListRoot.innerHTML = emptyGuideHtml + addTabDOM(tab_ul_li_html, tab_content_html);
 
 			for (let group in group_nodes) {
 				cbi_t_add("<%=appname%>.nodes", group)

@@ -37,15 +37,34 @@ local sub_count = tonumber(self.sub_count) or 0
 		background: rgba(96, 165, 250, 0.22);
 		color: #60a5fa;
 	}
+	.pw-sub-time-pill {
+		display: inline-block;
+		padding: 1px 8px;
+		border-radius: 999px;
+		font-size: 12px;
+		background: rgba(100, 116, 139, 0.12);
+		color: #475569;
+	}
+	.pw-sub-time-pill.is-fail {
+		background: rgba(239, 68, 68, 0.13);
+		color: #dc2626;
+		font-weight: 600;
+	}
+	html[data-darkmode="true"] .pw-sub-time-pill {
+		background: rgba(148, 163, 184, 0.18);
+		color: #cbd5e1;
+	}
+	html[data-darkmode="true"] .pw-sub-time-pill.is-fail {
+		background: rgba(248, 113, 113, 0.22);
+		color: #f87171;
+	}
 </style>
 <style id="pw_nm_view_style">
 <% if init_tab == "subscribe" then -%>
 #pw_nodelist_toolbar,
 #node_list,
 .pw-nm-prefs-card,
-.cbi-section[id="cbi-<%=appname%>-@global_other[0]"],
 .cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],
-.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) {
 	display: none !important;
 }
@@ -64,9 +83,7 @@ local sub_count = tonumber(self.sub_count) or 0
 .cbi-section:has(> #cbi-<%=appname%>-subscribe_list),
 #pw_sub_batch_bar,
 .pw-nm-prefs-card,
-.cbi-section[id="cbi-<%=appname%>-@global_other[0]"],
 .cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],
-.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) {
 	display: none !important;
 }
@@ -103,7 +120,6 @@ local sub_count = tonumber(self.sub_count) or 0
 			var card = (el.closest && el.closest(".cbi-section")) || el;
 			card.classList.add(cls);
 		}
-		tagCard("cbi-<%=appname%>-@global_other[0]", "pw-nm-prefs-card");
 		tagCard("cbi-<%=appname%>-@global_subscribe[0]", "pw-nm-prefs-card");
 		tagCard("cbi-<%=appname%>-subscribe_list", "pw-nm-sub-card");
 	};
@@ -126,9 +142,7 @@ local sub_count = tonumber(self.sub_count) or 0
 			if (mode === "subscribe") {
 				st.textContent = [
 					'#pw_nodelist_toolbar, #node_list, .pw-nm-prefs-card,',
-					'.cbi-section[id="cbi-<%=appname%>-@global_other[0]"],',
 					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
-					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]),',
 					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
 				].join(" ");
 			} else if (mode === "prefs") {
@@ -143,9 +157,7 @@ local sub_count = tonumber(self.sub_count) or 0
 					'.pw-nm-sub-card, #cbi-<%=appname%>-subscribe_list,',
 					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
 					'#pw_sub_batch_bar, .pw-nm-prefs-card,',
-					'.cbi-section[id="cbi-<%=appname%>-@global_other[0]"],',
 					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
-					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]),',
 					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
 				].join(" ");
 			}
@@ -216,7 +228,7 @@ local sub_count = tonumber(self.sub_count) or 0
 		} catch (e) {}
 		if (document.querySelector('#cbi-<%=appname%>-subscribe_list .cbi-input-invalid, #cbi-<%=appname%>-subscribe_list .cbi-value-error')) {
 			target = "subscribe";
-		} else if (document.querySelector('[id="cbi-<%=appname%>-@global_other[0]"] .cbi-input-invalid, [id="cbi-<%=appname%>-@global_subscribe[0]"] .cbi-input-invalid')) {
+		} else if (document.querySelector('[id="cbi-<%=appname%>-@global_subscribe[0]"] .cbi-input-invalid')) {
 			target = "prefs";
 		}
 		if (target && window.pwNodeMgrActiveTab !== target) {

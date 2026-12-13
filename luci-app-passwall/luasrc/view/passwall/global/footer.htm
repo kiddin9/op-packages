@@ -285,7 +285,11 @@ local sid = "@global[0]"
 			return;
 		}
 		let to_url = '<%=api.url("node_config")%>/' + node_select_value;
-		if (node_select_value.indexOf("socks_") === 0) {
+		if (node_select_value === "default") {
+			to_url = '<%=api.url("index")%>';
+		} else if (node_select_value === "simpleshunt") {
+			to_url = '<%=api.url("simple_shunt")%>';
+		} else if (node_select_value.indexOf("socks_") === 0) {
 			to_url = '<%=api.url("socks_config")%>/' + node_select_value;
 		}
 		location.href = to_url;

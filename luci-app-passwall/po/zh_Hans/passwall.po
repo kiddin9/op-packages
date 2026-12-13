@@ -3270,3 +3270,222 @@ msgstr "客户端透明代理已关"
 
 msgid "Localhost Proxy Off"
 msgstr "本机透明代理已关"
+
+msgid "Global traffic and domain/IP shunting are currently managed centrally by Simple Shunt. Lists on this tab apply when using a normal proxy node (or when Simple Shunt full takeover is turned off)."
+msgstr "当前由「简洁分流」统一接管全局流量与域名/IP 分流；本页列表在使用普通节点（或关闭简洁分流全接管）时生效。"
+
+msgid "One IPv4/IPv6 address or CIDR per line. Matched destination IPs are routed via proxy (explicit remote private subnets such as 10.8.0.0/16 automatically penetrate built-in RFC private direct exemptions)."
+msgstr "每行一个 IPv4/IPv6 地址或网段，命中的目标 IP 强制走代理（显式填入远端内网段如 10.8.0.0/16 时，会自动穿透内置私网直连豁免）。"
+
+msgid "Must be a valid HTTP(S) URL."
+msgstr "必须为有效的 HTTP(S) 链接地址。"
+
+msgid "At least one valid rule source URL is required."
+msgstr "至少需要保留一条有效的规则源地址。"
+
+msgid "Sing-Box Simple Shunt automatically downloads and refreshes .srs rule sets according to Shunt Parameters; the GFW/China/Geosite files below serve normal node presets, hybrid shunting, and geosite: tag expansion."
+msgstr "Sing-Box 简洁分流会按“分流参数”自动下载并刷新 .srs 规则集；下方 GFW / 中国大陆列表与 Geosite 库供普通节点分流预设、混合分流模式及 geosite: 标签展开使用。"
+
+msgid "Advanced: Custom Rule Source URLs"
+msgstr "高级：自定义规则源地址"
+
+msgid "Customized"
+msgstr "已自定义"
+
+msgid "Recommended Defaults"
+msgstr "默认推荐源"
+
+msgid "Sing-Box .srs Rule-Set Mirror"
+msgstr "Sing-Box .srs 规则集源"
+
+msgid "Preconfigured with actively maintained upstream feeds. Multi-source lists merge and deduplicate automatically, skipping any unreachable sub-source without aborting."
+msgstr "默认已内置持续维护的推荐源；多源列表自动合并去重，单个子源异常时自动跳过而不中断整体更新。"
+
+msgid "Restore Default Sources"
+msgstr "恢复默认推荐源"
+
+msgid "Restore all rule source URLs to the built-in recommended defaults?"
+msgstr "确认将所有规则下载源恢复为内置的默认推荐地址吗？"
+
+msgid "Recommended"
+msgstr "推荐"
+
+msgid "Main List"
+msgstr "主列表"
+
+msgid "Add-on"
+msgstr "附加增补"
+
+msgid "Multiple sources merge and deduplicate automatically. Keep at least one [Main List] when adding [Add-on] items."
+msgstr "多条源地址会自动合并去重；添加 [附加增补] 子集时请务必同时保留至少一条 [主列表]。"
+
+msgid "Used by Xray routing and ChinaDNS-NG geosite: tag expansion."
+msgstr "供 Xray 路由分流及 ChinaDNS-NG 的 geosite: 域名标签展开共同使用。"
+
+msgid "Used to expand geosite: tags in Custom Rule Lists and Simple Shunt Hybrid Mode."
+msgstr "供“自定义规则列表”与简洁分流混合模式中的 geosite: 域名标签展开使用。"
+
+msgid "for geosite: tag expansion"
+msgstr "供 geosite: 标签展开"
+
+msgid "Auto (GitHub Raw when proxied, jsDelivr CDN when direct)"
+msgstr "自动（代理连通直连 GitHub，未代理走 jsDelivr 镜像）"
+
+msgid "Daily (Recommended)"
+msgstr "每天定时（推荐）"
+
+msgid "Weekly (Every Monday)"
+msgstr "每周定时（每周一）"
+
+msgid "Fixed Interval"
+msgstr "定时间隔"
+
+msgid "Recommended after 06:00 when upstream daily rule builds complete."
+msgstr "建议设为 06:00 之后（上游每日规则库通常在凌晨 05:00~06:00 完成构建发布）。"
+
+msgid "Update Interval"
+msgstr "更新间隔"
+
+msgid "Every 6 hours"
+msgstr "每 6 小时"
+
+msgid "Every 12 hours"
+msgstr "每 12 小时"
+
+msgid "Auto Update"
+msgstr "自动更新"
+
+msgid "Checked items participate in scheduled & batch updates:"
+msgstr "勾选控制自动更新与批量更新："
+
+msgid "Select All"
+msgstr "全选"
+
+msgid "Clear"
+msgstr "清空"
+
+msgid "Update only this rule file now without changing scheduled auto-update selection"
+msgstr "仅立即单独更新此项规则，不改变自动更新勾选范围"
+
+msgid "Update"
+msgstr "单更"
+
+msgid "Update Selected"
+msgstr "手动更新已勾选"
+
+msgid "Auto Update: Disabled"
+msgstr "自动更新：已关闭"
+
+msgid "Auto Update: Enabled (no rules checked)"
+msgstr "自动更新：已开启（未勾选规则项）"
+
+msgid "Daily"
+msgstr "每天"
+
+msgid "Every %s hours"
+msgstr "每 %s 小时"
+
+msgid "Auto Update:"
+msgstr "自动更新："
+
+msgid "%d selected"
+msgstr "已选 %d 项"
+
+msgid "Mixed Port (SOCKS5 + HTTP)"
+msgstr "混合端口 (Mixed: SOCKS5 + HTTP)"
+
+msgid "Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box & Xray nodes)."
+msgstr "在上方同一监听端口同时支持 SOCKS5（含 UDP）与 HTTP/HTTPS 代理请求（Sing-Box 与 Xray 节点下自动生效）。"
+
+msgid "Separate HTTP Port"
+msgstr "额外独立 HTTP 端口"
+
+msgid "Optional. Expose an additional standalone HTTP port (only needed when Mixed Port is disabled or when using a standalone non-Mixed core such as native Hysteria2)."
+msgstr "可选。额外开放一个独立 HTTP 端口（仅在关闭混合端口，或使用原生 Hysteria2 等不支持单端口混合的独立核心时需要）。"
+
+msgid "Port must be between 1 and 65535."
+msgstr "端口号必须在 1 到 65535 之间。"
+
+msgid "Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port."
+msgstr "独立 HTTP 端口不能与主监听端口相同；如需单端口复用请直接开启上方的“混合端口”。"
+
+msgid "Enable Authentication"
+msgstr "启用账号认证"
+
+msgid "Require username and password on this instance (shared across Mixed, SOCKS5, and HTTP ports; recommended on shared LANs or remote access)."
+msgstr "为此代理实例开启账号密码校验（同实例下的 Mixed、SOCKS5 与 HTTP 端口统一共用同一套账密；建议在共享局域网或外网连回场景开启）。"
+
+msgid "Username cannot be empty when authentication is enabled."
+msgstr "启用账号认证时用户名不能为空。"
+
+msgid "Username cannot contain spaces, colons (:), or control characters."
+msgstr "用户名不能包含空格、冒号 (:) 或控制字符。"
+
+msgid "Password cannot be empty when authentication is enabled."
+msgstr "启用账号认证时密码不能为空。"
+
+msgid "Password cannot contain control characters."
+msgstr "密码不能包含控制字符。"
+
+msgid "Auth"
+msgstr "认证"
+
+msgid "Follow Current Main Node"
+msgstr "跟随当前主节点"
+
+msgid "This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node."
+msgstr "当前 Socks 实例已被全局主节点引用，不能设置为跟随当前主节点。"
+
+msgid "Batch TCPing"
+msgstr "批量 TCPing"
+
+msgid "Auto TCPing"
+msgstr "自动 TCPing"
+
+msgid "Show Address"
+msgstr "显示地址"
+
+msgid "Automatically test TCPing on page load (cached for 2.5m; uncheck for large node lists)"
+msgstr "进入列表时自动检测 TCPing 延迟（结果缓存 2.5 分钟；节点较多时可取消勾选改为按需批量测试）"
+
+msgid "Temporarily display server address and port below node remarks"
+msgstr "在节点列表备注下方显示服务器地址与端口（本地即时切换，防截图泄露默认隐藏）"
+
+msgid "Every 3 hours"
+msgstr "每 3 小时"
+
+msgid "Recommended 03:00–05:30 off-peak sync; skips proxy reload automatically when nodes are unchanged."
+msgstr "推荐凌晨 03:00–05:30 错峰同步；节点无变化时仅刷新流量与到期信息，不重启代理服务。"
+
+msgid "+Boot"
+msgstr "+开机"
+
+msgid "Boot Update"
+msgstr "开机更新"
+
+msgid "Manual Update"
+msgstr "手动更新"
+
+msgid "Click to configure subscription auto-update schedule"
+msgstr "点击配置此订阅的自动更新计划"
+
+msgid "Last Update"
+msgstr "上次更新"
+
+msgid "Updated"
+msgstr "更新于"
+
+msgid "Update Failed"
+msgstr "更新失败"
+
+msgid "Fetch failed"
+msgstr "拉取失败"
+
+msgid "Nodes unchanged"
+msgstr "节点无变化"
+
+msgid "Updated successfully"
+msgstr "更新成功"
+
+msgid "Never updated"
+msgstr "尚未更新"

@@ -686,12 +686,12 @@ function gen_config_server(node)
 		settings = {
 			udp = ("1" == node.udp_forward) and true or false,
 			auth = users and "password" or "noauth",
-			users = users
+			accounts = users
 		}
 	elseif node.protocol == "http" then
 		settings = {
 			allowTransparent = false,
-			users = users
+			accounts = users
 		}
 		node.transport = "raw"
 		node.tcp_guise = "none"
@@ -1152,7 +1152,7 @@ function gen_config(var)
 			end
 			if local_socks_username and local_socks_password and local_socks_username ~= "" and local_socks_password ~= "" then
 				inbound.settings.auth = "password"
-				inbound.settings.users = {
+				inbound.settings.accounts = {
 					{
 						user = local_socks_username,
 						pass = local_socks_password
@@ -1169,7 +1169,7 @@ function gen_config(var)
 				settings = {allowTransparent = false}
 			}
 			if local_http_username and local_http_password and local_http_username ~= "" and local_http_password ~= "" then
-				inbound.settings.users = {
+				inbound.settings.accounts = {
 					{
 						user = local_http_username,
 						pass = local_http_password
@@ -1191,6 +1191,7 @@ function gen_config(var)
 				return nil
 			end
 			if section[".type"] == "socks" then
+				local use_auth = (section.enable_auth == "1" and section.username and section.username ~= "" and section.password and section.password ~= "")
 				return {
 					[".name"] = section[".name"],
 					remarks = "socks[%s]" % section.port,
@@ -1198,6 +1199,8 @@ function gen_config(var)
 					protocol = "socks",
 					address = "127.0.0.1",
 					port = section.port,
+					username = use_auth and section.username or nil,
+					password = use_auth and section.password or nil,
 					transport = "raw",
 					stream_security = "none"
 				}
@@ -2240,7 +2243,7 @@ function gen_proto_config(var)
 		}
 		if local_socks_username and local_socks_password and local_socks_username ~= "" and local_socks_password ~= "" then
 			inbound.settings.auth = "password"
-			inbound.settings.users = {
+			inbound.settings.accounts = {
 				{
 					user = local_socks_username,
 					pass = local_socks_password
@@ -2260,7 +2263,7 @@ function gen_proto_config(var)
 			}
 		}
 		if local_http_username and local_http_password and local_http_username ~= "" and local_http_password ~= "" then
-			inbound.settings.users = {
+			inbound.settings.accounts = {
 				{
 					user = local_http_username,
 					pass = local_http_password

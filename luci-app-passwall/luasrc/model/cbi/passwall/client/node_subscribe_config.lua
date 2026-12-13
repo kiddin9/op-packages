@@ -157,45 +157,96 @@ end
 o = s:option(DummyValue, "_quick_sub_now", translate("Quick Action"))
 o.rawhtml = true
 o.cfgvalue = function(self, section)
+	local xml = require "luci.xml"
+	local last_ts = tonumber(self.map:get(section, "last_update"))
+	local last_st = tostring(self.map:get(section, "last_status") or "")
+	local st_badge
+	if last_ts and last_ts > 0 then
+		local is_fail = (last_st == "fail")
+		local full_t = os.date("%Y-%m-%d %H:%M:%S", last_ts)
+		local st_desc = is_fail and translate("Fetch failed")
+			or ((last_st == "unchanged") and translate("Nodes unchanged") or translate("Updated successfully"))
+		local cls = is_fail and "pw-subcfg-last is-fail" or "pw-subcfg-last"
+		st_badge = string.format('<span class="%s">%s: %s (%s)</span>',
+			cls, xml.pcdata(translate("Last Update")), xml.pcdata(full_t), xml.pcdata(st_desc))
+	else
+		st_badge = string.format('<span class="pw-subcfg-last is-muted">%s: %s</span>',
+			xml.pcdata(translate("Last Update")), xml.pcdata(translate("Never updated")))
+	end
 	return string.format([[
-		<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />
-		<span style="margin-left:8px;font-size:12px;opacity:0.75;">%s</span>
-	]], section, translate("Save & Subscribe Now"), translate("Directly save Remark & URL above and fetch subscription nodes immediately."))
+		<style>
+			.pw-subcfg-last { display:inline-block; margin-left:8px; padding:2px 9px; border-radius:999px; font-size:12px; background:rgba(22,163,74,0.12); color:#15803d; vertical-align:middle; }
+			.pw-subcfg-last.is-fail { background:rgba(239,68,68,0.13); color:#dc2626; font-weight:600; }
+			.pw-subcfg-last.is-muted { background:rgba(100,116,139,0.13); color:#64748b; }
+			html[data-darkmode="true"] .pw-subcfg-last { background:rgba(74,222,128,0.18); color:#4ade80; }
+			html[data-darkmode="true"] .pw-subcfg-last.is-fail { background:rgba(248,113,113,0.22); color:#f87171; }
+			html[data-darkmode="true"] .pw-subcfg-last.is-muted { background:rgba(148,163,184,0.18); color:#cbd5e1; }
+		</style>
+		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+			<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />
+			%s
+		</div>
+		<div style="margin-top:4px;font-size:12px;opacity:0.75;">%s</div>
+	]], section, translate("Save & Subscribe Now"), st_badge, translate("Directly save Remark & URL above and fetch subscription nodes immediately."))
 end
 
 o = s:option(ListValue, "update_week_mode", translate("Auto Update Mode"))
 o:value("", translate("Disable"))
-o:value(8, translate("Loop Mode"))
-o:value(7, translate("Every day"))
-o:value(1, translate("Every Monday"))
-o:value(2, translate("Every Tuesday"))
-o:value(3, translate("Every Wednesday"))
-o:value(4, translate("Every Thursday"))
-o:value(5, translate("Every Friday"))
-o:value(6, translate("Every Saturday"))
-o:value(0, translate("Every Sunday"))
+o:value("7", translate("Daily (Recommended)"))
+o:value("1", translate("Weekly (Every Monday)"))
+o:value("8", translate("Fixed Interval"))
+o.default = "7"
+o.forcewrite = true
+o.cfgvalue = function(self, section)
+	local v = self.map:get(section, self.option)
+	if v == nil then return "" end
+	v = tostring(v)
+	if v == "0" or v == "2" or v == "3" or v == "4" or v == "5" or v == "6" then
+		return "1"
+	end
+	return v
+end
 
-o = s:option(Value, "update_time_mode", translate("Update Time"))
-for t = 0, 23 do o:value(t .. ":00") end
-o.default = "0:00"
+o = s:option(Value, "update_time_mode", translate("Update Time"),
+	translate("Recommended 03:00–05:30 off-peak sync; skips proxy reload automatically when nodes are unchanged."))
+o:value("04:30", "04:30 (" .. translate("Recommended") .. ")")
+o:value("03:30", "03:30")
+o:value("05:30", "05:30")
+o:value("06:30", "06:30")
+o:value("07:30", "07:30")
+o:value("12:30", "12:30")
+o:value("23:30", "23:30")
+o.default = "04:30"
+o.placeholder = "04:30"
 o.datatype = "timehhmm"
-o:depends("update_week_mode", "0")
-o:depends("update_week_mode", "1")
-o:depends("update_week_mode", "2")
-o:depends("update_week_mode", "3")
-o:depends("update_week_mode", "4")
-o:depends("update_week_mode", "5")
-o:depends("update_week_mode", "6")
+o.forcewrite = true
 o:depends("update_week_mode", "7")
+o:depends("update_week_mode", "1")
+o.cfgvalue = function(self, section)
+	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
+	if v == "" or v == "0:00" or v == "00:00" then
+		return "04:30"
+	end
+	return v
+end
 
-o = s:option(ListValue, "update_interval_mode", translate("Update Interval(hour)"))
-for t = 1, 24 do o:value(t, t .. " " .. translate("hour")) end
-o.default = 2
+o = s:option(ListValue, "update_interval_mode", translate("Update Interval"))
+o:value("3", translate("Every 3 hours"))
+o:value("6", translate("Every 6 hours"))
+o:value("12", translate("Every 12 hours"))
+o.default = "12"
+o.forcewrite = true
 o:depends("update_week_mode", "8")
-o.rmempty = true
+o.cfgvalue = function(self, section)
+	local n = tonumber(self.map:get(section, self.option))
+	if not n then return "12" end
+	if n <= 4 then return "3" end
+	return (n <= 8) and "6" or "12"
+end
 
 o = s:option(Flag, "boot_update", translate("Update Once on Boot"), translate("Updates the subscription the first time PassWall runs automatically after each system boot."))
-o.default = 0
+o.default = "0"
+o.rmempty = false
 
 o = s:option(ListValue, "_sub_filter_scope", translate("Keyword Filter"))
 o.default = "global"

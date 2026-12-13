@@ -7,6 +7,7 @@ UTILS_PATH=$DIR/utils.sh
 IPSET_LOCAL="psw_local"
 IPSET_WAN="psw_wan"
 IPSET_LAN="psw_lan"
+IPSET_LAN_PROXY="psw_lan_proxy"
 IPSET_VPS="psw_vps"
 IPSET_SHUNT="psw_shunt"
 IPSET_GFW="psw_gfw"
@@ -18,6 +19,7 @@ IPSET_BLOCK="psw_block"
 IPSET_LOCAL6="psw_local6"
 IPSET_WAN6="psw_wan6"
 IPSET_LAN6="psw_lan6"
+IPSET_LAN_PROXY6="psw_lan_proxy6"
 IPSET_VPS6="psw_vps6"
 IPSET_SHUNT6="psw_shunt6"
 IPSET_GFW6="psw_gfw6"
@@ -1005,6 +1007,26 @@ add_firewall_rule() {
 		EOF
 	}
 
+	local _ipt_rh_lan=0
+	is_returnhome_mode && _ipt_rh_lan=1
+	local _lan_proxy_v4=$(collect_explicit_private_proxy_cidrs ipv4 "$lan_ip" "$_ipt_rh_lan" "$USE_PROXY_LIST_ALL")
+	local _lan_proxy_v6=$(collect_explicit_private_proxy_cidrs ipv6 "$lan_ip6" "$_ipt_rh_lan" "$USE_PROXY_LIST_ALL")
+	local _has_lan_proxy_v4=0 _has_lan_proxy_v6=0
+	[ -n "$_lan_proxy_v4" ] && {
+		ipset -! create $IPSET_LAN_PROXY nethash maxelem 65536
+		ipset -! flush $IPSET_LAN_PROXY
+		printf '%s\n' "$_lan_proxy_v4" | sed -e "s/^/add $IPSET_LAN_PROXY /" | ipset -! -R
+		_has_lan_proxy_v4=1
+		echolog "  - 检测到显式代理私有 IPv4 网段，已自动开启内网穿透放行：$(echo $_lan_proxy_v4)"
+	}
+	[ -n "$_lan_proxy_v6" ] && {
+		ipset -! create $IPSET_LAN_PROXY6 nethash family inet6 maxelem 65536
+		ipset -! flush $IPSET_LAN_PROXY6
+		printf '%s\n' "$_lan_proxy_v6" | sed -e "s/^/add $IPSET_LAN_PROXY6 /" | ipset -! -R
+		_has_lan_proxy_v6=1
+		echolog "  - 检测到显式代理私有 IPv6 网段，已自动开启内网穿透放行：$(echo $_lan_proxy_v6)"
+	}
+
 	update_wan_sets "log"
 
 	[ -n "$ISP_DNS" ] && {
@@ -1038,7 +1060,12 @@ add_firewall_rule() {
 	$ipt_f -I OUTPUT $(comment "PSW_REJECT") -m mark --mark 88 -p udp -j REJECT
 
 	$ipt_n -N PSW
-	$ipt_n -A PSW $(dst $IPSET_LAN) -j RETURN
+	if [ "$_has_lan_proxy_v4" = "1" ]; then
+		$ipt_n -A PSW $(dst $IPSET_LOCAL) -j RETURN
+		$ipt_n -A PSW $(dst $IPSET_LAN) -m set ! --match-set $IPSET_LAN_PROXY dst -j RETURN
+	else
+		$ipt_n -A PSW $(dst $IPSET_LAN) -j RETURN
+	fi
 	$ipt_n -A PSW $(dst $IPSET_VPS) -j RETURN
 
 	$ipt_n -A PSW $(comment "WAN_IP_RETURN") $(dst $IPSET_WAN) -j RETURN
@@ -1046,7 +1073,12 @@ add_firewall_rule() {
 	[ -z "${is_tproxy}" ] && insert_rule_after "$ipt_n" "PREROUTING" "prerouting_rule" "-p tcp -j PSW"
 
 	$ipt_n -N PSW_OUTPUT
-	$ipt_n -A PSW_OUTPUT $(dst $IPSET_LAN) -j RETURN
+	if [ "$_has_lan_proxy_v4" = "1" ]; then
+		$ipt_n -A PSW_OUTPUT $(dst $IPSET_LOCAL) -j RETURN
+		$ipt_n -A PSW_OUTPUT $(dst $IPSET_LAN) -m set ! --match-set $IPSET_LAN_PROXY dst -j RETURN
+	else
+		$ipt_n -A PSW_OUTPUT $(dst $IPSET_LAN) -j RETURN
+	fi
 	$ipt_n -A PSW_OUTPUT $(dst $IPSET_VPS) -j RETURN
 	[ "${USE_DIRECT_LIST}" = "1" ] && $ipt_n -A PSW_OUTPUT $(dst $IPSET_WHITE) -j RETURN
 	$ipt_n -A PSW_OUTPUT -m mark --mark 0xff/0xff -j RETURN
@@ -1072,7 +1104,12 @@ add_firewall_rule() {
 	$ipt_m -A PSW_RULE -j CONNMARK --save-mark
 
 	$ipt_m -N PSW
-	$ipt_m -A PSW $(dst $IPSET_LAN) -j RETURN
+	if [ "$_has_lan_proxy_v4" = "1" ]; then
+		$ipt_m -A PSW $(dst $IPSET_LOCAL) -j RETURN
+		$ipt_m -A PSW $(dst $IPSET_LAN) -m set ! --match-set $IPSET_LAN_PROXY dst -j RETURN
+	else
+		$ipt_m -A PSW $(dst $IPSET_LAN) -j RETURN
+	fi
 	$ipt_m -A PSW $(dst $IPSET_VPS) -j RETURN
 	$ipt_m -A PSW -m conntrack --ctdir REPLY -j RETURN
 
@@ -1083,11 +1120,21 @@ add_firewall_rule() {
 	insert_rule_before "$ipt_m" "PREROUTING" "PSW" "-p tcp -m socket --transparent -j PSW_DIVERT"
 
 	$ipt_m -N PSW_OUTPUT
-	$ipt_m -A PSW_OUTPUT $(dst $IPSET_LAN) -j RETURN
+	if [ "$_has_lan_proxy_v4" = "1" ]; then
+		$ipt_m -A PSW_OUTPUT $(dst $IPSET_LOCAL) -j RETURN
+		$ipt_m -A PSW_OUTPUT $(dst $IPSET_LAN) -m set ! --match-set $IPSET_LAN_PROXY dst -j RETURN
+	else
+		$ipt_m -A PSW_OUTPUT $(dst $IPSET_LAN) -j RETURN
+	fi
 	$ipt_m -A PSW_OUTPUT $(dst $IPSET_VPS) -j RETURN
 	$ip6t_m -N PSW_OUTPUT
 	$ip6t_m -A PSW_OUTPUT -m mark --mark 0xff/0xff -j RETURN
-	$ip6t_m -A PSW_OUTPUT $(dst $IPSET_LAN6) -j RETURN
+	if [ "$_has_lan_proxy_v6" = "1" ]; then
+		$ip6t_m -A PSW_OUTPUT $(dst $IPSET_LOCAL6) -j RETURN
+		$ip6t_m -A PSW_OUTPUT $(dst $IPSET_LAN6) -m set ! --match-set $IPSET_LAN_PROXY6 dst -j RETURN
+	else
+		$ip6t_m -A PSW_OUTPUT $(dst $IPSET_LAN6) -j RETURN
+	fi
 	$ip6t_m -A PSW_OUTPUT $(dst $IPSET_VPS6) -j RETURN
 	[ -n "$IPT_APPEND_DNS" ] && {
 		local local_dns dns_address dns_port
@@ -1141,7 +1188,12 @@ add_firewall_rule() {
 	$ip6t_f -I OUTPUT $(comment "PSW_REJECT") -m mark --mark 88 -p udp -j REJECT
 
 	$ip6t_m -N PSW
-	$ip6t_m -A PSW $(dst $IPSET_LAN6) -j RETURN
+	if [ "$_has_lan_proxy_v6" = "1" ]; then
+		$ip6t_m -A PSW $(dst $IPSET_LOCAL6) -j RETURN
+		$ip6t_m -A PSW $(dst $IPSET_LAN6) -m set ! --match-set $IPSET_LAN_PROXY6 dst -j RETURN
+	else
+		$ip6t_m -A PSW $(dst $IPSET_LAN6) -j RETURN
+	fi
 	$ip6t_m -A PSW $(dst $IPSET_VPS6) -j RETURN
 	$ip6t_m -A PSW -m conntrack --ctdir REPLY -j RETURN
 
@@ -1451,7 +1503,7 @@ delete_ipset_batch() {
 
 	local sets="$IPSET_LOCAL $IPSET_LOCAL6"
 	sets="$sets $IPSET_WAN $IPSET_WAN6"
-	sets="$sets $IPSET_LAN $IPSET_LAN6"
+	sets="$sets $IPSET_LAN $IPSET_LAN6 $IPSET_LAN_PROXY $IPSET_LAN_PROXY6"
 	sets="$sets $IPSET_VPS $IPSET_VPS6"
 	sets="$sets $IPSET_SHUNT $IPSET_SHUNT6"
 	#sets="$sets $IPSET_GFW $IPSET_GFW6"

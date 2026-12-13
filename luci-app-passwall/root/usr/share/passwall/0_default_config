@@ -3,8 +3,6 @@ config global
 	option enabled '0'
 	option network_mode 'outbound'
 	option socks_enabled '0'
-	option node_socks_port '1070'
-	option node_socks_bind_local '1'
 	option filter_proxy_ipv6 '1'
 	option dns_mode 'sing-box'
 	option v2ray_dns_mode 'doh'
@@ -53,10 +51,10 @@ config global_xray
 config global_singbox
 
 config global_other
-	option auto_detection_time 'tcping'
-	option show_node_info '0'
 
 config global_rules
+	option update_week_mode '7'
+	option update_time_mode '06:30'
 	option chnlist_update '1'
 	option chnroute_update '1'
 	option chnroute6_update '1'
@@ -95,7 +93,7 @@ config nodes 'simpleshunt'
 	option simple_china_dns '1'
 	option health_check_interval '3m'
 	option failback_tolerance '30000'
-	option ruleset_url_base 'https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo'
+	option ruleset_url_base 'auto'
 	option ruleset_update_interval '1d'
 
 config simple_shunt_rule 'spl_direct'

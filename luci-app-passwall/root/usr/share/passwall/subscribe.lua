@@ -648,8 +648,9 @@ do
 	end
 end
 
--- 取机场信息（剩余流量、到期时间）
+-- 取机场信息（剩余流量、到期时间）与上次拉取状态
 local subscribe_info = {}
+local subscribe_status = {}
 local function get_subscribe_info(cfgid, value)
 	if type(cfgid) ~= "string" or cfgid == "" or type(value) ~= "string" then
 		return
@@ -2043,7 +2044,7 @@ local function curl(url, file, ua, mode)
 	}
 
 	ua = (ua and ua ~= "") and ua or "passwall"
-	ua = (ua == "passwall") and ("passwall/" .. api.get_version():match("^([^-]+)") .. " v2rayN/9.99") or ua
+	ua = (ua == "passwall") and ("passwall/" .. ((api.get_version() or ""):match("^([^-]+)") or "unknown") .. " v2rayN/9.99") or ua
 	curl_args[#curl_args + 1] = '--user-agent "' .. ua .. '"'
 
 	local cookie_file = "/tmp/cookie_" .. api.gen_random_char(5)
@@ -2118,6 +2119,8 @@ local function truncate_nodes(group)
 	uci_foreach("subscribe_list", function(o)
 		if (not group) or (group:lower() == (o.remark or ""):lower()) then
 			uci_del(o['.name'], "md5")
+			uci_del(o['.name'], "last_update")
+			uci_del(o['.name'], "last_status")
 		end
 	end)
 	uci_save(true)
@@ -2576,6 +2579,9 @@ local execute = function()
 				end
 				if return_code ~= 0 then
 					fail_list[#fail_list + 1] = value
+					if cfgid and cfgid ~= "" then
+						subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
+					end
 					api.remove(tmp_file)
 				end
 			end
@@ -2642,6 +2648,9 @@ local execute = function()
 					-- 节点集合和最终生效的 DNS 都未变化时，跳过节点重写与服务重启。
 					if not manual_sub and new_md5 ~= "" and old_md5 == new_md5 then
 						sub_ok_cnt = sub_ok_cnt + 1
+						if cfgid and cfgid ~= "" then
+							subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "unchanged" }
+						end
 						log_buffer = nil -- 无物理变动，直接丢弃暂存的丢弃与计数明细
 						log('订阅:【' .. remark .. '】没有变化，无需更新。')
 					else
@@ -2650,6 +2659,9 @@ local execute = function()
 						-- 暂存有效节点及其 MD5，完成节点更新后再一起写入配置。
 						if #parsed_nodes > 0 then
 							sub_ok_cnt = sub_ok_cnt + 1
+							if cfgid and cfgid ~= "" then
+								subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "ok" }
+							end
 							nodeResult[#nodeResult + 1] = {
 								remark = remark,
 								list = parsed_nodes,
@@ -2658,14 +2670,23 @@ local execute = function()
 							}
 						else
 							sub_fail_cnt = sub_fail_cnt + 1
+							if cfgid and cfgid ~= "" then
+								subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
+							end
 						end
 					end
 				else
 					fail_list[#fail_list + 1] = value
+					if cfgid and cfgid ~= "" then
+						subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
+					end
 				end
 				if not url_is_local then
 					api.remove(tmp_file)
 				end
+			elseif cfgid and cfgid ~= "" and not subscribe_status[cfgid] then
+				fail_list[#fail_list + 1] = value
+				subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
 			end
 		end
 		if #fail_list > 0 then
@@ -2676,6 +2697,19 @@ local execute = function()
 		end
 		local nodes_changed = update_node(0)
 		local info_changed = update_subscribe_info()
+		local status_changed = false
+		for cid, st in pairs(subscribe_status) do
+			if cid ~= "" and uci_get(cid) then
+				if st.last_update and uci_get(cid, "last_update") ~= st.last_update then
+					uci_set(cid, "last_update", st.last_update)
+					status_changed = true
+				end
+				if st.last_status and uci_get(cid, "last_status") ~= st.last_status then
+					uci_set(cid, "last_status", st.last_status)
+					status_changed = true
+				end
+			end
+		end
 		-- 节点、引用关系和 MD5 必须在同一次提交中保存。
 		for _, result in ipairs(nodeResult) do
 			uci_set(result.sub_cfg[".name"], "md5", result.md5)
@@ -2701,7 +2735,7 @@ local execute = function()
 				log("一键导入：未获取到可用代理节点，请检查订阅地址或网络连接。")
 			end
 		end
-		if nodes_changed or next(info_changed) or quick_start_ready then
+		if nodes_changed or next(info_changed) or status_changed or quick_start_ready then
 			uci_save(true)
 			restart_required = nodes_changed or quick_start_ready
 			for _, value in ipairs(subscribe_list) do

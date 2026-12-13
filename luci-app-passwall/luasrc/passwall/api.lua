@@ -93,6 +93,8 @@ function uci_get_c(section, option)
 			enabled = "1",
 			bind_local = "1",
 			port = get_cache_var("FAILOVER_PORT") or "1078",
+			mixed = "0",
+			enable_auth = "0",
 			http_port = "0",
 			uot = "0",
 			node = get_cache_var("FAILOVER_MAIN_NODE") or uci_get(c_config, "@global[0]", "node"),
@@ -401,6 +403,190 @@ function curl_auto(url, file, args)
 	return curl_logic(url, file, args)
 end
 
+function classify_github_url(url)
+	local u = trim(url or "")
+	local host = u:match("^https?://([^/:?#]+)")
+	if not host then return nil end
+	host = host:lower()
+	if host == "api.github.com" then
+		return "api"
+	elseif host == "raw.githubusercontent.com" or u:match("^https://github%.com/[^/]+/[^/]+/raw/") then
+		return "raw"
+	elseif host == "github.com" or host == "codeload.github.com" or host == "objects.githubusercontent.com" or host == "release-assets.githubusercontent.com" then
+		return "release"
+	end
+	return nil
+end
+
+function rewrite_github_raw_jsdelivr(url, cdn_host)
+	local u = trim(url or "")
+	cdn_host = cdn_host or "cdn.jsdelivr.net"
+	local owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/refs/heads/([^/]+)/(.+)$")
+	if not owner then
+		owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/refs/tags/([^/]+)/(.+)$")
+	end
+	if not owner then
+		owner, repo, ref, path = u:match("^https://raw%.githubusercontent%.com/([^/]+)/([^/]+)/([^/]+)/(.+)$")
+	end
+	if not owner then
+		owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/refs/heads/([^/]+)/(.+)$")
+	end
+	if not owner then
+		owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/refs/tags/([^/]+)/(.+)$")
+	end
+	if not owner then
+		owner, repo, ref, path = u:match("^https://github%.com/([^/]+)/([^/]+)/raw/([^/]+)/(.+)$")
+	end
+	if owner and repo and ref and path then
+		local ref_part = (ref == "HEAD") and "" or ("@" .. ref)
+		return string.format("https://%s/gh/%s/%s%s/%s", cdn_host, owner, repo, ref_part, path)
+	end
+	return nil
+end
+
+function get_github_direct_mirrors(url)
+	local u = trim(url or "")
+	local kind = classify_github_url(u)
+	if not kind then return { u } end
+	local list, seen = {}, {}
+	local function add(cand)
+		if cand and cand ~= "" and not seen[cand] then
+			seen[cand] = true
+			list[#list + 1] = cand
+		end
+	end
+	if kind == "raw" then
+		add(rewrite_github_raw_jsdelivr(u, "cdn.jsdelivr.net"))
+		add(rewrite_github_raw_jsdelivr(u, "fastly.jsdelivr.net"))
+		add("https://gh-proxy.org/" .. u)
+		add("https://cdn.gh-proxy.org/" .. u)
+		add("https://ghfast.top/" .. u)
+		add(u)
+	elseif kind == "api" then
+		-- Note: ghfast.top rejects api.github.com with 403 Invalid input; pair gh-proxy.org with direct api.github.com
+		add("https://gh-proxy.org/" .. u)
+		add(u)
+	else
+		add("https://gh-proxy.org/" .. u)
+		add("https://cdn.gh-proxy.org/" .. u)
+		add("https://ghfast.top/" .. u)
+		add(u)
+	end
+	return list
+end
+
+function has_active_outbound_proxy(boot_socks)
+	if is_returnhome_mode() then
+		return false, nil
+	end
+	local bs = trim(boot_socks or "")
+	if bs ~= "" then
+		return true, "boot_socks"
+	end
+	local gs = trim(get_cache_var("GLOBAL_SOCKS_server") or "")
+	if gs ~= "" then
+		return true, "global_socks"
+	end
+	if get_cache_var("ENABLED_DEFAULT_ACL") == "1" and (uci_get_c("@global[0]", "localhost_proxy") or "1") == "1" then
+		return true, "tproxy"
+	end
+	return false, nil
+end
+
+local function build_fast_mirror_args(base_args)
+	local out = {}
+	local has_retry, has_ct = false, false
+	for _, a in ipairs(base_args or {}) do
+		local s = tostring(a)
+		if s:match("^%-%-retry%s+%d+$") then
+			out[#out + 1] = "--retry 1"
+			has_retry = true
+		elseif s:match("^%-%-connect%-timeout%s+%d+$") then
+			out[#out + 1] = "--connect-timeout 3"
+			has_ct = true
+		else
+			out[#out + 1] = a
+		end
+	end
+	if not has_retry then out[#out + 1] = "--retry 1" end
+	if not has_ct then out[#out + 1] = "--connect-timeout 3" end
+	return out
+end
+
+function curl_github(url, file, args, opts)
+	opts = opts or {}
+	local u = trim(url or "")
+	local boot_socks = trim(opts.boot_socks or "")
+	local validate = opts.validate
+	local out_path = file
+	if not out_path and args then
+		for _, a in ipairs(args) do
+			local m = tostring(a):match("^%-o%s+(.+)$")
+			if m then out_path = trim(m); break end
+		end
+	end
+	local function clean_partial()
+		if out_path and out_path ~= "" then
+			remove(out_path)
+		end
+	end
+	local function is_ok(rc, res)
+		if rc ~= 0 then return false end
+		if validate and not validate(res, out_path) then return false end
+		return true
+	end
+
+	local gh_kind = classify_github_url(u)
+	if not gh_kind then
+		if boot_socks ~= "" and not is_returnhome_mode() then
+			local p_args = clone(args or {})
+			p_args[#p_args + 1] = "-x socks5h://" .. boot_socks
+			local rc, res = curl_base(u, file, p_args)
+			if is_ok(rc, res) then return rc, res end
+			clean_partial()
+		end
+		return curl_auto(u, file, args)
+	end
+
+	-- 1. Overseas Return-to-China mode: router is overseas, always hit official GitHub directly via WAN (bypassing China tunnel)
+	if is_returnhome_mode() then
+		return curl_direct(u, file, args)
+	end
+
+	-- 2. Mainland Outbound mode with active proxy: connect directly to official GitHub through proxy first
+	local proxy_on, proxy_via = has_active_outbound_proxy(boot_socks)
+	if proxy_on then
+		local rc, res
+		if proxy_via == "boot_socks" then
+			local p_args = clone(args or {})
+			p_args[#p_args + 1] = "-x socks5h://" .. boot_socks
+			rc, res = curl_base(u, file, p_args)
+		elseif proxy_via == "global_socks" then
+			rc, res = curl_proxy(u, file, args)
+		else
+			rc, res = curl_base(u, file, args)
+		end
+		if is_ok(rc, res) then
+			return rc, res
+		end
+		clean_partial()
+	end
+
+	-- 3. Mainland Outbound mode without active proxy (or when active proxy node failed): cascade across curated direct mirrors
+	local candidates = get_github_direct_mirrors(u)
+	local fast_args = (#candidates > 1) and build_fast_mirror_args(args) or args
+	local last_rc, last_res = 1, ""
+	for idx, cand in ipairs(candidates) do
+		if idx > 1 then clean_partial() end
+		last_rc, last_res = curl_direct(cand, file, fast_args)
+		if is_ok(last_rc, last_res) then
+			return last_rc, last_res
+		end
+	end
+	clean_partial()
+	return last_rc, last_res
+end
+
 function url(...)
 	local url = string.format("admin/services/%s", appname)
 	local args = { ... }
@@ -675,7 +861,6 @@ function get_domain_from_url(url)
 end
 
 function get_valid_nodes()
-	local show_node_info = uci_get_c("@global_other[0]", "show_node_info") or "0"
 	local nodes = {}
 	local default_nodes = {}
 	local other_nodes = {}
@@ -730,12 +915,6 @@ function get_valid_nodes()
 					if is_ipv6(address) then address = get_ipv6_full(address) end
 					type_name = is_realm and type_name .. " Realm" or type_name
 					e["remark"] = trim("%s：[%s]" % {type_name, e.remarks})
-					if show_node_info == "1" then
-						port = (port or ""):gsub(":", "-")
-						if not is_realm then
-							e["remark"] = trim("%s：[%s] %s:%s" % {type_name, e.remarks, address, port})
-						end
-					end
 					e.node_type = "normal"
 					if not e.group or e.group == "" then
 						default_nodes[#default_nodes + 1] = e
@@ -757,7 +936,7 @@ function get_node_list()
 		normal_list = {},
 	}
 	uci_foreach_c("socks", function(s)
-		if s.enabled == "1" and s.node then
+		if s.enabled == "1" and s.node and s.node ~= "default" then
 			node_list.socks_list[#node_list.socks_list + 1] = {
 				id = s[".name"],
 				remark = i18n.translate("Socks Config") .. " [" .. s.port .. i18n.translate("Port") .. "]",
@@ -1295,17 +1474,20 @@ local default_file_tree = {
 }
 
 local function get_api_json(url)
-	local gh_proxy = uci_get_c("@global_app[0]", "gh_proxy_url") or ""
-	local return_code, content
-	if gh_proxy ~= "" then
-		if gh_proxy:sub(-1) ~= "/" then gh_proxy = gh_proxy .. "/" end
-		url = gh_proxy .. url
-		return_code, content = curl_direct(url, nil, curl_args)
-	else
-		return_code, content = curl_auto(url, nil, curl_args)
-	end
-	if return_code ~= 0 or content == "" then return {} end
-	return jsonc.parse(content) or {}
+	local parsed = nil
+	local return_code, content = curl_github(url, nil, curl_args, {
+		validate = function(body)
+			if not body or body == "" then return false end
+			local j = jsonc.parse(body)
+			if type(j) == "table" and (j.tag_name ~= nil or (j[1] and j[1].tag_name ~= nil)) then
+				parsed = j
+				return true
+			end
+			return false
+		end
+	})
+	if return_code ~= 0 then return {} end
+	return parsed or jsonc.parse(content or "") or {}
 end
 
 local function check_path(app_name)
@@ -1444,16 +1626,14 @@ function to_download(app_name, url, size, task_id)
 	local _curl_args = clone(curl_args)
 	table.insert(_curl_args, "--speed-limit 51200 --speed-time 15 --max-time 300")
 
-	local gh_proxy = uci_get_c("@global_app[0]", "gh_proxy_url") or ""
-	local return_code, result
-	if gh_proxy ~= "" then
-		if gh_proxy:sub(-1) ~= "/" then gh_proxy = gh_proxy .. "/" end
-		url = gh_proxy .. url
-		return_code, result = curl_direct(url, tmp_file, _curl_args)
-	else
-		return_code, result = curl_auto(url, tmp_file, _curl_args)
-	end
-	result = return_code == 0
+	local sha_ok = false
+	local return_code = curl_github(url, tmp_file, _curl_args, {
+		validate = function()
+			sha_ok = verify_sha256(tmp_file, digest)
+			return sha_ok
+		end
+	})
+	local result = (return_code == 0 and sha_ok)
 
 	if not result then
 		exec("/bin/rm", {"-f", tmp_file})
@@ -1461,11 +1641,6 @@ function to_download(app_name, url, size, task_id)
 			code = 1,
 			error = i18n.translatef("File download failed or timed out: %s", url)
 		}
-	end
-
-	if not verify_sha256(tmp_file, digest) then
-		exec("/bin/rm", {"-f", tmp_file})
-		return {code = 1, error = i18n.translate("File verification failed.")}
 	end
 
 	return {code = 0, file = tmp_file, zip = com[app_name].zipped }
