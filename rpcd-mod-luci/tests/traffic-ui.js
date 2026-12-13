@@ -149,6 +149,37 @@ view.handleCreateStaticLease=old4; view.handleCreateStaticLease6=old6;
 console.log('traffic UI: MAC lease merging, unknown/conflicting identities and reservation actions passed');
 console.log('traffic UI: address normalization, no double-counting, directions and warm-up passed');
 
+// One associated MAC may have many IPs, or none on a bridged AP.
+const sta = (rx, tx, connected_time = 10) => ({
+ mac, connected_time, rx: {bytes: rx}, tx: {bytes: tx}
+});
+view.stationRates([sta(900, 5e9)], 1000);
+assert.equal(view.rateValue([], rates, 'upload', mac)[0], -1);
+view.stationRates([sta(1900, 5e9 + 4000), sta(1900, 5e9 + 4000)], 3000);
+assert.equal(view.rateValue(view.clientAddresses(lease, hints), rates, 'upload', mac)[0], 500);
+assert.equal(view.rateValue([], rates, 'download', mac)[0], 2000);
+assert.equal(view.rateValue([], totals, 'total', mac)[0], 5e9 + 5900);
+view.stationRates([sta(2000, 5e9 + 5000, 1)], 5000);
+assert.equal(view.rateValue([], rates, 'upload', mac)[0], -1);
+view.stationRates([sta(0, 0)], 7000);
+assert.equal(view.rateValue([], totals, 'total', mac)[0], 123456);
+
+// Wired AP traffic is independent of IP count and wireless association.
+view.lanBridge = 'br-lan';
+view.wiredRates(`br-lan ${mac} 100 5000000000`, 1000);
+view.wiredRates(`br-lan ${mac} 1100 5250000000\nbr-guest ${mac} 9 9`, 3000);
+assert.equal(view.rateValue([], rates, 'upload', mac)[0], 500);
+assert.equal(view.rateValue([], rates, 'download', mac)[0], 125000000);
+assert.equal(view.rateValue([], totals, 'total', mac)[0], 5250001100);
+view.stationRates([sta(300, 600)], 4000);
+assert.equal(view.rateValue([], totals, 'total', mac)[0], 900);
+view.stationRates([], 5000);
+view.wiredRates(`br-lan ${mac} 1 1`, 5000);
+assert.equal(view.rateValue([], rates, 'download', mac)[0], -1);
+view.wiredRates('', 7000);
+assert.equal(view.rateValue([], totals, 'total', mac)[0], 123456);
+view.lanBridge = null;
+
 (async () => {
  view.render([{}, {}]);
  view.render([{}, {}]);

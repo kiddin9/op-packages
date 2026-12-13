@@ -127,17 +127,6 @@ if load_urltest_options then -- [[ URLTest Start ]]
 	descrStr = descrStr .. "Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
 	o.description = translate(descrStr)
 
-	o = s:option(Value, "urltest_url", translate("Probe URL"))
-	o:depends({ protocol = "_urltest" })
-	o:value("https://cp.cloudflare.com/", "Cloudflare")
-	o:value("https://www.gstatic.com/generate_204", "Gstatic")
-	o:value("https://www.google.com/generate_204", "Google")
-	o:value("https://www.youtube.com/generate_204", "YouTube")
-	o:value("https://connect.rom.miui.com/generate_204", "MIUI (CN)")
-	o:value("https://connectivitycheck.platform.hicloud.com/generate_204", "HiCloud (CN)")
-	o:value("https://wifi.vivo.com.cn/generate_204", "VIVO (CN)")
-	o.default = "https://www.gstatic.com/generate_204"
-	o.description = translate("The URL used to detect the connection status.")
 
 	o = s:option(Value, "urltest_interval", translate("Test interval"))
 	o:depends({ protocol = "_urltest" })

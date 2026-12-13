@@ -45,6 +45,32 @@ if init_node_id ~= "" then
 		end
 	end
 end
+local init_is_rh = api.is_returnhome_mode()
+local init_mode_badge = ""
+if init_node_id ~= "" then
+	if init_is_shunt then
+		local nsec = map:get(init_node_id)
+		if init_is_rh then
+			init_mode_badge = translate("Return-to-China Scenario")
+		elseif nsec and nsec.simple_takeover == "0" then
+			init_mode_badge = translate("Hybrid Shunt")
+		end
+	else
+		local chn_m = map:get("@global[0]", "chn_list") or (init_is_rh and "proxy" or "direct")
+		local tcp_m = map:get("@global[0]", "tcp_proxy_mode") or (init_is_rh and "disable" or "proxy")
+		if init_is_rh then
+			init_mode_badge = (chn_m == "0" and tcp_m ~= "disable") and translate("Global Return-to-China") or translate("Mainland China Only")
+		else
+			if chn_m == "0" and tcp_m == "disable" then
+				init_mode_badge = translate("GFW List Only")
+			elseif chn_m == "0" and tcp_m ~= "disable" then
+				init_mode_badge = translate("Global Proxy")
+			else
+				init_mode_badge = translate("Bypass Mainland China")
+			end
+		end
+	end
+end
 local init_route_href = api.url("node_list")
 local init_route_tip = translate("Node Manage")
 if init_is_shunt then
@@ -431,6 +457,29 @@ end
 			max-width: 220px;
 		}
 	}
+	.pw-mode-badge {
+		padding: 1px 7px;
+		border-radius: 999px;
+		font-size: 11px;
+		font-weight: 600;
+		background: rgba(100, 116, 139, 0.13);
+		color: #475569;
+		text-decoration: none !important;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.pw-mode-badge.is-rh {
+		background: rgba(139, 92, 246, 0.13);
+		color: #7c3aed;
+	}
+	html[data-darkmode="true"] .pw-mode-badge {
+		background: rgba(148, 163, 184, 0.18);
+		color: #cbd5e1;
+	}
+	html[data-darkmode="true"] .pw-mode-badge.is-rh {
+		background: rgba(167, 139, 250, 0.2);
+		color: #c4b5fd;
+	}
 	html[data-darkmode="true"] #pw_fo_guard_badge { color: #60a5fa !important; background: rgba(96, 165, 250, 0.16) !important; }
 </style>
 
@@ -452,6 +501,7 @@ end
 			<div class="pw-outbound-wrap">
 				<span class="pw-outbound-lbl"><%:Active Outbound%>:</span>
 				<span id="pw_active_route_txt" class="pw-outbound-val"><a href="<%=init_route_href%>" style="font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:2px;" title="<%=xml.pcdata(init_route_tip)%>"><%=xml.pcdata(init_node_label)%></a></span>
+				<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwJumpRoutingMode();return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Proxy Routing Preset%>"><%=xml.pcdata(init_mode_badge)%></a>
 				<a id="pw_fo_guard_badge" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(37,99,235,0.13);color:#2563eb;text-decoration:none;white-space:nowrap;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
 			</div>
 		</div>
@@ -707,6 +757,14 @@ end
 					routeTxt.appendChild(a);
 					routeTxt.title = a.textContent;
 				}
+				var modeBadge = document.getElementById("pw_route_mode_badge");
+				if (modeBadge) {
+					var mTxt = data.mode_badge || "";
+					modeBadge.style.display = mTxt ? "inline-block" : "none";
+					modeBadge.textContent = mTxt;
+					modeBadge.className = "pw-mode-badge" + (data.is_returnhome ? " is-rh" : "");
+					modeBadge.setAttribute("data-shunt", data.is_shunt ? "1" : "0");
+				}
 				var foBadge = document.getElementById("pw_fo_guard_badge");
 				if (foBadge) {
 					foBadge.style.display = (data.failover_active && !data.is_failover) ? "inline-block" : "none";
@@ -723,7 +781,7 @@ end
 					restartBtn.style.display = globalOn ? "" : "none";
 				}
 
-				var sig = (data.service_running ? "1" : "0") + "|" + (data.node_label || "");
+				var sig = (data.service_running ? "1" : "0") + "|" + (data.node_label || "") + "|" + (data.mode_badge || "") + "|" + (data.is_returnhome ? "rh" : "ob");
 				if (lastSvcSig === null) {
 					lastSvcSig = sig;
 				} else if (sig !== lastSvcSig) {
@@ -733,6 +791,28 @@ end
 			});
 
 			window.pwRefreshIp(false);
+
+			window.pwJumpRoutingMode = function() {
+				var badge = document.getElementById("pw_route_mode_badge");
+				if (badge && badge.getAttribute("data-shunt") === "1") {
+					window.location.href = SIMPLE_SHUNT_BASE;
+					return;
+				}
+				var targets = [
+					document.querySelector('[id$="-_returnhome_preset"]'),
+					document.querySelector('[id$="-_proxy_preset"]'),
+					document.querySelector('[id$="-network_mode"]')
+				];
+				for (var i = 0; i < targets.length; i++) {
+					var el = targets[i];
+					if (el && el.offsetParent !== null) {
+						el.scrollIntoView({ behavior: "smooth", block: "center" });
+						var ctrl = el.querySelector("select, input");
+						if (ctrl) ctrl.focus();
+						return;
+					}
+				}
+			};
 
 			window.pwOpenQuickSetup = function() {
 				var box = document.getElementById("_pw_quickstart_box");

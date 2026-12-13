@@ -47,13 +47,9 @@ local function has_saved_manual_backups(section)
 end
 
 local function has_custom_probe_overrides(section)
-	local url = m:get(section, "autoswitch_probe_url")
 	local interval = m:get(section, "autoswitch_testing_time")
 	local timeout = m:get(section, "autoswitch_connect_timeout")
 	local retry = m:get(section, "autoswitch_retry_num")
-	if url and url ~= "" and url ~= "https://www.gstatic.com/generate_204" then
-		return true
-	end
 	if interval and tostring(interval) ~= "30" then return true end
 	if timeout and tostring(timeout) ~= "3" then return true end
 	if retry and tostring(retry) ~= "1" then return true end
@@ -258,7 +254,7 @@ o.rmempty = false
 o:depends("enable_autoswitch", true)
 
 local custom_probe = s:option(Flag, "_custom_probe", translate("Custom Health Check Settings"),
-	translate("Use built-in balanced probe parameters by default (Gstatic 204 check every 30s, 3s timeout, 1 retry). Enable to customize."))
+	translate("Use built-in balanced probe parameters by default (automatic 204 check every 30s matched to Outbound / Return-to-China scenario, 3s timeout, 1 retry). Enable to customize."))
 custom_probe.default = "0"
 custom_probe.rmempty = false
 custom_probe:depends("enable_autoswitch", true)
@@ -271,18 +267,6 @@ end
 custom_probe.remove = function(self, section)
 	if self:cfgvalue(section) ~= "0" then self.map.changed = true end
 end
-
-o = s:option(Value, "autoswitch_probe_url", translate("Probe URL"),
-	translate("The URL used to detect the connection status."))
-o:value("https://cp.cloudflare.com/", "Cloudflare")
-o:value("https://www.gstatic.com/generate_204", "Gstatic")
-o:value("https://www.google.com/generate_204", "Google")
-o:value("https://www.youtube.com/generate_204", "YouTube")
-o:value("https://connect.rom.miui.com/generate_204", "MIUI (CN)")
-o:value("https://connectivitycheck.platform.hicloud.com/generate_204", "HiCloud (CN)")
-o:value("https://wifi.vivo.com.cn/generate_204", "VIVO (CN)")
-o.default = "https://www.gstatic.com/generate_204"
-o:depends({ enable_autoswitch = true, _custom_probe = true })
 
 o = s:option(Value, "autoswitch_testing_time", translate("How often to test"), translate("Units:seconds"))
 o.datatype = "min(10)"
@@ -326,8 +310,8 @@ function m.on_before_save(self)
 	if enable_http and enable_http:formvalue(sec_id) ~= "1" then
 		self:set(sec_id, "http_port", "0")
 	end
+	self:del(sec_id, "autoswitch_probe_url")
 	if o_as:formvalue(sec_id) == "1" and custom_probe:formvalue(sec_id) ~= "1" then
-		self:del(sec_id, "autoswitch_probe_url")
 		self:del(sec_id, "autoswitch_testing_time")
 		self:del(sec_id, "autoswitch_connect_timeout")
 		self:del(sec_id, "autoswitch_retry_num")

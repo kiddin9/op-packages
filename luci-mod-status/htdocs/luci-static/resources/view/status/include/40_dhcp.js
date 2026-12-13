@@ -95,8 +95,9 @@ return baseclass.extend({
 			const value = data?.connections?.[mac?.toUpperCase()];
 			return value != null ? [Number(value), String(value)] : [-1, '-'];
 		}
+		const station = this.stations?.get(mac?.toUpperCase()) || this.wired?.get(mac?.toUpperCase());
 		if (direction == 'total') {
-			const traffic = data?.traffic?.[mac?.toUpperCase()];
+			const traffic = station || data?.traffic?.[mac?.toUpperCase()];
 			if (traffic?.upload != null && traffic?.download != null) {
 				const upload = Number(traffic.upload), download = Number(traffic.download);
 				return [upload + download, upload || download
@@ -105,6 +106,10 @@ return baseclass.extend({
 			}
 			const value = data?.totals?.[mac?.toUpperCase()];
 			return value != null ? [Number(value), '%1024.2mB'.format(value)] : [-1, '-'];
+		}
+		if (station) {
+			const value = station.rate?.[direction];
+			return value == null ? [-1, '-'] : [value, '%1024.1mB/s'.format(value)];
 		}
 		let total = 0;
 		for (const ip of addresses) {
@@ -202,12 +207,67 @@ return baseclass.extend({
 		}
 	},
 
+	// A bridged AP may never see these packets in conntrack or learn
+	// the station's IP. Count each associated MAC once, from the AP side.
+	async bridgeAPs() {
+		this.lanBridge = null;
+		const routes = (await Promise.all([network.getWANNetworks(), network.getWAN6Networks()])).flat();
+		if (!routes.length || routes.some(net => net.getName() != 'lan'))
+			return [];
+		this.lanBridge = routes[0].getDevice()?.getName();
+		return (await network.getWifiNetworks()).filter(wifi =>
+			wifi.getMode() == 'ap' && wifi.getNetworkNames().includes('lan'));
+	},
+
+	// Bridge counters include both ends. Only use them for existing rows,
+	// never as evidence that a host is still online.
+	wiredRates(text, now) {
+		const hosts = [];
+		for (const line of text.split('\n')) {
+			const [bridge, mac, rx, tx] = line.split(' ');
+			if (bridge == this.lanBridge && mac)
+				hosts.push({ mac, rx: { bytes: Number(rx) }, tx: { bytes: Number(tx) } });
+		}
+		this.wired = this.sampleRates(hosts, now, this.wired);
+	},
+
+	stationRates(stations, now) {
+		this.stations = this.sampleRates(stations, now, this.stations);
+	},
+
+	sampleRates(stations, now, previous) {
+		const samples = new Map();
+		for (const sta of stations) {
+			const mac = sta.mac?.toUpperCase();
+			const upload = sta.rx?.bytes, download = sta.tx?.bytes;
+			if (!mac || !Number.isSafeInteger(upload) || !Number.isSafeInteger(download) ||
+			    upload < 0 || download < 0 || !(upload || download))
+				continue;
+			const prev = previous?.get(mac);
+			const sample = { upload, download, now, connected: sta.connected_time };
+			if (prev && now > prev.now && !(sample.connected < prev.connected) &&
+			    upload >= prev.upload && download >= prev.download) {
+				sample.rate = {};
+				for (const dir of ['upload', 'download'])
+					sample.rate[dir] = Math.round((sample[dir] - prev[dir]) * 1000 / (now - prev.now));
+			}
+			samples.set(mac, sample);
+		}
+		return samples;
+	},
+
 	refreshRates() {
 		const cells = Array.from(document.querySelectorAll('.luci-client-rate'));
 		const addresses = Array.from(new Set(cells.flatMap(cell => JSON.parse(cell.dataset.addresses))));
-		if (!cells.length)
+		if (!cells.length && !this.aps?.length)
 			return Promise.resolve();
-		return L.resolveDefault(callClientRates(addresses.slice(0, 1024)), {}).then(data => {
+		return Promise.all([
+			L.resolveDefault(callClientRates(addresses.slice(0, 1024)), {}),
+			this.lanBridge ? L.resolveDefault(fs.read('/sys/kernel/debug/ppe/bridge_hosts'), '') : '',
+			...(this.aps || []).map(wifi => L.resolveDefault(wifi.getAssocList(), []))
+		]).then(([data, wired, ...lists]) => {
+			this.wiredRates(wired, performance.now());
+			this.stationRates(lists.flat(), performance.now());
 			this.rateData = data;
 			// Query again: the normal overview refresh may have replaced the rows.
 			document.querySelectorAll('.luci-client-rate').forEach(cell => {
@@ -228,11 +288,15 @@ return baseclass.extend({
 			L.resolveDefault(callClientWeb(), {}),
 			L.resolveDefault(fs.exec_direct('/usr/libexec/luci-arp'), ''),
 			L.resolveDefault(fs.read('/tmp/luci-client-history.json').then(JSON.parse), {}),
-			L.resolveDefault(rpc.list('hqos').then(methods => methods && methods.hqos && methods.hqos.set ? L.require('hqos') : null), null)
+			L.resolveDefault(rpc.list('hqos').then(methods => methods && methods.hqos && methods.hqos.set ? L.require('hqos') : null), null),
+			L.resolveDefault(this.bridgeAPs(), [])
 		]);
 	},
 
-	render([dhcp_leases, host_hints, ufp_list, dhcp_config, web, arp, history, hqos]) {
+	render([dhcp_leases, host_hints, ufp_list, dhcp_config, web, arp, history, hqos, aps]) {
+		this.aps = aps;
+		if (!aps?.length)
+			this.stations = null;
 		this.hqos = hqos;
 		if (!this.ratePoll) {
 			this.ratePoll = L.bind(this.refreshRates, this);
@@ -355,7 +419,7 @@ return baseclass.extend({
 						ips.push(ip);
 				}
 				const records = family == 4 ? client.leases : client.leases6;
-				if (!lease._historical && !records.some(record => family == 4 ? record.ipaddr == lease.ipaddr :
+				if (!lease._historical && !lease._station && !records.some(record => family == 4 ? record.ipaddr == lease.ipaddr :
 					record.duid?.toLowerCase() == lease.duid?.toLowerCase() && record.iaid == lease.iaid))
 					records.push(Object.assign({}, lease, { macaddr: mac }));
 			}
@@ -395,6 +459,7 @@ return baseclass.extend({
 		const arpClients = this.arpLeases(arp);
 		const leases = [...(Array.isArray(dhcp_leases.dhcp_leases) ? dhcp_leases.dhcp_leases : []),
 			...arpClients,
+			...Array.from(this.stations?.keys() || [], macaddr => ({ macaddr, _station: true })),
 			...(Array.isArray(history?.dhcp_leases) ? history.dhcp_leases : []).map(lease => ({ ...lease, _historical: true }))];
 		const leases6 = [...(Array.isArray(dhcp_leases.dhcp6_leases) ? dhcp_leases.dhcp6_leases : []),
 			...(Array.isArray(history?.dhcp6_leases) ? history.dhcp6_leases : []).map(lease => ({ ...lease, _historical: true }))];
@@ -444,7 +509,7 @@ return baseclass.extend({
 			const hint = machints.find(h => h[0].toUpperCase() == client.macaddr);
 			const host = client.hostname || hint?.[1];
 			const vendor = macaddr?.[client.macaddr?.toLowerCase()]?.vendor;
-			const online = onlineMACs.has(client.macaddr);
+			const online = onlineMACs.has(client.macaddr) || !!this.stations?.has(client.macaddr);
 			const status = online ? _('Online') : _('Offline');
 			const columns = [
 				[online ? 1 : 0, E('span', {

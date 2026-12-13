@@ -143,9 +143,7 @@ update_cooldown_record() {
 # Uses 2-strike confirmation when the local proxy port is alive to filter transient 1-packet jitter.
 test_proxy_rtt() {
 	if [ "$(check_port_exists "$socks_port" tcp)" = "0" ]; then
-		local wan_chk
-		wan_chk=$(test_url_rtt "https://www.baidu.com" 1 2)
-		if [ "${wan_chk%%:*}" = "200" ] || ping -c 2 -W 1 223.5.5.5 >/dev/null 2>&1 8>&- 9>&-; then
+		if check_wan_connectivity; then
 			printf '1:0'
 		else
 			printf '2:0'
@@ -172,16 +170,10 @@ test_proxy_rtt() {
 		return
 	fi
 
-	local res2
-	res2=$(test_url_rtt "https://www.baidu.com" "${retry_num}" "${connect_timeout}")
-	if [ "${res2%%:*}" = "200" ]; then
+	if check_wan_connectivity; then
 		printf '1:0'
 	else
-		if ping -c 2 -W 1 223.5.5.5 >/dev/null 2>&1 8>&- 9>&-; then
-			printf '1:0'
-		else
-			printf '2:0'
-		fi
+		printf '2:0'
 	fi
 }
 
@@ -721,7 +713,7 @@ reload_runtime_params() {
 	connect_timeout=$(config_n_get "$id" autoswitch_connect_timeout 3)
 	retry_num=$(config_n_get "$id" autoswitch_retry_num 1)
 	restore_switch=$(config_n_get "$id" autoswitch_restore_switch 1)
-	probe_url=$(config_n_get "$id" autoswitch_probe_url "https://www.gstatic.com/generate_204")
+	probe_url=$(get_probe_url)
 	if [ "$id" = "socks_failover" ]; then
 		strategy=$(config_n_get "$id" autoswitch_strategy "optimal")
 		opt_interval=$(config_n_get "$id" autoswitch_opt_interval 600)

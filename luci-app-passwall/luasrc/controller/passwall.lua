@@ -276,13 +276,30 @@ function failover_status()
 	e.main_node_id = main_id
 	e.main_node_remark = get_node_short_remark(main_id)
 
+	local is_rh_mode = api.is_returnhome_mode()
 	if (e.running and api.get_cache_var("FAILOVER_TARGET") == "shunt") or target_kind == "shunt" then
 		local shunt_id = (e.running and api.get_cache_var("FAILOVER_SHUNT_NODE")) or ref_node
 		local shunt_sec = shunt_id and uci_get(shunt_id)
 		local shunt_name = shunt_sec and shunt_sec.remarks or ""
-		e.target_label = i18n.translate("Shunt Default") .. (shunt_name ~= "" and (" · " .. shunt_name) or "")
+		e.target_label = i18n.translate("Shunt Default")
+			.. (shunt_name ~= "" and (" · " .. shunt_name) or "")
+			.. (is_rh_mode and (" · " .. i18n.translate("Return-to-China Scenario")) or "")
 	elseif main_id then
-		e.target_label = i18n.translate("Global Proxy Node")
+		local chn_m = uci_get("@global[0]", "chn_list") or (is_rh_mode and "proxy" or "direct")
+		local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh_mode and "disable" or "proxy")
+		local preset_lbl
+		if is_rh_mode then
+			preset_lbl = (chn_m == "0" and tcp_m ~= "disable") and i18n.translate("Global Return-to-China") or i18n.translate("Mainland China Only")
+		else
+			if chn_m == "0" and tcp_m == "disable" then
+				preset_lbl = i18n.translate("GFW List Only")
+			elseif chn_m == "0" and tcp_m ~= "disable" then
+				preset_lbl = i18n.translate("Global Proxy")
+			else
+				preset_lbl = i18n.translate("Bypass Mainland China")
+			end
+		end
+		e.target_label = i18n.translate("Global Proxy Node") .. " · " .. preset_lbl
 	end
 
 	local b_list, valid_map = api.get_failover_pool_nodes(main_id)
@@ -448,11 +465,10 @@ function get_redir_log()
 
 	local name = "global"
 	if id and id ~= "default" then
-		local global_node = uci_get("@global[0]", "node") or "nil"
-		local acl_node = uci_get(id, "node") or "nil"
 		local use_global_config = uci_get(id, "use_global_config") == "1"
+		local shared_default = use_global_config or (api.get_cache_var("ACL_" .. id .. "_default") == "1")
 		local global_enabled = uci_get("@global[0]", "enabled") == "1"
-		if (use_global_config or acl_node == global_node) and global_enabled then
+		if shared_default and global_enabled then
 			path = api.TMP_PATH .. "/acl/default"
 			if uci_get("@global[0]", "log_node") ~= "1" then
 				alert("The access control node is the same as the global node. Please enable global logging.")
@@ -665,16 +681,43 @@ function get_country_name(countryCode)
 end
 
 function get_ip_geo_info()
-	local localhost_proxy = uci_get("@global[0]", "localhost_proxy") or "1"
-	local socks_server = (localhost_proxy == "0" and api.get_cache_var("ENABLED_DEFAULT_ACL") == "1") and api.get_cache_var("GLOBAL_SOCKS_server") or ""
-	local chn_list = uci_get("@global[0]", "chn_list") or "direct"
-	local gfw_list = uci_get("@global[0]", "use_gfw_list") or "1"
-	local proxy_mode = uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
+	local is_rh = api.is_returnhome_mode()
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local live_socks = default_acl_on and (api.get_cache_var("GLOBAL_SOCKS_server") or "") or ""
+	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "") or ""
+	local is_shunt = (run_node ~= "" and uci_get(run_node, "protocol") == "_shunt")
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_port = fo_active and (api.get_cache_var("FAILOVER_PORT") or "") or ""
 	local proxy_arg = ""
-	if socks_server and socks_server ~= "" and not (chn_list == "proxy" and gfw_list == "0" and proxy_mode ~= "proxy") then
-		proxy_arg = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " "
+	local target_api_url = "http://ip-api.com/json/"
+
+	if default_acl_on then
+		if not is_shunt then
+			-- On normal / Smart Optimal / Socks nodes (chnroute, gfwlist, global, returnhome_chn, returnhome_global),
+			-- dial the active proxy socks port directly so the capsule always reflects the real proxy exit IP (including in GFWList-only mode).
+			local dial_socks = (fo_port ~= "") and ("127.0.0.1:" .. fo_port) or live_socks
+			if dial_socks ~= "" then
+				proxy_arg = "-x " .. util.shellquote("socks5h://" .. dial_socks) .. " "
+			end
+		elseif is_rh then
+			-- In Return-to-China + Simple Shunt, ip-api.com is an overseas domain so route.final sends it direct.
+			-- When Smart Optimal guards Simple Shunt, dial FAILOVER_PORT directly; otherwise probe 4.ipw.cn (.cn domain) through Simple Shunt to obtain the real Mainland exit IP, then resolve Geo/ISP metadata.
+			if fo_port ~= "" and api.get_cache_var("FAILOVER_SHUNT_NODE") == run_node then
+				proxy_arg = "-x " .. util.shellquote("socks5h://127.0.0.1:" .. fo_port) .. " "
+			elseif live_socks ~= "" then
+				local cn_ip = api.trim(luci.sys.exec('/usr/bin/curl --connect-timeout 3 -m 4 -LfsA "Mozilla/5.0" -x ' .. util.shellquote("socks5h://" .. live_socks) .. ' https://4.ipw.cn 2>/dev/null') or "")
+				if cn_ip ~= "" and (api.datatypes.ip4addr(cn_ip) or api.datatypes.ip6addr(cn_ip)) then
+					target_api_url = "http://ip-api.com/json/" .. cn_ip
+					proxy_arg = ""
+				else
+					proxy_arg = "-x " .. util.shellquote("socks5h://" .. live_socks) .. " "
+				end
+			end
+		elseif live_socks ~= "" then
+			proxy_arg = "-x " .. util.shellquote("socks5h://" .. live_socks) .. " "
+		end
 	end
-	local result = luci.sys.exec('/usr/bin/curl --connect-timeout 3 -m 5 -LfsA "Mozilla/5.0" ' .. proxy_arg .. 'http://ip-api.com/json/')
+	local result = luci.sys.exec('/usr/bin/curl --connect-timeout 3 -m 5 -LfsA "Mozilla/5.0" ' .. proxy_arg .. util.shellquote(target_api_url))
 	local info = jsonParse(result or "") or {}
 	local raw_cc = (type(info.countryCode) == "string") and info.countryCode:match("^[A-Za-z][A-Za-z0-9_%-]*$") or nil
 	local cc = raw_cc and string.upper(raw_cc) or nil
@@ -776,6 +819,35 @@ function index_status()
 			e.node_label = get_node_short_remark(run_node) or run_node
 		end
 	end
+
+	local is_rh = api.is_returnhome_mode()
+	e.is_returnhome = is_rh
+	if run_node ~= "" then
+		if e.is_shunt then
+			local nsec = uci_get(run_node)
+			if is_rh then
+				e.mode_badge = i18n.translate("Return-to-China Scenario")
+			elseif nsec and nsec.simple_takeover == "0" then
+				e.mode_badge = i18n.translate("Hybrid Shunt")
+			else
+				e.mode_badge = ""
+			end
+		else
+			local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+			local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
+			if is_rh then
+				e.mode_badge = (chn_m == "0" and tcp_m ~= "disable") and i18n.translate("Global Return-to-China") or i18n.translate("Mainland China Only")
+			else
+				if chn_m == "0" and tcp_m == "disable" then
+					e.mode_badge = i18n.translate("GFW List Only")
+				elseif chn_m == "0" and tcp_m ~= "disable" then
+					e.mode_badge = i18n.translate("Global Proxy")
+				else
+					e.mode_badge = i18n.translate("Bypass Mainland China")
+				end
+			end
+		end
+	end
 	http_write_json(e)
 end
 
@@ -804,18 +876,24 @@ function connect_status()
 		return
 	end
 	local aliyun = string.find(url, "aliyun")
+	local is_rh = api.is_returnhome_mode()
 	local chn_list = uci_get("@global[0]", "chn_list") or "direct"
 	local gfw_list = uci_get("@global[0]", "use_gfw_list") or "1"
 	local proxy_mode = uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
 	local localhost_proxy = uci_get("@global[0]", "localhost_proxy") or "1"
 	local socks_server = (localhost_proxy == "0") and api.get_cache_var("GLOBAL_SOCKS_server") or ""
+	local run_node = api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or ""
+	local is_shunt = (run_node ~= "" and uci_get(run_node, "protocol") == "_shunt")
 	local curl_args = "-A 'Mozilla/5.0' -w '%{http_code}:%{time_pretransfer}:%{time_starttransfer}' " .. util.shellquote(url)
 	if socks_server and socks_server ~= "" then
-		if (chn_list == "proxy" and gfw_list == "0" and proxy_mode ~= "proxy" and aliyun ~= nil) or (chn_list == "0" and gfw_list == "0" and proxy_mode == "proxy") then
-		-- 中国列表+阿里 or 全局
+		if is_shunt then
+			-- Simple Shunt's local socks-in executes the full shunt rule engine (both direct and proxied rules)
 			curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
-		elseif aliyun == nil then
-		-- 其他代理模式+阿里以外网站
+		elseif is_rh then
+			if (chn_list == "0" and gfw_list == "0" and proxy_mode == "proxy") or aliyun ~= nil then
+				curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
+			end
+		elseif (chn_list == "0" and gfw_list == "0" and proxy_mode == "proxy") or aliyun == nil then
 			curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
 		end
 	end
@@ -898,7 +976,7 @@ function update_config()
 						uci_set("@global[0]", "v2ray_dns_mode", "tcp")
 					end
 					if not uci_get("@global[0]", "remote_dns_doh") then
-						uci_set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
+						uci_set("@global[0]", "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")
 					end
 				end
 			end
@@ -976,7 +1054,7 @@ function set_node()
 					uci_set(type, "v2ray_dns_mode", "tcp")
 				end
 				if not uci_get(type, "remote_dns_doh") then
-					uci_set(type, "remote_dns_doh", "https://1.1.1.1/dns-query")
+					uci_set(type, "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")
 				end
 			end
 		elseif uci_get(type, "dns_mode_auto") ~= "0" then
@@ -1951,41 +2029,41 @@ function init_simple_shunt_presets()
 	local from = http.formvalue("from") or ""
 	local src = http.formvalue("src") or ""
 
-	local presets = (mode == "missing") and simple_util.get_missing_default_presets() or simple_util.DEFAULT_PRESETS
-	local existing_remarks = {}
-	uci_foreach("simple_shunt_rule", function(r)
-		if r.remarks and r.remarks ~= "" then
-			existing_remarks[r.remarks] = true
-		end
-	end)
+	if mode == "replace_scenario" then
+		simple_util.sync_presets_for_scenario(api.is_returnhome_mode() and "returnhome" or "outbound", true)
+	else
+		local presets = (mode == "missing") and simple_util.get_missing_default_presets() or simple_util.get_active_scenario_presets()
+		local existing_remarks = {}
+		uci_foreach("simple_shunt_rule", function(r)
+			if r.remarks and r.remarks ~= "" then
+				existing_remarks[r.remarks] = true
+			end
+		end)
 
-	local _seq = 0
-	local function alloc_uid(pref_id)
-		if pref_id and pref_id ~= "" and not uci_get(pref_id) then
-			return pref_id
-		end
-		for _ = 1, 12 do
-			local r = api.gen_random_char(6)
-			if r and r ~= "" and not uci_get("spl_" .. r) then
-				return "spl_" .. r
+		local _seq = 0
+		local function alloc_uid(pref_id)
+			if pref_id and pref_id ~= "" and not uci_get(pref_id) then
+				return pref_id
+			end
+			for _ = 1, 12 do
+				local r = api.gen_random_char(6)
+				if r and r ~= "" and not uci_get("spl_" .. r) then
+					return "spl_" .. r
+				end
+			end
+			while true do
+				_seq = _seq + 1
+				local cand = string.format("spl_%d_%d", os.time() % 100000, _seq)
+				if not uci_get(cand) then return cand end
 			end
 		end
-		while true do
-			_seq = _seq + 1
-			local cand = string.format("spl_%d_%d", os.time() % 100000, _seq)
-			if not uci_get(cand) then return cand end
-		end
-	end
 
-	for _, p in ipairs(presets) do
-		if not existing_remarks[p.remarks] then
-			local uid = alloc_uid(p.id)
-			uci:section(c_config, "simple_shunt_rule", uid)
-			uci_set(uid, "enabled", p.enabled or "1")
-			uci_set(uid, "remarks", p.remarks)
-			uci_set(uid, "rule_sets", p.rule_sets)
-			uci_set(uid, "node", p.node or "_default")
-			existing_remarks[p.remarks] = true
+		for _, p in ipairs(presets) do
+			if not existing_remarks[p.remarks] then
+				local uid = alloc_uid(p.id)
+				simple_util.write_preset_rule(uci, c_config, uid, p)
+				existing_remarks[p.remarks] = true
+			end
 		end
 	end
 	uci_set("@global[0]", "flush_set", "1")
@@ -2037,7 +2115,7 @@ function activate_simple_shunt()
 				uci_set("@global[0]", "v2ray_dns_mode", "tcp")
 			end
 			if not uci_get("@global[0]", "remote_dns_doh") then
-				uci_set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
+				uci_set("@global[0]", "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")
 			end
 		end
 	end

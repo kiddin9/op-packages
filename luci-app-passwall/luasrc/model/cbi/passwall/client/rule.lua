@@ -117,29 +117,6 @@ if is_simple_takeover_active then
 		spl_url,
 		translate("Open Simple Shunt"))
 	end
-else
-	local disabled_lists = {}
-	if (m:get("@global[0]", "use_direct_list") or "1") ~= "1" then disabled_lists[#disabled_lists + 1] = translate("Direct List") end
-	if (m:get("@global[0]", "use_proxy_list") or "1") ~= "1" then disabled_lists[#disabled_lists + 1] = translate("Proxy List") end
-	if (m:get("@global[0]", "use_block_list") or "1") ~= "1" then disabled_lists[#disabled_lists + 1] = translate("Block List") end
-	if #disabled_lists > 0 then
-		local o_warn = s:taboption("custom_list", DummyValue, "_custom_list_disabled_tip", "")
-		o_warn.template = m:template_path("/cbi/fullwidth_html")
-		o_warn.rawhtml = true
-		o_warn.cfgvalue = function()
-			return string.format([[
-				<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(245,158,11,0.4);background:rgba(245,158,11,0.09);font-size:12.5px;line-height:1.6;">
-					<b style="color:#d97706;">%s</b>：%s (%s)
-					<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
-				</div>
-			]],
-			translate("Notice"),
-			translate("The following custom lists are currently unchecked in Basic Settings:"),
-			table.concat(disabled_lists, " / "),
-			api.url("settings"),
-			translate("Basic Settings"))
-		end
-	end
 end
 
 add_rule_file_option(

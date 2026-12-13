@@ -8,14 +8,138 @@ local simple_json = self.simple_map_json or "{}"
 <script type="text/javascript">
 	//<![CDATA[
 	(function() {
+		const APP = "<%=appname%>";
+		const SID = "<%=sid%>";
 		const SIMPLE_NODES = <%=simple_json%>;
 		const NODE_CFG_BASE = '<%=api.url("node_config")%>';
 		const SOCKS_CFG_BASE = '<%=api.url("socks_config")%>';
 		const SIMPLE_BASE = '<%=api.url("simple_shunt")%>';
+		const FAILOVER_BASE = '<%=api.url("failover")%>';
 		const LOG_URL = '<%=api.url("log")%>?type=node';
 
+		const OVERSEAS_DNS_IPS = {
+			"1.1.1.1": true, "1.1.1.2": true, "8.8.8.8": true, "8.8.4.4": true,
+			"9.9.9.9": true, "149.112.112.112": true, "208.67.220.220": true, "208.67.222.222": true
+		};
+		const DOMESTIC_DNS_IPS = {
+			"223.5.5.5": true, "223.6.6.6": true, "119.29.29.29": true, "119.28.28.28": true,
+			"114.114.114.114": true, "114.114.115.115": true, "180.184.1.1": true, "180.184.2.2": true
+		};
+
+		function isOverseasDoh(u) {
+			u = String(u || "").trim().toLowerCase();
+			return u === "" || u.indexOf("1.1.1.") !== -1 || u.indexOf("cloudflare-dns") !== -1
+				|| u.indexOf("8.8.") !== -1 || u.indexOf("dns.google") !== -1
+				|| u.indexOf("9.9.9.9") !== -1 || u.indexOf("149.112.") !== -1
+				|| u.indexOf("208.67.") !== -1 || u.indexOf("adguard") !== -1 || u.indexOf("libredns") !== -1;
+		}
+
+		function isDomesticDoh(u) {
+			u = String(u || "").trim().toLowerCase();
+			return u.indexOf("223.5.5.5") !== -1 || u.indexOf("223.6.6.6") !== -1 || u.indexOf("alidns") !== -1
+				|| u.indexOf("1.12.12.12") !== -1 || u.indexOf("120.53.53.53") !== -1 || u.indexOf("doh.pub") !== -1;
+		}
+
+		function findFieldControl(opt) {
+			return document.getElementById("cbid." + APP + "." + SID + "." + opt)
+				|| document.getElementById("cbid." + APP + ".global." + opt)
+				|| document.querySelector('[name="cbid.' + APP + '.' + SID + '.' + opt + '"]')
+				|| document.querySelector('[name="cbid.' + APP + '.global.' + opt + '"]');
+		}
+
+		function getCbiFieldValue(opt) {
+			const el = findFieldControl(opt);
+			if (!el) return null;
+			if (window.L && L.dom && el.classList && el.classList.contains("cbi-dropdown")) {
+				try {
+					const v = L.dom.callClassMethod(el, "getValue");
+					if (typeof v === "string") return v;
+				} catch (e) {}
+			}
+			if (typeof el.value === "string") return el.value;
+			const hid = el.querySelector && el.querySelector('input[type="hidden"], input[type="text"]');
+			return hid ? hid.value : null;
+		}
+
+		function setCbiFieldValue(opt, newVal) {
+			const el = findFieldControl(opt);
+			if (!el) return;
+			// 1. Modern LuCI ui.Combobox (.cbi-dropdown)
+			const drop = (el.classList && el.classList.contains("cbi-dropdown")) ? el : (el.closest && el.closest(".cbi-dropdown"));
+			if (drop && window.L && L.dom) {
+				try {
+					L.dom.callClassMethod(drop, "setValue", newVal);
+					return;
+				} catch (e) {}
+			}
+			// 2. Classic luci-compat cbi_combobox (<select id="cbi.combobox.cbid..."> + <input id="cbid...">)
+			const comboSel = document.getElementById("cbi.combobox." + el.id);
+			if (comboSel && comboSel.options) {
+				let matched = false;
+				for (let i = 0; i < comboSel.options.length; i++) {
+					if (comboSel.options[i].value === newVal) {
+						comboSel.selectedIndex = i;
+						matched = true;
+						break;
+					}
+				}
+				if (matched) {
+					el.value = newVal;
+					comboSel.dispatchEvent(new Event("change", { bubbles: true }));
+					return;
+				}
+			}
+			// 3. Plain input / select fallback
+			el.value = newVal;
+			el.dispatchEvent(new Event("change", { bubbles: true }));
+		}
+
+		function syncScenarioDnsInputs() {
+			const nmEl = findFieldControl("network_mode");
+			if (!nmEl) return;
+			const mode = nmEl.value || "outbound";
+
+			const rDns = getCbiFieldValue("remote_dns");
+			if (rDns !== null) {
+				const rHost = String(rDns).trim().split(/[:#]/)[0];
+				if (mode === "returnhome" && (!rHost || OVERSEAS_DNS_IPS[rHost])) {
+					setCbiFieldValue("remote_dns", "223.5.5.5");
+				} else if (mode !== "returnhome" && DOMESTIC_DNS_IPS[rHost]) {
+					setCbiFieldValue("remote_dns", "1.1.1.1");
+				}
+			}
+
+			const rDoh = getCbiFieldValue("remote_dns_doh");
+			if (rDoh !== null) {
+				if (mode === "returnhome" && isOverseasDoh(rDoh)) {
+					setCbiFieldValue("remote_dns_doh", "https://223.5.5.5/dns-query");
+				} else if (mode !== "returnhome" && isDomesticDoh(rDoh)) {
+					setCbiFieldValue("remote_dns_doh", "https://1.1.1.1/dns-query");
+				}
+			}
+
+			const dDns = getCbiFieldValue("direct_dns");
+			if (dDns !== null) {
+				const dHost = String(dDns).trim().split(/[:#]/)[0];
+				if (mode === "returnhome" && DOMESTIC_DNS_IPS[dHost]) {
+					setCbiFieldValue("direct_dns", "1.1.1.1");
+				} else if (mode !== "returnhome" && OVERSEAS_DNS_IPS[dHost]) {
+					setCbiFieldValue("direct_dns", "223.5.5.5");
+				}
+			}
+
+			const dDoh = getCbiFieldValue("direct_dns_doh");
+			if (dDoh !== null && String(dDoh).trim() !== "") {
+				if (mode === "returnhome" && isDomesticDoh(dDoh)) {
+					setCbiFieldValue("direct_dns_doh", "https://1.1.1.1/dns-query");
+				} else if (mode !== "returnhome" && isOverseasDoh(dDoh)) {
+					setCbiFieldValue("direct_dns_doh", "https://223.5.5.5/dns-query");
+				}
+			}
+		}
+
 		function refreshGlobalNodeActions() {
-			const cbid = "cbid.<%=appname%>." + "<%=sid%>" + ".node";
+			const cbid = "cbid." + APP + "." + SID + ".node";
 			const mainEl = document.getElementById(cbid + ".main");
 			const hiddenSel = document.getElementById(cbid);
 			if (!mainEl || !hiddenSel) return;
@@ -32,6 +156,9 @@ local simple_json = self.simple_map_json or "{}"
 			if (SIMPLE_NODES[val]) {
 				editUrl = SIMPLE_BASE;
 				editText = "<%:Configure Shunt%>";
+			} else if (val === "socks_failover") {
+				editUrl = FAILOVER_BASE;
+				editText = "<%:Smart Optimal%>";
 			} else if (val.indexOf("socks_") === 0) {
 				editUrl = SOCKS_CFG_BASE + "/" + encodeURIComponent(val);
 			}
@@ -49,7 +176,15 @@ local simple_json = self.simple_map_json or "{}"
 		}
 
 		function bindWhenReady() {
-			const cbid = "cbid.<%=appname%>." + "<%=sid%>" + ".node";
+			const nmEl = findFieldControl("network_mode");
+			if (nmEl && !nmEl._pwScenarioBound) {
+				nmEl._pwScenarioBound = true;
+				nmEl.addEventListener("change", function() {
+					setTimeout(syncScenarioDnsInputs, 20);
+				});
+			}
+
+			const cbid = "cbid." + APP + "." + SID + ".node";
 			const hiddenSel = document.getElementById(cbid);
 			const mainEl = document.getElementById(cbid + ".main");
 			if (!hiddenSel || !mainEl) return false;

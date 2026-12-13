@@ -81,8 +81,7 @@ config_n_get() {
 				ret=${ret:-1}
 				;;
 			autoswitch_probe_url)
-				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_probe_url" 2>/dev/null)
-				ret=${ret:-https://www.gstatic.com/generate_204}
+				ret=$(get_probe_url)
 				;;
 		esac
 		printf '%s' "${ret:=$3}"
@@ -90,6 +89,61 @@ config_n_get() {
 	fi
 	local ret=$(uci -q get "${CONFIG}.${1}.${2}" 2>/dev/null)
 	printf '%s' "${ret:=$3}"
+}
+
+is_returnhome_mode() {
+	local nm=$(uci -q get "${CONFIG}.@global[0].network_mode" 2>/dev/null)
+	if [ "$nm" = "returnhome" ]; then
+		return 0
+	elif [ "$nm" = "outbound" ]; then
+		return 1
+	fi
+	[ "$(uci -q get "${CONFIG}.@global[0].chn_list" 2>/dev/null)" = "proxy" ] && [ "$(uci -q get "${CONFIG}.@global[0].tcp_proxy_mode" 2>/dev/null)" = "disable" ]
+}
+
+get_probe_url() {
+	if is_returnhome_mode; then
+		printf '%s' "https://connect.rom.miui.com/generate_204"
+	else
+		printf '%s' "https://www.gstatic.com/generate_204"
+	fi
+}
+
+# Scenario-aware & transparent-proxy-immune local WAN reachability check (uses DIRECT_GID=9911 + pure anycast IPs, zero DNS dependency)
+check_wan_connectivity() {
+	local ip1="223.5.5.5" ip2="119.29.29.29"
+	if is_returnhome_mode; then
+		ip1="1.1.1.1"
+		ip2="8.8.8.8"
+	fi
+	if lua -e "
+		local ok, nixio = pcall(require, 'nixio')
+		if ok and nixio and nixio.setgid then pcall(nixio.setgid, ${DIRECT_GID:-9911}) end
+		local targets = { '$ip1', '$ip2' }
+		local has_tcping = os.execute('command -v tcping >/dev/null 2>&1') == 0
+		for _, ip in ipairs(targets) do
+			if has_tcping then
+				if os.execute('tcping -q -c 1 -i 1 -t 2 -p 443 ' .. ip .. ' >/dev/null 2>&1') == 0
+					or os.execute('tcping -q -c 1 -i 1 -t 2 -p 53 ' .. ip .. ' >/dev/null 2>&1') == 0 then
+					os.exit(0)
+				end
+			else
+				local h = io.popen('/usr/bin/curl -skI --connect-timeout 2 --max-time 3 -o /dev/null -w "%{http_code}" https://' .. ip .. '/ 2>/dev/null')
+				local out = h and h:read('*a') or ''
+				if h then h:close() end
+				if (tonumber(out) or 0) > 0 then os.exit(0) end
+			end
+		end
+		for _, ip in ipairs(targets) do
+			if os.execute('ping -c 1 -W 1 ' .. ip .. ' >/dev/null 2>&1') == 0 then
+				os.exit(0)
+			end
+		end
+		os.exit(1)
+	" >/dev/null 2>&1 8>&- 9>&-; then
+		return 0
+	fi
+	return 1
 }
 
 config_t_get() {
@@ -614,4 +668,51 @@ sync_wan_ip_cache_and_conntrack() {
 	done
 	[ "$flushed" = "1" ] && ip route flush cache >/dev/null 2>&1
 	return 0
+}
+
+COMMON_TCP_REDIR_PORTS="22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418"
+
+resolve_set_tcp_ports() {
+	local p="$1"
+	if [ -z "$p" ] || [ "$p" = "$COMMON_TCP_REDIR_PORTS" ]; then
+		printf '1:65535'
+	else
+		printf '%s' "$p"
+	fi
+}
+
+resolve_catchall_tcp_ports() {
+	local p="$1" chn="$2" gfw="$3" tpm="$4" shunt="$5"
+	if [ "$tpm" != "disable" ] && [ "${chn:-0}" = "0" ] && [ "${gfw:-0}" = "0" ] && [ "${shunt:-0}" != "1" ]; then
+		if [ -z "$p" ] || [ "$p" = "$COMMON_TCP_REDIR_PORTS" ]; then
+			printf '1:65535'
+			return
+		fi
+	fi
+	printf '%s' "$p"
+}
+
+filter_stock_user_ip_rules() {
+	local fname="$1" is_rh="$2"
+	local ufile="${USER_RULES_PATH}/${fname}"
+	local sfile="${RULES_PATH}/${fname}"
+	[ -f "$ufile" ] || return 0
+	if [ "$is_rh" = "1" ] && [ -f "$sfile" ]; then
+		awk '
+			FNR == NR {
+				sub(/#.*/, "")
+				gsub(/^[ \t\r]+|[ \t\r]+$/, "")
+				if ($0 != "") skip[tolower($0)] = 1
+				next
+			}
+			{
+				line = $0
+				sub(/#.*/, "", line)
+				gsub(/^[ \t\r]+|[ \t\r]+$/, "", line)
+				if (line != "" && !(tolower(line) in skip)) print line
+			}
+		' "$sfile" "$ufile"
+	else
+		tr -s "\r\n" "\n" < "$ufile" | sed 's/#.*//' | awk '{gsub(/^[ \t]+|[ \t]+$/, ""); if ($0 != "") print $0}'
+	fi
 }

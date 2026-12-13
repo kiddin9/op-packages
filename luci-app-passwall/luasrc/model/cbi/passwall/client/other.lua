@@ -440,7 +440,9 @@ end
 o.remove = function() end
 
 o = s:option(Flag, "node_socks_bind_local", translate("Node") .. " Socks " .. translate("Bind Local"),
-	translate("When selected, it can only be accessed localhost."))
+	translate("When selected, it can only be accessed localhost.")
+	.. " "
+	.. translate("This port tunnels directly through the active outbound node without ipset/ChinaDNS-NG shunting; for a rule-shunted LAN SOCKS5 port, use Simple Shunt."))
 o.default = "1"
 o.rmempty = false
 o.cfgvalue = function()
@@ -717,17 +719,19 @@ o.cfgvalue = function(t, n)
 		nlabel = api.get_node_remarks(nsec) or nsec.remarks or nid
 	end
 	local scope_tag = ""
-	if nsec.protocol ~= "_shunt" then
+	if nsec.protocol == "_shunt" then
+		scope_tag = (nsec.simple_takeover == "0") and translate("Hybrid Shunt") or translate("Rule Shunt")
+	else
 		local chn = m:get(n, "chn_list") or "direct"
 		local tpm = m:get(n, "tcp_proxy_mode") or "proxy"
 		if chn == "proxy" then
-			scope_tag = translate("China List")
+			scope_tag = translate("Mainland China Only")
 		elseif (chn == "0" or chn == "") and tpm == "disable" then
-			scope_tag = translate("GFW List")
+			scope_tag = translate("GFW List Only")
 		elseif (chn == "0" or chn == "") and tpm ~= "disable" then
-			scope_tag = translate("Global Proxy")
+			scope_tag = api.is_returnhome_mode() and translate("Global Return-to-China") or translate("Global Proxy")
 		else
-			scope_tag = translate("Not China List")
+			scope_tag = translate("Bypass Mainland China")
 		end
 	end
 	local badge = string.format(

@@ -98,6 +98,7 @@ class Tests(unittest.TestCase):
             self.assertFalse(any(c[0]=='ubus' or c[0].endswith('/rtp2httpd') for c in calls))
     def test_private_relay_arguments_and_collision(self):
         args=relay.plan({},'eth3')
+        self.assertEqual(args[args.index('--mcast-rejoin-interval')+1],'60')
         self.assertIn('0.0.0.0:5141',args)
         self.assertIn('/var/run/iptvhelper-relay.pid',args)
         self.assertIn('--noconfig',args)

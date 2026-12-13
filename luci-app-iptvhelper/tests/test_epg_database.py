@@ -52,18 +52,23 @@ class Tests(unittest.TestCase):
             self.assertEqual(result['cached'],1)
             db=Store(state/'epg.sqlite3');self.assertEqual(db.get('1',day)['fetched_at'],checked);db.close()
     def test_failure_does_not_stop_database_export(self):
+        import datetime
+        from iptv_client.collector import TZ
+        day=datetime.datetime.now(TZ).strftime('%Y%m%d')
         with tempfile.TemporaryDirectory(dir=root/"openwrt-iptv") as tmp:
             state=Path(tmp);db=Store(state/'epg.sqlite3')
-            programme={'channel_id':'1','id':'1','title':'A','start':'20261026000000','stop':'20261026010000'}
-            db.success('1','20261026',{'channel_id':'1','programmes':[programme]},1);db.close()
+            programme={'channel_id':'1','id':'1','title':'A','start':day+'000000','stop':day+'010000'}
+            db.success('1',day,{'channel_id':'1','programmes':[programme]},1);db.close()
             class Platform:
                 catalog={'channels':[{'id':'1','name':'One','groups':[],'live_url':'igmp://232.0.0.1:1234'},{'id':'2','name':'Two','groups':[],'live_url':'igmp://232.0.0.2:1234'}]}
                 def epg(self,*args):raise TimeoutError()
             with patch('iptv_client.publisher.time.sleep'),patch('iptv_client.publisher.publish') as publish:
-                result=collect({'epg_url':'epg.xml','udpxy_base':'http://lan:5140'},state,['20261026'],Platform())
+                result=collect({'epg_url':'epg.xml','udpxy_base':'http://lan:5140'},state,[day],Platform())
             publish.assert_called_once()
-            self.assertFalse(result['success']);self.assertTrue(result['published']);self.assertEqual(len(result['errors']),1)
-            db=Store(state/'epg.sqlite3');self.assertEqual(db.get('1','20261026')['fetched_at'],1);self.assertIsNone(db.get('2','20261026'));db.close()
+            self.assertFalse(result['success']);self.assertTrue(result['published']);self.assertEqual([e['channel'] for e in result['errors']],['2'])
+            self.assertEqual([e['channel'] for e in result['stale']],['1'])
+            self.assertTrue(result['epg_published'])
+            db=Store(state/'epg.sqlite3');self.assertEqual(db.get('1',day)['fetched_at'],1);self.assertIsNone(db.get('2',day));db.close()
 
 
     def test_channel_snapshot_transaction_and_fallback(self):

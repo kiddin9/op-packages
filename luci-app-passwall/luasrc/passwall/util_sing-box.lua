@@ -1550,7 +1550,7 @@ function gen_config(var)
 				type = "urltest",
 				tag = urltest_tag,
 				outbounds = valid_nodes,
-				url = _node.urltest_url or "https://www.gstatic.com/generate_204",
+				url = api.get_probe_url(),
 				interval = (api.format_go_time(_node.urltest_interval) ~= "0s") and api.format_go_time(_node.urltest_interval) or "3m",
 				tolerance = (_node.urltest_tolerance and tonumber(_node.urltest_tolerance) > 0) and tonumber(_node.urltest_tolerance) or 50,
 				idle_timeout = (api.format_go_time(_node.urltest_idle_timeout) ~= "0s") and api.format_go_time(_node.urltest_idle_timeout) or "30m",
@@ -1864,7 +1864,7 @@ function gen_config(var)
 							table.insert(dns.servers, {
 								tag = "remote_bootstrap",
 								type = "tcp",
-								server = "1.1.1.1",
+								server = api.is_returnhome_mode() and "223.5.5.5" or "1.1.1.1",
 								server_port = 53,
 								detour = default_outTag,
 							})
@@ -1938,10 +1938,11 @@ function gen_config(var)
 					local has_direct_boot_srv = false
 					local function ensure_direct_bootstrap_srv()
 						if has_direct_boot_srv then return end
-						local boot_raw = (bootstrap_dns_server and bootstrap_dns_server ~= "") and bootstrap_dns_server or "223.5.5.5"
+						local def_boot = api.is_returnhome_mode() and "1.1.1.1" or "223.5.5.5"
+						local boot_raw = (bootstrap_dns_server and bootstrap_dns_server ~= "") and bootstrap_dns_server or def_boot
 						local boot_addr, boot_port = boot_raw:match("^([^#]+)#(%d+)$")
 						if not boot_addr then boot_addr, boot_port = boot_raw, "53" end
-						if boot_addr:find("^127%.") or boot_addr == "::1" or boot_addr == "0.0.0.0" then boot_addr, boot_port = "223.5.5.5", "53" end
+						if boot_addr:find("^127%.") or boot_addr == "::1" or boot_addr == "0.0.0.0" then boot_addr, boot_port = def_boot, "53" end
 						table.insert(dns.servers, {
 							tag = "direct_bootstrap",
 							type = "udp",
@@ -2340,8 +2341,9 @@ function gen_config(var)
 
 	local http_clients
 	if outbounds then
-		local proxy_tag = COMMON.ruleset_download_tag or COMMON.default_outbound_tag
-		if not proxy_tag or proxy_tag == "block" or proxy_tag == "direct" then  -- 如默认节点是特殊节点，则选一个可用节点作为出口(urltest优先)
+		local force_direct_rs = (COMMON.ruleset_download_tag == "direct") or api.is_returnhome_mode()
+		local proxy_tag = force_direct_rs and "direct" or (COMMON.ruleset_download_tag or COMMON.default_outbound_tag)
+		if not force_direct_rs and (not proxy_tag or proxy_tag == "block" or proxy_tag == "direct") then  -- 如默认节点是特殊节点，则选一个可用节点作为出口(urltest优先)
 			local first_node
 			for _, v in ipairs(outbounds) do
 				if v.type == "urltest" or (not v["_flag_proxy_tag"] and v["_id"] and v.server and (v.server_port or v.server_ports)) then
@@ -2356,16 +2358,17 @@ function gen_config(var)
 				proxy_tag = first_node
 			end
 		end
-		local has_proxy_outbound = (proxy_tag ~= nil and proxy_tag ~= "" and proxy_tag ~= "direct" and proxy_tag ~= "block")
+		local has_proxy_outbound = (not force_direct_rs) and (proxy_tag ~= nil and proxy_tag ~= "" and proxy_tag ~= "direct" and proxy_tag ~= "block")
 		if not has_proxy_outbound then
 			proxy_tag = "direct"
 		end
 		if route.rule_set then
-			local gh_proxy = not has_proxy_outbound and (api.uci_get_c("@global_rules[0]", "gh_proxy_url") or "") or nil
-			local simple_util = not has_proxy_outbound and require("luci.passwall.util_simple_shunt") or nil
+			local is_rh_direct = api.is_returnhome_mode()
+			local gh_proxy = (not has_proxy_outbound and not is_rh_direct) and (api.uci_get_c("@global_rules[0]", "gh_proxy_url") or "") or nil
+			local simple_util = (not has_proxy_outbound and not is_rh_direct) and require("luci.passwall.util_simple_shunt") or nil
 			for _, rs in ipairs(route.rule_set) do
 				if rs.type == "remote" then
-					if not has_proxy_outbound and rs.url and simple_util then
+					if not has_proxy_outbound and not is_rh_direct and rs.url and simple_util then
 						rs.url = simple_util.rewrite_direct_ruleset_url(rs.url, gh_proxy)
 					end
 					if version_ge_1_14_0 then

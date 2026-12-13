@@ -308,16 +308,6 @@ o = s:option(Flag, "show_node_info", translate("Show server address and port"))
 o.default = "0"
 o.rmempty = false
 
-o = s:option(Value, "url_test_url", translate("URL Test Address"))
-o:value("https://cp.cloudflare.com/", "Cloudflare")
-o:value("https://www.gstatic.com/generate_204", "Gstatic")
-o:value("https://www.google.com/generate_204", "Google")
-o:value("https://www.youtube.com/generate_204", "YouTube")
-o:value("https://connect.rom.miui.com/generate_204", "MIUI (CN)")
-o:value("https://connectivitycheck.platform.hicloud.com/generate_204", "HiCloud (CN)")
-o:value("https://wifi.vivo.com.cn/generate_204", "VIVO (CN)")
-o.default = "https://www.gstatic.com/generate_204"
-
 s_gsub = m:section(NamedSection, "@global_subscribe[0]", "global_subscribe", translate("Global Subscription Filter & Core"))
 
 o = s_gsub:option(DynamicList, "filter_discard_list", translate("Exclude Node Keywords"),

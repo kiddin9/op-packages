@@ -177,22 +177,10 @@ o.rmempty = false
 o:depends({ failover_enable = true, failover_strategy = "failover" })
 
 o = add_opt(Flag, "failover_custom_probe", translate("Custom Health Check Settings"),
-	translate("Use built-in balanced probe parameters by default (Gstatic 204 check every 30s, 3s timeout, 1 retry). Enable to customize."))
+	translate("Use built-in balanced probe parameters by default (automatic 204 check every 30s matched to Outbound / Return-to-China scenario, 3s timeout, 1 retry). Enable to customize."))
 o.default = "0"
 o.rmempty = false
 o:depends("failover_enable", true)
-
-o = add_opt(Value, "failover_probe_url", translate("Probe URL"),
-	translate("The URL used to detect the connection status."))
-o:value("https://cp.cloudflare.com/", "Cloudflare")
-o:value("https://www.gstatic.com/generate_204", "Gstatic")
-o:value("https://www.google.com/generate_204", "Google")
-o:value("https://www.youtube.com/generate_204", "YouTube")
-o:value("https://connect.rom.miui.com/generate_204", "MIUI (CN)")
-o:value("https://connectivitycheck.platform.hicloud.com/generate_204", "HiCloud (CN)")
-o:value("https://wifi.vivo.com.cn/generate_204", "VIVO (CN)")
-o.default = "https://www.gstatic.com/generate_204"
-o:depends({ failover_enable = true, failover_custom_probe = true })
 
 o = add_opt(Value, "failover_testing_time", translate("How often to test"), translate("Units:seconds"))
 o.datatype = "min(10)"

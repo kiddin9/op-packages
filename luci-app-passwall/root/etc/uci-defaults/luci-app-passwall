@@ -128,7 +128,6 @@ if ! uci -q get passwall.simpleshunt >/dev/null; then
 		set passwall.simpleshunt.shunt_mode='simple'
 		set passwall.simpleshunt.simple_takeover='1'
 		set passwall.simpleshunt.simple_china_dns='1'
-		set passwall.simpleshunt.health_check_url='https://www.gstatic.com/generate_204'
 		set passwall.simpleshunt.health_check_interval='3m'
 		set passwall.simpleshunt.failback_tolerance='30000'
 		set passwall.simpleshunt.ruleset_url_base='https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo'
@@ -189,6 +188,24 @@ fi
 
 lua -e 'local ok, s = pcall(require, "luci.passwall.util_simple_shunt"); if ok and s and s.ensure_singleton_shunt then pcall(s.ensure_singleton_shunt) end' >/dev/null 2>&1
 uci -q delete passwall.simpleshunt.shunt_group
+uci -q delete passwall.simpleshunt.health_check_url
+uci -q delete passwall.@global_other[0].url_test_url
+uci -q delete passwall.@global[0].failover_probe_url
+if [ -z "$(uci -q get passwall.@global[0].network_mode)" ]; then
+	if [ "$(uci -q get passwall.@global[0].chn_list)" = "proxy" ] && [ "$(uci -q get passwall.@global[0].tcp_proxy_mode)" = "disable" ]; then
+		uci -q set passwall.@global[0].network_mode='returnhome'
+	else
+		uci -q set passwall.@global[0].network_mode='outbound'
+	fi
+fi
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=nodes$/\1/p'); do
+	uci -q delete "passwall.${sid}.urltest_url"
+	uci -q delete "passwall.${sid}.useCustomProbeUrl"
+	uci -q delete "passwall.${sid}.probeUrl"
+done
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=socks$/\1/p'); do
+	uci -q delete "passwall.${sid}.autoswitch_probe_url"
+done
 for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=simple_shunt_rule$/\1/p'); do
 	uci -q delete "passwall.${sid}.group"
 done
@@ -396,6 +413,72 @@ for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=xray_noise_p
 	uci -q delete "passwall.${sid}"
 done
 unset _np _nd
+
+uci -q set passwall.@global[0].use_direct_list='1'
+uci -q set passwall.@global[0].use_proxy_list='1'
+uci -q set passwall.@global[0].use_block_list='1'
+if [ "$(uci -q get passwall.@global[0].network_mode)" = "returnhome" ]; then
+	uci -q set passwall.@global[0].use_gfw_list='0'
+	if [ "$(uci -q get passwall.@global[0].chn_list)" = "0" ] && [ "$(uci -q get passwall.@global[0].tcp_proxy_mode)" != "disable" ]; then
+		uci -q set passwall.@global[0].tcp_proxy_mode='proxy'
+		uci -q set passwall.@global[0].udp_proxy_mode='proxy'
+	else
+		uci -q set passwall.@global[0].chn_list='proxy'
+		uci -q set passwall.@global[0].tcp_proxy_mode='disable'
+		uci -q set passwall.@global[0].udp_proxy_mode='disable'
+	fi
+else
+	_g_chn="$(uci -q get passwall.@global[0].chn_list)"
+	_g_tpm="$(uci -q get passwall.@global[0].tcp_proxy_mode)"
+	if [ "$_g_chn" = "0" ] && [ "$_g_tpm" = "disable" ]; then
+		uci -q set passwall.@global[0].use_gfw_list='1'
+		uci -q set passwall.@global[0].udp_proxy_mode='disable'
+	elif [ "$_g_chn" = "0" ]; then
+		uci -q set passwall.@global[0].use_gfw_list='0'
+		uci -q set passwall.@global[0].tcp_proxy_mode='proxy'
+		uci -q set passwall.@global[0].udp_proxy_mode='proxy'
+	else
+		uci -q set passwall.@global[0].chn_list='direct'
+		uci -q set passwall.@global[0].use_gfw_list='0'
+		uci -q set passwall.@global[0].tcp_proxy_mode='proxy'
+		uci -q set passwall.@global[0].udp_proxy_mode='proxy'
+	fi
+	unset _g_chn _g_tpm
+fi
+for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=acl_rule$/\1/p'); do
+	if [ "$(uci -q get "passwall.${sid}.use_global_config")" = "0" ] && [ "$(uci -q get "passwall.${sid}.mode")" = "1" ]; then
+		_a_node="$(uci -q get "passwall.${sid}.node")"
+		if [ -n "$_a_node" ] && [ "$(uci -q get "passwall.${_a_node}.protocol")" != "_shunt" ]; then
+			uci -q set "passwall.${sid}.use_direct_list=1"
+			uci -q set "passwall.${sid}.use_proxy_list=1"
+			uci -q set "passwall.${sid}.use_block_list=1"
+			if [ "$(uci -q get "passwall.${sid}.chn_list")" = "direct" ]; then
+				uci -q set "passwall.${sid}.use_gfw_list=0"
+			fi
+		fi
+		unset _a_node
+	fi
+done
+
+if [ "$(uci -q get passwall.@global_rules[0].r16_rules_synced)" != "1" ]; then
+	for _item in \
+		149.154.160.0/20 91.108.4.0/22 91.108.8.0/22 91.108.12.0/22 \
+		91.108.16.0/22 91.108.20.0/22 91.108.56.0/22 91.105.192.0/23 \
+		185.76.151.0/24 2001:67c:4e8::/48 2001:b28:f23c::/47 2a0a:f280::/32
+	do
+		grep -qixF "$_item" /etc/passwall/rules/proxy_ip 2>/dev/null || echo "$_item" >> /etc/passwall/rules/proxy_ip
+	done
+	for _dom in \
+		ghcr.io deepmind.google oaistatic.com oaiusercontent.com \
+		cursor.sh cursor.com windsurf.com codeium.com midjourney.com \
+		openrouter.ai together.ai replicate.com huggingface.co civitai.com \
+		bamgrid.com scdn.co byteoversea.com ibytedtos.com discord.media
+	do
+		grep -qixF "$_dom" /etc/passwall/rules/proxy_host 2>/dev/null || echo "$_dom" >> /etc/passwall/rules/proxy_host
+	done
+	unset _item _dom
+	uci -q set passwall.@global_rules[0].r16_rules_synced='1'
+fi
 
 uci -q commit passwall
 

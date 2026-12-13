@@ -106,12 +106,126 @@ local doh_validate = function(self, value, t)
 	return nil, translatef("%s request address", "DoH") .. " " .. translate("Format must be:") .. " URL,IP"
 end
 
+local OVERSEAS_REMOTE_DNS = {
+	["1.1.1.1"] = true, ["1.1.1.2"] = true, ["8.8.8.8"] = true, ["8.8.4.4"] = true,
+	["9.9.9.9"] = true, ["149.112.112.112"] = true, ["208.67.220.220"] = true, ["208.67.222.222"] = true,
+}
+local DOMESTIC_DNS_IPS = {
+	["223.5.5.5"] = true, ["223.6.6.6"] = true, ["119.29.29.29"] = true, ["119.28.28.28"] = true,
+	["114.114.114.114"] = true, ["114.114.115.115"] = true, ["180.184.1.1"] = true, ["180.184.2.2"] = true,
+}
+local function is_overseas_doh(u)
+	u = (u or ""):lower()
+	return u == "" or u:find("1%.1%.1%.") ~= nil or u:find("cloudflare%-dns") ~= nil
+		or u:find("8%.8%.") ~= nil or u:find("dns%.google") ~= nil
+		or u:find("9%.9%.9%.9") ~= nil or u:find("149%.112%.") ~= nil
+		or u:find("208%.67%.") ~= nil or u:find("adguard") ~= nil or u:find("libredns") ~= nil
+end
+local function is_domestic_doh(u)
+	u = (u or ""):lower()
+	return u:find("223%.5%.5%.5") ~= nil or u:find("223%.6%.6%.6") ~= nil or u:find("alidns") ~= nil
+		or u:find("1%.12%.12%.12") ~= nil or u:find("120%.53%.53%.53") ~= nil or u:find("doh%.pub") ~= nil
+end
+
+local prev_network_mode = api.is_returnhome_mode() and "returnhome" or "outbound"
+
 function m.on_before_save(self)
 	local gsec = "@global[0]"
+	local nm = self:get(gsec, "network_mode") or "outbound"
 	local cur_dm = self:get(gsec, "dns_mode") or ""
 	local auto_on = (self:get(gsec, "dns_mode_auto") ~= "0") and cur_dm ~= "tcp" and cur_dm ~= "udp"
 	local nid = self:get(gsec, "node") or ""
 	local is_shunt = (nid ~= "" and self:get(nid, "protocol") == "_shunt")
+
+	-- Synchronize DNS direction & routing defaults automatically when scenario flips
+	if nm == "returnhome" then
+		if not is_shunt then
+			self:set(gsec, "use_direct_list", "1")
+			self:set(gsec, "use_proxy_list", "1")
+			self:set(gsec, "use_block_list", "1")
+			self:set(gsec, "use_gfw_list", "0")
+			if prev_network_mode ~= "returnhome" then
+				local rhp_f = s and s.fields and s.fields["_returnhome_preset"]
+				local rhp_v = rhp_f and rhp_f:formvalue(gsec) or nil
+				if rhp_v == "returnhome_global" or not (has_chnlist or has_chnroute) then
+					self:set(gsec, "chn_list", "0")
+					self:set(gsec, "tcp_proxy_mode", "proxy")
+					self:set(gsec, "udp_proxy_mode", "proxy")
+				else
+					self:set(gsec, "chn_list", "proxy")
+					self:set(gsec, "tcp_proxy_mode", "disable")
+					self:set(gsec, "udp_proxy_mode", "disable")
+				end
+			end
+		end
+		local r_dns = (self:get(gsec, "remote_dns") or "1.1.1.1"):match("^([^:#]+)")
+		if not r_dns or OVERSEAS_REMOTE_DNS[r_dns] then
+			self:set(gsec, "remote_dns", "223.5.5.5")
+		end
+		local r_doh = self:get(gsec, "remote_dns_doh") or ""
+		if is_overseas_doh(r_doh) then
+			self:set(gsec, "remote_dns_doh", "https://223.5.5.5/dns-query")
+		end
+		local d_dns = (self:get(gsec, "direct_dns") or ""):match("^([^:#]+)")
+		if d_dns and DOMESTIC_DNS_IPS[d_dns] then
+			self:set(gsec, "direct_dns", "1.1.1.1")
+		end
+		local d_doh = self:get(gsec, "direct_dns_doh") or ""
+		if is_domestic_doh(d_doh) then
+			self:set(gsec, "direct_dns_doh", "https://1.1.1.1/dns-query")
+		end
+		if prev_network_mode ~= "returnhome" then
+			pcall(function()
+				require("luci.passwall.util_simple_shunt").sync_presets_for_scenario("returnhome", false)
+			end)
+			self:set(gsec, "flush_set", "1")
+		end
+	elseif prev_network_mode == "returnhome" then
+		if not is_shunt then
+			local obp_f = s and s.fields and s.fields["_proxy_preset"]
+			local obp_v = obp_f and obp_f:formvalue(gsec) or nil
+			self:set(gsec, "use_direct_list", "1")
+			self:set(gsec, "use_proxy_list", "1")
+			self:set(gsec, "use_block_list", "1")
+			if obp_v == "gfwlist" and has_gfwlist then
+				self:set(gsec, "use_gfw_list", "1")
+				self:set(gsec, "chn_list", "0")
+				self:set(gsec, "tcp_proxy_mode", "disable")
+				self:set(gsec, "udp_proxy_mode", "disable")
+			elseif obp_v == "global" or not (has_chnlist or has_chnroute) then
+				self:set(gsec, "use_gfw_list", "0")
+				self:set(gsec, "chn_list", "0")
+				self:set(gsec, "tcp_proxy_mode", "proxy")
+				self:set(gsec, "udp_proxy_mode", "proxy")
+			else
+				self:set(gsec, "use_gfw_list", "0")
+				self:set(gsec, "chn_list", "direct")
+				self:set(gsec, "tcp_proxy_mode", "proxy")
+				self:set(gsec, "udp_proxy_mode", "proxy")
+			end
+		end
+		local r_dns = (self:get(gsec, "remote_dns") or ""):match("^([^:#]+)")
+		if r_dns and DOMESTIC_DNS_IPS[r_dns] then
+			self:set(gsec, "remote_dns", "1.1.1.1")
+		end
+		local r_doh = self:get(gsec, "remote_dns_doh") or ""
+		if is_domestic_doh(r_doh) then
+			self:set(gsec, "remote_dns_doh", "https://1.1.1.1/dns-query")
+		end
+		local d_dns = (self:get(gsec, "direct_dns") or ""):match("^([^:#]+)")
+		if d_dns and OVERSEAS_REMOTE_DNS[d_dns] then
+			self:set(gsec, "direct_dns", "223.5.5.5")
+		end
+		local d_doh = self:get(gsec, "direct_dns_doh") or ""
+		if d_doh ~= "" and is_overseas_doh(d_doh) then
+			self:set(gsec, "direct_dns_doh", "https://223.5.5.5/dns-query")
+		end
+		pcall(function()
+			require("luci.passwall.util_simple_shunt").sync_presets_for_scenario("outbound", false)
+		end)
+		self:set(gsec, "flush_set", "1")
+	end
+
 	if auto_on or is_shunt then
 		local target_dm = resolve_effective_dns_mode(self, gsec, nid)
 		if cur_dm ~= target_dm then
@@ -171,6 +285,20 @@ add_divider("_div_proxy", translate("Proxy & Routing"), translate("Core outbound
 
 o = s:option(Flag, "enabled", translate("Main switch"))
 o.rmempty = false
+
+o = s:option(ListValue, "network_mode", translate("Running Scenario"),
+	translate("Automatically adapts built-in 204 probe targets, proxy/direct DNS direction, and routing defaults across the entire plugin."))
+o.default = "outbound"
+o.rmempty = false
+o:value("outbound", translate("Mainland Outbound (Access Overseas Network)"))
+o:value("returnhome", translate("Overseas Return-to-China (Unlock Mainland Media & Services)"))
+o.cfgvalue = function(self, section)
+	local v = m:get(section, self.option)
+	if v == "returnhome" or v == "outbound" then
+		return v
+	end
+	return api.is_returnhome_mode() and "returnhome" or "outbound"
+end
 
 o = s:option(ListValue, "node", "<a style='color: red'>" .. translate("Proxy Node") .. "</a>")
 o.template = m:template_path("/cbi/nodes_listvalue")
@@ -253,32 +381,66 @@ end
 o:depends("_node_sel_simple_takeover", "1")
 
 local function detect_proxy_preset(sec)
-	local u_dir = m:get(sec, "use_direct_list") or "1"
-	local u_prx = m:get(sec, "use_proxy_list") or "1"
-	local u_blk = m:get(sec, "use_block_list") or "1"
-	if u_dir ~= "1" or u_prx ~= "1" or u_blk ~= "1" then
-		return "custom"
-	end
-	local gfw = has_gfwlist and (m:get(sec, "use_gfw_list") or "1") or "0"
 	local chn = (has_chnlist or has_chnroute) and (m:get(sec, "chn_list") or "direct") or "0"
 	local tcp_m = m:get(sec, "tcp_proxy_mode") or "proxy"
-	local udp_m = m:get(sec, "udp_proxy_mode") or "proxy"
-	if chn == "direct" and tcp_m == "proxy" and udp_m == "proxy" then
-		return "chnroute"
-	elseif gfw == "1" and chn == "0" and tcp_m == "disable" and udp_m == "disable" then
+	if chn == "0" and tcp_m == "disable" and has_gfwlist then
 		return "gfwlist"
-	elseif gfw ~= "1" and chn == "0" and tcp_m == "proxy" and udp_m == "proxy" then
+	elseif chn == "0" and tcp_m ~= "disable" then
 		return "global"
-	elseif gfw ~= "1" and chn == "proxy" and tcp_m == "disable" and udp_m == "disable" then
-		return "returnhome"
 	end
-	return "custom"
+	return (has_chnlist or has_chnroute) and "chnroute" or "global"
 end
 
+local function detect_returnhome_preset(sec)
+	local chn = (has_chnlist or has_chnroute) and (m:get(sec, "chn_list") or "proxy") or "0"
+	local tcp_m = m:get(sec, "tcp_proxy_mode") or "disable"
+	if chn == "0" and tcp_m ~= "disable" then
+		return "returnhome_global"
+	end
+	return (has_chnlist or has_chnroute) and "returnhome_chn" or "returnhome_global"
+end
+
+o = s:option(ListValue, "_returnhome_preset", translate("Proxy Routing Preset"),
+	translate("Mainland China domains and IPs tunnel through your return node with domestic DNS, while overseas local traffic goes direct. For media-only unlock (saving home upload bandwidth), switch Proxy Node to Simple Shunt.")
+	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("simple_shunt"), translate("Open Simple Shunt")))
+o.default = (has_chnlist or has_chnroute) and "returnhome_chn" or "returnhome_global"
+if has_chnlist or has_chnroute then
+	o:value("returnhome_chn", translate("Mainland China Only (Recommended)"))
+end
+o:value("returnhome_global", translate("Global Return-to-China"))
+o:depends({ _node_sel_simple_takeover = "", network_mode = "returnhome" })
+o.cfgvalue = function(self, section)
+	return detect_returnhome_preset(section)
+end
+o.write = function(self, section, value)
+	if is_form_simple_takeover(section) then return end
+	local nm_f = s.fields["network_mode"]
+	if nm_f and nm_f:formvalue(section) ~= "returnhome" then return end
+	local prev_p = self:cfgvalue(section)
+	if value ~= prev_p then
+		self.map.changed = true
+		m:set(section, "flush_set", "1")
+	end
+	m:set(section, "use_direct_list", "1")
+	m:set(section, "use_proxy_list", "1")
+	m:set(section, "use_block_list", "1")
+	m:set(section, "use_gfw_list", "0")
+	if value == "returnhome_global" or not (has_chnlist or has_chnroute) then
+		m:set(section, "chn_list", "0")
+		m:set(section, "tcp_proxy_mode", "proxy")
+		m:set(section, "udp_proxy_mode", "proxy")
+	else
+		m:set(section, "chn_list", "proxy")
+		m:set(section, "tcp_proxy_mode", "disable")
+		m:set(section, "udp_proxy_mode", "disable")
+	end
+end
+o.remove = function() end
+
 o = s:option(ListValue, "_proxy_preset", translate("Proxy Routing Preset"),
-	translate("Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all standard presets.")
+	translate("Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all presets.")
 	.. string.format(' <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>', api.url("rule"), translate("Rule Manage")))
-o.default = "chnroute"
+o.default = (has_chnlist or has_chnroute) and "chnroute" or "global"
 if has_chnlist or has_chnroute then
 	o:value("chnroute", translate("Bypass Mainland China (Recommended)"))
 end
@@ -286,121 +448,40 @@ if has_gfwlist then
 	o:value("gfwlist", translate("GFW List Only"))
 end
 o:value("global", translate("Global Proxy"))
-if has_chnlist or has_chnroute then
-	o:value("returnhome", translate("Return-to-China Mode"))
-end
-o:value("custom", translate("Custom Combination (Advanced)"))
-o:depends({ _node_sel_simple_takeover = "" })
+o:depends({ _node_sel_simple_takeover = "", network_mode = "outbound" })
 o.cfgvalue = function(self, section)
 	return detect_proxy_preset(section)
 end
 o.write = function(self, section, value)
 	if is_form_simple_takeover(section) then return end
-	if value ~= self:cfgvalue(section) then
+	local nm_f = s.fields["network_mode"]
+	if nm_f and nm_f:formvalue(section) == "returnhome" then return end
+	local prev_p = self:cfgvalue(section)
+	if value ~= prev_p then
 		self.map.changed = true
+		m:set(section, "flush_set", "1")
 	end
-	if value == "chnroute" then
-		m:set(section, "use_direct_list", "1")
-		m:set(section, "use_proxy_list", "1")
-		m:set(section, "use_block_list", "1")
-		if has_gfwlist then m:set(section, "use_gfw_list", "1") end
-		if has_chnlist or has_chnroute then m:set(section, "chn_list", "direct") end
-		m:set(section, "tcp_proxy_mode", "proxy")
-		m:set(section, "udp_proxy_mode", "proxy")
-	elseif value == "gfwlist" then
-		m:set(section, "use_direct_list", "1")
-		m:set(section, "use_proxy_list", "1")
-		m:set(section, "use_block_list", "1")
-		if has_gfwlist then m:set(section, "use_gfw_list", "1") end
-		if has_chnlist or has_chnroute then m:set(section, "chn_list", "0") end
+	m:set(section, "use_direct_list", "1")
+	m:set(section, "use_proxy_list", "1")
+	m:set(section, "use_block_list", "1")
+	if value == "gfwlist" and has_gfwlist then
+		m:set(section, "use_gfw_list", "1")
+		m:set(section, "chn_list", "0")
 		m:set(section, "tcp_proxy_mode", "disable")
 		m:set(section, "udp_proxy_mode", "disable")
-	elseif value == "global" then
-		m:set(section, "use_direct_list", "1")
-		m:set(section, "use_proxy_list", "1")
-		m:set(section, "use_block_list", "1")
-		if has_gfwlist then m:set(section, "use_gfw_list", "0") end
-		if has_chnlist or has_chnroute then m:set(section, "chn_list", "0") end
+	elseif value == "global" or not (has_chnlist or has_chnroute) then
+		m:set(section, "use_gfw_list", "0")
+		m:set(section, "chn_list", "0")
 		m:set(section, "tcp_proxy_mode", "proxy")
 		m:set(section, "udp_proxy_mode", "proxy")
-	elseif value == "returnhome" then
-		m:set(section, "use_direct_list", "1")
-		m:set(section, "use_proxy_list", "1")
-		m:set(section, "use_block_list", "1")
-		if has_gfwlist then m:set(section, "use_gfw_list", "0") end
-		if has_chnlist or has_chnroute then m:set(section, "chn_list", "proxy") end
-		m:set(section, "tcp_proxy_mode", "disable")
-		m:set(section, "udp_proxy_mode", "disable")
+	else
+		m:set(section, "use_gfw_list", "0")
+		m:set(section, "chn_list", "direct")
+		m:set(section, "tcp_proxy_mode", "proxy")
+		m:set(section, "udp_proxy_mode", "proxy")
 	end
 end
 o.remove = function() end
-
-local function preserve_unless_custom(opt_obj)
-	local orig_write = opt_obj.write
-	local orig_remove = opt_obj.remove
-	opt_obj.write = function(self, section, value)
-		if is_form_simple_takeover(section) then return end
-		local pf = s.fields["_proxy_preset"]
-		if pf and pf:formvalue(section) ~= "custom" then return end
-		return orig_write(self, section, value)
-	end
-	opt_obj.remove = function(self, section)
-		if is_form_simple_takeover(section) then return end
-		local pf = s.fields["_proxy_preset"]
-		if pf and pf:formvalue(section) ~= "custom" then return end
-		return orig_remove(self, section)
-	end
-end
-
-o = s:option(Flag, "use_direct_list", translatef("Use %s", translate("Direct List")))
-o.default = "1"
-o.rmempty = false
-o:depends({ _node_sel_simple_takeover = "", _proxy_preset = "custom" })
-preserve_unless_custom(o)
-
-o = s:option(Flag, "use_proxy_list", translatef("Use %s", translate("Proxy List")))
-o.default = "1"
-o.rmempty = false
-o:depends({ _node_sel_simple_takeover = "", _proxy_preset = "custom" })
-preserve_unless_custom(o)
-
-o = s:option(Flag, "use_block_list", translatef("Use %s", translate("Block List")))
-o.default = "1"
-o.rmempty = false
-o:depends({ _node_sel_simple_takeover = "", _proxy_preset = "custom" })
-preserve_unless_custom(o)
-
-if has_gfwlist then
-	o = s:option(Flag, "use_gfw_list", translatef("Use %s", translate("GFW List")))
-	o.default = "1"
-	o.rmempty = false
-	o:depends({ _node_sel_simple_takeover = "", _proxy_preset = "custom" })
-	preserve_unless_custom(o)
-end
-
-if has_chnlist or has_chnroute then
-	o = s:option(ListValue, "chn_list", translate("China List"))
-	o:value("0", translate("Close(Not use)"))
-	o:value("direct", translate("Direct Connection"))
-	o:value("proxy", translate("Proxy"))
-	o.default = "direct"
-	o:depends({ _node_sel_simple_takeover = "", _proxy_preset = "custom" })
-	preserve_unless_custom(o)
-end
-
-o = s:option(ListValue, "tcp_proxy_mode", "TCP " .. translate("Default Proxy Mode"))
-o:value("disable", translate("No Proxy"))
-o:value("proxy", translate("Proxy"))
-o.default = "proxy"
-o:depends({ _node_sel_simple_takeover = "", _proxy_preset = "custom" })
-preserve_unless_custom(o)
-
-o = s:option(ListValue, "udp_proxy_mode", "UDP " .. translate("Default Proxy Mode"))
-o:value("disable", translate("No Proxy"))
-o:value("proxy", translate("Proxy"))
-o.default = "proxy"
-o:depends({ _node_sel_simple_takeover = "", _proxy_preset = "custom" })
-preserve_unless_custom(o)
 
 ---- Group 2: Transparent Proxy Scope
 add_divider("_div_scope", translate("Transparent Proxy Scope"), translate("Control whether the router itself and LAN client devices use transparent proxy"))
@@ -500,6 +581,8 @@ o:value("9.9.9.9", "9.9.9.9 (Quad9)")
 o:value("149.112.112.112", "149.112.112.112 (Quad9)")
 o:value("208.67.220.220", "208.67.220.220 (OpenDNS)")
 o:value("208.67.222.222", "208.67.222.222 (OpenDNS)")
+o:value("223.5.5.5", "223.5.5.5 (AliDNS · CN)")
+o:value("119.29.29.29", "119.29.29.29 (DNSPod · CN)")
 if has_singbox or has_xray then
 	if is_manual_l4_dns then
 		o.description = string.format('%s (<a href="%s" style="text-decoration:underline;">%s</a>)',
@@ -538,6 +621,8 @@ if has_singbox or has_xray then
 	o:value("https://dns.adguard.com/dns-query,94.140.14.14", "94.140.14.14 (AdGuard)")
 	o:value("https://doh.libredns.gr/dns-query,116.202.176.26", "116.202.176.26 (LibreDNS)")
 	o:value("https://doh.libredns.gr/ads,116.202.176.26", "116.202.176.26 (LibreDNS-NoAds)")
+	o:value("https://223.5.5.5/dns-query", "223.5.5.5 (AliDNS · CN)")
+	o:value("https://1.12.12.12/dns-query", "1.12.12.12 (DNSPod · CN)")
 	o.default = o.keylist[1]
 	o.validate = doh_validate
 	if is_manual_l4_dns then
@@ -553,21 +638,13 @@ if has_singbox or has_xray then
 	end
 
 	if not is_manual_l4_dns then
-		o = s:option(Flag, "remote_fakedns", "FakeDNS", translate("Use FakeDNS work in the domain that proxy."))
+		local fakedns_desc = translate("Use FakeDNS work in the domain that proxy.")
+			.. "<br /><span style='opacity:0.76;'>"
+			.. translate("Effective only under single-process native Sing-Box/Xray takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active.")
+			.. "</span>"
+		o = s:option(Flag, "remote_fakedns", "FakeDNS", fakedns_desc)
 		o.default = "0"
 		o:depends({ _node_sel_shunt = "" })
-		o.validate = function(self, value, t)
-			if value and value == "1" then
-				local _node = s.fields["node"]:formvalue(t)
-				if _node and _node ~= "" and m:get(t, "failover_enable") ~= "1" and not _node:find("^socks_") and m:get(_node, "protocol") ~= "_shunt" then
-					local eff_dm = resolve_effective_dns_mode(m, t, _node)
-					if (m:get(_node, "type") or ""):lower() ~= eff_dm then
-						return nil, translatef("Node must be '%s' type to use FakeDNS.", eff_dm)
-					end
-				end
-			end
-			return value
-		end
 	end
 end
 
@@ -592,6 +669,8 @@ o:value("180.184.2.2")
 o:value("114.114.114.114")
 o:value("114.114.115.115")
 o:value("119.28.28.28")
+o:value("1.1.1.1", "1.1.1.1 (CloudFlare)")
+o:value("8.8.8.8", "8.8.8.8 (Google)")
 o:depends({direct_dns_mode = "udp"})
 o:depends({direct_dns_mode = "tcp"})
 
@@ -604,6 +683,8 @@ if has_singbox or has_xray then
 	o:value("https://1.12.12.12/dns-query", "1.12.12.12 (DNSPod)")
 	o:value("https://120.53.53.53/dns-query", "120.53.53.53 (DNSPod)")
 	o:value("https://doh.pub/dns-query,1.12.12.12", "doh.pub (DNSPod)")
+	o:value("https://1.1.1.1/dns-query", "1.1.1.1 (CloudFlare)")
+	o:value("https://8.8.8.8/dns-query", "8.8.8.8 (Google)")
 	o.default = o.keylist[1]
 	o.validate = doh_validate
 	o:depends({direct_dns_mode = "doh"})

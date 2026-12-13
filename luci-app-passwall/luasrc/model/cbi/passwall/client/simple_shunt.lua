@@ -64,7 +64,7 @@ local function sync_global_dns_for_shunt(map_obj, core_type)
 			map_obj:set("@global[0]", "v2ray_dns_mode", "tcp")
 		end
 		if not map_obj:get("@global[0]", "remote_dns_doh") then
-			map_obj:set("@global[0]", "remote_dns_doh", "https://1.1.1.1/dns-query")
+			map_obj:set("@global[0]", "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")
 		end
 	end
 end
@@ -138,6 +138,30 @@ o_banner.cfgvalue = function()
 		pill_txt = translate("Simple Shunt Not Enabled")
 		local g_sec = (global_enabled and global_node ~= "") and m:get(global_node) or nil
 		local g_name = g_sec and (api.get_node_remarks(g_sec) or g_sec.remarks) or translate("Close")
+		if global_enabled and api.get_cache_var("ACL_GLOBAL_node") == "socks_failover" then
+			local fo_cur = api.get_cache_var("socks_failover") or global_node
+			local fo_sec = (fo_cur ~= "") and m:get(fo_cur) or g_sec
+			local fo_rmk = fo_sec and (api.get_node_remarks(fo_sec) or fo_sec.remarks) or g_name
+			g_name = translate("Smart Optimal") .. " → " .. fo_rmk
+		end
+		if global_enabled and g_sec and g_sec.protocol ~= "_shunt" then
+			local is_rh = api.is_returnhome_mode()
+			local chn_m = m:get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+			local tcp_m = m:get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
+			local p_lbl
+			if is_rh then
+				p_lbl = (chn_m == "0" and tcp_m ~= "disable") and translate("Global Return-to-China") or translate("Mainland China Only")
+			else
+				if chn_m == "0" and tcp_m == "disable" then
+					p_lbl = translate("GFW List Only")
+				elseif chn_m == "0" and tcp_m ~= "disable" then
+					p_lbl = translate("Global Proxy")
+				else
+					p_lbl = translate("Bypass Mainland China")
+				end
+			end
+			g_name = g_name .. " (" .. p_lbl .. ")"
+		end
 		desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Adjust rules below if needed, then click the button on the right to save all settings on this page and switch to Simple Shunt mode.")
 		local btn_title = (not global_enabled and normal_count > 0)
 			and translate("Save & Enable Simple Shunt")
@@ -152,6 +176,12 @@ o_banner.cfgvalue = function()
 		[[<a href="javascript:void(0)" onclick="window.pwOpenShuntParamsTab && window.pwOpenShuntParamsTab();return false;" title="%s" style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid rgba(128,128,128,0.28);background:rgba(128,128,128,0.08);color:inherit;">%s</a>]],
 		xml.pcdata(translate("Shunt Parameters")),
 		xml.pcdata(core_lbl))
+	if api.is_returnhome_mode() then
+		core_badge = core_badge .. string.format(
+			[[<a href="%s" style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid rgba(139,92,246,0.32);background:rgba(139,92,246,0.10);color:#7c3aed;">%s</a>]],
+			api.url("settings"),
+			xml.pcdata(translate("Return-to-China Scenario")))
+	end
 
 	local fo_enabled = (m:get("@global[0]", "failover_enable") == "1")
 	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")

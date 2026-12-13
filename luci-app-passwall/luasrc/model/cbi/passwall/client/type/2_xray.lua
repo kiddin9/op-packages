@@ -191,21 +191,6 @@ if load_balancing_options then -- [[ Load balancing Start ]]
 		end
 	end
 
-	-- 探测地址
-	o = s:option(Flag, "useCustomProbeUrl", translate("Use Custom Probe URL"), translate("By default the built-in probe URL will be used, enable this option to use a custom probe URL."))
-	o:depends({ protocol = "_balancing" })
-
-	o = s:option(Value, "probeUrl", translate("Probe URL"))
-	o:depends({ useCustomProbeUrl = true })
-	o:value("https://cp.cloudflare.com/", "Cloudflare")
-	o:value("https://www.gstatic.com/generate_204", "Gstatic")
-	o:value("https://www.google.com/generate_204", "Google")
-	o:value("https://www.youtube.com/generate_204", "YouTube")
-	o:value("https://connect.rom.miui.com/generate_204", "MIUI (CN)")
-	o:value("https://connectivitycheck.platform.hicloud.com/generate_204", "HiCloud (CN)")
-	o:value("https://wifi.vivo.com.cn/generate_204", "VIVO (CN)")
-	o.default = "https://www.gstatic.com/generate_204"
-	o.description = translate("The URL used to detect the connection status.")
 
 	-- 探测间隔
 	o = s:option(Value, "probeInterval", translate("Probe Interval"))

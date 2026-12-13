@@ -211,6 +211,7 @@ o.cbid = function() return "node_save_before" end
 local hide_shunt_sel = s:option(HideValue, "_node_sel_shunt", "")
 hide_shunt_sel:depends({ node = "__never__" })
 
+local is_rh_scenario = api.is_returnhome_mode()
 local scope = s:option(ListValue, "_proxy_scope", translate("Proxy Scope"))
 if has_chn then
 	scope:value("chnroute", translate("China Mainland Whitelist (Domestic Direct / Overseas Proxy)"))
@@ -218,11 +219,13 @@ end
 if has_gfwlist then
 	scope:value("gfw", translate("GFW List Only (Blocked Domains Proxy / Others Direct)"))
 end
-scope:value("global", translate("Global Proxy (All Traffic via Node, Ideal for TV Box / Console)"))
+scope:value("global", is_rh_scenario
+	and translate("Global Return-to-China (All Traffic via Return Node, Ideal for Overseas TV Box)")
+	or translate("Global Proxy (All Traffic via Node, Ideal for TV Box / Console)"))
 if has_chn then
-	scope:value("returnhome", translate("Return-to-China Mode (Mainland China Traffic Only)"))
+	scope:value("returnhome", translate("Mainland China Only (Overseas Device Return-to-China Unlock)"))
 end
-scope.default = has_chn and "chnroute" or "global"
+scope.default = has_chn and (is_rh_scenario and "returnhome" or "chnroute") or "global"
 scope:depends({ _policy_mode = "custom", _node_sel_shunt = "" })
 scope.cfgvalue = function(self, section)
 	local chn = m:get(section, "chn_list") or (has_chn and "direct" or "0")
@@ -243,7 +246,10 @@ scope.remove = function() end
 
 if has_singbox or has_xray then
 	o = s:option(Flag, "remote_fakedns", "FakeDNS",
-		translate("Return virtual IPs for proxied domains to reduce DNS latency and assist streaming media unlocking."))
+		translate("Return virtual IPs for proxied domains to reduce DNS latency and assist streaming media unlocking.")
+		.. "<br /><span style='opacity:0.76;'>"
+		.. translate("Effective only on native Sing-Box/Xray nodes; automatically falls back to real Remote DNS on Socks or cross-process nodes.")
+		.. "</span>")
 	o.default = "0"
 	o.rmempty = false
 	o:depends({ _policy_mode = "custom", _node_sel_shunt = "" })
@@ -421,7 +427,7 @@ function m.on_before_save(self)
 			self:del(sec_id, "remote_fakedns")
 			clear_scope_fields()
 		else
-			local sc = scope:formvalue(sec_id) or (has_chn and "chnroute" or "global")
+			local sc = scope:formvalue(sec_id) or (has_chn and (is_rh_scenario and "returnhome" or "chnroute") or "global")
 			self:set(sec_id, "use_direct_list", "1")
 			self:set(sec_id, "use_proxy_list", "1")
 			self:set(sec_id, "use_block_list", "1")
@@ -441,7 +447,7 @@ function m.on_before_save(self)
 				self:set(sec_id, "tcp_proxy_mode", "disable")
 				self:set(sec_id, "udp_proxy_mode", "disable")
 			else
-				self:set(sec_id, "use_gfw_list", "1")
+				self:set(sec_id, "use_gfw_list", "0")
 				self:set(sec_id, "chn_list", "direct")
 				self:set(sec_id, "tcp_proxy_mode", "proxy")
 				self:set(sec_id, "udp_proxy_mode", "proxy")

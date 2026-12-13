@@ -14,6 +14,7 @@ def plan(config,device):
     port=str(config.get('relay_port','5141'))
     if not port.isdigit() or not 1<=int(port)<=65535:raise ValueError('Invalid relay port')
     return ['--noconfig','--listen',ip+':'+port,'--upstream-interface',device,
+            '--mcast-rejoin-interval','60',
             '--pid-file','/var/run/iptvhelper-relay.pid','--maxclients','3','--workers','1','--verbose','1',
             '--external-m3u','file://'+PLAYER_PLAYLIST.as_posix(),'--external-m3u-update-interval','120']
 def available(config):

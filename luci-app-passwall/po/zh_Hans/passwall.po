@@ -376,18 +376,6 @@ msgstr "负载均衡策略"
 msgid "Fallback Node"
 msgstr "后备节点"
 
-msgid "Use Custom Probe URL"
-msgstr "使用自定义探测网址"
-
-msgid "By default the built-in probe URL will be used, enable this option to use a custom probe URL."
-msgstr "默认使用内置的探测网址，启用此选项以使用自定义探测网址。"
-
-msgid "Probe URL"
-msgstr "探测网址"
-
-msgid "The URL used to detect the connection status."
-msgstr "用于检测连接状态的网址。"
-
 msgid "Probe Interval"
 msgstr "探测间隔"
 
@@ -570,9 +558,6 @@ msgstr "自动检测延迟"
 
 msgid "Show server address and port"
 msgstr "显示服务器地址和端口"
-
-msgid "URL Test Address"
-msgstr "URL 测试地址"
 
 msgid "URL Test"
 msgstr "URL 测试"
@@ -1819,9 +1804,6 @@ msgstr "默认出站使用 FakeDNS"
 msgid "Enable FakeDNS for unmatched traffic routed through a proxy default outbound."
 msgstr "当默认出站为代理节点时，对未命中规则的代理域名启用 FakeDNS。"
 
-msgid "Used to check node availability for ordered failover."
-msgstr "用于检测节点可用性以实现按序故障转移。"
-
 msgid "Interval between health checks, e.g. 3m or 180s (minimum 10s)."
 msgstr "发起健康检查探测的时间间隔，如 3m 或 180s（最小 10s）。"
 
@@ -1983,9 +1965,6 @@ msgstr "主节点恢复后自动切回"
 
 msgid "Custom Health Check Settings"
 msgstr "自定义健康检测参数"
-
-msgid "Use built-in balanced probe parameters by default (Gstatic 204 check every 30s, 3s timeout, 1 retry). Enable to customize."
-msgstr "默认采用内置均衡检测策略（每 30 秒通过 Gstatic 204 检测一次，超时 3 秒，重试 1 次），勾选后可自定义。"
 
 msgid "Loading..."
 msgstr "正在加载..."
@@ -3168,3 +3147,84 @@ msgstr "在此规则上方克隆一条副本，便于快速配置按设备或特
 
 msgid "Simple Shunt rules and parameters are managed centrally:"
 msgstr "简洁分流规则与参数在此统一管理："
+
+msgid "Running Scenario"
+msgstr "运行场景"
+
+msgid "Automatically adapts built-in 204 probe targets, proxy/direct DNS direction, and routing defaults across the entire plugin."
+msgstr "自动联动全站内置 204 测速/优选探测源、代理/直连 DNS 解析方向与默认分流策略。"
+
+msgid "Mainland Outbound (Access Overseas Network)"
+msgstr "境内出海（访问海外网络）"
+
+msgid "Overseas Return-to-China (Unlock Mainland Media & Services)"
+msgstr "海外回国（解锁国内影音与大陆服务）"
+
+msgid "Return-to-China Routing Active"
+msgstr "海外回国路由已生效"
+
+msgid "Mainland China domains and IPs tunnel through your return node with domestic DNS, while all overseas local traffic goes direct. For media-only unlock (saving home upload bandwidth), switch Proxy Node to Simple Shunt."
+msgstr "中国大陆域名与 IP 经回国节点及国内 DNS 转发，海外本地流量全部直连；如需「仅解锁国内影音版权」以节省国内家宽上行，请将节点切换为简洁分流。"
+
+msgid "Return-to-China Scenario"
+msgstr "海外回国场景"
+
+msgid "Primary return-to-China outbound used by rules set to 'Use default outbound node' (unmatched local overseas traffic automatically goes direct)."
+msgstr "供下方设为「使用默认出站节点」的回国规则调用的主回国节点（未命中的海外本地流量自动走直连，不占用回国带宽）。"
+
+msgid "Load Return-to-China Presets"
+msgstr "加载回国分流预设"
+
+msgid "Reset to Return-to-China Presets"
+msgstr "切换为回国分流预设"
+
+msgid "Reset to Outbound Presets"
+msgstr "切换为出海分流预设"
+
+msgid "Replace the entire rule list with the built-in presets for the current scenario? Existing custom rules will be removed."
+msgstr "确定将当前规则列表整体替换为当前运行场景的内置预设规则？（现有的自定义规则将被替换）"
+
+msgid "Use built-in balanced probe parameters by default (automatic 204 check every 30s matched to Outbound / Return-to-China scenario, 3s timeout, 1 retry). Enable to customize."
+msgstr "默认采用内置均衡探测参数（每 30 秒自动按当前出海/回国场景执行 204 连通性检测，超时 3 秒，重试 1 次）。开启后可微调探测频率与超时。"
+
+msgid "Mainland China Only (Recommended)"
+msgstr "仅代理中国大陆（推荐）"
+
+msgid "Mainland China Only"
+msgstr "仅代理中国大陆"
+
+msgid "Global Return-to-China"
+msgstr "全局回国"
+
+msgid "Bypass Mainland China"
+msgstr "绕过中国大陆"
+
+msgid "Mainland China domains and IPs tunnel through your return node with domestic DNS, while overseas local traffic goes direct. For media-only unlock (saving home upload bandwidth), switch Proxy Node to Simple Shunt."
+msgstr "中国大陆域名与 IP 经回国节点与国内 DNS 解析访问，海外本地流量直连；若仅需解锁国内影音以节省家宽上行带宽，建议将代理节点切换为「简洁分流」。"
+
+msgid "Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all presets."
+msgstr "「规则管理」中的自定义直连、代理与屏蔽列表在所有预设模式下均自动常驻生效。"
+
+msgid "Effective only under single-process native Sing-Box/Xray takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active."
+msgstr "仅在单进程原生 Sing-Box / Xray 接管下生效；开启「智能优选」或使用跨进程代理时将自动回退为真实远程 DNS 解析以避免虚地址黑洞。"
+
+msgid "Mainland China Only (Overseas Device Return-to-China Unlock)"
+msgstr "仅代理中国大陆（海外设备回国解锁）"
+
+msgid "Effective only on native Sing-Box/Xray nodes; automatically falls back to real Remote DNS on Socks or cross-process nodes."
+msgstr "仅对原生 Sing-Box / Xray 节点生效；选用 Socks 或跨进程节点时将自动回退为真实远程 DNS 解析。"
+
+msgid "This port tunnels directly through the active outbound node without ipset/ChinaDNS-NG shunting; for a rule-shunted LAN SOCKS5 port, use Simple Shunt."
+msgstr "该端口直通当前出站节点（不经过透明代理 ipset 与 ChinaDNS-NG 分流）；如需带分流规则的局域网 Socks5 端口，请使用「简洁分流」。"
+
+msgid "Hybrid Shunt"
+msgstr "混合分流"
+
+msgid "Rule Shunt"
+msgstr "规则分流"
+
+msgid "Global Return-to-China (All Traffic via Return Node, Ideal for Overseas TV Box)"
+msgstr "全局回国（所有流量走回国节点，适合海外电视盒）"
+
+msgid "Recommended. Let Sing-Box/Xray handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."
+msgstr "推荐保持开启，由 Sing-Box/Xray 核心完全按简洁分流表统一接管流量与 DNS。取消勾选则进入混合分流模式（前置生效“基本设置”分流预设与“规则管理”自定义直连/代理/屏蔽列表）。"

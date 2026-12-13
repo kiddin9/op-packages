@@ -26,20 +26,13 @@ test_url() {
 
 test_proxy() {
 	result=0
-	status=$(test_url "https://www.gstatic.com/generate_204" ${retry_num} ${connect_timeout})
+	status=$(test_url "$(get_probe_url)" ${retry_num} ${connect_timeout})
 	if [ "$status" = "200" ]; then
 		result=0
+	elif check_wan_connectivity; then
+		result=1
 	else
-		status2=$(test_url "https://www.baidu.com" ${retry_num} ${connect_timeout})
-		if [ "$status2" = "200" ]; then
-			result=1
-		else
-			result=2
-			ping -c 3 -W 1 223.5.5.5 > /dev/null 2>&1
-			[ $? -eq 0 ] && {
-				result=1
-			}
-		fi
+		result=2
 	fi
 	echo $result
 }
@@ -121,17 +114,7 @@ url_test_node() (
 				exec 8>&-
 			fi
 		fi
-		probeUrl=$(config_n_get @global_other[0] url_test_url https://www.gstatic.com/generate_204)
-		if [ "$_proto" = "_shunt" ]; then
-			case "$probeUrl" in
-				*miui.com*|*hicloud.com*|*://*.cn/*|*://*.cn)
-					probeUrl=$(config_n_get "$node_id" health_check_url https://www.gstatic.com/generate_204)
-					case "$probeUrl" in
-						*miui.com*|*hicloud.com*|*://*.cn/*|*://*.cn|"") probeUrl="https://www.gstatic.com/generate_204" ;;
-					esac
-					;;
-			esac
-		fi
+		probeUrl=$(get_probe_url)
 		# 预热代理链路，减轻首次请求的冷启动影响，提高部分节点的测试成功率和延迟稳定性
 		curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk -A 'Mozilla/5.0' "$@" -x "$curlx" "$probeUrl" >/dev/null 2>&1
 		result=$(curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk -A 'Mozilla/5.0' -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$@" -x "$curlx" "${probeUrl}") || result=0

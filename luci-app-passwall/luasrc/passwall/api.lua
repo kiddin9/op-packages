@@ -551,6 +551,23 @@ function is_uuid(str)
 end
 datatypes.uuid = is_uuid
 
+PROBE_URL_OUTBOUND = "https://www.gstatic.com/generate_204"
+PROBE_URL_RETURNHOME = "https://connect.rom.miui.com/generate_204"
+
+function is_returnhome_mode()
+	local nm = uci_get_c("@global[0]", "network_mode")
+	if nm == "returnhome" then
+		return true
+	elseif nm == "outbound" then
+		return false
+	end
+	return (uci_get_c("@global[0]", "chn_list") == "proxy" and uci_get_c("@global[0]", "tcp_proxy_mode") == "disable")
+end
+
+function get_probe_url()
+	return is_returnhome_mode() and PROBE_URL_RETURNHOME or PROBE_URL_OUTBOUND
+end
+
 function is_normal_node(e)
 	if e and e.type and e.protocol and (e.protocol == "_balancing" or e.protocol == "_shunt" or e.protocol == "_iface" or e.protocol == "_urltest") then
 		return false
