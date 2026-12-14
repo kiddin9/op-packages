@@ -678,7 +678,7 @@ test_auto_switch() {
 	update_rtt_record "$now_node" "0" "fail"
 	update_cooldown_record "$now_node" "0"
 	echolog "${log_prefix}【$(config_n_get "$now_node" type)：[$(config_n_get "$now_node" remarks)]】经二次复核确认连通性异常。"
-	if [ "$id" = "socks_failover" ] && { [ "$strategy" = "optimal" ] || [ "$pool_mode" != "manual" ]; }; then
+	if [ "$strategy" = "optimal" ] || [ "$pool_mode" != "manual" ]; then
 		try_switch_funnel_recovery "$b_nodes" "$now_node"
 	else
 		try_switch_sequential "$b_nodes" "$now_node"
@@ -734,7 +734,10 @@ reload_runtime_params() {
 		opt_interval=600
 		comfort_rtt=130
 		min_diff=60
-		pool_mode="manual"
+		pool_mode=$(config_n_get "$id" backup_node_add_mode)
+		if [ -z "$pool_mode" ]; then
+			[ -n "$(uci -q get ${CONFIG}.${id}.autoswitch_backup_node)" ] && pool_mode="manual" || pool_mode="auto"
+		fi
 	fi
 	[ "${delay:-0}" -lt 10 ] 2>/dev/null && delay=10
 	[ "${opt_interval:-0}" -lt 60 ] 2>/dev/null && opt_interval=60

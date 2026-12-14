@@ -3,6 +3,34 @@ local map = self.map
 local api = map.api
 local show_batch_bar = self.show_batch_bar and true or false
 local section_tag = api.is_js_luci() and "div" or "fieldset"
+local jsonc = require "luci.jsonc"
+
+local active_sub_groups = {}
+local active_sub_names = {}
+local active_seen = {}
+local function check_active_sub_nid(nid)
+	if not nid or nid == "" or nid == "nil" or nid == "default" or active_seen[nid] then return end
+	active_seen[nid] = true
+	local sec = map:get(nid)
+	if not sec then return end
+	if sec.protocol == "_shunt" then
+		check_active_sub_nid(sec.default_node)
+		return
+	end
+	if sec[".type"] == "nodes" and sec.add_mode == "2" then
+		local rmk = sec.remarks or api.get_node_remarks(sec) or nid
+		active_sub_names[#active_sub_names + 1] = rmk
+		local grp = sec.group or ""
+		if grp ~= "" and not active_sub_groups[grp] then
+			active_sub_groups[grp] = rmk
+		end
+	end
+end
+check_active_sub_nid(map:get("@global[0]", "node"))
+check_active_sub_nid(api.get_cache_var("ACL_GLOBAL_node"))
+check_active_sub_nid(api.get_cache_var("socks_failover"))
+local active_sub_all_str = table.concat(active_sub_names, " / ")
+local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 -%>
 <% if show_batch_bar then -%>
 <<%=section_tag%> class="cbi-section" id="pw_sub_batch_bar" style="padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;">
@@ -16,10 +44,17 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 
 <script type="text/javascript">
 	//<![CDATA[
-	var appname = "<%= api.appname %>"
+	var appname = "<%= api.appname %>";
+	var ACTIVE_SUB_ALL = <%= jsonc.stringify(active_sub_all_str) %>;
+	var ACTIVE_SUB_GROUPS = <%= active_sub_groups_json %>;
 
 	function confirmDeleteNode(remark) {
-		if (!confirm("<%:Delete the subscribed node%>: " + remark + " ?"))
+		var activeInUse = remark && ACTIVE_SUB_GROUPS && ACTIVE_SUB_GROUPS[remark];
+		var msg = "<%:Delete the subscribed node%>: " + remark + " ?";
+		if (activeInUse) {
+			msg = "<%:Active outbound node in use:%> [" + activeInUse + "]\n<%:Deleting its subscription group will stop or fall back active connections.%>\n\n" + msg;
+		}
+		if (!confirm(msg))
 			return false;
 
 		fetch('<%= api.url("subscribe_del_node") %>?remark=' + encodeURIComponent(remark), {
@@ -35,7 +70,11 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 	}
 
 	function confirmDeleteAll() {
-		if (!confirm("<%:Are you sure you want to delete all subscribed nodes?%>"))
+		var msg = "<%:Are you sure you want to delete all subscribed nodes?%>";
+		if (ACTIVE_SUB_ALL) {
+			msg = "<%:Active outbound node in use:%> [" + ACTIVE_SUB_ALL + "]\n<%:Deleting all subscribed nodes will stop or fall back active connections.%>\n\n" + msg;
+		}
+		if (!confirm(msg))
 			return false;
 
 		fetch('<%= api.url("subscribe_del_all") %>', {
@@ -69,7 +108,7 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 		params.append("url", currentUrl);
 		if (remarkInput) params.append("remark", currentRemark);
 		if (accessInput) params.append("access_mode", accessInput.value);
-		if (uaInput && uaInput.value.trim() !== "") params.append("user_agent", uaInput.value.trim());
+		if (uaInput) params.append("user_agent", uaInput.value.trim());
 		fetch('<%= api.url("subscribe_manual") %>', {
 			method: "POST",
 			body: params

@@ -176,8 +176,6 @@ function s_sub.create(e, t)
 	m:set(uid, "remark", base .. idx)
 	m:set(uid, "update_week_mode", "7")
 	m:set(uid, "update_time_mode", "04:30")
-	m:set(uid, "hysteria_up_mbps", "100")
-	m:set(uid, "hysteria_down_mbps", "100")
 	m.uci:save(m.config)
 end
 
@@ -271,17 +269,13 @@ o.cfgvalue = function(t, n)
 	if tm == "" or tm == "0:00" or tm == "00:00" then tm = "04:30" end
 	local iv_num = tonumber(m:get(n, "update_interval_mode"))
 	local iv = (not iv_num and "12") or (iv_num <= 4 and "3") or (iv_num <= 8 and "6" or "12")
-	local boot_on = (m:get(n, "boot_update") == "1")
-	local boot_sfx = boot_on and translate("+Boot") or ""
 	local sched_txt, sched_on = "", true
 	if wm == "7" then
-		sched_txt = translate("Daily") .. " " .. tm .. boot_sfx
+		sched_txt = translate("Daily") .. " " .. tm
 	elseif wm == "8" then
-		sched_txt = translate((iv == "3" and "Every 3 hours") or (iv == "6" and "Every 6 hours") or "Every 12 hours") .. boot_sfx
+		sched_txt = translate((iv == "3" and "Every 3 hours") or (iv == "6" and "Every 6 hours") or "Every 12 hours")
 	elseif wm ~= "" then
-		sched_txt = translate("Every Monday") .. " " .. tm .. boot_sfx
-	elseif boot_on then
-		sched_txt = translate("Boot Update")
+		sched_txt = translate("Every Monday") .. " " .. tm
 	else
 		sched_txt = translate("Manual Update")
 		sched_on = false

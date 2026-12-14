@@ -741,38 +741,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 	local sub_vless_type = DEFAULT_VLESS_TYPE
 	local sub_hysteria2_type = DEFAULT_HYSTERIA2_TYPE
 	local sub_other_type = DEFAULT_OTHER_TYPE
-	local sub_hy_up_mbps, sub_hy_down_mbps = 1000, 1000
 	if sub_cfg then
-		if sub_cfg.allowInsecure and sub_cfg.allowInsecure ~= "1" then
-			sub_allowinsecure = nil
-		end
-		local sub_def_core = (sub_cfg.default_core_type and sub_cfg.default_core_type ~= "global") and sub_cfg.default_core_type or nil
-		local ss_type = (sub_cfg.ss_type and sub_cfg.ss_type ~= "global") and sub_cfg.ss_type or (sub_def_core or "global")
-		if ss_type ~= "global" and core_has[ss_type] then
-			sub_ss_type = ss_type
-		end
-		local trojan_type = (sub_cfg.trojan_type and sub_cfg.trojan_type ~= "global") and sub_cfg.trojan_type or (sub_def_core or "global")
-		if trojan_type ~= "global" and core_has[trojan_type] then
-			sub_trojan_type = trojan_type
-		end
-		local vmess_type = (sub_cfg.vmess_type and sub_cfg.vmess_type ~= "global") and sub_cfg.vmess_type or (sub_def_core or "global")
-		if vmess_type ~= "global" and core_has[vmess_type] then
-			sub_vmess_type = vmess_type
-		end
-		local vless_type = (sub_cfg.vless_type and sub_cfg.vless_type ~= "global") and sub_cfg.vless_type or (sub_def_core or "global")
-		if vless_type ~= "global" and core_has[vless_type] then
-			sub_vless_type = vless_type
-		end
-		local hysteria2_type = (sub_cfg.hysteria2_type and sub_cfg.hysteria2_type ~= "global") and sub_cfg.hysteria2_type or (sub_def_core or "global")
-		if hysteria2_type ~= "global" and core_has[hysteria2_type] then
-			sub_hysteria2_type = hysteria2_type
-		end
-		local other_type = (sub_cfg.other_type and sub_cfg.other_type ~= "global") and sub_cfg.other_type or (sub_def_core or "global")
-		if other_type ~= "global" and core_has[other_type] then
-			sub_other_type = other_type
-		end
-		sub_hy_up_mbps = sub_cfg.hysteria_up_mbps
-		sub_hy_down_mbps = sub_cfg.hysteria_down_mbps
+		sub_allowinsecure = (sub_cfg.allowInsecure == "1") and true or nil
 	end
 	local result = {
 		timeout = 60,
@@ -1567,8 +1537,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		local insecure = params.allowinsecure or params.allowInsecure or params.insecure
 		result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
 		result.alpn = params.alpn
-		result.hysteria_up_mbps = params.upmbps or sub_hy_up_mbps
-		result.hysteria_down_mbps = params.downmbps or sub_hy_down_mbps
+		result.hysteria_up_mbps = (params.upmbps and tonumber(params.upmbps) and tonumber(params.upmbps) > 0) and params.upmbps or "50"
+		result.hysteria_down_mbps = (params.downmbps and tonumber(params.downmbps) and tonumber(params.downmbps) > 0) and params.downmbps or "200" 
 		result.hysteria_hop = params.mport
 		result.tls_CertByName = params.vcn
 
@@ -1599,8 +1569,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.tls_serverName = params.sni
 		result.tls_pinSHA256 = params.pcs or params.pinsha256
 		result.tls_CertByName = params.vcn
-		result.hysteria2_up_mbps = params.upmbps or (sub_cfg and sub_hy_up_mbps or nil)
-		result.hysteria2_down_mbps = params.downmbps or (sub_cfg and sub_hy_down_mbps or nil)
+		result.hysteria2_up_mbps = (params.upmbps and tonumber(params.upmbps) and tonumber(params.upmbps) > 0) and params.upmbps or nil
+		result.hysteria2_down_mbps = (params.downmbps and tonumber(params.downmbps) and tonumber(params.downmbps) > 0) and params.downmbps or nil
 		result.hysteria2_hop = params.mport
 		result.hysteria2_hop_interval = params.hopinterval or params["hop-interval"]
 		if params.ech and params.ech ~= "" then
@@ -2043,8 +2013,12 @@ local function curl(url, file, ua, mode)
 		"-w '\\n%{http_code}'"
 	}
 
-	ua = (ua and ua ~= "") and ua or "passwall"
-	ua = (ua == "passwall") and ("passwall/" .. ((api.get_version() or ""):match("^([^-]+)") or "unknown") .. " v2rayN/9.99") or ua
+	local pw_v2rayn_ua = "passwall/" .. ((api.get_version() or ""):match("^([^-]+)") or "unknown") .. " v2rayN/9.99"
+	if not ua or ua == "" or ua == "auto" or ua == "clash.meta" or ua == "clash.meta/v9.99.99" then
+		ua = "clash.meta/v1.19.10"
+	elseif ua == "passwall" then
+		ua = pw_v2rayn_ua
+	end
 	curl_args[#curl_args + 1] = '--user-agent "' .. ua .. '"'
 
 	local cookie_file = "/tmp/cookie_" .. api.gen_random_char(5)
@@ -2322,7 +2296,7 @@ local function update_node(manual)
 		local remark = v["remark"]
 		local list = v["list"]
 		local sub_cfg = v["sub_cfg"]
-		local domain_resolver, domain_resolver_dns, domain_resolver_dns_https, domain_strategy
+		local auto_res = sub_cfg and sub_cfg._auto_resolver or nil
 		local preproxy_node_group, to_node_group, outbound_iface_group, chain_node_type = "", "", "", ""
 		-- Subscription Group Chain Agent
 		local function valid_chain_node(node)
@@ -2337,19 +2311,12 @@ local function update_node(manual)
 			return node
 		end
 		if sub_cfg then
-			domain_resolver = sub_cfg.domain_resolver
-			domain_resolver_dns = sub_cfg.domain_resolver_dns
-			domain_resolver_dns_https = sub_cfg.domain_resolver_dns_https
-			local map = { UseIPv4v6 = 1, UseIPv6v4 = 1, UseIPv4 = 1, UseIPv6 = 1 }
-			domain_strategy = (sub_cfg.domain_strategy and map[sub_cfg.domain_strategy]) and sub_cfg.domain_strategy or nil
 			preproxy_node_group = (sub_cfg.chain_proxy == "1") and valid_chain_node(sub_cfg.preproxy_node) or ""
 			to_node_group = (sub_cfg.chain_proxy == "2") and valid_chain_node(sub_cfg.to_node) or ""
 			outbound_iface_group = (sub_cfg.chain_proxy == "3") and sub_cfg.outbound_iface or ""
 			chain_node_type = (outbound_iface_group ~= "") and "iface" or chain_node_type
 		end
 		for _, vv in ipairs(list) do
-			-- 先复制节点字段，再叠加订阅组的 DNS、域名策略和链式代理设置，避免修改解析结果。
-			-- 默认分组不写入配置；其余字段在全部组装完成后统一处理数字、空值和列表。
 			local values = {}
 			for key, value in pairs(vv) do
 				if key ~= "group" or value ~= "default" then
@@ -2358,22 +2325,14 @@ local function update_node(manual)
 			end
 			local node_type = vv.type
 			if node_type == "Xray" or node_type == "sing-box" then
-				-- sing-box/xray 节点域名解析
-				if domain_resolver and domain_resolver ~= "" and domain_resolver ~= "disable" then
-					values.domain_resolver = domain_resolver
-					if domain_resolver == "https" and domain_resolver_dns_https then
-						values.domain_resolver_dns_https = domain_resolver_dns_https
-					elseif (domain_resolver == "udp" or domain_resolver == "tcp") and domain_resolver_dns then
-						values.domain_resolver_dns = domain_resolver_dns
+				-- Clash YAML 自动提取的节点域名解析 DNS（单节点策略若未覆盖则应用全局提取值）
+				if not values.domain_resolver and auto_res and auto_res.domain_resolver then
+					values.domain_resolver = auto_res.domain_resolver
+					if auto_res.domain_resolver == "https" and auto_res.domain_resolver_dns_https then
+						values.domain_resolver_dns_https = auto_res.domain_resolver_dns_https
+					elseif (auto_res.domain_resolver == "udp" or auto_res.domain_resolver == "tcp") and auto_res.domain_resolver_dns then
+						values.domain_resolver_dns = auto_res.domain_resolver_dns
 					end
-				end
-				if domain_strategy then
-					local ds = domain_strategy
-					if node_type == "sing-box" then
-						local map = { UseIPv4v6 = "prefer_ipv4", UseIPv6v4 = "prefer_ipv6", UseIPv4 = "ipv4_only", UseIPv6 = "ipv6_only" }
-						ds = map[ds] or ""
-					end
-					values.domain_strategy = ds
 				end
 				-- 订阅组链式代理
 				if chain_node_type ~= "" then
@@ -2563,10 +2522,10 @@ local execute = function()
 				url_is_local = true
 				tmp_file = url
 			end
-			local is_auto_ua = (not value.user_agent or value.user_agent == "" or value.user_agent == "passwall")
+			local is_auto_ua = (not value.user_agent or value.user_agent == "" or value.user_agent == "auto" or value.user_agent == "passwall")
 			local access_mode = value.access_mode
 			if not url_is_local then
-				ua = value.user_agent
+				ua = is_auto_ua and "clash.meta/v1.19.10" or value.user_agent
 				local result = (not access_mode) and "自动" or (access_mode == "direct" and "直连" or (access_mode == "proxy" and "代理" or "自动"))
 				log('正在订阅:【' .. remark .. '】' .. url .. ' [' .. result .. ']')
 				tmp_file = "/tmp/" .. cfgid
@@ -2574,7 +2533,7 @@ local execute = function()
 				return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode)
 				if (return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400) and is_auto_ua then
 					api.remove(tmp_file)
-					return_code, value.http_code, headers = curl(url, tmp_file, "clash.meta/v1.19.0", access_mode)
+					return_code, value.http_code, headers = curl(url, tmp_file, "passwall", access_mode)
 					is_auto_ua = false
 				end
 				if return_code ~= 0 then
@@ -2588,45 +2547,37 @@ local execute = function()
 			if fs.access(tmp_file) then
 				local function read_and_parse_sub_file()
 					if luci.sys.call("[ -f " .. tmp_file .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. tmp_file) ~= 0 then
-						return nil, nil, nil
+						return nil, nil
 					end
 					local f = io.open(tmp_file, "r")
-					if not f then return nil, nil, nil end
+					if not f then return nil, nil end
 					local stdout = f:read("*all")
 					f:close()
 					local rdata = api.trim(stdout)
-					local adns = value.domain_resolver == nil or value.domain_resolver == ""
 					local resv
-					rdata, resv = parseClashNode(rdata, remark, adns)
+					rdata, resv = parseClashNode(rdata, remark, true)
 					log_buffer = {}
 					local pnodes = parse_link(rdata, "2", remark, value)
-					return pnodes, adns, resv
+					return pnodes, resv
 				end
 
-				local orig_dr, orig_dr_dns, orig_dr_https = value.domain_resolver, value.domain_resolver_dns, value.domain_resolver_dns_https
-				local parsed_nodes, auto_dns, resolver = read_and_parse_sub_file()
+				local parsed_nodes, resolver = read_and_parse_sub_file()
 				if (not parsed_nodes or #parsed_nodes == 0) and not url_is_local and is_auto_ua then
 					api.remove(tmp_file)
 					subscribe_info[cfgid] = nil
-					value.domain_resolver, value.domain_resolver_dns, value.domain_resolver_dns_https = orig_dr, orig_dr_dns, orig_dr_https
-					local rc2, hc2, hd2 = curl(url, tmp_file, "clash.meta/v1.19.0", access_mode)
+					local rc2, hc2, hd2 = curl(url, tmp_file, "passwall", access_mode)
 					if rc2 == 0 and fs.access(tmp_file) then
 						value.http_code, headers = hc2, hd2
-						parsed_nodes, auto_dns, resolver = read_and_parse_sub_file()
+						parsed_nodes, resolver = read_and_parse_sub_file()
 					end
 				end
 				if parsed_nodes then
-					if auto_dns and resolver then
-						-- Only enrich this run's sub_cfg; keep the subscription's Auto setting.
-						value.domain_resolver = resolver.domain_resolver
-						value.domain_resolver_dns = resolver.domain_resolver_dns
-						value.domain_resolver_dns_https = resolver.domain_resolver_dns_https
-					end
+					value._auto_resolver = resolver
 					-- 优先提取标准 Clash 订阅响应头中的账户用量与到期时间（不受节点变化与否影响）
 					if headers and headers ~= "" then
 						subscribe_info[cfgid] = parse_clash_sub_info(headers) or subscribe_info[cfgid]
 					end
-					if auto_dns and resolver and resolver.nodes then
+					if resolver and resolver.nodes then
 						for _, node in ipairs(parsed_nodes) do
 							local dns = resolver.nodes[node.address:lower():gsub("%.$", "")]
 							if dns and (node.type == "Xray" or node.type == "sing-box") then
@@ -2638,10 +2589,10 @@ local execute = function()
 					end
 					local old_md5 = value.md5 or ""
 					local md5_content = jsonStringify(parsed_nodes)
-					if value.domain_resolver and value.domain_resolver ~= "" and value.domain_resolver ~= "disable" then
-						local protocol = value.domain_resolver
-						local dns = (protocol == "udp" or protocol == "tcp") and value.domain_resolver_dns or ""
-						local doh = protocol == "https" and value.domain_resolver_dns_https or ""
+					if resolver and resolver.domain_resolver then
+						local protocol = resolver.domain_resolver
+						local dns = (protocol == "udp" or protocol == "tcp") and resolver.domain_resolver_dns or ""
+						local doh = protocol == "https" and resolver.domain_resolver_dns_https or ""
 						md5_content = md5_content .. jsonStringify({protocol, dns or "", doh or ""})
 					end
 					local new_md5 = #parsed_nodes > 0 and api.md5_string(md5_content) or ""

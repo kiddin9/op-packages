@@ -1,72 +1,176 @@
 <%
 local map = self.map
 local api = map.api
+local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 -%>
+
+<style>
+	.pw-bk-warn {
+		display: inline-block;
+		margin-top: 4px;
+		color: #dc2626;
+		font-weight: 500;
+	}
+	html[data-darkmode="true"] .pw-bk-warn {
+		color: #f87171;
+	}
+	.pw-menu-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 2px 10px;
+		border-radius: 999px;
+		font-size: 12px;
+		font-weight: 600;
+		margin-right: 8px;
+	}
+	.pw-menu-pill.is-shown {
+		background: rgba(22, 163, 74, 0.13);
+		color: #15803d;
+	}
+	.pw-menu-pill.is-hidden {
+		background: rgba(245, 158, 11, 0.15);
+		color: #b45309;
+	}
+	html[data-darkmode="true"] .pw-menu-pill.is-shown {
+		background: rgba(74, 222, 128, 0.18);
+		color: #4ade80;
+	}
+	html[data-darkmode="true"] .pw-menu-pill.is-hidden {
+		background: rgba(251, 191, 36, 0.20);
+		color: #fbbf24;
+	}
+	.pw-bk-backdrop {
+		position: fixed;
+		inset: 0;
+		background: rgba(15, 23, 42, 0.55);
+		backdrop-filter: blur(2px);
+		z-index: 2000;
+		display: none;
+		align-items: center;
+		justify-content: center;
+		padding: 16px;
+	}
+	.pw-bk-backdrop.is-open {
+		display: flex;
+	}
+	.pw-bk-dialog {
+		width: 100%;
+		max-width: 420px;
+		border-radius: 12px;
+		padding: 20px 22px;
+		background: #ffffff;
+		color: #0f172a;
+		border: 1px solid rgba(148, 163, 184, 0.35);
+		box-shadow: 0 20px 40px rgba(0, 0, 0, 0.28);
+		box-sizing: border-box;
+	}
+	html[data-darkmode="true"] .pw-bk-dialog {
+		background: #1e293b;
+		color: #f1f5f9;
+		border-color: rgba(148, 163, 184, 0.28);
+		box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+	}
+	.pw-bk-dialog h3 {
+		margin: 0 0 14px 0 !important;
+		padding: 0 !important;
+		border: none !important;
+		background: transparent !important;
+		font-size: 16px;
+		font-weight: 700;
+		color: inherit;
+	}
+	.pw-bk-file-box {
+		margin: 10px 0 16px 0;
+		padding: 12px;
+		border-radius: 8px;
+		border: 1px dashed rgba(148, 163, 184, 0.5);
+		background: rgba(148, 163, 184, 0.08);
+	}
+	.pw-bk-checks {
+		display: flex;
+		align-items: center;
+		gap: 22px;
+		margin: 0 0 18px 0;
+		font-size: 13.5px;
+	}
+	.pw-bk-checks label {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		cursor: pointer;
+		margin: 0;
+	}
+	.pw-bk-btns {
+		display: flex;
+		justify-content: flex-end;
+		gap: 10px;
+	}
+</style>
 
 <div class="cbi-section" id="pw_maintain_backup_sec">
 	<h3><%:Backup and Restore%></h3>
 	<div class="cbi-section-descr">
 		<%:Backup or Restore Client and Server Configurations.%>
-		<br>
-		<font color="red"><%:Note: Restoring configurations across different versions may cause compatibility issues.%></font>
+		<br />
+		<span class="pw-bk-warn"><%:Note: Restoring configurations across different versions may cause compatibility issues.%></span>
 	</div>
 
-<div class="cbi-value" id="_backup_div">
-	<label class="cbi-value-title"><%:Create Backup File%></label>
-	<div class="cbi-value-field">
-		<input class="btn cbi-button cbi-button-save" type="button" onclick="dl_backup()" value="<%:DL Backup%>" />
-	</div>
-</div>
-
-<div class="cbi-value" id="_upload_div">
-	<label class="cbi-value-title"><%:Restore Backup File%></label>
-	<div class="cbi-value-field">
-		<input class="btn cbi-button cbi-button-apply" type="button" onclick="show_upload_win()" value="<%:RST Backup%>" />
-	</div>
-</div>
-
-<div class="cbi-value">
-	<label class="cbi-value-title"><%=translatef("Reset %s Configuration", translate("Client"))%></label>
-	<div class="cbi-value-field">
-		<input class="btn cbi-button cbi-button-reset" type="button" onclick="do_reset('client')" value="<%:Do Reset%>" />
-	</div>
-</div>
-
-<div class="cbi-value">
-	<label class="cbi-value-title"><%=translatef("Reset %s Configuration", translate("Server"))%></label>
-	<div class="cbi-value-field">
-		<input class="btn cbi-button cbi-button-reset" type="button" onclick="do_reset('server')" value="<%:Do Reset%>" />
-	</div>
-</div>
-
-<%
-local hide_menu_label = (translate("Hide in main menu:"):gsub("：$", ""):gsub(":$", ""))
-local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub(":$", ""))
--%>
-<div class="cbi-value">
-	<label class="cbi-value-title"><%=hide_menu_label%></label>
-	<div class="cbi-value-field">
-		<input class="btn cbi-button cbi-button-reset" type="button" onclick="pw_hide_menu()" value="<%=hide_menu_label%>" />
-		<span style="margin-left:8px;font-size:0.9em;opacity:0.85;"><%:Browser access:%> <a id="_pw_hide_url" href="#" onclick="pw_hide_menu(); return false;"></a></span>
-	</div>
-</div>
-
-<div class="cbi-value">
-	<label class="cbi-value-title"><%=show_menu_label%></label>
-	<div class="cbi-value-field">
-		<input class="btn cbi-button cbi-button-apply" type="button" onclick="window.location.href = pw_show_url" value="<%=show_menu_label%>" />
-		<span style="margin-left:8px;font-size:0.9em;opacity:0.85;"><%:Browser access:%> <a id="_pw_show_url" href="#"></a></span>
-	</div>
-</div>
-</div>
-
-<div id="upload-modal" class="up-modal" style="display:none;">
-	<div class="up-modal-content">
-		<h3><%:Restore Backup File%></h3>
-		<div class="up-cbi-value-field">
-			<input class="cbi-input-file" type="file" id="ulfile" accept=".tar.gz" />
+	<div class="cbi-value" id="_backup_div">
+		<label class="cbi-value-title"><%:Create Backup File%></label>
+		<div class="cbi-value-field">
+			<input class="btn cbi-button cbi-button-save" type="button" onclick="dl_backup()" value="<%:Download Backup%>" />
 		</div>
-		<div class="up-cbi-checkbox">
+	</div>
+
+	<div class="cbi-value" id="_upload_div">
+		<label class="cbi-value-title"><%:Restore Backup File%></label>
+		<div class="cbi-value-field">
+			<input class="btn cbi-button cbi-button-apply" type="button" onclick="show_upload_win()" value="<%:Upload & Restore%>" />
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%=translatef("Reset %s Configuration", translate("Client"))%></label>
+		<div class="cbi-value-field">
+			<input class="btn cbi-button cbi-button-reset" type="button" onclick="do_reset('client')" value="<%:Do Reset%>" />
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%=translatef("Reset %s Configuration", translate("Server"))%></label>
+		<div class="cbi-value-field">
+			<input class="btn cbi-button cbi-button-reset" type="button" onclick="do_reset('server')" value="<%:Do Reset%>" />
+		</div>
+	</div>
+
+	<div class="cbi-value">
+		<label class="cbi-value-title"><%:Main Menu Entry%></label>
+		<div class="cbi-value-field">
+			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+				<% if is_hidden then -%>
+					<span class="pw-menu-pill is-hidden"><span style="width:6px;height:6px;border-radius:50%;background:currentColor;"></span><%:Hidden from Navigation%></span>
+					<input class="btn cbi-button cbi-button-apply" type="button" onclick="window.location.href = pw_show_url" value="<%:Restore to Main Menu%>" />
+				<%- else -%>
+					<span class="pw-menu-pill is-shown"><span style="width:6px;height:6px;border-radius:50%;background:currentColor;"></span><%:Visible in Main Menu%></span>
+					<input class="btn cbi-button cbi-button-reset" type="button" onclick="pw_hide_menu()" value="<%:Hide from Main Menu%>" />
+				<%- end %>
+			</div>
+			<div style="margin-top:6px;font-size:12px;opacity:0.82;">
+				<%:Direct recovery URL (bookmark before hiding):%>
+				<a id="_pw_show_url" href="#" style="font-family:monospace;text-decoration:underline;"></a>
+			</div>
+		</div>
+	</div>
+</div>
+
+<div id="upload-modal" class="pw-bk-backdrop" onclick="if(event.target===this)close_upload_win();">
+	<div class="pw-bk-dialog" role="dialog" aria-modal="true">
+		<h3><%:Restore Backup File%></h3>
+		<div class="pw-bk-file-box">
+			<input class="cbi-input-file" type="file" id="ulfile" accept=".tar.gz" style="width:100%;" />
+		</div>
+		<div class="pw-bk-checks">
 			<label>
 				<input class="cbi-input-checkbox" type="checkbox" name="client" value="1" checked />
 				<%:Client%>
@@ -76,110 +180,47 @@ local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub("
 				<%:Server%>
 			</label>
 		</div>
-		<div class="up-button-container">
-			<input class="btn cbi-button cbi-button-apply" type="button" id="upload-btn" onclick="do_upload()" value="<%:UL Restore%>" />
-			<input class="btn cbi-button cbi-button-remove" type="button" onclick="close_upload_win()" value="<%:CLOSE WIN%>" />
+		<div class="pw-bk-btns">
+			<input class="btn cbi-button" type="button" onclick="close_upload_win()" value="<%:Cancel%>" />
+			<input class="btn cbi-button cbi-button-apply" type="button" id="upload-btn" onclick="do_upload()" value="<%:Start Restore%>" />
 		</div>
 	</div>
 </div>
 
-<style>
-	.up-modal {
-		position: fixed;
-		left: 50%;
-		top: 50%;
-		transform: translate(-50%, -50%);
-		background: white;
-		padding: 20px;
-		border: 1px solid rgba(127, 127, 127, 0.5);
-		border-radius: 5px;
-		box-shadow: 0 0 10px rgba(0,0,0,0.5);
-		z-index: 1000;
-		width: 90%;
-		max-width: 400px;
+<script type="text/javascript">
+	function show_upload_win() {
+		const modal = document.getElementById("upload-modal");
+		if (modal) {
+			modal.classList.add("is-open");
+			const f = document.getElementById("ulfile");
+			if (f) f.focus();
+		}
 	}
 
-	.up-modal-content {
-		width: 100%;
-		max-width: 400px;
-		text-align: center;
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		align-items: center;
+	function close_upload_win() {
+		const f = document.getElementById("ulfile");
+		if (f) f.value = "";
+		const modal = document.getElementById("upload-modal");
+		if (modal) modal.classList.remove("is-open");
 	}
 
-	.up-button-container {
-		display: flex;
-		justify-content: space-between;
-		width: 100%;
-		max-width: 250px;
-	}
+	document.addEventListener("keydown", function(ev) {
+		if (ev.key === "Escape") {
+			const modal = document.getElementById("upload-modal");
+			if (modal && modal.classList.contains("is-open")) close_upload_win();
+		}
+	});
 
-	.up-cbi-value-field {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		width: 100%;
-		margin-top: 15px;
-		margin-bottom: 30px;
-	}
-
-	.up-modal h3 {
-		background: inherit;
-	}
-
-	.up-cbi-checkbox {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
-		width: 100%;
-		max-width: 250px;
-		margin: 0 0 30px;
-	}
-
-	.up-cbi-checkbox label {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-	}
-</style>
-
-<script>
-	function getBg(el) {
-		if (!el) return null;
-		const style = getComputedStyle(el);
-		const bgImage = style.backgroundImage;
-		const bgColor = style.backgroundColor;
-		return (bgImage !== 'none' || !/rgba\([^,]+,[^,]+,[^,]+,\s*0\)/.test(bgColor) && bgColor !== 'transparent')
-			? style.background
-			: null;
-	};
-
-	function show_upload_win(btn) {
-		const uploadDiv = document.getElementById("upload-modal");
-		uploadDiv.style.background = getBg(document.querySelector('.cbi-section')) || getBg(document.body) || '';
-		uploadDiv.style.display = "block";
-		document.getElementById("ulfile").focus();
-	}
-
-	function close_upload_win(btn) {
-		document.getElementById("ulfile").value = "";
-		document.getElementById("upload-modal").style.display = "none";
-	}
-
-	function dl_backup(btn) {
+	function dl_backup() {
 		fetch('<%= api.url("create_backup") %>', {
 			method: 'POST'
 		})
 		.then(response => {
 			if (!response.ok) {
-				throw new Error("备份失败！");
+				throw new Error("<%:Backup failed!%>");
 			}
 			const filename = response.headers.get("X-Backup-Filename");
-			if (!filename) {
-				return;
-			}
+			if (!filename) return;
 			return response.blob().then(blob => ({ blob, filename }));
 		})
 		.then(result => {
@@ -212,13 +253,14 @@ local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub("
 					xhr.send();
 					window.location.href = redirect;
 				}
-			}, 1000);
+			}, 600);
 		}
 	}
 
-	function do_upload(btn) {
-		const client = document.querySelector('input[name="client"]').checked;
-		const server = document.querySelector('input[name="server"]').checked;
+	function do_upload() {
+		const modal = document.getElementById("upload-modal");
+		const client = modal.querySelector('input[name="client"]').checked;
+		const server = modal.querySelector('input[name="server"]').checked;
 		if (!client && !server) return;
 
 		const type = client === server ? "all" : client ? "client" : "server";
@@ -234,7 +276,7 @@ local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub("
 			fileInput.value = "";
 			return;
 		}
-		const maxSize = 10 * 1024 * 1024; // 10MB
+		const maxSize = 10 * 1024 * 1024;
 		if (file.size > maxSize) {
 			alert("<%:File size exceeds 10MB limit.%>");
 			fileInput.value = "";
@@ -243,20 +285,18 @@ local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub("
 
 		const reader = new FileReader();
 		reader.onload = function (e) {
-			const binaryString = e.target.result; // ArrayBuffer
-			const binary = new Uint8Array(binaryString);
+			const binary = new Uint8Array(e.target.result);
 			let binaryText = "";
 			for (let i = 0; i < binary.length; i++) {
 				binaryText += String.fromCharCode(binary[i]);
 			}
-
 			const base64Data = btoa(binaryText);
-
-			const targetByteSize = 64 * 1024; // 分片大小 64KB
+			const targetByteSize = 64 * 1024;
 			let chunkSize = Math.floor(targetByteSize * 4 / 3);
 			chunkSize = chunkSize + (4 - (chunkSize % 4)) % 4;
 			const totalChunks = Math.ceil(base64Data.length / chunkSize);
 			let currentChunk = 0;
+			const uploadBtn = document.getElementById("upload-btn");
 
 			function sendNextChunk() {
 				if (currentChunk < totalChunks) {
@@ -269,15 +309,18 @@ local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub("
 								const resp = JSON.parse(xhr.responseText);
 								if (resp.status === "success") {
 									currentChunk++;
-									document.getElementById("upload-btn").value = "Uploading... " + Math.floor((currentChunk / totalChunks) * 100) + "%";
+									uploadBtn.disabled = true;
+									uploadBtn.value = "<%:Uploading...%> " + Math.floor((currentChunk / totalChunks) * 100) + "%";
 									sendNextChunk();
 								} else {
+									uploadBtn.disabled = false;
+									uploadBtn.value = "<%:Start Restore%>";
 									alert("Upload error: " + resp.message);
-									document.getElementById("upload-btn").value = "<%:UL Restore%>";
 								}
 							} else {
+								uploadBtn.disabled = false;
+								uploadBtn.value = "<%:Start Restore%>";
 								alert("Upload failed with status " + xhr.status);
-								document.getElementById("upload-btn").value = "<%:UL Restore%>";
 							}
 						}
 					};
@@ -288,13 +331,9 @@ local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub("
 					formData.append("total_chunks", totalChunks);
 					xhr.send(formData);
 				} else {
-					//alert("Upload completed.");
-					document.getElementById("upload-btn").value = "<%:UL Restore%>";
-					if (type === "server") {
-						window.location.href = '<%=api.url("server")%>';
-					} else {
-						window.location.href = '<%=api.url("settings")%>';
-					}
+					uploadBtn.disabled = false;
+					uploadBtn.value = "<%:Start Restore%>";
+					window.location.href = (type === "server") ? '<%=api.url("server")%>' : '<%=api.url("settings")%>';
 				}
 			}
 			sendNextChunk();
@@ -302,25 +341,20 @@ local show_menu_label = (translate("Show in main menu:"):gsub("：$", ""):gsub("
 		reader.readAsArrayBuffer(file);
 	}
 
-
 	var pw_hide_url = window.location.origin + "<%=api.url("hide")%>";
 	var pw_show_url = window.location.origin + "<%=api.url("show")%>";
 
 	function pw_hide_menu() {
-		if (confirm('<%:Are you sure to hide?%>') === true) {
+		if (confirm("<%:Are you sure to hide?%>\n<%:Save this recovery URL to restore the menu anytime:%>\n" + pw_show_url) === true) {
 			window.location.href = pw_hide_url;
 		}
 	}
 
 	(function() {
-		var hideLink = document.getElementById("_pw_hide_url");
-		if (hideLink) {
-			hideLink.textContent = pw_hide_url;
-		}
-		var showLink = document.getElementById("_pw_show_url");
-		if (showLink) {
-			showLink.href = pw_show_url;
-			showLink.textContent = pw_show_url;
+		var showEl = document.getElementById("_pw_show_url");
+		if (showEl) {
+			showEl.href = pw_show_url;
+			showEl.textContent = pw_show_url;
 		}
 	})();
 </script>

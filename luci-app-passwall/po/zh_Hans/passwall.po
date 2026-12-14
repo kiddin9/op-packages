@@ -3489,3 +3489,162 @@ msgstr "更新成功"
 
 msgid "Never updated"
 msgstr "尚未更新"
+
+msgid "Auto (Clash.Meta Preferred, Recommended)"
+msgstr "自动（Clash.Meta 优先，推荐）"
+
+msgid "Automatically catches up overdue scheduled subscriptions 60s after boot once network and clock are ready."
+msgstr "开启定时更新后，若路由器断电重启错过原定周期，开机联网 60 秒后会自动静默补更一次。"
+
+msgid "Configure subscription fetch channel/UA, batch chain proxy, or TLS certificate verification."
+msgstr "配置订阅拉取通道与 User-Agent、整组链式代理或跳过证书验证。"
+
+msgid "Active outbound node in use:"
+msgstr "当前正在使用的出站节点："
+
+msgid "Deleting its subscription group will stop or fall back active connections."
+msgstr "删除该订阅分组将导致当前活跃连接停止或自动回退。"
+
+msgid "Deleting all subscribed nodes will stop or fall back active connections."
+msgstr "删除所有订阅节点将导致当前活跃连接停止或自动回退。"
+
+msgid "FakeDNS & Engine Tuning"
+msgstr "FakeDNS 与引擎调优"
+
+msgid "Virtual IP acceleration and collapsible core probe / rule-set parameters"
+msgstr "虚拟 IP 加速及可折叠的核心探测与规则集底层参数"
+
+msgid "Advanced Engine Parameters"
+msgstr "高级引擎参数"
+
+msgid "Show Probe, Rule-Set & Core Strategy Options"
+msgstr "展开探测周期、规则集源与核心策略选项"
+
+msgid "Hide Probe, Rule-Set & Core Strategy Options"
+msgstr "收起探测周期、规则集源与核心策略选项"
+
+msgid "Automatically filters options for the selected core (Sing-Box .srs rule-set & failback tolerance, or Xray domain strategy)."
+msgstr "自动按当前所选分流核心过滤专属参数（Sing-Box 规则集源与回切容忍度，或 Xray 域名解析策略）。"
+
+msgid "Save & Enable Smart Optimal"
+msgstr "保存并启用智能优选"
+
+msgid "Excluded destination ports and QUIC policy"
+msgstr "排除目标端口与 QUIC 策略"
+
+msgid "Immediate"
+msgstr "立即启动"
+
+msgid "Auto Restart Service"
+msgstr "自动重启服务"
+
+msgid "Restart Time"
+msgstr "重启时间"
+
+msgid "Restart Interval"
+msgstr "重启间隔"
+
+msgid "Every 24 hours"
+msgstr "每 24 小时"
+
+msgid "Click to copy proxy URL"
+msgstr "点击复制代理地址"
+
+msgid "Copied!"
+msgstr "已复制！"
+
+msgid "Copy proxy URL:"
+msgstr "复制代理地址："
+
+msgid "Download Backup"
+msgstr "下载备份"
+
+msgid "Upload & Restore"
+msgstr "上传并还原"
+
+msgid "Main Menu Entry"
+msgstr "主菜单入口"
+
+msgid "Hidden from Navigation"
+msgstr "已从主菜单隐藏"
+
+msgid "Visible in Main Menu"
+msgstr "已显示在主菜单"
+
+msgid "Restore to Main Menu"
+msgstr "恢复显示到主菜单"
+
+msgid "Hide from Main Menu"
+msgstr "从主菜单隐藏"
+
+msgid "Direct recovery URL (bookmark before hiding):"
+msgstr "隐藏后直达恢复网址（建议隐藏前收藏）："
+
+msgid "Save this recovery URL to restore the menu anytime:"
+msgstr "请妥善保存以下恢复网址，随时可恢复主菜单显示："
+
+msgid "Start Restore"
+msgstr "开始还原"
+
+msgid "Backup failed!"
+msgstr "创建备份失败！"
+
+msgid "Uploading..."
+msgstr "正在上传..."
+
+msgid "-- Please choose --"
+msgstr "-- 请选择 --"
+
+msgid "-- custom --"
+msgstr "-- 自定义 --"
+
+msgid "Collecting data..."
+msgstr "正在收集数据..."
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Dest"
+msgstr "目标"
+
+msgid "Disable"
+msgstr "禁用"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Network"
+msgstr "网络"
+
+msgid "OK"
+msgstr "确定"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Save & Apply"
+msgstr "保存并应用"
+
+msgid "Source"
+msgstr "源地址"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "UDP over stream"
+msgstr "流式 UDP (UoT)"
+
+msgid "User"
+msgstr "用户"
+
+msgid "Username"
+msgstr "用户名"
+
+msgid "Version"
+msgstr "版本"

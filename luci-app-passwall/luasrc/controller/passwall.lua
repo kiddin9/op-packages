@@ -1748,8 +1748,6 @@ local function upsert_subscribe_item(section, remark, current_url)
 		uci:section(c_config, "subscribe_list", section)
 		uci_set(section, "update_week_mode", "7")
 		uci_set(section, "update_time_mode", "04:30")
-		uci_set(section, "hysteria_up_mbps", "100")
-		uci_set(section, "hysteria_down_mbps", "100")
 	elseif existing.remark and existing.remark ~= remark then
 		sync_renamed_sub_group(existing.remark, remark)
 	end
@@ -1858,8 +1856,13 @@ function subscribe_manual()
 	if access_mode ~= nil then
 		if access_mode == "" then uci_del(section, "access_mode") else uci_set(section, "access_mode", access_mode) end
 	end
-	if user_agent and user_agent ~= "" then
-		uci_set(section, "user_agent", user_agent)
+	if user_agent ~= nil then
+		user_agent = api.trim(user_agent)
+		if user_agent == "" or user_agent == "passwall" or user_agent == "auto" then
+			uci_del(section, "user_agent")
+		else
+			uci_set(section, "user_agent", user_agent)
+		end
 	end
 	uci_save(true, true)
 	start_manual_subscribe("start " .. util.shellquote(section) .. " manual")
@@ -2315,8 +2318,6 @@ function quick_setup()
 					uci_set(sid, "url", u)
 					uci_set(sid, "update_week_mode", "7")
 					uci_set(sid, "update_time_mode", "04:30")
-					uci_set(sid, "hysteria_up_mbps", "100")
-					uci_set(sid, "hysteria_down_mbps", "100")
 					sids[#sids + 1] = sid
 				end
 			end

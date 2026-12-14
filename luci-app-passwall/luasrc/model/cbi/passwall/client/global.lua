@@ -275,6 +275,35 @@ function m.on_before_save(self)
 	local cur_dm = self:get(gsec, "dns_mode") or ""
 	local auto_on = (self:get(gsec, "dns_mode_auto") ~= "0") and cur_dm ~= "tcp" and cur_dm ~= "udp"
 	local nid = self:get(gsec, "node") or ""
+	if self:get(gsec, "enabled") == "1" then
+		local valid_nid = (nid ~= "" and nid ~= "nil") and (nid == "socks_failover" or self:get(nid) ~= nil)
+		if not valid_nid then
+			local fallback_nid = ""
+			if self:get(gsec, "failover_enable") == "1" then
+				fallback_nid = api.resolve_smart_seed_node("") or ""
+				if fallback_nid == "" then
+					local fn = api.get_first_normal_node()
+					fallback_nid = fn and fn[".name"] or ""
+				end
+			end
+			if fallback_nid == "" then
+				if #normal_list > 0 then
+					fallback_nid = self:get("simpleshunt") and "simpleshunt" or (normal_list[1].id or normal_list[1][".name"] or "")
+				elseif #socks_list > 0 then
+					fallback_nid = socks_list[1].id or ""
+				elseif #iface_list > 0 then
+					fallback_nid = iface_list[1].id or iface_list[1][".name"] or ""
+				end
+			end
+			if fallback_nid ~= "" then
+				nid = fallback_nid
+				self:set(gsec, "node", nid)
+				self:set(gsec, "flush_set", "1")
+			else
+				self:set(gsec, "enabled", "0")
+			end
+		end
+	end
 	local is_shunt = (nid ~= "" and self:get(nid, "protocol") == "_shunt")
 
 	-- Synchronize DNS direction & routing defaults automatically when scenario flips

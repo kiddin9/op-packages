@@ -137,6 +137,27 @@ uci -q delete "passwall.@global[0].log_udp"
 for opt in stop_week_mode stop_time_mode stop_interval_mode start_week_mode start_time_mode start_interval_mode; do
 	uci -q delete "passwall.@global_delay[0].${opt}"
 done
+_dl_wm="$(uci -q get passwall.@global_delay[0].restart_week_mode)"
+case "$_dl_wm" in
+	0|2|3|4|5|6) uci -q set passwall.@global_delay[0].restart_week_mode='1' ;;
+esac
+_dl_iv="$(uci -q get passwall.@global_delay[0].restart_interval_mode)"
+if [ -n "$_dl_iv" ]; then
+	case "$_dl_iv" in
+		6|12|24) ;;
+		*)
+			if [ "$_dl_iv" -le 8 ] 2>/dev/null; then
+				uci -q set passwall.@global_delay[0].restart_interval_mode='6'
+			elif [ "$_dl_iv" -le 18 ] 2>/dev/null; then
+				uci -q set passwall.@global_delay[0].restart_interval_mode='12'
+			else
+				uci -q set passwall.@global_delay[0].restart_interval_mode='24'
+			fi
+		;;
+	esac
+fi
+unset _dl_wm _dl_iv
+rm -f /usr/share/passwall/tasks.sh
 
 for sid in $(uci show passwall | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
 	migrate_option "${sid}" tcp_node node
@@ -237,6 +258,12 @@ for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=nodes$/\1/p'
 	uci -q delete "passwall.${sid}.urltest_url"
 	uci -q delete "passwall.${sid}.useCustomProbeUrl"
 	uci -q delete "passwall.${sid}.probeUrl"
+	if [ "$(uci -q get "passwall.${sid}.add_mode")" = "2" ] && \
+	   [ "$(uci -q get "passwall.${sid}.hysteria2_up_mbps")" = "100" ] && \
+	   [ "$(uci -q get "passwall.${sid}.hysteria2_down_mbps")" = "100" ]; then
+		uci -q delete "passwall.${sid}.hysteria2_up_mbps"
+		uci -q delete "passwall.${sid}.hysteria2_down_mbps"
+	fi
 done
 for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=socks$/\1/p'); do
 	uci -q delete "passwall.${sid}.autoswitch_probe_url"
@@ -245,6 +272,17 @@ for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=simple_shunt
 	uci -q delete "passwall.${sid}.group"
 done
 for sid in $(uci -q show passwall | sed -n 's/^passwall\.\([^.=]*\)=subscribe_list$/\1/p'); do
+	for _ret_opt in boot_update default_core_type ss_type trojan_type vmess_type vless_type hysteria2_type other_type \
+		domain_resolver domain_resolver_dns domain_resolver_dns_https domain_strategy hysteria_up_mbps hysteria_down_mbps; do
+		uci -q delete "passwall.${sid}.${_ret_opt}"
+	done
+	_sua="$(uci -q get "passwall.${sid}.user_agent")"
+	if [ "$_sua" = "passwall" ] || [ "$_sua" = "auto" ]; then
+		uci -q delete "passwall.${sid}.user_agent"
+	elif [ "$_sua" = "clash.meta/v9.99.99" ]; then
+		uci -q set "passwall.${sid}.user_agent=clash.meta"
+	fi
+	unset _ret_opt _sua
 	_swm="$(uci -q get "passwall.${sid}.update_week_mode")"
 	case "$_swm" in
 		0|2|3|4|5|6) uci -q set "passwall.${sid}.update_week_mode=1" ;;

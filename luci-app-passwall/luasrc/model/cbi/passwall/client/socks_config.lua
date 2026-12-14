@@ -240,6 +240,14 @@ o = s:option(Flag, "autoswitch_exclude_info", translate("Exclude Info & Quota No
 o.default = "1"
 o.rmempty = false
 o:depends({ enable_autoswitch = true, backup_node_add_mode = "auto" })
+o:depends({ enable_autoswitch = true, backup_node_add_mode = "batch" })
+
+o = s:option(Flag, "autoswitch_exclude_mult", translate("Exclude High-Multiplier Nodes"),
+	translate("Automatically skip nodes marked with 2x, 3x, or high-multiplier tags so background probing and switching never burn premium quota."))
+o.default = "1"
+o.rmempty = false
+o:depends({ enable_autoswitch = true, backup_node_add_mode = "auto" })
+o:depends({ enable_autoswitch = true, backup_node_add_mode = "batch" })
 
 local dl = s:option(DynamicList, "autoswitch_backup_node", translate("List of backup nodes"),
 	translate("Ordered failover nodes (drag to reorder priority). Automatically used in sequence when the primary node fails health checks."))

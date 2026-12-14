@@ -45,18 +45,42 @@ local function clean_text(text)
 		:gsub("[ \t]*\n[ \t]*", "\n")
 end
 
-local function validate_domain_lines(self, value)
-	local hosts = {}
+local function normalize_domain_text(value)
+	local out, seen = {}, {}
 	value = clean_text(value)
-	string.gsub(value, "[^\r\n]+", function(w) table.insert(hosts, api.trim(w)) end)
+	for raw in value:gmatch("[^\r\n]+") do
+		local line = api.trim(raw)
+		if line ~= "" then
+			if line:sub(1, 1) == "#" then
+				out[#out + 1] = line
+			else
+				line = api.sanitize_domain_entry(line)
+				if line ~= "" and not seen[line] then
+					seen[line] = true
+					out[#out + 1] = line
+				end
+			end
+		end
+	end
+	return table.concat(out, "\n"), out
+end
+
+local function validate_domain_lines(self, value)
+	local norm, hosts = normalize_domain_text(value)
 	for _, host in ipairs(hosts) do
-		if host ~= "" and not host:find("^#") and not host:find("^geosite:") and not host:find("^regexp:") and not host:find("^domain:") and not host:find("^full:") and not host:find("^keyword:") then
-			if not datatypes.hostname(host) then
+		if host ~= "" and not host:find("^#") and not host:find("^geosite:") and not host:find("^regexp:") and not host:find("^keyword:") then
+			local check_h = host
+			if check_h:find("^full:") then
+				check_h = api.trim(check_h:sub(6))
+			elseif check_h:find("^domain:") then
+				check_h = api.trim(check_h:sub(8)):gsub("^%.+", "")
+			end
+			if check_h == "" or not datatypes.hostname(check_h) then
 				return nil, host .. " " .. translate("Not valid domain name, please re-enter!")
 			end
 		end
 	end
-	return value
+	return norm
 end
 
 local function validate_ip_lines(self, value)
@@ -162,6 +186,10 @@ local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, 
 	end
 	o.write = function(self, section, value)
 		local normalized = (value or ""):gsub("\r\n", "\n")
+		if validator == validate_domain_lines then
+			normalized = normalize_domain_text(normalized)
+			if normalized ~= "" then normalized = normalized .. "\n" end
+		end
 		local prev = fs.readfile(fpath) or ""
 		if normalized ~= prev then
 			fs.writefile(fpath, normalized)

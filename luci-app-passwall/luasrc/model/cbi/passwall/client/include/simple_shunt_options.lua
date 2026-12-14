@@ -173,23 +173,7 @@ if not is_returnhome then
 	o.rmempty = false
 end
 
-if has_xray then
-	o = add_option(ListValue, "domainStrategy", translate("Domain Strategy"))
-	o:value("AsIs")
-	o:value("IPIfNonMatch")
-	o:value("IPOnDemand")
-	o.default = "IPIfNonMatch"
-	o.description = "<br /><ul><li>" .. translate("'AsIs': Only use domain for routing. Default value.")
-		.. "</li><li>" .. translate("'IPIfNonMatch': When no rule matches current domain, resolves it into IP addresses (A or AAAA records) and try all rules again.")
-		.. "</li><li>" .. translate("'IPOnDemand': As long as there is a IP-based rule, resolves the domain into IP immediately.")
-		.. "</li></ul>"
-
-	o = add_option(ListValue, "domainMatcher", translate("Domain matcher"))
-	o:value("hybrid")
-	o:value("linear")
-end
-
-add_params_divider("_div_spl_probe", translate("FakeDNS & Health Check"), translate("Virtual IP acceleration and ordered backup node probe parameters"), false)
+add_params_divider("_div_spl_probe", translate("FakeDNS & Engine Tuning"), translate("Virtual IP acceleration and collapsible core probe / rule-set parameters"), false)
 
 o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " .. translate("Main switch"),
 	translate("Use FakeDNS work in the domain that proxy.") .. "<br>" ..
@@ -198,6 +182,48 @@ o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " ..
 if not is_returnhome then
 	o = add_option(Flag, "default_fakedns", translate("Default Outbound FakeDNS"),
 		translate("Enable FakeDNS for unmatched traffic routed through a proxy default outbound."))
+end
+
+local spl_adv_fields = {
+	"health_check_interval", "failback_tolerance",
+	"_div_spl_rs", "ruleset_url_base", "ruleset_update_interval",
+	"domainStrategy", "domainMatcher"
+}
+local spl_adv_js = '["' .. table.concat(spl_adv_fields, '","') .. '"]'
+
+o = add_option(DummyValue, "_spl_engine_adv_collapse", translate("Advanced Engine Parameters"))
+o.rawhtml = true
+o.cfgvalue = function(self, section)
+	local cur_hc = api.trim(tostring(m:get(section, "health_check_interval") or ""))
+	local cur_ft = api.trim(tostring(m:get(section, "failback_tolerance") or ""))
+	local cur_rb = api.trim(tostring(m:get(section, "ruleset_url_base") or ""))
+	local cur_ri = api.trim(tostring(m:get(section, "ruleset_update_interval") or ""))
+	local cur_ds = api.trim(tostring(m:get(section, "domainStrategy") or ""))
+	local has_custom = (cur_hc ~= "" and cur_hc ~= simple_util.DEFAULT_HEALTH_INTERVAL)
+		or (cur_ft ~= "" and cur_ft ~= tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE))
+		or (cur_rb ~= "" and cur_rb ~= simple_util.DEFAULT_RULESET_BASE)
+		or (cur_ri ~= "" and cur_ri ~= simple_util.DEFAULT_UPDATE_INTERVAL)
+		or (cur_ds ~= "" and cur_ds ~= "IPIfNonMatch")
+	return string.format([[
+		<button type="button" class="pw-collapse-btn" id="pw_btn_spl_engine_adv"
+			onclick='window.pwToggleCollapsible("pw_btn_spl_engine_adv", %s)'
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>
+		<div class="cbi-value-description">%s</div>
+		<script type="text/javascript">
+			document.addEventListener("DOMContentLoaded", function() {
+				if (window.pwInitCollapsibleGroup) {
+					window.pwInitCollapsibleGroup("pw_btn_spl_engine_adv", %s, %s);
+				}
+			});
+		</script>
+	]],
+	spl_adv_js,
+	translate("Show Probe, Rule-Set & Core Strategy Options"),
+	translate("Hide Probe, Rule-Set & Core Strategy Options"),
+	translate("Show Probe, Rule-Set & Core Strategy Options"),
+	translate("Automatically filters options for the selected core (Sing-Box .srs rule-set & failback tolerance, or Xray domain strategy)."),
+	spl_adv_js,
+	has_custom and "false" or "true")
 end
 
 o = add_option(Value, "health_check_interval", translate("Probe Interval"),
@@ -226,6 +252,25 @@ if has_singbox then
 		translate("Refresh interval for remote rule sets, e.g. 1d or 12h."))
 	o.default = simple_util.DEFAULT_UPDATE_INTERVAL
 	o.placeholder = simple_util.DEFAULT_UPDATE_INTERVAL
+end
+
+if has_xray then
+	o = add_option(ListValue, "domainStrategy", translate("Domain Strategy"))
+	o:value("AsIs")
+	o:value("IPIfNonMatch")
+	o:value("IPOnDemand")
+	o.default = "IPIfNonMatch"
+	o.description = "<br /><ul><li>" .. translate("'AsIs': Only use domain for routing. Default value.")
+		.. "</li><li>" .. translate("'IPIfNonMatch': When no rule matches current domain, resolves it into IP addresses (A or AAAA records) and try all rules again.")
+		.. "</li><li>" .. translate("'IPOnDemand': As long as there is a IP-based rule, resolves the domain into IP immediately.")
+		.. "</li></ul>"
+
+	o = add_option(ListValue, "domainMatcher", translate("Domain matcher"))
+	o:value("hybrid", "Hybrid (MPH)")
+	if current_node.domainMatcher == "linear" then
+		o:value("linear", "Linear")
+	end
+	o.default = "hybrid"
 end
 
 for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list", "iface_list" }) do

@@ -13,6 +13,11 @@ for _, e in ipairs(api.get_valid_nodes()) do
 end
 
 function m.on_before_save(self)
+	if luci.http.formvalue("pw_apply_smart_optimal") == "1" then
+		self:set("@global[0]", "failover_enable", "1")
+		self:set("@global[0]", "enabled", "1")
+		self:set("@global[0]", "flush_set", "1")
+	end
 	if self:get("@global[0]", "failover_enable") == "1" then
 		local gnode = self:get("@global[0]", "node") or ""
 		if gnode == "" or gnode == "nil" or not self:get(gnode) then

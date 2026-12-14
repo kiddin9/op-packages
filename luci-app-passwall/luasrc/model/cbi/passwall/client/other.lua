@@ -432,7 +432,7 @@ o_fwd_div2.template = m:template_path("/cbi/section_divider")
 o_fwd_div2.divider_title = translate("Port Exemptions & Advanced Forwarding")
 o_fwd_div2.divider_desc_html = string.format(
 	'<span style="opacity:0.68;">%s · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-	translate("Excluded destination ports, QUIC policy, and node local Socks listener"),
+	translate("Excluded destination ports and QUIC policy"),
 	api.url("settings"),
 	translate("Common TCP/UDP forwarding ports are configured in Basic Settings"))
 o_fwd_div2.is_first = false
@@ -567,38 +567,65 @@ o.default = 1
 o.rmempty = false
 
 o = s:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
+o:value("0", "0 (" .. translate("Immediate") .. ")")
+o:value("1", "1 (" .. translate("Recommended") .. ")")
+o:value("5", "5")
+o:value("15", "15")
+o:value("30", "30")
+o.datatype = "uinteger"
 o.default = "1"
 o.rmempty = true
 
-o = s:option(ListValue, "restart_week_mode", translate("restart automatically mode"))
+o = s:option(ListValue, "restart_week_mode", translate("Auto Restart Service"))
 o:value("", translate("Disable"))
-o:value(8, translate("Loop Mode"))
-o:value(7, translate("Every day"))
-o:value(1, translate("Every Monday"))
-o:value(2, translate("Every Tuesday"))
-o:value(3, translate("Every Wednesday"))
-o:value(4, translate("Every Thursday"))
-o:value(5, translate("Every Friday"))
-o:value(6, translate("Every Saturday"))
-o:value(0, translate("Every Sunday"))
+o:value("7", translate("Daily"))
+o:value("1", translate("Weekly (Every Monday)"))
+o:value("8", translate("Fixed Interval"))
+o.default = ""
+o.forcewrite = true
+o.cfgvalue = function(self, section)
+	local v = self.map:get(section, self.option)
+	if v == nil then return "" end
+	v = tostring(v)
+	if v == "0" or v == "2" or v == "3" or v == "4" or v == "5" or v == "6" then
+		return "1"
+	end
+	return v
+end
 
-o = s:option(Value, "restart_time_mode", translate("restart Time"))
-for t = 0, 23 do o:value(t .. ":00") end
-o.default = "4:00"
+o = s:option(Value, "restart_time_mode", translate("Restart Time"))
+o:value("04:00", "04:00 (" .. translate("Recommended") .. ")")
+o:value("03:00", "03:00")
+o:value("05:00", "05:00")
+o:value("06:00", "06:00")
+o:value("12:00", "12:00")
+o:value("23:30", "23:30")
+o.default = "04:00"
+o.placeholder = "04:00"
 o.datatype = "timehhmm"
-o:depends("restart_week_mode", "0")
-o:depends("restart_week_mode", "1")
-o:depends("restart_week_mode", "2")
-o:depends("restart_week_mode", "3")
-o:depends("restart_week_mode", "4")
-o:depends("restart_week_mode", "5")
-o:depends("restart_week_mode", "6")
+o.forcewrite = true
 o:depends("restart_week_mode", "7")
+o:depends("restart_week_mode", "1")
+o.cfgvalue = function(self, section)
+	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
+	if v == "" then return "04:00" end
+	if v:match("^%d:%d%d$") then v = "0" .. v end
+	return v
+end
 
-o = s:option(ListValue, "restart_interval_mode", translate("restart Interval(Hour)"))
-for t = 1, 24 do o:value(t, t .. " " .. translate("Hour")) end
-o.default = 6
+o = s:option(ListValue, "restart_interval_mode", translate("Restart Interval"))
+o:value("6", translate("Every 6 hours"))
+o:value("12", translate("Every 12 hours"))
+o:value("24", translate("Every 24 hours"))
+o.default = "12"
+o.forcewrite = true
 o:depends("restart_week_mode", "8")
+o.cfgvalue = function(self, section)
+	local n = tonumber(self.map:get(section, self.option))
+	if not n then return "12" end
+	if n <= 8 then return "6" end
+	return (n <= 18) and "12" or "24"
+end
 
 s_srv = m:section(NamedSection, "@global_other[0]", "global_other", translate("Server-Side"))
 
@@ -610,17 +637,16 @@ o.cfgvalue = function()
 	api.uci_foreach_s("server", function(sv)
 		if sv.enable == "1" then srv_cnt = srv_cnt + 1 end
 	end)
-	local badge_bg = srv_on and "rgba(45,206,137,0.16)" or "rgba(148,163,184,0.18)"
-	local badge_fg = srv_on and "#16a34a" or "#64748b"
+	local badge_cls = srv_on and "pw-pill pw-pill-green" or "pw-pill pw-pill-slate"
 	local badge_txt = srv_on and (translate("Enabled") .. string.format(" (%d)", srv_cnt)) or translate("Disabled")
 	return string.format([[
 		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
-			<span style="display:inline-flex;align-items:center;gap:5px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;background:%s;color:%s;">
+			<span class="%s" style="display:inline-flex;align-items:center;gap:5px;padding:2px 10px;">
 				<span style="width:6px;height:6px;border-radius:50%%;background:currentColor;"></span>%s
 			</span>
 			<input type="button" class="btn cbi-button cbi-button-apply" onclick="location.href='%s'" value="%s →" />
 		</div>
-	]], badge_bg, badge_fg, badge_txt, api.url("server"), translate("Open Server-Side Panel"))
+	]], badge_cls, badge_txt, api.url("server"), translate("Open Server-Side Panel"))
 end
 
 local orig_show_srv_menu = m:get("@global_other[0]", "show_server_menu") or "0"
@@ -716,19 +742,16 @@ o.cfgvalue = function(t, n)
 	local tcp_no = m:get(n, "tcp_no_redir_ports") or ""
 	local udp_no = m:get(n, "udp_no_redir_ports") or ""
 	if mode ~= "1" or (tcp_no == "1:65535" and udp_no == "1:65535") then
-		return string.format(
-			"<span style='display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(100,116,139,0.14);color:#64748b;font-size:12px;font-weight:600;'>%s</span>",
+		return string.format("<span class='pw-pill pw-pill-slate'>%s</span>",
 			xml.pcdata(translate("Direct Bypass (No Proxy)")))
 	end
 	if use_global or nid == "" or nid == "default" then
-		return string.format(
-			"<span style='display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(37,99,235,0.13);color:#2563eb;font-size:12px;font-weight:600;'>%s</span>",
+		return string.format("<span class='pw-pill pw-pill-blue'>%s</span>",
 			xml.pcdata(translate("Follow Global Proxy")))
 	end
 	local nsec = m:get(nid)
 	if not nsec then
-		return string.format(
-			"<span style='display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(220,38,38,0.14);color:#dc2626;font-size:12px;font-weight:600;'>%s</span>",
+		return string.format("<span class='pw-pill pw-pill-red'>%s</span>",
 			xml.pcdata(translate("Node Invalid")))
 	end
 	local nlabel
@@ -753,12 +776,10 @@ o.cfgvalue = function(t, n)
 			scope_tag = translate("Bypass Mainland China")
 		end
 	end
-	local badge = string.format(
-		"<span style='display:inline-block;padding:2px 9px;border-radius:999px;background:rgba(22,163,74,0.14);color:#16a34a;font-size:12px;font-weight:600;'>%s</span>",
+	local badge = string.format("<span class='pw-pill pw-pill-green'>%s</span>",
 		xml.pcdata(nlabel))
 	if scope_tag ~= "" then
-		badge = badge .. string.format(
-			" <span style='display:inline-block;padding:1px 7px;border-radius:999px;background:rgba(100,116,139,0.13);font-size:11.5px;opacity:0.85;'>%s</span>",
+		badge = badge .. string.format(" <span class='pw-pill pw-pill-slate' style='font-weight:500;'>%s</span>",
 			xml.pcdata(scope_tag))
 	end
 	return badge
@@ -918,17 +939,23 @@ o.cfgvalue = function(t, n)
 	local core_supports_mixed = (ntype == "sing-box" or ntype == "xray" or (ntype == "socks" and (has_singbox or has_xray)) or (ntype == "" and (has_singbox or has_xray)))
 	local is_mixed = core_supports_mixed and ((m:get(n, "mixed") or "1") ~= "0" or ntype == "xray")
 	local proto_lbl = is_mixed and "Mixed (SOCKS5+HTTP)" or "SOCKS5"
-	local lines = {
-		string.format('<span class="_socks"></span> %s: <code>%s:%s</code>', proto_lbl, xml.pcdata(bind_addr), xml.pcdata(socks_port))
-	}
-	if http_port > 0 then
-		lines[#lines + 1] = string.format('<span class="_http"></span> HTTP: <code>%s:%d</code>', xml.pcdata(bind_addr), http_port)
-	end
 	local auth_user = api.trim(tostring(m:get(n, "username") or ""))
 	local auth_pass = tostring(m:get(n, "password") or "")
-	if m:get(n, "enable_auth") == "1" and auth_user ~= "" and auth_pass ~= "" then
+	local has_auth = (m:get(n, "enable_auth") == "1" and auth_user ~= "" and auth_pass ~= "")
+	local auth_attr = has_auth and xml.pcdata(api.UrlEncode(auth_user) .. ":" .. api.UrlEncode(auth_pass)) or ""
+	local is_local_only = (bind_addr == "127.0.0.1") and "1" or "0"
+	local copy_tip = xml.pcdata(translate("Click to copy proxy URL"))
+	local lines = {
+		string.format('<span class="_socks"></span> %s: <code class="pw-copy-proxy" data-scheme="socks5" data-port="%s" data-local="%s" data-auth="%s" title="%s" onclick="window.pwCopyProxyAddr && window.pwCopyProxyAddr(this)">%s:%s</code>',
+			proto_lbl, xml.pcdata(socks_port), is_local_only, auth_attr, copy_tip, xml.pcdata(bind_addr), xml.pcdata(socks_port))
+	}
+	if http_port > 0 then
+		lines[#lines + 1] = string.format('<span class="_http"></span> HTTP: <code class="pw-copy-proxy" data-scheme="http" data-port="%d" data-local="%s" data-auth="%s" title="%s" onclick="window.pwCopyProxyAddr && window.pwCopyProxyAddr(this)">%s:%d</code>',
+			http_port, is_local_only, auth_attr, copy_tip, xml.pcdata(bind_addr), http_port)
+	end
+	if has_auth then
 		lines[#lines + 1] = string.format(
-			'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(22,163,74,0.12);color:#15803d;font-size:11.5px;font-weight:600;">%s: %s</span>',
+			'<span class="pw-pill pw-pill-green" style="margin-top:2px;">%s: %s</span>',
 			xml.pcdata(translate("Auth")), xml.pcdata(auth_user))
 	end
 	local cfg_node = m:get(n, "node") or ""
@@ -975,7 +1002,7 @@ o.cfgvalue = function(t, n)
 		end
 		if eff_lbl ~= "" then
 			lines[#lines + 1] = string.format(
-				'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(37,99,235,0.12);color:#2563eb;font-size:11.5px;font-weight:600;">%s: %s</span>',
+				'<span class="pw-pill pw-pill-blue" style="margin-top:2px;">%s: %s</span>',
 				xml.pcdata(translate("Current Node")), xml.pcdata(eff_lbl))
 		end
 	elseif is_active == "1" and run_node and run_node ~= "" and (run_node ~= cfg_node or m:get(n, "enable_autoswitch") == "1") then
@@ -983,12 +1010,12 @@ o.cfgvalue = function(t, n)
 		if rn_sec then
 			local rmk = rn_sec.remarks or api.get_node_remarks(rn_sec) or run_node
 			lines[#lines + 1] = string.format(
-				'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(37,99,235,0.12);color:#2563eb;font-size:11.5px;font-weight:600;">%s: %s</span>',
+				'<span class="pw-pill pw-pill-blue" style="margin-top:2px;">%s: %s</span>',
 				xml.pcdata(translate("Current Node")), xml.pcdata(rmk))
 		end
 	elseif m:get(n, "enable_autoswitch") == "1" then
 		lines[#lines + 1] = string.format(
-			'<span style="display:inline-block;margin-top:2px;padding:1px 7px;border-radius:999px;background:rgba(100,116,139,0.13);font-size:11.5px;opacity:0.85;">%s</span>',
+			'<span class="pw-pill pw-pill-slate" style="margin-top:2px;font-weight:500;">%s</span>',
 			xml.pcdata(translate("Auto Switch")))
 	end
 	return string.format('<div class="_socks_status" socks_id="%s" data-active="%s" data-has-log="%s">%s</div>',

@@ -9,14 +9,6 @@ if not arg[1] or not m:get(arg[1]) then
 	return m
 end
 
-local has_singbox = api.finded_com("sing-box")
-local has_xray = api.finded_com("xray")
-local has_hysteria2 = api.finded_com("hysteria")
-local xray_version = api.get_app_version("xray")
-local xray_has_hy2 = has_xray and api.compare_versions(xray_version, ">=", "26.1.13")
-local multi_core = (has_singbox and has_xray) or ((has_singbox or has_xray) and has_hysteria2)
-local has_hy2_any = has_singbox or xray_has_hy2 or has_hysteria2
-
 local function has_nonempty_list(val)
 	if type(val) == "table" then
 		for _, item in ipairs(val) do
@@ -42,32 +34,6 @@ local function compute_filter_mode(discard_val, keep_val)
 	return "0"
 end
 
-local function detect_sub_core_pref(map_obj, sec_id)
-	local pref = map_obj:get(sec_id, "default_core_type")
-	if pref and pref ~= "" then return pref end
-	local s_t = map_obj:get(sec_id, "ss_type") or "global"
-	local v_t = map_obj:get(sec_id, "vless_type") or "global"
-	if s_t ~= "global" and s_t == v_t then
-		return s_t
-	end
-	return "global"
-end
-
-local function sync_sub_core_fields(map_obj, sec_id, core_val)
-	core_val = (core_val and core_val ~= "") and core_val or "global"
-	local fields = { "ss_type", "trojan_type", "vmess_type", "vless_type", "other_type" }
-	for _, f in ipairs(fields) do
-		map_obj:set(sec_id, f, core_val)
-	end
-	if core_val == "sing-box" and has_singbox then
-		map_obj:set(sec_id, "hysteria2_type", "sing-box")
-	elseif core_val == "xray" and xray_has_hy2 then
-		map_obj:set(sec_id, "hysteria2_type", "xray")
-	else
-		map_obj:set(sec_id, "hysteria2_type", "global")
-	end
-end
-
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
 local nodes_table = {}
@@ -88,7 +54,7 @@ s = m:section(NamedSection, arg[1])
 s.addremove = false
 s.dynamic = false
 
--- [[ Primary Subscription Fields ]] --
+-- [[ 1. Primary Subscription Fields ]] --
 o = s:option(Value, "remark", translate("Subscribe Remark"))
 o.rmempty = false
 o.validate = function(self, value, section)
@@ -190,7 +156,9 @@ o.cfgvalue = function(self, section)
 	]], section, translate("Save & Subscribe Now"), st_badge, translate("Directly save Remark & URL above and fetch subscription nodes immediately."))
 end
 
-o = s:option(ListValue, "update_week_mode", translate("Auto Update Mode"))
+-- [[ 2. Auto-Update Schedule (4-Tier Native Crond + Smart Post-Boot Overdue Catch-Up) ]] --
+o = s:option(ListValue, "update_week_mode", translate("Auto Update Mode"),
+	translate("Automatically catches up overdue scheduled subscriptions 60s after boot once network and clock are ready."))
 o:value("", translate("Disable"))
 o:value("7", translate("Daily (Recommended)"))
 o:value("1", translate("Weekly (Every Monday)"))
@@ -244,10 +212,7 @@ o.cfgvalue = function(self, section)
 	return (n <= 8) and "6" or "12"
 end
 
-o = s:option(Flag, "boot_update", translate("Update Once on Boot"), translate("Updates the subscription the first time PassWall runs automatically after each system boot."))
-o.default = "0"
-o.rmempty = false
-
+-- [[ 3. Per-Subscription Keyword Filter ]] --
 o = s:option(ListValue, "_sub_filter_scope", translate("Keyword Filter"))
 o.default = "global"
 o:value("global", translate("Use global config"))
@@ -267,43 +232,21 @@ o:depends("_sub_filter_scope", "custom")
 o = s:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords (Whitelist)"))
 o:depends("_sub_filter_scope", "custom")
 
-if multi_core then
-	o = s:option(ListValue, "default_core_type", translate("Default Core Preference"))
-	o.default = "global"
-	o:value("global", translate("Use global config"))
-	if has_singbox then
-		o:value("sing-box", "Sing-Box")
-	end
-	if has_xray then
-		o:value("xray", "Xray")
-	end
-	o.cfgvalue = function(self, section)
-		return detect_sub_core_pref(m, section)
-	end
-	o.write = function(self, section, value)
-		sync_sub_core_fields(m, section, value)
-		m:set(section, self.option, value)
-	end
-end
-
--- [[ Collapsible Advanced Subscription Options ]] --
+-- [[ 4. Collapsible Advanced Subscription Options (Streamlined 4 Core Controls) ]] --
 local adv_fields = {
-	"access_mode", "user_agent", "domain_resolver", "domain_resolver_dns",
-	"domain_resolver_dns_https", "domain_strategy", "allowInsecure",
-	"chain_proxy", "preproxy_node", "to_node", "outbound_iface"
+	"access_mode", "user_agent",
+	"chain_proxy", "preproxy_node", "to_node", "outbound_iface",
+	"allowInsecure"
 }
-if has_hy2_any then
-	adv_fields[#adv_fields + 1] = "hysteria_up_mbps"
-	adv_fields[#adv_fields + 1] = "hysteria_down_mbps"
-end
 local adv_fields_js = '["' .. table.concat(adv_fields, '","') .. '"]'
 
 o = s:option(DummyValue, "_sub_adv_collapse", translate("Advanced Options"))
 o.rawhtml = true
 o.cfgvalue = function(self, section)
+	local raw_ua = m:get(section, "user_agent") or ""
 	local has_custom_adv = ((m:get(section, "chain_proxy") or "") ~= "")
 		or ((m:get(section, "access_mode") or "") ~= "")
-		or ((m:get(section, "domain_resolver") or "") ~= "")
+		or (raw_ua ~= "" and raw_ua ~= "passwall")
 		or ((m:get(section, "allowInsecure") or "0") == "1")
 	return string.format([[
 		<button type="button" class="pw-collapse-btn" id="pw_btn_sub_cfg_adv"
@@ -322,7 +265,7 @@ o.cfgvalue = function(self, section)
 	translate("Show Advanced Connection & Chain Options"),
 	translate("Hide Advanced Connection & Chain Options"),
 	translate("Show Advanced Connection & Chain Options"),
-	translate("Configure subscription fetch proxy/UA, node DNS resolver, TLS certificate verification, Hysteria2 bandwidth, or chain pre-proxy."),
+	translate("Configure subscription fetch channel/UA, batch chain proxy, or TLS certificate verification."),
 	adv_fields_js,
 	has_custom_adv and "false" or "true")
 end
@@ -334,59 +277,30 @@ o:value("direct", translate("Direct Connection"))
 o:value("proxy", translate("Proxy"))
 
 o = s:option(Value, "user_agent", translate("User-Agent"))
-o.default = "passwall"
-o:value("passwall", "PassWall")
+o.default = ""
+o:value("", translate("Auto (Clash.Meta Preferred, Recommended)"))
+o:value("clash.meta", "Clash.Meta (Mihomo)")
 o:value("v2rayN/9.99", "v2rayN")
-o:value("clash-verge/v2.2.3", "Clash Verge")
-o:value("clash.meta/v9.99.99", "Clash.Meta")
 o:value("sing-box 1.14.8", "sing-box")
-o:value("Shadowrocket/9999 CFNetwork/3896.100.1.2.1 Darwin/27.0.0 iPhone19,7", "Shadowrocket")
-o:value("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0", "Edge for Linux")
-o:value("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0", "Edge for Windows")
-
-o = s:option(ListValue, "domain_resolver", translate("Domain DNS Resolve"))
-o.description = translate("If the node address is a domain name, this DNS will be used for resolution.") .. "<br>" ..
-		translate("Supports only Xray or Sing-box node types.")
-o.default = ""
-o:value("disable", translate("Disable"))
-o:value("", translate("Auto"))
-o:value("tcp", "TCP")
-o:value("udp", "UDP")
-o:value("https", "DoH")
-
-o = s:option(Value, "domain_resolver_dns", "DNS")
-o.datatype = "or(ipaddr,ipaddrport)"
-o:value("114.114.114.114")
-o:value("223.5.5.5:53")
-o.default = o.keylist[1]
-o:depends({ domain_resolver = "tcp" })
-o:depends({ domain_resolver = "udp" })
-
-o = s:option(Value, "domain_resolver_dns_https", "DNS")
-o:value("https://120.53.53.53/dns-query", "DNSPod")
-o:value("https://223.5.5.5/dns-query", "AliDNS")
-o.default = o.keylist[1]
-o:depends({ domain_resolver = "https" })
-
-o = s:option(ListValue, "domain_strategy", translate("Domain Strategy"), translate("If is domain name, The requested domain name will be resolved to IP before connect."))
-o.default = ""
-o:value("", translate("Auto"))
-o:value("UseIPv4v6", translate("Prefer IPv4"))
-o:value("UseIPv6v4", translate("Prefer IPv6"))
-o:value("UseIPv4", translate("IPv4 Only"))
-o:value("UseIPv6", translate("IPv6 Only"))
-
-o = s:option(Flag, "allowInsecure", translate("allowInsecure"))
-o.default = "0"
-o.rmempty = false
-o.description = translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped.")
-
-if has_hy2_any then
-	o = s:option(Value, "hysteria_up_mbps", "Hy/Hy2 " .. translate("Max upload Mbps"))
-	o.datatype = "uinteger"
-
-	o = s:option(Value, "hysteria_down_mbps", "Hy/Hy2 " .. translate("Max download Mbps"))
-	o.datatype = "uinteger"
+o.cfgvalue = function(self, section)
+	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
+	if v == "" or v == "passwall" or v == "auto" then
+		return ""
+	end
+	if v == "clash.meta/v9.99.99" then
+		return "clash.meta"
+	end
+	return v
+end
+o.write = function(self, section, value)
+	value = api.trim(tostring(value or ""))
+	if value == "" or value == "passwall" or value == "auto" then
+		return self.map:del(section, self.option)
+	end
+	return Value.write(self, section, value)
+end
+o.remove = function(self, section)
+	return self.map:del(section, self.option)
 end
 
 o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"))
@@ -422,11 +336,16 @@ end
 for _, v in pairs(nodes_table) do
 	if (v.type == "Xray" or v.type == "sing-box") and (not v.chain_proxy or v.chain_proxy == "") and v.add_mode ~= "2" then
 		o1:value(v.id, v.remark)
-		o1.group[#o1.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+		o1.group[#o1.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 		o2:value(v.id, v.remark)
-		o2.group[#o2.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+		o2.group[#o2.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 	end
 end
+
+o = s:option(Flag, "allowInsecure", translate("allowInsecure"))
+o.default = "0"
+o.rmempty = false
+o.description = translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped.")
 
 function m.on_before_save(self)
 	self:del(arg[1], "md5")

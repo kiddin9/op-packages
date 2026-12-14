@@ -147,8 +147,24 @@ dom_opt.cfgvalue = function(self, section)
 	end
 	return v or ""
 end
+local function clean_domain_lines(val)
+	local out, seen = {}, {}
+	for _, raw in ipairs(clean_lines(val)) do
+		local line = (raw:sub(1, 1) == "#") and raw or api.sanitize_domain_entry(raw)
+		if line ~= "" then
+			if line:sub(1, 1) == "#" then
+				out[#out + 1] = line
+			elseif not seen[line] then
+				seen[line] = true
+				out[#out + 1] = line
+			end
+		end
+	end
+	return out
+end
+
 dom_opt.validate = function(self, value)
-	for _, line in ipairs(clean_lines(value)) do
+	for _, line in ipairs(clean_domain_lines(value)) do
 		if line:sub(1, 1) ~= "#" then
 			local check_d = line
 			local need_host_check = true
@@ -178,7 +194,7 @@ dom_opt.validate = function(self, value)
 	return value
 end
 dom_opt.write = function(self, section, value)
-	local lines = clean_lines(value)
+	local lines = clean_domain_lines(value)
 	if #lines == 0 then
 		return m:del(section, self.option)
 	end

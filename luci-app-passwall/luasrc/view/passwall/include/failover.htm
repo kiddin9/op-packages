@@ -261,7 +261,9 @@ html[data-darkmode="true"] .pw-fo-link-btn { color: #60a5fa; }
 				</span>
 				<span id="pw-fo-meta" class="pw-fo-meta"></span>
 			</div>
+			<input type="hidden" id="pw_apply_smart_optimal" name="pw_apply_smart_optimal" value="0" />
 			<div class="pw-fo-actions">
+				<button id="pw-fo-btn-enable" class="btn cbi-button cbi-button-apply" type="submit" name="cbi.apply" value="1" onclick="return window.pwFoEnableNow(this);" style="display:none;"><%:Save & Enable Smart Optimal%></button>
 				<input id="pw-fo-btn-probe" class="btn cbi-button cbi-button-apply" type="button" value="<%:Optimize Now%>" onclick="pwFoAction('probe')" style="display:none;" />
 				<input id="pw-fo-btn-restore" class="btn cbi-button cbi-button-reload" type="button" value="<%:Switch to Primary%>" onclick="pwFoAction('restore')" style="display:none;" />
 				<input id="pw-fo-btn-log" class="btn cbi-button" type="button" value="<%:Smart Optimal Log%>" onclick="pwFoToggleLog()" />
@@ -324,6 +326,7 @@ html[data-darkmode="true"] .pw-fo-link-btn { color: #60a5fa; }
 	const actionUrl = '<%=api.url("failover_action")%>';
 	const nodeCfgUrl = '<%=api.url("node_config")%>';
 	let previewOpen = false;
+	let userToggledPreview = false;
 	let logOpen = false;
 	let lastStatus = null;
 	let busyTimers = [];
@@ -374,6 +377,7 @@ html[data-darkmode="true"] .pw-fo-link-btn { color: #60a5fa; }
 		const pill = document.getElementById("pw-fo-pill");
 		const stateText = document.getElementById("pw-fo-state-text");
 		const meta = document.getElementById("pw-fo-meta");
+		const btnEnable = document.getElementById("pw-fo-btn-enable");
 		const btnProbe = document.getElementById("pw-fo-btn-probe");
 		const btnRestore = document.getElementById("pw-fo-btn-restore");
 		const primaryTitle = document.getElementById("pw-fo-primary-title");
@@ -429,13 +433,20 @@ html[data-darkmode="true"] .pw-fo-link-btn { color: #60a5fa; }
 		if (btnProbe && !btnProbe.disabled) {
 			btnProbe.value = isOptimal ? "<%:Optimize Now%>" : "<%:Check Now%>";
 		}
+		if (btnEnable) {
+			const canOneClick = !res.running && (!res.enabled || !res.global_running) && Number(res.backup_count || 0) > 0;
+			btnEnable.style.display = canOneClick ? "" : "none";
+		}
 		btnProbe.style.display = res.running ? "" : "none";
 		btnRestore.style.display = (res.running && res.is_switched && res.main_node_id) ? "" : "none";
+		if (!userToggledPreview && res.running && Array.isArray(res.backup_preview) && res.backup_preview.length > 0) {
+			previewOpen = true;
+		}
 
 		if (res.main_node_id) {
 			mainNodeEl.innerHTML = renderNodeLink(res.main_node_id, res.main_node_remark);
 		} else if (res.main_node_hint && res.main_node_hint_url) {
-			mainNodeEl.innerHTML = '<a href="' + escHtml(res.main_node_hint_url) + '" style="color:#2563eb;text-decoration:underline;">' + escHtml(res.main_node_hint) + ' →</a>';
+			mainNodeEl.innerHTML = '<a class="pw-fo-link-btn" href="' + escHtml(res.main_node_hint_url) + '">' + escHtml(res.main_node_hint) + ' →</a>';
 		} else {
 			mainNodeEl.textContent = res.main_node_hint || "<%:None selected%>";
 		}
@@ -535,7 +546,21 @@ html[data-darkmode="true"] .pw-fo-link-btn { color: #60a5fa; }
 		});
 	}
 
+	window.pwFoEnableNow = function(btn) {
+		const hid = document.getElementById("pw_apply_smart_optimal");
+		if (hid) hid.value = "1";
+		const chk = document.querySelector('input[type="checkbox"][name$=".failover_enable"]');
+		if (chk) chk.checked = true;
+		const pageApply = document.querySelector('.cbi-page-actions .cbi-button-apply, .cbi-page-actions input[name="cbi.apply"], .cbi-page-actions button[name="cbi.apply"]');
+		if (pageApply && pageApply !== btn) {
+			pageApply.click();
+			return false;
+		}
+		return true;
+	};
+
 	window.pwFoTogglePreview = function() {
+		userToggledPreview = true;
 		previewOpen = !previewOpen;
 		if (lastStatus) updatePanel(lastStatus);
 	};

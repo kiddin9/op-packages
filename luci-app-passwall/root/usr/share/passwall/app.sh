@@ -1266,12 +1266,61 @@ clean_crontab() {
 	rm -f ${LOCK_PATH}/${CONFIG}_tasks.lock
 }
 
+collect_overdue_boot_subscriptions() {
+	local now="$1"
+	[ -z "$now" ] && now=$(date +%s 2>/dev/null || echo 0)
+	[ "$now" -lt 1700000000 ] 2>/dev/null && return 1
+	local cfgids="" item wm iv max_age last_up last_st
+	for item in $(uci -q show "${CONFIG}" | sed -n 's/^'"${CONFIG}"'\.\([^.=]*\)=subscribe_list$/\1/p'); do
+		wm=$(config_n_get "$item" update_week_mode "")
+		[ -z "$wm" ] && continue
+		case "$wm" in
+			7) max_age=86400 ;;
+			8)
+				iv=$(config_n_get "$item" update_interval_mode 12)
+				case "$iv" in
+					''|*[!0-9]*) iv=12 ;;
+				esac
+				if [ "$iv" -le 4 ] 2>/dev/null; then iv=3
+				elif [ "$iv" -le 8 ] 2>/dev/null; then iv=6
+				else iv=12
+				fi
+				max_age=$((iv * 3600))
+			;;
+			*) max_age=604800 ;;
+		esac
+		last_up=$(config_n_get "$item" last_update 0)
+		case "$last_up" in
+			''|*[!0-9]*) last_up=0 ;;
+		esac
+		last_st=$(config_n_get "$item" last_status "")
+		if [ "$last_up" -le 0 ] || [ "$last_st" = "fail" ] || [ $((now - last_up)) -ge "$max_age" ]; then
+			cfgids="${cfgids:+$cfgids,}$item"
+		fi
+	done
+	[ -n "$cfgids" ] || return 1
+	printf '%s' "$cfgids"
+	return 0
+}
+
+boot_catchup_subscriptions() {
+	sleep "${PW_BOOT_CATCHUP_DELAY:-60}"
+	local now=$(date +%s 2>/dev/null || echo 0)
+	if [ "$now" -lt 1700000000 ] 2>/dev/null; then
+		sleep 30
+		now=$(date +%s 2>/dev/null || echo 0)
+	fi
+	local cfgids
+	cfgids=$(collect_overdue_boot_subscriptions "$now") || return 0
+	echolog "开机漏更检测：发现定时订阅已逾更新周期，启动后台静默补更..."
+	lua $APP_PATH/subscribe.lua start "$cfgids" cron >/dev/null 2>&1
+}
+
 start_crontab() {
-	local update_loop
 	local setsid_cmd=""
 	command -v setsid >/dev/null 2>&1 && setsid_cmd="setsid "
 
-	if [ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$ENABLED_ACLS" = "1" ]; then
+	if [ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$ENABLED_ACLS" = "1" ] || [ "$SOCKS_ENABLED" = "1" ]; then
 		local start_daemon=$(config_n_get @global_delay[0] start_daemon 0)
 		[ "$start_daemon" = "1" ] && { $APP_PATH/monitor.sh > /dev/null 2>&1 & }
 	fi
@@ -1308,23 +1357,38 @@ start_crontab() {
 		echo "$expr"
 	}
 
-	add_service_cron() {
-		local week="$1"
-		local time="$2"
-		local action="$3"
-		local logmsg="$4"
-		[ -z "$week" ] && return
-		local svr_t=$(build_time "$week" "$time")
-		if [ "$week" = "8" ]; then
-			update_loop=1
+	# ===== restart (native crond for daily, weekly, and fixed 6h/12h/24h intervals) =====
+	local restart_week_mode=$(config_n_get @global_delay[0] restart_week_mode)
+	local restart_time_mode=$(config_n_get @global_delay[0] restart_time_mode "04:00")
+	if [ -n "$restart_week_mode" ]; then
+		if [ "$restart_week_mode" = "8" ]; then
+			local restart_iv=$(config_n_get @global_delay[0] restart_interval_mode "12")
+			case "$restart_iv" in
+				6|12|24) ;;
+				*)
+					if [ "${restart_iv:-12}" -le 8 ] 2>/dev/null; then
+						restart_iv=6
+					elif [ "${restart_iv:-12}" -le 18 ] 2>/dev/null; then
+						restart_iv=12
+					else
+						restart_iv=24
+					fi
+				;;
+			esac
+			if [ "$restart_iv" = "24" ]; then
+				echo "0 4 * * * ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
+			else
+				echo "0 */${restart_iv} * * * ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
+			fi
 		else
-			echo "$svr_t ${setsid_cmd}/etc/init.d/$CONFIG $action cron > /dev/null 2>&1 &" >>/etc/crontabs/root
+			case "$restart_week_mode" in
+				0|2|3|4|5|6) restart_week_mode="1" ;;
+			esac
+			local svr_t=$(build_time "$restart_week_mode" "${restart_time_mode:-04:00}")
+			echo "$svr_t ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		fi
-		echolog "$logmsg"
-	}
-
-	# ===== restart =====
-	add_service_cron "$(config_n_get @global_delay[0] restart_week_mode)" "$(config_n_get @global_delay[0] restart_time_mode)" "restart" "配置定时任务：自动重启服务。"
+		echolog "配置定时任务：自动重启服务。"
+	fi
 
 	# ===== rule update (native crond for daily, weekly, and fixed 6h/12h intervals) =====
 	local rules_update_week_mode=$(config_n_get @global_rules[0] update_week_mode)
@@ -1401,14 +1465,8 @@ start_crontab() {
 		rm -rf "$TMP_SUB_PATH"
 	fi
 
-	# ===== loop =====
-	if [ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$ENABLED_ACLS" = "1" ]; then
-		if [ "$update_loop" = "1" ]; then
-			$APP_PATH/tasks.sh > /dev/null 2>&1 &
-			echolog "自动更新：启动循环更新进程。"
-		fi
-	else
-		echolog "运行于非代理模式，仅允许服务启停的定时任务。"
+	if [ "$ENABLED_DEFAULT_ACL" != "1" ] && [ "$ENABLED_ACLS" != "1" ] && [ "$SOCKS_ENABLED" != "1" ]; then
+		echolog "运行于非代理模式，仅允许定时维护任务。"
 	fi
 
 	[ -x /etc/init.d/cron ] && /etc/init.d/cron restart >/dev/null 2>&1
@@ -1773,6 +1831,8 @@ acl_app() {
 						_ip_or_mac=$(lua_api "ip_or_mac(\"${s}\")")
 						if [ "${_ip_or_mac}" = "ip" ]; then
 							s2="ip:${s}"
+						elif [ "${_ip_or_mac}" = "ip6" ]; then
+							s2="ip6:${s}"
 						elif [ "${_ip_or_mac}" = "mac" ]; then
 							s2="mac:${s}"
 						fi
@@ -2323,18 +2383,9 @@ start() {
 	start_crontab "$1"
 	echolog "运行完成！\n"
 
-	[ "$ENABLED" = 1 ] && [ "$1" = "boot" ] && {
-		local cfgids item
-		for item in $(uci show ${CONFIG} | grep "=subscribe_list" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
-			if [ "$(config_n_get "$item" boot_update 0)" = "1" ]; then
-				cfgids="${cfgids:+$cfgids,}$item"
-			fi
-		done
-		[ -n "$cfgids" ] && {
-			sleep 5
-			lua $APP_PATH/subscribe.lua start $cfgids cron > /dev/null 2>&1 &
-		}
-	}
+	if [ "$1" = "boot" ] && { [ "$ENABLED" = 1 ] || [ "$SOCKS_ENABLED" = "1" ] || [ "$ENABLED_ACLS" = 1 ]; }; then
+		boot_catchup_subscriptions >/dev/null 2>&1 &
+	fi
 	return 0
 }
 
@@ -2412,6 +2463,7 @@ get_config() {
 	ENABLED_ACLS=$(config_n_get @global[0] acl_enable 0)
 	set_cache_var ENABLED_DEFAULT_ACL $ENABLED_DEFAULT_ACL
 	set_cache_var ENABLED_ACLS $ENABLED_ACLS
+	set_cache_var SOCKS_ENABLED $SOCKS_ENABLED
 
 	PROXY_IPV6=$(config_n_get @global_forwarding[0] ipv6_tproxy 0)
 	if [ "$PROXY_IPV6" = "1" ]; then

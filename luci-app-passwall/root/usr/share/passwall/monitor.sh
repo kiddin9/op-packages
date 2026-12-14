@@ -8,7 +8,7 @@ MAX_RESTART_COUNT=10
 RESTART_STATS_DIR="${TMP_PATH}/script_rstats"
 mkdir -p "$RESTART_STATS_DIR"
 
-[ "$(get_cache_var "ENABLED_DEFAULT_ACL")" != 1 ] && [ "$(get_cache_var "ENABLED_ACLS")" != 1 ] && exit 1
+[ "$(get_cache_var "ENABLED_DEFAULT_ACL")" != 1 ] && [ "$(get_cache_var "ENABLED_ACLS")" != 1 ] && [ "$(get_cache_var "SOCKS_ENABLED")" != 1 ] && exit 1
 ENABLED=$(config_n_get @global_delay[0] start_daemon 0)
 [ "$ENABLED" != 1 ] && exit 1
 exec 9>"$LOCK_FILE"
@@ -40,8 +40,14 @@ while [ "$ENABLED" -eq 1 ]; do
 		if [ -z "$current_start_time" ] || [ "$current_start_time" != "$start_time" ]; then
 			restart_count=$((restart_count + 1))
 			echo "$restart_count" > "$stats_file"
-			#echo "${cmd} 进程挂掉，重启" >> /tmp/log/passwall.log
-			pid=$(sh -c "nohup ${cmd} & echo \$!" 9>&-)
+			echolog "进程守护：检测到进程 [${filename}] 异常退出，正在执行第 ${restart_count}/${MAX_RESTART_COUNT} 次自动拉起..."
+			if command -v nohup >/dev/null 2>&1; then
+				pid=$(sh -c "nohup ${cmd} >/dev/null 2>&1 & echo \$!" 9>&-)
+			elif command -v setsid >/dev/null 2>&1; then
+				pid=$(sh -c "setsid ${cmd} >/dev/null 2>&1 & echo \$!" 9>&-)
+			else
+				pid=$(sh -c "${cmd} >/dev/null 2>&1 & echo \$!" 9>&-)
+			fi
 			{
 				printf '%s\n' "$pid" "$(get_process_start_time "$pid")"
 				printf '%s\n' "$cmd"

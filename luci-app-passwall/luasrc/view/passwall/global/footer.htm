@@ -25,6 +25,37 @@ local sid = "@global[0]"
 #cbi-<%=appname%>-socks .td.cbi-value-field > div {
 	white-space: nowrap;
 }
+.pw-pill {
+	display: inline-block;
+	padding: 2px 9px;
+	border-radius: 999px;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.45;
+}
+.pw-pill-green { background: rgba(22, 163, 74, 0.13); color: #15803d; }
+.pw-pill-blue  { background: rgba(37, 99, 235, 0.13); color: #2563eb; }
+.pw-pill-slate { background: rgba(100, 116, 139, 0.14); color: #475569; }
+.pw-pill-red   { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
+html[data-darkmode="true"] .pw-pill-green { background: rgba(74, 222, 128, 0.18); color: #4ade80; }
+html[data-darkmode="true"] .pw-pill-blue  { background: rgba(96, 165, 250, 0.20); color: #60a5fa; }
+html[data-darkmode="true"] .pw-pill-slate { background: rgba(148, 163, 184, 0.20); color: #cbd5e1; }
+html[data-darkmode="true"] .pw-pill-red   { background: rgba(248, 113, 113, 0.22); color: #f87171; }
+code.pw-copy-proxy {
+	cursor: pointer;
+	padding: 1px 6px;
+	border-radius: 4px;
+	border: 1px dashed rgba(128, 128, 128, 0.35);
+	transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+code.pw-copy-proxy:hover {
+	border-color: #2563eb;
+	background: rgba(37, 99, 235, 0.10);
+}
+html[data-darkmode="true"] code.pw-copy-proxy:hover {
+	border-color: #60a5fa;
+	background: rgba(96, 165, 250, 0.16);
+}
 
 @media screen and (max-width: 1152px) {
 	#cbi-<%=appname%>-socks .td.cbi-value-field > div {
@@ -97,6 +128,37 @@ local sid = "@global[0]"
 <script type="text/javascript">
 	//<![CDATA[
 	let global_id = "<%=sid%>";
+
+	window.pwCopyProxyAddr = function(el) {
+		if (!el) return;
+		const scheme = el.getAttribute("data-scheme") || "socks5";
+		const port = el.getAttribute("data-port") || "";
+		const isLocal = el.getAttribute("data-local") === "1";
+		const auth = el.getAttribute("data-auth") || "";
+		let host = isLocal ? "127.0.0.1" : (window.location.hostname || "127.0.0.1");
+		if (host.indexOf(":") !== -1 && host.charAt(0) !== "[") host = "[" + host + "]";
+		const url = scheme + "://" + (auth ? (auth + "@") : "") + host + ":" + port;
+		const showCopied = function() {
+			const orig = el.getAttribute("data-orig-txt") || el.textContent;
+			el.setAttribute("data-orig-txt", orig);
+			el.textContent = "<%:Copied!%>";
+			setTimeout(function() { el.textContent = orig; }, 1400);
+		};
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(url).then(showCopied).catch(function() {
+				window.prompt("<%:Copy proxy URL:%>", url);
+			});
+		} else {
+			const ta = document.createElement("textarea");
+			ta.value = url;
+			ta.style.position = "fixed";
+			ta.style.opacity = "0";
+			document.body.appendChild(ta);
+			ta.select();
+			try { document.execCommand("copy"); showCopied(); } catch (e) { window.prompt("<%:Copy proxy URL:%>", url); }
+			ta.remove();
+		}
+	};
 
 	function findTabContainer(tabName) {
 		return document.getElementById("container.<%=appname%>." + global_id + "." + tabName)

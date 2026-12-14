@@ -832,14 +832,46 @@ end
 
 function ip_or_mac(val)
 	if val then
-		if get_ip_type(val) == "4" then
+		if get_ip_type(val) == "4" or datatypes.ipmask4(val) then
 			return "ip"
+		end
+		if get_ip_type(val) == "6" or datatypes.ipmask6(val) then
+			return "ip6"
 		end
 		if is_mac(val) then
 			return "mac"
 		end
 	end
 	return ""
+end
+
+function sanitize_domain_entry(line)
+	line = trim(tostring(line or ""))
+	if line == "" or line:sub(1, 1) == "#" then
+		return line
+	end
+	if line:find("^regexp:") or line:find("^keyword:") or line:find("^geosite[/:]") or line:find("^rule%-set:") or line:find("^rs:") then
+		return line
+	end
+	local prefix = ""
+	local body = line
+	if body:find("^full:") then
+		prefix = "full:"
+		body = trim(body:sub(6))
+	elseif body:find("^domain:") then
+		prefix = "domain:"
+		body = trim(body:sub(8))
+	end
+	if body:lower():find("^https?://") or body:find("/") then
+		body = body:gsub("^[hH][tT][tT][pP][sS]?://", "")
+		body = body:gsub("^[^/@]+@", "")
+		body = body:gsub("[/%?#].*$", "")
+		body = body:gsub(":%d+$", "")
+	elseif body:find(":%d+$") and not body:find(":.*:") then
+		body = body:gsub(":%d+$", "")
+	end
+	body = body:gsub("^%.+", ""):gsub("%.+$", "")
+	return prefix .. body
 end
 
 function iprange(val)
@@ -2841,35 +2873,45 @@ function get_socks_backup_nodes(id)
 				raw[#raw + 1] = nid
 			end
 		end
-	elseif mode == "batch" then
-		local ng = socks.backup_node_group
-		if type(ng) == "table" then ng = table.concat(ng, " ") end
-		local rule = socks.backup_node_match_rule
-		if ng and trim(ng) ~= "" then
-			local batch = get_batch_nodes({ node_group = ng, node_match_rule = rule })
-			for _, nid in ipairs(batch or {}) do
-				if valid_map[nid] then raw[#raw + 1] = nid end
+	else
+		local exclude_info = (socks.autoswitch_exclude_info ~= "0")
+		local exclude_mult = (socks.autoswitch_exclude_mult == nil) and exclude_info or (socks.autoswitch_exclude_mult ~= "0")
+		local cand_ids = {}
+		if mode == "batch" then
+			local ng = socks.backup_node_group
+			if type(ng) == "table" then ng = table.concat(ng, " ") end
+			local rule = socks.backup_node_match_rule
+			if ng and trim(ng) ~= "" then
+				local batch = get_batch_nodes({ node_group = ng, node_match_rule = rule })
+				for _, nid in ipairs(batch or {}) do
+					if valid_map[nid] then cand_ids[#cand_ids + 1] = nid end
+				end
+			else
+				for _, e in ipairs(valid_nodes) do
+					if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") and match_node_rule(e.remarks or "", rule) then
+						cand_ids[#cand_ids + 1] = e.id
+					end
+				end
 			end
 		else
 			for _, e in ipairs(valid_nodes) do
-				if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") and match_node_rule(e.remarks or "", rule) then
-					raw[#raw + 1] = e.id
+				if e.node_type == "normal" then
+					cand_ids[#cand_ids + 1] = e.id
 				end
 			end
 		end
-	else
-		local exclude_info = (socks.autoswitch_exclude_info ~= "0")
 		local high_mult_raw = {}
-		for _, e in ipairs(valid_nodes) do
-			if e.node_type == "normal" then
+		for _, nid in ipairs(cand_ids) do
+			local e = valid_map[nid]
+			if e then
 				local rmk = e.remarks or e.remark or ""
 				if not (exclude_info and is_failover_info_node(rmk)) then
-					if exclude_info and is_high_multiplier_node(rmk) then
-						if e.id ~= socks.node then
-							high_mult_raw[#high_mult_raw + 1] = e.id
+					if exclude_mult and is_high_multiplier_node(rmk) then
+						if nid ~= socks.node then
+							high_mult_raw[#high_mult_raw + 1] = nid
 						end
 					else
-						raw[#raw + 1] = e.id
+						raw[#raw + 1] = nid
 					end
 				end
 			end

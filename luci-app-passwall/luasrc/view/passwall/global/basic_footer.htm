@@ -25,7 +25,7 @@ local simple_json = self.simple_map_json or "{}"
 
 			let actWrap = mainEl.parentElement.querySelector(".pw-basic-node-actions");
 			const val = (hiddenSel.options && hiddenSel.options[0]) ? hiddenSel.options[0].value : hiddenSel.value;
-			if (!val || val === "" || val.indexOf("tcp") === 0 || val.indexOf("_default") === 0 || val.indexOf("_direct") === 0 || val.indexOf("_blackhole") === 0) {
+			if (!val || val === "" || val === "nil" || val.indexOf("_default") === 0 || val.indexOf("_direct") === 0 || val.indexOf("_blackhole") === 0) {
 				if (actWrap) actWrap.innerHTML = "";
 				return;
 			}

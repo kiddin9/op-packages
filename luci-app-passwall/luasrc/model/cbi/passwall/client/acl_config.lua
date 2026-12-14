@@ -133,7 +133,7 @@ sources.validate = function(self, value, t)
 		local ok = false
 		if v:find("^ipset:.+$") then
 			ok = true
-		elseif api.datatypes.macaddr(v) or api.datatypes.ip4addr(v) or api.datatypes.ipmask4(v) or api.iprange(v) then
+		elseif api.datatypes.macaddr(v) or api.datatypes.ip4addr(v) or api.datatypes.ipmask4(v) or api.datatypes.ip6addr(v) or api.datatypes.ipmask6(v) or api.iprange(v) then
 			ok = true
 		end
 		if not ok then
