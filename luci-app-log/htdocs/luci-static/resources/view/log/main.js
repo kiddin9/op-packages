@@ -3,7 +3,6 @@
 'require rpc';
 'require uci';
 'require ui';
-'require poll';
 'require dom';
 
 const callLogReadLines = rpc.declare({
@@ -41,8 +40,16 @@ const callReadExternalSyslog = rpc.declare({
 const callListLogFiles = rpc.declare({
 	object: 'luci.log',
 	method: 'listLogFiles',
-	expect: { files: [] }
+	expect: { '': {} }
 });
+
+function extractLogFiles(res) {
+	if (Array.isArray(res))
+		return res;
+	if (res && Array.isArray(res.files))
+		return res.files;
+	return [];
+}
 
 const callReadLogFile = rpc.declare({
 	object: 'luci.log',
@@ -472,7 +479,7 @@ function parsePlainLogLines(content, originName) {
 	const nowYear = new Date().getFullYear();
 
 	const reLogread = new RegExp('^[A-Z][a-z]{2}\\s+([A-Z][a-z]{2})\\s+(\\d{1,2})\\s+(\\d{2}):(\\d{2}):(\\d{2})\\s+(\\d{4})\\s+([a-z0-9]+)\\.([a-z]+)\\s+(.*)$');
-	const reIso = new RegExp('^(\\d{4})-(\\d{2})-(\\d{2})[T\\s](\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3}))?(?:Z|[+-]\\d{2}:?\\d{2})?\\s+(.*)$');
+	const reIso = new RegExp('^\\[?(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})[T\\s](\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,6}))?(?:Z|[+-]\\d{2}:?\\d{2})?\\]?:?\\s+(.*)$');
 	const reRfc3164 = new RegExp('^([A-Z][a-z]{2})\\s+(\\d{1,2})\\s+(\\d{2}):(\\d{2}):(\\d{2})\\s+([^\\s]+)\\s+(.*)$');
 
 	for (let i = 0; i < lines.length; i++) {
@@ -499,7 +506,7 @@ function parsePlainLogLines(content, originName) {
 			timeMs = new Date(
 				parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10),
 				parseInt(m[4], 10), parseInt(m[5], 10), parseInt(m[6], 10),
-				m[7] ? parseInt((m[7] + '00').slice(0, 3), 10) : 0
+				m[7] ? parseInt((m[7].slice(0, 3) + '00').slice(0, 3), 10) : 0
 			).getTime();
 			rest = m[8];
 			sev = detectHeuristicSeverity(rest);
@@ -686,9 +693,9 @@ return view.extend({
 			tagFilter: '',
 			timeWindowSec: 0,
 			sinceMarkOnly: false,
-			markTimeMs: null,
-			markLabel: '',
+			markAnchor: null,
 			isPaused: false,
+			userScrolledAway: false,
 			renderCap: 1200,
 			selectedUid: null,
 			activeFilePath: '',
@@ -706,12 +713,13 @@ return view.extend({
 		]);
 
 		this.sysInfo = sysInfo || {};
+		this.clockOffsetMs = (this.sysInfo.now_ms && this.sysInfo.now_ms > 0) ? (this.sysInfo.now_ms - Date.now()) : 0;
 		this.syslogEntries = syslogData.entries || [];
 		this.syslogMode = syslogData.mode;
 		this.kernelEntries = normalizeKernelEntries(kernelData.entries || []);
 		if (!this.kernelEntries.length && this.syslogEntries.length)
 			this.kernelEntries = synthesizeKernelFromSyslog(this.syslogEntries, this.sysInfo.boot_time_ms || 0);
-		this.logFiles = Array.isArray(fileList.files) ? fileList.files : [];
+		this.logFiles = extractLogFiles(fileList);
 
 		if (this.logFiles.length > 0)
 			this.state.activeFilePath = this.logFiles[0].path;
@@ -780,14 +788,34 @@ return view.extend({
 			this.flushMenuCaches();
 	},
 
+	scrollToLatest() {
+		if (!this.dom || !this.dom.viewport)
+			return;
+		const vp = this.dom.viewport;
+		this._programmaticScroll = true;
+		vp.scrollTop = this.prefs.sortDesc ? 0 : vp.scrollHeight;
+		this.state.userScrolledAway = false;
+		if (this.dom.followTailBtn)
+			this.dom.followTailBtn.style.display = 'none';
+		setTimeout(() => {
+			this._programmaticScroll = false;
+		}, 50);
+	},
+
 	ensureStylesheet() {
-		const ver = '1.0.2';
+		const ver = '1.0.5';
 		const cssHref = L.resource('log/log.css') + '?v=' + ver;
 		let link = document.querySelector('link[data-luci-app-log]');
 		if (!link) {
 			link = document.createElement('link');
 			link.rel = 'stylesheet';
 			link.setAttribute('data-luci-app-log', ver);
+			if (typeof link.addEventListener === 'function') {
+				link.addEventListener('load', () => {
+					if (!this.state || !this.state.userScrolledAway)
+						this.scrollToLatest();
+				});
+			}
 			link.href = cssHref;
 			document.head.appendChild(link);
 		}
@@ -797,32 +825,96 @@ return view.extend({
 		}
 	},
 
+	getRouterNowMs(rawList) {
+		const approxRouterNow = Date.now() + (this.clockOffsetMs || 0);
+		if (Array.isArray(rawList) && rawList.length > 0) {
+			const last = rawList[rawList.length - 1];
+			if (last && last.time && last.time > approxRouterNow)
+				return last.time;
+		}
+		return approxRouterNow;
+	},
+
+	setBookmarkAtTail() {
+		const lastSys = this.syslogEntries.length ? this.syslogEntries[this.syslogEntries.length - 1] : null;
+		const lastKern = this.kernelEntries.length ? this.kernelEntries[this.kernelEntries.length - 1] : null;
+		const lastFile = this.state.fileEntries.length ? this.state.fileEntries[this.state.fileEntries.length - 1] : null;
+		const refNow = (lastSys && lastSys.time) || this.getRouterNowMs();
+
+		this.state.markAnchor = {
+			label: formatWallTime(refNow, false, false),
+			timeMs: refNow,
+			sysMode: this.syslogMode || 'ubus',
+			sysSeq: lastSys ? lastSys.seq : -1,
+			kernSeq: lastKern ? lastKern.seq : -1,
+			kernKtime: (lastKern && lastKern.ktime != null) ? lastKern.ktime : -1,
+			filePath: this.state.activeFilePath || '',
+			fileSeq: lastFile ? lastFile.seq : 0
+		};
+	},
+
+	setBookmarkFromEntry(entry) {
+		if (!entry)
+			return;
+		const tab = this.state.sourceTab;
+		const refTime = entry.time || this.getRouterNowMs();
+		const lastSys = this.syslogEntries.length ? this.syslogEntries[this.syslogEntries.length - 1] : null;
+		const lastKern = this.kernelEntries.length ? this.kernelEntries[this.kernelEntries.length - 1] : null;
+		const lastFile = this.state.fileEntries.length ? this.state.fileEntries[this.state.fileEntries.length - 1] : null;
+
+		this.state.markAnchor = {
+			label: formatWallTime(refTime, false, false),
+			timeMs: refTime,
+			sysMode: this.syslogMode || 'ubus',
+			sysSeq: tab === 'syslog' ? (entry.seq - 1) : (lastSys ? lastSys.seq : -1),
+			kernSeq: tab === 'dmesg' ? (entry.seq - 1) : (lastKern ? lastKern.seq : -1),
+			kernKtime: (tab === 'dmesg' && entry.ktime != null) ? (entry.ktime - 0.0000005) : ((lastKern && lastKern.ktime != null) ? lastKern.ktime : -1),
+			filePath: this.state.activeFilePath || '',
+			fileSeq: tab === 'files' ? Math.max(0, entry.seq - 1) : (lastFile ? lastFile.seq : 0)
+		};
+	},
+
+	clearBookmark() {
+		this.state.markAnchor = null;
+		this.state.sinceMarkOnly = false;
+	},
+
+	isEntryAfterBookmark(item) {
+		const anchor = this.state.markAnchor;
+		if (!anchor)
+			return true;
+		const tab = this.state.sourceTab;
+		if (tab === 'syslog') {
+			if (anchor.sysSeq >= 0)
+				return item.seq > anchor.sysSeq;
+			return true;
+		}
+		if (tab === 'dmesg') {
+			if (anchor.kernKtime >= 0 && item.ktime != null)
+				return item.ktime > anchor.kernKtime;
+			if (anchor.kernSeq >= 0)
+				return item.seq > anchor.kernSeq;
+			return true;
+		}
+		if (tab === 'files') {
+			if (anchor.filePath && this.state.activeFilePath === anchor.filePath) {
+				// If file was truncated/rotated smaller than previous anchor, show new lines
+				if (this.state.fileEntries.length < anchor.fileSeq)
+					return true;
+				return item.seq > anchor.fileSeq;
+			}
+			return true;
+		}
+		return true;
+	},
+
 	getActiveSourceDataset() {
 		const tab = this.state.sourceTab;
-		if (tab === 'syslog')
-			return this.syslogEntries;
 		if (tab === 'dmesg')
 			return this.kernelEntries;
 		if (tab === 'files')
 			return this.state.fileEntries;
-
-		// Unified Timeline: merge non-klog-forwarded syslog + authoritative kernel dmesg
-		const merged = [];
-		for (let i = 0; i < this.syslogEntries.length; i++) {
-			if (this.syslogEntries[i].origin !== 'klog-fwd')
-				merged.push(this.syslogEntries[i]);
-		}
-		for (let j = 0; j < this.kernelEntries.length; j++)
-			merged.push(this.kernelEntries[j]);
-
-		merged.sort(function(a, b) {
-			const ta = a.time || 0;
-			const tb = b.time || 0;
-			if (ta !== tb)
-				return ta - tb;
-			return (a.seq || 0) - (b.seq || 0);
-		});
-		return merged;
+		return this.syslogEntries;
 	},
 
 	compileSearchMatcher() {
@@ -871,9 +963,10 @@ return view.extend({
 
 		const searchInfo = this.compileSearchMatcher();
 		const excludeRe = this.compileExcludeMatcher();
-		const nowMs = Date.now();
-		const cutoffMs = this.state.timeWindowSec > 0 ? (nowMs - this.state.timeWindowSec * 1000) : 0;
-		const markMs = (this.state.sinceMarkOnly && this.state.markTimeMs) ? this.state.markTimeMs : 0;
+		const routerNowMs = this.getRouterNowMs(rawList);
+		const cutoffMs = this.state.timeWindowSec > 0 ? (routerNowMs - this.state.timeWindowSec * 1000) : 0;
+		const hasMark = !!this.state.markAnchor;
+		const onlyAfterMark = hasMark && this.state.sinceMarkOnly;
 		const maxSev = this.state.maxSeverity;
 		const tagFilter = this.state.tagFilter;
 
@@ -884,16 +977,21 @@ return view.extend({
 				scenarioRe = new RegExp(sc.pattern, 'i');
 		}
 
+		let afterMarkCount = 0;
 		const filtered = [];
 		for (let i = 0; i < rawList.length; i++) {
 			const item = rawList[i];
+			const isAfter = hasMark ? this.isEntryAfterBookmark(item) : false;
+			if (isAfter)
+				afterMarkCount++;
+
+			if (onlyAfterMark && !isAfter)
+				continue;
 			if (item.severity > maxSev)
 				continue;
 			if (tagFilter && item.tag !== tagFilter)
 				continue;
 			if (cutoffMs > 0 && item.time && item.time < cutoffMs)
-				continue;
-			if (markMs > 0 && item.time && item.time < markMs)
 				continue;
 
 			const hay = (item.tag ? (item.tag + ': ') : '') + item.body;
@@ -930,6 +1028,7 @@ return view.extend({
 
 		return {
 			totalRaw: rawList.length,
+			afterMarkCount,
 			totalFiltered: filtered.length,
 			filteredRaw: filtered,
 			displayList,
@@ -940,7 +1039,7 @@ return view.extend({
 		};
 	},
 
-	async loadSelectedFile(path) {
+	async loadSelectedFile(path, forceScroll) {
 		if (!path)
 			return;
 		this.state.activeFilePath = path;
@@ -966,11 +1065,13 @@ return view.extend({
 		catch (e) {
 			this.state.fileEntries = [];
 		}
-		this.refreshUI(true);
+		this.refreshUI(forceScroll !== false);
 	},
 
 	async refreshLogsFromBackend(isManual) {
 		if (this.state.isPaused && !isManual)
+			return;
+		if (this._fetching)
 			return;
 
 		// Protect active user mouse text selection inside log viewport during background poll
@@ -982,20 +1083,31 @@ return view.extend({
 
 		const tab = this.state.sourceTab;
 		const limit = this.prefs.fetchLimit;
+		this._fetching = true;
 
 		try {
 			if (tab === 'files') {
-				const fl = await callListLogFiles();
-				this.logFiles = Array.isArray(fl.files) ? fl.files : [];
+				const fl = await L.resolveDefault(callListLogFiles(), { files: [] });
+				this.logFiles = extractLogFiles(fl);
 				if (!this.state.activeFilePath && this.logFiles.length > 0)
 					this.state.activeFilePath = this.logFiles[0].path;
+				this.state.lastUpdatedMs = Date.now();
 				if (this.state.activeFilePath)
-					await this.loadSelectedFile(this.state.activeFilePath);
+					await this.loadSelectedFile(this.state.activeFilePath, false);
+				else
+					this.refreshUI(false);
+				return;
 			}
 			else if (tab === 'syslog') {
-				const sdata = await this.fetchSyslogData(limit);
+				const [ sdata, fl ] = await Promise.all([
+					this.fetchSyslogData(limit),
+					L.resolveDefault(callListLogFiles(), { files: [] })
+				]);
 				this.syslogEntries = sdata.entries;
 				this.syslogMode = sdata.mode;
+				this.logFiles = extractLogFiles(fl);
+				if (!this.state.activeFilePath && this.logFiles.length > 0)
+					this.state.activeFilePath = this.logFiles[0].path;
 			}
 			else if (tab === 'dmesg') {
 				const kdata = await L.resolveDefault(callGetKernelLog(Number(limit) || 0), { entries: [] });
@@ -1005,21 +1117,13 @@ return view.extend({
 				else if (this.syslogEntries.length > 0)
 					this.kernelEntries = synthesizeKernelFromSyslog(this.syslogEntries, this.sysInfo.boot_time_ms || 0);
 			}
-			else {
-				const [ sdata, kdata ] = await Promise.all([
-					this.fetchSyslogData(limit),
-					L.resolveDefault(callGetKernelLog(Number(limit) || 0), { entries: [] })
-				]);
-				this.syslogEntries = sdata.entries;
-				const normK = normalizeKernelEntries(kdata.entries || []);
-				this.kernelEntries = normK.length > 0
-					? normK
-					: synthesizeKernelFromSyslog(this.syslogEntries, this.sysInfo.boot_time_ms || 0);
-			}
 			this.state.lastUpdatedMs = Date.now();
 			this.refreshUI(false);
 		}
 		catch (e) {}
+		finally {
+			this._fetching = false;
+		}
 	},
 
 	formatEntryTimestamp(entry) {
@@ -1103,8 +1207,7 @@ return view.extend({
 						'class': 'll-btn',
 						'disabled': !canWrite && false ? 'disabled' : null,
 						'click': () => {
-							this.state.markTimeMs = entry.time;
-							this.state.markLabel = formatWallTime(entry.time, false, false);
+							this.setBookmarkFromEntry(entry);
 							this.state.sinceMarkOnly = true;
 							this.refreshUI(true);
 						}
@@ -1338,8 +1441,6 @@ return view.extend({
 
 		const computed = this.computeFilteredData();
 		const vp = this.dom.viewport;
-		const wasNearBottom = !this.prefs.sortDesc &&
-			(vp.scrollHeight - vp.scrollTop - vp.clientHeight < 48);
 
 		// 1. Update Source Tab counts & active states
 		const sysErrCount = this.syslogEntries.filter(e => e.severity <= 3).length;
@@ -1354,11 +1455,6 @@ return view.extend({
 			else if (item.id === 'dmesg') {
 				item.badge.textContent = String(this.kernelEntries.length);
 				item.badge.classList.toggle('is-danger', kernErrCount > 0);
-			}
-			else if (item.id === 'timeline') {
-				item.badge.textContent = String(
-					this.syslogEntries.filter(e => e.origin !== 'klog-fwd').length + this.kernelEntries.length
-				);
 			}
 			else if (item.id === 'files') {
 				item.badge.textContent = String(this.logFiles.length);
@@ -1420,8 +1516,12 @@ return view.extend({
 		// 6. Update Stream & View Toggle Buttons
 		this.dom.pauseBtn.className = 'll-btn ' + (this.state.isPaused ? 'is-paused' : 'is-live');
 		this.dom.pauseBtn.textContent = this.state.isPaused ? ('⏸ ' + _('Paused')) : ('● ' + _('Live Follow'));
-		this.dom.sinceMarkBtn.style.display = this.state.markTimeMs ? '' : 'none';
+		const hasMark = !!this.state.markAnchor;
+		this.dom.sinceMarkBtn.style.display = hasMark ? '' : 'none';
 		this.dom.sinceMarkBtn.classList.toggle('is-active', this.state.sinceMarkOnly);
+		if (hasMark)
+			this.dom.sinceMarkBtn.textContent = _('Since Mark (%d)').format(computed.afterMarkCount);
+		this.dom.clearMarkBtn.style.display = hasMark ? '' : 'none';
 		this.dom.foldBtn.classList.toggle('is-active', this.prefs.foldDuplicates);
 		this.dom.wrapBtn.classList.toggle('is-active', this.prefs.wrapLines);
 		this.dom.sortBtn.classList.toggle('is-active', this.prefs.sortDesc);
@@ -1429,7 +1529,7 @@ return view.extend({
 		this.dom.maskBtn.className = 'll-btn ' + (this.prefs.privacyMask ? 'is-mask-on' : '');
 		this.dom.maskBtn.textContent = this.prefs.privacyMask ? ('🛡️ ' + _('Masking: ON')) : ('🛡️ ' + _('Privacy Mask'));
 		this.dom.termDarkBtn.classList.toggle('is-active', this.prefs.terminalDark);
-		this.dom.timeModeSelect.style.display = (this.state.sourceTab === 'dmesg' || this.state.sourceTab === 'timeline') ? '' : 'none';
+		this.dom.timeModeSelect.style.display = (this.state.sourceTab === 'dmesg') ? '' : 'none';
 
 		this.dom.viewportWrap.classList.toggle('is-terminal-dark', !!this.prefs.terminalDark);
 		vp.classList.toggle('is-wrap', !!this.prefs.wrapLines);
@@ -1458,25 +1558,33 @@ return view.extend({
 			}
 		}
 
-		const showSrcCol = this.state.sourceTab === 'timeline';
+		
 		const maskOn = this.prefs.privacyMask;
 		const hlRe = computed.searchRe;
 		const trNodes = [];
 		let markInserted = false;
-		const markMs = this.state.markTimeMs;
+		const anchor = this.state.markAnchor;
+		const buildMarkDivider = () => E('tr', { 'class': 'll-mark-row' }, [
+			E('td', { 'colspan': '5' }, [
+				'── 📌 ' + _('Bookmark (%s) · %d new entries after mark').format(anchor.label, computed.afterMarkCount) + ' ──'
+			])
+		]);
+
+		// When sorted Newest First and 0 new entries arrived yet, place bookmark divider at top
+		if (anchor && !this.state.sinceMarkOnly && this.prefs.sortDesc && computed.afterMarkCount === 0 && endIdx > startIdx) {
+			markInserted = true;
+			trNodes.push(buildMarkDivider());
+		}
 
 		for (let i = startIdx; i < endIdx; i++) {
 			const entry = rowsToRender[i];
 
-			if (markMs && !markInserted && entry.time) {
-				const crossed = this.prefs.sortDesc ? (entry.time < markMs) : (entry.time >= markMs);
+			if (anchor && !this.state.sinceMarkOnly && !markInserted) {
+				const isAfter = this.isEntryAfterBookmark(entry);
+				const crossed = this.prefs.sortDesc ? !isAfter : isAfter;
 				if (crossed) {
 					markInserted = true;
-					trNodes.push(E('tr', { 'class': 'll-mark-row' }, [
-						E('td', { 'colspan': showSrcCol ? '6' : '5' }, [
-							'── 📌 ' + _('Debug Mark (%s)').format(this.state.markLabel || formatWallTime(markMs, false, false)) + ' ──'
-						])
-					]));
+					trNodes.push(buildMarkDivider());
 				}
 			}
 
@@ -1512,11 +1620,6 @@ return view.extend({
 				}
 			}, [
 				E('td', { 'class': 'll-cell ll-col-num' }, [ String(i + 1) ]),
-				showSrcCol ? E('td', { 'class': 'll-cell ll-col-src' }, [
-					E('span', { 'class': 'll-badge-src ' + (entry.origin === 'kernel' ? 'is-kern' : 'is-sys') }, [
-						entry.origin === 'kernel' ? 'KERN' : 'SYS'
-					])
-				]) : '',
 				E('td', { 'class': 'll-cell ll-col-time' }, [ this.formatEntryTimestamp(entry) ]),
 				E('td', { 'class': 'll-cell ll-col-sev' }, [
 					E('span', { 'class': 'll-badge-sev ll-sev-' + entry.severity }, [ sevName ])
@@ -1546,14 +1649,38 @@ return view.extend({
 			trNodes.push(tr);
 		}
 
+		if (anchor && !this.state.sinceMarkOnly && !this.prefs.sortDesc && !markInserted && endIdx > startIdx) {
+			markInserted = true;
+			trNodes.push(buildMarkDivider());
+		}
+
 		if (totalRows === 0) {
-			dom.content(vp, [
-				E('div', { 'class': 'll-empty' }, [
-					computed.totalRaw === 0
-						? _('No log entries available in the current source.')
-						: _('No log entries match the active filters.')
-				])
-			]);
+			if (anchor && this.state.sinceMarkOnly && computed.afterMarkCount === 0) {
+				dom.content(vp, [
+					E('div', { 'class': 'll-empty' }, [
+						E('div', { 'style': 'margin-bottom:10px' }, [
+							'📌 ' + _('Waiting for new logs generated after bookmark (%s)… Reproduce the issue now to capture new entries in real time.').format(anchor.label)
+						]),
+						E('button', {
+							'type': 'button',
+							'class': 'll-btn',
+							'click': () => {
+								this.state.sinceMarkOnly = false;
+								this.refreshUI(true);
+							}
+						}, [ _('Show Historical Logs') ])
+					])
+				]);
+			}
+			else {
+				dom.content(vp, [
+					E('div', { 'class': 'll-empty' }, [
+						computed.totalRaw === 0
+							? _('No log entries available in the current source.')
+							: _('No log entries match the active filters.')
+					])
+				]);
+			}
 		}
 		else {
 			const loadMoreBar = truncatedCount > 0 ? E('div', { 'class': 'll-more-bar' }, [
@@ -1577,12 +1704,14 @@ return view.extend({
 			this.renderInspectorNode(found || null);
 		}
 
-		// Maintain natural scroll behavior
-		if (forceScrollAnchor) {
-			vp.scrollTop = this.prefs.sortDesc ? 0 : vp.scrollHeight;
+		// Maintain natural Live Follow scroll behavior
+		if (forceScrollAnchor || (!this.state.isPaused && !this.state.userScrolledAway)) {
+			this.scrollToLatest();
+			if (typeof window.requestAnimationFrame === 'function')
+				window.requestAnimationFrame(() => this.scrollToLatest());
 		}
-		else if (wasNearBottom && !this.prefs.sortDesc) {
-			vp.scrollTop = vp.scrollHeight;
+		else if (this.dom.followTailBtn) {
+			this.dom.followTailBtn.style.display = (!this.state.isPaused && this.state.userScrolledAway) ? '' : 'none';
 		}
 	},
 
@@ -1627,7 +1756,7 @@ return view.extend({
 					if (res && res.ok) {
 						ui.addTimeLimitedNotification(null, E('p', {}, _('Log file cleared.')), 2200, 'info');
 						const fl = await callListLogFiles();
-						this.logFiles = Array.isArray(fl.files) ? fl.files : [];
+						this.logFiles = extractLogFiles(fl);
 						this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
 						this.state.activeFilePath = this.logFiles[0] ? this.logFiles[0].path : '';
 						this.state.fileEntries = [];
@@ -1649,24 +1778,51 @@ return view.extend({
 		]);
 	},
 
-	setupPolling() {
-		if (this._pollFn)
-			poll.remove(this._pollFn);
+	stopLivePolling() {
+		if (this._pollTimer) {
+			clearTimeout(this._pollTimer);
+			this._pollTimer = null;
+		}
+	},
 
-		if (!this.prefs.pollInterval || this.prefs.pollInterval <= 0)
+	cleanupDetachedView() {
+		this.stopLivePolling();
+		if (this._keyHandler) {
+			window.removeEventListener('keydown', this._keyHandler);
+			this._keyHandler = null;
+		}
+		if (this._visHandler) {
+			document.removeEventListener('visibilitychange', this._visHandler);
+			this._visHandler = null;
+		}
+	},
+
+	setupPolling() {
+		this.stopLivePolling();
+
+		const sec = Number(this.prefs.pollInterval) || 0;
+		if (sec <= 0 || this.state.isPaused)
 			return;
 
-		this._pollFn = () => {
-			if (!this.dom || !document.body.contains(this.dom.root)) {
-				poll.remove(this._pollFn);
-				if (this._keyHandler)
-					window.removeEventListener('keydown', this._keyHandler);
+		this._pollTimer = setTimeout(async () => {
+			this._pollTimer = null;
+			if (!this.dom || !this.dom.root)
+				return;
+
+			const inDom = document.body.contains(this.dom.root);
+			if (inDom) {
+				this._hasMounted = true;
+			}
+			else if (this._hasMounted) {
+				this.cleanupDetachedView();
 				return;
 			}
-			return this.refreshLogsFromBackend(false);
-		};
 
-		poll.add(this._pollFn, this.prefs.pollInterval);
+			if (inDom && !document.hidden)
+				await this.refreshLogsFromBackend(false);
+
+			this.setupPolling();
+		}, sec * 1000);
 	},
 
 	render() {
@@ -1734,7 +1890,6 @@ return view.extend({
 		const tabDefs = [
 			{ id: 'syslog', label: _('System Log') },
 			{ id: 'dmesg', label: _('Kernel Log') },
-			{ id: 'timeline', label: _('Unified Timeline') },
 			{ id: 'files', label: _('App & Crash Logs') }
 		];
 		this.dom.tabButtons = tabDefs.map(t => {
@@ -1921,7 +2076,7 @@ return view.extend({
 				this.state.excludeQuery = '';
 				this.state.tagFilter = '';
 				this.state.timeWindowSec = 0;
-				this.state.sinceMarkOnly = false;
+				this.clearBookmark();
 				this.dom.searchInput.value = '';
 				this.dom.excludeInput.value = '';
 				timeSelect.value = '0';
@@ -1942,12 +2097,18 @@ return view.extend({
 		this.dom.pauseBtn = E('button', {
 			'type': 'button',
 			'class': 'll-btn is-live',
-			'click': () => {
+			'click': async () => {
 				this.state.isPaused = !this.state.isPaused;
-				if (!this.state.isPaused)
-					this.refreshLogsFromBackend(true);
-				else
+				if (!this.state.isPaused) {
+					this.state.userScrolledAway = false;
+					await this.refreshLogsFromBackend(true);
+					this.scrollToLatest();
+					this.setupPolling();
+				}
+				else {
+					this.stopLivePolling();
 					this.refreshUI(false);
+				}
 			}
 		}, [ '● ' + _('Live Follow') ]);
 
@@ -1973,19 +2134,10 @@ return view.extend({
 		const markBtn = E('button', {
 			'type': 'button',
 			'class': 'll-btn',
-			'title': _('Set a debug checkpoint timestamp to isolate new logs while reproducing an issue'),
-			'click': async (ev) => {
-				const now = Date.now();
-				this.state.markTimeMs = now;
-				this.state.markLabel = formatWallTime(now, false, false);
-				this.state.sinceMarkOnly = true;
-				if (ev.shiftKey && canWrite) {
-					await callWriteMark('Checkpoint ' + this.state.markLabel);
-					await this.refreshLogsFromBackend(true);
-				}
-				else {
-					this.refreshUI(true);
-				}
+			'title': _('Insert a visual divider at the end of current logs to separate historical entries from newly generated logs'),
+			'click': () => {
+				this.setBookmarkAtTail();
+				this.refreshUI(true);
 			}
 		}, [ '📌 ' + _('Set Mark') ]);
 
@@ -1993,11 +2145,23 @@ return view.extend({
 			'type': 'button',
 			'class': 'll-btn',
 			'style': 'display:none',
+			'title': _('Hide historical logs before the bookmark and only display newly arrived entries'),
 			'click': () => {
 				this.state.sinceMarkOnly = !this.state.sinceMarkOnly;
 				this.refreshUI(true);
 			}
-		}, [ _('Since Mark') ]);
+		}, [ _('Since Mark (%d)').format(0) ]);
+
+		this.dom.clearMarkBtn = E('button', {
+			'type': 'button',
+			'class': 'll-btn',
+			'style': 'display:none',
+			'title': _('Remove active bookmark'),
+			'click': () => {
+				this.clearBookmark();
+				this.refreshUI(false);
+			}
+		}, [ '× ' + _('Clear Mark') ]);
 
 		const sysMarkBtn = E('button', {
 			'type': 'button',
@@ -2008,9 +2172,8 @@ return view.extend({
 				const label = window.prompt(_('Optional marker note to write into syslog:'), 'Debug Checkpoint');
 				if (label === null)
 					return;
+				this.setBookmarkAtTail();
 				await callWriteMark(label);
-				this.state.markTimeMs = Date.now() - 500;
-				this.state.markLabel = formatWallTime(Date.now(), false, false);
 				await this.refreshLogsFromBackend(true);
 			}
 		}, [ '✎ ' + _('Write Marker') ]);
@@ -2109,6 +2272,7 @@ return view.extend({
 				}, [ '↻ ' + _('Refresh') ]),
 				markBtn,
 				this.dom.sinceMarkBtn,
+				this.dom.clearMarkBtn,
 				sysMarkBtn
 			]),
 			E('div', { 'class': 'll-btn-group' }, [
@@ -2133,23 +2297,66 @@ return view.extend({
 
 		this.dom.statusLeft = E('span', {}, []);
 		this.dom.statusRight = E('span', {}, []);
-		this.dom.viewport = E('div', { 'class': 'll-viewport' }, []);
+		this.dom.followTailBtn = E('button', {
+			'type': 'button',
+			'class': 'll-btn is-primary',
+			'style': 'height:24px;padding:0 8px;font-size:11px;display:none',
+			'click': () => this.scrollToLatest()
+		}, [ '⬇ ' + _('Resume Follow') ]);
+
+		this.dom.viewport = E('div', {
+			'class': 'll-viewport',
+			'scroll': () => {
+				if (this._programmaticScroll)
+					return;
+				const vp = this.dom.viewport;
+				if (!vp || vp.clientHeight <= 0)
+					return;
+				if (this.prefs.sortDesc) {
+					this.state.userScrolledAway = (vp.scrollTop > 56);
+				}
+				else {
+					const dist = vp.scrollHeight - vp.scrollTop - vp.clientHeight;
+					this.state.userScrolledAway = (dist > 56);
+				}
+				this.dom.followTailBtn.style.display = (!this.state.isPaused && this.state.userScrolledAway) ? '' : 'none';
+			}
+		}, []);
 
 		const statusStrip = E('div', { 'class': 'll-status-strip' }, [
 			this.dom.statusLeft,
 			E('div', { 'class': 'll-btn-group' }, [
+				this.dom.followTailBtn,
 				this.dom.statusRight,
 				E('button', {
 					'type': 'button',
 					'class': 'll-btn',
 					'style': 'height:24px;padding:0 8px;font-size:11px',
-					'click': () => { this.dom.viewport.scrollTop = 0; }
+					'click': () => {
+						if (this.prefs.sortDesc) {
+							this.scrollToLatest();
+						}
+						else {
+							this.dom.viewport.scrollTop = 0;
+							this.state.userScrolledAway = true;
+							this.dom.followTailBtn.style.display = !this.state.isPaused ? '' : 'none';
+						}
+					}
 				}, [ '⤒ ' + _('Top') ]),
 				E('button', {
 					'type': 'button',
 					'class': 'll-btn',
 					'style': 'height:24px;padding:0 8px;font-size:11px',
-					'click': () => { this.dom.viewport.scrollTop = this.dom.viewport.scrollHeight; }
+					'click': () => {
+						if (!this.prefs.sortDesc) {
+							this.scrollToLatest();
+						}
+						else {
+							this.dom.viewport.scrollTop = this.dom.viewport.scrollHeight;
+							this.state.userScrolledAway = true;
+							this.dom.followTailBtn.style.display = !this.state.isPaused ? '' : 'none';
+						}
+					}
 				}, [ '⤓ ' + _('Bottom') ])
 			])
 		]);
@@ -2194,11 +2401,28 @@ return view.extend({
 		};
 		window.addEventListener('keydown', this._keyHandler);
 
+		this._visHandler = () => {
+			if (!document.hidden && !this.state.isPaused && this.dom && document.body.contains(this.dom.root)) {
+				this.refreshLogsFromBackend(false);
+				this.setupPolling();
+			}
+		};
+		document.addEventListener('visibilitychange', this._visHandler);
+
+		this._hasMounted = false;
 		this.refreshUI(true);
 		this.setupPolling();
 		this.hideThemeLegacySubtabs();
-		setTimeout(() => this.hideThemeLegacySubtabs(), 50);
-		setTimeout(() => this.hideThemeLegacySubtabs(), 250);
+		setTimeout(() => {
+			this.hideThemeLegacySubtabs();
+			if (!this.state.userScrolledAway)
+				this.scrollToLatest();
+		}, 50);
+		setTimeout(() => {
+			this.hideThemeLegacySubtabs();
+			if (!this.state.userScrolledAway)
+				this.scrollToLatest();
+		}, 250);
 
 		return this.dom.root;
 	}

@@ -8,10 +8,9 @@
    - 通过 `root/usr/share/luci/menu.d/zz-luci-app-log.json` 按字典序覆盖 `luci-mod-status.json` 中的 `admin/status/logs`、`admin/status/logs/syslog` 与 `admin/status/logs/dmesg`，无需 `--force-overwrite` 即可与 `luci-mod-status` 共存或直接编译进固件。
    - 若希望在编译固件时顺带剔除 `luci-mod-status` 中冗余的旧版 `syslog.js` / `dmesg.js` / `syslog-wrapper`，可在 `luci-mod-status` 目录应用 `contrib/remove-stock-status-logs.patch`（可选，不打补丁同样直接生效）。
 
-2. **四合一零刷新数据源切换**
+2. **三合一零刷新数据源切换**
    - **系统日志 (`Syslog`)**：直连 `ubus log.read`（支持 `500 / 1000 / 2000 / 5000 / 全部缓冲`，解决上游默认硬编码截断 1000 行的问题），并在配置了外部日志守护进程或 `log_file` 时自动回退读取。
    - **内核日志 (`Kernel Log / dmesg`)**：修正上游 `dmesg.js` 严重级别比较方向反转（`>=` 误写）及 `<14>/<15>` 设施位未掩码、`<c>` 续行丢失等缺陷；根据 `/proc/uptime` 自动将单调启动秒数 `[1234.567890]` 换算为**真实时钟时间 + 启动偏移秒数**。
-   - **合并时间线 (`Unified Timeline`)**：自动去重 `klog` 转发项，将内核驱动事件与用户态守护进程日志按毫秒级时间轴合并对照排障。
    - **应用与崩溃日志 (`App & Crash Logs`)**：自动发现 `/sys/fs/pstore/*`（`ramoops` 死机内核崩溃转储，并在页面顶部弹出醒目告警横幅）、持久化 `log_file`、`/var/log/*.log` 及常见插件 `/tmp/*.log` 日志，支持尾部截取读取与一键清空。
 
 3. **面向新手与开发者的交互体验**

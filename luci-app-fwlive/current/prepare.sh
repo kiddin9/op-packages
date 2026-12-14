@@ -5,6 +5,7 @@ root=$1
 src="$root/usr/libexec/rpcd/fwlive"
 mkdir -p "$root/usr/libexec/fwlive-poll"
 install -m 0600 ./current/admission.sh "$root/usr/libexec/fwlive-poll/admission.sh"
+install -m 0600 ./current/peer-dispatch.sh "$root/usr/libexec/fwlive-poll/peer-dispatch.sh"
 wan="$root/usr/libexec/fwlive-wan-native"
 install -d -m 0700 "$wan"
 install -m 0600 ./current/wan/*.uc ./current/wan/toggle.sh "$wan/"
@@ -31,8 +32,20 @@ for mode in stock guarded; do
 	  if ($1 == "enable_wan_logging") { print "\t\t\t\tnative_wan_toggle enable"; enable++; next }
 	  print "\t\t\t\tnative_wan_toggle disable"; disable++; next
 	 }
+	 $0 == "\t\t\t\tbuild_rules_map" {
+	  print "\t\t\t\t. /usr/libexec/fwlive-poll/admission.sh"
+	  print "\t\t\t\t. /usr/libexec/fwlive-poll/peer-dispatch.sh"
+	  print "\t\t\t\tpeer_dispatch " mode " rules"
+	  rules++; next
+	 }
+	 $0 == "\t\t\t\tresolve_addresses \"${3:-}\"" {
+	  print "\t\t\t\t. /usr/libexec/fwlive-poll/admission.sh"
+	  print "\t\t\t\t. /usr/libexec/fwlive-poll/peer-dispatch.sh"
+	  print "\t\t\t\tpeer_dispatch " mode " resolve \"${3:-}\""
+	  resolve++; next
+	 }
 	 { print }
-	 END { if (path != 1 || status != 1 || read != expected_reads || admission != 1 || enable != 1 || disable != 1) exit 1 }
+	 END { if (path != 1 || status != 1 || read != expected_reads || admission != 1 || rules != 1 || resolve != 1 || enable != 1 || disable != 1) exit 1 }
 	' "$src" >"$root/usr/libexec/fwlive-poll/$companion"
 	chmod 0700 "$root/usr/libexec/fwlive-poll/$companion"
 	sh -n "$root/usr/libexec/fwlive-poll/$companion"

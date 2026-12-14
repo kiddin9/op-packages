@@ -36,7 +36,8 @@ const callFwlivePoll = rpc.declare({
 
 const callFwliveRules = rpc.declare({
 	object: 'fwlive',
-	method: 'rules'
+	method: 'rules',
+	reject: true
 });
 
 const callFwliveResolve = rpc.declare({

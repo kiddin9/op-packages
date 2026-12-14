@@ -237,6 +237,9 @@ msgstr ""
 msgid "Live Follow"
 msgstr ""
 
+msgid "Since Mark (%d)"
+msgstr ""
+
 msgid "Newest First"
 msgstr ""
 
@@ -258,13 +261,19 @@ msgstr ""
 msgid "Updated %s"
 msgstr ""
 
-msgid "Debug Mark (%s)"
+msgid "Bookmark (%s) · %d new entries after mark"
 msgstr ""
 
 msgid "Repeated %d times (last at %s)"
 msgstr ""
 
 msgid "Click to filter module \"%s\" (Alt+Click to exclude)"
+msgstr ""
+
+msgid "Waiting for new logs generated after bookmark (%s)… Reproduce the issue now to capture new entries in real time."
+msgstr ""
+
+msgid "Show Historical Logs"
 msgstr ""
 
 msgid "No log entries available in the current source."
@@ -334,9 +343,6 @@ msgid "System Log"
 msgstr ""
 
 msgid "Kernel Log"
-msgstr ""
-
-msgid "Unified Timeline"
 msgstr ""
 
 msgid "App & Crash Logs"
@@ -432,13 +438,19 @@ msgstr ""
 msgid "Manual Only"
 msgstr ""
 
-msgid "Set a debug checkpoint timestamp to isolate new logs while reproducing an issue"
+msgid "Insert a visual divider at the end of current logs to separate historical entries from newly generated logs"
 msgstr ""
 
 msgid "Set Mark"
 msgstr ""
 
-msgid "Since Mark"
+msgid "Hide historical logs before the bookmark and only display newly arrived entries"
+msgstr ""
+
+msgid "Remove active bookmark"
+msgstr ""
+
+msgid "Clear Mark"
 msgstr ""
 
 msgid "Write a visible checkpoint marker directly into OpenWrt syslog"
@@ -481,6 +493,9 @@ msgid "Copy Filtered"
 msgstr ""
 
 msgid "Refresh"
+msgstr ""
+
+msgid "Resume Follow"
 msgstr ""
 
 msgid "Top"

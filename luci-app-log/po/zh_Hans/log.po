@@ -240,6 +240,9 @@ msgstr "已暂停"
 msgid "Live Follow"
 msgstr "实时跟随"
 
+msgid "Since Mark (%d)"
+msgstr "仅看书签后 (%d)"
+
 msgid "Newest First"
 msgstr "最新在上"
 
@@ -261,14 +264,20 @@ msgstr "已合并重复为 %d 行"
 msgid "Updated %s"
 msgstr "更新于 %s"
 
-msgid "Debug Mark (%s)"
-msgstr "调试打点 (%s)"
+msgid "Bookmark (%s) · %d new entries after mark"
+msgstr "调试书签 (%s) · 此后新增 %d 条日志"
 
 msgid "Repeated %d times (last at %s)"
 msgstr "连续重复 %d 次（末次于 %s）"
 
 msgid "Click to filter module \"%s\" (Alt+Click to exclude)"
 msgstr "点击仅看模块“%s”（按住 Alt 点击可排除）"
+
+msgid "Waiting for new logs generated after bookmark (%s)… Reproduce the issue now to capture new entries in real time."
+msgstr "正在等待书签（%s）之后产生的新日志… 现在去复现操作即可实时捕获新记录。"
+
+msgid "Show Historical Logs"
+msgstr "显示历史日志"
 
 msgid "No log entries available in the current source."
 msgstr "当前数据源暂无日志记录。"
@@ -338,9 +347,6 @@ msgstr "系统日志"
 
 msgid "Kernel Log"
 msgstr "内核日志"
-
-msgid "Unified Timeline"
-msgstr "合并时间线"
 
 msgid "App & Crash Logs"
 msgstr "应用与崩溃日志"
@@ -435,14 +441,20 @@ msgstr "每 10 秒"
 msgid "Manual Only"
 msgstr "仅手动刷新"
 
-msgid "Set a debug checkpoint timestamp to isolate new logs while reproducing an issue"
-msgstr "设置调试时间书签，方便复现问题时只看打点之后新产生的日志"
+msgid "Insert a visual divider at the end of current logs to separate historical entries from newly generated logs"
+msgstr "在当前日志末尾插入醒目分隔线，区分历史日志与接下来新产生的日志"
 
 msgid "Set Mark"
 msgstr "插入书签"
 
-msgid "Since Mark"
-msgstr "仅看书签后"
+msgid "Hide historical logs before the bookmark and only display newly arrived entries"
+msgstr "隐藏书签之前的旧日志，仅聚焦显示打点之后新产生的日志"
+
+msgid "Remove active bookmark"
+msgstr "清除当前书签分隔线"
+
+msgid "Clear Mark"
+msgstr "清除书签"
 
 msgid "Write a visible checkpoint marker directly into OpenWrt syslog"
 msgstr "向系统 syslog 直接写入一条显眼的调试分隔标记"
@@ -485,6 +497,9 @@ msgstr "复制结果"
 
 msgid "Refresh"
 msgstr "刷新"
+
+msgid "Resume Follow"
+msgstr "回到最新"
 
 msgid "Top"
 msgstr "顶部"

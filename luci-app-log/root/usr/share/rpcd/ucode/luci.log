@@ -69,7 +69,7 @@ function findDmesgBinary() {
 }
 
 function isAllowedLogPath(path, uciLogFile) {
-	if (type(path) != 'string' || !length(path) || index(path, '\0') >= 0)
+	if (type(path) != 'string' || !length(path) || index(path, '..') >= 0)
 		return null;
 
 	let rp = realpath(path);
@@ -78,6 +78,10 @@ function isAllowedLogPath(path, uciLogFile) {
 
 	let st = stat(rp);
 	if (!st || st.type != 'file')
+		return null;
+
+	let base = basename(rp);
+	if (base == 'wtmp' || base == 'btmp' || base == 'lastlog')
 		return null;
 
 	if (uciLogFile && length(uciLogFile)) {
@@ -92,16 +96,19 @@ function isAllowedLogPath(path, uciLogFile) {
 	if (substr(rp, 0, 9) == '/var/log/' || substr(rp, 0, 9) == '/tmp/log/')
 		return rp;
 
-	if (substr(rp, 0, 5) == '/tmp/') {
+	// Allow symlinks placed inside /tmp/log/ or /var/log/ pointing to runtime plugin logs in /tmp or /var
+	if ((substr(path, 0, 9) == '/tmp/log/' || substr(path, 0, 9) == '/var/log/') &&
+	    (substr(rp, 0, 5) == '/tmp/' || substr(rp, 0, 5) == '/var/'))
+		return rp;
+
+	if (substr(rp, 0, 5) == '/tmp/' || substr(rp, 0, 5) == '/var/') {
 		if (substr(rp, 0, 10) == '/tmp/luci-' ||
-		    substr(rp, 0, 9) == '/tmp/run/' ||
 		    substr(rp, 0, 11) == '/tmp/state/' ||
 		    substr(rp, 0, 12) == '/tmp/resolv.' ||
 		    rp == '/tmp/dhcp.leases')
 			return null;
 
-		let base = basename(rp);
-		if (match(base, /(\.log(\.[0-9]+)?|_log|\.err|\.out|^dmesg|^console-ramoops|^crash)/i))
+		if (match(base, /(\.log(\.[0-9]+)?$|_log$|\.err$|\.out$|^log\.|^dmesg|^console-ramoops|^crash)/i))
 			return rp;
 	}
 
@@ -145,7 +152,7 @@ function collectLogFiles() {
 	let seen = {};
 	let files = [];
 
-	let addCandidate = (origPath, category) => {
+	let addCandidate = (origPath, category, displayName) => {
 		let rp = isAllowedLogPath(origPath, cfg.log_file);
 		if (!rp || seen[rp])
 			return;
@@ -158,7 +165,7 @@ function collectLogFiles() {
 		push(files, {
 			path: origPath,
 			realpath: rp,
-			name: basename(rp),
+			name: displayName || basename(origPath) || basename(rp),
 			category,
 			size: st.size,
 			mtime: st.mtime,
@@ -166,27 +173,44 @@ function collectLogFiles() {
 		});
 	};
 
+	// 1. Pstore kernel crash / panic dumps
 	for (let name in (lsdir('/sys/fs/pstore') || []))
-		addCandidate(`/sys/fs/pstore/${name}`, 'pstore');
+		addCandidate(`/sys/fs/pstore/${name}`, 'pstore', name);
 
+	// 2. Configured persistent system log file
 	if (length(cfg.log_file))
-		addCandidate(cfg.log_file, 'system');
+		addCandidate(cfg.log_file, 'system', basename(cfg.log_file));
 
-	for (let baseDir in ['/var/log', '/tmp/log']) {
+	// 3. /tmp/log and /var/log (up to 2 subdirectory levels)
+	for (let baseDir in ['/tmp/log', '/var/log']) {
 		for (let entry in (lsdir(baseDir) || [])) {
 			let full = `${baseDir}/${entry}`;
 			let st = stat(full);
 			if (!st)
 				continue;
 			if (st.type == 'file') {
-				addCandidate(full, 'varlog');
+				addCandidate(full, 'varlog', entry);
 			}
 			else if (st.type == 'directory') {
-				for (let sub in (lsdir(full) || []))
-					addCandidate(`${full}/${sub}`, entry);
+				for (let sub in (lsdir(full) || [])) {
+					let subFull = `${full}/${sub}`;
+					let subSt = stat(subFull);
+					if (!subSt)
+						continue;
+					if (subSt.type == 'file') {
+						addCandidate(subFull, entry, `${entry}/${sub}`);
+					}
+					else if (subSt.type == 'directory') {
+						for (let sub2 in (lsdir(subFull) || []))
+							addCandidate(`${subFull}/${sub2}`, entry, `${entry}/${sub}/${sub2}`);
+					}
+				}
 			}
 		}
 	}
+
+	// 4. Common plugin logs under /tmp, /tmp/<plugin>, and /tmp/etc/<plugin>
+	let pluginRe = /^(passwall|passwall2|ssrplus|shadowsocksr|openclash|homeproxy|mosdns|smartdns|adguard|ddns|frp|sing-box|xray|nikki|momo|samba|nginx|alist|lucky|aria2|upload)/i;
 
 	for (let entry in (lsdir('/tmp') || [])) {
 		if (entry == 'log' || substr(entry, 0, 5) == 'luci-')
@@ -196,12 +220,27 @@ function collectLogFiles() {
 		if (!st)
 			continue;
 		if (st.type == 'file') {
-			addCandidate(full, 'tmp');
+			addCandidate(full, 'tmp', entry);
 		}
-		else if (st.type == 'directory' &&
-		         match(entry, /^(passwall|openclash|homeproxy|mosdns|smartdns|adguard|ddns|frp|sing-box|xray|nikki|momo|samba|nginx|upload)/i)) {
-			for (let sub in (lsdir(full) || []))
-				addCandidate(`${full}/${sub}`, entry);
+		else if (st.type == 'directory' && match(entry, pluginRe)) {
+			for (let sub in (lsdir(full) || [])) {
+				let subFull = `${full}/${sub}`;
+				let subSt = stat(subFull);
+				if (subSt?.type == 'file')
+					addCandidate(subFull, entry, `${entry}/${sub}`);
+			}
+		}
+	}
+
+	for (let entry in (lsdir('/tmp/etc') || [])) {
+		if (!match(entry, pluginRe))
+			continue;
+		let full = `/tmp/etc/${entry}`;
+		for (let sub in (lsdir(full) || [])) {
+			let subFull = `${full}/${sub}`;
+			let subSt = stat(subFull);
+			if (subSt?.type == 'file')
+				addCandidate(subFull, entry, `${entry}/${sub}`);
 		}
 	}
 
@@ -362,7 +401,6 @@ const methods = {
 
 				let ktime = null;
 				let msg = rest;
-				// Pure POSIX ERE: group 1 = float seconds, group 2 = fractional part, group 3 = message
 				let tm = match(rest, /^\[[[:space:]]*([0-9]+(\.[0-9]+)?)\][[:space:]]*(.*)$/);
 				if (tm) {
 					ktime = +tm[1];

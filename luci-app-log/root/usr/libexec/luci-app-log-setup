@@ -37,6 +37,6 @@ esac
 
 rm -f /tmp/luci-indexcache.* 2>/dev/null
 rm -rf /tmp/luci-modulecache/ 2>/dev/null
-(/etc/init.d/rpcd restart) </dev/null >/dev/null 2>&1 || true
+(/etc/init.d/rpcd reload) </dev/null >/dev/null 2>&1 || true
 
 exit 0
