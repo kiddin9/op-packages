@@ -1899,7 +1899,7 @@ function flush_set()
 	if ajax == "1" then
 		uci_set('@global[0]', "flush_set", "1")
 		uci_save(true)
-		if reload == "1" and uci_get("@global[0]", "enabled") == "1" then
+		if reload == "1" and (uci_get("@global[0]", "enabled") == "1" or uci_get("@global[0]", "acl_enable") == "1") then
 			luci.sys.call("(/etc/init.d/passwall restart) </dev/null >/dev/null 2>&1 &")
 		end
 		http_write_json_ok()

@@ -12,9 +12,9 @@
 	},
 
 	"admin/system/crontab/crontab": {
-	    "title": "Scheduled Tasks",
-	    "order": 46,
-	    		"action": {
+		"title": "Scheduled Tasks",
+		"order": 46,
+		"action": {
 			"type": "view",
 			"path": "system/crontab"
 		},
@@ -24,9 +24,9 @@
 	},
 
 	"admin/system/crontab/wizard": {
-	    "title": "Crontab Configurator",
-	    "order": 47,
-	    	    	"action": {
+		"title": "Crontab Configurator",
+		"order": 47,
+		"action": {
 			"type": "view",
 			"path": "system/crontab_wizard"
 		},

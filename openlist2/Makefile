@@ -9,13 +9,14 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=openlist2
 PKG_VERSION:=4.2.10
 PKG_WEB_VERSION:=4.2.10
-PKG_RELEASE:=24
+PKG_RELEASE:=25
 
 PKG_SOURCE:=openlist-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/OpenListTeam/OpenList/tar.gz/v$(PKG_VERSION)?
 PKG_HASH:=skip
 
-PKG_BUILD_DIR:=$(BUILD_DIR)/OpenList-$(PKG_VERSION)
+PKG_BUILD_DIR:=$(BUILD_DIR)/openlist2-$(PKG_VERSION)
+PKG_UNPACK:=$(TAR) -C $(PKG_BUILD_DIR) --strip-components=1 -xzf $(DL_DIR)/$(PKG_SOURCE)
 
 PKG_LICENSE:=AGPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE

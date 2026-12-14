@@ -135,7 +135,7 @@ o.rawhtml = true
 function o.cfgvalue(self, section)
 	return string.format([[
 		<button type="button" class="btn cbi-button cbi-button-remove" onclick="window.pwFlushRuleSet(this)">%s</button>
-		<span id="pw_flush_set_msg" style="margin-left:8px;font-size:12.5px;color:#16a34a;display:none;">✓ %s</span>
+		<span id="pw_flush_set_msg" class="pw-pill pw-pill-green" style="margin-left:8px;display:none;">✓ %s</span>
 		<script type="text/javascript">
 			window.pwFlushRuleSet = function(btn) {
 				btn.disabled = true;
@@ -206,8 +206,10 @@ o.write = function(self, section, value)
 end
 o.remove = function() end
 
-o = s_global:taboption("adv", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"))
+o = s_global:taboption("adv", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"),
+	translate("Filter AAAA (IPv6) records for proxied domains. Keep enabled when your proxy node has no IPv6 outbound (especially when IPv6 TProxy is on) to prevent connection blackholes."))
 o.default = "1"
+o.rmempty = false
 
 o = s_global:taboption("adv", ListValue, "chinadns_ng_default_tag", translate("Default DNS"))
 o.default = "none"
@@ -465,10 +467,15 @@ end
 local has_tproxy, has_ipv6_tproxy = has_tproxy_glob, has_ipv6_tproxy_glob
 if has_tproxy and has_ipv6_tproxy then
 	o = s:option(Flag, "ipv6_tproxy", translate("IPv6 TProxy"),
-		translate("Experimental feature. Make sure that your node supports IPv6."))
+		translate("Experimental feature. Ensure your proxy node supports IPv6 outbound, or keep 'Advanced DNS -> Filter Proxy Host IPv6' enabled to prevent AAAA connection timeouts."))
 	o.default = 0
 	o.rmempty = false
 end
+
+o = s:option(Flag, "bridge_nf_call", translate("Bridge L2 Traffic TProxy (bridge-nf-call)"),
+	translate("Keep disabled on standard main routers, side-routers, or Docker hosts to avoid L2 bridge loops. Enable only for transparent bridge or optical-modem IPv6 Relay topologies where LAN packets cross br-lan at Layer 2."))
+o.default = "0"
+o.rmempty = false
 
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings

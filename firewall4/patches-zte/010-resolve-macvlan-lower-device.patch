@@ -5,7 +5,8 @@ A macvlan (e.g. one PPPoE session of a multi-dial setup) is offloaded
 through its lower device, as vlan and bridge devices already are.
 netifd reports a macvlan with devtype ethernet, so use its type.
 
----
+Signed-off-by: coolsnowwolf <coolsnowwolf@gmail.com>
+
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
 @@ -430,9 +430,14 @@

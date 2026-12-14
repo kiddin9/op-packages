@@ -1,750 +1,2358 @@
 'use strict';
-'require baseclass';
-'require form';
+'require dom';
+'require fs';
 'require ui';
 'require view';
-'require fs';
-'require tools.widgets as widgets';
 
 /*
-
-  Copyright 2025 Rafał Wabik - IceG - From eko.one.pl forum
-  
+  Copyright 2025-2026 Rafał Wabik - IceG - From eko.one.pl forum
+  Enhanced Interactive Visual Task Manager & Configurator
   MIT License
-  
 */
 
-function popTimeout(a, message, timeout, severity) {
-  ui.addTimeLimitedNotification(a, message, timeout, severity)
+const CRONTAB_PATH = '/etc/crontabs/root';
+
+const MONTH_ALIASES = {
+	jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+	jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12
+};
+
+const WEEKDAY_ALIASES = {
+	sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6
+};
+
+const SPECIAL_MAP = {
+	'@hourly':   '0 * * * *',
+	'@daily':    '0 0 * * *',
+	'@midnight': '0 0 * * *',
+	'@weekly':   '0 0 * * 0',
+	'@monthly':  '0 0 1 * *',
+	'@yearly':   '0 0 1 1 *',
+	'@annually': '0 0 1 1 *'
+};
+
+function notifyToast(message, severity, timeout) {
+	ui.addTimeLimitedNotification(null, E('p', message), timeout || 4000, severity || 'info');
 }
 
 return view.extend({
-  colors: {
-    light: {
-      minute: '#fdd2d6',
-      hour:   '#cfead1',
-      day:    '#ffd8ad',
-      month:  '#bbdefb',
-      weekday:'#e1bee7'
-    },
-    dark: {
-      minute: '#5b2f35',
-      hour:   '#2f4732',
-      day:    '#4a3828',
-      month:  '#30475e',
-      weekday:'#3a2f41'
-    }
-  },
-
-  getCurrentColors: function() {
-    const isDarkMode = document.documentElement.getAttribute('data-darkmode') === 'true';
-    return isDarkMode ? this.colors.dark : this.colors.light;
-  },
-
-  getBadgeTextColor: function() {
-    const isDarkMode = document.documentElement.getAttribute('data-darkmode') === 'true';
-    return isDarkMode ? '#ffffff' : '#111111';
-  },
-
-  _weekdayNames: function(){
-    return [
-      _('Sunday'), _('Monday'), _('Tuesday'), _('Wednesday'), _('Thursday'), _('Friday'), _('Saturday')
-    ];
-  },
-  _monthNames: function(){
-    return [
-      '', _('January'), _('February'), _('March'), _('April'), _('May'), _('June'),
-      _('July'), _('August'), _('September'), _('October'), _('November'), _('December')
-    ];
-  },
-
-  _formatRange: function(a, b){
-    return a + '-' + b;
-  },
-
-  _parseSegments: function(expr, base) {
-    if (!expr || expr === '*') return { type: 'any' };
-    if (/^\*\/\d+$/.test(expr)) return { type: 'step', step: parseInt(expr.slice(2), 10) };
-
-    const segs = [];
-    expr.split(',').forEach(function(part){
-      const m = part.match(/^(\d+)-(\d+)$/);
-      if (m) {
-        const a = parseInt(m[1],10), b = parseInt(m[2],10);
-        segs.push({ kind:'range', a:a, b:b });
-      } else {
-        const v = parseInt(part,10);
-        if (!isNaN(v)) segs.push({ kind:'single', v:v });
-      }
-    });
-    return { type:'list', segs:segs };
-  },
-
-  _expand: function(parsed, minVal, maxVal) {
-    if (parsed.type === 'any') return null;
-    const vals = new Set();
-    if (parsed.type === 'step') {
-      const n = parsed.step;
-      for (let i=minVal; i<=maxVal; i+=n) vals.add(i);
-      return Array.from(vals).sort(function(a,b){ return a-b; });
-    }
-    parsed.segs.forEach(function(s){
-      if (s.kind==='single') { if (s.v>=minVal && s.v<=maxVal) vals.add(s.v); }
-      else { for (let i=s.a; i<=s.b; i++) if (i>=minVal && i<=maxVal) vals.add(i); }
-    });
-    return Array.from(vals).sort(function(a,b){ return a-b; });
-  },
-
-  _humanList: function(parsed, labeller) {
-    if (parsed.type === 'any')  return null;
-    if (parsed.type === 'step') return null;
-    const self = this;
-    const items = parsed.segs.map(function(s){
-      if (s.kind==='single') return labeller(s.v, false);
-      return self._formatRange(labeller(s.a,false), labeller(s.b,true));
-    });
-    return items.join(', ');
-  },
-
-  _pluralMin:  function(n){ return (n===1) ? _('minute')  : _('minutes'); },
-  _pluralHour: function(n){ return (n===1) ? _('hour')    : _('hours');   },
-  _pluralDay:  function(n){ return (n===1) ? _('day')     : _('days');    },
-
-  _pad2: function(n){ return (n<10 ? '0'+n : ''+n); },
-
-  _enumerateTimes: function(minExpr, hourExpr) {
-    const pm = this._parseSegments(minExpr,0), ph = this._parseSegments(hourExpr,0);
-    const mins  = (pm.type==='any' || pm.type==='step') ? null : this._expand(pm,0,59);
-    const hours = (ph.type==='any' || ph.type==='step') ? null : this._expand(ph,0,23);
-    if (!mins || !hours) return null;
-
-    const combos = [];
-    for (let i=0;i<hours.length;i++){
-      for (let j=0;j<mins.length;j++){
-        combos.push(this._pad2(hours[i])+':'+this._pad2(mins[j]));
-      }
-    }
-    if (combos.length===1) return { single: combos[0], list: null };
-    if (combos.length>0 && combos.length<=12) return { single: null, list: combos.join(', ') };
-    return null;
-  },
-
-  _timeOfDayPhrase: function(minExpr, hourExpr) {
-    const pm = this._parseSegments(minExpr,0), ph = this._parseSegments(hourExpr,0);
-
-    const times = this._enumerateTimes(minExpr, hourExpr);
-    if (times) {
-      if (times.single) return _('at time: %s').format(times.single);
-      return _('at times: %s').format(times.list);
-    }
-
-    let parts = [];
-
-    // Minutes
-    if (pm.type==='step') {
-      parts.push(_('runs every %d %s').format(pm.step, this._pluralMin(pm.step)));
-    } else if (pm.type==='list') {
-      const list = this._humanList(pm, function(n){ return String(n); });
-      if (list) parts.push(_('in minutes: %s').format(list));
-    }
-
-    // Hours
-    if (ph.type==='step') {
-      parts.push(_('runs every %d %s').format(ph.step, this._pluralHour(ph.step)));
-    } else if (ph.type==='list') {
-      const listH = this._humanList(ph, function(n){ return String(n); });
-      if (listH) parts.push(_('in hours: %s').format(listH));
-    }
-
-    return parts.length > 0 ? parts.join('; ') : null;
-  },
-
-  _descDayOfMonth: function(expr){
-    if (expr === '*') return null;
-    const p = this._parseSegments(expr,1);
-
-    if (p.type==='step') {
-      return _('runs every %d %s of the month').format(p.step, this._pluralDay(p.step));
-    }
-
-    const listStr = this._humanList(p, function(n){ return String(n); });
-    if (!listStr) return null;
-    return _('on day(s): %s').format(listStr);
-  },
-
-  _descMonth: function(expr){
-    if (expr === '*') return null;
-    const p = this._parseSegments(expr,1);
-    if (p.type==='step') return _('runs every %d month(s)').format(p.step);
-    const months = this._monthNames();
-    const list = this._humanList(p, function(n){ return months[n]; });
-    return list ? _('in month(s): %s').format(list) : null;
-  },
-
-  _descWeekday: function(expr){
-    if (expr === '*') return null;
-    const p = this._parseSegments(expr,0);
-    if (p.type==='step') return _('runs every %d day of the week').format(p.step);
-    const days = this._weekdayNames();
-    const list = this._humanList(p, function(n){ return days[n===7?0:n]; });
-    return list ? _('on weekday(s): %s').format(list) : null;
-  },
-
-  _describeCron: function(minute, hour, day, month, weekday, command){
-    const parts = [];
-
-    const isMinuteChanged = minute !== '*';
-    const isHourChanged = hour !== '*';
-    const isDayChanged = day !== '*';
-    const isMonthChanged = month !== '*';
-    const isWeekdayChanged = weekday !== '*';
-
-    // Nothing changed
-    if (!isMinuteChanged && !isHourChanged && !isDayChanged && !isMonthChanged && !isWeekdayChanged) {
-      const prefix = command ? _('Command "%s" ').format(command) : _('Command');
-      return prefix + ' ';
-    }
-
-    // Time (hour and minute)
-    const timePart = this._timeOfDayPhrase(minute, hour);
-    if (timePart) parts.push(timePart);
-
-    // Month
-    const monthPart = this._descMonth(month);
-    if (monthPart) parts.push(monthPart);
-
-    // Day of month
-    const dayPart = this._descDayOfMonth(day);
-    if (dayPart) parts.push(dayPart);
-
-    // Day of week
-    const weekdayPart = this._descWeekday(weekday);
-    if (weekdayPart) parts.push(weekdayPart);
-
-    const prefix = command ? _('Command "%s" will run').format(command) : _('Command will run');
-    
-    if (parts.length === 0) {
-      return prefix + '.';
-    }
-    
-    return prefix + ' ' + parts.join('; ') + '.';
-  },
-
-  addStyles: function() {
-    const style = document.createElement('style');
-    style.type = 'text/css';
-    style.textContent = `
-    .ifacebox .span-40  { grid-column: span 2; }
-    .ifacebox .span-80  { grid-column: span 4; }
-    .ifacebox .span-160 { grid-column: span 8; }
-    .ifacebox .span-320 { grid-column: span 8; }
-    @media (max-width: 560px) {
-      .ifacebox .span-320 { grid-column: span 8 !important; }
-    }
-    :root {
-      --tile-free: #eceff1;
-      --tile-active: #34c759;
-      --tile-text: #263238;
-      --tile-text-on-active: #ffffff;
-      --iface-head-bg: #f8f8f8;
-      --app-id-font-color: #454545;
-      --border-color-soft: #eceff1;
-      --border-color-medium: #cfd8dc;
-      --border-color-strong: #90a4ae;
-      --tile-border: #b0bec5;
-      --cron-minute: #fdd2d6;
-      --cron-hour: #cfead1;
-      --cron-day: #ffd8ad;
-      --cron-month: #bbdefb;
-      --cron-weekday: #e1bee7;
-      --badge-text: #111111;
-      --badge-border: rgba(0,0,0,.15);
-      --badge-shadow: rgba(0,0,0,.06);
-
-      --multiselect-bg: var(--border-color-low);
-      --multiselect-text: #263238;
-      --multiselect-border: #cfd8dc;
-      --multiselect-selected-bg: #e3f2fd;
-      --multiselect-selected-text: #1565c0;
-      --multiselect-hover-bg: #f5f5f5;
-    }
-    :root[data-darkmode="true"] {
-      --tile-free: #2a2f34;
-      --tile-active: #2ecc71;
-      --tile-text: #e5e7eb;
-      --tile-text-on-active: #ffffff;
-      --iface-head-bg: #1f2327;
-      --border-color-soft: #2a2f34;
-      --border-color-medium: #3a4146;
-      --border-color-strong: #6b737a;
-      --app-id-font-color: #f6f6f6;
-      --tile-border: #54616b;
-
-      --cron-minute: #8b4f5a;
-      --cron-hour:   #4f6b52;
-      --cron-day:    #7a5838;
-      --cron-month:  #4a6b8e;
-      --cron-weekday:#5a4f71;
-
-      --badge-text: #ffffff;
-      --badge-border: rgba(255,255,255,.2);
-      --badge-shadow: rgba(0,0,0,.35);
-
-      --multiselect-bg: var(--border-color-low);
-      --multiselect-text: #e5e7eb;
-      --multiselect-border: #3a4146;
-      --multiselect-hover-bg: #3a4146;
-    }
-
-    .cron-minute-head { background: var(--cron-minute) !important; }
-    .cron-hour-head   { background: var(--cron-hour)   !important; }
-    .cron-day-head    { background: var(--cron-day)    !important; }
-    .cron-month-head  { background: var(--cron-month)  !important; }
-    .cron-weekday-head{ background: var(--cron-weekday)!important; }
-
-    :root .cron-minute-head { color: #263238 !important; }
-    :root .cron-hour-head   { color: #263238 !important; }
-    :root .cron-day-head    { color: #263238 !important; }
-    :root .cron-month-head  { color: #263238 !important; }
-    :root .cron-weekday-head{ color: #263238 !important; }
-
-    :root[data-darkmode="true"] .cron-minute-head { color: #ffcdd2 !important; }
-    :root[data-darkmode="true"] .cron-hour-head   { color: #c8e6c9 !important; }
-    :root[data-darkmode="true"] .cron-day-head    { color: #ffe0b2 !important; }
-    :root[data-darkmode="true"] .cron-month-head  { color: #bbdefb !important; }
-    :root[data-darkmode="true"] .cron-weekday-head{ color: #e1bee7 !important; }
-
-    .ifacebox .tile { font-weight: normal; }
-
-    .cron-badge {
-      display: inline-block;
-      padding: 3px 6px;
-      border-radius: 6px;
-      border: 1px solid var(--badge-border);
-      box-shadow: 0 1px 1px var(--badge-shadow), inset 0 1px 0 rgba(255,255,255,.08);
-      font-weight: 600;
-      letter-spacing: .2px;
-    }
-
-    .cbi-input-text { text-align: left !important; }
-    #cron_preview_text { text-align: left !important; }
-
-    #cron_preview {
-      height: 40px !important;
-      min-height: 40px !important;
-      max-height: 40px !important;
-      background-color: var(--multiselect-bg) !important;
-      border: 1px solid var(--badge-border);
-      line-height: 26px;
-      display: flex;
-      align-items: center;
-    }
-
-    .cron-actions {
-      margin-top: 1em;
-      display: flex;
-      justify-content: flex-end;
-      gap: .6em;
-    }
-
-    .cron-multiselect {
-      width: 100%;
-      min-height: 140px;
-      background-color: var(--multiselect-bg) !important;
-      color: var(--multiselect-text) !important;
-      border: 1px solid var(--multiselect-border) !important;
-      border-radius: 4px;
-      padding: 4px;
-      font-family: inherit;
-      font-size: 13px;
-      line-height: 1.4;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-
-    .cron-multiselect:focus {
-      border-color: var(--tile-active) !important;
-      box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.2) !important;
-    }
-
-    :root:not([data-darkmode="true"]) .cron-multiselect option {
-      padding: 4px 8px; border: none; outline: none;
-      background-color: revert !important; color: revert !important;
-    }
-    :root:not([data-darkmode="true"]) .cron-multiselect option:not(:checked):hover {
-      background-color: var(--multiselect-hover-bg) !important;
-    }
-
-    /* Dark mode */
-    :root[data-darkmode="true"] .cron-multiselect option {
-      background-color: var(--multiselect-bg) !important;
-      color: var(--multiselect-text) !important;
-      padding: 4px 8px; border: none; outline: none;
-    }
-    :root[data-darkmode="true"] .cron-multiselect option:hover {
-      background-color: var(--multiselect-hover-bg) !important;
-    }
-    :root[data-darkmode="true"] #minute_select  option:checked { background-color: var(--cron-minute)  !important; color: #ffffff !important; font-weight: 600; }
-    :root[data-darkmode="true"] #hour_select    option:checked { background-color: var(--cron-hour)    !important; color: #ffffff !important; font-weight: 600; }
-    :root[data-darkmode="true"] #day_select     option:checked { background-color: var(--cron-day)     !important; color: #ffffff !important; font-weight: 600; }
-    :root[data-darkmode="true"] #month_select   option:checked { background-color: var(--cron-month)   !important; color: #ffffff !important; font-weight: 600; }
-    :root[data-darkmode="true"] #weekday_select option:checked { background-color: var(--cron-weekday) !important; color: #ffffff !important; font-weight: 600; }
-
-    :root[data-darkmode="true"] #minute_select  option:checked:hover { background-color: var(--cron-minute)  !important; color: #ffffff !important; }
-    :root[data-darkmode="true"] #hour_select    option:checked:hover { background-color: var(--cron-hour)    !important; color: #ffffff !important; }
-    :root[data-darkmode="true"] #day_select     option:checked:hover { background-color: var(--cron-day)     !important; color: #ffffff !important; }
-    :root[data-darkmode="true"] #month_select   option:checked:hover { background-color: var(--cron-month)   !important; color: #ffffff !important; }
-    :root[data-darkmode="true"] #weekday_select option:checked:hover { background-color: var(--cron-weekday) !important; color: #ffffff !important; }
-
-    :root[data-darkmode="true"] .cron-multiselect::-webkit-scrollbar { width: 8px; }
-    :root[data-darkmode="true"] .cron-multiselect::-webkit-scrollbar-track { background: #1a1e22; border-radius: 4px; }
-    :root[data-darkmode="true"] .cron-multiselect::-webkit-scrollbar-thumb { background: #4a5158; border-radius: 4px; }
-    :root[data-darkmode="true"] .cron-multiselect::-webkit-scrollbar-thumb:hover { background: #5a6168; }
-
-    :root .cron-multiselect::-webkit-scrollbar { width: 8px; }
-    :root .cron-multiselect::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
-    :root .cron-multiselect::-webkit-scrollbar-thumb { background: #c1c1c1; }
-    :root .cron-multiselect::-webkit-scrollbar-thumb:hover { background: #a8a8a8; }
-    `;
-    document.head.appendChild(style);
-  },
-
-  badge: function(bg, content){
-    const color = this.getBadgeTextColor();
-    return '<span class="cron-badge" style="background:' + bg + '; color:' + color + '">' + content + '</span>';
-  },
-
-  getSelectedValues: function(selectId) {
-    const sel = document.getElementById(selectId);
-    if (!sel) return [];
-    const vals = Array.from(sel.selectedOptions || [])
-      .map(function(o){ return o.value; })
-      .filter(function(v){ return v !== undefined && v !== null; });
-    return vals;
-  },
-
-  normalizeSelection: function(values) {
-    if (!values || values.length === 0) return ['*'];
-    if (values.includes('*')) return ['*'];
-    const uniq = Array.from(new Set(values.map(function(v){ return parseInt(v, 10); })));
-    return uniq.sort(function(a,b){ return a-b; }).map(function(x){ return String(x); });
-  },
-
-  compressValues: function(values) {
-    if (!values || values.length === 0) return '*';
-    if (values.length === 1) return values[0];
-
-    const nums = values.map(function(v){ return parseInt(v,10); });
-    let parts = [];
-    let start = nums[0];
-    let prev = nums[0];
-
-    for (let i = 1; i < nums.length; i++) {
-      const cur = nums[i];
-      if (cur === prev + 1) { prev = cur; continue; }
-      parts.push(start === prev ? String(start) : (start + '-' + prev));
-      start = prev = cur;
-    }
-    parts.push(start === prev ? String(start) : (start + '-' + prev));
-    return parts.join(',');
-  },
-
-  buildCronField: function(selectId, checkboxId /*, isPeriod*/) {
-    const valuesRaw = this.getSelectedValues(selectId);
-    const values = this.normalizeSelection(valuesRaw);
-
-    if (checkboxId) {
-      const cb = document.getElementById(checkboxId);
-      if (cb && cb.checked) {
-        const sel = values[0];
-        if (sel === '*' || sel === undefined) return '*';
-        return '*/' + sel;
-      }
-    }
-    if (values.length === 0 || values[0] === '*') return '*';
-    return this.compressValues(values);
-  },
-
-  updateCronPreview: function() {
-    const minute  = this.buildCronField('minute_select',  'minute_checkbox',  true);
-    const hour    = this.buildCronField('hour_select',    'hour_checkbox',    true);
-    const day     = this.buildCronField('day_select',     'day_checkbox',     true);
-    const month   = this.buildCronField('month_select');
-    const weekday = this.buildCronField('weekday_select');
-
-    const cmdInput = document.getElementById('cron_command_input');
-    const command = cmdInput ? (cmdInput.value || '') : '';
-
-    const isMinuteChanged  = minute  !== '*';
-    const isHourChanged    = hour    !== '*';
-    const isDayChanged     = day     !== '*';
-    const isMonthChanged   = month   !== '*';
-    const isWeekdayChanged = weekday !== '*';
-    const isCommandChanged = command !== '';
-
-    const colors = this.getCurrentColors();
-
-    let cronHtml = '';
-    cronHtml += isMinuteChanged  ? this.badge(colors.minute,  minute)  : minute;  cronHtml += ' ';
-    cronHtml += isHourChanged    ? this.badge(colors.hour,    hour)    : hour;    cronHtml += ' ';
-    cronHtml += isDayChanged     ? this.badge(colors.day,     day)     : day;     cronHtml += ' ';
-    cronHtml += isMonthChanged   ? this.badge(colors.month,   month)   : month;   cronHtml += ' ';
-    cronHtml += isWeekdayChanged ? this.badge(colors.weekday, weekday) : weekday; cronHtml += ' ';
-    cronHtml += isCommandChanged ? '<span class="cron-badge" style="background: var(--border-color-medium, var(--border-color-strong)); color:var(--badge-text)">' + command + '</span>'
-  : command
-
-    document.getElementById('cron_preview').innerHTML = cronHtml;
-
-    const plain = minute + ' ' + hour + ' ' + day + ' ' + month + ' ' + weekday + ' ' + command;
-    document.getElementById('cron_preview_text').value = plain;
-
-    const human = this._describeCron(minute, hour, day, month, weekday, command);
-    const humanEl = document.getElementById('cron_human_text');
-    if (humanEl) humanEl.value = human;
-  },
-
-  appendCronLine: function() {
-    const input = document.getElementById('cron_preview_text');
-    if (!input) {
-      ui.addNotification(null, E('p', _('Please enter the command')), 'info');
-      return;
-    }
-
-    const cronLine = (input.value || '').trim();
-    const isDefault = cronLine === '* * * * *' || cronLine === '';
-    const parts = cronLine.split(/\s+/);
-
-    if (isDefault) {
-      ui.addNotification(null, E('p', _('Check the cron entry, it must contain (time + command)')), 'info');
-      return;
-    }
-    if (parts.length < 6) {
-      ui.addNotification(null, E('p', _('Please enter the command')), 'info');
-      return;
-    }
-
-    return fs.read('/etc/crontabs/root').then(function(content) {
-      let current = (content || '').replace(/\r\n/g, '\n');
-
-      const haystack = '\n' + current + (current.endsWith('\n') ? '' : '\n');
-      const needle   = '\n' + cronLine + '\n';
-      if (haystack.indexOf(needle) !== -1) {
-        ui.addNotification(null, E('p', _('This entry already exists in cron') + ': ' + cronLine));
-        return Promise.resolve('duplicate');
-      }
-
-      if (!current.endsWith('\n') && current.length > 0) current += '\n';
-      current += cronLine + '\n';
-
-      return fs.write('/etc/crontabs/root', current).then(function(){ return 'written'; });
-    }).then(function(state) {
-      if (state === 'duplicate') return;
-
-      return fs.exec('/etc/init.d/cron', ['restart']).then(function() {
-        popTimeout(null, E('p', _('Added entry to cron') + ': ' + cronLine), 5000, 'info');
-      });
-    }).catch(function(e) {
-      ui.addNotification(null, E('p', _('Error: %s').format(e.message)));
-    });
-  },
-
-  generateOptions: function(start, end, labels) {
-    const opts = [];
-    opts.push(E('option', { value: '*', selected: true }, '*'));
-
-    if (labels) {
-      for (let i = 0; i < labels.length; i++) {
-        opts.push(E('option', { value: (start + i).toString() }, labels[i]));
-      }
-    } else {
-      for (let i = start; i <= end; i++) {
-        opts.push(E('option', { value: i.toString() }, i.toString()));
-      }
-    }
-    return opts;
-  },
-
-  resetMulti: function(id) {
-    const sel = document.getElementById(id);
-    if (!sel) return;
-    Array.from(sel.options).forEach(function(o){ o.selected = (o.value === '*'); });
-  },
-
-  render: function(){
-    this.addStyles();
-
-    const root = E('div', { class:'cbi-map' }, [
-      E('h4', {}, [ _('Graphical Crontab Configurator') ]),
-      E('div', { 'class': 'cbi-section-descr fade-in' }, [_('A super simple graphical configurator for crontab.') ]),
-
-      E('div', { 'style': 'display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));margin-bottom:1em;gap:1em' }, [
-        E('div', { 'class': 'ifacebox', 'style': 'margin:.25em;width:100%' }, [
-          E('div', { 'class': 'ifacebox-head cron-minute-head', 'style': 'font-weight:bold;padding:8px;color:#ffffff;' }, [ _('Minute') ]),
-          E('div', { 'class': 'ifacebox-body', 'style': 'padding:8px' }, [
-            E('select', {
-              'id': 'minute_select',
-              'class': 'cbi-input-select cron-multiselect',
-              'multiple': true,
-              'size': 8,
-              'change': ui.createHandlerFn(this, 'updateCronPreview')
-            }, this.generateOptions(0, 59)),
-            E('div', { 'style': 'display:flex; align-items:center; gap:5px; margin-top:6px' }, [
-              E('input', {
-                'type': 'checkbox',
-                'id': 'minute_checkbox',
-                'change': ui.createHandlerFn(this, 'updateCronPreview')
-              }),
-              E('label', { 'for': 'minute_checkbox', 'style': 'font-size:12px' }, _('every specified minute period'))
-            ])
-          ])
-        ]),
-
-        E('div', { 'class': 'ifacebox', 'style': 'margin:.25em;width:100%' }, [
-          E('div', { 'class': 'ifacebox-head cron-hour-head', 'style': 'font-weight:bold;padding:8px;color:#ffffff;' }, [ _('Hour') ]),
-          E('div', { 'class': 'ifacebox-body', 'style': 'padding:8px' }, [
-            E('select', {
-              'id': 'hour_select',
-              'class': 'cbi-input-select cron-multiselect',
-              'multiple': true,
-              'size': 8,
-              'change': ui.createHandlerFn(this, 'updateCronPreview')
-            }, this.generateOptions(0, 23)),
-            E('div', { 'style': 'display:flex; align-items:center; gap:5px; margin-top:6px' }, [
-              E('input', {
-                'type': 'checkbox',
-                'id': 'hour_checkbox',
-                'change': ui.createHandlerFn(this, 'updateCronPreview')
-              }),
-              E('label', { 'for': 'hour_checkbox', 'style': 'font-size:12px' }, _('every specified hour period'))
-            ])
-          ])
-        ]),
-
-        E('div', { 'class': 'ifacebox', 'style': 'margin:.25em;width:100%' }, [
-          E('div', { 'class': 'ifacebox-head cron-day-head', 'style': 'font-weight:bold;padding:8px;color:#ffffff;' }, [ _('Day') ]),
-          E('div', { 'class': 'ifacebox-body', 'style': 'padding:8px' }, [
-            E('select', {
-              'id': 'day_select',
-              'class': 'cbi-input-select cron-multiselect',
-              'multiple': true,
-              'size': 8,
-              'change': ui.createHandlerFn(this, 'updateCronPreview')
-            }, this.generateOptions(1, 31)),
-            E('div', { 'style': 'display:flex; align-items:center; gap:5px; margin-top:6px' }, [
-              E('input', {
-                'type': 'checkbox',
-                'id': 'day_checkbox',
-                'change': ui.createHandlerFn(this, 'updateCronPreview')
-              }),
-              E('label', { 'for': 'day_checkbox', 'style': 'font-size:12px' }, _('every specified day period'))
-            ])
-          ])
-        ]),
-
-        E('div', { 'class': 'ifacebox', 'style': 'margin:.25em;width:100%' }, [
-          E('div', { 'class': 'ifacebox-head cron-month-head', 'style': 'font-weight:bold;padding:8px;color:#ffffff;' }, [ _('Month') ]),
-          E('div', { 'class': 'ifacebox-body', 'style': 'padding:8px' }, [
-            E('select', {
-              'id': 'month_select',
-              'class': 'cbi-input-select cron-multiselect',
-              'multiple': true,
-              'size': 8,
-              'change': ui.createHandlerFn(this, 'updateCronPreview')
-            }, this.generateOptions(1, 12, [
-              _('January'), _('February'), _('March'), _('April'), _('May'), _('June'),
-              _('July'), _('August'), _('September'), _('October'), _('November'), _('December')
-            ]))
-          ])
-        ]),
-
-        E('div', { 'class': 'ifacebox', 'style': 'margin:.25em;width:100%' }, [
-          E('div', { 'class': 'ifacebox-head cron-weekday-head', 'style': 'font-weight:bold;padding:8px;color:#ffffff;' }, [ _('Weekday') ]),
-          E('div', { 'class': 'ifacebox-body', 'style': 'padding:8px' }, [
-            E('select', {
-              'id': 'weekday_select',
-              'class': 'cbi-input-select cron-multiselect',
-              'multiple': true,
-              'size': 8,
-              'change': ui.createHandlerFn(this, 'updateCronPreview')
-            }, this.generateOptions(0, 6, [
-              _('Sunday'), _('Monday'), _('Tuesday'), _('Wednesday'), _('Thursday'), _('Friday'), _('Saturday')
-            ]))
-          ])
-        ])
-      ]),
-
-      E('label', { 'style': 'font-weight:bold; display:block; margin-bottom:5px;' }, _('Command to execute:')),
-      E('input', {
-        'id': 'cron_command_input',
-        'class': 'cbi-input-text',
-        'style': 'width:100%; margin-bottom:10px; text-align:center;',
-        'blur': ui.createHandlerFn(this, 'updateCronPreview')
-      }),
-
-      E('div', { 'style': 'margin-top:1em;' }, [
-        E('label', { 'style': 'font-weight:bold; display:block; margin-bottom:5px;' }, _('Command preview:')),
-        E('div', {
-          'id': 'cron_preview',
-          'style': 'width:100%; margin-bottom:10px; font-family:monospace; border:1px solid var(--border-color-medium); padding:8px; background:var(--tile-free); border-radius:6px; color:var(--tile-text);'
-        }),
-      ]),
-
-      // Desc
-      E('div', { 'style': 'margin-top:1em;' }, [
-        E('label', { 'style': 'font-weight:bold; display:block; margin-bottom:5px;' }, _('Description:')),
-        E('textarea', {
-          'id': 'cron_human_text',
-          'class': 'cbi-input-textarea',
-          'style': 'width:100%; min-height:60px; resize:vertical;',
-          'readonly': true
-        })
-      ]),
-
-      E('div', { 'style': 'margin-top:1em;' }, [
-        E('label', { 'style': 'font-weight:bold; display:block; margin-bottom:5px;' }, _('Generated cron command:')),
-        E('input', {
-          'id': 'cron_preview_text',
-          'class': 'cbi-input-text',
-          'style': 'width:100%; margin-bottom:10px; font-family:monospace;',
-          'readonly': true,
-          'data-tooltip': _('Cron command for copying'),
-          'value': '* * * * * '
-        })
-      ]),
-
-      E('div', { 'class': 'cron-actions' }, [
-        E('button', {
-          'class': 'cbi-button cbi-button-positive',
-          'click': ui.createHandlerFn(this, 'appendCronLine')
-        }, _('Add to cron')),
-        E('button', {
-          'class': 'cbi-button cbi-button-neutral',
-          'click': ui.createHandlerFn(this, function(){
-            this.resetMulti('minute_select');
-            this.resetMulti('hour_select');
-            this.resetMulti('day_select');
-            this.resetMulti('month_select');
-            this.resetMulti('weekday_select');
-            document.getElementById('cron_command_input').value = '';
-
-            const minuteCheckbox = document.getElementById('minute_checkbox');
-            const hourCheckbox   = document.getElementById('hour_checkbox');
-            const dayCheckbox    = document.getElementById('day_checkbox');
-            if (minuteCheckbox) minuteCheckbox.checked = false;
-            if (hourCheckbox) hourCheckbox.checked = false;
-            if (dayCheckbox) dayCheckbox.checked = false;
-
-            this.updateCronPreview();
-          })
-        }, _('Reset changes'))
-      ])
-    ]);
-
-    setTimeout(() => this.updateCronPreview(), 0);
-    return root;
-  },
-
-  handleSaveApply: null,
-  handleSave: null,
-  handleReset: null
+	rootEl: null,
+	rawLines: [],
+	tasks: [],
+	editingTaskId: null,
+	specialMode: null,
+	fieldState: null,
+
+	_el: function(id) {
+		return document.getElementById(id) || (this.rootEl ? this.rootEl.querySelector('#' + id) : null);
+	},
+
+	initDefaultState: function(useWildcard) {
+		this.specialMode = null;
+		this.fieldState = {
+			minute:  { mode: useWildcard ? 'any' : 'select', selected: useWildcard ? new Set() : new Set([0]), step: 5, custom: '' },
+			hour:    { mode: useWildcard ? 'any' : 'select', selected: useWildcard ? new Set() : new Set([4]), step: 2, custom: '' },
+			day:     { mode: 'any', selected: new Set(), step: 2, custom: '' },
+			month:   { mode: 'any', selected: new Set(), step: 2, custom: '' },
+			weekday: { mode: 'any', selected: new Set(), step: 1, custom: '' }
+		};
+	},
+
+	_fieldMeta: function(key) {
+		const metas = {
+			minute:  { min: 0, max: 59, defaultStep: 5, steps: [2, 3, 5, 10, 15, 20, 30], aliases: null },
+			hour:    { min: 0, max: 23, defaultStep: 2, steps: [2, 3, 4, 6, 8, 12], aliases: null },
+			day:     { min: 1, max: 31, defaultStep: 2, steps: [2, 3, 5, 7, 10, 15], aliases: null },
+			month:   { min: 1, max: 12, defaultStep: 2, steps: [2, 3, 4, 6], aliases: MONTH_ALIASES },
+			weekday: { min: 0, max: 7,  defaultStep: 1, steps: [2], aliases: WEEKDAY_ALIASES, isWeekday: true }
+		};
+		return metas[key];
+	},
+
+	_weekdayNames: function() {
+		return [
+			_('Sunday'), _('Monday'), _('Tuesday'), _('Wednesday'),
+			_('Thursday'), _('Friday'), _('Saturday')
+		];
+	},
+
+	_monthNames: function() {
+		return [
+			'', _('January'), _('February'), _('March'), _('April'), _('May'), _('June'),
+			_('July'), _('August'), _('September'), _('October'), _('November'), _('December')
+		];
+	},
+
+	_quickPresets: function() {
+		return [
+			{ expr: '*/5 * * * *',  label: _('Every 5 min') },
+			{ expr: '*/15 * * * *', label: _('Every 15 min') },
+			{ expr: '*/30 * * * *', label: _('Every 30 min') },
+			{ expr: '0 * * * *',    label: _('Hourly') },
+			{ expr: '0 */6 * * *',  label: _('Every 6 hours') },
+			{ expr: '0 4 * * *',    label: _('Daily 04:00') },
+			{ expr: '0 8 * * 1-5',  label: _('Weekdays 08:00') },
+			{ expr: '0 4 * * 1',    label: _('Monday 04:00') },
+			{ expr: '0 4 1 * *',    label: _('Monthly 1st 04:00') }
+		];
+	},
+
+	_commandTemplates: function() {
+		return [
+			{ label: _('Reconnect WAN'),   note: _('Reconnect WAN interface'),      cmd: 'ifup wan' },
+			{ label: _('Reload Wi-Fi'),    note: _('Reload wireless radio'),        cmd: 'wifi reload' },
+			{ label: _('Restart Network'), note: _('Restart network service'),      cmd: '/etc/init.d/network restart' },
+			{ label: _('Reload Firewall'), note: _('Reload firewall rules'),        cmd: '/etc/init.d/firewall reload' },
+			{ label: _('Restart DNS'),     note: _('Restart Dnsmasq service'),      cmd: '/etc/init.d/dnsmasq restart' },
+			{ label: _('Drop RAM Cache'),  note: _('Free system pagecache'),        cmd: 'sync && echo 3 > /proc/sys/vm/drop_caches' },
+			{ label: _('Safe Reboot'),     note: _('Scheduled safe system reboot'), cmd: 'sleep 70 && touch /etc/banner && reboot' }
+		];
+	},
+
+	_pad2: function(n) {
+		return n < 10 ? '0' + n : '' + n;
+	},
+
+	_parseAtom: function(token, meta) {
+		if (!token) return NaN;
+		const low = token.toLowerCase();
+		if (meta.aliases && Object.prototype.hasOwnProperty.call(meta.aliases, low))
+			return meta.aliases[low];
+		if (!/^\d+$/.test(token))
+			return NaN;
+		const v = parseInt(token, 10);
+		if (v < meta.min || v > meta.max)
+			return NaN;
+		return v;
+	},
+
+	expandFieldToSet: function(expr, key) {
+		if (!expr || typeof expr !== 'string')
+			return null;
+		const meta = this._fieldMeta(key);
+		if (!meta)
+			return null;
+
+		const clean = expr.trim();
+		if (!clean)
+			return null;
+
+		const out = new Set();
+		const effectiveMax = meta.isWeekday ? 6 : meta.max;
+		const parts = clean.split(',');
+
+		for (let p = 0; p < parts.length; p++) {
+			const part = parts[p].trim();
+			if (!part)
+				return null;
+
+			let rangePart = part;
+			let step = 1;
+			const slashIdx = part.indexOf('/');
+			if (slashIdx !== -1) {
+				const subs = part.split('/');
+				if (subs.length !== 2 || !/^\d+$/.test(subs[1]))
+					return null;
+				step = parseInt(subs[1], 10);
+				if (step < 1 || step > 60)
+					return null;
+				rangePart = subs[0];
+			}
+
+			if (rangePart === '*') {
+				for (let v = meta.min; v <= effectiveMax; v += step)
+					out.add(meta.isWeekday && v === 7 ? 0 : v);
+			} else if (rangePart.indexOf('-') !== -1) {
+				const bounds = rangePart.split('-');
+				if (bounds.length !== 2)
+					return null;
+				const a = this._parseAtom(bounds[0], meta);
+				const b = this._parseAtom(bounds[1], meta);
+				if (isNaN(a) || isNaN(b) || a > b)
+					return null;
+				for (let v = a; v <= b; v += step)
+					out.add(meta.isWeekday && v === 7 ? 0 : v);
+			} else {
+				const v = this._parseAtom(rangePart, meta);
+				if (isNaN(v))
+					return null;
+				if (slashIdx !== -1) {
+					for (let cur = v; cur <= effectiveMax; cur += step)
+						out.add(meta.isWeekday && cur === 7 ? 0 : cur);
+				} else {
+					out.add(meta.isWeekday && v === 7 ? 0 : v);
+				}
+			}
+		}
+
+		return out.size > 0 ? out : null;
+	},
+
+	isValidCron5: function(m, h, dayVal, mon, dow) {
+		return !!(
+			this.expandFieldToSet(m, 'minute') &&
+			this.expandFieldToSet(h, 'hour') &&
+			this.expandFieldToSet(dayVal, 'day') &&
+			this.expandFieldToSet(mon, 'month') &&
+			this.expandFieldToSet(dow, 'weekday')
+		);
+	},
+
+	compressValues: function(valuesArr) {
+		if (!valuesArr || valuesArr.length === 0)
+			return '*';
+		const nums = Array.from(new Set(valuesArr.map(function(v) { return parseInt(v, 10); })))
+			.filter(function(v) { return !isNaN(v); })
+			.sort(function(a, b) { return a - b; });
+		if (nums.length === 0)
+			return '*';
+		if (nums.length === 1)
+			return String(nums[0]);
+
+		const parts = [];
+		let start = nums[0];
+		let prev = nums[0];
+
+		for (let i = 1; i < nums.length; i++) {
+			const cur = nums[i];
+			if (cur === prev + 1) {
+				prev = cur;
+				continue;
+			}
+			if (start === prev)
+				parts.push(String(start));
+			else if (prev === start + 1)
+				parts.push(start + ',' + prev);
+			else
+				parts.push(start + '-' + prev);
+			start = prev = cur;
+		}
+
+		if (start === prev)
+			parts.push(String(start));
+		else if (prev === start + 1)
+			parts.push(start + ',' + prev);
+		else
+			parts.push(start + '-' + prev);
+
+		return parts.join(',');
+	},
+
+	fieldStateToExpr: function(key) {
+		const st = this.fieldState[key];
+		const meta = this._fieldMeta(key);
+		if (!st || st.mode === 'any')
+			return '*';
+		if (st.mode === 'step') {
+			const maxStep = meta.isWeekday ? 6 : meta.max;
+			let s = parseInt(st.step, 10);
+			if (isNaN(s) || s < 1) s = meta.defaultStep;
+			if (s > maxStep) s = maxStep;
+			return '*/' + s;
+		}
+		if (st.mode === 'custom') {
+			const c = (st.custom || '').trim();
+			return this.expandFieldToSet(c, key) ? c : '*';
+		}
+		if (!st.selected || st.selected.size === 0)
+			return '*';
+		const effectiveCount = meta.isWeekday ? 7 : (meta.max - meta.min + 1);
+		if (st.selected.size >= effectiveCount)
+			return '*';
+		return this.compressValues(Array.from(st.selected));
+	},
+
+	exprToFieldState: function(expr, key) {
+		const meta = this._fieldMeta(key);
+		const clean = (expr || '*').trim();
+
+		if (clean === '*') {
+			return { mode: 'any', selected: new Set(), step: meta.defaultStep, custom: '' };
+		}
+
+		const stepMatch = clean.match(/^\*\/(\d+)$/);
+		if (stepMatch) {
+			const s = parseInt(stepMatch[1], 10);
+			if (s >= 1 && s <= 60 && !meta.isWeekday) {
+				return { mode: 'step', selected: new Set(), step: s, custom: '' };
+			}
+		}
+
+		const expanded = this.expandFieldToSet(clean, key);
+		if (!expanded) {
+			return { mode: 'any', selected: new Set(), step: meta.defaultStep, custom: '' };
+		}
+
+		if (clean.indexOf('/') !== -1) {
+			return { mode: 'custom', selected: new Set(), step: meta.defaultStep, custom: clean };
+		}
+
+		const effectiveCount = meta.isWeekday ? 7 : (meta.max - meta.min + 1);
+		if (expanded.size >= effectiveCount) {
+			return { mode: 'any', selected: new Set(), step: meta.defaultStep, custom: '' };
+		}
+
+		return { mode: 'select', selected: expanded, step: meta.defaultStep, custom: '' };
+	},
+
+	getCurrentScheduleExpr: function() {
+		if (this.specialMode)
+			return this.specialMode;
+		return [
+			this.fieldStateToExpr('minute'),
+			this.fieldStateToExpr('hour'),
+			this.fieldStateToExpr('day'),
+			this.fieldStateToExpr('month'),
+			this.fieldStateToExpr('weekday')
+		].join(' ');
+	},
+
+	applyExprToState: function(exprStr) {
+		const clean = (exprStr || '').trim();
+		if (clean.charAt(0) === '@') {
+			const low = clean.toLowerCase();
+			if (low === '@reboot') {
+				this.specialMode = '@reboot';
+				return true;
+			}
+			if (Object.prototype.hasOwnProperty.call(SPECIAL_MAP, low)) {
+				return this.applyExprToState(SPECIAL_MAP[low]);
+			}
+			return false;
+		}
+
+		const parts = clean.split(/\s+/);
+		if (parts.length !== 5)
+			return false;
+		if (!this.isValidCron5(parts[0], parts[1], parts[2], parts[3], parts[4]))
+			return false;
+
+		this.specialMode = null;
+		this.fieldState.minute  = this.exprToFieldState(parts[0], 'minute');
+		this.fieldState.hour    = this.exprToFieldState(parts[1], 'hour');
+		this.fieldState.day     = this.exprToFieldState(parts[2], 'day');
+		this.fieldState.month   = this.exprToFieldState(parts[3], 'month');
+		this.fieldState.weekday = this.exprToFieldState(parts[4], 'weekday');
+		return true;
+	},
+
+	_parseCronBody: function(body) {
+		const specialMatch = body.match(/^(@(?:reboot|yearly|annually|monthly|weekly|daily|midnight|hourly))\s+(.+)$/i);
+		if (specialMatch) {
+			const sp = specialMatch[1].toLowerCase();
+			return {
+				isSpecial: true,
+				special: sp,
+				minute: '*', hour: '*', day: '*', month: '*', weekday: '*',
+				rawExpr: sp,
+				command: specialMatch[2].trim()
+			};
+		}
+
+		const m = body.match(/^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.+)$/);
+		if (!m)
+			return null;
+		if (!this.isValidCron5(m[1], m[2], m[3], m[4], m[5]))
+			return null;
+
+		return {
+			isSpecial: false,
+			special: null,
+			minute: m[1],
+			hour: m[2],
+			day: m[3],
+			month: m[4],
+			weekday: m[5],
+			rawExpr: [m[1], m[2], m[3], m[4], m[5]].join(' '),
+			command: m[6].trim()
+		};
+	},
+
+	parseTaskLine: function(line) {
+		if (!line)
+			return null;
+		const trimmed = line.trim();
+		if (!trimmed)
+			return null;
+
+		if (trimmed.charAt(0) === '#') {
+			if (/^#\s*@note:/i.test(trimmed))
+				return null;
+			const uncommented = trimmed.replace(/^#+\s*/, '');
+			if (!uncommented)
+				return null;
+			const parsedDisabled = this._parseCronBody(uncommented);
+			if (!parsedDisabled)
+				return null;
+			parsedDisabled.enabled = false;
+			return parsedDisabled;
+		}
+
+		if (/^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(trimmed))
+			return null;
+
+		const parsedActive = this._parseCronBody(trimmed);
+		if (!parsedActive)
+			return null;
+		parsedActive.enabled = true;
+		return parsedActive;
+	},
+
+	parseCrontabContent: function(content) {
+		const normalized = (content || '').replace(/\r\n/g, '\n');
+		const lines = normalized === '' ? [] : normalized.split('\n');
+		if (lines.length > 0 && lines[lines.length - 1] === '')
+			lines.pop();
+
+		const tasks = [];
+		let pendingNote = null;
+
+		for (let i = 0; i < lines.length; i++) {
+			const line = lines[i];
+			const noteMatch = line.match(/^\s*#\s*@note:\s*(.+?)\s*$/i);
+			if (noteMatch) {
+				pendingNote = { lineIndex: i, text: noteMatch[1] };
+				continue;
+			}
+
+			const parsed = this.parseTaskLine(line);
+			if (parsed) {
+				parsed.id = tasks.length;
+				parsed.lineIndex = i;
+				parsed.noteLineIndex = pendingNote ? pendingNote.lineIndex : -1;
+				parsed.note = pendingNote ? pendingNote.text : '';
+				tasks.push(parsed);
+			}
+			pendingNote = null;
+		}
+
+		this.rawLines = lines;
+		this.tasks = tasks;
+		return tasks;
+	},
+
+	serializeRawLines: function() {
+		if (!this.rawLines || this.rawLines.length === 0)
+			return '';
+		return this.rawLines.join('\n') + '\n';
+	},
+
+	applyCronService: function() {
+		return fs.exec('/etc/init.d/cron', ['restart']).then(function(res) {
+			if (res && res.code !== 0)
+				return fs.exec('/etc/init.d/cron', ['reload']);
+			return res;
+		}).catch(function() {
+			return fs.exec('/etc/init.d/cron', ['reload']).catch(function() { return null; });
+		});
+	},
+
+	saveLinesAndReload: function(toastMsg) {
+		const self = this;
+		const payload = this.serializeRawLines();
+		return fs.write(CRONTAB_PATH, payload).then(function() {
+			return self.applyCronService();
+		}).then(function() {
+			return fs.read(CRONTAB_PATH).catch(function() { return payload; });
+		}).then(function(fresh) {
+			self.parseCrontabContent(fresh);
+			self.renderTasksSection();
+			if (toastMsg)
+				notifyToast(toastMsg, 'info');
+		}).catch(function(e) {
+			ui.addNotification(null, E('p', _('Error: %s').format(e && e.message ? e.message : String(e))), 'danger');
+		});
+	},
+
+	_formatValRange: function(expr, key, labeller) {
+		const clean = (expr || '').trim();
+		const parts = clean.split(',');
+		const out = [];
+		for (let i = 0; i < parts.length; i++) {
+			const p = parts[i].trim();
+			if (p.indexOf('/') !== -1) {
+				const sp = p.split('/');
+				out.push(_('%s (every %s)').format(sp[0], sp[1]));
+			} else if (p.indexOf('-') !== -1) {
+				const b = p.split('-');
+				const meta = this._fieldMeta(key);
+				const a = this._parseAtom(b[0], meta);
+				const c = this._parseAtom(b[1], meta);
+				if (!isNaN(a) && !isNaN(c))
+					out.push(_('%s to %s').format(labeller(a), labeller(c)));
+				else
+					out.push(p);
+			} else {
+				const meta = this._fieldMeta(key);
+				const v = this._parseAtom(p, meta);
+				out.push(!isNaN(v) ? labeller(v) : p);
+			}
+		}
+		return out.join(', ');
+	},
+
+	describeSchedule: function(minExpr, hourExpr, dayExpr, monthExpr, weekdayExpr, special) {
+		if (special) {
+			const sp = special.toLowerCase();
+			if (sp === '@reboot') return _('At system startup (@reboot)');
+			if (Object.prototype.hasOwnProperty.call(SPECIAL_MAP, sp)) {
+				const eq = SPECIAL_MAP[sp].split(' ');
+				return this.describeSchedule(eq[0], eq[1], eq[2], eq[3], eq[4], null);
+			}
+			return special;
+		}
+
+		const m = (minExpr || '*').trim();
+		const h = (hourExpr || '*').trim();
+		const dayVal = (dayExpr || '*').trim();
+		const mon = (monthExpr || '*').trim();
+		const dow = (weekdayExpr || '*').trim();
+
+		if (!this.isValidCron5(m, h, dayVal, mon, dow))
+			return _('Invalid cron expression');
+
+		if (m === '*' && h === '*' && dayVal === '*' && mon === '*' && dow === '*')
+			return _('Every minute');
+
+		const mStep = m.match(/^\*\/(\d+)$/);
+		if (mStep && h === '*' && dayVal === '*' && mon === '*' && dow === '*')
+			return _('Every %d minutes').format(parseInt(mStep[1], 10));
+
+		const hStep = h.match(/^\*\/(\d+)$/);
+		if (/^\d+$/.test(m) && h === '*' && dayVal === '*' && mon === '*' && dow === '*') {
+			const mv = parseInt(m, 10);
+			return mv === 0
+				? _('Every hour on the hour')
+				: _('At minute %d of every hour').format(mv);
+		}
+		if (/^\d+$/.test(m) && hStep && dayVal === '*' && mon === '*' && dow === '*') {
+			const mv = parseInt(m, 10);
+			const hv = parseInt(hStep[1], 10);
+			return mv === 0
+				? _('Every %d hours on the hour').format(hv)
+				: _('At minute %d, every %d hours').format(mv, hv);
+		}
+
+		const self = this;
+		const months = this._monthNames();
+		const weekdays = this._weekdayNames();
+
+		const dateParts = [];
+		if (mon !== '*') {
+			const monStep = mon.match(/^\*\/(\d+)$/);
+			if (monStep)
+				dateParts.push(_('Every %d months').format(parseInt(monStep[1], 10)));
+			else
+				dateParts.push(this._formatValRange(mon, 'month', function(v) { return months[v] || String(v); }));
+		}
+
+		let domStr = null;
+		if (dayVal !== '*') {
+			const domStep = dayVal.match(/^\*\/(\d+)$/);
+			if (domStep) {
+				domStr = _('every %d days').format(parseInt(domStep[1], 10));
+			} else {
+				const domList = this._formatValRange(dayVal, 'day', function(v) { return String(v); });
+				domStr = mon === '*'
+					? _('Monthly on day %s').format(domList)
+					: _('day %s').format(domList);
+			}
+		}
+
+		let dowStr = null;
+		if (dow !== '*') {
+			const dowSet = this.expandFieldToSet(dow, 'weekday');
+			const dowArr = dowSet ? Array.from(dowSet).sort(function(a, b) { return a - b; }).join(',') : '';
+			if (dowArr === '1,2,3,4,5')
+				dowStr = _('Weekdays (Mon-Fri)');
+			else if (dowArr === '0,6')
+				dowStr = _('Weekends (Sat-Sun)');
+			else
+				dowStr = this._formatValRange(dow, 'weekday', function(v) { return weekdays[v === 7 ? 0 : v]; });
+		}
+
+		if (domStr && dowStr)
+			dateParts.push(_('%s or %s').format(domStr, dowStr));
+		else if (domStr)
+			dateParts.push(domStr);
+		else if (dowStr)
+			dateParts.push(dowStr);
+
+		let timeStr = '';
+		const mSimple = m.indexOf('*') === -1 && m.indexOf('/') === -1;
+		const hSimple = h.indexOf('*') === -1 && h.indexOf('/') === -1;
+		const mSet = this.expandFieldToSet(m, 'minute');
+		const hSet = this.expandFieldToSet(h, 'hour');
+
+		if (mSimple && hSimple && mSet && hSet && (mSet.size * hSet.size <= 8)) {
+			const hArr = Array.from(hSet).sort(function(a, b) { return a - b; });
+			const mArr = Array.from(mSet).sort(function(a, b) { return a - b; });
+			const combos = [];
+			for (let i = 0; i < hArr.length; i++)
+				for (let j = 0; j < mArr.length; j++)
+					combos.push(self._pad2(hArr[i]) + ':' + self._pad2(mArr[j]));
+			timeStr = _('at %s').format(combos.join(', '));
+		} else {
+			const tParts = [];
+			if (h !== '*') {
+				if (hStep)
+					tParts.push(_('every %d hours').format(parseInt(hStep[1], 10)));
+				else
+					tParts.push(_('hour %s').format(this._formatValRange(h, 'hour', function(v) { return String(v); })));
+			}
+			if (m === '*') {
+				tParts.push(_('every minute'));
+			} else if (mStep) {
+				tParts.push(_('every %d minutes').format(parseInt(mStep[1], 10)));
+			} else {
+				tParts.push(_('at minute %s').format(this._formatValRange(m, 'minute', function(v) { return String(v); })));
+			}
+			timeStr = tParts.join(', ');
+		}
+
+		if (dateParts.length === 0) {
+			if (mSimple && hSimple)
+				return _('Every day %s').format(timeStr);
+			return timeStr.charAt(0).toUpperCase() + timeStr.slice(1);
+		}
+
+		return dateParts.join(' ') + ' ' + timeStr;
+	},
+
+	computeNextRuns: function(minExpr, hourExpr, dayExpr, monthExpr, weekdayExpr, count) {
+		const mSet   = this.expandFieldToSet(minExpr, 'minute');
+		const hSet   = this.expandFieldToSet(hourExpr, 'hour');
+		const domSet = this.expandFieldToSet(dayExpr, 'day');
+		const monSet = this.expandFieldToSet(monthExpr, 'month');
+		const dowSet = this.expandFieldToSet(weekdayExpr, 'weekday');
+
+		if (!mSet || !hSet || !domSet || !monSet || !dowSet)
+			return [];
+
+		const domWild = dayExpr.trim() === '*';
+		const dowWild = weekdayExpr.trim() === '*';
+
+		const now = new Date();
+		const cur = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes() + 1, 0, 0);
+		const maxYear = now.getFullYear() + 8;
+
+		const results = [];
+		let guard = 0;
+
+		while (results.length < (count || 3) && cur.getFullYear() <= maxYear && guard < 15000) {
+			guard++;
+			const mon = cur.getMonth() + 1;
+			if (!monSet.has(mon)) {
+				cur.setMonth(cur.getMonth() + 1, 1);
+				cur.setHours(0, 0, 0, 0);
+				continue;
+			}
+
+			const dayVal = cur.getDate();
+			const dow = cur.getDay();
+			let dayOk = false;
+			if (domWild && dowWild)
+				dayOk = true;
+			else if (!domWild && dowWild)
+				dayOk = domSet.has(dayVal);
+			else if (domWild && !dowWild)
+				dayOk = dowSet.has(dow);
+			else
+				dayOk = domSet.has(dayVal) || dowSet.has(dow);
+
+			if (!dayOk) {
+				cur.setDate(cur.getDate() + 1);
+				cur.setHours(0, 0, 0, 0);
+				continue;
+			}
+
+			const hr = cur.getHours();
+			if (!hSet.has(hr)) {
+				cur.setHours(hr + 1, 0, 0, 0);
+				continue;
+			}
+
+			const mn = cur.getMinutes();
+			if (!mSet.has(mn)) {
+				cur.setMinutes(mn + 1, 0, 0);
+				continue;
+			}
+
+			results.push(new Date(cur.getTime()));
+			cur.setMinutes(mn + 1, 0, 0);
+		}
+
+		return results;
+	},
+
+	formatDateTime: function(dt) {
+		const now = new Date();
+		const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+		const targetStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+		const diffDays = Math.round((targetStart - todayStart) / 86400000);
+
+		const ymd = dt.getFullYear() + '-' + this._pad2(dt.getMonth() + 1) + '-' + this._pad2(dt.getDate());
+		const hm = this._pad2(dt.getHours()) + ':' + this._pad2(dt.getMinutes());
+
+		if (diffDays === 0)
+			return _('%s %s (Today)').format(ymd, hm);
+		if (diffDays === 1)
+			return _('%s %s (Tomorrow)').format(ymd, hm);
+		return ymd + ' ' + hm;
+	},
+
+	addStyles: function() {
+		if (document.getElementById('cw-styles'))
+			return;
+		const style = document.createElement('style');
+		style.id = 'cw-styles';
+		style.type = 'text/css';
+		style.textContent = `
+			:root {
+				--cw-surface: #ffffff;
+				--cw-subsurface: #f7f9fb;
+				--cw-border: #dce2ea;
+				--cw-border-strong: #bcc6d4;
+				--cw-text: #1e293b;
+				--cw-muted: #64748b;
+				--cw-tile-bg: #f1f5f9;
+				--cw-tile-hover: #e2e8f0;
+				--cw-tile-border: #cbd5e1;
+				--cw-code-bg: #f1f5f9;
+				--cw-row-hover: #f8fafc;
+				--cw-edit-ring: #2563eb;
+				--cw-edit-bg: #eff6ff;
+
+				--cw-min-bg: #fee2e2; --cw-min-fg: #991b1b; --cw-min-accent: #e11d48;
+				--cw-hour-bg: #dcfce7; --cw-hour-fg: #166534; --cw-hour-accent: #16a34a;
+				--cw-day-bg: #fef3c7; --cw-day-fg: #92400e; --cw-day-accent: #b45309;
+				--cw-month-bg: #dbeafe; --cw-month-fg: #1e40af; --cw-month-accent: #2563eb;
+				--cw-week-bg: #ede9fe; --cw-week-fg: #5b21b6; --cw-week-accent: #7c3aed;
+
+				--cw-warn-bg: #fffbeb; --cw-warn-border: #f59e0b; --cw-warn-fg: #92400e;
+				--cw-info-bg: #eff6ff; --cw-info-border: #60a5fa; --cw-info-fg: #1e40af;
+			}
+
+			html[data-darkmode="true"] {
+				--cw-surface: #1e222a;
+				--cw-subsurface: #252a34;
+				--cw-border: #343b48;
+				--cw-border-strong: #4b5565;
+				--cw-text: #f1f5f9;
+				--cw-muted: #94a3b8;
+				--cw-tile-bg: #2b313d;
+				--cw-tile-hover: #363e4d;
+				--cw-tile-border: #3f4756;
+				--cw-code-bg: #161920;
+				--cw-row-hover: #252b36;
+				--cw-edit-ring: #3b82f6;
+				--cw-edit-bg: rgba(59, 130, 246, 0.14);
+
+				--cw-min-bg: #4c1d28; --cw-min-fg: #fecdd3; --cw-min-accent: #e11d48;
+				--cw-hour-bg: #163e28; --cw-hour-fg: #bbf7d0; --cw-hour-accent: #16a34a;
+				--cw-day-bg: #482e12; --cw-day-fg: #fde68a; --cw-day-accent: #d97706;
+				--cw-month-bg: #1c345a; --cw-month-fg: #bfdbfe; --cw-month-accent: #2563eb;
+				--cw-week-bg: #342256; --cw-week-fg: #ddd6fe; --cw-week-accent: #7c3aed;
+
+				--cw-warn-bg: rgba(245, 158, 11, 0.14); --cw-warn-border: #d97706; --cw-warn-fg: #fde68a;
+				--cw-info-bg: rgba(59, 130, 246, 0.14); --cw-info-border: #3b82f6; --cw-info-fg: #bfdbfe;
+			}
+
+			.cw-wrap { color: var(--cw-text); }
+			.cw-card {
+				background: var(--cw-surface);
+				border: 1px solid var(--cw-border);
+				border-radius: 10px;
+				padding: 16px 18px;
+				margin-bottom: 18px;
+				box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+			}
+			.cw-card.is-editing {
+				border-color: var(--cw-edit-ring);
+				box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+			}
+			.cw-section-head {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 10px;
+				margin-bottom: 14px;
+				padding-bottom: 10px;
+				border-bottom: 1px solid var(--cw-border);
+			}
+			.cw-section-title {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 8px;
+				margin: 0;
+				font-size: 16px;
+				font-weight: 700;
+				color: var(--cw-text);
+			}
+			.cw-toolbar {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 6px;
+			}
+			.cw-pill-stat {
+				display: inline-flex;
+				align-items: center;
+				gap: 5px;
+				font-size: 12px;
+				font-weight: 600;
+				padding: 2px 9px;
+				border-radius: 999px;
+				background: var(--cw-tile-bg);
+				color: var(--cw-muted);
+				border: 1px solid var(--cw-border);
+			}
+			.cw-pill-stat.is-active {
+				background: var(--cw-hour-bg);
+				color: var(--cw-hour-fg);
+				border-color: transparent;
+			}
+			.cw-pill-stat.is-edit {
+				background: var(--cw-month-bg);
+				color: var(--cw-month-fg);
+				border-color: transparent;
+			}
+
+			/* Task Table */
+			.cw-table-wrap {
+				width: 100%;
+				overflow-x: auto;
+			}
+			.cw-task-table {
+				width: 100%;
+				border-collapse: collapse;
+				font-size: 13px;
+			}
+			.cw-task-table th {
+				text-align: left;
+				padding: 9px 10px;
+				font-size: 12px;
+				font-weight: 700;
+				color: var(--cw-muted);
+				background: var(--cw-subsurface);
+				border-bottom: 1px solid var(--cw-border);
+				white-space: nowrap;
+			}
+			.cw-task-table td {
+				padding: 11px 10px;
+				border-bottom: 1px solid var(--cw-border);
+				vertical-align: middle;
+			}
+			.cw-task-row:hover {
+				background: var(--cw-row-hover);
+			}
+			.cw-task-row.is-paused {
+				opacity: 0.68;
+			}
+			.cw-task-row.is-editing-row {
+				background: var(--cw-edit-bg) !important;
+			}
+			.cw-status-btn {
+				display: inline-flex;
+				align-items: center;
+				gap: 5px;
+				padding: 4px 10px;
+				border-radius: 999px;
+				font-size: 12px;
+				font-weight: 600;
+				cursor: pointer;
+				border: 1px solid var(--cw-border);
+				background: var(--cw-tile-bg);
+				color: var(--cw-muted);
+				transition: all 0.15s ease;
+				white-space: nowrap;
+			}
+			.cw-status-btn.is-on {
+				background: var(--cw-hour-bg);
+				color: var(--cw-hour-fg);
+				border-color: rgba(22, 163, 74, 0.35);
+			}
+			.cw-status-dot {
+				width: 7px;
+				height: 7px;
+				border-radius: 50%;
+				background: currentColor;
+			}
+			.cw-sched-human {
+				font-weight: 600;
+				color: var(--cw-text);
+				margin-bottom: 5px;
+				line-height: 1.35;
+			}
+			.cw-next-tag {
+				display: inline-block;
+				margin-left: 6px;
+				padding: 1px 7px;
+				border-radius: 4px;
+				font-size: 11px;
+				font-weight: 500;
+				background: var(--cw-subsurface);
+				border: 1px solid var(--cw-border);
+				color: var(--cw-muted);
+			}
+			.cw-badges-line {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 4px;
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+			}
+			.cw-badge {
+				display: inline-flex;
+				align-items: center;
+				gap: 3px;
+				padding: 2px 6px;
+				border-radius: 5px;
+				font-size: 12px;
+				font-weight: 600;
+				border: 1px solid rgba(0, 0, 0, 0.08);
+				line-height: 1.3;
+			}
+			.cw-badge-lbl {
+				font-size: 10px;
+				font-weight: 500;
+				opacity: 0.78;
+			}
+			.cw-badge-minute  { background: var(--cw-min-bg);   color: var(--cw-min-fg); }
+			.cw-badge-hour    { background: var(--cw-hour-bg);  color: var(--cw-hour-fg); }
+			.cw-badge-day     { background: var(--cw-day-bg);   color: var(--cw-day-fg); }
+			.cw-badge-month   { background: var(--cw-month-bg); color: var(--cw-month-fg); }
+			.cw-badge-weekday { background: var(--cw-week-bg);  color: var(--cw-week-fg); }
+			.cw-badge-muted   { background: var(--cw-tile-bg);  color: var(--cw-muted); font-weight: 500; }
+			.cw-badge-cmd     { background: var(--cw-code-bg);  color: var(--cw-text); border-color: var(--cw-border); word-break: break-all; }
+
+			.cw-task-note {
+				font-size: 12px;
+				font-weight: 600;
+				color: var(--cw-text);
+				margin-bottom: 4px;
+			}
+			.cw-cmd-code {
+				display: inline-block;
+				padding: 4px 8px;
+				border-radius: 5px;
+				background: var(--cw-code-bg);
+				border: 1px solid var(--cw-border);
+				color: var(--cw-text);
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				font-size: 12px;
+				word-break: break-all;
+				max-width: 100%;
+			}
+			.cw-row-actions {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				white-space: nowrap;
+			}
+			.cw-empty {
+				text-align: center;
+				padding: 26px 14px;
+				color: var(--cw-muted);
+				background: var(--cw-subsurface);
+				border: 1px dashed var(--cw-border-strong);
+				border-radius: 8px;
+				font-size: 13px;
+			}
+
+			/* Step Blocks & Presets */
+			.cw-step-label {
+				font-size: 13px;
+				font-weight: 700;
+				color: var(--cw-text);
+				margin: 4px 0 8px 0;
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				flex-wrap: wrap;
+				gap: 6px;
+			}
+			.cw-chip-bar {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 6px;
+				margin-bottom: 12px;
+			}
+			.cw-chip-bar-title {
+				font-size: 12px;
+				font-weight: 600;
+				color: var(--cw-muted);
+				margin-right: 2px;
+			}
+			.cw-chip {
+				padding: 4px 10px;
+				border-radius: 999px;
+				font-size: 12px;
+				font-weight: 500;
+				background: var(--cw-tile-bg);
+				color: var(--cw-text);
+				border: 1px solid var(--cw-tile-border);
+				cursor: pointer;
+				transition: all 0.14s ease;
+				line-height: 1.3;
+			}
+			.cw-chip:hover {
+				background: var(--cw-tile-hover);
+				border-color: var(--cw-border-strong);
+			}
+			.cw-chip.is-active {
+				background: var(--cw-edit-ring);
+				color: #ffffff;
+				border-color: var(--cw-edit-ring);
+				font-weight: 600;
+			}
+
+			/* Field Grid Layout */
+			.cw-fields-row-top {
+				display: grid;
+				grid-template-columns: 3fr 2fr;
+				gap: 12px;
+				margin-bottom: 12px;
+			}
+			.cw-fields-row-bottom {
+				display: grid;
+				grid-template-columns: 1.3fr 1fr 1fr;
+				gap: 12px;
+				margin-bottom: 16px;
+			}
+			@media (max-width: 960px) {
+				.cw-fields-row-top,
+				.cw-fields-row-bottom {
+					grid-template-columns: 1fr;
+				}
+			}
+
+			.cw-field-box {
+				border: 1px solid var(--cw-border);
+				border-radius: 8px;
+				background: var(--cw-subsurface);
+				overflow: hidden;
+				display: flex;
+				flex-direction: column;
+			}
+			.cw-field-head {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				padding: 7px 11px;
+				font-weight: 700;
+				font-size: 13px;
+			}
+			.cw-field-head-minute  { background: var(--cw-min-bg);   color: var(--cw-min-fg); }
+			.cw-field-head-hour    { background: var(--cw-hour-bg);  color: var(--cw-hour-fg); }
+			.cw-field-head-day     { background: var(--cw-day-bg);   color: var(--cw-day-fg); }
+			.cw-field-head-month   { background: var(--cw-month-bg); color: var(--cw-month-fg); }
+			.cw-field-head-weekday { background: var(--cw-week-bg);  color: var(--cw-week-fg); }
+
+			.cw-field-expr-pill {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				font-size: 12px;
+				padding: 1px 7px;
+				border-radius: 4px;
+				background: rgba(255, 255, 255, 0.55);
+				color: inherit;
+				max-width: 140px;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
+			html[data-darkmode="true"] .cw-field-expr-pill {
+				background: rgba(0, 0, 0, 0.32);
+			}
+
+			.cw-field-modes {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 4px;
+				padding: 6px 8px;
+				border-bottom: 1px solid var(--cw-border);
+				background: var(--cw-surface);
+			}
+			.cw-mode-tabs {
+				display: inline-flex;
+				gap: 3px;
+			}
+			.cw-mode-btn {
+				padding: 2px 8px;
+				font-size: 11px;
+				font-weight: 600;
+				border-radius: 5px;
+				border: 1px solid transparent;
+				background: transparent;
+				color: var(--cw-muted);
+				cursor: pointer;
+			}
+			.cw-mode-btn:hover {
+				background: var(--cw-tile-bg);
+				color: var(--cw-text);
+			}
+			.cw-mode-btn.is-active {
+				background: var(--cw-tile-bg);
+				border-color: var(--cw-border-strong);
+				color: var(--cw-text);
+			}
+			.cw-quick-links {
+				display: inline-flex;
+				gap: 4px;
+				flex-wrap: wrap;
+			}
+			.cw-mini-link {
+				font-size: 11px;
+				padding: 1px 6px;
+				border-radius: 4px;
+				border: 1px dashed var(--cw-border-strong);
+				background: transparent;
+				color: var(--cw-muted);
+				cursor: pointer;
+			}
+			.cw-mini-link:hover {
+				color: var(--cw-text);
+				background: var(--cw-tile-bg);
+			}
+
+			.cw-field-body {
+				padding: 8px;
+				flex: 1;
+			}
+			.cw-grid-minute  { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+			.cw-grid-hour    { display: grid; grid-template-columns: repeat(6, 1fr);  gap: 4px; }
+			.cw-grid-day     { display: grid; grid-template-columns: repeat(7, 1fr);  gap: 4px; }
+			.cw-grid-month   { display: grid; grid-template-columns: repeat(3, 1fr);  gap: 5px; }
+			.cw-grid-weekday { display: grid; grid-template-columns: repeat(2, 1fr);  gap: 5px; }
+			@media (max-width: 520px) {
+				.cw-grid-minute { grid-template-columns: repeat(6, 1fr); }
+			}
+
+			.cw-tile {
+				padding: 4px 2px;
+				text-align: center;
+				font-size: 12px;
+				font-weight: 500;
+				border-radius: 5px;
+				border: 1px solid var(--cw-tile-border);
+				background: var(--cw-surface);
+				color: var(--cw-text);
+				cursor: pointer;
+				user-select: none;
+				transition: background 0.1s, color 0.1s, border-color 0.1s;
+				line-height: 1.35;
+			}
+			.cw-tile:hover {
+				background: var(--cw-tile-hover);
+				border-color: var(--cw-border-strong);
+			}
+			.cw-field-box.is-any-mode .cw-tile {
+				opacity: 0.72;
+			}
+			.cw-field-box.is-any-mode .cw-tile:hover {
+				opacity: 1;
+			}
+			.cw-tile.is-selected-minute  { background: var(--cw-min-accent)   !important; color: #ffffff !important; border-color: var(--cw-min-accent)   !important; font-weight: 700; opacity: 1 !important; }
+			.cw-tile.is-selected-hour    { background: var(--cw-hour-accent)  !important; color: #ffffff !important; border-color: var(--cw-hour-accent)  !important; font-weight: 700; opacity: 1 !important; }
+			.cw-tile.is-selected-day     { background: var(--cw-day-accent)   !important; color: #ffffff !important; border-color: var(--cw-day-accent)   !important; font-weight: 700; opacity: 1 !important; }
+			.cw-tile.is-selected-month   { background: var(--cw-month-accent) !important; color: #ffffff !important; border-color: var(--cw-month-accent) !important; font-weight: 700; opacity: 1 !important; }
+			.cw-tile.is-selected-weekday { background: var(--cw-week-accent)  !important; color: #ffffff !important; border-color: var(--cw-week-accent)  !important; font-weight: 700; opacity: 1 !important; }
+
+			.cw-step-panel {
+				display: flex;
+				flex-direction: column;
+				gap: 8px;
+				padding: 4px 2px;
+			}
+			.cw-step-chips {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 5px;
+			}
+			.cw-step-input-row {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				font-size: 12px;
+				color: var(--cw-text);
+			}
+			.cw-step-input-row input[type="number"] {
+				width: 68px !important;
+				min-width: 68px !important;
+				text-align: center !important;
+				padding: 3px 6px;
+			}
+
+			/* Command & Note Inputs */
+			.cw-form-grid {
+				display: grid;
+				grid-template-columns: 1fr auto;
+				gap: 12px;
+				align-items: end;
+				margin-top: 8px;
+			}
+			@media (max-width: 680px) {
+				.cw-form-grid { grid-template-columns: 1fr; }
+			}
+			.cw-field-label {
+				display: block;
+				font-size: 12px;
+				font-weight: 600;
+				color: var(--cw-muted);
+				margin-bottom: 4px;
+			}
+			.cw-input-full {
+				width: 100% !important;
+				box-sizing: border-box;
+				text-align: left !important;
+			}
+			.cw-input-mono {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+			}
+
+			/* Preview Box */
+			.cw-preview-panel {
+				margin-top: 16px;
+				padding: 13px 15px;
+				border-radius: 8px;
+				background: var(--cw-subsurface);
+				border: 1px solid var(--cw-border);
+			}
+			.cw-preview-grid {
+				display: grid;
+				grid-template-columns: 1fr auto;
+				gap: 8px;
+				align-items: center;
+				margin-top: 10px;
+			}
+			@media (max-width: 640px) {
+				.cw-preview-grid { grid-template-columns: 1fr; }
+			}
+			.cw-next-runs-list {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px;
+				margin-top: 6px;
+			}
+			.cw-run-pill {
+				font-size: 12px;
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				padding: 2px 8px;
+				border-radius: 5px;
+				background: var(--cw-surface);
+				border: 1px solid var(--cw-border);
+				color: var(--cw-text);
+			}
+			.cw-alert {
+				margin-top: 9px;
+				padding: 8px 11px;
+				border-radius: 6px;
+				font-size: 12px;
+				line-height: 1.45;
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+			}
+			.cw-alert-warn {
+				background: var(--cw-warn-bg);
+				border: 1px solid var(--cw-warn-border);
+				color: var(--cw-warn-fg);
+			}
+			.cw-alert-info {
+				background: var(--cw-info-bg);
+				border: 1px solid var(--cw-info-border);
+				color: var(--cw-info-fg);
+			}
+			.cw-actions-footer {
+				margin-top: 14px;
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: flex-end;
+				gap: 8px;
+			}
+		`;
+		document.head.appendChild(style);
+	},
+
+	renderCronBadges: function(m, h, dayVal, mon, dow, special, cmdText) {
+		if (special) {
+			const nodes = [
+				E('span', { 'class': 'cw-badge cw-badge-month' }, [ special ])
+			];
+			if (cmdText)
+				nodes.push(E('span', { 'class': 'cw-badge cw-badge-cmd' }, [ cmdText ]));
+			return E('div', { 'class': 'cw-badges-line' }, nodes);
+		}
+
+		const defs = [
+			{ key: 'minute',  lbl: _('Min:'),   val: m },
+			{ key: 'hour',    lbl: _('Hour:'),  val: h },
+			{ key: 'day',     lbl: _('Day:'),   val: dayVal },
+			{ key: 'month',   lbl: _('Month:'), val: mon },
+			{ key: 'weekday', lbl: _('Week:'),  val: dow }
+		];
+
+		const els = defs.map(function(d) {
+			const isWild = d.val === '*';
+			return E('span', {
+				'class': 'cw-badge ' + (isWild ? 'cw-badge-muted' : ('cw-badge-' + d.key))
+			}, [
+				E('span', { 'class': 'cw-badge-lbl' }, [ d.lbl ]),
+				E('span', {}, [ d.val ])
+			]);
+		});
+
+		if (cmdText)
+			els.push(E('span', { 'class': 'cw-badge cw-badge-cmd' }, [ cmdText ]));
+
+		return E('div', { 'class': 'cw-badges-line' }, els);
+	},
+
+	renderTasksSection: function() {
+		const container = this._el('cw_tasks_body');
+		const statsBox  = this._el('cw_tasks_stats');
+		if (!container)
+			return;
+
+		const self = this;
+		const total = this.tasks.length;
+		const activeCount = this.tasks.filter(function(t) { return t.enabled; }).length;
+		const pausedCount = total - activeCount;
+
+		if (statsBox) {
+			const statNodes = [
+				E('span', { 'class': 'cw-pill-stat' }, [ _('Total: %d').format(total) ])
+			];
+			if (total > 0) {
+				statNodes.push(E('span', { 'class': 'cw-pill-stat is-active' }, [ _('Active: %d').format(activeCount) ]));
+				if (pausedCount > 0)
+					statNodes.push(E('span', { 'class': 'cw-pill-stat' }, [ _('Paused: %d').format(pausedCount) ]));
+			}
+			dom.content(statsBox, statNodes);
+		}
+
+		if (total === 0) {
+			dom.content(container, [
+				E('div', { 'class': 'cw-empty' }, [
+					_('No scheduled tasks configured yet. Use the visual configurator below to add your first task.')
+				])
+			]);
+			return;
+		}
+
+		const rows = this.tasks.map(function(task) {
+			const isEditing = self.editingTaskId === task.id;
+			const human = self.describeSchedule(
+				task.minute, task.hour, task.day, task.month, task.weekday,
+				task.isSpecial ? task.special : null
+			);
+
+			let nextNode = null;
+			if (!task.enabled) {
+				nextNode = E('span', { 'class': 'cw-next-tag' }, [ _('Paused') ]);
+			} else if (!task.isSpecial) {
+				const runs = self.computeNextRuns(task.minute, task.hour, task.day, task.month, task.weekday, 1);
+				if (runs.length > 0)
+					nextNode = E('span', { 'class': 'cw-next-tag' }, [ _('Next: %s').format(self.formatDateTime(runs[0])) ]);
+				else
+					nextNode = E('span', { 'class': 'cw-next-tag', 'style': 'color:var(--cw-warn-fg);border-color:var(--cw-warn-border)' }, [ _('Never triggers') ]);
+			}
+
+			const rowCls = ['cw-task-row'];
+			if (!task.enabled) rowCls.push('is-paused');
+			if (isEditing) rowCls.push('is-editing-row');
+
+			return E('tr', { 'class': rowCls.join(' ') }, [
+				E('td', { 'style': 'width:90px' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'cw-status-btn' + (task.enabled ? ' is-on' : ''),
+						'title': _('Click to enable or pause this task'),
+						'click': function() { self.handleToggleTask(task); }
+					}, [
+						E('span', { 'class': 'cw-status-dot' }),
+						E('span', {}, [ task.enabled ? _('Enabled') : _('Paused') ])
+					])
+				]),
+				E('td', {}, [
+					E('div', { 'class': 'cw-sched-human' }, [
+						E('span', {}, [ human ]),
+						nextNode || ''
+					]),
+					self.renderCronBadges(
+						task.minute, task.hour, task.day, task.month, task.weekday,
+						task.isSpecial ? task.special : null,
+						null
+					)
+				]),
+				E('td', {}, [
+					task.note ? E('div', { 'class': 'cw-task-note' }, [ task.note ]) : '',
+					E('code', { 'class': 'cw-cmd-code' }, [ task.command ])
+				]),
+				E('td', { 'style': 'width:140px' }, [
+					E('div', { 'class': 'cw-row-actions' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-action',
+							'click': function() { self.startEditTask(task); }
+						}, [ isEditing ? _('Editing') : _('Edit') ]),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-remove',
+							'click': function() { self.confirmDeleteTask(task); }
+						}, [ _('Delete') ])
+					])
+				])
+			]);
+		});
+
+		dom.content(container, [
+			E('div', { 'class': 'cw-table-wrap' }, [
+				E('table', { 'class': 'cw-task-table' }, [
+					E('thead', {}, [
+						E('tr', {}, [
+							E('th', {}, [ _('Status') ]),
+							E('th', {}, [ _('Schedule & Expression') ]),
+							E('th', {}, [ _('Task Note & Command') ]),
+							E('th', {}, [ _('Actions') ])
+						])
+					]),
+					E('tbody', {}, rows)
+				])
+			])
+		]);
+	},
+
+	handleToggleTask: function(task) {
+		const newEnabled = !task.enabled;
+		const newLine = (newEnabled ? '' : '# ') + task.rawExpr + ' ' + task.command;
+		this.rawLines[task.lineIndex] = newLine;
+		if (this.editingTaskId === task.id) {
+			const enableCb = this._el('cw_enable_checkbox');
+			if (enableCb) enableCb.checked = newEnabled;
+		}
+		return this.saveLinesAndReload(newEnabled ? _('Task enabled') : _('Task paused'));
+	},
+
+	confirmDeleteTask: function(task) {
+		const self = this;
+		const human = this.describeSchedule(
+			task.minute, task.hour, task.day, task.month, task.weekday,
+			task.isSpecial ? task.special : null
+		);
+
+		ui.showModal(_('Delete Scheduled Task'), [
+			E('p', {}, [ _('Are you sure you want to delete this scheduled task?') ]),
+			E('div', {
+				'style': 'padding:10px 12px;border-radius:6px;background:var(--cw-subsurface);border:1px solid var(--cw-border);margin:10px 0;'
+			}, [
+				task.note ? E('div', { 'style': 'font-weight:700;margin-bottom:4px;' }, [ task.note ]) : '',
+				E('div', { 'style': 'font-size:13px;margin-bottom:6px;' }, [ human ]),
+				E('code', { 'class': 'cw-cmd-code' }, [ task.rawExpr + ' ' + task.command ])
+			]),
+			E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;justify-content:flex-end;gap:8px;' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-neutral',
+					'click': ui.hideModal
+				}, [ _('Cancel') ]),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-remove',
+					'click': function() {
+						ui.hideModal();
+						self.executeDeleteTask(task);
+					}
+				}, [ _('Confirm Delete') ])
+			])
+		]);
+	},
+
+	executeDeleteTask: function(task) {
+		if (this.editingTaskId === task.id)
+			this.exitEditMode(true);
+		else if (this.editingTaskId !== null && this.editingTaskId > task.id)
+			this.editingTaskId--;
+
+		const indices = [task.lineIndex];
+		if (task.noteLineIndex >= 0)
+			indices.push(task.noteLineIndex);
+		indices.sort(function(a, b) { return b - a; });
+
+		for (let i = 0; i < indices.length; i++)
+			this.rawLines.splice(indices[i], 1);
+
+		return this.saveLinesAndReload(_('Scheduled task deleted'));
+	},
+
+	openRawModal: function() {
+		const self = this;
+		const ta = E('textarea', {
+			'class': 'cbi-input-textarea cw-input-mono',
+			'style': 'width:100%;min-height:240px;resize:vertical;font-size:12px;line-height:1.5;',
+			'spellcheck': 'false'
+		}, [ this.serializeRawLines() ]);
+
+		ui.showModal(_('Edit Raw Crontab File (/etc/crontabs/root)'), [
+			E('p', { 'style': 'font-size:12px;color:var(--cw-muted);margin-top:0;' }, [
+				_('Directly view or edit /etc/crontabs/root. Environment variables and comments are preserved.')
+			]),
+			ta,
+			E('div', { 'class': 'right', 'style': 'margin-top:12px;display:flex;justify-content:flex-end;gap:8px;' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-neutral',
+					'click': ui.hideModal
+				}, [ _('Cancel') ]),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-positive',
+					'click': function() {
+						const val = (ta.value || '').replace(/\r\n/g, '\n');
+						ui.hideModal();
+						self.exitEditMode(true);
+						self.parseCrontabContent(val);
+						self.saveLinesAndReload(_('Crontab file saved'));
+					}
+				}, [ _('Save File') ])
+			])
+		]);
+	},
+
+	startEditTask: function(task) {
+		this.editingTaskId = task.id;
+		this.applyExprToState(task.rawExpr);
+
+		const cmdEl = this._el('cw_cmd_input');
+		const noteEl = this._el('cw_note_input');
+		const enableEl = this._el('cw_enable_checkbox');
+
+		if (cmdEl) cmdEl.value = task.command || '';
+		if (noteEl) noteEl.value = task.note || '';
+		if (enableEl) enableEl.checked = !!task.enabled;
+
+		this.syncEditorHeader();
+		this.renderAllFieldCards();
+		this.updatePreview();
+		this.renderTasksSection();
+
+		const card = this._el('cw_editor_card');
+		if (card && card.scrollIntoView)
+			card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+	},
+
+	exitEditMode: function(resetForm) {
+		this.editingTaskId = null;
+		if (resetForm) {
+			this.initDefaultState(false);
+			const cmdEl = this._el('cw_cmd_input');
+			const noteEl = this._el('cw_note_input');
+			const enableEl = this._el('cw_enable_checkbox');
+			if (cmdEl) cmdEl.value = '';
+			if (noteEl) noteEl.value = '';
+			if (enableEl) enableEl.checked = true;
+			this.renderAllFieldCards();
+		}
+		this.syncEditorHeader();
+		this.updatePreview();
+		this.renderTasksSection();
+	},
+
+	syncEditorHeader: function() {
+		const card = this._el('cw_editor_card');
+		const titleBox = this._el('cw_editor_title');
+		const headTools = this._el('cw_editor_head_tools');
+		const footerBox = this._el('cw_editor_footer');
+
+		const self = this;
+		const isEdit = this.editingTaskId !== null;
+
+		if (card) {
+			if (isEdit) card.classList.add('is-editing');
+			else card.classList.remove('is-editing');
+		}
+
+		if (titleBox) {
+			dom.content(titleBox, isEdit ? [
+				E('span', {}, [ _('Edit Scheduled Task') ]),
+				E('span', { 'class': 'cw-pill-stat is-edit' }, [ '#' + (this.editingTaskId + 1) ])
+			] : [
+				E('span', {}, [ _('Create Scheduled Task') ])
+			]);
+		}
+
+		if (headTools) {
+			dom.content(headTools, isEdit ? [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-neutral',
+					'click': function() { self.exitEditMode(true); }
+				}, [ _('Cancel Edit') ])
+			] : []);
+		}
+
+		if (footerBox) {
+			if (isEdit) {
+				dom.content(footerBox, [
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-positive',
+						'click': function() { self.handleSubmitTask(false); }
+					}, [ _('Save Changes') ]),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-action',
+						'click': function() { self.handleSubmitTask(true); }
+					}, [ _('Save as New Task') ]),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-neutral',
+						'click': function() { self.exitEditMode(true); }
+					}, [ _('Cancel Edit') ])
+				]);
+			} else {
+				dom.content(footerBox, [
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-positive',
+						'click': function() { self.handleSubmitTask(true); }
+					}, [ _('Add Scheduled Task') ]),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-neutral',
+						'click': function() { self.handleResetForm(); }
+					}, [ _('Reset') ])
+				]);
+			}
+		}
+	},
+
+	handleResetForm: function() {
+		this.initDefaultState(false);
+		const cmdEl = this._el('cw_cmd_input');
+		const noteEl = this._el('cw_note_input');
+		const enableEl = this._el('cw_enable_checkbox');
+		if (cmdEl) cmdEl.value = '';
+		if (noteEl) noteEl.value = '';
+		if (enableEl) enableEl.checked = true;
+		this.renderAllFieldCards();
+		this.updatePreview();
+	},
+
+	renderFieldCard: function(key) {
+		const box = this._el('cw_field_' + key);
+		if (!box)
+			return;
+
+		const self = this;
+		const st = this.fieldState[key];
+		const meta = this._fieldMeta(key);
+		const expr = this.fieldStateToExpr(key);
+
+		const titles = {
+			minute:  _('Minute (0-59)'),
+			hour:    _('Hour (0-23)'),
+			day:     _('Day of Month (1-31)'),
+			month:   _('Month (1-12)'),
+			weekday: _('Day of Week')
+		};
+
+		const stepUnits = {
+			minute:  _('minutes'),
+			hour:    _('hours'),
+			day:     _('days'),
+			month:   _('months'),
+			weekday: _('days')
+		};
+
+		if (st.mode === 'any') box.classList.add('is-any-mode');
+		else box.classList.remove('is-any-mode');
+
+		const modeTabs = [
+			E('button', {
+				'type': 'button',
+				'class': 'cw-mode-btn' + (st.mode === 'any' ? ' is-active' : ''),
+				'click': function() {
+					self.specialMode = null;
+					st.mode = 'any';
+					st.selected.clear();
+					self.renderFieldCard(key);
+					self.updatePreview();
+				}
+			}, [ _('Every (*)') ]),
+			E('button', {
+				'type': 'button',
+				'class': 'cw-mode-btn' + (st.mode === 'select' ? ' is-active' : ''),
+				'click': function() {
+					self.specialMode = null;
+					st.mode = 'select';
+					if (st.selected.size === 0)
+						st.selected.add(key === 'hour' ? 4 : meta.min);
+					self.renderFieldCard(key);
+					self.updatePreview();
+				}
+			}, [ _('Specific') ])
+		];
+
+		if (!meta.isWeekday) {
+			modeTabs.push(E('button', {
+				'type': 'button',
+				'class': 'cw-mode-btn' + (st.mode === 'step' ? ' is-active' : ''),
+				'click': function() {
+					self.specialMode = null;
+					st.mode = 'step';
+					self.renderFieldCard(key);
+					self.updatePreview();
+				}
+			}, [ _('Interval (*/N)') ]));
+		}
+
+		const quickHelpers = [];
+		if (key === 'minute') {
+			quickHelpers.push(E('button', {
+				'type': 'button', 'class': 'cw-mini-link',
+				'click': function() {
+					self.specialMode = null;
+					st.mode = 'select'; st.selected = new Set([0]);
+					self.renderFieldCard(key); self.updatePreview();
+				}
+			}, [ ':00' ]));
+			quickHelpers.push(E('button', {
+				'type': 'button', 'class': 'cw-mini-link',
+				'click': function() {
+					self.specialMode = null;
+					st.mode = 'select'; st.selected = new Set([0, 30]);
+					self.renderFieldCard(key); self.updatePreview();
+				}
+			}, [ ':00/:30' ]));
+		} else if (key === 'weekday') {
+			quickHelpers.push(E('button', {
+				'type': 'button', 'class': 'cw-mini-link',
+				'click': function() {
+					self.specialMode = null;
+					st.mode = 'select'; st.selected = new Set([1, 2, 3, 4, 5]);
+					self.renderFieldCard(key); self.updatePreview();
+				}
+			}, [ _('Mon-Fri') ]));
+			quickHelpers.push(E('button', {
+				'type': 'button', 'class': 'cw-mini-link',
+				'click': function() {
+					self.specialMode = null;
+					st.mode = 'select'; st.selected = new Set([0, 6]);
+					self.renderFieldCard(key); self.updatePreview();
+				}
+			}, [ _('Sat-Sun') ]));
+		}
+
+		let bodyContent = null;
+		if (st.mode === 'step') {
+			const stepChips = meta.steps.map(function(n) {
+				return E('button', {
+					'type': 'button',
+					'class': 'cw-chip' + (st.step === n ? ' is-active' : ''),
+					'click': function() {
+						st.step = n;
+						self.renderFieldCard(key);
+						self.updatePreview();
+					}
+				}, [ _('Every %d').format(n) ]);
+			});
+
+			bodyContent = E('div', { 'class': 'cw-step-panel' }, [
+				E('div', { 'class': 'cw-step-chips' }, stepChips),
+				E('div', { 'class': 'cw-step-input-row' }, [
+					E('span', {}, [ _('Run every') ]),
+					E('input', {
+						'type': 'number',
+						'class': 'cbi-input-text',
+						'min': '1',
+						'max': String(meta.max),
+						'value': String(st.step),
+						'input': function(ev) {
+							const v = parseInt(ev.target.value, 10);
+							if (!isNaN(v) && v >= 1 && v <= meta.max) {
+								st.step = v;
+								self.updatePreview();
+								const pill = box.querySelector('.cw-field-expr-pill');
+								if (pill) pill.textContent = self.fieldStateToExpr(key);
+							}
+						}
+					}),
+					E('span', {}, [ stepUnits[key] ])
+				])
+			]);
+		} else if (st.mode === 'custom') {
+			bodyContent = E('div', { 'class': 'cw-step-panel' }, [
+				E('div', { 'style': 'font-size:12px;color:var(--cw-muted);' }, [ _('Advanced field expression:') ]),
+				E('input', {
+					'type': 'text',
+					'class': 'cbi-input-text cw-input-full cw-input-mono',
+					'value': st.custom,
+					'input': function(ev) {
+						st.custom = ev.target.value;
+						self.updatePreview();
+						const pill = box.querySelector('.cw-field-expr-pill');
+						if (pill) pill.textContent = self.fieldStateToExpr(key);
+					}
+				})
+			]);
+		} else {
+			const items = [];
+			if (key === 'minute') {
+				for (let i = 0; i <= 59; i++)
+					items.push({ val: i, label: this._pad2(i) });
+			} else if (key === 'hour') {
+				for (let i = 0; i <= 23; i++)
+					items.push({ val: i, label: this._pad2(i) });
+			} else if (key === 'day') {
+				for (let i = 1; i <= 31; i++)
+					items.push({ val: i, label: String(i) });
+			} else if (key === 'month') {
+				const mn = this._monthNames();
+				for (let i = 1; i <= 12; i++)
+					items.push({ val: i, label: mn[i] });
+			} else if (key === 'weekday') {
+				const wd = this._weekdayNames();
+				const order = [1, 2, 3, 4, 5, 6, 0];
+				for (let idx = 0; idx < order.length; idx++) {
+					const v = order[idx];
+					items.push({ val: v, label: wd[v] });
+				}
+			}
+
+			const tiles = items.map(function(item) {
+				const isSel = st.mode === 'select' && st.selected.has(item.val);
+				return E('button', {
+					'type': 'button',
+					'class': 'cw-tile' + (isSel ? (' is-selected-' + key) : ''),
+					'click': function() {
+						self.specialMode = null;
+						if (st.mode !== 'select') {
+							st.mode = 'select';
+							st.selected = new Set([item.val]);
+						} else {
+							if (st.selected.has(item.val))
+								st.selected.delete(item.val);
+							else
+								st.selected.add(item.val);
+							if (st.selected.size === 0)
+								st.mode = 'any';
+						}
+						self.renderFieldCard(key);
+						self.updatePreview();
+					}
+				}, [ item.label ]);
+			});
+
+			bodyContent = E('div', { 'class': 'cw-grid-' + key }, tiles);
+		}
+
+		dom.content(box, [
+			E('div', { 'class': 'cw-field-head cw-field-head-' + key }, [
+				E('span', {}, [ titles[key] ]),
+				E('span', { 'class': 'cw-field-expr-pill' }, [ expr ])
+			]),
+			E('div', { 'class': 'cw-field-modes' }, [
+				E('div', { 'class': 'cw-mode-tabs' }, modeTabs),
+				quickHelpers.length > 0 ? E('div', { 'class': 'cw-quick-links' }, quickHelpers) : ''
+			]),
+			E('div', { 'class': 'cw-field-body' }, [ bodyContent ])
+		]);
+	},
+
+	renderAllFieldCards: function() {
+		const fieldsGrid = this._el('cw_fields_wrapper');
+		const specialBanner = this._el('cw_special_banner');
+		const self = this;
+
+		if (this.specialMode) {
+			if (fieldsGrid) fieldsGrid.style.display = 'none';
+			if (specialBanner) {
+				specialBanner.style.display = '';
+				dom.content(specialBanner, [
+					E('div', { 'class': 'cw-alert cw-alert-info', 'style': 'margin-top:0;margin-bottom:14px;' }, [
+						E('span', {}, [ _('Special trigger "%s" is selected (runs once at system boot).').format(this.specialMode) ]),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-action',
+							'click': function() {
+								self.initDefaultState(false);
+								self.renderAllFieldCards();
+								self.updatePreview();
+							}
+						}, [ _('Switch to Time Schedule') ])
+					])
+				]);
+			}
+			return;
+		}
+
+		if (specialBanner) specialBanner.style.display = 'none';
+		if (fieldsGrid) fieldsGrid.style.display = '';
+
+		['minute', 'hour', 'day', 'month', 'weekday'].forEach(function(k) {
+			self.renderFieldCard(k);
+		});
+	},
+
+	syncPresetHighlight: function(currentExpr) {
+		const bar = this._el('cw_preset_bar');
+		if (!bar)
+			return;
+		Array.from(bar.querySelectorAll('.cw-chip[data-expr]')).forEach(function(btn) {
+			if (btn.getAttribute('data-expr') === currentExpr)
+				btn.classList.add('is-active');
+			else
+				btn.classList.remove('is-active');
+		});
+	},
+
+	updatePreview: function(skipExprInputSync) {
+		const self = this;
+		const m   = this.fieldStateToExpr('minute');
+		const h   = this.fieldStateToExpr('hour');
+		const dayVal = this.fieldStateToExpr('day');
+		const mon = this.fieldStateToExpr('month');
+		const dow = this.fieldStateToExpr('weekday');
+
+		const schedExpr = this.getCurrentScheduleExpr();
+		this.syncPresetHighlight(schedExpr);
+
+		const cmdInput = this._el('cw_cmd_input');
+		const command  = cmdInput ? (cmdInput.value || '').trim() : '';
+
+		const exprInput = this._el('cw_expr_input');
+		if (exprInput && !skipExprInputSync)
+			exprInput.value = schedExpr;
+
+		const badgeBox = this._el('cw_preview_badges');
+		if (badgeBox) {
+			dom.content(badgeBox, [
+				this.renderCronBadges(
+					m, h, dayVal, mon, dow,
+					this.specialMode,
+					command || _('Please enter command...')
+				)
+			]);
+		}
+
+		const humanBox = this._el('cw_preview_human');
+		if (humanBox) {
+			humanBox.textContent = this.describeSchedule(m, h, dayVal, mon, dow, this.specialMode);
+		}
+
+		const nextBox = this._el('cw_preview_next');
+		const alertsBox = this._el('cw_preview_alerts');
+		const alerts = [];
+
+		if (nextBox) {
+			if (this.specialMode) {
+				dom.content(nextBox, [
+					E('span', { 'class': 'cw-run-pill' }, [ _('Triggered on system boot') ])
+				]);
+			} else {
+				const runs = this.computeNextRuns(m, h, dayVal, mon, dow, 3);
+				if (runs.length > 0) {
+					dom.content(nextBox, runs.map(function(d) {
+						return E('span', { 'class': 'cw-run-pill' }, [ self.formatDateTime(d) ]);
+					}));
+				} else {
+					dom.content(nextBox, [
+						E('span', { 'class': 'cw-run-pill', 'style': 'color:var(--cw-warn-fg);border-color:var(--cw-warn-border)' }, [
+							_('No matching calendar date found')
+						])
+					]);
+					alerts.push(E('div', { 'class': 'cw-alert cw-alert-warn' }, [
+						E('span', {}, [ _('Warning: The selected day and month combination never occurs (e.g. Feb 31). This task will never run.') ])
+					]));
+				}
+			}
+		}
+
+		if (!this.specialMode) {
+			if (m === '*' && h !== '*') {
+				alerts.push(E('div', { 'class': 'cw-alert cw-alert-warn' }, [
+					E('span', {}, [ _('Notice: Minute is set to Every (*), so the command will execute 60 times (once every minute) during the selected hour(s).') ]),
+					E('button', {
+						'type': 'button',
+						'class': 'cbi-button cbi-button-action',
+						'click': function() {
+							self.fieldState.minute.mode = 'select';
+							self.fieldState.minute.selected = new Set([0]);
+							self.renderFieldCard('minute');
+							self.updatePreview();
+						}
+					}, [ _('Set Minute to 00') ])
+				]));
+			}
+
+			if (dayVal !== '*' && dow !== '*') {
+				alerts.push(E('div', { 'class': 'cw-alert cw-alert-info' }, [
+					E('span', {}, [ _('Tip: When both Day of Month and Day of Week are restricted, standard Cron triggers when EITHER condition matches (OR logic).') ])
+				]));
+			}
+
+			if (/\breboot\b/.test(command)) {
+				if (m === '*' || /^\*\/\d+$/.test(m)) {
+					alerts.push(E('div', { 'class': 'cw-alert cw-alert-warn' }, [
+						E('span', {}, [ _('Warning: Running a reboot command every minute or every few minutes may put the router into a reboot loop!') ])
+					]));
+				} else if (command === 'reboot') {
+					alerts.push(E('div', { 'class': 'cw-alert cw-alert-info' }, [
+						E('span', {}, [ _('Tip: On routers without a hardware RTC clock, bare "reboot" in cron can cause a boot loop. Adding sleep and updating /etc/banner prevents this.') ]),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-action',
+							'click': function() {
+								if (cmdInput) {
+									cmdInput.value = 'sleep 70 && touch /etc/banner && reboot';
+									self.updatePreview();
+								}
+							}
+						}, [ _('Use Safe Reboot Command') ])
+					]));
+				}
+			}
+		}
+
+		if (alertsBox)
+			dom.content(alertsBox, alerts);
+	},
+
+	handleExprManualInput: function(rawVal) {
+		const trimmed = (rawVal || '').trim();
+		if (!trimmed)
+			return;
+
+		const fullTask = this._parseCronBody(trimmed);
+		if (fullTask) {
+			this.applyExprToState(fullTask.rawExpr);
+			const cmdEl = this._el('cw_cmd_input');
+			if (cmdEl)
+				cmdEl.value = fullTask.command;
+			this.renderAllFieldCards();
+			this.updatePreview(false);
+			return;
+		}
+
+		if (this.applyExprToState(trimmed)) {
+			this.renderAllFieldCards();
+			this.updatePreview(true);
+		}
+	},
+
+	handleCopyExpression: function() {
+		const cmdEl = this._el('cw_cmd_input');
+		const cmd = cmdEl ? (cmdEl.value || '').trim() : '';
+		const full = this.getCurrentScheduleExpr() + (cmd ? (' ' + cmd) : '');
+
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(full).then(function() {
+				notifyToast(_('Copied to clipboard: %s').format(full), 'info', 3000);
+			}).catch(function() {
+				notifyToast(full, 'info', 4000);
+			});
+		} else {
+			const tmp = document.createElement('textarea');
+			tmp.value = full;
+			document.body.appendChild(tmp);
+			tmp.select();
+			try { document.execCommand('copy'); } catch (e) {}
+			document.body.removeChild(tmp);
+			notifyToast(_('Copied to clipboard: %s').format(full), 'info', 3000);
+		}
+	},
+
+	handleSubmitTask: function(asNew) {
+		const exprInput = this._el('cw_expr_input');
+		const cmdInput  = this._el('cw_cmd_input');
+		const noteInput = this._el('cw_note_input');
+		const enableCb  = this._el('cw_enable_checkbox');
+
+		const rawExpr = exprInput ? (exprInput.value || '').trim() : this.getCurrentScheduleExpr();
+		const command = cmdInput ? (cmdInput.value || '').trim() : '';
+		const note    = noteInput ? (noteInput.value || '').trim().replace(/[\r\n]+/g, ' ') : '';
+		const enabled = enableCb ? !!enableCb.checked : true;
+
+		if (!this.applyExprToState(rawExpr)) {
+			ui.addNotification(null, E('p', _('Invalid cron schedule expression. Please check the 5 time fields.')), 'warning');
+			return;
+		}
+
+		if (!command) {
+			ui.addNotification(null, E('p', _('Please enter the command to execute.')), 'info');
+			if (cmdInput) cmdInput.focus();
+			return;
+		}
+
+		const normalizedExpr = this.getCurrentScheduleExpr();
+		const taskLine = (enabled ? '' : '# ') + normalizedExpr + ' ' + command;
+
+		if (!asNew && this.editingTaskId !== null) {
+			const target = this.tasks[this.editingTaskId];
+			if (!target) {
+				this.exitEditMode(false);
+				return this.handleSubmitTask(true);
+			}
+
+			if (note) {
+				const noteLine = '# @note: ' + note;
+				if (target.noteLineIndex >= 0) {
+					this.rawLines[target.noteLineIndex] = noteLine;
+					this.rawLines[target.lineIndex] = taskLine;
+				} else {
+					this.rawLines.splice(target.lineIndex, 1, noteLine, taskLine);
+				}
+			} else {
+				this.rawLines[target.lineIndex] = taskLine;
+				if (target.noteLineIndex >= 0)
+					this.rawLines.splice(target.noteLineIndex, 1);
+			}
+
+			this.editingTaskId = null;
+			this.handleResetForm();
+			this.syncEditorHeader();
+			return this.saveLinesAndReload(_('Scheduled task updated'));
+		}
+
+		const duplicate = this.tasks.some(function(t) {
+			return t.rawExpr === normalizedExpr && t.command === command;
+		});
+		if (duplicate) {
+			ui.addNotification(null, E('p', _('This scheduled task already exists: %s').format(normalizedExpr + ' ' + command)), 'info');
+			return;
+		}
+
+		if (note)
+			this.rawLines.push('# @note: ' + note);
+		this.rawLines.push(taskLine);
+
+		if (this.editingTaskId !== null)
+			this.editingTaskId = null;
+		this.handleResetForm();
+		this.syncEditorHeader();
+		return this.saveLinesAndReload(_('Added entry to cron') + ': ' + normalizedExpr + ' ' + command);
+	},
+
+	load: function() {
+		return fs.read(CRONTAB_PATH).catch(function() {
+			return '';
+		});
+	},
+
+	render: function(initialContent) {
+		this.addStyles();
+		this.initDefaultState(false);
+		this.parseCrontabContent(initialContent || '');
+
+		const self = this;
+
+		const presetButtons = this._quickPresets().map(function(p) {
+			return E('button', {
+				'type': 'button',
+				'class': 'cw-chip',
+				'data-expr': p.expr,
+				'click': function() {
+					self.applyExprToState(p.expr);
+					self.renderAllFieldCards();
+					self.updatePreview();
+				}
+			}, [ p.label ]);
+		});
+
+		const templateNotes = new Set(this._commandTemplates().map(function(t) { return t.note; }));
+		const cmdChips = this._commandTemplates().map(function(t) {
+			return E('button', {
+				'type': 'button',
+				'class': 'cw-chip',
+				'title': t.cmd,
+				'click': function() {
+					const cmdEl = self._el('cw_cmd_input');
+					const noteEl = self._el('cw_note_input');
+					if (cmdEl) cmdEl.value = t.cmd;
+					if (noteEl && (!noteEl.value.trim() || templateNotes.has(noteEl.value.trim())))
+						noteEl.value = t.note;
+					self.updatePreview();
+				}
+			}, [ t.label ]);
+		});
+
+		const root = E('div', { 'class': 'cbi-map cw-wrap' }, [
+			E('h2', {}, [ _('Graphical Crontab Configurator') ]),
+			E('div', { 'class': 'cbi-map-descr' }, [
+				_('Visually manage, create, and edit system scheduled tasks (crontab) with quick presets and real-time schedule preview.')
+			]),
+
+			/* Section 1: Visual Task List */
+			E('div', { 'class': 'cw-card' }, [
+				E('div', { 'class': 'cw-section-head' }, [
+					E('div', { 'class': 'cw-section-title' }, [
+						E('span', {}, [ _('Configured Scheduled Tasks') ]),
+						E('span', { 'id': 'cw_tasks_stats', 'style': 'display:inline-flex;gap:6px;flex-wrap:wrap;' })
+					]),
+					E('div', { 'class': 'cw-toolbar' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-positive',
+							'click': function() {
+								self.exitEditMode(true);
+								const editor = self._el('cw_editor_card');
+								if (editor && editor.scrollIntoView)
+									editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+							}
+						}, [ _('+ New Task') ]),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-neutral',
+							'click': function() { self.openRawModal(); }
+						}, [ _('Raw File') ]),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-neutral',
+							'click': function() {
+								fs.read(CRONTAB_PATH).catch(function() { return ''; }).then(function(txt) {
+									self.parseCrontabContent(txt);
+									self.renderTasksSection();
+									notifyToast(_('Task list refreshed'), 'info', 2500);
+								});
+							}
+						}, [ _('Refresh') ])
+					])
+				]),
+				E('div', { 'id': 'cw_tasks_body' })
+			]),
+
+			/* Section 2: Interactive Visual Configurator */
+			E('div', { 'id': 'cw_editor_card', 'class': 'cw-card' }, [
+				E('div', { 'class': 'cw-section-head' }, [
+					E('div', { 'id': 'cw_editor_title', 'class': 'cw-section-title' }, [
+						E('span', {}, [ _('Create Scheduled Task') ])
+					]),
+					E('div', { 'id': 'cw_editor_head_tools', 'class': 'cw-toolbar' })
+				]),
+
+				/* Step 1 */
+				E('div', { 'class': 'cw-step-label' }, [
+					E('span', {}, [ _('1. Choose Execution Schedule') ]),
+					E('span', { 'style': 'font-size:12px;font-weight:400;color:var(--cw-muted);' }, [
+						_('Click tiles directly to select single or multiple values without holding Ctrl')
+					])
+				]),
+				E('div', { 'id': 'cw_preset_bar', 'class': 'cw-chip-bar' }, [
+					E('span', { 'class': 'cw-chip-bar-title' }, [ _('Quick Presets:') ])
+				].concat(presetButtons)),
+
+				E('div', { 'id': 'cw_special_banner', 'style': 'display:none;' }),
+
+				E('div', { 'id': 'cw_fields_wrapper' }, [
+					E('div', { 'class': 'cw-fields-row-top' }, [
+						E('div', { 'id': 'cw_field_minute', 'class': 'cw-field-box' }),
+						E('div', { 'id': 'cw_field_hour',   'class': 'cw-field-box' })
+					]),
+					E('div', { 'class': 'cw-fields-row-bottom' }, [
+						E('div', { 'id': 'cw_field_day',     'class': 'cw-field-box' }),
+						E('div', { 'id': 'cw_field_month',   'class': 'cw-field-box' }),
+						E('div', { 'id': 'cw_field_weekday', 'class': 'cw-field-box' })
+					])
+				]),
+
+				/* Step 2 */
+				E('div', { 'class': 'cw-step-label' }, [
+					E('span', {}, [ _('2. Set Command & Note') ])
+				]),
+				E('div', { 'class': 'cw-chip-bar' }, [
+					E('span', { 'class': 'cw-chip-bar-title' }, [ _('Common Commands:') ])
+				].concat(cmdChips)),
+
+				E('div', {}, [
+					E('label', { 'class': 'cw-field-label', 'for': 'cw_cmd_input' }, [ _('Command to execute:') ]),
+					E('input', {
+						'id': 'cw_cmd_input',
+						'type': 'text',
+						'class': 'cbi-input-text cw-input-full cw-input-mono',
+						'placeholder': _('Enter shell command or script path, e.g. /usr/bin/backup.sh or ifup wan'),
+						'input': function() { self.updatePreview(); }
+					})
+				]),
+
+				E('div', { 'class': 'cw-form-grid' }, [
+					E('div', {}, [
+						E('label', { 'class': 'cw-field-label', 'for': 'cw_note_input' }, [ _('Task note (optional):') ]),
+						E('input', {
+							'id': 'cw_note_input',
+							'type': 'text',
+							'class': 'cbi-input-text cw-input-full',
+							'placeholder': _('Optional remark to identify what this task does')
+						})
+					]),
+					E('label', {
+						'style': 'display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:6px 2px;font-size:13px;font-weight:600;'
+					}, [
+						E('input', { 'id': 'cw_enable_checkbox', 'type': 'checkbox', 'checked': true }),
+						E('span', {}, [ _('Enable this task') ])
+					])
+				]),
+
+				/* Step 3 */
+				E('div', { 'class': 'cw-preview-panel' }, [
+					E('div', { 'class': 'cw-step-label', 'style': 'margin-top:0;' }, [
+						E('span', {}, [ _('3. Schedule Preview & Expression') ])
+					]),
+					E('div', { 'id': 'cw_preview_badges', 'style': 'margin-bottom:8px;' }),
+					E('div', { 'style': 'font-size:13px;margin-bottom:8px;' }, [
+						E('span', { 'style': 'color:var(--cw-muted);font-weight:600;margin-right:6px;' }, [ _('Rule Summary:') ]),
+						E('span', { 'id': 'cw_preview_human', 'style': 'font-weight:700;' })
+					]),
+					E('div', {}, [
+						E('span', { 'style': 'font-size:12px;color:var(--cw-muted);font-weight:600;' }, [ _('Upcoming Executions:') ]),
+						E('div', { 'id': 'cw_preview_next', 'class': 'cw-next-runs-list' })
+					]),
+					E('div', { 'id': 'cw_preview_alerts' }),
+
+					E('div', { 'class': 'cw-preview-grid' }, [
+						E('div', {}, [
+							E('label', { 'class': 'cw-field-label', 'for': 'cw_expr_input' }, [
+								_('Cron Schedule Expression (5 fields, editable or paste a full cron line):')
+							]),
+							E('input', {
+								'id': 'cw_expr_input',
+								'type': 'text',
+								'class': 'cbi-input-text cw-input-full cw-input-mono',
+								'value': '0 4 * * *',
+								'input': function(ev) { self.handleExprManualInput(ev.target.value); }
+							})
+						]),
+						E('div', { 'style': 'align-self:end;' }, [
+							E('button', {
+								'type': 'button',
+								'class': 'cbi-button cbi-button-neutral',
+								'click': function() { self.handleCopyExpression(); }
+							}, [ _('Copy Cron Line') ])
+						])
+					])
+				]),
+
+				E('div', { 'id': 'cw_editor_footer', 'class': 'cw-actions-footer' })
+			])
+		]);
+
+		this.rootEl = root;
+		this.renderTasksSection();
+		this.syncEditorHeader();
+		this.renderAllFieldCards();
+		this.updatePreview();
+
+		return root;
+	},
+
+	handleSaveApply: null,
+	handleSave: null,
+	handleReset: null
 });

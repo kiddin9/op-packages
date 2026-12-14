@@ -1,6 +1,6 @@
 {
-  "luci-app-crontab-wizard": {
-	"description": "Grant access to luci-app-crontab-wizard",
+	"luci-app-crontab-wizard": {
+		"description": "Grant access to luci-app-crontab-wizard",
 		"read": {
 			"file": {
 				"/etc/crontabs/root": [ "read" ]
@@ -12,10 +12,12 @@
 		"write": {
 			"file": {
 				"/etc/crontabs/root": [ "write" ],
-				"/etc/init.d/cron reload": [ "exec" ]
+				"/etc/init.d/cron": [ "exec" ],
+				"/etc/init.d/cron reload": [ "exec" ],
+				"/etc/init.d/cron restart": [ "exec" ]
 			},
 			"ubus": {
-				"file": [ "write" ]
+				"file": [ "exec", "write" ]
 			}
 		}
 	}

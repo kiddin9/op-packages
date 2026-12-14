@@ -184,7 +184,7 @@ get_config() {
 
 	# init jwt_secret
 	if [ -z "$jwt_secret" ]; then
-		jwt_secret=$(tr -cd "a-zA-Z0-9" < "/dev/urandom" | head -c16)
+		jwt_secret=$(head -c256 /dev/urandom | tr -cd "a-zA-Z0-9" | head -c16)
 		[ "${#jwt_secret}" -eq 16 ] || { config_error=1; return 1; }
 		uci -q set "openlist2.$section_id.jwt_secret=$jwt_secret" || { config_error=1; return 1; }
 		uci_changed=1

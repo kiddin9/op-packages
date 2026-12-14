@@ -799,6 +799,17 @@ table.insert(config_lines, "default-tag " .. DEFAULT_TAG)
 
 if DEFAULT_TAG == "none" then
 	table.insert(config_lines, "verdict-cache 5000")
+	if NO_IPV6_TRUST == "1" and not only_global and not IS_RETURNHOME and CHNLIST == "direct" and is_file_nonzero(RULES_PATH .. "/chnlist") then
+		table.insert(config_lines, "no-ipv6 tag:none@ip:non_china")
+	end
+elseif DEFAULT_TAG == "gfw" and NO_IPV6_TRUST == "1" and not only_global then
+	local has_gfw_no6 = false
+	for _, ln in ipairs(config_lines) do
+		if ln == "no-ipv6 tag:gfw" then has_gfw_no6 = true; break end
+	end
+	if not has_gfw_no6 then
+		table.insert(config_lines, "no-ipv6 tag:gfw")
+	end
 end
 
 table.insert(config_lines, "hosts")

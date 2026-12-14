@@ -8,6 +8,8 @@ lower devices. Resolve stacked devices first, then probe each candidate.
 Keep the combined probe so incompatible device combinations still fall
 back to software, as does a candidate set with no supported devices.
 
+Signed-off-by: coolsnowwolf <coolsnowwolf@gmail.com>
+
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
 @@ -566,9 +566,13 @@
@@ -15,14 +17,13 @@ back to software, as does a candidate set with no supported devices.
  			return null;
  
 -		devices = sort(uniq(devices));
--
--		if (!nft_try_hw_offload(devices)) {
 +		/* Software-only bridge ports and PPP carriers must not disable
 +		 * hardware offload on the other resolved lower devices.
 +		 */
 +		devices = filter(sort(uniq(devices)),
 +			device => nft_try_hw_offload([device]));
-+
+ 
+-		if (!nft_try_hw_offload(devices)) {
 +		if (!length(devices) || !nft_try_hw_offload(devices)) {
  			this.warn('Hardware flow offloading unavailable, falling back to software offloading');
  			this.state.defaults.flow_offloading_hw = false;

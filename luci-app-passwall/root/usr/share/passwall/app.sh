@@ -1885,7 +1885,7 @@ acl_app() {
 					use_gfw_list=${use_gfw_list:-0}
 				fi
 				if [ -z "$filter_proxy_ipv6" ]; then
-					[ "$PROXY_IPV6" = "1" ] && filter_proxy_ipv6=0 || filter_proxy_ipv6=1
+					filter_proxy_ipv6=${FILTER_PROXY_IPV6:-1}
 				fi
 				simple_dns_passthrough=0
 				_auto_acl_dns=0
@@ -2369,15 +2369,34 @@ start() {
 	start_default_socks
 	[ -n "$USE_TABLES" ] && source $APP_PATH/${USE_TABLES}.sh start
 	set_cache_var "USE_TABLES" "$USE_TABLES"
+	has_explicit_sysctl_one() {
+		local key="$1"
+		grep -Eh "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*1([[:space:]]*(#.*)?)?$" /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null | grep -q .
+	}
 	if [ "$ENABLED_DEFAULT_ACL" = 1 ] || [ "$ENABLED_ACLS" = 1 ]; then
-		bridge_nf_ipt=$(sysctl -e -n net.bridge.bridge-nf-call-iptables)
-		set_cache_var "bak_bridge_nf_ipt" "$bridge_nf_ipt"
-		sysctl -w net.bridge.bridge-nf-call-iptables=0 >/dev/null 2>&1
-		[ "$PROXY_IPV6" = "1" ] && {
-			bridge_nf_ip6t=$(sysctl -e -n net.bridge.bridge-nf-call-ip6tables)
-			set_cache_var "bak_bridge_nf_ip6t" "$bridge_nf_ip6t"
-			sysctl -w net.bridge.bridge-nf-call-ip6tables=0 >/dev/null 2>&1
-		}
+		local _br_bak_file="/var/run/${CONFIG}_bridge_nf.bak"
+		if [ ! -f "$_br_bak_file" ]; then
+			bridge_nf_ipt=$(sysctl -e -n net.bridge.bridge-nf-call-iptables 2>/dev/null)
+			bridge_nf_ip6t=$(sysctl -e -n net.bridge.bridge-nf-call-ip6tables 2>/dev/null)
+			{
+				[ -n "$bridge_nf_ipt" ] && echo "bak_bridge_nf_ipt=${bridge_nf_ipt}"
+				[ -n "$bridge_nf_ip6t" ] && echo "bak_bridge_nf_ip6t=${bridge_nf_ip6t}"
+			} > "$_br_bak_file" 2>/dev/null
+		fi
+		local _want_br_nf=$(config_n_get @global_forwarding[0] bridge_nf_call 0)
+		if [ "$_want_br_nf" = "1" ] || has_explicit_sysctl_one "net.bridge.bridge-nf-call-iptables"; then
+			sysctl -w net.bridge.bridge-nf-call-iptables=1 >/dev/null 2>&1
+		else
+			sysctl -w net.bridge.bridge-nf-call-iptables=0 >/dev/null 2>&1
+		fi
+		if [ "$PROXY_IPV6" = "1" ]; then
+			if [ "$_want_br_nf" = "1" ] || has_explicit_sysctl_one "net.bridge.bridge-nf-call-ip6tables"; then
+				sysctl -w net.bridge.bridge-nf-call-ip6tables=1 >/dev/null 2>&1
+				echolog "  - 已启用网桥 IPv6 二层流量透明劫持 (bridge-nf-call-ip6tables=1)。"
+			else
+				sysctl -w net.bridge.bridge-nf-call-ip6tables=0 >/dev/null 2>&1
+			fi
+		fi
 	fi
 
 	start_crontab "$1"
@@ -2429,8 +2448,18 @@ stop() {
 			fi
 			[ "$restart_dnsmasq" = "1" ] && lua $APP_PATH/helper_dnsmasq.lua restart -LOG 0
 		fi
-		[ -n "${bak_bridge_nf_ipt}" ] && sysctl -w net.bridge.bridge-nf-call-iptables=${bak_bridge_nf_ipt} >/dev/null 2>&1
-		[ -n "${bak_bridge_nf_ip6t}" ] && sysctl -w net.bridge.bridge-nf-call-ip6tables=${bak_bridge_nf_ip6t} >/dev/null 2>&1
+		local _br_bak_file="/var/run/${CONFIG}_bridge_nf.bak"
+		if [ -f "$_br_bak_file" ]; then
+			local _b_ipt="" _b_ip6t=""
+			_b_ipt=$(sed -n 's/^bak_bridge_nf_ipt=//p' "$_br_bak_file" | head -n 1)
+			_b_ip6t=$(sed -n 's/^bak_bridge_nf_ip6t=//p' "$_br_bak_file" | head -n 1)
+			[ -n "$_b_ipt" ] && sysctl -w net.bridge.bridge-nf-call-iptables="${_b_ipt}" >/dev/null 2>&1
+			[ -n "$_b_ip6t" ] && sysctl -w net.bridge.bridge-nf-call-ip6tables="${_b_ip6t}" >/dev/null 2>&1
+			rm -f "$_br_bak_file"
+		else
+			[ -n "${bak_bridge_nf_ipt}" ] && sysctl -w net.bridge.bridge-nf-call-iptables=${bak_bridge_nf_ipt} >/dev/null 2>&1
+			[ -n "${bak_bridge_nf_ip6t}" ] && sysctl -w net.bridge.bridge-nf-call-ip6tables=${bak_bridge_nf_ip6t} >/dev/null 2>&1
+		fi
 	}
 	rm -rf $TMP_PATH
 	echolog "清空并关闭相关程序和缓存完成。"
@@ -2587,7 +2616,7 @@ get_config() {
 	else
 		set_cache_var "GLOBAL_DNS_BACKEND" "chinadns-ng"
 	fi
-	FILTER_PROXY_IPV6=$(config_n_get @global[0] filter_proxy_ipv6 "$([ "$PROXY_IPV6" = "1" ] && echo 0 || echo 1)")
+	FILTER_PROXY_IPV6=$(config_n_get @global[0] filter_proxy_ipv6 1)
 	DNS_REDIRECT=$(config_n_get @global[0] dns_redirect 1)
 
 	REDIRECT_LIST="socks ssr sing-box xray naiveproxy hysteria2"

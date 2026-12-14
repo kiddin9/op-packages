@@ -8,7 +8,8 @@ TTL thresholds and further downstream interfaces had no effect, and
 anything at the ingress of the routed device (e.g. a tc fast path) never
 saw the stream again. Offload unicast TCP and UDP only.
 
----
+Signed-off-by: coolsnowwolf <coolsnowwolf@gmail.com>
+
 --- a/root/usr/share/firewall4/templates/ruleset.uc
 +++ b/root/usr/share/firewall4/templates/ruleset.uc
 @@ -135,7 +135,8 @@

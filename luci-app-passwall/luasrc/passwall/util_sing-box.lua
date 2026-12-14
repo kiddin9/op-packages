@@ -2122,6 +2122,7 @@ function gen_config(var)
 						dns_rule.disable_cache = nil
 					end
 					if value.outboundTag == "direct" then
+						dns_rule.strategy = direct_strategy
 						local block_rule
 						if direct_strategy == "ipv4_only" then
 							block_rule = api.clone(dns_rule)
