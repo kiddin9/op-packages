@@ -1,7 +1,7 @@
-diff --git a/luci-app-diskman/luasrc/controller/diskman.lua a/luci-app-diskman/luasrc/controller/diskman.lua
+diff --git a/luci-app-diskman/luasrc/controller/diskman.lua b/luci-app-diskman/luasrc/controller/diskman.lua
 index 98b2e64..02e8647 100644
 --- a/luci-app-diskman/luasrc/controller/diskman.lua
-+++ a/luci-app-diskman/luasrc/controller/diskman.lua
++++ b/luci-app-diskman/luasrc/controller/diskman.lua
 @@ -4,24 +4,33 @@ Copyright 2019 lisaac <https://github.com/lisaac/luci-app-diskman>
  ]]--
  
@@ -228,10 +228,10 @@ index 98b2e64..02e8647 100644
 +  write_json_response(200, "OK", attr)
  end
 \ No newline at end of file
-diff --git a/luci-app-diskman/luasrc/model/cbi/diskman/btrfs.lua a/luci-app-diskman/luasrc/model/cbi/diskman/btrfs.lua
+diff --git a/luci-app-diskman/luasrc/model/cbi/diskman/btrfs.lua b/luci-app-diskman/luasrc/model/cbi/diskman/btrfs.lua
 index 0060078..db125ff 100644
 --- a/luci-app-diskman/luasrc/model/cbi/diskman/btrfs.lua
-+++ a/luci-app-diskman/luasrc/model/cbi/diskman/btrfs.lua
++++ b/luci-app-diskman/luasrc/model/cbi/diskman/btrfs.lua
 @@ -5,16 +5,24 @@ Copyright 2019 lisaac <https://github.com/lisaac/luci-app-diskman>
  
  require "luci.util"
@@ -596,10 +596,10 @@ index 0060078..db125ff 100644
    end
  end
  
-diff --git a/luci-app-diskman/luasrc/model/cbi/diskman/disks.lua a/luci-app-diskman/luasrc/model/cbi/diskman/disks.lua
+diff --git a/luci-app-diskman/luasrc/model/cbi/diskman/disks.lua b/luci-app-diskman/luasrc/model/cbi/diskman/disks.lua
 index a5b2a7e..517af7c 100644
 --- a/luci-app-diskman/luasrc/model/cbi/diskman/disks.lua
-+++ a/luci-app-diskman/luasrc/model/cbi/diskman/disks.lua
++++ b/luci-app-diskman/luasrc/model/cbi/diskman/disks.lua
 @@ -5,84 +5,73 @@ Copyright 2019 lisaac <https://github.com/lisaac/luci-app-diskman>
  
  require "luci.util"
@@ -859,7 +859,7 @@ index a5b2a7e..517af7c 100644
  v_mount_point.render = function(self, section, scope)
    if mount_point[section].device == 0 then
      self.template = "cbi/value"
--    self.placeholder = "/media/luci-app-diskman/diskX"
+-    self.placeholder = "/media/diskX"
 +    self.rawhtml = false
 +    self.placeholder = "/mnt/sda1"
      self.forcewrite = true
@@ -1194,10 +1194,10 @@ index a5b2a7e..517af7c 100644
 -end
  
  return m
-diff --git a/luci-app-diskman/luasrc/model/cbi/diskman/partition.lua a/luci-app-diskman/luasrc/model/cbi/diskman/partition.lua
+diff --git a/luci-app-diskman/luasrc/model/cbi/diskman/partition.lua b/luci-app-diskman/luasrc/model/cbi/diskman/partition.lua
 index 179fd90..9c61396 100644
 --- a/luci-app-diskman/luasrc/model/cbi/diskman/partition.lua
-+++ a/luci-app-diskman/luasrc/model/cbi/diskman/partition.lua
++++ b/luci-app-diskman/luasrc/model/cbi/diskman/partition.lua
 @@ -8,30 +8,49 @@ require("luci.tools.webadmin")
  local dm = require "luci.model.diskman"
  local dev = arg[1]
@@ -1812,10 +1812,10 @@ index 179fd90..9c61396 100644
        else
          luci.http.redirect(luci.dispatcher.build_url("admin/system/diskman/partition/" .. dev))
        end
-diff --git a/luci-app-diskman/luasrc/model/diskman.lua a/luci-app-diskman/luasrc/model/diskman.lua
+diff --git a/luci-app-diskman/luasrc/model/diskman.lua b/luci-app-diskman/luasrc/model/diskman.lua
 index 96e85f5..a2ce6b9 100644
 --- a/luci-app-diskman/luasrc/model/diskman.lua
-+++ a/luci-app-diskman/luasrc/model/diskman.lua
++++ b/luci-app-diskman/luasrc/model/diskman.lua
 @@ -4,44 +4,282 @@ Copyright 2019 lisaac <https://github.com/lisaac/luci-app-diskman>
  ]]--
  
@@ -2116,7 +2116,7 @@ index 96e85f5..a2ce6b9 100644
 +    info.sn = sn
 +  end
    local lifetime
--  -- Use the more worn of the supported a/luci-app-diskman/B estimates; zero means undefined.
+-  -- Use the more worn of the supported A/B estimates; zero means undefined.
    for value in (nixio.fs.readfile(path .. "life_time") or ""):gmatch("%S+") do
      local estimate = tonumber(value)
      if estimate and estimate >= 1 and estimate <= 11 then
@@ -3526,7 +3526,7 @@ index 96e85f5..a2ce6b9 100644
 --- get subvolume of btrfs
 -cmd = d.command.btrfs .. " subvolume list -gcu" .. (snapshot and "s " or " ") .. m_point
 -for _, line in ipairs(luci.util.execl(cmd)) do
--  -- ID 259 gen 11 top level 258 uuid 26ae0c59-199a-cc4d-bd58-644eb4f65d33 path 1a/luci-app-diskman/2b'
+-  -- ID 259 gen 11 top level 258 uuid 26ae0c59-199a-cc4d-bd58-644eb4f65d33 path 1a/2b'
 -  local id, gen, top_level, uuid, path, otime, otime2
 -  if snapshot then
 -    id, gen, top_level, otime, otime2, uuid, path = line:match("^ID%s+([^%s]+)%s+gen%s+([^%s]+)%s+cgen.-top level%s+([^%s]+)%s+otime%s+([^%s]+)%s+([^%s]+)%s+uuid%s+([^%s]+)%s+path%s+([^%s]+)%s-$")
@@ -3651,10 +3651,10 @@ index 96e85f5..a2ce6b9 100644
  end
  
  return d
-diff --git a/luci-app-diskman/luasrc/view/diskman/cbi/format_button.htm a/luci-app-diskman/luasrc/view/diskman/cbi/format_button.htm
+diff --git a/luci-app-diskman/luasrc/view/diskman/cbi/format_button.htm b/luci-app-diskman/luasrc/view/diskman/cbi/format_button.htm
 index 18e306e..cbf0b64 100644
 --- a/luci-app-diskman/luasrc/view/diskman/cbi/format_button.htm
-+++ a/luci-app-diskman/luasrc/view/diskman/cbi/format_button.htm
++++ b/luci-app-diskman/luasrc/view/diskman/cbi/format_button.htm
 @@ -1,6 +1,13 @@
  <%+cbi/valueheader%>
  	<% if self:cfgvalue(section) ~= false then %>
@@ -3670,10 +3670,10 @@ index 18e306e..cbf0b64 100644
  	<% else %>
  		-
  	<% end %>
-diff --git a/luci-app-diskman/luasrc/view/diskman/cbi/inlinebutton.htm a/luci-app-diskman/luasrc/view/diskman/cbi/inlinebutton.htm
+diff --git a/luci-app-diskman/luasrc/view/diskman/cbi/inlinebutton.htm b/luci-app-diskman/luasrc/view/diskman/cbi/inlinebutton.htm
 index b1b1932..1114788 100644
 --- a/luci-app-diskman/luasrc/view/diskman/cbi/inlinebutton.htm
-+++ a/luci-app-diskman/luasrc/view/diskman/cbi/inlinebutton.htm
++++ b/luci-app-diskman/luasrc/view/diskman/cbi/inlinebutton.htm
 @@ -1,6 +1,6 @@
  <div style="display: inline-block;">
  	<% if self:cfgvalue(section) ~= false then %>
@@ -3682,10 +3682,10 @@ index b1b1932..1114788 100644
  	<% else %>
  		-
  	<% end %>
-diff --git a/luci-app-diskman/luasrc/view/diskman/disk_info.htm a/luci-app-diskman/luasrc/view/diskman/disk_info.htm
+diff --git a/luci-app-diskman/luasrc/view/diskman/disk_info.htm b/luci-app-diskman/luasrc/view/diskman/disk_info.htm
 index 287c78f..928f2e7 100644
 --- a/luci-app-diskman/luasrc/view/diskman/disk_info.htm
-+++ a/luci-app-diskman/luasrc/view/diskman/disk_info.htm
++++ b/luci-app-diskman/luasrc/view/diskman/disk_info.htm
 @@ -22,90 +22,179 @@
      min-width: 6em;
      flex: 0 0 6em;
@@ -3945,10 +3945,10 @@ index 287c78f..928f2e7 100644
 +    }
 +  });
  </script>
-diff --git a/luci-app-diskman/luasrc/view/diskman/partition_info.htm a/luci-app-diskman/luasrc/view/diskman/partition_info.htm
+diff --git a/luci-app-diskman/luasrc/view/diskman/partition_info.htm b/luci-app-diskman/luasrc/view/diskman/partition_info.htm
 index 100541f..033979e 100644
 --- a/luci-app-diskman/luasrc/view/diskman/partition_info.htm
-+++ a/luci-app-diskman/luasrc/view/diskman/partition_info.htm
++++ b/luci-app-diskman/luasrc/view/diskman/partition_info.htm
 @@ -1,138 +1,306 @@
  <style type="text/css">
    #dialog_format {
@@ -4355,10 +4355,10 @@ index 100541f..033979e 100644
 \ No newline at end of file
 +//]]></script>
 \ No newline at end of file
-diff --git a/luci-app-diskman/luasrc/view/diskman/smart_detail.htm a/luci-app-diskman/luasrc/view/diskman/smart_detail.htm
+diff --git a/luci-app-diskman/luasrc/view/diskman/smart_detail.htm b/luci-app-diskman/luasrc/view/diskman/smart_detail.htm
 index ffb4f7d..6da51ec 100644
 --- a/luci-app-diskman/luasrc/view/diskman/smart_detail.htm
-+++ a/luci-app-diskman/luasrc/view/diskman/smart_detail.htm
++++ b/luci-app-diskman/luasrc/view/diskman/smart_detail.htm
 @@ -1,77 +1,200 @@
 +<!DOCTYPE html>
  <html>
@@ -4623,10 +4623,10 @@ index ffb4f7d..6da51ec 100644
      </fieldset>
    </div>
  </body>
-diff --git a/luci-app-diskman/po/zh_Hans/diskman.po a/luci-app-diskman/po/zh_Hans/diskman.po
+diff --git a/luci-app-diskman/po/zh_Hans/diskman.po b/luci-app-diskman/po/zh_Hans/diskman.po
 index 9d16143..a757079 100644
 --- a/luci-app-diskman/po/zh_Hans/diskman.po
-+++ a/luci-app-diskman/po/zh_Hans/diskman.po
++++ b/luci-app-diskman/po/zh_Hans/diskman.po
 @@ -1,520 +1,573 @@
  msgid ""
  msgstr ""
@@ -5445,11 +5445,11 @@ index 9d16143..a757079 100644
 +#: applications/luci-app-diskman/luasrc/view/diskman/smart_detail.htm:102
 +msgid "Worst"
 +msgstr "最差值"
-diff --git a/luci-app-diskman/root/usr/share/rpcd/acl.d/luci-app-diskman.json a/luci-app-diskman/root/usr/share/rpcd/acl.d/luci-app-diskman.json
+diff --git a/luci-app-diskman/root/usr/share/rpcd/acl.d/luci-app-diskman.json b/luci-app-diskman/root/usr/share/rpcd/acl.d/luci-app-diskman.json
 new file mode 100644
 index 0000000..955ebd2
 --- /dev/null
-+++ a/luci-app-diskman/root/usr/share/rpcd/acl.d/luci-app-diskman.json
++++ b/luci-app-diskman/root/usr/share/rpcd/acl.d/luci-app-diskman.json
 @@ -0,0 +1,11 @@
 +{
 +	"luci-app-diskman": {
