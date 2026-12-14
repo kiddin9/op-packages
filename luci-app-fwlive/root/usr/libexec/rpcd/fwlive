@@ -990,7 +990,14 @@ poll_logs() {
 		import { stdin } from "fs";
 		import { connect } from "ubus";
 
-		const request = json(stdin);
+		// rpcd serializes the ubus arguments before starting this process.
+		// Allow room beyond the uhttpd 64 KiB POST limit for JSON formatting,
+		// but bound our own input before parsing, including direct ubus calls.
+		const limit = 128 * 1024;
+		const input = stdin.read(limit + 1);
+		if (type(input) != "string" || length(input) > limit)
+			exit(1);
+		const request = json(input);
 		const sid = request?.ubus_rpc_session;
 		if (type(sid) != "string" || length(sid) != 32 ||
 		    !match(sid, /^[a-f0-9]+$/) || sid == "00000000000000000000000000000000")
