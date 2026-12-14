@@ -7,280 +7,503 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: luci-app-crontab-wizard/root/usr/share/luci/menu.d/luci-app-crontab-wizard.json:3
-#: luci-app-crontab-wizard/root/usr/share/luci/menu.d/luci-app-crontab-wizard.json:15
 msgid "Scheduled Tasks"
 msgstr "计划任务"
 
-#: luci-app-crontab-wizard/root/usr/share/luci/menu.d/luci-app-crontab-wizard.json:27
 msgid "Crontab Configurator"
 msgstr "任务配置向导"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:559
 msgid "Graphical Crontab Configurator"
-msgstr "可视化计划任务配置器"
+msgstr "可视化计划任务管理"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:561
-msgid "A super simple graphical configurator for crontab."
-msgstr "简单直观的 Crontab 计划任务可视化配置与生成工具。"
+msgid "Visually manage, create, and edit system scheduled tasks (crontab) with quick presets and real-time schedule preview."
+msgstr "直观查看、创建、编辑和管理所有 Crontab 计划任务，支持快捷预设、点击多选与下次执行时间实时预览。"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:567
-msgid "Minute"
-msgstr "分钟"
+msgid "Configured Scheduled Tasks"
+msgstr "已配置的计划任务"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:585
-msgid "every specified minute period"
-msgstr "按所选分钟间隔循环 (*/N)"
+msgid "Total: %d"
+msgstr "共 %d 项"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:591
-msgid "Hour"
-msgstr "小时"
+msgid "Active: %d"
+msgstr "启用 %d"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:609
-msgid "every specified hour period"
-msgstr "按所选小时间隔循环 (*/N)"
+msgid "Paused: %d"
+msgstr "已暂停 %d"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:615
-msgid "Day"
-msgstr "日期"
+msgid "+ New Task"
+msgstr "+ 新建任务"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:633
-msgid "every specified day period"
-msgstr "按所选天数间隔循环 (*/N)"
+msgid "Raw File"
+msgstr "原始文件"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:639
-msgid "Month"
-msgstr "月份"
+msgid "Refresh"
+msgstr "刷新"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:662
-msgid "Weekday"
+msgid "Task list refreshed"
+msgstr "任务列表已刷新"
+
+msgid "No scheduled tasks configured yet. Use the visual configurator below to add your first task."
+msgstr "当前暂无计划任务，请在下方可视化配置器中添加您的第一个任务。"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Schedule & Expression"
+msgstr "执行周期与表达式"
+
+msgid "Task Note & Command"
+msgstr "任务备注与执行命令"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Enabled"
+msgstr "启用"
+
+msgid "Paused"
+msgstr "已暂停"
+
+msgid "Click to enable or pause this task"
+msgstr "点击启用或暂停此计划任务"
+
+msgid "Next: %s"
+msgstr "下次：%s"
+
+msgid "Never triggers"
+msgstr "不会触发"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Editing"
+msgstr "编辑中"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Task enabled"
+msgstr "计划任务已启用"
+
+msgid "Task paused"
+msgstr "计划任务已暂停"
+
+msgid "Delete Scheduled Task"
+msgstr "删除计划任务"
+
+msgid "Are you sure you want to delete this scheduled task?"
+msgstr "确定要删除以下计划任务吗？删除后将立即从系统中移除。"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Confirm Delete"
+msgstr "确认删除"
+
+msgid "Scheduled task deleted"
+msgstr "计划任务已删除"
+
+msgid "Edit Raw Crontab File (/etc/crontabs/root)"
+msgstr "编辑原始计划任务文件 (/etc/crontabs/root)"
+
+msgid "Directly view or edit /etc/crontabs/root. Environment variables and comments are preserved."
+msgstr "直接查看或编辑 /etc/crontabs/root 原始内容，环境变量与自定义注释均会完整保留。"
+
+msgid "Save File"
+msgstr "保存文件"
+
+msgid "Crontab file saved"
+msgstr "计划任务文件已保存"
+
+msgid "Create Scheduled Task"
+msgstr "新建计划任务"
+
+msgid "Edit Scheduled Task"
+msgstr "编辑计划任务"
+
+msgid "Cancel Edit"
+msgstr "取消编辑"
+
+msgid "Save Changes"
+msgstr "保存修改"
+
+msgid "Save as New Task"
+msgstr "另存为新任务"
+
+msgid "Add Scheduled Task"
+msgstr "添加到计划任务"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "1. Choose Execution Schedule"
+msgstr "1. 选择执行时间规则"
+
+msgid "Click tiles directly to select single or multiple values without holding Ctrl"
+msgstr "直接点击数字或选项即可单选/多选（无需按住 Ctrl 键）"
+
+msgid "Quick Presets:"
+msgstr "快捷周期预设："
+
+msgid "Every 5 min"
+msgstr "每 5 分钟"
+
+msgid "Every 15 min"
+msgstr "每 15 分钟"
+
+msgid "Every 30 min"
+msgstr "每 30 分钟"
+
+msgid "Hourly"
+msgstr "每小时整点"
+
+msgid "Every 6 hours"
+msgstr "每 6 小时"
+
+msgid "Daily 04:00"
+msgstr "每天 04:00"
+
+msgid "Weekdays 08:00"
+msgstr "工作日 08:00"
+
+msgid "Monday 04:00"
+msgstr "每周一 04:00"
+
+msgid "Monthly 1st 04:00"
+msgstr "每月 1 日 04:00"
+
+msgid "Minute (0-59)"
+msgstr "分钟 (0-59)"
+
+msgid "Hour (0-23)"
+msgstr "小时 (0-23)"
+
+msgid "Day of Month (1-31)"
+msgstr "日期 (1-31)"
+
+msgid "Month (1-12)"
+msgstr "月份 (1-12)"
+
+msgid "Day of Week"
 msgstr "星期"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:34
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:673
-msgid "Sunday"
-msgstr "星期日"
+msgid "Every (*)"
+msgstr "不限 (*)"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:35
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:674
-msgid "Monday"
-msgstr "星期一"
+msgid "Specific"
+msgstr "指定"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:36
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:675
-msgid "Tuesday"
-msgstr "星期二"
+msgid "Interval (*/N)"
+msgstr "间隔 (*/N)"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:37
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:676
-msgid "Wednesday"
-msgstr "星期三"
+msgid "Mon-Fri"
+msgstr "工作日"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:38
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:677
-msgid "Thursday"
-msgstr "星期四"
+msgid "Sat-Sun"
+msgstr "周末"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:39
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:678
-msgid "Friday"
-msgstr "星期五"
+msgid "Every %d"
+msgstr "每 %d"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:40
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:679
-msgid "Saturday"
-msgstr "星期六"
+msgid "Run every"
+msgstr "每隔"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:45
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:647
-msgid "January"
-msgstr "一月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:46
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:648
-msgid "February"
-msgstr "二月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:47
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:649
-msgid "March"
-msgstr "三月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:48
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:650
-msgid "April"
-msgstr "四月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:49
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:651
-msgid "May"
-msgstr "五月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:50
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:652
-msgid "June"
-msgstr "六月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:51
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:653
-msgid "July"
-msgstr "七月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:52
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:654
-msgid "August"
-msgstr "八月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:53
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:655
-msgid "September"
-msgstr "九月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:54
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:656
-msgid "October"
-msgstr "十月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:55
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:657
-msgid "November"
-msgstr "十一月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:56
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:658
-msgid "December"
-msgstr "十二月"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:97
-msgid "minute"
-msgstr "分钟"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:97
 msgid "minutes"
 msgstr "分钟"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:98
-msgid "hour"
-msgstr "小时"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:98
 msgid "hours"
 msgstr "小时"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:99
-msgid "day"
-msgstr "天"
-
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:99
 msgid "days"
 msgstr "天"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:121
-msgid "at time: %s"
-msgstr "时间点为 %s"
+msgid "months"
+msgstr "个月"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:122
-msgid "at times: %s"
-msgstr "时间点为 %s"
+msgid "Advanced field expression:"
+msgstr "高级字段表达式："
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:128
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:136
-msgid "runs every %d %s"
-msgstr "每 %d %s执行一次"
+msgid "Special trigger \"%s\" is selected (runs once at system boot)."
+msgstr "当前使用特殊触发器 \"%s\"（在系统启动时执行一次）。"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:131
-msgid "in minutes: %s"
-msgstr "在第 %s 分钟"
+msgid "Switch to Time Schedule"
+msgstr "切换为常规时间规则"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:139
-msgid "in hours: %s"
-msgstr "在 %s 时"
+msgid "2. Set Command & Note"
+msgstr "2. 设置执行命令与备注"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:148
-msgid "runs every %d %s of the month"
-msgstr "每月每隔 %d %s"
+msgid "Common Commands:"
+msgstr "常用命令模板："
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:152
-msgid "on day(s): %s"
-msgstr "日期为每月 %s 日"
+msgid "Reconnect WAN"
+msgstr "重连 WAN 接口"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:157
-msgid "runs every %d month(s)"
-msgstr "每 %d 个月"
+msgid "Reconnect WAN interface"
+msgstr "定时重连 WAN 接口"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:160
-msgid "in month(s): %s"
-msgstr "月份为 %s"
+msgid "Reload Wi-Fi"
+msgstr "重启无线 Wi-Fi"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:165
-msgid "runs every %d day of the week"
-msgstr "每周每隔 %d 天"
+msgid "Reload wireless radio"
+msgstr "定时重启无线 Wi-Fi"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:168
-msgid "on weekday(s): %s"
-msgstr "星期为 %s"
+msgid "Restart Network"
+msgstr "重启网络服务"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:181
-msgid "Command \"%s\" "
-msgstr "命令 \"%s\"（默认每分钟执行）"
+msgid "Restart network service"
+msgstr "定时重启网络服务"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:181
-msgid "Command"
-msgstr "尚未设置时间规则或命令"
+msgid "Reload Firewall"
+msgstr "重载防火墙"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:200
-msgid "Command \"%s\" will run"
-msgstr "命令 \"%s\" 将按以下规则执行："
+msgid "Reload firewall rules"
+msgstr "定时重载防火墙规则"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:200
-msgid "Command will run"
-msgstr "命令将按以下规则执行："
+msgid "Restart DNS"
+msgstr "重启 DNS 服务"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:686
+msgid "Restart Dnsmasq service"
+msgstr "定时重启 Dnsmasq 服务"
+
+msgid "Drop RAM Cache"
+msgstr "释放内存缓存"
+
+msgid "Free system pagecache"
+msgstr "定时清理系统内存缓存"
+
+msgid "Safe Reboot"
+msgstr "安全重启系统"
+
+msgid "Scheduled safe system reboot"
+msgstr "定时安全重启路由器"
+
 msgid "Command to execute:"
 msgstr "要执行的命令："
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:695
-msgid "Command preview:"
-msgstr "表达式高亮预览："
+msgid "Enter shell command or script path, e.g. /usr/bin/backup.sh or ifup wan"
+msgstr "输入 Shell 命令或脚本完整路径，例如：/usr/bin/backup.sh 或 ifup wan"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:704
-msgid "Description:"
+msgid "Task note (optional):"
+msgstr "任务备注（可选）："
+
+msgid "Optional remark to identify what this task does"
+msgstr "可选备注，用于标记该任务的用途（将作为注释保存在配置文件中）"
+
+msgid "Enable this task"
+msgstr "启用此任务"
+
+msgid "3. Schedule Preview & Expression"
+msgstr "3. 实时预览与表达式校验"
+
+msgid "Please enter command..."
+msgstr "待输入执行命令..."
+
+msgid "Rule Summary:"
 msgstr "执行规则说明："
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:713
-msgid "Generated cron command:"
-msgstr "生成的 Cron 表达式："
+msgid "Upcoming Executions:"
+msgstr "预计下次执行时间："
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:720
-msgid "Cron command for copying"
-msgstr "可用于复制的完整 Cron 表达式"
+msgid "Triggered on system boot"
+msgstr "系统启动时触发执行"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:726
-msgid "Add to cron"
-msgstr "添加到计划任务"
+msgid "No matching calendar date found"
+msgstr "无匹配的日历日期"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:742
-msgid "Reset changes"
-msgstr "重置选项"
+msgid "Warning: The selected day and month combination never occurs (e.g. Feb 31). This task will never run."
+msgstr "警告：所选日期与月份组合在日历中不存在（例如 2 月 31 日），该任务永远不会执行。"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:500
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:512
-msgid "Please enter the command"
-msgstr "请输入要执行的命令"
+msgid "Notice: Minute is set to Every (*), so the command will execute 60 times (once every minute) during the selected hour(s)."
+msgstr "注意：当前“分钟”设为“不限 (*)”，在所选小时内每分钟都会执行一次（共 60 次）。若只需整点执行一次，请点击右侧按钮。"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:508
-msgid "Check the cron entry, it must contain (time + command)"
-msgstr "请检查计划任务条目，必须同时包含时间规则与执行命令"
+msgid "Set Minute to 00"
+msgstr "设为 00 分（整点执行）"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:521
-msgid "This entry already exists in cron"
-msgstr "计划任务中已存在相同的条目"
+msgid "Tip: When both Day of Month and Day of Week are restricted, standard Cron triggers when EITHER condition matches (OR logic)."
+msgstr "提示：Cron 标准中同时指定“日期”和“星期”时为“或 (OR)”关系，满足其中任意一项即会触发执行。"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:531
+msgid "Warning: Running a reboot command every minute or every few minutes may put the router into a reboot loop!"
+msgstr "高危警告：按分钟高频执行重启命令会导致路由器陷入无限重启循环，请务必确认执行周期！"
+
+msgid "Tip: On routers without a hardware RTC clock, bare \"reboot\" in cron can cause a boot loop. Adding sleep and updating /etc/banner prevents this."
+msgstr "防循环建议：在无硬件时钟 (RTC) 的路由器上直接执行 reboot 可能导致无限重启，建议先延时并更新时间戳后再重启。"
+
+msgid "Use Safe Reboot Command"
+msgstr "替换为防循环安全重启命令"
+
+msgid "Cron Schedule Expression (5 fields, editable or paste a full cron line):"
+msgstr "Cron 时间表达式（5 段格式，可直接修改或粘贴完整计划任务行自动解析）："
+
+msgid "Copy Cron Line"
+msgstr "复制完整条目"
+
+msgid "Copied to clipboard: %s"
+msgstr "已复制到剪贴板：%s"
+
+msgid "Invalid cron schedule expression. Please check the 5 time fields."
+msgstr "Cron 时间表达式格式无效，请检查 5 个时间字段。"
+
+msgid "Please enter the command to execute."
+msgstr "请输入要执行的命令。"
+
+msgid "Scheduled task updated"
+msgstr "计划任务修改已保存"
+
+msgid "This scheduled task already exists: %s"
+msgstr "已存在相同的计划任务：%s"
+
 msgid "Added entry to cron"
 msgstr "已成功添加至计划任务"
 
-#: luci-app-crontab-wizard/htdocs/luci-static/resources/view/system/crontab_wizard.js:534
 msgid "Error: %s"
 msgstr "错误：%s"
+
+msgid "Min:"
+msgstr "分"
+
+msgid "Hour:"
+msgstr "时"
+
+msgid "Day:"
+msgstr "日"
+
+msgid "Month:"
+msgstr "月"
+
+msgid "Week:"
+msgstr "周"
+
+msgid "Sunday"
+msgstr "星期日"
+
+msgid "Monday"
+msgstr "星期一"
+
+msgid "Tuesday"
+msgstr "星期二"
+
+msgid "Wednesday"
+msgstr "星期三"
+
+msgid "Thursday"
+msgstr "星期四"
+
+msgid "Friday"
+msgstr "星期五"
+
+msgid "Saturday"
+msgstr "星期六"
+
+msgid "January"
+msgstr "一月"
+
+msgid "February"
+msgstr "二月"
+
+msgid "March"
+msgstr "三月"
+
+msgid "April"
+msgstr "四月"
+
+msgid "May"
+msgstr "五月"
+
+msgid "June"
+msgstr "六月"
+
+msgid "July"
+msgstr "七月"
+
+msgid "August"
+msgstr "八月"
+
+msgid "September"
+msgstr "九月"
+
+msgid "October"
+msgstr "十月"
+
+msgid "November"
+msgstr "十一月"
+
+msgid "December"
+msgstr "十二月"
+
+msgid "%s (every %s)"
+msgstr "%s（每 %s 步进）"
+
+msgid "%s to %s"
+msgstr "%s至%s"
+
+msgid "At system startup (@reboot)"
+msgstr "系统启动时执行 (@reboot)"
+
+msgid "Invalid cron expression"
+msgstr "无效的 Cron 表达式"
+
+msgid "Every minute"
+msgstr "每分钟执行一次"
+
+msgid "Every %d minutes"
+msgstr "每隔 %d 分钟执行一次"
+
+msgid "Every hour on the hour"
+msgstr "每小时整点执行"
+
+msgid "At minute %d of every hour"
+msgstr "每小时第 %d 分钟执行"
+
+msgid "Every %d hours on the hour"
+msgstr "每隔 %d 小时整点执行"
+
+msgid "At minute %d, every %d hours"
+msgstr "在第 %d 分钟（每隔 %d 小时）执行"
+
+msgid "Every %d months"
+msgstr "每 %d 个月"
+
+msgid "every %d days"
+msgstr "每隔 %d 天"
+
+msgid "Monthly on day %s"
+msgstr "每月 %s 日"
+
+msgid "day %s"
+msgstr "%s 日"
+
+msgid "Weekdays (Mon-Fri)"
+msgstr "每周一至周五"
+
+msgid "Weekends (Sat-Sun)"
+msgstr "每周六、周日"
+
+msgid "%s or %s"
+msgstr "%s（或%s）"
+
+msgid "at %s"
+msgstr "%s 执行"
+
+msgid "every %d hours"
+msgstr "每隔 %d 小时"
+
+msgid "hour %s"
+msgstr "%s 时"
+
+msgid "every minute"
+msgstr "每分钟执行"
+
+msgid "every %d minutes"
+msgstr "每隔 %d 分钟执行"
+
+msgid "at minute %s"
+msgstr "第 %s 分钟执行"
+
+msgid "Every day %s"
+msgstr "每天 %s"
+
+msgid "%s %s (Today)"
+msgstr "%s %s (今天)"
+
+msgid "%s %s (Tomorrow)"
+msgstr "%s %s (明天)"

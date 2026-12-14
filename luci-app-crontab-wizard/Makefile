@@ -12,7 +12,7 @@ MAINTAINER:=Rafał Wabik <4Rafal@gmail.com>
 LUCI_DESCRIPTION:=Graphical scheduled tasks manager and configurator for crontab.
 LUCI_DEPENDS:=
 PKG_VERSION:=1.1.0
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk
