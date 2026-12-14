@@ -5,6 +5,9 @@ root=$1
 src="$root/usr/libexec/rpcd/fwlive"
 mkdir -p "$root/usr/libexec/fwlive-poll"
 install -m 0600 ./current/admission.sh "$root/usr/libexec/fwlive-poll/admission.sh"
+wan="$root/usr/libexec/fwlive-wan-native"
+install -d -m 0700 "$wan"
+install -m 0600 ./current/wan/*.uc ./current/wan/toggle.sh "$wan/"
 for mode in stock guarded; do
 	case "$mode" in
 		stock) companion=fwlive-stock.sh; expected_reads=0 ;;
@@ -23,8 +26,13 @@ for mode in stock guarded; do
 	  print "\tpoll_admitted_fetch " mode " \"$_poll_args\""
 	  admission++; next
 	 }
+	 $0 == "\t\t\t\tenable_wan_logging" || $0 == "\t\t\t\tdisable_wan_logging" {
+	  print "\t\t\t\t. /usr/libexec/fwlive-wan-native/toggle.sh"
+	  if ($1 == "enable_wan_logging") { print "\t\t\t\tnative_wan_toggle enable"; enable++; next }
+	  print "\t\t\t\tnative_wan_toggle disable"; disable++; next
+	 }
 	 { print }
-	 END { if (path != 1 || status != 1 || read != expected_reads || admission != 1) exit 1 }
+	 END { if (path != 1 || status != 1 || read != expected_reads || admission != 1 || enable != 1 || disable != 1) exit 1 }
 	' "$src" >"$root/usr/libexec/fwlive-poll/$companion"
 	chmod 0700 "$root/usr/libexec/fwlive-poll/$companion"
 	sh -n "$root/usr/libexec/fwlive-poll/$companion"

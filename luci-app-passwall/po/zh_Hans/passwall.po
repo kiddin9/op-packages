@@ -3655,8 +3655,3 @@ msgstr "对走代理的域名过滤 AAAA（IPv6）解析记录。当上游节点
 msgid "Experimental feature. Ensure your proxy node supports IPv6 outbound, or keep 'Advanced DNS -> Filter Proxy Host IPv6' enabled to prevent AAAA connection timeouts."
 msgstr "实验性功能。请确保代理节点具备原生 IPv6 出口，否则请保持『高级 DNS -> 过滤代理域名 IPv6』开启以避免 AAAA 连接超时。"
 
-msgid "Bridge L2 Traffic TProxy (bridge-nf-call)"
-msgstr "网桥二层流量透明劫持 (bridge-nf-call)"
-
-msgid "Keep disabled on standard main routers, side-routers, or Docker hosts to avoid L2 bridge loops. Enable only for transparent bridge or optical-modem IPv6 Relay topologies where LAN packets cross br-lan at Layer 2."
-msgstr "标准主路由、旁路由或安装 Docker 的环境请保持关闭，避免同网段二层桥接流量回环；仅在透明网桥或光猫下挂二级桥接 / IPv6 中继（Relay）拓扑下开启。"

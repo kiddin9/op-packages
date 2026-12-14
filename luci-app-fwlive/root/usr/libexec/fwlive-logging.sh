@@ -2281,7 +2281,9 @@ wan_log_lock_toggle() {
 }
 
 wan_log_toggle_preamble() {
-	wan_log_capture_toggle "${1-}" || return 1
+	if [ "${2-}" != captured ]; then
+		wan_log_capture_toggle "${1-}" || return 1
+	fi
 	wan_log_lock_toggle
 }
 
@@ -2301,7 +2303,7 @@ wan_log_operation_selection_matches() {
 }
 
 enable_wan_logging() {
-	wan_log_toggle_preamble enable || return 0
+	wan_log_toggle_preamble enable "${1-}" || return 0
 	current=$(wan_zone_log_value "$WAN_LOG_OPERATION_WRITE_ID")
 	if wan_filter_log_enabled "$current"; then
 		# Already-on with a lost baseline: reconstruct the value before this
@@ -2387,7 +2389,7 @@ enable_wan_logging() {
 
 disable_wan_logging() {
 	WAN_LOG_DISABLE_IDENTITY_READY=0
-	wan_log_toggle_preamble || return 0
+	wan_log_toggle_preamble disable "${1-}" || return 0
 	WAN_LOG_DISABLE_SELECTOR="$zone"
 	WAN_LOG_DISABLE_IDENTITY_NAME="$WAN_LOG_OPERATION_NAME"
 	WAN_LOG_DISABLE_IDENTITY_NETWORK="$WAN_LOG_OPERATION_NETWORK"

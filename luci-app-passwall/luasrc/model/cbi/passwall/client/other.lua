@@ -472,11 +472,6 @@ if has_tproxy and has_ipv6_tproxy then
 	o.rmempty = false
 end
 
-o = s:option(Flag, "bridge_nf_call", translate("Bridge L2 Traffic TProxy (bridge-nf-call)"),
-	translate("Keep disabled on standard main routers, side-routers, or Docker hosts to avoid L2 bridge loops. Enable only for transparent bridge or optical-modem IPv6 Relay topologies where LAN packets cross br-lan at Layer 2."))
-o.default = "0"
-o.rmempty = false
-
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings
 if has_singbox then

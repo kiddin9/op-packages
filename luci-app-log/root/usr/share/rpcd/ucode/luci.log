@@ -1,15 +1,15 @@
 #!/usr/bin/env ucode
 // SPDX-License-Identifier: Apache-2.0
-// rpcd ucode backend for luci-app-log
+// rpcd ucode backend for luci-app-log (100% POSIX ERE regex compliant)
 
 'use strict';
 
-import { access, basename, lsdir, open, popen, readfile, realpath, stat, unlink } from 'fs';
+import { access, basename, glob, lsdir, open, popen, readfile, realpath, stat, unlink } from 'fs';
 import { cursor } from 'uci';
 
 function getUptimeInfo() {
 	let raw = trim(readfile('/proc/uptime') || '');
-	let parts = split(raw, /\s+/);
+	let parts = split(raw, /[[:space:]]+/);
 	let uptime_sec = +(parts[0] || 0);
 	let now_sec = time();
 	let now_ms = now_sec * 1000;
@@ -60,6 +60,14 @@ function getReleaseString() {
 	return pretty?.[1] || 'OpenWrt';
 }
 
+function findDmesgBinary() {
+	for (let candidate in ['/usr/bin/dmesg', '/bin/dmesg', '/sbin/dmesg', '/usr/sbin/dmesg']) {
+		if (access(candidate, 'x'))
+			return candidate;
+	}
+	return 'PATH=/usr/sbin:/usr/bin:/sbin:/bin dmesg';
+}
+
 function isAllowedLogPath(path, uciLogFile) {
 	if (type(path) != 'string' || !length(path) || index(path, '\0') >= 0)
 		return null;
@@ -85,7 +93,6 @@ function isAllowedLogPath(path, uciLogFile) {
 		return rp;
 
 	if (substr(rp, 0, 5) == '/tmp/') {
-		// Reject sensitive runtime state/session/cache files under /tmp
 		if (substr(rp, 0, 10) == '/tmp/luci-' ||
 		    substr(rp, 0, 9) == '/tmp/run/' ||
 		    substr(rp, 0, 11) == '/tmp/state/' ||
@@ -117,7 +124,6 @@ function tailReadFile(rp, maxBytes) {
 	if (st.size > limit) {
 		if (fp.seek(st.size - limit, 0)) {
 			truncated = true;
-			// Discard partial first line when seeked into middle of file
 			fp.read('line');
 		}
 	}
@@ -160,15 +166,12 @@ function collectLogFiles() {
 		});
 	};
 
-	// 1. Pstore crash / panic logs
 	for (let name in (lsdir('/sys/fs/pstore') || []))
 		addCandidate(`/sys/fs/pstore/${name}`, 'pstore');
 
-	// 2. Configured persistent system log file
 	if (length(cfg.log_file))
 		addCandidate(cfg.log_file, 'system');
 
-	// 3. /var/log and 1 level of subdirectories
 	for (let baseDir in ['/var/log', '/tmp/log']) {
 		for (let entry in (lsdir(baseDir) || [])) {
 			let full = `${baseDir}/${entry}`;
@@ -185,7 +188,6 @@ function collectLogFiles() {
 		}
 	}
 
-	// 4. Common plugin logs under /tmp and /tmp/<plugin>
 	for (let entry in (lsdir('/tmp') || [])) {
 		if (entry == 'log' || substr(entry, 0, 5) == 'luci-')
 			continue;
@@ -212,6 +214,51 @@ function collectLogFiles() {
 	});
 
 	return files;
+}
+
+function ensureLegacySubtabsCleaned() {
+	let menuPath = '/usr/share/luci/menu.d/luci-mod-status.json';
+	let bakPath = '/usr/share/luci/menu.d/.luci-mod-status.json.bak';
+	if (stat(menuPath)?.type != 'file')
+		return false;
+
+	let raw = readfile(menuPath) || '';
+	if (index(raw, 'admin/status/logs/dmesg') < 0 && index(raw, 'admin/status/logs/syslog') < 0)
+		return false;
+
+	let rf = open(menuPath, 'r');
+	let data = null;
+	if (rf) {
+		try { data = json(rf); } catch (e) { data = null; }
+		rf.close();
+	}
+	if (type(data) != 'object')
+		return false;
+
+	if (!('admin/status/logs/syslog' in data) && !('admin/status/logs/dmesg' in data))
+		return false;
+
+	if (!stat(bakPath)) {
+		let bf = open(bakPath, 'w');
+		if (bf) {
+			bf.write(raw);
+			bf.close();
+		}
+	}
+
+	delete data['admin/status/logs/syslog'];
+	delete data['admin/status/logs/dmesg'];
+
+	let wf = open(menuPath, 'w');
+	if (!wf)
+		return false;
+	wf.write(sprintf('%J\n', data));
+	wf.close();
+
+	for (let cfile in (glob('/tmp/luci-indexcache*') || []))
+		unlink(cfile);
+
+	return true;
 }
 
 const methods = {
@@ -244,7 +291,8 @@ const methods = {
 				log_file_exists: logFileExists,
 				log_file_size: logFileSize,
 				pstore_count: length(pstoreFiles),
-				pstore_files: pstoreFiles
+				pstore_files: pstoreFiles,
+				menu_cleaned: ensureLegacySubtabsCleaned()
 			};
 		}
 	},
@@ -254,15 +302,16 @@ const methods = {
 		call: function(req) {
 			let maxLines = +(req.args?.lines || 0);
 			let up = getUptimeInfo();
+			let dmesgCmd = findDmesgBinary();
 			let raw = '';
 
-			let fp = popen('/bin/dmesg -r 2>/dev/null');
+			let fp = popen(`${dmesgCmd} -r 2>/dev/null`);
 			if (fp) {
 				raw = fp.read('all') || '';
 				fp.close();
 			}
 			if (!length(raw)) {
-				fp = popen('/bin/dmesg 2>/dev/null');
+				fp = popen(`${dmesgCmd} 2>/dev/null`);
 				if (fp) {
 					raw = fp.read('all') || '';
 					fp.close();
@@ -279,12 +328,14 @@ const methods = {
 					continue;
 
 				let isCont = false;
+				let hasPri = false;
 				let sev = 6;
 				let fac = 0;
 				let rest = line;
 
 				let pm = match(line, /^<([0-9]+|c)>(.*)$/);
 				if (pm) {
+					hasPri = true;
 					rest = pm[2];
 					if (pm[1] == 'c') {
 						isCont = true;
@@ -299,6 +350,9 @@ const methods = {
 						lastFac = fac;
 					}
 				}
+				else if (substr(line, 0, 1) == ' ' || substr(line, 0, 1) == '\t') {
+					isCont = true;
+				}
 
 				if (isCont && length(entries) > 0) {
 					let prev = entries[length(entries) - 1];
@@ -308,10 +362,16 @@ const methods = {
 
 				let ktime = null;
 				let msg = rest;
-				let tm = match(rest, /^\[\s*([0-9]+(?:\.[0-9]+)?)\]\s*(.*)$/);
+				// Pure POSIX ERE: group 1 = float seconds, group 2 = fractional part, group 3 = message
+				let tm = match(rest, /^\[[[:space:]]*([0-9]+(\.[0-9]+)?)\][[:space:]]*(.*)$/);
 				if (tm) {
 					ktime = +tm[1];
-					msg = tm[2];
+					msg = tm[3];
+				}
+				else if (!hasPri && length(entries) > 0) {
+					let prev = entries[length(entries) - 1];
+					prev.msg = prev.msg + '\n' + rest;
+					continue;
 				}
 
 				let wallTime = (ktime != null)
@@ -356,7 +416,9 @@ const methods = {
 				}
 			}
 
-			let cmd = access('/sbin/logread', 'x') ? '/sbin/logread' : '/usr/sbin/logread';
+			let cmd = access('/sbin/logread', 'x')
+				? '/sbin/logread'
+				: (access('/usr/sbin/logread', 'x') ? '/usr/sbin/logread' : 'PATH=/usr/sbin:/usr/bin:/sbin:/bin logread');
 			let content = '';
 			let fp = popen(`${cmd} 2>/dev/null`);
 			if (fp) {
@@ -404,8 +466,7 @@ const methods = {
 		args: { text: '' },
 		call: function(req) {
 			let rawText = (type(req.args?.text) == 'string') ? trim(req.args.text) : '';
-			// Strip control characters
-			rawText = replace(rawText, /[\x00-\x1f\x7f]/g, ' ');
+			rawText = replace(rawText, /[[:cntrl:]]/g, ' ');
 			if (length(rawText) > 120)
 				rawText = substr(rawText, 0, 120);
 			if (!length(rawText))
@@ -425,12 +486,17 @@ const methods = {
 			}
 			catch (e) {}
 
-			if (!wrote && access('/usr/bin/logger', 'x')) {
-				let safe = replace(formatted, /'/g, '');
-				let fp = popen(`/usr/bin/logger -t luci-log -p user.notice '${safe}' 2>/dev/null`);
-				if (fp) {
-					fp.close();
-					wrote = true;
+			if (!wrote) {
+				let loggerCmd = access('/usr/bin/logger', 'x')
+					? '/usr/bin/logger'
+					: (access('/bin/logger', 'x') ? '/bin/logger' : null);
+				if (loggerCmd) {
+					let safe = replace(formatted, /'/g, '');
+					let fp = popen(`${loggerCmd} -t luci-log -p user.notice '${safe}' 2>/dev/null`);
+					if (fp) {
+						fp.close();
+						wrote = true;
+					}
 				}
 			}
 

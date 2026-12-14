@@ -312,9 +312,6 @@ msgstr "发现 %d 个上次异常死机/重启残留的 pstore 崩溃转储（%s
 msgid "Inspect Crash Log"
 msgstr "立即查看崩溃日志"
 
-msgid "System Log"
-msgstr "系统日志"
-
 msgid "Uptime: %s"
 msgstr "已运行：%s"
 
@@ -335,6 +332,9 @@ msgstr "诊断报告"
 
 msgid "Log Settings"
 msgstr "日志设置"
+
+msgid "System Log"
+msgstr "系统日志"
 
 msgid "Kernel Log"
 msgstr "内核日志"

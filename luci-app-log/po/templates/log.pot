@@ -309,9 +309,6 @@ msgstr ""
 msgid "Inspect Crash Log"
 msgstr ""
 
-msgid "System Log"
-msgstr ""
-
 msgid "Uptime: %s"
 msgstr ""
 
@@ -331,6 +328,9 @@ msgid "Diagnostic Report"
 msgstr ""
 
 msgid "Log Settings"
+msgstr ""
+
+msgid "System Log"
 msgstr ""
 
 msgid "Kernel Log"

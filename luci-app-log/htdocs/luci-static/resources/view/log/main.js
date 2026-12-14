@@ -386,6 +386,53 @@ function normalizeUbusSyslog(list) {
 	return out;
 }
 
+function splitKernelTagAndBody(rawMsg, fallbackTag) {
+	const msg = String(rawMsg || '');
+	const std = msg.match(new RegExp('^([A-Za-z0-9_./+-]{2,36})(?:\\[(\\d+)\\])?:\\s+(.*)$', 's'));
+	if (std)
+		return { tag: std[1], pid: std[2] || '', body: std[3] };
+	const drv = msg.match(new RegExp('^([A-Za-z0-9_+-]{2,28})\\s+([0-9a-fA-F]{2,4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\\.[0-9a-fA-F]|[A-Za-z0-9_.:-]+):\\s+(.*)$', 's'));
+	if (drv && drv[1] !== 'Command' && drv[1] !== 'Kernel' && drv[1] !== 'Memory')
+		return { tag: drv[1], pid: '', body: drv[2] + ': ' + drv[3] };
+	return { tag: fallbackTag || 'kernel', pid: '', body: msg };
+}
+
+function synthesizeKernelFromSyslog(syslogEntries, bootTimeMs) {
+	if (!Array.isArray(syslogEntries))
+		return [];
+	const out = [];
+	const reKtime = new RegExp('^\\[\\s*(\\d+(?:\\.\\d+)?)\\]\\s*(.*)$', 's');
+	for (let i = 0; i < syslogEntries.length; i++) {
+		const s = syslogEntries[i];
+		if (s.origin !== 'klog-fwd')
+			continue;
+		let ktime = null;
+		let cleanMsg = s.body;
+		const m = cleanMsg.match(reKtime);
+		if (m) {
+			ktime = parseFloat(m[1]);
+			cleanMsg = m[2];
+		}
+		const parsed = splitKernelTagAndBody(cleanMsg, 'kernel');
+		const wallTime = (ktime != null && bootTimeMs > 0) ? Math.round(bootTimeMs + ktime * 1000) : s.time;
+		out.push({
+			uid: 'kfb-' + s.seq,
+			seq: out.length + 1,
+			origin: 'kernel',
+			time: wallTime,
+			ktime: ktime,
+			facility: 0,
+			facilityName: 'kern',
+			severity: s.severity,
+			tag: parsed.tag,
+			pid: parsed.pid,
+			body: parsed.body,
+			raw: (ktime != null ? ('[' + ktime.toFixed(6) + '] ') : '') + cleanMsg
+		});
+	}
+	return out;
+}
+
 function normalizeKernelEntries(entries) {
 	if (!Array.isArray(entries))
 		return [];
@@ -396,7 +443,7 @@ function normalizeKernelEntries(entries) {
 			continue;
 		const sev = typeof item.severity === 'number' ? (item.severity & 7) : 6;
 		const fac = typeof item.facility === 'number' ? item.facility : 0;
-		const parsed = splitTagAndBody(item.msg, fac === 0 ? 'kernel' : 'procd');
+		const parsed = splitKernelTagAndBody(item.msg, fac === 0 ? 'kernel' : 'procd');
 		const kprefix = item.ktime != null ? ('[' + item.ktime.toFixed(6) + '] ') : '';
 
 		out.push({
@@ -653,7 +700,7 @@ return view.extend({
 		const [ sysInfo, syslogData, kernelData, fileList ] = await Promise.all([
 			L.resolveDefault(callGetSysInfo(), {}),
 			this.fetchSyslogData(this.prefs.fetchLimit),
-			L.resolveDefault(callGetKernelLog(this.prefs.fetchLimit), { entries: [] }),
+			L.resolveDefault(callGetKernelLog(Number(this.prefs.fetchLimit) || 0), { entries: [] }),
 			L.resolveDefault(callListLogFiles(), { files: [] }),
 			L.resolveDefault(uci.load('system'), null)
 		]);
@@ -662,6 +709,8 @@ return view.extend({
 		this.syslogEntries = syslogData.entries || [];
 		this.syslogMode = syslogData.mode;
 		this.kernelEntries = normalizeKernelEntries(kernelData.entries || []);
+		if (!this.kernelEntries.length && this.syslogEntries.length)
+			this.kernelEntries = synthesizeKernelFromSyslog(this.syslogEntries, this.sysInfo.boot_time_ms || 0);
 		this.logFiles = Array.isArray(fileList.files) ? fileList.files : [];
 
 		if (this.logFiles.length > 0)
@@ -670,24 +719,82 @@ return view.extend({
 		return true;
 	},
 
+	flushMenuCaches() {
+		try {
+			if (ui.menu && typeof ui.menu.flushCache === 'function')
+				ui.menu.flushCache();
+		}
+		catch (e) {}
+		try {
+			if (window.sessionStorage) {
+				const keys = [];
+				for (let i = 0; i < window.sessionStorage.length; i++) {
+					const k = window.sessionStorage.key(i);
+					if (k && (k.indexOf('menu') >= 0 || k.indexOf('luci') >= 0 || k.indexOf('aurora') >= 0))
+						keys.push(k);
+				}
+				keys.forEach(function(k) { window.sessionStorage.removeItem(k); });
+			}
+		}
+		catch (e) {}
+	},
+
+	hideThemeLegacySubtabs() {
+		const rootEl = this.dom && this.dom.root;
+		let foundLegacy = false;
+
+		const directBars = document.querySelectorAll('#tabmenu, .tabmenu, #maincontent > ul.tabs, #maincontent > .container > ul.tabs');
+		directBars.forEach(function(el) {
+			if (!rootEl || !rootEl.contains(el))
+				el.style.display = 'none';
+		});
+
+		// Universal geometric detector for modern Tailwind/SPA themes (e.g. luci-theme-aurora / shadcn / footstrap)
+		const mainArea = document.querySelector('#maincontent') || document.querySelector('main');
+		if (mainArea && rootEl && typeof mainArea.querySelectorAll === 'function') {
+			const links = mainArea.querySelectorAll('a[href*="/status/logs/"]');
+			links.forEach(function(a) {
+				if (rootEl.contains(a))
+					return;
+				let box = a.parentElement;
+				while (box && box.parentElement && box.parentElement !== mainArea && !box.parentElement.contains(rootEl)) {
+					box = box.parentElement;
+				}
+				if (box && !box.contains(rootEl)) {
+					const allAnchors = box.querySelectorAll('a[href]');
+					let onlyLogSubtabs = allAnchors.length > 0;
+					allAnchors.forEach(function(x) {
+						const h = x.getAttribute('href') || '';
+						if (h.indexOf('/status/logs') < 0)
+							onlyLogSubtabs = false;
+					});
+					if (onlyLogSubtabs) {
+						box.style.display = 'none';
+						foundLegacy = true;
+					}
+				}
+			});
+		}
+
+		if (foundLegacy || (this.sysInfo && this.sysInfo.menu_cleaned))
+			this.flushMenuCaches();
+	},
+
 	ensureStylesheet() {
-		const cssHref = L.resource('log/log.css');
-		if (!document.querySelector('link[data-luci-app-log]')) {
-			const link = document.createElement('link');
+		const ver = '1.0.2';
+		const cssHref = L.resource('log/log.css') + '?v=' + ver;
+		let link = document.querySelector('link[data-luci-app-log]');
+		if (!link) {
+			link = document.createElement('link');
 			link.rel = 'stylesheet';
+			link.setAttribute('data-luci-app-log', ver);
 			link.href = cssHref;
-			link.setAttribute('data-luci-app-log', '1');
 			document.head.appendChild(link);
 		}
-		// Hide stale legacy LuCI tabmenu if any theme still renders empty child tabs
-		setTimeout(function() {
-			const tabMenus = document.querySelectorAll('#tabmenu, ul.tabs');
-			tabMenus.forEach(function(el) {
-				const links = el.querySelectorAll('a[href*="/admin/status/logs/"]');
-				if (links.length > 0 && el.querySelectorAll('a').length === links.length)
-					el.style.display = 'none';
-			});
-		}, 0);
+		else if (link.getAttribute('data-luci-app-log') !== ver) {
+			link.setAttribute('data-luci-app-log', ver);
+			link.href = cssHref;
+		}
 	},
 
 	getActiveSourceDataset() {
@@ -891,16 +998,23 @@ return view.extend({
 				this.syslogMode = sdata.mode;
 			}
 			else if (tab === 'dmesg') {
-				const kdata = await callGetKernelLog(limit);
-				this.kernelEntries = normalizeKernelEntries(kdata.entries || []);
+				const kdata = await L.resolveDefault(callGetKernelLog(Number(limit) || 0), { entries: [] });
+				const normK = normalizeKernelEntries(kdata.entries || []);
+				if (normK.length > 0)
+					this.kernelEntries = normK;
+				else if (this.syslogEntries.length > 0)
+					this.kernelEntries = synthesizeKernelFromSyslog(this.syslogEntries, this.sysInfo.boot_time_ms || 0);
 			}
 			else {
 				const [ sdata, kdata ] = await Promise.all([
 					this.fetchSyslogData(limit),
-					callGetKernelLog(limit)
+					L.resolveDefault(callGetKernelLog(Number(limit) || 0), { entries: [] })
 				]);
 				this.syslogEntries = sdata.entries;
-				this.kernelEntries = normalizeKernelEntries(kdata.entries || []);
+				const normK = normalizeKernelEntries(kdata.entries || []);
+				this.kernelEntries = normK.length > 0
+					? normK
+					: synthesizeKernelFromSyslog(this.syslogEntries, this.sysInfo.boot_time_ms || 0);
 			}
 			this.state.lastUpdatedMs = Date.now();
 			this.refreshUI(false);
@@ -1588,7 +1702,6 @@ return view.extend({
 		// Header & System KPI Meta
 		const headerEl = E('div', { 'class': 'll-header' }, [
 			E('div', { 'class': 'll-title-wrap' }, [
-				E('h2', { 'class': 'll-title' }, [ _('System Log') ]),
 				E('div', { 'class': 'll-meta-pills' }, [
 					E('span', { 'class': 'll-meta-pill' }, [ _('Uptime: %s').format(formatUptime(this.sysInfo.uptime_sec)) ]),
 					E('span', { 'class': 'll-meta-pill' }, [ _('Buffer: %d KiB').format(this.sysInfo.log_size || 64) ]),
@@ -2083,6 +2196,9 @@ return view.extend({
 
 		this.refreshUI(true);
 		this.setupPolling();
+		this.hideThemeLegacySubtabs();
+		setTimeout(() => this.hideThemeLegacySubtabs(), 50);
+		setTimeout(() => this.hideThemeLegacySubtabs(), 250);
 
 		return this.dom.root;
 	}

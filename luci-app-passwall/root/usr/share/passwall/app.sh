@@ -2383,19 +2383,11 @@ start() {
 				[ -n "$bridge_nf_ip6t" ] && echo "bak_bridge_nf_ip6t=${bridge_nf_ip6t}"
 			} > "$_br_bak_file" 2>/dev/null
 		fi
-		local _want_br_nf=$(config_n_get @global_forwarding[0] bridge_nf_call 0)
-		if [ "$_want_br_nf" = "1" ] || has_explicit_sysctl_one "net.bridge.bridge-nf-call-iptables"; then
-			sysctl -w net.bridge.bridge-nf-call-iptables=1 >/dev/null 2>&1
-		else
+		if ! has_explicit_sysctl_one "net.bridge.bridge-nf-call-iptables"; then
 			sysctl -w net.bridge.bridge-nf-call-iptables=0 >/dev/null 2>&1
 		fi
-		if [ "$PROXY_IPV6" = "1" ]; then
-			if [ "$_want_br_nf" = "1" ] || has_explicit_sysctl_one "net.bridge.bridge-nf-call-ip6tables"; then
-				sysctl -w net.bridge.bridge-nf-call-ip6tables=1 >/dev/null 2>&1
-				echolog "  - 已启用网桥 IPv6 二层流量透明劫持 (bridge-nf-call-ip6tables=1)。"
-			else
-				sysctl -w net.bridge.bridge-nf-call-ip6tables=0 >/dev/null 2>&1
-			fi
+		if [ "$PROXY_IPV6" = "1" ] && ! has_explicit_sysctl_one "net.bridge.bridge-nf-call-ip6tables"; then
+			sysctl -w net.bridge.bridge-nf-call-ip6tables=0 >/dev/null 2>&1
 		fi
 	fi
 

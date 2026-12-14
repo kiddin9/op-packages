@@ -2,32 +2,7 @@
 	"admin/status/logs": {
 		"title": "System Log",
 		"order": 4,
-		"action": {
-			"type": "view",
-			"path": "log/main"
-		},
-		"depends": {
-			"acl": [ "luci-app-log" ]
-		}
-	},
-
-	"admin/status/logs/syslog": {
-		"title": "",
-		"order": 1,
-		"firstchild_ineligible": true,
-		"action": {
-			"type": "view",
-			"path": "log/main"
-		},
-		"depends": {
-			"acl": [ "luci-app-log" ]
-		}
-	},
-
-	"admin/status/logs/dmesg": {
-		"title": "",
-		"order": 2,
-		"firstchild_ineligible": true,
+		"wildcard": true,
 		"action": {
 			"type": "view",
 			"path": "log/main"
