@@ -1,0 +1,482 @@
+#!/usr/bin/env ucode
+// SPDX-License-Identifier: Apache-2.0
+// rpcd ucode backend for luci-app-log
+
+'use strict';
+
+import { access, basename, lsdir, open, popen, readfile, realpath, stat, unlink } from 'fs';
+import { cursor } from 'uci';
+
+function getUptimeInfo() {
+	let raw = trim(readfile('/proc/uptime') || '');
+	let parts = split(raw, /\s+/);
+	let uptime_sec = +(parts[0] || 0);
+	let now_sec = time();
+	let now_ms = now_sec * 1000;
+	let boot_time_ms = int(now_ms - (uptime_sec * 1000));
+
+	return {
+		now_ms,
+		uptime_sec,
+		boot_time_ms
+	};
+}
+
+function getSystemUciConfig() {
+	let uci = cursor();
+	let sys = null;
+
+	try {
+		uci.load('system');
+		uci.foreach('system', 'system', (s) => {
+			if (!sys)
+				sys = s;
+		});
+	}
+	catch (e) {}
+
+	return {
+		hostname: sys?.hostname || trim(readfile('/proc/sys/kernel/hostname') || 'OpenWrt'),
+		log_size: +(sys?.log_size || sys?.log_buffer_size || 64),
+		log_file: (type(sys?.log_file) == 'string') ? trim(sys.log_file) : '',
+		log_type: sys?.log_type || 'circular',
+		log_ip: sys?.log_ip || '',
+		log_port: sys?.log_port || '514',
+		log_proto: sys?.log_proto || 'udp',
+		conloglevel: +(sys?.conloglevel || 7),
+		cronloglevel: +(sys?.cronloglevel || 5),
+		klogconloglevel: +(sys?.klogconloglevel || 7)
+	};
+}
+
+function getReleaseString() {
+	let rel = readfile('/etc/openwrt_release') || '';
+	let desc = match(rel, /DISTRIB_DESCRIPTION=['"]([^'"]+)['"]/);
+	if (desc?.[1])
+		return desc[1];
+
+	let osrel = readfile('/etc/os-release') || '';
+	let pretty = match(osrel, /PRETTY_NAME=['"]([^'"]+)['"]/);
+	return pretty?.[1] || 'OpenWrt';
+}
+
+function isAllowedLogPath(path, uciLogFile) {
+	if (type(path) != 'string' || !length(path) || index(path, '\0') >= 0)
+		return null;
+
+	let rp = realpath(path);
+	if (!rp)
+		return null;
+
+	let st = stat(rp);
+	if (!st || st.type != 'file')
+		return null;
+
+	if (uciLogFile && length(uciLogFile)) {
+		let uciRp = realpath(uciLogFile);
+		if (uciRp && rp == uciRp)
+			return rp;
+	}
+
+	if (substr(rp, 0, 15) == '/sys/fs/pstore/')
+		return rp;
+
+	if (substr(rp, 0, 9) == '/var/log/' || substr(rp, 0, 9) == '/tmp/log/')
+		return rp;
+
+	if (substr(rp, 0, 5) == '/tmp/') {
+		// Reject sensitive runtime state/session/cache files under /tmp
+		if (substr(rp, 0, 10) == '/tmp/luci-' ||
+		    substr(rp, 0, 9) == '/tmp/run/' ||
+		    substr(rp, 0, 11) == '/tmp/state/' ||
+		    substr(rp, 0, 12) == '/tmp/resolv.' ||
+		    rp == '/tmp/dhcp.leases')
+			return null;
+
+		let base = basename(rp);
+		if (match(base, /(\.log(\.[0-9]+)?|_log|\.err|\.out|^dmesg|^console-ramoops|^crash)/i))
+			return rp;
+	}
+
+	return null;
+}
+
+function tailReadFile(rp, maxBytes) {
+	let st = stat(rp);
+	if (!st || st.type != 'file')
+		return { error: 'File not found' };
+
+	let limit = (type(maxBytes) == 'int' && maxBytes >= 4096 && maxBytes <= 2097152)
+		? maxBytes : 262144;
+
+	let fp = open(rp, 'r');
+	if (!fp)
+		return { error: 'Unable to open file' };
+
+	let truncated = false;
+	if (st.size > limit) {
+		if (fp.seek(st.size - limit, 0)) {
+			truncated = true;
+			// Discard partial first line when seeked into middle of file
+			fp.read('line');
+		}
+	}
+
+	let content = fp.read('all') || '';
+	fp.close();
+
+	return {
+		path: rp,
+		size: st.size,
+		mtime: st.mtime,
+		truncated,
+		content
+	};
+}
+
+function collectLogFiles() {
+	let cfg = getSystemUciConfig();
+	let seen = {};
+	let files = [];
+
+	let addCandidate = (origPath, category) => {
+		let rp = isAllowedLogPath(origPath, cfg.log_file);
+		if (!rp || seen[rp])
+			return;
+
+		let st = stat(rp);
+		if (!st || st.type != 'file')
+			return;
+
+		seen[rp] = true;
+		push(files, {
+			path: origPath,
+			realpath: rp,
+			name: basename(rp),
+			category,
+			size: st.size,
+			mtime: st.mtime,
+			is_pstore: (category == 'pstore')
+		});
+	};
+
+	// 1. Pstore crash / panic logs
+	for (let name in (lsdir('/sys/fs/pstore') || []))
+		addCandidate(`/sys/fs/pstore/${name}`, 'pstore');
+
+	// 2. Configured persistent system log file
+	if (length(cfg.log_file))
+		addCandidate(cfg.log_file, 'system');
+
+	// 3. /var/log and 1 level of subdirectories
+	for (let baseDir in ['/var/log', '/tmp/log']) {
+		for (let entry in (lsdir(baseDir) || [])) {
+			let full = `${baseDir}/${entry}`;
+			let st = stat(full);
+			if (!st)
+				continue;
+			if (st.type == 'file') {
+				addCandidate(full, 'varlog');
+			}
+			else if (st.type == 'directory') {
+				for (let sub in (lsdir(full) || []))
+					addCandidate(`${full}/${sub}`, entry);
+			}
+		}
+	}
+
+	// 4. Common plugin logs under /tmp and /tmp/<plugin>
+	for (let entry in (lsdir('/tmp') || [])) {
+		if (entry == 'log' || substr(entry, 0, 5) == 'luci-')
+			continue;
+		let full = `/tmp/${entry}`;
+		let st = stat(full);
+		if (!st)
+			continue;
+		if (st.type == 'file') {
+			addCandidate(full, 'tmp');
+		}
+		else if (st.type == 'directory' &&
+		         match(entry, /^(passwall|openclash|homeproxy|mosdns|smartdns|adguard|ddns|frp|sing-box|xray|nikki|momo|samba|nginx|upload)/i)) {
+			for (let sub in (lsdir(full) || []))
+				addCandidate(`${full}/${sub}`, entry);
+		}
+	}
+
+	sort(files, (a, b) => {
+		if (a.is_pstore != b.is_pstore)
+			return a.is_pstore ? -1 : 1;
+		if ((a.category == 'system') != (b.category == 'system'))
+			return (a.category == 'system') ? -1 : 1;
+		return (b.mtime || 0) - (a.mtime || 0);
+	});
+
+	return files;
+}
+
+const methods = {
+	getSysInfo: {
+		call: function() {
+			let up = getUptimeInfo();
+			let cfg = getSystemUciConfig();
+			let pstoreFiles = [];
+
+			for (let name in (lsdir('/sys/fs/pstore') || [])) {
+				let st = stat(`/sys/fs/pstore/${name}`);
+				if (st?.type == 'file' && st.size > 0)
+					push(pstoreFiles, name);
+			}
+
+			let logFileSize = 0;
+			let logFileExists = false;
+			if (length(cfg.log_file)) {
+				let st = stat(cfg.log_file);
+				if (st?.type == 'file') {
+					logFileExists = true;
+					logFileSize = st.size;
+				}
+			}
+
+			return {
+				...up,
+				...cfg,
+				release: getReleaseString(),
+				log_file_exists: logFileExists,
+				log_file_size: logFileSize,
+				pstore_count: length(pstoreFiles),
+				pstore_files: pstoreFiles
+			};
+		}
+	},
+
+	getKernelLog: {
+		args: { lines: 0 },
+		call: function(req) {
+			let maxLines = +(req.args?.lines || 0);
+			let up = getUptimeInfo();
+			let raw = '';
+
+			let fp = popen('/bin/dmesg -r 2>/dev/null');
+			if (fp) {
+				raw = fp.read('all') || '';
+				fp.close();
+			}
+			if (!length(raw)) {
+				fp = popen('/bin/dmesg 2>/dev/null');
+				if (fp) {
+					raw = fp.read('all') || '';
+					fp.close();
+				}
+			}
+
+			let entries = [];
+			let lastSev = 6;
+			let lastFac = 0;
+			let seq = 1;
+
+			for (let line in split(raw, '\n')) {
+				if (!length(line))
+					continue;
+
+				let isCont = false;
+				let sev = 6;
+				let fac = 0;
+				let rest = line;
+
+				let pm = match(line, /^<([0-9]+|c)>(.*)$/);
+				if (pm) {
+					rest = pm[2];
+					if (pm[1] == 'c') {
+						isCont = true;
+						sev = lastSev;
+						fac = lastFac;
+					}
+					else {
+						let pri = int(pm[1], 10);
+						sev = pri & 7;
+						fac = pri >> 3;
+						lastSev = sev;
+						lastFac = fac;
+					}
+				}
+
+				if (isCont && length(entries) > 0) {
+					let prev = entries[length(entries) - 1];
+					prev.msg = prev.msg + '\n' + rest;
+					continue;
+				}
+
+				let ktime = null;
+				let msg = rest;
+				let tm = match(rest, /^\[\s*([0-9]+(?:\.[0-9]+)?)\]\s*(.*)$/);
+				if (tm) {
+					ktime = +tm[1];
+					msg = tm[2];
+				}
+
+				let wallTime = (ktime != null)
+					? int(up.boot_time_ms + (ktime * 1000))
+					: null;
+
+				push(entries, {
+					id: seq++,
+					ktime,
+					time: wallTime,
+					facility: fac,
+					severity: sev,
+					msg
+				});
+			}
+
+			let total = length(entries);
+			if (maxLines > 0 && total > maxLines)
+				entries = slice(entries, total - maxLines);
+
+			return {
+				total,
+				boot_time_ms: up.boot_time_ms,
+				uptime_sec: up.uptime_sec,
+				entries
+			};
+		}
+	},
+
+	readExternalSyslog: {
+		args: { max_bytes: 393216 },
+		call: function(req) {
+			let cfg = getSystemUciConfig();
+			let maxBytes = +(req.args?.max_bytes || 393216);
+
+			if (length(cfg.log_file)) {
+				let rp = isAllowedLogPath(cfg.log_file, cfg.log_file);
+				if (rp) {
+					let res = tailReadFile(rp, maxBytes);
+					if (!res.error)
+						return { source_type: 'file', ...res };
+				}
+			}
+
+			let cmd = access('/sbin/logread', 'x') ? '/sbin/logread' : '/usr/sbin/logread';
+			let content = '';
+			let fp = popen(`${cmd} 2>/dev/null`);
+			if (fp) {
+				content = fp.read('all') || '';
+				fp.close();
+			}
+
+			let truncated = false;
+			if (length(content) > maxBytes) {
+				content = substr(content, length(content) - maxBytes);
+				let nl = index(content, '\n');
+				if (nl >= 0)
+					content = substr(content, nl + 1);
+				truncated = true;
+			}
+
+			return {
+				source_type: 'logread',
+				path: cmd,
+				truncated,
+				content
+			};
+		}
+	},
+
+	listLogFiles: {
+		call: function() {
+			return { files: collectLogFiles() };
+		}
+	},
+
+	readLogFile: {
+		args: { path: '', max_bytes: 262144 },
+		call: function(req) {
+			let cfg = getSystemUciConfig();
+			let rp = isAllowedLogPath(req.args?.path, cfg.log_file);
+			if (!rp)
+				return { error: 'Access denied or file does not exist' };
+
+			return tailReadFile(rp, +(req.args?.max_bytes || 262144));
+		}
+	},
+
+	writeMark: {
+		args: { text: '' },
+		call: function(req) {
+			let rawText = (type(req.args?.text) == 'string') ? trim(req.args.text) : '';
+			// Strip control characters
+			rawText = replace(rawText, /[\x00-\x1f\x7f]/g, ' ');
+			if (length(rawText) > 120)
+				rawText = substr(rawText, 0, 120);
+			if (!length(rawText))
+				rawText = 'Debug Checkpoint';
+
+			let formatted = `====== [LuCI Debug Mark] ${rawText} ======`;
+			let wrote = false;
+
+			try {
+				let logmod = require('log');
+				if (logmod?.openlog && logmod?.syslog) {
+					logmod.openlog('luci-log', 0, logmod.LOG_USER ?? 8);
+					logmod.syslog(logmod.LOG_NOTICE ?? 5, '%s', formatted);
+					logmod.closelog?.();
+					wrote = true;
+				}
+			}
+			catch (e) {}
+
+			if (!wrote && access('/usr/bin/logger', 'x')) {
+				let safe = replace(formatted, /'/g, '');
+				let fp = popen(`/usr/bin/logger -t luci-log -p user.notice '${safe}' 2>/dev/null`);
+				if (fp) {
+					fp.close();
+					wrote = true;
+				}
+			}
+
+			return {
+				ok: wrote,
+				time_ms: time() * 1000,
+				message: formatted
+			};
+		}
+	},
+
+	clearLog: {
+		args: { path: '' },
+		call: function(req) {
+			let cfg = getSystemUciConfig();
+			let rp = isAllowedLogPath(req.args?.path, cfg.log_file);
+			if (!rp)
+				return { ok: false, error: 'Access denied or file not found' };
+
+			if (substr(rp, 0, 15) == '/sys/fs/pstore/') {
+				let ok = unlink(rp);
+				return { ok: !!ok, action: 'deleted', path: rp };
+			}
+
+			let fp = open(rp, 'w');
+			if (!fp)
+				return { ok: false, error: 'Unable to truncate file' };
+			fp.close();
+
+			return { ok: true, action: 'truncated', path: rp };
+		}
+	},
+
+	restartLogd: {
+		args: { confirm: '' },
+		call: function(req) {
+			if (req.args?.confirm != 'CLEAR')
+				return { ok: false, error: 'Confirmation required' };
+
+			let fp = popen('(/etc/init.d/log restart) </dev/null >/dev/null 2>&1 &');
+			if (fp)
+				fp.close();
+
+			return { ok: true };
+		}
+	}
+};
+
+return { 'luci.log': methods };

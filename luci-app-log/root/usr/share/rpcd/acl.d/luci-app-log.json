@@ -1,0 +1,28 @@
+{
+	"luci-app-log": {
+		"description": "Grant access to enhanced system, kernel, and application logs",
+		"read": {
+			"ubus": {
+				"log": [ "read" ],
+				"luci.log": [
+					"getSysInfo",
+					"getKernelLog",
+					"readExternalSyslog",
+					"listLogFiles",
+					"readLogFile"
+				]
+			},
+			"uci": [ "system" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.log": [
+					"writeMark",
+					"clearLog",
+					"restartLogd"
+				]
+			},
+			"uci": [ "system" ]
+		}
+	}
+}

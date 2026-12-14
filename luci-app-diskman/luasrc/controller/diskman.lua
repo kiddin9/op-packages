@@ -4,24 +4,33 @@ Copyright 2019 lisaac <https://github.com/lisaac/luci-app-diskman>
 ]]--
 
 require "luci.util"
-module("luci.controller.diskman",package.seeall)
+local nixio = require "nixio"
+module("luci.controller.diskman", package.seeall)
 
-function index()
-  -- check all used executables in disk management are existed
-  local CMD = {"parted", "blkid", "smartctl"}
-  local executables_all_existed = true
-  for _, cmd in ipairs(CMD) do
-    local command = luci.sys.exec("/usr/bin/which " .. cmd)
-    if not command:match(cmd) then
-      executables_all_existed = false
-      break
+local function has_executable(cmd)
+  for _, dir in ipairs({"/usr/sbin", "/sbin", "/usr/bin", "/bin"}) do
+    if nixio.fs.access(dir .. "/" .. cmd, "x") then
+      return true
     end
   end
+  return false
+end
 
-  if not executables_all_existed then return end
-  -- entry(path, target, title, order)
-  -- set leaf attr to true to pass argument throughe url (e.g. admin/system/disk/partition/sda)
-  entry({"admin", "system", "diskman"}, alias("admin", "system", "diskman", "disks"), _("Disk Man"), 55)
+local function write_json_response(code, status_text, payload)
+  luci.http.status(code, status_text)
+  luci.http.prepare_content("application/json")
+  luci.http.write_json(payload)
+end
+
+function index()
+  if not has_executable("parted") then
+    return
+  end
+
+  local e = entry({"admin", "system", "diskman"}, alias("admin", "system", "diskman", "disks"), _("Disk Man"), 55)
+  e.dependent = false
+  e.acl_depends = { "luci-app-diskman" }
+
   entry({"admin", "system", "diskman", "disks"}, form("diskman/disks"), nil).leaf = true
   entry({"admin", "system", "diskman", "partition"}, form("diskman/partition"), nil).leaf = true
   entry({"admin", "system", "diskman", "btrfs"}, form("diskman/btrfs"), nil).leaf = true
@@ -33,119 +42,90 @@ function index()
 end
 
 function format_partition()
-  local partation_name = luci.http.formvalue("partation_name")
+  local dm = require "luci.model.diskman"
+  local partition_name = luci.http.formvalue("partation_name") or luci.http.formvalue("partition_name")
   local fs = luci.http.formvalue("file_system")
-  if not partation_name then
-    luci.http.status(500, "Partition NOT found!")
-    luci.http.write_json("Partition NOT found!")
+
+  if not dm.is_valid_dev_name(partition_name) then
+    write_json_response(400, "Bad Request", "Partition NOT found!")
     return
-  elseif not nixio.fs.access("/dev/"..partation_name) then
-    luci.http.status(500, "Partition NOT found!")
-    luci.http.write_json("Partition NOT found!")
-    return
-  elseif not fs then
-    luci.http.status(500, "no file system")
-    luci.http.write_json("no file system")
+  elseif not fs or fs == "" then
+    write_json_response(400, "Bad Request", "no file system")
     return
   end
-  local dm = require "luci.model.diskman"
-  code, msg = dm.format_partition(partation_name, fs)
-  luci.http.status(code, msg)
-  luci.http.write_json(msg)
+
+  local code, msg = dm.format_partition(partition_name, fs)
+  write_json_response(code, code == 200 and "OK" or "Internal Server Error", msg)
 end
 
 function get_disk_info(dev)
-  if not dev then
-    luci.http.status(500, "no device")
-    luci.http.write_json("no device")
-    return
-  elseif not nixio.fs.access("/dev/"..dev) then
-    luci.http.status(500, "no device")
-    luci.http.write_json("no device")
+  local dm = require "luci.model.diskman"
+  if not dm.is_valid_dev_name(dev) then
+    write_json_response(400, "Bad Request", "no device")
     return
   end
-  local dm = require "luci.model.diskman"
+
   local device_info = dm.get_disk_info(dev)
-  luci.http.status(200, "ok")
-  luci.http.prepare_content("application/json")
-  luci.http.write_json(device_info)
+  write_json_response(200, "OK", device_info)
 end
 
 function mk_p_table()
+  local dm = require "luci.model.diskman"
   local p_table = luci.http.formvalue("p_table")
   local dev = luci.http.formvalue("dev")
-  if not dev then
-    luci.http.status(500, "no device")
-    luci.http.write_json("no device")
-    return
-  elseif not nixio.fs.access("/dev/"..dev) then
-    luci.http.status(500, "no device")
-    luci.http.write_json("no device")
+
+  if not dm.is_valid_dev_name(dev) then
+    write_json_response(400, "Bad Request", { code = 1, error = "no device" })
     return
   end
-  local dm = require "luci.model.diskman"
-  if p_table == "GPT" or p_table == "MBR" then
-    p_table = p_table == "MBR" and "msdos" or "gpt"
-    local res = luci.sys.call(dm.command.parted .. " -s /dev/" .. dev .. " mktable ".. p_table)
-    if res == 0 then
-      luci.http.status(200, "ok")
-    else
-      luci.http.status(500, "command exec error")
+
+  if p_table ~= "GPT" and p_table ~= "MBR" then
+    write_json_response(400, "Bad Request", { code = 1, error = "not supported" })
+    return
+  end
+
+  -- Prevent overwriting partition table when device or any partition is in use
+  if dm.get_mount_point(dev) then
+    write_json_response(409, "Conflict", { code = 1, error = "Device is currently in use" })
+    return
+  end
+  local info = dm.get_disk_info(dev, true)
+  if info and info.partitions then
+    for _, p in ipairs(info.partitions) do
+      if (p.mount_point and p.mount_point ~= "-") or dm.is_firmware_partition(p) then
+        write_json_response(409, "Conflict", { code = 1, error = "Partition is in use or protected" })
+        return
+      end
     end
-    luci.http.prepare_content("application/json")
-    luci.http.write_json({code=res})
+  end
+
+  local label = (p_table == "MBR") and "msdos" or "gpt"
+  local rc, out = dm.exec_cmd(dm.command.parted .. " -s " .. dm.shellquote("/dev/" .. dev) .. " mktable " .. label)
+  dm.reread_partition_table(dev)
+
+  if rc == 0 then
+    write_json_response(200, "OK", { code = 0 })
   else
-    luci.http.status(404, "not support")
-    luci.http.prepare_content("application/json")
-    luci.http.write_json({code="1"})
+    write_json_response(500, "Internal Server Error", { code = rc, error = out })
   end
 end
 
 function smart_detail(dev)
-  luci.template.render("diskman/smart_detail", {dev=dev})
+  local dm = require "luci.model.diskman"
+  if not dm.is_valid_dev_name(dev) then
+    luci.http.redirect(luci.dispatcher.build_url("admin/system/diskman"))
+    return
+  end
+  luci.template.render("diskman/smart_detail", { dev = dev })
 end
 
 function smart_attr(dev)
-  local attr = { }
   local dm = require "luci.model.diskman"
-  local cmd = io.popen(dm.command.smartctl ..  " -H -A -i /dev/%s" % dev)
-  if cmd then
-    local content = cmd:read("*all")
-    local ln
-    cmd:close()
-    if content:match("NVMe Version:")then
-      for ln in string.gmatch(content,'[^\r\n]+') do
-        if ln:match("^(.-):%s+(.+)") then
-          local key, value = ln:match("^(.-):%s+(.+)")
-          attr[#attr+1]= {
-              key = key,
-              value = value
-            }
-        end
-      end
-    else
-      for ln in string.gmatch(content,'[^\r\n]+') do
-        if ln:match("^.*%d+%s+.+%s+.+%s+.+%s+.+%s+.+%s+.+%s+.+%s+.+%s+.+") then
-          local id,attrbute,flag,value,worst,thresh,type,updated,raw = ln:match("^%s*(%d+)%s+([%a%p]+)%s+(%w+)%s+(%d+)%s+(%d+)%s+(%d+)%s+([%a%p]+)%s+(%a+)%s+[%w%p]+%s+(.+)")
-          id= "%x" % id
-          if not id:match("^%w%w") then
-            id = "0%s" % id
-          end
-          attr[#attr+1]= {
-              id = id:upper(),
-              attrbute = attrbute,
-              flag  = flag,
-              value = value,
-              worst = worst,
-              thresh  = thresh,
-              type = type,
-              updated = updated,
-              raw  = raw
-            }
-        end
-      end
-    end
+  if not dm.is_valid_dev_name(dev) then
+    write_json_response(400, "Bad Request", {})
+    return
   end
-  luci.http.prepare_content("application/json")
-  luci.http.write_json(attr)
+
+  local attr = dm.get_smart_attributes(dev)
+  write_json_response(200, "OK", attr)
 end

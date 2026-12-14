@@ -8,30 +8,49 @@ require("luci.tools.webadmin")
 local dm = require "luci.model.diskman"
 local dev = arg[1]
 
-if not dev then
+if not dm.is_valid_dev_name(dev) then
   luci.http.redirect(luci.dispatcher.build_url("admin/system/diskman"))
-elseif not nixio.fs.access("/dev/"..dev) then
-  luci.http.redirect(luci.dispatcher.build_url("admin/system/diskman"))
+  return
+end
+
+local function shorten_mount_path(mp)
+  if not mp or mp == "" or mp == "-" then return "-" end
+  if mp == "/" then return "/" end
+  local parts = {}
+  for seg in mp:gmatch("[^/]+") do
+    if #seg > 14 then
+      parts[#parts + 1] = seg:sub(1, 7) .. ".." .. seg:sub(-4)
+    else
+      parts[#parts + 1] = seg
+    end
+  end
+  return "/" .. table.concat(parts, "/")
 end
 
 m = SimpleForm("partition", translate("Partition Management"), translate("Partition Disk over LuCI."))
 m.template = "diskman/cbi/xsimpleform"
 m.redirect = luci.dispatcher.build_url("admin/system/diskman")
 m:append(Template("diskman/partition_info"))
--- disable submit and reset button
 m.submit = false
 m.reset = false
 
 local disk_info = dm.get_disk_info(dev, true)
 local format_cmd = dm.get_format_cmd()
 
-local function is_firmware_partition(part)
-  local name = part.partition_name or ""
-  return name:match("^0:") or name:find("rootfs", 1, true)
-end
+local p_table_str = disk_info.p_table or "UNKNOWN"
+local disk_type_str = disk_info.type or ""
+local partitions = disk_info.partitions or {}
+local whole_disk_mount = dm.get_mount_point(dev)
+
+local is_firmware_partition = dm.is_firmware_partition
 
 local first_partition_start
-for _, part in ipairs(disk_info.partitions) do
+local disk_has_firmware = false
+for _, part in ipairs(partitions) do
+  part._raw_mount_point = part.mount_point or "-"
+  if is_firmware_partition(part) then
+    disk_has_firmware = true
+  end
   local start = tonumber(part.sec_start)
   if part.number > 0 and start then
     first_partition_start = math.min(first_partition_start or start, start)
@@ -39,34 +58,53 @@ for _, part in ipairs(disk_info.partitions) do
 end
 
 local function is_leading_free_space(part)
-  -- Bootloader data may live in the gap before the first real partition.
-  return part.number == -1 and first_partition_start and
-    tonumber(part.sec_end) < first_partition_start
+  -- Protect small unpartitioned bootloader gaps (<= 64 MiB) before the first real partition on boot/eMMC media,
+  -- without locking out large deleted first partitions on normal data drives.
+  if part.number ~= -1 or not first_partition_start then
+    return false
+  end
+  local sec_end = tonumber(part.sec_end)
+  if not sec_end or sec_end >= first_partition_start then
+    return false
+  end
+  if (disk_has_firmware or dev:match("^mmcblk%d+$")) and (tonumber(part.size) or 0) <= 64 * 1024 * 1024 then
+    return true
+  end
+  return false
 end
 
-s = m:section(Table, {disk_info}, translate("Device Info"))
--- s:option(DummyValue, "key")
--- s:option(DummyValue, "value")
+s = m:section(Table, { disk_info }, translate("Device Info"))
 s:option(DummyValue, "path", translate("Path"))
 s:option(DummyValue, "model", translate("Model"))
 s:option(DummyValue, "sn", translate("Serial Number"))
 s:option(DummyValue, "size_formated", translate("Size"))
 s:option(DummyValue, "sec_size", translate("Sector Size"))
+
 local dv_p_table = s:option(ListValue, "p_table", translate("Partition Table"))
 dv_p_table.render = function(self, section, scope)
-  -- create table only if not used by raid and no partitions on disk
-  if not disk_info.p_table:match("Raid") and (#disk_info.partitions == 0 or (#disk_info.partitions == 1 and disk_info.partitions[1].number == -1) or (disk_info.p_table:match("LOOP") and not disk_info.partitions[1].inuse)) then
-    self:value(disk_info.p_table, disk_info.p_table)
-    self:value("GPT", "GPT")
-    self:value("MBR", "MBR")
-    self.default = disk_info.p_table
+  local can_edit_pt = not p_table_str:match("Raid")
+    and not whole_disk_mount
+    and not disk_has_firmware
+    and (
+      #partitions == 0
+      or (#partitions == 1 and partitions[1].number == -1)
+      or (p_table_str == "LOOP" and (not partitions[1] or partitions[1]._raw_mount_point == "-"))
+    )
+  if can_edit_pt then
+    self.keylist = {}
+    self.vallist = {}
+    self:value(p_table_str, p_table_str)
+    if p_table_str ~= "GPT" then self:value("GPT", "GPT") end
+    if p_table_str ~= "MBR" then self:value("MBR", "MBR") end
+    self.default = p_table_str
     ListValue.render(self, section, scope)
   else
     self.template = "cbi/dvalue"
     DummyValue.render(self, section, scope)
   end
 end
-if disk_info.type:match("md") then
+
+if disk_type_str:match("md") then
   s:option(DummyValue, "level", translate("Level"))
   s:option(DummyValue, "members_str", translate("Members"))
 else
@@ -75,11 +113,12 @@ else
   s:option(DummyValue, "rota_rate", translate("Rotation Rate"))
 end
 s:option(DummyValue, "status", translate("Status"))
+
 local btn_health = s:option(Button, "health", translate("Health"))
 btn_health.render = function(self, section, scope)
   if disk_info.health then
     self.inputtitle = disk_info.health
-    if disk_info.health == "PASSED" then
+    if disk_info.health == "PASSED" or disk_info.health == "OK" or disk_info.health:match("%%$") then
       self.inputstyle = "add"
     else
       self.inputstyle = "remove"
@@ -95,68 +134,75 @@ local btn_eject = s:option(Button, "_eject")
 btn_eject.template = "diskman/cbi/disabled_button"
 btn_eject.inputstyle = "remove"
 btn_eject.render = function(self, section, scope)
-  for i, p in ipairs(disk_info.partitions) do
-    if p.mount_point ~= "-" then
+  self.view_disabled = false
+  if whole_disk_mount or disk_has_firmware or p_table_str:match("Raid") then
+    self.view_disabled = true
+  end
+  for _, p in ipairs(partitions) do
+    if p._raw_mount_point ~= "-" then
       self.view_disabled = true
       break
     end
   end
-  if disk_info.p_table:match("Raid") then
+  if not disk_type_str:match("md") and not nixio.fs.access("/sys/block/" .. dev .. "/device/delete") then
     self.view_disabled = true
   end
-  if disk_info.type:match("md") then
-    btn_eject.inputtitle = translate("Remove")
+  if disk_type_str:match("md") then
+    self.inputtitle = translate("Remove")
   else
-    btn_eject.inputtitle = translate("Eject")
+    self.inputtitle = translate("Eject")
   end
   Button.render(self, section, scope)
 end
 btn_eject.forcewrite = true
 btn_eject.write = function(self, section, value)
-  for i, p in ipairs(disk_info.partitions) do
-    if p.mount_point ~= "-" then
-      m.errmessage = p.name .. translate("is in use! please unmount it first!")
+  if whole_disk_mount then
+    m.errmessage = luci.util.pcdata(string.format(translate("%s is in use! Please unmount it first!"), dev))
+    return
+  end
+  for _, p in ipairs(partitions) do
+    if p._raw_mount_point ~= "-" or is_firmware_partition(p) then
+      m.errmessage = luci.util.pcdata(string.format(translate("%s is in use! Please unmount it first!"), p.name))
       return
     end
   end
-  if disk_info.type:match("md") then
-    luci.util.exec(dm.command.mdadm .. " --stop /dev/" .. dev)
-    luci.util.exec(dm.command.mdadm .. " --remove /dev/" .. dev)
-    for _, disk in ipairs(disk_info.members) do
-      luci.util.exec(dm.command.mdadm .. " --zero-superblock " .. disk)
+  if disk_type_str:match("md") and dm.command.mdadm then
+    luci.util.exec(dm.command.mdadm .. " --stop " .. dm.shellquote("/dev/" .. dev) .. " >/dev/null 2>&1")
+    luci.util.exec(dm.command.mdadm .. " --remove " .. dm.shellquote("/dev/" .. dev) .. " >/dev/null 2>&1")
+    for _, disk in ipairs(disk_info.members or {}) do
+      luci.util.exec(dm.command.mdadm .. " --zero-superblock " .. dm.shellquote(disk) .. " >/dev/null 2>&1")
     end
     dm.gen_mdadm_config()
-  else
-    luci.util.exec("echo 1 > /sys/block/" .. dev .. "/device/delete")
+  elseif nixio.fs.access("/sys/block/" .. dev .. "/device/delete") then
+    nixio.fs.writefile("/sys/block/" .. dev .. "/device/delete", "1\n")
   end
   luci.http.redirect(luci.dispatcher.build_url("admin/system/diskman"))
 end
--- eject: echo 1 > /sys/block/(device)/device/delete
--- rescan: echo '- - -' | tee /sys/class/scsi_host/host*/scan > /dev/null
-
 
 -- partitions info
-if not disk_info.p_table:match("Raid") then
-  s_partition_table = m:section(Table, disk_info.partitions, translate("Partitions Info"), translate("Default 1 MiB alignment, support +size{b,k,m,g,t} in End Sector"))
+if not p_table_str:match("Raid") then
+  s_partition_table = m:section(
+    Table,
+    partitions,
+    translate("Partitions Info"),
+    translate("Default 1 MiB alignment, support +size{b,k,m,g,t} or 100% in End Sector")
+  )
 
-  -- s_partition_table:option(DummyValue, "number", translate("Number"))
   s_partition_table:option(DummyValue, "name", translate("Name"))
   s_partition_table:option(DummyValue, "partition_name", translate("Partition Name"))
+
+  local function can_create_in_free_space(part)
+    return part
+      and part.number == -1
+      and not is_leading_free_space(part)
+      and (tonumber(part.size) or 0) > 1 * 1024 * 1024
+      and p_table_str ~= "UNKNOWN"
+      and p_table_str ~= "LOOP"
+  end
+
   local val_sec_start = s_partition_table:option(Value, "sec_start", translate("Start Sector"))
   val_sec_start.render = function(self, section, scope)
-    -- could create new partition
-    if disk_info.partitions[section].number == -1 and not is_leading_free_space(disk_info.partitions[section]) and disk_info.partitions[section].size > 1 * 1024 * 1024 then
-      self.template = "cbi/value"
-      Value.render(self, section, scope)
-    else
-      self.template = "cbi/dvalue"
-      DummyValue.render(self, section, scope)
-    end
-  end
-  local val_sec_end = s_partition_table:option(Value, "sec_end", translate("End Sector"))
-  val_sec_end.render = function(self, section, scope)
-    -- could create new partition
-    if disk_info.partitions[section].number == -1 and not is_leading_free_space(disk_info.partitions[section]) and disk_info.partitions[section].size > 1 * 1024 * 1024 then
+    if can_create_in_free_space(partitions[section]) then
       self.template = "cbi/value"
       Value.render(self, section, scope)
     else
@@ -166,140 +212,114 @@ if not disk_info.p_table:match("Raid") then
   end
   val_sec_start.forcewrite = true
   val_sec_start.write = function(self, section, value)
-    disk_info.partitions[section]._sec_start = value
+    partitions[section]._sec_start = value
+  end
+
+  local val_sec_end = s_partition_table:option(Value, "sec_end", translate("End Sector"))
+  val_sec_end.render = function(self, section, scope)
+    if can_create_in_free_space(partitions[section]) then
+      self.template = "cbi/value"
+      Value.render(self, section, scope)
+    else
+      self.template = "cbi/dvalue"
+      DummyValue.render(self, section, scope)
+    end
   end
   val_sec_end.forcewrite = true
   val_sec_end.write = function(self, section, value)
-    disk_info.partitions[section]._sec_end = value
+    partitions[section]._sec_end = value
   end
+
   s_partition_table:option(DummyValue, "size_formated", translate("Size"))
-  if disk_info.p_table == "MBR" then
+  if p_table_str == "MBR" then
     s_partition_table:option(DummyValue, "type", translate("Type"))
   end
   s_partition_table:option(DummyValue, "used_formated", translate("Used"))
   s_partition_table:option(DummyValue, "free_formated", translate("Free Space"))
   s_partition_table:option(DummyValue, "usage", translate("Usage"))
+
   local dv_mount_point = s_partition_table:option(DummyValue, "mount_point", translate("Mount Point"))
   dv_mount_point.rawhtml = true
   dv_mount_point.render = function(self, section, scope)
-    local new_mp = ""
-    local v_mp_d
-    for line in self["section"]["data"][section]["mount_point"]:gmatch("[^%s]+") do
-      if line == '-' then
-        new_mp = line
-        break
-      end
-      for v_mp_d in line:gmatch('[^/]+') do
-        if #v_mp_d > 12 then
-          new_mp = new_mp .. "/" .. v_mp_d:sub(1,7) .. ".." .. v_mp_d:sub(-4)
+    local raw_mp = partitions[section]._raw_mount_point or "-"
+    if raw_mp == "-" then
+      partitions[section].mount_point = "-"
+    else
+      local lines_html = {}
+      for line in raw_mp:gmatch("[^\r\n]+") do
+        if line == "swap" or line:match("^Raid Member:") then
+          lines_html[#lines_html + 1] = luci.util.pcdata(line)
         else
-          new_mp = new_mp .."/".. v_mp_d
+          local short = shorten_mount_path(line)
+          lines_html[#lines_html + 1] = string.format(
+            '<span title="%s">%s</span>',
+            luci.util.pcdata(line),
+            luci.util.pcdata(short)
+          )
         end
       end
-      new_mp = '<span title="'.. line .. '" >' ..new_mp  ..'</span>' .. "<br/>"
+      partitions[section].mount_point = table.concat(lines_html, "<br />")
     end
-    self["section"]["data"][section]["mount_point"] = new_mp
     DummyValue.render(self, section, scope)
   end
+
+  local sorted_fmts = {}
+  for k in pairs(format_cmd) do
+    sorted_fmts[#sorted_fmts + 1] = k
+  end
+  table.sort(sorted_fmts, function(a, b)
+    if a == "ext4" then return true end
+    if b == "ext4" then return false end
+    return a < b
+  end)
+
   local val_fs = s_partition_table:option(Value, "fs", translate("File System"))
   val_fs.forcewrite = true
-  val_fs.partitions = disk_info.partitions
-  for k, v in pairs(format_cmd) do
-    val_fs.format_cmd = val_fs.format_cmd and (val_fs.format_cmd ..  "," .. k) or k
-  end
-
+  val_fs.partitions = partitions
+  val_fs.format_cmd = table.concat(sorted_fmts, ",")
   val_fs.write = function(self, section, value)
-    disk_info.partitions[section]._fs = value
+    partitions[section]._fs = value
   end
   val_fs.render = function(self, section, scope)
-    local part = disk_info.partitions[section]
-    -- Keep firmware partitions read-only in the filesystem column.
-    if not is_firmware_partition(part) and part.mount_point == "-" and part.number ~= -1 and part.type ~= "extended" then
+    local part = partitions[section]
+    if not is_firmware_partition(part)
+      and part._raw_mount_point == "-"
+      and part.number ~= -1
+      and part.type ~= "extended"
+      and #sorted_fmts > 0
+    then
       self.template = "diskman/cbi/format_button"
       self.inputstyle = "reset"
-      self.inputtitle = disk_info.partitions[section].fs == "raw" and translate("Format") or disk_info.partitions[section].fs
+      self.inputtitle = (part.fs == "raw") and translate("Format") or part.fs
       Button.render(self, section, scope)
-      -- self:reset_values()
-      -- self.keylist = {}
-      -- self.vallist = {}
-      -- for k, v in pairs(format_cmd) do
-      --   self:value(k,k)
-      -- end
-      -- self.default = disk_info.partitions[section].fs
     else
-      -- self:reset_values()
-      -- self.keylist = {}
-      -- self.vallist = {}
       self.template = "cbi/dvalue"
       DummyValue.render(self, section, scope)
     end
   end
-  -- btn_format = s_partition_table:option(Button, "_format")
-  -- btn_format.template = "diskman/cbi/format_button"
-  -- btn_format.partitions = disk_info.partitions
-  -- btn_format.render = function(self, section, scope)
-  --   if disk_info.partitions[section].mount_point == "-" and disk_info.partitions[section].number ~= -1 and disk_info.partitions[section].type ~= "extended" then
-  --     self.inputtitle = translate("Format")
-  --     self.template = "diskman/cbi/disabled_button"
-  --     self.view_disabled = false
-  --     self.inputstyle = "reset"
-  --     for k, v in pairs(format_cmd) do
-  --       self:depends("val_fs", "k")
-  --     end
-  --   -- elseif disk_info.partitions[section].mount_point ~= "-" and disk_info.partitions[section].number ~= -1 then
-  --   --   self.inputtitle = "Format"
-  --   --   self.template = "diskman/cbi/disabled_button"
-  --   --   self.view_disabled = true
-  --   --   self.inputstyle = "reset"
-  --   else
-  --     self.inputtitle = ""
-  --     self.template = "cbi/dvalue"
-  --   end
-  --   Button.render(self, section, scope)
-  -- end
-  -- btn_format.forcewrite = true
-  -- btn_format.write = function(self, section, value)
-  --   local partition_name = "/dev/".. disk_info.partitions[section].name
-  --   if not nixio.fs.access(partition_name) then
-  --     m.errmessage = translate("Partition NOT found!")
-  --     return
-  --   end
-  --   local fs = disk_info.partitions[section]._fs
-  --   if not format_cmd[fs] then
-  --     m.errmessage = translate("Filesystem NOT support!")
-  --     return
-  --   end
-  --   local cmd = format_cmd[fs].cmd .. " " .. format_cmd[fs].option .. " " .. partition_name
-  --   local res = luci.util.exec(cmd .. " 2>&1")
-  --   if res and res:lower():match("error+") then
-  --     m.errmessage = luci.util.pcdata(res)
-  --   else
-  --     luci.http.redirect(luci.dispatcher.build_url("admin/system/diskman/partition/" .. dev))
-  --   end
-  -- end
 
   local btn_action = s_partition_table:option(Button, "_action")
   btn_action.forcewrite = true
   btn_action.template = "diskman/cbi/disabled_button"
   btn_action.render = function(self, section, scope)
-    if is_firmware_partition(disk_info.partitions[section]) or is_leading_free_space(disk_info.partitions[section]) then
+    local part = partitions[section]
+    if is_firmware_partition(part) or is_leading_free_space(part) or p_table_str == "LOOP" then
       self.template = "cbi/dvalue"
       DummyValue.render(self, section, scope)
       return
     end
     self.template = "diskman/cbi/disabled_button"
-    -- if partition is mounted or the size < 1mb, then disable the add action
-    if disk_info.partitions[section].mount_point ~= "-" or (disk_info.partitions[section].type ~= "extended" and disk_info.partitions[section].number == -1 and disk_info.partitions[section].size <= 1 * 1024 * 1024) then
+    if part._raw_mount_point ~= "-"
+      or (part.type ~= "extended" and part.number == -1 and ((tonumber(part.size) or 0) <= 1 * 1024 * 1024 or p_table_str == "UNKNOWN"))
+    then
       self.view_disabled = true
-      -- self.inputtitle = ""
-      -- self.template = "cbi/dvalue"
-    elseif disk_info.partitions[section].type == "extended" and next(disk_info.partitions[section]["logicals"]) ~= nil then
+    elseif part.type == "extended" and type(part.logicals) == "table" and next(part.logicals) ~= nil then
       self.view_disabled = true
     else
-      -- self.template = "diskman/cbi/disabled_button"
       self.view_disabled = false
     end
-    if disk_info.partitions[section].number ~= -1 then
+
+    if part.number ~= -1 then
       self.inputtitle = translate("Remove")
       self.inputstyle = "remove"
     else
@@ -308,82 +328,108 @@ if not disk_info.p_table:match("Raid") then
     end
     Button.render(self, section, scope)
   end
-  btn_action.write = function(self, section, value)
-    if is_firmware_partition(disk_info.partitions[section]) or is_leading_free_space(disk_info.partitions[section]) then return end
-    if value == translate("New") then
-      local start_sec = disk_info.partitions[section]._sec_start and tonumber(disk_info.partitions[section]._sec_start) or tonumber(disk_info.partitions[section].sec_start)
-      local end_sec = disk_info.partitions[section]._sec_end
-      local logic_sec = tonumber(disk_info.logic_sec)
-      local align = math.max(math.ceil(tonumber(disk_info.phy_sec) / logic_sec), math.ceil(1048576 / logic_sec))
 
-      if start_sec then
-        -- for sector alignment
-        if start_sec < align then
-          start_sec = tostring(align) .. "s"
-        elseif math.fmod( start_sec, align ) ~= 0 then
-          start_sec = tostring(start_sec + align - math.fmod( start_sec, align )) .. "s"
-        else
-          start_sec = start_sec .. "s"
-        end
-      else
+  btn_action.write = function(self, section, value)
+    local part = partitions[section]
+    if not part or is_firmware_partition(part) or is_leading_free_space(part) then return end
+
+    if value == translate("New") then
+      local raw_start = tostring(part._sec_start or part.sec_start or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("[sS]$", "")
+      local raw_end = tostring(part._sec_end or part.sec_end or ""):gsub("^%s+", ""):gsub("%s+$", "")
+      local start_num = tonumber(raw_start)
+      local free_start = tonumber(part.sec_start) or 0
+      local free_end = tonumber(part.sec_end) or 0
+      local logic_sec = tonumber(disk_info.logic_sec) or 512
+      local phy_sec = tonumber(disk_info.phy_sec) or logic_sec
+      local align = math.max(math.ceil(phy_sec / logic_sec), math.ceil(1048576 / logic_sec))
+
+      if not start_num or start_num < free_start or start_num > free_end then
         m.errmessage = translate("Invalid Start Sector!")
         return
       end
-      -- support +size format for End sector
-      local end_size, end_unit = end_sec:match("^+(%d-)([bkmgtsBKMGTS])$")
-      if tonumber(end_size) and end_unit then
-        local unit ={
-          B=1,
-          S=tonumber(disk_info.logic_sec),
-          K=1024,
-          M=1048576,
-          G=1073741824,
-          T=1099511627776
+
+      -- Align start sector to 1 MiB / physical sector boundary
+      if start_num < align then
+        start_num = align
+      elseif (start_num % align) ~= 0 then
+        start_num = start_num + (align - (start_num % align))
+      end
+
+      local part_type = "primary"
+      if p_table_str == "MBR" and disk_info["extended_partition_index"] then
+        local ext_part = partitions[disk_info["extended_partition_index"]]
+        if ext_part and tonumber(ext_part.sec_start) <= start_num and tonumber(ext_part.sec_end) >= free_end then
+          part_type = "logical"
+          -- Leave room for EBR metadata before logical partition
+          if (start_num - free_start) < align then
+            start_num = start_num + align
+          end
+        end
+      end
+
+      local end_num
+      local end_size, end_unit = raw_end:match("^%+([%d%.]+)%s*([bkmgtsBKMGTS])i?[bB]?$")
+      if raw_end == "100%" then
+        end_num = free_end
+      elseif tonumber(end_size) and end_unit then
+        local unit_map = {
+          B = 1,
+          S = logic_sec,
+          K = 1024,
+          M = 1048576,
+          G = 1073741824,
+          T = 1099511627776
         }
-        end_unit = end_unit:upper()
-        end_sec = tostring(math.ceil(tonumber(end_size) * unit[end_unit] / logic_sec) + tonumber(start_sec:sub(1,-2)) - 1) .. "s"
-      elseif tonumber(end_sec) then
-        end_sec = end_sec .. "s"
+        local mult = unit_map[end_unit:upper()]
+        end_num = start_num + math.ceil((tonumber(end_size) * mult) / logic_sec) - 1
+        if end_num > free_end and (end_num - free_end) <= align then
+          end_num = free_end
+        end
       else
+        local stripped_end = raw_end:gsub("[sS]$", "")
+        end_num = tonumber(stripped_end)
+      end
+
+      if not end_num or end_num <= start_num or end_num > free_end then
         m.errmessage = translate("Invalid End Sector!")
         return
       end
-      local part_type = "primary"
 
-      if disk_info.p_table == "MBR" and disk_info["extended_partition_index"] then
-        if tonumber(disk_info.partitions[disk_info["extended_partition_index"]].sec_start) <= tonumber(start_sec:sub(1,-2)) and tonumber(disk_info.partitions[disk_info["extended_partition_index"]].sec_end) >= tonumber(end_sec:sub(1,-2)) then
-          part_type = "logical"
-          if tonumber(start_sec:sub(1,-2)) - tonumber(disk_info.partitions[section].sec_start) < align then
-            start_sec = tonumber(start_sec:sub(1,-2)) + align
-            start_sec = start_sec .."s"
-          end
-        end
-      elseif disk_info.p_table == "GPT" then
-        -- AUTOMATIC FIX GPT PARTITION TABLE
-        -- Not all of the space available to /dev/sdb appears to be used, you can fix the GPT to use all of the space (an extra 16123870 blocks) or continue with the current setting?
-        local cmd = ' printf "ok\nfix\n" | parted ---pretend-input-tty /dev/'.. dev ..' print'
-        luci.util.exec(cmd .. " 2>&1")
+      if p_table_str == "GPT" then
+        -- Automatically fix backup GPT header if disk was resized/imaged
+        luci.util.exec("printf 'Fix\\n' | " .. dm.command.parted .. " ---pretend-input-tty " .. dm.shellquote("/dev/" .. dev) .. " print >/dev/null 2>&1")
       end
 
-      -- partiton
-      local cmd = dm.command.parted .. " -s -a optimal /dev/" .. dev .. " mkpart " .. part_type .." " .. start_sec .. " " .. end_sec
-      local res = luci.util.exec(cmd .. " 2>&1")
-      if res and res:lower():match("error+") then
-        m.errmessage = luci.util.pcdata(res)
+      local cmd = string.format(
+        "%s -s -a optimal %s mkpart %s %ds %ds",
+        dm.command.parted,
+        dm.shellquote("/dev/" .. dev),
+        part_type,
+        start_num,
+        end_num
+      )
+      local rc, out = dm.exec_cmd(cmd)
+      dm.reread_partition_table(dev)
+      if rc ~= 0 then
+        m.errmessage = luci.util.pcdata(out ~= "" and out or "parted mkpart failed")
       else
         luci.http.redirect(luci.dispatcher.build_url("admin/system/diskman/partition/" .. dev))
       end
     elseif value == translate("Remove") then
-      -- remove partition
-      local number = tostring(disk_info.partitions[section].number)
-      if (not number) or (number == "") then
+      local number = tonumber(part.number)
+      if not number or number <= 0 then
         m.errmessage = translate("Partition not exists!")
         return
       end
-      local cmd = dm.command.parted .. " -s /dev/" .. dev .. " rm " .. number
-      local res = luci.util.exec(cmd .. " 2>&1")
-      if res and res:lower():match("error+") then
-        m.errmessage = luci.util.pcdata(res)
+      if part._raw_mount_point ~= "-" then
+        m.errmessage = luci.util.pcdata(string.format(translate("%s is in use! Please unmount it first!"), part.name))
+        return
+      end
+      local cmd = string.format("%s -s %s rm %d", dm.command.parted, dm.shellquote("/dev/" .. dev), number)
+      local rc, out = dm.exec_cmd(cmd)
+      dm.reread_partition_table(dev)
+      if rc ~= 0 then
+        m.errmessage = luci.util.pcdata(out ~= "" and out or "parted rm failed")
       else
         luci.http.redirect(luci.dispatcher.build_url("admin/system/diskman/partition/" .. dev))
       end

@@ -1,21 +1,16 @@
+# SPDX-License-Identifier: Apache-2.0
 #
-# Copyright (C) 2026 gSpot (https://github.com/gSpotx2f/luci-app-log)
-#
-# This is free software, licensed under the MIT License.
+# Copyright (C) 2026 OpenWrt / Kwrt Community
 #
 
 include $(TOPDIR)/rules.mk
 
-PKG_NAME:=luci-app-log-viewer
-PKG_VERSION:=1.5.0
-PKG_RELEASE:=5
-LUCI_TITLE:=Advanced syslog and kernel log (tail, search, etc)
-LUCI_DEPENDS:=+ucode +ucode-mod-fs
-LUCI_PKGARCH:=all
-#LUCI_PKGARCH:=noarch
-PKG_LICENSE:=MIT
 
-#include $(TOPDIR)/feeds/luci/luci.mk
+LUCI_TITLE:=LuCI Enhanced System & Kernel Log Viewer
+LUCI_DESCRIPTION:=Interactive log viewer and debugger replacing stock status/logs with unified timeline, scenario presets, regex search, app/crash log reader, and privacy masking.
+LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-log
+PKG_LICENSE:=Apache-2.0
+
 include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature

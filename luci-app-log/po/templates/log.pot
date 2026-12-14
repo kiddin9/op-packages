@@ -1,0 +1,493 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "All Logs"
+msgstr ""
+
+msgid "Warnings & Errors"
+msgstr ""
+
+msgid "WAN & Dial-up"
+msgstr ""
+
+msgid "Wi-Fi & Wireless"
+msgstr ""
+
+msgid "DHCP & DNS"
+msgstr ""
+
+msgid "Firewall & NAT"
+msgstr ""
+
+msgid "System & Auth"
+msgstr ""
+
+msgid "Storage & USB"
+msgstr ""
+
+msgid "PPPoE PADO Timeout (No Response from Modem)"
+msgstr ""
+
+msgid "Check whether the optical modem is in bridge mode, verify the WAN cable or VLAN ID settings, and confirm whether your ISP binds a specific MAC address."
+msgstr ""
+
+msgid "PPPoE Authentication Failed"
+msgstr ""
+
+msgid "Verify your broadband username and password, or check with your ISP whether the account is suspended or locked due to rapid redialing."
+msgstr ""
+
+msgid "PPPoE Link Dropped or Keepalive Timeout"
+msgstr ""
+
+msgid "Usually caused by ISP scheduled session reset, optical modem reboot, or unstable upstream fiber/cable link."
+msgstr ""
+
+msgid "Wi-Fi Password Mismatch or WPA3/PMF Incompatibility"
+msgstr ""
+
+msgid "The client entered an incorrect Wi-Fi password, or an older device cannot negotiate WPA3 / 802.11w (PMF). Try WPA2-PSK with 802.11w disabled if legacy clients fail to connect."
+msgstr ""
+
+msgid "5GHz DFS Radar Channel Scan / Switch"
+msgstr ""
+
+msgid "5GHz DFS channels require a 60-second silent radar check (CAC) before broadcasting and jump channels upon radar signals. Use non-DFS channels (36-48 or 149-165) for instant availability."
+msgstr ""
+
+msgid "dnsmasq Concurrent DNS Query Queue Exhausted"
+msgstr ""
+
+msgid "Upstream DNS servers are unreachable/slow, or a DNS forwarding loop exists (e.g. between dnsmasq and MosDNS/SmartDNS/proxy plugins). Check upstream DNS settings and forwarding ports."
+msgstr ""
+
+msgid "DNS Rebind Protection Blocked Private IP Answer"
+msgstr ""
+
+msgid "A domain resolved to a private LAN IP or proxy Fake-IP. Whitelist trusted internal domains under Network -> DHCP and DNS -> Rebind protection."
+msgstr ""
+
+msgid "Netfilter Conntrack Table Full (Dropping Packets)"
+msgstr ""
+
+msgid "Active connections exceeded nf_conntrack_max (common during heavy P2P/BT traffic). Check LAN clients for connection floods or raise net.netfilter.nf_conntrack_max."
+msgstr ""
+
+msgid "System Out of Memory (OOM Killer Triggered)"
+msgstr ""
+
+msgid "Available RAM was exhausted and the kernel terminated a process. Check large proxy rule-sets, /tmp tmpfs usage, or memory-heavy services."
+msgstr ""
+
+msgid "Filesystem or /tmp RAM Disk Full"
+msgstr ""
+
+msgid "Check /overlay free flash space and /tmp memory usage. Large unrotated log files in /tmp or oversized packages can exhaust writable storage."
+msgstr ""
+
+msgid "Storage or Filesystem Read/Write Error"
+msgstr ""
+
+msgid "Detected filesystem corruption or flash/USB media I/O errors. Back up your configuration immediately and inspect the storage device."
+msgstr ""
+
+msgid "Failed SSH or Web Login Attempt"
+msgstr ""
+
+msgid "If repeated attempts originate from unfamiliar public IPs, disable WAN SSH/Web exposure immediately and use WireGuard/VPN or SSH keys instead."
+msgstr ""
+
+msgid "Process Segfault or Kernel Oops / Panic"
+msgstr ""
+
+msgid "A binary or kernel driver hit an invalid memory access. Use Export Diagnostic Report to save the full call trace for firmware troubleshooting."
+msgstr ""
+
+msgid "Service Crash Loop Throttled by procd"
+msgstr ""
+
+msgid "The service exited repeatedly upon startup and was paused by procd. Check its configuration syntax, listening port conflicts, or missing runtime dependencies."
+msgstr ""
+
+msgid "Ethernet / Port Physical Carrier Lost"
+msgstr ""
+
+msgid "Ethernet cable unplugged, peer switch/modem restarted, or link speed/duplex negotiation flapped."
+msgstr ""
+
+msgid "Unable to read log file: %s"
+msgstr ""
+
+msgid "Time: %s"
+msgstr ""
+
+msgid "Boot Offset: +%ss"
+msgstr ""
+
+msgid "Facility: %s"
+msgstr ""
+
+msgid "Copied log line to clipboard"
+msgstr ""
+
+msgid "Copy failed"
+msgstr ""
+
+msgid "Copy Line"
+msgstr ""
+
+msgid "Clear Module Filter"
+msgstr ""
+
+msgid "Only This Module"
+msgstr ""
+
+msgid "Exclude Module"
+msgstr ""
+
+msgid "Filter From This Time"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Diagnostic Hint:"
+msgstr ""
+
+msgid "Unable to locate system configuration section."
+msgstr ""
+
+msgid "Debug (8)"
+msgstr ""
+
+msgid "Info (7)"
+msgstr ""
+
+msgid "Notice (6)"
+msgstr ""
+
+msgid "Warning (5)"
+msgstr ""
+
+msgid "Error (4)"
+msgstr ""
+
+msgid "Critical (2)"
+msgstr ""
+
+msgid "Debug / Verbose (5)"
+msgstr ""
+
+msgid "Normal (8)"
+msgstr ""
+
+msgid "Warnings & Errors Only (9)"
+msgstr ""
+
+msgid "Optional remote syslog IP / host"
+msgstr ""
+
+msgid "Log Buffer & Remote Syslog Settings"
+msgstr ""
+
+msgid "Memory Buffer Size (KiB)"
+msgstr ""
+
+msgid "In-RAM ring buffer size for logd (e.g. 64, 128, 256, 512)."
+msgstr ""
+
+msgid "Console Log Level"
+msgstr ""
+
+msgid "Cron Log Level"
+msgstr ""
+
+msgid "Persistent Log File"
+msgstr ""
+
+msgid "Leave empty to keep logs in RAM only and reduce flash wear."
+msgstr ""
+
+msgid "Remote Syslog Server"
+msgstr ""
+
+msgid "Restart logd service to clear the current in-memory system log buffer?"
+msgstr ""
+
+msgid "System log buffer cleared."
+msgstr ""
+
+msgid "Reset Memory Buffer"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Save & Apply"
+msgstr ""
+
+msgid "All Modules (%d)"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "Live Follow"
+msgstr ""
+
+msgid "Newest First"
+msgstr ""
+
+msgid "Oldest First"
+msgstr ""
+
+msgid "Masking: ON"
+msgstr ""
+
+msgid "Privacy Mask"
+msgstr ""
+
+msgid "Showing %d of %d entries"
+msgstr ""
+
+msgid "Folded into %d rows"
+msgstr ""
+
+msgid "Updated %s"
+msgstr ""
+
+msgid "Debug Mark (%s)"
+msgstr ""
+
+msgid "Repeated %d times (last at %s)"
+msgstr ""
+
+msgid "Click to filter module \"%s\" (Alt+Click to exclude)"
+msgstr ""
+
+msgid "No log entries available in the current source."
+msgstr ""
+
+msgid "No log entries match the active filters."
+msgstr ""
+
+msgid "Show %d Older / Remaining Rows"
+msgstr ""
+
+msgid "No persistent log files (/var/log, /tmp/*.log) or pstore crash dumps detected."
+msgstr ""
+
+msgid "Tail 384 KiB shown"
+msgstr ""
+
+msgid "Delete crash dump \"%s\"?"
+msgstr ""
+
+msgid "Truncate (empty) log file \"%s\"?"
+msgstr ""
+
+msgid "Log file cleared."
+msgstr ""
+
+msgid "Failed to clear file: %s"
+msgstr ""
+
+msgid "Delete Crash Dump"
+msgstr ""
+
+msgid "Truncate File"
+msgstr ""
+
+msgid "Crash Dump Detected:"
+msgstr ""
+
+msgid "Found %d pstore kernel crash log(s) from a previous abnormal reboot (%s)."
+msgstr ""
+
+msgid "Inspect Crash Log"
+msgstr ""
+
+msgid "System Log"
+msgstr ""
+
+msgid "Uptime: %s"
+msgstr ""
+
+msgid "Buffer: %d KiB"
+msgstr ""
+
+msgid "File: %s (%s)"
+msgstr ""
+
+msgid "Export .log"
+msgstr ""
+
+msgid "Export filtered logs with system metadata header for bug reports"
+msgstr ""
+
+msgid "Diagnostic Report"
+msgstr ""
+
+msgid "Log Settings"
+msgstr ""
+
+msgid "Kernel Log"
+msgstr ""
+
+msgid "Unified Timeline"
+msgstr ""
+
+msgid "App & Crash Logs"
+msgstr ""
+
+msgid "Quick Troubleshoot:"
+msgstr ""
+
+msgid "All"
+msgstr ""
+
+msgid "Critical+"
+msgstr ""
+
+msgid "Error+"
+msgstr ""
+
+msgid "Warning+"
+msgstr ""
+
+msgid "Notice+"
+msgstr ""
+
+msgid "Info+"
+msgstr ""
+
+msgid "Debug"
+msgstr ""
+
+msgid "Click to filter severity threshold"
+msgstr ""
+
+msgid "Search keyword or /regex/ (Press \"/\" to focus)…"
+msgstr ""
+
+msgid "Regular Expression Mode"
+msgstr ""
+
+msgid "Case Sensitive"
+msgstr ""
+
+msgid "Exclude noise (e.g. arp|DHCPREQUEST)…"
+msgstr ""
+
+msgid "All Time"
+msgstr ""
+
+msgid "Last 1 Min"
+msgstr ""
+
+msgid "Last 5 Mins"
+msgstr ""
+
+msgid "Last 15 Mins"
+msgstr ""
+
+msgid "Last 1 Hour"
+msgstr ""
+
+msgid "Maximum buffer entries fetched from backend"
+msgstr ""
+
+msgid "Last 500 Rows"
+msgstr ""
+
+msgid "Last 1000 Rows"
+msgstr ""
+
+msgid "Last 2000 Rows"
+msgstr ""
+
+msgid "Last 5000 Rows"
+msgstr ""
+
+msgid "Full Buffer (All)"
+msgstr ""
+
+msgid "Reset Filters"
+msgstr ""
+
+msgid "Every 2s"
+msgstr ""
+
+msgid "Every 3s"
+msgstr ""
+
+msgid "Every 5s"
+msgstr ""
+
+msgid "Every 10s"
+msgstr ""
+
+msgid "Manual Only"
+msgstr ""
+
+msgid "Set a debug checkpoint timestamp to isolate new logs while reproducing an issue"
+msgstr ""
+
+msgid "Set Mark"
+msgstr ""
+
+msgid "Since Mark"
+msgstr ""
+
+msgid "Write a visible checkpoint marker directly into OpenWrt syslog"
+msgstr ""
+
+msgid "Optional marker note to write into syslog:"
+msgstr ""
+
+msgid "Write Marker"
+msgstr ""
+
+msgid "Fold Duplicates"
+msgstr ""
+
+msgid "Wrap Lines"
+msgstr ""
+
+msgid "Wall Clock"
+msgstr ""
+
+msgid "Clock + Boot"
+msgstr ""
+
+msgid "Boot Seconds"
+msgstr ""
+
+msgid "Mask public IP addresses, MAC addresses, and credentials for safe sharing"
+msgstr ""
+
+msgid "Toggle dark console theme inside log viewport"
+msgstr ""
+
+msgid "Dark Console"
+msgstr ""
+
+msgid "Copied %d log lines to clipboard."
+msgstr ""
+
+msgid "Copy Filtered"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Top"
+msgstr ""
+
+msgid "Bottom"
+msgstr ""
+
+msgid "Grant access to enhanced system, kernel, and application logs"
+msgstr ""

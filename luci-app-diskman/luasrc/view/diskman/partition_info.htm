@@ -1,138 +1,306 @@
 <style type="text/css">
   #dialog_format {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    right: 0;
-    background: rgba(0, 0, 0, 0.7);
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
     display: none;
+    align-items: center;
+    justify-content: center;
     z-index: 20000;
+    padding: 1em;
   }
 
   #dialog_format .dialog_box {
-    position: relative;
-    background: rgba(255, 255, 255);
-    top: 35%;
-    width: 40%;
-    min-width: 20em;
-    margin: auto;
-    display: flex;
-    flex-wrap: wrap;
-    height:auto;
-    align-items: center;
+    background: #ffffff;
+    color: #1f2937;
+    width: 100%;
+    max-width: 400px;
+    border-radius: 8px;
+    padding: 1.25em 1.5em;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    border: 1px solid #e5e7eb;
+  }
+
+  #dialog_format .dialog_title {
+    font-size: 1.05em;
+    font-weight: 600;
+    margin-bottom: 0.5em;
   }
 
   #dialog_format .dialog_line {
-    margin-top: .5em;
-    margin-bottom: .5em;
-    margin-left: 2em;
-    margin-right: 2em;
+    margin: 0.75em 0;
   }
 
-  #dialog_format .dialog_box>h4,
-  #dialog_format .dialog_box>p,
-  #dialog_format .dialog_box>div {
-    flex-basis: 100%;
+  #dialog_format #filesystem_list {
+    width: 100%;
+    box-sizing: border-box;
   }
 
-  #dialog_format .dialog_box>img {
-    margin-right: 1em;
-    flex-basis: 32px;
+  #dialog_format #format-status {
+    display: block;
+    min-height: 1.3em;
+    margin-top: 0.35em;
+    font-size: 0.9em;
+    color: #dc2626;
+    word-break: break-word;
+  }
+
+  #dialog_format .dialog_actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5em;
+    margin-top: 1.1em;
+  }
+
+  html[data-darkmode="true"] #dialog_format .dialog_box {
+    background: #1e222a;
+    color: #e5e7eb;
+    border-color: #343a46;
+  }
+
+  html[data-darkmode="true"] #dialog_format #filesystem_list {
+    background: #262b36;
+    color: #e5e7eb;
+    border-color: #3f4756;
+  }
+
+  html[data-darkmode="true"] #dialog_format #format-status {
+    color: #f87171;
   }
 
   body.dialog-format-active {
     overflow: hidden;
-    height: 100vh;
   }
 
   body.dialog-format-active #dialog_format {
-    display: block;
+    display: flex;
   }
 </style>
 <script type="text/javascript">//<![CDATA[
+  const DISKMAN_I18N = {
+    confirmPt: <%=luci.util.serialize_json(translate("Warning! This will overwrite existing partitions! Modify the partition table?"))%>,
+    selectFs: <%=luci.util.serialize_json(translate("Please select file system!"))%>,
+    formatting: <%=luci.util.serialize_json(translate("Formatting..."))%>,
+    formatTitle: <%=luci.util.serialize_json(translate("Format Partition:"))%>,
+    formatBtn: <%=luci.util.serialize_json(translate("Format"))%>,
+    cancelBtn: <%=luci.util.serialize_json(translate("Cancel"))%>
+  };
+
+  let currentFormatPartition = "";
+
   function show_detail(dev, e) {
-    e.preventDefault()
-    window.open('<%=luci.dispatcher.build_url("admin/system/diskman/smartdetail")%>/' + dev,
-      'newwindow', 'height=560,width=720,top=160,left=350,toolbar=no,menubar=no,scrollbars=yes, resizable=no,location=no, status=no')
+    if (e) e.preventDefault();
+    window.open(
+      '<%=luci.dispatcher.build_url("admin/system/diskman/smartdetail")%>/' + encodeURIComponent(dev),
+      'diskman_smart_' + dev,
+      'height=580,width=780,top=140,left=300,toolbar=no,menubar=no,scrollbars=yes,resizable=yes,location=no,status=no'
+    );
   }
-  window.onload = function () {
-    // handle partition table
-    const init_pt_btn = function() {
-      const btn_p_table = document.getElementById("widget.cbid.table.1.p_table") || document.getElementById("cbid.table.1.p_table")
+
+  window.addEventListener("load", function () {
+    const init_pt_btn = function (retries) {
+      const btn_p_table = document.getElementById("widget.cbid.table.1.p_table") || document.getElementById("cbid.table.1.p_table");
       if (!btn_p_table) {
-        setTimeout(init_pt_btn, 500);
+        if (retries > 0) setTimeout(function () { init_pt_btn(retries - 1); }, 300);
         return;
       }
-      if (btn_p_table.type == 'hidden')
+      if (btn_p_table.type === "hidden" || btn_p_table.tagName !== "SELECT") {
         return;
-      const btn_p_table_raw_index = btn_p_table.selectedIndex
-      const val_name = document.getElementById("cbi-table-1-path").innerText.split('/').pop()
+      }
+      const btn_p_table_raw_index = btn_p_table.selectedIndex;
+      const pathEl = document.getElementById("cbi-table-1-path");
+      const val_name = pathEl ? pathEl.innerText.trim().split("/").pop() : "";
+      if (!val_name) return;
+
       btn_p_table.onchange = function () {
-        let btn_p_table_index = btn_p_table.selectedIndex
-        if (btn_p_table_index != btn_p_table_raw_index) {
-          if (confirm("<%:Warnning !! \nTHIS WILL OVERWRITE EXISTING PARTITIONS!! \nModify the partition table?%>")) {
-            let p_table = btn_p_table.options[btn_p_table_index].value
-            XHR.get('<%=luci.dispatcher.build_url("admin/system/diskman/mk_p_table")%>', { dev: val_name, p_table: p_table }, (x, res) => {
-              if (res.code == 0) {
-                location.reload();
-              }
+        const idx = btn_p_table.selectedIndex;
+        if (idx === btn_p_table_raw_index) return;
+        if (confirm(DISKMAN_I18N.confirmPt)) {
+          const p_table = btn_p_table.options[idx].value;
+          btn_p_table.disabled = true;
+          const xhr = new XHR();
+          xhr.post('<%=luci.dispatcher.build_url("admin/system/diskman/mk_p_table")%>', { dev: val_name, p_table: p_table }, function (x, res) {
+            if (res && res.code === 0) {
+              location.reload();
+            } else {
+              btn_p_table.disabled = false;
+              btn_p_table.selectedIndex = btn_p_table_raw_index;
+              alert((res && res.error) ? res.error : ("Error (" + x.status + ")"));
             }
-            );
+          });
+        } else {
+          btn_p_table.selectedIndex = btn_p_table_raw_index;
+        }
+      };
+    };
+    init_pt_btn(10);
+
+    const pathParts = location.pathname.replace(/\/+$/, "").split("/");
+    const dev = decodeURIComponent(pathParts[pathParts.length - 1] || "");
+    const btn_smart_detail = document.getElementById("cbi-table-1-health");
+    if (btn_smart_detail && dev) {
+      const trigger = btn_smart_detail.querySelector("input, button");
+      if (trigger) {
+        trigger.onclick = show_detail.bind(null, dev);
+      }
+    }
+  });
+
+  function close_dialog() {
+    document.body.classList.remove("dialog-format-active");
+    document.documentElement.style.overflowY = "";
+  }
+
+  function clear_text() {
+    const s = document.getElementById("format-status");
+    if (s) {
+      s.textContent = "";
+      s.style.color = "";
+    }
+    const b = document.getElementById("btn_format");
+    if (b) b.disabled = false;
+  }
+
+  function do_format() {
+    if (!currentFormatPartition) return;
+    const fsSelect = document.getElementById("filesystem_list");
+    const fs = fsSelect ? fsSelect.value : "";
+    const status = document.getElementById("format-status");
+    if (!fs) {
+      if (status) status.textContent = DISKMAN_I18N.selectFs;
+      return;
+    }
+    if (status) {
+      status.style.color = "#2563eb";
+      status.textContent = DISKMAN_I18N.formatting;
+    }
+    const b = document.getElementById("btn_format");
+    if (b) b.disabled = true;
+
+    const xhr = new XHR();
+    xhr.post(
+      '<%=luci.dispatcher.build_url("admin/system/diskman/format_partition")%>',
+      { partation_name: currentFormatPartition, file_system: fs },
+      function (x, res) {
+        if (x.status === 200) {
+          if (status) status.textContent = "OK";
+          location.reload();
+        } else {
+          if (b) b.disabled = false;
+          let errMsg = (typeof res === "string" && res) ? res : "";
+          if (!errMsg && x.responseText) {
+            try { errMsg = JSON.parse(x.responseText); } catch (e) { errMsg = x.responseText; }
           }
-          else {
+          if (status) {
+            status.style.color = "";
+            status.textContent = errMsg || x.statusText || ("HTTP " + x.status);
           }
         }
       }
-    };
-    init_pt_btn();
-    // handle smartinfo
-    const url = location.href.split('/')
-    const dev = url[url.length - 1]
-    const btn_smart_detail = document.getElementById("cbi-table-1-health")
-    btn_smart_detail.children[0].onclick = show_detail.bind(this, dev)
-  }
-  function close_dialog() {
-    document.body.classList.remove('dialog-format-active')
-    document.documentElement.style.overflowY = 'scroll'
-  }
-  function do_format(partation_name){
-    let fs = document.getElementById("filesystem_list").value
-    let status = document.getElementById("format-status")
-    if(!fs) {
-      status.innerHTML = "<%:Please select file system!%>"
-      return
-    }
-    status.innerHTML = "<%:Formatting..%>"
-    let b = document.getElementById('btn_format')
-    b.disabled = true
-    let xhr = new XHR()
-    xhr.post('<%=luci.dispatcher.build_url("admin/system/diskman/format_partition")%>', { partation_name: partation_name, file_system: fs }, (x, res) => {
-      if (x.status == 200) {
-        status.innerHTML = x.statusText
-        location.reload();
-      }else{
-        status.innerHTML = x.statusText
-      }
-    })
+    );
   }
 
-  function clear_text(){
-    let s = document.getElementById('format-status')
-    s.innerHTML = ""
-    let b = document.getElementById('btn_format')
-    b.disabled = false
-  }
+  function ensure_format_dialog() {
+    let dlg = document.getElementById("dialog_format");
+    if (dlg) return dlg;
 
-  function partition_format(partition_name, format_cmd, current_fs){
-    let list = ''
-    format_cmd.split(",").forEach(e => {
-      list = list + '<option value="'+e+'">'+e+'</option>'
+    dlg = document.createElement("div");
+    dlg.id = "dialog_format";
+    dlg.addEventListener("click", function (ev) {
+      if (ev.target === dlg) close_dialog();
     });
-    document.getElementById('dialog_format') || document.body.insertAdjacentHTML("beforeend", '<div id="dialog_format"><div class="dialog_box"><div class="dialog_line"></div><div class="dialog_line"><span><%:Format partation:%> <b>'+partition_name+'</b></span><br><span id="format-status" style="color: red;"></span></div><div class="dialog_line"><select id="filesystem_list" class="cbi-input-select" onchange="clear_text()">'+list+'</select></div><div class="dialog_line" style="text-align: right;"><input type="button" class="cbi-button cbi-button-apply" id="btn_format" type="submit" value="<%:Format%>" onclick="do_format(`'+partition_name+'`)" /> <input type="button"class="cbi-button cbi-button-reset" type="reset" value="<%:Cancel%>" onclick="close_dialog()" /></div><div class="dialog_line"></div></div></div>>')
-    document.body.classList.add('dialog-format-active')
-    document.documentElement.style.overflowY = 'hidden'
-    let fs_list = document.getElementById("filesystem_list")
-    fs_list.value = current_fs
+
+    const box = document.createElement("div");
+    box.className = "dialog_box";
+
+    const titleDiv = document.createElement("div");
+    titleDiv.className = "dialog_title";
+    const titleLabel = document.createElement("span");
+    titleLabel.textContent = DISKMAN_I18N.formatTitle + " ";
+    const partBold = document.createElement("b");
+    partBold.id = "dialog_format_part";
+    titleDiv.appendChild(titleLabel);
+    titleDiv.appendChild(partBold);
+
+    const statusSpan = document.createElement("span");
+    statusSpan.id = "format-status";
+
+    const selectDiv = document.createElement("div");
+    selectDiv.className = "dialog_line";
+    const selectEl = document.createElement("select");
+    selectEl.id = "filesystem_list";
+    selectEl.className = "cbi-input-select";
+    selectEl.onchange = clear_text;
+    selectDiv.appendChild(selectEl);
+
+    const actionsDiv = document.createElement("div");
+    actionsDiv.className = "dialog_actions";
+
+    const btnFmt = document.createElement("input");
+    btnFmt.type = "button";
+    btnFmt.id = "btn_format";
+    btnFmt.className = "cbi-button cbi-button-apply";
+    btnFmt.value = DISKMAN_I18N.formatBtn;
+    btnFmt.onclick = do_format;
+
+    const btnCancel = document.createElement("input");
+    btnCancel.type = "button";
+    btnCancel.className = "cbi-button cbi-button-reset";
+    btnCancel.value = DISKMAN_I18N.cancelBtn;
+    btnCancel.onclick = close_dialog;
+
+    actionsDiv.appendChild(btnFmt);
+    actionsDiv.appendChild(btnCancel);
+
+    box.appendChild(titleDiv);
+    box.appendChild(selectDiv);
+    box.appendChild(statusSpan);
+    box.appendChild(actionsDiv);
+    dlg.appendChild(box);
+    document.body.appendChild(dlg);
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && document.body.classList.contains("dialog-format-active")) {
+        close_dialog();
+      }
+    });
+
+    return dlg;
   }
-</script>
+
+  function partition_format(partition_name, format_cmd, current_fs) {
+    if (!partition_name) return;
+    currentFormatPartition = partition_name;
+    ensure_format_dialog();
+
+    const partEl = document.getElementById("dialog_format_part");
+    if (partEl) partEl.textContent = "/dev/" + partition_name;
+
+    const fsSelect = document.getElementById("filesystem_list");
+    if (fsSelect) {
+      fsSelect.innerHTML = "";
+      const fmts = (format_cmd || "").split(",").filter(Boolean);
+      let hasCurrent = false;
+      let hasExt4 = false;
+      fmts.forEach(function (fmt) {
+        const opt = document.createElement("option");
+        opt.value = fmt;
+        opt.textContent = fmt;
+        fsSelect.appendChild(opt);
+        if (fmt === current_fs) hasCurrent = true;
+        if (fmt === "ext4") hasExt4 = true;
+      });
+      if (hasCurrent) {
+        fsSelect.value = current_fs;
+      } else if (hasExt4) {
+        fsSelect.value = "ext4";
+      } else if (fmts.length > 0) {
+        fsSelect.selectedIndex = 0;
+      }
+    }
+
+    clear_text();
+    document.body.classList.add("dialog-format-active");
+    document.documentElement.style.overflowY = "hidden";
+  }
+//]]></script>

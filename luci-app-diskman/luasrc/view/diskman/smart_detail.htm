@@ -1,77 +1,200 @@
+<!DOCTYPE html>
 <html>
 <head>
-  <title>S.M.A.R.T detail of <%=dev%></title>
-  <script type="text/javascript">//<![CDATA[
-    let formData = new FormData()
-    let xhr = new XMLHttpRequest()
-    xhr.open("GET", '<%=luci.dispatcher.build_url("admin", "system", "diskman", "smartattr", dev)%>', true)
-    xhr.onload = function () {
-      let st = JSON.parse(xhr.responseText)
-      let tb = document.getElementById('smart_attr_table');
-      if (st && tb) {
-        /* clear all rows */
-        while (tb.rows.length > 1)
-          tb.deleteRow(1);
-
-        for (var i = 0; i < st.length; i++) {
-          var tr = tb.insertRow(-1);
-          tr.className = 'cbi-section-table-row cbi-rowstyle-' + ((i % 2) + 1);
-          var td = null
-            <% if dev: match("nvme") then %>
-              tr.insertCell(-1).innerHTML = st[i].key;
-          tr.insertCell(-1).innerHTML = st[i].value;
-            <% else %>
-            tr.insertCell(-1).innerHTML = st[i].id;
-          tr.insertCell(-1).innerHTML = st[i].attrbute;
-          tr.insertCell(-1).innerHTML = st[i].flag;
-          tr.insertCell(-1).innerHTML = st[i].value;
-          tr.insertCell(-1).innerHTML = st[i].worst;
-          tr.insertCell(-1).innerHTML = st[i].thresh;
-          tr.insertCell(-1).innerHTML = st[i].type;
-          tr.insertCell(-1).innerHTML = st[i].updated;
-          tr.insertCell(-1).innerHTML = st[i].raw;
-          if ((st[i].id == '05' || st[i].id == 'C5') && st[i].raw != '0') {
-            tr.style.cssText = "background-color:red !important;";
-          }
-            <% end %>
-          }
-        if (tb.rows.length == 1) {
-          var tr = tb.insertRow(-1);
-          tr.className = 'cbi-section-table-row';
-          var td = tr.insertCell(-1);
-          td.colSpan = 4;
-          td.innerHTML = '<em><br /><%:No Attrbute to display.%></em>';
-        }
-      }
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>S.M.A.R.T. - /dev/<%=pcdata(dev)%></title>
+  <style type="text/css">
+    :root {
+      --dm-bg: #f8fafc;
+      --dm-card: #ffffff;
+      --dm-text: #1f2937;
+      --dm-muted: #6b7280;
+      --dm-border: #e5e7eb;
+      --dm-th-bg: #f1f5f9;
+      --dm-row-alt: #f9fafb;
+      --dm-danger-bg: #fee2e2;
+      --dm-danger-text: #991b1b;
     }
-    xhr.send(formData)
-    //]]></script>
+    html[data-darkmode="true"] {
+      --dm-bg: #14171f;
+      --dm-card: #1e222d;
+      --dm-text: #e5e7eb;
+      --dm-muted: #9ca3af;
+      --dm-border: #323846;
+      --dm-th-bg: #262b38;
+      --dm-row-alt: #1a1e28;
+      --dm-danger-bg: #451a1a;
+      --dm-danger-text: #fca5a5;
+    }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 13px;
+      background: var(--dm-bg);
+      color: var(--dm-text);
+    }
+    .cbi-section {
+      background: var(--dm-card);
+      border: 1px solid var(--dm-border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin: 0;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    }
+    legend {
+      font-size: 15px;
+      font-weight: 600;
+      padding: 0 6px;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 8px;
+    }
+    table.cbi-section-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    table.cbi-section-table th,
+    table.cbi-section-table td {
+      padding: 7px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--dm-border);
+      white-space: nowrap;
+    }
+    table.cbi-section-table th {
+      background: var(--dm-th-bg);
+      font-weight: 600;
+      position: sticky;
+      top: 0;
+    }
+    table.cbi-section-table tr.cbi-rowstyle-2 {
+      background: var(--dm-row-alt);
+    }
+    table.cbi-section-table tr.smart-row-danger {
+      background: var(--dm-danger-bg) !important;
+      color: var(--dm-danger-text);
+      font-weight: 600;
+    }
+    .empty-msg {
+      color: var(--dm-muted);
+      padding: 14px 4px;
+    }
+  </style>
+  <script type="text/javascript">//<![CDATA[
+    (function () {
+      try {
+        if (window.opener && window.opener.document &&
+            window.opener.document.documentElement.getAttribute("data-darkmode") === "true") {
+          document.documentElement.setAttribute("data-darkmode", "true");
+        }
+      } catch (e) {}
+    })();
+
+    const SMART_I18N = {
+      key: <%=luci.util.serialize_json(translate("KEY"))%>,
+      val: <%=luci.util.serialize_json(translate("VALUE"))%>,
+      id: <%=luci.util.serialize_json(translate("ID"))%>,
+      attr: <%=luci.util.serialize_json(translate("Attribute"))%>,
+      flag: <%=luci.util.serialize_json(translate("Flag"))%>,
+      value: <%=luci.util.serialize_json(translate("Value"))%>,
+      worst: <%=luci.util.serialize_json(translate("Worst"))%>,
+      thresh: <%=luci.util.serialize_json(translate("Thresh"))%>,
+      type: <%=luci.util.serialize_json(translate("Type"))%>,
+      updated: <%=luci.util.serialize_json(translate("Updated"))%>,
+      raw: <%=luci.util.serialize_json(translate("Raw"))%>,
+      empty: <%=luci.util.serialize_json(translate("No attributes to display."))%>
+    };
+
+    window.addEventListener("DOMContentLoaded", function () {
+      const xhr = new XMLHttpRequest();
+      xhr.open("GET", '<%=luci.dispatcher.build_url("admin", "system", "diskman", "smartattr", dev)%>', true);
+      xhr.onload = function () {
+        let st = [];
+        try {
+          st = JSON.parse(xhr.responseText) || [];
+        } catch (e) {
+          st = [];
+        }
+        const tb = document.getElementById("smart_attr_table");
+        const theadRow = document.getElementById("smart_attr_head");
+        if (!tb || !theadRow) return;
+
+        while (tb.rows.length > 1) {
+          tb.deleteRow(1);
+        }
+        theadRow.innerHTML = "";
+
+        const isKvMode = st.length > 0 && st[0].key !== undefined;
+        const headers = isKvMode
+          ? [SMART_I18N.key, SMART_I18N.val]
+          : [
+              SMART_I18N.id, SMART_I18N.attr, SMART_I18N.flag,
+              SMART_I18N.value, SMART_I18N.worst, SMART_I18N.thresh,
+              SMART_I18N.type, SMART_I18N.updated, SMART_I18N.raw
+            ];
+
+        headers.forEach(function (h) {
+          const th = document.createElement("th");
+          th.className = "cbi-section-table-cell";
+          th.textContent = h;
+          theadRow.appendChild(th);
+        });
+
+        for (let i = 0; i < st.length; i++) {
+          const tr = tb.insertRow(-1);
+          tr.className = "cbi-section-table-row cbi-rowstyle-" + ((i % 2) + 1);
+          if (isKvMode) {
+            tr.insertCell(-1).textContent = st[i].key || "-";
+            tr.insertCell(-1).textContent = st[i].value || "-";
+          } else {
+            const fields = [
+              st[i].id,
+              st[i].attribute || st[i].attrbute,
+              st[i].flag,
+              st[i].value,
+              st[i].worst,
+              st[i].thresh,
+              st[i].type,
+              st[i].updated,
+              st[i].raw
+            ];
+            fields.forEach(function (v) {
+              tr.insertCell(-1).textContent = (v !== undefined && v !== null) ? String(v) : "-";
+            });
+            const rawInt = parseInt(String(st[i].raw || "0"), 10);
+            if ((st[i].id === "05" || st[i].id === "C5" || st[i].id === "C6") && rawInt > 0) {
+              tr.classList.add("smart-row-danger");
+            }
+          }
+        }
+
+        if (st.length === 0) {
+          const tr = tb.insertRow(-1);
+          tr.className = "cbi-section-table-row";
+          const td = tr.insertCell(-1);
+          td.colSpan = headers.length;
+          td.className = "empty-msg";
+          td.textContent = SMART_I18N.empty;
+        }
+      };
+      xhr.send();
+    });
+  //]]></script>
 </head>
 <body>
   <div id="maincontainer">
     <fieldset class="cbi-section">
-      <legend><%:S.M.A.R.T Attrbutes%>: /dev/<%=dev%></legend>
-      <table class="cbi-section-table" id="smart_attr_table">
-        <tr class="cbi-section-table-titles">
-          <% if dev:match("nvme") then %>
-          <!-- <th class="cbi-section-table-cell"><%:KEY%></th>
-            <th class="cbi-section-table-cell"><%:VALUE%></th> -->
-          <% else %>
-          <th class="cbi-section-table-cell"><%:ID%></th>
-          <th class="cbi-section-table-cell"><%:Attrbute%></th>
-          <th class="cbi-section-table-cell"><%:Flag%></th>
-          <th class="cbi-section-table-cell"><%:Value%></th>
-          <th class="cbi-section-table-cell"><%:Worst%></th>
-          <th class="cbi-section-table-cell"><%:Thresh%></th>
-          <th class="cbi-section-table-cell"><%:Type%></th>
-          <th class="cbi-section-table-cell"><%:Updated%></th>
-          <th class="cbi-section-table-cell"><%:Raw%></th>
-          <% end %>
-        </tr>
-        <tr class="cbi-section-table-row">
-          <td colspan="4"><em><br /><%:Collecting data...%></em></td>
-        </tr>
-      </table>
+      <legend><%:S.M.A.R.T. Attributes%>: /dev/<%=pcdata(dev)%></legend>
+      <div class="table-wrap">
+        <table class="cbi-section-table" id="smart_attr_table">
+          <tr class="cbi-section-table-titles" id="smart_attr_head"></tr>
+          <tr class="cbi-section-table-row">
+            <td colspan="9" class="empty-msg"><em><%:Collecting data...%></em></td>
+          </tr>
+        </table>
+      </div>
     </fieldset>
   </div>
 </body>

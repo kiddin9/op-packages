@@ -1,0 +1,496 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-log\n"
+"Language: zh_Hans\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "All Logs"
+msgstr "全部日志"
+
+msgid "Warnings & Errors"
+msgstr "警告与错误"
+
+msgid "WAN & Dial-up"
+msgstr "WAN 与拨号"
+
+msgid "Wi-Fi & Wireless"
+msgstr "Wi-Fi 与无线"
+
+msgid "DHCP & DNS"
+msgstr "DHCP 与 DNS"
+
+msgid "Firewall & NAT"
+msgstr "防火墙与 NAT"
+
+msgid "System & Auth"
+msgstr "系统与认证"
+
+msgid "Storage & USB"
+msgstr "存储与 USB"
+
+msgid "PPPoE PADO Timeout (No Response from Modem)"
+msgstr "PPPoE 拨号 PADO 超时（未收到光猫响应）"
+
+msgid "Check whether the optical modem is in bridge mode, verify the WAN cable or VLAN ID settings, and confirm whether your ISP binds a specific MAC address."
+msgstr "请检查光猫是否已改为桥接模式、核对 WAN 口网线或 VLAN ID 配置，并确认运营商是否绑定了旧设备 MAC 地址。"
+
+msgid "PPPoE Authentication Failed"
+msgstr "PPPoE 宽带拨号认证失败"
+
+msgid "Verify your broadband username and password, or check with your ISP whether the account is suspended or locked due to rapid redialing."
+msgstr "请核对宽带账号与密码是否正确，或联系运营商确认宽带是否欠费、端口是否因频繁重拨被临时锁定。"
+
+msgid "PPPoE Link Dropped or Keepalive Timeout"
+msgstr "PPPoE 链路断开或心跳超时"
+
+msgid "Usually caused by ISP scheduled session reset, optical modem reboot, or unstable upstream fiber/cable link."
+msgstr "通常由运营商定时强制重拨、光猫重启或上行光纤/网线接触不良引起。"
+
+msgid "Wi-Fi Password Mismatch or WPA3/PMF Incompatibility"
+msgstr "Wi-Fi 密码错误或 WPA3/PMF 协议不兼容"
+
+msgid "The client entered an incorrect Wi-Fi password, or an older device cannot negotiate WPA3 / 802.11w (PMF). Try WPA2-PSK with 802.11w disabled if legacy clients fail to connect."
+msgstr "终端输入的 Wi-Fi 密码不匹配，或旧设备不支持 WPA3 / 802.11w 管理帧保护 (PMF)。若老旧终端无法连接，可尝试切换为 WPA2-PSK 并关闭 802.11w。"
+
+msgid "5GHz DFS Radar Channel Scan / Switch"
+msgstr "5GHz DFS 雷达信道静默扫描或跳频"
+
+msgid "5GHz DFS channels require a 60-second silent radar check (CAC) before broadcasting and jump channels upon radar signals. Use non-DFS channels (36-48 or 149-165) for instant availability."
+msgstr "5GHz DFS 信道启动前需进行约 60 秒静默雷达检测 (CAC)，检测到雷达信号会自动跳频。若需开机即用且不断流，建议改用 36~48 或 149~165 非 DFS 信道。"
+
+msgid "dnsmasq Concurrent DNS Query Queue Exhausted"
+msgstr "dnsmasq 并发 DNS 查询队列耗尽"
+
+msgid "Upstream DNS servers are unreachable/slow, or a DNS forwarding loop exists (e.g. between dnsmasq and MosDNS/SmartDNS/proxy plugins). Check upstream DNS settings and forwarding ports."
+msgstr "上游 DNS 响应过慢/不可达，或存在 DNS 转发环路（例如 dnsmasq 与 MosDNS/SmartDNS/代理插件互相回环转发），请检查上游 DNS 与转发端口。"
+
+msgid "DNS Rebind Protection Blocked Private IP Answer"
+msgstr "DNS 重绑定保护拦截了内网私有 IP 解析"
+
+msgid "A domain resolved to a private LAN IP or proxy Fake-IP. Whitelist trusted internal domains under Network -> DHCP and DNS -> Rebind protection."
+msgstr "某域名解析返回了内网私有 IP 或代理 Fake-IP。可在“网络 -> DHCP/DNS -> 重绑定保护”中将可信内网域名加入白名单。"
+
+msgid "Netfilter Conntrack Table Full (Dropping Packets)"
+msgstr "连接跟踪表 (conntrack) 已满导致丢包"
+
+msgid "Active connections exceeded nf_conntrack_max (common during heavy P2P/BT traffic). Check LAN clients for connection floods or raise net.netfilter.nf_conntrack_max."
+msgstr "活动连接数超过 nf_conntrack_max 上限（常见于大流量 P2P/BT 下载）。请排查局域网异常连接洪泛，或适当调大 net.netfilter.nf_conntrack_max。"
+
+msgid "System Out of Memory (OOM Killer Triggered)"
+msgstr "系统内存耗尽 (触发内核 OOM 强杀进程)"
+
+msgid "Available RAM was exhausted and the kernel terminated a process. Check large proxy rule-sets, /tmp tmpfs usage, or memory-heavy services."
+msgstr "设备可用运行内存耗尽，内核已强制终止高占用进程。请检查过大的分流规则集、/tmp 内存盘占用或高内存消耗服务。"
+
+msgid "Filesystem or /tmp RAM Disk Full"
+msgstr "存储空间或 /tmp 内存盘已满"
+
+msgid "Check /overlay free flash space and /tmp memory usage. Large unrotated log files in /tmp or oversized packages can exhaust writable storage."
+msgstr "请检查 /overlay 剩余闪存空间及 /tmp 占用。未轮转的临时大日志或体积过大的软件包可能耗尽可写空间。"
+
+msgid "Storage or Filesystem Read/Write Error"
+msgstr "文件系统或存储介质读写错误"
+
+msgid "Detected filesystem corruption or flash/USB media I/O errors. Back up your configuration immediately and inspect the storage device."
+msgstr "检测到文件系统损坏或闪存/USB 存储介质 I/O 报错，建议立即备份系统配置并检查存储设备健康状态。"
+
+msgid "Failed SSH or Web Login Attempt"
+msgstr "SSH 或 Web 管理界面登录失败记录"
+
+msgid "If repeated attempts originate from unfamiliar public IPs, disable WAN SSH/Web exposure immediately and use WireGuard/VPN or SSH keys instead."
+msgstr "若出现陌生公网 IP 高频尝试登录，请立即关闭 WAN 口 SSH/Web 外网暴露，改用密钥认证或 VPN 回家访问。"
+
+msgid "Process Segfault or Kernel Oops / Panic"
+msgstr "进程段错误崩溃或内核异常 (Oops / Panic)"
+
+msgid "A binary or kernel driver hit an invalid memory access. Use Export Diagnostic Report to save the full call trace for firmware troubleshooting."
+msgstr "程序或内核驱动触发了非法内存访问。建议点击右上角“诊断报告”保存完整堆栈信息以便开发者定位。"
+
+msgid "Service Crash Loop Throttled by procd"
+msgstr "服务启动频繁崩溃已被 procd 熔断暂停"
+
+msgid "The service exited repeatedly upon startup and was paused by procd. Check its configuration syntax, listening port conflicts, or missing runtime dependencies."
+msgstr "该服务启动后连续异常退出，已被 procd 暂停拉起。请检查其配置文件语法、监听端口冲突或缺失的运行依赖。"
+
+msgid "Ethernet / Port Physical Carrier Lost"
+msgstr "物理网口载波断开 (链路中断)"
+
+msgid "Ethernet cable unplugged, peer switch/modem restarted, or link speed/duplex negotiation flapped."
+msgstr "网线拔出、对端光猫/交换机重启，或网口速率与双工协商不稳定导致闪断。"
+
+msgid "Unable to read log file: %s"
+msgstr "无法读取日志文件：%s"
+
+msgid "Time: %s"
+msgstr "时间：%s"
+
+msgid "Boot Offset: +%ss"
+msgstr "启动偏移：+%s 秒"
+
+msgid "Facility: %s"
+msgstr "设施：%s"
+
+msgid "Copied log line to clipboard"
+msgstr "已复制该行日志到剪贴板"
+
+msgid "Copy failed"
+msgstr "复制失败"
+
+msgid "Copy Line"
+msgstr "复制单行"
+
+msgid "Clear Module Filter"
+msgstr "取消模块筛选"
+
+msgid "Only This Module"
+msgstr "仅看此模块"
+
+msgid "Exclude Module"
+msgstr "排除此模块"
+
+msgid "Filter From This Time"
+msgstr "从此时刻起查看"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Diagnostic Hint:"
+msgstr "智能排障解析："
+
+msgid "Unable to locate system configuration section."
+msgstr "未找到 system 配置段。"
+
+msgid "Debug (8)"
+msgstr "调试 Debug (8)"
+
+msgid "Info (7)"
+msgstr "信息 Info (7)"
+
+msgid "Notice (6)"
+msgstr "通知 Notice (6)"
+
+msgid "Warning (5)"
+msgstr "警告 Warning (5)"
+
+msgid "Error (4)"
+msgstr "错误 Error (4)"
+
+msgid "Critical (2)"
+msgstr "严重 Critical (2)"
+
+msgid "Debug / Verbose (5)"
+msgstr "详细 / 记录所有任务 (5)"
+
+msgid "Normal (8)"
+msgstr "标准 (8)"
+
+msgid "Warnings & Errors Only (9)"
+msgstr "仅警告与错误 (9)"
+
+msgid "Optional remote syslog IP / host"
+msgstr "可选远程日志服务器 IP 或域名"
+
+msgid "Log Buffer & Remote Syslog Settings"
+msgstr "日志缓冲区与远程日志设置"
+
+msgid "Memory Buffer Size (KiB)"
+msgstr "内存缓冲区大小 (KiB)"
+
+msgid "In-RAM ring buffer size for logd (e.g. 64, 128, 256, 512)."
+msgstr "logd 内存环形缓冲区大小（例如 64、128、256、512）。"
+
+msgid "Console Log Level"
+msgstr "控制台日志级别"
+
+msgid "Cron Log Level"
+msgstr "计划任务日志级别"
+
+msgid "Persistent Log File"
+msgstr "持久化日志文件路径"
+
+msgid "Leave empty to keep logs in RAM only and reduce flash wear."
+msgstr "留空则仅保存在内存中，可避免频繁写入磨损闪存。"
+
+msgid "Remote Syslog Server"
+msgstr "远程 Syslog 服务器"
+
+msgid "Restart logd service to clear the current in-memory system log buffer?"
+msgstr "确定重启 logd 服务以清空当前内存中的系统日志缓冲区吗？"
+
+msgid "System log buffer cleared."
+msgstr "系统日志内存缓冲区已清空。"
+
+msgid "Reset Memory Buffer"
+msgstr "清空内存缓冲"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Save & Apply"
+msgstr "保存并应用"
+
+msgid "All Modules (%d)"
+msgstr "全部模块 (%d)"
+
+msgid "Paused"
+msgstr "已暂停"
+
+msgid "Live Follow"
+msgstr "实时跟随"
+
+msgid "Newest First"
+msgstr "最新在上"
+
+msgid "Oldest First"
+msgstr "最新在下"
+
+msgid "Masking: ON"
+msgstr "隐私脱敏：已开启"
+
+msgid "Privacy Mask"
+msgstr "隐私脱敏"
+
+msgid "Showing %d of %d entries"
+msgstr "显示 %d / 共 %d 条日志"
+
+msgid "Folded into %d rows"
+msgstr "已合并重复为 %d 行"
+
+msgid "Updated %s"
+msgstr "更新于 %s"
+
+msgid "Debug Mark (%s)"
+msgstr "调试打点 (%s)"
+
+msgid "Repeated %d times (last at %s)"
+msgstr "连续重复 %d 次（末次于 %s）"
+
+msgid "Click to filter module \"%s\" (Alt+Click to exclude)"
+msgstr "点击仅看模块“%s”（按住 Alt 点击可排除）"
+
+msgid "No log entries available in the current source."
+msgstr "当前数据源暂无日志记录。"
+
+msgid "No log entries match the active filters."
+msgstr "没有匹配当前筛选条件的日志记录。"
+
+msgid "Show %d Older / Remaining Rows"
+msgstr "加载其余 %d 行历史日志"
+
+msgid "No persistent log files (/var/log, /tmp/*.log) or pstore crash dumps detected."
+msgstr "未检测到持久化日志文件（/var/log、/tmp/*.log）或 pstore 崩溃转储。"
+
+msgid "Tail 384 KiB shown"
+msgstr "已截取末尾 384 KiB"
+
+msgid "Delete crash dump \"%s\"?"
+msgstr "确定删除崩溃转储文件“%s”吗？"
+
+msgid "Truncate (empty) log file \"%s\"?"
+msgstr "确定清空日志文件“%s”的内容吗？"
+
+msgid "Log file cleared."
+msgstr "日志文件已清空。"
+
+msgid "Failed to clear file: %s"
+msgstr "清空文件失败：%s"
+
+msgid "Delete Crash Dump"
+msgstr "删除崩溃转储"
+
+msgid "Truncate File"
+msgstr "清空此文件"
+
+msgid "Crash Dump Detected:"
+msgstr "检测到内核崩溃转储："
+
+msgid "Found %d pstore kernel crash log(s) from a previous abnormal reboot (%s)."
+msgstr "发现 %d 个上次异常死机/重启残留的 pstore 崩溃转储（%s）。"
+
+msgid "Inspect Crash Log"
+msgstr "立即查看崩溃日志"
+
+msgid "System Log"
+msgstr "系统日志"
+
+msgid "Uptime: %s"
+msgstr "已运行：%s"
+
+msgid "Buffer: %d KiB"
+msgstr "缓冲区：%d KiB"
+
+msgid "File: %s (%s)"
+msgstr "文件：%s (%s)"
+
+msgid "Export .log"
+msgstr "导出 .log"
+
+msgid "Export filtered logs with system metadata header for bug reports"
+msgstr "导出带系统版本与统计摘要的筛选日志，便于提交问题反馈"
+
+msgid "Diagnostic Report"
+msgstr "诊断报告"
+
+msgid "Log Settings"
+msgstr "日志设置"
+
+msgid "Kernel Log"
+msgstr "内核日志"
+
+msgid "Unified Timeline"
+msgstr "合并时间线"
+
+msgid "App & Crash Logs"
+msgstr "应用与崩溃日志"
+
+msgid "Quick Troubleshoot:"
+msgstr "一键排障："
+
+msgid "All"
+msgstr "全部"
+
+msgid "Critical+"
+msgstr "严重+"
+
+msgid "Error+"
+msgstr "错误+"
+
+msgid "Warning+"
+msgstr "警告+"
+
+msgid "Notice+"
+msgstr "通知+"
+
+msgid "Info+"
+msgstr "信息+"
+
+msgid "Debug"
+msgstr "调试"
+
+msgid "Click to filter severity threshold"
+msgstr "点击按日志严重级别阈值筛选"
+
+msgid "Search keyword or /regex/ (Press \"/\" to focus)…"
+msgstr "搜索关键词或正则（按“/”键快速聚焦）…"
+
+msgid "Regular Expression Mode"
+msgstr "正则表达式匹配模式"
+
+msgid "Case Sensitive"
+msgstr "区分大小写"
+
+msgid "Exclude noise (e.g. arp|DHCPREQUEST)…"
+msgstr "排除干扰词（如 arp|DHCPREQUEST）…"
+
+msgid "All Time"
+msgstr "全部时间"
+
+msgid "Last 1 Min"
+msgstr "最近 1 分钟"
+
+msgid "Last 5 Mins"
+msgstr "最近 5 分钟"
+
+msgid "Last 15 Mins"
+msgstr "最近 15 分钟"
+
+msgid "Last 1 Hour"
+msgstr "最近 1 小时"
+
+msgid "Maximum buffer entries fetched from backend"
+msgstr "单次从后端拉取的最大日志条数"
+
+msgid "Last 500 Rows"
+msgstr "最近 500 条"
+
+msgid "Last 1000 Rows"
+msgstr "最近 1000 条"
+
+msgid "Last 2000 Rows"
+msgstr "最近 2000 条"
+
+msgid "Last 5000 Rows"
+msgstr "最近 5000 条"
+
+msgid "Full Buffer (All)"
+msgstr "全部缓冲 (不限行数)"
+
+msgid "Reset Filters"
+msgstr "重置筛选"
+
+msgid "Every 2s"
+msgstr "每 2 秒"
+
+msgid "Every 3s"
+msgstr "每 3 秒"
+
+msgid "Every 5s"
+msgstr "每 5 秒"
+
+msgid "Every 10s"
+msgstr "每 10 秒"
+
+msgid "Manual Only"
+msgstr "仅手动刷新"
+
+msgid "Set a debug checkpoint timestamp to isolate new logs while reproducing an issue"
+msgstr "设置调试时间书签，方便复现问题时只看打点之后新产生的日志"
+
+msgid "Set Mark"
+msgstr "插入书签"
+
+msgid "Since Mark"
+msgstr "仅看书签后"
+
+msgid "Write a visible checkpoint marker directly into OpenWrt syslog"
+msgstr "向系统 syslog 直接写入一条显眼的调试分隔标记"
+
+msgid "Optional marker note to write into syslog:"
+msgstr "输入要写入系统日志的标记备注："
+
+msgid "Write Marker"
+msgstr "写入标记"
+
+msgid "Fold Duplicates"
+msgstr "合并重复"
+
+msgid "Wrap Lines"
+msgstr "自动换行"
+
+msgid "Wall Clock"
+msgstr "实际时间"
+
+msgid "Clock + Boot"
+msgstr "时间 + 启动秒数"
+
+msgid "Boot Seconds"
+msgstr "启动秒数"
+
+msgid "Mask public IP addresses, MAC addresses, and credentials for safe sharing"
+msgstr "自动脱敏公网 IP、MAC 后半段及敏感凭据，方便安全发帖求助"
+
+msgid "Toggle dark console theme inside log viewport"
+msgstr "在日志阅读区独立切换深色终端视图"
+
+msgid "Dark Console"
+msgstr "深色终端"
+
+msgid "Copied %d log lines to clipboard."
+msgstr "已复制 %d 行筛选日志到剪贴板。"
+
+msgid "Copy Filtered"
+msgstr "复制结果"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Top"
+msgstr "顶部"
+
+msgid "Bottom"
+msgstr "底部"
+
+msgid "Grant access to enhanced system, kernel, and application logs"
+msgstr "授予访问增强型系统、内核及应用日志的权限"

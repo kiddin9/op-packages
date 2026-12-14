@@ -1,6 +1,13 @@
 <%+cbi/valueheader%>
 	<% if self:cfgvalue(section) ~= false then %>
-    <input class="cbi-button cbi-button-<%=self.inputstyle or "button" %>" onclick="event.preventDefault();partition_format('<%=self.partitions[section].name%>', '<%=self.format_cmd%>', '<%=self.inputtitle%>');" type="submit"<%= attr("name", cbid) .. attr("id", cbid) .. attr("value", self.inputtitle or self.title)%> <% if self.view_disabled then %> disabled <% end %>/>
+		<input class="cbi-button cbi-button-<%=self.inputstyle or "button" %>" type="button"<%=
+			attr("name", cbid) ..
+			attr("id", cbid) ..
+			attr("value", self.inputtitle or self.title) ..
+			attr("data-part", self.partitions[section].name or "") ..
+			attr("data-fmts", self.format_cmd or "") ..
+			attr("data-fs", self.partitions[section].fs or "")
+		%> onclick="partition_format(this.getAttribute('data-part'), this.getAttribute('data-fmts'), this.getAttribute('data-fs'));"<% if self.view_disabled then %> disabled<% end %> />
 	<% else %>
 		-
 	<% end %>

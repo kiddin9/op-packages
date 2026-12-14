@@ -1,0 +1,11 @@
+{
+	"luci-app-diskman": {
+		"description": "Grant access to LuCI app diskman",
+		"read": {
+			"uci": [ "mdadm", "fstab" ]
+		},
+		"write": {
+			"uci": [ "mdadm", "fstab" ]
+		}
+	}
+}

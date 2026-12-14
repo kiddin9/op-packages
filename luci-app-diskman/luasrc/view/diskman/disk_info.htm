@@ -22,90 +22,179 @@
     min-width: 6em;
     flex: 0 0 6em;
   }
+  .diskman-pbar-wrap {
+    position: relative;
+    height: 1.9em;
+    margin: 2px 4px 6px 4px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #eef1f5;
+  }
+  .diskman-pbar {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    gap: 1px;
+  }
+  .diskman-pseg {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.9em;
+    padding: 0 6px;
+    color: #1f2937;
+    font-weight: 500;
+  }
+  .diskman-pseg-free {
+    background: #e5e7eb !important;
+    color: #6b7280;
+    font-style: italic;
+  }
+  html[data-darkmode="true"] .diskman-pbar-wrap {
+    background: #1f242d;
+  }
+  html[data-darkmode="true"] .diskman-pseg {
+    color: #f3f4f6;
+  }
+  html[data-darkmode="true"] .diskman-pseg-free {
+    background: #2b313c !important;
+    color: #9ca3af;
+  }
 </style>
 <script type="text/javascript">
-  window.onload = function () {
-    //disk partition info
-    let p_colors = ["#c0c0ff", "#fbbd00", "#e97c30", "#a0e0a0", "#e0c0ff"]
-    function renderPartitions(item, disk_info) {
-      if (!disk_info.partitions || !disk_info.partitions.length) return
-      let isTable = item.nodeName == "TR"
-      if (isTable) item.closest("table").classList.add("diskman-table")
-      let row = document.createElement(isTable ? "tr" : "div")
-      let cell = document.createElement(isTable ? "td" : "div")
-      if (isTable) cell.colSpan = item.children.length
-      else {
-        row.className = "tr cbi-section-table-row cbi-rowstyle-1"
-        cell.className = "td"
-      }
-      cell.style.cssText = "padding:0; border:0;"
-      let container = document.createElement("div")
-      container.style.cssText = "position:relative; height:1.8em; overflow:hidden;"
-      let bar = document.createElement("div")
-      // Keep partition labels out of the table's intrinsic width calculation.
-      bar.style.cssText = "position:absolute; inset:0; display:flex;"
-      disk_info.partitions.forEach((part, index) => {
-        let segment = document.createElement("div")
-        let label = (part.name != '-' && part.name || '') + ' ' + (part.fs != 'Free Space' && part.fs || '') + ' ' + part.size_formated + ' ' + (part.useage != '-' && part.useage || '')
-        let share = disk_info.size > 0 ? part.size / disk_info.size * 100 : 0
-        // Flex normalizes the weights even when there are many small partitions.
-        segment.style.cssText = "min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:center; color:#525F7F;"
-        segment.style.flex = Math.max(share || 0, 8) + " 1 0%"
-        segment.style.backgroundColor = p_colors[index % p_colors.length]
-        segment.title = label
-        segment.textContent = label
-        bar.appendChild(segment)
-      })
-      container.appendChild(bar)
-      cell.appendChild(container)
-      row.appendChild(cell)
-      item.parentNode.insertBefore(row, item.nextSibling)
+  window.addEventListener("load", function () {
+    const lightColors = ["#93c5fd", "#fcd34d", "#fdba74", "#86efac", "#d8b4fe", "#67e8f9"];
+    const darkColors = ["#2563eb", "#b45309", "#c2410c", "#15803d", "#7e22ce", "#0e7490"];
+
+    function isDarkMode() {
+      return document.documentElement.getAttribute("data-darkmode") === "true";
     }
-    let lines = document.querySelectorAll('[id^=cbi-disk-]')
-    lines.forEach((item) => {
-      let dev = item.id.match(/cbi-disk-(.*)/)[1]
-      if (dev == "table") { return }
-      XHR.get('<%=luci.dispatcher.build_url("admin/system/diskman/get_disk_info")%>/' + dev, null, (x, disk_info) => {
-        // handle disk info
-        item.childNodes.forEach((cell) => {
-          if (cell && cell.attributes) {
-            if (cell.getAttribute("data-name") == "sn" || cell.childNodes[1] && cell.childNodes[1].id.match(/sn/)) {
-              cell.innerText = disk_info.sn || "-"
-            } else if (cell.getAttribute("data-name") == "temp" || cell.childNodes[1] && cell.childNodes[1].id.match(/temp/)) {
-              cell.innerText = disk_info.temp || "-"
-            } else if (cell.getAttribute("data-name") == "p_table" || cell.childNodes[1] && cell.childNodes[1].id.match(/p_table/)) {
-              cell.innerText = disk_info.p_table || "-"
-            } else if (cell.getAttribute("data-name") == "sata_ver" || cell.childNodes[1] && cell.childNodes[1].id.match(/sata_ver/)) {
-              cell.innerText = disk_info.sata_ver || "-"
-            } else if (cell.getAttribute("data-name") == "health_status" || cell.childNodes[1] && cell.childNodes[1].id.match(/health_status/)) {
-              cell.innerText = (disk_info.health || "-") + " / " + (disk_info.status || "-")
-            } else if (cell.getAttribute("data-name") == "health" || cell.childNodes[1] && cell.childNodes[1].id.match(/health/)) {
-              cell.innerText = disk_info.health || "-"
-            } else if (cell.getAttribute("data-name") == "status" || cell.childNodes[1] && cell.childNodes[1].id.match(/status/)) {
-              cell.innerText = disk_info.status || "-"
-            }
+
+    function applyBarColors() {
+      const palette = isDarkMode() ? darkColors : lightColors;
+      document.querySelectorAll(".diskman-pseg[data-color-idx]").forEach(function (seg) {
+        const idx = parseInt(seg.getAttribute("data-color-idx"), 10) || 0;
+        seg.style.backgroundColor = palette[idx % palette.length];
+      });
+    }
+
+    function matchCellField(cell, field) {
+      if (!cell || !cell.getAttribute) return false;
+      if (cell.getAttribute("data-name") === field) return true;
+      const child = cell.childNodes && cell.childNodes[1];
+      if (child && typeof child.id === "string") {
+        return new RegExp("(?:^|[.-])" + field + "$").test(child.id);
+      }
+      return false;
+    }
+
+    function renderPartitions(item, disk_info) {
+      if (!disk_info || !Array.isArray(disk_info.partitions) || !disk_info.partitions.length) return;
+      const isTable = item.nodeName === "TR";
+      if (isTable && item.closest("table")) {
+        item.closest("table").classList.add("diskman-table");
+      }
+      const row = document.createElement(isTable ? "tr" : "div");
+      const cell = document.createElement(isTable ? "td" : "div");
+      if (isTable) {
+        cell.colSpan = item.children.length;
+      } else {
+        row.className = "tr cbi-section-table-row cbi-rowstyle-1";
+        cell.className = "td";
+      }
+      cell.style.cssText = "padding:0; border:0;";
+      const container = document.createElement("div");
+      container.className = "diskman-pbar-wrap";
+      const bar = document.createElement("div");
+      bar.className = "diskman-pbar";
+
+      const palette = isDarkMode() ? darkColors : lightColors;
+      let colorIdx = 0;
+
+      disk_info.partitions.forEach(function (part) {
+        const segment = document.createElement("div");
+        const isFree = part.fs === "Free Space" || part.number === -1;
+        const parts = [];
+        if (part.name && part.name !== "-") parts.push(part.name);
+        if (part.fs) parts.push(part.fs);
+        if (part.size_formated) parts.push(part.size_formated);
+        if (part.usage && part.usage !== "-") parts.push("(" + part.usage + ")");
+        const label = parts.join(" ");
+        const totalSize = Number(disk_info.size) || 0;
+        const partSize = Number(part.size) || 0;
+        const share = totalSize > 0 ? (partSize / totalSize) * 100 : 0;
+
+        segment.className = "diskman-pseg" + (isFree ? " diskman-pseg-free" : "");
+        segment.style.flex = Math.max(share || 0, 8) + " 1 0%";
+        if (!isFree) {
+          segment.setAttribute("data-color-idx", String(colorIdx));
+          segment.style.backgroundColor = palette[colorIdx % palette.length];
+          colorIdx++;
+        }
+        segment.title = label;
+        segment.textContent = label;
+        bar.appendChild(segment);
+      });
+
+      container.appendChild(bar);
+      cell.appendChild(container);
+      row.appendChild(cell);
+      item.parentNode.insertBefore(row, item.nextSibling);
+    }
+
+    const diskRows = document.querySelectorAll("[id^=cbi-disk-]");
+    diskRows.forEach(function (item) {
+      const m = item.id.match(/^cbi-disk-(.+)$/);
+      if (!m || m[1] === "table") return;
+      const dev = m[1];
+      XHR.get('<%=luci.dispatcher.build_url("admin/system/diskman/get_disk_info")%>/' + encodeURIComponent(dev), null, function (x, disk_info) {
+        if (!disk_info || typeof disk_info !== "object") return;
+        item.childNodes.forEach(function (cell) {
+          if (!cell || !cell.attributes) return;
+          if (matchCellField(cell, "sn")) {
+            cell.textContent = disk_info.sn || "-";
+          } else if (matchCellField(cell, "temp")) {
+            cell.textContent = disk_info.temp || "-";
+          } else if (matchCellField(cell, "p_table")) {
+            cell.textContent = disk_info.p_table || "-";
+          } else if (matchCellField(cell, "sata_ver")) {
+            cell.textContent = disk_info.sata_ver || "-";
+          } else if (matchCellField(cell, "health_status")) {
+            cell.textContent = (disk_info.health || "-") + " / " + (disk_info.status || "-");
+          } else if (matchCellField(cell, "health")) {
+            cell.textContent = disk_info.health || "-";
+          } else if (matchCellField(cell, "status")) {
+            cell.textContent = disk_info.status || "-";
           }
-        })
-        renderPartitions(item, disk_info)
-      })
-    })
-    //raid table
-    lines = document.querySelectorAll('[id^=cbi-_raid-]')
-    lines.forEach((item) => {
-      let dev = item.id.match(/cbi-_raid-(.*)/)[1]
-      if (dev == "table") { return }
-      console.log(dev)
-      XHR.get('<%=luci.dispatcher.build_url("admin/system/diskman/get_disk_info")%>/' + dev, null, (x, disk_info) => {
-        // handle raid info
-        item.childNodes.forEach((cell) => {
-          if (cell && cell.attributes) {
-            if (cell.getAttribute("data-name") == "p_table" || cell.childNodes[1] && cell.childNodes[1].id.match(/p_table/)) {
-                  cell.innerText = disk_info.p_table || "-"
-                }
+        });
+        renderPartitions(item, disk_info);
+      });
+    });
+
+    const raidRows = document.querySelectorAll("[id^=cbi-_raid-]");
+    raidRows.forEach(function (item) {
+      const m = item.id.match(/^cbi-_raid-(.+)$/);
+      if (!m || m[1] === "table") return;
+      const dev = m[1];
+      XHR.get('<%=luci.dispatcher.build_url("admin/system/diskman/get_disk_info")%>/' + encodeURIComponent(dev), null, function (x, disk_info) {
+        if (!disk_info || typeof disk_info !== "object") return;
+        item.childNodes.forEach(function (cell) {
+          if (matchCellField(cell, "p_table")) {
+            cell.textContent = disk_info.p_table || "-";
           }
-        })
-        renderPartitions(item, disk_info)
-      })
-    })
-  }
+        });
+        renderPartitions(item, disk_info);
+      });
+    });
+
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(applyBarColors).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-darkmode"]
+      });
+    }
+  });
 </script>
