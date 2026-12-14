@@ -108,9 +108,105 @@ function notifyToast(title, body, style, timeoutMs) {
 }
 
 function buildLuciUrl(rawPath) {
-	var clean = String(rawPath || '').trim().replace(/^\/+|\/+$/g, '').replace(/^cgi-bin\/luci\/?/i, '');
+	var raw = String(rawPath || '').trim();
+	if (/^https?:\/\//i.test(raw) || raw.charAt(0) === '#')
+		return raw;
+	var clean = raw.replace(/^\/+|\/+$/g, '').replace(/^cgi-bin\/luci\/?/i, '');
 	if (!clean) return L.url();
 	return L.url.apply(L, clean.split('/'));
+}
+
+function copyToClipboard(text) {
+	var str = String(text || '');
+	if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+		return navigator.clipboard.writeText(str).then(function() {
+			notifyToast(null, _('Copied to clipboard.'), 'info', 2500);
+		}).catch(function() {
+			fallbackCopy(str);
+		});
+	}
+	fallbackCopy(str);
+	return Promise.resolve();
+}
+
+function fallbackCopy(str) {
+	var ta = E('textarea', { 'style': 'position:fixed;left:-9999px;top:0;' }, str);
+	document.body.appendChild(ta);
+	ta.select();
+	try { document.execCommand('copy'); notifyToast(null, _('Copied to clipboard.'), 'info', 2500); } catch (e) {}
+	if (ta.parentNode) ta.parentNode.removeChild(ta);
+}
+
+function formatDurationShort(totalSec) {
+	var s = Math.max(0, parseInt(totalSec, 10) || 0);
+	var d = Math.floor(s / 86400);
+	var h = Math.floor((s % 86400) / 3600);
+	var m = Math.floor((s % 3600) / 60);
+	var rem = s % 60;
+	if (d > 0) return _('%dd %dh %dm').format(d, h, m);
+	if (h > 0) return _('%dh %dm').format(h, m);
+	return _('%dm %ds').format(m, rem);
+}
+
+function validateCronExpr(val, minVal, maxVal) {
+	var s = String(val == null ? '' : val).trim();
+	if (!s || /\s/.test(s))
+		return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+	if (s === '*') return true;
+	var parts = s.split(',');
+	for (var i = 0; i < parts.length; i++) {
+		var p = parts[i];
+		if (!p) return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+		var stepSplit = p.split('/');
+		if (stepSplit.length > 2)
+			return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+		if (stepSplit.length === 2) {
+			if (!/^[1-9]\d*$/.test(stepSplit[1]))
+				return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+		}
+		var base = stepSplit[0];
+		if (base === '*') continue;
+		var rangeSplit = base.split('-');
+		if (rangeSplit.length === 1) {
+			if (!/^\d+$/.test(rangeSplit[0]))
+				return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+			var n = parseInt(rangeSplit[0], 10);
+			if (n < minVal || n > maxVal)
+				return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+		} else if (rangeSplit.length === 2) {
+			if (!/^\d+$/.test(rangeSplit[0]) || !/^\d+$/.test(rangeSplit[1]))
+				return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+			var a = parseInt(rangeSplit[0], 10), b = parseInt(rangeSplit[1], 10);
+			if (a < minVal || b > maxVal || a > b)
+				return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+		} else {
+			return _('Invalid cron expression (allowed: *, */N, ranges like 1-5, or comma lists within %d–%d)').format(minVal, maxVal);
+		}
+	}
+	return true;
+}
+
+function encodeWifiQrField(str) {
+	var bytes = new TextEncoder().encode(str || '');
+	var out = '';
+	for (var i = 0; i < bytes.length; i++) {
+		var b = bytes[i];
+		var printable = (b >= 0x20 && b <= 0x3A && b !== 0x3B) || (b >= 0x3C && b <= 0x7E);
+		out += printable ? String.fromCharCode(b) : ('%' + b.toString(16).toUpperCase().padStart(2, '0'));
+	}
+	return out;
+}
+
+function buildWifiQrPayload(wSsid, wEnc, wKey) {
+	var key = (wEnc === 'none' || wEnc === 'owe') ? '' : (wKey || '');
+	var trdisable = (wEnc === 'sae') ? '0' : ((wEnc === 'owe') ? '3' : '');
+	return [
+		'WIFI:',
+		key ? ((String(wEnc || '').indexOf('wep') === 0) ? 'T:WEP;' : 'T:WPA;') : null,
+		trdisable !== '' ? ('R:' + trdisable + ';') : null,
+		'S:' + encodeWifiQrField(wSsid) + ';',
+		key ? ('P:' + encodeWifiQrField(key) + ';') : null
+	].filter(Boolean).join('') + ';';
 }
 
 function normalizeLandingPath(val) {
@@ -138,7 +234,7 @@ function ensureScopedStyles() {
 		'  --gw-badge-off-bg: #6c757d;',
 		'  --gw-badge-text: #ffffff;',
 		'}',
-		':root[data-darkmode="true"] {',
+		'html[data-darkmode="true"] {',
 		'  --qa-surface: rgba(255, 255, 255, 0.04);',
 		'  --qa-surface-alt: rgba(30, 144, 255, 0.12);',
 		'  --qa-border: rgba(255, 255, 255, 0.12);',
@@ -149,8 +245,12 @@ function ensureScopedStyles() {
 		'  --gw-badge-text: #f3f4f6;',
 		'}',
 		'.qa-root .qa-tabbar {',
-		'  display: flex; gap: 2px; flex-wrap: wrap;',
+		'  display: flex; gap: 2px; flex-wrap: wrap; align-items: center;',
 		'  border-bottom: 2px solid var(--qa-border); margin: 0 0 18px 0;',
+		'}',
+		'@media (max-width: 768px) {',
+		'  .qa-root .qa-tabbar { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }',
+		'  .qa-root .qa-tab { white-space: nowrap; padding: 9px 14px; font-size: 0.9em; }',
 		'}',
 		'.qa-root .qa-tab {',
 		'  padding: 10px 18px; cursor: pointer; user-select: none;',
@@ -202,7 +302,7 @@ function ensureScopedStyles() {
 		'  color: #b91c1c; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px;',
 		'  font-size: 0.92em; font-weight: 600; line-height: 1.5;',
 		'}',
-		':root[data-darkmode="true"] .qa-root .qa-danger-banner {',
+		'html[data-darkmode="true"] .qa-root .qa-danger-banner {',
 		'  background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.42); color: #fca5a5;',
 		'}',
 		'.qa-root .qa-code-editor {',
@@ -256,28 +356,14 @@ function ensureScopedStyles() {
 		'.gw-badge-off { background: var(--gw-badge-off-bg); }',
 		'.btn.qr-code { display: inline-flex; align-items: center; gap: .5em; }',
 		'.btn.qr-code svg { display: block; height: 1.4em; width: auto; }',
-		'.cw-root .cron-multiselect {',
-		'  width: 100%; min-height: 140px; background: var(--qa-surface); color: inherit;',
-		'  border: 1px solid var(--qa-border); border-radius: 4px; padding: 4px; font-size: 13px;',
+		'.qa-root .qa-cmd-chip {',
+		'  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; margin: 3px 6px 3px 0;',
+		'  border-radius: 6px; border: 1px solid var(--qa-border); background: var(--qa-surface);',
+		'  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.84em;',
+		'  cursor: pointer; transition: border-color .15s ease, background-color .15s ease, color .15s ease;',
 		'}',
-		'.cw-root .cron-minute-head  { background: #fdd2d6; color: #263238; font-weight: 700; padding: 7px 10px; border-radius: 7px 7px 0 0; }',
-		'.cw-root .cron-hour-head    { background: #cfead1; color: #263238; font-weight: 700; padding: 7px 10px; border-radius: 7px 7px 0 0; }',
-		'.cw-root .cron-day-head     { background: #ffd8ad; color: #263238; font-weight: 700; padding: 7px 10px; border-radius: 7px 7px 0 0; }',
-		'.cw-root .cron-month-head   { background: #bbdefb; color: #263238; font-weight: 700; padding: 7px 10px; border-radius: 7px 7px 0 0; }',
-		'.cw-root .cron-weekday-head { background: #e1bee7; color: #263238; font-weight: 700; padding: 7px 10px; border-radius: 7px 7px 0 0; }',
-		':root[data-darkmode="true"] .cw-root .cron-minute-head  { background: #8b4f5a; color: #ffcdd2; }',
-		':root[data-darkmode="true"] .cw-root .cron-hour-head    { background: #4f6b52; color: #c8e6c9; }',
-		':root[data-darkmode="true"] .cw-root .cron-day-head     { background: #7a5838; color: #ffe0b2; }',
-		':root[data-darkmode="true"] .cw-root .cron-month-head   { background: #4a6b8e; color: #bbdefb; }',
-		':root[data-darkmode="true"] .cw-root .cron-weekday-head { background: #5a4f71; color: #e1bee7; }',
-		'.cw-root .cron-badge {',
-		'  display: inline-block; padding: 2px 7px; border-radius: 5px; margin-right: 4px;',
-		'  border: 1px solid var(--qa-border); font-weight: 600; font-family: monospace;',
-		'}',
-		'.cw-root #cw_preview {',
-		'  min-height: 38px; padding: 8px 10px; border-radius: 6px;',
-		'  border: 1px solid var(--qa-border); font-family: monospace; background: var(--qa-surface);',
-		'}'
+		'.qa-root .qa-cmd-chip:hover { border-color: var(--qa-accent); background: var(--qa-surface-alt); color: var(--qa-accent); }',
+		'.qa-root .qa-mono-textarea textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important; font-size: 13px; }'
 	].join('\n');
 	document.head.appendChild(style);
 }
@@ -331,20 +417,28 @@ var SetupWizardModule = baseclass.extend({
 		var isSideRouter = !!lanGw && isWanDisabled;
 
 		var ap = null;
+		var primaryAps = [];
 		if (this.hasWireless) {
 			var ifaces = uci.sections('wireless', 'wifi-iface') || [];
 			for (var i = 0; i < ifaces.length; i++) {
 				if (ifaces[i].guest_owner)
 					continue;
 				if (ifaces[i].mode === 'ap' || !ifaces[i].mode) {
-					ap = ifaces[i];
-					break;
+					if (!ap) ap = ifaces[i];
+					primaryAps.push(ifaces[i]);
 				}
 			}
 		}
 
 		var rawSsid = (ap && ap.ssid) || (this.hasWireless ? 'Kwrt' : '');
 		var baseSsid = rawSsid.replace(/_(2\.4G|5G|6G)$/i, '').trim();
+		var hasBandSuffix = true;
+		if (primaryAps.length > 0) {
+			var anySuffixed = primaryAps.some(function(x) { return /_(2\.4G|5G|6G)$/i.test(x.ssid || ''); });
+			var allUnsuffixed = primaryAps.every(function(x) { return !!(x.ssid && !/_(2\.4G|5G|6G)$/i.test(x.ssid)); });
+			if (!anySuffixed && allUnsuffixed)
+				hasBandSuffix = false;
+		}
 
 		var wan6Sec = uci.get('network', 'wan6');
 		var ipv6Off = wan6Sec
@@ -373,6 +467,7 @@ var SetupWizardModule = baseclass.extend({
 			autoupgrade_fm: uci.get('luci', 'main', 'autoupgrade_fm') || '0',
 			coremark: uci.get('wizard', 'default', 'coremark') || '0',
 			wifi_ssid: baseSsid || (this.hasWireless ? 'Kwrt' : ''),
+			wifi_band_suffix: hasBandSuffix ? '1' : '0',
 			wifi_key: (ap && ap.key) || ''
 		};
 	},
@@ -435,6 +530,8 @@ var SetupWizardModule = baseclass.extend({
 		if (this.hasWireless) {
 			fields.push(
 				{ tab: 'wifisetup', type: form.Value, id: 'wifi_ssid', title: _('Wireless Network Name (SSID)'), placeholder: 'Kwrt' },
+				{ tab: 'wifisetup', type: form.Flag, id: 'wifi_band_suffix', title: _('Split Band SSID Suffix (_2.4G / _5G)'),
+					desc: _('Append _2.4G / _5G / _6G to each radio SSID. Disable to unify all bands under a single SSID (dual-band merge).') },
 				{ tab: 'wifisetup', type: form.Value, id: 'wifi_key', title: _('Wireless Password (Key)'), password: true, placeholder: _('Leave empty for open network or 8+ characters') }
 			);
 		}
@@ -453,11 +550,28 @@ var SetupWizardModule = baseclass.extend({
 			if (f.choices) Object.keys(f.choices).forEach(function(k) { opt.value(k, f.choices[k]); });
 			if (f.depends) Object.keys(f.depends).forEach(function(k) { opt.depends(k, f.depends[k]); });
 
+			if (f.id === 'wifi_ssid') {
+				opt.validate = function(section_id, value) {
+					if (!String(value || '').trim())
+						return _('Wireless SSID cannot be empty');
+					return true;
+				};
+			}
 			if (f.id === 'wifi_key') {
 				opt.validate = function(section_id, value) {
 					if (!value) return true;
 					if (value.length < 8 || value.length > 64)
 						return _('Wireless key must be between 8 and 64 characters long');
+					return true;
+				};
+			}
+			if (f.id === 'lan_gateway') {
+				opt.validate = function(section_id, value) {
+					if (!value) return true;
+					var lanOpt = optMap['lan_ipaddr'];
+					var lanVal = lanOpt ? getFirstIp(lanOpt.formvalue(section_id), '') : '';
+					if (lanVal && getFirstIp(value, '') === lanVal)
+						return _('Gateway address cannot be the same as the LAN IPv4 address');
 					return true;
 				};
 			}
@@ -497,9 +611,10 @@ var SetupWizardModule = baseclass.extend({
 			}
 
 			// A. Wireless settings (primary APs only — never overwrite Guest WiFi VAPs)
-			if (self.hasWireless && (has(changed, 'wifi_ssid') || has(changed, 'wifi_key'))) {
+			if (self.hasWireless && (has(changed, 'wifi_ssid') || has(changed, 'wifi_band_suffix') || has(changed, 'wifi_key'))) {
 				var rawInputSsid = (cur.wifi_ssid || '').trim();
 				var baseSsid = rawInputSsid.replace(/_(2\.4G|5G|6G)$/i, '').trim() || rawInputSsid;
+				var useSuffix = (cur.wifi_band_suffix === '1');
 
 				var ifaces = uci.sections('wireless', 'wifi-iface') || [];
 				ifaces.forEach(function(ifc) {
@@ -507,10 +622,10 @@ var SetupWizardModule = baseclass.extend({
 						return;
 					if (ifc.mode === 'ap' || !ifc.mode) {
 						var band = getRadioBand(ifc.device);
-						var autoSsid = baseSsid ? (baseSsid + '_' + band) : '';
+						var targetSsid = baseSsid ? (useSuffix ? (baseSsid + '_' + band) : baseSsid) : '';
 
-						if (has(changed, 'wifi_ssid') && autoSsid)
-							uci.set('wireless', ifc['.name'], 'ssid', autoSsid);
+						if ((has(changed, 'wifi_ssid') || has(changed, 'wifi_band_suffix')) && targetSsid)
+							uci.set('wireless', ifc['.name'], 'ssid', targetSsid);
 
 						if (has(changed, 'wifi_key')) {
 							if (cur.wifi_key) {
@@ -544,6 +659,7 @@ var SetupWizardModule = baseclass.extend({
 				var hasWanSec = !!uci.get('network', 'wan');
 				if (cur.wan_proto === 'siderouter') {
 					if (hasWanSec) uci.set('network', 'wan', 'auto', '0');
+					if (uci.get('network', 'wan6')) uci.set('network', 'wan6', 'auto', '0');
 					if (lanZone) uci.set('firewall', lanZone['.name'], 'masq', '1');
 				} else {
 					if (hasWanSec) {
@@ -690,22 +806,6 @@ var SetupWizardModule = baseclass.extend({
 					return callUciApply(false).catch(function() {});
 				});
 
-				ui.showModal(_('LAN IP Address Changed'), [
-					E('p', {}, [_('LAN IP has been changed to'), ' ', E('strong', {}, newIp), '.']),
-					E('p', {}, [_('Applying changes without rollback. Redirecting to the new address in'), ' ', countSpan, ' ', _('seconds...')]),
-					E('p', { 'class': 'alert-message notice', 'style': 'margin-top: 1em;' },
-						_('Tip: After changing the LAN subnet, if the new page does not load automatically, reconnect the Ethernet cable or Wi-Fi to obtain an IP address in the new subnet.')),
-					E('div', { 'class': 'spinning', 'style': 'margin: 1.5em auto;' }),
-					E('div', { 'class': 'right' }, [
-						E('button', {
-							'class': 'btn cbi-button cbi-button-action',
-							'click': function() {
-								window.location.href = targetUrl;
-							}
-						}, _('Redirect Now'))
-					])
-				]);
-
 				var timer = window.setInterval(function() {
 					sec--;
 					countSpan.textContent = String(sec);
@@ -714,6 +814,31 @@ var SetupWizardModule = baseclass.extend({
 						window.location.href = targetUrl;
 					}
 				}, 1000);
+
+				ui.showModal(_('LAN IP Address Changed'), [
+					E('p', {}, [_('LAN IP has been changed to'), ' ', E('strong', {}, newIp), '.']),
+					E('p', {}, [_('Applying changes without rollback. Redirecting to the new address in'), ' ', countSpan, ' ', _('seconds...')]),
+					E('p', { 'class': 'alert-message notice', 'style': 'margin-top: 1em;' },
+						_('Tip: After changing the LAN subnet, if the new page does not load automatically, reconnect the Ethernet cable or Wi-Fi to obtain an IP address in the new subnet.')),
+					E('div', { 'class': 'spinning', 'style': 'margin: 1.5em auto;' }),
+					E('div', { 'class': 'right', 'style': 'display:flex;gap:8px;justify-content:flex-end;' }, [
+						E('button', {
+							'class': 'btn cbi-button',
+							'click': function() {
+								window.clearInterval(timer);
+								ui.hideModal();
+								notifyToast(null, _('Auto-redirect cancelled. Navigate to %s manually once the router finishes applying changes.').format(targetUrl), 'info', 8000);
+							}
+						}, _('Cancel Redirect')),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-action important',
+							'click': function() {
+								window.clearInterval(timer);
+								window.location.href = targetUrl;
+							}
+						}, _('Redirect Now'))
+					])
+				]);
 
 				return true;
 			}
@@ -1273,7 +1398,11 @@ var GuestWifiModule = (function() {
 					}
 				}
 
-				if (!value) return true;
+				if (!value) {
+					if (enc !== 'none' && enc !== 'owe')
+						return _('Password is required for encrypted wireless networks');
+					return true;
+				}
 				if (enc === 'wep-open' || enc === 'wep-shared') {
 					var isHex = /^[0-9a-fA-F]+$/.test(value);
 					var validLen = isHex ? (value.length === 10 || value.length === 26) : (value.length === 5 || value.length === 13);
@@ -1343,17 +1472,6 @@ var GuestWifiModule = (function() {
 				var qrSvgBox = E('div', { 'style': 'width:180px;max-width:100%;background:#fff;padding:8px;border-radius:6px;' });
 				var qrRawPre = E('pre', { 'style': 'flex:1;min-width:180px;margin:0;padding:8px;border-radius:4px;background:rgba(0,0,0,0.06);word-break:break-all;white-space:pre-wrap;font-size:0.85em;' });
 
-				function pctEncode(str) {
-					var bytes = new TextEncoder().encode(str || '');
-					var out = '';
-					for (var i = 0; i < bytes.length; i++) {
-						var b = bytes[i];
-						var printable = (b >= 0x20 && b <= 0x3A && b !== 0x3B) || (b >= 0x3C && b <= 0x7E);
-						out += printable ? String.fromCharCode(b) : ('%' + b.toString(16).toUpperCase().padStart(2, '0'));
-					}
-					return out;
-				}
-
 				function refreshQR() {
 					var ssidUI = section.getUIElement(section_id, 'ssid');
 					var encUI  = section.getUIElement(section_id, 'encryption');
@@ -1362,16 +1480,7 @@ var GuestWifiModule = (function() {
 					var wSsid = (ssidUI ? ssidUI.getValue() : uci.get('guestwifi', section_id, 'ssid')) || DEFAULTS.ssid;
 					var wEnc  = (encUI ? encUI.getValue() : uci.get('guestwifi', section_id, 'encryption')) || 'psk2';
 					var wKey  = (pwUI ? pwUI.getValue() : uci.get('guestwifi', section_id, 'password')) || '';
-					if (wEnc === 'none' || wEnc === 'owe') wKey = '';
-
-					var trdisable = (wEnc === 'sae') ? '0' : ((wEnc === 'owe') ? '3' : '');
-					var payload = [
-						'WIFI:',
-						wKey ? ((wEnc.indexOf('wep') === 0) ? 'T:WEP;' : 'T:WPA;') : null,
-						trdisable !== '' ? ('R:' + trdisable + ';') : null,
-						'S:' + pctEncode(wSsid) + ';',
-						wKey ? ('P:' + pctEncode(wKey) + ';') : null
-					].filter(Boolean).join('') + ';';
+					var payload = buildWifiQrPayload(wSsid, wEnc, wKey);
 
 					qrRawPre.textContent = payload;
 					var svgStr = buildSVGQRCode(payload, { ecc: eccSel.value || 'M', pixelSize: 4 });
@@ -1530,19 +1639,6 @@ return view.extend({
 	_pollFn: null,
 	_hashListener: null,
 
-	callInitStatus: rpc.declare({
-		object: 'luci',
-		method: 'getInitList',
-		expect: { '': {} }
-	}),
-
-	callSetInitAction: rpc.declare({
-		object: 'luci',
-		method: 'setInitAction',
-		params: ['name', 'action'],
-		expect: { result: false }
-	}),
-
 	callGetThemes: rpc.declare({
 		object: 'luci',
 		method: 'getThemes',
@@ -1573,7 +1669,6 @@ return view.extend({
 		return Promise.all([
 			wiz.load(),
 			L.resolveDefault(uci.load('quickactions'), null),
-			L.resolveDefault(uci.load('system'), null),
 			L.resolveDefault(uci.load('guestwifi'), null),
 			L.resolveDefault(uci.load('luci'), null),
 			L.resolveDefault(this.callGetThemes(), {}),
@@ -1581,8 +1676,8 @@ return view.extend({
 			L.resolveDefault(fs.stat('/usr/sbin/ttyd'), null)
 		]).then(function(res) {
 			var wizData = res[0] || {};
-			var rpcThemes = res[5] || {};
-			var hasTtyd = !!(res[6] || res[7]);
+			var rpcThemes = res[4] || {};
+			var hasTtyd = !!(res[5] || res[6]);
 
 			self.hasWireless = !!wizData.hasWireless;
 			self.hasNginx = !!wizData.hasNginx;
@@ -1653,12 +1748,70 @@ return view.extend({
 		});
 	},
 
+	callCreateBackup: rpc.declare({
+		object: 'luci.quickactions-syscontrol',
+		method: 'create_backup',
+		expect: { '': {} }
+	}),
+
+	downloadConfigBackup: function() {
+		var self = this;
+		notifyToast(null, _('Preparing configuration backup archive...'), 'info', 3500);
+		var cgiUrl = ((L.env && L.env.cgi_base) ? L.env.cgi_base : '/cgi-bin') + '/cgi-backup';
+		var sid = (typeof rpc.getSessionID === 'function') ? rpc.getSessionID() : ((L.env && L.env.sessionid) || '');
+		var body = 'sessionid=' + encodeURIComponent(sid || '');
+
+		function triggerBlobDownload(blob, filename) {
+			var url = URL.createObjectURL(blob);
+			var a = document.createElement('a');
+			a.href = url;
+			a.download = filename;
+			document.body.appendChild(a);
+			a.click();
+			if (a.parentNode) a.parentNode.removeChild(a);
+			setTimeout(function() { URL.revokeObjectURL(url); }, 5000);
+			notifyToast(_('Done.'), _('Configuration backup downloaded.'), 'info', 4000);
+		}
+
+		return fetch(cgiUrl, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+			body: body
+		}).then(function(resp) {
+			if (!resp || !resp.ok)
+				throw new Error('cgi-backup unavailable');
+			var disp = resp.headers.get('Content-Disposition') || '';
+			var m = disp.match(/filename="?([^";]+)"?/i);
+			var host = (window.location && window.location.hostname) ? window.location.hostname.replace(/[^A-Za-z0-9_.-]/g, '_') : 'OpenWrt';
+			var d = new Date();
+			var pad = function(n) { return n < 10 ? ('0' + n) : String(n); };
+			var fname = (m && m[1]) ? m[1] : ('backup-' + host + '-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.tar.gz');
+			return resp.blob().then(function(blob) {
+				if (!blob || blob.size === 0)
+					throw new Error('empty archive');
+				triggerBlobDownload(blob, fname);
+			});
+		}).catch(function() {
+			return L.resolveDefault(self.callCreateBackup(), {}).then(function(r) {
+				if (!r || !r.ok || !r.data_b64) {
+					notifyToast(_('Failed'), (r && r.error) ? r.error : _('Failed to generate configuration backup.'), 'danger');
+					return;
+				}
+				var bin = atob(r.data_b64);
+				var bytes = new Uint8Array(bin.length);
+				for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+				triggerBlobDownload(new Blob([bytes], { type: 'application/gzip' }), r.filename || 'backup-openwrt.tar.gz');
+			});
+		});
+	},
+
 	clearSubTimers: function() {
 		if (this._ttydWatchdogTimeout)  { clearTimeout(this._ttydWatchdogTimeout);  this._ttydWatchdogTimeout = null; }
 		if (this._ttydWatchdogInterval) { clearInterval(this._ttydWatchdogInterval); this._ttydWatchdogInterval = null; }
 		if (this._tpLogTimeout)         { clearTimeout(this._tpLogTimeout);         this._tpLogTimeout = null; }
 		if (this._tpLogInterval)        { clearInterval(this._tpLogInterval);        this._tpLogInterval = null; }
 		if (this._syscontrolTimer)      { clearInterval(this._syscontrolTimer);      this._syscontrolTimer = null; }
+		if (this._rebootTickInterval)   { clearInterval(this._rebootTickInterval);   this._rebootTickInterval = null; }
 		if (this._rebootWaitTimeout)    { clearTimeout(this._rebootWaitTimeout);    this._rebootWaitTimeout = null; }
 		if (this._rebootPollInterval)   { clearInterval(this._rebootPollInterval);   this._rebootPollInterval = null; }
 		if (this._rebootLongTimeout)    { clearTimeout(this._rebootLongTimeout);    this._rebootLongTimeout = null; }
@@ -1703,6 +1856,8 @@ return view.extend({
 			}
 			return ui.changes.apply(false).then(function() {
 				self.refreshPendingCount();
+				if (typeof self.switchTab === 'function')
+					self.switchTab(window.location.hash || self.activeTab);
 			});
 		});
 	},
@@ -1912,12 +2067,23 @@ return view.extend({
 
 				var btn = E('button', { 'class': 'btn cbi-button', 'style': style, 'data-executing': 'false' },
 					(icon ? icon + '  ' : '') + _(label));
+				var isBackupAction = (cmd === '@download_backup' || /^\/sbin\/sysupgrade\s+-b\s+\/tmp\/backup-/.test(cmd));
 				btn.addEventListener('click', function() {
 					if (btn.getAttribute('data-executing') === 'true') return;
 					if (!cmd) { notifyToast(_('Error'), _('No command'), 'danger'); return; }
 					if (needsConfirm && !confirm(_('Confirm: %s\n\nCommand:\n%s\n\nProceed?').format(_(label), cmd))) return;
 					btn.setAttribute('data-executing', 'true');
 					btn.style.opacity = '0.55';
+					if (isBackupAction) {
+						self.downloadConfigBackup().then(function() {
+							btn.setAttribute('data-executing', 'false');
+							btn.style.opacity = '1';
+						}).catch(function() {
+							btn.setAttribute('data-executing', 'false');
+							btn.style.opacity = '1';
+						});
+						return;
+					}
 					notifyToast(_('Running'), _(label) + '...', 'info', 5000);
 					self.runCommand(cmd, _(label)).then(function() {
 						btn.setAttribute('data-executing', 'false');
@@ -1974,7 +2140,14 @@ return view.extend({
 				var navBtn = E('button', {
 					'class': 'btn cbi-button',
 					'style': 'padding:9px 10px;font-weight:600;flex:1;',
-					'click': function() { if (path) window.location.href = buildLuciUrl(path); }
+					'click': function() {
+						if (!path) return;
+						var target = buildLuciUrl(path);
+						if (target.charAt(0) === '#')
+							self.switchTab(target);
+						else
+							window.location.href = target;
+					}
 				}, (icon ? icon + '  ' : '') + _(label));
 				var upBtn = E('button', {
 					'class': 'btn cbi-button',
@@ -2000,33 +2173,59 @@ return view.extend({
 			shortcutBody
 		]);
 
+		function submitPasswordChange() {
+			var p1El = document.getElementById('qa-pw');
+			var p2El = document.getElementById('qa-pw2');
+			var p1 = p1El ? p1El.value : '';
+			var p2 = p2El ? p2El.value : '';
+			if (!p1 || p1.length < 4) { notifyToast(_('Error'), _('Password too short.'), 'danger'); return; }
+			if (p1 !== p2) { notifyToast(_('Error'), _('Passwords do not match.'), 'danger'); return; }
+			if (!confirm(_('Change root password?'))) return;
+			self.callSetPassword('root', p1).then(function() {
+				if (p1El) p1El.value = '';
+				if (p2El) p2El.value = '';
+				notifyToast(_('Success'), _('Password changed successfully.'), 'info', 5000);
+			}).catch(function(err) {
+				notifyToast(_('Failed'), (err && err.message) ? err.message : String(err), 'danger');
+			});
+		}
+
+		var pwInput1 = E('input', {
+			'id': 'qa-pw', 'type': 'password', 'class': 'cbi-input-text', 'style': 'width:100%;',
+			'keydown': function(ev) { if (ev.key === 'Enter') { ev.preventDefault(); submitPasswordChange(); } }
+		});
+		var pwInput2 = E('input', {
+			'id': 'qa-pw2', 'type': 'password', 'class': 'cbi-input-text', 'style': 'width:100%;',
+			'keydown': function(ev) { if (ev.key === 'Enter') { ev.preventDefault(); submitPasswordChange(); } }
+		});
+
 		var pwCard = E('div', { 'class': 'qa-card', 'style': 'flex:1 1 320px;margin-bottom:0;' }, [
-			E('h3', { 'style': 'margin:0 0 12px 0;font-size:1.05em;' }, _('Change Root Password')),
+			E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;' }, [
+				E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('Change Root Password')),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button',
+					'style': 'padding:2px 8px;font-size:0.78em;',
+					'title': _('Show / Hide Password'),
+					'click': function() {
+						var nextType = (pwInput1.type === 'password') ? 'text' : 'password';
+						pwInput1.type = nextType;
+						pwInput2.type = nextType;
+					}
+				}, '👁')
+			]),
 			E('div', { 'style': 'display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;' }, [
-				E('div', { 'style': 'flex:1 1 140px;' }, [
+				E('div', { 'style': 'flex:1 1 135px;' }, [
 					E('label', { 'style': 'display:block;font-size:0.86em;color:var(--qa-muted);margin-bottom:4px;' }, _('New Password')),
-					E('input', { 'id': 'qa-pw', 'type': 'password', 'class': 'cbi-input-text', 'style': 'width:100%;' })
+					pwInput1
 				]),
-				E('div', { 'style': 'flex:1 1 140px;' }, [
+				E('div', { 'style': 'flex:1 1 135px;' }, [
 					E('label', { 'style': 'display:block;font-size:0.86em;color:var(--qa-muted);margin-bottom:4px;' }, _('Confirm Password')),
-					E('input', { 'id': 'qa-pw2', 'type': 'password', 'class': 'cbi-input-text', 'style': 'width:100%;' })
+					pwInput2
 				]),
 				E('button', {
 					'class': 'btn cbi-button cbi-button-action important',
-					'click': function() {
-						var p1 = document.getElementById('qa-pw').value;
-						var p2 = document.getElementById('qa-pw2').value;
-						if (!p1 || p1.length < 4) { notifyToast(_('Error'), _('Password too short.'), 'danger'); return; }
-						if (p1 !== p2) { notifyToast(_('Error'), _('Passwords do not match.'), 'danger'); return; }
-						if (!confirm(_('Change root password?'))) return;
-						self.callSetPassword('root', p1).then(function() {
-							document.getElementById('qa-pw').value = '';
-							document.getElementById('qa-pw2').value = '';
-							notifyToast(_('Success'), _('Password changed successfully.'), 'info', 5000);
-						}).catch(function(err) {
-							notifyToast(_('Failed'), (err && err.message) ? err.message : String(err), 'danger');
-						});
-					}
+					'click': submitPasswordChange
 				}, _('Change Password'))
 			])
 		]);
@@ -2176,6 +2375,23 @@ return view.extend({
 	// ------------------------------------------------------------------------
 	// Wireless Quick Edit (Sub-view inside Network & Wireless Hub)
 	// ------------------------------------------------------------------------
+	showWifiQrModal: function(wSsid, wEnc, wKey) {
+		var payload = buildWifiQrPayload(wSsid, wEnc, wKey);
+		var svgStr = uqr.renderSVG(payload, { pixelSize: 5, whiteColor: 'white', blackColor: 'black', ecc: 'M' });
+		var svgBox = E('div', { 'style': 'width:210px;max-width:100%;background:#fff;padding:10px;border-radius:8px;margin:10px auto;border:1px solid var(--qa-border);' }, [
+			Object.assign(E(svgStr), { style: 'width:100%;height:auto;display:block;' })
+		]);
+		ui.showModal(_('Wi-Fi QR Code: %s').format(wSsid), [
+			E('p', { 'style': 'text-align:center;margin:0 0 8px 0;color:var(--qa-muted);' },
+				_('Scan with your phone camera to connect to "%s".').format(wSsid)),
+			svgBox,
+			E('pre', { 'style': 'margin:10px 0 0 0;padding:8px;border-radius:6px;background:var(--qa-surface);font-size:0.82em;word-break:break-all;white-space:pre-wrap;' }, payload),
+			E('div', { 'class': 'right', 'style': 'margin-top:14px;' }, [
+				E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.hideModal }, _('Close'))
+			])
+		]);
+	},
+
 	wirelessQuickEdit: function(sid) {
 		var self = this;
 		var dev = uci.get('wireless', sid, 'device') || '';
@@ -2188,7 +2404,7 @@ return view.extend({
 
 		var ssidEl = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': ssid, 'style': 'width:100%;' });
 		var encSel = E('select', { 'class': 'cbi-input-select', 'style': 'width:100%;' });
-		[
+		var encChoices = [
 			['psk2', 'WPA2-PSK'],
 			['sae', 'WPA3-SAE'],
 			['sae-mixed', _('WPA2/WPA3 mixed')],
@@ -2196,12 +2412,32 @@ return view.extend({
 			['psk', 'WPA-PSK'],
 			['owe', _('OWE (enhanced open)')],
 			['none', _('Open')]
-		].forEach(function(o) {
+		];
+		if (enc && !encChoices.some(function(c) { return c[0] === enc; }))
+			encChoices.push([enc, enc]);
+		encChoices.forEach(function(o) {
 			var opt = E('option', { 'value': o[0] }, o[1]);
 			if (o[0] === enc) opt.selected = true;
 			encSel.appendChild(opt);
 		});
-		var keyEl = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': key, 'style': 'width:100%;font-family:monospace;' });
+
+		var keyEl = E('input', { 'type': 'password', 'class': 'cbi-input-text', 'value': key, 'style': 'flex:1;font-family:monospace;' });
+		var eyeBtn = E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button',
+			'title': _('Show / Hide Password'),
+			'click': function() { keyEl.type = (keyEl.type === 'password') ? 'text' : 'password'; }
+		}, '👁');
+		var keyRow = E('div', { 'style': 'margin-bottom:10px;' }, [
+			E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Password')),
+			E('div', { 'style': 'display:flex;gap:6px;' }, [keyEl, eyeBtn])
+		]);
+		function syncKeyVisibility() {
+			var noKey = (encSel.value === 'none' || encSel.value === 'owe');
+			keyRow.style.display = noKey ? 'none' : '';
+		}
+		encSel.addEventListener('change', syncKeyVisibility);
+		syncKeyVisibility();
 
 		var netSel = E('select', { 'class': 'cbi-input-select', 'style': 'width:100%;' });
 		var netOpts = (uci.sections('network', 'interface') || []).map(function(s) { return s['.name']; });
@@ -2219,13 +2455,28 @@ return view.extend({
 		isoCb.checked = isolate;
 
 		function gather() {
-			if (encSel.value !== 'none' && encSel.value !== 'owe' && keyEl.value && (keyEl.value.length < 8 || keyEl.value.length > 64)) {
-				notifyToast(_('Error'), _('Wireless key must be between 8 and 64 characters long'), 'danger');
+			var cleanSsid = ssidEl.value.trim();
+			if (!cleanSsid) {
+				notifyToast(_('Error'), _('Wireless SSID cannot be empty'), 'danger');
 				return false;
 			}
-			uci.set('wireless', sid, 'ssid', ssidEl.value.trim());
+			var needsKey = (encSel.value !== 'none' && encSel.value !== 'owe');
+			if (needsKey) {
+				if (!keyEl.value) {
+					notifyToast(_('Error'), _('Password is required for encrypted wireless networks'), 'danger');
+					return false;
+				}
+				if (encSel.value.indexOf('wep') !== 0) {
+					var validPsk = (keyEl.value.length >= 8 && keyEl.value.length <= 63) || /^[0-9a-fA-F]{64}$/.test(keyEl.value);
+					if (!validPsk) {
+						notifyToast(_('Error'), _('Wireless key must be 8–63 ASCII characters or 64 hexadecimal digits'), 'danger');
+						return false;
+					}
+				}
+			}
+			uci.set('wireless', sid, 'ssid', cleanSsid);
 			uci.set('wireless', sid, 'encryption', encSel.value);
-			if (encSel.value === 'none' || encSel.value === 'owe' || !keyEl.value) {
+			if (!needsKey) {
 				safeUnset('wireless', sid, 'key');
 				safeUnset('wireless', sid, 'key1');
 			} else {
@@ -2237,9 +2488,9 @@ return view.extend({
 
 			var owner = uci.get('wireless', sid, 'guest_owner');
 			if (owner && uci.get('guestwifi', owner)) {
-				uci.set('guestwifi', owner, 'ssid', ssidEl.value.trim());
+				uci.set('guestwifi', owner, 'ssid', cleanSsid);
 				uci.set('guestwifi', owner, 'encryption', encSel.value);
-				if (encSel.value !== 'none' && encSel.value !== 'owe')
+				if (needsKey)
 					uci.set('guestwifi', owner, 'password', keyEl.value);
 				uci.set('guestwifi', owner, 'isolate', isoCb.checked ? '1' : '0');
 				uci.set('guestwifi', owner, 'enable', enCb.checked ? '1' : '0');
@@ -2250,7 +2501,7 @@ return view.extend({
 		ui.showModal(_('Edit wireless: %s').format(ssid || sid), [
 			E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('SSID')), ssidEl]),
 			E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Security')), encSel]),
-			E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Password')), keyEl]),
+			keyRow,
 			E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Network interface')), netSel]),
 			E('div', { 'style': 'margin-bottom:8px;display:flex;align-items:center;gap:8px;' }, [enCb, E('span', {}, _('Enabled'))]),
 			E('div', { 'style': 'margin-bottom:10px;display:flex;align-items:center;gap:8px;' }, [isoCb, E('span', {}, _('Client isolation'))]),
@@ -2324,11 +2575,18 @@ return view.extend({
 						E('td', {}, w.encryption || '—'),
 						E('td', { 'style': 'font-family:monospace;' }, keyShown),
 						E('td', {}, w.network || '—'),
-						E('td', { 'style': 'text-align:right;' }, E('button', {
-							'class': 'btn cbi-button',
-							'style': 'padding:3px 12px;font-size:0.85em;',
-							'click': function() { self.wirelessQuickEdit(sid); }
-						}, _('Edit')))
+						E('td', { 'style': 'text-align:right;white-space:nowrap;' }, [
+							((!w.mode || w.mode === 'ap') && w.ssid) ? E('button', {
+								'class': 'btn cbi-button',
+								'style': 'padding:3px 10px;font-size:0.84em;margin-right:4px;',
+								'click': function() { self.showWifiQrModal(w.ssid, w.encryption || 'none', key); }
+							}, _('QR')) : '',
+							E('button', {
+								'class': 'btn cbi-button',
+								'style': 'padding:3px 12px;font-size:0.85em;',
+								'click': function() { self.wirelessQuickEdit(sid); }
+							}, _('Edit'))
+						])
 					]));
 				});
 				wifiContent = E('div', { 'style': 'overflow-x:auto;' }, [table]);
@@ -2343,220 +2601,6 @@ return view.extend({
 		});
 	},
 
-	// ------------------------------------------------------------------------
-	// Tab 5: Services (Interactive LuCI 25.12 RPC Service Manager)
-	// ------------------------------------------------------------------------
-	renderServices: function() {
-		var self = this;
-		var filterText = '';
-		var filterState = 'all';
-		var tableWrap = E('div', { 'style': 'overflow-x:auto;' }, [
-			E('p', { 'style': 'color:var(--qa-muted);' }, _('Loading...'))
-		]);
-		var outConsole = E('pre', { 'class': 'qa-console', 'style': 'display:none;' });
-
-		var searchInput = E('input', {
-			'type': 'text',
-			'class': 'cbi-input-text',
-			'placeholder': _('e.g. dnsmasq, firewall, uhttpd'),
-			'style': 'max-width:280px;'
-		});
-		var stateSelect = E('select', { 'class': 'cbi-input-select', 'style': 'max-width:180px;' }, [
-			E('option', { 'value': 'all' }, _('All')),
-			E('option', { 'value': 'running' }, _('Running')),
-			E('option', { 'value': 'enabled' }, _('Enabled Services')),
-			E('option', { 'value': 'disabled' }, _('Disabled Services'))
-		]);
-
-		var cachedInitList = {};
-		function renderRows() {
-			var names = Object.keys(cachedInitList).sort(function(a, b) {
-				var ia = cachedInitList[a].index != null ? cachedInitList[a].index : 999;
-				var ib = cachedInitList[b].index != null ? cachedInitList[b].index : 999;
-				return (ia - ib) || a.localeCompare(b);
-			});
-
-			var filtered = names.filter(function(name) {
-				var info = cachedInitList[name] || {};
-				if (filterText && name.toLowerCase().indexOf(filterText) === -1)
-					return false;
-				if (filterState === 'running' && !info.running)
-					return false;
-				if (filterState === 'enabled' && !info.enabled)
-					return false;
-				if (filterState === 'disabled' && info.enabled)
-					return false;
-				return true;
-			});
-
-			if (!filtered.length) {
-				dom.content(tableWrap, E('p', { 'style': 'color:var(--qa-muted);padding:8px 0;' }, _('(none)')));
-				return;
-			}
-
-			var table = E('table', { 'class': 'qa-table' }, [
-				E('tr', {}, [
-					E('th', {}, _('Start priority')),
-					E('th', {}, _('Service Name')),
-					E('th', {}, _('Enabled')),
-					E('th', {}, _('Status')),
-					E('th', { 'style': 'text-align:right;' }, _('Actions'))
-				])
-			]);
-
-			filtered.forEach(function(name) {
-				var info = cachedInitList[name] || {};
-				var doAct = function(act) {
-					notifyToast(_('Running'), name + ': ' + act, 'info', 3000);
-					self.callSetInitAction(name, act).then(function() {
-						return reloadList();
-					}).catch(function(err) {
-						notifyToast(_('Failed'), (err && err.message) ? err.message : String(err), 'danger');
-					});
-				};
-
-				table.appendChild(E('tr', {}, [
-					E('td', { 'style': 'color:var(--qa-muted);font-family:monospace;' }, info.index != null ? String(info.index) : '—'),
-					E('td', {}, E('strong', {}, name)),
-					E('td', {}, E('button', {
-						'class': 'btn cbi-button ' + (info.enabled ? 'cbi-button-apply' : 'cbi-button-neutral'),
-						'style': 'padding:2px 10px;font-size:0.82em;',
-						'click': function() { doAct(info.enabled ? 'disable' : 'enable'); }
-					}, info.enabled ? _('Enabled') : _('disabled'))),
-					E('td', {}, E('span', { 'class': 'gw-badge ' + (info.running ? 'gw-badge-on' : 'gw-badge-off') },
-						info.running ? _('ON') : _('OFF'))),
-					E('td', { 'style': 'text-align:right;white-space:nowrap;' }, [
-						E('button', { 'class': 'btn cbi-button cbi-button-action', 'style': 'padding:2px 10px;font-size:0.82em;margin-right:4px;', 'click': function() { doAct('start'); } }, _('Start')),
-						E('button', { 'class': 'btn cbi-button', 'style': 'padding:2px 10px;font-size:0.82em;margin-right:4px;', 'click': function() { doAct('restart'); } }, _('Restart')),
-						E('button', { 'class': 'btn cbi-button cbi-button-negative', 'style': 'padding:2px 10px;font-size:0.82em;', 'click': function() { doAct('stop'); } }, _('Stop'))
-					])
-				]));
-			});
-			dom.content(tableWrap, table);
-		}
-
-		function reloadList() {
-			return self.callInitStatus().then(function(list) {
-				cachedInitList = list || {};
-				renderRows();
-			});
-		}
-
-		searchInput.addEventListener('input', function() {
-			filterText = searchInput.value.trim().toLowerCase();
-			renderRows();
-		});
-		stateSelect.addEventListener('change', function() {
-			filterState = stateSelect.value;
-			renderRows();
-		});
-
-		reloadList();
-
-		return E('div', {}, [
-			E('div', { 'class': 'qa-card' }, [
-				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;' }, [
-					E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('Service Mode Applier')),
-					E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;' }, [
-						searchInput,
-						stateSelect,
-						E('button', { 'class': 'btn cbi-button', 'click': reloadList }, _('↻ Refresh')),
-						E('button', {
-							'class': 'btn cbi-button cbi-button-neutral',
-							'click': function() { self.runCommand('ubus list | sort', _('All ubus services'), outConsole); }
-						}, _('Active ubus Services'))
-					])
-				]),
-				outConsole,
-				tableWrap
-			])
-		]);
-	},
-
-	// ------------------------------------------------------------------------
-	// Tab 6: Logs (Inline Console + Persistent Log Level)
-	// ------------------------------------------------------------------------
-	renderLogs: function() {
-		var self = this;
-		var levels = [
-			{ v: '8', label: _('Debug (8)') }, { v: '7', label: _('Info (7)') }, { v: '6', label: _('Notice (6)') },
-			{ v: '5', label: _('Warning (5)') }, { v: '4', label: _('Error (4)') }, { v: '3', label: _('Critical (3)') },
-			{ v: '2', label: _('Alert (2)') }, { v: '1', label: _('Emergency (1)') }, { v: '0', label: _('Silent (0)') }
-		];
-		var sysSecs = uci.sections('system', 'system') || [];
-		var sysSid = sysSecs.length ? sysSecs[0]['.name'] : '@system[0]';
-		var current = String(uci.get('system', sysSid, 'log_level') || uci.get_first('system', 'system', 'log_level') || '5');
-
-		var select = E('select', { 'id': 'qa-log-level', 'class': 'cbi-input-select', 'style': 'min-width:200px;' });
-		levels.forEach(function(l) {
-			var opt = E('option', { 'value': l.v }, l.label);
-			if (l.v === current) opt.selected = true;
-			select.appendChild(opt);
-		});
-
-		var logConsole = E('pre', { 'class': 'qa-console', 'style': 'min-height:320px;' }, _('Loading...'));
-		var activeCmd = 'logread | tail -n 100';
-
-		function loadLog(cmd, title) {
-			activeCmd = cmd;
-			logConsole.textContent = _('Loading...');
-			return self.runCommand(cmd, title, logConsole);
-		}
-
-		setTimeout(function() { loadLog(activeCmd, _('Last 100 log lines')); }, 0);
-
-		return E('div', {}, [
-			E('div', { 'class': 'qa-card' }, [
-				E('h3', { 'style': 'margin:0 0 8px 0;font-size:1.05em;' }, _('System Log Level')),
-				E('p', { 'style': 'color:var(--qa-muted);font-size:0.9em;margin:0 0 12px 0;' }, _('Current: %s. Lower = fewer logs.').format(current)),
-				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;' }, [
-					select,
-					E('button', {
-						'class': 'btn cbi-button cbi-button-action important',
-						'click': function() {
-							var v = select.value;
-							uci.set('system', sysSid, 'log_level', v);
-							uci.save().then(function() {
-								return ui.changes.apply(false);
-							}).then(function() {
-								notifyToast(_('Done'), _('Log level set to %s — reloading service...').format(v), 'info', 4000);
-							});
-						}
-					}, _('Apply')),
-					E('button', {
-						'class': 'btn cbi-button cbi-button-neutral',
-						'click': function() {
-							self.runCommand('/etc/init.d/cron restart && logger -t cron "cron restarted"', _('Restart cron')).then(function() {
-								loadLog(activeCmd, _('Log Viewer'));
-							});
-						}
-					}, _('Restart Cron'))
-				])
-			]),
-			E('div', { 'class': 'qa-card' }, [
-				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;' }, [
-					E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('Log Viewer')),
-					E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;' }, [
-						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | tail -n 100', _('Last 100 log lines')); } }, _('Last 100 lines')),
-						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | grep -iE "err|warn|fail|crit" | tail -n 80', _('Errors')); } }, _('Errors only')),
-						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('logread | grep -i cron | tail -n 60', _('Recent cron log')); } }, _('Show Recent Cron Log')),
-						E('button', { 'class': 'btn cbi-button', 'click': function() { loadLog('dmesg | tail -n 100', _('Kernel messages')); } }, _('Kernel (dmesg)')),
-						E('button', {
-							'class': 'btn cbi-button cbi-button-neutral',
-							'click': function() {
-								var blob = new Blob([logConsole.textContent || ''], { type: 'text/plain' });
-								var a = document.createElement('a');
-								a.href = URL.createObjectURL(blob);
-								a.download = 'openwrt-system.log';
-								a.click();
-							}
-						}, _('Download Log'))
-					])
-				]),
-				logConsole
-			])
-		]);
-	},
 
 	// ------------------------------------------------------------------------
 	// Tab 7: Guest Wi-Fi (Inline, Zero-Iframe)
@@ -2632,7 +2676,41 @@ return view.extend({
 
 	renderTaskPlan: function() {
 		var self = this;
-		return uci.load('taskplan').then(function() {
+		var rpcTpStatus = rpc.declare({ object: 'luci.quickactions-taskplan', method: 'status', expect: { '': {} } });
+		var rpcTpRunCustom = rpc.declare({ object: 'luci.quickactions-taskplan', method: 'run_custom', params: ['slot'], expect: { '': {} } });
+
+		return Promise.all([
+			L.resolveDefault(uci.load('taskplan'), null),
+			L.resolveDefault(rpcTpStatus(), {})
+		]).then(function(res) {
+			var tpSt = res[1] || {};
+
+			var statusBanner = E('div', { 'class': 'qa-banner', 'style': 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;' }, [
+				E('div', { 'style': 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;' }, [
+					E('strong', {}, _('Task Engine Status:')),
+					E('span', { 'class': 'gw-badge ' + (tpSt.running ? 'gw-badge-on' : 'gw-badge-off') },
+						_('Scheduled: %d enabled / %d total').format(tpSt.enabled_scheduled || 0, tpSt.scheduled_tasks || 0)),
+					E('span', { 'class': 'gw-badge ' + ((tpSt.enabled_startup || 0) > 0 ? 'gw-badge-on' : 'gw-badge-off') },
+						_('Startup: %d enabled / %d total').format(tpSt.enabled_startup || 0, tpSt.startup_tasks || 0)),
+					E('span', { 'style': 'font-size:0.86em;color:var(--qa-muted);' },
+						_('Active Cron Rules: %d').format(tpSt.cron_tasks || 0))
+				]),
+				E('div', { 'style': 'display:flex;gap:6px;flex-wrap:wrap;' }, [
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button',
+						'style': 'padding:3px 10px;font-size:0.84em;',
+						'click': function() { runCustomSlot('1', _('Custom Script 1')); }
+					}, '▶ ' + _('Test Script 1')),
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button',
+						'style': 'padding:3px 10px;font-size:0.84em;',
+						'click': function() { runCustomSlot('2', _('Custom Script 2')); }
+					}, '▶ ' + _('Test Script 2'))
+				])
+			]);
+
 			var m = new form.Map('taskplan', _('Preset & Boot Tasks'),
 				_('Scheduled and startup tasks. Presets include reboot, shutdown, network restart, memory cleanup, custom scripts.'));
 
@@ -2645,10 +2723,22 @@ return view.extend({
 			var stype = ss.option(form.ListValue, 'stype', _('Task Type'));
 			self.addTaskPlanTypes(stype);
 			stype.rmempty = false; stype.default = '1';
-			var month = ss.option(form.Value, 'month', _('Month (1–12)')); month.rmempty = false; month.default = '*';
-			var week = ss.option(form.Value, 'week', _('Weekday (0–6)')); week.rmempty = false; week.default = '*';
-			var hour = ss.option(form.Value, 'hour', _('Hour (0–23)')); hour.rmempty = false; hour.default = '0';
-			var minute = ss.option(form.Value, 'minute', _('Minute (0–59)')); minute.rmempty = false; minute.default = '0';
+
+			var month = ss.option(form.Value, 'month', _('Month (1–12)'));
+			month.rmempty = false; month.default = '*'; month.placeholder = '*';
+			month.validate = function(sid, v) { return validateCronExpr(v, 1, 12); };
+
+			var week = ss.option(form.Value, 'week', _('Weekday (0–6)'));
+			week.rmempty = false; week.default = '*'; week.placeholder = '*';
+			week.validate = function(sid, v) { return validateCronExpr(v, 0, 7); };
+
+			var hour = ss.option(form.Value, 'hour', _('Hour (0–23)'));
+			hour.rmempty = false; hour.default = '0'; hour.placeholder = '0';
+			hour.validate = function(sid, v) { return validateCronExpr(v, 0, 23); };
+
+			var minute = ss.option(form.Value, 'minute', _('Minute (0–59)'));
+			minute.rmempty = false; minute.default = '0'; minute.placeholder = '0';
+			minute.validate = function(sid, v) { return validateCronExpr(v, 0, 59); };
 
 			var ls = m.section(form.TableSection, 'ltime', _('Startup Tasks'));
 			ls.addremove = true; ls.anonymous = true; ls.sortable = true;
@@ -2662,30 +2752,44 @@ return view.extend({
 			var gs = m.section(form.TypedSection, 'global', _('Custom Task Scripts'));
 			gs.anonymous = true;
 			var e1 = gs.option(form.TextValue, 'customscript', _('Edit Custom Script 1'), _('Shell commands executed for the "Custom Script 1" task type.'));
-			e1.rows = 4; e1.optional = true;
+			e1.rows = 6; e1.optional = true; e1.monospace = true;
 			var e2 = gs.option(form.TextValue, 'customscript2', _('Edit Custom Script 2'), _('Shell commands executed for the "Custom Script 2" task type.'));
-			e2.rows = 4; e2.optional = true;
+			e2.rows = 6; e2.optional = true; e2.monospace = true;
+
+			var logPath = '/etc/quickactions-taskplan/taskplan.log';
+			var logArea = E('textarea', {
+				'id': 'qa-tp-log',
+				'readonly': 'readonly',
+				'wrap': 'off',
+				'class': 'qa-console',
+				'style': 'width:100%;height:300px;resize:vertical;'
+			});
+			var reversed = false;
+
+			function refreshLog() {
+				return L.resolveDefault(fs.read(logPath), '').then(function(content) {
+					var txt = String(content || '').replace(/\n+$/, '');
+					if (reversed && txt) txt = txt.split('\n').reverse().join('\n');
+					logArea.value = txt;
+					if (!reversed) logArea.scrollTop = logArea.scrollHeight;
+				});
+			}
+
+			function runCustomSlot(slot, title) {
+				if (!confirm(_('Save changes first or run the currently saved %s immediately?').format(title)))
+					return;
+				notifyToast(_('Running'), title + '...', 'info', 3500);
+				L.resolveDefault(rpcTpRunCustom(slot), {}).then(function(r) {
+					var out = (r && r.output) ? String(r.output).trim() : '';
+					var code = (r && r.exit_code != null) ? r.exit_code : 0;
+					var pre = E('pre', { 'class': 'qa-console', 'style': 'max-height:45vh;margin:0;' }, out || _('Done.'));
+					notifyToast(code === 0 ? _('%s Done').format(title) : _('%s — exit %s').format(title, code), pre, code === 0 ? 'info' : 'warning');
+					refreshLog();
+				});
+			}
 
 			return m.render().then(function(formNode) {
-				var logPath = '/etc/quickactions-taskplan/taskplan.log';
-				var logArea = E('textarea', {
-					'id': 'qa-tp-log',
-					'readonly': 'readonly',
-					'wrap': 'off',
-					'class': 'qa-console',
-					'style': 'width:100%;height:300px;resize:vertical;'
-				});
-				var reversed = false;
-
-				function refreshLog() {
-					return L.resolveDefault(fs.read(logPath), '').then(function(content) {
-						var txt = content || '';
-						if (reversed) txt = txt.split('\n').reverse().join('\n');
-						logArea.value = txt;
-						if (!reversed) logArea.scrollTop = logArea.scrollHeight;
-					});
-				}
-
+				formNode.classList.add('qa-mono-textarea');
 				var logDetails = E('details', {
 					'class': 'qa-card',
 					'style': 'margin-top:16px;'
@@ -2724,8 +2828,25 @@ return view.extend({
 				]);
 
 				return E('div', {}, [
+					statusBanner,
 					formNode,
 					E('div', { 'class': 'qa-page-actions' }, [
+						E('button', {
+							'class': 'btn cbi-button cbi-button-reset',
+							'click': function() {
+								try { uci.unload('taskplan'); } catch (e) {}
+								self.switchTab('automation/taskplan');
+							}
+						}, _('Reset')),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-save',
+							'click': ui.createHandlerFn(self, function() {
+								return m.save().then(function() {
+									self.refreshPendingCount();
+									notifyToast(_('Saved'), _('Saved to memory. Use Save & Apply to commit.'), 'info', 4000);
+								});
+							})
+						}, _('Save')),
 						E('button', {
 							'class': 'btn cbi-button cbi-button-apply important',
 							'click': ui.createHandlerFn(self, function() {
@@ -2733,6 +2854,7 @@ return view.extend({
 									return ui.changes.apply(false);
 								}).then(function() {
 									self.refreshPendingCount();
+									self.switchTab('automation/taskplan');
 								});
 							})
 						}, _('Save & Apply Scheduled Tasks'))
@@ -2743,259 +2865,20 @@ return view.extend({
 		});
 	},
 
-	// ------------------------------------------------------------------------
-	// Tab 11: Crontab (XSS-Free Preview + Live Crontab Manager)
-	// ------------------------------------------------------------------------
-	cwColors: {
-		light: { minute: '#fdd2d6', hour: '#cfead1', day: '#ffd8ad', month: '#bbdefb', weekday: '#e1bee7' },
-		dark:  { minute: '#5b2f35', hour: '#2f4732', day: '#4a3828', month: '#30475e', weekday: '#3a2f41' }
-	},
-
-	cwGetSelectedValues: function(selectId) {
-		var sel = document.getElementById(selectId);
-		if (!sel) return [];
-		return Array.prototype.slice.call(sel.selectedOptions || []).map(function(o) { return o.value; });
-	},
-
-	cwNormalizeSelection: function(values) {
-		if (!values || !values.length || values.indexOf('*') >= 0) return ['*'];
-		var seen = {};
-		values.forEach(function(v) { var n = parseInt(v, 10); if (!isNaN(n)) seen[n] = 1; });
-		return Object.keys(seen).map(Number).sort(function(a, b) { return a - b; }).map(String);
-	},
-
-	cwCompressValues: function(values) {
-		if (!values || !values.length) return '*';
-		if (values.length === 1) return values[0];
-		var nums = values.map(Number), parts = [], start = nums[0], prev = nums[0];
-		for (var i = 1; i < nums.length; i++) {
-			var cur = nums[i];
-			if (cur === prev + 1) { prev = cur; continue; }
-			parts.push(start === prev ? String(start) : (start + '-' + prev));
-			start = prev = cur;
-		}
-		parts.push(start === prev ? String(start) : (start + '-' + prev));
-		return parts.join(',');
-	},
-
-	cwBuildField: function(selectId, checkboxId) {
-		var vals = this.cwNormalizeSelection(this.cwGetSelectedValues(selectId));
-		if (checkboxId) {
-			var cb = document.getElementById(checkboxId);
-			if (cb && cb.checked) {
-				var sel = vals[0];
-				return (!sel || sel === '*' || sel === '0') ? '*' : ('*/' + sel);
-			}
-		}
-		return (!vals.length || vals[0] === '*') ? '*' : this.cwCompressValues(vals);
-	},
-
-	cwDescribeCron: function(minute, hour, day, month, weekday, command) {
-		var parts = [];
-		if (minute !== '*') parts.push(_('minute: %s').format(minute));
-		if (hour !== '*') parts.push(_('hour: %s').format(hour));
-		if (day !== '*') parts.push(_('day: %s').format(day));
-		if (month !== '*') parts.push(_('month: %s').format(month));
-		if (weekday !== '*') parts.push(_('weekday: %s').format(weekday));
-		if (!parts.length) return command ? _('Command "%s" will run every minute.').format(command) : '';
-		return command ? (_('Command "%s" will run at').format(command) + ': ' + parts.join('; '))
-		               : (_('Runs at') + ': ' + parts.join('; '));
-	},
-
-	cwUpdatePreview: function() {
-		var minute  = this.cwBuildField('cw_minute', 'cw_minute_cb');
-		var hour    = this.cwBuildField('cw_hour',   'cw_hour_cb');
-		var day     = this.cwBuildField('cw_day',    'cw_day_cb');
-		var month   = this.cwBuildField('cw_month');
-		var weekday = this.cwBuildField('cw_weekday');
-		var cmdEl   = document.getElementById('cw_command');
-		var command = cmdEl ? cmdEl.value.replace(/[\r\n]+/g, ' ').trim() : '';
-
-		var isDark = !!(document.documentElement && document.documentElement.getAttribute('data-darkmode') === 'true');
-		var colors = isDark ? this.cwColors.dark : this.cwColors.light;
-		var txtColor = isDark ? '#ffffff' : '#111111';
-
-		function badgeNode(bg, text) {
-			if (text === '*') return E('span', { 'style': 'margin-right:6px;' }, '*');
-			return E('span', { 'class': 'cron-badge', 'style': 'background:' + bg + ';color:' + txtColor + ';' }, text);
-		}
-
-		var prev = document.getElementById('cw_preview');
-		if (prev) {
-			var nodes = [
-				badgeNode(colors.minute, minute),
-				badgeNode(colors.hour, hour),
-				badgeNode(colors.day, day),
-				badgeNode(colors.month, month),
-				badgeNode(colors.weekday, weekday)
-			];
-			if (command)
-				nodes.push(E('span', { 'class': 'cron-badge', 'style': 'background:#607d8b;color:#fff;' }, command));
-			dom.content(prev, nodes);
-		}
-
-		var txt = document.getElementById('cw_preview_text');
-		if (txt) txt.value = minute + ' ' + hour + ' ' + day + ' ' + month + ' ' + weekday + (command ? (' ' + command) : '');
-		var hum = document.getElementById('cw_human');
-		if (hum) hum.value = this.cwDescribeCron(minute, hour, day, month, weekday, command);
-	},
-
-	renderCrontabWizard: function() {
-		var self = this;
-		var existingWrap = E('div');
-
-		function refreshExistingCron() {
-			L.resolveDefault(fs.read('/etc/crontabs/root'), '').then(function(raw) {
-				var lines = String(raw || '').replace(/\r\n/g, '\n').split('\n').filter(function(l) { return l.trim().length > 0; });
-				if (!lines.length) {
-					dom.content(existingWrap, E('p', { 'style': 'color:var(--qa-muted);' }, _('(empty)')));
-					return;
-				}
-				var tbl = E('table', { 'class': 'qa-table' }, [
-					E('tr', {}, [E('th', {}, '#'), E('th', {}, _('Crontab')), E('th', { 'style': 'text-align:right;' }, '')])
-				]);
-				lines.forEach(function(line, idx) {
-					tbl.appendChild(E('tr', {}, [
-						E('td', { 'style': 'color:var(--qa-muted);width:36px;' }, String(idx + 1)),
-						E('td', { 'style': 'font-family:monospace;word-break:break-all;' }, line),
-						E('td', { 'style': 'text-align:right;' }, E('button', {
-							'class': 'btn cbi-button cbi-button-negative',
-							'style': 'padding:2px 10px;font-size:0.82em;',
-							'click': function() {
-								if (!confirm(_('Delete this cron entry?\n\n%s').format(line))) return;
-								var next = lines.filter(function(_, i) { return i !== idx; });
-								fs.write('/etc/crontabs/root', next.length ? (next.join('\n') + '\n') : '').then(function() {
-									return fs.exec('/etc/init.d/cron', ['reload']);
-								}).then(refreshExistingCron);
-							}
-						}, _('Delete')))
-					]));
-				});
-				dom.content(existingWrap, tbl);
-			});
-		}
-
-		function genOpts(start, end, labels) {
-			var opts = [E('option', { 'value': '*', 'selected': true }, '*')];
-			if (labels) {
-				for (var i = 0; i < labels.length; i++) opts.push(E('option', { 'value': String(start + i) }, labels[i]));
-			} else {
-				for (var j = start; j <= end; j++) opts.push(E('option', { 'value': String(j) }, String(j)));
-			}
-			return opts;
-		}
-
-		function cwSelect(id, opts, cbId, title) {
-			var sel = E('select', { 'id': id, 'class': 'cron-multiselect', 'multiple': true, 'size': 8, 'change': function() { self.cwUpdatePreview(); } }, opts);
-			var kids = [sel];
-			if (cbId) {
-				kids.push(E('label', { 'style': 'display:flex;align-items:center;gap:5px;margin-top:6px;font-size:12px;cursor:pointer;' }, [
-					E('input', { 'type': 'checkbox', 'id': cbId, 'change': function() { self.cwUpdatePreview(); } }),
-					E('span', {}, _('Step interval (*/N)'))
-				]));
-			}
-			return E('div', { 'class': 'qa-card', 'style': 'padding:0;' }, [
-				E('div', { 'class': id.replace('cw_', 'cron-') + '-head' }, title),
-				E('div', { 'style': 'padding:8px;' }, kids)
-			]);
-		}
-
-		var months = [_('January'), _('February'), _('March'), _('April'), _('May'), _('June'),
-			_('July'), _('August'), _('September'), _('October'), _('November'), _('December')];
-		var weekdays = [_('Sunday'), _('Monday'), _('Tuesday'), _('Wednesday'), _('Thursday'), _('Friday'), _('Saturday')];
-
-		var grid = E('div', { 'style': 'display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:14px;' }, [
-			cwSelect('cw_minute',  genOpts(0, 59), 'cw_minute_cb', _('Minute')),
-			cwSelect('cw_hour',    genOpts(0, 23), 'cw_hour_cb',   _('Hour')),
-			cwSelect('cw_day',     genOpts(1, 31), 'cw_day_cb',    _('Day')),
-			cwSelect('cw_month',   genOpts(1, 12, months), null,   _('Month')),
-			cwSelect('cw_weekday', genOpts(0, 6, weekdays), null,  _('Weekday'))
-		]);
-
-		refreshExistingCron();
-		setTimeout(function() { self.cwUpdatePreview(); }, 0);
-
-		return E('div', { 'class': 'cw-root' }, [
-			E('h3', { 'style': 'margin:0 0 4px 0;' }, _('Graphical Crontab Configurator')),
-			E('p', { 'style': 'color:var(--qa-muted);font-size:0.9em;margin:0 0 14px 0;' },
-				_('Pick time units, type a command, preview the generated cron line, then add it.')),
-			grid,
-			E('div', { 'class': 'qa-card' }, [
-				E('label', { 'style': 'font-weight:bold;display:block;margin-bottom:5px;' }, _('Command to execute:')),
-				E('input', {
-					'id': 'cw_command',
-					'class': 'cbi-input-text',
-					'style': 'width:100%;margin-bottom:12px;',
-					'placeholder': '/usr/bin/quickactions-wifi-toggle',
-					'input': function() { self.cwUpdatePreview(); }
-				}),
-				E('label', { 'style': 'font-weight:bold;display:block;margin-bottom:5px;' }, _('Preview:')),
-				E('div', { 'id': 'cw_preview' }),
-				E('label', { 'style': 'font-weight:bold;display:block;margin:12px 0 5px 0;' }, _('Description:')),
-				E('textarea', { 'id': 'cw_human', 'readonly': true, 'class': 'cbi-input-textarea', 'style': 'width:100%;min-height:46px;font-size:0.86em;' }),
-				E('label', { 'style': 'font-weight:bold;display:block;margin:12px 0 5px 0;' }, _('Generated cron entry:')),
-				E('input', { 'id': 'cw_preview_text', 'readonly': true, 'class': 'cbi-input-text', 'style': 'width:100%;font-family:monospace;' }),
-				E('div', { 'class': 'qa-page-actions' }, [
-					E('button', {
-						'class': 'btn cbi-button cbi-button-reset',
-						'click': function() {
-							['cw_minute', 'cw_hour', 'cw_day', 'cw_month', 'cw_weekday'].forEach(function(id) {
-								var sel = document.getElementById(id);
-								if (sel) Array.prototype.slice.call(sel.options).forEach(function(o) { o.selected = (o.value === '*'); });
-							});
-							document.getElementById('cw_command').value = '';
-							['cw_minute_cb', 'cw_hour_cb', 'cw_day_cb'].forEach(function(id) { var e = document.getElementById(id); if (e) e.checked = false; });
-							self.cwUpdatePreview();
-						}
-					}, _('Reset')),
-					E('button', {
-						'class': 'btn cbi-button cbi-button-apply important',
-						'click': function() {
-							var input = document.getElementById('cw_preview_text');
-							var line = input ? input.value.replace(/[\r\n]+/g, ' ').trim() : '';
-							if (!line || line.split(/\s+/).length < 6) {
-								notifyToast(_('Error'), _('Please enter the command'), 'danger');
-								return;
-							}
-							if (!confirm(_('Add this cron entry?\n\n%s').format(line))) return;
-							L.resolveDefault(fs.read('/etc/crontabs/root'), '').then(function(content) {
-								var cur = String(content || '').replace(/\r\n/g, '\n');
-								var haystack = '\n' + cur + (cur.slice(-1) === '\n' ? '' : '\n');
-								if (haystack.indexOf('\n' + line + '\n') >= 0) {
-									notifyToast(_('Duplicate'), _('This entry already exists'), 'info', 4000);
-									return;
-								}
-								if (cur && cur.slice(-1) !== '\n') cur += '\n';
-								cur += line + '\n';
-								return fs.write('/etc/crontabs/root', cur).then(function() {
-									return fs.exec('/etc/init.d/cron', ['reload']);
-								}).then(function() {
-									notifyToast(_('Added'), line, 'info', 4000);
-									refreshExistingCron();
-								});
-							}).catch(function(e) {
-								notifyToast(_('Error'), (e && e.message) ? e.message : String(e), 'danger');
-							});
-						}
-					}, _('Add to Cron'))
-				])
-			]),
-			E('div', { 'class': 'qa-card' }, [
-				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;' }, [
-					E('h4', { 'style': 'margin:0;' }, '/etc/crontabs/root'),
-					E('button', { 'class': 'btn cbi-button', 'click': refreshExistingCron }, _('↻ Refresh'))
-				]),
-				existingWrap
-			])
-		]);
-	},
 
 	// ------------------------------------------------------------------------
 	// Tab 12: Hotplug
 	// ------------------------------------------------------------------------
 	renderHotplug: function() {
 		var self = this;
-		return L.resolveDefault(uci.load('hotplug'), null).then(function() {
+		return Promise.all([
+			L.resolveDefault(uci.load('hotplug'), null),
+			L.resolveDefault(uci.load('network'), null)
+		]).then(function() {
+			var netNames = (uci.sections('network', 'interface') || [])
+				.map(function(s) { return s['.name']; })
+				.filter(function(n) { return n && n !== 'loopback'; });
+			if (netNames.indexOf('wan') === -1) netNames.unshift('wan');
 			var regenBar = E('div', { 'class': 'qa-banner', 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;' }, [
 				E('div', {}, [
 					E('strong', {}, _('Generator:') + ' '),
@@ -3034,6 +2917,7 @@ return view.extend({
 			o.value('create', _('Interface created'));
 			o = s.option(form.Value, 'interface', _('Interface'), _('The logical interface to watch (e.g. wan, lan)'));
 			o.rmempty = false;
+			netNames.forEach(function(n) { o.value(n, n); });
 			o = s.option(form.DynamicList, 'command', _('Commands to run'));
 			o.placeholder = _('/etc/init.d/firewall restart');
 
@@ -3043,6 +2927,7 @@ return view.extend({
 			s2.nodescriptions = true;
 			o = s2.option(form.Flag, 'enabled', _('Enabled')); o.default = '1'; o.rmempty = false;
 			o = s2.option(form.Value, 'iface', _('Ping interface')); o.rmempty = false;
+			netNames.forEach(function(n) { o.value(n, n); });
 			o = s2.option(form.DynamicList, 'testip', _('Test hosts'));
 			o.datatype = 'or(hostname,ipaddr("nomask"))'; o.placeholder = '223.5.5.5';
 			o = s2.option(form.Value, 'check_period', _('Check period (seconds)'));
@@ -3058,12 +2943,29 @@ return view.extend({
 					formNode,
 					E('div', { 'class': 'qa-page-actions' }, [
 						E('button', {
+							'class': 'btn cbi-button cbi-button-reset',
+							'click': function() {
+								try { uci.unload('hotplug'); } catch (e) {}
+								self.switchTab('automation/hotplug');
+							}
+						}, _('Reset')),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-save',
+							'click': ui.createHandlerFn(self, function() {
+								return m.save().then(function() {
+									self.refreshPendingCount();
+									notifyToast(_('Saved'), _('Saved to memory. Use Save & Apply to commit.'), 'info', 4000);
+								});
+							})
+						}, _('Save')),
+						E('button', {
 							'class': 'btn cbi-button cbi-button-apply important',
 							'click': ui.createHandlerFn(self, function() {
 								return m.save().then(function() {
 									return ui.changes.apply(false);
 								}).then(function() {
 									self.refreshPendingCount();
+									self.switchTab('automation/hotplug');
 								});
 							})
 						}, _('Save & Apply Hotplug'))
@@ -3079,7 +2981,7 @@ return view.extend({
 	renderScripts: function() {
 		var self = this;
 		var rpcList   = rpc.declare({ object: 'luci.quickactions-scripts', method: 'list', expect: { '': {} } });
-		var rpcWrite  = rpc.declare({ object: 'luci.quickactions-scripts', method: 'write', params: ['sid', 'name', 'category', 'content', 'args', 'timeout', 'enabled'], expect: { '': {} } });
+		var rpcWrite  = rpc.declare({ object: 'luci.quickactions-scripts', method: 'write', params: ['sid', 'name', 'category', 'content', 'args', 'timeout', 'enabled', 'description'], expect: { '': {} } });
 		var rpcDelete = rpc.declare({ object: 'luci.quickactions-scripts', method: 'delete', params: ['sid'], expect: { '': {} } });
 		var rpcRun    = rpc.declare({ object: 'luci.quickactions-scripts', method: 'run', params: ['sid'], expect: { '': {} } });
 		var rpcChmod  = rpc.declare({ object: 'luci.quickactions-scripts', method: 'chmod', params: ['sid', 'mode'], expect: { '': {} } });
@@ -3105,37 +3007,55 @@ return view.extend({
 					if (c[0] === (fields.category || 'custom')) o.selected = true;
 					catSel.appendChild(o);
 				});
-				var timeoutIn = E('input', { 'type': 'number', 'class': 'cbi-input-text', 'value': fields.timeout || '60', 'style': 'width:100%;' });
-				var argsIn = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': fields.args || '', 'style': 'width:100%;' });
+				var timeoutIn = E('input', { 'type': 'number', 'min': '1', 'class': 'cbi-input-text', 'value': fields.timeout || '60', 'style': 'width:100%;' });
+				var argsIn = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': fields.args || '', 'style': 'width:100%;font-family:monospace;' });
+				var descIn = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': fields.description || '', 'style': 'width:100%;' });
 				var contentIn = E('textarea', {
 					'spellcheck': 'false',
 					'class': 'cbi-input-textarea',
-					'style': 'width:100%;min-height:280px;font-family:monospace;font-size:0.88em;'
+					'style': 'width:100%;min-height:280px;font-family:monospace;font-size:0.88em;tab-size:4;'
 				}, fields.content || '#!/bin/sh\n\n# Write your script here\n');
 
+				function saveModalScript() {
+					var n = nameIn.value.trim();
+					if (!n) { notifyToast(null, _('Name required'), 'danger'); return; }
+					if (!contentIn.value.trim()) { notifyToast(null, _('Script body required'), 'danger'); return; }
+					rpcWrite(sid || '', n, catSel.value, contentIn.value, argsIn.value, timeoutIn.value || '60', fields.enabled || '1', descIn.value.trim()).then(function() {
+						ui.hideModal();
+						notifyToast(null, _('Saved'), 'info', 3000);
+						refreshTable();
+					}).catch(function(err) {
+						notifyToast(_('Error'), (err && err.message) ? err.message : String(err), 'danger');
+					});
+				}
+
+				contentIn.addEventListener('keydown', function(ev) {
+					if ((ev.ctrlKey || ev.metaKey) && (ev.key === 's' || ev.key === 'S')) {
+						ev.preventDefault();
+						saveModalScript();
+						return;
+					}
+					if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+						ev.preventDefault();
+						var st = contentIn.selectionStart || 0, en = contentIn.selectionEnd || 0;
+						var v = contentIn.value || '';
+						contentIn.value = v.slice(0, st) + '\t' + v.slice(en);
+						contentIn.selectionStart = contentIn.selectionEnd = st + 1;
+					}
+				});
+
 				ui.showModal(!sid ? _('Create script') : _('Edit: %s').format(fields.name || sid), [
-					E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;' }, _('Name *')), nameIn]),
+					E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Name *')), nameIn]),
+					E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Description (optional)')), descIn]),
 					E('div', { 'style': 'display:flex;gap:12px;margin-bottom:10px;flex-wrap:wrap;' }, [
-						E('div', { 'style': 'flex:1 1 180px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;' }, _('Category')), catSel]),
-						E('div', { 'style': 'flex:1 1 180px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;' }, _('Timeout (s)')), timeoutIn])
+						E('div', { 'style': 'flex:1 1 180px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Category')), catSel]),
+						E('div', { 'style': 'flex:1 1 180px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Timeout (s)')), timeoutIn])
 					]),
-					E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;' }, _('Arguments (space-separated)')), argsIn]),
-					E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;' }, _('Script body *')), contentIn]),
+					E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Arguments (space-separated)')), argsIn]),
+					E('div', { 'style': 'margin-bottom:10px;' }, [E('label', { 'style': 'display:block;margin-bottom:4px;font-weight:600;' }, _('Script body *')), contentIn]),
 					E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;gap:8px;justify-content:flex-end;' }, [
 						E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
-						E('button', {
-							'class': 'btn cbi-button cbi-button-save important',
-							'click': function() {
-								var n = nameIn.value.trim();
-								if (!n) { notifyToast(null, _('Name required'), 'danger'); return; }
-								if (!contentIn.value.trim()) { notifyToast(null, _('Script body required'), 'danger'); return; }
-								rpcWrite(sid || '', n, catSel.value, contentIn.value, argsIn.value, timeoutIn.value || '60', fields.enabled || '1').then(function() {
-									ui.hideModal();
-									notifyToast(null, _('Saved'), 'info', 3000);
-									refreshTable();
-								});
-							}
-						}, _('Save'))
+						E('button', { 'class': 'btn cbi-button cbi-button-save important', 'click': saveModalScript }, _('Save'))
 					])
 				]);
 			}
@@ -3168,29 +3088,65 @@ return view.extend({
 
 				scripts.forEach(function(s) {
 					var sid = s.sid;
+					var runBtn = E('button', {
+						'class': 'btn cbi-button cbi-button-action',
+						'style': 'padding:2px 10px;font-size:0.85em;margin-right:4px;'
+					}, _('Run'));
+					runBtn.addEventListener('click', function() {
+						if (runBtn.disabled) return;
+						runBtn.disabled = true;
+						runOut.style.display = 'block';
+						runOut.textContent = _('Running %s...').format(s.name || sid);
+						if (typeof runOut.scrollIntoView === 'function')
+							runOut.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+						rpcRun(sid).then(function(res) {
+							runBtn.disabled = false;
+							var head = '[' + (s.name || sid) + ' · exit ' + (res && res.exit_code != null ? res.exit_code : '?') + ' · ' + (res && res.duration != null ? res.duration : 0) + 's]\n';
+							runOut.textContent = head + ((res && res.output) ? res.output : _('(no output)'));
+						}).catch(function(err) {
+							runBtn.disabled = false;
+							runOut.textContent = '[' + (s.name || sid) + ' · ' + _('Error') + ']\n' + ((err && err.message) ? err.message : String(err));
+						});
+					});
+
+					var subMeta = [s.path || ''];
+					if (s.args) subMeta.push(_('Arguments') + ': ' + s.args);
+					if (s.timeout) subMeta.push((s.timeout || '60') + 's');
+
 					table.appendChild(E('tr', {}, [
 						E('td', {}, [
 							E('strong', {}, catIcon(s.category || 'custom') + ' ' + (s.name || sid)),
-							E('br'),
-							E('code', { 'style': 'font-size:0.8em;color:var(--qa-muted);' }, s.path || '')
+							s.description ? E('div', { 'style': 'font-size:0.84em;color:var(--qa-muted);margin-top:2px;' }, s.description) : '',
+							E('div', {}, [E('code', { 'style': 'font-size:0.8em;color:var(--qa-muted);' }, subMeta.filter(Boolean).join(' · '))])
 						]),
 						E('td', {}, catLabel(s.category || 'custom')),
-						E('td', { 'style': 'text-align:right;color:var(--qa-muted);' }, (s.size || 0) + ' B'),
+						E('td', { 'style': 'text-align:right;color:var(--qa-muted);white-space:nowrap;' }, (s.size || 0) >= 1024 ? (((s.size || 0) / 1024).toFixed(1) + ' KB') : ((s.size || 0) + ' B')),
 						E('td', { 'style': 'text-align:right;white-space:nowrap;' }, [
 							E('button', {
 								'class': 'btn cbi-button',
 								'style': 'padding:2px 10px;font-size:0.85em;margin-right:4px;',
 								'click': function() {
 									rpcDetail(sid).then(function(d) {
+										var permCode = E('code', {}, d.permissions || '—');
 										ui.showModal(_('Script detail: %s').format(d.name || sid), [
 											E('div', { 'style': 'line-height:1.7;' }, [
 												E('div', {}, [E('strong', {}, _('Name:') + ' '), d.name || '—']),
+												d.description ? E('div', {}, [E('strong', {}, _('Description') + ': '), d.description]) : '',
 												E('div', {}, [E('strong', {}, _('Path:') + ' '), E('code', {}, d.path || '')]),
+												d.args ? E('div', {}, [E('strong', {}, _('Arguments') + ': '), E('code', {}, d.args)]) : '',
 												E('div', {}, [E('strong', {}, _('Timeout:') + ' '), (d.timeout || '60') + 's']),
-												E('div', {}, [E('strong', {}, _('Permissions:') + ' '), E('code', {}, d.permissions || '—')])
+												E('div', {}, [E('strong', {}, _('Permissions:') + ' '), permCode])
 											]),
 											E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;gap:8px;justify-content:flex-end;' }, [
-												E('button', { 'class': 'btn cbi-button', 'click': function() { rpcChmod(sid, '755').then(function() { notifyToast(null, _('chmod 755 ok'), 'info', 2500); }); } }, _('Make executable')),
+												E('button', {
+													'class': 'btn cbi-button',
+													'click': function() {
+														rpcChmod(sid, '755').then(function() {
+															permCode.textContent = '-rwxr-xr-x';
+															notifyToast(null, _('chmod 755 ok'), 'info', 2500);
+														});
+													}
+												}, _('Make executable')),
 												E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.hideModal }, _('Close'))
 											])
 										]);
@@ -3198,18 +3154,7 @@ return view.extend({
 								}
 							}, _('Details')),
 							E('button', { 'class': 'btn cbi-button', 'style': 'padding:2px 10px;font-size:0.85em;margin-right:4px;', 'click': function() { openEditor(sid); } }, _('Edit')),
-							E('button', {
-								'class': 'btn cbi-button cbi-button-action',
-								'style': 'padding:2px 10px;font-size:0.85em;margin-right:4px;',
-								'click': function() {
-									runOut.style.display = 'block';
-									runOut.textContent = _('Running %s...').format(s.name || sid);
-									rpcRun(sid).then(function(res) {
-										var head = '[' + (s.name || sid) + ' · exit ' + (res.exit_code != null ? res.exit_code : '?') + ' · ' + (res.duration || 0) + 's]\n';
-										runOut.textContent = head + (res.output || _('(no output)'));
-									});
-								}
-							}, _('Run')),
+							runBtn,
 							E('button', {
 								'class': 'btn cbi-button cbi-button-negative',
 								'style': 'padding:2px 10px;font-size:0.85em;',
@@ -3427,46 +3372,84 @@ return view.extend({
 	// ------------------------------------------------------------------------
 	renderCommand: function() {
 		var self = this;
+		var copyBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-neutral',
+			'style': 'display:none;',
+			'click': function() { copyToClipboard(cmdOut.textContent || ''); }
+		}, _('Copy Output'));
 		var cmdOut = E('pre', { 'class': 'qa-console', 'style': 'display:none;' });
+		var runBtn = E('button', { 'class': 'btn cbi-button cbi-button-action important' }, _('Run Command'));
 		var cmdInput = E('textarea', {
 			'id': 'qa-cmd-input',
 			'class': 'cbi-input-textarea',
 			'placeholder': _('e.g. df -h'),
-			'style': 'width:100%;min-height:90px;font-family:monospace;'
+			'style': 'width:100%;min-height:92px;font-family:monospace;'
+		});
+
+		function execCurrentCmd() {
+			if (runBtn.disabled) return;
+			var cmd = cmdInput.value.trim();
+			if (!cmd) return;
+			if (!confirm(_('Run this command?\n\n%s').format(cmd))) return;
+			runBtn.disabled = true;
+			cmdOut.style.display = 'block';
+			copyBtn.style.display = 'none';
+			cmdOut.textContent = _('Command executing...');
+			self.runCommand(cmd, _('Run Command'), cmdOut).then(function() {
+				runBtn.disabled = false;
+				copyBtn.style.display = '';
+			}).catch(function(err) {
+				runBtn.disabled = false;
+				cmdOut.textContent = '[' + _('Error') + ']\n' + ((err && err.message) ? err.message : String(err));
+				copyBtn.style.display = '';
+			});
+		}
+
+		runBtn.addEventListener('click', execCurrentCmd);
+		cmdInput.addEventListener('keydown', function(ev) {
+			if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+				ev.preventDefault();
+				execCurrentCmd();
+			}
 		});
 
 		function docBox(title, code) {
-			return E('details', { 'class': 'qa-card', 'style': 'margin-bottom:10px;padding:10px 14px;' }, [
+			var lines = String(code || '').split('\n').map(function(l) { return l.trim(); }).filter(Boolean);
+			var chips = lines.map(function(cmdLine) {
+				return E('span', {
+					'class': 'qa-cmd-chip',
+					'click': function() {
+						cmdInput.value = cmdLine;
+						if (typeof cmdInput.focus === 'function') cmdInput.focus();
+					}
+				}, ['▶ ', E('span', {}, cmdLine)]);
+			});
+			return E('details', { 'class': 'qa-card', 'style': 'margin-bottom:10px;padding:10px 14px;', 'open': 'open' }, [
 				E('summary', { 'style': 'cursor:pointer;font-weight:600;color:var(--qa-accent);' }, title),
-				E('pre', { 'class': 'qa-console' }, code)
+				E('div', { 'style': 'padding-top:8px;' }, chips)
 			]);
 		}
 
 		return E('div', {}, [
 			E('div', { 'class': 'qa-card' }, [
-				E('h3', { 'style': 'margin:0 0 6px 0;' }, _('Direct Command Execution')),
+				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:6px;' }, [
+					E('h3', { 'style': 'margin:0;' }, _('Direct Command Execution')),
+					E('span', { 'style': 'font-size:0.82em;color:var(--qa-muted);' }, _('Press Ctrl+Enter to run'))
+				]),
 				E('p', { 'style': 'color:var(--qa-muted);font-size:0.9em;margin:0 0 10px 0;' }, _('Run shell commands as root.')),
 				cmdInput,
-				E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;' }, [
-					E('button', {
-						'class': 'btn cbi-button cbi-button-action important',
-						'click': function() {
-							var cmd = cmdInput.value.trim();
-							if (!cmd) return;
-							if (!confirm(_('Run this command?\n\n%s').format(cmd))) return;
-							cmdOut.style.display = 'block';
-							cmdOut.textContent = _('Command executing...');
-							self.runCommand(cmd, _('Run Command'), cmdOut);
-						}
-					}, _('Run Command')),
+				E('div', { 'style': 'margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;' }, [
+					runBtn,
 					E('button', {
 						'class': 'btn cbi-button',
-						'click': function() { cmdInput.value = ''; cmdOut.style.display = 'none'; cmdOut.textContent = ''; }
-					}, _('Clear'))
+						'click': function() { cmdInput.value = ''; cmdOut.style.display = 'none'; copyBtn.style.display = 'none'; cmdOut.textContent = ''; }
+					}, _('Clear')),
+					copyBtn
 				]),
 				cmdOut
 			]),
-			E('h3', { 'style': 'margin:18px 0 10px 0;' }, _('OpenWrt Command Reference')),
+			E('h3', { 'style': 'margin:18px 0 4px 0;' }, _('OpenWrt Command Reference')),
+			E('p', { 'style': 'margin:0 0 10px 0;font-size:0.86em;color:var(--qa-muted);' }, _('Click any command below to fill it into the execution box:')),
 			docBox(_('System Information'), 'uname -a\ncat /etc/openwrt_release\nfree -h\ndf -h\nuptime'),
 			docBox(_('Network Diagnostics'), 'ip addr show\nip route show\nping -c 4 223.5.5.5\nnslookup openwrt.org'),
 			docBox(_('Wi-Fi Management'), '/sbin/wifi status\n/sbin/wifi reload\niwinfo'),
@@ -3476,69 +3459,6 @@ return view.extend({
 		]);
 	},
 
-	// ------------------------------------------------------------------------
-	// Tab 16: Dependencies (APK 25.12 + OPKG Dual Support)
-	// ------------------------------------------------------------------------
-	renderDependencies: function() {
-		var self = this;
-		var outConsole = E('pre', { 'class': 'qa-console', 'style': 'display:none;' });
-		var pkgInput = E('input', {
-			'id': 'qa-dep-pkg',
-			'class': 'cbi-input-text',
-			'placeholder': _('e.g. luci-app-firewall'),
-			'style': 'max-width:340px;width:100%;'
-		});
-
-		function execPkg(cmd, title) {
-			outConsole.style.display = 'block';
-			outConsole.textContent = _('Loading...');
-			self.runCommand(cmd, title, outConsole);
-		}
-
-		return E('div', {}, [
-			E('div', { 'class': 'qa-card' }, [
-				E('h3', { 'style': 'margin:0 0 6px 0;' }, _('Package Dependency Inspector')),
-				E('p', { 'style': 'color:var(--qa-muted);font-size:0.9em;margin:0 0 12px 0;' },
-					_('Auto-detects apk (OpenWrt 25.12+) vs opkg (older). Enter a package name to view its dependencies.')),
-				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;' }, [
-					pkgInput,
-					E('button', {
-						'class': 'btn cbi-button cbi-button-action important',
-						'click': function() {
-							var pkg = pkgInput.value.trim();
-							if (!pkg || !/^[a-zA-Z0-9_.+-]+$/.test(pkg)) {
-								notifyToast(_('Error'), _('Invalid package name'), 'danger');
-								return;
-							}
-							var cmd = 'if command -v apk >/dev/null 2>&1; then apk info -R ' + pkg + ' 2>&1; echo ""; apk info -r ' + pkg + ' 2>&1; else opkg info ' + pkg + ' 2>&1; fi';
-							execPkg(cmd, _('Dependencies: %s').format(pkg));
-						}
-					}, _('Show Dependencies'))
-				]),
-				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;' }, [
-					E('button', {
-						'class': 'btn cbi-button',
-						'click': function() {
-							execPkg('if command -v apk >/dev/null 2>&1; then echo "Package manager: apk (OpenWrt 25.12+)"; echo -n "Total installed: "; apk list -I 2>/dev/null | wc -l; echo ""; apk list -I 2>/dev/null | head -n 200; else echo "Package manager: opkg"; opkg list-installed | head -n 200; fi', _('All packages'));
-						}
-					}, _('List All Packages')),
-					E('button', {
-						'class': 'btn cbi-button',
-						'click': function() {
-							execPkg('if command -v apk >/dev/null 2>&1; then apk list -I --depends 2>/dev/null | head -n 250; else awk \'/^Package:/{p=$2} /^Depends:/{print p " -> " $0}\' /usr/lib/opkg/status | head -n 250; fi', _('Package dependencies'));
-						}
-					}, _('List All Dependencies')),
-					E('button', {
-						'class': 'btn cbi-button',
-						'click': function() {
-							execPkg('echo "Package manager:"; command -v apk >/dev/null 2>&1 && echo "apk (OpenWrt 25.12+)" || echo "opkg (OpenWrt <=24.10)"; echo ""; echo "Total installed packages:"; if command -v apk >/dev/null 2>&1; then apk list -I 2>/dev/null | wc -l; else opkg list-installed | wc -l; fi', _('Package summary'));
-						}
-					}, _('System Package Summary'))
-				]),
-				outConsole
-			])
-		]);
-	},
 
 	// ------------------------------------------------------------------------
 	// Panel Button Configuration (Essential Buttons & Navigation Shortcuts)
@@ -3652,22 +3572,46 @@ return view.extend({
 				'class': 'btn cbi-button cbi-button-apply important'
 			}, _('Save & Apply'));
 
+			var utf8Encoder = (typeof TextEncoder === 'function') ? new TextEncoder() : null;
+
 			function updateStats() {
 				var val = editor.value || '';
 				var lines = val.length ? val.split('\n').length : 0;
+				var byteLen = utf8Encoder ? utf8Encoder.encode(val).length : val.length;
 				isDirty = (val !== origContent);
-				metaSpan.textContent = _('%d lines · %d bytes').format(lines, val.length);
+				metaSpan.textContent = _('%d lines · %d bytes').format(lines, byteLen);
 				dirtyBadge.className = 'gw-badge ' + (isDirty ? 'gw-badge-on' : 'gw-badge-off');
 				dirtyBadge.textContent = isDirty ? _('Unsaved changes') : _('Unmodified');
 			}
 
-			function findNext() {
+			self._adveditDirtyCheck = function() {
+				if (self.activeTab !== 'advedit' || !isDirty || !document.body.contains(editor))
+					return true;
+				var curFile = fileById[currentId];
+				var ok = confirm(_('You have unsaved edits in %s. Discard changes and leave Advanced Edit?').format(curFile ? curFile.path : currentId));
+				if (ok) isDirty = false;
+				return ok;
+			};
+
+			self._adveditHasUnsaved = function() {
+				return self.activeTab === 'advedit' && isDirty && document.body.contains(editor);
+			};
+
+			function findMatch(backwards) {
 				var needle = searchInput.value;
 				if (!needle) return;
-				var hay = editor.value || '';
-				var idx = hay.toLowerCase().indexOf(needle.toLowerCase(), searchCursor);
-				if (idx === -1 && searchCursor > 0)
-					idx = hay.toLowerCase().indexOf(needle.toLowerCase(), 0);
+				var hay = (editor.value || '').toLowerCase();
+				var ndl = needle.toLowerCase();
+				var idx = -1;
+				if (backwards) {
+					var fromPos = (editor.selectionStart != null ? editor.selectionStart : hay.length) - 1;
+					idx = (fromPos >= 0) ? hay.lastIndexOf(ndl, fromPos) : -1;
+					if (idx === -1) idx = hay.lastIndexOf(ndl);
+				} else {
+					idx = hay.indexOf(ndl, searchCursor);
+					if (idx === -1 && searchCursor > 0)
+						idx = hay.indexOf(ndl, 0);
+				}
 				if (idx === -1) {
 					notifyToast(null, _('Text "%s" not found.').format(needle), 'info', 2500);
 					return;
@@ -3681,7 +3625,7 @@ return view.extend({
 			searchInput.addEventListener('keydown', function(ev) {
 				if (ev.key === 'Enter') {
 					ev.preventDefault();
-					findNext();
+					findMatch(!!ev.shiftKey);
 				} else {
 					searchCursor = 0;
 				}
@@ -3850,14 +3794,26 @@ return view.extend({
 							dirtyBadge,
 							metaSpan
 						]),
-						E('div', { 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;' }, [
+						E('div', { 'style': 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;' }, [
 							searchInput,
 							E('button', {
 								'type': 'button',
 								'class': 'btn cbi-button',
-								'style': 'padding:3px 10px;font-size:0.84em;',
-								'click': findNext
-							}, _('Find')),
+								'style': 'padding:3px 8px;font-size:0.83em;',
+								'click': function() { findMatch(true); }
+							}, _('Prev')),
+							E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button',
+								'style': 'padding:3px 8px;font-size:0.83em;',
+								'click': function() { findMatch(false); }
+							}, _('Next')),
+							E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-neutral',
+								'style': 'padding:3px 9px;font-size:0.83em;',
+								'click': function() { copyToClipboard(editor.value || ''); }
+							}, _('Copy')),
 							E('label', { 'style': 'display:inline-flex;align-items:center;gap:5px;font-size:0.85em;cursor:pointer;user-select:none;' }, [
 								wrapCb,
 								_('Wrap lines')
@@ -3928,6 +3884,7 @@ return view.extend({
 		]).then(function(initRes) {
 			var initData = initRes[0] || {};
 			var uciChanges = initRes[1] || {};
+			var sysInfo = initData.system || {};
 			var mem = initData.memory || {};
 			var sched = initData.schedule || {};
 
@@ -3953,7 +3910,8 @@ return view.extend({
 				'class': 'btn cbi-button cbi-button-action important'
 			}, '⚡ ' + _('Release RAM'));
 
-			function renderMemoryWidgets(m) {
+			function renderMemoryWidgets(m, sys) {
+				if (sys) sysInfo = sys;
 				if (!m) return;
 				var total = Number(m.total_kb) || 0;
 				var used  = Number(m.used_kb) || 0;
@@ -4003,6 +3961,21 @@ return view.extend({
 					]));
 				}
 
+				if (sysInfo && sysInfo.uptime_sec > 0) {
+					boxes.push(E('div', { 'class': 'qa-stat-box' }, [
+						E('div', { 'class': 'qa-stat-label' }, _('Uptime')),
+						E('div', { 'class': 'qa-stat-val' }, formatDurationShort(sysInfo.uptime_sec)),
+						E('div', { 'class': 'qa-stat-sub' }, _('System uptime'))
+					]));
+				}
+				if (sysInfo && sysInfo.loadavg) {
+					boxes.push(E('div', { 'class': 'qa-stat-box' }, [
+						E('div', { 'class': 'qa-stat-label' }, _('Load Average')),
+						E('div', { 'class': 'qa-stat-val', 'style': 'font-size:1.02em;' }, sysInfo.loadavg),
+						E('div', { 'class': 'qa-stat-sub' }, _('1m / 5m / 15m load'))
+					]));
+				}
+
 				dom.content(statGrid, boxes);
 			}
 
@@ -4049,7 +4022,7 @@ return view.extend({
 				});
 			});
 
-			renderMemoryWidgets(mem);
+			renderMemoryWidgets(mem, sysInfo);
 
 			var ramCard = E('div', { 'class': 'qa-card' }, [
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;' }, [
@@ -4083,8 +4056,9 @@ return view.extend({
 			}, '⚠️ ' + _('Warning: There are unsaved changes that will get lost on reboot!'));
 
 			function startReconnectMonitor(statusTextEl) {
+				self.clearSubTimers();
 				var elapsed = 0;
-				var tickTimer = window.setInterval(function() {
+				self._rebootTickInterval = window.setInterval(function() {
 					elapsed++;
 					if (statusTextEl)
 						statusTextEl.textContent = _('Waiting for device... (%ds)').format(elapsed);
@@ -4096,7 +4070,6 @@ return view.extend({
 						var probeUrl = (window.location.pathname || '/cgi-bin/luci/') + '?_qa_ping=' + Date.now();
 						fetch(probeUrl, { method: 'HEAD', cache: 'no-store' }).then(function(resp) {
 							if (resp && resp.status < 500) {
-								window.clearInterval(tickTimer);
 								self.clearSubTimers();
 								window.location.reload();
 							}
@@ -4105,7 +4078,7 @@ return view.extend({
 				}, 12000);
 
 				self._rebootLongTimeout = window.setTimeout(function() {
-					window.clearInterval(tickTimer);
+					if (self._rebootTickInterval) { clearInterval(self._rebootTickInterval); self._rebootTickInterval = null; }
 					ui.showModal(_('Rebooting…'), [
 						E('p', { 'class': 'spinning alert-message warning' },
 							_('Device unreachable! Still waiting for device...')),
@@ -4411,11 +4384,27 @@ return view.extend({
 				}
 			}, _('Clear Log'));
 
+			var downloadLogBtn = E('button', {
+				'class': 'btn cbi-button cbi-button-neutral',
+				'click': function() {
+					var rawTxt = logPre.textContent || '';
+					if (!rawTxt || rawTxt === _('No log entries found')) {
+						notifyToast(_('Empty'), _('Log is empty.'), 'info', 3000);
+						return;
+					}
+					var blob = new Blob([rawTxt + '\n'], { type: 'text/plain' });
+					var a = document.createElement('a');
+					a.href = URL.createObjectURL(blob);
+					a.download = 'ram-release.log';
+					a.click();
+				}
+			}, _('Download Log'));
+
 			var refreshLogBtn = E('button', {
 				'class': 'btn cbi-button',
 				'click': function() {
 					L.resolveDefault(rpcStatus(), {}).then(function(st) {
-						if (st && st.memory) renderMemoryWidgets(st.memory);
+						if (st && st.memory) renderMemoryWidgets(st.memory, st.system);
 						if (st && st.schedule) updateScheduleBadge(st.schedule);
 						if (st && st.log != null) setLogContent(st.log);
 					});
@@ -4425,17 +4414,20 @@ return view.extend({
 			var logCard = E('div', { 'class': 'qa-card', 'id': 'qa-syscontrol-log' }, [
 				E('div', { 'style': 'display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;' }, [
 					E('h3', { 'style': 'margin:0;font-size:1.05em;' }, _('RAM Release Log')),
-					E('div', { 'style': 'display:flex;gap:8px;' }, [refreshLogBtn, clearLogBtn])
+					E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;' }, [refreshLogBtn, downloadLogBtn, clearLogBtn])
 				]),
 				logPre
 			]);
 
-			// Managed 5s auto-refresh while on System Control tab
+			// Managed 5s auto-refresh while on System Control tab (auto-cleans up if LuCI SPA leaves view)
 			self._syscontrolTimer = window.setInterval(function() {
-				if (self.activeTab !== 'syscontrol') return;
+				if (self.activeTab !== 'syscontrol' || !document.body.contains(ramCard)) {
+					if (!document.body.contains(ramCard)) self.clearSubTimers();
+					return;
+				}
 				L.resolveDefault(rpcStatus(), {}).then(function(st) {
-					if (self.activeTab !== 'syscontrol' || !st) return;
-					if (st.memory) renderMemoryWidgets(st.memory);
+					if (self.activeTab !== 'syscontrol' || !st || !document.body.contains(ramCard)) return;
+					if (st.memory) renderMemoryWidgets(st.memory, st.system);
 					if (st.schedule) updateScheduleBadge(st.schedule);
 					if (st.log != null) setLogContent(st.log);
 				});
@@ -4535,7 +4527,6 @@ return view.extend({
 			{ id: 'automation', label: _('Automation') },
 			{ id: 'syscontrol', label: _('System Control') },
 			{ id: 'terminal',   label: hasTtyd ? _('Terminal & Scripts') : _('Commands & Scripts') },
-			{ id: 'system',     label: _('Services & Logs') },
 			{ id: 'advedit',    label: _('Advanced Edit') }
 		);
 		var knownIds = tabs.map(function(t) { return t.id; });
@@ -4554,14 +4545,10 @@ return view.extend({
 			'guestwifi':    { tab: 'network',    sub: 'guestwifi' },
 			'wireless':     { tab: 'network',    sub: 'wireless' },
 			'taskplan':     { tab: 'automation', sub: 'taskplan' },
-			'crontab':      { tab: 'automation', sub: 'crontab' },
 			'hotplug':      { tab: 'automation', sub: 'hotplug' },
 			'ttyd':         { tab: 'terminal',   sub: 'ttyd' },
 			'command':      { tab: 'terminal',   sub: 'command' },
-			'scripts':      { tab: 'terminal',   sub: 'scripts' },
-			'services':     { tab: 'system',     sub: 'services' },
-			'logs':         { tab: 'system',     sub: 'logs' },
-			'dependencies': { tab: 'system',     sub: 'packages' }
+			'scripts':      { tab: 'terminal',   sub: 'scripts' }
 		};
 
 		function parseRoute(raw) {
@@ -4592,6 +4579,18 @@ return view.extend({
 			var route = parseRoute(rawTarget);
 			var id = route.tab;
 			var sub = route.sub || self._activeSubMap[id] || '';
+
+			// Guard against losing unsaved raw edits when switching away from Advanced Edit
+			if (self.activeTab === 'advedit' && id !== 'advedit' && typeof self._adveditDirtyCheck === 'function') {
+				if (!self._adveditDirtyCheck()) {
+					try {
+						var keepHash = '#advedit' + (self._activeSubMap['advedit'] ? '/' + self._activeSubMap['advedit'] : '');
+						if (window.location.hash !== keepHash && window.history && window.history.replaceState)
+							window.history.replaceState(null, '', keepHash);
+					} catch (e) {}
+					return Promise.resolve();
+				}
+			}
 
 			// Fast in-place pill switch if already on the same hub tab (except dashboard reload)
 			if (self.activeTab === id && route.sub && id !== 'dashboard' && id !== 'wizard' && self._hubSelectFn[id]) {
@@ -4633,7 +4632,6 @@ return view.extend({
 					case 'automation':
 						return self.renderPillHub('automation', [
 							{ id: 'taskplan', label: _('Preset & Boot Tasks'), render: function() { return self.renderTaskPlan(); } },
-							{ id: 'crontab',  label: _('Crontab Builder'),     render: function() { return self.renderCrontabWizard(); } },
 							{ id: 'hotplug',  label: _('Hotplug & Monitor'),   render: function() { return self.renderHotplug(); } }
 						], sub || 'taskplan');
 
@@ -4658,13 +4656,6 @@ return view.extend({
 						);
 						return self.renderPillHub('terminal', termItems, sub || (hasTtyd ? 'ttyd' : 'command'));
 
-					case 'system':
-						return self.renderPillHub('system', [
-							{ id: 'services', label: _('System Services'),      render: function() { return self.renderServices(); } },
-							{ id: 'logs',     label: _('System Logs'),          render: function() { return self.renderLogs(); } },
-							{ id: 'packages', label: _('Package Dependencies'), render: function() { return self.renderDependencies(); } }
-						], sub || 'services');
-
 					case 'advedit':
 						return self.renderAdvancedEdit(sub);
 				}
@@ -4685,16 +4676,33 @@ return view.extend({
 
 		var pendingBar = E('div', {
 			'id': 'qa-pending-bar',
-			'style': 'display:none;background:rgba(255,193,7,0.16);border:1px solid rgba(255,193,7,0.5);border-radius:6px;padding:10px 14px;margin-bottom:14px;align-items:center;gap:12px;flex-wrap:wrap;'
+			'style': 'display:none;background:rgba(255,193,7,0.16);border:1px solid rgba(255,193,7,0.5);border-radius:6px;padding:10px 14px;margin-bottom:14px;align-items:center;gap:10px;flex-wrap:wrap;'
 		}, [
 			E('span', { 'id': 'qa-pending-count', 'style': 'font-weight:bold;' }, ''),
 			E('span', { 'style': 'flex:1;' }),
+			E('button', {
+				'class': 'btn cbi-button cbi-button-neutral',
+				'click': function() {
+					if (ui.changes && typeof ui.changes.displayChanges === 'function')
+						ui.changes.displayChanges();
+				}
+			}, _('View Changes')),
 			E('button', {
 				'class': 'btn cbi-button cbi-button-reset',
 				'click': function() {
 					if (!confirm(_('Discard ALL pending UCI changes?'))) return;
 					Promise.resolve(ui.changes.revert()).then(function() {
+						['network', 'wireless', 'dhcp', 'uhttpd', 'firewall', 'luci', 'wizard', 'nginx', 'guestwifi', 'quickactions', 'taskplan', 'hotplug', 'ttyd'].forEach(function(p) {
+							try { uci.unload(p); } catch (e) {}
+						});
+						return Promise.all([
+							L.resolveDefault(uci.load('quickactions'), null),
+							L.resolveDefault(uci.load('guestwifi'), null),
+							L.resolveDefault(uci.load('luci'), null)
+						]);
+					}).then(function() {
 						self.refreshPendingCount();
+						showTab(window.location.hash || self.activeTab);
 					});
 				}
 			}, _('Discard All')),
@@ -4711,20 +4719,7 @@ return view.extend({
 		this._pollFn = L.bind(this.pollTick, this);
 		poll.add(this._pollFn, this.pollInterval);
 
-		if (this._hashListener)
-			window.removeEventListener('hashchange', this._hashListener);
-		this._hashListener = function() {
-			var r = parseRoute(window.location.hash);
-			var curSub = self._activeSubMap[r.tab] || '';
-			if (r.tab !== self.activeTab || (r.sub && r.sub !== curSub))
-				showTab(window.location.hash);
-		};
-		window.addEventListener('hashchange', this._hashListener);
-
-		showTab(window.location.hash || 'wizard');
-		this.refreshPendingCount();
-
-		return E('div', { 'class': 'cbi-map qa-root' }, [
+		var rootEl = E('div', { 'class': 'cbi-map qa-root' }, [
 			E('h2', { 'style': 'margin-bottom:4px;' }, _('Quick Actions')),
 			E('p', { 'style': 'margin:0 0 16px 0;color:var(--qa-muted);font-size:0.94em;' },
 				_('Setup Wizard, Network Management, Automation & System Tools')),
@@ -4732,6 +4727,39 @@ return view.extend({
 			tabBar,
 			tabContent
 		]);
+
+		if (this._hashListener)
+			window.removeEventListener('hashchange', this._hashListener);
+		this._hashListener = function() {
+			if (!document.body.contains(rootEl)) {
+				window.removeEventListener('hashchange', self._hashListener);
+				return;
+			}
+			var r = parseRoute(window.location.hash);
+			var curSub = self._activeSubMap[r.tab] || '';
+			if (r.tab !== self.activeTab || (r.sub && r.sub !== curSub))
+				showTab(window.location.hash);
+		};
+		window.addEventListener('hashchange', this._hashListener);
+
+		if (this._beforeUnloadListener)
+			window.removeEventListener('beforeunload', this._beforeUnloadListener);
+		this._beforeUnloadListener = function(ev) {
+			if (!document.body.contains(rootEl)) {
+				window.removeEventListener('beforeunload', self._beforeUnloadListener);
+				return;
+			}
+			if (typeof self._adveditHasUnsaved === 'function' && self._adveditHasUnsaved()) {
+				ev.preventDefault();
+				ev.returnValue = '';
+			}
+		};
+		window.addEventListener('beforeunload', this._beforeUnloadListener);
+
+		showTab(window.location.hash || 'wizard');
+		this.refreshPendingCount();
+
+		return rootEl;
 	},
 
 	// Disable global LuCI page footer buttons (each tab provides dedicated contextual action buttons)

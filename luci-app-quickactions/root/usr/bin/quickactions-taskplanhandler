@@ -30,7 +30,7 @@ limit_log() {
 remwan3() {
 	local tries=0 status
 	while [ "$tries" -lt 10 ]; do
-		status="$(/usr/sbin/mwan3 status 2>/dev/null | grep -i error)"
+		status="$(/usr/sbin/mwan3 status 2>/dev/null | grep -iE 'error|offline')"
 		if [ -z "$status" ]; then
 			log "mwan3 status is OK"
 			return 0
@@ -63,13 +63,35 @@ set_all_radios() {
 	uci -q commit wireless 2>/dev/null
 }
 
+get_uptime_sec() {
+	awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 999
+}
+
+safe_power_action() {
+	local act="$1" src="$2" up
+	up="$(get_uptime_sec)"
+	if [ "$src" = "Scheduled_task" ] && [ "${up:-999}" -lt 180 ]; then
+		log "Skipped scheduled $act (uptime ${up}s < 180s — RTC anti-bootloop protection)"
+		return 0
+	fi
+	touch /etc/banner 2>/dev/null || true
+	sync
+	sleep 2
+	if [ "$act" = "poweroff" ]; then
+		/sbin/poweroff
+	else
+		/sbin/reboot
+	fi
+}
+
 trigger() {
-	case "$1" in
+	local op="$1" src="$2"
+	case "$op" in
 		reboot)
-			/sbin/reboot
+			safe_power_action reboot "$src"
 			;;
 		poweroff)
-			/sbin/poweroff
+			safe_power_action poweroff "$src"
 			;;
 		network)
 			/etc/init.d/network restart
@@ -81,7 +103,7 @@ trigger() {
 		sysfree)
 			rm -rf /tmp/luci-modulecache* /tmp/luci-indexcache* /tmp/cache/* 2>/dev/null
 			log "Temporary caches cleaned, rebooting..."
-			/sbin/reboot
+			safe_power_action reboot "$src"
 			;;
 		restartsamba)
 			[ -x /etc/init.d/ksmbd ] && /etc/init.d/ksmbd restart 2>/dev/null
@@ -113,7 +135,7 @@ trigger() {
 			disreconnwan
 			if [ "$PingErr" = "1" ]; then
 				log "Connectivity lost, rebooting router"
-				/sbin/reboot
+				safe_power_action reboot "$src"
 			fi
 			;;
 		restartmwan3)
@@ -151,4 +173,4 @@ trigger() {
 limit_log "$LOG" 500
 PingErr=0
 log "Scheduled operation ${2:-Manual}: $1"
-trigger "$1"
+trigger "$1" "${2:-Manual}"

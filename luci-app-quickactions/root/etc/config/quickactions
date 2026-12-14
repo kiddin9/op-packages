@@ -33,7 +33,7 @@ config essential 'backup'
 	option order '50'
 	option label 'Download Config Backup'
 	option icon '💾'
-	option command '/sbin/sysupgrade -b /tmp/backup-$(date +%Y%m%d-%H%M%S).tar.gz && ls -lh /tmp/backup-*.tar.gz | tail -1'
+	option command '@download_backup'
 	option confirm '0'
 
 config shortcut 'firewall'

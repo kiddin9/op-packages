@@ -2,12 +2,18 @@
 # Lightweight procd connectivity monitor for /etc/config/hotplug 'hotplug' sections.
 
 . /lib/functions.sh
+[ -f /lib/functions/network.sh ] && . /lib/functions/network.sh
 
 STATE_DIR="/tmp/quickactions-hotplug-mon"
 mkdir -p "$STATE_DIR"
 
 resolve_dev() {
-	local iface="$1" dev
+	local iface="$1" dev=""
+	if command -v network_flush_cache >/dev/null 2>&1; then
+		network_flush_cache
+		network_get_device dev "$iface" 2>/dev/null
+		[ -n "$dev" ] && [ -e "/sys/class/net/$dev" ] && { echo "$dev"; return; }
+	fi
 	[ -e "/sys/class/net/pppoe-$iface" ] && { echo "pppoe-$iface"; return; }
 	[ -e "/sys/class/net/$iface" ] && { echo "$iface"; return; }
 	dev="$(uci -q get "network.$iface.device")"
@@ -69,8 +75,16 @@ run_monitor() {
 	echo "$fails" > "$STATE_DIR/${sec}.fails"
 
 	if [ "$sysres" -gt 0 ] && [ "$fails" -ge "$sysres" ]; then
+		local up
+		up="$(awk '{print int($1)}' /proc/uptime 2>/dev/null || echo 999)"
+		if [ "${up:-999}" -lt 180 ]; then
+			logger -t quickactions-hotplug "Monitor [$sec] ($iface) reached $fails failures; deferring reboot during boot grace period (${up}s < 180s)"
+			return 0
+		fi
 		logger -t quickactions-hotplug "Monitor [$sec] ($iface) reached $fails failures; rebooting router"
 		rm -f "$STATE_DIR/${sec}.fails"
+		touch /etc/banner 2>/dev/null || true
+		sync
 		/sbin/reboot
 		return 0
 	fi

@@ -98,23 +98,34 @@ const taskplan_methods = {
 	status: {
 		call: function() {
 			let ctx = cursor();
-			let scheduled = 0, startup = 0, cron_tasks = 0;
+			let scheduled = 0, startup = 0, enabled_scheduled = 0, enabled_startup = 0, cron_tasks = 0;
 
-			ctx.foreach('taskplan', 'stime', function() { scheduled++; });
-			ctx.foreach('taskplan', 'ltime', function() { startup++; });
+			ctx.foreach('taskplan', 'stime', function(s) {
+				scheduled++;
+				if (as_int(s.enable, 0) == 1)
+					enabled_scheduled++;
+			});
+			ctx.foreach('taskplan', 'ltime', function(s) {
+				startup++;
+				if (as_int(s.enable, 0) == 1)
+					enabled_startup++;
+			});
 
 			let cron_txt = readfile(CRON_FILE) ?? '';
 			for (let line in split(cron_txt, '\n')) {
-				if (index(line, 'quickactions-taskplanhandler') >= 0)
+				let t = trim(line);
+				if (length(t) && substr(t, 0, 1) != '#' && index(t, 'quickactions-taskplanhandler') >= 0)
 					cron_tasks++;
 			}
 
 			let log_raw = readfile(TASKPLAN_LOG) ?? '';
 			return {
-				running: (cron_tasks > 0) ? 1 : 0,
+				running: (cron_tasks > 0 || enabled_startup > 0) ? 1 : 0,
 				cron_tasks: cron_tasks,
 				scheduled_tasks: scheduled,
 				startup_tasks: startup,
+				enabled_scheduled: enabled_scheduled,
+				enabled_startup: enabled_startup,
 				log: tail_lines(log_raw, 50)
 			};
 		}
@@ -143,11 +154,11 @@ const taskplan_methods = {
 					enable: as_int(s.enable, 0),
 					remarks: as_str(s.remarks, ''),
 					stype: as_str(s.stype, ''),
-					schedule: sprintf('%s %s %s %s',
+					schedule: sprintf('%s %s * %s %s',
 						as_str(s.minute, '0'),
 						as_str(s.hour, '*'),
-						as_str(s.week, '*'),
-						as_str(s.month, '*'))
+						as_str(s.month, '*'),
+						as_str(s.week, '*'))
 				});
 			});
 
@@ -192,6 +203,39 @@ const taskplan_methods = {
 			let rc = system(['/etc/init.d/quickactions-taskplan', 'reload']);
 			return { result: rc, message: (rc == 0) ? 'Service reload ok' : 'Service reload failed' };
 		}
+	},
+
+	run_custom: {
+		args: { slot: '1' },
+		call: function(req) {
+			let slot = (as_str(req.args?.slot, '1') == '2') ? '2' : '1';
+			let opt_name = (slot == '2') ? 'customscript2' : 'customscript';
+			let file_name = (slot == '2') ? 'taskplancustomscript2' : 'taskplancustomscript';
+			let act_name = (slot == '2') ? 'customscript2' : 'customscript';
+
+			let ctx = cursor();
+			let body = '';
+			ctx.foreach('taskplan', 'global', function(s) {
+				if (!length(body))
+					body = normalize_lf(as_str(s[opt_name], ''));
+			});
+			ensure_dir('/etc/quickactions-taskplan');
+			let script_file = '/etc/quickactions-taskplan/' + file_name;
+			writefile(script_file, length(trim(body)) ? (body + '\n') : '');
+
+			let timeout_bin = find_bin('timeout');
+			let cmd = '';
+			if (timeout_bin)
+				cmd += shquote(timeout_bin) + ' 60 ';
+			cmd += '/usr/bin/quickactions-taskplanhandler ' + act_name + ' Manual_test 2>&1';
+			let res = exec_out(cmd);
+			return {
+				ok: true,
+				exit_code: res.code,
+				output: res.output,
+				log: tail_lines(readfile(TASKPLAN_LOG) ?? '', 80)
+			};
+		}
 	}
 };
 
@@ -234,6 +278,9 @@ const scripts_methods = {
 					category: as_str(s.category, 'custom'),
 					path: path ?? '',
 					enabled: as_str(s.enabled, '1'),
+					timeout: as_str(s.timeout, '60'),
+					args: as_str(s.args, ''),
+					description: as_str(s.description, ''),
 					size: st ? (st.size ?? 0) : 0
 				});
 			});
@@ -262,7 +309,8 @@ const scripts_methods = {
 			content: 'content',
 			args: 'args',
 			timeout: 'timeout',
-			enabled: 'enabled'
+			enabled: 'enabled',
+			description: 'description'
 		},
 		call: function(req) {
 			ensure_dir(SCRIPTS_DIR);
@@ -271,8 +319,11 @@ const scripts_methods = {
 			let name = trim(as_str(req.args?.name, sid)) || sid;
 			let category = trim(as_str(req.args?.category, 'custom')) || 'custom';
 			let content = normalize_lf(as_str(req.args?.content, ''));
-			let script_args = trim(as_str(req.args?.args, ''));
-			let timeout = as_str(as_int(req.args?.timeout, 60), '60');
+			let script_args = replace(trim(as_str(req.args?.args, '')), /[\r\n]+/g, ' ');
+			let description = replace(trim(as_str(req.args?.description, '')), /[\r\n]+/g, ' ');
+			let timeout_num = as_int(req.args?.timeout, 60);
+			if (timeout_num < 1) timeout_num = 60;
+			let timeout = as_str(timeout_num, '60');
 			let enabled = (as_str(req.args?.enabled, '1') == '0') ? '0' : '1';
 
 			let ctx = cursor();
@@ -292,6 +343,10 @@ const scripts_methods = {
 				ctx.set('quickactions', sid, 'args', script_args);
 			else
 				ctx.delete('quickactions', sid, 'args');
+			if (length(description))
+				ctx.set('quickactions', sid, 'description', description);
+			else
+				ctx.delete('quickactions', sid, 'description');
 			ctx.commit('quickactions');
 
 			return { sid: sid, ok: true };
@@ -329,7 +384,7 @@ const scripts_methods = {
 			chmod(path, 0o755);
 			let timeout = as_int(ctx.get('quickactions', sid, 'timeout'), 60);
 			if (timeout < 1) timeout = 60;
-			let extra_args = as_str(ctx.get('quickactions', sid, 'args'), '');
+			let extra_args = replace(trim(as_str(ctx.get('quickactions', sid, 'args'), '')), /[\r\n]+/g, ' ');
 
 			let start_sec = time();
 			let timeout_bin = find_bin('timeout');
@@ -893,14 +948,57 @@ function read_syscontrol_schedule() {
 	};
 }
 
+function read_sys_overview() {
+	let up_raw = trim(readfile('/proc/uptime') ?? '');
+	let up_parts = split(up_raw, /[[:space:]]+/);
+	let uptime_sec = length(up_parts) ? as_int(split(up_parts[0], '.')[0], 0) : 0;
+
+	let la_raw = trim(readfile('/proc/loadavg') ?? '');
+	let la_parts = split(la_raw, /[[:space:]]+/);
+	let loadavg = (length(la_parts) >= 3)
+		? (la_parts[0] + ' / ' + la_parts[1] + ' / ' + la_parts[2])
+		: '';
+
+	let host = trim(readfile('/proc/sys/kernel/hostname') ?? 'OpenWrt');
+	return {
+		uptime_sec: uptime_sec,
+		loadavg: loadavg,
+		hostname: length(host) ? host : 'OpenWrt'
+	};
+}
+
 const syscontrol_methods = {
 	status: {
 		call: function() {
 			let log_raw = readfile(RAM_RELEASE_LOG) ?? '';
 			return {
+				system: read_sys_overview(),
 				memory: read_mem_stats(),
 				schedule: read_syscontrol_schedule(),
 				log: tail_lines(log_raw, 200)
+			};
+		}
+	},
+
+	create_backup: {
+		call: function() {
+			let tmp_tar = '/tmp/.qa_sysbackup_' + time() + '.tar.gz';
+			let host = replace(trim(readfile('/proc/sys/kernel/hostname') ?? 'OpenWrt'), /[^A-Za-z0-9_.-]/g, '_');
+			if (!length(host)) host = 'OpenWrt';
+			let stamp = trim(exec_out('date +%Y-%m-%d_%H%M%S 2>/dev/null').output) || ('' + time());
+			let gen = exec_out('/sbin/sysupgrade -b ' + shquote(tmp_tar) + ' 2>&1');
+			if (gen.code != 0 || !stat(tmp_tar)) {
+				if (stat(tmp_tar)) unlink(tmp_tar);
+				return { ok: false, error: trim(gen.output) || 'sysupgrade -b failed' };
+			}
+			let b64 = exec_out('base64 ' + shquote(tmp_tar) + ' 2>/dev/null');
+			unlink(tmp_tar);
+			if (b64.code != 0 || !length(trim(b64.output)))
+				return { ok: false, error: 'Failed to encode backup archive' };
+			return {
+				ok: true,
+				filename: sprintf('backup-%s-%s.tar.gz', host, stamp),
+				data_b64: replace(b64.output, /[[:space:]]+/g, '')
 			};
 		}
 	},

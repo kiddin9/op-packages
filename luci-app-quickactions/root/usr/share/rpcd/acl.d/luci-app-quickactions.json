@@ -11,7 +11,6 @@
 				],
 				"luci": [
 					"getFeatures",
-					"getInitList",
 					"getThemes"
 				],
 				"system": [
@@ -39,9 +38,6 @@
 				],
 				"/tmp/run/routergo/local.sock": [
 					"stat"
-				],
-				"/etc/crontabs/root": [
-					"read"
 				],
 				"/etc/config/hotplug": [
 					"read"
@@ -104,12 +100,14 @@
 				"network",
 				"nginx",
 				"quickactions",
-				"system",
 				"taskplan",
 				"ttyd",
 				"uhttpd",
 				"wireless",
 				"wizard"
+			],
+			"cgi-io": [
+				"backup"
 			]
 		},
 		"write": {
@@ -120,7 +118,6 @@
 					"write"
 				],
 				"luci": [
-					"setInitAction",
 					"setPassword"
 				],
 				"system": [
@@ -143,9 +140,6 @@
 				]
 			},
 			"file": {
-				"/etc/crontabs/root": [
-					"write"
-				],
 				"/etc/config/hotplug": [
 					"write"
 				],
@@ -201,7 +195,6 @@
 				"network",
 				"nginx",
 				"quickactions",
-				"system",
 				"taskplan",
 				"ttyd",
 				"uhttpd",
@@ -209,10 +202,6 @@
 				"wizard"
 			],
 			"execute": {
-				"/etc/init.d/cron": [
-					"reload",
-					"restart"
-				],
 				"/etc/init.d/quickactions-hotplug": [
 					"reload",
 					"restart",

@@ -40,6 +40,7 @@ process_shortcut() {
 		uci -q set "nginx._sc_${shortcut}=server"
 		uci -q set "nginx._sc_${shortcut}.server_name=${shortcut}"
 		uci -q add_list "nginx._sc_${shortcut}.listen=80"
+		uci -q add_list "nginx._sc_${shortcut}.listen=[::]:80"
 		uci -q set "nginx._sc_${shortcut}.return=302 ${to_url}"
 
 		uci -q set "dhcp._sc_${shortcut}=domain"
@@ -122,6 +123,15 @@ start_service() {
 		fi
 	fi
 
+	clean_shortcuts
+	config_foreach process_shortcut shortcuts
+	sethttps
+	reload_services
+}
+
+reload_service() {
+	SHORTCUT_DIRTY=0
+	config_load wizard
 	clean_shortcuts
 	config_foreach process_shortcut shortcuts
 	sethttps
