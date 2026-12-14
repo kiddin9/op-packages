@@ -64,10 +64,10 @@
 @@ -74,7 +74,7 @@
  	--r-xl: .75rem;
  
- 	--rail-w: 3.5rem;
--	--rail-w-pinned: 14rem;
-+	--rail-w-pinned: 12.8rem;
- 	--top-h: 3.25rem;
+ 	--rail-w: calc(3.5rem + env(safe-area-inset-left, 0px));          /* the rail keeps clear of a notch (safe areas, last) */
+-	--rail-w-pinned: calc(14rem + env(safe-area-inset-left, 0px));
++	--rail-w-pinned: calc(12.8rem + env(safe-area-inset-left, 0px));
+ 	--top-h: calc(3.25rem + env(safe-area-inset-top, 0px));          /* and the top bar of a status bar over the page */
  	--ctl-h: 2.25rem;              /* every control: inputs, selects, buttons, tabs, chips */
  	--label-w: 11.25rem;           /* form label column */
 @@ -86,14 +86,14 @@
