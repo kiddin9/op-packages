@@ -12,20 +12,32 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 <script src="<%=resource%>/view/<%=appname%>/node_list_sort.js"></script>
 
 <style>
-table th, .table .th {
+#node_list table th,
+#node_list .table .th {
 	text-align: center;
 }
 
-table td, .table .td {
+#node_list table td,
+#node_list .table .td {
 	text-align: center;
-	/* white-space: nowrap; */
 	word-break: keep-all;
+}
+
+#node_list .pw-ping,
+#node_list .pw-tcping,
+#node_list .pw-urltest,
+#node_list .ping_value,
+#node_list .tcping_value {
+	font-family: var(--pwv-mono);
+	font-size: 12px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
 }
 
 #set_node_div {
 	display: none;
 	width: 90%;
-	max-width: 30rem;
+	max-width: 480px;
 	max-height: 90vh;
 	box-sizing: border-box;
 	overflow-y: auto;
@@ -33,22 +45,22 @@ table td, .table .td {
 	left: 50%;
 	top: 50%;
 	transform: translate(-50%, -50%);
-	z-index: 99;
+	z-index: 1005;
 	text-align: center;
-	background: white;
-	color: inherit;
-	border: 1px solid rgba(127, 127, 127, 0.5);
-	box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
-	text-align: center;
-	padding: 0.5em;
+	background: var(--pwv-s2);
+	color: var(--pwv-text);
+	border: 1px solid var(--pwv-line-2);
+	border-radius: 10px;
+	box-shadow: var(--pwv-shadow-pop);
+	padding: 14px 16px;
 }
 
 #set_node_div .pw-set-node-header {
 	display: grid;
-	grid-template-columns: 1.75rem minmax(0, 1fr) 1.75rem;
+	grid-template-columns: 28px minmax(0, 1fr) 28px;
 	align-items: center;
 	gap: 6px;
-	margin: 0.2em 0 0.5em;
+	margin: 2px 0 10px;
 }
 
 #set_node_div .pw-set-node-title {
@@ -61,54 +73,55 @@ table td, .table .td {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 1.75rem;
-	height: 1.75rem;
+	width: 28px;
+	height: 28px;
 	min-width: 0;
 	min-height: 0;
 	margin: 0;
 	padding: 0;
 	border: 0;
-	border-radius: 4px;
+	border-radius: 6px;
 	background: transparent;
-	color: inherit;
+	color: var(--pwv-text-2);
 	box-shadow: none;
 	appearance: none;
 	cursor: pointer;
-	opacity: 0.65;
 }
 
 #set_node_div .pw-set-node-close:hover,
 #set_node_div .pw-set-node-close:focus-visible {
-	background: rgba(127, 127, 127, 0.15);
-	opacity: 1;
+	background: var(--pwv-s3);
+	color: var(--pwv-text);
 }
 
 #set_node_div .pw-set-node-close:focus-visible {
-	outline: 2px solid currentColor;
+	outline: 2px solid var(--pwv-accent-text);
 	outline-offset: 2px;
 }
 
 #set_node_div .pw-set-node-label {
-	opacity: 0.75;
+	color: var(--pwv-text-2);
 }
 
 #set_node_name {
-	font-weight: bold;
+	font-weight: 700;
+	color: var(--pwv-accent-text);
 }
 
 #set_node_div .pw-set-node-sections {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	margin: 0.2em 0;
+	margin: 4px 0;
 }
 
 #set_node_div .pw-set-node-section {
 	width: 100%;
 	box-sizing: border-box;
-	padding: 0.5em;
-	background: rgba(127, 127, 127, 0.1);
-	border-radius: 4px;
+	padding: 10px 12px;
+	background: var(--pwv-s1);
+	border: 1px solid var(--pwv-line);
+	border-radius: 8px;
 }
 
 #set_node_div .pw-set-node-buttons {
@@ -116,25 +129,21 @@ table td, .table .td {
 	flex-wrap: wrap;
 	justify-content: center;
 	align-items: center;
-	gap: 4px;
+	gap: 6px;
 }
 
 #set_node_div .pw-set-node-buttons > .cbi-button {
 	margin: 0 !important;
 }
 
-._now_use_bg {
-	/* Argon: --primary, Bootstrap: --primary-color-high,
-		Aurora: --brand, Vantage: --v-accent */
-	--pw-accent: var(--primary,
-				var(--primary-color-high,
-				var(--brand,
-				var(--v-accent,
-				var(--accent, currentColor)))));
-	/* Prefer each theme's own soft accent surface. */
-	background-color: var(--brand-subtle,
-				var(--v-accent-soft,
-				color-mix(in srgb, var(--pw-accent) 27%, transparent))) !important;
+._now_use_bg,
+._now_use_bg > td,
+._now_use_bg > .td {
+	background-color: var(--pwv-accent-soft) !important;
+}
+._now_use_bg > td:first-child,
+._now_use_bg > .td:first-child {
+	box-shadow: inset 3px 0 0 var(--pwv-accent-text);
 }
 
 .ping a,
@@ -152,14 +161,6 @@ table td, .table .td {
 	align-items: center;
 	display: inline-flex !important;
 	gap: 4px;
-}
-
-.cbi-tabmenu > li {
-	margin-right: 2px !important;
-}
-
-.cbi-tabmenu > li:last-child {
-	margin-right: 0 !important;
 }
 
 .node-wrapper .drag-handle {
@@ -251,18 +252,18 @@ table td, .table .td {
 }
 
 .sortable-chosen {
-	background-color: rgba(220, 235, 245, 0.4) !important;
-	opacity: 0.7;
+	background-color: var(--pwv-accent-soft) !important;
+	opacity: 0.82;
 }
 
 .sortable-ghost {
-	background: #cce5ff !important;
+	background: var(--pwv-accent-line) !important;
 	height: 3px !important;
 }
 
 .dragging-row {
-	background-color: rgba(131, 191, 255, 0.7) !important;
-	box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+	background-color: var(--pwv-accent-soft) !important;
+	box-shadow: inset 0 0 0 1px var(--pwv-accent-line);
 }
 </style>
 
@@ -287,7 +288,8 @@ table td, .table .td {
 		top: 0;
 		width: 100vw;
 		height: 100vh;
-		background: rgba(0,0,0,0.4);
+		background: var(--pwv-scrim);
+		backdrop-filter: blur(2px);
 		z-index: 999;
 	}
 
@@ -307,13 +309,16 @@ table td, .table .td {
 		left: 50%;
 		top: 50%;
 		transform: translate(-50%, -50%);
-		background: white;
-		padding: 20px;
-		border: 1px solid rgba(127, 127, 127, 0.5);
-		box-shadow: 0 0 10px rgba(0,0,0,0.5);
+		background: var(--pwv-s2);
+		color: var(--pwv-text);
+		padding: 20px 22px;
+		border: 1px solid var(--pwv-line-2);
+		border-radius: 10px;
+		box-shadow: var(--pwv-shadow-pop);
 		z-index: 1000;
 		width: 90%;
 		max-width: 500px;
+		box-sizing: border-box;
 	}
 
 	#add_link_modal_container, #reassign_group_modal_container {
@@ -326,13 +331,18 @@ table td, .table .td {
 	}
 
 	#nodes_link {
-		width: 100%;
+		width: 100% !important;
+		max-width: 100% !important;
 		height: 180px;
 		resize: vertical;
-		font-family: monospace;
-		padding: 5px;
-		border: 1px solid #ccc;
-		border-radius: 5px;
+		font-family: var(--pwv-mono);
+		font-size: 12.5px;
+		padding: 8px 10px;
+		border: 1px solid var(--pwv-line-2);
+		background: var(--pwv-s1);
+		color: var(--pwv-text);
+		border-radius: 6px;
+		box-sizing: border-box;
 	}
 
 	#add_link_div h3,
@@ -452,11 +462,13 @@ table td, .table .td {
 	}
 
 	.pw-sort-note {
-		margin: 0.3em 0;
-		padding: 0.3em 0.6em;
-		border-radius: 3px;
-		background: rgba(251, 154, 5, 0.15);
-		font-size: 90%;
+		margin: 6px 0;
+		padding: 6px 10px;
+		border-radius: 6px;
+		border: 1px solid var(--pwv-warn-line);
+		background: var(--pwv-warn-soft);
+		color: var(--pwv-warn-text);
+		font-size: 12px;
 	}
 
 	tr.pw-row-hidden {
@@ -484,15 +496,23 @@ table td, .table .td {
 	.pw-filter .cbi-button {
 		box-sizing: border-box !important;
 		width: auto !important;
-		min-width: 6em;
-		max-width: 22em;
-		height: 1.65rem !important;
-		min-height: 0 !important;
+		min-width: 84px;
+		max-width: 260px !important;
+		height: 30px !important;
+		min-height: 30px !important;
 		max-height: none !important;
 		font: inherit !important;
+		font-size: 12.5px !important;
 		line-height: 1.2 !important;
-		padding: 0.15em 0.3em !important;
+		padding: 0 8px !important;
 		margin: 0 !important;
+		border-radius: 6px !important;
+	}
+	.pw-filter select,
+	.pw-filter input[type="search"] {
+		background-color: var(--pwv-s2) !important;
+		color: var(--pwv-text) !important;
+		border: 1px solid var(--pwv-line-2) !important;
 	}
 
 	.pw-filter .pw-filter-count {
@@ -505,15 +525,12 @@ table td, .table .td {
 	}
 
 	.pw-node-addr {
-		font-size: 12px;
+		font-family: var(--pwv-mono);
+		font-size: 11.5px;
 		line-height: 1.35;
 		margin-top: 2px;
-		color: #64748b;
+		color: var(--pwv-text-3);
 		word-break: break-all;
-	}
-
-	html[data-darkmode="true"] .pw-node-addr {
-		color: #94a3b8;
 	}
 
 	#node_list:not(.pw-show-node-addr) .pw-node-addr {
@@ -528,15 +545,11 @@ table td, .table .td {
 		margin-left: auto;
 		padding: 3px 10px;
 		border-radius: 999px;
-		background: rgba(100, 116, 139, 0.1);
-		border: 1px solid rgba(100, 116, 139, 0.2);
-		font-size: 12.5px;
+		background: var(--pwv-s3);
+		border: 1px solid var(--pwv-line);
+		color: var(--pwv-text-2);
+		font-size: 12px;
 		line-height: 1.4;
-	}
-
-	html[data-darkmode="true"] .pw-nl-toggles {
-		background: rgba(148, 163, 184, 0.12);
-		border-color: rgba(148, 163, 184, 0.24);
 	}
 
 	.pw-nl-toggles label {
@@ -812,7 +825,7 @@ table td, .table .td {
 				const dom = document.getElementById('modal-mask');
 				if (confirm('<%:Are you sure to delete select nodes?%>') == true) {
 					dom.style.display = 'block';
-					dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;"><%:Processing, please wait…%></div>';
+					dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:10px 18px;border-radius:8px;background:var(--pwv-s2);color:var(--pwv-text);border:1px solid var(--pwv-line-2);box-shadow:var(--pwv-shadow-pop);font-size:13px;font-weight:600;"><%:Processing, please wait…%></div>';
 					ajax.abortAll();
 					XHR.get('<%=api.url("delete_select_nodes")%>', {
 						ids: ids.join()
@@ -901,7 +914,7 @@ table td, .table .td {
 						//document.getElementById("cbi-<%=appname%>-" + id + "-remarks").innerHTML = v;
 						var dom_remarks = dom.querySelector("td.pw-remark");
 						if (dom_remarks) {
-							dom_remarks.style.color = 'red';
+							dom_remarks.style.color = 'var(--pwv-accent-text)'; dom_remarks.style.fontWeight = '700';
 						}
 					}
 				}
@@ -922,7 +935,7 @@ table td, .table .td {
 				id: cbi_id
 			},
 			function(x, result) {
-				let color = "red";
+				let color = "var(--pwv-err-text)";
 				let text = "<%:Error%>";
 				if (x && x.status == 200 && result) {
 					if (result.use_time == null || String(result.use_time).trim() == "") {
@@ -930,9 +943,9 @@ table td, .table .td {
 					} else {
 						let use_time = parseInt(result.use_time);
 						if (use_time < 1000)
-							color = "green";
+							color = "var(--pwv-ok-text)";
 						else if (use_time < 2000)
-							color = "#fb9a05";
+							color = "var(--pwv-warn-text)";
 						text = use_time + " ms";
 						dom.title += "\n<%:Initial handshake time%>: " + result.handshake_time + " ms";
 					}
@@ -1042,7 +1055,7 @@ table td, .table .td {
 					type: type
 				},
 				function(x, result) {
-					let color = "red";
+					let color = "var(--pwv-err-text)";
 					let text = "<%:Error%>";
 					if (x && x.status == 200 && result) {
 						if (result.ping == null || String(result.ping).trim() == "") {
@@ -1051,9 +1064,9 @@ table td, .table .td {
 						} else {
 							var ping = parseInt(result.ping, 10);
 							if (ping < 100)
-								color = "green";
+								color = "var(--pwv-ok-text)";
 							else if (ping < 200)
-								color = "#fb9a05";
+								color = "var(--pwv-warn-text)";
 							text = result.ping + " ms";
 							saveCachedPing(type, full.address, full.port, ping);
 						}
@@ -1192,13 +1205,13 @@ table td, .table .td {
 					const cacheData = JSON.parse(localStorage.getItem(auto_detection_time + ":" + full.address + ":" + full.port));
 					if (cacheData && cacheData.savetime && (now - cacheData.timestamp) < cacheData.savetime) {
 						const a = ping_value[i].firstElementChild;
-						let color = "red";
+						let color = "var(--pwv-err-text)";
 						if (cacheData.value >= 0) {
 							a.innerText = cacheData.value + " ms";
 							if (cacheData.value < 100)
-								color = "green";
+								color = "var(--pwv-ok-text)";
 							else if (cacheData.value < 200)
-								color = "#fb9a05";
+								color = "var(--pwv-warn-text)";
 						} else {
 							a.innerText = "<%:Timeout%>";
 						}
@@ -1233,7 +1246,7 @@ table td, .table .td {
 							for (let i = 0; i < strs.length; i++) {
 								const a = ping_value[strs[i]].firstElementChild;
 								const cbi_id = ping_value[strs[i]].getAttribute("cbiid");
-								let color = "red";
+								let color = "var(--pwv-err-text)";
 								let text = "<%:Timeout%>";
 								if (result.ping !== null && result.ping.trim() !== "") {
 									let ping = parseInt(result.ping);
@@ -1247,9 +1260,9 @@ table td, .table .td {
 									localStorage.setItem(auto_detection_time + ":" + dom.address + ":" + dom.port, JSON.stringify(cache_data));
 									text = result.ping + " ms";
 									if (ping < 100)
-										color = "green";
+										color = "var(--pwv-ok-text)";
 									else if (ping < 200)
-										color = "#fb9a05";
+										color = "var(--pwv-warn-text)";
 								} else {
 									const cache_data = {
 										dom_id: strs[i],
@@ -1275,7 +1288,7 @@ table td, .table .td {
 							const a = ping_value[strs[i]].firstElementChild;
 							const cbi_id = ping_value[strs[i]].getAttribute("cbiid");
 							a.innerText = "<%:Timeout%>";
-							a.style.color = "red";
+							a.style.color = "var(--pwv-err-text)";
 							a.onclick = function () {
 								ping_node(cbi_id, this, auto_detection_time);
 							};
@@ -1478,7 +1491,7 @@ table td, .table .td {
 			document.body.classList.add('modal-open');
 			document.getElementById('modal-mask').style.display = 'block';
 			const addLinkDiv = document.getElementById("add_link_div");
-			addLinkDiv.style.background = getBg(document.querySelector('.cbi-section')) || getBg(document.body) || '';
+			addLinkDiv.style.background = '';
 			addLinkDiv.style.display = "block";
 			init_group_dropdown("addlink_group_custom");
 			document.getElementById("nodes_link").focus();
@@ -1512,7 +1525,7 @@ table td, .table .td {
 		ajax_add_node(link, group) {
 			const dom = document.getElementById('modal-mask');
 			dom.style.display = 'block';
-			dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;"><%:Processing, please wait…%></div>';
+			dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:10px 18px;border-radius:8px;background:var(--pwv-s2);color:var(--pwv-text);border:1px solid var(--pwv-line-2);box-shadow:var(--pwv-shadow-pop);font-size:13px;font-weight:600;"><%:Processing, please wait…%></div>';
 			const chunkSize = 1000;
 			const totalChunks = Math.ceil(link.length / chunkSize);
 			let currentChunk = 0;
@@ -1582,7 +1595,7 @@ table td, .table .td {
 					document.body.classList.add('modal-open');
 					document.getElementById('modal-mask').style.display = 'block';
 					const reassignGroupDiv = document.getElementById("reassign_group_div");
-					reassignGroupDiv.style.background = getBg(document.querySelector('.cbi-section')) || getBg(document.body) || '';
+					reassignGroupDiv.style.background = '';
 					reassignGroupDiv.style.display = "block";
 					init_group_dropdown("reassign_group_custom");
 				} else {
@@ -1632,7 +1645,7 @@ table td, .table .td {
 		open(cbi_id, protocol) {
 			this.section = cbi_id;
 			const setNodeDiv = document.getElementById("set_node_div");
-			setNodeDiv.style.background = getBg(document.querySelector('.cbi-section')) || getBg(document.body) || getBg(document.documentElement) || '';
+			setNodeDiv.style.background = '';
 			setNodeDiv.style.display = "block";
 			const node_name = document.getElementById("cbid.<%=appname%>." + cbi_id + ".remarks").value;
 			document.getElementById("set_node_name").textContent = node_name;
@@ -1872,11 +1885,11 @@ table td, .table .td {
 							} else {
 								const _cached = readCachedTcping(o["address"], _probe_port);
 								if (_cached) {
-									let _cColor = "red";
+									let _cColor = "var(--pwv-err-text)";
 									let _cText = "<%:Timeout%>";
 									if (_cached.value >= 0) {
 										_cText = _cached.value + " ms";
-										_cColor = _cached.value < 100 ? "green" : (_cached.value < 200 ? "#fb9a05" : "red");
+										_cColor = _cached.value < 100 ? "var(--pwv-ok-text)" : (_cached.value < 200 ? "var(--pwv-warn-text)" : "var(--pwv-err-text)");
 									}
 									innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')" style="color:' + _cColor + '">' + _cText + '</a></span>');
 								} else {
@@ -1919,7 +1932,7 @@ table td, .table .td {
 
 				tab_ul_li_html +=
 					'<li group_name="' + group + '" id="tab.<%=appname%>.nodes.' + group + '" class="cbi-tab">' +
-						'<a onclick="this.blur(); return cbi_t_switch(\'<%=appname%>.nodes\', \'' + group + '\')" href="<%=REQUEST_URI%>?tab.<%=appname%>.nodes=' + group + '">' + escape_html(group_name) + " | " + "<font style='color: red'>" + group_nodes[group].length + '</font></a>' +
+						'<a onclick="this.blur(); return cbi_t_switch(\'<%=appname%>.nodes\', \'' + group + '\')" href="<%=REQUEST_URI%>?tab.<%=appname%>.nodes=' + group + '" style="display:inline-flex;align-items:center;gap:6px;"><span>' + escape_html(group_name) + '</span><span class="pw-nm-badge">' + group_nodes[group].length + '</span></a>' +
 					'</li>'
 				tab_content_html +=
 					'<div class="cbi-tabcontainer" id="container.<%=appname%>.nodes.' + group + '" style="display: none;">' +
@@ -1948,9 +1961,9 @@ table td, .table .td {
 			}
 			let emptyGuideHtml = "";
 			if (normalCount === 0) {
-				emptyGuideHtml = '<div style="margin:0 0 10px;padding:10px 14px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.07);font-size:13px;line-height:1.6;">' +
+				emptyGuideHtml = '<div class="pw-banner pw-banner-info" style="margin:0 0 10px;font-size:13px;">' +
 					'<b><%:No proxy nodes imported yet%></b>：<%:Click "Add the node via the link" above to paste a subscription URL, share links, or Clash YAML, or go to%> ' +
-					'<a href="<%=api.url("node_list")%>?tab=subscribe" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.' +
+					'<a href="<%=api.url("node_list")%>?tab=subscribe" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" class="pw-link-accent"><%:Node Subscribe%></a>.' +
 					'</div>';
 			}
 

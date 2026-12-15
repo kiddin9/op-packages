@@ -9,7 +9,7 @@ local sid = self.section
 		if (el.getAttribute("data-loading") === "1") return;
 		el.setAttribute("data-loading", "1");
 		el.style.pointerEvents = "none";
-		el.style.color = "red";
+		el.style.color = "var(--pwv-warn-text)";
 		XHR.get('<%=api.url("fetch_certsha256")%>', { id: "<%=sid%>" }, function(x, res) {
 			el.setAttribute("data-loading", "0");
 			el.style.pointerEvents = "";

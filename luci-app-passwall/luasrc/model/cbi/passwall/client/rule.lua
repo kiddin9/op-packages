@@ -226,9 +226,9 @@ if is_simple_takeover_active then
 	o_notice.rawhtml = true
 	o_notice.cfgvalue = function()
 		return string.format([[
-			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
+			<div class="pw-banner pw-banner-info">
 				<b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+				<a href="%s" style="margin-left:6px;white-space:nowrap;">%s →</a>
 			</div>
 		]],
 		translate("Simple Shunt Takeover Active"),
@@ -297,9 +297,9 @@ if is_simple_takeover_active then
 	o_ru_tip.rawhtml = true
 	o_ru_tip.cfgvalue = function()
 		return string.format([[
-			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
+			<div class="pw-banner pw-banner-info">
 				<b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+				<a href="%s" style="margin-left:6px;white-space:nowrap;">%s →</a>
 			</div>
 		]],
 		translate("Simple Shunt Rule Sets"),
@@ -403,9 +403,10 @@ o_drawer.cfgvalue = function()
 			.pw-rs-drawer {
 				margin: 14px 0 6px 0;
 				padding: 11px 14px;
-				border-radius: 9px;
-				border: 1px solid rgba(128, 128, 128, 0.22);
-				background: rgba(128, 128, 128, 0.045);
+				border-radius: 8px;
+				border: 1px solid var(--pwv-line);
+				background: var(--pwv-s2);
+				color: var(--pwv-text);
 				display: flex;
 				flex-wrap: wrap;
 				align-items: center;
@@ -413,17 +414,10 @@ o_drawer.cfgvalue = function()
 				gap: 10px 14px;
 				cursor: pointer;
 				user-select: none;
-				transition: border-color 0.15s ease, background 0.15s ease;
+				transition: border-color 0.12s ease, background-color 0.12s ease;
 			}
 			.pw-rs-drawer:hover {
-				border-color: rgba(59, 130, 246, 0.42);
-			}
-			html[data-darkmode="true"] .pw-rs-drawer {
-				border-color: rgba(255, 255, 255, 0.14);
-				background: rgba(255, 255, 255, 0.04);
-			}
-			html[data-darkmode="true"] .pw-rs-drawer:hover {
-				border-color: rgba(96, 165, 250, 0.48);
+				border-color: var(--pwv-accent-line);
 			}
 			.pw-rs-head {
 				display: flex;
@@ -457,20 +451,14 @@ o_drawer.cfgvalue = function()
 				border-radius: 999px;
 				font-size: 11.5px;
 				font-weight: 600;
-				border: 1px solid rgba(128, 128, 128, 0.25);
-				background: rgba(128, 128, 128, 0.08);
-				opacity: 0.88;
+				border: 1px solid var(--pwv-line);
+				background: var(--pwv-s3);
+				color: var(--pwv-text-2);
 			}
 			.pw-rs-pill-custom {
-				border-color: rgba(37, 99, 235, 0.35);
-				background: rgba(37, 99, 235, 0.10);
-				color: #2563eb;
-				opacity: 1;
-			}
-			html[data-darkmode="true"] .pw-rs-pill-custom {
-				border-color: rgba(96, 165, 250, 0.4);
-				background: rgba(59, 130, 246, 0.18);
-				color: #93c5fd;
+				border-color: var(--pwv-accent-line);
+				background: var(--pwv-accent-soft);
+				color: var(--pwv-accent-text);
 			}
 			.pw-rs-sub {
 				font-size: 12px;
@@ -487,9 +475,10 @@ o_drawer.cfgvalue = function()
 			.pw-rs-srs-link {
 				font-size: 12px;
 				font-weight: 600;
+				color: var(--pwv-accent-text);
 				text-decoration: underline;
+				text-underline-offset: 2px;
 				white-space: nowrap;
-				opacity: 0.88;
 			}
 		</style>
 		<input type="hidden" id="pw_reset_rule_sources" name="pw_reset_rule_sources" value="0" />

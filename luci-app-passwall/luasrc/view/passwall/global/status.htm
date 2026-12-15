@@ -81,9 +81,13 @@ end
 
 <style>
 	#_passwall_status_fieldset.pw-status-card {
-		padding: 10px 14px !important;
-		margin-bottom: 12px;
+		padding: 12px 16px !important;
+		margin-bottom: 14px;
 		box-sizing: border-box;
+		background: var(--pwv-s1);
+		border: 1px solid var(--pwv-line);
+		border-radius: 8px;
+		box-shadow: var(--pwv-shadow);
 	}
 	.pw-bar-row {
 		display: flex;
@@ -96,9 +100,9 @@ end
 	}
 	.pw-bar-net {
 		flex-wrap: nowrap;
-		margin-top: 8px;
-		padding-top: 8px;
-		border-top: 1px solid rgba(148, 163, 184, 0.22);
+		margin-top: 10px;
+		padding-top: 10px;
+		border-top: 1px solid var(--pwv-line);
 	}
 	.pw-status-left {
 		display: flex;
@@ -120,12 +124,14 @@ end
 		gap: 5px;
 		padding: 2px 8px;
 		border-radius: 999px;
-		font-size: 11.5px;
+		border: 1px solid transparent;
+		font-family: var(--pwv-mono);
+		font-size: 11px;
 		font-weight: 600;
 		line-height: 1.45;
-		letter-spacing: 0.02em;
+		letter-spacing: 0.03em;
 		user-select: none;
-		transition: background 0.18s ease, color 0.18s ease;
+		transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 	}
 	.pw-daemon .pw-dot {
 		width: 6px;
@@ -135,46 +141,54 @@ end
 		flex-shrink: 0;
 	}
 	.pw-daemon.is-on {
-		background: rgba(22, 163, 74, 0.14);
-		color: #15803d;
+		background: var(--pwv-ok-soft);
+		border-color: var(--pwv-ok-line);
+		color: var(--pwv-ok-text);
 	}
 	.pw-daemon.is-wait {
-		background: rgba(217, 119, 6, 0.15);
-		color: #b45309;
+		background: var(--pwv-warn-soft);
+		border-color: var(--pwv-warn-line);
+		color: var(--pwv-warn-text);
 	}
 	.pw-daemon.is-off {
-		background: rgba(239, 68, 68, 0.14);
-		color: #dc2626;
+		background: var(--pwv-err-soft);
+		border-color: var(--pwv-err-line);
+		color: var(--pwv-err-text);
 	}
 	.pw-daemon.is-idle {
-		background: rgba(148, 163, 184, 0.16);
-		color: #64748b;
+		background: var(--pwv-s3);
+		border-color: var(--pwv-line);
+		color: var(--pwv-text-3);
 	}
 	.pw-vsep {
 		width: 1px;
 		height: 14px;
-		background: rgba(148, 163, 184, 0.35);
+		background: var(--pwv-line-2);
 		flex-shrink: 0;
 	}
 	.pw-outbound-wrap {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
+		gap: 6px;
 		font-size: 13px;
 		line-height: 1.45;
 		min-width: 0;
 	}
 	.pw-outbound-lbl {
-		opacity: 0.72;
+		color: var(--pwv-text-2);
 		white-space: nowrap;
 		flex-shrink: 0;
 	}
 	.pw-outbound-val {
 		font-weight: 600;
+		color: var(--pwv-text);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		max-width: 420px;
+	}
+	.pw-outbound-val a:hover {
+		color: var(--pwv-accent-text) !important;
 	}
 	.pw-ctrl-actions {
 		display: inline-flex;
@@ -189,22 +203,23 @@ end
 	.pw-ip-capsule {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 7px;
 		flex: 0 1 auto;
 		min-width: 0;
 		overflow: hidden;
-		padding: 3px 9px 3px 6px;
-		border-radius: 7px;
-		border: 1px solid rgba(148, 163, 184, 0.24);
-		background: rgba(148, 163, 184, 0.07);
+		padding: 4px 10px 4px 7px;
+		border-radius: 6px;
+		border: 1px solid var(--pwv-line);
+		background: var(--pwv-s2);
+		color: var(--pwv-text);
 		cursor: pointer;
 		font-size: 12.5px;
 		line-height: 1.4;
-		transition: background 0.15s ease, border-color 0.15s ease;
+		transition: background-color 0.12s ease, border-color 0.12s ease;
 	}
 	.pw-ip-capsule:hover {
-		background: rgba(148, 163, 184, 0.14);
-		border-color: rgba(148, 163, 184, 0.38);
+		background: var(--pwv-s3);
+		border-color: var(--pwv-line-2);
 	}
 	.pw-flag {
 		width: 22px;
@@ -228,22 +243,25 @@ end
 		height: 100%;
 		align-items: center;
 		justify-content: center;
+		font-family: var(--pwv-mono);
 		font-size: 10px;
 		font-weight: 700;
 		letter-spacing: 0.02em;
 		border-radius: 3px;
-		background: rgba(100, 116, 139, 0.18);
-		color: #334155;
+		background: var(--pwv-s3);
+		color: var(--pwv-text-2);
 		user-select: none;
 	}
 	.pw-ip-addr {
+		font-family: var(--pwv-mono);
+		font-size: 12px;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		flex-shrink: 0;
 	}
 	.pw-ip-geo {
-		opacity: 0.75;
+		color: var(--pwv-text-2);
 		flex: 0 1 auto;
 		min-width: 0;
 		overflow: hidden;
@@ -255,7 +273,7 @@ end
 	}
 	.pw-ip-refresh {
 		font-size: 12px;
-		opacity: 0.55;
+		color: var(--pwv-text-3);
 		flex-shrink: 0;
 		display: inline-block;
 		line-height: 1;
@@ -265,36 +283,36 @@ end
 	}
 	.pw-ip-capsule.is-loading .pw-ip-refresh {
 		animation: pw-spin 0.8s linear infinite;
-		opacity: 0.9;
+		color: var(--pwv-accent-text);
 	}
 	.pw-probe-group {
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
-		gap: 5px;
+		gap: 6px;
 		flex-shrink: 0;
 	}
 	.pw-probe-chip {
 		appearance: none;
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
-		padding: 3px 8px;
-		border-radius: 7px;
-		border: 1px solid rgba(148, 163, 184, 0.24);
-		background: rgba(148, 163, 184, 0.06);
-		color: inherit;
+		gap: 5px;
+		padding: 4px 9px;
+		border-radius: 6px;
+		border: 1px solid var(--pwv-line);
+		background: var(--pwv-s2);
+		color: var(--pwv-text);
 		font-family: inherit;
 		font-size: 12px;
 		line-height: 1.4;
 		cursor: pointer;
-		transition: background 0.15s ease, border-color 0.15s ease;
+		transition: background-color 0.12s ease, border-color 0.12s ease;
 		margin: 0;
 	}
 	.pw-probe-chip:hover {
-		background: rgba(148, 163, 184, 0.14);
-		border-color: rgba(148, 163, 184, 0.4);
+		background: var(--pwv-s3);
+		border-color: var(--pwv-line-2);
 	}
 	.pw-probe-ico {
 		width: 13px;
@@ -307,54 +325,52 @@ end
 		white-space: nowrap;
 	}
 	.pw-probe-val {
+		font-family: var(--pwv-mono);
+		font-size: 11.5px;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
-		opacity: 0.52;
+		color: var(--pwv-text-3);
 		white-space: nowrap;
 	}
 	.pw-probe-val.is-busy {
-		opacity: 0.9;
-		color: #3b82f6;
+		color: var(--pwv-info-text);
 	}
 	.pw-probe-val.is-ok {
-		opacity: 1;
-		color: #16a34a;
+		color: var(--pwv-ok-text);
 	}
 	.pw-probe-val.is-warn {
-		opacity: 1;
-		color: #d97706;
+		color: var(--pwv-warn-text);
 	}
 	.pw-probe-val.is-err {
-		opacity: 1;
-		color: #dc2626;
+		color: var(--pwv-err-text);
 	}
 	.pw-probe-all {
 		appearance: none;
 		display: inline-flex;
 		align-items: center;
-		padding: 3px 9px;
-		border-radius: 7px;
-		border: 1px solid rgba(59, 130, 246, 0.35);
-		background: rgba(59, 130, 246, 0.09);
-		color: #2563eb;
+		padding: 4px 11px;
+		border-radius: 6px;
+		border: 1px solid var(--pwv-accent-line);
+		background: var(--pwv-accent-soft);
+		color: var(--pwv-accent-text);
 		font-family: inherit;
 		font-size: 12px;
 		font-weight: 600;
 		line-height: 1.4;
 		cursor: pointer;
-		transition: background 0.15s ease;
+		transition: background-color 0.12s ease, border-color 0.12s ease;
 		margin: 0;
 		white-space: nowrap;
 	}
 	.pw-probe-all:hover {
-		background: rgba(59, 130, 246, 0.17);
+		background: var(--pwv-accent-soft-hover);
 	}
 	.pw-quickstart {
-		margin-top: 8px;
+		margin-top: 10px;
 		padding: 12px 14px;
 		border-radius: 8px;
-		border: 1px solid rgba(59, 130, 246, 0.35);
-		background: rgba(59, 130, 246, 0.06);
+		border: 1px solid var(--pwv-accent-line);
+		background: var(--pwv-s2);
 	}
 	.pw-quickstart-head {
 		display: flex;
@@ -366,22 +382,26 @@ end
 	.pw-quickstart-title {
 		font-size: 13.5px;
 		font-weight: 700;
+		color: var(--pwv-accent-text);
 	}
 	.pw-quickstart-desc {
 		font-size: 12px;
-		opacity: 0.85;
+		color: var(--pwv-text-2);
 		margin-bottom: 8px;
-		line-height: 1.5;
+		line-height: 1.55;
 	}
 	.pw-quickstart textarea {
-		width: 100%;
+		width: 100% !important;
+		max-width: 100% !important;
 		box-sizing: border-box;
-		min-height: 72px;
-		font-family: monospace;
+		min-height: 76px;
+		font-family: var(--pwv-mono);
 		font-size: 12.5px;
 		padding: 8px 10px;
 		border-radius: 6px;
-		border: 1px solid rgba(128, 128, 128, 0.35);
+		border: 1px solid var(--pwv-line-2);
+		background: var(--pwv-s1);
+		color: var(--pwv-text);
 		margin-bottom: 8px;
 	}
 	.pw-quickstart-foot {
@@ -399,43 +419,46 @@ end
 		font-size: 12.5px;
 	}
 	.pw-quickstart-opts input[type="text"] {
-		width: 9.5em !important;
-		min-width: 7em !important;
+		width: 136px !important;
+		min-width: 108px !important;
+		max-width: none !important;
+		min-height: 32px !important;
 	}
-
-	html[data-darkmode="true"] .pw-daemon.is-on {
-		background: rgba(34, 197, 94, 0.18);
-		color: #4ade80;
+	.pw-mode-badge {
+		padding: 1px 8px;
+		border-radius: 999px;
+		border: 1px solid var(--pwv-line);
+		font-size: 11px;
+		font-weight: 600;
+		background: var(--pwv-s3);
+		color: var(--pwv-text-2);
+		text-decoration: none !important;
+		white-space: nowrap;
+		cursor: pointer;
+		transition: border-color 0.12s ease;
 	}
-	html[data-darkmode="true"] .pw-daemon.is-wait {
-		background: rgba(245, 158, 11, 0.2);
-		color: #fbbf24;
+	.pw-mode-badge:hover {
+		border-color: var(--pwv-accent-line);
+		color: var(--pwv-accent-text);
 	}
-	html[data-darkmode="true"] .pw-daemon.is-off {
-		background: rgba(248, 113, 113, 0.18);
-		color: #f87171;
+	.pw-mode-badge.is-rh {
+		background: var(--pwv-violet-soft);
+		border-color: var(--pwv-violet-line);
+		color: var(--pwv-violet-text);
 	}
-	html[data-darkmode="true"] .pw-daemon.is-idle {
-		background: rgba(148, 163, 184, 0.18);
-		color: #94a3b8;
+	#pw_fo_guard_badge {
+		padding: 1px 8px;
+		border-radius: 999px;
+		border: 1px solid var(--pwv-accent-line);
+		font-size: 11px;
+		font-weight: 600;
+		background: var(--pwv-accent-soft);
+		color: var(--pwv-accent-text) !important;
+		text-decoration: none !important;
+		white-space: nowrap;
 	}
-	html[data-darkmode="true"] .pw-flag-txt {
-		background: rgba(148, 163, 184, 0.24);
-		color: #f1f5f9;
-	}
-	html[data-darkmode="true"] .pw-probe-val.is-ok {
-		color: #4ade80;
-	}
-	html[data-darkmode="true"] .pw-probe-val.is-warn {
-		color: #fbbf24;
-	}
-	html[data-darkmode="true"] .pw-probe-val.is-err {
-		color: #f87171;
-	}
-	html[data-darkmode="true"] .pw-probe-all {
-		border-color: rgba(96, 165, 250, 0.4);
-		background: rgba(59, 130, 246, 0.16);
-		color: #60a5fa;
+	#pw_fo_guard_badge:hover {
+		background: var(--pwv-accent-soft-hover);
 	}
 
 	@media screen and (max-width: 860px) {
@@ -457,30 +480,6 @@ end
 			max-width: 220px;
 		}
 	}
-	.pw-mode-badge {
-		padding: 1px 7px;
-		border-radius: 999px;
-		font-size: 11px;
-		font-weight: 600;
-		background: rgba(100, 116, 139, 0.13);
-		color: #475569;
-		text-decoration: none !important;
-		white-space: nowrap;
-		cursor: pointer;
-	}
-	.pw-mode-badge.is-rh {
-		background: rgba(139, 92, 246, 0.13);
-		color: #7c3aed;
-	}
-	html[data-darkmode="true"] .pw-mode-badge {
-		background: rgba(148, 163, 184, 0.18);
-		color: #cbd5e1;
-	}
-	html[data-darkmode="true"] .pw-mode-badge.is-rh {
-		background: rgba(167, 139, 250, 0.2);
-		color: #c4b5fd;
-	}
-	html[data-darkmode="true"] #pw_fo_guard_badge { color: #60a5fa !important; background: rgba(96, 165, 250, 0.16) !important; }
 </style>
 
 <div id="_passwall_status_fieldset" class="cbi-section pw-status-card">
@@ -502,7 +501,7 @@ end
 				<span class="pw-outbound-lbl"><%:Active Outbound%>:</span>
 				<span id="pw_active_route_txt" class="pw-outbound-val"><a href="<%=init_route_href%>" style="font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:2px;" title="<%=xml.pcdata(init_route_tip)%>"><%=xml.pcdata(init_node_label)%></a></span>
 				<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwJumpRoutingMode();return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Proxy Routing Preset%>"><%=xml.pcdata(init_mode_badge)%></a>
-				<a id="pw_fo_guard_badge" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(37,99,235,0.13);color:#2563eb;text-decoration:none;white-space:nowrap;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
+				<a id="pw_fo_guard_badge" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
 			</div>
 		</div>
 		<div class="pw-ctrl-actions">

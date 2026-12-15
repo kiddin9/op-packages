@@ -12,7 +12,7 @@
 	height: 0;
 	border-left: 5px solid transparent;
 	border-right: 5px solid transparent;
-	border-top: 6px solid #666;
+	border-top: 6px solid var(--pwv-text-3, #5f666f);
 	margin-left: 6px;
 	display: inline-block;
 	vertical-align: middle;
@@ -23,7 +23,7 @@
 	height: 0;
 	border-top: 4px solid transparent;
 	border-bottom: 4px solid transparent;
-	border-left: 5px solid #555;
+	border-left: 5px solid var(--pwv-text-3, #5f666f);
 	display: inline-block;
 	vertical-align: middle;
 }
@@ -33,7 +33,7 @@
 	height: 0;
 	border-left: 4px solid transparent;
 	border-right: 4px solid transparent;
-	border-top: 5px solid #555;
+	border-top: 5px solid var(--pwv-text-3, #5f666f);
 	display: inline-block;
 	vertical-align: middle;
 }
@@ -47,13 +47,13 @@
 	text-overflow: ellipsis;
 	transition: background-color 0.15s ease;
 }
-/* 悬停和选中颜色由当前控件的主题样式提供 */
+/* 悬停和选中颜色由当前控件的私有令牌提供 */
 .v-dropdown-panel li[data-key]:hover {
-	background-color: var(--v-hover-background, rgba(127, 127, 127, 0.1));
+	background-color: var(--pwnv-hover-background, var(--pwv-s4, rgba(127, 127, 127, 0.12)));
 }
 .v-dropdown-panel li[data-key].is-selected {
-	background: var(--v-selected-background, Highlight) !important;
-	color: var(--v-selected-color, HighlightText) !important;
+	background: var(--pwv-accent-soft) !important;
+	color: var(--pwv-accent-text) !important;
 	font-weight: 600 !important;
 }
 
@@ -94,9 +94,9 @@
 	top: 0;
 	left: 0;
 	z-index: 2147483647;
-	border: 1px solid #dcdcdc;
-	border-radius: 4px;
-	box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+	border: 1px solid var(--pwv-line-2, #c1c7ce);
+	border-radius: 6px;
+	box-shadow: var(--pwv-shadow-pop, 0 12px 32px rgba(20, 23, 26, 0.16));
 	max-height: 50vh;
 	overflow: auto;
 	overscroll-behavior: contain;
@@ -107,7 +107,7 @@
 	min-width: 0 !important;
 	box-sizing: border-box;
 	padding: 6px;
-	border: 1px solid #e0e0e0;
+	border: 1px solid var(--pwv-line-2, #c1c7ce); background: var(--pwv-s1); color: var(--pwv-text); border-radius: 4px;
 	border-radius: 4px;
 }
 .v-group-title {
@@ -335,7 +335,7 @@
 			const titleColor = v_getColorSchema(optionColor) === "light" ? v_darker(optionColor, 30) : v_lighter(optionColor, 30)
 			// 自带箭头已占据布局空间，右内边距使用主题的左内边距
 			const selectStyleCSS = [`#${CSS.escape(cbid + ".display")} {`, v_style2Css(styleSelect, styleNames), v_style2Css(styleSelect, ["backgroundColor"]), `padding-right: ${styleSelect.paddingLeft} !important;`, "}"]
-			const optionStyleCSS = [`#${CSS.escape(cbid + ".panel")}  {`, v_style2Css(styleOption, styleNames), `background-color: ${optionColor};`, `color: ${colors.color};`, `border-radius: ${panelRadius};`, `color-scheme: ${styleSelect.colorScheme};`, `--v-selected-background: ${colors.selectedBackground};`, `--v-selected-color: ${colors.selectedColor};`, `--v-hover-background: ${titleColor};`, "}"]
+			const optionStyleCSS = [`#${CSS.escape(cbid + ".panel")}  {`, v_style2Css(styleOption, styleNames), `background-color: ${optionColor};`, `color: ${colors.color};`, `border-radius: ${panelRadius};`, `color-scheme: ${styleSelect.colorScheme};`, `--pwnv-selected-background: ${colors.selectedBackground};`, `--pwnv-selected-color: ${colors.selectedColor};`, `--pwnv-hover-background: ${titleColor};`, "}"]
 			const titleStyleCSS = [`#${CSS.escape(cbid + ".panel")} .v-group-title  {`, `background-color: ${titleColor} !important;`, `color: ${colors.color};`, "}"]
 			styleNode.textContent = [].concat(selectStyleCSS, optionStyleCSS, titleStyleCSS).join("\n")
 		}
@@ -378,10 +378,10 @@
 				});
 				span.textContent = "(" + matchCount + "/" + items.length + ")";
 				if (matchCount > 0) {
-					span.style.color = "#28a745";
+					span.style.color = "var(--pwv-ok-text)";
 					span.style.fontWeight = "600";
 				} else {
-					span.style.color = "#dc3545";
+					span.style.color = "var(--pwv-err-text)";
 					span.style.fontWeight = "normal";
 				}
 			} else {

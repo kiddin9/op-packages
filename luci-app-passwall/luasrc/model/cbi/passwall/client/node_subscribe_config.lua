@@ -141,12 +141,9 @@ o.cfgvalue = function(self, section)
 	end
 	return string.format([[
 		<style>
-			.pw-subcfg-last { display:inline-block; margin-left:8px; padding:2px 9px; border-radius:999px; font-size:12px; background:rgba(22,163,74,0.12); color:#15803d; vertical-align:middle; }
-			.pw-subcfg-last.is-fail { background:rgba(239,68,68,0.13); color:#dc2626; font-weight:600; }
-			.pw-subcfg-last.is-muted { background:rgba(100,116,139,0.13); color:#64748b; }
-			html[data-darkmode="true"] .pw-subcfg-last { background:rgba(74,222,128,0.18); color:#4ade80; }
-			html[data-darkmode="true"] .pw-subcfg-last.is-fail { background:rgba(248,113,113,0.22); color:#f87171; }
-			html[data-darkmode="true"] .pw-subcfg-last.is-muted { background:rgba(148,163,184,0.18); color:#cbd5e1; }
+			.pw-subcfg-last { display:inline-flex; align-items:center; margin-left:8px; padding:2px 9px; border-radius:999px; border:1px solid var(--pwv-ok-line); font-family:var(--pwv-mono); font-size:11.5px; background:var(--pwv-ok-soft); color:var(--pwv-ok-text); vertical-align:middle; }
+			.pw-subcfg-last.is-fail { border-color:var(--pwv-err-line); background:var(--pwv-err-soft); color:var(--pwv-err-text); font-weight:600; }
+			.pw-subcfg-last.is-muted { border-color:var(--pwv-line); background:var(--pwv-s3); color:var(--pwv-text-2); }
 		</style>
 		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
 			<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />

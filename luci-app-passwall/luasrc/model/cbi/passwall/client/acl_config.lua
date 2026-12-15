@@ -301,7 +301,7 @@ o_acl_shunt_tip.rawhtml = true
 o_acl_shunt_tip:depends({ _policy_mode = "custom", _node_sel_shunt = "1" })
 o_acl_shunt_tip.cfgvalue = function()
 	return string.format(
-		'<span style="font-size:12.5px;">%s <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a></span>',
+		'<span style="font-size:12.5px;">%s <a href="%s" class="pw-link-accent">%s →</a></span>',
 		translate("Simple Shunt rules and parameters are managed centrally:"),
 		api.url("simple_shunt"),
 		translate("Open Simple Shunt"))

@@ -11,7 +11,7 @@ local api = require "luci.passwall.api"
 	justify-content: center;
 	padding: 16px;
 	box-sizing: border-box;
-	background: rgba(15, 23, 42, 0.6);
+	background: var(--pwv-scrim);
 	backdrop-filter: blur(2px);
 	-webkit-backdrop-filter: blur(2px);
 }
@@ -24,22 +24,16 @@ local api = require "luci.passwall.api"
 	display: flex;
 	flex-direction: column;
 	box-sizing: border-box;
-	padding: 20px 24px 22px;
-	border-radius: 14px;
-	background: #ffffff;
-	color: #0f172a;
-	border: 1px solid rgba(15, 23, 42, 0.08);
-	box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
-	animation: pwSubModalIn 0.16s ease-out;
-}
-.pw-sub-modal-card.is-dark {
-	background: #1e293b;
-	color: #f8fafc;
-	border-color: rgba(148, 163, 184, 0.2);
-	box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+	padding: 20px 22px 22px;
+	border-radius: 10px;
+	background: var(--pwv-s2);
+	color: var(--pwv-text);
+	border: 1px solid var(--pwv-line-2);
+	box-shadow: var(--pwv-shadow-pop);
+	animation: pwSubModalIn 0.15s ease-out;
 }
 @keyframes pwSubModalIn {
-	from { opacity: 0; transform: translateY(8px) scale(0.985); }
+	from { opacity: 0; transform: translateY(6px) scale(0.99); }
 	to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .pw-sub-modal-head {
@@ -56,24 +50,23 @@ local api = require "luci.passwall.api"
 	min-width: 0;
 }
 .pw-sub-modal-title {
-	margin: 0;
-	font-size: 19px;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: 0 !important;
+	background: transparent !important;
+	font-size: 17px;
 	font-weight: 700;
 	line-height: 1.3;
-	color: inherit;
+	color: var(--pwv-text);
 }
 .pw-sub-spinner {
 	width: 16px;
 	height: 16px;
 	border-radius: 50%;
-	border: 2.2px solid rgba(37, 99, 235, 0.22);
-	border-top-color: #2563eb;
+	border: 2px solid var(--pwv-accent-soft);
+	border-top-color: var(--pwv-accent-text);
 	animation: pwSubSpin 0.75s linear infinite;
 	flex-shrink: 0;
-}
-.pw-sub-modal-card.is-dark .pw-sub-spinner {
-	border-color: rgba(96, 165, 250, 0.22);
-	border-top-color: #60a5fa;
 }
 @keyframes pwSubSpin {
 	to { transform: rotate(360deg); }
@@ -86,72 +79,62 @@ local api = require "luci.passwall.api"
 }
 .pw-sub-btn {
 	appearance: none;
-	border: none;
-	border-radius: 7px;
-	padding: 6px 15px;
-	font-size: 13.5px;
+	border-radius: 6px;
+	padding: 6px 14px;
+	min-height: 34px;
+	font-size: 13px;
 	font-weight: 600;
-	line-height: 1.4;
+	line-height: 1.3;
 	cursor: pointer;
-	transition: background 0.15s ease, opacity 0.15s ease;
+	transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 .pw-sub-btn-close {
-	background: #334155;
-	color: #ffffff !important;
+	background: var(--pwv-s3);
+	border: 1px solid var(--pwv-line-2);
+	color: var(--pwv-text) !important;
 }
 .pw-sub-btn-close:hover {
-	background: #1e293b;
-}
-.pw-sub-modal-card.is-dark .pw-sub-btn-close {
-	background: #475569;
-}
-.pw-sub-modal-card.is-dark .pw-sub-btn-close:hover {
-	background: #64748b;
+	background: var(--pwv-s4);
+	border-color: var(--pwv-text-3);
 }
 .pw-sub-btn-primary {
-	background: #2563eb;
-	color: #ffffff !important;
+	background: var(--pwv-accent);
+	border: 1px solid var(--pwv-accent-line);
+	color: var(--pwv-accent-ink) !important;
 }
 .pw-sub-btn-primary:hover {
-	background: #1d4ed8;
+	background: var(--pwv-accent-hover);
 }
 .pw-sub-status-bar {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 10px;
-	margin: 2px 0 14px;
-	min-height: 26px;
+	margin: 2px 0 12px;
+	min-height: 24px;
 }
 .pw-sub-status-text {
-	font-size: 17px;
-	font-weight: 700;
+	font-size: 15px;
+	font-weight: 600;
 	line-height: 1.45;
 }
 .pw-sub-status-text.is-running {
-	color: #2563eb;
-	font-size: 15.5px;
+	color: var(--pwv-accent-text);
 }
 .pw-sub-status-text.is-ok {
-	color: #16a34a;
+	color: var(--pwv-ok-text);
 }
 .pw-sub-status-text.is-warn {
-	color: #d97706;
+	color: var(--pwv-warn-text);
 }
 .pw-sub-status-text.is-error {
-	color: #dc2626;
-	font-size: 15.5px;
+	color: var(--pwv-err-text);
 }
-.pw-sub-modal-card.is-dark .pw-sub-status-text.is-running { color: #60a5fa; }
-.pw-sub-modal-card.is-dark .pw-sub-status-text.is-ok { color: #4ade80; }
-.pw-sub-modal-card.is-dark .pw-sub-status-text.is-warn { color: #fbbf24; }
-.pw-sub-modal-card.is-dark .pw-sub-status-text.is-error { color: #f87171; }
 .pw-sub-pause-link {
 	appearance: none;
-	border: 1px solid rgba(100, 116, 139, 0.35);
-	background: transparent;
-	color: inherit;
-	opacity: 0.78;
+	border: 1px solid var(--pwv-line-2);
+	background: var(--pwv-s3);
+	color: var(--pwv-text-2);
 	border-radius: 999px;
 	padding: 2px 10px;
 	font-size: 12px;
@@ -159,50 +142,50 @@ local api = require "luci.passwall.api"
 	cursor: pointer;
 }
 .pw-sub-pause-link:hover {
-	opacity: 1;
-	background: rgba(100, 116, 139, 0.12);
+	background: var(--pwv-s4);
+	color: var(--pwv-text);
 }
 .pw-sub-terminal {
 	margin: 0;
-	padding: 16px 20px;
-	border-radius: 10px;
-	background: #0f172a;
-	color: #e2e8f0;
-	border: 1px solid rgba(148, 163, 184, 0.16);
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-	font-size: 13px;
-	line-height: 1.68;
+	padding: 14px 18px;
+	border-radius: 8px;
+	background: var(--pwv-term-bg);
+	color: var(--pwv-term-text);
+	border: 1px solid var(--pwv-term-line);
+	font-family: var(--pwv-mono);
+	font-size: 12.5px;
+	line-height: 1.65;
 	min-height: 280px;
 	max-height: min(58vh, 470px);
 	overflow-y: auto;
 	white-space: pre-wrap;
 	word-break: break-all;
 	scrollbar-width: thin;
-	scrollbar-color: #334155 #0f172a;
+	scrollbar-color: #353a41 var(--pwv-term-bg);
 }
 .pw-sub-line {
 	display: block;
 }
 .pw-sub-ts {
-	color: #94a3b8;
+	color: var(--pwv-term-muted);
 	margin-right: 8px;
 	user-select: text;
 }
-.pw-sub-msg-ok { color: #86efac; }
-.pw-sub-msg-info { color: #f1f5f9; }
-.pw-sub-msg-muted { color: #93c5fd; }
-.pw-sub-msg-warn { color: #fcd34d; }
-.pw-sub-msg-err { color: #fca5a5; }
+.pw-sub-msg-ok    { color: #2dd4bf; }
+.pw-sub-msg-info  { color: #e8eaed; }
+.pw-sub-msg-muted { color: #6cb4ff; }
+.pw-sub-msg-warn  { color: #f5b84a; }
+.pw-sub-msg-err   { color: #ff6b6b; }
 @media screen and (max-width: 600px) {
 	.pw-sub-modal-card {
 		padding: 16px;
-		border-radius: 12px;
+		border-radius: 10px;
 	}
 	.pw-sub-modal-title {
-		font-size: 17px;
+		font-size: 16px;
 	}
 	.pw-sub-status-text {
-		font-size: 15px;
+		font-size: 14px;
 	}
 	.pw-sub-terminal {
 		padding: 12px 14px;

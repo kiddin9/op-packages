@@ -10,7 +10,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	<div class="cbi-section-descr">
 		<%:Check installed core component versions or update binaries online.%>
 		<% if free_mb_str ~= "" then %>
-		<span style="margin-left:8px;font-weight:600;color:<%=free_kb < 15360 and '#d97706' or '#16a34a'%>;"><%:Available Flash Space%>: <%=free_mb_str%></span>
+		<span class="pw-pill <%=free_kb < 15360 and 'pw-pill-warn' or 'pw-pill-ok'%> pw-mono" style="margin-left:8px;"><%:Available Flash Space%>: <%=free_mb_str%></span>
 		<% end %>
 	</div>
 
@@ -116,7 +116,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 					if (ckeckDetailElm) {
 						var urlNode = '';
 						if (json.remote_version) {
-							urlNode = '<em style="color:red;">' + json.remote_version + '</em>';
+							urlNode = '<em class="pw-txt-accent pw-mono" style="font-style:normal;font-weight:700;">' + json.remote_version + '</em>';
 							if (json.html_url) {
 								urlNode = '<a href="' + json.html_url + '" target="_blank">' + urlNode + '</a>';
 							}
@@ -249,16 +249,17 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 
 	#app_version .app-version-sub {
 		display: block;
-		font-size: .85em;
+		font-family: var(--pwv-mono);
+		font-size: 11.5px;
 		font-weight: normal;
-		opacity: .7;
+		color: var(--pwv-text-3);
 	}
 	/* Keep action controls out of theme help-text folding. */
 	#app_version .app-update-actions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: .5rem;
+		gap: 8px;
 	}
 	#app_version .app-update-actions > span {
 		min-width: 0;
@@ -270,7 +271,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	<label class="cbi-value-title">Passwall <%:Version%></label>
 	<div class="cbi-value-field">
 		<div class="app-update-actions">
-			<span><%=api.get_version()%></span>
+			<span class="pw-mono" style="font-weight:600;"><%=api.get_version()%></span>
 		</div>
 	</div>
 </div>

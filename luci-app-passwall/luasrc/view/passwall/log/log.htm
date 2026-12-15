@@ -7,45 +7,60 @@ local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_sing
 local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>
+<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/vantage-ui.css?v=<%=pcdata(api.get_version())%>" />
 <style>
 	.pw-log-center {
-		padding: 12px 14px;
+		padding: 16px 18px;
 	}
 	.pw-log-tabs {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px;
-		margin-bottom: 10px;
-		border-bottom: 1px solid rgba(128, 128, 128, 0.22);
-		padding-bottom: 8px;
+		align-items: stretch;
+		width: fit-content;
+		max-width: 100%;
+		min-height: 36px;
+		margin-bottom: 14px;
+		padding: 0;
+		background: var(--pwv-seg-bg);
+		border-radius: 8px;
+		box-shadow: inset 0 0 0 1px var(--pwv-line);
 	}
 	.pw-log-tab {
 		appearance: none;
-		border: 1px solid rgba(128, 128, 128, 0.26);
-		background: rgba(128, 128, 128, 0.06);
-		color: inherit;
+		border: 3px solid transparent !important;
+		background-clip: padding-box !important;
+		background: transparent;
+		color: var(--pwv-text-2);
 		font-size: 13px;
-		font-weight: 600;
-		padding: 6px 14px;
-		border-radius: 7px;
+		font-weight: 500;
+		min-height: 36px !important;
+		padding: 0 12px;
+		border-radius: 8px;
 		cursor: pointer;
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
+		transition: color 0.12s ease, background-color 0.12s ease;
 	}
-	.pw-log-tab.is-active {
-		background: #2563eb;
-		border-color: #2563eb;
-		color: #ffffff;
+	.pw-log-tab:hover {
+		color: var(--pwv-text);
+		background: transparent;
+	}
+	.pw-log-tab.is-active,
+	.pw-log-tab.is-active:hover {
+		background-color: var(--pwv-seg-on);
+		color: var(--pwv-accent-text);
+		font-weight: 600;
+		box-shadow: var(--pwv-seg-ring);
 	}
 	.pw-log-dot {
 		width: 7px;
 		height: 7px;
 		border-radius: 50%;
-		background: #94a3b8;
+		background: var(--pwv-text-3);
 	}
 	.pw-log-dot.is-on {
-		background: #22c55e;
+		background: var(--pwv-ok);
 	}
 	.pw-log-toolbar {
 		display: flex;
@@ -69,28 +84,45 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 8px 12px;
-		padding: 9px 12px;
+		padding: 10px 14px;
 		margin-bottom: 10px;
 		border-radius: 8px;
-		border: 1px solid rgba(245, 158, 11, 0.38);
-		background: rgba(245, 158, 11, 0.09);
+		border: 1px solid var(--pwv-warn-line);
+		background: var(--pwv-warn-soft);
+		color: var(--pwv-text);
 		font-size: 12.5px;
 	}
+	.pw-log-banner.is-info {
+		border-color: var(--pwv-info-line);
+		background: var(--pwv-info-soft);
+	}
 	.pw-log-path {
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-family: var(--pwv-mono);
 		font-size: 11.5px;
-		opacity: 0.72;
+		color: var(--pwv-text-3);
+	}
+	#pw_loglevel_sel {
+		width: auto !important;
+		max-width: none !important;
+		min-width: 96px !important;
+		height: 34px !important;
+		min-height: 34px !important;
+		padding: 0 10px !important;
 	}
 	#log_textarea {
-		width: 100%;
+		width: 100% !important;
+		max-width: 100% !important;
 		box-sizing: border-box;
 		white-space: pre !important;
 		overflow-x: auto !important;
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-family: var(--pwv-mono) !important;
 		font-size: 12.5px;
-		line-height: 1.55;
-		padding: 10px 12px;
+		line-height: 1.58;
+		padding: 12px 14px;
 		border-radius: 8px;
+		border: 1px solid var(--pwv-line-2);
+		background: var(--pwv-s2);
+		color: var(--pwv-text);
 	}
 </style>
 
@@ -114,7 +146,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		</button>
 	</div>
 
-	<div class="pw-log-banner" id="pw_log_simple_dns_banner" style="border-color:rgba(59,130,246,0.38);background:rgba(59,130,246,0.09);">
+	<div class="pw-log-banner is-info" id="pw_log_simple_dns_banner">
 		<span><%:Simple Shunt core takeover is active: DNS shunting runs inside the core without ChinaDNS-NG. View DNS queries in Node Log.%></span>
 		<input type="button" class="btn cbi-button cbi-button-apply" onclick="pwSwitchLogTab('node')" value="<%:Node Log%> →" />
 	</div>
@@ -129,7 +161,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			<input class="btn cbi-button cbi-button-remove" type="button" onclick="pwClearLog()" value="<%:Clear logs%>" />
 			<input class="btn cbi-button cbi-button-neutral" type="button" onclick="pwFetchLog(true)" value="<%:Refresh%>" />
 			<span id="pw_log_toggle_wrap" style="display:none;align-items:center;gap:6px;">
-				<select id="pw_loglevel_sel" class="cbi-input-select" style="width:auto;min-width:6.5em;height:1.9rem;padding:0 6px;display:none;" onchange="pwChangeLogLevel(this.value)">
+				<select id="pw_loglevel_sel" class="cbi-input-select" style="display:none;" onchange="pwChangeLogLevel(this.value)">
 					<option value="debug">Debug</option>
 					<option value="info">Info</option>
 					<option value="warn">Warning</option>
