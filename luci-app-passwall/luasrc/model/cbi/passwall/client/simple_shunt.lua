@@ -17,9 +17,9 @@ if not has_singbox and not has_xray then
 	o_warn.rawhtml = true
 	o_warn.cfgvalue = function()
 		return string.format([[
-			<div class="pw-banner pw-banner-warn" style="padding:14px 16px;line-height:1.7;">
-				<div class="pw-txt-warn" style="font-weight:700;font-size:14px;margin-bottom:4px;">%s</div>
-				<div style="font-size:13px;">%s</div>
+			<div style="padding:14px 16px;border-radius:10px;border:1px solid rgba(245,158,11,0.38);background:rgba(245,158,11,0.08);line-height:1.7;">
+				<div style="font-weight:700;font-size:14px;margin-bottom:4px;">%s</div>
+				<div style="font-size:13px;opacity:0.86;">%s</div>
 			</div>
 		]],
 		xml.pcdata(translate("No Shunt Core Detected")),
@@ -116,13 +116,15 @@ o_banner.write = function() end
 o_banner.remove = function() end
 o_banner.cfgvalue = function()
 	local is_global_this = (global_node == current_node_id)
-	local pill_cls, pill_txt, desc_txt, act_html = "", "", "", ""
+	local pill_bg, pill_fg, pill_txt, desc_txt, act_html = "", "", "", "", ""
 	if is_global_this and global_enabled then
-		pill_cls = "pw-pill pw-pill-ok"
+		pill_bg = "rgba(45,206,137,0.16)"
+		pill_fg = "#16a34a"
 		pill_txt = translate("Using Simple Shunt Mode")
 		desc_txt = translate("Simple Shunt is currently active. After modifying the default outbound or channel rules below, click 'Save & Apply' at the bottom of the page.")
 	elseif is_global_this and not global_enabled then
-		pill_cls = "pw-pill pw-pill-warn"
+		pill_bg = "rgba(245,158,11,0.16)"
+		pill_fg = "#d97706"
 		pill_txt = translate("Simple Shunt Stopped")
 		desc_txt = translate("Simple Shunt mode is selected, but PassWall main switch is currently off.")
 		if normal_count > 0 then
@@ -131,7 +133,8 @@ o_banner.cfgvalue = function()
 				xml.pcdata(translate("Save & Start PassWall")))
 		end
 	else
-		pill_cls = "pw-pill pw-pill-info"
+		pill_bg = "rgba(59,130,246,0.14)"
+		pill_fg = "#2563eb"
 		pill_txt = translate("Simple Shunt Not Enabled")
 		local g_sec = (global_enabled and global_node ~= "") and m:get(global_node) or nil
 		local g_name = g_sec and (api.get_node_remarks(g_sec) or g_sec.remarks) or translate("Close")
@@ -170,12 +173,12 @@ o_banner.cfgvalue = function()
 
 	local core_lbl = (current_node.type == "Xray") and "Xray" or "Sing-Box"
 	local core_badge = string.format(
-		[[<a href="javascript:void(0)" onclick="window.pwOpenShuntParamsTab && window.pwOpenShuntParamsTab();return false;" title="%s" class="pw-pill pw-pill-slate">%s</a>]],
+		[[<a href="javascript:void(0)" onclick="window.pwOpenShuntParamsTab && window.pwOpenShuntParamsTab();return false;" title="%s" style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid rgba(128,128,128,0.28);background:rgba(128,128,128,0.08);color:inherit;">%s</a>]],
 		xml.pcdata(translate("Shunt Parameters")),
 		xml.pcdata(core_lbl))
 	if api.is_returnhome_mode() then
 		core_badge = core_badge .. string.format(
-			[[<a href="%s" class="pw-pill pw-pill-violet">%s</a>]],
+			[[<a href="%s" style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid rgba(139,92,246,0.32);background:rgba(139,92,246,0.10);color:#7c3aed;">%s</a>]],
 			api.url("settings"),
 			xml.pcdata(translate("Return-to-China Scenario")))
 	end
@@ -203,19 +206,19 @@ o_banner.cfgvalue = function()
 	local out_badge = ""
 	if is_global_this and fo_enabled and def_label ~= "" and eff_def ~= "_direct" and eff_def ~= "_blackhole" then
 		out_badge = string.format(
-			[[<a href="%s" class="pw-pill pw-pill-accent">%s → %s</a>]],
+			[[<a href="%s" style="display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid rgba(37,99,235,0.3);background:rgba(37,99,235,0.09);color:#2563eb;">%s → %s</a>]],
 			api.url("failover"),
 			xml.pcdata(translate("Smart Optimal")),
 			xml.pcdata(def_label))
 	elseif def_label ~= "" then
 		out_badge = string.format(
-			[[<span class="pw-pill pw-pill-slate" style="font-weight:500;">%s: <b style="margin-left:3px;color:var(--pw-text);">%s</b></span>]],
+			[[<span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;border:1px solid rgba(128,128,128,0.24);background:rgba(128,128,128,0.06);">%s: <b style="margin-left:3px;">%s</b></span>]],
 			xml.pcdata(translate("Default Outbound")),
 			xml.pcdata(def_label))
 	end
 
 	local rule_badge = string.format(
-		[[<span class="pw-pill pw-pill-slate pw-mono" style="font-weight:500;">%s</span>]],
+		[[<span style="display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;border:1px solid rgba(128,128,128,0.24);background:rgba(128,128,128,0.06);">%s</span>]],
 		xml.pcdata(string.format(translate("%d / %d rules enabled"), enabled_rules, total_rules)))
 
 	local urltest_btn = string.format(
@@ -259,33 +262,33 @@ o_banner.cfgvalue = function()
 					if (x && x.status === 200 && res) {
 						if (res.no_proxy_node) {
 							btn.textContent = btn.dataset.origText + " · %s";
-							btn.style.color = "var(--pw-warn)";
+							btn.style.color = "#d97706";
 						} else if (res.use_time != null && String(res.use_time).trim() !== "") {
 							var ms = parseInt(res.use_time, 10);
 							btn.textContent = btn.dataset.origText + " · " + ms + " ms";
-							btn.style.color = (ms < 1000) ? "var(--pw-ok)" : ((ms < 2000) ? "var(--pw-warn)" : "var(--pw-err)");
+							btn.style.color = (ms < 1000) ? "#16a34a" : ((ms < 2000) ? "#d97706" : "#dc2626");
 							if (res.handshake_time) {
 								btn.title = "%s: " + res.handshake_time + " ms";
 							}
 						} else {
 							btn.textContent = btn.dataset.origText + " · " + (res.http_code >= 400 ? ("HTTP " + res.http_code) : "%s");
-							btn.style.color = "var(--pw-err)";
+							btn.style.color = "#dc2626";
 						}
 					} else {
 						btn.textContent = btn.dataset.origText + " · %s";
-						btn.style.color = "var(--pw-err)";
+						btn.style.color = "#dc2626";
 					}
 				});
 			};
 		</script>
-		<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 15px;border-radius:var(--pw-radius-lg);border:1px solid var(--pw-line);background:var(--pw-surface);line-height:1.6;">
+		<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 15px;border-radius:9px;border:1px solid rgba(128,128,128,0.22);background:rgba(128,128,128,0.05);line-height:1.6;">
 			<div style="flex:1 1 360px;min-width:0;">
 				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:5px;">
-					<span class="%s">
-						<span class="pw-pill-dot"></span>%s
+					<span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;background:%s;color:%s;">
+						<span style="width:7px;height:7px;border-radius:50%%;background:currentColor;"></span>%s
 					</span>%s%s%s
 				</div>
-				<div style="font-size:12.5px;color:var(--pw-text-2);">%s</div>
+				<div style="font-size:12.5px;opacity:0.88;">%s</div>
 			</div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">%s</div>
 		</div>
@@ -298,7 +301,7 @@ o_banner.cfgvalue = function()
 	xml.pcdata(translate("Initial handshake time")),
 	xml.pcdata(translate("Timeout")),
 	xml.pcdata(translate("Error")),
-	pill_cls, xml.pcdata(pill_txt),
+	pill_bg, pill_fg, xml.pcdata(pill_txt),
 	core_badge, out_badge, rule_badge,
 	desc_txt, act_html)
 end

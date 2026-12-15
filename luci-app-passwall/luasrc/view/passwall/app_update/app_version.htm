@@ -10,7 +10,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	<div class="cbi-section-descr">
 		<%:Check installed core component versions or update binaries online.%>
 		<% if free_mb_str ~= "" then %>
-		<span class="<%=free_kb < 15360 and 'pw-txt-warn' or 'pw-txt-ok'%>" style="margin-left:8px;font-weight:600;"><%:Available Flash Space%>: <%=free_mb_str%></span>
+		<span style="margin-left:8px;font-weight:600;color:<%=free_kb < 15360 and '#d97706' or '#16a34a'%>;"><%:Available Flash Space%>: <%=free_mb_str%></span>
 		<% end %>
 	</div>
 
@@ -116,7 +116,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 					if (ckeckDetailElm) {
 						var urlNode = '';
 						if (json.remote_version) {
-							urlNode = '<em class="pw-txt-accent pw-mono" style="font-style:normal;font-weight:700;">' + json.remote_version + '</em>';
+							urlNode = '<em style="color:red;">' + json.remote_version + '</em>';
 							if (json.html_url) {
 								urlNode = '<a href="' + json.html_url + '" target="_blank">' + urlNode + '</a>';
 							}
@@ -258,7 +258,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
+		gap: .5rem;
 	}
 	#app_version .app-update-actions > span {
 		min-width: 0;

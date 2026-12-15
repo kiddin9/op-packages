@@ -75,7 +75,7 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px 12px;
-		margin-bottom: 10px;
+		margin-bottom: 9px;
 		font-size: 12px;
 	}
 	.pw-rule-auto-badge {
@@ -86,32 +86,39 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		border-radius: 999px;
 		font-size: 12px;
 		font-weight: 600;
-		border: 1px solid var(--pw-line-2);
-		background: var(--pw-surface-2);
-		color: var(--pw-text-2);
+		border: 1px solid rgba(128, 128, 128, 0.25);
+		background: rgba(128, 128, 128, 0.08);
 	}
 	.pw-rule-auto-badge.is-on {
-		border-color: var(--pw-ok-line);
-		background: var(--pw-ok-soft);
-		color: var(--pw-ok);
+		border-color: rgba(22, 163, 74, 0.32);
+		background: rgba(22, 163, 74, 0.10);
+		color: #15803d;
+	}
+	html[data-darkmode="true"] .pw-rule-auto-badge.is-on {
+		border-color: rgba(74, 222, 128, 0.35);
+		background: rgba(22, 163, 74, 0.20);
+		color: #86efac;
 	}
 	.pw-rule-auto-badge.is-warn {
-		border-color: var(--pw-warn-line);
-		background: var(--pw-warn-soft);
-		color: var(--pw-warn);
+		border-color: rgba(217, 119, 6, 0.36);
+		background: rgba(245, 158, 11, 0.12);
+		color: #b45309;
+	}
+	html[data-darkmode="true"] .pw-rule-auto-badge.is-warn {
+		border-color: rgba(251, 191, 36, 0.40);
+		background: rgba(245, 158, 11, 0.20);
+		color: #fcd34d;
 	}
 	.pw-rule-sel-tools {
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 6px;
-		color: var(--pw-text-2);
+		opacity: 0.86;
 	}
 	.pw-rule-sel-tools a {
-		color: var(--pw-accent);
 		font-weight: 600;
 		text-decoration: underline;
-		text-underline-offset: 2px;
 	}
 	.pw-rule-grid {
 		display: grid;
@@ -125,13 +132,19 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		justify-content: space-between;
 		gap: 8px;
 		padding: 9px 11px;
-		border-radius: var(--pw-radius-lg);
-		border: 1px solid var(--pw-line);
-		background: var(--pw-surface);
-		transition: border-color 0.15s ease;
+		border-radius: 8px;
+		border: 1px solid rgba(128, 128, 128, 0.22);
+		background: rgba(128, 128, 128, 0.04);
 	}
 	.pw-rule-item:hover {
-		border-color: var(--pw-accent-line);
+		border-color: rgba(59, 130, 246, 0.45);
+	}
+	html[data-darkmode="true"] .pw-rule-item {
+		border-color: rgba(255, 255, 255, 0.14);
+		background: rgba(255, 255, 255, 0.035);
+	}
+	html[data-darkmode="true"] .pw-rule-item:hover {
+		border-color: rgba(96, 165, 250, 0.48);
 	}
 	.pw-rule-label {
 		display: flex;
@@ -151,34 +164,44 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 	.pw-rule-name {
 		font-size: 13px;
 		font-weight: 600;
-		color: var(--pw-text);
 	}
 	.pw-rule-sub {
-		font-family: var(--pw-mono);
 		font-size: 11.5px;
-		color: var(--pw-text-3);
+		opacity: 0.78;
 	}
 	.pw-rule-sub.is-missing {
-		color: var(--pw-warn);
+		color: #d97706;
+		opacity: 1;
+	}
+	html[data-darkmode="true"] .pw-rule-sub.is-missing {
+		color: #fbbf24;
 	}
 	.pw-rule-single-btn {
 		flex: 0 0 auto;
-		padding: 3px 10px;
-		border-radius: var(--pw-radius);
-		border: 1px solid var(--pw-line-2);
-		background: var(--pw-surface-2);
-		color: var(--pw-text);
+		padding: 2px 9px;
+		border-radius: 6px;
+		border: 1px solid rgba(128, 128, 128, 0.28);
+		background: rgba(128, 128, 128, 0.07);
+		color: inherit;
 		font-size: 12px;
 		font-weight: 600;
-		line-height: 1.45;
+		line-height: 1.5;
 		cursor: pointer;
 		white-space: nowrap;
-		transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 	}
 	.pw-rule-single-btn:hover:not(:disabled) {
-		border-color: var(--pw-accent-line);
-		background: var(--pw-accent-soft);
-		color: var(--pw-accent);
+		border-color: rgba(37, 99, 235, 0.45);
+		background: rgba(37, 99, 235, 0.10);
+		color: #2563eb;
+	}
+	html[data-darkmode="true"] .pw-rule-single-btn {
+		border-color: rgba(255, 255, 255, 0.18);
+		background: rgba(255, 255, 255, 0.06);
+	}
+	html[data-darkmode="true"] .pw-rule-single-btn:hover:not(:disabled) {
+		border-color: rgba(96, 165, 250, 0.5);
+		background: rgba(59, 130, 246, 0.20);
+		color: #93c5fd;
 	}
 	.pw-rule-actions {
 		display: flex;

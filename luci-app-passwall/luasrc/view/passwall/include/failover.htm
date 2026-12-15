@@ -8,9 +8,9 @@ local api = map.api
 	flex: 1 1 100%;
 	grid-column: 1 / -1;
 	margin: 4px 0 14px 0;
-	border-radius: var(--pw-radius-lg);
-	border: 1px solid var(--pw-line);
-	background: var(--pw-surface);
+	border-radius: 10px;
+	border: 1px solid rgba(128, 128, 128, 0.24);
+	background: rgba(128, 128, 128, 0.045);
 	padding: 14px 16px;
 	box-sizing: border-box;
 }
@@ -34,52 +34,55 @@ local api = map.api
 	gap: 7px;
 	padding: 4px 11px;
 	border-radius: 999px;
-	font-size: 12.5px;
+	font-size: 13px;
 	font-weight: 600;
 	line-height: 1.4;
-	border: 1px solid var(--pw-line-2);
-	background: var(--pw-surface-2);
-	color: var(--pw-text-2);
+	border: 1px solid rgba(128, 128, 128, 0.25);
+	background: rgba(128, 128, 128, 0.1);
 }
 .pw-fo-pill.is-guarding {
-	color: var(--pw-ok);
-	background: var(--pw-ok-soft);
-	border-color: var(--pw-ok-line);
+	color: #15803d;
+	background: rgba(34, 197, 94, 0.14);
+	border-color: rgba(34, 197, 94, 0.36);
 }
 .pw-fo-pill.is-optimal {
-	color: var(--pw-accent);
-	background: var(--pw-accent-soft);
-	border-color: var(--pw-accent-line);
+	color: #1d4ed8;
+	background: rgba(37, 99, 235, 0.13);
+	border-color: rgba(37, 99, 235, 0.36);
 }
 .pw-fo-pill.is-switched {
-	color: var(--pw-warn);
-	background: var(--pw-warn-soft);
-	border-color: var(--pw-warn-line);
+	color: #b45309;
+	background: rgba(245, 158, 11, 0.16);
+	border-color: rgba(245, 158, 11, 0.42);
 }
 .pw-fo-pill.is-error {
-	color: var(--pw-err);
-	background: var(--pw-err-soft);
-	border-color: var(--pw-err-line);
+	color: #b91c1c;
+	background: rgba(239, 68, 68, 0.14);
+	border-color: rgba(239, 68, 68, 0.36);
 }
+html[data-darkmode="true"] .pw-fo-pill.is-guarding { color: #4ade80; }
+html[data-darkmode="true"] .pw-fo-pill.is-optimal { color: #60a5fa; }
+html[data-darkmode="true"] .pw-fo-pill.is-switched { color: #fbbf24; }
+html[data-darkmode="true"] .pw-fo-pill.is-error { color: #f87171; }
 .pw-fo-dot {
-	width: 7px;
-	height: 7px;
+	width: 8px;
+	height: 8px;
 	border-radius: 50%;
 	background: currentColor;
 	display: inline-block;
 	flex-shrink: 0;
 }
-.pw-fo-pill.is-guarding .pw-fo-dot {
-	box-shadow: 0 0 0 3px var(--pw-ok-soft);
-	animation: pwFoPulse 2.2s infinite;
+.pw-fo-pill.is-guarding .pw-fo-dot,
+.pw-fo-pill.is-optimal .pw-fo-dot,
+.pw-fo-pill.is-switched .pw-fo-dot {
+	box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+	animation: pwFoPulse 2s infinite;
 }
 .pw-fo-pill.is-optimal .pw-fo-dot {
-	box-shadow: 0 0 0 3px var(--pw-accent-soft);
-	animation: pwFoPulse 2.2s infinite;
+	box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
 }
 .pw-fo-pill.is-switched .pw-fo-dot {
-	box-shadow: 0 0 0 3px var(--pw-warn-soft);
-	animation: pwFoPulse 2.2s infinite;
+	box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.24);
 }
 @keyframes pwFoPulse {
 	0%, 100% { opacity: 1; }
@@ -87,7 +90,7 @@ local api = map.api
 }
 .pw-fo-meta {
 	font-size: 12px;
-	color: var(--pw-text-2);
+	opacity: 0.78;
 }
 .pw-fo-actions {
 	display: flex;
@@ -105,14 +108,14 @@ local api = map.api
 }
 .pw-fo-card {
 	padding: 10px 12px;
-	border-radius: var(--pw-radius-lg);
-	border: 1px solid var(--pw-line);
-	background: var(--pw-card);
+	border-radius: 8px;
+	border: 1px solid rgba(128, 128, 128, 0.18);
+	background: rgba(128, 128, 128, 0.04);
 	min-width: 0;
 }
 .pw-fo-card-label {
-	font-size: 11.5px;
-	color: var(--pw-text-3);
+	font-size: 12px;
+	opacity: 0.72;
 	margin-bottom: 4px;
 	display: flex;
 	align-items: center;
@@ -122,71 +125,67 @@ local api = map.api
 .pw-fo-card-val {
 	font-size: 13.5px;
 	font-weight: 600;
-	color: var(--pw-text);
 	line-height: 1.45;
 	word-break: break-word;
 }
 .pw-fo-card-val a {
-	color: inherit;
 	text-decoration: none;
 }
 .pw-fo-card-val a:hover {
-	color: var(--pw-accent);
 	text-decoration: underline;
 }
 .pw-fo-tag {
 	display: inline-block;
 	font-size: 11px;
-	font-weight: 600;
+	font-weight: 500;
 	padding: 1px 6px;
 	border-radius: 4px;
-	border: 1px solid var(--pw-line-2);
-	background: var(--pw-surface-2);
-	color: var(--pw-text-2);
+	border: 1px solid rgba(128, 128, 128, 0.28);
+	opacity: 0.88;
 }
 .pw-fo-rtt {
 	display: inline-flex;
 	align-items: center;
 	padding: 1px 6px;
 	border-radius: 999px;
-	font-family: var(--pw-mono);
 	font-size: 11px;
 	font-weight: 600;
-	font-variant-numeric: tabular-nums;
 	line-height: 1.35;
 	white-space: nowrap;
 }
 .pw-fo-rtt.is-fast {
-	color: var(--pw-ok);
-	background: var(--pw-ok-soft);
+	color: #15803d;
+	background: rgba(34, 197, 94, 0.15);
 }
 .pw-fo-rtt.is-mid {
-	color: var(--pw-warn);
-	background: var(--pw-warn-soft);
+	color: #b45309;
+	background: rgba(245, 158, 11, 0.17);
 }
 .pw-fo-rtt.is-slow {
-	color: var(--pw-err);
-	background: var(--pw-err-soft);
+	color: #b91c1c;
+	background: rgba(239, 68, 68, 0.15);
 }
+html[data-darkmode="true"] .pw-fo-rtt.is-fast { color: #4ade80; }
+html[data-darkmode="true"] .pw-fo-rtt.is-mid { color: #fbbf24; }
+html[data-darkmode="true"] .pw-fo-rtt.is-slow { color: #f87171; }
 .pw-fo-link-btn {
 	cursor: pointer;
 	font-size: 12px;
-	font-weight: 600;
-	color: var(--pw-accent);
+	color: #2563eb;
 	background: none;
 	border: none;
 	padding: 0;
 	text-decoration: underline;
-	text-underline-offset: 2px;
 }
+html[data-darkmode="true"] .pw-fo-link-btn { color: #60a5fa; }
 .pw-fo-drawer {
 	margin-top: 10px;
 	padding-top: 10px;
-	border-top: 1px dashed var(--pw-line);
+	border-top: 1px dashed rgba(128, 128, 128, 0.25);
 }
 .pw-fo-drawer-hint {
 	font-size: 12px;
-	color: var(--pw-text-2);
+	opacity: 0.75;
 	margin-bottom: 8px;
 }
 .pw-fo-chips {
@@ -200,41 +199,37 @@ local api = map.api
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	padding: 4px 9px;
-	border-radius: var(--pw-radius);
+	padding: 3px 9px;
+	border-radius: 6px;
 	font-size: 12px;
-	border: 1px solid var(--pw-line);
-	background: var(--pw-card);
-	color: var(--pw-text);
+	border: 1px solid rgba(128, 128, 128, 0.26);
+	background: rgba(128, 128, 128, 0.06);
 	cursor: pointer;
 	transition: background-color 0.15s ease, border-color 0.15s ease;
 	max-width: 100%;
 }
 .pw-fo-chip:hover {
-	border-color: var(--pw-accent-line);
-	background: var(--pw-accent-soft);
+	border-color: rgba(37, 99, 235, 0.55);
+	background: rgba(37, 99, 235, 0.1);
 }
 .pw-fo-chip.is-active {
-	border-color: var(--pw-ok-line);
-	background: var(--pw-ok-soft);
-	color: var(--pw-ok);
+	border-color: rgba(34, 197, 94, 0.6);
+	background: rgba(34, 197, 94, 0.14);
 	font-weight: 600;
 }
 .pw-fo-chip-idx {
-	font-family: var(--pw-mono);
-	color: var(--pw-text-3);
+	opacity: 0.62;
 	font-size: 11px;
 }
 .pw-fo-log-box {
 	margin-top: 8px;
-	padding: 9px 11px;
-	border-radius: var(--pw-radius);
-	background: var(--pw-term-bg);
-	color: var(--pw-term-text);
-	border: 1px solid var(--pw-term-line);
-	font-family: var(--pw-mono);
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: rgba(0, 0, 0, 0.78);
+	color: #e5e7eb;
+	font-family: monospace;
 	font-size: 12px;
-	line-height: 1.55;
+	line-height: 1.5;
 	max-height: 210px;
 	overflow-y: auto;
 	white-space: pre-wrap;
@@ -243,7 +238,7 @@ local api = map.api
 .pw-fo-lastlog {
 	margin-top: 9px;
 	font-size: 12px;
-	color: var(--pw-text-2);
+	opacity: 0.82;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

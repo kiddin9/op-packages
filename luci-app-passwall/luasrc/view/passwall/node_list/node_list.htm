@@ -12,21 +12,20 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 <script src="<%=resource%>/view/<%=appname%>/node_list_sort.js"></script>
 
 <style>
-#node_list table th,
-#node_list .table .th {
+table th, .table .th {
 	text-align: center;
 }
 
-#node_list table td,
-#node_list .table .td {
+table td, .table .td {
 	text-align: center;
+	/* white-space: nowrap; */
 	word-break: keep-all;
 }
 
 #set_node_div {
 	display: none;
 	width: 90%;
-	max-width: 480px;
+	max-width: 30rem;
 	max-height: 90vh;
 	box-sizing: border-box;
 	overflow-y: auto;
@@ -34,22 +33,22 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 	left: 50%;
 	top: 50%;
 	transform: translate(-50%, -50%);
-	z-index: 1005;
+	z-index: 99;
 	text-align: center;
-	background: var(--pw-card);
-	color: var(--pw-modal-text);
-	border: 1px solid var(--pw-line-2);
-	border-radius: var(--pw-radius-lg);
-	box-shadow: var(--pw-shadow-pop);
-	padding: 12px 14px;
+	background: white;
+	color: inherit;
+	border: 1px solid rgba(127, 127, 127, 0.5);
+	box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+	text-align: center;
+	padding: 0.5em;
 }
 
 #set_node_div .pw-set-node-header {
 	display: grid;
-	grid-template-columns: 28px minmax(0, 1fr) 28px;
+	grid-template-columns: 1.75rem minmax(0, 1fr) 1.75rem;
 	align-items: center;
 	gap: 6px;
-	margin: 2px 0 10px;
+	margin: 0.2em 0 0.5em;
 }
 
 #set_node_div .pw-set-node-title {
@@ -62,56 +61,54 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 28px;
-	height: 28px;
+	width: 1.75rem;
+	height: 1.75rem;
 	min-width: 0;
 	min-height: 0;
 	margin: 0;
 	padding: 0;
 	border: 0;
-	border-radius: var(--pw-radius);
+	border-radius: 4px;
 	background: transparent;
 	color: inherit;
 	box-shadow: none;
 	appearance: none;
 	cursor: pointer;
-	opacity: 0.7;
+	opacity: 0.65;
 }
 
 #set_node_div .pw-set-node-close:hover,
 #set_node_div .pw-set-node-close:focus-visible {
-	background: var(--pw-surface-2);
+	background: rgba(127, 127, 127, 0.15);
 	opacity: 1;
 }
 
 #set_node_div .pw-set-node-close:focus-visible {
-	outline: 2px solid var(--pw-accent);
+	outline: 2px solid currentColor;
 	outline-offset: 2px;
 }
 
 #set_node_div .pw-set-node-label {
-	color: var(--pw-text-2);
+	opacity: 0.75;
 }
 
 #set_node_name {
-	font-weight: 700;
-	color: var(--pw-accent);
+	font-weight: bold;
 }
 
 #set_node_div .pw-set-node-sections {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	margin: 4px 0;
+	margin: 0.2em 0;
 }
 
 #set_node_div .pw-set-node-section {
 	width: 100%;
 	box-sizing: border-box;
-	padding: 10px;
-	background: var(--pw-surface);
-	border: 1px solid var(--pw-line);
-	border-radius: var(--pw-radius);
+	padding: 0.5em;
+	background: rgba(127, 127, 127, 0.1);
+	border-radius: 4px;
 }
 
 #set_node_div .pw-set-node-buttons {
@@ -119,17 +116,25 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 	flex-wrap: wrap;
 	justify-content: center;
 	align-items: center;
-	gap: 5px;
+	gap: 4px;
 }
 
 #set_node_div .pw-set-node-buttons > .cbi-button {
 	margin: 0 !important;
 }
 
-._now_use_bg,
-._now_use_bg > td,
-._now_use_bg > .td {
-	background-color: var(--pw-accent-soft) !important;
+._now_use_bg {
+	/* Argon: --primary, Bootstrap: --primary-color-high,
+		Aurora: --brand, Vantage: --v-accent */
+	--pw-accent: var(--primary,
+				var(--primary-color-high,
+				var(--brand,
+				var(--v-accent,
+				var(--accent, currentColor)))));
+	/* Prefer each theme's own soft accent surface. */
+	background-color: var(--brand-subtle,
+				var(--v-accent-soft,
+				color-mix(in srgb, var(--pw-accent) 27%, transparent))) !important;
 }
 
 .ping a,
@@ -147,6 +152,14 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 	align-items: center;
 	display: inline-flex !important;
 	gap: 4px;
+}
+
+.cbi-tabmenu > li {
+	margin-right: 2px !important;
+}
+
+.cbi-tabmenu > li:last-child {
+	margin-right: 0 !important;
 }
 
 .node-wrapper .drag-handle {
@@ -238,18 +251,18 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 }
 
 .sortable-chosen {
-	background-color: var(--pw-accent-soft) !important;
-	opacity: 0.8;
+	background-color: rgba(220, 235, 245, 0.4) !important;
+	opacity: 0.7;
 }
 
 .sortable-ghost {
-	background: var(--pw-accent-line) !important;
+	background: #cce5ff !important;
 	height: 3px !important;
 }
 
 .dragging-row {
-	background-color: var(--pw-accent-soft) !important;
-	box-shadow: inset 0 0 0 1px var(--pw-accent-line);
+	background-color: rgba(131, 191, 255, 0.7) !important;
+	box-shadow: 0 4px 6px rgba(0,0,0,0.1);
 }
 </style>
 
@@ -274,8 +287,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 		top: 0;
 		width: 100vw;
 		height: 100vh;
-		background: var(--pw-scrim);
-		backdrop-filter: blur(2px);
+		background: rgba(0,0,0,0.4);
 		z-index: 999;
 	}
 
@@ -295,16 +307,13 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 		left: 50%;
 		top: 50%;
 		transform: translate(-50%, -50%);
-		background: var(--pw-card);
-		color: var(--pw-modal-text);
-		padding: 20px 22px;
-		border: 1px solid var(--pw-line-2);
-		border-radius: var(--pw-radius-lg);
-		box-shadow: var(--pw-shadow-pop);
+		background: white;
+		padding: 20px;
+		border: 1px solid rgba(127, 127, 127, 0.5);
+		box-shadow: 0 0 10px rgba(0,0,0,0.5);
 		z-index: 1000;
 		width: 90%;
 		max-width: 500px;
-		box-sizing: border-box;
 	}
 
 	#add_link_modal_container, #reassign_group_modal_container {
@@ -318,17 +327,12 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 
 	#nodes_link {
 		width: 100%;
-		max-width: 100%;
 		height: 180px;
 		resize: vertical;
-		font-family: var(--pw-mono);
-		font-size: 12.5px;
-		padding: 7px 9px;
-		border: 1px solid var(--pw-line-2);
-		background: var(--pw-surface);
-		color: inherit;
-		border-radius: var(--pw-radius);
-		box-sizing: border-box;
+		font-family: monospace;
+		padding: 5px;
+		border: 1px solid #ccc;
+		border-radius: 5px;
 	}
 
 	#add_link_div h3,
@@ -448,12 +452,10 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 	}
 
 	.pw-sort-note {
-		margin: 4px 0;
-		padding: 4px 8px;
-		border-radius: var(--pw-radius);
-		border: 1px solid var(--pw-warn-line);
-		background: var(--pw-warn-soft);
-		color: var(--pw-warn);
+		margin: 0.3em 0;
+		padding: 0.3em 0.6em;
+		border-radius: 3px;
+		background: rgba(251, 154, 5, 0.15);
 		font-size: 90%;
 	}
 
@@ -484,21 +486,13 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 		width: auto !important;
 		min-width: 6em;
 		max-width: 22em;
-		height: 28px !important;
+		height: 1.65rem !important;
 		min-height: 0 !important;
 		max-height: none !important;
 		font: inherit !important;
 		line-height: 1.2 !important;
+		padding: 0.15em 0.3em !important;
 		margin: 0 !important;
-	}
-	.pw-filter input[type="search"],
-	.pw-filter .cbi-button {
-		padding: 0 8px !important;
-	}
-	.pw-filter select {
-		padding-top: 0 !important;
-		padding-bottom: 0 !important;
-		padding-left: 8px !important;
 	}
 
 	.pw-filter .pw-filter-count {
@@ -511,12 +505,15 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 	}
 
 	.pw-node-addr {
-		font-family: var(--pw-mono);
 		font-size: 12px;
 		line-height: 1.35;
 		margin-top: 2px;
-		color: var(--pw-text-3);
+		color: #64748b;
 		word-break: break-all;
+	}
+
+	html[data-darkmode="true"] .pw-node-addr {
+		color: #94a3b8;
 	}
 
 	#node_list:not(.pw-show-node-addr) .pw-node-addr {
@@ -531,10 +528,15 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 		margin-left: auto;
 		padding: 3px 10px;
 		border-radius: 999px;
-		background: var(--pw-surface-2);
-		border: 1px solid var(--pw-line);
+		background: rgba(100, 116, 139, 0.1);
+		border: 1px solid rgba(100, 116, 139, 0.2);
 		font-size: 12.5px;
 		line-height: 1.4;
+	}
+
+	html[data-darkmode="true"] .pw-nl-toggles {
+		background: rgba(148, 163, 184, 0.12);
+		border-color: rgba(148, 163, 184, 0.24);
 	}
 
 	.pw-nl-toggles label {
@@ -810,7 +812,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 				const dom = document.getElementById('modal-mask');
 				if (confirm('<%:Are you sure to delete select nodes?%>') == true) {
 					dom.style.display = 'block';
-					dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:10px 18px;border-radius:var(--pw-radius-lg);background:var(--pw-card);color:var(--pw-modal-text);border:1px solid var(--pw-line-2);box-shadow:var(--pw-shadow-pop);font-size:13px;font-weight:600;"><%:Processing, please wait…%></div>';
+					dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;"><%:Processing, please wait…%></div>';
 					ajax.abortAll();
 					XHR.get('<%=api.url("delete_select_nodes")%>', {
 						ids: ids.join()
@@ -899,7 +901,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 						//document.getElementById("cbi-<%=appname%>-" + id + "-remarks").innerHTML = v;
 						var dom_remarks = dom.querySelector("td.pw-remark");
 						if (dom_remarks) {
-							dom_remarks.style.color = 'var(--pw-accent)'; dom_remarks.style.fontWeight = '700';
+							dom_remarks.style.color = 'red';
 						}
 					}
 				}
@@ -920,7 +922,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 				id: cbi_id
 			},
 			function(x, result) {
-				let color = "var(--pw-err)";
+				let color = "red";
 				let text = "<%:Error%>";
 				if (x && x.status == 200 && result) {
 					if (result.use_time == null || String(result.use_time).trim() == "") {
@@ -928,9 +930,9 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 					} else {
 						let use_time = parseInt(result.use_time);
 						if (use_time < 1000)
-							color = "var(--pw-ok)";
+							color = "green";
 						else if (use_time < 2000)
-							color = "var(--pw-warn)";
+							color = "#fb9a05";
 						text = use_time + " ms";
 						dom.title += "\n<%:Initial handshake time%>: " + result.handshake_time + " ms";
 					}
@@ -1040,7 +1042,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 					type: type
 				},
 				function(x, result) {
-					let color = "var(--pw-err)";
+					let color = "red";
 					let text = "<%:Error%>";
 					if (x && x.status == 200 && result) {
 						if (result.ping == null || String(result.ping).trim() == "") {
@@ -1049,9 +1051,9 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 						} else {
 							var ping = parseInt(result.ping, 10);
 							if (ping < 100)
-								color = "var(--pw-ok)";
+								color = "green";
 							else if (ping < 200)
-								color = "var(--pw-warn)";
+								color = "#fb9a05";
 							text = result.ping + " ms";
 							saveCachedPing(type, full.address, full.port, ping);
 						}
@@ -1190,13 +1192,13 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 					const cacheData = JSON.parse(localStorage.getItem(auto_detection_time + ":" + full.address + ":" + full.port));
 					if (cacheData && cacheData.savetime && (now - cacheData.timestamp) < cacheData.savetime) {
 						const a = ping_value[i].firstElementChild;
-						let color = "var(--pw-err)";
+						let color = "red";
 						if (cacheData.value >= 0) {
 							a.innerText = cacheData.value + " ms";
 							if (cacheData.value < 100)
-								color = "var(--pw-ok)";
+								color = "green";
 							else if (cacheData.value < 200)
-								color = "var(--pw-warn)";
+								color = "#fb9a05";
 						} else {
 							a.innerText = "<%:Timeout%>";
 						}
@@ -1231,7 +1233,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 							for (let i = 0; i < strs.length; i++) {
 								const a = ping_value[strs[i]].firstElementChild;
 								const cbi_id = ping_value[strs[i]].getAttribute("cbiid");
-								let color = "var(--pw-err)";
+								let color = "red";
 								let text = "<%:Timeout%>";
 								if (result.ping !== null && result.ping.trim() !== "") {
 									let ping = parseInt(result.ping);
@@ -1245,9 +1247,9 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 									localStorage.setItem(auto_detection_time + ":" + dom.address + ":" + dom.port, JSON.stringify(cache_data));
 									text = result.ping + " ms";
 									if (ping < 100)
-										color = "var(--pw-ok)";
+										color = "green";
 									else if (ping < 200)
-										color = "var(--pw-warn)";
+										color = "#fb9a05";
 								} else {
 									const cache_data = {
 										dom_id: strs[i],
@@ -1273,7 +1275,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 							const a = ping_value[strs[i]].firstElementChild;
 							const cbi_id = ping_value[strs[i]].getAttribute("cbiid");
 							a.innerText = "<%:Timeout%>";
-							a.style.color = "var(--pw-err)";
+							a.style.color = "red";
 							a.onclick = function () {
 								ping_node(cbi_id, this, auto_detection_time);
 							};
@@ -1476,7 +1478,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 			document.body.classList.add('modal-open');
 			document.getElementById('modal-mask').style.display = 'block';
 			const addLinkDiv = document.getElementById("add_link_div");
-			if (window.pwSyncThemeTokens) window.pwSyncThemeTokens();
+			addLinkDiv.style.background = getBg(document.querySelector('.cbi-section')) || getBg(document.body) || '';
 			addLinkDiv.style.display = "block";
 			init_group_dropdown("addlink_group_custom");
 			document.getElementById("nodes_link").focus();
@@ -1510,7 +1512,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 		ajax_add_node(link, group) {
 			const dom = document.getElementById('modal-mask');
 			dom.style.display = 'block';
-			dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:10px 18px;border-radius:var(--pw-radius-lg);background:var(--pw-card);color:var(--pw-modal-text);border:1px solid var(--pw-line-2);box-shadow:var(--pw-shadow-pop);font-size:13px;font-weight:600;"><%:Processing, please wait…%></div>';
+			dom.innerHTML = '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;"><%:Processing, please wait…%></div>';
 			const chunkSize = 1000;
 			const totalChunks = Math.ceil(link.length / chunkSize);
 			let currentChunk = 0;
@@ -1580,7 +1582,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 					document.body.classList.add('modal-open');
 					document.getElementById('modal-mask').style.display = 'block';
 					const reassignGroupDiv = document.getElementById("reassign_group_div");
-					if (window.pwSyncThemeTokens) window.pwSyncThemeTokens();
+					reassignGroupDiv.style.background = getBg(document.querySelector('.cbi-section')) || getBg(document.body) || '';
 					reassignGroupDiv.style.display = "block";
 					init_group_dropdown("reassign_group_custom");
 				} else {
@@ -1630,7 +1632,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 		open(cbi_id, protocol) {
 			this.section = cbi_id;
 			const setNodeDiv = document.getElementById("set_node_div");
-			if (window.pwSyncThemeTokens) window.pwSyncThemeTokens();
+			setNodeDiv.style.background = getBg(document.querySelector('.cbi-section')) || getBg(document.body) || getBg(document.documentElement) || '';
 			setNodeDiv.style.display = "block";
 			const node_name = document.getElementById("cbid.<%=appname%>." + cbi_id + ".remarks").value;
 			document.getElementById("set_node_name").textContent = node_name;
@@ -1870,11 +1872,11 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 							} else {
 								const _cached = readCachedTcping(o["address"], _probe_port);
 								if (_cached) {
-									let _cColor = "var(--pw-err)";
+									let _cColor = "red";
 									let _cText = "<%:Timeout%>";
 									if (_cached.value >= 0) {
 										_cText = _cached.value + " ms";
-										_cColor = _cached.value < 100 ? "var(--pw-ok)" : (_cached.value < 200 ? "var(--pw-warn)" : "var(--pw-err)");
+										_cColor = _cached.value < 100 ? "green" : (_cached.value < 200 ? "#fb9a05" : "red");
 									}
 									innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')" style="color:' + _cColor + '">' + _cText + '</a></span>');
 								} else {
@@ -1917,7 +1919,7 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 
 				tab_ul_li_html +=
 					'<li group_name="' + group + '" id="tab.<%=appname%>.nodes.' + group + '" class="cbi-tab">' +
-						'<a onclick="this.blur(); return cbi_t_switch(\'<%=appname%>.nodes\', \'' + group + '\')" href="<%=REQUEST_URI%>?tab.<%=appname%>.nodes=' + group + '" style="display:inline-flex;align-items:center;gap:6px;"><span>' + escape_html(group_name) + '</span><span class="pw-nm-badge">' + group_nodes[group].length + '</span></a>' +
+						'<a onclick="this.blur(); return cbi_t_switch(\'<%=appname%>.nodes\', \'' + group + '\')" href="<%=REQUEST_URI%>?tab.<%=appname%>.nodes=' + group + '">' + escape_html(group_name) + " | " + "<font style='color: red'>" + group_nodes[group].length + '</font></a>' +
 					'</li>'
 				tab_content_html +=
 					'<div class="cbi-tabcontainer" id="container.<%=appname%>.nodes.' + group + '" style="display: none;">' +
@@ -1946,9 +1948,9 @@ local global_enabled = map:get("@global[0]", "enabled") == "1"
 			}
 			let emptyGuideHtml = "";
 			if (normalCount === 0) {
-				emptyGuideHtml = '<div class="pw-banner pw-banner-info" style="margin:0 0 10px;font-size:13px;">' +
+				emptyGuideHtml = '<div style="margin:0 0 10px;padding:10px 14px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.07);font-size:13px;line-height:1.6;">' +
 					'<b><%:No proxy nodes imported yet%></b>：<%:Click "Add the node via the link" above to paste a subscription URL, share links, or Clash YAML, or go to%> ' +
-					'<a href="<%=api.url("node_list")%>?tab=subscribe" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" class="pw-link-accent"><%:Node Subscribe%></a>.' +
+					'<a href="<%=api.url("node_list")%>?tab=subscribe" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.' +
 					'</div>';
 			}
 

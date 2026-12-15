@@ -16,9 +16,9 @@ local sectiontype = self.sectiontype
 			},
 			function(x, result) {
 				if (!result || !_servers_status[result.index]) return;
-				_servers_status[result.index].style.fontWeight = "700";
-				_servers_status[result.index].style.color = result.status ? "var(--pw-ok)" : "var(--pw-err)";
-				_servers_status[result.index].textContent = (result.status ? '✓' : '✗');
+				_servers_status[result.index].setAttribute("style","font-weight:bold;");
+				_servers_status[result.index].setAttribute("color",result.status ? "green":"red");
+				_servers_status[result.index].textContent = (result.status ? '✓' : 'X');
 			}
 		);
 	}

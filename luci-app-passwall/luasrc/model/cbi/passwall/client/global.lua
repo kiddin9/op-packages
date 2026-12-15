@@ -518,7 +518,7 @@ o.cfgvalue = function(self, section)
 	return api.is_returnhome_mode() and "returnhome" or "outbound"
 end
 
-o = s:option(ListValue, "node", "<span class='pw-txt-accent' style='font-weight:700;'>" .. translate("Proxy Node") .. "</span>")
+o = s:option(ListValue, "node", "<a style='color: red'>" .. translate("Proxy Node") .. "</a>")
 o.template = m:template_path("/cbi/nodes_listvalue")
 o:value("", translate("Close"))
 o.group = {""}
@@ -526,11 +526,11 @@ if m:get("@global[0]", "failover_enable") == "1" then
 	local fo_strat = m:get("@global[0]", "failover_strategy") or "optimal"
 	local fo_badge = (fo_strat == "optimal") and translate("Smart Optimal Enabled (Latency Optimal + Auto Failover)") or translate("Smart Optimal Enabled (Primary-Backup Failover)")
 	o.description = string.format(
-		'<span class="pw-txt-ok" style="font-weight:600;">● %s</span> · <a href="%s" class="pw-link-accent">%s →</a>',
+		'<span style="color:#16a34a;font-weight:600;">● %s</span> · <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		fo_badge, api.url("failover"), translate("View Status / Configure"))
 else
 	o.description = string.format(
-		'<span class="pw-txt-muted">%s</span> <a href="%s" class="pw-link-accent">%s →</a>',
+		'<span style="opacity:0.78;">%s</span> <a href="%s" style="text-decoration:underline;">%s →</a>',
 		translate("Need automatic lowest-latency node selection or outage hot-switching?"), api.url("failover"), translate("Configure Smart Optimal"))
 end
 o.write = function(self, section, value)
@@ -562,7 +562,7 @@ if (has_singbox or has_xray) and #nodes_table > 0 and #normal_list == 0 and #ifa
 	local tips = s:option(DummyValue, "tips", "　")
 	tips.rawhtml = true
 	tips.cfgvalue = function(t, n)
-		return string.format('<a class="pw-txt-warn" style="font-weight:600;text-decoration:underline;" href="#_pw_quickstart_box" onclick="window.pwOpenQuickSetup &amp;&amp; window.pwOpenQuickSetup(); return false;">%s</a>', translate("No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."))
+		return string.format('<a style="color: #d97706; font-weight: 600;" href="#_pw_quickstart_box" onclick="window.pwOpenQuickSetup &amp;&amp; window.pwOpenQuickSetup(); return false;">%s</a>', translate("No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."))
 	end
 	tips:depends({ node = "", ['!reverse'] = true })
 end
@@ -586,9 +586,9 @@ o.rawhtml = true
 o.cfgvalue = function()
 	local spl_href = api.url("simple_shunt")
 	return string.format([[
-		<div class="pw-banner pw-banner-accent">
+		<div style="padding:8px 12px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.55;">
 			<b>%s</b>：%s
-			<a href="%s" style="margin-left:6px;white-space:nowrap;">%s →</a>
+			<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
 		</div>
 	]],
 	translate("Simple Shunt Takeover Active"),
@@ -768,32 +768,32 @@ local fwd_status_parts = {
 }
 if not api.get_transparent_proxy_support() then
 	fwd_status_parts[#fwd_status_parts + 1] = string.format(
-		'<span class="pw-txt-err" style="font-weight:600;">⚠ %s</span>',
+		'<span style="color:#dc2626;font-weight:600;">⚠ %s</span>',
 		translate("Missing TProxy Components"))
 else
 	local lo_on = (m:get("@global[0]", "localhost_proxy") ~= "0")
 	local cl_on = (m:get("@global[0]", "client_proxy") ~= "0")
 	if not lo_on and not cl_on then
 		fwd_status_parts[#fwd_status_parts + 1] = string.format(
-			'<a href="%s" class="pw-txt-warn" style="font-weight:600;text-decoration:underline;">%s</a>',
+			'<a href="%s" style="color:#d97706;font-weight:600;text-decoration:underline;">%s</a>',
 			fwd_adv_url, translate("Transparent Proxy Off"))
 	elseif not cl_on then
 		fwd_status_parts[#fwd_status_parts + 1] = string.format(
-			'<a href="%s" class="pw-txt-warn" style="font-weight:600;text-decoration:underline;">%s</a>',
+			'<a href="%s" style="color:#d97706;font-weight:600;text-decoration:underline;">%s</a>',
 			fwd_adv_url, translate("Client Proxy Off"))
 	elseif not lo_on then
 		fwd_status_parts[#fwd_status_parts + 1] = string.format(
-			'<a href="%s" class="pw-txt-info" style="font-weight:600;text-decoration:underline;">%s</a>',
+			'<a href="%s" style="color:#2563eb;font-weight:600;text-decoration:underline;">%s</a>',
 			fwd_adv_url, translate("Localhost Proxy Off"))
 	end
 end
 if m:get("@global[0]", "acl_enable") == "1" and active_acl_cnt > 0 then
 	fwd_status_parts[#fwd_status_parts + 1] = string.format(
-		'<a href="%s" class="pw-txt-ok" style="font-weight:600;text-decoration:underline;">● %s (%d)</a>',
+		'<a href="%s" style="color:#16a34a;font-weight:600;text-decoration:underline;">● %s (%d)</a>',
 		acl_adv_url, translate("Access Control Active"), active_acl_cnt)
 end
 fwd_status_parts[#fwd_status_parts + 1] = string.format(
-	'<a href="%s" class="pw-link-accent">%s →</a>',
+	'<a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 	fwd_adv_url, translate("Forwarding Settings"))
 
 add_divider("_div_forwarding", translate("Forwarding Ports"),
@@ -850,21 +850,21 @@ local dns_adv_url = api.url("other") .. "?tab=adv"
 local dns_engine_desc
 if is_manual_l4_dns then
 	dns_engine_desc = string.format(
-		'<span>%s · </span><span class="pw-txt-warn" style="font-weight:600;">%s: %s</span><span> · </span><a href="%s" class="pw-link-accent">%s →</a>',
+		'<span style="opacity:0.68;">%s · </span><span style="color:#d97706;font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Remote anti-pollution DNS and domestic Direct DNS"),
 		translate("Filter Mode Locked"),
 		translatef("Requery DNS By %s", saved_dns_mode:upper()),
 		dns_adv_url, translate("Advanced DNS"))
 elseif saved_dns_auto == "0" and (saved_dns_mode == "sing-box" or saved_dns_mode == "xray") then
 	dns_engine_desc = string.format(
-		'<span>%s · </span><span class="pw-txt-info" style="font-weight:600;">%s: %s</span><span> · </span><a href="%s" class="pw-link-accent">%s →</a>',
+		'<span style="opacity:0.68;">%s · </span><span style="color:#2563eb;font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Remote anti-pollution DNS and domestic Direct DNS"),
 		translate("Filter Mode Locked"),
 		(saved_dns_mode == "sing-box" and "Sing-Box" or "Xray"),
 		dns_adv_url, translate("Advanced DNS"))
 else
 	dns_engine_desc = string.format(
-		'<span>%s · </span><a href="%s" class="pw-link-accent">%s →</a>',
+		'<span style="opacity:0.68;">%s · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Remote anti-pollution DNS and domestic Direct DNS (engine auto-matches active node)"),
 		dns_adv_url, translate("Advanced DNS"))
 end

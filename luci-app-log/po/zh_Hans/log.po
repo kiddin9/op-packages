@@ -228,6 +228,9 @@ msgstr "清空内存缓冲"
 msgid "Cancel"
 msgstr "取消"
 
+msgid "Buffer: %d KiB"
+msgstr "缓冲区：%d KiB"
+
 msgid "Save & Apply"
 msgstr "保存并应用"
 
@@ -324,9 +327,6 @@ msgstr "立即查看崩溃日志"
 msgid "Uptime: %s"
 msgstr "已运行：%s"
 
-msgid "Buffer: %d KiB"
-msgstr "缓冲区：%d KiB"
-
 msgid "File: %s (%s)"
 msgstr "文件：%s (%s)"
 
@@ -378,8 +378,8 @@ msgstr "调试"
 msgid "Click to filter severity threshold"
 msgstr "点击按日志严重级别阈值筛选"
 
-msgid "Search keyword or /regex/…"
-msgstr "搜索关键词或正则表达式…"
+msgid "Search keyword or /regex/ (Press \"/\" to focus)…"
+msgstr "搜索关键词或正则（按“/”键快速聚焦）…"
 
 msgid "Regular Expression Mode"
 msgstr "正则表达式匹配模式"

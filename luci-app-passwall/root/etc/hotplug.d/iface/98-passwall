@@ -1,29 +1,20 @@
 #!/bin/sh
 
 [ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifupdate" ] || exit 0
+[ -n "$DEVICE" ] || exit 0
 
 . /usr/share/passwall/utils.sh
 
 [ -f "${LOCK_PATH}/${CONFIG}_ready.lock" ] || exit 0
 [ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || [ "$(get_cache_var "ENABLED_ACLS")" = "1" ] || exit 0
-USE_TABLES=$(get_cache_var "USE_TABLES")
 
 default_device=$(ip route show default 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); break } exit }')
 default6_device=$(ip -6 route show default 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); break } exit }')
-
-# LAN address and upstream DHCPv6-PD updates arrive on non-default interfaces.
-if [ -z "$DEVICE" ] || { [ "$default_device" != "$DEVICE" ] && [ "$default6_device" != "$DEVICE" ]; }; then
-	[ -n "$USE_TABLES" ] && [ -x "${APP_PATH}/${USE_TABLES}.sh" ] && { "${APP_PATH}/${USE_TABLES}.sh" update_lan_sets >/dev/null 2>&1 & }
-	exit 0
-fi
+[ "$default_device" = "$DEVICE" ] || [ "$default6_device" = "$DEVICE" ] || exit 0
 
 if [ "$ACTION" = "ifupdate" ]; then
-	[ -n "$USE_TABLES" ] && [ -x "${APP_PATH}/${USE_TABLES}.sh" ] && {
-		(
-			"${APP_PATH}/${USE_TABLES}.sh" update_lan_sets
-			"${APP_PATH}/${USE_TABLES}.sh" update_wan_sets
-		) >/dev/null 2>&1 &
-	}
+	USE_TABLES=$(get_cache_var "USE_TABLES")
+	[ -n "$USE_TABLES" ] && { "${APP_PATH}/${USE_TABLES}.sh" update_wan_sets >/dev/null 2>&1 & }
 	exit 0
 fi
 
@@ -63,7 +54,6 @@ mkdir -p "$LOCK_PATH" || {
 	flock -xn 9 || exit 0
 
 	if can_hot_refresh_on_ifup; then
-		"${APP_PATH}/${USE_TABLES}.sh" update_lan_sets 9>&-
 		"${APP_PATH}/${USE_TABLES}.sh" update_wan_sets log 9>&-
 		"${APP_PATH}/${USE_TABLES}.sh" filter_direct_node_list 9>&-
 		echolog "WAN 接口 (${INTERFACE}/${DEVICE}) 重连：已热刷新 WAN 豁免集合并清理陈旧 UDP NAT 会话，核心免重启保持不断流。"

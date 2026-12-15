@@ -4,8 +4,10 @@
 
 'use strict';
 
-import { access, basename, glob, lsdir, open, popen, readfile, realpath, stat, unlink } from 'fs';
+import { access, basename, glob, lsdir, open, popen, readfile, realpath, rename, stat, unlink } from 'fs';
 import { cursor } from 'uci';
+
+let _menuCheckedClean = false;
 
 function getUptimeInfo() {
 	let raw = trim(readfile('/proc/uptime') || '');
@@ -68,8 +70,15 @@ function findDmesgBinary() {
 	return 'PATH=/usr/sbin:/usr/bin:/sbin:/bin dmesg';
 }
 
+function hasPathTraversalSegment(p) {
+	return p == '..' ||
+	       substr(p, 0, 3) == '../' ||
+	       index(p, '/../') >= 0 ||
+	       (length(p) >= 3 && substr(p, length(p) - 3) == '/..');
+}
+
 function isAllowedLogPath(path, uciLogFile) {
-	if (type(path) != 'string' || !length(path) || index(path, '..') >= 0)
+	if (type(path) != 'string' || !length(path) || hasPathTraversalSegment(path))
 		return null;
 
 	let rp = realpath(path);
@@ -138,9 +147,14 @@ function tailReadFile(rp, maxBytes) {
 	let content = fp.read('all') || '';
 	fp.close();
 
+	let startOffset = st.size - length(content);
+	if (startOffset < 0)
+		startOffset = 0;
+
 	return {
 		path: rp,
 		size: st.size,
+		start_offset: startOffset,
 		mtime: st.mtime,
 		truncated,
 		content
@@ -209,11 +223,11 @@ function collectLogFiles() {
 		}
 	}
 
-	// 4. Common plugin logs under /tmp, /tmp/<plugin>, and /tmp/etc/<plugin>
-	let pluginRe = /^(passwall|passwall2|ssrplus|shadowsocksr|openclash|homeproxy|mosdns|smartdns|adguard|ddns|frp|sing-box|xray|nikki|momo|samba|nginx|alist|lucky|aria2|upload)/i;
+	// 4. Common plugin logs under /tmp, /tmp/<plugin>, /tmp/etc/<plugin>, and /tmp/run/<plugin>
+	let pluginRe = /^(passwall|passwall2|ssrplus|shadowsocksr|openclash|homeproxy|mosdns|smartdns|adguard|ddns|frp|sing-box|xray|nikki|momo|dae|chinadns|tailscale|zerotier|samba|nginx|alist|lucky|aria2|acme|uhttpd|upload)/i;
 
 	for (let entry in (lsdir('/tmp') || [])) {
-		if (entry == 'log' || substr(entry, 0, 5) == 'luci-')
+		if (entry == 'log' || entry == 'run' || entry == 'etc' || substr(entry, 0, 5) == 'luci-')
 			continue;
 		let full = `/tmp/${entry}`;
 		let st = stat(full);
@@ -232,15 +246,17 @@ function collectLogFiles() {
 		}
 	}
 
-	for (let entry in (lsdir('/tmp/etc') || [])) {
-		if (!match(entry, pluginRe))
-			continue;
-		let full = `/tmp/etc/${entry}`;
-		for (let sub in (lsdir(full) || [])) {
-			let subFull = `${full}/${sub}`;
-			let subSt = stat(subFull);
-			if (subSt?.type == 'file')
-				addCandidate(subFull, entry, `${entry}/${sub}`);
+	for (let subRoot in ['/tmp/etc', '/tmp/run']) {
+		for (let entry in (lsdir(subRoot) || [])) {
+			if (!match(entry, pluginRe))
+				continue;
+			let full = `${subRoot}/${entry}`;
+			for (let sub in (lsdir(full) || [])) {
+				let subFull = `${full}/${sub}`;
+				let subSt = stat(subFull);
+				if (subSt?.type == 'file')
+					addCandidate(subFull, entry, `${entry}/${sub}`);
+			}
 		}
 	}
 
@@ -256,14 +272,22 @@ function collectLogFiles() {
 }
 
 function ensureLegacySubtabsCleaned() {
-	let menuPath = '/usr/share/luci/menu.d/luci-mod-status.json';
-	let bakPath = '/usr/share/luci/menu.d/.luci-mod-status.json.bak';
-	if (stat(menuPath)?.type != 'file')
+	if (_menuCheckedClean)
 		return false;
 
-	let raw = readfile(menuPath) || '';
-	if (index(raw, 'admin/status/logs/dmesg') < 0 && index(raw, 'admin/status/logs/syslog') < 0)
+	let menuPath = '/usr/share/luci/menu.d/luci-mod-status.json';
+	let bakPath = '/usr/share/luci/menu.d/.luci-mod-status.json.bak';
+	let tmpPath = '/usr/share/luci/menu.d/.luci-mod-status.json.tmp';
+	if (stat(menuPath)?.type != 'file') {
+		_menuCheckedClean = true;
 		return false;
+	}
+
+	let raw = readfile(menuPath) || '';
+	if (index(raw, 'admin/status/logs/dmesg') < 0 && index(raw, 'admin/status/logs/syslog') < 0) {
+		_menuCheckedClean = true;
+		return false;
+	}
 
 	let rf = open(menuPath, 'r');
 	let data = null;
@@ -274,29 +298,45 @@ function ensureLegacySubtabsCleaned() {
 	if (type(data) != 'object')
 		return false;
 
-	if (!('admin/status/logs/syslog' in data) && !('admin/status/logs/dmesg' in data))
+	if (!('admin/status/logs/syslog' in data) && !('admin/status/logs/dmesg' in data)) {
+		_menuCheckedClean = true;
 		return false;
+	}
 
-	if (!stat(bakPath)) {
+	if (!stat(bakPath) && length(raw) > 10) {
 		let bf = open(bakPath, 'w');
 		if (bf) {
-			bf.write(raw);
+			let bw = bf.write(raw);
 			bf.close();
+			if (bw != length(raw))
+				unlink(bakPath);
 		}
 	}
 
 	delete data['admin/status/logs/syslog'];
 	delete data['admin/status/logs/dmesg'];
 
-	let wf = open(menuPath, 'w');
+	let payload = sprintf('%J\n', data);
+	let wf = open(tmpPath, 'w');
 	if (!wf)
 		return false;
-	wf.write(sprintf('%J\n', data));
+	let written = wf.write(payload);
 	wf.close();
+
+	if (written != length(payload) || (stat(tmpPath)?.size || 0) <= 10) {
+		unlink(tmpPath);
+		return false;
+	}
+
+	if (!rename(tmpPath, menuPath)) {
+		unlink(tmpPath);
+		return false;
+	}
 
 	for (let cfile in (glob('/tmp/luci-indexcache*') || []))
 		unlink(cfile);
 
+	_menuCheckedClean = true;
 	return true;
 }
 
@@ -401,10 +441,10 @@ const methods = {
 
 				let ktime = null;
 				let msg = rest;
-				let tm = match(rest, /^\[[[:space:]]*([0-9]+(\.[0-9]+)?)\][[:space:]]*(.*)$/);
+				let tm = match(rest, /^\[[[:space:]]*([0-9]+(\.[0-9]+)?)\][[:space:]]*(\[[[:space:]]*[TC][0-9]+[[:space:]]*\][[:space:]]*)?(.*)$/);
 				if (tm) {
 					ktime = +tm[1];
-					msg = tm[3];
+					msg = tm[4];
 				}
 				else if (!hasPri && length(entries) > 0) {
 					let prev = entries[length(entries) - 1];
@@ -465,8 +505,9 @@ const methods = {
 			}
 
 			let truncated = false;
-			if (length(content) > maxBytes) {
-				content = substr(content, length(content) - maxBytes);
+			let totalLen = length(content);
+			if (totalLen > maxBytes) {
+				content = substr(content, totalLen - maxBytes);
 				let nl = index(content, '\n');
 				if (nl >= 0)
 					content = substr(content, nl + 1);
@@ -476,6 +517,8 @@ const methods = {
 			return {
 				source_type: 'logread',
 				path: cmd,
+				size: totalLen,
+				start_offset: totalLen - length(content),
 				truncated,
 				content
 			};

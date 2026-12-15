@@ -895,23 +895,6 @@ update_wan_sets() {
 	) 9>"${LOCK_PATH}/${CONFIG}_update_wan_sets.lock"
 }
 
-update_lan_sets() {
-	[ -z "$(command -v get_lan_devices)" ] && . "$UTILS_PATH"
-	ipset -q list "$IPSET_LAN" >/dev/null 2>&1 || return 0
-
-	(
-		flock -x 9 || exit 1
-
-		get_local_ips ip4 | sed "s/^/add $IPSET_LOCAL /" | ipset -! -R
-		get_local_ips ip6 | sed "s/^/add $IPSET_LOCAL6 /" | ipset -! -R
-
-		local devices=$(get_lan_devices)
-		[ -n "$devices" ] || exit 0
-		get_lan_cidrs 4 $devices | sed "s/^/add $IPSET_LAN /" | ipset -! -R
-		get_lan_cidrs 6 $devices | sed "s/^/add $IPSET_LAN6 /" | ipset -! -R
-	) 9>"${LOCK_PATH}/${CONFIG}_update_lan_sets.lock"
-}
-
 set_tproxy_sysctl() {
 	# Disable IPv4 rp_filter for TPROXY compatibility.
 	sysctl -w net.ipv4.conf.all.rp_filter=0 >/dev/null 2>&1
@@ -1014,6 +997,9 @@ add_firewall_rule() {
 		}
 	}
 
+	get_local_ips ip4 | sed "s/^/add $IPSET_LOCAL /" | ipset -! -R
+	get_local_ips ip6 | sed "s/^/add $IPSET_LOCAL6 /" | ipset -! -R
+
 	#局域网IP列表
 	ipset -! -R <<-EOF
 		$(gen_lanlist | sed -e "s/^/add $IPSET_LAN /")
@@ -1023,13 +1009,23 @@ add_firewall_rule() {
 		$(gen_lanlist_6 | sed -e "s/^/add $IPSET_LAN6 /")
 	EOF
 
-	local lan_devices lan_ip lan_ip6
-	lan_devices=$(get_lan_devices)
-	[ -n "$lan_devices" ] && {
-		lan_ip=$(get_lan_cidrs 4 $lan_devices | tr '\n' ' ')
-		lan_ip6=$(get_lan_cidrs 6 $lan_devices | tr '\n' ' ')
+	# 忽略特殊IP段
+	local lan_ifname lan_ip
+	lan_ifname=$(uci -q -p /tmp/state get network.lan.device)
+	[ -n "$lan_ifname" ] && {
+		lan_ip=$(ip address show $lan_ifname | grep -w "inet" | awk '{print $2}')
+		lan_ip6=$(ip address show $lan_ifname | grep -w "inet6" | awk '{print $2}')
+		#echolog "本机IPv4网段互访直连：${lan_ip}"
+		#echolog "本机IPv6网段互访直连：${lan_ip6}"
+
+		[ -n "$lan_ip" ] && ipset -! -R <<-EOF
+			$(echo $lan_ip | sed -e "s/ /\n/g" | sed -e "s/^/add $IPSET_LAN /")
+		EOF
+
+		[ -n "$lan_ip6" ] && ipset -! -R <<-EOF
+			$(echo $lan_ip6 | sed -e "s/ /\n/g" | sed -e "s/^/add $IPSET_LAN6 /")
+		EOF
 	}
-	update_lan_sets
 
 	local _ipt_rh_lan=0
 	is_returnhome_mode && _ipt_rh_lan=1
@@ -1589,7 +1585,6 @@ gen_include() {
 	[ -n "${ipt}" ] && {
 		__ipt=$(cat <<- EOF
 
-			${MY_PATH} update_lan_sets
 			${MY_PATH} update_wan_sets
 
 			mangle_output_psw=\$(${ipt}-save -t mangle | grep "PSW" | grep "mangle\-OUTPUT\-PSW" | sed "s#-A OUTPUT ##g")
@@ -1702,9 +1697,6 @@ filter_direct_node_list)
 	;;
 update_wan_sets)
 	update_wan_sets "$@"
-	;;
-update_lan_sets)
-	update_lan_sets
 	;;
 stop)
 	stop

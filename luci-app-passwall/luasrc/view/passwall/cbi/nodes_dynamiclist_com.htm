@@ -14,7 +14,7 @@
 	height: 0;
 	border-left: 5px solid transparent;
 	border-right: 5px solid transparent;
-	border-top: 6px solid var(--pw-text-3, #666);
+	border-top: 6px solid #666;
 	margin-left: 6px;
 	display: inline-block;
 	vertical-align: middle;
@@ -25,7 +25,7 @@
 	height: 0;
 	border-top: 4px solid transparent;
 	border-bottom: 4px solid transparent;
-	border-left: 5px solid var(--pw-text-3, #555);
+	border-left: 5px solid #555;
 	display: inline-block;
 	vertical-align: middle;
 }
@@ -35,7 +35,7 @@
 	height: 0;
 	border-left: 4px solid transparent;
 	border-right: 4px solid transparent;
-	border-top: 5px solid var(--pw-text-3, #555);
+	border-top: 5px solid #555;
 	display: inline-block;
 	vertical-align: middle;
 }
@@ -51,11 +51,11 @@
 }
 /* 鼠标悬停效果 - 使用透明度避免覆盖问题 */
 .cbi-dynamiclist-panel li[data-key]:hover {
-	background-color: var(--pw-surface-2);
+	background-color: rgba(0, 123, 255, 0.1);
 }
 .cbi-dynamiclist-panel li[data-key].is-selected {
-	background: var(--pw-accent-soft) !important;
-	color: var(--pw-accent) !important;
+	background: Highlight !important;
+	color: HighlightText !important;
 	font-weight: 600 !important;
 }
 
@@ -101,7 +101,7 @@
 	top: 0;
 	left: 0;
 	z-index: 2147483647;
-	border: 1px solid var(--pw-line-2, #dcdcdc);
+	border: 1px solid #dcdcdc;
 	border-radius: 4px;
 	box-shadow: 0 6px 18px rgba(0,0,0,0.08);
 	max-height: 50vh;
@@ -114,7 +114,7 @@
 	min-width: 0 !important;
 	box-sizing: border-box;
 	padding: 6px;
-	border: 1px solid var(--pw-line-2, #e0e0e0); background: var(--pw-card); color: var(--pw-modal-text);
+	border: 1px solid #e0e0e0;
 	border-radius: 4px;
 }
 .dl-group-title {
@@ -152,11 +152,11 @@
 .dl-remove {
 	margin-left: 8px;
 	cursor: pointer;
-	color: var(--pw-err);
+	color: red;
 }
 .dragging-row {
-	background-color: var(--pw-accent-soft) !important;
-	box-shadow: inset 0 0 0 1px var(--pw-accent-line);
+	background-color: rgba(131, 191, 255, 0.7) !important;
+	box-shadow: 0 4px 6px rgba(0,0,0,0.1);
 }
 </style>
 
@@ -354,10 +354,10 @@
 				});
 				span.textContent = "(" + matchCount + "/" + items.length + ")";
 				if (matchCount > 0) {
-					span.style.color = "var(--pw-ok)";
+					span.style.color = "#28a745";
 					span.style.fontWeight = "600";
 				} else {
-					span.style.color = "var(--pw-err)";
+					span.style.color = "#dc3545";
 					span.style.fontWeight = "normal";
 				}
 			} else {

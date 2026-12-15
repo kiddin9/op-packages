@@ -147,18 +147,26 @@ local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_aft
 	}
 	.pw-collapse-btn {
 		appearance: none;
-		border: 1px solid var(--pw-accent-line);
-		background: var(--pw-accent-soft);
-		color: var(--pw-accent);
+		border: 1px solid rgba(59, 130, 246, 0.35);
+		background: rgba(59, 130, 246, 0.08);
+		color: #2563eb;
 		font-size: 12.5px;
 		font-weight: 600;
 		padding: 4px 12px;
-		border-radius: var(--pw-radius);
+		border-radius: 6px;
 		cursor: pointer;
-		transition: background-color 0.15s ease, border-color 0.15s ease;
+		transition: background 0.15s ease;
 	}
 	.pw-collapse-btn:hover {
-		background: var(--pw-accent-soft-hover);
+		background: rgba(59, 130, 246, 0.15);
+	}
+	html[data-darkmode="true"] .pw-collapse-btn {
+		color: #60a5fa;
+		border-color: rgba(96, 165, 250, 0.42);
+		background: rgba(59, 130, 246, 0.15);
+	}
+	html[data-darkmode="true"] .pw-collapse-btn:hover {
+		background: rgba(59, 130, 246, 0.24);
 	}
 </style>
 <script type="text/javascript">

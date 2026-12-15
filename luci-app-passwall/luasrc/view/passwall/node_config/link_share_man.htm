@@ -146,7 +146,7 @@ local current_node = map:get(section)
 				qrcodeElement.innerHTML = "";
 			}
 		}
-		s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Share URL is too long to generate a QR code.%></span>";
+		s.innerHTML = "<font color='red'><%:Share URL is too long to generate a QR code.%></font>";
 		return false;
 	}
 
@@ -907,9 +907,9 @@ local current_node = map:get(section)
 					return false;
 				}
 				document.execCommand("copy"); // Security exception may be thrown by some browsers.
-				s.innerHTML = "<span class='pw-txt-ok' style='font-weight:600;'><%:Share URL to clipboard successfully.%></span>";
+				s.innerHTML = "<font color='green'><%:Share URL to clipboard successfully.%></font>";
 			} catch (ex) {
-				s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Share URL to clipboard unable.%></span>";
+				s.innerHTML = "<font color='red'><%:Share URL to clipboard unable.%></font>";
 			} finally {
 				document.body.removeChild(textarea);
 			}
@@ -1053,7 +1053,7 @@ local current_node = map:get(section)
 			}
 			var ssm = url0.match(/^(.+):([^:]+):([^:]*):([^:]+):([^:]*):([^:]+)/);
 			if (!ssm || ssm.length < 7) {
-				s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			var pdict = {};
@@ -1353,7 +1353,7 @@ local current_node = map:get(section)
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
 			if (password === "") {
-				s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			var queryParam = {};
@@ -1517,7 +1517,7 @@ local current_node = map:get(section)
 				}
 				ssm.allowinsecure = params.allowInsecure;
 			} else {
-				s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 
@@ -1597,7 +1597,7 @@ local current_node = map:get(section)
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
 			if (password === "") {
-				s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			var queryParam = {};
@@ -1731,7 +1731,7 @@ local current_node = map:get(section)
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
 			if (password === "") {
-				s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			var queryParam = {};
@@ -1852,7 +1852,7 @@ local current_node = map:get(section)
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
 			if (password === "") {
-				s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			opt.set(dom_prefix + 'password', password);
@@ -2181,7 +2181,7 @@ local current_node = map:get(section)
 			return
 		}
 		if (!dom_prefix) {
-			s.innerHTML = "<span class='pw-txt-err' style='font-weight:600;'><%:Invalid Share URL Format%></span>";
+			s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 			sessionStorage.removeItem("fromUrl");
 			return false;
 		}
@@ -2189,7 +2189,7 @@ local current_node = map:get(section)
 			opt.get(dom_prefix + 'port').focus();
 			opt.get(dom_prefix + 'port').blur();
 		}
-		s.innerHTML = "<span class='pw-txt-ok' style='font-weight:600;'><%:Import Finished %></span>";
+		s.innerHTML = "<font color='green'><%:Import Finished %></font>";
 		sessionStorage.removeItem("fromUrl");
 		return true;
 	}

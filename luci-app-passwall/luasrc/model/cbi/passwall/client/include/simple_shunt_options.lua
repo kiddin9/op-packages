@@ -44,14 +44,14 @@ local def_extra_hint = ""
 if use_auto_def and first_proxy_id then
 	local fp_sec = m:get(first_proxy_id)
 	local fp_name = fp_sec and (api.get_node_remarks(fp_sec) or fp_sec.remarks) or first_proxy_id
-	def_extra_hint = def_extra_hint .. "<br><span class='pw-txt-ok' style='font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. util.pcdata(fp_name) .. "</span>"
+	def_extra_hint = def_extra_hint .. "<br><span style='color:#16a34a;font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. util.pcdata(fp_name) .. "</span>"
 end
 if is_this_active_shunt and fo_enabled then
 	local fo_tip = (fo_strategy == "failover")
 		and translate("Smart Optimal (Primary-Backup) is enabled: this node is monitored as primary, automatically failing over on outage and restoring on recovery.")
 		or translate("Smart Optimal (Latency Optimal) is enabled: default outbound is automatically managed and switched to the optimal node (this selection serves as the initial baseline).")
 	def_extra_hint = def_extra_hint .. string.format(
-		'<br><span class="pw-txt-accent" style="font-weight:600;">● %s</span> <a href="%s" class="pw-link-accent">%s →</a>',
+		'<br><span style="color:#2563eb;font-weight:600;">● %s</span> <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		util.pcdata(fo_tip),
 		api.url("failover"),
 		util.pcdata(translate("Open Smart Optimal")))
@@ -95,7 +95,7 @@ end
 
 local fo_override_note = ""
 if is_this_active_shunt and fo_enabled then
-	fo_override_note = "<br><span class='pw-txt-warn' style='font-size:12px;'>" .. util.pcdata(translate("Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected.")) .. "</span>"
+	fo_override_note = "<br><span style='color:#d97706;font-size:12px;'>" .. util.pcdata(translate("Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected.")) .. "</span>"
 end
 
 local def_fb = add_option(DynamicList, "default_fallback_nodes", translate("Default Fallback Nodes"),
@@ -175,7 +175,7 @@ end
 
 add_params_divider("_div_spl_probe", translate("FakeDNS & Engine Tuning"), translate("Virtual IP acceleration and collapsible core probe / rule-set parameters"), false)
 
-o = add_option(Flag, "fakedns", '<span class="pw-txt-warn" style="font-weight:700;">FakeDNS</span>' .. " " .. translate("Main switch"),
+o = add_option(Flag, "fakedns", '<a style="color:#FF8C00">FakeDNS</a>' .. " " .. translate("Main switch"),
 	translate("Use FakeDNS work in the domain that proxy.") .. "<br>" ..
 	translate("Suitable scenarios for let the node servers get the target domain names."))
 
@@ -442,7 +442,7 @@ r_fb.write = function(self, section, value)
 	return DynamicList.write(self, section, clean)
 end
 
-o = s2:option(Flag, "fakedns", '<span class="pw-txt-warn" style="font-weight:700;">FakeDNS</span>')
+o = s2:option(Flag, "fakedns", '<span style="color:#FF8C00">FakeDNS</span>')
 o.rmempty = true
 
 for _, k1 in ipairs({ "normal_list", "urltest_list", "balancing_list", "socks_list", "iface_list" }) do

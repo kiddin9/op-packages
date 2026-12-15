@@ -13,7 +13,7 @@
 	height: 0;
 	border-left: 5px solid transparent;
 	border-right: 5px solid transparent;
-	border-top: 6px solid var(--pw-text-3, #666);
+	border-top: 6px solid #666;
 	margin-left: 6px;
 	display: inline-block;
 	vertical-align: middle;
@@ -24,7 +24,7 @@
 	height: 0;
 	border-top: 4px solid transparent;
 	border-bottom: 4px solid transparent;
-	border-left: 5px solid var(--pw-text-3, #555);
+	border-left: 5px solid #555;
 	display: inline-block;
 	vertical-align: middle;
 }
@@ -34,7 +34,7 @@
 	height: 0;
 	border-left: 4px solid transparent;
 	border-right: 4px solid transparent;
-	border-top: 5px solid var(--pw-text-3, #555);
+	border-top: 5px solid #555;
 	display: inline-block;
 	vertical-align: middle;
 }
@@ -94,7 +94,7 @@
 	top: 0;
 	left: 0;
 	z-index: 2147483647;
-	border: 1px solid var(--pw-line-2, #dcdcdc);
+	border: 1px solid #dcdcdc;
 	border-radius: 4px;
 	box-shadow: 0 6px 18px rgba(0,0,0,0.08);
 	max-height: 50vh;
@@ -107,7 +107,7 @@
 	min-width: 0 !important;
 	box-sizing: border-box;
 	padding: 6px;
-	border: 1px solid var(--pw-line-2, #e0e0e0); background: var(--pw-card); color: var(--pw-modal-text);
+	border: 1px solid #e0e0e0;
 	border-radius: 4px;
 }
 .lv-group-title {
@@ -378,10 +378,10 @@
 				});
 				span.textContent = "(" + matchCount + "/" + items.length + ")";
 				if (matchCount > 0) {
-					span.style.color = "var(--pw-ok)";
+					span.style.color = "#28a745";
 					span.style.fontWeight = "600";
 				} else {
-					span.style.color = "var(--pw-err)";
+					span.style.color = "#dc3545";
 					span.style.fontWeight = "normal";
 				}
 			} else {

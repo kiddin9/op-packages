@@ -25,18 +25,36 @@ local sid = "@global[0]"
 #cbi-<%=appname%>-socks .td.cbi-value-field > div {
 	white-space: nowrap;
 }
+.pw-pill {
+	display: inline-block;
+	padding: 2px 9px;
+	border-radius: 999px;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.45;
+}
+.pw-pill-green { background: rgba(22, 163, 74, 0.13); color: #15803d; }
+.pw-pill-blue  { background: rgba(37, 99, 235, 0.13); color: #2563eb; }
+.pw-pill-slate { background: rgba(100, 116, 139, 0.14); color: #475569; }
+.pw-pill-red   { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
+html[data-darkmode="true"] .pw-pill-green { background: rgba(74, 222, 128, 0.18); color: #4ade80; }
+html[data-darkmode="true"] .pw-pill-blue  { background: rgba(96, 165, 250, 0.20); color: #60a5fa; }
+html[data-darkmode="true"] .pw-pill-slate { background: rgba(148, 163, 184, 0.20); color: #cbd5e1; }
+html[data-darkmode="true"] .pw-pill-red   { background: rgba(248, 113, 113, 0.22); color: #f87171; }
 code.pw-copy-proxy {
 	cursor: pointer;
 	padding: 1px 6px;
 	border-radius: 4px;
-	border: 1px dashed var(--pw-line-2);
-	font-family: var(--pw-mono);
-	transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+	border: 1px dashed rgba(128, 128, 128, 0.35);
+	transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 code.pw-copy-proxy:hover {
-	border-color: var(--pw-accent-line);
-	background: var(--pw-accent-soft);
-	color: var(--pw-accent);
+	border-color: #2563eb;
+	background: rgba(37, 99, 235, 0.10);
+}
+html[data-darkmode="true"] code.pw-copy-proxy:hover {
+	border-color: #60a5fa;
+	background: rgba(96, 165, 250, 0.16);
 }
 
 @media screen and (max-width: 1152px) {
@@ -350,8 +368,8 @@ code.pw-copy-proxy:hover {
 			const socks = stEl.querySelector('._socks');
 			const http = stEl.querySelector('._http');
 			if (!isActive) {
-				if (socks) { socks.textContent = "○"; socks.style.color = "var(--pw-text-3)"; }
-				if (http) { http.textContent = "○"; http.style.color = "var(--pw-text-3)"; }
+				if (socks) { socks.textContent = "○"; socks.style.color = "#94a3b8"; }
+				if (http) { http.textContent = "○"; http.style.color = "#94a3b8"; }
 				continue;
 			}
 			XHR.get('<%=api.url("socks_status")%>', {
@@ -363,12 +381,12 @@ code.pw-copy-proxy:hover {
 					if (socks) {
 						socks.textContent = result.socks_status ? "✓" : "✗";
 						socks.style.fontWeight = "bold";
-						socks.style.color = result.socks_status ? "var(--pw-ok)" : "var(--pw-err)";
+						socks.style.color = result.socks_status ? "#16a34a" : "#dc2626";
 					}
 					if (http) {
 						http.textContent = result.http_status ? "✓" : "✗";
 						http.style.fontWeight = "bold";
-						http.style.color = result.http_status ? "var(--pw-ok)" : "var(--pw-err)";
+						http.style.color = result.http_status ? "#16a34a" : "#dc2626";
 					}
 				}
 			);

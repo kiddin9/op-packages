@@ -53,7 +53,7 @@ e.rmempty = false
 e = s_server:option(DummyValue, "status", translate("Status"))
 e.rawhtml = true
 e.cfgvalue = function(t, n)
-	return string.format('<span class="_servers_status pw-mono">%s</span>', translate("Collecting data..."))
+	return string.format('<font class="_servers_status">%s</font>', translate("Collecting data..."))
 end
 
 e = s_server:option(DummyValue, "remarks", translate("Remarks"))

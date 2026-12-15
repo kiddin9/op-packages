@@ -225,6 +225,9 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
+msgid "Buffer: %d KiB"
+msgstr ""
+
 msgid "Save & Apply"
 msgstr ""
 
@@ -321,9 +324,6 @@ msgstr ""
 msgid "Uptime: %s"
 msgstr ""
 
-msgid "Buffer: %d KiB"
-msgstr ""
-
 msgid "File: %s (%s)"
 msgstr ""
 
@@ -375,7 +375,7 @@ msgstr ""
 msgid "Click to filter severity threshold"
 msgstr ""
 
-msgid "Search keyword or /regex/…"
+msgid "Search keyword or /regex/ (Press \"/\" to focus)…"
 msgstr ""
 
 msgid "Regular Expression Mode"
