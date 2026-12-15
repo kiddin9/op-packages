@@ -58,13 +58,6 @@ const callReadLogFile = rpc.declare({
 	expect: { '': {} }
 });
 
-const callWriteMark = rpc.declare({
-	object: 'luci.log',
-	method: 'writeMark',
-	params: [ 'text' ],
-	expect: { '': {} }
-});
-
 const callClearLog = rpc.declare({
 	object: 'luci.log',
 	method: 'clearLog',
@@ -318,10 +311,8 @@ function maskSensitiveText(str) {
 		return '';
 	let out = String(str);
 
-	// 1. Mask MAC addresses while keeping OUI vendor prefix (aa:bb:cc:**:**:**)
 	out = out.replace(new RegExp('\\b([0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2})([:-][0-9A-Fa-f]{2}){3}\\b', 'g'), '$1:**:**:**');
 
-	// 2. Mask public IPv4 addresses while preserving private LAN / loopback / documentation addresses
 	out = out.replace(new RegExp('\\b(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\b', 'g'), function(full, s1, s2, s3, s4) {
 		const a = parseInt(s1, 10), b = parseInt(s2, 10), c = parseInt(s3, 10), d = parseInt(s4, 10);
 		if (a > 255 || b > 255 || c > 255 || d > 255)
@@ -331,10 +322,7 @@ function maskSensitiveText(str) {
 		return s1 + '.' + s2 + '.*.*';
 	});
 
-	// 3. Mask global unicast IPv6 addresses (2xxx: / 3xxx:), keep fe80:: / fd00:: / ::1
 	out = out.replace(new RegExp('\\b([23][0-9a-fA-F]{3}):([0-9a-fA-F]{0,4}:){2,6}[0-9a-fA-F]{1,4}\\b', 'g'), '$1:****:****::****');
-
-	// 4. Mask common credential key=value patterns in logs
 	out = out.replace(new RegExp('(\\b(?:password|passwd|secret|token|api_key|apikey|auth_key)\\s*[=:]\\s*)([^\\s,;\\"\']+)', 'gi'), '$1******');
 
 	return out;
@@ -342,7 +330,6 @@ function maskSensitiveText(str) {
 
 function splitTagAndBody(rawMsg, fallbackTag) {
 	const msg = String(rawMsg || '');
-	// Match standard syslog tag[pid]: body or tag: body
 	const m = msg.match(new RegExp('^([A-Za-z0-9_./+-]{1,48})(?:\\[(\\d+)\\])?:\\s+(.*)$', 's'));
 	if (m) {
 		return {
@@ -738,7 +725,7 @@ return view.extend({
 				const keys = [];
 				for (let i = 0; i < window.sessionStorage.length; i++) {
 					const k = window.sessionStorage.key(i);
-					if (k && (k.indexOf('menu') >= 0 || k.indexOf('luci') >= 0 || k.indexOf('aurora') >= 0))
+					if (k && (k.indexOf('menu') >= 0 || k.indexOf('luci') >= 0 || k.indexOf('vantage') >= 0 || k.indexOf('aurora') >= 0))
 						keys.push(k);
 				}
 				keys.forEach(function(k) { window.sessionStorage.removeItem(k); });
@@ -751,15 +738,22 @@ return view.extend({
 		const rootEl = this.dom && this.dom.root;
 		let foundLegacy = false;
 
+		const vtTabs = (typeof document.getElementById === 'function') ? document.getElementById('vt-tabs') : null;
+		if (vtTabs && (!rootEl || typeof rootEl.contains !== 'function' || !rootEl.contains(vtTabs))) {
+			if (!vtTabs.hidden || (vtTabs.children && vtTabs.children.length > 0))
+				foundLegacy = true;
+			vtTabs.hidden = true;
+			vtTabs.style.display = 'none';
+		}
+
 		const directBars = document.querySelectorAll('#tabmenu, .tabmenu, #maincontent > ul.tabs, #maincontent > .container > ul.tabs');
 		directBars.forEach(function(el) {
-			if (!rootEl || !rootEl.contains(el))
+			if (!rootEl || typeof rootEl.contains !== 'function' || !rootEl.contains(el))
 				el.style.display = 'none';
 		});
 
-		// Universal geometric detector for modern Tailwind/SPA themes (e.g. luci-theme-aurora / shadcn / footstrap)
 		const mainArea = document.querySelector('#maincontent') || document.querySelector('main');
-		if (mainArea && rootEl && typeof mainArea.querySelectorAll === 'function') {
+		if (mainArea && rootEl && typeof rootEl.contains === 'function' && typeof mainArea.querySelectorAll === 'function') {
 			const links = mainArea.querySelectorAll('a[href*="/status/logs/"]');
 			links.forEach(function(a) {
 				if (rootEl.contains(a))
@@ -803,7 +797,7 @@ return view.extend({
 	},
 
 	ensureStylesheet() {
-		const ver = '1.0.5';
+		const ver = '1.1.1';
 		const cssHref = L.resource('log/log.css') + '?v=' + ver;
 		let link = document.querySelector('link[data-luci-app-log]');
 		if (!link) {
@@ -898,7 +892,6 @@ return view.extend({
 		}
 		if (tab === 'files') {
 			if (anchor.filePath && this.state.activeFilePath === anchor.filePath) {
-				// If file was truncated/rotated smaller than previous anchor, show new lines
 				if (this.state.fileEntries.length < anchor.fileSeq)
 					return true;
 				return item.seq > anchor.fileSeq;
@@ -1074,7 +1067,6 @@ return view.extend({
 		if (this._fetching)
 			return;
 
-		// Protect active user mouse text selection inside log viewport during background poll
 		if (!isManual && this.dom && this.dom.viewport) {
 			const sel = window.getSelection ? window.getSelection() : null;
 			if (sel && !sel.isCollapsed && sel.anchorNode && this.dom.viewport.contains(sel.anchorNode))
@@ -1158,7 +1150,6 @@ return view.extend({
 			return;
 		}
 
-		const canWrite = L.hasViewPermission() !== false;
 		const maskedRaw = this.prefs.privacyMask ? maskSensitiveText(entry.raw) : entry.raw;
 		const diag = this.findDiagnosticForEntry(entry);
 		const sevLabel = SEVERITY_NAMES[entry.severity] || 'INFO';
@@ -1205,7 +1196,6 @@ return view.extend({
 					entry.time ? E('button', {
 						'type': 'button',
 						'class': 'll-btn',
-						'disabled': !canWrite && false ? 'disabled' : null,
 						'click': () => {
 							this.setBookmarkFromEntry(entry);
 							this.state.sinceMarkOnly = true;
@@ -1256,14 +1246,14 @@ return view.extend({
 
 		const inputSize = E('input', {
 			'type': 'number',
-			'class': 'cbi-input-text',
+			'class': 'll-modal-input',
 			'min': '16',
 			'max': '16384',
 			'value': curSize,
 			'disabled': !canWrite ? 'disabled' : null
 		});
 
-		const selectCon = E('select', { 'class': 'cbi-input-select', 'disabled': !canWrite ? 'disabled' : null }, [
+		const selectCon = E('select', { 'class': 'll-select ll-modal-select', 'disabled': !canWrite ? 'disabled' : null }, [
 			[ '8', _('Debug (8)') ],
 			[ '7', _('Info (7)') ],
 			[ '6', _('Notice (6)') ],
@@ -1272,7 +1262,7 @@ return view.extend({
 			[ '2', _('Critical (2)') ]
 		].map(([ v, l ]) => E('option', { 'value': v, 'selected': String(curCon) === v ? 'selected' : null }, [ l ])));
 
-		const selectCron = E('select', { 'class': 'cbi-input-select', 'disabled': !canWrite ? 'disabled' : null }, [
+		const selectCron = E('select', { 'class': 'll-select ll-modal-select', 'disabled': !canWrite ? 'disabled' : null }, [
 			[ '5', _('Debug / Verbose (5)') ],
 			[ '7', _('Info (7)') ],
 			[ '8', _('Normal (8)') ],
@@ -1281,7 +1271,7 @@ return view.extend({
 
 		const inputFile = E('input', {
 			'type': 'text',
-			'class': 'cbi-input-text',
+			'class': 'll-modal-input',
 			'placeholder': '/var/log/messages',
 			'value': curFile,
 			'disabled': !canWrite ? 'disabled' : null
@@ -1289,7 +1279,7 @@ return view.extend({
 
 		const inputIp = E('input', {
 			'type': 'text',
-			'class': 'cbi-input-text',
+			'class': 'll-modal-input',
 			'placeholder': _('Optional remote syslog IP / host'),
 			'value': curIp,
 			'disabled': !canWrite ? 'disabled' : null
@@ -1297,17 +1287,16 @@ return view.extend({
 
 		const inputPort = E('input', {
 			'type': 'number',
-			'class': 'cbi-input-text',
+			'class': 'll-modal-input',
 			'min': '1',
 			'max': '65535',
-			'style': 'width:100px',
+			'style': 'width:96px !important',
 			'value': curPort,
 			'disabled': !canWrite ? 'disabled' : null
 		});
 
 		const selectProto = E('select', {
-			'class': 'cbi-input-select',
-			'style': 'width:95px;margin-left:6px',
+			'class': 'll-select ll-select-compact',
 			'disabled': !canWrite ? 'disabled' : null
 		}, [
 			E('option', { 'value': 'udp', 'selected': curProto === 'udp' ? 'selected' : null }, [ 'UDP' ]),
@@ -1315,82 +1304,84 @@ return view.extend({
 		]);
 
 		ui.showModal(_('Log Buffer & Remote Syslog Settings'), [
-			E('div', { 'class': 'll-modal-grid' }, [
-				E('label', {}, [ _('Memory Buffer Size (KiB)') ]),
-				inputSize,
-				E('div', { 'class': 'll-modal-hint' }, [ _('In-RAM ring buffer size for logd (e.g. 64, 128, 256, 512).') ]),
+			E('div', { 'class': 'll-root ll-modal-root' }, [
+				E('div', { 'class': 'll-modal-grid' }, [
+					E('label', {}, [ _('Memory Buffer Size (KiB)') ]),
+					inputSize,
+					E('div', { 'class': 'll-modal-hint' }, [ _('In-RAM ring buffer size for logd (e.g. 64, 128, 256, 512).') ]),
 
-				E('label', {}, [ _('Console Log Level') ]),
-				selectCon,
+					E('label', {}, [ _('Console Log Level') ]),
+					selectCon,
 
-				E('label', {}, [ _('Cron Log Level') ]),
-				selectCron,
+					E('label', {}, [ _('Cron Log Level') ]),
+					selectCron,
 
-				E('label', {}, [ _('Persistent Log File') ]),
-				inputFile,
-				E('div', { 'class': 'll-modal-hint' }, [ _('Leave empty to keep logs in RAM only and reduce flash wear.') ]),
+					E('label', {}, [ _('Persistent Log File') ]),
+					inputFile,
+					E('div', { 'class': 'll-modal-hint' }, [ _('Leave empty to keep logs in RAM only and reduce flash wear.') ]),
 
-				E('label', {}, [ _('Remote Syslog Server') ]),
-				E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:6px;align-items:center' }, [
-					E('div', { 'style': 'flex:1 1 160px' }, [ inputIp ]),
-					inputPort,
-					selectProto
-				])
-			]),
-			E('div', { 'style': 'display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:16px' }, [
-				E('button', {
-					'type': 'button',
-					'class': 'll-btn is-danger',
-					'disabled': !canWrite ? 'disabled' : null,
-					'click': async () => {
-						if (!window.confirm(_('Restart logd service to clear the current in-memory system log buffer?')))
-							return;
-						await callRestartLogd('CLEAR');
-						ui.hideModal();
-						ui.addTimeLimitedNotification(null, E('p', {}, _('System log buffer cleared.')), 2500, 'info');
-						setTimeout(() => this.refreshLogsFromBackend(true), 900);
-					}
-				}, [ _('Reset Memory Buffer') ]),
-				E('div', { 'class': 'll-btn-group' }, [
+					E('label', {}, [ _('Remote Syslog Server') ]),
+					E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:6px;align-items:center' }, [
+						E('div', { 'style': 'flex:1 1 150px' }, [ inputIp ]),
+						inputPort,
+						selectProto
+					])
+				]),
+				E('div', { 'class': 'll-modal-footer' }, [
 					E('button', {
 						'type': 'button',
-						'class': 'cbi-button cbi-button-neutral',
-						'click': ui.hideModal
-					}, [ _('Cancel') ]),
-					E('button', {
-						'type': 'button',
-						'class': 'cbi-button cbi-button-positive',
+						'class': 'll-btn is-danger',
 						'disabled': !canWrite ? 'disabled' : null,
 						'click': async () => {
-							const sz = parseInt(inputSize.value, 10);
-							if (!isNaN(sz) && sz >= 16 && sz <= 16384)
-								uci.set('system', sid, 'log_size', String(sz));
-							uci.set('system', sid, 'conloglevel', selectCon.value);
-							uci.set('system', sid, 'cronloglevel', selectCron.value);
-
-							const lf = inputFile.value.trim();
-							if (lf)
-								uci.set('system', sid, 'log_file', lf);
-							else
-								uci.unset('system', sid, 'log_file');
-
-							const rip = inputIp.value.trim();
-							if (rip) {
-								uci.set('system', sid, 'log_ip', rip);
-								uci.set('system', sid, 'log_port', inputPort.value.trim() || '514');
-								uci.set('system', sid, 'log_proto', selectProto.value);
-							}
-							else {
-								uci.unset('system', sid, 'log_ip');
-							}
-
-							await uci.save();
+							if (!window.confirm(_('Restart logd service to clear the current in-memory system log buffer?')))
+								return;
+							await callRestartLogd('CLEAR');
 							ui.hideModal();
-							await ui.changes.apply(true);
-							this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
-							this.refreshUI(true);
+							ui.addTimeLimitedNotification(null, E('p', {}, _('System log buffer cleared.')), 2500, 'info');
+							setTimeout(() => this.refreshLogsFromBackend(true), 900);
 						}
-					}, [ _('Save & Apply') ])
+					}, [ _('Reset Memory Buffer') ]),
+					E('div', { 'class': 'll-btn-group' }, [
+						E('button', {
+							'type': 'button',
+							'class': 'll-btn',
+							'click': ui.hideModal
+						}, [ _('Cancel') ]),
+						E('button', {
+							'type': 'button',
+							'class': 'll-btn is-primary',
+							'disabled': !canWrite ? 'disabled' : null,
+							'click': async () => {
+								const sz = parseInt(inputSize.value, 10);
+								if (!isNaN(sz) && sz >= 16 && sz <= 16384)
+									uci.set('system', sid, 'log_size', String(sz));
+								uci.set('system', sid, 'conloglevel', selectCon.value);
+								uci.set('system', sid, 'cronloglevel', selectCron.value);
+
+								const lf = inputFile.value.trim();
+								if (lf)
+									uci.set('system', sid, 'log_file', lf);
+								else
+									uci.unset('system', sid, 'log_file');
+
+								const rip = inputIp.value.trim();
+								if (rip) {
+									uci.set('system', sid, 'log_ip', rip);
+									uci.set('system', sid, 'log_port', inputPort.value.trim() || '514');
+									uci.set('system', sid, 'log_proto', selectProto.value);
+								}
+								else {
+									uci.unset('system', sid, 'log_ip');
+								}
+
+								await uci.save();
+								ui.hideModal();
+								await ui.changes.apply(true);
+								this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
+								this.refreshUI(true);
+							}
+						}, [ _('Save & Apply') ])
+					])
 				])
 			])
 		]);
@@ -1442,7 +1433,6 @@ return view.extend({
 		const computed = this.computeFilteredData();
 		const vp = this.dom.viewport;
 
-		// 1. Update Source Tab counts & active states
 		const sysErrCount = this.syslogEntries.filter(e => e.severity <= 3).length;
 		const kernErrCount = this.kernelEntries.filter(e => e.severity <= 3).length;
 
@@ -1462,7 +1452,6 @@ return view.extend({
 			}
 		});
 
-		// 2. Show / Hide App & Crash Files Selector Bar
 		if (this.state.sourceTab === 'files') {
 			this.dom.filesBar.style.display = '';
 			this.renderFilesBar();
@@ -1471,12 +1460,10 @@ return view.extend({
 			this.dom.filesBar.style.display = 'none';
 		}
 
-		// 3. Update Scenario Preset Chips
 		this.dom.scenarioChips.forEach(item => {
 			item.el.classList.toggle('is-active', this.state.scenario === item.id);
 		});
 
-		// 4. Update Severity Ribbon
 		const critTotal = computed.sevCounts[0] + computed.sevCounts[1] + computed.sevCounts[2];
 		const sevValues = {
 			7: computed.totalRaw,
@@ -1494,8 +1481,8 @@ return view.extend({
 			p.el.classList.toggle('is-active', active);
 		});
 
-		// 5. Update Search box regex validity & Module Dropdown
 		this.dom.searchGroup.classList.toggle('is-invalid', computed.searchInvalid);
+		this.dom.searchGroup.classList.toggle('has-query', !!this.state.searchQuery);
 		this.dom.regexBtn.classList.toggle('is-active', this.state.searchRegex);
 		this.dom.caseBtn.classList.toggle('is-active', this.state.searchCase);
 
@@ -1513,7 +1500,6 @@ return view.extend({
 			this.dom.tagSelect.appendChild(E('option', { 'value': curTag, 'selected': 'selected' }, [ curTag + ' (0)' ]));
 		}
 
-		// 6. Update Stream & View Toggle Buttons
 		this.dom.pauseBtn.className = 'll-btn ' + (this.state.isPaused ? 'is-paused' : 'is-live');
 		this.dom.pauseBtn.textContent = this.state.isPaused ? ('⏸ ' + _('Paused')) : ('● ' + _('Live Follow'));
 		const hasMark = !!this.state.markAnchor;
@@ -1534,14 +1520,12 @@ return view.extend({
 		this.dom.viewportWrap.classList.toggle('is-terminal-dark', !!this.prefs.terminalDark);
 		vp.classList.toggle('is-wrap', !!this.prefs.wrapLines);
 
-		// 7. Status Strip Summary
 		this.dom.statusLeft.textContent = _('Showing %d of %d entries').format(computed.totalFiltered, computed.totalRaw) +
 			(this.prefs.foldDuplicates && computed.displayList.length < computed.totalFiltered
 				? (' · ' + _('Folded into %d rows').format(computed.displayList.length))
 				: '');
 		this.dom.statusRight.textContent = _('Updated %s').format(formatWallTime(this.state.lastUpdatedMs, false, false));
 
-		// 8. Render Log Table Rows (capped at renderCap for instant DOM speed)
 		const rowsToRender = computed.displayList;
 		const totalRows = rowsToRender.length;
 		let startIdx = 0;
@@ -1558,7 +1542,6 @@ return view.extend({
 			}
 		}
 
-		
 		const maskOn = this.prefs.privacyMask;
 		const hlRe = computed.searchRe;
 		const trNodes = [];
@@ -1570,7 +1553,6 @@ return view.extend({
 			])
 		]);
 
-		// When sorted Newest First and 0 new entries arrived yet, place bookmark divider at top
 		if (anchor && !this.state.sinceMarkOnly && this.prefs.sortDesc && computed.afterMarkCount === 0 && endIdx > startIdx) {
 			markInserted = true;
 			trNodes.push(buildMarkDivider());
@@ -1698,13 +1680,11 @@ return view.extend({
 			dom.content(vp, this.prefs.sortDesc ? [ tableEl, loadMoreBar ] : [ loadMoreBar, tableEl ]);
 		}
 
-		// Update inspector if selected entry is still present
 		if (this.state.selectedUid) {
 			const found = computed.displayList.find(e => e.uid === this.state.selectedUid);
 			this.renderInspectorNode(found || null);
 		}
 
-		// Maintain natural Live Follow scroll behavior
 		if (forceScrollAnchor || (!this.state.isPaused && !this.state.userScrolledAway)) {
 			this.scrollToLatest();
 			if (typeof window.requestAnimationFrame === 'function')
@@ -1719,7 +1699,7 @@ return view.extend({
 		const canWrite = L.hasViewPermission() !== false;
 		if (!this.logFiles.length) {
 			dom.content(this.dom.filesBar, [
-				E('span', { 'style': 'font-size:12.5px;color:#64748b' }, [
+				E('span', { 'class': 'll-files-empty' }, [
 					_('No persistent log files (/var/log, /tmp/*.log) or pstore crash dumps detected.')
 				])
 			]);
@@ -1827,10 +1807,8 @@ return view.extend({
 
 	render() {
 		this.ensureStylesheet();
-		const canWrite = L.hasViewPermission() !== false;
 		this.dom = {};
 
-		// Crash / Pstore banner if kernel panic logs exist
 		const crashBanner = (this.sysInfo.pstore_count > 0) ? E('div', { 'class': 'll-crash-alert' }, [
 			E('div', {}, [
 				E('strong', {}, [ '⚠️ ' + _('Crash Dump Detected:') + ' ' ]),
@@ -1855,7 +1833,6 @@ return view.extend({
 			}, [ _('Inspect Crash Log') ])
 		]) : '';
 
-		// Header & System KPI Meta
 		const headerEl = E('div', { 'class': 'll-header' }, [
 			E('div', { 'class': 'll-title-wrap' }, [
 				E('div', { 'class': 'll-meta-pills' }, [
@@ -1886,7 +1863,6 @@ return view.extend({
 			])
 		]);
 
-		// Source Tabs
 		const tabDefs = [
 			{ id: 'syslog', label: _('System Log') },
 			{ id: 'dmesg', label: _('Kernel Log') },
@@ -1913,10 +1889,9 @@ return view.extend({
 			return { id: t.id, btn, badge };
 		});
 
-		const tabsEl = E('div', { 'class': 'll-tabs' }, this.dom.tabButtons.map(x => x.btn));
+		const tabsEl = E('div', { 'class': 'll-tabs', 'role': 'tablist' }, this.dom.tabButtons.map(x => x.btn));
 		this.dom.filesBar = E('div', { 'class': 'll-files-bar', 'style': 'display:none' }, []);
 
-		// Quick Debug Scenario Presets
 		this.dom.scenarioChips = getScenarios().map(sc => {
 			const el = E('button', {
 				'type': 'button',
@@ -1938,7 +1913,6 @@ return view.extend({
 			...this.dom.scenarioChips.map(c => c.el)
 		]);
 
-		// Severity KPI Ribbon
 		const sevDefs = [
 			{ key: 7, maxSev: 7, label: _('All'), dot: '' },
 			{ key: 2, maxSev: 2, label: _('Critical+'), dot: 'll-dot-crit' },
@@ -1974,11 +1948,10 @@ return view.extend({
 
 		const sevRibbon = E('div', { 'class': 'll-sev-ribbon' }, this.dom.sevPills.map(p => p.el));
 
-		// Search, Exclude, Module, Time Window & Limit Controls
 		this.dom.searchInput = E('input', {
 			'type': 'text',
 			'class': 'll-search-input',
-			'placeholder': _('Search keyword or /regex/ (Press "/" to focus)…'),
+			'placeholder': _('Search keyword or /regex/ (Press "F" to focus)…'),
 			'input': () => {
 				this.state.searchQuery = this.dom.searchInput.value;
 				this.refreshUI(true);
@@ -2007,6 +1980,7 @@ return view.extend({
 
 		this.dom.searchGroup = E('div', { 'class': 'll-search-group' }, [
 			this.dom.searchInput,
+			E('kbd', { 'class': 'll-kbd-hint', 'aria-hidden': 'true' }, [ 'F' ]),
 			this.dom.regexBtn,
 			this.dom.caseBtn
 		]);
@@ -2021,7 +1995,7 @@ return view.extend({
 			}
 		});
 
-		const excludeGroup = E('div', { 'class': 'll-search-group', 'style': 'flex:0.75 1 190px' }, [
+		const excludeGroup = E('div', { 'class': 'll-search-group is-exclude' }, [
 			this.dom.excludeInput
 		]);
 
@@ -2113,8 +2087,7 @@ return view.extend({
 		}, [ '● ' + _('Live Follow') ]);
 
 		const pollSelect = E('select', {
-			'class': 'll-select',
-			'style': 'min-width:92px;height:31px !important',
+			'class': 'll-select ll-select-compact',
 			'change': (ev) => {
 				this.prefs.pollInterval = parseInt(ev.target.value, 10) || 0;
 				this.savePrefs();
@@ -2163,21 +2136,6 @@ return view.extend({
 			}
 		}, [ '× ' + _('Clear Mark') ]);
 
-		const sysMarkBtn = E('button', {
-			'type': 'button',
-			'class': 'll-btn',
-			'disabled': !canWrite ? 'disabled' : null,
-			'title': _('Write a visible checkpoint marker directly into OpenWrt syslog'),
-			'click': async () => {
-				const label = window.prompt(_('Optional marker note to write into syslog:'), 'Debug Checkpoint');
-				if (label === null)
-					return;
-				this.setBookmarkAtTail();
-				await callWriteMark(label);
-				await this.refreshLogsFromBackend(true);
-			}
-		}, [ '✎ ' + _('Write Marker') ]);
-
 		this.dom.foldBtn = E('button', {
 			'type': 'button',
 			'class': 'll-btn',
@@ -2209,8 +2167,7 @@ return view.extend({
 		}, [ '↑ ' + _('Oldest First') ]);
 
 		this.dom.timeModeSelect = E('select', {
-			'class': 'll-select',
-			'style': 'min-width:110px;height:31px !important',
+			'class': 'll-select ll-select-compact',
 			'change': (ev) => {
 				this.prefs.timeMode = ev.target.value;
 				this.savePrefs();
@@ -2272,8 +2229,7 @@ return view.extend({
 				}, [ '↻ ' + _('Refresh') ]),
 				markBtn,
 				this.dom.sinceMarkBtn,
-				this.dom.clearMarkBtn,
-				sysMarkBtn
+				this.dom.clearMarkBtn
 			]),
 			E('div', { 'class': 'll-btn-group' }, [
 				this.dom.timeModeSelect,
@@ -2299,8 +2255,8 @@ return view.extend({
 		this.dom.statusRight = E('span', {}, []);
 		this.dom.followTailBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn is-primary',
-			'style': 'height:24px;padding:0 8px;font-size:11px;display:none',
+			'class': 'll-btn ll-btn-xs is-primary',
+			'style': 'display:none',
 			'click': () => this.scrollToLatest()
 		}, [ '⬇ ' + _('Resume Follow') ]);
 
@@ -2330,8 +2286,7 @@ return view.extend({
 				this.dom.statusRight,
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
-					'style': 'height:24px;padding:0 8px;font-size:11px',
+					'class': 'll-btn ll-btn-xs',
 					'click': () => {
 						if (this.prefs.sortDesc) {
 							this.scrollToLatest();
@@ -2345,8 +2300,7 @@ return view.extend({
 				}, [ '⤒ ' + _('Top') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
-					'style': 'height:24px;padding:0 8px;font-size:11px',
+					'class': 'll-btn ll-btn-xs',
 					'click': () => {
 						if (!this.prefs.sortDesc) {
 							this.scrollToLatest();
@@ -2376,13 +2330,20 @@ return view.extend({
 			this.dom.viewportWrap
 		]);
 
-		// Keyboard shortcuts: '/' focuses search, 'Escape' closes inspector or blurs search
 		this._keyHandler = (ev) => {
 			if (!document.body.contains(this.dom.root))
 				return;
+			if (document.body.classList && document.body.classList.contains('modal-overlay-active'))
+				return;
+			if (typeof document.querySelector === 'function' && document.querySelector('.vt-pal-overlay'))
+				return;
+
 			const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
 			const inInput = (tag === 'input' || tag === 'textarea' || tag === 'select' || (ev.target && ev.target.isContentEditable));
-			if (ev.key === '/' && !inInput && !ev.ctrlKey && !ev.metaKey) {
+			const hasGlobalSlashSearch = (typeof document.getElementById === 'function' && !!document.getElementById('vt-search-btn'));
+			const isFocusShortcut = (ev.key === 'f' || ev.key === 'F' || (!hasGlobalSlashSearch && ev.key === '/'));
+
+			if (isFocusShortcut && !inInput && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
 				ev.preventDefault();
 				this.dom.searchInput.focus();
 				this.dom.searchInput.select();

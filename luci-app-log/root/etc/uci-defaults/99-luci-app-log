@@ -1,7 +1,0 @@
-#!/bin/sh
-
-chmod +x /usr/libexec/luci-app-log-setup
-
-/usr/libexec/luci-app-log-setup sync >/dev/null 2>&1 || true
-
-exit 0

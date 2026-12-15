@@ -17,7 +17,6 @@
 		"write": {
 			"ubus": {
 				"luci.log": [
-					"writeMark",
 					"clearLog",
 					"restartLogd"
 				]

@@ -500,52 +500,6 @@ const methods = {
 		}
 	},
 
-	writeMark: {
-		args: { text: '' },
-		call: function(req) {
-			let rawText = (type(req.args?.text) == 'string') ? trim(req.args.text) : '';
-			rawText = replace(rawText, /[[:cntrl:]]/g, ' ');
-			if (length(rawText) > 120)
-				rawText = substr(rawText, 0, 120);
-			if (!length(rawText))
-				rawText = 'Debug Checkpoint';
-
-			let formatted = `====== [LuCI Debug Mark] ${rawText} ======`;
-			let wrote = false;
-
-			try {
-				let logmod = require('log');
-				if (logmod?.openlog && logmod?.syslog) {
-					logmod.openlog('luci-log', 0, logmod.LOG_USER ?? 8);
-					logmod.syslog(logmod.LOG_NOTICE ?? 5, '%s', formatted);
-					logmod.closelog?.();
-					wrote = true;
-				}
-			}
-			catch (e) {}
-
-			if (!wrote) {
-				let loggerCmd = access('/usr/bin/logger', 'x')
-					? '/usr/bin/logger'
-					: (access('/bin/logger', 'x') ? '/bin/logger' : null);
-				if (loggerCmd) {
-					let safe = replace(formatted, /'/g, '');
-					let fp = popen(`${loggerCmd} -t luci-log -p user.notice '${safe}' 2>/dev/null`);
-					if (fp) {
-						fp.close();
-						wrote = true;
-					}
-				}
-			}
-
-			return {
-				ok: wrote,
-				time_ms: time() * 1000,
-				message: formatted
-			};
-		}
-	},
-
 	clearLog: {
 		args: { path: '' },
 		call: function(req) {

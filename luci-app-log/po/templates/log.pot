@@ -375,7 +375,7 @@ msgstr ""
 msgid "Click to filter severity threshold"
 msgstr ""
 
-msgid "Search keyword or /regex/ (Press \"/\" to focus)…"
+msgid "Search keyword or /regex/ (Press \"F\" to focus)…"
 msgstr ""
 
 msgid "Regular Expression Mode"
@@ -451,15 +451,6 @@ msgid "Remove active bookmark"
 msgstr ""
 
 msgid "Clear Mark"
-msgstr ""
-
-msgid "Write a visible checkpoint marker directly into OpenWrt syslog"
-msgstr ""
-
-msgid "Optional marker note to write into syslog:"
-msgstr ""
-
-msgid "Write Marker"
 msgstr ""
 
 msgid "Fold Duplicates"
