@@ -311,8 +311,10 @@ function maskSensitiveText(str) {
 		return '';
 	let out = String(str);
 
+	// 1. Mask MAC addresses while keeping OUI vendor prefix (aa:bb:cc:**:**:**)
 	out = out.replace(new RegExp('\\b([0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2}[:-][0-9A-Fa-f]{2})([:-][0-9A-Fa-f]{2}){3}\\b', 'g'), '$1:**:**:**');
 
+	// 2. Mask public IPv4 addresses while preserving private LAN / loopback / documentation addresses
 	out = out.replace(new RegExp('\\b(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\b', 'g'), function(full, s1, s2, s3, s4) {
 		const a = parseInt(s1, 10), b = parseInt(s2, 10), c = parseInt(s3, 10), d = parseInt(s4, 10);
 		if (a > 255 || b > 255 || c > 255 || d > 255)
@@ -322,7 +324,10 @@ function maskSensitiveText(str) {
 		return s1 + '.' + s2 + '.*.*';
 	});
 
+	// 3. Mask global unicast IPv6 addresses (2xxx: / 3xxx:), keep fe80:: / fd00:: / ::1
 	out = out.replace(new RegExp('\\b([23][0-9a-fA-F]{3}):([0-9a-fA-F]{0,4}:){2,6}[0-9a-fA-F]{1,4}\\b', 'g'), '$1:****:****::****');
+
+	// 4. Mask common credential key=value patterns in logs
 	out = out.replace(new RegExp('(\\b(?:password|passwd|secret|token|api_key|apikey|auth_key)\\s*[=:]\\s*)([^\\s,;\\"\']+)', 'gi'), '$1******');
 
 	return out;
@@ -610,6 +615,13 @@ function downloadBlobFile(filename, content, mime) {
 	}, 2000);
 }
 
+function setToggleBtnActive(el, active) {
+	if (!el || !el.classList)
+		return;
+	el.classList.toggle('cbi-button-action', !!active);
+	el.classList.toggle('important', !!active);
+}
+
 const PREFS_KEY = 'luci-app-log.prefs.v1';
 
 return view.extend({
@@ -797,7 +809,7 @@ return view.extend({
 	},
 
 	ensureStylesheet() {
-		const ver = '1.1.1';
+		const ver = '1.0.6';
 		const cssHref = L.resource('log/log.css') + '?v=' + ver;
 		let link = document.querySelector('link[data-luci-app-log]');
 		if (!link) {
@@ -1154,7 +1166,7 @@ return view.extend({
 		const diag = this.findDiagnosticForEntry(entry);
 		const sevLabel = SEVERITY_NAMES[entry.severity] || 'INFO';
 
-		const node = E('div', { 'class': 'll-inspector' }, [
+		const node = E('div', { 'class': 'cbi-section ll-inspector' }, [
 			E('div', { 'class': 'll-inspector-head' }, [
 				E('div', { 'class': 'll-inspector-meta' }, [
 					E('span', { 'class': 'll-badge-sev ll-sev-' + entry.severity }, [ sevLabel ]),
@@ -1166,7 +1178,7 @@ return view.extend({
 				E('div', { 'class': 'll-btn-group' }, [
 					E('button', {
 						'type': 'button',
-						'class': 'll-btn',
+						'class': 'btn cbi-button',
 						'click': async () => {
 							const ok = await copyTextSafe(maskedRaw);
 							ui.addTimeLimitedNotification(null, E('p', {}, ok ? _('Copied log line to clipboard') : _('Copy failed')), 2200, 'info');
@@ -1174,7 +1186,7 @@ return view.extend({
 					}, [ _('Copy Line') ]),
 					entry.tag ? E('button', {
 						'type': 'button',
-						'class': 'll-btn',
+						'class': 'btn cbi-button' + (this.state.tagFilter === entry.tag ? ' cbi-button-action important' : ''),
 						'click': () => {
 							this.state.tagFilter = (this.state.tagFilter === entry.tag) ? '' : entry.tag;
 							this.refreshUI(true);
@@ -1182,7 +1194,7 @@ return view.extend({
 					}, [ this.state.tagFilter === entry.tag ? _('Clear Module Filter') : _('Only This Module') ]) : '',
 					entry.tag ? E('button', {
 						'type': 'button',
-						'class': 'll-btn',
+						'class': 'btn cbi-button',
 						'click': () => {
 							const cur = this.state.excludeQuery.trim();
 							const escapedTag = '\\b' + entry.tag.replace(new RegExp('[.*+?^${}()|[\\]\\\\]', 'g'), '\\$&') + '\\b';
@@ -1195,7 +1207,7 @@ return view.extend({
 					}, [ _('Exclude Module') ]) : '',
 					entry.time ? E('button', {
 						'type': 'button',
-						'class': 'll-btn',
+						'class': 'btn cbi-button',
 						'click': () => {
 							this.setBookmarkFromEntry(entry);
 							this.state.sinceMarkOnly = true;
@@ -1204,7 +1216,7 @@ return view.extend({
 					}, [ _('Filter From This Time') ]) : '',
 					E('button', {
 						'type': 'button',
-						'class': 'll-btn',
+						'class': 'btn cbi-button',
 						'click': () => {
 							this.state.selectedUid = null;
 							this.renderInspectorNode(null);
@@ -1215,7 +1227,7 @@ return view.extend({
 					}, [ _('Close') ])
 				])
 			]),
-			diag ? E('div', { 'class': 'll-diag-box' }, [
+			diag ? E('div', { 'class': 'alert-message warning ll-diag-box' }, [
 				E('strong', {}, [ '💡 ' + _('Diagnostic Hint:') + ' ' + diag.title ]),
 				E('span', {}, [ diag.advice ])
 			]) : '',
@@ -1246,14 +1258,14 @@ return view.extend({
 
 		const inputSize = E('input', {
 			'type': 'number',
-			'class': 'll-modal-input',
+			'class': 'cbi-input-text',
 			'min': '16',
 			'max': '16384',
 			'value': curSize,
 			'disabled': !canWrite ? 'disabled' : null
 		});
 
-		const selectCon = E('select', { 'class': 'll-select ll-modal-select', 'disabled': !canWrite ? 'disabled' : null }, [
+		const selectCon = E('select', { 'class': 'cbi-input-select', 'disabled': !canWrite ? 'disabled' : null }, [
 			[ '8', _('Debug (8)') ],
 			[ '7', _('Info (7)') ],
 			[ '6', _('Notice (6)') ],
@@ -1262,7 +1274,7 @@ return view.extend({
 			[ '2', _('Critical (2)') ]
 		].map(([ v, l ]) => E('option', { 'value': v, 'selected': String(curCon) === v ? 'selected' : null }, [ l ])));
 
-		const selectCron = E('select', { 'class': 'll-select ll-modal-select', 'disabled': !canWrite ? 'disabled' : null }, [
+		const selectCron = E('select', { 'class': 'cbi-input-select', 'disabled': !canWrite ? 'disabled' : null }, [
 			[ '5', _('Debug / Verbose (5)') ],
 			[ '7', _('Info (7)') ],
 			[ '8', _('Normal (8)') ],
@@ -1271,7 +1283,7 @@ return view.extend({
 
 		const inputFile = E('input', {
 			'type': 'text',
-			'class': 'll-modal-input',
+			'class': 'cbi-input-text',
 			'placeholder': '/var/log/messages',
 			'value': curFile,
 			'disabled': !canWrite ? 'disabled' : null
@@ -1279,7 +1291,7 @@ return view.extend({
 
 		const inputIp = E('input', {
 			'type': 'text',
-			'class': 'll-modal-input',
+			'class': 'cbi-input-text',
 			'placeholder': _('Optional remote syslog IP / host'),
 			'value': curIp,
 			'disabled': !canWrite ? 'disabled' : null
@@ -1287,16 +1299,17 @@ return view.extend({
 
 		const inputPort = E('input', {
 			'type': 'number',
-			'class': 'll-modal-input',
+			'class': 'cbi-input-text',
 			'min': '1',
 			'max': '65535',
-			'style': 'width:96px !important',
+			'style': 'width:100px',
 			'value': curPort,
 			'disabled': !canWrite ? 'disabled' : null
 		});
 
 		const selectProto = E('select', {
-			'class': 'll-select ll-select-compact',
+			'class': 'cbi-input-select',
+			'style': 'width:95px',
 			'disabled': !canWrite ? 'disabled' : null
 		}, [
 			E('option', { 'value': 'udp', 'selected': curProto === 'udp' ? 'selected' : null }, [ 'UDP' ]),
@@ -1304,84 +1317,82 @@ return view.extend({
 		]);
 
 		ui.showModal(_('Log Buffer & Remote Syslog Settings'), [
-			E('div', { 'class': 'll-root ll-modal-root' }, [
-				E('div', { 'class': 'll-modal-grid' }, [
-					E('label', {}, [ _('Memory Buffer Size (KiB)') ]),
-					inputSize,
-					E('div', { 'class': 'll-modal-hint' }, [ _('In-RAM ring buffer size for logd (e.g. 64, 128, 256, 512).') ]),
+			E('div', { 'class': 'll-modal-grid' }, [
+				E('label', {}, [ _('Memory Buffer Size (KiB)') ]),
+				inputSize,
+				E('div', { 'class': 'll-modal-hint' }, [ _('In-RAM ring buffer size for logd (e.g. 64, 128, 256, 512).') ]),
 
-					E('label', {}, [ _('Console Log Level') ]),
-					selectCon,
+				E('label', {}, [ _('Console Log Level') ]),
+				selectCon,
 
-					E('label', {}, [ _('Cron Log Level') ]),
-					selectCron,
+				E('label', {}, [ _('Cron Log Level') ]),
+				selectCron,
 
-					E('label', {}, [ _('Persistent Log File') ]),
-					inputFile,
-					E('div', { 'class': 'll-modal-hint' }, [ _('Leave empty to keep logs in RAM only and reduce flash wear.') ]),
+				E('label', {}, [ _('Persistent Log File') ]),
+				inputFile,
+				E('div', { 'class': 'll-modal-hint' }, [ _('Leave empty to keep logs in RAM only and reduce flash wear.') ]),
 
-					E('label', {}, [ _('Remote Syslog Server') ]),
-					E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:6px;align-items:center' }, [
-						E('div', { 'style': 'flex:1 1 150px' }, [ inputIp ]),
-						inputPort,
-						selectProto
-					])
-				]),
-				E('div', { 'class': 'll-modal-footer' }, [
+				E('label', {}, [ _('Remote Syslog Server') ]),
+				E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:6px;align-items:center' }, [
+					E('div', { 'style': 'flex:1 1 160px' }, [ inputIp ]),
+					inputPort,
+					selectProto
+				])
+			]),
+			E('div', { 'style': 'display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:16px' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-negative',
+					'disabled': !canWrite ? 'disabled' : null,
+					'click': async () => {
+						if (!window.confirm(_('Restart logd service to clear the current in-memory system log buffer?')))
+							return;
+						await callRestartLogd('CLEAR');
+						ui.hideModal();
+						ui.addTimeLimitedNotification(null, E('p', {}, _('System log buffer cleared.')), 2500, 'info');
+						setTimeout(() => this.refreshLogsFromBackend(true), 900);
+					}
+				}, [ _('Reset Memory Buffer') ]),
+				E('div', { 'class': 'll-btn-group' }, [
 					E('button', {
 						'type': 'button',
-						'class': 'll-btn is-danger',
+						'class': 'btn cbi-button cbi-button-neutral',
+						'click': ui.hideModal
+					}, [ _('Cancel') ]),
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button cbi-button-apply',
 						'disabled': !canWrite ? 'disabled' : null,
 						'click': async () => {
-							if (!window.confirm(_('Restart logd service to clear the current in-memory system log buffer?')))
-								return;
-							await callRestartLogd('CLEAR');
-							ui.hideModal();
-							ui.addTimeLimitedNotification(null, E('p', {}, _('System log buffer cleared.')), 2500, 'info');
-							setTimeout(() => this.refreshLogsFromBackend(true), 900);
-						}
-					}, [ _('Reset Memory Buffer') ]),
-					E('div', { 'class': 'll-btn-group' }, [
-						E('button', {
-							'type': 'button',
-							'class': 'll-btn',
-							'click': ui.hideModal
-						}, [ _('Cancel') ]),
-						E('button', {
-							'type': 'button',
-							'class': 'll-btn is-primary',
-							'disabled': !canWrite ? 'disabled' : null,
-							'click': async () => {
-								const sz = parseInt(inputSize.value, 10);
-								if (!isNaN(sz) && sz >= 16 && sz <= 16384)
-									uci.set('system', sid, 'log_size', String(sz));
-								uci.set('system', sid, 'conloglevel', selectCon.value);
-								uci.set('system', sid, 'cronloglevel', selectCron.value);
+							const sz = parseInt(inputSize.value, 10);
+							if (!isNaN(sz) && sz >= 16 && sz <= 16384)
+								uci.set('system', sid, 'log_size', String(sz));
+							uci.set('system', sid, 'conloglevel', selectCon.value);
+							uci.set('system', sid, 'cronloglevel', selectCron.value);
 
-								const lf = inputFile.value.trim();
-								if (lf)
-									uci.set('system', sid, 'log_file', lf);
-								else
-									uci.unset('system', sid, 'log_file');
+							const lf = inputFile.value.trim();
+							if (lf)
+								uci.set('system', sid, 'log_file', lf);
+							else
+								uci.unset('system', sid, 'log_file');
 
-								const rip = inputIp.value.trim();
-								if (rip) {
-									uci.set('system', sid, 'log_ip', rip);
-									uci.set('system', sid, 'log_port', inputPort.value.trim() || '514');
-									uci.set('system', sid, 'log_proto', selectProto.value);
-								}
-								else {
-									uci.unset('system', sid, 'log_ip');
-								}
-
-								await uci.save();
-								ui.hideModal();
-								await ui.changes.apply(true);
-								this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
-								this.refreshUI(true);
+							const rip = inputIp.value.trim();
+							if (rip) {
+								uci.set('system', sid, 'log_ip', rip);
+								uci.set('system', sid, 'log_port', inputPort.value.trim() || '514');
+								uci.set('system', sid, 'log_proto', selectProto.value);
 							}
-						}, [ _('Save & Apply') ])
-					])
+							else {
+								uci.unset('system', sid, 'log_ip');
+							}
+
+							await uci.save();
+							ui.hideModal();
+							await ui.changes.apply(true);
+							this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
+							this.refreshUI(true);
+						}
+					}, [ _('Save & Apply') ])
 				])
 			])
 		]);
@@ -1433,11 +1444,13 @@ return view.extend({
 		const computed = this.computeFilteredData();
 		const vp = this.dom.viewport;
 
+		// 1. Update native .cbi-tabmenu tab counts & active states
 		const sysErrCount = this.syslogEntries.filter(e => e.severity <= 3).length;
 		const kernErrCount = this.kernelEntries.filter(e => e.severity <= 3).length;
 
 		this.dom.tabButtons.forEach(item => {
-			item.btn.classList.toggle('is-active', this.state.sourceTab === item.id);
+			const isAct = this.state.sourceTab === item.id;
+			item.li.className = isAct ? 'cbi-tab' : 'cbi-tab-disabled';
 			if (item.id === 'syslog') {
 				item.badge.textContent = String(this.syslogEntries.length);
 				item.badge.classList.toggle('is-danger', sysErrCount > 0);
@@ -1452,6 +1465,7 @@ return view.extend({
 			}
 		});
 
+		// 2. Show / Hide App & Crash Files Selector Bar
 		if (this.state.sourceTab === 'files') {
 			this.dom.filesBar.style.display = '';
 			this.renderFilesBar();
@@ -1460,10 +1474,12 @@ return view.extend({
 			this.dom.filesBar.style.display = 'none';
 		}
 
+		// 3. Update Scenario Preset Chips using theme's native button state classes
 		this.dom.scenarioChips.forEach(item => {
-			item.el.classList.toggle('is-active', this.state.scenario === item.id);
+			setToggleBtnActive(item.el, this.state.scenario === item.id);
 		});
 
+		// 4. Update Severity Ribbon
 		const critTotal = computed.sevCounts[0] + computed.sevCounts[1] + computed.sevCounts[2];
 		const sevValues = {
 			7: computed.totalRaw,
@@ -1478,13 +1494,13 @@ return view.extend({
 			p.countEl.textContent = String(sevValues[p.key] || 0);
 			const active = (p.maxSev === 7 && this.state.maxSeverity === 7) ||
 				(p.maxSev !== 7 && this.state.maxSeverity === p.maxSev);
-			p.el.classList.toggle('is-active', active);
+			setToggleBtnActive(p.el, active);
 		});
 
-		this.dom.searchGroup.classList.toggle('is-invalid', computed.searchInvalid);
-		this.dom.searchGroup.classList.toggle('has-query', !!this.state.searchQuery);
-		this.dom.regexBtn.classList.toggle('is-active', this.state.searchRegex);
-		this.dom.caseBtn.classList.toggle('is-active', this.state.searchCase);
+		// 5. Update Search box regex validity & Module Dropdown
+		this.dom.searchInput.classList.toggle('cbi-input-invalid', computed.searchInvalid);
+		setToggleBtnActive(this.dom.regexBtn, this.state.searchRegex);
+		setToggleBtnActive(this.dom.caseBtn, this.state.searchCase);
 
 		const sortedTags = Object.keys(computed.tagMap).sort((a, b) => computed.tagMap[b] - computed.tagMap[a]);
 		const curTag = this.state.tagFilter;
@@ -1500,32 +1516,35 @@ return view.extend({
 			this.dom.tagSelect.appendChild(E('option', { 'value': curTag, 'selected': 'selected' }, [ curTag + ' (0)' ]));
 		}
 
-		this.dom.pauseBtn.className = 'll-btn ' + (this.state.isPaused ? 'is-paused' : 'is-live');
+		// 6. Update Stream & View Toggle Buttons
+		this.dom.pauseBtn.className = 'btn cbi-button ' + (this.state.isPaused ? 'cbi-button-reset' : 'cbi-button-positive');
 		this.dom.pauseBtn.textContent = this.state.isPaused ? ('⏸ ' + _('Paused')) : ('● ' + _('Live Follow'));
 		const hasMark = !!this.state.markAnchor;
 		this.dom.sinceMarkBtn.style.display = hasMark ? '' : 'none';
-		this.dom.sinceMarkBtn.classList.toggle('is-active', this.state.sinceMarkOnly);
+		setToggleBtnActive(this.dom.sinceMarkBtn, this.state.sinceMarkOnly);
 		if (hasMark)
 			this.dom.sinceMarkBtn.textContent = _('Since Mark (%d)').format(computed.afterMarkCount);
 		this.dom.clearMarkBtn.style.display = hasMark ? '' : 'none';
-		this.dom.foldBtn.classList.toggle('is-active', this.prefs.foldDuplicates);
-		this.dom.wrapBtn.classList.toggle('is-active', this.prefs.wrapLines);
-		this.dom.sortBtn.classList.toggle('is-active', this.prefs.sortDesc);
+		setToggleBtnActive(this.dom.foldBtn, this.prefs.foldDuplicates);
+		setToggleBtnActive(this.dom.wrapBtn, this.prefs.wrapLines);
+		setToggleBtnActive(this.dom.sortBtn, this.prefs.sortDesc);
 		this.dom.sortBtn.textContent = this.prefs.sortDesc ? ('↓ ' + _('Newest First')) : ('↑ ' + _('Oldest First'));
-		this.dom.maskBtn.className = 'll-btn ' + (this.prefs.privacyMask ? 'is-mask-on' : '');
+		this.dom.maskBtn.className = 'btn cbi-button' + (this.prefs.privacyMask ? ' cbi-button-positive' : '');
 		this.dom.maskBtn.textContent = this.prefs.privacyMask ? ('🛡️ ' + _('Masking: ON')) : ('🛡️ ' + _('Privacy Mask'));
-		this.dom.termDarkBtn.classList.toggle('is-active', this.prefs.terminalDark);
+		setToggleBtnActive(this.dom.termDarkBtn, this.prefs.terminalDark);
 		this.dom.timeModeSelect.style.display = (this.state.sourceTab === 'dmesg') ? '' : 'none';
 
 		this.dom.viewportWrap.classList.toggle('is-terminal-dark', !!this.prefs.terminalDark);
 		vp.classList.toggle('is-wrap', !!this.prefs.wrapLines);
 
+		// 7. Status Strip Summary
 		this.dom.statusLeft.textContent = _('Showing %d of %d entries').format(computed.totalFiltered, computed.totalRaw) +
 			(this.prefs.foldDuplicates && computed.displayList.length < computed.totalFiltered
 				? (' · ' + _('Folded into %d rows').format(computed.displayList.length))
 				: '');
 		this.dom.statusRight.textContent = _('Updated %s').format(formatWallTime(this.state.lastUpdatedMs, false, false));
 
+		// 8. Render Log Table Rows (capped at renderCap for instant DOM speed)
 		const rowsToRender = computed.displayList;
 		const totalRows = rowsToRender.length;
 		let startIdx = 0;
@@ -1645,7 +1664,7 @@ return view.extend({
 						]),
 						E('button', {
 							'type': 'button',
-							'class': 'll-btn',
+							'class': 'btn cbi-button',
 							'click': () => {
 								this.state.sinceMarkOnly = false;
 								this.refreshUI(true);
@@ -1668,7 +1687,7 @@ return view.extend({
 			const loadMoreBar = truncatedCount > 0 ? E('div', { 'class': 'll-more-bar' }, [
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button',
 					'click': () => {
 						this.state.renderCap += 2000;
 						this.refreshUI(false);
@@ -1706,24 +1725,30 @@ return view.extend({
 			return;
 		}
 
-		const chips = this.logFiles.map(f => E('button', {
-			'type': 'button',
-			'class': 'll-file-chip' +
-				(this.state.activeFilePath === f.path ? ' is-active' : '') +
-				(f.is_pstore ? ' is-pstore' : ''),
-			'title': f.realpath || f.path,
-			'click': () => this.loadSelectedFile(f.path)
-		}, [
-			E('span', {}, [ (f.is_pstore ? '💥 ' : '📄 ') + f.name ]),
-			E('span', { 'class': 'll-file-size' }, [ formatBytes(f.size) ])
-		]));
+		const chips = this.logFiles.map(f => {
+			let cls = 'btn cbi-button ll-file-chip';
+			if (this.state.activeFilePath === f.path)
+				cls += ' cbi-button-action important';
+			else if (f.is_pstore)
+				cls += ' cbi-button-negative';
+
+			return E('button', {
+				'type': 'button',
+				'class': cls,
+				'title': f.realpath || f.path,
+				'click': () => this.loadSelectedFile(f.path)
+			}, [
+				E('span', {}, [ (f.is_pstore ? '💥 ' : '📄 ') + f.name ]),
+				E('span', { 'class': 'll-file-size' }, [ formatBytes(f.size) ])
+			]);
+		});
 
 		const meta = this.state.activeFileMeta;
 		const actions = E('div', { 'class': 'll-btn-group' }, [
 			meta && meta.truncated ? E('span', { 'class': 'll-meta-pill' }, [ _('Tail 384 KiB shown') ]) : '',
 			this.state.activeFilePath ? E('button', {
 				'type': 'button',
-				'class': 'll-btn is-danger',
+				'class': 'btn cbi-button cbi-button-negative',
 				'disabled': !canWrite ? 'disabled' : null,
 				'click': async () => {
 					const isPstore = meta && meta.is_pstore;
@@ -1809,7 +1834,8 @@ return view.extend({
 		this.ensureStylesheet();
 		this.dom = {};
 
-		const crashBanner = (this.sysInfo.pstore_count > 0) ? E('div', { 'class': 'll-crash-alert' }, [
+		// Crash / Pstore banner using native theme .alert-message
+		const crashBanner = (this.sysInfo.pstore_count > 0) ? E('div', { 'class': 'alert-message error danger ll-crash-alert' }, [
 			E('div', {}, [
 				E('strong', {}, [ '⚠️ ' + _('Crash Dump Detected:') + ' ' ]),
 				E('span', {}, [
@@ -1821,7 +1847,7 @@ return view.extend({
 			]),
 			E('button', {
 				'type': 'button',
-				'class': 'll-btn is-danger',
+				'class': 'btn cbi-button cbi-button-negative',
 				'click': () => {
 					this.state.sourceTab = 'files';
 					const pfile = this.logFiles.find(f => f.is_pstore);
@@ -1833,6 +1859,7 @@ return view.extend({
 			}, [ _('Inspect Crash Log') ])
 		]) : '';
 
+		// Header & System KPI Meta
 		const headerEl = E('div', { 'class': 'll-header' }, [
 			E('div', { 'class': 'll-title-wrap' }, [
 				E('div', { 'class': 'll-meta-pills' }, [
@@ -1846,23 +1873,24 @@ return view.extend({
 			E('div', { 'class': 'll-header-actions' }, [
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button',
 					'click': () => this.exportCurrentLogs(false)
 				}, [ '⬇ ' + _('Export .log') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button',
 					'title': _('Export filtered logs with system metadata header for bug reports'),
 					'click': () => this.exportCurrentLogs(true)
 				}, [ '🩺 ' + _('Diagnostic Report') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button',
 					'click': () => this.openSettingsModal()
 				}, [ '⚙ ' + _('Log Settings') ])
 			])
 		]);
 
+		// Source Tabs using native LuCI ul.cbi-tabmenu so every theme renders its native tab bar
 		const tabDefs = [
 			{ id: 'syslog', label: _('System Log') },
 			{ id: 'dmesg', label: _('Kernel Log') },
@@ -1870,10 +1898,10 @@ return view.extend({
 		];
 		this.dom.tabButtons = tabDefs.map(t => {
 			const badge = E('span', { 'class': 'll-tab-count' }, [ '0' ]);
-			const btn = E('button', {
-				'type': 'button',
-				'class': 'll-tab',
-				'click': () => {
+			const link = E('a', {
+				'href': '#',
+				'click': (ev) => {
+					ev.preventDefault();
 					if (this.state.sourceTab === t.id)
 						return;
 					this.state.sourceTab = t.id;
@@ -1886,16 +1914,18 @@ return view.extend({
 					this.refreshUI(true);
 				}
 			}, [ E('span', {}, [ t.label ]), badge ]);
-			return { id: t.id, btn, badge };
+			const li = E('li', { 'class': 'cbi-tab-disabled' }, [ link ]);
+			return { id: t.id, li, badge };
 		});
 
-		const tabsEl = E('div', { 'class': 'll-tabs', 'role': 'tablist' }, this.dom.tabButtons.map(x => x.btn));
-		this.dom.filesBar = E('div', { 'class': 'll-files-bar', 'style': 'display:none' }, []);
+		const tabsEl = E('ul', { 'class': 'cbi-tabmenu ll-tabs' }, this.dom.tabButtons.map(x => x.li));
+		this.dom.filesBar = E('div', { 'class': 'cbi-section ll-files-bar', 'style': 'display:none' }, []);
 
+		// Quick Debug Scenario Presets
 		this.dom.scenarioChips = getScenarios().map(sc => {
 			const el = E('button', {
 				'type': 'button',
-				'class': 'll-chip' + (sc.isWarn ? ' is-warn' : ''),
+				'class': 'btn cbi-button ll-chip',
 				'click': () => {
 					this.state.scenario = sc.id;
 					if (sc.maxSev != null)
@@ -1913,6 +1943,7 @@ return view.extend({
 			...this.dom.scenarioChips.map(c => c.el)
 		]);
 
+		// Severity KPI Ribbon
 		const sevDefs = [
 			{ key: 7, maxSev: 7, label: _('All'), dot: '' },
 			{ key: 2, maxSev: 2, label: _('Critical+'), dot: 'll-dot-crit' },
@@ -1927,7 +1958,7 @@ return view.extend({
 			const countEl = E('span', {}, [ '0' ]);
 			const el = E('button', {
 				'type': 'button',
-				'class': 'll-sev-pill',
+				'class': 'btn cbi-button ll-sev-pill',
 				'title': _('Click to filter severity threshold'),
 				'click': () => {
 					if (sd.isDebugInfo) {
@@ -1948,10 +1979,11 @@ return view.extend({
 
 		const sevRibbon = E('div', { 'class': 'll-sev-ribbon' }, this.dom.sevPills.map(p => p.el));
 
+		// Search, Exclude, Module, Time Window & Limit Controls (native .control-group / .cbi-input-*)
 		this.dom.searchInput = E('input', {
 			'type': 'text',
-			'class': 'll-search-input',
-			'placeholder': _('Search keyword or /regex/ (Press "F" to focus)…'),
+			'class': 'cbi-input-text ll-search-input',
+			'placeholder': _('Search keyword or /regex/…'),
 			'input': () => {
 				this.state.searchQuery = this.dom.searchInput.value;
 				this.refreshUI(true);
@@ -1960,7 +1992,7 @@ return view.extend({
 
 		this.dom.regexBtn = E('button', {
 			'type': 'button',
-			'class': 'll-inline-toggle',
+			'class': 'btn cbi-button ll-inline-toggle',
 			'title': _('Regular Expression Mode'),
 			'click': () => {
 				this.state.searchRegex = !this.state.searchRegex;
@@ -1970,7 +2002,7 @@ return view.extend({
 
 		this.dom.caseBtn = E('button', {
 			'type': 'button',
-			'class': 'll-inline-toggle',
+			'class': 'btn cbi-button ll-inline-toggle',
 			'title': _('Case Sensitive'),
 			'click': () => {
 				this.state.searchCase = !this.state.searchCase;
@@ -1978,16 +2010,15 @@ return view.extend({
 			}
 		}, [ 'Aa' ]);
 
-		this.dom.searchGroup = E('div', { 'class': 'll-search-group' }, [
+		this.dom.searchGroup = E('div', { 'class': 'control-group ll-search-group' }, [
 			this.dom.searchInput,
-			E('kbd', { 'class': 'll-kbd-hint', 'aria-hidden': 'true' }, [ 'F' ]),
 			this.dom.regexBtn,
 			this.dom.caseBtn
 		]);
 
 		this.dom.excludeInput = E('input', {
 			'type': 'text',
-			'class': 'll-search-input',
+			'class': 'cbi-input-text ll-exclude-input',
 			'placeholder': _('Exclude noise (e.g. arp|DHCPREQUEST)…'),
 			'input': () => {
 				this.state.excludeQuery = this.dom.excludeInput.value;
@@ -1995,12 +2026,8 @@ return view.extend({
 			}
 		});
 
-		const excludeGroup = E('div', { 'class': 'll-search-group is-exclude' }, [
-			this.dom.excludeInput
-		]);
-
 		this.dom.tagSelect = E('select', {
-			'class': 'll-select',
+			'class': 'cbi-input-select ll-select',
 			'change': () => {
 				this.state.tagFilter = this.dom.tagSelect.value;
 				this.refreshUI(true);
@@ -2008,7 +2035,7 @@ return view.extend({
 		});
 
 		const timeSelect = E('select', {
-			'class': 'll-select',
+			'class': 'cbi-input-select ll-select',
 			'change': (ev) => {
 				this.state.timeWindowSec = parseInt(ev.target.value, 10) || 0;
 				this.refreshUI(true);
@@ -2022,7 +2049,7 @@ return view.extend({
 		].map(([ v, l ]) => E('option', { 'value': v }, [ l ])));
 
 		const limitSelect = E('select', {
-			'class': 'll-select',
+			'class': 'cbi-input-select ll-select',
 			'title': _('Maximum buffer entries fetched from backend'),
 			'change': async (ev) => {
 				this.prefs.fetchLimit = parseInt(ev.target.value, 10);
@@ -2042,7 +2069,7 @@ return view.extend({
 
 		const resetFilterBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'click': () => {
 				this.state.scenario = 'all';
 				this.state.maxSeverity = 7;
@@ -2060,7 +2087,7 @@ return view.extend({
 
 		const filterBar = E('div', { 'class': 'll-filter-bar' }, [
 			this.dom.searchGroup,
-			excludeGroup,
+			this.dom.excludeInput,
 			this.dom.tagSelect,
 			timeSelect,
 			limitSelect,
@@ -2070,7 +2097,7 @@ return view.extend({
 		// Stream & View Toolbar
 		this.dom.pauseBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn is-live',
+			'class': 'btn cbi-button cbi-button-positive',
 			'click': async () => {
 				this.state.isPaused = !this.state.isPaused;
 				if (!this.state.isPaused) {
@@ -2087,7 +2114,7 @@ return view.extend({
 		}, [ '● ' + _('Live Follow') ]);
 
 		const pollSelect = E('select', {
-			'class': 'll-select ll-select-compact',
+			'class': 'cbi-input-select ll-select ll-select-compact',
 			'change': (ev) => {
 				this.prefs.pollInterval = parseInt(ev.target.value, 10) || 0;
 				this.savePrefs();
@@ -2106,7 +2133,7 @@ return view.extend({
 
 		const markBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'title': _('Insert a visual divider at the end of current logs to separate historical entries from newly generated logs'),
 			'click': () => {
 				this.setBookmarkAtTail();
@@ -2116,7 +2143,7 @@ return view.extend({
 
 		this.dom.sinceMarkBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'style': 'display:none',
 			'title': _('Hide historical logs before the bookmark and only display newly arrived entries'),
 			'click': () => {
@@ -2127,7 +2154,7 @@ return view.extend({
 
 		this.dom.clearMarkBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'style': 'display:none',
 			'title': _('Remove active bookmark'),
 			'click': () => {
@@ -2138,7 +2165,7 @@ return view.extend({
 
 		this.dom.foldBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'click': () => {
 				this.prefs.foldDuplicates = !this.prefs.foldDuplicates;
 				this.savePrefs();
@@ -2148,7 +2175,7 @@ return view.extend({
 
 		this.dom.wrapBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'click': () => {
 				this.prefs.wrapLines = !this.prefs.wrapLines;
 				this.savePrefs();
@@ -2158,7 +2185,7 @@ return view.extend({
 
 		this.dom.sortBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'click': () => {
 				this.prefs.sortDesc = !this.prefs.sortDesc;
 				this.savePrefs();
@@ -2167,7 +2194,7 @@ return view.extend({
 		}, [ '↑ ' + _('Oldest First') ]);
 
 		this.dom.timeModeSelect = E('select', {
-			'class': 'll-select ll-select-compact',
+			'class': 'cbi-input-select ll-select ll-select-compact',
 			'change': (ev) => {
 				this.prefs.timeMode = ev.target.value;
 				this.savePrefs();
@@ -2184,7 +2211,7 @@ return view.extend({
 
 		this.dom.maskBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'title': _('Mask public IP addresses, MAC addresses, and credentials for safe sharing'),
 			'click': () => {
 				this.prefs.privacyMask = !this.prefs.privacyMask;
@@ -2195,7 +2222,7 @@ return view.extend({
 
 		this.dom.termDarkBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button',
 			'title': _('Toggle dark console theme inside log viewport'),
 			'click': () => {
 				this.prefs.terminalDark = !this.prefs.terminalDark;
@@ -2206,7 +2233,7 @@ return view.extend({
 
 		const copyAllBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn is-primary',
+			'class': 'btn cbi-button cbi-button-apply',
 			'click': async () => {
 				const computed = this.computeFilteredData();
 				const mask = this.prefs.privacyMask;
@@ -2224,7 +2251,7 @@ return view.extend({
 				pollSelect,
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button',
 					'click': () => this.refreshLogsFromBackend(true)
 				}, [ '↻ ' + _('Refresh') ]),
 				markBtn,
@@ -2242,7 +2269,7 @@ return view.extend({
 			])
 		]);
 
-		const controlPanel = E('div', { 'class': 'll-panel' }, [
+		const controlPanel = E('div', { 'class': 'cbi-section ll-panel' }, [
 			presetsRow,
 			sevRibbon,
 			filterBar,
@@ -2255,7 +2282,7 @@ return view.extend({
 		this.dom.statusRight = E('span', {}, []);
 		this.dom.followTailBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn ll-btn-xs is-primary',
+			'class': 'btn cbi-button cbi-button-apply ll-btn-xs',
 			'style': 'display:none',
 			'click': () => this.scrollToLatest()
 		}, [ '⬇ ' + _('Resume Follow') ]);
@@ -2286,7 +2313,7 @@ return view.extend({
 				this.dom.statusRight,
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn ll-btn-xs',
+					'class': 'btn cbi-button ll-btn-xs',
 					'click': () => {
 						if (this.prefs.sortDesc) {
 							this.scrollToLatest();
@@ -2300,7 +2327,7 @@ return view.extend({
 				}, [ '⤒ ' + _('Top') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn ll-btn-xs',
+					'class': 'btn cbi-button ll-btn-xs',
 					'click': () => {
 						if (!this.prefs.sortDesc) {
 							this.scrollToLatest();
@@ -2315,7 +2342,7 @@ return view.extend({
 			])
 		]);
 
-		this.dom.viewportWrap = E('div', { 'class': 'll-viewport-wrap' }, [
+		this.dom.viewportWrap = E('div', { 'class': 'cbi-section ll-viewport-wrap' }, [
 			statusStrip,
 			this.dom.viewport
 		]);
@@ -2330,6 +2357,7 @@ return view.extend({
 			this.dom.viewportWrap
 		]);
 
+		// Keyboard shortcuts: 'F' focuses search (and '/' when theme does not bind global '/' search)
 		this._keyHandler = (ev) => {
 			if (!document.body.contains(this.dom.root))
 				return;
@@ -2340,10 +2368,10 @@ return view.extend({
 
 			const tag = (ev.target && ev.target.tagName) ? ev.target.tagName.toLowerCase() : '';
 			const inInput = (tag === 'input' || tag === 'textarea' || tag === 'select' || (ev.target && ev.target.isContentEditable));
-			const hasGlobalSlashSearch = (typeof document.getElementById === 'function' && !!document.getElementById('vt-search-btn'));
-			const isFocusShortcut = (ev.key === 'f' || ev.key === 'F' || (!hasGlobalSlashSearch && ev.key === '/'));
+			const hasGlobalSlash = (typeof document.getElementById === 'function' && !!document.getElementById('vt-search-btn'));
+			const isFocusKey = (ev.key === 'f' || ev.key === 'F' || (!hasGlobalSlash && ev.key === '/'));
 
-			if (isFocusShortcut && !inInput && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+			if (isFocusKey && !inInput && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
 				ev.preventDefault();
 				this.dom.searchInput.focus();
 				this.dom.searchInput.select();

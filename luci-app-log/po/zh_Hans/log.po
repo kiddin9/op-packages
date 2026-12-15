@@ -378,8 +378,8 @@ msgstr "调试"
 msgid "Click to filter severity threshold"
 msgstr "点击按日志严重级别阈值筛选"
 
-msgid "Search keyword or /regex/ (Press \"F\" to focus)…"
-msgstr "搜索关键词或正则（按 F 键快速聚焦）…"
+msgid "Search keyword or /regex/…"
+msgstr "搜索关键词或正则表达式…"
 
 msgid "Regular Expression Mode"
 msgstr "正则表达式匹配模式"

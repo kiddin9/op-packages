@@ -23,33 +23,28 @@ local sub_count = tonumber(self.sub_count) or 0
 		height: 18px;
 		padding: 0 6px;
 		border-radius: 999px;
-		font-family: var(--pwv-mono);
+		font-family: var(--pw-mono);
 		font-size: 11px;
 		font-weight: 600;
 		line-height: 1;
-		background: var(--pwv-s4);
-		color: var(--pwv-text-2);
+		background: var(--pw-surface-2);
+		color: inherit;
 	}
 	.cbi-tabmenu > li.cbi-tab .pw-nm-badge {
-		background: var(--pwv-accent-soft);
-		color: var(--pwv-accent-text);
-		box-shadow: inset 0 0 0 1px var(--pwv-accent-line);
+		background: var(--pw-accent-soft);
+		color: var(--pw-accent);
 	}
 	.pw-sub-time-pill {
-		display: inline-flex;
-		align-items: center;
-		padding: 2px 8px;
+		display: inline-block;
+		padding: 1px 8px;
 		border-radius: 999px;
-		border: 1px solid var(--pwv-line);
-		font-family: var(--pwv-mono);
-		font-size: 11.5px;
-		background: var(--pwv-s3);
-		color: var(--pwv-text-2);
+		font-size: 12px;
+		background: var(--pw-surface-2);
+		color: var(--pw-text-2);
 	}
 	.pw-sub-time-pill.is-fail {
-		background: var(--pwv-err-soft);
-		border-color: var(--pwv-err-line);
-		color: var(--pwv-err-text);
+		background: var(--pw-err-soft);
+		color: var(--pw-err);
 		font-weight: 600;
 	}
 </style>

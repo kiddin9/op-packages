@@ -27,19 +27,16 @@ local sid = "@global[0]"
 }
 code.pw-copy-proxy {
 	cursor: pointer;
-	padding: 1px 7px;
+	padding: 1px 6px;
 	border-radius: 4px;
-	border: 1px dashed var(--pwv-line-2);
-	background: var(--pwv-s2);
-	color: var(--pwv-text);
-	font-family: var(--pwv-mono);
-	font-size: 12px;
-	transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+	border: 1px dashed var(--pw-line-2);
+	font-family: var(--pw-mono);
+	transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
 }
 code.pw-copy-proxy:hover {
-	border-color: var(--pwv-accent-line);
-	background: var(--pwv-accent-soft);
-	color: var(--pwv-accent-text);
+	border-color: var(--pw-accent-line);
+	background: var(--pw-accent-soft);
+	color: var(--pw-accent);
 }
 
 @media screen and (max-width: 1152px) {
@@ -353,8 +350,8 @@ code.pw-copy-proxy:hover {
 			const socks = stEl.querySelector('._socks');
 			const http = stEl.querySelector('._http');
 			if (!isActive) {
-				if (socks) { socks.textContent = "○"; socks.style.color = "var(--pwv-text-3)"; }
-				if (http) { http.textContent = "○"; http.style.color = "var(--pwv-text-3)"; }
+				if (socks) { socks.textContent = "○"; socks.style.color = "var(--pw-text-3)"; }
+				if (http) { http.textContent = "○"; http.style.color = "var(--pw-text-3)"; }
 				continue;
 			}
 			XHR.get('<%=api.url("socks_status")%>', {
@@ -366,12 +363,12 @@ code.pw-copy-proxy:hover {
 					if (socks) {
 						socks.textContent = result.socks_status ? "✓" : "✗";
 						socks.style.fontWeight = "bold";
-						socks.style.color = result.socks_status ? "var(--pwv-ok-text)" : "var(--pwv-err-text)";
+						socks.style.color = result.socks_status ? "var(--pw-ok)" : "var(--pw-err)";
 					}
 					if (http) {
 						http.textContent = result.http_status ? "✓" : "✗";
 						http.style.fontWeight = "bold";
-						http.style.color = result.http_status ? "var(--pwv-ok-text)" : "var(--pwv-err-text)";
+						http.style.color = result.http_status ? "var(--pw-ok)" : "var(--pw-err)";
 					}
 				}
 			);

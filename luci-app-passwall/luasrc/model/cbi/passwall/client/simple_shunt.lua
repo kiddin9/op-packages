@@ -209,7 +209,7 @@ o_banner.cfgvalue = function()
 			xml.pcdata(def_label))
 	elseif def_label ~= "" then
 		out_badge = string.format(
-			[[<span class="pw-pill pw-pill-slate" style="font-weight:500;">%s: <b style="margin-left:3px;color:var(--pwv-text);">%s</b></span>]],
+			[[<span class="pw-pill pw-pill-slate" style="font-weight:500;">%s: <b style="margin-left:3px;color:var(--pw-text);">%s</b></span>]],
 			xml.pcdata(translate("Default Outbound")),
 			xml.pcdata(def_label))
 	end
@@ -259,33 +259,33 @@ o_banner.cfgvalue = function()
 					if (x && x.status === 200 && res) {
 						if (res.no_proxy_node) {
 							btn.textContent = btn.dataset.origText + " · %s";
-							btn.style.color = "var(--pwv-warn-text)";
+							btn.style.color = "var(--pw-warn)";
 						} else if (res.use_time != null && String(res.use_time).trim() !== "") {
 							var ms = parseInt(res.use_time, 10);
 							btn.textContent = btn.dataset.origText + " · " + ms + " ms";
-							btn.style.color = (ms < 1000) ? "var(--pwv-ok-text)" : ((ms < 2000) ? "var(--pwv-warn-text)" : "var(--pwv-err-text)");
+							btn.style.color = (ms < 1000) ? "var(--pw-ok)" : ((ms < 2000) ? "var(--pw-warn)" : "var(--pw-err)");
 							if (res.handshake_time) {
 								btn.title = "%s: " + res.handshake_time + " ms";
 							}
 						} else {
 							btn.textContent = btn.dataset.origText + " · " + (res.http_code >= 400 ? ("HTTP " + res.http_code) : "%s");
-							btn.style.color = "var(--pwv-err-text)";
+							btn.style.color = "var(--pw-err)";
 						}
 					} else {
 						btn.textContent = btn.dataset.origText + " · %s";
-						btn.style.color = "var(--pwv-err-text)";
+						btn.style.color = "var(--pw-err)";
 					}
 				});
 			};
 		</script>
-		<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 15px;border-radius:8px;border:1px solid var(--pwv-line);background:var(--pwv-s2);line-height:1.6;">
+		<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 15px;border-radius:var(--pw-radius-lg);border:1px solid var(--pw-line);background:var(--pw-surface);line-height:1.6;">
 			<div style="flex:1 1 360px;min-width:0;">
 				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:5px;">
 					<span class="%s">
 						<span class="pw-pill-dot"></span>%s
 					</span>%s%s%s
 				</div>
-				<div style="font-size:12.5px;color:var(--pwv-text-2);">%s</div>
+				<div style="font-size:12.5px;color:var(--pw-text-2);">%s</div>
 			</div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">%s</div>
 		</div>

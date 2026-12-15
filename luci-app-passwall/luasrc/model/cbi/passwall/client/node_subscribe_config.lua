@@ -141,9 +141,9 @@ o.cfgvalue = function(self, section)
 	end
 	return string.format([[
 		<style>
-			.pw-subcfg-last { display:inline-flex; align-items:center; margin-left:8px; padding:2px 9px; border-radius:999px; border:1px solid var(--pwv-ok-line); font-family:var(--pwv-mono); font-size:11.5px; background:var(--pwv-ok-soft); color:var(--pwv-ok-text); vertical-align:middle; }
-			.pw-subcfg-last.is-fail { border-color:var(--pwv-err-line); background:var(--pwv-err-soft); color:var(--pwv-err-text); font-weight:600; }
-			.pw-subcfg-last.is-muted { border-color:var(--pwv-line); background:var(--pwv-s3); color:var(--pwv-text-2); }
+			.pw-subcfg-last { display:inline-flex; align-items:center; margin-left:8px; padding:2px 9px; border-radius:999px; border:1px solid var(--pw-ok-line); font-size:12px; background:var(--pw-ok-soft); color:var(--pw-ok); vertical-align:middle; }
+			.pw-subcfg-last.is-fail { border-color:var(--pw-err-line); background:var(--pw-err-soft); color:var(--pw-err); font-weight:600; }
+			.pw-subcfg-last.is-muted { border-color:var(--pw-line); background:var(--pw-surface-2); color:var(--pw-text-2); }
 		</style>
 		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
 			<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />

@@ -403,10 +403,9 @@ o_drawer.cfgvalue = function()
 			.pw-rs-drawer {
 				margin: 14px 0 6px 0;
 				padding: 11px 14px;
-				border-radius: 8px;
-				border: 1px solid var(--pwv-line);
-				background: var(--pwv-s2);
-				color: var(--pwv-text);
+				border-radius: var(--pw-radius-lg);
+				border: 1px solid var(--pw-line);
+				background: var(--pw-surface);
 				display: flex;
 				flex-wrap: wrap;
 				align-items: center;
@@ -414,10 +413,10 @@ o_drawer.cfgvalue = function()
 				gap: 10px 14px;
 				cursor: pointer;
 				user-select: none;
-				transition: border-color 0.12s ease, background-color 0.12s ease;
+				transition: border-color 0.15s ease, background-color 0.15s ease;
 			}
 			.pw-rs-drawer:hover {
-				border-color: var(--pwv-accent-line);
+				border-color: var(--pw-accent-line);
 			}
 			.pw-rs-head {
 				display: flex;
@@ -451,14 +450,14 @@ o_drawer.cfgvalue = function()
 				border-radius: 999px;
 				font-size: 11.5px;
 				font-weight: 600;
-				border: 1px solid var(--pwv-line);
-				background: var(--pwv-s3);
-				color: var(--pwv-text-2);
+				border: 1px solid var(--pw-line);
+				background: var(--pw-surface-2);
+				color: var(--pw-text-2);
 			}
 			.pw-rs-pill-custom {
-				border-color: var(--pwv-accent-line);
-				background: var(--pwv-accent-soft);
-				color: var(--pwv-accent-text);
+				border-color: var(--pw-accent-line);
+				background: var(--pw-accent-soft);
+				color: var(--pw-accent);
 			}
 			.pw-rs-sub {
 				font-size: 12px;
@@ -475,7 +474,7 @@ o_drawer.cfgvalue = function()
 			.pw-rs-srs-link {
 				font-size: 12px;
 				font-weight: 600;
-				color: var(--pwv-accent-text);
+				color: var(--pw-accent);
 				text-decoration: underline;
 				text-underline-offset: 2px;
 				white-space: nowrap;

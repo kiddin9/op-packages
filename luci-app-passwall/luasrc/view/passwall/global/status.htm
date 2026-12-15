@@ -81,13 +81,9 @@ end
 
 <style>
 	#_passwall_status_fieldset.pw-status-card {
-		padding: 12px 16px !important;
-		margin-bottom: 14px;
+		padding: 10px var(--v-card-px, 14px) !important;
+		margin-bottom: 12px;
 		box-sizing: border-box;
-		background: var(--pwv-s1);
-		border: 1px solid var(--pwv-line);
-		border-radius: 8px;
-		box-shadow: var(--pwv-shadow);
 	}
 	.pw-bar-row {
 		display: flex;
@@ -100,9 +96,9 @@ end
 	}
 	.pw-bar-net {
 		flex-wrap: nowrap;
-		margin-top: 10px;
-		padding-top: 10px;
-		border-top: 1px solid var(--pwv-line);
+		margin-top: 8px;
+		padding-top: 8px;
+		border-top: 1px solid var(--pw-line);
 	}
 	.pw-status-left {
 		display: flex;
@@ -125,11 +121,10 @@ end
 		padding: 2px 8px;
 		border-radius: 999px;
 		border: 1px solid transparent;
-		font-family: var(--pwv-mono);
-		font-size: 11px;
+		font-size: 11.5px;
 		font-weight: 600;
 		line-height: 1.45;
-		letter-spacing: 0.03em;
+		letter-spacing: 0.02em;
 		user-select: none;
 		transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 	}
@@ -141,54 +136,54 @@ end
 		flex-shrink: 0;
 	}
 	.pw-daemon.is-on {
-		background: var(--pwv-ok-soft);
-		border-color: var(--pwv-ok-line);
-		color: var(--pwv-ok-text);
+		background: var(--pw-ok-soft);
+		border-color: var(--pw-ok-line);
+		color: var(--pw-ok);
 	}
 	.pw-daemon.is-wait {
-		background: var(--pwv-warn-soft);
-		border-color: var(--pwv-warn-line);
-		color: var(--pwv-warn-text);
+		background: var(--pw-warn-soft);
+		border-color: var(--pw-warn-line);
+		color: var(--pw-warn);
 	}
 	.pw-daemon.is-off {
-		background: var(--pwv-err-soft);
-		border-color: var(--pwv-err-line);
-		color: var(--pwv-err-text);
+		background: var(--pw-err-soft);
+		border-color: var(--pw-err-line);
+		color: var(--pw-err);
 	}
 	.pw-daemon.is-idle {
-		background: var(--pwv-s3);
-		border-color: var(--pwv-line);
-		color: var(--pwv-text-3);
+		background: var(--pw-surface-2);
+		border-color: var(--pw-line);
+		color: var(--pw-text-3);
 	}
 	.pw-vsep {
 		width: 1px;
 		height: 14px;
-		background: var(--pwv-line-2);
+		background: var(--pw-line-2);
 		flex-shrink: 0;
 	}
 	.pw-outbound-wrap {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		font-size: 13px;
+		gap: 5px;
+		font-size: 12.5px;
 		line-height: 1.45;
 		min-width: 0;
 	}
 	.pw-outbound-lbl {
-		color: var(--pwv-text-2);
+		color: var(--pw-text-2);
 		white-space: nowrap;
 		flex-shrink: 0;
 	}
 	.pw-outbound-val {
 		font-weight: 600;
-		color: var(--pwv-text);
+		color: var(--pw-text);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		max-width: 420px;
 	}
 	.pw-outbound-val a:hover {
-		color: var(--pwv-accent-text) !important;
+		color: var(--pw-accent) !important;
 	}
 	.pw-ctrl-actions {
 		display: inline-flex;
@@ -207,19 +202,19 @@ end
 		flex: 0 1 auto;
 		min-width: 0;
 		overflow: hidden;
-		padding: 4px 10px 4px 7px;
-		border-radius: 6px;
-		border: 1px solid var(--pwv-line);
-		background: var(--pwv-s2);
-		color: var(--pwv-text);
+		padding: 3px 10px 3px 6px;
+		border-radius: 999px;
+		border: 1px solid var(--pw-line);
+		background: var(--pw-surface);
+		color: var(--pw-text);
 		cursor: pointer;
 		font-size: 12.5px;
 		line-height: 1.4;
-		transition: background-color 0.12s ease, border-color 0.12s ease;
+		transition: background-color 0.15s ease, border-color 0.15s ease;
 	}
 	.pw-ip-capsule:hover {
-		background: var(--pwv-s3);
-		border-color: var(--pwv-line-2);
+		background: var(--pw-surface-2);
+		border-color: var(--pw-line-2);
 	}
 	.pw-flag {
 		width: 22px;
@@ -243,25 +238,24 @@ end
 		height: 100%;
 		align-items: center;
 		justify-content: center;
-		font-family: var(--pwv-mono);
+		font-family: var(--pw-mono);
 		font-size: 10px;
 		font-weight: 700;
 		letter-spacing: 0.02em;
 		border-radius: 3px;
-		background: var(--pwv-s3);
-		color: var(--pwv-text-2);
+		background: var(--pw-surface-2);
+		color: var(--pw-text-2);
 		user-select: none;
 	}
 	.pw-ip-addr {
-		font-family: var(--pwv-mono);
-		font-size: 12px;
+		font-family: var(--pw-mono);
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
 		flex-shrink: 0;
 	}
 	.pw-ip-geo {
-		color: var(--pwv-text-2);
+		color: var(--pw-text-2);
 		flex: 0 1 auto;
 		min-width: 0;
 		overflow: hidden;
@@ -273,7 +267,7 @@ end
 	}
 	.pw-ip-refresh {
 		font-size: 12px;
-		color: var(--pwv-text-3);
+		color: var(--pw-text-3);
 		flex-shrink: 0;
 		display: inline-block;
 		line-height: 1;
@@ -283,7 +277,7 @@ end
 	}
 	.pw-ip-capsule.is-loading .pw-ip-refresh {
 		animation: pw-spin 0.8s linear infinite;
-		color: var(--pwv-accent-text);
+		color: var(--pw-accent);
 	}
 	.pw-probe-group {
 		display: inline-flex;
@@ -298,21 +292,21 @@ end
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
-		padding: 4px 9px;
-		border-radius: 6px;
-		border: 1px solid var(--pwv-line);
-		background: var(--pwv-s2);
-		color: var(--pwv-text);
+		padding: 3px 9px;
+		border-radius: 999px;
+		border: 1px solid var(--pw-line);
+		background: var(--pw-surface);
+		color: var(--pw-text);
 		font-family: inherit;
 		font-size: 12px;
 		line-height: 1.4;
 		cursor: pointer;
-		transition: background-color 0.12s ease, border-color 0.12s ease;
+		transition: background-color 0.15s ease, border-color 0.15s ease;
 		margin: 0;
 	}
 	.pw-probe-chip:hover {
-		background: var(--pwv-s3);
-		border-color: var(--pwv-line-2);
+		background: var(--pw-surface-2);
+		border-color: var(--pw-line-2);
 	}
 	.pw-probe-ico {
 		width: 13px;
@@ -325,52 +319,52 @@ end
 		white-space: nowrap;
 	}
 	.pw-probe-val {
-		font-family: var(--pwv-mono);
+		font-family: var(--pw-mono);
 		font-size: 11.5px;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
-		color: var(--pwv-text-3);
+		color: var(--pw-text-3);
 		white-space: nowrap;
 	}
 	.pw-probe-val.is-busy {
-		color: var(--pwv-info-text);
+		color: var(--pw-info);
 	}
 	.pw-probe-val.is-ok {
-		color: var(--pwv-ok-text);
+		color: var(--pw-ok);
 	}
 	.pw-probe-val.is-warn {
-		color: var(--pwv-warn-text);
+		color: var(--pw-warn);
 	}
 	.pw-probe-val.is-err {
-		color: var(--pwv-err-text);
+		color: var(--pw-err);
 	}
 	.pw-probe-all {
 		appearance: none;
 		display: inline-flex;
 		align-items: center;
-		padding: 4px 11px;
-		border-radius: 6px;
-		border: 1px solid var(--pwv-accent-line);
-		background: var(--pwv-accent-soft);
-		color: var(--pwv-accent-text);
+		padding: 3px 10px;
+		border-radius: 999px;
+		border: 1px solid var(--pw-accent-line);
+		background: var(--pw-accent-soft);
+		color: var(--pw-accent);
 		font-family: inherit;
 		font-size: 12px;
 		font-weight: 600;
 		line-height: 1.4;
 		cursor: pointer;
-		transition: background-color 0.12s ease, border-color 0.12s ease;
+		transition: background-color 0.15s ease, border-color 0.15s ease;
 		margin: 0;
 		white-space: nowrap;
 	}
 	.pw-probe-all:hover {
-		background: var(--pwv-accent-soft-hover);
+		background: var(--pw-accent-soft-hover);
 	}
 	.pw-quickstart {
 		margin-top: 10px;
 		padding: 12px 14px;
-		border-radius: 8px;
-		border: 1px solid var(--pwv-accent-line);
-		background: var(--pwv-s2);
+		border-radius: var(--pw-radius-lg);
+		border: 1px solid var(--pw-accent-line);
+		background: var(--pw-surface);
 	}
 	.pw-quickstart-head {
 		display: flex;
@@ -382,26 +376,26 @@ end
 	.pw-quickstart-title {
 		font-size: 13.5px;
 		font-weight: 700;
-		color: var(--pwv-accent-text);
+		color: var(--pw-accent);
 	}
 	.pw-quickstart-desc {
 		font-size: 12px;
-		color: var(--pwv-text-2);
+		color: var(--pw-text-2);
 		margin-bottom: 8px;
-		line-height: 1.55;
+		line-height: 1.5;
 	}
 	.pw-quickstart textarea {
-		width: 100% !important;
-		max-width: 100% !important;
+		width: 100%;
+		max-width: 100%;
 		box-sizing: border-box;
-		min-height: 76px;
-		font-family: var(--pwv-mono);
+		min-height: 74px;
+		font-family: var(--pw-mono);
 		font-size: 12.5px;
-		padding: 8px 10px;
-		border-radius: 6px;
-		border: 1px solid var(--pwv-line-2);
-		background: var(--pwv-s1);
-		color: var(--pwv-text);
+		padding: 7px 9px;
+		border-radius: var(--pw-radius);
+		border: 1px solid var(--pw-line-2);
+		background: var(--pw-card);
+		color: var(--pw-text);
 		margin-bottom: 8px;
 	}
 	.pw-quickstart-foot {
@@ -418,47 +412,36 @@ end
 		gap: 10px 14px;
 		font-size: 12.5px;
 	}
-	.pw-quickstart-opts input[type="text"] {
-		width: 136px !important;
-		min-width: 108px !important;
-		max-width: none !important;
-		min-height: 32px !important;
-	}
 	.pw-mode-badge {
-		padding: 1px 8px;
+		padding: 1px 7px;
 		border-radius: 999px;
-		border: 1px solid var(--pwv-line);
+		border: 1px solid var(--pw-line);
 		font-size: 11px;
 		font-weight: 600;
-		background: var(--pwv-s3);
-		color: var(--pwv-text-2);
+		background: var(--pw-surface-2);
+		color: var(--pw-text-2);
 		text-decoration: none !important;
 		white-space: nowrap;
 		cursor: pointer;
-		transition: border-color 0.12s ease;
-	}
-	.pw-mode-badge:hover {
-		border-color: var(--pwv-accent-line);
-		color: var(--pwv-accent-text);
 	}
 	.pw-mode-badge.is-rh {
-		background: var(--pwv-violet-soft);
-		border-color: var(--pwv-violet-line);
-		color: var(--pwv-violet-text);
+		background: var(--pw-violet-soft);
+		border-color: var(--pw-violet-line);
+		color: var(--pw-violet);
 	}
 	#pw_fo_guard_badge {
 		padding: 1px 8px;
 		border-radius: 999px;
-		border: 1px solid var(--pwv-accent-line);
+		border: 1px solid var(--pw-accent-line);
 		font-size: 11px;
 		font-weight: 600;
-		background: var(--pwv-accent-soft);
-		color: var(--pwv-accent-text) !important;
+		background: var(--pw-accent-soft);
+		color: var(--pw-accent) !important;
 		text-decoration: none !important;
 		white-space: nowrap;
 	}
 	#pw_fo_guard_badge:hover {
-		background: var(--pwv-accent-soft-hover);
+		background: var(--pw-accent-soft-hover);
 	}
 
 	@media screen and (max-width: 860px) {

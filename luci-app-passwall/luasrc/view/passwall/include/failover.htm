@@ -8,9 +8,9 @@ local api = map.api
 	flex: 1 1 100%;
 	grid-column: 1 / -1;
 	margin: 4px 0 14px 0;
-	border-radius: 8px;
-	border: 1px solid var(--pwv-line);
-	background: var(--pwv-s2);
+	border-radius: var(--pw-radius-lg);
+	border: 1px solid var(--pw-line);
+	background: var(--pw-surface);
 	padding: 14px 16px;
 	box-sizing: border-box;
 }
@@ -37,29 +37,29 @@ local api = map.api
 	font-size: 12.5px;
 	font-weight: 600;
 	line-height: 1.4;
-	border: 1px solid var(--pwv-line-2);
-	background: var(--pwv-s3);
-	color: var(--pwv-text-2);
+	border: 1px solid var(--pw-line-2);
+	background: var(--pw-surface-2);
+	color: var(--pw-text-2);
 }
 .pw-fo-pill.is-guarding {
-	color: var(--pwv-ok-text);
-	background: var(--pwv-ok-soft);
-	border-color: var(--pwv-ok-line);
+	color: var(--pw-ok);
+	background: var(--pw-ok-soft);
+	border-color: var(--pw-ok-line);
 }
 .pw-fo-pill.is-optimal {
-	color: var(--pwv-accent-text);
-	background: var(--pwv-accent-soft);
-	border-color: var(--pwv-accent-line);
+	color: var(--pw-accent);
+	background: var(--pw-accent-soft);
+	border-color: var(--pw-accent-line);
 }
 .pw-fo-pill.is-switched {
-	color: var(--pwv-warn-text);
-	background: var(--pwv-warn-soft);
-	border-color: var(--pwv-warn-line);
+	color: var(--pw-warn);
+	background: var(--pw-warn-soft);
+	border-color: var(--pw-warn-line);
 }
 .pw-fo-pill.is-error {
-	color: var(--pwv-err-text);
-	background: var(--pwv-err-soft);
-	border-color: var(--pwv-err-line);
+	color: var(--pw-err);
+	background: var(--pw-err-soft);
+	border-color: var(--pw-err-line);
 }
 .pw-fo-dot {
 	width: 7px;
@@ -69,26 +69,25 @@ local api = map.api
 	display: inline-block;
 	flex-shrink: 0;
 }
-.pw-fo-pill.is-guarding .pw-fo-dot,
-.pw-fo-pill.is-optimal .pw-fo-dot,
-.pw-fo-pill.is-switched .pw-fo-dot {
-	box-shadow: 0 0 0 3px var(--pwv-ok-soft);
+.pw-fo-pill.is-guarding .pw-fo-dot {
+	box-shadow: 0 0 0 3px var(--pw-ok-soft);
 	animation: pwFoPulse 2.2s infinite;
 }
 .pw-fo-pill.is-optimal .pw-fo-dot {
-	box-shadow: 0 0 0 3px var(--pwv-accent-soft);
+	box-shadow: 0 0 0 3px var(--pw-accent-soft);
+	animation: pwFoPulse 2.2s infinite;
 }
 .pw-fo-pill.is-switched .pw-fo-dot {
-	box-shadow: 0 0 0 3px var(--pwv-warn-soft);
+	box-shadow: 0 0 0 3px var(--pw-warn-soft);
+	animation: pwFoPulse 2.2s infinite;
 }
 @keyframes pwFoPulse {
 	0%, 100% { opacity: 1; }
 	50% { opacity: 0.45; }
 }
 .pw-fo-meta {
-	font-family: var(--pwv-mono);
-	font-size: 11.5px;
-	color: var(--pwv-text-2);
+	font-size: 12px;
+	color: var(--pw-text-2);
 }
 .pw-fo-actions {
 	display: flex;
@@ -106,16 +105,15 @@ local api = map.api
 }
 .pw-fo-card {
 	padding: 10px 12px;
-	border-radius: 8px;
-	border: 1px solid var(--pwv-line);
-	background: var(--pwv-s1);
+	border-radius: var(--pw-radius-lg);
+	border: 1px solid var(--pw-line);
+	background: var(--pw-card);
 	min-width: 0;
 }
 .pw-fo-card-label {
 	font-size: 11.5px;
-	font-weight: 600;
-	color: var(--pwv-text-3);
-	margin-bottom: 5px;
+	color: var(--pw-text-3);
+	margin-bottom: 4px;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
@@ -124,16 +122,16 @@ local api = map.api
 .pw-fo-card-val {
 	font-size: 13.5px;
 	font-weight: 600;
-	color: var(--pwv-text);
+	color: var(--pw-text);
 	line-height: 1.45;
 	word-break: break-word;
 }
 .pw-fo-card-val a {
-	color: var(--pwv-text);
+	color: inherit;
 	text-decoration: none;
 }
 .pw-fo-card-val a:hover {
-	color: var(--pwv-accent-text);
+	color: var(--pw-accent);
 	text-decoration: underline;
 }
 .pw-fo-tag {
@@ -142,17 +140,16 @@ local api = map.api
 	font-weight: 600;
 	padding: 1px 6px;
 	border-radius: 4px;
-	border: 1px solid var(--pwv-line-2);
-	background: var(--pwv-s2);
-	color: var(--pwv-text-2);
+	border: 1px solid var(--pw-line-2);
+	background: var(--pw-surface-2);
+	color: var(--pw-text-2);
 }
 .pw-fo-rtt {
 	display: inline-flex;
 	align-items: center;
 	padding: 1px 6px;
 	border-radius: 999px;
-	border: 1px solid transparent;
-	font-family: var(--pwv-mono);
+	font-family: var(--pw-mono);
 	font-size: 11px;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
@@ -160,25 +157,22 @@ local api = map.api
 	white-space: nowrap;
 }
 .pw-fo-rtt.is-fast {
-	color: var(--pwv-ok-text);
-	background: var(--pwv-ok-soft);
-	border-color: var(--pwv-ok-line);
+	color: var(--pw-ok);
+	background: var(--pw-ok-soft);
 }
 .pw-fo-rtt.is-mid {
-	color: var(--pwv-warn-text);
-	background: var(--pwv-warn-soft);
-	border-color: var(--pwv-warn-line);
+	color: var(--pw-warn);
+	background: var(--pw-warn-soft);
 }
 .pw-fo-rtt.is-slow {
-	color: var(--pwv-err-text);
-	background: var(--pwv-err-soft);
-	border-color: var(--pwv-err-line);
+	color: var(--pw-err);
+	background: var(--pw-err-soft);
 }
 .pw-fo-link-btn {
 	cursor: pointer;
 	font-size: 12px;
 	font-weight: 600;
-	color: var(--pwv-accent-text);
+	color: var(--pw-accent);
 	background: none;
 	border: none;
 	padding: 0;
@@ -188,11 +182,11 @@ local api = map.api
 .pw-fo-drawer {
 	margin-top: 10px;
 	padding-top: 10px;
-	border-top: 1px dashed var(--pwv-line);
+	border-top: 1px dashed var(--pw-line);
 }
 .pw-fo-drawer-hint {
 	font-size: 12px;
-	color: var(--pwv-text-2);
+	color: var(--pw-text-2);
 	margin-bottom: 8px;
 }
 .pw-fo-chips {
@@ -207,38 +201,38 @@ local api = map.api
 	align-items: center;
 	gap: 5px;
 	padding: 4px 9px;
-	border-radius: 6px;
+	border-radius: var(--pw-radius);
 	font-size: 12px;
-	border: 1px solid var(--pwv-line);
-	background: var(--pwv-s1);
-	color: var(--pwv-text);
+	border: 1px solid var(--pw-line);
+	background: var(--pw-card);
+	color: var(--pw-text);
 	cursor: pointer;
-	transition: background-color 0.12s ease, border-color 0.12s ease;
+	transition: background-color 0.15s ease, border-color 0.15s ease;
 	max-width: 100%;
 }
 .pw-fo-chip:hover {
-	border-color: var(--pwv-accent-line);
-	background: var(--pwv-s3);
+	border-color: var(--pw-accent-line);
+	background: var(--pw-accent-soft);
 }
 .pw-fo-chip.is-active {
-	border-color: var(--pwv-accent-line);
-	background: var(--pwv-accent-soft);
-	color: var(--pwv-accent-text);
+	border-color: var(--pw-ok-line);
+	background: var(--pw-ok-soft);
+	color: var(--pw-ok);
 	font-weight: 600;
 }
 .pw-fo-chip-idx {
-	font-family: var(--pwv-mono);
-	color: var(--pwv-text-3);
+	font-family: var(--pw-mono);
+	color: var(--pw-text-3);
 	font-size: 11px;
 }
 .pw-fo-log-box {
 	margin-top: 8px;
-	padding: 10px 12px;
-	border-radius: 6px;
-	background: var(--pwv-term-bg);
-	color: var(--pwv-term-text);
-	border: 1px solid var(--pwv-term-line);
-	font-family: var(--pwv-mono);
+	padding: 9px 11px;
+	border-radius: var(--pw-radius);
+	background: var(--pw-term-bg);
+	color: var(--pw-term-text);
+	border: 1px solid var(--pw-term-line);
+	font-family: var(--pw-mono);
 	font-size: 12px;
 	line-height: 1.55;
 	max-height: 210px;
@@ -248,9 +242,8 @@ local api = map.api
 }
 .pw-fo-lastlog {
 	margin-top: 9px;
-	font-family: var(--pwv-mono);
-	font-size: 11.5px;
-	color: var(--pwv-text-2);
+	font-size: 12px;
+	color: var(--pw-text-2);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;

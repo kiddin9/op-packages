@@ -252,16 +252,16 @@ o.cfgvalue = function(t, n)
 	local list_href = api.url("node_list") .. (remark ~= "" and ("?group=" .. api.UrlEncode(remark)) or "")
 	local js_remark = xml.pcdata(remark:gsub("\\", "\\\\"):gsub("'", "\\'"))
 	badges[#badges + 1] = string.format(
-		[[<a href="%s" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab('list','%s');}" class="pw-pill pw-pill-accent pw-mono" title="%s">%s: %d</a>]],
+		[[<a href="%s" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab('list','%s');}" class="pw-pill pw-pill-accent" title="%s">%s: %d</a>]],
 		list_href, js_remark, translate("View nodes in this group"), translate("Node num"), num)
 	if rem_traffic ~= "" then
 		badges[#badges + 1] = string.format(
-			'<span class="pw-pill pw-pill-ok pw-mono">%s</span>',
+			'<span class="pw-pill pw-pill-ok">%s</span>',
 			xml.pcdata(rem_traffic))
 	end
 	if expired_date ~= "" then
 		badges[#badges + 1] = string.format(
-			'<span class="pw-pill pw-pill-warn pw-mono">%s</span>',
+			'<span class="pw-pill pw-pill-warn">%s</span>',
 			xml.pcdata(expired_date))
 	end
 	local wm = tostring(m:get(n, "update_week_mode") or "")

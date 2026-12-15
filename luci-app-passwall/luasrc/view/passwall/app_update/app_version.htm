@@ -10,7 +10,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	<div class="cbi-section-descr">
 		<%:Check installed core component versions or update binaries online.%>
 		<% if free_mb_str ~= "" then %>
-		<span class="pw-pill <%=free_kb < 15360 and 'pw-pill-warn' or 'pw-pill-ok'%> pw-mono" style="margin-left:8px;"><%:Available Flash Space%>: <%=free_mb_str%></span>
+		<span class="<%=free_kb < 15360 and 'pw-txt-warn' or 'pw-txt-ok'%>" style="margin-left:8px;font-weight:600;"><%:Available Flash Space%>: <%=free_mb_str%></span>
 		<% end %>
 	</div>
 
@@ -249,10 +249,9 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 
 	#app_version .app-version-sub {
 		display: block;
-		font-family: var(--pwv-mono);
-		font-size: 11.5px;
+		font-size: .85em;
 		font-weight: normal;
-		color: var(--pwv-text-3);
+		opacity: .7;
 	}
 	/* Keep action controls out of theme help-text folding. */
 	#app_version .app-update-actions {
@@ -271,7 +270,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	<label class="cbi-value-title">Passwall <%:Version%></label>
 	<div class="cbi-value-field">
 		<div class="app-update-actions">
-			<span class="pw-mono" style="font-weight:600;"><%=api.get_version()%></span>
+			<span><%=api.get_version()%></span>
 		</div>
 	</div>
 </div>

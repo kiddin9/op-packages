@@ -7,60 +7,29 @@ local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_sing
 local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>
-<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/vantage-ui.css?v=<%=pcdata(api.get_version())%>" />
+<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/theme-adapt.css?v=<%=pcdata(api.get_version())%>" />
+<script src="<%=resource%>/view/<%=api.appname%>/theme-adapt.js?v=<%=pcdata(api.get_version())%>"></script>
 <style>
 	.pw-log-center {
-		padding: 16px 18px;
+		padding: var(--v-card-py, 12px) var(--v-card-px, 14px);
 	}
 	.pw-log-tabs {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: stretch;
-		width: fit-content;
-		max-width: 100%;
-		min-height: 36px;
-		margin-bottom: 14px;
-		padding: 0;
-		background: var(--pwv-seg-bg);
-		border-radius: 8px;
-		box-shadow: inset 0 0 0 1px var(--pwv-line);
+		margin-bottom: 12px !important;
 	}
-	.pw-log-tab {
-		appearance: none;
-		border: 3px solid transparent !important;
-		background-clip: padding-box !important;
-		background: transparent;
-		color: var(--pwv-text-2);
-		font-size: 13px;
-		font-weight: 500;
-		min-height: 36px !important;
-		padding: 0 12px;
-		border-radius: 8px;
-		cursor: pointer;
-		display: inline-flex;
+	.pw-log-tabs > li > a {
+		display: inline-flex !important;
 		align-items: center;
 		gap: 6px;
-		transition: color 0.12s ease, background-color 0.12s ease;
-	}
-	.pw-log-tab:hover {
-		color: var(--pwv-text);
-		background: transparent;
-	}
-	.pw-log-tab.is-active,
-	.pw-log-tab.is-active:hover {
-		background-color: var(--pwv-seg-on);
-		color: var(--pwv-accent-text);
-		font-weight: 600;
-		box-shadow: var(--pwv-seg-ring);
 	}
 	.pw-log-dot {
 		width: 7px;
 		height: 7px;
 		border-radius: 50%;
-		background: var(--pwv-text-3);
+		background: var(--pw-text-3);
+		flex-shrink: 0;
 	}
 	.pw-log-dot.is-on {
-		background: var(--pwv-ok);
+		background: var(--pw-ok);
 	}
 	.pw-log-toolbar {
 		display: flex;
@@ -84,68 +53,63 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 8px 12px;
-		padding: 10px 14px;
+		padding: 9px 12px;
 		margin-bottom: 10px;
-		border-radius: 8px;
-		border: 1px solid var(--pwv-warn-line);
-		background: var(--pwv-warn-soft);
-		color: var(--pwv-text);
+		border-radius: var(--pw-radius-lg);
+		border: 1px solid var(--pw-warn-line);
+		background: var(--pw-warn-soft);
 		font-size: 12.5px;
 	}
 	.pw-log-banner.is-info {
-		border-color: var(--pwv-info-line);
-		background: var(--pwv-info-soft);
+		border-color: var(--pw-info-line);
+		background: var(--pw-info-soft);
 	}
 	.pw-log-path {
-		font-family: var(--pwv-mono);
+		font-family: var(--pw-mono);
 		font-size: 11.5px;
-		color: var(--pwv-text-3);
-	}
-	#pw_loglevel_sel {
-		width: auto !important;
-		max-width: none !important;
-		min-width: 96px !important;
-		height: 34px !important;
-		min-height: 34px !important;
-		padding: 0 10px !important;
+		color: var(--pw-text-3);
 	}
 	#log_textarea {
-		width: 100% !important;
-		max-width: 100% !important;
+		width: 100%;
+		max-width: 100%;
 		box-sizing: border-box;
 		white-space: pre !important;
 		overflow-x: auto !important;
-		font-family: var(--pwv-mono) !important;
+		font-family: var(--pw-mono);
 		font-size: 12.5px;
-		line-height: 1.58;
-		padding: 12px 14px;
-		border-radius: 8px;
-		border: 1px solid var(--pwv-line-2);
-		background: var(--pwv-s2);
-		color: var(--pwv-text);
+		line-height: 1.55;
+		padding: 10px 12px;
 	}
 </style>
 
-<<%=section_tag%> class="cbi-section pw-log-center" id="_log_fieldset">
-	<div class="pw-log-tabs">
-		<button type="button" class="pw-log-tab is-active" data-log-type="main" onclick="pwSwitchLogTab('main')">
+<ul class="cbi-tabmenu pw-log-tabs">
+	<li class="cbi-tab" data-log-type="main">
+		<a href="#" onclick="this.blur(); pwSwitchLogTab('main'); return false;">
 			<span class="pw-log-dot is-on"></span>
 			<span><%:Service & Script Log%></span>
-		</button>
-		<button type="button" class="pw-log-tab" data-log-type="node" onclick="pwSwitchLogTab('node')">
+		</a>
+	</li>
+	<li class="cbi-tab-disabled" data-log-type="node">
+		<a href="#" onclick="this.blur(); pwSwitchLogTab('node'); return false;">
 			<span class="pw-log-dot" id="pw_dot_node"></span>
 			<span><%=core_label%> <%:Node Log%></span>
-		</button>
-		<button type="button" class="pw-log-tab" data-log-type="dns" onclick="pwSwitchLogTab('dns')">
+		</a>
+	</li>
+	<li class="cbi-tab-disabled" data-log-type="dns">
+		<a href="#" onclick="this.blur(); pwSwitchLogTab('dns'); return false;">
 			<span class="pw-log-dot" id="pw_dot_dns"></span>
 			<span>ChinaDNS-NG <%:Log%></span>
-		</button>
-		<button type="button" class="pw-log-tab" data-log-type="failover" onclick="pwSwitchLogTab('failover')">
+		</a>
+	</li>
+	<li class="cbi-tab-disabled" data-log-type="failover">
+		<a href="#" onclick="this.blur(); pwSwitchLogTab('failover'); return false;">
 			<span class="pw-log-dot <%=fo_on and 'is-on' or ''%>" id="pw_dot_fo"></span>
 			<span><%:Smart Optimal Log%></span>
-		</button>
-	</div>
+		</a>
+	</li>
+</ul>
 
+<<%=section_tag%> class="cbi-section pw-log-center" id="_log_fieldset">
 	<div class="pw-log-banner is-info" id="pw_log_simple_dns_banner">
 		<span><%:Simple Shunt core takeover is active: DNS shunting runs inside the core without ChinaDNS-NG. View DNS queries in Node Log.%></span>
 		<input type="button" class="btn cbi-button cbi-button-apply" onclick="pwSwitchLogTab('node')" value="<%:Node Log%> →" />
@@ -161,7 +125,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			<input class="btn cbi-button cbi-button-remove" type="button" onclick="pwClearLog()" value="<%:Clear logs%>" />
 			<input class="btn cbi-button cbi-button-neutral" type="button" onclick="pwFetchLog(true)" value="<%:Refresh%>" />
 			<span id="pw_log_toggle_wrap" style="display:none;align-items:center;gap:6px;">
-				<select id="pw_loglevel_sel" class="cbi-input-select" style="display:none;" onchange="pwChangeLogLevel(this.value)">
+				<select id="pw_loglevel_sel" class="cbi-input-select" style="width:auto;min-width:7em;display:none;" onchange="pwChangeLogLevel(this.value)">
 					<option value="debug">Debug</option>
 					<option value="info">Info</option>
 					<option value="warn">Warning</option>
@@ -206,8 +170,8 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		pwCurLogType = type;
 		pwFirstLoadDone = false;
 		pwLastContent = null;
-		document.querySelectorAll(".pw-log-tab").forEach(function(btn) {
-			btn.classList.toggle("is-active", btn.getAttribute("data-log-type") === type);
+		document.querySelectorAll(".pw-log-tabs > li[data-log-type]").forEach(function(li) {
+			li.className = (li.getAttribute("data-log-type") === type) ? "cbi-tab" : "cbi-tab-disabled";
 		});
 		pwFetchLog(true);
 	}

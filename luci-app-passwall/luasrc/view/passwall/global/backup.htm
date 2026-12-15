@@ -8,7 +8,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 	.pw-bk-warn {
 		display: inline-block;
 		margin-top: 4px;
-		color: var(--pwv-err-text);
+		color: var(--pw-err);
 		font-weight: 500;
 	}
 	.pw-menu-pill {
@@ -23,19 +23,19 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		margin-right: 8px;
 	}
 	.pw-menu-pill.is-shown {
-		background: var(--pwv-ok-soft);
-		border-color: var(--pwv-ok-line);
-		color: var(--pwv-ok-text);
+		background: var(--pw-ok-soft);
+		border-color: var(--pw-ok-line);
+		color: var(--pw-ok);
 	}
 	.pw-menu-pill.is-hidden {
-		background: var(--pwv-warn-soft);
-		border-color: var(--pwv-warn-line);
-		color: var(--pwv-warn-text);
+		background: var(--pw-warn-soft);
+		border-color: var(--pw-warn-line);
+		color: var(--pw-warn);
 	}
 	.pw-bk-backdrop {
 		position: fixed;
 		inset: 0;
-		background: var(--pwv-scrim);
+		background: var(--pw-scrim);
 		backdrop-filter: blur(2px);
 		z-index: 2000;
 		display: none;
@@ -49,12 +49,12 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 	.pw-bk-dialog {
 		width: 100%;
 		max-width: 420px;
-		border-radius: 10px;
+		border-radius: var(--pw-radius-lg);
 		padding: 20px 22px;
-		background: var(--pwv-s2);
-		color: var(--pwv-text);
-		border: 1px solid var(--pwv-line-2);
-		box-shadow: var(--pwv-shadow-pop);
+		background: var(--pw-card);
+		color: var(--pw-modal-text);
+		border: 1px solid var(--pw-line-2);
+		box-shadow: var(--pw-shadow-pop);
 		box-sizing: border-box;
 	}
 	.pw-bk-dialog h3 {
@@ -64,14 +64,14 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		background: transparent !important;
 		font-size: 16px;
 		font-weight: 700;
-		color: var(--pwv-text);
+		color: inherit;
 	}
 	.pw-bk-file-box {
 		margin: 10px 0 16px 0;
 		padding: 12px;
-		border-radius: 8px;
-		border: 1px dashed var(--pwv-line-2);
-		background: var(--pwv-s1);
+		border-radius: var(--pw-radius);
+		border: 1px dashed var(--pw-line-2);
+		background: var(--pw-surface);
 	}
 	.pw-bk-checks {
 		display: flex;

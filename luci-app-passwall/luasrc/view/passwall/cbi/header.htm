@@ -3,34 +3,10 @@ local map = self.map
 local api = map.api
 -%>
 <!-- map header -->
-<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/vantage-ui.css?v=<%=pcdata(api.get_version())%>" />
+<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/theme-adapt.css?v=<%=pcdata(api.get_version())%>" />
+<script src="<%=resource%>/view/<%=api.appname%>/theme-adapt.js?v=<%=pcdata(api.get_version())%>"></script>
 <script src="<%=resource%>/view/<%=api.appname%>/cbi.js"></script>
 <script src="<%=resource%>/view/<%=api.appname%>/func.js"></script>
-<script type="text/javascript">
-	(function() {
-		if (window._pwDarkObserverBound || typeof MutationObserver === "undefined") return;
-		window._pwDarkObserverBound = true;
-		function refreshCustomSelectors() {
-			document.querySelectorAll(".lv-dropdown-display[id$='.display']").forEach(function(el) {
-				var cbid = el.id.slice(0, -8);
-				if (typeof window.lv_adaptiveStyle === "function") window.lv_adaptiveStyle(cbid);
-			});
-			document.querySelectorAll(".dl-dropdown-display[id$='.display']").forEach(function(el) {
-				var cbid = el.id.slice(0, -8);
-				if (typeof window.dl_adaptiveStyle === "function") window.dl_adaptiveStyle(cbid);
-			});
-			document.querySelectorAll(".v-dropdown-display[id$='.display']").forEach(function(el) {
-				var cbid = el.id.slice(0, -8);
-				if (typeof window.v_adaptiveStyle === "function") window.v_adaptiveStyle(cbid);
-			});
-			document.querySelectorAll(".mv-container[id]").forEach(function(el) {
-				if (typeof window.mv_adaptiveStyle === "function") window.mv_adaptiveStyle(el.id);
-			});
-		}
-		var obs = new MutationObserver(function() { setTimeout(refreshCustomSelectors, 16); });
-		obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-darkmode"] });
-	})();
-</script>
 
 <script type="text/javascript">
 	//<![CDATA[
