@@ -11,6 +11,16 @@ native_wan_stock_toggle() {
 
 native_wan_toggle() {
 	local entry=/usr/libexec/fwlive-wan-native/installed-entry.uc selection firewall_reply reply
+	# Only an explicit pre-transaction refusal may run the compatibility path.
+	# A failed worker may already have committed. Never replay its operation.
+	if ! reply=$(LC_ALL=C ucode -S /usr/libexec/fwlive-wan-native/preflight-entry.uc "$1") || [ -z "$reply" ]; then
+		wan_log_tracking_failed_json null
+		return 0
+	fi
+	if [ "$reply" != fallback ]; then
+		printf '%s' "$reply"
+		return 0
+	fi
 	wan_log_capture_toggle "$1" || return 0
 	if [ -n "$_toggle_capture_error" ]; then
 		native_wan_stock_toggle "$1"

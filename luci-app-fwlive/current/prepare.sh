@@ -6,6 +6,7 @@ src="$root/usr/libexec/rpcd/fwlive"
 mkdir -p "$root/usr/libexec/fwlive-poll"
 install -m 0600 ./current/admission.sh "$root/usr/libexec/fwlive-poll/admission.sh"
 install -m 0600 ./current/peer-dispatch.sh "$root/usr/libexec/fwlive-poll/peer-dispatch.sh"
+install -m 0600 ./current/poll-window.uc ./current/poll-native-1 "$root/usr/libexec/fwlive-poll/"
 wan="$root/usr/libexec/fwlive-wan-native"
 install -d -m 0700 "$wan"
 install -m 0600 ./current/wan/*.uc ./current/wan/toggle.sh "$wan/"
@@ -21,6 +22,11 @@ for mode in stock guarded; do
 	 }
 	 mode == "guarded" && $0 == "\t\tubus -t 5 call log read \"{\\\"lines\\\":$3,\\\"stream\\\":false}\"" {
 	  print "\t\texec /usr/libexec/fwlive-poll-runtime/guard collector \"$$\" \"$3\""; read++; next
+	 }
+	 mode == "guarded" && $0 == "\t\tprint(sprintf(\"%J\", { addresses: request.addresses }));" {
+	  print "\t\tconst window = loadfile(\"/usr/libexec/fwlive-poll/poll-window.uc\", { raw_mode: true })();"
+	  print "\t\tprint(sprintf(\"%d\\n%J\", window(request.addresses), { addresses: request.addresses }));"
+	  window++; next
 	 }
 	 $0 == "\tfetch_firewall_logs \"$_poll_args\"" {
 	  print "\t. /usr/libexec/fwlive-poll/admission.sh"
@@ -45,7 +51,7 @@ for mode in stock guarded; do
 	  resolve++; next
 	 }
 	 { print }
-	 END { if (path != 1 || status != 1 || read != expected_reads || admission != 1 || rules != 1 || resolve != 1 || enable != 1 || disable != 1) exit 1 }
+	 END { if (path != 1 || status != 1 || read != expected_reads || window != expected_reads || admission != 1 || rules != 1 || resolve != 1 || enable != 1 || disable != 1) exit 1 }
 	' "$src" >"$root/usr/libexec/fwlive-poll/$companion"
 	chmod 0700 "$root/usr/libexec/fwlive-poll/$companion"
 	sh -n "$root/usr/libexec/fwlive-poll/$companion"

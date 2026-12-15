@@ -32,10 +32,10 @@ function procText(path, limit) {
 	return readfile(path, limit + 1) ?? '';
 }
 
-function loggerReady(path) {
+function loggerReady(path, exact) {
 	const raw = procText(path, BACKEND_BYTES);
 	if (length(raw) > BACKEND_BYTES)
-		return false;
+		return exact ? null : false;
 	const value = replace(replace(raw, /^[[:space:]]+/, ''), /[[:space:]]+$/, '');
 	return length(value) > 0 && lc(value) != 'none';
 }
@@ -130,12 +130,13 @@ function wanMatches(name, network) {
 	return name == 'wan' || !!match(' ' + (network || name) + ' ', / wan6? /);
 }
 
-function wanSelection(config) {
+export function wanSelection(config, ordinaryOnly) {
 	let zone = null;
 	let section = null;
 	let ordinal = 0;
 	let shellCanFrame = true;
 	let shellMatched = false;
+	let ordinary = true;
 	const candidates = [];
 
 	config?.foreach('firewall', null, (current) => {
@@ -149,6 +150,10 @@ function wanSelection(config) {
 		ordinal++;
 		const getName = legacyValue(current.name);
 		const getNetwork = legacyValue(current.network);
+		// Only use the native capture when the CLI and typed bindings agree.
+		if (ordinaryOnly && ((current.name != null && (!getName || type(current.name) != 'string')) ||
+		    showValue(current.network) !== getNetwork || showValue(current.device) !== legacyValue(current.device)))
+			ordinary = false;
 
 		// The writer selects from decoded uci show, then verifies the first
 		// match with uci get, which can quote list elements. A mismatch takes
@@ -172,24 +177,36 @@ function wanSelection(config) {
 		}
 	});
 
+	if (ordinaryOnly && (!ordinary || !shellCanFrame))
+		return null;
+
 	// The unchanged writer refuses an unframed or mismatched scan above
 	// eight zones. Keep the read result aligned with that refusal.
 	if (!shellCanFrame && ordinal > BOUNDED_ZONE_FALLBACK)
 		return { zone: null, section: null, candidates: [] };
 
 	return { zone, section, candidates };
-}
+};
+
+export function loggerReadiness(paths, exact) {
+	paths ??= PROC_PATHS;
+	const ipv4 = loggerReady(paths.ipv4Log, exact);
+	const addresses = procText(paths.ipv6Addresses, TABLE_BYTES);
+	// Treat an oversized IPv6 inventory as possibly populated.
+	const needsIpv6 = length(addresses) > TABLE_BYTES || hasContent(addresses);
+	const ipv6 = !needsIpv6 || loggerReady(paths.ipv6Log, exact);
+	if (exact && (ipv4 === null || ipv6 === null || length(addresses) > TABLE_BYTES))
+		return null;
+	return { ipv4, ipv6 };
+};
 
 export function loggingStatus(config, paths) {
 	paths ??= PROC_PATHS;
 	const selection = wanSelection(config);
 	const log = legacyValue(selection.section?.log);
 	const wanLog = length(log) <= 10 && !!match(log, /^[0-9]+$/) && (int(log, 10) & 1) == 1;
-	const ipv4 = loggerReady(paths.ipv4Log);
-	const addresses = procText(paths.ipv6Addresses, TABLE_BYTES);
-	// Treat an oversized IPv6 inventory as possibly populated.
-	const needsIpv6 = length(addresses) > TABLE_BYTES || hasContent(addresses);
-	const ipv6 = !needsIpv6 || loggerReady(paths.ipv6Log);
+	const readiness = loggerReadiness(paths);
+	const ipv4 = readiness.ipv4, ipv6 = readiness.ipv6;
 
 	const blockers = [];
 	if (selection.zone == null)

@@ -9,7 +9,7 @@ LUCI_PKGARCH:=all
 
 PKG_LICENSE:=Apache-2.0
 PKG_VERSION:=1.1
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 PKG_MAINTAINER:=Meng Zhuo <mengzhuo@iscas.ac.cn>
 
 include $(TOPDIR)/feeds/luci/luci.mk

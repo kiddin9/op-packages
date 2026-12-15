@@ -25,6 +25,8 @@ export function installedReply(action, result, zone) {
 			return { status: 1, body: null };
 		return { status: 0, body: { ok: false, changed: false, wan_zone: zone, error: 'firewall_reload_failed' } };
 	}
+	if (action === 'enable' && fields === 1 && result.error === 'legacy_baseline_present')
+		return { status: 0, body: { ok: false, changed: false, wan_zone: zone, error: result.error } };
 	const knownError = index(['firewall_changes_pending', 'lock_failed', 'wan_zone_identity_changed',
 	    'baseline_value_mismatch', 'firewall_commit_raced', 'baseline_cleanup_failed', 'rollback_tracking_failed'], result.error) >= 0;
 	if (knownError && (fields === 1 || (fields === 2 && type(result.changed) == 'bool'))) {

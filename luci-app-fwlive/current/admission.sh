@@ -29,16 +29,21 @@ poll_prepare_pool() {
 }
 
 poll_admitted_fetch() {
-	local pool=/var/run/fwlive-poll-admission slot
+	local pool=/var/run/fwlive-poll-admission slot mode="$1" request="$2" lines=''
+	local cap=/usr/libexec/fwlive-poll-runtime/poll-native-1
+	if [ "$mode" = guarded ]; then
+		lines=${request%%'
+'*}
+		request=${request#*'
+'}
+	fi
 	if ! command -v flock >/dev/null 2>&1; then
 		# A stock-only platform without flock has no native pool to share.
 		if [ "$1" = stock ] && [ ! -e "$pool" ] && [ ! -L "$pool" ]; then
-			shift
-			fetch_firewall_logs "$@"
+			fetch_firewall_logs "$request"
 			return $?
 		fi
 	elif poll_prepare_pool "$pool"; then
-		shift
 		for slot in "$pool/slot-one" "$pool/slot-two"; do
 			if ! command exec 6<"$slot"; then
 				printf '%s\n' '{"log":[],"error":"poll_admission_unavailable"}'
@@ -46,7 +51,11 @@ poll_admitted_fetch() {
 			fi
 			if flock -n -x 6; then
 				# The owner and direct workers retain the descriptor until exit.
-				fetch_firewall_logs "$@"
+				if [ "$mode" = guarded ] && [ -f "$cap" ] && [ ! -L "$cap" ] &&
+						cmp -s "$cap" /usr/libexec/fwlive-poll/poll-native-1; then
+					LC_ALL=C exec /usr/bin/ucode -S /usr/libexec/fwlive-poll-runtime/poll-owner.uc "$lines"
+				fi
+				fetch_firewall_logs "$request"
 				return $?
 			fi
 		done

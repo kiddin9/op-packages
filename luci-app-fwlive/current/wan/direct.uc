@@ -33,7 +33,7 @@ function validatePaths(uci, observeOnly) {
 	return file;
 }
 
-export function fixtureUci(dir) {
+export function fixtureUci(dir, observeOnly) {
 	assert(type(dir) == 'string' && match(dir, /^\/tmp\/fw1505\.[a-zA-Z0-9]{8}$/), 'expected generated fixture');
 	const uid = lstat(dir)?.uid;
 	privateDirectory(dir, uid, 077);
@@ -45,7 +45,7 @@ export function fixtureUci(dir) {
 		uid,
 		fixture: true
 	};
-	validatePaths(uci);
+	validatePaths(uci, observeOnly);
 	return uci;
 };
 
@@ -172,10 +172,7 @@ function ownedDelta(uci, staged, id, target) {
 	       readfile(uci.writer + '/firewall', length(bytes) + 1) === bytes;
 }
 
-export function observeUci(uci, expected) {
-	const observer = load(uci, uci.observer, true);
-	if (pending(uci, observer))
-		return { error: 'firewall_changes_pending' };
+function selectedZone(observer, expected) {
 	const zone = selectZone(observer);
 	if (!zone)
 		return { error: 'unsupported_fixture' };
@@ -186,6 +183,33 @@ export function observeUci(uci, expected) {
 	if (expected?.identity != null && zone.identity !== expected.identity)
 		return { error: 'wan_zone_identity_changed' };
 	return zone;
+}
+
+// Capture only. The effective staged view identifies the requested zone,
+// but must never authorize a write or recovery of a private delta.
+export function stagedSelection(uci, expected) {
+	return selectedZone(load(uci, uci.observer, true), expected);
+};
+
+// Reporting only. Resolve the public selector again in the effective UCI
+// view. An unrelated option edit can change the full operation identity,
+// which is still required for every mutation, rollback and cleanup.
+export function selectedBindingEnabled(uci, selector, binding) {
+	const observer = load(uci, uci.observer, true);
+	const zone = selectZone(observer);
+	if (!zone || !selector || !(decimal(zone.raw) & 1))
+		return false;
+	const selected = observer.get_all('firewall', selector);
+	return selected && selected['.name'] === zone.id &&
+	       zone.binding.name === binding.name && zone.binding.network === binding.network &&
+	       zone.binding.device === binding.device && zone.binding.section === binding.section;
+};
+
+export function observeUci(uci, expected) {
+	const observer = load(uci, uci.observer, true);
+	if (pending(uci, observer))
+		return { error: 'firewall_changes_pending' };
+	return selectedZone(observer, expected);
 };
 
 // No cursor escapes this synchronous transaction. Lifecycle callers re-read
@@ -235,7 +259,8 @@ function stage(uci, view, target, hooks) {
 	let error;
 	if (pending(uci, fresh))
 		error = 'firewall_changes_pending';
-	else if (!matches(fresh, view.identity, previous) || !matches(staged, view.identity, target) || configBytes(uci) !== original)
+	else if ((hooks?.stillCurrent && !hooks.stillCurrent()) ||
+	         !matches(fresh, view.identity, previous) || !matches(staged, view.identity, target) || configBytes(uci) !== original)
 		error = 'wan_zone_identity_changed';
 	if (error) {
 		// Package-wide revert is confined to our exclusive scratch savedir.

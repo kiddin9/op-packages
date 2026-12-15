@@ -28,7 +28,7 @@ function checkDirectory(dir, uid) {
 	assert(entry?.type == 'directory' && entry.uid === uid && !(entry.mode & 022), 'invalid state directory');
 }
 
-function info(state, path) {
+function info(state, path, legacyRead) {
 	const dir = dirname(path);
 	checkDirectory(dir, state.uid);
 	const entry = lstat(path);
@@ -38,8 +38,11 @@ function info(state, path) {
 		assert(type(files) == 'array' && !length(files), 'cannot inspect state file');
 		return null;
 	}
+	// The unbound writer used the process umask. Accept read bits on
+	// that file only. No other state file can opt out of private modes.
+	const forbidden = legacyRead && path === state.legacy ? 0133 : 077;
 	assert(entry.type == 'file' && entry.uid === state.uid && entry.nlink == 1 &&
-	       !(entry.mode & 077), 'invalid state file');
+	       !(entry.mode & forbidden), 'invalid state file');
 	return entry;
 }
 
@@ -200,6 +203,47 @@ function baselineBytes(mask, binding) {
 	       (mask === '' || match(mask, /^[0123456789]{0,9}[02468]$/)), 'unsupported baseline mask');
 	return markerPrefix(binding) + mask + '\n';
 }
+
+// An unbound marker never authorizes restoration. Hold its identity and
+// that of any conflicting V2 file only for this call, outside durable state.
+function markerSnapshot(state, path, limit) {
+	const old = path === state.legacy;
+	const file = info(state, path, old);
+	if (!file)
+		return null;
+	// A zero-byte legacy marker recorded an unset log option.
+	assert((old || file.size > 0) && file.size <= limit, 'invalid marker size');
+	const data = readfile(path, file.size + 1);
+	assert(type(data) == 'string' && length(data) === file.size && index(data, chr(0)) < 0 &&
+	       sameFile(file, info(state, path, old)), 'marker changed during capture');
+	return { file, data };
+}
+
+export function legacyMarkers(state) {
+	const old = markerSnapshot(state, state.legacy, 11);
+	if (!old)
+		return null;
+	assert(match(old.data, /^[0-9]{0,10}\n?$/), 'unexpected legacy marker');
+	return { old, v2: markerSnapshot(state, state.baseline, 16384) };
+};
+
+function sameMarker(a, b) {
+	return (!a && !b) || (a && b && a.data === b.data && sameFile(a.file, b.file));
+}
+
+export function legacyUnchanged(state, markers, plan) {
+	try {
+		const current = legacyMarkers(state);
+		if (!current || !sameMarker(markers.old, current.old) || !sameMarker(markers.v2, current.v2))
+			return false;
+		if (!plan)
+			return !info(state, state.intent);
+		return readGeneration(state) === plan.generation &&
+		       readState(state, state.intent, RELOAD_INTENT_LIMIT) === reloadIntentBytes(plan);
+	} catch (e) {
+		return false;
+	}
+};
 
 export function hasBaseline(state) {
 	assert(!info(state, state.legacy), 'legacy baseline present');
