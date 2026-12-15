@@ -6,14 +6,9 @@
 
 include $(TOPDIR)/rules.mk
 
-PKG_NAME:=luci-app-crontab-wizard
-LUCI_TITLE:=Crontab configurator for LuCI JS
-MAINTAINER:=Rafał Wabik <4Rafal@gmail.com>
-LUCI_DESCRIPTION:=Graphical scheduled tasks manager and configurator for crontab.
-LUCI_DEPENDS:=
-PKG_VERSION:=1.1.0
-PKG_RELEASE:=4
-LUCI_PKGARCH:=all
+LUCI_TITLE:=Visual Scheduled Tasks (Crontab) replacement for LuCI JS
+LUCI_DESCRIPTION:=Visual scheduled tasks manager and configurator replacing stock system/crontab.
+LUCI_DEPENDS:=+luci-mod-system
 
 include $(TOPDIR)/feeds/luci/luci.mk
 

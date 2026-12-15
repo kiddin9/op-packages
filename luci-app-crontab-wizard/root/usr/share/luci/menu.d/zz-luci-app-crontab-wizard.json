@@ -1,0 +1,14 @@
+{
+	"admin/system/crontab": {
+		"title": "Scheduled Tasks",
+		"order": 46,
+		"wildcard": true,
+		"action": {
+			"type": "view",
+			"path": "system/crontab_wizard"
+		},
+		"depends": {
+			"acl": [ "luci-app-crontab-wizard" ]
+		}
+	}
+}

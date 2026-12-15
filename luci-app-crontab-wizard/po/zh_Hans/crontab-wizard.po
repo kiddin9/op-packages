@@ -10,14 +10,8 @@ msgstr ""
 msgid "Scheduled Tasks"
 msgstr "计划任务"
 
-msgid "Crontab Configurator"
-msgstr "任务配置向导"
-
-msgid "Graphical Crontab Configurator"
-msgstr "可视化计划任务管理"
-
-msgid "Visually manage, create, and edit system scheduled tasks (crontab) with quick presets and real-time schedule preview."
-msgstr "直观查看、创建、编辑和管理所有 Crontab 计划任务，支持快捷预设、点击多选与下次执行时间实时预览。"
+msgid "This is the system crontab in which scheduled tasks can be defined. Visually manage, edit, and run tasks below, or edit the raw crontab file directly."
+msgstr "管理系统计划任务 (crontab)，支持可视化点选配置、快捷预设、原位编辑、一键执行以及原始配置文件直接编辑。"
 
 msgid "Configured Scheduled Tasks"
 msgstr "已配置的计划任务"
@@ -34,8 +28,8 @@ msgstr "已暂停 %d"
 msgid "+ New Task"
 msgstr "+ 新建任务"
 
-msgid "Raw File"
-msgstr "原始文件"
+msgid "Edit Raw Crontab"
+msgstr "编辑原始配置"
 
 msgid "Refresh"
 msgstr "刷新"
@@ -72,6 +66,87 @@ msgstr "下次：%s"
 
 msgid "Never triggers"
 msgstr "不会触发"
+
+msgid "Run"
+msgstr "执行"
+
+msgid "Running..."
+msgstr "执行中..."
+
+msgid "Execute this task command immediately"
+msgstr "立即执行此计划任务命令"
+
+msgid "Test Run"
+msgstr "测试执行"
+
+msgid "Execute the command above right now to test it"
+msgstr "立即运行上方命令以测试执行效果"
+
+msgid "Confirm Immediate Execution"
+msgstr "确认立即执行任务"
+
+msgid "This command contains a system reboot or network reset operation, which may temporarily disconnect your browser session. Continue?"
+msgstr "该命令包含系统重启或网络重置操作，立即执行可能会导致当前管理页面连接暂时中断。是否继续执行？"
+
+msgid "Run with Original Delay"
+msgstr "按原命令延时执行"
+
+msgid "Skip Delay & Reboot Now"
+msgstr "跳过延时并立即重启"
+
+msgid "Run Now"
+msgstr "立即执行"
+
+msgid "Triggered in background: %s"
+msgstr "已在后台触发执行：%s"
+
+msgid "Task executed successfully (%ss, no console output)"
+msgstr "任务执行成功（耗时 %s 秒，无控制台输出）"
+
+msgid "Execution failed: %s"
+msgstr "执行调用失败：%s"
+
+msgid "Task Execution Result"
+msgstr "任务执行结果"
+
+msgid "Succeeded (exit code 0, %ss)"
+msgstr "执行成功（退出码 0，耗时 %s 秒）"
+
+msgid "Dispatched in background at %s"
+msgstr "已于 %s 提交至后台执行"
+
+msgid "Still running in background (>15s)"
+msgstr "任务仍在后台继续运行（已超过 15 秒）"
+
+msgid "Failed (exit code %d, %ss)"
+msgstr "执行失败（退出码 %d，耗时 %s 秒）"
+
+msgid "Standard Output (stdout):"
+msgstr "标准输出 (stdout)："
+
+msgid "Error Output (stderr):"
+msgstr "错误输出 (stderr)："
+
+msgid "No console output returned."
+msgstr "命令未返回任何控制台输出。"
+
+msgid "Run Again"
+msgstr "再次执行"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Last run %s: OK (%ss)"
+msgstr "上次执行 %s：成功 (%s 秒)"
+
+msgid "Last run %s: Running in background"
+msgstr "上次执行 %s：后台运行中"
+
+msgid "Last run %s: Exit %d"
+msgstr "上次执行 %s：退出码 %d"
+
+msgid "Click to view execution result"
+msgstr "点击查看上次手动执行的详细输出"
 
 msgid "Edit"
 msgstr "编辑"

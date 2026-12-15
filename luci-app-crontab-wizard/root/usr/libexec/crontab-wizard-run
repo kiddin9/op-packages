@@ -1,0 +1,81 @@
+#!/bin/sh
+
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export HOME="/root"
+export USER="root"
+export LOGNAME="root"
+export SHELL="/bin/sh"
+
+cd /root 2>/dev/null || cd /
+
+CMD="$CW_CMD"
+MODE="${CW_MODE:-fg}"
+MAX_SEC="${CW_TIMEOUT:-15}"
+
+if [ -z "$CMD" ]; then
+	echo "Empty command" >&2
+	exit 2
+fi
+
+if [ "$MODE" = "bg" ]; then
+	( /bin/sh -c "$CMD" ) </dev/null >/dev/null 2>&1 &
+	exit 0
+fi
+
+OUT_FILE="/tmp/cw_run_$$.out"
+ERR_FILE="/tmp/cw_run_$$.err"
+RC_FILE="/tmp/cw_run_$$.rc"
+rm -f "$OUT_FILE" "$ERR_FILE" "$RC_FILE"
+
+(
+	/bin/sh -c "$CMD" >"$OUT_FILE" 2>"$ERR_FILE"
+	echo "$?" >"$RC_FILE"
+) </dev/null >/dev/null 2>&1 &
+RUNNER_PID=$!
+
+START_TS=$(date +%s 2>/dev/null || echo 0)
+TICKS=0
+MAX_TICKS=$((MAX_SEC * 10))
+
+while [ ! -f "$RC_FILE" ] && kill -0 "$RUNNER_PID" 2>/dev/null; do
+	NOW_TS=$(date +%s 2>/dev/null || echo 0)
+	if [ "$START_TS" -gt 0 ] && [ "$NOW_TS" -ge $((START_TS + MAX_SEC)) ]; then
+		TIMED_OUT=1
+	elif [ "$TICKS" -ge "$MAX_TICKS" ]; then
+		TIMED_OUT=1
+	else
+		TIMED_OUT=0
+	fi
+
+	if [ "$TIMED_OUT" = "1" ]; then
+		[ -s "$OUT_FILE" ] && head -c 32768 "$OUT_FILE"
+		[ -s "$ERR_FILE" ] && head -c 32768 "$ERR_FILE" >&2
+		(
+			while kill -0 "$RUNNER_PID" 2>/dev/null; do
+				sleep 2
+			done
+			rm -f "$OUT_FILE" "$ERR_FILE" "$RC_FILE"
+		) </dev/null >/dev/null 2>&1 &
+		exit 124
+	fi
+
+	sleep 0.1 2>/dev/null || sleep 1
+	TICKS=$((TICKS + 1))
+done
+
+wait "$RUNNER_PID" 2>/dev/null
+
+RC=0
+if [ -f "$RC_FILE" ]; then
+	RC=$(cat "$RC_FILE" 2>/dev/null)
+fi
+
+[ -s "$OUT_FILE" ] && head -c 32768 "$OUT_FILE"
+[ -s "$ERR_FILE" ] && head -c 32768 "$ERR_FILE" >&2
+rm -f "$OUT_FILE" "$ERR_FILE" "$RC_FILE"
+
+case "$RC" in
+	''|*[!0-9]*) RC=0 ;;
+esac
+
+exit "$RC"

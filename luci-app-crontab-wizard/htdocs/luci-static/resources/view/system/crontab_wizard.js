@@ -6,11 +6,12 @@
 
 /*
   Copyright 2025-2026 Rafał Wabik - IceG - From eko.one.pl forum
-  Enhanced Interactive Visual Task Manager & Configurator
+  Enhanced Interactive Visual Task Manager, One-Click Runner & Configurator
   MIT License
 */
 
 const CRONTAB_PATH = '/etc/crontabs/root';
+const RUNNER_PATH  = '/usr/libexec/crontab-wizard-run';
 
 const MONTH_ALIASES = {
 	jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
@@ -42,13 +43,54 @@ return view.extend({
 	editingTaskId: null,
 	specialMode: null,
 	fieldState: null,
+	runningKeys: null,
+	lastRunMap: null,
 
 	_el: function(id) {
 		return document.getElementById(id) || (this.rootEl ? this.rootEl.querySelector('#' + id) : null);
 	},
 
+	cleanLegacyMenuState: function() {
+		if (typeof window === 'undefined')
+			return;
+		try {
+			if (window.location && /\/admin\/system\/crontab\/.+/.test(window.location.pathname) &&
+			    typeof L !== 'undefined' && typeof L.url === 'function' &&
+			    window.history && typeof window.history.replaceState === 'function') {
+				window.history.replaceState(null, '', L.url('admin/system/crontab'));
+			}
+		} catch (e) {}
+
+		try {
+			if (window.sessionStorage) {
+				const keysToRemove = [];
+				for (let i = 0; i < window.sessionStorage.length; i++) {
+					const k = window.sessionStorage.key(i);
+					const v = k ? window.sessionStorage.getItem(k) : '';
+					if (v && v.indexOf('admin/system/crontab/wizard') !== -1)
+						keysToRemove.push(k);
+				}
+				keysToRemove.forEach(function(k) { window.sessionStorage.removeItem(k); });
+			}
+		} catch (e) {}
+
+		try {
+			if (typeof document !== 'undefined' && document.querySelector) {
+				const staleTab = document.querySelector('#tabmenu a[href*="/admin/system/crontab/wizard"]');
+				if (staleTab) {
+					const tabMenu = document.getElementById('tabmenu');
+					if (tabMenu) tabMenu.style.display = 'none';
+				}
+			}
+		} catch (e) {}
+	},
+
 	initDefaultState: function(useWildcard) {
 		this.specialMode = null;
+		if (!this.runningKeys)
+			this.runningKeys = new Set();
+		if (!this.lastRunMap)
+			this.lastRunMap = new Map();
 		this.fieldState = {
 			minute:  { mode: useWildcard ? 'any' : 'select', selected: useWildcard ? new Set() : new Set([0]), step: 5, custom: '' },
 			hour:    { mode: useWildcard ? 'any' : 'select', selected: useWildcard ? new Set() : new Set([4]), step: 2, custom: '' },
@@ -111,6 +153,216 @@ return view.extend({
 
 	_pad2: function(n) {
 		return n < 10 ? '0' + n : '' + n;
+	},
+
+	_taskRunKey: function(task) {
+		return 'task:' + task.lineIndex + ':' + task.command;
+	},
+
+	isHighImpactCommand: function(cmd) {
+		if (!cmd) return false;
+		if (/\b(reboot|poweroff|halt|sysupgrade)\b/.test(cmd))
+			return true;
+		if (/\/etc\/init\.d\/network\s+(restart|stop|reload)\b/.test(cmd))
+			return true;
+		if (/\bifdown\b/.test(cmd))
+			return true;
+		return false;
+	},
+
+	handleRunCommand: function(command, titleNote, runKey) {
+		const self = this;
+		const cmd = (command || '').trim();
+		const key = runKey || '__editor_test__';
+
+		if (!cmd) {
+			ui.addNotification(null, E('p', _('Please enter the command to execute.')), 'info');
+			const cmdEl = this._el('cw_cmd_input');
+			if (cmdEl) cmdEl.focus();
+			return;
+		}
+
+		if (this.runningKeys && this.runningKeys.has(key))
+			return;
+
+		if (!this.isHighImpactCommand(cmd))
+			return this.executeCommandNow(cmd, titleNote, key, 'fg');
+
+		const sleepRebootMatch = cmd.match(/^\s*sleep\s+\d+\s*&&\s*(.+\breboot\b.*)$/);
+		const actionBtns = [
+			E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-neutral',
+				'click': ui.hideModal
+			}, [ _('Cancel') ])
+		];
+
+		if (sleepRebootMatch) {
+			const fastCmd = sleepRebootMatch[1].trim();
+			actionBtns.push(E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-action',
+				'click': function() {
+					ui.hideModal();
+					self.executeCommandNow(cmd, titleNote, key, 'bg');
+				}
+			}, [ _('Run with Original Delay') ]));
+			actionBtns.push(E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-remove',
+				'click': function() {
+					ui.hideModal();
+					self.executeCommandNow(fastCmd, titleNote, key, 'bg');
+				}
+			}, [ _('Skip Delay & Reboot Now') ]));
+		} else {
+			actionBtns.push(E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-remove',
+				'click': function() {
+					ui.hideModal();
+					self.executeCommandNow(cmd, titleNote, key, 'bg');
+				}
+			}, [ _('Run Now') ]));
+		}
+
+		ui.showModal(_('Confirm Immediate Execution'), [
+			E('p', {}, [
+				_('This command contains a system reboot or network reset operation, which may temporarily disconnect your browser session. Continue?')
+			]),
+			E('div', {
+				'style': 'padding:10px 12px;border-radius:6px;background:var(--cw-subsurface);border:1px solid var(--cw-border);margin:10px 0;'
+			}, [
+				titleNote ? E('div', { 'style': 'font-weight:700;margin-bottom:4px;' }, [ titleNote ]) : '',
+				E('code', { 'class': 'cw-cmd-code' }, [ cmd ])
+			]),
+			E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;' }, actionBtns)
+		]);
+	},
+
+	syncTestRunButton: function() {
+		const btn = this._el('cw_test_run_btn');
+		if (!btn) return;
+		const isRunning = this.runningKeys && this.runningKeys.has('__editor_test__');
+		btn.disabled = !!isRunning;
+		btn.textContent = isRunning ? _('Running...') : _('Test Run');
+	},
+
+	executeCommandNow: function(cmd, titleNote, runKey, mode) {
+		const self = this;
+		const execMode = mode || 'fg';
+		this.runningKeys.add(runKey);
+		this.renderTasksSection();
+		this.syncTestRunButton();
+
+		const t0 = Date.now();
+		return fs.exec(RUNNER_PATH, [], {
+			CW_CMD: cmd,
+			CW_MODE: execMode
+		}).then(function(res) {
+			self.runningKeys.delete(runKey);
+			const elapsed = Math.max(0.01, (Date.now() - t0) / 1000);
+			const duration = elapsed >= 1 ? elapsed.toFixed(1) : elapsed.toFixed(2);
+			const now = new Date();
+			const timeStr = self._pad2(now.getHours()) + ':' + self._pad2(now.getMinutes()) + ':' + self._pad2(now.getSeconds());
+
+			const code = (res && typeof res.code === 'number') ? res.code : 0;
+			const stdout = (res && res.stdout) ? String(res.stdout) : '';
+			const stderr = (res && res.stderr) ? String(res.stderr) : '';
+
+			const record = {
+				code: code,
+				stdout: stdout,
+				stderr: stderr,
+				duration: duration,
+				timeStr: timeStr,
+				mode: execMode,
+				command: cmd,
+				titleNote: titleNote || ''
+			};
+
+			if (runKey !== '__editor_test__')
+				self.lastRunMap.set(runKey, record);
+
+			self.renderTasksSection();
+			self.syncTestRunButton();
+
+			if (execMode === 'bg') {
+				notifyToast(_('Triggered in background: %s').format(titleNote || cmd), 'info', 4500);
+				return;
+			}
+
+			if (code === 0 && !stdout.trim() && !stderr.trim()) {
+				notifyToast(_('Task executed successfully (%ss, no console output)').format(duration), 'info', 3500);
+				return;
+			}
+
+			self.showRunResultModal(record, runKey);
+		}).catch(function(e) {
+			self.runningKeys.delete(runKey);
+			self.renderTasksSection();
+			self.syncTestRunButton();
+			ui.addNotification(null, E('p', _('Execution failed: %s').format(e && e.message ? e.message : String(e))), 'danger');
+		});
+	},
+
+	showRunResultModal: function(record, runKey) {
+		const self = this;
+		let statusCls = 'cw-run-status-ok';
+		let statusText = _('Succeeded (exit code 0, %ss)').format(record.duration);
+
+		if (record.mode === 'bg') {
+			statusCls = 'cw-run-status-bg';
+			statusText = _('Dispatched in background at %s').format(record.timeStr);
+		} else if (record.code === 124) {
+			statusCls = 'cw-run-status-bg';
+			statusText = _('Still running in background (>15s)');
+		} else if (record.code !== 0) {
+			statusCls = 'cw-run-status-err';
+			statusText = _('Failed (exit code %d, %ss)').format(record.code, record.duration);
+		}
+
+		const outBlocks = [];
+		if (record.stdout && record.stdout.length > 0) {
+			outBlocks.push(E('div', { 'class': 'cw-console-label' }, [ _('Standard Output (stdout):') ]));
+			outBlocks.push(E('pre', { 'class': 'cw-console-pre' }, [ record.stdout ]));
+		}
+		if (record.stderr && record.stderr.length > 0) {
+			outBlocks.push(E('div', { 'class': 'cw-console-label is-err' }, [ _('Error Output (stderr):') ]));
+			outBlocks.push(E('pre', { 'class': 'cw-console-pre is-err' }, [ record.stderr ]));
+		}
+		if (outBlocks.length === 0) {
+			outBlocks.push(E('div', { 'class': 'cw-console-empty' }, [ _('No console output returned.') ]));
+		}
+
+		ui.showModal(_('Task Execution Result'), [
+			E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;' }, [
+				E('span', { 'class': 'cw-run-status-pill ' + statusCls }, [ statusText ]),
+				E('span', { 'style': 'font-size:12px;color:var(--cw-muted);' }, [ record.timeStr ])
+			]),
+			E('div', {
+				'style': 'padding:8px 10px;border-radius:6px;background:var(--cw-subsurface);border:1px solid var(--cw-border);margin-bottom:10px;'
+			}, [
+				record.titleNote ? E('div', { 'style': 'font-weight:700;font-size:12px;margin-bottom:4px;' }, [ record.titleNote ]) : '',
+				E('code', { 'class': 'cw-cmd-code' }, [ record.command ])
+			]),
+			E('div', {}, outBlocks),
+			E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;justify-content:flex-end;gap:8px;' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cw-btn-run',
+					'click': function() {
+						ui.hideModal();
+						self.handleRunCommand(record.command, record.titleNote, runKey);
+					}
+				}, [ _('Run Again') ]),
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-neutral',
+					'click': ui.hideModal
+				}, [ _('Close') ])
+			])
+		]);
 	},
 
 	_parseAtom: function(token, meta) {
@@ -731,6 +983,7 @@ return view.extend({
 
 				--cw-warn-bg: #fffbeb; --cw-warn-border: #f59e0b; --cw-warn-fg: #92400e;
 				--cw-info-bg: #eff6ff; --cw-info-border: #60a5fa; --cw-info-fg: #1e40af;
+				--cw-err-bg: #fef2f2;  --cw-err-border: #f87171;  --cw-err-fg: #991b1b;
 			}
 
 			html[data-darkmode="true"] {
@@ -756,6 +1009,7 @@ return view.extend({
 
 				--cw-warn-bg: rgba(245, 158, 11, 0.14); --cw-warn-border: #d97706; --cw-warn-fg: #fde68a;
 				--cw-info-bg: rgba(59, 130, 246, 0.14); --cw-info-border: #3b82f6; --cw-info-fg: #bfdbfe;
+				--cw-err-bg: rgba(239, 68, 68, 0.14);   --cw-err-border: #ef4444;  --cw-err-fg: #fecaca;
 			}
 
 			.cw-wrap { color: var(--cw-text); }
@@ -849,7 +1103,7 @@ return view.extend({
 				background: var(--cw-row-hover);
 			}
 			.cw-task-row.is-paused {
-				opacity: 0.68;
+				opacity: 0.72;
 			}
 			.cw-task-row.is-editing-row {
 				background: var(--cw-edit-bg) !important;
@@ -951,6 +1205,103 @@ return view.extend({
 				align-items: center;
 				gap: 6px;
 				white-space: nowrap;
+			}
+			.cw-btn-run {
+				background: var(--cw-hour-bg) !important;
+				color: var(--cw-hour-fg) !important;
+				border: 1px solid rgba(22, 163, 74, 0.35) !important;
+				font-weight: 600 !important;
+			}
+			.cw-btn-run:hover:not([disabled]) {
+				filter: brightness(0.96);
+			}
+			.cw-btn-run[disabled] {
+				opacity: 0.65;
+				cursor: wait;
+			}
+			.cw-lastrun-tag {
+				display: inline-flex;
+				align-items: center;
+				gap: 4px;
+				margin-top: 5px;
+				padding: 2px 8px;
+				border-radius: 4px;
+				font-size: 11px;
+				font-weight: 600;
+				cursor: pointer;
+				border: 1px solid transparent;
+			}
+			.cw-lastrun-ok {
+				background: var(--cw-hour-bg);
+				color: var(--cw-hour-fg);
+			}
+			.cw-lastrun-bg {
+				background: var(--cw-info-bg);
+				color: var(--cw-info-fg);
+				border-color: var(--cw-info-border);
+			}
+			.cw-lastrun-err {
+				background: var(--cw-err-bg);
+				color: var(--cw-err-fg);
+				border-color: var(--cw-err-border);
+			}
+			.cw-run-status-pill {
+				display: inline-block;
+				padding: 3px 10px;
+				border-radius: 999px;
+				font-size: 12px;
+				font-weight: 700;
+			}
+			.cw-run-status-ok  { background: var(--cw-hour-bg); color: var(--cw-hour-fg); }
+			.cw-run-status-bg  { background: var(--cw-info-bg); color: var(--cw-info-fg); border: 1px solid var(--cw-info-border); }
+			.cw-run-status-err { background: var(--cw-err-bg);  color: var(--cw-err-fg);  border: 1px solid var(--cw-err-border); }
+
+			.cw-console-label {
+				font-size: 12px;
+				font-weight: 700;
+				color: var(--cw-muted);
+				margin: 8px 0 4px 0;
+			}
+			.cw-console-label.is-err {
+				color: var(--cw-err-fg);
+			}
+			.cw-console-pre {
+				margin: 0 0 8px 0;
+				padding: 10px 12px;
+				border-radius: 6px;
+				background: var(--cw-code-bg);
+				border: 1px solid var(--cw-border);
+				color: var(--cw-text);
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				font-size: 12px;
+				line-height: 1.45;
+				max-height: 280px;
+				overflow: auto;
+				white-space: pre-wrap;
+				word-break: break-all;
+			}
+			.cw-console-pre.is-err {
+				background: var(--cw-err-bg);
+				border-color: var(--cw-err-border);
+				color: var(--cw-err-fg);
+			}
+			.cw-console-empty {
+				padding: 14px;
+				text-align: center;
+				font-size: 12px;
+				color: var(--cw-muted);
+				background: var(--cw-subsurface);
+				border: 1px dashed var(--cw-border);
+				border-radius: 6px;
+			}
+			.cw-cmd-input-row {
+				display: grid;
+				grid-template-columns: 1fr auto;
+				gap: 8px;
+				align-items: center;
+			}
+			@media (max-width: 560px) {
+				.cw-cmd-input-row { grid-template-columns: 1fr; }
 			}
 			.cw-empty {
 				text-align: center;
@@ -1349,6 +1700,10 @@ return view.extend({
 
 		const rows = this.tasks.map(function(task) {
 			const isEditing = self.editingTaskId === task.id;
+			const runKey = self._taskRunKey(task);
+			const isRunning = self.runningKeys && self.runningKeys.has(runKey);
+			const lastRun = self.lastRunMap ? self.lastRunMap.get(runKey) : null;
+
 			const human = self.describeSchedule(
 				task.minute, task.hour, task.day, task.month, task.weekday,
 				task.isSpecial ? task.special : null
@@ -1365,9 +1720,39 @@ return view.extend({
 					nextNode = E('span', { 'class': 'cw-next-tag', 'style': 'color:var(--cw-warn-fg);border-color:var(--cw-warn-border)' }, [ _('Never triggers') ]);
 			}
 
+			let lastRunNode = '';
+			if (lastRun) {
+				let lrCls = 'cw-lastrun-ok';
+				let lrLabel = _('Last run %s: OK (%ss)').format(lastRun.timeStr, lastRun.duration);
+				if (lastRun.mode === 'bg' || lastRun.code === 124) {
+					lrCls = 'cw-lastrun-bg';
+					lrLabel = _('Last run %s: Running in background').format(lastRun.timeStr);
+				} else if (lastRun.code !== 0) {
+					lrCls = 'cw-lastrun-err';
+					lrLabel = _('Last run %s: Exit %d').format(lastRun.timeStr, lastRun.code);
+				}
+				lastRunNode = E('div', {}, [
+					E('button', {
+						'type': 'button',
+						'class': 'cw-lastrun-tag ' + lrCls,
+						'title': _('Click to view execution result'),
+						'click': function() { self.showRunResultModal(lastRun, runKey); }
+					}, [ lrLabel ])
+				]);
+			}
+
 			const rowCls = ['cw-task-row'];
 			if (!task.enabled) rowCls.push('is-paused');
 			if (isEditing) rowCls.push('is-editing-row');
+
+			const runBtnAttrs = {
+				'type': 'button',
+				'class': 'cbi-button cw-btn-run',
+				'title': _('Execute this task command immediately'),
+				'click': function() { self.handleRunCommand(task.command, task.note, runKey); }
+			};
+			if (isRunning)
+				runBtnAttrs.disabled = 'disabled';
 
 			return E('tr', { 'class': rowCls.join(' ') }, [
 				E('td', { 'style': 'width:90px' }, [
@@ -1394,10 +1779,12 @@ return view.extend({
 				]),
 				E('td', {}, [
 					task.note ? E('div', { 'class': 'cw-task-note' }, [ task.note ]) : '',
-					E('code', { 'class': 'cw-cmd-code' }, [ task.command ])
+					E('code', { 'class': 'cw-cmd-code' }, [ task.command ]),
+					lastRunNode
 				]),
-				E('td', { 'style': 'width:140px' }, [
+				E('td', { 'style': 'width:210px' }, [
 					E('div', { 'class': 'cw-row-actions' }, [
+						E('button', runBtnAttrs, [ isRunning ? _('Running...') : _('Run') ]),
 						E('button', {
 							'type': 'button',
 							'class': 'cbi-button cbi-button-action',
@@ -1480,6 +1867,9 @@ return view.extend({
 			this.exitEditMode(true);
 		else if (this.editingTaskId !== null && this.editingTaskId > task.id)
 			this.editingTaskId--;
+
+		if (this.lastRunMap)
+			this.lastRunMap.delete(this._taskRunKey(task));
 
 		const indices = [task.lineIndex];
 		if (task.noteLineIndex >= 0)
@@ -2148,6 +2538,7 @@ return view.extend({
 	},
 
 	render: function(initialContent) {
+		this.cleanLegacyMenuState();
 		this.addStyles();
 		this.initDefaultState(false);
 		this.parseCrontabContent(initialContent || '');
@@ -2185,9 +2576,9 @@ return view.extend({
 		});
 
 		const root = E('div', { 'class': 'cbi-map cw-wrap' }, [
-			E('h2', {}, [ _('Graphical Crontab Configurator') ]),
+			E('h2', {}, [ _('Scheduled Tasks') ]),
 			E('div', { 'class': 'cbi-map-descr' }, [
-				_('Visually manage, create, and edit system scheduled tasks (crontab) with quick presets and real-time schedule preview.')
+				_('This is the system crontab in which scheduled tasks can be defined. Visually manage, edit, and run tasks below, or edit the raw crontab file directly.')
 			]),
 
 			/* Section 1: Visual Task List */
@@ -2212,7 +2603,7 @@ return view.extend({
 							'type': 'button',
 							'class': 'cbi-button cbi-button-neutral',
 							'click': function() { self.openRawModal(); }
-						}, [ _('Raw File') ]),
+						}, [ _('Edit Raw Crontab') ]),
 						E('button', {
 							'type': 'button',
 							'class': 'cbi-button cbi-button-neutral',
@@ -2273,13 +2664,30 @@ return view.extend({
 
 				E('div', {}, [
 					E('label', { 'class': 'cw-field-label', 'for': 'cw_cmd_input' }, [ _('Command to execute:') ]),
-					E('input', {
-						'id': 'cw_cmd_input',
-						'type': 'text',
-						'class': 'cbi-input-text cw-input-full cw-input-mono',
-						'placeholder': _('Enter shell command or script path, e.g. /usr/bin/backup.sh or ifup wan'),
-						'input': function() { self.updatePreview(); }
-					})
+					E('div', { 'class': 'cw-cmd-input-row' }, [
+						E('input', {
+							'id': 'cw_cmd_input',
+							'type': 'text',
+							'class': 'cbi-input-text cw-input-full cw-input-mono',
+							'placeholder': _('Enter shell command or script path, e.g. /usr/bin/backup.sh or ifup wan'),
+							'input': function() { self.updatePreview(); }
+						}),
+						E('button', {
+							'id': 'cw_test_run_btn',
+							'type': 'button',
+							'class': 'cbi-button cw-btn-run',
+							'title': _('Execute the command above right now to test it'),
+							'click': function() {
+								const cmdEl = self._el('cw_cmd_input');
+								const noteEl = self._el('cw_note_input');
+								self.handleRunCommand(
+									cmdEl ? cmdEl.value : '',
+									noteEl ? noteEl.value.trim() : '',
+									'__editor_test__'
+								);
+							}
+						}, [ _('Test Run') ])
+					])
 				]),
 
 				E('div', { 'class': 'cw-form-grid' }, [
