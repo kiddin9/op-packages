@@ -256,10 +256,7 @@ return view.extend({
 		this.syncTestRunButton();
 
 		const t0 = Date.now();
-		return fs.exec(RUNNER_PATH, [], {
-			CW_CMD: cmd,
-			CW_MODE: execMode
-		}).then(function(res) {
+		return fs.exec(RUNNER_PATH, [execMode, cmd]).then(function(res) {
 			self.runningKeys.delete(runKey);
 			const elapsed = Math.max(0.01, (Date.now() - t0) / 1000);
 			const duration = elapsed >= 1 ? elapsed.toFixed(1) : elapsed.toFixed(2);

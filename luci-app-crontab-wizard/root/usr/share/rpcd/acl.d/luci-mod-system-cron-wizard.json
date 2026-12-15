@@ -15,7 +15,8 @@
 				"/etc/init.d/cron": [ "exec" ],
 				"/etc/init.d/cron reload": [ "exec" ],
 				"/etc/init.d/cron restart": [ "exec" ],
-				"/usr/libexec/crontab-wizard-run": [ "exec" ]
+				"/usr/libexec/crontab-wizard-run": [ "exec" ],
+				"/usr/libexec/crontab-wizard-run *": [ "exec" ]
 			},
 			"ubus": {
 				"file": [ "exec", "write" ]
@@ -25,9 +26,11 @@
 	"luci-mod-system-cron": {
 		"write": {
 			"file": {
+				"/etc/init.d/cron": [ "exec" ],
 				"/etc/init.d/cron reload": [ "exec" ],
 				"/etc/init.d/cron restart": [ "exec" ],
-				"/usr/libexec/crontab-wizard-run": [ "exec" ]
+				"/usr/libexec/crontab-wizard-run": [ "exec" ],
+				"/usr/libexec/crontab-wizard-run *": [ "exec" ]
 			},
 			"ubus": {
 				"file": [ "exec", "write" ]

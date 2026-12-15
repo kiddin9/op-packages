@@ -8,8 +8,17 @@ export SHELL="/bin/sh"
 
 cd /root 2>/dev/null || cd /
 
-CMD="$CW_CMD"
-MODE="${CW_MODE:-fg}"
+if [ "$#" -ge 2 ]; then
+	MODE="$1"
+	CMD="$2"
+elif [ "$#" -eq 1 ]; then
+	MODE="fg"
+	CMD="$1"
+else
+	MODE="${CW_MODE:-fg}"
+	CMD="$CW_CMD"
+fi
+
 MAX_SEC="${CW_TIMEOUT:-15}"
 
 if [ -z "$CMD" ]; then
