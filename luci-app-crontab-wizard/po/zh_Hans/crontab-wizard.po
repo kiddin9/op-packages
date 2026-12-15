@@ -10,444 +10,6 @@ msgstr ""
 msgid "Scheduled Tasks"
 msgstr "计划任务"
 
-msgid "This is the system crontab in which scheduled tasks can be defined. Visually manage, edit, and run tasks below, or edit the raw crontab file directly."
-msgstr "管理系统计划任务 (crontab)，支持可视化点选配置、快捷预设、原位编辑、一键执行以及原始配置文件直接编辑。"
-
-msgid "Configured Scheduled Tasks"
-msgstr "已配置的计划任务"
-
-msgid "Total: %d"
-msgstr "共 %d 项"
-
-msgid "Active: %d"
-msgstr "启用 %d"
-
-msgid "Paused: %d"
-msgstr "已暂停 %d"
-
-msgid "+ New Task"
-msgstr "+ 新建任务"
-
-msgid "Edit Raw Crontab"
-msgstr "编辑原始配置"
-
-msgid "Refresh"
-msgstr "刷新"
-
-msgid "Task list refreshed"
-msgstr "任务列表已刷新"
-
-msgid "No scheduled tasks configured yet. Use the visual configurator below to add your first task."
-msgstr "当前暂无计划任务，请在下方可视化配置器中添加您的第一个任务。"
-
-msgid "Status"
-msgstr "状态"
-
-msgid "Schedule & Expression"
-msgstr "执行周期与表达式"
-
-msgid "Task Note & Command"
-msgstr "任务备注与执行命令"
-
-msgid "Actions"
-msgstr "操作"
-
-msgid "Enabled"
-msgstr "启用"
-
-msgid "Paused"
-msgstr "已暂停"
-
-msgid "Click to enable or pause this task"
-msgstr "点击启用或暂停此计划任务"
-
-msgid "Next: %s"
-msgstr "下次：%s"
-
-msgid "Never triggers"
-msgstr "不会触发"
-
-msgid "Run"
-msgstr "执行"
-
-msgid "Running..."
-msgstr "执行中..."
-
-msgid "Execute this task command immediately"
-msgstr "立即执行此计划任务命令"
-
-msgid "Test Run"
-msgstr "测试执行"
-
-msgid "Execute the command above right now to test it"
-msgstr "立即运行上方命令以测试执行效果"
-
-msgid "Confirm Immediate Execution"
-msgstr "确认立即执行任务"
-
-msgid "This command contains a system reboot or network reset operation, which may temporarily disconnect your browser session. Continue?"
-msgstr "该命令包含系统重启或网络重置操作，立即执行可能会导致当前管理页面连接暂时中断。是否继续执行？"
-
-msgid "Run with Original Delay"
-msgstr "按原命令延时执行"
-
-msgid "Skip Delay & Reboot Now"
-msgstr "跳过延时并立即重启"
-
-msgid "Run Now"
-msgstr "立即执行"
-
-msgid "Triggered in background: %s"
-msgstr "已在后台触发执行：%s"
-
-msgid "Task executed successfully (%ss, no console output)"
-msgstr "任务执行成功（耗时 %s 秒，无控制台输出）"
-
-msgid "Execution failed: %s"
-msgstr "执行调用失败：%s"
-
-msgid "Task Execution Result"
-msgstr "任务执行结果"
-
-msgid "Succeeded (exit code 0, %ss)"
-msgstr "执行成功（退出码 0，耗时 %s 秒）"
-
-msgid "Dispatched in background at %s"
-msgstr "已于 %s 提交至后台执行"
-
-msgid "Still running in background (>15s)"
-msgstr "任务仍在后台继续运行（已超过 15 秒）"
-
-msgid "Failed (exit code %d, %ss)"
-msgstr "执行失败（退出码 %d，耗时 %s 秒）"
-
-msgid "Standard Output (stdout):"
-msgstr "标准输出 (stdout)："
-
-msgid "Error Output (stderr):"
-msgstr "错误输出 (stderr)："
-
-msgid "No console output returned."
-msgstr "命令未返回任何控制台输出。"
-
-msgid "Run Again"
-msgstr "再次执行"
-
-msgid "Close"
-msgstr "关闭"
-
-msgid "Last run %s: OK (%ss)"
-msgstr "上次执行 %s：成功 (%s 秒)"
-
-msgid "Last run %s: Running in background"
-msgstr "上次执行 %s：后台运行中"
-
-msgid "Last run %s: Exit %d"
-msgstr "上次执行 %s：退出码 %d"
-
-msgid "Click to view execution result"
-msgstr "点击查看上次手动执行的详细输出"
-
-msgid "Edit"
-msgstr "编辑"
-
-msgid "Editing"
-msgstr "编辑中"
-
-msgid "Delete"
-msgstr "删除"
-
-msgid "Task enabled"
-msgstr "计划任务已启用"
-
-msgid "Task paused"
-msgstr "计划任务已暂停"
-
-msgid "Delete Scheduled Task"
-msgstr "删除计划任务"
-
-msgid "Are you sure you want to delete this scheduled task?"
-msgstr "确定要删除以下计划任务吗？删除后将立即从系统中移除。"
-
-msgid "Cancel"
-msgstr "取消"
-
-msgid "Confirm Delete"
-msgstr "确认删除"
-
-msgid "Scheduled task deleted"
-msgstr "计划任务已删除"
-
-msgid "Edit Raw Crontab File (/etc/crontabs/root)"
-msgstr "编辑原始计划任务文件 (/etc/crontabs/root)"
-
-msgid "Directly view or edit /etc/crontabs/root. Environment variables and comments are preserved."
-msgstr "直接查看或编辑 /etc/crontabs/root 原始内容，环境变量与自定义注释均会完整保留。"
-
-msgid "Save File"
-msgstr "保存文件"
-
-msgid "Crontab file saved"
-msgstr "计划任务文件已保存"
-
-msgid "Create Scheduled Task"
-msgstr "新建计划任务"
-
-msgid "Edit Scheduled Task"
-msgstr "编辑计划任务"
-
-msgid "Cancel Edit"
-msgstr "取消编辑"
-
-msgid "Save Changes"
-msgstr "保存修改"
-
-msgid "Save as New Task"
-msgstr "另存为新任务"
-
-msgid "Add Scheduled Task"
-msgstr "添加到计划任务"
-
-msgid "Reset"
-msgstr "重置"
-
-msgid "1. Choose Execution Schedule"
-msgstr "1. 选择执行时间规则"
-
-msgid "Click tiles directly to select single or multiple values without holding Ctrl"
-msgstr "直接点击数字或选项即可单选/多选（无需按住 Ctrl 键）"
-
-msgid "Quick Presets:"
-msgstr "快捷周期预设："
-
-msgid "Every 5 min"
-msgstr "每 5 分钟"
-
-msgid "Every 15 min"
-msgstr "每 15 分钟"
-
-msgid "Every 30 min"
-msgstr "每 30 分钟"
-
-msgid "Hourly"
-msgstr "每小时整点"
-
-msgid "Every 6 hours"
-msgstr "每 6 小时"
-
-msgid "Daily 04:00"
-msgstr "每天 04:00"
-
-msgid "Weekdays 08:00"
-msgstr "工作日 08:00"
-
-msgid "Monday 04:00"
-msgstr "每周一 04:00"
-
-msgid "Monthly 1st 04:00"
-msgstr "每月 1 日 04:00"
-
-msgid "Minute (0-59)"
-msgstr "分钟 (0-59)"
-
-msgid "Hour (0-23)"
-msgstr "小时 (0-23)"
-
-msgid "Day of Month (1-31)"
-msgstr "日期 (1-31)"
-
-msgid "Month (1-12)"
-msgstr "月份 (1-12)"
-
-msgid "Day of Week"
-msgstr "星期"
-
-msgid "Every (*)"
-msgstr "不限 (*)"
-
-msgid "Specific"
-msgstr "指定"
-
-msgid "Interval (*/N)"
-msgstr "间隔 (*/N)"
-
-msgid "Mon-Fri"
-msgstr "工作日"
-
-msgid "Sat-Sun"
-msgstr "周末"
-
-msgid "Every %d"
-msgstr "每 %d"
-
-msgid "Run every"
-msgstr "每隔"
-
-msgid "minutes"
-msgstr "分钟"
-
-msgid "hours"
-msgstr "小时"
-
-msgid "days"
-msgstr "天"
-
-msgid "months"
-msgstr "个月"
-
-msgid "Advanced field expression:"
-msgstr "高级字段表达式："
-
-msgid "Special trigger \"%s\" is selected (runs once at system boot)."
-msgstr "当前使用特殊触发器 \"%s\"（在系统启动时执行一次）。"
-
-msgid "Switch to Time Schedule"
-msgstr "切换为常规时间规则"
-
-msgid "2. Set Command & Note"
-msgstr "2. 设置执行命令与备注"
-
-msgid "Common Commands:"
-msgstr "常用命令模板："
-
-msgid "Reconnect WAN"
-msgstr "重连 WAN 接口"
-
-msgid "Reconnect WAN interface"
-msgstr "定时重连 WAN 接口"
-
-msgid "Reload Wi-Fi"
-msgstr "重启无线 Wi-Fi"
-
-msgid "Reload wireless radio"
-msgstr "定时重启无线 Wi-Fi"
-
-msgid "Restart Network"
-msgstr "重启网络服务"
-
-msgid "Restart network service"
-msgstr "定时重启网络服务"
-
-msgid "Reload Firewall"
-msgstr "重载防火墙"
-
-msgid "Reload firewall rules"
-msgstr "定时重载防火墙规则"
-
-msgid "Restart DNS"
-msgstr "重启 DNS 服务"
-
-msgid "Restart Dnsmasq service"
-msgstr "定时重启 Dnsmasq 服务"
-
-msgid "Drop RAM Cache"
-msgstr "释放内存缓存"
-
-msgid "Free system pagecache"
-msgstr "定时清理系统内存缓存"
-
-msgid "Safe Reboot"
-msgstr "安全重启系统"
-
-msgid "Scheduled safe system reboot"
-msgstr "定时安全重启路由器"
-
-msgid "Command to execute:"
-msgstr "要执行的命令："
-
-msgid "Enter shell command or script path, e.g. /usr/bin/backup.sh or ifup wan"
-msgstr "输入 Shell 命令或脚本完整路径，例如：/usr/bin/backup.sh 或 ifup wan"
-
-msgid "Task note (optional):"
-msgstr "任务备注（可选）："
-
-msgid "Optional remark to identify what this task does"
-msgstr "可选备注，用于标记该任务的用途（将作为注释保存在配置文件中）"
-
-msgid "Enable this task"
-msgstr "启用此任务"
-
-msgid "3. Schedule Preview & Expression"
-msgstr "3. 实时预览与表达式校验"
-
-msgid "Please enter command..."
-msgstr "待输入执行命令..."
-
-msgid "Rule Summary:"
-msgstr "执行规则说明："
-
-msgid "Upcoming Executions:"
-msgstr "预计下次执行时间："
-
-msgid "Triggered on system boot"
-msgstr "系统启动时触发执行"
-
-msgid "No matching calendar date found"
-msgstr "无匹配的日历日期"
-
-msgid "Warning: The selected day and month combination never occurs (e.g. Feb 31). This task will never run."
-msgstr "警告：所选日期与月份组合在日历中不存在（例如 2 月 31 日），该任务永远不会执行。"
-
-msgid "Notice: Minute is set to Every (*), so the command will execute 60 times (once every minute) during the selected hour(s)."
-msgstr "注意：当前“分钟”设为“不限 (*)”，在所选小时内每分钟都会执行一次（共 60 次）。若只需整点执行一次，请点击右侧按钮。"
-
-msgid "Set Minute to 00"
-msgstr "设为 00 分（整点执行）"
-
-msgid "Tip: When both Day of Month and Day of Week are restricted, standard Cron triggers when EITHER condition matches (OR logic)."
-msgstr "提示：Cron 标准中同时指定“日期”和“星期”时为“或 (OR)”关系，满足其中任意一项即会触发执行。"
-
-msgid "Warning: Running a reboot command every minute or every few minutes may put the router into a reboot loop!"
-msgstr "高危警告：按分钟高频执行重启命令会导致路由器陷入无限重启循环，请务必确认执行周期！"
-
-msgid "Tip: On routers without a hardware RTC clock, bare \"reboot\" in cron can cause a boot loop. Adding sleep and updating /etc/banner prevents this."
-msgstr "防循环建议：在无硬件时钟 (RTC) 的路由器上直接执行 reboot 可能导致无限重启，建议先延时并更新时间戳后再重启。"
-
-msgid "Use Safe Reboot Command"
-msgstr "替换为防循环安全重启命令"
-
-msgid "Cron Schedule Expression (5 fields, editable or paste a full cron line):"
-msgstr "Cron 时间表达式（5 段格式，可直接修改或粘贴完整计划任务行自动解析）："
-
-msgid "Copy Cron Line"
-msgstr "复制完整条目"
-
-msgid "Copied to clipboard: %s"
-msgstr "已复制到剪贴板：%s"
-
-msgid "Invalid cron schedule expression. Please check the 5 time fields."
-msgstr "Cron 时间表达式格式无效，请检查 5 个时间字段。"
-
-msgid "Please enter the command to execute."
-msgstr "请输入要执行的命令。"
-
-msgid "Scheduled task updated"
-msgstr "计划任务修改已保存"
-
-msgid "This scheduled task already exists: %s"
-msgstr "已存在相同的计划任务：%s"
-
-msgid "Added entry to cron"
-msgstr "已成功添加至计划任务"
-
-msgid "Error: %s"
-msgstr "错误：%s"
-
-msgid "Min:"
-msgstr "分"
-
-msgid "Hour:"
-msgstr "时"
-
-msgid "Day:"
-msgstr "日"
-
-msgid "Month:"
-msgstr "月"
-
-msgid "Week:"
-msgstr "周"
-
 msgid "Sunday"
 msgstr "星期日"
 
@@ -504,6 +66,321 @@ msgstr "十一月"
 
 msgid "December"
 msgstr "十二月"
+
+msgid "Every 5 min"
+msgstr "每 5 分钟"
+
+msgid "Every 15 min"
+msgstr "每 15 分钟"
+
+msgid "Every 30 min"
+msgstr "每 30 分钟"
+
+msgid "Hourly"
+msgstr "每小时整点"
+
+msgid "Every 6 hours"
+msgstr "每 6 小时"
+
+msgid "Daily 04:00"
+msgstr "每天 04:00"
+
+msgid "Weekdays 08:00"
+msgstr "工作日 08:00"
+
+msgid "Monday 04:00"
+msgstr "每周一 04:00"
+
+msgid "Monthly 1st 04:00"
+msgstr "每月 1 日 04:00"
+
+msgid "Reconnect WAN"
+msgstr "重连 WAN 接口"
+
+msgid "Reconnect WAN interface"
+msgstr "定时重连 WAN 接口"
+
+msgid "Reload Wi-Fi"
+msgstr "重启无线 Wi-Fi"
+
+msgid "Reload wireless radio"
+msgstr "定时重启无线 Wi-Fi"
+
+msgid "Restart Network"
+msgstr "重启网络服务"
+
+msgid "Restart network service"
+msgstr "定时重启网络服务"
+
+msgid "Reload Firewall"
+msgstr "重载防火墙"
+
+msgid "Reload firewall rules"
+msgstr "定时重载防火墙规则"
+
+msgid "Restart DNS"
+msgstr "重启 DNS 服务"
+
+msgid "Restart Dnsmasq service"
+msgstr "定时重启 Dnsmasq 服务"
+
+msgid "Drop RAM Cache"
+msgstr "释放内存缓存"
+
+msgid "Free system pagecache"
+msgstr "定时清理系统内存缓存"
+
+msgid "Safe Reboot"
+msgstr "安全重启系统"
+
+msgid "Scheduled safe system reboot"
+msgstr "定时安全重启路由器"
+
+msgid "Please enter the command to execute."
+msgstr "请输入要执行的命令。"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Run with Original Delay"
+msgstr "按原命令延时执行"
+
+msgid "Skip Delay & Reboot Now"
+msgstr "跳过延时并立即重启"
+
+msgid "Run Now"
+msgstr "立即执行"
+
+msgid "Confirm Immediate Execution"
+msgstr "确认立即执行任务"
+
+msgid "This command contains a system reboot or network reset operation, which may temporarily disconnect your browser session. Continue?"
+msgstr "该命令包含系统重启或网络重置操作，立即执行可能会导致当前管理页面连接暂时中断。是否继续执行？"
+
+msgid "Running..."
+msgstr "执行中..."
+
+msgid "Test Run"
+msgstr "测试执行"
+
+msgid "Triggered in background: %s"
+msgstr "已在后台触发执行：%s"
+
+msgid "Task executed successfully (%ss, no console output)"
+msgstr "任务执行成功（耗时 %s 秒，无控制台输出）"
+
+msgid "Execution failed: %s"
+msgstr "执行调用失败：%s"
+
+msgid "Succeeded (exit code 0, %ss)"
+msgstr "执行成功（退出码 0，耗时 %s 秒）"
+
+msgid "Dispatched in background at %s"
+msgstr "已于 %s 提交至后台执行"
+
+msgid "Still running in background (>15s)"
+msgstr "任务仍在后台继续运行（已超过 15 秒）"
+
+msgid "Failed (exit code %d, %ss)"
+msgstr "执行失败（退出码 %d，耗时 %s 秒）"
+
+msgid "Standard Output (stdout):"
+msgstr "标准输出 (stdout)："
+
+msgid "Error Output (stderr):"
+msgstr "错误输出 (stderr)："
+
+msgid "No console output returned."
+msgstr "命令未返回任何控制台输出。"
+
+msgid "Task Execution Result"
+msgstr "任务执行结果"
+
+msgid "Run Again"
+msgstr "再次执行"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Out-of-the-Box Keyless (Full DeepSeek / Qwen / 120B)"
+msgstr "免密钥开箱即用（满血 DeepSeek / 千问 / 120B）"
+
+msgid "Ready out of the box with NO registration or API key (OVHcloud public AI endpoint + Kilo 200 req/hr automatic hot-standby failover)."
+msgstr "无需注册或填写任何 API Key 即可开箱直调（OVHcloud 官方公共云满血端点 + Kilo 200次/小时免密钥自动热备切换）。"
+
+msgid "Kilo Free Gateway (No API Key, 200 req/hr)"
+msgstr "Kilo 免密钥网关（无需注册，200次/小时）"
+
+msgid "Keyless anonymous gateway allowing up to 200 free requests per hour per IP."
+msgstr "免注册匿名开放网关，单 IP 每小时最多可免费请求 200 次。"
+
+msgid "ModelScope Community (Free Full DeepSeek-R1 / Qwen, Token Required)"
+msgstr "阿里魔搭社区（免费满血 DeepSeek-R1 / 千问，需填 Token）"
+
+msgid "Alibaba ModelScope (modelscope.cn) provides daily free full-model DeepSeek-R1 & Qwen quota; paste your ModelScope Access Token."
+msgstr "阿里魔搭社区 (modelscope.cn) 每日提供免费满血 DeepSeek-R1 与千问推理额度，需注册并粘贴个人 Access Token。"
+
+msgid "SiliconFlow (Free DeepSeek / Qwen 7B, Key Required)"
+msgstr "硅基流动 SiliconFlow（免费 DeepSeek / 千问 7B，需填 Key）"
+
+msgid "SiliconFlow (siliconflow.cn) offers permanently free <=9B DeepSeek & Qwen models; registration & API key required."
+msgstr "硅基流动 (siliconflow.cn) 提供 9B 以下永久免费的 DeepSeek 与千问模型，需注册并填写 API Key。"
+
+msgid "Zhipu AI (GLM-4-Flash Free, Key Required)"
+msgstr "智谱开放平台（GLM-4-Flash 官方免费，需填 Key）"
+
+msgid "Zhipu BigModel (open.bigmodel.cn) provides free GLM-4-Flash API; registration & API key required."
+msgstr "智谱开放平台 (open.bigmodel.cn) 提供官方免费 GLM-4-Flash 接口，需注册并填写 API Key。"
+
+msgid "DeepSeek Official Platform (Key Required)"
+msgstr "DeepSeek 官方开放平台（需填 Key）"
+
+msgid "DeepSeek official OpenAI-compatible API (platform.deepseek.com)."
+msgstr "DeepSeek 官方开放平台接口 (platform.deepseek.com)。"
+
+msgid "Aliyun Bailian / Qwen (Key Required)"
+msgstr "阿里云百炼 / 通义千问（需填 Key）"
+
+msgid "Alibaba Cloud Bailian OpenAI-compatible endpoint (90-day newcomer free quota)."
+msgstr "阿里云百炼 OpenAI 兼容接口（实名开通享 90 天新人免费额度）。"
+
+msgid "Local Ollama (No API Key)"
+msgstr "局域网 Ollama（本地免密钥）"
+
+msgid "Self-hosted Ollama service on LAN; no API key required."
+msgstr "连接局域网内自建的 Ollama 大模型服务，无需填写 API Key。"
+
+msgid "Custom OpenAI-Compatible API"
+msgstr "自定义 OpenAI 兼容接口"
+
+msgid "Custom AI"
+msgstr "自定义 AI"
+
+msgid "Any OpenAI /v1/chat/completions compatible service."
+msgstr "支持任意兼容 OpenAI /v1/chat/completions 协议的服务端点。"
+
+msgid "Hide Time Tuning ▴"
+msgstr "收起时间微调 ▴"
+
+msgid "Advanced Time Tuning ▾"
+msgstr "高级时间微调 ▾"
+
+msgid "Command: %s"
+msgstr "命令：%s"
+
+msgid "[%s] Applied: %s (%s)%s"
+msgstr "[%s] 已应用：%s（%s）%s"
+
+msgid "AI Generating..."
+msgstr "AI 生成中..."
+
+msgid "AI Generate"
+msgstr "AI 智能生成"
+
+msgid "Keyless AI Ready: %s"
+msgstr "免密钥 AI 已就绪：%s"
+
+msgid "Online AI Ready: %s"
+msgstr "在线 AI 已就绪：%s"
+
+msgid "API Key Required (Click AI API Settings)"
+msgstr "需配置密钥（点击右侧 AI 接口设置）"
+
+msgid "Please enter a natural language task description first."
+msgstr "请先输入自然语言任务描述。"
+
+msgid "Querying online AI model (%s), please wait..."
+msgstr "正在请求在线 AI 模型 (%s) 生成表达式与命令，请稍候..."
+
+msgid "Unknown AI error"
+msgstr "未知 AI 接口错误"
+
+msgid "AI Generation failed: %s"
+msgstr "AI 在线生成失败：%s"
+
+msgid "AI returned an unsupported cron expression: %s"
+msgstr "AI 返回了不受支持的 Cron 表达式：%s"
+
+msgid "Online AI"
+msgstr "在线 AI"
+
+msgid "AI call failed: %s"
+msgstr "AI 调用失败：%s"
+
+msgid "Saved key (%s) — leave blank to keep unchanged"
+msgstr "已保存密钥 (%s) —— 留空则保持原密钥不变"
+
+msgid "No API key required for this provider (optional)"
+msgstr "当前渠道免注册开箱即用，无需填写 API Key（可选填）"
+
+msgid "Paste your API Key (stored in /etc/config/crontab_wizard with 0600 mode)"
+msgstr "粘贴 API Key（以 0600 仅 root 可读权限保存在 /etc/config/crontab_wizard）"
+
+msgid "Current saved key: %s"
+msgstr "当前已保存密钥：%s"
+
+msgid "Saved key will be cleared upon saving"
+msgstr "保存后将清空已存密钥"
+
+msgid "Clear Saved Key"
+msgstr "清空已存密钥"
+
+msgid "Saved key marked for deletion."
+msgstr "已标记清空密钥，点击“保存设置”后生效。"
+
+msgid "API requests are sent directly from the router backend (no browser CORS issues)."
+msgstr "请求由路由器后端直接发出，无浏览器跨域 (CORS) 限制，密钥不会暴露于前端。"
+
+msgid "Testing..."
+msgstr "测试中..."
+
+msgid "Testing connection to AI endpoint..."
+msgstr "正在连接 AI 服务端点并测试生成..."
+
+msgid "Test Connection"
+msgstr "测试连接"
+
+msgid "Connection OK! Test output: %s -> %s"
+msgstr "连接正常！测试生成结果：%s -> %s"
+
+msgid "Connection failed"
+msgstr "连接失败"
+
+msgid "Test failed: %s"
+msgstr "测试失败：%s"
+
+msgid "Please fill in both API Endpoint and Model Name."
+msgstr "请完整填写 API 接口地址与模型名称。"
+
+msgid "Failed to save AI settings: %s"
+msgstr "保存 AI 设置失败：%s"
+
+msgid "AI API settings saved"
+msgstr "AI 接口设置已保存"
+
+msgid "Save & Generate"
+msgstr "保存并立即生成"
+
+msgid "Save Settings"
+msgstr "保存设置"
+
+msgid "Online AI Natural Language Settings"
+msgstr "在线 AI 自然语言接口设置"
+
+msgid "AI Service Provider:"
+msgstr "AI 服务提供商："
+
+msgid "API Endpoint (OpenAI /v1/chat/completions compatible):"
+msgstr "API 接口地址（兼容 OpenAI /v1/chat/completions）："
+
+msgid "Model Name:"
+msgstr "模型名称："
+
+msgid "API Key:"
+msgstr "API 密钥 (API Key)："
+
+msgid "Error: %s"
+msgstr "错误：%s"
 
 msgid "%s (every %s)"
 msgstr "%s（每 %s 步进）"
@@ -582,3 +459,327 @@ msgstr "%s %s (今天)"
 
 msgid "%s %s (Tomorrow)"
 msgstr "%s %s (明天)"
+
+msgid "Min:"
+msgstr "分"
+
+msgid "Hour:"
+msgstr "时"
+
+msgid "Day:"
+msgstr "日"
+
+msgid "Month:"
+msgstr "月"
+
+msgid "Week:"
+msgstr "周"
+
+msgid "Total: %d"
+msgstr "共 %d 项"
+
+msgid "Active: %d"
+msgstr "启用 %d"
+
+msgid "Paused: %d"
+msgstr "已暂停 %d"
+
+msgid "No scheduled tasks configured yet. Use the visual configurator below to add your first task."
+msgstr "当前暂无计划任务，请在下方可视化配置器中添加您的第一个任务。"
+
+msgid "Paused"
+msgstr "已暂停"
+
+msgid "Next: %s"
+msgstr "下次：%s"
+
+msgid "Never triggers"
+msgstr "不会触发"
+
+msgid "Last run %s: OK (%ss)"
+msgstr "上次执行 %s：成功 (%s 秒)"
+
+msgid "Last run %s: Running in background"
+msgstr "上次执行 %s：后台运行中"
+
+msgid "Last run %s: Exit %d"
+msgstr "上次执行 %s：退出码 %d"
+
+msgid "Click to view execution result"
+msgstr "点击查看上次手动执行的详细输出"
+
+msgid "Execute this task command immediately"
+msgstr "立即执行此计划任务命令"
+
+msgid "Click to enable or pause this task"
+msgstr "点击启用或暂停此计划任务"
+
+msgid "Enabled"
+msgstr "启用"
+
+msgid "Run"
+msgstr "执行"
+
+msgid "Editing"
+msgstr "编辑中"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Schedule & Expression"
+msgstr "执行周期与表达式"
+
+msgid "Task Note & Command"
+msgstr "任务备注与执行命令"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Task enabled"
+msgstr "计划任务已启用"
+
+msgid "Task paused"
+msgstr "计划任务已暂停"
+
+msgid "Delete Scheduled Task"
+msgstr "删除计划任务"
+
+msgid "Are you sure you want to delete this scheduled task?"
+msgstr "确定要删除以下计划任务吗？删除后将立即从系统中移除。"
+
+msgid "Confirm Delete"
+msgstr "确认删除"
+
+msgid "Scheduled task deleted"
+msgstr "计划任务已删除"
+
+msgid "Edit Raw Crontab File (/etc/crontabs/root)"
+msgstr "编辑原始计划任务文件 (/etc/crontabs/root)"
+
+msgid "Directly view or edit /etc/crontabs/root. Environment variables and comments are preserved."
+msgstr "直接查看或编辑 /etc/crontabs/root 原始内容，环境变量与自定义注释均会完整保留。"
+
+msgid "Crontab file saved"
+msgstr "计划任务文件已保存"
+
+msgid "Save File"
+msgstr "保存文件"
+
+msgid "Edit Scheduled Task"
+msgstr "编辑计划任务"
+
+msgid "Create Scheduled Task"
+msgstr "新建计划任务"
+
+msgid "Cancel Edit"
+msgstr "取消编辑"
+
+msgid "Save Changes"
+msgstr "保存修改"
+
+msgid "Save as New Task"
+msgstr "另存为新任务"
+
+msgid "Add Scheduled Task"
+msgstr "添加到计划任务"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "Minute (0-59)"
+msgstr "分钟 (0-59)"
+
+msgid "Hour (0-23)"
+msgstr "小时 (0-23)"
+
+msgid "Day of Month (1-31)"
+msgstr "日期 (1-31)"
+
+msgid "Month (1-12)"
+msgstr "月份 (1-12)"
+
+msgid "Day of Week"
+msgstr "星期"
+
+msgid "minutes"
+msgstr "分钟"
+
+msgid "hours"
+msgstr "小时"
+
+msgid "days"
+msgstr "天"
+
+msgid "months"
+msgstr "个月"
+
+msgid "Every (*)"
+msgstr "不限 (*)"
+
+msgid "Specific"
+msgstr "指定"
+
+msgid "Interval (*/N)"
+msgstr "间隔 (*/N)"
+
+msgid "Mon-Fri"
+msgstr "工作日"
+
+msgid "Sat-Sun"
+msgstr "周末"
+
+msgid "Every %d"
+msgstr "每 %d"
+
+msgid "Run every"
+msgstr "每隔"
+
+msgid "Advanced field expression:"
+msgstr "高级字段表达式："
+
+msgid "Special trigger \"%s\" is selected (runs once at system boot)."
+msgstr "当前使用特殊触发器 \"%s\"（在系统启动时执行一次）。"
+
+msgid "Switch to Time Schedule"
+msgstr "切换为常规时间规则"
+
+msgid "Please enter command..."
+msgstr "待输入执行命令..."
+
+msgid "Triggered on system boot"
+msgstr "系统启动时触发执行"
+
+msgid "No matching calendar date found"
+msgstr "无匹配的日历日期"
+
+msgid "Warning: The selected day and month combination never occurs (e.g. Feb 31). This task will never run."
+msgstr "警告：所选日期与月份组合在日历中不存在（例如 2 月 31 日），该任务永远不会执行。"
+
+msgid "Notice: Minute is set to Every (*), so the command will execute 60 times (once every minute) during the selected hour(s)."
+msgstr "注意：当前“分钟”设为“不限 (*)”，在所选小时内每分钟都会执行一次（共 60 次）。若只需整点执行一次，请点击右侧按钮。"
+
+msgid "Set Minute to 00"
+msgstr "设为 00 分（整点执行）"
+
+msgid "Tip: When both Day of Month and Day of Week are restricted, standard Cron triggers when EITHER condition matches (OR logic)."
+msgstr "提示：Cron 标准中同时指定“日期”和“星期”时为“或 (OR)”关系，满足其中任意一项即会触发执行。"
+
+msgid "Warning: Running a reboot command every minute or every few minutes may put the router into a reboot loop!"
+msgstr "高危警告：按分钟高频执行重启命令会导致路由器陷入无限重启循环，请务必确认执行周期！"
+
+msgid "Tip: On routers without a hardware RTC clock, bare \"reboot\" in cron can cause a boot loop. Adding sleep and updating /etc/banner prevents this."
+msgstr "防循环建议：在无硬件时钟 (RTC) 的路由器上直接执行 reboot 可能导致无限重启，建议先延时并更新时间戳后再重启。"
+
+msgid "Use Safe Reboot Command"
+msgstr "替换为防循环安全重启命令"
+
+msgid "Copied to clipboard: %s"
+msgstr "已复制到剪贴板：%s"
+
+msgid "Invalid cron schedule expression. Please check the 5 time fields."
+msgstr "Cron 时间表达式格式无效，请检查 5 个时间字段。"
+
+msgid "Scheduled task updated"
+msgstr "计划任务修改已保存"
+
+msgid "This scheduled task already exists: %s"
+msgstr "已存在相同的计划任务：%s"
+
+msgid "Added entry to cron"
+msgstr "已成功添加至计划任务"
+
+msgid "This is the system crontab in which scheduled tasks can be defined. Visually manage, edit, and run tasks below, or edit the raw crontab file directly."
+msgstr "管理系统计划任务 (crontab)，支持免密钥 AI 自然语言智能生成、快捷预设、原位编辑、一键执行以及原始配置文件直接编辑。"
+
+msgid "Configured Scheduled Tasks"
+msgstr "已配置的计划任务"
+
+msgid "+ New Task"
+msgstr "+ 新建任务"
+
+msgid "Edit Raw Crontab"
+msgstr "编辑原始配置"
+
+msgid "Task list refreshed"
+msgstr "任务列表已刷新"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Smart Natural Language Generator"
+msgstr "自然语言智能生成"
+
+msgid "AI API Settings"
+msgstr "AI 接口设置"
+
+msgid "Describe in Chinese, e.g. \"每周一三五凌晨4点半重连WAN\" or \"每天凌晨3点检测ping不通223.5.5.5就重连wan\""
+msgstr "输入中文口语描述，例如：每周一三五凌晨4点半重连WAN、或 每天凌晨3点检测ping不通223.5.5.5就重连wan"
+
+msgid "Out-of-the-box online AI generation for schedule and complex OpenWrt commands"
+msgstr "开箱即用在线大模型生成时间表达式与复杂 OpenWrt 命令"
+
+msgid "Try examples:"
+msgstr "试试示例："
+
+msgid "Every Mon, Wed, Fri at 4:30 AM reconnect WAN"
+msgstr "每周一三五凌晨4点半重连WAN"
+
+msgid "Every 10 minutes check if ping 223.5.5.5 fails then reconnect WAN"
+msgstr "每隔10分钟检测ping不通223.5.5.5就重连WAN"
+
+msgid "Monthly on 1st and 15th at 3:00 AM drop RAM cache"
+msgstr "每月1号和15号凌晨3点清理内存缓存"
+
+msgid "1. Choose Execution Schedule"
+msgstr "1. 选择执行时间规则"
+
+msgid "Quick Presets:"
+msgstr "快捷周期预设："
+
+msgid "Click tiles directly to select single or multiple values without holding Ctrl"
+msgstr "直接点击数字或选项即可单选/多选（无需按住 Ctrl 键）"
+
+msgid "2. Set Command & Note"
+msgstr "2. 设置执行命令与备注"
+
+msgid "Common Commands:"
+msgstr "常用命令模板："
+
+msgid "Command to execute:"
+msgstr "要执行的命令："
+
+msgid "Enter shell command or script path, e.g. /usr/bin/backup.sh or ifup wan"
+msgstr "输入 Shell 命令或脚本完整路径，例如：/usr/bin/backup.sh 或 ifup wan"
+
+msgid "Execute the command above right now to test it"
+msgstr "立即运行上方命令以测试执行效果"
+
+msgid "Task note (optional):"
+msgstr "任务备注（可选）："
+
+msgid "Optional remark to identify what this task does"
+msgstr "可选备注，用于标记该任务的用途（将作为注释保存在配置文件中）"
+
+msgid "Enable this task"
+msgstr "启用此任务"
+
+msgid "3. Schedule Preview & Expression"
+msgstr "3. 实时预览与表达式校验"
+
+msgid "Rule Summary:"
+msgstr "执行规则说明："
+
+msgid "Upcoming Executions:"
+msgstr "预计下次执行时间："
+
+msgid "Cron Schedule Expression (5 fields, editable or paste a full cron line):"
+msgstr "Cron 时间表达式（5 段格式，可直接修改或粘贴完整计划任务行自动解析）："
+
+msgid "Copy Cron Line"
+msgstr "复制完整条目"

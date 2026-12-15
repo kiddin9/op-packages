@@ -1,0 +1,478 @@
+#!/bin/sh
+
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+UCI_CFG="${CW_UCI_FILE:-/etc/config/crontab_wizard}"
+DEFAULT_PROV="ovh_free"
+DEFAULT_ENDP="https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
+DEFAULT_MODL="deepseek@latest"
+
+json_escape() {
+	printf '%s' "$1" | awk '
+	BEGIN { ORS="" }
+	{
+		if (NR > 1) printf "\\n"
+		gsub(/\\/, "\\\\")
+		gsub(/"/, "\\\"")
+		gsub(/\r/, "")
+		gsub(/\t/, "\\t")
+		printf "%s", $0
+	}'
+}
+
+json_error() {
+	CODE="$1"
+	MSG="$2"
+	printf '{"ok":false,"error":"%s","message":"%s"}\n' "$(json_escape "$CODE")" "$(json_escape "$MSG")"
+	exit 0
+}
+
+uci_get_opt() {
+	OPT="$1"
+	DEF="$2"
+	if [ -z "$CW_UCI_FILE" ] && command -v uci >/dev/null 2>&1; then
+		VAL=$(uci -q get "crontab_wizard.ai.$OPT" 2>/dev/null)
+	elif [ -f "$UCI_CFG" ]; then
+		VAL=$(sed -n "s/^[[:space:]]*option[[:space:]]\+${OPT}[[:space:]]\+'\(.*\)'[[:space:]]*$/\1/p" "$UCI_CFG" | tail -n 1)
+	else
+		VAL=""
+	fi
+	if [ -n "$VAL" ]; then
+		printf '%s' "$VAL"
+	else
+		printf '%s' "$DEF"
+	fi
+}
+
+mask_key() {
+	K="$1"
+	LEN=${#K}
+	if [ "$LEN" -eq 0 ]; then
+		printf ''
+	elif [ "$LEN" -le 8 ]; then
+		printf '****'
+	else
+		PREFIX=$(printf '%s' "$K" | cut -c1-4)
+		SUFFIX=$(printf '%s' "$K" | cut -c$((LEN - 3))-"$LEN")
+		printf '%s****%s' "$PREFIX" "$SUFFIX"
+	fi
+}
+
+normalize_endpoint() {
+	URL=$(printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+	URL_NO_SLASH=$(printf '%s' "$URL" | sed 's:/*$::')
+	case "$URL_NO_SLASH" in
+		*/chat/completions)
+			printf '%s' "$URL_NO_SLASH"
+			;;
+		*/v1|*/v4|*/compatible-mode/v1|*/api/v1)
+			printf '%s/chat/completions' "$URL_NO_SLASH"
+			;;
+		*)
+			printf '%s' "$URL"
+			;;
+	esac
+}
+
+is_keyless_allowed() {
+	PROV_CHK="$1"
+	ENDP_CHK="$2"
+	case "$PROV_CHK" in
+		ovh_free|kilo_free|ollama) return 0 ;;
+	esac
+	case "$ENDP_CHK" in
+		*oai.endpoints.kepler.ai.cloud.ovh.net*|*pollinations.ai*|*kilo.ai*|http://127.*|http://localhost*|http://192.168.*|http://10.*|http://172.*)
+			return 0
+			;;
+	esac
+	return 1
+}
+
+print_config_json() {
+	PROV=$(uci_get_opt provider "$DEFAULT_PROV")
+	ENDP=$(uci_get_opt endpoint "$DEFAULT_ENDP")
+	MODL=$(uci_get_opt model "$DEFAULT_MODL")
+	AKEY=$(uci_get_opt api_key "")
+	if [ -n "$AKEY" ]; then
+		HAS_KEY="true"
+		MASKED=$(mask_key "$AKEY")
+	else
+		HAS_KEY="false"
+		MASKED=""
+	fi
+	printf '{"ok":true,"provider":"%s","endpoint":"%s","model":"%s","has_key":%s,"masked_key":"%s"}\n' \
+		"$(json_escape "$PROV")" \
+		"$(json_escape "$ENDP")" \
+		"$(json_escape "$MODL")" \
+		"$HAS_KEY" \
+		"$(json_escape "$MASKED")"
+}
+
+save_config() {
+	PROV="${1:-$DEFAULT_PROV}"
+	ENDP=$(normalize_endpoint "${2:-$DEFAULT_ENDP}")
+	MODL="${3:-$DEFAULT_MODL}"
+	NEW_KEY="$4"
+	KEEP_KEY="${5:-0}"
+
+	case "$ENDP" in
+		http://*|https://*) ;;
+		*) json_error "INVALID_URL" "API Endpoint must start with http:// or https://" ;;
+	esac
+
+	if [ "$KEEP_KEY" = "1" ]; then
+		FINAL_KEY=$(uci_get_opt api_key "")
+	else
+		FINAL_KEY="$NEW_KEY"
+	fi
+
+	mkdir -p "$(dirname "$UCI_CFG")" 2>/dev/null
+	[ -f "$UCI_CFG" ] || touch "$UCI_CFG"
+	chmod 600 "$UCI_CFG" 2>/dev/null
+
+	if [ -z "$CW_UCI_FILE" ] && command -v uci >/dev/null 2>&1; then
+		uci -q set crontab_wizard.ai=ai
+		uci -q set "crontab_wizard.ai.provider=$PROV"
+		uci -q set "crontab_wizard.ai.endpoint=$ENDP"
+		uci -q set "crontab_wizard.ai.model=$MODL"
+		uci -q set "crontab_wizard.ai.api_key=$FINAL_KEY"
+		uci -q commit crontab_wizard
+	else
+		SAFE_K=$(printf '%s' "$FINAL_KEY" | tr -d "'\r\n")
+		cat >"$UCI_CFG" <<EOF_CFG
+config ai 'ai'
+	option provider '$(printf '%s' "$PROV" | tr -d "'\r\n")'
+	option endpoint '$(printf '%s' "$ENDP" | tr -d "'\r\n")'
+	option model '$(printf '%s' "$MODL" | tr -d "'\r\n")'
+	option api_key '$SAFE_K'
+EOF_CFG
+	fi
+	chmod 600 "$UCI_CFG" 2>/dev/null
+	print_config_json
+	exit 0
+}
+
+parse_ai_response() {
+	RESP_FILE="$1"
+
+	if command -v ucode >/dev/null 2>&1; then
+		RESP_PATH="$RESP_FILE" ucode -e '
+			import * as fs from "fs";
+			let raw = fs.readfile(getenv("RESP_PATH")) || "";
+			let trimStr = (s) => replace(replace(s || "", /^[ \t\r\n]+/, ""), /[ \t\r\n]+$/, "");
+			raw = trimStr(raw);
+			if (!length(raw)) {
+				printf("%J\n", { ok: false, error: "EMPTY_RESPONSE", message: "Empty response from AI API" });
+				exit(0);
+			}
+			let outer = null;
+			try { outer = json(raw); } catch (e) {}
+			if (type(outer) != "object" || outer == null) {
+				printf("%J\n", { ok: false, error: "NON_JSON_HTTP", message: substr(raw, 0, 240) });
+				exit(0);
+			}
+			if (outer.error) {
+				let emsg = (type(outer.error) == "object" && outer.error.message) ? outer.error.message : sprintf("%J", outer.error);
+				printf("%J\n", { ok: false, error: "API_ERROR", message: "" + emsg });
+				exit(0);
+			}
+			if (!outer.choices && outer.message) {
+				printf("%J\n", { ok: false, error: "API_ERROR", message: "" + outer.message });
+				exit(0);
+			}
+			let content = outer?.choices?.[0]?.message?.content;
+			if (type(content) != "string" || !length(content)) {
+				printf("%J\n", { ok: false, error: "NO_CONTENT", message: "No message content in API response" });
+				exit(0);
+			}
+			while (true) {
+				let ts = index(content, "<think>");
+				let te = index(content, "</think>");
+				if (ts >= 0 && te > ts)
+					content = substr(content, 0, ts) + substr(content, te + 8);
+				else
+					break;
+			}
+			let bStart = index(content, "{");
+			let bEnd = rindex(content, "}");
+			if (bStart < 0 || bEnd <= bStart) {
+				printf("%J\n", { ok: false, error: "PARSE_CONTENT", message: substr(trimStr(content), 0, 200) });
+				exit(0);
+			}
+			let innerRaw = substr(content, bStart, bEnd - bStart + 1);
+			let parsed = null;
+			try { parsed = json(innerRaw); } catch (e) {}
+			if (type(parsed) != "object" || parsed == null || !parsed.cron) {
+				printf("%J\n", { ok: false, error: "INVALID_AI_JSON", message: substr(innerRaw, 0, 200) });
+				exit(0);
+			}
+			printf("%J\n", {
+				ok: true,
+				cron: trimStr("" + (parsed.cron || "")),
+				command: trimStr("" + (parsed.command || "")),
+				note: trimStr("" + (parsed.note || "")),
+				explanation: trimStr("" + (parsed.explanation || "")),
+				model: trimStr("" + (outer.model || ""))
+			});
+		'
+		return $?
+	fi
+
+	if command -v python3 >/dev/null 2>&1; then
+		RESP_PATH="$RESP_FILE" python3 - << 'EOF_PY'
+import json, os, re, sys
+raw = open(os.environ['RESP_PATH'], 'r', encoding='utf-8', errors='replace').read().strip()
+if not raw:
+    print(json.dumps({"ok": False, "error": "EMPTY_RESPONSE", "message": "Empty response from AI API"}, ensure_ascii=False))
+    sys.exit(0)
+try:
+    outer = json.loads(raw)
+except Exception:
+    print(json.dumps({"ok": False, "error": "NON_JSON_HTTP", "message": raw[:240]}, ensure_ascii=False))
+    sys.exit(0)
+if isinstance(outer, dict) and outer.get("error"):
+    err = outer["error"]
+    msg = err.get("message") if isinstance(err, dict) else str(err)
+    print(json.dumps({"ok": False, "error": "API_ERROR", "message": str(msg)}, ensure_ascii=False))
+    sys.exit(0)
+if isinstance(outer, dict) and not outer.get("choices") and outer.get("message"):
+    print(json.dumps({"ok": False, "error": "API_ERROR", "message": str(outer["message"])}, ensure_ascii=False))
+    sys.exit(0)
+choices = outer.get("choices") if isinstance(outer, dict) else None
+content = choices[0].get("message", {}).get("content", "") if choices else ""
+if not content:
+    print(json.dumps({"ok": False, "error": "NO_CONTENT", "message": "No message content in API response"}, ensure_ascii=False))
+    sys.exit(0)
+content = re.sub(r'<think>[\s\S]*?</think>', '', content).strip()
+b_start = content.find('{')
+b_end = content.rfind('}')
+if b_start < 0 or b_end <= b_start:
+    print(json.dumps({"ok": False, "error": "PARSE_CONTENT", "message": content[:200]}, ensure_ascii=False))
+    sys.exit(0)
+inner_raw = content[b_start:b_end + 1]
+try:
+    parsed = json.loads(inner_raw)
+except Exception:
+    print(json.dumps({"ok": False, "error": "INVALID_AI_JSON", "message": inner_raw[:200]}, ensure_ascii=False))
+    sys.exit(0)
+if not isinstance(parsed, dict) or not parsed.get("cron"):
+    print(json.dumps({"ok": False, "error": "INVALID_AI_JSON", "message": inner_raw[:200]}, ensure_ascii=False))
+    sys.exit(0)
+print(json.dumps({
+    "ok": True,
+    "cron": str(parsed.get("cron") or "").strip(),
+    "command": str(parsed.get("command") or "").strip(),
+    "note": str(parsed.get("note") or "").strip(),
+    "explanation": str(parsed.get("explanation") or "").strip(),
+    "model": str(outer.get("model") or "").strip()
+}, ensure_ascii=False))
+EOF_PY
+		return $?
+	fi
+
+	if command -v jsonfilter >/dev/null 2>&1; then
+		ERR_MSG=$(jsonfilter -i "$RESP_FILE" -e '@.error.message' 2>/dev/null)
+		[ -z "$ERR_MSG" ] && ERR_MSG=$(jsonfilter -i "$RESP_FILE" -e '@.message' 2>/dev/null)
+		CONTENT=$(jsonfilter -i "$RESP_FILE" -e '@.choices[0].message.content' 2>/dev/null)
+		if [ -z "$CONTENT" ] && [ -n "$ERR_MSG" ]; then
+			printf '{"ok":false,"error":"API_ERROR","message":"%s"}\n' "$(json_escape "$ERR_MSG")"
+			return 0
+		fi
+		if [ -z "$CONTENT" ]; then
+			printf '{"ok":false,"error":"NO_CONTENT","message":"Failed to parse AI API response"}\n'
+			return 0
+		fi
+		INNER_FILE="/tmp/cw_ai_inner_$$.json"
+		printf '%s\n' "$CONTENT" | awk '
+			BEGIN { s="" }
+			{ s = s (NR>1 ? "\n" : "") $0 }
+			END {
+				gsub(/<think>.*<\/think>/, "", s)
+				i1 = index(s, "{")
+				if (i1 > 0) {
+					sub(/^[^{]*/, "", s)
+					while (length(s) > 0 && substr(s, length(s), 1) != "}")
+						s = substr(s, 1, length(s) - 1)
+					print s
+				}
+			}
+		' >"$INNER_FILE"
+		CRON_V=$(jsonfilter -i "$INNER_FILE" -e '@.cron' 2>/dev/null)
+		CMD_V=$(jsonfilter -i "$INNER_FILE" -e '@.command' 2>/dev/null)
+		NOTE_V=$(jsonfilter -i "$INNER_FILE" -e '@.note' 2>/dev/null)
+		EXPL_V=$(jsonfilter -i "$INNER_FILE" -e '@.explanation' 2>/dev/null)
+		rm -f "$INNER_FILE"
+		if [ -z "$CRON_V" ]; then
+			printf '{"ok":false,"error":"INVALID_AI_JSON","message":"AI did not return a valid cron expression"}\n'
+			return 0
+		fi
+		printf '{"ok":true,"cron":"%s","command":"%s","note":"%s","explanation":"%s"}\n' \
+			"$(json_escape "$CRON_V")" \
+			"$(json_escape "$CMD_V")" \
+			"$(json_escape "$NOTE_V")" \
+			"$(json_escape "$EXPL_V")"
+		return 0
+	fi
+
+	printf '{"ok":false,"error":"NO_JSON_PARSER","message":"System lacks ucode or jsonfilter"}\n'
+}
+
+run_ai_query() {
+	USER_PROMPT="$1"
+	PROV="$2"
+	ENDP=$(normalize_endpoint "$3")
+	MODL="$4"
+	AKEY="$5"
+
+	if [ -z "$USER_PROMPT" ]; then
+		json_error "EMPTY_PROMPT" "Please enter a natural language description"
+	fi
+	if [ -z "$ENDP" ] || [ -z "$MODL" ]; then
+		json_error "MISSING_CONFIG" "AI endpoint or model is empty"
+	fi
+
+	if [ -z "$AKEY" ] && ! is_keyless_allowed "$PROV" "$ENDP"; then
+		json_error "NO_API_KEY" "API Key is not configured yet"
+	fi
+
+	SYS_PROMPT='You are an OpenWrt BusyBox crontab expert. Be concise; do not overthink. Convert the user Chinese or English request into a standard 5-field POSIX cron expression (minute hour day_of_month month day_of_week; numeric values only: minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-6 where 0 is Sunday; NO 6-field seconds, NO ? L W #).
+Rules:
+1. Reply ONLY with a single raw JSON object, no markdown fences:
+{"cron":"<5-field cron>","command":"<OpenWrt POSIX sh command or empty string>","note":"<short Chinese task remark or empty string>","explanation":"<concise Chinese summary>"}
+2. If the user ONLY describes time/schedule without any action or command, set "command":"" and "note":"".
+3. If the user describes an action, generate safe OpenWrt BusyBox /bin/sh commands (do NOT use GNU-only flags like free -m; use /proc/meminfo or BusyBox flags):
+- Safe router reboot: sleep 70 && touch /etc/banner && reboot
+- Reconnect WAN: ifup wan
+- Reload Wi-Fi: wifi reload
+- Restart network: /etc/init.d/network restart
+- Restart DNS: /etc/init.d/dnsmasq restart
+- Reload firewall: /etc/init.d/firewall reload
+- Free RAM cache: sync && echo 3 > /proc/sys/vm/drop_caches
+- Ping check example: ping -c 3 -W 2 223.5.5.5 >/dev/null 2>&1 || ifup wan'
+
+	call_once() {
+		C_ENDP="$1"
+		C_MODL="$2"
+		C_AKEY="$3"
+		C_OUT="$4"
+
+		REQ_FILE="/tmp/cw_ai_req_$$.json"
+		RESP_FILE="/tmp/cw_ai_resp_$$.json"
+		CFG_FILE="/tmp/cw_ai_curl_$$.cfg"
+		UA_STR="Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
+		umask 077
+
+		EXTRA_JSON=""
+		case "$C_ENDP" in
+			*oai.endpoints.kepler.ai.cloud.ovh.net*)
+				EXTRA_JSON=',"reasoning_effort":"low"'
+				;;
+		esac
+
+		printf '{"model":"%s","temperature":0.1,"max_tokens":1600%s,"messages":[{"role":"system","content":"%s"},{"role":"user","content":"%s"}]}' \
+			"$(json_escape "$C_MODL")" \
+			"$EXTRA_JSON" \
+			"$(json_escape "$SYS_PROMPT")" \
+			"$(json_escape "$USER_PROMPT")" >"$REQ_FILE"
+
+		if command -v curl >/dev/null 2>&1; then
+			{
+				printf 'header = "Content-Type: application/json"\n'
+				printf 'user-agent = "%s"\n' "$UA_STR"
+				if [ -n "$C_AKEY" ]; then
+					SAFE_HDR_KEY=$(printf '%s' "$C_AKEY" | tr -d '"\r\n')
+					printf 'header = "Authorization: Bearer %s"\n' "$SAFE_HDR_KEY"
+				fi
+			} >"$CFG_FILE"
+
+			CURL_ERR=$(curl -sS --connect-timeout 8 --max-time 18 -K "$CFG_FILE" --data-binary "@$REQ_FILE" -o "$RESP_FILE" "$C_ENDP" 2>&1)
+			CURL_RC=$?
+			rm -f "$CFG_FILE" "$REQ_FILE"
+
+			if [ "$CURL_RC" -ne 0 ] && [ ! -s "$RESP_FILE" ]; then
+				rm -f "$RESP_FILE"
+				printf '{"ok":false,"error":"NETWORK_ERROR","message":"HTTP request failed (curl exit %s): %s"}\n' \
+					"$CURL_RC" "$(json_escape "$CURL_ERR")" >"$C_OUT"
+				return 1
+			fi
+		elif command -v uclient-fetch >/dev/null 2>&1; then
+			if [ -n "$C_AKEY" ]; then
+				UF_ERR=$(uclient-fetch -qO "$RESP_FILE" -T 16 -U "$UA_STR" \
+					--header="Content-Type: application/json" \
+					--header="Authorization: Bearer $C_AKEY" \
+					--post-file="$REQ_FILE" "$C_ENDP" 2>&1)
+			else
+				UF_ERR=$(uclient-fetch -qO "$RESP_FILE" -T 16 -U "$UA_STR" \
+					--header="Content-Type: application/json" \
+					--post-file="$REQ_FILE" "$C_ENDP" 2>&1)
+			fi
+			UF_RC=$?
+			rm -f "$REQ_FILE"
+			if [ "$UF_RC" -ne 0 ] && [ ! -s "$RESP_FILE" ]; then
+				rm -f "$RESP_FILE"
+				printf '{"ok":false,"error":"NETWORK_ERROR","message":"HTTP request failed (uclient-fetch exit %s): %s"}\n' \
+					"$UF_RC" "$(json_escape "$UF_ERR")" >"$C_OUT"
+				return 1
+			fi
+		else
+			rm -f "$REQ_FILE"
+			printf '{"ok":false,"error":"NO_HTTPS_CLIENT","message":"System lacks curl or uclient-fetch; please install curl"}\n' >"$C_OUT"
+			return 1
+		fi
+
+		parse_ai_response "$RESP_FILE" >"$C_OUT"
+		rm -f "$RESP_FILE"
+		grep -q '"ok":[[:space:]]*true' "$C_OUT"
+		return $?
+	}
+
+	OUT_JSON="/tmp/cw_ai_res_$$.json"
+	if call_once "$ENDP" "$MODL" "$AKEY" "$OUT_JSON"; then
+		cat "$OUT_JSON"
+		rm -f "$OUT_JSON"
+		exit 0
+	fi
+
+	# Cross-gateway keyless hot-standby: if primary keyless OVHcloud hits IP rate limit, fail over to Kilo free keyless gateway (200 req/hr)!
+	if [ -z "$AKEY" ] && [ "$PROV" = "ovh_free" ]; then
+		if call_once "https://ai-gateway.kilo.ai/api/v1/chat/completions" "upstage/solar-mini-4-5-free" "" "$OUT_JSON"; then
+			cat "$OUT_JSON"
+			rm -f "$OUT_JSON"
+			exit 0
+		fi
+	fi
+
+	cat "$OUT_JSON" 2>/dev/null
+	rm -f "$OUT_JSON"
+	exit 0
+}
+
+ACTION="$1"
+case "$ACTION" in
+	get-config)
+		print_config_json
+		;;
+	save-config)
+		save_config "$2" "$3" "$4" "$5" "$6"
+		;;
+	generate)
+		PROV=$(uci_get_opt provider "$DEFAULT_PROV")
+		ENDP=$(uci_get_opt endpoint "$DEFAULT_ENDP")
+		MODL=$(uci_get_opt model "$DEFAULT_MODL")
+		AKEY=$(uci_get_opt api_key "")
+		run_ai_query "$2" "$PROV" "$ENDP" "$MODL" "$AKEY"
+		;;
+	test)
+		T_PROV="${2:-$DEFAULT_PROV}"
+		T_ENDP="${3:-$DEFAULT_ENDP}"
+		T_MODL="${4:-$DEFAULT_MODL}"
+		T_KEY="$5"
+		T_KEEP="${6:-0}"
+		if [ "$T_KEEP" = "1" ] && [ -z "$T_KEY" ]; then
+			T_KEY=$(uci_get_opt api_key "")
+		fi
+		run_ai_query "每天凌晨4点重启无线Wi-Fi" "$T_PROV" "$T_ENDP" "$T_MODL" "$T_KEY"
+		;;
+	*)
+		json_error "UNKNOWN_ACTION" "Unsupported action: $ACTION"
+		;;
+esac

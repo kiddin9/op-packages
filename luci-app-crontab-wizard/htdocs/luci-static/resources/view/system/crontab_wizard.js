@@ -12,6 +12,7 @@
 
 const CRONTAB_PATH = '/etc/crontabs/root';
 const RUNNER_PATH  = '/usr/libexec/crontab-wizard-run';
+const AI_PATH      = '/usr/libexec/crontab-wizard-ai';
 
 const MONTH_ALIASES = {
 	jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
@@ -45,6 +46,9 @@ return view.extend({
 	fieldState: null,
 	runningKeys: null,
 	lastRunMap: null,
+	aiConfig: null,
+	aiGenerating: false,
+	advancedExpanded: false,
 
 	_el: function(id) {
 		return document.getElementById(id) || (this.rootEl ? this.rootEl.querySelector('#' + id) : null);
@@ -359,6 +363,484 @@ return view.extend({
 					'click': ui.hideModal
 				}, [ _('Close') ])
 			])
+		]);
+	},
+
+	_aiProviders: function() {
+		return [
+			{
+				id: 'ovh_free',
+				name: _('Out-of-the-Box Keyless (Full DeepSeek / Qwen / 120B)'),
+				shortName: 'DeepSeek/Qwen',
+				endpoint: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions',
+				defaultModel: 'deepseek@latest',
+				models: ['deepseek@latest', 'gpt-oss-120b', 'Qwen3.8-27B', 'qwen@latest'],
+				needsKey: false,
+				hint: _('Ready out of the box with NO registration or API key (OVHcloud public AI endpoint + Kilo 200 req/hr automatic hot-standby failover).')
+			},
+			{
+				id: 'kilo_free',
+				name: _('Kilo Free Gateway (No API Key, 200 req/hr)'),
+				shortName: 'Kilo Free',
+				endpoint: 'https://ai-gateway.kilo.ai/api/v1/chat/completions',
+				defaultModel: 'upstage/solar-mini-4-5-free',
+				models: ['upstage/solar-mini-4-5-free', 'z-ai/glm-5.3:free'],
+				needsKey: false,
+				hint: _('Keyless anonymous gateway allowing up to 200 free requests per hour per IP.')
+			},
+			{
+				id: 'modelscope',
+				name: _('ModelScope Community (Free Full DeepSeek-R1 / Qwen, Token Required)'),
+				shortName: 'ModelScope',
+				endpoint: 'https://api-inference.modelscope.cn/v1/chat/completions',
+				defaultModel: 'deepseek-ai/DeepSeek-R1',
+				models: ['deepseek-ai/DeepSeek-R1', 'deepseek-ai/DeepSeek-V3', 'Qwen/Qwen2.5-72B-Instruct'],
+				needsKey: true,
+				hint: _('Alibaba ModelScope (modelscope.cn) provides daily free full-model DeepSeek-R1 & Qwen quota; paste your ModelScope Access Token.')
+			},
+			{
+				id: 'siliconflow',
+				name: _('SiliconFlow (Free DeepSeek / Qwen 7B, Key Required)'),
+				shortName: 'SiliconFlow',
+				endpoint: 'https://api.siliconflow.cn/v1/chat/completions',
+				defaultModel: 'deepseek-ai/DeepSeek-R1-Distill-Qwen-7B',
+				models: ['deepseek-ai/DeepSeek-R1-Distill-Qwen-7B', 'Qwen/Qwen2.5-7B-Instruct', 'deepseek-ai/DeepSeek-V3'],
+				needsKey: true,
+				hint: _('SiliconFlow (siliconflow.cn) offers permanently free <=9B DeepSeek & Qwen models; registration & API key required.')
+			},
+			{
+				id: 'zhipu',
+				name: _('Zhipu AI (GLM-4-Flash Free, Key Required)'),
+				shortName: 'GLM-4-Flash',
+				endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+				defaultModel: 'glm-4-flash',
+				models: ['glm-4-flash', 'glm-4-flash-250414', 'glm-4-plus'],
+				needsKey: true,
+				hint: _('Zhipu BigModel (open.bigmodel.cn) provides free GLM-4-Flash API; registration & API key required.')
+			},
+			{
+				id: 'deepseek',
+				name: _('DeepSeek Official Platform (Key Required)'),
+				shortName: 'DeepSeek',
+				endpoint: 'https://api.deepseek.com/chat/completions',
+				defaultModel: 'deepseek-chat',
+				models: ['deepseek-chat', 'deepseek-reasoner'],
+				needsKey: true,
+				hint: _('DeepSeek official OpenAI-compatible API (platform.deepseek.com).')
+			},
+			{
+				id: 'aliyun',
+				name: _('Aliyun Bailian / Qwen (Key Required)'),
+				shortName: 'Qwen',
+				endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions',
+				defaultModel: 'qwen-plus',
+				models: ['qwen-plus', 'qwen-turbo', 'qwen-max'],
+				needsKey: true,
+				hint: _('Alibaba Cloud Bailian OpenAI-compatible endpoint (90-day newcomer free quota).')
+			},
+			{
+				id: 'ollama',
+				name: _('Local Ollama (No API Key)'),
+				shortName: 'Ollama',
+				endpoint: 'http://192.168.1.100:11434/v1/chat/completions',
+				defaultModel: 'qwen2.5:7b',
+				models: ['qwen2.5:7b', 'qwen2.5:3b', 'llama3.2'],
+				needsKey: false,
+				hint: _('Self-hosted Ollama service on LAN; no API key required.')
+			},
+			{
+				id: 'custom',
+				name: _('Custom OpenAI-Compatible API'),
+				shortName: _('Custom AI'),
+				endpoint: '',
+				defaultModel: '',
+				models: [],
+				needsKey: false,
+				hint: _('Any OpenAI /v1/chat/completions compatible service.')
+			}
+		];
+	},
+
+	isAiConfigured: function() {
+		const cfg = this.aiConfig;
+		if (!cfg || !cfg.endpoint || !cfg.model)
+			return false;
+		if (cfg.has_key)
+			return true;
+		if (cfg.provider === 'ovh_free' || cfg.provider === 'kilo_free' || cfg.provider === 'ollama')
+			return true;
+		if (/oai\.endpoints\.kepler\.ai\.cloud\.ovh\.net|kilo\.ai|pollinations\.ai/i.test(cfg.endpoint))
+			return true;
+		if (/^http:\/\/(127\.|localhost|192\.168\.|10\.|172\.)/i.test(cfg.endpoint))
+			return true;
+		return false;
+	},
+
+	toggleAdvancedDrawer: function(forceOpen) {
+		this.advancedExpanded = (typeof forceOpen === 'boolean') ? forceOpen : !this.advancedExpanded;
+		const drawer = this._el('cw_advanced_drawer');
+		const btn = this._el('cw_adv_toggle_btn');
+		if (drawer)
+			drawer.style.display = this.advancedExpanded ? '' : 'none';
+		if (btn)
+			btn.textContent = this.advancedExpanded ? _('Hide Time Tuning ▴') : _('Advanced Time Tuning ▾');
+	},
+
+	setNlFeedback: function(type, text) {
+		const box = this._el('cw_nl_feedback');
+		if (!box) return;
+		if (!text) {
+			box.style.display = 'none';
+			dom.content(box, []);
+			return;
+		}
+		box.style.display = '';
+		const cls = type === 'warn' ? 'cw-alert cw-alert-warn' : 'cw-alert cw-alert-info';
+		dom.content(box, [
+			E('div', { 'class': cls, 'style': 'margin-top:8px;margin-bottom:0;' }, [
+				E('span', {}, [ text ])
+			])
+		]);
+	},
+
+	applyParsedResult: function(res, sourceLabel) {
+		if (!res || !res.ok)
+			return false;
+
+		if (res.cron) {
+			this.applyExprToState(res.cron);
+			this.renderAllFieldCards();
+		}
+
+		const cmdEl = this._el('cw_cmd_input');
+		const noteEl = this._el('cw_note_input');
+		if (res.command && cmdEl)
+			cmdEl.value = res.command;
+		if (res.note && noteEl)
+			noteEl.value = res.note;
+
+		this.updatePreview();
+
+		const summary = res.explanation || this.describeSchedule(
+			this.fieldStateToExpr('minute'),
+			this.fieldStateToExpr('hour'),
+			this.fieldStateToExpr('day'),
+			this.fieldStateToExpr('month'),
+			this.fieldStateToExpr('weekday'),
+			this.specialMode
+		);
+
+		const cmdPart = res.command ? (' | ' + _('Command: %s').format(res.command)) : '';
+		this.setNlFeedback('info', _('[%s] Applied: %s (%s)%s').format(sourceLabel, summary, res.cron, cmdPart));
+		return true;
+	},
+
+	syncAiStatusUI: function() {
+		const badge = this._el('cw_ai_status_badge');
+		const aiBtn = this._el('cw_nl_ai_btn');
+		if (aiBtn) {
+			aiBtn.disabled = !!this.aiGenerating;
+			aiBtn.textContent = this.aiGenerating ? _('AI Generating...') : _('AI Generate');
+		}
+		if (!badge)
+			return;
+
+		if (this.isAiConfigured()) {
+			const provs = this._aiProviders();
+			const found = provs.find(function(p) { return p.id === (this.aiConfig && this.aiConfig.provider); }, this);
+			const label = (this.aiConfig && this.aiConfig.model) || (found ? found.shortName : 'AI');
+			const isKeyless = this.aiConfig && !this.aiConfig.has_key && (this.aiConfig.provider === 'ovh_free' || this.aiConfig.provider === 'kilo_free');
+			badge.className = 'cw-pill-stat is-active';
+			badge.textContent = isKeyless
+				? _('Keyless AI Ready: %s').format(label)
+				: _('Online AI Ready: %s').format(label);
+		} else {
+			badge.className = 'cw-pill-stat';
+			badge.textContent = _('API Key Required (Click AI API Settings)');
+		}
+	},
+
+	handleNlAiGenerate: function() {
+		const self = this;
+		const inp = this._el('cw_nl_input');
+		const text = inp ? (inp.value || '').trim() : '';
+
+		if (!this.isAiConfigured()) {
+			this.openAiSettingsModal(text);
+			return;
+		}
+
+		if (!text) {
+			notifyToast(_('Please enter a natural language task description first.'), 'info', 3000);
+			if (inp) inp.focus();
+			return;
+		}
+
+		if (this.aiGenerating)
+			return;
+
+		this.aiGenerating = true;
+		this.syncAiStatusUI();
+		this.setNlFeedback('info', _('Querying online AI model (%s), please wait...').format(this.aiConfig.model || 'LLM'));
+
+		return fs.exec(AI_PATH, ['generate', text]).then(function(res) {
+			self.aiGenerating = false;
+			self.syncAiStatusUI();
+
+			let data = null;
+			try { data = JSON.parse((res && res.stdout) || ''); } catch (e) {}
+
+			if (!data || !data.ok) {
+				const errMsg = (data && data.message) || (res && res.stderr) || _('Unknown AI error');
+				if (data && data.error === 'NO_API_KEY') {
+					self.openAiSettingsModal(text);
+					return;
+				}
+				self.setNlFeedback('warn', _('AI Generation failed: %s').format(errMsg));
+				return;
+			}
+
+			if (!self.applyExprToState(data.cron)) {
+				self.setNlFeedback('warn', _('AI returned an unsupported cron expression: %s').format(data.cron));
+				return;
+			}
+
+			self.applyParsedResult(data, data.model ? (_('Online AI') + ' · ' + data.model) : _('Online AI'));
+		}).catch(function(e) {
+			self.aiGenerating = false;
+			self.syncAiStatusUI();
+			self.setNlFeedback('warn', _('AI call failed: %s').format(e && e.message ? e.message : String(e)));
+		});
+	},
+
+	openAiSettingsModal: function(pendingPrompt) {
+		const self = this;
+		const providers = this._aiProviders();
+		const cfg = this.aiConfig || {
+			provider: 'ovh_free',
+			endpoint: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions',
+			model: 'deepseek@latest',
+			has_key: false,
+			masked_key: ''
+		};
+
+		let curProvider = providers.find(function(p) { return p.id === cfg.provider; }) || providers[0];
+		let clearSavedKey = false;
+
+		const provSelect = E('select', { 'class': 'cbi-input-select cw-input-full' },
+			providers.map(function(p) {
+				const attrs = { 'value': p.id };
+				if (p.id === curProvider.id) attrs.selected = 'selected';
+				return E('option', attrs, [ p.name ]);
+			})
+		);
+
+		const hintBox = E('div', { 'style': 'font-size:12px;color:var(--cw-muted);margin:5px 0 10px 0;line-height:1.4;' }, [
+			curProvider.hint
+		]);
+
+		const endpointInput = E('input', {
+			'type': 'text',
+			'class': 'cbi-input-text cw-input-full cw-input-mono',
+			'value': cfg.endpoint || curProvider.endpoint,
+			'placeholder': 'https://open.bigmodel.cn/api/paas/v4/chat/completions'
+		});
+
+		const modelInput = E('input', {
+			'type': 'text',
+			'class': 'cbi-input-text cw-input-full cw-input-mono',
+			'value': cfg.model || curProvider.defaultModel,
+			'placeholder': 'glm-4-flash'
+		});
+
+		const modelChipsBox = E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;' });
+
+		const getKeyPlaceholder = function(prov) {
+			if (cfg.has_key && !clearSavedKey)
+				return _('Saved key (%s) — leave blank to keep unchanged').format(cfg.masked_key || '****');
+			if (!prov.needsKey)
+				return _('No API key required for this provider (optional)');
+			return _('Paste your API Key (stored in /etc/config/crontab_wizard with 0600 mode)');
+		};
+
+		const keyInput = E('input', {
+			'type': 'password',
+			'class': 'cbi-input-text cw-input-full cw-input-mono',
+			'value': '',
+			'autocomplete': 'new-password',
+			'placeholder': getKeyPlaceholder(curProvider)
+		});
+
+		const keyStatusRow = E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11px;color:var(--cw-muted);' });
+
+		const syncKeyStatus = function() {
+			if (cfg.has_key && !clearSavedKey) {
+				dom.content(keyStatusRow, [
+					E('span', { 'style': 'color:var(--cw-hour-fg);font-weight:600;' }, [
+						_('Current saved key: %s').format(cfg.masked_key || '****')
+					]),
+					E('button', {
+						'type': 'button',
+						'class': 'cw-mini-link',
+						'click': function() {
+							clearSavedKey = true;
+							keyInput.value = '';
+							keyInput.setAttribute('placeholder', _('Saved key will be cleared upon saving'));
+							syncKeyStatus();
+						}
+					}, [ _('Clear Saved Key') ])
+				]);
+			} else if (clearSavedKey) {
+				dom.content(keyStatusRow, [
+					E('span', { 'style': 'color:var(--cw-warn-fg);' }, [ _('Saved key marked for deletion.') ])
+				]);
+			} else {
+				dom.content(keyStatusRow, [
+					E('span', {}, [ _('API requests are sent directly from the router backend (no browser CORS issues).') ])
+				]);
+			}
+		};
+
+		const renderModelChips = function(prov) {
+			dom.content(modelChipsBox, (prov.models || []).map(function(mName) {
+				return E('button', {
+					'type': 'button',
+					'class': 'cw-mini-link',
+					'click': function() { modelInput.value = mName; }
+				}, [ mName ]);
+			}));
+		};
+
+		provSelect.addEventListener('change', function() {
+			const nextProv = providers.find(function(p) { return p.id === provSelect.value; }) || providers[0];
+			curProvider = nextProv;
+			hintBox.textContent = nextProv.hint;
+			if (nextProv.endpoint)
+				endpointInput.value = nextProv.endpoint;
+			if (nextProv.defaultModel)
+				modelInput.value = nextProv.defaultModel;
+			keyInput.setAttribute('placeholder', getKeyPlaceholder(nextProv));
+			renderModelChips(nextProv);
+		});
+
+		renderModelChips(curProvider);
+		syncKeyStatus();
+
+		const testStatusBox = E('div', { 'style': 'display:none;margin-top:10px;' });
+		const testBtn = E('button', {
+			'type': 'button',
+			'class': 'cbi-button cbi-button-action',
+			'click': function() {
+				const pVal = provSelect.value;
+				const eVal = (endpointInput.value || '').trim();
+				const mVal = (modelInput.value || '').trim();
+				const kVal = (keyInput.value || '').trim();
+				const keepFlag = (!kVal && cfg.has_key && !clearSavedKey) ? '1' : '0';
+
+				testBtn.disabled = true;
+				testBtn.textContent = _('Testing...');
+				testStatusBox.style.display = '';
+				dom.content(testStatusBox, [
+					E('div', { 'class': 'cw-alert cw-alert-info', 'style': 'margin:0;' }, [ _('Testing connection to AI endpoint...') ])
+				]);
+
+				fs.exec(AI_PATH, ['test', pVal, eVal, mVal, kVal, keepFlag]).then(function(res) {
+					testBtn.disabled = false;
+					testBtn.textContent = _('Test Connection');
+					let data = null;
+					try { data = JSON.parse((res && res.stdout) || ''); } catch (e) {}
+					if (data && data.ok) {
+						dom.content(testStatusBox, [
+							E('div', { 'class': 'cw-alert cw-alert-info', 'style': 'margin:0;' }, [
+								_('Connection OK! Test output: %s -> %s').format(data.cron, data.command || '(schedule)')
+							])
+						]);
+					} else {
+						const msg = (data && data.message) || (res && res.stderr) || _('Connection failed');
+						dom.content(testStatusBox, [
+							E('div', { 'class': 'cw-alert cw-alert-warn', 'style': 'margin:0;' }, [
+								_('Test failed: %s').format(msg)
+							])
+						]);
+					}
+				}).catch(function(err) {
+					testBtn.disabled = false;
+					testBtn.textContent = _('Test Connection');
+					dom.content(testStatusBox, [
+						E('div', { 'class': 'cw-alert cw-alert-warn', 'style': 'margin:0;' }, [
+							_('Test failed: %s').format(err && err.message ? err.message : String(err))
+						])
+					]);
+				});
+			}
+		}, [ _('Test Connection') ]);
+
+		const saveAction = function(runAfterSave) {
+			const pVal = provSelect.value;
+			const eVal = (endpointInput.value || '').trim();
+			const mVal = (modelInput.value || '').trim();
+			const kVal = (keyInput.value || '').trim();
+			const keepFlag = (!kVal && cfg.has_key && !clearSavedKey) ? '1' : '0';
+
+			if (!eVal || !mVal) {
+				notifyToast(_('Please fill in both API Endpoint and Model Name.'), 'warning', 3500);
+				return;
+			}
+
+			fs.exec(AI_PATH, ['save-config', pVal, eVal, mVal, kVal, keepFlag]).then(function(res) {
+				let data = null;
+				try { data = JSON.parse((res && res.stdout) || ''); } catch (e) {}
+				if (!data || !data.ok) {
+					notifyToast(_('Failed to save AI settings: %s').format((data && data.message) || 'error'), 'danger', 4000);
+					return;
+				}
+				self.aiConfig = data;
+				self.syncAiStatusUI();
+				ui.hideModal();
+				notifyToast(_('AI API settings saved'), 'info', 2500);
+				if (runAfterSave && pendingPrompt && self.isAiConfigured())
+					self.handleNlAiGenerate();
+			}).catch(function(err) {
+				notifyToast(_('Failed to save AI settings: %s').format(err && err.message ? err.message : String(err)), 'danger', 4000);
+			});
+		};
+
+		const footerBtns = [
+			testBtn,
+			E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-neutral',
+				'click': ui.hideModal
+			}, [ _('Cancel') ]),
+			E('button', {
+				'type': 'button',
+				'class': 'cbi-button cbi-button-positive',
+				'click': function() { saveAction(!!pendingPrompt); }
+			}, [ pendingPrompt ? _('Save & Generate') : _('Save Settings') ])
+		];
+
+		ui.showModal(_('Online AI Natural Language Settings'), [
+			E('div', { 'style': 'margin-bottom:10px;' }, [
+				E('label', { 'class': 'cw-field-label' }, [ _('AI Service Provider:') ]),
+				provSelect,
+				hintBox
+			]),
+			E('div', { 'style': 'margin-bottom:10px;' }, [
+				E('label', { 'class': 'cw-field-label' }, [ _('API Endpoint (OpenAI /v1/chat/completions compatible):') ]),
+				endpointInput
+			]),
+			E('div', { 'style': 'margin-bottom:10px;' }, [
+				E('label', { 'class': 'cw-field-label' }, [ _('Model Name:') ]),
+				modelInput,
+				modelChipsBox
+			]),
+			E('div', { 'style': 'margin-bottom:6px;' }, [
+				E('label', { 'class': 'cw-field-label' }, [ _('API Key:') ]),
+				keyInput,
+				keyStatusRow
+			]),
+			testStatusBox,
+			E('div', { 'class': 'right', 'style': 'margin-top:16px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;' }, footerBtns)
 		]);
 	},
 
@@ -1618,6 +2100,58 @@ return view.extend({
 				border: 1px solid var(--cw-info-border);
 				color: var(--cw-info-fg);
 			}
+
+			.cw-nl-box {
+				padding: 12px 14px;
+				margin-bottom: 16px;
+				border-radius: 8px;
+				background: var(--cw-subsurface);
+				border: 1px solid var(--cw-border);
+			}
+			.cw-nl-head {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+				margin-bottom: 8px;
+			}
+			.cw-nl-title {
+				display: inline-flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 8px;
+				font-size: 13px;
+				font-weight: 700;
+				color: var(--cw-text);
+			}
+			.cw-nl-row {
+				display: grid;
+				grid-template-columns: 1fr auto;
+				gap: 8px;
+				align-items: center;
+			}
+			@media (max-width: 560px) {
+				.cw-nl-row { grid-template-columns: 1fr; }
+			}
+			.cw-nl-examples {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 5px;
+				margin-top: 7px;
+				font-size: 11px;
+				color: var(--cw-muted);
+			}
+			.cw-btn-ai {
+				background: var(--cw-week-bg) !important;
+				color: var(--cw-week-fg) !important;
+				border: 1px solid rgba(124, 58, 237, 0.35) !important;
+				font-weight: 600 !important;
+			}
+			.cw-btn-ai:hover:not([disabled]) {
+				filter: brightness(0.96);
+			}
 			.cw-actions-footer {
 				margin-top: 14px;
 				display: flex;
@@ -1928,6 +2462,7 @@ return view.extend({
 		this.syncEditorHeader();
 		this.renderAllFieldCards();
 		this.updatePreview();
+		this.syncAiStatusUI();
 		this.renderTasksSection();
 
 		const card = this._el('cw_editor_card');
@@ -1945,6 +2480,9 @@ return view.extend({
 			if (cmdEl) cmdEl.value = '';
 			if (noteEl) noteEl.value = '';
 			if (enableEl) enableEl.checked = true;
+			const nlEl = this._el('cw_nl_input');
+			if (nlEl) nlEl.value = '';
+			this.setNlFeedback(null, '');
 			this.renderAllFieldCards();
 		}
 		this.syncEditorHeader();
@@ -2029,6 +2567,9 @@ return view.extend({
 		if (cmdEl) cmdEl.value = '';
 		if (noteEl) noteEl.value = '';
 		if (enableEl) enableEl.checked = true;
+		const nlEl = this._el('cw_nl_input');
+		if (nlEl) nlEl.value = '';
+		this.setNlFeedback(null, '');
 		this.renderAllFieldCards();
 		this.updatePreview();
 	},
@@ -2529,12 +3070,23 @@ return view.extend({
 	},
 
 	load: function() {
-		return fs.read(CRONTAB_PATH).catch(function() {
-			return '';
-		});
+		return Promise.all([
+			fs.read(CRONTAB_PATH).catch(function() { return ''; }),
+			fs.exec(AI_PATH, ['get-config']).then(function(r) {
+				try { return JSON.parse((r && r.stdout) || ''); } catch (e) { return null; }
+			}).catch(function() { return null; })
+		]);
 	},
 
-	render: function(initialContent) {
+	render: function(loadData) {
+		const initialContent = Array.isArray(loadData) ? loadData[0] : (loadData || '');
+		this.aiConfig = (Array.isArray(loadData) && loadData[1] && loadData[1].ok) ? loadData[1] : {
+			provider: 'ovh_free',
+			endpoint: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions',
+			model: 'deepseek@latest',
+			has_key: false,
+			masked_key: ''
+		};
 		this.cleanLegacyMenuState();
 		this.addStyles();
 		this.initDefaultState(false);
@@ -2626,12 +3178,83 @@ return view.extend({
 					E('div', { 'id': 'cw_editor_head_tools', 'class': 'cw-toolbar' })
 				]),
 
-				/* Step 1 */
+				/* Smart Natural Language & Online AI Generator */
+				E('div', { 'class': 'cw-nl-box' }, [
+					E('div', { 'class': 'cw-nl-head' }, [
+						E('div', { 'class': 'cw-nl-title' }, [
+							E('span', {}, [ _('Smart Natural Language Generator') ]),
+							E('span', { 'id': 'cw_ai_status_badge', 'class': 'cw-pill-stat' })
+						]),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-neutral',
+							'click': function() {
+								const inp = self._el('cw_nl_input');
+								self.openAiSettingsModal(inp ? inp.value.trim() : '');
+							}
+						}, [ _('AI API Settings') ])
+					]),
+					E('div', { 'class': 'cw-nl-row' }, [
+						E('input', {
+							'id': 'cw_nl_input',
+							'type': 'text',
+							'class': 'cbi-input-text cw-input-full',
+							'placeholder': _('Describe in Chinese, e.g. "每周一三五凌晨4点半重连WAN" or "每天凌晨3点检测ping不通223.5.5.5就重连wan"'),
+							'keydown': function(ev) {
+								if (ev.key === 'Enter') {
+									ev.preventDefault();
+									self.handleNlAiGenerate();
+								}
+							}
+						}),
+						E('button', {
+							'id': 'cw_nl_ai_btn',
+							'type': 'button',
+							'class': 'cbi-button cw-btn-ai',
+							'title': _('Out-of-the-box online AI generation for schedule and complex OpenWrt commands'),
+							'click': function() { self.handleNlAiGenerate(); }
+						}, [ _('AI Generate') ])
+					]),
+					E('div', { 'class': 'cw-nl-examples' }, [
+						E('span', {}, [ _('Try examples:') ]),
+						E('button', {
+							'type': 'button', 'class': 'cw-mini-link',
+							'click': function() {
+								const inp = self._el('cw_nl_input');
+								if (inp) inp.value = _('Every Mon, Wed, Fri at 4:30 AM reconnect WAN');
+								self.handleNlAiGenerate();
+							}
+						}, [ _('Every Mon, Wed, Fri at 4:30 AM reconnect WAN') ]),
+						E('button', {
+							'type': 'button', 'class': 'cw-mini-link',
+							'click': function() {
+								const inp = self._el('cw_nl_input');
+								if (inp) inp.value = _('Every 10 minutes check if ping 223.5.5.5 fails then reconnect WAN');
+								self.handleNlAiGenerate();
+							}
+						}, [ _('Every 10 minutes check if ping 223.5.5.5 fails then reconnect WAN') ]),
+						E('button', {
+							'type': 'button', 'class': 'cw-mini-link',
+							'click': function() {
+								const inp = self._el('cw_nl_input');
+								if (inp) inp.value = _('Monthly on 1st and 15th at 3:00 AM drop RAM cache');
+								self.handleNlAiGenerate();
+							}
+						}, [ _('Monthly on 1st and 15th at 3:00 AM drop RAM cache') ])
+					]),
+					E('div', { 'id': 'cw_nl_feedback', 'style': 'display:none;' })
+				]),
+
+				/* Step 1: Minimalist Presets + Default-Collapsed Advanced Time Tuning Drawer */
 				E('div', { 'class': 'cw-step-label' }, [
 					E('span', {}, [ _('1. Choose Execution Schedule') ]),
-					E('span', { 'style': 'font-size:12px;font-weight:400;color:var(--cw-muted);' }, [
-						_('Click tiles directly to select single or multiple values without holding Ctrl')
-					])
+					E('button', {
+						'id': 'cw_adv_toggle_btn',
+						'type': 'button',
+						'class': 'cw-mini-link',
+						'style': 'font-size:12px;font-weight:600;padding:3px 10px;border-style:solid;',
+						'click': function() { self.toggleAdvancedDrawer(); }
+					}, [ _('Advanced Time Tuning ▾') ])
 				]),
 				E('div', { 'id': 'cw_preset_bar', 'class': 'cw-chip-bar' }, [
 					E('span', { 'class': 'cw-chip-bar-title' }, [ _('Quick Presets:') ])
@@ -2639,15 +3262,20 @@ return view.extend({
 
 				E('div', { 'id': 'cw_special_banner', 'style': 'display:none;' }),
 
-				E('div', { 'id': 'cw_fields_wrapper' }, [
-					E('div', { 'class': 'cw-fields-row-top' }, [
-						E('div', { 'id': 'cw_field_minute', 'class': 'cw-field-box' }),
-						E('div', { 'id': 'cw_field_hour',   'class': 'cw-field-box' })
+				E('div', { 'id': 'cw_advanced_drawer', 'style': 'display:none;' }, [
+					E('div', { 'style': 'font-size:12px;color:var(--cw-muted);margin-bottom:8px;' }, [
+						_('Click tiles directly to select single or multiple values without holding Ctrl')
 					]),
-					E('div', { 'class': 'cw-fields-row-bottom' }, [
-						E('div', { 'id': 'cw_field_day',     'class': 'cw-field-box' }),
-						E('div', { 'id': 'cw_field_month',   'class': 'cw-field-box' }),
-						E('div', { 'id': 'cw_field_weekday', 'class': 'cw-field-box' })
+					E('div', { 'id': 'cw_fields_wrapper' }, [
+						E('div', { 'class': 'cw-fields-row-top' }, [
+							E('div', { 'id': 'cw_field_minute', 'class': 'cw-field-box' }),
+							E('div', { 'id': 'cw_field_hour',   'class': 'cw-field-box' })
+						]),
+						E('div', { 'class': 'cw-fields-row-bottom' }, [
+							E('div', { 'id': 'cw_field_day',     'class': 'cw-field-box' }),
+							E('div', { 'id': 'cw_field_month',   'class': 'cw-field-box' }),
+							E('div', { 'id': 'cw_field_weekday', 'class': 'cw-field-box' })
+						])
 					])
 				]),
 
@@ -2753,6 +3381,7 @@ return view.extend({
 		this.syncEditorHeader();
 		this.renderAllFieldCards();
 		this.updatePreview();
+		this.syncAiStatusUI();
 
 		return root;
 	},

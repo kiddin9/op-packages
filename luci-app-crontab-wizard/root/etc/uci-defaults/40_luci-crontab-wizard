@@ -1,5 +1,5 @@
 #!/bin/sh
 
-chmod 0755 /usr/libexec/crontab-wizard-run 2>/dev/null
+chmod 0755 /usr/libexec/crontab-wizard-run /usr/libexec/crontab-wizard-ai 2>/dev/null
 
 exit 0

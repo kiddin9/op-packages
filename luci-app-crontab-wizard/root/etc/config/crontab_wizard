@@ -1,0 +1,5 @@
+config ai 'ai'
+	option provider 'ovh_free'
+	option endpoint 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions'
+	option model 'deepseek@latest'
+	option api_key ''
