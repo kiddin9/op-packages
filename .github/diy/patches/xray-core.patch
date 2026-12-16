@@ -4,7 +4,7 @@
  PKG_LICENSE_FILES:=LICENSE proxy/anytls/LICENSE.sing-anytls proxy/naive/LICENSE.sing-box proxy/shadowsocksr/LICENSE proxy/tuic/LICENSE.mihomo proxy/snell/LICENSE.mihomo transport/internet/shadowtls/LICENSE.mihomo transport/internet/kcptun/LICENSE.mihomo transport/internet/kcptun/LICENSE.kcptun
  
  PKG_BUILD_DIR:=$(BUILD_DIR)/Xray-core-$(PKG_VERSION)
--PKG_BUILD_DEPENDS:=golang/host upx/host
+-PKG_BUILD_DEPENDS:=golang/host !loongarch64:upx/host
 +PKG_BUILD_DEPENDS:=golang/host
  PKG_CONFIG_DEPENDS:=CONFIG_XRAY_CORE_NAIVE
  PKG_BUILD_PARALLEL:=1
@@ -13,12 +13,12 @@
    endef
  endif
  
--# Compress once per build, not once per package/rootfs installation.
+-# UPX cannot pack LoongArch ELF files. Pack other targets once per build.
 -# Keep Go's output intact and let the .built stamp guard the packed copy.
 -define Build/Install
 -	$(INSTALL_DIR) $(PKG_BUILD_DIR)/.upx
 -	$(INSTALL_BIN) $(GO_PKG_BUILD_BIN_DIR)/main $(PKG_BUILD_DIR)/.upx/xray
--	$(STAGING_DIR_HOST)/bin/upx --lzma --best $(PKG_BUILD_DIR)/.upx/xray
+-	$(if $(filter-out loong64,$(GO_ARCH)),$(STAGING_DIR_HOST)/bin/upx --lzma --best $(PKG_BUILD_DIR)/.upx/xray)
 -endef
 -
 -# Go's -s -w flags strip the binary before UPX; do not strip it again.
