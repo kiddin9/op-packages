@@ -783,3 +783,6 @@ msgstr "Cron 时间表达式（5 段格式，可直接修改或粘贴完整计�
 
 msgid "Copy Cron Line"
 msgstr "复制完整条目"
+
+msgid "Currently editing task #%d. Modify the settings below and click Save Changes."
+msgstr "当前正在编辑第 #%d 项计划任务，修改下方配置后点击“保存修改”即可生效。"

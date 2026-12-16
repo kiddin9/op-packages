@@ -497,3 +497,15 @@ msgstr ""
 
 msgid "Grant access to enhanced system, kernel, and application logs"
 msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "Level"
+msgstr ""
+
+msgid "Module"
+msgstr ""
+
+msgid "Message"
+msgstr ""

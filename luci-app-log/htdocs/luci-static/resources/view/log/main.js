@@ -147,6 +147,72 @@ function utf8ByteLength(str) {
 	return unescape(encodeURIComponent(str)).length;
 }
 
+function parseCssColor(raw) {
+	if (!raw || typeof raw !== 'string')
+		return null;
+	const s = raw.trim();
+	if (!s || s === 'transparent' || s === 'none' || s === 'inherit' || s === 'initial')
+		return null;
+
+	if (s.charAt(0) === '#') {
+		const hex = s.slice(1);
+		if (hex.length === 3 || hex.length === 4) {
+			const r = parseInt(hex.charAt(0) + hex.charAt(0), 16);
+			const g = parseInt(hex.charAt(1) + hex.charAt(1), 16);
+			const b = parseInt(hex.charAt(2) + hex.charAt(2), 16);
+			const a = hex.length === 4 ? (parseInt(hex.charAt(3) + hex.charAt(3), 16) / 255) : 1;
+			if (!isNaN(r) && !isNaN(g) && !isNaN(b))
+				return { r, g, b, a };
+		}
+		else if (hex.length === 6 || hex.length === 8) {
+			const r = parseInt(hex.slice(0, 2), 16);
+			const g = parseInt(hex.slice(2, 4), 16);
+			const b = parseInt(hex.slice(4, 6), 16);
+			const a = hex.length === 8 ? (parseInt(hex.slice(6, 8), 16) / 255) : 1;
+			if (!isNaN(r) && !isNaN(g) && !isNaN(b))
+				return { r, g, b, a };
+		}
+		return null;
+	}
+
+	const m = s.match(new RegExp('^rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*[,\\s]\\s*(\\d+(?:\\.\\d+)?)\\s*[,\\s]\\s*(\\d+(?:\\.\\d+)?)(?:\\s*[,/]\\s*(\\d*(?:\\.\\d+)?%?))?\\s*\\)', 'i'));
+	if (m) {
+		const r = Math.min(255, Math.max(0, Math.round(parseFloat(m[1]))));
+		const g = Math.min(255, Math.max(0, Math.round(parseFloat(m[2]))));
+		const b = Math.min(255, Math.max(0, Math.round(parseFloat(m[3]))));
+		let a = 1;
+		if (m[4] != null && m[4] !== '') {
+			a = m[4].slice(-1) === '%' ? (parseFloat(m[4]) / 100) : parseFloat(m[4]);
+		}
+		if (!isNaN(r) && !isNaN(g) && !isNaN(b) && !isNaN(a))
+			return { r, g, b, a };
+	}
+
+	return null;
+}
+
+function relativeLuminance(c) {
+	const lin = function(v) {
+		const n = v / 255;
+		return n <= 0.03928 ? (n / 12.92) : Math.pow((n + 0.055) / 1.055, 2.4);
+	};
+	return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+}
+
+function isUsableAccentColor(c) {
+	if (!c || c.a < 0.25)
+		return false;
+	const max = Math.max(c.r, c.g, c.b);
+	const min = Math.min(c.r, c.g, c.b);
+	const lum = relativeLuminance(c);
+	// Reject pure white / near-white / pure black neutral surfaces when probing button backgrounds
+	if (lum > 0.9 || lum < 0.015)
+		return false;
+	if ((max - min) < 14 && (lum > 0.72 || lum < 0.08))
+		return false;
+	return true;
+}
+
 function getScenarios() {
 	return [
 		{ id: 'all', label: _('All Logs'), pattern: '', maxSev: 7 },
@@ -567,7 +633,7 @@ function parsePlainLogLines(content, originName, startOffset, bootTimeMs) {
 		}
 		else if ((m = line.match(reRfc3164))) {
 			const mon2 = MONTHS_MAP[m[1]] != null ? MONTHS_MAP[m[1]] : 0;
-			let yr = nowYear;
+			const yr = nowYear;
 			let candidateMs = new Date(yr, mon2, parseInt(m[2], 10), parseInt(m[3], 10), parseInt(m[4], 10), parseInt(m[5], 10)).getTime();
 			// Handle Dec -> Jan year rollover on yearless syslog lines
 			if (candidateMs > nowMs + 86400000)
@@ -881,6 +947,112 @@ return view.extend({
 			this.flushMenuCaches();
 	},
 
+	syncThemeAdaptation() {
+		if (!this.dom || !this.dom.root || typeof window.getComputedStyle !== 'function')
+			return;
+
+		const rootEl = this.dom.root;
+		if (!document.body.contains(rootEl))
+			return;
+
+		const htmlEl = document.documentElement;
+		const bodyEl = document.body;
+
+		// 1. Detect zero-padding outer .cbi-section cards (e.g. Argon / Material) without modifying .cbi-section
+		if (this.dom.controlSection && this.dom.controlNode) {
+			const secStyle = window.getComputedStyle(this.dom.controlSection);
+			const nodeStyle = window.getComputedStyle(this.dom.controlNode);
+			const secPadX = parseFloat(secStyle.paddingLeft) || 0;
+			const nodePadX = parseFloat(nodeStyle.paddingLeft) || 0;
+			const needsInnerPad = (secPadX < 6 && nodePadX < 6);
+			rootEl.setAttribute('data-ll-pad', needsInnerPad ? 'true' : 'false');
+		}
+
+		// 2. Resolve opaque surface background & dark mode via html[data-darkmode="true"] + luminance detection
+		const explicitDark = (
+			htmlEl.getAttribute('data-darkmode') === 'true' ||
+			htmlEl.getAttribute('data-theme') === 'dark' ||
+			bodyEl.getAttribute('data-darkmode') === 'true' ||
+			(htmlEl.classList && htmlEl.classList.contains('dark')) ||
+			(bodyEl.classList && bodyEl.classList.contains('dark'))
+		);
+
+		let surfaceColor = null;
+		let probeNode = this.dom.logSection || this.dom.controlSection || rootEl;
+		while (probeNode && probeNode.nodeType === 1) {
+			const bg = parseCssColor(window.getComputedStyle(probeNode).backgroundColor);
+			if (bg && bg.a >= 0.2) {
+				surfaceColor = bg;
+				break;
+			}
+			probeNode = probeNode.parentElement;
+		}
+		if (!surfaceColor) {
+			surfaceColor = parseCssColor(window.getComputedStyle(bodyEl).backgroundColor) ||
+				parseCssColor(window.getComputedStyle(htmlEl).backgroundColor);
+		}
+
+		const isDark = explicitDark || (surfaceColor ? (relativeLuminance(surfaceColor) < 0.42) : false);
+		rootEl.setAttribute('data-ll-dark', isDark ? 'true' : 'false');
+
+		if (surfaceColor && surfaceColor.a >= 0.85) {
+			rootEl.style.setProperty('--ll-surface-bg', 'rgb(' + surfaceColor.r + ', ' + surfaceColor.g + ', ' + surfaceColor.b + ')');
+		}
+		else {
+			rootEl.style.setProperty('--ll-surface-bg', isDark ? '#1e293b' : '#ffffff');
+		}
+
+		// 3. Multi-theme accent color waterfall (--v-accent -> --primary-color-high -> --brand -> --primary -> probed button)
+		const cssVars = [
+			'--v-accent',
+			'--primary-color-high',
+			'--primary-color-medium',
+			'--argon-primary',
+			'--brand',
+			'--primary',
+			'--bs-primary'
+		];
+		const htmlStyle = window.getComputedStyle(htmlEl);
+		const bodyStyle = window.getComputedStyle(bodyEl);
+		let accent = null;
+
+		for (let i = 0; i < cssVars.length; i++) {
+			const val = (htmlStyle.getPropertyValue(cssVars[i]) || bodyStyle.getPropertyValue(cssVars[i]) || '').trim();
+			const parsed = parseCssColor(val);
+			if (isUsableAccentColor(parsed)) {
+				accent = parsed;
+				break;
+			}
+		}
+
+		if (!accent) {
+			const probeBtn = document.createElement('button');
+			probeBtn.type = 'button';
+			probeBtn.className = 'btn cbi-button cbi-button-action important';
+			probeBtn.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;left:-9999px;top:-9999px';
+			rootEl.appendChild(probeBtn);
+			const btnStyle = window.getComputedStyle(probeBtn);
+			const bgParsed = parseCssColor(btnStyle.backgroundColor);
+			const bdParsed = parseCssColor(btnStyle.borderTopColor);
+			const fgParsed = parseCssColor(btnStyle.color);
+			rootEl.removeChild(probeBtn);
+
+			if (isUsableAccentColor(bgParsed))
+				accent = bgParsed;
+			else if (isUsableAccentColor(bdParsed))
+				accent = bdParsed;
+			else if (isUsableAccentColor(fgParsed))
+				accent = fgParsed;
+		}
+
+		if (!accent)
+			accent = isDark ? { r: 59, g: 130, b: 246, a: 1 } : { r: 37, g: 99, b: 235, a: 1 };
+
+		rootEl.style.setProperty('--ll-accent', 'rgb(' + accent.r + ', ' + accent.g + ', ' + accent.b + ')');
+		rootEl.style.setProperty('--ll-accent-soft', 'rgba(' + accent.r + ', ' + accent.g + ', ' + accent.b + ', ' + (isDark ? '0.22' : '0.12') + ')');
+		rootEl.style.setProperty('--ll-accent-border', 'rgba(' + accent.r + ', ' + accent.g + ', ' + accent.b + ', ' + (isDark ? '0.55' : '0.42') + ')');
+	},
+
 	scrollToLatest() {
 		if (!this.dom || !this.dom.viewport)
 			return;
@@ -896,7 +1068,7 @@ return view.extend({
 	},
 
 	ensureStylesheet() {
-		const ver = '1.0.8';
+		const ver = '1.1.0';
 		const cssHref = L.resource('log/log.css') + '?v=' + ver;
 		let link = document.querySelector('link[data-luci-app-log]');
 		if (!link) {
@@ -905,6 +1077,7 @@ return view.extend({
 			link.setAttribute('data-luci-app-log', ver);
 			if (typeof link.addEventListener === 'function') {
 				link.addEventListener('load', () => {
+					this.syncThemeAdaptation();
 					if (!this.state || !this.state.userScrolledAway)
 						this.scrollToLatest();
 				});
@@ -1210,6 +1383,9 @@ return view.extend({
 		const limit = this.prefs.fetchLimit;
 		this._fetching = true;
 
+		if (isManual && this.dom && this.dom.refreshBtn)
+			this.dom.refreshBtn.classList.add('spinning');
+
 		try {
 			if (tab === 'files') {
 				const fl = await L.resolveDefault(callListLogFiles(), { files: [] });
@@ -1252,6 +1428,8 @@ return view.extend({
 		catch (e) {}
 		finally {
 			this._fetching = false;
+			if (this.dom && this.dom.refreshBtn)
+				this.dom.refreshBtn.classList.remove('spinning');
 			if (this._pendingManualRefresh) {
 				this._pendingManualRefresh = false;
 				this.refreshLogsFromBackend(true);
@@ -1294,73 +1472,78 @@ return view.extend({
 		const maskedRaw = this.prefs.privacyMask ? maskSensitiveText(entry.raw) : entry.raw;
 		const diag = this.findDiagnosticForEntry(entry);
 		const sevLabel = SEVERITY_NAMES[entry.severity] || 'INFO';
+		const isFilteredModule = (this.state.tagFilter === entry.tag);
 
-		const node = E('div', { 'class': 'll-inspector' }, [
-			E('div', { 'class': 'll-inspector-head' }, [
-				E('div', { 'class': 'll-inspector-meta' }, [
-					E('span', { 'class': 'll-badge-sev ll-sev-' + entry.severity }, [ sevLabel ]),
-					E('strong', {}, [ entry.tag + (entry.pid ? '[' + entry.pid + ']' : '') ]),
-					E('span', {}, [ _('Time: %s').format(entry.time ? formatWallTime(entry.time, true, true) : '--') ]),
-					entry.ktime != null ? E('span', {}, [ _('Boot Offset: +%ss').format(entry.ktime.toFixed(6)) ]) : '',
-					E('span', {}, [ _('Facility: %s').format(entry.facilityName || 'system') ])
-				]),
-				E('div', { 'class': 'll-btn-group' }, [
-					E('button', {
-						'type': 'button',
-						'class': 'll-btn',
-						'click': async () => {
-							const ok = await copyTextSafe(maskedRaw);
-							ui.addTimeLimitedNotification(null, E('p', {}, ok ? _('Copied log line to clipboard') : _('Copy failed')), 2200, 'info');
-						}
-					}, [ _('Copy Line') ]),
-					entry.tag ? E('button', {
-						'type': 'button',
-						'class': 'll-btn',
-						'click': () => {
-							this.state.tagFilter = (this.state.tagFilter === entry.tag) ? '' : entry.tag;
-							this.refreshUI(true);
-						}
-					}, [ this.state.tagFilter === entry.tag ? _('Clear Module Filter') : _('Only This Module') ]) : '',
-					entry.tag ? E('button', {
-						'type': 'button',
-						'class': 'll-btn',
-						'click': () => {
-							const cur = this.state.excludeQuery.trim();
-							const escapedTag = '\\b' + entry.tag.replace(new RegExp('[.*+?^${}()|[\\]\\\\]', 'g'), '\\$&') + '\\b';
-							this.state.excludeQuery = cur ? (cur + '|' + escapedTag) : escapedTag;
-							if (this.dom.excludeInput)
-								this.dom.excludeInput.value = this.state.excludeQuery;
-							this.state.selectedUid = null;
-							this.refreshUI(true);
-						}
-					}, [ _('Exclude Module') ]) : '',
-					entry.seq != null ? E('button', {
-						'type': 'button',
-						'class': 'll-btn',
-						'click': () => {
-							this.setBookmarkFromEntry(entry);
-							this.state.sinceMarkOnly = true;
-							this.refreshUI(true);
-						}
-					}, [ _('Filter From This Time') ]) : '',
-					E('button', {
-						'type': 'button',
-						'class': 'll-btn',
-						'click': () => {
-							this.state.selectedUid = null;
-							this.renderInspectorNode(null);
-							const prevRow = this.dom.viewport.querySelector('.ll-row.is-selected');
-							if (prevRow)
-								prevRow.classList.remove('is-selected');
-						}
-					}, [ _('Close') ])
+		const node = E('div', { 'class': 'cbi-section ll-inspector-section' }, [
+			E('div', { 'class': 'cbi-section-node' }, [
+				E('div', { 'class': 'll-inner-pad' }, [
+					E('div', { 'class': 'll-inspector-head' }, [
+						E('div', { 'class': 'll-inspector-meta' }, [
+							E('span', { 'class': 'll-badge-sev ll-sev-' + entry.severity }, [ sevLabel ]),
+							E('strong', {}, [ entry.tag + (entry.pid ? '[' + entry.pid + ']' : '') ]),
+							E('span', { 'class': 'll-meta-pill' }, [ _('Time: %s').format(entry.time ? formatWallTime(entry.time, true, true) : '--') ]),
+							entry.ktime != null ? E('span', { 'class': 'll-meta-pill' }, [ _('Boot Offset: +%ss').format(entry.ktime.toFixed(6)) ]) : '',
+							E('span', { 'class': 'll-meta-pill' }, [ _('Facility: %s').format(entry.facilityName || 'system') ])
+						]),
+						E('div', { 'class': 'll-btn-group' }, [
+							E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-action',
+								'click': async () => {
+									const ok = await copyTextSafe(maskedRaw);
+									ui.addTimeLimitedNotification(null, E('p', {}, ok ? _('Copied log line to clipboard') : _('Copy failed')), 2200, 'info');
+								}
+							}, [ _('Copy Line') ]),
+							entry.tag ? E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button ' + (isFilteredModule ? 'cbi-button-action' : 'cbi-button-neutral'),
+								'click': () => {
+									this.state.tagFilter = isFilteredModule ? '' : entry.tag;
+									this.refreshUI(true);
+								}
+							}, [ isFilteredModule ? _('Clear Module Filter') : _('Only This Module') ]) : '',
+							entry.tag ? E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-neutral',
+								'click': () => {
+									const cur = this.state.excludeQuery.trim();
+									const escapedTag = '\\b' + entry.tag.replace(new RegExp('[.*+?^${}()|[\\]\\\\]', 'g'), '\\$&') + '\\b';
+									this.state.excludeQuery = cur ? (cur + '|' + escapedTag) : escapedTag;
+									if (this.dom.excludeInput)
+										this.dom.excludeInput.value = this.state.excludeQuery;
+									this.state.selectedUid = null;
+									this.refreshUI(true);
+								}
+							}, [ _('Exclude Module') ]) : '',
+							entry.seq != null ? E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-neutral',
+								'click': () => {
+									this.setBookmarkFromEntry(entry);
+									this.state.sinceMarkOnly = true;
+									this.refreshUI(true);
+								}
+							}, [ _('Filter From This Time') ]) : '',
+							E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-neutral',
+								'click': () => {
+									this.state.selectedUid = null;
+									this.renderInspectorNode(null);
+									const prevRow = this.dom.viewport.querySelector('.ll-row.is-selected');
+									if (prevRow)
+										prevRow.classList.remove('is-selected');
+								}
+							}, [ _('Close') ])
+						])
+					]),
+					diag ? E('div', { 'class': 'alert-message warning ll-diag-alert' }, [
+						E('strong', {}, [ '💡 ' + _('Diagnostic Hint:') + ' ' + diag.title ]),
+						E('div', {}, [ diag.advice ])
+					]) : '',
+					E('pre', { 'class': 'll-inspector-raw' }, [ maskedRaw ])
 				])
-			]),
-			diag ? E('div', { 'class': 'll-diag-box' }, [
-				E('strong', {}, [ '💡 ' + _('Diagnostic Hint:') + ' ' + diag.title ]),
-				E('span', {}, [ diag.advice ])
-			]) : '',
-			E('pre', { 'class': 'll-inspector-raw' }, [ maskedRaw ])
+			])
 		]);
 
 		this.dom.inspectorHost.style.display = '';
@@ -1427,7 +1610,7 @@ return view.extend({
 
 		const inputIp = E('input', {
 			'type': 'text',
-			'class': 'cbi-input-text',
+			'class': 'cbi-input-text ll-remote-host',
 			'placeholder': _('Optional remote syslog IP / host'),
 			'value': curIp,
 			'disabled': !canWrite ? 'disabled' : null
@@ -1435,115 +1618,153 @@ return view.extend({
 
 		const inputPort = E('input', {
 			'type': 'number',
-			'class': 'cbi-input-text',
+			'class': 'cbi-input-text ll-remote-port',
 			'min': '1',
 			'max': '65535',
-			'style': 'width:100px',
 			'value': curPort,
 			'disabled': !canWrite ? 'disabled' : null
 		});
 
 		const selectProto = E('select', {
-			'class': 'cbi-input-select',
-			'style': 'width:95px;margin-left:6px',
+			'class': 'cbi-input-select ll-remote-proto',
 			'disabled': !canWrite ? 'disabled' : null
 		}, [
 			E('option', { 'value': 'udp', 'selected': curProto === 'udp' ? 'selected' : null }, [ 'UDP' ]),
 			E('option', { 'value': 'tcp', 'selected': curProto === 'tcp' ? 'selected' : null }, [ 'TCP' ])
 		]);
 
+		const resetBufBtn = E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-remove',
+			'disabled': !canWrite ? 'disabled' : null,
+			'click': async () => {
+				if (!window.confirm(_('Restart logd service to clear the current in-memory system log buffer?')))
+					return;
+				resetBufBtn.classList.add('spinning');
+				resetBufBtn.disabled = true;
+				try {
+					await callRestartLogd('CLEAR');
+					ui.hideModal();
+					ui.addTimeLimitedNotification(null, E('p', {}, _('System log buffer cleared.')), 2500, 'info');
+					setTimeout(() => this.refreshLogsFromBackend(true), 900);
+				}
+				finally {
+					resetBufBtn.classList.remove('spinning');
+					resetBufBtn.disabled = !canWrite;
+				}
+			}
+		}, [ _('Reset Memory Buffer') ]);
+
+		const saveBtn = E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-positive important',
+			'disabled': !canWrite ? 'disabled' : null,
+			'click': async () => {
+				const sz = parseInt(inputSize.value, 10);
+				if (isNaN(sz) || sz < 16 || sz > 16384) {
+					inputSize.focus();
+					return;
+				}
+				const lf = inputFile.value.trim();
+				if (lf && (lf.charAt(0) !== '/' || lf.indexOf('/../') >= 0 || lf.slice(-3) === '/..')) {
+					inputFile.focus();
+					return;
+				}
+				const rip = inputIp.value.trim();
+				const rport = parseInt(inputPort.value.trim() || '514', 10);
+				if (rip && (isNaN(rport) || rport < 1 || rport > 65535)) {
+					inputPort.focus();
+					return;
+				}
+
+				saveBtn.classList.add('spinning');
+				saveBtn.disabled = true;
+				try {
+					uci.set('system', sid, 'log_size', String(sz));
+					uci.set('system', sid, 'conloglevel', selectCon.value);
+					uci.set('system', sid, 'cronloglevel', selectCron.value);
+
+					if (lf)
+						uci.set('system', sid, 'log_file', lf);
+					else
+						uci.unset('system', sid, 'log_file');
+
+					if (rip) {
+						uci.set('system', sid, 'log_ip', rip);
+						uci.set('system', sid, 'log_port', String(rport));
+						uci.set('system', sid, 'log_proto', selectProto.value);
+					}
+					else {
+						uci.unset('system', sid, 'log_ip');
+					}
+
+					await uci.save();
+					ui.hideModal();
+					await ui.changes.apply(true);
+					this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
+					if (this.dom && this.dom.bufferText)
+						this.dom.bufferText.textContent = _('Buffer: %d KiB').format(this.sysInfo.log_size || 64);
+					this.refreshUI(true);
+				}
+				finally {
+					saveBtn.classList.remove('spinning');
+					saveBtn.disabled = !canWrite;
+				}
+			}
+		}, [ _('Save & Apply') ]);
+
 		ui.showModal(_('Log Buffer & Remote Syslog Settings'), [
-			E('div', { 'class': 'll-modal-grid' }, [
-				E('label', {}, [ _('Memory Buffer Size (KiB)') ]),
-				inputSize,
-				E('div', { 'class': 'll-modal-hint' }, [ _('In-RAM ring buffer size for logd (e.g. 64, 128, 256, 512).') ]),
-
-				E('label', {}, [ _('Console Log Level') ]),
-				selectCon,
-
-				E('label', {}, [ _('Cron Log Level') ]),
-				selectCron,
-
-				E('label', {}, [ _('Persistent Log File') ]),
-				inputFile,
-				E('div', { 'class': 'll-modal-hint' }, [ _('Leave empty to keep logs in RAM only and reduce flash wear.') ]),
-
-				E('label', {}, [ _('Remote Syslog Server') ]),
-				E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:6px;align-items:center' }, [
-					E('div', { 'style': 'flex:1 1 160px' }, [ inputIp ]),
-					inputPort,
-					selectProto
+			E('div', { 'class': 'cbi-map' }, [
+				E('div', { 'class': 'cbi-section' }, [
+					E('div', { 'class': 'cbi-section-node' }, [
+						E('div', { 'class': 'cbi-value' }, [
+							E('label', { 'class': 'cbi-value-title' }, [ _('Memory Buffer Size (KiB)') ]),
+							E('div', { 'class': 'cbi-value-field' }, [
+								inputSize,
+								E('div', { 'class': 'cbi-value-description' }, [
+									_('In-RAM ring buffer size for logd (e.g. 64, 128, 256, 512).')
+								])
+							])
+						]),
+						E('div', { 'class': 'cbi-value' }, [
+							E('label', { 'class': 'cbi-value-title' }, [ _('Console Log Level') ]),
+							E('div', { 'class': 'cbi-value-field' }, [ selectCon ])
+						]),
+						E('div', { 'class': 'cbi-value' }, [
+							E('label', { 'class': 'cbi-value-title' }, [ _('Cron Log Level') ]),
+							E('div', { 'class': 'cbi-value-field' }, [ selectCron ])
+						]),
+						E('div', { 'class': 'cbi-value' }, [
+							E('label', { 'class': 'cbi-value-title' }, [ _('Persistent Log File') ]),
+							E('div', { 'class': 'cbi-value-field' }, [
+								inputFile,
+								E('div', { 'class': 'cbi-value-description' }, [
+									_('Leave empty to keep logs in RAM only and reduce flash wear.')
+								])
+							])
+						]),
+						E('div', { 'class': 'cbi-value cbi-value-last' }, [
+							E('label', { 'class': 'cbi-value-title' }, [ _('Remote Syslog Server') ]),
+							E('div', { 'class': 'cbi-value-field' }, [
+								E('div', { 'class': 'll-remote-row' }, [
+									inputIp,
+									inputPort,
+									selectProto
+								])
+							])
+						])
+					])
 				])
 			]),
-			E('div', { 'style': 'display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:16px' }, [
-				E('button', {
-					'type': 'button',
-					'class': 'll-btn is-danger',
-					'disabled': !canWrite ? 'disabled' : null,
-					'click': async () => {
-						if (!window.confirm(_('Restart logd service to clear the current in-memory system log buffer?')))
-							return;
-						await callRestartLogd('CLEAR');
-						ui.hideModal();
-						ui.addTimeLimitedNotification(null, E('p', {}, _('System log buffer cleared.')), 2500, 'info');
-						setTimeout(() => this.refreshLogsFromBackend(true), 900);
-					}
-				}, [ _('Reset Memory Buffer') ]),
+			E('div', { 'class': 'right ll-modal-footer' }, [
+				resetBufBtn,
 				E('div', { 'class': 'll-btn-group' }, [
 					E('button', {
 						'type': 'button',
-						'class': 'cbi-button cbi-button-neutral',
+						'class': 'btn cbi-button cbi-button-neutral',
 						'click': ui.hideModal
 					}, [ _('Cancel') ]),
-					E('button', {
-						'type': 'button',
-						'class': 'cbi-button cbi-button-positive',
-						'disabled': !canWrite ? 'disabled' : null,
-						'click': async () => {
-							const sz = parseInt(inputSize.value, 10);
-							if (isNaN(sz) || sz < 16 || sz > 16384) {
-								inputSize.focus();
-								return;
-							}
-							const lf = inputFile.value.trim();
-							if (lf && (lf.charAt(0) !== '/' || lf.indexOf('/../') >= 0 || lf.slice(-3) === '/..')) {
-								inputFile.focus();
-								return;
-							}
-							const rip = inputIp.value.trim();
-							const rport = parseInt(inputPort.value.trim() || '514', 10);
-							if (rip && (isNaN(rport) || rport < 1 || rport > 65535)) {
-								inputPort.focus();
-								return;
-							}
-
-							uci.set('system', sid, 'log_size', String(sz));
-							uci.set('system', sid, 'conloglevel', selectCon.value);
-							uci.set('system', sid, 'cronloglevel', selectCron.value);
-
-							if (lf)
-								uci.set('system', sid, 'log_file', lf);
-							else
-								uci.unset('system', sid, 'log_file');
-
-							if (rip) {
-								uci.set('system', sid, 'log_ip', rip);
-								uci.set('system', sid, 'log_port', String(rport));
-								uci.set('system', sid, 'log_proto', selectProto.value);
-							}
-							else {
-								uci.unset('system', sid, 'log_ip');
-							}
-
-							await uci.save();
-							ui.hideModal();
-							await ui.changes.apply(true);
-							this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
-							if (this.dom && this.dom.bufferPill)
-								this.dom.bufferPill.textContent = _('Buffer: %d KiB').format(this.sysInfo.log_size || 64);
-							this.refreshUI(true);
-						}
-					}, [ _('Save & Apply') ])
+					saveBtn
 				])
 			])
 		]);
@@ -1597,6 +1818,14 @@ return view.extend({
 		}, 100);
 	},
 
+	setNativeToggleState(btn, dotEl, isOn, activeVariant) {
+		const variant = activeVariant || 'cbi-button-action';
+		btn.className = 'btn cbi-button ' + (isOn ? variant : 'cbi-button-neutral');
+		btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+		if (dotEl)
+			dotEl.classList.toggle('is-on', !!isOn);
+	},
+
 	refreshUI(forceScrollAnchor) {
 		if (!this.dom || !this.dom.root)
 			return;
@@ -1604,12 +1833,14 @@ return view.extend({
 		const computed = this.computeFilteredData();
 		const vp = this.dom.viewport;
 
-		// 1. Update Source Tab counts & active states
+		// 1. Update Native LuCI .cbi-tabmenu counts & active states
 		const sysErrCount = this.syslogEntries.filter(e => e.severity <= 3).length;
 		const kernErrCount = this.kernelEntries.filter(e => e.severity <= 3).length;
 
-		this.dom.tabButtons.forEach(item => {
-			item.btn.classList.toggle('is-active', this.state.sourceTab === item.id);
+		this.dom.tabItems.forEach(item => {
+			const isActive = (this.state.sourceTab === item.id);
+			item.li.className = isActive ? 'cbi-tab' : 'cbi-tab-disabled';
+			item.link.setAttribute('aria-selected', isActive ? 'true' : 'false');
 			if (item.id === 'syslog') {
 				item.badge.textContent = String(this.syslogEntries.length);
 				item.badge.classList.toggle('is-danger', sysErrCount > 0);
@@ -1658,6 +1889,7 @@ return view.extend({
 
 		// 5. Update Search box regex validity & Module Dropdown
 		this.dom.searchGroup.classList.toggle('is-invalid', computed.searchInvalid);
+		this.dom.searchInput.classList.toggle('cbi-input-invalid', computed.searchInvalid);
 		this.dom.regexBtn.classList.toggle('is-active', this.state.searchRegex);
 		this.dom.caseBtn.classList.toggle('is-active', this.state.searchCase);
 
@@ -1675,25 +1907,38 @@ return view.extend({
 			this.dom.tagSelect.appendChild(E('option', { 'value': curTag, 'selected': 'selected' }, [ curTag + ' (0)' ]));
 		}
 
-		// 6. Update Stream & View Toggle Buttons
-		this.dom.pauseBtn.className = 'll-btn ' + (this.state.isPaused ? 'is-paused' : 'is-live');
-		this.dom.pauseBtn.textContent = this.state.isPaused ? ('⏸ ' + _('Paused')) : ('● ' + _('Live Follow'));
+		// 6. Update Native Stream & View Toggle Buttons
+		if (this.state.isPaused) {
+			this.dom.pauseBtn.className = 'btn cbi-button cbi-button-neutral';
+			dom.content(this.dom.pauseBtn, [ '⏸ ' + _('Paused') ]);
+		}
+		else {
+			this.dom.pauseBtn.className = 'btn cbi-button cbi-button-positive';
+			dom.content(this.dom.pauseBtn, [
+				E('span', { 'class': 'll-live-dot is-live' }),
+				E('span', {}, [ _('Live Follow') ])
+			]);
+		}
+
 		const hasMark = !!this.state.markAnchor;
 		this.dom.sinceMarkBtn.style.display = hasMark ? '' : 'none';
-		this.dom.sinceMarkBtn.classList.toggle('is-active', this.state.sinceMarkOnly);
+		this.setNativeToggleState(this.dom.sinceMarkBtn, this.dom.sinceMarkDot, this.state.sinceMarkOnly, 'cbi-button-action');
 		if (hasMark)
-			this.dom.sinceMarkBtn.textContent = _('Since Mark (%d)').format(computed.afterMarkCount);
+			this.dom.sinceMarkLabel.textContent = _('Since Mark (%d)').format(computed.afterMarkCount);
 		this.dom.clearMarkBtn.style.display = hasMark ? '' : 'none';
-		this.dom.foldBtn.classList.toggle('is-active', this.prefs.foldDuplicates);
-		this.dom.wrapBtn.classList.toggle('is-active', this.prefs.wrapLines);
-		this.dom.sortBtn.classList.toggle('is-active', this.prefs.sortDesc);
+
+		this.setNativeToggleState(this.dom.foldBtn, this.dom.foldDot, this.prefs.foldDuplicates, 'cbi-button-action');
+		this.setNativeToggleState(this.dom.wrapBtn, this.dom.wrapDot, this.prefs.wrapLines, 'cbi-button-action');
+		this.setNativeToggleState(this.dom.sortBtn, null, this.prefs.sortDesc, 'cbi-button-action');
 		this.dom.sortBtn.textContent = this.prefs.sortDesc ? ('↓ ' + _('Newest First')) : ('↑ ' + _('Oldest First'));
-		this.dom.maskBtn.className = 'll-btn ' + (this.prefs.privacyMask ? 'is-mask-on' : '');
+
+		this.setNativeToggleState(this.dom.maskBtn, null, this.prefs.privacyMask, 'cbi-button-positive');
 		this.dom.maskBtn.textContent = this.prefs.privacyMask ? ('🛡️ ' + _('Masking: ON')) : ('🛡️ ' + _('Privacy Mask'));
-		this.dom.termDarkBtn.classList.toggle('is-active', this.prefs.terminalDark);
+
+		this.setNativeToggleState(this.dom.termDarkBtn, this.dom.termDarkDot, this.prefs.terminalDark, 'cbi-button-action');
 		this.dom.timeModeSelect.style.display = (this.state.sourceTab === 'dmesg') ? '' : 'none';
 
-		this.dom.viewportWrap.classList.toggle('is-terminal-dark', !!this.prefs.terminalDark);
+		this.dom.logSection.classList.toggle('is-terminal-dark', !!this.prefs.terminalDark);
 		vp.classList.toggle('is-wrap', !!this.prefs.wrapLines);
 
 		// 7. Status Strip Summary
@@ -1703,7 +1948,7 @@ return view.extend({
 				: '');
 		this.dom.statusRight.textContent = _('Updated %s').format(formatWallTime(this.state.lastUpdatedMs, false, false));
 
-		// 8. Render Log Table Rows (capped at renderCap for instant DOM speed)
+		// 8. Render Native table.table.cbi-section-table Log Rows (capped at renderCap for instant DOM speed)
 		const rowsToRender = computed.displayList;
 		const totalRows = rowsToRender.length;
 		let startIdx = 0;
@@ -1720,13 +1965,23 @@ return view.extend({
 			}
 		}
 
+		const theadEl = E('thead', {}, [
+			E('tr', { 'class': 'tr table-titles ll-table-titles' }, [
+				E('th', { 'class': 'th cbi-section-table-cell ll-col-num' }, [ '#' ]),
+				E('th', { 'class': 'th cbi-section-table-cell ll-col-time' }, [ _('Time') ]),
+				E('th', { 'class': 'th cbi-section-table-cell ll-col-sev' }, [ _('Level') ]),
+				E('th', { 'class': 'th cbi-section-table-cell ll-col-tag' }, [ _('Module') ]),
+				E('th', { 'class': 'th cbi-section-table-cell ll-col-msg' }, [ _('Message') ])
+			])
+		]);
+
 		const maskOn = this.prefs.privacyMask;
 		const hlRe = computed.searchRe;
 		const trNodes = [];
 		let markInserted = false;
 		const anchor = this.state.markAnchor;
-		const buildMarkDivider = () => E('tr', { 'class': 'll-mark-row' }, [
-			E('td', { 'colspan': '5' }, [
+		const buildMarkDivider = () => E('tr', { 'class': 'tr cbi-section-table-row ll-mark-row' }, [
+			E('td', { 'class': 'td', 'colspan': '5' }, [
 				'── 📌 ' + _('Bookmark (%s) · %d new entries after mark').format(anchor.label, computed.afterMarkCount) + ' ──'
 			])
 		]);
@@ -1760,8 +2015,10 @@ return view.extend({
 			}
 
 			const tagDisplay = entry.tag + (entry.pid ? ('[' + entry.pid + ']') : '');
+			const rowStyleClass = 'cbi-rowstyle-' + (((i - startIdx) % 2) + 1);
 			const tr = E('tr', {
-				'class': 'll-row sev-' + entry.severity + (this.state.selectedUid === entry.uid ? ' is-selected' : ''),
+				'class': 'tr cbi-section-table-row ' + rowStyleClass + ' ll-row sev-' + entry.severity +
+					(this.state.selectedUid === entry.uid ? ' is-selected' : ''),
 				'click': (ev) => {
 					if (ev.target && ev.target.classList && ev.target.classList.contains('ll-tag-pill'))
 						return;
@@ -1780,14 +2037,14 @@ return view.extend({
 					}
 				}
 			}, [
-				E('td', { 'class': 'll-cell ll-col-num' }, [ String(i + 1) ]),
-				E('td', { 'class': 'll-cell ll-col-time' }, [ this.formatEntryTimestamp(entry) ]),
-				E('td', { 'class': 'll-cell ll-col-sev' }, [
+				E('td', { 'class': 'td ll-cell ll-col-num' }, [ String(i + 1) ]),
+				E('td', { 'class': 'td ll-cell ll-col-time' }, [ this.formatEntryTimestamp(entry) ]),
+				E('td', { 'class': 'td ll-cell ll-col-sev' }, [
 					E('span', { 'class': 'll-badge-sev ll-sev-' + entry.severity }, [ sevName ])
 				]),
-				E('td', { 'class': 'll-cell ll-col-tag' }, [
+				E('td', { 'class': 'td ll-cell ll-col-tag' }, [
 					E('span', {
-						'class': 'll-tag-pill',
+						'class': 'll-tag-pill' + (this.state.tagFilter === entry.tag ? ' is-filtered' : ''),
 						'title': _('Click to filter module "%s" (Alt+Click to exclude)').format(entry.tag),
 						'click': (ev) => {
 							ev.stopPropagation();
@@ -1804,7 +2061,7 @@ return view.extend({
 						}
 					}, [ tagDisplay ])
 				]),
-				E('td', { 'class': 'll-cell ll-col-msg' }, msgChildren)
+				E('td', { 'class': 'td ll-cell ll-col-msg' }, msgChildren)
 			]);
 
 			trNodes.push(tr);
@@ -1816,38 +2073,45 @@ return view.extend({
 		}
 
 		if (totalRows === 0) {
+			let emptyChildren;
 			if (anchor && this.state.sinceMarkOnly && computed.afterMarkCount === 0) {
-				dom.content(vp, [
-					E('div', { 'class': 'll-empty' }, [
-						E('div', { 'style': 'margin-bottom:10px' }, [
-							'📌 ' + _('Waiting for new logs generated after bookmark (%s)… Reproduce the issue now to capture new entries in real time.').format(anchor.label)
-						]),
-						E('button', {
-							'type': 'button',
-							'class': 'll-btn',
-							'click': () => {
-								this.state.sinceMarkOnly = false;
-								this.refreshUI(true);
-							}
-						}, [ _('Show Historical Logs') ])
-					])
-				]);
+				emptyChildren = [
+					E('div', { 'style': 'margin-bottom:10px' }, [
+						'📌 ' + _('Waiting for new logs generated after bookmark (%s)… Reproduce the issue now to capture new entries in real time.').format(anchor.label)
+					]),
+					E('button', {
+						'type': 'button',
+						'class': 'btn cbi-button cbi-button-action',
+						'click': () => {
+							this.state.sinceMarkOnly = false;
+							this.refreshUI(true);
+						}
+					}, [ _('Show Historical Logs') ])
+				];
 			}
 			else {
-				dom.content(vp, [
-					E('div', { 'class': 'll-empty' }, [
-						computed.totalRaw === 0
-							? _('No log entries available in the current source.')
-							: _('No log entries match the active filters.')
-					])
-				]);
+				emptyChildren = [
+					computed.totalRaw === 0
+						? _('No log entries available in the current source.')
+						: _('No log entries match the active filters.')
+				];
 			}
+
+			const emptyTable = E('table', { 'class': 'table cbi-section-table ll-table' }, [
+				theadEl,
+				E('tbody', {}, [
+					E('tr', { 'class': 'tr placeholder cbi-section-table-row' }, [
+						E('td', { 'class': 'td ll-empty', 'colspan': '5' }, emptyChildren)
+					])
+				])
+			]);
+			dom.content(vp, [ emptyTable ]);
 		}
 		else {
 			const loadMoreBar = truncatedCount > 0 ? E('div', { 'class': 'll-more-bar' }, [
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button cbi-button-neutral',
 					'click': () => {
 						this.state.renderCap += 2000;
 						this.refreshUI(false);
@@ -1855,7 +2119,10 @@ return view.extend({
 				}, [ _('Show %d Older / Remaining Rows').format(truncatedCount) ])
 			]) : '';
 
-			const tableEl = E('table', { 'class': 'll-table' }, [ E('tbody', {}, trNodes) ]);
+			const tableEl = E('table', { 'class': 'table cbi-section-table ll-table' }, [
+				theadEl,
+				E('tbody', {}, trNodes)
+			]);
 			dom.content(vp, this.prefs.sortDesc ? [ tableEl, loadMoreBar ] : [ loadMoreBar, tableEl ]);
 		}
 
@@ -1880,7 +2147,7 @@ return view.extend({
 		const canWrite = L.hasViewPermission() !== false;
 		if (!this.logFiles.length) {
 			dom.content(this.dom.filesBar, [
-				E('span', { 'style': 'font-size:12.5px;color:#64748b' }, [
+				E('span', { 'class': 'll-files-empty' }, [
 					_('No persistent log files (/var/log, /tmp/*.log) or pstore crash dumps detected.')
 				])
 			]);
@@ -1900,11 +2167,11 @@ return view.extend({
 		]));
 
 		const meta = this.state.activeFileMeta;
-		const actions = E('div', { 'class': 'll-btn-group' }, [
-			meta && meta.truncated ? E('span', { 'class': 'll-meta-pill' }, [ _('Tail 384 KiB shown') ]) : '',
-			this.state.activeFilePath ? E('button', {
+		let clearFileBtn = '';
+		if (this.state.activeFilePath) {
+			clearFileBtn = E('button', {
 				'type': 'button',
-				'class': 'll-btn is-danger',
+				'class': 'btn cbi-button cbi-button-remove',
 				'disabled': !canWrite ? 'disabled' : null,
 				'click': async () => {
 					const isPstore = meta && meta.is_pstore;
@@ -1913,24 +2180,37 @@ return view.extend({
 						: _('Truncate (empty) log file "%s"?').format(this.state.activeFilePath);
 					if (!window.confirm(msg))
 						return;
-					const res = await callClearLog(this.state.activeFilePath);
-					if (res && res.ok) {
-						ui.addTimeLimitedNotification(null, E('p', {}, _('Log file cleared.')), 2200, 'info');
-						const fl = await callListLogFiles();
-						this.logFiles = extractLogFiles(fl);
-						this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
-						this.state.activeFilePath = this.logFiles[0] ? this.logFiles[0].path : '';
-						this.state.fileEntries = [];
-						if (this.state.activeFilePath)
-							await this.loadSelectedFile(this.state.activeFilePath);
-						else
-							this.refreshUI(true);
+					clearFileBtn.classList.add('spinning');
+					clearFileBtn.disabled = true;
+					try {
+						const res = await callClearLog(this.state.activeFilePath);
+						if (res && res.ok) {
+							ui.addTimeLimitedNotification(null, E('p', {}, _('Log file cleared.')), 2200, 'info');
+							const fl = await callListLogFiles();
+							this.logFiles = extractLogFiles(fl);
+							this.sysInfo = await L.resolveDefault(callGetSysInfo(), this.sysInfo);
+							this.state.activeFilePath = this.logFiles[0] ? this.logFiles[0].path : '';
+							this.state.fileEntries = [];
+							if (this.state.activeFilePath)
+								await this.loadSelectedFile(this.state.activeFilePath);
+							else
+								this.refreshUI(true);
+						}
+						else {
+							ui.addNotification(null, E('p', {}, _('Failed to clear file: %s').format((res && res.error) || 'Error')), 'danger');
+						}
 					}
-					else {
-						ui.addNotification(null, E('p', {}, _('Failed to clear file: %s').format((res && res.error) || 'Error')), 'danger');
+					finally {
+						clearFileBtn.classList.remove('spinning');
+						clearFileBtn.disabled = !canWrite;
 					}
 				}
-			}, [ (meta && meta.is_pstore) ? _('Delete Crash Dump') : _('Truncate File') ]) : ''
+			}, [ (meta && meta.is_pstore) ? _('Delete Crash Dump') : _('Truncate File') ]);
+		}
+
+		const actions = E('div', { 'class': 'll-btn-group' }, [
+			meta && meta.truncated ? E('span', { 'class': 'll-meta-pill' }, [ _('Tail 384 KiB shown') ]) : '',
+			clearFileBtn
 		]);
 
 		dom.content(this.dom.filesBar, [
@@ -1959,6 +2239,10 @@ return view.extend({
 		if (this._visHandler) {
 			document.removeEventListener('visibilitychange', this._visHandler);
 			this._visHandler = null;
+		}
+		if (this._themeObserver) {
+			this._themeObserver.disconnect();
+			this._themeObserver = null;
 		}
 	},
 
@@ -1995,9 +2279,9 @@ return view.extend({
 		this.ensureStylesheet();
 		this.dom = {};
 
-		// Crash / Pstore banner if kernel panic logs exist
-		const crashBanner = (this.sysInfo.pstore_count > 0) ? E('div', { 'class': 'll-crash-alert' }, [
-			E('div', {}, [
+		// Native LuCI .alert-message.danger banner if pstore kernel panic logs exist
+		const crashBanner = (this.sysInfo.pstore_count > 0) ? E('div', { 'class': 'alert-message danger ll-crash-alert' }, [
+			E('div', { 'class': 'll-crash-text' }, [
 				E('strong', {}, [ '⚠️ ' + _('Crash Dump Detected:') + ' ' ]),
 				E('span', {}, [
 					_('Found %d pstore kernel crash log(s) from a previous abnormal reboot (%s).').format(
@@ -2008,7 +2292,7 @@ return view.extend({
 			]),
 			E('button', {
 				'type': 'button',
-				'class': 'll-btn is-danger',
+				'class': 'btn cbi-button cbi-button-remove',
 				'click': () => {
 					this.state.sourceTab = 'files';
 					const pfile = this.logFiles.find(f => f.is_pstore);
@@ -2020,70 +2304,76 @@ return view.extend({
 			}, [ _('Inspect Crash Log') ])
 		]) : '';
 
-		this.dom.bufferPill = E('span', { 'class': 'll-meta-pill' }, [ _('Buffer: %d KiB').format(this.sysInfo.log_size || 64) ]);
+		this.dom.bufferText = E('span', {}, [ _('Buffer: %d KiB').format(this.sysInfo.log_size || 64) ]);
+		this.dom.bufferPill = E('span', { 'class': 'll-meta-pill' }, [
+			E('span', { 'class': 'll-meta-dot is-accent' }),
+			this.dom.bufferText
+		]);
 
-		// Header & System KPI Meta
-		const headerEl = E('div', { 'class': 'll-header' }, [
-			E('div', { 'class': 'll-title-wrap' }, [
-				E('div', { 'class': 'll-meta-pills' }, [
-					E('span', { 'class': 'll-meta-pill' }, [ _('Uptime: %s').format(formatUptime(this.sysInfo.uptime_sec)) ]),
-					this.dom.bufferPill,
-					this.sysInfo.log_file_exists ? E('span', { 'class': 'll-meta-pill' }, [
-						_('File: %s (%s)').format(this.sysInfo.log_file, formatBytes(this.sysInfo.log_file_size))
-					]) : ''
-				])
+		// Native .cbi-map-descr Header Meta & Actions
+		const mapDescrEl = E('div', { 'class': 'cbi-map-descr ll-map-head' }, [
+			E('div', { 'class': 'll-meta-pills' }, [
+				E('span', { 'class': 'll-meta-pill' }, [
+					E('span', { 'class': 'll-meta-dot is-ok' }),
+					E('span', {}, [ _('Uptime: %s').format(formatUptime(this.sysInfo.uptime_sec)) ])
+				]),
+				this.dom.bufferPill,
+				this.sysInfo.log_file_exists ? E('span', { 'class': 'll-meta-pill' }, [
+					E('span', { 'class': 'll-meta-dot is-file' }),
+					E('span', {}, [ _('File: %s (%s)').format(this.sysInfo.log_file, formatBytes(this.sysInfo.log_file_size)) ])
+				]) : ''
 			]),
 			E('div', { 'class': 'll-header-actions' }, [
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button cbi-button-neutral',
 					'click': () => this.exportCurrentLogs(false)
 				}, [ '⬇ ' + _('Export .log') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button cbi-button-action',
 					'title': _('Export filtered logs with system metadata header for bug reports'),
 					'click': () => this.exportCurrentLogs(true)
 				}, [ '🩺 ' + _('Diagnostic Report') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
+					'class': 'btn cbi-button cbi-button-action',
 					'click': () => this.openSettingsModal()
 				}, [ '⚙ ' + _('Log Settings') ])
 			])
 		]);
 
-		// Source Tabs
+		// Native LuCI Source Switcher Tabs (ul.cbi-tabmenu > li.cbi-tab | li.cbi-tab-disabled > a)
 		const tabDefs = [
 			{ id: 'syslog', label: _('System Log') },
 			{ id: 'dmesg', label: _('Kernel Log') },
 			{ id: 'files', label: _('App & Crash Logs') }
 		];
-		this.dom.tabButtons = tabDefs.map(t => {
+		this.dom.tabItems = tabDefs.map(t => {
 			const badge = E('span', { 'class': 'll-tab-count' }, [ '0' ]);
-			const btn = E('button', {
-				'type': 'button',
-				'class': 'll-tab',
-				'click': () => {
+			const link = E('a', {
+				'href': '#',
+				'role': 'tab',
+				'click': (ev) => {
+					ev.preventDefault();
 					if (this.state.sourceTab === t.id)
 						return;
 					this.state.sourceTab = t.id;
 					this.state.tagFilter = '';
 					this.state.selectedUid = null;
 					this.state.userScrolledAway = false;
-					if (t.id === 'files') {
-						this.refreshUI(true);
-						this.refreshLogsFromBackend(true);
-						return;
-					}
 					this.refreshUI(true);
 					this.refreshLogsFromBackend(true);
 				}
 			}, [ E('span', {}, [ t.label ]), badge ]);
-			return { id: t.id, btn, badge };
+			const li = E('li', {
+				'class': this.state.sourceTab === t.id ? 'cbi-tab' : 'cbi-tab-disabled',
+				'data-tab': t.id
+			}, [ link ]);
+			return { id: t.id, li, link, badge };
 		});
 
-		const tabsEl = E('div', { 'class': 'll-tabs' }, this.dom.tabButtons.map(x => x.btn));
+		const tabsEl = E('ul', { 'class': 'cbi-tabmenu ll-tabmenu', 'role': 'tablist' }, this.dom.tabItems.map(x => x.li));
 		this.dom.filesBar = E('div', { 'class': 'll-files-bar', 'style': 'display:none' }, []);
 
 		// Quick Debug Scenario Presets
@@ -2144,10 +2434,10 @@ return view.extend({
 
 		const sevRibbon = E('div', { 'class': 'll-sev-ribbon' }, this.dom.sevPills.map(p => p.el));
 
-		// Search, Exclude, Module, Time Window & Limit Controls
+		// Native LuCI Search, Exclude, Module, Time Window & Limit Controls
 		this.dom.searchInput = E('input', {
 			'type': 'text',
-			'class': 'll-search-input',
+			'class': 'cbi-input-text ll-has-addons',
 			'placeholder': _('Search keyword or /regex/ (Press "/" to focus)…'),
 			'input': (ev) => {
 				this.state.searchQuery = this.dom.searchInput.value;
@@ -2181,15 +2471,17 @@ return view.extend({
 			}
 		}, [ 'Aa' ]);
 
-		this.dom.searchGroup = E('div', { 'class': 'll-search-group' }, [
+		this.dom.searchGroup = E('div', { 'class': 'll-input-wrap' }, [
 			this.dom.searchInput,
-			this.dom.regexBtn,
-			this.dom.caseBtn
+			E('div', { 'class': 'll-input-addons' }, [
+				this.dom.regexBtn,
+				this.dom.caseBtn
+			])
 		]);
 
 		this.dom.excludeInput = E('input', {
 			'type': 'text',
-			'class': 'll-search-input',
+			'class': 'cbi-input-text',
 			'placeholder': _('Exclude noise (e.g. arp|DHCPREQUEST)…'),
 			'input': (ev) => {
 				this.state.excludeQuery = this.dom.excludeInput.value;
@@ -2203,12 +2495,12 @@ return view.extend({
 			}
 		});
 
-		const excludeGroup = E('div', { 'class': 'll-search-group', 'style': 'flex:0.75 1 190px' }, [
+		const excludeGroup = E('div', { 'class': 'll-exclude-wrap' }, [
 			this.dom.excludeInput
 		]);
 
 		this.dom.tagSelect = E('select', {
-			'class': 'll-select',
+			'class': 'cbi-input-select',
 			'change': () => {
 				this.state.tagFilter = this.dom.tagSelect.value;
 				this.refreshUI(true);
@@ -2216,7 +2508,7 @@ return view.extend({
 		});
 
 		const timeSelect = E('select', {
-			'class': 'll-select',
+			'class': 'cbi-input-select',
 			'change': (ev) => {
 				this.state.timeWindowSec = parseInt(ev.target.value, 10) || 0;
 				this.refreshUI(true);
@@ -2230,7 +2522,7 @@ return view.extend({
 		].map(([ v, l ]) => E('option', { 'value': v }, [ l ])));
 
 		const limitSelect = E('select', {
-			'class': 'll-select',
+			'class': 'cbi-input-select',
 			'title': _('Maximum buffer entries fetched from backend'),
 			'change': async (ev) => {
 				this.prefs.fetchLimit = parseInt(ev.target.value, 10);
@@ -2250,7 +2542,7 @@ return view.extend({
 
 		const resetFilterBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-neutral',
 			'click': () => {
 				if (this._filterTimer) {
 					clearTimeout(this._filterTimer);
@@ -2279,10 +2571,10 @@ return view.extend({
 			resetFilterBtn
 		]);
 
-		// Stream & View Toolbar
+		// Stream & View Native Button Toolbar
 		this.dom.pauseBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn is-live',
+			'class': 'btn cbi-button cbi-button-positive',
 			'click': async () => {
 				this.state.isPaused = !this.state.isPaused;
 				if (!this.state.isPaused) {
@@ -2296,11 +2588,13 @@ return view.extend({
 					this.refreshUI(false);
 				}
 			}
-		}, [ '● ' + _('Live Follow') ]);
+		}, [
+			E('span', { 'class': 'll-live-dot is-live' }),
+			E('span', {}, [ _('Live Follow') ])
+		]);
 
 		const pollSelect = E('select', {
-			'class': 'll-select',
-			'style': 'min-width:92px;height:31px !important',
+			'class': 'cbi-input-select',
 			'change': (ev) => {
 				this.prefs.pollInterval = parseInt(ev.target.value, 10) || 0;
 				this.savePrefs();
@@ -2317,9 +2611,15 @@ return view.extend({
 			'selected': String(this.prefs.pollInterval) === v ? 'selected' : null
 		}, [ l ])));
 
+		this.dom.refreshBtn = E('button', {
+			'type': 'button',
+			'class': 'btn cbi-button cbi-button-neutral',
+			'click': () => this.refreshLogsFromBackend(true)
+		}, [ '↻ ' + _('Refresh') ]);
+
 		const markBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-neutral',
 			'title': _('Insert a visual divider at the end of current logs to separate historical entries from newly generated logs'),
 			'click': () => {
 				this.setBookmarkAtTail();
@@ -2327,20 +2627,22 @@ return view.extend({
 			}
 		}, [ '📌 ' + _('Set Mark') ]);
 
+		this.dom.sinceMarkDot = E('span', { 'class': 'll-toggle-dot' });
+		this.dom.sinceMarkLabel = E('span', {}, [ _('Since Mark (%d)').format(0) ]);
 		this.dom.sinceMarkBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-neutral',
 			'style': 'display:none',
 			'title': _('Hide historical logs before the bookmark and only display newly arrived entries'),
 			'click': () => {
 				this.state.sinceMarkOnly = !this.state.sinceMarkOnly;
 				this.refreshUI(true);
 			}
-		}, [ _('Since Mark (%d)').format(0) ]);
+		}, [ this.dom.sinceMarkDot, this.dom.sinceMarkLabel ]);
 
 		this.dom.clearMarkBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-remove',
 			'style': 'display:none',
 			'title': _('Remove active bookmark'),
 			'click': () => {
@@ -2349,29 +2651,31 @@ return view.extend({
 			}
 		}, [ '× ' + _('Clear Mark') ]);
 
+		this.dom.foldDot = E('span', { 'class': 'll-toggle-dot' });
 		this.dom.foldBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-neutral',
 			'click': () => {
 				this.prefs.foldDuplicates = !this.prefs.foldDuplicates;
 				this.savePrefs();
 				this.refreshUI(false);
 			}
-		}, [ _('Fold Duplicates') ]);
+		}, [ this.dom.foldDot, E('span', {}, [ _('Fold Duplicates') ]) ]);
 
+		this.dom.wrapDot = E('span', { 'class': 'll-toggle-dot' });
 		this.dom.wrapBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-neutral',
 			'click': () => {
 				this.prefs.wrapLines = !this.prefs.wrapLines;
 				this.savePrefs();
 				this.refreshUI(false);
 			}
-		}, [ _('Wrap Lines') ]);
+		}, [ this.dom.wrapDot, E('span', {}, [ _('Wrap Lines') ]) ]);
 
 		this.dom.sortBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-neutral',
 			'click': () => {
 				this.prefs.sortDesc = !this.prefs.sortDesc;
 				this.savePrefs();
@@ -2380,8 +2684,7 @@ return view.extend({
 		}, [ '↑ ' + _('Oldest First') ]);
 
 		this.dom.timeModeSelect = E('select', {
-			'class': 'll-select',
-			'style': 'min-width:110px;height:31px !important',
+			'class': 'cbi-input-select',
 			'change': (ev) => {
 				this.prefs.timeMode = ev.target.value;
 				this.savePrefs();
@@ -2398,7 +2701,7 @@ return view.extend({
 
 		this.dom.maskBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-neutral',
 			'title': _('Mask public IP addresses, MAC addresses, and credentials for safe sharing'),
 			'click': () => {
 				this.prefs.privacyMask = !this.prefs.privacyMask;
@@ -2407,20 +2710,21 @@ return view.extend({
 			}
 		}, [ '🛡️ ' + _('Privacy Mask') ]);
 
+		this.dom.termDarkDot = E('span', { 'class': 'll-toggle-dot' });
 		this.dom.termDarkBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn',
+			'class': 'btn cbi-button cbi-button-neutral',
 			'title': _('Toggle dark console theme inside log viewport'),
 			'click': () => {
 				this.prefs.terminalDark = !this.prefs.terminalDark;
 				this.savePrefs();
 				this.refreshUI(false);
 			}
-		}, [ '🖥 ' + _('Dark Console') ]);
+		}, [ this.dom.termDarkDot, E('span', {}, [ '🖥 ' + _('Dark Console') ]) ]);
 
 		const copyAllBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn is-primary',
+			'class': 'btn cbi-button cbi-button-action important',
 			'click': async () => {
 				const computed = this.computeFilteredData();
 				const mask = this.prefs.privacyMask;
@@ -2436,11 +2740,7 @@ return view.extend({
 			E('div', { 'class': 'll-btn-group' }, [
 				this.dom.pauseBtn,
 				pollSelect,
-				E('button', {
-					'type': 'button',
-					'class': 'll-btn',
-					'click': () => this.refreshLogsFromBackend(true)
-				}, [ '↻ ' + _('Refresh') ]),
+				this.dom.refreshBtn,
 				markBtn,
 				this.dom.sinceMarkBtn,
 				this.dom.clearMarkBtn
@@ -2456,21 +2756,28 @@ return view.extend({
 			])
 		]);
 
-		const controlPanel = E('div', { 'class': 'll-panel' }, [
-			presetsRow,
-			sevRibbon,
-			filterBar,
-			streamBar
+		// Native LuCI .cbi-section Control Card
+		this.dom.controlNode = E('div', { 'class': 'cbi-section-node' }, [
+			E('div', { 'class': 'll-inner-pad' }, [
+				this.dom.filesBar,
+				presetsRow,
+				sevRibbon,
+				filterBar,
+				streamBar
+			])
+		]);
+		this.dom.controlSection = E('div', { 'class': 'cbi-section ll-control-section' }, [
+			this.dom.controlNode
 		]);
 
 		this.dom.inspectorHost = E('div', { 'style': 'display:none' }, []);
 
 		this.dom.statusLeft = E('span', {}, []);
-		this.dom.statusRight = E('span', {}, []);
+		this.dom.statusRight = E('span', { 'class': 'll-status-time' }, []);
 		this.dom.followTailBtn = E('button', {
 			'type': 'button',
-			'class': 'll-btn is-primary',
-			'style': 'height:24px;padding:0 8px;font-size:11px;display:none',
+			'class': 'btn cbi-button cbi-button-action important ll-mini-btn',
+			'style': 'display:none',
 			'click': () => this.scrollToLatest()
 		}, [ '⬇ ' + _('Resume Follow') ]);
 
@@ -2500,8 +2807,7 @@ return view.extend({
 				this.dom.statusRight,
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
-					'style': 'height:24px;padding:0 8px;font-size:11px',
+					'class': 'btn cbi-button cbi-button-neutral ll-mini-btn',
 					'click': () => {
 						if (this.prefs.sortDesc) {
 							this.scrollToLatest();
@@ -2515,8 +2821,7 @@ return view.extend({
 				}, [ '⤒ ' + _('Top') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'll-btn',
-					'style': 'height:24px;padding:0 8px;font-size:11px',
+					'class': 'btn cbi-button cbi-button-neutral ll-mini-btn',
 					'click': () => {
 						if (!this.prefs.sortDesc) {
 							this.scrollToLatest();
@@ -2531,19 +2836,23 @@ return view.extend({
 			])
 		]);
 
-		this.dom.viewportWrap = E('div', { 'class': 'll-viewport-wrap' }, [
+		// Native LuCI .cbi-section.cbi-tblsection Table Card
+		this.dom.logSection = E('div', { 'class': 'cbi-section cbi-tblsection ll-log-section' }, [
 			statusStrip,
-			this.dom.viewport
+			E('div', { 'class': 'cbi-section-node ll-viewport-node' }, [
+				this.dom.viewport
+			])
 		]);
 
-		this.dom.root = E('div', { 'class': 'll-root' }, [
+		// Native LuCI .cbi-map Outer Container
+		this.dom.root = E('div', { 'class': 'cbi-map ll-root' }, [
+			E('h2', { 'name': 'content' }, [ _('System Log') ]),
+			mapDescrEl,
 			crashBanner,
-			headerEl,
 			tabsEl,
-			this.dom.filesBar,
-			controlPanel,
+			this.dom.controlSection,
 			this.dom.inspectorHost,
-			this.dom.viewportWrap
+			this.dom.logSection
 		]);
 
 		// Keyboard shortcuts: '/' focuses search (when not bound to theme global palette), 'Escape' clears search or closes inspector
@@ -2589,16 +2898,38 @@ return view.extend({
 		};
 		document.addEventListener('visibilitychange', this._visHandler);
 
+		if (typeof MutationObserver === 'function') {
+			this._themeObserver = new MutationObserver(() => {
+				this.syncThemeAdaptation();
+			});
+			this._themeObserver.observe(document.documentElement, {
+				attributes: true,
+				attributeFilter: [ 'data-darkmode', 'data-theme', 'class', 'style' ]
+			});
+			if (document.body) {
+				this._themeObserver.observe(document.body, {
+					attributes: true,
+					attributeFilter: [ 'data-darkmode', 'data-theme', 'class' ]
+				});
+			}
+		}
+
 		this._hasMounted = false;
 		this.refreshUI(true);
 		this.setupPolling();
 		this.hideThemeLegacySubtabs();
+
+		if (typeof window.requestAnimationFrame === 'function')
+			window.requestAnimationFrame(() => this.syncThemeAdaptation());
+
 		setTimeout(() => {
+			this.syncThemeAdaptation();
 			this.hideThemeLegacySubtabs();
 			if (!this.state.userScrolledAway)
 				this.scrollToLatest();
 		}, 50);
 		setTimeout(() => {
+			this.syncThemeAdaptation();
 			this.hideThemeLegacySubtabs();
 			if (!this.state.userScrolledAway)
 				this.scrollToLatest();

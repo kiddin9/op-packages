@@ -7,6 +7,7 @@
 /*
   Copyright 2025-2026 Rafał Wabik - IceG - From eko.one.pl forum
   Enhanced Interactive Visual Task Manager, One-Click Runner & Configurator
+  Native LuCI Outer Framework + Aesthetic Multi-Theme Visual UI Edition
   MIT License
 */
 
@@ -37,6 +38,23 @@ function notifyToast(message, severity, timeout) {
 	ui.addTimeLimitedNotification(null, E('p', message), timeout || 4000, severity || 'info');
 }
 
+function parseCssRgb(str) {
+	if (!str || typeof str !== 'string')
+		return null;
+	const m = str.match(/rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*[,/]\s*(\d+(?:\.\d+)?))?\s*\)/i);
+	if (!m)
+		return null;
+	const a = (m[4] !== undefined) ? parseFloat(m[4]) : 1;
+	if (a <= 0.05)
+		return null;
+	return {
+		r: parseFloat(m[1]),
+		g: parseFloat(m[2]),
+		b: parseFloat(m[3]),
+		a: a
+	};
+}
+
 return view.extend({
 	rootEl: null,
 	rawLines: [],
@@ -49,6 +67,7 @@ return view.extend({
 	aiConfig: null,
 	aiGenerating: false,
 	advancedExpanded: false,
+	_themeObserver: null,
 
 	_el: function(id) {
 		return document.getElementById(id) || (this.rootEl ? this.rootEl.querySelector('#' + id) : null);
@@ -80,13 +99,85 @@ return view.extend({
 
 		try {
 			if (typeof document !== 'undefined' && document.querySelector) {
-				const staleTab = document.querySelector('#tabmenu a[href*="/admin/system/crontab/wizard"]');
-				if (staleTab) {
-					const tabMenu = document.getElementById('tabmenu');
-					if (tabMenu) tabMenu.style.display = 'none';
-				}
+				['#tabmenu', '#vt-tabs', '.tabmenu', 'ul.tabs'].forEach(function(sel) {
+					const bar = document.querySelector(sel);
+					if (bar && bar.querySelector('a[href*="/admin/system/crontab/"]'))
+						bar.style.display = 'none';
+				});
 			}
 		} catch (e) {}
+	},
+
+	syncThemeAdaptation: function() {
+		if (typeof window === 'undefined' || typeof document === 'undefined' || !window.getComputedStyle)
+			return;
+		const root = this.rootEl;
+		if (!root || !root.isConnected)
+			return;
+
+		const htmlEl = document.documentElement;
+		const explicitAttr = htmlEl.getAttribute('data-darkmode');
+		let isDark = (explicitAttr === 'true');
+
+		const sec = root.querySelector('.cbi-section');
+		if (explicitAttr !== 'true' && explicitAttr !== 'false') {
+			let probe = sec || root;
+			let rgb = null;
+			while (probe && probe !== document) {
+				rgb = parseCssRgb(window.getComputedStyle(probe).backgroundColor);
+				if (rgb && rgb.a >= 0.25)
+					break;
+				probe = probe.parentElement;
+			}
+			if (rgb) {
+				const lum = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255;
+				isDark = lum < 0.45;
+			}
+		}
+
+		const darkFlag = isDark ? 'true' : 'false';
+		if (root.getAttribute('data-cw-dark') !== darkFlag)
+			root.setAttribute('data-cw-dark', darkFlag);
+		if (htmlEl.getAttribute('data-cw-dark') !== darkFlag)
+			htmlEl.setAttribute('data-cw-dark', darkFlag);
+
+		if (sec) {
+			const secCs = window.getComputedStyle(sec);
+			const secPadL = parseFloat(secCs.paddingLeft) || 0;
+			const h3 = sec.querySelector('h3');
+			const h3PadL = h3 ? (parseFloat(window.getComputedStyle(h3).paddingLeft) || 0) : 0;
+
+			if (secPadL < 6) {
+				root.classList.add('cw-pad-inner');
+				root.style.setProperty('--cw-inner-pad-x', (h3PadL >= 10 ? h3PadL : 18) + 'px');
+			} else {
+				root.classList.remove('cw-pad-inner');
+				root.style.removeProperty('--cw-inner-pad-x');
+			}
+		}
+
+		const aiBtn = this._el('cw_nl_ai_btn');
+		if (aiBtn) {
+			const btnBg = parseCssRgb(window.getComputedStyle(aiBtn).backgroundColor);
+			if (btnBg && btnBg.a >= 0.5) {
+				const maxC = Math.max(btnBg.r, btnBg.g, btnBg.b);
+				const minC = Math.min(btnBg.r, btnBg.g, btnBg.b);
+				if ((maxC - minC) > 18) {
+					root.style.setProperty('--cw-probed-accent', 'rgb(' + Math.round(btnBg.r) + ', ' + Math.round(btnBg.g) + ', ' + Math.round(btnBg.b) + ')');
+				}
+			}
+		}
+
+		if (!this._themeObserver && typeof MutationObserver !== 'undefined') {
+			const self = this;
+			this._themeObserver = new MutationObserver(function() {
+				self.syncThemeAdaptation();
+			});
+			this._themeObserver.observe(htmlEl, {
+				attributes: true,
+				attributeFilter: ['data-darkmode', 'data-theme', 'class']
+			});
+		}
 	},
 
 	initDefaultState: function(useWildcard) {
@@ -196,7 +287,7 @@ return view.extend({
 		const actionBtns = [
 			E('button', {
 				'type': 'button',
-				'class': 'cbi-button cbi-button-neutral',
+				'class': 'btn cbi-button cbi-button-neutral',
 				'click': ui.hideModal
 			}, [ _('Cancel') ])
 		];
@@ -205,7 +296,7 @@ return view.extend({
 			const fastCmd = sleepRebootMatch[1].trim();
 			actionBtns.push(E('button', {
 				'type': 'button',
-				'class': 'cbi-button cbi-button-action',
+				'class': 'btn cbi-button cbi-button-action',
 				'click': function() {
 					ui.hideModal();
 					self.executeCommandNow(cmd, titleNote, key, 'bg');
@@ -213,7 +304,7 @@ return view.extend({
 			}, [ _('Run with Original Delay') ]));
 			actionBtns.push(E('button', {
 				'type': 'button',
-				'class': 'cbi-button cbi-button-remove',
+				'class': 'btn cbi-button cbi-button-remove',
 				'click': function() {
 					ui.hideModal();
 					self.executeCommandNow(fastCmd, titleNote, key, 'bg');
@@ -222,7 +313,7 @@ return view.extend({
 		} else {
 			actionBtns.push(E('button', {
 				'type': 'button',
-				'class': 'cbi-button cbi-button-remove',
+				'class': 'btn cbi-button cbi-button-remove',
 				'click': function() {
 					ui.hideModal();
 					self.executeCommandNow(cmd, titleNote, key, 'bg');
@@ -231,24 +322,28 @@ return view.extend({
 		}
 
 		ui.showModal(_('Confirm Immediate Execution'), [
-			E('p', {}, [
-				_('This command contains a system reboot or network reset operation, which may temporarily disconnect your browser session. Continue?')
+			E('div', { 'class': 'alert-message warning cw-alert-native', 'style': 'margin-top:0;margin-bottom:10px;' }, [
+				E('span', {}, [
+					_('This command contains a system reboot or network reset operation, which may temporarily disconnect your browser session. Continue?')
+				])
 			]),
-			E('div', {
-				'style': 'padding:10px 12px;border-radius:6px;background:var(--cw-subsurface);border:1px solid var(--cw-border);margin:10px 0;'
-			}, [
-				titleNote ? E('div', { 'style': 'font-weight:700;margin-bottom:4px;' }, [ titleNote ]) : '',
+			E('div', { 'class': 'cw-modal-codebox' }, [
+				titleNote ? E('div', { 'class': 'cw-modal-note' }, [ titleNote ]) : '',
 				E('code', { 'class': 'cw-cmd-code' }, [ cmd ])
 			]),
-			E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;' }, actionBtns)
+			E('div', { 'class': 'right cw-modal-actions' }, actionBtns)
 		]);
 	},
 
 	syncTestRunButton: function() {
 		const btn = this._el('cw_test_run_btn');
 		if (!btn) return;
-		const isRunning = this.runningKeys && this.runningKeys.has('__editor_test__');
-		btn.disabled = !!isRunning;
+		const isRunning = !!(this.runningKeys && this.runningKeys.has('__editor_test__'));
+		btn.disabled = isRunning;
+		if (isRunning)
+			btn.classList.add('spinning');
+		else
+			btn.classList.remove('spinning');
 		btn.textContent = isRunning ? _('Running...') : _('Test Run');
 	},
 
@@ -337,21 +432,19 @@ return view.extend({
 		}
 
 		ui.showModal(_('Task Execution Result'), [
-			E('div', { 'style': 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;' }, [
+			E('div', { 'class': 'cw-modal-meta-row' }, [
 				E('span', { 'class': 'cw-run-status-pill ' + statusCls }, [ statusText ]),
-				E('span', { 'style': 'font-size:12px;color:var(--cw-muted);' }, [ record.timeStr ])
+				E('span', { 'class': 'cw-muted-sm' }, [ record.timeStr ])
 			]),
-			E('div', {
-				'style': 'padding:8px 10px;border-radius:6px;background:var(--cw-subsurface);border:1px solid var(--cw-border);margin-bottom:10px;'
-			}, [
-				record.titleNote ? E('div', { 'style': 'font-weight:700;font-size:12px;margin-bottom:4px;' }, [ record.titleNote ]) : '',
+			E('div', { 'class': 'cw-modal-codebox' }, [
+				record.titleNote ? E('div', { 'class': 'cw-modal-note' }, [ record.titleNote ]) : '',
 				E('code', { 'class': 'cw-cmd-code' }, [ record.command ])
 			]),
 			E('div', {}, outBlocks),
-			E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;justify-content:flex-end;gap:8px;' }, [
+			E('div', { 'class': 'right cw-modal-actions' }, [
 				E('button', {
 					'type': 'button',
-					'class': 'cbi-button cw-btn-run',
+					'class': 'btn cbi-button cbi-button-positive',
 					'click': function() {
 						ui.hideModal();
 						self.handleRunCommand(record.command, record.titleNote, runKey);
@@ -359,7 +452,7 @@ return view.extend({
 				}, [ _('Run Again') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'cbi-button cbi-button-neutral',
+					'class': 'btn cbi-button cbi-button-neutral',
 					'click': ui.hideModal
 				}, [ _('Close') ])
 			])
@@ -482,8 +575,13 @@ return view.extend({
 		const btn = this._el('cw_adv_toggle_btn');
 		if (drawer)
 			drawer.style.display = this.advancedExpanded ? '' : 'none';
-		if (btn)
+		if (btn) {
 			btn.textContent = this.advancedExpanded ? _('Hide Time Tuning ▴') : _('Advanced Time Tuning ▾');
+			if (this.advancedExpanded)
+				btn.classList.add('is-open');
+			else
+				btn.classList.remove('is-open');
+		}
 	},
 
 	setNlFeedback: function(type, text) {
@@ -495,7 +593,7 @@ return view.extend({
 			return;
 		}
 		box.style.display = '';
-		const cls = type === 'warn' ? 'cw-alert cw-alert-warn' : 'cw-alert cw-alert-info';
+		const cls = type === 'warn' ? 'alert-message warning cw-alert-native' : 'alert-message notice cw-alert-native';
 		dom.content(box, [
 			E('div', { 'class': cls, 'style': 'margin-top:8px;margin-bottom:0;' }, [
 				E('span', {}, [ text ])
@@ -540,6 +638,10 @@ return view.extend({
 		const aiBtn = this._el('cw_nl_ai_btn');
 		if (aiBtn) {
 			aiBtn.disabled = !!this.aiGenerating;
+			if (this.aiGenerating)
+				aiBtn.classList.add('spinning');
+			else
+				aiBtn.classList.remove('spinning');
 			aiBtn.textContent = this.aiGenerating ? _('AI Generating...') : _('AI Generate');
 		}
 		if (!badge)
@@ -635,7 +737,7 @@ return view.extend({
 			})
 		);
 
-		const hintBox = E('div', { 'style': 'font-size:12px;color:var(--cw-muted);margin:5px 0 10px 0;line-height:1.4;' }, [
+		const hintBox = E('div', { 'class': 'cbi-value-description cw-modal-hint' }, [
 			curProvider.hint
 		]);
 
@@ -653,7 +755,7 @@ return view.extend({
 			'placeholder': 'glm-4-flash'
 		});
 
-		const modelChipsBox = E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;' });
+		const modelChipsBox = E('div', { 'class': 'cw-modal-chips' });
 
 		const getKeyPlaceholder = function(prov) {
 			if (cfg.has_key && !clearSavedKey)
@@ -671,12 +773,12 @@ return view.extend({
 			'placeholder': getKeyPlaceholder(curProvider)
 		});
 
-		const keyStatusRow = E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;margin-top:4px;font-size:11px;color:var(--cw-muted);' });
+		const keyStatusRow = E('div', { 'class': 'cw-key-status-row' });
 
 		const syncKeyStatus = function() {
 			if (cfg.has_key && !clearSavedKey) {
 				dom.content(keyStatusRow, [
-					E('span', { 'style': 'color:var(--cw-hour-fg);font-weight:600;' }, [
+					E('span', { 'class': 'cw-key-saved' }, [
 						_('Current saved key: %s').format(cfg.masked_key || '****')
 					]),
 					E('button', {
@@ -692,7 +794,7 @@ return view.extend({
 				]);
 			} else if (clearSavedKey) {
 				dom.content(keyStatusRow, [
-					E('span', { 'style': 'color:var(--cw-warn-fg);' }, [ _('Saved key marked for deletion.') ])
+					E('span', { 'class': 'cw-key-warn' }, [ _('Saved key marked for deletion.') ])
 				]);
 			} else {
 				dom.content(keyStatusRow, [
@@ -729,7 +831,7 @@ return view.extend({
 		const testStatusBox = E('div', { 'style': 'display:none;margin-top:10px;' });
 		const testBtn = E('button', {
 			'type': 'button',
-			'class': 'cbi-button cbi-button-action',
+			'class': 'btn cbi-button cbi-button-action',
 			'click': function() {
 				const pVal = provSelect.value;
 				const eVal = (endpointInput.value || '').trim();
@@ -738,36 +840,39 @@ return view.extend({
 				const keepFlag = (!kVal && cfg.has_key && !clearSavedKey) ? '1' : '0';
 
 				testBtn.disabled = true;
+				testBtn.classList.add('spinning');
 				testBtn.textContent = _('Testing...');
 				testStatusBox.style.display = '';
 				dom.content(testStatusBox, [
-					E('div', { 'class': 'cw-alert cw-alert-info', 'style': 'margin:0;' }, [ _('Testing connection to AI endpoint...') ])
+					E('div', { 'class': 'alert-message notice cw-alert-native', 'style': 'margin:0;' }, [ _('Testing connection to AI endpoint...') ])
 				]);
 
 				fs.exec(AI_PATH, ['test', pVal, eVal, mVal, kVal, keepFlag]).then(function(res) {
 					testBtn.disabled = false;
+					testBtn.classList.remove('spinning');
 					testBtn.textContent = _('Test Connection');
 					let data = null;
 					try { data = JSON.parse((res && res.stdout) || ''); } catch (e) {}
 					if (data && data.ok) {
 						dom.content(testStatusBox, [
-							E('div', { 'class': 'cw-alert cw-alert-info', 'style': 'margin:0;' }, [
+							E('div', { 'class': 'alert-message notice cw-alert-native', 'style': 'margin:0;' }, [
 								_('Connection OK! Test output: %s -> %s').format(data.cron, data.command || '(schedule)')
 							])
 						]);
 					} else {
 						const msg = (data && data.message) || (res && res.stderr) || _('Connection failed');
 						dom.content(testStatusBox, [
-							E('div', { 'class': 'cw-alert cw-alert-warn', 'style': 'margin:0;' }, [
+							E('div', { 'class': 'alert-message warning cw-alert-native', 'style': 'margin:0;' }, [
 								_('Test failed: %s').format(msg)
 							])
 						]);
 					}
 				}).catch(function(err) {
 					testBtn.disabled = false;
+					testBtn.classList.remove('spinning');
 					testBtn.textContent = _('Test Connection');
 					dom.content(testStatusBox, [
-						E('div', { 'class': 'cw-alert cw-alert-warn', 'style': 'margin:0;' }, [
+						E('div', { 'class': 'alert-message warning cw-alert-native', 'style': 'margin:0;' }, [
 							_('Test failed: %s').format(err && err.message ? err.message : String(err))
 						])
 					]);
@@ -809,38 +914,38 @@ return view.extend({
 			testBtn,
 			E('button', {
 				'type': 'button',
-				'class': 'cbi-button cbi-button-neutral',
+				'class': 'btn cbi-button cbi-button-neutral',
 				'click': ui.hideModal
 			}, [ _('Cancel') ]),
 			E('button', {
 				'type': 'button',
-				'class': 'cbi-button cbi-button-positive',
+				'class': 'btn cbi-button cbi-button-positive',
 				'click': function() { saveAction(!!pendingPrompt); }
 			}, [ pendingPrompt ? _('Save & Generate') : _('Save Settings') ])
 		];
 
 		ui.showModal(_('Online AI Natural Language Settings'), [
-			E('div', { 'style': 'margin-bottom:10px;' }, [
+			E('div', { 'class': 'cw-modal-field' }, [
 				E('label', { 'class': 'cw-field-label' }, [ _('AI Service Provider:') ]),
 				provSelect,
 				hintBox
 			]),
-			E('div', { 'style': 'margin-bottom:10px;' }, [
+			E('div', { 'class': 'cw-modal-field' }, [
 				E('label', { 'class': 'cw-field-label' }, [ _('API Endpoint (OpenAI /v1/chat/completions compatible):') ]),
 				endpointInput
 			]),
-			E('div', { 'style': 'margin-bottom:10px;' }, [
+			E('div', { 'class': 'cw-modal-field' }, [
 				E('label', { 'class': 'cw-field-label' }, [ _('Model Name:') ]),
 				modelInput,
 				modelChipsBox
 			]),
-			E('div', { 'style': 'margin-bottom:6px;' }, [
+			E('div', { 'class': 'cw-modal-field', 'style': 'margin-bottom:6px;' }, [
 				E('label', { 'class': 'cw-field-label' }, [ _('API Key:') ]),
 				keyInput,
 				keyStatusRow
 			]),
 			testStatusBox,
-			E('div', { 'class': 'right', 'style': 'margin-top:16px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;' }, footerBtns)
+			E('div', { 'class': 'right cw-modal-actions' }, footerBtns)
 		]);
 	},
 
@@ -1440,19 +1545,17 @@ return view.extend({
 		style.type = 'text/css';
 		style.textContent = `
 			:root {
-				--cw-surface: #ffffff;
-				--cw-subsurface: #f7f9fb;
-				--cw-border: #dce2ea;
-				--cw-border-strong: #bcc6d4;
-				--cw-text: #1e293b;
-				--cw-muted: #64748b;
-				--cw-tile-bg: #f1f5f9;
-				--cw-tile-hover: #e2e8f0;
-				--cw-tile-border: #cbd5e1;
-				--cw-code-bg: #f1f5f9;
-				--cw-row-hover: #f8fafc;
-				--cw-edit-ring: #2563eb;
-				--cw-edit-bg: #eff6ff;
+				--cw-accent: var(--v-accent, var(--primary-color-high, var(--brand, var(--primary, var(--cw-probed-accent, #2563eb)))));
+				--cw-subsurface: rgba(127, 127, 127, 0.055);
+				--cw-surface-elev: rgba(255, 255, 255, 0.72);
+				--cw-border: rgba(127, 127, 127, 0.20);
+				--cw-border-strong: rgba(127, 127, 127, 0.34);
+				--cw-muted: rgba(100, 116, 139, 0.92);
+				--cw-tile-bg: rgba(127, 127, 127, 0.075);
+				--cw-tile-hover: rgba(127, 127, 127, 0.145);
+				--cw-tile-border: rgba(127, 127, 127, 0.22);
+				--cw-code-bg: rgba(127, 127, 127, 0.09);
+				--cw-edit-bg: rgba(37, 99, 235, 0.08);
 
 				--cw-min-bg: #fee2e2; --cw-min-fg: #991b1b; --cw-min-accent: #e11d48;
 				--cw-hour-bg: #dcfce7; --cw-hour-fg: #166534; --cw-hour-accent: #16a34a;
@@ -1460,83 +1563,109 @@ return view.extend({
 				--cw-month-bg: #dbeafe; --cw-month-fg: #1e40af; --cw-month-accent: #2563eb;
 				--cw-week-bg: #ede9fe; --cw-week-fg: #5b21b6; --cw-week-accent: #7c3aed;
 
-				--cw-warn-bg: #fffbeb; --cw-warn-border: #f59e0b; --cw-warn-fg: #92400e;
-				--cw-info-bg: #eff6ff; --cw-info-border: #60a5fa; --cw-info-fg: #1e40af;
-				--cw-err-bg: #fef2f2;  --cw-err-border: #f87171;  --cw-err-fg: #991b1b;
+				--cw-warn-fg: #b45309; --cw-warn-border: rgba(245, 158, 11, 0.48);
+				--cw-info-bg: rgba(59, 130, 246, 0.12); --cw-info-border: rgba(59, 130, 246, 0.38); --cw-info-fg: #1d4ed8;
+				--cw-err-bg: rgba(239, 68, 68, 0.11);  --cw-err-border: rgba(239, 68, 68, 0.38);  --cw-err-fg: #b91c1c;
 			}
 
-			html[data-darkmode="true"] {
-				--cw-surface: #1e222a;
-				--cw-subsurface: #252a34;
-				--cw-border: #343b48;
-				--cw-border-strong: #4b5565;
-				--cw-text: #f1f5f9;
-				--cw-muted: #94a3b8;
-				--cw-tile-bg: #2b313d;
-				--cw-tile-hover: #363e4d;
-				--cw-tile-border: #3f4756;
-				--cw-code-bg: #161920;
-				--cw-row-hover: #252b36;
-				--cw-edit-ring: #3b82f6;
-				--cw-edit-bg: rgba(59, 130, 246, 0.14);
+			html[data-darkmode="true"],
+			html[data-cw-dark="true"],
+			.cw-map[data-cw-dark="true"] {
+				--cw-subsurface: rgba(255, 255, 255, 0.042);
+				--cw-surface-elev: rgba(255, 255, 255, 0.055);
+				--cw-border: rgba(255, 255, 255, 0.13);
+				--cw-border-strong: rgba(255, 255, 255, 0.25);
+				--cw-muted: rgba(160, 174, 192, 0.88);
+				--cw-tile-bg: rgba(255, 255, 255, 0.072);
+				--cw-tile-hover: rgba(255, 255, 255, 0.14);
+				--cw-tile-border: rgba(255, 255, 255, 0.15);
+				--cw-code-bg: rgba(0, 0, 0, 0.26);
+				--cw-edit-bg: rgba(59, 130, 246, 0.15);
 
-				--cw-min-bg: #4c1d28; --cw-min-fg: #fecdd3; --cw-min-accent: #e11d48;
-				--cw-hour-bg: #163e28; --cw-hour-fg: #bbf7d0; --cw-hour-accent: #16a34a;
-				--cw-day-bg: #482e12; --cw-day-fg: #fde68a; --cw-day-accent: #d97706;
-				--cw-month-bg: #1c345a; --cw-month-fg: #bfdbfe; --cw-month-accent: #2563eb;
-				--cw-week-bg: #342256; --cw-week-fg: #ddd6fe; --cw-week-accent: #7c3aed;
+				--cw-min-bg: rgba(225, 29, 72, 0.22);  --cw-min-fg: #fecdd3;   --cw-min-accent: #e11d48;
+				--cw-hour-bg: rgba(22, 163, 74, 0.22); --cw-hour-fg: #bbf7d0;  --cw-hour-accent: #16a34a;
+				--cw-day-bg: rgba(217, 119, 6, 0.22);  --cw-day-fg: #fde68a;   --cw-day-accent: #d97706;
+				--cw-month-bg: rgba(37, 99, 235, 0.24); --cw-month-fg: #bfdbfe; --cw-month-accent: #2563eb;
+				--cw-week-bg: rgba(124, 58, 237, 0.24); --cw-week-fg: #ddd6fe; --cw-week-accent: #7c3aed;
 
-				--cw-warn-bg: rgba(245, 158, 11, 0.14); --cw-warn-border: #d97706; --cw-warn-fg: #fde68a;
-				--cw-info-bg: rgba(59, 130, 246, 0.14); --cw-info-border: #3b82f6; --cw-info-fg: #bfdbfe;
-				--cw-err-bg: rgba(239, 68, 68, 0.14);   --cw-err-border: #ef4444;  --cw-err-fg: #fecaca;
+				--cw-warn-fg: #fcd34d; --cw-warn-border: rgba(245, 158, 11, 0.48);
+				--cw-info-bg: rgba(59, 130, 246, 0.18); --cw-info-border: rgba(59, 130, 246, 0.42); --cw-info-fg: #bfdbfe;
+				--cw-err-bg: rgba(239, 68, 68, 0.18);   --cw-err-border: rgba(239, 68, 68, 0.42);   --cw-err-fg: #fecaca;
 			}
 
-			.cw-wrap { color: var(--cw-text); }
-			.cw-card {
-				background: var(--cw-surface);
-				border: 1px solid var(--cw-border);
-				border-radius: 10px;
-				padding: 16px 18px;
-				margin-bottom: 18px;
-				box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+			/* Reset bare button leakage on custom inner chips/tiles while leaving native .btn.cbi-button untouched */
+			.cw-chip,
+			.cw-tile,
+			.cw-mode-btn,
+			.cw-mini-link,
+			.cw-status-btn,
+			.cw-lastrun-tag {
+				appearance: none;
+				-webkit-appearance: none;
+				min-width: 0;
+				min-height: 0;
+				height: auto;
+				margin: 0;
+				box-shadow: none;
+				background-image: none;
+				font-family: inherit;
+				text-transform: none;
+				letter-spacing: normal;
 			}
-			.cw-card.is-editing {
-				border-color: var(--cw-edit-ring);
-				box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+
+			/* Adaptive alignment for zero-padding card themes (e.g. Argon / Material) */
+			.cw-map.cw-pad-inner .cw-sec-headbar {
+				padding-left: var(--cw-inner-pad-x, 18px);
+				padding-right: var(--cw-inner-pad-x, 18px);
 			}
-			.cw-section-head {
+			.cw-map.cw-pad-inner .cw-section-body {
+				padding: 12px var(--cw-inner-pad-x, 18px) 16px var(--cw-inner-pad-x, 18px);
+			}
+			.cw-section-body {
+				padding-top: 4px;
+			}
+
+			.cw-editor-section.is-editing {
+				outline: 2px solid var(--cw-accent);
+				outline-offset: -1px;
+			}
+
+			/* Section sub-header bar (stats + toolbar) */
+			.cw-sec-headbar {
 				display: flex;
 				flex-wrap: wrap;
 				align-items: center;
 				justify-content: space-between;
 				gap: 10px;
-				margin-bottom: 14px;
-				padding-bottom: 10px;
-				border-bottom: 1px solid var(--cw-border);
+				margin-bottom: 10px;
 			}
-			.cw-section-title {
-				display: flex;
-				flex-wrap: wrap;
-				align-items: center;
-				gap: 8px;
-				margin: 0;
-				font-size: 16px;
-				font-weight: 700;
-				color: var(--cw-text);
-			}
-			.cw-toolbar {
-				display: flex;
+			.cw-stats-bar {
+				display: inline-flex;
 				flex-wrap: wrap;
 				align-items: center;
 				gap: 6px;
 			}
+			.cw-toolbar {
+				display: inline-flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 6px;
+			}
+			.cw-h3-badge {
+				display: inline-flex;
+				align-items: center;
+				vertical-align: middle;
+				margin-left: 8px;
+			}
+
 			.cw-pill-stat {
 				display: inline-flex;
 				align-items: center;
 				gap: 5px;
 				font-size: 12px;
 				font-weight: 600;
-				padding: 2px 9px;
+				line-height: 1.4;
+				padding: 2px 10px;
 				border-radius: 999px;
 				background: var(--cw-tile-bg);
 				color: var(--cw-muted);
@@ -1545,53 +1674,51 @@ return view.extend({
 			.cw-pill-stat.is-active {
 				background: var(--cw-hour-bg);
 				color: var(--cw-hour-fg);
-				border-color: transparent;
+				border-color: rgba(22, 163, 74, 0.28);
 			}
 			.cw-pill-stat.is-edit {
 				background: var(--cw-month-bg);
 				color: var(--cw-month-fg);
-				border-color: transparent;
+				border-color: rgba(37, 99, 235, 0.28);
 			}
 
-			/* Task Table */
-			.cw-table-wrap {
-				width: 100%;
-				overflow-x: auto;
-			}
-			.cw-task-table {
-				width: 100%;
-				border-collapse: collapse;
-				font-size: 13px;
-			}
-			.cw-task-table th {
-				text-align: left;
-				padding: 9px 10px;
-				font-size: 12px;
-				font-weight: 700;
-				color: var(--cw-muted);
-				background: var(--cw-subsurface);
-				border-bottom: 1px solid var(--cw-border);
-				white-space: nowrap;
-			}
-			.cw-task-table td {
-				padding: 11px 10px;
-				border-bottom: 1px solid var(--cw-border);
+			/* Native LuCI Table inner cell alignment & visual polish */
+			#cbi-crontab-tasks .table .th,
+			#cbi-crontab-tasks .table .td {
 				vertical-align: middle;
+				text-align: left;
 			}
-			.cw-task-row:hover {
-				background: var(--cw-row-hover);
+			#cbi-crontab-tasks .table .th.cbi-section-actions,
+			#cbi-crontab-tasks .table .td.cbi-section-actions {
+				text-align: right;
 			}
-			.cw-task-row.is-paused {
+			#cbi-crontab-tasks .cbi-section-actions > div {
+				display: inline-flex;
+				flex-wrap: nowrap;
+				align-items: center;
+				justify-content: flex-end;
+				gap: 6px;
+			}
+			#cbi-crontab-tasks tr.tr.placeholder > td.td {
+				padding: 22px 14px !important;
+				text-align: center !important;
+				color: var(--cw-muted);
+			}
+			.cw-task-row.is-paused > .td {
 				opacity: 0.72;
 			}
-			.cw-task-row.is-editing-row {
-				background: var(--cw-edit-bg) !important;
+			.cw-task-row.is-paused > .td.cbi-section-actions {
+				opacity: 1;
 			}
+			.cw-task-row.is-editing-row > .td {
+				background-color: var(--cw-edit-bg) !important;
+			}
+
 			.cw-status-btn {
 				display: inline-flex;
 				align-items: center;
-				gap: 5px;
-				padding: 4px 10px;
+				gap: 6px;
+				padding: 4px 11px;
 				border-radius: 999px;
 				font-size: 12px;
 				font-weight: 600;
@@ -1599,8 +1726,12 @@ return view.extend({
 				border: 1px solid var(--cw-border);
 				background: var(--cw-tile-bg);
 				color: var(--cw-muted);
-				transition: all 0.15s ease;
+				transition: transform 0.12s ease, filter 0.15s ease, border-color 0.15s ease;
 				white-space: nowrap;
+			}
+			.cw-status-btn:hover {
+				border-color: var(--cw-border-strong);
+				filter: brightness(0.97);
 			}
 			.cw-status-btn.is-on {
 				background: var(--cw-hour-bg);
@@ -1612,12 +1743,14 @@ return view.extend({
 				height: 7px;
 				border-radius: 50%;
 				background: currentColor;
+				flex-shrink: 0;
 			}
+
 			.cw-sched-human {
 				font-weight: 600;
-				color: var(--cw-text);
+				color: inherit;
 				margin-bottom: 5px;
-				line-height: 1.35;
+				line-height: 1.4;
 			}
 			.cw-next-tag {
 				display: inline-block;
@@ -1629,7 +1762,13 @@ return view.extend({
 				background: var(--cw-subsurface);
 				border: 1px solid var(--cw-border);
 				color: var(--cw-muted);
+				vertical-align: middle;
 			}
+			.cw-next-tag.is-warn {
+				color: var(--cw-warn-fg);
+				border-color: var(--cw-warn-border);
+			}
+
 			.cw-badges-line {
 				display: flex;
 				flex-wrap: wrap;
@@ -1641,17 +1780,17 @@ return view.extend({
 				display: inline-flex;
 				align-items: center;
 				gap: 3px;
-				padding: 2px 6px;
+				padding: 2px 7px;
 				border-radius: 5px;
 				font-size: 12px;
 				font-weight: 600;
-				border: 1px solid rgba(0, 0, 0, 0.08);
-				line-height: 1.3;
+				border: 1px solid rgba(127, 127, 127, 0.15);
+				line-height: 1.35;
 			}
 			.cw-badge-lbl {
 				font-size: 10px;
 				font-weight: 500;
-				opacity: 0.78;
+				opacity: 0.8;
 			}
 			.cw-badge-minute  { background: var(--cw-min-bg);   color: var(--cw-min-fg); }
 			.cw-badge-hour    { background: var(--cw-hour-bg);  color: var(--cw-hour-fg); }
@@ -1659,45 +1798,28 @@ return view.extend({
 			.cw-badge-month   { background: var(--cw-month-bg); color: var(--cw-month-fg); }
 			.cw-badge-weekday { background: var(--cw-week-bg);  color: var(--cw-week-fg); }
 			.cw-badge-muted   { background: var(--cw-tile-bg);  color: var(--cw-muted); font-weight: 500; }
-			.cw-badge-cmd     { background: var(--cw-code-bg);  color: var(--cw-text); border-color: var(--cw-border); word-break: break-all; }
+			.cw-badge-cmd     { background: var(--cw-code-bg);  color: inherit; border-color: var(--cw-border); word-break: break-all; }
 
 			.cw-task-note {
-				font-size: 12px;
+				font-size: 12.5px;
 				font-weight: 600;
-				color: var(--cw-text);
+				color: inherit;
 				margin-bottom: 4px;
 			}
 			.cw-cmd-code {
 				display: inline-block;
-				padding: 4px 8px;
+				padding: 3px 8px;
 				border-radius: 5px;
 				background: var(--cw-code-bg);
 				border: 1px solid var(--cw-border);
-				color: var(--cw-text);
+				color: inherit;
 				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 				font-size: 12px;
+				line-height: 1.45;
 				word-break: break-all;
 				max-width: 100%;
 			}
-			.cw-row-actions {
-				display: flex;
-				align-items: center;
-				gap: 6px;
-				white-space: nowrap;
-			}
-			.cw-btn-run {
-				background: var(--cw-hour-bg) !important;
-				color: var(--cw-hour-fg) !important;
-				border: 1px solid rgba(22, 163, 74, 0.35) !important;
-				font-weight: 600 !important;
-			}
-			.cw-btn-run:hover:not([disabled]) {
-				filter: brightness(0.96);
-			}
-			.cw-btn-run[disabled] {
-				opacity: 0.65;
-				cursor: wait;
-			}
+
 			.cw-lastrun-tag {
 				display: inline-flex;
 				align-items: center;
@@ -1724,6 +1846,7 @@ return view.extend({
 				color: var(--cw-err-fg);
 				border-color: var(--cw-err-border);
 			}
+
 			.cw-run-status-pill {
 				display: inline-block;
 				padding: 3px 10px;
@@ -1735,81 +1858,91 @@ return view.extend({
 			.cw-run-status-bg  { background: var(--cw-info-bg); color: var(--cw-info-fg); border: 1px solid var(--cw-info-border); }
 			.cw-run-status-err { background: var(--cw-err-bg);  color: var(--cw-err-fg);  border: 1px solid var(--cw-err-border); }
 
-			.cw-console-label {
-				font-size: 12px;
-				font-weight: 700;
-				color: var(--cw-muted);
-				margin: 8px 0 4px 0;
-			}
-			.cw-console-label.is-err {
-				color: var(--cw-err-fg);
-			}
-			.cw-console-pre {
-				margin: 0 0 8px 0;
-				padding: 10px 12px;
-				border-radius: 6px;
-				background: var(--cw-code-bg);
-				border: 1px solid var(--cw-border);
-				color: var(--cw-text);
-				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-				font-size: 12px;
+			/* Native alert-message flow & flex alignment guard inside page and modals */
+			.cw-map .alert-message,
+			.cw-alert-native.alert-message {
+				position: static !important;
+				transform: none !important;
+				animation: none !important;
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+				margin: 9px 0 0 0;
+				padding: 9px 12px;
+				font-size: 12.5px;
 				line-height: 1.45;
-				max-height: 280px;
-				overflow: auto;
-				white-space: pre-wrap;
-				word-break: break-all;
 			}
-			.cw-console-pre.is-err {
-				background: var(--cw-err-bg);
-				border-color: var(--cw-err-border);
-				color: var(--cw-err-fg);
-			}
-			.cw-console-empty {
-				padding: 14px;
-				text-align: center;
-				font-size: 12px;
-				color: var(--cw-muted);
+
+			/* Inner Visual Subpanels (AI Box & Live Preview) */
+			.cw-subpanel {
+				padding: 13px 15px;
+				border-radius: 8px;
 				background: var(--cw-subsurface);
-				border: 1px dashed var(--cw-border);
-				border-radius: 6px;
+				border: 1px solid var(--cw-border);
 			}
+			.cw-nl-box {
+				margin-bottom: 18px;
+			}
+			.cw-nl-head {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+				margin-bottom: 10px;
+			}
+			.cw-nl-title {
+				display: inline-flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 8px;
+				font-size: 13.5px;
+				font-weight: 700;
+				color: inherit;
+			}
+			.cw-nl-row,
 			.cw-cmd-input-row {
 				display: grid;
-				grid-template-columns: 1fr auto;
+				grid-template-columns: minmax(0, 1fr) auto;
 				gap: 8px;
 				align-items: center;
 			}
 			@media (max-width: 560px) {
-				.cw-cmd-input-row { grid-template-columns: 1fr; }
+				.cw-nl-row,
+				.cw-cmd-input-row {
+					grid-template-columns: 1fr;
+				}
 			}
-			.cw-empty {
-				text-align: center;
-				padding: 26px 14px;
+			.cw-nl-examples {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 6px;
+				margin-top: 8px;
+				font-size: 11.5px;
 				color: var(--cw-muted);
-				background: var(--cw-subsurface);
-				border: 1px dashed var(--cw-border-strong);
-				border-radius: 8px;
-				font-size: 13px;
 			}
 
-			/* Step Blocks & Presets */
+			/* Step Headings & Pill Chip Bars */
 			.cw-step-label {
-				font-size: 13px;
+				font-size: 13.5px;
 				font-weight: 700;
-				color: var(--cw-text);
-				margin: 4px 0 8px 0;
+				color: inherit;
+				margin: 6px 0 9px 0;
 				display: flex;
 				align-items: center;
 				justify-content: space-between;
 				flex-wrap: wrap;
-				gap: 6px;
+				gap: 8px;
 			}
 			.cw-chip-bar {
 				display: flex;
 				flex-wrap: wrap;
 				align-items: center;
 				gap: 6px;
-				margin-bottom: 12px;
+				margin-bottom: 14px;
 			}
 			.cw-chip-bar-title {
 				font-size: 12px;
@@ -1818,29 +1951,29 @@ return view.extend({
 				margin-right: 2px;
 			}
 			.cw-chip {
-				padding: 4px 10px;
+				padding: 4px 11px;
 				border-radius: 999px;
 				font-size: 12px;
 				font-weight: 500;
 				background: var(--cw-tile-bg);
-				color: var(--cw-text);
+				color: inherit;
 				border: 1px solid var(--cw-tile-border);
 				cursor: pointer;
-				transition: all 0.14s ease;
-				line-height: 1.3;
+				transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+				line-height: 1.35;
 			}
 			.cw-chip:hover {
 				background: var(--cw-tile-hover);
 				border-color: var(--cw-border-strong);
 			}
 			.cw-chip.is-active {
-				background: var(--cw-edit-ring);
+				background: var(--cw-accent);
 				color: #ffffff;
-				border-color: var(--cw-edit-ring);
+				border-color: var(--cw-accent);
 				font-weight: 600;
 			}
 
-			/* Field Grid Layout */
+			/* 5-Field Interactive Grid Layout */
 			.cw-fields-row-top {
 				display: grid;
 				grid-template-columns: 3fr 2fr;
@@ -1894,7 +2027,9 @@ return view.extend({
 				text-overflow: ellipsis;
 				white-space: nowrap;
 			}
-			html[data-darkmode="true"] .cw-field-expr-pill {
+			html[data-darkmode="true"] .cw-field-expr-pill,
+			html[data-cw-dark="true"] .cw-field-expr-pill,
+			.cw-map[data-cw-dark="true"] .cw-field-expr-pill {
 				background: rgba(0, 0, 0, 0.32);
 			}
 
@@ -1906,7 +2041,7 @@ return view.extend({
 				gap: 4px;
 				padding: 6px 8px;
 				border-bottom: 1px solid var(--cw-border);
-				background: var(--cw-surface);
+				background: var(--cw-surface-elev);
 			}
 			.cw-mode-tabs {
 				display: inline-flex;
@@ -1924,12 +2059,12 @@ return view.extend({
 			}
 			.cw-mode-btn:hover {
 				background: var(--cw-tile-bg);
-				color: var(--cw-text);
+				color: inherit;
 			}
 			.cw-mode-btn.is-active {
 				background: var(--cw-tile-bg);
 				border-color: var(--cw-border-strong);
-				color: var(--cw-text);
+				color: inherit;
 			}
 			.cw-quick-links {
 				display: inline-flex;
@@ -1938,16 +2073,18 @@ return view.extend({
 			}
 			.cw-mini-link {
 				font-size: 11px;
-				padding: 1px 6px;
+				padding: 2px 7px;
 				border-radius: 4px;
 				border: 1px dashed var(--cw-border-strong);
 				background: transparent;
 				color: var(--cw-muted);
 				cursor: pointer;
+				line-height: 1.35;
 			}
 			.cw-mini-link:hover {
-				color: var(--cw-text);
+				color: inherit;
 				background: var(--cw-tile-bg);
+				border-style: solid;
 			}
 
 			.cw-field-body {
@@ -1970,11 +2107,11 @@ return view.extend({
 				font-weight: 500;
 				border-radius: 5px;
 				border: 1px solid var(--cw-tile-border);
-				background: var(--cw-surface);
-				color: var(--cw-text);
+				background: var(--cw-surface-elev);
+				color: inherit;
 				cursor: pointer;
 				user-select: none;
-				transition: background 0.1s, color 0.1s, border-color 0.1s;
+				transition: background 0.1s ease, color 0.1s ease, border-color 0.1s ease;
 				line-height: 1.35;
 			}
 			.cw-tile:hover {
@@ -1982,7 +2119,7 @@ return view.extend({
 				border-color: var(--cw-border-strong);
 			}
 			.cw-field-box.is-any-mode .cw-tile {
-				opacity: 0.72;
+				opacity: 0.74;
 			}
 			.cw-field-box.is-any-mode .cw-tile:hover {
 				opacity: 1;
@@ -2009,22 +2146,21 @@ return view.extend({
 				align-items: center;
 				gap: 6px;
 				font-size: 12px;
-				color: var(--cw-text);
+				color: inherit;
 			}
 			.cw-step-input-row input[type="number"] {
-				width: 68px !important;
-				min-width: 68px !important;
+				width: 72px !important;
+				min-width: 72px !important;
 				text-align: center !important;
-				padding: 3px 6px;
 			}
 
-			/* Command & Note Inputs */
+			/* Command, Note & Native Checkbox Layout */
 			.cw-form-grid {
 				display: grid;
-				grid-template-columns: 1fr auto;
-				gap: 12px;
+				grid-template-columns: minmax(0, 1fr) auto;
+				gap: 14px;
 				align-items: end;
-				margin-top: 8px;
+				margin-top: 10px;
 			}
 			@media (max-width: 680px) {
 				.cw-form-grid { grid-template-columns: 1fr; }
@@ -2034,31 +2170,41 @@ return view.extend({
 				font-size: 12px;
 				font-weight: 600;
 				color: var(--cw-muted);
-				margin-bottom: 4px;
+				margin-bottom: 5px;
 			}
 			.cw-input-full {
 				width: 100% !important;
+				max-width: 100% !important;
 				box-sizing: border-box;
 				text-align: left !important;
 			}
 			.cw-input-mono {
 				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
 			}
+			.cw-enable-wrap {
+				display: inline-flex;
+				align-items: center;
+				gap: 7px;
+				padding: 6px 2px;
+				cursor: pointer;
+			}
+			.cw-enable-text {
+				font-size: 13px;
+				font-weight: 600;
+				cursor: pointer;
+				margin: 0;
+			}
 
-			/* Preview Box */
+			/* Schedule Preview Panel */
 			.cw-preview-panel {
 				margin-top: 16px;
-				padding: 13px 15px;
-				border-radius: 8px;
-				background: var(--cw-subsurface);
-				border: 1px solid var(--cw-border);
 			}
 			.cw-preview-grid {
 				display: grid;
-				grid-template-columns: 1fr auto;
+				grid-template-columns: minmax(0, 1fr) auto;
 				gap: 8px;
-				align-items: center;
-				margin-top: 10px;
+				align-items: end;
+				margin-top: 12px;
 			}
 			@media (max-width: 640px) {
 				.cw-preview-grid { grid-template-columns: 1fr; }
@@ -2072,92 +2218,128 @@ return view.extend({
 			.cw-run-pill {
 				font-size: 12px;
 				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-				padding: 2px 8px;
+				padding: 2px 9px;
 				border-radius: 5px;
-				background: var(--cw-surface);
+				background: var(--cw-surface-elev);
 				border: 1px solid var(--cw-border);
-				color: var(--cw-text);
+				color: inherit;
 			}
-			.cw-alert {
-				margin-top: 9px;
-				padding: 8px 11px;
-				border-radius: 6px;
-				font-size: 12px;
-				line-height: 1.45;
-				display: flex;
-				flex-wrap: wrap;
-				align-items: center;
-				justify-content: space-between;
-				gap: 8px;
-			}
-			.cw-alert-warn {
-				background: var(--cw-warn-bg);
-				border: 1px solid var(--cw-warn-border);
+			.cw-run-pill.is-warn {
 				color: var(--cw-warn-fg);
-			}
-			.cw-alert-info {
-				background: var(--cw-info-bg);
-				border: 1px solid var(--cw-info-border);
-				color: var(--cw-info-fg);
+				border-color: var(--cw-warn-border);
 			}
 
-			.cw-nl-box {
-				padding: 12px 14px;
-				margin-bottom: 16px;
-				border-radius: 8px;
-				background: var(--cw-subsurface);
-				border: 1px solid var(--cw-border);
-			}
-			.cw-nl-head {
-				display: flex;
-				flex-wrap: wrap;
-				align-items: center;
-				justify-content: space-between;
-				gap: 8px;
-				margin-bottom: 8px;
-			}
-			.cw-nl-title {
-				display: inline-flex;
-				flex-wrap: wrap;
-				align-items: center;
-				gap: 8px;
-				font-size: 13px;
-				font-weight: 700;
-				color: var(--cw-text);
-			}
-			.cw-nl-row {
-				display: grid;
-				grid-template-columns: 1fr auto;
-				gap: 8px;
-				align-items: center;
-			}
-			@media (max-width: 560px) {
-				.cw-nl-row { grid-template-columns: 1fr; }
-			}
-			.cw-nl-examples {
-				display: flex;
-				flex-wrap: wrap;
-				align-items: center;
-				gap: 5px;
-				margin-top: 7px;
-				font-size: 11px;
-				color: var(--cw-muted);
-			}
-			.cw-btn-ai {
-				background: var(--cw-week-bg) !important;
-				color: var(--cw-week-fg) !important;
-				border: 1px solid rgba(124, 58, 237, 0.35) !important;
-				font-weight: 600 !important;
-			}
-			.cw-btn-ai:hover:not([disabled]) {
-				filter: brightness(0.96);
-			}
 			.cw-actions-footer {
-				margin-top: 14px;
+				margin-top: 16px;
+				padding-top: 12px;
+				border-top: 1px solid var(--cw-border);
 				display: flex;
 				flex-wrap: wrap;
 				justify-content: flex-end;
 				gap: 8px;
+			}
+
+			/* Console & Modal helpers */
+			.cw-modal-meta-row {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+				margin-bottom: 10px;
+			}
+			.cw-modal-codebox {
+				padding: 10px 12px;
+				border-radius: 6px;
+				background: var(--cw-subsurface);
+				border: 1px solid var(--cw-border);
+				margin: 10px 0;
+			}
+			.cw-modal-note {
+				font-weight: 700;
+				font-size: 12.5px;
+				margin-bottom: 5px;
+			}
+			.cw-modal-field {
+				margin-bottom: 11px;
+			}
+			.cw-modal-hint {
+				font-size: 12px;
+				color: var(--cw-muted);
+				margin: 5px 0 2px 0;
+				line-height: 1.45;
+			}
+			.cw-modal-chips {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 5px;
+				margin-top: 6px;
+			}
+			.cw-key-status-row {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 6px;
+				margin-top: 5px;
+				font-size: 11.5px;
+				color: var(--cw-muted);
+			}
+			.cw-key-saved {
+				color: var(--cw-hour-fg);
+				font-weight: 600;
+			}
+			.cw-key-warn {
+				color: var(--cw-warn-fg);
+			}
+			.cw-modal-actions {
+				margin-top: 15px;
+				display: flex;
+				flex-wrap: wrap;
+				justify-content: flex-end;
+				gap: 8px;
+			}
+			.cw-muted-sm {
+				font-size: 12px;
+				color: var(--cw-muted);
+			}
+			.cw-console-label {
+				font-size: 12px;
+				font-weight: 700;
+				color: var(--cw-muted);
+				margin: 8px 0 4px 0;
+			}
+			.cw-console-label.is-err {
+				color: var(--cw-err-fg);
+			}
+			.cw-console-pre {
+				margin: 0 0 8px 0;
+				padding: 10px 12px;
+				border-radius: 6px;
+				background: var(--cw-code-bg);
+				border: 1px solid var(--cw-border);
+				color: inherit;
+				font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+				font-size: 12px;
+				line-height: 1.45;
+				max-height: 280px;
+				overflow: auto;
+				white-space: pre-wrap;
+				word-break: break-all;
+			}
+			.cw-console-pre.is-err {
+				background: var(--cw-err-bg);
+				border-color: var(--cw-err-border);
+				color: var(--cw-err-fg);
+			}
+			.cw-console-empty {
+				padding: 14px;
+				text-align: center;
+				font-size: 12px;
+				color: var(--cw-muted);
+				background: var(--cw-subsurface);
+				border: 1px dashed var(--cw-border);
+				border-radius: 6px;
 			}
 		`;
 		document.head.appendChild(style);
@@ -2220,130 +2402,141 @@ return view.extend({
 			dom.content(statsBox, statNodes);
 		}
 
+		const colStatus   = _('Status');
+		const colSchedule = _('Schedule & Expression');
+		const colCommand  = _('Task Note & Command');
+		const colActions  = _('Actions');
+
+		let tbodyRows = [];
+
 		if (total === 0) {
-			dom.content(container, [
-				E('div', { 'class': 'cw-empty' }, [
-					_('No scheduled tasks configured yet. Use the visual configurator below to add your first task.')
+			tbodyRows.push(E('tr', { 'class': 'tr placeholder' }, [
+				E('td', { 'class': 'td', 'colspan': '4' }, [
+					E('em', {}, [
+						_('No scheduled tasks configured yet. Use the visual configurator below to add your first task.')
+					])
 				])
-			]);
-			return;
-		}
+			]));
+		} else {
+			tbodyRows = this.tasks.map(function(task, idx) {
+				const isEditing = self.editingTaskId === task.id;
+				const runKey = self._taskRunKey(task);
+				const isRunning = !!(self.runningKeys && self.runningKeys.has(runKey));
+				const lastRun = self.lastRunMap ? self.lastRunMap.get(runKey) : null;
 
-		const rows = this.tasks.map(function(task) {
-			const isEditing = self.editingTaskId === task.id;
-			const runKey = self._taskRunKey(task);
-			const isRunning = self.runningKeys && self.runningKeys.has(runKey);
-			const lastRun = self.lastRunMap ? self.lastRunMap.get(runKey) : null;
+				const human = self.describeSchedule(
+					task.minute, task.hour, task.day, task.month, task.weekday,
+					task.isSpecial ? task.special : null
+				);
 
-			const human = self.describeSchedule(
-				task.minute, task.hour, task.day, task.month, task.weekday,
-				task.isSpecial ? task.special : null
-			);
-
-			let nextNode = null;
-			if (!task.enabled) {
-				nextNode = E('span', { 'class': 'cw-next-tag' }, [ _('Paused') ]);
-			} else if (!task.isSpecial) {
-				const runs = self.computeNextRuns(task.minute, task.hour, task.day, task.month, task.weekday, 1);
-				if (runs.length > 0)
-					nextNode = E('span', { 'class': 'cw-next-tag' }, [ _('Next: %s').format(self.formatDateTime(runs[0])) ]);
-				else
-					nextNode = E('span', { 'class': 'cw-next-tag', 'style': 'color:var(--cw-warn-fg);border-color:var(--cw-warn-border)' }, [ _('Never triggers') ]);
-			}
-
-			let lastRunNode = '';
-			if (lastRun) {
-				let lrCls = 'cw-lastrun-ok';
-				let lrLabel = _('Last run %s: OK (%ss)').format(lastRun.timeStr, lastRun.duration);
-				if (lastRun.mode === 'bg' || lastRun.code === 124) {
-					lrCls = 'cw-lastrun-bg';
-					lrLabel = _('Last run %s: Running in background').format(lastRun.timeStr);
-				} else if (lastRun.code !== 0) {
-					lrCls = 'cw-lastrun-err';
-					lrLabel = _('Last run %s: Exit %d').format(lastRun.timeStr, lastRun.code);
+				let nextNode = null;
+				if (!task.enabled) {
+					nextNode = E('span', { 'class': 'cw-next-tag' }, [ _('Paused') ]);
+				} else if (!task.isSpecial) {
+					const runs = self.computeNextRuns(task.minute, task.hour, task.day, task.month, task.weekday, 1);
+					if (runs.length > 0)
+						nextNode = E('span', { 'class': 'cw-next-tag' }, [ _('Next: %s').format(self.formatDateTime(runs[0])) ]);
+					else
+						nextNode = E('span', { 'class': 'cw-next-tag is-warn' }, [ _('Never triggers') ]);
 				}
-				lastRunNode = E('div', {}, [
-					E('button', {
-						'type': 'button',
-						'class': 'cw-lastrun-tag ' + lrCls,
-						'title': _('Click to view execution result'),
-						'click': function() { self.showRunResultModal(lastRun, runKey); }
-					}, [ lrLabel ])
-				]);
-			}
 
-			const rowCls = ['cw-task-row'];
-			if (!task.enabled) rowCls.push('is-paused');
-			if (isEditing) rowCls.push('is-editing-row');
-
-			const runBtnAttrs = {
-				'type': 'button',
-				'class': 'cbi-button cw-btn-run',
-				'title': _('Execute this task command immediately'),
-				'click': function() { self.handleRunCommand(task.command, task.note, runKey); }
-			};
-			if (isRunning)
-				runBtnAttrs.disabled = 'disabled';
-
-			return E('tr', { 'class': rowCls.join(' ') }, [
-				E('td', { 'style': 'width:90px' }, [
-					E('button', {
-						'type': 'button',
-						'class': 'cw-status-btn' + (task.enabled ? ' is-on' : ''),
-						'title': _('Click to enable or pause this task'),
-						'click': function() { self.handleToggleTask(task); }
-					}, [
-						E('span', { 'class': 'cw-status-dot' }),
-						E('span', {}, [ task.enabled ? _('Enabled') : _('Paused') ])
-					])
-				]),
-				E('td', {}, [
-					E('div', { 'class': 'cw-sched-human' }, [
-						E('span', {}, [ human ]),
-						nextNode || ''
-					]),
-					self.renderCronBadges(
-						task.minute, task.hour, task.day, task.month, task.weekday,
-						task.isSpecial ? task.special : null,
-						null
-					)
-				]),
-				E('td', {}, [
-					task.note ? E('div', { 'class': 'cw-task-note' }, [ task.note ]) : '',
-					E('code', { 'class': 'cw-cmd-code' }, [ task.command ]),
-					lastRunNode
-				]),
-				E('td', { 'style': 'width:210px' }, [
-					E('div', { 'class': 'cw-row-actions' }, [
-						E('button', runBtnAttrs, [ isRunning ? _('Running...') : _('Run') ]),
+				let lastRunNode = '';
+				if (lastRun) {
+					let lrCls = 'cw-lastrun-ok';
+					let lrLabel = _('Last run %s: OK (%ss)').format(lastRun.timeStr, lastRun.duration);
+					if (lastRun.mode === 'bg' || lastRun.code === 124) {
+						lrCls = 'cw-lastrun-bg';
+						lrLabel = _('Last run %s: Running in background').format(lastRun.timeStr);
+					} else if (lastRun.code !== 0) {
+						lrCls = 'cw-lastrun-err';
+						lrLabel = _('Last run %s: Exit %d').format(lastRun.timeStr, lastRun.code);
+					}
+					lastRunNode = E('div', {}, [
 						E('button', {
 							'type': 'button',
-							'class': 'cbi-button cbi-button-action',
-							'click': function() { self.startEditTask(task); }
-						}, [ isEditing ? _('Editing') : _('Edit') ]),
+							'class': 'cw-lastrun-tag ' + lrCls,
+							'title': _('Click to view execution result'),
+							'click': function() { self.showRunResultModal(lastRun, runKey); }
+						}, [ lrLabel ])
+					]);
+				}
+
+				const rowCls = [
+					'tr',
+					'cbi-section-table-row',
+					(idx % 2 === 0) ? 'cbi-rowstyle-1' : 'cbi-rowstyle-2',
+					'cw-task-row'
+				];
+				if (!task.enabled) rowCls.push('is-paused');
+				if (isEditing) rowCls.push('is-editing-row');
+
+				const runBtnAttrs = {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-positive' + (isRunning ? ' spinning' : ''),
+					'title': _('Execute this task command immediately'),
+					'click': function() { self.handleRunCommand(task.command, task.note, runKey); }
+				};
+				if (isRunning)
+					runBtnAttrs.disabled = 'disabled';
+
+				return E('tr', { 'class': rowCls.join(' ') }, [
+					E('td', { 'class': 'td cbi-value-field', 'data-title': colStatus, 'style': 'width:106px' }, [
 						E('button', {
 							'type': 'button',
-							'class': 'cbi-button cbi-button-remove',
-							'click': function() { self.confirmDeleteTask(task); }
-						}, [ _('Delete') ])
-					])
-				])
-			]);
-		});
-
-		dom.content(container, [
-			E('div', { 'class': 'cw-table-wrap' }, [
-				E('table', { 'class': 'cw-task-table' }, [
-					E('thead', {}, [
-						E('tr', {}, [
-							E('th', {}, [ _('Status') ]),
-							E('th', {}, [ _('Schedule & Expression') ]),
-							E('th', {}, [ _('Task Note & Command') ]),
-							E('th', {}, [ _('Actions') ])
+							'class': 'cw-status-btn' + (task.enabled ? ' is-on' : ''),
+							'title': _('Click to enable or pause this task'),
+							'click': function() { self.handleToggleTask(task); }
+						}, [
+							E('span', { 'class': 'cw-status-dot' }),
+							E('span', {}, [ task.enabled ? _('Enabled') : _('Paused') ])
 						])
 					]),
-					E('tbody', {}, rows)
-				])
+					E('td', { 'class': 'td cbi-value-field', 'data-title': colSchedule }, [
+						E('div', { 'class': 'cw-sched-human' }, [
+							E('span', {}, [ human ]),
+							nextNode || ''
+						]),
+						self.renderCronBadges(
+							task.minute, task.hour, task.day, task.month, task.weekday,
+							task.isSpecial ? task.special : null,
+							null
+						)
+					]),
+					E('td', { 'class': 'td cbi-value-field', 'data-title': colCommand }, [
+						task.note ? E('div', { 'class': 'cw-task-note' }, [ task.note ]) : '',
+						E('code', { 'class': 'cw-cmd-code' }, [ task.command ]),
+						lastRunNode
+					]),
+					E('td', { 'class': 'td cbi-section-table-cell nowrap cbi-section-actions', 'data-title': colActions }, [
+						E('div', {}, [
+							E('button', runBtnAttrs, [ isRunning ? _('Running...') : _('Run') ]),
+							E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-action',
+								'click': function() { self.startEditTask(task); }
+							}, [ isEditing ? _('Editing') : _('Edit') ]),
+							E('button', {
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-remove',
+								'click': function() { self.confirmDeleteTask(task); }
+							}, [ _('Delete') ])
+						])
+					])
+				]);
+			});
+		}
+
+		dom.content(container, [
+			E('table', { 'class': 'table cbi-section-table' }, [
+				E('thead', {}, [
+					E('tr', { 'class': 'tr table-titles' }, [
+						E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width:106px' }, [ colStatus ]),
+						E('th', { 'class': 'th cbi-section-table-cell' }, [ colSchedule ]),
+						E('th', { 'class': 'th cbi-section-table-cell' }, [ colCommand ]),
+						E('th', { 'class': 'th cbi-section-table-cell nowrap cbi-section-actions' }, [ colActions ])
+					])
+				]),
+				E('tbody', {}, tbodyRows)
 			])
 		]);
 	},
@@ -2368,22 +2561,20 @@ return view.extend({
 
 		ui.showModal(_('Delete Scheduled Task'), [
 			E('p', {}, [ _('Are you sure you want to delete this scheduled task?') ]),
-			E('div', {
-				'style': 'padding:10px 12px;border-radius:6px;background:var(--cw-subsurface);border:1px solid var(--cw-border);margin:10px 0;'
-			}, [
-				task.note ? E('div', { 'style': 'font-weight:700;margin-bottom:4px;' }, [ task.note ]) : '',
+			E('div', { 'class': 'cw-modal-codebox' }, [
+				task.note ? E('div', { 'class': 'cw-modal-note' }, [ task.note ]) : '',
 				E('div', { 'style': 'font-size:13px;margin-bottom:6px;' }, [ human ]),
 				E('code', { 'class': 'cw-cmd-code' }, [ task.rawExpr + ' ' + task.command ])
 			]),
-			E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;justify-content:flex-end;gap:8px;' }, [
+			E('div', { 'class': 'right cw-modal-actions' }, [
 				E('button', {
 					'type': 'button',
-					'class': 'cbi-button cbi-button-neutral',
+					'class': 'btn cbi-button cbi-button-neutral',
 					'click': ui.hideModal
 				}, [ _('Cancel') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'cbi-button cbi-button-remove',
+					'class': 'btn cbi-button cbi-button-remove',
 					'click': function() {
 						ui.hideModal();
 						self.executeDeleteTask(task);
@@ -2416,25 +2607,25 @@ return view.extend({
 	openRawModal: function() {
 		const self = this;
 		const ta = E('textarea', {
-			'class': 'cbi-input-textarea cw-input-mono',
-			'style': 'width:100%;min-height:240px;resize:vertical;font-size:12px;line-height:1.5;',
+			'class': 'cbi-input-textarea cw-input-full cw-input-mono',
+			'style': 'min-height:240px;resize:vertical;font-size:12px;line-height:1.5;',
 			'spellcheck': 'false'
 		}, [ this.serializeRawLines() ]);
 
 		ui.showModal(_('Edit Raw Crontab File (/etc/crontabs/root)'), [
-			E('p', { 'style': 'font-size:12px;color:var(--cw-muted);margin-top:0;' }, [
+			E('p', { 'class': 'cw-muted-sm', 'style': 'margin-top:0;' }, [
 				_('Directly view or edit /etc/crontabs/root. Environment variables and comments are preserved.')
 			]),
 			ta,
-			E('div', { 'class': 'right', 'style': 'margin-top:12px;display:flex;justify-content:flex-end;gap:8px;' }, [
+			E('div', { 'class': 'right cw-modal-actions' }, [
 				E('button', {
 					'type': 'button',
-					'class': 'cbi-button cbi-button-neutral',
+					'class': 'btn cbi-button cbi-button-neutral',
 					'click': ui.hideModal
 				}, [ _('Cancel') ]),
 				E('button', {
 					'type': 'button',
-					'class': 'cbi-button cbi-button-positive',
+					'class': 'btn cbi-button cbi-button-positive',
 					'click': function() {
 						const val = (ta.value || '').replace(/\r\n/g, '\n');
 						ui.hideModal();
@@ -2493,7 +2684,7 @@ return view.extend({
 	syncEditorHeader: function() {
 		const card = this._el('cw_editor_card');
 		const titleBox = this._el('cw_editor_title');
-		const headTools = this._el('cw_editor_head_tools');
+		const editBanner = this._el('cw_edit_banner');
 		const footerBox = this._el('cw_editor_footer');
 
 		const self = this;
@@ -2507,20 +2698,31 @@ return view.extend({
 		if (titleBox) {
 			dom.content(titleBox, isEdit ? [
 				E('span', {}, [ _('Edit Scheduled Task') ]),
-				E('span', { 'class': 'cw-pill-stat is-edit' }, [ '#' + (this.editingTaskId + 1) ])
+				E('span', { 'class': 'cw-pill-stat is-edit cw-h3-badge' }, [ '#' + (this.editingTaskId + 1) ])
 			] : [
 				E('span', {}, [ _('Create Scheduled Task') ])
 			]);
 		}
 
-		if (headTools) {
-			dom.content(headTools, isEdit ? [
-				E('button', {
-					'type': 'button',
-					'class': 'cbi-button cbi-button-neutral',
-					'click': function() { self.exitEditMode(true); }
-				}, [ _('Cancel Edit') ])
-			] : []);
+		if (editBanner) {
+			if (isEdit) {
+				editBanner.style.display = '';
+				dom.content(editBanner, [
+					E('div', { 'class': 'alert-message notice cw-alert-native', 'style': 'margin-top:0;margin-bottom:14px;' }, [
+						E('span', {}, [
+							_('Currently editing task #%d. Modify the settings below and click Save Changes.').format(this.editingTaskId + 1)
+						]),
+						E('button', {
+							'type': 'button',
+							'class': 'btn cbi-button cbi-button-neutral',
+							'click': function() { self.exitEditMode(true); }
+						}, [ _('Cancel Edit') ])
+					])
+				]);
+			} else {
+				editBanner.style.display = 'none';
+				dom.content(editBanner, []);
+			}
 		}
 
 		if (footerBox) {
@@ -2528,17 +2730,17 @@ return view.extend({
 				dom.content(footerBox, [
 					E('button', {
 						'type': 'button',
-						'class': 'cbi-button cbi-button-positive',
+						'class': 'btn cbi-button cbi-button-positive',
 						'click': function() { self.handleSubmitTask(false); }
 					}, [ _('Save Changes') ]),
 					E('button', {
 						'type': 'button',
-						'class': 'cbi-button cbi-button-action',
+						'class': 'btn cbi-button cbi-button-action',
 						'click': function() { self.handleSubmitTask(true); }
 					}, [ _('Save as New Task') ]),
 					E('button', {
 						'type': 'button',
-						'class': 'cbi-button cbi-button-neutral',
+						'class': 'btn cbi-button cbi-button-neutral',
 						'click': function() { self.exitEditMode(true); }
 					}, [ _('Cancel Edit') ])
 				]);
@@ -2546,12 +2748,12 @@ return view.extend({
 				dom.content(footerBox, [
 					E('button', {
 						'type': 'button',
-						'class': 'cbi-button cbi-button-positive',
+						'class': 'btn cbi-button cbi-button-positive',
 						'click': function() { self.handleSubmitTask(true); }
 					}, [ _('Add Scheduled Task') ]),
 					E('button', {
 						'type': 'button',
-						'class': 'cbi-button cbi-button-neutral',
+						'class': 'btn cbi-button cbi-button-neutral',
 						'click': function() { self.handleResetForm(); }
 					}, [ _('Reset') ])
 				]);
@@ -2718,7 +2920,7 @@ return view.extend({
 			]);
 		} else if (st.mode === 'custom') {
 			bodyContent = E('div', { 'class': 'cw-step-panel' }, [
-				E('div', { 'style': 'font-size:12px;color:var(--cw-muted);' }, [ _('Advanced field expression:') ]),
+				E('div', { 'class': 'cw-muted-sm' }, [ _('Advanced field expression:') ]),
 				E('input', {
 					'type': 'text',
 					'class': 'cbi-input-text cw-input-full cw-input-mono',
@@ -2805,11 +3007,11 @@ return view.extend({
 			if (specialBanner) {
 				specialBanner.style.display = '';
 				dom.content(specialBanner, [
-					E('div', { 'class': 'cw-alert cw-alert-info', 'style': 'margin-top:0;margin-bottom:14px;' }, [
+					E('div', { 'class': 'alert-message notice cw-alert-native', 'style': 'margin-top:0;margin-bottom:14px;' }, [
 						E('span', {}, [ _('Special trigger "%s" is selected (runs once at system boot).').format(this.specialMode) ]),
 						E('button', {
 							'type': 'button',
-							'class': 'cbi-button cbi-button-action',
+							'class': 'btn cbi-button cbi-button-action',
 							'click': function() {
 								self.initDefaultState(false);
 								self.renderAllFieldCards();
@@ -2893,11 +3095,11 @@ return view.extend({
 					}));
 				} else {
 					dom.content(nextBox, [
-						E('span', { 'class': 'cw-run-pill', 'style': 'color:var(--cw-warn-fg);border-color:var(--cw-warn-border)' }, [
+						E('span', { 'class': 'cw-run-pill is-warn' }, [
 							_('No matching calendar date found')
 						])
 					]);
-					alerts.push(E('div', { 'class': 'cw-alert cw-alert-warn' }, [
+					alerts.push(E('div', { 'class': 'alert-message warning cw-alert-native' }, [
 						E('span', {}, [ _('Warning: The selected day and month combination never occurs (e.g. Feb 31). This task will never run.') ])
 					]));
 				}
@@ -2906,11 +3108,11 @@ return view.extend({
 
 		if (!this.specialMode) {
 			if (m === '*' && h !== '*') {
-				alerts.push(E('div', { 'class': 'cw-alert cw-alert-warn' }, [
+				alerts.push(E('div', { 'class': 'alert-message warning cw-alert-native' }, [
 					E('span', {}, [ _('Notice: Minute is set to Every (*), so the command will execute 60 times (once every minute) during the selected hour(s).') ]),
 					E('button', {
 						'type': 'button',
-						'class': 'cbi-button cbi-button-action',
+						'class': 'btn cbi-button cbi-button-action',
 						'click': function() {
 							self.fieldState.minute.mode = 'select';
 							self.fieldState.minute.selected = new Set([0]);
@@ -2922,22 +3124,22 @@ return view.extend({
 			}
 
 			if (dayVal !== '*' && dow !== '*') {
-				alerts.push(E('div', { 'class': 'cw-alert cw-alert-info' }, [
+				alerts.push(E('div', { 'class': 'alert-message notice cw-alert-native' }, [
 					E('span', {}, [ _('Tip: When both Day of Month and Day of Week are restricted, standard Cron triggers when EITHER condition matches (OR logic).') ])
 				]));
 			}
 
 			if (/\breboot\b/.test(command)) {
 				if (m === '*' || /^\*\/\d+$/.test(m)) {
-					alerts.push(E('div', { 'class': 'cw-alert cw-alert-warn' }, [
+					alerts.push(E('div', { 'class': 'alert-message warning cw-alert-native' }, [
 						E('span', {}, [ _('Warning: Running a reboot command every minute or every few minutes may put the router into a reboot loop!') ])
 					]));
 				} else if (command === 'reboot') {
-					alerts.push(E('div', { 'class': 'cw-alert cw-alert-info' }, [
+					alerts.push(E('div', { 'class': 'alert-message notice cw-alert-native' }, [
 						E('span', {}, [ _('Tip: On routers without a hardware RTC clock, bare "reboot" in cron can cause a boot loop. Adding sleep and updating /etc/banner prevents this.') ]),
 						E('button', {
 							'type': 'button',
-							'class': 'cbi-button cbi-button-action',
+							'class': 'btn cbi-button cbi-button-action',
 							'click': function() {
 								if (cmdInput) {
 									cmdInput.value = 'sleep 70 && touch /etc/banner && reboot';
@@ -3124,23 +3326,21 @@ return view.extend({
 			}, [ t.label ]);
 		});
 
-		const root = E('div', { 'class': 'cbi-map cw-wrap' }, [
-			E('h2', {}, [ _('Scheduled Tasks') ]),
+		const root = E('div', { 'id': 'cbi-crontab-wizard', 'class': 'cbi-map cw-map' }, [
+			E('h2', { 'name': 'content' }, [ _('Scheduled Tasks') ]),
 			E('div', { 'class': 'cbi-map-descr' }, [
 				_('This is the system crontab in which scheduled tasks can be defined. Visually manage, edit, and run tasks below, or edit the raw crontab file directly.')
 			]),
 
-			/* Section 1: Visual Task List */
-			E('div', { 'class': 'cw-card' }, [
-				E('div', { 'class': 'cw-section-head' }, [
-					E('div', { 'class': 'cw-section-title' }, [
-						E('span', {}, [ _('Configured Scheduled Tasks') ]),
-						E('span', { 'id': 'cw_tasks_stats', 'style': 'display:inline-flex;gap:6px;flex-wrap:wrap;' })
-					]),
+			/* Outer Section 1: Native LuCI cbi-section cbi-tblsection */
+			E('div', { 'id': 'cbi-crontab-tasks', 'class': 'cbi-section cbi-tblsection' }, [
+				E('h3', {}, [ _('Configured Scheduled Tasks') ]),
+				E('div', { 'class': 'cbi-section-descr cw-sec-headbar' }, [
+					E('div', { 'id': 'cw_tasks_stats', 'class': 'cw-stats-bar' }),
 					E('div', { 'class': 'cw-toolbar' }, [
 						E('button', {
 							'type': 'button',
-							'class': 'cbi-button cbi-button-positive',
+							'class': 'btn cbi-button cbi-button-add',
 							'click': function() {
 								self.exitEditMode(true);
 								const editor = self._el('cw_editor_card');
@@ -3150,12 +3350,12 @@ return view.extend({
 						}, [ _('+ New Task') ]),
 						E('button', {
 							'type': 'button',
-							'class': 'cbi-button cbi-button-neutral',
+							'class': 'btn cbi-button cbi-button-neutral',
 							'click': function() { self.openRawModal(); }
 						}, [ _('Edit Raw Crontab') ]),
 						E('button', {
 							'type': 'button',
-							'class': 'cbi-button cbi-button-neutral',
+							'class': 'btn cbi-button cbi-button-neutral',
 							'click': function() {
 								fs.read(CRONTAB_PATH).catch(function() { return ''; }).then(function(txt) {
 									self.parseCrontabContent(txt);
@@ -3166,213 +3366,215 @@ return view.extend({
 						}, [ _('Refresh') ])
 					])
 				]),
-				E('div', { 'id': 'cw_tasks_body' })
+				E('div', { 'id': 'cw_tasks_body', 'class': 'cbi-section-node' })
 			]),
 
-			/* Section 2: Interactive Visual Configurator */
-			E('div', { 'id': 'cw_editor_card', 'class': 'cw-card' }, [
-				E('div', { 'class': 'cw-section-head' }, [
-					E('div', { 'id': 'cw_editor_title', 'class': 'cw-section-title' }, [
-						E('span', {}, [ _('Create Scheduled Task') ])
-					]),
-					E('div', { 'id': 'cw_editor_head_tools', 'class': 'cw-toolbar' })
+			/* Outer Section 2: Native LuCI cbi-section + Aesthetic Visual Configurator */
+			E('div', { 'id': 'cw_editor_card', 'class': 'cbi-section cw-editor-section' }, [
+				E('h3', { 'id': 'cw_editor_title' }, [
+					E('span', {}, [ _('Create Scheduled Task') ])
 				]),
+				E('div', { 'class': 'cbi-section-node' }, [
+					E('div', { 'class': 'cw-section-body' }, [
+						E('div', { 'id': 'cw_edit_banner', 'style': 'display:none;' }),
 
-				/* Smart Natural Language & Online AI Generator */
-				E('div', { 'class': 'cw-nl-box' }, [
-					E('div', { 'class': 'cw-nl-head' }, [
-						E('div', { 'class': 'cw-nl-title' }, [
-							E('span', {}, [ _('Smart Natural Language Generator') ]),
-							E('span', { 'id': 'cw_ai_status_badge', 'class': 'cw-pill-stat' })
-						]),
-						E('button', {
-							'type': 'button',
-							'class': 'cbi-button cbi-button-neutral',
-							'click': function() {
-								const inp = self._el('cw_nl_input');
-								self.openAiSettingsModal(inp ? inp.value.trim() : '');
-							}
-						}, [ _('AI API Settings') ])
-					]),
-					E('div', { 'class': 'cw-nl-row' }, [
-						E('input', {
-							'id': 'cw_nl_input',
-							'type': 'text',
-							'class': 'cbi-input-text cw-input-full',
-							'placeholder': _('Describe in Chinese, e.g. "每周一三五凌晨4点半重连WAN" or "每天凌晨3点检测ping不通223.5.5.5就重连wan"'),
-							'keydown': function(ev) {
-								if (ev.key === 'Enter') {
-									ev.preventDefault();
-									self.handleNlAiGenerate();
-								}
-							}
-						}),
-						E('button', {
-							'id': 'cw_nl_ai_btn',
-							'type': 'button',
-							'class': 'cbi-button cw-btn-ai',
-							'title': _('Out-of-the-box online AI generation for schedule and complex OpenWrt commands'),
-							'click': function() { self.handleNlAiGenerate(); }
-						}, [ _('AI Generate') ])
-					]),
-					E('div', { 'class': 'cw-nl-examples' }, [
-						E('span', {}, [ _('Try examples:') ]),
-						E('button', {
-							'type': 'button', 'class': 'cw-mini-link',
-							'click': function() {
-								const inp = self._el('cw_nl_input');
-								if (inp) inp.value = _('Every Mon, Wed, Fri at 4:30 AM reconnect WAN');
-								self.handleNlAiGenerate();
-							}
-						}, [ _('Every Mon, Wed, Fri at 4:30 AM reconnect WAN') ]),
-						E('button', {
-							'type': 'button', 'class': 'cw-mini-link',
-							'click': function() {
-								const inp = self._el('cw_nl_input');
-								if (inp) inp.value = _('Every 10 minutes check if ping 223.5.5.5 fails then reconnect WAN');
-								self.handleNlAiGenerate();
-							}
-						}, [ _('Every 10 minutes check if ping 223.5.5.5 fails then reconnect WAN') ]),
-						E('button', {
-							'type': 'button', 'class': 'cw-mini-link',
-							'click': function() {
-								const inp = self._el('cw_nl_input');
-								if (inp) inp.value = _('Monthly on 1st and 15th at 3:00 AM drop RAM cache');
-								self.handleNlAiGenerate();
-							}
-						}, [ _('Monthly on 1st and 15th at 3:00 AM drop RAM cache') ])
-					]),
-					E('div', { 'id': 'cw_nl_feedback', 'style': 'display:none;' })
-				]),
-
-				/* Step 1: Minimalist Presets + Default-Collapsed Advanced Time Tuning Drawer */
-				E('div', { 'class': 'cw-step-label' }, [
-					E('span', {}, [ _('1. Choose Execution Schedule') ]),
-					E('button', {
-						'id': 'cw_adv_toggle_btn',
-						'type': 'button',
-						'class': 'cw-mini-link',
-						'style': 'font-size:12px;font-weight:600;padding:3px 10px;border-style:solid;',
-						'click': function() { self.toggleAdvancedDrawer(); }
-					}, [ _('Advanced Time Tuning ▾') ])
-				]),
-				E('div', { 'id': 'cw_preset_bar', 'class': 'cw-chip-bar' }, [
-					E('span', { 'class': 'cw-chip-bar-title' }, [ _('Quick Presets:') ])
-				].concat(presetButtons)),
-
-				E('div', { 'id': 'cw_special_banner', 'style': 'display:none;' }),
-
-				E('div', { 'id': 'cw_advanced_drawer', 'style': 'display:none;' }, [
-					E('div', { 'style': 'font-size:12px;color:var(--cw-muted);margin-bottom:8px;' }, [
-						_('Click tiles directly to select single or multiple values without holding Ctrl')
-					]),
-					E('div', { 'id': 'cw_fields_wrapper' }, [
-						E('div', { 'class': 'cw-fields-row-top' }, [
-							E('div', { 'id': 'cw_field_minute', 'class': 'cw-field-box' }),
-							E('div', { 'id': 'cw_field_hour',   'class': 'cw-field-box' })
-						]),
-						E('div', { 'class': 'cw-fields-row-bottom' }, [
-							E('div', { 'id': 'cw_field_day',     'class': 'cw-field-box' }),
-							E('div', { 'id': 'cw_field_month',   'class': 'cw-field-box' }),
-							E('div', { 'id': 'cw_field_weekday', 'class': 'cw-field-box' })
-						])
-					])
-				]),
-
-				/* Step 2 */
-				E('div', { 'class': 'cw-step-label' }, [
-					E('span', {}, [ _('2. Set Command & Note') ])
-				]),
-				E('div', { 'class': 'cw-chip-bar' }, [
-					E('span', { 'class': 'cw-chip-bar-title' }, [ _('Common Commands:') ])
-				].concat(cmdChips)),
-
-				E('div', {}, [
-					E('label', { 'class': 'cw-field-label', 'for': 'cw_cmd_input' }, [ _('Command to execute:') ]),
-					E('div', { 'class': 'cw-cmd-input-row' }, [
-						E('input', {
-							'id': 'cw_cmd_input',
-							'type': 'text',
-							'class': 'cbi-input-text cw-input-full cw-input-mono',
-							'placeholder': _('Enter shell command or script path, e.g. /usr/bin/backup.sh or ifup wan'),
-							'input': function() { self.updatePreview(); }
-						}),
-						E('button', {
-							'id': 'cw_test_run_btn',
-							'type': 'button',
-							'class': 'cbi-button cw-btn-run',
-							'title': _('Execute the command above right now to test it'),
-							'click': function() {
-								const cmdEl = self._el('cw_cmd_input');
-								const noteEl = self._el('cw_note_input');
-								self.handleRunCommand(
-									cmdEl ? cmdEl.value : '',
-									noteEl ? noteEl.value.trim() : '',
-									'__editor_test__'
-								);
-							}
-						}, [ _('Test Run') ])
-					])
-				]),
-
-				E('div', { 'class': 'cw-form-grid' }, [
-					E('div', {}, [
-						E('label', { 'class': 'cw-field-label', 'for': 'cw_note_input' }, [ _('Task note (optional):') ]),
-						E('input', {
-							'id': 'cw_note_input',
-							'type': 'text',
-							'class': 'cbi-input-text cw-input-full',
-							'placeholder': _('Optional remark to identify what this task does')
-						})
-					]),
-					E('label', {
-						'style': 'display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:6px 2px;font-size:13px;font-weight:600;'
-					}, [
-						E('input', { 'id': 'cw_enable_checkbox', 'type': 'checkbox', 'checked': true }),
-						E('span', {}, [ _('Enable this task') ])
-					])
-				]),
-
-				/* Step 3 */
-				E('div', { 'class': 'cw-preview-panel' }, [
-					E('div', { 'class': 'cw-step-label', 'style': 'margin-top:0;' }, [
-						E('span', {}, [ _('3. Schedule Preview & Expression') ])
-					]),
-					E('div', { 'id': 'cw_preview_badges', 'style': 'margin-bottom:8px;' }),
-					E('div', { 'style': 'font-size:13px;margin-bottom:8px;' }, [
-						E('span', { 'style': 'color:var(--cw-muted);font-weight:600;margin-right:6px;' }, [ _('Rule Summary:') ]),
-						E('span', { 'id': 'cw_preview_human', 'style': 'font-weight:700;' })
-					]),
-					E('div', {}, [
-						E('span', { 'style': 'font-size:12px;color:var(--cw-muted);font-weight:600;' }, [ _('Upcoming Executions:') ]),
-						E('div', { 'id': 'cw_preview_next', 'class': 'cw-next-runs-list' })
-					]),
-					E('div', { 'id': 'cw_preview_alerts' }),
-
-					E('div', { 'class': 'cw-preview-grid' }, [
-						E('div', {}, [
-							E('label', { 'class': 'cw-field-label', 'for': 'cw_expr_input' }, [
-								_('Cron Schedule Expression (5 fields, editable or paste a full cron line):')
+						/* Smart Natural Language & Online AI Generator */
+						E('div', { 'class': 'cw-subpanel cw-nl-box' }, [
+							E('div', { 'class': 'cw-nl-head' }, [
+								E('div', { 'class': 'cw-nl-title' }, [
+									E('span', {}, [ _('Smart Natural Language Generator') ]),
+									E('span', { 'id': 'cw_ai_status_badge', 'class': 'cw-pill-stat' })
+								]),
+								E('button', {
+									'type': 'button',
+									'class': 'btn cbi-button cbi-button-neutral',
+									'click': function() {
+										const inp = self._el('cw_nl_input');
+										self.openAiSettingsModal(inp ? inp.value.trim() : '');
+									}
+								}, [ _('AI API Settings') ])
 							]),
-							E('input', {
-								'id': 'cw_expr_input',
-								'type': 'text',
-								'class': 'cbi-input-text cw-input-full cw-input-mono',
-								'value': '0 4 * * *',
-								'input': function(ev) { self.handleExprManualInput(ev.target.value); }
-							})
+							E('div', { 'class': 'cw-nl-row' }, [
+								E('input', {
+									'id': 'cw_nl_input',
+									'type': 'text',
+									'class': 'cbi-input-text cw-input-full',
+									'placeholder': _('Describe in Chinese, e.g. "每周一三五凌晨4点半重连WAN" or "每天凌晨3点检测ping不通223.5.5.5就重连wan"'),
+									'keydown': function(ev) {
+										if (ev.key === 'Enter') {
+											ev.preventDefault();
+											self.handleNlAiGenerate();
+										}
+									}
+								}),
+								E('button', {
+									'id': 'cw_nl_ai_btn',
+									'type': 'button',
+									'class': 'btn cbi-button cbi-button-action important',
+									'title': _('Out-of-the-box online AI generation for schedule and complex OpenWrt commands'),
+									'click': function() { self.handleNlAiGenerate(); }
+								}, [ _('AI Generate') ])
+							]),
+							E('div', { 'class': 'cw-nl-examples' }, [
+								E('span', {}, [ _('Try examples:') ]),
+								E('button', {
+									'type': 'button', 'class': 'cw-mini-link',
+									'click': function() {
+										const inp = self._el('cw_nl_input');
+										if (inp) inp.value = _('Every Mon, Wed, Fri at 4:30 AM reconnect WAN');
+										self.handleNlAiGenerate();
+									}
+								}, [ _('Every Mon, Wed, Fri at 4:30 AM reconnect WAN') ]),
+								E('button', {
+									'type': 'button', 'class': 'cw-mini-link',
+									'click': function() {
+										const inp = self._el('cw_nl_input');
+										if (inp) inp.value = _('Every 10 minutes check if ping 223.5.5.5 fails then reconnect WAN');
+										self.handleNlAiGenerate();
+									}
+								}, [ _('Every 10 minutes check if ping 223.5.5.5 fails then reconnect WAN') ]),
+								E('button', {
+									'type': 'button', 'class': 'cw-mini-link',
+									'click': function() {
+										const inp = self._el('cw_nl_input');
+										if (inp) inp.value = _('Monthly on 1st and 15th at 3:00 AM drop RAM cache');
+										self.handleNlAiGenerate();
+									}
+								}, [ _('Monthly on 1st and 15th at 3:00 AM drop RAM cache') ])
+							]),
+							E('div', { 'id': 'cw_nl_feedback', 'style': 'display:none;' })
 						]),
-						E('div', { 'style': 'align-self:end;' }, [
-							E('button', {
-								'type': 'button',
-								'class': 'cbi-button cbi-button-neutral',
-								'click': function() { self.handleCopyExpression(); }
-							}, [ _('Copy Cron Line') ])
-						])
-					])
-				]),
 
-				E('div', { 'id': 'cw_editor_footer', 'class': 'cw-actions-footer' })
+						/* Step 1: Minimalist Presets + Default-Collapsed Advanced Time Tuning Drawer */
+						E('div', { 'class': 'cw-step-label' }, [
+							E('span', {}, [ _('1. Choose Execution Schedule') ]),
+							E('button', {
+								'id': 'cw_adv_toggle_btn',
+								'type': 'button',
+								'class': 'btn cbi-button cbi-button-neutral',
+								'click': function() { self.toggleAdvancedDrawer(); }
+							}, [ _('Advanced Time Tuning ▾') ])
+						]),
+						E('div', { 'id': 'cw_preset_bar', 'class': 'cw-chip-bar' }, [
+							E('span', { 'class': 'cw-chip-bar-title' }, [ _('Quick Presets:') ])
+						].concat(presetButtons)),
+
+						E('div', { 'id': 'cw_special_banner', 'style': 'display:none;' }),
+
+						E('div', { 'id': 'cw_advanced_drawer', 'style': 'display:none;' }, [
+							E('div', { 'class': 'cw-muted-sm', 'style': 'margin-bottom:8px;' }, [
+								_('Click tiles directly to select single or multiple values without holding Ctrl')
+							]),
+							E('div', { 'id': 'cw_fields_wrapper' }, [
+								E('div', { 'class': 'cw-fields-row-top' }, [
+									E('div', { 'id': 'cw_field_minute', 'class': 'cw-field-box' }),
+									E('div', { 'id': 'cw_field_hour',   'class': 'cw-field-box' })
+								]),
+								E('div', { 'class': 'cw-fields-row-bottom' }, [
+									E('div', { 'id': 'cw_field_day',     'class': 'cw-field-box' }),
+									E('div', { 'id': 'cw_field_month',   'class': 'cw-field-box' }),
+									E('div', { 'id': 'cw_field_weekday', 'class': 'cw-field-box' })
+								])
+							])
+						]),
+
+						/* Step 2: Command & Note */
+						E('div', { 'class': 'cw-step-label' }, [
+							E('span', {}, [ _('2. Set Command & Note') ])
+						]),
+						E('div', { 'class': 'cw-chip-bar' }, [
+							E('span', { 'class': 'cw-chip-bar-title' }, [ _('Common Commands:') ])
+						].concat(cmdChips)),
+
+						E('div', {}, [
+							E('label', { 'class': 'cw-field-label', 'for': 'cw_cmd_input' }, [ _('Command to execute:') ]),
+							E('div', { 'class': 'cw-cmd-input-row' }, [
+								E('input', {
+									'id': 'cw_cmd_input',
+									'type': 'text',
+									'class': 'cbi-input-text cw-input-full cw-input-mono',
+									'placeholder': _('Enter shell command or script path, e.g. /usr/bin/backup.sh or ifup wan'),
+									'input': function() { self.updatePreview(); }
+								}),
+								E('button', {
+									'id': 'cw_test_run_btn',
+									'type': 'button',
+									'class': 'btn cbi-button cbi-button-positive',
+									'title': _('Execute the command above right now to test it'),
+									'click': function() {
+										const cmdEl = self._el('cw_cmd_input');
+										const noteEl = self._el('cw_note_input');
+										self.handleRunCommand(
+											cmdEl ? cmdEl.value : '',
+											noteEl ? noteEl.value.trim() : '',
+											'__editor_test__'
+										);
+									}
+								}, [ _('Test Run') ])
+							])
+						]),
+
+						E('div', { 'class': 'cw-form-grid' }, [
+							E('div', {}, [
+								E('label', { 'class': 'cw-field-label', 'for': 'cw_note_input' }, [ _('Task note (optional):') ]),
+								E('input', {
+									'id': 'cw_note_input',
+									'type': 'text',
+									'class': 'cbi-input-text cw-input-full',
+									'placeholder': _('Optional remark to identify what this task does')
+								})
+							]),
+							E('div', { 'class': 'cw-enable-wrap' }, [
+								E('span', { 'class': 'cbi-checkbox' }, [
+									E('input', { 'id': 'cw_enable_checkbox', 'type': 'checkbox', 'checked': true }),
+									E('label', { 'for': 'cw_enable_checkbox' })
+								]),
+								E('label', { 'for': 'cw_enable_checkbox', 'class': 'cw-enable-text' }, [ _('Enable this task') ])
+							])
+						]),
+
+						/* Step 3: Live Schedule Preview & Expression */
+						E('div', { 'class': 'cw-subpanel cw-preview-panel' }, [
+							E('div', { 'class': 'cw-step-label', 'style': 'margin-top:0;' }, [
+								E('span', {}, [ _('3. Schedule Preview & Expression') ])
+							]),
+							E('div', { 'id': 'cw_preview_badges', 'style': 'margin-bottom:8px;' }),
+							E('div', { 'style': 'font-size:13px;margin-bottom:8px;' }, [
+								E('span', { 'style': 'color:var(--cw-muted);font-weight:600;margin-right:6px;' }, [ _('Rule Summary:') ]),
+								E('span', { 'id': 'cw_preview_human', 'style': 'font-weight:700;' })
+							]),
+							E('div', {}, [
+								E('span', { 'style': 'font-size:12px;color:var(--cw-muted);font-weight:600;' }, [ _('Upcoming Executions:') ]),
+								E('div', { 'id': 'cw_preview_next', 'class': 'cw-next-runs-list' })
+							]),
+							E('div', { 'id': 'cw_preview_alerts' }),
+
+							E('div', { 'class': 'cw-preview-grid' }, [
+								E('div', {}, [
+									E('label', { 'class': 'cw-field-label', 'for': 'cw_expr_input' }, [
+										_('Cron Schedule Expression (5 fields, editable or paste a full cron line):')
+									]),
+									E('input', {
+										'id': 'cw_expr_input',
+										'type': 'text',
+										'class': 'cbi-input-text cw-input-full cw-input-mono',
+										'value': '0 4 * * *',
+										'input': function(ev) { self.handleExprManualInput(ev.target.value); }
+									})
+								]),
+								E('div', {}, [
+									E('button', {
+										'type': 'button',
+										'class': 'btn cbi-button cbi-button-neutral',
+										'click': function() { self.handleCopyExpression(); }
+									}, [ _('Copy Cron Line') ])
+								])
+							])
+						]),
+
+						E('div', { 'id': 'cw_editor_footer', 'class': 'right cw-actions-footer' })
+					])
+				])
 			])
 		]);
 
@@ -3382,6 +3584,13 @@ return view.extend({
 		this.renderAllFieldCards();
 		this.updatePreview();
 		this.syncAiStatusUI();
+
+		if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+			window.requestAnimationFrame(function() {
+				self.cleanLegacyMenuState();
+				self.syncThemeAdaptation();
+			});
+		}
 
 		return root;
 	},

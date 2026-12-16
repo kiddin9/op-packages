@@ -500,3 +500,15 @@ msgstr "底部"
 
 msgid "Grant access to enhanced system, kernel, and application logs"
 msgstr "授予访问增强型系统、内核及应用日志的权限"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "Level"
+msgstr "级别"
+
+msgid "Module"
+msgstr "模块"
+
+msgid "Message"
+msgstr "日志内容"

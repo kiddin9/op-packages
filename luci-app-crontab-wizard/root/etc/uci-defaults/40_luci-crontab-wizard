@@ -1,5 +1,10 @@
 #!/bin/sh
 
 chmod 0755 /usr/libexec/crontab-wizard-run /usr/libexec/crontab-wizard-ai 2>/dev/null
+rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null
+
+if /etc/init.d/rpcd running >/dev/null 2>&1; then
+	( /etc/init.d/rpcd reload || /etc/init.d/rpcd restart ) </dev/null >/dev/null 2>&1 &
+fi
 
 exit 0
