@@ -10,7 +10,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	<div class="cbi-section-descr">
 		<%:Check installed core component versions or update binaries online.%>
 		<% if free_mb_str ~= "" then %>
-		<span style="margin-left:8px;font-weight:600;color:<%=free_kb < 15360 and '#d97706' or '#16a34a'%>;"><%:Available Flash Space%>: <%=free_mb_str%></span>
+		<span class="pw-pill <%=free_kb < 15360 and 'pw-pill-amber' or 'pw-pill-green'%>" style="margin-left:8px;"><%:Available Flash Space%>: <%=free_mb_str%></span>
 		<% end %>
 	</div>
 
@@ -77,6 +77,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		var ckeckDetailElm = document.getElementById('_' + app + '-check_btn-detail');
 		if (errorMessage && ckeckDetailElm) {
 			ckeckDetailElm.textContent = errorMessage;
+			ckeckDetailElm.className = "pw-text-danger";
 		}
 	}
 
@@ -97,6 +98,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		var ckeckDetailElm = document.getElementById(btn.id + '-detail');
 		if (ckeckDetailElm) {
 			ckeckDetailElm.textContent = "";
+			ckeckDetailElm.className = "";
 		}
 		XHR.get('<%=api.url("check_")%>' + app, {
 			token: tokenStr,
@@ -116,9 +118,10 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 					if (ckeckDetailElm) {
 						var urlNode = '';
 						if (json.remote_version) {
-							urlNode = '<em style="color:red;">' + json.remote_version + '</em>';
+							var escVer = String(json.remote_version).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+							urlNode = '<span class="pw-pill pw-pill-amber">↑ ' + escVer + '</span>';
 							if (json.html_url) {
-								urlNode = '<a href="' + json.html_url + '" target="_blank">' + urlNode + '</a>';
+								urlNode = '<a href="' + json.html_url + '" target="_blank" style="text-decoration:none;">' + urlNode + '</a>';
 							}
 						}
 						ckeckDetailElm.innerHTML = urlNode;
@@ -128,7 +131,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 					btn.value = noUpdateText;
 					var forceBtn = document.getElementById('_' + app + '-force_btn');
 					if (forceBtn) {
-						forceBtn.style.display = "inline";
+						forceBtn.style.display = "inline-block";
 					}
 				}
 			}
@@ -227,7 +230,6 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	function move(btn, app, url, file) {
 		btn.value = movingText;
 
-		// Move file to target dir
 		XHR.get(url, {
 			token: tokenStr,
 			task: 'move',
@@ -241,24 +243,26 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 			}
 		}, 300);
 	}
-
-//]]>
+	//]]>
 </script>
 
 <style>
-
 	#app_version .app-version-sub {
 		display: block;
-		font-size: .85em;
+		font-size: 12px;
 		font-weight: normal;
-		opacity: .7;
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		opacity: 0.72;
+		margin-top: 2px;
 	}
-	/* Keep action controls out of theme help-text folding. */
 	#app_version .app-update-actions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: .5rem;
+		gap: 8px;
+	}
+	#app_version .app-update-actions .cbi-button {
+		margin: 0 !important;
 	}
 	#app_version .app-update-actions > span {
 		min-width: 0;
@@ -266,34 +270,36 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	}
 </style>
 
-<div class="cbi-value">
-	<label class="cbi-value-title">Passwall <%:Version%></label>
-	<div class="cbi-value-field">
-		<div class="app-update-actions">
-			<span><%=api.get_version()%></span>
+	<div class="cbi-section-node" id="app_version_node">
+		<div class="cbi-value">
+			<label class="cbi-value-title">PassWall <%:Version%></label>
+			<div class="cbi-value-field">
+				<div class="app-update-actions">
+					<span class="pw-ver-chip"><%=api.get_version()%></span>
+				</div>
+			</div>
 		</div>
-	</div>
-</div>
 
-<%for _, k in ipairs(com.order) do
-	local v = com[k]
-%>
-<div class="cbi-value">
-	<label class="cbi-value-title"><%=v.name%>
-		<%:Version%>
-		<span class="app-version-sub"><span class="com_version" key="<%=k%>"><%=translate("Null")%></span></span>
-	</label>
-	<div class="cbi-value-field">
-		<div class="app-update-actions">
-			<input class="btn cbi-button cbi-button-apply" type="button" id="_<%=k%>-check_btn" data-update-app="<%=k%>"
-				onclick="onBtnClick(this,'<%=k%>');" value="<%:Check update%>" />
-			<input class="btn cbi-button cbi-button-apply" type="button" id="_<%=k%>-force_btn" data-update-app="<%=k%>"
-				onclick="doUpdate(this,'<%=k%>');" value="<%:Force update%>" style="display:none"/>
-			<span id="_<%=k%>-check_btn-detail"></span>
+		<%for _, k in ipairs(com.order) do
+			local v = com[k]
+		%>
+		<div class="cbi-value">
+			<label class="cbi-value-title"><%=v.name%>
+				<%:Version%>
+				<span class="app-version-sub"><span class="com_version" key="<%=k%>"><%=translate("Null")%></span></span>
+			</label>
+			<div class="cbi-value-field">
+				<div class="app-update-actions">
+					<input class="btn cbi-button cbi-button-apply" type="button" id="_<%=k%>-check_btn" data-update-app="<%=k%>"
+						onclick="onBtnClick(this,'<%=k%>');" value="<%:Check update%>" />
+					<input class="btn cbi-button cbi-button-neutral" type="button" id="_<%=k%>-force_btn" data-update-app="<%=k%>"
+						onclick="doUpdate(this,'<%=k%>');" value="<%:Force update%>" style="display:none"/>
+					<span id="_<%=k%>-check_btn-detail"></span>
+				</div>
+			</div>
 		</div>
+		<%end%>
 	</div>
-</div>
-<%end%>
 
 <script type="text/javascript">
 	//<![CDATA[

@@ -1,0 +1,381 @@
+#!/usr/bin/ucode
+// luci-app-vantage-updater: detached background worker.
+//
+// Started only by /usr/libexec/rpcd/luci.vantage.updater with the fixed
+// argument 'check' or 'upgrade'. Holds an exclusive flock on
+// /var/run/vantage-updater/lock for the duration of the job, runs only
+// the system's apk or opkg on installed Vantage packages matching
+// updater.RE_PKG, never passes --allow-untrusted or --force-*, clears
+// LuCI's index/module cache after a successful upgrade, and writes
+// /var/run/vantage-updater/state.json atomically.
+
+'use strict';
+
+import { access, chmod, lsdir, lstat, mkdir, open, readfile, rename, unlink, writefile } from 'fs';
+import * as updater from 'vantage.updater';
+
+const APK = '/usr/bin/apk';
+const OPKG = '/bin/opkg';
+const SH = '/bin/sh';
+const DIR = '/var/run/vantage-updater';
+const APK_DB = '/lib/apk/db/installed';
+const APK_WORLD = '/etc/apk/world';
+const OPKG_DB = '/usr/lib/opkg/status';
+const LUCI_TMP = '/tmp';
+const LUCI_MODCACHE = '/tmp/luci-modulecache';
+
+const MAX_DB_BYTES = 4194304;
+const MAX_WORLD_BYTES = 65536;
+const MAX_STATE = 65536;
+const MAX_QUERY_BYTES = 524288;
+const MAX_TARGETS = 32;
+const CHECK_TIMEOUT_MS = 120000;
+const UPGRADE_TIMEOUT_MS = 180000;
+const CHECK_MAX_AGE_S = 1800;
+
+// Fixed shell wrappers: pass argv as positional parameters ("$@"), never
+// interpolated into a command string.
+const RUN_LOG_SH = 'log=$1; shift; exec "$@" >> "$log" 2>&1';
+const RUN_OUT_SH = 'out=$1; log=$2; shift 2; exec "$@" > "$out" 2>> "$log"';
+
+const RE_INDEXCACHE = /^luci-indexcache(\.[A-Za-z0-9._-]+)?$/;
+
+function dir_ok() {
+	let st = lstat(DIR);
+	if (!st) {
+		mkdir(DIR, 0700);
+		st = lstat(DIR);
+	}
+	return st?.type == 'directory' && st.uid === 0 && !(st.mode & 0077);
+}
+
+function put(name, text) {
+	let tmp = DIR + '/' + name + '.new', file = DIR + '/' + name;
+	if (writefile(tmp, text) == length(text) && lstat(tmp)?.size === length(text) && chmod(tmp, 0600) && rename(tmp, file) === true)
+		return true;
+	unlink(tmp);
+	return false;
+}
+
+function write_state(obj) {
+	put('state.json', sprintf('%J\n', obj));
+}
+
+function read_state() {
+	let text = readfile(DIR + '/state.json', MAX_STATE + 1);
+	if (type(text) != 'string' || length(text) > MAX_STATE)
+		return null;
+	try {
+		let obj = json(text);
+		return (type(obj) == 'object') ? obj : null;
+	} catch (e) {
+		return null;
+	}
+}
+
+function reset_log() {
+	let log = DIR + '/log';
+	writefile(log, '');
+	chmod(log, 0600);
+}
+
+function append_log(line) {
+	let f = open(DIR + '/log', 'a', 0600);
+	if (!f)
+		return;
+	f.write(line + '\n');
+	f.close();
+}
+
+function detect_manager() {
+	if (access(APK, 'x'))
+		return 'apk';
+	if (access(OPKG, 'x'))
+		return 'opkg';
+	return null;
+}
+
+function read_installed(mgr) {
+	if (mgr == 'apk')
+		return updater.parse_apk_installed(readfile(APK_DB, MAX_DB_BYTES));
+	if (mgr == 'opkg')
+		return updater.parse_opkg_status(readfile(OPKG_DB, MAX_DB_BYTES));
+	return {};
+}
+
+function run_logged(argv, timeout_ms) {
+	let cmd = [ SH, '-c', RUN_LOG_SH, 'sh', DIR + '/log' ];
+	for (let a in argv)
+		push(cmd, a);
+	return system(cmd, timeout_ms);
+}
+
+function run_capture(argv, timeout_ms) {
+	let out = DIR + '/query.out';
+	unlink(out);
+	let cmd = [ SH, '-c', RUN_OUT_SH, 'sh', out, DIR + '/log' ];
+	for (let a in argv)
+		push(cmd, a);
+	let rc = system(cmd, timeout_ms);
+	let text = readfile(out, MAX_QUERY_BYTES);
+	unlink(out);
+	return { rc: rc, text: (type(text) == 'string') ? text : '' };
+}
+
+function clear_luci_cache() {
+	for (let name in (lsdir(LUCI_TMP) ?? [])) {
+		if (!match(name, RE_INDEXCACHE))
+			continue;
+		let p = LUCI_TMP + '/' + name;
+		if (lstat(p)?.type == 'file')
+			unlink(p);
+	}
+	let mst = lstat(LUCI_MODCACHE);
+	if (mst?.type == 'directory') {
+		for (let name in (lsdir(LUCI_MODCACHE) ?? [])) {
+			if (name == '.' || name == '..')
+				continue;
+			let p = LUCI_MODCACHE + '/' + name;
+			if (lstat(p)?.type == 'file')
+				unlink(p);
+		}
+	}
+}
+
+function query_versions(mgr, installed, names) {
+	if (mgr == 'apk') {
+		let argv = [ APK, 'query', '--no-network', '--from', 'repositories', '--fields', 'name,version', '--format', 'json', '--' ];
+		for (let n in names)
+			push(argv, n);
+		let res = run_capture(argv, CHECK_TIMEOUT_MS);
+		return { rc: res.rc, available: updater.parse_apk_query(res.text) };
+	}
+	let res = run_capture([ OPKG, 'list', 'luci-*-vantage*' ], CHECK_TIMEOUT_MS);
+	return { rc: res.rc, available: updater.parse_opkg_list(res.text, installed) };
+}
+
+function run_check(mgr, started) {
+	reset_log();
+	write_state({
+		v: 1, status: 'running', action: 'check', manager: mgr,
+		started_at: started, finished_at: null, checked_at: null,
+		available: {}, feed_warning: false, error: null, exit_code: null, upgraded: []
+	});
+
+	let installed = read_installed(mgr);
+	let names = slice(sort(filter(keys(installed), n => updater.valid_pkg(n))), 0, MAX_TARGETS);
+
+	if (!length(names)) {
+		append_log('No installed Vantage packages found.');
+		write_state({
+			v: 1, status: 'failed', action: 'check', manager: mgr,
+			started_at: started, finished_at: time(), checked_at: null,
+			available: {}, feed_warning: false, error: 'query_failed', exit_code: null, upgraded: []
+		});
+		return 1;
+	}
+
+	let update_rc = (mgr == 'apk')
+		? run_logged([ APK, 'update' ], CHECK_TIMEOUT_MS)
+		: run_logged([ OPKG, 'update' ], CHECK_TIMEOUT_MS);
+
+	let query = query_versions(mgr, installed, names);
+	let avail = query.available, query_rc = query.rc;
+
+	let found = 0;
+	for (let n in names) {
+		if (avail[n])
+			found++;
+	}
+
+	// Both managers can reject an index and still exit zero. The query
+	// can then return cached versions. Never authorize from that check.
+	let log = readfile(DIR + '/log', MAX_QUERY_BYTES + 1);
+	let error = null;
+	if (type(log) != 'string' || length(log) > MAX_QUERY_BYTES)
+		error = 'update_failed';
+	else if (index(log, 'Signature check failed') >= 0 ||
+	         index(log, 'UNTRUSTED signature') >= 0 || index(log, 'BAD signature') >= 0)
+		error = 'signature_failed';
+	else if (!found || query_rc !== 0)
+		error = update_rc !== 0 ? 'update_failed' : 'query_failed';
+
+	// A new check supersedes every open confirmation, even within one second.
+	let id = null, plan = null;
+	if (!error) {
+		let diff = updater.diff_packages(installed, avail);
+		if (length(diff.targets)) {
+			id = trim(readfile('/proc/sys/kernel/random/uuid', 38) ?? '');
+			if (!updater.valid_confirmation(id) || length(diff.targets) > MAX_TARGETS)
+				error = 'query_failed';
+			else
+				plan = updater.snapshot(diff);
+		}
+	}
+	let ok = error == null;
+	// An unrelated feed outage can leave a usable index with a warning.
+	let feed_warning = (update_rc !== 0 && ok);
+	let now = time();
+
+	write_state({
+		v: 1,
+		status: ok ? 'done' : 'failed',
+		action: 'check',
+		manager: mgr,
+		started_at: started,
+		finished_at: now,
+		checked_at: ok ? now : null,
+		available: ok ? avail : {},
+		confirmation: ok ? id : null,
+		plan: plan,
+		feed_warning: feed_warning,
+		error: error,
+		exit_code: ok ? 0 : update_rc !== 0 ? update_rc : query_rc,
+		upgraded: []
+	});
+	return ok ? 0 : 1;
+}
+
+function run_upgrade(mgr, started) {
+	let prev = read_state();
+	let now = time();
+	let checked_at = (type(prev?.checked_at) == 'int') ? prev.checked_at : null;
+	let avail = (type(prev?.available) == 'object') ? prev.available : {};
+
+	let installed = read_installed(mgr);
+	let diff = updater.diff_packages(installed, avail);
+	reset_log();
+	let valid = checked_at != null && checked_at <= now && now - checked_at <= CHECK_MAX_AGE_S &&
+		prev.manager === mgr && prev.plan === updater.snapshot(diff);
+	// System Software can refresh the local index independently of Vantage.
+	if (valid) {
+		let names = slice(sort(filter(keys(installed), n => updater.valid_pkg(n))), 0, MAX_TARGETS);
+		let query = query_versions(mgr, installed, names);
+		valid = query.rc === 0 && prev.plan === updater.snapshot(updater.diff_packages(installed, query.available));
+	}
+	if (!valid) {
+		write_state({
+			v: 1, status: 'failed', action: 'upgrade', manager: mgr,
+			started_at: started, finished_at: now, checked_at: checked_at,
+			available: avail, feed_warning: false, error: 'check_required', exit_code: 1, upgraded: []
+		});
+		return 1;
+	}
+
+	let targets = slice(filter(diff.targets, n => updater.valid_pkg(n) && installed[n] != null), 0, MAX_TARGETS);
+
+	if (!length(targets)) {
+		append_log('All installed Vantage packages are already up to date.');
+		write_state({
+			v: 1, status: 'done', action: 'upgrade', manager: mgr,
+			started_at: started, finished_at: time(), checked_at: checked_at,
+			available: avail, feed_warning: false, error: null, exit_code: 0, upgraded: []
+		});
+		return 0;
+	}
+
+	write_state({
+		v: 1, status: 'running', action: 'upgrade', manager: mgr,
+		started_at: started, finished_at: null, checked_at: checked_at,
+		available: avail, feed_warning: false, error: null, exit_code: null, upgraded: []
+	});
+
+	// opkg runs our old postrm while we still hold the lock and need the log.
+	let self = index(targets, 'luci-app-vantage-updater') >= 0;
+	if (self && !put('upgrading', '1\n')) {
+		append_log('Could not protect the running job during self-upgrade.');
+		write_state({
+			v: 1, status: 'failed', action: 'upgrade', manager: mgr,
+			started_at: started, finished_at: time(), checked_at: checked_at,
+			available: avail, feed_warning: false, error: 'state_dir', exit_code: 1, upgraded: []
+		});
+		return 1;
+	}
+
+	let rc = 0;
+	if (mgr == 'apk') {
+		// File-installed .apk packages are hash-pinned in /etc/apk/world (pkg><...);
+		// apk upgrade keeps those pins unchanged, while apk add --upgrade replaces
+		// them with plain names and upgrades from the signed repository.
+		let pinned = updater.apk_pinned_pkgs(readfile(APK_WORLD, MAX_WORLD_BYTES), targets);
+		let pin_map = {};
+		for (let p in pinned)
+			pin_map[p] = true;
+		let unpinned = filter(targets, t => !pin_map[t]);
+		if (length(pinned)) {
+			let argv = [ APK, 'add', '--upgrade', '--' ];
+			for (let p in pinned)
+				push(argv, p);
+			rc = run_logged(argv, UPGRADE_TIMEOUT_MS);
+		}
+		if (rc === 0 && length(unpinned)) {
+			let argv = [ APK, 'upgrade', '--' ];
+			for (let t in unpinned)
+				push(argv, t);
+			rc = run_logged(argv, UPGRADE_TIMEOUT_MS);
+		}
+	} else {
+		let argv = [ OPKG, 'upgrade' ];
+		for (let t in targets)
+			push(argv, t);
+		rc = run_logged(argv, UPGRADE_TIMEOUT_MS);
+	}
+
+	if (self)
+		unlink(DIR + '/upgrading');
+
+	let after = read_installed(mgr);
+	let upgraded = filter(targets, n => after[n] != null && updater.cmp_ver(after[n], installed[n]) > 0);
+	if (length(upgraded))
+		clear_luci_cache();
+
+	// A successful exit can still leave a held package at its old version.
+	let reached = filter(upgraded, n => updater.cmp_ver(after[n], avail[n]) >= 0);
+	let ok = rc === 0 && length(reached) == length(targets);
+	let err = (rc !== 0) ? 'upgrade_failed' : !length(upgraded) ? 'no_change' : ok ? null : 'partial_upgrade';
+
+	write_state({
+		v: 1,
+		status: ok ? 'done' : 'failed',
+		action: 'upgrade',
+		manager: mgr,
+		started_at: started,
+		finished_at: time(),
+		checked_at: checked_at,
+		available: avail,
+		feed_warning: false,
+		error: err,
+		exit_code: rc,
+		upgraded: upgraded
+	});
+	return ok ? 0 : 1;
+}
+
+let action = ARGV[0];
+if (action != 'check' && action != 'upgrade')
+	exit(2);
+
+if (!dir_ok())
+	exit(1);
+
+let lock = open(DIR + '/lock', 'a', 0600);
+// A read-only status probe may hold the lock momentarily during handoff.
+if (!lock || lock.lock('x') !== true)
+	exit(1);
+let pending = read_state();
+if (pending?.status != 'running' || pending?.action != action)
+	exit(0);
+
+let mgr = detect_manager();
+let started = time();
+if (!mgr) {
+	write_state({
+		v: 1, status: 'failed', action: action, manager: null,
+		started_at: started, finished_at: started, checked_at: null,
+		available: {}, feed_warning: false, error: 'no_manager', exit_code: 1, upgraded: []
+	});
+	exit(1);
+}
+
+let code = (action == 'check') ? run_check(mgr, started) : run_upgrade(mgr, started);
+exit(code);

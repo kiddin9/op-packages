@@ -252,16 +252,16 @@ o.cfgvalue = function(t, n)
 	local list_href = api.url("node_list") .. (remark ~= "" and ("?group=" .. api.UrlEncode(remark)) or "")
 	local js_remark = xml.pcdata(remark:gsub("\\", "\\\\"):gsub("'", "\\'"))
 	badges[#badges + 1] = string.format(
-		[[<a href="%s" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab('list','%s');}" style="display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(59,130,246,0.12);color:#2563eb;font-size:12px;font-weight:600;text-decoration:none;" title="%s">%s: %d</a>]],
+		[[<a class="pw-pill pw-pill-blue" href="%s" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab('list','%s');}" title="%s">%s: %d</a>]],
 		list_href, js_remark, translate("View nodes in this group"), translate("Node num"), num)
 	if rem_traffic ~= "" then
 		badges[#badges + 1] = string.format(
-			'<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(16,185,129,0.12);color:#059669;font-size:12px;">%s</span>',
+			'<span class="pw-pill pw-pill-green">%s</span>',
 			xml.pcdata(rem_traffic))
 	end
 	if expired_date ~= "" then
 		badges[#badges + 1] = string.format(
-			'<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(245,158,11,0.14);color:#b45309;font-size:12px;">%s</span>',
+			'<span class="pw-pill pw-pill-amber">%s</span>',
 			xml.pcdata(expired_date))
 	end
 	local wm = tostring(m:get(n, "update_week_mode") or "")
@@ -281,12 +281,10 @@ o.cfgvalue = function(t, n)
 		sched_on = false
 	end
 	local edit_href = api.url("node_subscribe_config", n)
-	local sched_style = sched_on
-		and "display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(22,163,74,0.12);color:#15803d;font-size:12px;font-weight:600;text-decoration:none;"
-		or "display:inline-block;padding:1px 8px;border-radius:999px;background:rgba(100,116,139,0.13);color:#64748b;font-size:12px;text-decoration:none;"
+	local sched_cls = sched_on and "pw-pill pw-pill-green" or "pw-pill pw-pill-slate"
 	badges[#badges + 1] = string.format(
-		'<a href="%s" style="%s" title="%s">%s</a>',
-		edit_href, sched_style, xml.pcdata(translate("Click to configure subscription auto-update schedule")), xml.pcdata(sched_txt))
+		'<a class="%s" href="%s" title="%s">%s</a>',
+		sched_cls, edit_href, xml.pcdata(translate("Click to configure subscription auto-update schedule")), xml.pcdata(sched_txt))
 	local last_ts = tonumber(m:get(n, "last_update"))
 	local last_st = tostring(m:get(n, "last_status") or "")
 	if last_ts and last_ts > 0 then

@@ -1,0 +1,15 @@
+{
+	"luci-app-vantage-updater": {
+		"description": "Vantage updater: check for and install Vantage package updates from the configured signed repository (luci.vantage.updater). Runs apk or opkg to refresh indexes and upgrade installed luci-theme-vantage, luci-app-vantage, add-on and translation packages only. Give this group to administrators only",
+		"read": {
+			"ubus": {
+				"luci.vantage.updater": [ "status" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.vantage.updater": [ "check", "upgrade" ]
+			}
+		}
+	}
+}

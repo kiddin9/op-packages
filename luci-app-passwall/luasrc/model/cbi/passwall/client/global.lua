@@ -518,7 +518,7 @@ o.cfgvalue = function(self, section)
 	return api.is_returnhome_mode() and "returnhome" or "outbound"
 end
 
-o = s:option(ListValue, "node", "<a style='color: red'>" .. translate("Proxy Node") .. "</a>")
+o = s:option(ListValue, "node", "<span class='pw-key-field-title'>" .. translate("Proxy Node") .. "</span>")
 o.template = m:template_path("/cbi/nodes_listvalue")
 o:value("", translate("Close"))
 o.group = {""}
@@ -526,7 +526,7 @@ if m:get("@global[0]", "failover_enable") == "1" then
 	local fo_strat = m:get("@global[0]", "failover_strategy") or "optimal"
 	local fo_badge = (fo_strat == "optimal") and translate("Smart Optimal Enabled (Latency Optimal + Auto Failover)") or translate("Smart Optimal Enabled (Primary-Backup Failover)")
 	o.description = string.format(
-		'<span style="color:#16a34a;font-weight:600;">● %s</span> · <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		'<span class="pw-text-ok" style="font-weight:600;">● %s</span> · <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		fo_badge, api.url("failover"), translate("View Status / Configure"))
 else
 	o.description = string.format(
@@ -562,7 +562,7 @@ if (has_singbox or has_xray) and #nodes_table > 0 and #normal_list == 0 and #ifa
 	local tips = s:option(DummyValue, "tips", "　")
 	tips.rawhtml = true
 	tips.cfgvalue = function(t, n)
-		return string.format('<a style="color: #d97706; font-weight: 600;" href="#_pw_quickstart_box" onclick="window.pwOpenQuickSetup &amp;&amp; window.pwOpenQuickSetup(); return false;">%s</a>', translate("No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."))
+		return string.format('<a class="pw-text-warn" style="font-weight: 600;" href="#_pw_quickstart_box" onclick="window.pwOpenQuickSetup &amp;&amp; window.pwOpenQuickSetup(); return false;">%s</a>', translate("No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."))
 	end
 	tips:depends({ node = "", ['!reverse'] = true })
 end
@@ -586,9 +586,9 @@ o.rawhtml = true
 o.cfgvalue = function()
 	local spl_href = api.url("simple_shunt")
 	return string.format([[
-		<div style="padding:8px 12px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.55;">
-			<b>%s</b>：%s
-			<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+		<div class="alert-message notice pw-inline-alert" style="margin:0;">
+			<div class="pw-alert-body"><b>%s</b>：%s
+			<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 		</div>
 	]],
 	translate("Simple Shunt Takeover Active"),
@@ -768,7 +768,7 @@ local fwd_status_parts = {
 }
 if not api.get_transparent_proxy_support() then
 	fwd_status_parts[#fwd_status_parts + 1] = string.format(
-		'<span style="color:#dc2626;font-weight:600;">⚠ %s</span>',
+		'<span class="pw-text-danger" style="font-weight:600;">⚠ %s</span>',
 		translate("Missing TProxy Components"))
 else
 	local lo_on = (m:get("@global[0]", "localhost_proxy") ~= "0")
@@ -850,14 +850,14 @@ local dns_adv_url = api.url("other") .. "?tab=adv"
 local dns_engine_desc
 if is_manual_l4_dns then
 	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span style="color:#d97706;font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		'<span style="opacity:0.68;">%s · </span><span class="pw-text-warn" style="font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Remote anti-pollution DNS and domestic Direct DNS"),
 		translate("Filter Mode Locked"),
 		translatef("Requery DNS By %s", saved_dns_mode:upper()),
 		dns_adv_url, translate("Advanced DNS"))
 elseif saved_dns_auto == "0" and (saved_dns_mode == "sing-box" or saved_dns_mode == "xray") then
 	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span style="color:#2563eb;font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		'<span style="opacity:0.68;">%s · </span><span class="pw-text-accent" style="font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Remote anti-pollution DNS and domestic Direct DNS"),
 		translate("Filter Mode Locked"),
 		(saved_dns_mode == "sing-box" and "Sing-Box" or "Xray"),

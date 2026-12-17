@@ -1,0 +1,13 @@
+{
+	"admin/system/vantage_updater": {
+		"title": "Vantage Updates",
+		"order": 82,
+		"action": {
+			"type": "view",
+			"path": "vantage/updater"
+		},
+		"depends": {
+			"acl": [ "luci-app-vantage-updater" ]
+		}
+	}
+}

@@ -226,9 +226,9 @@ if is_simple_takeover_active then
 	o_notice.rawhtml = true
 	o_notice.cfgvalue = function()
 		return string.format([[
-			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
-				<b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			<div class="alert-message notice pw-inline-alert">
+				<div class="pw-alert-body"><b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 			</div>
 		]],
 		translate("Simple Shunt Takeover Active"),
@@ -297,9 +297,9 @@ if is_simple_takeover_active then
 	o_ru_tip.rawhtml = true
 	o_ru_tip.cfgvalue = function()
 		return string.format([[
-			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
-				<b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			<div class="alert-message notice pw-inline-alert">
+				<div class="pw-alert-body"><b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 			</div>
 		]],
 		translate("Simple Shunt Rule Sets"),
@@ -418,11 +418,13 @@ o_drawer.cfgvalue = function()
 			.pw-rs-drawer:hover {
 				border-color: rgba(59, 130, 246, 0.42);
 			}
-			html[data-darkmode="true"] .pw-rs-drawer {
+			html[data-darkmode="true"] .pw-rs-drawer,
+			html[data-pw-dark="1"] .pw-rs-drawer {
 				border-color: rgba(255, 255, 255, 0.14);
 				background: rgba(255, 255, 255, 0.04);
 			}
-			html[data-darkmode="true"] .pw-rs-drawer:hover {
+			html[data-darkmode="true"] .pw-rs-drawer:hover,
+			html[data-pw-dark="1"] .pw-rs-drawer:hover {
 				border-color: rgba(96, 165, 250, 0.48);
 			}
 			.pw-rs-head {
@@ -467,7 +469,8 @@ o_drawer.cfgvalue = function()
 				color: #2563eb;
 				opacity: 1;
 			}
-			html[data-darkmode="true"] .pw-rs-pill-custom {
+			html[data-darkmode="true"] .pw-rs-pill-custom,
+			html[data-pw-dark="1"] .pw-rs-pill-custom {
 				border-color: rgba(96, 165, 250, 0.4);
 				background: rgba(59, 130, 246, 0.18);
 				color: #93c5fd;

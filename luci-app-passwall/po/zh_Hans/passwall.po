@@ -3655,3 +3655,5 @@ msgstr "对走代理的域名过滤 AAAA（IPv6）解析记录。当上游节点
 msgid "Experimental feature. Ensure your proxy node supports IPv6 outbound, or keep 'Advanced DNS -> Filter Proxy Host IPv6' enabled to prevent AAAA connection timeouts."
 msgstr "实验性功能。请确保代理节点具备原生 IPv6 出口，否则请保持『高级 DNS -> 过滤代理域名 IPv6』开启以避免 AAAA 连接超时。"
 
+msgid "Filter..."
+msgstr "过滤日志..."

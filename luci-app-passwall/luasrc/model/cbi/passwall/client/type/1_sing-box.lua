@@ -880,7 +880,7 @@ o = s:option(Value, "plugin_opts", translate("opts"))
 o:depends({ plugin_enabled = true })
 
 o = s:option(ListValue, "domain_resolver", translate("Domain DNS Resolve"))
-o.description = translate("If the node address is a domain name, this DNS will be used for resolution.") .. "<br>" .. string.format('<font color="red">%s</font>',
+o.description = translate("If the node address is a domain name, this DNS will be used for resolution.") .. "<br>" .. string.format('<span class="pw-text-warn">%s</span>',
 		translate("Note: For node-specific DNS only. Keep Auto to avoid extra overhead."))
 o:value("", translate("Auto"))
 o:value("tcp", "TCP")

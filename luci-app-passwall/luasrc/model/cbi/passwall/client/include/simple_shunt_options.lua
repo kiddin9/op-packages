@@ -44,14 +44,14 @@ local def_extra_hint = ""
 if use_auto_def and first_proxy_id then
 	local fp_sec = m:get(first_proxy_id)
 	local fp_name = fp_sec and (api.get_node_remarks(fp_sec) or fp_sec.remarks) or first_proxy_id
-	def_extra_hint = def_extra_hint .. "<br><span style='color:#16a34a;font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. util.pcdata(fp_name) .. "</span>"
+	def_extra_hint = def_extra_hint .. "<br><span class='pw-text-ok' style='font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. util.pcdata(fp_name) .. "</span>"
 end
 if is_this_active_shunt and fo_enabled then
 	local fo_tip = (fo_strategy == "failover")
 		and translate("Smart Optimal (Primary-Backup) is enabled: this node is monitored as primary, automatically failing over on outage and restoring on recovery.")
 		or translate("Smart Optimal (Latency Optimal) is enabled: default outbound is automatically managed and switched to the optimal node (this selection serves as the initial baseline).")
 	def_extra_hint = def_extra_hint .. string.format(
-		'<br><span style="color:#2563eb;font-weight:600;">● %s</span> <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		'<br><span class="pw-text-accent" style="font-weight:600;">● %s</span> <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		util.pcdata(fo_tip),
 		api.url("failover"),
 		util.pcdata(translate("Open Smart Optimal")))
@@ -95,7 +95,7 @@ end
 
 local fo_override_note = ""
 if is_this_active_shunt and fo_enabled then
-	fo_override_note = "<br><span style='color:#d97706;font-size:12px;'>" .. util.pcdata(translate("Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected.")) .. "</span>"
+	fo_override_note = "<br><span class='pw-text-warn' style='font-size:12px;'>" .. util.pcdata(translate("Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected.")) .. "</span>"
 end
 
 local def_fb = add_option(DynamicList, "default_fallback_nodes", translate("Default Fallback Nodes"),
@@ -205,7 +205,7 @@ o.cfgvalue = function(self, section)
 		or (cur_ri ~= "" and cur_ri ~= simple_util.DEFAULT_UPDATE_INTERVAL)
 		or (cur_ds ~= "" and cur_ds ~= "IPIfNonMatch")
 	return string.format([[
-		<button type="button" class="pw-collapse-btn" id="pw_btn_spl_engine_adv"
+		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_spl_engine_adv"
 			onclick='window.pwToggleCollapsible("pw_btn_spl_engine_adv", %s)'
 			data-show-text="%s" data-hide-text="%s">%s ▾</button>
 		<div class="cbi-value-description">%s</div>

@@ -575,7 +575,7 @@
 		bar.appendChild(count);
 		var reset = document.createElement('button');
 		reset.type = 'button';
-		reset.className = 'btn cbi-button';
+		reset.className = 'btn cbi-button cbi-button-neutral';
 		reset.setAttribute('data-pw-reset', '1');
 		reset.textContent = T('reset');
 		reset.title = T('resetHint');

@@ -7,45 +7,24 @@ local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_sing
 local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>
+<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css" />
+<script src="<%=resource%>/view/<%=api.appname%>/pw-native.js"></script>
 <style>
-	.pw-log-center {
-		padding: 12px 14px;
-	}
-	.pw-log-tabs {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		margin-bottom: 10px;
-		border-bottom: 1px solid rgba(128, 128, 128, 0.22);
-		padding-bottom: 8px;
-	}
-	.pw-log-tab {
-		appearance: none;
-		border: 1px solid rgba(128, 128, 128, 0.26);
-		background: rgba(128, 128, 128, 0.06);
-		color: inherit;
-		font-size: 13px;
-		font-weight: 600;
-		padding: 6px 14px;
-		border-radius: 7px;
-		cursor: pointer;
-		display: inline-flex;
+	.pw-log-tabmenu > li > a {
+		display: inline-flex !important;
 		align-items: center;
 		gap: 6px;
-	}
-	.pw-log-tab.is-active {
-		background: #2563eb;
-		border-color: #2563eb;
-		color: #ffffff;
 	}
 	.pw-log-dot {
 		width: 7px;
 		height: 7px;
 		border-radius: 50%;
 		background: #94a3b8;
+		flex-shrink: 0;
 	}
 	.pw-log-dot.is-on {
 		background: #22c55e;
+		box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.2);
 	}
 	.pw-log-toolbar {
 		display: flex;
@@ -63,98 +42,120 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		gap: 8px 10px;
 		font-size: 12.5px;
 	}
-	.pw-log-banner {
-		display: none;
-		align-items: center;
-		justify-content: space-between;
-		flex-wrap: wrap;
-		gap: 8px 12px;
-		padding: 9px 12px;
-		margin-bottom: 10px;
-		border-radius: 8px;
-		border: 1px solid rgba(245, 158, 11, 0.38);
-		background: rgba(245, 158, 11, 0.09);
-		font-size: 12.5px;
+	.pw-log-toolbar .cbi-button {
+		margin: 0 !important;
+	}
+	#pw_loglevel_sel.cbi-input-select {
+		width: auto !important;
+		min-width: 96px;
+		margin: 0;
+	}
+	#pw_log_filter_inp.cbi-input-text {
+		width: 175px !important;
+		min-width: 120px;
+		margin: 0;
 	}
 	.pw-log-path {
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 11.5px;
 		opacity: 0.72;
 	}
-	#log_textarea {
+	#log_textarea.cbi-input-textarea {
 		width: 100%;
 		box-sizing: border-box;
 		white-space: pre !important;
 		overflow-x: auto !important;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 12.5px;
-		line-height: 1.55;
-		padding: 10px 12px;
-		border-radius: 8px;
+		line-height: 1.56;
 	}
 </style>
 
-<<%=section_tag%> class="cbi-section pw-log-center" id="_log_fieldset">
-	<div class="pw-log-tabs">
-		<button type="button" class="pw-log-tab is-active" data-log-type="main" onclick="pwSwitchLogTab('main')">
-			<span class="pw-log-dot is-on"></span>
-			<span><%:Service & Script Log%></span>
-		</button>
-		<button type="button" class="pw-log-tab" data-log-type="node" onclick="pwSwitchLogTab('node')">
-			<span class="pw-log-dot" id="pw_dot_node"></span>
-			<span><%=core_label%> <%:Node Log%></span>
-		</button>
-		<button type="button" class="pw-log-tab" data-log-type="dns" onclick="pwSwitchLogTab('dns')">
-			<span class="pw-log-dot" id="pw_dot_dns"></span>
-			<span>ChinaDNS-NG <%:Log%></span>
-		</button>
-		<button type="button" class="pw-log-tab" data-log-type="failover" onclick="pwSwitchLogTab('failover')">
-			<span class="pw-log-dot <%=fo_on and 'is-on' or ''%>" id="pw_dot_fo"></span>
-			<span><%:Smart Optimal Log%></span>
-		</button>
-	</div>
+<div class="cbi-map" id="cbi-<%=api.appname%>-log">
+	<h2 name="content"><%:Pass Wall%> - <%:Runtime Logs%></h2>
 
-	<div class="pw-log-banner" id="pw_log_simple_dns_banner" style="border-color:rgba(59,130,246,0.38);background:rgba(59,130,246,0.09);">
-		<span><%:Simple Shunt core takeover is active: DNS shunting runs inside the core without ChinaDNS-NG. View DNS queries in Node Log.%></span>
-		<input type="button" class="btn cbi-button cbi-button-apply" onclick="pwSwitchLogTab('node')" value="<%:Node Log%> →" />
-	</div>
+	<ul class="cbi-tabmenu pw-log-tabmenu" id="pw_log_tabs">
+		<li class="cbi-tab" data-log-type="main">
+			<a href="#" onclick="this.blur(); pwSwitchLogTab('main'); return false;">
+				<span class="pw-log-dot is-on"></span>
+				<span><%:Service & Script Log%></span>
+			</a>
+		</li>
+		<li class="cbi-tab-disabled" data-log-type="node">
+			<a href="#" onclick="this.blur(); pwSwitchLogTab('node'); return false;">
+				<span class="pw-log-dot" id="pw_dot_node"></span>
+				<span><%=core_label%> <%:Node Log%></span>
+			</a>
+		</li>
+		<li class="cbi-tab-disabled" data-log-type="dns">
+			<a href="#" onclick="this.blur(); pwSwitchLogTab('dns'); return false;">
+				<span class="pw-log-dot" id="pw_dot_dns"></span>
+				<span>ChinaDNS-NG <%:Log%></span>
+			</a>
+		</li>
+		<li class="cbi-tab-disabled" data-log-type="failover">
+			<a href="#" onclick="this.blur(); pwSwitchLogTab('failover'); return false;">
+				<span class="pw-log-dot <%=fo_on and 'is-on' or ''%>" id="pw_dot_fo"></span>
+				<span><%:Smart Optimal Log%></span>
+			</a>
+		</li>
+	</ul>
 
-	<div class="pw-log-banner" id="pw_log_disabled_banner">
-		<span id="pw_log_disabled_txt"><%:This log is disabled by default during daily use to save memory and flash wear.%></span>
-		<input type="button" class="btn cbi-button cbi-button-apply" id="pw_enable_log_btn" onclick="pwToggleCurrentLog(true)" value="<%:Enable Log Now%>" />
-	</div>
+	<<%=section_tag%> class="cbi-section" id="_log_fieldset">
+		<div class="cbi-section-node pw-pad-node">
+			<div class="alert-message notice pw-inline-alert" id="pw_log_simple_dns_banner" style="display:none;">
+				<div class="pw-alert-body"><%:Simple Shunt core takeover is active: DNS shunting runs inside the core without ChinaDNS-NG. View DNS queries in Node Log.%></div>
+				<div class="pw-alert-actions">
+					<input type="button" class="btn cbi-button cbi-button-apply" onclick="pwSwitchLogTab('node')" value="<%:Node Log%> →" />
+				</div>
+			</div>
 
-	<div class="pw-log-toolbar">
-		<div class="pw-log-toolbar-left">
-			<input class="btn cbi-button cbi-button-remove" type="button" onclick="pwClearLog()" value="<%:Clear logs%>" />
-			<input class="btn cbi-button cbi-button-neutral" type="button" onclick="pwFetchLog(true)" value="<%:Refresh%>" />
-			<span id="pw_log_toggle_wrap" style="display:none;align-items:center;gap:6px;">
-				<select id="pw_loglevel_sel" class="cbi-input-select" style="width:auto;min-width:6.5em;height:1.9rem;padding:0 6px;display:none;" onchange="pwChangeLogLevel(this.value)">
-					<option value="debug">Debug</option>
-					<option value="info">Info</option>
-					<option value="warn">Warning</option>
-					<option value="error">Error</option>
-				</select>
-				<input type="button" class="btn cbi-button cbi-button-reset" id="pw_disable_log_btn" onclick="pwToggleCurrentLog(false)" value="<%:Disable Log%>" />
-			</span>
+			<div class="alert-message warning pw-inline-alert" id="pw_log_disabled_banner" style="display:none;">
+				<div class="pw-alert-body" id="pw_log_disabled_txt"><%:This log is disabled by default during daily use to save memory and flash wear.%></div>
+				<div class="pw-alert-actions">
+					<input type="button" class="btn cbi-button cbi-button-apply" id="pw_enable_log_btn" onclick="pwToggleCurrentLog(true)" value="<%:Enable Log Now%>" />
+				</div>
+			</div>
+
+			<div class="pw-log-toolbar">
+				<div class="pw-log-toolbar-left">
+					<input class="btn cbi-button cbi-button-remove" type="button" onclick="pwClearLog()" value="<%:Clear logs%>" />
+					<input class="btn cbi-button cbi-button-neutral" type="button" onclick="pwFetchLog(true)" value="<%:Refresh%>" />
+					<span id="pw_log_toggle_wrap" style="display:none;align-items:center;gap:6px;">
+						<select id="pw_loglevel_sel" class="cbi-input-select" style="display:none;" onchange="pwChangeLogLevel(this.value)">
+							<option value="debug">Debug</option>
+							<option value="info">Info</option>
+							<option value="warn">Warning</option>
+							<option value="error">Error</option>
+						</select>
+						<input type="button" class="btn cbi-button cbi-button-reset" id="pw_disable_log_btn" onclick="pwToggleCurrentLog(false)" value="<%:Disable Log%>" />
+					</span>
+					<input id="pw_log_filter_inp" class="cbi-input-text" type="search" placeholder="<%:Filter...%>" oninput="pwApplyLogFilter()" autocomplete="off" />
+				</div>
+				<div class="pw-log-toolbar-right">
+					<span class="pw-log-path" id="pw_log_path_txt">/tmp/log/passwall.log</span>
+					<span class="pw-ver-chip" id="pw_log_lines_badge">0</span>
+					<span class="pw-inline-check">
+						<span class="cbi-checkbox">
+							<input class="cbi-input-checkbox" type="checkbox" id="pw_autoscroll_chk" checked="checked" />
+							<label for="pw_autoscroll_chk"></label>
+						</span>
+						<label for="pw_autoscroll_chk"><%:Auto Scroll%></label>
+					</span>
+				</div>
+			</div>
+
+			<textarea id="log_textarea" class="cbi-input-textarea" rows="32" wrap="off" readonly="readonly"></textarea>
 		</div>
-		<div class="pw-log-toolbar-right">
-			<span class="pw-log-path" id="pw_log_path_txt">/tmp/log/passwall.log</span>
-			<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;margin:0;">
-				<input class="cbi-input-checkbox" type="checkbox" id="pw_autoscroll_chk" checked="checked" />
-				<span><%:Auto Scroll%></span>
-			</label>
-		</div>
-	</div>
-
-	<textarea id="log_textarea" class="cbi-input-textarea" rows="34" wrap="off" readonly="readonly"></textarea>
-</<%=section_tag%>>
+	</<%=section_tag%>>
+</div>
 
 <script type="text/javascript">
 	//<![CDATA[
 	var pwCurLogType = "main";
 	var pwFirstLoadDone = false;
-	var pwLastContent = null;
+	var pwRawContent = "";
+	var pwLastRendered = null;
 	var pwToggling = false;
 
 	function pwGetQueryTab() {
@@ -173,9 +174,10 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 	function pwSwitchLogTab(type) {
 		pwCurLogType = type;
 		pwFirstLoadDone = false;
-		pwLastContent = null;
-		document.querySelectorAll(".pw-log-tab").forEach(function(btn) {
-			btn.classList.toggle("is-active", btn.getAttribute("data-log-type") === type);
+		pwRawContent = "";
+		pwLastRendered = null;
+		document.querySelectorAll("#pw_log_tabs > li[data-log-type]").forEach(function(li) {
+			li.className = (li.getAttribute("data-log-type") === type) ? "cbi-tab" : "cbi-tab-disabled";
 		});
 		pwFetchLog(true);
 	}
@@ -183,11 +185,48 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 	function pwClearLog() {
 		XHR.get('<%=api.url("clear_log")%>', { type: pwCurLogType }, function(x) {
 			if (x && x.status == 200) {
-				var ta = document.getElementById("log_textarea");
-				if (ta) ta.value = "";
-				pwLastContent = "";
+				pwRawContent = "";
+				pwRenderFilteredLog(true);
 			}
 		});
+	}
+
+	function pwApplyLogFilter() {
+		pwRenderFilteredLog(false);
+	}
+
+	function pwRenderFilteredLog(forceScroll) {
+		var ta = document.getElementById("log_textarea");
+		if (!ta) return;
+		var inp = document.getElementById("pw_log_filter_inp");
+		var kw = inp ? inp.value.trim().toLowerCase() : "";
+		var allLines = pwRawContent ? pwRawContent.replace(/\r\n|\r/g, "\n").split("\n") : [];
+		while (allLines.length > 0 && allLines[allLines.length - 1] === "") {
+			allLines.pop();
+		}
+		var outLines = allLines;
+		if (kw) {
+			outLines = allLines.filter(function(line) {
+				return line.toLowerCase().indexOf(kw) !== -1;
+			});
+		}
+		var badge = document.getElementById("pw_log_lines_badge");
+		if (badge) {
+			badge.textContent = kw ? (outLines.length + " / " + allLines.length) : String(allLines.length);
+		}
+		var rendered = outLines.join("\n");
+		if (rendered === pwLastRendered && !forceScroll) return;
+		var autoChk = document.getElementById("pw_autoscroll_chk");
+		var autoOn = !autoChk || autoChk.checked;
+		var wasBottom = (ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 24);
+		pwLastRendered = rendered;
+		ta.value = rendered;
+		if (!pwFirstLoadDone) {
+			pwFirstLoadDone = true;
+			if (autoOn) pwScrollBottom();
+		} else if (autoOn && (forceScroll || wasBottom)) {
+			pwScrollBottom();
+		}
 	}
 
 	function pwToggleCurrentLog(enable) {
@@ -256,21 +295,10 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				}
 			}
 
-			var ta = document.getElementById("log_textarea");
-			if (!ta) return;
 			var content = typeof data.content === "string" ? data.content : "";
-			if (content === pwLastContent && !forceScroll) return;
-			var autoChk = document.getElementById("pw_autoscroll_chk");
-			var autoOn = !autoChk || autoChk.checked;
-			var wasBottom = (ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 24);
-			pwLastContent = content;
-			ta.value = content;
-			if (!pwFirstLoadDone) {
-				pwFirstLoadDone = true;
-				if (autoOn) pwScrollBottom();
-			} else if (autoOn && (forceScroll || wasBottom)) {
-				pwScrollBottom();
-			}
+			if (content === pwRawContent && !forceScroll && pwFirstLoadDone) return;
+			pwRawContent = content;
+			pwRenderFilteredLog(forceScroll);
 		});
 	}
 

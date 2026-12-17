@@ -1,0 +1,370 @@
+/*
+ * PassWall Native Outer-Frame & Aesthetic-First Inner Component Stylesheet
+ * Outer chrome (.cbi-map, .cbi-section, .cbi-tblsection, .table.cbi-section-table,
+ * ul.cbi-tabmenu, .btn.cbi-button, .cbi-input-*, .alert-message) stays 100% native
+ * to the active LuCI theme (Vantage, Bootstrap, Argon, Material, Aurora, etc.).
+ */
+
+:root {
+	--pw-accent: var(--v-accent, var(--primary-color-high, var(--brand, var(--primary, var(--pw-probed-accent, #2563eb)))));
+	--pw-card-bg: #ffffff;
+	--pw-card-fg: inherit;
+	--pw-sec-pad-x: 16px;
+	--pw-sec-pad-y: 12px;
+	--pw-sub-border: rgba(127, 127, 127, 0.22);
+	--pw-sub-surface: rgba(127, 127, 127, 0.055);
+	--pw-sub-surface-hover: rgba(127, 127, 127, 0.12);
+}
+
+html[data-darkmode="true"],
+html[data-pw-dark="1"] {
+	--pw-card-bg: #1e293b;
+	--pw-sub-border: rgba(148, 163, 184, 0.22);
+	--pw-sub-surface: rgba(255, 255, 255, 0.045);
+	--pw-sub-surface-hover: rgba(255, 255, 255, 0.10);
+}
+
+/* Zero-padding card themes (e.g. Argon, Material) where .cbi-section has padding: 0 */
+html[data-pw-zeropad="1"] .cbi-section > .cbi-section-node.pw-pad-node {
+	padding: var(--pw-sec-pad-y, 12px) var(--pw-sec-pad-x, 16px);
+	box-sizing: border-box;
+}
+
+/* Static-flow guard for native LuCI .alert-message inside sections/maps */
+.alert-message.pw-inline-alert {
+	position: static !important;
+	top: auto !important;
+	right: auto !important;
+	bottom: auto !important;
+	left: auto !important;
+	transform: none !important;
+	float: none !important;
+	width: auto !important;
+	max-width: 100% !important;
+	margin: 0 0 12px 0;
+	box-sizing: border-box;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 14px;
+	font-size: 13px;
+	line-height: 1.55;
+}
+
+.alert-message.pw-inline-alert::before,
+.alert-message.pw-inline-alert::after {
+	position: static !important;
+}
+
+.alert-message.pw-inline-alert .pw-alert-body {
+	flex: 1 1 300px;
+	min-width: 0;
+}
+
+.alert-message.pw-inline-alert .pw-alert-actions {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.alert-message.pw-inline-alert .cbi-button {
+	margin: 0 !important;
+}
+
+/* Bare-button reset for custom inner interactive chips/tiles (never used on .btn.cbi-button) */
+button.pw-bare-btn {
+	appearance: none;
+	-webkit-appearance: none;
+	background-image: none !important;
+	box-shadow: none !important;
+	text-shadow: none !important;
+	min-height: 0 !important;
+	height: auto !important;
+	font-family: inherit;
+	color: inherit;
+}
+
+/* Semantic status pills & badges (theme-adaptive light + dark) */
+.pw-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 9px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.45;
+	white-space: nowrap;
+	vertical-align: middle;
+	text-decoration: none !important;
+	box-sizing: border-box;
+}
+
+.pw-pill-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+	flex-shrink: 0;
+}
+
+.pw-pill-green {
+	background: rgba(22, 163, 74, 0.13);
+	color: #15803d;
+}
+.pw-pill-blue {
+	background: rgba(37, 99, 235, 0.13);
+	color: #2563eb;
+}
+.pw-pill-amber {
+	background: rgba(217, 119, 6, 0.14);
+	color: #b45309;
+}
+.pw-pill-red {
+	background: rgba(220, 38, 38, 0.14);
+	color: #dc2626;
+}
+.pw-pill-purple {
+	background: rgba(139, 92, 246, 0.13);
+	color: #7c3aed;
+}
+.pw-pill-slate {
+	background: rgba(100, 116, 139, 0.14);
+	color: #475569;
+}
+
+html[data-darkmode="true"] .pw-pill-green,
+html[data-pw-dark="1"] .pw-pill-green {
+	background: rgba(74, 222, 128, 0.18);
+	color: #4ade80;
+}
+html[data-darkmode="true"] .pw-pill-blue,
+html[data-pw-dark="1"] .pw-pill-blue {
+	background: rgba(96, 165, 250, 0.20);
+	color: #60a5fa;
+}
+html[data-darkmode="true"] .pw-pill-amber,
+html[data-pw-dark="1"] .pw-pill-amber {
+	background: rgba(251, 191, 36, 0.20);
+	color: #fbbf24;
+}
+html[data-darkmode="true"] .pw-pill-red,
+html[data-pw-dark="1"] .pw-pill-red {
+	background: rgba(248, 113, 113, 0.22);
+	color: #f87171;
+}
+html[data-darkmode="true"] .pw-pill-purple,
+html[data-pw-dark="1"] .pw-pill-purple {
+	background: rgba(167, 139, 250, 0.22);
+	color: #c4b5fd;
+}
+html[data-darkmode="true"] .pw-pill-slate,
+html[data-pw-dark="1"] .pw-pill-slate {
+	background: rgba(148, 163, 184, 0.20);
+	color: #cbd5e1;
+}
+
+/* Monospace version / code chip */
+.pw-ver-chip {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 6px;
+	border: 1px solid var(--pw-sub-border);
+	background: var(--pw-sub-surface);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.45;
+}
+
+/* Semantic text emphasis helpers */
+.pw-text-ok { color: #16a34a; }
+.pw-text-warn { color: #d97706; }
+.pw-text-danger { color: #dc2626; }
+.pw-text-accent { color: var(--pw-accent, #2563eb); }
+
+html[data-darkmode="true"] .pw-text-ok,
+html[data-pw-dark="1"] .pw-text-ok { color: #4ade80; }
+html[data-darkmode="true"] .pw-text-warn,
+html[data-pw-dark="1"] .pw-text-warn { color: #fbbf24; }
+html[data-darkmode="true"] .pw-text-danger,
+html[data-pw-dark="1"] .pw-text-danger { color: #f87171; }
+html[data-darkmode="true"] .pw-text-accent,
+html[data-pw-dark="1"] .pw-text-accent { color: #60a5fa; }
+
+.pw-key-field-title {
+	font-weight: 700;
+	color: var(--pw-accent, inherit);
+}
+
+/* Tab count pill inside native ul.cbi-tabmenu > li > a */
+.cbi-tabmenu > li > a .pw-nm-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 6px;
+	margin-left: 5px;
+	border-radius: 999px;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1;
+	background: rgba(127, 127, 127, 0.16);
+	color: inherit;
+	vertical-align: middle;
+}
+
+.cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
+	background: color-mix(in srgb, var(--pw-accent, #2563eb) 16%, transparent);
+	color: var(--pw-accent, #2563eb);
+}
+
+html[data-darkmode="true"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge,
+html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
+	background: rgba(96, 165, 250, 0.22);
+	color: #93c5fd;
+}
+
+/* Fullwidth CBI row helper */
+.cbi-value.pw-cbi-fullwidth {
+	display: block !important;
+	width: 100% !important;
+	box-sizing: border-box;
+}
+
+.cbi-value.pw-cbi-fullwidth > .pw-cbi-fullwidth-inner {
+	margin: 0 !important;
+	width: 100% !important;
+	max-width: 100% !important;
+	min-width: 0;
+	box-sizing: border-box;
+	text-align: left;
+}
+
+/* Section Divider inside long NamedSections */
+.pw-sec-divider {
+	margin: 16px 0 10px;
+	padding: 18px 0 6px;
+	border-top: 1px solid var(--pw-sub-border);
+	border-bottom: 1px dashed rgba(127, 127, 127, 0.15);
+}
+
+.pw-sec-divider.is-first {
+	margin: 2px 0 10px;
+	padding: 0 0 6px;
+	border-top: none;
+}
+
+.pw-sec-divider-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px 12px;
+	width: 100%;
+	margin: 0;
+	padding-left: 9px;
+	border-left: 3px solid var(--pw-accent, #2563eb);
+	box-sizing: border-box;
+}
+
+.pw-sec-divider-title {
+	font-size: 13.5px;
+	font-weight: 700;
+	letter-spacing: 0.01em;
+	line-height: 1.35;
+}
+
+.pw-sec-divider-desc {
+	font-size: 12px;
+	opacity: 0.72;
+	font-weight: 400;
+}
+
+/* Unified Native LuCI Modal Overlay & .cbi-section Dialog Card */
+.pw-modal-mask {
+	position: fixed;
+	inset: 0;
+	z-index: 10050;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	box-sizing: border-box;
+	background: rgba(15, 23, 42, 0.54);
+	backdrop-filter: blur(2px);
+	-webkit-backdrop-filter: blur(2px);
+}
+
+.pw-modal-mask.is-open {
+	display: flex;
+}
+
+.cbi-section.pw-modal-card {
+	width: min(560px, 100%);
+	max-height: calc(100vh - 32px);
+	margin: 0 !important;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	box-sizing: border-box;
+	background-color: var(--pw-card-bg, #ffffff);
+	color: var(--pw-card-fg, inherit);
+	box-shadow: 0 22px 54px rgba(0, 0, 0, 0.34);
+	animation: pwModalCardIn 0.15s ease-out;
+}
+
+@keyframes pwModalCardIn {
+	from { opacity: 0; transform: translateY(6px) scale(0.985); }
+	to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.cbi-section.pw-modal-card > .cbi-section-node {
+	overflow-y: auto;
+	min-height: 0;
+	flex: 1 1 auto;
+}
+
+html[data-pw-zeropad="1"] .cbi-section.pw-modal-card > .pw-modal-footer {
+	padding: 10px var(--pw-sec-pad-x, 16px) 14px;
+}
+
+.pw-modal-footer {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 12px;
+	padding-top: 10px;
+	border-top: 1px solid var(--pw-sub-border);
+}
+
+.pw-modal-footer .cbi-button {
+	margin: 0 !important;
+}
+
+/* Native LuCI inline checkbox alignment helper */
+.pw-inline-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+	user-select: none;
+	margin: 0;
+}
+
+.pw-inline-check .cbi-checkbox {
+	display: inline-flex;
+	align-items: center;
+	margin: 0 !important;
+}
+
+.pw-adv-hidden {
+	display: none !important;
+}

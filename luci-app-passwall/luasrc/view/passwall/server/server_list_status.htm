@@ -16,20 +16,21 @@ local sectiontype = self.sectiontype
 			},
 			function(x, result) {
 				if (!result || !_servers_status[result.index]) return;
-				_servers_status[result.index].setAttribute("style","font-weight:bold;");
-				_servers_status[result.index].setAttribute("color",result.status ? "green":"red");
-				_servers_status[result.index].textContent = (result.status ? '✓' : 'X');
+				var el = _servers_status[result.index];
+				el.className = "_servers_status pw-pill " + (result.status ? "pw-pill-green" : "pw-pill-red");
+				el.textContent = (result.status ? '✓' : '✗');
 			}
 		);
 	}
 
-	var edit_btn = document.getElementById("cbi-<%=config%>-<%=sectiontype%>").getElementsByClassName("cbi-button cbi-button-edit");
+	var secRoot = document.getElementById("cbi-<%=config%>-<%=sectiontype%>");
+	var edit_btn = secRoot ? secRoot.getElementsByClassName("cbi-button cbi-button-edit") : [];
 	for (var i = 0; i < edit_btn.length; i++) {
 		try {
 			var onclick_str = edit_btn[i].getAttribute("onclick");
 			var id = onclick_str.substring(onclick_str.lastIndexOf('/') + 1, onclick_str.length - 1);
-			var new_div = '<input class="btn cbi-button cbi-button-add" type="button" value="<%:Log%>" onclick="window.open(\'' + '<%=api.url("server_log")%>' + '?id=' + encodeURIComponent(id) + '\', \'_blank\')"/>&nbsp;&nbsp;';
-			edit_btn[i].insertAdjacentHTML("beforebegin", new_div);
+			var new_btn = '<input class="btn cbi-button cbi-button-neutral" style="margin-right:4px;" type="button" value="<%:Log%>" onclick="window.open(\'' + '<%=api.url("server_log")%>' + '?id=' + encodeURIComponent(id) + '\', \'_blank\')"/>';
+			edit_btn[i].insertAdjacentHTML("beforebegin", new_btn);
 		}
 		catch(err) {
 			console.error(err);

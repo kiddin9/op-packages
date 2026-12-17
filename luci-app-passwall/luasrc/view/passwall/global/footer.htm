@@ -25,22 +25,6 @@ local sid = "@global[0]"
 #cbi-<%=appname%>-socks .td.cbi-value-field > div {
 	white-space: nowrap;
 }
-.pw-pill {
-	display: inline-block;
-	padding: 2px 9px;
-	border-radius: 999px;
-	font-size: 11.5px;
-	font-weight: 600;
-	line-height: 1.45;
-}
-.pw-pill-green { background: rgba(22, 163, 74, 0.13); color: #15803d; }
-.pw-pill-blue  { background: rgba(37, 99, 235, 0.13); color: #2563eb; }
-.pw-pill-slate { background: rgba(100, 116, 139, 0.14); color: #475569; }
-.pw-pill-red   { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
-html[data-darkmode="true"] .pw-pill-green { background: rgba(74, 222, 128, 0.18); color: #4ade80; }
-html[data-darkmode="true"] .pw-pill-blue  { background: rgba(96, 165, 250, 0.20); color: #60a5fa; }
-html[data-darkmode="true"] .pw-pill-slate { background: rgba(148, 163, 184, 0.20); color: #cbd5e1; }
-html[data-darkmode="true"] .pw-pill-red   { background: rgba(248, 113, 113, 0.22); color: #f87171; }
 code.pw-copy-proxy {
 	cursor: pointer;
 	padding: 1px 6px;
@@ -49,10 +33,11 @@ code.pw-copy-proxy {
 	transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 code.pw-copy-proxy:hover {
-	border-color: #2563eb;
-	background: rgba(37, 99, 235, 0.10);
+	border-color: var(--pw-accent, #2563eb);
+	background: color-mix(in srgb, var(--pw-accent, #2563eb) 11%, transparent);
 }
-html[data-darkmode="true"] code.pw-copy-proxy:hover {
+html[data-darkmode="true"] code.pw-copy-proxy:hover,
+html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 	border-color: #60a5fa;
 	background: rgba(96, 165, 250, 0.16);
 }
@@ -62,7 +47,6 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 		white-space: normal;
 	}
 
-	/* Use the same narrow-screen table layout across themes. */
 	#cbi-<%=appname%>-socks .cbi-section-table,
 	#cbi-<%=appname%>-socks .cbi-section-table > tbody,
 	#cbi-<%=appname%>-acl_rule .cbi-section-table,
@@ -112,7 +96,6 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 		max-width: 100%;
 	}
 
-	/* Keep the enable column compact in mobile table cards. */
 	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-name="enabled"],
 	#cbi-<%=appname%>-acl_rule .cbi-section-table-row > .td[data-name="enabled"] {
 		flex: 0 0 4.5em;
@@ -170,13 +153,11 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 		const inner = document.getElementById("cbi-<%=appname%>-" + secName);
 		if (!inner) return null;
 		const cand = (inner.closest && inner.closest(".cbi-section")) || inner;
-		// Never climb up to the tabbed parent s_global .cbi-section (which contains .cbi-tabcontainer)
 		const outer = (cand !== inner && cand.querySelector && cand.querySelector(".cbi-tabcontainer")) ? inner : cand;
 		return { inner: inner, outer: outer };
 	}
 
 	function mountCategorizedSections() {
-		// 1. Port Forwarding -> unwrap inner .cbi-section-node into forwarding tab and remove empty outer shell once
 		const fwdContainer = findTabContainer("forwarding");
 		const fwdRef = resolveSectionOuter("@global_forwarding[0]");
 		if (fwdRef) {
@@ -196,7 +177,6 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 			}
 		}
 
-		// 2. Sing-Box & Xray -> move full outer .cbi-section cards (preserving <h3> headers) into core tab
 		const coreContainer = findTabContainer("core");
 		["@global_singbox[0]", "@global_xray[0]"].forEach(function(sName) {
 			const ref = resolveSectionOuter(sName);
@@ -208,7 +188,6 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 			ref.outer.classList.add("pw-adv-mounted");
 		});
 
-		// 3. Timer/Daemon & Server-Side Entry -> move full outer .cbi-section cards to top of maintain tab
 		const maintainContainer = findTabContainer("maintain");
 		const backupSec = document.getElementById("pw_maintain_backup_sec");
 		["@global_delay[0]", "@global_other[0]"].forEach(function(sName) {
@@ -299,6 +278,8 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 	function mountMaintainSections() {
 		const logSec = document.getElementById("pw_maintain_log_sec");
 		const appSec = document.getElementById("app_version");
+		const appNode = (appSec && appSec.querySelector(".cbi-section-node")) || appSec;
+		const logNode = (logSec && logSec.querySelector(".cbi-section-node")) || logSec;
 		const maintainBox = (logSec && logSec.parentElement) || (appSec && appSec.parentElement);
 		if (!maintainBox) return;
 		let afterApp = false;
@@ -308,10 +289,10 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 				return;
 			}
 			if (!el.classList || !el.classList.contains("cbi-value")) return;
-			if (!afterApp && logSec) {
-				logSec.appendChild(el);
-			} else if (afterApp && appSec) {
-				appSec.appendChild(el);
+			if (!afterApp && logNode) {
+				logNode.appendChild(el);
+			} else if (afterApp && appNode) {
+				appNode.appendChild(el);
 			}
 		});
 	}
@@ -380,13 +361,13 @@ html[data-darkmode="true"] code.pw-copy-proxy:hover {
 					if (!result || !stEl) return;
 					if (socks) {
 						socks.textContent = result.socks_status ? "✓" : "✗";
+						socks.className = "_socks " + (result.socks_status ? "pw-text-ok" : "pw-text-danger");
 						socks.style.fontWeight = "bold";
-						socks.style.color = result.socks_status ? "#16a34a" : "#dc2626";
 					}
 					if (http) {
 						http.textContent = result.http_status ? "✓" : "✗";
+						http.className = "_http " + (result.http_status ? "pw-text-ok" : "pw-text-danger");
 						http.style.fontWeight = "bold";
-						http.style.color = result.http_status ? "#16a34a" : "#dc2626";
 					}
 				}
 			);

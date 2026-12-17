@@ -1,0 +1,159 @@
+/*
+ * Vantage updater (luci-app-vantage-updater): System -> Vantage Updates
+ *
+ * Self-contained under .vtu-app so it works with the Vantage theme, with
+ * luci-app-vantage, or under Bootstrap alone. Reads the theme's --v-*
+ * custom properties with fallbacks.
+ */
+
+.vtu-app {
+	--vtu-surface: var(--v-surface, #ffffff);
+	--vtu-surface-2: var(--v-surface-2, #f5f6f8);
+	--vtu-text: var(--v-text, #14171c);
+	--vtu-text-2: var(--v-text-2, #4a5260);
+	--vtu-text-3: var(--v-text-3, #6a7382);
+	--vtu-line: var(--v-line, rgba(20, 23, 28, .10));
+	--vtu-line-2: var(--v-line-2, rgba(20, 23, 28, .18));
+	--vtu-accent: var(--v-accent, #2563eb);
+	--vtu-accent-text: var(--v-accent-text, #1d4ed8);
+	--vtu-accent-soft: var(--v-accent-soft, rgba(37, 99, 235, .12));
+	--vtu-accent-fill: var(--v-accent-fill, #2563eb);
+	--vtu-accent-fill-hover: var(--v-accent-fill-hover, #1d4ed8);
+	--vtu-accent-fill-ink: var(--v-accent-fill-ink, #ffffff);
+	--vtu-ok-text: var(--v-ok-text, #15803d);
+	--vtu-ok-soft: var(--v-ok-soft, rgba(22, 163, 74, .12));
+	--vtu-warn-text: var(--v-warn-text, #b45309);
+	--vtu-warn-soft: var(--v-warn-soft, rgba(217, 119, 6, .14));
+	--vtu-err-text: var(--v-err-text, #b91c1c);
+	--vtu-err-soft: var(--v-err-soft, rgba(220, 38, 38, .12));
+	--vtu-focus: var(--v-focus, var(--vtu-accent));
+	--vtu-r: var(--v-r, .5rem);
+	--vtu-r-sm: var(--v-r-sm, .25rem);
+	--vtu-ctl: var(--v-ctl-h, 2.25rem);
+	--vtu-mono: var(--v-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+	--vtu-fs-micro: var(--v-fs-micro, .65625rem);
+	--vtu-fs-sm: var(--v-fs-sm, .75rem);
+	--vtu-fs-base: var(--v-fs-base, .8125rem);
+	--vtu-fs-md: var(--v-fs-md, .875rem);
+	--vtu-fs-lg: var(--v-fs-lg, 1rem);
+	--vtu-fs-xl: var(--v-fs-xl, 1.25rem);
+
+	display: flex; flex-direction: column; gap: 1rem;
+	max-width: 58rem; color: var(--vtu-text);
+}
+
+@media (pointer: coarse) {
+	.vtu-app { --vtu-ctl: var(--v-ctl-h, max(44px, 2.25rem)); }
+}
+
+.vtu-app [hidden] { display: none !important; }
+
+.vtu-app .vtu-card {
+	background: var(--vtu-surface); border: 1px solid var(--vtu-line);
+	border-radius: var(--vtu-r); padding: 1.125rem 1.25rem;
+}
+
+.vtu-app .vtu-head {
+	display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+	gap: .75rem 1rem; margin-bottom: .75rem;
+}
+.vtu-app .vtu-title-wrap { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+.vtu-app .vtu-title { margin: 0; font-size: var(--vtu-fs-xl); font-weight: 600; line-height: 1.3; }
+.vtu-app .vtu-sub { margin: 0; color: var(--vtu-text-3); font-size: var(--vtu-fs-md); line-height: 1.4; }
+
+.vtu-app .vtu-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.vtu-app .vtu-pill {
+	display: inline-flex; align-items: center; gap: .375rem;
+	padding: .1875rem .5625rem; border-radius: 999px;
+	font-size: var(--vtu-fs-sm); font-weight: 600; line-height: 1.4; white-space: nowrap;
+	background: var(--vtu-surface-2); color: var(--vtu-text-2); border: 1px solid var(--vtu-line);
+}
+.vtu-app .vtu-pill-ok { background: var(--vtu-ok-soft); color: var(--vtu-ok-text); border-color: transparent; }
+.vtu-app .vtu-pill-warn { background: var(--vtu-warn-soft); color: var(--vtu-warn-text); border-color: transparent; }
+.vtu-app .vtu-pill-err { background: var(--vtu-err-soft); color: var(--vtu-err-text); border-color: transparent; }
+.vtu-app .vtu-pill-accent { background: var(--vtu-accent-soft); color: var(--vtu-accent-text); border-color: transparent; }
+
+.vtu-app .vtu-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .75rem; }
+.vtu-app .vtu-btn {
+	display: inline-flex; align-items: center; justify-content: center; gap: .375rem;
+	min-height: var(--vtu-ctl); padding: .375rem .875rem;
+	border: 1px solid var(--vtu-line-2); border-radius: var(--vtu-r-sm);
+	background: var(--vtu-surface-2); color: var(--vtu-text);
+	font: inherit; font-size: var(--vtu-fs-md); font-weight: 500; line-height: 1.3; cursor: pointer;
+}
+.vtu-app .vtu-btn:hover:not(:disabled) { border-color: var(--vtu-accent); }
+.vtu-app .vtu-btn:focus-visible { outline: .125rem solid var(--vtu-focus); outline-offset: .125rem; }
+.vtu-app .vtu-btn:disabled { opacity: .5; cursor: not-allowed; }
+.vtu-app .vtu-btn-primary {
+	background: var(--vtu-accent-fill); color: var(--vtu-accent-fill-ink); border-color: var(--vtu-accent-fill);
+}
+.vtu-app .vtu-btn-primary:hover:not(:disabled) { background: var(--vtu-accent-fill-hover); border-color: var(--vtu-accent-fill-hover); }
+
+.vtu-app .vtu-banner {
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .625rem 1rem;
+	margin-top: .875rem; padding: .75rem .875rem;
+	border-radius: var(--vtu-r-sm); font-size: var(--vtu-fs-md); line-height: 1.45;
+	background: var(--vtu-surface-2); border: 1px solid var(--vtu-line); color: var(--vtu-text);
+}
+.vtu-app .vtu-banner-warn { background: var(--vtu-warn-soft); border-color: transparent; }
+.vtu-app .vtu-banner-ok { background: var(--vtu-ok-soft); border-color: transparent; }
+.vtu-app .vtu-banner-err { background: var(--vtu-err-soft); border-color: transparent; }
+.vtu-app .vtu-banner-text { flex: 1 1 16rem; min-width: 0; }
+.vtu-app .vtu-banner-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.vtu-app .vtu-banner a { color: var(--vtu-accent-text); text-decoration: underline; }
+
+.vtu-app .vtu-confirm {
+	margin-top: .875rem; padding: .875rem 1rem;
+	border: 1px solid var(--vtu-accent); border-radius: var(--vtu-r-sm);
+	background: var(--vtu-accent-soft);
+}
+.vtu-app .vtu-confirm-title { margin: 0 0 .375rem; font-weight: 600; font-size: var(--vtu-fs-lg); }
+.vtu-app .vtu-confirm-list { margin: 0 0 .75rem; padding-left: 1.25rem; font-family: var(--vtu-mono); font-size: var(--vtu-fs-base); line-height: 1.5; }
+
+.vtu-app .vtu-table-wrap { overflow-x: auto; margin-top: .5rem; }
+.vtu-app .vtu-table { width: 100%; border-collapse: collapse; font-size: var(--vtu-fs-md); }
+.vtu-app .vtu-table th {
+	text-align: left; padding: .5rem .625rem; border-bottom: 1px solid var(--vtu-line-2);
+	color: var(--vtu-text-3); font-size: var(--vtu-fs-sm); font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+}
+.vtu-app .vtu-table td { padding: .5625rem .625rem; border-bottom: 1px solid var(--vtu-line); vertical-align: middle; }
+.vtu-app .vtu-table tbody tr:last-child td { border-bottom: 0; }
+.vtu-app .vtu-mono { font-family: var(--vtu-mono); font-size: var(--vtu-fs-base); overflow-wrap: anywhere; }
+.vtu-app .vtu-muted { color: var(--vtu-text-3); }
+.vtu-app .vtu-version-label { display: none; }
+
+/* Give the two versions a line of their own on phones. */
+@media (max-width: 720px) {
+	.vtu-app .vtu-table, .vtu-app .vtu-table tbody { display: block; }
+	.vtu-app .vtu-table thead {
+		position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+	}
+	.vtu-app .vtu-table tbody tr {
+		display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: .5rem; padding: .875rem 0; border-top: 1px solid var(--vtu-line);
+	}
+	.vtu-app .vtu-table tbody td { padding: 0; border: 0; }
+	.vtu-app .vtu-table td:first-child, .vtu-app .vtu-table td:last-child { grid-column: 1 / -1; }
+	.vtu-app .vtu-table td:first-child { font-weight: 600; }
+	.vtu-app .vtu-version-label {
+		display: block; color: var(--vtu-text-3); font-family: system-ui, sans-serif;
+		font-size: var(--vtu-fs-sm); margin-bottom: .125rem;
+	}
+}
+
+.vtu-app .vtu-log-head {
+	display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+	margin-bottom: .5rem;
+}
+.vtu-app .vtu-log-title { margin: 0; font-size: var(--vtu-fs-lg); font-weight: 600; }
+.vtu-app .vtu-log {
+	margin: 0; padding: .75rem .875rem; max-height: 20rem; overflow: auto;
+	border: 1px solid var(--vtu-line); border-radius: var(--vtu-r-sm);
+	background: var(--vtu-surface-2); color: var(--vtu-text);
+	font-family: var(--vtu-mono); font-size: var(--vtu-fs-sm); line-height: 1.45;
+	white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+	.vtu-app .vtu-btn:focus-visible { outline: .125rem solid CanvasText; outline-offset: .125rem; }
+}

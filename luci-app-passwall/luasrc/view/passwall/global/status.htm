@@ -2,6 +2,7 @@
 local map = self.map
 local api = map.api
 local xml = require "luci.xml"
+local section_tag = api.is_js_luci() and "div" or "fieldset"
 
 local init_normal_count = 0
 map:foreach("nodes", function(n)
@@ -13,14 +14,12 @@ end)
 local init_enabled = map:get("@global[0]", "enabled") == "1"
 local init_node_id = map:get("@global[0]", "node") or ""
 local init_node_label = translate("Not Set")
-local init_is_simple = false
 local init_is_shunt = false
 local init_fo_enabled = map:get("@global[0]", "failover_enable") == "1"
 if init_node_id ~= "" then
 	local nsec = map:get(init_node_id)
 	if nsec then
 		init_is_shunt = (nsec.protocol == "_shunt")
-		init_is_simple = init_is_shunt
 		if init_is_shunt then
 			local s_title = translate("Simple Shunt")
 			local eff_def = nsec.default_node
@@ -80,11 +79,6 @@ end
 -%>
 
 <style>
-	#_passwall_status_fieldset.pw-status-card {
-		padding: 10px 14px !important;
-		margin-bottom: 12px;
-		box-sizing: border-box;
-	}
 	.pw-bar-row {
 		display: flex;
 		align-items: center;
@@ -96,9 +90,9 @@ end
 	}
 	.pw-bar-net {
 		flex-wrap: nowrap;
-		margin-top: 8px;
-		padding-top: 8px;
-		border-top: 1px solid rgba(148, 163, 184, 0.22);
+		margin-top: 10px;
+		padding-top: 10px;
+		border-top: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
 	}
 	.pw-status-left {
 		display: flex;
@@ -118,7 +112,7 @@ end
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
-		padding: 2px 8px;
+		padding: 2px 9px;
 		border-radius: 999px;
 		font-size: 11.5px;
 		font-weight: 600;
@@ -159,7 +153,7 @@ end
 	.pw-outbound-wrap {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
+		gap: 6px;
 		font-size: 13px;
 		line-height: 1.45;
 		min-width: 0;
@@ -193,18 +187,18 @@ end
 		flex: 0 1 auto;
 		min-width: 0;
 		overflow: hidden;
-		padding: 3px 9px 3px 6px;
+		padding: 4px 10px 4px 7px;
 		border-radius: 7px;
-		border: 1px solid rgba(148, 163, 184, 0.24);
-		background: rgba(148, 163, 184, 0.07);
+		border: 1px solid var(--pw-sub-border, rgba(148, 163, 184, 0.24));
+		background: var(--pw-sub-surface, rgba(148, 163, 184, 0.06));
 		cursor: pointer;
 		font-size: 12.5px;
 		line-height: 1.4;
 		transition: background 0.15s ease, border-color 0.15s ease;
 	}
 	.pw-ip-capsule:hover {
-		background: rgba(148, 163, 184, 0.14);
-		border-color: rgba(148, 163, 184, 0.38);
+		background: var(--pw-sub-surface-hover, rgba(148, 163, 184, 0.13));
+		border-color: rgba(148, 163, 184, 0.4);
 	}
 	.pw-flag {
 		width: 22px;
@@ -276,16 +270,13 @@ end
 		flex-shrink: 0;
 	}
 	.pw-probe-chip {
-		appearance: none;
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
-		padding: 3px 8px;
+		gap: 5px;
+		padding: 4px 9px;
 		border-radius: 7px;
-		border: 1px solid rgba(148, 163, 184, 0.24);
-		background: rgba(148, 163, 184, 0.06);
-		color: inherit;
-		font-family: inherit;
+		border: 1px solid var(--pw-sub-border, rgba(148, 163, 184, 0.24));
+		background: var(--pw-sub-surface, rgba(148, 163, 184, 0.06));
 		font-size: 12px;
 		line-height: 1.4;
 		cursor: pointer;
@@ -293,8 +284,8 @@ end
 		margin: 0;
 	}
 	.pw-probe-chip:hover {
-		background: rgba(148, 163, 184, 0.14);
-		border-color: rgba(148, 163, 184, 0.4);
+		background: var(--pw-sub-surface-hover, rgba(148, 163, 184, 0.14));
+		border-color: rgba(148, 163, 184, 0.42);
 	}
 	.pw-probe-ico {
 		width: 13px;
@@ -313,8 +304,8 @@ end
 		white-space: nowrap;
 	}
 	.pw-probe-val.is-busy {
-		opacity: 0.9;
-		color: #3b82f6;
+		opacity: 0.95;
+		color: var(--pw-accent, #3b82f6);
 	}
 	.pw-probe-val.is-ok {
 		opacity: 1;
@@ -328,33 +319,15 @@ end
 		opacity: 1;
 		color: #dc2626;
 	}
-	.pw-probe-all {
-		appearance: none;
-		display: inline-flex;
-		align-items: center;
-		padding: 3px 9px;
-		border-radius: 7px;
-		border: 1px solid rgba(59, 130, 246, 0.35);
-		background: rgba(59, 130, 246, 0.09);
-		color: #2563eb;
-		font-family: inherit;
-		font-size: 12px;
-		font-weight: 600;
-		line-height: 1.4;
-		cursor: pointer;
-		transition: background 0.15s ease;
-		margin: 0;
-		white-space: nowrap;
-	}
-	.pw-probe-all:hover {
-		background: rgba(59, 130, 246, 0.17);
+	.pw-probe-group .pw-probe-all-btn {
+		margin: 0 !important;
 	}
 	.pw-quickstart {
-		margin-top: 8px;
+		margin-top: 10px;
 		padding: 12px 14px;
 		border-radius: 8px;
-		border: 1px solid rgba(59, 130, 246, 0.35);
-		background: rgba(59, 130, 246, 0.06);
+		border: 1px solid color-mix(in srgb, var(--pw-accent, #3b82f6) 35%, transparent);
+		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 6%, transparent);
 	}
 	.pw-quickstart-head {
 		display: flex;
@@ -373,15 +346,12 @@ end
 		margin-bottom: 8px;
 		line-height: 1.5;
 	}
-	.pw-quickstart textarea {
+	.pw-quickstart textarea.cbi-input-textarea {
 		width: 100%;
 		box-sizing: border-box;
-		min-height: 72px;
-		font-family: monospace;
+		min-height: 76px;
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 12.5px;
-		padding: 8px 10px;
-		border-radius: 6px;
-		border: 1px solid rgba(128, 128, 128, 0.35);
 		margin-bottom: 8px;
 	}
 	.pw-quickstart-foot {
@@ -398,44 +368,47 @@ end
 		gap: 10px 14px;
 		font-size: 12.5px;
 	}
-	.pw-quickstart-opts input[type="text"] {
-		width: 9.5em !important;
-		min-width: 7em !important;
+	.pw-quickstart-opts input.cbi-input-text {
+		width: 140px !important;
+		min-width: 100px !important;
 	}
 
-	html[data-darkmode="true"] .pw-daemon.is-on {
+	html[data-darkmode="true"] .pw-daemon.is-on,
+	html[data-pw-dark="1"] .pw-daemon.is-on {
 		background: rgba(34, 197, 94, 0.18);
 		color: #4ade80;
 	}
-	html[data-darkmode="true"] .pw-daemon.is-wait {
+	html[data-darkmode="true"] .pw-daemon.is-wait,
+	html[data-pw-dark="1"] .pw-daemon.is-wait {
 		background: rgba(245, 158, 11, 0.2);
 		color: #fbbf24;
 	}
-	html[data-darkmode="true"] .pw-daemon.is-off {
+	html[data-darkmode="true"] .pw-daemon.is-off,
+	html[data-pw-dark="1"] .pw-daemon.is-off {
 		background: rgba(248, 113, 113, 0.18);
 		color: #f87171;
 	}
-	html[data-darkmode="true"] .pw-daemon.is-idle {
+	html[data-darkmode="true"] .pw-daemon.is-idle,
+	html[data-pw-dark="1"] .pw-daemon.is-idle {
 		background: rgba(148, 163, 184, 0.18);
 		color: #94a3b8;
 	}
-	html[data-darkmode="true"] .pw-flag-txt {
+	html[data-darkmode="true"] .pw-flag-txt,
+	html[data-pw-dark="1"] .pw-flag-txt {
 		background: rgba(148, 163, 184, 0.24);
 		color: #f1f5f9;
 	}
-	html[data-darkmode="true"] .pw-probe-val.is-ok {
+	html[data-darkmode="true"] .pw-probe-val.is-ok,
+	html[data-pw-dark="1"] .pw-probe-val.is-ok {
 		color: #4ade80;
 	}
-	html[data-darkmode="true"] .pw-probe-val.is-warn {
+	html[data-darkmode="true"] .pw-probe-val.is-warn,
+	html[data-pw-dark="1"] .pw-probe-val.is-warn {
 		color: #fbbf24;
 	}
-	html[data-darkmode="true"] .pw-probe-val.is-err {
+	html[data-darkmode="true"] .pw-probe-val.is-err,
+	html[data-pw-dark="1"] .pw-probe-val.is-err {
 		color: #f87171;
-	}
-	html[data-darkmode="true"] .pw-probe-all {
-		border-color: rgba(96, 165, 250, 0.4);
-		background: rgba(59, 130, 246, 0.16);
-		color: #60a5fa;
 	}
 
 	@media screen and (max-width: 860px) {
@@ -458,7 +431,7 @@ end
 		}
 	}
 	.pw-mode-badge {
-		padding: 1px 7px;
+		padding: 1px 8px;
 		border-radius: 999px;
 		font-size: 11px;
 		font-weight: 600;
@@ -472,118 +445,121 @@ end
 		background: rgba(139, 92, 246, 0.13);
 		color: #7c3aed;
 	}
-	html[data-darkmode="true"] .pw-mode-badge {
+	html[data-darkmode="true"] .pw-mode-badge,
+	html[data-pw-dark="1"] .pw-mode-badge {
 		background: rgba(148, 163, 184, 0.18);
 		color: #cbd5e1;
 	}
-	html[data-darkmode="true"] .pw-mode-badge.is-rh {
+	html[data-darkmode="true"] .pw-mode-badge.is-rh,
+	html[data-pw-dark="1"] .pw-mode-badge.is-rh {
 		background: rgba(167, 139, 250, 0.2);
 		color: #c4b5fd;
 	}
-	html[data-darkmode="true"] #pw_fo_guard_badge { color: #60a5fa !important; background: rgba(96, 165, 250, 0.16) !important; }
 </style>
 
-<div id="_passwall_status_fieldset" class="cbi-section pw-status-card">
-	<div class="pw-bar-row pw-bar-top">
-		<div class="pw-status-left">
-			<div class="pw-daemon-group">
-				<span id="status_tcp" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="TCP: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
-					<span class="pw-dot"></span>TCP
-				</span>
-				<span id="status_udp" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="UDP: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
-					<span class="pw-dot"></span>UDP
-				</span>
-				<span id="status_dns" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="DNS: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
-					<span class="pw-dot"></span>DNS
-				</span>
+<<%=section_tag%> id="_passwall_status_fieldset" class="cbi-section">
+	<div class="cbi-section-node pw-pad-node">
+		<div class="pw-bar-row pw-bar-top">
+			<div class="pw-status-left">
+				<div class="pw-daemon-group">
+					<span id="status_tcp" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="TCP: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
+						<span class="pw-dot"></span>TCP
+					</span>
+					<span id="status_udp" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="UDP: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
+						<span class="pw-dot"></span>UDP
+					</span>
+					<span id="status_dns" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="DNS: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
+						<span class="pw-dot"></span>DNS
+					</span>
+				</div>
+				<span class="pw-vsep"></span>
+				<div class="pw-outbound-wrap">
+					<span class="pw-outbound-lbl"><%:Active Outbound%>:</span>
+					<span id="pw_active_route_txt" class="pw-outbound-val"><a href="<%=init_route_href%>" style="font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:2px;" title="<%=xml.pcdata(init_route_tip)%>"><%=xml.pcdata(init_node_label)%></a></span>
+					<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwJumpRoutingMode();return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Proxy Routing Preset%>"><%=xml.pcdata(init_mode_badge)%></a>
+					<a id="pw_fo_guard_badge" class="pw-pill pw-pill-blue" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
+				</div>
 			</div>
-			<span class="pw-vsep"></span>
-			<div class="pw-outbound-wrap">
-				<span class="pw-outbound-lbl"><%:Active Outbound%>:</span>
-				<span id="pw_active_route_txt" class="pw-outbound-val"><a href="<%=init_route_href%>" style="font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:2px;" title="<%=xml.pcdata(init_route_tip)%>"><%=xml.pcdata(init_node_label)%></a></span>
-				<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwJumpRoutingMode();return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Proxy Routing Preset%>"><%=xml.pcdata(init_mode_badge)%></a>
-				<a id="pw_fo_guard_badge" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(37,99,235,0.13);color:#2563eb;text-decoration:none;white-space:nowrap;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
+			<div class="pw-ctrl-actions">
+				<input id="pw_quick_toggle_btn" class="btn cbi-button <%=init_enabled and 'cbi-button-remove' or 'cbi-button-apply'%>" type="button" onclick="pwQuickToggle()" value="<%=init_enabled and translate('Pause Service') or translate('Start Now')%>" />
+				<input id="pw_quick_restart_btn" class="btn cbi-button cbi-button-reload" type="button" style="<%=init_enabled and '' or 'display:none;'%>" onclick="pwQuickRestart(this)" value="<%:Restart Service%>" />
+				<input class="btn cbi-button cbi-button-add" type="button" onclick="pwToggleQuickSetup()" value="<%:Quick Import%>" />
 			</div>
-		</div>
-		<div class="pw-ctrl-actions">
-			<input id="pw_quick_toggle_btn" class="btn cbi-button <%=init_enabled and 'cbi-button-remove' or 'cbi-button-apply'%>" type="button" onclick="pwQuickToggle()" value="<%=init_enabled and translate('Pause Service') or translate('Start Now')%>" />
-			<input id="pw_quick_restart_btn" class="btn cbi-button cbi-button-reload" type="button" style="<%=init_enabled and '' or 'display:none;'%>" onclick="pwQuickRestart(this)" value="<%:Restart Service%>" />
-			<input class="btn cbi-button cbi-button-add" type="button" onclick="pwToggleQuickSetup()" value="<%:Quick Import%>" />
-		</div>
-	</div>
-
-	<div id="_pw_quickstart_box" class="pw-quickstart" style="<%=init_normal_count == 0 and '' or 'display:none;'%>">
-		<div class="pw-quickstart-head">
-			<span class="pw-quickstart-title">⚡ <%:Quick Start & One-Click Import%></span>
-			<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById('_pw_quickstart_box').style.display='none'"><%:Hide%></a>
-		</div>
-		<div class="pw-quickstart-desc">
-			<%:Paste an airport subscription URL (https://...), node share links (vless://, hy2://, vmess://, ss://, trojan://, etc., one per line), or Clash YAML below. PassWall will automatically recognize the format, select the first available proxy node, and start PassWall in one click.%>
-		</div>
-		<textarea id="pw_qs_input" placeholder="https://example.com/api/v1/client/subscribe?token=...&#10;vless://uuid@server:443?security=reality...#HK-01&#10;hy2://password@server:443?...#SG-01"></textarea>
-		<div class="pw-quickstart-foot">
-			<div class="pw-quickstart-opts">
-				<label style="display:inline-flex;align-items:center;gap:5px;">
-					<span><%:Remark / Group%>:</span>
-					<input id="pw_qs_group" class="cbi-input-text" type="text" placeholder="<%:Optional%>" />
-				</label>
-			</div>
-			<div>
-				<input id="pw_qs_submit_btn" class="btn cbi-button cbi-button-apply" type="button" onclick="pwSubmitQuickSetup(this)" value="<%:Import & Start Now%>" />
-			</div>
-		</div>
-	</div>
-
-	<div class="pw-bar-row pw-bar-net">
-		<div id="pw_ip_capsule" class="pw-ip-capsule" onclick="pwRefreshIp(true)" title="<%:Click to refresh exit IP%>">
-			<span class="pw-flag">
-				<img id="pw_flag_img" src="/luci-static/passwall/flags/loading.svg" alt="" />
-				<span id="pw_flag_txt" class="pw-flag-txt"></span>
-			</span>
-			<span id="pw_ip_addr" class="pw-ip-addr"><%:Fetching exit IP...%></span>
-			<span id="pw_ip_geo" class="pw-ip-geo"></span>
-			<span class="pw-ip-refresh" aria-hidden="true">↻</span>
 		</div>
 
-		<div class="pw-probe-group">
-			<button type="button" class="pw-probe-chip" onclick="check_connect('aliyun', 'https://www.aliyun.com/')" title="<%:HTTP request latency, for reference only%>">
-				<svg class="pw-probe-ico" viewBox="0 0 1653 1653" aria-hidden="true">
-					<g transform="translate(0, 314.5)" fill="#F76E05">
-						<path d="M295.63 783.63a74.9 74.9 0 0 1-59.72-72.59V311.81a77.54 77.54 0 0 1 59.72-72.59l370.7-80.34 38.93-158.87H274.85A272.87 272.87 0 0 0 .16 272.87v471.83a276.66 276.66 0 0 0 274.68 274.85h430.42L666.33 861.34zM1374.23.01H940.52l39.59 158.87 370.7 80.34a75.06 75.06 0 0 1 59.72 72.59v399.24a77.87 77.87 0 0 1-59.72 72.59l-370.7 80.34-39.59 158.87h433.72a275.01 275.01 0 0 0 275.67-275.51V272.87A276.17 276.17 0 0 0 1374.23.01z"/>
-						<path d="M666.33 490.64h316.26v38.93H666.33z"/>
-					</g>
-				</svg>
-				<span class="pw-probe-name"><%:AliCloud%></span>
-				<span id="_aliyun_status" class="pw-probe-val">--</span>
-			</button>
-			<button type="button" class="pw-probe-chip" onclick="check_connect('google', 'https://www.google.com/generate_204')" title="<%:HTTP request latency, for reference only%>">
-				<svg class="pw-probe-ico" viewBox="0 0 24 24" aria-hidden="true">
-					<path d="M23 12.245c0-.905-.075-1.565-.236-2.25h-10.54v4.083h6.186c-.124 1.014-.797 2.542-2.294 3.569l-.021.136 3.332 2.53.23.022C21.779 18.417 23 15.593 23 12.245z" fill="#4285F4"/>
-					<path d="M12.225 23c3.03 0 5.574-.978 7.433-2.665l-3.542-2.688c-.948.648-2.22 1.1-3.891 1.1a6.745 6.745 0 01-6.386-4.572l-.132.011-3.465 2.628-.045.124C4.043 20.531 7.835 23 12.225 23z" fill="#34A853"/>
-					<path d="M5.84 14.175A6.65 6.65 0 015.463 12c0-.758.138-1.491.361-2.175l-.006-.147-3.508-2.67-.115.054A10.831 10.831 0 001 12c0 1.772.436 3.447 1.197 4.938l3.642-2.763z" fill="#FBBC05"/>
-					<path d="M12.225 5.253c2.108 0 3.529.892 4.34 1.638l3.167-3.031C17.787 2.088 15.255 1 12.225 1 7.834 1 4.043 3.469 2.197 7.062l3.63 2.763a6.77 6.77 0 016.398-4.572z" fill="#EB4335"/>
-				</svg>
-				<span class="pw-probe-name">Google</span>
-				<span id="_google_status" class="pw-probe-val">--</span>
-			</button>
-			<button type="button" class="pw-probe-chip" onclick="check_connect('github', 'https://github.com/')" title="<%:HTTP request latency, for reference only%>">
-				<svg class="pw-probe-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-					<path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
-				</svg>
-				<span class="pw-probe-name">GitHub</span>
-				<span id="_github_status" class="pw-probe-val">--</span>
-			</button>
-			<button type="button" class="pw-probe-chip" onclick="check_connect('youtube', 'https://www.youtube.com/generate_204')" title="<%:HTTP request latency, for reference only%>">
-				<svg class="pw-probe-ico" viewBox="0 0 24 24" aria-hidden="true">
-					<circle cx="12" cy="12" r="11" fill="#FF0033"/>
-					<path d="M16.2 12L9.9 15.7V8.3L16.2 12z" fill="#FFFFFF"/>
-				</svg>
-				<span class="pw-probe-name">YouTube</span>
-				<span id="_youtube_status" class="pw-probe-val">--</span>
-			</button>
-			<button type="button" class="pw-probe-all" onclick="pwCheckAllSites()" title="<%:Test All Connectivity%>">
-				<%:Latency Test%>
-			</button>
+		<div id="_pw_quickstart_box" class="pw-quickstart" style="<%=init_normal_count == 0 and '' or 'display:none;'%>">
+			<div class="pw-quickstart-head">
+				<span class="pw-quickstart-title">⚡ <%:Quick Start & One-Click Import%></span>
+				<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById('_pw_quickstart_box').style.display='none'"><%:Hide%></a>
+			</div>
+			<div class="pw-quickstart-desc">
+				<%:Paste an airport subscription URL (https://...), node share links (vless://, hy2://, vmess://, ss://, trojan://, etc., one per line), or Clash YAML below. PassWall will automatically recognize the format, select the first available proxy node, and start PassWall in one click.%>
+			</div>
+			<textarea id="pw_qs_input" class="cbi-input-textarea" placeholder="https://example.com/api/v1/client/subscribe?token=...&#10;vless://uuid@server:443?security=reality...#HK-01&#10;hy2://password@server:443?...#SG-01"></textarea>
+			<div class="pw-quickstart-foot">
+				<div class="pw-quickstart-opts">
+					<label style="display:inline-flex;align-items:center;gap:6px;margin:0;">
+						<span><%:Remark / Group%>:</span>
+						<input id="pw_qs_group" class="cbi-input-text" type="text" placeholder="<%:Optional%>" />
+					</label>
+				</div>
+				<div>
+					<input id="pw_qs_submit_btn" class="btn cbi-button cbi-button-apply" type="button" onclick="pwSubmitQuickSetup(this)" value="<%:Import & Start Now%>" />
+				</div>
+			</div>
+		</div>
+
+		<div class="pw-bar-row pw-bar-net">
+			<div id="pw_ip_capsule" class="pw-ip-capsule" onclick="pwRefreshIp(true)" title="<%:Click to refresh exit IP%>">
+				<span class="pw-flag">
+					<img id="pw_flag_img" src="/luci-static/passwall/flags/loading.svg" alt="" />
+					<span id="pw_flag_txt" class="pw-flag-txt"></span>
+				</span>
+				<span id="pw_ip_addr" class="pw-ip-addr"><%:Fetching exit IP...%></span>
+				<span id="pw_ip_geo" class="pw-ip-geo"></span>
+				<span class="pw-ip-refresh" aria-hidden="true">↻</span>
+			</div>
+
+			<div class="pw-probe-group">
+				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('aliyun', 'https://www.aliyun.com/')" title="<%:HTTP request latency, for reference only%>">
+					<svg class="pw-probe-ico" viewBox="0 0 1653 1653" aria-hidden="true">
+						<g transform="translate(0, 314.5)" fill="#F76E05">
+							<path d="M295.63 783.63a74.9 74.9 0 0 1-59.72-72.59V311.81a77.54 77.54 0 0 1 59.72-72.59l370.7-80.34 38.93-158.87H274.85A272.87 272.87 0 0 0 .16 272.87v471.83a276.66 276.66 0 0 0 274.68 274.85h430.42L666.33 861.34zM1374.23.01H940.52l39.59 158.87 370.7 80.34a75.06 75.06 0 0 1 59.72 72.59v399.24a77.87 77.87 0 0 1-59.72 72.59l-370.7 80.34-39.59 158.87h433.72a275.01 275.01 0 0 0 275.67-275.51V272.87A276.17 276.17 0 0 0 1374.23.01z"/>
+							<path d="M666.33 490.64h316.26v38.93H666.33z"/>
+						</g>
+					</svg>
+					<span class="pw-probe-name"><%:AliCloud%></span>
+					<span id="_aliyun_status" class="pw-probe-val">--</span>
+				</button>
+				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('google', 'https://www.google.com/generate_204')" title="<%:HTTP request latency, for reference only%>">
+					<svg class="pw-probe-ico" viewBox="0 0 24 24" aria-hidden="true">
+						<path d="M23 12.245c0-.905-.075-1.565-.236-2.25h-10.54v4.083h6.186c-.124 1.014-.797 2.542-2.294 3.569l-.021.136 3.332 2.53.23.022C21.779 18.417 23 15.593 23 12.245z" fill="#4285F4"/>
+						<path d="M12.225 23c3.03 0 5.574-.978 7.433-2.665l-3.542-2.688c-.948.648-2.22 1.1-3.891 1.1a6.745 6.745 0 01-6.386-4.572l-.132.011-3.465 2.628-.045.124C4.043 20.531 7.835 23 12.225 23z" fill="#34A853"/>
+						<path d="M5.84 14.175A6.65 6.65 0 015.463 12c0-.758.138-1.491.361-2.175l-.006-.147-3.508-2.67-.115.054A10.831 10.831 0 001 12c0 1.772.436 3.447 1.197 4.938l3.642-2.763z" fill="#FBBC05"/>
+						<path d="M12.225 5.253c2.108 0 3.529.892 4.34 1.638l3.167-3.031C17.787 2.088 15.255 1 12.225 1 7.834 1 4.043 3.469 2.197 7.062l3.63 2.763a6.77 6.77 0 016.398-4.572z" fill="#EB4335"/>
+					</svg>
+					<span class="pw-probe-name">Google</span>
+					<span id="_google_status" class="pw-probe-val">--</span>
+				</button>
+				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('github', 'https://github.com/')" title="<%:HTTP request latency, for reference only%>">
+					<svg class="pw-probe-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+						<path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.26 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+					</svg>
+					<span class="pw-probe-name">GitHub</span>
+					<span id="_github_status" class="pw-probe-val">--</span>
+				</button>
+				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('youtube', 'https://www.youtube.com/generate_204')" title="<%:HTTP request latency, for reference only%>">
+					<svg class="pw-probe-ico" viewBox="0 0 24 24" aria-hidden="true">
+						<circle cx="12" cy="12" r="11" fill="#FF0033"/>
+						<path d="M16.2 12L9.9 15.7V8.3L16.2 12z" fill="#FFFFFF"/>
+					</svg>
+					<span class="pw-probe-name">YouTube</span>
+					<span id="_youtube_status" class="pw-probe-val">--</span>
+				</button>
+				<button type="button" class="btn cbi-button cbi-button-action pw-probe-all-btn" onclick="pwCheckAllSites()" title="<%:Test All Connectivity%>">
+					<%:Latency Test%>
+				</button>
+			</div>
 		</div>
 	</div>
 
@@ -595,7 +571,6 @@ end
 			var SIMPLE_SHUNT_BASE = '<%=api.url("simple_shunt")%>';
 			var FAILOVER_URL = '<%=api.url("failover")%>';
 			var NODE_LIST_URL = '<%=api.url("node_list")%>';
-			var NODE_CFG_URL = '<%=api.url("node_config")%>';
 			var ipFetching = false;
 			var ipTimer = null;
 			var lastSvcSig = null;
@@ -738,7 +713,6 @@ end
 				if (routeTxt) {
 					routeTxt.textContent = "";
 					var a = document.createElement("a");
-					var nid = data.run_node_id || "";
 					if (data.is_failover) {
 						a.href = FAILOVER_URL;
 						a.title = "<%:Smart Optimal%>";
@@ -767,7 +741,7 @@ end
 				}
 				var foBadge = document.getElementById("pw_fo_guard_badge");
 				if (foBadge) {
-					foBadge.style.display = (data.failover_active && !data.is_failover) ? "inline-block" : "none";
+					foBadge.style.display = (data.failover_active && !data.is_failover) ? "inline-flex" : "none";
 					foBadge.textContent = "<%:Smart Optimal%>" + (data.failover_rtt ? (" · " + data.failover_rtt + "ms") : "");
 				}
 
@@ -985,4 +959,4 @@ end
 		})();
 		//]]>
 	</script>
-</div>
+</<%=section_tag%>>

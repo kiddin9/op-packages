@@ -144,9 +144,9 @@ o.cfgvalue = function(self, section)
 			.pw-subcfg-last { display:inline-block; margin-left:8px; padding:2px 9px; border-radius:999px; font-size:12px; background:rgba(22,163,74,0.12); color:#15803d; vertical-align:middle; }
 			.pw-subcfg-last.is-fail { background:rgba(239,68,68,0.13); color:#dc2626; font-weight:600; }
 			.pw-subcfg-last.is-muted { background:rgba(100,116,139,0.13); color:#64748b; }
-			html[data-darkmode="true"] .pw-subcfg-last { background:rgba(74,222,128,0.18); color:#4ade80; }
-			html[data-darkmode="true"] .pw-subcfg-last.is-fail { background:rgba(248,113,113,0.22); color:#f87171; }
-			html[data-darkmode="true"] .pw-subcfg-last.is-muted { background:rgba(148,163,184,0.18); color:#cbd5e1; }
+			html[data-darkmode="true"] .pw-subcfg-last, html[data-pw-dark="1"] .pw-subcfg-last { background:rgba(74,222,128,0.18); color:#4ade80; }
+			html[data-darkmode="true"] .pw-subcfg-last.is-fail, html[data-pw-dark="1"] .pw-subcfg-last.is-fail { background:rgba(248,113,113,0.22); color:#f87171; }
+			html[data-darkmode="true"] .pw-subcfg-last.is-muted, html[data-pw-dark="1"] .pw-subcfg-last.is-muted { background:rgba(148,163,184,0.18); color:#cbd5e1; }
 		</style>
 		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
 			<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />
@@ -249,7 +249,7 @@ o.cfgvalue = function(self, section)
 		or (raw_ua ~= "" and raw_ua ~= "passwall")
 		or ((m:get(section, "allowInsecure") or "0") == "1")
 	return string.format([[
-		<button type="button" class="pw-collapse-btn" id="pw_btn_sub_cfg_adv"
+		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_sub_cfg_adv"
 			onclick='window.pwToggleCollapsible("pw_btn_sub_cfg_adv", %s)'
 			data-show-text="%s" data-hide-text="%s">%s ▾</button>
 		<div class="cbi-value-description">%s</div>

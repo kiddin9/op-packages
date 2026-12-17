@@ -2,52 +2,15 @@
 local api = require "luci.passwall.api"
 -%>
 <style>
-.pw-sub-modal-mask {
-	position: fixed;
-	inset: 0;
-	z-index: 10050;
-	display: none;
-	align-items: center;
-	justify-content: center;
-	padding: 16px;
-	box-sizing: border-box;
-	background: rgba(15, 23, 42, 0.6);
-	backdrop-filter: blur(2px);
-	-webkit-backdrop-filter: blur(2px);
-}
-.pw-sub-modal-mask.is-open {
-	display: flex;
-}
-.pw-sub-modal-card {
-	width: min(880px, 100%);
-	max-height: calc(100vh - 32px);
-	display: flex;
-	flex-direction: column;
-	box-sizing: border-box;
-	padding: 20px 24px 22px;
-	border-radius: 14px;
-	background: #ffffff;
-	color: #0f172a;
-	border: 1px solid rgba(15, 23, 42, 0.08);
-	box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
-	animation: pwSubModalIn 0.16s ease-out;
-}
-.pw-sub-modal-card.is-dark {
-	background: #1e293b;
-	color: #f8fafc;
-	border-color: rgba(148, 163, 184, 0.2);
-	box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-}
-@keyframes pwSubModalIn {
-	from { opacity: 0; transform: translateY(8px) scale(0.985); }
-	to { opacity: 1; transform: translateY(0) scale(1); }
+.cbi-section.pw-modal-card.pw-sub-modal-card {
+	width: min(860px, 100%);
 }
 .pw-sub-modal-head {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	margin-bottom: 10px;
+	margin-bottom: 8px;
 }
 .pw-sub-modal-title-wrap {
 	display: flex;
@@ -56,24 +19,23 @@ local api = require "luci.passwall.api"
 	min-width: 0;
 }
 .pw-sub-modal-title {
-	margin: 0;
-	font-size: 19px;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: none !important;
+	background: transparent !important;
+	font-size: 17px;
 	font-weight: 700;
-	line-height: 1.3;
+	line-height: 1.35;
 	color: inherit;
 }
 .pw-sub-spinner {
 	width: 16px;
 	height: 16px;
 	border-radius: 50%;
-	border: 2.2px solid rgba(37, 99, 235, 0.22);
-	border-top-color: #2563eb;
+	border: 2.2px solid rgba(127, 127, 127, 0.25);
+	border-top-color: var(--pw-accent, #2563eb);
 	animation: pwSubSpin 0.75s linear infinite;
 	flex-shrink: 0;
-}
-.pw-sub-modal-card.is-dark .pw-sub-spinner {
-	border-color: rgba(96, 165, 250, 0.22);
-	border-top-color: #60a5fa;
 }
 @keyframes pwSubSpin {
 	to { transform: rotate(360deg); }
@@ -84,53 +46,27 @@ local api = require "luci.passwall.api"
 	gap: 8px;
 	flex-shrink: 0;
 }
-.pw-sub-btn {
-	appearance: none;
-	border: none;
-	border-radius: 7px;
-	padding: 6px 15px;
-	font-size: 13.5px;
-	font-weight: 600;
-	line-height: 1.4;
-	cursor: pointer;
-	transition: background 0.15s ease, opacity 0.15s ease;
-}
-.pw-sub-btn-close {
-	background: #334155;
-	color: #ffffff !important;
-}
-.pw-sub-btn-close:hover {
-	background: #1e293b;
-}
-.pw-sub-modal-card.is-dark .pw-sub-btn-close {
-	background: #475569;
-}
-.pw-sub-modal-card.is-dark .pw-sub-btn-close:hover {
-	background: #64748b;
-}
-.pw-sub-btn-primary {
-	background: #2563eb;
-	color: #ffffff !important;
-}
-.pw-sub-btn-primary:hover {
-	background: #1d4ed8;
+.pw-sub-modal-actions .cbi-button {
+	margin: 0 !important;
 }
 .pw-sub-status-bar {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 10px;
-	margin: 2px 0 14px;
+	margin: 2px 0 12px;
 	min-height: 26px;
 }
+.pw-sub-status-bar .cbi-button {
+	margin: 0 !important;
+}
 .pw-sub-status-text {
-	font-size: 17px;
+	font-size: 15px;
 	font-weight: 700;
 	line-height: 1.45;
 }
 .pw-sub-status-text.is-running {
-	color: #2563eb;
-	font-size: 15.5px;
+	color: var(--pw-accent, #2563eb);
 }
 .pw-sub-status-text.is-ok {
 	color: #16a34a;
@@ -140,40 +76,27 @@ local api = require "luci.passwall.api"
 }
 .pw-sub-status-text.is-error {
 	color: #dc2626;
-	font-size: 15.5px;
 }
-.pw-sub-modal-card.is-dark .pw-sub-status-text.is-running { color: #60a5fa; }
-.pw-sub-modal-card.is-dark .pw-sub-status-text.is-ok { color: #4ade80; }
-.pw-sub-modal-card.is-dark .pw-sub-status-text.is-warn { color: #fbbf24; }
-.pw-sub-modal-card.is-dark .pw-sub-status-text.is-error { color: #f87171; }
-.pw-sub-pause-link {
-	appearance: none;
-	border: 1px solid rgba(100, 116, 139, 0.35);
-	background: transparent;
-	color: inherit;
-	opacity: 0.78;
-	border-radius: 999px;
-	padding: 2px 10px;
-	font-size: 12px;
-	font-weight: 600;
-	cursor: pointer;
-}
-.pw-sub-pause-link:hover {
-	opacity: 1;
-	background: rgba(100, 116, 139, 0.12);
-}
+html[data-darkmode="true"] .pw-sub-status-text.is-running,
+html[data-pw-dark="1"] .pw-sub-status-text.is-running { color: #60a5fa; }
+html[data-darkmode="true"] .pw-sub-status-text.is-ok,
+html[data-pw-dark="1"] .pw-sub-status-text.is-ok { color: #4ade80; }
+html[data-darkmode="true"] .pw-sub-status-text.is-warn,
+html[data-pw-dark="1"] .pw-sub-status-text.is-warn { color: #fbbf24; }
+html[data-darkmode="true"] .pw-sub-status-text.is-error,
+html[data-pw-dark="1"] .pw-sub-status-text.is-error { color: #f87171; }
 .pw-sub-terminal {
 	margin: 0;
-	padding: 16px 20px;
-	border-radius: 10px;
+	padding: 15px 18px;
+	border-radius: 9px;
 	background: #0f172a;
 	color: #e2e8f0;
-	border: 1px solid rgba(148, 163, 184, 0.16);
+	border: 1px solid rgba(148, 163, 184, 0.2);
 	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 	font-size: 13px;
-	line-height: 1.68;
-	min-height: 280px;
-	max-height: min(58vh, 470px);
+	line-height: 1.66;
+	min-height: 270px;
+	max-height: min(58vh, 460px);
 	overflow-y: auto;
 	white-space: pre-wrap;
 	word-break: break-all;
@@ -194,20 +117,16 @@ local api = require "luci.passwall.api"
 .pw-sub-msg-warn { color: #fcd34d; }
 .pw-sub-msg-err { color: #fca5a5; }
 @media screen and (max-width: 600px) {
-	.pw-sub-modal-card {
-		padding: 16px;
-		border-radius: 12px;
-	}
 	.pw-sub-modal-title {
-		font-size: 17px;
+		font-size: 15.5px;
 	}
 	.pw-sub-status-text {
-		font-size: 15px;
+		font-size: 14px;
 	}
 	.pw-sub-terminal {
 		padding: 12px 14px;
 		font-size: 12px;
-		min-height: 220px;
+		min-height: 210px;
 	}
 }
 </style>
@@ -244,10 +163,6 @@ local api = require "luci.passwall.api"
 			.replace(/</g, "&lt;")
 			.replace(/>/g, "&gt;")
 			.replace(/"/g, "&quot;");
-	}
-
-	function detectDarkTheme() {
-		return document.documentElement.getAttribute("data-darkmode") === "true";
 	}
 
 	function classifyMsg(msg) {
@@ -291,24 +206,26 @@ local api = require "luci.passwall.api"
 	function ensureDom() {
 		if (dom) return dom;
 		var mask = document.createElement("div");
-		mask.className = "pw-sub-modal-mask";
+		mask.className = "pw-modal-mask pw-sub-modal-mask";
 		mask.innerHTML =
-			'<div class="pw-sub-modal-card" role="dialog" aria-modal="true">' +
-				'<div class="pw-sub-modal-head">' +
-					'<div class="pw-sub-modal-title-wrap">' +
-						'<span class="pw-sub-spinner" id="pw_sub_spinner"></span>' +
-						'<h3 class="pw-sub-modal-title" id="pw_sub_title_txt">' + escapeHtml(I18N.title) + '</h3>' +
+			'<div class="cbi-section pw-modal-card pw-sub-modal-card" role="dialog" aria-modal="true">' +
+				'<div class="cbi-section-node pw-pad-node">' +
+					'<div class="pw-sub-modal-head">' +
+						'<div class="pw-sub-modal-title-wrap">' +
+							'<span class="pw-sub-spinner" id="pw_sub_spinner"></span>' +
+							'<h3 class="pw-sub-modal-title" id="pw_sub_title_txt">' + escapeHtml(I18N.title) + '</h3>' +
+						'</div>' +
+						'<div class="pw-sub-modal-actions">' +
+							'<button type="button" class="btn cbi-button cbi-button-action important cbi-button-apply" id="pw_sub_go_btn" style="display:none;">' + escapeHtml(I18N.goSettings) + '</button>' +
+							'<button type="button" class="btn cbi-button cbi-button-neutral" id="pw_sub_close_btn">' + escapeHtml(I18N.close) + '</button>' +
+						'</div>' +
 					'</div>' +
-					'<div class="pw-sub-modal-actions">' +
-						'<button type="button" class="pw-sub-btn pw-sub-btn-primary" id="pw_sub_go_btn" style="display:none;">' + escapeHtml(I18N.goSettings) + '</button>' +
-						'<button type="button" class="pw-sub-btn pw-sub-btn-close" id="pw_sub_close_btn">' + escapeHtml(I18N.close) + '</button>' +
+					'<div class="pw-sub-status-bar">' +
+						'<span class="pw-sub-status-text is-running" id="pw_sub_status_txt"></span>' +
+						'<button type="button" class="btn cbi-button cbi-button-neutral" id="pw_sub_pause_btn" style="display:none;">' + escapeHtml(I18N.pauseBtn) + '</button>' +
 					'</div>' +
+					'<div class="pw-sub-terminal" id="pw_sub_log_box"></div>' +
 				'</div>' +
-				'<div class="pw-sub-status-bar">' +
-					'<span class="pw-sub-status-text is-running" id="pw_sub_status_txt"></span>' +
-					'<button type="button" class="pw-sub-pause-link" id="pw_sub_pause_btn" style="display:none;">' + escapeHtml(I18N.pauseBtn) + '</button>' +
-				'</div>' +
-				'<div class="pw-sub-terminal" id="pw_sub_log_box"></div>' +
 			'</div>';
 		document.body.appendChild(mask);
 
@@ -441,16 +358,14 @@ local api = require "luci.passwall.api"
 
 	window.pwOpenSubscribeModal = function(opts) {
 		stopTimers();
+		if (typeof window.pwSyncNativeTheme === "function") {
+			window.pwSyncNativeTheme();
+		}
 		ensureDom();
 		activeOpts = opts || {};
 		isFinished = false;
 		lastRawLog = null;
 
-		if (detectDarkTheme()) {
-			dom.card.classList.add("is-dark");
-		} else {
-			dom.card.classList.remove("is-dark");
-		}
 		if (dom.titleTxt) dom.titleTxt.textContent = activeOpts.title || I18N.title;
 		if (dom.goBtn) dom.goBtn.textContent = activeOpts.goText || I18N.goSettings;
 		dom.spinner.style.display = "inline-block";

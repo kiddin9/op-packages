@@ -1,0 +1,289 @@
+#!/usr/bin/ucode
+// luci-app-vantage-updater: executable rpcd plugin (luci.vantage.updater).
+//
+// Exposes three methods gated by admin-only ACL group
+// luci-app-vantage-updater:
+//   status  read-only; reads installed Vantage packages straight from
+//           the package database (never invokes apk/opkg, so it never
+//           deadlocks against a running update/upgrade), merges with the
+//           last check's state and returns bounded log output.
+//   check   starts /usr/libexec/vantage/updater-worker check detached.
+//   upgrade starts /usr/libexec/vantage/updater-worker upgrade detached
+//           for the confirmed result of a recent check.
+
+'use strict';
+
+import { access, chmod, lsdir, lstat, mkdir, open, readfile, rename, stdin, unlink, writefile } from 'fs';
+import * as updater from 'vantage.updater';
+
+const APK = '/usr/bin/apk';
+const OPKG = '/bin/opkg';
+const SH = '/bin/sh';
+const WORKER = '/usr/libexec/vantage/updater-worker';
+const DIR = '/var/run/vantage-updater';
+const APK_DB = '/lib/apk/db/installed';
+const OPKG_DB = '/usr/lib/opkg/status';
+const APK_REPO_FILE = '/etc/apk/repositories';
+const APK_REPO_DIR = '/etc/apk/repositories.d';
+const OPKG_CONF_FILE = '/etc/opkg.conf';
+const OPKG_CONF_DIR = '/etc/opkg';
+
+const MAX_DB_BYTES = 4194304;
+const MAX_CONF_BYTES = 65536;
+const MAX_STATE = 65536;
+const MAX_LOG_READ = 65536;
+const MAX_LOG_OUT = 16384;
+const CHECK_MAX_AGE_S = 1800;
+const START_GRACE_S = 10;
+
+// Detach the worker with closed stdio so rpcd sees EOF immediately and
+// the worker survives an rpcd reload during self-upgrade.
+const LAUNCH_SH = '"$1" "$2" </dev/null >/dev/null 2>&1 &';
+
+function dir_ok() {
+	let st = lstat(DIR);
+	if (!st) {
+		mkdir(DIR, 0700);
+		st = lstat(DIR);
+	}
+	return st?.type == 'directory' && st.uid === 0 && !(st.mode & 0077);
+}
+
+function dir_present_ok() {
+	let st = lstat(DIR);
+	return st?.type == 'directory' && st.uid === 0 && !(st.mode & 0077);
+}
+
+function put(name, text) {
+	let tmp = DIR + '/' + name + '.new', file = DIR + '/' + name;
+	if (writefile(tmp, text) == length(text) && lstat(tmp)?.size === length(text) && chmod(tmp, 0600) && rename(tmp, file) === true)
+		return true;
+	unlink(tmp);
+	return false;
+}
+
+function detect_manager() {
+	if (access(APK, 'x'))
+		return 'apk';
+	if (access(OPKG, 'x'))
+		return 'opkg';
+	return null;
+}
+
+function read_installed(mgr) {
+	if (mgr == 'apk')
+		return updater.parse_apk_installed(readfile(APK_DB, MAX_DB_BYTES));
+	if (mgr == 'opkg')
+		return updater.parse_opkg_status(readfile(OPKG_DB, MAX_DB_BYTES));
+	return {};
+}
+
+function feed_configured(mgr) {
+	let files = [];
+	if (mgr == 'apk') {
+		push(files, APK_REPO_FILE);
+		for (let n in slice(sort(lsdir(APK_REPO_DIR) ?? []), 0, 32)) {
+			if (n != '.' && n != '..')
+				push(files, APK_REPO_DIR + '/' + n);
+		}
+	} else if (mgr == 'opkg') {
+		push(files, OPKG_CONF_FILE);
+		for (let n in slice(sort(lsdir(OPKG_CONF_DIR) ?? []), 0, 32)) {
+			if (n != '.' && n != '..')
+				push(files, OPKG_CONF_DIR + '/' + n);
+		}
+	}
+
+	for (let p in files) {
+		let txt = readfile(p, MAX_CONF_BYTES);
+		if (type(txt) == 'string' && updater.has_vantage_feed(txt))
+			return true;
+	}
+	return false;
+}
+
+function read_state() {
+	if (!dir_present_ok())
+		return null;
+	let text = readfile(DIR + '/state.json', MAX_STATE + 1);
+	if (type(text) != 'string' || length(text) > MAX_STATE)
+		return null;
+	try {
+		let obj = json(text);
+		return (type(obj) == 'object') ? obj : null;
+	} catch (e) {
+		return null;
+	}
+}
+
+function read_log() {
+	if (!dir_present_ok())
+		return '';
+	let text = readfile(DIR + '/log', MAX_LOG_READ);
+	return (type(text) == 'string') ? updater.tail_log(text, MAX_LOG_OUT) : '';
+}
+
+function is_locked() {
+	if (!dir_present_ok())
+		return false;
+	let f = open(DIR + '/lock', 'r');
+	if (!f)
+		return false;
+	let got = f.lock('xn') === true;
+	f.close();
+	return !got;
+}
+
+function starting(st, now) {
+	let started = st?.started_at;
+	return st?.status == 'running' && type(started) == 'int' &&
+		started <= now && now - started <= START_GRACE_S;
+}
+
+function confirmation(st, mgr, diff, now) {
+	if (st?.action !== 'check' || st.status !== 'done' || st.manager !== mgr ||
+	    type(st.checked_at) != 'int' || st.checked_at > now || now - st.checked_at > CHECK_MAX_AGE_S ||
+	    !updater.valid_confirmation(st.confirmation) || st.plan !== updater.snapshot(diff))
+		return null;
+	return st.confirmation;
+}
+
+// rpcd supplies the session alongside the one field sent by the view.
+function read_confirmation() {
+	let text = stdin.read(513);
+	if (type(text) != 'string' || length(text) > 512)
+		return null;
+	try {
+		let req = json(text);
+		if (type(req) != 'object' || !updater.valid_confirmation(req.confirmation))
+			return null;
+		for (let key in keys(req))
+			if (key != 'confirmation' && key != 'ubus_rpc_session')
+				return null;
+		return req.confirmation;
+	} catch (e) {
+		return null;
+	}
+}
+
+function status() {
+	let mgr = detect_manager();
+	let installed = read_installed(mgr);
+	let st = read_state();
+	let locked = is_locked();
+	let now = time();
+
+	let avail = (type(st?.available) == 'object') ? st.available : {};
+	let diff = updater.diff_packages(installed, avail);
+
+	let job_status = (type(st?.status) == 'string') ? st.status : 'idle';
+	let job_error = (type(st?.error) == 'string') ? st.error : null;
+	let started = (type(st?.started_at) == 'int') ? st.started_at : null;
+	let running = locked;
+
+	if (!locked && job_status == 'running') {
+		if (starting(st, now)) {
+			running = true;
+		} else {
+			job_status = 'failed';
+			job_error = 'interrupted';
+		}
+	}
+
+	return {
+		manager: mgr,
+		feed_configured: feed_configured(mgr),
+		busy: running,
+		status: running ? 'running' : job_status,
+		action: (type(st?.action) == 'string') ? st.action : null,
+		error: running ? null : job_error,
+		feed_warning: st?.feed_warning === true,
+		checked_at: (type(st?.checked_at) == 'int') ? st.checked_at : null,
+		started_at: started,
+		finished_at: (type(st?.finished_at) == 'int') ? st.finished_at : null,
+		exit_code: (type(st?.exit_code) == 'int') ? st.exit_code : null,
+		confirmation: running ? null : confirmation(st, mgr, diff, now),
+		packages: diff.packages,
+		upgradable: length(diff.targets),
+		upgraded: (type(st?.upgraded) == 'array') ? filter(st.upgraded, n => updater.valid_pkg(n)) : [],
+		log: read_log()
+	};
+}
+
+function start(action, id) {
+	let mgr = detect_manager();
+	if (!mgr)
+		return { ok: false, error: 'no_manager' };
+
+	if (!dir_ok())
+		return { ok: false, error: 'state_dir' };
+
+	let lock = open(DIR + '/lock', 'a', 0600);
+	if (!lock || lock.lock('xn') !== true) {
+		if (lock)
+			lock.close();
+		return { ok: false, error: 'busy' };
+	}
+
+	let prev = read_state();
+	let now = time();
+	// The launcher releases the lock before the worker can acquire it.
+	if (starting(prev, now)) {
+		lock.close();
+		return { ok: false, error: 'busy' };
+	}
+	let checked_at = (type(prev?.checked_at) == 'int') ? prev.checked_at : null;
+	let avail = (type(prev?.available) == 'object') ? prev.available : {};
+
+	if (action == 'upgrade') {
+		if (checked_at == null || checked_at > now || now - checked_at > CHECK_MAX_AGE_S) {
+			lock.close();
+			return { ok: false, error: 'check_required' };
+		}
+		let diff = updater.diff_packages(read_installed(mgr), avail);
+		if (!length(diff.targets)) {
+			lock.close();
+			return { ok: false, error: 'up_to_date' };
+		}
+		if (id == null || id !== confirmation(prev, mgr, diff, now)) {
+			lock.close();
+			return { ok: false, error: 'check_required' };
+		}
+	}
+
+	let saved = put('state.json', sprintf('%J\n', {
+		v: 1,
+		status: 'running',
+		action: action,
+		manager: mgr,
+		started_at: now,
+		finished_at: null,
+		checked_at: (action == 'upgrade') ? checked_at : null,
+		available: (action == 'upgrade') ? avail : {},
+		plan: (action == 'upgrade') ? prev.plan : null,
+		feed_warning: false,
+		error: null,
+		exit_code: null,
+		upgraded: []
+	}));
+
+	// Release lock before spawning so the detached worker acquires it cleanly.
+	lock.close();
+	if (!saved)
+		return { ok: false, error: 'state_dir' };
+
+	let rc = system([ SH, '-c', LAUNCH_SH, 'sh', WORKER, action ], 5000);
+	if (rc !== 0)
+		return { ok: false, error: 'launch_failed' };
+
+	return { ok: true, action: action };
+}
+
+if (ARGV[0] == 'list')
+	print('{ "status": {}, "check": {}, "upgrade": { "confirmation": "string" } }\n');
+else if (ARGV[0] == 'call' && ARGV[1] == 'status')
+	printf('%J\n', status());
+else if (ARGV[0] == 'call' && ARGV[1] == 'check')
+	printf('%J\n', start('check'));
+else if (ARGV[0] == 'call' && ARGV[1] == 'upgrade')
+	printf('%J\n', start('upgrade', read_confirmation()));

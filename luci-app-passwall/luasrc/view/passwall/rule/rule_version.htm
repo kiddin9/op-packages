@@ -75,7 +75,7 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px 12px;
-		margin-bottom: 9px;
+		margin-bottom: 10px;
 		font-size: 12px;
 	}
 	.pw-rule-auto-badge {
@@ -86,15 +86,16 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		border-radius: 999px;
 		font-size: 12px;
 		font-weight: 600;
-		border: 1px solid rgba(128, 128, 128, 0.25);
-		background: rgba(128, 128, 128, 0.08);
+		border: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.25));
+		background: var(--pw-sub-surface, rgba(128, 128, 128, 0.08));
 	}
 	.pw-rule-auto-badge.is-on {
 		border-color: rgba(22, 163, 74, 0.32);
 		background: rgba(22, 163, 74, 0.10);
 		color: #15803d;
 	}
-	html[data-darkmode="true"] .pw-rule-auto-badge.is-on {
+	html[data-darkmode="true"] .pw-rule-auto-badge.is-on,
+	html[data-pw-dark="1"] .pw-rule-auto-badge.is-on {
 		border-color: rgba(74, 222, 128, 0.35);
 		background: rgba(22, 163, 74, 0.20);
 		color: #86efac;
@@ -104,7 +105,8 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		background: rgba(245, 158, 11, 0.12);
 		color: #b45309;
 	}
-	html[data-darkmode="true"] .pw-rule-auto-badge.is-warn {
+	html[data-darkmode="true"] .pw-rule-auto-badge.is-warn,
+	html[data-pw-dark="1"] .pw-rule-auto-badge.is-warn {
 		border-color: rgba(251, 191, 36, 0.40);
 		background: rgba(245, 158, 11, 0.20);
 		color: #fcd34d;
@@ -122,7 +124,7 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 	}
 	.pw-rule-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 		gap: 8px;
 		margin-bottom: 12px;
 	}
@@ -133,33 +135,31 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		gap: 8px;
 		padding: 9px 11px;
 		border-radius: 8px;
-		border: 1px solid rgba(128, 128, 128, 0.22);
-		background: rgba(128, 128, 128, 0.04);
+		border: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.22));
+		background: var(--pw-sub-surface, rgba(128, 128, 128, 0.04));
+		transition: border-color 0.15s ease;
 	}
 	.pw-rule-item:hover {
-		border-color: rgba(59, 130, 246, 0.45);
+		border-color: color-mix(in srgb, var(--pw-accent, #3b82f6) 45%, transparent);
 	}
-	html[data-darkmode="true"] .pw-rule-item {
-		border-color: rgba(255, 255, 255, 0.14);
-		background: rgba(255, 255, 255, 0.035);
-	}
-	html[data-darkmode="true"] .pw-rule-item:hover {
-		border-color: rgba(96, 165, 250, 0.48);
-	}
-	.pw-rule-label {
+	.pw-rule-item-left {
 		display: flex;
 		align-items: flex-start;
 		gap: 8px;
 		flex: 1 1 auto;
 		min-width: 0;
-		cursor: pointer;
-		margin: 0;
+	}
+	.pw-rule-item-left .cbi-checkbox {
+		margin-top: 2px !important;
+		flex-shrink: 0;
 	}
 	.pw-rule-meta {
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
 		line-height: 1.4;
+		cursor: pointer;
+		margin: 0;
 	}
 	.pw-rule-name {
 		font-size: 13px;
@@ -173,41 +173,22 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		color: #d97706;
 		opacity: 1;
 	}
-	html[data-darkmode="true"] .pw-rule-sub.is-missing {
+	html[data-darkmode="true"] .pw-rule-sub.is-missing,
+	html[data-pw-dark="1"] .pw-rule-sub.is-missing {
 		color: #fbbf24;
 	}
-	.pw-rule-single-btn {
+	.pw-rule-item .pw-rule-single-btn {
 		flex: 0 0 auto;
-		padding: 2px 9px;
-		border-radius: 6px;
-		border: 1px solid rgba(128, 128, 128, 0.28);
-		background: rgba(128, 128, 128, 0.07);
-		color: inherit;
-		font-size: 12px;
-		font-weight: 600;
-		line-height: 1.5;
-		cursor: pointer;
-		white-space: nowrap;
-	}
-	.pw-rule-single-btn:hover:not(:disabled) {
-		border-color: rgba(37, 99, 235, 0.45);
-		background: rgba(37, 99, 235, 0.10);
-		color: #2563eb;
-	}
-	html[data-darkmode="true"] .pw-rule-single-btn {
-		border-color: rgba(255, 255, 255, 0.18);
-		background: rgba(255, 255, 255, 0.06);
-	}
-	html[data-darkmode="true"] .pw-rule-single-btn:hover:not(:disabled) {
-		border-color: rgba(96, 165, 250, 0.5);
-		background: rgba(59, 130, 246, 0.20);
-		color: #93c5fd;
+		margin: 0 !important;
 	}
 	.pw-rule-actions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
+	}
+	.pw-rule-actions .cbi-button {
+		margin: 0 !important;
 	}
 </style>
 
@@ -226,14 +207,17 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		<div class="pw-rule-grid">
 			<% for _, item in ipairs(rule_items) do %>
 			<div class="pw-rule-item">
-				<label class="pw-rule-label">
-					<input class="cbi-input-checkbox" type="checkbox" name="<%=item.key%>" value="1" style="margin-top:3px;" />
-					<span class="pw-rule-meta">
+				<div class="pw-rule-item-left">
+					<span class="cbi-checkbox">
+						<input class="cbi-input-checkbox" type="checkbox" id="pw_rule_chk_<%=item.key%>" name="<%=item.key%>" value="1" />
+						<label for="pw_rule_chk_<%=item.key%>"></label>
+					</span>
+					<label class="pw-rule-meta" for="pw_rule_chk_<%=item.key%>">
 						<span class="pw-rule-name"><%=item.label%></span>
 						<span class="pw-rule-sub <%=not item.info.exists and 'is-missing' or ''%>"><%=item.info.summary%></span>
-					</span>
-				</label>
-				<button type="button" class="pw-rule-single-btn"
+					</label>
+				</div>
+				<button type="button" class="btn cbi-button cbi-button-neutral pw-rule-single-btn"
 					title="<%:Update only this rule file now without changing scheduled auto-update selection%>"
 					onclick="return update_single_rule(event, this, '<%=item.key%>');"><%:Update%></button>
 			</div>

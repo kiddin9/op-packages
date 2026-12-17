@@ -92,7 +92,6 @@ local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_aft
 			setTimeout(function () { restoreActiveTabs(!IS_APPLYING); }, 70);
 			setTimeout(updateElements, 200);
 			function updateElements() {
-				//删除value控件和描述之间多余换行
 				document.querySelectorAll("div.cbi-value-description").forEach(function(descDiv) {
 					var prev = descDiv.previousSibling;
 					while (prev && prev.nodeType === Node.TEXT_NODE && prev.textContent.trim() === "") {
@@ -141,34 +140,6 @@ local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_aft
 	});
 </script>
 <%- end %>
-<style>
-	.pw-adv-hidden {
-		display: none !important;
-	}
-	.pw-collapse-btn {
-		appearance: none;
-		border: 1px solid rgba(59, 130, 246, 0.35);
-		background: rgba(59, 130, 246, 0.08);
-		color: #2563eb;
-		font-size: 12.5px;
-		font-weight: 600;
-		padding: 4px 12px;
-		border-radius: 6px;
-		cursor: pointer;
-		transition: background 0.15s ease;
-	}
-	.pw-collapse-btn:hover {
-		background: rgba(59, 130, 246, 0.15);
-	}
-	html[data-darkmode="true"] .pw-collapse-btn {
-		color: #60a5fa;
-		border-color: rgba(96, 165, 250, 0.42);
-		background: rgba(59, 130, 246, 0.15);
-	}
-	html[data-darkmode="true"] .pw-collapse-btn:hover {
-		background: rgba(59, 130, 246, 0.24);
-	}
-</style>
 <script type="text/javascript">
 	(function() {
 		function findFieldRows(fieldNames) {

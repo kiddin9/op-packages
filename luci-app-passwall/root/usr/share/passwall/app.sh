@@ -1316,6 +1316,19 @@ boot_catchup_subscriptions() {
 	lua $APP_PATH/subscribe.lua start "$cfgids" cron >/dev/null 2>&1
 }
 
+calc_cron_jitter() {
+	local offset="${1:-0}"
+	local hex=$(cat /etc/machine-id /proc/sys/kernel/hostname /sys/class/net/br-lan/address 2>/dev/null | md5sum 2>/dev/null | cut -c1-6)
+	case "$hex" in
+		[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
+			echo $(( ((0x$hex + offset) % 50) + 5 ))
+			;;
+		*)
+			[ "$offset" = "0" ] && echo 25 || echo 42
+			;;
+	esac
+}
+
 start_crontab() {
 	local setsid_cmd=""
 	command -v setsid >/dev/null 2>&1 && setsid_cmd="setsid "
@@ -1401,8 +1414,7 @@ start_crontab() {
 				6|12) ;;
 				*) [ "${rules_iv:-12}" -le 8 ] 2>/dev/null && rules_iv=6 || rules_iv=12 ;;
 			esac
-			local jitter_m=$(cat /etc/machine-id /proc/sys/kernel/hostname 2>/dev/null | cksum | awk '{print ($1 % 50) + 5}')
-			[ -z "$jitter_m" ] && jitter_m=25
+			local jitter_m=$(calc_cron_jitter 0)
 			echo "${jitter_m} */${rules_iv} * * * ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		else
 			local rule_t=$(build_time "$rules_update_week_mode" "${rules_update_time_mode:-06:30}")
@@ -1447,8 +1459,7 @@ start_crontab() {
 	done
 	if [ -d "$TMP_SUB_PATH" ]; then
 		local name cfgids sub_jitter_m
-		sub_jitter_m=$(cat /etc/machine-id /proc/sys/kernel/hostname 2>/dev/null | cksum | awk '{print (($1 + 17) % 50) + 5}')
-		[ -z "$sub_jitter_m" ] && sub_jitter_m=42
+		sub_jitter_m=$(calc_cron_jitter 17)
 		for name in $(ls "$TMP_SUB_PATH"); do
 			sub_update_week_mode=${name%_*}
 			cfgids=$(tr '\n' ',' < "$TMP_SUB_PATH/$name" | sed 's/,$//')

@@ -117,9 +117,9 @@ if is_simple_dns_takeover then
 	o.rawhtml = true
 	o.cfgvalue = function()
 		return string.format([[
-			<div style="padding:9px 13px;border-radius:8px;border:1px solid rgba(59,130,246,0.35);background:rgba(59,130,246,0.08);font-size:12.5px;line-height:1.6;">
-				<b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a>
+			<div class="alert-message notice pw-inline-alert">
+				<div class="pw-alert-body"><b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 			</div>
 		]],
 		translate("Simple Shunt DNS Takeover Active"),
@@ -143,7 +143,7 @@ function o.cfgvalue(self, section)
 					btn.disabled = false;
 					var tip = document.getElementById('pw_flush_set_msg');
 					if (tip && x && x.status === 200) {
-						tip.style.display = 'inline';
+						tip.style.display = 'inline-flex';
 						setTimeout(function() { tip.style.display = 'none'; }, 3500);
 					}
 				});
@@ -271,7 +271,7 @@ o_fwd_div1.is_first = true
 local fwd_acl_tip_html
 if m:get("@global[0]", "acl_enable") == "1" and active_acl_count > 0 then
 	fwd_acl_tip_html = string.format(
-		'<span style="color:#16a34a;font-weight:600;">● %s (%d)</span> · <a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
+		'<span class="pw-text-ok" style="font-weight:600;">● %s (%d)</span> · <a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
 		translate("Access Control Active"), active_acl_count, api.url("other") .. "?tab=acl", translate("Manage Device Policies"))
 else
 	fwd_acl_tip_html = string.format('<a style="font-weight:600;text-decoration:underline;" href="%s">%s →</a>',
@@ -290,7 +290,7 @@ if has_tproxy_glob then
 	o.default = "1"
 	o.rmempty = false
 else
-	local missing_html = string.format([[<div class="cbi-checkbox"><input class="cbi-input-checkbox" type="checkbox" disabled></div><div class="cbi-value-description"><font color="red">%s</font></div>]], translate("Missing components, transparent proxy is unavailable."))
+	local missing_html = string.format([[<span class="cbi-checkbox"><input class="cbi-input-checkbox" type="checkbox" disabled="disabled" /><label></label></span><div class="cbi-value-description"><span class="pw-text-danger">%s</span></div>]], translate("Missing components, transparent proxy is unavailable."))
 	o = s_global:taboption("forwarding", DummyValue, "localhost_proxy", translate("Localhost Proxy"))
 	o.rawhtml = true
 	o.cfgvalue = function() return missing_html end
@@ -315,7 +315,7 @@ o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") ..
 o.rmempty = false
 o.default = "0"
 if has_active_acl_rules and m:get("@global[0]", "acl_enable") ~= "1" then
-	o.description = o.description .. "<br /><span style='color:#d97706;font-weight:600;'>"
+	o.description = o.description .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
 		.. translate("Enabled device rules exist below. Turn on the Main switch and Save & Apply to activate them.")
 		.. "</span>"
 end
@@ -334,7 +334,7 @@ o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Ma
 	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
 o.rmempty = false
 if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
-	o.description = o.description .. "<br /><span style='color:#d97706;font-weight:600;'>"
+	o.description = o.description .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
 		.. translate("Enabled Socks instances exist below. Turn on the Socks Main switch and Save & Apply to activate them.")
 		.. "</span>"
 end
@@ -383,7 +383,7 @@ o = s_global:taboption("app_update", DummyValue, "_app_paths_collapse", translat
 o.rawhtml = true
 o.cfgvalue = function()
 	return string.format([[
-		<button type="button" class="pw-collapse-btn" id="pw_btn_app_paths"
+		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_app_paths"
 			onclick='window.pwToggleCollapsible("pw_btn_app_paths", %s)'
 			data-show-text="%s" data-hide-text="%s">%s ▾</button>
 		<div class="cbi-value-description">%s</div>
