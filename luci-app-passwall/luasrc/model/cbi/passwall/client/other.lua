@@ -817,84 +817,102 @@ function s2.create(e, t)
 	luci.http.redirect(e.extedit:format(uid))
 end
 function s2.remove(e, t)
-	local new_node = ""
-	local node0 = m:get("@nodes[0]") or nil
-	if node0 then
-		new_node = node0[".name"]
+	local map = e.map
+	local function set_or_del_list(sec_name, opt, list)
+		if list and #list > 0 then
+			map:set(sec_name, opt, list)
+		else
+			map:del(sec_name, opt)
+		end
 	end
-	if (m:get("@global[0]", "node") or "") == t then
-		m:set('@global[0]', "node", new_node)
+
+	local function filter_list(nodes)
+		if not nodes then return nil, false end
+		if type(nodes) ~= "table" then nodes = { nodes } end
+		local remaining = {}
+		for _, node in ipairs(nodes) do
+			if node ~= t then
+				remaining[#remaining + 1] = node
+			end
+		end
+		return remaining, (#remaining < #nodes)
 	end
-	m:foreach("acl_rule", function(s)
-		if s["node"] and s["node"] == t then
-			m:set(s[".name"], "node", "default")
+
+	local function remove_from_list(s, option)
+		local remaining, changed = filter_list(s[option])
+		if changed then
+			set_or_del_list(s[".name"], option, remaining)
+		end
+	end
+
+	if map:get("@global[0]", "node") == t then
+		local first_norm = api.get_first_normal_node()
+		local first_node = first_norm or map:get("@nodes[0]")
+		if first_node and first_node[".name"] then
+			map:set("@global[0]", "node", first_node[".name"])
+		else
+			map:del("@global[0]", "node")
+		end
+	end
+	map:foreach("acl_rule", function(s)
+		if s.node == t then
+			map:set(s[".name"], "node", "default")
 		end
 	end)
-	m:foreach("nodes", function(s)
-		local list_name = s["urltest_node"] and "urltest_node" or (s["balancing_node"] and "balancing_node")
-		if list_name then
-			local nodes = m.uci:get_list(api.c_config, s[".name"], list_name)
-			if nodes then
-				local changed = false
-				local new_nodes = {}
-				for _, node in ipairs(nodes) do
-					if node ~= t then
-						table.insert(new_nodes, node)
-					else
-						changed = true
-					end
-				end
-				if changed then
-					api.uci_set_c(s[".name"], list_name, new_nodes)
-				end
-			end
+	map:foreach("nodes", function(s)
+		local sname = s[".name"]
+		remove_from_list(s, "urltest_node")
+		remove_from_list(s, "balancing_node")
+		if s.fallback_node == t then
+			map:del(sname, "fallback_node")
 		end
-		if s["fallback_node"] == t then
-			m:del(s[".name"], "fallback_node")
+		if s.ruleset_download_detour == t then
+			map:del(sname, "ruleset_download_detour")
 		end
-		if s["ruleset_download_detour"] == t then
-			m:del(s[".name"], "ruleset_download_detour")
+		if s.default_proxy_tag == t then
+			map:del(sname, "default_proxy_tag")
 		end
-		if s["default_fallback_nodes"] then
-			local dfbs = m.uci:get_list(api.c_config, s[".name"], "default_fallback_nodes") or {}
-			local new_dfbs, dfb_changed = {}, false
-			for _, fn in ipairs(dfbs) do
-				if fn ~= t then new_dfbs[#new_dfbs + 1] = fn else dfb_changed = true end
-			end
-			if dfb_changed then api.uci_set_c(s[".name"], "default_fallback_nodes", new_dfbs) end
+		if s.preproxy_node == t then
+			map:del(sname, "preproxy_node")
+			map:del(sname, "chain_proxy")
 		end
-		if s["default_node"] == t then
-			local dfbs = m.uci:get_list(api.c_config, s[".name"], "default_fallback_nodes") or {}
-			if #dfbs > 0 then
-				local promoted = table.remove(dfbs, 1)
-				m:set(s[".name"], "default_node", promoted)
-				api.uci_set_c(s[".name"], "default_fallback_nodes", dfbs)
+		if s.to_node == t then
+			map:del(sname, "to_node")
+			map:del(sname, "chain_proxy")
+		end
+		local new_dfbs, dfb_changed = filter_list(s.default_fallback_nodes)
+		new_dfbs = new_dfbs or {}
+		if s.default_node == t then
+			if #new_dfbs > 0 then
+				local promoted = table.remove(new_dfbs, 1)
+				map:set(sname, "default_node", promoted)
+				dfb_changed = true
 			else
-				m:del(s[".name"], "default_node")
+				map:del(sname, "default_node")
 			end
 		end
+		if dfb_changed then
+			set_or_del_list(sname, "default_fallback_nodes", new_dfbs)
+		end
 	end)
-	m:foreach("simple_shunt_rule", function(r)
+	map:foreach("simple_shunt_rule", function(r)
 		local rname = r[".name"]
-		if r["proxy_tag"] == t then
-			m:del(rname, "proxy_tag")
+		if r.proxy_tag == t then
+			map:del(rname, "proxy_tag")
 		end
-		local fbs = m.uci:get_list(api.c_config, rname, "fallback_nodes") or {}
-		local new_fbs, fb_changed = {}, false
-		for _, fn in ipairs(fbs) do
-			if fn ~= t then new_fbs[#new_fbs + 1] = fn else fb_changed = true end
-		end
-		if r["node"] == t then
+		local new_fbs, fb_changed = filter_list(r.fallback_nodes)
+		new_fbs = new_fbs or {}
+		if r.node == t then
 			if #new_fbs > 0 then
 				local promoted = table.remove(new_fbs, 1)
-				m:set(rname, "node", promoted)
+				map:set(rname, "node", promoted)
 				fb_changed = true
 			else
-				m:set(rname, "node", "_default")
+				map:set(rname, "node", "_default")
 			end
 		end
 		if fb_changed then
-			api.uci_set_c(rname, "fallback_nodes", new_fbs)
+			set_or_del_list(rname, "fallback_nodes", new_fbs)
 		end
 	end)
 	TypedSection.remove(e, t)
