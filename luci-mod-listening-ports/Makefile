@@ -10,7 +10,7 @@ LUCI_MAINTAINER:=Douglas Orend <doug.orend2@gmail.com>
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=Douglas Orend <doug.orend2@gmail.com>
 PKG_VERSION:=1.1
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 # fix version of i18n packages: without this, luci.mk reads it from git/mtime, and in CI it will change every run
 PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)
