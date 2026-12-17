@@ -92,13 +92,7 @@ config_n_get() {
 }
 
 is_returnhome_mode() {
-	local nm=$(uci -q get "${CONFIG}.@global[0].network_mode" 2>/dev/null)
-	if [ "$nm" = "returnhome" ]; then
-		return 0
-	elif [ "$nm" = "outbound" ]; then
-		return 1
-	fi
-	[ "$(uci -q get "${CONFIG}.@global[0].chn_list" 2>/dev/null)" = "proxy" ] && [ "$(uci -q get "${CONFIG}.@global[0].tcp_proxy_mode" 2>/dev/null)" = "disable" ]
+	[ "$(uci -q get "${CONFIG}.@global[0].network_mode" 2>/dev/null)" = "returnhome" ]
 }
 
 get_probe_url() {

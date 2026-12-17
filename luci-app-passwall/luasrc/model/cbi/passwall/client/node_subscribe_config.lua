@@ -167,12 +167,7 @@ o.default = "7"
 o.forcewrite = true
 o.cfgvalue = function(self, section)
 	local v = self.map:get(section, self.option)
-	if v == nil then return "" end
-	v = tostring(v)
-	if v == "0" or v == "2" or v == "3" or v == "4" or v == "5" or v == "6" then
-		return "1"
-	end
-	return v
+	return (v == "7" or v == "1" or v == "8") and v or ""
 end
 
 o = s:option(Value, "update_time_mode", translate("Update Time"),
@@ -192,10 +187,7 @@ o:depends("update_week_mode", "7")
 o:depends("update_week_mode", "1")
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
-	if v == "" or v == "0:00" or v == "00:00" then
-		return "04:30"
-	end
-	return v
+	return (v ~= "") and v or "04:30"
 end
 
 o = s:option(ListValue, "update_interval_mode", translate("Update Interval"))
@@ -206,10 +198,8 @@ o.default = "12"
 o.forcewrite = true
 o:depends("update_week_mode", "8")
 o.cfgvalue = function(self, section)
-	local n = tonumber(self.map:get(section, self.option))
-	if not n then return "12" end
-	if n <= 4 then return "3" end
-	return (n <= 8) and "6" or "12"
+	local v = tostring(self.map:get(section, self.option) or "")
+	return (v == "3" or v == "6" or v == "12") and v or "12"
 end
 
 -- [[ 3. Per-Subscription Keyword Filter ]] --
@@ -246,7 +236,7 @@ o.cfgvalue = function(self, section)
 	local raw_ua = m:get(section, "user_agent") or ""
 	local has_custom_adv = ((m:get(section, "chain_proxy") or "") ~= "")
 		or ((m:get(section, "access_mode") or "") ~= "")
-		or (raw_ua ~= "" and raw_ua ~= "passwall")
+		or (raw_ua ~= "")
 		or ((m:get(section, "allowInsecure") or "0") == "1")
 	return string.format([[
 		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_sub_cfg_adv"
@@ -283,18 +273,11 @@ o:value("clash.meta", "Clash.Meta (Mihomo)")
 o:value("v2rayN/9.99", "v2rayN")
 o:value("sing-box 1.14.8", "sing-box")
 o.cfgvalue = function(self, section)
-	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
-	if v == "" or v == "passwall" or v == "auto" then
-		return ""
-	end
-	if v == "clash.meta/v9.99.99" then
-		return "clash.meta"
-	end
-	return v
+	return api.trim(tostring(self.map:get(section, self.option) or ""))
 end
 o.write = function(self, section, value)
 	value = api.trim(tostring(value or ""))
-	if value == "" or value == "passwall" or value == "auto" then
+	if value == "" then
 		return self.map:del(section, self.option)
 	end
 	return Value.write(self, section, value)

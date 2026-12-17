@@ -688,7 +688,7 @@ local function set_ss_implementation(ss_type, result)
 		result.type = 'Xray'
 		result.protocol = 'shadowsocks'
 		result.transport = 'raw'
-	elseif (ss_type == "sing-box" or ss_type == "shadowsocks-rust") and has_singbox then
+	elseif ss_type == "sing-box" and has_singbox then
 		result.type = 'sing-box'
 		result.protocol = 'shadowsocks'
 	elseif has_singbox then
@@ -2014,7 +2014,7 @@ local function curl(url, file, ua, mode)
 	}
 
 	local pw_v2rayn_ua = "passwall/" .. ((api.get_version() or ""):match("^([^-]+)") or "unknown") .. " v2rayN/9.99"
-	if not ua or ua == "" or ua == "auto" or ua == "clash.meta" or ua == "clash.meta/v9.99.99" then
+	if not ua or ua == "" or ua == "clash.meta" then
 		ua = "clash.meta/v1.19.10"
 	elseif ua == "passwall" then
 		ua = pw_v2rayn_ua
@@ -2522,7 +2522,7 @@ local execute = function()
 				url_is_local = true
 				tmp_file = url
 			end
-			local is_auto_ua = (not value.user_agent or value.user_agent == "" or value.user_agent == "auto" or value.user_agent == "passwall")
+			local is_auto_ua = (not value.user_agent or value.user_agent == "")
 			local access_mode = value.access_mode
 			if not url_is_local then
 				ua = is_auto_ua and "clash.meta/v1.19.10" or value.user_agent

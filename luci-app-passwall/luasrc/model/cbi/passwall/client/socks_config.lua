@@ -386,7 +386,6 @@ function m.on_before_save(self)
 	if enable_http and enable_http:formvalue(sec_id) ~= "1" then
 		self:set(sec_id, "http_port", "0")
 	end
-	self:del(sec_id, "autoswitch_probe_url")
 	if o_as:formvalue(sec_id) == "1" and custom_probe:formvalue(sec_id) ~= "1" then
 		self:del(sec_id, "autoswitch_testing_time")
 		self:del(sec_id, "autoswitch_connect_timeout")

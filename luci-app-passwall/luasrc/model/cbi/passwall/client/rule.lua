@@ -321,12 +321,7 @@ o.default = "7"
 o.forcewrite = true
 o.cfgvalue = function(self, section)
 	local v = self.map:get(section, self.option)
-	if v == nil then return "" end
-	v = tostring(v)
-	if v == "0" or v == "2" or v == "3" or v == "4" or v == "5" or v == "6" then
-		return "1"
-	end
-	return v
+	return (v == "7" or v == "1" or v == "8") and v or ""
 end
 
 o = s:taboption("rule_update", Value, "update_time_mode", translate("Update Time"),
@@ -346,10 +341,7 @@ o:depends("update_week_mode", "7")
 o:depends("update_week_mode", "1")
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
-	if v == "" or v == "0:00" or v == "00:00" then
-		return "06:30"
-	end
-	return v
+	return (v ~= "") and v or "06:30"
 end
 
 o = s:taboption("rule_update", ListValue, "update_interval_mode", translate("Update Interval"))
@@ -359,9 +351,8 @@ o.default = "12"
 o.forcewrite = true
 o:depends("update_week_mode", "8")
 o.cfgvalue = function(self, section)
-	local n = tonumber(self.map:get(section, self.option))
-	if not n then return "12" end
-	return (n <= 8) and "6" or "12"
+	local v = tostring(self.map:get(section, self.option) or "")
+	return (v == "6" or v == "12") and v or "12"
 end
 
 -- Collapsible Advanced Rule Source URLs Drawer (no CBI :depends() so collapsed values are always preserved on Save & Apply)

@@ -27,9 +27,6 @@ m:appendTemplate("/cbi/nodes_listvalue_com")
 
 function m.on_before_save(self)
 	self:set("@global[0]", "flush_set", "1")
-	if self:get(arg[1], "group") ~= nil then
-		self:del(arg[1], "group")
-	end
 end
 
 m.description = (m.description or "") .. "\n" .. [[

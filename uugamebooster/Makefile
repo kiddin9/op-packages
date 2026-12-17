@@ -5,14 +5,20 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=uugamebooster
-PKG_VERSION:=14.6.24
-PKG_RELEASE:=3
-
-PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-$(ARCH).tar.gz
-PKG_SOURCE_URL:=https://uurouter.gdl.netease.com/uuplugin/openwrt-$(ARCH)/v$(PKG_VERSION)/uu.tar.gz?
 ifeq ($(ARCH),aarch64)
+  PKG_VERSION:=14.14.4
+  PKG_RELEASE:=4
+  PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-h3c-nx30pro.tar.gz
+  PKG_SOURCE_URL:=https://uurouter.gdl.netease.com/uuplugin/h3c-nx30pro/v$(PKG_VERSION)/uu.tar.gz?
   PKG_HASH:=skip
-else ifeq ($(ARCH),arm)
+else
+  PKG_VERSION:=14.6.24
+  PKG_RELEASE:=4
+  PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-$(ARCH).tar.gz
+  PKG_SOURCE_URL:=https://uurouter.gdl.netease.com/uuplugin/openwrt-$(ARCH)/v$(PKG_VERSION)/uu.tar.gz?
+endif
+
+ifeq ($(ARCH),arm)
   PKG_HASH:=skip
 else ifeq ($(ARCH),mipsel)
   PKG_HASH:=skip
@@ -31,7 +37,7 @@ TAR_CMD=$(HOST_TAR) -C $(1)/ $(TAR_OPTIONS)
 define Package/uugamebooster
   SECTION:=net
   CATEGORY:=Network
-  DEPENDS:=@(aarch64||arm||mipsel||x86_64) +kmod-tun
+  DEPENDS:=@(aarch64||arm||mipsel||x86_64) +kmod-tun +aarch64:libstdcpp +aarch64:libgcc
   TITLE:=NetEase UU Game Booster
   URL:=https://uu.163.com
 endef
@@ -39,6 +45,21 @@ endef
 define Package/uugamebooster/description
   NetEase's UU Game Booster Accelerates Triple-A Gameplay and Market.
 endef
+
+ifeq ($(ARCH),aarch64)
+  # The H3C archive omits the nftables helper used by UU.
+  define Download/xtables
+    FILE:=uugamebooster-14.6.24-aarch64.tar.gz
+    URL:=https://uurouter.gdl.netease.com/uuplugin/openwrt-aarch64/v14.6.24/uu.tar.gz?
+    HASH:=skip
+  endef
+  $(eval $(call Download,xtables))
+
+  define Build/Prepare
+	$(call Build/Prepare/Default)
+	$(HOST_TAR) -C $(PKG_BUILD_DIR) -xzf $(DL_DIR)/uugamebooster-14.6.24-aarch64.tar.gz xtables-nft-multi
+  endef
+endif
 
 define Build/Compile
 endef
@@ -49,12 +70,14 @@ define Package/uugamebooster/conffiles
 endef
 
 define Package/uugamebooster/install
-	$(INSTALL_DIR) $(1)/usr/bin
+	$(INSTALL_DIR) $(1)/usr/bin $(1)/usr/share/uugamebooster
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/uuplugin $(1)/usr/bin/uugamebooster
+ifeq ($(ARCH),aarch64)
+	$(INSTALL_DATA) $(CURDIR)/files/h3c.sh $(1)/usr/share/uugamebooster/
+endif
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/xtables-nft-multi $(1)/usr/bin/xtables-nft-multi
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/xuplugin-guardian $(1)/usr/bin/xuplugin-guardian
 
-	$(INSTALL_DIR) $(1)/usr/share/uugamebooster
 	$(INSTALL_CONF) $(PKG_BUILD_DIR)/uu.conf $(1)/usr/share/uugamebooster/uu.conf
 
 	$(INSTALL_DIR) $(1)/etc/config $(1)/etc/init.d

@@ -170,10 +170,9 @@ policy:value("custom", translate("Dedicated Node"))
 policy.default = "direct"
 policy.rmempty = false
 policy.cfgvalue = function(self, section)
-	local raw_mode = m:get(section, "mode")
 	local ug = m:get(section, "use_global_config") == "1"
 	local nid = m:get(section, "node") or ""
-	local mode = raw_mode or ((ug or nid ~= "") and "1" or "0")
+	local mode = m:get(section, "mode") or "0"
 	local tcp_no = m:get(section, "tcp_no_redir_ports") or ""
 	local udp_no = m:get(section, "udp_no_redir_ports") or ""
 	if mode ~= "1" or (tcp_no == "1:65535" and udp_no == "1:65535") then
@@ -387,25 +386,6 @@ o:depends({ _policy_mode = "custom", _custom_ports = "1" })
 function m.on_before_save(self)
 	local p_mode = policy:formvalue(sec_id) or policy:cfgvalue(sec_id) or "direct"
 	local use_cports = (custom_ports:formvalue(sec_id) == "1")
-
-	for _, obs in ipairs({
-		"dns_mode",
-		"v2ray_dns_mode",
-		"remote_dns",
-		"remote_dns_dot",
-		"remote_dns_doh",
-		"remote_dns_client_ip",
-		"remote_rewrite_ttl",
-		"chinadns_ng_default_tag",
-		"force_https_soa",
-		"filter_proxy_ipv6",
-		"tcp_proxy_drop_ports",
-		"log",
-		"loglevel",
-		"log_chinadns_ng",
-	}) do
-		self:del(sec_id, obs)
-	end
 
 	local function clear_port_overrides()
 		for _, pk in ipairs({

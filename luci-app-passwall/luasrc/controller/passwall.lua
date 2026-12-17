@@ -1870,7 +1870,7 @@ function subscribe_manual()
 	end
 	if user_agent ~= nil then
 		user_agent = api.trim(user_agent)
-		if user_agent == "" or user_agent == "passwall" or user_agent == "auto" then
+		if user_agent == "" then
 			uci_del(section, "user_agent")
 		else
 			uci_set(section, "user_agent", user_agent)
@@ -2009,7 +2009,7 @@ function copy_simple_shunt_rule()
 
 	uci:section(c_config, "simple_shunt_rule", uid)
 	for k, v in pairs(src_sec) do
-		if not k:match("^%.") and k ~= "group" and k ~= "remarks" then
+		if not k:match("^%.") and k ~= "remarks" then
 			uci_set(uid, k, v)
 		end
 	end

@@ -76,9 +76,6 @@ function m.on_before_save(self)
 	self:set(current_node_id, "protocol", "_shunt")
 	self:set(current_node_id, "shunt_mode", "simple")
 	self:set(current_node_id, "remarks", "简洁分流")
-	if self:get(current_node_id, "shunt_group") ~= nil then
-		self:del(current_node_id, "shunt_group")
-	end
 
 	local apply_now = (http.formvalue("pw_apply_simple_shunt") == "1")
 	if apply_now then

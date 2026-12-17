@@ -118,20 +118,7 @@ run_redir2socks() {
 }
 
 sanitize_doh_val() {
-	local v
-	v=$(printf '%s' "$1" | tr -d ' \t\r\n;\047"`$\\&|<>()')
-	case "$v" in
-		https://208.67.222.222/dns-query*|https://208.67.220.220/dns-query*)
-			v="https://doh.opendns.com/dns-query,146.112.41.2"
-		;;
-		https://dns.adguard.com/dns-query*)
-			v="https://dns.adguard-dns.com/dns-query,94.140.14.14"
-		;;
-		https://doh.libredns.gr/ads*)
-			v="https://doh.libredns.gr/noads,116.202.176.26"
-		;;
-	esac
-	printf '%s' "$v"
+	printf '%s' "$1" | tr -d ' \t\r\n;\047"`$\\&|<>()'
 }
 
 resolve_effective_doh() {
@@ -1261,9 +1248,6 @@ clean_crontab() {
 	sed -i "/$(echo "/etc/init.d/${CONFIG}" | sed 's#\/#\\\/#g')/d" /etc/crontabs/root >/dev/null 2>&1
 	sed -i "/$(echo "lua ${APP_PATH}/rule_update.lua log" | sed 's#\/#\\\/#g')/d" /etc/crontabs/root >/dev/null 2>&1
 	sed -i "/$(echo "lua ${APP_PATH}/subscribe.lua start" | sed 's#\/#\\\/#g')/d" /etc/crontabs/root >/dev/null 2>&1
-
-	busybox pgrep -af "${CONFIG}/" | awk '/tasks\.sh/{print $1}' | xargs kill -9 >/dev/null 2>&1
-	rm -f ${LOCK_PATH}/${CONFIG}_tasks.lock
 }
 
 collect_overdue_boot_subscriptions() {
@@ -1279,12 +1263,9 @@ collect_overdue_boot_subscriptions() {
 			8)
 				iv=$(config_n_get "$item" update_interval_mode 12)
 				case "$iv" in
-					''|*[!0-9]*) iv=12 ;;
+					3|6|12) ;;
+					*) iv=12 ;;
 				esac
-				if [ "$iv" -le 4 ] 2>/dev/null; then iv=3
-				elif [ "$iv" -le 8 ] 2>/dev/null; then iv=6
-				else iv=12
-				fi
 				max_age=$((iv * 3600))
 			;;
 			*) max_age=604800 ;;
@@ -1373,53 +1354,39 @@ start_crontab() {
 	# ===== restart (native crond for daily, weekly, and fixed 6h/12h/24h intervals) =====
 	local restart_week_mode=$(config_n_get @global_delay[0] restart_week_mode)
 	local restart_time_mode=$(config_n_get @global_delay[0] restart_time_mode "04:00")
-	if [ -n "$restart_week_mode" ]; then
-		if [ "$restart_week_mode" = "8" ]; then
-			local restart_iv=$(config_n_get @global_delay[0] restart_interval_mode "12")
-			case "$restart_iv" in
-				6|12|24) ;;
-				*)
-					if [ "${restart_iv:-12}" -le 8 ] 2>/dev/null; then
-						restart_iv=6
-					elif [ "${restart_iv:-12}" -le 18 ] 2>/dev/null; then
-						restart_iv=12
-					else
-						restart_iv=24
-					fi
-				;;
-			esac
-			if [ "$restart_iv" = "24" ]; then
-				echo "0 4 * * * ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
-			else
-				echo "0 */${restart_iv} * * * ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
-			fi
+	if [ "$restart_week_mode" = "8" ]; then
+		local restart_iv=$(config_n_get @global_delay[0] restart_interval_mode "12")
+		case "$restart_iv" in
+			6|12|24) ;;
+			*) restart_iv=12 ;;
+		esac
+		if [ "$restart_iv" = "24" ]; then
+			echo "0 4 * * * ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		else
-			case "$restart_week_mode" in
-				0|2|3|4|5|6) restart_week_mode="1" ;;
-			esac
-			local svr_t=$(build_time "$restart_week_mode" "${restart_time_mode:-04:00}")
-			echo "$svr_t ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
+			echo "0 */${restart_iv} * * * ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		fi
+		echolog "配置定时任务：自动重启服务。"
+	elif [ "$restart_week_mode" = "7" ] || [ "$restart_week_mode" = "1" ]; then
+		local svr_t=$(build_time "$restart_week_mode" "${restart_time_mode:-04:00}")
+		echo "$svr_t ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		echolog "配置定时任务：自动重启服务。"
 	fi
 
 	# ===== rule update (native crond for daily, weekly, and fixed 6h/12h intervals) =====
 	local rules_update_week_mode=$(config_n_get @global_rules[0] update_week_mode)
 	local rules_update_time_mode=$(config_n_get @global_rules[0] update_time_mode "06:30")
-	[ "$rules_update_time_mode" = "0:00" ] || [ "$rules_update_time_mode" = "00:00" ] && rules_update_time_mode="06:30"
-	if [ -n "$rules_update_week_mode" ]; then
-		if [ "$rules_update_week_mode" = "8" ]; then
-			local rules_iv=$(config_n_get @global_rules[0] update_interval_mode "12")
-			case "$rules_iv" in
-				6|12) ;;
-				*) [ "${rules_iv:-12}" -le 8 ] 2>/dev/null && rules_iv=6 || rules_iv=12 ;;
-			esac
-			local jitter_m=$(calc_cron_jitter 0)
-			echo "${jitter_m} */${rules_iv} * * * ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
-		else
-			local rule_t=$(build_time "$rules_update_week_mode" "${rules_update_time_mode:-06:30}")
-			echo "$rule_t ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
-		fi
+	if [ "$rules_update_week_mode" = "8" ]; then
+		local rules_iv=$(config_n_get @global_rules[0] update_interval_mode "12")
+		case "$rules_iv" in
+			6|12) ;;
+			*) rules_iv=12 ;;
+		esac
+		local jitter_m=$(calc_cron_jitter 0)
+		echo "${jitter_m} */${rules_iv} * * * ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
+		echolog "配置定时任务：自动更新规则。"
+	elif [ "$rules_update_week_mode" = "7" ] || [ "$rules_update_week_mode" = "1" ]; then
+		local rule_t=$(build_time "$rules_update_week_mode" "${rules_update_time_mode:-06:30}")
+		echo "$rule_t ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		echolog "配置定时任务：自动更新规则。"
 	fi
 
@@ -1429,31 +1396,19 @@ start_crontab() {
 	local item remark sub_update_week_mode sub_update_time_mode sub_iv
 	for item in $(uci show ${CONFIG} | grep "=subscribe_list" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
 		sub_update_week_mode=$(config_n_get $item update_week_mode)
-		if [ -n "$sub_update_week_mode" ]; then
-			remark=$(config_n_get "$item" remark)
-			if [ "$sub_update_week_mode" = "8" ]; then
-				sub_iv=$(config_n_get "$item" update_interval_mode "12")
-				case "$sub_iv" in
-					3|6|12) ;;
-					*)
-						if [ "${sub_iv:-12}" -le 4 ] 2>/dev/null; then
-							sub_iv=3
-						elif [ "${sub_iv:-12}" -le 8 ] 2>/dev/null; then
-							sub_iv=6
-						else
-							sub_iv=12
-						fi
-					;;
-				esac
-				echo "$item" >> "$TMP_SUB_PATH/8_${sub_iv}"
-			else
-				case "$sub_update_week_mode" in
-					0|2|3|4|5|6) sub_update_week_mode="1" ;;
-				esac
-				sub_update_time_mode=$(config_n_get "$item" update_time_mode "04:30")
-				[ -z "$sub_update_time_mode" ] || [ "$sub_update_time_mode" = "0:00" ] || [ "$sub_update_time_mode" = "00:00" ] && sub_update_time_mode="04:30"
-				echo "$item" >> "$TMP_SUB_PATH/${sub_update_week_mode}_$(printf '%s' "$sub_update_time_mode" | tr ':' '-')"
-			fi
+		remark=$(config_n_get "$item" remark)
+		if [ "$sub_update_week_mode" = "8" ]; then
+			sub_iv=$(config_n_get "$item" update_interval_mode "12")
+			case "$sub_iv" in
+				3|6|12) ;;
+				*) sub_iv=12 ;;
+			esac
+			echo "$item" >> "$TMP_SUB_PATH/8_${sub_iv}"
+			echolog "配置定时任务：自动更新【$remark】订阅。"
+		elif [ "$sub_update_week_mode" = "7" ] || [ "$sub_update_week_mode" = "1" ]; then
+			sub_update_time_mode=$(config_n_get "$item" update_time_mode "04:30")
+			[ -z "$sub_update_time_mode" ] && sub_update_time_mode="04:30"
+			echo "$item" >> "$TMP_SUB_PATH/${sub_update_week_mode}_$(printf '%s' "$sub_update_time_mode" | tr ':' '-')"
 			echolog "配置定时任务：自动更新【$remark】订阅。"
 		fi
 	done
@@ -1860,13 +1815,7 @@ acl_app() {
 			[ -n "${source_list}" ] && printf "%b\n" "${source_list}" | sed '/^$/d' > ${acl_path}/source_list
 
 			use_global_config=${use_global_config:-0}
-			if [ -z "$mode" ]; then
-				if [ "${use_global_config}" = "1" ] || [ -n "${node}" ]; then
-					mode="1"
-				else
-					mode="0"
-				fi
-			fi
+			mode=${mode:-0}
 			[ "${use_global_config}" = "1" ] && {
 				node="default"
 			}
@@ -1900,7 +1849,7 @@ acl_app() {
 				fi
 				simple_dns_passthrough=0
 				_auto_acl_dns=0
-				if [ -z "$dns_mode" ] || [ "$dns_mode" = "dns2socks" ]; then
+				if [ -z "$dns_mode" ]; then
 					_auto_acl_dns=1
 					if [ -n "$SINGBOX_BIN" ]; then
 						dns_mode="sing-box"
@@ -2418,7 +2367,7 @@ stop() {
 	delete_ip2route
 	busybox pgrep -af "${CONFIG}/monitor\.sh" | xargs -r kill -9 >/dev/null 2>&1
 	busybox pgrep -f "sleep.*(6s|9s|58s)" | xargs -r kill -9 >/dev/null 2>&1
-	busybox pgrep -af "${CONFIG}/" | awk '! /app\.sh|subscribe\.lua|rule_update\.lua|tasks\.sh|server_app\.lua|ujail/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
+	busybox pgrep -af "${CONFIG}/" | awk '! /app\.sh|subscribe\.lua|rule_update\.lua|server_app\.lua|ujail/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 	unset XRAY_LOCATION_ASSET
 	stop_crontab "$1"
 	rm -rf $GLOBAL_DNSMASQ_CONF
@@ -2547,7 +2496,7 @@ get_config() {
 		else
 			DNS_MODE="tcp"
 		fi
-	elif [ "$DNS_MODE" = "dns2socks" ] || { [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; } || { [ "$DNS_MODE" = "xray" ] && [ -z "$XRAY_BIN" ]; }; then
+	elif { [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; } || { [ "$DNS_MODE" = "xray" ] && [ -z "$XRAY_BIN" ]; }; then
 		if [ -n "$SINGBOX_BIN" ]; then
 			DNS_MODE="sing-box"
 		elif [ -n "$XRAY_BIN" ]; then

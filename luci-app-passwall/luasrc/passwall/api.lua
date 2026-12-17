@@ -741,13 +741,7 @@ PROBE_URL_OUTBOUND = "https://www.gstatic.com/generate_204"
 PROBE_URL_RETURNHOME = "https://connect.rom.miui.com/generate_204"
 
 function is_returnhome_mode()
-	local nm = uci_get_c("@global[0]", "network_mode")
-	if nm == "returnhome" then
-		return true
-	elseif nm == "outbound" then
-		return false
-	end
-	return (uci_get_c("@global[0]", "chn_list") == "proxy" and uci_get_c("@global[0]", "tcp_proxy_mode") == "disable")
+	return uci_get_c("@global[0]", "network_mode") == "returnhome"
 end
 
 function get_probe_url()

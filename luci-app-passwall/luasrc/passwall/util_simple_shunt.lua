@@ -2164,12 +2164,7 @@ function build_xray_simple(ctx)
 	}
 end
 
--- Ensure and consolidate Global Singleton 'simpleshunt', migrating any legacy Standard Shunt or extra _shunt nodes
-local function raw_grp(g)
-	local s = api.trim(tostring(g or "")):lower()
-	return (s == "default") and "" or s
-end
-
+-- Ensure Global Singleton 'simpleshunt' exists and matches an installed core
 function ensure_singleton_shunt()
 	local uci = api.uci
 	local cfg = api.c_config
@@ -2198,113 +2193,7 @@ function ensure_singleton_shunt()
 		end
 	end
 
-	-- Step 1: Migrate any legacy Standard Shunt shunt_rules sections into simple_shunt_rule
-	local legacy_rules = {}
-	uci:foreach(cfg, "shunt_rules", function(sr)
-		legacy_rules[#legacy_rules + 1] = api.clone(sr)
-	end)
-
-	if #legacy_rules > 0 then
-		local gnode = uci:get(cfg, "@global[0]", "node") or ""
-		local donor = nil
-		uci:foreach(cfg, "nodes", function(n)
-			if n.protocol == "_shunt" and n.shunt_mode ~= "simple" then
-				if not donor or n[".name"] == gnode then
-					donor = api.clone(n)
-				end
-			end
-		end)
-		if donor then
-			local orig_grp = raw_grp(donor.shunt_group)
-			local donor_tag = "shunt_" .. donor[".name"]
-			for _, sr in ipairs(legacy_rules) do
-				if raw_grp(sr.group) == orig_grp then
-					local sid = sr[".name"]
-					local bound_node = donor[sid]
-					if bound_node and bound_node ~= "" then
-						local uid = alloc_rule_uid("spl_" .. sid)
-						uci:section(cfg, "simple_shunt_rule", uid)
-						uci:set(cfg, uid, "enabled", "1")
-						uci:set(cfg, uid, "remarks", sr.remarks or sid)
-						uci:set(cfg, uid, "group", donor_tag)
-						uci:set(cfg, uid, "node", bound_node)
-						if donor[sid .. "_proxy_tag"] and donor[sid .. "_proxy_tag"] ~= "" then
-							uci:set(cfg, uid, "proxy_tag", donor[sid .. "_proxy_tag"])
-						end
-						if donor[sid .. "_fakedns"] == "1" then
-							uci:set(cfg, uid, "fakedns", "1")
-						end
-						local doms = to_array(sr.domain_list)
-						if #doms > 0 then
-							local clean_d = {}
-							for _, d in ipairs(doms) do
-								if not d:find("^#") and not d:find("^geosite:") and not d:find("^full:") and not d:find("^domain:") and not d:find("^regexp:") and not d:find("^keyword:") and not d:find("^rule%-set:") and not d:find("^rs:") then
-									clean_d[#clean_d + 1] = "keyword:" .. d
-								else
-									clean_d[#clean_d + 1] = d
-								end
-							end
-							uci:set_list(cfg, uid, "domains", clean_d)
-						end
-						local ips = to_array(sr.ip_list)
-						if #ips > 0 then
-							uci:set_list(cfg, uid, "ip_cidrs", ips)
-						end
-						if sr.source then
-							local srcs = {}
-							local raw_s = type(sr.source) == "table" and table.concat(sr.source, " ") or tostring(sr.source)
-							for tok in raw_s:gmatch("%S+") do
-								srcs[#srcs + 1] = tok
-							end
-							if #srcs > 0 then uci:set_list(cfg, uid, "sources", srcs) end
-						end
-						if sr.protocol and sr.protocol ~= "" then
-							uci:set(cfg, uid, "protocol", sr.protocol)
-						end
-						if sr.inbound and sr.inbound ~= "" then
-							uci:set(cfg, uid, "inbound", sr.inbound)
-						end
-						if sr.network and sr.network ~= "" then
-							uci:set(cfg, uid, "network", sr.network)
-						end
-						if sr.port and sr.port ~= "" then
-							uci:set(cfg, uid, "port", sr.port)
-						end
-						if sr.invert == "1" then
-							uci:set(cfg, uid, "invert", "1")
-						end
-					end
-				end
-			end
-			uci:set(cfg, donor[".name"], "shunt_group", donor_tag)
-		end
-		for _, sr in ipairs(legacy_rules) do
-			uci:delete(cfg, sr[".name"])
-		end
-		changed = true
-	end
-
-	-- Step 2: Collect all _shunt nodes and consolidate extras into 'simpleshunt'
 	local spl = uci:get_all(cfg, SINGLETON_ID)
-	local extra_shunts = {}
-	uci:foreach(cfg, "nodes", function(n)
-		if n.protocol == "_shunt" and n[".name"] ~= SINGLETON_ID then
-			extra_shunts[#extra_shunts + 1] = api.clone(n)
-		end
-	end)
-
-	local gnode = uci:get(cfg, "@global[0]", "node") or ""
-	local active_extra = nil
-	for _, ex in ipairs(extra_shunts) do
-		if ex[".name"] == gnode then
-			active_extra = ex
-			break
-		end
-	end
-	if not active_extra and not spl and #extra_shunts > 0 then
-		active_extra = extra_shunts[1]
-	end
-
 	local created_fresh = false
 	if not spl then
 		created_fresh = true
@@ -2319,7 +2208,6 @@ function ensure_singleton_shunt()
 		uci:set(cfg, SINGLETON_ID, "failback_tolerance", tostring(DEFAULT_FAILBACK_TOLERANCE))
 		uci:set(cfg, SINGLETON_ID, "ruleset_url_base", DEFAULT_RULESET_BASE)
 		uci:set(cfg, SINGLETON_ID, "ruleset_update_interval", DEFAULT_UPDATE_INTERVAL)
-		spl = uci:get_all(cfg, SINGLETON_ID)
 		changed = true
 	else
 		if spl.protocol ~= "_shunt" then uci:set(cfg, SINGLETON_ID, "protocol", "_shunt"); changed = true end
@@ -2327,111 +2215,12 @@ function ensure_singleton_shunt()
 		if spl.remarks ~= "简洁分流" then uci:set(cfg, SINGLETON_ID, "remarks", "简洁分流"); changed = true end
 	end
 
-	if active_extra then
-		for _, k in ipairs({
-			"type", "default_node", "default_node_auto", "default_fallback_nodes", "default_proxy_tag",
-			"simple_takeover", "simple_china_dns", "fakedns", "default_fakedns",
-			"health_check_url", "health_check_interval", "failback_tolerance",
-			"ruleset_url_base", "ruleset_update_interval", "domainStrategy", "domainMatcher"
-		}) do
-			if active_extra[k] ~= nil then
-				if type(active_extra[k]) == "table" then
-					uci:set_list(cfg, SINGLETON_ID, k, active_extra[k])
-				else
-					uci:set(cfg, SINGLETON_ID, k, active_extra[k])
-				end
-			end
-		end
-		changed = true
-	end
-
-	-- Validate core availability on simpleshunt
 	local cur_type = uci:get(cfg, SINGLETON_ID, "type") or fallback_core
 	if cur_type == "sing-box" and not has_sb and has_xr then
 		uci:set(cfg, SINGLETON_ID, "type", "Xray")
 		changed = true
 	elseif cur_type == "Xray" and not has_xr and has_sb then
 		uci:set(cfg, SINGLETON_ID, "type", "sing-box")
-		changed = true
-	end
-
-	if uci:get(cfg, SINGLETON_ID, "shunt_group") ~= nil then
-		uci:delete(cfg, SINGLETON_ID, "shunt_group")
-		changed = true
-	end
-
-	-- Consolidate rule groups: keep active group's rules first, deduplicate cloned remarks from inactive extra shunts
-	local preferred_grp = active_extra and raw_grp(active_extra.shunt_group) or raw_grp(spl and spl.shunt_group)
-	local extra_id_map = {}
-	for _, ex in ipairs(extra_shunts) do
-		extra_id_map[ex[".name"]] = true
-	end
-
-	if #extra_shunts > 0 then
-		local kept_remarks = {}
-		local tier1, tier2, tier3 = {}, {}, {}
-		uci:foreach(cfg, "simple_shunt_rule", function(r)
-			local c = api.clone(r)
-			local rg = raw_grp(c.group)
-			if rg == preferred_grp then
-				tier1[#tier1 + 1] = c
-			elseif rg == "" then
-				tier2[#tier2 + 1] = c
-			else
-				tier3[#tier3 + 1] = c
-			end
-		end)
-		for _, tier in ipairs({ tier1, tier2, tier3 }) do
-			for _, r in ipairs(tier) do
-				if r.remarks and kept_remarks[r.remarks] then
-					uci:delete(cfg, r[".name"])
-					changed = true
-				else
-					if r.remarks then kept_remarks[r.remarks] = true end
-					if r.group ~= nil then
-						uci:delete(cfg, r[".name"], "group")
-						changed = true
-					end
-				end
-			end
-		end
-
-		if extra_id_map[gnode] then
-			uci:set(cfg, "@global[0]", "node", SINGLETON_ID)
-			changed = true
-		end
-		uci:foreach(cfg, "acl_rule", function(t)
-			if t.node and extra_id_map[t.node] then
-				uci:set(cfg, t[".name"], "node", SINGLETON_ID)
-				changed = true
-			end
-		end)
-		uci:foreach(cfg, "socks", function(t)
-			if t.node and extra_id_map[t.node] then
-				uci:set(cfg, t[".name"], "node", SINGLETON_ID)
-				changed = true
-			end
-		end)
-		for _, ex in ipairs(extra_shunts) do
-			uci:delete(cfg, ex[".name"])
-			changed = true
-		end
-	else
-		local strip_ids = {}
-		uci:foreach(cfg, "simple_shunt_rule", function(r)
-			if r.group ~= nil then
-				strip_ids[#strip_ids + 1] = r[".name"]
-			end
-		end)
-		for _, rid in ipairs(strip_ids) do
-			uci:delete(cfg, rid, "group")
-			changed = true
-		end
-	end
-
-	-- Step 3: Seed built-in presets ONLY when 'simpleshunt' was freshly created and zero rules exist
-	if uci:get(cfg, SINGLETON_ID, "health_check_url") ~= nil then
-		uci:delete(cfg, SINGLETON_ID, "health_check_url")
 		changed = true
 	end
 
@@ -2453,9 +2242,4 @@ function ensure_singleton_shunt()
 		api.uci_save(uci, cfg, true, true)
 	end
 	return SINGLETON_ID, changed
-end
-
-function migrate_legacy_standard_shunts()
-	local _, changed = ensure_singleton_shunt()
-	return changed
 end

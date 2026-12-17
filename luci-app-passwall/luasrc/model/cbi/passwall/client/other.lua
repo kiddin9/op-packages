@@ -587,12 +587,7 @@ o.default = ""
 o.forcewrite = true
 o.cfgvalue = function(self, section)
 	local v = self.map:get(section, self.option)
-	if v == nil then return "" end
-	v = tostring(v)
-	if v == "0" or v == "2" or v == "3" or v == "4" or v == "5" or v == "6" then
-		return "1"
-	end
-	return v
+	return (v == "7" or v == "1" or v == "8") and v or ""
 end
 
 o = s:option(Value, "restart_time_mode", translate("Restart Time"))
@@ -623,10 +618,8 @@ o.default = "12"
 o.forcewrite = true
 o:depends("restart_week_mode", "8")
 o.cfgvalue = function(self, section)
-	local n = tonumber(self.map:get(section, self.option))
-	if not n then return "12" end
-	if n <= 8 then return "6" end
-	return (n <= 18) and "12" or "24"
+	local v = tostring(self.map:get(section, self.option) or "")
+	return (v == "6" or v == "12" or v == "24") and v or "12"
 end
 
 s_srv = m:section(NamedSection, "@global_other[0]", "global_other", translate("Server-Side"))
@@ -737,10 +730,9 @@ end
 o = s_acl:option(DummyValue, "_policy", translate("Proxy Policy"))
 o.rawhtml = true
 o.cfgvalue = function(t, n)
-	local raw_mode = m:get(n, "mode")
 	local use_global = m:get(n, "use_global_config") == "1"
 	local nid = m:get(n, "node") or ""
-	local mode = raw_mode or ((use_global or nid ~= "") and "1" or "0")
+	local mode = m:get(n, "mode") or "0"
 	local tcp_no = m:get(n, "tcp_no_redir_ports") or ""
 	local udp_no = m:get(n, "udp_no_redir_ports") or ""
 	if mode ~= "1" or (tcp_no == "1:65535" and udp_no == "1:65535") then

@@ -248,13 +248,7 @@ load_acl() {
 			eval "$(uci -q show "${CONFIG}.${sid}" | cut -d'.' -sf 3-)"
 
 			use_global_config=${use_global_config:-0}
-			if [ -z "$mode" ]; then
-				if [ "${use_global_config}" = "1" ] || [ -n "${node}" ]; then
-					mode="1"
-				else
-					mode="0"
-				fi
-			fi
+			mode=${mode:-0}
 			tcp_no_redir_ports=${tcp_no_redir_ports:-default}
 			udp_no_redir_ports=${udp_no_redir_ports:-default}
 			tcp_proxy_drop_ports=${tcp_proxy_drop_ports:-default}
