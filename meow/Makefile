@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=meow
 PKG_VERSION:=0.32.0
-PKG_RELEASE:=30
+PKG_RELEASE:=31
 
 ifeq ($(ARCH),x86_64)
   MEOW_SOURCE_TYPE:=ipk
@@ -31,8 +31,8 @@ else ifeq ($(MEOW_SOURCE_TYPE),tar)
 endif
 
 ifneq ($(PKG_SOURCE),)
-  PKG_SOURCE_URL:=https://github.com/meow-rs/meow-rs/releases/download/v$(PKG_VERSION)/
-  PKG_HASH:=skip
+PKG_SOURCE_URL:=https://github.com/meow-rs/meow-rs/releases/download/v$(PKG_VERSION)/
+PKG_HASH:=skip
 endif
 
 PKG_MAINTAINER:=Max Lv <max.c.lv@gmail.com>
