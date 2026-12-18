@@ -1,8 +1,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-open-box
-PKG_VERSION:=0.1.482
-PKG_RELEASE:=102
+PKG_VERSION:=0.1.520
+PKG_RELEASE:=103
 
 PKG_MAINTAINER:=liandu2024
 PKG_LICENSE:=Proprietary GPL-3.0-or-later MIT
@@ -14,7 +14,7 @@ else ifeq ($(ARCH),aarch64)
   OPENBOX_ARCH:=arm64
 endif
 
-OPENBOX_RELEASE_URL:=https://github.com/liandu2024/Open-Box/releases/download/v$(PKG_VERSION)/
+PKG_SOURCE_URL:=https://github.com/liandu2024/Open-Box/releases/download/v$(PKG_VERSION)/
 
 OPENBOX_PANEL_PORT:=$(call qstrip,$(CONFIG_OPENBOX_PANEL_PORT))
 ifeq ($(OPENBOX_PANEL_PORT),)
@@ -37,7 +37,7 @@ ifdef OPENBOX_USE_MODULAR
 else
   PKG_SOURCE:=open-box-v$(PKG_VERSION)-linux-$(OPENBOX_ARCH).tar.gz
 endif
-PKG_SOURCE_URL:=$(OPENBOX_RELEASE_URL)
+PKG_SOURCE_URL:=$(PKG_SOURCE_URL)
 PKG_HASH:=skip
 
 PKG_CONFIG_DEPENDS:= \
@@ -56,7 +56,7 @@ ifdef OPENBOX_USE_MODULAR
     OPENBOX_EXTRA_FILES+=$(OPENBOX_SINGBOX_FILE)
     define Download/openbox-singbox
       FILE:=$(OPENBOX_SINGBOX_FILE)
-      URL:=$(OPENBOX_RELEASE_URL)
+      URL:=$(PKG_SOURCE_URL)
       HASH:=skip
     endef
   endif
@@ -66,7 +66,7 @@ ifdef OPENBOX_USE_MODULAR
     OPENBOX_EXTRA_FILES+=$(OPENBOX_MIHOMO_FILE)
     define Download/openbox-mihomo
       FILE:=$(OPENBOX_MIHOMO_FILE)
-      URL:=$(OPENBOX_RELEASE_URL)
+      URL:=$(PKG_SOURCE_URL)
       HASH:=skip
     endef
   endif
@@ -76,7 +76,7 @@ ifdef OPENBOX_USE_MODULAR
     OPENBOX_EXTRA_FILES+=$(OPENBOX_GEODATA_FILE)
     define Download/openbox-geodata
       FILE:=$(OPENBOX_GEODATA_FILE)
-      URL:=$(OPENBOX_RELEASE_URL)
+      URL:=$(PKG_SOURCE_URL)
       HASH:=skip
     endef
   endif
