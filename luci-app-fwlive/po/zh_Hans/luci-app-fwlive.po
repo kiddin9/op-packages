@@ -142,14 +142,14 @@ msgid ""
 "appear."
 msgstr "清除会清空表格。已显示的事件对本会话保持隐藏；新事件仍会出现。"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3077
-msgid ""
-"Click a cell to filter · ≠ on a chip to exclude · Ctrl+click a rule for "
-"firewall settings · in Simple view, activate the message button or click a "
-"row to show or hide the full message"
-msgstr ""
-"点击单元格筛选 · 芯片上的 ≠ 排除 · Ctrl+点击规则打开防火墙设置 · 在简洁视图"
-"中，激活消息按钮或单击行即可显示或隐藏完整消息"
+msgid "Select an IP, action or protocol to filter. Use ≠ to exclude a value or × to remove a filter."
+msgstr "选择 IP 地址、操作或协议进行筛选。点击 ≠ 排除某个值，点击 × 移除筛选条件。"
+
+msgid "In Simple view, select a row to read the full message. Use Pause to hold the table still."
+msgstr "在简单视图中，选择一行可阅读完整消息。点击“暂停”可暂停表格更新。"
+
+msgid "Ctrl+click a rule to open firewall settings."
+msgstr "按住 Ctrl 并点击规则可打开防火墙设置。"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2779
 msgid ""
@@ -1069,8 +1069,8 @@ msgid "not unknown"
 msgstr "非未知"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3030
-msgid "or type…"
-msgstr "或输入…"
+msgid "Custom protocol"
+msgstr "自定义协议"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:73
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3005
@@ -1183,3 +1183,21 @@ msgstr "WAN 日志已关闭。无法删除保存在 /etc/fwlive/wan-log-baseline
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "配置的系统日志文件超过字节限制。仅读取了其最新的字节。"
+
+msgid "Clear filters"
+msgstr "清除筛选条件"
+
+msgid "Destination IP"
+msgstr "目标 IP"
+
+msgid "Filter tips"
+msgstr "筛选提示"
+
+msgid "Full help and troubleshooting"
+msgstr "完整帮助和故障排除"
+
+msgid "No events match your filters"
+msgstr "没有符合筛选条件的事件"
+
+msgid "Source IP"
+msgstr "源 IP"

@@ -1897,16 +1897,15 @@ return view.extend({
 		this.updateSummaryUi();
 	},
 
-	syncEmptyScrollVisibility(rowCount) {
+	syncEmptyScrollVisibility(filtered) {
 		const hideTable = this.summaryMode && !this.summaryRowsShown;
+		const noMatches = filtered.entries.length > 0 && filtered.matchCount === 0;
 		const scroll = document.getElementById('fwlive-scroll');
 		const empty = document.getElementById('fwlive-empty');
-		if (scroll) {
-			scroll.style.display = hideTable ? 'none' : '';
-		}
-		if (empty) {
-			empty.style.display = hideTable ? 'none' : rowCount ? 'none' : 'block';
-		}
+		const filteredEmpty = document.getElementById('fwlive-no-matches');
+		if (scroll) scroll.style.display = hideTable || noMatches ? 'none' : '';
+		if (empty) empty.style.display = hideTable || filtered.entries.length ? 'none' : 'block';
+		if (filteredEmpty) filteredEmpty.style.display = !hideTable && noMatches ? 'block' : 'none';
 	},
 
 	updateSummaryUi() {
@@ -1915,7 +1914,7 @@ return view.extend({
 		if (card) {
 			card.style.display = this.summaryMode ? 'block' : 'none';
 		}
-		this.syncEmptyScrollVisibility(this.filteredRowsState().rows.length);
+		this.syncEmptyScrollVisibility(this.filteredRowsState());
 		if (toggle) {
 			toggle.textContent = this.summaryRowsShown ? _('Hide rows') : _('Show rows');
 			toggle.setAttribute('aria-pressed', this.summaryRowsShown ? 'true' : 'false');
@@ -1939,7 +1938,7 @@ return view.extend({
 		this.updateSummaryUi();
 		this.updateAdaptiveBanner();
 		if (this.tablePaused) {
-			this.syncEmptyScrollVisibility(this.filteredRowsState().rows.length);
+			this.syncEmptyScrollVisibility(this.filteredRowsState());
 			this.updateStatus();
 		} else {
 			this.resolvePaintPending = false;
@@ -2639,7 +2638,7 @@ return view.extend({
 
 		if (!paint) {
 			this.updateFloodBanner();
-			this.syncEmptyScrollVisibility(rows.length);
+			this.syncEmptyScrollVisibility(filtered);
 			this.updateStatus(filtered);
 			return;
 		}
@@ -2648,7 +2647,7 @@ return view.extend({
 
 		const prevScroll = scroll ? scroll.scrollTop : 0;
 
-		this.syncEmptyScrollVisibility(rows.length);
+		this.syncEmptyScrollVisibility(filtered);
 		this.updateStatus(filtered);
 		this.renderFilterChips();
 
@@ -2879,8 +2878,8 @@ return view.extend({
 	},
 
 	renderDisplayDrawer() {
-		return E('div', { 'id': 'fwlive-display-drawer', 'class': 'fwlive-display-bar' }, [
-			E('span', { 'class': 'fwlive-display-bar-label' }, [_('Display options')]),
+		return E('details', { 'id': 'fwlive-display-drawer', 'class': 'fwlive-display-bar' }, [
+			E('summary', { 'class': 'fwlive-display-bar-label' }, [_('Display options')]),
 			E('div', { 'class': 'fwlive-display-controls' }, [
 				E('label', { 'class': 'fwlive-display-ctl', 'for': 'fwlive-limit' }, [
 					_('Limit'),
@@ -2960,10 +2959,25 @@ return view.extend({
 	},
 
 	renderHelpNodes() {
-		return E('div', { 'class': 'fwlive-help-row' }, [
-			E('details', { 'id': 'fwlive-help', 'class': 'fwlive-help' }, [
-				E('summary', {}, [_('Help')]),
+		return E('div', { 'id': 'fwlive-help', 'class': 'fwlive-help', 'style': 'display:none' }, [
+			E('div', { 'class': 'fwlive-help-heading' }, [
+				E('strong', {}, [_('Filter tips')]),
+				E('span', { 'class': 'fwlive-mobile-build' }, ['fwlive v' + constants.APP_VERSION])
+			]),
+			E('p', { 'class': 'fwlive-hint-line' }, [
+				_(
+					'Select an IP, action or protocol to filter. Use ≠ to exclude a value or × to remove a filter.'
+				)
+			]),
+			E('p', {}, [
+				_(
+					'In Simple view, select a row to read the full message. Use Pause to hold the table still.'
+				)
+			]),
+			E('details', {}, [
+				E('summary', {}, [_('Full help and troubleshooting')]),
 				E('ul', {}, [
+					E('li', {}, [_('Ctrl+click a rule to open firewall settings.')]),
 					E('li', {}, [
 						_(
 							'The table updates automatically when your firewall logs traffic. Use Pause if it moves too fast.'
@@ -3042,16 +3056,7 @@ return view.extend({
 						)
 					])
 				])
-			]),
-			E(
-				'span',
-				{
-					'id': 'fwlive-build',
-					'class': 'fwlive-build',
-					'title': 'luci-app-fwlive'
-				},
-				['v' + constants.APP_VERSION]
-			)
+			])
 		]);
 	},
 
@@ -3068,6 +3073,33 @@ return view.extend({
 						_('Firewall Live View'),
 						E('span', { 'id': 'fwlive-backend', 'class': 'fwlive-backend' }, [''])
 					]),
+					E(
+						'span',
+						{
+							'id': 'fwlive-build',
+							'class': 'fwlive-build',
+							'title': 'luci-app-fwlive'
+						},
+						['v' + constants.APP_VERSION]
+					),
+					E(
+						'button',
+						{
+							'id': 'fwlive-help-toggle',
+							'type': 'button',
+							'aria-controls': 'fwlive-help',
+							'aria-expanded': 'false',
+							'click': (ev) => {
+								const button = ev.currentTarget;
+								const open = button.getAttribute('aria-expanded') !== 'true';
+								button.setAttribute('aria-expanded', String(open));
+								document.getElementById('fwlive-help').style.display = open
+									? 'block'
+									: 'none';
+							}
+						},
+						[_('Help')]
+					),
 					E('div', { 'class': 'fwlive-title-status' }, [
 						E(
 							'span',
@@ -3095,6 +3127,7 @@ return view.extend({
 						)
 					])
 				]),
+				this.renderHelpNodes(),
 				E(
 					'details',
 					{
@@ -3233,7 +3266,6 @@ return view.extend({
 						])
 					]
 				),
-				this.renderDisplayDrawer(),
 				E(
 					'div',
 					{ 'id': 'fwlive-filter-panel', 'class': 'fwlive-filter-panel fwlive-find-row' },
@@ -3242,6 +3274,7 @@ return view.extend({
 							E('input', {
 								'id': 'fwlive-q',
 								'class': 'cbi-input-text',
+								'aria-label': _('Quick search'),
 								'placeholder': _('Quick search')
 							}),
 							E(
@@ -3271,14 +3304,15 @@ return view.extend({
 									{
 										'id': 'fwlive-proto',
 										'class': 'cbi-input-select',
-										'title': _('Protocol — common values')
+										'aria-label': _('Protocol — common values')
 									},
 									this.protoSelectOptions()
 								),
 								E('input', {
 									'id': 'fwlive-proto-custom',
 									'class': 'cbi-input-text',
-									'placeholder': _('or type…'),
+									'aria-label': _('Custom protocol'),
+									'placeholder': _('Custom protocol'),
 									'title': _(
 										'Custom protocol (prefix ! to exclude). Overrides the menu when set.'
 									),
@@ -3295,39 +3329,46 @@ return view.extend({
 									E('input', {
 										'id': 'fwlive-interface',
 										'class': 'cbi-input-text',
-										'placeholder': _('Interface (prefix ! to exclude)')
+										'title': _('Interface (prefix ! to exclude)'),
+										'aria-label': _('Interface'),
+										'placeholder': _('Interface')
 									}),
 									E('input', {
 										'id': 'fwlive-src',
 										'class': 'cbi-input-text',
-										'placeholder': _('Source IP contains (! to exclude)')
+										'title': _('Source IP contains (! to exclude)'),
+										'aria-label': _('Source IP'),
+										'placeholder': _('Source IP')
 									}),
 									E('input', {
 										'id': 'fwlive-sport',
 										'class': 'cbi-input-text',
-										'placeholder': _('Source port (! to exclude)')
+										'title': _('Source port (! to exclude)'),
+										'aria-label': _('Source port'),
+										'placeholder': _('Source port')
 									}),
 									E('input', {
 										'id': 'fwlive-dst',
 										'class': 'cbi-input-text',
-										'placeholder': _('Destination IP contains (! to exclude)')
+										'title': _('Destination IP contains (! to exclude)'),
+										'aria-label': _('Destination IP'),
+										'placeholder': _('Destination IP')
 									}),
 									E('input', {
 										'id': 'fwlive-dport',
 										'class': 'cbi-input-text',
-										'placeholder': _('Destination port (! to exclude)')
+										'title': _('Destination port (! to exclude)'),
+										'aria-label': _('Destination port'),
+										'placeholder': _('Destination port')
 									})
 								])
 							]
-						)
+						),
+						this.renderDisplayDrawer()
 					]
 				),
 				E('div', { 'id': 'fwlive-chips', 'class': 'fwlive-chips' }, []),
-				E('p', { 'class': 'fwlive-hint-line' }, [
-					_(
-						'Click a cell to filter · ≠ on a chip to exclude · Ctrl+click a rule for firewall settings · in Simple view, activate the message button or click a row to show or hide the full message'
-					)
-				]),
+
 				E(
 					'div',
 					{
@@ -3337,13 +3378,37 @@ return view.extend({
 					},
 					[]
 				),
+				E(
+					'div',
+					{
+						'id': 'fwlive-no-matches',
+						'class': 'fwlive-empty',
+						'style': 'display:none'
+					},
+					[
+						E('strong', { 'role': 'status' }, [_('No events match your filters')]),
+						E(
+							'button',
+							{
+								'id': 'fwlive-clear-filters',
+								'class': 'cbi-button',
+								'type': 'button',
+								'click': (ev) => {
+									if (this.viewDisposed) return;
+									this.clearAllFilters(ev);
+									this.focusFilterFallback('q');
+								}
+							},
+							[_('Clear filters')]
+						)
+					]
+				),
 				E('div', { 'id': 'fwlive-scroll', 'class': 'fwlive-scroll fwlive-msg-wrap' }, [
 					E('table', { 'id': 'fwlive-table', 'class': 'table cbi-section-table' }, [
 						E('thead', {}, E('tr', {}, [])),
 						E('tbody', {}, [])
 					])
-				]),
-				this.renderHelpNodes()
+				])
 			]
 		);
 	},

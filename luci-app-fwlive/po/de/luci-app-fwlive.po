@@ -158,16 +158,14 @@ msgstr ""
 "Leeren leert die Tabelle. Bereits gesehene Ereignisse bleiben ausgeblendet; "
 "neue erscheinen weiter."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3077
-msgid ""
-"Click a cell to filter · ≠ on a chip to exclude · Ctrl+click a rule for "
-"firewall settings · in Simple view, activate the message button or click a "
-"row to show or hide the full message"
-msgstr ""
-"Zelle anklicken zum Filtern · ≠ auf einem Chip zum Ausschließen · Strg+Klick "
-"auf eine Regel für Firewall-Einstellungen · in der Einfachen Ansicht die "
-"Nachrichtenschaltfläche aktivieren oder auf eine Zeile klicken, um die "
-"vollständige Meldung ein- oder auszublenden"
+msgid "Select an IP, action or protocol to filter. Use ≠ to exclude a value or × to remove a filter."
+msgstr "Wählen Sie zum Filtern eine IP-Adresse, eine Aktion oder ein Protokoll. Mit ≠ schließen Sie einen Wert aus, mit × entfernen Sie einen Filter."
+
+msgid "In Simple view, select a row to read the full message. Use Pause to hold the table still."
+msgstr "Wählen Sie in der einfachen Ansicht eine Zeile, um die vollständige Meldung zu lesen. Mit Pause halten Sie die Tabelle an."
+
+msgid "Ctrl+click a rule to open firewall settings."
+msgstr "Öffnen Sie die Firewall-Einstellungen mit Strg+Klick auf eine Regel."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2779
 msgid ""
@@ -1158,8 +1156,8 @@ msgid "not unknown"
 msgstr "nicht unbekannt"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3030
-msgid "or type…"
-msgstr "oder tippen…"
+msgid "Custom protocol"
+msgstr "Eigenes Protokoll"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:73
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3005
@@ -1279,3 +1277,21 @@ msgstr "Die WAN-Protokollierung ist deaktiviert. Die gespeicherte Sicherung unte
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "Die konfigurierte Systemprotokolldatei hat die Byte-Grenze überschritten. Nur ihre neuesten Bytes wurden gelesen."
+
+msgid "Clear filters"
+msgstr "Filter löschen"
+
+msgid "Destination IP"
+msgstr "Ziel-IP"
+
+msgid "Filter tips"
+msgstr "Filtertipps"
+
+msgid "Full help and troubleshooting"
+msgstr "Vollständige Hilfe und Fehlerbehebung"
+
+msgid "No events match your filters"
+msgstr "Keine Ereignisse entsprechen den Filtern"
+
+msgid "Source IP"
+msgstr "Quell-IP"

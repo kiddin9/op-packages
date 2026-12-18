@@ -155,15 +155,14 @@ msgstr ""
 "Очистить опустошает таблицу. Уже показанные события остаются скрытыми; новые "
 "всё равно появляются."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3077
-msgid ""
-"Click a cell to filter · ≠ on a chip to exclude · Ctrl+click a rule for "
-"firewall settings · in Simple view, activate the message button or click a "
-"row to show or hide the full message"
-msgstr ""
-"Щёлкните ячейку для фильтра · ≠ на чипе для исключения · Ctrl+щелчок по "
-"правилу для настроек МЭ · в Простом виде активируйте кнопку сообщения или "
-"нажмите на строку, чтобы показать или скрыть полное сообщение"
+msgid "Select an IP, action or protocol to filter. Use ≠ to exclude a value or × to remove a filter."
+msgstr "Выберите IP-адрес, действие или протокол для фильтрации. Нажмите ≠, чтобы исключить значение, или ×, чтобы удалить фильтр."
+
+msgid "In Simple view, select a row to read the full message. Use Pause to hold the table still."
+msgstr "В простом режиме выберите строку, чтобы прочитать сообщение целиком. Нажмите «Пауза», чтобы приостановить обновление таблицы."
+
+msgid "Ctrl+click a rule to open firewall settings."
+msgstr "Чтобы открыть настройки межсетевого экрана, щёлкните по правилу, удерживая Ctrl."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2779
 msgid ""
@@ -1146,8 +1145,8 @@ msgid "not unknown"
 msgstr "не неизвестно"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3030
-msgid "or type…"
-msgstr "или введите…"
+msgid "Custom protocol"
+msgstr "Другой протокол"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:73
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:3005
@@ -1267,3 +1266,21 @@ msgstr "Журналирование WAN отключено. Не удалось
 
 msgid "Configured System Log file exceeded the byte limit. Only its most recent bytes were read."
 msgstr "Настроенный файл системного журнала превысил ограничение по размеру. Были прочитаны только последние байты."
+
+msgid "Clear filters"
+msgstr "Сбросить фильтры"
+
+msgid "Destination IP"
+msgstr "IP назначения"
+
+msgid "Filter tips"
+msgstr "Советы по фильтрации"
+
+msgid "Full help and troubleshooting"
+msgstr "Подробная справка и устранение неполадок"
+
+msgid "No events match your filters"
+msgstr "Нет событий, соответствующих фильтрам"
+
+msgid "Source IP"
+msgstr "IP источника"
