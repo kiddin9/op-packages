@@ -1020,6 +1020,12 @@ msgstr "WAN-журнал: ВКЛ (%s). Нажмите, чтобы отключи
 msgid "WAN logging unavailable"
 msgstr "WAN-журналирование недоступно"
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:62
+msgid ""
+"WAN logging unavailable. The fallback scan can check up to eight firewall "
+"zones."
+msgstr "WAN-журналирование недоступно. Резервный способ проверки поддерживает не более восьми зон межсетевого экрана."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:293
 msgid "WAN logging unavailable: missing kernel log modules"
 msgstr "WAN-журналирование недоступно: отсутствуют модули журнала ядра"

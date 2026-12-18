@@ -1,0 +1,530 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:331
+msgid "%d min"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:27
+msgid "%dh"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:25
+msgid "%dh %dm"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:28
+msgid "%dm"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:333
+msgid "%s (temporary extension active)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:355
+msgid "%s–%s (%s)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:304
+msgid ""
+"A device may belong to one profile only. Disable MAC randomization for this "
+"network on the client."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:438
+msgid "Activity detection"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:276
+msgid "Activity threshold per sample (bytes)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:489
+msgid "Add time to this profile"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:285
+msgid "Additional output devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:437
+msgid ""
+"Adjust activity detection only if the default does not suit this profile."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:436
+msgid "Advanced"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:445
+msgid ""
+"Advanced fallback for unusually noisy or quiet profiles. Automatic session "
+"detection normally handles standby traffic and buffering gaps."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:465
+msgid "All Day"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:380
+msgid "Allowance Friday–Sunday (minutes)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:373
+msgid "Allowance Monday–Thursday (minutes)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:33
+msgid "Allowed"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:545
+msgid "App information and availability"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:197
+msgid "Apply or discard pending ProfileTime changes before resetting."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:527
+msgid "Block"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:519
+msgid "Block this profile immediately"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:187
+msgid "Cancel"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:297
+msgid "Children"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:243
+msgid "Configuration was applied but policy refresh failed."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:547
+msgid "Connection guide"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:34
+msgid "Daily allowance exhausted"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:322
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:370
+msgid "Daily time"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:263
+msgid ""
+"Daily time belongs to a profile and is cumulative across all of its devices. "
+"Two active devices consume twice as fast."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:550
+msgid ""
+"Delete all ProfileTime data and restore its default settings. This does not "
+"reset the router."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:559
+msgid "Developed by Fabrizio Pellegrini and ProfileTime contributors."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:302
+msgid "Devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:513
+msgid "Disable"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:507
+msgid "Disable this profile"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:349
+msgid "Disabled"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:355
+msgid "Disabled (%s)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:34
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:345
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:388
+msgid "Down time"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:453
+msgid "Edit"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:513
+msgid "Enable"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:267
+msgid "Enable ProfileTime"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:391
+msgid "Enable down time"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:461
+msgid "Enable the profile before adding extra time"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:518
+msgid "Enable the profile before changing its block state"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:507
+msgid "Enable this profile"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:298
+msgid "Enabled"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:265
+msgid "Engine settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:219
+msgid "Existing backups and system logs are not deleted."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:474
+msgid "Extra time for profile \"%s\" set to %s."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:459
+msgid "Extra time is unavailable during down time"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:558
+msgid "Free software. Local control."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:385
+msgid ""
+"Friday through Sunday. Cumulative across the profile devices; use 0 for "
+"unlimited."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:354
+msgid "Friday–Saturday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:428
+msgid "Friday–Saturday: end"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:420
+msgid "Friday–Saturday: start"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:567
+msgid "GPL-3.0-or-later licence"
+msgstr ""
+
+#: root/usr/share/rpcd/acl.d/luci-app-profiletime.json:3
+msgid "Grant access to ProfileTime settings in LuCI"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:568
+msgid "Independent project, not affiliated with OpenWrt."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:281
+msgid "Internet networks"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:284
+msgid ""
+"Logical OpenWrt network interfaces whose outgoing traffic is controlled."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:442
+msgid "Low sensitivity (256 KiB/sample)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:542
+msgid ""
+"Manage these profiles from the companion app for Android and iOS. Connect "
+"over your local network or an externally configured VPN."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:33
+msgid "Manually blocked"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:378
+msgid ""
+"Monday through Thursday. Cumulative across the profile devices; use 0 for "
+"unlimited."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:295
+msgid "Name"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:569
+msgid ""
+"OpenWrt is a registered trademark of Software Freedom Conservancy (SFC)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:287
+msgid ""
+"Optional Linux device names used when no logical OpenWrt network exists, "
+"mainly for testing."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:264
+msgid ""
+"Other networks or a changed MAC address can bypass limits. Test one device "
+"first and keep a separate way to administer the router."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:199
+msgid "Please wait while ProfileTime resets its data and restarts."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:525
+msgid "Profile \"%s\" blocked."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:511
+msgid "Profile \"%s\" disabled."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:511
+msgid "Profile \"%s\" enabled."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:473
+msgid "Profile \"%s\" has unlimited time until down time or the end of today."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:525
+msgid "Profile \"%s\" unblocked."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:33
+msgid "Profile disabled"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:262
+#: root/usr/share/luci/menu.d/luci-app-profiletime.json:3
+msgid "ProfileTime"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:557
+msgid "ProfileTime core version %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:207
+msgid ""
+"ProfileTime has been reset. Create new profiles to enable parental-control "
+"rules."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:541
+msgid "ProfileTime mobile app"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:205
+msgid "ProfileTime reset failed."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:217
+msgid ""
+"ProfileTime will briefly stop and restart. No parental-control blocks will "
+"remain until you create new profiles. Router network, Wi-Fi, passwords, DHCP "
+"names and other services are not reset."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:289
+msgid "Profiles"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:341
+msgid "Remaining: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:519
+msgid "Remove the manual block"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:549
+msgid "Reset ProfileTime"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:214
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:555
+msgid "Reset all ProfileTime data"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:215
+msgid "Reset all ProfileTime data?"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:211
+msgid ""
+"Reset could not be confirmed. Check the current ProfileTime status before "
+"trying again. Details: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:198
+msgid "Resetting ProfileTime…"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:272
+msgid "Sampling interval (seconds)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:290
+msgid ""
+"Save closes the profile dialog and stages its changes. Use Save & Apply to "
+"make all pending changes permanent."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:64
+msgid "Search by name, IP or MAC"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:440
+msgid "Sensitive (32 KiB/sample)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:371
+msgid ""
+"Set a daily budget shared by the profile devices. Extra time does not "
+"override down time."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:565
+msgid "Source code"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:441
+msgid "Standard (128 KiB/sample)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:447
+msgid "State"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:354
+msgid "Sunday–Thursday"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:413
+msgid "Sunday–Thursday: end"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:405
+msgid "Sunday–Thursday: start"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:389
+msgid ""
+"Suspend Internet access at scheduled times, even when daily time remains. A "
+"window may be during the day or cross midnight."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:562
+msgid "Thanks to the OpenWrt and LuCI communities."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:425
+msgid ""
+"The day identifies when down time starts. Router local time; leave both "
+"Friday–Saturday fields empty to disable."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:410
+msgid ""
+"The day identifies when down time starts. Router local time; leave both "
+"Sunday–Thursday fields empty to disable."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:165
+msgid "The quick action failed."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:218
+msgid ""
+"This cannot be undone. Export a backup first if you may need the current "
+"data."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:216
+msgid ""
+"This permanently deletes all ProfileTime profiles, device assignments, usage "
+"counters and extra time, and restores the default ProfileTime settings. "
+"Unsaved edits on this page will be discarded."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:280
+msgid ""
+"Traffic below this threshold is treated as standby activity. The default is "
+"128 KiB per sample."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:180
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:220
+msgid "Type RESET ProfileTime to confirm"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:527
+msgid "Unblock"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:460
+msgid "Unblock the profile before adding extra time"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:331
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:342
+msgid "Unlimited"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:330
+msgid "Unlimited today"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:121
+msgid "Use HH:MM, for example %s."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:439
+msgid "Use engine default"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:340
+msgid "Used: %s"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:271
+msgid ""
+"Warning: firewall flow offloading is enabled. Disable software and hardware "
+"flow offloading or usage accounting and blocking will be incomplete."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:395
+msgid ""
+"When disabled, only the scheduled pause is ignored. Daily time and manual "
+"blocks still apply. Saved hours are kept."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/profiletime/profiles-v2.js:319
+msgid "none"
+msgstr ""

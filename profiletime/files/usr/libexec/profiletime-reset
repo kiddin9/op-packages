@@ -1,0 +1,84 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fixed paths only. Invoked by profiletimectl or the authenticated ProfileTime RPC.
+set -eu
+
+die() { echo "$*" >&2; exit 1; }
+[ "$#" -eq 1 ] && [ "$1" = '--confirm' ] ||
+	die 'Reset requires explicit confirmation: profiletimectl reset --confirm'
+[ "$(id -u)" = 0 ] || die 'Reset requires root.'
+. /usr/share/profiletime/lock.sh
+
+action_locked=0
+engine_locked=0
+staged=''
+restart_on_failure=0
+reset_started=0
+cleanup() {
+	[ -z "$staged" ] || rm -f "$staged"
+	[ "$engine_locked" -eq 0 ] || rmdir "$PROFILETIME_ENGINE_LOCK"
+	[ "$action_locked" -eq 0 ] || rmdir "$PROFILETIME_ACTION_LOCK"
+	if [ "$restart_on_failure" -eq 1 ] && [ "$reset_started" -eq 0 ]; then
+		/etc/init.d/profiletime start >&2 || true
+	fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Do not queue a second destructive request behind a reset already in progress.
+profiletime_lock "$PROFILETIME_ACTION_LOCK" 1 || exit 1
+action_locked=1
+
+check_pending() {
+	# Never discard another session's edits or an apply/rollback snapshot.
+	# These are rpcd's standard UCI savedirs, also used without LuCI.
+	for pending in /tmp/.uci/profiletime /var/run/rpcd/uci-*/profiletime \
+		/var/run/rpcd/snapshot-files/profiletime /var/run/rpcd/snapshot-delta/profiletime; do
+		[ ! -s "$pending" ] ||
+			die 'Apply or discard pending ProfileTime changes in all sessions before resetting; wait for any apply confirmation to finish.'
+	done
+}
+check_pending
+defaults=/usr/share/profiletime/defaults/profiletime
+[ -s "$defaults" ] || die 'Packaged ProfileTime defaults are missing; reinstall the backend.'
+uci -c /usr/share/profiletime/defaults -q show profiletime >/dev/null ||
+	die 'Packaged ProfileTime defaults are invalid; reinstall the backend.'
+for dir in /etc/profiletime /etc/profiletime/state /tmp/profiletime; do
+	[ ! -L "$dir" ] || die 'Refusing to reset a symlinked ProfileTime data directory.'
+done
+# Stage a complete new config on the same filesystem before stopping anything.
+staged=$(mktemp /etc/config/.profiletime-reset.XXXXXX)
+cp "$defaults" "$staged"
+chmod 0600 "$staged"
+
+if /etc/init.d/profiletime running >/dev/null 2>&1; then restart_on_failure=1; fi
+/etc/init.d/profiletime stop || die 'Unable to stop ProfileTime; reset was not performed.'
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+	if ! pidof profiletimed >/dev/null; then break; fi
+	sleep 1
+done
+! pidof profiletimed >/dev/null || die 'ProfileTime is still running; reset was not performed.'
+profiletime_lock "$PROFILETIME_ENGINE_LOCK" || exit 1
+engine_locked=1
+check_pending
+
+# The daemon has finished its last checkpoint and all engine readers/writers
+# are excluded. Remove only ProfileTime-owned state, never router config or backups.
+reset_started=1
+rm -rf /tmp/profiletime /etc/profiletime/state ||
+	die 'State cleanup failed; ProfileTime remains stopped. Do not assume reset completed.'
+mv -f "$staged" /etc/config/profiletime
+staged=''
+rm -f /etc/config/profiletime.apk-new /etc/config/profiletime.apk-old
+rmdir "$PROFILETIME_ENGINE_LOCK"
+engine_locked=0
+
+# Retry the dedicated table cleanup before reactivating the service.
+/usr/sbin/profiletimectl deactivate || die 'Data was reset, but ProfileTime firewall cleanup failed; service remains stopped.'
+/etc/init.d/profiletime enable
+/etc/init.d/profiletime start || die 'Data was reset, but the ProfileTime service could not start.'
+for attempt in 1 2 3 4 5; do
+	if /etc/init.d/profiletime running; then exit 0; fi
+	sleep 1
+done
+die 'Data was reset, but the ProfileTime service is not running. Check the system log.'

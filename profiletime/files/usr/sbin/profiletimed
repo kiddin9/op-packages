@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+PROFILETIME_CTL="${PROFILETIME_CTL:-/usr/sbin/profiletimectl}"
+running=1
+sleep_pid=
+
+stop() {
+	running=0
+	[ -z "$sleep_pid" ] || kill "$sleep_pid" 2>/dev/null || true
+}
+
+reload() {
+	"$PROFILETIME_CTL" apply
+}
+
+trap stop TERM INT
+trap reload HUP
+
+while [ "$running" -eq 1 ]; do
+	interval=$(uci -q get profiletime.main.sample_interval)
+	case "$interval" in ''|*[!0-9]*|0) interval=60 ;; esac
+	sleep "$interval" &
+	sleep_pid=$!
+	wait "$sleep_pid"
+	sleep_pid=
+	[ "$running" -eq 1 ] || break
+	"$PROFILETIME_CTL" sample || logger -t profiletime 'usage sample failed'
+done

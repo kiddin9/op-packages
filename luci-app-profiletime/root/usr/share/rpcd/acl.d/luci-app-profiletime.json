@@ -1,0 +1,31 @@
+{
+	"luci-app-profiletime": {
+		"description": "Grant access to ProfileTime settings in LuCI",
+		"read": {
+			"ubus": {
+				"uci": [
+					"get"
+				]
+			},
+			"uci": [
+				"firewall"
+			]
+		},
+		"write": {
+			"ubus": {
+				"uci": [
+					"add",
+					"apply",
+					"confirm",
+					"delete",
+					"order",
+					"rename",
+					"set"
+				]
+			},
+			"uci": [
+				"profiletime"
+			]
+		}
+	}
+}

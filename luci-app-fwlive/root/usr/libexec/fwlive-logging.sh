@@ -54,6 +54,7 @@ WAN_LOG_FALLBACK_ZONE_LIMIT=8
 WAN_LOG_COMMIT_GENERATION='unavailable'
 WAN_ZONE_DIAGNOSTIC_JSON=''
 WAN_ZONE_FOUND=''
+WAN_ZONE_LOOKUP_ERROR='no_wan_zone'
 
 weak_device_detected() {
 	# Path overrides are test hooks; production defaults stay in procfs.
@@ -436,6 +437,7 @@ find_wan_zone_section_state() {
 	# cannot apply to this pipeline.
 	WAN_ZONE_DIAGNOSTIC_JSON=''
 	WAN_ZONE_FOUND=''
+	WAN_ZONE_LOOKUP_ERROR='no_wan_zone'
 	WAN_ZONE_FOUND_NAME=''
 	WAN_ZONE_SELECTION_FAST=0
 	_firewall_show=$(uci -q show firewall 2>/dev/null) || _firewall_show=''
@@ -484,7 +486,10 @@ EOF
 	_zones=$(printf '%s\n' "$_firewall_show" \
 		| sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p')
 	_fallback_count=$(printf '%s\n' "$_zones" | wc -l) || return 0
-	[ "$_fallback_count" -le "$WAN_LOG_FALLBACK_ZONE_LIMIT" ] || return 0
+	if ! [ "$_fallback_count" -le "$WAN_LOG_FALLBACK_ZONE_LIMIT" ]; then
+		WAN_ZONE_LOOKUP_ERROR=wan_zone_limit_exceeded
+		return 0
+	fi
 	# Line-wise here-doc (not an unquoted for-loop): @zone[N] is a glob
 	# character class and would expand when cwd contains @zoneN. The
 	# while-read stays in the current shell (here-doc, not a pipeline)
@@ -543,8 +548,8 @@ wan_zone_diagnostic_json() {
 
 no_wan_zone_error_json() {
 	_candidates=$(wan_zone_diagnostic_json)
-	printf '{"ok":false,"changed":false,"wan_zone":null,"error":"no_wan_zone","wan_zone_candidates":%s}' \
-		"$_candidates"
+	printf '{"ok":false,"changed":false,"wan_zone":null,"error":"%s","wan_zone_candidates":%s}' \
+		"$WAN_ZONE_LOOKUP_ERROR" "$_candidates"
 }
 
 firewall_changes_pending() {
@@ -1691,7 +1696,7 @@ collect_logging_blockers() {
 	LOGGING_BLOCKERS=''
 	[ "$NF_LOG_STATE_COMPUTED" = 1 ] || compute_nf_log_state
 
-	[ -n "$zone" ] || logging_blockers_append 'no_wan_zone'
+	[ -n "$zone" ] || logging_blockers_append "$WAN_ZONE_LOOKUP_ERROR"
 	[ "$NF_LOG_IPV4_READY" = true ] || logging_blockers_append 'nf_log_ipv4_missing'
 	[ "$NF_LOG_IPV6_READY" = true ] || logging_blockers_append 'nf_log_ipv6_missing'
 

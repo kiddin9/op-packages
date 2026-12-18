@@ -58,6 +58,10 @@ function persistConsentDismissed() {
 	}
 }
 
+function wanScanLimitNotice() {
+	return _('WAN logging unavailable. The fallback scan can check up to eight firewall zones.');
+}
+
 /* Shared by enable and disable; codes a toggle cannot emit fall through. */
 function toggleFailureNotice(code, fallback) {
 	switch (code) {
@@ -65,6 +69,8 @@ function toggleFailureNotice(code, fallback) {
 			return _('Cannot enable logging until kernel log modules are installed.');
 		case 'firewall_changes_pending':
 			return _('Another change is staged for the firewall; apply or revert it first.');
+		case 'wan_zone_limit_exceeded':
+			return wanScanLimitNotice();
 		case 'no_wan_zone':
 			return _('No WAN zone found; cannot toggle logging without one.');
 		case 'wan_zone_identity_changed':
@@ -255,6 +261,7 @@ function enableLoggingButton(state, callbacks) {
 
 function blockerCode(state) {
 	const blockers = (state.loggingStatus && state.loggingStatus.blockers) || [];
+	if (blockers.indexOf('wan_zone_limit_exceeded') >= 0) return 'wan_zone_limit_exceeded';
 	if (blockers.indexOf('no_wan_zone') >= 0) return 'no_wan_zone';
 	if (
 		blockers.indexOf('nf_log_ipv4_missing') >= 0 ||
@@ -287,16 +294,12 @@ function loggingNoticeClass(state) {
 }
 
 function appendBlockerStatus(host, live, blocker, st) {
-	if (blocker === 'no_wan_zone') {
-		placeToolbarNode(
-			host,
-			live,
-			E(
-				'span',
-				{ 'class': 'fwlive-logging-status' },
-				labelWithZoneCandidates(_('WAN logging unavailable: no WAN zone'), st)
-			)
-		);
+	if (blocker === 'wan_zone_limit_exceeded' || blocker === 'no_wan_zone') {
+		const message =
+			blocker === 'wan_zone_limit_exceeded'
+				? [wanScanLimitNotice()]
+				: labelWithZoneCandidates(_('WAN logging unavailable: no WAN zone'), st);
+		placeToolbarNode(host, live, E('span', { 'class': 'fwlive-logging-status' }, message));
 		placeToolbarNode(host, live, links.firewallZonesLink());
 		return;
 	}
@@ -476,6 +479,12 @@ function buildEmptyStateNodes(state, callbacks) {
 	}
 
 	if (!st) return nodes;
+
+	if (blocker === 'wan_zone_limit_exceeded') {
+		nodes.push(E('p', { 'class': 'fwlive-empty-title' }, [wanScanLimitNotice()]));
+		nodes.push(E('p', {}, [links.firewallZonesLink()]));
+		return nodes;
+	}
 
 	if (blocker === 'no_wan_zone') {
 		nodes.push(

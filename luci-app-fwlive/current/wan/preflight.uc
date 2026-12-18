@@ -39,7 +39,7 @@ export function captureToggle(action, paths, checkIdentity, proc) {
 	const zone = selection.zone, section = selection.section;
 	const failure = { ok: false, changed: false, wan_zone: zone };
 	if (!section)
-		return { body: { ...failure, error: 'no_wan_zone', wan_zone_candidates: selection.candidates } };
+		return { body: { ...failure, error: selection.error ?? 'no_wan_zone', wan_zone_candidates: selection.candidates } };
 	if (!validZoneSelector(zone))
 		return null;
 	if (action === 'enable') {

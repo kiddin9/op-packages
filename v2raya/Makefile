@@ -14,14 +14,14 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=v2raya
 PKG_VERSION:=2.5.18
-PKG_RELEASE:=22
+PKG_RELEASE:=23
 
 PKG_SOURCE:=v2rayA-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/v2rayA/v2rayA/tar.gz/v$(PKG_VERSION)?
 PKG_HASH:=skip
 
 WEB_FILE:=v2raya-web-$(PKG_VERSION).tar.gz
-WEB_HASH:=07b84bfd1b1dc28e58bc0113ffc33fa2dacc6c7787d7d7a46b344d842d9eb3c6
+WEB_HASH:=351fb2724a64b147888580866e82425e2f983b37ae5a9217822edd4fb85070ca
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/v2rayA-$(PKG_VERSION)/service
 

@@ -177,13 +177,13 @@ export function wanSelection(config, ordinaryOnly) {
 		}
 	});
 
+	// Refuse an over-limit fallback before delegating other unsupported
+	// inputs to the shell. Ordinary scans have no eight-zone limit.
+	if (!shellCanFrame && ordinal > BOUNDED_ZONE_FALLBACK)
+		return { zone: null, section: null, candidates: [], error: 'wan_zone_limit_exceeded' };
+
 	if (ordinaryOnly && (!ordinary || !shellCanFrame))
 		return null;
-
-	// The unchanged writer refuses an unframed or mismatched scan above
-	// eight zones. Keep the read result aligned with that refusal.
-	if (!shellCanFrame && ordinal > BOUNDED_ZONE_FALLBACK)
-		return { zone: null, section: null, candidates: [] };
 
 	return { zone, section, candidates };
 };
@@ -210,7 +210,7 @@ export function loggingStatus(config, paths) {
 
 	const blockers = [];
 	if (selection.zone == null)
-		push(blockers, 'no_wan_zone');
+		push(blockers, selection.error ?? 'no_wan_zone');
 	if (!ipv4)
 		push(blockers, 'nf_log_ipv4_missing');
 	if (!ipv6)

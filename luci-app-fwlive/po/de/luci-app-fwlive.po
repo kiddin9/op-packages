@@ -1031,6 +1031,12 @@ msgstr "WAN-Protokollierung: EIN (%s). Klicken zum Deaktivieren."
 msgid "WAN logging unavailable"
 msgstr "WAN-Protokollierung nicht verfügbar"
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:62
+msgid ""
+"WAN logging unavailable. The fallback scan can check up to eight firewall "
+"zones."
+msgstr "WAN-Protokollierung nicht verfügbar. Die Ersatzprüfung kann höchstens acht Firewall-Zonen prüfen."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:293
 msgid "WAN logging unavailable: missing kernel log modules"
 msgstr "WAN-Protokollierung nicht verfügbar: fehlende Kernel-Log-Module"

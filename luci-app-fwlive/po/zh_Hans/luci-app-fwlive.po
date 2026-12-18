@@ -944,6 +944,12 @@ msgstr "WAN 日志：开（%s）。点击可禁用。"
 msgid "WAN logging unavailable"
 msgstr "WAN 日志不可用"
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:62
+msgid ""
+"WAN logging unavailable. The fallback scan can check up to eight firewall "
+"zones."
+msgstr "WAN 日志不可用。备用扫描方式最多可检查八个防火墙区域。"
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:293
 msgid "WAN logging unavailable: missing kernel log modules"
 msgstr "WAN 日志不可用：缺少内核日志模块"
