@@ -31,8 +31,8 @@ else ifeq ($(MEOW_SOURCE_TYPE),tar)
 endif
 
 ifneq ($(PKG_SOURCE),)
-  PKG_SOURCE_URL:=https://github.com/meow-rs/meow-rs/releases/download/v$(PKG_VERSION)/
-  PKG_HASH:=skip
+PKG_SOURCE_URL:=https://github.com/meow-rs/meow-rs/releases/download/v$(PKG_VERSION)/
+PKG_HASH:=skip
 endif
 
 PKG_MAINTAINER:=Max Lv <max.c.lv@gmail.com>
