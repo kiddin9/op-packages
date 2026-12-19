@@ -102,25 +102,6 @@
  .vt-rail-caret { display: none; width: .875rem; height: .875rem; color: var(--text-3); transition: transform .15s; }
  
  .vt-rail-link:hover, .vt-rail-item.is-open > .vt-rail-link { background: var(--s3); color: var(--text); }
-@@ -526,7 +526,7 @@ html[data-rail="pinned"] .vt-frame { margin-left: var(--rail-w-pinned); }
- 	padding: .3125rem .625rem;
- 	border-left: 1px solid var(--line-2);
- 	color: var(--text-2);
--	font-size: var(--fs-sm);
-+	font-size: var(--fs-base);
- 	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
- 	text-decoration: none !important;
- }
-@@ -716,7 +716,8 @@ a.vt-crumb:hover { color: var(--text); }
- .vt-text-probe { position: absolute; visibility: hidden; font-size: medium; }
- /* the daily check's line of help, under its options */
- .vt-appear-set > .vt-appear-note { margin-top: .375rem; }
--.vt-appear-ver { margin: 0; color: var(--text-3); font-size: var(--fs-micro); }
-+.vt-appear-ver { margin: 0; color: var(--text-3); font-size: var(--fs-micro); display:none; }
-+fieldset[aria-describedby="vt-update-help"] {display:none; }
- .vt-appear-num { font-family: var(--mono); }
- .vt-appear-check { margin: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: .125rem; }
- .vt-appear-check[aria-disabled="true"] { color: var(--text-3); cursor: default; text-decoration: none; }
 @@ -983,6 +984,13 @@ html[data-vt-alert="err"] #indicators > span[data-indicator="poll-status"][data-
  	border-radius: var(--r-lg);
  	box-shadow: var(--v-shadow);
