@@ -95,6 +95,14 @@
   <link rel="icon" href="{{ media }}/img/uniwrt-logo.svg?v={{ uniwrt_version }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ media }}/css/cascade.css?v={{ uniwrt_version }}">
   <style id="u-dark" media="{{ dark_media }}">{{ dark_css }}</style>
+  <script>
+    /* data-darkmode="true|false" on <html>, as LuCI's Bootstrap theme sets it:
+       add-on pages (luci-mod-dashboard and others) pick their dark palette from it */
+    (function(){var d=document.getElementById('u-dark'),h=document.documentElement,q;
+      function s(){var m=d.media;h.setAttribute('data-darkmode',m=='all'||(m!='not all'&&matchMedia(m).matches)?'true':'false');}
+      s();try{q=matchMedia('(prefers-color-scheme: dark)');q.addEventListener('change',s);}catch(e){}
+      try{new MutationObserver(s).observe(d,{attributes:true,attributeFilter:['media']});}catch(e){} })();
+  </script>
   <style>
     :root{
       --u-font-size:{{ u_font_size }}px;

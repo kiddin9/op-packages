@@ -803,3 +803,6 @@ msgstr "此路由器的互联网流量当前流向哪些国家/地区。页面�
 
 msgid "World map"
 msgstr "世界地图"
+
+msgid "Last %d seconds"
+msgstr "最近 %d 秒"

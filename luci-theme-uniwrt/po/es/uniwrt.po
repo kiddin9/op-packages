@@ -807,3 +807,6 @@ msgstr "A qué países va ahora el tráfico de internet de este router. Las cifr
 
 msgid "World map"
 msgstr "Mapa del mundo"
+
+msgid "Last %d seconds"
+msgstr "Últimos %d segundos"

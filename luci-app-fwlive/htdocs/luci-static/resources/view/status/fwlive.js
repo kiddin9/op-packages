@@ -2088,6 +2088,12 @@ return view.extend({
 			return _('Live polling requires permission to read the system log.');
 		if (code === 'poll_auth_unavailable')
 			return _('Could not verify permissions for live polling — retrying…') + suffix;
+		if (code === 'poll_runtime_mismatch')
+			return _(
+				'Incompatible versions. Reinstall luci-app-fwlive and luci-lib-fwlive from the same feed.'
+			);
+		if (code === 'poll_runtime_unavailable')
+			return _('Installation is incomplete. Reinstall luci-lib-fwlive.');
 		if (INSTALL_POLL_ERRORS.indexOf(code) >= 0)
 			return _('Installation is incomplete. Reinstall luci-app-fwlive.');
 		if (code) return _('The router could not read the firewall log — retrying…') + suffix;

@@ -657,8 +657,10 @@ return view.extend({
 		var top = this._top = this._top ? Math.max(want, this._top * .8 + want * .2) : want;
 		var n = pts.length, tEnd = n ? pts[n - 1][0] : now;
 		var step = n > 1 ? Math.min(15000, Math.max(1000, tEnd - pts[n - 2][0])) : 5000;
-		/* the time axis grows with the readings, from one minute up to five */
-		var span = n ? Math.min(300, Math.max(60, Math.ceil((tEnd - pts[0][0]) / 60000) * 60)) : 60;
+		/* the time axis is exactly as long as the readings (up to five minutes),
+		   so the curves always fill the box from the left edge: no empty strip
+		   while history builds up after a page load */
+		var span = n > 1 ? Math.min(300, Math.max(3 * step / 1000, (tEnd - pts[0][0]) / 1000 - step / 1000)) : 60;
 		var dx = step / 1000 / span * 300;
 		var P = pts.map(function(p) { return [ 300 + dx - (tEnd - p[0]) / 1000 / span * 300 ]; });
 		function path(i, area) {
@@ -678,15 +680,24 @@ return view.extend({
 		var dxPx = dx / 300 * (svg.parentNode.clientWidth || 300);
 		var glide = rx != null && n > 1 && !document.hidden &&
 			!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+		/* While the history is still growing, the time axis widens a little with
+		   every reading. Start the glide stretched by exactly that much (anchored
+		   at the right edge), so every point begins where the last glide left
+		   it, and ease the stretch out together with the scroll. */
+		var k = glide && this._span && span > this._span ? (span / this._span) : 1;
+		this._span = span;
+		roll.style.transformOrigin = '100% 50%';
 		roll.style.transition = 'none';
-		roll.style.transform = glide ? 'translateX(0px)' : 'translateX(' + (-dxPx).toFixed(1) + 'px)';
+		roll.style.transform = glide ? 'translateX(0px) scaleX(' + k.toFixed(4) + ')' : 'translateX(' + (-dxPx).toFixed(1) + 'px) scaleX(1)';
 		if (glide) {
 			void roll.getBoundingClientRect();
 			roll.style.transition = 'transform ' + step + 'ms linear';
-			roll.style.transform = 'translateX(' + (-dxPx).toFixed(1) + 'px)';
+			roll.style.transform = 'translateX(' + (-dxPx).toFixed(1) + 'px) scaleX(1)';
 		}
 		var lbl = (this.root || document).querySelector('#u-ov-graph-span');
-		if (lbl) lbl.textContent = N_(span / 60, 'Last minute', 'Last %d minutes').format(span / 60);
+		var mins = Math.round(span / 60);
+		if (lbl) lbl.textContent = span < 90 ? _('Last %d seconds').format(Math.round(span / 5) * 5)
+			: N_(mins, 'Last minute', 'Last %d minutes').format(mins);
 		var m = (this.root || document).querySelector('#u-ov-graph-max');
 		if (m) m.textContent = n > 1 ? _('max %s Mbps').format(fmtRate(max)) : _('Measuring…');
 	},

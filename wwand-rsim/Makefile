@@ -22,11 +22,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wwand-rsim
 PKG_VERSION:=0.1.1_p28
-PKG_RELEASE:=14
+PKG_RELEASE:=15
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/ddimension/wwand-rsim.git
-PKG_SOURCE_VERSION:=c7f7f3786af9e90c0f8d563df39de0e6c3eec000
+PKG_SOURCE_VERSION:=55a6841b240f7c85f7cb0b1ea24378ad2fcfbfe7
 PKG_MIRROR_HASH:=skip
 
 PKG_LICENSE:=GPL-2.0-only

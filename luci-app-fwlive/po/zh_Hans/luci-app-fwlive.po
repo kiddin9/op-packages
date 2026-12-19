@@ -450,6 +450,14 @@ msgstr ""
 "请使用适用于您 OpenWrt 版本的命令安装 kmod-nf-log 和 kmod-nf-log6，然后重新加"
 "载防火墙。"
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2092
+msgid "Incompatible versions. Reinstall luci-app-fwlive and luci-lib-fwlive from the same feed."
+msgstr "版本不兼容。请从同一软件源重新安装 luci-app-fwlive 和 luci-lib-fwlive。"
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2094
+msgid "Installation is incomplete. Reinstall luci-lib-fwlive."
+msgstr "安装不完整。请重新安装 luci-lib-fwlive。"
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1863
 msgid "Installation is incomplete. Reinstall luci-app-fwlive."
 msgstr "安装不完整。请重新安装 luci-app-fwlive。"

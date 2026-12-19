@@ -54,6 +54,28 @@
   --u-ease:          cubic-bezier(.4,0,.2,1);
 }
 
+/* LuCI's shared theme variables (as Bootstrap defines them), mapped to
+   UniWRT's. Add-on pages such as luci-mod-dashboard colour their text and
+   panels from these; without them they fall back to a light palette and
+   their text is unreadable in dark mode. */
+:root {
+  --background-color-high:   var(--u-surface);
+  --background-color-medium: var(--u-surface-2);
+  --background-color-low:    var(--u-bg);
+  --text-color-highest:      var(--u-text);
+  --text-color-high:         var(--u-text);
+  --text-color-medium:       var(--u-text-2);
+  --text-color-low:          var(--u-text-3);
+  --border-color-high:       var(--u-line);
+  --border-color-medium:     var(--u-line);
+  --border-color-low:        var(--u-line);
+  --primary-color-high:      var(--u-accent);
+  --primary-color-medium:    var(--u-accent);
+  --success-color-high:      var(--u-ok);
+  --warn-color-high:         var(--u-warn);
+  --error-color-high:        var(--u-crit);
+}
+
 /* --------------------------------------------------------------- reset/base */
 * { box-sizing: border-box; }
 

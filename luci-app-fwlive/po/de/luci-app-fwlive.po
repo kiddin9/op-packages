@@ -493,6 +493,14 @@ msgstr ""
 "Installieren Sie kmod-nf-log und kmod-nf-log6 mit dem Befehl für Ihre "
 "OpenWrt-Version und laden Sie dann die Firewall neu."
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2092
+msgid "Incompatible versions. Reinstall luci-app-fwlive and luci-lib-fwlive from the same feed."
+msgstr "Inkompatible Versionen. Installieren Sie luci-app-fwlive und luci-lib-fwlive aus derselben Paketquelle neu."
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:2094
+msgid "Installation is incomplete. Reinstall luci-lib-fwlive."
+msgstr "Installation unvollständig. Installieren Sie luci-lib-fwlive neu."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1863
 msgid "Installation is incomplete. Reinstall luci-app-fwlive."
 msgstr "Installation unvollständig. Installieren Sie luci-app-fwlive neu."
