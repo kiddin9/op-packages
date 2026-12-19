@@ -104,12 +104,12 @@ local from_query = self.from_query or "from=simple_shunt"
 
 		function isSpecialShuntTarget(val, allowDefault) {
 			if (!val || val === "" || val === "_direct" || val === "_blackhole") return true;
-			if (!allowDefault && val === "_default") return true;
+			if (!allowDefault && (val === "_default" || val === "_ai_sticky")) return true;
 			return false;
 		}
 
 		const ADV_OPTS = [
-			"type", "simple_takeover", "simple_china_dns",
+			"type", "simple_takeover", "simple_kernel_bypass", "simple_china_dns",
 			"domainStrategy", "domainMatcher", "fakedns", "default_fakedns",
 			"health_check_interval", "failback_tolerance",
 			"_div_spl_rs", "ruleset_url_base", "ruleset_update_interval"
@@ -170,6 +170,9 @@ local from_query = self.from_query or "from=simple_shunt"
 					row.style.display = "none";
 				} else if (opt === "default_fakedns") {
 					row.style.display = (isProxyDef && isFakeOn) ? "" : "none";
+				} else if (opt === "simple_kernel_bypass") {
+					const tkChk = document.getElementById("cbid.<%=config%>.<%=section_id%>.simple_takeover");
+					row.style.display = (!tkChk || tkChk.checked) ? "" : "none";
 				} else if (opt === "ruleset_update_interval") {
 					row.style.display = (isXray || isLocalRs) ? "none" : "";
 				} else {

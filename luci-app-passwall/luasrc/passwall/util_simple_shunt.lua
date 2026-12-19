@@ -190,7 +190,7 @@ DEFAULT_PRESETS = {
 		remarks = "AI 服务",
 		enabled = "1",
 		rule_sets = { "geosite/category-ai-!cn", "geosite/openai", "geosite/anthropic", "geosite/apple-intelligence" },
-		node = "_default",
+		node = "_ai_sticky",
 	},
 	{
 		id = "spl_media",
@@ -253,6 +253,49 @@ function is_simple_shunt(node)
 	return node and node.protocol == "_shunt"
 end
 
+function check_kernel_bypass_safety(shunt_node)
+	if type(shunt_node) == "string" then
+		shunt_node = api.uci_get_c(shunt_node)
+	end
+	if not shunt_node or shunt_node.protocol ~= "_shunt" or (shunt_node.simple_takeover or "1") ~= "1" then
+		return false, "not_takeover"
+	end
+	if api.is_returnhome_mode() then
+		return false, "returnhome"
+	end
+	local mode = shunt_node.simple_kernel_bypass or "auto"
+	if mode == "0" or mode == "disable" then
+		return false, "disabled"
+	end
+	if mode == "1" or mode == "force" then
+		return true, "forced"
+	end
+	local inner_fakedns = (shunt_node.fakedns == "1")
+	local conflict_rule = nil
+	api.uci_foreach_c("simple_shunt_rule", function(r)
+		if conflict_rule or r.enabled == "0" then return end
+		local target = r.node or ""
+		if target == "" or target == "_direct" then return end
+		if r.protocol and r.protocol ~= "" then
+			local p_str = type(r.protocol) == "table" and table.concat(r.protocol, " ") or tostring(r.protocol)
+			if p_str:match("%S") then
+				conflict_rule = "l7_rule:" .. (r.remarks or r[".name"])
+				return false
+			end
+		end
+		if r.sources and ((type(r.sources) == "table" and #r.sources > 0) or tostring(r.sources):match("%S")) then
+			if not (inner_fakedns and r.fakedns == "1") then
+				conflict_rule = "source_rule:" .. (r.remarks or r[".name"])
+				return false
+			end
+		end
+	end)
+	if conflict_rule then
+		return false, conflict_rule
+	end
+	return true, "auto"
+end
+
 function normalize_group(g)
 	return ""
 end
@@ -278,7 +321,8 @@ local function rules_match_only_builtin(preset_list)
 			all_builtin = false
 			return false
 		end
-		if (r.node and r.node ~= (p.node or "_default"))
+		local node_ok = (not r.node) or (r.node == (p.node or "_default")) or (p.id == "spl_ai" and (r.node == "_default" or r.node == "_ai_sticky"))
+		if (not node_ok)
 			or r.proxy_tag or r.fallback_nodes or r.rule_set_urls or r.ip_cidrs or r.sources or r.port or r.invert == "1" then
 			all_builtin = false
 			return false
@@ -394,7 +438,7 @@ function get_active_proxy_node_id(prefer_node_id, valid_list, valid_map, avail_c
 	local cfg_node = (prefer_node_id and prefer_node_id ~= "") and prefer_node_id or (api.uci_get_c("@global[0]", "node") or "")
 
 	if is_usable_proxy_target(cfg_node, valid_map, avail_cache) then
-		if default_acl_on and run_node == "socks_failover" and api.get_cache_var("FAILOVER_MAIN_NODE") == cfg_node then
+		if default_acl_on and (run_node == "socks_failover" or (api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_TARGET") == "global")) and api.get_cache_var("FAILOVER_MAIN_NODE") == cfg_node then
 			local fo_live = api.get_cache_var("socks_failover") or ""
 			if is_usable_proxy_target(fo_live, valid_map, avail_cache) then
 				return fo_live
@@ -792,6 +836,9 @@ function foreach_shunt_compat(node_t, callback)
 		if not target_node or target_node == "" then return end
 		if target_node == "_default" then
 			target_node = eff_def
+		elseif target_node == "_ai_sticky" then
+			local ai_cands = api.get_ai_sticky_candidates(1)
+			target_node = (ai_cands and ai_cands[1]) or eff_def
 		end
 
 		-- If primary node was deleted, promote first valid fallback or mark blackhole
@@ -1154,8 +1201,51 @@ function build_singbox_simple(ctx)
 			return "direct"
 		elseif primary_id == "_blackhole" then
 			return "block"
+		elseif is_default_row and ctx.smart_selector_tag and ctx.smart_selector_tag ~= "" then
+			return track_proxy_tag(ctx.smart_selector_tag)
 		elseif primary_id == "_default" and not is_default_row then
 			return "default"
+		elseif primary_id == "_ai_sticky" then
+			if is_returnhome then
+				return is_default_row and "direct" or "default"
+			end
+			if group_tag_cache["__ai_sticky__"] then
+				return group_tag_cache["__ai_sticky__"]
+			end
+			local ai_ids = api.get_ai_sticky_candidates(8, "sing-box")
+			local ai_tags, ai_seen = {}, {}
+			for _, aid in ipairs(ai_ids) do
+				local atag = ensure_node_tag(aid, preproxy_id)
+				if atag and not ai_seen[atag] then
+					ai_seen[atag] = true
+					ai_tags[#ai_tags + 1] = atag
+				end
+			end
+			if #ai_tags == 0 then
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 规则【%s】未检出非港/澳/陆节点，自动回退至默认出站", rule_label))
+				end
+				return is_default_row and nil or "default"
+			elseif #ai_tags == 1 then
+				group_tag_cache["__ai_sticky__"] = ai_tags[1]
+				return track_proxy_tag(ai_tags[1])
+			end
+			local ai_grp = "spl-ai-sticky"
+			group_tag_cache["__ai_sticky__"] = ai_grp
+			table.insert(outbounds, {
+				type = "urltest",
+				tag = ai_grp,
+				outbounds = ai_tags,
+				url = health_url,
+				interval = health_interval,
+				tolerance = 30000,
+				idle_timeout = idle_timeout,
+				interrupt_exist_connections = false,
+			})
+			if not ctx.no_run and ctx.run_in_global then
+				api.log(string.format("  - [简洁分流] 规则【%s】已启用 AI 纯净粘性选路（候选非港节点 %d 个，防跨区跳 IP）", rule_label, #ai_tags))
+			end
+			return track_proxy_tag(ai_grp)
 		end
 
 		local valid_tags = {}
@@ -1662,6 +1752,17 @@ function build_singbox_simple(ctx)
 		end
 	end)
 
+	-- Prevent overseas pages from harvesting real China WAN IPv4 via domestic public STUN (3478/5349) while keeping WebRTC calls intact
+	if not is_returnhome and (api.uci_get_c("@global_forwarding[0]", "webrtc_leak_guard") or "1") == "1"
+		and default_outbound_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
+		table.insert(rules, {
+			network = { "udp" },
+			port = { 3478, 5349 },
+			action = "route",
+			outbound = default_outbound_tag,
+		})
+	end
+
 	for _, pr in ipairs(primary_phase_rules) do
 		table.insert(rules, pr)
 	end
@@ -1831,6 +1932,21 @@ function build_xray_simple(ctx)
 			return "blackhole"
 		elseif primary_id == "_default" and not is_default_row then
 			return "default"
+		elseif primary_id == "_ai_sticky" then
+			if is_returnhome then
+				return is_default_row and "direct" or "default"
+			end
+			local ai_ids = api.get_ai_sticky_candidates(8, "xray")
+			if #ai_ids == 0 then
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 规则【%s】未检出非港/澳/陆节点，自动回退至默认出站", rule_label))
+				end
+				return is_default_row and nil or "default"
+			end
+			local p_first = ai_ids[1]
+			local fb_rest = {}
+			for i = 2, #ai_ids do fb_rest[#fb_rest + 1] = ai_ids[i] end
+			return resolve_row_outbound(rule_label, p_first, fb_rest, preproxy_id, is_default_row)
 		end
 
 		local valid_tags = {}
@@ -2104,6 +2220,16 @@ function build_xray_simple(ctx)
 			push_xray_rule(xray_primary_rules, base_rule)
 		end
 	end)
+
+	if not is_returnhome and (api.uci_get_c("@global_forwarding[0]", "webrtc_leak_guard") or "1") == "1"
+		and default_outbound_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole" then
+		table.insert(rules, {
+			type = "field",
+			network = "udp",
+			port = "3478,5349",
+			outboundTag = default_outbound_tag,
+		})
+	end
 
 	for _, pr in ipairs(xray_primary_rules) do
 		table.insert(rules, pr)

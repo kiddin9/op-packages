@@ -167,6 +167,15 @@ o.default = "1"
 o.rmempty = false
 
 if not is_returnhome then
+	o = add_option(ListValue, "simple_kernel_bypass", translate("Mainland IP Acceleration"),
+		translate("Bypass the proxy core in firewall for mainland China IPs so domestic traffic forwards directly in kernel (and hits Flowtable / HWNAT / NSS acceleration when available) with near-zero CPU overhead."))
+	o:value("auto", translate("Smart Enable (Recommended — Auto-detect L7 rule conflicts)"))
+	o:value("1", translate("Force Enable"))
+	o:value("0", translate("Disable (Route all via core)"))
+	o.default = "auto"
+	o.rmempty = false
+	o:depends("simple_takeover", true)
+
 	o = add_option(Flag, "simple_china_dns", translate("Direct DNS for domestic domains"),
 		translate("Resolve unmatched mainland China domains (geosite:geolocation-cn / cn) via Direct DNS to preserve local CDN addresses. Explicit shunt rules below take precedence."))
 	o.default = "1"
@@ -407,9 +416,12 @@ end
 
 local r_node = s2:option(ListValue, "node", translate("Node"))
 r_node.template = m:template_path("/cbi/nodes_listvalue")
-r_node.group = { "", "", "", "" }
+r_node.group = is_returnhome and { "", "", "", "" } or { "", "", "", "", "" }
 r_node:value("", translate("Close (Not use)"))
 r_node:value("_default", translate("Use default outbound node"))
+if not is_returnhome then
+	r_node:value("_ai_sticky", translate("AI Clean Sticky (Auto Non-HK / Anti-Ban)"))
+end
 r_node:value("_direct", translate("Direct Connection"))
 r_node:value("_blackhole", translate("Blackhole (Block)"))
 r_node.default = "_default"

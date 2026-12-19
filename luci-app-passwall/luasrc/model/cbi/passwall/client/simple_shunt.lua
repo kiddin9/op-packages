@@ -134,7 +134,7 @@ o_banner.cfgvalue = function()
 		pill_txt = translate("Simple Shunt Not Enabled")
 		local g_sec = (global_enabled and global_node ~= "") and m:get(global_node) or nil
 		local g_name = g_sec and (api.get_node_remarks(g_sec) or g_sec.remarks) or translate("Close")
-		if global_enabled and api.get_cache_var("ACL_GLOBAL_node") == "socks_failover" then
+		if global_enabled and (api.get_cache_var("ACL_GLOBAL_node") == "socks_failover" or (api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_TARGET") == "global")) then
 			local fo_cur = api.get_cache_var("socks_failover") or global_node
 			local fo_sec = (fo_cur ~= "") and m:get(fo_cur) or g_sec
 			local fo_rmk = fo_sec and (api.get_node_remarks(fo_sec) or fo_sec.remarks) or g_name
@@ -216,6 +216,34 @@ o_banner.cfgvalue = function()
 	local rule_badge = string.format(
 		[[<span class="pw-pill pw-pill-slate" style="font-weight:500;">%s</span>]],
 		xml.pcdata(string.format(translate("%d / %d rules enabled"), enabled_rules, total_rules)))
+
+	if not api.is_returnhome_mode() then
+		local kb_ok, kb_reason = simple_util.check_kernel_bypass_safety(current_node)
+		if kb_ok then
+			rule_badge = rule_badge .. " " .. string.format(
+				[[<span class="pw-pill pw-pill-green" style="font-weight:500;" title="%s">%s</span>]],
+				xml.pcdata(translate("Mainland China IPs bypass the proxy core in firewall for direct kernel forwarding and Flowtable / HWNAT / NSS acceleration")),
+				xml.pcdata(translate("Mainland IP Accel")))
+		elseif (current_node.simple_kernel_bypass or "auto") == "auto" and tostring(kb_reason or ""):find("^l7_rule:") then
+			rule_badge = rule_badge .. " " .. string.format(
+				[[<span class="pw-pill pw-pill-amber" style="font-weight:500;" title="%s">%s</span>]],
+				xml.pcdata(translate("Auto-paused kernel bypass to keep L7 protocol inspection active:") .. " " .. tostring(kb_reason):sub(9)),
+				xml.pcdata(translate("Full Core Inspection")))
+		end
+
+		local has_ai_sticky = false
+		m:foreach("simple_shunt_rule", function(r)
+			if r.enabled ~= "0" and r.node == "_ai_sticky" then
+				has_ai_sticky = true
+			end
+		end)
+		if has_ai_sticky then
+			rule_badge = rule_badge .. " " .. string.format(
+				[[<span class="pw-pill pw-pill-blue" style="font-weight:500;" title="%s">%s</span>]],
+				xml.pcdata(translate("AI traffic is pinned to clean non-HK/MO/CN outbounds without cross-region IP hopping")),
+				xml.pcdata(translate("AI Anti-Ban Sticky")))
+		end
+	end
 
 	local urltest_btn = string.format(
 		[[<button class="btn cbi-button cbi-button-edit" type="button" onclick="window.pwUrlTestShuntNode && window.pwUrlTestShuntNode(this)" title="%s">%s</button>]],

@@ -145,8 +145,9 @@ function gen_outbound(flag, node, tag, proxy_table)
 		end
 		local remarks = node.remarks
 
-		local proxy_tag, fragment, record_fragment, tls_spoof
+		local proxy_tag, fragment, record_fragment, tls_spoof, raw_tag
 		if proxy_table ~= nil and type(proxy_table) == "table" then
+			raw_tag = proxy_table.raw_tag
 			proxy_tag = proxy_table.tag or nil
 			fragment = (proxy_table.fragment and node.protocol ~= "naive" and node.protocol ~= "masque" and not node.hysteria2_realms) and true or nil
 			record_fragment = (proxy_table.record_fragment and node.protocol ~= "naive" and node.protocol ~= "masque" and not node.hysteria2_realms) and true or nil
@@ -210,7 +211,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 			end
 		end
 
-		if remarks then
+		if remarks and not raw_tag then
 			tag = tag .. ":" .. remarks
 		end
 
@@ -1401,9 +1402,11 @@ function gen_config(var)
 				node.port = server_port
 			end
 			if run_in_global and node.protocol == "_shunt" and api.get_cache_var("FAILOVER_SHUNT_NODE") == node_id then
-				node.default_node = "socks_failover"
-				node.default_fallback_nodes = nil
-				node.default_proxy_tag = nil
+				if api.get_cache_var("FAILOVER_BACKEND") ~= "clash_api" then
+					node.default_node = "socks_failover"
+					node.default_fallback_nodes = nil
+					node.default_proxy_tag = nil
+				end
 			end
 		end
 
@@ -1735,6 +1738,62 @@ function gen_config(var)
 
 		rules = {}
 
+		local smart_selector_tag = nil
+		if run_in_global and not NO_RUN and api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_BACKEND") == "clash_api" then
+			local api_port = api.get_cache_var("CLASH_API_PORT")
+			local fo_port = tonumber(api.get_cache_var("FAILOVER_PORT") or "")
+			local secret_file = api.TMP_PATH .. "/clash_api.secret"
+			local api_secret = api.fs.access(secret_file) and api.trim(api.fs.readfile(secret_file) or "") or ""
+			local fo_cur = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""
+			if api_port and api_port ~= "" and fo_port and fo_port > 0 then
+				local cands = api.get_clash_api_candidates(fo_cur, 20)
+				local sel_tags = {}
+				local native_ids = {}
+				local base_tls_opts = build_proxy_tls_opts(singbox_settings) or {}
+				base_tls_opts.raw_tag = true
+				local init_tag = nil
+				for _, cid in ipairs(cands) do
+					local cnode = get_node_by_id(cid)
+					if cnode and api.is_singbox_native_node(cnode) then
+						local mtag = "psw-fo-" .. cid
+						local gen_tag = gen_outbound_get_tag(flag, cid, mtag, api.clone(base_tls_opts))
+						if gen_tag == mtag then
+							sel_tags[#sel_tags + 1] = mtag
+							native_ids[#native_ids + 1] = cid
+							if cid == fo_cur then
+								init_tag = mtag
+							end
+						end
+					end
+				end
+				table.insert(outbounds, {
+					type = "socks",
+					tag = "psw-smart-ext",
+					server = "127.0.0.1",
+					server_port = fo_port,
+				})
+				sel_tags[#sel_tags + 1] = "psw-smart-ext"
+				if not init_tag then
+					init_tag = "psw-smart-ext"
+				end
+				table.insert(outbounds, 1, {
+					type = "selector",
+					tag = "psw-smart",
+					outbounds = sel_tags,
+					default = init_tag,
+					interrupt_exist_connections = false,
+				})
+				if not experimental then experimental = {} end
+				experimental.clash_api = {
+					external_controller = "127.0.0.1:" .. tostring(api_port),
+					secret = (api_secret ~= "") and api_secret or nil,
+				}
+				api.fs.mkdirr(api.TMP_PATH)
+				api.fs.writefile(api.TMP_PATH .. "/clash_api_nodes.list", (#native_ids > 0) and (table.concat(native_ids, "\n") .. "\n") or "")
+				smart_selector_tag = "psw-smart"
+			end
+		end
+
 		if node and node.protocol == "_shunt" then
 			inner_fakedns = node.fakedns or "0"
 			local simple_util = require "luci.passwall.util_simple_shunt"
@@ -1756,6 +1815,7 @@ function gen_config(var)
 				version_ge_1_14_0 = version_ge_1_14_0,
 				no_run = NO_RUN,
 				run_in_global = run_in_global,
+				smart_selector_tag = (api.get_cache_var("FAILOVER_SHUNT_NODE") == node_id) and smart_selector_tag or nil,
 			})
 			COMMON.default_outbound_tag = spl_res.default_outbound_tag
 			COMMON.ruleset_download_tag = spl_res.download_detour_tag
@@ -1763,6 +1823,8 @@ function gen_config(var)
 			if spl_res.default_fakedns then
 				remote_dns_fake = true
 			end
+		elseif smart_selector_tag and api.get_cache_var("FAILOVER_TARGET") == "global" then
+			COMMON.default_outbound_tag = smart_selector_tag
 		else
 			COMMON.default_outbound_tag = gen_outbound_get_tag(flag, node or node_id, nil, build_proxy_tls_opts(singbox_settings))
 		end
@@ -2410,9 +2472,9 @@ function gen_config(var)
 		if not force_direct_rs and (not proxy_tag or proxy_tag == "block" or proxy_tag == "direct") then  -- 如默认节点是特殊节点，则选一个可用节点作为出口(urltest优先)
 			local first_node
 			for _, v in ipairs(outbounds) do
-				if v.type == "urltest" or (not v["_flag_proxy_tag"] and v["_id"] and v.server and (v.server_port or v.server_ports)) then
+				if v.type == "urltest" or v.type == "selector" or (not v["_flag_proxy_tag"] and v["_id"] and v.server and (v.server_port or v.server_ports)) then
 					first_node = first_node or v.tag
-					if v.type == "urltest" then
+					if v.type == "urltest" or v.type == "selector" then
 						proxy_tag = v.tag
 						break
 					end

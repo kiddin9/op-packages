@@ -428,6 +428,9 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 		if (res.strategy_label) {
 			metaParts.push(res.strategy_label);
 		}
+		if (res.hot_switch) {
+			metaParts.push("<%:Zero-Drop Hot Switch%>");
+		}
 		if (res.running && res.interval) {
 			metaParts.push("<%:Health%>: " + fmtDuration(res.interval));
 		}
@@ -535,9 +538,19 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 			} else if (item.rtt_stage === "fail") {
 				rttBadge = '<span class="pw-fo-rtt is-slow"><%:Timeout%></span>';
 			}
+			let locBadge = "";
+			if (item.loc_cc) {
+				const locCls = item.loc_mismatch ? "pw-fo-rtt is-mid" : "pw-fo-tag";
+				const locTitle = item.loc_mismatch
+					? ("<%:Verified exit region differs from node name%>: " + item.loc_cc)
+					: ("<%:Verified exit region%>: " + item.loc_cc);
+				locBadge = '<span class="' + locCls + '" title="' + escHtml(locTitle) + '">'
+					+ (item.loc_mismatch ? "⚠ " : "") + escHtml(item.loc_cc) + '</span>';
+			}
 			html += '<span class="' + cls + '"' + clickAttr + ' title="' + escHtml(item.remark) + '">'
 				+ '<span class="pw-fo-chip-idx">#' + (idx + 1) + '</span>'
 				+ '<span>' + escHtml(item.remark) + '</span>'
+				+ locBadge
 				+ rttBadge
 				+ '</span>';
 		});

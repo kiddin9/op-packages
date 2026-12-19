@@ -472,6 +472,21 @@ if has_tproxy and has_ipv6_tproxy then
 	o.rmempty = false
 end
 
+if not api.is_returnhome_mode() then
+	o = s:option(Flag, "ipv6_leak_guard", translate("Dual-Stack Overseas IPv6 Leak Guard"),
+		translate("When IPv6 TProxy is off, keep domestic IPv6 direct at full speed while rejecting unproxied overseas IPv6 so clients fall back to proxied IPv4 in <1ms without leaking your real ISP location."))
+	o.default = "1"
+	o.rmempty = false
+	if has_tproxy and has_ipv6_tproxy then
+		o:depends("ipv6_tproxy", false)
+	end
+
+	o = s:option(Flag, "webrtc_leak_guard", translate("WebRTC Real-IP Leak Protection"),
+		translate("Prevent overseas web pages from discovering your real domestic WAN IP via public STUN servers, without interrupting voice or video calls."))
+	o.default = "1"
+	o.rmempty = false
+end
+
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings
 if has_singbox then
@@ -976,7 +991,7 @@ o.cfgvalue = function(t, n)
 		local eff_lbl = ""
 		if api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" then
 			local g_run = api.get_cache_var("ACL_GLOBAL_node") or m:get("@global[0]", "node") or ""
-			if g_run == "socks_failover" then
+			if g_run == "socks_failover" or (api.get_cache_var("FAILOVER_ACTIVE") == "1" and api.get_cache_var("FAILOVER_TARGET") == "global") then
 				local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""
 				local fo_sec = (fo_act ~= "") and m:get(fo_act) or nil
 				local fo_rmk = (fo_sec and (fo_sec.remarks or api.get_node_remarks(fo_sec))) or fo_act

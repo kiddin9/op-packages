@@ -207,13 +207,14 @@ end
 function get_now_use_node()
 	local e = {}
 	local node = api.get_cache_var("ACL_GLOBAL_node")
-	if node == "socks_failover" then
-		node = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
+	local fo_active = (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	if node == "socks_failover" or (fo_active and api.get_cache_var("FAILOVER_TARGET") == "global") then
+		node = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or node
 	end
 	if node then
 		e["global"] = node
 	end
-	if api.get_cache_var("FAILOVER_ACTIVE") == "1" then
+	if fo_active then
 		e["failover"] = api.get_cache_var("socks_failover")
 	end
 	http_write_json(e)
@@ -301,20 +302,26 @@ function failover_status()
 		e.target_label = i18n.translate("Global Proxy Node") .. " · " .. preset_lbl
 	end
 
+	e.hot_switch = (e.running and api.get_cache_var("FAILOVER_BACKEND") == "clash_api") and true or false
 	local b_list, valid_map = api.get_failover_pool_nodes(main_id)
 	local rtt_map = api.read_smart_rtt_map("socks_failover")
+	local loc_map = api.read_node_loc_cache()
 	e.backup_count = #b_list
 
 	local entries = {}
 	for idx, nid in ipairs(b_list) do
 		local item = valid_map[nid]
 		local rec = rtt_map[nid]
+		local rmk = (item and (item.remarks or item.remark)) or get_node_short_remark(nid) or nid
+		local eff_cc, is_ver, is_mis = api.get_node_effective_region(nid, rmk, loc_map)
 		entries[#entries + 1] = {
 			id = nid,
 			orig_idx = idx,
 			remark = (item and item.remark) or get_node_short_remark(nid) or nid,
 			rtt = (rec and rec.rtt) or 0,
 			rtt_stage = (rec and rec.stage) or "",
+			loc_cc = (is_ver and eff_cc) or nil,
+			loc_mismatch = is_mis and true or false,
 		}
 	end
 	-- Sort by measured latency in optimal mode (or auto/batch failover), preserving manual drag order in manual failover
@@ -342,6 +349,8 @@ function failover_status()
 			remark = ent.remark,
 			rtt = ent.rtt,
 			rtt_stage = ent.rtt_stage,
+			loc_cc = ent.loc_cc,
+			loc_mismatch = ent.loc_mismatch,
 		}
 	end
 	e.backup_preview = preview
@@ -686,7 +695,8 @@ function get_ip_geo_info()
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "") or ""
 	local is_shunt = (run_node ~= "" and uci_get(run_node, "protocol") == "_shunt")
 	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
-	local fo_port = fo_active and (api.get_cache_var("FAILOVER_PORT") or "") or ""
+	local fo_is_clash = fo_active and (api.get_cache_var("FAILOVER_BACKEND") == "clash_api")
+	local fo_port = (fo_active and not fo_is_clash) and (api.get_cache_var("FAILOVER_PORT") or "") or ""
 	local proxy_arg = ""
 	local target_api_url = "http://ip-api.com/json/"
 
@@ -700,7 +710,7 @@ function get_ip_geo_info()
 			end
 		elseif is_rh then
 			-- In Return-to-China + Simple Shunt, ip-api.com is an overseas domain so route.final sends it direct.
-			-- When Smart Optimal guards Simple Shunt, dial FAILOVER_PORT directly; otherwise probe 4.ipw.cn (.cn domain) through Simple Shunt to obtain the real Mainland exit IP, then resolve Geo/ISP metadata.
+			-- When Smart Optimal guards Simple Shunt via external port, dial FAILOVER_PORT directly; otherwise probe 4.ipw.cn (.cn domain) through Simple Shunt to obtain the real Mainland exit IP, then resolve Geo/ISP metadata.
 			if fo_port ~= "" and api.get_cache_var("FAILOVER_SHUNT_NODE") == run_node then
 				proxy_arg = "-x " .. util.shellquote("socks5h://127.0.0.1:" .. fo_port) .. " "
 			elseif live_socks ~= "" then
@@ -787,7 +797,7 @@ function index_status()
 			if ms_num and ms_num > 0 then e.failover_rtt = ms_num end
 		end
 	end
-	if run_node == "socks_failover" then
+	if run_node == "socks_failover" or (e.failover_active and api.get_cache_var("FAILOVER_TARGET") == "global") then
 		e.is_failover = true
 		local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
 		local rtt_suffix = e.failover_rtt and (" (" .. e.failover_rtt .. "ms)") or ""

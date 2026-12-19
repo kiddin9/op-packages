@@ -250,6 +250,7 @@ load_acl() {
 			}
 
 			use_shunt_node=0
+			local acl_kernel_bypass=0
 			[ -n "$node" ] && [ "$(config_n_get $node protocol)" = "_shunt" ] && {
 				use_shunt_node=1
 				[ "${use_global_config}" = "0" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
@@ -261,6 +262,8 @@ load_acl() {
 					tcp_proxy_mode="proxy"
 					udp_proxy_mode="proxy"
 					use_shunt_node=0
+					local _akb=$(lua -e "local s = require 'luci.passwall.util_simple_shunt'; local ok = s.check_kernel_bypass_safety('$node'); print(ok and '1' or '0')" 2>/dev/null)
+					[ "$_akb" = "1" ] && acl_kernel_bypass=1
 				}
 			}
 
@@ -278,6 +281,7 @@ load_acl() {
 				tcp_proxy_mode=${TCP_PROXY_MODE}
 				udp_proxy_mode=${UDP_PROXY_MODE}
 				use_shunt_node=${USE_SHUNT_NODE}
+				acl_kernel_bypass=${SIMPLE_KERNEL_BYPASS:-0}
 				dns_redirect_port=${DNS_REDIRECT_PORT}
 				black_set_name=${IPSET_BLACK}
 				black6_set_name=${IPSET_BLACK6}
@@ -403,7 +407,7 @@ load_acl() {
 							ipset -! create $gfw6_set_name nethash family inet6 maxelem 1048576 timeout 172800
 						}
 					}
-					[ "${use_shunt_node}" = "1" ] && {
+					{ [ "${use_shunt_node}" = "1" ] || [ "${acl_kernel_bypass}" = "1" ]; } && {
 						[ "${use_global_config}" = "0" ] && {
 							shunt_set_name="psw_${sid}_shunt"
 							shunt6_set_name="psw_${sid}_shunt6"
@@ -526,11 +530,20 @@ load_acl() {
 						local _acl_set_ports=$(resolve_set_tcp_ports "$tcp_redir_ports")
 						local _acl_all_ports=$(resolve_catchall_tcp_ports "$tcp_redir_ports" "$chn_list" "$use_gfw_list" "$tcp_proxy_mode" "$use_shunt_node")
 						[ "$_ipv6" != "1" ] && {
-							[ "${use_fakedns}" = "1" ] && $ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source} -d $FAKE_IP ${ipt_j}
-							[ "${use_proxy_list}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_set_ports "$(dst $black_set_name) ${ipt_j}"
-							[ "${use_gfw_list}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_set_ports "$(dst $gfw_set_name) ${ipt_j}"
-							[ "${chn_list}" != "0" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_set_ports "$(dst $IPSET_CHN) $(get_jump_ipt ${chn_list} "${ipt_j}")"
-							[ "${use_shunt_node}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_set_ports "$(dst $shunt_set_name) ${ipt_j}"
+							if [ "${acl_kernel_bypass}" = "1" ]; then
+								$ipt_m -A PSW $(comment "$remarks") ${_ipt_source} $(dst $IPSET_BLOCK) -j MARK --set-mark 88
+								$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source} $(dst $IPSET_WHITE) -j RETURN
+								$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source} -d $FAKE_IP ${ipt_j}
+								$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source} $(dst $IPSET_BLACK) ${ipt_j}
+								$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source} $(dst ${shunt_set_name:-$IPSET_SHUNT}) ${ipt_j}
+								$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source} $(dst $IPSET_CHN) $(get_jump_ipt direct "${ipt_j}")
+							else
+								[ "${use_fakedns}" = "1" ] && $ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source} -d $FAKE_IP ${ipt_j}
+								[ "${use_proxy_list}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_set_ports "$(dst $black_set_name) ${ipt_j}"
+								[ "${use_gfw_list}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_set_ports "$(dst $gfw_set_name) ${ipt_j}"
+								[ "${use_shunt_node}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_set_ports "$(dst $shunt_set_name) ${ipt_j}"
+								[ "${chn_list}" != "0" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_set_ports "$(dst $IPSET_CHN) $(get_jump_ipt ${chn_list} "${ipt_j}")"
+							fi
 							[ "${tcp_proxy_mode}" != "disable" ] && add_port_rules "$ipt_tmp -A PSW $(comment "$remarks") -p tcp ${_ipt_source}" $_acl_all_ports "${ipt_j}"
 							[ -n "${is_tproxy}" ] && $ipt_m -A PSW $(comment "$remarks") -p tcp ${_ipt_source} $(REDIRECT $tcp_port TPROXY)
 						}
@@ -550,6 +563,17 @@ load_acl() {
 					echolog "     - ${msg2}"
 				}
 
+				if [ "$v6_guard_active" = "1" ] && [ "$_ipv4" != "1" ]; then
+					if { [ -n "$tcp_port" ] && [ -n "${tcp_proxy_mode}" ] && [ "${tcp_proxy_mode}" != "disable" ]; } || { [ -n "$udp_port" ] && [ -n "${udp_proxy_mode}" ] && [ "${udp_proxy_mode}" != "disable" ]; }; then
+						if [ "$_acl_is_rh" != "1" ]; then
+							$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -p ipv6-icmp -j RETURN 2>/dev/null
+							$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} $(dst $IPSET_WHITE6) -j RETURN 2>/dev/null
+							$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} $(dst $IPSET_CHN6) -j RETURN 2>/dev/null
+							$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -d 2000::/3 -p tcp -j MARK --set-mark 88 2>/dev/null
+							$ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -d 2000::/3 -p udp -j MARK --set-mark 88 2>/dev/null
+						fi
+					fi
+				fi
 				[ "$_ipv4" != "1" ] && $ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -p tcp -j RETURN 2>/dev/null
 				[ "$_ipv6" != "1" ] && $ipt_tmp -A PSW $(comment "$remarks") ${_ipt_source} -p tcp -j RETURN
 
@@ -559,11 +583,22 @@ load_acl() {
 						msg2="${msg2}(TPROXY:${udp_port})"
 
 						[ "$_ipv6" != "1" ] && {
-							[ "${use_fakedns}" = "1" ] && $ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -d $FAKE_IP -j PSW_RULE
-							[ "${use_proxy_list}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "$(dst $black_set_name) -j PSW_RULE"
-							[ "${use_gfw_list}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "$(dst $gfw_set_name) -j PSW_RULE"
-							[ "${chn_list}" != "0" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "$(dst $IPSET_CHN) $(get_jump_ipt ${chn_list} "-j PSW_RULE")"
-							[ "${use_shunt_node}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "$(dst $shunt_set_name) -j PSW_RULE"
+							if [ "${acl_kernel_bypass}" = "1" ]; then
+								$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} $(dst $IPSET_WHITE) -j RETURN
+								$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -d $FAKE_IP -j PSW_RULE
+								$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} $(dst $IPSET_BLACK) -j PSW_RULE
+								$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} $(dst ${shunt_set_name:-$IPSET_SHUNT}) -j PSW_RULE
+								[ "$webrtc_guard_active" = "1" ] && [ "$_acl_is_rh" != "1" ] && $ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -m multiport --dports 3478,5349 -j PSW_RULE
+								$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} $(dst $IPSET_CHN) $(get_jump_ipt direct "-j PSW_RULE")
+							else
+								[ "${use_fakedns}" = "1" ] && $ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -d $FAKE_IP -j PSW_RULE
+								[ "${use_proxy_list}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "$(dst $black_set_name) -j PSW_RULE"
+								[ "${use_gfw_list}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "$(dst $gfw_set_name) -j PSW_RULE"
+								[ "${use_shunt_node}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "$(dst $shunt_set_name) -j PSW_RULE"
+								[ "$webrtc_guard_active" = "1" ] && [ "$_acl_is_rh" != "1" ] && [ "${udp_proxy_mode}" != "disable" ] && $ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -m multiport --dports 3478,5349 -j PSW_RULE
+								[ "${chn_list}" != "0" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "$(dst $IPSET_CHN) $(get_jump_ipt ${chn_list} "-j PSW_RULE")"
+								[ "$webrtc_guard_active" = "1" ] && [ "$_acl_is_rh" != "1" ] && [ "${udp_proxy_mode}" = "disable" ] && $ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -m multiport --dports 3478,5349,19302:19309 -j MARK --set-mark 88
+							fi
 							[ "${udp_proxy_mode}" != "disable" ] && add_port_rules "$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source}" $udp_redir_ports "-j PSW_RULE"
 							$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} $(REDIRECT $udp_port TPROXY)
 						}
@@ -582,6 +617,8 @@ load_acl() {
 					fi
 					echolog "     - ${msg2}"
 				}
+				[ "$webrtc_guard_active" = "1" ] && [ "$_acl_is_rh" != "1" ] && [ -z "$udp_port" ] && [ -n "$tcp_port" ] && [ "$_ipv6" != "1" ] && \
+					$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -m multiport --dports 3478,5349,19302:19309 -j MARK --set-mark 88
 				[ "$_ipv4" != "1" ] && $ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} -p udp -j RETURN 2>/dev/null
 				[ "$_ipv6" != "1" ] && $ipt_m -A PSW $(comment "$remarks") ${_ipt_source} -p udp -j RETURN
 				unset ipt_tmp ipt_j _ipt_source msg msg2 _ipv4 _ipv6
@@ -716,11 +753,20 @@ load_acl() {
 
 				local _def_set_ports=$(resolve_set_tcp_ports "$TCP_REDIR_PORTS")
 				local _def_all_ports=$(resolve_catchall_tcp_ports "$TCP_REDIR_PORTS" "$CHN_LIST" "$USE_GFW_LIST" "$TCP_PROXY_MODE" "$USE_SHUNT_NODE")
-				[ "${USE_FAKEDNS}" = "1" ] && $ipt_tmp -A PSW $(comment "默认") -p tcp -d $FAKE_IP ${ipt_j}
-				[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_set_ports "$(dst $IPSET_BLACK) ${ipt_j}"
-				[ "${USE_GFW_LIST}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_set_ports "$(dst $IPSET_GFW) ${ipt_j}"
-				[ "${CHN_LIST}" != "0" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_set_ports "$(dst $IPSET_CHN) $(get_jump_ipt ${CHN_LIST} "${ipt_j}")"
-				[ "${USE_SHUNT_NODE}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_set_ports "$(dst $IPSET_SHUNT) ${ipt_j}"
+				if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
+					$ipt_m -A PSW $(comment "默认") $(dst $IPSET_BLOCK) -j MARK --set-mark 88
+					$ipt_tmp -A PSW $(comment "默认") -p tcp $(dst $IPSET_WHITE) -j RETURN
+					$ipt_tmp -A PSW $(comment "默认") -p tcp -d $FAKE_IP ${ipt_j}
+					$ipt_tmp -A PSW $(comment "默认") -p tcp $(dst $IPSET_BLACK) ${ipt_j}
+					$ipt_tmp -A PSW $(comment "默认") -p tcp $(dst $IPSET_SHUNT) ${ipt_j}
+					$ipt_tmp -A PSW $(comment "默认") -p tcp $(dst $IPSET_CHN) $(get_jump_ipt direct "${ipt_j}")
+				else
+					[ "${USE_FAKEDNS}" = "1" ] && $ipt_tmp -A PSW $(comment "默认") -p tcp -d $FAKE_IP ${ipt_j}
+					[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_set_ports "$(dst $IPSET_BLACK) ${ipt_j}"
+					[ "${USE_GFW_LIST}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_set_ports "$(dst $IPSET_GFW) ${ipt_j}"
+					[ "${USE_SHUNT_NODE}" = "1" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_set_ports "$(dst $IPSET_SHUNT) ${ipt_j}"
+					[ "${CHN_LIST}" != "0" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_set_ports "$(dst $IPSET_CHN) $(get_jump_ipt ${CHN_LIST} "${ipt_j}")"
+				fi
 				[ "${TCP_PROXY_MODE}" != "disable" ] && add_port_rules "$ipt_tmp -A PSW $(comment "默认") -p tcp" $_def_all_ports "${ipt_j}"
 				[ -n "${is_tproxy}" ]&& $ipt_tmp -A PSW $(comment "默认") -p tcp $(REDIRECT $REDIR_PORT TPROXY)
 
@@ -737,6 +783,13 @@ load_acl() {
 				echolog "     - ${msg2}"
 			}
 		fi
+		if [ "$v6_guard_active" = "1" ] && [ -n "$NODE" ] && { [ -n "${TCP_PROXY_MODE}" ] || [ -n "${UDP_PROXY_MODE}" ]; }; then
+			$ip6t_m -A PSW $(comment "默认") -p ipv6-icmp -j RETURN 2>/dev/null
+			$ip6t_m -A PSW $(comment "默认") $(dst $IPSET_WHITE6) -j RETURN 2>/dev/null
+			$ip6t_m -A PSW $(comment "默认") $(dst $IPSET_CHN6) -j RETURN 2>/dev/null
+			$ip6t_m -A PSW $(comment "默认") -d 2000::/3 -p tcp -j MARK --set-mark 88 2>/dev/null
+			$ip6t_m -A PSW $(comment "默认") -d 2000::/3 -p udp -j MARK --set-mark 88 2>/dev/null
+		fi
 		$ipt_n -A PSW $(comment "默认") -p tcp -j RETURN
 		$ipt_m -A PSW $(comment "默认") -p tcp -j RETURN
 		$ip6t_m -A PSW $(comment "默认") -p tcp -j RETURN
@@ -750,11 +803,23 @@ load_acl() {
 					msg2="${msg}代理 UDP 使用节点[$(config_n_get $NODE remarks)](TPROXY:${REDIR_PORT})"
 				fi
 
-				[ "${USE_FAKEDNS}" = "1" ] && $ipt_m -A PSW $(comment "默认") -p udp -d $FAKE_IP -j PSW_RULE
-				[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_BLACK) -j PSW_RULE"
-				[ "${USE_GFW_LIST}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_GFW) -j PSW_RULE"
-				[ "${CHN_LIST}" != "0" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_CHN) $(get_jump_ipt ${CHN_LIST} "-j PSW_RULE")"
-				[ "${USE_SHUNT_NODE}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_SHUNT) -j PSW_RULE"
+				if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
+					$ipt_m -A PSW $(comment "默认") -p udp $(dst $IPSET_WHITE) -j RETURN
+					$ipt_m -A PSW $(comment "默认") -p udp -d $FAKE_IP -j PSW_RULE
+					$ipt_m -A PSW $(comment "默认") -p udp $(dst $IPSET_BLACK) -j PSW_RULE
+					$ipt_m -A PSW $(comment "默认") -p udp $(dst $IPSET_SHUNT) -j PSW_RULE
+					[ "$webrtc_guard_active" = "1" ] && [ "${UDP_PROXY_MODE}" != "disable" ] && $ipt_m -A PSW $(comment "默认") -p udp -m multiport --dports 3478,5349 -j PSW_RULE
+					$ipt_m -A PSW $(comment "默认") -p udp $(dst $IPSET_CHN) $(get_jump_ipt direct "-j PSW_RULE")
+				else
+					[ "${USE_FAKEDNS}" = "1" ] && $ipt_m -A PSW $(comment "默认") -p udp -d $FAKE_IP -j PSW_RULE
+					[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_BLACK) -j PSW_RULE"
+					[ "${USE_GFW_LIST}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_GFW) -j PSW_RULE"
+					[ "${USE_SHUNT_NODE}" = "1" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_SHUNT) -j PSW_RULE"
+					[ "$webrtc_guard_active" = "1" ] && [ "${UDP_PROXY_MODE}" != "disable" ] && $ipt_m -A PSW $(comment "默认") -p udp -m multiport --dports 3478,5349 -j PSW_RULE
+					[ "${CHN_LIST}" != "0" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_CHN) $(get_jump_ipt ${CHN_LIST} "-j PSW_RULE")"
+				fi
+				[ "$webrtc_guard_active" = "1" ] && { [ "${UDP_PROXY_MODE}" = "disable" ] || [ "$(echo $(config_n_get $NODE type) | tr 'A-Z' 'a-z')" = "naiveproxy" ]; } && \
+					$ipt_m -A PSW $(comment "默认") -p udp -m multiport --dports 3478,5349,19302:19309 -j MARK --set-mark 88
 				[ "${UDP_PROXY_MODE}" != "disable" ] && add_port_rules "$ipt_m -A PSW $(comment "默认") -p udp" $UDP_REDIR_PORTS "-j PSW_RULE"
 				$ipt_m -A PSW $(comment "默认") -p udp $(REDIRECT $REDIR_PORT TPROXY)
 
@@ -967,28 +1032,35 @@ add_firewall_rule() {
 	local _ipt_rh=0
 	is_returnhome_mode && _ipt_rh=1
 
+	local v6_guard_active=0
+	[ "$PROXY_IPV6" != "1" ] && [ "${IPV6_LEAK_GUARD:-1}" = "1" ] && [ "$_ipt_rh" != "1" ] && v6_guard_active=1
+	local webrtc_guard_active=0
+	[ "${WEBRTC_LEAK_GUARD:-1}" = "1" ] && [ "$_ipt_rh" != "1" ] && webrtc_guard_active=1
+
 	#直连列表
-	[ "$USE_DIRECT_LIST_ALL" = "1" ] && {
+	if [ "$USE_DIRECT_LIST_ALL" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
 		filter_stock_user_ip_rules direct_ip "$_ipt_rh" | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_WHITE &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 		filter_stock_user_ip_rules direct_ip "$_ipt_rh" | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_WHITE6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-	}
+	elif [ "$v6_guard_active" = "1" ]; then
+		filter_stock_user_ip_rules direct_ip "$_ipt_rh" | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_WHITE6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+	fi
 
 	#代理列表
-	[ "$USE_PROXY_LIST_ALL" = "1" ] && {
+	if [ "$USE_PROXY_LIST_ALL" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
 		filter_stock_user_ip_rules proxy_ip "$_ipt_rh" | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_BLACK &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 		filter_stock_user_ip_rules proxy_ip "$_ipt_rh" | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_BLACK6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-	}
+	fi
 
 	#屏蔽列表
-	[ "$USE_BLOCK_LIST_ALL" = "1" ] && {
+	if [ "$USE_BLOCK_LIST_ALL" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
 		cat $USER_RULES_PATH/block_ip | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_BLOCK &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 		cat $USER_RULES_PATH/block_ip | tr -s "\r\n" "\n" | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_BLOCK6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-	}
+	fi
 
 	#分流列表
-	[ "$USE_SHUNT_NODE" = "1" ] && {
+	if [ "$USE_SHUNT_NODE" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
 		local shunt_id r_target r_inb
-		[ "$(config_n_get $NODE simple_takeover 1)" != "1" ] && {
+		if [ "$(config_n_get $NODE simple_takeover 1)" != "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
 			local eff_def=$(lua -e "local api = require 'luci.passwall.api'; local s = require 'luci.passwall.util_simple_shunt'; print(s.get_effective_default_node(api.uci_get_c('$NODE')) or '_direct')" 2>/dev/null)
 			local spl_ids=$(uci show $CONFIG | grep "=simple_shunt_rule" | awk -F '.' '{print $2}' | awk -F '=' '{print $1}')
 			for shunt_id in $spl_ids; do
@@ -1001,12 +1073,25 @@ add_firewall_rule() {
 				[ -n "$r_inb" ] && ! echo " $r_inb " | grep -q " tproxy " && continue
 				r_target=$(config_n_get ${shunt_id} node)
 				[ "$r_target" = "_default" ] && r_target="$eff_def"
-				[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
+				[ -z "$r_target" ] && continue
+				if [ "$r_target" = "_direct" ]; then
+					if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ] || [ "$v6_guard_active" = "1" ]; then
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_WHITE &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_WHITE6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+					fi
+					continue
+				elif [ "$r_target" = "_blackhole" ]; then
+					if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_BLOCK &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_BLOCK6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+					fi
+					continue
+				fi
 				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 			done
-		}
-	}
+		fi
+	fi
 
 	#局域网IP列表
 	ipset -! -R <<-EOF
@@ -1220,6 +1305,8 @@ add_firewall_rule() {
 	insert_rule_before "$ip6t_m" "PREROUTING" "mwan3" "-j PSW"
 	# Only TCP, UDP Invalid.
 	insert_rule_before "$ip6t_m" "PREROUTING" "PSW" "-p tcp -m socket --transparent -j PSW_DIVERT"
+	[ "$v6_guard_active" = "1" ] && echolog "  - 双栈防漏护盾：已启用（国内 IPv6 满速直连保留，海外 IPv6 快速回落代理 IPv4）"
+	[ "$webrtc_guard_active" = "1" ] && echolog "  - WebRTC 防漏保护：已启用（阻断公共 STUN 旁路探测真实宽带 IP）"
 
 	[ "${USE_BLOCK_LIST}" = "1" ] && $ip6t_m -A PSW_OUTPUT $(dst $IPSET_BLOCK6) -j MARK --set-mark 88
 	[ "${USE_DIRECT_LIST}" = "1" ] && $ip6t_m -A PSW_OUTPUT $(dst $IPSET_WHITE6) -j RETURN
@@ -1368,11 +1455,20 @@ add_firewall_rule() {
 			local _lo_set_ports=$(resolve_set_tcp_ports "$TCP_REDIR_PORTS")
 			local _lo_all_ports=$(resolve_catchall_tcp_ports "$TCP_REDIR_PORTS" "$CHN_LIST" "$USE_GFW_LIST" "$LOCALHOST_TCP_PROXY_MODE" "$USE_SHUNT_NODE")
 			[ -n "${LOCALHOST_TCP_PROXY_MODE}" ] && {
-				[ "${USE_FAKEDNS}" = "1" ] && $ipt_tmp -A PSW_OUTPUT -p tcp -d $FAKE_IP ${ipt_j}
-				[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_set_ports "$(dst $IPSET_BLACK) ${ipt_j}"
-				[ "${USE_GFW_LIST}" = "1" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_set_ports "$(dst $IPSET_GFW) ${ipt_j}"
-				[ "${CHN_LIST}" != "0" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_set_ports "$(dst $IPSET_CHN) $(get_jump_ipt ${CHN_LIST} "${ipt_j}")"
-				[ "${USE_SHUNT_NODE}" = "1" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_set_ports "$(dst $IPSET_SHUNT) ${ipt_j}"
+				if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
+					$ipt_m -A PSW_OUTPUT -p tcp $(dst $IPSET_BLOCK) -j MARK --set-mark 88
+					$ipt_tmp -A PSW_OUTPUT -p tcp $(dst $IPSET_WHITE) -j RETURN
+					$ipt_tmp -A PSW_OUTPUT -p tcp -d $FAKE_IP ${ipt_j}
+					$ipt_tmp -A PSW_OUTPUT -p tcp $(dst $IPSET_BLACK) ${ipt_j}
+					$ipt_tmp -A PSW_OUTPUT -p tcp $(dst $IPSET_SHUNT) ${ipt_j}
+					$ipt_tmp -A PSW_OUTPUT -p tcp $(dst $IPSET_CHN) $(get_jump_ipt direct "${ipt_j}")
+				else
+					[ "${USE_FAKEDNS}" = "1" ] && $ipt_tmp -A PSW_OUTPUT -p tcp -d $FAKE_IP ${ipt_j}
+					[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_set_ports "$(dst $IPSET_BLACK) ${ipt_j}"
+					[ "${USE_GFW_LIST}" = "1" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_set_ports "$(dst $IPSET_GFW) ${ipt_j}"
+					[ "${USE_SHUNT_NODE}" = "1" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_set_ports "$(dst $IPSET_SHUNT) ${ipt_j}"
+					[ "${CHN_LIST}" != "0" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_set_ports "$(dst $IPSET_CHN) $(get_jump_ipt ${CHN_LIST} "${ipt_j}")"
+				fi
 				[ "${LOCALHOST_TCP_PROXY_MODE}" != "disable" ] && add_port_rules "$ipt_tmp -A PSW_OUTPUT -p tcp" $_lo_all_ports "${ipt_j}"
 				[ -n "${is_tproxy}" ] && $ipt_m -A PSW $(comment "本机") -p tcp -i lo $(REDIRECT $REDIR_PORT TPROXY)
 			}
@@ -1423,11 +1519,20 @@ add_firewall_rule() {
 			}
 			[ -n "${UDP_PROXY_DNS}" ] && hosts_foreach REMOTE_DNS _proxy_udp_access 53
 			[ -n "${LOCALHOST_UDP_PROXY_MODE}" ] && {
-				[ "${USE_FAKEDNS}" = "1" ] && $ipt_m -A PSW_OUTPUT -p udp -d $FAKE_IP -j PSW_RULE
-				[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_BLACK) -j PSW_RULE"
-				[ "${USE_GFW_LIST}" = "1" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_GFW) -j PSW_RULE"
-				[ "${CHN_LIST}" != "0" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_CHN) $(get_jump_ipt ${CHN_LIST} "-j PSW_RULE")"
-				[ "${USE_SHUNT_NODE}" = "1" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_SHUNT) -j PSW_RULE"
+				if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
+					$ipt_m -A PSW_OUTPUT -p udp $(dst $IPSET_BLOCK) -j MARK --set-mark 88
+					$ipt_m -A PSW_OUTPUT -p udp $(dst $IPSET_WHITE) -j RETURN
+					$ipt_m -A PSW_OUTPUT -p udp -d $FAKE_IP -j PSW_RULE
+					$ipt_m -A PSW_OUTPUT -p udp $(dst $IPSET_BLACK) -j PSW_RULE
+					$ipt_m -A PSW_OUTPUT -p udp $(dst $IPSET_SHUNT) -j PSW_RULE
+					$ipt_m -A PSW_OUTPUT -p udp $(dst $IPSET_CHN) $(get_jump_ipt direct "-j PSW_RULE")
+				else
+					[ "${USE_FAKEDNS}" = "1" ] && $ipt_m -A PSW_OUTPUT -p udp -d $FAKE_IP -j PSW_RULE
+					[ "${USE_PROXY_LIST}" = "1" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_BLACK) -j PSW_RULE"
+					[ "${USE_GFW_LIST}" = "1" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_GFW) -j PSW_RULE"
+					[ "${USE_SHUNT_NODE}" = "1" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_SHUNT) -j PSW_RULE"
+					[ "${CHN_LIST}" != "0" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "$(dst $IPSET_CHN) $(get_jump_ipt ${CHN_LIST} "-j PSW_RULE")"
+				fi
 				[ "${LOCALHOST_UDP_PROXY_MODE}" != "disable" ] && add_port_rules "$ipt_m -A PSW_OUTPUT -p udp" $UDP_REDIR_PORTS "-j PSW_RULE"
 				$ipt_m -A PSW $(comment "本机") -p udp -i lo $(REDIRECT $REDIR_PORT TPROXY)
 			}

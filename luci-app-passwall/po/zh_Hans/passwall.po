@@ -3657,3 +3657,60 @@ msgstr "实验性功能。请确保代理节点具备原生 IPv6 出口，否则
 
 msgid "Filter..."
 msgstr "过滤日志..."
+
+msgid "Dual-Stack Overseas IPv6 Leak Guard"
+msgstr "双栈防海外 IPv6 泄露"
+
+msgid "When IPv6 TProxy is off, keep domestic IPv6 direct at full speed while rejecting unproxied overseas IPv6 so clients fall back to proxied IPv4 in <1ms without leaking your real ISP location."
+msgstr "未开启 IPv6 TProxy 时，完整保留国内 IPv6 满速直连，同时快速拒绝未受代理的海外公网 IPv6 连接，让终端在 1ms 内无感回落至代理 IPv4，防止真实宽带位置泄露与双栈网页卡顿。"
+
+msgid "WebRTC Real-IP Leak Protection"
+msgstr "WebRTC 防真实 IP 泄露"
+
+msgid "Prevent overseas web pages from discovering your real domestic WAN IP via public STUN servers, without interrupting voice or video calls."
+msgstr "防止海外网页通过国内或公共 STUN 服务探测真实宽带公网 IP，不影响国内外正常语音与视频通话。"
+
+msgid "Mainland IP Acceleration"
+msgstr "大陆网段加速"
+
+msgid "Bypass the proxy core in firewall for mainland China IPs so domestic traffic forwards directly in kernel (and hits Flowtable / HWNAT / NSS acceleration when available) with near-zero CPU overhead."
+msgstr "在防火墙层让中国大陆网段直接走内核原路转发（同时兼容软路由内核直通与 Flowtable / HWNAT / NSS 卸载加速），跑满千兆/2.5G 宽带并大幅降低核心 CPU 占用。"
+
+msgid "Smart Enable (Recommended — Auto-detect L7 rule conflicts)"
+msgstr "智能开启（推荐 · 自动规避深度检测冲突）"
+
+msgid "Force Enable"
+msgstr "强制开启"
+
+msgid "Disable (Route all via core)"
+msgstr "关闭（全量经核心转发）"
+
+msgid "AI Clean Sticky (Auto Non-HK / Anti-Ban)"
+msgstr "AI 纯净粘性选路（自动避开港/澳/陆 · 防风控）"
+
+msgid "Mainland IP Accel"
+msgstr "大陆网段加速"
+
+msgid "Mainland China IPs bypass the proxy core in firewall for direct kernel forwarding and Flowtable / HWNAT / NSS acceleration"
+msgstr "中国大陆网段已在防火墙层直通内核转发（支持软/硬卸载加速，不占用代理核心 CPU）"
+
+msgid "Full Core Inspection"
+msgstr "核心全量检测"
+
+msgid "Auto-paused kernel bypass to keep L7 protocol inspection active:"
+msgstr "已自动回退为全量核心检测以保障 L7 协议/源设备规则生效："
+
+msgid "AI Anti-Ban Sticky"
+msgstr "AI 粘性防风控"
+
+msgid "AI traffic is pinned to clean non-HK/MO/CN outbounds without cross-region IP hopping"
+msgstr "AI 流量已锁定至非港/澳/陆纯净节点池，仅在节点故障时切换，杜绝跨地区频繁跳 IP 触发封号"
+
+msgid "Zero-Drop Hot Switch"
+msgstr "单核无感热切"
+
+msgid "Verified exit region"
+msgstr "实测落地地区"
+
+msgid "Verified exit region differs from node name"
+msgstr "实测落地地区与节点命名不符"

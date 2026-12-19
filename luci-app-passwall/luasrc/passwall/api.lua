@@ -2581,8 +2581,261 @@ local function read_monotonic_ms()
 	return (os.time() or 0) * 1000
 end
 
-local function is_udp_only_node(sec)
-	if not sec then return true end
+
+AI_RESTRICTED_CODES = {
+	HK = true,
+	MO = true,
+	CN = true,
+	RU = true,
+	BY = true,
+	IR = true,
+	KP = true,
+}
+
+local REMARK_REGION_PATTERNS = {
+	{ code = "HK", kw = { "香港", "hong kong", "hongkong", "hkg" }, abbr = "hk" },
+	{ code = "MO", kw = { "澳门", "澳門", "macau", "macao" }, abbr = "mo" },
+	{ code = "CN", kw = { "中国", "大陆", "回国", "china", "shenzhen", "shanghai", "beijing", "guangzhou" }, abbr = "cn" },
+	{ code = "TW", kw = { "台湾", "台灣", "台北", "taiwan", "taipei", "hinet" }, abbr = "tw" },
+	{ code = "JP", kw = { "日本", "东京", "大阪", "japan", "tokyo", "osaka", "nrt", "kix" }, abbr = "jp" },
+	{ code = "SG", kw = { "新加坡", "狮城", "singapore", "sin" }, abbr = "sg" },
+	{ code = "US", kw = { "美国", "美國", "洛杉矶", "圣何塞", "西雅图", "硅谷", "united states", "america", "los angeles", "san jose", "seattle", "lax", "sjc" }, abbr = "us" },
+	{ code = "KR", kw = { "韩国", "韓國", "首尔", "korea", "seoul", "icn" }, abbr = "kr" },
+	{ code = "GB", kw = { "英国", "伦敦", "united kingdom", "britain", "london", "lhr" }, abbr = "uk" },
+	{ code = "DE", kw = { "德国", "法兰克福", "germany", "frankfurt", "fra" }, abbr = "de" },
+	{ code = "NL", kw = { "荷兰", "阿姆斯特丹", "netherlands", "amsterdam", "ams" }, abbr = "nl" },
+	{ code = "FR", kw = { "法国", "巴黎", "france", "paris", "cdg" }, abbr = "fr" },
+	{ code = "CA", kw = { "加拿大", "多伦多", "温哥华", "canada", "toronto", "vancouver" }, abbr = "ca" },
+	{ code = "AU", kw = { "澳大利亚", "澳洲", "悉尼", "australia", "sydney" }, abbr = "au" },
+	{ code = "RU", kw = { "俄罗斯", "莫斯科", "russia", "moscow" }, abbr = "ru" },
+}
+
+function infer_remark_country_code(remarks)
+	if type(remarks) ~= "string" or remarks == "" then return nil end
+	local s = remarks:lower()
+	for _, entry in ipairs(REMARK_REGION_PATTERNS) do
+		for _, kw in ipairs(entry.kw) do
+			if s:find(kw, 1, true) then
+				return entry.code
+			end
+		end
+	end
+	local padded = " " .. s .. " "
+	for _, entry in ipairs(REMARK_REGION_PATTERNS) do
+		local ab = entry.abbr
+		if ab and padded:find("[^%a]" .. ab .. "[^%a]") then
+			return entry.code
+		end
+	end
+	if padded:find("[^%a]gb[^%a]") then
+		return "GB"
+	end
+	return nil
+end
+
+function read_node_loc_cache()
+	local cache_file = TMP_PATH .. "/node_loc.cache"
+	local map = {}
+	if not fs.access(cache_file) then return map end
+	local now = os.time() or 0
+	for line in (fs.readfile(cache_file) or ""):gmatch("[^\r\n]+") do
+		local nid, cc, ts = line:match("^([^|]+)|([A-Za-z][A-Za-z])|(%d+)$")
+		if nid and cc and ((tonumber(ts) or 0) + 86400) > now then
+			map[nid] = cc:upper()
+		end
+	end
+	return map
+end
+
+function get_node_effective_region(nid, remarks, loc_map)
+	loc_map = loc_map or read_node_loc_cache()
+	local verified_cc = nid and loc_map[nid] or nil
+	local inferred_cc = infer_remark_country_code(remarks)
+	if verified_cc and verified_cc ~= "" then
+		return verified_cc, true, (inferred_cc ~= nil and inferred_cc ~= verified_cc), inferred_cc
+	end
+	return inferred_cc, false, false, inferred_cc
+end
+
+function is_ai_clean_node(nid, sec, loc_map)
+	if not sec then return false end
+	local rmk = sec.remarks or sec.remark or ""
+	if is_failover_info_node(rmk) or is_placeholder_node_addr(sec.address) then
+		return false
+	end
+	local cc, is_verified = get_node_effective_region(nid, rmk, loc_map)
+	if cc and AI_RESTRICTED_CODES[cc] then
+		return false
+	end
+	if not is_verified then
+		local s = rmk:lower()
+		if s:find("香港", 1, true) or s:find("澳门", 1, true) or s:find("回国", 1, true) or s:find("俄罗斯", 1, true) then
+			return false
+		end
+	end
+	return true
+end
+
+local AI_REGION_PREF_SCORE = {
+	US = 1,
+	JP = 2,
+	SG = 3,
+	TW = 4,
+	KR = 5,
+	GB = 6,
+	DE = 7,
+	NL = 8,
+	CA = 9,
+	AU = 10,
+	FR = 11,
+}
+
+function get_ai_sticky_candidates(max_count, prefer_core)
+	max_count = tonumber(max_count) or 8
+	prefer_core = (prefer_core or ""):lower()
+	local exclude_mult = (uci_get_c("@global[0]", "failover_exclude_mult") or "1") == "1"
+	local loc_map = read_node_loc_cache()
+	local rtt_map = read_smart_rtt_map("socks_failover")
+	local avail_cache = {}
+	local primary_cands = {}
+	local mult_cands = {}
+
+	local g_def = get_cache_var("socks_failover") or get_cache_var("FAILOVER_MAIN_NODE") or uci_get_c("simpleshunt", "default_node") or uci_get_c("@global[0]", "node") or ""
+
+	for idx, e in ipairs(get_valid_nodes()) do
+		if e.node_type == "normal" then
+			local t = e.type or ""
+			if avail_cache[t] == nil then
+				avail_cache[t] = is_node_type_available(t)
+			end
+			if avail_cache[t] and is_ai_clean_node(e.id, e, loc_map) then
+				local rmk = e.remarks or e.remark or ""
+				local cc = get_node_effective_region(e.id, rmk, loc_map)
+				local rec = rtt_map[e.id]
+				local rtt = (rec and rec.stage ~= "fail" and rec.rtt and rec.rtt > 0) and rec.rtt or nil
+				local fail_flag = (rec and rec.stage == "fail") and 1 or 0
+				local same_core = (prefer_core ~= "" and t:lower() == prefer_core) and 0 or 1
+				local is_cur_def = (e.id == g_def) and 0 or 1
+				local reg_rank = (cc and AI_REGION_PREF_SCORE[cc]) or 20
+				local entry = {
+					id = e.id,
+					idx = idx,
+					fail_flag = fail_flag,
+					is_cur_def = is_cur_def,
+					same_core = same_core,
+					rtt = rtt or 99999,
+					has_rtt = rtt and 0 or 1,
+					reg_rank = reg_rank,
+				}
+				if exclude_mult and is_high_multiplier_node(rmk) then
+					mult_cands[#mult_cands + 1] = entry
+				else
+					primary_cands[#primary_cands + 1] = entry
+				end
+			end
+		end
+	end
+
+	local chosen = (#primary_cands > 0) and primary_cands or mult_cands
+	table.sort(chosen, function(a, b)
+		if a.fail_flag ~= b.fail_flag then return a.fail_flag < b.fail_flag end
+		if a.is_cur_def ~= b.is_cur_def then return a.is_cur_def < b.is_cur_def end
+		if a.same_core ~= b.same_core then return a.same_core < b.same_core end
+		if a.has_rtt ~= b.has_rtt then return a.has_rtt < b.has_rtt end
+		if a.has_rtt == 0 and math.abs(a.rtt - b.rtt) > 80 then
+			return a.rtt < b.rtt
+		end
+		if a.reg_rank ~= b.reg_rank then return a.reg_rank < b.reg_rank end
+		return a.idx < b.idx
+	end)
+
+	local out = {}
+	for i = 1, math.min(max_count, #chosen) do
+		out[#out + 1] = chosen[i].id
+	end
+	return out
+end
+
+function is_quic_udp_node_id(nid)
+	if not nid or nid == "" then return false end
+	local sec = uci_get_c(nid)
+	return is_udp_only_node(sec)
+end
+
+function is_singbox_native_node(sec)
+	if not sec or sec[".type"] ~= "nodes" then return false end
+	if sec.protocol and sec.protocol:find("^_") then return false end
+	if sec.chain_proxy == "1" or sec.chain_proxy == "2" then return false end
+	local t = (sec.type or ""):lower()
+	if t == "sing-box" or t == "socks" then
+		return true
+	end
+	return false
+end
+
+function singbox_has_clash_api(bin_path)
+	local cached = get_cache_var("SINGBOX_CLASH_API")
+	if cached == "1" then return true end
+	if cached == "0" then return false end
+	local bin = bin_path
+	if not bin or bin == "" then
+		bin = finded_com("sing-box")
+	end
+	if not bin or bin == "" then
+		return false
+	end
+	local out = sys.exec(util.shellquote(bin) .. " version 2>/dev/null") or ""
+	local ok = out:find("with_clash_api", 1, true) ~= nil
+	set_cache_var("SINGBOX_CLASH_API", ok and "1" or "0")
+	return ok
+end
+
+function get_clash_api_candidates(main_node, max_count)
+	max_count = tonumber(max_count) or 20
+	local pool = get_failover_backup_nodes_list(main_node, true)
+	local rtt_map = read_smart_rtt_map("socks_failover")
+	local out = {}
+	local seen = {}
+
+	local function try_push(nid)
+		if not nid or nid == "" or seen[nid] or #out >= max_count then return end
+		local sec = uci_get_c(nid)
+		if is_singbox_native_node(sec) and not is_placeholder_node_addr(sec.address) then
+			seen[nid] = true
+			out[#out + 1] = nid
+		end
+	end
+
+	if main_node and main_node ~= "" then
+		try_push(main_node)
+	end
+
+	local scored = {}
+	for idx, nid in ipairs(pool) do
+		if not seen[nid] then
+			local sec = uci_get_c(nid)
+			if is_singbox_native_node(sec) and not is_placeholder_node_addr(sec.address) then
+				local rec = rtt_map[nid]
+				local rtt = (rec and rec.stage ~= "fail" and rec.rtt and rec.rtt > 0) and rec.rtt or 99999
+				local fail_flag = (rec and rec.stage == "fail") and 1 or 0
+				scored[#scored + 1] = { id = nid, idx = idx, rtt = rtt, fail_flag = fail_flag }
+			end
+		end
+	end
+	table.sort(scored, function(a, b)
+		if a.fail_flag ~= b.fail_flag then return a.fail_flag < b.fail_flag end
+		if a.rtt ~= b.rtt then return a.rtt < b.rtt end
+		return a.idx < b.idx
+	end)
+	for _, item in ipairs(scored) do
+		if #out >= max_count then break end
+		try_push(item.id)
+	end
+	return out
+end
+
+function is_udp_only_node(sec)
+	if not sec then return false end
 	local ntype = (sec.type or ""):lower()
 	local proto = (sec.protocol or ""):lower()
 	local trans = (sec.transport or sec.stream_security or ""):lower()

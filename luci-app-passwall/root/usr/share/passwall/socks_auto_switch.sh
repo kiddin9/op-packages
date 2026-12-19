@@ -142,9 +142,147 @@ update_cooldown_record() {
 	} > "$tmp_f" 2>/dev/null && mv -f "$tmp_f" "$cd_file" 2>/dev/null
 }
 
+is_clash_api_native() {
+	local nid="$1"
+	[ "$id" = "socks_failover" ] || return 1
+	[ "$(get_cache_var "FAILOVER_BACKEND")" = "clash_api" ] || return 1
+	[ -n "$nid" ] && [ -f "${TMP_PATH}/clash_api_nodes.list" ] || return 1
+	grep -Fxq "$nid" "${TMP_PATH}/clash_api_nodes.list" 2>/dev/null
+}
+
+clash_api_test_delay() {
+	local nid="$1"
+	local t_sec="${2:-3}"
+	local api_port=$(get_cache_var "CLASH_API_PORT")
+	[ -n "$api_port" ] && [ "$(check_port_exists "$api_port" tcp)" -gt 0 ] || { printf '0'; return 1; }
+	local api_secret=""
+	[ -r "${TMP_PATH}/clash_api.secret" ] && api_secret=$(cat "${TMP_PATH}/clash_api.secret" 2>/dev/null)
+	local t_ms=$((t_sec * 1000))
+	local enc_url=$(printf '%s' "$probe_url" | sed -e 's/%/%25/g' -e 's/:/%3A/g' -e 's/\//%2F/g' -e 's/?/%3F/g' -e 's/&/%26/g' -e 's/=/%3D/g')
+	local raw delay_ms
+	if [ -n "$api_secret" ]; then
+		raw=$(/usr/bin/curl -fsS --connect-timeout 2 --max-time $((t_sec + 2)) \
+			-H "Authorization: Bearer ${api_secret}" \
+			"http://127.0.0.1:${api_port}/proxies/psw-fo-${nid}/delay?url=${enc_url}&timeout=${t_ms}" 2>/dev/null 8>&- 9>&-) || raw=""
+	else
+		raw=$(/usr/bin/curl -fsS --connect-timeout 2 --max-time $((t_sec + 2)) \
+			"http://127.0.0.1:${api_port}/proxies/psw-fo-${nid}/delay?url=${enc_url}&timeout=${t_ms}" 2>/dev/null 8>&- 9>&-) || raw=""
+	fi
+	delay_ms=$(printf '%s' "$raw" | sed -n 's/.*"delay"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1)
+	if [ -n "$delay_ms" ] && [ "$delay_ms" -gt 0 ] 2>/dev/null; then
+		printf '%s' "$delay_ms"
+		return 0
+	fi
+	printf '0'
+	return 1
+}
+
+is_evening_qos_window() {
+	is_returnhome_mode && return 1
+	local hr=$(date +%H 2>/dev/null)
+	hr=${hr#0}
+	[ -n "$hr" ] && [ "$hr" -ge 20 ] && [ "$hr" -le 23 ] 2>/dev/null
+}
+
+# Verify real exit country code asynchronously once per 24h for AI Sticky anti-fake-region accuracy
+refresh_active_node_loc_async() {
+	local nid="$1"
+	[ "$id" = "socks_failover" ] || return 0
+	[ -n "$nid" ] || return 0
+	is_returnhome_mode && return 0
+	local cache_file="${TMP_PATH}/node_loc.cache"
+	local now_ts=$(now_epoch)
+	if [ -f "$cache_file" ]; then
+		local hit_ts=$(awk -F'|' -v n="$nid" '$1 == n { print ($3 + 0); exit }' "$cache_file" 2>/dev/null)
+		if [ -n "$hit_ts" ] && [ $((now_ts - hit_ts)) -lt 86400 ] 2>/dev/null; then
+			return 0
+		fi
+	fi
+	local dial_socks=""
+	if [ "$(get_cache_var "FAILOVER_BACKEND")" = "clash_api" ]; then
+		dial_socks=$(get_cache_var "GLOBAL_SOCKS_server")
+	elif [ "$(check_port_exists "$socks_port" tcp)" -gt 0 ]; then
+		dial_socks="127.0.0.1:${socks_port}"
+	fi
+	[ -n "$dial_socks" ] || return 0
+	(
+		exec 8>&- 9>&-
+		local trace loc tmp_f
+		trace=$(/usr/bin/curl -fsSL --connect-timeout 3 --max-time 4 -A 'Mozilla/5.0' -x "socks5h://${dial_socks}" \
+			"https://www.cloudflare.com/cdn-cgi/trace" 2>/dev/null) || exit 0
+		loc=$(printf '%s\n' "$trace" | sed -n 's/^loc=\([A-Za-z][A-Za-z]\)$/\1/p' | head -n 1 | tr 'a-z' 'A-Z')
+		[ -n "$loc" ] || exit 0
+		tmp_f="${cache_file}.tmp.$$"
+		{
+			if [ -f "$cache_file" ]; then
+				awk -F'|' -v n="$nid" '$1 != "" && $1 != n { print $0 }' "$cache_file" 2>/dev/null
+			fi
+			printf '%s|%s|%s\n' "$nid" "$loc" "$now_ts"
+		} > "$tmp_f" 2>/dev/null && mv -f "$tmp_f" "$cache_file" 2>/dev/null
+	) >/dev/null 2>&1 &
+}
+
+# Evening ISP UDP QoS anti-stall check (64KB micro-burst) for QUIC/Hysteria2/TUIC nodes
+apply_quic_qos_adjustment() {
+	local nid="$1"
+	local base_ms="$2"
+	local proxy_endpoint="$3"
+	[ -n "$base_ms" ] && [ "$base_ms" -gt 0 ] 2>/dev/null || { printf '0'; return 1; }
+	is_evening_qos_window || { printf '%s' "$base_ms"; return 0; }
+	local is_quic=$(lua -e "local api = require 'luci.passwall.api'; print(api.is_quic_udp_node_id('$nid') and '1' or '0')" 2>/dev/null)
+	[ "$is_quic" = "1" ] || { printf '%s' "$base_ms"; return 0; }
+	[ -n "$proxy_endpoint" ] || { printf '%s' "$base_ms"; return 0; }
+
+	local speed_bps
+	speed_bps=$(/usr/bin/curl -skL -A 'Mozilla/5.0' --range 0-65535 -o /dev/null \
+		--connect-timeout 2 --max-time 3 -x "socks5h://${proxy_endpoint}" \
+		-w "%{http_code}:%{speed_download}" "https://www.gstatic.com/webp/gallery/1.jpg" 2>/dev/null 8>&- 9>&-) || speed_bps="000:0"
+	local adj_ms
+	adj_ms=$(printf '%s' "$speed_bps" | awk -F: -v ms="$base_ms" '{
+		code = $1; spd = $2 + 0
+		if (code != "200" && code != "206") { printf "%d", ms + 500; exit }
+		if (spd > 0 && spd < 32768) { printf "%d", ms + 600; exit }
+		if (spd > 0 && spd < 131072) { printf "%d", ms + 320; exit }
+		printf "%d", ms
+	}')
+	printf '%s' "${adj_ms:-$base_ms}"
+}
+
 # Returns "<result>:<rtt_ms>" (result: 0=ok, 1=proxy_fail, 2=wan_down)
 # Uses 2-strike confirmation when the local proxy port is alive to filter transient 1-packet jitter.
 test_proxy_rtt() {
+	local cur_fo_node=$(get_cache_var "${id}")
+	if is_clash_api_native "$cur_fo_node"; then
+		local api_port=$(get_cache_var "CLASH_API_PORT")
+		if [ -z "$api_port" ] || [ "$(check_port_exists "$api_port" tcp)" = "0" ]; then
+			if check_wan_connectivity; then
+				printf '1:0'
+			else
+				printf '2:0'
+			fi
+			return
+		fi
+		local cms
+		cms=$(clash_api_test_delay "$cur_fo_node" "${connect_timeout}")
+		if [ $? -eq 0 ] && [ "${cms:-0}" -gt 0 ]; then
+			local g_socks=$(get_cache_var "GLOBAL_SOCKS_server")
+			[ -n "$g_socks" ] && cms=$(apply_quic_qos_adjustment "$cur_fo_node" "$cms" "$g_socks")
+			printf '0:%s' "${cms:-1}"
+			return
+		fi
+		sleep 3 8>&- 9>&-
+		cms=$(clash_api_test_delay "$cur_fo_node" "${connect_timeout}")
+		if [ $? -eq 0 ] && [ "${cms:-0}" -gt 0 ]; then
+			printf '0:%s' "${cms:-1}"
+			return
+		fi
+		if check_wan_connectivity; then
+			printf '1:0'
+		else
+			printf '2:0'
+		fi
+		return
+	fi
 	if [ "$(check_port_exists "$socks_port" tcp)" = "0" ]; then
 		if check_wan_connectivity; then
 			printf '1:0'
@@ -216,6 +354,40 @@ test_node_rtt() {
 
 	[ -z "$node_id" ] && { printf '0'; return 1; }
 	[ "$(config_get_type "$node_id")" != "nodes" ] && { printf '0'; return 1; }
+
+	if is_clash_api_native "$node_id"; then
+		local c_ms1 c_ms2 c_avg
+		c_ms1=$(clash_api_test_delay "$node_id" "${connect_timeout}")
+		if [ $? -eq 0 ] && [ "${c_ms1:-0}" -gt 0 ]; then
+			c_avg="$c_ms1"
+			if [ "$sample_cnt" = "2" ]; then
+				c_ms2=$(clash_api_test_delay "$node_id" "${connect_timeout}")
+				if [ $? -eq 0 ] && [ "${c_ms2:-0}" -gt 0 ]; then
+					c_avg=$(( (c_ms1 + c_ms2 + 1) / 2 ))
+				else
+					c_avg=0
+				fi
+			fi
+			if [ "${c_avg:-0}" -gt 0 ]; then
+				if [ -n "$reuse_now_node" ] && [ "$node_id" = "$reuse_now_node" ]; then
+					local g_socks=$(get_cache_var "GLOBAL_SOCKS_server")
+					[ -n "$g_socks" ] && c_avg=$(apply_quic_qos_adjustment "$node_id" "$c_avg" "$g_socks")
+				fi
+				update_rtt_record "$node_id" "$c_avg" "http"
+				update_cooldown_record "$node_id" "1"
+				printf '%s' "$c_avg"
+				return 0
+			fi
+		fi
+		if [ -n "$reuse_now_node" ] && [ "$node_id" = "$reuse_now_node" ] && [ "${reuse_now_rtt:-0}" -gt 0 ]; then
+			printf '%s' "$reuse_now_rtt"
+			return 0
+		fi
+		update_rtt_record "$node_id" "0" "fail"
+		update_cooldown_record "$node_id" "0"
+		printf '0'
+		return 1
+	fi
 
 	if [ -n "$reuse_now_node" ] && [ "$node_id" = "$reuse_now_node" ] && [ "$(check_port_exists "$socks_port" tcp)" -gt 0 ]; then
 		local live_res live_code live_ms
@@ -343,7 +515,9 @@ perform_switch() {
 	[ -n "$target_rtt" ] && [ "$target_rtt" -gt 0 ] 2>/dev/null && rtt_tag=" (${target_rtt}ms)"
 
 	echolog "${log_prefix} ${switch_reason}【${n_type}：[${n_rmk}]】${rtt_tag}"
-	if NO_REC_PROCESS=1 "$APP_FILE" socks_node_switch flag="$id" new_node="$target_node" 9>&-; then
+	local outage_flag="1"
+	[ "$is_opt_switch" = "1" ] && outage_flag="0"
+	if NO_REC_PROCESS=1 "$APP_FILE" socks_node_switch flag="$id" new_node="$target_node" outage="$outage_flag" 9>&-; then
 		local now_ts
 		now_ts=$(now_epoch)
 		last_switch_ts="$now_ts"
@@ -639,6 +813,7 @@ test_auto_switch() {
 		update_ewma_rtt "$now_node" "$cur_rtt"
 		update_rtt_record "$now_node" "$cur_rtt" "http"
 		update_cooldown_record "$now_node" "1"
+		refresh_active_node_loc_async "$now_node"
 	fi
 
 	if [ "$status" = "2" ]; then

@@ -239,12 +239,16 @@ ip_opt.write = function(self, section, value)
 end
 
 -- 5. Target Node & Ordered Failover
+local is_rh_rule = api.is_returnhome_mode()
 local r_node = s:option(ListValue, "node", translate("Node"),
 	translate("Primary target outbound for traffic matching any condition above (OR logic)."))
 r_node.template = m:template_path("/cbi/nodes_listvalue")
-r_node.group = { "", "", "", "" }
+r_node.group = is_rh_rule and { "", "", "", "" } or { "", "", "", "", "" }
 r_node:value("", translate("Close (Not use)"))
 r_node:value("_default", translate("Use default outbound node"))
+if not is_rh_rule then
+	r_node:value("_ai_sticky", translate("AI Clean Sticky (Auto Non-HK / Anti-Ban)"))
+end
 r_node:value("_direct", translate("Direct Connection"))
 r_node:value("_blackhole", translate("Blackhole (Block)"))
 r_node.default = "_default"
