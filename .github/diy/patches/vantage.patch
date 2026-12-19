@@ -196,7 +196,7 @@
  	}
  	var p = look('theme', 'vantage.theme.own', 'vantage.theme', [ 'auto', 'light', 'dark' ]), rail = '';
 -	try { rail = localStorage.getItem('vantage.rail') || ''; } catch (e) {}
-+	try { rail = localStorage.getItem('vantage.rail') || 'pinned'; } catch (e) {}
++	try { if (!localStorage.getItem('vantage.rail.init')) { localStorage.setItem('vantage.rail.init', '1'); localStorage.setItem('vantage.rail', 'pinned'); } rail = localStorage.getItem('vantage.rail') || ''; } catch (e) {}
  	var dark = (p === 'dark') || (p !== 'light' && !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches));
  	r.setAttribute('data-darkmode', dark ? 'true' : 'false');
  	r.setAttribute('data-theme', p);
