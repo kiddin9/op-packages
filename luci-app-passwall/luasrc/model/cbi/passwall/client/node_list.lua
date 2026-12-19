@@ -234,6 +234,10 @@ o.cfgvalue = function(t, n)
 	local xml = require "luci.xml"
 	local remark = m:get(n, "remark") or ""
 	local rem_traffic = m:get(n, "rem_traffic") or ""
+	local used_traffic = m:get(n, "used_traffic") or ""
+	local total_traffic = m:get(n, "total_traffic") or ""
+	local used_pct = tonumber(m:get(n, "used_pct") or "")
+	local expire_ts = tonumber(m:get(n, "expire_ts") or "")
 	local expired_date = m:get(n, "expired_date") or ""
 	local num = 0
 	m:foreach("nodes", function(nd)
@@ -248,14 +252,42 @@ o.cfgvalue = function(t, n)
 		[[<a class="pw-pill pw-pill-blue" href="%s" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab('list','%s');}" title="%s">%s: %d</a>]],
 		list_href, js_remark, translate("View nodes in this group"), translate("Node num"), num)
 	if rem_traffic ~= "" then
-		badges[#badges + 1] = string.format(
-			'<span class="pw-pill pw-pill-green">%s</span>',
-			xml.pcdata(rem_traffic))
+		if used_pct and total_traffic ~= "" then
+			local q_cls = (used_pct >= 95) and "pw-pill-red" or ((used_pct >= 85) and "pw-pill-amber" or "pw-pill-green")
+			local bar_col = (used_pct >= 95) and "#dc2626" or ((used_pct >= 85) and "#d97706" or "#16a34a")
+			local q_tip = string.format("%s: %s / %s (%d%%) · %s: %s",
+				translate("Used"), used_traffic ~= "" and used_traffic or "-", total_traffic, used_pct,
+				translate("Remaining"), rem_traffic)
+			badges[#badges + 1] = string.format(
+				'<span class="pw-pill %s" title="%s" style="display:inline-flex;align-items:center;gap:6px;">'
+				.. '<span style="display:inline-block;width:38px;height:5px;border-radius:99px;background:rgba(127,127,127,0.24);overflow:hidden;flex-shrink:0;">'
+				.. '<span style="display:block;width:%d%%;height:100%%;background:%s;border-radius:99px;"></span></span>'
+				.. '<span>%s / %s</span></span>',
+				q_cls, xml.pcdata(q_tip), used_pct, bar_col, xml.pcdata(rem_traffic), xml.pcdata(total_traffic))
+		else
+			badges[#badges + 1] = string.format(
+				'<span class="pw-pill pw-pill-green">%s</span>',
+				xml.pcdata(rem_traffic))
+		end
 	end
 	if expired_date ~= "" then
+		local e_cls = "pw-pill-slate"
+		local e_txt = expired_date
+		if expire_ts and expire_ts > 0 then
+			local days_left = math.floor((expire_ts - os.time()) / 86400)
+			if days_left < 0 then
+				e_cls = "pw-pill-red"
+				e_txt = expired_date .. " (" .. translate("Expired") .. ")"
+			elseif days_left <= 7 then
+				e_cls = "pw-pill-red"
+				e_txt = expired_date .. " (" .. string.format(translate("%d days left"), days_left) .. ")"
+			elseif days_left <= 15 then
+				e_cls = "pw-pill-amber"
+			end
+		end
 		badges[#badges + 1] = string.format(
-			'<span class="pw-pill pw-pill-amber">%s</span>',
-			xml.pcdata(expired_date))
+			'<span class="pw-pill %s">%s</span>',
+			e_cls, xml.pcdata(e_txt))
 	end
 	local wm = tostring(m:get(n, "update_week_mode") or "")
 	local tm = api.trim(tostring(m:get(n, "update_time_mode") or ""))

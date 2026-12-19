@@ -86,6 +86,7 @@ end
 api.uci:revert(c_config)
 math.randomseed(os.time() + math.floor(os.clock() * 1000))
 local restart_required = false
+local active_outbound_changed = false
 local quick_start = arg[4] == "quickstart"
 local sub_total_cnt, sub_ok_cnt, sub_fail_cnt = 0, 0, 0
 -- [[ 逻辑锁 End ]] --
@@ -2095,6 +2096,10 @@ local function truncate_nodes(group)
 			uci_del(o['.name'], "md5")
 			uci_del(o['.name'], "last_update")
 			uci_del(o['.name'], "last_status")
+			uci_del(o['.name'], "used_traffic")
+			uci_del(o['.name'], "total_traffic")
+			uci_del(o['.name'], "used_pct")
+			uci_del(o['.name'], "expire_ts")
 		end
 	end)
 	uci_save(true)
@@ -2273,6 +2278,112 @@ local function update_subscribe_info()
 	return changed
 end
 
+local function calc_deterministic_sub_id(group_name, vals, seq_map)
+	local auth = tostring(vals.uuid or vals.password or vals.hysteria2_auth_password or vals.hysteria_auth_string or vals.wireguard_secret_key or vals.username or "")
+	local transport = table.concat({
+		tostring(vals.transport or ""),
+		tostring(vals.ws_path or vals.http_path or vals.xhttp_path or vals.grpc_serviceName or ""),
+		tostring(vals.tls_serverName or ""),
+		tostring(vals.reality_publicKey or "")
+	}, "|")
+	local raw_key = table.concat({
+		tostring(group_name or ""):lower(),
+		tostring(vals.type or ""):lower(),
+		tostring(vals.protocol or ""):lower(),
+		tostring(vals.address or ""):lower(),
+		tostring(vals.port or vals.hysteria2_hop or vals.hysteria_hop or ""),
+		auth,
+		transport
+	}, "|")
+	local digest = api.md5_string(raw_key) or ""
+	local base_id = "n_" .. ((digest ~= "" and digest:sub(1, 12)) or api.gen_random_char(10):lower())
+	local cnt = (seq_map[base_id] or 0) + 1
+	seq_map[base_id] = cnt
+	return (cnt == 1) and base_id or (base_id .. "_" .. tostring(cnt))
+end
+
+local function uci_val_equal(a, b)
+	if type(a) ~= type(b) then return false end
+	if type(a) == "table" then
+		if #a ~= #b then return false end
+		for i = 1, #a do
+			if tostring(a[i]) ~= tostring(b[i]) then return false end
+		end
+		return true
+	end
+	return tostring(a or "") == tostring(b or "")
+end
+
+local function collect_runtime_active_set()
+	local active = {}
+	local has_dynamic_pool = false
+	local function mark(id)
+		if id and id ~= "" and not id:find("^_") then
+			active[id] = true
+		end
+	end
+	local g_on = (uci_get("@global[0]", "enabled") == "1")
+	local g_node = uci_get("@global[0]", "node") or ""
+	mark(g_node)
+	mark(api.get_cache_var("ACL_GLOBAL_node"))
+	mark(api.get_cache_var("socks_failover"))
+	mark(api.get_cache_var("FAILOVER_MAIN_NODE"))
+	if g_on and uci_get("@global[0]", "failover_enable") == "1" then
+		local fb_list = uci_get("@global[0]", "failover_backup_nodes")
+		if type(fb_list) == "table" then
+			for _, fid in ipairs(fb_list) do mark(fid) end
+		end
+		local fmode = uci_get("@global[0]", "failover_node_mode") or "all"
+		if fmode ~= "custom" then
+			has_dynamic_pool = true
+		end
+	end
+	local clash_list_path = api.TMP_PATH .. "/clash_api_nodes.list"
+	if fs.access(clash_list_path) then
+		for line in io.lines(clash_list_path) do
+			mark(api.trim(line))
+		end
+	end
+	if g_node == "simpleshunt" or uci_get(g_node, "protocol") == "_shunt" then
+		local snode = uci_get(g_node) or {}
+		mark(snode.default_node)
+		mark(snode.default_proxy_tag)
+		for _, fid in ipairs(type(snode.default_fallback_nodes) == "table" and snode.default_fallback_nodes or {}) do
+			mark(fid)
+		end
+		uci_foreach("simple_shunt_rule", function(r)
+			if r.enabled ~= "0" then
+				local rn = r.node or ""
+				if rn == "_ai_sticky" or rn:find("^_auto_") then
+					has_dynamic_pool = true
+				else
+					mark(rn)
+				end
+				mark(r.proxy_tag)
+				for _, fid in ipairs(type(r.fallback_nodes) == "table" and r.fallback_nodes or {}) do
+					mark(fid)
+				end
+			end
+		end)
+	end
+	if uci_get("@global[0]", "acl_enable") == "1" then
+		uci_foreach("acl_rule", function(r)
+			if r.enabled == "1" then mark(r.node) end
+		end)
+	end
+	if uci_get("@global[0]", "socks_enabled") == "1" then
+		uci_foreach("socks", function(s)
+			if s.enabled == "1" then
+				mark(s.node)
+				for _, fid in ipairs(type(s.autoswitch_backup_node) == "table" and s.autoswitch_backup_node or {}) do
+					mark(fid)
+				end
+			end
+		end)
+	end
+	return active, has_dynamic_pool, g_on
+end
+
 local function update_node(manual)
 	if next(nodeResult) == nil then
 		log("没有可用的节点信息更新。")
@@ -2284,21 +2395,29 @@ local function update_node(manual)
 		group[v["remark"]:lower()] = true
 	end
 
+	local existing_sub_nodes = {}
+	local stale_sub_ids = {}
 	if manual == 0 and next(group) then
 		uci_foreach("nodes", function(node)
-			-- 如果未发现新节点或手动导入的节点就不要删除了...
 			if node.add_mode == "2" and (node.group and group[node.group:lower()] == true) then
-				uci_del(node['.name'])
+				local nid = node[".name"]
+				existing_sub_nodes[nid] = node
+				stale_sub_ids[nid] = true
 			end
 		end)
 	end
+
+	local active_set, has_dynamic_pool, global_running = collect_runtime_active_set()
+	local added_cnt, removed_cnt, conn_mod_cnt, remark_mod_cnt = 0, 0, 0, 0
+	local active_touched = false
+	local seq_map = {}
+
 	for _, v in ipairs(nodeResult) do
 		local remark = v["remark"]
 		local list = v["list"]
 		local sub_cfg = v["sub_cfg"]
 		local auto_res = sub_cfg and sub_cfg._auto_resolver or nil
 		local preproxy_node_group, to_node_group, outbound_iface_group, chain_node_type = "", "", "", ""
-		-- Subscription Group Chain Agent
 		local function valid_chain_node(node)
 			if not node then return "" end
 			local cp = uci_get(node, "chain_proxy") or ""
@@ -2325,7 +2444,6 @@ local function update_node(manual)
 			end
 			local node_type = vv.type
 			if node_type == "Xray" or node_type == "sing-box" then
-				-- Clash YAML 自动提取的节点域名解析 DNS（单节点策略若未覆盖则应用全局提取值）
 				if not values.domain_resolver and auto_res and auto_res.domain_resolver then
 					values.domain_resolver = auto_res.domain_resolver
 					if auto_res.domain_resolver == "https" and auto_res.domain_resolver_dns_https then
@@ -2334,9 +2452,8 @@ local function update_node(manual)
 						values.domain_resolver_dns = auto_res.domain_resolver_dns
 					end
 				end
-				-- 订阅组链式代理
 				if chain_node_type ~= "" then
-					if preproxy_node_group ~="" then
+					if preproxy_node_group ~= "" then
 						values.chain_proxy = "1"
 						values.preproxy_node = preproxy_node_group
 					elseif to_node_group ~= "" then
@@ -2348,14 +2465,61 @@ local function update_node(manual)
 					end
 				end
 			end
-			-- 按 uci_set 的规则把数字转为字符串，省略空字符串和空列表，非空列表保留为 table。
-			-- 在覆盖完成后过滤空值，使订阅组的空设置也能清除同名节点字段。
 			for key, value in pairs(values) do
 				if type(value) == "number" then value = value .. "" end
 				values[key] = #value > 0 and value or nil
 			end
-			-- 整个节点创建时只传一次字段表；ubus UCI 合并为一次请求，原生 UCI 也支持此接口。
-			uci:section(c_config, "nodes", api.gen_random_char(), values)
+
+			if manual == 0 then
+				local nid = calc_deterministic_sub_id(remark, values, seq_map)
+				local old_sec = existing_sub_nodes[nid]
+				if old_sec then
+					stale_sub_ids[nid] = nil
+					local has_conn_diff = false
+					local has_rmk_diff = false
+					for k, new_v in pairs(values) do
+						if not uci_val_equal(old_sec[k], new_v) then
+							uci_set(nid, k, new_v)
+							if k == "remarks" then
+								has_rmk_diff = true
+							else
+								has_conn_diff = true
+							end
+						end
+					end
+					for old_k, _ in pairs(old_sec) do
+						if old_k:sub(1, 1) ~= "." and values[old_k] == nil then
+							uci_del(nid, old_k)
+							if old_k == "remarks" then
+								has_rmk_diff = true
+							else
+								has_conn_diff = true
+							end
+						end
+					end
+					if has_conn_diff then
+						conn_mod_cnt = conn_mod_cnt + 1
+						if active_set[nid] then active_touched = true end
+					elseif has_rmk_diff then
+						remark_mod_cnt = remark_mod_cnt + 1
+					end
+				else
+					uci:section(c_config, "nodes", nid, values)
+					added_cnt = added_cnt + 1
+				end
+			else
+				uci:section(c_config, "nodes", api.gen_random_char(), values)
+				added_cnt = added_cnt + 1
+				active_touched = true
+			end
+		end
+	end
+
+	if manual == 0 then
+		for stale_id, _ in pairs(stale_sub_ids) do
+			uci_del(stale_id)
+			removed_cnt = removed_cnt + 1
+			if active_set[stale_id] then active_touched = true end
 		end
 	end
 	if next(CONFIG) then
@@ -2383,7 +2547,38 @@ local function update_node(manual)
 		end
 	end
 
-	return true
+	local ref_rebound = false
+	for _, config in pairs(CONFIG) do
+		if config.currentNode and config.currentNode[".name"] and config.newNodeId and config.newNodeId ~= config.currentNode[".name"] then
+			ref_rebound = true
+		elseif config.currentNodes and config.newNodes then
+			if #config.currentNodes ~= #config.newNodes then
+				ref_rebound = true
+			else
+				for idx, cn in ipairs(config.currentNodes) do
+					local old_cid = cn.currentNode and (cn.currentNode[".name"] or cn.currentNode.Socks) or ""
+					if old_cid ~= (config.newNodes[idx] or "") then
+						ref_rebound = true
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if manual == 0 then
+		if active_touched or ref_rebound or (has_dynamic_pool and (added_cnt > 0 or removed_cnt > 0)) then
+			active_outbound_changed = true
+		end
+		if not active_outbound_changed and global_running then
+			log(string.format("订阅增量同步完成（新增 %d / 下线 %d / 参数变更 %d / 备注刷新 %d）：当前活跃出站未受影响，免重启零断流生效。",
+				added_cnt, removed_cnt, conn_mod_cnt, remark_mod_cnt))
+		end
+	else
+		active_outbound_changed = true
+	end
+
+	return (added_cnt + removed_cnt + conn_mod_cnt + remark_mod_cnt) > 0 or ref_rebound
 end
 
 local function parse_link(raw, add_mode, group, sub_cfg)
@@ -2688,7 +2883,7 @@ local execute = function()
 		end
 		if nodes_changed or next(info_changed) or status_changed or quick_start_ready then
 			uci_save(true)
-			restart_required = nodes_changed or quick_start_ready
+			restart_required = (nodes_changed and active_outbound_changed) or quick_start_ready
 			for _, value in ipairs(subscribe_list) do
 				if info_changed[value[".name"]] then
 					log(string.format('刷新订阅【%s】账户用量与到期时间信息。', (value.remark or "")))

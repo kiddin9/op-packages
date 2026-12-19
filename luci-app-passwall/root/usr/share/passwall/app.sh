@@ -216,7 +216,7 @@ resolve_effective_dot_doq() {
 run_singbox() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
 	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
-	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global
+	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global tun_mode
 	eval_set_val "$@"
 	[ -z "$type" ] && {
 		type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
@@ -245,6 +245,7 @@ run_singbox() {
 	[ -n "$server_port" ] && json_add_string "server_port" "$server_port"
 	[ -n "$redir_port" ] && json_add_string "redir_port" "$redir_port"
 	[ -n "$tcp_proxy_way" ] && json_add_string "tcp_proxy_way" "$tcp_proxy_way"
+	[ -n "$tun_mode" ] && json_add_string "tun_mode" "$tun_mode"
 	[ -z "$socks_username" ] && [ -n "$PW_IN_USER" ] && socks_username="$PW_IN_USER"
 	[ -z "$socks_password" ] && [ -n "$PW_IN_PASS" ] && socks_password="$PW_IN_PASS"
 	[ -z "$http_username" ] && [ -n "$socks_username" ] && http_username="$socks_username"
@@ -915,6 +916,34 @@ start_global() {
 			}
 			GLOBAL_CORE_DROP_PORTS=1
 			set_cache_var "GLOBAL_CORE_DROP_PORTS" "1"
+		fi
+		if [ -z "$(get_cache_var "CLASH_API_PORT")" ]; then
+			local _has_capi=$(lua -e "local api = require 'luci.passwall.api'; print(api.singbox_has_clash_api() and '1' or '0')" 2>/dev/null)
+			if [ "$_has_capi" = "1" ]; then
+				local _capi_port=$(get_new_port 19090 tcp)
+				if [ -n "$_capi_port" ]; then
+					local _capi_sec=$(head -c 24 /dev/urandom 2>/dev/null | md5sum 2>/dev/null | awk '{print substr($1,1,16)}')
+					[ -z "$_capi_sec" ] && _capi_sec="psw$(date +%s)$$"
+					printf '%s' "$_capi_sec" > "${TMP_PATH}/clash_api.secret"
+					chmod 600 "${TMP_PATH}/clash_api.secret" 2>/dev/null
+					set_cache_var "CLASH_API_PORT" "$_capi_port"
+				fi
+			fi
+		fi
+		if [ "$PROXY_ENGINE" = "tun_hybrid" ] || [ "$PROXY_ENGINE" = "tun_full" ]; then
+			if [ -c /dev/net/tun ]; then
+				_args="${_args} tun_mode=${PROXY_ENGINE}"
+				set_cache_var "ACTIVE_TUN_MODE" "${PROXY_ENGINE}"
+				if [ "$PROXY_ENGINE" = "tun_full" ]; then
+					echolog "  - 透明代理引擎：已启用 Sing-Box 全量虚拟网卡模式 (psw-tun: TCP/UDP/ICMP)"
+				else
+					echolog "  - 透明代理引擎：已启用游戏联机混合模式 (TCP Redirect + psw-tun: UDP/ICMP)"
+				fi
+			else
+				PROXY_ENGINE="standard"
+				set_cache_var "PROXY_ENGINE" "standard"
+				echolog "  * 透明代理引擎：未检测到 /dev/net/tun (kmod-tun)，已自动回退至标准 Redirect/TProxy 模式"
+			fi
 		fi
 		run_singbox flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args}
 	;;
@@ -1824,7 +1853,25 @@ start_dns() {
 
 	local DNSMASQ_TUN_DNS=$(normalize_dns $TUN_DNS 53)
 	local RUN_NEW_DNSMASQ=${DNS_REDIRECT}
-	if [ "${RUN_NEW_DNSMASQ}" = "0" ]; then
+	if [ "${DNS_COOP_ENABLE}" = "1" ]; then
+		local _coop_req="${DNS_COOP_PORT:-1153}"
+		if [ "$(check_port_exists "$_coop_req" tcp,udp)" = "0" ]; then
+			GLOBAL_DNSMASQ_PORT="$_coop_req"
+		else
+			GLOBAL_DNSMASQ_PORT=$(get_new_port "$_coop_req" tcp,udp)
+			echolog "  * 外置 DNS 协同：指定端口 [${_coop_req}] 已被占用，已自动顺延至空闲端口 [127.0.0.1:${GLOBAL_DNSMASQ_PORT}]"
+		fi
+		GLOBAL_DNSMASQ_CONF=${GLOBAL_ACL_PATH}/dnsmasq.conf
+		GLOBAL_DNSMASQ_CONF_PATH=${GLOBAL_ACL_PATH}/dnsmasq.d
+		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH "${GLOBAL_DNSMASQ_CONF_PATH}" -DNSMASQ_CONF_FILE "${GLOBAL_DNSMASQ_CONF}" \
+			-LISTEN_PORT "${GLOBAL_DNSMASQ_PORT}" -DEFAULT_DNS "${DEFAULT_DNS}" -TUN_DNS "${DNSMASQ_TUN_DNS}" -CHINADNS_DNS "${china_ng_listen:-0}"
+		ln_run "$(first_type dnsmasq)" "dnsmasq_default" "/dev/null" -C ${GLOBAL_DNSMASQ_CONF} -x ${GLOBAL_ACL_PATH}/dnsmasq.pid
+		set_cache_var "ACL_default_dns_port" "${GLOBAL_DNSMASQ_PORT}"
+		set_cache_var "DNS_COOP_ACTIVE_PORT" "${GLOBAL_DNSMASQ_PORT}"
+		DNS_REDIRECT_PORT=${GLOBAL_DNSMASQ_PORT}
+		echolog "  - 外置 DNS 协同模式已就绪：已跳过 53 端口劫持与系统 Dnsmasq 重启，固定分流上游监听于 [127.0.0.1:${GLOBAL_DNSMASQ_PORT}]"
+		$APP_PATH/lease2hosts.sh > /dev/null 2>&1 &
+	elif [ "${RUN_NEW_DNSMASQ}" = "0" ]; then
 		lua $APP_PATH/helper_dnsmasq.lua stretch
 		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH "${GLOBAL_DNSMASQ_CONF_PATH}" -DNSMASQ_CONF_FILE "${GLOBAL_DNSMASQ_CONF}" \
 			-DEFAULT_DNS "${DEFAULT_DNS}" -TUN_DNS "${DNSMASQ_TUN_DNS}" -CHINADNS_DNS "${china_ng_listen:-0}"
@@ -2454,6 +2501,14 @@ start() {
 		grep -Eh "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*1([[:space:]]*(#.*)?)?$" /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null | grep -q .
 	}
 	if [ "$ENABLED_DEFAULT_ACL" = 1 ] || [ "$ENABLED_ACLS" = 1 ]; then
+		local _sr_bak_file="/var/run/${CONFIG}_siderouter_redir.bak"
+		if [ -f "$_sr_bak_file" ]; then
+			local bak_sr_all="" bak_sr_def=""
+			. "$_sr_bak_file" 2>/dev/null
+			[ -n "$bak_sr_all" ] && sysctl -w "net.ipv4.conf.all.send_redirects=${bak_sr_all}" >/dev/null 2>&1
+			[ -n "$bak_sr_def" ] && sysctl -w "net.ipv4.conf.default.send_redirects=${bak_sr_def}" >/dev/null 2>&1
+			rm -f "$_sr_bak_file"
+		fi
 		local _br_bak_file="/var/run/${CONFIG}_bridge_nf.bak"
 		if [ ! -f "$_br_bak_file" ]; then
 			bridge_nf_ipt=$(sysctl -e -n net.bridge.bridge-nf-call-iptables 2>/dev/null)
@@ -2468,6 +2523,21 @@ start() {
 		fi
 		if { [ "$PROXY_IPV6" = "1" ] || [ "${IPV6_LEAK_GUARD:-0}" = "1" ]; } && ! has_explicit_sysctl_one "net.bridge.bridge-nf-call-ip6tables"; then
 			sysctl -w net.bridge.bridge-nf-call-ip6tables=0 >/dev/null 2>&1
+		fi
+		if [ "${SIDE_ROUTER_MODE:-0}" = "1" ]; then
+			local _sr_bak_file="/var/run/${CONFIG}_siderouter_redir.bak"
+			if [ ! -f "$_sr_bak_file" ]; then
+				local _sr_all=$(sysctl -e -n net.ipv4.conf.all.send_redirects 2>/dev/null)
+				local _sr_def=$(sysctl -e -n net.ipv4.conf.default.send_redirects 2>/dev/null)
+				{
+					[ -n "$_sr_all" ] && echo "bak_sr_all=${_sr_all}"
+					[ -n "$_sr_def" ] && echo "bak_sr_def=${_sr_def}"
+				} > "$_sr_bak_file" 2>/dev/null
+			fi
+			sysctl -w net.ipv4.conf.all.send_redirects=0 >/dev/null 2>&1
+			sysctl -w net.ipv4.conf.default.send_redirects=0 >/dev/null 2>&1
+			local _lan_if=$(uci -q get network.lan.device || uci -q get network.lan.device || echo "br-lan")
+			[ -n "$_lan_if" ] && sysctl -w "net.ipv4.conf.${_lan_if}.send_redirects=0" >/dev/null 2>&1
 		fi
 	fi
 
@@ -2718,6 +2788,22 @@ get_config() {
 	fi
 	FILTER_PROXY_IPV6=$(config_n_get @global[0] filter_proxy_ipv6 1)
 	DNS_REDIRECT=$(config_n_get @global[0] dns_redirect 1)
+	DNS_COOP_ENABLE=$(config_n_get @global[0] dns_coop_enable 0)
+	DNS_COOP_PORT=$(config_n_get @global[0] dns_coop_port 1153)
+	SIDE_ROUTER_MODE=$(config_n_get @global_forwarding[0] side_router_mode 0)
+	PROXY_ENGINE=$(config_n_get @global_forwarding[0] proxy_engine standard)
+	if [ "$PROXY_ENGINE" = "tun_hybrid" ] || [ "$PROXY_ENGINE" = "tun_full" ]; then
+		local _g_ntype=$(echo $(config_n_get "$NODE" type) | tr 'A-Z' 'a-z')
+		if [ ! -c /dev/net/tun ] || { [ -n "$NODE" ] && [ "$_g_ntype" != "sing-box" ]; }; then
+			[ -n "$NODE" ] && [ "$ENABLED_DEFAULT_ACL" = "1" ] && echolog "  * 透明代理引擎：当前主节点核心非 Sing-Box 或缺少 /dev/net/tun，自动回退至标准模式"
+			PROXY_ENGINE="standard"
+		elif [ "$PROXY_ENGINE" = "tun_full" ]; then
+			TCP_PROXY_WAY="tproxy"
+		fi
+	fi
+	set_cache_var "DNS_COOP_ENABLE" "$DNS_COOP_ENABLE"
+	set_cache_var "SIDE_ROUTER_MODE" "$SIDE_ROUTER_MODE"
+	set_cache_var "PROXY_ENGINE" "$PROXY_ENGINE"
 
 	REDIRECT_LIST="socks ssr sing-box xray naiveproxy hysteria2"
 	TPROXY_LIST="socks ssr sing-box xray hysteria2"

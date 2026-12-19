@@ -112,6 +112,9 @@ function index()
 	entry({"admin", "services", appname, "rule_update_status"}, call("rule_update_status")).leaf = true
 	entry({"admin", "services", appname, "log_center_data"}, call("log_center_data")).leaf = true
 	entry({"admin", "services", appname, "log_center_toggle"}, call("log_center_toggle")).leaf = true
+	entry({"admin", "services", appname, "connections_data"}, call("connections_data")).leaf = true
+	entry({"admin", "services", appname, "connections_close"}, call("connections_close")).leaf = true
+	entry({"admin", "services", appname, "diag_domain"}, call("diag_domain")).leaf = true
 
 	--[[Components update]]
 	local coms = require "luci.passwall.com"
@@ -2402,4 +2405,575 @@ function quick_setup()
 		local list_url = api.url("node_list") .. (grp ~= "default" and ("?group=" .. api.UrlEncode(grp)) or "")
 		http_write_json_ok({ mode = "links", redirect = list_url })
 	end
+end
+
+
+-- [[ Real-Time Connection Stream Viewer & Domain Shunt Diagnostic Engine ]] --
+
+local function ipv4_to_u32(ip)
+	local a, b, c, d = tostring(ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+	a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+	if not (a and b and c and d and a <= 255 and b <= 255 and c <= 255 and d <= 255) then
+		return nil
+	end
+	return ((a * 256 + b) * 256 + c) * 256 + d
+end
+
+local function ipv4_in_cidr(ip_u32, cidr_str)
+	if not ip_u32 or not cidr_str then return false end
+	local net_ip, pfx = tostring(cidr_str):match("^([%d%.]+)/(%d+)$")
+	if not net_ip then
+		local single = ipv4_to_u32(cidr_str)
+		return single ~= nil and single == ip_u32
+	end
+	local net_u32 = ipv4_to_u32(net_ip)
+	local bits = tonumber(pfx)
+	if not net_u32 or not bits or bits < 0 or bits > 32 then return false end
+	if bits == 0 then return true end
+	local div = 2 ^ (32 - bits)
+	return math.floor(ip_u32 / div) == math.floor(net_u32 / div)
+end
+
+local function is_ip_in_chnroute(ip_or_u32)
+	local u32 = (type(ip_or_u32) == "number") and ip_or_u32 or ipv4_to_u32(ip_or_u32)
+	if not u32 then return false end
+	local chn_file = "/usr/share/passwall/rules/chnroute"
+	if not fs.access(chn_file) then return false end
+	for line in io.lines(chn_file) do
+		local c = api.trim((line or ""):gsub("#.*$", ""))
+		if c ~= "" and ipv4_in_cidr(u32, c) then
+			return true
+		end
+	end
+	return false
+end
+
+local function build_node_remark_map()
+	local map = {
+		direct = i18n.translate("Direct Connection"),
+		block = i18n.translate("Blackhole (Block)"),
+		blackhole = i18n.translate("Blackhole (Block)"),
+		["psw-smart"] = i18n.translate("Smart Optimal"),
+		["spl-ai-sticky"] = i18n.translate("AI Anti-Ban Sticky"),
+		["spl-auto-hk"] = i18n.translate("Auto Optimal: Hong Kong Pool"),
+		["spl-auto-tw"] = i18n.translate("Auto Optimal: Taiwan Pool"),
+		["spl-auto-sg"] = i18n.translate("Auto Optimal: Singapore Pool"),
+		["spl-auto-jp"] = i18n.translate("Auto Optimal: Japan Pool"),
+		["spl-auto-us"] = i18n.translate("Auto Optimal: United States Pool"),
+		["spl-auto-kr"] = i18n.translate("Auto Optimal: South Korea Pool"),
+	}
+	uci_foreach("nodes", function(n)
+		local nid = n[".name"]
+		local rmk = n.remarks or nid
+		if nid and rmk then
+			map[nid] = rmk
+			map["psw-fo-" .. nid] = rmk
+			map["spl-" .. nid] = rmk
+			map["ut-" .. nid] = rmk
+		end
+	end)
+	local fo_cur = api.get_cache_var("socks_failover")
+	if fo_cur and map[fo_cur] then
+		map["psw-smart-ext"] = map[fo_cur]
+	end
+	return map
+end
+
+local function humanize_chain(chains, node_map)
+	if type(chains) ~= "table" or #chains == 0 then
+		return "-", ""
+	end
+	-- Sing-Box/Clash chains[1] is the final leaf outbound, chains[#chains] is the top group/selector
+	local leaf_raw = tostring(chains[1] or "")
+	local top_raw = (#chains > 1) and tostring(chains[#chains] or "") or ""
+	local function resolve_tag(t)
+		if node_map[t] then return node_map[t] end
+		local base = t:match("^splp%-[^%-]+%-(.+)$") or t:match("^spl%-(.+)$") or t:match("^psw%-fo%-(.+)$") or t:match("^ut%-(.+)$")
+		if base and node_map[base] then return node_map[base] end
+		local pre = t:match("^.+ %-> ([^:]+)")
+		if pre and node_map[pre] then return node_map[pre] end
+		return t
+	end
+	local leaf_lbl = resolve_tag(leaf_raw)
+	local top_lbl = (top_raw ~= "" and top_raw ~= leaf_raw) and resolve_tag(top_raw) or ""
+	if top_lbl ~= "" and top_lbl ~= leaf_lbl then
+		return top_lbl .. " → " .. leaf_lbl, leaf_raw
+	end
+	return leaf_lbl, leaf_raw
+end
+
+function connections_data()
+	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
+	if not g_enabled then
+		http_write_json({ ok = true, backend = "stopped", active_count = 0, upload_total = 0, download_total = 0, connections = {} })
+		return
+	end
+
+	local _, _, lan_by_ip = api.get_lan_devices()
+	local node_map = build_node_remark_map()
+	local api_port = api.get_cache_var("CLASH_API_PORT")
+	if api_port and api_port ~= "" then
+		local secret_file = api.TMP_PATH .. "/clash_api.secret"
+		local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
+		local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
+		local raw = luci.sys.exec("/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 " .. hdr .. util.shellquote("http://127.0.0.1:" .. tostring(api_port) .. "/connections") .. " 2>/dev/null")
+		local parsed = (raw and raw ~= "") and jsonParse(raw) or nil
+		if parsed and type(parsed.connections) == "table" then
+			local list = {}
+			for _, c in ipairs(parsed.connections) do
+				local md = type(c.metadata) == "table" and c.metadata or {}
+				local sip = tostring(md.sourceIP or "")
+				local dev = (sip ~= "" and lan_by_ip and lan_by_ip[sip]) or nil
+				local host = tostring(md.host ~= "" and md.host or (md.sniffHost ~= "" and md.sniffHost or (md.destinationIP or "")))
+				local dport = tostring(md.destinationPort or "")
+				local dst = (dport ~= "" and host ~= "") and (host .. ":" .. dport) or host
+				local net = tostring(md.network or "tcp"):upper()
+				local rule_txt = tostring(c.rule or "")
+				if c.rulePayload and tostring(c.rulePayload) ~= "" then
+					rule_txt = rule_txt .. "(" .. tostring(c.rulePayload) .. ")"
+				end
+				local out_lbl, leaf_raw = humanize_chain(c.chains, node_map)
+				local up = tonumber(c.upload) or 0
+				local down = tonumber(c.download) or 0
+				list[#list + 1] = {
+					id = tostring(c.id or ""),
+					src_ip = sip,
+					src_name = (dev and dev.name and dev.name ~= "") and dev.name or "",
+					dst = dst,
+					dip = tostring(md.destinationIP or ""),
+					proto = net,
+					rule = (rule_txt ~= "") and rule_txt or "final",
+					outbound = out_lbl,
+					is_direct = (leaf_raw == "direct"),
+					upload = up,
+					download = down,
+					start = tostring(c.start or ""),
+				}
+			end
+			table.sort(list, function(a, b)
+				return (a.download + a.upload) > (b.download + b.upload)
+			end)
+			local total_cnt = #list
+			if total_cnt > 250 then
+				local trimmed = {}
+				for i = 1, 250 do trimmed[i] = list[i] end
+				list = trimmed
+			end
+			http_write_json({
+				ok = true,
+				backend = "clash_api",
+				can_close = true,
+				active_count = total_cnt,
+				upload_total = tonumber(parsed.uploadTotal) or 0,
+				download_total = tonumber(parsed.downloadTotal) or 0,
+				connections = list,
+			})
+			return
+		end
+	end
+
+	-- Fallback to kernel nf_conntrack summary when using Xray or sing-box-tiny without Clash API
+	local ct_path = fs.access("/proc/net/nf_conntrack") and "/proc/net/nf_conntrack" or (fs.access("/proc/net/ip_conntrack") and "/proc/net/ip_conntrack" or nil)
+	local list = {}
+	local up_sum, down_sum = 0, 0
+	if ct_path then
+		local count = 0
+		for line in io.lines(ct_path) do
+			local proto = line:match("^ipv[46]%s+%d+%s+(%a+)")
+			if proto == "tcp" or proto == "udp" then
+				local sip, dip, dport = line:match("src=([%x%.:]+)%s+dst=([%x%.:]+)%s+sport=%d+%s+dport=(%d+)")
+				if sip and dip and sip ~= "127.0.0.1" and dip ~= "127.0.0.1" and not dip:find("^192%.168%.") and not dip:find("^10%.") then
+					if proto ~= "tcp" or line:find("ESTABLISHED", 1, true) then
+						count = count + 1
+						if #list < 200 then
+							local b1, b2 = line:match("bytes=(%d+).+bytes=(%d+)")
+							local up = tonumber(b1) or 0
+							local down = tonumber(b2) or 0
+							up_sum = up_sum + up
+							down_sum = down_sum + down
+							local dev = lan_by_ip and lan_by_ip[sip] or nil
+							list[#list + 1] = {
+								id = "",
+								src_ip = sip,
+								src_name = (dev and dev.name and dev.name ~= "") and dev.name or "",
+								dst = dip .. ":" .. dport,
+								dip = dip,
+								proto = proto:upper(),
+								rule = "conntrack",
+								outbound = "-",
+								is_direct = false,
+								upload = up,
+								download = down,
+								start = "",
+							}
+						end
+					end
+				end
+			end
+		end
+		table.sort(list, function(a, b) return (a.download + a.upload) > (b.download + b.upload) end)
+		http_write_json({
+			ok = true,
+			backend = "conntrack",
+			can_close = false,
+			active_count = count,
+			upload_total = up_sum,
+			download_total = down_sum,
+			connections = list,
+		})
+		return
+	end
+
+	http_write_json({ ok = true, backend = "unavailable", can_close = false, active_count = 0, upload_total = 0, download_total = 0, connections = {} })
+end
+
+function connections_close()
+	local cid = api.trim(http.formvalue("id") or "")
+	local api_port = api.get_cache_var("CLASH_API_PORT")
+	if not api_port or api_port == "" then
+		http_write_json({ ok = false })
+		return
+	end
+	if cid ~= "all" and not cid:match("^[%w%-_]+$") then
+		http_write_json({ ok = false })
+		return
+	end
+	local secret_file = api.TMP_PATH .. "/clash_api.secret"
+	local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
+	local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
+	local url = "http://127.0.0.1:" .. tostring(api_port) .. "/connections" .. ((cid ~= "all") and ("/" .. cid) or "")
+	luci.sys.call("/usr/bin/curl -fsS --connect-timeout 1 --max-time 2 -X DELETE " .. hdr .. util.shellquote(url) .. " >/dev/null 2>&1")
+	http_write_json({ ok = true })
+end
+
+local BUILTIN_GEOSITE_HINTS = {
+	["geosite/openai"] = { "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com" },
+	["geosite/anthropic"] = { "anthropic.com", "claude.ai", "claudeusercontent.com" },
+	["geosite/apple-intelligence"] = { "apple-relay.cloudflare.com", "apple-relay.fastly-edge.com", "cp4.cloudflare.com" },
+	["geosite/category-ai-!cn"] = { "openai.com", "chatgpt.com", "claude.ai", "anthropic.com", "gemini.google.com", "perplexity.ai", "grok.com", "x.ai", "poe.com", "copilot.microsoft.com", "huggingface.co", "midjourney.com", "cursor.sh", "cursor.com", "githubcopilot.com" },
+	["geosite/youtube"] = { "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "ggpht.com" },
+	["geosite/netflix"] = { "netflix.com", "nflxvideo.net", "nflximg.net", "nflxso.net", "nflxext.com", "fast.com" },
+	["geosite/disney"] = { "disneyplus.com", "disney-plus.net", "dssott.com", "bamgrid.com", "disney.com" },
+	["geosite/spotify"] = { "spotify.com", "scdn.co", "spotifycdn.com", "pscdn.co" },
+	["geosite/tiktok"] = { "tiktok.com", "tiktokv.com", "tiktokcdn.com", "byteoversea.com", "musical.ly" },
+	["geosite/telegram"] = { "telegram.org", "t.me", "tdesktop.com", "telegra.ph", "telesco.pe", "telegram.me" },
+	["geosite/google"] = { "google.com", "googleapis.com", "gstatic.com", "googleusercontent.com", "1e100.net", "gmail.com" },
+	["geosite/github"] = { "github.com", "githubusercontent.com", "githubassets.com", "ghcr.io", "github.io" },
+}
+
+local function domain_matches_suffix(host, sfx)
+	host = host:lower()
+	sfx = sfx:lower():gsub("^%.+", "")
+	return host == sfx or (host:sub(-(#sfx + 1)) == ("." .. sfx))
+end
+
+local function domain_in_list_file(host, filepath)
+	if not host or host == "" or not fs.access(filepath) then return false end
+	local hlow = host:lower()
+	for raw in io.lines(filepath) do
+		local line = api.trim((raw or ""):gsub("#.*$", "")):lower()
+		if line ~= "" and not line:find("^geosite") then
+			if line:find("^full:") then
+				if hlow == api.trim(line:sub(6)) then return true end
+			else
+				line = line:gsub("^domain:", "")
+				local std = api.get_std_domain(line)
+				if std ~= "" and domain_matches_suffix(hlow, std) then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function match_simple_rule_for_target(r, host, ip_u32)
+	local function to_arr(v)
+		if type(v) == "table" then return v end
+		if type(v) == "string" and v ~= "" then return api.split(v, " ") end
+		return {}
+	end
+	if host and host ~= "" then
+		local hlow = host:lower()
+		for _, d in ipairs(to_arr(r.domains)) do
+			local line = api.trim((d or ""):gsub("#.*$", ""))
+			if line ~= "" then
+				if line:find("^full:") then
+					if hlow == api.trim(line:sub(6)):lower() then return true, "domain: " .. line end
+				elseif line:find("^keyword:") then
+					local kw = api.trim(line:sub(9)):lower()
+					if kw ~= "" and hlow:find(kw, 1, true) then return true, "keyword: " .. kw end
+				elseif line:find("^regexp:") then
+					local re_pat = api.trim(line:sub(8))
+					local ok, m = pcall(function() return hlow:find(re_pat) ~= nil end)
+					if ok and m then return true, "regexp: " .. re_pat end
+				elseif not line:find("^geosite") and not line:find("^rule%-set:") then
+					local std = api.get_std_domain(line:gsub("^domain:", ""))
+					if std ~= "" and domain_matches_suffix(hlow, std) then
+						return true, "domain: " .. std
+					end
+				end
+			end
+		end
+		for _, rs in ipairs(to_arr(r.rule_sets)) do
+			local hints = BUILTIN_GEOSITE_HINTS[rs]
+			if hints then
+				for _, sfx in ipairs(hints) do
+					if domain_matches_suffix(hlow, sfx) then
+						return true, rs
+					end
+				end
+			end
+			if rs == "geosite/cn" or rs == "geosite/geolocation-cn" then
+				if hlow:match("%.cn$") or domain_in_list_file(hlow, "/usr/share/passwall/rules/chnlist") then
+					return true, rs
+				end
+			elseif rs == "geosite/gfw" or rs == "geosite/geolocation-!cn" then
+				if domain_in_list_file(hlow, "/usr/share/passwall/rules/gfwlist") then
+					return true, rs
+				end
+			end
+		end
+	end
+	if ip_u32 then
+		for _, c in ipairs(to_arr(r.ip_cidrs)) do
+			local line = api.trim((c or ""):gsub("#.*$", ""))
+			if line ~= "" and not line:find("^geoip") and not line:find("^rule%-set:") then
+				if ipv4_in_cidr(ip_u32, line) then
+					return true, "ip: " .. line
+				end
+			end
+		end
+		for _, rs in ipairs(to_arr(r.rule_sets)) do
+			if rs == "geoip/cn" and is_ip_in_chnroute(ip_u32) then
+				return true, "geoip/cn"
+			end
+		end
+	end
+	return false, nil
+end
+
+function diag_domain()
+	local raw_q = api.trim(http.formvalue("target") or "")
+	if raw_q == "" then
+		http_write_json({ ok = false, message = i18n.translate("Please enter a domain name, URL, or IP address.") })
+		return
+	end
+
+	local stripped = raw_q:gsub("^%a[%w%+%-%.]*://", ""):gsub("[/%?#].*$", "")
+	stripped = stripped:gsub("^[^@]+@", "")
+	if stripped:sub(1, 1) == "[" then
+		stripped = stripped:match("^%[([^%]]+)%]") or stripped
+	elseif select(2, stripped:gsub(":", "")) == 1 then
+		stripped = stripped:gsub(":%d+$", "")
+	end
+	stripped = api.trim(stripped)
+
+	local is_ip_target = false
+	local clean_target = ""
+	if api.is_ip(stripped) then
+		is_ip_target = true
+		clean_target = stripped
+	else
+		clean_target = api.get_std_domain(stripped):lower()
+		if clean_target == "" or not api.datatypes.hostname(clean_target) then
+			http_write_json({ ok = false, message = i18n.translate("Not valid domain name, please re-enter!") })
+			return
+		end
+	end
+
+	local node_map = build_node_remark_map()
+	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
+	local is_rh = api.is_returnhome_mode()
+	local g_node = uci_get("@global[0]", "node") or ""
+	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
+	local kb_active = (api.get_cache_var("SIMPLE_KERNEL_BYPASS") == "1")
+
+	-- 1. Live DNS Resolution via PassWall active DNS port (if running)
+	local dns_port = api.get_cache_var("DNS_COOP_ACTIVE_PORT") or api.get_cache_var("ACL_default_dns_port") or "53"
+	local resolved_ips = {}
+	if is_ip_target then
+		resolved_ips[1] = clean_target
+	elseif g_enabled then
+		local ns_cmd = "nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1:" .. tostring(tonumber(dns_port) or 53)
+		if tonumber(dns_port) == 53 then
+			ns_cmd = "nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1"
+		end
+		local ns_out = luci.sys.exec("timeout 3 " .. ns_cmd .. " 2>/dev/null") or ""
+		local after_name = false
+		for line in ns_out:gmatch("[^\r\n]+") do
+			if line:find("^Name:") then after_name = true end
+			if after_name then
+				local ip4 = line:match("(%d+%.%d+%.%d+%.%d+)")
+				if ip4 and ip4 ~= "127.0.0.1" then
+					resolved_ips[#resolved_ips + 1] = ip4
+				else
+					local ip6 = line:match("Address[^:]*:%s*([%x:]+:[%x:]+)")
+					if ip6 and ip6 ~= "::1" then
+						resolved_ips[#resolved_ips + 1] = ip6
+					end
+				end
+			end
+		end
+	end
+
+	local first_v4 = nil
+	for _, rip in ipairs(resolved_ips) do
+		if ipv4_to_u32(rip) then first_v4 = rip; break end
+	end
+	local first_u32 = first_v4 and ipv4_to_u32(first_v4) or (is_ip_target and ipv4_to_u32(clean_target) or nil)
+	local is_fakeip = (first_v4 ~= nil and first_v4:find("^198%.18%.") ~= nil)
+	local is_chn_ip = (not is_fakeip) and ((first_v4 and is_ip_in_chnroute(first_v4)) or (is_ip_target and is_ip_in_chnroute(clean_target))) or false
+
+	-- 2. Static Rule Deduction
+	local matched_rule = ""
+	local matched_detail = ""
+	local verdict = "proxy"
+	local dns_channel = ""
+	local outbound_label = ""
+
+	local function resolve_target_display(nid, auto_kw, eff_def)
+		if not nid or nid == "" or nid == "_default" then nid = eff_def end
+		if nid == "_direct" then return i18n.translate("Direct Connection"), "direct" end
+		if nid == "_blackhole" then return i18n.translate("Blackhole (Block)"), "block" end
+		if api.is_dynamic_shunt_target(nid) then
+			local cands = api.get_dynamic_shunt_candidates(nid, auto_kw, 3)
+			local grp_name = (nid == "_ai_sticky") and i18n.translate("AI Anti-Ban Sticky") or (node_map["spl-" .. nid:gsub("^_", ""):gsub("_", "-")] or nid)
+			if cands and #cands > 0 then
+				return grp_name .. " → " .. (node_map[cands[1]] or cands[1]), "proxy"
+			end
+			local fb_lbl, fb_v = resolve_target_display(eff_def, nil, "_direct")
+			return grp_name .. " (" .. i18n.translate("No match · Fallback Default") .. ": " .. fb_lbl .. ")", fb_v
+		end
+		if uci_get("@global[0]", "failover_enable") == "1" and nid == eff_def then
+			local fo_cur = api.get_cache_var("socks_failover") or nid
+			return i18n.translate("Smart Optimal") .. " → " .. (node_map[fo_cur] or fo_cur), "proxy"
+		end
+		return node_map[nid] or nid, "proxy"
+	end
+
+	if is_shunt then
+		local simple_util = require "luci.passwall.util_simple_shunt"
+		local snode = uci_get(g_node) or {}
+		local eff_def = simple_util.get_effective_default_node(snode)
+		local global_fake = (snode.fakedns == "1")
+		uci_foreach("simple_shunt_rule", function(r)
+			if matched_rule ~= "" or r.enabled == "0" or not r.node or r.node == "" then return end
+			local ok, why = match_simple_rule_for_target(r, not is_ip_target and clean_target or nil, first_u32)
+			if ok then
+				matched_rule = r.remarks or r[".name"]
+				matched_detail = why or ""
+				outbound_label, verdict = resolve_target_display(r.node, r.auto_keyword, eff_def)
+				if verdict == "direct" then
+					dns_channel = i18n.translate("Direct DNS")
+				elseif verdict == "block" then
+					dns_channel = "NOERROR (" .. i18n.translate("Blackhole (Block)") .. ")"
+				elseif global_fake and r.fakedns == "1" then
+					dns_channel = "FakeDNS (198.18.0.0/16)"
+				else
+					dns_channel = i18n.translate("Remote DNS")
+				end
+			end
+		end)
+		if matched_rule == "" then
+			if not is_ip_target and not is_rh and (snode.simple_china_dns or "1") == "1"
+				and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/passwall/rules/chnlist") or is_chn_ip) then
+				matched_rule = i18n.translate("Mainland China Domestic Fallback")
+				matched_detail = is_chn_ip and "chnroute" or "geosite/cn"
+				outbound_label = i18n.translate("Direct Connection")
+				verdict = "direct"
+				dns_channel = i18n.translate("Direct DNS")
+			elseif is_rh then
+				matched_rule = "Final (" .. i18n.translate("Return-to-China Scenario") .. ")"
+				outbound_label = i18n.translate("Direct Connection")
+				verdict = "direct"
+				dns_channel = i18n.translate("Direct DNS")
+			else
+				matched_rule = "Final (" .. i18n.translate("Default Outbound") .. ")"
+				outbound_label, verdict = resolve_target_display(eff_def, nil, "_direct")
+				dns_channel = (verdict == "direct") and i18n.translate("Direct DNS") or (global_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS"))
+			end
+		end
+	else
+		local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+		local gfw_m = uci_get("@global[0]", "use_gfw_list") or "0"
+		local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
+		local fake_on = (uci_get("@global[0]", "remote_fakedns") == "1")
+		local def_lbl, _ = resolve_target_display(g_node, nil, g_node)
+
+		if not is_ip_target and domain_in_list_file(clean_target, "/etc/passwall/rules/block_host") then
+			matched_rule = "block_host"
+			verdict = "block"
+			outbound_label = i18n.translate("Blackhole (Block)")
+			dns_channel = "NOERROR"
+		elseif not is_ip_target and domain_in_list_file(clean_target, "/etc/passwall/rules/direct_host") then
+			matched_rule = "direct_host"
+			verdict = "direct"
+			outbound_label = i18n.translate("Direct Connection")
+			dns_channel = i18n.translate("Direct DNS")
+		elseif not is_ip_target and domain_in_list_file(clean_target, "/etc/passwall/rules/proxy_host") then
+			matched_rule = "proxy_host"
+			verdict = "proxy"
+			outbound_label = def_lbl
+			dns_channel = fake_on and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")
+		elseif gfw_m == "1" and not is_ip_target and domain_in_list_file(clean_target, "/usr/share/passwall/rules/gfwlist") then
+			matched_rule = "gfwlist"
+			verdict = "proxy"
+			outbound_label = def_lbl
+			dns_channel = fake_on and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")
+		elseif chn_m ~= "0" and ((not is_ip_target and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/passwall/rules/chnlist"))) or is_chn_ip) then
+			matched_rule = is_chn_ip and "chnroute" or "chnlist"
+			verdict = (chn_m == "proxy") and "proxy" or "direct"
+			outbound_label = (verdict == "proxy") and def_lbl or i18n.translate("Direct Connection")
+			dns_channel = (verdict == "proxy") and i18n.translate("Remote DNS") or i18n.translate("Direct DNS")
+		else
+			matched_rule = "Final"
+			verdict = (tcp_m ~= "disable") and "proxy" or "direct"
+			outbound_label = (verdict == "proxy") and def_lbl or i18n.translate("Direct Connection")
+			dns_channel = (verdict == "proxy") and (fake_on and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")) or i18n.translate("Direct DNS")
+		end
+	end
+
+	local kernel_fastpath = (kb_active and is_chn_ip and not is_fakeip and verdict == "direct")
+	local ip_tag = is_fakeip and "FakeIP (198.18.0.0/16)"
+		or (is_chn_ip and i18n.translate("Mainland China IP (chnroute)") or ((#resolved_ips > 0) and i18n.translate("Overseas / Non-CN IP") or i18n.translate("Not resolved")))
+
+	-- 3. Live End-to-End HTTP Handshake Probe
+	local http_code, handshake_ms = nil, nil
+	if g_enabled and verdict ~= "block" then
+		local probe_u = "https://" .. clean_target
+		local proxy_arg = ""
+		local g_socks = api.get_cache_var("GLOBAL_SOCKS_server")
+		if verdict == "proxy" and g_socks and g_socks ~= "" then
+			proxy_arg = "-x " .. util.shellquote("socks5h://" .. g_socks) .. " "
+		end
+		local res = luci.sys.exec("/usr/bin/curl -I -sk -o /dev/null --connect-timeout 2 --max-time 4 -A 'Mozilla/5.0' "
+			.. proxy_arg .. "-w '%{http_code}:%{time_appconnect}:%{time_connect}' " .. util.shellquote(probe_u) .. " 2>/dev/null") or ""
+		local c_str, t_tls, t_tcp = res:match("^(%d+):([%d%.]+):([%d%.]+)")
+		local c_num = tonumber(c_str)
+		if c_num and c_num > 0 then
+			http_code = c_num
+			local t_best = (tonumber(t_tls) and tonumber(t_tls) > 0) and tonumber(t_tls) or tonumber(t_tcp)
+			if t_best and t_best > 0 then
+				handshake_ms = math.floor(t_best * 1000 + 0.5)
+			end
+		end
+	end
+
+	http_write_json({
+		ok = true,
+		running = g_enabled,
+		target = clean_target,
+		matched_rule = matched_rule,
+		matched_detail = matched_detail,
+		verdict = verdict,
+		dns_channel = dns_channel,
+		dns_port = tostring(dns_port),
+		resolved_ips = resolved_ips,
+		ip_tag = ip_tag,
+		kernel_fastpath = kernel_fastpath,
+		outbound = outbound_label,
+		http_code = http_code,
+		handshake_ms = handshake_ms,
+	})
 end

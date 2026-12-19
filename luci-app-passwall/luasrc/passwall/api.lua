@@ -2690,6 +2690,121 @@ local AI_REGION_PREF_SCORE = {
 	FR = 11,
 }
 
+DYNAMIC_SHUNT_TARGETS = {
+	{ key = "_auto_hk", cc = "HK", label = "Auto Optimal: Hong Kong Pool" },
+	{ key = "_auto_tw", cc = "TW", label = "Auto Optimal: Taiwan Pool" },
+	{ key = "_auto_sg", cc = "SG", label = "Auto Optimal: Singapore Pool" },
+	{ key = "_auto_jp", cc = "JP", label = "Auto Optimal: Japan Pool" },
+	{ key = "_auto_us", cc = "US", label = "Auto Optimal: United States Pool" },
+	{ key = "_auto_kr", cc = "KR", label = "Auto Optimal: South Korea Pool" },
+	{ key = "_auto_keyword", cc = nil, label = "Auto Optimal: Match by Keywords" },
+}
+
+local DYNAMIC_TARGET_CC_MAP = {
+	_auto_hk = "HK",
+	_auto_tw = "TW",
+	_auto_sg = "SG",
+	_auto_jp = "JP",
+	_auto_us = "US",
+	_auto_kr = "KR",
+}
+
+function is_dynamic_shunt_target(val)
+	if not val or val == "" then return false end
+	return val == "_ai_sticky" or val == "_auto_keyword" or DYNAMIC_TARGET_CC_MAP[val] ~= nil
+end
+
+local function match_keyword_expr(remarks, expr)
+	expr = trim(tostring(expr or ""))
+	if expr == "" then return false end
+	local rlow = tostring(remarks or ""):lower()
+	for token in expr:gmatch("[^|,\r\n]+") do
+		local t = trim(token):lower()
+		if t ~= "" then
+			if rlow:find(t, 1, true) then
+				return true
+			end
+			local ok, matched = pcall(function() return rlow:find(t) ~= nil end)
+			if ok and matched then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+function get_dynamic_shunt_candidates(target, keyword_expr, max_count, prefer_core)
+	if target == "_ai_sticky" then
+		return get_ai_sticky_candidates(max_count or 8, prefer_core)
+	end
+	max_count = tonumber(max_count) or 12
+	prefer_core = (prefer_core or ""):lower()
+	local want_cc = DYNAMIC_TARGET_CC_MAP[target]
+	if not want_cc and target ~= "_auto_keyword" then
+		return {}
+	end
+	if target == "_auto_keyword" and trim(tostring(keyword_expr or "")) == "" then
+		return {}
+	end
+
+	local exclude_mult = (uci_get_c("@global[0]", "failover_exclude_mult") or "1") == "1"
+	local loc_map = read_node_loc_cache()
+	local rtt_map = read_smart_rtt_map("socks_failover")
+	local avail_cache = {}
+	local primary_cands, mult_cands = {}, {}
+
+	for idx, e in ipairs(get_valid_nodes()) do
+		if e.node_type == "normal" then
+			local t = e.type or ""
+			if avail_cache[t] == nil then
+				avail_cache[t] = is_node_type_available(t)
+			end
+			local rmk = e.remarks or e.remark or ""
+			if avail_cache[t] and not is_failover_info_node(rmk) and not is_placeholder_node_addr(e.address) then
+				local matched = false
+				if want_cc then
+					local cc = get_node_effective_region(e.id, rmk, loc_map)
+					matched = (cc == want_cc)
+				elseif target == "_auto_keyword" then
+					matched = match_keyword_expr(rmk, keyword_expr)
+				end
+				if matched then
+					local rec = rtt_map[e.id]
+					local rtt = (rec and rec.stage ~= "fail" and rec.rtt and rec.rtt > 0) and rec.rtt or nil
+					local entry = {
+						id = e.id,
+						idx = idx,
+						fail_flag = (rec and rec.stage == "fail") and 1 or 0,
+						same_core = (prefer_core ~= "" and t:lower() == prefer_core) and 0 or 1,
+						has_rtt = rtt and 0 or 1,
+						rtt = rtt or 99999,
+					}
+					if exclude_mult and is_high_multiplier_node(rmk) then
+						mult_cands[#mult_cands + 1] = entry
+					else
+						primary_cands[#primary_cands + 1] = entry
+					end
+				end
+			end
+		end
+	end
+
+	local pool = (#primary_cands > 0) and primary_cands or mult_cands
+	table.sort(pool, function(a, b)
+		if a.fail_flag ~= b.fail_flag then return a.fail_flag < b.fail_flag end
+		if a.same_core ~= b.same_core then return a.same_core < b.same_core end
+		if a.has_rtt ~= b.has_rtt then return a.has_rtt < b.has_rtt end
+		if a.rtt ~= b.rtt then return a.rtt < b.rtt end
+		return a.idx < b.idx
+	end)
+
+	local out = {}
+	for i = 1, math.min(max_count, #pool) do
+		out[#out + 1] = pool[i].id
+	end
+	return out
+end
+
 function get_ai_sticky_candidates(max_count, prefer_core)
 	max_count = tonumber(max_count) or 8
 	prefer_core = (prefer_core or ""):lower()

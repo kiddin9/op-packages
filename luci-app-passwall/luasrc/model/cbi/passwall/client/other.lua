@@ -230,6 +230,22 @@ o.description = "<ul>"
 o = s_global:taboption("adv", Flag, "dns_redirect", translate("DNS Redirect"), translate("Force special DNS server to need proxy devices."))
 o.default = "1"
 o.rmempty = false
+o:depends("dns_coop_enable", false)
+
+o = s_global:taboption("adv", Flag, "dns_coop_enable", translate("External DNS Co-op Mode (AdGuardHome / MosDNS)"),
+	translate("Skip port-53 firewall hijacking and system Dnsmasq restarts, exposing PassWall's clean shunted DNS on a fixed local port so AdGuardHome / MosDNS can listen on port 53 and keep real LAN client IPs."))
+o.default = "0"
+o.rmempty = false
+
+local active_coop_p = api.get_cache_var("DNS_COOP_ACTIVE_PORT") or m:get("@global[0]", "dns_coop_port") or "1153"
+o = s_global:taboption("adv", Value, "dns_coop_port", translate("Fixed Shunt DNS Port"),
+	translate("Set this local address as the sole upstream DNS in AdGuardHome / MosDNS:") .. string.format(
+		[[ <code style="padding:2px 6px;border-radius:4px;cursor:pointer;font-weight:600;" title="%s" onclick="navigator.clipboard&&navigator.clipboard.writeText('127.0.0.1:%s');this.textContent='✓ 127.0.0.1:%s';">127.0.0.1:%s</code>]],
+		xml.pcdata(translate("Click to copy")), xml.pcdata(active_coop_p), xml.pcdata(active_coop_p), xml.pcdata(active_coop_p)))
+o.datatype = "port"
+o.default = "1153"
+o.placeholder = "1153"
+o:depends("dns_coop_enable", true)
 
 if has_singbox or has_xray then
 	o = s_global:taboption("adv", Value, "remote_dns_client_ip", translate("EDNS Client Subnet"))
@@ -486,6 +502,34 @@ if not api.is_returnhome_mode() then
 	o.default = "1"
 	o.rmempty = false
 end
+
+if has_singbox and fs.access("/dev/net/tun") then
+	o = s:option(ListValue, "proxy_engine", translate("Transparent Proxy Engine"),
+		translate("Standard Redirect/TProxy offers maximum throughput. Switch to Hybrid TUN for console/PC multiplayer games and overseas ICMP ping without interrupting Mainland IP Acceleration."))
+	o:value("standard", translate("Standard Mode (TCP Redirect + UDP TProxy · Recommended)"))
+	o:value("tun_hybrid", translate("Gaming Hybrid Mode (TCP Redirect + UDP/ICMP Sing-Box TUN)"))
+	o:value("tun_full", translate("Full Virtual NIC Mode (TCP/UDP/ICMP Sing-Box TUN · No TProxy Module Needed)"))
+	o.default = "standard"
+	o.rmempty = false
+end
+
+local is_single_arm_topo = false
+pcall(function()
+	local has_wan = m.uci:get("network", "wan") or m.uci:get("network", "wan6")
+	local lan_gw = m.uci:get("network", "lan", "gateway")
+	if not has_wan and lan_gw and lan_gw ~= "" then
+		is_single_arm_topo = true
+	end
+end)
+local sr_desc = translate("Fix domestic web page stalls and WeChat image timeouts caused by asymmetric routing in single-arm side-router setups, while preserving real LAN device source IPs (no global LAN SNAT).")
+if is_single_arm_topo and (m:get("@global_forwarding[0]", "side_router_mode") or "0") ~= "1" then
+	sr_desc = sr_desc .. "<br /><span class='pw-text-accent' style='font-weight:600;'>● "
+		.. translate("Single-arm side-router topology detected (LAN gateway set without WAN interface): recommended to enable if domestic sites stall.")
+		.. "</span>"
+end
+o = s:option(Flag, "side_router_mode", translate("Single-Arm Side-Router Compatibility"), sr_desc)
+o.default = "0"
+o.rmempty = false
 
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings

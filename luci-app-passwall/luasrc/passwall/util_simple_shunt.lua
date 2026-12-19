@@ -836,9 +836,9 @@ function foreach_shunt_compat(node_t, callback)
 		if not target_node or target_node == "" then return end
 		if target_node == "_default" then
 			target_node = eff_def
-		elseif target_node == "_ai_sticky" then
-			local ai_cands = api.get_ai_sticky_candidates(1)
-			target_node = (ai_cands and ai_cands[1]) or eff_def
+		elseif api.is_dynamic_shunt_target(target_node) then
+			local dcands = api.get_dynamic_shunt_candidates(target_node, r.auto_keyword, 1)
+			target_node = (dcands and dcands[1]) or eff_def
 		end
 
 		-- If primary node was deleted, promote first valid fallback or mark blackhole
@@ -1193,7 +1193,7 @@ function build_singbox_simple(ctx)
 		return out_tag
 	end
 
-	local function resolve_row_outbound(rule_label, primary_id, fallback_ids, preproxy_id, is_default_row)
+	local function resolve_row_outbound(rule_label, primary_id, fallback_ids, preproxy_id, is_default_row, auto_kw)
 		if not primary_id or primary_id == "" then
 			return nil
 		end
@@ -1246,6 +1246,58 @@ function build_singbox_simple(ctx)
 				api.log(string.format("  - [简洁分流] 规则【%s】已启用 AI 纯净粘性选路（候选非港节点 %d 个，防跨区跳 IP）", rule_label, #ai_tags))
 			end
 			return track_proxy_tag(ai_grp)
+		elseif api.is_dynamic_shunt_target(primary_id) then
+			if is_returnhome then
+				return is_default_row and "direct" or "default"
+			end
+			local cache_k = "__dyn_" .. primary_id .. "|" .. tostring(auto_kw or "") .. "|" .. tostring(preproxy_id or "")
+			if group_tag_cache[cache_k] then
+				return group_tag_cache[cache_k]
+			end
+			local dyn_ids = api.get_dynamic_shunt_candidates(primary_id, auto_kw, 12, "sing-box")
+			local dyn_tags, dyn_seen = {}, {}
+			for _, did in ipairs(dyn_ids) do
+				local dtag = ensure_node_tag(did, preproxy_id)
+				if dtag and not dyn_seen[dtag] then
+					dyn_seen[dtag] = true
+					dyn_tags[#dyn_tags + 1] = dtag
+				end
+			end
+			if #dyn_tags == 0 then
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 规则【%s】动态节点池(%s)暂无匹配节点，自动平滑回退至默认出站", rule_label, primary_id))
+				end
+				return is_default_row and nil or "default"
+			elseif #dyn_tags == 1 then
+				group_tag_cache[cache_k] = dyn_tags[1]
+				return track_proxy_tag(dyn_tags[1])
+			end
+			group_count = group_count + 1
+			local dyn_grp = (primary_id ~= "_auto_keyword" and not preproxy_id)
+				and ("spl-" .. primary_id:gsub("^_", ""):gsub("_", "-"))
+				or ("spl-dyn-" .. group_count)
+			-- Prevent duplicate tag if another rule shares the same region tag
+			for _, ob in ipairs(outbounds) do
+				if ob.tag == dyn_grp then
+					group_tag_cache[cache_k] = dyn_grp
+					return track_proxy_tag(dyn_grp)
+				end
+			end
+			group_tag_cache[cache_k] = dyn_grp
+			table.insert(outbounds, {
+				type = "urltest",
+				tag = dyn_grp,
+				outbounds = dyn_tags,
+				url = health_url,
+				interval = health_interval,
+				tolerance = tolerance,
+				idle_timeout = idle_timeout,
+				interrupt_exist_connections = false,
+			})
+			if not ctx.no_run and ctx.run_in_global then
+				api.log(string.format("  - [简洁分流] 规则【%s】已启用动态节点池(%s，自动归集候选 %d 个)", rule_label, primary_id, #dyn_tags))
+			end
+			return track_proxy_tag(dyn_grp)
 		end
 
 		local valid_tags = {}
@@ -1511,7 +1563,7 @@ function build_singbox_simple(ctx)
 			}
 		end
 
-		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false)
+		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false, r.auto_keyword)
 		if not out_tag then return end
 		if out_tag == "default" then
 			out_tag = default_outbound_tag
@@ -1563,8 +1615,13 @@ function build_singbox_simple(ctx)
 		local inbound_tags = nil
 		if parsed_inb.has_spec then
 			inbound_tags = {}
-			if parsed_inb.want_tproxy and ctx.redir_port then
-				if ctx.tcp_proxy_way == "tproxy" then
+			if parsed_inb.want_tproxy and (ctx.redir_port or ctx.tun_mode) then
+				if ctx.tun_mode == "tun_full" then
+					inbound_tags[#inbound_tags + 1] = "psw-tun"
+				elseif ctx.tun_mode == "tun_hybrid" then
+					inbound_tags[#inbound_tags + 1] = (ctx.tcp_proxy_way == "tproxy") and "tproxy" or "redirect_tcp"
+					inbound_tags[#inbound_tags + 1] = "psw-tun"
+				elseif ctx.tcp_proxy_way == "tproxy" then
 					inbound_tags[#inbound_tags + 1] = "tproxy"
 				else
 					inbound_tags[#inbound_tags + 1] = "redirect_tcp"
@@ -1922,7 +1979,7 @@ function build_xray_simple(ctx)
 	end
 
 	-- Strict ordered multi-node failover via chained Xray balancers + loopback outbounds
-	local function resolve_row_outbound(rule_label, primary_id, fallback_ids, preproxy_id, is_default_row)
+	local function resolve_row_outbound(rule_label, primary_id, fallback_ids, preproxy_id, is_default_row, auto_kw)
 		if not primary_id or primary_id == "" then
 			return nil
 		end
@@ -1946,6 +2003,21 @@ function build_xray_simple(ctx)
 			local p_first = ai_ids[1]
 			local fb_rest = {}
 			for i = 2, #ai_ids do fb_rest[#fb_rest + 1] = ai_ids[i] end
+			return resolve_row_outbound(rule_label, p_first, fb_rest, preproxy_id, is_default_row)
+		elseif api.is_dynamic_shunt_target(primary_id) then
+			if is_returnhome then
+				return is_default_row and "direct" or "default"
+			end
+			local dyn_ids = api.get_dynamic_shunt_candidates(primary_id, auto_kw, 10, "xray")
+			if #dyn_ids == 0 then
+				if not ctx.no_run and ctx.run_in_global then
+					api.log(string.format("  - [简洁分流] 规则【%s】动态节点池(%s)暂无匹配节点，自动平滑回退至默认出站", rule_label, primary_id))
+				end
+				return is_default_row and nil or "default"
+			end
+			local p_first = dyn_ids[1]
+			local fb_rest = {}
+			for i = 2, #dyn_ids do fb_rest[#fb_rest + 1] = dyn_ids[i] end
 			return resolve_row_outbound(rule_label, p_first, fb_rest, preproxy_id, is_default_row)
 		end
 
@@ -2064,7 +2136,7 @@ function build_xray_simple(ctx)
 			end
 		end
 		local has_source = (#parsed_srcs.xray > 0)
-		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false)
+		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false, r.auto_keyword)
 		if not out_tag then return end
 		if out_tag == "default" then
 			out_tag = default_outbound_tag

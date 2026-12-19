@@ -1455,38 +1455,95 @@ function gen_config(var)
 		if version_ge_1_14_0 and not NO_RUN then
 			auto_udp_nat_max, auto_mem_limit = get_adaptive_mem_profile()
 		end
+		local tun_mode = var["tun_mode"]
+		if tun_mode ~= "tun_hybrid" and tun_mode ~= "tun_full" then
+			tun_mode = nil
+		end
 		if redir_port then
-			local inbound_tproxy = {
-				type = "tproxy",
-				tag = "tproxy",
-				listen = "::",
-				listen_port = tonumber(redir_port),
-				udp_nat_max = auto_udp_nat_max,
-			}
-			if tcp_proxy_way ~= "tproxy" then
-				local inbound = {
-					type = "redirect",
-					tag = "redirect_tcp",
-					listen = "::",
-					listen_port = tonumber(redir_port),
-				}
-				table.insert(inbounds, inbound)
+			if tun_mode == "tun_full" then
+				local tun_addrs = (api.uci_get_c("@global_forwarding[0]", "ipv6_tproxy") == "1")
+					and { "198.19.250.1/30", "fdfe:dcba:9876::1/126" }
+					or { "198.19.250.1/30" }
+				table.insert(inbounds, {
+					type = "tun",
+					tag = "psw-tun",
+					interface_name = "psw-tun",
+					address = tun_addrs,
+					mtu = 1480,
+					auto_route = false,
+					strict_route = false,
+					stack = "mixed",
+				})
 				table.insert(route.rules, {
 					action = "sniff",
-					inbound = inbound.tag,
+					inbound = "psw-tun",
 					timeout = "100ms"
 				})
+			elseif tun_mode == "tun_hybrid" then
+				local inbound_redir = {
+					type = (tcp_proxy_way == "tproxy") and "tproxy" or "redirect",
+					tag = (tcp_proxy_way == "tproxy") and "tproxy" or "redirect_tcp",
+					listen = "::",
+					listen_port = tonumber(redir_port),
+					network = (tcp_proxy_way == "tproxy") and "tcp" or nil,
+				}
+				table.insert(inbounds, inbound_redir)
+				table.insert(route.rules, {
+					action = "sniff",
+					inbound = inbound_redir.tag,
+					timeout = "100ms"
+				})
+				local tun_addrs = (api.uci_get_c("@global_forwarding[0]", "ipv6_tproxy") == "1")
+					and { "198.19.250.1/30", "fdfe:dcba:9876::1/126" }
+					or { "198.19.250.1/30" }
+				table.insert(inbounds, {
+					type = "tun",
+					tag = "psw-tun",
+					interface_name = "psw-tun",
+					address = tun_addrs,
+					mtu = 1480,
+					auto_route = false,
+					strict_route = false,
+					stack = "mixed",
+				})
+				table.insert(route.rules, {
+					action = "sniff",
+					inbound = "psw-tun",
+					timeout = "100ms"
+				})
+			else
+				local inbound_tproxy = {
+					type = "tproxy",
+					tag = "tproxy",
+					listen = "::",
+					listen_port = tonumber(redir_port),
+					udp_nat_max = auto_udp_nat_max,
+				}
+				if tcp_proxy_way ~= "tproxy" then
+					local inbound = {
+						type = "redirect",
+						tag = "redirect_tcp",
+						listen = "::",
+						listen_port = tonumber(redir_port),
+					}
+					table.insert(inbounds, inbound)
+					table.insert(route.rules, {
+						action = "sniff",
+						inbound = inbound.tag,
+						timeout = "100ms"
+					})
 
-				inbound_tproxy.tag = "tproxy_udp"
-				inbound_tproxy.network = "udp"
+					inbound_tproxy.tag = "tproxy_udp"
+					inbound_tproxy.network = "udp"
+				end
+
+				table.insert(inbounds, inbound_tproxy)
+				table.insert(route.rules, {
+					action = "sniff",
+					inbound = inbound_tproxy.tag,
+					timeout = "100ms"
+				})
 			end
-
-			table.insert(inbounds, inbound_tproxy)
-			table.insert(route.rules, {
-				action = "sniff",
-				inbound = inbound_tproxy.tag,
-				timeout = "100ms"
-			})
 		end
 
 		function get_node_by_id(node_id)
@@ -1792,6 +1849,17 @@ function gen_config(var)
 				api.fs.writefile(api.TMP_PATH .. "/clash_api_nodes.list", (#native_ids > 0) and (table.concat(native_ids, "\n") .. "\n") or "")
 				smart_selector_tag = "psw-smart"
 			end
+		elseif run_in_global and not NO_RUN then
+			local api_port = api.get_cache_var("CLASH_API_PORT")
+			if api_port and api_port ~= "" then
+				local secret_file = api.TMP_PATH .. "/clash_api.secret"
+				local api_secret = api.fs.access(secret_file) and api.trim(api.fs.readfile(secret_file) or "") or ""
+				if not experimental then experimental = {} end
+				experimental.clash_api = {
+					external_controller = "127.0.0.1:" .. tostring(api_port),
+					secret = (api_secret ~= "") and api_secret or nil,
+				}
+			end
 		end
 
 		if node and node.protocol == "_shunt" then
@@ -1809,6 +1877,7 @@ function gen_config(var)
 				singbox_settings = singbox_settings,
 				redir_port = redir_port,
 				tcp_proxy_way = tcp_proxy_way,
+				tun_mode = tun_mode,
 				local_socks_port = local_socks_port,
 				tcp_proxy_drop_ports = tcp_proxy_drop_ports,
 				udp_proxy_drop_ports = udp_proxy_drop_ports,

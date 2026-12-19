@@ -31,6 +31,7 @@ IPSET_BLOCK6="psw_block6"
 # ASCII code for PSW1.Use whatever,just not the same.
 # Keep the 0x00ff0000 field clear to avoid Tailscale connmark restoration.
 FWMARK="0x50005731"
+TUN_FWMARK="0x50005732"
 
 ipt=$(command -v iptables-legacy || command -v iptables)
 ip6t=$(command -v ip6tables-legacy || command -v ip6tables)
@@ -163,6 +164,13 @@ RULE_LAST_INDEX() {
 }
 
 REDIRECT() {
+	local _tun_m=$(get_cache_var "ACTIVE_TUN_MODE")
+	if [ -n "$_tun_m" ] && [ -n "$REDIR_PORT" ] && [ "$1" = "$REDIR_PORT" ]; then
+		if [ "$_tun_m" = "tun_full" ] || { [ "$_tun_m" = "tun_hybrid" ] && [ "$2" = "TPROXY" ]; }; then
+			echo "-m mark --mark ${FWMARK} -j MARK --set-mark ${TUN_FWMARK}"
+			return
+		fi
+	fi
 	local s="-j REDIRECT"
 	[ -n "$1" ] && {
 		local s="$s --to-ports $1"
@@ -660,11 +668,13 @@ load_acl() {
 		}
 
 		local DNS_REDIRECT
-		[ $(config_n_get @global[0] dns_redirect "1") = "1" ] && DNS_REDIRECT=53
-		if [ -n "$NODE" ] && ([ -n "${TCP_PROXY_MODE}" ] || [ -n "${UDP_PROXY_MODE}" ]); then
-			[ -n "${DNS_REDIRECT_PORT}" ] && DNS_REDIRECT=${DNS_REDIRECT_PORT}
-		else
-			[ -n "${DIRECT_DNSMASQ_PORT}" ] && DNS_REDIRECT=${DIRECT_DNSMASQ_PORT}
+		if [ "${DNS_COOP_ENABLE:-0}" != "1" ]; then
+			[ $(config_n_get @global[0] dns_redirect "1") = "1" ] && DNS_REDIRECT=53
+			if [ -n "$NODE" ] && ([ -n "${TCP_PROXY_MODE}" ] || [ -n "${UDP_PROXY_MODE}" ]); then
+				[ -n "${DNS_REDIRECT_PORT}" ] && DNS_REDIRECT=${DNS_REDIRECT_PORT}
+			else
+				[ -n "${DIRECT_DNSMASQ_PORT}" ] && DNS_REDIRECT=${DIRECT_DNSMASQ_PORT}
+			fi
 		fi
 
 		if [ -n "$DNS_REDIRECT" ]; then
@@ -1576,6 +1586,31 @@ add_firewall_rule() {
 
 	filter_direct_node_list > /dev/null 2>&1 &
 
+	if [ "$(get_cache_var "SIDE_ROUTER_MODE")" = "1" ]; then
+		local _lan_if=$(uci -q get network.lan.device || uci -q get network.lan.device || echo "br-lan")
+		[ -n "$_lan_if" ] && $ipt_f -I FORWARD 1 -i "$_lan_if" -o "$_lan_if" -m conntrack --ctstate INVALID -j ACCEPT $(comment "PSW_SIDE_ROUTER")
+		echolog "  - 单臂旁路由兼容：已豁免同网桥三角路径无效包丢弃并保留局域网真实源 IP"
+	fi
+	local _active_tun=$(get_cache_var "ACTIVE_TUN_MODE")
+	if [ -n "$_active_tun" ]; then
+		$ipt_f -I FORWARD 1 -o psw-tun -j ACCEPT $(comment "PSW_TUN")
+		$ipt_f -I FORWARD 1 -i psw-tun -j ACCEPT $(comment "PSW_TUN")
+		$ipt_m -I PREROUTING 1 -i psw-tun -j RETURN $(comment "PSW")
+		$ipt_n -I PREROUTING 1 -i psw-tun -j RETURN $(comment "PSW")
+		local _tw=0
+		while [ "$_tw" -lt 12 ] && ! ip link show psw-tun >/dev/null 2>&1; do
+			sleep 0.25 2>/dev/null || sleep 1
+			_tw=$((_tw + 1))
+		done
+		if ip link show psw-tun >/dev/null 2>&1; then
+			ip link set psw-tun up 2>/dev/null
+			sysctl -w net.ipv4.conf.psw-tun.rp_filter=0 >/dev/null 2>&1
+			ip route replace default dev psw-tun table 105 2>/dev/null
+			ip rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
+			ip rule add fwmark ${TUN_FWMARK} table 105 pref 105 2>/dev/null
+		fi
+	fi
+
 	local direct_ipt
 	for direct_ipt in "$ipt_n" "$ipt_m" "$ip6t_n" "$ip6t_m"; do
 		$direct_ipt -I OUTPUT $(comment "PSW_DIRECT") -m owner --gid-owner $DIRECT_GID -j RETURN
@@ -1607,7 +1642,7 @@ delete_iptables_batch() {
 			if ($0 ~ (" -(j|g) " psw_chain "$") || / -m comment --comment "?(PSW|PSW_DNS|PSW_DIRECT|mangle-OUTPUT-PSW)"?( |$)/)
 				emit("-D" substr($0, 3))
 		}
-		table == "*filter" && $1 == "-A" && $2 ~ /^(FORWARD|INPUT|OUTPUT)$/ && / -m comment --comment "?PSW_REJECT"?( |$)/ {
+		table == "*filter" && $1 == "-A" && $2 ~ /^(FORWARD|INPUT|OUTPUT)$/ && / -m comment --comment "?(PSW_REJECT|PSW_SIDE_ROUTER|PSW_TUN)"?( |$)/ {
 			emit("-D" substr($0, 3))
 		}
 		$0 == "COMMIT" {

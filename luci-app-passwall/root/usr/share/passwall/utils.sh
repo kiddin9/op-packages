@@ -555,6 +555,10 @@ delete_ip2route() {
 			done
 		done
 	}
+	ip rule del fwmark 0x50005732 table 105 2>/dev/null
+	ip route flush table 105 2>/dev/null
+	ip -6 rule del fwmark 0x50005732 table 105 2>/dev/null
+	ip -6 route flush table 105 2>/dev/null
 }
 
 shell_quote() {

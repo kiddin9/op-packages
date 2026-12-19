@@ -243,16 +243,31 @@ local is_rh_rule = api.is_returnhome_mode()
 local r_node = s:option(ListValue, "node", translate("Node"),
 	translate("Primary target outbound for traffic matching any condition above (OR logic)."))
 r_node.template = m:template_path("/cbi/nodes_listvalue")
-r_node.group = is_rh_rule and { "", "", "", "" } or { "", "", "", "", "" }
-r_node:value("", translate("Close (Not use)"))
-r_node:value("_default", translate("Use default outbound node"))
-if not is_rh_rule then
-	r_node:value("_ai_sticky", translate("AI Clean Sticky (Auto Non-HK / Anti-Ban)"))
+r_node.group = {}
+local function add_builtin_rnode(k, lbl, grp)
+	r_node:value(k, lbl)
+	r_node.group[#r_node.group + 1] = grp or ""
 end
-r_node:value("_direct", translate("Direct Connection"))
-r_node:value("_blackhole", translate("Blackhole (Block)"))
+add_builtin_rnode("", translate("Close (Not use)"), "")
+add_builtin_rnode("_default", translate("Use default outbound node"), "")
+if not is_rh_rule then
+	local dyn_grp_lbl = translate("Dynamic Auto-Optimal Pools")
+	add_builtin_rnode("_ai_sticky", translate("AI Clean Sticky (Auto Non-HK / Anti-Ban)"), dyn_grp_lbl)
+	for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+		add_builtin_rnode(dt.key, translate(dt.label), dyn_grp_lbl)
+	end
+end
+add_builtin_rnode("_direct", translate("Direct Connection"), "")
+add_builtin_rnode("_blackhole", translate("Blackhole (Block)"), "")
 r_node.default = "_default"
 r_node.rmempty = false
+
+if not is_rh_rule then
+	local r_kw = s:option(Value, "auto_keyword", translate("Dynamic Match Keywords"),
+		translate("Match subscription nodes whose remarks contain any keyword (use '|' to separate multiple keywords, e.g. IEPL|专线|家宽). Automatically updates when subscriptions refresh."))
+	r_kw.placeholder = "IEPL|专线|新加坡"
+	r_kw:depends("node", "_auto_keyword")
+end
 
 local r_fb = s:option(DynamicList, "fallback_nodes", translate("Fallback Nodes"),
 	translate("Ordered failover nodes (drag to reorder priority). Automatically used in sequence when the primary node fails health checks."))

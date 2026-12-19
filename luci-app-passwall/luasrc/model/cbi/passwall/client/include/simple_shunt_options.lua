@@ -408,22 +408,45 @@ o.cfgvalue = function(self, section)
 	local title = util.pcdata(r.remarks or section)
 	local summary = util.pcdata(simple_util.summarize_rule(r))
 	local edit_href = s2.extedit:format(section)
+	local dyn_pill = ""
+	if not is_returnhome and r.enabled ~= "0" and api.is_dynamic_shunt_target(r.node) then
+		local cands = api.get_dynamic_shunt_candidates(r.node, r.auto_keyword, 12)
+		if not cands or #cands == 0 then
+			dyn_pill = string.format(
+				' <span class="pw-pill pw-pill-amber" style="font-size:11px;padding:1px 6px;" title="%s">%s</span>',
+				util.pcdata(translate("No matching nodes in current pool; automatically falls back to Default Outbound without interrupting traffic")),
+				util.pcdata(translate("No match · Fallback Default")))
+		else
+			local kw_note = (r.node == "_auto_keyword" and r.auto_keyword and r.auto_keyword ~= "") and (" · " .. util.pcdata(r.auto_keyword)) or ""
+			dyn_pill = string.format(
+				' <span class="pw-pill pw-pill-blue" style="font-size:11px;padding:1px 6px;">%s%s</span>',
+				util.pcdata(string.format(translate("%d nodes matched"), #cands)), kw_note)
+		end
+	end
 	return string.format(
-		'<a href="%s" style="font-weight:600;">%s</a><div style="font-size:12px;opacity:0.75;margin-top:2px;white-space:normal;">%s</div>',
-		edit_href, title, summary
+		'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;"><a href="%s" style="font-weight:600;">%s</a>%s</div><div style="font-size:12px;opacity:0.75;margin-top:2px;white-space:normal;">%s</div>',
+		edit_href, title, dyn_pill, summary
 	)
 end
 
 local r_node = s2:option(ListValue, "node", translate("Node"))
 r_node.template = m:template_path("/cbi/nodes_listvalue")
-r_node.group = is_returnhome and { "", "", "", "" } or { "", "", "", "", "" }
-r_node:value("", translate("Close (Not use)"))
-r_node:value("_default", translate("Use default outbound node"))
-if not is_returnhome then
-	r_node:value("_ai_sticky", translate("AI Clean Sticky (Auto Non-HK / Anti-Ban)"))
+r_node.group = {}
+local function add_row_rnode(k, lbl, grp)
+	r_node:value(k, lbl)
+	r_node.group[#r_node.group + 1] = grp or ""
 end
-r_node:value("_direct", translate("Direct Connection"))
-r_node:value("_blackhole", translate("Blackhole (Block)"))
+add_row_rnode("", translate("Close (Not use)"), "")
+add_row_rnode("_default", translate("Use default outbound node"), "")
+if not is_returnhome then
+	local dyn_grp_lbl = translate("Dynamic Auto-Optimal Pools")
+	add_row_rnode("_ai_sticky", translate("AI Clean Sticky (Auto Non-HK / Anti-Ban)"), dyn_grp_lbl)
+	for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+		add_row_rnode(dt.key, translate(dt.label), dyn_grp_lbl)
+	end
+end
+add_row_rnode("_direct", translate("Direct Connection"), "")
+add_row_rnode("_blackhole", translate("Blackhole (Block)"), "")
 r_node.default = "_default"
 r_node.rmempty = false
 

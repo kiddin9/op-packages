@@ -866,18 +866,33 @@ function parse_clash_sub_info(headers)
 		end
 	end
 
+	local used = upload + download
 	local rem_traffic = format_size(remain)
+	local used_traffic = (total > 0) and format_size(used) or nil
+	local total_traffic = (total > 0) and format_size(total) or nil
+	local used_pct = nil
+	if total > 0 then
+		local pct = math.floor((used * 100) / total + 0.5)
+		if pct < 0 then pct = 0 elseif pct > 100 then pct = 100 end
+		used_pct = tostring(pct)
+	end
 
 	local expired_date
+	local expire_ts = nil
 	if expire and expire > 0 then
 		local t = os.date("*t", expire)
-		expired_date = string.format("%d-%d-%d", t.year, t.month, t.day)
+		expired_date = string.format("%04d-%02d-%02d", t.year, t.month, t.day)
+		expire_ts = tostring(expire)
 	else
 		expired_date = "长期有效"
 	end
 
 	return {
 		rem_traffic = rem_traffic,
+		used_traffic = used_traffic,
+		total_traffic = total_traffic,
+		used_pct = used_pct,
+		expire_ts = expire_ts,
 		expired_date = expired_date
 	}
 end

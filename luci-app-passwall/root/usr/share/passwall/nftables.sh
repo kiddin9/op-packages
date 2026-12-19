@@ -48,6 +48,7 @@ NFTSET_SHUNT6_STATIC="${NFTSET_SHUNT6}_static"
 # ASCII code for PSW1.Use whatever,just not the same.
 # Keep the 0x00ff0000 field clear to avoid Tailscale connmark restoration.
 FWMARK="0x50005731"
+TUN_FWMARK="0x50005732"
 
 FWI=$(uci -q get firewall.passwall.path 2>/dev/null)
 FAKE_IP="198.18.0.0/16"
@@ -135,6 +136,13 @@ RULE_LAST_INDEX() {
 }
 
 REDIRECT() {
+	local _tun_m=$(get_cache_var "ACTIVE_TUN_MODE")
+	if [ -n "$_tun_m" ] && [ -n "$REDIR_PORT" ] && [ "$1" = "$REDIR_PORT" ]; then
+		if [ "$_tun_m" = "tun_full" ] || { [ "$_tun_m" = "tun_hybrid" ] && [ -n "$2" ]; }; then
+			echo "counter meta mark ${FWMARK} meta mark set ${TUN_FWMARK} accept"
+			return
+		fi
+	fi
 	local s="counter redirect"
 	[ -n "$1" ] && {
 		local s="$s to :$1"
@@ -712,11 +720,13 @@ load_acl() {
 		}
 
 		local DNS_REDIRECT
-		[ $(config_n_get @global[0] dns_redirect "1") = "1" ] && DNS_REDIRECT=53
-		if [ -n "$NODE" ] && ([ -n "${TCP_PROXY_MODE}" ] || [ -n "${UDP_PROXY_MODE}" ]); then
-			[ -n "${DNS_REDIRECT_PORT}" ] && DNS_REDIRECT=${DNS_REDIRECT_PORT}
-		else
-			[ -n "${DIRECT_DNSMASQ_PORT}" ] && DNS_REDIRECT=${DIRECT_DNSMASQ_PORT}
+		if [ "${DNS_COOP_ENABLE:-0}" != "1" ]; then
+			[ $(config_n_get @global[0] dns_redirect "1") = "1" ] && DNS_REDIRECT=53
+			if [ -n "$NODE" ] && ([ -n "${TCP_PROXY_MODE}" ] || [ -n "${UDP_PROXY_MODE}" ]); then
+				[ -n "${DNS_REDIRECT_PORT}" ] && DNS_REDIRECT=${DNS_REDIRECT_PORT}
+			else
+				[ -n "${DIRECT_DNSMASQ_PORT}" ] && DNS_REDIRECT=${DIRECT_DNSMASQ_PORT}
+			fi
 		fi
 
 		if [ -n "$DNS_REDIRECT" ]; then
@@ -994,16 +1004,26 @@ mwan3_start() {
 
 del_fw4_flow_offload_bypass() {
 	local h
-	for h in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/PSW_FLOW_BYPASS/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
+	for h in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/PSW_FLOW_BYPASS|PSW_SIDE_ROUTER|PSW_TUN/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
 		nft delete rule inet fw4 forward handle "$h" 2>/dev/null
 	done
 }
 
 add_fw4_flow_offload_bypass() {
 	del_fw4_flow_offload_bypass
+	nft list chain inet fw4 forward >/dev/null 2>&1 || return 0
+	if [ "$(get_cache_var "SIDE_ROUTER_MODE")" = "1" ]; then
+		local _lan_if=$(uci -q get network.lan.device || uci -q get network.lan.device || echo "br-lan")
+		[ -n "$_lan_if" ] && nft "insert rule inet fw4 forward iifname \"${_lan_if}\" oifname \"${_lan_if}\" ct state invalid counter accept comment \"PSW_SIDE_ROUTER\"" 2>/dev/null
+	fi
+	if [ -n "$(get_cache_var "ACTIVE_TUN_MODE")" ]; then
+		nft "insert rule inet fw4 forward oifname \"psw-tun\" counter accept comment \"PSW_TUN\"" 2>/dev/null
+		nft "insert rule inet fw4 forward iifname \"psw-tun\" counter accept comment \"PSW_TUN\"" 2>/dev/null
+	fi
 	if nft list chain inet fw4 forward 2>/dev/null | grep -q "flow add"; then
 		insert_rule_before "inet fw4" "forward" "flow add" "meta mark ${FWMARK} counter accept comment \"PSW_FLOW_BYPASS\"" 2>/dev/null
 		insert_rule_before "inet fw4" "forward" "flow add" "ct mark ${FWMARK} counter accept comment \"PSW_FLOW_BYPASS\"" 2>/dev/null
+		[ -n "$(get_cache_var "ACTIVE_TUN_MODE")" ] && insert_rule_before "inet fw4" "forward" "flow add" "meta mark ${TUN_FWMARK} counter accept comment \"PSW_FLOW_BYPASS\"" 2>/dev/null
 	fi
 }
 
@@ -1277,7 +1297,7 @@ add_firewall_rule() {
 	nft "flush chain $NFTABLE_NAME PSW_DNS"
 	nft "add chain $NFTABLE_NAME PSW_DNS_BLOCK6"
 	nft "flush chain $NFTABLE_NAME PSW_DNS_BLOCK6"
-	if [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
+	if [ "${DNS_COOP_ENABLE:-0}" != "1" ] && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ]; then
 		nft "add rule $NFTABLE_NAME mangle_prerouting ip6 saddr @${NFTSET_LAN6} meta l4proto { tcp, udp } th dport 853 jump PSW_DNS_BLOCK6 comment \"PSW_DNS\""
 	fi
 	if [ "$v6_guard_active" = "1" ]; then
@@ -1299,7 +1319,12 @@ add_firewall_rule() {
 		echolog "  - 双栈防漏护盾：已启用（国内 IPv6 满速直连保留，海外 IPv6 快速回落代理 IPv4）"
 	fi
 	[ "$webrtc_guard_active" = "1" ] && echolog "  - WebRTC 防漏保护：已启用（阻断公共 STUN 旁路探测真实宽带 IP）"
-	if [ $(config_n_get @global[0] dns_redirect "1") = "0" ]; then
+	if [ "${DNS_COOP_ENABLE:-0}" = "1" ]; then
+		if [ "$ENABLED_ACLS" = "1" ]; then
+			nft "insert rule $NFTABLE_NAME dstnat ip saddr @${NFTSET_LAN} jump PSW_DNS"
+			nft "insert rule $NFTABLE_NAME dstnat ip6 saddr @${NFTSET_LAN6} jump PSW_DNS"
+		fi
+	elif [ $(config_n_get @global[0] dns_redirect "1") = "0" ]; then
 		#Only hijack when dest address is local IP
 		nft "insert rule $NFTABLE_NAME dstnat ip saddr @${NFTSET_LAN} ip daddr @${NFTSET_LOCAL} jump PSW_DNS"
 		nft "insert rule $NFTABLE_NAME dstnat ip6 saddr @${NFTSET_LAN6} ip6 daddr @${NFTSET_LOCAL6} jump PSW_DNS"
@@ -1680,6 +1705,44 @@ add_firewall_rule() {
 
 	filter_direct_node_list > /dev/null 2>&1 &
 
+	local _active_tun=$(get_cache_var "ACTIVE_TUN_MODE")
+	if [ -n "$_active_tun" ]; then
+		nft "insert rule $NFTABLE_NAME mangle_prerouting iifname \"psw-tun\" counter return comment \"PSW_TUN\""
+		nft "insert rule $NFTABLE_NAME dstnat iifname \"psw-tun\" counter return comment \"PSW_TUN\""
+		if [ "$_nft_rh" != "1" ]; then
+			nft "add chain $NFTABLE_NAME PSW_ICMP"
+			nft "flush chain $NFTABLE_NAME PSW_ICMP"
+			nft "add rule $NFTABLE_NAME PSW_ICMP ip daddr @$NFTSET_LOCAL counter return"
+			nft "add rule $NFTABLE_NAME PSW_ICMP ip daddr @$NFTSET_LAN counter return"
+			nft "add rule $NFTABLE_NAME PSW_ICMP ip daddr @$NFTSET_VPS counter return"
+			nft_rule_dual "PSW_ICMP" "ip daddr" "$NFTSET_WHITE" "counter return"
+			nft_rule_dual "PSW_ICMP" "ip daddr" "$NFTSET_CHN" "counter return"
+			nft "add rule $NFTABLE_NAME PSW_ICMP ip protocol icmp icmp type echo-request counter meta mark set ${TUN_FWMARK} accept"
+			nft "add rule $NFTABLE_NAME mangle_prerouting ip saddr @${NFTSET_LAN} ip protocol icmp jump PSW_ICMP comment \"PSW_TUN\""
+		fi
+		nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} ip protocol udp counter meta mark set ${TUN_FWMARK} comment \"PSW_OUTPUT_MANGLE\""
+		[ "$_active_tun" = "tun_full" ] && nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} ip protocol tcp counter meta mark set ${TUN_FWMARK} comment \"PSW_OUTPUT_MANGLE\""
+		local _tw=0
+		while [ "$_tw" -lt 12 ] && ! ip link show psw-tun >/dev/null 2>&1; do
+			sleep 0.25 2>/dev/null || sleep 1
+			_tw=$((_tw + 1))
+		done
+		if ip link show psw-tun >/dev/null 2>&1; then
+			ip link set psw-tun up 2>/dev/null
+			sysctl -w net.ipv4.conf.psw-tun.rp_filter=0 >/dev/null 2>&1
+			ip route replace default dev psw-tun table 105 2>/dev/null
+			ip rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
+			ip rule add fwmark ${TUN_FWMARK} table 105 pref 105 2>/dev/null
+			if [ "$PROXY_IPV6" = "1" ]; then
+				ip -6 route replace default dev psw-tun table 105 2>/dev/null
+				ip -6 rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
+				ip -6 rule add fwmark ${TUN_FWMARK} table 105 pref 105 2>/dev/null
+			fi
+		fi
+	fi
+	add_fw4_flow_offload_bypass
+	[ "$(get_cache_var "SIDE_ROUTER_MODE")" = "1" ] && echolog "  - 单臂旁路由兼容：已豁免同网桥三角路径无效包丢弃并保留局域网真实源 IP"
+
 	nft "insert rule $NFTABLE_NAME mangle_output meta skgid $DIRECT_GID counter return comment \"PSW_DIRECT\""
 	nft "insert rule $NFTABLE_NAME nat_output meta skgid $DIRECT_GID counter return comment \"PSW_DIRECT\""
 
@@ -1757,9 +1820,13 @@ del_firewall_rule() {
 
 	ip rule del fwmark ${FWMARK} 2>/dev/null
 	ip route del local 0.0.0.0/0 dev lo table 999 2>/dev/null
+	ip rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
+	ip route flush table 105 2>/dev/null
 
 	ip -6 rule del fwmark ${FWMARK} 2>/dev/null
 	ip -6 route del local ::/0 dev lo table 999 2>/dev/null
+	ip -6 rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
+	ip -6 route flush table 105 2>/dev/null
 
 	del_fw4_flow_offload_bypass
 	del_script_mwan3
