@@ -1586,11 +1586,6 @@ add_firewall_rule() {
 
 	filter_direct_node_list > /dev/null 2>&1 &
 
-	if [ "$(get_cache_var "SIDE_ROUTER_MODE")" = "1" ]; then
-		local _lan_if=$(uci -q get network.lan.device || uci -q get network.lan.device || echo "br-lan")
-		[ -n "$_lan_if" ] && $ipt_f -I FORWARD 1 -i "$_lan_if" -o "$_lan_if" -m conntrack --ctstate INVALID -j ACCEPT $(comment "PSW_SIDE_ROUTER")
-		echolog "  - 单臂旁路由兼容：已豁免同网桥三角路径无效包丢弃并保留局域网真实源 IP"
-	fi
 	local _active_tun=$(get_cache_var "ACTIVE_TUN_MODE")
 	if [ -n "$_active_tun" ]; then
 		$ipt_f -I FORWARD 1 -o psw-tun -j ACCEPT $(comment "PSW_TUN")
@@ -1642,7 +1637,7 @@ delete_iptables_batch() {
 			if ($0 ~ (" -(j|g) " psw_chain "$") || / -m comment --comment "?(PSW|PSW_DNS|PSW_DIRECT|mangle-OUTPUT-PSW)"?( |$)/)
 				emit("-D" substr($0, 3))
 		}
-		table == "*filter" && $1 == "-A" && $2 ~ /^(FORWARD|INPUT|OUTPUT)$/ && / -m comment --comment "?(PSW_REJECT|PSW_SIDE_ROUTER|PSW_TUN)"?( |$)/ {
+		table == "*filter" && $1 == "-A" && $2 ~ /^(FORWARD|INPUT|OUTPUT)$/ && / -m comment --comment "?(PSW_REJECT|PSW_TUN)"?( |$)/ {
 			emit("-D" substr($0, 3))
 		}
 		$0 == "COMMIT" {

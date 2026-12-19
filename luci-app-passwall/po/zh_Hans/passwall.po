@@ -3796,14 +3796,6 @@ msgstr "游戏联机混合模式（TCP Redirect + UDP/ICMP 虚拟网卡 TUN）"
 msgid "Full Virtual NIC Mode (TCP/UDP/ICMP Sing-Box TUN · No TProxy Module Needed)"
 msgstr "全量虚拟网卡模式（TCP/UDP/ICMP Sing-Box TUN · 免 TProxy 内核模块）"
 
-msgid "Single-Arm Side-Router Compatibility"
-msgstr "单臂旁路由兼容模式"
-
-msgid "Fix domestic web page stalls and WeChat image timeouts caused by asymmetric routing in single-arm side-router setups, while preserving real LAN device source IPs (no global LAN SNAT)."
-msgstr "修复主路由 + 旁路由同网段单臂拓扑下因国内三角不对称路由引发的网页半开断流与微信发图超时，同时 100% 保留局域网设备真实源 IP（无需开启全局 LAN SNAT 伪装）。"
-
-msgid "Single-arm side-router topology detected (LAN gateway set without WAN interface): recommended to enable if domestic sites stall."
-msgstr "检测到当前设备处于单臂旁路由拓扑（未配置独立 WAN 口且 LAN 指定了上级网关），如遇国内网页偶发卡顿建议开启。"
 
 msgid "Live Connections"
 msgstr "实时连接"

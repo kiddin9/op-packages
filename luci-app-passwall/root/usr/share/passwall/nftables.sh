@@ -1004,7 +1004,7 @@ mwan3_start() {
 
 del_fw4_flow_offload_bypass() {
 	local h
-	for h in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/PSW_FLOW_BYPASS|PSW_SIDE_ROUTER|PSW_TUN/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
+	for h in $(nft -a list chain inet fw4 forward 2>/dev/null | awk '/PSW_FLOW_BYPASS|PSW_TUN/ {for(i=1;i<=NF;i++) if($i=="handle") print $(i+1)}'); do
 		nft delete rule inet fw4 forward handle "$h" 2>/dev/null
 	done
 }
@@ -1012,10 +1012,6 @@ del_fw4_flow_offload_bypass() {
 add_fw4_flow_offload_bypass() {
 	del_fw4_flow_offload_bypass
 	nft list chain inet fw4 forward >/dev/null 2>&1 || return 0
-	if [ "$(get_cache_var "SIDE_ROUTER_MODE")" = "1" ]; then
-		local _lan_if=$(uci -q get network.lan.device || uci -q get network.lan.device || echo "br-lan")
-		[ -n "$_lan_if" ] && nft "insert rule inet fw4 forward iifname \"${_lan_if}\" oifname \"${_lan_if}\" ct state invalid counter accept comment \"PSW_SIDE_ROUTER\"" 2>/dev/null
-	fi
 	if [ -n "$(get_cache_var "ACTIVE_TUN_MODE")" ]; then
 		nft "insert rule inet fw4 forward oifname \"psw-tun\" counter accept comment \"PSW_TUN\"" 2>/dev/null
 		nft "insert rule inet fw4 forward iifname \"psw-tun\" counter accept comment \"PSW_TUN\"" 2>/dev/null
@@ -1741,7 +1737,6 @@ add_firewall_rule() {
 		fi
 	fi
 	add_fw4_flow_offload_bypass
-	[ "$(get_cache_var "SIDE_ROUTER_MODE")" = "1" ] && echolog "  - 单臂旁路由兼容：已豁免同网桥三角路径无效包丢弃并保留局域网真实源 IP"
 
 	nft "insert rule $NFTABLE_NAME mangle_output meta skgid $DIRECT_GID counter return comment \"PSW_DIRECT\""
 	nft "insert rule $NFTABLE_NAME nat_output meta skgid $DIRECT_GID counter return comment \"PSW_DIRECT\""

@@ -10,6 +10,10 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 <link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css" />
 <script src="<%=resource%>/view/<%=api.appname%>/pw-native.js"></script>
 <style>
+	.pw-log-tabmenu {
+		flex-wrap: wrap !important;
+		row-gap: 6px;
+	}
 	.pw-log-tabmenu > li > a {
 		display: inline-flex !important;
 		align-items: center;
@@ -279,7 +283,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			}
 			var outCls = r.is_direct ? "pw-pill-slate" : "pw-pill-blue";
 			var actTd = (pwConnCanClose && r.id)
-				? ('<input type="button" class="btn cbi-button cbi-button-remove" style="padding:1px 7px;font-size:11.5px;" onclick="pwCloseConnection('' + pwEsc(r.id) + '')" value="×" title="<%:Disconnect%>" />')
+				? ('<input type="button" class="btn cbi-button cbi-button-remove" style="padding:1px 7px;font-size:11.5px;" data-cid="' + pwEsc(r.id) + '" onclick="pwCloseConnection(this.getAttribute(&quot;data-cid&quot;))" value="×" title="<%:Disconnect%>" />')
 				: "";
 			html += '<tr class="tr cbi-section-table-row cbi-rowstyle-' + (i % 2 + 1) + '">'
 				+ '<td class="td" style="text-align:left;">' + srcHtml + '</td>'

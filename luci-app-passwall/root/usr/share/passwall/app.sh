@@ -2501,14 +2501,6 @@ start() {
 		grep -Eh "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*1([[:space:]]*(#.*)?)?$" /etc/sysctl.conf /etc/sysctl.d/*.conf 2>/dev/null | grep -q .
 	}
 	if [ "$ENABLED_DEFAULT_ACL" = 1 ] || [ "$ENABLED_ACLS" = 1 ]; then
-		local _sr_bak_file="/var/run/${CONFIG}_siderouter_redir.bak"
-		if [ -f "$_sr_bak_file" ]; then
-			local bak_sr_all="" bak_sr_def=""
-			. "$_sr_bak_file" 2>/dev/null
-			[ -n "$bak_sr_all" ] && sysctl -w "net.ipv4.conf.all.send_redirects=${bak_sr_all}" >/dev/null 2>&1
-			[ -n "$bak_sr_def" ] && sysctl -w "net.ipv4.conf.default.send_redirects=${bak_sr_def}" >/dev/null 2>&1
-			rm -f "$_sr_bak_file"
-		fi
 		local _br_bak_file="/var/run/${CONFIG}_bridge_nf.bak"
 		if [ ! -f "$_br_bak_file" ]; then
 			bridge_nf_ipt=$(sysctl -e -n net.bridge.bridge-nf-call-iptables 2>/dev/null)
@@ -2523,21 +2515,6 @@ start() {
 		fi
 		if { [ "$PROXY_IPV6" = "1" ] || [ "${IPV6_LEAK_GUARD:-0}" = "1" ]; } && ! has_explicit_sysctl_one "net.bridge.bridge-nf-call-ip6tables"; then
 			sysctl -w net.bridge.bridge-nf-call-ip6tables=0 >/dev/null 2>&1
-		fi
-		if [ "${SIDE_ROUTER_MODE:-0}" = "1" ]; then
-			local _sr_bak_file="/var/run/${CONFIG}_siderouter_redir.bak"
-			if [ ! -f "$_sr_bak_file" ]; then
-				local _sr_all=$(sysctl -e -n net.ipv4.conf.all.send_redirects 2>/dev/null)
-				local _sr_def=$(sysctl -e -n net.ipv4.conf.default.send_redirects 2>/dev/null)
-				{
-					[ -n "$_sr_all" ] && echo "bak_sr_all=${_sr_all}"
-					[ -n "$_sr_def" ] && echo "bak_sr_def=${_sr_def}"
-				} > "$_sr_bak_file" 2>/dev/null
-			fi
-			sysctl -w net.ipv4.conf.all.send_redirects=0 >/dev/null 2>&1
-			sysctl -w net.ipv4.conf.default.send_redirects=0 >/dev/null 2>&1
-			local _lan_if=$(uci -q get network.lan.device || uci -q get network.lan.device || echo "br-lan")
-			[ -n "$_lan_if" ] && sysctl -w "net.ipv4.conf.${_lan_if}.send_redirects=0" >/dev/null 2>&1
 		fi
 	fi
 
@@ -2790,7 +2767,6 @@ get_config() {
 	DNS_REDIRECT=$(config_n_get @global[0] dns_redirect 1)
 	DNS_COOP_ENABLE=$(config_n_get @global[0] dns_coop_enable 0)
 	DNS_COOP_PORT=$(config_n_get @global[0] dns_coop_port 1153)
-	SIDE_ROUTER_MODE=$(config_n_get @global_forwarding[0] side_router_mode 0)
 	PROXY_ENGINE=$(config_n_get @global_forwarding[0] proxy_engine standard)
 	if [ "$PROXY_ENGINE" = "tun_hybrid" ] || [ "$PROXY_ENGINE" = "tun_full" ]; then
 		local _g_ntype=$(echo $(config_n_get "$NODE" type) | tr 'A-Z' 'a-z')
@@ -2802,7 +2778,6 @@ get_config() {
 		fi
 	fi
 	set_cache_var "DNS_COOP_ENABLE" "$DNS_COOP_ENABLE"
-	set_cache_var "SIDE_ROUTER_MODE" "$SIDE_ROUTER_MODE"
 	set_cache_var "PROXY_ENGINE" "$PROXY_ENGINE"
 
 	REDIRECT_LIST="socks ssr sing-box xray naiveproxy hysteria2"

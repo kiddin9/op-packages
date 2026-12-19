@@ -48,7 +48,6 @@ config global_forwarding
 	option ipv6_tproxy '0'
 	option ipv6_leak_guard '1'
 	option webrtc_leak_guard '1'
-	option side_router_mode '0'
 	option proxy_engine 'standard'
 
 config global_xray

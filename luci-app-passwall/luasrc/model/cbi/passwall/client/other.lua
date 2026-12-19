@@ -513,23 +513,6 @@ if has_singbox and fs.access("/dev/net/tun") then
 	o.rmempty = false
 end
 
-local is_single_arm_topo = false
-pcall(function()
-	local has_wan = m.uci:get("network", "wan") or m.uci:get("network", "wan6")
-	local lan_gw = m.uci:get("network", "lan", "gateway")
-	if not has_wan and lan_gw and lan_gw ~= "" then
-		is_single_arm_topo = true
-	end
-end)
-local sr_desc = translate("Fix domestic web page stalls and WeChat image timeouts caused by asymmetric routing in single-arm side-router setups, while preserving real LAN device source IPs (no global LAN SNAT).")
-if is_single_arm_topo and (m:get("@global_forwarding[0]", "side_router_mode") or "0") ~= "1" then
-	sr_desc = sr_desc .. "<br /><span class='pw-text-accent' style='font-weight:600;'>● "
-		.. translate("Single-arm side-router topology detected (LAN gateway set without WAN interface): recommended to enable if domestic sites stall.")
-		.. "</span>"
-end
-o = s:option(Flag, "side_router_mode", translate("Single-Arm Side-Router Compatibility"), sr_desc)
-o.default = "0"
-o.rmempty = false
 
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings
