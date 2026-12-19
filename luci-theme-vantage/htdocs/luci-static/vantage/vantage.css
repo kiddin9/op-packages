@@ -615,7 +615,7 @@ html[data-vt-power="low"] .vt-nav-loading::before { animation: none; }
 }
 /* Category, page and tab share the same column of icons. */
 @media (width > 900px) {
-	:root { --rail-w-pinned: calc(14rem + env(safe-area-inset-left, 0px)); }
+	:root { --rail-w-pinned: calc(13.5rem + env(safe-area-inset-left, 0px)); }
 	.vt-rail-sub { padding-inline-start: .625rem; }
 	.vt-rail-list .vt-rail-link { gap: .75rem; }
 	html[data-rail=pinned] .vt-rail-link { padding-inline: .75rem calc((var(--nav-action) - .875rem) / 2); }
