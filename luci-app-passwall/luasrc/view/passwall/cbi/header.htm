@@ -3,10 +3,11 @@ local map = self.map
 local api = map.api
 -%>
 <!-- map header -->
-<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css" />
-<script src="<%=resource%>/view/<%=api.appname%>/pw-native.js"></script>
-<script src="<%=resource%>/view/<%=api.appname%>/cbi.js"></script>
-<script src="<%=resource%>/view/<%=api.appname%>/func.js"></script>
+<% local _pw_ver = pcdata(api.get_version()) -%>
+<link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css?v=<%=_pw_ver%>" />
+<script src="<%=resource%>/view/<%=api.appname%>/pw-native.js?v=<%=_pw_ver%>"></script>
+<script src="<%=resource%>/view/<%=api.appname%>/cbi.js?v=<%=_pw_ver%>"></script>
+<script src="<%=resource%>/view/<%=api.appname%>/func.js?v=<%=_pw_ver%>"></script>
 
 <script type="text/javascript">
 	//<![CDATA[

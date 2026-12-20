@@ -19,7 +19,6 @@ NF_LOG_IPV6="${FWLIVE_NF_LOG_IPV6_PATH:-/proc/sys/net/netfilter/nf_log/10}"
 # probe: stock OpenWrt with CONFIG_IPV6 still has lo ::1 on an IPv4-only WAN.
 NF_LOG_IPV6_AVAILABLE_PATH="${FWLIVE_IPV6_AVAILABLE_PATH:-/proc/net/if_inet6}"
 
-NF_LOG_STATE_COMPUTED=0
 NF_LOG_IPV4_READY=false
 NF_LOG_IPV6_READY=false
 
@@ -55,54 +54,6 @@ WAN_LOG_COMMIT_GENERATION='unavailable'
 WAN_ZONE_DIAGNOSTIC_JSON=''
 WAN_ZONE_FOUND=''
 WAN_ZONE_LOOKUP_ERROR='no_wan_zone'
-
-weak_device_detected() {
-	# Path overrides are test hooks; production defaults stay in procfs.
-	_meminfo=${FWLIVE_MEMINFO_PATH:-/proc/meminfo}
-	_cpuinfo=${FWLIVE_CPUINFO_PATH:-/proc/cpuinfo}
-	_mem_total=
-	if [ -r "$_meminfo" ]; then
-		while IFS= read -r _line; do
-			case "$_line" in
-				MemTotal:*)
-					_mem_total=${_line#MemTotal:}
-					while :; do
-						case "$_mem_total" in
-							[[:space:]]*) _mem_total=${_mem_total#?} ;;
-							*) break ;;
-						esac
-					done
-					_mem_total=${_mem_total%%[[:space:]]*}
-					break
-					;;
-			esac
-		done <"$_meminfo" || :
-	fi
-
-	_cores=0
-	_cpu_valid=0
-	if [ -r "$_cpuinfo" ]; then
-		while IFS= read -r _line; do
-			case "$_line" in
-				processor[[:space:]]*:*)
-					_cores=$((_cores + 1))
-					_cpu_valid=1
-					;;
-			esac
-		done <"$_cpuinfo" || :
-	fi
-
-	case "$_mem_total" in
-		''|*[!0-9]*) printf 'false\n'; return 0 ;;
-	esac
-	[ "$_cpu_valid" = 1 ] || { printf 'false\n'; return 0; }
-	# MemTotal is reported in KiB; 256 MiB is 262144 KiB.
-	if [ "$_mem_total" -lt 262144 ] || [ "$_cores" -le 1 ]; then
-		printf 'true\n'
-	else
-		printf 'false\n'
-	fi
-}
 
 # RFC 8259 string escape. Lives here so prerm can source this file
 # standalone. rpcd sources us and must not redefine this.
@@ -426,6 +377,16 @@ wan_log_append_zone_diagnostic() {
 	WAN_ZONE_DIAGNOSTIC_JSON="${WAN_ZONE_DIAGNOSTIC_JSON}\"${_wan_diagnostic_name}\""
 }
 
+# Match the effective name and space-delimited networks. An omitted network
+# defaults to the name for selection only. Keep the raw binding for identity.
+wan_log_matches_wan() {
+	[ "$1" = wan ] && return 0
+	case " ${2:-$1} " in
+		*' wan '*|*' wan6 '*) return 0 ;;
+		*) return 1 ;;
+	esac
+}
+
 find_wan_zone_section_state() {
 	# Match the first zone whose name is 'wan' or whose effective network list
 	# contains 'wan'/'wan6'. UCI defaults an omitted network option to the
@@ -446,18 +407,11 @@ find_wan_zone_section_state() {
 		while IFS='|' read -r zone _name _network || [ -n "$zone" ]; do
 			[ -n "$zone" ] || continue
 			_scan_name="$_name"
-			_scan_network="$_network"
 			[ -n "$_name" ] || _name="$zone"
 			if [ "${1-}" != selection_only ]; then
 				wan_log_append_zone_diagnostic "$_name"
 			fi
-			[ -n "$_network" ] || _network="$_name"
-			_is_wan=0
-			[ "$_name" = wan ] && _is_wan=1
-			case " ${_network} " in
-				*' wan '*|*' wan6 '*) _is_wan=1 ;;
-			esac
-			if [ "$_is_wan" = 1 ]; then
+			if wan_log_matches_wan "$_name" "$_network"; then
 				_type=$(uci -q get "firewall.${zone}" 2>/dev/null || true)
 				if [ "$_type" != zone ]; then
 					_scan_stale=1
@@ -465,7 +419,7 @@ find_wan_zone_section_state() {
 				fi
 				_fresh_name=$(uci -q get "firewall.${zone}.name" 2>/dev/null || true)
 				_fresh_network=$(uci -q get "firewall.${zone}.network" 2>/dev/null || true)
-				if [ "$_fresh_name" != "$_scan_name" ] || [ "$_fresh_network" != "$_scan_network" ]; then
+				if [ "$_fresh_name" != "$_scan_name" ] || [ "$_fresh_network" != "$_network" ]; then
 					_scan_stale=1
 					break
 				fi
@@ -520,13 +474,7 @@ EOF
 		_type=$(uci -q get "firewall.${zone}" 2>/dev/null || true)
 		[ "$_type" = "zone" ] || continue
 		_network=$(uci -q get "firewall.${zone}.network" 2>/dev/null || true)
-		[ -n "$_network" ] || _network="$_name"
-		_is_wan=0
-		[ "$_name" = wan ] && _is_wan=1
-		case " ${_network} " in
-			*' wan '*|*' wan6 '*) _is_wan=1 ;;
-		esac
-		if [ "$_is_wan" = 1 ]; then
+		if wan_log_matches_wan "$_name" "$_network"; then
 			WAN_ZONE_FOUND="$zone"
 			WAN_ZONE_FOUND_NAME="$_name"
 			return 0
@@ -535,11 +483,6 @@ EOF
 $_zones
 EOF
 	return 0
-}
-
-find_wan_zone_section() {
-	find_wan_zone_section_state
-	printf '%s' "$WAN_ZONE_FOUND"
 }
 
 wan_zone_diagnostic_json() {
@@ -985,6 +928,15 @@ wan_log_operation_rollback_id() {
 	printf '%s' "$_op_id"
 }
 
+# Compare a scanned section and its raw name with the requested identity.
+# Named sections can supply their own name. An ordinal is never a fallback.
+wan_log_identity_name_matches() {
+	if [ -z "$2" ]; then
+		case "$1" in @zone\[*\]) return 1 ;; esac
+	fi
+	[ "${2:-$1}" = "$3" ]
+}
+
 # Zone names must be unique across the firewall config for name-based
 # anonymous identity to be meaningful. If UCI cannot enumerate the sections,
 # fail closed instead of guessing.
@@ -997,13 +949,9 @@ wan_log_zone_name_unique() {
 		_unique_count=0
 		while IFS='|' read -r _unique_zone _unique_candidate _unique_network || [ -n "$_unique_zone" ]; do
 			[ -n "$_unique_zone" ] || continue
-			if [ -z "$_unique_candidate" ]; then
-				case "$_unique_zone" in
-					@zone\[*\]) continue ;;
-					*) _unique_candidate="$_unique_zone" ;;
-				esac
+			if wan_log_identity_name_matches "$_unique_zone" "$_unique_candidate" "$_unique_name"; then
+				_unique_count=$((_unique_count + 1))
 			fi
-			[ "$_unique_candidate" != "$_unique_name" ] || _unique_count=$((_unique_count + 1))
 		done <<EOF
 $WAN_LOG_SCAN
 EOF
@@ -1020,13 +968,7 @@ EOF
 		_unique_type=$(uci -q get "firewall.${_unique_zone}" 2>/dev/null || true)
 		[ "$_unique_type" = zone ] || continue
 		_unique_candidate=$(uci -q get "firewall.${_unique_zone}.name" 2>/dev/null || true)
-		if [ -z "$_unique_candidate" ]; then
-			case "$_unique_zone" in
-				@zone\[*\]) continue ;;
-				*) _unique_candidate="$_unique_zone" ;;
-			esac
-		fi
-		if [ "$_unique_candidate" = "$_unique_name" ]; then
+		if wan_log_identity_name_matches "$_unique_zone" "$_unique_candidate" "$_unique_name"; then
 			_unique_count=$((_unique_count + 1))
 		fi
 	done <<EOF
@@ -1194,23 +1136,13 @@ wan_log_snapshot_fast_read() {
 	_fast_count=0
 	while IFS='|' read -r _fast_zone _fast_name _fast_network || [ -n "$_fast_zone" ]; do
 		[ -n "$_fast_zone" ] || continue
-		_fast_effective="$_fast_name"
-		[ -n "$_fast_effective" ] || _fast_effective="$_fast_zone"
-		case "$_fast_zone:$_fast_name" in
-			@zone\[*\]:) ;;
-			*) [ "$_fast_effective" != "$WAN_LOG_BASELINE_NAME" ] || _fast_count=$((_fast_count + 1)) ;;
-		esac
-		_fast_raw_network="$_fast_network"
-		[ -n "$_fast_network" ] || _fast_network="$_fast_effective"
-		if [ -z "$_fast_selected" ]; then
-			case " $_fast_network " in
-				*' wan '*|*' wan6 '*) _fast_selected="$_fast_zone" ;;
-				*) [ "$_fast_effective" != wan ] || _fast_selected="$_fast_zone" ;;
-			esac
-			if [ -n "$_fast_selected" ]; then
-				_fast_selected_name="$_fast_name"
-				_fast_selected_network="$_fast_raw_network"
-			fi
+		if wan_log_identity_name_matches "$_fast_zone" "$_fast_name" "$WAN_LOG_BASELINE_NAME"; then
+			_fast_count=$((_fast_count + 1))
+		fi
+		if [ -z "$_fast_selected" ] && wan_log_matches_wan "${_fast_name:-$_fast_zone}" "$_fast_network"; then
+			_fast_selected="$_fast_zone"
+			_fast_selected_name="$_fast_name"
+			_fast_selected_network="$_fast_network"
 		fi
 	done <<EOF
 $WAN_LOG_SCAN
@@ -1632,26 +1564,6 @@ read_nf_log_backend() {
 	return 0
 }
 
-nf_log_family_available() {
-	family="$1"
-	case "$family" in
-		ipv4)
-			# Supported fwlive deployments require IPv4 for the WAN path.
-			return 0
-			;;
-		ipv6)
-			# Content probe: missing/empty => stack absent; any row
-			# (including lo ::1) => stack present. Not a WAN check.
-			path="${FWLIVE_IPV6_AVAILABLE_PATH:-$NF_LOG_IPV6_AVAILABLE_PATH}"
-			[ -r "$path" ] || return 1
-			grep -q '[^[:space:]]' "$path" 2>/dev/null
-			;;
-		*)
-			return 1
-			;;
-	esac
-}
-
 check_nf_log_ipv4() {
 	read_nf_log_backend "$NF_LOG_IPV4"
 }
@@ -1659,7 +1571,8 @@ check_nf_log_ipv4() {
 check_nf_log_ipv6() {
 	# Effective readiness: an absent IPv6 stack is not a blocker.  When
 	# if_inet6 has any address, including lo, the IPv6 logger is required.
-	nf_log_family_available ipv6 || return 0
+	path="${FWLIVE_IPV6_AVAILABLE_PATH:-$NF_LOG_IPV6_AVAILABLE_PATH}"
+	[ -r "$path" ] && grep -q '[^[:space:]]' "$path" 2>/dev/null || return 0
 	read_nf_log_backend "$NF_LOG_IPV6"
 }
 
@@ -1668,65 +1581,7 @@ compute_nf_log_state() {
 	check_nf_log_ipv4 && NF_LOG_IPV4_READY=true
 	NF_LOG_IPV6_READY=false
 	check_nf_log_ipv6 && NF_LOG_IPV6_READY=true
-	NF_LOG_STATE_COMPUTED=1
-}
-
-logging_blockers_append() {
-	blocker="$1"
-	[ -n "$blocker" ] || return 0
-	esc=$(printf '%s' "$blocker" | json_escape)
-	if [ -n "$LOGGING_BLOCKERS" ]; then
-		LOGGING_BLOCKERS="${LOGGING_BLOCKERS},"
-	fi
-	LOGGING_BLOCKERS="${LOGGING_BLOCKERS}\"${esc}\""
-}
-
-logging_warnings_append() {
-	warning="$1"
-	[ -n "$warning" ] || return 0
-	esc=$(printf '%s' "$warning" | json_escape)
-	if [ -n "$LOGGING_WARNINGS" ]; then
-		LOGGING_WARNINGS="${LOGGING_WARNINGS},"
-	fi
-	LOGGING_WARNINGS="${LOGGING_WARNINGS}\"${esc}\""
-}
-
-collect_logging_blockers() {
-	zone="$1"
-	LOGGING_BLOCKERS=''
-	[ "$NF_LOG_STATE_COMPUTED" = 1 ] || compute_nf_log_state
-
-	[ -n "$zone" ] || logging_blockers_append "$WAN_ZONE_LOOKUP_ERROR"
-	[ "$NF_LOG_IPV4_READY" = true ] || logging_blockers_append 'nf_log_ipv4_missing'
-	[ "$NF_LOG_IPV6_READY" = true ] || logging_blockers_append 'nf_log_ipv6_missing'
-
-	# Report via LOGGING_BLOCKERS, not exit status: return 1 would abort
-	# build_logging_status_json under set -e.
-	return 0
-}
-
-legacy_iptables_active() {
-	for _path in \
-		"${FWLIVE_IP_TABLES_NAMES_PATH:-/proc/net/ip_tables_names}" \
-		"${FWLIVE_IP6_TABLES_NAMES_PATH:-/proc/net/ip6_tables_names}"; do
-		if [ -r "$_path" ] && grep -q '[^[:space:]]' "$_path" 2>/dev/null; then
-			return 0
-		fi
-	done
-	return 1
-}
-
-collect_logging_warnings() {
-	LOGGING_WARNINGS=''
-
-	# Diagnostic only: supported releases use nftables, but a registered legacy
-	# iptables table can still exist in the namespace visible to rpcd. LuCI
-	# surfaces this warning in the backend label; it must not affect readiness
-	# or the enable gate. A registered table can come from a loaded module even
-	# when it has no rules, so this is inventory evidence, not proof of traffic.
-	legacy_iptables_active && logging_warnings_append 'legacy_iptables_detected'
-
-	# Report via LOGGING_WARNINGS, not exit status.
+	# A missing logger is status data under set -e.
 	return 0
 }
 
@@ -1738,46 +1593,6 @@ json_null_or_string() {
 		esc=$(printf '%s' "$val" | json_escape)
 		printf '"%s"' "$esc"
 	fi
-}
-
-build_logging_status_json() {
-	find_wan_zone_section_state
-	zone=$WAN_ZONE_FOUND
-	candidates=$(wan_zone_diagnostic_json)
-	NF_LOG_STATE_COMPUTED=0
-	compute_nf_log_state
-	# Empty zone / unset log bit are valid; set -e cannot apply.
-	log_val=$(wan_zone_log_value "$zone") || log_val=
-	# Unset log_limit is a valid empty value; uci -q get exits 1.
-	limit_val=
-	if [ -n "$zone" ]; then
-		limit_val=$(uci -q get "firewall.${zone}.log_limit" 2>/dev/null || true)
-	fi
-	wan_log=false
-	if wan_filter_log_enabled "$log_val"; then
-		wan_log=true
-	fi
-
-	nf4=$NF_LOG_IPV4_READY
-	nf6=$NF_LOG_IPV6_READY
-
-	collect_logging_blockers "$zone"
-	blockers="[${LOGGING_BLOCKERS:-}]"
-	collect_logging_warnings
-	warnings="[${LOGGING_WARNINGS:-}]"
-
-	ready=false
-	if [ -n "$zone" ] && [ "$wan_log" = true ] && [ "$nf4" = true ] && [ "$nf6" = true ]; then
-		ready=true
-	fi
-	weak_device=false
-	[ "$(weak_device_detected)" = true ] && weak_device=true
-
-	zone_json=$(json_null_or_string "$zone")
-	limit_json=$(json_null_or_string "$limit_val")
-
-	printf '{"wan_zone":%s,"wan_zone_candidates":%s,"wan_log":%s,"wan_log_limit":%s,"nf_log_ipv4":%s,"nf_log_ipv6":%s,"ready":%s,"weak_device":%s,"blockers":%s,"warnings":%s}' \
-		"$zone_json" "$candidates" "$wan_log" "$limit_json" "$nf4" "$nf6" "$ready" "$weak_device" "$blockers" "$warnings"
 }
 
 reload_firewall() {
@@ -2226,7 +2041,6 @@ wan_log_capture_toggle() {
 	fi
 	zone_json=$(json_null_or_string "$zone")
 	if [ "${1-}" = enable ]; then
-		NF_LOG_STATE_COMPUTED=0
 		compute_nf_log_state
 		if [ "$NF_LOG_IPV4_READY" != true ] || [ "$NF_LOG_IPV6_READY" != true ]; then
 			wan_log_error_json "$zone_json" nf_log_missing
@@ -2490,131 +2304,5 @@ finish_already_off_disable() {
 		fi
 	fi
 	printf '{"ok":true,"changed":false,"wan_zone":%s}' "$2"
-	return 0
-}
-
-run_logging_selftest() {
-	if wan_filter_log_enabled ''; then
-		echo 'wan_filter_log_enabled empty: expected false' >&2
-		return 1
-	fi
-	if ! wan_filter_log_enabled '1'; then
-		echo 'wan_filter_log_enabled 1: expected true' >&2
-		return 1
-	fi
-	if ! wan_filter_log_enabled '3'; then
-		echo 'wan_filter_log_enabled 3: expected true' >&2
-		return 1
-	fi
-	if wan_filter_log_enabled '2'; then
-		echo 'wan_filter_log_enabled 2: expected false' >&2
-		return 1
-	fi
-	for leading_value in 011 010 08 0; do
-		if ! wan_filter_log_decimal "$leading_value" >/dev/null; then
-			echo "wan_filter_log_decimal $leading_value: expected decimal digits" >&2
-			return 1
-		fi
-	done
-	if wan_filter_log_enabled '08' || wan_filter_log_enabled '010'; then
-		echo 'leading-zero even values: expected false' >&2
-		return 1
-	fi
-	if ! wan_filter_log_enabled '011'; then
-		echo 'leading-zero odd value: expected true' >&2
-		return 1
-	fi
-
-	got=$(wan_filter_log_target_value '')
-	if [ "$got" != '1' ]; then
-		echo "wan_filter_log_target_value empty: expected 1 got $got" >&2
-		return 1
-	fi
-
-	got=$(wan_filter_log_target_value '2')
-	if [ "$got" != '3' ]; then
-		echo "wan_filter_log_target_value 2: expected 3 got $got" >&2
-		return 1
-	fi
-
-	got=$(wan_filter_log_target_value '1')
-	if [ "$got" != '1' ]; then
-		echo "wan_filter_log_target_value 1: expected 1 got $got" >&2
-		return 1
-	fi
-	got=$(wan_filter_log_target_value '08')
-	if [ "$got" != '9' ]; then
-		echo "wan_filter_log_target_value 08: expected 9 got $got" >&2
-		return 1
-	fi
-	got=$(wan_filter_log_target_value '011')
-	if [ "$got" != '11' ]; then
-		echo "wan_filter_log_target_value 011: expected 11 got $got" >&2
-		return 1
-	fi
-
-	# Disable clears bit 0 only: log=3 -> 2; log=1 -> delete (empty).
-	got=$(wan_filter_log_clear_value '3')
-	if [ "$got" != '2' ]; then
-		echo "wan_filter_log_clear_value 3: expected 2 got $got" >&2
-		return 1
-	fi
-
-	got=$(wan_filter_log_clear_value '1')
-	if [ -n "$got" ]; then
-		echo "wan_filter_log_clear_value 1: expected empty got $got" >&2
-		return 1
-	fi
-
-	got=$(wan_filter_log_clear_value '2')
-	if [ "$got" != '2' ]; then
-		echo "wan_filter_log_clear_value 2: expected 2 got $got" >&2
-		return 1
-	fi
-
-	got=$(wan_filter_log_clear_value '010')
-	if [ "$got" != '10' ]; then
-		echo "wan_filter_log_clear_value 010: expected 10 got $got" >&2
-		return 1
-	fi
-	got=$(wan_filter_log_clear_value '0')
-	if [ -n "$got" ]; then
-		echo "wan_filter_log_clear_value 0: expected empty got $got" >&2
-		return 1
-	fi
-
-	# Oversized/malformed digit runs reject before arithmetic.
-	# Do not assert a host-specific wrap integer.
-	if wan_filter_log_decimal '12345678901234567890' >/dev/null; then
-		echo 'wan_filter_log_decimal 20-digit: expected reject' >&2
-		return 1
-	fi
-	if wan_filter_log_decimal '12a3' >/dev/null; then
-		echo 'wan_filter_log_decimal malformed: expected reject' >&2
-		return 1
-	fi
-	got=$(wan_filter_log_target_value '12345678901234567890')
-	if [ "$got" != '1' ]; then
-		echo "enable oversized log: expected 1 got $got" >&2
-		return 1
-	fi
-	got=$(wan_filter_log_clear_value '12345678901234567890')
-	if [ -n "$got" ]; then
-		echo "disable oversized log: expected empty got $got" >&2
-		return 1
-	fi
-
-	# Enable/disable parity around multi-bit values.
-	got=$(wan_filter_log_target_value '2')
-	if [ "$got" != '3' ]; then
-		echo "enable from 2: expected 3 got $got" >&2
-		return 1
-	fi
-	got=$(wan_filter_log_clear_value '3')
-	if [ "$got" != '2' ]; then
-		echo "disable from 3: expected 2 got $got" >&2
-		return 1
-	fi
-
 	return 0
 }

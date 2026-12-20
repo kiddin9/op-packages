@@ -7,7 +7,7 @@ local section_tag = is_js_luci and "div" or "fieldset"
 local global_enabled = map:get("@global[0]", "enabled") == "1"
 -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js"></script>
-<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>"></script>
 
 <style>
 /* Scoped strictly to #node_list so other CBI tables stay untouched */

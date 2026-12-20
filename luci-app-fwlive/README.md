@@ -28,6 +28,7 @@ LuCI **Firewall Live View** — client-side JS view polling `ubus fwlive poll` (
 | `root/usr/libexec/rpcd/fwlive` | rpcd plugin (`rules`, `poll`, `resolve`, `logging_status`, `enable_wan_logging`, `disable_wan_logging`) |
 | `root/usr/libexec/fwlive-adaptive-cap.sh` | Layer 1 adaptive poll cap (sourced by `rpcd/fwlive`) |
 | `root/usr/libexec/fwlive-logging.sh` | WAN zone logging helpers |
+| `root/usr/libexec/fwlive-logging-compat.sh` | Shell status fallback and self-test |
 | `root/usr/libexec/fwlive-logging-status.uc` | Native read-only logging status for current feed builds |
 | `root/usr/libexec/fwlive-logging-status-worker.uc` | Native logging status RPC entry point |
 | `root/lib/upgrade/keep.d/luci-app-fwlive` | Keep `/etc/fwlive/` across sysupgrade |

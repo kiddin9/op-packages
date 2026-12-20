@@ -64,6 +64,7 @@ done
 
 chmod +x /usr/share/passwall/*.sh
 
+rm -f /tmp/etc/passwall_tmp/passwall_version
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache
 killall -HUP rpcd 2>/dev/null

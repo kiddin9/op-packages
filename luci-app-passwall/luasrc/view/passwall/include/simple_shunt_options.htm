@@ -707,9 +707,105 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			ruleset_update_interval: true
 		};
 
+		function resolveCbiControl(section, opt) {
+			const cbid = "cbid.<%=config%>." + section + "." + opt;
+			const byName = document.getElementsByName(cbid);
+			if (byName && byName.length > 0) {
+				for (let i = 0; i < byName.length; i++) {
+					if (byName[i].type !== "hidden") return byName[i];
+				}
+				return byName[0];
+			}
+			const byWidgetId = document.getElementById("widget." + cbid);
+			if (byWidgetId) return byWidgetId;
+			const byId = document.getElementById(cbid);
+			if (byId) {
+				if (byId.tagName === "INPUT" || byId.tagName === "SELECT" || byId.tagName === "TEXTAREA") {
+					return byId;
+				}
+				if (byId.querySelector) {
+					const inner = byId.querySelector('input:not([type="hidden"]), select, textarea, input[type="hidden"]');
+					if (inner) return inner;
+				}
+				return byId;
+			}
+			return null;
+		}
+
+		function readPreHydratedUiWidget(section, opt) {
+			const row = document.getElementById("cbi-<%=config%>-" + section + "-" + opt);
+			if (!row || !row.querySelector) return undefined;
+			const holder = row.querySelector("[data-ui-widget]");
+			if (!holder) return undefined;
+			try {
+				const args = JSON.parse(holder.getAttribute("data-ui-widget") || "[]");
+				if (Array.isArray(args) && args.length >= 2) {
+					return args[1];
+				}
+			} catch (e) {}
+			return undefined;
+		}
+
+		function readCbiChecked(section, opt, defaultChecked) {
+			const cbid = "cbid.<%=config%>." + section + "." + opt;
+			const wrapper = document.getElementById(cbid);
+			if (wrapper && window.L && L.dom && typeof L.dom.findClassInstance === "function") {
+				try {
+					const inst = L.dom.findClassInstance(wrapper);
+					if (inst && typeof inst.isChecked === "function") {
+						return !!inst.isChecked();
+					}
+				} catch (e) {}
+			}
+			const ctrl = resolveCbiControl(section, opt);
+			if (ctrl) {
+				if (ctrl.tagName === "INPUT" && (ctrl.type === "checkbox" || ctrl.type === "radio")) {
+					return !!ctrl.checked;
+				}
+				if (ctrl.querySelector) {
+					const cb = ctrl.querySelector('input[type="checkbox"]');
+					if (cb) return !!cb.checked;
+				}
+			}
+			const preVal = readPreHydratedUiWidget(section, opt);
+			if (preVal !== undefined) {
+				return String(preVal) === "1" || preVal === true;
+			}
+			return !!defaultChecked;
+		}
+
+		function readCbiValue(section, opt, fallbackVal) {
+			const cbid = "cbid.<%=config%>." + section + "." + opt;
+			const wrapper = document.getElementById(cbid);
+			if (wrapper && window.L && L.dom && typeof L.dom.findClassInstance === "function") {
+				try {
+					const inst = L.dom.findClassInstance(wrapper);
+					if (inst && typeof inst.getValue === "function") {
+						const v = inst.getValue();
+						if (Array.isArray(v)) return v[0] || "";
+						return (v !== undefined && v !== null) ? String(v) : "";
+					}
+				} catch (e) {}
+			}
+			const ctrl = resolveCbiControl(section, opt);
+			if (ctrl && typeof ctrl.value === "string") {
+				return ctrl.value;
+			}
+			const preVal = readPreHydratedUiWidget(section, opt);
+			if (preVal !== undefined && preVal !== null) {
+				return Array.isArray(preVal) ? String(preVal[0] || "") : String(preVal);
+			}
+			return fallbackVal;
+		}
+
 		function findSimpleRow(opt) {
 			const direct = document.getElementById("cbi-<%=config%>-<%=section_id%>-" + opt);
 			if (direct) return direct;
+			const ctrl = resolveCbiControl("<%=section_id%>", opt);
+			if (ctrl && ctrl.closest) {
+				const row = ctrl.closest(".cbi-value");
+				if (row) return row;
+			}
 			if (typeof getOption === "function") {
 				const inp = getOption("<%=config%>", "<%=section_id%>", opt);
 				if (inp && inp.closest) {
@@ -721,15 +817,12 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		}
 
 		function syncSimpleHeaderDepends() {
-			const defSel = document.getElementById("cbid.<%=config%>.<%=section_id%>.default_node");
-			const fakeMain = document.getElementById("cbid.<%=config%>.<%=section_id%>.fakedns");
-			const typeSel = document.getElementById("cbid.<%=config%>.<%=section_id%>.type");
-
-			const curCore = typeSel ? typeSel.value : INIT_CORE_TYPE;
+			const curCore = readCbiValue("<%=section_id%>", "type", INIT_CORE_TYPE) || INIT_CORE_TYPE;
 			const isXray = (curCore === "Xray");
-			const defVal = defSel ? defSel.value : "_direct";
+			const defVal = readCbiValue("<%=section_id%>", "default_node", "_direct") || "_direct";
 			const isProxyDef = !isSpecialShuntTarget(defVal, false);
-			const isFakeOn = fakeMain ? fakeMain.checked : false;
+			const isFakeOn = readCbiChecked("<%=section_id%>", "fakedns", false);
+			const isTakeoverOn = readCbiChecked("<%=section_id%>", "simple_takeover", true);
 
 			const fbRow = findSimpleRow("default_fallback_nodes");
 			if (fbRow) {
@@ -742,8 +835,8 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				preRow.style.display = isProxyDef ? "" : "none";
 			}
 
-			const rsBase = (typeof getOption === "function") && getOption("<%=config%>", "<%=section_id%>", "ruleset_url_base");
-			const isLocalRs = rsBase && rsBase.value === "local";
+			const rsBaseVal = readCbiValue("<%=section_id%>", "ruleset_url_base", "");
+			const isLocalRs = (rsBaseVal === "local");
 
 			ADV_OPTS.forEach(function(opt) {
 				const row = findSimpleRow(opt);
@@ -756,9 +849,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				} else if (opt === "default_fakedns") {
 					hide = !(isProxyDef && isFakeOn);
 				} else if (opt === "simple_kernel_bypass") {
-					const tkChk = document.getElementById("cbid.<%=config%>.<%=section_id%>.simple_takeover")
-						|| ((typeof getOption === "function") && getOption("<%=config%>", "<%=section_id%>", "simple_takeover"));
-					hide = !(!tkChk || tkChk.checked);
+					hide = !isTakeoverOn;
 				} else if (opt === "ruleset_update_interval") {
 					hide = (isXray || isLocalRs);
 				}
@@ -773,8 +864,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			if (!row || !row.id) return;
 			const sid = row.id.replace("cbi-<%=config%>-", "");
 			if (!sid) return;
-			const nodeSel = document.getElementById("cbid.<%=config%>." + sid + ".node");
-			const val = nodeSel ? nodeSel.value : "";
+			const val = readCbiValue(sid, "node", "");
 
 			const fbMain = document.getElementById("cbid.<%=config%>." + sid + ".fallback_nodes.main");
 			if (fbMain) {
@@ -785,13 +875,15 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				}
 			}
 
-			const fakeChk = document.getElementById("cbid.<%=config%>." + sid + ".fakedns");
-			if (fakeChk) {
+			const fakeWrap = document.getElementById("cbid.<%=config%>." + sid + ".fakedns");
+			const fakeInp = resolveCbiControl(sid, "fakedns");
+			const fakeBox = fakeWrap || fakeInp;
+			if (fakeBox) {
 				if (!isFakeOn || isSpecialShuntTarget(val, true)) {
-					fakeChk.checked = false;
-					fakeChk.classList.add("shunt_hidden");
+					if (fakeInp && fakeInp.tagName === "INPUT") fakeInp.checked = false;
+					fakeBox.classList.add("shunt_hidden");
 				} else {
-					fakeChk.classList.remove("shunt_hidden");
+					fakeBox.classList.remove("shunt_hidden");
 				}
 			}
 		}
@@ -840,7 +932,12 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		function tagFakeDnsColumn(tbl) {
 			if (!tbl || tbl._pwFakeColTagged) return;
-			const sampleChk = tbl.querySelector('input[id^="cbid.<%=config%>."][id$=".fakedns"]');
+			const sampleChk = tbl.querySelector(
+				'input[name^="cbid.<%=config%>."][name$=".fakedns"], ' +
+				'div.cbi-checkbox[id^="cbid.<%=config%>."][id$=".fakedns"], ' +
+				'input[id^="cbid.<%=config%>."][id$=".fakedns"], ' +
+				'[data-ui-widget*=".fakedns\""]'
+			);
 			const sampleTd = sampleChk && sampleChk.closest(".td, td");
 			if (!sampleTd || !sampleTd.parentElement) return;
 			const colIdx = Array.from(sampleTd.parentElement.children).indexOf(sampleTd);
@@ -884,7 +981,11 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			} catch (e) {}
 
 			shunt.tab();
-			syncSimpleHeaderDepends();
+			refreshAllSimple();
+
+			document.addEventListener("luci-loaded", function() {
+				refreshAllSimple();
+			});
 
 			document.addEventListener("click", function(ev) {
 				const li = ev.target && ev.target.closest && ev.target.closest("ul.cbi-tabmenu > li");
@@ -893,14 +994,20 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				}
 			});
 
-			setTimeout(() => {
+			document.addEventListener("change", function(ev) {
+				if (!ev.target) return;
 				refreshAllSimple();
-				document.addEventListener("change", function(ev) {
-					if (!ev.target) return;
-					refreshAllSimple();
-					maybeHotSwitchDropdown(ev.target);
+				maybeHotSwitchDropdown(ev.target);
+			});
+
+			["widget-change", "cbi-dropdown-change", "dependency-update"].forEach(function(evtName) {
+				document.addEventListener(evtName, function() {
+					setTimeout(refreshAllSimple, 0);
 				});
-			}, 120);
+			});
+
+			setTimeout(refreshAllSimple, 120);
+			setTimeout(refreshAllSimple, 400);
 		});
 	})();
 	//]]>

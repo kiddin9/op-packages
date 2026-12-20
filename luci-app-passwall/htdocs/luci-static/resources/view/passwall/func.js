@@ -57,9 +57,33 @@ function get_current_url() {
 }
 
 function getOption(config, section, opt) {
-	let obj;
+	let obj = null;
 	const id = `cbid.${config}.${section}.${opt}`;
-	obj = document.getElementsByName(id)[0] || document.getElementById(id);
+	const byName = document.getElementsByName(id);
+	if (byName && byName.length > 0) {
+		for (let i = 0; i < byName.length; i++) {
+			if (byName[i].type !== 'hidden') {
+				obj = byName[i];
+				break;
+			}
+		}
+		if (!obj) obj = byName[0];
+	}
+	if (!obj) {
+		obj = document.getElementById('widget.' + id);
+	}
+	if (!obj) {
+		const byId = document.getElementById(id);
+		if (byId) {
+			if (byId.tagName === 'INPUT' || byId.tagName === 'SELECT' || byId.tagName === 'TEXTAREA') {
+				obj = byId;
+			} else if (byId.querySelector) {
+				obj = byId.querySelector('input:not([type="hidden"]), select, textarea, input[type="hidden"]') || byId;
+			} else {
+				obj = byId;
+			}
+		}
+	}
 	if (obj) {
 		//lua luci combobox
 		const combobox = document.getElementById('cbi.combobox.' + id);
