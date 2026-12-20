@@ -5,6 +5,7 @@ m = Map(api.s_config)
 m.redirect = api.url("server")
 
 t = m:section(NamedSection, "global", "global", translate("Server-Side"),
+	(api.get_singbox_version_alert_html() or "") ..
 	string.format(
 		'<div style="display:flex;flex-wrap:wrap;gap:8px;"><input type="button" class="btn cbi-button cbi-button-neutral" onclick="location.href=\'%s\'" value="← %s" /><input type="button" class="btn cbi-button cbi-button-neutral" onclick="location.href=\'%s\'" value="%s" /></div>',
 		api.url("settings"), translate("Back to Client Settings"),

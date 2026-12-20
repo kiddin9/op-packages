@@ -1,0 +1,125 @@
+#!/bin/sh
+# shellcheck shell=ash
+# shellcheck disable=SC2154
+umask 077
+# shellcheck disable=SC1091
+. /lib/functions.sh
+# shellcheck disable=SC1091
+. /usr/lib/safeshield/core.sh
+
+DIR=/tmp/safeshield/privacy-sync
+URL='https://www.smartsafehub.com/api/v1/devices/statistics-privacy'
+mkdir -p "$DIR" || exit 1
+sleep_pid=''
+binding_wait=0
+names_epoch=''
+names_attempt_epoch=''
+names_wait=0
+clear_names_runtime() {
+	rm -f "$DIR/names.json" "$DIR/names-response.json" "$DIR/names-response.json.uclient.txt"
+}
+trap '[ -z "$sleep_pid" ] || kill "$sleep_pid" 2>/dev/null; exit 0' TERM INT
+trap clear_names_runtime EXIT
+clear_names_runtime
+
+save_binding() {
+	local binding floor old_binding
+	binding="$(ss_json_get_file "$DIR/response.json" '@.binding_id')"
+	floor="$(ss_json_get_file "$DIR/response.json" '@.minimum_epoch')"
+	[ -n "$binding" ] && is_valid_integer "$floor" || return 1
+	# Keep only the two validated fields in the private cache, never credentials.
+	printf '%s' "$binding" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || return 1
+	old_binding="$(ss_json_get_file "$DIR/binding.json" '@.binding_id')"
+	if [ "$binding" != "$old_binding" ]; then
+		rm -f "$DIR/accepted"
+	fi
+	printf '{"binding_id":"%s","minimum_epoch":%s}\n' "$binding" "$floor" >"$DIR/binding.tmp" &&
+		mv -f "$DIR/binding.tmp" "$DIR/binding.json"
+}
+
+# After an accepted scope change, populate missing names of already-known
+# cloud clients from active leases. Failure must not block consent or statistics.
+sync_names() {
+	local epoch binding lease rc=0
+	[ "$(uci -q get safeshield.config.cloud_names_enabled)" = 1 ] || return 0
+	ss_statistics_cloud_synced || return 0
+	epoch="$(ss_statistics_cloud_epoch)" || return 0
+	[ "$epoch" != "$names_epoch" ] || return 0
+	if [ "$names_attempt_epoch" != "$epoch" ]; then
+		names_attempt_epoch="$epoch"
+		names_wait=0
+	fi
+	[ "$names_wait" -le 0 ] || return 0
+	binding="$(uci -q get safeshield.config.statistics_consent_binding)" || return 0
+	lease="$(uci -q get 'dhcp.@dnsmasq[0].leasefile' || printf /tmp/dhcp.leases)"
+	[ -n "$lease" ] || lease=/tmp/dhcp.leases
+	/usr/libexec/safeshield-statistics-project names "$lease" \
+		"$(uci -q get safeshield.config.cloud_client_grants || printf '{}')" "$epoch" "$binding" >"$DIR/names.json" || rc=$?
+	if [ "$rc" -eq 2 ]; then
+		# No eligible current leases. Regular uploads remain the fallback.
+		names_epoch="$epoch"
+	elif [ "$rc" -eq 0 ] && ss_statistics_cloud_synced &&
+		[ "$(ss_statistics_cloud_epoch)" = "$epoch" ] &&
+		[ "$(uci -q get safeshield.config.cloud_names_enabled)" = 1 ]; then
+		if ss_http_post_json "$URL" "$DIR/names.json" "$DIR/names-response.json" "Device $token"; then
+			if [ "$(ss_json_get_file "$DIR/names-response.json" '@.status')" = applied ] &&
+				[ "$(ss_json_get_file "$DIR/names-response.json" '@.consent_epoch')" = "$epoch" ]; then
+				names_epoch="$epoch"
+			fi
+		else
+			# An older Hub may not support this optional request. Do not
+			# repeatedly send it for the same epoch; normal uploads still work.
+			case "${SS_HTTP_STATUS:-}" in
+				400 | 404 | 405) names_epoch="$epoch" ;;
+			esac
+		fi
+	fi
+	clear_names_runtime
+	names_wait=10
+}
+
+while :; do
+	ack="$(cat "$DIR/ack" 2>/dev/null || printf 0)"
+	token="$(ss_device_credential_token 2>/dev/null || true)"
+	if [ -n "$token" ] && ss_load_config; then
+		if uci -q get safeshield.config.statistics_consent_events >"$DIR/queue.json" &&
+			/usr/libexec/safeshield-privacy-next "$DIR/queue.json" "$ack" >"$DIR/request.json"; then
+			epoch="$(ss_json_get_file "$DIR/request.json" '@.consent_epoch')"
+			if ss_http_post_json "$URL" "$DIR/request.json" "$DIR/response.json" "Device $token"; then
+				status="$(ss_json_get_file "$DIR/response.json" '@.status')"
+				server_epoch="$(ss_json_get_file "$DIR/response.json" '@.consent_epoch')"
+				case "$status" in
+					applied | duplicate | stale)
+						if [ "$epoch" = "$server_epoch" ] && is_valid_integer "$epoch" && save_binding; then
+							if [ "$status" = stale ]; then
+								rm -f "$DIR/accepted"
+							else
+								printf '%s\n' "$epoch" >"$DIR/accepted.tmp" && mv -f "$DIR/accepted.tmp" "$DIR/accepted" || continue
+							fi
+							if printf '%s\n' "$epoch" >"$DIR/ack.tmp" && mv -f "$DIR/ack.tmp" "$DIR/ack"; then
+								rm -f "$DIR/queue.json" "$DIR/request.json" "$DIR/response.json" "$DIR/response.json.uclient.txt"
+								continue
+							fi
+						fi
+						;;
+				esac
+			fi
+		elif [ "$binding_wait" -le 0 ]; then
+			printf '%s\n' '{"request_binding":true}' >"$DIR/request.json"
+			if ss_http_post_json "$URL" "$DIR/request.json" "$DIR/response.json" "Device $token"; then
+				save_binding || true
+			elif [ "${SS_HTTP_STATUS:-}" = 401 ]; then
+				rm -f "$DIR/binding.json" "$DIR/accepted"
+			fi
+			binding_wait=10
+		fi
+		sync_names
+	fi
+	rm -f "$DIR/queue.json" "$DIR/request.json" "$DIR/response.json" "$DIR/response.json.uclient.txt"
+	[ "$binding_wait" -le 0 ] || binding_wait=$((binding_wait - 1))
+	[ "$names_wait" -le 0 ] || names_wait=$((names_wait - 1))
+	sleep 30 &
+	sleep_pid=$!
+	wait "$sleep_pid"
+	sleep_pid=''
+done

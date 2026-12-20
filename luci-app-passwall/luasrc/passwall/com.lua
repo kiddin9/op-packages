@@ -42,9 +42,9 @@ _M["sing-box"] = {
 	zipped = true,
 	zipped_suffix = "tar.gz",
 	default_path = "/usr/bin/sing-box",
-	match_fmt_str = "linux%%-%s",
+	match_fmt_str = "^sing%%-box%%-.-%%-linux%%-%s%%.tar%%.gz$",
 	file_tree = {
-		x86_64 = "amd64%-musl",
+		x86_64  = "amd64%-musl",
 		x86     = "386%-musl",
 		aarch64 = "arm64%-musl",
 		rockchip = "arm64%-musl",
@@ -52,9 +52,11 @@ _M["sing-box"] = {
 		mips64  = "mips64%-softfloat",
 		mipsel  = "mipsle%-softfloat%-musl",
 		mips64el = "mips64le%-softfloat",
+		armv6   = "armv6",
 		armv7   = "armv7%-musl",
 		armv8   = "arm64%-musl",
-		riscv64 = "riscv64%-musl"
+		riscv64 = "riscv64%-musl",
+		loongarch64 = "loong64%-musl"
 	}
 }
 

@@ -21,11 +21,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wwand-esim-transfer
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/ddimension/wwand-esim-transfer.git
-PKG_SOURCE_VERSION:=89b97aab203636b2f011bbf4534cc6d6d0061f3a
+PKG_SOURCE_VERSION:=6668827f949af147bb1afaef801e2203fdff79f4
 PKG_MIRROR_HASH:=skip
 
 PKG_LICENSE:=GPL-2.0-only

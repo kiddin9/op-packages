@@ -5,6 +5,7 @@ let values = {
     debug: '0',
     download_retry: '3',
     statistics_enabled: '1',
+    statistics_consent_version: '2',
     device_vendor: 'Junatum',
     device_model: 'Test Router',
     device_arch: 'aarch64',
@@ -56,6 +57,7 @@ function uci_commit_option(name, value) {
 return {
     uci: uci,
     PKG_NAME: 'safeshield',
+    PRIVACY_SYNC_DIR: TEST_TMP,
     CONFIG_SCHEMA_NAME: 'safeshield.config',
     CONFIG_SCHEMA_VERSION: 1,
     CONFIG_SPEC: CONFIG_SPEC,

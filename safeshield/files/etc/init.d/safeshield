@@ -16,7 +16,7 @@ IPKG_INSTROOT="${IPKG_INSTROOT:-}"
 export IPKG_INSTROOT
 
 readonly PKG_NAME='safeshield'
-readonly PKG_VERSION='0.3.28-r1'
+readonly PKG_VERSION='0.3.29-r1'
 
 if type extra_command >/dev/null 2>&1; then
 	extra_command 'apply_local_rules' 'Apply local allow/block rules using the cached Hub artifact'
@@ -41,9 +41,6 @@ boot() {
 }
 
 start_service() {
-	local statistics_dnsmasq_changed=0
-	local blocklist_restart_expected=0
-
 	ss_load_config || {
 		log_error "Failed to load config"
 		return 1
@@ -59,29 +56,32 @@ start_service() {
 		return 1
 	}
 
+	procd_open_instance privacy-sync
+	procd_set_param command /usr/libexec/safeshield-privacy-sync
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+
+	# Legacy installations have no consent version. Purge their local history
+	# before any new opt-in and never retain old upload credentials.
+	if ! ss_statistics_cloud_allowed; then
+		ss_statistics_clear_cloud_runtime || return 1
+	fi
+	if [ "${ss_statistics_enabled}" != "1" ]; then
+		ss_statistics_purge_local || return 1
+	fi
+
 	if [ "${ss_enabled}" != "1" ]; then
 		log_warn "${PKG_NAME} is disabled"
 		ss_statistics_request_rebaseline || {
 			log_error "Failed to mark statistics for rebaseline while SafeShield is disabled"
 			return 1
 		}
-		statistics_dnsmasq_changed="$(ss_statistics_configure_dnsmasq 0)" || {
-			log_error "Failed to remove legacy dnsmasq statistics logging"
-			return 1
-		}
-		[ -f "${SS_BLOCKLIST_FILE}" ] && blocklist_restart_expected=1
-
 		ss_runtime_deactivate_blocklist || {
 			log_error "Failed to deactivate SafeShield blocklist"
 			return 1
 		}
-
-		if [ "$statistics_dnsmasq_changed" = "1" ] && [ "$blocklist_restart_expected" = "0" ]; then
-			dnsmasq_restart || {
-				log_error "Failed to restart dnsmasq after removing legacy statistics logging"
-				return 1
-			}
-		fi
 
 		ss_status_set status "disabled"
 		ss_status_set stage "disabled"
@@ -114,37 +114,10 @@ start_service() {
 		return 1
 	}
 
-	if [ "${ss_statistics_enabled}" = "1" ]; then
-		ss_ensure_dnsmasq_confdir || {
-			log_error "dnsmasq confdir is unavailable while enabling statistics"
-			return 1
-		}
-		statistics_dnsmasq_changed="$(ss_statistics_configure_dnsmasq 1)" || {
-			log_error "Failed to reconcile legacy dnsmasq statistics logging"
-			return 1
-		}
-	else
-		statistics_dnsmasq_changed="$(ss_statistics_configure_dnsmasq 0)" || {
-			log_error "Failed to remove legacy dnsmasq statistics logging"
-			return 1
-		}
-	fi
-
-	if [ -f "${SS_BLOCKLIST_FILE}" ] || [ -f "${SS_INACTIVE_BLOCKLIST_FILE}" ]; then
-		blocklist_restart_expected=1
-	fi
-
 	ss_runtime_activate_blocklist || {
 		log_error "Failed to activate SafeShield blocklist"
 		return 1
 	}
-
-	if [ "$statistics_dnsmasq_changed" = "1" ] && [ "$blocklist_restart_expected" = "0" ]; then
-		dnsmasq_restart || {
-			log_error "Failed to restart dnsmasq after removing legacy statistics logging"
-			return 1
-		}
-	fi
 
 	procd_open_instance
 	procd_set_param command /usr/libexec/safeshield-refreshd
@@ -162,28 +135,12 @@ start_service() {
 }
 
 stop_service() {
-	local statistics_dnsmasq_changed=0
-	local blocklist_restart_expected=0
-
 	ss_load_config >/dev/null 2>&1 || true
-
-	statistics_dnsmasq_changed="$(ss_statistics_configure_dnsmasq 0)" || {
-		log_error "Failed to remove legacy dnsmasq statistics logging while stopping service"
-		return 1
-	}
-	[ -f "${SS_BLOCKLIST_FILE}" ] && blocklist_restart_expected=1
 
 	ss_runtime_deactivate_blocklist || {
 		log_error "Failed to deactivate SafeShield blocklist while stopping service"
 		return 1
 	}
-
-	if [ "$statistics_dnsmasq_changed" = "1" ] && [ "$blocklist_restart_expected" = "0" ]; then
-		dnsmasq_restart || {
-			log_error "Failed to restart dnsmasq after removing legacy statistics logging"
-			return 1
-		}
-	fi
 
 	ss_status_set next_refresh_at "0"
 	if [ "${ss_enabled:-0}" = "1" ]; then
@@ -246,7 +203,8 @@ status_service() {
 	refresh_on_boot="$(ss_config_get config refresh_on_boot 1)"
 	require_wan="$(ss_config_get config require_wan 1)"
 	boot_delay="$(ss_config_get config boot_start_delay_s 30)"
-	statistics_enabled="$(ss_config_get config statistics_enabled 1)"
+	statistics_enabled="$(ss_config_get config statistics_enabled 0)"
+	[ "$(ss_config_get config statistics_consent_version 0)" = 2 ] || statistics_enabled=0
 	statistics_snapshot_interval_s="$(ss_config_get config statistics_snapshot_interval_s 60)"
 	statistics_retention_hours="$(ss_config_get config statistics_retention_hours 168)"
 
@@ -403,7 +361,7 @@ sizes() {
 }
 
 statistics() {
-	if [ -s "${SS_STATISTICS_JSON_FILE}" ]; then
+	if ss_load_config && [ "${ss_statistics_enabled}" = 1 ] && [ -s "${SS_STATISTICS_JSON_FILE}" ]; then
 		cat "${SS_STATISTICS_JSON_FILE}"
 	else
 		printf '%s\n' '{"schema":{"name":"safeshield.statistics","version":3},"volatile":true,"generation_id":"","snapshot_seq":0,"totals":{"queries":0,"blocked":0},"hourly":[],"devices":[]}'

@@ -101,6 +101,7 @@ function reset_statistics_upload_state() {
     fs.unlink('/tmp/safeshield/statistics/upload.pending.json');
     fs.unlink('/tmp/safeshield/statistics/upload.pending.meta');
     fs.unlink('/tmp/safeshield/statistics/upload.state');
+    fs.unlink('/tmp/safeshield/statistics/upload.received');
 }
 
 function start_refresh_async() {

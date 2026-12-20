@@ -91,6 +91,15 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		return false;
 	}
 
+	function getSubBtnText(el) {
+		if (!el) return "";
+		return el.tagName === "INPUT" ? el.value : el.textContent;
+	}
+	function setSubBtnText(el, txt) {
+		if (!el) return;
+		if (el.tagName === "INPUT") el.value = txt; else el.textContent = txt;
+	}
+
 	function ManualSubscribe(sectionId, btnEl) {
 		var remarkInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".remark']");
 		var urlInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".url']");
@@ -101,8 +110,8 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 			if (urlInput) urlInput.focus();
 			return;
 		}
-		var origVal = btnEl ? btnEl.value : "";
-		if (btnEl) { btnEl.disabled = true; btnEl.value = "<%:Subscribing...%>"; }
+		var origVal = getSubBtnText(btnEl);
+		if (btnEl) { btnEl.disabled = true; setSubBtnText(btnEl, "<%:Subscribing...%>"); }
 		var accessInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".access_mode']");
 		var uaInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".user_agent'], select[name='cbid." + appname + "." + sectionId + ".user_agent']");
 		var params = new URLSearchParams();
@@ -118,7 +127,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		.then(response => response.json())
 		.then(data => {
 			if (!data.success) {
-				if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+				if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
 				alert(data.msg || "<%:Error%>");
 			} else if (window.pwOpenSubscribeModal) {
 				var listTarget = '<%= api.url("node_list") %>' + ((currentRemark && currentRemark.toLowerCase() !== "default") ? ('?group=' + encodeURIComponent(currentRemark)) : '');
@@ -128,7 +137,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 					doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
 					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
 					onClose: function(done) {
-						if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+						if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
 						if (done) location.reload();
 					}
 				});
@@ -137,7 +146,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 			}
 		})
 		.catch(() => {
-			if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+			if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
 			alert("<%:Network Error%>");
 		});
 	}
@@ -174,8 +183,8 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 			return;
 		}
 
-		var origVal = btnEl ? btnEl.value : "";
-		if (btnEl) { btnEl.disabled = true; btnEl.value = "<%:Subscribing...%>"; }
+		var origVal = getSubBtnText(btnEl);
+		if (btnEl) { btnEl.disabled = true; setSubBtnText(btnEl, "<%:Subscribing...%>"); }
 		var params = new URLSearchParams();
 		params.append("sections", sectionIds.join(","));
 		params.append("urls", urls.join(","));
@@ -189,7 +198,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		.then(response => response.json())
 		.then(data => {
 			if (!data.success) {
-				if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+				if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
 				alert(data.msg || "<%:Error%>");
 			} else if (window.pwOpenSubscribeModal) {
 				window.pwOpenSubscribeModal({
@@ -198,7 +207,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 					doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
 					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
 					onClose: function(done) {
-						if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+						if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
 						if (done) location.reload();
 					}
 				});
@@ -207,7 +216,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 			}
 		})
 		.catch(() => {
-			if (btnEl) { btnEl.disabled = false; btnEl.value = origVal; }
+			if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
 			alert("<%:Network Error%>");
 		});
 	}

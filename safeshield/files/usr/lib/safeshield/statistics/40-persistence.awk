@@ -91,14 +91,15 @@ function ensure_snapshot_sequence_reservation(now,    next_seq, reserved_through
 		return 1
 	}
 
-	if (next_seq > snapshot_seq_reserved_through) {
-		reserved_through = next_seq + snapshot_seq_reservation_size - 1
+	if (reservation_needs_sync || next_seq > snapshot_seq_reserved_through) {
+		reserved_through = max_value(snapshot_seq_reserved_through, next_seq + snapshot_seq_reservation_size - 1)
 		if (!save_sequence_reservation(sequence_file, generation_id, reserved_through)) {
 			persistence_healthy = 0
 			persistent_error_count++
 			persistent_last_error_at = now
 			return 0
 		}
+		reservation_needs_sync = 0
 		snapshot_seq_reserved_through = reserved_through
 	}
 
@@ -266,7 +267,7 @@ function maybe_compact_persistent(now,    previous_compacted) {
 	if (persistent_state_file == "" || persistent_journal_file == "" || persistent_compact_interval <= 0) {
 		return 1
 	}
-	if (next_compact_at <= 0 || now < next_compact_at) {
+	if (!checkpoint_generation && (next_compact_at <= 0 || now < next_compact_at)) {
 		return 1
 	}
 
@@ -291,36 +292,24 @@ function maybe_compact_persistent(now,    previous_compacted) {
 	return 1
 }
 
-function save_persistent_snapshot(now,    previous_updated) {
-	previous_updated = persistent_updated_at
-	persistent_updated_at = now
-	persistence_healthy = 1
-	if (!save_state_file(persistent_state_file, now)) {
-		persistent_updated_at = previous_updated
-		persistence_healthy = 0
-		persistent_error_count++
-		persistent_last_error_at = now
-		next_persistent_at = now + persistent_retry_interval
-		return 0
-	}
-	persistence_healthy = 1
-	return 1
-}
-
 function maybe_save_persistent(now, force,    previous_updated, ok) {
-	if (persistent_state_file == "" && persistent_journal_file == "") {
-		return 1
-	}
-	if (!force && now < next_persistent_at) {
-		return 1
-	}
-
-	# Compatibility fallback for callers that do not configure a journal.
 	if (persistent_journal_file == "") {
-		if (!save_persistent_snapshot(now)) {
+		return 1
+	}
+	# Reconcile the complete current dataset once before any incremental
+	# writes. Otherwise older hours can disappear on the next boot.
+	if (checkpoint_generation) {
+		if (!force && now < checkpoint_retry_at) {
 			return 0
 		}
-		schedule_next_persistent(now)
+		if (!maybe_compact_persistent(now)) {
+			persistence_healthy = 0
+			checkpoint_retry_at = now + persistent_retry_interval
+			return 0
+		}
+		checkpoint_generation = 0
+	}
+	if (!force && now < next_persistent_at) {
 		return 1
 	}
 

@@ -3,8 +3,7 @@
 
 # SafeShield dnsmasq statistics collector.
 # Production input is a low-frequency snapshot stream generated from dnsmasq
-# cumulative UBus counters. Legacy log fixtures remain accepted for regression
-# coverage. Raw queried domains are never persisted.
+# cumulative UBus counters. Raw queried domains are never persisted.
 
 function numeric(value, fallback) {
 	if (value ~ /^[0-9]+$/) {

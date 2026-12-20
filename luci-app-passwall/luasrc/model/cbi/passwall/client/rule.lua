@@ -30,6 +30,7 @@ local DEFAULT_RULE_SOURCES = {
 api.set_default_cbi()
 
 m = Map()
+m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "shunt", ws_active = "rule" })
 
 local function clean_text(text)
 	if not text then return "" end
@@ -337,8 +338,6 @@ o.default = "06:30"
 o.placeholder = "06:30"
 o.datatype = "timehhmm"
 o.forcewrite = true
-o:depends("update_week_mode", "7")
-o:depends("update_week_mode", "1")
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
 	return (v ~= "") and v or "06:30"
@@ -349,7 +348,6 @@ o:value("6", translate("Every 6 hours"))
 o:value("12", translate("Every 12 hours"))
 o.default = "12"
 o.forcewrite = true
-o:depends("update_week_mode", "8")
 o.cfgvalue = function(self, section)
 	local v = tostring(self.map:get(section, self.option) or "")
 	return (v == "6" or v == "12") and v or "12"

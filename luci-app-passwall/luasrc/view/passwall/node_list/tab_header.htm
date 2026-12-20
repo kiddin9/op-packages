@@ -1,8 +1,10 @@
 <%
 local map = self.map
+local api = map.api
 local appname = map.config
+local section_tag = api.is_js_luci() and "div" or "fieldset"
 local raw_tab = tostring(self.init_tab or "list")
-local init_tab = (raw_tab == "subscribe" or raw_tab == "prefs") and raw_tab or "list"
+local init_tab = (raw_tab == "overview" or raw_tab == "subscribe" or raw_tab == "prefs") and raw_tab or "list"
 local node_count = tonumber(self.node_count) or 0
 local sub_count = tonumber(self.sub_count) or 0
 -%>
@@ -38,9 +40,73 @@ local sub_count = tonumber(self.sub_count) or 0
 		background: rgba(248, 113, 113, 0.22);
 		color: #f87171;
 	}
+	.pw-ov-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px 16px;
+		padding-bottom: 12px;
+		margin-bottom: 12px;
+		border-bottom: 1px solid rgba(127, 127, 127, 0.22);
+	}
+	.pw-ov-sec-title {
+		font-size: 13.5px;
+		font-weight: 700;
+		margin: 12px 0 8px 0;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+	.pw-ov-sub-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+		gap: 10px;
+	}
+	.pw-ov-pool-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+		gap: 9px;
+	}
+	.pw-ov-card {
+		padding: 12px 14px;
+		border-radius: 8px;
+		border: 1px solid rgba(127, 127, 127, 0.24);
+		background: rgba(127, 127, 127, 0.05);
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		min-width: 0;
+	}
+	.pw-ov-bar-track {
+		width: 100%;
+		height: 6px;
+		border-radius: 99px;
+		background: rgba(127, 127, 127, 0.22);
+		overflow: hidden;
+	}
+	.pw-ov-bar-fill {
+		height: 100%;
+		border-radius: 99px;
+		transition: width 0.25s ease;
+	}
 </style>
 <style id="pw_nm_view_style">
-<% if init_tab == "subscribe" then -%>
+<% if init_tab == "overview" then -%>
+#pw_nodelist_toolbar,
+#node_list,
+.pw-nm-sub-card,
+#cbi-<%=appname%>-subscribe_list,
+.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),
+#pw_sub_batch_bar,
+.pw-nm-prefs-card,
+.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) {
+	display: none !important;
+}
+<%- elseif init_tab == "subscribe" then -%>
+#pw_nm_overview_panel,
 #pw_nodelist_toolbar,
 #node_list,
 .pw-nm-prefs-card,
@@ -49,6 +115,7 @@ local sub_count = tonumber(self.sub_count) or 0
 	display: none !important;
 }
 <%- elseif init_tab == "prefs" then -%>
+#pw_nm_overview_panel,
 #pw_nodelist_toolbar,
 #node_list,
 .pw-nm-sub-card,
@@ -58,6 +125,7 @@ local sub_count = tonumber(self.sub_count) or 0
 	display: none !important;
 }
 <%- else -%>
+#pw_nm_overview_panel,
 .pw-nm-sub-card,
 #cbi-<%=appname%>-subscribe_list,
 .cbi-section:has(> #cbi-<%=appname%>-subscribe_list),
@@ -71,6 +139,11 @@ local sub_count = tonumber(self.sub_count) or 0
 </style>
 <input type="hidden" name="pw_nm_active_tab" id="pw_nm_active_tab" value="<%=init_tab%>" />
 <ul class="cbi-tabmenu pw-nodemgr-tabs" id="pw_nodemgr_tabs">
+	<li id="pw_nm_tab_overview" data-nm-tab="overview" class="<%=init_tab == 'overview' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="#" onclick="this.blur(); return window.pwSwitchNodeMgrTab('overview');">
+			<span><%:Overview Matrix%></span>
+		</a>
+	</li>
 	<li id="pw_nm_tab_list" data-nm-tab="list" class="<%=init_tab == 'list' and 'cbi-tab' or 'cbi-tab-disabled'%>">
 		<a href="#" onclick="this.blur(); return window.pwSwitchNodeMgrTab('list');">
 			<span><%:Node List%></span>
@@ -89,9 +162,159 @@ local sub_count = tonumber(self.sub_count) or 0
 		</a>
 	</li>
 </ul>
+
+<<%=section_tag%> class="cbi-section" id="pw_nm_overview_panel">
+	<div class="cbi-section-node pw-pad-node" id="pw_nm_overview_body">
+		<div style="padding:10px 0;opacity:0.72;font-size:13px;"><%:Loading subscription health & regional pool matrix...%></div>
+	</div>
+</<%=section_tag%>>
+
 <script type="text/javascript">
 	//<![CDATA[
 	window.pwNodeMgrActiveTab = "<%=init_tab%>";
+	var pwOvLoaded = false;
+
+	function pwOvEsc(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+			return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+		});
+	}
+
+	window.pwLoadNodeOverview = function(force) {
+		if (pwOvLoaded && !force) return;
+		var box = document.getElementById("pw_nm_overview_body");
+		if (!box) return;
+		if (force) {
+			box.innerHTML = '<div style="padding:10px 0;opacity:0.72;font-size:13px;"><%:Loading subscription health & regional pool matrix...%></div>';
+		}
+		XHR.get('<%=api.url("node_overview_data")%>', null, function(x, data) {
+			if (!x || x.status !== 200 || !data || !data.ok) {
+				box.innerHTML = '<div class="pw-text-danger"><%:Failed to load node overview data.%></div>';
+				return;
+			}
+			pwOvLoaded = true;
+			var protoChips = [];
+			var protos = data.protocols || {};
+			Object.keys(protos).sort(function(a, b) { return (protos[b] || 0) - (protos[a] || 0); }).forEach(function(k) {
+				protoChips.push('<span class="pw-pill pw-pill-slate" style="font-size:11.5px;">' + pwOvEsc(k) + ': ' + protos[k] + '</span>');
+			});
+
+			var html = '<div class="pw-ov-head">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;">'
+				+ '<span class="pw-pill pw-pill-blue"><%:Total Nodes%>: ' + (data.total_nodes || 0) + '</span>'
+				+ '<span class="pw-pill pw-pill-green"><%:Tested Reachable%>: ' + (data.tested_ok || 0) + '</span>'
+				+ protoChips.join(" ")
+				+ '</div>'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+				+ ((data.subscriptions && data.subscriptions.length > 0) ? '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="if(typeof ManualSubscribeAll===\'function\')ManualSubscribeAll(this)">↻ <%:Update All Subscriptions%></button>' : '')
+				+ '<button type="button" class="btn cbi-button cbi-button-add" style="margin:0 !important;" onclick="pwSwitchNodeMgrTab(\'subscribe\')">+ <%:Manage Subscriptions%></button>'
+				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwSwitchNodeMgrTab(\'list\')"><%:Open Full Node Table%> →</button>'
+				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwLoadNodeOverview(true)">↻</button>'
+				+ '</div></div>';
+
+			// 1. Subscription Health Cards
+			var subs = data.subscriptions || [];
+			html += '<div class="pw-ov-sec-title" style="margin-top:0;">'
+				+ '<span>📡 <%:Subscription Health Cards%> (' + subs.length + ')</span>'
+				+ '</div>';
+			if (!subs.length) {
+				html += '<div class="pw-ov-card" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
+					+ '<span style="font-size:12.5px;opacity:0.82;"><%:No airport subscriptions configured yet. Add a subscription URL for automatic traffic, expiry, and zero-drop updates.%></span>'
+					+ '<button type="button" class="btn cbi-button cbi-button-add" style="margin:0 !important;" onclick="pwSwitchNodeMgrTab(\'subscribe\')">+ <%:Add Subscription%></button>'
+					+ '</div>';
+			} else {
+				html += '<div class="pw-ov-sub-grid">';
+				subs.forEach(function(s) {
+					var expBadge = "";
+					if (s.expired_date) {
+						var eCls = "pw-pill-slate";
+						var eTxt = s.expired_date;
+						if (typeof s.days_left === "number") {
+							if (s.days_left < 0) { eCls = "pw-pill-red"; eTxt += " (<%:Expired%>)"; }
+							else if (s.days_left <= 7) { eCls = "pw-pill-red"; eTxt += " (" + "<%:%d days left%>".replace("%d", s.days_left) + ")"; }
+							else if (s.days_left <= 15) { eCls = "pw-pill-amber"; eTxt += " (" + "<%:%d days left%>".replace("%d", s.days_left) + ")"; }
+						}
+						expBadge = '<span class="pw-pill ' + eCls + '" style="font-size:11px;">' + pwOvEsc(eTxt) + '</span>';
+					}
+
+					var quotaHtml = "";
+					if (typeof s.used_pct === "number" && s.total_traffic) {
+						var pct = Math.max(0, Math.min(100, s.used_pct));
+						var col = pct >= 95 ? "#dc2626" : (pct >= 85 ? "#d97706" : "#16a34a");
+						quotaHtml = '<div>'
+							+ '<div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:3px;opacity:0.86;">'
+							+ '<span><%:Remaining%>: <b>' + pwOvEsc(s.rem_traffic || "-") + '</b> / ' + pwOvEsc(s.total_traffic) + '</span>'
+							+ '<span>' + pct + '%</span>'
+							+ '</div>'
+							+ '<div class="pw-ov-bar-track"><div class="pw-ov-bar-fill" style="width:' + pct + '%;background:' + col + ';"></div></div>'
+							+ '</div>';
+					} else if (s.rem_traffic) {
+						quotaHtml = '<div style="font-size:12px;"><%:Remaining%>: <b>' + pwOvEsc(s.rem_traffic) + '</b></div>';
+					}
+
+					var bestHtml = s.best_rtt > 0
+						? ('<div style="font-size:11.5px;opacity:0.82;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">⚡ ' + pwOvEsc(s.best_remark) + ' · <b class="pw-text-ok">' + s.best_rtt + ' ms</b></div>')
+						: '<div style="font-size:11.5px;opacity:0.62;"><%:Latency untested or smart probe idle%></div>';
+
+					html += '<div class="pw-ov-card">'
+						+ '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">'
+						+ '<div style="min-width:0;">'
+						+ '<div style="font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + pwOvEsc(s.remark) + '</div>'
+						+ (s.host ? '<div style="font-size:11px;opacity:0.62;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + pwOvEsc(s.host) + '</div>' : '')
+						+ '</div>'
+						+ expBadge
+						+ '</div>'
+						+ '<div style="display:flex;flex-wrap:wrap;gap:5px;">'
+						+ '<span class="pw-pill pw-pill-blue" style="font-size:11.5px;"><%:Node num%>: ' + (s.node_count || 0) + '</span>'
+						+ (s.tested_ok > 0 ? '<span class="pw-pill pw-pill-green" style="font-size:11.5px;"><%:Online%>: ' + s.tested_ok + '</span>' : '')
+						+ (s.failed > 0 ? '<span class="pw-pill pw-pill-amber" style="font-size:11.5px;"><%:Timeout%>: ' + s.failed + '</span>' : '')
+						+ '</div>'
+						+ quotaHtml
+						+ bestHtml
+						+ '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:4px;">'
+						+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="if(typeof ManualSubscribe===\'function\')ManualSubscribe(this.getAttribute(\'data-sid\'), this)">↻ <%:Update%></button>'
+						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" data-grp="' + pwOvEsc(s.remark) + '" onclick="pwSwitchNodeMgrTab(\'list\', this.getAttribute(\'data-grp\'))"><%:View Nodes%> →</button>'
+						+ '</div></div>';
+				});
+				html += '</div>';
+			}
+
+			// 2. Dynamic Regional & AI Pool Live Matrix
+			var pools = data.pools || [];
+			if (pools.length > 0) {
+				html += '<div class="pw-ov-sec-title" style="margin-top:16px;">'
+					+ '<span>🌐 <%:Dynamic Regional & AI Pool Matrix%></span>'
+					+ '<a href="<%=api.url("simple_shunt")%>" style="font-size:12px;font-weight:600;text-decoration:underline;"><%:Open Shunt Pipeline%> →</a>'
+					+ '</div>'
+					+ '<div class="pw-ov-pool-grid">';
+				pools.forEach(function(p) {
+					var hasCands = p.count > 0;
+					var statusPill = !hasCands
+						? '<span class="pw-pill pw-pill-slate" style="font-size:11px;">0</span>'
+						: (p.is_live
+							? '<span class="pw-pill pw-pill-green" style="font-size:11px;">● <%:Active%> · ' + p.count + '</span>'
+							: '<span class="pw-pill pw-pill-blue" style="font-size:11px;">' + p.count + ' <%:candidates%></span>');
+					var activeTxt = hasCands
+						? pwOvEsc(p.active_remark || "-")
+						: '<span style="opacity:0.6;"><%:No matching nodes (auto-fallback Default)%></span>';
+					var metaBadges = [];
+					if (p.rtt > 0) metaBadges.push('<span class="pw-pill pw-pill-green" style="font-size:11px;">' + p.rtt + ' ms</span>');
+					if (p.verified_cc) metaBadges.push('<span class="pw-pill pw-pill-purple" style="font-size:11px;" title="<%:Verified Exit Geo%>">Geo: ' + pwOvEsc(p.verified_cc) + '</span>');
+					html += '<div class="pw-ov-card" style="gap:6px;">'
+						+ '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'
+						+ '<span style="font-weight:700;font-size:13px;">' + pwOvEsc(p.label) + '</span>'
+						+ statusPill
+						+ '</div>'
+						+ '<div style="font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + activeTxt + '</div>'
+						+ (metaBadges.length ? ('<div style="display:flex;flex-wrap:wrap;gap:5px;">' + metaBadges.join("") + '</div>') : '')
+						+ '</div>';
+				});
+				html += '</div>';
+			}
+
+			box.innerHTML = html;
+		});
+	};
 
 	window.pwTagNodeMgrSections = function() {
 		function tagCard(innerId, cls) {
@@ -105,36 +328,45 @@ local sub_count = tonumber(self.sub_count) or 0
 	};
 
 	window.pwSwitchNodeMgrTab = function(mode, targetGroup, skipUrlSync) {
-		if (mode !== "subscribe" && mode !== "prefs") mode = "list";
+		if (mode !== "overview" && mode !== "subscribe" && mode !== "prefs") mode = "list";
 		window.pwNodeMgrActiveTab = mode;
 		window.pwTagNodeMgrSections();
 
 		var hid = document.getElementById("pw_nm_active_tab");
 		if (hid) hid.value = mode;
 
-		["list", "subscribe", "prefs"].forEach(function(k) {
+		["overview", "list", "subscribe", "prefs"].forEach(function(k) {
 			var li = document.getElementById("pw_nm_tab_" + k);
 			if (li) li.className = (mode === k) ? "cbi-tab" : "cbi-tab-disabled";
 		});
 
 		var st = document.getElementById("pw_nm_view_style");
 		if (st) {
-			if (mode === "subscribe") {
+			if (mode === "overview") {
 				st.textContent = [
-					'#pw_nodelist_toolbar, #node_list, .pw-nm-prefs-card,',
+					'#pw_nodelist_toolbar, #node_list, .pw-nm-sub-card,',
+					'#cbi-<%=appname%>-subscribe_list,',
+					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
+					'#pw_sub_batch_bar, .pw-nm-prefs-card,',
+					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
+					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
+				].join(" ");
+			} else if (mode === "subscribe") {
+				st.textContent = [
+					'#pw_nm_overview_panel, #pw_nodelist_toolbar, #node_list, .pw-nm-prefs-card,',
 					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
 					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
 				].join(" ");
 			} else if (mode === "prefs") {
 				st.textContent = [
-					'#pw_nodelist_toolbar, #node_list, .pw-nm-sub-card,',
+					'#pw_nm_overview_panel, #pw_nodelist_toolbar, #node_list, .pw-nm-sub-card,',
 					'#cbi-<%=appname%>-subscribe_list,',
 					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
 					'#pw_sub_batch_bar { display: none !important; }'
 				].join(" ");
 			} else {
 				st.textContent = [
-					'.pw-nm-sub-card, #cbi-<%=appname%>-subscribe_list,',
+					'#pw_nm_overview_panel, .pw-nm-sub-card, #cbi-<%=appname%>-subscribe_list,',
 					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
 					'#pw_sub_batch_bar, .pw-nm-prefs-card,',
 					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
@@ -146,14 +378,16 @@ local sub_count = tonumber(self.sub_count) or 0
 		if (window.history && window.history.replaceState) {
 			try {
 				var u = new URL(window.location.href);
-				if (mode === "subscribe" || mode === "prefs") {
+				if (mode === "subscribe" || mode === "prefs" || mode === "list") {
 					u.searchParams.set("tab", mode);
-					u.searchParams.delete("group");
-				} else {
-					u.searchParams.delete("tab");
-					if (targetGroup) {
+					if (mode !== "list") {
+						u.searchParams.delete("group");
+					} else if (targetGroup) {
 						u.searchParams.set("group", targetGroup);
 					}
+				} else {
+					u.searchParams.delete("tab");
+					u.searchParams.delete("group");
 				}
 				var nextUrl = u.pathname + (u.search || "") + (u.hash || "");
 				if (!skipUrlSync) {
@@ -166,7 +400,9 @@ local sub_count = tonumber(self.sub_count) or 0
 			} catch (e) {}
 		}
 
-		if (mode === "list") {
+		if (mode === "overview") {
+			window.pwLoadNodeOverview(false);
+		} else if (mode === "list") {
 			if (typeof window.pwEnsureNodeListLoaded === "function") {
 				window.pwEnsureNodeListLoaded(targetGroup);
 			}
@@ -188,15 +424,17 @@ local sub_count = tonumber(self.sub_count) or 0
 		try {
 			var sp = new URLSearchParams(window.location.search);
 			var qt = sp.get("tab");
-			if (qt === "subscribe" || qt === "prefs") {
+			if (qt === "overview" || qt === "list" || qt === "subscribe" || qt === "prefs") {
 				target = qt;
-			} else if (window.location.hash === "#subscribe" || window.location.hash === "#prefs") {
+			} else if (sp.get("group")) {
+				target = "list";
+			} else if (window.location.hash === "#subscribe" || window.location.hash === "#prefs" || window.location.hash === "#list") {
 				target = window.location.hash.slice(1);
-			} else if (!sp.get("group")) {
+			} else {
 				var savedRaw = sessionStorage.getItem("pw_nm_saved_tab");
 				if (savedRaw) {
 					var savedObj = JSON.parse(savedRaw);
-					if (savedObj && (Date.now() - (savedObj.ts || 0) < 15000) && (savedObj.tab === "subscribe" || savedObj.tab === "prefs")) {
+					if (savedObj && (Date.now() - (savedObj.ts || 0) < 15000) && (savedObj.tab === "overview" || savedObj.tab === "list" || savedObj.tab === "subscribe" || savedObj.tab === "prefs")) {
 						target = savedObj.tab;
 					}
 					sessionStorage.removeItem("pw_nm_saved_tab");
@@ -210,6 +448,8 @@ local sub_count = tonumber(self.sub_count) or 0
 		}
 		if (target && window.pwNodeMgrActiveTab !== target) {
 			window.pwSwitchNodeMgrTab(target, null, true);
+		} else if (window.pwNodeMgrActiveTab === "overview") {
+			window.pwLoadNodeOverview(false);
 		}
 	});
 	//]]>

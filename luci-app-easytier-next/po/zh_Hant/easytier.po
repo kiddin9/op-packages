@@ -205,8 +205,8 @@ msgstr "開啟控制台"
 msgid "Peer Nodes"
 msgstr "對等節點"
 
-msgid "Port for local CLI and RPC management portal (Corresponding flag: --rpc-portal)."
-msgstr "本地 CLI 與 RPC 互動連接埠 (對應參數：--rpc-portal)。"
+msgid "Port for local CLI and RPC management portal (Corresponding flag: --rpc-portal, listening on 127.0.0.1). In Configuration File or Cloud Web Config mode, keep this aligned with the actual RPC port for status monitoring and firewall sync."
+msgstr "本地 CLI 與 RPC 互動連接埠（對應參數：--rpc-portal，預設僅監聽 127.0.0.1）。在配置檔案或雲端集中配置模式下，請與實際 RPC 連接埠保持一致以確保狀態監控與防火牆同步正常。"
 
 msgid "Proxy Network"
 msgstr "子網代理"

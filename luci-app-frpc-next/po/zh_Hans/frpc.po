@@ -7,7 +7,7 @@ msgstr ""
 "Language: zh_Hans\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
-"Content-Transfer-Transfer-Encoding: 8bit\n"
+"Content-Transfer-Encoding: 8bit\n"
 
 msgid "Service Status"
 msgstr "服务运行状态"
@@ -197,9 +197,6 @@ msgstr "配置校验通过。"
 
 msgid "Verification failed: "
 msgstr "配置校验失败："
-
-msgid "Service Status"
-msgstr "服务状态"
 
 msgid "Logs"
 msgstr "日志"

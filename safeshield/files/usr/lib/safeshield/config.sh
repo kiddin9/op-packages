@@ -19,7 +19,7 @@ ss_download_retry="3"
 ss_pause_timeout="20"
 ss_boot_start_delay_s="30"
 ss_dnsmasq_sanity_check="1"
-ss_statistics_enabled="1"
+ss_statistics_enabled="0"
 ss_statistics_snapshot_interval_s="60"
 ss_statistics_retention_hours="168"
 
@@ -85,7 +85,7 @@ ss_validate_config() {
 	ss_validate_bool ss_initial_dnsmasq_restart 0 invalid_initial_dnsmasq_restart
 	ss_validate_bool ss_dnsmasq_sanity_check 1 invalid_dnsmasq_sanity_check
 	ss_validate_bool ss_apply_local_overrides 1 invalid_apply_local_overrides
-	ss_validate_bool ss_statistics_enabled 1 invalid_statistics_enabled
+	ss_validate_bool ss_statistics_enabled 0 invalid_statistics_enabled
 
 	if [ "$ss_statistics_snapshot_interval_s" -lt 10 ] 2>/dev/null || [ "$ss_statistics_snapshot_interval_s" -gt 3600 ] 2>/dev/null; then
 		log_warn "statistics_snapshot_interval_s must be between 10 and 3600 seconds, using 60"
@@ -118,7 +118,8 @@ ss_load_config() {
 	ss_pause_timeout="$(ss_config_get config pause_timeout 20)"
 	ss_boot_start_delay_s="$(ss_config_get config boot_start_delay_s 30)"
 	ss_dnsmasq_sanity_check="$(ss_config_get config dnsmasq_sanity_check 1)"
-	ss_statistics_enabled="$(ss_config_get config statistics_enabled 1)"
+	ss_statistics_enabled="$(ss_config_get config statistics_enabled 0)"
+	[ "$(ss_config_get config statistics_consent_version 0)" = 2 ] || ss_statistics_enabled=0
 	ss_statistics_snapshot_interval_s="$(ss_config_get config statistics_snapshot_interval_s 60)"
 	ss_statistics_retention_hours="$(ss_config_get config statistics_retention_hours 168)"
 

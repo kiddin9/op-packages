@@ -303,6 +303,18 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 
 <script type="text/javascript">
 	//<![CDATA[
+	function isSingboxVersionTooLow(ver) {
+		if (!ver) return false;
+		var clean = String(ver).trim().replace(/^[vV]/, "");
+		if (!clean) return false;
+		var parts = clean.split(/[.\-]/);
+		var major = parseInt(parts[0], 10);
+		var minor = parseInt(parts[1], 10);
+		if (isNaN(major)) return true;
+		if (major !== 1) return major < 1;
+		return isNaN(minor) || minor < 14;
+	}
+
 	document.addEventListener("DOMContentLoaded", function () {
 		let coms = document.getElementsByClassName("com_version");
 		if (coms.length > 0) {
@@ -316,6 +328,14 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 						if (data && data != "")
 							t = data;
 						coms[i].textContent = t;
+						if (key === "sing-box" && data && data !== "" && isSingboxVersionTooLow(data)) {
+							coms[i].className = "com_version pw-text-danger";
+							var detailElm = document.getElementById("_sing-box-check_btn-detail");
+							if (detailElm && !detailElm.textContent) {
+								detailElm.textContent = "<%:Version too low (requires >= 1.14.0)%>";
+								detailElm.className = "pw-text-danger";
+							}
+						}
 					}
 				});
 			}

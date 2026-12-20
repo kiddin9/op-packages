@@ -98,6 +98,11 @@ local function start()
 				end
 				bin = ln_run(api.get_app_path("xray"), "xray", "run -c " .. config_file, log_path)
 			elseif type == "sing-box" then
+				local sb_ok, sb_ver = api.check_singbox_version()
+				if not sb_ok then
+					log(string.format("错误：%s 启动失败 — 当前 Sing-Box 版本 (%s) 低于最低支持基线 %s+，请升级 Sing-Box 核心！", remarks or id, (sb_ver ~= "" and sb_ver or "未知"), api.SINGBOX_MIN_VERSION))
+					return
+				end
 				if server.custom == "1" and server.config_str then
 					config = jsonc.parse(api.base64Decode(server.config_str))
 					if log_path then
@@ -112,7 +117,9 @@ local function start()
 				else
 					config = require(require_dir .. "util_sing-box").gen_config_server(server)
 				end
-				bin = ln_run(api.get_app_path("sing-box"), "sing-box", "run -c " .. config_file, log_path)
+				if config and next(config) then
+					bin = ln_run(api.get_app_path("sing-box"), "sing-box", "run -c " .. config_file, log_path)
+				end
 			elseif type == "Hysteria2" then
 				if server.custom == "1" and server.config_str then
 					config = jsonc.parse(api.base64Decode(server.config_str))
@@ -122,7 +129,7 @@ local function start()
 				bin = ln_run(api.get_app_path("hysteria"), "hysteria", "-c " .. config_file .. " server", log_path)
 			end
 
-			if next(config) then
+			if config and next(config) then
 				local f, err = io.open(config_file, "w")
 				if f and err == nil then
 					f:write(jsonc.stringify(config, 1))

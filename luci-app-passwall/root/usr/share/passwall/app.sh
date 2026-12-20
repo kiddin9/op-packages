@@ -15,10 +15,22 @@ UTIL_SS=$LUA_UTIL_PATH/util_shadowsocks.lua
 UTIL_XRAY=$LUA_UTIL_PATH/util_xray.lua
 UTIL_NAIVE=$LUA_UTIL_PATH/util_naiveproxy.lua
 UTIL_HYSTERIA2=$LUA_UTIL_PATH/util_hysteria2.lua
+SINGBOX_MIN_VER="1.14.0"
 SINGBOX_BIN=$(first_type $(config_n_get @global_app[0] sing_box_file) sing-box)
 XRAY_BIN=$(first_type $(config_n_get @global_app[0] xray_file) xray)
+SINGBOX_VER=""
+SINGBOX_VER_OK=0
+if [ -n "$SINGBOX_BIN" ]; then
+	_sb_chk=$(lua -e "local api = require 'luci.passwall.api'; local ok, v = api.check_singbox_version(); print((ok and '1|' or '0|') .. tostring(v or ''))" 2>/dev/null)
+	[ "${_sb_chk%%|*}" = "1" ] && SINGBOX_VER_OK=1
+	SINGBOX_VER="${_sb_chk#*|}"
+	unset _sb_chk
+fi
 
 check_run_environment() {
+	if [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" != "1" ]; then
+		echolog "错误：检测到当前 Sing-Box 版本 (${SINGBOX_VER:-未知}) 低于最低支持基线 ${SINGBOX_MIN_VER}+，所有 Sing-Box 相关功能将报错并拒绝启动！请升级 Sing-Box 核心。"
+	fi
 	local dnsmasq_info=$(dnsmasq -v 2>/dev/null)
 	local dnsmasq_ver=$(echo "$dnsmasq_info" | sed -n '1s/.*version \([0-9.]*\).*/\1/p')
 	local has_ipt=0; { command -v iptables-legacy || command -v iptables; } >/dev/null && has_ipt=1
@@ -84,7 +96,7 @@ run_redir2socks() {
 	local _way="redirect"
 	[ -n "$tcp_tproxy" ] && _way="tproxy"
 	local _bin="" _util="" _name=""
-	if [ -n "${SINGBOX_BIN}" ]; then
+	if [ -n "${SINGBOX_BIN}" ] && [ "${SINGBOX_VER_OK}" = "1" ]; then
 		_bin="${SINGBOX_BIN}"
 		_util="${UTIL_SINGBOX}"
 		_name="sing-box"
@@ -92,6 +104,9 @@ run_redir2socks() {
 		_bin="${XRAY_BIN}"
 		_util="${UTIL_XRAY}"
 		_name="xray"
+	elif [ -n "${SINGBOX_BIN}" ]; then
+		echolog "  - 错误：当前 Sing-Box 版本 (${SINGBOX_VER:-未知}) 低于最低支持基线 ${SINGBOX_MIN_VER}+，无法启动透明代理桥接 (${flag})！"
+		return 1
 	else
 		echolog "  - 缺少 Sing-Box 或 Xray 核心，无法启动透明代理桥接 (${flag})！"
 		return 1
@@ -218,6 +233,14 @@ run_singbox() {
 	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
 	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global tun_mode
 	eval_set_val "$@"
+	if [ -z "$SINGBOX_BIN" ]; then
+		[ -z "$no_run" ] && echolog "错误：未找到 Sing-Box 核心程序，无法启动 (${flag:-sing-box})！"
+		return 1
+	fi
+	if [ "$SINGBOX_VER_OK" != "1" ]; then
+		[ -z "$no_run" ] && echolog "错误：当前 Sing-Box 版本 (${SINGBOX_VER:-未知}) 低于最低支持基线 ${SINGBOX_MIN_VER}+，已拒绝启动 (${flag:-sing-box})！请升级 Sing-Box 核心。"
+		return 1
+	fi
 	[ -z "$type" ] && {
 		type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
 		[ "$type" != "sing-box" ] && [ -n "$SINGBOX_BIN" ] && type="sing-box"
@@ -236,9 +259,6 @@ run_singbox() {
 
 	[ -n "$flag" ] && json_add_string "flag" "$flag"
 	[ -n "$node" ] && json_add_string "node" "$node"
-	[ -n "$use_proxy_list" ] && json_add_string "use_proxy_list" "$use_proxy_list"
-	[ -n "$use_gfw_list" ] && json_add_string "use_gfw_list" "$use_gfw_list"
-	[ -n "$chn_list" ] && json_add_string "chn_list" "$chn_list"
 	[ -n "$tcp_proxy_drop_ports" ] && json_add_string "tcp_proxy_drop_ports" "$tcp_proxy_drop_ports"
 	[ -n "$udp_proxy_drop_ports" ] && json_add_string "udp_proxy_drop_ports" "$udp_proxy_drop_ports"
 	[ -n "$server_host" ] && json_add_string "server_host" "$server_host"
@@ -325,8 +345,14 @@ run_singbox() {
 	[ -n "$no_run" ] && json_add_string "no_run" "1"
 	[ -n "$run_in_global" ] && json_add_string "run_in_global" "1"
 	local _json_arg="$(json_dump)"
-	lua $UTIL_SINGBOX gen_config "${_json_arg}" > $config_file
-	[ -n "$no_run" ] && return
+	lua $UTIL_SINGBOX gen_config "${_json_arg}" > "$config_file"
+	local _gen_rc=$?
+	if [ "$_gen_rc" != "0" ] || [ ! -s "$config_file" ]; then
+		rm -f "$config_file"
+		[ -z "$no_run" ] && echolog "错误：Sing-Box 配置文件 $config_file 生成失败，进程已终止启动！"
+		return 1
+	fi
+	[ -n "$no_run" ] && return 0
 
 	local test_log_file=$log_file
 	local status=0
@@ -337,8 +363,10 @@ run_singbox() {
 	if [ "${status}" = 0 ]; then
 		ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
 	else
-		echolog "Sing-box 配置文件 $config_file 校验有误，进程启动失败，错误信息："
+		echolog "Sing-Box 配置文件 $config_file 校验有误，进程启动失败，错误信息："
 		cat ${test_log_file} >> ${LOG_FILE}
+		[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
+		return 1
 	fi
 	[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
 }
@@ -619,7 +647,7 @@ run_socks() {
 		json_add_string "server_port" "${server_port}"
 		json_add_string "server_username" "${socks_username}"
 		json_add_string "server_password" "${socks_password}"
-		if [ -n "${SINGBOX_BIN}" ]; then
+		if [ -n "${SINGBOX_BIN}" ] && [ "${SINGBOX_VER_OK}" = "1" ]; then
 			type="sing-box"
 			local bin="${SINGBOX_BIN}"
 			local util="${UTIL_SINGBOX}"
@@ -627,6 +655,9 @@ run_socks() {
 			type="xray"
 			local bin="${XRAY_BIN}"
 			local util="${UTIL_XRAY}"
+		elif [ -n "${SINGBOX_BIN}" ]; then
+			[ -z "$no_run" ] && echolog "错误：当前 Sing-Box 版本 (${SINGBOX_VER:-未知}) 低于最低支持基线 ${SINGBOX_MIN_VER}+，无法启动 Socks 桥接 (${flag})！"
+			return 1
 		fi
 		[ -n "${bin}" ] && [ -n "${util}" ] && {
 			lua ${util} gen_proto_config "$(json_dump)" > $config_file
@@ -709,7 +740,7 @@ run_socks() {
 		json_add_string "server_port" "$socks_port"
 		json_add_string "server_username" "$_username"
 		json_add_string "server_password" "$_password"
-		if [ -n "${SINGBOX_BIN}" ]; then
+		if [ -n "${SINGBOX_BIN}" ] && [ "${SINGBOX_VER_OK}" = "1" ]; then
 			http_type="sing-box"
 			local bin="${SINGBOX_BIN}"
 			local util="${UTIL_SINGBOX}"
@@ -717,6 +748,9 @@ run_socks() {
 			http_type="xray"
 			local bin="${XRAY_BIN}"
 			local util="${UTIL_XRAY}"
+		elif [ -n "${SINGBOX_BIN}" ]; then
+			[ -z "$no_run" ] && echolog "错误：当前 Sing-Box 版本 (${SINGBOX_VER:-未知}) 低于最低支持基线 ${SINGBOX_MIN_VER}+，无法启动 HTTP 桥接 (${flag})！"
+			return 1
 		fi
 		[ -n "${bin}" ] && [ -n "${util}" ] && {
 			lua ${util} gen_proto_config "$(json_dump)" > $http_config_file
@@ -748,10 +782,12 @@ start_global() {
 			type="xray"
 		elif [ "${DNS_MODE}" = "sing-box" ]; then
 			type="sing-box"
-		elif [ -n "${SINGBOX_BIN}" ]; then
+		elif [ -n "${SINGBOX_BIN}" ] && [ "${SINGBOX_VER_OK}" = "1" ]; then
 			type="sing-box"
 		elif [ -n "${XRAY_BIN}" ]; then
 			type="xray"
+		elif [ -n "${SINGBOX_BIN}" ]; then
+			type="sing-box"
 		else
 			type="socks"
 		fi
@@ -945,7 +981,7 @@ start_global() {
 				echolog "  * 透明代理引擎：未检测到 /dev/net/tun (kmod-tun)，已自动回退至标准 Redirect/TProxy 模式"
 			fi
 		fi
-		run_singbox flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args}
+		run_singbox flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args} || return 1
 	;;
 	xray)
 		local _flag="global"
@@ -1204,7 +1240,7 @@ start_failover() {
 	[ -n "$fo_port" ] && set_cache_var "reserved_socks_port_${fo_port}" "1"
 
 	local use_clash_api=0
-	if [ -n "$SINGBOX_BIN" ]; then
+	if [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ]; then
 		local g_type=$(echo $(config_n_get "$NODE" type) | tr 'A-Z' 'a-z')
 		local can_sb_global=0
 		if [ "$proto" = "_shunt" ] && [ "$g_type" = "sing-box" ]; then
@@ -1652,7 +1688,7 @@ start_dns() {
 						set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
 						china_ng_local_dns="${LOCAL_DNS}"
 						echolog "  - Sing-Box 直连 DoH(${LOCAL_DNS}) -> ${_direct_doh}"
-					elif [ -n "$SINGBOX_BIN" ]; then
+					elif [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ]; then
 						local _d_cfg="${GLOBAL_ACL_PATH}/DIRECT_DNS.json"
 						local _d_args="type=sing-box config_file=${_d_cfg} log_file=/dev/null direct_dns_listen_port=${DIRECT_RESOLVE_DNS_PORT} direct_dns_doh=${_direct_doh} bootstrap_dns_server=${_bootstrap_dns} direct_dns_query_strategy=${DIRECT_DNS_QUERY_STRATEGY}"
 						[ "$direct_dns_mode" = "http3" ] && _d_args="${_d_args} direct_dns_http3=1"
@@ -1746,7 +1782,7 @@ start_dns() {
 			_args="${_args} dns_socks_address=127.0.0.1 dns_socks_port=${GLOBAL_SOCKS_port}"
 			[ -n "${v2ray_local_dns}" ] && _args="${_args} ${v2ray_local_dns}"
 			[ -n "${SINGBOX_DIRECT_PORT_ARG}" ] && _args="${_args} ${SINGBOX_DIRECT_PORT_ARG}"
-			run_singbox ${_args}
+			run_singbox ${_args} || return 1
 		}
 	;;
 	xray)
@@ -1923,15 +1959,15 @@ acl_app() {
 					local _acl_ddoh_is_rh=0
 					is_returnhome_mode || _acl_ddoh_is_rh=1
 					local _acl_ddoh_proto="doh"
-					[ "$_acl_ddm" = "http3" ] && [ -n "$SINGBOX_BIN" ] && _acl_ddoh_proto="http3"
+					[ "$_acl_ddm" = "http3" ] && [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ] && _acl_ddoh_proto="http3"
 					local _acl_ddoh=$(resolve_effective_doh "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH:-https://223.5.5.5/dns-query}")" "${_acl_ddoh_is_rh}" "${_acl_ddoh_proto}")
 					local _acl_boot="${LOCAL_DNS}"
 					v2ray_local_dns="direct_dns_doh=${_acl_ddoh} bootstrap_dns_server=${_acl_boot}"
-					[ "$_acl_ddm" = "http3" ] && [ -n "$SINGBOX_BIN" ] && v2ray_local_dns="${v2ray_local_dns} direct_dns_http3=1"
+					[ "$_acl_ddm" = "http3" ] && [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ] && v2ray_local_dns="${v2ray_local_dns} direct_dns_http3=1"
 					DIRECT_RESOLVE_DNS_PORT=$(get_new_port "$NEXT_DNS_LISTEN_PORT" tcp,udp)
 					if [ -n "$DIRECT_RESOLVE_DNS_PORT" ]; then
 						NEXT_DNS_LISTEN_PORT=$(get_new_port "$(expr $DIRECT_RESOLVE_DNS_PORT + 1)" tcp,udp)
-						if [ -n "$SINGBOX_BIN" ]; then
+						if [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ]; then
 							local _acl_d_args="type=sing-box config_file=${TMP_ACL_PATH}/DIRECT_DNS.json log_file=/dev/null direct_dns_listen_port=${DIRECT_RESOLVE_DNS_PORT} direct_dns_doh=${_acl_ddoh} bootstrap_dns_server=${_acl_boot} direct_dns_query_strategy=${DIRECT_DNS_QUERY_STRATEGY}"
 							[ "$_acl_ddm" = "http3" ] && _acl_d_args="${_acl_d_args} direct_dns_http3=1"
 							run_singbox ${_acl_d_args}
@@ -2018,10 +2054,12 @@ acl_app() {
 				_auto_acl_dns=0
 				if [ -z "$dns_mode" ]; then
 					_auto_acl_dns=1
-					if [ -n "$SINGBOX_BIN" ]; then
+					if [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ]; then
 						dns_mode="sing-box"
 					elif [ -n "$XRAY_BIN" ]; then
 						dns_mode="xray"
+					elif [ -n "$SINGBOX_BIN" ]; then
+						dns_mode="sing-box"
 					else
 						dns_mode="tcp"
 					fi
@@ -2092,12 +2130,14 @@ acl_app() {
 						if [ "$(config_get_type $node)" = "socks" ] || [ "$type" = "socks" ]; then
 							if [ "${dns_mode}" = "xray" ] && [ -n "${XRAY_BIN}" ]; then
 								type="xray"
-							elif [ "${dns_mode}" = "sing-box" ] && [ -n "${SINGBOX_BIN}" ]; then
+							elif [ "${dns_mode}" = "sing-box" ] && [ -n "${SINGBOX_BIN}" ] && [ "${SINGBOX_VER_OK}" = "1" ]; then
 								type="sing-box"
-							elif [ -n "${SINGBOX_BIN}" ]; then
+							elif [ -n "${SINGBOX_BIN}" ] && [ "${SINGBOX_VER_OK}" = "1" ]; then
 								type="sing-box"
 							elif [ -n "${XRAY_BIN}" ]; then
 								type="xray"
+							elif [ -n "${SINGBOX_BIN}" ]; then
+								type="sing-box"
 							fi
 						fi
 						[ "$protocol" = "_shunt" ] && [ "$(config_n_get $node simple_takeover 1)" = "1" ] && {
@@ -2666,18 +2706,22 @@ get_config() {
 			DNS_MODE="xray"
 		elif [ "$_dns_ref_type" = "sing-box" ] && [ -n "$SINGBOX_BIN" ]; then
 			DNS_MODE="sing-box"
-		elif [ -n "$SINGBOX_BIN" ]; then
+		elif [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ]; then
 			DNS_MODE="sing-box"
 		elif [ -n "$XRAY_BIN" ]; then
 			DNS_MODE="xray"
+		elif [ -n "$SINGBOX_BIN" ]; then
+			DNS_MODE="sing-box"
 		else
 			DNS_MODE="tcp"
 		fi
 	elif { [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; } || { [ "$DNS_MODE" = "xray" ] && [ -z "$XRAY_BIN" ]; }; then
-		if [ -n "$SINGBOX_BIN" ]; then
+		if [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ]; then
 			DNS_MODE="sing-box"
 		elif [ -n "$XRAY_BIN" ]; then
 			DNS_MODE="xray"
+		elif [ -n "$SINGBOX_BIN" ]; then
+			DNS_MODE="sing-box"
 		else
 			DNS_MODE="tcp"
 		fi

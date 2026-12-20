@@ -78,12 +78,12 @@ function save_json_range(path, now, first_hour, last_hour, include_empty_devices
 		first_hour = last_hour
 	}
 
-	persistence_enabled = (persistent_state_file != "" || persistent_journal_file != "") ? "true" : "false"
+	persistence_enabled = (persistent_journal_file != "") ? "true" : "false"
 	persistent = (persistence_enabled == "true" && persistence_healthy && persistent_updated_at > 0) ? "true" : "false"
 	healthy = (persistence_enabled == "true") ? (persistence_healthy ? "true" : "false") : "true"
 	volatile_state = (persistence_enabled == "true") ? "false" : "true"
 	storage = (persistence_enabled == "true") ? "tmpfs+flash" : "tmpfs"
-	persistence_mode = (persistent_journal_file != "") ? "journal" : ((persistent_state_file != "") ? "snapshot" : "none")
+	persistence_mode = (persistent_journal_file != "") ? "journal" : "none"
 	truncated = devices_truncated ? "true" : "false"
 	# Keep malformed source metadata from invalidating an otherwise sound upload.
 	safe_untracked_blocked = source_untracked_blocked
@@ -299,7 +299,7 @@ function persistence_metadata_signature() {
 }
 
 function save_snapshot(now, force_persistent, force_snapshot,    serialize_snapshot, previous_persistence_metadata, persistence_configured) {
-	persistence_configured = (persistent_state_file != "" || persistent_journal_file != "")
+	persistence_configured = (persistent_journal_file != "")
 	serialize_snapshot = snapshot_dirty || force_snapshot || (force_persistent && persistence_configured)
 	if (serialize_snapshot) {
 		prune_buckets(now)
@@ -327,7 +327,6 @@ function save_snapshot(now, force_persistent, force_snapshot,    serialize_snaps
 	}
 
 	if (!serialize_snapshot) {
-		last_snapshot = now
 		return 1
 	}
 	if (!save_state_file(state_file, now)) {
@@ -343,6 +342,5 @@ function save_snapshot(now, force_persistent, force_snapshot,    serialize_snaps
 		save_upload_json(now)
 	}
 	snapshot_dirty = 0
-	last_snapshot = now
 	return 1
 }

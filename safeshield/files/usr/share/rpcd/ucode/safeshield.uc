@@ -30,7 +30,8 @@ return {
 
         config_update: {
             args: {
-                values: {}
+                values: {},
+                consent_version: 0
             },
             call: config.update
         },

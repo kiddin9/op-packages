@@ -19,7 +19,14 @@ config safeshield 'config'
 	option dnsmasq_sanity_check '1'
 
 	# Local statistics (runtime state in RAM; supported profiles also persist aggregates)
-	option statistics_enabled '1'
+	option statistics_enabled '0'
+	option cloud_statistics_enabled '0'
+	option cloud_names_enabled '0'
+	option cloud_client_grants '{}'
+	option statistics_consent_version '0'
+	option statistics_consent_epoch '0'
+	option statistics_consent_events '[]'
+	option statistics_consent_binding ''
 	option statistics_snapshot_interval_s '60'
 	option statistics_retention_hours '168'
 

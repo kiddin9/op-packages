@@ -71,75 +71,70 @@ function state_file_snapshot_seq(path,    line, fields, count, sequence) {
 	return sequence
 }
 
-function journal_file_snapshot_seq(path,    line, fields, count, current_txn, current_seq, latest_seq) {
+# Read the generation and its reservation together. A reservation alone
+# cannot establish that a dataset still exists after a reset.
+function read_reservation(path,    line, fields, count) {
+	reserved_generation = ""
+	reserved_limit = 0
 	if (path == "") {
-		return -1
+		return
 	}
-
-	current_txn = ""
-	current_seq = 0
-	latest_seq = -1
-	while ((getline line < path) > 0) {
+	if ((getline line < path) > 0) {
 		count = split(line, fields, "\t")
-		if (count >= 13 && fields[1] == "begin") {
-			current_txn = fields[2]
-			current_seq = numeric(fields[13], 0)
-		}
-		else if (count >= 2 && fields[1] == "commit" && current_txn != "" && fields[2] == current_txn) {
-			latest_seq = current_seq
-			current_txn = ""
-			current_seq = 0
+		if (count >= 3 && fields[1] == "reserve" && numeric(fields[3], 0) > 0) {
+			reserved_generation = decode_state_field(fields[2])
+			reserved_limit = numeric(fields[3], 0)
 		}
 	}
 	close(path)
-	return latest_seq
 }
 
-function journal_file_generation_id(path,    line, fields, count, current_txn, current_generation, latest_generation) {
+# Only rank committed transactions. Keep the known candidates and the last
+# complete transaction, so an unrelated tail cannot hide matching history.
+function scan_journal(path, live, base, reserved,    line, fields, count, txn, gen, seq, stamp, latest, last_seq, last_stamp, stamps, sequences) {
+	persistent_journal_snapshot_seq = -1
+	persistent_journal_updated_at = -1
+	recovery_generation = (live != "") ? live : base
 	if (path == "") {
-		return ""
+		return
 	}
-
-	current_txn = ""
-	current_generation = ""
-	latest_generation = ""
+	latest = ""
+	last_stamp = -1
 	while ((getline line < path) > 0) {
 		count = split(line, fields, "\t")
-		if (count >= 11 && fields[1] == "begin") {
-			current_txn = fields[2]
-			current_generation = (count >= 12) ? decode_state_field(fields[12]) : ""
+		if (fields[1] == "begin") {
+			txn = (count >= 11) ? fields[2] : ""
+			gen = (count >= 12) ? decode_state_field(fields[12]) : ""
+			seq = (count >= 13) ? numeric(fields[13], 0) : -1
+			stamp = numeric(fields[4], 0)
 		}
-		else if (count >= 2 && fields[1] == "commit" && current_txn != "" && fields[2] == current_txn) {
-			latest_generation = current_generation
-			current_txn = ""
-			current_generation = ""
+		else if (count >= 2 && fields[1] == "commit" && txn != "" && fields[2] == txn) {
+			txn = ""
+			latest = gen
+			last_seq = seq
+			last_stamp = stamp
+			if (gen == live || gen == base || gen == reserved) {
+				stamps[gen] = stamp
+				sequences[gen] = seq
+			}
 		}
 	}
 	close(path)
-	return latest_generation
-}
-
-function load_sequence_reservation(path, expected_generation,    line, fields, count, file_generation, reserved) {
-	if (path == "" || expected_generation == "") {
-		return 0
+	if (live == "" && reserved != "" && (reserved in stamps)) {
+		recovery_generation = reserved
 	}
-
-	if ((getline line < path) <= 0) {
-		close(path)
-		return 0
+	if (recovery_generation == "") {
+		recovery_generation = latest
 	}
-	close(path)
-
-	count = split(line, fields, "\t")
-	if (count < 3 || fields[1] != "reserve") {
-		return 0
+	if (recovery_generation in stamps) {
+		persistent_journal_updated_at = stamps[recovery_generation]
+		persistent_journal_snapshot_seq = sequences[recovery_generation]
 	}
-	file_generation = decode_state_field(fields[2])
-	if (file_generation != expected_generation) {
-		return 0
+	else if (recovery_generation == latest && last_stamp >= 0) {
+		persistent_journal_updated_at = last_stamp
+		persistent_journal_snapshot_seq = last_seq
 	}
-	reserved = numeric(fields[3], 0)
-	return (reserved > 0) ? reserved : 0
+	journal_generation_conflict = (latest != "" && latest != recovery_generation)
 }
 
 function load_state_file(path,    line, fields, count, bucket, key, mac, ip, hostname, client_id, duid, composite) {
@@ -159,12 +154,6 @@ function load_state_file(path,    line, fields, count, bucket, key, mac, ip, hos
 			}
 			if (count >= 7) {
 				persistent_updated_at = numeric(fields[7], 0)
-			}
-			if (count >= 8) {
-				state_schema_version = numeric(fields[8], 1)
-			}
-			if (count >= 9) {
-				loaded_session_started_at = numeric(fields[9], 0)
 			}
 			if (count >= 10) {
 				persistence_healthy = numeric(fields[10], 1) ? 1 : 0
@@ -227,11 +216,7 @@ function load_state_file(path,    line, fields, count, bucket, key, mac, ip, hos
 			hostname = decode_state_field(fields[5])
 			client_id = (count >= 8) ? decode_state_field(fields[8]) : ""
 			duid = (count >= 9) ? decode_state_field(fields[9]) : ""
-			key = register_device(key, mac, ip, hostname, client_id, duid)
-			if (key != "") {
-				legacy_device_queries[key] += numeric(fields[6], 0)
-				legacy_device_blocked[key] += numeric(fields[7], 0)
-			}
+			register_device(key, mac, ip, hostname, client_id, duid)
 		}
 		else if (count >= 5 && fields[1] == "device_bucket") {
 			key = decode_state_field(fields[2])
@@ -242,7 +227,6 @@ function load_state_file(path,    line, fields, count, bucket, key, mac, ip, hos
 					composite = device_bucket_key(key, bucket)
 					device_hour_queries[composite] += numeric(fields[4], 0)
 					device_hour_blocked[composite] += numeric(fields[5], 0)
-					device_has_hourly[key] = 1
 				}
 			}
 		}
@@ -251,36 +235,7 @@ function load_state_file(path,    line, fields, count, bucket, key, mac, ip, hos
 	return loaded_state
 }
 
-function journal_file_updated_at(path,    line, fields, count, line_no, current_txn, current_updated, last_commit_line, latest_updated) {
-	if (path == "") {
-		return -1
-	}
-
-	line_no = 0
-	current_txn = ""
-	current_updated = 0
-	last_commit_line = 0
-	latest_updated = -1
-	while ((getline line < path) > 0) {
-		line_no++
-		count = split(line, fields, "\t")
-		if (count >= 11 && fields[1] == "begin") {
-			current_txn = fields[2]
-			current_updated = numeric(fields[4], 0)
-		}
-		else if (count >= 2 && fields[1] == "commit" && current_txn != "" && fields[2] == current_txn) {
-			last_commit_line = line_no
-			latest_updated = current_updated
-			current_txn = ""
-			current_updated = 0
-		}
-	}
-	close(path)
-
-	return (last_commit_line > 0) ? latest_updated : -1
-}
-
-function load_journal_file(path, min_updated_at, min_snapshot_seq,    line, fields, count, line_no, current_txn, current_start, active_end, txn_updated, txn_started, txn_truncated, txn_session_started, txn_completed, txn_healthy, txn_error_count, txn_last_error, txn_generation_id, txn_snapshot_seq, txn_snapshot_reserved, key, mac, ip, hostname, client_id, duid, bucket, composite, committed_end) {
+function load_journal_file(path, min_updated_at, min_snapshot_seq, expected_generation,    line, fields, count, line_no, current_txn, current_start, active_end, txn_updated, txn_started, txn_truncated, txn_completed, txn_healthy, txn_error_count, txn_last_error, txn_generation_id, txn_snapshot_seq, txn_snapshot_reserved, key, mac, ip, hostname, client_id, duid, bucket, composite, committed_end) {
 	if (path == "") {
 		return 0
 	}
@@ -294,6 +249,10 @@ function load_journal_file(path, min_updated_at, min_snapshot_seq,    line, fiel
 	while ((getline line < path) > 0) {
 		line_no++
 		count = split(line, fields, "\t")
+		if (fields[1] == "begin" && count < 11) {
+			current_txn = ""
+			continue
+		}
 		if (count >= 11 && fields[1] == "begin") {
 			current_txn = fields[2]
 			current_start = line_no
@@ -312,6 +271,10 @@ function load_journal_file(path, min_updated_at, min_snapshot_seq,    line, fiel
 	while ((getline line < path) > 0) {
 		line_no++
 		count = split(line, fields, "\t")
+		if (fields[1] == "begin" && count < 11) {
+			current_txn = ""
+			continue
+		}
 		if (count >= 11 && fields[1] == "begin") {
 			current_txn = fields[2]
 			active_end = committed_end[line_no] + 0
@@ -322,12 +285,15 @@ function load_journal_file(path, min_updated_at, min_snapshot_seq,    line, fiel
 			txn_updated = numeric(fields[4], 0)
 			txn_started = numeric(fields[5], 0)
 			txn_truncated = numeric(fields[6], 0) ? 1 : 0
-			txn_session_started = numeric(fields[7], 0)
 			txn_completed = numeric(fields[8], 0)
 			txn_healthy = numeric(fields[9], 1) ? 1 : 0
 			txn_error_count = numeric(fields[10], 0)
 			txn_last_error = numeric(fields[11], 0)
 			txn_generation_id = (count >= 12) ? decode_state_field(fields[12]) : ""
+			if (expected_generation != "" && txn_generation_id != expected_generation) {
+				current_txn = ""
+				continue
+			}
 			txn_snapshot_seq = (count >= 13) ? numeric(fields[13], 0) : 0
 			txn_snapshot_reserved = (count >= 14) ? numeric(fields[14], 0) : 0
 
@@ -378,7 +344,6 @@ function load_journal_file(path, min_updated_at, min_snapshot_seq,    line, fiel
 					composite = device_bucket_key(key, bucket)
 					device_hour_queries[composite] = numeric(fields[4], 0)
 					device_hour_blocked[composite] = numeric(fields[5], 0)
-					device_has_hourly[key] = 1
 				}
 			}
 			continue
@@ -406,9 +371,6 @@ function load_journal_file(path, min_updated_at, min_snapshot_seq,    line, fiel
 				snapshot_seq_reserved_through = txn_snapshot_reserved
 			}
 			devices_truncated = txn_truncated
-			if (txn_session_started > 0) {
-				loaded_session_started_at = txn_session_started
-			}
 			if (txn_completed > last_journal_completed_bucket) {
 				last_journal_completed_bucket = txn_completed
 			}
@@ -418,7 +380,6 @@ function load_journal_file(path, min_updated_at, min_snapshot_seq,    line, fiel
 			persistent_last_error_at = txn_last_error
 			updated_at = txn_updated
 			loaded_state = 1
-			state_schema_version = 6
 			current_txn = ""
 			active_end = 0
 		}
@@ -426,25 +387,4 @@ function load_journal_file(path, min_updated_at, min_snapshot_seq,    line, fiel
 	close(path)
 	journal_replaying = 0
 	return loaded_state
-}
-
-function migrate_legacy_device_totals(now,    key, bucket, composite) {
-	if (state_schema_version >= 2) {
-		return
-	}
-
-	bucket = hour_start((updated_at > 0) ? updated_at : now)
-	for (key in device_seen) {
-		if (device_has_hourly[key]) {
-			continue
-		}
-		if ((legacy_device_queries[key] + 0) == 0 && (legacy_device_blocked[key] + 0) == 0) {
-			continue
-		}
-
-		composite = device_bucket_key(key, bucket)
-		device_hour_queries[composite] += legacy_device_queries[key] + 0
-		device_hour_blocked[composite] += legacy_device_blocked[key] + 0
-		device_has_hourly[key] = 1
-	}
 }

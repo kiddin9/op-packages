@@ -333,3 +333,21 @@ msgstr ""
 
 msgid "ago"
 msgstr ""
+
+msgid "Tailscale logged in successfully."
+msgstr ""
+
+msgid "The login page has been opened in a new tab. Complete authentication there; this page will update automatically."
+msgstr ""
+
+msgid "Click the button below to open the Tailscale authentication page in a new tab."
+msgstr ""
+
+msgid "Open Login Page"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Invalid response from server."
+msgstr ""

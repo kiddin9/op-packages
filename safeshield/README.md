@@ -472,6 +472,9 @@ ranges ahead in `/etc/safeshield/statistics-sequence.tsv`, so a reboot can skip
 unconsumed values instead of reusing a sequence already observed by Hub. This
 distinction lets cloud ingestion reject duplicate or out-of-order snapshots
 without treating a process restart as a new dataset.
+Ordinary reboots retain the persistent statistics files when persistence is enabled.
+The SafeShield sysupgrade keep list excludes statistics state, journal and sequence
+files for privacy; an upgrade without retained statistics starts a new generation.
 
 When statistics are enabled, a separate uploader can synchronize aggregate
 statistics with the SmartSafeHub Hub at `/api/v1/statistics`. Cloud upload is
@@ -539,8 +542,8 @@ safeshield_stats` through a small ucode poll helper. The helper accepts only
 schema version 1 snapshots with a valid `instance_id`, cumulative totals, and
 client array; malformed or incompatible replies are treated as poll failures
 instead of silently becoming zero counters. No `log-queries` or `log-async`
-setting is required. Existing pre-0.3.20-r2 statistics logging configuration is
-removed once during upgrade. SafeShield persists aggregate counters only; raw
+setting is required. The collector ignores query log lines and accepts only
+UBus poll records. SafeShield persists aggregate counters only; raw
 DNS query names are never collected.
 
 `statistics_enabled` is the configured user preference. Runtime availability is
@@ -678,3 +681,20 @@ license, source inventory, and installed notice location.
 ## License
 
 SafeShield is under the [GNU Public License version 3](https://www.gnu.org/licenses/gpl-3.0.html)
+
+### Statistics privacy (0.3.28-r3)
+
+Local statistics and cloud upload are separate explicit choices. Legacy configurations
+without `statistics_consent_version=2` are treated as disabled. Use the SmartSafeHub
+privacy settings to grant or withdraw consent; do not enable statistics by setting
+`statistics_enabled` alone. Cloud uploads use v4, with router-wide hourly counters and explicitly approved
+LAN clients identified by random UUIDs stored locally. Hostnames are opt-in; raw
+MAC, IP and DHCP identifiers are never uploaded. Scope changes start a new baseline
+and only the first whole hour after consent and later hours are eligible. The local
+statistics schema remains v3. Withdrawal clears the pending payload and credentials; local withdrawal
+also purges the local statistics snapshots and persistent files. In-flight requests
+may finish. Server-side historical data requires separate deletion on the Hub.
+
+Cloud consent changes are queued in UCI and synced independently of DNS statistics, including withdrawal. The server requires the current disclosure version and matching consent sequence before accepting snapshots.
+
+**Upload timing (r4):** Consent and withdrawal are synchronized independently of the normal 30-minute upload. After an acknowledged scope change, the uploader waits for the first whole eligible hour and a new collector snapshot. The consent hour remains excluded. Existing unnamed clients may receive a current DHCP hostname separately after explicit name opt-in; only existing server records are updated. Upload timing is exposed to the router UI as an estimate, not a guarantee of delivery.

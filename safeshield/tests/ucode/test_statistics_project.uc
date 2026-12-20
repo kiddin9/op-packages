@@ -1,0 +1,11 @@
+'use strict';
+let fs = require('fs');
+let result = json(fs.readfile(ARGV[0]));
+assert(result.schema.version == 4, 'cloud protocol v4');
+assert(result.privacy.consent_at == 1800000001 && result.privacy.consent_epoch == 1800000002 && result.privacy.consent_version == 2, 'timestamp, sequence and policy version are distinct');
+assert(length(result.devices) == 0, 'no per-client data leaves router');
+assert(result.source.instance_id == '' && result.source.tracked_clients == 0, 'source metadata minimized');
+assert(length(result.hourly) == 2 && result.hourly[0].bucket_start == 1800003600, 'pre-consent hour omitted');
+assert(length(keys(result.hourly[0])) == 3, 'hourly projection uses allowlist');
+assert(result.totals.queries == 30 && result.totals.blocked == 5, 'totals recalculated');
+assert(result.retention_hours == 168 && result.snapshot_seq == 7, 'protocol metadata preserved');

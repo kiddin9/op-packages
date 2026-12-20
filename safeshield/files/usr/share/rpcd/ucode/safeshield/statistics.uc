@@ -1,6 +1,7 @@
 'use strict';
 
 let core = require('core');
+let fs = require('fs');
 let runtime = require('runtime');
 
 let PKG_NAME = core.PKG_NAME;
@@ -86,10 +87,11 @@ function sanitize_source(item) {
 
 function build_statistics(include_detail) {
     reload_uci();
-    let enabled = to_bool(cfg('statistics_enabled', '1'), true);
+    let consent_version = cfg('statistics_consent_version', '0') == '2' ? 2 : 0;
+    let enabled = consent_version == 2 && cfg('statistics_enabled', '0') == '1';
     let retention_hours = to_int(cfg('statistics_retention_hours', '168'), 168);
     let snapshot_interval_s = to_int(cfg('statistics_snapshot_interval_s', '60'), 60);
-    let data = read_json_file(STATISTICS_FILE, {});
+    let data = enabled ? read_json_file(STATISTICS_FILE, {}) : {};
     let totals = (type(data.totals) == 'object') ? data.totals : {};
     let collector_service = runtime.service_status(PKG_NAME, true);
     let collector_running = !!(collector_service.instances && collector_service.instances.statistics && collector_service.instances.statistics.running);
@@ -98,12 +100,54 @@ function build_statistics(include_detail) {
     if (!effective_enabled) {
         source.available = false;
     }
+    let grants = {};
+    try { grants = json(cfg('cloud_client_grants', '{}')); } catch (e) {}
+    if (type(grants) != 'object') grants = {};
+    let cloud_enabled = enabled && cfg('cloud_statistics_enabled', '0') == '1' && to_int(cfg('cloud_statistics_consent_at', '0'), 0) >= 1700000000;
+    let sync_status = 'off';
+    let first_bucket_at = 0;
+    let last_upload_at = 0;
+    let next_upload_at = 0;
+    if (cloud_enabled) {
+        let binding = {};
+        try { binding = json(fs.readfile(core.PRIVACY_SYNC_DIR + '/binding.json') || '{}'); } catch (e) {}
+        let epoch = to_int(cfg('statistics_consent_epoch', '0'), 0);
+        let consent_at = to_int(cfg('cloud_statistics_consent_at', '0'), 0);
+        let boundary = consent_at > epoch ? consent_at : epoch;
+        if (epoch >= 1700000000) first_bucket_at = (int(boundary / 3600) + 1) * 3600;
+        let ack = int(fs.readfile(core.PRIVACY_SYNC_DIR + '/ack') || '0');
+        let accepted = int(fs.readfile(core.PRIVACY_SYNC_DIR + '/accepted') || '0');
+        sync_status = 'pending';
+        if (type(binding) == 'object' && binding.binding_id && binding.binding_id != cfg('statistics_consent_binding', ''))
+            sync_status = 'reconsent';
+        else if ((type(binding) == 'object' && binding.minimum_epoch > epoch) || (ack == epoch && accepted != epoch))
+            sync_status = 'reconsent';
+        else if (type(binding) == 'object' && binding.minimum_epoch == epoch && accepted == epoch)
+            sync_status = 'synced';
+        if (sync_status == 'synced') {
+            let marker = split(replace(fs.readfile('/tmp/safeshield/statistics/upload.received') || '', /[\r\n]+$/g, ''), ' ');
+            if (length(marker) == 3 && int(marker[0]) == epoch && int(marker[1]) >= first_bucket_at &&
+                int(marker[1]) <= time() && int(marker[2]) >= 60) {
+                last_upload_at = int(marker[1]);
+                next_upload_at = last_upload_at + int(marker[2]);
+            }
+        }
+    }
     let result = {
         schema: {
             name: STATISTICS_SCHEMA_NAME,
             version: STATISTICS_SCHEMA_VERSION
         },
         enabled: enabled,
+        privacy_policy_version: 2,
+        consent_version: consent_version,
+        cloud_enabled: cloud_enabled,
+        cloud_sync_status: sync_status,
+        cloud_first_bucket_at: first_bucket_at,
+        cloud_last_upload_at: last_upload_at,
+        cloud_next_upload_at: next_upload_at,
+        cloud_names_enabled: enabled && cfg('cloud_statistics_enabled', '0') == '1' && cfg('cloud_names_enabled', '0') == '1',
+        cloud_clients: enabled && cfg('cloud_statistics_enabled', '0') == '1' ? keys(grants) : [],
         effective_enabled: effective_enabled,
         available: !!data.schema,
         collector_running: collector_running,

@@ -1,0 +1,43 @@
+<%
+local api = require "luci.passwall.api"
+local xml = require "luci.xml"
+local domain = self.ws_domain or "overview"
+local active = self.ws_active or ""
+-%>
+<% if domain == "overview" then
+	local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
+-%>
+<ul class="cbi-tabmenu" style="margin-bottom:12px;">
+	<li class="<%=active == 'basic' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('settings')%>"><%:Basic Settings%></a>
+	</li>
+	<li class="<%=active == 'failover' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('failover')%>" style="display:inline-flex;align-items:center;gap:6px;">
+			<span><%:Smart Optimal%></span>
+			<% if fo_on then %><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#16a34a;" title="<%:Enabled%>"></span><% end %>
+		</a>
+	</li>
+</ul>
+<% elseif domain == "shunt" then
+	local has_shunt_core = api.is_finded("sing-box") or api.is_finded("xray")
+	local acl_cnt = 0
+	api.uci_foreach_c("acl_rule", function(a)
+		if a.enabled == "1" then acl_cnt = acl_cnt + 1 end
+	end)
+-%>
+<ul class="cbi-tabmenu" style="margin-bottom:12px;">
+	<% if has_shunt_core then %>
+	<li class="<%=active == 'pipeline' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('simple_shunt')%>"><%:Shunt & Device Pipeline%></a>
+	</li>
+	<% end %>
+	<li class="<%=active == 'rule' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('rule')%>"><%:Custom Lists & Geo Rules%></a>
+	</li>
+	<li class="<%=active == 'acl' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('other')%>?tab=acl">
+			<%:LAN Device Instances (ACL)%><% if acl_cnt > 0 then %> (<%=acl_cnt%>)<% end %>
+		</a>
+	</li>
+</ul>
+<% end -%>

@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.3.29-r1] - 2026-12-20
+
+- Bump version for release.
+
+## [0.3.28-r5] - 2026-12-19
+
+### Improved
+
+- Collect DNS statistics exclusively from the router’s native counters and remove legacy logging configuration checks and unnecessary DNS service restarts when changing statistics settings.
+- Remove legacy logic that converted cumulative per-device counters without hourly records into a single hourly bucket.
+- Simplify statistics persistence to use journal-based storage or memory-only storage, depending on the device profile.
+
+### Tests
+
+- Verify collector restarts, recovery after reboot, persistence failures, duplicate counting prevention, and preservation of existing records when storage paths are misconfigured.
+
+## [0.3.28-r4] - 2026-12-15
+
+### Improved
+
+- Resume cloud statistics promptly after consent acknowledgement and reconcile the uploader on scope changes without changing the regular upload interval.
+- Synchronize current DHCP names after name opt-in for existing cloud clients, without uploading historical traffic.
+- Expose runtime-only upload timing to the local UI while preserving the whole-hour privacy boundary.
+
+### Tests
+
+- Cover the consent acknowledgement wait and scope-aware uploader reconciliation.
+
+## [0.3.28-r3] - 2026-12-15
+
+### Added
+
+- Persist and synchronize versioned cloud statistics consent events independently of uploads.
+- Separate consent time from the replay sequence and require explicit consent to disclosure version 2.
+
+## [0.3.28-r2] - 2026-12-15
+
+### Improved
+
+- Require versioned opt-in for local collection and separate cloud transmission.
+- Upload v4 router-wide hourly totals and explicitly approved client counters using random router-scoped UUIDs.
+- Automatic hostnames are optional; exclude original MAC/IP/DHCP identifiers and recognizable address-like names.
+- Clear queued cloud payloads and local history on withdrawal of the corresponding consent.
+
+### Tests
+
+- Cover opt-in gates, retry epoch validation and privacy-scoped projection.
+
 ## [0.3.28-r1] - 2026-11-18
 
 - Bump version for release.

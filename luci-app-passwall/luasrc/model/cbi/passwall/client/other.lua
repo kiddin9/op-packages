@@ -94,18 +94,42 @@ for _, e in ipairs(api.get_valid_nodes()) do
 	end
 end
 
--- [[ Unified Advanced & Other Settings Hub (Categorized Sub-Tabs) ]] --
--- Sub-Tabs:
---   1. adv        : Advanced DNS & Rule Cache
---   2. forwarding : Port Forwarding & Transparent Proxy
---   3. core       : Sing-Box & Xray Core Parameters (when installed)
---   4. acl        : Per-Device Access Control
---   5. Socks      : Local Multi-Port SOCKS5 / HTTP Instances
---   6. maintain   : Timer/Daemon, Server-Side Entry, Backup & Component Updates
+-- [[ Unified System & Advanced Hub (2-Group Categorized Sub-Tabs + Live Guardrails) ]] --
+local total_ram_mb = api.get_total_ram_mb() or 0
+local active_acl_count = 0
+m:foreach("acl_rule", function(r)
+	if r.enabled == "1" then
+		active_acl_count = active_acl_count + 1
+	end
+end)
+local has_active_acl_rules = (active_acl_count > 0)
+
+local active_socks_count = 0
+m:foreach("socks", function(sk)
+	if sk.enabled == "1" then
+		active_socks_count = active_socks_count + 1
+	end
+end)
+local has_active_socks = (active_socks_count > 0)
+
+local acl_tab_title = translate("Access control") .. (active_acl_count > 0 and string.format(" (%d)", active_acl_count) or "")
+local socks_tab_title = translate("Socks Config") .. (active_socks_count > 0 and string.format(" (%d)", active_socks_count) or "")
+
 s_global = m:section(NamedSection, "@global[0]", "global")
 
--- 1. Sub-Tab: Advanced DNS (adv)
+-- Group A: Daily Maintenance (ops)
+s_global:tab("app_update", translate("App Update"))
+s_global:tab("maintain", translate("System & Maintain"))
+-- Group B: Engine & Protocol Tuning (tuning)
 s_global:tab("adv", translate("Advanced DNS"))
+s_global:tab("forwarding", translate("Forwarding Settings"))
+if has_singbox or has_xray then
+	s_global:tab("core", translate("Core Settings"))
+end
+s_global:tab("Socks", socks_tab_title)
+s_global:tab("acl", acl_tab_title)
+
+-- 1. Sub-Tab: Advanced DNS (adv)
 
 local cur_gnode_id = m:get("@global[0]", "node") or ""
 local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
@@ -230,7 +254,6 @@ o.description = "<ul>"
 o = s_global:taboption("adv", Flag, "dns_redirect", translate("DNS Redirect"), translate("Force special DNS server to need proxy devices."))
 o.default = "1"
 o.rmempty = false
-o:depends("dns_coop_enable", false)
 
 o = s_global:taboption("adv", Flag, "dns_coop_enable", translate("External DNS Co-op Mode (AdGuardHome / MosDNS)"),
 	translate("Skip port-53 firewall hijacking and system Dnsmasq restarts, exposing PassWall's clean shunted DNS on a fixed local port so AdGuardHome / MosDNS can listen on port 53 and keep real LAN client IPs."))
@@ -245,7 +268,6 @@ o = s_global:taboption("adv", Value, "dns_coop_port", translate("Fixed Shunt DNS
 o.datatype = "port"
 o.default = "1153"
 o.placeholder = "1153"
-o:depends("dns_coop_enable", true)
 
 if has_singbox or has_xray then
 	o = s_global:taboption("adv", Value, "remote_dns_client_ip", translate("EDNS Client Subnet"))
@@ -267,16 +289,7 @@ local reboot_set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET on
 o = s_global:taboption("adv", Flag, "flush_set_on_reboot", reboot_set_title, translate("Clear IPSET/NFTSET on service reboot. This may increase reboot time."))
 o.default = "0"
 
-local active_acl_count = 0
-m:foreach("acl_rule", function(r)
-	if r.enabled == "1" then
-		active_acl_count = active_acl_count + 1
-	end
-end)
-local has_active_acl_rules = (active_acl_count > 0)
-
 -- 2. Sub-Tab: Port Forwarding & Transparent Proxy Scope (forwarding)
-s_global:tab("forwarding", translate("Forwarding Settings"))
 
 local o_fwd_div1 = s_global:taboption("forwarding", DummyValue, "_div_fwd_scope", "")
 o_fwd_div1.template = m:template_path("/cbi/section_divider")
@@ -318,14 +331,33 @@ end
 
 -- 3. Sub-Tab: Core Parameters (core)
 if has_singbox or has_xray then
-	s_global:tab("core", translate("Core Settings"))
 	o = s_global:taboption("core", DummyValue, "_core_holder", "")
 	o.template = m:template_path("/cbi/tab_holder")
 end
 
 -- 4. Sub-Tab: Access Control (acl)
-local acl_tab_title = translate("Access control") .. (active_acl_count > 0 and string.format(" (%d)", active_acl_count) or "")
-s_global:tab("acl", acl_tab_title)
+local o_acl_nav = s_global:taboption("acl", DummyValue, "_acl_pipeline_tip", "")
+o_acl_nav.template = m:template_path("/cbi/fullwidth_html")
+o_acl_nav.rawhtml = true
+o_acl_nav.cfgvalue = function()
+	return string.format([[
+		<div class="alert-message notice pw-inline-alert" style="margin-bottom:10px;">
+			<div class="pw-alert-body">
+				<b>%s</b>：%s
+				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">← %s</a>
+				<span style="opacity:0.5;margin:0 4px;">|</span>
+				<a href="%s" style="font-weight:600;text-decoration:underline;white-space:nowrap;">%s</a>
+			</div>
+		</div>
+	]],
+	xml.pcdata(translate("Lightweight Device Shunt vs Independent ACL Instances")),
+	xml.pcdata(translate("To route specific LAN devices (e.g. Apple TV, NAS, Console) to Direct or a dedicated node with zero extra RAM overhead, use Device Policies inside the Shunt Pipeline. Use ACL below only when a device requires separate port exemptions or an isolated core process.")),
+	api.url("simple_shunt"),
+	xml.pcdata(translate("Shunt & Device Pipeline")),
+	api.url("rule"),
+	xml.pcdata(translate("Custom Lists & Geo Rules")))
+end
+
 o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") .. " " .. translate("Main switch"),
 	translate("Configure per-device proxy policies by LAN hostname, MAC, or IP (direct bypass, follow global proxy, or dedicated node)."))
 o.rmempty = false
@@ -337,15 +369,6 @@ if has_active_acl_rules and m:get("@global[0]", "acl_enable") ~= "1" then
 end
 
 -- 5. Sub-Tab: Local Socks (Socks)
-local active_socks_count = 0
-m:foreach("socks", function(sk)
-	if sk.enabled == "1" then
-		active_socks_count = active_socks_count + 1
-	end
-end)
-local has_active_socks = (active_socks_count > 0)
-local socks_tab_title = translate("Socks Config") .. (active_socks_count > 0 and string.format(" (%d)", active_socks_count) or "")
-s_global:tab("Socks", socks_tab_title)
 o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Main switch"),
 	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
 o.rmempty = false
@@ -356,12 +379,10 @@ if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
 end
 
 -- 6. Sub-Tab: System & Maintain (maintain)
-s_global:tab("maintain", translate("System & Maintain"))
 o = s_global:taboption("maintain", DummyValue, "")
 o.template = m:template_path("/global/backup")
 
 -- 7. Sub-Tab: Component Updates (app_update)
-s_global:tab("app_update", translate("App Update"))
 
 local com = require "luci.passwall.com"
 local app_sec_id = nil
@@ -493,9 +514,6 @@ if not api.is_returnhome_mode() then
 		translate("When IPv6 TProxy is off, keep domestic IPv6 direct at full speed while rejecting unproxied overseas IPv6 so clients fall back to proxied IPv4 in <1ms without leaking your real ISP location."))
 	o.default = "1"
 	o.rmempty = false
-	if has_tproxy and has_ipv6_tproxy then
-		o:depends("ipv6_tproxy", false)
-	end
 
 	o = s:option(Flag, "webrtc_leak_guard", translate("WebRTC Real-IP Leak Protection"),
 		translate("Prevent overseas web pages from discovering your real domestic WAN IP via public STUN servers, without interrupting voice or video calls."))
@@ -517,25 +535,21 @@ end
 
 -- B. Mounted into `core` Tab: Sing-Box & Xray Settings
 if has_singbox then
-	local singbox_version = (api.get_app_version("sing-box") or ""):match("[^v]+") or ""
-	local sb_ge_1_14 = api.compare_versions(singbox_version, ">=", "1.14.0")
-
-	s = m:section(NamedSection, "@global_singbox[0]", "global_singbox", "Sing-Box " .. translate("Settings"))
+	s = m:section(NamedSection, "@global_singbox[0]", "global_singbox", "Sing-Box " .. translate("Settings"),
+		api.get_singbox_version_alert_html())
 
 	o = s:option(Flag, "record_fragment", "TLS Record " .. translate("Fragment"),
 		translate("Split handshake data into multiple TLS records for better censorship evasion. Low overhead. Recommended to enable first."))
 	o.default = 0
 
 	o = s:option(Flag, "fragment", "TLS TCP " .. translate("Fragment"),
-		translate("Split handshake into multiple TCP segments. Enhances obfuscation. May increase delay. Use only if needed."))
+		translate("Split handshake into multiple TCP segments. Enhances obfuscation but adds latency; avoid enabling together with TLS Record Fragment unless debugging."))
 	o.default = 0
 
-	if sb_ge_1_14 then
-		o = s:option(Value, "tls_spoof", translate("TLS SNI Spoof"),
-			translate("Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."))
-		o.datatype = "hostname"
-		o.placeholder = "www.bing.com"
-	end
+	o = s:option(Value, "tls_spoof", translate("TLS SNI Spoof"),
+		translate("Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."))
+	o.datatype = "hostname"
+	o.placeholder = "www.bing.com"
 end
 
 if has_xray then
@@ -551,20 +565,16 @@ if has_xray then
 	o:value("1-2", "1-2")
 	o:value("1-3", "1-3")
 	o:value("1-5", "1-5")
-	o:depends("fragment", true)
 
 	o = s_xray:option(Value, "fragment_lengths", translate("Fragment Length"), translate("Fragmented packet length (byte)"))
 	o.default = "3-5,6-8,10-20"
-	o:depends("fragment", true)
 
 	o = s_xray:option(Value, "fragment_delays", translate("Fragment Delay"), translate("Fragmentation interval (ms)"))
 	o.default = "10-20"
-	o:depends("fragment", true)
 
 	o = s_xray:option(Value, "fragment_maxSplit", translate("Max Split"), translate("Limit the maximum number of splits."))
 	o.datatype = "or(uinteger,portrange)"
 	o.default = "3-6"
-	o:depends("fragment", true)
 
 	o = s_xray:option(Flag, "noise", translate("Noise"), translate("UDP noise, Under some circumstances it can bypass some UDP based protocol restrictions."))
 	o.default = 0
@@ -573,12 +583,10 @@ if has_xray then
 		translate("Random padding byte length or range (e.g. 10-30). Applies to mKCP and XHTTP (HTTP/3) UDP connections."))
 	o.datatype = "or(uinteger,portrange)"
 	o.default = "10-30"
-	o:depends("noise", true)
 
 	o = s_xray:option(Value, "noise_delay", translate("Delay (ms)"))
 	o.datatype = "or(uinteger,portrange)"
 	o.default = "10-20"
-	o:depends("noise", true)
 
 	o = s_xray:option(Flag, "sniffing_override_dest", translate("Override the connection destination address"))
 	o.default = 0
@@ -597,7 +605,6 @@ if has_xray then
 			self.map:set(section, "excluded_mod", tostring(os.time()))
 		end
 	end
-	o:depends({sniffing_override_dest = true})
 
 	o = s_xray:option(Value, "buffer_size", translate("Buffer Size"), translate("Buffer size for every connection (kB)"))
 	o.datatype = "uinteger"
@@ -643,8 +650,6 @@ o.default = "04:00"
 o.placeholder = "04:00"
 o.datatype = "timehhmm"
 o.forcewrite = true
-o:depends("restart_week_mode", "7")
-o:depends("restart_week_mode", "1")
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
 	if v == "" then return "04:00" end
@@ -658,7 +663,6 @@ o:value("12", translate("Every 12 hours"))
 o:value("24", translate("Every 24 hours"))
 o.default = "12"
 o.forcewrite = true
-o:depends("restart_week_mode", "8")
 o.cfgvalue = function(self, section)
 	local v = tostring(self.map:get(section, self.option) or "")
 	return (v == "6" or v == "12" or v == "24") and v or "12"
@@ -1091,7 +1095,11 @@ for _, v in pairs(nodes_table) do
 	end
 end
 
-m:appendTemplate("/global/footer")
+m:appendTemplate("/global/footer", {
+	total_ram_mb = total_ram_mb,
+	active_acl_count = active_acl_count,
+	active_socks_count = active_socks_count,
+})
 m:appendTemplate("/cbi/sortable", {sectiontype = s_acl.sectiontype})
 m:appendTemplate("/cbi/sortable", {sectiontype = s2.sectiontype})
 

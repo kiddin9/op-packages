@@ -1,6 +1,8 @@
 'use strict';
 
 let core = require('core');
+let fs = require('fs');
+fs.writefile(core.PRIVACY_SYNC_DIR + '/binding.json', '{"binding_id":"11111111-1111-4111-8111-111111111111","minimum_epoch":0}');
 let runtime = require('runtime');
 let config = require('config');
 
@@ -29,7 +31,11 @@ let retired_license_key = config.update({ args: { values: { license_key: 'new-ke
 assert(retired_license_key.ok == false && retired_license_key.error.code == 'unknown_option', 'retired license_key is not a writable option');
 
 runtime.state.last_action = '';
-let statistics = config.update({ args: { values: { statistics_enabled: false } } });
+let no_consent = config.update({ args: { values: { statistics_enabled: true } } });
+assert(no_consent.ok == false && no_consent.error.code == 'statistics_consent_required', 'legacy RPC cannot silently grant statistics consent');
+let invalid_scope = config.update({ args: { consent_version: 2, values: { statistics_enabled: false, cloud_statistics_enabled: true, cloud_names_enabled: false, cloud_clients: [] } } });
+assert(invalid_scope.ok == false, 'cloud requires local consent');
+let statistics = config.update({ args: { consent_version: 2, values: { statistics_enabled: false, cloud_statistics_enabled: false, cloud_names_enabled: false, cloud_clients: [] } } });
 assert(statistics.ok == true, 'statistics update succeeds');
 assert(statistics.reconciled == true && statistics.restarted == false, 'statistics-only update reconciles without restart');
 assert(runtime.state.last_action == 'reconcile_statistics', 'statistics update requests reconciliation');
@@ -49,9 +55,23 @@ let unchanged = config.update({ args: { values: { debug: true } } });
 assert(unchanged.ok == true && length(unchanged.changed) == 0 && unchanged.restarted == false, 'unchanged config is a no-op');
 assert(runtime.state.last_action == '' && runtime.state.refresh_count == 0, 'unchanged config does not touch runtime');
 
+let grant = config.update({ args: { consent_version: 2, values: { statistics_enabled: true, cloud_statistics_enabled: true, cloud_names_enabled: false, cloud_clients: [] } } });
+assert(grant.ok == true && core.values.cloud_statistics_enabled == '1', 'explicit grant enables cloud');
+assert(int(core.values.cloud_statistics_consent_at) >= 1700000000, 'cloud consent timestamp is recorded');
+let selected = config.update({ args: { consent_version: 2, values: { statistics_enabled: true, cloud_statistics_enabled: true, cloud_names_enabled: true, cloud_clients: ['aa:bb:cc:dd:ee:ff'] } } });
+assert(selected.ok == true, 'explicit client selection succeeds');
+let private_id = json(core.values.cloud_client_grants)['aa:bb:cc:dd:ee:ff'];
+assert(match(private_id, /^[0-9a-f-]{36}$/), 'random UUID generated');
+let same = config.update({ args: { consent_version: 2, values: { statistics_enabled: true, cloud_statistics_enabled: true, cloud_names_enabled: false, cloud_clients: ['aa:bb:cc:dd:ee:ff'] } } });
+assert(same.ok && json(core.values.cloud_client_grants)['aa:bb:cc:dd:ee:ff'] == private_id, 'name scope does not rotate identity');
+let revoke_cloud = config.update({ args: { consent_version: 2, values: { statistics_enabled: true, cloud_statistics_enabled: false, cloud_names_enabled: false, cloud_clients: [] } } });
+let history = json(core.values.statistics_consent_events);
+assert(length(history) >= 3 && history[length(history) - 1].cloud_enabled == false, 'withdrawal is durably queued');
+assert(history[length(history) - 1].consent_epoch > history[length(history) - 2].consent_epoch, 'consent sequence is strictly increasing');
+assert(revoke_cloud.ok == true && core.values.statistics_enabled == '1' && core.values.cloud_statistics_consent_at == '0', 'cloud withdrawal preserves local collection');
 runtime.state.service_ok = false;
 runtime.state.service_rc = 9;
-let statistics_failure = config.update({ args: { values: { statistics_enabled: true } } });
+let statistics_failure = config.update({ args: { consent_version: 2, values: { statistics_enabled: false, cloud_statistics_enabled: false, cloud_names_enabled: false, cloud_clients: [] } } });
 assert(statistics_failure.ok == false && statistics_failure.committed == true, 'statistics reconcile failure reports committed configuration');
 assert(statistics_failure.error.code == 'statistics_reconcile_failed' && statistics_failure.service_rc == 9, 'statistics reconcile failure preserves runtime error');
 

@@ -246,11 +246,6 @@ function move_device_hours(from_key, to_key,    composite, parts, bucket, target
 		delete device_hour_blocked[composite]
 		delete move_keys[i]
 	}
-
-	delete device_has_hourly[from_key]
-	if (count > 0) {
-		device_has_hourly[to_key] = 1
-	}
 }
 
 function migrate_device(from_key, to_key, mac, ip, hostname, client_id, duid,    old_client_id, old_duid, selected) {
@@ -543,5 +538,4 @@ function record_device(ip, query_delta, blocked_delta, now,    key, bucket, comp
 	if (blocked_delta > 0) {
 		device_hour_blocked[composite] += blocked_delta
 	}
-	device_has_hourly[key] = 1
 }

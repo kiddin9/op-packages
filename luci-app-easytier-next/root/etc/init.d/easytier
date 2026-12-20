@@ -437,7 +437,7 @@ start_core() {
 
 		[ -n "$ip6addr" ] && procd_append_param command --ipv6 "$ip6addr"
 		[ -n "$external_node" ] && procd_append_param command -e "$external_node"
-		[ -n "$rpc_port" ] && procd_append_param command --rpc-portal "0.0.0.0:${rpc_port}"
+		[ -n "$rpc_port" ] && procd_append_param command --rpc-portal "127.0.0.1:${rpc_port}"
 		[ -n "$encryption_algorithm" ] && procd_append_param command --encryption-algorithm "$encryption_algorithm"
 		[ -n "$dev_name" ] && procd_append_param command --dev-name "$dev_name"
 		[ "$multi_thread" -eq 1 ] && procd_append_param command --multi-thread
@@ -481,7 +481,11 @@ start_core() {
 	procd_close_instance
 
 	setup_firewall_and_network "$dev_name" "$rpc_port"
-	setup_dnsmasq
+	if [ "$etcmd" = "etcmd" ]; then
+		setup_dnsmasq
+	else
+		cleanup_dnsmasq
+	fi
 	logger -t "$NAME" "EasyTier core service started"
 
 	# 异步触发 WAN 放行策略更新（让 procd 优先 fork 启动核心进程，随后子进程原子联动查询 listeners 并下发规则）
@@ -548,6 +552,7 @@ start_service() {
 }
 
 stop_service() {
+	config_load easytier
 	cleanup_dnsmasq
 	# 停止服务联动清理 WAN 防火墙放行，防止离线后端口空置暴露
 	if uci -q get firewall.easytier_wan_inbound >/dev/null; then

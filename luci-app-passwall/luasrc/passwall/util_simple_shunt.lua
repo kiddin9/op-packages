@@ -296,6 +296,20 @@ function check_kernel_bypass_safety(shunt_node)
 	return true, "auto"
 end
 
+function is_cn_dns_fallback_enabled(shunt_node)
+	if type(shunt_node) == "string" then
+		shunt_node = api.uci_get_c(shunt_node)
+	end
+	if not shunt_node or api.is_returnhome_mode() then
+		return false
+	end
+	if (shunt_node.simple_takeover or "1") == "0" then
+		return (api.uci_get_c("@global[0]", "chn_list") or "direct") == "direct"
+	end
+	local mode = shunt_node.simple_kernel_bypass or "auto"
+	return (mode ~= "0" and mode ~= "disable")
+end
+
 function normalize_group(g)
 	return ""
 end
@@ -671,7 +685,10 @@ function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
 		local fmt = path:match("%.json$") and "source" or "binary"
 		local cat = nil
 		local lp = path:lower()
-		if lp:find("geoip", 1, true) or lp:find("ipcidr", 1, true) or lp:match("[/%-_]ip%.srs$") or lp:match("[/%-_]ip%.json$") then
+		if lp:find("geoip", 1, true) or lp:find("ipcidr", 1, true) or lp:find("/ip/", 1, true) or lp:find("/asn/", 1, true)
+			or lp:match("cidr%.srs$") or lp:match("cidr%.json$")
+			or lp:match("[/%-_]ip%.srs$") or lp:match("[/%-_]ip%.json$")
+			or lp:match("[/%-_]asn%.srs$") or lp:match("[/%-_]asn%.json$") then
 			cat = "geoip"
 		elseif lp:find("geosite", 1, true) then
 			cat = "geosite"
@@ -699,7 +716,10 @@ function parse_ruleset_spec(base, raw_val, gh_proxy, use_direct_dl)
 		elseif clean_lv:find("/geosite/", 1, true) or clean_lv:find("geosite-", 1, true) then
 			cat = "geosite"
 			gname = clean_lv:match("/geosite/([^/]+)%.srs$") or clean_lv:match("geosite%-([^/]+)%.srs$")
-		elseif clean_lv:find("ipcidr", 1, true) or clean_lv:match("[/%-_]ip%.srs$") or clean_lv:match("[/%-_]ip%.json$") then
+		elseif clean_lv:find("ipcidr", 1, true) or clean_lv:find("/ip/", 1, true) or clean_lv:find("/asn/", 1, true)
+			or clean_lv:match("cidr%.srs$") or clean_lv:match("cidr%.json$")
+			or clean_lv:match("[/%-_]ip%.srs$") or clean_lv:match("[/%-_]ip%.json$")
+			or clean_lv:match("[/%-_]asn%.srs$") or clean_lv:match("[/%-_]asn%.json$") then
 			cat = "geoip"
 		end
 		if gname then
@@ -1070,11 +1090,31 @@ local function intervals_to_xray(ivs)
 	return #parts > 0 and table.concat(parts, ",") or nil
 end
 
--- Parse LAN source devices / addresses (MAC, IPv4/IPv6 CIDR, geoip:private)
-local function collect_sources(raw_sources, allow_mac)
-	local macs, cidrs, xray_sources = {}, {}, {}
+local function is_ip_or_cidr(tok)
+	if not tok or tok == "" then return false end
+	if datatypes.ip4addr(tok) or datatypes.ip6addr(tok) then
+		return true
+	end
+	if datatypes.ipmask4 and (datatypes.ipmask4(tok) or datatypes.ipmask6(tok)) then
+		return true
+	end
+	local ip_part, mask_part = tok:match("^([^/]+)/(%d+)$")
+	if not ip_part then return false end
+	local m = tonumber(mask_part)
+	if datatypes.ip4addr(ip_part) then
+		return m ~= nil and m >= 0 and m <= 32
+	elseif datatypes.ip6addr(ip_part) then
+		return m ~= nil and m >= 0 and m <= 128
+	end
+	return false
+end
+
+-- Parse LAN source devices / addresses (MAC, Hostname, IPv4/IPv6 CIDR, geoip:private)
+local function collect_sources(raw_sources, allow_neighbor)
+	local macs, hostnames, cidrs, xray_sources = {}, {}, {}, {}
 	local is_private = false
 	local had_mac = false
+	local had_hostname = false
 	for _, entry in ipairs(to_array(raw_sources)) do
 		for token in entry:gmatch("%S+") do
 			token = api.trim(token)
@@ -1084,23 +1124,30 @@ local function collect_sources(raw_sources, allow_mac)
 					xray_sources[#xray_sources + 1] = "geoip:private"
 				elseif datatypes.macaddr(token) then
 					had_mac = true
-					if allow_mac then
+					if allow_neighbor then
 						macs[#macs + 1] = token:lower()
 					end
-				else
+				elseif is_ip_or_cidr(token) then
 					cidrs[#cidrs + 1] = token
 					xray_sources[#xray_sources + 1] = token
+				elseif datatypes.hostname(token) then
+					had_hostname = true
+					if allow_neighbor then
+						hostnames[#hostnames + 1] = token:lower()
+					end
 				end
 			end
 		end
 	end
 	return {
 		macs = macs,
+		hostnames = hostnames,
 		cidrs = cidrs,
 		is_private = is_private,
 		xray = xray_sources,
 		had_mac = had_mac,
-		has_any = (#macs > 0) or (#cidrs > 0) or is_private,
+		had_hostname = had_hostname,
+		has_any = (#macs > 0) or (#hostnames > 0) or (#cidrs > 0) or is_private,
 	}
 end
 
@@ -1115,7 +1162,6 @@ function build_singbox_simple(ctx)
 	local get_node_by_id = ctx.get_node_by_id
 	local gen_outbound_get_tag = ctx.gen_outbound_get_tag
 	local singbox_settings = ctx.singbox_settings or {}
-	local version_ge_1_14_0 = ctx.version_ge_1_14_0
 
 	local inner_fakedns = node.fakedns == "1"
 	local base = api.trim(node.ruleset_url_base or DEFAULT_RULESET_BASE)
@@ -1170,7 +1216,7 @@ function build_singbox_simple(ctx)
 		local proxy_table = {
 			fragment = singbox_settings.fragment == "1",
 			record_fragment = singbox_settings.record_fragment == "1",
-			tls_spoof = (version_ge_1_14_0 and spoof ~= "") and spoof or nil,
+			tls_spoof = (spoof ~= "") and spoof or nil,
 		}
 		if preproxy_id and preproxy_id ~= "" and preproxy_id ~= nid and get_node_by_id(preproxy_id) then
 			proxy_table.chain_proxy = "2"
@@ -1357,9 +1403,61 @@ function build_singbox_simple(ctx)
 		return track_proxy_tag(grp_tag)
 	end
 
-	-- Default outbound
+	-- Default outbound & Optional Live Clash API Hot-Switch Selector Pool
+	local enable_live_selectors = (ctx.run_in_global and not ctx.no_run and ctx.has_clash_api) and true or false
+	local live_shared_tags = {}
+	local live_shared_seen = {}
+	local function push_live_shared(t)
+		if t and t ~= "" and t ~= "direct" and t ~= "block" and t ~= "default" and not live_shared_seen[t] then
+			live_shared_seen[t] = true
+			live_shared_tags[#live_shared_tags + 1] = t
+		end
+	end
+
 	local default_node_id = get_effective_default_node(node)
-	local default_outbound_tag = resolve_row_outbound("Default", default_node_id, to_array(node.default_fallback_nodes), node.default_proxy_tag, true) or "direct"
+	local raw_default_tag = resolve_row_outbound("Default", default_node_id, to_array(node.default_fallback_nodes), node.default_proxy_tag, true) or "direct"
+	if enable_live_selectors then
+		push_live_shared(raw_default_tag)
+		local seed_nodes = { default_node_id }
+		api.uci_foreach_c("simple_shunt_rule", function(r)
+			if r.enabled ~= "0" and r.node and r.node ~= "" and not r.node:find("^_") then
+				seed_nodes[#seed_nodes + 1] = r.node
+			end
+		end)
+		if not is_returnhome then
+			local dyn_keys = { "_ai_sticky" }
+			for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+				if dt.key ~= "_auto_keyword" then
+					dyn_keys[#dyn_keys + 1] = dt.key
+				end
+			end
+			for _, dk in ipairs(dyn_keys) do
+				local dt_tag = resolve_row_outbound(dk, dk, nil, nil, false, nil)
+				if dt_tag and dt_tag ~= "default" and dt_tag ~= "direct" and dt_tag ~= "block" then
+					push_live_shared(dt_tag)
+				end
+			end
+		end
+		for _, cid in ipairs(api.get_live_switch_candidates(seed_nodes)) do
+			local ctag = ensure_node_tag(cid, nil)
+			push_live_shared(ctag)
+		end
+	end
+
+	local default_outbound_tag = raw_default_tag
+	if enable_live_selectors and not ctx.smart_selector_tag and raw_default_tag ~= "direct" and raw_default_tag ~= "block" and #live_shared_tags >= 2 then
+		local def_pool = {}
+		for _, t in ipairs(live_shared_tags) do def_pool[#def_pool + 1] = t end
+		table.insert(outbounds, 1, {
+			type = "selector",
+			tag = "psw-spl-def",
+			outbounds = def_pool,
+			default = raw_default_tag,
+			interrupt_exist_connections = false,
+		})
+		default_outbound_tag = "psw-spl-def"
+		track_proxy_tag(default_outbound_tag)
+	end
 	local default_fakedns = (inner_fakedns and node.default_fakedns == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block")
 
 	-- Rule-set deduplication & registration
@@ -1392,17 +1490,37 @@ function build_singbox_simple(ctx)
 				return remote_rs_tags[key], spec.category
 			end
 			rs_counter = rs_counter + 1
-			local safe_name = (spec.name or tostring(rs_counter)):gsub("[^%w_%-]", "_")
-			local tag = "spl_" .. (spec.category or "rs") .. "_" .. safe_name .. "_" .. rs_counter
-			remote_rs_tags[key] = tag
-			has_remote_rs = true
 			local seed_path = nil
-			if version_ge_1_14_0 and not ctx.no_run and spec.format == "binary" and spec.category and spec.name then
+			if not ctx.no_run and spec.format == "binary" and spec.category and spec.name then
 				local cand = "/usr/share/sing-box/" .. spec.category .. "-" .. spec.name .. ".srs"
 				if (api.fs.stat(cand, "size") or 0) > 0 then
 					seed_path = cand
 				end
 			end
+			local tag = nil
+			if not seed_path and (spec.category == "geosite" or spec.category == "geoip")
+				and spec.name and spec.name:match("^[%w_%-!]+$") then
+				local cand_tag = spec.category .. "/" .. spec.name
+				local cand_suffix = "/" .. cand_tag .. "." .. (spec.format == "source" and "json" or "srs")
+				if #spec.url > #cand_suffix and spec.url:sub(-#cand_suffix) == cand_suffix then
+					local collision = false
+					for _, used_tag in pairs(remote_rs_tags) do
+						if used_tag == cand_tag then
+							collision = true
+							break
+						end
+					end
+					if not collision then
+						tag = cand_tag
+					end
+				end
+			end
+			if not tag then
+				local safe_name = (spec.name or tostring(rs_counter)):gsub("[^%w_%-]", "_")
+				tag = "spl_" .. (spec.category or "rs") .. "_" .. safe_name .. "_" .. rs_counter
+			end
+			remote_rs_tags[key] = tag
+			has_remote_rs = true
 			local rs_entry = {
 				type = "remote",
 				tag = tag,
@@ -1533,17 +1651,7 @@ function build_singbox_simple(ctx)
 		if not r.node or r.node == "" then return end
 
 		local row_label = r.remarks or r[".name"]
-		local parsed_srcs = collect_sources(r.sources, version_ge_1_14_0)
-		if parsed_srcs.had_mac and not version_ge_1_14_0 then
-			if not parsed_srcs.has_any then
-				if not ctx.no_run and ctx.run_in_global then
-					api.log(string.format("  - [简洁分流] 当前 Sing-Box 版本低于 1.14.0，不支持按源 MAC 分流，已跳过规则【%s】", row_label))
-				end
-				return
-			elseif not ctx.no_run and ctx.run_in_global then
-				api.log(string.format("  - [简洁分流] 当前 Sing-Box 版本低于 1.14.0，规则【%s】中的源 MAC 已忽略", row_label))
-			end
-		end
+		local parsed_srcs = collect_sources(r.sources, true)
 		local src_cond = nil
 		if parsed_srcs.has_any then
 			local src_parts = {}
@@ -1556,6 +1664,9 @@ function build_singbox_simple(ctx)
 			if #parsed_srcs.macs > 0 then
 				src_parts[#src_parts + 1] = { source_mac_address = parsed_srcs.macs }
 			end
+			if #parsed_srcs.hostnames > 0 then
+				src_parts[#src_parts + 1] = { source_hostname = parsed_srcs.hostnames }
+			end
 			src_cond = (#src_parts == 1) and src_parts[1] or {
 				type = "logical",
 				mode = "or",
@@ -1567,6 +1678,33 @@ function build_singbox_simple(ctx)
 		if not out_tag then return end
 		if out_tag == "default" then
 			out_tag = default_outbound_tag
+		end
+		if enable_live_selectors and out_tag ~= "direct" and out_tag ~= "block" and (not r.proxy_tag or r.proxy_tag == "") and #live_shared_tags >= 2 then
+			local rule_pool, rseen = {}, {}
+			local function push_rp(t)
+				if t and t ~= "" and t ~= "direct" and t ~= "block" and t ~= ("psw-rule-" .. r[".name"]) and not rseen[t] then
+					rseen[t] = true
+					rule_pool[#rule_pool + 1] = t
+				end
+			end
+			if default_outbound_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
+				push_rp(default_outbound_tag)
+			end
+			push_rp(out_tag)
+			for _, t in ipairs(live_shared_tags) do
+				push_rp(t)
+			end
+			if #rule_pool >= 2 then
+				local rule_sel_tag = "psw-rule-" .. r[".name"]
+				table.insert(outbounds, {
+					type = "selector",
+					tag = rule_sel_tag,
+					outbounds = rule_pool,
+					default = out_tag,
+					interrupt_exist_connections = false,
+				})
+				out_tag = track_proxy_tag(rule_sel_tag)
+			end
 		end
 
 		local dom_rs_tags = {}
@@ -1603,9 +1741,13 @@ function build_singbox_simple(ctx)
 					geoip_rs_tags[#geoip_rs_tags + 1] = tag
 				else
 					dom_rs_tags[#dom_rs_tags + 1] = tag
-					dns_rs_tags[#dns_rs_tags + 1] = tag
-					if spec and spec.category == "geosite" and spec.name then
-						row_geosite_names[#row_geosite_names + 1] = spec.name
+					-- Only bind explicitly recognized domain rule-sets (geosite) to dns.rules;
+					-- arbitrary custom URLs may contain IP-only CIDRs which conflict with query_type in Sing-Box 1.14+.
+					if cat == "geosite" then
+						dns_rs_tags[#dns_rs_tags + 1] = tag
+						if spec and spec.name then
+							row_geosite_names[#row_geosite_names + 1] = spec.name
+						end
 					end
 				end
 			end
@@ -1860,8 +2002,8 @@ function build_singbox_simple(ctx)
 		end
 	end
 
-	-- Domestic DNS fallback (Outbound mode only): keep local CDN resolution for unmatched Chinese domains when default outbound is a proxy
-	if not is_returnhome and (node.simple_china_dns or "1") == "1" and final_outbound_tag ~= "direct" and final_outbound_tag ~= "block" then
+	-- Domestic DNS fallback (Outbound mode only): automatically follows Mainland IP Acceleration / routing preset when default outbound is a proxy
+	if is_cn_dns_fallback_enabled(node) and final_outbound_tag ~= "direct" and final_outbound_tag ~= "block" then
 		local cn_rs = {}
 		if not covered_dns_geosite["geolocation-cn"] then
 			local t1 = register_ruleset("geosite/geolocation-cn")
@@ -1895,11 +2037,7 @@ function build_singbox_simple(ctx)
 			if is_direct_dl and not is_returnhome and rs_entry.url then
 				rs_entry.url = rewrite_direct_ruleset_url(rs_entry.url, gh_proxy)
 			end
-			if version_ge_1_14_0 then
-				rs_entry.http_client = is_direct_dl and "direct_http_client" or "remote_http_client"
-			elseif not is_direct_dl then
-				rs_entry.download_detour = download_detour_tag
-			end
+			rs_entry.http_client = is_direct_dl and "direct_http_client" or "remote_http_client"
 		end
 	end
 
@@ -2125,14 +2263,14 @@ function build_xray_simple(ctx)
 			end
 		end
 		local parsed_srcs = collect_sources(r.sources, false)
-		if parsed_srcs.had_mac then
+		if parsed_srcs.had_mac or parsed_srcs.had_hostname then
 			if #parsed_srcs.xray == 0 then
 				if not ctx.no_run and ctx.run_in_global then
-					api.log(string.format("  - [简洁分流] Xray 核心暂不支持按源 MAC 分流，已跳过规则【%s】", row_label))
+					api.log(string.format("  - [简洁分流] Xray 核心暂不支持按源 MAC / 主机名分流，已跳过规则【%s】", row_label))
 				end
 				return
 			elseif not ctx.no_run and ctx.run_in_global then
-				api.log(string.format("  - [简洁分流] Xray 核心暂不支持源 MAC，规则【%s】仅匹配其余源 IP", row_label))
+				api.log(string.format("  - [简洁分流] Xray 核心暂不支持源 MAC / 主机名，规则【%s】仅匹配其余源 IP", row_label))
 			end
 		end
 		local has_source = (#parsed_srcs.xray > 0)
@@ -2335,7 +2473,7 @@ function build_xray_simple(ctx)
 		end
 	end
 
-	if not is_returnhome and (node.simple_china_dns or "1") == "1" and final_outbound_tag ~= "direct" and final_outbound_tag ~= "blackhole" then
+	if is_cn_dns_fallback_enabled(node) and final_outbound_tag ~= "direct" and final_outbound_tag ~= "blackhole" then
 		local cn_doms = {}
 		if not covered_dns_geosite["geolocation-cn"] then
 			cn_doms[#cn_doms + 1] = "geosite:geolocation-cn"
@@ -2401,7 +2539,7 @@ function ensure_singleton_shunt()
 		uci:set(cfg, SINGLETON_ID, "protocol", "_shunt")
 		uci:set(cfg, SINGLETON_ID, "shunt_mode", "simple")
 		uci:set(cfg, SINGLETON_ID, "simple_takeover", "1")
-		uci:set(cfg, SINGLETON_ID, "simple_china_dns", "1")
+		uci:set(cfg, SINGLETON_ID, "simple_kernel_bypass", "auto")
 		uci:set(cfg, SINGLETON_ID, "health_check_interval", DEFAULT_HEALTH_INTERVAL)
 		uci:set(cfg, SINGLETON_ID, "failback_tolerance", tostring(DEFAULT_FAILBACK_TOLERANCE))
 		uci:set(cfg, SINGLETON_ID, "ruleset_url_base", DEFAULT_RULESET_BASE)
@@ -2437,7 +2575,7 @@ function ensure_singleton_shunt()
 	end
 
 	if changed then
-		api.uci_save(uci, cfg, true, true)
+		api.uci_save(uci, cfg, true, false)
 	end
 	return SINGLETON_ID, changed
 end

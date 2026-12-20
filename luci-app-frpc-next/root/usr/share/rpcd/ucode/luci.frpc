@@ -1,11 +1,27 @@
 'use strict';
 
 import { connect } from 'ubus';
+import { cursor } from 'uci';
 import * as fs from 'fs';
 
 const PROCD_SERVICE_NAME = 'frpc';
 const CONFIG_FILE = '/etc/config/frpc.toml';
 const RUNTIME_CONFIG_FILE = '/etc/config/frpc.toml';
+const VERSION_CACHE_FILE = '/tmp/frpc_version.cache';
+
+let tmp_seq = 0;
+
+function next_tmp_path(prefix, suffix) {
+	tmp_seq++;
+	return '/tmp/' + prefix + '_' + time() + '_' + tmp_seq + (suffix || '');
+}
+
+const _trim = trim;
+
+function safe_trim(s) {
+	if (s == null) return '';
+	return _trim('' + s);
+}
 
 function get_procd_status() {
 	let u = connect();
@@ -13,55 +29,191 @@ function get_procd_status() {
 		return { running: false };
 
 	let res = u.call('service', 'list', { name: PROCD_SERVICE_NAME });
+	u.disconnect();
+
 	if (res && res[PROCD_SERVICE_NAME] && res[PROCD_SERVICE_NAME].instances) {
-		let inst = res[PROCD_SERVICE_NAME].instances.instance1;
+		let instances = res[PROCD_SERVICE_NAME].instances;
+		let inst = instances.instance1;
+		if (!inst) {
+			let names = keys(instances);
+			if (length(names) > 0)
+				inst = instances[names[0]];
+		}
 		if (inst && inst.running)
-			return { running: true, pid: inst.pid };
+			return { running: true, pid: inst.pid || null };
 	}
 
 	return { running: false };
 }
 
 function get_rogue_pid(managed_pid) {
-	let p = fs.popen('pgrep -x frpc', 'r');
+	let p = fs.popen('pidof frpc 2>/dev/null', 'r');
 	if (!p)
 		return null;
 
-	let pid_str = p.read('all');
+	let pid_str = safe_trim(p.read('all') || '');
 	p.close();
 
-	if (!pid_str)
+	if (pid_str == '')
 		return null;
 
-	let pids = pid_str.trim().split('\n');
+	let pids = split(pid_str, /\s+/);
 	for (let i = 0; i < length(pids); i++) {
 		let pid = pids[i];
-		if (pid != '' && (managed_pid == null || pid != (managed_pid + '')))
-			return pid;
+		if (pid != '' && match(pid, /^[0-9]+$/) && (managed_pid == null || pid != ('' + managed_pid)))
+			return +pid;
 	}
 
 	return null;
 }
 
-function count_proxies(config) {
-	if (!config)
-		return 0;
+function get_service_state() {
+	let procd_st = get_procd_status();
+	if (procd_st.running) {
+		return {
+			state: 'managed',
+			running: true,
+			pid: procd_st.pid
+		};
+	}
 
-	let parts = split(config, '[[proxies]]');
-	return (parts && length(parts) > 0) ? (length(parts) - 1) : 0;
+	let rogue_pid = get_rogue_pid(null);
+	if (rogue_pid) {
+		return {
+			state: 'unmanaged',
+			running: true,
+			pid: rogue_pid
+		};
+	}
+
+	return {
+		state: 'stopped',
+		running: false,
+		pid: null
+	};
+}
+
+function strip_toml_comment(line) {
+	let in_single = false;
+	let in_double = false;
+	let escaped = false;
+	let n = length(line);
+	for (let i = 0; i < n; i++) {
+		let ch = substr(line, i, 1);
+		if (escaped) {
+			escaped = false;
+			continue;
+		}
+		if (ch == '\\' && in_double) {
+			escaped = true;
+			continue;
+		}
+		if (ch == '"' && !in_single) {
+			in_double = !in_double;
+		} else if (ch == "'" && !in_double) {
+			in_single = !in_single;
+		} else if (ch == '#' && !in_single && !in_double) {
+			return substr(line, 0, i);
+		}
+	}
+	return line;
+}
+
+function unquote_toml_val(val) {
+	let v = safe_trim(val);
+	let n = length(v);
+	if (n >= 2) {
+		let first = substr(v, 0, 1);
+		let last = substr(v, n - 1, 1);
+		if ((first == '"' && last == '"') || (first == "'" && last == "'")) {
+			return substr(v, 1, n - 2);
+		}
+	}
+	return v;
+}
+
+function parse_frpc_toml(content) {
+	let info = {
+		proxy_count: 0,
+		server_addr: '',
+		server_port: 0,
+		web_addr: '127.0.0.1',
+		web_port: 7400,
+		web_port_configured: false,
+		web_user: '',
+		web_password: ''
+	};
+
+	if (!content)
+		return info;
+
+	let lines = split(content, /\r?\n/);
+	let section = '';
+
+	for (let i = 0; i < length(lines); i++) {
+		let line = safe_trim(strip_toml_comment(lines[i]));
+		if (line == '')
+			continue;
+
+		let arr_m = match(line, /^\[\[([^\]]+)\]\]$/);
+		if (arr_m) {
+			section = safe_trim(arr_m[1]);
+			if (section == 'proxies')
+				info.proxy_count++;
+			continue;
+		}
+
+		let sec_m = match(line, /^\[([^\]]+)\]$/);
+		if (sec_m) {
+			section = safe_trim(sec_m[1]);
+			continue;
+		}
+
+		let kv_m = match(line, /^([a-zA-Z0-9_.-]+)[ \t]*=[ \t]*(.+)$/);
+		if (!kv_m)
+			continue;
+
+		let k = kv_m[1];
+		let v = unquote_toml_val(kv_m[2]);
+		let full_key = (section == '') ? k : (section + '.' + k);
+
+		if (full_key == 'serverAddr') {
+			info.server_addr = v;
+		} else if (full_key == 'serverPort' && match(v, /^[0-9]{1,5}$/)) {
+			info.server_port = +v;
+		} else if (full_key == 'webServer.addr') {
+			info.web_addr = v;
+		} else if (full_key == 'webServer.port' && match(v, /^[0-9]{1,5}$/)) {
+			let p = +v;
+			if (p >= 1 && p <= 65535) {
+				info.web_port = p;
+				info.web_port_configured = true;
+			}
+		} else if (full_key == 'webServer.user') {
+			info.web_user = v;
+		} else if (full_key == 'webServer.password') {
+			info.web_password = v;
+		}
+	}
+
+	return info;
 }
 
 function verify_config(config) {
-	fs.writefile('/tmp/frpc_test.toml', config || '');
-	let p = fs.popen("/usr/bin/frpc verify -c /tmp/frpc_test.toml 2>&1", 'r');
+	let tmp_file = next_tmp_path('frpc_verify', '.toml');
+	if (!fs.writefile(tmp_file, config || '')) {
+		return { success: false, error: 'failed to write temporary config' };
+	}
+
+	let p = fs.popen('/usr/bin/frpc verify -c ' + tmp_file + ' 2>&1', 'r');
 	if (!p) {
-		fs.unlink('/tmp/frpc_test.toml');
+		fs.unlink(tmp_file);
 		return { success: false, error: 'failed to validate config' };
 	}
 
 	let output = p.read('all') || '';
 	let code = p.close();
-	fs.unlink('/tmp/frpc_test.toml');
+	fs.unlink(tmp_file);
 
 	if (code !== 0)
 		return { success: false, error: output || 'verify failed' };
@@ -70,144 +222,195 @@ function verify_config(config) {
 }
 
 function get_frpc_version() {
-	system("/bin/sh -c '/usr/bin/frpc --version >/tmp/frpc_version.out 2>&1 || /usr/bin/frpc -v >/tmp/frpc_version.out 2>&1'");
-	let out = fs.readfile('/tmp/frpc_version.out') || '';
-	fs.unlink('/tmp/frpc_version.out');
-
-	if (!out)
+	const bin_path = '/usr/bin/frpc';
+	if (!fs.access(bin_path))
 		return '';
 
-	let line = split(out, '\n')[0] || '';
-	if (!line)
+	let bin_st = fs.stat(bin_path);
+	let cache_st = fs.access(VERSION_CACHE_FILE) ? fs.stat(VERSION_CACHE_FILE) : null;
+	if (cache_st && cache_st.size > 0 && bin_st && cache_st.mtime >= bin_st.mtime) {
+		let cached = safe_trim(fs.readfile(VERSION_CACHE_FILE) || '');
+		if (cached != '')
+			return cached;
+	}
+
+	let p = fs.popen('/usr/bin/frpc --version 2>&1 || /usr/bin/frpc -v 2>&1', 'r');
+	if (!p)
 		return '';
-	line = replace(line, /^[ \t\r\n]+/, '');
-	line = replace(line, /[ \t\r\n]+$/, '');
+
+	let out = p.read('all') || '';
+	p.close();
+
+	let line = safe_trim(split(out, '\n')[0] || '');
+	if (line != '') {
+		fs.writefile(VERSION_CACHE_FILE, line + '\n');
+	}
 	return line;
 }
 
 function get_enabled() {
-	let p = fs.popen("/bin/sh -c \"uci -q get frpc.main.enabled 2>/dev/null || echo 0\"", 'r');
-	if (!p)
-		return 0;
-	let out = p.read('all') || '0';
-	p.close();
-	out = replace(out, /^[ \t\r\n]+/, '');
-	out = replace(out, /[ \t\r\n]+$/, '');
-	return (out === '1') ? 1 : 0;
+	try {
+		let c = cursor();
+		if (c) {
+			let v = safe_trim(c.get('frpc', 'main', 'enabled') || '0');
+			return (v == '1') ? 1 : 0;
+		}
+	} catch (e) {}
+	return 0;
 }
 
-function toml_get(key, defv) {
-	let p = fs.popen("/bin/sh -c \"grep -F '" + key + "' " + CONFIG_FILE + " 2>/dev/null | head -n1 | cut -d= -f2-\"", 'r');
-	if (!p)
-		return defv;
-
-	let out = p.read('all') || '';
-	p.close();
-	out = replace(out, /^[ \t\r\n]+/, '');
-	out = replace(out, /[ \t\r\n]+$/, '');
-	out = replace(out, /^\"/, '');
-	out = replace(out, /\"$/, '');
-	return out ? out : defv;
+function set_enabled_uci(enabled_flag) {
+	let val = (int(enabled_flag) === 1) ? '1' : '0';
+	try {
+		let c = cursor();
+		if (c) {
+			if (!c.get('frpc', 'main'))
+				c.set('frpc', 'main', 'frpc');
+			c.set('frpc', 'main', 'enabled', val);
+			c.commit('frpc');
+			return { success: true, enabled: int(val) };
+		}
+	} catch (e) {}
+	return { success: false, enabled: int(val) };
 }
 
-function get_runtime_info() {
-	let status = get_procd_status();
-	if (!status.running)
-		return { running: false };
+function fetch_web_status(toml_info) {
+	let addr = toml_info.web_addr || '127.0.0.1';
+	let port = toml_info.web_port || 7400;
 
-	let addr = toml_get('webServer.addr', '127.0.0.1');
-	let port = toml_get('webServer.port', '7400');
-	let user = toml_get('webServer.user', '');
-	let pass = toml_get('webServer.password', '');
-	let auth = (user && pass) ? ("-u '" + user + ":" + pass + "' ") : '';
+	if (port < 1 || port > 65535)
+		return { status: {}, error: 'invalid webServer.port' };
 
-	system("/bin/sh -c \"curl -s " + auth + "http://" + addr + ":" + port + "/api/status >/tmp/frpc_web_status.json 2>/tmp/frpc_web_err\"");
-	system("/bin/sh -c \"curl -s " + auth + "http://" + addr + ":" + port + "/api/config >/tmp/frpc_web_config.txt 2>>/tmp/frpc_web_err\"");
+	let req_host = addr;
+	if (addr == '0.0.0.0' || addr == '::' || addr == '')
+		req_host = '127.0.0.1';
 
-	let raw_status = fs.readfile('/tmp/frpc_web_status.json') || '';
-	let raw_config = fs.readfile('/tmp/frpc_web_config.txt') || '';
-	let raw_err = fs.readfile('/tmp/frpc_web_err') || '';
-	fs.unlink('/tmp/frpc_web_status.json');
-	fs.unlink('/tmp/frpc_web_config.txt');
-	fs.unlink('/tmp/frpc_web_err');
+	if (!match(req_host, /^[a-zA-Z0-9.:\[\]-]+$/))
+		return { status: {}, error: 'invalid webServer.addr' };
+
+	let url_host = (index(req_host, ':') != -1 && substr(req_host, 0, 1) != '[') ? ('[' + req_host + ']') : req_host;
+	let url = 'http://' + url_host + ':' + port + '/api/status';
+	let tmp_out = next_tmp_path('frpc_status', '.json');
+
+	let argv = [
+		'/usr/bin/curl',
+		'-sS',
+		'--connect-timeout', '2',
+		'--max-time', '3',
+		'-o', tmp_out
+	];
+
+	if (toml_info.web_user != '' || toml_info.web_password != '') {
+		push(argv, '-u', toml_info.web_user + ':' + toml_info.web_password);
+	}
+	push(argv, url);
+
+	let rc = system(argv);
+	let raw_status = fs.access(tmp_out) ? (fs.readfile(tmp_out) || '') : '';
+	if (fs.access(tmp_out))
+		fs.unlink(tmp_out);
 
 	let status_obj = {};
-	if (raw_status) {
-		try { status_obj = json(raw_status); } catch (e) {}
+	if (rc === 0 && raw_status != '') {
+		try {
+			status_obj = json(raw_status) || {};
+		} catch (e) {}
 	}
-
-	let server_addr = '';
-	let server_port = '';
-	if (raw_config) {
-		let m1 = match(raw_config, /serverAddr[ \t]*=[ \t]*\"([^\"]+)\"/);
-		let m2 = match(raw_config, /serverPort[ \t]*=[ \t]*([0-9]+)/);
-		if (m1 && length(m1) > 1) server_addr = m1[1];
-		if (m2 && length(m2) > 1) server_port = m2[1];
-	}
-
-	let lan_ip = '';
-	let u = connect();
-	if (u) {
-		let lan_st = u.call('network.interface.lan', 'status', {});
-		if (lan_st && lan_st['ipv4-address'] && length(lan_st['ipv4-address']) > 0)
-			lan_ip = lan_st['ipv4-address'][0].address || '';
-	}
-
-	let web_host = addr;
-	if (addr == '0.0.0.0' || addr == '127.0.0.1' || addr == '::')
-		web_host = lan_ip || '127.0.0.1';
-	let web_url = 'http://' + web_host + ':' + port;
 
 	return {
-		running: true,
-		web_addr: addr,
-		web_port: int(port),
-		web_url: web_url,
-		server_addr: server_addr,
-		server_port: server_port ? int(server_port) : 0,
-		raw_status: raw_status,
 		status: status_obj,
-		error: raw_err
+		error: (rc === 0) ? '' : ('curl exit code: ' + rc)
 	};
 }
 
+function build_overview(include_runtime) {
+	let svc = get_service_state();
+	let config_exists = !!fs.stat(CONFIG_FILE);
+	let config = config_exists ? (fs.readfile(CONFIG_FILE) || '') : '';
+	let toml_info = parse_frpc_toml(config);
+
+	let res = {
+		state: svc.state,
+		running: svc.running,
+		pid: svc.pid,
+		config_exists: config_exists,
+		runtime_config: RUNTIME_CONFIG_FILE,
+		proxy_count: toml_info.proxy_count,
+		version: get_frpc_version(),
+		enabled: get_enabled(),
+		web_addr: toml_info.web_addr,
+		web_port: toml_info.web_port,
+		web_port_configured: toml_info.web_port_configured,
+		server_addr: toml_info.server_addr,
+		server_port: toml_info.server_port,
+		status: {},
+		error: ''
+	};
+
+	if (include_runtime && svc.state == 'managed' && toml_info.web_port_configured) {
+		let web_res = fetch_web_status(toml_info);
+		res.status = web_res.status;
+		res.error = web_res.error;
+	}
+
+	return res;
+}
+
 const methods = {
+	get_overview: {
+		call: function() {
+			return build_overview(true);
+		}
+	},
+
 	get_status: {
 		call: function() {
-			let procd_st = get_procd_status();
-			let rogue_pid = get_rogue_pid(procd_st.pid);
-
-			let state = 'stopped';
-			if (procd_st.running)
-				state = 'managed';
-			else if (rogue_pid)
-				state = 'unmanaged';
-
-			let config = fs.readfile(CONFIG_FILE) || '';
-
+			let ov = build_overview(false);
 			return {
-				state: state,
-				pid: procd_st.pid || rogue_pid,
-				config_exists: !!fs.stat(CONFIG_FILE),
-				runtime_config: RUNTIME_CONFIG_FILE,
-				proxy_count: count_proxies(config),
-				version: get_frpc_version(),
-				enabled: get_enabled()
+				state: ov.state,
+				pid: ov.pid,
+				config_exists: ov.config_exists,
+				runtime_config: ov.runtime_config,
+				proxy_count: ov.proxy_count,
+				version: ov.version,
+				enabled: ov.enabled
+			};
+		}
+	},
+
+	get_runtime_info: {
+		call: function() {
+			let ov = build_overview(true);
+			if (!ov.running)
+				return { running: false };
+			return {
+				running: true,
+				web_addr: ov.web_addr,
+				web_port: ov.web_port,
+				web_port_configured: ov.web_port_configured,
+				server_addr: ov.server_addr,
+				server_port: ov.server_port,
+				status: ov.status,
+				error: ov.error
 			};
 		}
 	},
 
 	adopt_process: {
 		call: function() {
-			fs.popen('killall -9 frpc', 'r').close();
-			let rc = system('/etc/init.d/frpc start >/dev/null 2>&1');
+			let rogue_pid = get_rogue_pid(null);
+			if (rogue_pid) {
+				let p = fs.popen('kill -TERM ' + rogue_pid + ' 2>/dev/null; for i in 1 2; do kill -0 ' + rogue_pid + ' 2>/dev/null || break; sleep 1; done; kill -0 ' + rogue_pid + ' 2>/dev/null && kill -KILL ' + rogue_pid + ' 2>/dev/null', 'r');
+				if (p) p.close();
+			}
+			let rc = system(['/etc/init.d/frpc', 'start']);
 			return { success: (rc === 0) };
 		}
 	},
 
 	get_log: {
 		call: function() {
-			let p = fs.popen('logread -e frpc | tail -n 100', 'r');
+			let p = fs.popen('logread -e frpc 2>/dev/null | tail -n 100', 'r');
 			if (!p)
 				return { log: '' };
 			let log = p.read('all');
@@ -216,17 +419,12 @@ const methods = {
 		}
 	},
 
-	get_runtime_info: {
-		call: function() {
-			return get_runtime_info();
-		}
-	},
-
 	get_config: {
 		call: function() {
-			if (!fs.stat(CONFIG_FILE))
-				return { config: '' };
-			return { config: fs.readfile(CONFIG_FILE) || '' };
+			return {
+				config: fs.stat(CONFIG_FILE) ? (fs.readfile(CONFIG_FILE) || '') : '',
+				enabled: get_enabled()
+			};
 		}
 	},
 
@@ -241,10 +439,7 @@ const methods = {
 	set_enabled: {
 		args: { enabled: 0 },
 		call: function(req) {
-			let enabled = (int(req.args?.enabled ?? 0) === 1) ? '1' : '0';
-			let cmd = "/bin/sh -c \"uci -q set frpc.main.enabled=" + enabled + " && uci -q commit frpc\"";
-			let rc = system(cmd);
-			return { success: (rc === 0), enabled: int(enabled) };
+			return set_enabled_uci(req.args?.enabled ?? 0);
 		}
 	},
 
@@ -254,23 +449,36 @@ const methods = {
 			let action = req.args?.action ?? '';
 			if (action != 'start' && action != 'stop' && action != 'restart' && action != 'reload')
 				return { success: false, error: 'invalid action' };
-			let rc = system('/etc/init.d/frpc ' + action + ' >/dev/null 2>&1');
+			let rc = system(['/etc/init.d/frpc', action]);
 			return { success: (rc === 0), applied: (rc === 0) };
 		}
 	},
 
 	save_config: {
-		args: { config: '' },
+		args: { config: '', enabled: 0 },
 		call: function(req) {
 			let config = req.args?.config ?? '';
-			let vr = verify_config(config);
-			if (!vr.success)
-				return vr;
+			let has_enabled = (req.args != null && req.args.enabled != null);
+			let target_enabled = has_enabled ? int(req.args.enabled) : null;
+
+			if (safe_trim(config) != '' || target_enabled === 1) {
+				let vr = verify_config(config);
+				if (!vr.success)
+					return vr;
+			}
 
 			if (!fs.writefile(CONFIG_FILE, config))
 				return { success: false, error: 'unable to write config file (/etc/config/frpc.toml)' };
 
-			let rc = system('/etc/init.d/frpc reload >/dev/null 2>&1');
+			if (has_enabled) {
+				let sr = set_enabled_uci(target_enabled);
+				if (!sr.success)
+					return { success: false, error: 'failed to update enabled state' };
+			}
+
+			let effective_enabled = has_enabled ? target_enabled : get_enabled();
+			let action = (effective_enabled === 1) ? 'reload' : 'stop';
+			let rc = system(['/etc/init.d/frpc', action]);
 			return {
 				success: true,
 				saved: true,

@@ -1,7 +1,10 @@
 'use strict';
 
 import { connect } from 'ubus';
-import { access, readfile, writefile, stat, popen } from 'fs';
+import { cursor } from 'uci';
+import { access, readfile, writefile, popen } from 'fs';
+
+const LOG_CLEAR_MARKER = '/tmp/easytier_log_clear.marker';
 
 function exec(cmd) {
 	let p = popen(cmd, 'r');
@@ -23,21 +26,33 @@ function trim(s) {
 	return _trim('' + s);
 }
 
-function get_procd_status(instance_name) {
-	let u = connect();
-	if (!u) return { running: false };
-
-	let res = u.call('service', 'list', { name: 'easytier' });
-	if (res && res['easytier'] && res['easytier'].instances) {
-		let instances = res['easytier'].instances;
-		let inst = instances[instance_name || 'core'];
-		if (inst && inst.running)
-			return { running: true, pid: inst.pid };
-	}
-	return { running: false };
+function get_settings() {
+	let rpc_port = '15888';
+	let dev_name = 'easytier0';
+	try {
+		let c = cursor();
+		if (c) {
+			let p = trim(c.get('easytier', 'settings', 'rpc_port') || '');
+			if (match(p, /^[0-9]{1,5}$/) && +p >= 1 && +p <= 65535) {
+				rpc_port = p;
+			}
+			let d = trim(c.get('easytier', 'settings', 'dev_name') || '');
+			if (d != '' && match(d, /^[a-zA-Z0-9._-]+$/)) {
+				dev_name = d;
+			}
+		}
+	} catch (e) {}
+	return {
+		rpc_port: rpc_port,
+		dev_name: dev_name
+	};
 }
 
-function get_rogue_pid(bin_name, managed_pid) {
+function cli_cmd(rpc_port, subcmd) {
+	return '/usr/bin/easytier-cli -p 127.0.0.1:' + rpc_port + ' ' + subcmd + ' 2>/dev/null';
+}
+
+function get_rogue_pid(bin_name) {
 	let res = exec('pidof ' + bin_name + ' 2>/dev/null');
 	if (res.code == 0 && length(res.stdout) > 0) {
 		let pid_str = trim(join(' ', res.stdout));
@@ -45,7 +60,7 @@ function get_rogue_pid(bin_name, managed_pid) {
 			let pids = split(pid_str, /\s+/);
 			for (let i = 0; i < length(pids); i++) {
 				let pid = pids[i];
-				if (pid != '' && (managed_pid == null || pid != ('' + managed_pid)))
+				if (pid != '' && match(pid, /^[0-9]+$/))
 					return +pid;
 			}
 		}
@@ -53,80 +68,56 @@ function get_rogue_pid(bin_name, managed_pid) {
 	return null;
 }
 
-function get_service_state(bin_name, instance_name) {
-	let procd_st = get_procd_status(instance_name);
-	let rogue_pid = get_rogue_pid(bin_name, procd_st.pid);
+function get_all_service_states() {
+	let instances = null;
+	let u = connect();
+	if (u) {
+		let res = u.call('service', 'list', { name: 'easytier' });
+		u.disconnect();
+		if (res && res['easytier'] && res['easytier'].instances) {
+			instances = res['easytier'].instances;
+		}
+	}
 
-	let state = 'stopped';
-	if (procd_st.running)
-		state = 'managed';
-	else if (rogue_pid)
-		state = 'unmanaged';
+	function resolve_state(bin_name, inst_name) {
+		let inst = instances ? instances[inst_name] : null;
+		if (inst && inst.running) {
+			return {
+				state: 'managed',
+				running: true,
+				pid: inst.pid || null
+			};
+		}
+		let rogue_pid = get_rogue_pid(bin_name);
+		if (rogue_pid) {
+			return {
+				state: 'unmanaged',
+				running: true,
+				pid: rogue_pid
+			};
+		}
+		return {
+			state: 'stopped',
+			running: false,
+			pid: null
+		};
+	}
 
 	return {
-		state: state,
-		running: (state != 'stopped'),
-		pid: procd_st.pid || rogue_pid || null
+		core: resolve_state('/usr/bin/easytier-core', 'core'),
+		web: resolve_state('/usr/bin/easytier-web', 'web')
 	};
 }
 
-function get_cached_version() {
-	const cache_file = '/tmp/easytier_version.cache';
-	const bin_path = '/usr/bin/easytier-core';
-	if (!access(bin_path)) return 'Unknown';
-
-	let bin_st = stat(bin_path);
-	let cache_st = access(cache_file) ? stat(cache_file) : null;
-
-	if (cache_st && cache_st.size > 0 && bin_st && cache_st.mtime >= bin_st.mtime) {
-		let cached = trim(readfile(cache_file) || '');
-		if (cached != '') return cached;
-	}
-
-	let ver_res = exec(bin_path + ' --version 2>/dev/null');
-	if (ver_res.code == 0 && length(ver_res.stdout) > 0) {
-		let ver_line = trim(ver_res.stdout[0]);
-		if (ver_line != '') {
-			writefile(cache_file, ver_line + '\n');
-			return ver_line;
-		}
-	}
-	return 'Unknown';
-}
-
-const methods = {};
-
-methods.get_status = {
-	call: function() {
-		let core_st = get_service_state('/usr/bin/easytier-core', 'core');
-		let web_st = get_service_state('/usr/bin/easytier-web', 'web');
-
-		let data = {
-			installed: access('/usr/bin/easytier-core') ? true : false,
-			web_installed: access('/usr/bin/easytier-web') ? true : false,
-			version: get_cached_version(),
-			core: core_st,
-			web: web_st,
-			node_info: null
-		};
-
-		if (core_st.running && access('/usr/bin/easytier-cli')) {
-			let node_res = exec('/usr/bin/easytier-cli node 2>/dev/null');
-			if (node_res.code == 0 && length(node_res.stdout) > 0) {
-				data.node_info = join('\n', node_res.stdout);
-			}
-		}
-
-		return data;
-	}
-};
-
-function get_route_info_map() {
+function get_route_info_map(rpc_port) {
 	let route_map = {};
 	if (!access('/usr/bin/easytier-cli')) return route_map;
-	let r_res = exec('/usr/bin/easytier-cli -o json route 2>/dev/null');
+	let r_res = exec(cli_cmd(rpc_port, '-o json route'));
 	if (r_res.code == 0 && length(r_res.stdout) > 0) {
-		let r_data = json(join('\n', r_res.stdout));
+		let r_data = null;
+		try {
+			r_data = json(join('\n', r_res.stdout));
+		} catch (e) {}
 		if (r_data && length(r_data) > 0) {
 			for (let i = 0; i < length(r_data); i++) {
 				let item = r_data[i];
@@ -160,98 +151,240 @@ function get_route_info_map() {
 	return route_map;
 }
 
+function fetch_peers(rpc_port, route_map) {
+	if (!access('/usr/bin/easytier-cli')) {
+		return { peers: [], raw: '' };
+	}
+
+	let rmap = route_map != null ? route_map : get_route_info_map(rpc_port);
+	let json_res = exec(cli_cmd(rpc_port, '-o json peer'));
+	if (json_res.code == 0 && length(json_res.stdout) > 0) {
+		let j_data = null;
+		try {
+			j_data = json(join('\n', json_res.stdout));
+		} catch (e) {}
+		if (j_data && length(j_data) > 0) {
+			let peers = [];
+			for (let i = 0; i < length(j_data); i++) {
+				let item = j_data[i];
+				let p_ip = trim(item.cidr || item.ipv4 || '');
+				let p_host = trim(item.hostname || '');
+				let p_ip_clean = split(p_ip, '/')[0];
+				let r_entry = rmap[p_ip] || rmap[p_ip_clean] || rmap[p_host] || {};
+				let proxy_cidrs = r_entry.proxy_cidrs || '';
+				let next_hop_hostname = r_entry.next_hop_hostname || '';
+				let next_hop_ipv4 = r_entry.next_hop_ipv4 || '';
+				let path_latency = r_entry.path_latency != null ? r_entry.path_latency : '';
+
+				push(peers, {
+					ipv4: p_ip,
+					hostname: p_host,
+					proxy_cidrs: proxy_cidrs,
+					next_hop_hostname: next_hop_hostname,
+					next_hop_ipv4: next_hop_ipv4,
+					path_latency: path_latency,
+					cost: trim(item.cost || ''),
+					latency: (item.lat_ms != null && item.lat_ms != '-') ? ('' + item.lat_ms) : '-',
+					loss_rate: trim(item.loss_rate || '-'),
+					rx: trim(item.rx_bytes || '-'),
+					tx: trim(item.tx_bytes || '-'),
+					tunnel: trim(item.tunnel_proto || '-'),
+					nat: trim(item.nat_type || '-'),
+					version: trim(item.version || '-')
+				});
+			}
+			return { peers: peers, raw: '' };
+		}
+	}
+
+	let peer_res = exec(cli_cmd(rpc_port, 'peer'));
+	let raw_output = (peer_res.code == 0) ? join('\n', peer_res.stdout) : '';
+	let peers = [];
+	if (peer_res.code == 0 && length(peer_res.stdout) > 0) {
+		for (let i = 0; i < length(peer_res.stdout); i++) {
+			let line = trim(peer_res.stdout[i]);
+			if (line == '' || match(line, /ipv4|hostname|--/i) && match(line, /\|/)) continue;
+			if (match(line, /^[-+─━=| ]+$/)) continue;
+
+			let parts = split(line, '|');
+			let cols = [];
+			for (let idx = 0; idx < length(parts); idx++) {
+				push(cols, trim(parts[idx]));
+			}
+			if (length(cols) > 0 && cols[0] == '') shift(cols);
+			if (length(cols) > 0 && cols[length(cols) - 1] == '') pop(cols);
+
+			if (length(cols) >= 2) {
+				let peer_ip = trim(cols[0] || '');
+				let peer_host = trim(cols[1] || '');
+				let peer_ip_clean = split(peer_ip, '/')[0];
+				let r_entry = rmap[peer_ip] || rmap[peer_ip_clean] || rmap[peer_host] || {};
+				let proxy_cidrs = r_entry.proxy_cidrs || '';
+				let next_hop_hostname = r_entry.next_hop_hostname || '';
+				let next_hop_ipv4 = r_entry.next_hop_ipv4 || '';
+				let path_latency = r_entry.path_latency != null ? r_entry.path_latency : '';
+
+				push(peers, {
+					ipv4: peer_ip,
+					hostname: peer_host,
+					proxy_cidrs: proxy_cidrs,
+					next_hop_hostname: next_hop_hostname,
+					next_hop_ipv4: next_hop_ipv4,
+					path_latency: path_latency,
+					cost: trim(cols[2] || ''),
+					latency: trim(cols[3] || ''),
+					loss_rate: trim(cols[4] || ''),
+					rx: trim(cols[5] || ''),
+					tx: trim(cols[6] || ''),
+					tunnel: trim(cols[7] || ''),
+					nat: trim(cols[8] || ''),
+					version: trim(cols[9] || '')
+				});
+			}
+		}
+	}
+
+	return { peers: peers, raw: raw_output };
+}
+
+function fetch_topology(rpc_port, route_map) {
+	if (!access('/usr/bin/easytier-cli')) {
+		return { nodes: [] };
+	}
+	let rmap = route_map != null ? route_map : get_route_info_map(rpc_port);
+	let res = exec(cli_cmd(rpc_port, '-o json peer-center'));
+	if (res.code == 0 && length(res.stdout) > 0) {
+		let data = null;
+		try {
+			data = json(join('\n', res.stdout));
+		} catch (e) {}
+		if (data && length(data) > 0) {
+			let valid_nodes = [];
+			for (let i = 0; i < length(data); i++) {
+				let n_ip = trim(data[i].ipv4 || '');
+				let n_host = trim(data[i].hostname || '');
+				if (n_host == '' || match(n_host, /^unknown$/i)) continue;
+				if (n_ip == '' || n_ip == '-') continue;
+
+				let n_ip_clean = split(n_ip, '/')[0];
+				let r_entry = rmap[n_ip] || rmap[n_ip_clean] || rmap[n_host] || {};
+				data[i].proxy_cidrs = r_entry.proxy_cidrs || '';
+				push(valid_nodes, data[i]);
+			}
+			return { nodes: valid_nodes };
+		}
+	}
+	return { nodes: [] };
+}
+
+function ipv4_to_subnet(ip_str, mask) {
+	let m = +mask;
+	if (m < 1 || m > 32) return '';
+	let parts = split(ip_str, '.');
+	if (length(parts) != 4) return '';
+	let ip_int = ((+parts[0] & 255) << 24) | ((+parts[1] & 255) << 16) | ((+parts[2] & 255) << 8) | (+parts[3] & 255);
+	let mask_int = (m == 32) ? 0xFFFFFFFF : ((0xFFFFFFFF << (32 - m)) & 0xFFFFFFFF);
+	let net = ip_int & mask_int;
+	return ((net >> 24) & 255) + '.' + ((net >> 16) & 255) + '.' + ((net >> 8) & 255) + '.' + (net & 255) + '/' + m;
+}
+
+function get_subroutes_from_ubus(dev_name) {
+	let subnets = [];
+	let seen = {};
+	let u = connect();
+	if (!u) return subnets;
+	let net_data = u.call('network.interface', 'dump');
+	u.disconnect();
+
+	if (net_data && net_data.interface && length(net_data.interface) > 0) {
+		for (let i = 0; i < length(net_data.interface); i++) {
+			let iface = net_data.interface[i];
+			if (iface.interface == 'loopback' || iface.interface == 'easytier' || iface.device == dev_name || iface.l3_device == dev_name) continue;
+			if (iface['ipv4-address'] && length(iface['ipv4-address']) > 0) {
+				for (let j = 0; j < length(iface['ipv4-address']); j++) {
+					let addr = iface['ipv4-address'][j];
+					if (addr.address && addr.mask) {
+						let subnet = ipv4_to_subnet(addr.address, addr.mask);
+						if (subnet != '' && !seen[subnet]) {
+							seen[subnet] = true;
+							push(subnets, subnet);
+						}
+					}
+				}
+			}
+		}
+	}
+	return subnets;
+}
+
+function stop_unmanaged_pid(pid) {
+	if (!pid || !match('' + pid, /^[0-9]+$/)) return;
+	exec('kill -TERM ' + pid + ' 2>/dev/null; for i in 1 2; do kill -0 ' + pid + ' 2>/dev/null || break; sleep 1; done; kill -0 ' + pid + ' 2>/dev/null && kill -KILL ' + pid + ' 2>/dev/null');
+}
+
+const methods = {};
+
+methods.get_dashboard = {
+	args: { include_topology: true, include_subroutes: true },
+	call: function(req) {
+		let include_topology = !!(req.args && req.args.include_topology);
+		let include_subroutes = !!(req.args && req.args.include_subroutes);
+		let states = get_all_service_states();
+		let installed = access('/usr/bin/easytier-core') ? true : false;
+		let web_installed = access('/usr/bin/easytier-web') ? true : false;
+		let cfg = (include_subroutes || states.core.running) ? get_settings() : null;
+		let subroutes = include_subroutes ? get_subroutes_from_ubus(cfg.dev_name) : null;
+
+		if (!states.core.running || !access('/usr/bin/easytier-cli')) {
+			return {
+				installed: installed,
+				web_installed: web_installed,
+				core: states.core,
+				web: states.web,
+				peers: [],
+				raw: '',
+				topology: include_topology ? { nodes: [] } : null,
+				subroutes: subroutes
+			};
+		}
+
+		let route_map = get_route_info_map(cfg.rpc_port);
+		let peers_res = fetch_peers(cfg.rpc_port, route_map);
+		let topo_res = include_topology ? fetch_topology(cfg.rpc_port, route_map) : null;
+
+		return {
+			installed: installed,
+			web_installed: web_installed,
+			core: states.core,
+			web: states.web,
+			peers: peers_res.peers,
+			raw: peers_res.raw,
+			topology: topo_res,
+			subroutes: subroutes
+		};
+	}
+};
+
+methods.get_status = {
+	call: function() {
+		let states = get_all_service_states();
+		return {
+			installed: access('/usr/bin/easytier-core') ? true : false,
+			web_installed: access('/usr/bin/easytier-web') ? true : false,
+			core: states.core,
+			web: states.web
+		};
+	}
+};
+
 methods.get_peers = {
 	call: function() {
-		if (!access('/usr/bin/easytier-cli')) {
+		let states = get_all_service_states();
+		if (!states.core.running || !access('/usr/bin/easytier-cli')) {
 			return { peers: [], raw: '' };
 		}
-
-		let route_map = get_route_info_map();
-		let json_res = exec('/usr/bin/easytier-cli -o json peer 2>/dev/null');
-		if (json_res.code == 0 && length(json_res.stdout) > 0) {
-			let j_data = json(join('\n', json_res.stdout));
-			if (j_data && length(j_data) > 0) {
-				let peers = [];
-				for (let i = 0; i < length(j_data); i++) {
-					let item = j_data[i];
-					let p_ip = trim(item.cidr || item.ipv4 || '');
-					let p_host = trim(item.hostname || '');
-					let p_ip_clean = split(p_ip, '/')[0];
-					let r_entry = route_map[p_ip] || route_map[p_ip_clean] || route_map[p_host] || {};
-					let proxy_cidrs = r_entry.proxy_cidrs || '';
-					let next_hop_hostname = r_entry.next_hop_hostname || '';
-					let next_hop_ipv4 = r_entry.next_hop_ipv4 || '';
-					let path_latency = r_entry.path_latency != null ? r_entry.path_latency : '';
-
-					push(peers, {
-						ipv4: p_ip,
-						hostname: p_host,
-						proxy_cidrs: proxy_cidrs,
-						next_hop_hostname: next_hop_hostname,
-						next_hop_ipv4: next_hop_ipv4,
-						path_latency: path_latency,
-						cost: trim(item.cost || ''),
-						latency: (item.lat_ms != null && item.lat_ms != '-') ? ('' + item.lat_ms) : '-',
-						loss_rate: trim(item.loss_rate || '-'),
-						rx: trim(item.rx_bytes || '-'),
-						tx: trim(item.tx_bytes || '-'),
-						tunnel: trim(item.tunnel_proto || '-'),
-						nat: trim(item.nat_type || '-'),
-						version: trim(item.version || '-')
-					});
-				}
-				return { peers: peers, raw: '' };
-			}
-		}
-
-		let peer_res = exec('/usr/bin/easytier-cli peer 2>/dev/null');
-		let raw_output = (peer_res.code == 0) ? join('\n', peer_res.stdout) : '';
-		let peers = [];
-		if (peer_res.code == 0 && length(peer_res.stdout) > 0) {
-			for (let i = 0; i < length(peer_res.stdout); i++) {
-				let line = trim(peer_res.stdout[i]);
-				if (line == '' || match(line, /ipv4|hostname|--/i) && match(line, /\|/)) continue;
-				if (match(line, /^[-+─━=| ]+$/)) continue;
-
-				let parts = split(line, '|');
-				let cols = [];
-				for (let idx = 0; idx < length(parts); idx++) {
-					push(cols, trim(parts[idx]));
-				}
-				if (length(cols) > 0 && cols[0] == '') shift(cols);
-				if (length(cols) > 0 && cols[length(cols) - 1] == '') pop(cols);
-
-				if (length(cols) >= 2) {
-					let peer_ip = trim(cols[0] || '');
-					let peer_host = trim(cols[1] || '');
-					let peer_ip_clean = split(peer_ip, '/')[0];
-					let r_entry = route_map[peer_ip] || route_map[peer_ip_clean] || route_map[peer_host] || {};
-					let proxy_cidrs = r_entry.proxy_cidrs || '';
-					let next_hop_hostname = r_entry.next_hop_hostname || '';
-					let next_hop_ipv4 = r_entry.next_hop_ipv4 || '';
-					let path_latency = r_entry.path_latency != null ? r_entry.path_latency : '';
-
-					push(peers, {
-						ipv4: peer_ip,
-						hostname: peer_host,
-						proxy_cidrs: proxy_cidrs,
-						next_hop_hostname: next_hop_hostname,
-						next_hop_ipv4: next_hop_ipv4,
-						path_latency: path_latency,
-						cost: trim(cols[2] || ''),
-						latency: trim(cols[3] || ''),
-						loss_rate: trim(cols[4] || ''),
-						rx: trim(cols[5] || ''),
-						tx: trim(cols[6] || ''),
-						tunnel: trim(cols[7] || ''),
-						nat: trim(cols[8] || ''),
-						version: trim(cols[9] || '')
-					});
-				}
-			}
-		}
-
-		return { peers: peers, raw: raw_output };
+		let cfg = get_settings();
+		return fetch_peers(cfg.rpc_port, null);
 	}
 };
 
@@ -261,7 +394,24 @@ methods.get_logs = {
 		let res = exec('logread -e easytier 2>/dev/null | tail -n 80');
 		if (res.code == 0 && length(res.stdout) > 0) {
 			logs = res.stdout;
-		} else if (access('/tmp/easytier.log')) {
+			if (access(LOG_CLEAR_MARKER)) {
+				let marker = rtrim(readfile(LOG_CLEAR_MARKER) || '', '\r\n');
+				if (marker != '') {
+					let last_idx = -1;
+					for (let i = length(logs) - 1; i >= 0; i--) {
+						if (logs[i] == marker) {
+							last_idx = i;
+							break;
+						}
+					}
+					if (last_idx != -1) {
+						logs = slice(logs, last_idx + 1);
+					}
+				}
+			}
+			return { logs: logs };
+		}
+		if (access('/tmp/easytier.log')) {
 			let f_res = exec('tail -n 80 /tmp/easytier.log 2>/dev/null');
 			if (f_res.code == 0) logs = f_res.stdout;
 		}
@@ -271,48 +421,34 @@ methods.get_logs = {
 
 methods.get_topology = {
 	call: function() {
-		if (!access('/usr/bin/easytier-cli')) {
+		let states = get_all_service_states();
+		if (!states.core.running || !access('/usr/bin/easytier-cli')) {
 			return { nodes: [] };
 		}
-		let route_map = get_route_info_map();
-		let res = exec('/usr/bin/easytier-cli -o json peer-center 2>/dev/null');
-		if (res.code == 0 && length(res.stdout) > 0) {
-			let full_str = join('\n', res.stdout);
-			let data = json(full_str);
-			if (data && length(data) > 0) {
-				let valid_nodes = [];
-				for (let i = 0; i < length(data); i++) {
-					let n_ip = trim(data[i].ipv4 || '');
-					let n_host = trim(data[i].hostname || '');
-					if (n_host == '' || match(n_host, /^unknown$/i)) continue;
-					if (n_ip == '' || n_ip == '-') continue;
-
-					let n_ip_clean = split(n_ip, '/')[0];
-					let r_entry = route_map[n_ip] || route_map[n_ip_clean] || route_map[n_host] || {};
-					data[i].proxy_cidrs = r_entry.proxy_cidrs || '';
-					push(valid_nodes, data[i]);
-				}
-				return { nodes: valid_nodes };
-			}
-		}
-		return { nodes: [] };
+		let cfg = get_settings();
+		return fetch_topology(cfg.rpc_port, null);
 	}
 };
 
 methods.get_subroutes = {
 	call: function() {
 		try {
+			let cfg = get_settings();
+			let dev_name = cfg.dev_name;
 			let subnets = [];
 			let seen = {};
 
 			// 1. 尝试 ip -j route (支持 JSON 的 iproute2)
 			let res = exec('ip -j route 2>/dev/null');
 			if (res && res.code == 0 && length(res.stdout) > 0) {
-				let routes_json = json(join('', res.stdout));
+				let routes_json = null;
+				try {
+					routes_json = json(join('', res.stdout));
+				} catch (e) {}
 				if (routes_json && length(routes_json) > 0) {
 					for (let i = 0; i < length(routes_json); i++) {
 						let r = routes_json[i];
-						if (r.dst && r.dst != 'default' && r.scope == 'link' && index(r.dst, '.') != -1 && r.dev != 'easytier0' && r.dev != 'lo') {
+						if (r.dst && r.dst != 'default' && r.scope == 'link' && index(r.dst, '.') != -1 && r.dev != dev_name && r.dev != 'lo') {
 							if (!seen[r.dst]) {
 								seen[r.dst] = true;
 								push(subnets, r.dst);
@@ -322,19 +458,18 @@ methods.get_subroutes = {
 				}
 			}
 
-			// 2. 降级：标准文本格式 ip route (兼容 OpenWrt 21.02/BusyBox)
+			// 2. 降级：标准文本格式 ip route (兼容 BusyBox)
 			if (length(subnets) == 0) {
 				let txt_res = exec('ip route 2>/dev/null');
 				if (txt_res && txt_res.code == 0 && length(txt_res.stdout) > 0) {
 					for (let i = 0; i < length(txt_res.stdout); i++) {
 						let line = trim(txt_res.stdout[i]);
 						if (line == '' || match(line, /^default/i)) continue;
-						if (index(line, 'easytier0') != -1 || index(line, 'lo') != -1) continue;
 						let m = match(line, /^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+)\s+dev\s+([^\s]+)/);
 						if (m && m[1]) {
 							let subnet = m[1];
 							let dev = m[2];
-							if (dev != 'easytier0' && dev != 'lo' && !seen[subnet]) {
+							if (dev != dev_name && dev != 'lo' && !seen[subnet]) {
 								seen[subnet] = true;
 								push(subnets, subnet);
 							}
@@ -343,48 +478,13 @@ methods.get_subroutes = {
 				}
 			}
 
-			// 3. 终极兜底：通过 ubus 调用 network.interface dump 提取各接口 IPv4 直连子网
+			// 3. 终极兜底：通过原生 ubus 调用 network.interface dump 提取各接口 IPv4 直连子网
 			if (length(subnets) == 0) {
-				let net_res = exec('ubus call network.interface dump 2>/dev/null');
-				if (net_res && net_res.code == 0 && length(net_res.stdout) > 0) {
-					let net_data = json(join('', net_res.stdout));
-					if (net_data && net_data.interface && length(net_data.interface) > 0) {
-						for (let i = 0; i < length(net_data.interface); i++) {
-							let iface = net_data.interface[i];
-							if (iface.interface == 'loopback' || iface.interface == 'easytier') continue;
-							if (iface['ipv4-address'] && length(iface['ipv4-address']) > 0) {
-								for (let j = 0; j < length(iface['ipv4-address']); j++) {
-									let addr = iface['ipv4-address'][j];
-									let ip_str = addr.address;
-									let mask = addr.mask;
-									if (ip_str && mask) {
-										let parts = split(ip_str, '.');
-										if (length(parts) == 4) {
-											let subnet = '';
-											if (mask == 24) {
-												subnet = parts[0] + '.' + parts[1] + '.' + parts[2] + '.0/24';
-											} else if (mask == 16) {
-												subnet = parts[0] + '.' + parts[1] + '.0.0/16';
-											} else if (mask == 8) {
-												subnet = parts[0] + '.0.0.0/8';
-											} else {
-												subnet = ip_str + '/' + mask;
-											}
-											if (subnet != '' && !seen[subnet]) {
-												seen[subnet] = true;
-												push(subnets, subnet);
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
+				subnets = get_subroutes_from_ubus(dev_name);
 			}
 
 			return { routes: subnets };
-		} catch(e) {
+		} catch (e) {
 			return { routes: [] };
 		}
 	}
@@ -392,8 +492,11 @@ methods.get_subroutes = {
 
 methods.clear_logs = {
 	call: function() {
-		writefile('/tmp/easytier.log', '');
-		writefile('/tmp/easytier-web.log', '');
+		let res = exec('logread -e easytier 2>/dev/null | tail -n 1');
+		let last_line = (res.code == 0 && length(res.stdout) > 0) ? res.stdout[0] : '';
+		writefile(LOG_CLEAR_MARKER, last_line + '\n');
+		if (access('/tmp/easytier.log')) writefile('/tmp/easytier.log', '');
+		if (access('/tmp/easytier-web.log')) writefile('/tmp/easytier-web.log', '');
 		return { success: true };
 	}
 };
@@ -402,18 +505,21 @@ methods.service_action = {
 	args: { action: 'action' },
 	call: function(req) {
 		let action = req.args?.action;
-		if (!action) return { success: false, error: 'Missing action' };
-
-		if (action == 'restart' || action == 'stop') {
-			exec('killall -9 easytier-core easytier-web 2>/dev/null');
+		if (action != 'start' && action != 'stop' && action != 'restart') {
+			return { success: false, error: 'Invalid action' };
 		}
 
-		if (action == 'start' || action == 'restart') {
-			exec('/etc/init.d/easytier restart >/dev/null 2>&1');
-		} else if (action == 'stop') {
-			exec('/etc/init.d/easytier stop >/dev/null 2>&1');
+		let states = get_all_service_states();
+		if (action == 'stop' || action == 'restart') {
+			if (states.core.state == 'unmanaged' && states.core.pid) {
+				stop_unmanaged_pid(states.core.pid);
+			}
+			if (states.web.state == 'unmanaged' && states.web.pid) {
+				stop_unmanaged_pid(states.web.pid);
+			}
 		}
 
+		exec('/etc/init.d/easytier ' + action + ' >/dev/null 2>&1');
 		return { success: true };
 	}
 };

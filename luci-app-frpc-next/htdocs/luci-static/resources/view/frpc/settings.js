@@ -5,36 +5,20 @@
 
 const callGetConfig = rpc.declare({
 	object: 'luci.frpc',
-	method: 'get_config'
+	method: 'get_config',
+	expect: { }
 });
 
 const callSaveConfig = rpc.declare({
 	object: 'luci.frpc',
 	method: 'save_config',
-	params: [ 'config' ]
+	params: [ 'config', 'enabled' ]
 });
 
 const callValidateConfig = rpc.declare({
 	object: 'luci.frpc',
 	method: 'validate_config',
 	params: [ 'config' ]
-});
-
-const callStatus = rpc.declare({
-	object: 'luci.frpc',
-	method: 'get_status'
-});
-
-const callSetEnabled = rpc.declare({
-	object: 'luci.frpc',
-	method: 'set_enabled',
-	params: [ 'enabled' ]
-});
-
-const callServiceAction = rpc.declare({
-	object: 'luci.frpc',
-	method: 'service_action',
-	params: [ 'action' ]
 });
 
 function parseErrorPosition(errText) {
@@ -57,6 +41,8 @@ function parseErrorPosition(errText) {
 return view.extend({
 	_validateTimer: null,
 	_errorLine: null,
+	_initialConfig: '',
+	_initialEnabled: false,
 
 	injectStyle: function() {
 		if (document.getElementById('frpc_editor_style'))
@@ -69,10 +55,22 @@ return view.extend({
 			'.frpc-editor-gutter-line{height:1.5em;line-height:1.5;}',
 			'.frpc-editor-gutter-line.err{background:#ffe8e8;color:#b00020;font-weight:700;}',
 			'.frpc-editor-input-wrap{flex:1;background:#fff;position:relative;}',
-			'.frpc-editor-input{width:100%;min-height:100%;box-sizing:border-box;border:0;outline:none;resize:vertical;overflow-wrap:anywhere;white-space:pre;word-break:keep-all;font:13px/1.5 monospace;padding:12px;margin:0;display:block;}'
+			'.frpc-editor-input{width:100%;min-height:100%;box-sizing:border-box;border:0;outline:none;resize:vertical;overflow-wrap:anywhere;white-space:pre;word-break:keep-all;font:13px/1.5 monospace;padding:12px;margin:0;display:block;background:transparent;color:#1e293b;}',
+			'@media (prefers-color-scheme: dark){',
+			'  .frpc-editor-wrap{border-color:#334155;background:#0f172a;}',
+			'  .frpc-editor-gutter{background:#1e293b;color:#94a3b8;border-right-color:#334155;}',
+			'  .frpc-editor-gutter-line.err{background:#450a0a;color:#fca5a5;}',
+			'  .frpc-editor-input-wrap{background:#0f172a;}',
+			'  .frpc-editor-input{color:#f1f5f9;}',
+			'}',
+			'[data-darkmode="true"] .frpc-editor-wrap,[data-theme="dark"] .frpc-editor-wrap,.dark .frpc-editor-wrap{border-color:#334155;background:#0f172a;}',
+			'[data-darkmode="true"] .frpc-editor-gutter,[data-theme="dark"] .frpc-editor-gutter,.dark .frpc-editor-gutter{background:#1e293b;color:#94a3b8;border-right-color:#334155;}',
+			'[data-darkmode="true"] .frpc-editor-gutter-line.err,[data-theme="dark"] .frpc-editor-gutter-line.err,.dark .frpc-editor-gutter-line.err{background:#450a0a;color:#fca5a5;}',
+			'[data-darkmode="true"] .frpc-editor-input-wrap,[data-theme="dark"] .frpc-editor-input-wrap,.dark .frpc-editor-input-wrap{background:#0f172a;}',
+			'[data-darkmode="true"] .frpc-editor-input,[data-theme="dark"] .frpc-editor-input,.dark .frpc-editor-input{color:#f1f5f9;}'
 		].join('\n');
 
-		document.head.appendChild(E('style', { id: 'frpc_editor_style' }, css));
+		document.head.appendChild(E('style', { 'id': 'frpc_editor_style' }, css));
 	},
 
 	refreshEditor: function() {
@@ -83,25 +81,26 @@ return view.extend({
 
 		const text = ta.value || '';
 		const lineCount = Math.max(1, text.split('\n').length);
-		gutter.innerHTML = '';
+		const frag = document.createDocumentFragment();
 		for (let i = 1; i <= lineCount; i++) {
-			gutter.appendChild(E('div', {
+			frag.appendChild(E('div', {
 				'class': 'frpc-editor-gutter-line' + (this._errorLine === i ? ' err' : '')
 			}, String(i)));
 		}
+		gutter.replaceChildren(frag);
 	},
 
 	renderEditor: function(configText) {
-		const gutter = E('div', { id: 'frpc_editor_gutter', 'class': 'frpc-editor-gutter' });
+		const gutter = E('div', { 'id': 'frpc_editor_gutter', 'class': 'frpc-editor-gutter' });
 		const ta = E('textarea', {
-			id: 'frpc_config',
-			class: 'frpc-editor-input',
-			spellcheck: 'false',
-			wrap: 'off'
+			'id': 'frpc_config',
+			'class': 'frpc-editor-input',
+			'spellcheck': 'false',
+			'wrap': 'off'
 		}, configText || '');
 
 		ta.addEventListener('keydown', function(ev) {
-			if (ev.keyCode === 9) { // Tab key
+			if (ev.key === 'Tab' || ev.keyCode === 9) {
 				ev.preventDefault();
 				const start = this.selectionStart;
 				const end = this.selectionEnd;
@@ -141,7 +140,8 @@ return view.extend({
 	},
 
 	runValidate: function() {
-		const content = document.getElementById('frpc_config')?.value || '';
+		const ta = document.getElementById('frpc_config');
+		const content = ta ? (ta.value || '') : '';
 		if (!content.trim()) {
 			this.setValidateHint(true, _('Configuration is empty.'));
 			return Promise.resolve();
@@ -172,15 +172,17 @@ return view.extend({
 	},
 
 	load: function() {
-		return Promise.all([ callGetConfig(), callStatus() ]);
+		return L.resolveDefault(callGetConfig(), {});
 	},
 
-	render: function(data) {
+	render: function(cfg) {
 		this.injectStyle();
-		const cfg = data && data[0] ? data[0] : {};
-		const st = data && data[1] ? data[1] : {};
-		const configText = cfg.config || '';
-		const enabled = (st.enabled === 1 || st.enabled === true);
+		const data = cfg || {};
+		const configText = data.config || '';
+		const enabled = (data.enabled === 1 || data.enabled === true);
+
+		this._initialConfig = configText;
+		this._initialEnabled = enabled;
 
 		window.setTimeout(L.bind(function() {
 			this.runValidate().catch(function() {});
@@ -192,12 +194,12 @@ return view.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', { 'class': 'cbi-section-title' }, _('Service Control')),
 				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, _('Enabled')),
+					E('label', { 'class': 'cbi-value-title', 'for': 'frpc_enabled' }, _('Enabled')),
 					E('div', { 'class': 'cbi-value-field' }, [
 						E('input', {
-							id: 'frpc_enabled',
-							type: 'checkbox',
-							checked: enabled ? 'checked' : null
+							'id': 'frpc_enabled',
+							'type': 'checkbox',
+							'checked': enabled ? 'checked' : null
 						})
 					])
 				])
@@ -208,58 +210,44 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section frpc-editor-buttons' }, [
 				E('button', {
+					'type': 'button',
 					'class': 'btn cbi-button cbi-button-apply',
-					click: ui.createHandlerFn(this, function() {
+					'click': ui.createHandlerFn(this, function() {
 						return this.runValidate();
 					})
 				}, _('Verify Configuration')),
-				E('span', { id: 'frpc_validate_hint', style: 'margin-left:12px;' }, '')
+				E('span', { 'id': 'frpc_validate_hint', 'style': 'margin-left:12px;' }, '')
 			])
 		]);
 	},
 
 	validateAndSave: function() {
-		const configText = document.getElementById('frpc_config')?.value || '';
+		const ta = document.getElementById('frpc_config');
+		const configText = ta ? (ta.value || '') : '';
 		const enabledCheckbox = document.getElementById('frpc_enabled');
-		const on = enabledCheckbox && enabledCheckbox.checked ? 1 : 0;
+		const on = (enabledCheckbox && enabledCheckbox.checked) ? 1 : 0;
 
 		ui.showModal(null, [ E('p', { 'class': 'spinning' }, [ _('Applying changes...') ]) ]);
 
-		return callValidateConfig(configText).then(L.bind(function(res) {
-			if (!res || !res.success) {
-				ui.hideModal();
-				const err = (res && res.error) ? String(res.error).trim() : _('Unknown error');
-				this.setValidateHint(false, _('Verification failed: ') + err, parseErrorPosition(err));
-				ui.addNotification(null, E('pre', { style: 'white-space:pre-wrap; margin:0;' }, _('frpc config verify failed:\n') + err), 'danger');
-				throw new Error('frpc verify failed');
+		return callSaveConfig(configText, on).then(L.bind(function(saveRes) {
+			ui.hideModal();
+			if (saveRes && saveRes.success) {
+				this._initialConfig = configText;
+				this._initialEnabled = (on === 1);
+				this.setValidateHint(true, _('Configuration is valid.'));
+				if (on === 1 && saveRes.applied === false) {
+					ui.addTimeLimitedNotification(null, E('p', _('Configuration saved, but service is not running or reload failed. Please force restart service.')), 6000, 'warning');
+				} else {
+					ui.addTimeLimitedNotification(null, E('p', _('Configuration saved and applied successfully.')), 4000, 'info');
+				}
+				return;
 			}
 
-			this.setValidateHint(true, _('Configuration is valid.'));
-
-			return callSetEnabled(on).then(L.bind(function(setRes) {
-				if (!setRes || !setRes.success) {
-					ui.hideModal();
-					ui.addNotification(null, E('p', _('Failed to update service enable state.')), 'danger');
-					throw new Error('frpc set enabled failed');
-				}
-
-				return callSaveConfig(configText).then(L.bind(function(saveRes) {
-					ui.hideModal();
-					if (saveRes && saveRes.success) {
-						if (on === 0) {
-							return callServiceAction('stop');
-						} else {
-							if (saveRes.applied === false) {
-								ui.addNotification(null, E('p', _('Configuration saved, but service is not running or reload failed. Please force restart service.')), 'warning');
-							}
-						}
-						return;
-					}
-
-					ui.addNotification(null, E('p', _('Configuration save failed: ') + (saveRes && saveRes.error ? saveRes.error : _('Unknown error'))), 'danger');
-					throw new Error('frpc config save failed');
-				}, this));
-			}, this));
+			const err = (saveRes && saveRes.error) ? String(saveRes.error).trim() : _('Unknown error');
+			const pos = parseErrorPosition(err);
+			this.setValidateHint(false, _('Verification failed: ') + err, pos);
+			ui.addNotification(null, E('pre', { 'style': 'white-space:pre-wrap; margin:0;' }, _('frpc config verify failed:\n') + err), 'danger');
+			throw new Error('frpc config save failed');
 		}, this)).catch(function(err) {
 			ui.hideModal();
 			throw err;
@@ -272,5 +260,17 @@ return view.extend({
 
 	handleSaveApply: function() {
 		return this.validateAndSave();
+	},
+
+	handleReset: function() {
+		const ta = document.getElementById('frpc_config');
+		if (ta)
+			ta.value = this._initialConfig || '';
+		const enabledCheckbox = document.getElementById('frpc_enabled');
+		if (enabledCheckbox)
+			enabledCheckbox.checked = !!this._initialEnabled;
+		this._errorLine = null;
+		this.refreshEditor();
+		return this.runValidate();
 	}
 });

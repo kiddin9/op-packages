@@ -1,0 +1,18 @@
+#!/usr/bin/ucode
+'use strict';
+// Read a committed UCI queue from a private runtime file. Emit only the next unacknowledged event.
+let fs = require('fs');
+try {
+    let raw = fs.readfile(ARGV[0]);
+    let events = json(raw);
+    let acknowledged = int(ARGV[1]);
+    if (type(events) != 'array') exit(1);
+    for (let event in events) {
+        if (type(event) != 'object' || type(event.consent_epoch) != 'int') exit(1);
+        if (event.consent_epoch > acknowledged) {
+            printf('%J\n', event);
+            exit(0);
+        }
+    }
+} catch (e) { exit(1); }
+exit(1);

@@ -2,6 +2,7 @@
 
 let config = {
     statistics_enabled: '1',
+    statistics_consent_version: '2',
     statistics_retention_hours: '24',
     statistics_snapshot_interval_s: '30'
 };
@@ -71,6 +72,7 @@ return {
     STATISTICS_SCHEMA_NAME: 'safeshield.statistics',
     STATISTICS_SCHEMA_VERSION: 3,
     STATISTICS_FILE: '/tmp/statistics.json',
+    PRIVACY_SYNC_DIR: TEST_TMP,
     data: data,
     reload_uci: function() { return true; },
     cfg: function(name, def) { return config[name] == null ? def : config[name]; },

@@ -1,4 +1,12 @@
 #!/bin/sh
+[ ! -f "/usr/share/ucitrack/luci-app-ucitrack.json" ] && {
+    cat > /usr/share/ucitrack/luci-app-ucitrack.json << EEOF
+{
+    "config": "ucitrack",
+    "init": "ucitrack"
+}
+EEOF
+}
 
 [ -z "$(uci -q get easytier.settings.machine_id)" ] && {
 	new_uuid=""
@@ -18,6 +26,12 @@
 	fi
 
 	uci -q commit easytier
+}
+
+uci -q get ucitrack.@easytier[0] >/dev/null || {
+	uci add ucitrack easytier >/dev/null
+	uci set ucitrack.@easytier[-1].init='easytier'
+	uci commit ucitrack
 }
 
 rm -f /tmp/luci-indexcache* 2>/dev/null

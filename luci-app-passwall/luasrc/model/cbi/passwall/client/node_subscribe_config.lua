@@ -266,12 +266,14 @@ o:value("", translate("Auto"))
 o:value("direct", translate("Direct Connection"))
 o:value("proxy", translate("Proxy"))
 
+local sb_ua_ver = api.normalize_version(api.get_app_version("sing-box"))
+if sb_ua_ver == "" then sb_ua_ver = "1.14.10" end
 o = s:option(Value, "user_agent", translate("User-Agent"))
 o.default = ""
 o:value("", translate("Auto (Clash.Meta Preferred, Recommended)"))
 o:value("clash.meta", "Clash.Meta (Mihomo)")
 o:value("v2rayN/9.99", "v2rayN")
-o:value("sing-box 1.14.8", "sing-box")
+o:value("sing-box " .. sb_ua_ver, "sing-box")
 o.cfgvalue = function(self, section)
 	return api.trim(tostring(self.map:get(section, self.option) or ""))
 end

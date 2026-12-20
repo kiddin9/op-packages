@@ -41,29 +41,6 @@ function recompute_totals(    bucket, composite, parts, key, stale_count, i) {
 	}
 }
 
-function extract_query_client(line,    client) {
-	client = line
-	if (client !~ / from /) {
-		return ""
-	}
-	sub(/^.* from /, "", client)
-	sub(/[[:space:]].*$/, "", client)
-	return client
-}
-
-function extract_extra_client(line,    payload, fields, count, client) {
-	payload = line
-	sub(/^.*dnsmasq\[[0-9]+\]:[[:space:]]*/, "", payload)
-	count = split(payload, fields, /[[:space:]]+/)
-	if (count < 3 || fields[1] !~ /^[0-9]+$/) {
-		return ""
-	}
-
-	client = fields[2]
-	sub(/\/[0-9]+$/, "", client)
-	return client
-}
-
 function shell_quote(value,    quoted) {
 	quoted = value
 	gsub(/'/, "'\\''", quoted)

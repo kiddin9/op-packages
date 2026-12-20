@@ -322,7 +322,7 @@ o = s:option(Flag, "fakedns", "FakeDNS",
 -- 6. Optional LAN Source Devices / Addresses (Single-instance per-device routing)
 local lan_devs = api.get_lan_devices()
 local src_opt = s:option(DynamicList, "sources", translate("Source Devices / Addresses"),
-	translate("Optional LAN source MAC addresses (Sing-Box 1.14+) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."))
+	translate("Optional LAN source MAC addresses or device hostnames (Sing-Box) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."))
 for _, dev in ipairs(lan_devs) do
 	src_opt:value(dev.mac, dev.label)
 end
@@ -334,6 +334,7 @@ src_opt.validate = function(self, value)
 			local ok = datatypes.macaddr(v)
 				or datatypes.ip4addr(v) or datatypes.ipmask4(v)
 				or datatypes.ip6addr(v) or datatypes.ipmask6(v)
+				or datatypes.hostname(v)
 				or v == "geoip:private" or v == "geoip/private"
 			if not ok then
 				return nil, v .. " " .. translate("Not true format, please re-enter!")

@@ -2,6 +2,7 @@ local api = require "luci.passwall.api"
 api.set_default_cbi()
 
 m = Map()
+m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "overview", ws_active = "failover" })
 
 local nodes_table = {}
 local normal_list = {}

@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=tailscale-next
 PKG_VERSION:=1.106.6
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 
 # Architecture mapping for pre-built binaries
 ifeq ($(ARCH),x86_64)

@@ -237,6 +237,14 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 	box-sizing: border-box;
 }
 
+.cbi-value.pw-cbi-fullwidth.pw-adv-hidden,
+.cbi-value.pw-cbi-fullwidth.shunt_hidden,
+.cbi-value.pw-cbi-fullwidth.hidden,
+.cbi-value.pw-cbi-fullwidth[style*="display: none"],
+.cbi-value.pw-cbi-fullwidth[style*="display:none"] {
+	display: none !important;
+}
+
 .cbi-value.pw-cbi-fullwidth > .pw-cbi-fullwidth-inner {
 	margin: 0 !important;
 	width: 100% !important;
@@ -365,6 +373,7 @@ html[data-pw-zeropad="1"] .cbi-section.pw-modal-card > .pw-modal-footer {
 	margin: 0 !important;
 }
 
-.pw-adv-hidden {
+.pw-adv-hidden,
+.cbi-value.pw-adv-hidden {
 	display: none !important;
 }

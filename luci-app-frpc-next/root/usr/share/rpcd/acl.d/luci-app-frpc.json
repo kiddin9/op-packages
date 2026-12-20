@@ -4,6 +4,7 @@
 		"read": {
 			"ubus": {
 				"luci.frpc": [
+					"get_overview",
 					"get_status",
 					"get_runtime_info",
 					"get_log",
@@ -26,12 +27,7 @@
 			},
 			"uci": [
 				"frpc"
-			],
-			"file": {
-				"/etc/config/frpc.toml": [ "read", "write" ],
-				"/var/etc/frpc.toml": [ "read" ],
-				"/var/log/frpc.log": [ "read" ]
-			}
+			]
 		}
 	}
 }

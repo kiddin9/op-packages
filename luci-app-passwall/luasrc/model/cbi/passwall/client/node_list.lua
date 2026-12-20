@@ -87,14 +87,16 @@ m:foreach("subscribe_list", function()
 end)
 
 local req_tab = luci.http.formvalue("tab") or luci.http.formvalue("pw_nm_active_tab") or ""
-if req_tab ~= "subscribe" and req_tab ~= "prefs" then
+local req_grp = luci.http.formvalue("group") or ""
+if req_tab ~= "overview" and req_tab ~= "list" and req_tab ~= "subscribe" and req_tab ~= "prefs" then
 	local cts = luci.http.formvaluetable("cbi.cts." .. m.config .. ".subscribe_list")
 	local rts = luci.http.formvaluetable("cbi.rts." .. m.config .. ".subscribe_list")
 	if (cts and next(cts)) or (rts and next(rts)) then
 		req_tab = "subscribe"
 	end
 end
-local init_tab = (req_tab == "subscribe" or req_tab == "prefs") and req_tab or "list"
+local default_nm_tab = (req_grp == "" and (sub_count > 0 or normal_node_count > 0)) and "overview" or "list"
+local init_tab = (req_tab == "overview" or req_tab == "list" or req_tab == "subscribe" or req_tab == "prefs") and req_tab or default_nm_tab
 
 local function apply_node_group_reorder(map_obj)
 	local group_order = luci.http.formvaluetable("group.order")

@@ -245,6 +245,8 @@ main() {
 	trap 'stats_terminate 130' INT
 	trap 'stats_terminate 143' TERM
 
+	ss_statistics_prepare_cloud_baseline || return 1
+
 	configured_snapshot_interval="${ss_statistics_snapshot_interval_s}"
 	snapshot_interval="$(ss_statistics_effective_snapshot_interval "$configured_snapshot_interval")"
 	retention_hours="${ss_statistics_retention_hours}"

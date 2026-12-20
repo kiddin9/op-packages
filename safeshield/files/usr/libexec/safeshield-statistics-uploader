@@ -10,10 +10,11 @@ umask 077
 SS_STATS_UPLOAD_FUNCTIONS_LIB="${SS_STATS_UPLOAD_FUNCTIONS_LIB:-/lib/functions.sh}"
 SS_STATS_UPLOAD_CORE_LIB="${SS_STATS_UPLOAD_CORE_LIB:-/usr/lib/safeshield/core.sh}"
 SS_STATS_UPLOAD_INTERVAL_S="${SS_STATS_UPLOAD_INTERVAL_S:-1800}"
-SS_STATS_UPLOAD_IDLE_WAIT_S="${SS_STATS_UPLOAD_IDLE_WAIT_S:-15}"
+SS_STATS_UPLOAD_IDLE_WAIT_S="${SS_STATS_UPLOAD_IDLE_WAIT_S:-60}"
 SS_STATS_UPLOAD_RETRY_DELAY_S="${SS_STATS_UPLOAD_RETRY_DELAY_S:-2}"
 SS_STATS_UPLOAD_FULL_EVERY="${SS_STATS_UPLOAD_FULL_EVERY:-23}"
 SS_STATS_UPLOAD_DENIED_RECHECK_S="${SS_STATS_UPLOAD_DENIED_RECHECK_S:-43200}"
+SS_STATS_UPLOAD_PROJECT="${SS_STATS_UPLOAD_PROJECT:-/usr/libexec/safeshield-statistics-project}"
 SS_STATS_UPLOAD_RESPONSE_FILE="${SS_STATS_UPLOAD_RESPONSE_FILE:-/tmp/safeshield/statistics/upload.response.json}"
 
 # shellcheck disable=SC1090
@@ -31,6 +32,7 @@ upload_state_needs_full=1
 upload_pending_mode=''
 upload_pending_generation=''
 upload_pending_seq=0
+upload_pending_epoch=''
 
 upload_handle_term() {
 	ss_should_terminate=1
@@ -120,14 +122,16 @@ upload_pending_clear() {
 	upload_pending_mode=''
 	upload_pending_generation=''
 	upload_pending_seq=0
+	upload_pending_epoch=''
 }
 
 upload_pending_load() {
-	local old_ifs payload_generation payload_seq
+	local old_ifs payload_generation payload_seq pending_epoch current_epoch
 
 	upload_pending_mode=''
 	upload_pending_generation=''
 	upload_pending_seq=0
+	upload_pending_epoch=''
 	[ -s "$SS_STATISTICS_UPLOAD_PENDING_FILE" ] || return 1
 	[ -s "$SS_STATISTICS_UPLOAD_PENDING_META_FILE" ] || {
 		upload_pending_clear
@@ -136,8 +140,13 @@ upload_pending_load() {
 
 	old_ifs="$IFS"
 	IFS="$(printf '\t')"
-	read -r upload_pending_mode upload_pending_generation upload_pending_seq <"$SS_STATISTICS_UPLOAD_PENDING_META_FILE" || true
+	read -r upload_pending_mode upload_pending_generation upload_pending_seq pending_epoch <"$SS_STATISTICS_UPLOAD_PENDING_META_FILE" || true
 	IFS="$old_ifs"
+	current_epoch="$(ss_statistics_cloud_epoch)" || current_epoch=''
+	if ! ss_statistics_cloud_ready || [ -z "$current_epoch" ] || [ "$pending_epoch" != "$current_epoch" ]; then
+		upload_pending_clear
+		return 1
+	fi
 
 	case "$upload_pending_mode" in
 		full | recent) ;;
@@ -161,10 +170,12 @@ upload_pending_load() {
 		upload_pending_clear
 		return 1
 	fi
+	upload_pending_epoch="$pending_epoch"
 	return 0
 }
 
 upload_source_is_v3() {
+	local expected_version="${2:-3}"
 	local file="$1"
 	local schema_name schema_version seq generation
 
@@ -174,7 +185,7 @@ upload_source_is_v3() {
 	generation="$(ss_json_get_file "$file" '@.generation_id')"
 	seq="$(ss_json_get_file "$file" '@.snapshot_seq')"
 	[ "$schema_name" = 'safeshield.statistics' ] || return 1
-	[ "$schema_version" = '3' ] || return 1
+	[ "$schema_version" = "$expected_version" ] || return 1
 	[ -n "$generation" ] || return 1
 	is_valid_integer "$seq" || return 1
 	[ "$seq" -gt 0 ] 2>/dev/null
@@ -182,7 +193,11 @@ upload_source_is_v3() {
 
 upload_pending_create() {
 	local source mode source_generation source_seq full_generation full_seq
-	local tmp_payload tmp_meta
+	local tmp_payload tmp_meta consent_epoch consent_at
+
+	ss_statistics_cloud_ready || return 1
+	consent_epoch="$(ss_statistics_cloud_epoch)" || return 1
+	consent_at="$(uci -q get safeshield.config.cloud_statistics_consent_at)" || return 1
 
 	upload_state_load
 	upload_source_is_v3 "$SS_STATISTICS_JSON_FILE" || return 1
@@ -213,12 +228,12 @@ upload_pending_create() {
 	tmp_payload="${SS_STATISTICS_UPLOAD_PENDING_FILE}.tmp.$$"
 	tmp_meta="${SS_STATISTICS_UPLOAD_PENDING_META_FILE}.tmp.$$"
 	mkdir -p "${SS_STATISTICS_UPLOAD_PENDING_FILE%/*}" || return 1
-	cp "$source" "$tmp_payload" || {
+	"$SS_STATS_UPLOAD_PROJECT" "$source" "$consent_at" "$(uci -q get safeshield.config.cloud_client_grants || printf '{}')" "$(uci -q get safeshield.config.cloud_names_enabled || printf 0)" "$consent_epoch" >"$tmp_payload" || {
 		rm -f "$tmp_payload"
 		return 1
 	}
 
-	upload_source_is_v3 "$tmp_payload" || {
+	upload_source_is_v3 "$tmp_payload" 4 || {
 		rm -f "$tmp_payload"
 		return 1
 	}
@@ -239,7 +254,7 @@ upload_pending_create() {
 		return 2
 	fi
 
-	printf '%s\t%s\t%s\n' "$mode" "$source_generation" "$source_seq" >"$tmp_meta" || {
+	printf '%s\t%s\t%s\t%s\n' "$mode" "$source_generation" "$source_seq" "$consent_epoch" >"$tmp_meta" || {
 		rm -f "$tmp_payload" "$tmp_meta"
 		return 1
 	}
@@ -256,6 +271,7 @@ upload_pending_create() {
 	upload_pending_mode="$mode"
 	upload_pending_generation="$source_generation"
 	upload_pending_seq="$source_seq"
+	upload_pending_epoch="$consent_epoch"
 	return 0
 }
 
@@ -318,6 +334,19 @@ upload_record_success() {
 	upload_state_save >/dev/null 2>&1 || true
 }
 
+# This marker is runtime-only, and is scoped to the acknowledged consent epoch.
+# It is used by the local UI, not as a permission or replay decision.
+upload_record_received_at() {
+	local now tmp marker
+	[ "$(ss_statistics_cloud_epoch)" = "$upload_pending_epoch" ] || return 0
+	now="$(date +%s)" || return 0
+	is_valid_integer "$now" || return 0
+	marker="${SS_STATISTICS_DIR}/upload.received"
+	tmp="${marker}.tmp.$$"
+	printf '%s %s %s\n' "$upload_pending_epoch" "$now" "$SS_STATS_UPLOAD_INTERVAL_S" >"$tmp" &&
+		mv -f "$tmp" "$marker" || rm -f "$tmp"
+}
+
 upload_record_failure() {
 	upload_mark_needs_full "$upload_pending_generation"
 }
@@ -326,6 +355,7 @@ upload_send_pending() {
 	local retries reauthenticated=0 response_status response_seq credentials_rc=0 refresh_rc=0
 
 	upload_pending_load || return 1
+	ss_statistics_cloud_synced || return 1
 	upload_ensure_credentials || credentials_rc=$?
 	case "$credentials_rc" in
 		0) ;;
@@ -342,6 +372,9 @@ upload_send_pending() {
 	retries=1
 	while [ "$retries" -le "${ss_download_retry:-3}" ]; do
 		[ "$ss_should_terminate" -eq 1 ] && return 130
+		# Recheck the consent epoch immediately before each HTTP attempt.
+		upload_pending_load || return 2
+		ss_statistics_cloud_synced || return 2
 		rm -f "$SS_STATS_UPLOAD_RESPONSE_FILE"
 		if ss_http_post_json \
 			"$SS_STATISTICS_UPLOAD_URL" \
@@ -352,6 +385,7 @@ upload_send_pending() {
 				response_status="$SS_STATS_UPLOAD_RESPONSE_STATUS"
 				response_seq="$SS_STATS_UPLOAD_RESPONSE_SEQ"
 				upload_record_success "$response_status" "$response_seq"
+				[ "$response_status" = stale ] || upload_record_received_at
 				log_info "Uploaded SafeShield statistics (${upload_pending_mode}, seq=${upload_pending_seq}, status=${response_status})"
 				upload_pending_clear
 				rm -f "$SS_STATS_UPLOAD_RESPONSE_FILE"
@@ -410,12 +444,13 @@ main() {
 	ss_load_config || return 1
 	[ "${ss_enabled}" = '1' ] || return 0
 	[ "${ss_statistics_enabled}" = '1' ] || return 0
+	ss_statistics_cloud_allowed || return 0
 	mkdir -p "$SS_STATISTICS_DIR" || return 1
 
 	is_valid_integer "$SS_STATS_UPLOAD_INTERVAL_S" || SS_STATS_UPLOAD_INTERVAL_S=1800
 	[ "$SS_STATS_UPLOAD_INTERVAL_S" -ge 60 ] 2>/dev/null || SS_STATS_UPLOAD_INTERVAL_S=1800
-	is_valid_integer "$SS_STATS_UPLOAD_IDLE_WAIT_S" || SS_STATS_UPLOAD_IDLE_WAIT_S=15
-	[ "$SS_STATS_UPLOAD_IDLE_WAIT_S" -ge 1 ] 2>/dev/null || SS_STATS_UPLOAD_IDLE_WAIT_S=15
+	is_valid_integer "$SS_STATS_UPLOAD_IDLE_WAIT_S" || SS_STATS_UPLOAD_IDLE_WAIT_S=60
+	[ "$SS_STATS_UPLOAD_IDLE_WAIT_S" -ge 1 ] 2>/dev/null || SS_STATS_UPLOAD_IDLE_WAIT_S=60
 	is_valid_integer "$SS_STATS_UPLOAD_RETRY_DELAY_S" || SS_STATS_UPLOAD_RETRY_DELAY_S=2
 	is_valid_integer "$SS_STATS_UPLOAD_FULL_EVERY" || SS_STATS_UPLOAD_FULL_EVERY=23
 	[ "$SS_STATS_UPLOAD_FULL_EVERY" -ge 1 ] 2>/dev/null || SS_STATS_UPLOAD_FULL_EVERY=23
@@ -428,8 +463,16 @@ main() {
 			upload_sleep "$SS_STATS_UPLOAD_IDLE_WAIT_S" || break
 			continue
 		}
-		if [ "${ss_enabled}" != '1' ] || [ "${ss_statistics_enabled}" != '1' ]; then
+		if [ "${ss_enabled}" != '1' ] || [ "${ss_statistics_enabled}" != '1' ] || ! ss_statistics_cloud_allowed; then
 			break
+		fi
+
+		# Consent synchronization is independent of the 30-minute upload cycle.
+		# Wait locally without resolving credentials or attempting HTTP uploads.
+		if ! ss_statistics_cloud_synced || ! ss_statistics_cloud_ready; then
+			upload_pending_clear
+			upload_sleep "$SS_STATS_UPLOAD_IDLE_WAIT_S" || break
+			continue
 		fi
 
 		wait_s="$SS_STATS_UPLOAD_INTERVAL_S"

@@ -3356,9 +3356,10 @@ msgstr ""
 "w więcej niż jednej lokalizacji"
 
 #: htdocs/luci-static/resources/view/wwand/status.js:936
+#, fuzzy
 msgid ""
-"The LTE/5G attach the modem performed, and the 3GPP cause when the network "
-"refused it. Reported separately from registration because the two can fail "
+"The LTE (EPS) attach the modem performed, and the 3GPP cause when the "
+"network refused it. Reported separately from registration because the two can fail "
 "independently — a wrong attach APN registers fine and never attaches"
 msgstr ""
 "Dołączenie LTE/5G wykonane przez modem oraz przyczyna 3GPP, gdy sieć je "

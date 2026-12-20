@@ -414,13 +414,12 @@ ss_case_service_lifecycle() (
 		record mkdirs
 		return 0
 	}
+	ss_statistics_cloud_allowed() { return 0; }
+	ss_statistics_clear_cloud_runtime() { return 0; }
+	ss_statistics_purge_local() { return 0; }
 	ss_statistics_request_rebaseline() {
 		record request_rebaseline
 		return 0
-	}
-	ss_statistics_configure_dnsmasq() {
-		record "statistics_configure $1"
-		printf '%s\n' "${STATISTICS_CHANGED:-0}"
 	}
 	ss_runtime_deactivate_blocklist() {
 		record deactivate_blocklist
@@ -461,15 +460,13 @@ ss_case_service_lifecycle() (
 
 	MOCK_ENABLED=0
 	MOCK_STATISTICS=1
-	STATISTICS_CHANGED=1
 	MIGRATION_RC=0
 	DNSMASQ_RC=0
 	: >"$CALLS"
 	start_service
 	ss_spec_assert_file_line "$CALLS" 'request_rebaseline'
-	ss_spec_assert_file_line "$CALLS" 'statistics_configure 0'
 	ss_spec_assert_file_line "$CALLS" 'deactivate_blocklist'
-	ss_spec_assert_file_line "$CALLS" 'dnsmasq_restart'
+	ss_spec_assert_file_not_contains "$CALLS" 'dnsmasq_restart'
 	ss_spec_assert_file_line "$CALLS" 'status_set stage disabled'
 	! grep -Fx 'procd_open_instance' "$CALLS" >/dev/null
 
@@ -477,20 +474,20 @@ ss_case_service_lifecycle() (
 	: >"$CALLS"
 	start_service
 	ss_spec_assert_file_line "$CALLS" 'deactivate_blocklist'
-	! grep -Fx 'dnsmasq_restart' "$CALLS" >/dev/null
+	ss_spec_assert_file_not_contains "$CALLS" 'dnsmasq_restart'
 	rm -f "$SS_BLOCKLIST_FILE"
 
 	MOCK_ENABLED=1
 	MOCK_STATISTICS=1
-	STATISTICS_CHANGED=0
 	MIGRATION_RC=0
 	: >"$CALLS"
 	start_service
 	ss_spec_assert_file_line "$CALLS" 'require_dnsmasq'
 	ss_spec_assert_file_line "$CALLS" 'statistics_guard'
 	ss_spec_assert_file_line "$CALLS" 'reconcile_blocklists'
-	ss_spec_assert_file_line "$CALLS" 'statistics_configure 1'
 	ss_spec_assert_file_line "$CALLS" 'activate_blocklist'
+	ss_spec_assert_file_not_contains "$CALLS" 'ensure_confdir'
+	ss_spec_assert_file_not_contains "$CALLS" 'dnsmasq_restart'
 	ss_spec_assert_file_line "$CALLS" 'procd_set_param command /usr/libexec/safeshield-refreshd'
 	ss_spec_assert_file_line "$CALLS" 'add_statistics_instance'
 	ss_spec_assert_file_line "$CALLS" 'add_statistics_upload_instance'
@@ -503,24 +500,21 @@ ss_case_service_lifecycle() (
 	MIGRATION_RC=0
 
 	MOCK_ENABLED=1
-	STATISTICS_CHANGED=1
 	rm -f "$SS_BLOCKLIST_FILE"
 	: >"$CALLS"
 	stop_service
-	ss_spec_assert_file_line "$CALLS" 'statistics_configure 0'
 	ss_spec_assert_file_line "$CALLS" 'deactivate_blocklist'
-	ss_spec_assert_file_line "$CALLS" 'dnsmasq_restart'
+	ss_spec_assert_file_not_contains "$CALLS" 'dnsmasq_restart'
 	ss_spec_assert_file_line "$CALLS" 'status_set stage stopped'
 
 	printf '%s\n' 'safeshield-block=/active.example/' >"$SS_BLOCKLIST_FILE"
 	: >"$CALLS"
 	stop_service
 	ss_spec_assert_file_line "$CALLS" 'deactivate_blocklist'
-	! grep -Fx 'dnsmasq_restart' "$CALLS" >/dev/null
+	ss_spec_assert_file_not_contains "$CALLS" 'dnsmasq_restart'
 	rm -f "$SS_BLOCKLIST_FILE"
 
 	MOCK_ENABLED=0
-	STATISTICS_CHANGED=0
 	: >"$CALLS"
 	stop_service
 	ss_spec_assert_file_line "$CALLS" 'status_set status disabled'

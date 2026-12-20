@@ -10,6 +10,7 @@ local has_xray = api.finded_com("xray")
 
 if not has_singbox and not has_xray then
 	m = Map()
+	m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "shunt", ws_active = "pipeline" })
 	local s_empty = m:section(NamedSection, "@global[0]", "global", translate("Simple Shunt"))
 	s_empty.addremove = false
 	local o_warn = s_empty:option(DummyValue, "_no_shunt_core", "")
@@ -34,6 +35,7 @@ end
 local current_node_id = simple_util.ensure_singleton_shunt()
 
 m = Map()
+m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "shunt", ws_active = "pipeline" })
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
 local current_node = m:get(current_node_id) or {}
@@ -47,13 +49,25 @@ m:foreach("nodes", function(n)
 	end
 end)
 
-local total_rules, enabled_rules = 0, 0
+local total_rules, enabled_rules, device_rules = 0, 0, 0
 m:foreach("simple_shunt_rule", function(r)
 	total_rules = total_rules + 1
 	if r.enabled ~= "0" and r.node and r.node ~= "" then
 		enabled_rules = enabled_rules + 1
+		if #(simple_util.to_array(r.sources)) > 0 then
+			device_rules = device_rules + 1
+		end
 	end
 end)
+
+local active_acl_count = 0
+if m:get("@global[0]", "acl_enable") == "1" then
+	m:foreach("acl_rule", function(a)
+		if a.enabled == "1" then
+			active_acl_count = active_acl_count + 1
+		end
+	end)
+end
 
 local function sync_global_dns_for_shunt(map_obj, core_type)
 	local new_dns_mode = (core_type == "Xray") and "xray" or "sing-box"
@@ -104,6 +118,9 @@ end
 local s = m:section(NamedSection, current_node_id, "nodes")
 s.addremove = false
 s.dynamic = false
+if (current_node.type or (has_singbox and "sing-box" or "Xray")) == "sing-box" then
+	s.description = api.get_singbox_version_alert_html()
+end
 
 s:tab("rules", translate("Shunt Rules"))
 s:tab("params", translate("Shunt Parameters"))
@@ -115,11 +132,12 @@ o_banner.write = function() end
 o_banner.remove = function() end
 o_banner.cfgvalue = function()
 	local is_global_this = (global_node == current_node_id)
+	local is_rh = api.is_returnhome_mode()
 	local pill_cls, pill_txt, desc_txt, act_html = "pw-pill-blue", "", "", ""
 	if is_global_this and global_enabled then
 		pill_cls = "pw-pill-green"
 		pill_txt = translate("Using Simple Shunt Mode")
-		desc_txt = translate("Simple Shunt is currently active. After modifying the default outbound or channel rules below, click 'Save & Apply' at the bottom of the page.")
+		desc_txt = translate("Simple Shunt is currently active. Outbound dropdown changes hot-switch in <10ms when Instant Live Switch is on; click 'Save & Apply' after structural rule edits.")
 	elseif is_global_this and not global_enabled then
 		pill_cls = "pw-pill-amber"
 		pill_txt = translate("Simple Shunt Stopped")
@@ -141,7 +159,6 @@ o_banner.cfgvalue = function()
 			g_name = translate("Smart Optimal") .. " → " .. fo_rmk
 		end
 		if global_enabled and g_sec and g_sec.protocol ~= "_shunt" then
-			local is_rh = api.is_returnhome_mode()
 			local chn_m = m:get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
 			local tcp_m = m:get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
 			local p_lbl
@@ -172,7 +189,7 @@ o_banner.cfgvalue = function()
 		[[<a class="pw-pill pw-pill-slate" href="javascript:void(0)" onclick="window.pwOpenShuntParamsTab && window.pwOpenShuntParamsTab();return false;" title="%s">%s</a>]],
 		xml.pcdata(translate("Shunt Parameters")),
 		xml.pcdata(core_lbl))
-	if api.is_returnhome_mode() then
+	if is_rh then
 		core_badge = core_badge .. " " .. string.format(
 			[[<a class="pw-pill pw-pill-purple" href="%s">%s</a>]],
 			api.url("settings"),
@@ -217,8 +234,9 @@ o_banner.cfgvalue = function()
 		[[<span class="pw-pill pw-pill-slate" style="font-weight:500;">%s</span>]],
 		xml.pcdata(string.format(translate("%d / %d rules enabled"), enabled_rules, total_rules)))
 
-	if not api.is_returnhome_mode() then
-		local kb_ok, kb_reason = simple_util.check_kernel_bypass_safety(current_node)
+	local kb_ok, kb_reason = false, ""
+	if not is_rh then
+		kb_ok, kb_reason = simple_util.check_kernel_bypass_safety(current_node)
 		if kb_ok then
 			rule_badge = rule_badge .. " " .. string.format(
 				[[<span class="pw-pill pw-pill-green" style="font-weight:500;" title="%s">%s</span>]],
@@ -245,15 +263,41 @@ o_banner.cfgvalue = function()
 		end
 	end
 
+	local hot_toggle_html = ""
+	if is_global_this and global_enabled then
+		hot_toggle_html = string.format(
+			[[<label style="display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;border:1px solid rgba(22,163,74,0.32);background:rgba(22,163,74,0.1);font-size:12px;font-weight:600;cursor:pointer;margin:0;" title="%s"><input type="checkbox" id="pw_spl_instant_hot" checked="checked" style="margin:0;" /> ⚡ %s</label><span id="pw_spl_hot_toast" class="pw-pill pw-pill-green" style="display:none;font-size:11.5px;"></span>]],
+			xml.pcdata(translate("When checked, changing Default Outbound or any channel's Node dropdown hot-switches Sing-Box immediately via Clash API without restarting")),
+			xml.pcdata(translate("Instant Live Switch")))
+	end
+
+	local drawer_btns = string.format(
+		[[<button class="btn cbi-button cbi-button-add" type="button" onclick="window.pwOpenShuntDrawer && window.pwOpenShuntDrawer('__new__', false)">+ %s</button>]],
+		xml.pcdata(translate("Quick New Rule")))
+
 	local urltest_btn = string.format(
 		[[<button class="btn cbi-button cbi-button-edit" type="button" onclick="window.pwUrlTestShuntNode && window.pwUrlTestShuntNode(this)" title="%s">%s</button>]],
 		xml.pcdata(translate("HTTP request latency, for reference only")),
 		xml.pcdata(translate("URL Test")))
-	act_html = urltest_btn .. (act_html ~= "" and (" " .. act_html) or "")
+	act_html = drawer_btns .. " " .. urltest_btn .. (act_html ~= "" and (" " .. act_html) or "")
 
 	if normal_count == 0 then
 		act_html = act_html .. string.format([[ <input class="btn cbi-button cbi-button-add" type="button" value="%s" onclick="location.href='%s'" />]],
 			xml.pcdata(translate("Subscribe / Import Nodes")), api.url("node_list") .. "?tab=subscribe")
+	end
+
+	-- 4-Stage Pipeline summary texts
+	local st1_sub = string.format(translate("%d source rules · %d ACL instances"), device_rules, active_acl_count)
+	local is_hybrid = (current_node.simple_takeover == "0")
+	local st2_sub = is_hybrid and translate("Hybrid Mode (Custom Lists Active)") or translate("Full Takeover (Zero External List Conflict)")
+	local st3_sub = string.format(translate("%d / %d channels · Top-down match"), enabled_rules, total_rules)
+	local st4_sub
+	if is_rh then
+		st4_sub = translate("Overseas Direct · Final") .. " → " .. (def_label ~= "" and def_label or translate("Default"))
+	elseif kb_ok then
+		st4_sub = translate("CN Kernel Fast-Path · Final") .. " → " .. (def_label ~= "" and def_label or translate("Default"))
+	else
+		st4_sub = translate("Core China Direct · Final") .. " → " .. (def_label ~= "" and def_label or translate("Default"))
 	end
 
 	return string.format([[
@@ -274,6 +318,14 @@ o_banner.cfgvalue = function()
 				if (tabLink) {
 					tabLink.click();
 				}
+			};
+			window.pwScrollToShuntTable = function() {
+				var tbl = document.getElementById("cbi-passwall-simple_shunt_rule");
+				if (tbl) tbl.scrollIntoView({ behavior: "smooth", block: "start" });
+			};
+			window.pwScrollToDefaultOutbound = function() {
+				var el = document.getElementById("cbi-passwall-%s-default_node") || document.querySelector('[id$="default_node.main"]');
+				if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
 			};
 			window.pwUrlTestShuntNode = function(btn) {
 				if (!btn || btn.dataset.busy === "1") return;
@@ -305,18 +357,39 @@ o_banner.cfgvalue = function()
 				});
 			};
 		</script>
-		<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:12px 15px;border-radius:9px;border:1px solid var(--pw-sub-border,rgba(128,128,128,0.22));background:var(--pw-sub-surface,rgba(128,128,128,0.05));line-height:1.6;">
-			<div style="flex:1 1 360px;min-width:0;">
-				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:5px;">
-					<span class="pw-pill %s">
-						<span class="pw-pill-dot"></span>%s
-					</span> %s %s %s
+		<div style="display:flex;flex-direction:column;gap:10px;padding:12px 15px;border-radius:9px;border:1px solid var(--pw-sub-border,rgba(128,128,128,0.22));background:var(--pw-sub-surface,rgba(128,128,128,0.05));line-height:1.55;">
+			<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;">
+				<div style="flex:1 1 360px;min-width:0;">
+					<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:5px;">
+						<span class="pw-pill %s">
+							<span class="pw-pill-dot"></span>%s
+						</span> %s %s %s %s
+					</div>
+					<div style="font-size:12.5px;opacity:0.88;">%s</div>
 				</div>
-				<div style="font-size:12.5px;opacity:0.88;">%s</div>
+				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">%s</div>
 			</div>
-			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">%s</div>
+			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;padding-top:10px;border-top:1px dashed rgba(127,127,127,0.24);">
+				<button type="button" class="pw-bare-btn" onclick="window.pwOpenShuntDrawer && window.pwOpenShuntDrawer('__new__', true)" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;">
+					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">1. %s →</div>
+					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
+				</button>
+				<button type="button" class="pw-bare-btn" onclick="location.href='%s'" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;">
+					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">2. %s →</div>
+					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
+				</button>
+				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToShuntTable && window.pwScrollToShuntTable()" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;">
+					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">3. %s →</div>
+					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
+				</button>
+				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToDefaultOutbound && window.pwScrollToDefaultOutbound()" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;">
+					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">4. %s →</div>
+					<div style="font-size:12.5px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">%s</div>
+				</button>
+			</div>
 		</div>
 	]],
+	xml.pcdata(current_node_id),
 	xml.pcdata(current_node_id),
 	xml.pcdata(translate("Check...")),
 	api.url("urltest_node"),
@@ -326,8 +399,12 @@ o_banner.cfgvalue = function()
 	xml.pcdata(translate("Timeout")),
 	xml.pcdata(translate("Error")),
 	pill_cls, xml.pcdata(pill_txt),
-	core_badge, out_badge, rule_badge,
-	desc_txt, act_html)
+	core_badge, out_badge, rule_badge, hot_toggle_html,
+	desc_txt, act_html,
+	xml.pcdata(translate("LAN Device Override")), xml.pcdata(st1_sub),
+	api.url("rule"), xml.pcdata(translate("Pre-Match Custom Lists")), xml.pcdata(st2_sub),
+	xml.pcdata(translate("Scenario Shunt Channels")), xml.pcdata(st3_sub),
+	xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub))
 end
 
 local rules_tab_opts = {
@@ -343,8 +420,18 @@ local function add_option(class, option_name, option_title, option_desc)
 		if option_desc then
 			a.description = option_desc
 		end
-		a.cfgvalue = function(self, section)
-			return m:get(current_node_id, self.option)
+		if class == Flag then
+			a.cfgvalue = function(self, section)
+				local v = m:get(current_node_id, self.option)
+				if v ~= nil then
+					return v
+				end
+				return self.default
+			end
+		else
+			a.cfgvalue = function(self, section)
+				return m:get(current_node_id, self.option)
+			end
 		end
 		a.write = function(self, section, value)
 			return m:set(current_node_id, self.option, value)

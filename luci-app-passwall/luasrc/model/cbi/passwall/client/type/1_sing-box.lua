@@ -35,9 +35,11 @@ local security_list = { "none", "auto", "aes-128-gcm", "chacha20-poly1305", "zer
 
 local singbox_tags = api.get_singbox_tags()
 
-local singbox_version = (api.get_app_version("sing-box") or ""):match("[^v]+") or ""
-local version_ge_1_14_0 = api.compare_versions(singbox_version, ">=", "1.14.0")
-local version_ge_1_15_0 = api.compare_versions(singbox_version, ">=", "1.15.0")
+local sb_ver_ok, singbox_version = api.check_singbox_version()
+local version_ge_1_15_0 = sb_ver_ok and api.compare_versions(singbox_version, ">=", "1.15.0") or false
+if not sb_ver_ok then
+	s1.description = api.get_singbox_version_alert_html()
+end
 
 o = s:option(ListValue, "protocol", translate("Protocol"))
 o:value("socks", "Socks")
@@ -63,9 +65,7 @@ o:value("ssh", "SSH")
 if singbox_tags:find("with_naive_outbound") then
 	o:value("naive", "NaïveProxy")
 end
-if version_ge_1_14_0 then
-	o:value("snell", "Snell")
-end
+o:value("snell", "Snell")
 if version_ge_1_15_0 and singbox_tags:find("with_quic") then
 	o:value("masque", "MASQUE")
 end
@@ -225,42 +225,40 @@ o.validate = function(self, value)
 	return value:gsub("\n", "\\n")
 end
 
-if version_ge_1_14_0 then
-	-- snell
-	s.fields["password"]:depends({ protocol = "snell" })
+-- snell
+s.fields["password"]:depends({ protocol = "snell" })
 
-	o = s:option(Value, "snell_psk", translate("Pre shared key"))
-	o.rmempty = false
-	o:depends({ protocol = "snell" })
+o = s:option(Value, "snell_psk", translate("Pre shared key"))
+o.rmempty = false
+o:depends({ protocol = "snell" })
 
-	o = s:option(ListValue, "snell_version", translate("Version"))
-	o:value("4")
-	o:value("6")
-	o:depends({ protocol = "snell" })
+o = s:option(ListValue, "snell_version", translate("Version"))
+o:value("4")
+o:value("6")
+o:depends({ protocol = "snell" })
 
-	o = s:option(Flag, "snell_reuse", translate("Connection Reuse"))
-	o:depends({ protocol = "snell" })
+o = s:option(Flag, "snell_reuse", translate("Connection Reuse"))
+o:depends({ protocol = "snell" })
 
-	o = s:option(ListValue, "snell_network", translate("Transport"))
-	o:value("", "TCP UDP")
-	o:value("tcp", "TCP")
-	o:value("udp", "UDP")
-	o:depends({ protocol = "snell" })
+o = s:option(ListValue, "snell_network", translate("Transport"))
+o:value("", "TCP UDP")
+o:value("tcp", "TCP")
+o:value("udp", "UDP")
+o:depends({ protocol = "snell" })
 
-	o = s:option(ListValue, "snell_obfs_mode", translate("Camouflage Type"))
-	o:value("none")
-	o:value("http")
-	o:depends({ protocol = "snell", snell_version = "4" })
+o = s:option(ListValue, "snell_obfs_mode", translate("Camouflage Type"))
+o:value("none")
+o:value("http")
+o:depends({ protocol = "snell", snell_version = "4" })
 
-	o = s:option(Value, "snell_obfs_host", translate("HTTP Host"))
-	o:depends({ protocol = "snell", snell_version = "4", snell_obfs_mode = "http" })
+o = s:option(Value, "snell_obfs_host", translate("HTTP Host"))
+o:depends({ protocol = "snell", snell_version = "4", snell_obfs_mode = "http" })
 
-	o = s:option(ListValue, "snell_mode", translate("Mode"))
-	o:value("default")
-	o:value("unshaped")
-	o:value("unsafe-raw")
-	o:depends({ protocol = "snell", snell_version = "6" })
-end
+o = s:option(ListValue, "snell_mode", translate("Mode"))
+o:value("default")
+o:value("unshaped")
+o:value("unsafe-raw")
+o:depends({ protocol = "snell", snell_version = "6" })
 
 o = s:option(ListValue, "security", translate("Encrypt Method"))
 for a, t in ipairs(security_list) do o:value(t) end
@@ -329,10 +327,10 @@ if singbox_tags:find("with_quic") then
 	o.default = "50"
 	o:depends({ protocol = "hysteria" })
 
-	o = s:option(Value, "hysteria_recv_window_conn", translate("QUIC stream receive window"))
+	o = s:option(Value, "hysteria_recv_window_conn", translate("QUIC stream receive window") .. " (MB)")
 	o:depends({ protocol = "hysteria" })
 
-	o = s:option(Value, "hysteria_recv_window", translate("QUIC connection receive window"))
+	o = s:option(Value, "hysteria_recv_window", translate("QUIC connection receive window") .. " (MB)")
 	o:depends({ protocol = "hysteria" })
 
 	o = s:option(Flag, "hysteria_disable_mtu_discovery", translate("Disable MTU detection"))
@@ -394,11 +392,7 @@ if singbox_tags:find("with_quic") then
 
 	o = s:option(Flag, "hysteria2_realms", translate("Realms"))
 	o.default = "0"
-	if version_ge_1_14_0 then
-		o:depends({ protocol = "hysteria2"})
-	else
-		o:depends({ protocol = "__hide"})
-	end
+	o:depends({ protocol = "hysteria2" })
 
 	o = s:option(Value, "hysteria2_realm_url", translate("Realm URL"), translate("Example:") .. "realm://public@realm.hy2.io/your-realm-name")
 	o:depends({ hysteria2_realms = "1" })
@@ -471,12 +465,18 @@ if singbox_tags:find("with_quic") then
 	o.default = "0"
 	o:depends({ protocol = "hysteria2"})
 
-	if version_ge_1_14_0 then
-		o = s:option(Flag, "hysteria2_disable_chrome_parrot", translate("Disable Chrome QUIC Parrot"),
-			translate("Sing-Box 1.14+ mimics Chrome QUIC handshake by default, which fails against servers using Ed25519 TLS certificates. Enable this option if handshake fails on Ed25519 servers."))
-		o.default = "0"
-		o:depends({ protocol = "hysteria2" })
-	end
+	o = s:option(ListValue, "hysteria2_bbr_profile", translate("BBR Congestion Profile"))
+	o.default = ""
+	o:value("", translate("Default") .. " (standard)")
+	o:value("conservative", "conservative")
+	o:value("standard", "standard")
+	o:value("aggressive", "aggressive")
+	o:depends({ protocol = "hysteria2" })
+
+	o = s:option(Flag, "hysteria2_disable_chrome_parrot", translate("Disable Chrome QUIC Parrot"),
+		translate("Sing-Box 1.14+ mimics Chrome QUIC handshake by default, which fails against servers using Ed25519 TLS certificates. Enable this option if handshake fails on Ed25519 servers."))
+	o.default = "0"
+	o:depends({ protocol = "hysteria2" })
 end
 
 -- [[ SSH config start ]] --
@@ -502,6 +502,11 @@ o:depends({ protocol = "ssh" })
 o = s:option(Value, "ssh_client_version", translate("Client Version"), translate("Random version will be used if empty."))
 o:depends({ protocol = "ssh" })
 -- [[ SSH config end ]] --
+
+-- [[ anytls extra ]] --
+o = s:option(Value, "anytls_client_metadata", translate("AnyTLS Client Metadata"),
+	translate("Left empty by default in Sing-Box 1.14+ to prevent client fingerprint profiling. Fill in only if required by a specific server."))
+o:depends({ protocol = "anytls" })
 
 -- [[ naive start ]] --
 o = s:option(Value, "naive_insecure_concurrency", translate("Concurrent Tunnels"))
@@ -568,6 +573,14 @@ o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
 o:depends({ protocol = "masque" })
 
+o = s:option(Value, "tls_pubkeySHA256", translate("TLS Public Key Fingerprint (SPKI SHA256)"),
+	translate("Pins the server certificate public key SHA-256 hash (Base64 or Hex). Natively supported in Sing-Box 1.14+."))
+o:depends({ tls = true })
+o:depends({ protocol = "hysteria" })
+o:depends({ protocol = "tuic" })
+o:depends({ protocol = "hysteria2" })
+o:depends({ protocol = "masque" })
+
 o = s:option(Value, "tls_pinSHA256", translate("TLS Chain Fingerprint (SHA256)"))
 o:depends({ tls = true })
 o:depends({ protocol = "hysteria" })
@@ -575,7 +588,8 @@ o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
 o:depends({ protocol = "masque" })
 o.description = translate("Once set, connects only when the server’s chain fingerprint matches.") ..
-		string.format("<a href='javascript:void(0)' onclick='javascript:fetchCertSha256(this)'>%s</a>", "→ " .. translate("Fetch Manually"))
+		string.format("<a href='javascript:void(0)' onclick='javascript:fetchCertSha256(this)'>%s</a>", "→ " .. translate("Fetch Manually")) ..
+		((not version_ge_1_15_0) and ("<br><span class='pw-text-warn'>" .. translate("Note: Full certificate SHA256 pinning requires Sing-Box 1.15.0+. On Sing-Box 1.14.x, use TLS Public Key Fingerprint (SPKI SHA256) above instead.") .. "</span>") or "")
 
 o = s:option(Flag, "tls_certificate", translate("TLS Certificate (PEM)"))
 o.default = "0"

@@ -20,6 +20,45 @@ ss_case_ucode() (
 	}
 	compile_ucode "$ENTRY"
 	compile_ucode "$STATUS_STORE"
+	PROJECT="$SS_SPEC_ROOT/files/usr/libexec/safeshield-statistics-project"
+	compile_ucode "$PROJECT"
+	NEXT="$SS_SPEC_ROOT/files/usr/libexec/safeshield-privacy-next"
+	compile_ucode "$NEXT"
+	printf '%s\n' '[{"consent_epoch":1800000001},{"consent_epoch":1800000002}]' >"$TMPDIR/events.json"
+	"$UCODE_BIN" "$NEXT" "$TMPDIR/events.json" 1800000001 | grep -Fq '1800000002'
+	if "$UCODE_BIN" "$NEXT" "$TMPDIR/events.json" 1800000002 >/dev/null; then return 1; fi
+	cat >"$TMPDIR/raw-statistics.json" <<'EOF_STATISTICS'
+{"schema":{"name":"safeshield.statistics","version":3},"generation_id":"generation-privacy","snapshot_seq":7,"updated_at":1800007200,"retention_hours":168,"source":{"available":true,"instance_id":"private-instance"},"hourly":[{"bucket_start":1800000000,"queries":50,"blocked":10},{"bucket_start":1800003600,"queries":20,"blocked":3,"hostname":"private-host"},{"bucket_start":1800007200,"queries":10,"blocked":2}],"devices":[{"id":"aa:bb:cc:dd:ee:ff","identified":true,"mac":"aa:bb:cc:dd:ee:ff","ip":"192.168.1.2","hostname":"Benjamins-MBP","identities":[{"type":"dhcpv6_duid","value":"private-duid"}],"hourly":[{"bucket_start":1800000000,"queries":4,"blocked":1},{"bucket_start":1800003600,"queries":5,"blocked":1}]}]}
+EOF_STATISTICS
+	out="$("$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800000001 '{}' 0 1800000002)"
+	printf '%s\n' "$out" >"$TMPDIR/projected.json"
+	# Validate the complete projection, including nested keys and recalculated sums.
+	"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_statistics_project.uc" "$TMPDIR/projected.json" >/dev/null
+	GRANTS='{"aa:bb:cc:dd:ee:ff":"11111111-1111-4111-8111-111111111111"}'
+	for names in 0 1; do
+		"$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800000001 "$GRANTS" "$names" 1800000002 >"$TMPDIR/private.json"
+		"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_private_statistics_project.uc" "$TMPDIR/private.json" "$names"
+	done
+	cat >"$TMPDIR/leases" <<'EOF_LEASES'
+0 aa:bb:cc:dd:ee:ff 192.168.1.2 Benjamins-MBP private-dhcp-id
+0 aa:bb:cc:dd:ee:11 192.168.1.3 Unapproved private-dhcp-id
+0 aa:bb:cc:dd:ee:22 192.168.1.4 shelly-083af2d1329c private-dhcp-id
+1 aa:bb:cc:dd:ee:33 192.168.1.5 Expired private-dhcp-id
+EOF_LEASES
+	NAME_GRANTS='{"aa:bb:cc:dd:ee:ff":"11111111-1111-4111-8111-111111111111","aa:bb:cc:dd:ee:22":"22222222-2222-4222-8222-222222222222","aa:bb:cc:dd:ee:33":"33333333-3333-4333-8333-333333333333"}'
+	"$UCODE_BIN" "$PROJECT" names "$TMPDIR/leases" "$NAME_GRANTS" 1800000002 11111111-1111-4111-8111-111111111111 >"$TMPDIR/names.json" || return 1
+	"$UCODE_BIN" "$SS_SPEC_ROOT/tests/ucode/test_private_names.uc" "$TMPDIR/names.json" || return 1
+	# No approved leases must return the normal no-work status without output.
+	rc=0
+	"$UCODE_BIN" "$PROJECT" names "$TMPDIR/leases" '{}' 1800000002 11111111-1111-4111-8111-111111111111 >"$TMPDIR/no-names.json" || rc=$?
+	[ "$rc" -eq 2 ] || return 1
+	[ ! -s "$TMPDIR/no-names.json" ] || return 1
+	if "$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 1800007201 '{}' 0 1800007202 >/dev/null 2>&1; then
+		return 1
+	fi
+	if "$UCODE_BIN" "$PROJECT" "$TMPDIR/raw-statistics.json" 0 '{}' 0 1800000002 >/dev/null 2>&1; then
+		return 1
+	fi
 	for file in "$MODULE_DIR"/*.uc; do
 		compile_ucode "$file"
 	done

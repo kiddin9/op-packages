@@ -515,10 +515,22 @@ ss_case_upgrade_required() (
 		return 1
 	fi
 	ss_spec_assert_eq "$SS_HTTP_STATUS" '426'
-	if ss_http_get_file 'https://example.invalid/artifact' "$SS_TMP_DIR/artifact.raw"; then
+	mkdir -p "$TMP_DIR/bin"
+	cat >"$TMP_DIR/bin/uclient-fetch" <<'SH'
+#!/bin/sh
+printf '%s\n' 'HTTP error 426' >&2
+exit 8
+SH
+	chmod +x "$TMP_DIR/bin/uclient-fetch"
+	PATH="$TMP_DIR/bin:$PATH"
+	export PATH
+	command_exists() { [ "$1" = 'uclient-fetch' ]; }
+	if ss_http_get_file 'https://example.invalid/artifact' "$SS_TMP_DIR/artifact.raw" 2>"$TMP_DIR/error"; then
 		return 1
 	fi
 	ss_spec_assert_eq "$SS_HTTP_STATUS" '426'
+	ss_spec_assert_eq "$(cat "$TMP_DIR/error")" 'SafeShield artifact transfer failed (exit=8, http=426)'
+	ss_spec_assert_not_exists "$SS_TMP_DIR/artifact.raw"
 
 	command_exists() { return 1; }
 	RESOLVE_CALLS=0

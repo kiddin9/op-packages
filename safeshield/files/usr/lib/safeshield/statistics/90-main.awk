@@ -1,31 +1,8 @@
 # SafeShield statistics: collector lifecycle and dnsmasq event dispatch.
 # Loaded together with the other statistics/*.awk modules by safeshield-statsd.
 
-function record_event(query_delta, blocked_delta, client_ip,    now, bucket) {
-	if (is_internal_statistics_client(client_ip)) {
-		return
-	}
-
-	now = current_time()
-	bucket = hour_start(now)
-	snapshot_dirty = 1
-	aggregate_dirty = 1
-	queries[bucket] += 0
-	blocked[bucket] += 0
-
-	if (query_delta > 0) {
-		queries[bucket] += query_delta
-	}
-	if (blocked_delta > 0) {
-		blocked[bucket] += blocked_delta
-	}
-
-	record_device(client_ip, query_delta, blocked_delta, now)
-
-	event_index++
-	if ((now - last_snapshot) >= snapshot_interval) {
-		save_snapshot(now, 0, 0)
-	}
+function max_value(a, b) {
+	return (a > b) ? a : b
 }
 
 function source_counter_delta(current, previous, same_epoch) {
@@ -214,8 +191,10 @@ BEGIN {
 	generation_seed = normalize_state_field(generation_seed)
 	force_rebaseline = numeric(force_rebaseline, 0) ? 1 : 0
 	rebaseline_file = (rebaseline_file != "") ? rebaseline_file : ""
-	if (generation_seed == "*") {
-		generation_seed = ""
+	# statsd supplies both flash paths or neither. Never write an unpaired file.
+	if ((persistent_state_file == "") != (persistent_journal_file == "")) {
+		invalid_config = 1
+		exit 1
 	}
 	event_index = 0
 	snapshot_dirty = 0
@@ -227,7 +206,6 @@ BEGIN {
 	last_lease_refresh = 0
 	loaded_state = 0
 	loaded_from_persistent = 0
-	state_schema_version = 1
 	snapshot_seq = 0
 	snapshot_seq_reserved_through = 0
 	persistent_updated_at = 0
@@ -235,7 +213,7 @@ BEGIN {
 	last_journal_completed_bucket = 0
 	journal_txn_seq = 0
 	journal_replaying = 0
-	persistence_healthy = (persistent_state_file != "" || persistent_journal_file != "") ? 1 : 0
+	persistence_healthy = (persistent_journal_file != "") ? 1 : 0
 	persistent_error_count = 0
 	persistent_last_error_at = 0
 	source_initialized = 0
@@ -294,55 +272,24 @@ BEGIN {
 
 	tmp_state_updated_at = state_file_updated_at(state_file)
 	persistent_state_updated_at = state_file_updated_at(persistent_state_file)
-	persistent_journal_updated_at = journal_file_updated_at(persistent_journal_file)
-	persistent_combined_updated_at = persistent_state_updated_at
-	if (persistent_journal_updated_at > persistent_combined_updated_at) {
-		persistent_combined_updated_at = persistent_journal_updated_at
-	}
-
 	tmp_state_snapshot_seq = (tmp_state_updated_at >= 0) ? state_file_snapshot_seq(state_file) : -1
 	persistent_state_snapshot_seq = (persistent_state_updated_at >= 0) ? state_file_snapshot_seq(persistent_state_file) : -1
-	persistent_journal_snapshot_seq = (persistent_journal_updated_at >= 0) ? journal_file_snapshot_seq(persistent_journal_file) : -1
 	tmp_state_generation_id = (tmp_state_updated_at >= 0) ? state_file_generation_id(state_file) : ""
 	persistent_state_generation_id = (persistent_state_updated_at >= 0) ? state_file_generation_id(persistent_state_file) : ""
-	persistent_journal_generation_id = (persistent_journal_updated_at >= 0) ? journal_file_generation_id(persistent_journal_file) : ""
-	persistent_combined_snapshot_seq = persistent_state_snapshot_seq
-	persistent_combined_generation_id = persistent_state_generation_id
-	if (persistent_journal_snapshot_seq > persistent_combined_snapshot_seq) {
-		persistent_combined_snapshot_seq = persistent_journal_snapshot_seq
-		persistent_combined_generation_id = persistent_journal_generation_id
+	read_reservation(sequence_file)
+	scan_journal(persistent_journal_file, tmp_state_generation_id, persistent_state_generation_id, reserved_generation)
+	if (persistent_state_generation_id != "" && persistent_state_generation_id != recovery_generation) {
+		persistent_state_updated_at = -1
+		persistent_state_snapshot_seq = -1
 	}
-	else if (persistent_combined_generation_id == "" && persistent_journal_generation_id != "") {
-		persistent_combined_generation_id = persistent_journal_generation_id
-	}
-
-	# snapshot_seq is meaningful only inside one generation. A live tmpfs state
-	# from a different generation must not lose to a numerically larger sequence
-	# left by an older flash generation. Within the same generation, sequence is
-	# the primary freshness signal so NTP clock corrections cannot reorder state.
-	prefer_persistent_state = 0
-	if (tmp_state_updated_at >= 0 && persistent_combined_updated_at >= 0 && \
-		tmp_state_generation_id != "" && persistent_combined_generation_id != "" && \
-		tmp_state_generation_id != persistent_combined_generation_id) {
-		prefer_persistent_state = 0
-	}
-	else if (tmp_state_snapshot_seq >= 0 || persistent_combined_snapshot_seq >= 0) {
-		prefer_persistent_state = (persistent_combined_snapshot_seq > tmp_state_snapshot_seq)
-	}
-	else {
+	persistent_combined_updated_at = max_value(persistent_state_updated_at, persistent_journal_updated_at)
+	persistent_combined_snapshot_seq = max_value(persistent_state_snapshot_seq, persistent_journal_snapshot_seq)
+	prefer_persistent_state = (persistent_combined_snapshot_seq > tmp_state_snapshot_seq)
+	if (tmp_state_snapshot_seq < 0 && persistent_combined_snapshot_seq < 0) {
 		prefer_persistent_state = (persistent_combined_updated_at > tmp_state_updated_at)
 	}
 
-	if (prefer_persistent_state && persistent_combined_updated_at >= 0) {
-		loaded_from_persistent = 1
-		if (persistent_state_updated_at >= 0) {
-			load_state_file(persistent_state_file)
-		}
-		if (persistent_journal_updated_at >= 0) {
-			load_journal_file(persistent_journal_file, persistent_state_updated_at, snapshot_seq)
-		}
-	}
-	else if (tmp_state_updated_at >= 0) {
+	if (tmp_state_updated_at >= 0 && !prefer_persistent_state) {
 		load_state_file(state_file)
 	}
 	else if (persistent_combined_updated_at >= 0) {
@@ -351,11 +298,11 @@ BEGIN {
 			load_state_file(persistent_state_file)
 		}
 		if (persistent_journal_updated_at >= 0) {
-			load_journal_file(persistent_journal_file, persistent_state_updated_at, snapshot_seq)
+			load_journal_file(persistent_journal_file, persistent_state_updated_at, snapshot_seq, recovery_generation)
 		}
 	}
 
-	if (persistent_state_file == "" && persistent_journal_file == "") {
+	if (persistent_journal_file == "") {
 		persistent_updated_at = 0
 		persistent_compacted_at = 0
 		last_journal_completed_bucket = 0
@@ -371,12 +318,23 @@ BEGIN {
 	# generation_id is the stable identity for that dataset. The stats daemon
 	# supplies a fresh candidate on every process start, but restored state wins.
 	if (generation_id == "") {
-		generation_id = (generation_seed != "") ? generation_seed : sprintf("legacy-%d", started_at)
+		if (generation_seed == "*") {
+			invalid_config = 1
+			exit 1
+		}
+		generation_id = generation_seed
 	}
-	durable_snapshot_seq_reserved = load_sequence_reservation(sequence_file, generation_id)
+	durable_snapshot_seq_reserved = (reserved_generation == generation_id) ? reserved_limit : 0
 	if (durable_snapshot_seq_reserved > snapshot_seq_reserved_through) {
 		snapshot_seq_reserved_through = durable_snapshot_seq_reserved
 	}
+	# If the durable reservation belongs to another generation, repair it
+	# before publishing the next snapshot. Do not reuse a stale flash base.
+	if (sequence_file != "" && durable_snapshot_seq_reserved < snapshot_seq_reserved_through) {
+		reservation_needs_sync = 1
+	}
+	checkpoint_generation = (persistent_state_generation_id != "" && persistent_state_generation_id != generation_id) || \
+		journal_generation_conflict
 	# A tmpfs restart can continue with the exact last emitted sequence because
 	# save_state_file() precedes save_json(). After a reboot restores flash-backed
 	# state, skip the whole durable reservation so a sequence already observed by
@@ -387,13 +345,8 @@ BEGIN {
 	# session_started_at is process-scoped and intentionally changes every time
 	# the collector starts, even when generation_id and started_at are restored.
 	session_started_at = current_time()
-	migrate_legacy_device_totals(current_time())
 	refresh_leases(current_time(), 1)
-	last_snapshot = updated_at
-	if (last_snapshot <= 0) {
-		last_snapshot = session_started_at
-	}
-	if (persistent_state_file != "" || persistent_journal_file != "") {
+	if (persistent_journal_file != "") {
 		if (last_journal_completed_bucket <= 0 && persistent_updated_at > 0) {
 			last_journal_completed_bucket = hour_start(persistent_updated_at) - 3600
 		}
@@ -443,18 +396,8 @@ $1 == "error" {
 	next
 }
 
-/dnsmasq\[[0-9]+\]:/ {
-	if ($0 ~ / query\[[^]]+\] .* from /) {
-		record_event(1, 0, extract_query_client($0))
-		next
-	}
-
-	if ($0 ~ / config .* is (0\.0\.0\.0|::)([[:space:]]|$)/) {
-		record_event(0, 1, extract_extra_client($0))
-		next
-	}
-}
-
 END {
-	save_snapshot(current_time(), 1, 0)
+	if (!invalid_config) {
+		save_snapshot(current_time(), 1, 0)
+	}
 }

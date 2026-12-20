@@ -333,3 +333,21 @@ msgstr "在使用或宣告出口节点时，允许访问本地局域网设备 (-
 
 msgid "ago"
 msgstr "前"
+
+msgid "Tailscale logged in successfully."
+msgstr "Tailscale 已成功登录。"
+
+msgid "The login page has been opened in a new tab. Complete authentication there; this page will update automatically."
+msgstr "登录页面已在新标签页打开，完成授权后本页面将自动更新状态。"
+
+msgid "Click the button below to open the Tailscale authentication page in a new tab."
+msgstr "请点击下方按钮在新标签页打开 Tailscale 授权页面。"
+
+msgid "Open Login Page"
+msgstr "打开登录页面"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Invalid response from server."
+msgstr "服务器返回了无效响应。"

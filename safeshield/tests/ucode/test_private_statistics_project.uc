@@ -1,0 +1,11 @@
+'use strict';
+let fs = require('fs');
+let result = json(fs.readfile(ARGV[0]));
+assert(result.schema.version == 4, 'private cloud protocol');
+assert(length(result.devices) == 1, 'selected device is included');
+let client = result.devices[0];
+assert(client.id == '11111111-1111-4111-8111-111111111111', 'random id used');
+assert(client.hostname == (ARGV[1] == '1' ? 'Benjamins-MBP' : ''), 'separate name opt-in');
+assert(length(keys(client)) == 5, 'strict field allowlist');
+assert(client.mac == null && client.ip == null && client.identities == null, 'no raw identities');
+assert(client.queries == 5 && client.blocked == 1, 'no pre-consent client counters');

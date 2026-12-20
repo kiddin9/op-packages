@@ -84,7 +84,7 @@ ss_case_config_validation() (
 	ss_spec_assert_eq "$ss_initial_dnsmasq_restart" '0'
 	ss_spec_assert_eq "$ss_dnsmasq_sanity_check" '1'
 	ss_spec_assert_eq "$ss_apply_local_overrides" '1'
-	ss_spec_assert_eq "$ss_statistics_enabled" '1'
+	ss_spec_assert_eq "$ss_statistics_enabled" '0'
 
 	for code in \
 		invalid_download_timeout \

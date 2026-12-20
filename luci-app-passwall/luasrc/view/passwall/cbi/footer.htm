@@ -10,6 +10,12 @@ local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_aft
 		var TAB_STORE_KEY = "pw_cbi_tab:" + window.location.pathname;
 		var IS_APPLYING = <%= is_applying and "true" or "false" %>;
 
+		function refreshCbiDepends() {
+			if (typeof cbi_d_update === "function") {
+				try { cbi_d_update(); } catch (e) {}
+			}
+		}
+
 		function saveActiveTabs() {
 			try {
 				var tabs = [];
@@ -45,6 +51,7 @@ local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_aft
 					u.searchParams.delete("tab");
 					window.history.replaceState(null, "", u.pathname + (u.search || "") + (u.hash || ""));
 				}
+				setTimeout(refreshCbiDepends, 20);
 				return true;
 			} catch (e) {}
 			return false;
@@ -75,6 +82,7 @@ local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_aft
 						link.click();
 					}
 				});
+				setTimeout(refreshCbiDepends, 20);
 				if (consume) {
 					sessionStorage.removeItem(TAB_STORE_KEY);
 				} else {
@@ -88,6 +96,12 @@ local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_aft
 			if (form) {
 				form.addEventListener("submit", saveActiveTabs);
 			}
+			document.addEventListener("click", function(ev) {
+				var li = ev.target && ev.target.closest && ev.target.closest("ul.cbi-tabmenu > li");
+				if (li) {
+					setTimeout(refreshCbiDepends, 20);
+				}
+			});
 			restoreActiveTabs(false);
 			setTimeout(function () { restoreActiveTabs(!IS_APPLYING); }, 70);
 			setTimeout(updateElements, 200);

@@ -333,3 +333,21 @@ msgstr "在使用或宣告出口節點時，允許存取本地區域網路裝置
 
 msgid "ago"
 msgstr "前"
+
+msgid "Tailscale logged in successfully."
+msgstr "Tailscale 已成功登入。"
+
+msgid "The login page has been opened in a new tab. Complete authentication there; this page will update automatically."
+msgstr "登入頁面已在新分頁開啟，完成授權後本頁面將自動更新狀態。"
+
+msgid "Click the button below to open the Tailscale authentication page in a new tab."
+msgstr "請點擊下方按鈕在新分頁開啟 Tailscale 授權頁面。"
+
+msgid "Open Login Page"
+msgstr "開啟登入頁面"
+
+msgid "Close"
+msgstr "關閉"
+
+msgid "Invalid response from server."
+msgstr "伺服器傳回了無效回應。"

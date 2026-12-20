@@ -11,6 +11,7 @@ api.set_default_cbi()
 
 m = Map()
 
+m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "overview", ws_active = "basic" })
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
 local nodes_table = {}

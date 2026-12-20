@@ -253,6 +253,10 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 			var timeEl = document.querySelector('input[name$=".update_time_mode"]:not([type="hidden"]), select[name$=".update_time_mode"]');
 			var ivEl = document.querySelector('select[name$=".update_interval_mode"]');
 			var w = weekEl ? String(weekEl.value || "") : "";
+			var timeRow = timeEl && timeEl.closest && timeEl.closest('.cbi-value');
+			var ivRow = ivEl && ivEl.closest && ivEl.closest('.cbi-value');
+			if (timeRow) timeRow.style.display = (w === "7" || w === "1") ? "" : "none";
+			if (ivRow) ivRow.style.display = (w === "8") ? "" : "none";
 
 			var boxes = document.querySelectorAll('#_rule_div .cbi-input-checkbox');
 			var checkedCnt = 0;

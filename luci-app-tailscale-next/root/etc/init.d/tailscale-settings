@@ -433,7 +433,6 @@ handle_service_state() {
 		/etc/init.d/tailscale stop 2>/dev/null
 		/etc/init.d/tailscale disable 2>/dev/null
 		clean_firewall_rules
-		killall -9 tailscaled 2>/dev/null || true
 	else
 		logger -t "$NAME" "Service is enabled, ensuring tailscale is running"
 		/etc/init.d/tailscale enable 2>/dev/null

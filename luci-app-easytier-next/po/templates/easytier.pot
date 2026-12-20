@@ -205,7 +205,7 @@ msgstr ""
 msgid "Peer Nodes"
 msgstr ""
 
-msgid "Port for local CLI and RPC management portal (Corresponding flag: --rpc-portal)."
+msgid "Port for local CLI and RPC management portal (Corresponding flag: --rpc-portal, listening on 127.0.0.1). In Configuration File or Cloud Web Config mode, keep this aligned with the actual RPC port for status monitoring and firewall sync."
 msgstr ""
 
 msgid "Proxy Network"

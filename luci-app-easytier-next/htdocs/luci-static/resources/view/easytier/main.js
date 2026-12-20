@@ -5,23 +5,11 @@
 'require rpc';
 'require ui';
 'require poll';
-'require dom';
 
-const callGetStatus = rpc.declare({
+const callGetDashboard = rpc.declare({
 	object: 'easytier',
-	method: 'get_status',
-	expect: { }
-});
-
-const callGetPeers = rpc.declare({
-	object: 'easytier',
-	method: 'get_peers',
-	expect: { }
-});
-
-const callGetTopology = rpc.declare({
-	object: 'easytier',
-	method: 'get_topology',
+	method: 'get_dashboard',
+	params: ['include_topology', 'include_subroutes'],
 	expect: { }
 });
 
@@ -36,23 +24,33 @@ const callClearLogs = rpc.declare({
 	method: 'clear_logs'
 });
 
-const callGetSubroutes = rpc.declare({
-	object: 'easytier',
-	method: 'get_subroutes',
-	expect: { routes: [] }
-});
-
 const callServiceAction = rpc.declare({
 	object: 'easytier',
 	method: 'service_action',
 	params: ['action']
 });
 
+let refreshDashboardHook = null;
+
+function handleServiceRestart() {
+	ui.showModal(_('Action'), [ E('p', {}, _('Restarting service...')) ]);
+	return callServiceAction('restart').then(function() {
+		if (typeof refreshDashboardHook === 'function') {
+			return refreshDashboardHook();
+		}
+	}).catch(function(err) {
+		ui.addTimeLimitedNotification(null, [ E('p', {}, String(err.message || err)) ], 5000, 'error');
+	}).finally(function() {
+		ui.hideModal();
+	});
+}
+
 function createActionBtn(label, btnClass, onClick) {
 	return E('button', {
+		'type': 'button',
 		'class': 'btn cbi-button ' + btnClass,
 		'style': 'margin-left: 10px; padding: 2px 10px; font-size: 12px; vertical-align: middle;',
-		'click': onClick
+		'click': ui.createHandlerFn(null, onClick)
 	}, label);
 }
 
@@ -79,10 +77,7 @@ function renderCoreStatus(stateObj) {
 	if (isRunning) {
 		fields.push(
 			createActionBtn(_('Restart'), 'cbi-button-action', function(ev) {
-				ui.showModal(_('Action'), [ E('p', {}, _('Restarting service...')) ]);
-				return callServiceAction('restart').then(function() {
-					window.location.reload();
-				});
+				return handleServiceRestart();
 			})
 		);
 	}
@@ -127,16 +122,14 @@ function renderWebStatus(stateObj, webInstalled) {
 		const url = 'http://' + window.location.hostname + ':' + port;
 		fields.push(
 			createActionBtn(_('Restart'), 'cbi-button-action', function(ev) {
-				ui.showModal(_('Action'), [ E('p', {}, _('Restarting service...')) ]);
-				return callServiceAction('restart').then(function() {
-					window.location.reload();
-				});
+				return handleServiceRestart();
 			}),
 			E('a', {
 				'class': 'btn cbi-button cbi-button-action',
 				'style': 'margin-left: 10px; padding: 2px 10px; font-size: 12px; vertical-align: middle;',
 				'href': url,
-				'target': '_blank'
+				'target': '_blank',
+				'rel': 'noopener noreferrer'
 			}, _('Open Console'))
 		);
 	}
@@ -362,8 +355,8 @@ function renderPeersTable(peerData) {
 		if (isRelay) {
 			if (hasNextHop) {
 				const tipText = (nextHopIp && nextHopIp !== '-') ?
-					('下一跳: ' + nextHopHost + ' (' + nextHopIp + ')') :
-					('下一跳: ' + nextHopHost);
+					_('Next Hop: %s (%s)').format(nextHopHost, nextHopIp) :
+					_('Next Hop: %s').format(nextHopHost);
 
 				costNode = E('div', { 'class': 'et-tooltip-wrap' }, [
 					E('span', {
@@ -489,14 +482,110 @@ function createSvg(tag, attrs, children) {
 	return el;
 }
 
-// 持久化拓扑图视口平移、缩放及自定义节点拖拽位置（跨定时刷新无缝保持）
+// 持久化拓扑图视口平移、缩放、选中节点及自定义节点拖拽位置（跨定时刷新无缝保持）
 const topologyViewState = {
 	scale: 1.0,
 	panX: 0,
 	panY: 0,
 	nodePositions: {},
-	showAllLinks: false
+	showAllLinks: false,
+	selectedNodeId: null
 };
+
+// 模块级单例拖拽上下文，避免每次重绘向 window 重复绑定监听器造成内存泄漏
+const topologyDragCtx = {
+	listenersBound: false,
+	activeNodeId: null,
+	isCanvasDragging: false,
+	mouseStartX: 0,
+	mouseStartY: 0,
+	dragOriginX: 0,
+	dragOriginY: 0,
+	dragMoved: false,
+	suppressNextClick: false,
+	canvasDragStartX: 0,
+	canvasDragStartY: 0,
+	renderCtx: null
+};
+
+function ensureTopologyGlobalListeners() {
+	if (topologyDragCtx.listenersBound) return;
+	topologyDragCtx.listenersBound = true;
+
+	window.addEventListener('mousemove', function(ev) {
+		const ctx = topologyDragCtx.renderCtx;
+		if (!ctx) return;
+
+		// 1. 处理节点自由拖拽
+		if (topologyDragCtx.activeNodeId) {
+			if (!topologyDragCtx.dragMoved) {
+				const movedDist = Math.hypot(ev.clientX - topologyDragCtx.dragOriginX, ev.clientY - topologyDragCtx.dragOriginY);
+				if (movedDist > 3) {
+					topologyDragCtx.dragMoved = true;
+				}
+			}
+
+			const scale = ctx.getScale();
+			const dx = (ev.clientX - topologyDragCtx.mouseStartX) / scale;
+			const dy = (ev.clientY - topologyDragCtx.mouseStartY) / scale;
+			topologyDragCtx.mouseStartX = ev.clientX;
+			topologyDragCtx.mouseStartY = ev.clientY;
+
+			const nodeId = String(topologyDragCtx.activeNodeId);
+			const pos = ctx.posMap[nodeId];
+			if (pos) {
+				pos.x = Math.round(pos.x + dx);
+				pos.y = Math.round(pos.y + dy);
+				if (!topologyViewState.nodePositions) topologyViewState.nodePositions = {};
+				topologyViewState.nodePositions[nodeId] = { x: pos.x, y: pos.y };
+
+				const cardEl = ctx.nodeElementsMap[nodeId];
+				if (cardEl) {
+					cardEl.setAttribute('transform', 'translate(' + pos.x + ',' + pos.y + ')');
+				}
+
+				for (let k = 0; k < ctx.linkKeys.length; k++) {
+					const lk = ctx.linkMap[ctx.linkKeys[k]];
+					if (String(lk.srcId) === nodeId || String(lk.dstId) === nodeId) {
+						ctx.updateEdgeGeometry(ctx.linkKeys[k]);
+					}
+				}
+			}
+			return;
+		}
+
+		// 2. 处理画布平移
+		if (topologyDragCtx.isCanvasDragging) {
+			ctx.setPan(ev.clientX - topologyDragCtx.canvasDragStartX, ev.clientY - topologyDragCtx.canvasDragStartY);
+		}
+	});
+
+	window.addEventListener('mouseup', function() {
+		const ctx = topologyDragCtx.renderCtx;
+		if (topologyDragCtx.activeNodeId) {
+			const nodeId = String(topologyDragCtx.activeNodeId);
+			if (ctx && ctx.nodeElementsMap[nodeId]) {
+				const cardEl = ctx.nodeElementsMap[nodeId];
+				cardEl.style.cursor = 'pointer';
+				cardEl.firstElementChild.setAttribute('filter', 'url(#node-shadow)');
+			}
+			if (topologyDragCtx.dragMoved) {
+				topologyDragCtx.suppressNextClick = true;
+				window.setTimeout(function() {
+					topologyDragCtx.suppressNextClick = false;
+				}, 0);
+			}
+			topologyDragCtx.activeNodeId = null;
+			topologyDragCtx.dragMoved = false;
+		}
+		if (topologyDragCtx.isCanvasDragging) {
+			topologyDragCtx.isCanvasDragging = false;
+			if (ctx && ctx.svgNode) {
+				ctx.svgNode.style.cursor = 'default';
+			}
+		}
+	});
+}
 
 // 计算从圆心 (cx, cy) 射向目标点 (targetX, targetY) 在圆周 (半径 radius) 上的精确交点
 function getCircleEdgePoint(cx, cy, targetX, targetY, radius) {
@@ -903,7 +992,9 @@ function renderTopologySvg(topoData, peerData) {
 
 	let hoveredLinkId = null;
 	let hoveredNodeId = null;
-	let selectedNodeId = null;
+	if (topologyViewState.selectedNodeId && !validNodeIdMap[String(topologyViewState.selectedNodeId)]) {
+		topologyViewState.selectedNodeId = null;
+	}
 
 	const pathBanner = E('div', {
 		'style': 'position: absolute; top: 12px; left: 12px; display: none; align-items: center; gap: 8px; padding: 6px 12px; background: rgba(15, 23, 42, 0.88); color: #f8fafc; font-size: 11.5px; font-weight: 600; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); z-index: 10; backdrop-filter: blur(4px);'
@@ -990,6 +1081,7 @@ function renderTopologySvg(topoData, peerData) {
 	}
 
 	function refreshLinkVisuals() {
+		const selectedNodeId = topologyViewState.selectedNodeId;
 		const activeTargetId = selectedNodeId || hoveredNodeId;
 		const isFocusSelf = localNode && activeTargetId && (String(activeTargetId) === String(localNode.node_id));
 		const routeData = (!isFocusSelf && activeTargetId) ? traceRouteToNode(activeTargetId) : { activePathLinks: {}, traceNodes: [], pathInfoText: '' };
@@ -1015,7 +1107,7 @@ function renderTopologySvg(topoData, peerData) {
 						'style': 'margin-left: 6px; padding: 0 4px; background: transparent; border: none; color: #94a3b8; font-size: 13px; cursor: pointer;',
 						'click': function(ev) {
 							ev.stopPropagation();
-							selectedNodeId = null;
+							topologyViewState.selectedNodeId = null;
 							refreshLinkVisuals();
 						}
 					}, '×')
@@ -1204,10 +1296,6 @@ function renderTopologySvg(topoData, peerData) {
 	}
 
 	// 2. 绘制圆形科技节点（支持自由拖拽与双翼规整）
-	let activeDraggingNodeId = null;
-	let mouseStartX = 0;
-	let mouseStartY = 0;
-
 	const isDark = isThemeDark();
 
 	for (let i = 0; i < nodeCount; i++) {
@@ -1353,15 +1441,14 @@ function renderTopologySvg(topoData, peerData) {
 
 		// 节点鼠标交互
 		(function(nodeId, gEl) {
-			let isDragMoved = false;
 			gEl.addEventListener('mouseenter', function() {
-				if (!activeDraggingNodeId) {
+				if (!topologyDragCtx.activeNodeId) {
 					hoveredNodeId = nodeId;
 					refreshLinkVisuals();
 				}
 			});
 			gEl.addEventListener('mouseleave', function() {
-				if (!activeDraggingNodeId && hoveredNodeId === nodeId) {
+				if (!topologyDragCtx.activeNodeId && hoveredNodeId === nodeId) {
 					hoveredNodeId = null;
 					refreshLinkVisuals();
 				}
@@ -1369,20 +1456,26 @@ function renderTopologySvg(topoData, peerData) {
 			gEl.addEventListener('mousedown', function(ev) {
 				if (ev.button !== 0) return;
 				ev.stopPropagation();
-				activeDraggingNodeId = nodeId;
-				isDragMoved = false;
-				mouseStartX = ev.clientX;
-				mouseStartY = ev.clientY;
+				topologyDragCtx.activeNodeId = nodeId;
+				topologyDragCtx.dragMoved = false;
+				topologyDragCtx.suppressNextClick = false;
+				topologyDragCtx.mouseStartX = ev.clientX;
+				topologyDragCtx.mouseStartY = ev.clientY;
+				topologyDragCtx.dragOriginX = ev.clientX;
+				topologyDragCtx.dragOriginY = ev.clientY;
 				gEl.style.cursor = 'grabbing';
 				gEl.firstElementChild.setAttribute('filter', 'url(#node-shadow-active)');
 			});
 			gEl.addEventListener('click', function(ev) {
 				ev.stopPropagation();
-				if (isDragMoved) return;
-				if (selectedNodeId === nodeId) {
-					selectedNodeId = null;
+				if (topologyDragCtx.suppressNextClick) {
+					topologyDragCtx.suppressNextClick = false;
+					return;
+				}
+				if (String(topologyViewState.selectedNodeId) === String(nodeId)) {
+					topologyViewState.selectedNodeId = null;
 				} else {
-					selectedNodeId = nodeId;
+					topologyViewState.selectedNodeId = nodeId;
 				}
 				refreshLinkVisuals();
 			});
@@ -1508,9 +1601,6 @@ function renderTopologySvg(topoData, peerData) {
 	let currentScale = topologyViewState.scale || 1.0;
 	let panX = topologyViewState.panX || 0;
 	let panY = topologyViewState.panY || 0;
-	let isCanvasDragging = false;
-	let canvasDragStartX = 0;
-	let canvasDragStartY = 0;
 
 	function applyViewBox() {
 		topologyViewState.scale = currentScale;
@@ -1526,6 +1616,22 @@ function renderTopologySvg(topoData, peerData) {
 	applyViewBox();
 	refreshLinkVisuals();
 
+	ensureTopologyGlobalListeners();
+	topologyDragCtx.renderCtx = {
+		svgNode: svgNode,
+		posMap: posMap,
+		nodeElementsMap: nodeElementsMap,
+		linkKeys: linkKeys,
+		linkMap: linkMap,
+		updateEdgeGeometry: updateEdgeGeometry,
+		getScale: function() { return currentScale; },
+		setPan: function(newPanX, newPanY) {
+			panX = newPanX;
+			panY = newPanY;
+			applyViewBox();
+		}
+	};
+
 	svgNode.addEventListener('wheel', function(ev) {
 		ev.preventDefault();
 		const zoomFactor = ev.deltaY < 0 ? 1.15 : 0.85;
@@ -1535,64 +1641,11 @@ function renderTopologySvg(topoData, peerData) {
 
 	svgNode.addEventListener('mousedown', function(ev) {
 		if (ev.button !== 0) return;
-		if (activeDraggingNodeId) return;
-		isCanvasDragging = true;
-		canvasDragStartX = ev.clientX - panX;
-		canvasDragStartY = ev.clientY - panY;
+		if (topologyDragCtx.activeNodeId) return;
+		topologyDragCtx.isCanvasDragging = true;
+		topologyDragCtx.canvasDragStartX = ev.clientX - panX;
+		topologyDragCtx.canvasDragStartY = ev.clientY - panY;
 		svgNode.style.cursor = 'grabbing';
-	});
-
-	window.addEventListener('mousemove', function(ev) {
-		// 1. 处理节点自由拖拽
-		if (activeDraggingNodeId) {
-			const dx = (ev.clientX - mouseStartX) / currentScale;
-			const dy = (ev.clientY - mouseStartY) / currentScale;
-			mouseStartX = ev.clientX;
-			mouseStartY = ev.clientY;
-
-			const pos = posMap[activeDraggingNodeId];
-			if (pos) {
-				pos.x = Math.round(pos.x + dx);
-				pos.y = Math.round(pos.y + dy);
-				if (!topologyViewState.nodePositions) topologyViewState.nodePositions = {};
-				topologyViewState.nodePositions[activeDraggingNodeId] = { x: pos.x, y: pos.y };
-
-				const cardEl = nodeElementsMap[activeDraggingNodeId];
-				if (cardEl) {
-					cardEl.setAttribute('transform', 'translate(' + pos.x + ',' + pos.y + ')');
-				}
-
-				for (let k = 0; k < linkKeys.length; k++) {
-					const lk = linkMap[linkKeys[k]];
-					if (String(lk.srcId) === String(activeDraggingNodeId) || String(lk.dstId) === String(activeDraggingNodeId)) {
-						updateEdgeGeometry(linkKeys[k]);
-					}
-				}
-			}
-			return;
-		}
-
-		// 2. 处理画布平移
-		if (isCanvasDragging) {
-			panX = ev.clientX - canvasDragStartX;
-			panY = ev.clientY - canvasDragStartY;
-			applyViewBox();
-		}
-	});
-
-	window.addEventListener('mouseup', function() {
-		if (activeDraggingNodeId) {
-			const cardEl = nodeElementsMap[activeDraggingNodeId];
-			if (cardEl) {
-				cardEl.style.cursor = 'pointer';
-				cardEl.firstElementChild.setAttribute('filter', 'url(#node-shadow)');
-			}
-			activeDraggingNodeId = null;
-		}
-		if (isCanvasDragging) {
-			isCanvasDragging = false;
-			svgNode.style.cursor = 'default';
-		}
 	});
 
 	const btnStyle = 'display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; font-size: 14px; font-weight: bold; border-radius: 4px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); cursor: pointer; user-select: none; transition: all 0.15s;';
@@ -1673,8 +1726,8 @@ function renderTopologySvg(topoData, peerData) {
 	}, [toggleLinksBtn, zoomInBtn, zoomOutBtn, resetBtn, resetLayoutBtn]);
 
 	svgNode.addEventListener('click', function(ev) {
-		if (selectedNodeId) {
-			selectedNodeId = null;
+		if (topologyViewState.selectedNodeId) {
+			topologyViewState.selectedNodeId = null;
 			refreshLinkVisuals();
 		}
 	});
@@ -1710,18 +1763,94 @@ function renderTopologySvg(topoData, peerData) {
 return view.extend({
 	load: function() {
 		return Promise.all([
-			L.resolveDefault(callGetStatus(), {}),
-			L.resolveDefault(callGetPeers(), {}),
-			uci.load('easytier'),
-			L.resolveDefault(callGetSubroutes(), { routes: [] })
+			L.resolveDefault(callGetDashboard(false, true), {}),
+			uci.load('easytier')
 		]);
 	},
 
 	render: function(data) {
-		const status = data[0] || {};
-		const peerData = data[1] || {};
-		const subroutesData = data[3] || {};
-		const subroutes = (subroutesData && Array.isArray(subroutesData.routes)) ? subroutesData.routes : (Array.isArray(subroutesData) ? subroutesData : []);
+		const dash = data[0] || {};
+		const status = dash;
+		const peerData = { peers: dash.peers || [], raw: dash.raw || '' };
+		const subroutes = Array.isArray(dash.subroutes) ? dash.subroutes : [];
+
+		let activeTab = 'general';
+		let topologyLoaded = false;
+		let logsLoaded = false;
+
+		function updateDashboardDom(curDash, updateTopo) {
+			const curPeers = { peers: (curDash && curDash.peers) ? curDash.peers : [], raw: (curDash && curDash.raw) ? curDash.raw : '' };
+
+			const statusContainer = document.getElementById('easytier_service_status_display');
+			if (statusContainer) {
+				statusContainer.replaceChildren(
+					renderCoreStatus(curDash.core),
+					renderWebStatus(curDash.web, curDash.web_installed)
+				);
+			}
+
+			const localNodeContainer = document.getElementById('easytier_local_node_display');
+			if (localNodeContainer) {
+				localNodeContainer.replaceChildren(renderLocalNodeInfo(curPeers));
+			}
+
+			const peersContainer = document.getElementById('easytier_peers_display');
+			if (peersContainer) {
+				peersContainer.replaceChildren(renderPeersTable(curPeers));
+			}
+
+			if (updateTopo && curDash.topology && !topologyDragCtx.activeNodeId && !topologyDragCtx.isCanvasDragging) {
+				const topoContainer = document.getElementById('easytier_topology_display');
+				if (topoContainer) {
+					topoContainer.replaceChildren(renderTopologySvg(curDash.topology, curPeers));
+					topologyLoaded = true;
+				}
+			}
+		}
+
+		function loadTopologyNow(showLoading) {
+			const display = document.getElementById('easytier_topology_display');
+			if (showLoading && display) {
+				display.replaceChildren(E('em', {}, _('Collecting data ...')));
+			}
+			return callGetDashboard(true, false).then(function(res) {
+				updateDashboardDom(res || {}, true);
+				if (display && (!res || !res.topology)) {
+					display.replaceChildren(E('em', {}, _('No topology data available.')));
+				}
+				topologyLoaded = true;
+			}).catch(function(err) {
+				if (display) {
+					display.replaceChildren(E('em', {}, _('No topology data available.')));
+				}
+				ui.addTimeLimitedNotification(null, [ E('p', {}, _('Failed to load topology: %s').format(err.message || err)) ], 5000, 'error');
+			});
+		}
+
+		function loadLogsNow(showLoading) {
+			const display = document.getElementById('easytier_logs_display');
+			if (showLoading && display) {
+				display.replaceChildren(E('em', {}, _('Collecting logs...')));
+			}
+			return callGetLogs().then(function(res) {
+				if (display) {
+					display.replaceChildren(renderLogsView(res));
+				}
+				logsLoaded = true;
+			}).catch(function(err) {
+				if (display) {
+					display.replaceChildren(E('em', {}, _('No logs available.')));
+				}
+				ui.addTimeLimitedNotification(null, [ E('p', {}, _('Failed to load logs: %s').format(err.message || err)) ], 5000, 'error');
+			});
+		}
+
+		refreshDashboardHook = function() {
+			const isTopo = (activeTab === 'topology');
+			return L.resolveDefault(callGetDashboard(isTopo, false), {}).then(function(res) {
+				updateDashboardDom(res || {}, isTopo);
+			});
+		};
 
 		const map = new form.Map('easytier', _('EasyTier'),
 			_('EasyTier is a simple, secure, decentralized mesh VPN for intranet penetration, implemented in Rust.')
@@ -1732,37 +1861,11 @@ return view.extend({
 		s_overview.anonymous = true;
 		s_overview.render = function() {
 			poll.add(function() {
-				return Promise.all([
-					L.resolveDefault(callGetStatus(), {}),
-					L.resolveDefault(callGetPeers(), {}),
-					L.resolveDefault(callGetTopology(), {})
-				]).then(function(res) {
-					const curStatus = res[0] || {};
-					const curPeers = res[1] || {};
-					const curTopo = res[2] || {};
-
-					const statusContainer = document.getElementById('easytier_service_status_display');
-					if (statusContainer) {
-						statusContainer.replaceChildren(
-							renderCoreStatus(curStatus.core),
-							renderWebStatus(curStatus.web, curStatus.web_installed)
-						);
-					}
-
-					const localNodeContainer = document.getElementById('easytier_local_node_display');
-					if (localNodeContainer) {
-						localNodeContainer.replaceChildren(renderLocalNodeInfo(curPeers));
-					}
-
-					const peersContainer = document.getElementById('easytier_peers_display');
-					if (peersContainer) {
-						peersContainer.replaceChildren(renderPeersTable(curPeers));
-					}
-
-					const topoContainer = document.getElementById('easytier_topology_display');
-					if (topoContainer) {
-						topoContainer.replaceChildren(renderTopologySvg(curTopo, curPeers));
-					}
+				if (document.hidden) return;
+				const isTopoActive = (activeTab === 'topology');
+				const wantTopo = isTopoActive && !topologyDragCtx.activeNodeId && !topologyDragCtx.isCanvasDragging;
+				return L.resolveDefault(callGetDashboard(wantTopo, false), {}).then(function(curDash) {
+					updateDashboardDom(curDash || {}, wantTopo);
 				});
 			}, 5);
 
@@ -1783,24 +1886,19 @@ return view.extend({
 					E('div', { 'style': 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;' }, [
 						E('h3', { 'style': 'margin: 0;' }, _('Connected Peer Nodes')),
 						E('button', {
+							'type': 'button',
 							'class': 'btn cbi-button cbi-button-action',
-							'click': function(ev) {
-								const localContainer = document.getElementById('easytier_local_node_display');
+							'click': ui.createHandlerFn(this, function(ev) {
 								const peersContainer = document.getElementById('easytier_peers_display');
 								if (peersContainer) {
 									peersContainer.replaceChildren(E('em', {}, _('Collecting data ...')));
 								}
-								return callGetPeers().then(function(res) {
-									if (localContainer) {
-										localContainer.replaceChildren(renderLocalNodeInfo(res));
-									}
-									if (peersContainer) {
-										peersContainer.replaceChildren(renderPeersTable(res));
-									}
+								return callGetDashboard(false, false).then(function(res) {
+									updateDashboardDom(res || {}, false);
 								}).catch(function(err) {
 									ui.addTimeLimitedNotification(null, [ E('p', {}, _('Failed to load peers: %s').format(err.message || err)) ], 5000, 'error');
 								});
-							}
+							})
 						}, _('Refresh'))
 					]),
 					E('div', { 'id': 'easytier_peers_display' }, renderPeersTable(peerData))
@@ -1836,7 +1934,7 @@ return view.extend({
 					changed = true;
 				}
 			});
-			if (changed && window.ui && typeof ui.updateTabs === 'function') {
+			if (changed && ui && typeof ui.updateTabs === 'function') {
 				ui.updateTabs(null, node);
 			}
 		}
@@ -1908,7 +2006,7 @@ return view.extend({
 		o = s.taboption('general', form.DynamicList, 'proxy_networks', _('Proxy Networks'),
 			_('Subnet CIDRs to proxy and announce through this node (Corresponding flag: -n, --proxy-networks). Select from the detected local subnets below or enter custom CIDRs.')
 		);
-		if (subroutes && subroutes.length > 0) {
+		if (subroutes.length > 0) {
 			subroutes.forEach(function(subnet) {
 				o.value(subnet, subnet);
 			});
@@ -1939,7 +2037,7 @@ return view.extend({
 		o.placeholder = 'et.net.';
 		o.default = 'et.net.';
 		o.retain = true;
-		o.depends('magic_dns', '1');
+		o.depends({ 'etcmd': 'etcmd', 'magic_dns': '1' });
 
 		// Config File Path under 'config' mode
 		o = s.taboption('general', form.Value, 'custom_config_file', _('Configuration File Path'),
@@ -2030,7 +2128,7 @@ return view.extend({
 
 		// --- Advanced Options ---
 		o = s.taboption('advanced', form.Value, 'rpc_port', _('RPC Management Port'),
-			_('Port for local CLI and RPC management portal (Corresponding flag: --rpc-portal).')
+			_('Port for local CLI and RPC management portal (Corresponding flag: --rpc-portal, listening on 127.0.0.1). In Configuration File or Cloud Web Config mode, keep this aligned with the actual RPC port for status monitoring and firewall sync.')
 		);
 		o.datatype = 'port';
 		o.default = '15888';
@@ -2048,11 +2146,15 @@ return view.extend({
 		o.value('none', _('None'));
 		o.default = 'aes-gcm';
 		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
 
 		o = s.taboption('advanced', form.Flag, 'multi_thread', _('Multi-threaded Mode'),
 			_('Enable multi-threaded packet processing for higher throughput (Corresponding flag: --multi-thread).')
 		);
 		o.default = '0';
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
 
 		o = s.taboption('advanced', form.Flag, 'allow_wan', _('Allow WAN Access'),
 			_('Automatically open and manage firewall traffic rules on WAN zone to allow incoming connections for external peers.')
@@ -2082,6 +2184,7 @@ return view.extend({
 		);
 		o.retain = true;
 		o.depends('etcmd', 'etcmd');
+		o.depends('etcmd', 'web');
 
 		// --- Web Console ---
 		if (status.web_installed !== false) {
@@ -2111,26 +2214,11 @@ return view.extend({
 				E('label', { 'class': 'cbi-value-title' }, _('Topology Actions')),
 				E('div', { 'class': 'cbi-value-field' }, [
 					E('button', {
+						'type': 'button',
 						'class': 'btn cbi-button cbi-button-action',
-						'click': function(ev) {
-							const display = document.getElementById('easytier_topology_display');
-							if (display) {
-								display.replaceChildren(E('em', {}, _('Collecting data ...')));
-							}
-							return Promise.all([
-								callGetTopology(),
-								callGetPeers()
-							]).then(function(results) {
-								if (display) {
-									display.replaceChildren(renderTopologySvg(results[0], results[1]));
-								}
-							}).catch(function(err) {
-								if (display) {
-									display.replaceChildren(E('em', {}, _('No topology data available.')));
-								}
-								ui.addTimeLimitedNotification(null, [ E('p', {}, _('Failed to load topology: %s').format(err.message || err)) ], 5000, 'error');
-							});
-						}
+						'click': ui.createHandlerFn(this, function(ev) {
+							return loadTopologyNow(true);
+						})
 					}, _('Refresh Topology'))
 				])
 			]);
@@ -2138,20 +2226,6 @@ return view.extend({
 
 		const topologySection = s.taboption('topology', form.DummyValue, '_topology');
 		topologySection.render = function() {
-			window.setTimeout(function() {
-				const display = document.getElementById('easytier_topology_display');
-				if (display) {
-					Promise.all([
-						callGetTopology(),
-						callGetPeers()
-					]).then(function(results) {
-						display.replaceChildren(renderTopologySvg(results[0], results[1]));
-					}).catch(function(err) {
-						display.replaceChildren(E('em', {}, _('No topology data available.')));
-					});
-				}
-			}, 100);
-
 			return E('div', { 'id': 'easytier_topology_display', 'class': 'cbi-value' },
 				E('em', {}, _('Collecting data ...'))
 			);
@@ -2164,35 +2238,24 @@ return view.extend({
 				E('label', { 'class': 'cbi-value-title' }, _('Log Actions')),
 				E('div', { 'class': 'cbi-value-field' }, [
 					E('button', {
+						'type': 'button',
 						'class': 'btn cbi-button cbi-button-action',
-						'click': function(ev) {
-							const display = document.getElementById('easytier_logs_display');
-							if (display) {
-								display.replaceChildren(E('em', {}, _('Collecting logs...')));
-							}
-							return callGetLogs().then(function(res) {
-								if (display) {
-									display.replaceChildren(renderLogsView(res));
-								}
-							}).catch(function(err) {
-								if (display) {
-									display.replaceChildren(E('em', {}, _('No logs available.')));
-								}
-								ui.addTimeLimitedNotification(null, [ E('p', {}, _('Failed to load logs: %s').format(err.message || err)) ], 5000, 'error');
-							});
-						}
+						'click': ui.createHandlerFn(this, function(ev) {
+							return loadLogsNow(true);
+						})
 					}, _('Refresh Logs')),
 					' ',
 					E('button', {
+						'type': 'button',
 						'class': 'btn cbi-button cbi-button-reset',
-						'click': function(ev) {
+						'click': ui.createHandlerFn(this, function(ev) {
 							return callClearLogs().then(function() {
 								const display = document.getElementById('easytier_logs_display');
 								if (display) {
 									display.replaceChildren(E('em', {}, _('Logs cleared.')));
 								}
 							});
-						}
+						})
 					}, _('Clear Logs'))
 				])
 			]);
@@ -2200,17 +2263,6 @@ return view.extend({
 
 		const logsSection = s.taboption('logs', form.DummyValue, '_logs');
 		logsSection.render = function() {
-			window.setTimeout(function() {
-				const display = document.getElementById('easytier_logs_display');
-				if (display) {
-					callGetLogs().then(function(res) {
-						display.replaceChildren(renderLogsView(res));
-					}).catch(function(err) {
-						display.replaceChildren(E('em', {}, _('No logs available.')));
-					});
-				}
-			}, 100);
-
 			return E('div', { 'id': 'easytier_logs_display', 'class': 'cbi-value' },
 				E('em', {}, _('Collecting logs...'))
 			);
@@ -2218,15 +2270,21 @@ return view.extend({
 
 		return map.render().then(function(node) {
 			const cleanFn = function() { cleanHiddenErrors(node); };
-			document.addEventListener('dependency-update', cleanFn);
-			document.addEventListener('cbi-tab-active', cleanFn);
-			return node;
-		});
-	},
+			node.addEventListener('dependency-update', cleanFn);
+			node.addEventListener('cbi-tab-active', function(ev) {
+				cleanFn();
+				const tabName = (ev && ev.detail && ev.detail.tab) ? String(ev.detail.tab) : '';
+				if (tabName) {
+					activeTab = tabName;
+				}
+				if (activeTab === 'topology' && !topologyLoaded) {
+					loadTopologyNow(true);
+				} else if (activeTab === 'logs' && !logsLoaded) {
+					loadLogsNow(true);
+				}
+			});
 
-	handleSaveApply: function(ev, mode) {
-		return this.super('handleSaveApply', [ev, mode]).then(function() {
-			return callServiceAction('restart');
+			return node;
 		});
 	}
 });

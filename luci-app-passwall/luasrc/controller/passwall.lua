@@ -37,16 +37,21 @@ function index()
 	end
 	e.dependent = true
 	e.acl_depends = { "luci-app-passwall" }
-	--[[ Client ]]
-	entry({"admin", "services", appname, "settings"}, cbi(appname .. "/client/global"), _("Basic Settings"), 1).dependent = true
-	entry({"admin", "services", appname, "node_list"}, cbi(appname .. "/client/node_list"), _("Node Manage"), 2).dependent = true
+	--[[ Client (Converged 5-Domain Workspace Architecture; all legacy leaf routes preserved) ]]
+	entry({"admin", "services", appname, "settings"}, cbi(appname .. "/client/global"), _("Overview & Basic"), 1).dependent = true
+	entry({"admin", "services", appname, "node_list"}, cbi(appname .. "/client/node_list"), _("Nodes & Subscriptions"), 2).dependent = true
 	entry({"admin", "services", appname, "node_subscribe"}, call("redirect_to_node_subscribe")).leaf = true
 	if api.is_finded("sing-box") or api.is_finded("xray") then
-		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Simple Shunt"), 3).dependent = true
+		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Shunt & Devices"), 3).dependent = true
+	else
+		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Shunt & Devices"), 3).leaf = true
 	end
-	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover"), _("Smart Optimal"), 4).leaf = true
-	entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Rule Manage"), 5).leaf = true
-	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("Other Settings"), 6).leaf = true
+	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Connections & Diagnostics"), 4).leaf = true
+	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("System & Advanced"), 5).leaf = true
+	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover")).leaf = true
+	if api.is_finded("sing-box") or api.is_finded("xray") then
+		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule")).leaf = true
+	end
 	entry({"admin", "services", appname, "acl"}, call("redirect_to_acl")).leaf = true
 	entry({"admin", "services", appname, "app_update"}, call("redirect_to_maintain")).leaf = true
 	entry({"admin", "services", appname, "rule_list"}, call("redirect_to_rule")).leaf = true
@@ -58,11 +63,10 @@ function index()
 
 	--[[ Server (auto-consolidated unless enabled or pinned) ]]
 	if api.uci_get_s("global", "enable") == "1" or api.uci_get_c("@global_other[0]", "show_server_menu") == "1" then
-		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index"), _("Server-Side"), 7).leaf = true
+		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index"), _("Server-Side"), 6).leaf = true
 	else
 		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index")).leaf = true
 	end
-	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Runtime Logs"), 8).leaf = true
 	entry({"admin", "services", appname, "server_config"}, cbi(appname .. "/server/server_config")).leaf = true
 	entry({"admin", "services", appname, "server_user_config"}, cbi(appname .. "/server/user_config")).leaf = true
 
@@ -115,6 +119,16 @@ function index()
 	entry({"admin", "services", appname, "connections_data"}, call("connections_data")).leaf = true
 	entry({"admin", "services", appname, "connections_close"}, call("connections_close")).leaf = true
 	entry({"admin", "services", appname, "diag_domain"}, call("diag_domain")).leaf = true
+	entry({"admin", "services", appname, "live_switch_data"}, call("live_switch_data")).leaf = true
+	entry({"admin", "services", appname, "live_switch_outbound"}, call("live_switch_outbound")).leaf = true
+	entry({"admin", "services", appname, "lan_devices_list"}, call("lan_devices_list")).leaf = true
+	entry({"admin", "services", appname, "shunt_rule_detail"}, call("shunt_rule_detail")).leaf = true
+	entry({"admin", "services", appname, "shunt_rule_save"}, call("shunt_rule_save")).leaf = true
+	entry({"admin", "services", appname, "shunt_rule_delete"}, call("shunt_rule_delete")).leaf = true
+	entry({"admin", "services", appname, "shunt_rule_reorder"}, call("shunt_rule_reorder")).leaf = true
+	entry({"admin", "services", appname, "quick_pin_rule"}, call("quick_pin_rule")).leaf = true
+	entry({"admin", "services", appname, "node_overview_data"}, call("node_overview_data")).leaf = true
+	entry({"admin", "services", appname, "preview_node_outbound"}, call("preview_node_outbound")).leaf = true
 
 	--[[Components update]]
 	local coms = require "luci.passwall.com"
@@ -1652,10 +1666,10 @@ function restore_backup()
 					api.log(" * PassWall 备份还原成功…")
 					api.log(" * 重启 PassWall 服务中…\n")
 					api.sh_uci_set(c_config, "@global[0]", "flush_set", "1", true)
-					luci.sys.call('/etc/init.d/passwall restart > /dev/null 2>&1 &')
+					luci.sys.call('(/etc/init.d/passwall restart) </dev/null >/dev/null 2>&1 &')
 				end
 				if type == "all" or type == "server" then
-					luci.sys.call('/etc/init.d/passwall_server restart > /dev/null 2>&1 &')
+					luci.sys.call('(/etc/init.d/passwall_server restart) </dev/null >/dev/null 2>&1 &')
 				end
 				result = { status = "success", message = "Upload completed", path = file_path }
 			else
@@ -2454,6 +2468,8 @@ local function build_node_remark_map()
 		block = i18n.translate("Blackhole (Block)"),
 		blackhole = i18n.translate("Blackhole (Block)"),
 		["psw-smart"] = i18n.translate("Smart Optimal"),
+		["psw-live"] = i18n.translate("Global Proxy Node"),
+		["psw-spl-def"] = i18n.translate("Default Outbound"),
 		["spl-ai-sticky"] = i18n.translate("AI Anti-Ban Sticky"),
 		["spl-auto-hk"] = i18n.translate("Auto Optimal: Hong Kong Pool"),
 		["spl-auto-tw"] = i18n.translate("Auto Optimal: Taiwan Pool"),
@@ -2468,8 +2484,15 @@ local function build_node_remark_map()
 		if nid and rmk then
 			map[nid] = rmk
 			map["psw-fo-" .. nid] = rmk
+			map["psw-live-" .. nid] = rmk
 			map["spl-" .. nid] = rmk
 			map["ut-" .. nid] = rmk
+		end
+	end)
+	uci_foreach("simple_shunt_rule", function(r)
+		local rid = r[".name"]
+		if rid then
+			map["psw-rule-" .. rid] = r.remarks or rid
 		end
 	end)
 	local fo_cur = api.get_cache_var("socks_failover")
@@ -2488,7 +2511,7 @@ local function humanize_chain(chains, node_map)
 	local top_raw = (#chains > 1) and tostring(chains[#chains] or "") or ""
 	local function resolve_tag(t)
 		if node_map[t] then return node_map[t] end
-		local base = t:match("^splp%-[^%-]+%-(.+)$") or t:match("^spl%-(.+)$") or t:match("^psw%-fo%-(.+)$") or t:match("^ut%-(.+)$")
+		local base = t:match("^splp%-[^%-]+%-(.+)$") or t:match("^spl%-(.+)$") or t:match("^psw%-fo%-(.+)$") or t:match("^psw%-live%-(.+)$") or t:match("^ut%-(.+)$")
 		if base and node_map[base] then return node_map[base] end
 		local pre = t:match("^.+ %-> ([^:]+)")
 		if pre and node_map[pre] then return node_map[pre] end
@@ -2538,7 +2561,9 @@ function connections_data()
 				list[#list + 1] = {
 					id = tostring(c.id or ""),
 					src_ip = sip,
+					src_mac = (dev and dev.mac and dev.mac ~= "") and dev.mac or "",
 					src_name = (dev and dev.name and dev.name ~= "") and dev.name or "",
+					host = host,
 					dst = dst,
 					dip = tostring(md.destinationIP or ""),
 					proto = net,
@@ -2595,7 +2620,9 @@ function connections_data()
 							list[#list + 1] = {
 								id = "",
 								src_ip = sip,
+								src_mac = (dev and dev.mac and dev.mac ~= "") and dev.mac or "",
 								src_name = (dev and dev.name and dev.name ~= "") and dev.name or "",
+								host = dip,
 								dst = dip .. ":" .. dport,
 								dip = dip,
 								proto = proto:upper(),
@@ -2857,6 +2884,24 @@ function diag_domain()
 		local snode = uci_get(g_node) or {}
 		local eff_def = simple_util.get_effective_default_node(snode)
 		local global_fake = (snode.fakedns == "1")
+		if snode.simple_takeover == "0" and not is_ip_target then
+			if domain_in_list_file(clean_target, "/etc/passwall/rules/block_host") then
+				matched_rule = "block_host"
+				verdict = "block"
+				outbound_label = i18n.translate("Blackhole (Block)")
+				dns_channel = "NOERROR"
+			elseif domain_in_list_file(clean_target, "/etc/passwall/rules/direct_host") then
+				matched_rule = "direct_host"
+				verdict = "direct"
+				outbound_label = i18n.translate("Direct Connection")
+				dns_channel = i18n.translate("Direct DNS")
+			elseif domain_in_list_file(clean_target, "/etc/passwall/rules/proxy_host") then
+				matched_rule = "proxy_host"
+				verdict = "proxy"
+				outbound_label, _ = resolve_target_display(eff_def, nil, "_direct")
+				dns_channel = i18n.translate("Remote DNS")
+			end
+		end
 		uci_foreach("simple_shunt_rule", function(r)
 			if matched_rule ~= "" or r.enabled == "0" or not r.node or r.node == "" then return end
 			local ok, why = match_simple_rule_for_target(r, not is_ip_target and clean_target or nil, first_u32)
@@ -2876,8 +2921,11 @@ function diag_domain()
 			end
 		end)
 		if matched_rule == "" then
-			if not is_ip_target and not is_rh and (snode.simple_china_dns or "1") == "1"
-				and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/passwall/rules/chnlist") or is_chn_ip) then
+			local kb_ok = simple_util.check_kernel_bypass_safety(snode)
+			local cn_dns_fb = simple_util.is_cn_dns_fallback_enabled(snode)
+			local is_cn_dom = (not is_ip_target) and cn_dns_fb
+				and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/passwall/rules/chnlist"))
+			if not is_rh and kb_ok and (is_chn_ip or is_cn_dom) then
 				matched_rule = i18n.translate("Mainland China Domestic Fallback")
 				matched_detail = is_chn_ip and "chnroute" or "geosite/cn"
 				outbound_label = i18n.translate("Direct Connection")
@@ -2891,7 +2939,7 @@ function diag_domain()
 			else
 				matched_rule = "Final (" .. i18n.translate("Default Outbound") .. ")"
 				outbound_label, verdict = resolve_target_display(eff_def, nil, "_direct")
-				dns_channel = (verdict == "direct") and i18n.translate("Direct DNS") or (global_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS"))
+				dns_channel = (verdict == "direct" or is_cn_dom) and i18n.translate("Direct DNS") or (global_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS"))
 			end
 		end
 	else
@@ -2960,9 +3008,24 @@ function diag_domain()
 		end
 	end
 
+	local shunt_channels = {}
+	if is_shunt then
+		uci_foreach("simple_shunt_rule", function(r)
+			if r.enabled ~= "0" then
+				shunt_channels[#shunt_channels + 1] = {
+					id = r[".name"],
+					remarks = r.remarks or r[".name"],
+				}
+			end
+		end)
+	end
+
 	http_write_json({
 		ok = true,
 		running = g_enabled,
+		is_shunt = is_shunt,
+		is_ip = is_ip_target,
+		shunt_rules = shunt_channels,
 		target = clean_target,
 		matched_rule = matched_rule,
 		matched_detail = matched_detail,
@@ -2975,5 +3038,1123 @@ function diag_domain()
 		outbound = outbound_label,
 		http_code = http_code,
 		handshake_ms = handshake_ms,
+	})
+end
+
+
+-- [[ Zero-Reload Live Switchboard, Inline Shunt Pipeline, 1-Click Pinning & Node Overview RPCs ]] --
+
+local function persist_uci_without_procd_reload()
+	uci:save(c_config)
+	uci_save(true, false)
+	return api.count_uci_changes(uci)
+end
+
+local function get_shunt_rule_anchor_indices(exclude_rid)
+	local first_rule_idx = nil
+	local after_device_idx = nil
+	uci_foreach("simple_shunt_rule", function(r)
+		local idx = tonumber(r[".index"])
+		if idx and r[".name"] ~= exclude_rid then
+			if not first_rule_idx or idx < first_rule_idx then
+				first_rule_idx = idx
+			end
+			if r.sources and ((type(r.sources) == "table" and #r.sources > 0) or (type(r.sources) == "string" and r.sources ~= "")) then
+				if not after_device_idx or (idx + 1) > after_device_idx then
+					after_device_idx = idx + 1
+				end
+			end
+		end
+	end)
+	return first_rule_idx, (after_device_idx or first_rule_idx)
+end
+
+local function trigger_background_service_reload()
+	if uci_get("@global[0]", "enabled") == "1" or uci_get("@global[0]", "acl_enable") == "1" then
+		luci.sys.call("(/etc/init.d/passwall restart) </dev/null >/dev/null 2>&1 &")
+		return true
+	end
+	return false
+end
+
+local function clash_api_request(method, path, body_tbl)
+	local api_port = api.get_cache_var("CLASH_API_PORT")
+	if not api_port or api_port == "" then return nil, 0 end
+	local secret_file = api.TMP_PATH .. "/clash_api.secret"
+	local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
+	local args = { "/usr/bin/curl -sS --connect-timeout 1 --max-time 2" }
+	if method and method ~= "GET" then
+		args[#args + 1] = "-X " .. method
+	end
+	if secret ~= "" then
+		args[#args + 1] = "-H " .. util.shellquote("Authorization: Bearer " .. secret)
+	end
+	if body_tbl then
+		args[#args + 1] = "-H 'Content-Type: application/json'"
+		args[#args + 1] = "-d " .. util.shellquote(jsonStringify(body_tbl))
+	end
+	local url = "http://127.0.0.1:" .. tostring(api_port) .. path
+	if method == "PUT" then
+		local code_s = luci.sys.exec(table.concat(args, " ") .. " -o /dev/null -w '%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
+		return nil, tonumber(code_s) or 0
+	end
+	local raw = luci.sys.exec(table.concat(args, " ") .. " " .. util.shellquote(url) .. " 2>/dev/null") or ""
+	return (raw ~= "" and jsonParse(raw) or nil), (raw ~= "" and 200 or 0)
+end
+
+local function ensure_vps_firewall_bypass(nid)
+	if not nid or nid == "" or nid:find("^_") then return end
+	local use_tables = api.get_cache_var("USE_TABLES")
+	if not use_tables or (use_tables ~= "nftables" and use_tables ~= "iptables") then return end
+	local nhost = uci_get(nid, "address") or ""
+	local ndhost = uci_get(nid, "download_address") or ""
+	if nhost ~= "" or ndhost ~= "" then
+		local cmd = string.format(
+			"( . /usr/share/passwall/%s.sh; filter_vps_addr %s %s ) </dev/null >/dev/null 2>&1 &",
+			use_tables,
+			nhost ~= "" and util.shellquote(nhost) or "",
+			ndhost ~= "" and util.shellquote(ndhost) or ""
+		)
+		luci.sys.call(cmd)
+	end
+end
+
+function live_switch_data()
+	local simple_util = require "luci.passwall.util_simple_shunt"
+	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
+	local cfg_node = uci_get("@global[0]", "node") or ""
+	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
+	if run_node == "socks_failover" or (fo_active and fo_target == "global") then
+		run_node = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or cfg_node
+	end
+	local shunt_id = simple_util.ensure_singleton_shunt()
+	local shunt_sec = (shunt_id and uci_get(shunt_id)) or {}
+	local is_shunt = (cfg_node ~= "" and uci_get(cfg_node, "protocol") == "_shunt")
+	local is_rh = api.is_returnhome_mode()
+	local rtt_map = api.read_smart_rtt_map("socks_failover")
+
+	local clash_port = default_acl_on and api.get_cache_var("CLASH_API_PORT") or nil
+	local proxies_data = (g_enabled and clash_port and clash_port ~= "") and clash_api_request("GET", "/proxies") or nil
+	local proxies_map = (proxies_data and type(proxies_data.proxies) == "table") and proxies_data.proxies or nil
+
+	local nodes = {}
+	for _, v in ipairs(api.get_valid_nodes()) do
+		if v.node_type == "normal" then
+			local rec = rtt_map[v.id]
+			nodes[#nodes + 1] = {
+				id = v.id,
+				remark = v.remarks or v.remark or v.id,
+				full_remark = v.remark or v.remarks or v.id,
+				group = (v.group and v.group ~= "") and v.group or i18n.translate("default"),
+				type = v.type or "",
+				protocol = v.protocol or "",
+				rtt = (rec and rec.stage ~= "fail" and tonumber(rec.rtt)) or 0,
+			}
+		end
+	end
+
+	local pools = {}
+	if not is_rh then
+		local ai_cands = api.get_ai_sticky_candidates(8)
+		local ai_now = proxies_map and proxies_map["spl-ai-sticky"] and proxies_map["spl-ai-sticky"].now or nil
+		pools[#pools + 1] = {
+			key = "_ai_sticky",
+			label = i18n.translate("AI Anti-Ban Sticky"),
+			count = #ai_cands,
+			now = ai_now,
+		}
+		for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+			if dt.key ~= "_auto_keyword" then
+				local cands = api.get_dynamic_shunt_candidates(dt.key, nil, 12)
+				local ptag = "spl-" .. dt.key:gsub("^_", ""):gsub("_", "-")
+				pools[#pools + 1] = {
+					key = dt.key,
+					label = i18n.translate(dt.label),
+					count = #cands,
+					now = proxies_map and proxies_map[ptag] and proxies_map[ptag].now or nil,
+				}
+			end
+		end
+	end
+
+	local rules = {}
+	uci_foreach("simple_shunt_rule", function(r)
+		if r.enabled ~= "0" then
+			local rid = r[".name"]
+			local sel_p = proxies_map and proxies_map["psw-rule-" .. rid] or nil
+			rules[#rules + 1] = {
+				id = rid,
+				remarks = r.remarks or rid,
+				node = r.node or "_default",
+				auto_keyword = r.auto_keyword or "",
+				summary = simple_util.summarize_rule(r),
+				hot_ready = (sel_p ~= nil),
+				live_now = sel_p and sel_p.now or nil,
+			}
+		end
+	end)
+
+	local eff_def = simple_util.get_effective_default_node(shunt_sec)
+	if is_shunt and fo_active and (fo_target == "shunt" or api.get_cache_var("FAILOVER_SHUNT_NODE") == shunt_id) then
+		eff_def = api.get_cache_var("socks_failover") or eff_def
+	end
+	http_write_json({
+		ok = true,
+		enabled = g_enabled,
+		running = default_acl_on,
+		is_returnhome = is_rh,
+		global_node = cfg_node,
+		run_node = run_node,
+		shunt_id = shunt_id,
+		is_shunt = is_shunt,
+		shunt_default_node = eff_def,
+		failover_enable = (uci_get("@global[0]", "failover_enable") == "1"),
+		failover_active = fo_active,
+		clash_api_ready = (proxies_map ~= nil),
+		pools = pools,
+		rules = rules,
+		nodes = nodes,
+	})
+end
+
+local function resolve_clash_target_tag(scope, target)
+	if not target or target == "" then return nil end
+	if scope == "global" then
+		if target:find("^_") then return nil end
+		return "psw-live-" .. target
+	end
+	if target == "_default" then
+		return "psw-spl-def"
+	elseif target == "_ai_sticky" then
+		return "spl-ai-sticky"
+	elseif target:find("^_auto_") and target ~= "_auto_keyword" then
+		return "spl-" .. target:gsub("^_", ""):gsub("_", "-")
+	elseif not target:find("^_") then
+		return "spl-" .. target
+	end
+	return nil
+end
+
+local function format_active_status_label()
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
+	local g_node = uci_get("@global[0]", "node") or ""
+	if g_node == "" then return i18n.translate("Not Set"), false end
+	local nsec = uci_get(g_node)
+	if not nsec then return g_node, false end
+	if nsec.protocol == "_shunt" then
+		local simple_util = require "luci.passwall.util_simple_shunt"
+		local eff_def = simple_util.get_effective_default_node(nsec)
+		if fo_active and (fo_target == "shunt" or api.get_cache_var("FAILOVER_SHUNT_NODE") == g_node) then
+			eff_def = api.get_cache_var("socks_failover") or eff_def
+		end
+		local sub_lbl = ""
+		if eff_def == "_direct" then
+			sub_lbl = i18n.translate("Direct Connection")
+		elseif eff_def == "_blackhole" then
+			sub_lbl = i18n.translate("Blackhole (Block)")
+		elseif eff_def and eff_def ~= "" then
+			sub_lbl = get_node_short_remark(eff_def) or eff_def
+		end
+		return i18n.translate("Simple Shunt") .. (sub_lbl ~= "" and (" → " .. sub_lbl) or ""), true
+	end
+	if fo_active and fo_target == "global" then
+		local fo_act = api.get_cache_var("socks_failover") or g_node
+		return i18n.translate("Smart Optimal") .. " → " .. (get_node_short_remark(fo_act) or fo_act), false
+	end
+	return get_node_short_remark(g_node) or g_node, false
+end
+
+function live_switch_outbound()
+	local scope = api.trim(http.formvalue("scope") or "global")
+	local target = api.trim(http.formvalue("target") or "")
+	local rule_id = api.trim(http.formvalue("rule_id") or "")
+
+	if target == "" then
+		http_write_json({ ok = false, message = "Missing target" })
+		return
+	end
+
+	local simple_util = require "luci.passwall.util_simple_shunt"
+	local allowed_special = {
+		_direct = true,
+		_blackhole = true,
+		_default = true,
+		_ai_sticky = true,
+		_auto_hk = true,
+		_auto_tw = true,
+		_auto_sg = true,
+		_auto_jp = true,
+		_auto_us = true,
+		_auto_kr = true,
+		_auto_keyword = true,
+	}
+	if not allowed_special[target] and not uci_get(target) then
+		http_write_json({ ok = false, message = "Invalid target outbound" })
+		return
+	end
+
+	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local prev_val = ""
+	local selector_tag = nil
+	local shunt_id = simple_util.ensure_singleton_shunt()
+
+	if scope == "global" then
+		if allowed_special[target] then
+			http_write_json({ ok = false, message = "Global node requires a concrete node or Simple Shunt" })
+			return
+		end
+		prev_val = uci_get("@global[0]", "node") or ""
+		local t_proto = uci_get(target, "protocol") or ""
+		if t_proto == "_shunt" then
+			local cur_def = uci_get(target, "default_node")
+			if not cur_def or cur_def == "" or (cur_def ~= "_direct" and cur_def ~= "_blackhole" and not uci_get(cur_def)) then
+				local pref_def = simple_util.get_first_proxy_node_id()
+				if pref_def then
+					uci_set(target, "default_node", pref_def)
+					uci_set(target, "default_node_auto", "1")
+				end
+			end
+			local stype = uci_get(target, "type") or "sing-box"
+			local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
+			if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
+				uci_set("@global[0]", "dns_mode", new_dns_mode)
+			end
+			uci_set("@global[0]", "node", target)
+		else
+			uci_set("@global[0]", "node", target)
+			ensure_normal_dns_mode()
+		end
+		local prev_is_shunt = (prev_val ~= "" and uci_get(prev_val, "protocol") == "_shunt")
+		if not prev_is_shunt and t_proto ~= "_shunt" then
+			selector_tag = "psw-live"
+		end
+	elseif scope == "shunt_default" then
+		if target == "_default" or target:find("^_auto_") or target == "_ai_sticky" then
+			http_write_json({ ok = false, message = "Default outbound requires a concrete proxy node, Direct, or Block" })
+			return
+		end
+		prev_val = simple_util.get_effective_default_node(uci_get(shunt_id) or {})
+		uci_set(shunt_id, "default_node", target)
+		uci_del(shunt_id, "default_node_auto")
+		if prev_val ~= "_direct" and prev_val ~= "_blackhole" and target ~= "_direct" and target ~= "_blackhole" then
+			selector_tag = "psw-spl-def"
+		end
+	elseif scope == "shunt_rule" then
+		local rsec = (rule_id ~= "" and rule_id:match("^[%w_%-]+$")) and uci_get(rule_id) or nil
+		if not rsec or rsec[".type"] ~= "simple_shunt_rule" then
+			http_write_json({ ok = false, message = "Rule not found" })
+			return
+		end
+		prev_val = rsec.node or "_default"
+		uci_set(rule_id, "node", target)
+		if prev_val ~= "_direct" and prev_val ~= "_blackhole" and target ~= "_direct" and target ~= "_blackhole" then
+			selector_tag = "psw-rule-" .. rule_id
+		end
+	else
+		http_write_json({ ok = false, message = "Invalid scope" })
+		return
+	end
+
+	-- Smart Optimal integration when switching global or shunt_default
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
+	if g_enabled and default_acl_on and fo_active and not target:find("^_") and uci_get(target, "protocol") ~= "_shunt" then
+		if (scope == "global" and fo_target == "global") or (scope == "shunt_default" and fo_target == "shunt") then
+			local rem_changes = persist_uci_without_procd_reload()
+			api.set_cache_var("socks_failover", target)
+			api.set_cache_var("FAILOVER_MAIN_NODE", target)
+			if scope == "global" and api.get_cache_var("ACL_GLOBAL_node") ~= "socks_failover" then
+				api.set_cache_var("ACL_GLOBAL_node", target)
+			end
+			ensure_vps_firewall_bypass(target)
+			local cmd = string.format(
+				"( NO_REC_PROCESS=1 /usr/share/passwall/app.sh socks_node_switch flag=socks_failover new_node=%s manual=1 ) </dev/null >/dev/null 2>&1 &",
+				util.shellquote(target)
+			)
+			luci.sys.call(cmd)
+			local lbl, is_sh = format_active_status_label()
+			http_write_json({
+				ok = true,
+				mode = "hot",
+				target = target,
+				target_remark = get_node_short_remark(target) or target,
+				node_label = lbl,
+				is_shunt = is_sh,
+				uci_changes_count = rem_changes,
+			})
+			return
+		end
+	end
+
+	-- Attempt zero-reload Clash API hot-switch
+	if g_enabled and default_acl_on and selector_tag then
+		local desired_tag = resolve_clash_target_tag(scope, target)
+		if desired_tag then
+			local pinfo = clash_api_request("GET", "/proxies/" .. selector_tag)
+			local has_cand = false
+			if pinfo and type(pinfo.all) == "table" then
+				for _, item in ipairs(pinfo.all) do
+					if item == desired_tag then
+						has_cand = true
+						break
+					end
+				end
+			end
+			if has_cand then
+				ensure_vps_firewall_bypass(target)
+				local _, put_code = clash_api_request("PUT", "/proxies/" .. selector_tag, { name = desired_tag })
+				if put_code == 200 or put_code == 204 then
+					local rem_changes = persist_uci_without_procd_reload()
+					if scope == "global" then
+						api.set_cache_var("ACL_GLOBAL_node", target)
+					end
+					local lbl, is_sh = format_active_status_label()
+					http_write_json({
+						ok = true,
+						mode = "hot",
+						target = target,
+						target_remark = get_node_short_remark(target) or target,
+						node_label = lbl,
+						is_shunt = is_sh,
+						uci_changes_count = rem_changes,
+					})
+					return
+				end
+			end
+		end
+	end
+
+	-- Fallback: topology changed or non-Clash-API core -> commit & async background reload
+	uci_set("@global[0]", "flush_set", "1")
+	local rem_changes = persist_uci_without_procd_reload()
+	local reloaded = trigger_background_service_reload()
+	local lbl, is_sh = format_active_status_label()
+	http_write_json({
+		ok = true,
+		mode = reloaded and "reload" or "saved",
+		target = target,
+		target_remark = get_node_short_remark(target) or target,
+		node_label = lbl,
+		is_shunt = is_sh,
+		uci_changes_count = rem_changes,
+	})
+end
+
+function lan_devices_list()
+	local list = api.get_lan_devices() or {}
+	local acl_items = {}
+	uci_foreach("acl_rule", function(a)
+		acl_items[#acl_items + 1] = {
+			id = a[".name"],
+			enabled = (a.enabled == "1"),
+			remarks = a.remarks or a[".name"],
+			sources = a.sources or "",
+			node = a.node or "default",
+		}
+	end)
+	http_write_json({
+		ok = true,
+		acl_enabled = (uci_get("@global[0]", "acl_enable") == "1"),
+		devices = list,
+		acl_rules = acl_items,
+	})
+end
+
+function shunt_rule_detail()
+	local simple_util = require "luci.passwall.util_simple_shunt"
+	local rid = api.trim(http.formvalue("id") or "")
+	local rule_sets_catalog = {}
+	for _, item in ipairs(simple_util.SIMPLE_RULE_SETS or {}) do
+		rule_sets_catalog[#rule_sets_catalog + 1] = {
+			key = item.key,
+			label = item.label,
+			group = i18n.translate(item.group),
+		}
+	end
+	if rid == "" or rid == "__new__" then
+		http_write_json({
+			ok = true,
+			is_new = true,
+			rule = {
+				id = "",
+				enabled = "1",
+				remarks = "",
+				node = "_default",
+				auto_keyword = "",
+				fakedns = "0",
+				invert = "0",
+				rule_sets = {},
+				rule_set_urls = {},
+				domains = "",
+				ip_cidrs = "",
+				sources = "",
+				port = "",
+				network = "tcp,udp",
+			},
+			catalog = rule_sets_catalog,
+		})
+		return
+	end
+	local r = rid:match("^[%w_%-]+$") and uci_get(rid) or nil
+	if not r or r[".type"] ~= "simple_shunt_rule" then
+		http_write_json({ ok = false, message = "Rule not found" })
+		return
+	end
+	local function join_lines(v)
+		if type(v) == "table" then return table.concat(v, "\n") end
+		return tostring(v or "")
+	end
+	http_write_json({
+		ok = true,
+		is_new = false,
+		rule = {
+			id = rid,
+			enabled = (r.enabled ~= "0") and "1" or "0",
+			remarks = r.remarks or rid,
+			node = r.node or "_default",
+			auto_keyword = r.auto_keyword or "",
+			fakedns = (r.fakedns == "1") and "1" or "0",
+			invert = (r.invert == "1") and "1" or "0",
+			rule_sets = simple_util.to_array(r.rule_sets),
+			rule_set_urls = simple_util.to_array(r.rule_set_urls),
+			domains = join_lines(r.domains),
+			ip_cidrs = join_lines(r.ip_cidrs),
+			sources = join_lines(r.sources),
+			port = r.port or "",
+			network = r.network or "tcp,udp",
+		},
+		catalog = rule_sets_catalog,
+	})
+end
+
+local function split_clean_lines(raw)
+	local out, seen = {}, {}
+	raw = tostring(raw or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+	for line in raw:gmatch("[^\n]+") do
+		local s = api.trim(line)
+		if s ~= "" and not seen[s] then
+			seen[s] = true
+			out[#out + 1] = s
+		end
+	end
+	return out
+end
+
+function shunt_rule_save()
+	local simple_util = require "luci.passwall.util_simple_shunt"
+	local payload = jsonParse(http.formvalue("data") or "")
+	if type(payload) ~= "table" then
+		http_write_json({ ok = false, message = "Invalid payload" })
+		return
+	end
+	local rid = api.trim(tostring(payload.id or ""))
+	local remarks = api.trim(tostring(payload.remarks or ""))
+	if remarks == "" then
+		http_write_json({ ok = false, message = i18n.translate("Remark cannot be empty.") })
+		return
+	end
+
+	local dup = false
+	uci_foreach("simple_shunt_rule", function(r)
+		if r[".name"] ~= rid and r.remarks == remarks then
+			dup = true
+			return false
+		end
+	end)
+	if dup then
+		http_write_json({ ok = false, message = i18n.translate("This remark already exists, please change a new remark.") })
+		return
+	end
+
+	local first_rule_idx = get_shunt_rule_anchor_indices(rid)
+	local is_new = false
+	if rid == "" then
+		is_new = true
+		for _ = 1, 12 do
+			local cand = "spl_" .. api.gen_random_char(6)
+			if not uci_get(cand) then
+				rid = cand
+				break
+			end
+		end
+		if rid == "" then
+			rid = string.format("spl_%d", os.time() % 1000000)
+		end
+		uci:section(c_config, "simple_shunt_rule", rid)
+	else
+		if not rid:match("^[%w_%-]+$") or not uci_get(rid) then
+			http_write_json({ ok = false, message = "Rule not found" })
+			return
+		end
+	end
+
+	-- Validate domains, IPs, and sources
+	local dom_lines = {}
+	for _, line in ipairs(split_clean_lines(payload.domains)) do
+		if line:sub(1, 1) == "#" then
+			dom_lines[#dom_lines + 1] = line
+		else
+			local clean_d = api.sanitize_domain_entry(line)
+			if clean_d ~= "" then
+				dom_lines[#dom_lines + 1] = clean_d
+			end
+		end
+	end
+
+	local ip_lines = {}
+	for _, line in ipairs(split_clean_lines(payload.ip_cidrs)) do
+		if line:sub(1, 1) == "#" or line:find("^geoip[/:]") or line:find("^rule%-set:") then
+			ip_lines[#ip_lines + 1] = line
+		elseif api.datatypes.ipmask4(line) or api.datatypes.ipmask6(line) or api.datatypes.ip4addr(line) or api.datatypes.ip6addr(line) then
+			ip_lines[#ip_lines + 1] = line
+		else
+			http_write_json({ ok = false, message = line .. " " .. i18n.translate("Not valid IP format, please re-enter!") })
+			return
+		end
+	end
+
+	local src_lines = {}
+	for _, line in ipairs(split_clean_lines(payload.sources)) do
+		if line:sub(1, 1) == "#" then
+			src_lines[#src_lines + 1] = line
+		else
+			local valid_toks = {}
+			for tok in line:gmatch("%S+") do
+				if tok == "geoip:private" or tok == "geoip/private"
+					or api.datatypes.macaddr(tok)
+					or api.datatypes.ipmask4(tok) or api.datatypes.ipmask6(tok)
+					or api.datatypes.ip4addr(tok) or api.datatypes.ip6addr(tok)
+					or api.datatypes.hostname(tok) then
+					valid_toks[#valid_toks + 1] = tok
+				else
+					http_write_json({ ok = false, message = tok .. " " .. i18n.translate("Not true format, please re-enter!") })
+					return
+				end
+			end
+			if #valid_toks > 0 then
+				src_lines[#src_lines + 1] = table.concat(valid_toks, " ")
+			end
+		end
+	end
+
+	local rs_arr = {}
+	if type(payload.rule_sets) == "table" then
+		local rseen = {}
+		for _, k in ipairs(payload.rule_sets) do
+			k = api.trim(tostring(k or ""))
+			if k ~= "" and not rseen[k] then
+				rseen[k] = true
+				rs_arr[#rs_arr + 1] = k
+			end
+		end
+	end
+
+	local rsu_arr = split_clean_lines(type(payload.rule_set_urls) == "table" and table.concat(payload.rule_set_urls, "\n") or payload.rule_set_urls)
+
+	uci_set(rid, "enabled", (tostring(payload.enabled) == "0") and "0" or "1")
+	uci_set(rid, "remarks", remarks)
+	uci_set(rid, "node", api.trim(tostring(payload.node or "_default")))
+	local akw = api.trim(tostring(payload.auto_keyword or ""))
+	if akw ~= "" and payload.node == "_auto_keyword" then
+		uci_set(rid, "auto_keyword", akw)
+	else
+		uci_del(rid, "auto_keyword")
+	end
+	if tostring(payload.fakedns) == "1" then uci_set(rid, "fakedns", "1") else uci_del(rid, "fakedns") end
+	if tostring(payload.invert) == "1" then uci_set(rid, "invert", "1") else uci_del(rid, "invert") end
+	if #rs_arr > 0 then uci_set(rid, "rule_sets", rs_arr) else uci_del(rid, "rule_sets") end
+	if #rsu_arr > 0 then uci_set(rid, "rule_set_urls", rsu_arr) else uci_del(rid, "rule_set_urls") end
+	if #dom_lines > 0 then uci_set(rid, "domains", dom_lines) else uci_del(rid, "domains") end
+	if #ip_lines > 0 then uci_set(rid, "ip_cidrs", ip_lines) else uci_del(rid, "ip_cidrs") end
+	if #src_lines > 0 then uci_set(rid, "sources", src_lines) else uci_del(rid, "sources") end
+
+	local port_v = api.trim(tostring(payload.port or ""))
+	if port_v ~= "" then uci_set(rid, "port", port_v) else uci_del(rid, "port") end
+	local net_v = api.trim(tostring(payload.network or ""))
+	if net_v ~= "" and net_v ~= "tcp,udp" then uci_set(rid, "network", net_v) else uci_del(rid, "network") end
+
+	uci_set("@global[0]", "flush_set", "1")
+	local rem_changes = persist_uci_without_procd_reload()
+	if is_new and payload.place_top and first_rule_idx then
+		api.sh_uci_reorder(c_config, rid, first_rule_idx, true)
+	end
+	local reloaded = false
+	if payload.apply then
+		reloaded = trigger_background_service_reload()
+	end
+	local updated = uci_get(rid) or {}
+	http_write_json({
+		ok = true,
+		is_new = is_new,
+		id = rid,
+		remarks = remarks,
+		summary = simple_util.summarize_rule(updated),
+		reloaded = reloaded,
+		uci_changes_count = rem_changes,
+	})
+end
+
+function shunt_rule_delete()
+	local rid = api.trim(http.formvalue("id") or "")
+	if not rid:match("^[%w_%-]+$") or not uci_get(rid) then
+		http_write_json({ ok = false })
+		return
+	end
+	uci_del(rid)
+	uci_set("@global[0]", "flush_set", "1")
+	local rem_changes = persist_uci_without_procd_reload()
+	if http.formvalue("apply") == "1" then
+		trigger_background_service_reload()
+	end
+	http_write_json({ ok = true, uci_changes_count = rem_changes })
+end
+
+function shunt_rule_reorder()
+	local order_str = api.trim(http.formvalue("order") or "")
+	if order_str == "" then
+		http_write_json({ ok = false })
+		return
+	end
+	local first_rule_idx = get_shunt_rule_anchor_indices(nil) or 0
+	uci_set("@global[0]", "flush_set", "1")
+	local rem_changes = persist_uci_without_procd_reload()
+	local idx = first_rule_idx
+	local moved = false
+	for rid in order_str:gmatch("[^,%s]+") do
+		if rid:match("^[%w_%-]+$") and uci_get(rid) then
+			api.sh_uci_reorder(c_config, rid, idx, false)
+			idx = idx + 1
+			moved = true
+		end
+	end
+	if moved then
+		api.sh_uci_commit(c_config)
+	end
+	if http.formvalue("apply") == "1" then
+		trigger_background_service_reload()
+	end
+	http_write_json({ ok = true, uci_changes_count = rem_changes })
+end
+
+local function modify_rule_list_file(filepath, entry, should_add)
+	entry = api.trim(tostring(entry or "")):lower()
+	if entry == "" then return end
+	fs.mkdirr("/etc/passwall/rules")
+	local raw = fs.readfile(filepath) or ""
+	local lines = {}
+	local found = false
+	for line in raw:gsub("\r\n", "\n"):gmatch("[^\n]*") do
+		local clean = api.trim(line:gsub("#.*$", "")):lower()
+		local norm = clean:gsub("^domain:", ""):gsub("^full:", "")
+		if clean ~= "" and (clean == entry or norm == entry) then
+			found = true
+			if should_add then
+				lines[#lines + 1] = line
+			end
+		else
+			lines[#lines + 1] = line
+		end
+	end
+	while #lines > 0 and lines[#lines] == "" do
+		table.remove(lines)
+	end
+	if should_add and not found then
+		lines[#lines + 1] = entry
+	end
+	fs.writefile(filepath, (#lines > 0) and (table.concat(lines, "\n") .. "\n") or "")
+end
+
+function quick_pin_rule()
+	local simple_util = require "luci.passwall.util_simple_shunt"
+	local kind = api.trim(http.formvalue("kind") or "domain")
+	local raw_val = api.trim(http.formvalue("value") or "")
+	local policy = api.trim(http.formvalue("policy") or "proxy")
+	local dev_name = api.trim(http.formvalue("device_name") or "")
+
+	if raw_val == "" then
+		http_write_json({ ok = false, message = "Empty target" })
+		return
+	end
+
+	local g_node = uci_get("@global[0]", "node") or ""
+	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
+
+	if kind == "device" then
+		local tok = raw_val
+		if not (api.datatypes.macaddr(tok) or api.datatypes.ip4addr(tok) or api.datatypes.ip6addr(tok) or api.datatypes.hostname(tok)) then
+			http_write_json({ ok = false, message = i18n.translate("Not true format, please re-enter!") })
+			return
+		end
+		local shunt_id = simple_util.ensure_singleton_shunt()
+		if not is_shunt and (api.finded_com("sing-box") or api.finded_com("xray")) then
+			if policy == "direct" then
+				local aid = "acl_" .. (tok:gsub("[^%w]", ""):lower():sub(1, 10))
+				if not uci_get(aid) then
+					uci:section(c_config, "acl_rule", aid)
+				end
+				uci_set(aid, "enabled", "1")
+				uci_set(aid, "remarks", (dev_name ~= "" and dev_name or tok) .. " (" .. i18n.translate("Direct Connection") .. ")")
+				uci_set(aid, "sources", tok)
+				uci_set(aid, "tcp_no_redir_ports", "1:65535")
+				uci_set(aid, "udp_no_redir_ports", "1:65535")
+				uci_set("@global[0]", "acl_enable", "1")
+				uci_set("@global[0]", "flush_set", "1")
+				local rem_changes = persist_uci_without_procd_reload()
+				local rel = trigger_background_service_reload()
+				http_write_json({ ok = true, reloaded = rel, uci_changes_count = rem_changes, summary = (dev_name ~= "" and dev_name or tok) .. " → " .. i18n.translate("Direct Connection") })
+				return
+			end
+		end
+		local target_out = "_default"
+		if policy == "direct" then
+			target_out = "_direct"
+		elseif policy == "block" then
+			target_out = "_blackhole"
+		elseif policy:find("^node:") then
+			target_out = policy:sub(6)
+		end
+		local rid = "spl_dev_" .. (tok:gsub("[^%w]", ""):lower():sub(1, 10))
+		local r_rmk = i18n.translate("Device Policy") .. ": " .. (dev_name ~= "" and dev_name or tok)
+		local first_rule_idx = get_shunt_rule_anchor_indices(rid)
+		if not uci_get(rid) then
+			uci:section(c_config, "simple_shunt_rule", rid)
+		end
+		uci_set(rid, "enabled", "1")
+		uci_set(rid, "remarks", r_rmk)
+		uci_set(rid, "sources", { tok })
+		uci_set(rid, "node", target_out)
+		if not is_shunt then
+			local cur_def = uci_get(shunt_id, "default_node")
+			if not cur_def or cur_def == "" or (cur_def ~= "_direct" and cur_def ~= "_blackhole" and not uci_get(cur_def)) then
+				local seed_def = (g_node ~= "" and uci_get(g_node) and not (uci_get(g_node, "protocol") or ""):find("^_")) and g_node or simple_util.get_first_proxy_node_id()
+				if seed_def then
+					uci_set(shunt_id, "default_node", seed_def)
+				end
+			end
+			local stype = uci_get(shunt_id, "type") or "sing-box"
+			local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
+			if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
+				uci_set("@global[0]", "dns_mode", new_dns_mode)
+			end
+			uci_set("@global[0]", "node", shunt_id)
+		end
+		uci_set("@global[0]", "flush_set", "1")
+		local rem_changes = persist_uci_without_procd_reload()
+		if first_rule_idx then
+			api.sh_uci_reorder(c_config, rid, first_rule_idx, true)
+		end
+		local rel = trigger_background_service_reload()
+		http_write_json({ ok = true, reloaded = rel, uci_changes_count = rem_changes, summary = r_rmk })
+		return
+	end
+
+	-- Domain or IP target (preserve bare IPv6 and strip [IPv6]:port or host:port safely)
+	local clean_v = raw_val:gsub("^%a[%w%+%-%.]*://", ""):gsub("[/%?#].*$", "")
+	if clean_v:sub(1, 1) == "[" then
+		clean_v = clean_v:match("^%[([^%]]+)%]") or clean_v
+	elseif select(2, clean_v:gsub(":", "")) == 1 then
+		clean_v = clean_v:gsub(":%d+$", "")
+	end
+	clean_v = api.trim(clean_v)
+	local is_ip = api.is_ip(clean_v)
+	if not is_ip then
+		clean_v = api.get_std_domain(clean_v):lower()
+		if clean_v == "" or not api.datatypes.hostname(clean_v) then
+			http_write_json({ ok = false, message = i18n.translate("Not valid domain name, please re-enter!") })
+			return
+		end
+	end
+
+	if is_shunt or policy:find("^rule:") then
+		local field = is_ip and "ip_cidrs" or "domains"
+		for _, prid in ipairs({ "spl_pin_direct", "spl_pin_proxy", "spl_pin_block" }) do
+			if uci_get(prid) then
+				local cur = simple_util.to_array(uci_get(prid, field))
+				local kept, changed = {}, false
+				for _, item in ipairs(cur) do
+					if item:lower() == clean_v:lower() then
+						changed = true
+					else
+						kept[#kept + 1] = item
+					end
+				end
+				if changed then
+					if #kept > 0 then uci_set(prid, field, kept) else uci_del(prid, field) end
+				end
+			end
+		end
+
+		local target_rid, target_rmk
+		if policy:find("^rule:") then
+			target_rid = policy:sub(6)
+			local rsec = uci_get(target_rid)
+			if not rsec or rsec[".type"] ~= "simple_shunt_rule" then
+				http_write_json({ ok = false, message = "Target rule not found" })
+				return
+			end
+			target_rmk = rsec.remarks or target_rid
+		end
+		local created_pin = false
+		local pin_anchor_idx = nil
+		if policy:find("^rule:") then
+			-- target_rid & target_rmk already resolved above
+		else
+			local p_node = "_default"
+			if policy == "direct" then
+				target_rid = "spl_pin_direct"
+				target_rmk = i18n.translate("Pinned Direct")
+				p_node = "_direct"
+			elseif policy == "block" then
+				target_rid = "spl_pin_block"
+				target_rmk = i18n.translate("Pinned Block")
+				p_node = "_blackhole"
+			else
+				target_rid = "spl_pin_proxy"
+				target_rmk = i18n.translate("Pinned Proxy")
+				p_node = policy:find("^node:") and policy:sub(6) or "_default"
+			end
+			if not uci_get(target_rid) then
+				created_pin = true
+				local _, after_dev_idx = get_shunt_rule_anchor_indices(target_rid)
+				pin_anchor_idx = after_dev_idx
+				uci:section(c_config, "simple_shunt_rule", target_rid)
+				uci_set(target_rid, "enabled", "1")
+				uci_set(target_rid, "remarks", target_rmk)
+				uci_set(target_rid, "node", p_node)
+			else
+				uci_set(target_rid, "enabled", "1")
+				if policy:find("^node:") then
+					uci_set(target_rid, "node", p_node)
+				end
+			end
+		end
+
+		local arr = simple_util.to_array(uci_get(target_rid, field))
+		local exists = false
+		for _, x in ipairs(arr) do
+			if x:lower() == clean_v:lower() then exists = true; break end
+		end
+		if not exists then
+			arr[#arr + 1] = clean_v
+			uci_set(target_rid, field, arr)
+		end
+		uci_set("@global[0]", "flush_set", "1")
+		local rem_changes = persist_uci_without_procd_reload()
+		if created_pin and pin_anchor_idx then
+			api.sh_uci_reorder(c_config, target_rid, pin_anchor_idx, true)
+		end
+		local rel = trigger_background_service_reload()
+		http_write_json({ ok = true, reloaded = rel, uci_changes_count = rem_changes, summary = clean_v .. " → " .. target_rmk })
+		return
+	end
+
+	-- Non-shunt mode: write directly to /etc/passwall/rules/{direct,proxy,block}_{host,ip}
+	local sfx = is_ip and "_ip" or "_host"
+	local f_direct = "/etc/passwall/rules/direct" .. sfx
+	local f_proxy = "/etc/passwall/rules/proxy" .. sfx
+	local f_block = "/etc/passwall/rules/block" .. sfx
+	modify_rule_list_file(f_direct, clean_v, policy == "direct")
+	modify_rule_list_file(f_block, clean_v, policy == "block")
+	modify_rule_list_file(f_proxy, clean_v, policy ~= "direct" and policy ~= "block")
+	if policy == "direct" then
+		uci_set("@global[0]", "use_direct_list", "1")
+	elseif policy == "block" then
+		uci_set("@global[0]", "use_block_list", "1")
+	else
+		uci_set("@global[0]", "use_proxy_list", "1")
+	end
+	uci_set("@global[0]", "flush_set", "1")
+	local rem_changes = persist_uci_without_procd_reload()
+	local rel = trigger_background_service_reload()
+	local pol_lbl = (policy == "direct") and i18n.translate("Direct List")
+		or ((policy == "block") and i18n.translate("Block List") or i18n.translate("Proxy List"))
+	http_write_json({ ok = true, reloaded = rel, uci_changes_count = rem_changes, summary = clean_v .. " → " .. pol_lbl })
+end
+
+function node_overview_data()
+	local rtt_map = api.read_smart_rtt_map("socks_failover")
+	local loc_map = api.read_node_loc_cache()
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local proxies_data = default_acl_on and clash_api_request("GET", "/proxies") or nil
+	local proxies_map = (proxies_data and type(proxies_data.proxies) == "table") and proxies_data.proxies or nil
+
+	local group_stats = {}
+	local proto_counts = {}
+	local total_normal = 0
+	local total_tested_ok = 0
+
+	uci_foreach("nodes", function(nd)
+		local proto = nd.protocol or ""
+		if not proto:find("^_") and nd.address and nd.address ~= "" then
+			total_normal = total_normal + 1
+			local grp = (nd.group and nd.group ~= "") and nd.group:lower() or "default"
+			local gs = group_stats[grp]
+			if not gs then
+				gs = { total = 0, tested_ok = 0, failed = 0, best_rtt = 0, best_remark = "" }
+				group_stats[grp] = gs
+			end
+			gs.total = gs.total + 1
+			local rec = rtt_map[nd[".name"]]
+			if rec then
+				if rec.stage == "fail" then
+					gs.failed = gs.failed + 1
+				elseif tonumber(rec.rtt) and tonumber(rec.rtt) > 0 then
+					local ms = tonumber(rec.rtt)
+					gs.tested_ok = gs.tested_ok + 1
+					total_tested_ok = total_tested_ok + 1
+					if gs.best_rtt == 0 or ms < gs.best_rtt then
+						gs.best_rtt = ms
+						gs.best_remark = nd.remarks or nd[".name"]
+					end
+				end
+			end
+			local p_lbl = (proto ~= "" and proto:upper()) or (nd.type or "OTHER"):upper()
+			proto_counts[p_lbl] = (proto_counts[p_lbl] or 0) + 1
+		end
+	end)
+
+	local subs = {}
+	uci_foreach("subscribe_list", function(s)
+		local sid = s[".name"]
+		local rmk = s.remark or sid
+		local gs = group_stats[rmk:lower()] or { total = 0, tested_ok = 0, failed = 0, best_rtt = 0, best_remark = "" }
+		local uhost = tostring(s.url or ""):match("^https?://([^/%?:]+)") or ""
+		local exp_ts = tonumber(s.expire_ts or "")
+		local days_left = (exp_ts and exp_ts > 0) and math.floor((exp_ts - os.time()) / 86400) or nil
+		subs[#subs + 1] = {
+			id = sid,
+			remark = rmk,
+			url = s.url or "",
+			host = uhost,
+			node_count = gs.total,
+			tested_ok = gs.tested_ok,
+			failed = gs.failed,
+			best_rtt = gs.best_rtt,
+			best_remark = gs.best_remark,
+			rem_traffic = s.rem_traffic or "",
+			used_traffic = s.used_traffic or "",
+			total_traffic = s.total_traffic or "",
+			used_pct = tonumber(s.used_pct or "") or nil,
+			expired_date = s.expired_date or "",
+			days_left = days_left,
+		}
+	end)
+
+	local node_map = build_node_remark_map()
+	local pools = {}
+	local function push_pool_card(key, label, ptag, cands)
+		local best_id = cands[1]
+		local live_raw = proxies_map and proxies_map[ptag] and proxies_map[ptag].now or nil
+		local active_id = nil
+		if live_raw then
+			active_id = live_raw:match("^spl%-(.+)$") or live_raw:match("^psw%-fo%-(.+)$") or live_raw:match("^psw%-live%-(.+)$") or live_raw
+		end
+		local chosen_id = (active_id and uci_get(active_id)) and active_id or best_id
+		local rec = chosen_id and rtt_map[chosen_id] or nil
+		local rmk = chosen_id and (node_map[chosen_id] or chosen_id) or ""
+		local eff_cc = nil
+		if chosen_id then
+			local cc, is_ver = api.get_node_effective_region(chosen_id, rmk, loc_map)
+			if is_ver then eff_cc = cc end
+		end
+		pools[#pools + 1] = {
+			key = key,
+			label = label,
+			tag = ptag,
+			count = #cands,
+			active_id = chosen_id or "",
+			active_remark = rmk,
+			is_live = (live_raw ~= nil),
+			rtt = (rec and rec.stage ~= "fail" and tonumber(rec.rtt)) or 0,
+			verified_cc = eff_cc,
+		}
+	end
+
+	if not api.is_returnhome_mode() then
+		push_pool_card("_ai_sticky", i18n.translate("AI Anti-Ban Sticky"), "spl-ai-sticky", api.get_ai_sticky_candidates(12))
+		for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+			if dt.key ~= "_auto_keyword" then
+				local ptag = "spl-" .. dt.key:gsub("^_", ""):gsub("_", "-")
+				push_pool_card(dt.key, i18n.translate(dt.label), ptag, api.get_dynamic_shunt_candidates(dt.key, nil, 16))
+			end
+		end
+	end
+
+	http_write_json({
+		ok = true,
+		total_nodes = total_normal,
+		tested_ok = total_tested_ok,
+		subscriptions = subs,
+		pools = pools,
+		protocols = proto_counts,
+	})
+end
+
+function preview_node_outbound()
+	local id = api.trim(http.formvalue("id") or "")
+	local draft_raw = http.formvalue("draft") or ""
+	local node_tbl = {}
+	if id ~= "" and id:match("^[%w_%-]+$") and uci_get(id) then
+		for k, v in pairs(uci_get(id)) do
+			node_tbl[k] = v
+		end
+	end
+	if draft_raw ~= "" then
+		local draft = jsonParse(draft_raw)
+		if type(draft) == "table" then
+			for k, v in pairs(draft) do
+				if type(k) == "string" and not k:find("^%.") then
+					if v == "" then
+						node_tbl[k] = nil
+					else
+						node_tbl[k] = v
+					end
+				end
+			end
+		end
+	end
+	if not node_tbl[".name"] then
+		node_tbl[".name"] = (id ~= "") and id or "preview_node"
+	end
+	node_tbl[".type"] = "nodes"
+	local core_type = tostring(node_tbl.type or "sing-box")
+
+	local ok, res = pcall(function()
+		if core_type == "Xray" then
+			local util_xray = require "luci.passwall.util_xray"
+			local ob = util_xray.gen_outbound(nil, node_tbl, node_tbl.remarks or "preview", nil)
+			return ob
+		else
+			local util_sb = require "luci.passwall.util_sing-box"
+			local ob = util_sb.gen_outbound(nil, node_tbl, node_tbl.remarks or "preview", nil)
+			if type(ob) == "table" then
+				for k, _ in pairs(ob) do
+					if type(k) == "string" and k:sub(1, 1) == "_" then
+						ob[k] = nil
+					end
+				end
+			end
+			return ob
+		end
+	end)
+
+	if not ok or not res then
+		http_write_json({
+			ok = false,
+			core = core_type,
+			message = not ok and tostring(res) or i18n.translate("Incomplete node parameters for outbound generation."),
+		})
+		return
+	end
+	http_write_json({
+		ok = true,
+		core = core_type,
+		json = jsonStringify(res, true),
 	})
 end

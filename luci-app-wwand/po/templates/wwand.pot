@@ -3396,10 +3396,10 @@ msgid ""
 "The LTE cell the modem camps on: band, downlink frequency, EARFCN and PCI."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/wwand/status.js:1071
+#: htdocs/luci-static/resources/view/wwand/status.js:1082
 msgid ""
-"The LTE/5G attach the modem performed, and the 3GPP cause when the network "
-"refused it. Reported separately from registration because the two can fail "
+"The LTE (EPS) attach the modem performed, and the 3GPP cause when the "
+"network refused it. Reported separately from registration because the two can fail "
 "independently — a wrong attach APN registers fine and never attaches"
 msgstr ""
 
