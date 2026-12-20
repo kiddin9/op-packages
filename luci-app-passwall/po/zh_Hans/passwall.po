@@ -4330,3 +4330,15 @@ msgstr "秒切"
 
 msgid "Active"
 msgstr "生效中"
+
+msgid "Region Restricted"
+msgstr "地区受限"
+
+msgid "Exit node region is not supported by this service (HTTP 403)"
+msgstr "当前出口节点所在地区不受该服务支持 (HTTP 403)"
+
+msgid "Connected, but exit IP was denied by target (HTTP 403)"
+msgstr "链路已连通，但当前出口地区或机房 IP 被目标拒绝 (HTTP 403)"
+
+msgid "Restricted"
+msgstr "受限"

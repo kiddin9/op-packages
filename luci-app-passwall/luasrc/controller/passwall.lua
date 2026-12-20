@@ -903,43 +903,87 @@ end
 function connect_status()
 	local e = {}
 	e.use_time = ""
-	local url = http.formvalue("url")
-	if not url or url == "" then
+	local url = http.formvalue("url") or ""
+	if not url:match("^https?://[%w%.%-_~:/%?#@!%$&'%(%)%*%+,;=%%]+$") then
 		http_write_json(e)
 		return
 	end
-	local aliyun = string.find(url, "aliyun")
+	local probe_type = http.formvalue("type") or ""
+	local is_cn_target = (probe_type == "aliyun" or probe_type == "baidu" or probe_type == "china"
+		or url:find("aliyun", 1, true) ~= nil or url:find("baidu", 1, true) ~= nil)
 	local is_rh = api.is_returnhome_mode()
-	local chn_list = uci_get("@global[0]", "chn_list") or "direct"
-	local gfw_list = uci_get("@global[0]", "use_gfw_list") or "1"
-	local proxy_mode = uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local chn_list = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+	local proxy_mode = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
 	local localhost_proxy = uci_get("@global[0]", "localhost_proxy") or "1"
-	local socks_server = (localhost_proxy == "0") and api.get_cache_var("GLOBAL_SOCKS_server") or ""
-	local run_node = api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or ""
+	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "") or ""
 	local is_shunt = (run_node ~= "" and uci_get(run_node, "protocol") == "_shunt")
+	local socks_server = ""
+	if default_acl_on and localhost_proxy == "0" then
+		local live_socks = api.get_cache_var("GLOBAL_SOCKS_server") or ""
+		if is_shunt then
+			socks_server = live_socks
+		else
+			local fo_active = (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+			local fo_is_clash = fo_active and (api.get_cache_var("FAILOVER_BACKEND") == "clash_api")
+			local fo_port = (fo_active and not fo_is_clash) and (api.get_cache_var("FAILOVER_PORT") or "") or ""
+			socks_server = (fo_port ~= "") and ("127.0.0.1:" .. fo_port) or live_socks
+		end
+	end
 	local curl_args = "-A 'Mozilla/5.0' -w '%{http_code}:%{time_pretransfer}:%{time_starttransfer}' " .. util.shellquote(url)
-	if socks_server and socks_server ~= "" then
+	if socks_server ~= "" then
+		local is_global_proxy = (chn_list == "0" and proxy_mode ~= "disable")
 		if is_shunt then
 			-- Simple Shunt's local socks-in executes the full shunt rule engine (both direct and proxied rules)
 			curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
 		elseif is_rh then
-			if (chn_list == "0" and gfw_list == "0" and proxy_mode == "proxy") or aliyun ~= nil then
+			if is_global_proxy or is_cn_target then
 				curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
 			end
-		elseif (chn_list == "0" and gfw_list == "0" and proxy_mode == "proxy") or aliyun == nil then
+		elseif is_global_proxy or not is_cn_target then
 			curl_args = "-x " .. util.shellquote("socks5h://" .. socks_server) .. " " .. curl_args
 		end
 	end
-	local result = luci.sys.exec('curl_result=$(/usr/bin/curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk ' .. curl_args .. '); [ $? -eq 0 ] && printf "%s" "$curl_result"')
+	local is_ai_api_probe = (probe_type == "chatgpt" or probe_type == "claude"
+		or url:find("api.openai.com", 1, true) ~= nil
+		or url:find("api.anthropic.com", 1, true) ~= nil)
+	local body_tmp = is_ai_api_probe and ("/tmp/pw_probe_" .. api.gen_random_char(6)) or "/dev/null"
+	local method_flag = is_ai_api_probe and "" or "-I "
+	local cmd = string.format(
+		'curl_result=$(/usr/bin/curl --connect-timeout 3 --max-time 5 -o %s %s-sk %s); [ $? -eq 0 ] && printf "%%s" "$curl_result"',
+		util.shellquote(body_tmp), method_flag, curl_args
+	)
+	local result = luci.sys.exec(cmd)
+	local body_snip = ""
+	if body_tmp ~= "/dev/null" then
+		local f = io.open(body_tmp, "rb")
+		if f then
+			body_snip = (f:read(2048) or ""):lower()
+			f:close()
+		end
+		os.remove(body_tmp)
+	end
 	local code, pretransfer, starttransfer = result:match("^%s*(%d+):([%d%.]+):([%d%.]+)%s*$")
 	code, pretransfer, starttransfer = tonumber(code), tonumber(pretransfer), tonumber(starttransfer)
 	if code and code > 0 then e.http_code = code end
-	-- A completed HTTP response, including 4xx/5xx, confirms homepage connectivity.
+	-- A completed HTTP response, including 4xx/5xx, confirms connectivity.
 	if code and code >= 200 and code < 600 and pretransfer and pretransfer >= 0 and starttransfer and starttransfer > 0 and starttransfer >= pretransfer then
 		-- HTTP request latency excludes connection and TLS handshakes.
 		e.use_time = string.format("%.2f", (starttransfer - pretransfer) * 1000)
 		e.handshake_time = string.format("%.2f", pretransfer * 1000)
 		e.ping_type = "curl"
+		if is_ai_api_probe and code == 403 then
+			if body_snip:find("unsupported_country", 1, true)
+				or body_snip:find("not supported", 1, true)
+				or body_snip:find("unavailable_region", 1, true)
+				or body_snip:find("unavailable-in-region", 1, true)
+				or body_snip:find("country", 1, true)
+				or body_snip:find("region", 1, true) then
+				e.region_blocked = true
+			else
+				e.access_denied = true
+			end
+		end
 	end
 	http_write_json(e)
 end
