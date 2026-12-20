@@ -2,12 +2,12 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sunxi-tools
 PKG_VERSION:=2026.11.05
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/linux-sunxi/sunxi-tools.git
 PKG_SOURCE_DATE:=2026-11-05
-PKG_SOURCE_VERSION:=60191637fffdfac08cdf5dbe5523afe63af7002d
+PKG_SOURCE_VERSION:=2549daa189bb3559470a667bddfa6e3afbc428bc
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_MIRROR_HASH:=skip
 
