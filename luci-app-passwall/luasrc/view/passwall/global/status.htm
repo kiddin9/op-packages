@@ -733,7 +733,7 @@ end
 			</div>
 
 			<div class="pw-probe-group">
-				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('aliyun', 'https://www.aliyun.com/')" title="<%:HTTP request latency, for reference only%>">
+				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('aliyun', 'https://dns.alidns.com/resolve?name=aliyun.com&amp;type=1&amp;short=1')" title="<%:HTTP request latency, for reference only%>">
 					<svg class="pw-probe-ico" viewBox="0 0 1653 1653" aria-hidden="true">
 						<g transform="translate(0, 314.5)" fill="#F76E05">
 							<path d="M295.63 783.63a74.9 74.9 0 0 1-59.72-72.59V311.81a77.54 77.54 0 0 1 59.72-72.59l370.7-80.34 38.93-158.87H274.85A272.87 272.87 0 0 0 .16 272.87v471.83a276.66 276.66 0 0 0 274.68 274.85h430.42L666.33 861.34zM1374.23.01H940.52l39.59 158.87 370.7 80.34a75.06 75.06 0 0 1 59.72 72.59v399.24a77.87 77.87 0 0 1-59.72 72.59l-370.7 80.34-39.59 158.87h433.72a275.01 275.01 0 0 0 275.67-275.51V272.87A276.17 276.17 0 0 0 1374.23.01z"/>
@@ -781,8 +781,20 @@ end
 			var NODE_LIST_URL = '<%=api.url("node_list")%>';
 			var LIVE_SWITCH_DATA_URL = '<%=api.url("live_switch_data")%>';
 			var LIVE_SWITCH_OUT_URL = '<%=api.url("live_switch_outbound")%>';
+			var PROBE_TARGETS = [
+				{ type: "aliyun", url: "https://dns.alidns.com/resolve?name=aliyun.com&type=1&short=1" },
+				{ type: "google", url: "https://www.google.com/generate_204" },
+				{ type: "chatgpt", url: "https://api.openai.com/v1/models" },
+				{ type: "claude", url: "https://api.anthropic.com/v1/models" }
+			];
 			var ipFetching = false;
 			var ipTimer = null;
+			var lazyProbeTimer = null;
+			var lazyStaggerTimers = [];
+			var lazyDeferredOnHidden = false;
+			var lazyDeferredOnStarting = false;
+			var lazyStartingDeadline = 0;
+			var svcStarting = false;
 			var lastSvcSig = null;
 			var lsData = null;
 			var lsBusy = false;
@@ -1095,6 +1107,7 @@ end
 						}
 						window.pwLoadLiveSwitch(false);
 						scheduleIpRefresh(res.mode === "hot" ? 650 : 2200);
+						scheduleLazyProbes(res.mode === "hot" ? 850 : 2500);
 					})
 					.catch(function() {
 						lsBusy = false;
@@ -1221,6 +1234,69 @@ end
 				}, delayMs || 1200);
 			}
 
+			function clearLazyProbeTimers() {
+				if (lazyProbeTimer) {
+					clearTimeout(lazyProbeTimer);
+					lazyProbeTimer = null;
+				}
+				while (lazyStaggerTimers.length > 0) {
+					clearTimeout(lazyStaggerTimers.pop());
+				}
+				lazyDeferredOnHidden = false;
+				lazyDeferredOnStarting = false;
+			}
+
+			function runIdle(fn) {
+				if (typeof window.requestIdleCallback === "function") {
+					window.requestIdleCallback(fn, { timeout: 1200 });
+				} else {
+					setTimeout(fn, 60);
+				}
+			}
+
+			function runProbesStaggered(stepMs) {
+				clearLazyProbeTimers();
+				var gap = (typeof stepMs === "number" && stepMs >= 0) ? stepMs : 160;
+				PROBE_TARGETS.forEach(function(item, idx) {
+					if (idx === 0 || gap === 0) {
+						window.check_connect(item.type, item.url);
+					} else {
+						lazyStaggerTimers.push(setTimeout(function() {
+							window.check_connect(item.type, item.url);
+						}, idx * gap));
+					}
+				});
+			}
+
+			function scheduleLazyProbes(delayMs) {
+				if (lazyProbeTimer) {
+					clearTimeout(lazyProbeTimer);
+					lazyProbeTimer = null;
+				}
+				lazyProbeTimer = setTimeout(function() {
+					lazyProbeTimer = null;
+					if (document.hidden) {
+						lazyDeferredOnHidden = true;
+						return;
+					}
+					if (svcStarting && Date.now() < lazyStartingDeadline) {
+						lazyDeferredOnStarting = true;
+						scheduleLazyProbes(700);
+						return;
+					}
+					runIdle(function() {
+						runProbesStaggered(160);
+					});
+				}, typeof delayMs === "number" ? delayMs : 550);
+			}
+
+			document.addEventListener("visibilitychange", function() {
+				if (!document.hidden && lazyDeferredOnHidden) {
+					lazyDeferredOnHidden = false;
+					scheduleLazyProbes(250);
+				}
+			});
+
 			XHR.poll(5, '<%=api.url("index_status")%>', null, function(x, data) {
 				if (!data) return;
 				var globalOn = !!data.global_enabled;
@@ -1228,6 +1304,17 @@ end
 				var udpOn = !!data.udp_status;
 				var dnsOn = !!data.dns_mode_status;
 				var starting = globalOn && !tcpOn && !udpOn && !dnsOn;
+				var wasStarting = svcStarting;
+				svcStarting = starting;
+				if (starting && lazyStartingDeadline === 0) {
+					lazyStartingDeadline = Date.now() + 4500;
+				} else if (!starting) {
+					lazyStartingDeadline = 0;
+					if (wasStarting && lazyDeferredOnStarting) {
+						lazyDeferredOnStarting = false;
+						scheduleLazyProbes(350);
+					}
+				}
 
 				window._pwGlobalEnabled = globalOn;
 				setDaemonBadge("status_tcp", "TCP", tcpOn, globalOn, starting);
@@ -1286,6 +1373,9 @@ end
 				} else if (sig !== lastSvcSig) {
 					lastSvcSig = sig;
 					scheduleIpRefresh(1200);
+					if (!starting) {
+						scheduleLazyProbes(1400);
+					}
 					var lsBox = document.getElementById("_pw_liveswitch_box");
 					if (lsBox && lsBox.style.display !== "none") {
 						window.pwLoadLiveSwitch(false);
@@ -1293,7 +1383,17 @@ end
 				}
 			});
 
-			window.pwRefreshIp(false);
+			function initLazyNetworkProbes() {
+				runIdle(function() {
+					scheduleIpRefresh(200);
+					scheduleLazyProbes(550);
+				});
+			}
+			if (document.readyState === "complete") {
+				initLazyNetworkProbes();
+			} else {
+				window.addEventListener("load", initLazyNetworkProbes, { once: true });
+			}
 
 			window.pwJumpRoutingMode = function() {
 				var badge = document.getElementById("pw_route_mode_badge");
@@ -1337,10 +1437,10 @@ end
 			};
 
 			window.pwCheckAllSites = function() {
-				window.check_connect("aliyun", "https://www.aliyun.com/");
-				window.check_connect("google", "https://www.google.com/generate_204");
-				window.check_connect("chatgpt", "https://api.openai.com/v1/models");
-				window.check_connect("claude", "https://api.anthropic.com/v1/models");
+				clearLazyProbeTimers();
+				PROBE_TARGETS.forEach(function(item) {
+					window.check_connect(item.type, item.url);
+				});
 				window.pwRefreshIp(true);
 			};
 
@@ -1364,6 +1464,7 @@ end
 						setDaemonBadge("status_udp", "UDP", false, window._pwGlobalEnabled, window._pwGlobalEnabled);
 						setDaemonBadge("status_dns", "DNS", false, window._pwGlobalEnabled, window._pwGlobalEnabled);
 						scheduleIpRefresh(2200);
+						scheduleLazyProbes(2500);
 					} else {
 						btn.value = window._pwGlobalEnabled ? "<%:Pause Service%>" : "<%:Start Now%>";
 						var errMsg = (res && res.data && res.data.message) ? res.data.message : "<%:Error%>";
@@ -1380,6 +1481,7 @@ end
 				btn.value = "<%:Processing, please wait…%>";
 				XHR.get('<%=api.url("quick_toggle")%>', { act: "restart" }, function() {
 					scheduleIpRefresh(2500);
+					scheduleLazyProbes(2800);
 					setTimeout(function() {
 						btn.disabled = false;
 						btn.value = orig;

@@ -4342,3 +4342,15 @@ msgstr "链路已连通，但当前出口地区或机房 IP 被目标拒绝 (HTT
 
 msgid "Restricted"
 msgstr "受限"
+
+msgid "XUDP UDP/443 policy"
+msgstr "XUDP 的 UDP/443 策略"
+
+msgid "Reject"
+msgstr "拒绝"
+
+msgid "Allow multiplexing"
+msgstr "允许复用"
+
+msgid "Skip multiplexing"
+msgstr "跳过复用"

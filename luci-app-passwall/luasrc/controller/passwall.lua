@@ -538,7 +538,7 @@ function get_chinadns_log()
 	if not flag:match("^[%w_%-]+$") then return end
 	local path = api.TMP_PATH .. "/acl/" .. flag .. "/chinadns_ng.log"
 	if flag ~= "default" then
-		local global_node = uci_get("@global[0]", "node") or "nil"
+		local global_node = api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "nil"
 		local acl_node = uci_get(flag, "node") or "nil"
 		local use_global_config = uci_get(flag, "use_global_config") == "1"
 		if (use_global_config or acl_node == global_node) and uci_get("@global[0]", "enabled") == "1" then
@@ -910,7 +910,7 @@ function connect_status()
 	end
 	local probe_type = http.formvalue("type") or ""
 	local is_cn_target = (probe_type == "aliyun" or probe_type == "baidu" or probe_type == "china"
-		or url:find("aliyun", 1, true) ~= nil or url:find("baidu", 1, true) ~= nil)
+		or url:find("alidns.com", 1, true) ~= nil or url:find("aliyun", 1, true) ~= nil or url:find("baidu", 1, true) ~= nil)
 	local is_rh = api.is_returnhome_mode()
 	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
 	local chn_list = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
@@ -947,8 +947,11 @@ function connect_status()
 	local is_ai_api_probe = (probe_type == "chatgpt" or probe_type == "claude"
 		or url:find("api.openai.com", 1, true) ~= nil
 		or url:find("api.anthropic.com", 1, true) ~= nil)
+	local is_light_get_probe = is_ai_api_probe
+		or url:find("dns.alidns.com/resolve", 1, true) ~= nil
+		or url:find("/generate_204", 1, true) ~= nil
 	local body_tmp = is_ai_api_probe and ("/tmp/pw_probe_" .. api.gen_random_char(6)) or "/dev/null"
-	local method_flag = is_ai_api_probe and "" or "-I "
+	local method_flag = is_light_get_probe and "" or "-I "
 	local cmd = string.format(
 		'curl_result=$(/usr/bin/curl --connect-timeout 3 --max-time 5 -o %s %s-sk %s); [ $? -eq 0 ] && printf "%%s" "$curl_result"',
 		util.shellquote(body_tmp), method_flag, curl_args
