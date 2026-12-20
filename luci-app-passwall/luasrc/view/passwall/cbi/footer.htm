@@ -1,14 +1,89 @@
 <%
 local map = self.map
+local api = map.api
 -%>
 <!-- map footer -->
 <%
 local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_after_save) and true or false
+local menu_changed = map.pw_menu_changed and true or false
 -%>
 <script type="text/javascript">
+	window.pwFlushLuciMenuCache = function() {
+		try {
+			if (window.L && L.ui && L.ui.menu && typeof L.ui.menu.flushCache === "function") {
+				L.ui.menu.flushCache();
+			}
+		} catch (e) {}
+		try {
+			if (window.L && L.session && typeof L.session.setLocalData === "function") {
+				L.session.setLocalData("menu", null);
+			}
+		} catch (e) {}
+		try {
+			var ss = window.sessionStorage;
+			if (ss) {
+				Object.keys(ss).forEach(function(k) {
+					if (k.indexOf("pw_") === 0) return;
+					if (/menu/i.test(k)) {
+						ss.removeItem(k);
+						return;
+					}
+					try {
+						var raw = ss.getItem(k);
+						if (raw && raw.charAt(0) === "{") {
+							var parsed = JSON.parse(raw);
+							if (parsed && typeof parsed === "object" && ("menu" in parsed)) {
+								delete parsed.menu;
+								ss.setItem(k, JSON.stringify(parsed));
+							}
+						}
+					} catch (e2) {}
+				});
+			}
+		} catch (e) {}
+	};
+
 	(function () {
 		var TAB_STORE_KEY = "pw_cbi_tab:" + window.location.pathname;
+		var IS_JS_LUCI = <%= map.is_js_luci and "true" or "false" %>;
 		var IS_APPLYING = <%= is_applying and "true" or "false" %>;
+		var MENU_CHANGED = <%= menu_changed and "true" or "false" %>;
+		if (MENU_CHANGED) {
+			if (IS_JS_LUCI && !IS_APPLYING) {
+				try { sessionStorage.setItem("pw_pending_menu_flush", "1"); } catch (e) {}
+			} else if (!IS_JS_LUCI && IS_APPLYING) {
+				window.pwFlushLuciMenuCache();
+				try {
+					if (sessionStorage.getItem("pw_menu_reloaded") !== "1") {
+						sessionStorage.setItem("pw_menu_reloaded", "1");
+						saveActiveTabs();
+						fetch('<%=api.url("flush_menu_cache")%>', { method: "POST" }).finally(function() {
+							window.pwFlushLuciMenuCache();
+							window.location.replace(window.location.pathname + window.location.search + window.location.hash);
+						});
+					} else {
+						sessionStorage.removeItem("pw_menu_reloaded");
+					}
+				} catch (e) {}
+			}
+		} else {
+			try { sessionStorage.removeItem("pw_menu_reloaded"); } catch (e) {}
+		}
+
+		if (IS_JS_LUCI && !IS_APPLYING) {
+			document.addEventListener("uci-applied", function () {
+				var pending = false;
+				try { pending = (sessionStorage.getItem("pw_pending_menu_flush") === "1"); } catch (e) {}
+				var onMenuPage = /\/passwall\/(other|server)(?:$|\/|\?)/.test(window.location.pathname);
+				if (!pending && !onMenuPage) return;
+				try { sessionStorage.removeItem("pw_pending_menu_flush"); } catch (e) {}
+				saveActiveTabs();
+				fetch('<%=api.url("flush_menu_cache")%>', { method: "POST" }).finally(function () {
+					window.pwFlushLuciMenuCache();
+					window.location.replace(window.location.pathname + window.location.search + window.location.hash);
+				});
+			});
+		}
 
 		function refreshCbiDepends() {
 			if (typeof cbi_d_update === "function") {
@@ -144,12 +219,29 @@ local is_applying = (luci.http.formvalue("cbi.apply") == "1" or map.redirect_aft
 		window.setTimeout(() => {
 			if (tt)
 				window.clearTimeout(tt);
-			L.ui.changes.displayStatus(false);
-			<% if not map.redirect then -%>
-				window.location.replace(window.location.pathname + window.location.search + window.location.hash);
-			<%- else %>
-				window.location.href = "<%=map.redirect%>";
-			<%- end %>
+			var needMenuFlush = <%= menu_changed and "true" or "false" %>;
+			try {
+				if (sessionStorage.getItem("pw_pending_menu_flush") === "1") {
+					needMenuFlush = true;
+					sessionStorage.removeItem("pw_pending_menu_flush");
+				}
+			} catch (e) {}
+			const finishReload = () => {
+				if (needMenuFlush && window.pwFlushLuciMenuCache) {
+					window.pwFlushLuciMenuCache();
+				}
+				L.ui.changes.displayStatus(false);
+				<% if not map.redirect then -%>
+					window.location.replace(window.location.pathname + window.location.search + window.location.hash);
+				<%- else %>
+					window.location.href = "<%=map.redirect%>";
+				<%- end %>
+			};
+			if (needMenuFlush) {
+				fetch('<%=api.url("flush_menu_cache")%>', { method: "POST" }).finally(finishReload);
+			} else {
+				finishReload();
+			}
 		}, 2000);
 	});
 </script>

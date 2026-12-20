@@ -40,21 +40,61 @@ function is_old_uci()
 	return sys.call("grep -E 'require[ \t]*\"uci\"' /usr/lib/lua/luci/model/uci.lua >/dev/null 2>&1") == 0
 end
 
+SINGLETON_STYPES = {
+	global = true,
+	global_other = true,
+	global_delay = true,
+	global_forwarding = true,
+	global_singbox = true,
+	global_xray = true,
+	global_rules = true,
+	global_subscribe = true,
+	global_app = true,
+}
+
+function resolve_uci_section(cursor, config, section, create_if_missing)
+	if type(section) ~= "string" or section:sub(1, 1) ~= "@" then
+		return section
+	end
+	local stype, idx_s = section:match("^@([%w_]+)%[(%d+)%]$")
+	if not stype then
+		return section
+	end
+	local target_idx = tonumber(idx_s) or 0
+	local cur = cursor or uci
+	local found = nil
+	local i = 0
+	cur:foreach(config, stype, function(s)
+		if i == target_idx then
+			found = s[".name"]
+			return false
+		end
+		i = i + 1
+	end)
+	if not found and create_if_missing and target_idx == 0 and SINGLETON_STYPES[stype] then
+		found = cur:add(config, stype)
+	end
+	return found or section
+end
+
 function uci_del(config, section, option)
+	local real_sec = resolve_uci_section(uci, config, section, false)
 	if option then
-		return uci:delete(config, section, option)
+		return uci:delete(config, real_sec, option)
 	else
-		return uci:delete(config, section)
+		return uci:delete(config, real_sec)
 	end
 end
 
 function uci_get(config, section, option)
 	if not section then
 		return uci:get_all(config)
-	elseif option then
-		return uci:get(config, section, option) or nil
+	end
+	local real_sec = resolve_uci_section(uci, config, section, false)
+	if option then
+		return uci:get(config, real_sec, option) or nil
 	else
-		return uci:get_all(config, section)
+		return uci:get_all(config, real_sec)
 	end
 end
 
@@ -63,14 +103,15 @@ function uci_set(config, section, option, value)
 		value = value .. ""
 	end
 	if #value > 0 then
+		local real_sec = resolve_uci_section(uci, config, section, true)
 		if option then
 			if type(value) == "table" then
-				return uci:set_list(config, section, option, value)
+				return uci:set_list(config, real_sec, option, value)
 			else
-				return uci:set(config, section, option, value)
+				return uci:set(config, real_sec, option, value)
 			end
 		else
-			return uci:set(config, section, value)
+			return uci:set(config, real_sec, value)
 		end
 	else
 		return uci_del(config, section, option)
@@ -331,8 +372,81 @@ function sh_uci_reorder(config, section, index, commit)
 	if commit then sh_uci_commit(config) end
 end
 
+function sh_uci_add(config, stype, commit)
+	local _, sid = exec_call("uci -q add " .. util.shellquote(tostring(config)) .. " " .. util.shellquote(tostring(stype)))
+	if commit then sh_uci_commit(config) end
+	return trim(sid or "")
+end
+
 function sh_uci_commit(config)
 	exec_call("uci -q commit " .. util.shellquote(tostring(config)))
+end
+
+function ensure_singleton_sections(types_list)
+	local list = types_list or { "global", "global_other", "global_delay", "global_forwarding", "global_singbox", "global_xray", "global_app" }
+	local cur = require("luci.model.uci").cursor()
+	local added = false
+	for _, st in ipairs(list) do
+		local exists = false
+		cur:foreach(c_config, st, function()
+			exists = true
+			return false
+		end)
+		if not exists then
+			sh_uci_add(c_config, st, false)
+			added = true
+		end
+	end
+	if added then
+		sh_uci_commit(c_config)
+		uci = require("luci.model.uci").cursor()
+	end
+	return added
+end
+
+function is_main_menu_hidden()
+	local cur = require("luci.model.uci").cursor()
+	local hidden = nil
+	cur:foreach(c_config, "global", function(s)
+		hidden = (s.hide_from_luci == "1")
+		return false
+	end)
+	if hidden == nil then
+		hidden = (trim(sh_uci_get(c_config, "@global[0]", "hide_from_luci") or "") == "1")
+	end
+	return hidden == true
+end
+
+function is_server_menu_visible()
+	local cur = require("luci.model.uci").cursor()
+	if cur:get(s_config, "global", "enable") == "1" then
+		return true
+	end
+	local pinned = nil
+	cur:foreach(c_config, "global_other", function(s)
+		if s.show_server_menu ~= nil then
+			pinned = (s.show_server_menu == "1")
+			return false
+		end
+	end)
+	if pinned == nil then
+		cur:foreach(c_config, "global", function(s)
+			if s.show_server_menu ~= nil then
+				pinned = (s.show_server_menu == "1")
+				return false
+			end
+		end)
+	end
+	if pinned == nil then
+		pinned = (trim(sh_uci_get(c_config, "@global_other[0]", "show_server_menu") or "") == "1")
+	end
+	return pinned == true
+end
+
+function flush_luci_menu_cache()
+	sys.call("rm -rf /tmp/luci-indexcache /tmp/luci-indexcache.* /tmp/luci-modulecache /tmp/luci-modulecache.* >/dev/null 2>&1")
+	sys.call("touch -c /usr/lib/lua/luci/controller/passwall.lua >/dev/null 2>&1")
+	sys.call("( /etc/init.d/rpcd reload || killall -HUP rpcd ) </dev/null >/dev/null 2>&1")
 end
 
 function del_cache_var(key)
@@ -2120,6 +2234,9 @@ function set_default_cbi()
 		--Map
 		local Map = cbi.Map
 		local default_init = Map.__init__
+		local default_get = Map.get
+		local default_set = Map.set
+		local default_del = Map.del
 		function Map.__init__(self, config, ...)
 			if not config then config = c_config end
 			default_init(self, config, ...)
@@ -2128,6 +2245,18 @@ function set_default_cbi()
 				self.apply_on_parse = false
 				self.is_js_luci = true
 			end
+		end
+		function Map.get(self, section, option)
+			local real_sec = section and resolve_uci_section(self.uci, self.config, section, false) or section
+			return default_get(self, real_sec, option)
+		end
+		function Map.set(self, section, option, value)
+			local real_sec = section and resolve_uci_section(self.uci, self.config, section, true) or section
+			return default_set(self, real_sec, option, value)
+		end
+		function Map.del(self, section, option)
+			local real_sec = section and resolve_uci_section(self.uci, self.config, section, false) or section
+			return default_del(self, real_sec, option)
 		end
 		function Map.foreach(self, stype, func)
 			self.uci:foreach(self.config, stype, func)

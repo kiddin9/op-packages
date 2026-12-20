@@ -28,9 +28,10 @@ function index()
 	entry({"admin", "services", appname}).dependent = true
 	entry({"admin", "services", appname, "show"}, call("show_menu")).leaf = true
 	entry({"admin", "services", appname, "hide"}, call("hide_menu")).leaf = true
+	entry({"admin", "services", appname, "flush_menu_cache"}, call("flush_menu_cache")).leaf = true
 	entry({"admin", "services", appname, "ip"}, call('check_ip')).leaf = true
 	local e
-	if api.uci_get_c("@global[0]", "hide_from_luci") ~= "1" then
+	if not api.is_main_menu_hidden() then
 		e = entry({"admin", "services", appname}, alias("admin", "services", appname, "settings"), _("Pass Wall"), -1)
 	else
 		e = entry({"admin", "services", appname}, alias("admin", "services", appname, "settings"), nil, -1)
@@ -62,7 +63,7 @@ function index()
 	entry({"admin", "services", appname, "acl_config"}, cbi(appname .. "/client/acl_config")).leaf = true
 
 	--[[ Server (auto-consolidated unless enabled or pinned) ]]
-	if api.uci_get_s("global", "enable") == "1" or api.uci_get_c("@global_other[0]", "show_server_menu") == "1" then
+	if api.is_server_menu_visible() then
 		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index"), _("Server-Side"), 6).leaf = true
 	else
 		entry({"admin", "services", appname, "server"}, cbi(appname .. "/server/index")).leaf = true
@@ -165,16 +166,22 @@ end
 
 function show_menu()
 	api.sh_uci_del(c_config, "@global[0]", "hide_from_luci", true)
-	api.remove("/tmp/luci-*")
-	luci.sys.call("/etc/init.d/rpcd restart >/dev/null")
+	api.flush_luci_menu_cache()
 	http.redirect(api.url())
 end
 
 function hide_menu()
 	api.sh_uci_set(c_config, "@global[0]", "hide_from_luci", "1", true)
-	api.remove("/tmp/luci-*")
-	luci.sys.call("/etc/init.d/rpcd restart >/dev/null")
+	api.flush_luci_menu_cache()
 	http.redirect(luci.dispatcher.build_url("admin", "status", "overview"))
+end
+
+function flush_menu_cache()
+	api.flush_luci_menu_cache()
+	http_write_json({
+		ok = true,
+		server_menu_visible = api.is_server_menu_visible(),
+	})
 end
 
 function link_add_node()

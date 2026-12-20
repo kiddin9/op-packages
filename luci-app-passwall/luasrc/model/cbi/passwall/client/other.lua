@@ -72,6 +72,8 @@ local function detect_dns_backend_override(map_obj, sec)
 	return "auto"
 end
 
+api.ensure_singleton_sections()
+
 m = Map()
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
@@ -696,9 +698,10 @@ o = s_srv:option(Flag, "show_server_menu", translate("Pin Server-Side to Top Men
 o.default = "0"
 o.rmempty = false
 o.write = function(self, section, value)
-	Flag.write(self, section, value)
-	if tostring(value or "0") ~= orig_show_srv_menu then
-		api.remove("/tmp/luci-*")
+	local nv = (tostring(value or "0") == "1") and "1" or "0"
+	Flag.write(self, section, nv)
+	if nv ~= orig_show_srv_menu then
+		self.map.pw_menu_changed = true
 	end
 end
 

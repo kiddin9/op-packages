@@ -17,9 +17,10 @@ local orig_srv_enable = m:get("global", "enable") or "0"
 e = t:option(Flag, "enable", translate("Enable"))
 e.rmempty = false
 e.write = function(self, section, value)
-	Flag.write(self, section, value)
-	if tostring(value or "0") ~= orig_srv_enable then
-		api.remove("/tmp/luci-*")
+	local nv = (tostring(value or "0") == "1") and "1" or "0"
+	Flag.write(self, section, nv)
+	if nv ~= orig_srv_enable then
+		self.map.pw_menu_changed = true
 	end
 end
 

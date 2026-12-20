@@ -68,7 +68,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
 					<% if is_hidden then -%>
 						<span class="pw-pill pw-pill-amber"><span class="pw-pill-dot"></span><%:Hidden from Navigation%></span>
-						<input class="btn cbi-button cbi-button-apply" type="button" onclick="window.location.href = pw_show_url" value="<%:Restore to Main Menu%>" />
+						<input class="btn cbi-button cbi-button-apply" type="button" onclick="if(window.pwFlushLuciMenuCache)window.pwFlushLuciMenuCache(); window.location.href = pw_show_url;" value="<%:Restore to Main Menu%>" />
 					<%- else -%>
 						<span class="pw-pill pw-pill-green"><span class="pw-pill-dot"></span><%:Visible in Main Menu%></span>
 						<input class="btn cbi-button cbi-button-reset" type="button" onclick="pw_hide_menu()" value="<%:Hide from Main Menu%>" />
@@ -276,6 +276,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 
 	function pw_hide_menu() {
 		if (confirm("<%:Are you sure to hide?%>\n<%:Save this recovery URL to restore the menu anytime:%>\n" + pw_show_url) === true) {
+			if (window.pwFlushLuciMenuCache) window.pwFlushLuciMenuCache();
 			window.location.href = pw_hide_url;
 		}
 	}
