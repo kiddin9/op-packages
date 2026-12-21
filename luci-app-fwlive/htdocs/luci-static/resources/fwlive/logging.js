@@ -83,6 +83,10 @@ function toggleFailureNotice(code, fallback) {
 			);
 		case 'lock_failed':
 			return _('Could not acquire the logging lock.');
+		case 'wan_logging_unavailable':
+			return _(
+				'The router could not start this request. An earlier WAN logging change may still be in progress.'
+			);
 		case 'wan_logging_outcome_unknown':
 		case 'rollback_tracking_failed':
 			return _(
@@ -239,7 +243,7 @@ function setLiveText(live, text) {
 }
 
 function updateLiveStatus(live, state) {
-	setLiveText(live, state.loggingNotice || '');
+	setLiveText(live, state.loggingWaiting || state.loggingNotice || '');
 	live.setAttribute(
 		'class',
 		state.loggingNotice
@@ -270,6 +274,8 @@ function blockerCode(state) {
 	const blockers = (state.loggingStatus && state.loggingStatus.blockers) || [];
 	if (blockers.indexOf('wan_status_unavailable') >= 0) return 'wan_status_unavailable';
 	if (blockers.indexOf('wan_zone_limit_exceeded') >= 0) return 'wan_zone_limit_exceeded';
+	if (blockers.indexOf('wan_disable_unconfirmed') >= 0) return 'wan_disable_unconfirmed';
+	if (blockers.indexOf('wan_enable_size_limit') >= 0) return 'wan_enable_size_limit';
 	if (blockers.indexOf('no_wan_zone') >= 0) return 'no_wan_zone';
 	if (
 		blockers.indexOf('nf_log_ipv4_missing') >= 0 ||
@@ -302,6 +308,10 @@ function loggingNoticeClass(state) {
 }
 
 function wanLookupNotice(blocker) {
+	if (blocker === 'wan_disable_unconfirmed')
+		return _('WAN logging is set to off. The firewall reload is unconfirmed.');
+	if (blocker === 'wan_enable_size_limit')
+		return _('To enable logging, keep firewall settings and pending edits within 256 KiB.');
 	if (blocker === 'wan_status_unavailable')
 		return _('WAN logging status unavailable. Check the WAN zone settings.');
 	if (blocker === 'wan_zone_limit_exceeded') return wanScanLimitNotice();
@@ -394,6 +404,24 @@ function renderToolbar(host, state, callbacks) {
 	const blocker = blockerCode(state);
 
 	if (blocker) appendBlockerStatus(host, live, blocker, st);
+	if (blocker === 'wan_disable_unconfirmed') {
+		placeToolbarNode(
+			host,
+			live,
+			E(
+				'button',
+				{
+					'class': 'cbi-button',
+					'type': 'button',
+					'data-fwlive-logging-action': 'disable',
+					'disabled': state.loggingBusy ? true : null,
+					'click': () => callbacks.onDisable()
+				},
+				[state.loggingBusy ? _('Disabling…') : _('Retry Disable')]
+			)
+		);
+		return;
+	}
 	if (blocker === 'wan_status_unavailable') return;
 
 	if (st.wan_log) {

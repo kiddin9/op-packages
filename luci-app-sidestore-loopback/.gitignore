@@ -1,0 +1,12 @@
+# build output
+*.apk
+*.ipk
+bin/
+build_dir/
+releases/
+SHA256SUMS.txt
+
+# editor / OS files
+*~
+*.swp
+.DS_Store

@@ -1,0 +1,4 @@
+config settings 'main'
+	option enabled '0'
+	option target_ip '10.7.0.1'
+	list iface 'br-lan'

@@ -1,0 +1,28 @@
+#!/bin/sh
+[ "${IPKG_NO_SCRIPT}" = "1" ] && exit 0
+[ -s ${IPKG_INSTROOT}/lib/functions.sh ] || exit 0
+. ${IPKG_INSTROOT}/lib/functions.sh
+export root="${IPKG_INSTROOT}"
+export pkgname="luci-app-sidestore-loopback"
+add_group_and_user
+default_postinst
+sysupgrade_conf="${IPKG_INSTROOT}/etc/sysupgrade.conf"
+[ -f "$sysupgrade_conf" ] || : > "$sysupgrade_conf"
+if [ -s "$sysupgrade_conf" ] && [ "$(tail -c 1 "$sysupgrade_conf" | wc -l)" -eq 0 ]; then
+	echo >> "$sysupgrade_conf"
+fi
+for p in \
+	/etc/config/sidestore_loopback \
+	/etc/init.d/sidestore-loopback \
+	/usr/share/luci/menu.d/luci-app-sidestore-loopback.json \
+	/usr/share/rpcd/acl.d/luci-app-sidestore-loopback.json \
+	/www/luci-static/resources/view/sidestore-loopback/overview.js \
+	/etc/rc.d/S95sidestore-loopback
+do
+	grep -qxF "$p" "$sysupgrade_conf" || echo "$p" >> "$sysupgrade_conf"
+done
+[ -n "${IPKG_INSTROOT}" ] || { rm -f /tmp/luci-indexcache.*
+	rm -rf /tmp/luci-modulecache/
+	/etc/init.d/rpcd reload 2>/dev/null
+	exit 0
+}

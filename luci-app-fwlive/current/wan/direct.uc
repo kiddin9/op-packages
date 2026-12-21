@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 'use strict';
+import { listText, zoneSections } from './wan-policy.uc';
 
 // Each transaction has exclusive use of the writer savedir. The observer
 // loads committed configuration and checks the operator's default savedir.
@@ -10,6 +11,17 @@ function privateDirectory(dir, uid, mode) {
 	const info = lstat(dir);
 	assert(info?.type == 'directory' && info.uid === uid && !(info.mode & mode), 'unexpected UCI directory');
 }
+
+// The owner counts operator staging against the same input budget as
+// the committed file. The feed and standalone restore have no such limit.
+export function inputFits(uci, file) {
+	if (!uci.inputLimit)
+		return true;
+	const base = file ?? lstat(uci.config + '/firewall');
+	const delta = lstat(uci.observer + '/firewall');
+	return base?.type === 'file' && (!delta || delta.type === 'file') &&
+	       base.size + (delta?.size ?? 0) <= uci.inputLimit;
+};
 
 function validatePaths(uci, observeOnly) {
 	const config = uci.config, observer = uci.observer, overrides = uci.overrides;
@@ -25,7 +37,7 @@ function validatePaths(uci, observeOnly) {
 		assert(!lstat('/tmp/.uci/firewall') && !lstat('/var/run/uci/firewall'), 'unexpected default UCI state');
 	const file = lstat(config + '/firewall');
 	assert(file?.type == 'file' && file.nlink == 1 && file.uid === uid && file.size > 0 &&
-	       (!fixture || file.size <= 4096), 'unexpected firewall configuration');
+	       (!fixture || file.size <= 4096) && inputFits(uci, file), 'unexpected firewall configuration');
 	for (let dir in observeOnly ? [observer] : [observer, writer]) {
 		const delta = lstat(dir + '/firewall');
 		assert(!delta || (delta.type == 'file' && delta.uid === uid && delta.nlink == 1), 'unexpected delta path');
@@ -91,14 +103,14 @@ function field(value) {
 	if (value === null)
 		return '';
 	if (type(value) == 'array')
-		value = join(' ', value);
+		value = listText(value);
 	if (type(value) != 'string' || index(value, chr(0)) >= 0 || match(value, /[\r\n]/))
 		return null;
 	return value;
 }
 
 function selectZone(ctx) {
-	const all = ctx.get_all('firewall');
+	const all = zoneSections(ctx);
 	if (type(all) != 'object')
 		return null;
 	let wan, binding;
@@ -292,11 +304,17 @@ export function toggleFixture(dir, enable, afterStage) {
 	return stage(uci, view, toggleTarget(view.previous, enable), { afterStage });
 };
 
+export function snapshotMatches(uci, view) {
+	return configBytes(uci) === view.original;
+};
+
 // Restore and rollback need the exact old spelling, including absence.
-export function writeUci(uci, expected, target, identity, hooks) {
+export function writeUci(uci, expected, target, identity, hooks, forecastInput) {
 	const view = inspectUci(uci);
 	if (view.error)
 		return view;
+	if (forecastInput !== null && view.original !== forecastInput)
+		return { error: 'firewall_commit_raced' };
 	if (view.previous !== expected || view.identity !== identity)
 		return { error: 'wan_zone_identity_changed' };
 	return stage(uci, view, target, hooks);

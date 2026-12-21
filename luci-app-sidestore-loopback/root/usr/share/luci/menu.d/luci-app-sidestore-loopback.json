@@ -1,0 +1,12 @@
+{
+	"admin/services/sidestore-loopback": {
+		"title": "SideStore Loopback",
+		"action": {
+			"type": "view",
+			"path": "sidestore-loopback/overview"
+		},
+		"depends": {
+			"acl": [ "luci-app-sidestore-loopback" ]
+		}
+	}
+}

@@ -1,0 +1,11 @@
+{
+	"luci-app-sidestore-loopback": {
+		"description": "Grant access to SideStore Loopback config",
+		"read": {
+			"uci": [ "sidestore_loopback" ]
+		},
+		"write": {
+			"uci": [ "sidestore_loopback" ]
+		}
+	}
+}

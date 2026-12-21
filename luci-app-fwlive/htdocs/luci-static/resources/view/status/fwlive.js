@@ -991,7 +991,23 @@ return view.extend({
 		opts.initialUi();
 
 		try {
-			const res = await opts.call();
+			const timer = setTimeout(() => {
+				if (this.viewDisposed) return;
+				this.loggingWaiting = _(
+					'Still waiting for the router to confirm the WAN logging change.'
+				);
+				this.updateLoggingToolbarUi();
+			}, 8000);
+			let res;
+			try {
+				res = await opts.call();
+			} finally {
+				clearTimeout(timer);
+				if (this.loggingWaiting) {
+					this.loggingWaiting = '';
+					if (!this.viewDisposed) this.updateLoggingToolbarUi();
+				}
+			}
 			if (!res || !res.ok) {
 				this.loggingNotice = opts.failureNotice(res);
 				this.loggingNoticeFail = true;
@@ -1084,6 +1100,7 @@ return view.extend({
 		return {
 			loggingStatus: this.loggingStatus,
 			loggingBusy: this.loggingBusy,
+			loggingWaiting: this.loggingWaiting,
 			loggingNotice: this.loggingNotice,
 			loggingNoticeFail: !!this.loggingNoticeFail,
 			showConsent: this.shouldShowLoggingConsent()
@@ -1104,6 +1121,7 @@ return view.extend({
 			blockers,
 			candidates,
 			this.loggingBusy ? '1' : '0',
+			this.loggingWaiting || '',
 			this.loggingNotice || '',
 			this.loggingNoticeFail ? 'f1' : 'f0',
 			this.shouldShowLoggingConsent() ? 'c1' : 'c0'

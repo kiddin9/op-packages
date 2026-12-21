@@ -71,7 +71,7 @@ function weakDevice(paths) {
 
 // Convert the typed value to the text returned by uci get. The CLI joins
 // list elements with spaces and quotes list elements containing whitespace.
-function legacyValue(value) {
+export function legacyValue(value) {
 	if (type(value) == 'array')
 		value = join(' ', map(value, (item) => {
 			if (match(item, /[ \t\r\n]/))
@@ -79,14 +79,14 @@ function legacyValue(value) {
 			return item;
 		}));
 	return type(value) == 'string' ? rtrim(value, '\n') : '';
-}
+};
 
 // libuci prefers the runtime override and applies the saved firewall delta.
 function fileStamp(info) {
 	return [info.dev?.major, info.dev?.minor, info.inode, info.size, info.mtime, info.ctime];
 }
 
-export function firewallInputStamp(paths, limit) {
+export function firewallInputSnapshot(paths, limit) {
 	paths ??= FIREWALL_INPUTS;
 	limit ??= UCI_INPUT_BYTES;
 
@@ -99,7 +99,16 @@ export function firewallInputStamp(paths, limit) {
 
 	// Best-effort change detection for root-managed files. A matching stamp
 	// does not prove that a same-size in-place edit could not race the load.
-	return sprintf('%J', [!!overlay, fileStamp(base), delta ? fileStamp(delta) : null]);
+	return {
+		stamp: sprintf('%J', [!!overlay, fileStamp(base), delta ? fileStamp(delta) : null]),
+		bytes: base.size + (delta?.size ?? 0)
+	};
+};
+
+// The public worker needs only a stamp. The recovery worker also uses
+// the observed byte count to decide whether Enable is available.
+export function firewallInputStamp(paths, limit) {
+	return firewallInputSnapshot(paths, limit)?.stamp;
 };
 
 function shellShowCanFrame(section) {
@@ -200,7 +209,7 @@ export function loggerReadiness(paths, exact) {
 	return { ipv4, ipv6 };
 };
 
-export function loggingStatus(config, paths) {
+export function loggingStatus(config, paths, pendingStop) {
 	paths ??= PROC_PATHS;
 	const selection = wanSelection(config);
 	const log = legacyValue(selection.section?.log);
@@ -215,6 +224,8 @@ export function loggingStatus(config, paths) {
 		push(blockers, 'wan_status_unavailable');
 	else if (selection.zone == null)
 		push(blockers, selection.error ?? 'no_wan_zone');
+	if (pendingStop && selection.section && !wanLog && pendingStop(selection.section))
+		push(blockers, 'wan_disable_unconfirmed');
 	if (!ipv4)
 		push(blockers, 'nf_log_ipv4_missing');
 	if (!ipv6)

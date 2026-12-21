@@ -1,0 +1,52 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+USE_PROCD=1
+
+IFACE_SET=""
+
+add_iface() {
+	if [ -z "$IFACE_SET" ]; then
+		IFACE_SET="\"$1\""
+	else
+		IFACE_SET="$IFACE_SET, \"$1\""
+	fi
+}
+
+load_rules() {
+	local enabled target_ip
+	config_load sidestore_loopback
+	config_get_bool enabled main enabled 0
+	config_get target_ip main target_ip "10.7.0.1"
+	IFACE_SET=""
+	config_list_foreach main iface add_iface
+
+	nft delete table ip sidestore 2>/dev/null || true
+	[ "$enabled" -eq 1 ] || return 0
+	[ -n "$IFACE_SET" ] || IFACE_SET="\"br-lan\""
+
+	nft -f - << NFT_EOF
+table ip sidestore {
+	chain prerouting {
+		type filter hook prerouting priority -350; policy accept;
+		iifname { $IFACE_SET } ip daddr $target_ip counter ip daddr set ip saddr ip saddr set $target_ip notrack
+	}
+}
+NFT_EOF
+}
+
+start_service() {
+	load_rules
+}
+
+stop_service() {
+	nft delete table ip sidestore 2>/dev/null || true
+}
+
+reload_service() {
+	load_rules
+}
+
+service_triggers() {
+	procd_add_reload_trigger "sidestore_loopback"
+}
