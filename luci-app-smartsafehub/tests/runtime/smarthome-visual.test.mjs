@@ -22,10 +22,12 @@ test('스마트홈 시작 화면은 일러스트와 상태별 안내를 제공�
   assert.match(app, /if \(entry !== 'ready'\) return <SmartHomeWelcome/);
 });
 
-test('스마트홈 본 화면은 관리 센터와 기기 중심 2열 레이아웃을 사용한다', () => {
-  assert.match(app, /스마트홈 관리 센터/);
-  assert.match(app, /SMART HOME CONTROL/);
-  assert.match(app, /PAIR & DISCOVERY/);
+test('스마트홈 본 화면은 간결한 상태 표시와 기기 중심 2열 레이아웃을 사용한다', () => {
+  assert.doesNotMatch(app, /스마트홈 관리 센터|SMART HOME CONTROL|PAIR & DISCOVERY/);
+  assert.doesNotMatch(app, /showAddCard|ssh-home-add/);
+  assert.match(app, /<SectionHeading eyebrow="My Devices"/);
+  assert.match(app, /<SectionHeading eyebrow="Discovery"/);
+  assert.match(app, /discoverySection\.current\?\.focus/);
   assert.match(app, /ssh-home-device-grid grid gap-5 xl:grid-cols-2/);
   assert.match(app, /온습도 센서/);
 });

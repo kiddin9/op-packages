@@ -162,6 +162,8 @@ fi
 
 make_backup "$BACKUP_FILE" 'iptime-ax3000sm' '20260901T010203Z-oldbuild'
 run_helper restore || fail 'validated same-device backup must restore successfully'
+grep -Fq 'set safeshield.config.statistics_consent_version=0' "$UCI_LOG" || fail 'restore must invalidate statistics consent'
+grep -Fq 'set safeshield.config.cloud_client_grants={}' "$UCI_LOG" || fail 'restore must remove old client grants'
 grep -Fxq -- "--restore-backup $BACKUP_FILE" "$SYSUPGRADE_LOG" || \
 	fail 'restore must delegate to sysupgrade --restore-backup'
 [ ! -e "$BACKUP_FILE" ] || fail 'successful restore must delete the uploaded archive'

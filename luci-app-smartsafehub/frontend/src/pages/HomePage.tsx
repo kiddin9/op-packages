@@ -63,6 +63,7 @@ interface HomePageProps {
   lanLoading: boolean;
   loading: boolean;
   onRetry: () => void;
+  onOpenStatisticsPrivacy: () => void;
   safeshield: SafeShieldStatus | null;
   safeshieldError: string | null;
   safeshieldLoading: boolean;
@@ -484,6 +485,7 @@ export function HomePage({
   lanLoading,
   loading,
   onRetry,
+  onOpenStatisticsPrivacy,
   safeshield,
   safeshieldError,
   safeshieldLoading,
@@ -758,6 +760,7 @@ export function HomePage({
             error={statisticsError}
             loading={statisticsLoading}
             nowTimestamp={relativeNow}
+            onOpenPrivacy={onOpenStatisticsPrivacy}
             refreshing={statisticsRefreshing}
           />
 
@@ -870,7 +873,7 @@ export function HomePage({
           title="시스템 상태"
         />
         <div class="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,0.75fr)]">
-          <article class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5 sm:p-6">
+          <article class="ssh-resource-card min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-6">
             <div class="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p class="m-0 text-xs font-extrabold uppercase tracking-[0.16em] text-slate-500">
@@ -892,8 +895,8 @@ export function HomePage({
               </span>
             </div>
 
-            <div class="mt-5 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div class="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+            <div class="ssh-resource-grid mt-5 grid min-w-0 gap-x-4">
+              <div class="ssh-resource-metric flex min-w-0 flex-col border-slate-200">
                 <div class="flex items-center gap-2 text-slate-500">
                   <MemoryIcon class="size-4" />
                   <span class="text-xs font-extrabold">메모리</span>
@@ -921,41 +924,45 @@ export function HomePage({
                   </div>
                 </div>
               </div>
-              <div class="ssh-dashboard-storage-card flex min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4" data-level={disk?.level ?? 'unavailable'}>
+              <div class="ssh-dashboard-storage-card ssh-resource-metric flex min-w-0 flex-col border-slate-200" data-level={disk?.level ?? 'unavailable'}>
                 <div class="flex items-center gap-2 text-slate-500">
                   <DatabaseIcon class="size-4" />
                   <span class="text-xs font-extrabold">디스크</span>
                 </div>
-                <div
-                  class="mt-1 flex justify-center"
-                  role="img"
-                  aria-label={disk
-                    ? `디스크 여유 공간 ${disk.availablePercent}%, ${disk.availableText} 남음, 사용 ${disk.usedText} / 전체 ${disk.totalText}`
-                    : '디스크 저장 공간 확인 불가'}
-                >
-                  <div class="ssh-apps-storage-ring relative grid size-[76px] shrink-0 place-items-center" data-level={disk?.level ?? 'unavailable'}>
-                    <svg aria-hidden="true" class="size-[76px]" viewBox="0 0 96 96">
-                      <circle class="ssh-apps-storage-track" cx="48" cy="48" r="39" />
-                      {disk && disk.availableRatio > 0 ? (
-                        <circle class="ssh-apps-storage-free" cx="48" cy="48" r="39"
-                          stroke-dasharray={`${diskAvailableArc} ${DISK_RING_CIRCUMFERENCE.toFixed(2)}`} />
-                      ) : null}
-                    </svg>
-                    <div class="absolute inset-0 flex items-center justify-center text-center">
-                      <strong class="text-base leading-none font-black text-slate-950">{disk ? `${disk.availablePercent}%` : '—'}</strong>
+                <div class="ssh-resource-disk-detail">
+                  <div
+                    class="mt-1 flex justify-center"
+                    role="img"
+                    aria-label={disk
+                      ? `디스크 여유 공간 ${disk.availablePercent}%, ${disk.availableText} 남음, 사용 ${disk.usedText} / 전체 ${disk.totalText}`
+                      : '디스크 저장 공간 확인 불가'}
+                  >
+                    <div class="ssh-apps-storage-ring relative grid size-[76px] shrink-0 place-items-center" data-level={disk?.level ?? 'unavailable'}>
+                      <svg aria-hidden="true" class="size-[76px]" viewBox="0 0 96 96">
+                        <circle class="ssh-apps-storage-track" cx="48" cy="48" r="39" />
+                        {disk && disk.availableRatio > 0 ? (
+                          <circle class="ssh-apps-storage-free" cx="48" cy="48" r="39"
+                            stroke-dasharray={`${diskAvailableArc} ${DISK_RING_CIRCUMFERENCE.toFixed(2)}`} />
+                        ) : null}
+                      </svg>
+                      <div class="absolute inset-0 flex items-center justify-center text-center">
+                        <strong class="text-base leading-none font-black text-slate-950">{disk ? `${disk.availablePercent}%` : '—'}</strong>
+                      </div>
                     </div>
                   </div>
+                  <div class="min-w-0">
+                    <p class="ssh-apps-storage-available mt-1 mb-0 text-center text-xs font-extrabold text-teal-700">
+                      {disk ? `${disk.availableText} 남음` : '저장 공간 확인 불가'}
+                    </p>
+                    {disk ? (
+                      <p class="mt-1 mb-0 text-center text-[11px] leading-4 font-semibold text-slate-500" title="앱 설치 가능 공간을 기준으로 계산하며 파일시스템 예약 공간이 사용량에 포함될 수 있습니다.">
+                        사용 {disk.usedText} / 전체 {disk.totalText}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
-                <p class="ssh-apps-storage-available mt-1 mb-0 text-center text-xs font-extrabold text-teal-700">
-                  {disk ? `${disk.availableText} 남음` : '저장 공간 확인 불가'}
-                </p>
-                {disk ? (
-                  <p class="mt-1 mb-0 text-center text-[11px] leading-4 font-semibold text-slate-500" title="앱 설치 가능 공간을 기준으로 계산하며 파일시스템 예약 공간이 사용량에 포함될 수 있습니다.">
-                    사용 {disk.usedText} / 전체 {disk.totalText}
-                  </p>
-                ) : null}
               </div>
-              <div class="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+              <div class="ssh-resource-metric flex min-w-0 flex-col border-slate-200">
                 <div class="flex items-center gap-2 text-slate-500">
                   <RouterIcon class="size-4" />
                   <span class="text-xs font-extrabold">시스템 부하</span>
@@ -970,7 +977,7 @@ export function HomePage({
                   </p>
                 </div>
               </div>
-              <div class="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+              <div class="ssh-resource-metric flex min-w-0 flex-col border-slate-200">
                 <div class="flex items-center gap-2 text-slate-500">
                   <ClockIcon class="size-4" />
                   <span class="text-xs font-extrabold">실행 시간</span>

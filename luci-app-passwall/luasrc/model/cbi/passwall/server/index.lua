@@ -39,12 +39,14 @@ s_server.extedit = api.url("server_config", "%s")
 function s_server.create(self, section)
 	local uid = api.gen_random_char()
 	TypedSection.create(self, uid)
+	m.uci:save(m.config)
 	luci.http.redirect(self.extedit:format(uid))
 end
 function s_server.remove(self, section)
 	local o = m:get(section) or {}
 	if o[".type"] == self.sectiontype then
 		m:del(section)
+		m.uci:save(m.config)
 	end
 end
 
@@ -116,6 +118,7 @@ s_user.extedit = api.url("server_user_config", "%s")
 s_user.create = function(e, section)
 	local uid = api.gen_random_char()
 	TypedSection.create(e, uid)
+	m.uci:save(m.config)
 	luci.http.redirect(e.extedit:format(uid))
 end
 s_user.remove = function(self, section)
@@ -138,6 +141,7 @@ s_user.remove = function(self, section)
 			end
 		end)
 		m:del(section)
+		m.uci:save(m.config)
 		luci.http.redirect(api.url("server"))
 	end
 end

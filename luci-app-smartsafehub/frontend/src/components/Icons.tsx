@@ -417,3 +417,21 @@ export function SunIcon(props: IconProps) {
     </IconBase>
   );
 }
+
+export function HumidityIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M12 3c-2 4-7 8-7 12a7 7 0 0 0 14 0c0-4-5-8-7-12Z" />
+      <path d="M9 15a3 3 0 0 0 3 3" />
+    </IconBase>
+  );
+}
+
+export function BatteryIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <rect x="2" y="6" width="17" height="12" rx="2" />
+      <path d="M22 10v4M6 10v4m4-4v4m4-4v4" />
+    </IconBase>
+  );
+}

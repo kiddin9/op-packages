@@ -337,3 +337,18 @@ msgstr "实时查询当前活跃 frpc 进程的后台系统日志，方便您快
 
 msgid "Frp Client Title"
 msgstr "Frp 客户端"
+
+msgid "An error occurred: "
+msgstr "发生错误："
+
+msgid "Applying changes..."
+msgstr "正在应用更改..."
+
+msgid "Failed to restart service."
+msgstr "重启服务失败。"
+
+msgid "Service restarted successfully."
+msgstr "服务重启成功。"
+
+msgid "Settings"
+msgstr "设置"

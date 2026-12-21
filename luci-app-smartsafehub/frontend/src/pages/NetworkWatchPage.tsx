@@ -31,20 +31,6 @@ function observedState(device: NetwatchDevice, data: NetwatchStatus): { label: s
   }
 }
 
-/** Match the collector's risk-first order; older firmware may send an unsorted top-12. */
-function sortObservedDevices(devices: NetwatchDevice[]): NetwatchDevice[] {
-  const rank = (state: NetwatchDevice['state']): number => {
-    switch (state) {
-      case 'anomaly': return 4;
-      case 'watch': return 3;
-      case 'learning': return 2;
-      default: return 1;
-    }
-  };
-  return [...devices].sort((a, b) => rank(b.state) - rank(a.state)
-    || b.connections - a.connections || b.destinations - a.destinations || a.ip.localeCompare(b.ip)).slice(0, 12);
-}
-
 /** The bar compares a count with a learned statistical upper limit, not a security score. */
 function TrafficMetric({ value, limit, name, limited = false }: { value: number; limit?: number | null; name: string; limited?: boolean }) {
   const threshold = typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? limit : null;
@@ -129,7 +115,7 @@ export function NetworkWatchPage({ data, error, loading, onRetry, onSetEnabled, 
     }
   }
   const warnings = recentWarnings(activity);
-  const visibleDevices = sortObservedDevices(data?.devices ?? []);
+  const visibleDevices = (data?.devices ?? []).slice(0, 12);
   const learningCountsAvailable = data?.phase === 'ready' && !data.limited
     && typeof data.trainingReadyDevices === 'number' && Number.isInteger(data.trainingReadyDevices) && data.trainingReadyDevices >= 0
     && typeof data.trainingLearningDevices === 'number' && Number.isInteger(data.trainingLearningDevices) && data.trainingLearningDevices >= 0
@@ -223,7 +209,7 @@ export function NetworkWatchPage({ data, error, loading, onRetry, onSetEnabled, 
         </section>
         {data.limited ? <p role="status" class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">연결 수가 관찰 한도를 초과하여 일부 연결만 집계했습니다. 이번 결과로 이상 여부를 판단하지 않습니다.</p> : null}
         {data.alert ? <p role="status" class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{data.alert.ip} 기기의 외부 연결이 학습된 기준을 3회 연속 초과했거나 초기 학습 중 매우 높게 관찰되었습니다. 정상적인 사용일 수도 있습니다.</p> : null}
-        <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <h2 class="text-base font-extrabold text-slate-900">기기별 외부 연결 현황</h2>
           <p class="mt-1 text-xs text-slate-500">IPv4 외부 연결 스냅샷 · 이상 감지 우선 최대 12대 표시 · 통신 내용 분석 없음</p>
           {visibleDevices.length ? <>
@@ -250,21 +236,21 @@ export function NetworkWatchPage({ data, error, loading, onRetry, onSetEnabled, 
                 })}</tbody>
               </table>
             </div>
-            <div class="mt-4 grid gap-3 lg:hidden" aria-label="모바일 기기별 외부 연결 현황">
+            <div class="ssh-netwatch-mobile mt-4 grid min-w-0 divide-y divide-slate-200 lg:hidden" aria-label="모바일 기기별 외부 연결 현황">
               {visibleDevices.map(device => {
                 const state = observedState(device, data);
                 const hostname = hostnames.get(device.ip);
-                return <article key={device.ip} class="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4">
+                return <article key={device.ip} class="min-w-0 py-4">
                   <div class="flex flex-wrap items-start justify-between gap-2">
-                    <div class="min-w-0"><p class="break-all text-sm font-bold text-slate-800">{hostname || device.ip}</p>
+                    <div class="min-w-0 flex-1 basis-32"><p class="break-all text-sm font-bold text-slate-800">{hostname || device.ip}</p>
                       {hostname ? <p class="mt-0.5 text-xs text-slate-500">{device.ip}</p> : null}
                       {!data.limited ? <p class="mt-1 text-xs text-slate-500">학습 {device.trainingDays ?? 0}일</p> : null}
                     </div>
                     <span class={`inline-flex shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${state.tone}`}>{state.label}</span>
                   </div>
-                  <div class="mt-3 grid grid-cols-2 gap-4 border-t border-slate-200 pt-3">
-                    <div><p class="mb-1 text-xs font-semibold text-slate-500">외부 연결 / 기준</p><TrafficMetric name="외부 연결" value={device.connections} limit={data.limited ? null : (device.baselineConnections ?? null)} limited={data.limited} /></div>
-                    <div><p class="mb-1 text-xs font-semibold text-slate-500">목적지 / 기준</p><TrafficMetric name="외부 목적지" value={device.destinations} limit={data.limited ? null : (device.baselineDestinations ?? null)} limited={data.limited} /></div>
+                  <div class="mt-3 grid min-w-0 grid-cols-2 gap-3">
+                    <div class="min-w-0 [overflow-wrap:anywhere]"><p class="mb-1 text-xs font-semibold text-slate-500">외부 연결 / 기준</p><TrafficMetric name="외부 연결" value={device.connections} limit={data.limited ? null : (device.baselineConnections ?? null)} limited={data.limited} /></div>
+                    <div class="min-w-0 [overflow-wrap:anywhere]"><p class="mb-1 text-xs font-semibold text-slate-500">목적지 / 기준</p><TrafficMetric name="외부 목적지" value={device.destinations} limit={data.limited ? null : (device.baselineDestinations ?? null)} limited={data.limited} /></div>
                   </div>
                 </article>;
               })}

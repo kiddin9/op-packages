@@ -4,6 +4,8 @@ import type {
   SafeShieldStatistics,
   SafeShieldStatisticsBucket,
 } from '../types/safeshield';
+import { DatabaseIcon } from './Icons';
+import { supportsStatisticsPrivacy } from '../utils/statisticsPrivacy';
 import { SafeShieldBlockedBarChart } from './SafeShieldBlockedBarChart';
 
 interface DashboardSafeShieldActivityProps {
@@ -11,6 +13,7 @@ interface DashboardSafeShieldActivityProps {
   error: string | null;
   loading: boolean;
   nowTimestamp: number;
+  onOpenPrivacy: () => void;
   refreshing: boolean;
 }
 
@@ -68,6 +71,7 @@ export function DashboardSafeShieldActivity({
   error,
   loading,
   nowTimestamp,
+  onOpenPrivacy,
   refreshing,
 }: DashboardSafeShieldActivityProps) {
   let content: ComponentChildren;
@@ -80,6 +84,18 @@ export function DashboardSafeShieldActivity({
         SafeShield 보호 활동을 불러오지 못했습니다. SafeShield 페이지에서 상태를 확인해 주세요.
       </EmptyActivity>
     );
+  } else if (data && supportsStatisticsPrivacy(data) && !data.enabled) {
+    content = (
+      <div class="mt-5 flex min-h-52 flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-5 text-center">
+        <span class="grid size-12 place-items-center rounded-full bg-teal-50 text-teal-700"><DatabaseIcon class="size-6" /></span>
+        <h4 class="m-0 text-base font-black text-slate-950">SafeShield의 보호 활동을 확인해 보세요.</h4>
+        <p class="m-0 max-w-lg text-sm leading-6 text-slate-600">통계를 사용하면 차단 건수, 차단율과 기기별 보호 현황을 확인할 수 있습니다.</p>
+        <button type="button" class="rounded-xl bg-teal-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" disabled={error !== null} onClick={onOpenPrivacy}>보호 통계 설정하기</button>
+        <p class="m-0 text-xs text-slate-500">통계를 사용하지 않아도 DNS 차단 기능은 이용할 수 있습니다.</p>
+      </div>
+    );
+  } else if (data?.enabled && !data.available) {
+    content = <EmptyActivity>보호 통계를 집계하고 있습니다. 첫 통계가 수집되면 차단 현황을 확인할 수 있습니다.</EmptyActivity>;
   } else if (!data || !data.available) {
     content = (
       <EmptyActivity>
@@ -89,7 +105,7 @@ export function DashboardSafeShieldActivity({
   } else if (!data.enabled) {
     content = (
       <EmptyActivity>
-        통계 수집이 꺼져 있습니다. SafeShield 페이지에서 통계를 켜면 최근 24시간 활동이 표시됩니다.
+        통계 수집이 꺼져 있습니다. 개인정보 안내를 지원하는 최신 SmartSafeHub와 SafeShield로 업데이트해 주세요.
       </EmptyActivity>
     );
   } else {

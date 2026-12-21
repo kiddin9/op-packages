@@ -180,7 +180,7 @@
 
 	function lv_style2Css(styleDeclaration, properties) {
 		const cssRules = properties.map(prop => {
-			const kebabCaseProp = lv_camelToKebab(prop);[1, 5]
+			const kebabCaseProp = lv_camelToKebab(prop);
 			const value = styleDeclaration[prop]
 			if (value) {
 				return `${kebabCaseProp}: ${value};`
@@ -707,7 +707,7 @@
 
 			data.ungrouped.forEach(item => {
 				html += `
-					<li data-key="${item.key}"
+					<li data-key="${lv_escape_html(String(item.key))}"
 						data-node-name="${lv_escape_html(item.label.toLowerCase())}"
 						class="list-item">
 						<span class="lv-item-label" style="margin-left:12px;">
@@ -738,7 +738,7 @@
 
 			items.forEach(item => {
 				html += `
-				<li data-key="${item.key}"
+				<li data-key="${lv_escape_html(String(item.key))}"
 					data-node-name="${lv_escape_html(item.label.toLowerCase())}"
 					class="lv-group-item">
 					<span class="lv-item-label" title="${lv_escape_html(item.label)}">

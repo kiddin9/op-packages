@@ -11,7 +11,7 @@ LUCI_DEPENDS:=+luci-base +rpcd-mod-iwinfo +luci-lib-uqr
 
 # Keep upgrades from the QWRT package (2026.10.25-2) monotonic.
 PKG_VERSION:=2026.12.18
-PKG_RELEASE:=43
+PKG_RELEASE:=44
 PKG_LICENSE:=Apache-2.0
 
 include $(TOPDIR)/feeds/luci/luci.mk

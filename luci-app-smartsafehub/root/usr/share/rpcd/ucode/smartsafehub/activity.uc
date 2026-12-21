@@ -14,7 +14,6 @@ import {
 } from './core.uc';
 
 const ACTIVITY_HISTORY_FILE = '/tmp/smartsafehub/activity-history.jsonl';
-const LEGACY_EVENTS_FILE = '/tmp/smartsafehub/events.jsonl';
 const ACTIVITY_SYNC_STATE_FILE = '/tmp/smartsafehub/activity-sync.json';
 const DEVICE_STATE_FILE = '/tmp/smartsafehub/device.json';
 const ACTIVITY_SYNC_HELPER = '/usr/libexec/smartsafehub-activity-sync';
@@ -187,14 +186,7 @@ function read_cloud_sync() {
 }
 
 function read_history_file() {
-	let raw = fs.readfile(ACTIVITY_HISTORY_FILE);
-	if (raw == null) {
-		// 0.2.19-r8 used events.jsonl as both the future Cloud outbox and the
-		// only local history. Keep those already collected events visible after
-		// upgrading, while new events are written to the dedicated history file.
-		raw = fs.readfile(LEGACY_EVENTS_FILE);
-	}
-
+	const raw = fs.readfile(ACTIVITY_HISTORY_FILE);
 	if (raw == null || length(raw) == 0) {
 		return [];
 	}

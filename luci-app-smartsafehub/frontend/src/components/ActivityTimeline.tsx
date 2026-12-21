@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 
 import { formatNumber, formatTimestamp } from '../app/format';
+import { activityDays } from '../utils/activityDays';
 import type { ActivityEvent, ActivityEventSeverity } from '../types/activity';
 import {
   AlertIcon,
@@ -427,11 +428,6 @@ function timeLabel(timestamp: number): string {
   }).format(date);
 }
 
-function dateKey(timestamp: number): string {
-  const date = new Date(timestamp * 1000);
-  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-}
-
 function dateHeading(timestamp: number): string {
   const date = new Date(timestamp * 1000);
   const now = new Date();
@@ -472,53 +468,54 @@ export function ActivityTimeline({
     );
   }
 
-  let previousDate = '';
+  const renderEvent = (event: ActivityEvent) => {
+    const presentation = activityPresentation(event);
+    const tone = severityTone(event.severity);
+    return (
+      <article key={event.eventId}
+        class={`relative flex min-w-0 gap-3 ${
+          compact
+            ? 'py-0'
+            : 'border-b border-slate-100 px-1 py-3 last:border-b-0 hover:bg-slate-50 sm:px-2'
+        }`}
+      >
+        <div class="w-12 shrink-0 pt-1 text-xs font-bold tabular-nums text-slate-400">
+          <time dateTime={new Date(event.occurredAt * 1000).toISOString()} title={formatTimestamp(event.occurredAt)}>
+            {timeLabel(event.occurredAt)}
+          </time>
+        </div>
+        <span
+          class={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-full ring-1 ring-inset ${tone.surface}`}
+        >
+          {tone.icon}
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="m-0 text-sm font-black leading-5 text-slate-950">{presentation.title}</p>
+          {presentation.description ? (
+            <p class="mt-1 mb-0 break-words text-xs font-medium leading-5 text-slate-500">
+              {presentation.description}
+            </p>
+          ) : null}
+        </div>
+      </article>
+    );
+  };
+
+  if (compact) {
+    return <div class="space-y-2">{events.map(renderEvent)}</div>;
+  }
 
   return (
-    <div class={compact ? 'space-y-2' : 'space-y-1'}>
-      {events.map((event) => {
-        const presentation = activityPresentation(event);
-        const tone = severityTone(event.severity);
-        const currentDate = dateKey(event.occurredAt);
-        const showDate = !compact && currentDate !== previousDate;
-        previousDate = currentDate;
-
-        return (
-          <div key={event.eventId}>
-            {showDate ? (
-              <p class="mt-5 mb-2 first:mt-0 text-xs font-black text-slate-500">
-                {dateHeading(event.occurredAt)}
-              </p>
-            ) : null}
-            <article
-              class={`relative flex min-w-0 gap-3 ${
-                compact
-                  ? 'border-b border-slate-100 py-3 first:pt-0 last:border-b-0 last:pb-0'
-                  : 'rounded-xl px-2 py-3 hover:bg-slate-50'
-              }`}
-            >
-              <div class="w-12 shrink-0 pt-1 text-xs font-bold tabular-nums text-slate-400">
-                <time dateTime={new Date(event.occurredAt * 1000).toISOString()} title={formatTimestamp(event.occurredAt)}>
-                  {timeLabel(event.occurredAt)}
-                </time>
-              </div>
-              <span
-                class={`mt-0.5 grid size-8 shrink-0 place-items-center rounded-full ring-1 ring-inset ${tone.surface}`}
-              >
-                {tone.icon}
-              </span>
-              <div class="min-w-0 flex-1">
-                <p class="m-0 text-sm font-black leading-5 text-slate-950">{presentation.title}</p>
-                {presentation.description ? (
-                  <p class="mt-1 mb-0 break-words text-xs font-medium leading-5 text-slate-500">
-                    {presentation.description}
-                  </p>
-                ) : null}
-              </div>
-            </article>
-          </div>
-        );
-      })}
+    <div class="divide-y divide-slate-200">
+      {activityDays(events).map(({ key, items }) => (
+        <section key={key} class="grid min-w-0 gap-x-4 py-3 first:pt-0 last:pb-0 md:grid-cols-[10rem_minmax(0,1fr)]">
+          <h3 class="m-0 flex flex-wrap items-baseline gap-x-2 self-start text-sm font-black text-slate-800 md:pt-3">
+            {dateHeading(items[0]!.occurredAt)}
+            <span class="text-xs font-bold text-teal-700">{formatNumber(items.length)}건</span>
+          </h3>
+          <div class="min-w-0">{items.map(renderEvent)}</div>
+        </section>
+      ))}
     </div>
   );
 }

@@ -10,8 +10,8 @@ const callGetStatus = rpc.declare({ object: 'tailscale', method: 'get_status', e
 const callGetSettings = rpc.declare({ object: 'tailscale', method: 'get_settings', expect: { } });
 const callDoLogin = rpc.declare({ object: 'tailscale', method: 'do_login', params: ['form_data'] });
 const callDoLogout = rpc.declare({ object: 'tailscale', method: 'do_logout' });
-const callGetSubroutes = rpc.declare({ object: 'tailscale', method: 'get_subroutes', expect: { routes: [] } });
-const callGetLogs = rpc.declare({ object: 'tailscale', method: 'get_logs', expect: { logs: [] } });
+const callGetSubroutes = rpc.declare({ object: 'tailscale', method: 'get_subroutes', expect: { } });
+const callGetLogs = rpc.declare({ object: 'tailscale', method: 'get_logs', expect: { } });
 const callReloadSettings = rpc.declare({ object: 'tailscale', method: 'reload_settings' });
 const callRestart = rpc.declare({ object: 'tailscale', method: 'restart' });
 
@@ -562,31 +562,38 @@ return view.extend({
 
 		let lastStatus = status.status || null;
 		let logsLoaded = false;
+		let rootNode = null;
+
+		function queryEl(id) {
+			return (rootNode || document).querySelector('#' + id);
+		}
 
 		function applyStatusDom(res) {
-			const viewNode = document.getElementById('service_status_display');
+			const viewNode = queryEl('service_status_display');
 			if (viewNode) {
 				viewNode.replaceChildren(renderStatus(res));
 			}
-			const devicesView = document.getElementById('tailscale_devices_display');
+			const devicesView = queryEl('tailscale_devices_display');
 			if (devicesView) {
 				devicesView.replaceChildren(renderDevices(res));
 			}
 		}
 
 		function loadLogsNow() {
-			const display = document.getElementById('tailscale_logs_display');
+			const display = queryEl('tailscale_logs_display');
 			if (display) {
 				display.replaceChildren(E('em', {}, _('Collecting data ...')));
 			}
 			return callGetLogs().then(function(res) {
-				if (display) {
-					display.replaceChildren(renderLogs(res));
+				const target = queryEl('tailscale_logs_display');
+				if (target) {
+					target.replaceChildren(renderLogs(res));
 				}
 				logsLoaded = true;
 			}).catch(function(err) {
-				if (display) {
-					display.replaceChildren(E('em', {}, _('Failed to load logs: %s').format(err.message || _('Unknown error'))));
+				const target = queryEl('tailscale_logs_display');
+				if (target) {
+					target.replaceChildren(E('em', {}, _('Failed to load logs: %s').format(err.message || _('Unknown error'))));
 				}
 			});
 		}
@@ -741,12 +748,27 @@ return view.extend({
 		};
 
 		return map.render().then(function(node) {
-			node.addEventListener('cbi-tab-active', function(ev) {
-				const tabName = (ev && ev.detail && ev.detail.tab) ? String(ev.detail.tab) : '';
+			rootNode = node;
+			const handleTabActivated = function(tabName) {
 				if (tabName === 'logs' && !logsLoaded) {
+					logsLoaded = true;
 					loadLogsNow();
 				}
+			};
+
+			// LuCI ui.js 派发的 cbi-tab-active 默认 bubbles=false，必须使用捕获阶段监听
+			node.addEventListener('cbi-tab-active', function(ev) {
+				const tabName = (ev && ev.detail && ev.detail.tab) ? String(ev.detail.tab) : '';
+				if (tabName) handleTabActivated(tabName);
+			}, true);
+
+			window.requestAnimationFrame(function() {
+				node.querySelectorAll('[data-tab][data-tab-active="true"]').forEach(function(pane) {
+					const tabName = pane.getAttribute('data-tab');
+					if (tabName) handleTabActivated(tabName);
+				});
 			});
+
 			return node;
 		});
 	},

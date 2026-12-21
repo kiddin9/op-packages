@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=smartdns
 PKG_VERSION:=48.5
-PKG_RELEASE:=14
+PKG_RELEASE:=15
 
 PKG_SOURCE_VERSION:=2cfe33407d6effb547759c97b775940f0407ff96
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_SOURCE_VERSION).tar.gz
@@ -30,9 +30,14 @@ PKG_BUILD_PARALLEL:=1
 
 # node compile is slow, so do not use it, download node manually.
 # PACKAGE_smartdns-ui:node/host
-PKG_BUILD_DEPENDS:=PACKAGE_smartdns-ui:rust/host
+ifneq ($(wildcard $(INCLUDE_DIR)/rust-package.mk),)
+  RUST_MK_DIR:=$(INCLUDE_DIR)
+else
+  RUST_MK_DIR:=$(TOPDIR)/feeds/packages/lang/rust
+  PKG_BUILD_DEPENDS+=PACKAGE_smartdns-ui:rust/host
+endif
 
-include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk
+include $(RUST_MK_DIR)/rust-package.mk
 include $(INCLUDE_DIR)/package.mk
 
 MAKE_VARS += VER=$(PKG_VERSION)

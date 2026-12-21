@@ -9,7 +9,9 @@ SYSUPGRADE_BIN="${SMARTSAFEHUB_BACKUP_SYSUPGRADE_BIN:-/sbin/sysupgrade}"
 TAR_BIN="${SMARTSAFEHUB_BACKUP_TAR_BIN:-/bin/tar}"
 REBOOT_BIN="${SMARTSAFEHUB_BACKUP_REBOOT_BIN:-/sbin/reboot}"
 REBOOT_DELAY_S="${SMARTSAFEHUB_BACKUP_REBOOT_DELAY_S:-2}"
+SAFESHIELD_INIT="${SMARTSAFEHUB_BACKUP_SAFESHIELD_INIT:-/etc/init.d/safeshield}"
 UCI_BIN="${SMARTSAFEHUB_BACKUP_UCI_BIN:-/sbin/uci}"
+UBUS_BIN="${SMARTSAFEHUB_BACKUP_UBUS_BIN:-/bin/ubus}"
 JSONFILTER_BIN="${SMARTSAFEHUB_BACKUP_JSONFILTER_BIN:-/usr/bin/jsonfilter}"
 FIRMWARE_METADATA_FILE="${SMARTSAFEHUB_BACKUP_FIRMWARE_METADATA_FILE:-/usr/share/smartsafehub/firmware.json}"
 ROM_FIRMWARE_METADATA_FILE="${SMARTSAFEHUB_BACKUP_ROM_FIRMWARE_METADATA_FILE:-/rom/usr/share/smartsafehub/firmware.json}"
@@ -259,14 +261,39 @@ sync_firmware_identity() {
 }
 
 perform_restore() {
-	local validation_status=0
+	local validation_status=0 consent_events consent_epoch
 
 	validate_backup || validation_status=$?
 	[ "$validation_status" -eq 0 ] || return "$validation_status"
 	restore_is_busy && return 75
 
+	# Commit withdrawal before restoring, then preserve only this router's own
+	# pending events. Never replay a consent queue from the archive.
+	if [ "$("$UCI_BIN" -q get safeshield.config.cloud_statistics_enabled 2>/dev/null || true)" = 1 ]; then
+		"$UBUS_BIN" call safeshield config_update '{"consent_version":2,"values":{"statistics_enabled":false,"cloud_statistics_enabled":false,"cloud_names_enabled":false,"cloud_clients":[]}}' >/dev/null || return 1
+		[ "$("$UCI_BIN" -q get safeshield.config.cloud_statistics_enabled 2>/dev/null || true)" = 0 ] || return 1
+	fi
+	consent_events="$("$UCI_BIN" -q get safeshield.config.statistics_consent_events 2>/dev/null || true)"
+	[ -n "$consent_events" ] || consent_events='[]'
+	consent_epoch="$(numeric_or_zero "$("$UCI_BIN" -q get safeshield.config.statistics_consent_epoch 2>/dev/null || true)")"
+
+	# A restored config must not resume an old owner's statistics grant.
+	if [ -x "$SAFESHIELD_INIT" ]; then
+		"$SAFESHIELD_INIT" stop >/dev/null 2>&1 || return 1
+	fi
 	if ! "$SYSUPGRADE_BIN" --restore-backup "$BACKUP_FILE" >/dev/null 2>&1; then
+		if [ -x "$SAFESHIELD_INIT" ]; then "$SAFESHIELD_INIT" start >/dev/null 2>&1 || true; fi
 		return 1
+	fi
+	if "$UCI_BIN" -q get safeshield.config >/dev/null 2>&1; then
+		for option in statistics_enabled cloud_statistics_enabled cloud_names_enabled statistics_consent_version statistics_consent_at local_statistics_consent_at cloud_statistics_consent_at; do
+			"$UCI_BIN" -q set "safeshield.config.$option=0" || return 1
+		done
+		"$UCI_BIN" -q set 'safeshield.config.cloud_client_grants={}' || return 1
+		"$UCI_BIN" -q set "safeshield.config.statistics_consent_events=$consent_events" || return 1
+		"$UCI_BIN" -q set "safeshield.config.statistics_consent_epoch=$consent_epoch" || return 1
+		"$UCI_BIN" -q set 'safeshield.config.statistics_consent_binding=' || return 1
+		"$UCI_BIN" -q commit safeshield || return 1
 	fi
 
 	# A backup can carry an older cached firmware identity in /etc/config.

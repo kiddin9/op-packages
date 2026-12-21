@@ -99,10 +99,14 @@ function uci_get(config, section, option)
 end
 
 function uci_set(config, section, option, value)
-	if type(value) == "number" then
-		value = value .. ""
+	if value == nil or value == false then
+		return option and uci_del(config, section, option) or nil
+	elseif value == true then
+		value = "1"
+	elseif type(value) == "number" then
+		value = tostring(value)
 	end
-	if #value > 0 then
+	if (type(value) == "string" or type(value) == "table") and #value > 0 then
 		local real_sec = resolve_uci_section(uci, config, section, true)
 		if option then
 			if type(value) == "table" then
@@ -113,7 +117,7 @@ function uci_set(config, section, option, value)
 		else
 			return uci:set(config, real_sec, value)
 		end
-	else
+	elseif option then
 		return uci_del(config, section, option)
 	end
 end
@@ -472,7 +476,7 @@ end
 
 function exec_call(cmd)
 	math.randomseed(os.time())
-	local tag = "\x01__RC__" .. tostring(math.random(100000, 999999)) .. "\x01"
+	local tag = "\001__RC__" .. tostring(math.random(100000, 999999)) .. "\001"
 	local f = io.popen('(' .. cmd .. ') 2>&1; printf "\\n' .. tag .. '%d" "$?"')
 	local out = f:read("*a") or ""
 	f:close()
@@ -1174,45 +1178,46 @@ function get_valid_nodes()
 				else
 					other_nodes[#other_nodes + 1] = e
 				end
-			end
-			local port = e.port or e.hysteria_hop or e.hysteria2_hop
-			local is_realm = (e.type == "Hysteria2" or e.protocol == 'hysteria2') and e.hysteria2_realms or nil
-			if (port and e.address) or is_realm then
-				local address = e.address
-				if is_ip(address) or datatypes.hostname(address) or is_realm then
-					if (e.type == "sing-box" or e.type == "Xray") and e.protocol then
-						local protocol = e.protocol
-						if protocol == "vmess" then
-							protocol = "VMess"
-						elseif protocol == "vless" then
-							protocol = "VLESS"
-						elseif protocol == "shadowsocks" then
-							protocol = "SS"
-						elseif protocol == "shadowsocksr" then
-							protocol = "SSR"
-						elseif protocol == "wireguard" then
-							protocol = "WG"
-						elseif protocol == "hysteria" then
-							protocol = "HY"
-						elseif protocol == "hysteria2" then
-							protocol = "HY2"
-						elseif protocol == "anytls" then
-							protocol = "AnyTLS"
-						elseif protocol == "ssh" then
-							protocol = "SSH"
-						else
-							protocol = protocol:gsub("^%l",string.upper)
+			elseif not (e.protocol and e.protocol:find("^_")) then
+				local port = e.port or e.hysteria_hop or e.hysteria2_hop
+				local is_realm = (e.type == "Hysteria2" or e.protocol == 'hysteria2') and (e.hysteria2_realms == "1") or nil
+				if (port and e.address) or is_realm then
+					local address = e.address
+					if is_ip(address) or datatypes.hostname(address) or is_realm then
+						if (e.type == "sing-box" or e.type == "Xray") and e.protocol then
+							local protocol = e.protocol
+							if protocol == "vmess" then
+								protocol = "VMess"
+							elseif protocol == "vless" then
+								protocol = "VLESS"
+							elseif protocol == "shadowsocks" then
+								protocol = "SS"
+							elseif protocol == "shadowsocksr" then
+								protocol = "SSR"
+							elseif protocol == "wireguard" then
+								protocol = "WG"
+							elseif protocol == "hysteria" then
+								protocol = "HY"
+							elseif protocol == "hysteria2" then
+								protocol = "HY2"
+							elseif protocol == "anytls" then
+								protocol = "AnyTLS"
+							elseif protocol == "ssh" then
+								protocol = "SSH"
+							else
+								protocol = protocol:gsub("^%l",string.upper)
+							end
+							type_name = type_name .. " " .. protocol
 						end
-						type_name = type_name .. " " .. protocol
-					end
-					if is_ipv6(address) then address = get_ipv6_full(address) end
-					type_name = is_realm and type_name .. " Realm" or type_name
-					e["remark"] = trim("%s：[%s]" % {type_name, e.remarks})
-					e.node_type = "normal"
-					if not e.group or e.group == "" then
-						default_nodes[#default_nodes + 1] = e
-					else
-						other_nodes[#other_nodes + 1] = e
+						if is_ipv6(address) then address = get_ipv6_full(address) end
+						type_name = is_realm and type_name .. " Realm" or type_name
+						e["remark"] = trim("%s：[%s]" % {type_name, e.remarks})
+						e.node_type = "normal"
+						if not e.group or e.group == "" then
+							default_nodes[#default_nodes + 1] = e
+						else
+							other_nodes[#other_nodes + 1] = e
+						end
 					end
 				end
 			end
@@ -1300,7 +1305,7 @@ function get_node_remarks(n)
 				end
 				type_name = type_name .. " " .. protocol
 			end
-			if (n.type == "Hysteria2" or n.protocol == 'hysteria2') and n.hysteria2_realms then
+			if (n.type == "Hysteria2" or n.protocol == 'hysteria2') and n.hysteria2_realms == "1" then
 				type_name = type_name .. " Realm"
 			end
 			remarks = trim("%s：[%s]" % {type_name, n.remarks})
@@ -1600,7 +1605,14 @@ local function exec(cmd, args, writer, timeout)
 			local starttime = os.time()
 			while true do
 				if timeout and os.difftime(os.time(), starttime) >= timeout then
+					fdi:close()
 					nixio.kill(pid, nixio.const.SIGTERM)
+					nixio.nanosleep(0, 100000000)
+					local wpid = nixio.waitpid(pid, "nohang")
+					if not wpid then
+						nixio.kill(pid, 9)
+						pcall(nixio.waitpid, pid)
+					end
 					return 1
 				end
 
@@ -1613,11 +1625,15 @@ local function exec(cmd, args, writer, timeout)
 
 				local wpid, stat, code = nixio.waitpid(pid, "nohang")
 
-				if wpid and stat == "exited" then return code end
+				if wpid and stat == "exited" then
+					fdi:close()
+					return code
+				end
 
 				if not writer and timeout then nixio.nanosleep(1) end
 			end
 		else
+			fdi:close()
 			local wpid, stat, code = nixio.waitpid(pid)
 			return wpid and stat == "exited" and code
 		end
@@ -3370,7 +3386,9 @@ function singbox_has_clash_api(bin_path)
 end
 
 function get_clash_api_candidates(main_node, max_count)
-	max_count = tonumber(max_count) or 20
+	local ram_mb = get_total_ram_mb()
+	local def_max = (ram_mb <= 256) and 12 or 24
+	max_count = tonumber(max_count) or def_max
 	local pool = get_failover_backup_nodes_list(main_node, true)
 	local rtt_map = read_smart_rtt_map("socks_failover")
 	local out = {}
@@ -3379,7 +3397,7 @@ function get_clash_api_candidates(main_node, max_count)
 	local function try_push(nid)
 		if not nid or nid == "" or seen[nid] or #out >= max_count then return end
 		local sec = uci_get_c(nid)
-		if is_singbox_native_node(sec) and not is_placeholder_node_addr(sec.address) then
+		if is_singbox_hot_preloadable(sec) then
 			seen[nid] = true
 			out[#out + 1] = nid
 		end
@@ -3393,7 +3411,7 @@ function get_clash_api_candidates(main_node, max_count)
 	for idx, nid in ipairs(pool) do
 		if not seen[nid] then
 			local sec = uci_get_c(nid)
-			if is_singbox_native_node(sec) and not is_placeholder_node_addr(sec.address) then
+			if is_singbox_hot_preloadable(sec) then
 				local rec = rtt_map[nid]
 				local rtt = (rec and rec.stage ~= "fail" and rec.rtt and rec.rtt > 0) and rec.rtt or 99999
 				local fail_flag = (rec and rec.stage == "fail") and 1 or 0
@@ -3536,8 +3554,9 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd)
 	if fs.access(dns_cache_file) then
 		for line in (fs.readfile(dns_cache_file) or ""):gmatch("[^\r\n]+") do
 			local h, ip, exp = line:match("^([^|]+)|([^|]+)|(%d+)$")
-			if h and ip and (tonumber(exp) or 0) > now then
-				dns_cache[h] = ip
+			local exp_num = tonumber(exp) or 0
+			if h and ip and exp_num > now then
+				dns_cache[h] = { ip = ip, exp = exp_num }
 			end
 		end
 	end
@@ -3547,20 +3566,20 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd)
 		if datatypes.ip4addr(host) or datatypes.ip6addr(host) then
 			item.ip = host
 		elseif dns_cache[host] then
-			item.ip = dns_cache[host]
+			item.ip = dns_cache[host].ip
 		else
 			local ips = resolve_domain(host)
 			if ips and ips[1] then
 				item.ip = ips[1]
-				dns_cache[host] = ips[1]
+				dns_cache[host] = { ip = ips[1], exp = now + 600 }
 				dns_dirty = true
 			end
 		end
 	end
 	if dns_dirty then
 		local lines = {}
-		for h, ip in pairs(dns_cache) do
-			lines[#lines + 1] = string.format("%s|%s|%d", h, ip, now + 600)
+		for h, rec in pairs(dns_cache) do
+			lines[#lines + 1] = string.format("%s|%s|%d", h, rec.ip, rec.exp)
 		end
 		fs.mkdirr(TMP_PATH)
 		fs.writefile(dns_cache_file, table.concat(lines, "\n") .. "\n")
@@ -3811,26 +3830,31 @@ function cleanEmptyTables(t)
 end
 
 function fetch_cert_sha256(host, port, sni, timeout, http3)
-	if not host then return "" end
+	host = trim(tostring(host or ""))
+	if host == "" then return "" end
 	port = tonumber(port) or 443
-	sni = sni or host
+	local raw_host = get_ipv6_only(host)
+	if raw_host == "" then raw_host = host end
+	local addr_host = is_ipv6(host) and get_ipv6_full(host) or host
+	sni = trim(tostring(sni or ""))
+	if sni == "" then sni = raw_host end
 	timeout = tonumber(timeout) or 5
 	local cmd
 	if http3 then
 		cmd = string.format(
-			"timeout %d curl --http3 -k -w '%%{certs}' -o /dev/null https://%s:%d 2>/dev/null " ..
+			"timeout %d curl --http3 -k -w '%%{certs}' -o /dev/null %s 2>/dev/null " ..
 			"| awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}' " ..
 			"| openssl x509 -outform der 2>/dev/null " ..
 			"| sha256sum 2>/dev/null",
-			timeout, host, port
+			timeout, util.shellquote(string.format("https://%s:%d", addr_host, port))
 		)
 	else
 		cmd = string.format(
-			"timeout %d openssl s_client -connect %s:%d -servername %s -showcerts </dev/null 2>/dev/null " ..
+			"timeout %d openssl s_client -connect %s -servername %s -showcerts </dev/null 2>/dev/null " ..
 			"| awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}' " ..
 			"| openssl x509 -outform der 2>/dev/null " ..
 			"| sha256sum 2>/dev/null",
-			timeout, host, port, sni
+			timeout, util.shellquote(string.format("%s:%d", addr_host, port)), util.shellquote(sni)
 		)
 	end
 	local out = trim(sys.exec(cmd))

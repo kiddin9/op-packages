@@ -21,11 +21,12 @@ assert 'onClick={() => dismissJob(jobKey)}' in ui
 assert 'useState<string | null>(readDismissedAppsJob)' in ui
 assert 'window.setTimeout(() => dismissJob(jobKey), 7000)' in ui
 assert 'webUiReady?: boolean' in types and 'webUi?:' in types
-assert 'operationId?: string' in types
+assert 'operationId: string' in types
 assert 'updateAvailable?: boolean' in types
-assert "updateAvailable: length(fields) >= 6 && fields[5] == '1'" in status
-# rpcd must accept both existing timestamp-pid jobs and new receipt IDs.
-assert r'^[0-9]{1,12}-[0-9]{1,12}(-[0-9a-f]{16})?$' in status
+assert "updateAvailable: fields[5] == '1'" in status
+assert 'length(fields) < 7 || length(fields) > 9' in status
+# Only the current worker's nonce-bearing operation IDs identify a notice.
+assert r'^[0-9]{1,12}-[0-9]{1,12}-[0-9a-f]{16}$' in status
 assert 'od -An' not in manager
 assert "if (webUi.type !== 'luci')" in route
 assert "webUi.type === 'smartsafehub'" in route and "webUi.path === '#smarthome'" in route
@@ -63,7 +64,7 @@ assert 'smartsafehub-app-retro-arcade' in manager
 assert 'SMARTSAFEHUB_APPS_WEB_ROOT' in manager
 assert "{ id: 'entertainment', label: '엔터테인먼트' }" in ui
 assert 'web_ui_package "$id" "$idx"' in manager
-assert "webUiReady: length(fields) >= 5 && fields[4] == '1'" in status
+assert "webUiReady: fields[4] == '1'" in status
 allowed = re.compile(r'^/cgi-bin/luci/admin/[a-z0-9_-]+(?:/[a-z0-9_-]+)*$')
 assert allowed.fullmatch('/cgi-bin/luci/admin/services/nlbw/display')
 for bad in ('https://evil.example/', '//evil.example/', '/cgi-bin/luci/admin/../logout',
@@ -207,6 +208,42 @@ if (approved_web_ui({ packages: [{name: 'luci-app-nlbwmon'}] }, 'network-usage-m
 printf('PASS: actual ucode generic and legacy launch routes\n');
 UC
  ucode -L "$TMP" "$TMP/test-launch.uc"
+ # Exercise the actual state readers against the current worker's TSV formats.
+ cat > "$TMP/test-status.uc" <<'UC'
+const STATE = 'job';
+const STATUS = 'status';
+const RESTORE_STATE = 'restore';
+let id = '1800000000-1234-0123456789abcdef';
+const fs = { readfile: function(path) {
+ if (path == STATE) return 'phase\tsuccess\noperation_id\t' + id + '\n';
+ if (path == STATUS) return join('\n', [
+  'old\t1\t0\t1\t1\t1',
+  'ready\t1\t0\t1\t1\t1\t1.0-r1',
+  'absent\t0\t0\t0\t0\t0\t',
+  'removed\t0\t1\t1\t0\t0\t\t1',
+  'blocked\t1\t0\t1\t1\t0\t2.0-r1\t0\treview_required'
+ ]);
+ return null;
+} };
+function ensure_job(name) {}
+function request_job(name) {}
+function job_state(name) { return {}; }
+function success(data) { return data; }
+function failure(code, message) { exit(1); }
+UC
+ sed -n '/^function job() {/,/^export function read_apps_status/ { /^export/!p; }
+ /^export function read_apps_status/,/^};$/ { s/^export //; p; }' \
+  "$ROOT/root/usr/share/rpcd/ucode/smartsafehub/apps-manager.uc" >> "$TMP/test-status.uc"
+ cat >> "$TMP/test-status.uc" <<'UC'
+const result = read_apps_status({});
+const apps = result.installed;
+if (result.job.operationId != id || apps.old != null || apps.absent?.installed !== false ||
+    apps.ready?.installedVersion != '1.0-r1' || !apps.ready.webUiReady || !apps.ready.updateAvailable ||
+    !apps.removed?.retired || !apps.blocked?.updateBlocked) exit(1);
+id = '1800000000-1234';
+if (job().operationId != '') exit(1);
+UC
+ ucode "$TMP/test-status.uc"
 else
  [ "${SMARTSAFEHUB_REQUIRE_UCODE:-0}" != 1 ] || exit 1
  printf '%s\n' 'PASS: ucode runtime cases require the CI compiler'

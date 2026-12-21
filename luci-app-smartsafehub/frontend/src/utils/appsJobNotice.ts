@@ -6,11 +6,8 @@ type AppsJob = AppsInstallStatus['job'];
 
 /** A job ID is preserved through running/success/failure on the router. */
 export function appsJobNoticeKey(job: AppsJob | null | undefined): string {
-  if (!job || job.phase === 'idle') return '';
-  // Backwards compatibility while router frontend and RPC versions differ.
-  return job.operationId
-    ? `operation:${job.operationId}`
-    : `legacy:${job.phase}:${job.action}:${job.appId}:${job.code}`;
+  if (!job?.operationId || job.phase === 'idle') return '';
+  return `operation:${job.operationId}`;
 }
 
 /** Browser storage is optional (private browsing or hardened browsers). */

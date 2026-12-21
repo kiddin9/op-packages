@@ -24,7 +24,7 @@ local function compute_filter_mode(discard_val, keep_val)
 	local has_d = has_nonempty_list(discard_val)
 	local has_k = has_nonempty_list(keep_val)
 	if has_d and has_k then
-		return "3"
+		return "4"
 	elseif has_d then
 		return "1"
 	elseif has_k then
@@ -76,7 +76,7 @@ local orig_gsub_sig = table.concat({
 local normal_node_count = 0
 m:foreach("nodes", function(nd)
 	local np = nd.protocol or ""
-	if not np:find("^_") and nd.address and nd.address ~= "" then
+	if not np:find("^_") and ((nd.address and nd.address ~= "") or nd.hysteria2_realms == "1") then
 		normal_node_count = normal_node_count + 1
 	end
 end)

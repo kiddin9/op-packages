@@ -1,3 +1,22 @@
 </div><div id="no-results" class="empty" hidden><strong data-i18n="noResults">표시할 앱이 없습니다.</strong><p data-i18n="noResultsHelp">다른 검색어나 필터를 선택해 주세요.</p><button id="reset" type="button" data-i18n="showAll">모든 앱 보기</button></div></section>
 <footer><div class="footer-tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><div><strong data-i18n="bookmark">언제든 다시 찾아오세요.</strong><p data-i18n="bookmarkHelp">이 페이지를 즐겨찾기에 추가하면 더 쉽게 이용할 수 있어요.</p></div></div><span>SmartSafeHub · apps.smartsafehub.com</span></footer></main>
+<dialog id="filter-dialog" aria-labelledby="filter-title">
+<div class="dialog-heading"><h2 id="filter-title" data-i18n="filterTitle">필터</h2><button id="close-filter" class="icon-button" type="button" aria-label="닫기">×</button></div>
+<fieldset id="filter-status"><legend data-i18n="installationStatus">설치 상태</legend>
+<label class="filter-option"><input type="radio" name="installation" value="all" data-status-filter="all" checked><span data-i18n="allApps">전체 앱</span></label>
+<label class="filter-option"><input type="radio" name="installation" value="installed" data-status-filter="installed"><span data-i18n="installedApps">설치된 앱</span></label>
+<label class="filter-option"><input type="radio" name="installation" value="uninstalled" data-status-filter="uninstalled"><span data-i18n="uninstalledApps">미설치 앱</span></label>
+</fieldset>
+<fieldset><legend data-i18n="categoryTitle">카테고리</legend><div class="category-options">
+<label class="filter-option"><input type="radio" name="category" value="all" data-category-filter="all" checked><span data-i18n="all">전체</span></label>
+<label class="filter-option"><input type="radio" name="category" value="entertainment" data-category-filter="entertainment"><span data-i18n="entertainment">게임</span></label>
+<label class="filter-option"><input type="radio" name="category" value="utilities" data-category-filter="utilities"><span data-i18n="utilities">유용한 도구</span></label>
+<label class="filter-option"><input type="radio" name="category" value="network" data-category-filter="network"><span data-i18n="network">네트워크</span></label>
+<label class="filter-option"><input type="radio" name="category" value="security" data-category-filter="security"><span data-i18n="security">보안</span></label>
+<label class="filter-option"><input type="radio" name="category" value="smart_home" data-category-filter="smart_home"><span data-i18n="smart_home">스마트홈</span></label>
+<label class="filter-option"><input type="radio" name="category" value="other" data-category-filter="other"><span data-i18n="other">기타</span></label>
+</div></fieldset>
+<p class="filter-help" data-i18n="installHint">새 앱 설치는 공유기 관리자 화면에서 할 수 있어요.</p>
+<div class="filter-footer"><button id="reset-filter" type="button" data-i18n="clearFilters">필터 초기화</button><button id="apply-filter" type="button" data-i18n="applyFilters">선택한 조건으로 앱 보기</button></div>
+</dialog>
 <dialog id="share-dialog" aria-labelledby="share-title"><div class="dialog-heading"><h2 id="share-title" data-i18n="shareTitle">우리 집 앱 공유하기</h2><button id="close-share" class="icon-button" type="button" aria-label="닫기">×</button></div><p data-i18n="shareHelp">SmartSafeHub 네트워크에 연결한 뒤 카메라로 QR 코드를 스캔하세요.</p><img src="/cgi-bin/smartsafehub-app-launcher/qr.svg" alt="http://apps.smartsafehub.com/" width="220" height="220" loading="lazy" class="qr"><label class="sr-only" for="share-url" data-i18n="address">접속 주소</label><input readonly id="share-url" value="http://apps.smartsafehub.com/"><button id="copy" class="primary" type="button" data-i18n="copy">주소 복사</button><p id="copy-status" role="status" aria-live="polite"></p></dialog></body></html>

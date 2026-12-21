@@ -120,7 +120,7 @@
 
 	function mv_style2Css(styleDeclaration, properties) {
 		const cssRules = properties.map(prop => {
-			const kebabCaseProp = mv_camelToKebab(prop);[1, 5]
+			const kebabCaseProp = mv_camelToKebab(prop);
 			const value = styleDeclaration[prop]
 			if (value) {
 				return `${kebabCaseProp}: ${value};`

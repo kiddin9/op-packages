@@ -12,9 +12,11 @@ test('스마트홈은 기기 영역을 2열로 정리하고 검색/고급 설정
   assert.match(page, /ssh-smart-home space-y-5/);
   assert.match(page, /ssh-home-device-grid grid gap-5 xl:grid-cols-2/);
   const deviceGrid = page.indexOf('ssh-home-device-grid grid gap-5');
-  const gridEnd = page.indexOf('    </div>\n\n    <section ref={discoverySection}', deviceGrid);
+  const gridEnd = page.indexOf('</section>', deviceGrid);
   assert.ok(deviceGrid > 0 && gridEnd > deviceGrid);
-  assert.ok(page.indexOf('aria-label="등록된 전구"', deviceGrid) < gridEnd);
+  assert.match(page.slice(deviceGrid, gridEnd), /visible\.map[\s\S]*SmartHomeSensorCard/);
+  const discovery = page.slice(page.indexOf('<section ref={discoverySection}')).split('</section>')[0];
+  assert.match(discovery, /기기 검색[\s\S]*온습도 센서 연결 안내[\s\S]*고급 설정 · 연결 진단/);
   assert.ok(page.indexOf('ref={discoverySection}', deviceGrid) > gridEnd);
   assert.doesNotMatch(page, /2xl:grid-cols-\[minmax\(0,1\.55fr\)_360px\]/);
   assert.doesNotMatch(page, /0개 대기/);
@@ -30,20 +32,16 @@ test('센서의 세 측정값은 0폭 축소 가능한 균등 그리드와 읽�
   assert.match(css, /@media \(max-width: 520px\)/);
   assert.match(css, /@media \(max-width: 380px\)/);
   assert.match(css, /\.ssh-home-sensor-metric\[data-kind='battery'\] \{[\s\S]*?grid-column: 1 \/ -1;/);
-  for (const bad of ['bg-sky-50/80', 'bg-teal-50/80', 'bg-slate-50/90', 'text-white']) {
+  for (const bad of ['bg-sky-50/80', 'bg-teal-50/80', 'bg-slate-50/90']) {
     assert.ok(!sensor.includes(bad), `unsupported theme utility leaked: ${bad}`);
   }
 });
 
-test('센서 온도·습도·배터리와 서비스 요약은 라이트/다크 전용 테마 변수로 표시된다', () => {
-  assert.match(css, /\.ssh-smart-home \{[\s\S]*?--home-temperature: #eff6ff;/);
-  assert.match(css, /\.ssh-app\[data-theme='dark'\] \.ssh-smart-home \{[\s\S]*?--home-temperature: #112a42;/);
-  for (const token of ['--home-temperature', '--home-humidity', '--home-battery', '--home-foreground', '--home-muted', '--home-hero']) {
-    const declarations = css.match(new RegExp(`${token}:`, 'g')) ?? [];
-    assert.ok(declarations.length >= 2, `light/dark theme mapping missing for ${token}`);
+test('단일 기기는 최대 720px이고 측정값 세 개에 동일한 통계 배경을 사용한다', () => {
+  assert.match(css, /\.ssh-home-device-card:only-child \{ width: 100%; max-width: 720px;/);
+  assert.equal(sensor.match(/ssh-home-sensor-metric rounded-xl bg-slate-50/g)?.length, 3);
+  assert.doesNotMatch(css, /--home-temperature|--home-humidity|--home-battery|ssh-home-add/);
+  for (const token of ['--home-foreground', '--home-muted', '--home-hero']) {
+    assert.ok((css.match(new RegExp(token + ':', 'g')) ?? []).length >= 2);
   }
-  assert.match(css, /\.ssh-smart-home \.ssh-home-sensor-metric\[data-kind='humidity'\] \{/);
-  assert.match(css, /\.ssh-smart-home \.ssh-home-metric-number \{[\s\S]*?color: var\(--home-foreground\);/);
-  assert.match(page, /ssh-home-hero/);
-  assert.match(page, /ssh-home-overview/);
 });

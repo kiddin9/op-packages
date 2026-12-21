@@ -25,7 +25,7 @@ local function compute_filter_mode(discard_val, keep_val)
 	local has_d = has_nonempty_list(discard_val)
 	local has_k = has_nonempty_list(keep_val)
 	if has_d and has_k then
-		return "3"
+		return "4"
 	elseif has_d then
 		return "1"
 	elseif has_k then

@@ -87,6 +87,9 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 			}
 			if (key === "ss_method") key = "method";
 			if (curType === "Socks" && key === "socks_protocol") key = "protocol";
+			if (curType === "Hysteria2" && /^hysteria2_(protocol|address|port|fast_open|tls_serverName|tls_allowInsecure|tls_pinSHA256|ech|ech_config)$/.test(key)) {
+				key = key.slice(optPrefix.length);
+			}
 
 			if (el.type === "checkbox") {
 				draft[key] = el.checked ? "1" : "0";

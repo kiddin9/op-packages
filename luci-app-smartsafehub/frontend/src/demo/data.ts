@@ -111,7 +111,7 @@ export const demoApps: AppsCatalog = {
 };
 
 export const demoAppsStatus: AppsInstallStatus = {
-  job: { phase: 'idle', action: '', appId: '', code: 'NONE' },
+  job: { phase: 'idle', operationId: '', action: '', appId: '', code: 'NONE' },
   installed: {
     jarbis: {
       installed: true,
@@ -242,7 +242,7 @@ export const demoLan: LanSettings = {
 };
 
 export const demoSafeShield: SafeShieldStatus = {
-  available: true, version: '0.3.28', enabled: true, active: true, status: 'idle', stage: null,
+  available: true, version: '0.3.29', enabled: true, active: true, status: 'idle', stage: null,
   summary: { label: '보호 중', message: 'DNS 보호가 정상적으로 동작하고 있습니다.', severity: 'info' },
   runtime: { refreshdRunning: true, dnsmasqRunning: true, dnsRuntimeOk: true, lastResult: 'success', lastErrorCode: null },
   entitlement: { plan: 'free', status: 'active' },
@@ -294,6 +294,12 @@ const hourly = Array.from({ length: 24 }, (_, i) => {
   };
 });
 export const demoStatistics: SafeShieldStatistics = {
+  privacyPolicyVersion: 2,
+  consentVersion: 2,
+  cloudSyncStatus: 'off',
+  cloudEnabled: false,
+  cloudNamesEnabled: false,
+  cloudClients: [],
   enabled: true, collectorRunning: true, available: true, schemaVersion: 1, volatile: true,
   startedAt: now - 7 * 86400, updatedAt: now - 30, retentionHours: 168,
   totals: { queries: hourly.reduce((sum, item) => sum + item.queries, 0), blocked: hourly.reduce((sum, item) => sum + item.blocked, 0) },
@@ -321,7 +327,7 @@ export const demoUpdates: SoftwareUpdateStatus = {
 
 export const demoFirmware: FirmwareStatus = {
   phase: 'idle', source: null, lastCheckAt: now - hour, lastPrepareAt: null, lastError: null, prepared: null,
-  current: { deviceCode: 'iptime-ax3000sm', boardName: 'iptime,ax3000sm', buildId: 'demo', releaseVersion: '1.0.2', openwrtVersion: '25.12', metadataAvailable: true },
+  current: { deviceCode: 'iptime-ax3000sm', boardName: 'iptime,ax3000sm', buildId: 'demo', releaseVersion: '1.2.0', openwrtVersion: '25.12', metadataAvailable: true },
   updateAvailable: false, release: null,
   settings: { channel: 'stable', apiBaseUrl: 'https://www.smartsafehub.com', checkIntervalSeconds: 21600, autoInstall: false },
 };
@@ -380,8 +386,8 @@ export const demoNetwatch: NetwatchStatus = {
   totalConnections: 54, totalDevices: 3, alert: null,
   trainingDays: 9, trainingTargetDays: 14, trainingReadyDevices: 2, trainingLearningDevices: 1, trainingStableDevices: 0,
   devices: [
+    { ip: '192.0.2.103', connections: 7, destinations: 3, trainingDays: 3, baselineConnections: null, baselineDestinations: null, state: 'learning' },
     { ip: '192.0.2.101', connections: 28, destinations: 14, trainingDays: 9, baselineConnections: 80, baselineDestinations: 24, state: 'normal' },
     { ip: '192.0.2.102', connections: 19, destinations: 11, trainingDays: 9, baselineConnections: 80, baselineDestinations: 20, state: 'normal' },
-    { ip: '192.0.2.103', connections: 7, destinations: 3, trainingDays: 3, baselineConnections: null, baselineDestinations: null, state: 'learning' },
   ],
 };

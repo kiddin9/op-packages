@@ -26,7 +26,7 @@ grep -Fq "const dashboardDevices = useConnectedDevices(route === 'home', false);
 	fail '대시보드 연결 기기 요약은 주기 polling을 사용하지 않아야 합니다'
 grep -Fq "const safeshield = useSafeShieldStatus(route === 'home' || route === 'safeshield');" "$APP" || \
 	fail '대시보드는 SafeShield 상태를 불러와야 합니다'
-grep -Fq "const safeshieldStatistics = useSafeShieldStatistics(route === 'home' || route === 'safeshield', route === 'safeshield');" "$APP" || \
+grep -Fq "const safeshieldStatistics = useSafeShieldStatistics(route === 'home' || route === 'safeshield' || route === 'devices', route === 'safeshield' || route === 'devices');" "$APP" || \
 	fail '대시보드 SafeShield 통계는 주기 polling을 사용하지 않아야 합니다'
 grep -Fq "const firmware = useFirmwareUpdates(true);" "$APP" || \
 	fail '사이드바 알림을 위해 모든 화면에서 펌웨어 상태를 조회해야 합니다'
@@ -267,7 +267,7 @@ labels = [f'<span class="text-xs font-extrabold">{title}</span>' for title in
           ('메모리', '디스크', '시스템 부하', '실행 시간')]
 assert all(home.count(label) == 1 for label in labels), '리소스 카드 네 종류가 필요합니다'
 assert [home.index(label) for label in labels] == sorted(home.index(label) for label in labels), '카드 순서 오류'
-assert 'class="mt-5 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"' in home, '데스크톱 4열, 태블릿 2열, 모바일 1열이 필요합니다'
+assert 'ssh-resource-card min-w-0' in home and 'ssh-resource-grid mt-5 grid min-w-0' in home, '리소스 카드는 내부 너비에 반응해야 합니다'
 assert 'summarizeAppsStorage(data.runtime.storage)' in home, 'Apps 저장 공간 계산을 재사용해야 합니다'
 assert 'disk.availablePercent' in home and 'disk.availableText' in home, 'Apps와 동일한 여유 공간 표시가 필요합니다'
 assert '사용 {disk.usedText} / 전체 {disk.totalText}' in home, '사용/전체 용량을 표시해야 합니다'
@@ -304,7 +304,7 @@ for severity in ('warning', 'critical'):
     assert f".ssh-dashboard-storage-card[data-level='{severity}'] .ssh-apps-storage-available" in styles, '대시보드 텍스트에도 경고 색상이 필요합니다'
     assert f".ssh-app[data-theme='dark'] .ssh-dashboard-storage-card[data-level='{severity}']" in styles, '다크 모드에서 경고 색상을 유지해야 합니다'
 assert home.count('class="flex min-h-0 flex-1 flex-col justify-center py-1"') == 3, '메모리·시스템 부하·실행 시간은 세로 중앙 정렬하면서 패딩을 줄여야 합니다'
-assert 'class="mt-5 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"' in home, '기존 반응형 4열을 유지해야 합니다'
+assert '@container ssh-resource (min-width: 300px)' in styles and '@container ssh-resource (min-width: 800px)' in styles, '카드 너비에 따라 1/2/4열을 전환해야 합니다'
 assert "import { from_system_root, from_statvfs } from './apps-storage.uc'" in backend
 assert 'storage: dashboard_writable_storage(info?.root)' in backend, '기존 system.info를 재사용해야 합니다'
 assert 'const from_root = from_system_root(root)' in backend, '기존 procd 파일시스템 통계를 우선 사용해야 합니다'

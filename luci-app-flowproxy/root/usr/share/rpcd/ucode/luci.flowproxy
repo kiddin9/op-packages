@@ -1,6 +1,6 @@
 'use strict';
 
-import { access, readfile, writefile, stat, popen } from 'fs';
+import { access, readfile, writefile, stat, popen, unlink, mkdir, rename } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
@@ -8,192 +8,369 @@ const UCI_CONFIG = 'flowproxy';
 const STATE_FILE = '/var/run/flowproxy.running';
 const DEGRADED_FILE = '/var/run/flowproxy.degraded';
 const GEN_FILE = '/var/run/flowproxy.gen';
+const TMP_DIR = '/tmp/flowproxy';
 const IP_CACHE = '/tmp/flowproxy/lan_ip.cache';
 const LOG_FILE = '/var/log/flowproxy.log';
+const DEFAULT_CHNROUTE = '/usr/share/flowproxy/chnroute.txt';
 const NFT_TABLE = 'flowproxy';
 
-// 辅助函数：安全 trim
+let tmp_seq = 0;
+
+function next_tmp_path(prefix, suffix) {
+	tmp_seq++;
+	if (!access(TMP_DIR))
+		mkdir(TMP_DIR, 0o755);
+	return TMP_DIR + '/' + prefix + '_' + time() + '_' + tmp_seq + (suffix || '');
+}
+
 function safe_trim(str) {
-    return (type(str) === 'string') ? trim(str) : '';
+	return (type(str) === 'string') ? trim(str) : '';
+}
+
+function validate_chnroute_path(p) {
+	let target = safe_trim(p);
+	if (target == '')
+		target = DEFAULT_CHNROUTE;
+	if (!match(target, /^[a-zA-Z0-9._\/-]+$/))
+		return null;
+	if (index(target, '..') != -1)
+		return null;
+	if (substr(target, 0, 21) != '/usr/share/flowproxy/' && substr(target, 0, 15) != '/tmp/flowproxy/')
+		return null;
+	return target;
+}
+
+function count_valid_cidrs(content) {
+	if (!content)
+		return 0;
+	let lines = split(content, /\r?\n/);
+	let count = 0;
+	for (let i = 0; i < length(lines); i++) {
+		let line = safe_trim(lines[i]);
+		if (line == '' || substr(line, 0, 1) == '#')
+			continue;
+		if (match(line, /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/))
+			count++;
+	}
+	return count;
+}
+
+function get_nft_chain_flags() {
+	let tcp_active = false;
+	let udp_active = false;
+	let p = popen('nft -t list table inet ' + NFT_TABLE + ' 2>/dev/null', 'r');
+	if (p) {
+		let out = p.read('all') || '';
+		let rc = p.close();
+		if (rc === 0 && out != '') {
+			tcp_active = (index(out, 'chain LAN_MARKFLOW_TCP') != -1);
+			udp_active = (index(out, 'chain LAN_MARKFLOW_UDP') != -1);
+		}
+	}
+	return { tcp: tcp_active, udp: udp_active };
 }
 
 const methods = {
-    get_status: {
-        call: function() {
-            let uci_cursor = cursor();
-            let monitor_enabled = int(uci_cursor.get(UCI_CONFIG, 'global', 'monitor_enabled') || '0');
+	get_status: {
+		call: function() {
+			let uci_cursor = cursor();
+			let monitor_enabled = int(uci_cursor.get(UCI_CONFIG, 'global', 'monitor_enabled') || '0');
 
-            // 1. 快速探测与 procd 实例核验
-            let is_running = access(STATE_FILE, 'f');
-            let is_degraded = access(DEGRADED_FILE, 'f');
-            let has_gen = access(GEN_FILE, 'f');
-            let watchdog_running = false;
-            let lan_ip = readfile(IP_CACHE) || '';
+			let is_running = access(STATE_FILE, 'f');
+			let is_degraded = access(DEGRADED_FILE, 'f');
+			let has_gen = access(GEN_FILE, 'f');
+			let watchdog_running = false;
+			let lan_ip = readfile(IP_CACHE) || '';
 
-            try {
-                let ubus_conn = connect();
-                if (ubus_conn) {
-                    let svc = ubus_conn.call('service', 'list', { name: UCI_CONFIG });
-                    if (svc?.[UCI_CONFIG]?.instances?.watchdog?.running) {
-                        watchdog_running = true;
-                    }
+			try {
+				let ubus_conn = connect();
+				if (ubus_conn) {
+					let svc = ubus_conn.call('service', 'list', { name: UCI_CONFIG });
+					if (svc?.[UCI_CONFIG]?.instances?.watchdog?.running) {
+						watchdog_running = true;
+					}
 
-                    if (!lan_ip) {
-                        let ifaces = ubus_conn.call('network.interface', 'dump');
-                        if (type(ifaces?.interface) === 'array') {
-                            let fallback_ip = '';
-                            for (let iface in ifaces.interface) {
-                                if (iface.interface === 'lan' && iface['ipv4-address']?.[0]?.address) {
-                                    lan_ip = iface['ipv4-address'][0].address;
-                                    break;
-                                }
-                                if (!fallback_ip && iface.interface !== 'loopback' && iface['ipv4-address']?.[0]?.address) {
-                                    fallback_ip = iface['ipv4-address'][0].address;
-                                }
-                            }
-                            if (!lan_ip) lan_ip = fallback_ip;
-                        }
-                        if (lan_ip) {
-                            system('mkdir -p /tmp/flowproxy');
-                            writefile(IP_CACHE, lan_ip);
-                        }
-                    }
-                    ubus_conn.disconnect();
-                }
-            } catch (e) {}
+					if (!lan_ip) {
+						let ifaces = ubus_conn.call('network.interface', 'dump');
+						if (type(ifaces?.interface) === 'array') {
+							let fallback_ip = '';
+							for (let iface in ifaces.interface) {
+								if (iface.interface === 'lan' && iface['ipv4-address']?.[0]?.address) {
+									lan_ip = iface['ipv4-address'][0].address;
+									break;
+								}
+								if (!fallback_ip && iface.interface !== 'loopback' && iface['ipv4-address']?.[0]?.address) {
+									fallback_ip = iface['ipv4-address'][0].address;
+								}
+							}
+							if (!lan_ip) lan_ip = fallback_ip;
+						}
+						if (lan_ip) {
+							if (!access(TMP_DIR))
+								mkdir(TMP_DIR, 0o755);
+							writefile(IP_CACHE, lan_ip);
+						}
+					}
+					ubus_conn.disconnect();
+				}
+			} catch (e) {}
 
-            // 2. 自愈：检查内核状态并同步标记文件
-            let tcp_active = (system('nft list chain inet ' + NFT_TABLE + ' LAN_MARKFLOW_TCP >/dev/null 2>&1') === 0);
-            let udp_active = (system('nft list chain inet ' + NFT_TABLE + ' LAN_MARKFLOW_UDP >/dev/null 2>&1') === 0);
-            let real_running = (tcp_active || udp_active);
+			// 单次 nft -t 探测，避免重复 fork 且跳过海量 set elements
+			let nft_flags = get_nft_chain_flags();
+			let tcp_active = nft_flags.tcp;
+			let udp_active = nft_flags.udp;
+			let real_running = (tcp_active || udp_active);
 
-            let in_startup_grace = false;
-            if (is_running) {
-                let st = stat(STATE_FILE);
-                let now = time();
-                if (st && st.mtime && (now - st.mtime) >= 0 && (now - st.mtime) < 5) {
-                    in_startup_grace = true;
-                }
-            }
+			let in_startup_grace = false;
+			if (is_running) {
+				let st = stat(STATE_FILE);
+				let now = time();
+				if (st && st.mtime && (now - st.mtime) >= 0 && (now - st.mtime) < 5) {
+					in_startup_grace = true;
+				}
+			}
 
-            if (real_running && !is_running && has_gen) {
-                try { writefile(STATE_FILE, ''); } catch(e) {}
-                is_running = true;
-            } else if (!real_running && !watchdog_running && !in_startup_grace && (is_running || is_degraded)) {
-                try { system('rm -f ' + STATE_FILE + ' ' + DEGRADED_FILE); } catch(e) {}
-                is_running = false;
-                is_degraded = false;
-            }
+			if (real_running && !is_running && has_gen) {
+				try { writefile(STATE_FILE, ''); } catch (e) {}
+				is_running = true;
+			} else if (!real_running && !watchdog_running && !in_startup_grace && (is_running || is_degraded)) {
+				try {
+					if (access(STATE_FILE)) unlink(STATE_FILE);
+					if (access(DEGRADED_FILE)) unlink(DEGRADED_FILE);
+				} catch (e) {}
+				is_running = false;
+				is_degraded = false;
+			}
 
-            let proxy_server_ip_addr = uci_cursor.get(UCI_CONFIG, 'global', 'proxy_server_ip_addr') || '';
-            let degraded_active = (!real_running && is_degraded && is_running && monitor_enabled && (watchdog_running || in_startup_grace)) ? 1 : 0;
-            let dns_running = (real_running && uci_cursor.get(UCI_CONFIG, 'dns_backup')) ? 1 : 0;
-            
-            return {
-                running: (real_running || degraded_active) ? 1 : 0,
-                degraded: degraded_active,
-                dns_running: dns_running,
-                watchdog_running: watchdog_running ? 1 : 0,
-                enabled: int(uci_cursor.get(UCI_CONFIG, 'global', 'enabled') || '0'),
-                monitor_enabled: monitor_enabled,
-                monitor_interval: int(uci_cursor.get(UCI_CONFIG, 'global', 'monitor_interval') || '5'),
-                proxy_server_ip_addr: proxy_server_ip_addr,
-                proxy_server_dns_port: uci_cursor.get(UCI_CONFIG, 'global', 'proxy_server_dns_port') || '53',
-                lan_ip: safe_trim(lan_ip),
-                interface: uci_cursor.get(UCI_CONFIG, 'global', 'interface') || 'auto',
-                traffic_mark: uci_cursor.get(UCI_CONFIG, 'global', 'traffic_mark') || '0x666',
-                nft: { tcp: tcp_active ? 1 : 0, udp: udp_active ? 1 : 0 }
-            };
-        }
-    },
+			let proxy_server_ip_addr = uci_cursor.get(UCI_CONFIG, 'global', 'proxy_server_ip_addr') || '';
+			let degraded_active = (!real_running && is_degraded && is_running && monitor_enabled && (watchdog_running || in_startup_grace)) ? 1 : 0;
+			let dns_running = (real_running && uci_cursor.get(UCI_CONFIG, 'dns_backup')) ? 1 : 0;
 
-    get_logs: {
-        args: { lines: 100 },
-        call: function(request) {
-            let lines = request.args?.lines ?? 100;
-            let logs = [];
-            try {
-                if (access(LOG_FILE, 'r')) {
-                    let log_stat = stat(LOG_FILE);
-                    let content = '';
-                    if (log_stat && log_stat.size > 65536) {
-                        let fd = popen('tail -c 65536 ' + LOG_FILE);
-                        if (fd) {
-                            content = fd.read('all');
-                            fd.close();
-                        }
-                    } else {
-                        content = readfile(LOG_FILE);
-                    }
-                    if (content) {
-                        let log_lines = split(content, "\n");
-                        let total = length(log_lines);
-                        let start = (total > lines) ? (total - lines) : 0;
-                        for (let i = start; i < total; i++) {
-                            if (log_lines[i]) push(logs, log_lines[i]);
-                        }
-                    }
-                }
-            } catch (e) {}
-            return { logs };
-        }
-    },
+			return {
+				running: (real_running || degraded_active) ? 1 : 0,
+				degraded: degraded_active,
+				dns_running: dns_running,
+				watchdog_running: watchdog_running ? 1 : 0,
+				enabled: int(uci_cursor.get(UCI_CONFIG, 'global', 'enabled') || '0'),
+				monitor_enabled: monitor_enabled,
+				monitor_interval: int(uci_cursor.get(UCI_CONFIG, 'global', 'monitor_interval') || '5'),
+				proxy_server_ip_addr: proxy_server_ip_addr,
+				proxy_server_dns_port: uci_cursor.get(UCI_CONFIG, 'global', 'proxy_server_dns_port') || '53',
+				lan_ip: safe_trim(lan_ip),
+				interface: uci_cursor.get(UCI_CONFIG, 'global', 'interface') || 'auto',
+				traffic_mark: uci_cursor.get(UCI_CONFIG, 'global', 'traffic_mark') || '0x666',
+				nft: { tcp: tcp_active ? 1 : 0, udp: udp_active ? 1 : 0 }
+			};
+		}
+	},
 
-    generate_nft_config: {
-        call: function() {
-            system('mkdir -p /tmp/flowproxy');
-            system('FLOWPROXY_PREVIEW=1 /usr/share/flowproxy/generate_nft.sh 2>&1');
-            let preview = safe_trim(readfile('/tmp/flowproxy/nft.preview.conf') || '');
-            system('rm -f /tmp/flowproxy/nft.preview.conf');
-            return { config: preview };
-        }
-    },
+	get_logs: {
+		args: { lines: 100 },
+		call: function(request) {
+			let lines = int(request.args?.lines ?? 100) || 100;
+			if (lines < 1) lines = 1;
+			if (lines > 1000) lines = 1000;
 
-    get_runtime_config: {
-        call: function() {
-            let res_file = '/tmp/flowproxy/runtime.tmp';
-            let dns_file = '/tmp/flowproxy/dns_runtime.tmp';
-            
-            system('mkdir -p /tmp/flowproxy');
-            system('/usr/share/flowproxy/generate_nft.sh runtime > ' + res_file + ' 2>&1');
-            let nft_runtime = readfile(res_file) || "(failed)";
-            system('rm -f ' + res_file);
-            
-            system('uci show dhcp.@dnsmasq[0] | grep -E "noresolv|dns_redirect|server" | sed -E "s/^dhcp\\.[^.]*\\.([^=]*)=(.*)/\\1: \\2/; s/\\x27//g; s/#/:/g" > ' + dns_file + ' 2>&1');
-            let dns_out = readfile(dns_file);
-            system('rm -f ' + dns_file);
-            
-            let dns_runtime = "\n--- [ DNSmasq Runtime Configuration ] ---\n";
-            dns_runtime += (dns_out || "(no active dnsmasq overrides)");
-            
-            return { runtime: safe_trim(nft_runtime + dns_runtime) };
-        }
-    },
+			let logs = [];
+			try {
+				if (access(LOG_FILE, 'r')) {
+					let log_stat = stat(LOG_FILE);
+					let content = '';
+					if (log_stat && log_stat.size > 65536) {
+						let fd = popen('tail -c 65536 ' + LOG_FILE + ' 2>/dev/null', 'r');
+						if (fd) {
+							content = fd.read('all') || '';
+							fd.close();
+						}
+					} else {
+						content = readfile(LOG_FILE) || '';
+					}
+					if (content) {
+						let log_lines = split(content, '\n');
+						let total = length(log_lines);
+						let start = (total > lines) ? (total - lines) : 0;
+						for (let i = start; i < total; i++) {
+							if (log_lines[i]) push(logs, log_lines[i]);
+						}
+					}
+				}
+			} catch (e) {}
+			return { logs: logs };
+		}
+	},
 
-    get_interfaces: {
-        call: function() {
-            let interfaces = [];
-            try {
-                let ubus_conn = connect();
-                if (ubus_conn) {
-                    // 使用 network.device status 以获取所有物理设备 (包括 eth0 等 bridge 成员)
-                    let dev_status = ubus_conn.call('network.device', 'status');
-                    if (dev_status) {
-                        for (let name in dev_status) {
-                            push(interfaces, { name: name });
-                        }
-                    }
-                    ubus_conn.disconnect();
-                }
-            } catch (e) {}
-            return { interfaces };
-        }
-    },
+	generate_nft_config: {
+		call: function() {
+			let tmp_file = next_tmp_path('nft_preview', '.conf');
+			let p = popen('FLOWPROXY_PREVIEW=1 FLOWPROXY_OUTPUT_FILE=' + tmp_file + ' /usr/share/flowproxy/generate_nft.sh 2>/dev/null', 'r');
+			let preview = '';
+			if (p) {
+				preview = p.read('all') || '';
+				p.close();
+			}
+			if (preview == '' && access(tmp_file)) {
+				preview = readfile(tmp_file) || '';
+			}
+			if (access(tmp_file))
+				unlink(tmp_file);
+			return { config: safe_trim(preview) };
+		}
+	},
 
-    start_service: { call: function() { return { result: (system('/etc/init.d/flowproxy start >/dev/null 2>&1') === 0) }; } },
-    stop_service: { call: function() { return { result: (system('/etc/init.d/flowproxy stop >/dev/null 2>&1') === 0) }; } },
-    restart_service: { call: function() { return { result: (system('/etc/init.d/flowproxy restart >/dev/null 2>&1') === 0) }; } },
-    clear_logs: { call: function() { try { writefile(LOG_FILE, ''); return { result: true }; } catch(e) { return { result: false }; } } }
+	get_runtime_config: {
+		call: function() {
+			let nft_runtime = '(failed)';
+			let p = popen('/usr/share/flowproxy/generate_nft.sh runtime 2>&1', 'r');
+			if (p) {
+				let out = p.read('all');
+				p.close();
+				if (out != null && out != '')
+					nft_runtime = out;
+			}
+
+			let dns_lines = [];
+			try {
+				let c = cursor();
+				if (c) {
+					c.foreach('dhcp', 'dnsmasq', function(s) {
+						if (s.noresolv != null)
+							push(dns_lines, 'noresolv: ' + s.noresolv);
+						if (s.dns_redirect != null)
+							push(dns_lines, 'dns_redirect: ' + s.dns_redirect);
+						if (s.server != null) {
+							let sv = (type(s.server) == 'array') ? join(' ', s.server) : ('' + s.server);
+							push(dns_lines, 'server: ' + replace(sv, '#', ':'));
+						}
+						return false;
+					});
+				}
+			} catch (e) {}
+
+			let dns_runtime = '\n--- [ DNSmasq Runtime Configuration ] ---\n';
+			dns_runtime += (length(dns_lines) > 0) ? join('\n', dns_lines) : '(no active dnsmasq overrides)';
+
+			return { runtime: safe_trim(nft_runtime + dns_runtime) };
+		}
+	},
+
+	get_chnroute_info: {
+		args: { path: '' },
+		call: function(request) {
+			let req_path = request.args?.path;
+			if (!req_path) {
+				let c = cursor();
+				req_path = c ? (c.get(UCI_CONFIG, 'chnroute_dst_ip_v4', 'file_path') || DEFAULT_CHNROUTE) : DEFAULT_CHNROUTE;
+			}
+			let target = validate_chnroute_path(req_path);
+			if (!target)
+				return { exists: false, lines: 0, error: 'invalid file path' };
+
+			if (!access(target, 'r'))
+				return { exists: false, lines: 0 };
+
+			let content = readfile(target) || '';
+			return { exists: true, lines: count_valid_cidrs(content) };
+		}
+	},
+
+	update_chnroute: {
+		args: { url: '', path: '' },
+		call: function(request) {
+			let c = cursor();
+			let url = safe_trim(request.args?.url || (c ? c.get(UCI_CONFIG, 'chnroute_dst_ip_v4', 'download_url') : '') || '');
+			let req_path = safe_trim(request.args?.path || (c ? c.get(UCI_CONFIG, 'chnroute_dst_ip_v4', 'file_path') : '') || DEFAULT_CHNROUTE);
+
+			let target = validate_chnroute_path(req_path);
+			if (!target)
+				return { success: false, error: 'Invalid target path (must be under /usr/share/flowproxy/ or /tmp/flowproxy/)' };
+
+			if (url == '' || !match(url, /^https?:\/\/[^ \t\r\n'"<>]+$/))
+				return { success: false, error: 'Invalid download URL' };
+
+			let tmp_file = next_tmp_path('chnroute_dl', '.tmp');
+			let rc = system([
+				'/usr/bin/wget', '-q',
+				'-O', tmp_file,
+				'--timeout=15',
+				'--no-check-certificate',
+				url
+			]);
+
+			if (rc !== 0 || !access(tmp_file, 'r')) {
+				if (access(tmp_file)) unlink(tmp_file);
+				return { success: false, error: 'Download failed (wget exit code: ' + rc + ')' };
+			}
+
+			let content = readfile(tmp_file) || '';
+			let valid_lines = count_valid_cidrs(content);
+			if (valid_lines < 10) {
+				unlink(tmp_file);
+				return { success: false, error: 'Downloaded content is not a valid IPv4 CIDR list' };
+			}
+
+			let replaced = rename(tmp_file, target);
+			if (!replaced) {
+				// 跨文件系统（/tmp -> /usr/share）时在目标同目录写入临时文件再原子 rename
+				let target_tmp = target + '.tmp.' + time() + '_' + tmp_seq;
+				let ok = writefile(target_tmp, content);
+				unlink(tmp_file);
+				if (!ok || !rename(target_tmp, target)) {
+					if (access(target_tmp)) unlink(target_tmp);
+					return { success: false, error: 'Failed to write target file' };
+				}
+			}
+
+			return { success: true, lines: valid_lines };
+		}
+	},
+
+	get_interfaces: {
+		call: function() {
+			let interfaces = [];
+			try {
+				let ubus_conn = connect();
+				if (ubus_conn) {
+					let dev_status = ubus_conn.call('network.device', 'status');
+					if (dev_status) {
+						for (let name in dev_status) {
+							push(interfaces, { name: name });
+						}
+					}
+					ubus_conn.disconnect();
+				}
+			} catch (e) {}
+			return { interfaces: interfaces };
+		}
+	},
+
+	start_service: {
+		call: function() {
+			return { result: (system(['/etc/init.d/flowproxy', 'start']) === 0) };
+		}
+	},
+
+	stop_service: {
+		call: function() {
+			return { result: (system(['/etc/init.d/flowproxy', 'stop']) === 0) };
+		}
+	},
+
+	restart_service: {
+		call: function() {
+			return { result: (system(['/etc/init.d/flowproxy', 'restart']) === 0) };
+		}
+	},
+
+	clear_logs: {
+		call: function() {
+			try {
+				writefile(LOG_FILE, '');
+				return { result: true };
+			} catch (e) {
+				return { result: false };
+			}
+		}
+	}
 };
 
 return { 'luci.flowproxy': methods };

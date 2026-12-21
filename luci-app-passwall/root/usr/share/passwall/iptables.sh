@@ -436,8 +436,8 @@ load_acl() {
 								r_target=$(config_n_get ${shunt_id} node)
 								[ "$r_target" = "_default" ] && r_target="$eff_def"
 								[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $shunt_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $shunt6_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $shunt_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $shunt6_set_name &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 							done
 						}
 					}
@@ -851,6 +851,23 @@ load_acl() {
 	}
 }
 
+filter_vps_addr() {
+	local server_host ipv4_addrs ipv6_addrs
+	ipv4_addrs=$(
+		for server_host in "$@"; do
+			[ -n "$server_host" ] && get_host_ip "ipv4" "${server_host}"
+		done | grep -Ev "$EXCLUDE_VPSIP" | awk 'NF && !seen[$0]++'
+	)
+	[ -n "$ipv4_addrs" ] && echo "$ipv4_addrs" | sed "s/^/add $IPSET_VPS /" | awk '1; END{print "COMMIT"}' | ipset -! -R 2>/dev/null
+
+	ipv6_addrs=$(
+		for server_host in "$@"; do
+			[ -n "$server_host" ] && get_host_ip "ipv6" "${server_host}"
+		done | awk 'NF && !seen[$0]++'
+	)
+	[ -n "$ipv6_addrs" ] && echo "$ipv6_addrs" | sed "s/^/add $IPSET_VPS6 /" | awk '1; END{print "COMMIT"}' | ipset -! -R 2>/dev/null
+}
+
 filter_vpsip() {
 	local vps_addrs=$(uci show $CONFIG | grep -E "(\.address=|\.download_address=)" | cut -d "'" -f 2 | grep -Ev "$EXCLUDE_VPSIP")
 	local ipv4_addrs=$(echo "$vps_addrs" | grep -Eo "$IPv4_REGEX")
@@ -902,6 +919,7 @@ filter_node() {
 	local address=$(config_n_get "$node" address)
 	local port=$(config_n_get "$node" port)
 	local hop=$(config_n_get "$node" hysteria2_hop)
+	[ -z "$hop" ] && hop=$(config_n_get "$node" hysteria_hop)
 	[ -n "$hop" ] && port="${port:+$port,}$hop"
 	[ -z "$address" ] && return 1
 	echo "$address" | grep -Eq "$EXCLUDE_VPSIP" && return 1
@@ -1086,19 +1104,19 @@ add_firewall_rule() {
 				[ -z "$r_target" ] && continue
 				if [ "$r_target" = "_direct" ]; then
 					if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ] || [ "$v6_guard_active" = "1" ]; then
-						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_WHITE &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_WHITE6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_WHITE &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_WHITE6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 					fi
 					continue
 				elif [ "$r_target" = "_blackhole" ]; then
 					if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
-						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_BLOCK &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_BLOCK6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_BLOCK &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_BLOCK6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 					fi
 					continue
 				fi
-				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
-				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | sed -e "s/^/add $IPSET_SHUNT &/g" -e "s/$/ timeout 0/g" | ipset -! -R
+				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | sed -e "s/^/add $IPSET_SHUNT6 &/g" -e "s/$/ timeout 0/g" | ipset -! -R
 			done
 		fi
 	fi
@@ -1197,7 +1215,11 @@ add_firewall_rule() {
 	$ipt_n -A PSW_OUTPUT -m mark --mark 0xff/0xff -j RETURN
 
 	$ipt_n -N PSW_DNS
-	if [ $(config_n_get @global[0] dns_redirect "1") = "0" ]; then
+	if [ "${DNS_COOP_ENABLE:-0}" = "1" ]; then
+		if [ "$ENABLED_ACLS" = "1" ]; then
+			$ipt_n -I PREROUTING -m set --match-set $IPSET_LAN src -j PSW_DNS
+		fi
+	elif [ $(config_n_get @global[0] dns_redirect "1") = "0" ]; then
 		#Only hijack when dest address is local IP
 		$ipt_n -I PREROUTING -m set --match-set $IPSET_LAN src $(dst $IPSET_LOCAL) -j PSW_DNS
 	else
@@ -1276,7 +1298,11 @@ add_firewall_rule() {
 	ip route add local 0.0.0.0/0 dev lo table 999
 
 	$ip6t_n -N PSW_DNS
-	if [ $(config_n_get @global[0] dns_redirect "1") = "0" ]; then
+	if [ "${DNS_COOP_ENABLE:-0}" = "1" ]; then
+		if [ "$ENABLED_ACLS" = "1" ]; then
+			$ip6t_n -I PREROUTING -m set --match-set $IPSET_LAN6 src -j PSW_DNS
+		fi
+	elif [ $(config_n_get @global[0] dns_redirect "1") = "0" ]; then
 		#Only hijack when dest address is local IP
 		$ip6t_n -I PREROUTING -m set --match-set $IPSET_LAN6 src $(dst $IPSET_LOCAL6) -j PSW_DNS
 	else
@@ -1564,10 +1590,23 @@ add_firewall_rule() {
 			}
 		fi
 
+		local _lo_tun_mode=$(get_cache_var "ACTIVE_TUN_MODE")
+		[ -n "$_lo_tun_mode" ] && $ipt_m -I OUTPUT $(comment "mangle-OUTPUT-PSW") -o psw-tun -j RETURN
 		$ipt_m -I OUTPUT $(comment "mangle-OUTPUT-PSW") -o lo -j RETURN
+		if [ -n "$_lo_tun_mode" ]; then
+			insert_rule_before "$ipt_m" "OUTPUT" "mwan3" "$(comment mangle-OUTPUT-PSW) -p udp -m mark --mark ${FWMARK} -j MARK --set-mark ${TUN_FWMARK}"
+			[ "$_lo_tun_mode" = "tun_full" ] && insert_rule_before "$ipt_m" "OUTPUT" "mwan3" "$(comment mangle-OUTPUT-PSW) -p tcp -m mark --mark ${FWMARK} -j MARK --set-mark ${TUN_FWMARK}"
+			insert_rule_before "$ipt_m" "OUTPUT" "mwan3" "$(comment mangle-OUTPUT-PSW) -m mark --mark ${TUN_FWMARK} -j RETURN"
+		fi
 		insert_rule_before "$ipt_m" "OUTPUT" "mwan3" "$(comment mangle-OUTPUT-PSW) -m mark --mark ${FWMARK} -j RETURN"
 
+		[ -n "$_lo_tun_mode" ] && [ "$PROXY_IPV6" = "1" ] && $ip6t_m -I OUTPUT $(comment "mangle-OUTPUT-PSW") -o psw-tun -j RETURN
 		$ip6t_m -I OUTPUT $(comment "mangle-OUTPUT-PSW") -o lo -j RETURN
+		if [ -n "$_lo_tun_mode" ] && [ "$PROXY_IPV6" = "1" ]; then
+			insert_rule_before "$ip6t_m" "OUTPUT" "mwan3" "$(comment mangle-OUTPUT-PSW) -p udp -m mark --mark ${FWMARK} -j MARK --set-mark ${TUN_FWMARK}"
+			[ "$_lo_tun_mode" = "tun_full" ] && insert_rule_before "$ip6t_m" "OUTPUT" "mwan3" "$(comment mangle-OUTPUT-PSW) -p tcp -m mark --mark ${FWMARK} -j MARK --set-mark ${TUN_FWMARK}"
+			insert_rule_before "$ip6t_m" "OUTPUT" "mwan3" "$(comment mangle-OUTPUT-PSW) -m mark --mark ${TUN_FWMARK} -j RETURN"
+		fi
 		insert_rule_before "$ip6t_m" "OUTPUT" "mwan3" "$(comment mangle-OUTPUT-PSW) -m mark --mark ${FWMARK} -j RETURN"
 	}
 
@@ -1576,8 +1615,9 @@ add_firewall_rule() {
 
 	[ -d "${TMP_IFACE_PATH}" ] && {
 		for iface in $(ls ${TMP_IFACE_PATH}); do
-			$ipt_n -A PSW_OUTPUT -o $iface -j RETURN
-			$ipt_m -A PSW_OUTPUT -o $iface -j RETURN
+			$ipt_n -I PSW_OUTPUT -o $iface -j RETURN
+			$ipt_m -I PSW_OUTPUT -o $iface -j RETURN
+			$ip6t_m -I PSW_OUTPUT -o $iface -j RETURN 2>/dev/null
 		done
 	}
 
@@ -1592,6 +1632,12 @@ add_firewall_rule() {
 		$ipt_f -I FORWARD 1 -i psw-tun -j ACCEPT $(comment "PSW_TUN")
 		$ipt_m -I PREROUTING 1 -i psw-tun -j RETURN $(comment "PSW")
 		$ipt_n -I PREROUTING 1 -i psw-tun -j RETURN $(comment "PSW")
+		if [ "$PROXY_IPV6" = "1" ]; then
+			$ip6t_f -I FORWARD 1 -o psw-tun -j ACCEPT $(comment "PSW_TUN") 2>/dev/null
+			$ip6t_f -I FORWARD 1 -i psw-tun -j ACCEPT $(comment "PSW_TUN") 2>/dev/null
+			$ip6t_m -I PREROUTING 1 -i psw-tun -j RETURN $(comment "PSW")
+			$ip6t_n -I PREROUTING 1 -i psw-tun -j RETURN $(comment "PSW")
+		fi
 		local _tw=0
 		while [ "$_tw" -lt 12 ] && ! ip link show psw-tun >/dev/null 2>&1; do
 			sleep 0.25 2>/dev/null || sleep 1
@@ -1603,6 +1649,11 @@ add_firewall_rule() {
 			ip route replace default dev psw-tun table 105 2>/dev/null
 			ip rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
 			ip rule add fwmark ${TUN_FWMARK} table 105 pref 105 2>/dev/null
+			if [ "$PROXY_IPV6" = "1" ]; then
+				ip -6 route replace default dev psw-tun table 105 2>/dev/null
+				ip -6 rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
+				ip -6 rule add fwmark ${TUN_FWMARK} table 105 pref 105 2>/dev/null
+			fi
 		fi
 	fi
 
@@ -1688,9 +1739,13 @@ del_firewall_rule() {
 
 	ip rule del fwmark ${FWMARK} 2>/dev/null
 	ip route del local 0.0.0.0/0 dev lo table 999 2>/dev/null
+	ip rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
+	ip route flush table 105 2>/dev/null
 
 	ip -6 rule del fwmark ${FWMARK} 2>/dev/null
 	ip -6 route del local ::/0 dev lo table 999 2>/dev/null
+	ip -6 rule del fwmark ${TUN_FWMARK} table 105 2>/dev/null
+	ip -6 route flush table 105 2>/dev/null
 
 	if ! delete_ipset_batch "$1" 2>/dev/null && ! delete_ipset_batch "$1" 2>/dev/null; then
 		status=1
@@ -1809,8 +1864,11 @@ stop() {
 }
 
 arg1=$1
-shift
+[ $# -gt 0 ] && shift
 case $arg1 in
+filter_vps_addr)
+	filter_vps_addr "$@"
+	;;
 RULE_LAST_INDEX)
 	RULE_LAST_INDEX "$@"
 	;;

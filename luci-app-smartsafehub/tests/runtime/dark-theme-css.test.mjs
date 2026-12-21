@@ -11,6 +11,8 @@ const rulesPage = readFileSync(resolve(root, 'frontend/src/pages/SafeShieldRules
 const homePage = readFileSync(resolve(root, 'frontend/src/pages/HomePage.tsx'), 'utf8');
 const settingsPage = readFileSync(resolve(root, 'frontend/src/pages/SettingsPage.tsx'), 'utf8');
 const firmwareCard = readFileSync(resolve(root, 'frontend/src/components/FirmwareUpdatesCard.tsx'), 'utf8');
+const softwareCard = readFileSync(resolve(root, 'frontend/src/components/SoftwareUpdatesCard.tsx'), 'utf8');
+const deviceList = readFileSync(resolve(root, 'frontend/src/components/SafeShieldDeviceStatisticsList.tsx'), 'utf8');
 
 // Read the actual declarations, not just a string anywhere in the stylesheet.
 // A rule on the parent does not override Tailwind v4's child border-color.
@@ -43,8 +45,14 @@ test('심각 상태 배지의 밝은 rose 배경을 다크 모드에서 변환�
   darkRule("[class~='text-rose-800']", 'color: #fda4af;');
 });
 
-test('펌웨어 관리 소프트웨어 카드의 연한 sky 테두리도 다크 색으로 변환한다', () => {
-  assert.match(firmwareCard, /border-sky-100/);
+test('업데이트와 기기별 통계의 플랫 구분선도 다크 색으로 변환한다', () => {
+  assert.match(firmwareCard, /border-t border-slate-200 pt-5" data-section="available-firmware"/);
+  assert.match(firmwareCard, /border-t border-slate-200 pt-4"\s+data-section="firmware-bundled-software"/);
+  assert.match(softwareCard, /divide-y divide-slate-200" data-section="software-release-list"/);
+  assert.match(deviceList, /divide-y divide-slate-200/);
+  darkRule("[class~='border-slate-200']", 'border-color: #1e293b;');
+  darkRule("[class~='divide-slate-200'] > :not(:last-child)", 'border-color: #1e293b;');
+  // The shared sky override still protects other screens using this token.
   darkRule("[class~='border-sky-100']", 'border-color: #075985;');
 });
 

@@ -61,7 +61,7 @@ local dropdown_data = {
 %>
 <script>
 window.dl_dropdown_data = window.dl_dropdown_data || {};
-window.dl_dropdown_data["<%=cbid%>"] = <%=json.stringify(dropdown_data)%>;
+window.dl_dropdown_data[<%=(json.stringify(cbid)):gsub("</", "<\\/")%>] = <%=(json.stringify(dropdown_data)):gsub("</", "<\\/")%>;
 </script>
 
 <div id="<%=cbid%>.main" class="dl-dropdown-container">

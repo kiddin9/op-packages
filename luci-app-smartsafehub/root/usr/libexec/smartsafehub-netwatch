@@ -24,10 +24,7 @@ STAMPS="$RUNTIME/alerts.tsv"
 HISTORY="$RUNTIME/history.tsv"
 STREAK="$RUNTIME/streak.tsv"
 SYNC_AT="$RUNTIME/sync.at"
-# The previous revision used sample.lock as a symlink, potentially with a
-# stranded sample.lock.reclaim guard. Start a fresh shared-helper mutex name.
 LOCK="$RUNTIME/sample.lock.d"
-LEGACY_LOCK="$RUNTIME/sample.lock"
 
 cleanup() {
     rm -f "$RUNTIME"/*.tmp."$$"
@@ -53,16 +50,6 @@ cleanup_orphan_temps() {
         seen=$((seen + 1))
         [ "$seen" -lt 64 ] || break
     done
-}
-
-# Respect an in-flight sampler from an earlier release during an upgrade;
-# leave old-style stale locks out of the new shared lock namespace.
-legacy_sampler_running() {
-    local owner
-    [ -L "$LEGACY_LOCK" ] || return 1
-    owner="$(readlink "$LEGACY_LOCK" 2>/dev/null || true)"
-    case "$owner" in ''|0*|*[!0-9]*) return 1 ;; esac
-    kill -0 "$owner" 2>/dev/null
 }
 
 write_status() {
@@ -191,15 +178,11 @@ sample() {
     local enabled now source tmp_status tmp_snapshot tmp_candidate raw_tmp rc_tmp pid_tmp
     local tmp_meta tmp_history tmp_streak tmp_recovered limited total devices
     mkdir -p "$RUNTIME" || return 1
-    legacy_sampler_running && return 0
     ssh_lock_acquire "$LOCK" 3 0.05 sleep 1 || return 0
     trap 'cleanup' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     cleanup_orphan_temps
-    # Retire obsolete tmpfs state from the symlink/flock-based revisions.
-    rm -f "$LEGACY_LOCK" "$RUNTIME/alert.stamp" 2>/dev/null || true
-    rmdir "$RUNTIME/sample.lock.reclaim" 2>/dev/null || true
     enabled="$("$UCI" -q get smartsafehub.netwatch.enabled 2>/dev/null || true)"
     if [ "$enabled" = '0' ]; then
         rm -f "$SNAPSHOT" "$STAMPS" "$HISTORY" "$STREAK" "$SYNC_AT"

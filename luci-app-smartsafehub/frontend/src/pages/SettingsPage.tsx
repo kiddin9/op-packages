@@ -473,6 +473,7 @@ function HealthDiagnosticCard(props: {
     <ActionCard
       description="SmartSafeHub가 장치 상태를 직접 점검하고 이상 항목을 알려줍니다."
       icon={<DownloadIcon class="size-5" />}
+      className="ssh-flat-settings-card"
       title="장치 진단"
     >
       {(props.actionError || props.actionMessage) && (
@@ -507,7 +508,7 @@ function HealthDiagnosticCard(props: {
         </div>
       ) : (
         <>
-          <div class={`rounded-xl border p-4 ${tone.panel}`}>
+          <div class={data?.overall === 'ok' ? 'min-w-0' : `rounded-xl border p-4 ${tone.panel}`}>
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="flex min-w-0 items-start gap-3">
                 <span class="mt-0.5 shrink-0">
@@ -538,16 +539,16 @@ function HealthDiagnosticCard(props: {
             <p role="alert" class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Wi-Fi 설정이 권장 설정과 다릅니다. Wi-Fi 설정 화면에서 복원할 수 있습니다.</p>
           ) : null}
           {data && (
-            <div class="mt-4 grid grid-cols-3 gap-2">
-              <div class="rounded-xl bg-slate-50 p-3">
+            <div class="mt-4 grid grid-cols-3 gap-3 border-t border-slate-200 pt-4">
+              <div class="min-w-0">
                 <p class="m-0 text-[11px] font-extrabold text-slate-500">진단 항목</p>
                 <p class="mt-1 mb-0 text-lg font-black text-slate-950">{data.summary.total}</p>
               </div>
-              <div class="rounded-xl bg-slate-50 p-3">
+              <div class="min-w-0">
                 <p class="m-0 text-[11px] font-extrabold text-slate-500">주의</p>
                 <p class="mt-1 mb-0 text-lg font-black text-amber-700">{data.summary.warning}</p>
               </div>
-              <div class="rounded-xl bg-slate-50 p-3">
+              <div class="min-w-0">
                 <p class="m-0 text-[11px] font-extrabold text-slate-500">이상</p>
                 <p class="mt-1 mb-0 text-lg font-black text-rose-700">{data.summary.critical}</p>
               </div>
@@ -555,16 +556,17 @@ function HealthDiagnosticCard(props: {
           )}
 
           {visibleChecks.length > 0 && (
-            <div class="mt-4 space-y-2">
+            <div class="mt-4 divide-y divide-slate-200 border-t border-slate-200">
               {visibleChecks.map((check) => {
                 const checkTone = healthTone(check.status);
                 return (
-                  <div class="flex min-w-0 items-start justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5" key={check.id}>
-                    <div class="min-w-0">
-                      <p class="m-0 text-xs font-extrabold text-slate-900">{check.label}</p>
+                  <div class="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 py-3" key={check.id}>
+                    <div class="min-w-0 flex-1 basis-32 break-words">
+                      <p class="m-0 text-sm font-semibold text-slate-900">{check.label}</p>
                       <p class="mt-1 mb-0 text-xs leading-5 text-slate-500">{check.message}</p>
                     </div>
-                    <span class={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${checkTone.badge}`}>
+                    <span class={check.status === 'ok' ? 'inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-emerald-700' : `shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${checkTone.badge}`}>
+                      {check.status === 'ok' ? <CheckCircleIcon class="size-4" /> : null}
                       {checkTone.label}
                     </span>
                   </div>
@@ -710,12 +712,13 @@ function HealthDiagnosticCard(props: {
     <ActionCard
       description="진단에 필요한 최소한의 상태 정보만 전송하며, 네트워크 식별 정보와 이용 내용은 보내지 않습니다."
       icon={<ShieldIcon class="size-5" />}
+      className="ssh-flat-settings-card ssh-diagnostic-privacy-card"
       title="개인정보 보호"
     >
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div class="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+              <div class="ssh-diagnostic-privacy grid min-w-0 gap-4">
+                <div class="min-w-0">
                   <div class="flex items-center gap-2">
-                    <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-slate-600">
+                    <span class="flex size-6 shrink-0 items-center justify-center text-slate-600">
                       <DatabaseIcon class="size-4" />
                     </span>
                     <p class="m-0 text-sm font-black text-slate-900">전송되는 정보</p>
@@ -732,20 +735,20 @@ function HealthDiagnosticCard(props: {
                   </div>
                 </div>
 
-                <div class="rounded-xl border border-teal-200 bg-teal-50 p-3.5">
+                <div class="ssh-diagnostic-private min-w-0 border-slate-200">
                   <div class="flex items-center gap-2">
-                    <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-teal-700">
+                    <span class="flex size-6 shrink-0 items-center justify-center text-teal-700">
                       <ShieldIcon class="size-4" />
                     </span>
-                    <p class="m-0 text-sm font-black text-slate-900">전송하지 않는 정보</p>
+                    <p class="m-0 text-sm font-semibold text-teal-700">전송하지 않는 정보</p>
                   </div>
                   <div class="mt-3 space-y-3">
                     <div>
-                      <p class="m-0 text-[11px] font-extrabold text-teal-800">개인 식별 · 네트워크 정보</p>
+                      <p class="m-0 text-[11px] font-extrabold text-slate-500">개인 식별 · 네트워크 정보</p>
                       <p class="mt-1 mb-0 text-xs font-semibold leading-5 text-slate-700">호스트명 · WAN IP · Wi-Fi SSID/MAC</p>
                     </div>
                     <div>
-                      <p class="m-0 text-[11px] font-extrabold text-teal-800">이용 내용 및 원문 데이터</p>
+                      <p class="m-0 text-[11px] font-extrabold text-slate-500">이용 내용 및 원문 데이터</p>
                       <p class="mt-1 mb-0 text-xs font-semibold leading-5 text-slate-700">DNS 요청 내용 · 시스템 로그 원문</p>
                     </div>
                   </div>
@@ -1047,6 +1050,7 @@ function ConfigurationBackupCard(props: {
     <ActionCard
       description="펌웨어 업데이트나 복구 전에 현재 OpenWrt 설정을 표준 백업 파일로 저장하고, 필요할 때 검증 후 복원합니다."
       icon={<DatabaseIcon class="size-5" />}
+      className="ssh-flat-settings-card"
       title="설정 백업 및 복원"
     >
       {(props.error || props.message) && (
@@ -1070,8 +1074,8 @@ function ConfigurationBackupCard(props: {
         </div>
       )}
 
-      <div class="grid min-w-0 grid-cols-1 gap-3">
-        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5">
+      <div class="grid min-w-0 grid-cols-1 gap-5">
+        <div class="min-w-0">
           <p class="m-0 text-sm font-black text-slate-900">현재 설정 백업</p>
           <p class="mt-2 mb-0 text-xs leading-5 text-slate-600">
             네트워크, Wi-Fi, SmartSafeHub와 SafeShield 등 OpenWrt가 관리하는 설정을 표준 백업 파일로 저장합니다.
@@ -1090,7 +1094,7 @@ function ConfigurationBackupCard(props: {
           </p>
         </div>
 
-        <div class="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div class="min-w-0 border-t border-slate-200 pt-5">
           <p class="m-0 text-sm font-black text-slate-900">설정 복원</p>
           <p class="mt-2 mb-0 text-xs leading-5 text-slate-600">
             SmartSafeHub 또는 OpenWrt 백업을 업로드하고 검증한 뒤 복원합니다. 최대 16MB까지 사용할 수 있습니다.
@@ -1125,7 +1129,7 @@ function ConfigurationBackupCard(props: {
                     {formatBytes(selectedFile.size)}
                   </span>
                   <button
-                    class="inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-teal-300 bg-white px-4 py-2 text-sm font-extrabold text-teal-800 transition hover:bg-teal-50 disabled:cursor-wait disabled:opacity-60 sm:w-auto"
+                    class="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-teal-300 bg-white px-4 py-2 text-sm font-extrabold text-teal-800 transition hover:bg-teal-50 disabled:cursor-wait disabled:opacity-60 sm:w-auto"
                     disabled={busy || props.restoreAccepted}
                     onClick={() => void uploadSelectedFile()}
                     type="button"
@@ -1155,7 +1159,7 @@ function ConfigurationBackupCard(props: {
               {!confirmingRestore ? (
                 <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                   <button
-                    class="inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 sm:w-auto"
+                    class="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 sm:w-auto"
                     disabled={busy || props.restoreAccepted}
                     onClick={() => void props.onDiscard()}
                     type="button"
@@ -1163,7 +1167,7 @@ function ConfigurationBackupCard(props: {
                     {props.action === 'discard' ? '파일 삭제 중' : '파일 삭제'}
                   </button>
                   <button
-                    class="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-amber-600 px-4 py-2 text-sm font-extrabold text-white transition hover:bg-amber-700 disabled:opacity-60 sm:w-auto"
+                    class="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-amber-600 px-4 py-2 text-sm font-extrabold text-white transition hover:bg-amber-700 disabled:opacity-60 sm:w-auto"
                     disabled={busy || props.restoreAccepted}
                     onClick={() => setConfirmingRestore(true)}
                     type="button"
@@ -1181,7 +1185,7 @@ function ConfigurationBackupCard(props: {
                   </p>
                   <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                     <button
-                      class="inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 sm:w-auto"
+                      class="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 sm:w-auto"
                       disabled={busy}
                       onClick={() => setConfirmingRestore(false)}
                       type="button"
@@ -1189,7 +1193,7 @@ function ConfigurationBackupCard(props: {
                       취소
                     </button>
                     <button
-                      class="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-rose-700 px-4 py-2 text-sm font-extrabold text-white transition hover:bg-rose-800 disabled:cursor-wait disabled:opacity-60 sm:w-auto"
+                      class="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-rose-700 px-4 py-2 text-sm font-extrabold text-white transition hover:bg-rose-800 disabled:cursor-wait disabled:opacity-60 sm:w-auto"
                       disabled={busy}
                       onClick={() => void props.onRestore()}
                       type="button"

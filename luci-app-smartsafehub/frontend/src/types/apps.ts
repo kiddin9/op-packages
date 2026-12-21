@@ -50,7 +50,7 @@ export interface AppsInstallStatus {
     action: 'install' | 'update' | 'remove' | '';
     appId: string;
     code: string;
-    operationId?: string;
+    operationId: string;
   };
   restore?: {
     phase: 'idle' | 'starting' | 'running' | 'success' | 'failed';

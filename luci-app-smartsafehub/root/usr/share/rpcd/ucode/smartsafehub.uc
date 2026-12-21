@@ -369,7 +369,7 @@ const methods = {
 		}),
 	},
 	safeshield_statistics_update: {
-		args: { enabled: true },
+		args: { enabled: true, cloud_enabled: true, names_enabled: true, clients: [], consent_version: 0 },
 		call: require_root_password(function(request) {
 			return update_safeshield_statistics(request);
 		}),

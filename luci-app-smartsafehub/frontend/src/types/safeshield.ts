@@ -99,6 +99,15 @@ export interface SafeShieldDeviceStatistics {
 
 export interface SafeShieldStatistics {
   enabled: boolean;
+  privacyPolicyVersion: number;
+  consentVersion: number;
+  cloudSyncStatus: string;
+  cloudFirstBucketAt?: number;
+  cloudLastUploadAt?: number;
+  cloudNextUploadAt?: number;
+  cloudEnabled: boolean;
+  cloudNamesEnabled: boolean;
+  cloudClients: string[];
   collectorRunning: boolean;
   available: boolean;
   schemaVersion: number;

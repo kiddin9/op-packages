@@ -437,15 +437,11 @@
   }
 }
 
-/* The automatic-update section can sit inside the narrower half of the
- * management-software card on tablet landscape. Viewport breakpoints alone
- * therefore cannot decide when its two setting cards actually fit. Let the
- * grid wrap from its own available width instead, and keep the channel card
- * spanning every generated column. */
+/* Settings are full-width rows even in the narrower management-software
+ * column. Shrinkable tracks and wrapping controls avoid tablet overflow. */
 .ssh-software-settings-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .ssh-software-settings-channel {
@@ -2847,14 +2843,7 @@
   --home-positive: #0f766e;
   --home-soft-accent: #f0fdfa;
   --home-badge-border: #99f6e4;
-  --home-temperature: #eff6ff;
-  --home-temperature-line: #dbeafe;
-  --home-humidity: #f0fdfa;
-  --home-humidity-line: #ccfbf1;
-  --home-battery: #f8fafc;
-  --home-battery-line: #e2e8f0;
   --home-hero: #ffffff;
-  --home-hero-surface: #f8fafc;
   --home-hero-line: #e2e8f0;
   --home-hero-foreground: #0f172a;
   --home-hero-muted: #64748b;
@@ -2870,14 +2859,7 @@
   --home-positive: #5eead4;
   --home-soft-accent: #113b3c;
   --home-badge-border: #115e59;
-  --home-temperature: #112a42;
-  --home-temperature-line: #194361;
-  --home-humidity: #103837;
-  --home-humidity-line: #1c5550;
-  --home-battery: #1b2940;
-  --home-battery-line: #34465d;
   --home-hero: #111b2d;
-  --home-hero-surface: #19263b;
   --home-hero-line: #2b3d53;
   --home-hero-foreground: #f8fafc;
   --home-hero-muted: #9db0c7;
@@ -2889,7 +2871,7 @@
   border: 1px solid var(--home-border);
   background-color: var(--home-surface);
   color: var(--home-foreground);
-  border-radius: 1.25rem;
+  border-radius: 1rem;
   box-shadow: 0 5px 20px rgb(15 23 42 / 0.035);
 }
 
@@ -2902,32 +2884,47 @@
   box-shadow: 0 4px 18px rgb(15 23 42 / 0.035);
 }
 
-.ssh-smart-home .ssh-home-hero-icon,
-.ssh-smart-home .ssh-home-switch-meta,
-.ssh-smart-home .ssh-home-overview-stat {
-  border: 1px solid var(--home-hero-line);
-  background-color: var(--home-hero-surface);
+.ssh-smart-home .ssh-home-overview {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  row-gap: 1rem;
+  color: var(--home-hero-muted);
+  font-size: 0.8rem;
 }
-
-.ssh-smart-home .ssh-home-hero-icon { color: var(--home-accent); }
-.ssh-smart-home .ssh-home-kicker,
+.ssh-smart-home .ssh-home-overview > div + div {
+  padding-inline-start: 1.5rem;
+  border-inline-start: 1px solid var(--home-hero-line);
+}
+.ssh-smart-home .ssh-home-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 1.8rem;
+  margin-top: 0.25rem;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--home-hero-foreground);
+}
+@media (max-width: 767px) {
+  .ssh-smart-home .ssh-home-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ssh-smart-home .ssh-home-overview > div + div { padding-inline-start: 0.85rem; }
+  .ssh-smart-home .ssh-home-overview > div:nth-child(3) { padding: 0; border: 0; }
+  .ssh-smart-home .ssh-home-value { font-size: 0.95rem; }
+}
 .ssh-smart-home .ssh-home-healthy { color: var(--home-positive); }
 .ssh-smart-home .ssh-home-warning { color: #e11d48; }
 .ssh-app[data-theme='dark'] .ssh-smart-home .ssh-home-warning { color: #fda4af; }
-.ssh-smart-home .ssh-home-hero-title { color: var(--home-hero-foreground); }
 .ssh-smart-home .ssh-home-hero-copy { color: var(--home-hero-muted); }
-.ssh-smart-home .ssh-home-overview-stat { border-radius: 0.9rem; min-width: 0; }
-
 .ssh-smart-home .ssh-home-device-grid { align-items: start; }
 .ssh-smart-home .ssh-home-device-card { overflow: visible; }
-.ssh-smart-home .ssh-home-sensor { overflow: hidden; }
+.ssh-smart-home .ssh-home-device-card:only-child { width: 100%; max-width: 720px; }
 .ssh-smart-home .ssh-home-sensor-header {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   min-width: 0;
-  padding: 1rem 1.1rem;
-  border-bottom: 1px solid var(--home-border);
+  padding: 1rem 1.1rem 0;
 }
 .ssh-smart-home .ssh-home-device-icon {
   display: grid;
@@ -2949,9 +2946,8 @@
   font-weight: 800;
   line-height: 1.35;
 }
-.ssh-smart-home .ssh-home-device-subtitle,
-.ssh-smart-home .ssh-home-sensor-note { color: var(--home-muted); }
 .ssh-smart-home .ssh-home-device-subtitle {
+  color: var(--home-muted);
   margin: 0.25rem 0 0;
   font-size: 0.75rem;
   line-height: 1.5;
@@ -2995,19 +2991,13 @@
   gap: 0.5rem;
   min-width: 0;
   padding: 0.9rem 0.75rem;
-  border: 1px solid var(--home-battery-line);
-  border-radius: 0.9rem;
-  background-color: var(--home-battery);
 }
-.ssh-smart-home .ssh-home-sensor-metric[data-kind='temperature'] {
-  border-color: var(--home-temperature-line);
-  background-color: var(--home-temperature);
-}
-.ssh-smart-home .ssh-home-sensor-metric[data-kind='humidity'] {
-  border-color: var(--home-humidity-line);
-  background-color: var(--home-humidity);
-}
+.ssh-smart-home .ssh-home-sensor-metric[data-low='true'] .ssh-home-metric-number { color: #b45309; }
+.ssh-app[data-theme='dark'] .ssh-home-sensor-metric[data-low='true'] .ssh-home-metric-number { color: #fbbf24; }
 .ssh-smart-home .ssh-home-metric-label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
   color: var(--home-muted);
   font-size: 0.72rem;
   font-weight: 700;
@@ -3032,26 +3022,13 @@
   font-size: 0.75rem;
   line-height: 1.5;
 }
-.ssh-smart-home .ssh-home-sensor-dot {
-  flex: none;
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background: var(--home-positive);
-}
-.ssh-smart-home .ssh-home-sensor-note {
-  margin: 0.9rem 0 0;
-  font-size: 0.75rem;
-  line-height: 1.6;
-}
 .ssh-smart-home .ssh-home-sensor-help {
-  margin-top: 0.85rem;
-  padding: 0.85rem;
-  border: 1px solid var(--home-badge-border);
-  border-radius: 0.85rem;
-  background-color: var(--home-soft-accent);
-  color: var(--home-foreground);
-  font-size: 0.75rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.85rem 0 0;
+  color: var(--home-muted);
+  font-size: 0.8rem;
   line-height: 1.6;
 }
 .ssh-smart-home .ssh-home-card-actions {
@@ -3062,18 +3039,33 @@
   padding-top: 0.9rem;
   border-top: 1px solid var(--home-border);
 }
-.ssh-smart-home .ssh-home-discovery-guide,
-.ssh-smart-home .ssh-home-empty,
 .ssh-smart-home .ssh-home-candidate {
   border: 1px solid var(--home-border);
   background-color: var(--home-surface-soft);
   color: var(--home-foreground);
 }
-.ssh-smart-home .ssh-home-empty { border-style: dashed; color: var(--home-muted); }
-.ssh-smart-home .ssh-home-discovery-guide > summary { color: var(--home-foreground); }
+.ssh-smart-home .ssh-home-empty { color: var(--home-muted); }
+.ssh-smart-home .ssh-home-discovery { scroll-margin-top: 6rem; }
+.ssh-smart-home .ssh-home-discovery-body { padding-bottom: 0.25rem; }
+.ssh-smart-home .ssh-home-disclosure { border-top: 1px solid var(--home-border); }
+.ssh-smart-home .ssh-home-disclosure:first-of-type { margin-top: 1rem; }
+.ssh-smart-home .ssh-home-disclosure[open] { padding-bottom: 1rem; }
+.ssh-smart-home .ssh-home-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-block: 0.9rem;
+  list-style: none;
+  color: var(--home-foreground);
+}
+.ssh-smart-home .ssh-home-disclosure > summary::-webkit-details-marker { display: none; }
+.ssh-smart-home .ssh-home-disclosure[open] > summary svg:last-child { transform: rotate(180deg); }
 
 @media (max-width: 520px) {
-  .ssh-smart-home .ssh-home-sensor-header { align-items: flex-start; }
+  .ssh-smart-home .ssh-home-sensor-header { padding: 0.85rem 0.75rem 0; gap: 0.5rem; }
+  .ssh-smart-home .ssh-home-sensor-body { padding: 0.85rem 0.75rem; }
+  .ssh-smart-home .ssh-home-device-title { font-size: 0.86rem; }
+  .ssh-smart-home .ssh-home-sensor-metric .ssh-home-metric-label { gap: 0.2rem; font-size: 0.68rem; }
   .ssh-smart-home .ssh-home-sensor-metrics { gap: 0.45rem; }
   .ssh-smart-home .ssh-home-sensor-metric { padding: 0.7rem 0.55rem; }
   .ssh-smart-home .ssh-home-metric-number { font-size: clamp(0.98rem, 4vw, 1.28rem); }
@@ -3095,21 +3087,6 @@
 
 /* Smart Home inventory controls and multi-device density. All colors inherit
  * semantic tokens from .ssh-smart-home (including dark mode). */
-.ssh-smart-home .ssh-home-collection-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.85rem 1rem;
-  border: 1px solid var(--home-border);
-  border-radius: 1.15rem;
-  background: var(--home-surface);
-  color: var(--home-foreground);
-}
-.ssh-smart-home .ssh-home-collection-heading { display: flex; gap: 0.65rem; align-items: baseline; min-width: 0; }
-.ssh-smart-home .ssh-home-collection-heading strong { font-size: 0.9rem; font-weight: 800; }
-.ssh-smart-home .ssh-home-collection-heading span { font-size: 0.72rem; color: var(--home-muted); }
 .ssh-smart-home .ssh-home-collection-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
 .ssh-smart-home .ssh-home-room-filter,
 .ssh-smart-home .ssh-home-room-picker { display: flex; align-items: center; gap: 0.55rem; color: var(--home-muted); font-size: 0.75rem; font-weight: 700; }
@@ -3157,18 +3134,6 @@
 .ssh-smart-home .ssh-home-room-filter .ssh-custom-select-trigger:focus-visible,
 .ssh-smart-home .ssh-home-room-picker .ssh-custom-select-trigger:focus-visible,
 .ssh-smart-home .ssh-home-view-switch button:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 2px; }
-.ssh-smart-home .ssh-home-room-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.7rem;
-  margin: 0 0 0.65rem;
-  color: var(--home-foreground);
-  font-size: 0.8rem;
-  font-weight: 800;
-}
-.ssh-smart-home .ssh-home-room-heading span,
-.ssh-smart-home .ssh-home-group-empty { font-size: 0.75rem; font-weight: 500; color: var(--home-muted); }
 .ssh-smart-home .ssh-home-group-empty {
   margin: 0;
   padding: 1rem;
@@ -3198,13 +3163,13 @@
 .ssh-smart-home .ssh-home-sensor[data-density='compact'] .ssh-home-sensor-last-seen { margin-top: 0.7rem; }
 .ssh-smart-home .ssh-home-sensor[data-density='compact'] .ssh-home-card-actions { margin-top: 0.7rem; padding-top: 0.7rem; }
 @media (max-width: 520px) {
-  .ssh-smart-home .ssh-home-collection-heading { flex-basis: 100%; }
   .ssh-smart-home .ssh-home-collection-controls { width: 100%; justify-content: space-between; }
   .ssh-smart-home .ssh-home-light-compact-actions { gap: 0.35rem; }
 }
-/* Management menu must remain visible outside a compact battery-sensor card. */
-.ssh-smart-home .ssh-home-sensor { overflow: visible; }
-.ssh-smart-home .ssh-home-sensor-header { border-radius: 1.2rem 1.2rem 0 0; }
+@media (max-width: 520px) {
+  .ssh-smart-home .ssh-home-room-filter > span { display: none; }
+  .ssh-smart-home .ssh-home-view-switch button { min-width: 2.5rem; padding-inline: 0.45rem; }
+}
 
 /* Global Smart Home quick-reading: the icon/text colors are owned by the
  * component, not Tailwind's broad dark-mode utility remapping. */
@@ -3277,3 +3242,108 @@
 }
 .ssh-smart-home .ssh-home-version-action:hover { text-decoration: underline; }
 .ssh-smart-home .ssh-home-version-action:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 3px; }
+
+/* Flat information layouts: use the available card width, not the viewport. */
+.ssh-resource-card {
+  container: ssh-resource / inline-size;
+}
+
+.ssh-resource-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ssh-resource-grid > .ssh-resource-metric {
+  padding-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.ssh-resource-grid > .ssh-resource-metric + .ssh-resource-metric {
+  border-top-width: 1px;
+}
+
+.ssh-resource-disk-detail {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+}
+
+@container ssh-resource (min-width: 300px) {
+  .ssh-resource-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ssh-resource-grid > .ssh-resource-metric:nth-child(2) {
+    border-top-width: 0;
+  }
+
+  .ssh-resource-disk-detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+@container ssh-resource (min-width: 800px) {
+  .ssh-resource-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .ssh-resource-grid > .ssh-resource-metric:nth-child(n + 2) {
+    border-top-width: 0;
+  }
+}
+
+.ssh-diagnostic-privacy-card {
+  container: ssh-diagnostic / inline-size;
+}
+
+.ssh-diagnostic-privacy {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ssh-diagnostic-private {
+  border-top-width: 1px;
+  padding-top: 1rem;
+}
+
+@container ssh-diagnostic (min-width: 400px) {
+  .ssh-diagnostic-privacy {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ssh-diagnostic-private {
+    border-top-width: 0;
+    border-left-width: 1px;
+    padding-top: 0;
+    padding-left: 1rem;
+  }
+}
+
+.ssh-cloud-detail-card {
+  container: ssh-cloud / inline-size;
+}
+
+.ssh-cloud-detail-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container ssh-cloud (min-width: 640px) {
+  .ssh-cloud-detail-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ssh-netwatch-mobile [class~='whitespace-nowrap'] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ssh-pair-action {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 639px) {
+  .ssh-flat-settings-card {
+    padding: 1rem;
+  }
+}

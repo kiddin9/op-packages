@@ -78,13 +78,13 @@ export function SafeShieldDeviceStatisticsList({
   }, [pageCount]);
 
   return (
-    <div class="mt-6 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 sm:p-5">
+    <div class="mt-6 border-t border-slate-200 pt-5">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div class="flex flex-wrap items-center gap-2">
             <p class="m-0 text-xs font-bold text-slate-500">기기별 통계</p>
             {canExpand && !expanded ? (
-              <span class="inline-flex items-center rounded-full bg-teal-50 px-2 py-1 text-[10px] font-extrabold tracking-wide text-teal-700 ring-1 ring-teal-100">
+              <span class="text-xs font-medium text-teal-700">
                 차단 TOP 3
               </span>
             ) : null}
@@ -97,7 +97,7 @@ export function SafeShieldDeviceStatisticsList({
           </p>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2">
-          <span class="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1.5 text-xs font-extrabold text-slate-600 ring-1 ring-slate-200">
+          <span class="inline-flex items-center gap-2 text-xs font-medium text-slate-600">
             <DevicesIcon class="size-4 text-teal-700" />
             {formatNumber(orderedDevices.length)}개 항목
           </span>
@@ -121,26 +121,26 @@ export function SafeShieldDeviceStatisticsList({
       </div>
 
       {orderedDevices.length === 0 ? (
-        <p class="mt-4 mb-0 rounded-xl bg-white p-4 text-sm leading-6 text-slate-500 ring-1 ring-slate-100">
+        <p class="mt-4 mb-0 text-sm leading-6 text-slate-500">
           아직 기기별 DNS 통계가 없습니다. 클라이언트에서 DNS 요청이 발생하면 다음 통계 갱신 시 표시됩니다.
         </p>
       ) : (
         <div
-          class="mt-4 grid gap-3"
+          class="mt-4 divide-y divide-slate-200"
           id="safeshield-device-statistics-list"
         >
           {visibleDevices.map((device) => (
             <article
-              class="grid gap-4 rounded-xl bg-white p-4 ring-1 ring-slate-100 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+              class="grid min-w-0 gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,auto)] sm:items-center"
               key={device.id}
             >
               <div class="min-w-0">
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-teal-50 text-teal-700">
+                  <span class="grid size-8 shrink-0 place-items-center text-teal-700">
                     <DevicesIcon class="size-4" />
                   </span>
-                  <div class="min-w-0">
-                    <h4 class="m-0 truncate text-sm font-extrabold text-slate-950">
+                  <div class="min-w-0 flex-1">
+                    <h4 class="m-0 break-words text-sm font-semibold text-slate-950">
                       {deviceName(device)}
                     </h4>
                     <p class="mt-1 mb-0 break-all text-xs text-slate-500">
@@ -149,10 +149,10 @@ export function SafeShieldDeviceStatisticsList({
                     </p>
                   </div>
                   <span
-                    class={`rounded-full px-2 py-1 text-[11px] font-extrabold ${
+                    class={`text-[11px] font-medium ${
                       device.identified
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'bg-slate-100 text-slate-600'
+                        ? 'text-emerald-700'
+                        : 'text-slate-600'
                     }`}
                   >
                     {device.id === 'other'
@@ -164,22 +164,22 @@ export function SafeShieldDeviceStatisticsList({
                 </div>
               </div>
 
-              <dl class="m-0 grid grid-cols-3 gap-2 text-right">
-                <div class="min-w-20">
+              <dl class="m-0 grid min-w-0 grid-cols-3 gap-2 text-right sm:min-w-56">
+                <div class="min-w-0">
                   <dt class="text-[11px] font-bold text-slate-400">DNS 요청</dt>
-                  <dd class="mt-1 mb-0 ml-0 text-sm font-extrabold text-slate-900">
+                  <dd class="mt-1 mb-0 ml-0 break-words text-sm font-semibold tabular-nums text-slate-900">
                     {formatNumber(device.queries)}
                   </dd>
                 </div>
-                <div class="min-w-20">
+                <div class="min-w-0">
                   <dt class="text-[11px] font-bold text-slate-400">차단</dt>
-                  <dd class="mt-1 mb-0 ml-0 text-sm font-extrabold text-teal-700">
+                  <dd class="mt-1 mb-0 ml-0 break-words text-sm font-semibold tabular-nums text-teal-700">
                     {formatNumber(device.blocked)}
                   </dd>
                 </div>
-                <div class="min-w-20">
+                <div class="min-w-0">
                   <dt class="text-[11px] font-bold text-slate-400">차단율</dt>
-                  <dd class="mt-1 mb-0 ml-0 text-sm font-extrabold text-slate-900">
+                  <dd class="mt-1 mb-0 ml-0 break-words text-sm font-semibold tabular-nums text-slate-900">
                     {blockRate(device.queries, device.blocked)}
                   </dd>
                 </div>

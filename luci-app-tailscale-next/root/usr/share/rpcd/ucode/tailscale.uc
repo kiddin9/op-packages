@@ -37,9 +37,11 @@ function shell_quote(s) {
 function get_status_json(ts_bin) {
 	if (!ts_bin) return null;
 	let res = exec(ts_bin + ' status --json 2>/dev/null');
-	if (res.code == 0 && length(res.stdout) > 0) {
+	if (length(res.stdout) > 0) {
 		try {
-			return json(join('\n', res.stdout));
+			let parsed = json(join('\n', res.stdout));
+			if (type(parsed) == 'object')
+				return parsed;
 		} catch (e) {}
 	}
 	return null;

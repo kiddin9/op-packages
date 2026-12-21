@@ -80,7 +80,7 @@ local function get_log_level(s)
 	return s
 end
 
-function gen_outbound(flag, node, tag, proxy_table)
+local function _gen_outbound_impl(flag, node, tag, proxy_table)
 	local result = nil
 	if node then
 		local node_id = node[".name"]
@@ -92,8 +92,8 @@ function gen_outbound(flag, node, tag, proxy_table)
 		local proxy_tag, dialer_proxy_tag, fragment, noise
 		if proxy_table ~= nil and type(proxy_table) == "table" then
 			proxy_tag = proxy_table.tag or nil
-			fragment = (proxy_table.fragment and not node.hysteria2_realms) and true or nil
-			noise = (proxy_table.noise and not node.hysteria2_realms) and true or nil
+			fragment = (proxy_table.fragment and node.hysteria2_realms ~= "1") and true or nil
+			noise = (proxy_table.noise and node.hysteria2_realms ~= "1") and true or nil
 		end
 
 		if node.type ~= "Xray" then
@@ -414,7 +414,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 							end
 							udp[#udp+1] = o
 						end
-						if node.hysteria2_realms then
+						if node.hysteria2_realms == "1" then
 							local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 							local url, stun
 							if realm then
@@ -529,7 +529,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 			}
 		}
 
-		if node.protocol == "hysteria" and node.hysteria2_realms then
+		if node.protocol == "hysteria" and node.hysteria2_realms == "1" then
 			local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 			if realm then
 				result.settings.address = realm.address
@@ -616,6 +616,18 @@ function gen_outbound(flag, node, tag, proxy_table)
 		end
 	end
 	return result
+end
+
+function gen_outbound(flag, node, tag, proxy_table, no_run_override)
+	if no_run_override == nil then
+		return _gen_outbound_impl(flag, node, tag, proxy_table)
+	end
+	local prev_no_run = NO_RUN
+	NO_RUN = no_run_override
+	local ok, res = pcall(_gen_outbound_impl, flag, node, tag, proxy_table)
+	NO_RUN = prev_no_run
+	if not ok then error(res) end
+	return res
 end
 
 function gen_config_server(node)
@@ -743,7 +755,7 @@ function gen_config_server(node)
 		}
 	end
 
-	if node.fallback and node.fallback == "1" then
+	if node.fallback and node.fallback == "1" and type(node.fallback_list) == "table" then
 		local fallbacks = {}
 		for i = 1, #node.fallback_list do
 			local fallbackStr = node.fallback_list[i]
@@ -935,7 +947,7 @@ function gen_config_server(node)
 								end
 								udp[#udp+1] = o
 							end
-							if node.hysteria2_realms then
+							if node.hysteria2_realms == "1" then
 								local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 								local url, stun
 								if realm then
@@ -1067,6 +1079,11 @@ function gen_config(var)
 	local udp_proxy_drop_ports = var["udp_proxy_drop_ports"]
 	local run_in_global = var["run_in_global"]
 	NO_RUN = var["no_run"]
+	fragment_table = nil
+	noise_table = nil
+	GLOBAL.DNS_SERVER = {}
+	GLOBAL.DNS_HOSTNAME = {}
+	GLOBAL.VPS_EXCLUDE = {}
 
 	local dns_domain_rules = {}
 	local dns = nil
@@ -1460,9 +1477,9 @@ function gen_config(var)
 		function gen_outbound_get_tag(flag, node_id, tag, proxy_table)
 			if not node_id or node_id == "" or node_id == "nil" then return nil end
 			local node = get_node_by_id(node_id)
-			if not tag then tag = node[".name"] end
 			if node then
-				if proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2" then
+				if not tag then tag = node[".name"] end
+				if type(proxy_table) == "table" and (proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2") then
 					node.chain_proxy = proxy_table.chain_proxy
 					node.preproxy_node = proxy_table.chain_proxy == "1" and proxy_table.preproxy_node
 					node.to_node = proxy_table.chain_proxy == "2" and proxy_table.to_node
@@ -1617,7 +1634,7 @@ function gen_config(var)
 				settings = {allowedNetwork = "tcp,udp", followRedirect = true},
 				streamSettings = {sockopt = {tproxy = "tproxy"}},
 				sniffing = {
-					enabled = xray_settings.sniffing_override_dest == "1" or node.protocol == "_shunt"
+					enabled = xray_settings.sniffing_override_dest == "1" or (node and node.protocol == "_shunt") or false
 				}
 			}
 			if inbound.sniffing.enabled == true then
@@ -2335,6 +2352,11 @@ if arg[1] then
 		if arg[2] then
 			var = jsonc.parse(arg[2])
 		end
-		print(func(var))
+		local res = func(var)
+		if res and res ~= "" then
+			print(res)
+		else
+			os.exit(1)
+		end
 	end
 end

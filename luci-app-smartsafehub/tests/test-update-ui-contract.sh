@@ -149,16 +149,16 @@ software_card_close_line="$(grep -n '</article>' "$UPDATES_CARD" | tail -1 | cut
 grep -Fq 'data-section="software-update-result"' "$UPDATES_CARD" || \
 	fail 'management software card must keep the latest/not-checked result inline'
 
-# Nested automatic-update controls must size from their actual card width on tablet
+# Automatic-update rows must size from their actual card width on tablet
 # landscape. iPadOS browsers all use WebKit, whose localized native time control
 # can keep an intrinsic width larger than the card, so product time settings must
 # use the shared custom time selector instead of input[type="time"].
 grep -Fq 'ssh-software-settings-grid mt-4' "$UPDATES_CARD" || \
-	fail 'automatic-update settings must use the container-width responsive grid'
-grep -Fq 'ssh-software-settings-channel rounded-xl' "$UPDATES_CARD" || \
-	fail 'update channel must span all responsive settings-grid columns'
-grep -Fq 'grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));' "$APP_CSS" || \
-	fail 'automatic-update settings grid must wrap according to its own available width'
+	fail 'automatic-update settings must use the container-width settings layout'
+grep -Fq 'ssh-software-settings-channel min-w-0 py-4' "$UPDATES_CARD" || \
+	fail 'update channel must be a flat full-width row'
+grep -Fq 'grid-template-columns: minmax(0, 1fr);' "$APP_CSS" || \
+	fail 'automatic-update settings must use a single shrinkable column'
 grep -Fq '.ssh-software-settings-channel {' "$APP_CSS" || \
 	fail 'responsive settings grid must preserve the full-width update-channel row'
 grep -Fq '<TimeSelect' "$UPDATES_CARD" || \
@@ -422,10 +422,23 @@ grep -Fq '빌드 ID {data.release.buildId}' "$FIRMWARE_CARD" || \
 	fail 'available firmware version must keep build_id as secondary diagnostic identity'
 grep -Fq "펌웨어 {data.release.version || '미확인'} · {formatBytes(data.release.sysupgrade.sizeBytes)}" "$FIRMWARE_CARD" || \
 	fail 'available firmware details must show product firmware version and image size without OpenWrt base metadata'
-grep -Fq 'data-section="firmware-bundled-software-chip"' "$FIRMWARE_CARD" || \
-	fail 'available firmware summary must expose the bundled management-software version near the release badge'
-grep -Fq '관리 SW' "$FIRMWARE_CARD" || \
-	fail 'firmware bundled management-software chip must use a compact Korean label'
+grep -Fq 'data-section="firmware-bundled-software"' "$FIRMWARE_CARD" || \
+	fail 'available firmware must retain the bundled management-software details'
+if grep -Fq 'data-section="firmware-bundled-software-chip"' "$FIRMWARE_CARD"; then
+	fail 'bundled version must not be duplicated in an extra chip'
+fi
+grep -Fq 'class="mt-5 border-t border-slate-200 pt-5" data-section="available-firmware"' "$FIRMWARE_CARD" || \
+	fail 'available firmware must use a flat section instead of a nested card'
+grep -Fq 'data-section="firmware-release-notes"' "$FIRMWARE_CARD" || \
+	fail 'firmware release notes must retain their own heading'
+grep -Fq 'class="mt-4 border-t border-slate-200 pt-4"' "$FIRMWARE_CARD" || \
+	fail 'bundled software must use a divider instead of a nested card'
+grep -Fq 'class="mt-4 divide-y divide-slate-200" data-section="software-release-list"' "$UPDATES_CARD" || \
+	fail 'software releases must be separated by dividers'
+[ "$(grep -Fc 'class="min-w-0 border-t border-slate-200 py-4"' "$UPDATES_CARD")" -eq 2 ] || \
+	fail 'automatic check and install must be separate flat rows'
+grep -Fq 'open={data.releaseNotes.length === 1}' "$UPDATES_CARD" || \
+	fail 'release-note expansion behavior must remain unchanged'
 if grep -Fq '선택한 주기에 새 관리 소프트웨어 버전을 확인합니다.' "$UPDATES_CARD"; then
 	fail 'automatic update check card must not keep the redundant helper sentence'
 fi

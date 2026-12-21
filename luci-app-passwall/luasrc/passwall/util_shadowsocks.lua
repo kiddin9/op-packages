@@ -3,12 +3,12 @@ local api = require "luci.passwall.api"
 local jsonc = api.jsonc
 
 function gen_config(var)
-	local node_id = var["node"]
+	local node_id = var and var["node"]
 	if not node_id then
-		print("node 不能为空")
-		return
+		return nil
 	end
 	local node = api.uci_get_c(node_id)
+	if not node then return nil end
 	local server_host = var["server_host"] or (node.address or ""):lower()
 	local server_port = var["server_port"] or node.port
 	local local_addr = var["local_addr"]
@@ -47,6 +47,11 @@ if arg[1] then
 		if arg[2] then
 			var = jsonc.parse(arg[2])
 		end
-		print(func(var))
+		local res = func(var)
+		if res and res ~= "" then
+			print(res)
+		else
+			os.exit(1)
+		end
 	end
 end

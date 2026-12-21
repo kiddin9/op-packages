@@ -481,8 +481,8 @@ export function SoftwareUpdatesCard({
         {data ? (
           <div class="px-5 pb-5 sm:px-6 sm:pb-6">
             <h3 class="mb-3 text-sm font-black text-slate-950">현재 상태</h3>
-            <dl class="grid overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-2">
-              <div class="bg-white p-4">
+            <dl class="grid gap-x-4 gap-y-4 sm:grid-cols-2">
+              <div class="min-w-0">
                 <dt class="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">
                   Installed
                 </dt>
@@ -490,7 +490,7 @@ export function SoftwareUpdatesCard({
                   {currentPackage?.installedVersion || '미확인'}
                 </dd>
               </div>
-              <div class="bg-white p-4">
+              <div class="min-w-0">
                 <dt class="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">
                   Available
                 </dt>
@@ -508,7 +508,7 @@ export function SoftwareUpdatesCard({
                         : '최신 버전'}
                 </dd>
               </div>
-              <div class="bg-white p-4">
+              <div class="min-w-0">
                 <dt class="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">
                   Last check
                 </dt>
@@ -516,7 +516,7 @@ export function SoftwareUpdatesCard({
                   <RelativeTimestamp fallback="아직 없음" timestamp={data.lastCheckAt} />
                 </dd>
               </div>
-              <div class="bg-white p-4">
+              <div class="min-w-0">
                 <dt class="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">
                   Auto install
                 </dt>
@@ -547,20 +547,20 @@ export function SoftwareUpdatesCard({
             </section>
           ) : (
             <section
-              class="mx-5 mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 sm:mx-6 sm:mb-6 sm:p-5"
+              class="mx-5 mb-5 border-t border-slate-200 pt-4 sm:mx-6 sm:mb-6"
               data-section="software-update-result"
             >
               <div class="flex gap-3">
-                <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-emerald-700">
+                <span class="mt-0.5 shrink-0 text-emerald-700">
                   <CheckCircleIcon class="size-5" />
                 </span>
                 <div>
-                  <h3 class="m-0 text-base font-black text-emerald-950">최신 버전을 사용 중입니다.</h3>
-                  <p class="mt-1 mb-0 text-sm leading-6 text-emerald-800">
+                  <h3 class="m-0 text-sm font-semibold text-emerald-700">최신 버전을 사용 중입니다.</h3>
+                  <p class="mt-1 mb-0 text-sm leading-6 text-slate-600">
                     마지막 업데이트 확인: <RelativeTimestamp timestamp={data.lastCheckAt} />.
                   </p>
                   {softwareIncludedInFirmware ? (
-                    <p class="mt-2 mb-0 text-xs leading-5 text-emerald-800" data-section="software-firmware-match">
+                    <p class="mt-2 mb-0 text-xs leading-5 text-slate-600" data-section="software-firmware-match">
                       새 펌웨어에도 동일한 관리 소프트웨어({firmwareBundledVersion})가 포함되어 있어 별도로 업데이트할 필요가 없습니다.
                     </p>
                   ) : null}
@@ -635,10 +635,10 @@ export function SoftwareUpdatesCard({
             </div>
 
             <div class="ssh-software-settings-grid mt-4">
-              <div class="ssh-software-settings-channel rounded-xl border border-slate-200 p-4 sm:p-5">
+              <div class="ssh-software-settings-channel min-w-0 py-4">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div class="min-w-0">
-                    <strong class="block text-sm font-black text-slate-950">업데이트 채널</strong>
+                    <strong class="block text-sm font-semibold text-slate-950">업데이트 채널</strong>
                     <span class="mt-1 block text-xs leading-5 text-slate-500">
                       현재 관리 소프트웨어 업데이트를 확인하는 배포 채널입니다.
                     </span>
@@ -652,10 +652,10 @@ export function SoftwareUpdatesCard({
                 </div>
               </div>
 
-              <div class="min-w-0 overflow-hidden rounded-xl border border-slate-200 p-4 sm:p-5">
+              <div class="min-w-0 border-t border-slate-200 py-4">
                 <div class="flex min-w-0 items-start justify-between gap-4">
                   <div class="min-w-0">
-                    <strong class="block text-sm font-black text-slate-950">자동으로 업데이트 확인</strong>
+                    <strong class="block text-sm font-semibold text-slate-950">자동으로 업데이트 확인</strong>
                   </div>
                   <SettingSwitch
                     checked={checkEnabled}
@@ -667,11 +667,11 @@ export function SoftwareUpdatesCard({
                   />
                 </div>
 
-                <div class="mt-4 block">
-                  <span class="text-xs font-extrabold text-slate-700">확인 주기</span>
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs font-medium text-slate-700">확인 주기</span>
                   <CustomSelect
                     ariaLabel="업데이트 확인 주기"
-                    className="mt-2"
+                    className="w-full min-w-0 max-w-full sm:w-44"
                     disabled={!checkEnabled}
                     id="software-update-check-interval"
                     onChange={(nextValue) => {
@@ -691,10 +691,10 @@ export function SoftwareUpdatesCard({
                 </div>
               </div>
 
-              <div class="min-w-0 overflow-hidden rounded-xl border border-slate-200 p-4 sm:p-5">
+              <div class="min-w-0 border-t border-slate-200 py-4">
                 <div class="flex min-w-0 items-start justify-between gap-4">
                   <div class="min-w-0">
-                    <strong class="block text-sm font-black text-slate-950">자동으로 업데이트 설치</strong>
+                    <strong class="block text-sm font-semibold text-slate-950">자동으로 업데이트 설치</strong>
                   </div>
                   <SettingSwitch
                     checked={autoInstall}
@@ -706,22 +706,23 @@ export function SoftwareUpdatesCard({
                   />
                 </div>
 
-                <div class="mt-4 min-w-0">
-                  <span class="text-xs font-extrabold text-slate-700">설치 시각</span>
-                  <TimeSelect
-                    ariaLabel="자동 업데이트 설치 시각"
-                    className="mt-2"
-                    disabled={!autoInstall}
-                    id="software-update-auto-install-time"
-                    onChange={(nextAutoInstallTime) => {
-                      setAutoInstallTime(nextAutoInstallTime);
-                      setSettingsDirty(
-                        hasSettingsChanges({ autoInstallTime: nextAutoInstallTime }),
-                      );
-                    }}
-                    value={autoInstallTime}
-                    variant="emphasized"
-                  />
+                <div class="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <span class="text-xs font-medium text-slate-700">설치 시각</span>
+                  <div class="w-full min-w-0 max-w-full sm:w-44">
+                    <TimeSelect
+                      ariaLabel="자동 업데이트 설치 시각"
+                      disabled={!autoInstall}
+                      id="software-update-auto-install-time"
+                      onChange={(nextAutoInstallTime) => {
+                        setAutoInstallTime(nextAutoInstallTime);
+                        setSettingsDirty(
+                          hasSettingsChanges({ autoInstallTime: nextAutoInstallTime }),
+                        );
+                      }}
+                      value={autoInstallTime}
+                      variant="emphasized"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -776,14 +777,14 @@ export function SoftwareUpdatesCard({
               </div>
 
               {data.releaseNotes.length ? (
-                <div class="mt-5 grid gap-3">
+                <div class="mt-4 divide-y divide-slate-200" data-section="software-release-list">
                   {data.releaseNotes.map((releaseNote) => (
                     <article
-                      class="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5"
+                      class="py-4"
                       key={releaseNote.version}
                     >
                       <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                        <strong class="break-all text-sm font-black text-slate-950">
+                        <strong class="break-all text-sm font-semibold text-slate-950">
                           {releaseNote.version}
                         </strong>
                         {releaseNote.date ? (
@@ -801,7 +802,7 @@ export function SoftwareUpdatesCard({
 
                       {releaseNote.sections.length ? (
                         <details
-                          class="mt-4 rounded-lg border border-slate-200 bg-white p-3"
+                          class="mt-3"
                           open={data.releaseNotes.length === 1}
                         >
                           <summary class="cursor-pointer text-xs font-extrabold text-slate-800">

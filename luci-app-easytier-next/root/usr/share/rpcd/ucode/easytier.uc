@@ -465,7 +465,7 @@ methods.get_subroutes = {
 					for (let i = 0; i < length(txt_res.stdout); i++) {
 						let line = trim(txt_res.stdout[i]);
 						if (line == '' || match(line, /^default/i)) continue;
-						let m = match(line, /^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+)\s+dev\s+([^\s]+)/);
+						let m = match(line, /^([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+)\s+dev\s+([^ \t\r\n]+)/);
 						if (m && m[1]) {
 							let subnet = m[1];
 							let dev = m[2];

@@ -184,7 +184,7 @@
 
 	function v_style2Css(styleDeclaration, properties) {
 		const cssRules = properties.map(prop => {
-			const kebabCaseProp = v_camelToKebab(prop);[1, 5]
+			const kebabCaseProp = v_camelToKebab(prop);
 			const value = styleDeclaration[prop]
 			if (value) {
 				return `${kebabCaseProp}: ${value};`
@@ -750,7 +750,7 @@
 				const liStyle = index === 0 ? 'text-align:center;' : '';
 				const spanStyle = index === 0 ? 'margin-left:0px;' : 'margin-left:12px;';
 				html += `
-					<li data-key="${item.key}"
+					<li data-key="${v_escape_html(String(item.key))}"
 						data-node-name="${v_escape_html(item.label.toLowerCase())}"
 						class="list-item" style="${liStyle}">
 						<span class="v-item-label" style="${spanStyle}">
@@ -781,7 +781,7 @@
 
 			items.forEach(item => {
 				html += `
-				<li data-key="${item.key}"
+				<li data-key="${v_escape_html(String(item.key))}"
 					data-node-name="${v_escape_html(item.label.toLowerCase())}"
 					class="v-group-item">
 					<span class="v-item-label" title="${v_escape_html(item.label)}">

@@ -64,7 +64,7 @@ grep -Fq 'gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] xl:items-stretc
 
 # Protection controls and their current status must stay together in a functional card.
 grep -Fq 'SafeShield 보호 상태' "$PAGE/SafeShieldPage.tsx" || fail 'Protection card heading removed'
-grep -Fq 'aria-label={targetEnabled ?' "$COMP/SafeShieldStatisticsPanel.tsx" || fail 'Statistics collection switch removed'
+grep -Fq 'onClick={onOpenPrivacy}' "$COMP/SafeShieldStatisticsPanel.tsx" || fail 'Statistics privacy settings entry removed'
 grep -Fq 'role="switch"' "$PAGE/IptvPage.tsx" || fail 'IPTV switch removed'
 grep -Fq '저장되지 않음' "$PAGE/WanPage.tsx" || fail 'WAN dirty state removed'
 grep -Fq '저장되지 않음' "$PAGE/LanPage.tsx" || fail 'LAN dirty state removed'

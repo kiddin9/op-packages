@@ -39,3 +39,9 @@ export function nextHomePollBatch(ids: string[], cursor: number, limit: number):
     nextCursor: (start + count) % ids.length,
   };
 }
+
+export function homeInventory<T extends Pick<JarbisDevice, 'room'>>(devices: T[], room: HomeRoom | 'all'): T[] {
+  return groupHomeDevices(devices)
+    .filter(group => room === 'all' || group.room === room)
+    .flatMap(group => group.devices);
+}

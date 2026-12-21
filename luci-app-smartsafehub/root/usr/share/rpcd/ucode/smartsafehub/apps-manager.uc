@@ -43,7 +43,7 @@ function job() {
 	const state = { phase: 'idle', action: '', appId: '', code: '', operationId: '' };
 	const raw = fs.readfile(STATE);
 	if (type(raw) != 'string' || length(raw) > 4096) return state;
-	for (let line in split(type(raw) == 'string' ? raw : '', /\r?\n/)) {
+	for (let line in split(raw, /\r?\n/)) {
 		const fields = split(line, /\t/);
 		if (length(fields) != 2) continue;
 		const key = fields[0];
@@ -56,7 +56,7 @@ function job() {
 			state.appId = value;
 		else if (key == 'code' && match(value, /^(NONE|LAUNCH|E[0-9]{1,3})$/) != null)
 			state.code = value;
-		else if (key == 'operation_id' && match(value, /^[0-9]{1,12}-[0-9]{1,12}(-[0-9a-f]{16})?$/) != null)
+		else if (key == 'operation_id' && match(value, /^[0-9]{1,12}-[0-9]{1,12}-[0-9a-f]{16}$/) != null)
 			state.operationId = value;
 	}
 	return state;
@@ -89,7 +89,7 @@ export function read_apps_status(request) {
 	const installed = {};
 	for (let line in split(raw, /\r?\n/)) {
 		const fields = split(line, /\t/);
-		if ((length(fields) != 4 && length(fields) != 5 && length(fields) != 6 && length(fields) != 7 && length(fields) != 8 && length(fields) != 9) ||
+		if (length(fields) < 7 || length(fields) > 9 ||
 			match(fields[0], /^[a-z0-9][a-z0-9-]{0,79}$/) == null)
 			continue;
 		installed[fields[0]] = {
@@ -98,12 +98,12 @@ export function read_apps_status(request) {
 			managed: fields[3] == '1',
 			// Only the local manifest scanner can mark a removed approval as retired.
 			retired: length(fields) == 8 && fields[7] == '1',
-			webUiReady: length(fields) >= 5 && fields[4] == '1',
-			updateAvailable: length(fields) >= 6 && fields[5] == '1',
+			webUiReady: fields[4] == '1',
+			updateAvailable: fields[5] == '1',
 			updateBlocked: length(fields) == 9 && fields[5] == '0' && fields[7] == '0' && fields[8] == 'review_required',
 			// This is a representative installed APK version, not the Hub's
 			// approved app/catalog version. Never guess when missing.
-			installedVersion: length(fields) >= 7 && fields[1] == '1' &&
+			installedVersion: fields[1] == '1' &&
 				match(fields[6], /^[a-zA-Z0-9_][a-zA-Z0-9._+~-]{0,99}$/) != null
 				? fields[6] : null,
 		};

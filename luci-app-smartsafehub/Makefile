@@ -6,8 +6,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-smartsafehub
-PKG_VERSION:=0.2.38
-PKG_RELEASE:=18
+PKG_VERSION:=1.0.0
+PKG_RELEASE:=19
 
 PKG_MAINTAINER:=Beomjun Kang <kals323@gmail.com>
 PKG_LICENSE:=GPL-3.0-or-later
@@ -17,16 +17,16 @@ LUCI_TITLE:=SmartSafeHub
 LUCI_URL:=https://github.com/Junatum/luci-app-smartsafehub
 LUCI_DESCRIPTION:=A modern, user-friendly OpenWrt management platform with Wi-Fi control, device management, system monitoring, and SafeShield DNS protection.
 LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode +ucode +ucode-mod-ubus +ucode-mod-fs +ucode-mod-uci +procd +curl +uclient-fetch +jsonfilter +igmpproxy +safeshield +conntrack
-LUCI_EXTRA_DEPENDS:=safeshield (>=0.3.28)
+LUCI_EXTRA_DEPENDS:=safeshield (>=0.3.29)
 LUCI_PKGARCH:=all
 
-define Package/luci-app-smartsafehub/conffiles
+define Package/$(PKG_NAME)/conffiles
 /etc/config/smartsafehub
 /etc/smartsafehub/device-credential.json
 /etc/smartsafehub/recommended-rules.state
 endef
 
-define Package/luci-app-smartsafehub/preinst
+define Package/$(PKG_NAME)/preinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	# SmartSafeHub Reset Policy v1 requires the firmware build to remove the
@@ -42,28 +42,10 @@ fi
 exit 0
 endef
 
-define Package/luci-app-smartsafehub/postinst
+define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	mkdir -p /tmp/smartsafehub
-	# Retire r15's local icon cache; do not touch other app or user files.
-	if [ -d /etc/smartsafehub/apps-launcher-icons ] && [ ! -L /etc/smartsafehub/apps-launcher-icons ]; then
-		for icon in /etc/smartsafehub/apps-launcher-icons/*.png; do
-			key="$${icon##*/}"; key="$${key%.png}"
-			case "$$key" in ''|*[!a-f0-9]*) continue;; esac
-			[ "$${#key}" -eq 32 ] && rm -f "$$icon" || true
-		done
-		rmdir /etc/smartsafehub/apps-launcher-icons 2>/dev/null || true
-	fi
-	# Drop the temporary diagnostic created by older Apps size queries.
-	rm -f /tmp/smartsafehub/apps-size-diagnostics.tsv
-	uci -q delete smartsafehub.firmware.check_enabled >/dev/null 2>&1 || true
-	# Existing conffiles are retained during upgrades: add the new section safely.
-	if ! uci -q get smartsafehub.netwatch >/dev/null 2>&1; then
-		uci -q set smartsafehub.netwatch=netwatch >/dev/null 2>&1 || true
-		uci -q set smartsafehub.netwatch.enabled=1 >/dev/null 2>&1 || true
-	fi
-	uci -q commit smartsafehub >/dev/null 2>&1 || true
 	if [ -x /etc/init.d/smartsafehub-events ]; then
 		/etc/init.d/smartsafehub-events enable
 		/etc/init.d/smartsafehub-events restart >/dev/null 2>&1 || true
@@ -124,7 +106,7 @@ fi
 exit 0
 endef
 
-define Package/luci-app-smartsafehub/prerm
+define Package/$(PKG_NAME)/prerm
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	if [ -f /usr/libexec/smartsafehub-root-entry ]; then

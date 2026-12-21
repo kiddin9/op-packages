@@ -1777,11 +1777,16 @@ return view.extend({
 		let activeTab = 'general';
 		let topologyLoaded = false;
 		let logsLoaded = false;
+		let rootNode = null;
+
+		function queryEl(id) {
+			return (rootNode || document).querySelector('#' + id);
+		}
 
 		function updateDashboardDom(curDash, updateTopo) {
 			const curPeers = { peers: (curDash && curDash.peers) ? curDash.peers : [], raw: (curDash && curDash.raw) ? curDash.raw : '' };
 
-			const statusContainer = document.getElementById('easytier_service_status_display');
+			const statusContainer = queryEl('easytier_service_status_display');
 			if (statusContainer) {
 				statusContainer.replaceChildren(
 					renderCoreStatus(curDash.core),
@@ -1789,18 +1794,18 @@ return view.extend({
 				);
 			}
 
-			const localNodeContainer = document.getElementById('easytier_local_node_display');
+			const localNodeContainer = queryEl('easytier_local_node_display');
 			if (localNodeContainer) {
 				localNodeContainer.replaceChildren(renderLocalNodeInfo(curPeers));
 			}
 
-			const peersContainer = document.getElementById('easytier_peers_display');
+			const peersContainer = queryEl('easytier_peers_display');
 			if (peersContainer) {
 				peersContainer.replaceChildren(renderPeersTable(curPeers));
 			}
 
 			if (updateTopo && curDash.topology && !topologyDragCtx.activeNodeId && !topologyDragCtx.isCanvasDragging) {
-				const topoContainer = document.getElementById('easytier_topology_display');
+				const topoContainer = queryEl('easytier_topology_display');
 				if (topoContainer) {
 					topoContainer.replaceChildren(renderTopologySvg(curDash.topology, curPeers));
 					topologyLoaded = true;
@@ -1809,37 +1814,41 @@ return view.extend({
 		}
 
 		function loadTopologyNow(showLoading) {
-			const display = document.getElementById('easytier_topology_display');
+			const display = queryEl('easytier_topology_display');
 			if (showLoading && display) {
 				display.replaceChildren(E('em', {}, _('Collecting data ...')));
 			}
 			return callGetDashboard(true, false).then(function(res) {
 				updateDashboardDom(res || {}, true);
-				if (display && (!res || !res.topology)) {
-					display.replaceChildren(E('em', {}, _('No topology data available.')));
+				const target = queryEl('easytier_topology_display');
+				if (target && (!res || !res.topology)) {
+					target.replaceChildren(E('em', {}, _('No topology data available.')));
 				}
 				topologyLoaded = true;
 			}).catch(function(err) {
-				if (display) {
-					display.replaceChildren(E('em', {}, _('No topology data available.')));
+				const target = queryEl('easytier_topology_display');
+				if (target) {
+					target.replaceChildren(E('em', {}, _('No topology data available.')));
 				}
 				ui.addTimeLimitedNotification(null, [ E('p', {}, _('Failed to load topology: %s').format(err.message || err)) ], 5000, 'error');
 			});
 		}
 
 		function loadLogsNow(showLoading) {
-			const display = document.getElementById('easytier_logs_display');
+			const display = queryEl('easytier_logs_display');
 			if (showLoading && display) {
 				display.replaceChildren(E('em', {}, _('Collecting logs...')));
 			}
 			return callGetLogs().then(function(res) {
-				if (display) {
-					display.replaceChildren(renderLogsView(res));
+				const target = queryEl('easytier_logs_display');
+				if (target) {
+					target.replaceChildren(renderLogsView(res));
 				}
 				logsLoaded = true;
 			}).catch(function(err) {
-				if (display) {
-					display.replaceChildren(E('em', {}, _('No logs available.')));
+				const target = queryEl('easytier_logs_display');
+				if (target) {
+					target.replaceChildren(E('em', {}, _('No logs available.')));
 				}
 				ui.addTimeLimitedNotification(null, [ E('p', {}, _('Failed to load logs: %s').format(err.message || err)) ], 5000, 'error');
 			});
@@ -2269,19 +2278,34 @@ return view.extend({
 		};
 
 		return map.render().then(function(node) {
+			rootNode = node;
 			const cleanFn = function() { cleanHiddenErrors(node); };
-			node.addEventListener('dependency-update', cleanFn);
-			node.addEventListener('cbi-tab-active', function(ev) {
+			const handleTabActivated = function(tabName) {
 				cleanFn();
-				const tabName = (ev && ev.detail && ev.detail.tab) ? String(ev.detail.tab) : '';
 				if (tabName) {
 					activeTab = tabName;
 				}
 				if (activeTab === 'topology' && !topologyLoaded) {
+					topologyLoaded = true;
 					loadTopologyNow(true);
 				} else if (activeTab === 'logs' && !logsLoaded) {
+					logsLoaded = true;
 					loadLogsNow(true);
 				}
+			};
+
+			node.addEventListener('dependency-update', cleanFn);
+			// LuCI ui.js 派发的 cbi-tab-active 默认 bubbles=false，必须使用捕获阶段监听
+			node.addEventListener('cbi-tab-active', function(ev) {
+				const tabName = (ev && ev.detail && ev.detail.tab) ? String(ev.detail.tab) : '';
+				handleTabActivated(tabName);
+			}, true);
+
+			window.requestAnimationFrame(function() {
+				node.querySelectorAll('[data-tab][data-tab-active="true"]').forEach(function(pane) {
+					const tabName = pane.getAttribute('data-tab');
+					if (tabName) handleTabActivated(tabName);
+				});
 			});
 
 			return node;

@@ -49,7 +49,20 @@ END {
     close(candidate)
     printf "{\"schema\":1,\"phase\":\"ready\",\"sampledAt\":%d,\"intervalSeconds\":60,\"source\":\"conntrack\",\"ipv4Only\":true,\"limited\":%s,\"totalConnections\":%d,\"totalDevices\":%d,\"devices\":[", now, truncated ? "true":"false",total,dev_n > status
     for (k=1;k<=dev_n && k<=12;k++) {
+        # Partial samples skip the learner. Rank up to 32 observed IPs here.
         ip=order[k]
+        if (truncated) {
+            ip=""
+            for (j=1;j<=dev_n;j++) {
+                addr=order[j]
+                if (picked[addr]) continue
+                if (ip=="" || count[addr]>count[ip] ||
+                    (count[addr]==count[ip] && destinations[addr]>destinations[ip]) ||
+                    (count[addr]==count[ip] && destinations[addr]==destinations[ip] && addr<ip))
+                    ip=addr
+            }
+            picked[ip]=1
+        }
         printf "%s{\"ip\":\"%s\",\"connections\":%d,\"destinations\":%d}", (k > 1 ? "," : ""),ip,count[ip],destinations[ip] > status
     }
     printf "],\"alert\":" > status

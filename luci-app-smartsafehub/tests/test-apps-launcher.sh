@@ -335,7 +335,7 @@ expect_cgi_page() {
 # Do not inherit CGI request values from the invoking environment.
 export HTTPS='' PATH_INFO='' QUERY_STRING=''
 export REQUEST_METHOD=GET HTTP_HOST=apps.smartsafehub.com SERVER_ADDR="$TEST_LAN_IP" REMOTE_ADDR=192.168.44.20
-expect_cgi_page 'href="http://192.168.44.1/future-game/" rel="noopener noreferrer"'
+expect_cgi_page 'href="http://192.168.44.1/future-game/" target="_blank" rel="noopener noreferrer"'
 grep -Fq 'class="app-name">ArcDrop Hub updated</h3><p class="description">Hub updated summary &amp; details</p>' "$TMP/page"
 grep -Fq 'class="app-name">Absent</h3><p class="description"></p>' "$TMP/page"
 grep -Fq '&lt;script&gt;alert(1)&lt;/script&gt;' "$TMP/page"

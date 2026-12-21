@@ -1255,8 +1255,9 @@ function build_singbox_simple(ctx)
 			if is_returnhome then
 				return is_default_row and "direct" or "default"
 			end
-			if group_tag_cache["__ai_sticky__"] then
-				return group_tag_cache["__ai_sticky__"]
+			local ai_cache_k = "__ai_sticky__|" .. tostring(preproxy_id or "")
+			if group_tag_cache[ai_cache_k] then
+				return group_tag_cache[ai_cache_k]
 			end
 			local ai_ids = api.get_ai_sticky_candidates(8, "sing-box")
 			local ai_tags, ai_seen = {}, {}
@@ -1273,11 +1274,11 @@ function build_singbox_simple(ctx)
 				end
 				return is_default_row and nil or "default"
 			elseif #ai_tags == 1 then
-				group_tag_cache["__ai_sticky__"] = ai_tags[1]
+				group_tag_cache[ai_cache_k] = ai_tags[1]
 				return track_proxy_tag(ai_tags[1])
 			end
-			local ai_grp = "spl-ai-sticky"
-			group_tag_cache["__ai_sticky__"] = ai_grp
+			local ai_grp = (preproxy_id and preproxy_id ~= "") and ("spl-ai-sticky-" .. preproxy_id) or "spl-ai-sticky"
+			group_tag_cache[ai_cache_k] = ai_grp
 			table.insert(outbounds, {
 				type = "urltest",
 				tag = ai_grp,
@@ -1542,8 +1543,17 @@ function build_singbox_simple(ctx)
 
 	local tcp_drop_ivs = ctx.redir_port and parse_port_intervals(ctx.tcp_proxy_drop_ports) or nil
 	local udp_drop_ivs = ctx.redir_port and parse_port_intervals(ctx.udp_proxy_drop_ports) or nil
-	local tcp_drop_inb = (ctx.tcp_proxy_way == "tproxy") and { "tproxy" } or { "redirect_tcp" }
-	local udp_drop_inb = (ctx.tcp_proxy_way == "tproxy") and { "tproxy" } or { "tproxy_udp" }
+	local tcp_drop_inb, udp_drop_inb
+	if ctx.tun_mode == "tun_full" then
+		tcp_drop_inb = { "psw-tun" }
+		udp_drop_inb = { "psw-tun" }
+	elseif ctx.tun_mode == "tun_hybrid" then
+		tcp_drop_inb = (ctx.tcp_proxy_way == "tproxy") and { "tproxy" } or { "redirect_tcp" }
+		udp_drop_inb = { "psw-tun" }
+	else
+		tcp_drop_inb = (ctx.tcp_proxy_way == "tproxy") and { "tproxy" } or { "redirect_tcp" }
+		udp_drop_inb = (ctx.tcp_proxy_way == "tproxy") and { "tproxy" } or { "tproxy_udp" }
+	end
 
 	local function build_sb_drop_cond(row_net_tbl, row_port_ivs)
 		if not tcp_drop_ivs and not udp_drop_ivs then return nil end
@@ -1576,7 +1586,7 @@ function build_singbox_simple(ctx)
 	end
 
 	local function append_phase_route_rule(phase_tbl, conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, out_tag, is_invert)
-		if not is_invert and out_tag ~= "direct" and out_tag ~= "block" and (not inbound_tags or api.is_exist(inbound_tags, "tproxy") or api.is_exist(inbound_tags, "redirect_tcp") or api.is_exist(inbound_tags, "tproxy_udp")) then
+		if not is_invert and out_tag ~= "direct" and out_tag ~= "block" and (not inbound_tags or api.is_exist(inbound_tags, "tproxy") or api.is_exist(inbound_tags, "redirect_tcp") or api.is_exist(inbound_tags, "tproxy_udp") or api.is_exist(inbound_tags, "psw-tun")) then
 			local drop_cond = build_sb_drop_cond(network, row_port_ivs)
 			if drop_cond then
 				local drop_parts = {}

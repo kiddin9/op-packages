@@ -3,8 +3,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=meow
-PKG_VERSION:=0.32.0
-PKG_RELEASE:=32
+PKG_VERSION:=0.33.1
+PKG_RELEASE:=33
 
 ifeq ($(ARCH),x86_64)
   MEOW_SOURCE_TYPE:=ipk

@@ -181,6 +181,20 @@ html[data-pw-dark="1"] .pw-pill-slate {
 	line-height: 1.45;
 }
 
+.pw-proto-tag {
+	display: inline-flex;
+	align-items: center;
+	padding: 1px 7px;
+	border-radius: 5px;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.4;
+	background: var(--pw-sub-surface, rgba(127, 127, 127, 0.08));
+	border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
 /* Semantic text emphasis helpers */
 .pw-text-ok { color: #16a34a; }
 .pw-text-warn { color: #d97706; }

@@ -156,21 +156,29 @@ local function gen_cache(set_name, ip_type, input_file, output_file)
 	nft_pipe:write('#!/usr/sbin/nft -f\n')
 	nft_pipe:write(string.format('add table %s\n', nftable_name))
 	nft_pipe:write(string.format('add set %s %s { type %s; flags interval; auto-merge; }\n', nftable_name, tmp_set_name, ip_type))
-	nft_pipe:write(string.format('add element %s %s { ', nftable_name, tmp_set_name))
 	local count = 0
 	local batch_size = 500
+	local in_batch = false
 	for line in f_in:lines() do
 		local ip = line:match("^%s*(.-)%s*$")
 		if ip and ip ~= "" then
-			nft_pipe:write(ip, ", ")
+			if not in_batch then
+				nft_pipe:write(string.format('add element %s %s { ', nftable_name, tmp_set_name))
+				in_batch = true
+			else
+				nft_pipe:write(", ")
+			end
+			nft_pipe:write(ip)
 			count = count + 1
 			if count % batch_size == 0 then
-				nft_pipe:write("}\n")
-				nft_pipe:write(string.format('add element %s %s { ', nftable_name, tmp_set_name))
+				nft_pipe:write(" }\n")
+				in_batch = false
 			end
 		end
 	end
-	nft_pipe:write("}\n")
+	if in_batch then
+		nft_pipe:write(" }\n")
+	end
 	f_in:close()
 
 	local success = nft_pipe:close()
@@ -180,6 +188,7 @@ local function gen_cache(set_name, ip_type, input_file, output_file)
 	end
 	os.execute(string.format('nft list set %s %s | sed "s/%s/%s/g" > %s', nftable_name, tmp_set_name, tmp_set_name, final_set_name, output_file))
 	os.execute(string.format('nft delete set %s %s 2>/dev/null', nftable_name, tmp_set_name))
+	return (fs.stat(output_file, "size") or 0) > 0
 end
 
 -- curl (automatic state-aware GitHub routing: direct over active proxy, multi-mirror pool when unproxied, direct WAN in returnhome)
@@ -696,8 +705,11 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 				elseif rule_name == "chnroute6" then set_name = "psw_chn6" end
 
 				local addr_type = (rule_type == "ip4") and "ipv4_addr" or "ipv6_addr"
-				gen_cache(set_name, addr_type, file_tmp, nft_file)
-				os.execute(string.format("mv -f %s %s.nft", nft_file, rule_final_path))
+				if gen_cache(set_name, addr_type, file_tmp, nft_file) then
+					os.execute(string.format("mv -f %s %s.nft", nft_file, rule_final_path))
+				else
+					api.remove(nft_file)
+				end
 			end
 			os.execute(string.format("mv -f %s %s", file_tmp, rule_final_path))
 			if not rollback then

@@ -115,7 +115,7 @@ local function derive_keyword_mode(explicit_mode, d_list, k_list)
 	if explicit_mode == "0" or explicit_mode == "1" or explicit_mode == "2" or explicit_mode == "3" or explicit_mode == "4" then
 		return explicit_mode
 	end
-	if #d_list > 0 and #k_list > 0 then return "3"
+	if #d_list > 0 and #k_list > 0 then return "4"
 	elseif #d_list > 0 then return "1"
 	elseif #k_list > 0 then return "2"
 	end
@@ -163,6 +163,24 @@ local function match_filter_keywords(value, keywords)
 	return false
 end
 
+local function has_unexempted_discard(value, discard_list, keep_list)
+	for _, dk in ipairs(discard_list) do
+		if value:find(dk, 1, true) then
+			local exempted = false
+			for _, kk in ipairs(keep_list) do
+				if value:find(kk, 1, true) and kk:find(dk, 1, true) then
+					exempted = true
+					break
+				end
+			end
+			if not exempted then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- 节点解析出备注后，再按当前订阅的配置判断是否丢弃。
 local function is_filter_keyword(filter, value)
 	if filter.mode == "1" then
@@ -172,7 +190,10 @@ local function is_filter_keyword(filter, value)
 	elseif filter.mode == "3" then
 		return match_filter_keywords(value, filter.discard_list) and not match_filter_keywords(value, filter.keep_list)
 	elseif filter.mode == "4" then
-		return match_filter_keywords(value, filter.discard_list) or not match_filter_keywords(value, filter.keep_list)
+		if not match_filter_keywords(value, filter.keep_list) then
+			return true
+		end
+		return has_unexempted_discard(value, filter.discard_list, filter.keep_list)
 	end
 	return false
 end
@@ -1044,8 +1065,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					if result.plugin ~= "obfs-local" then
 						result.error_msg = "Xray 不支持 SS " .. result.plugin .. " 插件。"
 					else
-						local obfs = result.plugin_opts:match("obfs=([^;]+)") or ""
-						local obfs_host = result.plugin_opts:match("obfs%-host=([^;]+)") or ""
+						local popts = result.plugin_opts or ""
+						local obfs = popts:match("obfs=([^;]+)") or ""
+						local obfs_host = popts:match("obfs%-host=([^;]+)") or ""
 						if obfs == "" or obfs_host == "" then
 							result.error_msg = "SS " .. result.plugin .. " 插件选项不完整。"
 						end
@@ -1069,11 +1091,14 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 						result.plugin_enabled = "1"
 						-- 部分订阅 ShadowTLS 采用 SIP003
 						if result.plugin == "shadow-tls" then
-							for item in result.plugin_opts:gmatch("[^;]+") do
+							for item in (result.plugin_opts or ""):gmatch("[^;]+") do
 								local key, value = item:match("^([^=]+)=(.*)$")
-								if key == "host" then result.shadowtls_serverName = value end
-								if key == "passwd" then result.shadowtls_password = value end
-								if key:match("^v[123]$") then result.shadowtls_version = key:sub(2) end
+								if key then
+									if key == "host" then result.shadowtls_serverName = value end
+									if key == "passwd" then result.shadowtls_password = value end
+								elseif item:match("^v[123]$") then
+									result.shadowtls_version = item:sub(2)
+								end
 							end
 							result.shadowtls = "1"
 							result.plugin_opts = nil
@@ -2224,9 +2249,14 @@ local function select_node(nodes, config, parentConfig)
 				if #nodes_table > 0 then
 					local pick_node = nil
 					for _, cand in ipairs(nodes_table) do
-						if not api.is_info_node_remark(cand.remarks or "") and not api.is_local_ip(cand.address or "") then
-							pick_node = cand
-							break
+						local rmk = cand.remarks or ""
+						if not api.is_failover_info_node(rmk) and not api.is_local_ip(cand.address or "") then
+							if not api.is_high_multiplier_node(rmk) then
+								pick_node = cand
+								break
+							elseif not pick_node then
+								pick_node = cand
+							end
 						end
 					end
 					pick_node = pick_node or nodes_table[1]
@@ -2279,10 +2309,10 @@ local function update_subscribe_info()
 end
 
 local function calc_deterministic_sub_id(group_name, vals, seq_map)
-	local auth = tostring(vals.uuid or vals.password or vals.hysteria2_auth_password or vals.hysteria_auth_string or vals.wireguard_secret_key or vals.username or "")
+	local auth = tostring(vals.uuid or vals.password or vals.hysteria2_auth_password or vals.hysteria_auth_password or vals.hysteria_auth_string or vals.snell_psk or vals.wireguard_secret_key or vals.masque_warp_private_key or vals.username or "")
 	local transport = table.concat({
 		tostring(vals.transport or ""),
-		tostring(vals.ws_path or vals.http_path or vals.xhttp_path or vals.grpc_serviceName or ""),
+		tostring(vals.ws_path or vals.http_path or vals.httpupgrade_path or vals.xhttp_path or vals.grpc_serviceName or vals.masque_path or ""),
 		tostring(vals.tls_serverName or ""),
 		tostring(vals.reality_publicKey or "")
 	}, "|")
@@ -2290,7 +2320,7 @@ local function calc_deterministic_sub_id(group_name, vals, seq_map)
 		tostring(group_name or ""):lower(),
 		tostring(vals.type or ""):lower(),
 		tostring(vals.protocol or ""):lower(),
-		tostring(vals.address or ""):lower(),
+		tostring(vals.address or vals.hysteria2_realm_url or ""):lower(),
 		tostring(vals.port or vals.hysteria2_hop or vals.hysteria_hop or ""),
 		auth,
 		transport
@@ -2333,8 +2363,8 @@ local function collect_runtime_active_set()
 		if type(fb_list) == "table" then
 			for _, fid in ipairs(fb_list) do mark(fid) end
 		end
-		local fmode = uci_get("@global[0]", "failover_node_mode") or "all"
-		if fmode ~= "custom" then
+		local fmode = uci_get("@global[0]", "failover_mode") or "auto"
+		if fmode ~= "manual" then
 			has_dynamic_pool = true
 		end
 	end

@@ -6,7 +6,6 @@ import { AppsArtwork } from '../components/AppsArtwork';
 import { AppsCategoryIcon, appsCategoryOf } from '../components/AppsCategoryIcon';
 import { safeDeveloperUrl } from '../utils/appsDeveloper';
 import type { AppsCategory } from '../components/AppsCategoryIcon';
-import { SectionHeading } from '../components/SectionHeading';
 import type { AppsCatalog, AppsInstallStatus, AppsMetrics, VerifiedApp } from '../types/apps';
 import { errorMessage } from '../utils/errors';
 import { approvedAppPath } from '../utils/appsWebUi';
@@ -90,31 +89,38 @@ function OperationIndicator({ action }: { action: AppAction }) {
 }
 
 const APPS_LAUNCHER_URL = 'http://apps.smartsafehub.com/';
+const DEMO_LAUNCHER_QR_TEXT = 'SmartSafeHub Apps Launcher demo';
 
-function AppsLauncherCard() {
+function AppsLauncherCard({ demo, onDemoAction }: {
+  demo: boolean;
+  onDemoAction: AppsPageProps['onDemoAction'];
+}) {
   const [showQr, setShowQr] = useState(false);
-  const matrix = useMemo(() => showQr ? createQrMatrix(APPS_LAUNCHER_URL) : [], [showQr]);
+  const matrix = useMemo(() => showQr ? createQrMatrix(demo ? DEMO_LAUNCHER_QR_TEXT : APPS_LAUNCHER_URL) : [], [showQr, demo]);
   const size = matrix.length + 8;
-  return <section aria-label="내 앱 실행하기" class="mb-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+  return <section aria-label="내 앱 실행하기" class="@container min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
+    <div class="flex flex-col gap-3 @min-[38rem]:flex-row @min-[38rem]:items-center @min-[38rem]:justify-between">
       <div class="min-w-0">
         <h3 class="m-0 text-base font-black text-slate-950">내 앱 실행하기</h3>
-        <p class="mt-1 mb-0 text-sm text-slate-600">SmartSafeHub Wi-Fi에 연결하고 아래 주소에 접속하세요.</p>
-        <a class="mt-2 inline-block break-all text-sm font-bold text-teal-700 underline" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer">apps.smartsafehub.com</a>
+        <p class="mt-1 mb-0 text-sm text-slate-600">SmartSafeHub Wi-Fi에서 아래 주소로 접속하세요.</p>
+        {demo ? <button type="button" class="mt-1 inline-block break-all text-sm font-bold text-teal-700 underline" onClick={onDemoAction}>apps.smartsafehub.com</button>
+          : <a class="mt-1 inline-block break-all text-sm font-bold text-teal-700 underline" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer">apps.smartsafehub.com</a>}
+        {demo ? <p class="mt-1 mb-0 text-xs text-slate-500">체험 모드에서는 실제 공유기에 연결하지 않습니다.</p>
+          : <p class="mt-1 mb-0 text-xs text-slate-500">주소로 접속할 수 없나요? <a class="font-bold underline" href="/cgi-bin/smartsafehub-app-launcher" target="_blank" rel="noopener noreferrer">현재 공유기에서 열기</a></p>}
       </div>
-      <div class="flex flex-wrap gap-2">
-        <a class="inline-flex min-h-10 items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-bold text-white hover:bg-teal-800" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer"><AppsIcon class="size-4" />내 앱 열기</a>
-        <button type="button" aria-expanded={showQr} aria-controls="apps-launcher-qr" onClick={() => setShowQr(value => !value)} class="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700"><QrCodeIcon class="size-4" />{showQr ? 'QR 코드 닫기' : 'QR 코드'}</button>
+      <div class="grid grid-cols-2 gap-2 @min-[38rem]:flex @min-[38rem]:shrink-0">
+        {demo ? <button type="button" class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-teal-700 px-2 py-2 @min-[18rem]:px-3 text-sm font-bold text-white hover:bg-teal-800" onClick={onDemoAction}><AppsIcon class="size-4" />내 앱 열기</button>
+          : <a class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-teal-700 px-2 py-2 @min-[18rem]:px-3 text-sm font-bold text-white hover:bg-teal-800" href={APPS_LAUNCHER_URL} target="_blank" rel="noopener noreferrer"><AppsIcon class="size-4" />내 앱 열기</a>}
+        <button type="button" aria-expanded={showQr} aria-controls="apps-launcher-qr" onClick={() => setShowQr(value => !value)} class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 px-2 py-2 @min-[18rem]:px-3 text-sm font-bold text-slate-700"><QrCodeIcon class="size-4" />{showQr ? 'QR 코드 닫기' : 'QR 코드'}</button>
       </div>
     </div>
     {showQr ? <div id="apps-launcher-qr" class="mt-4 flex flex-col items-center gap-2 rounded-xl border border-slate-200 p-4 sm:items-start">
-      <svg class="h-auto w-44 max-w-full rounded bg-white" role="img" aria-label="SmartSafeHub Apps 접속 QR 코드" viewBox={`0 0 ${size} ${size}`} shape-rendering="crispEdges">
+      <svg class="h-auto w-44 max-w-full rounded bg-white" role="img" aria-label={demo ? "Apps Launcher 데모 QR 코드" : "SmartSafeHub Apps 접속 QR 코드"} viewBox={`0 0 ${size} ${size}`} shape-rendering="crispEdges">
         <rect width={size} height={size} fill="white" />
         {matrix.map((row, y) => row.map((dark, x) => dark ? <rect key={`${x}-${y}`} x={x + 4} y={y + 4} width="1" height="1" fill="black" /> : null))}
       </svg>
-      <p class="m-0 text-xs text-slate-600">스마트폰 카메라로 스캔한 후 즐겨찾기에 추가하세요.</p>
+      <p class="m-0 text-xs text-slate-600">{demo ? "체험용 QR 코드입니다. 스캔해도 실제 공유기에 연결되지 않습니다." : "스마트폰 카메라로 스캔한 후 즐겨찾기에 추가하세요."}</p>
     </div> : null}
-    <p class="mt-3 mb-0 text-xs text-slate-500">주소로 접속할 수 없나요? <a class="font-bold underline" href="/cgi-bin/smartsafehub-app-launcher" target="_blank" rel="noopener noreferrer">현재 공유기에서 열기</a></p>
   </section>;
 }
 
@@ -248,6 +254,25 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
     }
   };
 
+  const refreshLabel = refreshing ? '앱 목록 확인 중' : '앱 목록 새로고침';
+  const refreshControls = (
+    <>
+      {error && currentData ? (
+        <span class="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800" title={error} role="status">이전 목록</span>
+      ) : null}
+      <button
+        class="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-teal-300 hover:text-teal-700 focus-visible:ring-2 focus-visible:ring-teal-500 disabled:opacity-50"
+        aria-label={refreshLabel}
+        title={refreshLabel}
+        disabled={loading || refreshing}
+        onClick={onRetry}
+        type="button"
+      >
+        <ReloadIcon class={`size-4 ${refreshing ? 'animate-spin' : ''}`} />
+      </button>
+    </>
+  );
+
   return (
     <section class="min-w-0 space-y-6">
       {removeTarget ? (
@@ -326,49 +351,9 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
         </div>
         <p class="ssh-apps-guide-caption m-0 text-xs text-slate-500 sm:max-w-60">다른 검증 앱도 함께 둘러보실 수 있습니다.</p>
       </section> : null}
-      <div class="min-w-0">
-        <SectionHeading
-          eyebrow="SmartSafeHub Apps"
-          title="Apps"
-          description="SmartSafeHub에서 직접 검증한 앱으로 공유기의 기능을 확장하세요."
-        />
-        {!demo ? <AppsLauncherCard /> : null}
-        <div class="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,18.5rem)]">
-          <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="flex min-w-0 items-center gap-3">
-                <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-teal-50 text-teal-700">
-                  <AppsIcon class="size-6" />
-                </span>
-                <div class="min-w-0">
-                  <h3 class="m-0 text-base font-black text-slate-950">검증된 앱</h3>
-                  <p class="mt-1 mb-0 text-xs leading-5 text-slate-500">현재 펌웨어에서 확인된 앱만 표시합니다.</p>
-                </div>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800">
-                  {currentData ? `${apps.length}개` : '확인 전'}
-                </span>
-                {error && currentData ? (
-                  <span class="rounded-full border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800" title={error} role="status">이전 목록</span>
-                ) : null}
-                <button
-                  class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition hover:border-teal-300 hover:text-teal-700 disabled:opacity-50"
-                  disabled={loading || refreshing}
-                  onClick={onRetry}
-                  type="button"
-                >
-                  <ReloadIcon class={`size-4 ${refreshing ? 'animate-spin' : ''}`} />
-                  {refreshing ? '확인 중' : '목록 새로고침'}
-                </button>
-              </div>
-            </div>
-            <p class="mt-3 mb-0 text-xs leading-5 text-slate-500">
-              검증된 APK를 설치·업데이트·제거할 수 있습니다. 작업 중에는 다른 앱 작업을 시작할 수 없습니다.
-            </p>
-          </div>
-          <AppsStorageCard storage={metrics?.storage} />
-        </div>
+      <div class="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,18.5rem)]">
+        <AppsLauncherCard demo={demo} onDemoAction={onDemoAction} />
+        <AppsStorageCard storage={metrics?.storage} />
       </div>
 
       {restore && (restore.phase === 'starting' || restore.phase === 'running' || restore.phase === 'failed') ? (
@@ -409,25 +394,35 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
         <>
           {apps.length > 0 ? (
             <div class="space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex flex-wrap items-center gap-2" role="group" aria-label="앱 카테고리">
+              <div class="@container flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-1.5 @sm:gap-2" role="group" aria-label="앱 카테고리">
                   {TABS.map((tab) => (
                     <button
-                      class={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold ${category === tab.id ? 'border-teal-400 bg-teal-50 text-teal-800' : 'border-slate-200 bg-white text-slate-600'}`}
+                      class={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-2 text-xs font-bold @sm:px-3 ${category === tab.id ? 'border-teal-400 bg-teal-50 text-teal-800' : 'border-slate-200 bg-white text-slate-600'}`}
                       key={tab.id}
+                      aria-pressed={category === tab.id}
                       onClick={() => setCategory(tab.id)}
                       type="button"
-                    ><AppsCategoryIcon category={tab.id} class="size-4 shrink-0" />{tab.label}</button>
+                    >
+                      <AppsCategoryIcon category={tab.id} class="size-4 shrink-0" />
+                      {tab.label}
+                      {tab.id === 'all' ? (
+                        <span class="rounded-full bg-teal-100 px-1.5 py-0.5 text-[11px] font-bold text-teal-800">{apps.length}</span>
+                      ) : null}
+                    </button>
                   ))}
                 </div>
-                <input
-                  aria-label="앱 검색"
-                  class="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 sm:w-52"
-                  onInput={(event) => setQuery(event.currentTarget.value)}
-                  placeholder="앱 검색"
-                  type="search"
-                  value={query}
-                />
+                <div class="flex min-w-0 w-full items-center gap-2 @min-[62rem]:w-auto">
+                  <input
+                    aria-label="앱 검색"
+                    class="min-h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-teal-500 @min-[62rem]:w-52 @min-[62rem]:flex-auto"
+                    onInput={(event) => setQuery(event.currentTarget.value)}
+                    placeholder="앱 검색"
+                    type="search"
+                    value={query}
+                  />
+                  {refreshControls}
+                </div>
               </div>
               <div class="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {filtered.map((app) => {
@@ -537,6 +532,7 @@ export function AppsPage({ data, error, loading, refreshing, onRetry, installSta
               <AppsIcon class="mx-auto size-10 text-slate-400" />
               <h3 class="mt-4 mb-2 text-base font-black text-slate-900">아직 등록된 앱이 없습니다.</h3>
               <p class="m-0 text-sm leading-6 text-slate-500">현재 기기와 펌웨어에 대해 승인된 앱이 준비되면 이곳에서 확인할 수 있습니다.</p>
+              <div class="mt-3 flex items-center justify-center gap-2">{refreshControls}</div>
             </div>
           )}
           <p class="text-xs text-slate-400">기기 {currentData.deviceCode} · 펌웨어 {currentData.firmwareBuildId} · {currentData.channel} 채널</p>

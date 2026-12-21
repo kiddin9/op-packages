@@ -207,7 +207,7 @@
 
 	function dl_style2Css(styleDeclaration, properties) {
 		const cssRules = properties.map(prop => {
-			const kebabCaseProp = dl_camelToKebab(prop);[1, 5]
+			const kebabCaseProp = dl_camelToKebab(prop);
 			const value = styleDeclaration[prop]
 			if (value) {
 				return `${kebabCaseProp}: ${value};`
@@ -780,7 +780,7 @@
 
 			data.ungrouped.forEach(item => {
 				html += `
-					<li data-key="${item.key}"
+					<li data-key="${dl_escape_html(String(item.key))}"
 						data-node-name="${dl_escape_html(item.label.toLowerCase())}"
 						class="list-item">
 						<span class="dl-item-label" style="margin-left:12px;">
@@ -809,7 +809,7 @@
 
 			items.forEach(item => {
 				html += `
-				<li data-key="${item.key}"
+				<li data-key="${dl_escape_html(String(item.key))}"
 					data-node-name="${dl_escape_html(item.label.toLowerCase())}"
 					class="dl-group-item">
 					<span class="dl-item-label" title="${dl_escape_html(item.label)}">

@@ -82,14 +82,16 @@ test('스마트 전구는 사용자 승인 후 자동 연결하고 관리자 암
 
 
 test('스마트홈은 공통 화면 제목과 서비스 토글, 등록 기기 중심의 반응형 카드로 표시한다', () => {
-  assert.match(page, /<SectionHeading eyebrow="Smart Home" title="스마트홈"/);
+  const heading = page.slice(page.indexOf('<SectionHeading'), page.indexOf('<SmartHomeVersionNotice'));
+  assert.match(heading, /title="스마트홈"\s+description="[^"]+"/);
+  assert.match(heading, /disabled=\{!!busy\} onClick=\{\(\) => void retry\(\)\}/);
   assert.match(page, /aria-label="스마트홈 서비스 현황"/);
   assert.match(page, /role="switch" aria-checked=\{Boolean\(status\?\.enabled\)\}/);
-  assert.match(page, /aria-label="등록된 전구"/);
+  assert.match(page, /aria-label="내 기기"/);
   assert.match(page, /ssh-home-device-grid grid gap-5 xl:grid-cols-2/);
   assert.match(page, /type="range" min="0" max="100" step="5"/);
   assert.match(page, /aria-label="새 스마트홈 기기 찾기"/);
-  assert.ok(page.indexOf('aria-label="등록된 전구"') < page.indexOf('aria-label="새 스마트홈 기기 찾기"'));
+  assert.ok(page.indexOf('aria-label="내 기기"') < page.indexOf('aria-label="새 스마트홈 기기 찾기"'));
   assert.match(page, /availableCandidates = candidates.filter\(candidate => !candidate.registered\)/);
   assert.match(page, /aria-busy=\{busy === 'scan'\}/);
 });
@@ -188,7 +190,7 @@ test('전원·RGB·밝기·색온도를 하나의 카드로 합쳐 조작 순서
 });
 
 test('성공 알림은 왼쪽에서 나타나고 관리 메뉴는 카드 배치를 밀지 않는다', () => {
-  const notice = page.slice(page.indexOf('{message ?'), page.indexOf('aria-label="등록된 전구"'));
+  const notice = page.slice(page.indexOf('{message ?'), page.indexOf('aria-label="내 기기"'));
   assert.match(notice, /role="status" aria-live="polite"/);
   assert.doesNotMatch(notice, /justify-end/);
   assert.match(notice, /role="status" aria-live="polite" class="flex w-full items-start/);
@@ -242,11 +244,11 @@ test('알림은 전체 너비이고 전구·센서는 PC에서 나란히 표시�
   assert.match(notice, /role="status" aria-live="polite" class="flex w-full items-start/);
   assert.doesNotMatch(notice, /sm:max-w-2xl|max-w-\[760px\]|lg:grid-cols-2/, '성공 알림은 데스크톱에서도 전체 너비를 유지해야 합니다');
 
-  const inventoryStart = page.indexOf('aria-label="등록된 전구"');
-  const inventoryEnd = page.indexOf('group.devices.map(device => {', inventoryStart);
+  const inventoryStart = page.indexOf('aria-label="내 기기"');
+  const inventoryEnd = page.indexOf('visible.map(device => {', inventoryStart);
   const inventory = page.slice(inventoryStart, inventoryEnd);
   assert.match(page, /ssh-home-device-grid grid gap-5 xl:grid-cols-2/, '센서·전구 영역은 데스크톱에서 나란히, 모바일에서 세로로 표시해야 합니다');
-  assert.match(inventory, /class="grid grid-cols-1 gap-3"/, '전구 카드 내부는 폭을 반으로 쪼개지 않고 전체 너비를 사용해야 합니다');
+  assert.match(inventory, /ssh-home-device-grid/);
   assert.doesNotMatch(inventory, /max-w-\[760px\]/, '개별 전구 너비는 그리드로 정하고 고정 폭을 사용하지 않아야 합니다');
 
   const controlsStart = page.indexOf('aria-label="전구 조명 제어"');
@@ -314,7 +316,9 @@ test('스마트홈은 세 자원을 독립적으로 준비하고 재방문에서
 test('스마트홈의 느린 검색 API는 등록 전구를 가리지 않고 비어 있다고 오인하지 않는다', () => {
   assert.match(page, /!deviceData \? <div aria-busy=\{devicesResource\.loading\}/);
   assert.match(page, /!candidateData \? <div role="status" aria-busy=\{candidatesResource\.loading\}/);
-  assert.match(page, /deviceData \? devices\.length : '—'/);
+  for (const kind of ['lights', 'sensors']) {
+    assert.ok(page.includes('deviceData ? `${' + kind + '.length}대` : \'—\''));
+  }
   assert.match(page, /const \[fresh\] = await Promise\.all\(\[/);
   assert.match(page, /statusResource\.replaceData\(result\)/);
   assert.match(page, /devicesResource\.replaceData\(result\)/);

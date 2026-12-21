@@ -60,9 +60,13 @@ export function update_netwatch_enabled(request) {
 	if (type(enabled) != 'bool')
 		return failure('NETWATCH_INVALID_SETTING', '네트워크 관찰 설정이 올바르지 않습니다.');
 	const ctx = new_uci_cursor();
-	if (ctx == null || ctx.get_all('smartsafehub', 'netwatch') == null)
+	if (ctx == null)
 		return failure('NETWATCH_CONFIG_UNAVAILABLE', 'Network Watch 설정을 읽지 못했습니다.');
 	const previous = enabled_setting();
+	// A restored configuration may lack this section. Create it only on explicit save.
+	if (ctx.get_all('smartsafehub', 'netwatch') == null &&
+		ctx.set('smartsafehub', 'netwatch', 'netwatch') != true)
+		return failure('NETWATCH_SAVE_FAILED', 'Network Watch 설정을 저장하지 못했습니다.');
 	if (ctx.set('smartsafehub', 'netwatch', 'enabled', enabled ? '1' : '0') != true ||
 		ctx.commit('smartsafehub') != true)
 		return failure('NETWATCH_SAVE_FAILED', 'Network Watch 설정을 저장하지 못했습니다.');

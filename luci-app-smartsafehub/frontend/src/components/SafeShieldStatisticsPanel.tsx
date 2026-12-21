@@ -5,7 +5,8 @@ import type {
   SafeShieldStatistics,
   SafeShieldStatisticsBucket,
 } from '../types/safeshield';
-import { DatabaseIcon, ReloadIcon } from './Icons';
+import { DatabaseIcon } from './Icons';
+import { supportsStatisticsPrivacy } from '../utils/statisticsPrivacy';
 import { SafeShieldBlockedBarChart } from './SafeShieldBlockedBarChart';
 import { SafeShieldDeviceStatisticsList } from './SafeShieldDeviceStatisticsList';
 
@@ -15,7 +16,7 @@ interface SafeShieldStatisticsPanelProps {
   error: string | null;
   loading: boolean;
   onRetry: () => void;
-  onSetEnabled: (enabled: boolean) => void;
+  onOpenPrivacy: () => void;
   refreshing: boolean;
 }
 
@@ -91,7 +92,7 @@ export function SafeShieldStatisticsPanel({
   error,
   loading,
   onRetry,
-  onSetEnabled,
+  onOpenPrivacy,
   refreshing,
 }: SafeShieldStatisticsPanelProps) {
   if (loading && data === null) {
@@ -134,11 +135,27 @@ export function SafeShieldStatisticsPanel({
         <SectionHeading eyebrow="Activity" title="최근 24시간 보호 활동" description="DNS 요청과 차단 현황을 확인합니다." />
         <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5 sm:p-6">
           <p class="m-0 text-sm leading-6 text-slate-600">
-            현재 SafeShield에서 통계 데이터를 제공하지 않습니다. SafeShield 0.3.15 버전 이상이 설치되어 있고, 통계 수집이 활성화되어 있는지 확인해 주세요.
+            현재 SafeShield에서 통계 데이터를 제공하지 않습니다. SafeShield 설치 및 통계 설정을 확인해 주세요.
           </p>
         </section>
       </>
     );
+  }
+
+  if (!data.enabled || !data.available) {
+    return <>
+      <SectionHeading eyebrow="Activity" title="최근 24시간 보호 활동" description="개별 DNS 질의 도메인은 저장하지 않고 요청·차단 건수와 기기별 통계를 공유기 내부에 집계합니다." />
+      <section class="flex flex-col items-center gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-8 text-center shadow-sm sm:px-6 sm:py-10">
+        <span class="grid size-12 place-items-center rounded-full bg-teal-50 text-teal-700"><DatabaseIcon class="size-6" /></span>
+        <div class="flex max-w-lg flex-col gap-2">
+          <p class="m-0 text-base font-black text-slate-950">{data.enabled ? '보호 통계를 집계하고 있습니다.' : 'SafeShield의 보호 활동을 확인해 보세요.'}</p>
+          <p class="m-0 text-sm leading-6 text-slate-600">{data.enabled ? '첫 통계가 수집되면 차단 현황을 확인할 수 있습니다.' : '통계를 사용하면 차단 건수, 차단율과 기기별 보호 현황을 확인할 수 있습니다.'}</p>
+        </div>
+        <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 disabled:opacity-50"
+          disabled={action !== null || error !== null || !supportsStatisticsPrivacy(data)} onClick={onOpenPrivacy}>보호 통계 설정하기</button>
+        {!supportsStatisticsPrivacy(data) && <p class="m-0 text-xs leading-5 text-amber-700">최신 SmartSafeHub와 SafeShield로 업데이트해 주세요.</p>}
+      </section>
+    </>;
   }
 
   const buckets = recentBuckets(data);
@@ -150,23 +167,9 @@ export function SafeShieldStatisticsPanel({
     }),
     { queries: 0, blocked: 0 },
   );
-  const statisticsActionBusy =
-    action === 'statistics-enable' || action === 'statistics-disable';
-  const targetEnabled =
-    action === 'statistics-enable'
-      ? true
-      : action === 'statistics-disable'
-        ? false
-        : data.enabled;
-  const collectionStatus = statisticsActionBusy
-    ? targetEnabled
-      ? '활성화하는 중…'
-      : '비활성화하는 중…'
-    : data.enabled
-      ? data.collectorRunning
-        ? '활성화 · 수집 중'
-        : '활성화 · 시작 중'
-      : '비활성화';
+  const collectionStatus = data.enabled
+    ? data.collectorRunning ? '활성화 · 수집 중' : '활성화 · 시작 중'
+    : '비활성화';
 
   return (
     <>
@@ -180,7 +183,7 @@ export function SafeShieldStatisticsPanel({
               <p class="m-0 text-[0.68rem] font-bold text-slate-400">통계 수집</p>
               <p
                 class={`mt-1 mb-0 text-xs font-extrabold ${
-                  statisticsActionBusy || targetEnabled
+                  data.enabled
                     ? 'text-emerald-700'
                     : 'text-slate-500'
                 }`}
@@ -189,48 +192,19 @@ export function SafeShieldStatisticsPanel({
                 {collectionStatus}
               </p>
             </div>
-            <button
-              aria-checked={targetEnabled}
-              aria-label={targetEnabled ? '차단 통계 수집 끄기' : '차단 통계 수집 켜기'}
-              class={`ssh-switch-control relative inline-flex shrink-0 items-center rounded-full border-0 p-0 transition focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-100 ${
-                statisticsActionBusy
-                  ? 'cursor-wait opacity-80'
-                  : 'disabled:cursor-not-allowed disabled:opacity-50'
-              } ${targetEnabled ? 'bg-teal-600' : 'bg-slate-300'}`}
-              disabled={action !== null}
-              onClick={() => onSetEnabled(!data.enabled)}
-              role="switch"
-              type="button"
-            >
-              <span
-                aria-hidden="true"
-                class={`ssh-switch-thumb absolute top-1 grid place-items-center shadow-sm transition-all ${
-                  targetEnabled ? 'left-6' : 'left-1'
-                }`}
-              >
-                {statisticsActionBusy ? (
-                  <ReloadIcon aria-hidden="true" class="size-3 animate-spin text-teal-600" />
-                ) : null}
-              </span>
+            <button type="button" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 disabled:opacity-50"
+              disabled={action !== null || error !== null || !supportsStatisticsPrivacy(data)} onClick={onOpenPrivacy}>
+              설정 변경
             </button>
           </div>
         }
         eyebrow="Activity"
         title="최근 24시간 보호 활동"
-        description="DNS 요청 원본은 저장하지 않고 숫자만 로컬 메모리에 집계합니다."
+        description="개별 DNS 질의 도메인은 저장하지 않고 요청·차단 건수와 기기별 통계를 공유기 내부에 집계합니다."
       />
     <section
-      aria-busy={statisticsActionBusy}
-      class={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5 sm:p-6 ${
-        statisticsActionBusy ? 'cursor-wait' : ''
-      }`}
+      class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5 sm:p-6"
     >
-      {!data.enabled ? (
-        <div class="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
-          통계 수집이 꺼져 있습니다. 활성화하면 DNS 요청 원본은 저장하지 않고 요청 수와 차단 수만 로컬 메모리에 집계합니다.
-        </div>
-      ) : null}
-
       <dl class="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric label="최근 24시간 DNS 요청" value={formatNumber(recentTotals.queries)} />
         <Metric

@@ -97,7 +97,7 @@ config nftset 'chnroute_dst_ip_v4'
 	option enabled '1'
 	option type 'ipv4_addr'
 	option file_path '/usr/share/flowproxy/chnroute.txt'
-	option download_url 'https://proxy.seckv.com/https://raw.githubusercontent.com/mayaxcn/china-ip-list/master/chnroute.txt'
+	option download_url 'https://proxy.seckv.com/https://github.com/0x5826/AllRules/blob/main/chnroute/chnroute_v4.txt'
 
 config nftset 'no_proxy_dst_tcp_ports'
 	option enabled '1'

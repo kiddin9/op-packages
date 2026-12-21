@@ -9,7 +9,7 @@ home = Path('frontend/src/pages/HomePage.tsx').read_text()
 assert "useActivityHistory(route === 'activity')" in app
 assert 'activity={status.data?.activityHistory ?? null}' in app
 assert "useSafeShieldStatus(route === 'home' || route === 'safeshield')" in app
-assert "useSafeShieldStatistics(route === 'home' || route === 'safeshield', route === 'safeshield')" in app
+assert "useSafeShieldStatistics(route === 'home' || route === 'safeshield' || route === 'devices', route === 'safeshield' || route === 'devices')" in app
 assert "useSoftwareUpdates(true)" in app
 assert "useFirmwareUpdates(true)" in app  # sidebar firmware badge stays current
 assert 'if (loading && !data)' in home

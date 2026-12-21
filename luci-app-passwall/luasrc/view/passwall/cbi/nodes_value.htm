@@ -123,10 +123,10 @@ local dropdown_data = {
 	window.v_groups_pool = window.v_groups_pool || Object.create(null);
 	const pool = window.v_groups_pool[appname] || (window.v_groups_pool[appname] = Object.create(null));
 <% if next(new_groups) then %>
-	Object.assign(pool, <%=json.stringify(new_groups)%>);
+	Object.assign(pool, <%=(json.stringify(new_groups)):gsub("</", "<\\/")%>);
 <% end %>
 	window.v_dropdown_data = window.v_dropdown_data || {};
-	window.v_dropdown_data[<%=json.stringify(cbid)%>] = <%=json.stringify(dropdown_data)%>;
+	window.v_dropdown_data[<%=(json.stringify(cbid)):gsub("</", "<\\/")%>] = <%=(json.stringify(dropdown_data)):gsub("</", "<\\/")%>;
 })();
 </script>
 

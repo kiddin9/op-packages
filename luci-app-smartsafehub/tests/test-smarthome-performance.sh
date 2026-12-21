@@ -49,7 +49,8 @@ assert 'statusResource.replaceData(result)' in page
 assert 'devicesResource.replaceData(result)' in page
 assert 'candidatesResource.replaceData(result)' in page
 assert '!deviceData ?' in page and '!candidateData ?' in page
-assert "deviceData ? devices.length : '—'" in page, 'do not report 0 registered bulbs before reading'
+for kind in ('lights', 'sensors'):
+    assert "deviceData ? `${" + kind + ".length}대` : '—'" in page, 'counts must remain unknown until the device list loads'
 assert "candidatesResource.replaceData(result);" in page
 assert "}, '기기 검색을 마쳤습니다.', false);" in page, 'scan must not issue another discovery_list read'
 

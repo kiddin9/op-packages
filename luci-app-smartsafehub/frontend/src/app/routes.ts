@@ -84,7 +84,7 @@ export const ROUTES: readonly RouteDefinition[] = [
     hash: '#smarthome',
     label: '스마트홈',
     title: '스마트홈',
-    description: 'Jarbis로 Wi-Fi 스마트 전구를 검색하고 제어합니다.',
+    description: 'Wi-Fi 스마트 전구와 온습도 센서를 관리합니다.',
   },
   {
     route: 'rules',

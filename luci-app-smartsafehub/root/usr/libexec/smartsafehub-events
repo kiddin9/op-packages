@@ -155,24 +155,6 @@ append_bounded_event() {
 	mv "$tmp" "$file"
 }
 
-seed_history_from_outbox() {
-	local keep_count="$1" tmp
-
-	# r8 only had the Cloud outbox. On the first r9 event, preserve those
-	# already-collected records in the dedicated local history before the new
-	# event is appended. A history file that already exists is authoritative.
-	[ ! -e "$HISTORY_FILE" ] || return 0
-	[ -s "$EVENTS_FILE" ] || return 0
-
-	tmp="${HISTORY_FILE}.tmp.$$"
-	if [ "$keep_count" -gt 0 ]; then
-		tail -n "$keep_count" "$EVENTS_FILE" > "$tmp" 2>/dev/null || : > "$tmp"
-	else
-		: > "$tmp"
-	fi
-	mv "$tmp" "$HISTORY_FILE"
-}
-
 emit_event() {
 	local source event_type severity metadata occurred_at sequence current_boot event_id event_json keep_count
 	source="$(sanitize_token "${1:-}")"
@@ -211,7 +193,6 @@ emit_event() {
 		"$(json_escape "$source")" \
 		"$metadata")"
 
-	seed_history_from_outbox "$keep_count" || return 1
 	append_bounded_event "$HISTORY_FILE" "$event_json" "$keep_count" || return 1
 	if cloud_sync_enabled; then
 		append_bounded_event "$EVENTS_FILE" "$event_json" "$keep_count" || return 1
@@ -248,13 +229,7 @@ list_events() {
 }
 
 list_history() {
-	if [ -s "$HISTORY_FILE" ]; then
-		list_event_file "$HISTORY_FILE"
-	else
-		# Preserve locally collected r8 events across the r8 -> r9 upgrade until
-		# the first new event creates the dedicated history file.
-		list_event_file "$EVENTS_FILE"
-	fi
+	list_event_file "$HISTORY_FILE"
 }
 
 ack_event() {

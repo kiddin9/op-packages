@@ -149,6 +149,55 @@ cat "$ROWS"''',
     return html
 
 
+def verify_status_and_theme(page, lang, theme):
+    expected = {
+        'installed': ('설치됨', 'Installed', 'インストール済み'),
+        'uninstalled': ('미설치', 'Not installed', '未インストール'),
+        'unavailable': ('확인 필요', 'Needs attention', '要確認'),
+    }
+    language_index = ('ko', 'en', 'ja').index(lang)
+    for status, labels in expected.items():
+        for card in page.locator(f'.app-card[data-status="{status}"]').all():
+            badge = card.locator('.app-status')
+            assert badge.locator('span[data-i18n]').text_content() == labels[language_index]
+            assert badge.locator('svg').is_visible()
+            assert badge.evaluate("el => getComputedStyle(el).fontSize === '12px'")
+            assert badge.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    colors = page.evaluate("""() => {
+        const styles = el => {
+            const {color, backgroundColor} = getComputedStyle(el);
+            return {color, backgroundColor};
+        };
+        return ['installed', 'uninstalled', 'unavailable'].map(status => {
+            const card = document.querySelector(`[data-status="${status}"]`);
+            return {badge: styles(card.querySelector('.app-status')), launch: styles(card.querySelector('.launch'))};
+        });
+    }""")
+
+    def luminance(rgb):
+        values = [int(value) / 255 for value in rgb.removeprefix('rgb(').removesuffix(')').split(',')]
+        linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in values]
+        return sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
+
+    for item in colors:
+        for style in item.values():
+            hi, lo = sorted((luminance(style['color']), luminance(style['backgroundColor'])), reverse=True)
+            assert (hi + .05) / (lo + .05) >= 4.5, style
+    assert len({item['badge']['backgroundColor'] for item in colors}) == 3
+    assert colors[0]['launch']['backgroundColor'] != colors[1]['launch']['backgroundColor']
+    assert colors[0]['launch']['color'] == 'rgb(255, 255, 255)'
+    page.evaluate('delete document.documentElement.dataset.theme')
+    assert page.locator('#theme .theme-sun').is_visible() == (theme == 'dark')
+    assert page.locator('#theme .theme-moon').is_visible() == (theme == 'light')
+    assert page.locator('#theme svg:visible').bounding_box()['width'] == 22
+    page.locator('#theme').click()
+    assert page.locator('#theme .theme-sun').is_visible() == (theme == 'light')
+    assert page.locator('#theme .theme-moon').is_visible() == (theme == 'dark')
+    page.locator('#theme').click()
+    assert page.locator('#theme .theme-sun').is_visible() == (theme == 'dark')
+    assert page.locator('#theme .theme-moon').is_visible() == (theme == 'light')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chromium')
@@ -197,6 +246,7 @@ def main():
                     page.evaluate('document.documentElement.dataset.theme = ' + repr(theme))
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, lang, theme)
                     assert page.locator('.app-card:visible').count() == 7
+                    verify_status_and_theme(page, lang, theme)
                     assert page.locator('#language-flag').text_content() == {
                         'ko': '🇰🇷', 'en': '🇺🇸', 'ja': '🇯🇵'}[lang]
                     assert page.locator('#share').get_attribute('aria-label') == {
@@ -224,11 +274,13 @@ def main():
                         assert page.locator('.hero').bounding_box()['height'] <= 125
                         assert page.locator('.app-card').first.bounding_box()['y'] < 540, (width, lang, theme)
                         for selector in ('#language', '#theme', '#share', '#sort', '.favorite',
-                                         '[data-status-filter]', '[data-filter]:visible'):
+                                         '#open-filter', '[data-view]'):
                             for element in page.locator(selector).all():
                                 assert element.bounding_box()['height'] >= 44, (width, lang, selector)
                         assert page.locator('#search').evaluate("el => getComputedStyle(el).fontSize") == '16px'
-                        assert page.locator('#filters').evaluate('el => el.scrollWidth > el.clientWidth')
+                        assert page.locator('#browse-tabs').evaluate('el => el.scrollWidth <= el.clientWidth')
+                        assert page.locator('.sort-symbol').is_visible()
+                        assert not page.locator('.filter-label').is_visible()
                         assert page.locator('.app-card').first.bounding_box()['width'] >= width - 28
                         assert page.locator('.app-name').evaluate_all(
                             'els => els.every(el => el.scrollWidth <= el.clientWidth + 1)')
@@ -251,22 +303,74 @@ def main():
                     if args.screenshot and (width, lang, theme) == (393, 'ko', 'dark'):
                         page.evaluate('window.scrollTo(0,0)')
                         page.screenshot(path=str(args.screenshot))
-                    if (width, lang, theme) == (393, 'ko', 'dark'):
-                        page.locator('[data-status-filter="installed"]').click()
-                        assert page.locator('.app-card:visible').count() == 4  # includes needs-attention app
-                        page.locator('[data-status-filter="uninstalled"]').click()
-                        assert page.locator('.app-card:visible').count() == 3
-                        page.locator('[data-status-filter="all"]').click()
-                        page.locator('[data-filter="network"]').click()
+                    page.locator('#open-filter').click()
+                    panel = page.locator('#filter-dialog')
+                    assert panel.is_visible()
+                    bounds = panel.bounding_box()
+                    assert bounds['x'] >= 0 and bounds['x'] + bounds['width'] <= width + 1
+                    assert bounds['y'] >= 0 and bounds['y'] + bounds['height'] <= page.viewport_size['height'] + 1
+                    assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+                    if width <= 480:
+                        assert abs(bounds['width'] - width) <= 1
+                        assert abs(bounds['y'] + bounds['height'] - page.viewport_size['height']) <= 1
+                    if args.screenshot and (width, lang, theme) == (393, 'ko', 'dark'):
+                        page.screenshot(path=str(args.screenshot.with_name(args.screenshot.stem + '-filter.png')))
+                    page.locator('[data-status-filter="uninstalled"]').check()
+                    page.locator('#close-filter').click()
+                    assert page.locator('.app-card:visible').count() == 7
+                    assert page.locator('#filter-count').is_hidden()
+                    if width in (393, 1440) and lang == 'ko' and theme == 'dark':
+                        page.locator('[data-view="mine"]').click()
+                        assert page.locator('.app-card:visible').count() == 4
+                        page.locator('#open-filter').click()
+                        assert page.locator('[data-status-filter="uninstalled"]').is_disabled()
+                        assert page.locator('[data-status-filter="installed"]').is_checked()
+                        page.locator('#close-filter').click()
+                        page.locator('[data-view="all"]').click()
+                        page.locator('#open-filter').click()
+                        page.locator('[data-status-filter="uninstalled"]').check()
+                        page.locator('[data-category-filter="utilities"]').check()
+                        page.locator('#apply-filter').click()
                         assert page.locator('.app-card:visible').count() == 1
-                        page.locator('[data-filter="all"]').click()
+                        assert page.locator('[data-id="image-studio"]').is_visible()
+                        assert page.locator('#filter-count').text_content() == '2'
+                        assert page.locator('#active-filters').is_visible()
+                        assert page.locator('#install-hint').is_visible()
+                        page.locator('#open-filter').click()
+                        page.locator('#reset-filter').click()
+                        page.keyboard.press('Escape')
+                        assert page.locator('#filter-count').text_content() == '2'
+                        page.locator('#clear-filters').click()
+                        assert page.locator('.app-card:visible').count() == 7
                         page.locator('#search').fill('ArcDrop')
                         assert page.locator('.app-card:visible').count() == 1
                         page.locator('#search').fill('')
                         page.locator('.favorite').first.click()
-                        page.locator('[data-filter="favorite"]').click()
+                        page.locator('[data-view="favorite"]').click()
                         assert page.locator('.app-card:visible').count() == 1
-                        page.locator('[data-filter="all"]').click()
+                        page.locator('[data-view="recent"]').click()
+                        assert page.locator('.app-card:visible').count() == 0
+                        page.locator('#reset').click()
+                        # Serve the new tab locally, including its first request.
+                        page.locator('#search').fill('ArcDrop')
+                        link = page.locator('[data-id="arcdrop"] .app')
+                        url = link.get_attribute('href')
+                        page.context.route(url, lambda route: route.fulfill(content_type='text/html', body='ArcDrop'))
+                        launcher_url = page.url
+                        with page.context.expect_page(timeout=5000) as opened:
+                            link.locator('.launch').click()
+                        app = opened.value
+                        app.wait_for_url(url)
+                        assert app.evaluate('window.opener === null')
+                        app.close()
+                        assert page.url == launcher_url
+                        assert page.locator('#search').input_value() == 'ArcDrop'
+                        page.locator('#search').fill('')
+                        page.locator('[data-view="recent"]').click()
+                        assert page.locator('.app-card:visible').count() == 1
+                        assert page.locator('[data-id="arcdrop"]').is_visible()
+                        page.locator('[data-view="all"]').click()
+                        assert page.locator('.app-card:visible').count() == 7
                         page.locator('#share').click()
                         assert page.locator('#share-dialog').is_visible()
                         page.locator('#close-share').click()

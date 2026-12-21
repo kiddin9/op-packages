@@ -426,15 +426,25 @@ check_port_exists() {
 	local port=$1
 	local protocol=$2
 	[ -n "$protocol" ] || protocol="tcp,udp"
-	local result=
-	if [ "$protocol" = "tcp" ]; then
-		result=$(netstat -tln | grep -c ":$port ")
-	elif [ "$protocol" = "udp" ]; then
-		result=$(netstat -uln | grep -c ":$port ")
-	elif [ "$protocol" = "tcp,udp" ]; then
-		result=$(netstat -tuln | grep -c ":$port ")
+	local result=0
+	if command -v netstat >/dev/null 2>&1; then
+		if [ "$protocol" = "tcp" ]; then
+			result=$(netstat -tln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+		elif [ "$protocol" = "udp" ]; then
+			result=$(netstat -uln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+		elif [ "$protocol" = "tcp,udp" ]; then
+			result=$(netstat -tuln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+		fi
+	elif command -v ss >/dev/null 2>&1; then
+		if [ "$protocol" = "tcp" ]; then
+			result=$(ss -tlnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+		elif [ "$protocol" = "udp" ]; then
+			result=$(ss -ulnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+		elif [ "$protocol" = "tcp,udp" ]; then
+			result=$(ss -tulnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
+		fi
 	fi
-	echo "${result}"
+	echo "${result:-0}"
 }
 
 get_new_port() {
@@ -533,7 +543,7 @@ add_ip2route() {
 	[ -z "${device}" ] && device="$2"
 
 	if [ -n "${gateway}" ]; then
-		if route add -host "$ip" gw "$gateway" dev "$device" >/dev/null 2>&1; then
+		if ip route replace "${ip}/32" via "$gateway" dev "$device" >/dev/null 2>&1 || route add -host "$ip" gw "$gateway" dev "$device" >/dev/null 2>&1; then
 			printf '%s\n' "$ip" >> "$TMP_ROUTE_PATH/$device"
 			echolog "  - [${remarks}]添加到接口[${device}]路由表成功！"
 		else
@@ -551,7 +561,7 @@ delete_ip2route() {
 		local interface
 		for interface in $(ls ${TMP_ROUTE_PATH}); do
 			for ip in $(cat ${TMP_ROUTE_PATH}/${interface}); do
-				route del -host ${ip} dev ${interface} >/dev/null 2>&1
+				ip route del "${ip}/32" dev "${interface}" >/dev/null 2>&1 || route del -host ${ip} dev ${interface} >/dev/null 2>&1
 			done
 		done
 	}
@@ -648,7 +658,7 @@ collect_raw_proxy_ip_candidates() {
 			_rtgt=$(config_n_get "$_sid" node)
 			[ "$_rtgt" = "_default" ] && _rtgt="$_sdef"
 			[ "$_rtgt" = "_direct" ] || [ "$_rtgt" = "_blackhole" ] && continue
-			uci -q get "${CONFIG}.${_sid}.ip_cidrs" | tr ' ' '\n' | sed 's/#.*//'
+			uci -q get "${CONFIG}.${_sid}.ip_cidrs" | tr ' ,;\t' '\n' | sed 's/#.*//'
 		done
 	fi
 }
@@ -772,10 +782,21 @@ collect_explicit_private_proxy_cidrs() {
 get_wan_ips() {
 	local family="$1"
 	local NET_ADDR
-	local iface addr addrs
+	local iface addr addrs lan_nets="" zone
+	for zone in $(uci -q show firewall | awk -F '[.=]' '$3=="zone"{z[$2]=1} $3=="name" && $4=="\047lan\047" && z[$2]{print $2}'); do
+		lan_nets="$lan_nets $(uci -q get "firewall.$zone.network")"
+	done
+	[ -n "$(echo $lan_nets)" ] || lan_nets="lan"
+
 	local INTERFACES=$(ubus call network.interface dump | jsonfilter -e \
-			'@.interface[!(@.interface ~ /lan/) && @.route[0]].interface')
+			'@.interface[@.route[0]].interface')
 	for iface in $INTERFACES; do
+		case " $lan_nets " in
+			*" $iface "*) continue ;;
+		esac
+		case "$iface" in
+			loopback|lan|lan[0-9_-]*) continue ;;
+		esac
 		if [ "$family" = "ip6" ]; then
 			network_get_ipaddrs6 addrs "$iface"
 		else

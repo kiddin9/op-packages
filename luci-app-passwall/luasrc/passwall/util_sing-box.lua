@@ -289,7 +289,7 @@ local function add_ech_dns(dns, outbounds, direct_detour)
 	end
 end
 
-function gen_outbound(flag, node, tag, proxy_table)
+local function _gen_outbound_impl(flag, node, tag, proxy_table)
 	local result = nil
 	if node then
 		local node_id = node[".name"]
@@ -302,7 +302,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 		if proxy_table ~= nil and type(proxy_table) == "table" then
 			raw_tag = proxy_table.raw_tag
 			proxy_tag = proxy_table.tag or nil
-			local allow_frag = (node.protocol ~= "naive" and node.protocol ~= "masque" and not node.hysteria2_realms)
+			local allow_frag = (node.protocol ~= "naive" and node.protocol ~= "masque" and node.hysteria2_realms ~= "1")
 			if allow_frag then
 				if version_ge_1_15_0 then
 					if proxy_table.fragment then
@@ -679,8 +679,8 @@ function gen_outbound(flag, node, tag, proxy_table)
 			protocol_table = {
 				method = node.method or nil,
 				password = node.password or "",
-				plugin = (node.plugin_enabled and node.plugin) or nil,
-				plugin_opts = (node.plugin_enabled and node.plugin_opts) or nil,
+				plugin = (node.plugin_enabled == "1" and node.plugin) or nil,
+				plugin_opts = (node.plugin_enabled == "1" and node.plugin_opts) or nil,
 				udp_over_tcp = node.uot == "1" and {
 					enabled = true,
 					version = 2
@@ -819,7 +819,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 				end
 				result.server_port = nil
 			end
-			if node.hysteria2_realms then
+			if node.hysteria2_realms == "1" then
 				server_ports = {}
 			end
 			local interval, interval_max
@@ -881,7 +881,7 @@ function gen_outbound(flag, node, tag, proxy_table)
 				bbr_profile = (node.hysteria2_bbr_profile and node.hysteria2_bbr_profile ~= "") and node.hysteria2_bbr_profile or nil,
 				disable_chrome_parrot = (node.hysteria2_disable_chrome_parrot == "1") and true or nil,
 				tls = tls,
-				realm = node.hysteria2_realms and (function()
+				realm = (node.hysteria2_realms == "1") and (function()
 					result.server = nil
 					result.server_port = nil
 					local realm = api.parse_realm_uri(node.hysteria2_realm_url)
@@ -981,6 +981,18 @@ function gen_outbound(flag, node, tag, proxy_table)
 		end
 	end
 	return result
+end
+
+function gen_outbound(flag, node, tag, proxy_table, no_run_override)
+	if no_run_override == nil then
+		return _gen_outbound_impl(flag, node, tag, proxy_table)
+	end
+	local prev_no_run = NO_RUN
+	NO_RUN = no_run_override
+	local ok, res = pcall(_gen_outbound_impl, flag, node, tag, proxy_table)
+	NO_RUN = prev_no_run
+	if not ok then error(res) end
+	return res
 end
 
 function gen_config_server(node)
@@ -1243,8 +1255,8 @@ function gen_config_server(node)
 
 	if node.protocol == "hysteria" then
 		protocol_table = {
-			up = node.hysteria_up_mbps .. " Mbps",
-			down = node.hysteria_down_mbps .. " Mbps",
+			up = node.hysteria_up_mbps and (node.hysteria_up_mbps .. " Mbps") or nil,
+			down = node.hysteria_down_mbps and (node.hysteria_down_mbps .. " Mbps") or nil,
 			up_mbps = tonumber(node.hysteria_up_mbps),
 			down_mbps = tonumber(node.hysteria_down_mbps),
 			obfs = node.hysteria_obfs,
@@ -1301,7 +1313,7 @@ function gen_config_server(node)
 			ignore_client_bandwidth = (node.hysteria2_ignore_client_bandwidth == "1") and true or false,
 			bbr_profile = (node.hysteria2_bbr_profile and node.hysteria2_bbr_profile ~= "") and node.hysteria2_bbr_profile or nil,
 			tls = tls,
-			realm = node.hysteria2_realms and (function()
+			realm = (node.hysteria2_realms == "1") and (function()
 				local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 				if realm then
 					realm.server_url = (realm.scheme == "realm+http" and "http://" or "https://") .. realm.server_url
@@ -1870,7 +1882,7 @@ function gen_config(var)
 				local to_node = get_node_by_id(node.to_node)
 				if to_node then
 					-- Landing Node not support use special node.
-					if to_node.protocol:find("^_") then
+					if to_node.protocol and to_node.protocol:find("^_") then
 						to_node = nil
 					end
 				end
@@ -1927,9 +1939,9 @@ function gen_config(var)
 		gen_outbound_get_tag = function(flag, node_id, tag, proxy_table)
 			if not node_id or node_id == "nil" then return nil end
 			local node = get_node_by_id(node_id)
-			if not tag then tag = node[".name"] end
 			if node then
-				if proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2" then
+				if not tag then tag = node[".name"] end
+				if type(proxy_table) == "table" and (proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2") then
 					node.chain_proxy = proxy_table.chain_proxy
 					node.preproxy_node = proxy_table.chain_proxy == "1" and proxy_table.preproxy_node
 					node.to_node = proxy_table.chain_proxy == "2" and proxy_table.to_node
@@ -1985,7 +1997,7 @@ function gen_config(var)
 			local api_secret = api.fs.access(secret_file) and api.trim(api.fs.readfile(secret_file) or "") or ""
 			local fo_cur = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or ""
 			if api_port and api_port ~= "" and fo_port and fo_port > 0 then
-				local cands = api.get_clash_api_candidates(fo_cur, 20)
+				local cands = api.get_clash_api_candidates(fo_cur)
 				local sel_tags = {}
 				local native_ids = {}
 				local base_tls_opts = build_proxy_tls_opts(singbox_settings) or {}
@@ -1993,7 +2005,7 @@ function gen_config(var)
 				local init_tag = nil
 				for _, cid in ipairs(cands) do
 					local cnode = get_node_by_id(cid)
-					if cnode and api.is_singbox_native_node(cnode) then
+					if cnode and api.is_singbox_hot_preloadable(cnode) then
 						local mtag = "psw-fo-" .. cid
 						local gen_tag = gen_outbound_get_tag(flag, cid, mtag, api.clone(base_tls_opts))
 						if gen_tag == mtag then

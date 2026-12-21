@@ -168,7 +168,8 @@ END {
             if (selected[j]) continue
             if (!best || priority[j]>priority[best] ||
                 (priority[j]==priority[best] && conn[j]>conn[best]) ||
-                (priority[j]==priority[best] && conn[j]==conn[best] && dest[j]>dest[best])) best=j
+                (priority[j]==priority[best] && conn[j]==conn[best] &&
+                    (dest[j]>dest[best] || (dest[j]==dest[best] && ip[j]<ip[best])))) best=j
         }
         if (!best) break
         selected[best]=1

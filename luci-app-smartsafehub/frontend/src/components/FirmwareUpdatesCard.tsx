@@ -337,14 +337,14 @@ export function FirmwareUpdatesCard({
               </div>
             ) : null}
 
-            <dl class="mt-5 grid overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-2 xl:grid-cols-4">
-              <div class="bg-white p-4">
+            <dl class="mt-5 grid gap-x-5 gap-y-4 border-t border-slate-200 pt-5 sm:grid-cols-2 xl:grid-cols-4">
+              <div class="min-w-0">
                 <dt class="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Device</dt>
                 <dd class="mt-2 mb-0 ml-0 break-all text-sm font-black text-slate-950">
                   {data.current.deviceCode || data.current.boardName || '미확인'}
                 </dd>
               </div>
-              <div class="bg-white p-4">
+              <div class="min-w-0">
                 <dt class="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Current version</dt>
                 <dd class="mt-2 mb-0 ml-0 break-all text-sm font-black text-slate-950">
                   {data.current.releaseVersion || '미확인'}
@@ -359,7 +359,7 @@ export function FirmwareUpdatesCard({
                   </span>
                 ) : null}
               </div>
-              <div class="bg-white p-4">
+              <div class="min-w-0">
                 <dt class="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Available version</dt>
                 <dd class={`mt-2 mb-0 ml-0 break-all text-sm font-black ${data.updateAvailable ? 'text-amber-700' : 'text-slate-950'}`}>
                   {!data.lastCheckAt
@@ -376,7 +376,7 @@ export function FirmwareUpdatesCard({
                   </span>
                 ) : null}
               </div>
-              <div class="bg-white p-4">
+              <div class="min-w-0">
                 <dt class="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Last check</dt>
                 <dd class="mt-2 mb-0 ml-0 text-sm font-black text-slate-950"><RelativeTimestamp fallback="아직 없음" timestamp={data.lastCheckAt} /></dd>
               </div>
@@ -385,41 +385,33 @@ export function FirmwareUpdatesCard({
         ) : null}
 
         {data?.updateAvailable && data.release ? (
-          <section class="mt-5 rounded-xl border border-sky-200 bg-sky-50/60 p-4 sm:p-5" data-section="available-firmware">
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-              <div>
-                <p class="m-0 text-xs font-extrabold uppercase tracking-[0.16em] text-sky-700">Available firmware</p>
-                <h3 class="mt-2 mb-0 text-lg font-black text-slate-950">새 펌웨어가 있습니다.</h3>
-                <p class="mt-2 mb-0 text-sm leading-6 text-slate-600">
-                  펌웨어 {data.release.version || '미확인'} · {formatBytes(data.release.sysupgrade.sizeBytes)} · {(data.release.channel || data.settings.channel) === 'beta' ? 'Beta' : 'Stable'}
-                </p>
+          <section class="mt-5 border-t border-slate-200 pt-5" data-section="available-firmware">
+            <h3 class="m-0 text-base font-semibold text-sky-700">새 펌웨어가 있습니다.</h3>
+            <p class="mt-1 mb-0 text-sm leading-6 text-slate-600">
+              펌웨어 {data.release.version || '미확인'} · {formatBytes(data.release.sysupgrade.sizeBytes)} · {(data.release.channel || data.settings.channel) === 'beta' ? 'Beta' : 'Stable'}
+            </p>
+            {data.release.releaseNotes.length ? (
+              <div class="mt-4" data-section="firmware-release-notes">
+                <h4 class="m-0 text-sm font-semibold text-slate-950">업데이트 내용</h4>
+                <ul class="mt-2 mb-0 list-disc space-y-1 pl-5 text-sm leading-6 text-slate-700">
+                  {data.release.releaseNotes.map((note, index) => (
+                    <li key={`${index}-${note}`}>{note}</li>
+                  ))}
+                </ul>
               </div>
-              <div class="flex shrink-0 flex-wrap items-center justify-start gap-2 sm:justify-end">
-                <span class="rounded-full bg-white px-3 py-1.5 text-xs font-extrabold text-sky-700 ring-1 ring-inset ring-sky-200">
-                  {data.release.version || 'Latest'}
-                </span>
-                {bundledVersion ? (
-                  <span
-                    class="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-extrabold text-slate-700 ring-1 ring-inset ring-sky-200"
-                    data-section="firmware-bundled-software-chip"
-                  >
-                    <span class="text-[11px] uppercase tracking-[0.12em] text-slate-500">관리 SW</span>
-                    <span class="text-slate-950">{bundledVersion}</span>
-                  </span>
-                ) : null}
-              </div>
-            </div>
+            ) : null}
             {bundledVersion ? (
               <div
-                class="mt-4 rounded-xl border border-sky-100 bg-white p-4"
+                class="mt-4 border-t border-slate-200 pt-4"
                 data-section="firmware-bundled-software"
               >
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-xs font-extrabold text-slate-800">포함된 관리 소프트웨어</span>
+                  <span class="text-sm font-semibold text-slate-800">포함된 관리 소프트웨어</span>
                   <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-sm font-black text-slate-950">{bundledVersion}</span>
+                    <span class="text-sm font-semibold text-slate-950">{bundledVersion}</span>
                     {bundledComparison === 'same' ? (
-                      <span class="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                      <span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                        <CheckCircleIcon class="size-3.5" aria-hidden="true" />
                         현재 버전과 동일
                       </span>
                     ) : null}
@@ -437,13 +429,6 @@ export function FirmwareUpdatesCard({
                           : '이 펌웨어에 포함된 관리 소프트웨어 버전입니다.'}
                 </p>
               </div>
-            ) : null}
-            {data.release.releaseNotes.length ? (
-              <ul class="mt-4 mb-0 space-y-2 rounded-xl bg-white p-4 pl-9 text-sm leading-6 text-slate-700 ring-1 ring-inset ring-sky-100">
-                {data.release.releaseNotes.map((note, index) => (
-                  <li key={`${index}-${note}`}>{note}</li>
-                ))}
-              </ul>
             ) : null}
           </section>
         ) : null}

@@ -160,3 +160,29 @@ test('official icon switches only after success and restores fallback on error',
   assert.equal(broken.classes.has('has-official'),false);
   assert.equal(broken.img.hidden,true);
 });
+
+test('theme toggle uses the router console SVG outlines',()=>{
+  const icons=readFileSync(new URL('../../frontend/src/components/Icons.tsx',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../../root/usr/lib/smartsafehub/launcher/page-start.html',import.meta.url),'utf8');
+  const normalize=svg=>svg.replace(/>\s+</g,'><').replace(/\s+\/>/g,'/>').trim();
+  for(const name of ['Sun','Moon']){
+    const admin=icons.split(`export function ${name}Icon(`)[1].match(/<IconBase \{\.\.\.props\}>([\s\S]*?)<\/IconBase>/);
+    const launcher=html.match(new RegExp(`<svg class="theme-${name.toLowerCase()}"([^>]*)>([\\s\\S]*?)</svg>`));
+    assert.ok(admin && launcher);
+    assert.equal(normalize(launcher[2]),normalize(admin[1]));
+    assert.match(launcher[1],/stroke="currentColor"/);
+    assert.match(launcher[1],/aria-hidden="true"/);
+  }
+});
+
+
+test('discovery view, category, install status and search intersect independently',()=>{
+  const catalog=[{...apps[0],status:'installed'},{...apps[1],status:'uninstalled'},
+    {...apps[2],status:'unavailable'}];
+  const state=normalizeState({favorites:['retro-arcade','image-studio'],recent:['retro-arcade']},ids,'en');
+  assert.deepEqual(selectApps(catalog,state,'favorite','','uninstalled','utilities').map(a=>a.id),['image-studio']);
+  assert.deepEqual(selectApps(catalog,state,'favorite','','installed','utilities'),[]);
+  assert.deepEqual(selectApps(catalog,state,'recent','classic','installed','entertainment').map(a=>a.id),['retro-arcade']);
+  assert.deepEqual(selectApps(catalog,state,'all','','installed','entertainment').map(a=>a.id),['retro-arcade','sudoku']);
+  assert.deepEqual(selectApps(catalog,state,'all','edit','all','entertainment'),[]);
+});

@@ -58,12 +58,9 @@ test('통합 UI는 기존 다크 모드 토큰을 재사용하며 패키지 revi
 });
 
 test('Network Watch는 수집기에서 선별한 위험 기기를 우선 보여주고 모바일 목록을 별도로 제공한다', () => {
-  assert.match(page, /function sortObservedDevices\(devices: NetwatchDevice\[\]\)/);
-  assert.match(page, /case 'anomaly': return 4/);
-  assert.match(page, /case 'watch': return 3/);
-  assert.match(page, /\.slice\(0, 12\)/);
+  assert.ok(page.includes('const visibleDevices = (data?.devices ?? []).slice(0, 12)'));
   assert.match(page, /hidden overflow-x-auto lg:block/);
-  assert.match(page, /grid gap-3 lg:hidden/);
+  assert.match(page, /grid min-w-0 divide-y divide-slate-200 lg:hidden/);
   assert.match(page, /visibleDevices\.map\(device =>/);
   assert.match(page, /<TrafficMetric name="외부 연결"/);
   assert.match(page, /<TrafficMetric name="외부 목적지"/);
@@ -88,4 +85,39 @@ test('학습 필드가 없는 구버전 응답에서도 TypeScript 안전하게 
     const safe = `data.limited ? null : (device.${field} ?? null)`;
     assert.equal(page.split(safe).length - 1, 2, `${field}: desktop and mobile must coalesce undefined`);
   }
+});
+
+test('Network Watch 설정이 없는 백업 복원 후 저장과 실패 처리', () => {
+  // Execute the RPC setter's JS-compatible body against a recording UCI cursor.
+  const rpc = readFileSync(resolve(root, 'root/usr/share/rpcd/ucode/smartsafehub/netwatch.uc'), 'utf8');
+  const body = rpc.slice(rpc.indexOf('export function update_netwatch_enabled')).replace(/^export /, '');
+  const calls = [];
+  let section = null;
+  let failCreate = false;
+  const cursor = {
+    get_all: () => section,
+    set(...args) {
+      calls.push(args);
+      return !(failCreate && args.length === 3);
+    },
+    commit(pkg) { calls.push(['commit', pkg]); return true; },
+  };
+  const save = Function('new_uci_cursor', 'type', 'failure', 'enabled_setting', 'emit_activity_event',
+    'read_netwatch_status', body + '\nreturn update_netwatch_enabled;')(
+    () => cursor, () => 'bool', code => code, () => true, () => calls.push('event'), () => 'saved');
+  const request = { args: { enabled: false } };
+  assert.equal(save(request), 'saved');
+  assert.deepEqual(calls, [
+    ['smartsafehub', 'netwatch', 'netwatch'],
+    ['smartsafehub', 'netwatch', 'enabled', '0'],
+    ['commit', 'smartsafehub'], 'event',
+  ]);
+  calls.length = 0;
+  failCreate = true;
+  assert.equal(save(request), 'NETWATCH_SAVE_FAILED');
+  assert.deepEqual(calls, [['smartsafehub', 'netwatch', 'netwatch']]);
+  calls.length = 0;
+  section = { enabled: '1' };
+  assert.equal(save(request), 'saved');
+  assert.deepEqual(calls, [['smartsafehub', 'netwatch', 'enabled', '0'], ['commit', 'smartsafehub'], 'event']);
 });

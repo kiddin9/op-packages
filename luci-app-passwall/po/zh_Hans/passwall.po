@@ -4354,3 +4354,39 @@ msgstr "允许复用"
 
 msgid "Skip multiplexing"
 msgstr "跳过复用"
+
+msgid "HTTP Host"
+msgstr "HTTP 域名 (Host)"
+
+msgid "HTTP Path"
+msgstr "HTTP 路径 (Path)"
+
+msgid "WebSocket Host"
+msgstr "WebSocket 域名 (Host)"
+
+msgid "WebSocket Path"
+msgstr "WebSocket 路径 (Path)"
+
+msgid "HTTPUpgrade Host"
+msgstr "HTTPUpgrade 域名 (Host)"
+
+msgid "HTTPUpgrade Path"
+msgstr "HTTPUpgrade 路径 (Path)"
+
+msgid "HttpUpgrade Host"
+msgstr "HttpUpgrade 域名 (Host)"
+
+msgid "HttpUpgrade Path"
+msgstr "HttpUpgrade 路径 (Path)"
+
+msgid "XHTTP Host"
+msgstr "XHTTP 域名 (Host)"
+
+msgid "XHTTP Path"
+msgstr "XHTTP 路径 (Path)"
+
+msgid "KCP MTU"
+msgstr "mKCP MTU"
+
+msgid "KCP Seed"
+msgstr "mKCP 混淆密码 (Seed)"

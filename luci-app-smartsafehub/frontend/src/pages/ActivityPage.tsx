@@ -95,7 +95,7 @@ function CloudActivitySyncCard({
   const canToggle = cloud.enabled || canEnable;
 
   return (
-    <section aria-label="Cloud 활동 기록 설정" class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
+    <section aria-label="Cloud 활동 기록 설정" class="ssh-cloud-detail-card rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
@@ -169,27 +169,27 @@ function CloudActivitySyncCard({
       ) : null}
 
       <details class="mt-3 border-t border-slate-200 pt-3">
-        <summary class="cursor-pointer text-xs font-extrabold text-teal-700 hover:text-teal-800 focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500">
+        <summary class="min-h-11 cursor-pointer py-3 text-xs font-extrabold text-teal-700 hover:text-teal-800 focus-visible:rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-teal-500">
           Cloud 동기화 상세 정보
         </summary>
-        <dl class="mt-3 grid gap-3 sm:grid-cols-4">
-          <div class="rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-inset ring-slate-200">
+        <dl class="ssh-cloud-detail-list mt-1 grid min-w-0 gap-x-6">
+          <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-slate-200 py-2.5">
             <dt class="text-xs font-bold text-slate-500">멤버십</dt>
-            <dd class="mt-1 text-sm font-black text-slate-900">{plan ?? (cloud.eligible === false ? 'Free' : '확인 중')}</dd>
+            <dd class="m-0 min-w-0 break-words text-right text-sm font-semibold text-slate-900">{plan ?? (cloud.eligible === false ? 'Free' : '확인 중')}</dd>
           </div>
-          <div class="rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-inset ring-slate-200">
+          <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-slate-200 py-2.5">
             <dt class="text-xs font-bold text-slate-500">전송 대기</dt>
-            <dd class="mt-1 text-sm font-black text-slate-900">{formatNumber(cloud.pendingEvents)}건</dd>
+            <dd class="m-0 min-w-0 break-words text-right text-sm font-semibold text-slate-900">{formatNumber(cloud.pendingEvents)}건</dd>
           </div>
-          <div class="rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-inset ring-slate-200">
+          <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-slate-200 py-2.5">
             <dt class="text-xs font-bold text-slate-500">마지막 동기화</dt>
-            <dd class="mt-1 text-sm font-black text-slate-900">
+            <dd class="m-0 min-w-0 break-words text-right text-sm font-semibold text-slate-900">
               {cloud.lastSuccessAt > 0 ? formatRelativeTime(cloud.lastSuccessAt) : '아직 없음'}
             </dd>
           </div>
-          <div class="rounded-xl bg-slate-50 px-4 py-3 ring-1 ring-inset ring-slate-200">
+          <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-slate-200 py-2.5">
             <dt class="text-xs font-bold text-slate-500">Cloud 보관</dt>
-            <dd class="mt-1 text-sm font-black text-slate-900">{retentionLabel(cloud)}</dd>
+            <dd class="m-0 min-w-0 break-words text-right text-sm font-semibold text-slate-900">{retentionLabel(cloud)}</dd>
           </div>
         </dl>
         <p class="mt-3 mb-0 text-xs leading-5 text-slate-500">

@@ -7,7 +7,9 @@
 
 CONFIG="flowproxy"
 NFT_TABLE="flowproxy"
-if [ "$FLOWPROXY_PREVIEW" = "1" ]; then
+if [ -n "$FLOWPROXY_OUTPUT_FILE" ]; then
+	OUTPUT_FILE="$FLOWPROXY_OUTPUT_FILE"
+elif [ "$FLOWPROXY_PREVIEW" = "1" ]; then
 	OUTPUT_FILE="/tmp/flowproxy/nft.preview.conf"
 else
 	OUTPUT_FILE="/tmp/flowproxy/nft.conf"

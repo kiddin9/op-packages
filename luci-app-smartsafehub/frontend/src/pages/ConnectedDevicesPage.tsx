@@ -1,11 +1,12 @@
 import { SectionHeading } from '../components/SectionHeading';
 import type { ComponentChildren, TargetedEvent } from 'preact';
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 
 import {
   CableIcon,
   ClockIcon,
   DevicesIcon,
+  GlobeIcon,
   SearchIcon,
   WifiIcon,
 } from '../components/Icons';
@@ -16,11 +17,24 @@ import type {
   DeviceConnection,
 } from '../types/devices';
 
+import type { SafeShieldStatistics } from '../types/safeshield';
+import { canEditStatisticsClients, MAX_STATISTICS_CLIENTS, statisticsClientMac,
+  statisticsClientScopeKey, supportsStatisticsPrivacy, toggleStatisticsClient } from '../utils/statisticsPrivacy';
+
+interface DeviceStatisticsPrivacy {
+  data: SafeShieldStatistics | null;
+  error: string | null;
+  loading: boolean;
+  onSave: (base: string, clients: string[]) => Promise<void>;
+  onRetry: () => void;
+}
+
 interface ConnectedDevicesPageProps {
   data: ConnectedDevicesSummary | null;
   error: string | null;
   loading: boolean;
   onRetry: () => void;
+  privacy?: DeviceStatisticsPrivacy;
 }
 
 type DeviceFilter = 'all' | 'online' | 'wifi' | 'ethernet' | 'offline';
@@ -135,7 +149,7 @@ function DeviceStatusBadge({ device }: { device: ConnectedDevice }) {
   );
 }
 
-function DeviceCard({ device }: { device: ConnectedDevice }) {
+function DeviceCard({ device, privacyControl }: { device: ConnectedDevice; privacyControl?: ComponentChildren }) {
   const signal = signalLabel(device.signalDbm);
   const connected = formatDuration(device.connectedSeconds);
   const lease = leaseLabel(device);
@@ -213,6 +227,7 @@ function DeviceCard({ device }: { device: ConnectedDevice }) {
           </span>
         ) : null}
       </div>
+      {privacyControl}
     </article>
   );
 }
@@ -222,9 +237,48 @@ export function ConnectedDevicesPage({
   error,
   loading,
   onRetry,
+  privacy,
 }: ConnectedDevicesPageProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<DeviceFilter>('all');
+  const [edit, setEdit] = useState<{ base: string; clients: string[] } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [feedback, setFeedback] = useState('');
+  const privacyData = privacy?.data;
+  const ready = !!privacyData && canEditStatisticsClients(privacyData) && !privacy?.error && !privacy?.loading;
+  const base = privacyData ? statisticsClientScopeKey(privacyData) : '';
+  const conflict = edit !== null && edit.base !== base;
+  const savedClients = privacyData?.cloudClients ?? [];
+  const clients = edit?.clients ?? savedClients;
+  const dirty = edit !== null && JSON.stringify([...clients].sort()) !== JSON.stringify([...savedClients].sort());
+  const knownMacs = new Set(data?.devices.map(device => statisticsClientMac(device.mac)) ?? []);
+  const missingClients = [...new Set([...savedClients, ...clients])].filter(mac => !knownMacs.has(mac));
+
+  function toggleClient(mac: string, allowed: boolean) {
+    if (!ready || conflict || savingRef.current) return;
+    setFeedback('');
+    setEdit(old => ({ base: old?.base ?? base, clients: toggleStatisticsClient(old?.clients ?? savedClients, mac, allowed) }));
+  }
+
+  async function saveClients() {
+    if (!privacy || !ready || !edit || conflict || !dirty || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setFeedback('');
+    try {
+      await privacy.onSave(edit.base, edit.clients);
+      setEdit(null);
+      setFeedback('전송 대상 설정을 저장했습니다. 서버에는 동의 변경이 확인된 후 반영됩니다.');
+    } catch {
+      setEdit(null);
+      setFeedback('설정 적용을 확인하지 못했습니다. 최신 설정을 확인하고 다시 선택해 주세요.');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
 
   const devices = useMemo(() => {
     if (!data) {
@@ -294,8 +348,37 @@ export function ConnectedDevicesPage({
         />
       </section>
 
+      {privacy && <section aria-label="클라우드 상세 통계 설정" class="mt-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5" aria-busy={saving}>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700"><GlobeIcon class="size-5" /></span>
+            <div><h2 class="m-0 text-base font-black text-slate-950">클라우드 상세 통계</h2>
+              {ready && <p class="mt-1 mb-0 text-xs text-slate-600">{clients.length}대 선택 · {privacyData?.cloudNamesEnabled ? '기기 이름 표시 사용 중' : '기기 이름 표시 사용 안 함'}{privacyData?.cloudSyncStatus === 'pending' ? ' · 서버 확인 중' : ''}</p>}</div>
+          </div>
+          <a href="#safeshield" class="inline-flex min-h-11 items-center text-sm font-bold text-teal-700 underline">보호 통계 설정</a>
+        </div>
+        {privacy.error ? <p class="mb-0 text-sm text-slate-600">통계 설정을 확인하지 못했습니다. <button type="button" class="font-bold text-teal-700 underline" onClick={privacy.onRetry}>다시 확인</button></p>
+          : privacy.loading || !privacyData ? <p class="mb-0 text-sm text-slate-600">통계 설정 확인 중…</p>
+          : !supportsStatisticsPrivacy(privacyData) ? <p class="mb-0 text-sm text-slate-600">최신 SmartSafeHub와 SafeShield로 업데이트해 주세요.</p>
+          : !ready ? <p class="mb-0 text-sm text-slate-600">SafeShield에서 클라우드 보호 통계에 먼저 동의하면 기기별 전송을 설정할 수 있습니다.</p>
+          : <>
+            <p class="mt-3 mb-0 text-sm leading-6 text-slate-700">클라우드 콘솔에서 확인할 기기를 아래 목록에서 선택하세요. 본인의 기기 또는 해당 이용자의 동의 등 적법한 처리 근거가 확보된 기기만 선택할 수 있습니다. 신규·방문자 기기는 자동으로 허용되지 않으며, 선택하지 않은 기기는 전체 집계에만 포함됩니다.</p>
+            <p class="mt-2 mb-0 text-xs leading-5 text-slate-600">선택한 기기의 임의 ID와 시간대별 DNS 요청·차단 집계{privacyData?.cloudNamesEnabled ? ', 자동 확인된 기기 이름' : ''}를 약 30분마다 전송합니다. Free 7일 / Pro 30일 보관. 원본 MAC·IP 주소 및 DHCP 식별정보는 전송하지 않습니다. 허용을 해제하면 서버 반영 후 해당 기기의 상세 기록이 삭제됩니다.{privacyData?.cloudNamesEnabled ? ' 기기 이름에는 개인정보가 포함될 수 있습니다.' : ''}</p>
+            {missingClients.length > 0 && <div class="mt-4 min-w-0 border-t border-slate-200 pt-4">
+              <h3 class="m-0 text-sm font-bold text-slate-950">현재 목록에 없는 허용 기기</h3>
+              <p class="mt-1 mb-2 text-xs text-slate-600">연결되지 않은 기기도 여기에서 전송 허용을 해제할 수 있습니다.</p>
+              {missingClients.map(mac => <label key={mac} class="flex min-h-11 min-w-0 items-center justify-between gap-2 border-b border-slate-200 py-2 text-sm last:border-b-0"><span class="break-all font-mono">{mac}</span><input type="checkbox" aria-label={`${mac} 클라우드 상세 통계 전송 허용`} class="size-5 shrink-0 accent-teal-700" checked={clients.includes(mac)} disabled={saving || conflict || (!clients.includes(mac) && clients.length >= MAX_STATISTICS_CLIENTS)} onChange={e => toggleClient(mac, e.currentTarget.checked)} /></label>)}
+            </div>}
+            {clients.length >= MAX_STATISTICS_CLIENTS && <p class="text-xs text-slate-600">최대 {MAX_STATISTICS_CLIENTS}대까지 선택할 수 있습니다.</p>}
+          </>}
+        {conflict && <p role="status" class="mb-0 text-sm text-amber-700">다른 곳에서 통계 설정이 변경되었습니다. 변경을 취소한 후 다시 선택해 주세요.</p>}
+        {feedback && <p role="status" class="mb-0 text-sm text-slate-700">{feedback}</p>}
+
+      </section>}
+
       <section class="mt-7" aria-label="기기 목록 및 필터">
-        <SectionHeading eyebrow="Device inventory" title="기기 목록" description="연결된 기기를 검색하고 무선·유선 상태별로 확인합니다." />
+        <SectionHeading eyebrow="Device inventory" title="기기 목록" description="연결된 기기를 검색하고 무선·유선 상태별로 확인합니다."
+          action={privacy ? null : <a href="#safeshield" class="inline-flex rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-teal-700 no-underline">클라우드 보호 통계 설정 →</a>} />
         <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-5">
           <div class="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div class="ssh-touch-scroll flex min-w-0 gap-2 overflow-x-auto pb-1 lg:flex-1" role="group" aria-label="기기 필터">
@@ -335,7 +418,17 @@ export function ConnectedDevicesPage({
       {devices.length ? (
         <section aria-live="polite" class="mt-5 grid gap-4 lg:grid-cols-2">
           {devices.map((device) => (
-            <DeviceCard device={device} key={device.id} />
+            <DeviceCard device={device} key={device.id} privacyControl={ready && statisticsClientMac(device.mac) ? (
+              <label class="mt-4 flex min-h-11 min-w-0 items-center gap-3 border-t border-slate-200 pt-3">
+                <GlobeIcon class="size-5 shrink-0 text-teal-700" />
+                <span class="min-w-0 flex-1"><strong class="block text-sm text-slate-950">클라우드 상세 통계</strong>
+                  <span class="text-xs text-slate-600">{clients.includes(device.mac.toLowerCase()) !== savedClients.includes(device.mac.toLowerCase())
+                    ? (clients.includes(device.mac.toLowerCase()) ? '저장 후 전송 허용' : '저장 후 전송 중지')
+                    : (clients.includes(device.mac.toLowerCase()) ? '전송 허용' : '전송 안 함')}</span></span>
+                <input type="checkbox" aria-label={`${deviceName(device)} 클라우드 상세 통계 전송 허용`} class="size-5 shrink-0 accent-teal-700" checked={clients.includes(device.mac.toLowerCase())}
+                  disabled={saving || conflict || (!clients.includes(device.mac.toLowerCase()) && clients.length >= MAX_STATISTICS_CLIENTS)} onChange={e => toggleClient(device.mac, e.currentTarget.checked)} />
+              </label>
+            ) : null} />
           ))}
         </section>
       ) : (
@@ -349,6 +442,12 @@ export function ConnectedDevicesPage({
           </p>
         </section>
       )}
+
+        {edit && <div class="sticky bottom-2 z-10 mt-4 flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:flex-row sm:flex-wrap sm:items-center">
+          <span class="mr-auto text-xs font-bold text-slate-600">{clients.length}대 선택 · {dirty ? '저장되지 않음' : '변경 없음'}</span>
+          <button type="button" class="min-h-11 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 sm:w-auto" disabled={saving} onClick={() => { setEdit(null); setFeedback(''); }}>변경 취소</button>
+          <button type="button" class="min-h-11 w-full rounded-xl bg-teal-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50 sm:w-auto" disabled={!ready || !dirty || conflict || saving} onClick={() => void saveClients()}>{saving ? '저장 중…' : '전송 대상 저장'}</button>
+        </div>}
 
       <p class="mt-5 mb-0 rounded-xl bg-slate-100 px-4 py-3 text-xs leading-5 text-slate-600">
         유선/기타 상태는 ARP 테이블을 기준으로 하며, 최근 DHCP 임대는 기기가 연결 해제된 뒤에도 일정 시간 남을 수 있습니다.

@@ -462,20 +462,28 @@ run_xray() {
 	[ -n "$no_run" ] && json_add_string "no_run" "1"
 	[ -n "$run_in_global" ] && json_add_string "run_in_global" "1"
 	local _json_arg="$(json_dump)"
-	lua $UTIL_XRAY gen_config "${_json_arg}" > $config_file
-	[ -n "$no_run" ] && return
+	lua $UTIL_XRAY gen_config "${_json_arg}" > "$config_file"
+	local _gen_rc=$?
+	if [ "$_gen_rc" != "0" ] || [ ! -s "$config_file" ]; then
+		rm -f "$config_file"
+		[ -z "$no_run" ] && echolog "错误：Xray 配置文件 $config_file 生成失败，进程已终止启动！"
+		return 1
+	fi
+	[ -n "$no_run" ] && return 0
 
 	local test_log_file=$log_file
 	local status=0
 	[ "$test_log_file" = "/dev/null" ] && test_log_file="${TMP_PATH}/${config_file##*/}_test.log"
 	[ -n "$run_in_global" ] && {
-		$XRAY_BIN run -test -c "$config_file" > $test_log_file; status=$?
+		$XRAY_BIN run -test -c "$config_file" > $test_log_file 2>&1; status=$?
 	}
 	if [ "${status}" = 0 ]; then
 		ln_run "$XRAY_BIN" "xray" "${log_file}" run -c "$config_file"
 	else
 		echolog "Xray 配置文件 $config_file 校验有误，进程启动失败，错误信息："
 		cat ${test_log_file} >> ${LOG_FILE}
+		[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
+		return 1
 	fi
 	[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
 }
@@ -738,8 +746,6 @@ run_socks() {
 		json_add_string "server_proto" "socks"
 		json_add_string "server_address" "127.0.0.1"
 		json_add_string "server_port" "$socks_port"
-		json_add_string "server_username" "$_username"
-		json_add_string "server_password" "$_password"
 		if [ -n "${SINGBOX_BIN}" ] && [ "${SINGBOX_VER_OK}" = "1" ]; then
 			http_type="sing-box"
 			local bin="${SINGBOX_BIN}"
@@ -958,6 +964,7 @@ start_global() {
 			if [ "$_has_capi" = "1" ]; then
 				local _capi_port=$(get_new_port 19090 tcp)
 				if [ -n "$_capi_port" ]; then
+					set_cache_var "reserved_socks_port_${_capi_port}" "1"
 					local _capi_sec=$(head -c 24 /dev/urandom 2>/dev/null | md5sum 2>/dev/null | awk '{print substr($1,1,16)}')
 					[ -z "$_capi_sec" ] && _capi_sec="psw$(date +%s)$$"
 					printf '%s' "$_capi_sec" > "${TMP_PATH}/clash_api.secret"
@@ -1082,7 +1089,7 @@ start_global() {
 			GLOBAL_CORE_DROP_PORTS=1
 			set_cache_var "GLOBAL_CORE_DROP_PORTS" "1"
 		fi
-		run_xray flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args}
+		run_xray flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args} || return 1
 	;;
 	naiveproxy)
 		json_add_string "run_type" "redir"
@@ -1320,7 +1327,7 @@ socks_node_switch() {
 					if [ -n "$_use_tables" ]; then
 						local _nhost=$(config_n_get "$new_node" address)
 						local _ndhost=$(config_n_get "$new_node" download_address)
-						[ -n "$_nhost$_ndhost" ] && ( . "$APP_PATH/${_use_tables}.sh"; filter_vps_addr $_nhost $_ndhost ) >/dev/null 2>&1 7>&- &
+						[ -n "$_nhost$_ndhost" ] && "$APP_PATH/${_use_tables}.sh" filter_vps_addr $_nhost $_ndhost >/dev/null 2>&1 7>&- &
 					fi
 					local is_in_api=0
 					[ -f "${TMP_PATH}/clash_api_nodes.list" ] && grep -Fxq "$new_node" "${TMP_PATH}/clash_api_nodes.list" 2>/dev/null && is_in_api=1
@@ -1442,8 +1449,9 @@ collect_overdue_boot_subscriptions() {
 	local cfgids="" item wm iv max_age last_up last_st
 	for item in $(uci -q show "${CONFIG}" | sed -n 's/^'"${CONFIG}"'\.\([^.=]*\)=subscribe_list$/\1/p'); do
 		wm=$(config_n_get "$item" update_week_mode "")
-		[ -z "$wm" ] && continue
+		[ -z "$wm" ] || [ "$wm" = "0" ] || [ "$wm" = "stop" ] && continue
 		case "$wm" in
+			1|2|3|4|5|6) max_age=604800 ;;
 			7) max_age=86400 ;;
 			8)
 				iv=$(config_n_get "$item" update_interval_mode 12)
@@ -1453,7 +1461,7 @@ collect_overdue_boot_subscriptions() {
 				esac
 				max_age=$((iv * 3600))
 			;;
-			*) max_age=604800 ;;
+			*) continue ;;
 		esac
 		last_up=$(config_n_get "$item" last_update 0)
 		case "$last_up" in
@@ -1551,10 +1559,14 @@ start_crontab() {
 			echo "0 */${restart_iv} * * * ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		fi
 		echolog "配置定时任务：自动重启服务。"
-	elif [ "$restart_week_mode" = "7" ] || [ "$restart_week_mode" = "1" ]; then
-		local svr_t=$(build_time "$restart_week_mode" "${restart_time_mode:-04:00}")
-		echo "$svr_t ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
-		echolog "配置定时任务：自动重启服务。"
+	else
+		case "$restart_week_mode" in
+			1|2|3|4|5|6|7)
+				local svr_t=$(build_time "$restart_week_mode" "${restart_time_mode:-04:00}")
+				echo "$svr_t ${setsid_cmd}/etc/init.d/$CONFIG restart cron > /dev/null 2>&1 &" >>/etc/crontabs/root
+				echolog "配置定时任务：自动重启服务。"
+			;;
+		esac
 	fi
 
 	# ===== rule update (native crond for daily, weekly, and fixed 6h/12h intervals) =====
@@ -1569,10 +1581,14 @@ start_crontab() {
 		local jitter_m=$(calc_cron_jitter 0)
 		echo "${jitter_m} */${rules_iv} * * * ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
 		echolog "配置定时任务：自动更新规则。"
-	elif [ "$rules_update_week_mode" = "7" ] || [ "$rules_update_week_mode" = "1" ]; then
-		local rule_t=$(build_time "$rules_update_week_mode" "${rules_update_time_mode:-06:30}")
-		echo "$rule_t ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
-		echolog "配置定时任务：自动更新规则。"
+	else
+		case "$rules_update_week_mode" in
+			1|2|3|4|5|6|7)
+				local rule_t=$(build_time "$rules_update_week_mode" "${rules_update_time_mode:-06:30}")
+				echo "$rule_t ${setsid_cmd}lua $APP_PATH/rule_update.lua log all cron > /dev/null 2>&1 &" >>/etc/crontabs/root
+				echolog "配置定时任务：自动更新规则。"
+			;;
+		esac
 	fi
 
 	# ===== subscribe (native crond for daily, weekly, and fixed 3h/6h/12h intervals) =====
@@ -1590,11 +1606,15 @@ start_crontab() {
 			esac
 			echo "$item" >> "$TMP_SUB_PATH/8_${sub_iv}"
 			echolog "配置定时任务：自动更新【$remark】订阅。"
-		elif [ "$sub_update_week_mode" = "7" ] || [ "$sub_update_week_mode" = "1" ]; then
-			sub_update_time_mode=$(config_n_get "$item" update_time_mode "04:30")
-			[ -z "$sub_update_time_mode" ] && sub_update_time_mode="04:30"
-			echo "$item" >> "$TMP_SUB_PATH/${sub_update_week_mode}_$(printf '%s' "$sub_update_time_mode" | tr ':' '-')"
-			echolog "配置定时任务：自动更新【$remark】订阅。"
+		else
+			case "$sub_update_week_mode" in
+				1|2|3|4|5|6|7)
+					sub_update_time_mode=$(config_n_get "$item" update_time_mode "04:30")
+					[ -z "$sub_update_time_mode" ] && sub_update_time_mode="04:30"
+					echo "$item" >> "$TMP_SUB_PATH/${sub_update_week_mode}_$(printf '%s' "$sub_update_time_mode" | tr ':' '-')"
+					echolog "配置定时任务：自动更新【$remark】订阅。"
+				;;
+			esac
 		fi
 	done
 	if [ -d "$TMP_SUB_PATH" ]; then
@@ -2814,7 +2834,11 @@ get_config() {
 	PROXY_ENGINE=$(config_n_get @global_forwarding[0] proxy_engine standard)
 	if [ "$PROXY_ENGINE" = "tun_hybrid" ] || [ "$PROXY_ENGINE" = "tun_full" ]; then
 		local _g_ntype=$(echo $(config_n_get "$NODE" type) | tr 'A-Z' 'a-z')
-		if [ ! -c /dev/net/tun ] || { [ -n "$NODE" ] && [ "$_g_ntype" != "sing-box" ]; }; then
+		local _g_can_sb=0
+		if [ "$_g_ntype" = "sing-box" ] || { { [ "$_g_ntype" = "socks" ] || [ "$(config_get_type "$NODE")" = "socks" ]; } && [ "$DNS_MODE" = "sing-box" ]; }; then
+			_g_can_sb=1
+		fi
+		if [ ! -c /dev/net/tun ] || [ -z "$SINGBOX_BIN" ] || [ "$SINGBOX_VER_OK" != "1" ] || { [ -n "$NODE" ] && [ "$_g_can_sb" != "1" ]; }; then
 			[ -n "$NODE" ] && [ "$ENABLED_DEFAULT_ACL" = "1" ] && echolog "  * 透明代理引擎：当前主节点核心非 Sing-Box 或缺少 /dev/net/tun，自动回退至标准模式"
 			PROXY_ENGINE="standard"
 		elif [ "$PROXY_ENGINE" = "tun_full" ]; then

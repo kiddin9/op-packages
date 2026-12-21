@@ -89,23 +89,15 @@ cmp -s "$TMP/before-lock.json" "$TMP/run/status.json" || fail '실행 중인 공
 [ "$(cat "$TMP/run/sample.lock.d/pid")" = "$$" ] || fail '공통 잠금의 현재 소유자를 보존해야 함'
 rm -rf "$TMP/run/sample.lock.d"
 
-# The shared library must recover a dead lock holder, including the legacy
-# sample.lock.reclaim case that stalled the previous symlink implementation.
+# Only the shared lock coordinates samples. A stale symlink may point at a reused PID.
 mkdir "$TMP/run/sample.lock.d"
 printf '%s\n' '99999999' > "$TMP/run/sample.lock.d/pid"
-mkdir "$TMP/run/sample.lock.reclaim"
-ln -s 99999999 "$TMP/run/sample.lock"
+ln -s "$$" "$TMP/run/sample.lock"
+rm -f "$TMP/run/status.json"
 run
 [ ! -d "$TMP/run/sample.lock.d" ] || fail '공통 잠금의 죽은 소유자를 복구해야 함'
-[ ! -e "$TMP/run/sample.lock" ] && [ ! -d "$TMP/run/sample.lock.reclaim" ] || fail '구버전 잔여 잠금도 정리해야 함'
-jq -e '.phase=="ready" and .totalConnections==1' "$TMP/run/status.json" >/dev/null || fail '예전 reclaim 디렉터리가 있어도 수집되어야 함'
-
-# Respect an active sampler from the previous release until it finishes.
-rm -f "$TMP/run/sample.lock"
-ln -s "$$" "$TMP/run/sample.lock"
-cp "$TMP/run/status.json" "$TMP/before-lock.json"
-run
-cmp -s "$TMP/before-lock.json" "$TMP/run/status.json" || fail '구버전 실행 중인 관찰기를 방해하면 안 됨'
+jq -e '.phase=="ready" and .totalConnections==1' "$TMP/run/status.json" >/dev/null || fail '구형 잠금과 무관하게 수집해야 함'
+[ -L "$TMP/run/sample.lock" ] || fail '구형 잠금을 변경하면 안 됨'
 rm -f "$TMP/run/sample.lock"
 
 # Interrupted runs may leave temporary files behind. Remove dead PID files,
@@ -350,6 +342,16 @@ jq -e '.alert == null and .devices[0].destinations == 40' "$TMP/run/status.json"
 MOCK_DATE=1800003602 run
 jq -e '.alert == null and .devices[0].state == "learning"' "$TMP/run/status.json" >/dev/null || fail '학습 중 평범한 목적지 수 증가를 경고하지 않아야 함'
 
+# A partial sample skips learning. Rank all tracked devices before limiting the list.
+awk 'BEGIN {
+    for (i=13;i>=1;i--) print "ipv4 2 tcp src=192.168.9." i " dst=8.8.8.8"
+    for (i=1;i<=2036;i++) print "ipv4 2 tcp src=192.168.9.200 dst=8.8.4.4"
+}' > "$MOCK_CONNTRACK_FILE"
+run
+jq -e '.limited and .alert==null and (.devices|length)==12 and
+    .devices[0].ip=="192.168.9.200" and .devices[1].ip=="192.168.9.1" and
+    .devices[2].ip=="192.168.9.10"' "$TMP/run/status.json" >/dev/null || fail '부분 관찰 목록도 연결 수와 IP 순으로 정렬해야 함'
+
 # Explicitly cap large tables and avoid warnings on partial snapshots.
 MOCK_SOURCE="$MOCK_CONNTRACK_FILE" run
 cp "$TMP/run/history.tsv" "$TMP/before-limited-history.tsv"
@@ -380,6 +382,7 @@ done
 MOCK_DATE=1800110000 run
 jq -e '.phase=="ready" and .totalDevices==14 and (.devices | length)==12 and
     .trainingReadyDevices==0 and .trainingLearningDevices==14 and .trainingStableDevices==0 and
+    .devices[1].ip=="192.168.9.1" and .devices[2].ip=="192.168.9.10" and
     .devices[0].ip=="192.168.9.200" and .devices[0].state=="watch"' "$TMP/run/status.json" >/dev/null || fail '14번째 기기의 변화 관찰을 우선 표시하고 전체 학습 수를 집계해야 함'
 MOCK_DATE=1800110060 run
 MOCK_DATE=1800110120 run
@@ -394,7 +397,7 @@ grep -Fq 'netwatch_enabled_update:' "$RPC" || fail 'RPC 설정 누락'
 grep -Fq "ctx.commit('smartsafehub')" "$NETWATCH_RPC" || fail 'UCI commit 누락'
 grep -Fq 'NETWATCH_HELPER" sample' "$EVENTS_DAEMON" || fail '기존 이벤트 서비스 스케줄러와 연동 누락'
 grep -Fq '+conntrack' "$ROOT/Makefile" || fail '25.12 procfs 대안의 패키지 의존성 누락'
-grep -Fq 'smartsafehub.netwatch=netwatch' "$ROOT/Makefile" || fail '실시간 패키지 업그레이드 마이그레이션 누락'
+grep -Fq "config netwatch 'netwatch'" "$ROOT/root/etc/config/smartsafehub" || fail '기본 Network Watch 설정 누락'
 grep -Fq 'uci -q set smartsafehub.netwatch=' "$ROOT/root/etc/uci-defaults/90-smartsafehub-system-defaults" || fail '펌웨어 업그레이드 마이그레이션 누락'
 grep -Fq "'#netwatch': 'netwatch'" "$ROOT/frontend/src/hooks/useHashRoute.ts" || fail '화면 경로 누락'
 grep -Fq "case 'netwatch':" "$ROOT/frontend/src/demo/main.tsx" || fail '데모 반영 누락'

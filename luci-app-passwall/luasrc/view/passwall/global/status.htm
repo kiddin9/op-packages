@@ -787,8 +787,12 @@ end
 				{ type: "chatgpt", url: "https://api.openai.com/v1/models" },
 				{ type: "claude", url: "https://api.anthropic.com/v1/models" }
 			];
+			var IP_RETRY_DELAYS = [3000, 6000, 12000];
 			var ipFetching = false;
 			var ipTimer = null;
+			var ipRetryCount = 0;
+			var ipDeferredOnHidden = false;
+			var ipDeferredOnStarting = false;
 			var lazyProbeTimer = null;
 			var lazyStaggerTimers = [];
 			var lazyDeferredOnHidden = false;
@@ -1207,6 +1211,15 @@ end
 			}
 
 			window.pwRefreshIp = function(manual) {
+				if (manual) {
+					if (ipTimer) {
+						clearTimeout(ipTimer);
+						ipTimer = null;
+					}
+					ipRetryCount = 0;
+					ipDeferredOnHidden = false;
+					ipDeferredOnStarting = false;
+				}
 				if (ipFetching) return;
 				ipFetching = true;
 				var capsule = document.getElementById("pw_ip_capsule");
@@ -1218,20 +1231,42 @@ end
 				XHR.get(CHECK_IP_URL, null, function(x, data) {
 					ipFetching = false;
 					if (capsule) capsule.classList.remove("is-loading");
-					if (x && x.status === 200 && data) {
+					if (x && x.status === 200 && data && data.ip) {
+						ipRetryCount = 0;
+						ipDeferredOnHidden = false;
+						ipDeferredOnStarting = false;
 						renderIpStatus(data);
 					} else {
 						renderIpStatus(null);
+						if (ipRetryCount < IP_RETRY_DELAYS.length) {
+							var retryDelay = IP_RETRY_DELAYS[ipRetryCount++];
+							scheduleIpRefresh(retryDelay, false);
+						}
 					}
 				});
 			};
 
-			function scheduleIpRefresh(delayMs) {
-				if (ipTimer) clearTimeout(ipTimer);
+			function scheduleIpRefresh(delayMs, resetRetry) {
+				if (resetRetry !== false) {
+					ipRetryCount = 0;
+				}
+				if (ipTimer) {
+					clearTimeout(ipTimer);
+					ipTimer = null;
+				}
 				ipTimer = setTimeout(function() {
 					ipTimer = null;
+					if (document.hidden) {
+						ipDeferredOnHidden = true;
+						return;
+					}
+					if (svcStarting && Date.now() < lazyStartingDeadline) {
+						ipDeferredOnStarting = true;
+						scheduleIpRefresh(650, false);
+						return;
+					}
 					window.pwRefreshIp(false);
-				}, delayMs || 1200);
+				}, typeof delayMs === "number" ? delayMs : 1200);
 			}
 
 			function clearLazyProbeTimers() {
@@ -1291,9 +1326,15 @@ end
 			}
 
 			document.addEventListener("visibilitychange", function() {
-				if (!document.hidden && lazyDeferredOnHidden) {
-					lazyDeferredOnHidden = false;
-					scheduleLazyProbes(250);
+				if (!document.hidden) {
+					if (ipDeferredOnHidden) {
+						ipDeferredOnHidden = false;
+						scheduleIpRefresh(200, false);
+					}
+					if (lazyDeferredOnHidden) {
+						lazyDeferredOnHidden = false;
+						scheduleLazyProbes(250);
+					}
 				}
 			});
 
@@ -1310,6 +1351,10 @@ end
 					lazyStartingDeadline = Date.now() + 4500;
 				} else if (!starting) {
 					lazyStartingDeadline = 0;
+					if (wasStarting && ipDeferredOnStarting) {
+						ipDeferredOnStarting = false;
+						scheduleIpRefresh(250, true);
+					}
 					if (wasStarting && lazyDeferredOnStarting) {
 						lazyDeferredOnStarting = false;
 						scheduleLazyProbes(350);

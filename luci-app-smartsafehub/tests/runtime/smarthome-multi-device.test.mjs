@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { groupHomeDevices, homeRoomLabel, nextHomePollBatch, normalizeHomeRoom } from '../../frontend/src/utils/smartHomeGroups.ts';
+import { homeInventory, groupHomeDevices, homeRoomLabel, nextHomePollBatch, normalizeHomeRoom } from '../../frontend/src/utils/smartHomeGroups.ts';
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 const page = read('frontend/src/pages/SmartHomePage.tsx');
@@ -49,8 +49,7 @@ test('다중 기기 화면은 자동 간편 보기와 공간 분류를 공유기
   assert.match(page, /devices\.length >= 5/);
   assert.match(page, /aria-label="기기 카드 보기 방식"/);
   assert.match(page, /ariaLabel="공간별 기기 필터"/);
-  assert.match(page, /groupHomeDevices\(filteredSensors\)/);
-  assert.match(page, /groupHomeDevices\(filteredLights\)/);
+  assert.match(page, /homeInventory\(\[\.\.\.sensors, \.\.\.lights\], supportsRooms/);
   assert.match(page, /setJarbisDeviceRoom\(device\.id, room\)/);
   assert.match(page, /supportsRooms = status\?\.features\?\.rooms === true/);
   assert.match(page, /nextHomePollBatch\(ids, cursor, 2\)/);
@@ -82,4 +81,16 @@ test('공간 선택과 필터는 브라우저 기본 select 대신 공통 Custom
   assert.doesNotMatch(page, /<select\b|<option\b/);
   assert.doesNotMatch(roomPicker, /<select\b|<option\b/);
   assert.doesNotMatch(styles, /\.ssh-home-room-(?:filter|picker) select/);
+});
+
+test('한 기기와 여러 기기에서 공간 필터를 변경하고 해제해도 원래 목록을 유지한다', () => {
+  const sensor = { room: 'study', kind: 'sensor' };
+  const bulb = { room: 'living', kind: 'light' };
+  const devices = [sensor, bulb];
+  assert.deepEqual(homeInventory([], 'all'), []);
+  assert.deepEqual(homeInventory([sensor], 'all'), [sensor]);
+  assert.deepEqual(homeInventory(devices, 'study'), [sensor]);
+  assert.deepEqual(homeInventory(devices, 'kitchen'), []);
+  assert.deepEqual(homeInventory(devices, 'all'), [bulb, sensor]);
+  assert.deepEqual(devices, [sensor, bulb]);
 });

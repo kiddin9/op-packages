@@ -129,7 +129,7 @@ export function IptvPage({
       ) : null}
 
       <SectionHeading eyebrow="IPTV" title="IPTV 설정" description="통신사 환경에 맞는 멀티캐스트 중계 기능을 관리합니다." />
-      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-900/5 sm:p-6">
+      <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5 sm:p-6">
         <div class="flex min-w-0 items-start gap-3">
           <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700">
             <TvIcon class="size-5" />
@@ -137,7 +137,7 @@ export function IptvPage({
           <div class="min-w-0 flex-1">
             <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
               <h2 class="m-0 text-lg font-black text-slate-950">IPTV</h2>
-              <div class="flex shrink-0 items-center gap-2">
+              <div class="flex min-w-0 flex-wrap items-center gap-2">
                 {dirty ? (
                   <span
                     aria-live="polite"
@@ -174,8 +174,8 @@ export function IptvPage({
           </div>
         </div>
 
-        <div class="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <div class="mt-6 grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div class="min-w-0">
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <label class="block text-xs font-extrabold text-slate-600" htmlFor="iptv-provider">
@@ -198,7 +198,7 @@ export function IptvPage({
               options={PROVIDER_OPTIONS}
               value={provider}
             />
-            <div class="mt-3 flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3">
+            <div class="mt-3 flex min-w-0 items-start gap-2">
               <CheckCircleIcon aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-teal-700" />
               <p class="m-0 text-xs leading-5 text-slate-600">
                 {providerLabel(provider)}에는 현재 SK Broadband/LG U+ 공통 IGMP Proxy 프로파일을
@@ -207,7 +207,7 @@ export function IptvPage({
             </div>
           </div>
 
-          <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div class="min-w-0 border-slate-200 border-t pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
             <div class="flex items-center justify-between gap-3">
               <p class="m-0 text-xs font-extrabold text-slate-500">현재 지원 프로파일</p>
               <span class="text-xs font-extrabold text-slate-500">SKB · LG U+</span>
@@ -231,7 +231,7 @@ export function IptvPage({
             설정을 적용하면 네트워크 서비스가 잠시 다시 로드될 수 있습니다.
           </p>
           <button
-            class="inline-flex min-h-11 items-center justify-center rounded-xl border-0 bg-teal-700 px-5 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-teal-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
+            class="inline-flex min-h-11 w-full items-center justify-center rounded-xl border-0 bg-teal-700 px-5 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-teal-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-teal-100 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             disabled={saving || !data.available || (!dirty && !enabled)}
             onClick={() => void onSave({ enabled, provider })}
             type="button"

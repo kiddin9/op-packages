@@ -142,7 +142,7 @@ export function update_safeshield_statistics(request) {
 	return safeshield_call(
 		request,
 		'config_update',
-		{ values: { statistics_enabled: enabled } },
+		{ consent_version: request.args.consent_version, values: { statistics_enabled: enabled, cloud_statistics_enabled: request.args.cloud_enabled, cloud_names_enabled: request.args.names_enabled, cloud_clients: request.args.clients } },
 		function(response) {
 			let changed = false;
 			if (type(response?.changed) == 'array') {

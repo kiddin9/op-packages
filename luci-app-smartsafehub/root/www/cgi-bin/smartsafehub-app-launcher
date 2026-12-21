@@ -101,10 +101,16 @@ else
   case "$state" in
    installed)
     path="$launch_path"; status_label='설치됨'
-    if [ "$kind" = admin ]; then action=openAdmin; action_label='관리 화면 열기'; else action=launch; action_label='실행하기'; fi;;
+    if [ "$kind" = admin ]; then action=openAdmin; action_label='관리 화면 열기'; else target=' target="_blank"'; action=launch; action_label='실행하기'; fi;;
    uninstalled) target=' target="_blank"'; path='/#apps'; action=installGuide; action_label='설치 안내'; status_label='미설치';;
    unavailable) target=' target="_blank"'; path='/#apps'; action=repairGuide; action_label='앱 관리'; status_label='확인 필요';;
    *) continue;;
+  esac
+  # Only fixed, local SVG paths; localized text stays in a separate span.
+  case "$state" in
+   installed) status_icon='<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>';;
+   uninstalled) status_icon='<path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4"/>';;
+   unavailable) status_icon='<circle cx="12" cy="12" r="9"/><path d="M12 7v5m0 4h.01"/>';;
   esac
   # Defense in depth: only the exact Hub PNG path, even if a fixture or
   # corrupted display snapshot bypasses the manager's URL validation.
@@ -138,7 +144,7 @@ else
   case "$category" in entertainment) category_label='게임';; utilities) category_label='유용한 도구';; network) category_label='네트워크';; security) category_label='보안';; smart_home) category_label='스마트홈';; *) category_label='기타';; esac
   admin_badge=''
   [ "$kind" != admin ] || admin_badge='<span class="admin-label" data-i18n="adminRequired">관리자 전용</span>'
-  printf '</div></div><div class="app-info"><div class="card-meta"><span class="category" data-category-label="%s">%s</span><span class="app-status" data-i18n="%s">%s</span>%s</div><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="%s">%s</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$state" "$status_label" "$admin_badge" "$title" "$desc" "$action" "$action_label"
+  printf '</div></div><div class="app-info"><div class="card-meta"><span class="category" data-category-label="%s">%s</span><span class="app-status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">%s</svg><span data-i18n="%s">%s</span></span>%s</div><h3 class="app-name">%s</h3><p class="description">%s</p><span class="launch"><span data-i18n="%s">%s</span><span aria-hidden="true">↗</span></span></div></a><button class="favorite" type="button" hidden aria-pressed="false" aria-label="즐겨찾기"><span aria-hidden="true">☆</span></button></article>\n' "$category" "$category_label" "$status_icon" "$state" "$status_label" "$admin_badge" "$title" "$desc" "$action" "$action_label"
  done
 fi
 cat "$assets/page-end.html"

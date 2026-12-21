@@ -3,23 +3,28 @@
 		"description": "Grant access to flowproxy configuration",
 		"read": {
 			"uci": [ "flowproxy" ],
-			"file": {
-				"/usr/share/flowproxy/*": [ "read" ]
-			},
 			"ubus": {
-				"luci.flowproxy": [ "*" ],
+				"luci.flowproxy": [
+					"get_status",
+					"get_logs",
+					"generate_nft_config",
+					"get_runtime_config",
+					"get_interfaces",
+					"get_chnroute_info"
+				],
 				"network.interface": [ "dump" ]
 			}
 		},
 		"write": {
 			"uci": [ "flowproxy" ],
-			"file": {
-				"/usr/bin/wget": [ "exec" ],
-				"/usr/bin/wc": [ "exec" ],
-				"/usr/share/flowproxy/generate_nft.sh": [ "exec" ]
-			},
 			"ubus": {
-				"luci.flowproxy": [ "*" ]
+				"luci.flowproxy": [
+					"start_service",
+					"stop_service",
+					"restart_service",
+					"clear_logs",
+					"update_chnroute"
+				]
 			}
 		}
 	}

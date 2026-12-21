@@ -155,7 +155,7 @@ function parse_frpc_toml(content) {
 		if (line == '')
 			continue;
 
-		let arr_m = match(line, /^\[\[([^\]]+)\]\]$/);
+		let arr_m = match(line, /^\[\[([^]]+)\]\]$/);
 		if (arr_m) {
 			section = safe_trim(arr_m[1]);
 			if (section == 'proxies')
@@ -163,7 +163,7 @@ function parse_frpc_toml(content) {
 			continue;
 		}
 
-		let sec_m = match(line, /^\[([^\]]+)\]$/);
+		let sec_m = match(line, /^\[([^]]+)\]$/);
 		if (sec_m) {
 			section = safe_trim(sec_m[1]);
 			continue;
@@ -285,7 +285,7 @@ function fetch_web_status(toml_info) {
 	if (addr == '0.0.0.0' || addr == '::' || addr == '')
 		req_host = '127.0.0.1';
 
-	if (!match(req_host, /^[a-zA-Z0-9.:\[\]-]+$/))
+	if (!match(req_host, /^[][a-zA-Z0-9.:-]+$/))
 		return { status: {}, error: 'invalid webServer.addr' };
 
 	let url_host = (index(req_host, ':') != -1 && substr(req_host, 0, 1) != '[') ? ('[' + req_host + ']') : req_host;

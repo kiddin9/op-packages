@@ -1692,7 +1692,7 @@ tr.pw-row-hidden {
 			type += (p ? (" " + p) : "");
 		}
 		let tagLabel = escape_html(type);
-		if ((o.type === "Hysteria2" || o.protocol === 'hysteria2') && o.hysteria2_realms) {
+		if ((o.type === "Hysteria2" || o.protocol === 'hysteria2') && o.hysteria2_realms === "1") {
 			tagLabel += " Realm";
 		}
 		str += '<div class="pw-remark-main"><span class="pw-proto-tag">' + tagLabel + '<span class="pw-proto-sep">：</span></span><span class="pw-node-name">' + remarks + '</span></div>';

@@ -489,8 +489,8 @@ load_acl() {
 								r_target=$(config_n_get ${shunt_id} node)
 								[ "$r_target" = "_default" ] && r_target="$eff_def"
 								[ -z "$r_target" ] || [ "$r_target" = "_direct" ] && continue
-								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
-								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
+								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $shunt_set_name_static
+								uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $shunt6_set_name_static
 							done
 						}
 					}
@@ -941,10 +941,16 @@ filter_server_port() {
 		*)   _port_expr="$port" ;;
 	esac
 	for _ver in 4 6; do
-		[ "$_ver" = "4" ] && _ip_type="ip"
-		[ "$_ver" = "6" ] && _ip_type="ip6" && _nft_output_chain="PSW_OUTPUT_MANGLE_V6"
-		nft list chain "$NFTABLE_NAME" "$_nft_output_chain" 2>/dev/null | grep -q "comment \"${address}:${port}:${stream}\"" || \
-		nft insert rule "$NFTABLE_NAME" "$_nft_output_chain" meta l4proto "$stream" $_ip_type daddr "$address" "$stream" dport $_port_expr return comment "\"${address}:${port}:${stream}\"" 2>/dev/null
+		if [ "$_ver" = "4" ]; then
+			case "$address" in *:*) continue ;; esac
+			_ip_type="ip"
+		else
+			echo "$address" | grep -Eq "$IPv4_REGEX" && continue
+			_ip_type="ip6"
+			_nft_output_chain="PSW_OUTPUT_MANGLE_V6"
+		fi
+		nft list chain "$NFTABLE_NAME" "$_nft_output_chain" 2>/dev/null | grep -qF "comment \"${address}:${port}:${stream}\"" || \
+		nft "insert rule $NFTABLE_NAME $_nft_output_chain meta l4proto $stream $_ip_type daddr $address $stream dport $_port_expr counter return comment \"${address}:${port}:${stream}\"" 2>/dev/null
 	done
 }
 
@@ -954,6 +960,7 @@ filter_node() {
 	local address=$(config_n_get "$node" address)
 	local port=$(config_n_get "$node" port)
 	local hop=$(config_n_get "$node" hysteria2_hop)
+	[ -z "$hop" ] && hop=$(config_n_get "$node" hysteria_hop)
 	[ -n "$hop" ] && port="${port:+$port,}$hop"
 	[ -z "$address" ] && return 1
 	echo "$address" | grep -Eq "$EXCLUDE_VPSIP" && return 1
@@ -1207,19 +1214,19 @@ add_firewall_rule() {
 				[ -z "$r_target" ] && continue
 				if [ "$r_target" = "_direct" ]; then
 					if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ] || [ "$v6_guard_active" = "1" ]; then
-						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_WHITE_STATIC
-						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_WHITE6_STATIC
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_WHITE_STATIC
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_WHITE6_STATIC
 					fi
 					continue
 				elif [ "$r_target" = "_blackhole" ]; then
 					if [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
-						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLOCK_STATIC
-						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLOCK6_STATIC
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLOCK_STATIC
+						uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLOCK6_STATIC
 					fi
 					continue
 				fi
-				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
-				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
+				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_SHUNT_STATIC
+				uci -q get $CONFIG.$shunt_id.ip_cidrs | tr ' ,;\t' '\n' | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_SHUNT6_STATIC
 			done
 		fi
 	fi
@@ -1554,7 +1561,7 @@ add_firewall_rule() {
 			_proxy_tcp_access() {
 				[ -n "${2}" ] || return 0
 				if echo "${2}" | grep -q -v ':'; then
-					nft "get element $NFTABLE_NAME $NFTSET_LAN {${2}}" &>/dev/null
+					nft "get element $NFTABLE_NAME $NFTSET_LAN {${2}}" >/dev/null 2>&1
 					[ $? -eq 0 ] && {
 						echolog "  - 上游 DNS 服务器 ${2} 已在直接访问的列表中，不强制向 TCP 代理转发对该服务器 TCP/${3} 端口的访问"
 						return 0
@@ -1567,7 +1574,7 @@ add_firewall_rule() {
 					fi
 					echolog "  - [$?]将上游 DNS 服务器 ${2}:${3} 加入到路由器自身代理的 TCP 转发链"
 				else
-					nft "get element $NFTABLE_NAME $NFTSET_LAN6 {${2}}" &>/dev/null
+					nft "get element $NFTABLE_NAME $NFTSET_LAN6 {${2}}" >/dev/null 2>&1
 					[ $? -eq 0 ] && {
 						echolog "  - 上游 DNS 服务器 ${2} 已在直接访问的列表中，不强制向 TCP 代理转发对该服务器 TCP/${3} 端口的访问"
 						return 0
@@ -1630,7 +1637,7 @@ add_firewall_rule() {
 			_proxy_udp_access() {
 				[ -n "${2}" ] || return 0
 				if echo "${2}" | grep -q -v ':'; then
-					nft "get element $NFTABLE_NAME $NFTSET_LAN {${2}}" &>/dev/null
+					nft "get element $NFTABLE_NAME $NFTSET_LAN {${2}}" >/dev/null 2>&1
 					[ $? = 0 ] && {
 						echolog "  - 上游 DNS 服务器 ${2} 已在直接访问的列表中，不强制向 UDP 代理转发对该服务器 UDP/${3} 端口的访问"
 						return 0
@@ -1639,7 +1646,7 @@ add_firewall_rule() {
 					nft "insert rule $NFTABLE_NAME PSW_MANGLE ip protocol udp iif lo ip daddr ${2} $(REDIRECT $REDIR_PORT TPROXY4) comment \"本机\""
 					echolog "  - [$?]将上游 DNS 服务器 ${2}:${3} 加入到路由器自身代理的 UDP 转发链"
 				else
-					nft "get element $NFTABLE_NAME $NFTSET_LAN6 {${2}}" &>/dev/null
+					nft "get element $NFTABLE_NAME $NFTSET_LAN6 {${2}}" >/dev/null 2>&1
 					[ $? = 0 ] && {
 						echolog "  - 上游 DNS 服务器 ${2} 已在直接访问的列表中，不强制向 UDP 代理转发对该服务器 UDP/${3} 端口的访问"
 						return 0
@@ -1686,6 +1693,13 @@ add_firewall_rule() {
 		fi
 
 		nft "add rule $NFTABLE_NAME mangle_output oif lo counter return comment \"PSW_OUTPUT_MANGLE\""
+		local _lo_tun_mode=$(get_cache_var "ACTIVE_TUN_MODE")
+		if [ -n "$_lo_tun_mode" ]; then
+			nft "add rule $NFTABLE_NAME mangle_output oifname \"psw-tun\" counter return comment \"PSW_OUTPUT_MANGLE\""
+			nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} meta l4proto udp counter meta mark set ${TUN_FWMARK} return comment \"PSW_OUTPUT_MANGLE\""
+			[ "$_lo_tun_mode" = "tun_full" ] && nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} meta l4proto tcp counter meta mark set ${TUN_FWMARK} return comment \"PSW_OUTPUT_MANGLE\""
+			nft "add rule $NFTABLE_NAME mangle_output meta mark ${TUN_FWMARK} counter return comment \"PSW_OUTPUT_MANGLE\""
+		fi
 		nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} counter return comment \"PSW_OUTPUT_MANGLE\""
 	}
 
@@ -1694,8 +1708,9 @@ add_firewall_rule() {
 
 	[ -d "${TMP_IFACE_PATH}" ] && {
 		for iface in $(ls ${TMP_IFACE_PATH}); do
-			nft "add rule $NFTABLE_NAME $nft_output_chain oif $iface counter return"
-			nft "add rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 oif $iface counter return"
+			[ -z "${is_tproxy}" ] && nft "insert rule $NFTABLE_NAME PSW_OUTPUT_NAT oifname \"$iface\" counter return"
+			nft "insert rule $NFTABLE_NAME PSW_OUTPUT_MANGLE oifname \"$iface\" counter return"
+			nft "insert rule $NFTABLE_NAME PSW_OUTPUT_MANGLE_V6 oifname \"$iface\" counter return"
 		done
 	}
 
@@ -1716,8 +1731,6 @@ add_firewall_rule() {
 			nft "add rule $NFTABLE_NAME PSW_ICMP ip protocol icmp icmp type echo-request counter meta mark set ${TUN_FWMARK} accept"
 			nft "add rule $NFTABLE_NAME mangle_prerouting ip saddr @${NFTSET_LAN} ip protocol icmp jump PSW_ICMP comment \"PSW_TUN\""
 		fi
-		nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} ip protocol udp counter meta mark set ${TUN_FWMARK} comment \"PSW_OUTPUT_MANGLE\""
-		[ "$_active_tun" = "tun_full" ] && nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} ip protocol tcp counter meta mark set ${TUN_FWMARK} comment \"PSW_OUTPUT_MANGLE\""
 		local _tw=0
 		while [ "$_tw" -lt 12 ] && ! ip link show psw-tun >/dev/null 2>&1; do
 			sleep 0.25 2>/dev/null || sleep 1
@@ -1885,8 +1898,11 @@ stop() {
 }
 
 arg1=$1
-shift
+[ $# -gt 0 ] && shift
 case $arg1 in
+filter_vps_addr)
+	filter_vps_addr "$@"
+	;;
 filter_direct_node_list)
 	filter_direct_node_list
 	;;

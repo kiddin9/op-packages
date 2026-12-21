@@ -65,6 +65,8 @@ export interface JarbisSensorState {
   temperatureC: number | null;
   humidityPercent: number | null;
   batteryPercent: number | null;
+  externalPower?: boolean | null;
+  restored?: boolean;
   lastSeen: number | null;
 }
 

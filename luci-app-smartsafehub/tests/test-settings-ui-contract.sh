@@ -90,13 +90,15 @@ grep -Fq '이용 내용 및 원문 데이터' "$SETTINGS_PAGE" || \
 	fail 'remote health reporting must group excluded request and log contents'
 grep -Fq 'DNS 요청 내용 · 시스템 로그 원문' "$SETTINGS_PAGE" || \
 	fail 'remote health reporting must list excluded content and raw logs clearly'
-grep -Fq 'border border-teal-200 bg-teal-50 p-3.5' "$SETTINGS_PAGE" || \
-	fail 'non-transmitted information must use a distinct privacy surface'
-grep -Fq ".ssh-app[data-theme='dark'] [class~='bg-teal-50']" "$APP_STYLES" || \
-	fail 'privacy emphasis surface must retain a dark-theme background mapping'
-grep -Fq "[class~='border-teal-200']" "$APP_STYLES" || \
-	fail 'privacy emphasis border must retain a dark-theme mapping'
-grep -Fq "[class~='text-teal-800']" "$APP_STYLES" || \
+grep -Fq 'ssh-diagnostic-private min-w-0 border-slate-200' "$SETTINGS_PAGE" || \
+	fail 'non-transmitted information must retain a distinct privacy section'
+grep -Fq 'text-teal-700">전송하지 않는 정보' "$SETTINGS_PAGE" || \
+	fail 'privacy heading must retain a distinct emphasis'
+grep -Fq "@container ssh-diagnostic (min-width: 400px)" "$APP_STYLES" || \
+	fail 'privacy sections must adapt to their available width'
+grep -Fq "[class~='border-slate-200']" "$APP_STYLES" || \
+	fail 'privacy separator must retain a dark-theme mapping'
+grep -Fq "[class~='text-teal-700']" "$APP_STYLES" || \
 	fail 'privacy emphasis text must retain dark-theme contrast'
 grep -Fq "const health = useHealth(route === 'home' || route === 'settings');" "$APP" || \
 	fail '설정 페이지와 대시보드가 같은 로컬 Health 리소스를 불러와야 합니다'
@@ -196,8 +198,8 @@ grep -Fq 'title="관리자 비밀번호"' "$SETTINGS_PAGE" || \
 if sed -n '/^function ConfigurationBackupCard/,/^function SystemToolsCard/p' "$SETTINGS_PAGE" | grep -F 'className="lg:col-span-2"' >/dev/null; then
 	fail 'configuration backup must share the first desktop row with administrator password management'
 fi
-sed -n '/^function ConfigurationBackupCard/,/^function SystemToolsCard/p' "$SETTINGS_PAGE" | grep -F 'grid min-w-0 grid-cols-1 gap-3' >/dev/null || \
-	fail 'configuration backup internals must use a compact vertical layout at half-row width'
+sed -n '/^function ConfigurationBackupCard/,/^function SystemToolsCard/p' "$SETTINGS_PAGE" | grep -F 'grid min-w-0 grid-cols-1 gap-5' >/dev/null || \
+	fail 'configuration backup internals must use a single column at half-row width'
 grep -Fq '<SystemToolsCard' "$SETTINGS_PAGE" || \
 	fail 'system management must retain the combined system tools card'
 grep -Fq 'className="lg:col-span-2"' "$SETTINGS_PAGE" || \

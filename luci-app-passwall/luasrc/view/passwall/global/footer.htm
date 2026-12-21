@@ -539,7 +539,7 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		}
 		let to_url = '<%=api.url("node_config")%>/' + node_select_value;
 		if (node_select_value === "default") {
-			to_url = '<%=api.url("index")%>';
+			to_url = '<%=api.url("settings")%>';
 		} else if (node_select_value === "simpleshunt") {
 			to_url = '<%=api.url("simple_shunt")%>';
 		} else if (node_select_value.indexOf("socks_") === 0) {

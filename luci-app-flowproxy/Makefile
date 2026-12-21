@@ -2,10 +2,10 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-flowproxy
 PKG_VERSION:=1.0.3
-PKG_RELEASE:=9
+PKG_RELEASE:=10
 
 LUCI_TITLE:=LuCI Support for FlowProxy Traffic Diversion
-LUCI_DEPENDS:=+luci-base +nftables +ip-full +iputils-arping
+LUCI_DEPENDS:=+luci-base +nftables +ip-full +iputils-arping +ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus
 LUCI_PKGARCH:=all
 
 define Package/$(PKG_NAME)/conffiles
@@ -15,9 +15,16 @@ endef
 define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || {
-	/etc/init.d/rpcd restart
-	/etc/init.d/flowproxy enable >/dev/null 2>&1
-	/etc/init.d/flowproxy start >/dev/null 2>&1
+	rm -f /tmp/luci-indexcache.* /tmp/luci-modulecache/* 2>/dev/null
+	chmod 0755 /etc/init.d/flowproxy /usr/share/flowproxy/generate_nft.sh /usr/share/flowproxy/watchdog.sh 2>/dev/null || true
+	uci -q get ucitrack.@flowproxy[0] >/dev/null || {
+		uci add ucitrack flowproxy >/dev/null
+		uci set ucitrack.@flowproxy[-1].init='flowproxy'
+		uci commit ucitrack
+	}
+	/etc/init.d/rpcd restart >/dev/null 2>&1 || true
+	/etc/init.d/flowproxy enable >/dev/null 2>&1 || true
+	/etc/init.d/flowproxy start >/dev/null 2>&1 || true
 }
 exit 0
 endef

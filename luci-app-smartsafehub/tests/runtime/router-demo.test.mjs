@@ -240,3 +240,26 @@ test('README links to the public router demo', () => {
   const readme = readFileSync(resolve(root, '../../README.md'), 'utf8');
   assert.match(readme, /https:\/\/www\.smartsafehub\.com\/router-demo\//);
 });
+
+test('Apps Launcher demo renders the shared card without live navigation or a live QR payload', () => {
+  const page = readFileSync(resolve(root, 'pages/AppsPage.tsx'), 'utf8');
+  const demo = readFileSync(resolve(root, 'demo/main.tsx'), 'utf8');
+  const card = page.split('function AppsLauncherCard(')[1].split('export function AppsPage(')[0];
+  // The parent always passes the callback key, including undefined in the live router.
+  assert.match(page, /<AppsLauncherCard demo=\{demo\} onDemoAction=\{onDemoAction\} \/>/);
+  assert.match(demo, /demo onDemoAction=\{readonlyNotice\}/);
+  assert.match(card, /\{demo \? <button[^>]*onClick=\{onDemoAction\}>apps\.smartsafehub\.com<\/button>\s*: <a[^>]*href=\{APPS_LAUNCHER_URL\}/);
+  assert.match(card, /\{demo \? <button[^>]*onClick=\{onDemoAction\}>[\s\S]*?내 앱 열기<\/button>\s*: <a[^>]*href=\{APPS_LAUNCHER_URL\}/);
+  assert.match(card, /\{demo \? <p[^>]*>체험 모드에서는 실제 공유기에 연결하지 않습니다\.<\/p>\s*: <p[^>]*>[\s\S]*?href="\/cgi-bin\/smartsafehub-app-launcher"/);
+  assert.match(card, /createQrMatrix\(demo \? DEMO_LAUNCHER_QR_TEXT : APPS_LAUNCHER_URL\)/);
+  const sample = page.match(/const DEMO_LAUNCHER_QR_TEXT = '([^']+)'/)?.[1];
+  assert.ok(sample);
+  assert.doesNotMatch(sample, /https?:|\/\/|\.|\/cgi-bin\//i);
+  assert.match(card, /체험용 QR 코드입니다/);
+});
+
+test('demo firmware version is an illustrative release without regional policy fixtures', () => {
+  const fixtures = readFileSync(resolve(root, 'demo/data.ts'), 'utf8');
+  assert.match(fixtures, /releaseVersion: '1\.2\.0'/);
+  assert.doesNotMatch(fixtures, /\b(?:regulatory|wirelessRegulatory)\s*:/);
+});

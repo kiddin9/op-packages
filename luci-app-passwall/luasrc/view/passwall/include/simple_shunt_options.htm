@@ -686,7 +686,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		function isSpecialShuntTarget(val, allowDefault) {
 			if (!val || val === "" || val === "_direct" || val === "_blackhole") return true;
-			if (!allowDefault && (val === "_default" || val === "_ai_sticky")) return true;
+			if (!allowDefault && (val === "_default" || val === "_ai_sticky" || val.indexOf("_auto_") === 0)) return true;
 			return false;
 		}
 

@@ -106,30 +106,15 @@ jq -e '(.events | length) == 0' "$TMP/list-cloud-off.json" >/dev/null || \
 	fail 'Cloud 전송 OFF에서는 새 이벤트를 upload outbox에 추가하면 안 됩니다.'
 [ ! -e "$TMP/runtime/activity-sync.wake" ] || fail 'Cloud 전송 OFF에서는 activity sync wake marker를 만들면 안 됩니다.'
 
-# r8 -> r9 migration must be tested with an actual legacy r8 outbox fixture.
-# Do not create the fixture through the current emit path: r19 intentionally
-# changes Cloud outbox creation based on cloud_sync_enabled, while an r8 device
-# already has events.jsonl on disk before that setting exists.
+# Losing local history must not expose or import queued Cloud entries.
 rm -f "$TMP/runtime/events.jsonl" "$TMP/runtime/activity-history.jsonl" "$TMP/runtime/events.seq"
-legacy_id='11111111-2222-3333-4444-555555555555-1800000001-1'
-printf '%s\n' \
-	'{"schema":1,"event_id":"11111111-2222-3333-4444-555555555555-1800000001-1","event_type":"safeshield.blocklist.updated","severity":"success","occurred_at":1800000001,"device_uuid":null,"source":"safeshield","metadata":{"domain_count":33818}}' \
-	> "$TMP/runtime/events.jsonl"
-
-# Before the dedicated history exists, history reads must expose the already
-# collected r8 outbox regardless of the current Cloud toggle.
-MOCK_CLOUD_SYNC_ENABLED=0 run_events history > "$TMP/history-r8-fallback.json"
-jq -e --arg id "$legacy_id" '(.events | length) == 1 and .events[0].event_id == $id' "$TMP/history-r8-fallback.json" >/dev/null || \
-	fail '전용 history가 없으면 r8 outbox를 최근 활동 fallback으로 읽어야 합니다.'
-
-# The first new event after upgrade must seed dedicated local history from the
-# legacy outbox even when Cloud transfer is currently OFF. The new event stays
-# local-only, while the pre-existing r8 outbox remains untouched until the
-# Cloud toggle policy explicitly clears it.
-second_id="$(MOCK_CLOUD_SYNC_ENABLED=0 MOCK_EVENT_EPOCH=1800000002 run_events emit network network.internet.recovered success '{"downtime_seconds":48}' 1800000002)"
-MOCK_CLOUD_SYNC_ENABLED=0 run_events history > "$TMP/history-r9-seeded.json"
-jq -e --arg first "$legacy_id" --arg second "$second_id" '(.events | length) == 2 and .events[0].event_id == $first and .events[1].event_id == $second' "$TMP/history-r9-seeded.json" >/dev/null || \
-	fail '첫 r9 이벤트는 기존 r8 outbox를 local history에 승계한 뒤 새 이벤트를 추가해야 합니다.'
+MOCK_CLOUD_SYNC_ENABLED=1 run_events emit network network.internet.recovered success '{}' 1800000001 >/dev/null
+test -s "$TMP/runtime/events.jsonl" || fail 'expected queued event'
+rm "$TMP/runtime/activity-history.jsonl"
+run_events history | jq -e '.events == []' >/dev/null || fail 'outbox leaked into history'
+second_id="$(MOCK_CLOUD_SYNC_ENABLED=1 run_events emit network network.internet.recovered success '{}' 1800000002)"
+run_events history | jq -e --arg id "$second_id" '[.events[].event_id] == [$id]' >/dev/null || fail 'history imported queued events'
+run_events list | jq -e '.events | length == 2' >/dev/null || fail 'history reset lost queued events'
 
 if run_events emit safeshield bad.event notice '{}' >/dev/null 2>&1; then
 	fail 'severity는 info/success/warning/error 외 값을 허용하면 안 됩니다.'
@@ -141,10 +126,7 @@ if run_events emit safeshield bad.event info '{broken' >/dev/null 2>&1; then
 	fail '잘못된 JSON metadata를 큐에 기록하면 안 됩니다.'
 fi
 
-# Queue growth is bounded; oldest lines are dropped first. Keep this fixture
-# independent from the preceding legacy migration / Cloud opt-out scenarios.
-# In particular, do not inherit a legacy outbox, dedicated history, sequence,
-# wake marker or a shell-specific temporary Cloud toggle value.
+# Queue growth is independent of the previous outbox and history.
 rm -f "$TMP/runtime/events.jsonl" "$TMP/runtime/activity-history.jsonl" \
 	"$TMP/runtime/events.seq" "$TMP/runtime/activity-sync.wake"
 

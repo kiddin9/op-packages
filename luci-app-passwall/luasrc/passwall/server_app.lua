@@ -26,11 +26,12 @@ local function cmd(cmd)
 end
 
 local function ln_run(s, d, command, output)
+	if not s or s == "" then return nil end
 	if not output then
 		output = "/dev/null"
 	end
 	d = TMP_BIN_PATH .. "/" .. d
-	cmd(string.format('[ ! -f "%s" ] && ln -s %s %s 2>/dev/null', d, s, d))
+	cmd(string.format("ln -sf %s %s 2>/dev/null", api.util.shellquote(s), api.util.shellquote(d)))
 	return string.format("%s >%s 2>&1 &", d .. " " .. command, output)
 end
 
@@ -160,7 +161,7 @@ local function start()
 end
 
 local function stop()
-	cmd(string.format("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/' | awk '{print $1}' | xargs kill -9 >/dev/null 2>&1", CONFIG_PATH))
+	cmd(string.format("busybox pgrep -af %s | awk '!/server_app\\.lua/{print $1}' | xargs -r kill -9 >/dev/null 2>&1", api.util.shellquote(CONFIG_PATH .. "/")))
 	remove_firewall_rules()
 	api.remove(CONFIG_PATH, LOG_APP_FILE)
 end

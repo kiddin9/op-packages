@@ -8,8 +8,9 @@ local sectiontype = self.sectiontype
 	//<![CDATA[
 	var _servers_status = document.getElementsByClassName('_servers_status');
 	for(var i = 0; i < _servers_status.length; i++) {
-		var id = _servers_status[i].parentElement.parentElement.parentElement.id;
-		id = id.substr(id.lastIndexOf("-") + 1);
+		var row = _servers_status[i].closest ? _servers_status[i].closest('.cbi-section-table-row, tr[id^="cbi-"]') : _servers_status[i].parentElement.parentElement.parentElement;
+		var id = (row && row.id) ? row.id.substr(row.id.lastIndexOf("-") + 1) : "";
+		if (!id) continue;
 		XHR.get('<%=api.url("server_status")%>', {
 				index: i,
 				id: id

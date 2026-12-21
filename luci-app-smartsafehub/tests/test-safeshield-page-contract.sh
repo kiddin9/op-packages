@@ -146,15 +146,10 @@ grep -Fq '          emphasized' "$PANEL" || \
 	fail 'SafeShield must emphasize only the recent 24-hour blocked total metric'
 grep -Fq '수집 누적 DNS 요청' "$PANEL" || \
 	fail 'SafeShield activity must preserve collector lifetime totals as secondary metadata'
-grep -Fq "targetEnabled ? 'left-6' : 'left-1'" "$PANEL" || \
-	fail 'SafeShield statistics switch thumb must use explicit left positioning for reliable alignment'
-grep -Fq 'ssh-switch-control' "$PANEL" || \
-	fail 'SafeShield statistics switch must use fixed shared geometry on narrow screens'
-grep -Fq 'ssh-switch-thumb' "$PANEL" || \
-	fail 'SafeShield statistics switch thumb must use the theme-safe shared circle style'
-if grep -Fq "targetEnabled ? 'translate-x-6' : 'translate-x-1'" "$PANEL"; then
-	fail 'SafeShield statistics switch thumb must not rely on translate positioning'
-fi
+grep -Fq 'onClick={onOpenPrivacy}' "$PANEL" || \
+	fail 'SafeShield statistics control must open the consent settings instead of a direct toggle'
+grep -Fq '보호 통계 설정하기' "$PANEL" || \
+	fail 'SafeShield must offer a settings entry when no statistics are collected'
 
 REFRESH_MODEL="$ROOT_DIR/frontend/src/utils/safeshieldRefresh.ts"
 [ -f "$REFRESH_MODEL" ] || fail 'missing SafeShield refresh presentation model'

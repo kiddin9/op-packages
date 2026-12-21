@@ -944,7 +944,7 @@ local current_node = map:get(section)
 		let switch_type = null;
 
 		const opt = {
-			base: "cbid.<%=self.option%>.<%=self.value%>",
+			base: "cbid.<%=config%>.<%=self.value%>",
 			get: function (opt) {
 				return getOption("<%=config%>", "<%=self.value%>", opt);
 			},
@@ -1981,8 +1981,8 @@ local current_node = map:get(section)
 			opt.set(dom_prefix + 'protocol', "wireguard");
 			var info = link_split[1].split('@');
 			if (!info[1]) {
-				opt.clearAll();
-				return alert('<%:Invalid Share URL Format%>: ' + link_split[0]);
+				s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
+				return false;
 			}
 			var m = parseNodeUrl("wireguard://" + info[1]);
 			var host_port = info[1].split(/[/?#]/)[0];

@@ -141,7 +141,7 @@ function DemoApp() {
           error={null} loading={false} statistics={demoStatistics} statisticsError={null}
           statisticsLoading={false} statisticsRefreshing={false} onDismissFeedback={dismiss}
           onRefreshBlocklist={readonlyNotice} onRetry={reset} onRetryStatistics={reset}
-          onSetEnabled={readonlyNotice} onSetStatisticsEnabled={readonlyNotice}
+          onSetEnabled={readonlyNotice} onOpenStatisticsPrivacy={readonlyNotice}
         />
       );
       break;
@@ -155,7 +155,7 @@ function DemoApp() {
           lan={demoLan} lanError={null} lanLoading={false} loading={false} onRetry={reset}
           safeshield={demoSafeShield} safeshieldError={null} safeshieldLoading={false}
           statistics={demoStatistics} statisticsError={null} statisticsLoading={false}
-          statisticsRefreshing={false} updates={demoUpdates} updatesError={null} updatesLoading={false}
+          statisticsRefreshing={false} onOpenStatisticsPrivacy={readonlyNotice} updates={demoUpdates} updatesError={null} updatesLoading={false}
         />
       );
   }
