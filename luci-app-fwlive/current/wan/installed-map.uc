@@ -20,10 +20,12 @@ export function installedReply(action, result, zone) {
 		return { status: 0, body: { ok: true, changed: result.changed, wan_zone: zone } };
 	}
 	if (result.error === 'firewall_reload_failed' &&
-	    type(result.rolledBack) == 'bool' && length(keys(result)) == 2) {
+	    fields === 2 && (type(result.rolledBack) == 'bool' ||
+	    (action !== 'restore' && result.changed === false))) {
 		if (action == 'restore')
 			return { status: 1, body: null };
-		return { status: 0, body: { ok: false, changed: false, wan_zone: zone, error: 'firewall_reload_failed' } };
+		return { status: 0, body: { ok: false, changed: result.rolledBack === false ? null : false,
+			wan_zone: zone, error: 'firewall_reload_failed' } };
 	}
 	if (action === 'enable' && fields === 1 && result.error === 'legacy_baseline_present')
 		return { status: 0, body: { ok: false, changed: false, wan_zone: zone, error: result.error } };

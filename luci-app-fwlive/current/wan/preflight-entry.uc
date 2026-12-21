@@ -15,13 +15,13 @@ if (!capture) {
 	exit(0);
 }
 if (capture.body) {
-	printf('%J', capture.body);
+	printf('%J\t', capture.body);
 	exit(0);
 }
 const result = transactInstalled(action, () =>
 	system(['/bin/sh', '-c', 'exec /etc/init.d/firewall reload >&2']) === 0,
 	capture.expected);
 const reply = installedReply(action, result, capture.zone);
-printf('%J', reply?.body ?? {
-	ok: false, changed: false, wan_zone: capture.zone, error: 'rollback_tracking_failed'
+printf('%J\t', reply?.body ?? {
+	ok: false, changed: null, wan_zone: capture.zone, error: 'wan_logging_outcome_unknown'
 });

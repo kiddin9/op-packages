@@ -47,8 +47,8 @@ function index()
 	else
 		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Shunt & Devices"), 3).leaf = true
 	end
-	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Connections & Diagnostics"), 4).leaf = true
-	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("System & Advanced"), 5).leaf = true
+	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("System & Advanced"), 4).leaf = true
+	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Connections & Diagnostics"), 5).leaf = true
 	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover")).leaf = true
 	if api.finded_com("sing-box") or api.finded_com("xray") then
 		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule")).leaf = true

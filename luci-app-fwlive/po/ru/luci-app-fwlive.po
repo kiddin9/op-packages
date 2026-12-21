@@ -74,7 +74,7 @@ msgstr "Для отключения журналирования требуют�
 msgid "Administrator access is required to enable logging."
 msgstr "Для включения журналирования требуются права администратора."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:398
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:433
 msgid "Allow/deny rules, LAN logging, or anything else."
 msgstr "Правила allow/deny, журналирование LAN и любые другие настройки."
 
@@ -82,13 +82,13 @@ msgstr "Правила allow/deny, журналирование LAN и любы�
 msgid "Also seen"
 msgstr "Также встречаются"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:67
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:71
 msgid "Another change is staged for the firewall; apply or revert it first."
 msgstr ""
 "В брандмауэре уже есть другое незафиксированное изменение; сначала примените "
 "или отмените его."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:90
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:119
 msgid ""
 "Another change overwrote WAN logging after it was saved; check the current "
 "state."
@@ -117,16 +117,16 @@ msgstr ""
 "Авто читает дополнительные строки журнала ядра, чтобы таблица могла "
 "заполниться; это не то же самое, что Limit."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:388
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:423
 msgid "Before you enable logging"
 msgstr "Перед включением журналирования"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:65
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:69
 msgid "Cannot enable logging until kernel log modules are installed."
 msgstr ""
 "Невозможно включить журналирование, пока не установлены модули журнала ядра."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:391
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:426
 msgid "Changes:"
 msgstr "Изменения:"
 
@@ -176,7 +176,7 @@ msgstr ""
 msgid "Common"
 msgstr "Частые"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:377
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:412
 msgid ""
 "Configured WAN zone log_limit: %s. It limits only on fw4 builds that support "
 "it; kernel/logd may still constrain total log volume."
@@ -189,11 +189,11 @@ msgstr ""
 msgid "Connection lost — retrying…"
 msgstr "Соединение потеряно — повторная попытка…"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:71
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:85
 msgid "Could not acquire the logging lock."
 msgstr "Не удалось получить блокировку журналирования."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:85
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:114
 msgid "Could not clear the WAN zone log option."
 msgstr "Не удалось очистить параметр журнала зоны WAN."
 
@@ -248,21 +248,19 @@ msgid "Could not refresh rule names; previously loaded names are still shown."
 msgstr ""
 "Не удалось обновить имена правил; отображаются ранее загруженные имена."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:87
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:116
 msgid "Could not save the firewall configuration."
 msgstr "Не удалось сохранить конфигурацию межсетевого экрана."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:79
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:108
 msgid "Could not snapshot the current logging state."
 msgstr "Не удалось сохранить снимок текущего состояния журналирования."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:73
-msgid "Could not track the logging change safely; logging was not changed."
-msgstr ""
-"Не удалось безопасно отследить изменение журналирования; журналирование не "
-"изменено."
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:89
+msgid "WAN logging may have changed. Check the current logging status before trying again."
+msgstr "Настройки журналирования WAN могли измениться. Перед повторной попыткой проверьте текущее состояние журналирования."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:83
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:112
 msgid "Could not write the WAN zone log option."
 msgstr "Не удалось записать параметр журнала зоны WAN."
 
@@ -303,7 +301,7 @@ msgstr "Подробности"
 msgid "Dir"
 msgstr "Напр."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:317
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:351
 msgid "Disabling…"
 msgstr "Отключение…"
 
@@ -327,21 +325,21 @@ msgstr ""
 "Параметры отображения задают Limit, окраску строк, палитру и имена узлов. "
 "Бюджет выборки — в подробном виде."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:396
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:431
 msgid "Does not change:"
 msgstr "Не изменяет:"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:419
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:454
 msgid "Don’t show this again"
 msgstr "Больше не показывать"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:230
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:259
 msgid "Enable WAN zone drop/reject logging (same as Network → Firewall)."
 msgstr ""
 "Включить журналирование drop/reject для WAN-зоны (как в Сеть → Межсетевой "
 "экран)."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:236
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:265
 msgid "Enable logging"
 msgstr "Включить журналирование"
 
@@ -354,7 +352,7 @@ msgstr ""
 "зоны (как в Сеть → Межсетевой экран). Оно не добавляет правил и не "
 "журналирует обычный LAN-трафик."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:236
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:265
 msgid "Enabling…"
 msgstr "Включение…"
 
@@ -454,7 +452,7 @@ msgstr ""
 "содержать CSS-переменные success/error или info/warn; fwlive использует "
 "локальные цвета (работает автономно, данные не покидают устройство)."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:522
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:564
 msgid ""
 "If the WAN is quiet, wait for probes or use the optional ping check in "
 "Help / the enabling-logs guide."
@@ -479,7 +477,7 @@ msgstr "Входящий"
 msgid "Include instead"
 msgstr "Включить вместо этого"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:487
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:529
 msgid ""
 "Install kmod-nf-log and kmod-nf-log6 with the command for your OpenWrt "
 "release, then reload the firewall."
@@ -508,12 +506,12 @@ msgstr "Интерфейс"
 msgid "Interface (prefix ! to exclude)"
 msgstr "Интерфейс (! в начале для исключения)"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:441
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:563
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:476
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:605
 msgid "I’ll configure this under Network → Firewall"
 msgstr "Я настрою это в разделе Сеть → Межсетевой экран"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:483
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:525
 msgid "Kernel log modules missing"
 msgstr "Отсутствуют модули журналирования ядра"
 
@@ -541,7 +539,7 @@ msgstr ""
 "Живой просмотр может быть неполным — зарегистрирована устаревшая таблица "
 "iptables"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:530
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:572
 msgid "Logging is off on this router"
 msgstr "Журналирование на этом роутере отключено"
 
@@ -562,7 +560,7 @@ msgstr ""
 "«Вручную» по-прежнему использует защиту сервера и частоту опроса; меняется "
 "бюджет выборки, а не интервал опроса."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:582
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:624
 msgid "Manual test (System → Terminal):"
 msgstr "Ручной тест (Система → Терминал):"
 
@@ -585,25 +583,26 @@ msgstr "Больше фильтров"
 msgid "Network → Firewall"
 msgstr "Сеть → Межсетевой экран"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:474
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:516
 msgid ""
 "No WAN firewall zone found in /etc/config/firewall. Configure zones under:"
 msgstr ""
 "WAN-зона межсетевого экрана не найдена в /etc/config/firewall. Настройте "
 "зоны в разделе:"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:469
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:511
 msgid "No WAN zone found"
 msgstr "WAN-зона не найдена"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:69
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:79
 msgid "No WAN zone found; cannot toggle logging without one."
 msgstr "WAN-зона не найдена; без неё нельзя переключить журналирование."
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:82
 msgid "WAN zone verification failed. Review pending firewall changes before retrying."
 msgstr "Не удалось проверить зону WAN. Проверьте ожидающие применения изменения межсетевого экрана перед повторной попыткой."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:381
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:416
 msgid ""
 "No WAN zone log_limit is configured. Kernel/logd may still constrain total "
 "log volume."
@@ -611,15 +610,15 @@ msgstr ""
 "Для зоны WAN параметр log_limit не настроен. Ядро/logd всё ещё могут "
 "ограничивать общий объём журналов."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:551
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:593
 msgid "Normal LAN browsing is not logged."
 msgstr "Обычный трафик LAN не журналируется."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:438
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:473
 msgid "Not now"
 msgstr "Не сейчас"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:556
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:598
 msgid "Nothing changes until you click Enable logging."
 msgstr "Ничего не изменится, пока вы не нажмёте «Включить журналирование»."
 
@@ -631,19 +630,19 @@ msgstr "ВЫХОД"
 msgid "One line"
 msgstr "Одна строка"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:526
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:568
 msgid "Open firewall zone settings"
 msgstr "Открыть настройки зон файрвола"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:491
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:533
 msgid "OpenWrt 24.10 and older (opkg):"
 msgstr "OpenWrt 24.10 и старше (opkg):"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:495
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:537
 msgid "OpenWrt 25.12 and newer (apk):"
 msgstr "OpenWrt 25.12 и новее (apk):"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:534
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:576
 msgid ""
 "OpenWrt does not write firewall events to the log until you turn logging on. "
 "Live View only shows what the firewall already logs — it does not add allow/"
@@ -690,7 +689,7 @@ msgstr "Протокол — частые значения"
 msgid "Quick search"
 msgstr "Быстрый поиск"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:401
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:436
 msgid "Rate limit:"
 msgstr "Ограничение частоты:"
 
@@ -730,7 +729,7 @@ msgstr ""
 "Цветовая маркировка строк использовала локальный запасной цвет, так как "
 "активная тема LuCI не применяет фон пропуска/отказа."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:76
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:93
 msgid ""
 "Review the old WAN logging backup at /etc/fwlive/wan-log-baseline and move "
 "it to a safe location before enabling logging."
@@ -885,7 +884,7 @@ msgstr ""
 "перерисовывается реже для защиты браузера. Буфер продолжает обновляться; "
 "обновление возобновится автоматически."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:81
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:110
 msgid "The firewall did not reload; saved and live logging may differ."
 msgstr ""
 "Брандмауэр не перезагрузился; сохранённые и активные настройки "
@@ -930,11 +929,11 @@ msgstr ""
 msgid "Theme tint fallback"
 msgstr "Запасной цвет темы"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:590
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:632
 msgid "Then ping the router."
 msgstr "Затем отправьте ping на роутер."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:504
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:546
 msgid ""
 "This router reported a logging blocker that Live View does not recognize yet."
 msgstr ""
@@ -957,12 +956,12 @@ msgstr "Частые правила"
 msgid "Top talkers"
 msgstr "Частые источники"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:408
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:443
 msgid "Turn it back off with the WAN logging control on the watch strip."
 msgstr ""
 "Отключите её снова элементом управления журналом WAN на панели наблюдения."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:547
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:589
 msgid ""
 "Turns on WAN zone drop/reject logging (same as Network → Firewall → wan → "
 "Log)."
@@ -970,13 +969,13 @@ msgstr ""
 "Включает журналирование drop/reject для зоны WAN (как в Сеть → Межсетевой "
 "экран → wan → Журнал)."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:393
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:428
 msgid "Turns on logging for the WAN firewall zone and reloads the firewall."
 msgstr ""
 "Включает журналирование для WAN-зоны межсетевого экрана и перезагружает "
 "firewall."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:406
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:441
 msgid "Undo:"
 msgstr "Отмена:"
 
@@ -994,7 +993,7 @@ msgstr "Вид"
 msgid "WAN drop/reject logging is off."
 msgstr "Журналирование drop/reject для WAN отключено."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:515
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:557
 msgid ""
 "WAN drop/reject logging is on. Blocked inbound WAN traffic will show up "
 "here. Normal LAN browsing will not."
@@ -1015,18 +1014,22 @@ msgstr ""
 msgid "WAN logging is already enabled."
 msgstr "WAN-журналирование уже включено."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:320
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:354
 msgid "WAN logging on"
 msgstr "WAN-журнал: ВКЛ"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:332
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:366
 msgid "WAN logging on (%s). Click to disable."
 msgstr "WAN-журнал: ВКЛ (%s). Нажмите, чтобы отключить."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:303
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:501
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:337
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:543
 msgid "WAN logging unavailable"
 msgstr "WAN-журналирование недоступно"
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:306
+msgid "WAN logging status unavailable. Check the WAN zone settings."
+msgstr "Состояние журналирования WAN недоступно. Проверьте настройки зоны WAN."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:62
 msgid ""
@@ -1034,15 +1037,15 @@ msgid ""
 "zones."
 msgstr "WAN-журналирование недоступно. Резервный способ проверки поддерживает не более восьми зон межсетевого экрана."
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:293
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:327
 msgid "WAN logging unavailable: missing kernel log modules"
 msgstr "WAN-журналирование недоступно: отсутствуют модули журнала ядра"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:281
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:316
 msgid "WAN logging unavailable: no WAN zone"
 msgstr "WAN-журналирование недоступно: нет зоны WAN"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:511
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:553
 msgid "Waiting for firewall events"
 msgstr "Ожидание событий межсетевого экрана"
 
@@ -1068,7 +1071,7 @@ msgstr "буфер заполняется"
 msgid "buffer full"
 msgstr "буфер заполнен"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:313
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:347
 msgid "configured log_limit: %s"
 msgstr "настроенный log_limit: %s"
 
@@ -1093,7 +1096,7 @@ msgstr "загрузка буфера"
 msgid "loading…"
 msgstr "загрузка…"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:314
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:348
 msgid "no WAN rate limit configured"
 msgstr "Ограничение частоты WAN не настроено"
 
@@ -1198,7 +1201,7 @@ msgstr "неизвестно"
 msgid "using fw4"
 msgstr "используется fw4"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:321
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:355
 msgid "· %s"
 msgstr "· %s"
 
@@ -1268,13 +1271,15 @@ msgstr "Для просмотра в реальном времени требу�
 msgid "Could not verify permissions for live polling — retrying…"
 msgstr "Не удалось проверить разрешения для просмотра в реальном времени — повторная попытка…"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:80
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:97
 msgid "The saved WAN logging backup belongs to a different zone. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
 msgstr "Сохранённая резервная копия журналирования WAN относится к другой зоне. Проверьте /etc/fwlive/wan-log-baseline-v2 и переместите файл в безопасное место перед включением журналирования."
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:101
 msgid "The saved WAN logging backup differs from the current disabled setting. Review /etc/fwlive/wan-log-baseline-v2 and move it to a safe location before enabling logging."
 msgstr "Сохранённая резервная копия журналирования WAN отличается от текущей отключённой настройки. Проверьте /etc/fwlive/wan-log-baseline-v2 и переместите файл в безопасное место перед включением журналирования."
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:105
 msgid "WAN logging is off. The saved backup at /etc/fwlive/wan-log-baseline-v2 could not be removed."
 msgstr "Журналирование WAN отключено. Не удалось удалить сохранённую резервную копию /etc/fwlive/wan-log-baseline-v2."
 
@@ -1298,3 +1303,7 @@ msgstr "Нет событий, соответствующих фильтрам"
 
 msgid "Source IP"
 msgstr "IP источника"
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:74
+msgid "A temporary firewall configuration is active. WAN logging cannot be changed safely."
+msgstr "Действует временная конфигурация межсетевого экрана. Безопасно изменить журналирование WAN невозможно."

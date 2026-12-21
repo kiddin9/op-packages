@@ -209,7 +209,11 @@ export function loggingStatus(config, paths) {
 	const ipv4 = readiness.ipv4, ipv6 = readiness.ipv6;
 
 	const blockers = [];
-	if (selection.zone == null)
+	// The worker passes null when it cannot obtain a bounded, stable status.
+	// Only a completed scan can report that the WAN zone is missing.
+	if (!config)
+		push(blockers, 'wan_status_unavailable');
+	else if (selection.zone == null)
 		push(blockers, selection.error ?? 'no_wan_zone');
 	if (!ipv4)
 		push(blockers, 'nf_log_ipv4_missing');

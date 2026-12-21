@@ -108,8 +108,11 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 	if (!succeeded) {
 		// A failed uninstall reload leaves the restored mask committed. The
 		// marker is the retry record even when there is no more UCI work.
+		// A reload-only retry did not change UCI and needs no compensation.
+		if (action != 'restore' && !plan.changed)
+			return { error: 'firewall_reload_failed', changed: false };
 		let rolledBack = false;
-		if (action != 'restore' && plan.changed) {
+		if (action != 'restore') {
 			try {
 				rolledBack = withLock(state, () => compensate(uci, state, plan), onRetry, retries) === true;
 			} catch (e) {

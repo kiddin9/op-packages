@@ -9,16 +9,27 @@ native_wan_stock_toggle() {
 	esac
 }
 
+# The workers append a literal tab after serializing a complete JSON object.
+# Unlike a newline it survives command substitution. JSON string data cannot
+# contain a raw tab. Only the preflight caller may act on an exact fallback.
+native_wan_reply() {
+	case "$1" in
+		'{'*'}	') printf '%s' "${1%?}" ;;
+		*)
+			logger -t fwlive "WAN logging worker result unavailable" 2>/dev/null || true
+			printf '{"ok":false,"changed":null,"wan_zone":%s,"error":"wan_logging_outcome_unknown"}' "$2" ;;
+	esac
+}
+
 native_wan_toggle() {
 	local entry=/usr/libexec/fwlive-wan-native/installed-entry.uc selection firewall_reply reply
 	# Only an explicit pre-transaction refusal may run the compatibility path.
 	# A failed worker may already have committed. Never replay its operation.
-	if ! reply=$(LC_ALL=C ucode -S /usr/libexec/fwlive-wan-native/preflight-entry.uc "$1") || [ -z "$reply" ]; then
-		wan_log_tracking_failed_json null
-		return 0
+	if ! reply=$(LC_ALL=C ucode -S /usr/libexec/fwlive-wan-native/preflight-entry.uc "$1"); then
+		reply=''
 	fi
 	if [ "$reply" != fallback ]; then
-		printf '%s' "$reply"
+		native_wan_reply "$reply" null
 		return 0
 	fi
 	wan_log_capture_toggle "$1" || return 0
@@ -36,11 +47,10 @@ native_wan_toggle() {
 		wan_log_error_json "$zone_json" wan_zone_identity_changed
 		return 0
 	fi
-	if reply=$(ucode -S "$entry" "$@" "$selection"); then
-		printf '%s' "$reply"
-	else
-		wan_log_tracking_failed_json "$zone_json"
+	if ! reply=$(ucode -S "$entry" "$@" "$selection"); then
+		reply=''
 	fi
+	native_wan_reply "$reply" "$zone_json"
 }
 
 native_wan_restore() {

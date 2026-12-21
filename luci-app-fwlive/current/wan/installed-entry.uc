@@ -31,5 +31,5 @@ if (!reply) {
 	exit(1);
 }
 if (reply.body)
-	printf('%J', reply.body);
+	printf('%J\t', reply.body);
 exit(reply.status);

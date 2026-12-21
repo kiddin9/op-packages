@@ -69,6 +69,10 @@ function toggleFailureNotice(code, fallback) {
 			return _('Cannot enable logging until kernel log modules are installed.');
 		case 'firewall_changes_pending':
 			return _('Another change is staged for the firewall; apply or revert it first.');
+		case 'firewall_override_present':
+			return _(
+				'A temporary firewall configuration is active. WAN logging cannot be changed safely.'
+			);
 		case 'wan_zone_limit_exceeded':
 			return wanScanLimitNotice();
 		case 'no_wan_zone':
@@ -79,8 +83,11 @@ function toggleFailureNotice(code, fallback) {
 			);
 		case 'lock_failed':
 			return _('Could not acquire the logging lock.');
+		case 'wan_logging_outcome_unknown':
 		case 'rollback_tracking_failed':
-			return _('Could not track the logging change safely; logging was not changed.');
+			return _(
+				'WAN logging may have changed. Check the current logging status before trying again.'
+			);
 		case 'legacy_baseline_present':
 			return _(
 				'Review the old WAN logging backup at /etc/fwlive/wan-log-baseline and move it to a safe location before enabling logging.'
@@ -261,6 +268,7 @@ function enableLoggingButton(state, callbacks) {
 
 function blockerCode(state) {
 	const blockers = (state.loggingStatus && state.loggingStatus.blockers) || [];
+	if (blockers.indexOf('wan_status_unavailable') >= 0) return 'wan_status_unavailable';
 	if (blockers.indexOf('wan_zone_limit_exceeded') >= 0) return 'wan_zone_limit_exceeded';
 	if (blockers.indexOf('no_wan_zone') >= 0) return 'no_wan_zone';
 	if (
@@ -293,12 +301,19 @@ function loggingNoticeClass(state) {
 		: 'fwlive-logging-notice';
 }
 
+function wanLookupNotice(blocker) {
+	if (blocker === 'wan_status_unavailable')
+		return _('WAN logging status unavailable. Check the WAN zone settings.');
+	if (blocker === 'wan_zone_limit_exceeded') return wanScanLimitNotice();
+	return '';
+}
+
 function appendBlockerStatus(host, live, blocker, st) {
-	if (blocker === 'wan_zone_limit_exceeded' || blocker === 'no_wan_zone') {
-		const message =
-			blocker === 'wan_zone_limit_exceeded'
-				? [wanScanLimitNotice()]
-				: labelWithZoneCandidates(_('WAN logging unavailable: no WAN zone'), st);
+	const notice = wanLookupNotice(blocker);
+	if (notice || blocker === 'no_wan_zone') {
+		const message = notice
+			? [notice]
+			: labelWithZoneCandidates(_('WAN logging unavailable: no WAN zone'), st);
 		placeToolbarNode(host, live, E('span', { 'class': 'fwlive-logging-status' }, message));
 		placeToolbarNode(host, live, links.firewallZonesLink());
 		return;
@@ -379,6 +394,7 @@ function renderToolbar(host, state, callbacks) {
 	const blocker = blockerCode(state);
 
 	if (blocker) appendBlockerStatus(host, live, blocker, st);
+	if (blocker === 'wan_status_unavailable') return;
 
 	if (st.wan_log) {
 		appendWanLogDisableControl(host, state, callbacks);
@@ -480,8 +496,9 @@ function buildEmptyStateNodes(state, callbacks) {
 
 	if (!st) return nodes;
 
-	if (blocker === 'wan_zone_limit_exceeded') {
-		nodes.push(E('p', { 'class': 'fwlive-empty-title' }, [wanScanLimitNotice()]));
+	const notice = wanLookupNotice(blocker);
+	if (notice) {
+		nodes.push(E('p', { 'class': 'fwlive-empty-title' }, [notice]));
 		nodes.push(E('p', {}, [links.firewallZonesLink()]));
 		return nodes;
 	}

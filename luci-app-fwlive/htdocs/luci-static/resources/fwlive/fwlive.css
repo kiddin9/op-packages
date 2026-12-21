@@ -6,9 +6,9 @@
 	--fwlive-deny-color: var(--error-color-high, var(--error-color, #ca3c3c));
 	--fwlive-bg-medium: var(--background-color-medium, var(--white-color-low, #f9f9f9));
 	--fwlive-paused-color: #b45309;
-	--fwlive-paused-text: color-mix(in srgb, var(--fwlive-paused-color) 55%, var(--text-color-high, currentcolor));
-	--fwlive-muted: color-mix(in srgb, var(--text-color-high) 60%, var(--text-color-medium));
-	--fwlive-accent: color-mix(in srgb, var(--primary-color-high) 65%, var(--text-color-high));
+	--fwlive-paused-text: var(--text-color-high, currentcolor);
+	--fwlive-muted: var(--text-color-high, currentcolor);
+	--fwlive-accent: var(--text-color-high, currentcolor);
 }
 /* Wide page in Detail only — Simple keeps LuCI’s 940px column. */
 #maincontent.container:has(.fwlive-map[data-view="detailed"]) {
@@ -23,7 +23,6 @@
 .fwlive-map.fwlive-watch-paused .fwlive-title-row,
 .fwlive-map.fwlive-watch-paused .fwlive-watch-strip {
 	background: rgba(180, 83, 9, 0.08);
-	background: color-mix(in srgb, var(--fwlive-paused-color) 8%, transparent);
 }
 .fwlive-map.fwlive-watch-paused .fwlive-title-row {
 	margin: 0 -8px;
@@ -110,9 +109,23 @@
 }
 .fwlive-watch-seg .fwlive-seg-btn[aria-pressed="true"] {
 	background: rgba(26, 111, 156, 0.12);
-	background: color-mix(in srgb, var(--primary-color-high) 12%, transparent);
 	color: var(--fwlive-accent);
 	font-weight: 600;
+}
+/* A mix containing var() can fail after the cascade, losing the plain color. */
+@supports (color: color-mix(in srgb, black, white)) {
+	.fwlive-map {
+		--fwlive-paused-text: color-mix(in srgb, var(--fwlive-paused-color) 55%, var(--text-color-high, currentcolor));
+		--fwlive-muted: color-mix(in srgb, var(--text-color-high, currentcolor) 60%, var(--text-color-medium, currentcolor));
+		--fwlive-accent: color-mix(in srgb, var(--primary-color-high, currentcolor) 65%, var(--text-color-high, currentcolor));
+	}
+	.fwlive-map.fwlive-watch-paused .fwlive-title-row,
+	.fwlive-map.fwlive-watch-paused .fwlive-watch-strip {
+		background: color-mix(in srgb, var(--fwlive-paused-color) 8%, transparent);
+	}
+	.fwlive-watch-seg .fwlive-seg-btn[aria-pressed="true"] {
+		background: color-mix(in srgb, var(--primary-color-high, currentcolor) 12%, transparent);
+	}
 }
 .fwlive-watch-label { font-weight: 600; }
 .fwlive-watch-paused .fwlive-watch-label { color: var(--fwlive-paused-text); }
@@ -745,7 +758,7 @@
 	padding: 0 5px;
 	min-height: 34px;
 	font: inherit;
-	color: var(--primary-color-high);
+	color: var(--primary-color-high, var(--fwlive-accent));
 	cursor: pointer;
 }
 .fwlive-watch-paused #fwlive-help-toggle { color: var(--fwlive-accent); }
