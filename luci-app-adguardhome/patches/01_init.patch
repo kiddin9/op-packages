@@ -5,17 +5,17 @@ Subject: [PATCH] Enhance AdGuard Home init script functionality
 
 Added extra commands and improved configuration handling for AdGuard Home service.
 ---
- root/etc/init.d/adguardhome | 175 +++++++++++++++++++++++++++++++++++-
+ root/etc/init.d/adguardhome | 175 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
  1 file changed, 173 insertions(+), 2 deletions(-)
 
 diff --git a/root/etc/init.d/adguardhome b/root/etc/init.d/adguardhome
-index 4712913..ae99bca 100755
+index e427185..ea3b387 100755
 --- a/root/etc/init.d/adguardhome
 +++ b/root/etc/init.d/adguardhome
 @@ -3,6 +3,7 @@
  # SPDX-License-Identifier: GPL-2.0-only
  #
- # shellcheck disable=SC3043 # ash supports local
+ # shellcheck shell=busybox
 +. /usr/share/AdGuardHome/helper.sh
  
  # matches dnsmasq
@@ -107,7 +107,7 @@ index 4712913..ae99bca 100755
 +	local enabled hashpass crontab redirect
  
  	uci_validate_section 'adguardhome' 'adguardhome' "$config_name" \
- 		'gc:uinteger:0' \
+ 		'config:string' \
 @@ -41,12 +107,46 @@ start_service() {
  		'user:string:adguardhome' \
  		'verbose:bool:0' \
@@ -189,14 +189,15 @@ index 4712913..ae99bca 100755
  	procd_set_param stdout 1
  	procd_set_param stderr 1
  	procd_set_param user "$user"
-@@ -91,10 +203,69 @@ start_service() {
+@@ -92,11 +204,70 @@ start_service() {
  
- 	procd_add_jail_mount '/etc/hosts'
- 	procd_add_jail_mount '/etc/ssl/certs'
-+	[ -f /etc/TZ ] && procd_add_jail_mount '/etc/TZ'
+ 		procd_add_jail_mount '/etc/hosts'
+ 		procd_add_jail_mount '/etc/ssl/certs'
++		[ -f /etc/TZ ] && procd_add_jail_mount '/etc/TZ'
 +
- 	config_list_foreach "$config_name" jail_mount procd_add_jail_mount
- 	config_list_foreach "$config_name" jail_mount_rw procd_add_jail_mount_rw
+ 		config_list_foreach "$config_name" jail_mount procd_add_jail_mount
+ 		config_list_foreach "$config_name" jail_mount_rw procd_add_jail_mount_rw
+ 	fi
  
  	procd_close_instance
 +
