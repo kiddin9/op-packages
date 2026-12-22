@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
-PKG_VERSION:=0.1.0-r3
-PKG_RELEASE:=2
+PKG_VERSION:=0.1.0-r4
+PKG_RELEASE:=3
 
 LUCI_TITLE:=LuCI support for OpenCode
 LUCI_PKGARCH:=all

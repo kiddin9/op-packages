@@ -42,6 +42,9 @@
 			"file": {
 				"/proc/cpuinfo": [ "read" ],
 				"/usr/libexec/uniwrt-discover": [ "exec" ],
+				"/usr/libexec/uniwrt-ota status": [ "exec" ],
+				"/usr/libexec/uniwrt-ota check": [ "exec" ],
+				"/usr/libexec/uniwrt-ota check force": [ "exec" ],
 				"/sys/class/net/*/brforward": [ "read" ],
 				"/sys/class/net/*/brport/port_no": [ "read" ],
 				"/sys/devices/*/brforward": [ "read" ],
@@ -75,7 +78,13 @@
 				],
 				"hostapd.*": [
 					"del_client"
+				],
+				"file": [
+					"exec"
 				]
+			},
+			"file": {
+				"/usr/libexec/uniwrt-ota start": [ "exec" ]
 			}
 		}
 	}

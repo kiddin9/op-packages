@@ -24,6 +24,7 @@
   let u_menu_expanded = '0';
   let u_motion        = 'auto';
   let u_inet          = '1';
+  let u_ota           = '1';
 
   let cfg = cursor();
   if (access('/etc/config/uniwrt')) {
@@ -37,6 +38,7 @@
     u_menu_expanded  = cfg.get_first('uniwrt', 'global', 'menu_expanded')  ?? u_menu_expanded;
     u_motion         = cfg.get_first('uniwrt', 'global', 'enhanced_motion') ?? u_motion;
     u_inet           = cfg.get_first('uniwrt', 'global', 'internet_light') ?? u_inet;
+    u_ota            = cfg.get_first('uniwrt', 'global', 'ota_check') ?? u_ota;
   }
 
   /* ---- validate ----
@@ -57,6 +59,7 @@
   u_menu_expanded  = u_one(u_menu_expanded, [ '0', '1' ], '0');
   u_motion         = u_one(u_motion, [ 'auto', '0', '1' ], 'auto');
   u_inet           = u_one(u_inet, [ '0', '1' ], '1');
+  u_ota            = u_one(u_ota, [ '0', '1' ], '1');
 
   /* UniWRT's own pages are left untitled in LuCI's shared menu, so other
      themes don't list them, and LuCI only lands on a titled page. When the
@@ -85,7 +88,7 @@
   if (u_mode == 'light') dark_media = 'not all';
 -%}
 <!DOCTYPE html>
-<html lang="{{ dispatcher.lang }}" data-rail="{{ u_rail_collapsed == '1' ? 'collapsed' : 'expanded' }}" data-uniwrt-overview="{{ u_overview == '0' ? '0' : '1' }}" data-uniwrt-menu="{{ u_menu_expanded == '1' ? 'expanded' : 'current' }}" data-uniwrt-motion="{{ u_motion }}" data-uniwrt-inet="{{ u_inet }}">
+<html lang="{{ dispatcher.lang }}" data-rail="{{ u_rail_collapsed == '1' ? 'collapsed' : 'expanded' }}" data-uniwrt-overview="{{ u_overview == '0' ? '0' : '1' }}" data-uniwrt-menu="{{ u_menu_expanded == '1' ? 'expanded' : 'current' }}" data-uniwrt-motion="{{ u_motion }}" data-uniwrt-inet="{{ u_inet }}" data-uniwrt-ota="{{ u_ota }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">

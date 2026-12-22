@@ -1,0 +1,352 @@
+#!/bin/sh
+#
+# uniwrt-ota — finds updates for UniWRT and OpenWrt, and installs UniWRT's.
+#
+#   uniwrt-ota status        Print what is installed and known about updates (JSON)
+#   uniwrt-ota check         The same, and look for new versions in the background if
+#                            that was last done over a day ago
+#   uniwrt-ota check force   Look now
+#   uniwrt-ota start         Install the UniWRT update, if it is safe on this router
+#   uniwrt-ota daily         The nightly check (cron, 12 am)
+#   uniwrt-ota cron on|off   Add or remove that line in /etc/crontabs/root
+#
+# "check" downloads one small text file, uniwrt-ota.txt, from the latest
+# release. "start" downloads that release's own installer, verifies it against
+# the release's SHA256SUMS and lets it update UniWRT the way it is installed
+# now: standalone or package, Standard or Full, with the same translations.
+#
+# Anything that makes an update risky is listed under "block" and "start"
+# refuses to run while the list is not empty.
+#
+# OpenWrt itself is only looked up here (downloads.openwrt.org, the list its
+# own tools read). Upgrading the firmware is left to LuCI's Attended Sysupgrade.
+#
+# Copyright (C) 2026 ox1d3x3 — Apache-2.0
+
+R="${UNIWRT_ROOT:-}"          # the test suite's fake root; empty on a router
+REPO="https://github.com/ox1d3x3/uniwrt-luci/releases"
+OPENWRT="https://downloads.openwrt.org"
+D="$R/tmp/uniwrt-ota"
+MANIFEST="$D/manifest"
+VERSIONS="$D/versions"        # oldstable=X.Y.Z and stable=X.Y.Z
+PKG="luci-theme-uniwrt"
+VERSION_FILE="$R/usr/share/ucode/luci/template/themes/uniwrt/version"
+KEEP="$R/lib/upgrade/keep.d/uniwrt-standalone"
+CRONTAB="$R/etc/crontabs/root"
+
+now() { date +%s; }
+is_num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
+is_ver() { echo "$1" | grep -q -x -E '[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}'; }
+# text -> body of a JSON string
+esc() { printf '%s' "$1" | sed -e 's/[[:cntrl:]]/ /g' -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+# a value from the release's manifest; read as text, never executed
+field() { sed -n "s/^$1=//p" "$MANIFEST" 2>/dev/null | head -n1 | cut -c1-300; }
+
+newer() { # a b — is version a newer than b?
+	awk -v a="$1" -v b="$2" 'BEGIN { split(a, x, "."); split(b, y, ".")
+		for (i = 1; i <= 3; i++) { if (x[i]+0 > y[i]+0) exit 0; if (x[i]+0 < y[i]+0) exit 1 } exit 1 }'
+}
+
+in_pkg_db() {
+	[ -f "$R/lib/apk/db/installed" ] && grep -q -x "P:$1" "$R/lib/apk/db/installed" && return 0
+	[ -f "$R/usr/lib/opkg/status" ] && awk -v p="$1" '
+		/^Package: / { cur = $2 }
+		/^Status: / && cur == p && / installed/ { found = 1 }
+		END { exit !found }' "$R/usr/lib/opkg/status"
+}
+
+# ------------------------------------------------- what is installed here ----
+
+detect() {
+	version="$(sed -n '1{s/[[:space:]]//g;p;q;}' "$VERSION_FILE" 2>/dev/null)"
+	sa=0; pk=0
+	[ -f "$KEEP" ] && sa=1
+	in_pkg_db "$PKG" && pk=1
+	case "$sa$pk" in 10) type=standalone ;; 01) type=package ;; 11) type=mixed ;; *) type=unknown ;; esac
+	edition=standard; [ -f "$R/usr/share/rpcd/ucode/uniwrt-traffic" ] && edition=full
+	pm=opkg; [ -f "$R/lib/apk/db/installed" ] && pm=apk
+	release="$(sed -n "s/^DISTRIB_RELEASE=['\"]\{0,1\}\([^'\"]*\).*/\1/p" "$R/etc/openwrt_release" 2>/dev/null)"
+	latest="$(field version)"; is_ver "$latest" || latest=""
+	update=0
+	if [ -n "$latest" ] && is_ver "$version" && newer "$latest" "$version"; then update=1; fi
+}
+
+# ------------------------------------------------------- is it safe here? ----
+
+add_block() { block="$block${block:+,}{\"id\":\"$1\",\"a\":\"$(esc "${2:-}")\",\"b\":\"$(esc "${3:-}")\"}"; }
+
+free_kb() { df -P -k "$1" 2>/dev/null | awk 'END { print $4 }'; }
+
+preflight() {
+	block=""
+	[ "$update" = 1 ] || return 0
+
+	# the author has stopped this release from installing itself
+	hold="$(field hold)"; [ -z "$hold" ] || add_block hold "$hold"
+
+	case "$type" in
+		mixed)   add_block mixed ;;
+		unknown) add_block unknown ;;
+	esac
+
+	min="$(field min_version)"
+	if is_ver "$min" && newer "$min" "$version"; then add_block too-old "$version" "$min"; fi
+
+	# only OpenWrt releases this UniWRT release was built and tested for
+	ok=0
+	for r in $(field openwrt); do case "$release" in "$r"|"$r".*) ok=1 ;; esac; done
+	[ "$ok" = 1 ] || add_block openwrt "${release:-?}" "$(field openwrt)"
+
+	# space: the new files are written next to the old ones; downloading,
+	# unpacking and the safety copy happen in RAM
+	need="$(field "${edition}_kb")"
+	if is_num "$need"; then
+		f="$(free_kb "$R/www")"
+		if is_num "$f" && [ "$f" -lt $((need + 128)) ]; then add_block flash "$((need + 128))" "$f"; fi
+		m="$(awk '/^MemAvailable:/ { print $2 }' "$R/proc/meminfo" 2>/dev/null)"
+		if is_num "$m" && [ "$m" -lt $((need * 3 + 8192)) ]; then add_block ram "$((need * 3 + 8192))" "$m"; fi
+		t="$(free_kb "$R/tmp")"
+		if is_num "$t" && [ "$t" -lt $((need * 3 + 1024)) ]; then add_block ram "$((need * 3 + 1024))" "$t"; fi
+	else
+		add_block manifest
+	fi
+
+	# an overlay in RAM (still booting, failsafe) loses the update at the next
+	# restart; a read-only one cannot take it
+	case "$(awk '$2 == "/" { l = $1 " " $4 } END { print l }' "$R/proc/mounts" 2>/dev/null)" in
+		overlayfs:/tmp/*) add_block volatile ;;
+		*" ro"|*" ro,"*)  add_block readonly ;;
+	esac
+
+	[ -z "$(pidof apk opkg opkg-cl sysupgrade owut 2>/dev/null)" ] || add_block busy
+}
+
+# -------------------------------------------------------------- firmware ----
+
+# OpenWrt's build server offers the newest previous-stable and stable releases;
+# as LuCI's own upgrade check does, take the first one newer than this router's.
+detect_fw() {
+	fwnew=""; fwkind=""; fwblock=""
+	board="$(cat "$R/tmp/sysinfo/board_name" 2>/dev/null)"
+	target="$(sed -n "s/^DISTRIB_TARGET=['\"]\{0,1\}\([^'\"]*\).*/\1/p" "$R/etc/openwrt_release" 2>/dev/null)"
+	asu=false; [ -f "$R/usr/share/luci/menu.d/luci-app-attendedsysupgrade.json" ] && asu=true
+	is_ver "$release" || return 0          # snapshots and test builds: no version to compare
+	for k in oldstable stable; do
+		v="$(sed -n "s/^$k=//p" "$VERSIONS" 2>/dev/null)"
+		if is_ver "$v" && newer "$v" "$release"; then
+			fwnew="$v"; fwkind=series; [ "${v%.*}" = "${release%.*}" ] && fwkind=service
+			break
+		fi
+	done
+	[ -n "$fwnew" ] || return 0
+
+	block=""
+	[ "$(sed -n "s/^$fwnew //p" "$D/device" 2>/dev/null)" != no ] || add_block fw-device "$board" "$fwnew"
+	# the build server only knows OpenWrt's own packages
+	case "$type" in package|mixed) add_block fw-package ;; esac
+	if [ -n "$(field openwrt)" ]; then
+		ok=0; for r in $(field openwrt); do case "$fwnew" in "$r".*) ok=1 ;; esac; done
+		[ "$ok" = 1 ] || add_block fw-theme "$fwnew" "$(field openwrt)"
+	fi
+	fwblock="$block"
+}
+
+# --------------------------------------------------------------- output ----
+
+run_field() { sed -n "s/^$1=//p" "$D/run" 2>/dev/null | head -n1; }
+
+alive() { p="$(cat "$1" 2>/dev/null)"; is_num "$p" && kill -0 "$p" 2>/dev/null; }
+
+print_status() {
+	detect; preflight; upblock="$block"; detect_fw
+	checked="$(cat "$D/checked" 2>/dev/null)"; is_num "$checked" || checked=0
+	checking=false; alive "$D/check.pid" && checking=true
+	printf '{"version":"%s","latest":"%s","update":%s,"type":"%s","edition":"%s","pm":"%s","release":"%s"' \
+		"$(esc "$version")" "$latest" "$([ "$update" = 1 ] && echo true || echo false)" "$type" "$edition" "$pm" "$(esc "$release")"
+	printf ',"checked":%s,"checking":%s,"error":"%s"' "$checked" "$checking" "$(esc "$(head -n1 "$D/error" 2>/dev/null | cut -c1-200)")"
+	printf ',"block":[%s],"notes":[' "$upblock"
+	if [ "$update" = 1 ]; then
+		sed -n 's/^note=//p' "$MANIFEST" 2>/dev/null | head -n 8 | cut -c1-200 | {
+			c=""; while IFS= read -r n; do printf '%s"%s"' "$c" "$(esc "$n")"; c=,; done; }
+	fi
+	printf ']'
+	printf ',"fw":{"version":"%s","latest":"%s","kind":"%s","asu":%s,"error":"%s","block":[%s]}' \
+		"$(esc "$release")" "$fwnew" "$fwkind" "$asu" "$(esc "$(head -n1 "$D/fwerror" 2>/dev/null | cut -c1-200)")" "$fwblock"
+	printf ',"cron":%s' "$(grep -q 'uniwrt-ota daily' "$CRONTAB" 2>/dev/null && echo true || echo false)"
+	state="$(run_field state)"
+	if [ -n "$state" ]; then
+		# killed or cut short: nobody is left to report the result
+		[ "$state" = running ] && ! alive "$D/run.pid" && state=interrupted
+		line="$(sed -n 's/^\[uniwrt\] //p' "$D/log" 2>/dev/null | tail -n1 | cut -c1-400)"
+		printf ',"run":{"state":"%s","step":"%s","from":"%s","to":"%s","line":"%s"}' \
+			"$state" "$(esc "$(run_field step)")" "$(esc "$(run_field from)")" "$(esc "$(run_field to)")" "$(esc "$line")"
+	fi
+	printf '}\n'
+}
+
+# ------------------------------------------------------------ downloads ----
+
+# curl first when installed: on some routers OpenWrt's own uclient-fetch
+# times out against github.com while curl works.
+fetch() { # url out
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL --connect-timeout 15 --max-time 120 -o "$2" "$1" 2>"$D/fetch.err"
+	elif command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -T 20 -O "$2" "$1" 2>"$D/fetch.err"
+	else
+		wget -q -O "$2" "$1" 2>"$D/fetch.err"
+	fi
+}
+fetch_reason() {
+	r="$(grep -iE 'error|timed out|failed|refused|unreachable|resolve|not found|denied|certificate' "$D/fetch.err" 2>/dev/null | tail -n1)"
+	echo "${r:-no answer from the server}"
+}
+
+get_manifest() {
+	if ! fetch "$REPO/latest/download/uniwrt-ota.txt" "$MANIFEST.new"; then
+		fetch_reason > "$D/error"; rm -f "$MANIFEST.new"; return 1
+	fi
+	if ! is_ver "$(sed -n 's/^version=//p' "$MANIFEST.new" | head -n1)"; then
+		echo "unexpected answer from github.com" > "$D/error"; rm -f "$MANIFEST.new"; return 1
+	fi
+	mv -f "$MANIFEST.new" "$MANIFEST"
+	rm -f "$D/error"
+	now > "$D/checked"
+}
+
+get_firmware() {
+	rm -f "$D/fwerror"
+	if ! fetch "$OPENWRT/.versions.json" "$D/v.json"; then
+		fetch_reason > "$D/fwerror"; rm -f "$D/v.json"; return 1
+	fi
+	for k in oldstable stable; do
+		echo "$k=$(sed -n "s/.*\"${k}_version\"[ ]*:[ ]*\"\([0-9.]*\)\".*/\1/p" "$D/v.json" | head -n1)"
+	done > "$VERSIONS.new"
+	rm -f "$D/v.json"
+	if ! is_ver "$(sed -n 's/^stable=//p' "$VERSIONS.new" | head -n1)"; then
+		echo "unexpected answer from downloads.openwrt.org" > "$D/fwerror"; rm -f "$VERSIONS.new"; return 1
+	fi
+	mv -f "$VERSIONS.new" "$VERSIONS"
+
+	# is there an image for this model? asked once per new version
+	detect; detect_fw
+	[ -n "$fwnew" ] && [ -n "$board" ] && [ -n "$target" ] || return 0
+	grep -q "^$fwnew " "$D/device" 2>/dev/null && return 0
+	fetch "$OPENWRT/releases/$fwnew/targets/$target/profiles.json" "$D/p.json" || { rm -f "$D/p.json"; return 0; }
+	has=no
+	grep -q -F "\"$board\"" "$D/p.json" && has=yes
+	# PCs and virtual machines share one "generic" image
+	case "$target" in x86/*|armsr/*|loongarch64/*) has=yes ;; esac
+	echo "$fwnew $has" > "$D/device"
+	rm -f "$D/p.json"
+}
+
+do_check() { # [force]
+	t="$(now)"; last="$(cat "$D/checked" 2>/dev/null)"; tried="$(cat "$D/tried" 2>/dev/null)"
+	is_num "$last" || last=0; is_num "$tried" || tried=0
+	# a timestamp from the future: the clock was wrong back then
+	[ "$last" -gt "$t" ] && last=0; [ "$tried" -gt "$t" ] && tried=0
+	if [ "${1:-}" != force ]; then
+		[ $((t - last)) -lt 93600 ] && return 0      # 26 h: normally the nightly check was first
+		[ $((t - tried)) -lt 3600 ] && return 0      # after a failure, once an hour
+	fi
+	alive "$D/check.pid" && return 0
+	alive "$D/run.pid" && return 0
+	echo "$t" > "$D/tried"
+	( get_manifest; get_firmware; rm -f "$D/check.pid" ) </dev/null >/dev/null 2>&1 &
+	echo "$!" > "$D/check.pid"
+}
+
+# ------------------------------------------------------------- every day ----
+
+do_daily() {
+	[ "$(uci -q get uniwrt.global.ota_check 2>/dev/null)" = 0 ] && return 0
+	alive "$D/run.pid" && return 0
+	# not every router in the world at the same second: wait up to 5 minutes
+	if [ -z "$R" ]; then r="$(cut -c1-4 /proc/sys/kernel/random/uuid 2>/dev/null)"; sleep $((0x${r:-0} % 300)); fi
+	now > "$D/tried"
+	get_manifest; get_firmware
+	return 0
+}
+
+do_cron() { # on|off
+	if [ "$1" = off ]; then
+		grep -q 'uniwrt-ota daily' "$CRONTAB" 2>/dev/null || return 0
+		sed -i '/uniwrt-ota daily/d' "$CRONTAB"
+	else
+		grep -q 'uniwrt-ota daily' "$CRONTAB" 2>/dev/null && return 0
+		mkdir -p "${CRONTAB%/*}"
+		# a last line without a line break would swallow ours
+		[ -s "$CRONTAB" ] && [ -n "$(tail -c1 "$CRONTAB")" ] && echo >> "$CRONTAB"
+		echo '0 0 * * * /usr/libexec/uniwrt-ota daily' >> "$CRONTAB"
+		chmod 600 "$CRONTAB"
+	fi
+	# leave a cron service that somebody switched off alone
+	if [ -z "$R" ] && /etc/init.d/cron enabled 2>/dev/null; then /etc/init.d/cron restart >/dev/null 2>&1; fi
+	return 0
+}
+
+# --------------------------------------------------------------- update ----
+
+set_run() { # state step
+	printf 'state=%s\nstep=%s\nfrom=%s\nto=%s\n' "$1" "$2" "$from" "$to" > "$D/run.new" && mv -f "$D/run.new" "$D/run"
+}
+fail() { echo "[uniwrt] $1" >> "$D/log"; set_run failed "$step"; exit 1; }
+
+worker() {
+	umask 022        # installed files and folders must stay readable
+	trap '' HUP      # rpcd reloads itself when its ACL files change
+	W="$D/work"; rm -rf "$W"; mkdir -p "$W" || exit 1
+	trap 'rm -rf "$W" "$D/lock" "$D/run.pid"' EXIT
+	detect; from="$version"; to="$latest"
+
+	step=check; set_run running "$step"
+	get_manifest || fail "Could not reach GitHub: $(head -n1 "$D/error")"
+	detect; preflight; to="$latest"
+	[ "$update" = 1 ] || fail "UniWRT $version is already the newest version."
+	[ -z "$block" ] || fail "Rejected: this update is not safe on this router right now. Nothing was changed."
+
+	step=download; set_run running "$step"
+	fetch "$REPO/download/v$to/SHA256SUMS" "$W/SHA256SUMS" && fetch "$REPO/download/v$to/uniwrt-apply.sh" "$W/uniwrt-apply.sh" \
+		|| fail "Download failed: $(fetch_reason). Nothing was changed."
+	( cd "$W" && grep '  uniwrt-apply\.sh$' SHA256SUMS > one && [ -s one ] && sha256sum -c one >/dev/null 2>&1 ) \
+		|| fail "Checksum mismatch for the installer. Nothing was changed."
+
+	step=install; set_run running "$step"
+	set -- --ota --keep-theme --version "v$to" "--$edition"
+	[ "$type" = package ] && set -- --package "$@"
+	UNIWRT_NO_MENU=1 sh "$W/uniwrt-apply.sh" "$@" </dev/null >> "$D/log" 2>&1
+	rc=$?
+
+	step=verify; detect
+	if [ "$rc" = 0 ] && [ "$version" = "$to" ]; then set_run done "$step"; exit 0; fi
+	[ "$rc" = 0 ] && echo "[uniwrt] The installer finished, but UniWRT is still $version." >> "$D/log"
+	set_run failed "$step"
+	exit 1
+}
+
+do_start() {
+	if ! mkdir "$D/lock" 2>/dev/null; then
+		alive "$D/run.pid" && return 0       # already running
+		rm -rf "$D/lock"; mkdir "$D/lock" || return 0
+	fi
+	detect; preflight
+	if [ "$update" != 1 ] || [ -n "$block" ]; then rm -rf "$D/lock"; return 0; fi
+	: > "$D/log"; from="$version"; to="$latest"; set_run running check
+	# run from a copy: the update replaces this file
+	cp "$0" "$D/worker" || { rm -rf "$D/lock"; return 0; }
+	sh "$D/worker" worker </dev/null >/dev/null 2>&1 &
+	echo "$!" > "$D/run.pid"
+}
+
+umask 077
+mkdir -p "$D" || exit 1
+case "${1:-}" in
+	status) print_status ;;
+	check)  do_check "${2:-}"; print_status ;;
+	start)  do_start; print_status ;;
+	worker) worker ;;
+	daily)  do_daily ;;
+	cron)   do_cron "${2:-on}" ;;
+	*)      sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

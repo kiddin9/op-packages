@@ -20,6 +20,8 @@ config global 'global'
 	option enhanced_motion 'auto'
 	# Internet light in the header: pings 1.1.1.1 (8.8.8.8 as fallback) every 30 s while LuCI is open
 	option internet_light '1'
+	# Look for new UniWRT and OpenWrt versions every day at 12 am and show an update button
+	option ota_check '1'
 	# Network map: refresh interval in seconds (3-60) and live traffic animation
 	option netmap_interval '5'
 	option netmap_animate '1'

@@ -1,19 +1,20 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-From: Jackie264 <125248570+Jackie264@users.noreply.github.com>
-Date: Thu, 28 May 2026 14:23:18 +0800
-Subject: [PATCH] Create update_core.sh
+From bef844c239cfc743b40f521aa0c07b6a454ed598 Mon Sep 17 00:00:00 2001
+From: Jackie Han <jackie.han@gmail.com>
+Date: Tue, 22 Dec 2026 12:01:51 +0800
+Subject: [PATCH] Add AdGuardHome core updater script
 
+This script updates the AdGuardHome core, verifying downloads and ensuring integrity before installation.
 ---
- root/usr/share/AdGuardHome/update_core.sh | 390 ++++++++++++++++++++++
- 1 file changed, 390 insertions(+)
+ root/usr/share/AdGuardHome/update_core.sh | 391 ++++++++++++++++++++++
+ 1 file changed, 391 insertions(+)
  create mode 100644 root/usr/share/AdGuardHome/update_core.sh
 
 diff --git a/root/usr/share/AdGuardHome/update_core.sh b/root/usr/share/AdGuardHome/update_core.sh
 new file mode 100644
-index 0000000..746123d
+index 0000000..fe46da4
 --- /dev/null
 +++ b/root/usr/share/AdGuardHome/update_core.sh
-@@ -0,0 +1,390 @@
+@@ -0,0 +1,391 @@
 +#!/bin/sh
 +#
 +# AdGuardHome core updater (hardened).
@@ -305,10 +306,11 @@ index 0000000..746123d
 +gh_base="${REPO_DL}/${Cloud_Version}"
 +
 +case "${update_source}" in
-+official) link="${OFFICIAL_BASE}/${archive}" ;;
-+*) link="${gh_base}/${archive}" ;;
++official) base="${OFFICIAL_BASE}" ;;
++*) base="${gh_base}" ;;
 +esac
-+sums_url="${gh_base}/checksums.txt"
++link="${base}/${archive}"
++sums_url="${base}/checksums.txt"
 +
 +echo "Download link: ${link}"
 +echo "Downloading AdGuardHome core ..."

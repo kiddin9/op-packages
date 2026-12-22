@@ -2,6 +2,7 @@
 'require view';
 'require form';
 'require uci';
+'require ota-uniwrt as ota';
 
 return view.extend({
 	load: function() {
@@ -122,6 +123,21 @@ return view.extend({
 			_('Show moving lines where traffic flows. Runs in your browser only; it does not affect the router.'));
 		o.default = '1';
 		o.rmempty = false;
+
+		/* ---- Updates ---- */
+		s = m.section(form.NamedSection, 'global', 'global', _('Updates'));
+		s.anonymous = true;
+
+		o = s.option(form.Flag, 'ota_check', _('Tell me about new versions'),
+			_('Every day at 12 am the router looks for new versions of UniWRT (on GitHub) and OpenWrt (on openwrt.org), and shows an update button in the header when there is one. Nothing is ever installed without your click.'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.option(form.Button, '_ota', _('UniWRT and OpenWrt'),
+			_('Look for new versions now.'));
+		o.inputtitle = _('Check for updates');
+		o.inputstyle = 'action';
+		o.onclick = function() { return ota.open(true); };
 
 		return m.render();
 	}

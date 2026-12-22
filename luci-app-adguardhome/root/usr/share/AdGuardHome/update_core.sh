@@ -289,10 +289,11 @@ archive="AdGuardHome_linux_${Arch}.tar.gz"
 gh_base="${REPO_DL}/${Cloud_Version}"
 
 case "${update_source}" in
-official) link="${OFFICIAL_BASE}/${archive}" ;;
-*) link="${gh_base}/${archive}" ;;
+official) base="${OFFICIAL_BASE}" ;;
+*) base="${gh_base}" ;;
 esac
-sums_url="${gh_base}/checksums.txt"
+link="${base}/${archive}"
+sums_url="${base}/checksums.txt"
 
 echo "Download link: ${link}"
 echo "Downloading AdGuardHome core ..."

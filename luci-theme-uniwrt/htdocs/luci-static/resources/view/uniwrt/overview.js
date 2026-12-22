@@ -4,6 +4,7 @@
 'require poll';
 'require ui';
 'require fs';
+'require ota-uniwrt as ota';
 
 var callBoard = rpc.declare({ object: 'system', method: 'board' });
 var callInfo  = rpc.declare({ object: 'system', method: 'info' });
@@ -406,6 +407,7 @@ return view.extend({
 			/* status cards of equal height, then the actions, then the
 			   live figures (throughput beside clients) */
 			E('div', { 'class': 'u-grid u-ov-cards' }, [ ifaceCard, wifiCard, storageCard ]),
+			ota.card(),
 			actionsCard,
 			E('div', { 'class': 'u-grid u-ov-live' }, [ thruCard, clientsCard ])
 		].filter(Boolean));

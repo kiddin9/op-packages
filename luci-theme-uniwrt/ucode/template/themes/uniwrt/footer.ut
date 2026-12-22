@@ -32,6 +32,8 @@
 {% if (u_status_bar == '1'): %}
   L.require('status-uniwrt');
 {% endif %}
+  if (document.documentElement.getAttribute('data-uniwrt-ota') !== '0')
+    L.require('ota-uniwrt').then(function(ota) { ota.watch(); });
 {% if (join('/', ctx.request_path) == 'admin/system/package-manager'): %}
   L.require('pkgall-uniwrt');   /* "Upgrade all" on System -> Software */
 {% endif %}

@@ -8,6 +8,9 @@ uci -q set luci.themes.UniWRT=/luci-static/uniwrt
 [ "$PKG_UPGRADE" = 1 ] || uci -q set luci.main.mediaurlbase=/luci-static/uniwrt
 
 uci -q commit luci
+
+# the nightly look for updates (System -> UniWRT Theme -> Updates)
+[ -x /usr/libexec/uniwrt-ota ] && /usr/libexec/uniwrt-ota cron on
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
 
 exit 0

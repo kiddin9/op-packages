@@ -15,7 +15,7 @@ PKG_NAME:=luci-theme-uniwrt
 PKG_VERSION:=$(shell cat $(CURDIR)/ucode/template/themes/uniwrt/version | tr -d '[:space:]')
 # CI may pass THEME_RELEASE (e.g. the run number) for unique nightly builds;
 # falls back to 1 for normal/local builds.
-PKG_RELEASE:=10
+PKG_RELEASE:=11
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=ox1d3x3 <https://github.com/ox1d3x3>
 
@@ -28,6 +28,12 @@ include $(TOPDIR)/feeds/luci/luci.mk
 
 define Package/luci-theme-uniwrt/conffiles
 /etc/config/uniwrt
+endef
+
+define Package/luci-theme-uniwrt/prerm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || [ "$${PKG_UPGRADE}" = 1 ] || /usr/libexec/uniwrt-ota cron off 2>/dev/null
+exit 0
 endef
 
 define Package/luci-theme-uniwrt/postrm

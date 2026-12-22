@@ -810,3 +810,350 @@ msgstr "Mapa del mundo"
 
 msgid "Last %d seconds"
 msgstr "Últimos %d segundos"
+
+msgid "This release must be installed by hand: %s"
+msgstr "Esta versión debe instalarse a mano: %s"
+
+msgid "UniWRT is installed twice, as a package and standalone. Run the installer over SSH once to clean that up."
+msgstr "UniWRT está instalado dos veces, como paquete y de forma independiente. Ejecuta el instalador por SSH una vez para arreglarlo."
+
+msgid "This copy of UniWRT was not installed by the UniWRT installer or as a package (it may be built into the firmware), so it cannot be replaced safely."
+msgstr "Esta copia de UniWRT no la instaló el instalador ni es un paquete (puede venir incluida en el firmware), así que no se puede reemplazar con seguridad."
+
+msgid "Version %s is too old to update directly; at least %s is needed. Run the installer over SSH."
+msgstr "La versión %s es demasiado antigua para actualizarse directamente; se necesita al menos la %s. Ejecuta el instalador por SSH."
+
+msgid "This release is not tested with OpenWrt %s (tested with: %s)."
+msgstr "Esta versión no está probada con OpenWrt %s (probada con: %s)."
+
+msgid "Not enough free flash: %s needed, %s free. Remove something you no longer need first."
+msgstr "No hay suficiente memoria flash libre: se necesitan %s y hay %s. Elimina antes algo que ya no necesites."
+
+msgid "Not enough free memory: %s needed, %s free. Restart the router and try again."
+msgstr "No hay suficiente memoria libre: se necesitan %s y hay %s. Reinicia el router e inténtalo de nuevo."
+
+msgid "The router is running from temporary storage (still starting up, or in failsafe mode), so the update would be lost at the next restart."
+msgstr "El router funciona desde almacenamiento temporal (aún está arrancando o está en modo a prueba de fallos), así que la actualización se perdería al reiniciar."
+
+msgid "The router's storage is read-only. This can mean the flash is failing."
+msgstr "El almacenamiento del router es de solo lectura. Puede indicar que la memoria flash está fallando."
+
+msgid "Another installation or firmware upgrade is running. Wait until it has finished."
+msgstr "Hay otra instalación o actualización de firmware en curso. Espera a que termine."
+
+msgid "The release information is incomplete."
+msgstr "La información de la versión está incompleta."
+
+msgid "Standalone"
+msgstr "Independiente"
+
+msgid "Package (%s)"
+msgstr "Paquete (%s)"
+
+msgid "Package and standalone"
+msgstr "Paquete e independiente"
+
+msgid "Full edition"
+msgstr "Edición Full"
+
+msgid "Standard edition"
+msgstr "Edición Standard"
+
+msgid "UniWRT %s is available"
+msgstr "UniWRT %s está disponible"
+
+msgid "Update"
+msgstr "Actualizar"
+
+msgid "You have %s. Your settings and edition are kept."
+msgstr "Tienes la %s. Se conservan tus ajustes y tu edición."
+
+msgid "Later"
+msgstr "Más tarde"
+
+msgid "View update"
+msgstr "Ver actualización"
+
+msgid "UniWRT update"
+msgstr "Actualización de UniWRT"
+
+msgid "This session is not allowed to update UniWRT. Sign out and in again; if that does not help, sign in as root."
+msgstr "Esta sesión no tiene permiso para actualizar UniWRT. Cierra la sesión y vuelve a entrar; si no funciona, entra como root."
+
+msgid "Check again"
+msgstr "Comprobar de nuevo"
+
+msgid "Installed version"
+msgstr "Versión instalada"
+
+msgid "New version"
+msgstr "Versión nueva"
+
+msgid "Installed as"
+msgstr "Instalado como"
+
+msgid "Could not ask GitHub for the newest version: %s"
+msgstr "No se pudo consultar la versión más reciente en GitHub: %s"
+
+msgid "You have the newest version."
+msgstr "Tienes la versión más reciente."
+
+msgid "No update information yet."
+msgstr "Aún no hay información de actualizaciones."
+
+msgid "What is new"
+msgstr "Novedades"
+
+msgid "Full release notes"
+msgstr "Notas completas de la versión"
+
+msgid "Update rejected: it is too risky on this router right now"
+msgstr "Actualización rechazada: ahora mismo es demasiado arriesgada en este router"
+
+msgid "Nothing has been changed, and UniWRT %s keeps working."
+msgstr "No se ha cambiado nada y UniWRT %s sigue funcionando."
+
+msgid "The safety checks passed. The update installs the same package and edition again in the new version; your settings are kept. The internet connection is not interrupted. Do not switch the router off while it runs."
+msgstr "Las comprobaciones de seguridad son correctas. La actualización instala el mismo paquete y edición en la versión nueva y conserva tus ajustes. La conexión a internet no se interrumpe. No apagues el router mientras tanto."
+
+msgid "The safety checks passed. The update keeps your edition and settings, and puts the old version back if copying fails. The internet connection is not interrupted. Do not switch the router off while it runs."
+msgstr "Las comprobaciones de seguridad son correctas. La actualización conserva tu edición y tus ajustes, y restaura la versión anterior si falla la copia. La conexión a internet no se interrumpe. No apagues el router mientras tanto."
+
+msgid "Update now"
+msgstr "Actualizar ahora"
+
+msgid "Safety checks"
+msgstr "Comprobaciones de seguridad"
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "Verify"
+msgstr "Verificar"
+
+msgid "Updating UniWRT to %s"
+msgstr "Actualizando UniWRT a la %s"
+
+msgid "Do not switch the router off. You can close this page; the update carries on."
+msgstr "No apagues el router. Puedes cerrar esta página; la actualización continúa."
+
+msgid "UniWRT is up to date"
+msgstr "UniWRT está al día"
+
+msgid "UniWRT %s is installed. The page reloads by itself."
+msgstr "UniWRT %s está instalado. La página se recarga sola."
+
+msgid "Reload"
+msgstr "Recargar"
+
+msgid "The update did not finish"
+msgstr "La actualización no terminó"
+
+msgid "The update was interrupted."
+msgstr "La actualización se interrumpió."
+
+msgid "UniWRT is on version %s now."
+msgstr "UniWRT está ahora en la versión %s."
+
+msgid "The router stopped answering. Reload the page to see how the update ended."
+msgstr "El router dejó de responder. Recarga la página para ver cómo terminó la actualización."
+
+msgid "Updates"
+msgstr "Actualizaciones"
+
+msgid "Tell me about new versions"
+msgstr "Avisarme de versiones nuevas"
+
+msgid "While LuCI is open, the router asks GitHub once a day for the newest UniWRT version and shows an update button in the header. Nothing is ever installed without your click."
+msgstr "Mientras LuCI está abierto, el router pregunta a GitHub una vez al día por la versión más reciente de UniWRT y muestra un botón de actualización en la cabecera. Nunca se instala nada sin que hagas clic."
+
+msgid "UniWRT version"
+msgstr "Versión de UniWRT"
+
+msgid "Updates the edition and install type you have now, and keeps your settings."
+msgstr "Actualiza la edición y el tipo de instalación que tienes ahora y conserva tus ajustes."
+
+msgid "Check for updates"
+msgstr "Buscar actualizaciones"
+
+msgid "Data used by device"
+msgstr "Datos usados por dispositivo"
+
+msgid "Wi-Fi: since the device connected · wired: since the router started"
+msgstr "Wi-Fi: desde que se conectó el dispositivo · cable: desde que arrancó el router"
+
+msgid "At a glance"
+msgstr "De un vistazo"
+
+msgid "connected for %s"
+msgstr "conectado desde hace %s"
+
+msgid "since the router started"
+msgstr "desde que arrancó el router"
+
+msgid "since it connected"
+msgstr "desde que se conectó"
+
+msgid "Show fewer"
+msgstr "Mostrar menos"
+
+msgid "Show all %d"
+msgstr "Mostrar los %d"
+
+msgid "No usage figures yet."
+msgstr "Aún no hay datos de uso."
+
+msgid "Measured in total"
+msgstr "Total medido"
+
+msgid "Biggest user"
+msgstr "Mayor consumo"
+
+msgid "Busiest now"
+msgstr "Más activo ahora"
+
+msgid "All quiet"
+msgstr "Sin tráfico"
+
+msgid "Most uploaded"
+msgstr "Más subida"
+
+msgid "Connected longest"
+msgstr "Conectado más tiempo"
+
+msgid "Joined last"
+msgstr "Último en conectarse"
+
+msgid "%s ago"
+msgstr "hace %s"
+
+msgid "Weak Wi-Fi signal"
+msgstr "Señal Wi-Fi débil"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "LAN ports in use"
+msgstr "Puertos LAN en uso"
+
+msgid "%d of %d"
+msgstr "%d de %d"
+
+msgid "Data through this access point"
+msgstr "Datos a través de este punto de acceso"
+
+msgid "Internet data used"
+msgstr "Datos de internet usados"
+
+msgid "Data used"
+msgstr "Datos usados"
+
+msgid "%d wired device shares a port, so its usage cannot be measured."
+msgid_plural "%d wired devices share a port, so their usage cannot be measured."
+msgstr[0] "%d dispositivo por cable comparte puerto, así que no se puede medir su uso."
+msgstr[1] "%d dispositivos por cable comparten puerto, así que no se puede medir su uso."
+
+msgid "%s → %s is available"
+msgstr "%s → %s disponible"
+
+msgid "Backup"
+msgstr "Copia de seguridad"
+
+msgid "Check now"
+msgstr "Comprobar ahora"
+
+msgid "Checked %s"
+msgstr "Comprobado: %s"
+
+msgid "Continue to upgrade"
+msgstr "Continuar con la actualización"
+
+msgid "Download a backup first, and leave “Keep settings” on; UniWRT then stays installed too."
+msgstr "Descarga antes una copia de seguridad y deja activado “Conservar ajustes”; así UniWRT también se conserva."
+
+msgid "Every day at 12 am the router looks for new versions of UniWRT (on GitHub) and OpenWrt (on openwrt.org), and shows an update button in the header when there is one. Nothing is ever installed without your click."
+msgstr "Cada día a las 12 de la noche el router busca versiones nuevas de UniWRT (en GitHub) y OpenWrt (en openwrt.org) y muestra un botón de actualización en la cabecera cuando hay alguna. Nunca se instala nada sin que hagas clic."
+
+msgid "Install upgrade tool"
+msgstr "Instalar la herramienta"
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "Look for new versions now."
+msgstr "Buscar versiones nuevas ahora."
+
+msgid "Maintenance release: fixes for the version you run"
+msgstr "Versión de mantenimiento: correcciones para la versión que usas"
+
+msgid "Never cut the power while it is flashing: that can leave the router unusable."
+msgstr "No cortes nunca la corriente mientras se graba: el router puede quedar inutilizable."
+
+msgid "New release series: bigger changes"
+msgstr "Serie nueva: cambios mayores"
+
+msgid "Not checked yet."
+msgstr "Aún no se ha comprobado."
+
+msgid "OpenWrt %s has no firmware for this model (%s)."
+msgstr "OpenWrt %s no tiene firmware para este modelo (%s)."
+
+msgid "OpenWrt update"
+msgstr "Actualización de OpenWrt"
+
+msgid "Read the release notes: a new series can need changes to your settings or packages."
+msgstr "Lee las notas de la versión: una serie nueva puede requerir cambios en tus ajustes o paquetes."
+
+msgid "The next page is OpenWrt's own Attended Sysupgrade. It builds a firmware with your packages and asks once more before anything is installed."
+msgstr "La página siguiente es Attended Sysupgrade, de OpenWrt. Crea un firmware con tus paquetes y vuelve a preguntar antes de instalar nada."
+
+msgid "The router restarts, and your network and internet are down for a few minutes."
+msgstr "El router se reinicia y te quedas sin red ni internet unos minutos."
+
+msgid "This UniWRT version is not tested with OpenWrt %s (tested with: %s). Wait for a UniWRT update first."
+msgstr "Esta versión de UniWRT no está probada con OpenWrt %s (probada con: %s). Espera antes a una actualización de UniWRT."
+
+msgid "This needs OpenWrt's own upgrade tool, luci-app-attendedsysupgrade, which is not installed. Install it on the next page, then come back here."
+msgstr "Hace falta la herramienta de OpenWrt luci-app-attendedsysupgrade, que no está instalada. Instálala en la página siguiente y vuelve aquí."
+
+msgid "This replaces the router's firmware"
+msgstr "Esto reemplaza el firmware del router"
+
+msgid "UniWRT and OpenWrt"
+msgstr "UniWRT y OpenWrt"
+
+msgid "UniWRT is installed as a package, which OpenWrt's build server does not know, so the firmware request would fail. Run the UniWRT installer over SSH once to switch to the standalone install."
+msgstr "UniWRT está instalado como paquete, que el servidor de OpenWrt no conoce, así que la petición de firmware fallaría. Ejecuta el instalador de UniWRT por SSH una vez para pasar a la instalación independiente."
+
+msgid "Update OpenWrt"
+msgstr "Actualizar OpenWrt"
+
+msgid "Update UniWRT"
+msgstr "Actualizar UniWRT"
+
+msgid "Update available: %s"
+msgstr "Actualización disponible: %s"
+
+msgid "Update to %s"
+msgstr "Actualizar a %s"
+
+msgid "You have %s."
+msgstr "Tienes %s."
+
+msgid "automatic checks are off"
+msgstr "comprobación automática desactivada"
+
+msgid "checks every day at 12 am"
+msgstr "comprueba cada día a las 12 de la noche"
+
+msgid "could not check"
+msgstr "no se pudo comprobar"
+
+msgid "development build, not checked"
+msgstr "versión de desarrollo, no se comprueba"
+
+msgid "not checked yet"
+msgstr "aún sin comprobar"
+
+msgid "up to date"
+msgstr "al día"

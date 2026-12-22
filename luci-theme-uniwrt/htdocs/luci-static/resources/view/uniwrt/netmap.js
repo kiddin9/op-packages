@@ -146,6 +146,14 @@ function fmtRate(bps) {
 	if (bps >= 1e3) return Math.round(bps / 1e3) + ' kbps';
 	return Math.round(bps) + ' bps';
 }
+function fmtBytes(b) {
+	if (b == null) return '–';
+	/* 1024-based, like the Overview's totals */
+	if (b >= 1099511627776) return (b / 1099511627776).toFixed(2) + ' TB';
+	if (b >= 1073741824) return (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 2) + ' GB';
+	if (b >= 1048576) return (b / 1048576).toFixed(b >= 104857600 ? 0 : 1) + ' MB';
+	return Math.round(b / 1024) + ' KB';
+}
 function fmtDur(s) {
 	if (!s && s !== 0) return '–';
 	var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
@@ -350,7 +358,7 @@ return view.extend({
 					var bytes = ((s.rx || {}).bytes || 0) + ((s.tx || {}).bytes || 0);
 					var r = self.rate('sta:' + mac, bytes, t);
 					seen[mac] = true;
-					g.clients.push({ mac: mac, wifi: true, signal: s.signal, conn: s.connected_time, inactive: s.inactive,
+					g.clients.push({ mac: mac, wifi: true, down: (s.tx || {}).bytes || 0, up: (s.rx || {}).bytes || 0, signal: s.signal, conn: s.connected_time, inactive: s.inactive,
 					                 txr: (s.tx || {}).rate, rxr: (s.rx || {}).rate, rate: r });
 					g.rate += r || 0;
 				});
@@ -365,15 +373,16 @@ return view.extend({
 			if (!wired[n.name]) {
 				var dev = devs[n.dev] || {};
 				var ports = ((board.network || {})[n.name] || {}).ports || dev.ports || [];
-				var rate = 0, portRate = {};
+				var rate = 0, portRate = {}, portUse = {};
 				ports.forEach(function(p) {
 					var pd = devs[p];
 					if (!pd || !pd.stats || pd.wireless) return;
 					portRate[p] = self.rate('port:' + p, (pd.stats.rx_bytes || 0) + (pd.stats.tx_bytes || 0), t) || 0;
+					portUse[p] = { down: pd.stats.tx_bytes || 0, up: pd.stats.rx_bytes || 0 };   /* sent out of the port = downloaded by the device */
 					if (p !== uplinkPort) rate += portRate[p];   /* uplink traffic is already the top link */
 				});
 				wired[n.name] = { id: 'net:' + n.name, kind: 'wired', title: n.name === 'lan' ? _('LAN') : n.name.toUpperCase(),
-				                  sub: n.addr + '/' + n.mask, up: true, clients: [], rate: rate, portRate: portRate, br: n.dev,
+				                  sub: n.addr + '/' + n.mask, up: true, clients: [], rate: rate, portRate: portRate, portUse: portUse, br: n.dev,
 				                  note: ap && n.uplink && !self.fdbOk[n.dev] && self.tick > 2 ? _('Wired devices can’t be listed here: this firmware does not let the map read the LAN bridge’s port table.') : null,
 				                  ports: ports.filter(function(p) { var pd = devs[p]; return pd && !pd.wireless && !WIFI_IF.test(p); })
 				                              .map(function(p) { var pd = devs[p]; return { name: p, uplink: p === uplinkPort, up: pd.link ? !!pd.link.carrier : !!pd.up, speed: pd.link && pd.link.speed }; }) };
@@ -412,7 +421,11 @@ return view.extend({
 			var g = wired[k], perPort = {};
 			g.clients.forEach(function(c) { if (c.port) perPort[c.port] = (perPort[c.port] || 0) + 1; });
 			/* a port with a single device behind it: that port's traffic is the device's */
-			g.clients.forEach(function(c) { if (c.port && perPort[c.port] === 1 && g.portRate[c.port] != null) c.rate = g.portRate[c.port]; });
+			g.clients.forEach(function(c) {
+				if (!c.port || perPort[c.port] !== 1 || g.portRate[c.port] == null) return;
+				c.rate = g.portRate[c.port];
+				c.down = g.portUse[c.port].down; c.up = g.portUse[c.port].up;
+			});
 			groups.push(g);
 		});
 
@@ -434,7 +447,10 @@ return view.extend({
 			g.clients.sort(function(a, b) { return (b.rate || 0) - (a.rate || 0) || String(a.label).localeCompare(b.label); });
 		});
 
-		return { wan: wan, wanRate: wanRate, groups: groups, total: total, nwifi: nwifi, ap: ap, gw: gw, uplinkPort: uplinkPort };
+		/* a PPP connection's counters start again whenever it reconnects */
+		var use = wanDev && wanDev.stats ? { down: wanDev.stats.rx_bytes || 0, up: wanDev.stats.tx_bytes || 0,
+			since: !ap && /^ppp/.test(String(wan.l3_device || '')) ? wan.uptime : null } : null;
+		return { use: use, wan: wan, wanRate: wanRate, groups: groups, total: total, nwifi: nwifi, ap: ap, gw: gw, uplinkPort: uplinkPort };
 	},
 
 	/* --------------------------------------------------------------- render */
@@ -462,7 +478,17 @@ return view.extend({
 					E('span', { 'class': 'u-nm-dot' }), _('idle')
 				])
 			]),
-			E('div', { 'class': 'u-nm-tree', 'id': 'u-nm-tree' })
+			E('div', { 'class': 'u-nm-tree', 'id': 'u-nm-tree' }),
+			E('div', { 'class': 'u-nm-info', 'id': 'u-nm-info', 'hidden': 'hidden' }, [
+				E('section', { 'class': 'u-card' }, [
+					E('div', { 'class': 'u-nm-info-head' }, [ E('b', {}, [ _('Data used by device') ]), E('span', {}, [ _('Wi-Fi: since the device connected · wired: since the router started') ]) ]),
+					E('div', { 'id': 'u-nm-use' })
+				]),
+				E('section', { 'class': 'u-card' }, [
+					E('div', { 'class': 'u-nm-info-head' }, [ E('b', {}, [ _('At a glance') ]) ]),
+					E('div', { 'id': 'u-nm-glance' })
+				])
+			])
 		]);
 
 		var refresh = function() {
@@ -482,7 +508,7 @@ return view.extend({
 			var root = this.root;
 			new IntersectionObserver(function(entries) {
 				root.classList.toggle('u-nm-paused', !entries[entries.length - 1].isIntersecting);
-			}).observe(root.lastChild);   /* the tree: lines and device lanes */
+			}).observe(root.querySelector('.u-nm-tree'));   /* the tree: lines and device lanes */
 		}
 
 		var t;
@@ -502,6 +528,95 @@ return view.extend({
 			+ (m.wan ? 'w' : '') + (m.ap ? 'a' + m.gw : '');
 		if (sig !== this.sig) { this.sig = sig; this.build(m); }
 		else this.refreshValues(m);
+		this.usage(m);
+	},
+
+	/* data totals and the cards below the map, from the same counters the map
+	   already reads; rows are kept per device and updated in place */
+	usage: function(m) {
+		var self = this, info = document.getElementById('u-nm-info'), use = document.getElementById('u-nm-use'), root = this.root;
+		if (!info || !use) return;
+		var set = function(e, txt) { if (e && e.textContent !== txt) e.textContent = txt; };
+		var tot = root.querySelector('[data-node="usage"]');
+		if (tot) {
+			tot.hidden = !m.use;
+			if (m.use) {
+				set(tot.querySelector('.is-total'), fmtBytes(m.use.down + m.use.up));
+				set(tot.querySelector('.is-down'), fmtBytes(m.use.down));
+				set(tot.querySelector('.is-up'), fmtBytes(m.use.up));
+				set(tot.querySelector('.is-since'), m.use.since != null ? _('connected for %s').format(fmtDur(m.use.since)) : _('since the router started'));
+			}
+		}
+
+		var all = [], unknown = 0;
+		m.groups.forEach(function(g) { g.clients.forEach(function(c) { if (c.down != null) all.push({ c: c, g: g, b: c.down + c.up }); else unknown++; }); });
+		info.hidden = !m.total;
+		all.sort(function(a, b) { return b.b - a.b; });
+		var sum = all.reduce(function(n, x) { return n + x.b; }, 0), max = all.length ? all[0].b || 1 : 1;
+		var shown = this.useAll ? all : all.slice(0, 8), old = {}, kids = [];
+		Array.prototype.forEach.call(use.children, function(e) { if (e.dataset.mac) old[e.dataset.mac] = e; });
+		shown.forEach(function(x) {
+			var c = x.c, key = c.type + c.label, e = old[c.mac];
+			if (!e || e.dataset.key !== key) {
+				e = E('button', { 'type': 'button', 'class': 'u-nm-use', 'data-mac': c.mac, 'data-key': key, 'click': function() { self.details(c.mac); } }, [
+					icon(c.type),
+					E('span', { 'class': 'u-nm-use-main' }, [
+						E('span', { 'class': 'u-nm-use-name' }, [ E('b', {}, [ c.label ]), E('em', {}, [ '' ]) ]),
+						E('span', { 'class': 'u-nm-use-bar' }, [ E('i'), E('i') ])
+					]),
+					E('span', { 'class': 'u-nm-use-num' }, [ E('b', {}, [ '' ]), E('span', {}, [ '' ]) ])
+				]);
+			}
+			set(e.querySelector('em'), x.g.title + (c.wifi ? ' · ' + fmtDur(c.conn) : ' · ' + c.port));
+			set(e.querySelector('.u-nm-use-num b'), fmtBytes(x.b));
+			set(e.querySelector('.u-nm-use-num span'), '↓ ' + fmtBytes(c.down) + '  ↑ ' + fmtBytes(c.up));
+			var bar = e.querySelectorAll('.u-nm-use-bar i');
+			bar[0].style.width = (100 * c.down / max).toFixed(1) + '%';
+			bar[1].style.width = (100 * c.up / max).toFixed(1) + '%';
+			kids.push(e);
+		});
+		if (all.length > 8 || unknown) {
+			var foot = E('div', { 'class': 'u-nm-use-foot' });
+			if (all.length > 8) foot.appendChild(E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': function() { self.useAll = !self.useAll; self.usage(self.last); } },
+				[ this.useAll ? _('Show fewer') : _('Show all %d').format(all.length) ]));
+			if (unknown) foot.appendChild(E('span', {}, [ N_(unknown, '%d wired device shares a port, so its usage cannot be measured.', '%d wired devices share a port, so their usage cannot be measured.').format(unknown) ]));
+			var was = use.querySelector('.u-nm-use-foot');
+			/* keep the old footer while it says the same, so its button stays clickable */
+			kids.push(was && was.textContent === foot.textContent ? was : foot);
+		}
+		if (!all.length) kids.push(E('div', { 'class': 'u-nm-empty' }, [ _('No usage figures yet.') ]));
+		if (kids.length !== use.children.length || kids.some(function(k, i) { return use.children[i] !== k; }))
+			use.replaceChildren.apply(use, kids);
+
+		/* at a glance */
+		var wifi = all.filter(function(x) { return x.c.wifi; }), pick = function(list, val) {
+			return list.reduce(function(a, x) { var v = val(x.c); return v != null && (!a || v > a.v) ? { v: v, x: x } : a; }, null); };
+		var rows = [], who = function(x) { return x.c.label; };
+		rows.push([ _('Measured in total'), fmtBytes(sum) ]);
+		var top = all[0];
+		if (top && sum > 0) rows.push([ _('Biggest user'), who(top) + ' · ' + Math.round(100 * top.b / sum) + '%' ]);
+		var now = pick(all, function(c) { return c.rate >= 8000 ? c.rate : null; });
+		rows.push([ _('Busiest now'), now ? who(now.x) + ' · ' + fmtRate(now.v) : _('All quiet') ]);
+		var up = pick(all, function(c) { return c.up || null; });
+		if (up) rows.push([ _('Most uploaded'), who(up.x) + ' · ' + fmtBytes(up.v) ]);
+		var longest = pick(wifi, function(c) { return c.conn; }), newest = pick(wifi, function(c) { return c.conn != null ? -c.conn : null; });
+		if (longest && wifi.length > 1) {
+			rows.push([ _('Connected longest'), who(longest.x) + ' · ' + fmtDur(longest.v) ]);
+			rows.push([ _('Joined last'), who(newest.x) + ' · ' + _('%s ago').format(fmtDur(-newest.v)) ]);
+		}
+		if (wifi.length) {
+			var weak = wifi.filter(function(x) { return x.c.signal < -75; }).sort(function(a, b) { return a.c.signal - b.c.signal; });
+			rows.push([ _('Weak Wi-Fi signal'), weak.length ? weak.slice(0, 3).map(function(x) { return who(x) + ' (' + x.c.signal + ' dBm)'; }).join(', ') + (weak.length > 3 ? ' +' + (weak.length - 3) : '') : _('None'), weak.length ? 'warn' : 'ok' ]);
+		}
+		var ports = [];
+		m.groups.forEach(function(g) { (g.ports || []).forEach(function(p) { if (!ports.some(function(q) { return q.name === p.name; })) ports.push(p); }); });
+		if (ports.length) rows.push([ _('LAN ports in use'), _('%d of %d').format(ports.filter(function(p) { return p.up; }).length, ports.length) ]);
+		var gl = document.getElementById('u-nm-glance'), sig = rows.map(function(r) { return r[0]; }).join('|');
+		if (gl.dataset.sig !== sig) {
+			gl.dataset.sig = sig;
+			gl.replaceChildren.apply(gl, rows.map(function(r) { return E('div', { 'class': 'u-kv' }, [ E('span', { 'class': 'k' }, [ r[0] ]), E('span', { 'class': 'v' }, [ '' ]) ]); }));
+		}
+		rows.forEach(function(r, i) { var v = gl.children[i].lastChild; set(v, r[1]); v.setAttribute('data-level', r[2] || ''); });
 	},
 
 	build: function(m) {
@@ -527,6 +642,12 @@ return view.extend({
 				icon(m.ap ? 'network' : 'router', 'u-nm-node-ico'),
 				E('div', { 'class': 'u-nm-node-title' }, [ (this.board.model || {}).name || 'OpenWrt' ]),
 				E('div', { 'class': 'u-nm-node-sub' }, [ m.ap ? _('Access point') + ' · ' + (((wan['ipv4-address'] || [])[0] || {}).address || '') : _('Router') ])
+			]),
+			E('div', { 'class': 'u-nm-node u-nm-total', 'data-node': 'usage', 'hidden': 'hidden' }, [
+				E('div', { 'class': 'u-nm-node-sub' }, [ m.ap ? _('Data through this access point') : _('Internet data used') ]),
+				E('div', { 'class': 'is-total' }),
+				E('div', { 'class': 'u-nm-total-row' }, [ E('span', {}, [ '↓ ', E('span', { 'class': 'is-down' }) ]), E('span', {}, [ '↑ ', E('span', { 'class': 'is-up' }) ]) ]),
+				E('div', { 'class': 'u-nm-node-sub is-since' })
 			])
 		]));
 		this.ap = m.ap;
@@ -689,6 +810,7 @@ return view.extend({
 					c.wifi && c.txr ? row(_('Link rate'), fmtRate(c.txr * 1000) + ' ↓ / ' + fmtRate(c.rxr * 1000) + ' ↑') : '',
 					c.wifi ? row(_('Connected for'), fmtDur(c.conn)) : '',
 					row(_('Traffic now'), c.wifi ? (fmtRate(c.rate) || '–') : _('shown per port for wired devices')),
+					c.down != null ? row(_('Data used'), fmtBytes(c.down + c.up) + ' (↓ ' + fmtBytes(c.down) + ' / ↑ ' + fmtBytes(c.up) + ') · ' + (c.wifi ? _('since it connected') : _('since the router started'))) : '',
 					row(_('Detected as'), (TYPE_NAME[c.auto] || '') + ' — ' + c.reason)
 				])
 			]),

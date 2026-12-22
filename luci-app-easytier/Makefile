@@ -8,7 +8,7 @@ include $(TOPDIR)/rules.mk
 -include $(dir $(lastword $(MAKEFILE_LIST)))../version.mk
 
 PKG_VERSION:=$(or $(EASYTIER_VERSION),2.7.0)
-PKG_RELEASE:=15
+PKG_RELEASE:=16
 
 PKG_PO_VERSION:=$(PKG_VERSION)
 
