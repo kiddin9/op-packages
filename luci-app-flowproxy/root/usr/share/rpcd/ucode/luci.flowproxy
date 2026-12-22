@@ -40,24 +40,49 @@ function validate_chnroute_path(p) {
 	return target;
 }
 
-function count_valid_cidrs(content) {
+function is_valid_ipv4_cidr(line) {
+	if (!match(line, /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/))
+		return false;
+	let parts = split(line, '/');
+	let octs = split(parts[0], '.');
+	if (length(octs) != 4)
+		return false;
+	for (let i = 0; i < 4; i++) {
+		let v = int(octs[i]);
+		if (v < 0 || v > 255)
+			return false;
+	}
+	if (length(parts) == 2) {
+		let mask = int(parts[1]);
+		if (mask < 0 || mask > 32)
+			return false;
+	}
+	return true;
+}
+
+function sanitize_cidrs(content) {
 	if (!content)
-		return 0;
+		return { count: 0, cleaned: '' };
 	let lines = split(content, /\r?\n/);
-	let count = 0;
+	let out = [];
 	for (let i = 0; i < length(lines); i++) {
 		let line = safe_trim(lines[i]);
 		if (line == '' || substr(line, 0, 1) == '#')
 			continue;
-		if (match(line, /^([0-9]{1,3}\.){3}[0-9]{1,3}(\/[0-9]{1,2})?$/))
-			count++;
+		if (is_valid_ipv4_cidr(line))
+			push(out, line);
 	}
-	return count;
+	return {
+		count: length(out),
+		cleaned: (length(out) > 0) ? (join('\n', out) + '\n') : ''
+	};
 }
 
 function get_nft_chain_flags() {
 	let tcp_active = false;
 	let udp_active = false;
+	let dns_hijack_active = false;
+	let ipv6_block_active = false;
 	let p = popen('nft -t list table inet ' + NFT_TABLE + ' 2>/dev/null', 'r');
 	if (p) {
 		let out = p.read('all') || '';
@@ -65,9 +90,16 @@ function get_nft_chain_flags() {
 		if (rc === 0 && out != '') {
 			tcp_active = (index(out, 'chain LAN_MARKFLOW_TCP') != -1);
 			udp_active = (index(out, 'chain LAN_MARKFLOW_UDP') != -1);
+			dns_hijack_active = (index(out, 'chain LAN_DNS_HIJACK') != -1);
+			ipv6_block_active = (index(out, 'chain LAN_IPV6_BLOCK') != -1);
 		}
 	}
-	return { tcp: tcp_active, udp: udp_active };
+	return {
+		tcp: tcp_active,
+		udp: udp_active,
+		dns_hijack: dns_hijack_active,
+		ipv6_block: ipv6_block_active
+	};
 }
 
 const methods = {
@@ -75,6 +107,7 @@ const methods = {
 		call: function() {
 			let uci_cursor = cursor();
 			let monitor_enabled = int(uci_cursor.get(UCI_CONFIG, 'global', 'monitor_enabled') || '0');
+			let dns_proxy_enabled = int(uci_cursor.get(UCI_CONFIG, 'global', 'dns_proxy_enabled') || '0');
 
 			let is_running = access(STATE_FILE, 'f');
 			let is_degraded = access(DEGRADED_FILE, 'f');
@@ -144,14 +177,18 @@ const methods = {
 
 			let proxy_server_ip_addr = uci_cursor.get(UCI_CONFIG, 'global', 'proxy_server_ip_addr') || '';
 			let degraded_active = (!real_running && is_degraded && is_running && monitor_enabled && (watchdog_running || in_startup_grace)) ? 1 : 0;
-			let dns_running = (real_running && uci_cursor.get(UCI_CONFIG, 'dns_backup')) ? 1 : 0;
+			let dns_running = (real_running && dns_proxy_enabled == 1 && uci_cursor.get(UCI_CONFIG, 'dns_backup')) ? 1 : 0;
 
 			return {
 				running: (real_running || degraded_active) ? 1 : 0,
 				degraded: degraded_active,
 				dns_running: dns_running,
+				dns_proxy_enabled: dns_proxy_enabled,
+				dns_hijack_active: nft_flags.dns_hijack ? 1 : 0,
+				ipv6_block_active: nft_flags.ipv6_block ? 1 : 0,
 				watchdog_running: watchdog_running ? 1 : 0,
 				enabled: int(uci_cursor.get(UCI_CONFIG, 'global', 'enabled') || '0'),
+				ipv6_mode: uci_cursor.get(UCI_CONFIG, 'global', 'ipv6_mode') || 'ignore',
 				monitor_enabled: monitor_enabled,
 				monitor_interval: int(uci_cursor.get(UCI_CONFIG, 'global', 'monitor_interval') || '5'),
 				proxy_server_ip_addr: proxy_server_ip_addr,
@@ -237,6 +274,8 @@ const methods = {
 							push(dns_lines, 'noresolv: ' + s.noresolv);
 						if (s.dns_redirect != null)
 							push(dns_lines, 'dns_redirect: ' + s.dns_redirect);
+						if (s.filter_aaaa != null)
+							push(dns_lines, 'filter_aaaa: ' + s.filter_aaaa);
 						if (s.server != null) {
 							let sv = (type(s.server) == 'array') ? join(' ', s.server) : ('' + s.server);
 							push(dns_lines, 'server: ' + replace(sv, '#', ':'));
@@ -269,7 +308,8 @@ const methods = {
 				return { exists: false, lines: 0 };
 
 			let content = readfile(target) || '';
-			return { exists: true, lines: count_valid_cidrs(content) };
+			let parsed = sanitize_cidrs(content);
+			return { exists: true, lines: parsed.count };
 		}
 	},
 
@@ -302,25 +342,32 @@ const methods = {
 			}
 
 			let content = readfile(tmp_file) || '';
-			let valid_lines = count_valid_cidrs(content);
-			if (valid_lines < 10) {
-				unlink(tmp_file);
+			unlink(tmp_file);
+
+			let parsed = sanitize_cidrs(content);
+			if (parsed.count < 10) {
 				return { success: false, error: 'Downloaded content is not a valid IPv4 CIDR list' };
 			}
 
-			let replaced = rename(tmp_file, target);
-			if (!replaced) {
-				// 跨文件系统（/tmp -> /usr/share）时在目标同目录写入临时文件再原子 rename
-				let target_tmp = target + '.tmp.' + time() + '_' + tmp_seq;
-				let ok = writefile(target_tmp, content);
-				unlink(tmp_file);
-				if (!ok || !rename(target_tmp, target)) {
-					if (access(target_tmp)) unlink(target_tmp);
-					return { success: false, error: 'Failed to write target file' };
-				}
+			// 写入清洗后的标准 CIDR 列表，目标同目录原子 rename
+			let target_tmp = target + '.tmp.' + time() + '_' + tmp_seq;
+			let ok = writefile(target_tmp, parsed.cleaned);
+			if (!ok || !rename(target_tmp, target)) {
+				if (access(target_tmp)) unlink(target_tmp);
+				return { success: false, error: 'Failed to write target file' };
 			}
 
-			return { success: true, lines: valid_lines };
+			// 服务在线且未降级时自动原子热重载 nftables 规则，无需手动重启
+			let reloaded = false;
+			if (access(STATE_FILE, 'f') && !access(DEGRADED_FILE, 'f')) {
+				let reload_rc = system([
+					'/bin/sh', '-c',
+					'. /usr/share/flowproxy/common.sh && acquire_lock 15 && { [ -f "$STATE_FILE" ] && [ ! -f "$DEGRADED_FILE" ] && apply_nft_rules; rc=$?; release_lock; exit $rc; }'
+				]);
+				reloaded = (reload_rc === 0);
+			}
+
+			return { success: true, lines: parsed.count, reloaded: reloaded };
 		}
 	},
 

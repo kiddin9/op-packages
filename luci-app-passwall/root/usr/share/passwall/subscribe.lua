@@ -804,9 +804,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		-- if ssr_group then result.ssr_group = ssr_group end
 		result.remarks = base64Decode(params.remarks)
 	elseif szType == 'vmess' then
-		if sub_vmess_type == "sing-box" and has_singbox then
+		if (sub_vmess_type == "sing-box" and has_singbox) or (not has_xray and has_singbox) then
 			result.type = 'sing-box'
-		elseif sub_vmess_type == "xray" and has_xray then
+		elseif (sub_vmess_type == "xray" and has_xray) or has_xray then
 			result.type = "Xray"
 		else
 			log("跳过 VMess 节点，因未适配到 VMess 核心程序，或未正确设置节点使用类型。")
@@ -877,6 +877,13 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		-- (splithttp). Normalize to 'raw' + guise 'http' so the tcp_guise
 		-- block below handles it; the server otherwise replies HTTP 400.
 		-- 'h2' still maps to xhttp (Xray dropped the standalone h2 transport).
+		local _vnet = string.lower(tostring(info.net or ""))
+		if ({ xhttp = true, splithttp = true, kcp = true, mkcp = true })[_vnet] and result.type ~= "Xray" and has_xray then
+			result.type = "Xray"
+		elseif _vnet == "quic" and result.type == "Xray" and has_singbox then
+			result.type = "sing-box"
+		end
+		if _vnet == "splithttp" then info.net = "xhttp" end
 		if info.net == 'http' and result.type == "Xray" then
 			info.net = "raw"
 			info.type = "http"
@@ -927,6 +934,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if info.net == 'xhttp' then
 			result.xhttp_host = info.host
 			result.xhttp_path = info.path
+			result.xhttp_mode = info.mode or "auto"
 		end
 		if info.net == 'httpupgrade' then
 			result.httpupgrade_host = info.host
@@ -1112,6 +1120,12 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 
 			if params.type then
 				params.type = string.lower(params.type)
+				if params.type == "splithttp" then params.type = "xhttp" end
+				if ({ xhttp = true, kcp = true, mkcp = true })[params.type] and result.type ~= "Xray" and has_xray then
+					result.type = "Xray"
+				elseif params.type == "quic" and result.type == "Xray" and has_singbox then
+					result.type = "sing-box"
+				end
 				if result.type == "sing-box" and params.type == "raw" then
 					params.type = "tcp"
 				elseif result.type == "Xray" and params.type == "tcp" then
@@ -1241,10 +1255,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 		end
 	elseif szType == "trojan" then
-		if sub_trojan_type == "sing-box" and has_singbox then
+		if (sub_trojan_type == "sing-box" and has_singbox) or (not has_xray and has_singbox) then
 			result.type = 'sing-box'
 			result.protocol = 'trojan'
-		elseif sub_trojan_type == "xray" and has_xray then
+		elseif (sub_trojan_type == "xray" and has_xray) or has_xray then
 			result.type = 'Xray'
 			result.protocol = 'trojan'
 		else
@@ -1302,6 +1316,12 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 
 			if not params.type then params.type = "tcp" end
 			params.type = string.lower(params.type)
+			if params.type == "splithttp" then params.type = "xhttp" end
+			if ({ xhttp = true, kcp = true, mkcp = true })[params.type] and result.type ~= "Xray" and has_xray then
+				result.type = "Xray"
+			elseif params.type == "quic" and result.type == "Xray" and has_singbox then
+				result.type = "sing-box"
+			end
 			if result.type == "sing-box" and params.type == "raw" then
 				params.type = "tcp"
 			elseif result.type == "Xray" and params.type == "tcp" then
@@ -1353,6 +1373,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			if params.type == 'xhttp' then
 				result.xhttp_host = params.host
 				result.xhttp_path = params.path
+				result.xhttp_mode = params.mode or "auto"
+				result.use_xhttp_extra = (params.extra and params.extra ~= "") and "1" or nil
+				result.xhttp_extra = (params.extra and params.extra ~= "") and api.base64Encode(params.extra) or nil
 			end
 			if params.type == 'httpupgrade' then
 				result.httpupgrade_host = params.host
@@ -1381,9 +1404,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.group = content.airport
 		result.remarks = content.remarks
 	elseif szType == "vless" then
-		if sub_vless_type == "sing-box" and has_singbox then
+		if (sub_vless_type == "sing-box" and has_singbox) or (not has_xray and has_singbox) then
 			result.type = 'sing-box'
-		elseif sub_vless_type == "xray" and has_xray then
+		elseif (sub_vless_type == "xray" and has_xray) or has_xray then
 			result.type = "Xray"
 		else
 			log("跳过 VLESS 节点，因未适配到 VLESS 核心程序，或未正确设置节点使用类型。")
@@ -1415,8 +1438,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 
 			if not params.type then params.type = "tcp" end
 			params.type = string.lower(params.type)
+			if params.type == "splithttp" then params.type = "xhttp" end
 			if ({ xhttp=true, kcp=true, mkcp=true })[params.type] and result.type ~= "Xray" and has_xray then
 				result.type = "Xray"
+			elseif params.type == "quic" and result.type == "Xray" and has_singbox then
+				result.type = "sing-box"
 			end
 			if result.type == "sing-box" and params.type == "raw" then
 				params.type = "tcp"
@@ -1597,8 +1623,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.tls_CertByName = params.vcn
 		result.hysteria2_up_mbps = (params.upmbps and tonumber(params.upmbps) and tonumber(params.upmbps) > 0) and params.upmbps or nil
 		result.hysteria2_down_mbps = (params.downmbps and tonumber(params.downmbps) and tonumber(params.downmbps) > 0) and params.downmbps or nil
-		result.hysteria2_hop = params.mport
-		result.hysteria2_hop_interval = params.hopinterval or params["hop-interval"]
+		result.hysteria2_hop = (params.mport and params.mport ~= "") and params.mport or ((params.ports and params.ports ~= "") and params.ports or nil)
+		result.hysteria2_hop_interval = params.hopinterval or params["hop-interval"] or (result.hysteria2_hop and "30" or nil)
 		if params.ech and params.ech ~= "" then
 			result.ech = "1"
 			result.ech_config = params.ech
@@ -1611,8 +1637,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.hysteria2_obfs_MinPacketSize = params.minpacketsize or "512"
 			result.hysteria2_obfs_MaxPacketSize = params.maxpacketsize or "1200"
 		end
-		if (sub_hysteria2_type == "sing-box" and has_singbox) or (sub_hysteria2_type == "xray" and has_xray) then
-			local is_singbox = sub_hysteria2_type == "sing-box" and has_singbox
+		if (sub_hysteria2_type == "sing-box" and has_singbox) or (sub_hysteria2_type == "xray" and has_xray) or (not has_hysteria2 and (has_singbox or has_xray)) then
+			local is_singbox = (sub_hysteria2_type == "sing-box" and has_singbox) or (not has_xray and has_singbox)
 			result.type = is_singbox and 'sing-box' or 'Xray'
 			result.protocol = "hysteria2"
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
@@ -2611,7 +2637,59 @@ local function update_node(manual)
 	return (added_cnt + removed_cnt + conn_mod_cnt + remark_mod_cnt) > 0 or ref_rebound
 end
 
+local SUB_SKIPPED_FILE = "/etc/passwall/sub_skipped.json"
+
+local function load_sub_skipped_map()
+	if not fs.access(SUB_SKIPPED_FILE) then return {} end
+	local raw = fs.readfile(SUB_SKIPPED_FILE)
+	local tbl = (raw and raw ~= "") and jsonParse(raw) or nil
+	return (type(tbl) == "table") and tbl or {}
+end
+
+local function save_sub_skipped_entry(cfgid, skipped_items)
+	if not cfgid or cfgid == "" then return end
+	local all = load_sub_skipped_map()
+	if not skipped_items or #skipped_items == 0 then
+		if all[cfgid] ~= nil then
+			all[cfgid] = nil
+			fs.mkdirr("/etc/passwall")
+			fs.writefile(SUB_SKIPPED_FILE, jsonStringify(all))
+		end
+		return
+	end
+	local reason_idx = {}
+	local reasons = {}
+	local capped = {}
+	for _, it in ipairs(skipped_items) do
+		local r = api.trim(tostring(it.reason or "未知原因"))
+		if r == "" then r = "未知原因" end
+		local idx = reason_idx[r]
+		if idx then
+			reasons[idx].count = reasons[idx].count + 1
+		else
+			reasons[#reasons + 1] = { reason = r, count = 1 }
+			reason_idx[r] = #reasons
+		end
+		if #capped < 80 then
+			capped[#capped + 1] = { name = tostring(it.name or ""), reason = r }
+		end
+	end
+	table.sort(reasons, function(a, b) return a.count > b.count end)
+	all[cfgid] = {
+		count = #skipped_items,
+		updated = os.time(),
+		reasons = reasons,
+		items = capped,
+	}
+	fs.mkdirr("/etc/passwall")
+	fs.writefile(SUB_SKIPPED_FILE, jsonStringify(all))
+end
+
 local function parse_link(raw, add_mode, group, sub_cfg)
+	local skipped_list = {}
+	local function add_skip(name, reason)
+		skipped_list[#skipped_list + 1] = { name = tostring(name or ""), reason = tostring(reason or "") }
+	end
 	if raw and #raw > 0 then
 		local cfgid
 		if sub_cfg then
@@ -2676,19 +2754,27 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 					end
 					-- log(result)
 					if result then
-						if result.error_msg then
-							log('丢弃节点：' .. result.remarks .. " ，原因：" .. result.error_msg)
-						elseif not result.type then
-							log('丢弃节点：' .. result.remarks .. " ，找不到可使用二进制。")
-							-- 过滤无效物理网络节点（回环、全零等非网络出站卡片）
-						elseif (add_mode == "2" and is_filter_keyword(keyword_filter, result.remarks)) or not result.address or result.remarks == "NULL" or result.address == "127.0.0.1" or result.address == "0.0.0.0" or
-								(not datatypes.hostname(result.address) and not (api.is_ip(result.address))) then
-							log('丢弃过滤节点：' .. result.type .. ' 节点，' .. result.remarks)
-						else
-							tinsert(node_list, result)
-						end
 						if add_mode == "2" then
 							get_subscribe_info(cfgid, result.remarks)
+						end
+						local is_info_card = (result.address == "127.0.0.1" or result.address == "0.0.0.0")
+							or (api.is_failover_info_node and api.is_failover_info_node(result.remarks or ""))
+						if result.error_msg then
+							log('丢弃节点：' .. result.remarks .. " ，原因：" .. result.error_msg)
+							if not is_info_card then add_skip(result.remarks, result.error_msg) end
+						elseif not result.type then
+							log('丢弃节点：' .. result.remarks .. " ，找不到可使用二进制。")
+							if not is_info_card then add_skip(result.remarks, "未安装对应核心二进制") end
+							-- 过滤无效物理网络节点（回环、全零等非网络出站卡片）
+						elseif add_mode == "2" and is_filter_keyword(keyword_filter, result.remarks) then
+							log('丢弃过滤节点：' .. result.type .. ' 节点，' .. result.remarks)
+							if not is_info_card then add_skip(result.remarks, "命中关键词过滤规则") end
+						elseif not result.address or result.remarks == "NULL" or result.address == "127.0.0.1" or result.address == "0.0.0.0" or
+								(not datatypes.hostname(result.address) and not (api.is_ip(result.address))) then
+							log('丢弃过滤节点：' .. result.type .. ' 节点，' .. result.remarks)
+							if not is_info_card then add_skip(result.remarks, "服务器地址无效") end
+						else
+							tinsert(node_list, result)
 						end
 					end
 				end, function (err)
@@ -2708,7 +2794,7 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 			end
 		end
 		log('成功解析【' .. group .. '】节点数量：' .. #node_list)
-		return node_list
+		return node_list, skipped_list
 	else
 		if add_mode == "2" then
 			log('获取到的【' .. group .. '】订阅内容为空，可能是订阅地址无效，或是网络问题，请诊断！')
@@ -2738,6 +2824,15 @@ local execute = function()
 			local cfgid = value[".name"]
 			local remark = value.remark or ""
 			local url = value.url or ""
+			if type(unwrap_import_url) == "function" and url ~= "" and not fs.access(url) then
+				local uw = unwrap_import_url(url)
+				if uw and uw.url and uw.url ~= "" then
+					url = uw.url
+					if remark == "" and uw.name and uw.name ~= "" then
+						remark = uw.name
+					end
+				end
+			end
 			local tmp_file, ua, headers
 
 			local url_is_local
@@ -2758,7 +2853,11 @@ local execute = function()
 				return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode)
 				if (return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400) and is_auto_ua then
 					api.remove(tmp_file)
-					return_code, value.http_code, headers = curl(url, tmp_file, "passwall", access_mode)
+					return_code, value.http_code, headers = curl(url, tmp_file, "v2rayN/7.10", access_mode)
+					if return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400 then
+						api.remove(tmp_file)
+						return_code, value.http_code, headers = curl(url, tmp_file, "passwall", access_mode)
+					end
 					is_auto_ua = false
 				end
 				if return_code ~= 0 then
@@ -2779,25 +2878,64 @@ local execute = function()
 					local stdout = f:read("*all")
 					f:close()
 					local rdata = api.trim(stdout)
-					local resv
-					rdata, resv = parseClashNode(rdata, remark, true)
+					local auto_dns_on = (value.sub_auto_dns ~= "0")
+					local resv, c_skip
+					local function fetch_provider_fn(p_url, p_name)
+						local p_tmp = "/tmp/pw_prov_" .. tostring(cfgid or "sub") .. "_" .. api.gen_random_char(6)
+						local p_ua = ua or "clash.meta/v1.19.10"
+						local prc, phc = curl(p_url, p_tmp, p_ua, access_mode)
+						if (prc ~= 0 or (tonumber(phc) or 0) >= 400) and is_auto_ua then
+							api.remove(p_tmp)
+							prc, phc = curl(p_url, p_tmp, "passwall", access_mode)
+						end
+						local p_content = nil
+						if prc == 0 and (tonumber(phc) or 200) < 400 and fs.access(p_tmp) then
+							p_content = fs.readfile(p_tmp)
+						end
+						api.remove(p_tmp)
+						if not p_content or p_content == "" then
+							return nil, "HTTP " .. tostring(phc or prc)
+						end
+						return p_content, nil
+					end
+					rdata, resv, c_skip = parseClashNode(rdata, remark, auto_dns_on, fetch_provider_fn)
 					log_buffer = {}
-					local pnodes = parse_link(rdata, "2", remark, value)
-					return pnodes, resv
+					local pnodes, l_skip = parse_link(rdata, "2", remark, value)
+					local merged_skip = {}
+					for _, s in ipairs(c_skip or {}) do merged_skip[#merged_skip + 1] = s end
+					for _, s in ipairs(l_skip or {}) do merged_skip[#merged_skip + 1] = s end
+					return pnodes, resv, merged_skip
 				end
 
-				local parsed_nodes, resolver = read_and_parse_sub_file()
+				local parsed_nodes, resolver, sub_skipped = read_and_parse_sub_file()
 				if (not parsed_nodes or #parsed_nodes == 0) and not url_is_local and is_auto_ua then
-					api.remove(tmp_file)
-					subscribe_info[cfgid] = nil
-					local rc2, hc2, hd2 = curl(url, tmp_file, "passwall", access_mode)
-					if rc2 == 0 and fs.access(tmp_file) then
-						value.http_code, headers = hc2, hd2
-						parsed_nodes, resolver = read_and_parse_sub_file()
+					for _, fb_ua in ipairs({ "v2rayN/7.10", "passwall" }) do
+						api.remove(tmp_file)
+						subscribe_info[cfgid] = nil
+						local rc2, hc2, hd2 = curl(url, tmp_file, fb_ua, access_mode)
+						if rc2 == 0 and fs.access(tmp_file) then
+							value.http_code, headers = hc2, hd2
+							parsed_nodes, resolver, sub_skipped = read_and_parse_sub_file()
+							if parsed_nodes and #parsed_nodes > 0 then break end
+						end
 					end
 				end
 				if parsed_nodes then
 					value._auto_resolver = resolver
+					if cfgid and cfgid ~= "" and (#parsed_nodes > 0 or (sub_skipped and #sub_skipped > 0)) then
+						save_sub_skipped_entry(cfgid, sub_skipped)
+					end
+					local sub_dns_lbl = ""
+					if resolver then
+						if resolver.domain_resolver_dns_https then
+							sub_dns_lbl = resolver.domain_resolver_dns_https
+						elseif resolver.domain_resolver_dns then
+							sub_dns_lbl = (resolver.domain_resolver or "udp") .. "://" .. resolver.domain_resolver_dns
+						elseif resolver.nodes then
+							sub_dns_lbl = "policy"
+						end
+					end
+					value._sub_dns_lbl = sub_dns_lbl
 					-- 优先提取标准 Clash 订阅响应头中的账户用量与到期时间（不受节点变化与否影响）
 					if headers and headers ~= "" then
 						subscribe_info[cfgid] = parse_clash_sub_info(headers) or subscribe_info[cfgid]
@@ -2874,6 +3012,20 @@ local execute = function()
 		local nodes_changed = update_node(0)
 		local info_changed = update_subscribe_info()
 		local status_changed = false
+		for _, sv in ipairs(subscribe_list) do
+			local cid = sv[".name"]
+			if cid and cid ~= "" and sv._sub_dns_lbl ~= nil and uci_get(cid) then
+				local old_sd = uci_get(cid, "sub_dns") or ""
+				if sv._sub_dns_lbl ~= old_sd then
+					if sv._sub_dns_lbl == "" then
+						uci_del(cid, "sub_dns")
+					else
+						uci_set(cid, "sub_dns", sv._sub_dns_lbl)
+					end
+					status_changed = true
+				end
+			end
+		end
 		for cid, st in pairs(subscribe_status) do
 			if cid ~= "" and uci_get(cid) then
 				if st.last_update and uci_get(cid, "last_update") ~= st.last_update then
@@ -2949,12 +3101,28 @@ elseif arg[1] == "add" then
 	local f = assert(io.open("/tmp/links.conf", 'r'))
 	local raw = f:read('*all')
 	f:close()
-	raw = parseClashNode(raw, arg[2])
+	local function fetch_add_provider(p_url)
+		local p_tmp = "/tmp/pw_add_prov_" .. api.gen_random_char(6)
+		local prc, phc = curl(p_url, p_tmp, "clash.meta/v1.19.10", nil)
+		local p_content = (prc == 0 and (tonumber(phc) or 200) < 400 and fs.access(p_tmp)) and fs.readfile(p_tmp) or nil
+		api.remove(p_tmp)
+		return p_content, (not p_content) and ("HTTP " .. tostring(phc or prc)) or nil
+	end
+	raw = parseClashNode(raw, arg[2], false, fetch_add_provider)
 	parse_link(raw, "1", arg[2])
 	if update_node(1) then uci_save(true) end
 	api.remove("/tmp/links.conf")
 elseif arg[1] == "truncate" then
 	truncate_nodes(arg[2])
+	if arg[2] and arg[2] ~= "" then
+		uci_foreach("subscribe_list", function(s)
+			if s.remark == arg[2] then
+				save_sub_skipped_entry(s[".name"], nil)
+			end
+		end)
+	else
+		api.remove(SUB_SKIPPED_FILE)
+	end
 end
 update_lock:close()
 if restart_required then

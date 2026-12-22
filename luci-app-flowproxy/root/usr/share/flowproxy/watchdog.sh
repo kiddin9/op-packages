@@ -1,5 +1,5 @@
 #!/bin/sh
-# FlowProxy sidecar watchdog daemon (ARP + Ping health probe)
+# FlowProxy sidecar watchdog daemon (ARP/Ping + optional UDP DNS probe & route/nft self-healing)
 
 . /usr/share/flowproxy/common.sh
 
@@ -56,11 +56,15 @@ probe_iface=$(resolve_proxy_iface "" "$proxy_ip")
 interval=$(get_uint_or_default "$(uci -q get "$UCI_CONFIG.global.monitor_interval")" 5 2)
 fail_threshold=$(get_uint_or_default "$(uci -q get "$UCI_CONFIG.global.monitor_fail_threshold")" 3 1)
 recover_threshold=$(get_uint_or_default "$(uci -q get "$UCI_CONFIG.global.monitor_recover_threshold")" 2 1)
+dns_proxy_enabled=$(uci -q get "$UCI_CONFIG.global.dns_proxy_enabled" || echo 0)
+dns_check=$(uci -q get "$UCI_CONFIG.global.monitor_dns_check" || echo 0)
+[ "$dns_proxy_enabled" = "1" ] || dns_check=0
+dns_port=$(uci -q get "$UCI_CONFIG.global.proxy_server_dns_port" || echo 53)
 
 [ -z "$proxy_ip" ] && exit 0
 
 echo "$$" > "$WD_PID_FILE"
-log_msg info "Watchdog started (target=$proxy_ip, iface=$probe_iface, interval=${interval}s, fail=$fail_threshold, recover=$recover_threshold)"
+log_msg info "Watchdog started (target=$proxy_ip, iface=$probe_iface, interval=${interval}s, fail=$fail_threshold, recover=$recover_threshold, dns_check=$dns_check, dns_port=$dns_port)"
 
 # 启动阶段已由 init 完成首次状态建立，进入常规周期轮询
 interruptible_sleep "$interval" || exit 0
@@ -102,12 +106,23 @@ while is_context_valid; do
 			fi
 		else
 			ok_count=0
-			# 在线状态下若内核 nft 表被外部清空，自动自愈恢复
-			if ! is_nft_active; then
+			# 在线状态下自愈检查：nft 表与策略路由表/ip rule
+			need_nft=0
+			need_route=0
+			is_nft_active || need_nft=1
+			is_route_active || need_route=1
+
+			if [ "$need_nft" = "1" ] || [ "$need_route" = "1" ]; then
 				if acquire_lock 0; then
-					if is_context_valid && [ ! -f "$DEGRADED_FILE" ] && ! is_nft_active; then
-						log_msg warn "Watchdog: nftables table missing while online, restoring rules..."
-						restore_nft_rules && add_route
+					if is_context_valid && [ ! -f "$DEGRADED_FILE" ]; then
+						if ! is_nft_active; then
+							log_msg warn "Watchdog: nftables table missing while online, restoring rules..."
+							restore_nft_rules
+						fi
+						if ! is_route_active; then
+							log_msg warn "Watchdog: policy route/rule missing while online, restoring route..."
+							add_route
+						fi
 					fi
 					release_lock
 				fi

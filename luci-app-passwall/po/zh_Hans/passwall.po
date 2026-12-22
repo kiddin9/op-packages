@@ -3796,7 +3796,6 @@ msgstr "游戏联机混合模式（TCP Redirect + UDP/ICMP 虚拟网卡 TUN）"
 msgid "Full Virtual NIC Mode (TCP/UDP/ICMP Sing-Box TUN · No TProxy Module Needed)"
 msgstr "全量虚拟网卡模式（TCP/UDP/ICMP Sing-Box TUN · 免 TProxy 内核模块）"
 
-
 msgid "Live Connections"
 msgstr "实时连接"
 
@@ -4390,3 +4389,840 @@ msgstr "mKCP MTU"
 
 msgid "KCP Seed"
 msgstr "mKCP 混淆密码 (Seed)"
+
+msgid "All 6 Data-Plane & Control-Plane Checks Passed"
+msgstr "6 项数据面与控制面自检全部通过"
+
+msgid "All Remaining Domains"
+msgstr "其余未命中域名"
+
+msgid "Another service is occupying the listening port. Check External DNS Co-op Mode or local Socks/Mixed port settings."
+msgstr "当前监听端口已被其他程序占用，请检查外置 DNS 协同模式或本地 Socks/Mixed 端口设置。"
+
+msgid "Automatically use airport-specific DNS from Clash / Sing-Box subscriptions solely to resolve this subscription's node domains (generic public DNS servers are ignored)."
+msgstr "自动提取 Clash / Sing-Box 订阅中的机场私有 DNS 仅用于解析该订阅的节点域名（自动忽略通用公共 DNS，不影响全局与其他订阅）。"
+
+msgid "Blocked"
+msgstr "未解锁"
+
+msgid "Bootstrap"
+msgstr "节点引导"
+
+msgid "CN Fallback"
+msgstr "大陆兜底"
+
+msgid "Check 'Advanced DNS' settings, ChinaDNS-NG / Dnsmasq status, or External DNS Co-op port conflicts."
+msgstr "请检查「DNS 高级」配置、ChinaDNS-NG / Dnsmasq 运行状态或外置 DNS 协同端口冲突。"
+
+msgid "Check Core logs or restart PassWall."
+msgstr "请查看核心日志或点击重启服务。"
+
+msgid "Check Match"
+msgstr "试一试"
+
+msgid "Check Netflix, Disney+, YouTube, ChatGPT, Gemini & TikTok unlock status"
+msgstr "按需检测当前出口的 Netflix、Disney+、YouTube、ChatGPT、Gemini 与 TikTok 解锁及地区状态"
+
+msgid "Check whether the selected node has invalid TLS/transport parameters or upgrade Sing-Box / Xray to the recommended version."
+msgstr "请检查所选节点的 TLS/传输参数是否合法，或在组件更新中升级 Sing-Box / Xray 至推荐版本。"
+
+msgid "Click 'Restart Service' or run 'One-Click Fault Attribution' in Connections & Diagnostics to inspect the cause."
+msgstr "请点击「重启服务」，或前往「连接与诊断」运行「一键故障定责」定位具体原因。"
+
+msgid "Click 'Restart Service' to rebuild firewall / psw-tun rules, or check kmod-tun / TProxy modules."
+msgstr "请点击「重启服务」重建防火墙与 psw-tun 规则表，或检查 kmod-tun / TProxy 内核模块。"
+
+msgid "Click to filter connections by this step"
+msgstr "点击按此分流步骤筛选连接列表"
+
+msgid "Co-op Entry"
+msgstr "协同入口"
+
+msgid "Core Rejected Generated Configuration"
+msgstr "核心拒绝了当前生成的配置"
+
+msgid "Core connections · excludes kernel fast-path"
+msgstr "核心连接统计 · 不含防火墙内核直通流量"
+
+msgid "Current Outbound Node Cannot Reach Overseas Targets"
+msgstr "当前出站节点无法连通海外目标"
+
+msgid "Custom Lists"
+msgstr "自定义列表"
+
+msgid "Deduplicate Nodes"
+msgstr "清理重复"
+
+msgid "Derived automatically in actual matching order from your active configuration"
+msgstr "根据当前生效配置按真实匹配先后顺序自动推导"
+
+msgid "Direct anti-loop resolution"
+msgstr "直连防回环解析"
+
+msgid "Direct resolution"
+msgstr "本地直连解析"
+
+msgid "Domestic direct CDN resolution"
+msgstr "国内就近 CDN 直连解析"
+
+msgid "Dynamic Pool"
+msgstr "动态优选池"
+
+msgid "Enable PassWall on 'Overview & Basic' before running live fault attribution."
+msgstr "请先在「总览与基本设置」开启主开关后再运行实时故障定责。"
+
+msgid "Encrypted via Default Outbound"
+msgstr "经默认代理出站远程加密解析"
+
+msgid "End-to-End Overseas Proxy"
+msgstr "海外代理端到端连通"
+
+msgid "Exact"
+msgstr "仅精确匹配"
+
+msgid "Exclusive"
+msgstr "专属"
+
+msgid "Export Redacted Diagnostics"
+msgstr "导出脱敏诊断包"
+
+msgid "Exports config summary, generated runtime JSON, firewall rules, and recent logs while automatically scrubbing all subscription URLs, server addresses, keys, passwords, and public IPs for safe issue reporting."
+msgstr "一键打包配置结构摘要、实际生成的运行 JSON、防火墙规则及最近日志，并自动脱敏所有订阅链接、服务器地址、密钥、密码与公网 IP，便于安全反馈问题。"
+
+msgid "Failed to generate diagnostics package!"
+msgstr "生成脱敏诊断包失败！"
+
+msgid "Failed to scan duplicate nodes."
+msgstr "扫描重复节点失败。"
+
+msgid "Fault attribution check failed."
+msgstr "故障定责自检执行失败。"
+
+msgid "Highest-priority user domain overrides"
+msgstr "最高优先级自定义域名规则"
+
+msgid "Hybrid custom list priority"
+msgstr "混合模式前置列表优先"
+
+msgid "In Use"
+msgstr "使用中"
+
+msgid "Install kmod-nft-tproxy / iptables-mod-tproxy if transparent UDP forwarding fails."
+msgstr "若透明 UDP 转发异常，请安装 kmod-nft-tproxy 或 iptables-mod-tproxy 模块。"
+
+msgid "Install kmod-tun or switch Transparent Proxy Engine back to Standard Mode in 'Forwarding Settings'."
+msgstr "请安装 kmod-tun 内核模块，或在「转发配置」中切换回标准模式。"
+
+msgid "Install sing-box or check Component Binary Paths in 'System & Advanced -> App Update'."
+msgstr "请安装 sing-box，或在「系统与高级 -> 组件更新」检查组件二进制路径。"
+
+msgid "Install xray-core or switch node type to Sing-Box."
+msgstr "请安装 xray-core，或将节点类型切换为 Sing-Box。"
+
+msgid "Keep"
+msgstr "保留"
+
+msgid "LAN & Private Network"
+msgstr "局域网与私有网段"
+
+msgid "Live DNS Query Path"
+msgstr "当前 DNS 实际查询路径"
+
+msgid "Live Test"
+msgstr "实测诊断"
+
+msgid "Local Proxy Works, But Transparent Firewall / TUN Table Is Incomplete"
+msgstr "本地代理端口正常，但透明防火墙 / TUN 规则栈不完整"
+
+msgid "Local Proxy or DNS Port Conflict"
+msgstr "本地代理或分流 DNS 端口冲突"
+
+msgid "Local Shunt DNS"
+msgstr "本地分流 DNS"
+
+msgid "Local Shunt DNS Failed to Answer"
+msgstr "本地分流 DNS 无响应"
+
+msgid "Media & AI Unlock"
+msgstr "流媒体与 AI 解锁"
+
+msgid "Merge & Remove Duplicates"
+msgstr "合并并清理重复项"
+
+msgid "Nearest domestic CDN · Zero pollution leak"
+msgstr "国内就近 CDN 解析 · 零污染泄露"
+
+msgid "No Valid Outbound Node Selected"
+msgstr "未选择有效的出站代理节点"
+
+msgid "No duplicate nodes found. Every node has distinct connection parameters."
+msgstr "未发现重复节点，当前所有节点的连接参数均不相同。"
+
+msgid "No port-53 hijack · Keeps real LAN client IP"
+msgstr "跳过 53 端口劫持 · 保留局域网真实客户端 IP"
+
+msgid "Node Server Reachability"
+msgstr "节点服务器连通性"
+
+msgid "Nodes with identical protocol, address, port, credentials, and TLS/transport parameters are grouped below. Active or manual nodes are kept first, and all shunt/group references are rebound automatically."
+msgstr "以下分组内的节点具有完全相同的协议、地址、端口、凭据及 TLS/传输参数。系统优先保留正在使用或手动添加的节点，并自动重绑定所有分流与策略组引用。"
+
+msgid "One-Click Fault Attribution"
+msgstr "一键故障定责"
+
+msgid "Originals Only"
+msgstr "仅自制剧"
+
+msgid "PassWall Main Switch Is Off"
+msgstr "PassWall 主开关当前处于关闭状态"
+
+msgid "PassWall is currently stopped. Start the service first to test unlock status."
+msgstr "PassWall 当前未启动，请先启动服务后再检测解锁状态。"
+
+msgid "Pre-Match Lists"
+msgstr "前置列表"
+
+msgid "Probing streaming & AI regional unlock status..."
+msgstr "正在并发检测流媒体与 AI 落地解锁状态..."
+
+msgid "Proxy Core Is Not Running"
+msgstr "代理核心进程未运行"
+
+msgid "Proxy Core Process"
+msgstr "代理核心进程"
+
+msgid "Proxy Core Process Not Running"
+msgstr "代理核心进程未运行"
+
+msgid "Proxy Node Server Domains"
+msgstr "代理节点服务器域名"
+
+msgid "Reachable"
+msgstr "可达"
+
+msgid "Redacted Diagnostics Report"
+msgstr "脱敏诊断报告"
+
+msgid "Remove copies"
+msgstr "移除副本"
+
+msgid "Retest"
+msgstr "重测"
+
+msgid "Return-to-China proxy DNS"
+msgstr "海外回国远程解析"
+
+msgid "Reverted the previous quick rule change."
+msgstr "已撤销上一次快捷分流规则变更。"
+
+msgid "Routed via each matched rule's outbound (Direct rules use Direct DNS)"
+msgstr "按命中规则各自的出站隔离解析（直连规则走直连 DNS）"
+
+msgid "Router direct internet test failed. Check PPPoE/WAN gateway, optical modem, or upstream router connectivity first."
+msgstr "路由器不经代理的物理外网直连测试失败，请先检查 WAN 口拨号、光猫或上级路由网络。"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Running 6-dimension parallel fault attribution (WAN / Core / DNS / Firewall / Node / Overseas Proxy)..."
+msgstr "正在并发执行 6 维故障定责自检（物理 WAN / 核心进程 / 分流 DNS / 透明防火墙 / 节点入口 / 海外连通）..."
+
+msgid "Scanning nodes by canonical connection fingerprint..."
+msgstr "正在按规范化连接参数指纹扫描重复节点..."
+
+msgid "Select an available proxy node or import a subscription in 'Nodes & Subscriptions'."
+msgstr "请在「节点与订阅」中导入订阅或选择一个可用代理节点。"
+
+msgid "Simple Shunt Domain Channels (%d active)"
+msgstr "简洁分流域名通道（已启用 %d 条）"
+
+msgid "Sing-Box Core Binary Missing"
+msgstr "未检测到 Sing-Box 核心程序"
+
+msgid "Skipped"
+msgstr "跳过"
+
+msgid "Skipped Entries"
+msgstr "跳过条目"
+
+msgid "Skipped Subscription Entries"
+msgstr "订阅解析跳过明细"
+
+msgid "Stopped"
+msgstr "未运行"
+
+msgid "Subscription Exclusive DNS"
+msgstr "订阅专属 DNS"
+
+msgid "TProxy Kernel Module Not Detected"
+msgstr "未检测到 TProxy 透明代理内核模块"
+
+msgid "TUN Kernel Module (/dev/net/tun) Missing"
+msgstr "缺少 TUN 虚拟网卡内核模块 (/dev/net/tun)"
+
+msgid "Traffic breakdown will populate automatically as connections flow through the core."
+msgstr "产生经核心转发的活动连接后，此处将自动汇总分流占比与高频规则。"
+
+msgid "Transparent Firewall / TUN"
+msgstr "透明防火墙 / TUN 栈"
+
+msgid "Try a Domain / IP"
+msgstr "试一试"
+
+msgid "UDP/Filtered"
+msgstr "UDP / 禁 Ping"
+
+msgid "Unavailable"
+msgstr "不可用"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Undo snapshot expired or unavailable."
+msgstr "撤销快照已过期或不可用。"
+
+msgid "Undone"
+msgstr "已撤销"
+
+msgid "Unlock Check"
+msgstr "解锁检测"
+
+msgid "Unlock check failed"
+msgstr "解锁检测失败"
+
+msgid "Unlocked"
+msgstr "已解锁"
+
+msgid "Unreachable"
+msgstr "不可达"
+
+msgid "Upstream WAN / Broadband Disconnected"
+msgstr "上级 WAN / 宽带外网连接异常"
+
+msgid "Via Proxy"
+msgstr "走代理"
+
+msgid "Via global proxy outbound"
+msgstr "经全局代理出站远程解析"
+
+msgid "WAN / Local ISP DNS"
+msgstr "WAN 口 / 本地运营商 DNS"
+
+msgid "WAN Direct Internet"
+msgstr "物理 WAN 外网直连"
+
+msgid "WAN and Core are alive, but traffic through the current node timed out. Switch nodes via Quick Switch or run subscription update."
+msgstr "物理外网与代理核心均正常，但经当前节点访问海外超时；请在顶栏「快捷切换」更换节点或更新订阅。"
+
+msgid "WAN, Core, DNS, Transparent Firewall, and Overseas Outbound are working normally. If only one specific website fails, test that domain above and pin its rule."
+msgstr "物理 WAN、核心进程、分流 DNS、透明防火墙及海外代理出站全部正常。若仅个别网站打不开，请在上方输入该域名诊断并一键指定分流规则。"
+
+msgid "WebRTC Leak Protection"
+msgstr "WebRTC 真实 IP 防泄露"
+
+msgid "Xray Core Binary Missing"
+msgstr "未检测到 Xray 核心程序"
+
+msgid "e.g. api.openai.com or bilibili.com (zero network packets)"
+msgstr "输入网址或 IP（如 api.openai.com，零网络请求秒级推演）"
+
+msgid "root & subdomains"
+msgstr "主域名及子域名"
+
+msgid "Smart Import (URL / Share Links / YAML / JSON)"
+msgstr "万能导入（订阅 URL / 分享链接 / YAML / JSON）"
+
+msgid "Load File"
+msgstr "加载文件"
+
+msgid "Import"
+msgstr "导入"
+
+msgid "Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, Clash YAML (with proxy-providers), or Sing-Box JSON."
+msgstr "自动识别订阅链接、客户端一键导入协议（clash://、sing-box://、mihomo://、sub://）、节点分享链接、Base64、Clash YAML（含 proxy-providers 外部节点集）或 Sing-Box JSON。"
+
+msgid "Subscription Remark"
+msgstr "订阅备注"
+
+msgid "Auto-extracted from URL or host"
+msgstr "自动从链接参数或域名提取"
+
+msgid "Detected Subscription URL"
+msgstr "已识别订阅链接"
+
+msgid "Protocol Unwrapped"
+msgstr "已解包客户端协议"
+
+msgid "Unrecognized format"
+msgstr "未识别的格式"
+
+msgid "nodes"
+msgstr "个节点"
+
+msgid "Paste a subscription URL, node share links, or Clash / Sing-Box config first."
+msgstr "请先粘贴订阅链接、节点分享链接或 Clash / Sing-Box 配置内容。"
+
+msgid "No recognizable subscription URL, proxy share links, Clash YAML, or Sing-Box outbounds found."
+msgstr "未识别到有效的订阅链接、节点分享链接、Clash YAML 或 Sing-Box 出站配置。"
+
+msgid "Rule-Set Cache Status"
+msgstr "规则集本地缓存状态"
+
+msgid "Sing-Box cache builds automatically on first start"
+msgstr "Sing-Box 规则缓存将在首次启动后自动建立"
+
+msgid "Transpiled Clash Rule-Sets"
+msgstr "已转译 Clash 远程规则集"
+
+msgid "Overlay / VPN Subnet Detected"
+msgstr "检测到异地组网 / 虚拟网卡网段"
+
+msgid "Custom virtual NIC subnet is not yet in LAN Direct Bypass list; add it so TUN / Transparent Proxy never hijacks peer traffic"
+msgstr "该自定义虚拟网卡网段尚未加入局域网直连白名单，一键豁免后可避免被透明代理或 TUN 误接管导致组网不通"
+
+msgid "Exempt from Proxy/TUN"
+msgstr "一键直连豁免"
+
+msgid "Added to Direct Bypass"
+msgstr "已加入直连豁免"
+
+msgid "Invalid IPv4 CIDR subnet."
+msgstr "无效的 IPv4 CIDR 网段格式。"
+
+msgid "Per-Domain DNS Overrides"
+msgstr "按域名 DNS 复写"
+
+msgid "Route specific domains to a dedicated streaming-unlock DNS, enterprise split-DNS, or static LAN IP ahead of FakeIP (optional)."
+msgstr "将指定域名强制指向第三方流媒体解锁 DNS、企业内网 Split-DNS 或固定静态 IP，优先于 FakeIP 生效（可选）。"
+
+msgid "Configure Per-Domain DNS / Static Hosts"
+msgstr "配置按域名 DNS 复写 / 静态 Hosts"
+
+msgid "Hide Per-Domain DNS Overrides"
+msgstr "收起按域名 DNS 复写"
+
+msgid "DNS Override"
+msgstr "DNS 复写"
+
+msgid "DNS Override Rules"
+msgstr "按域名 DNS 复写规则"
+
+msgid "Custom Domain Overrides (%d active)"
+msgstr "自定义域名复写（%d 条生效）"
+
+msgid "%d invalid line(s) skipped"
+msgstr "已忽略 %d 行无效规则"
+
+msgid "Matches ahead of FakeIP & Shunt Rules (Unlock DNS / Split-DNS / Static IP)"
+msgstr "最优先匹配，早于 FakeIP 与分流规则（流媒体解锁 DNS / 内网域控 / 静态 IP）"
+
+msgid "One rule per line: <code>domain target [direct|proxy]</code>. Matches ahead of FakeIP and persists across subscription switches.<br />Examples: <code>netflix.com,nflxvideo.net 154.12.x.x direct</code> (Unlock DNS) · <code>nas.home.arpa 192.168.1.10</code> (Static IP) · <code>telemetry.example.com rcode://nxdomain</code>"
+msgstr "每行一条规则：<code>域名 目标DNS或固定IP [direct|proxy]</code>，匹配优先级高于 FakeIP 且在切换订阅时持久生效。<br />示例：<code>netflix.com,nflxvideo.net 154.12.x.x direct</code>（流媒体解锁 DNS）· <code>nas.home.arpa 192.168.1.10</code>（静态 Hosts IP）· <code>telemetry.example.com rcode://nxdomain</code>（DNS 级阻断）"
+
+msgid "Shunt & Device Rules"
+msgstr "分流与设备规则"
+
+msgid "DNS & System Settings"
+msgstr "DNS 与全局系统设置"
+
+msgid "Local Safety Snapshots"
+msgstr "本地防呆自动快照"
+
+msgid "Create Snapshot Now"
+msgstr "立即创建快照"
+
+msgid "Automatically saves up to 5 non-empty rollback points before restore, reset, or bulk clear."
+msgstr "在执行还原、重置或清空所有节点前自动保留最近 5 份非空配置回滚点。"
+
+msgid "No local snapshots yet. Snapshots are created automatically before restore/reset or via the button above."
+msgstr "暂无本地快照。执行还原/重置操作前将自动生成快照，也可点击上方按钮手动创建。"
+
+msgid "Pre-Restore"
+msgstr "还原前自动备份"
+
+msgid "Pre-Reset"
+msgstr "重置前自动备份"
+
+msgid "Pre-Clear"
+msgstr "清空节点前备份"
+
+msgid "Restore…"
+msgstr "还原…"
+
+msgid "Delete this local snapshot?"
+msgstr "确认删除这份本地快照吗？"
+
+msgid "Restore from Local Snapshot"
+msgstr "从本地快照还原"
+
+msgid "Failed to create snapshot."
+msgstr "创建快照失败。"
+
+msgid "Snapshot not found."
+msgstr "未找到对应的快照文件。"
+
+msgid "Backup inspection failed."
+msgstr "备份包校验失败。"
+
+msgid "Invalid or corrupted PassWall backup archive."
+msgstr "无效或已损坏的 PassWall 备份归档文件。"
+
+msgid "Select Modules to Restore"
+msgstr "选择要还原的配置模块"
+
+msgid "Node Restore Mode"
+msgstr "节点还原方式"
+
+msgid "Replace Existing Nodes"
+msgstr "替换现有节点"
+
+msgid "Merge & Keep Existing Nodes"
+msgstr "合并并保留现有节点"
+
+msgid "Nodes"
+msgstr "节点"
+
+msgid "Subscriptions"
+msgstr "订阅"
+
+msgid "Select at least one module to restore."
+msgstr "请至少勾选一个要还原的配置模块。"
+
+msgid "Restoring..."
+msgstr "正在还原..."
+
+msgid "Restore failed"
+msgstr "还原失败"
+
+msgid "Backup restored successfully! PassWall is reloading in the background."
+msgstr "备份已按所选模块成功还原！PassWall 正在后台平滑重载配置。"
+
+msgid "Staged backup file expired, please select the file again."
+msgstr "暂存备份文件已过期，请重新选择备份文件。"
+
+msgid "Staged backup file expired, please upload again."
+msgstr "暂存备份文件已过期，请重新上传。"
+
+msgid "Hide PassWall from the LuCI navigation menu? Bookmark the recovery URL first!"
+msgstr "确认从 LuCI 导航菜单中隐藏 PassWall 入口吗？隐藏前请先收藏恢复访问链接！"
+
+msgid "Stopping..."
+msgstr "正在停止..."
+
+msgid "Testing..."
+msgstr "测速中..."
+
+msgid "Test Node / Chain Live"
+msgstr "实测当前节点 / 链路"
+
+msgid "Spinning up isolated test instance to verify handshake & exit IP..."
+msgstr "正在拉起隔离测试实例验证代理握手、往返耗时与真实落地出口 IP..."
+
+msgid "Landing Exit"
+msgstr "实测落地出口"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Connection test failed."
+msgstr "连接测试失败。"
+
+msgid "Handshake timed out through this chain."
+msgstr "经由该节点 / 链路的代理握手超时。"
+
+msgid "Temporary core failed to start; check TLS / protocol / port fields."
+msgstr "临时测试核心启动失败，请检查协议、端口或 TLS 参数是否填写完整。"
+
+msgid "Pre-save live chain testing supports Sing-Box and Xray nodes."
+msgstr "保存前实时节点 / 链式代理实测支持 Sing-Box 与 Xray 节点。"
+
+msgid "Select a Preproxy Node first."
+msgstr "请先选择前置代理节点。"
+
+msgid "Preproxy Node cannot point to itself."
+msgstr "前置代理节点不能指向自身。"
+
+msgid "Referenced Preproxy Node no longer exists (deleted by subscription update)."
+msgstr "所引用的前置代理节点已不存在（可能已被订阅更新移除），请重新绑定。"
+
+msgid "Select a Landing Node first."
+msgstr "请先选择落地节点。"
+
+msgid "Landing Node cannot point to itself."
+msgstr "落地节点不能指向自身。"
+
+msgid "Referenced Landing Node no longer exists (deleted by subscription update)."
+msgstr "所引用的落地节点已不存在（可能已被订阅更新移除），请重新绑定。"
+
+msgid "Preproxy Missing"
+msgstr "前置缺失"
+
+msgid "Landing"
+msgstr "落地"
+
+msgid "Landing Missing"
+msgstr "落地缺失"
+
+msgid "Selection Paused"
+msgstr "框选已冻结刷新"
+
+msgid "queued"
+msgstr "行待刷"
+
+msgid "Smart Import"
+msgstr "万能导入"
+
+msgid "Select Modules"
+msgstr "选择模块"
+
+msgid "Supports selective module restore (e.g. restore Shunt Rules only without overwriting nodes) and node merge/replace modes."
+msgstr "支持按模块勾选局部还原（例如仅恢复分流规则而不覆盖现有节点）以及节点合并/替换模式。"
+
+msgid "Modified"
+msgstr "已修改"
+
+msgid "unsaved setting(s)"
+msgstr "项未保存配置"
+
+msgid "Discard"
+msgstr "放弃更改"
+
+msgid "Confirm?"
+msgstr "确认？"
+
+msgid "Please choose"
+msgstr "请选择"
+
+msgid "Selected"
+msgstr "已选"
+
+msgid "Deleted"
+msgstr "已删除"
+
+msgid "Subscriptions & Overview"
+msgstr "订阅与概览"
+
+msgid "Edit Subscription"
+msgstr "编辑订阅"
+
+msgid "Delete Subscription"
+msgstr "删除订阅"
+
+msgid "Delete this subscription configuration?"
+msgstr "确认删除该订阅配置吗？"
+
+msgid "Delete this subscription configuration and its subscribed nodes"
+msgstr "确认一并删除该订阅配置及其所属订阅节点"
+
+msgid "Subscription saved."
+msgstr "订阅配置已保存。"
+
+msgid "Subscription deleted."
+msgstr "订阅已删除。"
+
+msgid "Invalid subscription section."
+msgstr "无效的订阅配置节。"
+
+msgid "e.g. Main Airport (leave blank to auto-extract)"
+msgstr "例如：主力机场（留空则自动从域名提取）"
+
+msgid "Auto Update Schedule"
+msgstr "定时自动更新"
+
+msgid "Manual Update Only"
+msgstr "仅手动更新"
+
+msgid "Every Day"
+msgstr "每天定时"
+
+msgid "Fixed Hour Interval"
+msgstr "按固定小时间隔"
+
+msgid "Update Time (HH:MM)"
+msgstr "更新时间（时:分）"
+
+msgid "Auto Isolate Private DNS (Recommended)"
+msgstr "自动隔离私有 DNS（推荐）"
+
+msgid "Ignore Subscription DNS"
+msgstr "忽略订阅下发 DNS"
+
+msgid "Exclude Keywords (one per line)"
+msgstr "排除关键字（每行一个）"
+
+msgid "Keep Only Keywords (one per line)"
+msgstr "仅保留关键字（每行一个）"
+
+msgid "Optional, e.g. Expire / Website / 5x"
+msgstr "可选，如：到期 / 官网 / 5x"
+
+msgid "Full Advanced Options"
+msgstr "打开完整高级选项"
+
+msgid "Save & Fetch Now"
+msgstr "保存并立即拉取"
+
+msgid "Quick Edit Node"
+msgstr "快速编辑节点"
+
+msgid "Full Protocol Settings"
+msgstr "打开完整协议参数"
+
+msgid "Close (Single Hop)"
+msgstr "关闭（单跳直出）"
+
+msgid "Preproxy Node (Transit -> This Landing Node)"
+msgstr "前置代理（中转节点 → 本落地节点）"
+
+msgid "Landing Node (This Transit -> Landing Exit)"
+msgstr "落地节点（本中转节点 → 目标落地出口）"
+
+msgid "Verifies handshake, RTT & real exit IP without restarting PassWall"
+msgstr "免重启主服务，隔离实测握手延迟与真实落地 IP"
+
+msgid "Select a valid Preproxy Node (cannot point to itself)."
+msgstr "请选择有效的前置代理节点（不能指向自身）。"
+
+msgid "Select a valid Landing Node (cannot point to itself)."
+msgstr "请选择有效的落地节点（不能指向自身）。"
+
+msgid "Invalid port number."
+msgstr "端口号无效（需为 1–65535）。"
+
+msgid "Node does not exist."
+msgstr "目标节点不存在。"
+
+msgid "Node updated."
+msgstr "节点已保存更新。"
+
+msgid "Node updated & reloading active core smoothly…"
+msgstr "节点已更新，正在后台平滑重载活跃核心…"
+
+msgid "Node deleted."
+msgstr "节点已删除。"
+
+msgid "All nodes cleared."
+msgstr "已清空所有节点。"
+
+msgid "A local safety snapshot will be saved automatically before clearing."
+msgstr "清空前将自动生成一份本地安全快照供随时回滚。"
+
+msgid "Group updated."
+msgstr "节点分组已更新。"
+
+msgid "Duplicate nodes merged & cleaned."
+msgstr "重复节点已安全去重并重绑引用。"
+
+msgid "Nodes imported."
+msgstr "节点导入完成。"
+
+msgid "Simple Shunt Unified Takeover"
+msgstr "已由简洁分流统一接管"
+
+msgid "Traffic routing, Mainland acceleration & FakeDNS are managed centrally by Simple Shunt."
+msgstr "国内外流量分流、大陆网段加速与 FakeDNS 当前均由简洁分流集中托管。"
+
+msgid "Configure Shunt Rules"
+msgstr "配置分流规则"
+
+msgid "Ports & Base DNS"
+msgstr "展开端口与回退 DNS"
+
+msgid "Hide Ports & Base DNS"
+msgstr "收起端口与回退 DNS"
+
+msgid "Smart Import & One-Click Start"
+msgstr "万能导入与一键启动"
+
+msgid "PassWall starting in background…"
+msgstr "PassWall 正在后台启动核心…"
+
+msgid "PassWall paused."
+msgstr "PassWall 服务已暂停。"
+
+msgid "Reloading PassWall core smoothly…"
+msgstr "正在后台平滑重载核心配置…"
+
+msgid "Click to locate related DNS setting"
+msgstr "点击定位并高亮对应的 DNS 配置项"
+
+msgid "Derived automatically in actual matching order from your active configuration (click any step to locate setting)"
+msgstr "按当前生效配置的真实匹配顺序自动推导（点击任意步骤可直接定位对应设置项）"
+
+msgid "Virtual Combo"
+msgstr "组合虚拟节点"
+
+msgid "Import a subscription or proxy link first so Simple Shunt rules have working outbound nodes."
+msgstr "请先导入机场订阅或节点分享链接，以便简洁分流规则绑定可用出站节点。"
+
+msgid "Latency"
+msgstr "按延迟"
+
+msgid "Sort candidates by cached latency"
+msgstr "按本地缓存测速延迟从低到高排列候选节点"
+
+msgid "Please select a backup file first."
+msgstr "请先选择要还原的 .tar.gz 备份文件。"
+
+msgid "Snapshot created."
+msgstr "已创建本地安全快照。"
+
+msgid "Snapshot deleted."
+msgstr "已删除本地快照。"
+
+msgid "Third-Party Kernel Accelerator Detected Alongside Standard TProxy"
+msgstr "检测到标准 TProxy 模式下同时启用了第三方内核流量加速模块"
+
+msgid "Basic connectivity is up, but SFE / NSS-ECM hooks below fw4 can hijack long-lived UDP/TProxy conntracks. If games or voice calls drop intermittently, switch Transparent Proxy Engine to 'TUN Hybrid' in Forwarding Settings."
+msgstr "当前基础连通正常，但绕过 fw4 挂载的 SFE / NSS-ECM 内核加速可能劫持长连接 UDP/TProxy 状态表；若游戏联机或语音通话偶发断流，建议在「转发配置」中将透明代理引擎切换为「TUN 混合模式」。"
+
+msgid "Leave blank to auto-negotiate modern Clash.Meta / Mihomo with automatic v2rayN fallback (Recommended)."
+msgstr "留空则全自动协商现代 Clash.Meta / Mihomo 并在受阻时自动降级 v2rayN 重试（强烈推荐）。"
+
+msgid "Leave blank to use BBR anti-loss congestion control by default (recommended for evening ISP UDP QoS); fill a value only to force Brutal fixed-rate sending."
+msgstr "留空默认启用 BBR 抗丢包拥塞控制（国内晚高峰抗运营商 UDP 限速推荐）；填写数值将强制切换为 Brutal 定速发包。"
+
+msgid "CAPTCHA"
+msgstr "人机验证"
+
+msgid "CN GeoIP"
+msgstr "送中IP"
+
+msgid "Shared exit IP triggered Google human verification; signed-in browser sessions are usually unaffected."
+msgstr "当前共享节点触发 Google 人机验证，浏览器已登录账号会话通常不受影响。"
+
+msgid "Exit IP is tagged as Mainland China in Google GeoIP: Gemini works when signed into a supported-region Google Account, while anonymous access is restricted."
+msgstr "节点 IP 被 Google 位置库标记为中国大陆（送中 IP）：浏览器登录非大陆归属地的 Google 账号仍可正常使用 Gemini，仅未登录访问或定位服务受限。"
+
+msgid "Check Netflix, Disney+, YouTube, ChatGPT, Claude, Gemini & TikTok unlock status"
+msgstr "按需探测当前节点对 Netflix、Disney+、YouTube、ChatGPT、Claude、Gemini 与 TikTok 的地区解锁状态及响应延迟"
+
+msgid "Domestic Direct (Kernel Fast-Path)"
+msgstr "国内直连 (内核加速)"
+
+msgid "Kernel Direct Bypass"
+msgstr "内核直连放行"
+
+msgid "Includes kernel fast-path direct flows"
+msgstr "已融合内核直连加速流"
+
+msgid "Proxy Traffic by Channel"
+msgstr "代理分流通道统计"
+
+msgid "Session Proxy Traffic"
+msgstr "本次会话代理流量"
+
+msgid "Active Proxy Connections"
+msgstr "活跃代理连接"
+
+msgid "No active proxy connections matched."
+msgstr "当前无匹配的活跃代理连接。"
+
+msgid "Live proxy connection inspection requires Sing-Box with Clash API enabled."
+msgstr "实时代理连接明细需主核心为启用 Clash API 的 Sing-Box；当前可使用「分流诊断」检测具体域名去向。"
+
+msgid "Applying configuration changes… %ds"
+msgstr "正在应用配置更改… %d 秒"
+
+msgid "minversion"
+msgstr "最低 TLS 版本"

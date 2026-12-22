@@ -19,7 +19,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-vantage-tailscale
 PKG_VERSION:=1.4.1
-PKG_RELEASE:=13
+PKG_RELEASE:=14
 PKG_LICENSE:=GPL-3.0-or-later
 
 LUCI_TITLE:=Vantage Tailscale tile

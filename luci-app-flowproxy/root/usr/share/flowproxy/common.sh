@@ -5,6 +5,7 @@ UCI_CONFIG="flowproxy"
 LOG_FILE="/var/log/flowproxy.log"
 NFT_CONF="/tmp/flowproxy/nft.conf"
 GENERATE_SCRIPT="/usr/share/flowproxy/generate_nft.sh"
+UPDATE_CHNROUTE_SCRIPT="/usr/share/flowproxy/update_chnroute.sh"
 STATE_FILE="/var/run/flowproxy.running"
 DEGRADED_FILE="/var/run/flowproxy.degraded"
 GEN_FILE="/var/run/flowproxy.gen"
@@ -12,7 +13,10 @@ MARK_FILE="/var/run/flowproxy.mark"
 TARGET_FILE="/var/run/flowproxy.target"
 WD_CFG_FILE="/var/run/flowproxy.wd_cfg"
 WD_PID_FILE="/var/run/flowproxy.wd_pid"
+SYSCTL_FILE="/var/run/flowproxy.sysctl"
 LOCK_FILE="/var/lock/flowproxy.lock"
+CRON_FILE="/etc/crontabs/root"
+CRON_TAG="# flowproxy-chnroute"
 
 get_level_weight() {
 	case "$1" in
@@ -36,8 +40,7 @@ log_msg() {
 	local msg_weight=$(get_level_weight "$level")
 	[ "$msg_weight" -lt "$conf_weight" ] && return
 
-	# 简单的日志截断逻辑，防止日志无限增长
-	# 读取配置的大小限制，默认 1024KB
+	# 日志截断，防止无限增长（默认 1024KB）
 	local max_size=$(uci -q get "$UCI_CONFIG.global.log_size")
 	case "$max_size" in
 		''|*[!0-9]*) max_size=1024 ;;
@@ -107,7 +110,6 @@ release_lock() {
 }
 
 check_env() {
-	# 检测核心二进制工具是否存在
 	if ! command -v nft >/dev/null 2>&1; then
 		log_msg error "nftables binary not found"
 		return 1
@@ -130,15 +132,14 @@ check_config() {
 generate_nft_cache() {
 	log_msg info "Generating nftables configuration..."
 	local conf_level=$(uci -q get "$UCI_CONFIG.global.log_level" || echo "info")
+	local tmp_conf="${NFT_CONF}.tmp.$$"
 
 	mkdir -p "$(dirname "$NFT_CONF")"
 	if [ -x "$GENERATE_SCRIPT" ]; then
-		# 传递日志等级并捕获 stderr 到临时文件
-		local err_file="/tmp/flowproxy/gen_err.tmp"
-		FLOWPROXY_LOG_LEVEL="$conf_level" "$GENERATE_SCRIPT" >/dev/null 2> "$err_file"
+		local err_file="/tmp/flowproxy/gen_err_$$.tmp"
+		FLOWPROXY_LOG_LEVEL="$conf_level" FLOWPROXY_OUTPUT_FILE="$tmp_conf" "$GENERATE_SCRIPT" >/dev/null 2> "$err_file"
 		local ret=$?
 
-		# 将脚本的输出记录到日志
 		if [ -s "$err_file" ]; then
 			while read -r line; do
 				log_msg debug "Script: $line"
@@ -146,10 +147,11 @@ generate_nft_cache() {
 		fi
 		rm -f "$err_file"
 
-		if [ $ret -eq 0 ] && [ -s "$NFT_CONF" ]; then
+		if [ $ret -eq 0 ] && [ -s "$tmp_conf" ]; then
+			mv -f "$tmp_conf" "$NFT_CONF"
 			return 0
 		else
-			rm -f "$NFT_CONF"
+			rm -f "$tmp_conf"
 			log_msg error "Failed to generate nftables config"
 			return 1
 		fi
@@ -161,9 +163,8 @@ generate_nft_cache() {
 
 apply_nft_rules() {
 	generate_nft_cache || return 1
-	log_msg info "Applying nftables rules from $NFT_CONF"
-	# 确保内核支持 inet 表
-	nft delete table inet flowproxy 2>/dev/null
+	log_msg info "Applying nftables rules atomically from $NFT_CONF"
+	# NFT_CONF 头部自带 table inet flowproxy + flush table，单事务原子替换，失败保留原表
 	if nft -f "$NFT_CONF"; then
 		return 0
 	else
@@ -174,8 +175,7 @@ apply_nft_rules() {
 
 restore_nft_rules() {
 	if [ -s "$NFT_CONF" ]; then
-		log_msg info "Restoring nftables rules from cached $NFT_CONF"
-		nft delete table inet flowproxy 2>/dev/null
+		log_msg info "Restoring nftables rules atomically from cached $NFT_CONF"
 		if nft -f "$NFT_CONF"; then
 			return 0
 		fi
@@ -198,7 +198,6 @@ detect_iface_by_ip() {
 	local target_ip="$1"
 	[ -z "$target_ip" ] && return 1
 
-	# 1. 优先通过本地接口 IPv4 子网掩码最长前缀匹配（不受策略路由 ip rule 干扰）
 	local matched_dev
 	matched_dev=$(ip -o -4 addr show 2>/dev/null | awk -v tip="$target_ip" '
 		function ip2int(ip,   a, n) {
@@ -247,7 +246,6 @@ detect_iface_by_ip() {
 		return 0
 	fi
 
-	# 2. 兜底：通过内核路由查询直连出接口
 	local route_line route_dev
 	route_line=$(ip -4 route get "$target_ip" 2>/dev/null | head -n 1)
 	case "$route_line" in
@@ -284,6 +282,93 @@ resolve_proxy_iface() {
 	resolve_master_iface "$resolved"
 }
 
+iface_supports_arp() {
+	local iface="$1"
+	[ -d "/sys/class/net/$iface" ] || return 1
+	local flags=$(cat "/sys/class/net/$iface/flags" 2>/dev/null)
+	[ -z "$flags" ] && return 0
+	# IFF_NOARP(0x80) | IFF_POINTOPOINT(0x10) | IFF_LOOPBACK(0x8) = 0x98
+	if [ $((flags & 0x98)) -ne 0 ]; then
+		return 1
+	fi
+	return 0
+}
+
+restore_sysctl_tuning() {
+	[ ! -f "$SYSCTL_FILE" ] && return 0
+	local line key val proc_path
+	while IFS=':' read -r key val; do
+		[ -z "$key" ] || [ -z "$val" ] && continue
+		proc_path="/proc/sys/net/ipv4/conf/${key}/send_redirects"
+		if [ -w "$proc_path" ]; then
+			echo "$val" > "$proc_path" 2>/dev/null
+		fi
+	done < "$SYSCTL_FILE"
+	rm -f "$SYSCTL_FILE"
+	log_msg debug "Restored ICMP send_redirects sysctl settings"
+	return 0
+}
+
+_is_wan_iface() {
+	local dev="$1"
+	[ -z "$dev" ] && return 1
+	[ -f /lib/functions/network.sh ] && . /lib/functions/network.sh
+	local zidx=0 zname znet wan_nets="" net l3_dev phys_dev
+	while uci -q get "firewall.@zone[$zidx]" >/dev/null 2>&1; do
+		zname=$(uci -q get "firewall.@zone[$zidx].name")
+		if [ "$zname" = "wan" ]; then
+			znet=$(uci -q get "firewall.@zone[$zidx].network")
+			wan_nets="${wan_nets:+$wan_nets }$znet"
+		fi
+		zidx=$((zidx + 1))
+	done
+	[ -z "$wan_nets" ] && wan_nets="wan wan6"
+	for net in $wan_nets; do
+		l3_dev=""
+		phys_dev=""
+		if type network_get_device >/dev/null 2>&1; then
+			network_get_device l3_dev "$net" 2>/dev/null
+			network_get_physdev phys_dev "$net" 2>/dev/null
+		fi
+		[ "$dev" = "$l3_dev" ] || [ "$dev" = "$phys_dev" ] && return 0
+	done
+	return 1
+}
+
+apply_sysctl_tuning() {
+	local proxy_ip=$(uci -q get "$UCI_CONFIG.global.proxy_server_ip_addr")
+	local iface=$(resolve_proxy_iface "" "$proxy_ip")
+
+	# 仅对 LAN 同网段二层接口关闭 send_redirects；WAN 口跨网段转发无需改动
+	if ! iface_supports_arp "$iface" || _is_wan_iface "$iface"; then
+		restore_sysctl_tuning
+		return 0
+	fi
+
+	local dev_proc="/proc/sys/net/ipv4/conf/${iface}/send_redirects"
+	local all_proc="/proc/sys/net/ipv4/conf/all/send_redirects"
+	[ -w "$dev_proc" ] || return 0
+
+	# 若接口发生变更先恢复旧接口原值
+	if [ -f "$SYSCTL_FILE" ] && ! grep -q "^${iface}:" "$SYSCTL_FILE" 2>/dev/null; then
+		restore_sysctl_tuning
+	fi
+
+	if [ ! -f "$SYSCTL_FILE" ]; then
+		local old_all=$(cat "$all_proc" 2>/dev/null)
+		local old_dev=$(cat "$dev_proc" 2>/dev/null)
+		: > "$SYSCTL_FILE"
+		[ -n "$old_all" ] && echo "all:${old_all}" >> "$SYSCTL_FILE"
+		[ -n "$old_dev" ] && echo "${iface}:${old_dev}" >> "$SYSCTL_FILE"
+	fi
+
+	# Linux 内核判定 send_redirects 为 all || dev 逻辑，须两者同时置 0
+	[ -w "$all_proc" ] && echo 0 > "$all_proc" 2>/dev/null
+	echo 0 > "$dev_proc" 2>/dev/null
+	log_msg debug "Disabled ICMP send_redirects on all and $iface"
+	return 0
+}
+
 _run_probe_cmd() {
 	if [ -n "${MY_GEN:-}" ]; then
 		[ "${STOP_REQUESTED:-0}" -eq 1 ] && return 1
@@ -300,49 +385,108 @@ _run_probe_cmd() {
 	fi
 }
 
-iface_supports_arp() {
-	local iface="$1"
-	[ -d "/sys/class/net/$iface" ] || return 1
-	local flags=$(cat "/sys/class/net/$iface/flags" 2>/dev/null)
-	[ -z "$flags" ] && return 0
-	# IFF_NOARP(0x80) | IFF_POINTOPOINT(0x10) | IFF_LOOPBACK(0x8) = 0x98
-	if [ $((flags & 0x98)) -ne 0 ]; then
-		return 1
+check_proxy_dns() {
+	local ip="$1"
+	local port="$2"
+	case "$port" in
+		''|*[!0-9]*) port=53 ;;
+	esac
+	[ "$port" -lt 1 ] || [ "$port" -gt 65535 ] && port=53
+	command -v nslookup >/dev/null 2>&1 || return 0
+
+	# 使用 OpenWrt nslookup -port 探测旁路由指定 DNS 端口的 UDP 可用性
+	mkdir -p /tmp/flowproxy
+	local out_file="/tmp/flowproxy/dns_probe_$$.tmp"
+	[ "${STOP_REQUESTED:-0}" -eq 1 ] && return 1
+
+	nslookup -port="$port" localhost "$ip" >"$out_file" 2>&1 &
+	local cmd_pid=$!
+	(
+		trap 'kill "$spid" 2>/dev/null; exit' TERM INT
+		sleep 2 &
+		spid=$!
+		wait "$spid" 2>/dev/null
+		kill -TERM "$cmd_pid" 2>/dev/null
+		sleep 1 &
+		spid=$!
+		wait "$spid" 2>/dev/null
+		kill -KILL "$cmd_pid" 2>/dev/null
+	) &
+	local timer_pid=$!
+	[ -n "${MY_GEN:-}" ] && SLEEP_PID="$cmd_pid"
+	wait "$cmd_pid" 2>/dev/null
+	[ -n "${MY_GEN:-}" ] && SLEEP_PID=""
+	kill -TERM "$timer_pid" 2>/dev/null
+	wait "$timer_pid" 2>/dev/null
+
+	local alive=1
+	if [ -s "$out_file" ] && grep -q "Server:" "$out_file" && ! grep -qiE "timed out|refused|no servers could be reached" "$out_file"; then
+		alive=0
 	fi
-	return 0
+	rm -f "$out_file"
+	[ "${STOP_REQUESTED:-0}" -eq 1 ] && return 1
+	return $alive
 }
 
 check_proxy_alive() {
 	local ip="$1"
 	local iface="$2"
 
-	# 1. 支持 ARP 的二层接口优先使用 arping：同网段旁路由正常及禁 Ping 场景均在毫秒级返回
-	# 若二层 ARP 明确超时无应答，不再执行冗余 ping（避免额外阻塞及污染邻居表）
+	# 1. 网络层/二层可达性探测
 	if iface_supports_arp "$iface"; then
 		if command -v arping >/dev/null 2>&1; then
-			if _run_probe_cmd arping -f -q -c 2 -w 2 -I "$iface" "$ip"; then
-				return 0
+			if ! _run_probe_cmd arping -f -q -c 2 -w 2 -I "$iface" "$ip"; then
+				return 1
 			fi
+		else
+			if ! _run_probe_cmd ping -c 1 -W 1 -I "$iface" "$ip"; then
+				ip neigh flush to "$ip" dev "$iface" >/dev/null 2>&1
+				_run_probe_cmd ping -c 1 -W 1 -I "$iface" "$ip"
+				if ! ip neigh show to "$ip" dev "$iface" 2>/dev/null | grep -qE "REACHABLE|DELAY|PROBE"; then
+					return 1
+				fi
+			fi
+		fi
+	else
+		if ! _run_probe_cmd ping -c 1 -W 1 -I "$iface" "$ip"; then
 			return 1
 		fi
-
-		# 无 arping 二进制时的内核邻居表探测兜底
-		if _run_probe_cmd ping -c 1 -W 1 -I "$iface" "$ip"; then
-			return 0
-		fi
-		ip neigh flush to "$ip" dev "$iface" >/dev/null 2>&1
-		_run_probe_cmd ping -c 1 -W 1 -I "$iface" "$ip"
-		if ip neigh show to "$ip" dev "$iface" 2>/dev/null | grep -qE "REACHABLE|DELAY|PROBE"; then
-			return 0
-		fi
-		return 1
 	fi
 
-	# 2. 非 ARP / 三层点对点虚拟接口使用 ICMP Ping 探测
-	if _run_probe_cmd ping -c 1 -W 1 -I "$iface" "$ip"; then
-		return 0
+	# 2. 可选旁路由 UDP DNS 服务探测（仅在启用 DNS 转发时生效，用于识别代理进程异常退出）
+	local dns_proxy_enabled=$(uci -q get "$UCI_CONFIG.global.dns_proxy_enabled")
+	local dns_check=$(uci -q get "$UCI_CONFIG.global.monitor_dns_check")
+	if [ "${dns_proxy_enabled:-0}" = "1" ] && [ "${dns_check:-0}" = "1" ]; then
+		local dns_port=$(uci -q get "$UCI_CONFIG.global.proxy_server_dns_port"); dns_port="${dns_port:-53}"
+		if ! check_proxy_dns "$ip" "$dns_port"; then
+			log_msg debug "Watchdog: UDP DNS port $dns_port probe failed on $ip"
+			return 1
+		fi
 	fi
-	return 1
+
+	return 0
+}
+
+_normalize_hex_mark() {
+	local raw="$1"
+	case "$raw" in
+		0x*|0X*) printf '0x%x' "$raw" 2>/dev/null || echo "$raw" ;;
+		*[!0-9]*|'') echo "$raw" ;;
+		*) printf '0x%x' "$raw" 2>/dev/null || echo "$raw" ;;
+	esac
+}
+
+is_route_active() {
+	local proxy_ip=$(uci -q get "$UCI_CONFIG.global.proxy_server_ip_addr")
+	local traffic_mark=$(uci -q get "$UCI_CONFIG.global.traffic_mark"); traffic_mark="${traffic_mark:-0x666}"
+	local routing_table=$(uci -q get "$UCI_CONFIG.global.routing_table"); routing_table="${routing_table:-888}"
+	[ -z "$proxy_ip" ] && return 1
+
+	ip route show table "$routing_table" 2>/dev/null | grep -q "^default via ${proxy_ip} " || return 1
+
+	local mark_hex=$(_normalize_hex_mark "$traffic_mark")
+	ip rule show 2>/dev/null | grep -qiE "fwmark (${mark_hex}|${traffic_mark})([^0-9a-f]|$).*lookup ${routing_table}([^0-9]|$)" || return 1
+	return 0
 }
 
 add_route() {
@@ -352,16 +496,13 @@ add_route() {
 	local routing_table=$(uci -q get "$UCI_CONFIG.global.routing_table"); routing_table="${routing_table:-888}"
 	local rule_priority=$(uci -q get "$UCI_CONFIG.global.rule_priority"); rule_priority="${rule_priority:-10000}"
 
-	# 1. 先尝试用旧记录清理一次，防止由于配置变更导致的残留
 	delete_route "quiet"
 
 	log_msg info "Setting up routing table $routing_table and rule for mark $traffic_mark with priority $rule_priority..."
 
-	# 2. 确保新标记和表的规则是干净的
 	while ip rule del fwmark "$traffic_mark" lookup "$routing_table" 2>/dev/null; do :; done
 	ip route flush table "$routing_table" 2>/dev/null
 
-	# 3. 添加路由和策略，成功后再记录状态文件
 	local err
 	if ! err=$(ip route add default via "$proxy_server_ip_addr" dev "$interface" table "$routing_table" 2>&1); then
 		rm -f "$MARK_FILE"
@@ -383,7 +524,6 @@ add_route() {
 delete_route() {
 	local quiet="$1"
 
-	# 1. 获取两组清理目标：旧值(记录文件) 和 新值(当前UCI)
 	local old_mark="" old_table="" old_prio=""
 	if [ -f "$MARK_FILE" ]; then
 		local saved_val=$(cat "$MARK_FILE")
@@ -397,27 +537,22 @@ delete_route() {
 	local curr_table=$(uci -q get "$UCI_CONFIG.global.routing_table"); curr_table="${curr_table:-888}"
 	local curr_prio=$(uci -q get "$UCI_CONFIG.global.rule_priority"); curr_prio="${curr_prio:-10000}"
 
-	[ "$quiet" != "quiet" ] && log_msg info "Cleaning up FlowProxy routes (Atomic Mode)..."
+	[ "$quiet" != "quiet" ] && log_msg info "Cleaning up FlowProxy routes..."
 
-	# 2. 核心清理函数：只清理带 fwmark 且指向特定 table 的规则
 	safe_del_rule() {
 		local m="$1" t="$2" p="$3"
 		[ -z "$m" ] || [ -z "$t" ] && return
 		log_msg debug "Attempting cleanup: mark=$m, table=$t, priority=${p:-any}"
-		# 精准清理 (带优先级)
 		[ -n "$p" ] && while ip rule del fwmark "$m" lookup "$t" priority "$p" 2>/dev/null; do
 			log_msg debug "Removed stale ip rule: mark $m lookup $t priority $p"
 		done
-		# 模糊清理 (不带优先级，防止配置中途被手动改动)
 		while ip rule del fwmark "$m" lookup "$t" 2>/dev/null; do
 			log_msg debug "Removed stale ip rule (fuzzy): mark $m lookup $t"
 		done
-		# 清空路由表
 		ip route flush table "$t" 2>/dev/null
 		log_msg debug "Flushed routing table $t"
 	}
 
-	# 执行清理：先清旧值，再清当前值 (防止残留)
 	safe_del_rule "$old_mark" "$old_table" "$old_prio"
 	[ "$old_mark" != "$curr_mark" ] || [ "$old_table" != "$curr_table" ] || [ "$old_prio" != "$curr_prio" ] && \
 		safe_del_rule "$curr_mark" "$curr_table" "$curr_prio"
@@ -449,14 +584,23 @@ _backup_dns_if_needed() {
 	if ! uci -q get "$UCI_CONFIG.dns_backup" >/dev/null; then
 		local old_noresolv=$(uci -q get dhcp.@dnsmasq[0].noresolv)
 		local old_dns_redirect=$(uci -q get dhcp.@dnsmasq[0].dns_redirect)
+		local old_filter_aaaa=$(uci -q get dhcp.@dnsmasq[0].filter_aaaa)
 		local old_servers=$(uci -q get dhcp.@dnsmasq[0].server | tr '\n ' ',,' | sed 's/,,*/,/g; s/^,//; s/,$//')
 
-		log_msg debug "Backing up DNS: noresolv=${old_noresolv:-empty}, redirect=${old_dns_redirect:-empty}, servers=${old_servers:-empty}"
+		log_msg debug "Backing up DNS: noresolv=${old_noresolv:-empty}, redirect=${old_dns_redirect:-empty}, filter_aaaa=${old_filter_aaaa:-empty}, servers=${old_servers:-empty}"
 
 		uci set "$UCI_CONFIG.dns_backup=dns_backup"
 		[ -n "$old_noresolv" ] && uci set "$UCI_CONFIG.dns_backup.noresolv=$old_noresolv"
 		[ -n "$old_dns_redirect" ] && uci set "$UCI_CONFIG.dns_backup.dns_redirect=$old_dns_redirect"
+		[ -n "$old_filter_aaaa" ] && uci set "$UCI_CONFIG.dns_backup.filter_aaaa=$old_filter_aaaa"
+		uci set "$UCI_CONFIG.dns_backup.filter_aaaa_saved=1"
 		[ -n "$old_servers" ] && uci set "$UCI_CONFIG.dns_backup.servers=$old_servers"
+		uci commit "$UCI_CONFIG" || return 1
+	elif [ "$(uci -q get "$UCI_CONFIG.dns_backup.filter_aaaa_saved")" != "1" ]; then
+		# 兼容旧版本已存在的 dns_backup，补充备份 filter_aaaa
+		local cur_fa=$(uci -q get dhcp.@dnsmasq[0].filter_aaaa)
+		[ -n "$cur_fa" ] && uci set "$UCI_CONFIG.dns_backup.filter_aaaa=$cur_fa"
+		uci set "$UCI_CONFIG.dns_backup.filter_aaaa_saved=1"
 		uci commit "$UCI_CONFIG" || return 1
 	fi
 	return 0
@@ -467,9 +611,12 @@ _apply_dnsmasq_config() {
 	local target_redirect="$2"
 	local target_servers_norm="$3"
 	local delete_redirect_if_empty="$4"
+	local target_filter_aaaa="$5"
+	local delete_fa_if_empty="$6"
 
 	local cur_noresolv=$(uci -q get dhcp.@dnsmasq[0].noresolv)
 	local cur_redirect=$(uci -q get dhcp.@dnsmasq[0].dns_redirect)
+	local cur_filter_aaaa=$(uci -q get dhcp.@dnsmasq[0].filter_aaaa)
 	local cur_servers=$(_norm_server_list "$(uci -q get dhcp.@dnsmasq[0].server)")
 
 	local redirect_match=0
@@ -479,16 +626,34 @@ _apply_dnsmasq_config() {
 		[ "$cur_redirect" = "$target_redirect" ] && redirect_match=1
 	fi
 
-	if [ "$cur_noresolv" = "$target_noresolv" ] && [ "$redirect_match" = "1" ] && [ "$cur_servers" = "$target_servers_norm" ]; then
+	local fa_match=0
+	if [ "$delete_fa_if_empty" = "1" ] && [ -z "$target_filter_aaaa" ]; then
+		[ -z "$cur_filter_aaaa" ] && fa_match=1
+	else
+		[ "$cur_filter_aaaa" = "$target_filter_aaaa" ] && fa_match=1
+	fi
+
+	if [ "$cur_noresolv" = "$target_noresolv" ] && [ "$redirect_match" = "1" ] && [ "$fa_match" = "1" ] && [ "$cur_servers" = "$target_servers_norm" ]; then
 		log_msg debug "DNS configuration already matches target, skipping commit and dnsmasq restart"
 		return 0
 	fi
 
-	uci set dhcp.@dnsmasq[0].noresolv="$target_noresolv"
+	if [ -n "$target_noresolv" ]; then
+		uci set dhcp.@dnsmasq[0].noresolv="$target_noresolv"
+	else
+		uci -q delete dhcp.@dnsmasq[0].noresolv
+	fi
+
 	if [ -n "$target_redirect" ]; then
 		uci set dhcp.@dnsmasq[0].dns_redirect="$target_redirect"
 	elif [ "$delete_redirect_if_empty" = "1" ]; then
 		uci -q delete dhcp.@dnsmasq[0].dns_redirect
+	fi
+
+	if [ -n "$target_filter_aaaa" ]; then
+		uci set dhcp.@dnsmasq[0].filter_aaaa="$target_filter_aaaa"
+	elif [ "$delete_fa_if_empty" = "1" ]; then
+		uci -q delete dhcp.@dnsmasq[0].filter_aaaa
 	fi
 
 	uci -q delete dhcp.@dnsmasq[0].server
@@ -503,26 +668,64 @@ _apply_dnsmasq_config() {
 	_restart_dnsmasq_unlocked
 }
 
-setup_dns() {
+dns_override_needed() {
 	local enabled=$(uci -q get "$UCI_CONFIG.global.enabled")
 	local dns_proxy_enabled=$(uci -q get "$UCI_CONFIG.global.dns_proxy_enabled")
+	local ipv6_mode=$(uci -q get "$UCI_CONFIG.global.ipv6_mode"); ipv6_mode="${ipv6_mode:-ignore}"
+	[ "${enabled:-0}" = "1" ] || return 1
+	[ "${dns_proxy_enabled:-0}" = "1" ] && return 0
+	[ "$ipv6_mode" = "filter_aaaa" ] || [ "$ipv6_mode" = "reject_wan" ] && return 0
+	return 1
+}
+
+setup_dns() {
+	local enabled=$(uci -q get "$UCI_CONFIG.global.enabled")
+	local dns_proxy_enabled=$(uci -q get "$UCI_CONFIG.global.dns_proxy_enabled"); dns_proxy_enabled="${dns_proxy_enabled:-0}"
+	local ipv6_mode=$(uci -q get "$UCI_CONFIG.global.ipv6_mode"); ipv6_mode="${ipv6_mode:-ignore}"
 	local proxy_server_dns_port=$(uci -q get "$UCI_CONFIG.global.proxy_server_dns_port"); proxy_server_dns_port="${proxy_server_dns_port:-53}"
 	local proxy_server_ip_addr=$(uci -q get "$UCI_CONFIG.global.proxy_server_ip_addr")
 
-	# Only apply DNS proxy if BOTH main service and DNS proxy are enabled
-	if [ "${enabled:-0}" != "1" ] || [ "${dns_proxy_enabled:-0}" != "1" ]; then
+	if ! dns_override_needed; then
 		cleanup_dns
 		return $?
 	fi
 
-	[ -z "$proxy_server_ip_addr" ] && { log_msg error "proxy_server_ip_addr not configured, cannot setup DNS"; return 1; }
-
-	log_msg info "Setting up DNS redirection to $proxy_server_ip_addr#$proxy_server_dns_port..."
+	if [ "$dns_proxy_enabled" = "1" ] && [ -z "$proxy_server_ip_addr" ]; then
+		log_msg error "proxy_server_ip_addr not configured, cannot setup DNS"
+		return 1
+	fi
 
 	_backup_dns_if_needed || return 1
 
-	log_msg debug "Applying DNS target: noresolv=1, redirect=0, server=$proxy_server_ip_addr#$proxy_server_dns_port"
-	_apply_dnsmasq_config "1" "0" "${proxy_server_ip_addr}#${proxy_server_dns_port}" "0"
+	local bk_noresolv=$(uci -q get "$UCI_CONFIG.dns_backup.noresolv")
+	local bk_redirect=$(uci -q get "$UCI_CONFIG.dns_backup.dns_redirect")
+	local bk_servers=$(_norm_server_list "$(uci -q get "$UCI_CONFIG.dns_backup.servers")")
+	local bk_filter_aaaa=$(uci -q get "$UCI_CONFIG.dns_backup.filter_aaaa")
+
+	local tgt_noresolv tgt_redirect tgt_servers del_redir tgt_fa del_fa
+	if [ "$dns_proxy_enabled" = "1" ]; then
+		log_msg info "Setting up DNS redirection to $proxy_server_ip_addr#$proxy_server_dns_port..."
+		tgt_noresolv="1"
+		tgt_redirect="0"
+		tgt_servers="${proxy_server_ip_addr}#${proxy_server_dns_port}"
+		del_redir="0"
+	else
+		tgt_noresolv="${bk_noresolv:-0}"
+		tgt_redirect="$bk_redirect"
+		tgt_servers="$bk_servers"
+		del_redir="1"
+	fi
+
+	if [ "$ipv6_mode" = "filter_aaaa" ] || [ "$ipv6_mode" = "reject_wan" ]; then
+		tgt_fa="1"
+		del_fa="0"
+	else
+		tgt_fa="$bk_filter_aaaa"
+		del_fa="1"
+	fi
+
+	log_msg debug "Applying DNS target: noresolv=$tgt_noresolv, redirect=${tgt_redirect:-empty}, filter_aaaa=${tgt_fa:-empty}, server=${tgt_servers:-empty}"
+	_apply_dnsmasq_config "$tgt_noresolv" "$tgt_redirect" "$tgt_servers" "$del_redir" "$tgt_fa" "$del_fa"
 }
 
 restore_dnsmasq_from_backup() {
@@ -531,13 +734,14 @@ restore_dnsmasq_from_backup() {
 
 		local noresolv=$(uci -q get "$UCI_CONFIG.dns_backup.noresolv")
 		local dns_redirect=$(uci -q get "$UCI_CONFIG.dns_backup.dns_redirect")
+		local filter_aaaa=$(uci -q get "$UCI_CONFIG.dns_backup.filter_aaaa")
 		local servers=$(uci -q get "$UCI_CONFIG.dns_backup.servers")
 		local servers_norm=$(_norm_server_list "$servers")
 
 		noresolv="${noresolv:-0}"
-		log_msg debug "Restoring DNS values: noresolv=$noresolv, redirect=${dns_redirect:-empty}, servers=${servers_norm:-empty}"
+		log_msg debug "Restoring DNS values: noresolv=$noresolv, redirect=${dns_redirect:-empty}, filter_aaaa=${filter_aaaa:-empty}, servers=${servers_norm:-empty}"
 
-		_apply_dnsmasq_config "$noresolv" "$dns_redirect" "$servers_norm" "1" || return 1
+		_apply_dnsmasq_config "$noresolv" "$dns_redirect" "$servers_norm" "1" "$filter_aaaa" "1" || return 1
 	fi
 	return 0
 }
@@ -548,6 +752,81 @@ cleanup_dns() {
 		uci delete "$UCI_CONFIG.dns_backup"
 		uci commit "$UCI_CONFIG"
 	fi
+	return 0
+}
+
+_is_valid_cron_expr() {
+	local expr="$1"
+	local f1 f2 f3 f4 f5 extra
+	read -r f1 f2 f3 f4 f5 extra << EOF
+$expr
+EOF
+	[ -n "$f5" ] && [ -z "$extra" ] || return 1
+	local f
+	for f in "$f1" "$f2" "$f3" "$f4" "$f5"; do
+		case "$f" in
+			''|*[!0-9*,/-]*) return 1 ;;
+		esac
+	done
+	return 0
+}
+
+remove_chnroute_cron() {
+	[ ! -f "$CRON_FILE" ] && return 0
+	grep -qF "$CRON_TAG" "$CRON_FILE" 2>/dev/null || return 0
+	local tmp="${CRON_FILE}.flowproxy.$$"
+	grep -vF "$CRON_TAG" "$CRON_FILE" > "$tmp" 2>/dev/null
+	mv -f "$tmp" "$CRON_FILE"
+	if [ -x /etc/init.d/cron ]; then
+		if [ "${FLOWPROXY_LOCK_METHOD:-}" = "flock" ]; then
+			/etc/init.d/cron reload 9>&- >/dev/null 2>&1 || true
+		else
+			/etc/init.d/cron reload >/dev/null 2>&1 || true
+		fi
+	fi
+	log_msg info "Removed chnroute auto-update cron entry"
+	return 0
+}
+
+sync_chnroute_cron() {
+	local enabled=$(uci -q get "$UCI_CONFIG.global.enabled")
+	local auto_update=$(uci -q get "$UCI_CONFIG.chnroute_dst_ip_v4.auto_update")
+	local cron_expr=$(uci -q get "$UCI_CONFIG.chnroute_dst_ip_v4.update_cron")
+	cron_expr="${cron_expr:-0 4 * * 1}"
+
+	if [ "${enabled:-0}" != "1" ] || [ "${auto_update:-0}" != "1" ]; then
+		remove_chnroute_cron
+		return 0
+	fi
+
+	if ! _is_valid_cron_expr "$cron_expr"; then
+		log_msg warn "Invalid chnroute update_cron expression '$cron_expr', skipping cron registration"
+		remove_chnroute_cron
+		return 0
+	fi
+
+	local desired="${cron_expr} ${UPDATE_CHNROUTE_SCRIPT} >/dev/null 2>&1 ${CRON_TAG}"
+	mkdir -p "$(dirname "$CRON_FILE")"
+	touch "$CRON_FILE"
+
+	local current=$(grep -F "$CRON_TAG" "$CRON_FILE" 2>/dev/null | head -n 1)
+	if [ "$current" = "$desired" ]; then
+		return 0
+	fi
+
+	local tmp="${CRON_FILE}.flowproxy.$$"
+	grep -vF "$CRON_TAG" "$CRON_FILE" > "$tmp" 2>/dev/null
+	echo "$desired" >> "$tmp"
+	mv -f "$tmp" "$CRON_FILE"
+
+	if [ -x /etc/init.d/cron ]; then
+		if [ "${FLOWPROXY_LOCK_METHOD:-}" = "flock" ]; then
+			/etc/init.d/cron restart 9>&- >/dev/null 2>&1 || true
+		else
+			/etc/init.d/cron restart >/dev/null 2>&1 || true
+		fi
+	fi
+	log_msg info "Scheduled chnroute auto-update: $cron_expr"
 	return 0
 }
 
@@ -566,6 +845,7 @@ do_degrade() {
 do_recover() {
 	local proxy_ip=$(uci -q get "$UCI_CONFIG.global.proxy_server_ip_addr")
 	log_msg info "Proxy server ${proxy_ip:-unknown} is online, hot-recovering FlowProxy..."
+	apply_sysctl_tuning
 	restore_nft_rules || return 1
 	add_route || { delete_nft; return 1; }
 	setup_dns || { restore_dnsmasq_from_backup; delete_route; delete_nft; return 1; }

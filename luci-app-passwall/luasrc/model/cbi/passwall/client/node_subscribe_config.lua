@@ -226,7 +226,7 @@ o:depends("_sub_filter_scope", "custom")
 local adv_fields = {
 	"access_mode", "user_agent",
 	"chain_proxy", "preproxy_node", "to_node", "outbound_iface",
-	"allowInsecure"
+	"sub_auto_dns", "allowInsecure"
 }
 local adv_fields_js = '["' .. table.concat(adv_fields, '","') .. '"]'
 
@@ -237,6 +237,7 @@ o.cfgvalue = function(self, section)
 	local has_custom_adv = ((m:get(section, "chain_proxy") or "") ~= "")
 		or ((m:get(section, "access_mode") or "") ~= "")
 		or (raw_ua ~= "")
+		or ((m:get(section, "sub_auto_dns") or "1") == "0")
 		or ((m:get(section, "allowInsecure") or "0") == "1")
 	return string.format([[
 		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_sub_cfg_adv"
@@ -268,7 +269,7 @@ o:value("proxy", translate("Proxy"))
 
 local sb_ua_ver = api.normalize_version(api.get_app_version("sing-box"))
 if sb_ua_ver == "" then sb_ua_ver = "1.14.10" end
-o = s:option(Value, "user_agent", translate("User-Agent"))
+o = s:option(Value, "user_agent", translate("User-Agent"), translate("Leave blank to auto-negotiate modern Clash.Meta / Mihomo with automatic v2rayN fallback (Recommended)."))
 o.default = ""
 o:value("", translate("Auto (Clash.Meta Preferred, Recommended)"))
 o:value("clash.meta", "Clash.Meta (Mihomo)")
@@ -326,6 +327,11 @@ for _, v in pairs(nodes_table) do
 		o2.group[#o2.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 	end
 end
+
+o = s:option(Flag, "sub_auto_dns", translate("Subscription Exclusive DNS"),
+	translate("Automatically use airport-specific DNS from Clash / Sing-Box subscriptions solely to resolve this subscription's node domains (generic public DNS servers are ignored)."))
+o.default = "1"
+o.rmempty = false
 
 o = s:option(Flag, "allowInsecure", translate("allowInsecure"))
 o.default = "0"

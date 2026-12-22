@@ -38,10 +38,12 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 				<span style="font-size:12px;opacity:0.75;"><%:Verify exact TLS, ECH, SPKI pinning, transport, or QUIC outbound parameters in real time before saving%></span>
 			</div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+				<button type="button" id="pw_chain_test_btn" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="pwRunLiveChainTest(this)">⚡ <%:Test Node / Chain Live%></button>
 				<button type="button" id="pw_ob_copy_btn" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;display:none;" onclick="pwCopyOutboundJson(this)"><%:Copy JSON%></button>
 				<button type="button" id="pw_ob_toggle_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwToggleOutboundPreview()"><%:Preview Outbound JSON%></button>
 			</div>
 		</div>
+		<div id="pw_chain_test_res" style="display:none;margin-top:9px;padding:8px 12px;border-radius:7px;border:1px solid rgba(127,127,127,0.24);background:rgba(127,127,127,0.05);font-size:12.5px;"></div>
 		<pre id="pw_ob_json_pre" class="pw-json-pre" style="display:none;"></pre>
 	</div>
 </<%=section_tag%>>
@@ -141,6 +143,40 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 			.catch(function() {
 				pre.textContent = "// <%:Network Error%>";
 			});
+	};
+
+	window.pwRunLiveChainTest = function(btn) {
+		var box = document.getElementById("pw_chain_test_res");
+		if (!box) return;
+		if (btn) btn.disabled = true;
+		box.style.display = "block";
+		box.innerHTML = '<span style="opacity:0.8;">⏳ <%:Spinning up isolated test instance to verify handshake & exit IP...%></span>';
+		var draft = pwCollectNodeDraft();
+		var fd = new FormData();
+		fd.append("id", node_id);
+		fd.append("draft", JSON.stringify(draft));
+		fetch('<%=api.url("test_chain_proxy")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				var esc = function(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
+				if (res && res.ok) {
+					var land = [];
+					if (res.country) land.push(esc(res.country));
+					if (res.ip) land.push(esc(res.ip));
+					if (res.isp) land.push(esc(res.isp));
+					box.innerHTML = '<span class="pw-pill pw-pill-green">✓ ' + (res.rtt_ms || 0) + ' ms</span> '
+						+ '<b>' + esc(res.chain || "") + '</b>'
+						+ (land.length ? (' · <span style="opacity:0.86;"><%:Landing Exit%>: <code>' + land.join(" · ") + '</code></span>') : '');
+				} else {
+					box.innerHTML = '<span class="pw-pill pw-pill-red">✕ <%:Failed%></span> '
+						+ (res && res.chain ? ('<b>' + esc(res.chain) + '</b> · ') : '')
+						+ '<span class="pw-text-danger">' + esc((res && res.message) || "<%:Connection test failed.%>") + '</span>';
+				}
+			})
+			.catch(function() {
+				box.innerHTML = '<span class="pw-text-danger"><%:Network Error%></span>';
+			})
+			.finally(function() { if (btn) btn.disabled = false; });
 	};
 
 	window.pwToggleOutboundPreview = function() {

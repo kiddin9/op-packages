@@ -109,8 +109,36 @@ local dropdown_data = {
 	cbid = cbid,
 }
 %>
+<%
+local emit_meta_json = nil
+if not self.map._lv_meta_emitted then
+	self.map._lv_meta_emitted = true
+	local loc_cache = (api.read_node_loc_cache and api.read_node_loc_cache()) or {}
+	local rtt_cache = (api.read_smart_rtt_map and api.read_smart_rtt_map("socks_failover")) or {}
+	local meta_tbl = {}
+	self.map:foreach("nodes", function(nd)
+		local nid = nd[".name"]
+		local np = nd.protocol or ""
+		if nid and not np:find("^_") and nd.address and nd.address ~= "" then
+			local entry = { a = nd.address, p = tostring(nd.port or nd.hysteria2_hop or nd.hysteria_hop or "") }
+			local lc = loc_cache[nid]
+			if type(lc) == "table" and lc.cc and lc.cc ~= "" then entry.c = tostring(lc.cc):upper()
+			elseif type(lc) == "string" and lc ~= "" then entry.c = lc:upper() end
+			local rc = rtt_cache[nid]
+			if type(rc) == "table" and tonumber(rc.rtt) and tonumber(rc.rtt) > 0 then
+				entry.r = math.floor(tonumber(rc.rtt))
+			end
+			meta_tbl[nid] = entry
+		end
+	end)
+	emit_meta_json = json.stringify(meta_tbl)
+end
+-%>
 <script>
 (function() {
+<% if emit_meta_json then %>
+	window.pw_lv_node_meta = <%=(emit_meta_json):gsub("</", "<\\/")%>;
+<% end %>
 	const appname = <%=json.stringify(api.appname)%>;
 	window.lv_groups_pool = window.lv_groups_pool || Object.create(null);
 	const pool = window.lv_groups_pool[appname] || (window.lv_groups_pool[appname] = Object.create(null));
@@ -138,9 +166,10 @@ local dropdown_data = {
 	</div>
 	<!-- 下拉面板 -->
 	<div id="<%=cbid%>.panel" class="cbi-listvalue-panel lv-dropdown-panel" style="display:none;">
-		<!-- 搜索框 -->
-		<div class="lv-dropdown-header">
-			<input id="<%=cbid%>.search" class="cbi-input-text lv-dropdown-search" type="text" placeholder="🔍 <%:Search nodes...%>" inputmode="search" enterkeyhint="done" />
+		<!-- 搜索框 + 按延迟排序开关 -->
+		<div class="lv-dropdown-header" style="display:flex;align-items:center;gap:6px;">
+			<input id="<%=cbid%>.search" class="cbi-input-text lv-dropdown-search" style="flex:1;min-width:0;" type="text" placeholder="🔍 <%:Search nodes...%>" inputmode="search" enterkeyhint="done" />
+			<button type="button" id="<%=cbid%>.latsort" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11px;padding:3px 8px;flex-shrink:0;" title="<%:Sort candidates by cached latency%>">⚡ <%:Latency%></button>
 		</div>
 		<!-- 列表容器 -->
 		<div id="<%=cbid%>.list" class="lv-dropdown-list">

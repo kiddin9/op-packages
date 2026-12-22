@@ -1,0 +1,25 @@
+#!/bin/sh
+# Restore FlowProxy policy routing if a network interface reload flushes custom routing table
+
+[ "$ACTION" = "ifup" ] || exit 0
+[ "$INTERFACE" = "loopback" ] && exit 0
+
+[ -f /usr/share/flowproxy/common.sh ] || exit 0
+. /usr/share/flowproxy/common.sh
+
+[ -f "$STATE_FILE" ] || exit 0
+[ -f "$DEGRADED_FILE" ] && exit 0
+[ "$(uci -q get "$UCI_CONFIG.global.enabled" || echo 0)" = "1" ] || exit 0
+
+if acquire_lock 10; then
+	if [ -f "$STATE_FILE" ] && [ ! -f "$DEGRADED_FILE" ]; then
+		if ! is_route_active; then
+			log_msg warn "Interface '$INTERFACE' ifup detected missing FlowProxy policy route, restoring..."
+			add_route
+		fi
+		apply_sysctl_tuning
+	fi
+	release_lock
+fi
+
+exit 0

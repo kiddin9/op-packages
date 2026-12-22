@@ -2,21 +2,62 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Project-Id-Version: luci-app-flowproxy\n"
-""
 
-msgid "(%d lines)"
+msgid "%d entries"
 msgstr ""
 
-msgid "(n/a)"
+msgid "%s diversion switch updated. Click \"Save & Apply\" to take effect."
 msgstr ""
 
 msgid "(no content / table not loaded)"
+msgstr ""
+
+msgid "Accept direct"
 msgstr ""
 
 msgid "Action"
 msgstr ""
 
 msgid "Add rule"
+msgstr ""
+
+msgid "Advanced"
+msgstr ""
+
+msgid "At least one of TCP or UDP diversion must be enabled."
+msgstr ""
+
+msgid "Auto generate"
+msgstr ""
+
+msgid "Basic Settings"
+msgstr ""
+
+msgid "Built-in Lists"
+msgstr ""
+
+msgid "Bypass Destination IP"
+msgstr ""
+
+msgid "Bypass Destination Ports"
+msgstr ""
+
+msgid "Bypass Destination TCP Ports"
+msgstr ""
+
+msgid "Bypass Destination UDP Ports"
+msgstr ""
+
+msgid "Bypass Lists"
+msgstr ""
+
+msgid "Bypass Source IP"
+msgstr ""
+
+msgid "Bypass Source MAC"
+msgstr ""
+
+msgid "China Mainland IP"
 msgstr ""
 
 msgid "Clear Logs"
@@ -31,16 +72,37 @@ msgstr ""
 msgid "Copy Config"
 msgstr ""
 
+msgid "Copy State"
+msgstr ""
+
 msgid "Counter"
 msgstr ""
 
 msgid "Current Status"
 msgstr ""
 
+msgid "Custom Expression"
+msgstr ""
+
+msgid "Custom Sets"
+msgstr ""
+
 msgid "Custom nftables sets"
 msgstr ""
 
 msgid "DNS Redirection"
+msgstr ""
+
+msgid "Destination IP"
+msgstr ""
+
+msgid "Destination Port"
+msgstr ""
+
+msgid "Direct bypass"
+msgstr ""
+
+msgid "Do not modify IPv6"
 msgstr ""
 
 msgid "Download URL"
@@ -52,13 +114,28 @@ msgstr ""
 msgid "Downloading chnroute data..."
 msgstr ""
 
+msgid "Drop QUIC 443"
+msgstr ""
+
+msgid "Drop traffic"
+msgstr ""
+
 msgid "Element Type"
 msgstr ""
 
 msgid "Elements"
 msgstr ""
 
+msgid "Enable %s diversion"
+msgstr ""
+
 msgid "Enable FlowProxy"
+msgstr ""
+
+msgid "Enable proxy server monitoring"
+msgstr ""
+
+msgid "Enable scheduled update"
 msgstr ""
 
 msgid "Enabled"
@@ -67,13 +144,40 @@ msgstr ""
 msgid "Error: %s"
 msgstr ""
 
+msgid "Every Monday 04:00"
+msgstr ""
+
+msgid "Every Sunday 03:30"
+msgstr ""
+
+msgid "Every day 04:00"
+msgstr ""
+
 msgid "Expecting: %s"
+msgstr ""
+
+msgid "Failed to restart FlowProxy service."
+msgstr ""
+
+msgid "Failure threshold"
 msgstr ""
 
 msgid "File Path"
 msgstr ""
 
+msgid "Filter AAAA DNS responses"
+msgstr ""
+
 msgid "FlowProxy"
+msgstr ""
+
+msgid "FlowProxy service restarted successfully."
+msgstr ""
+
+msgid "Force DNS redirect"
+msgstr ""
+
+msgid "Force proxy"
 msgstr ""
 
 msgid "Force upstream DNS to proxy server"
@@ -82,10 +186,19 @@ msgstr ""
 msgid "Generated Config"
 msgstr ""
 
+msgid "IPv4 Address or CIDR"
+msgstr ""
+
+msgid "IPv6 Handling"
+msgstr ""
+
 msgid "Invalid IPv4 address or CIDR"
 msgstr ""
 
 msgid "Invalid MAC address"
+msgstr ""
+
+msgid "Invalid cron expression"
 msgstr ""
 
 msgid "Invalid port or range"
@@ -100,16 +213,22 @@ msgstr ""
 msgid "Log Level"
 msgstr ""
 
-msgid "Log Size (KB)"
+msgid "Log Size"
 msgstr ""
 
-msgid "Logs"
+msgid "Log"
+msgstr ""
+
+msgid "Low-level policy routing parameters. Default values work for most environments."
 msgstr ""
 
 msgid "LuCI Support for FlowProxy Traffic Diversion"
 msgstr ""
 
-msgid "Master switch updated."
+msgid "MAC Address"
+msgstr ""
+
+msgid "Manual Update"
 msgstr ""
 
 msgid "Match Type"
@@ -118,13 +237,31 @@ msgstr ""
 msgid "Match Value"
 msgstr ""
 
-msgid "Network interface"
+msgid "Monthly on day 1 04:00"
 msgstr ""
 
-msgid "Please set download_url first"
+msgid "Please set download URL first"
+msgstr ""
+
+msgid "Port or Range"
 msgstr ""
 
 msgid "Preview"
+msgstr ""
+
+msgid "Preview is generated from saved configuration. Click \"Save & Apply\" first after making changes."
+msgstr ""
+
+msgid "Private IP"
+msgstr ""
+
+msgid "Probe interval"
+msgstr ""
+
+msgid "Probe proxy DNS service"
+msgstr ""
+
+msgid "Proxy Availability Monitoring"
 msgstr ""
 
 msgid "Proxy server DNS port"
@@ -136,16 +273,46 @@ msgstr ""
 msgid "Quick add:"
 msgstr ""
 
+msgid "RPC error: %s"
+msgstr ""
+
+msgid "Recovery threshold"
+msgstr ""
+
+msgid "Refresh Config"
+msgstr ""
+
 msgid "Refresh Logs"
 msgstr ""
 
-msgid "Refresh Status"
+msgid "Refresh State"
+msgstr ""
+
+msgid "Reject public IPv6 forwarding and filter AAAA"
+msgstr ""
+
+msgid "Reset %s default templates"
+msgstr ""
+
+msgid "Restart"
+msgstr ""
+
+msgid "Restarting FlowProxy service..."
 msgstr ""
 
 msgid "Routing Table ID"
 msgstr ""
 
+msgid "Rule Priority"
+msgstr ""
+
+msgid "Rule reference: %s"
+msgstr ""
+
 msgid "Rules"
+msgstr ""
+
+msgid "Rules are matched from top to bottom. Unmatched traffic is forwarded to the proxy server by default."
 msgstr ""
 
 msgid "Set type mismatch: expected %s, got %s"
@@ -154,7 +321,25 @@ msgstr ""
 msgid "Settings"
 msgstr ""
 
+msgid "Source IP"
+msgstr ""
+
+msgid "Source MAC"
+msgstr ""
+
+msgid "Source Port"
+msgstr ""
+
+msgid "Standard 5-field cron expression. Takes effect after Save & Apply."
+msgstr ""
+
 msgid "TCP Matching Rules"
+msgstr ""
+
+msgid "The proxy server IP address must be within a local interface subnet (%s)."
+msgstr ""
+
+msgid "The proxy server IP address must be within the subnet of the selected interface (%s)."
 msgstr ""
 
 msgid "Traffic Mark"
@@ -166,25 +351,25 @@ msgstr ""
 msgid "UDP Matching Rules"
 msgstr ""
 
-msgid "Update Chnroute"
+msgid "Update Now"
+msgstr ""
+
+msgid "Update schedule"
+msgstr ""
+
+msgid "Updated successfully and reloaded rules."
 msgstr ""
 
 msgid "Updated successfully."
 msgstr ""
 
-msgid "auto_generate"
+msgid "Watchdog Status"
 msgstr ""
 
 msgid "checking..."
 msgstr ""
 
-msgid "chnroute_dst_ip_v4"
-msgstr ""
-
-msgid "elements"
-msgstr ""
-
-msgid "enable protocol"
+msgid "degraded (direct fallback)"
 msgstr ""
 
 msgid "loading logs..."
@@ -193,85 +378,10 @@ msgstr ""
 msgid "loading..."
 msgstr ""
 
+msgid "n/a"
+msgstr ""
+
 msgid "no logs available"
-msgstr ""
-
-msgid "no_proxy_dst_ip_v4"
-msgstr ""
-
-msgid "no_proxy_dst_tcp_ports"
-msgstr ""
-
-msgid "no_proxy_dst_udp_ports"
-msgstr ""
-
-msgid "no_proxy_src_ip_v4"
-msgstr ""
-
-msgid "no_proxy_src_mac"
-msgstr ""
-
-msgid "private_dst_ip_v4"
-msgstr ""
-
-msgid "reset %s templates"
-msgstr ""
-
-msgid "running"
-msgstr ""
-
-msgid "stopped"
-msgstr ""
-
-msgid "this will delete ALL current %s rules and generate default templates. are you sure?"
-msgstr ""
-
-msgid "Enable proxy server monitoring"
-msgstr ""
-
-msgid "degraded (direct fallback)"
-msgstr ""
-
-msgid "Probe interval (seconds)"
-msgstr ""
-
-msgid "Failure threshold"
-msgstr ""
-
-msgid "Recovery threshold"
-msgstr ""
-
-msgid "Proxy server interface"
-msgstr ""
-
-msgid "Rule Priority"
-msgstr ""
-
-msgid "Restart"
-msgstr ""
-
-msgid "Restarting FlowProxy service..."
-msgstr ""
-
-msgid "FlowProxy service restarted successfully."
-msgstr ""
-
-msgid "Failed to restart FlowProxy service."
-msgstr ""
-
-msgid "RPC error: %s"
-msgstr ""
-
-msgid "The proxy server IP address must be within the subnet of the selected interface (%s)."
-msgstr ""
-
-msgid "The proxy server IP address must be within a local interface subnet (%s)."
-msgstr ""
-
-msgid "Auto detect"
-msgstr ""
-
-msgid "Watchdog Status"
 msgstr ""
 
 msgid "not enabled"
@@ -280,6 +390,20 @@ msgstr ""
 msgid "not running"
 msgstr ""
 
-msgid "running - degraded direct fallback"
+msgid "port 53 hijack"
 msgstr ""
 
+msgid "running"
+msgstr ""
+
+msgid "seconds"
+msgstr ""
+
+msgid "stopped"
+msgstr ""
+
+msgid "this will delete ALL current %s rules and generate default templates. are you sure?"
+msgstr ""
+
+msgid "times"
+msgstr ""

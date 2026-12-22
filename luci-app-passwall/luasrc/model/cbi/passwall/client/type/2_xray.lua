@@ -43,8 +43,8 @@ o:value("trojan", translate("Trojan"))
 o:value("wireguard", translate("WireGuard"))
 o:value("hysteria2", translate("Hysteria2"))
 o:value("masque", "MASQUE")
-o:value("_balancing", translate("Balancing"))
-o:value("_iface", translate("Custom Interface"))
+o:value("_balancing", "── " .. translate("Virtual Combo") .. ": " .. translate("Balancing"))
+o:value("_iface", "── " .. translate("Virtual Combo") .. ": " .. translate("Custom Interface"))
 local protocol_val = m:get(s.section, "protocol")
 local formvalue_proto = s.fields["protocol"]:formvalue(s.section)
 if formvalue_proto then
@@ -387,7 +387,7 @@ o.placeholder = "1200"
 o.default = "1200"
 o:depends({ hysteria2_obfs_type = "gecko" })
 
-o = s:option(Value, "hysteria2_up_mbps", translate("Max upload Mbps"))
+o = s:option(Value, "hysteria2_up_mbps", translate("Max upload Mbps"), translate("Leave blank to use BBR anti-loss congestion control by default (recommended for evening ISP UDP QoS); fill a value only to force Brutal fixed-rate sending."))
 o:depends({ protocol = "hysteria2" })
 
 o = s:option(Value, "hysteria2_down_mbps", translate("Max download Mbps"))

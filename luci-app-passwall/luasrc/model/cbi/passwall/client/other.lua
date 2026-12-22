@@ -1,4 +1,5 @@
 local api = require "luci.passwall.api"
+local simple_util = require "luci.passwall.util_simple_shunt"
 local xml = require "luci.xml"
 local datatypes = api.datatypes
 local fs = api.fs
@@ -119,17 +120,16 @@ local socks_tab_title = translate("Socks Config") .. (active_socks_count > 0 and
 
 s_global = m:section(NamedSection, "@global[0]", "global")
 
--- Group A: Daily Maintenance (ops)
-s_global:tab("app_update", translate("App Update"))
-s_global:tab("maintain", translate("System & Maintain"))
--- Group B: Engine & Protocol Tuning (tuning)
+-- High-frequency network & DNS tuning first; low-frequency maintenance & binary updates last
 s_global:tab("adv", translate("Advanced DNS"))
 s_global:tab("forwarding", translate("Forwarding Settings"))
 if has_singbox or has_xray then
 	s_global:tab("core", translate("Core Settings"))
 end
-s_global:tab("Socks", socks_tab_title)
 s_global:tab("acl", acl_tab_title)
+s_global:tab("Socks", socks_tab_title)
+s_global:tab("maintain", translate("System & Maintain"))
+s_global:tab("app_update", translate("App Update"))
 
 -- 1. Sub-Tab: Advanced DNS (adv)
 
@@ -291,6 +291,138 @@ local reboot_set_title = api.i18n.translate(has_nft_backend and "Clear NFTSET on
 o = s_global:taboption("adv", Flag, "flush_set_on_reboot", reboot_set_title, translate("Clear IPSET/NFTSET on service reboot. This may increase reboot time."))
 o.default = "0"
 
+local o_dns_ov_col = s_global:taboption("adv", DummyValue, "_dns_overrides_collapse", translate("Per-Domain DNS Overrides"))
+o_dns_ov_col.rawhtml = true
+o_dns_ov_col.cfgvalue = function(self, section)
+	local raw_ov = m:get(section, "dns_overrides")
+	local has_ov = false
+	if type(raw_ov) == "table" then
+		has_ov = (#raw_ov > 0)
+	elseif type(raw_ov) == "string" then
+		has_ov = (api.trim(raw_ov) ~= "")
+	end
+	return string.format([[
+		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_dns_overrides"
+			onclick='window.pwToggleCollapsible("pw_btn_dns_overrides", ["dns_overrides"])'
+			data-show-text="%s" data-hide-text="%s">%s ▾</button>
+		<div class="cbi-value-description">%s</div>
+		<script type="text/javascript">
+			document.addEventListener("DOMContentLoaded", function() {
+				if (window.pwInitCollapsibleGroup) {
+					window.pwInitCollapsibleGroup("pw_btn_dns_overrides", ["dns_overrides"], %s);
+				}
+			});
+		</script>
+	]],
+	xml.pcdata(translate("Configure Per-Domain DNS / Static Hosts")),
+	xml.pcdata(translate("Hide Per-Domain DNS Overrides")),
+	xml.pcdata(translate("Configure Per-Domain DNS / Static Hosts")),
+	xml.pcdata(translate("Route specific domains to a dedicated streaming-unlock DNS, enterprise split-DNS, or static LAN IP ahead of FakeIP (optional).")),
+	has_ov and "false" or "true")
+end
+
+o = s_global:taboption("adv", TextValue, "dns_overrides", translate("DNS Override Rules"),
+	translate("One rule per line: <code>domain target [direct|proxy]</code>. Matches ahead of FakeIP and persists across subscription switches.<br />Examples: <code>netflix.com,nflxvideo.net 154.12.x.x direct</code> (Unlock DNS) · <code>nas.home.arpa 192.168.1.10</code> (Static IP) · <code>telemetry.example.com rcode://nxdomain</code>"))
+o.rows = 5
+o.wrap = "off"
+o.cfgvalue = function(self, section)
+	local v = m:get(section, self.option)
+	if type(v) == "table" then return table.concat(v, "\n") end
+	return v or ""
+end
+o.write = function(self, section, value)
+	local lines = {}
+	for ln in tostring(value or ""):gsub("\r\n", "\n"):gmatch("[^\n]+") do
+		local cl = api.trim(ln)
+		if cl ~= "" then lines[#lines + 1] = cl end
+	end
+	if #lines > 0 then
+		m:set(section, self.option, table.concat(lines, "\n"))
+	else
+		m:del(section, self.option)
+	end
+end
+
+local o_dnspath = s_global:taboption("adv", DummyValue, "_dns_query_path_preview", "")
+o_dnspath.template = m:template_path("/cbi/fullwidth_html")
+o_dnspath.rawhtml = true
+o_dnspath.cfgvalue = function()
+	local steps = simple_util.build_dns_query_path(m) or {}
+	local rows_html = {}
+	local pill_map = {
+		direct = "pw-pill-green",
+		proxy = "pw-pill-blue",
+		fakeip = "pw-pill-purple",
+		coop = "pw-pill-amber",
+		list = "pw-pill-slate",
+	}
+	for idx, st in ipairs(steps) do
+		local pcls = pill_map[st.kind] or "pw-pill-slate"
+		local step_target = "_dns_backend"
+		local b_raw = tostring(st.badge or "")
+		if st.kind == "coop" then
+			step_target = "dns_coop_enable"
+		elseif b_raw == translate("DNS Override") or b_raw == "DNS Override" then
+			step_target = "dns_overrides"
+		elseif b_raw:find("Fake") or st.kind == "fakeip" then
+			step_target = "@shunt"
+		elseif b_raw == "Final" then
+			step_target = "chinadns_ng_default_tag"
+		end
+		rows_html[#rows_html + 1] = string.format([[
+			<div onclick="window.pwJumpDnsPathStep && window.pwJumpDnsPathStep('%s')" title="%s" style="cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.2);background:rgba(127,127,127,0.04);font-size:12.5px;transition:background 0.15s;">
+				<span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%%;background:rgba(127,127,127,0.16);font-size:11.5px;font-weight:700;flex-shrink:0;">%d</span>
+				<span class="pw-pill %s" style="font-size:11px;flex-shrink:0;">%s</span>
+				<span style="font-weight:600;min-width:160px;flex:1 1 180px;">%s</span>
+				<span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;opacity:0.92;">→ %s</span>
+				<span style="font-size:11.5px;opacity:0.7;">(%s)</span>
+			</div>
+		]],
+		xml.pcdata(step_target),
+		xml.pcdata(translate("Click to locate related DNS setting")),
+		idx,
+		pcls,
+		xml.pcdata(st.badge or ""),
+		xml.pcdata(st.scope or ""),
+		xml.pcdata(st.server or ""),
+		xml.pcdata(st.note or ""))
+	end
+	return string.format([[
+		<div style="margin-top:10px;padding:12px 14px;border-radius:9px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));">
+			<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;">
+				<div style="font-weight:700;font-size:13.5px;">🧭 %s</div>
+				<span style="font-size:11.5px;opacity:0.72;">%s</span>
+			</div>
+			<div style="display:flex;flex-direction:column;gap:6px;">%s</div>
+		</div>
+		<script type="text/javascript">
+			window.pwJumpDnsPathStep = function(target) {
+				if (target === "@shunt") {
+					window.location.href = "%s";
+					return;
+				}
+				if (target === "dns_overrides") {
+					var colBtn = document.getElementById("pw_btn_dns_overrides");
+					if (colBtn && colBtn.getAttribute("data-collapsed") !== "0") {
+						colBtn.click();
+					}
+				}
+				var row = document.querySelector('div.cbi-value[data-name="' + target + '"], div.cbi-value[id$="-' + target + '"]');
+				if (row) {
+					row.scrollIntoView({ behavior: "smooth", block: "center" });
+					row.classList.remove("pw-focus-pulse");
+					void row.offsetWidth;
+					row.classList.add("pw-focus-pulse");
+				}
+			};
+		</script>
+	]],
+	xml.pcdata(translate("Live DNS Query Path")),
+	xml.pcdata(translate("Derived automatically in actual matching order from your active configuration (click any step to locate setting)")),
+	table.concat(rows_html, ""),
+	api.url("simple_shunt") .. "?tab=params")
+end
+
 -- 2. Sub-Tab: Port Forwarding & Transparent Proxy Scope (forwarding)
 
 local o_fwd_div1 = s_global:taboption("forwarding", DummyValue, "_div_fwd_scope", "")
@@ -365,7 +497,7 @@ o = s_global:taboption("acl", Flag, "acl_enable", translate("Access control") ..
 o.rmempty = false
 o.default = "0"
 if has_active_acl_rules and m:get("@global[0]", "acl_enable") ~= "1" then
-	o.description = o.description .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
+	o.description = (o.description or "") .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
 		.. translate("Enabled device rules exist below. Turn on the Main switch and Save & Apply to activate them.")
 		.. "</span>"
 end
@@ -375,7 +507,7 @@ o = s_global:taboption("Socks", Flag, "socks_enabled", "Socks " .. translate("Ma
 	translate("Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."))
 o.rmempty = false
 if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
-	o.description = o.description .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
+	o.description = (o.description or "") .. "<br /><span class='pw-text-warn' style='font-weight:600;'>"
 		.. translate("Enabled Socks instances exist below. Turn on the Socks Main switch and Save & Apply to activate them.")
 		.. "</span>"
 end

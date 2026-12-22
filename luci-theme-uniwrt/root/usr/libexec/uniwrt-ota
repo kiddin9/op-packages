@@ -158,6 +158,14 @@ run_field() { sed -n "s/^$1=//p" "$D/run" 2>/dev/null | head -n1; }
 alive() { p="$(cat "$1" 2>/dev/null)"; is_num "$p" && kill -0 "$p" 2>/dev/null; }
 
 print_status() {
+	# An update can finish while this runs. Its state comes first, so that
+	# "done" always goes with the new version below; and it is read again once
+	# the process is gone, which writes its result just before it ends.
+	state="$(run_field state)"
+	if [ "$state" = running ] && ! alive "$D/run.pid"; then
+		state="$(run_field state)"
+		[ "$state" = running ] && state=interrupted      # killed or cut short
+	fi
 	detect; preflight; upblock="$block"; detect_fw
 	checked="$(cat "$D/checked" 2>/dev/null)"; is_num "$checked" || checked=0
 	checking=false; alive "$D/check.pid" && checking=true
@@ -173,10 +181,7 @@ print_status() {
 	printf ',"fw":{"version":"%s","latest":"%s","kind":"%s","asu":%s,"error":"%s","block":[%s]}' \
 		"$(esc "$release")" "$fwnew" "$fwkind" "$asu" "$(esc "$(head -n1 "$D/fwerror" 2>/dev/null | cut -c1-200)")" "$fwblock"
 	printf ',"cron":%s' "$(grep -q 'uniwrt-ota daily' "$CRONTAB" 2>/dev/null && echo true || echo false)"
-	state="$(run_field state)"
 	if [ -n "$state" ]; then
-		# killed or cut short: nobody is left to report the result
-		[ "$state" = running ] && ! alive "$D/run.pid" && state=interrupted
 		line="$(sed -n 's/^\[uniwrt\] //p' "$D/log" 2>/dev/null | tail -n1 | cut -c1-400)"
 		printf ',"run":{"state":"%s","step":"%s","from":"%s","to":"%s","line":"%s"}' \
 			"$state" "$(esc "$(run_field step)")" "$(esc "$(run_field from)")" "$(esc "$(run_field to)")" "$(esc "$line")"

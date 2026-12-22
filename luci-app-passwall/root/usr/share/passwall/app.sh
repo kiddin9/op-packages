@@ -295,6 +295,14 @@ run_singbox() {
 		json_add_string "direct_dns_doh" "$direct_dns_doh"
 		[ "$direct_dns_http3" = "1" ] && json_add_string "direct_dns_http3" "1"
 		[ -n "$bootstrap_dns_server" ] && json_add_string "bootstrap_dns_server" "$bootstrap_dns_server"
+		if [ -z "$no_run" ] && ! is_returnhome_mode; then
+			local _sb_decs=$(get_cache_var "ACTIVE_DIRECT_ECS24")
+			[ -z "$_sb_decs" ] && _sb_decs=$(get_public_wan_ecs24)
+			[ -n "$_sb_decs" ] && {
+				set_cache_var "ACTIVE_DIRECT_ECS24" "$_sb_decs"
+				json_add_string "direct_dns_client_ip" "$_sb_decs"
+			}
+		fi
 	elif [ -n "$direct_dns_udp_server" ]; then
 		direct_dns_port=$(echo ${direct_dns_udp_server} | awk -F '#' '{print $2}')
 		json_add_string "direct_dns_udp_server" "$(echo ${direct_dns_udp_server} | awk -F '#' '{print $1}')"
@@ -421,6 +429,14 @@ run_xray() {
 	if [ -n "$direct_dns_doh" ]; then
 		json_add_string "direct_dns_doh" "$direct_dns_doh"
 		[ -n "$bootstrap_dns_server" ] && json_add_string "bootstrap_dns_server" "$bootstrap_dns_server"
+		if [ -z "$no_run" ] && ! is_returnhome_mode; then
+			local _xr_decs=$(get_cache_var "ACTIVE_DIRECT_ECS24")
+			[ -z "$_xr_decs" ] && _xr_decs=$(get_public_wan_ecs24)
+			[ -n "$_xr_decs" ] && {
+				set_cache_var "ACTIVE_DIRECT_ECS24" "$_xr_decs"
+				json_add_string "direct_dns_client_ip" "$_xr_decs"
+			}
+		fi
 	elif [ -n "$direct_dns_udp_server" ]; then
 		direct_dns_port=$(echo ${direct_dns_udp_server} | awk -F '#' '{print $2}')
 		json_add_string "direct_dns_udp_server" "$(echo ${direct_dns_udp_server} | awk -F '#' '{print $1}')"
@@ -2579,6 +2595,7 @@ start() {
 	fi
 
 	start_crontab "$1"
+	lua -e "local api = require 'luci.passwall.api'; pcall(api.save_hot_reload_snapshot)" >/dev/null 2>&1
 	echolog "运行完成！\n"
 
 	if [ "$1" = "boot" ] && { [ "$ENABLED" = 1 ] || [ "$SOCKS_ENABLED" = "1" ] || [ "$ENABLED_ACLS" = 1 ]; }; then
@@ -2895,12 +2912,48 @@ get_local_dns
 
 arg1=$1
 shift
+run_sidecar() {
+	local core flag config_file
+	eval_set_val "$@"
+	[ -n "$config_file" ] && [ -f "$config_file" ] || return 1
+	case "$core" in
+		xray)
+			local _xbin=$(first_type $(config_n_get @global_app[0] xray_file) xray)
+			[ -n "$_xbin" ] || return 1
+			ln_run "$_xbin" "xray_sidecar_${flag:-global}" "/dev/null" run -c "$config_file"
+		;;
+		sing-box)
+			local _sbin=$(first_type $(config_n_get @global_app[0] sing_box_file) sing-box)
+			[ -n "$_sbin" ] || return 1
+			ln_run "$_sbin" "sing-box_sidecar_${flag:-global}" "/dev/null" run -c "$config_file"
+		;;
+	esac
+}
+
+try_hot_reload() {
+	lua -e "local api = require 'luci.passwall.api'; os.exit(api.try_clash_api_hot_reload() and 0 or 1)" >/dev/null 2>&1
+}
+
 case $arg1 in
 run_socks)
 	run_socks "$@"
 	;;
+run_sidecar)
+	run_sidecar "$@"
+	;;
+try_hot_reload)
+	try_hot_reload
+	exit $?
+	;;
 socks_node_switch)
 	socks_node_switch "$@"
+	;;
+start_crontab)
+	ENABLED=$(config_n_get @global[0] enabled 0)
+	SOCKS_ENABLED=$(config_n_get @global[0] socks_enabled 0)
+	ENABLED_ACLS=$(config_n_get @global[0] acl_enable 0)
+	ENABLED_DEFAULT_ACL=$(get_cache_var "ENABLED_DEFAULT_ACL")
+	start_crontab "$@"
 	;;
 start)
 	start "$@"

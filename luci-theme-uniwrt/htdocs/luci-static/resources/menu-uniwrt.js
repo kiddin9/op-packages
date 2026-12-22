@@ -4,6 +4,12 @@
 
 return baseclass.extend({
 	__init__: function() {
+		/* LuCI keeps the menu until you sign out; after a theme update that is
+		   the old one, without new pages */
+		try {
+			var v = document.documentElement.getAttribute('data-uniwrt-version') || '';
+			if (sessionStorage.getItem('uniwrt-menu') !== v) { ui.menu.flushCache(); sessionStorage.setItem('uniwrt-menu', v); }
+		} catch (e) {}
 		ui.menu.load().then(L.bind(this.render, this));
 	},
 
@@ -67,7 +73,8 @@ return baseclass.extend({
 		if (system && system.children && system.children.uniwrt) {
 			var settings = Object.assign({}, system.children.uniwrt, { title: 'UniWRT Theme' });
 			children.system = Object.assign({}, system, {
-				children: Object.assign({}, system.children, { uniwrt: settings })
+				children: Object.assign({}, system.children, { uniwrt: settings },
+					system.children['uniwrt-devlogs'] ? { 'uniwrt-devlogs': Object.assign({}, system.children['uniwrt-devlogs'], { title: 'UniWRT Dev Logs' }) } : {})
 			});
 		}
 		return Object.assign({}, root, { children: children });

@@ -200,6 +200,24 @@ if has_singbox then
 		local v = api.trim(tostring(m:get(current_node_id, self.option) or ""))
 		return (v ~= "") and v or simple_util.DEFAULT_UPDATE_INTERVAL
 	end
+
+	local o_rs_stat = add_option(DummyValue, "_ruleset_cache_status", translate("Rule-Set Cache Status"))
+	o_rs_stat.rawhtml = true
+	o_rs_stat.cfgvalue = function()
+		local st = simple_util.get_ruleset_cache_status and simple_util.get_ruleset_cache_status() or {}
+		local parts = {}
+		if (st.singbox_db_bytes or 0) > 0 then
+			local kb = string.format("%.1f KB", st.singbox_db_bytes / 1024)
+			local dt = (st.singbox_db_mtime and st.singbox_db_mtime > 0) and os.date("%Y-%m-%d %H:%M", st.singbox_db_mtime) or "-"
+			parts[#parts + 1] = string.format("<span class='pw-pill pw-pill-green'>Sing-Box Cache: %s (%s)</span>", kb, dt)
+		else
+			parts[#parts + 1] = string.format("<span class='pw-pill pw-pill-slate'>%s</span>", translate("Sing-Box cache builds automatically on first start"))
+		end
+		if (st.clash_converted_count or 0) > 0 then
+			parts[#parts + 1] = string.format("<span class='pw-pill pw-pill-blue'>%s: %d</span>", translate("Transpiled Clash Rule-Sets"), st.clash_converted_count)
+		end
+		return table.concat(parts, " ")
+	end
 end
 
 add_params_divider("_div_spl_probe", translate("FakeDNS & Engine Tuning"), translate("Virtual IP acceleration and collapsible core probe / strategy parameters"), false)

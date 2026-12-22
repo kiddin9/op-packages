@@ -377,15 +377,19 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 							autoRedirect: false,
 							onClose: function(done) {
 								restoreBtns();
-								if (done) window.location.reload();
+								if (done) {
+									if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rule_update");
+									else window.location.reload();
+								}
 							}
 						});
 					} else {
 						restoreBtns();
-						window.location.reload();
+						if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rule_update");
+						else window.location.reload();
 					}
 				} else {
-					alert((data && data.message) || "<%:Error%>");
+					if (window.pwToast) window.pwToast((data && data.message) || "<%:Error%>", "info"); else alert((data && data.message) || "<%:Error%>");
 					restoreBtns();
 				}
 			}
@@ -413,7 +417,7 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 			}
 		}
 		if (checkBoxList.length === 0) {
-			alert("<%:Please select at least one rule item to update.%>");
+			if (window.pwToast) window.pwToast("<%:Please select at least one rule item to update.%>", "info"); else alert("<%:Please select at least one rule item to update.%>");
 			return;
 		}
 		run_rule_update_request(btn, checkBoxList.join(","));
@@ -428,10 +432,11 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 			},
 			function(x, data) {
 				if (x && x.status == 200 && data && data.code == 1) {
-					alert("<%:Success%>");
-					window.location.reload();
+					if (window.pwToast) window.pwToast("<%:Success%>", "info"); else alert("<%:Success%>");
+					if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rule_update");
+					else window.location.reload();
 				} else {
-					alert("<%:Error%>");
+					if (window.pwToast) window.pwToast("<%:Error%>", "info"); else alert("<%:Error%>");
 					btn.disabled = false;
 					btn.value = ori_val;
 				}

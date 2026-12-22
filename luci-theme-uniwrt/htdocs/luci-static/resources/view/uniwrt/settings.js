@@ -139,6 +139,21 @@ return view.extend({
 		o.inputstyle = 'action';
 		o.onclick = function() { return ota.open(true); };
 
+		/* ---- Dev Logs ---- */
+		s = m.section(form.NamedSection, 'global', 'global', _('Dev Logs'));
+		s.anonymous = true;
+
+		o = s.option(form.Flag, 'devlog', _('Record speed and errors'),
+			_('Keeps page and request timings and errors in this browser, so you can create a report when something is slow or breaks (System, UniWRT Dev Logs). Adds no work for the router, and nothing is sent anywhere.'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.option(form.Button, '_devlogs', _('Recorded data'),
+			_('See the figures, and create and download a report.'));
+		o.inputtitle = _('Open Dev Logs');
+		o.inputstyle = 'action';
+		o.onclick = function() { window.location.href = L.url('admin/system/uniwrt-devlogs'); };
+
 		return m.render();
 	}
 });

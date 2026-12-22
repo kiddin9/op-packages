@@ -290,7 +290,8 @@
 		var dir = 'asc';
 		if (!info || rows.length < 2)
 			return;
-		if (key === 'orig') {
+		var restoreThirdClick = (key !== 'orig' && th.dataset.pwKey === key && th.dataset.pwDir === 'desc');
+		if (key === 'orig' || restoreThirdClick) {
 			var pos = {};
 			var orig = table.__pwOrig || [];
 			for (var n = 0; n < orig.length; n++)
@@ -302,6 +303,7 @@
 			});
 			delete th.dataset.pwDir;
 			delete th.dataset.pwKey;
+			key = 'orig';
 		} else {
 			dir = (th.dataset.pwKey === key && th.dataset.pwDir === 'asc') ? 'desc' : 'asc';
 			th.dataset.pwKey = key;
@@ -425,13 +427,137 @@
 		];
 	}
 
+	var REGION_SPECS = [
+		['HK', ['香港', '深港', '沪港', '广港'], ['hong kong', 'hongkong', 'hkg']],
+		['TW', ['台湾', '台北', '新北', '高雄', '台中', '彰化'], ['taiwan', 'taipei', 'tpe', 'hinet']],
+		['MO', ['澳门'], ['macao', 'macau', 'mfm']],
+		['JP', ['日本', '东京', '大阪', '名古屋', '埼玉', '福冈'], ['japan', 'tokyo', 'osaka', 'nrt', 'hnd', 'kix', 'tyo']],
+		['SG', ['新加坡', '狮城'], ['singapore', 'sgp', 'sin']],
+		['KR', ['韩国', '首尔', '仁川', '釜山'], ['korea', 'seoul', 'icn', 'kor']],
+		['US', ['美国', '洛杉矶', '圣何塞', '西雅图', '硅谷', '芝加哥', '达拉斯', '纽约', '凤凰城', '波特兰', '弗吉尼亚', '亚特兰大'], ['united states', 'usa', 'america', 'los angeles', 'san jose', 'seattle', 'new york', 'dallas', 'chicago', 'lax', 'sjc', 'sea', 'ord', 'ewr', 'iad', 'dfw']],
+		['CA', ['加拿大', '多伦多', '温哥华', '蒙特利尔'], ['canada', 'toronto', 'vancouver', 'yyz', 'yvr']],
+		['GB', ['英国', '伦敦', '曼彻斯特'], ['united kingdom', 'britain', 'england', 'london', 'uk', 'gbr', 'lhr']],
+		['DE', ['德国', '法兰克福', '慕尼黑', '柏林'], ['germany', 'frankfurt', 'munich', 'berlin', 'fra', 'deu']],
+		['NL', ['荷兰', '阿姆斯特丹'], ['netherlands', 'holland', 'amsterdam', 'ams', 'nld']],
+		['FR', ['法国', '巴黎', '马赛'], ['france', 'paris', 'cdg', 'fra']],
+		['RU', ['俄罗斯', '莫斯科', '圣彼得堡', '伯力', '海参崴'], ['russia', 'moscow', 'svo', 'dme', 'rus']],
+		['AU', ['澳大利亚', '澳洲', '悉尼', '墨尔本'], ['australia', 'sydney', 'melbourne', 'syd', 'mel', 'aus']],
+		['IN', ['印度', '孟买', '新德里', '班加罗尔'], ['india', 'mumbai', 'delhi', 'bom']],
+		['ID', ['印尼', '印度尼西亚', '雅加达'], ['indonesia', 'jakarta', 'cgk']],
+		['MY', ['马来西亚', '大马', '吉隆坡'], ['malaysia', 'kuala lumpur', 'kul', 'mys']],
+		['TH', ['泰国', '曼谷'], ['thailand', 'bangkok', 'bkk', 'tha']],
+		['VN', ['越南', '河内', '胡志明'], ['vietnam', 'hanoi', 'ho chi minh', 'sgn', 'han', 'vnm']],
+		['PH', ['菲律宾', '马尼拉'], ['philippines', 'manila', 'mnl', 'phl']],
+		['TR', ['土耳其', '伊斯坦布尔'], ['turkey', 'turkiye', 'istanbul', 'ist', 'tur']],
+		['AE', ['阿联酋', '迪拜', '阿布扎比'], ['uae', 'dubai', 'abu dhabi', 'dxb']],
+		['BR', ['巴西', '圣保罗'], ['brazil', 'sao paulo', 'gru', 'bra']],
+		['AR', ['阿根廷', '布宜诺斯艾利斯'], ['argentina', 'buenos aires', 'eze']],
+		['CL', ['智利', '圣地亚哥'], ['chile', 'santiago', 'scl']],
+		['MX', ['墨西哥'], ['mexico', 'mex']],
+		['CH', ['瑞士', '苏黎世', '日内瓦'], ['switzerland', 'zurich', 'zrh', 'che']],
+		['SE', ['瑞典', '斯德哥尔摩'], ['sweden', 'stockholm', 'arn', 'swe']],
+		['IT', ['意大利', '米兰', '罗马'], ['italy', 'milan', 'rome', 'mxp', 'ita']],
+		['ES', ['西班牙', '马德里', '巴塞罗那'], ['spain', 'madrid', 'barcelona', 'mad', 'esp']],
+		['PL', ['波兰', '华沙'], ['poland', 'warsaw', 'waw']],
+		['IE', ['爱尔兰', '都柏林'], ['ireland', 'dublin', 'dub']],
+		['ZA', ['南非', '约翰内斯堡'], ['south africa', 'johannesburg', 'jnb']],
+		['IL', ['以色列', '特拉维夫'], ['israel', 'tel aviv', 'tlv']],
+		['UA', ['乌克兰', '基辅'], ['ukraine', 'kyiv', 'kiev']],
+		['CN', ['中国', '大陆', '内地', '上海', '北京', '深圳', '广州'], ['china', 'mainland', 'shanghai', 'beijing', 'shenzhen']]
+	];
+
+	var REGION_BY_CODE = {};
+	(function () {
+		for (var i = 0; i < REGION_SPECS.length; i++) {
+			var sp = REGION_SPECS[i];
+			REGION_BY_CODE[sp[0]] = sp[0].toLowerCase() + ' ' + sp[1].join(' ') + ' ' + sp[2].join(' ');
+		}
+	})();
+
+	function detectRegionAliases(name) {
+		if (!name) return '';
+		var s = String(name);
+		var found = {};
+		var out = [];
+		function addCode(cc) {
+			if (cc === 'UK') cc = 'GB';
+			if (REGION_BY_CODE[cc] && !found[cc]) {
+				found[cc] = true;
+				out.push(REGION_BY_CODE[cc]);
+			}
+		}
+		if (window.RegExp) {
+			try {
+				var flagRe = /[\uD83C][\uDDE6-\uDDFF][\uD83C][\uDDE6-\uDDFF]/g;
+				var fm;
+				while ((fm = flagRe.exec(s)) !== null) {
+					var c1 = fm[0].charCodeAt(1) - 0xDDE6 + 65;
+					var c2 = fm[0].charCodeAt(3) - 0xDDE6 + 65;
+					addCode(String.fromCharCode(c1, c2));
+				}
+			} catch (e) {}
+		}
+		var low = s.toLowerCase();
+		for (var i = 0; i < REGION_SPECS.length; i++) {
+			var code = REGION_SPECS[i][0];
+			var zh = REGION_SPECS[i][1];
+			var en = REGION_SPECS[i][2];
+			var hit = false;
+			for (var z = 0; z < zh.length; z++) {
+				if (s.indexOf(zh[z]) >= 0) { hit = true; break; }
+			}
+			if (!hit) {
+				for (var w = 0; w < en.length; w++) {
+					var idx = low.indexOf(en[w]);
+					if (idx >= 0) {
+						var bOk = (idx === 0) || !/[a-z]/.test(low.charAt(idx - 1));
+						var aIdx = idx + en[w].length;
+						var aOk = (aIdx >= low.length) || !/[a-z]/.test(low.charAt(aIdx));
+						if (bOk && aOk) { hit = true; break; }
+					}
+				}
+			}
+			if (hit) addCode(code);
+		}
+		var upRe = /(?:^|[^A-Za-z])([A-Z]{2})(?=$|[^A-Za-z])/g;
+		var um;
+		while ((um = upRe.exec(s)) !== null) {
+			var cc = um[1] === 'UK' ? 'GB' : um[1];
+			if (cc === 'GB') {
+				var pre = s.slice(0, um.index + um[0].length - 2);
+				if (/\d\s*$/.test(pre)) continue;
+			}
+			addCode(cc);
+		}
+		return out.join(' ');
+	}
+
+	window.pwMatchNodeQuery = function (haystack, rawQuery) {
+		var q = String(rawQuery || '').toLowerCase().trim();
+		if (!q) return true;
+		var h = String(haystack || '').toLowerCase();
+		var parts = q.split(/\s+/);
+		for (var i = 0; i < parts.length; i++) {
+			if (parts[i] && h.indexOf(parts[i]) < 0) return false;
+		}
+		return true;
+	};
+	window.pwDetectRegionAliases = detectRegionAliases;
+
 	function searchText(tr, cols) {
+		if (tr.__pwSearchCache) return tr.__pwSearchCache;
 		var id = rowId(tr);
-		return [
+		var rmk = hiddenVal(id, 'remarks');
+		var trans = tr.getAttribute('data-pw-trans') || '';
+		var txt = [
 			typeOf(tr, cols),
-			hiddenVal(id, 'remarks'),
+			trans,
+			rmk,
+			detectRegionAliases(rmk),
 			hiddenVal(id, 'address') + ':' + hiddenVal(id, 'port')
 		].join(' ');
+		tr.__pwSearchCache = txt;
+		return txt;
 	}
 
 	function collect(table) {
@@ -609,7 +735,7 @@
 				if (ok && sel && !listHas(collected.defs[d].vals[i], sel.slice(2)))
 					ok = false;
 			}
-			if (ok && q && searchText(tr, collected.cols).toLowerCase().indexOf(q) < 0)
+			if (ok && q && !window.pwMatchNodeQuery(searchText(tr, collected.cols), q))
 				ok = false;
 			if (ok !== !tr.classList.contains('pw-row-hidden'))
 				tr.classList.toggle('pw-row-hidden', !ok);

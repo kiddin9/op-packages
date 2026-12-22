@@ -585,7 +585,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 			XHR.get(RULE_DETAIL_URL, { id: drCurrentId || "__new__" }, function(x, data) {
 				if (!x || x.status !== 200 || !data || !data.ok) {
-					alert("<%:Failed to load rule details.%>");
+					if (window.pwToast) window.pwToast("<%:Failed to load rule details.%>", "warn"); else alert("<%:Failed to load rule details.%>");
 					window.pwCloseShuntDrawer();
 					return;
 				}
@@ -643,7 +643,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			};
 			if (!payload.remarks) {
 				document.getElementById("pw_dr_remarks").focus();
-				alert("<%:Remark cannot be empty.%>");
+				if (window.pwToast) window.pwToast("<%:Remark cannot be empty.%>", "warn"); else alert("<%:Remark cannot be empty.%>");
 				return;
 			}
 			if (btn) btn.disabled = true;
@@ -654,7 +654,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				.then(function(res) {
 					if (btn) btn.disabled = false;
 					if (!res || !res.ok) {
-						alert((res && res.message) ? res.message : "<%:Error%>");
+						if (window.pwToast) window.pwToast((res && res.message) ? res.message : "<%:Error%>", "warn"); else alert((res && res.message) ? res.message : "<%:Error%>");
 						return;
 					}
 					syncLuciUnsavedIndicator(res);
@@ -663,7 +663,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				})
 				.catch(function() {
 					if (btn) btn.disabled = false;
-					alert("<%:Network Error%>");
+					if (window.pwToast) window.pwToast("<%:Network Error%>", "warn"); else alert("<%:Network Error%>");
 				});
 		};
 
@@ -973,17 +973,13 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				if (ev.key === "Escape") window.pwCloseShuntDrawer();
 			});
 
-			try {
-				const qp = new URLSearchParams(window.location.search || "");
-				if (qp.get("tab") === "params" && window.pwOpenShuntParamsTab) {
-					setTimeout(window.pwOpenShuntParamsTab, 60);
-				}
-			} catch (e) {}
+			/* ?tab=rules|params is coordinated centrally by workspace_tabs.htm & cbi/footer.htm */
 
 			shunt.tab();
 			refreshAllSimple();
 
 			document.addEventListener("luci-loaded", function() {
+				shunt.tab();
 				refreshAllSimple();
 			});
 

@@ -511,10 +511,12 @@ load_acl() {
 						fi
 					fi
 					[ "$_ipv6" != "1" ] && {
+						nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} udp dport 123 counter return comment \"$remarks\""
 						nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} udp dport 53 counter return comment \"$remarks\""
 						nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp ${_ipt_source} tcp dport 53 counter return comment \"$remarks\""
 					}
 					[ "$_ipv4" != "1" ] && {
+						nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp ${_ipt_source} udp dport 123 counter return comment \"$remarks\""
 						nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp ${_ipt_source} udp dport 53 counter return comment \"$remarks\""
 						nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp ${_ipt_source} tcp dport 53 counter return comment \"$remarks\""
 					}
@@ -539,6 +541,11 @@ load_acl() {
 						[ "${use_block_list}" = "1" ] && [ -z "${is_tproxy}" ] && nft_rule_dual "PSW_NAT" "${_ipt_source} ip daddr" "$NFTSET_BLOCK" "counter reject comment \"$remarks\""
 						[ "${use_direct_list}" = "1" ] && nft_rule_dual "PSW_MANGLE" "${_ipt_source} ip daddr" "$NFTSET_WHITE" "counter return comment \"$remarks\""
 						[ "${use_direct_list}" = "1" ] && [ -z "${is_tproxy}" ] && nft_rule_dual "PSW_NAT" "${_ipt_source} ip daddr" "$NFTSET_WHITE" "counter return comment \"$remarks\""
+						if [ -n "$dns_redirect" ] && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ] && [ "$_acl_is_rh" != "1" ]; then
+							nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp ${_ipt_source} ip daddr { ${HTTPDNS_PRIV_V4} } tcp dport { 80, 443 } counter reject with tcp reset comment \"$remarks\""
+							nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ${_ipt_source} ip daddr { ${HTTPDNS_PRIV_V4} } udp dport { 80, 443 } counter reject comment \"$remarks\""
+							[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME PSW_NAT ip protocol tcp ${_ipt_source} ip daddr { ${HTTPDNS_PRIV_V4} } tcp dport { 80, 443 } counter reject with tcp reset comment \"$remarks\""
+						fi
 					}
 					[ "$PROXY_IPV6" = "1" ] && [ "$_ipv4" != "1" ] && {
 						[ "${use_block_list}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "${_ipt_source} ip6 daddr" "$NFTSET_BLOCK6" "counter reject comment \"$remarks\""
@@ -736,8 +743,10 @@ load_acl() {
 				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME PSW_NAT ip protocol tcp tcp dport 853 counter reject comment \"默认\""
 				nft "add rule $NFTABLE_NAME PSW_DNS_BLOCK6 meta l4proto { tcp, udp } th dport 853 counter reject comment \"默认\""
 			fi
+			nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp udp dport 123 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp udp dport 53 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp tcp dport 53 counter return comment \"默认\""
+			nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp udp dport 123 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto udp udp dport 53 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME PSW_MANGLE_V6 meta l4proto tcp tcp dport 53 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME PSW_DNS meta l4proto udp udp dport 53 counter redirect to :${DNS_REDIRECT} comment \"默认\""
@@ -752,6 +761,11 @@ load_acl() {
 			[ "${USE_BLOCK_LIST}" = "1" ] && [ -z "${is_tproxy}" ] && nft_rule_dual "PSW_NAT" "ip daddr" "$NFTSET_BLOCK" "counter reject comment \"默认\""
 			[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_MANGLE" "ip daddr" "$NFTSET_WHITE" "counter return comment \"默认\""
 			[ "${USE_DIRECT_LIST}" = "1" ] && [ -z "${is_tproxy}" ] && nft_rule_dual "PSW_NAT" "ip daddr" "$NFTSET_WHITE" "counter return comment \"默认\""
+			if [ -n "$DNS_REDIRECT" ] && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ] && ! is_returnhome_mode; then
+				nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol tcp ip daddr { ${HTTPDNS_PRIV_V4} } tcp dport { 80, 443 } counter reject with tcp reset comment \"PSW_HTTPDNS\""
+				nft "add rule $NFTABLE_NAME PSW_MANGLE ip protocol udp ip daddr { ${HTTPDNS_PRIV_V4} } udp dport { 80, 443 } counter reject comment \"PSW_HTTPDNS\""
+				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME PSW_NAT ip protocol tcp ip daddr { ${HTTPDNS_PRIV_V4} } tcp dport { 80, 443 } counter reject with tcp reset comment \"PSW_HTTPDNS\""
+			fi
 			[ "$PROXY_IPV6" = "1" ] && {
 				[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "ip6 daddr" "$NFTSET_BLOCK6" "counter reject comment \"默认\""
 				[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "PSW_MANGLE_V6" "ip6 daddr" "$NFTSET_WHITE6" "counter return comment \"默认\""
@@ -1026,7 +1040,10 @@ add_fw4_flow_offload_bypass() {
 	if nft list chain inet fw4 forward 2>/dev/null | grep -q "flow add"; then
 		insert_rule_before "inet fw4" "forward" "flow add" "meta mark ${FWMARK} counter accept comment \"PSW_FLOW_BYPASS\"" 2>/dev/null
 		insert_rule_before "inet fw4" "forward" "flow add" "ct mark ${FWMARK} counter accept comment \"PSW_FLOW_BYPASS\"" 2>/dev/null
-		[ -n "$(get_cache_var "ACTIVE_TUN_MODE")" ] && insert_rule_before "inet fw4" "forward" "flow add" "meta mark ${TUN_FWMARK} counter accept comment \"PSW_FLOW_BYPASS\"" 2>/dev/null
+		if [ -n "$(get_cache_var "ACTIVE_TUN_MODE")" ]; then
+			insert_rule_before "inet fw4" "forward" "flow add" "meta mark ${TUN_FWMARK} counter accept comment \"PSW_FLOW_BYPASS\"" 2>/dev/null
+			insert_rule_before "inet fw4" "forward" "flow add" "ct mark ${TUN_FWMARK} counter accept comment \"PSW_FLOW_BYPASS\"" 2>/dev/null
+		fi
 	fi
 }
 
@@ -1051,6 +1068,8 @@ update_wan_sets() {
 			for _old_ip4 in $(sync_wan_ip_cache_and_conntrack ip4 "$WAN_IP"); do
 				nft delete element $NFTABLE_NAME $NFTSET_WAN "{ $_old_ip4 }" 2>/dev/null
 			done
+			local _ecs24=$(get_public_wan_ecs24)
+			[ -n "$_ecs24" ] && set_cache_var "ACTIVE_DIRECT_ECS24" "$_ecs24"
 		}
 
 		local WAN6_IP=$(get_wan_ips ip6)

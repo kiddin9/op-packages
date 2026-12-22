@@ -1157,3 +1157,150 @@ msgstr "aún sin comprobar"
 
 msgid "up to date"
 msgstr "al día"
+
+msgid "Dev Logs"
+msgstr "Registros de desarrollo"
+
+msgid "How fast and stable UniWRT runs on this router, recorded in this browser while you use LuCI. Nothing is sent anywhere: if something is slow or breaks, create a report, look through it, and attach it to a GitHub issue."
+msgstr "La velocidad y estabilidad de UniWRT en este router, registradas en este navegador mientras usas LuCI. No se envía nada: si algo va lento o falla, crea un informe, revísalo y adjúntalo a una incidencia de GitHub."
+
+msgid "Recording is switched off in the UniWRT settings."
+msgstr "El registro está desactivado en los ajustes de UniWRT."
+
+msgid "Create report"
+msgstr "Crear informe"
+
+msgid "Run speed test"
+msgstr "Prueba de velocidad"
+
+msgid "Stop detailed recording"
+msgstr "Detener el registro detallado"
+
+msgid "Record in detail for 24 hours"
+msgstr "Registro detallado durante 24 horas"
+
+msgid "Clear"
+msgstr "Borrar"
+
+msgid "Recording every request, frame rate and memory use."
+msgstr "Registrando cada petición, los fotogramas y el uso de memoria."
+
+msgid "Recording totals, errors and anything slow."
+msgstr "Registrando totales, errores y todo lo que va lento."
+
+msgid "Since %s"
+msgstr "Desde %s"
+
+msgid "Slowest page"
+msgstr "Página más lenta"
+
+msgid "Slowest request"
+msgstr "Petición más lenta"
+
+msgid "Freezes"
+msgstr "Bloqueos"
+
+msgid "page did not react for 0.2 s or more"
+msgstr "la página no respondió durante 0,2 s o más"
+
+msgid "router: CPU %s, memory %s on average"
+msgstr "router: CPU %s, memoria %s de media"
+
+msgid "Speed test"
+msgstr "Prueba de velocidad"
+
+msgid "What"
+msgstr "Qué"
+
+msgid "Typical"
+msgstr "Típico"
+
+msgid "Slowest"
+msgstr "Más lento"
+
+msgid "Pages"
+msgstr "Páginas"
+
+msgid "Page"
+msgstr "Página"
+
+msgid "Opened"
+msgstr "Abierta"
+
+msgid "Router answered"
+msgstr "Respuesta del router"
+
+msgid "Ready on average"
+msgstr "Lista de media"
+
+msgid "Nothing recorded yet."
+msgstr "Aún no hay nada registrado."
+
+msgid "Requests to the router"
+msgstr "Peticiones al router"
+
+msgid "Request"
+msgstr "Petición"
+
+msgid "Count"
+msgstr "Cantidad"
+
+msgid "Average"
+msgstr "Media"
+
+msgid "Latest events"
+msgstr "Últimos eventos"
+
+msgid "Time"
+msgstr "Hora"
+
+msgid "Duration"
+msgstr "Duración"
+
+msgid "Web server (small file)"
+msgstr "Servidor web (archivo pequeño)"
+
+msgid "Simple request (system.info)"
+msgstr "Petición simple (system.info)"
+
+msgid "File read (/proc/stat)"
+msgstr "Lectura de archivo (/proc/stat)"
+
+msgid "Heavy request (network devices)"
+msgstr "Petición pesada (dispositivos de red)"
+
+msgid "Report"
+msgstr "Informe"
+
+msgid "This is everything the report contains. Addresses, Wi-Fi names, device names and the hostname are replaced, and passwords are never included. Please still look through it before sharing: GitHub issues are public."
+msgstr "Esto es todo lo que contiene el informe. Las direcciones, nombres de Wi-Fi, nombres de dispositivos y el nombre del router se sustituyen, y nunca se incluyen contraseñas. Aun así, revísalo antes de compartirlo: las incidencias de GitHub son públicas."
+
+msgid "To report a problem: download the file, open the issue page, and drop the file into it."
+msgstr "Para informar de un problema: descarga el archivo, abre la página de incidencias y arrastra el archivo a ella."
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Open issue page"
+msgstr "Abrir página de incidencias"
+
+msgid "Record speed and errors"
+msgstr "Registrar velocidad y errores"
+
+msgid "Keeps page and request timings and errors in this browser, so you can create a report when something is slow or breaks (System, UniWRT Dev Logs). Adds no work for the router, and nothing is sent anywhere."
+msgstr "Guarda en este navegador los tiempos de páginas y peticiones y los errores, para que puedas crear un informe cuando algo vaya lento o falle (Sistema, UniWRT Dev Logs). No añade trabajo al router y no se envía nada."
+
+msgid "UniWRT Dev Logs"
+msgstr "Registros de UniWRT"
+
+msgid "Recorded data"
+msgstr "Datos registrados"
+
+msgid "See the figures, and create and download a report."
+msgstr "Consulta las cifras y crea y descarga un informe."
+
+msgid "Open Dev Logs"
+msgstr "Abrir Dev Logs"

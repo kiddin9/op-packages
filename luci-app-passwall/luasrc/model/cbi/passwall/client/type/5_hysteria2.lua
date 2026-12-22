@@ -105,7 +105,7 @@ o = s:option(Value, "tls_pinSHA256", translate("TLS Chain Fingerprint (SHA256)")
 o.description = translate("Once set, connects only when the server’s chain fingerprint matches.") ..
 	string.format("<a href='javascript:void(0)' onclick='javascript:fetchCertSha256(this)'>%s</a>", "→ " .. translate("Fetch Manually"))
 
-o = s:option(Value, "up_mbps", translate("Max upload Mbps"))
+o = s:option(Value, "up_mbps", translate("Max upload Mbps"), translate("Leave blank to use BBR anti-loss congestion control by default (recommended for evening ISP UDP QoS); fill a value only to force Brutal fixed-rate sending."))
 o.rewrite_option = o.option
 
 o = s:option(Value, "down_mbps", translate("Max download Mbps"))

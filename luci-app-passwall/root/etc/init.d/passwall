@@ -43,6 +43,34 @@ boot_func() {
 			sleep 1
 			_w=$((_w + 1))
 		done
+		# Cold-boot RTC rescue: sync clock via bare public NTP IPs (zero DNS dependency, 3s hard timeout) before TLS/REALITY/DoH init
+		local _yr=$(date +%Y 2>/dev/null || echo 0)
+		if [ "${_yr:-0}" -lt 2026 ] 2>/dev/null; then
+			local _ntp_p1="203.107.6.88" _ntp_p2="119.29.29.29"
+			if is_returnhome_mode 2>/dev/null; then
+				_ntp_p1="162.159.200.1"
+				_ntp_p2="216.239.35.0"
+			fi
+			local _ntpd_bin=""
+			[ -x /usr/sbin/ntpd ] && _ntpd_bin="/usr/sbin/ntpd"
+			[ -z "$_ntpd_bin" ] && command -v busybox >/dev/null 2>&1 && _ntpd_bin="busybox ntpd"
+			if [ -n "$_ntpd_bin" ]; then
+				( $_ntpd_bin -n -q -p "$_ntp_p1" -p "$_ntp_p2" >/dev/null 2>&1 ) &
+				local _npid=$! _nw=0
+				while [ "$_nw" -lt 3 ] && kill -0 "$_npid" 2>/dev/null; do
+					sleep 1
+					_nw=$((_nw + 1))
+				done
+				if kill -0 "$_npid" 2>/dev/null; then
+					kill -9 "$_npid" >/dev/null 2>&1
+					wait "$_npid" 2>/dev/null
+					echolog "冷启动时钟校准：裸 IP NTP 探测超时(3s)，继续正常启动服务。"
+				else
+					wait "$_npid" 2>/dev/null
+					[ "$(date +%Y 2>/dev/null || echo 0)" -ge 2026 ] 2>/dev/null && echolog "冷启动时钟校准：已通过公共 NTP 裸 IP 极速修复系统时间，保障 TLS/REALITY/DoH 握手。"
+				fi
+			fi
+		fi
 	fi
 	restart boot || return 1
 	touch ${LOCK_PATH}/${CONFIG}_ready.lock
@@ -100,6 +128,10 @@ restart() {
 		echolog "等待订阅/规则更新结束失败或超时，取消重启."
 		unset_lock
 		return 1
+	fi
+	if [ -z "$action" ] && "$APP_FILE" try_hot_reload 9>&-; then
+		unset_lock
+		return 0
 	fi
 	# PASSWALL_RESTART 标记本次停服属于重启流程，符合条件时由 start_dns() 重启 dnsmasq。
 	PASSWALL_RESTART=1 "$APP_FILE" stop "$action" 9>&-

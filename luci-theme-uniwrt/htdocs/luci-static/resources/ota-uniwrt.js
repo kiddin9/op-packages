@@ -201,7 +201,7 @@ return baseclass.extend({
 					window.location.href = L.url(/^23\./.test(fw.version) ? 'admin/system/opkg' : 'admin/system/package-manager') + '?query=luci-app-attendedsysupgrade';
 					return;
 				}
-				try { sessionStorage.setItem('uniwrt-asu', String(Date.now())); } catch (e) {}
+				try { sessionStorage.setItem('uniwrt-asu', Date.now() + '|' + fw.latest); } catch (e) {}
 				window.location.href = L.url('admin/system/attendedsysupgrade/overview');
 			}) ])));
 	},
@@ -210,15 +210,28 @@ return baseclass.extend({
 	   "Search for firmware upgrade" button. That only looks; it still asks
 	   before building and before flashing. */
 	resumeFirmware: function() {
-		var t = 0, tries = 0;
+		var t = 0, tries = 0, to = '';
 		if (!/attendedsysupgrade/.test(window.location.pathname)) return;
-		try { t = +sessionStorage.getItem('uniwrt-asu') || 0; sessionStorage.removeItem('uniwrt-asu'); } catch (e) {}
+		try { var f = (sessionStorage.getItem('uniwrt-asu') || '').split('|'); t = +f[0] || 0; to = f[1] || ''; sessionStorage.removeItem('uniwrt-asu'); } catch (e) {}
 		if (Date.now() - t > 60000 || Date.now() < t) return;
 		(function find() {
 			var b = document.querySelectorAll('#view button.cbi-button-positive.important');
-			if (b.length === 1) return b[0].click();
+			if (b.length === 1) { b[0].click(); tries = 0; return choose(); }
 			if (!b.length && ++tries < 60) window.setTimeout(find, 250);
 		})();
+		/* in advanced mode the list starts with the version you have now;
+		   select the one our dialog announced instead */
+		function choose() {
+			var sel = Array.prototype.filter.call(document.querySelectorAll('.modal select'), function(s) {
+				return Array.prototype.some.call(s.options, function(o) { return o.value === to; });
+			})[0];
+			if (sel) {
+				if (sel.value === to) return;
+				sel.value = to;
+				sel.dispatchEvent(new Event('change', { bubbles: true }));
+			}
+			else if (to && ++tries < 120) window.setTimeout(choose, 250);
+		}
 	},
 
 	denied: function() {

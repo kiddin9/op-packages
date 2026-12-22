@@ -455,6 +455,7 @@ load_acl() {
 						fi
 					fi
 					[ "$_ipv6" != "1" ] && {
+						$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} --dport 123 -j RETURN
 						$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} --dport 53 -j RETURN
 						$ipt_m -A PSW $(comment "$remarks") -p tcp ${_ipt_source} --dport 53 -j RETURN
 						$ipt_n -A PSW_DNS $(comment "$remarks") -p udp ${_ipt_source} --dport 53 -j REDIRECT --to-ports ${dns_redirect}
@@ -473,6 +474,10 @@ load_acl() {
 					[ "$_ipv6" != "1" ] && {
 						[ "${use_block_list}" = "1" ] && $ipt_m -A PSW $(comment "$remarks") ${_ipt_source} $(dst $IPSET_BLOCK) -j MARK --set-mark 88
 						[ "${use_direct_list}" = "1" ] && $ipt_tmp -A PSW $(comment "$remarks") ${_ipt_source} $(dst $IPSET_WHITE) -j RETURN
+						if [ -n "$dns_redirect" ] && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ] && [ "$_acl_is_rh" != "1" ]; then
+							$ipt_m -A PSW $(comment "$remarks") -p tcp ${_ipt_source} -d ${HTTPDNS_PRIV_V4_IPT} -m multiport --dports 80,443 -j MARK --set-mark 88
+							$ipt_m -A PSW $(comment "$remarks") -p udp ${_ipt_source} -d ${HTTPDNS_PRIV_V4_IPT} -m multiport --dports 80,443 -j MARK --set-mark 88
+						fi
 					}
 					[ "$PROXY_IPV6" = "1" ] && [ "$_ipv4" != "1" ] && {
 						[ "${use_block_list}" = "1" ] && $ip6t_m -A PSW $(comment "$remarks") ${_ipt_source} $(dst $IPSET_BLOCK6) -j MARK --set-mark 88 2>/dev/null
@@ -699,7 +704,13 @@ load_acl() {
 
 		[ -n "${TCP_PROXY_MODE}" ] || [ -n "${UDP_PROXY_MODE}" ] && {
 			[ "${USE_BLOCK_LIST}" = "1" ] && $ipt_m -A PSW $(comment "默认") $(dst $IPSET_BLOCK) -j MARK --set-mark 88
+			$ipt_m -A PSW $(comment "默认") -p udp --dport 123 -j RETURN
+			$ip6t_m -A PSW $(comment "默认") -p udp --dport 123 -j RETURN 2>/dev/null
 			[ "${USE_DIRECT_LIST}" = "1" ] && $ipt_tmp -A PSW $(comment "默认") $(dst $IPSET_WHITE) -j RETURN
+			if [ -n "$DNS_REDIRECT" ] && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ] && ! is_returnhome_mode; then
+				$ipt_m -A PSW $(comment "PSW_HTTPDNS") -p tcp -d ${HTTPDNS_PRIV_V4_IPT} -m multiport --dports 80,443 -j MARK --set-mark 88
+				$ipt_m -A PSW $(comment "PSW_HTTPDNS") -p udp -d ${HTTPDNS_PRIV_V4_IPT} -m multiport --dports 80,443 -j MARK --set-mark 88
+			fi
 			[ "$PROXY_IPV6" = "1" ] && {
 				[ "${USE_BLOCK_LIST}" = "1" ] && $ip6t_m -A PSW $(comment "默认") $(dst $IPSET_BLOCK6) -j MARK --set-mark 88 2>/dev/null
 				[ "${USE_DIRECT_LIST}" = "1" ] && $ip6t_m -A PSW $(comment "默认") $(dst $IPSET_WHITE6) -j RETURN 2>/dev/null

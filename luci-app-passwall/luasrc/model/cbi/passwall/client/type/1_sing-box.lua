@@ -69,8 +69,8 @@ o:value("snell", "Snell")
 if version_ge_1_15_0 and singbox_tags:find("with_quic") then
 	o:value("masque", "MASQUE")
 end
-o:value("_urltest", translate("URLTest"))
-o:value("_iface", translate("Custom Interface"))
+o:value("_urltest", "── " .. translate("Virtual Combo") .. ": " .. translate("URLTest"))
+o:value("_iface", "── " .. translate("Virtual Combo") .. ": " .. translate("Custom Interface"))
 
 local protocol_val = m:get(s.section, "protocol")
 local formvalue_proto = s.fields["protocol"]:formvalue(s.section)
@@ -437,7 +437,7 @@ if singbox_tags:find("with_quic") then
 	o.default = "1200"
 	o:depends({ hysteria2_obfs_type = "gecko" })
 
-	o = s:option(Value, "hysteria2_up_mbps", translate("Max upload Mbps"))
+	o = s:option(Value, "hysteria2_up_mbps", translate("Max upload Mbps"), translate("Leave blank to use BBR anti-loss congestion control by default (recommended for evening ISP UDP QoS); fill a value only to force Brutal fixed-rate sending."))
 	o:depends({ protocol = "hysteria2" })
 
 	o = s:option(Value, "hysteria2_down_mbps", translate("Max download Mbps"))

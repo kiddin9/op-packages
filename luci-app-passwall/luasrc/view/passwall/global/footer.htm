@@ -458,15 +458,23 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		if (!targetTab && window.location.hash && window.location.hash.length > 1) {
 			targetTab = window.location.hash.slice(1);
 		}
+		let fromStored = false;
 		try {
 			const stored = sessionStorage.getItem("pw_global_active_tab");
 			if (stored) {
-				if (!targetTab) targetTab = stored;
-				sessionStorage.removeItem("pw_global_active_tab");
+				if (!targetTab) {
+					targetTab = stored;
+					fromStored = true;
+				} else {
+					sessionStorage.removeItem("pw_global_active_tab");
+				}
 			}
 		} catch (e) {}
 		if (!targetTab) return;
 		if (!switchGlobalSubTab(targetTab)) return;
+		if (fromStored) {
+			try { sessionStorage.removeItem("pw_global_active_tab"); } catch (e) {}
+		}
 		if (window.location.hash === ("#" + targetTab) && window.history && window.history.replaceState) {
 			window.history.replaceState(null, "", window.location.pathname + window.location.search);
 		}
@@ -517,6 +525,15 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 			}
 		});
 		setTimeout(activateSubTabIfNeeded, 50);
+	});
+	document.addEventListener("luci-loaded", function() {
+		mountCategorizedSections();
+		mountAclTab();
+		mountSocksTab();
+		mountMaintainSections();
+		mountSystemGuardrailBox();
+		syncOtherPageDepends();
+		activateSubTabIfNeeded();
 	});
 
 	function to_edit_node(btn, stype) {

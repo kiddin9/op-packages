@@ -4183,3 +4183,300 @@ function get_lan_devices()
 
 	return list, by_mac, by_ip
 end
+
+
+-- Zero-Downtime Topology-Digest & Clash API Hot-Switch Engine
+local HOT_RELOAD_SNAP_FILE = TMP_PATH .. "/hot_reload_snap.json"
+
+local function build_hot_reload_state()
+	local cur_uci = require("luci.model.uci").cursor()
+	pcall(function() cur_uci:load(c_config) end)
+	local topo_parts = {}
+	local g_node = ""
+	local shunt_def = ""
+	local shunt_rules = {}
+	local is_shunt = false
+
+	local sections = {}
+	cur_uci:foreach(c_config, nil, function(s)
+		sections[#sections + 1] = s
+	end)
+	-- Note: uci:foreach(cfg, nil) is unsupported on some libuci builds; iterate explicit types deterministically
+	if #sections == 0 then
+		for _, st in ipairs({
+			"global", "global_forwarding", "global_singbox", "global_xray",
+			"global_other", "global_delay", "global_rules", "global_app",
+			"global_subscribe", "subscribe_list", "nodes", "simple_shunt_rule",
+			"shunt_rules", "acl_rule", "socks"
+		}) do
+			cur_uci:foreach(c_config, st, function(s)
+				sections[#sections + 1] = s
+			end)
+		end
+	end
+
+	for idx, s in ipairs(sections) do
+		local stype = s[".type"] or ""
+		local sname = s[".name"] or tostring(idx)
+		local keys = {}
+		for k, _ in pairs(s) do
+			if k:sub(1, 1) ~= "." then
+				local skip = false
+				if stype == "global" and (k == "node" or k == "flush_set") then
+					skip = true
+				elseif stype == "nodes" and s.protocol == "_shunt" and (k == "default_node" or k == "default_node_auto") then
+					skip = true
+				elseif stype == "simple_shunt_rule" and k == "node" then
+					skip = true
+				elseif stype == "subscribe_list" and (k == "last_update" or k == "last_status" or k == "rem_traffic" or k == "used_traffic" or k == "total_traffic" or k == "used_pct" or k == "expired_date" or k == "expire_ts") then
+					skip = true
+				end
+				if not skip then
+					keys[#keys + 1] = k
+				end
+			end
+		end
+		table.sort(keys)
+		local kparts = { stype .. ":" .. sname }
+		for _, k in ipairs(keys) do
+			local v = s[k]
+			if type(v) == "table" then
+				kparts[#kparts + 1] = k .. "=[" .. table.concat(v, ",") .. "]"
+			else
+				kparts[#kparts + 1] = k .. "=" .. tostring(v)
+			end
+		end
+		topo_parts[#topo_parts + 1] = table.concat(kparts, ";")
+
+		if stype == "global" then
+			g_node = tostring(s.node or "")
+		elseif stype == "simple_shunt_rule" and s.enabled ~= "0" then
+			shunt_rules[sname] = tostring(s.node or "_default")
+		end
+	end
+
+	if g_node ~= "" then
+		local gn = cur_uci:get_all(c_config, g_node)
+		if gn and gn.protocol == "_shunt" then
+			is_shunt = true
+			local ok_su, simple_util = pcall(require, "luci.passwall.util_simple_shunt")
+			if ok_su and simple_util and simple_util.get_effective_default_node then
+				shunt_def = tostring(simple_util.get_effective_default_node(gn) or "")
+			else
+				shunt_def = tostring(gn.default_node or "")
+			end
+		end
+	end
+
+	for _, rf in ipairs({ "direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip", "domains_excluded" }) do
+		local fp = "/etc/" .. c_config .. "/rules/" .. rf
+		local raw = fs.access(fp) and (fs.readfile(fp) or "") or ""
+		topo_parts[#topo_parts + 1] = "rf:" .. rf .. ":" .. (md5_string(raw) or tostring(#raw))
+	end
+
+	local flush_flag = tostring(cur_uci:get(c_config, "@global[0]", "flush_set") or "0")
+	return {
+		topology_hash = md5_string(table.concat(topo_parts, "\n")) or "",
+		mode = is_shunt and "shunt" or "global",
+		global_node = g_node,
+		shunt_default = shunt_def,
+		shunt_rules = shunt_rules,
+		flush_set = flush_flag,
+	}
+end
+
+function save_hot_reload_snapshot()
+	local ok, st = pcall(build_hot_reload_state)
+	if not ok or not st or st.topology_hash == "" then return false end
+	st.flush_set = nil
+	fs.mkdirr(TMP_PATH)
+	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(st))
+	return true
+end
+
+function sync_hot_reload_snapshot_target(scope, target, rule_id)
+	if not fs.access(HOT_RELOAD_SNAP_FILE) then return false end
+	local snap = jsonc.parse(fs.readfile(HOT_RELOAD_SNAP_FILE) or "")
+	if type(snap) ~= "table" or not snap.topology_hash then return false end
+	if scope == "global" then
+		snap.global_node = tostring(target or "")
+	elseif scope == "shunt_default" then
+		snap.shunt_default = tostring(target or "")
+	elseif scope == "shunt_rule" and rule_id and rule_id ~= "" then
+		if type(snap.shunt_rules) ~= "table" then snap.shunt_rules = {} end
+		snap.shunt_rules[tostring(rule_id)] = tostring(target or "_default")
+	else
+		return false
+	end
+	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(snap))
+	return true
+end
+
+local function hot_clash_req(api_port, secret, method, path, body_tbl)
+	local args = { "/usr/bin/curl -sS --connect-timeout 1 --max-time 2" }
+	if method and method ~= "GET" then
+		args[#args + 1] = "-X " .. method
+	end
+	if secret and secret ~= "" then
+		args[#args + 1] = "-H " .. util.shellquote("Authorization: Bearer " .. secret)
+	end
+	if body_tbl then
+		args[#args + 1] = "-H 'Content-Type: application/json'"
+		args[#args + 1] = "-d " .. util.shellquote(jsonc.stringify(body_tbl))
+	end
+	local url = "http://127.0.0.1:" .. tostring(api_port) .. path
+	if method == "PUT" or method == "DELETE" then
+		local code_s = sys.exec(table.concat(args, " ") .. " -o /dev/null -w '%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
+		return nil, tonumber(code_s) or 0
+	end
+	local raw = sys.exec(table.concat(args, " ") .. " " .. util.shellquote(url) .. " 2>/dev/null") or ""
+	return (raw ~= "" and jsonc.parse(raw) or nil), (raw ~= "" and 200 or 0)
+end
+
+local function map_hot_desired_prefix(scope, target)
+	if not target or target == "" or target == "_direct" or target == "_blackhole" or target == "_auto_keyword" then
+		return nil
+	end
+	if scope == "global" then
+		if target:find("^_") then return nil end
+		return "psw-live-" .. target
+	end
+	if target == "_default" then
+		return "psw-spl-def"
+	elseif target == "_ai_sticky" then
+		return "spl-ai-sticky"
+	elseif target:find("^_auto_") then
+		return "spl-" .. target:gsub("^_", ""):gsub("_", "-")
+	elseif not target:find("^_") then
+		return "spl-" .. target
+	end
+	return nil
+end
+
+function try_clash_api_hot_reload()
+	if not fs.access(HOT_RELOAD_SNAP_FILE) then return false end
+	if get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then return false end
+	local api_port = get_cache_var("CLASH_API_PORT")
+	if not api_port or api_port == "" then return false end
+	if sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep -q 'global'", TMP_PATH)) ~= 0 then
+		return false
+	end
+
+	local snap = jsonc.parse(fs.readfile(HOT_RELOAD_SNAP_FILE) or "")
+	if type(snap) ~= "table" or not snap.topology_hash then return false end
+
+	local ok, cur = pcall(build_hot_reload_state)
+	if not ok or not cur or cur.flush_set == "1" then return false end
+	if cur.topology_hash ~= snap.topology_hash or cur.mode ~= snap.mode then
+		return false
+	end
+
+	local fo_active = (get_cache_var("FAILOVER_ACTIVE") == "1")
+	local mutations = {}
+
+	if cur.mode == "global" then
+		if fo_active then return false end
+		if cur.global_node ~= snap.global_node then
+			local pfx = map_hot_desired_prefix("global", cur.global_node)
+			if not pfx then return false end
+			mutations[#mutations + 1] = { selector = "psw-live", prefix = pfx, vps_id = cur.global_node, is_global = true }
+		end
+	else
+		if cur.global_node ~= snap.global_node then return false end
+		if cur.shunt_default ~= snap.shunt_default then
+			if fo_active and get_cache_var("FAILOVER_TARGET") == "shunt" then return false end
+			local pfx = map_hot_desired_prefix("shunt_default", cur.shunt_default)
+			if not pfx then return false end
+			mutations[#mutations + 1] = {
+				selector = "psw-spl-def",
+				prefix = pfx,
+				vps_id = (not cur.shunt_default:find("^_")) and cur.shunt_default or nil,
+			}
+		end
+		local old_rules = type(snap.shunt_rules) == "table" and snap.shunt_rules or {}
+		for rid, new_t in pairs(cur.shunt_rules or {}) do
+			if old_rules[rid] ~= new_t then
+				local pfx = map_hot_desired_prefix("shunt_rule", new_t)
+				if not pfx then return false end
+				mutations[#mutations + 1] = {
+					selector = "psw-rule-" .. rid,
+					prefix = pfx,
+					vps_id = (not new_t:find("^_")) and new_t or nil,
+				}
+			end
+		end
+		for rid, _ in pairs(old_rules) do
+			if not (cur.shunt_rules and cur.shunt_rules[rid]) then return false end
+		end
+	end
+
+	-- Zero mutations means manual "Restart Service" button was clicked -> perform full restart as expected
+	if #mutations == 0 then
+		return false
+	end
+
+	local secret_file = TMP_PATH .. "/clash_api.secret"
+	local secret = fs.access(secret_file) and trim(fs.readfile(secret_file) or "") or ""
+	local pdata = hot_clash_req(api_port, secret, "GET", "/proxies")
+	local pmap = (pdata and type(pdata.proxies) == "table") and pdata.proxies or nil
+	if not pmap then return false end
+
+	for _, m in ipairs(mutations) do
+		local sel_obj = pmap[m.selector]
+		if not sel_obj or type(sel_obj.all) ~= "table" then return false end
+		local matched = nil
+		for _, cand in ipairs(sel_obj.all) do
+			if cand == m.prefix or cand:sub(1, #m.prefix + 1) == (m.prefix .. ":") then
+				matched = cand
+				break
+			end
+		end
+		if not matched then return false end
+		m.exact_tag = matched
+	end
+
+	local use_tables = get_cache_var("USE_TABLES")
+	local cur_uci = require("luci.model.uci").cursor()
+	for _, m in ipairs(mutations) do
+		if m.vps_id and (use_tables == "nftables" or use_tables == "iptables") then
+			local nhost = cur_uci:get(c_config, m.vps_id, "address") or ""
+			local ndhost = cur_uci:get(c_config, m.vps_id, "download_address") or ""
+			if nhost ~= "" or ndhost ~= "" then
+				sys.call(string.format("/usr/share/passwall/%s.sh filter_vps_addr %s %s >/dev/null 2>&1",
+					use_tables,
+					nhost ~= "" and util.shellquote(nhost) or "",
+					ndhost ~= "" and util.shellquote(ndhost) or ""))
+			end
+		end
+		local _, code = hot_clash_req(api_port, secret, "PUT", "/proxies/" .. m.selector, { name = m.exact_tag })
+		if code ~= 200 and code ~= 204 then
+			return false
+		end
+		if m.is_global then
+			set_cache_var("ACL_GLOBAL_node", m.vps_id)
+		end
+	end
+
+	-- Selectively close active proxy connections traversing mutated selectors (leaving domestic direct connections 100% intact)
+	local cdata = hot_clash_req(api_port, secret, "GET", "/connections")
+	if cdata and type(cdata.connections) == "table" then
+		local changed_sels = {}
+		for _, m in ipairs(mutations) do changed_sels[m.selector] = true end
+		for _, conn in ipairs(cdata.connections) do
+			if conn.id and type(conn.chains) == "table" then
+				for _, ch in ipairs(conn.chains) do
+					if changed_sels[ch] then
+						hot_clash_req(api_port, secret, "DELETE", "/connections/" .. tostring(conn.id))
+						break
+					end
+				end
+			end
+		end
+	end
+
+	cur.flush_set = nil
+	pcall(remove, TMP_PATH .. "/unlock_cache.json")
+	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(cur))
+	log(string.format("⚡ 零断流热切换完成：底层拓扑未变，已通过 Clash API 毫秒级切换 %d 项出站指向（国内直连零中断）。", #mutations))
+	return true
+end

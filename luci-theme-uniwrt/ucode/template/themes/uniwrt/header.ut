@@ -25,6 +25,7 @@
   let u_motion        = 'auto';
   let u_inet          = '1';
   let u_ota           = '1';
+  let u_devlog        = '1';
 
   let cfg = cursor();
   if (access('/etc/config/uniwrt')) {
@@ -39,6 +40,7 @@
     u_motion         = cfg.get_first('uniwrt', 'global', 'enhanced_motion') ?? u_motion;
     u_inet           = cfg.get_first('uniwrt', 'global', 'internet_light') ?? u_inet;
     u_ota            = cfg.get_first('uniwrt', 'global', 'ota_check') ?? u_ota;
+    u_devlog         = cfg.get_first('uniwrt', 'global', 'devlog') ?? u_devlog;
   }
 
   /* ---- validate ----
@@ -60,6 +62,7 @@
   u_motion         = u_one(u_motion, [ 'auto', '0', '1' ], 'auto');
   u_inet           = u_one(u_inet, [ '0', '1' ], '1');
   u_ota            = u_one(u_ota, [ '0', '1' ], '1');
+  u_devlog         = u_one(u_devlog, [ '0', '1' ], '1');
 
   /* UniWRT's own pages are left untitled in LuCI's shared menu, so other
      themes don't list them, and LuCI only lands on a titled page. When the
@@ -88,12 +91,12 @@
   if (u_mode == 'light') dark_media = 'not all';
 -%}
 <!DOCTYPE html>
-<html lang="{{ dispatcher.lang }}" data-rail="{{ u_rail_collapsed == '1' ? 'collapsed' : 'expanded' }}" data-uniwrt-overview="{{ u_overview == '0' ? '0' : '1' }}" data-uniwrt-menu="{{ u_menu_expanded == '1' ? 'expanded' : 'current' }}" data-uniwrt-motion="{{ u_motion }}" data-uniwrt-inet="{{ u_inet }}" data-uniwrt-ota="{{ u_ota }}">
+<html lang="{{ dispatcher.lang }}" data-rail="{{ u_rail_collapsed == '1' ? 'collapsed' : 'expanded' }}" data-uniwrt-overview="{{ u_overview == '0' ? '0' : '1' }}" data-uniwrt-menu="{{ u_menu_expanded == '1' ? 'expanded' : 'current' }}" data-uniwrt-motion="{{ u_motion }}" data-uniwrt-inet="{{ u_inet }}" data-uniwrt-ota="{{ u_ota }}" data-uniwrt-devlog="{{ u_devlog }}" data-uniwrt-version="{{ uniwrt_version }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" id="u-meta-color" content="{{ u_mode == 'light' ? '#ffffff' : '#131416' }}">
-  {% let page_title = node?.title ?? { 'uniwrt-overview': 'Overview', 'uniwrt-netmap': 'Network Map', 'uniwrt-trafficmap': 'Traffic Map', 'uniwrt': 'UniWRT Theme' }[(ctx?.path ?? [])[length(ctx?.path ?? []) - 1]]; %}
+  {% let page_title = node?.title ?? { 'uniwrt-overview': 'Overview', 'uniwrt-netmap': 'Network Map', 'uniwrt-trafficmap': 'Traffic Map', 'uniwrt': 'UniWRT Theme', 'uniwrt-devlogs': 'UniWRT Dev Logs' }[(ctx?.path ?? [])[length(ctx?.path ?? []) - 1]]; %}
   <title>{{ hostname }}{{ page_title ? ` - ${striptags(_(page_title))}` : '' }} - LuCI</title>
   <link rel="icon" href="{{ media }}/img/uniwrt-logo.svg?v={{ uniwrt_version }}" type="image/svg+xml">
   <link rel="stylesheet" href="{{ media }}/css/cascade.css?v={{ uniwrt_version }}">

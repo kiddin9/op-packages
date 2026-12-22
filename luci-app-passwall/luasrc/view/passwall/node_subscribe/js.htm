@@ -101,12 +101,19 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 	}
 
 	function ManualSubscribe(sectionId, btnEl) {
+		var cached = null;
+		if (Array.isArray(window._pwOvSubsCache)) {
+			for (var ci = 0; ci < window._pwOvSubsCache.length; ci++) {
+				if (window._pwOvSubsCache[ci].id === sectionId) { cached = window._pwOvSubsCache[ci]; break; }
+			}
+		}
 		var remarkInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".remark']");
 		var urlInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".url']");
-		var currentRemark = remarkInput ? remarkInput.value.trim() : "";
-		var currentUrl = urlInput ? urlInput.value.trim() : "";
+		var currentRemark = (cached && cached.remark) || (remarkInput ? remarkInput.value.trim() : "");
+		var currentUrl = (cached && cached.url) || (urlInput ? urlInput.value.trim() : "");
 		if (!currentUrl) {
-			alert("<%:Subscribe URL cannot be empty.%>");
+			if (window.pwToast) window.pwToast("<%:Subscribe URL cannot be empty.%>", "warn");
+			else alert("<%:Subscribe URL cannot be empty.%>");
 			if (urlInput) urlInput.focus();
 			return;
 		}
@@ -117,7 +124,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		var params = new URLSearchParams();
 		params.append("section", sectionId);
 		params.append("url", currentUrl);
-		if (remarkInput) params.append("remark", currentRemark);
+		if (currentRemark) params.append("remark", currentRemark);
 		if (accessInput) params.append("access_mode", accessInput.value);
 		if (uaInput) params.append("user_agent", uaInput.value.trim());
 		fetch('<%= api.url("subscribe_manual") %>', {
@@ -128,7 +135,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		.then(data => {
 			if (!data.success) {
 				if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-				alert(data.msg || "<%:Error%>");
+				if (window.pwToast) window.pwToast(data.msg || "<%:Error%>", "err"); else alert(data.msg || "<%:Error%>");
 			} else if (window.pwOpenSubscribeModal) {
 				var listTarget = '<%= api.url("node_list") %>' + ((currentRemark && currentRemark.toLowerCase() !== "default") ? ('?group=' + encodeURIComponent(currentRemark)) : '');
 				window.pwOpenSubscribeModal({
@@ -138,7 +145,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
 					onClose: function(done) {
 						if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-						if (done) location.reload();
+						if (done) { if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true); if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace(); else location.reload(); }
 					}
 				});
 			} else {
@@ -147,7 +154,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		})
 		.catch(() => {
 			if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-			alert("<%:Network Error%>");
+			if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
 		});
 	}
 
@@ -156,26 +163,31 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		var urls = [];
 		var remarks = [];
 
-		var table = document.getElementById("cbi-" + appname + "-subscribe_list") || document;
-		var urlInputs = table.querySelectorAll("input[name^='cbid." + appname + ".'][name$='.url']");
-		for (var i = 0; i < urlInputs.length; i++) {
-			var m = urlInputs[i].name.match(/^cbid\.[^.]+\.([^.]+)\.url$/);
-			var id = m ? m[1] : "";
-			if (!id) continue;
-
-			var remarkInput = document.querySelector("input[name='cbid." + appname + "." + id + ".remark']");
-			var urlInput = document.querySelector("input[name='cbid." + appname + "." + id + ".url']");
-			var currentRemark = remarkInput ? remarkInput.value.trim() : "";
-			var currentUrl = urlInput ? urlInput.value.trim() : "";
-			if (!currentUrl) {
-				alert("<%:Subscribe URL cannot be empty.%>");
-				if (urlInput) urlInput.focus();
-				return;
+		if (Array.isArray(window._pwOvSubsCache) && window._pwOvSubsCache.length > 0) {
+			for (var ci = 0; ci < window._pwOvSubsCache.length; ci++) {
+				var sc = window._pwOvSubsCache[ci];
+				if (sc && sc.id && sc.url) {
+					sectionIds.push(sc.id);
+					urls.push(sc.url);
+					remarks.push(sc.remark || "");
+				}
 			}
-
-			sectionIds.push(id);
-			urls.push(currentUrl);
-			remarks.push(currentRemark);
+		} else {
+			var table = document.getElementById("cbi-" + appname + "-subscribe_list") || document;
+			var urlInputs = table.querySelectorAll("input[name^='cbid." + appname + ".'][name$='.url']");
+			for (var i = 0; i < urlInputs.length; i++) {
+				var m = urlInputs[i].name.match(/^cbid\.[^.]+\.([^.]+)\.url$/);
+				var id = m ? m[1] : "";
+				if (!id) continue;
+				var remarkInput = document.querySelector("input[name='cbid." + appname + "." + id + ".remark']");
+				var urlInput = document.querySelector("input[name='cbid." + appname + "." + id + ".url']");
+				var currentRemark = remarkInput ? remarkInput.value.trim() : "";
+				var currentUrl = urlInput ? urlInput.value.trim() : "";
+				if (!currentUrl) continue;
+				sectionIds.push(id);
+				urls.push(currentUrl);
+				remarks.push(currentRemark);
+			}
 		}
 
 		if (sectionIds.length === 0) {
@@ -199,7 +211,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		.then(data => {
 			if (!data.success) {
 				if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-				alert(data.msg || "<%:Error%>");
+				if (window.pwToast) window.pwToast(data.msg || "<%:Error%>", "err"); else alert(data.msg || "<%:Error%>");
 			} else if (window.pwOpenSubscribeModal) {
 				window.pwOpenSubscribeModal({
 					redirectUrl: '<%= api.url("node_list") %>',
@@ -208,7 +220,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
 					onClose: function(done) {
 						if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-						if (done) location.reload();
+						if (done) { if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true); if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace(); else location.reload(); }
 					}
 				});
 			} else {
@@ -217,7 +229,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		})
 		.catch(() => {
 			if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-			alert("<%:Network Error%>");
+			if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
 		});
 	}
 	//]]>

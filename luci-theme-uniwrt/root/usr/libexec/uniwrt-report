@@ -1,0 +1,93 @@
+#!/bin/sh
+#
+# uniwrt-report — the router's part of a UniWRT Dev Logs report.
+#
+# Runs only when somebody presses "Create report" in LuCI, prints plain text
+# and sends nothing anywhere. It lists what matters for speed and stability:
+# hardware, versions, load, the busiest programs, and log lines about the web
+# interface, memory and storage. No passwords, keys, addresses or names:
+# program arguments are left out, and addresses, Wi-Fi names, device names and
+# the hostname are replaced before anything is printed.
+#
+# Copyright (C) 2026 ox1d3x3 — Apache-2.0
+
+R="${UNIWRT_ROOT:-}"          # the test suite's fake root; empty on a router
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# names to hide, as sed commands with everything special escaped
+hide_names() {
+	{
+		uci -q get system.@system[0].hostname
+		# uci prints an apostrophe inside a value as '\''
+		{ uci -q show wireless; uci -q show dhcp; uci -q show uniwrt; } \
+			| sed -n -e "s/'\\\\''/'/g" -e "s/^[^=]*\.\(ssid\|name\)='\(.*\)'$/\2/p"
+		awk '$4 != "*" { print $4 }' "$R/tmp/dhcp.leases"
+	} 2>/dev/null | awk 'length($0) > 2' | sort -u | sed -e 's/[][\\.*^$/]/\\&/g' -e 's/.*/s\/&\/<name>\/g/'
+}
+
+redact() {
+	sed -E \
+		-e 's/([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}/<mac>/g' \
+		-e 's/[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/<ip>/g' \
+		-e 's/([0-9A-Fa-f]{1,4}:){3,7}[0-9A-Fa-f]{0,4}/<ip6>/g' \
+		-e 's/[0-9A-Fa-f:]*[0-9A-Fa-f]::[0-9A-Fa-f:]*/<ip6>/g' | sed "$(hide_names)"
+}
+
+report() {
+	echo "[router]"
+	echo "model: $(cat "$R/tmp/sysinfo/model" 2>/dev/null) ($(cat "$R/tmp/sysinfo/board_name" 2>/dev/null))"
+	sed -n "s/^DISTRIB_\(RELEASE\|REVISION\|TARGET\|ARCH\)=['\"]*\([^'\"]*\).*/\1: \2/p" "$R/etc/openwrt_release" 2>/dev/null
+	echo "kernel: $(uname -r)"
+	echo "cores: $(grep -c '^processor' "$R/proc/cpuinfo" 2>/dev/null)"
+	sed -n '/^\(system type\|cpu model\|model name\|BogoMIPS\|CPU part\)/p' "$R/proc/cpuinfo" 2>/dev/null | sort -u | head -n 6
+	echo "uptime and load: $(cat "$R/proc/uptime" "$R/proc/loadavg" 2>/dev/null | tr '\n' ' ')"
+	for z in "$R"/sys/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] && echo "temperature: $(cat "$z" 2>/dev/null)"
+	done
+	sed -n '/^\(MemTotal\|MemFree\|MemAvailable\|Buffers\|Cached\|SwapTotal\|SwapFree\|Slab\)/p' "$R/proc/meminfo" 2>/dev/null
+	echo "connections: $(cat "$R/proc/sys/net/netfilter/nf_conntrack_count" 2>/dev/null) of $(cat "$R/proc/sys/net/netfilter/nf_conntrack_max" 2>/dev/null)"
+
+	echo; echo "[storage]"
+	df -k "$R/" "$R/overlay" "$R/tmp" 2>/dev/null | awk 'NR == 1 || !seen[$NF]++'
+	awk '$2 == "/" || $2 == "/overlay" { print $1, $2, $3, substr($4, 1, 40) }' "$R/proc/mounts" 2>/dev/null
+
+	echo; echo "[uniwrt]"
+	[ -x "$R/usr/libexec/uniwrt-ota" ] && sh "$R/usr/libexec/uniwrt-ota" status 2>/dev/null | sed 's/,"notes":\[.*\],"fw"/,"fw"/'
+	# devices renamed on the Network Map are only counted: their sections hold
+	# the name, and are called after the MAC address
+	uci -q show uniwrt | awk '
+		{ split($0, a, /[.=]/) }
+		/^uniwrt\.[^.=]*=host$/ { hosts[a[2]] = 1; n++ }
+		!(a[2] in hosts)
+		END { print "renamed devices: " n + 0 }'
+	uci -q show luci.main.mediaurlbase; uci -q show luci.main.lang
+	ls "$R/usr/share/luci/menu.d" 2>/dev/null | sed 's/\.json$//' | tr '\n' ' ' | sed 's/^/luci apps: /'; echo
+	uci -q show uhttpd.main | grep -E 'max_requests|max_connections|script_timeout|network_timeout|http_keepalive|tcp_keepalive|ubus'
+
+	echo; echo "[memory by program]"
+	# memory really in use; top's own column counts reserved memory as well
+	cat "$R"/proc/[0-9]*/status 2>/dev/null | awk '
+		$1 == "Name:" { name = $2 }
+		$1 == "VmRSS:" { printf "%.1f MB %s\n", $2 / 1024, name }' | sort -rn | head -n 10
+
+	echo; echo "[busiest programs]  %cpu name"
+	# program names only: arguments can hold passwords
+	top -b -n 1 2>/dev/null | awk '
+		/^ *PID/ { on = 1; next }
+		!on { next }
+		{ n = 0; c = ""
+		  for (i = 1; i <= NF; i++) if ($i ~ /^[0-9.]+%$/) if (++n == 2) { c = $i; break }
+		  p = $(i + 1); if (p ~ /^\[/) sub(/\/.*/, "]", p); else sub(/.*\//, "", p)
+		  sub(/^\{/, "", p); sub(/\}$/, "", p)
+		  if (p != "") print c, p }' | head -n 12
+
+	echo; echo "[system log]  web interface, memory and storage only"
+	have logread && logread 2>/dev/null \
+		| grep -iE 'out of memory|oom|killed process|segfault|rpcd|uhttpd|ucode|uniwrt|jffs2|ubifs|squashfs|i/o error|watchdog|respawn|crash' \
+		| grep -viE 'login|password|session' | tail -n 40 | redact | cut -c1-220
+	[ -s "$R/tmp/uniwrt-ota/log" ] && { echo; echo "[last update]"; tail -n 15 "$R/tmp/uniwrt-ota/log" | redact | cut -c1-220; }
+	return 0
+}
+
+# long log lines are redacted before they are cut, so no name is cut in half
+report 2>/dev/null | redact

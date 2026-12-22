@@ -42,6 +42,7 @@
 			"file": {
 				"/proc/cpuinfo": [ "read" ],
 				"/usr/libexec/uniwrt-discover": [ "exec" ],
+				"/usr/libexec/uniwrt-report": [ "exec" ],
 				"/usr/libexec/uniwrt-ota status": [ "exec" ],
 				"/usr/libexec/uniwrt-ota check": [ "exec" ],
 				"/usr/libexec/uniwrt-ota check force": [ "exec" ],

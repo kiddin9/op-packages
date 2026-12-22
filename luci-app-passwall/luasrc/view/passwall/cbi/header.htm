@@ -134,7 +134,7 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 				}
 			}
 			else {
-				alert("<%:Error%>");
+				if (window.pwToast) window.pwToast("<%:Error%>", "err"); else alert("<%:Error%>");
 			}
 		});
 	}

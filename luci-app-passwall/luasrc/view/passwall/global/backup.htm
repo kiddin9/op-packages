@@ -6,7 +6,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 
 <style>
 	.pw-bk-file-box {
-		margin: 8px 0 14px 0;
+		margin: 8px 0 12px 0;
 		padding: 12px;
 		border-radius: 8px;
 		border: 1px dashed var(--pw-sub-border, rgba(148, 163, 184, 0.45));
@@ -16,12 +16,30 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 20px;
-		margin: 0 0 8px 0;
-		font-size: 13.5px;
+		gap: 10px 16px;
+		margin: 0;
+		font-size: 13px;
 	}
 	.cbi-section.pw-modal-card.pw-bk-dialog {
-		width: min(440px, 100%);
+		width: min(520px, 100%);
+	}
+	.pw-snap-list {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.pw-snap-item {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 7px 11px;
+		border-radius: 7px;
+		border: 1px solid rgba(127, 127, 127, 0.22);
+		background: rgba(127, 127, 127, 0.04);
+		font-size: 12.5px;
 	}
 </style>
 
@@ -37,7 +55,28 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		<div class="cbi-value" id="_backup_div">
 			<label class="cbi-value-title"><%:Create Backup File%></label>
 			<div class="cbi-value-field">
-				<input class="btn cbi-button cbi-button-save" type="button" onclick="dl_backup()" value="<%:Download Backup%>" />
+				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+					<input class="btn cbi-button cbi-button-save" type="button" onclick="dl_backup(this)" value="<%:Download Backup%>" />
+					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwToggleBkExportOpts()"><%:Select Modules%> ▾</button>
+				</div>
+				<div id="pw_bk_export_opts" style="display:none;margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.04);">
+					<div class="pw-bk-checks">
+						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="nodes_subs" checked="checked" /> <%:Nodes & Subscriptions%></label>
+						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="shunt_rules" checked="checked" /> <%:Shunt & Device Rules%></label>
+						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="dns_system" checked="checked" /> <%:DNS & System Settings%></label>
+						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="server" checked="checked" /> <%:Server-Side%></label>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="cbi-value" id="_diag_export_div">
+			<label class="cbi-value-title"><%:Redacted Diagnostics Report%></label>
+			<div class="cbi-value-field">
+				<input class="btn cbi-button cbi-button-action" type="button" onclick="dl_redacted_diagnostics(this)" value="<%:Export Redacted Diagnostics%>" />
+				<div class="cbi-value-description" style="margin-top:5px;">
+					<%:Exports config summary, generated runtime JSON, firewall rules, and recent logs while automatically scrubbing all subscription URLs, server addresses, keys, passwords, and public IPs for safe issue reporting.%>
+				</div>
 			</div>
 		</div>
 
@@ -45,6 +84,18 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 			<label class="cbi-value-title"><%:Restore Backup File%></label>
 			<div class="cbi-value-field">
 				<input class="btn cbi-button cbi-button-apply" type="button" onclick="show_upload_win()" value="<%:Upload & Restore%>" />
+				<div class="cbi-value-description" style="margin-top:4px;"><%:Supports selective module restore (e.g. restore Shunt Rules only without overwriting nodes) and node merge/replace modes.%></div>
+			</div>
+		</div>
+
+		<div class="cbi-value" id="_local_snapshots_div">
+			<label class="cbi-value-title"><%:Local Safety Snapshots%></label>
+			<div class="cbi-value-field">
+				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+					<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwCreateSnapshot(this)">+ <%:Create Snapshot Now%></button>
+					<span style="font-size:12px;opacity:0.75;"><%:Automatically saves up to 5 non-empty rollback points before restore, reset, or bulk clear.%></span>
+				</div>
+				<div id="pw_snap_list_box" class="pw-snap-list"></div>
 			</div>
 		</div>
 
@@ -85,27 +136,28 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 
 <div id="upload-modal" class="pw-modal-mask" onclick="if(event.target===this)close_upload_win();">
 	<div class="cbi-section pw-modal-card pw-bk-dialog" role="dialog" aria-modal="true">
-		<h3><%:Restore Backup File%></h3>
+		<h3 id="pw_restore_modal_title"><%:Restore Backup File%></h3>
 		<div class="cbi-section-node pw-pad-node">
-			<div class="pw-bk-file-box">
-				<input class="cbi-input-file" type="file" id="ulfile" accept=".tar.gz" style="width:100%;" />
+			<div class="pw-bk-file-box" id="pw_restore_file_box">
+				<input class="cbi-input-file" type="file" id="ulfile" accept=".tar.gz" style="width:100%;" onchange="pwInspectSelectedFile()" />
 			</div>
-			<div class="pw-bk-checks">
-				<span class="pw-inline-check">
-					<span class="cbi-checkbox">
-						<input class="cbi-input-checkbox" type="checkbox" id="pw_bk_chk_client" name="client" value="1" checked="checked" />
-						<label for="pw_bk_chk_client"></label>
-					</span>
-					<label for="pw_bk_chk_client"><%:Client%></label>
-				</span>
-				<span class="pw-inline-check">
-					<span class="cbi-checkbox">
-						<input class="cbi-input-checkbox" type="checkbox" id="pw_bk_chk_server" name="server" value="1" />
-						<label for="pw_bk_chk_server"></label>
-					</span>
-					<label for="pw_bk_chk_server"><%:Server%></label>
-				</span>
+
+			<div id="pw_restore_summary_box" style="display:none;margin-bottom:10px;padding:9px 11px;border-radius:8px;border:1px solid rgba(127,127,127,0.24);background:rgba(127,127,127,0.05);font-size:12.5px;"></div>
+
+			<div style="font-size:12.5px;font-weight:600;margin-bottom:6px;"><%:Select Modules to Restore%>:</div>
+			<div class="pw-bk-checks" id="pw_restore_mod_checks" style="margin-bottom:8px;">
+				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="nodes_subs" checked="checked" /> <%:Nodes & Subscriptions%></label>
+				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="shunt_rules" checked="checked" /> <%:Shunt & Device Rules%></label>
+				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="dns_system" checked="checked" /> <%:DNS & System Settings%></label>
+				<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-res-mod" value="server" /> <%:Server-Side%></label>
 			</div>
+
+			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:8px 0 12px 0;font-size:12.5px;">
+				<span style="opacity:0.78;"><%:Node Restore Mode%>:</span>
+				<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="pw_res_node_mode" value="replace" checked="checked" /> <%:Replace Existing Nodes%></label>
+				<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="radio" name="pw_res_node_mode" value="merge" /> <%:Merge & Keep Existing Nodes%></label>
+			</div>
+
 			<div class="pw-modal-footer">
 				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="close_upload_win()" value="<%:Cancel%>" />
 				<input class="btn cbi-button cbi-button-apply" type="button" id="upload-btn" onclick="do_upload()" value="<%:Start Restore%>" />
@@ -115,177 +167,353 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 </div>
 
 <script type="text/javascript">
+	//<![CDATA[
+	var pwStagedToken = "";
+
+	function pwBkEsc(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+			return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+		});
+	}
+
+	function pwFmtBkSize(b) {
+		b = Number(b) || 0;
+		if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB";
+		if (b >= 1024) return (b / 1024).toFixed(1) + " KB";
+		return b + " B";
+	}
+
+	function pwGetSelectedExportMods() {
+		var out = [];
+		document.querySelectorAll(".pw-exp-mod:checked").forEach(function(el) { out.push(el.value); });
+		return out.length ? out.join(",") : "all";
+	}
+
+	function pwGetSelectedRestoreMods() {
+		var out = [];
+		document.querySelectorAll(".pw-res-mod:checked").forEach(function(el) { out.push(el.value); });
+		return out.join(",");
+	}
+
+	function pwToggleBkExportOpts() {
+		var box = document.getElementById("pw_bk_export_opts");
+		if (box) box.style.display = (box.style.display === "none") ? "block" : "none";
+	}
+
+	function pwOpenStagedRestoreModal(titleText, stageToken, summary) {
+		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		pwStagedToken = stageToken || "";
+		var ttl = document.getElementById("pw_restore_modal_title");
+		if (ttl) ttl.textContent = titleText || "<%:Restore Backup File%>";
+		var fbox = document.getElementById("pw_restore_file_box");
+		if (fbox) fbox.style.display = stageToken ? "none" : "";
+		pwRenderRestoreSummary(summary);
+		var modal = document.getElementById("upload-modal");
+		if (modal) modal.classList.add("is-open");
+	}
+
+	function pwRenderRestoreSummary(s) {
+		var sbox = document.getElementById("pw_restore_summary_box");
+		if (!sbox || !s) return;
+		sbox.style.display = "block";
+		var badges = [];
+		if (s.version) badges.push('<span class="pw-pill pw-pill-slate">v' + pwBkEsc(s.version) + '</span>');
+		badges.push('<span class="pw-pill pw-pill-blue"><%:Nodes%>: ' + (s.nodes_count || 0) + ' · <%:Subscriptions%>: ' + (s.subs_count || 0) + '</span>');
+		badges.push('<span class="pw-pill pw-pill-green"><%:Shunt Rules%>: ' + (s.shunt_rules_count || 0) + (s.acl_count ? (' · ACL: ' + s.acl_count) : '') + '</span>');
+		if (s.has_server) badges.push('<span class="pw-pill pw-pill-purple"><%:Server-Side%></span>');
+		sbox.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' + badges.join(" ") + '</div>';
+
+		document.querySelectorAll(".pw-res-mod").forEach(function(chk) {
+			if (chk.value === "nodes_subs") chk.checked = ((s.nodes_count || 0) + (s.subs_count || 0)) > 0;
+			else if (chk.value === "shunt_rules") chk.checked = ((s.shunt_rules_count || 0) + (s.acl_count || 0)) > 0 || !!s.has_rule_files;
+			else if (chk.value === "dns_system") chk.checked = !!s.has_dns_system;
+			else if (chk.value === "server") chk.checked = !!s.has_server;
+		});
+	}
+
 	function show_upload_win() {
-		if (typeof window.pwSyncNativeTheme === "function") {
-			window.pwSyncNativeTheme();
-		}
-		const modal = document.getElementById("upload-modal");
+		pwStagedToken = "";
+		var ttl = document.getElementById("pw_restore_modal_title");
+		if (ttl) ttl.textContent = "<%:Restore Backup File%>";
+		var fbox = document.getElementById("pw_restore_file_box");
+		if (fbox) fbox.style.display = "";
+		document.getElementById("pw_restore_summary_box").style.display = "none";
+		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		var modal = document.getElementById("upload-modal");
 		if (modal) {
 			modal.classList.add("is-open");
-			const f = document.getElementById("ulfile");
-			if (f) f.focus();
+			var f = document.getElementById("ulfile");
+			if (f) { f.value = ""; f.focus(); }
 		}
 	}
 
 	function close_upload_win() {
-		const f = document.getElementById("ulfile");
+		pwStagedToken = "";
+		var f = document.getElementById("ulfile");
 		if (f) f.value = "";
-		const modal = document.getElementById("upload-modal");
+		var modal = document.getElementById("upload-modal");
 		if (modal) modal.classList.remove("is-open");
 	}
 
 	document.addEventListener("keydown", function(ev) {
 		if (ev.key === "Escape") {
-			const modal = document.getElementById("upload-modal");
+			var modal = document.getElementById("upload-modal");
 			if (modal && modal.classList.contains("is-open")) close_upload_win();
 		}
 	});
 
-	function dl_backup() {
-		fetch('<%= api.url("create_backup") %>', {
-			method: 'POST'
-		})
-		.then(response => {
-			if (!response.ok) {
-				throw new Error("<%:Backup failed!%>");
+	function arrayBufferToBase64(buffer) {
+		var binary = '';
+		var bytes = new Uint8Array(buffer);
+		for (var i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+		return btoa(binary);
+	}
+
+	async function pwInspectSelectedFile() {
+		var fileInput = document.getElementById("ulfile");
+		var file = fileInput && fileInput.files && fileInput.files[0];
+		if (!file) return;
+		if (!/\.tar\.gz$/i.test(file.name)) {
+			alert("<%:Invalid file type. Please upload a .tar.gz file.%>");
+			fileInput.value = "";
+			return;
+		}
+		var btn = document.getElementById("upload-btn");
+		if (btn) btn.disabled = true;
+		var chunkSize = 65536;
+		var totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+		var uploadId = "";
+		try {
+			for (var idx = 0; idx < totalChunks; idx++) {
+				var slice = file.slice(idx * chunkSize, Math.min(file.size, (idx + 1) * chunkSize));
+				var buf = await slice.arrayBuffer();
+				var fd = new FormData();
+				fd.append("filename", file.name);
+				fd.append("chunk", arrayBufferToBase64(buf));
+				fd.append("chunk_index", idx);
+				fd.append("total_chunks", totalChunks);
+				if (uploadId) fd.append("upload_id", uploadId);
+				var resp = await fetch('<%=api.url("inspect_backup")%>', { method: "POST", body: fd });
+				var res = await resp.json();
+				if (res && res.stage_token) uploadId = res.stage_token;
+				if (res.status === "chunk") continue;
+				if (res.status === "ready") {
+					pwStagedToken = res.stage_token || uploadId;
+					pwRenderRestoreSummary(res.summary);
+				} else {
+					alert((res && res.message) || "<%:Backup inspection failed.%>");
+					fileInput.value = "";
+				}
 			}
-			const filename = response.headers.get("X-Backup-Filename");
-			if (!filename) return;
-			return response.blob().then(blob => ({ blob, filename }));
+		} catch (e) {
+			alert(e.message || "<%:Error%>");
+		} finally {
+			if (btn) btn.disabled = false;
+		}
+	}
+
+	function do_upload() {
+		var mods = pwGetSelectedRestoreMods();
+		if (!mods) {
+			alert("<%:Select at least one module to restore.%>");
+			return;
+		}
+		if (!pwStagedToken) {
+			alert("<%:Please select a backup file first.%>");
+			return;
+		}
+		var nmEl = document.querySelector('input[name="pw_res_node_mode"]:checked');
+		var nodeMode = nmEl ? nmEl.value : "replace";
+		var btn = document.getElementById("upload-btn");
+		if (btn) { btn.disabled = true; btn.value = "<%:Restoring...%>"; }
+		var fd = new FormData();
+		fd.append("stage_token", pwStagedToken);
+		fd.append("mods", mods);
+		fd.append("node_mode", nodeMode);
+		fetch('<%=api.url("restore_backup")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.status === "success") {
+					close_upload_win();
+					if (window.pwToast) window.pwToast("<%:Backup restored successfully! PassWall is reloading in the background.%>", "ok");
+					window.location.href = '<%=api.url("settings")%>';
+				} else {
+					throw new Error((res && res.message) || "<%:Restore failed%>");
+				}
+			})
+			.catch(function(e) {
+				if (window.pwToast) window.pwToast(e.message, "err"); else alert(e.message);
+				if (btn) { btn.disabled = false; btn.value = "<%:Start Restore%>"; }
+			});
+	}
+
+	function dl_backup(btn) {
+		var mods = pwGetSelectedExportMods();
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append("mods", mods);
+		fetch('<%= api.url("create_backup") %>', { method: 'POST', body: fd })
+			.then(function(response) {
+				if (!response.ok) {
+					return response.json().then(function(j) { throw new Error((j && j.message) || "<%:Backup failed!%>"); });
+				}
+				var filename = response.headers.get("X-Backup-Filename") || "passwall-backup.tar.gz";
+				return response.blob().then(function(blob) { return { blob: blob, filename: filename }; });
+			})
+			.then(function(result) {
+				var url = window.URL.createObjectURL(result.blob);
+				var a = document.createElement("a");
+				a.href = url;
+				a.download = result.filename;
+				document.body.appendChild(a);
+				a.click();
+				a.remove();
+				window.URL.revokeObjectURL(url);
+			})
+			.catch(function(err) { if (window.pwToast) window.pwToast(err.message, "err"); else alert(err.message); })
+			.finally(function() { if (btn) btn.disabled = false; });
+	}
+
+	function dl_redacted_diagnostics(btn) {
+		if (btn) btn.disabled = true;
+		fetch('<%= api.url("export_diagnostics") %>', { method: 'POST' })
+		.then(function(response) {
+			if (!response.ok) throw new Error("<%:Failed to generate diagnostics package!%>");
+			var filename = response.headers.get("X-Backup-Filename") || "passwall-diagnostics.tar.gz";
+			return response.blob().then(function(blob) { return { blob: blob, filename: filename }; });
 		})
-		.then(result => {
-			if (!result) return;
-			const { blob, filename } = result;
-			const url = window.URL.createObjectURL(blob);
-			const a = document.createElement("a");
+		.then(function(result) {
+			var url = window.URL.createObjectURL(result.blob);
+			var a = document.createElement("a");
 			a.href = url;
-			a.download = filename;
+			a.download = result.filename;
 			document.body.appendChild(a);
 			a.click();
 			a.remove();
 			window.URL.revokeObjectURL(url);
 		})
-		.catch(error => alert(error.message));
+		.catch(function(err) { if (window.pwToast) window.pwToast(err.message, "err"); else alert(err.message); })
+		.finally(function() { if (btn) btn.disabled = false; });
+	}
+
+	function pwRenderSnapshots(list) {
+		var box = document.getElementById("pw_snap_list_box");
+		if (!box) return;
+		if (!list || !list.length) {
+			box.innerHTML = '<div style="font-size:12px;opacity:0.65;"><%:No local snapshots yet. Snapshots are created automatically before restore/reset or via the button above.%></div>';
+			return;
+		}
+		var reasonMap = {
+			manual: "<%:Manual%>",
+			pre_restore: "<%:Pre-Restore%>",
+			pre_reset_client: "<%:Pre-Reset%>",
+			pre_reset_server: "<%:Pre-Reset%>",
+			pre_clear_nodes: "<%:Pre-Clear%>"
+		};
+		box.innerHTML = list.map(function(s) {
+			var rlbl = reasonMap[s.reason] || s.reason;
+			return '<div class="pw-snap-item">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;">'
+				+ '<b>' + pwBkEsc(s.date_str) + '</b>'
+				+ '<span class="pw-pill pw-pill-slate" style="font-size:11px;">' + pwBkEsc(rlbl) + '</span>'
+				+ '<span style="opacity:0.68;font-size:11.5px;">' + pwFmtBkSize(s.size) + '</span>'
+				+ '</div>'
+				+ '<div style="display:inline-flex;gap:6px;">'
+				+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:1px 9px;font-size:12px;" data-sn="' + pwBkEsc(s.name) + '" onclick="pwStageSnapshot(this.getAttribute(\'data-sn\'))"><%:Restore…%></button>'
+				+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:1px 8px;font-size:12px;" data-sn="' + pwBkEsc(s.name) + '" onclick="pwDeleteSnapshot(this.getAttribute(\'data-sn\'))">×</button>'
+				+ '</div></div>';
+		}).join("");
+	}
+
+	function pwLoadSnapshots() {
+		XHR.get('<%=api.url("snapshot_action")%>', { act: "list" }, function(x, res) {
+			if (x && x.status === 200 && res && res.ok) pwRenderSnapshots(res.list);
+		});
+	}
+
+	function pwCreateSnapshot(btn) {
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append("act", "create");
+		fetch('<%=api.url("snapshot_action")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok) { pwRenderSnapshots(res.list); if (window.pwToast) window.pwToast("<%:Snapshot created.%>", "ok"); }
+				else alert((res && res.message) || "<%:Error%>");
+			})
+			.finally(function() { if (btn) btn.disabled = false; });
+	}
+
+	function pwDeleteSnapshot(name) {
+		var execDelSnap = function() {
+			var fd = new FormData(); fd.append("act", "delete"); fd.append("name", name);
+			fetch('<%=api.url("snapshot_action")%>', { method: "POST", body: fd }).then(function(r){return r.json();}).then(function(res){ if(res&&res.ok){ pwRenderSnapshots(res.list); if(window.pwToast)window.pwToast("<%:Snapshot deleted.%>","ok"); } });
+		};
+		if (window.pwConfirmModal) { window.pwConfirmModal({ title: "<%:Delete this local snapshot?%>", message: name, confirmText: "<%:Delete%>", cancelText: "<%:Cancel%>", danger: true, onConfirm: execDelSnap }); return; }
+		if (!confirm("<%:Delete this local snapshot?%>")) return;
+		var fd = new FormData();
+		fd.append("act", "delete");
+		fd.append("name", name);
+		fetch('<%=api.url("snapshot_action")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) { if (res && res.ok) { pwRenderSnapshots(res.list); if (window.pwToast) window.pwToast("<%:Snapshot created.%>", "ok"); } });
+	}
+
+	function pwStageSnapshot(name) {
+		var fd = new FormData();
+		fd.append("act", "stage");
+		fd.append("name", name);
+		fetch('<%=api.url("snapshot_action")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok && res.status === "ready") {
+					pwOpenStagedRestoreModal("<%:Restore from Local Snapshot%>", res.stage_token, res.summary);
+				} else {
+					alert((res && res.message) || "<%:Error%>");
+				}
+			});
 	}
 
 	function do_reset(type) {
 		if (type !== "client" && type !== "server") return;
-		const name = type === "client" ? "<%:Client%>".toLowerCase() : "<%:Server%>".toLowerCase();
-		const redirect = type === "client" ? '<%=api.url("settings")%>' : '<%=api.url("server")%>';
-		const message = "<%=translatef("Do you want to restore the %s to default settings?", "%s")%>".replace("%s", name);
-		const confirm_message = "<%=translatef("Are you sure you want to restore the %s to default settings?", "%s")%>".replace("%s", name);
-
-		if (confirm(message)) {
-			setTimeout(function () {
-				if (confirm(confirm_message)) {
-					const xhr = new XMLHttpRequest();
-					xhr.open("GET", '<%=api.url("reset_config")%>?type=' + type, false);
-					xhr.send();
-					window.location.href = redirect;
+		var name = type === "client" ? "<%:Client%>" : "<%:Server%>";
+		var redirect = type === "client" ? '<%=api.url("settings")%>' : '<%=api.url("server")%>';
+		var confirm_message = "<%=translatef("Are you sure you want to restore the %s to default settings?", "%s")%>".replace("%s", name);
+		if (typeof window.pwConfirmModal === "function") {
+			window.pwConfirmModal({
+				title: confirm_message,
+				message: "<%:Automatically saves up to 5 non-empty rollback points before restore, reset, or bulk clear.%>",
+				confirmText: "<%:Do Reset%>",
+				cancelText: "<%:Cancel%>",
+				danger: true,
+				onConfirm: function() {
+					fetch('<%=api.url("reset_config")%>?type=' + encodeURIComponent(type)).finally(function() {
+						window.location.href = redirect;
+					});
 				}
-			}, 600);
+			});
+		} else if (confirm(confirm_message)) {
+			fetch('<%=api.url("reset_config")%>?type=' + encodeURIComponent(type)).finally(function() {
+				window.location.href = redirect;
+			});
 		}
 	}
 
-	function do_upload() {
-		const modal = document.getElementById("upload-modal");
-		const client = modal.querySelector('input[name="client"]').checked;
-		const server = modal.querySelector('input[name="server"]').checked;
-		if (!client && !server) return;
-
-		const type = client === server ? "all" : client ? "client" : "server";
-
-		const fileInput = document.getElementById("ulfile");
-		const file = fileInput.files[0];
-		if (!file) {
-			alert("<%:Please select a file first.%>");
-			return;
+	var pw_show_url = '<%=api.url("show")%>';
+	document.addEventListener("DOMContentLoaded", function() {
+		var uEl = document.getElementById("_pw_show_url");
+		if (uEl) {
+			uEl.href = pw_show_url;
+			uEl.textContent = window.location.origin + pw_show_url;
 		}
-		if (!file.name.endsWith(".tar.gz")) {
-			alert("<%:Invalid file type. Please upload a .tar.gz file.%>");
-			fileInput.value = "";
-			return;
-		}
-		const maxSize = 10 * 1024 * 1024;
-		if (file.size > maxSize) {
-			alert("<%:File size exceeds 10MB limit.%>");
-			fileInput.value = "";
-			return;
-		}
-
-		const reader = new FileReader();
-		reader.onload = function (e) {
-			const binary = new Uint8Array(e.target.result);
-			let binaryText = "";
-			for (let i = 0; i < binary.length; i++) {
-				binaryText += String.fromCharCode(binary[i]);
-			}
-			const base64Data = btoa(binaryText);
-			const targetByteSize = 64 * 1024;
-			let chunkSize = Math.floor(targetByteSize * 4 / 3);
-			chunkSize = chunkSize + (4 - (chunkSize % 4)) % 4;
-			const totalChunks = Math.ceil(base64Data.length / chunkSize);
-			let currentChunk = 0;
-			const uploadBtn = document.getElementById("upload-btn");
-
-			function sendNextChunk() {
-				if (currentChunk < totalChunks) {
-					const chunk = base64Data.substring(currentChunk * chunkSize, (currentChunk + 1) * chunkSize);
-					const xhr = new XMLHttpRequest();
-					xhr.open("POST", '<%=api.url("restore_backup")%>?type=' + type, true);
-					xhr.onreadystatechange = function () {
-						if (xhr.readyState === 4) {
-							if (xhr.status === 200) {
-								const resp = JSON.parse(xhr.responseText);
-								if (resp.status === "success") {
-									currentChunk++;
-									uploadBtn.disabled = true;
-									uploadBtn.value = "<%:Uploading...%> " + Math.floor((currentChunk / totalChunks) * 100) + "%";
-									sendNextChunk();
-								} else {
-									uploadBtn.disabled = false;
-									uploadBtn.value = "<%:Start Restore%>";
-									alert("Upload error: " + resp.message);
-								}
-							} else {
-								uploadBtn.disabled = false;
-								uploadBtn.value = "<%:Start Restore%>";
-								alert("Upload failed with status " + xhr.status);
-							}
-						}
-					};
-					const formData = new FormData();
-					formData.append("filename", file.name);
-					formData.append("chunk", chunk);
-					formData.append("chunk_index", currentChunk);
-					formData.append("total_chunks", totalChunks);
-					xhr.send(formData);
-				} else {
-					uploadBtn.disabled = false;
-					uploadBtn.value = "<%:Start Restore%>";
-					window.location.href = (type === "server") ? '<%=api.url("server")%>' : '<%=api.url("settings")%>';
-				}
-			}
-			sendNextChunk();
-		};
-		reader.readAsArrayBuffer(file);
-	}
-
-	var pw_hide_url = window.location.origin + "<%=api.url("hide")%>";
-	var pw_show_url = window.location.origin + "<%=api.url("show")%>";
+		pwLoadSnapshots();
+	});
 
 	function pw_hide_menu() {
-		if (confirm("<%:Are you sure to hide?%>\n<%:Save this recovery URL to restore the menu anytime:%>\n" + pw_show_url) === true) {
+		if (confirm("<%:Hide PassWall from the LuCI navigation menu? Bookmark the recovery URL first!%>")) {
 			if (window.pwFlushLuciMenuCache) window.pwFlushLuciMenuCache();
-			window.location.href = pw_hide_url;
+			window.location.href = '<%=api.url("hide")%>';
 		}
 	}
-
-	(function() {
-		var showEl = document.getElementById("_pw_show_url");
-		if (showEl) {
-			showEl.href = pw_show_url;
-			showEl.textContent = pw_show_url;
-		}
-	})();
+	//]]>
 </script>

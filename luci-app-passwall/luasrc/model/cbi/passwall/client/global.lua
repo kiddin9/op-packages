@@ -1127,6 +1127,9 @@ if has_singbox or has_xray then
 	o = s:option(Value, "_remote_doh_ob", translate("Remote DNS DoH"))
 o.forcewrite = true
 	o.description = translate("Format: URL[,IP] (optional IP to map the domain in the URL)")
+	o:value("https://cloudflare-dns.com/dns-query,1.1.1.1", "cloudflare-dns.com (Cloudflare · Domain SNI)")
+	o:value("https://dns.google/dns-query,8.8.8.8", "dns.google (Google · Domain SNI)")
+	o:value("https://dns.quad9.net/dns-query,9.9.9.9", "dns.quad9.net (Quad9 · Domain SNI)")
 	o:value("https://1.1.1.1/dns-query", "1.1.1.1 (Cloudflare)")
 	o:value("https://1.1.1.2/dns-query", "1.1.1.2 (Cloudflare-Security)")
 	o:value("https://8.8.8.8/dns-query", "8.8.8.8 (Google)")
@@ -1193,6 +1196,8 @@ o.forcewrite = true
 		o = s:option(Value, "_remote_doh3_ob", translate("Remote DNS DoH"))
 o.forcewrite = true
 		o.description = translate("Format: URL[,IP] (optional IP to map the domain in the URL)")
+		o:value("https://cloudflare-dns.com/dns-query,1.1.1.1", "cloudflare-dns.com (Cloudflare · HTTP/3)")
+		o:value("https://dns.google/dns-query,8.8.8.8", "dns.google (Google · HTTP/3)")
 		o:value("https://1.1.1.1/dns-query", "1.1.1.1 (Cloudflare · HTTP/3)")
 		o:value("https://1.1.1.2/dns-query", "1.1.1.2 (Cloudflare-Security · HTTP/3)")
 		o:value("https://8.8.8.8/dns-query", "8.8.8.8 (Google · HTTP/3)")

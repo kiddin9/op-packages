@@ -186,6 +186,32 @@ function add_rule(var)
 		if upstream_dns and upstream_dns ~= "" then
 			tinsert(conf_lines, "server=/use-application-dns.net/")
 			tinsert(conf_lines, "server=/_dns.resolver.arpa/")
+			local ok_su, simple_util = pcall(require, "luci.passwall.util_simple_shunt")
+			local raw_ov = api.uci_get_c("@global[0]", "dns_overrides")
+			if ok_su and simple_util and simple_util.parse_dns_overrides and raw_ov and raw_ov ~= "" then
+				local ov = simple_util.parse_dns_overrides(raw_ov)
+				for _, e in ipairs((ov and ov.entries) or {}) do
+					local all_d = {}
+					for _, d in ipairs(e.exact or {}) do all_d[#all_d + 1] = d end
+					for _, d in ipairs(e.suffix or {}) do all_d[#all_d + 1] = d end
+					if e.kind == "hosts" or e.kind == "hosts_suffix" then
+						for _, d in ipairs(all_d) do
+							for _, ip in ipairs(e.ips or {}) do
+								tinsert(conf_lines, string.format("address=/%s/%s", d, ip))
+							end
+						end
+					elseif e.kind == "rcode" then
+						for _, d in ipairs(all_d) do
+							tinsert(conf_lines, string.format("address=/%s/", d))
+						end
+					elseif e.kind == "server" and e.proto == "udp" and e.via ~= "proxy" and api.is_ip(e.host) then
+						local srv_s = e.host .. ((e.port and tonumber(e.port) ~= 53) and ("#" .. tostring(e.port)) or "")
+						for _, d in ipairs(all_d) do
+							tinsert(conf_lines, string.format("server=/%s/%s", d, srv_s))
+						end
+					end
+				end
+			end
 			for s in string.gmatch(upstream_dns, '[^' .. "," .. ']+') do
 				tinsert(conf_lines, string.format("server=%s", s))
 			end

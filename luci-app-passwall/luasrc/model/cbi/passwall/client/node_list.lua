@@ -96,7 +96,8 @@ if req_tab ~= "overview" and req_tab ~= "list" and req_tab ~= "subscribe" and re
 	end
 end
 local default_nm_tab = (req_grp == "" and (sub_count > 0 or normal_node_count > 0)) and "overview" or "list"
-local init_tab = (req_tab == "overview" or req_tab == "list" or req_tab == "subscribe" or req_tab == "prefs") and req_tab or default_nm_tab
+if req_tab == "subscribe" then req_tab = "overview" end
+local init_tab = (req_tab == "overview" or req_tab == "list" or req_tab == "prefs") and req_tab or default_nm_tab
 
 local function apply_node_group_reorder(map_obj)
 	local group_order = luci.http.formvaluetable("group.order")

@@ -1033,6 +1033,37 @@ if reboot == 1 and not is_auto_sync then
 	end
 end
 
+do
+	local ok_su, simple_util = pcall(require, "luci.passwall.util_simple_shunt")
+	if ok_su and simple_util and simple_util.CLASH_RULESET_MANIFEST and fs.access(simple_util.CLASH_RULESET_MANIFEST) then
+		local ok_m, manifest = pcall(api.jsonc.parse, fs.readfile(simple_util.CLASH_RULESET_MANIFEST) or "")
+		if ok_m and type(manifest) == "table" and next(manifest) ~= nil then
+			-- Keep only Clash rule-set URLs still referenced by simple_shunt_rule
+			local active_urls = {}
+			uci_foreach("simple_shunt_rule", function(r)
+				for _, u in ipairs(simple_util.to_array(r.rule_set_urls)) do
+					local cu = api.trim(u)
+					if cu ~= "" then active_urls[cu] = true end
+				end
+			end)
+			local refreshed = 0
+			for raw_u, meta in pairs(manifest) do
+				if active_urls[raw_u] then
+					simple_util.ensure_clash_ruleset_cached(raw_u, raw_u, false, true)
+					refreshed = refreshed + 1
+				else
+					if type(meta) == "table" and meta.path then api.remove(meta.path) end
+					manifest[raw_u] = nil
+				end
+			end
+			fs.writefile(simple_util.CLASH_RULESET_MANIFEST, api.jsonc.stringify(manifest))
+			if refreshed > 0 then
+				log(string.format("已同步刷新 %d 个 Clash 格式远程分流规则集缓存。", refreshed))
+			end
+		end
+	end
+end
+
 log("规则更新完毕...\n")
 write_rule_state(rule_had_error and "error" or (rule_had_warn and "warn" or "ok"))
 

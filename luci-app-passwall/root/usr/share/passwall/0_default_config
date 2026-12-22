@@ -7,7 +7,7 @@ config global
 	option dns_mode 'sing-box'
 	option v2ray_dns_mode 'doh'
 	option remote_dns '1.1.1.1'
-	option remote_dns_doh 'https://1.1.1.1/dns-query'
+	option remote_dns_doh 'https://cloudflare-dns.com/dns-query,1.1.1.1'
 	option chinadns_ng_default_tag 'none'
 	option dns_redirect '1'
 	option dns_coop_enable '0'

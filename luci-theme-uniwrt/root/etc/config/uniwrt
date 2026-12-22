@@ -22,6 +22,8 @@ config global 'global'
 	option internet_light '1'
 	# Look for new UniWRT and OpenWrt versions every day at 12 am and show an update button
 	option ota_check '1'
+	# Dev Logs: record speed and errors in the browser (System -> UniWRT Dev Logs)
+	option devlog '1'
 	# Network map: refresh interval in seconds (3-60) and live traffic animation
 	option netmap_interval '5'
 	option netmap_animate '1'

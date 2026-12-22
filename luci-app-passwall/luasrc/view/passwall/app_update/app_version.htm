@@ -64,7 +64,10 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 
 		if (inProgressCount === 0) {
 			window.setTimeout(function () {
-				if (inProgressCount === 0) window.location.reload();
+				if (inProgressCount === 0) {
+					if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("app_update");
+					else window.location.reload();
+				}
 			}, 1000);
 		}
 	}

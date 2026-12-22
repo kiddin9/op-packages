@@ -105,12 +105,6 @@ export function firewallInputSnapshot(paths, limit) {
 	};
 };
 
-// The public worker needs only a stamp. The recovery worker also uses
-// the observed byte count to decide whether Enable is available.
-export function firewallInputStamp(paths, limit) {
-	return firewallInputSnapshot(paths, limit)?.stamp;
-};
-
 function shellShowCanFrame(section) {
 	if (!match(section['.type'], /^[A-Za-z0-9_]+$/))
 		return false;

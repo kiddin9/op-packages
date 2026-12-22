@@ -125,12 +125,83 @@ end
 s:tab("rules", translate("Shunt Rules"))
 s:tab("params", translate("Shunt Parameters"))
 
+local function detect_unexempted_overlay_nics()
+	local function ip4_to_u32(ip)
+		local a, b, c, d = tostring(ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+		a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+		if not a or a > 255 or b > 255 or c > 255 or d > 255 then return nil end
+		return ((a * 256 + b) * 256 + c) * 256 + d
+	end
+	local function cidr_range(cidr)
+		local ip, m = tostring(cidr or ""):match("^([%d%.]+)/(%d+)$")
+		local u = ip4_to_u32(ip)
+		m = tonumber(m)
+		if not u or not m or m < 0 or m > 32 then return nil end
+		if m == 0 then return 0, 4294967295 end
+		local span = 2 ^ (32 - m)
+		local base = math.floor(u / span) * span
+		return base, base + span - 1
+	end
+	local function u32_to_ip4(u)
+		local d = u % 256; u = math.floor(u / 256)
+		local c = u % 256; u = math.floor(u / 256)
+		local b = u % 256; local a = math.floor(u / 256)
+		return string.format("%d.%d.%d.%d", a, b, c, d)
+	end
+
+	local exempted = {}
+	local lan_f = api.fs.access("/etc/passwall/rules/lanlist_ipv4") and "/etc/passwall/rules/lanlist_ipv4" or "/usr/share/passwall/rules/lanlist_ipv4"
+	for ln in tostring(api.fs.readfile(lan_f) or ""):gmatch("[^\r\n]+") do
+		local lo, hi = cidr_range(api.trim(ln))
+		if lo and hi then exempted[#exempted + 1] = { lo = lo, hi = hi } end
+	end
+
+	local found = {}
+	local raw_if = luci.sys.exec("ip -4 -o addr show 2>/dev/null") or ""
+	for ifname, ip, mask in raw_if:gmatch("%d+:%s+([%w_%-%.]+)%s+inet%s+([%d%.]+)/(%d+)") do
+		local il = ifname:lower()
+		if il:find("^zt") or il:find("^tailscale") or il:find("^ts%d") or il:find("^wg")
+			or il:find("^nebula") or il:find("^netbird") or il:find("^easytier") or il:find("^vnt") then
+			local mnum = tonumber(mask) or 24
+			if mnum == 32 then mnum = 24 end
+			local lo, hi = cidr_range(ip .. "/" .. tostring(mnum))
+			if lo and hi then
+				local covered = false
+				for _, ex in ipairs(exempted) do
+					if lo >= ex.lo and hi <= ex.hi then
+						covered = true
+						break
+					end
+				end
+				if not covered then
+					local norm_cidr = u32_to_ip4(lo) .. "/" .. tostring(mnum)
+					found[#found + 1] = { ifname = ifname, cidr = norm_cidr }
+				end
+			end
+		end
+	end
+	return found
+end
+
 local o_banner = s:taboption("rules", DummyValue, "_simple_page_banner", "")
 o_banner.template = m:template_path("/cbi/fullwidth_html")
 o_banner.rawhtml = true
 o_banner.write = function() end
 o_banner.remove = function() end
 o_banner.cfgvalue = function()
+	local zero_guide = ""
+	if normal_count == 0 then
+		zero_guide = string.format([[
+			<div id="pw_zero_node_guide" class="alert-message warning pw-inline-alert" style="margin-bottom:10px;">
+				<div class="pw-alert-body"><b>%s</b>：%s</div>
+				<div class="pw-alert-actions"><a class="btn cbi-button cbi-button-add" href="%s">%s →</a></div>
+			</div>
+		]],
+		xml.pcdata(translate("No proxy nodes imported yet")),
+		xml.pcdata(translate("Import a subscription or proxy link first so Simple Shunt rules have working outbound nodes.")),
+		api.url("node_list") .. "?tab=list&open_import=1",
+		xml.pcdata(translate("Smart Import")))
+	end
 	local is_global_this = (global_node == current_node_id)
 	local is_rh = api.is_returnhome_mode()
 	local pill_cls, pill_txt, desc_txt, act_html = "pw-pill-blue", "", "", ""
@@ -300,7 +371,53 @@ o_banner.cfgvalue = function()
 		st4_sub = translate("Core China Direct · Final") .. " → " .. (def_label ~= "" and def_label or translate("Default"))
 	end
 
-	return string.format([[
+	local overlay_html = ""
+	local unex_nics = detect_unexempted_overlay_nics()
+	if #unex_nics > 0 then
+		local pills = {}
+		for _, nic in ipairs(unex_nics) do
+			pills[#pills + 1] = string.format(
+				[[<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;" data-cidr="%s" onclick="window.pwAddOverlayDirect(this)">+ %s (%s) → %s</button>]],
+				xml.pcdata(nic.cidr),
+				xml.pcdata(nic.ifname),
+				xml.pcdata(nic.cidr),
+				xml.pcdata(translate("Exempt from Proxy/TUN")))
+		end
+		overlay_html = string.format([[
+			<div id="pw_overlay_nic_tip" style="margin-bottom:8px;padding:8px 12px;border-radius:8px;border:1px solid rgba(217,119,6,0.35);background:rgba(245,158,11,0.08);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;">
+				<span>🔗 <b>%s</b>：%s</span>
+				<span style="display:inline-flex;flex-wrap:wrap;gap:6px;">%s</span>
+			</div>
+			<script type="text/javascript">
+				window.pwAddOverlayDirect = function(btn) {
+					var cidr = btn && btn.getAttribute("data-cidr");
+					if (!cidr) return;
+					btn.disabled = true;
+					var fd = new FormData();
+					fd.append("cidr", cidr);
+					fetch('%s', { method: "POST", body: fd })
+						.then(function(r) { return r.json(); })
+						.then(function(res) {
+							if (res && res.ok) {
+								btn.textContent = "✓ " + cidr + " " + %q;
+								btn.className = "btn cbi-button cbi-button-neutral";
+							} else {
+								btn.disabled = false;
+								alert((res && res.message) || "Error");
+							}
+						})
+						.catch(function() { btn.disabled = false; });
+				};
+			</script>
+		]],
+		xml.pcdata(translate("Overlay / VPN Subnet Detected")),
+		xml.pcdata(translate("Custom virtual NIC subnet is not yet in LAN Direct Bypass list; add it so TUN / Transparent Proxy never hijacks peer traffic")),
+		table.concat(pills, " "),
+		api.url("add_overlay_direct"),
+		translate("Added to Direct Bypass"))
+	end
+
+	return zero_guide .. overlay_html .. string.format([[
 		<input type="hidden" id="pw_apply_simple_shunt" name="pw_apply_simple_shunt" value="0" />
 		<script type="text/javascript">
 			window.pwSubmitSimpleShunt = function(btn) {
@@ -322,6 +439,39 @@ o_banner.cfgvalue = function()
 			window.pwScrollToShuntTable = function() {
 				var tbl = document.getElementById("cbi-passwall-simple_shunt_rule");
 				if (tbl) tbl.scrollIntoView({ behavior: "smooth", block: "start" });
+			};
+			window.pwRunShuntTry = function() {
+				var inp = document.getElementById("pw_spl_try_inp");
+				var box = document.getElementById("pw_spl_try_res");
+				if (!inp || !box) return;
+				var q = (inp.value || "").trim();
+				if (!q) { inp.focus(); return; }
+				document.querySelectorAll("tr.pw-try-hit-row").forEach(function(r) {
+					r.classList.remove("pw-try-hit-row");
+					r.style.outline = "";
+				});
+				XHR.get('%s', { target: q }, function(x, res) {
+					box.style.display = "inline-flex";
+					if (!x || x.status !== 200 || !res || !res.ok) {
+						box.innerHTML = '<span class="pw-pill pw-pill-red">' + ((res && res.message) ? res.message : "Error") + '</span>';
+						return;
+					}
+					var cls = res.verdict === "direct" ? "pw-pill-green" : (res.verdict === "block" ? "pw-pill-red" : "pw-pill-blue");
+					var esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]; }); };
+					var detailTxt = res.matched_detail ? (" (" + esc(res.matched_detail) + ")") : "";
+					var diagHref = '%s?type=diag&target=' + encodeURIComponent(res.target || q);
+					box.innerHTML = '<span class="pw-pill ' + cls + '">' + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(res.outbound) + '</b></span>'
+						+ '<a href="' + esc(diagHref) + '" style="font-size:12px;text-decoration:underline;white-space:nowrap;">%s →</a>';
+					if (res.matched_rule_id) {
+						var hitRow = document.getElementById("cbi-passwall-" + res.matched_rule_id);
+						if (hitRow) {
+							hitRow.classList.add("pw-try-hit-row");
+							hitRow.style.outline = "2px solid var(--pw-probed-accent, #3b82f6)";
+							hitRow.scrollIntoView({ behavior: "smooth", block: "center" });
+							setTimeout(function() { hitRow.style.outline = ""; }, 3600);
+						}
+					}
+				});
 			};
 			window.pwScrollToDefaultOutbound = function() {
 				var el = document.getElementById("cbi-passwall-%s-default_node") || document.querySelector('[id$="default_node.main"]');
@@ -387,9 +537,18 @@ o_banner.cfgvalue = function()
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">%s</div>
 				</button>
 			</div>
+			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12.5px;">
+				<span style="font-weight:700;white-space:nowrap;">🔎 %s:</span>
+				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="width:230px !important;max-width:100%%;margin:0 !important;height:28px;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
+				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwRunShuntTry()">%s</button>
+				<span id="pw_spl_try_res" style="display:none;align-items:center;flex-wrap:wrap;gap:6px;"></span>
+			</div>
 		</div>
 	]],
 	xml.pcdata(current_node_id),
+	api.url("shunt_dryrun"),
+	api.url("log"),
+	xml.pcdata(translate("Live Test")),
 	xml.pcdata(current_node_id),
 	xml.pcdata(translate("Check...")),
 	api.url("urltest_node"),
@@ -404,7 +563,10 @@ o_banner.cfgvalue = function()
 	xml.pcdata(translate("LAN Device Override")), xml.pcdata(st1_sub),
 	api.url("rule"), xml.pcdata(translate("Pre-Match Custom Lists")), xml.pcdata(st2_sub),
 	xml.pcdata(translate("Scenario Shunt Channels")), xml.pcdata(st3_sub),
-	xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub))
+	xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub),
+	xml.pcdata(translate("Try a Domain / IP")),
+	xml.pcdata(translate("e.g. api.openai.com or bilibili.com (zero network packets)")),
+	xml.pcdata(translate("Check Match")))
 end
 
 local rules_tab_opts = {

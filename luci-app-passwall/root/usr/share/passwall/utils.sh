@@ -91,8 +91,40 @@ config_n_get() {
 	printf '%s' "${ret:=$3}"
 }
 
+HTTPDNS_PRIV_V4="203.107.1.0/24, 182.254.116.116, 119.29.29.98, 119.29.29.99, 180.76.76.200, 180.184.1.1, 180.184.2.2"
+HTTPDNS_PRIV_V4_IPT="203.107.1.0/24,182.254.116.116,119.29.29.98,119.29.29.99,180.76.76.200,180.184.1.1,180.184.2.2"
+
 is_returnhome_mode() {
 	[ "$(uci -q get "${CONFIG}.@global[0].network_mode" 2>/dev/null)" = "returnhome" ]
+}
+
+# Extract privacy-truncated /24 public unicast WAN IPv4 for Direct Encrypted DNS ECS (strictly rejects RFC1918 & ISP 100.64.0.0/10 CGNAT)
+get_public_wan_ecs24() {
+	is_returnhome_mode && return 0
+	local raw_ips="" ip=""
+	if command -v get_wan_ips >/dev/null 2>&1; then
+		raw_ips=$(get_wan_ips ip4 2>/dev/null)
+	fi
+	for ip in $raw_ips; do
+		ip="${ip%%/*}"
+		echo "$ip" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || continue
+		local o1 o2 o3 o4
+		IFS='.' read -r o1 o2 o3 o4 <<EOF_IP
+$ip
+EOF_IP
+		[ -n "$o1" ] && [ -n "$o2" ] && [ -n "$o3" ] && [ -n "$o4" ] || continue
+		[ "$o1" -le 0 ] || [ "$o1" -ge 224 ] || [ "$o1" -eq 10 ] || [ "$o1" -eq 127 ] && continue
+		[ "$o1" -eq 100 ] && [ "$o2" -ge 64 ] && [ "$o2" -le 127 ] && continue
+		[ "$o1" -eq 169 ] && [ "$o2" -eq 254 ] && continue
+		[ "$o1" -eq 172 ] && [ "$o2" -ge 16 ] && [ "$o2" -le 31 ] && continue
+		[ "$o1" -eq 192 ] && [ "$o2" -eq 168 ] && continue
+		[ "$o1" -eq 192 ] && [ "$o2" -eq 0 ] && { [ "$o3" -eq 0 ] || [ "$o3" -eq 2 ]; } && continue
+		[ "$o1" -eq 198 ] && { [ "$o2" -eq 18 ] || [ "$o2" -eq 19 ] || { [ "$o2" -eq 51 ] && [ "$o3" -eq 100 ]; }; } && continue
+		[ "$o1" -eq 203 ] && [ "$o2" -eq 0 ] && [ "$o3" -eq 113 ] && continue
+		printf '%s.%s.%s.0/24' "$o1" "$o2" "$o3"
+		return 0
+	done
+	return 0
 }
 
 get_probe_url() {

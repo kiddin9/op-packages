@@ -1152,3 +1152,150 @@ msgstr "尚未检查"
 
 msgid "up to date"
 msgstr "已是最新"
+
+msgid "Dev Logs"
+msgstr "开发日志"
+
+msgid "How fast and stable UniWRT runs on this router, recorded in this browser while you use LuCI. Nothing is sent anywhere: if something is slow or breaks, create a report, look through it, and attach it to a GitHub issue."
+msgstr "在您使用 LuCI 时，于此浏览器中记录 UniWRT 在该路由器上的速度和稳定性。不会发送任何数据：如果出现卡顿或故障，请生成报告，查看后附加到 GitHub issue。"
+
+msgid "Recording is switched off in the UniWRT settings."
+msgstr "记录功能已在 UniWRT 设置中关闭。"
+
+msgid "Create report"
+msgstr "生成报告"
+
+msgid "Run speed test"
+msgstr "运行速度测试"
+
+msgid "Stop detailed recording"
+msgstr "停止详细记录"
+
+msgid "Record in detail for 24 hours"
+msgstr "详细记录 24 小时"
+
+msgid "Clear"
+msgstr "清除"
+
+msgid "Recording every request, frame rate and memory use."
+msgstr "正在记录每个请求、帧率和内存使用情况。"
+
+msgid "Recording totals, errors and anything slow."
+msgstr "正在记录汇总、错误和缓慢的操作。"
+
+msgid "Since %s"
+msgstr "自 %s 起"
+
+msgid "Slowest page"
+msgstr "最慢页面"
+
+msgid "Slowest request"
+msgstr "最慢请求"
+
+msgid "Freezes"
+msgstr "卡顿"
+
+msgid "page did not react for 0.2 s or more"
+msgstr "页面无响应 0.2 秒以上"
+
+msgid "router: CPU %s, memory %s on average"
+msgstr "路由器：平均 CPU %s，内存 %s"
+
+msgid "Speed test"
+msgstr "速度测试"
+
+msgid "What"
+msgstr "内容"
+
+msgid "Typical"
+msgstr "典型"
+
+msgid "Slowest"
+msgstr "最慢"
+
+msgid "Pages"
+msgstr "页面"
+
+msgid "Page"
+msgstr "页面"
+
+msgid "Opened"
+msgstr "打开次数"
+
+msgid "Router answered"
+msgstr "路由器响应"
+
+msgid "Ready on average"
+msgstr "平均就绪"
+
+msgid "Nothing recorded yet."
+msgstr "尚无记录。"
+
+msgid "Requests to the router"
+msgstr "对路由器的请求"
+
+msgid "Request"
+msgstr "请求"
+
+msgid "Count"
+msgstr "次数"
+
+msgid "Average"
+msgstr "平均"
+
+msgid "Latest events"
+msgstr "最近事件"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "Duration"
+msgstr "持续时间"
+
+msgid "Web server (small file)"
+msgstr "Web 服务器（小文件）"
+
+msgid "Simple request (system.info)"
+msgstr "简单请求 (system.info)"
+
+msgid "File read (/proc/stat)"
+msgstr "读取文件 (/proc/stat)"
+
+msgid "Heavy request (network devices)"
+msgstr "复杂请求（网络设备）"
+
+msgid "Report"
+msgstr "报告"
+
+msgid "This is everything the report contains. Addresses, Wi-Fi names, device names and the hostname are replaced, and passwords are never included. Please still look through it before sharing: GitHub issues are public."
+msgstr "以下是报告的全部内容。地址、Wi-Fi 名称、设备名称和主机名已被替换，且绝不包含密码。分享前仍请查看：GitHub issue 是公开的。"
+
+msgid "To report a problem: download the file, open the issue page, and drop the file into it."
+msgstr "报告问题：下载文件，打开 issue 页面，并将文件拖入其中。"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "Copied"
+msgstr "已复制"
+
+msgid "Open issue page"
+msgstr "打开 issue 页面"
+
+msgid "Record speed and errors"
+msgstr "记录速度和错误"
+
+msgid "Keeps page and request timings and errors in this browser, so you can create a report when something is slow or breaks (System, UniWRT Dev Logs). Adds no work for the router, and nothing is sent anywhere."
+msgstr "在此浏览器中保存页面和请求耗时以及错误，以便在出现卡顿或故障时生成报告（系统，UniWRT Dev Logs）。不会增加路由器负担，也不会发送任何数据。"
+
+msgid "UniWRT Dev Logs"
+msgstr "UniWRT 开发日志"
+
+msgid "Recorded data"
+msgstr "已记录的数据"
+
+msgid "See the figures, and create and download a report."
+msgstr "查看数据，并创建和下载报告。"
+
+msgid "Open Dev Logs"
+msgstr "打开开发日志"

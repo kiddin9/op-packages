@@ -470,8 +470,9 @@
 				li.style.display = "block";
 				return;
 			}
-			const name = (li.getAttribute("data-node-name") || "").toLowerCase();
-			if (!keyword || name.indexOf(keyword) !== -1) {
+			const rawName = li.getAttribute("data-node-name") || "";
+			const matched = window.pwMatchNodeName ? window.pwMatchNodeName(rawName, keyword) : (!keyword || rawName.toLowerCase().indexOf(keyword) !== -1);
+			if (matched) {
 				li.style.display = "block";
 			} else {
 				li.style.display = "none";
@@ -482,8 +483,9 @@
 			const items = group.querySelectorAll("li[data-key]");
 			let matchCount = 0;
 			items.forEach(li=>{
-				const name = (li.getAttribute("data-node-name") || "").toLowerCase();
-				if (!keyword || name.indexOf(keyword) !== -1) {
+				const rawName = li.getAttribute("data-node-name") || "";
+				const matched = window.pwMatchNodeName ? window.pwMatchNodeName(rawName, keyword) : (!keyword || rawName.toLowerCase().indexOf(keyword) !== -1);
+				if (matched) {
 					li.style.display = "block";
 					matchCount++;
 				} else {
