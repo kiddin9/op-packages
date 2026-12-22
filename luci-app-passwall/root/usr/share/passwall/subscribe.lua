@@ -1186,10 +1186,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 						result.use_xhttp_extra = (params.extra and params.extra ~= "") and "1" or nil
 						result.xhttp_extra = (params.extra and params.extra ~= "") and api.base64Encode(params.extra) or nil
 						local success, Data = pcall(jsonParse, params.extra)
-						if success and Data then
-							local address = (Data.extra and Data.extra.downloadSettings and Data.extra.downloadSettings.address)
-									or (Data.downloadSettings and Data.downloadSettings.address)
-							result.download_address = (address and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
+						if success and type(Data) == "table" then
+							local ex = Data.extra or Data.Extra or Data
+							local dl = type(ex) == "table" and (ex.downloadSettings or ex.DownloadSettings) or nil
+							local address = type(dl) == "table" and (dl.address or dl.Address) or nil
+							result.download_address = (type(address) == "string" and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
 						end
 					end
 					result.tls = "0"
@@ -1376,6 +1377,13 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.xhttp_mode = params.mode or "auto"
 				result.use_xhttp_extra = (params.extra and params.extra ~= "") and "1" or nil
 				result.xhttp_extra = (params.extra and params.extra ~= "") and api.base64Encode(params.extra) or nil
+				local success, Data = pcall(jsonParse, params.extra)
+				if success and type(Data) == "table" then
+					local ex = Data.extra or Data.Extra or Data
+					local dl = type(ex) == "table" and (ex.downloadSettings or ex.DownloadSettings) or nil
+					local address = type(dl) == "table" and (dl.address or dl.Address) or nil
+					result.download_address = (type(address) == "string" and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
+				end
 			end
 			if params.type == 'httpupgrade' then
 				result.httpupgrade_host = params.host
@@ -1500,10 +1508,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.use_xhttp_extra = (params.extra and params.extra ~= "") and "1" or nil
 				result.xhttp_extra = (params.extra and params.extra ~= "") and api.base64Encode(params.extra) or nil
 				local success, Data = pcall(jsonParse, params.extra)
-				if success and Data then
-					local address = (Data.extra and Data.extra.downloadSettings and Data.extra.downloadSettings.address)
-							or (Data.downloadSettings and Data.downloadSettings.address)
-					result.download_address = (address and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
+				if success and type(Data) == "table" then
+					local ex = Data.extra or Data.Extra or Data
+					local dl = type(ex) == "table" and (ex.downloadSettings or ex.DownloadSettings) or nil
+					local address = type(dl) == "table" and (dl.address or dl.Address) or nil
+					result.download_address = (type(address) == "string" and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
 				end
 			end
 			if params.type == 'httpupgrade' then

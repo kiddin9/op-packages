@@ -712,10 +712,11 @@ end
 o.write = function(self, section, value)
 	m:set(section, "xhttp_extra", api.base64Encode(value) or "")
 	local success, data = pcall(api.jsonc.parse, value)
-	if success and data then
-		local address = (data.extra and data.extra.downloadSettings and data.extra.downloadSettings.address)
-			or (data.downloadSettings and data.downloadSettings.address)
-		if address and address ~= "" then
+	if success and type(data) == "table" then
+		local ex = data.extra or data.Extra or data
+		local dl = type(ex) == "table" and (ex.downloadSettings or ex.DownloadSettings) or nil
+		local address = type(dl) == "table" and (dl.address or dl.Address) or nil
+		if type(address) == "string" and address ~= "" then
 			address = address:gsub("^%[", ""):gsub("%]$", "")
 			m:set(section, "download_address", address)
 		else
