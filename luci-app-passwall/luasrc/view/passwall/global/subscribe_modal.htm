@@ -155,6 +155,7 @@ html[data-pw-dark="1"] .pw-sub-status-text.is-error { color: #f87171; }
 	var countdownTimer = null;
 	var activeOpts = null;
 	var isFinished = false;
+	var lastFinalStatus = "";
 	var lastRawLog = null;
 
 	function escapeHtml(s) {
@@ -273,9 +274,10 @@ html[data-pw-dark="1"] .pw-sub-status-text.is-error { color: #f87171; }
 		document.body.style.overflow = "";
 		var cb = activeOpts && activeOpts.onClose;
 		var done = isFinished;
+		var finalStatus = lastFinalStatus;
 		activeOpts = null;
 		if (typeof cb === "function") {
-			cb(done);
+			cb(done, finalStatus);
 		}
 	}
 
@@ -337,13 +339,15 @@ html[data-pw-dark="1"] .pw-sub-status-text.is-error { color: #f87171; }
 			}
 			if (res && res.running === false && res.status !== "idle") {
 				isFinished = true;
+				lastFinalStatus = res.status || "";
 				dom.spinner.style.display = "none";
-				dom.goBtn.style.display = (activeOpts && activeOpts.autoRedirect === false) ? "none" : "inline-block";
 				if (res.status === "error") {
+					dom.goBtn.style.display = (activeOpts && (activeOpts.autoRedirect === false || activeOpts.hideGoOnError)) ? "none" : "inline-block";
 					dom.statusTxt.className = "pw-sub-status-text is-error";
 					dom.statusTxt.textContent = (activeOpts && activeOpts.errMsg) || I18N.errMsg;
 					dom.pauseBtn.style.display = "none";
 				} else {
+					dom.goBtn.style.display = (activeOpts && activeOpts.autoRedirect === false) ? "none" : "inline-block";
 					startCountdown(res.status === "warn" ? "warn" : "ok");
 				}
 				return;
@@ -364,6 +368,7 @@ html[data-pw-dark="1"] .pw-sub-status-text.is-error { color: #f87171; }
 		ensureDom();
 		activeOpts = opts || {};
 		isFinished = false;
+		lastFinalStatus = "";
 		lastRawLog = null;
 
 		if (dom.titleTxt) dom.titleTxt.textContent = activeOpts.title || I18N.title;

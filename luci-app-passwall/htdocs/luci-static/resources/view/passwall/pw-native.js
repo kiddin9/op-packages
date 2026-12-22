@@ -416,6 +416,27 @@
 		}
 		form.addEventListener('change', onFieldMutate, true);
 		form.addEventListener('input', onFieldMutate, true);
+		// Re-evaluate dirty state after LuCI DynamicList / Combobox clicks that may not fire native change events
+		form.addEventListener('click', function (ev) {
+			if (!baselineReady || !ev.target || !ev.target.closest) return;
+			var wrap = ev.target.closest('.cbi-dynlist, .cbi-dropdown');
+			if (!wrap) return;
+			setTimeout(function () {
+				var fields = wrap.querySelectorAll('input[name^="cbid."], select[name^="cbid."], textarea[name^="cbid."]');
+				if (!fields.length) return;
+				var seen = Object.create(null);
+				for (var i = 0; i < fields.length; i++) {
+					var f = fields[i];
+					if (f._pwSyncing || f.hasAttribute('data-pw-liveswitch-handled')) continue;
+					var name = f.name;
+					if (name && !seen[name]) {
+						seen[name] = true;
+						evaluateKeyDirty(name);
+					}
+				}
+				updateDirtyBarVisibility();
+			}, 60);
+		}, true);
 		// Prevent Enter inside non-UCI filter/search/drawer/modal inputs from accidentally submitting <form name="cbi">
 		form.addEventListener('keydown', function (ev) {
 			if (ev.key !== 'Enter' || ev.defaultPrevented) return;

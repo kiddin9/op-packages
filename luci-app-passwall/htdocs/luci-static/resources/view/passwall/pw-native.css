@@ -393,7 +393,7 @@ html[data-pw-zeropad="1"] .cbi-section.pw-modal-card > .pw-modal-footer {
 }
 
 /* Pure-action sub-tab guard: hides bottom .cbi-page-actions when clean on non-form tabs */
-body.pw-pure-action-tab:not(.pw-form-is-dirty) .cbi-page-actions {
+body.pw-pure-action-tab:not(.pw-form-is-dirty):not(.pw-rule-sources-open) .cbi-page-actions {
 	display: none !important;
 }
 

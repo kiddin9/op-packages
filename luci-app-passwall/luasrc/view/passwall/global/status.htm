@@ -1761,17 +1761,20 @@ end
 							if (idx < totalChunks) {
 								sendChunk();
 							} else {
-								var mainChk = document.querySelector('input[type="checkbox"][name$=".enabled"]');
-								if (mainChk) mainChk.checked = true;
 								if (res.data && res.data.mode === "subscribe" && window.pwOpenSubscribeModal) {
 									window.pwOpenSubscribeModal({
-										onClose: function(done) {
+										hideGoOnError: true,
+										onClose: function(done, finalStatus) {
 											btn.disabled = false;
 											btn.value = origTxt;
-											if (done) window.location.href = '<%=api.url("settings")%>';
+											if (done && finalStatus !== "error") {
+												window.location.href = '<%=api.url("settings")%>';
+											}
 										}
 									});
 								} else {
+									var mainChk = document.querySelector('input[type="checkbox"][name$=".enabled"]');
+									if (mainChk) mainChk.checked = true;
 									window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("settings")%>';
 								}
 							}

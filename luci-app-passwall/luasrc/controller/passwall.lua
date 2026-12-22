@@ -2974,13 +2974,32 @@ function quick_setup()
 	local raw = fs.readfile(tmp_file) or ""
 	api.remove(tmp_file)
 	raw = raw:gsub("\r\n", "\n"):gsub("\r", "\n")
-	local lines, sub_urls, all_sub = {}, {}, true
+	local csc_env = setmetatable({}, { __index = _G })
+	local fn_csc = loadfile("/usr/share/passwall/clash_subconverter.lua")
+	if fn_csc then
+		setfenv(fn_csc, csc_env)
+		pcall(fn_csc)
+	end
+
+	local lines, sub_urls, sub_names, all_sub = {}, {}, {}, true
 	for line in raw:gmatch("[^\n]+") do
 		local s = api.trim(line)
 		if s ~= "" and s:sub(1, 1) ~= "#" then
 			lines[#lines + 1] = s
-			if s:match("^https?://[^/%s@]+/.+$") then
-				sub_urls[#sub_urls + 1] = s
+			local sub_u, sub_n = nil, nil
+			if csc_env.unwrap_import_url then
+				local uw = csc_env.unwrap_import_url(s)
+				if uw and uw.url and uw.url:match("^https?://[^/%s@]+/.+$") then
+					sub_u = uw.url
+					sub_n = uw.name
+				end
+			end
+			if not sub_u and s:match("^https?://[^/%s@]+/.+$") then
+				sub_u = s
+			end
+			if sub_u then
+				sub_urls[#sub_urls + 1] = sub_u
+				sub_names[#sub_urls] = sub_n
 			else
 				all_sub = false
 			end
@@ -3009,30 +3028,23 @@ function quick_setup()
 					sids[#sids + 1] = matched_sid
 				else
 					local sid = "sub_" .. api.gen_random_char(5)
-					local rmk = gen_unique_sub_remark((#sub_urls == 1) and group or (group ~= "" and (group .. idx) or ""))
+					local hint = (#sub_urls == 1) and (group ~= "" and group or (sub_names[idx] or ""))
+						or (group ~= "" and (group .. idx) or (sub_names[idx] or ""))
+					local rmk = gen_unique_sub_remark(hint)
 					uci:section(c_config, "subscribe_list", sid)
 					uci_set(sid, "remark", rmk)
 					uci_set(sid, "url", u)
+					uci_set(sid, "sub_auto_dns", "1")
 					uci_set(sid, "update_week_mode", "7")
 					uci_set(sid, "update_time_mode", "04:30")
 					sids[#sids + 1] = sid
 				end
 			end
 		end
-		if auto_start then
-			uci_set("@global[0]", "enabled", "1")
-			local first_norm = select_first_usable_global_node()
-			if not first_norm then
-				local cur_id = uci_get("@global[0]", "node") or ""
-				local cur_sec = cur_id ~= "" and uci_get(cur_id) or nil
-				if not cur_sec or (cur_sec.protocol and cur_sec.protocol:find("^_")) then
-					uci_del("@global[0]", "node")
-					uci_set("@global[0]", "flush_set", "1")
-				end
-				ensure_normal_dns_mode()
-			end
-		end
-		uci_save(true, true)
+		-- Commit subscribe_list without prematurely enabling or reloading PassWall;
+		-- subscribe.lua (quickstart) enables and starts PassWall only after subscription succeeds.
+		uci_save(true, false)
+		luci.sys.call("(/usr/share/passwall/app.sh start_crontab) </dev/null >/dev/null 2>&1 &")
 		local sid_arg = util.shellquote(table.concat(sids, ","))
 		local qs_arg = auto_start and " quickstart" or ""
 		start_manual_subscribe("start " .. sid_arg .. " manual" .. qs_arg)

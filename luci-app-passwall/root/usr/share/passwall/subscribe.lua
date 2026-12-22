@@ -3053,23 +3053,40 @@ local execute = function()
 		end
 		local quick_start_ready = false
 		if quick_start then
-			local first_node = api.get_first_normal_node()
-			if first_node then
-				uci_set("@global[0]", "enabled", "1")
-				if uci_get("@global[0]", "node") ~= first_node[".name"] then
-					uci_set("@global[0]", "node", first_node[".name"])
-					uci_set("@global[0]", "flush_set", "1")
+			if sub_ok_cnt > 0 then
+				local imported_groups = {}
+				for _, sv in ipairs(subscribe_list) do
+					if sv.remark and sv.remark ~= "" then
+						imported_groups[sv.remark:lower()] = true
+					end
 				end
-				local cur_mode = uci_get("@global[0]", "dns_mode")
-				if cur_mode == "sing-box" and not has_singbox then
-					uci_set("@global[0]", "dns_mode", has_xray and "xray" or "tcp")
-				elseif cur_mode == "xray" and not has_xray then
-					uci_set("@global[0]", "dns_mode", has_singbox and "sing-box" or "tcp")
+				local first_node = api.get_first_normal_node(nil, next(imported_groups) and imported_groups or nil)
+				if first_node then
+					uci_set("@global[0]", "enabled", "1")
+					local cur_nid = uci_get("@global[0]", "node") or ""
+					local cur_sec = (cur_nid ~= "") and uci_get(cur_nid) or nil
+					local keep_virtual = cur_sec and cur_sec.protocol
+						and (cur_sec.protocol == "_shunt" or cur_sec.protocol == "_urltest" or cur_sec.protocol == "_balancing")
+					if not keep_virtual and cur_nid ~= first_node[".name"] then
+						uci_set("@global[0]", "node", first_node[".name"])
+						uci_set("@global[0]", "flush_set", "1")
+					end
+					local cur_mode = uci_get("@global[0]", "dns_mode")
+					if cur_mode == "sing-box" and not has_singbox then
+						uci_set("@global[0]", "dns_mode", has_xray and "xray" or "tcp")
+					elseif cur_mode == "xray" and not has_xray then
+						uci_set("@global[0]", "dns_mode", has_singbox and "sing-box" or "tcp")
+					end
+					local chosen_label = keep_virtual and (cur_sec.remarks or cur_nid) or (first_node.remarks or first_node[".name"])
+					log("一键导入：已自动开启主开关，代理节点已选中：" .. chosen_label)
+					quick_start_ready = true
+				else
+					sub_ok_cnt = 0
+					sub_fail_cnt = sub_fail_cnt + 1
+					log("一键导入：未获取到当前核心可用的代理节点，未自动启动 PassWall。")
 				end
-				log("一键导入：已自动开启主开关，代理节点已选中：" .. (first_node.remarks or first_node[".name"]))
-				quick_start_ready = true
 			else
-				log("一键导入：未获取到可用代理节点，请检查订阅地址或网络连接。")
+				log("一键导入：订阅失败，未自动启动 PassWall，请检查订阅地址或网络连接。")
 			end
 		end
 		if nodes_changed or next(info_changed) or status_changed or quick_start_ready then

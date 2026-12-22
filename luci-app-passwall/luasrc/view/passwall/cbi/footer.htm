@@ -195,7 +195,7 @@ local menu_changed = map.pw_menu_changed and true or false
 			}
 			window.pwEvaluatePureActionTab = function() {
 				if (typeof window.pwSetPureActionTab !== "function") return;
-				var pureTabs = { "app_update": true, "maintain": true, "overview": true, "rule_update": true };
+				var pureTabs = { "app_update": true, "maintain": true, "overview": true };
 				var activeLi = document.querySelector("ul.cbi-tabmenu:not(#pw_shunt_flat_tabs) > li.cbi-tab")
 					|| document.querySelector("#pw_shunt_flat_tabs > li.cbi-tab");
 				var tabKey = "";
