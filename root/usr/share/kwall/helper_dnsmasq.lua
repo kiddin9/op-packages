@@ -1,0 +1,247 @@
+local api = require "luci.kwall.api"
+local sys = api.sys
+local fs = api.fs
+local TMP = {}
+
+local function tinsert(table_name, val)
+	if table_name and type(table_name) == "table" then
+		if not TMP[table_name] then
+			TMP[table_name] = {}
+		end
+		if TMP[table_name][val] then
+			return false
+		end
+		table.insert(table_name, val)
+		TMP[table_name][val] = true
+		return true
+	end
+	return false
+end
+
+local function backup_servers()
+	local DNSMASQ_DNS = api.uci_get("dhcp", "@dnsmasq[0]", "server")
+	if DNSMASQ_DNS and #DNSMASQ_DNS > 0 then
+		api.uci_set_c("@global[0]", "dnsmasq_servers", DNSMASQ_DNS)
+		api.uci_save_c(true)
+	end
+end
+
+local function restore_servers()
+	local dns_table = {}
+	local DNSMASQ_DNS = api.uci_get("dhcp", "@dnsmasq[0]", "server")
+	if DNSMASQ_DNS and #DNSMASQ_DNS > 0 then
+		for k, v in ipairs(DNSMASQ_DNS) do
+			tinsert(dns_table, v)
+		end
+	end
+	local OLD_SERVER = api.uci_get(api.c_config, "@global[0]", "dnsmasq_servers")
+	if OLD_SERVER and #OLD_SERVER > 0 then
+		for k, v in ipairs(OLD_SERVER) do
+			tinsert(dns_table, v)
+		end
+		api.uci_del_c("@global[0]", "dnsmasq_servers")
+		api.uci_save_c(true)
+	end
+	if dns_table and #dns_table > 0 then
+		api.uci_set("dhcp", "@dnsmasq[0]", "server", dns_table)
+		api.uci_save(nil, "dhcp", true)
+	end
+end
+
+function stretch()
+	local dnsmasq_server = api.uci_get("dhcp", "@dnsmasq[0]", "server")
+	local dnsmasq_noresolv = api.uci_get("dhcp", "@dnsmasq[0]", "noresolv")
+	local _flag
+	if dnsmasq_server and #dnsmasq_server > 0 then
+		for k, v in ipairs(dnsmasq_server) do
+			if not v:find("/") then
+				_flag = true
+			end
+		end
+	end
+	if not _flag and dnsmasq_noresolv == "1" then
+		api.uci_del("dhcp", "@dnsmasq[0]", "noresolv")
+		local RESOLVFILE = "/tmp/resolv.conf.d/resolv.conf.auto"
+		if (fs.stat(RESOLVFILE, "size") or 0) == 0 then
+			RESOLVFILE = "/tmp/resolv.conf.auto"
+		end
+		api.uci_set("dhcp", "@dnsmasq[0]", "resolvfile", RESOLVFILE)
+		api.uci_save(nil, "dhcp", true)
+	end
+end
+
+function restart(var)
+	local LOG = var["-LOG"]
+	sys.call("/etc/init.d/dnsmasq restart >/dev/null 2>&1")
+	if LOG == "1" then
+		api.log("重启 dnsmasq 服务")
+	end
+end
+
+function logic_restart(var)
+	local LOG = var["-LOG"]
+	local DEFAULT_DNS = api.get_cache_var("DEFAULT_DNS")
+	if DEFAULT_DNS then
+		backup_servers()
+		local dns_table = {}
+		local dnsmasq_server = api.uci_get("dhcp", "@dnsmasq[0]", "server")
+		if dnsmasq_server and #dnsmasq_server > 0 then
+			for k, v in ipairs(dnsmasq_server) do
+				if v:find("/") then
+					tinsert(dns_table, v)
+				end
+			end
+			api.uci_set("dhcp", "@dnsmasq[0]", "server", dns_table)
+			api.uci_save(nil, "dhcp", true)
+		end
+	end
+	local status = sys.call("/etc/init.d/dnsmasq restart >/dev/null 2>&1")
+	if DEFAULT_DNS then
+		restore_servers()
+	end
+	if status ~= 0 then
+		os.exit(1)
+	end
+	if LOG == "1" then
+		api.log("重启 dnsmasq 服务")
+	end
+end
+
+function copy_instance(var)
+	local LISTEN_PORT = var["-LISTEN_PORT"]
+	local TMP_DNSMASQ_PATH = var["-TMP_DNSMASQ_PATH"]
+	local conf_lines = {}
+	local DEFAULT_DNSMASQ_CFGID = sys.exec("echo -n $(uci -q show dhcp.@dnsmasq[0] | awk 'NR==1 {split($0, conf, /[.=]/); print conf[2]}')")
+	local conf_file = "/var/etc/dnsmasq.conf." .. DEFAULT_DNSMASQ_CFGID
+
+	local retry = 5
+	while not fs.access(conf_file) and retry > 0 do
+		api.nixio.nanosleep(1, 0)
+		retry = retry - 1
+	end
+
+	if fs.access(conf_file) then
+		for line in io.lines(conf_file) do
+			local filter
+			if line:find("kwall") or line:find("passwall") then filter = true end
+			if line:find("ubus") then filter = true end
+			if line:find("dhcp") then filter = true end
+			if line:find("server=") == 1 then filter = true end
+			if line:find("port=") == 1 then filter = true end
+			if line:find("min%-cache%-ttl") == 1 then filter = true end
+			if line:find("conf%-dir=") == 1 then
+				filter = true
+				local tmp_path = line:sub(1 + #"conf-dir="):match("^[^,%s]+")
+				if tmp_path and fs.stat(tmp_path, "type") == "dir" then
+					tinsert(conf_lines, "conf-dir=" .. tmp_path .. ",*.overall")
+				end
+			end
+			if line:find("address=") == 1 or (line:find("server=") == 1 and line:find("/")) then filter = nil end
+			if not filter then
+				tinsert(conf_lines, line)
+			end
+		end
+	else
+		sys.call("logger -t kwall 'ERROR: dnsmasq config " .. conf_file .. " not found after 5s wait! DNS hijacking will fail.'")
+	end
+
+	tinsert(conf_lines, "port=" .. LISTEN_PORT)
+	if TMP_DNSMASQ_PATH then
+		api.remove(TMP_DNSMASQ_PATH .. "/*kwall*")
+	end
+	if var["-return"] == "1" then
+		return conf_lines
+	end
+	if #conf_lines > 0 then
+		local DNSMASQ_CONF = var["-DNSMASQ_CONF"]
+		local conf_out = io.open(DNSMASQ_CONF, "a")
+		conf_out:write(table.concat(conf_lines, "\n"))
+		conf_out:write("\n")
+		conf_out:close()
+	end
+end
+
+function add_rule(var)
+	local FLAG = var["-FLAG"]
+	local TMP_DNSMASQ_PATH = var["-TMP_DNSMASQ_PATH"]
+	local DNSMASQ_CONF_FILE = var["-DNSMASQ_CONF_FILE"]
+	local LISTEN_PORT = var["-LISTEN_PORT"]
+	local DEFAULT_DNS = var["-DEFAULT_DNS"]
+	local TUN_DNS = var["-TUN_DNS"]
+	local CHINADNS_DNS = var["-CHINADNS_DNS"]
+
+	local CACHE_DNS_PATH = api.CACHE_PATH .. "/dnsmasq_" .. FLAG
+	api.remove(CACHE_DNS_PATH .. "*")
+
+	local upstream_dns = (CHINADNS_DNS and CHINADNS_DNS ~= "0") and CHINADNS_DNS or TUN_DNS
+
+	if DNSMASQ_CONF_FILE ~= "nil" then
+		local conf_lines = {}
+		if LISTEN_PORT then
+			conf_lines = copy_instance({["-LISTEN_PORT"] = LISTEN_PORT, ["-TMP_DNSMASQ_PATH"] = TMP_DNSMASQ_PATH, ["-return"] = "1"})
+			local hosts = api.CACHE_PATH .. "/dhcp-hosts"
+			sys.call("touch " .. hosts)
+			tinsert(conf_lines, "addn-hosts=" .. hosts)
+		end
+		if upstream_dns and upstream_dns ~= "" then
+			tinsert(conf_lines, "server=/use-application-dns.net/")
+			tinsert(conf_lines, "server=/_dns.resolver.arpa/")
+			local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
+			local raw_ov = api.uci_get_c("@global[0]", "dns_overrides")
+			if ok_su and simple_util and simple_util.parse_dns_overrides and raw_ov and raw_ov ~= "" then
+				local ov = simple_util.parse_dns_overrides(raw_ov)
+				for _, e in ipairs((ov and ov.entries) or {}) do
+					local all_d = {}
+					for _, d in ipairs(e.exact or {}) do all_d[#all_d + 1] = d end
+					for _, d in ipairs(e.suffix or {}) do all_d[#all_d + 1] = d end
+					if e.kind == "hosts" or e.kind == "hosts_suffix" then
+						for _, d in ipairs(all_d) do
+							for _, ip in ipairs(e.ips or {}) do
+								tinsert(conf_lines, string.format("address=/%s/%s", d, ip))
+							end
+						end
+					elseif e.kind == "rcode" then
+						for _, d in ipairs(all_d) do
+							tinsert(conf_lines, string.format("address=/%s/", d))
+						end
+					elseif e.kind == "server" and e.proto == "udp" and e.via ~= "proxy" and api.is_ip(e.host) then
+						local srv_s = e.host .. ((e.port and tonumber(e.port) ~= 53) and ("#" .. tostring(e.port)) or "")
+						for _, d in ipairs(all_d) do
+							tinsert(conf_lines, string.format("server=/%s/%s", d, srv_s))
+						end
+					end
+				end
+			end
+			for s in string.gmatch(upstream_dns, '[^' .. "," .. ']+') do
+				tinsert(conf_lines, string.format("server=%s", s))
+			end
+			tinsert(conf_lines, "all-servers")
+			tinsert(conf_lines, "no-poll")
+			tinsert(conf_lines, "no-resolv")
+			if FLAG == "default" then
+				api.set_cache_var("DEFAULT_DNS", DEFAULT_DNS)
+			end
+		end
+		if #conf_lines > 0 then
+			local conf_out = io.open(DNSMASQ_CONF_FILE, "a")
+			if conf_out then
+				conf_out:write(table.concat(conf_lines, "\n"))
+				conf_out:write("\n")
+				conf_out:close()
+			end
+		end
+	end
+end
+
+_G.stretch = stretch
+_G.restart = restart
+_G.logic_restart = logic_restart
+_G.copy_instance = copy_instance
+_G.add_rule = add_rule
+
+if arg[1] then
+	local func = _G[arg[1]]
+	if func then
+		func(api.get_function_args(arg))
+	end
+end

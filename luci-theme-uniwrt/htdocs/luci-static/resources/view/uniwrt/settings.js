@@ -130,7 +130,7 @@ return view.extend({
 		s.anonymous = true;
 
 		o = s.option(form.DummyValue, '_unisense', _('Connection'),
-			_('For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router\'s own map shows the device names and addresses OPNsense knows. UniSense gets an account that can do only that: it cannot change settings or see Wi-Fi passwords.'));
+			_('For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router\'s own map shows the device names and addresses OPNsense knows. If you allow managing, you can also run this access point\'s Wi-Fi from there.'));
 		o.renderWidget = function() { return unisense.widget(); };
 
 		/* ---- Updates ---- */

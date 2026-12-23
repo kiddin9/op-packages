@@ -1,0 +1,4 @@
+{
+	"config": "kwall_server",
+	"init": "kwall_server"
+}

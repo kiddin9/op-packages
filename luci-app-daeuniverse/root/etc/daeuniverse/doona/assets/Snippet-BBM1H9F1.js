@@ -1,0 +1,1 @@
+import{j as e}from"./vendor-react-64fcanlc.js";import{D as r}from"./DaeCode-CeEV2GWy.js";function s({text:s,config:t}){return t?e.jsx(r,{as:"pre",className:"rp-snippet",text:s}):e.jsx("code",{className:"rp-code rp-snippet",children:s})}export{s as S};

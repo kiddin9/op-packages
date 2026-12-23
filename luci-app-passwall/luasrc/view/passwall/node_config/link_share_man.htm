@@ -4,11 +4,12 @@ local map = self.map
 local api = map.api
 local config = map.config
 
+local has_ss_rust = api.is_finded("sslocal")
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
 local has_hysteria2 = api.finded_com("hysteria")
 
-local ss_type = api.get_core("ss_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
+local ss_type = api.get_core("ss_type", {{has_ss_rust,"shadowsocks-rust"},{has_singbox,"sing-box"},{has_xray,"xray"}})
 local trojan_type = api.get_core("trojan_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
 local vmess_type = api.get_core("vmess_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
 local vless_type = api.get_core("vless_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
@@ -146,7 +147,7 @@ local current_node = map:get(section)
 				qrcodeElement.innerHTML = "";
 			}
 		}
-		s.innerHTML = "<span class='pw-text-danger'><%:Share URL is too long to generate a QR code.%></span>";
+		s.innerHTML = "<font color='red'><%:Share URL is too long to generate a QR code.%></font>";
 		return false;
 	}
 
@@ -209,7 +210,10 @@ local current_node = map:get(section)
 
 		var dom_prefix = null
 		var protocol = ""
-		if (v_type === "SSR") {
+		if (v_type === "SS-Rust") {
+			dom_prefix = "ssrust_"
+			protocol = "ss"
+		} else if (v_type === "SSR") {
 			dom_prefix = "ssr_"
 			protocol = "ssr"
 		} else if (v_type === "Hysteria2") {
@@ -236,7 +240,7 @@ local current_node = map:get(section)
 			}
 		}
 		var url = null;
-		if ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "shadowsocks") {
+		if (v_type === "SS-Rust" || ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "shadowsocks")) {
 			protocol = "ss"
 			var v_port = opt.get(dom_prefix + "port");
 			var v_method = opt.get(dom_prefix + "method") || opt.get(dom_prefix + "ss_method");
@@ -273,7 +277,7 @@ local current_node = map:get(section)
 			opt.get(dom_prefix + "tcp_fast_open")?.checked && (params += "&tfo=1");
 
 			var v_plugin_dom = opt.get(dom_prefix + "plugin");
-			if (opt.get(dom_prefix + "plugin_enabled")?.checked && v_plugin_dom) {
+			if (v_plugin_dom) {
 				var v_plugin = v_plugin_dom.value;
 				if (v_plugin && v_plugin != "none") {
 					if (v_plugin == "simple-obfs" || v_plugin == "obfs-local") {
@@ -536,7 +540,7 @@ local current_node = map:get(section)
 				params += opt.query("fm", dom_prefix + "finalmask");
 			}
 
-			params += "#" + encodeURIComponent(v_alias.value);
+			params += "#" + encodeURI(v_alias.value);
 			if (params[0] == "&") {
 				params = params.substring(1);
 			}
@@ -602,7 +606,7 @@ local current_node = map:get(section)
 				params += opt.query("fm", dom_prefix + "finalmask");
 			}
 
-			params += "#" + encodeURIComponent(v_alias.value);
+			params += "#" + encodeURI(v_alias.value);
 			if (params[0] == "&") {
 				params = params.substring(1);
 			}
@@ -653,7 +657,7 @@ local current_node = map:get(section)
 				_address + ":" +
 				(v_port.value || "443") + "?" +
 				params +
-				"#" + encodeURIComponent(v_alias.value);
+				"#" + encodeURI(v_alias.value);
 			if (v_password) {
 				url = encodeURIComponent(v_password.value) + "@" + url
 			}
@@ -676,7 +680,7 @@ local current_node = map:get(section)
 			params += opt.query("allowinsecure", dom_prefix + "tls_allowInsecure");
 			params += opt.query("pcs", dom_prefix + "tls_pinSHA256");
 
-			params += "#" + encodeURIComponent(v_alias.value);
+			params += "#" + encodeURI(v_alias.value);
 			if (params[0] == "&") {
 				params = params.substring(1);
 			}
@@ -708,7 +712,7 @@ local current_node = map:get(section)
 				params += opt.query("pcs", dom_prefix + "tls_pinSHA256");
 			}
 
-			params += "#" + encodeURIComponent(v_alias.value);
+			params += "#" + encodeURI(v_alias.value);
 			if (params[0] == "&") {
 				params = params.substring(1);
 			}
@@ -733,7 +737,7 @@ local current_node = map:get(section)
 				params += opt.query("congestion_control", dom_prefix + "naive_congestion_control");
 			}
 
-			params += "#" + encodeURIComponent(v_alias.value);
+			params += "#" + encodeURI(v_alias.value);
 			if (params[0] == "&") {
 				params = params.substring(1);
 			}
@@ -760,7 +764,7 @@ local current_node = map:get(section)
 			}
 			params += opt.query("reuse", dom_prefix + "snell_reuse");
 
-			params += "#" + encodeURIComponent(v_alias.value);
+			params += "#" + encodeURI(v_alias.value);
 			if (params[0] == "&") {
 				params = params.substring(1);
 			}
@@ -907,9 +911,9 @@ local current_node = map:get(section)
 					return false;
 				}
 				document.execCommand("copy"); // Security exception may be thrown by some browsers.
-				s.innerHTML = "<span class='pw-text-ok'><%:Share URL to clipboard successfully.%></span>";
+				s.innerHTML = "<font color='green'><%:Share URL to clipboard successfully.%></font>";
 			} catch (ex) {
-				s.innerHTML = "<span class='pw-text-danger'><%:Share URL to clipboard unable.%></span>";
+				s.innerHTML = "<font color='red'><%:Share URL to clipboard unable.%></font>";
 			} finally {
 				document.body.removeChild(textarea);
 			}
@@ -944,7 +948,7 @@ local current_node = map:get(section)
 		let switch_type = null;
 
 		const opt = {
-			base: "cbid.<%=config%>.<%=self.value%>",
+			base: "cbid.<%=self.option%>.<%=self.value%>",
 			get: function (opt) {
 				return getOption("<%=config%>", "<%=self.value%>", opt);
 			},
@@ -1053,7 +1057,7 @@ local current_node = map:get(section)
 			}
 			var ssm = url0.match(/^(.+):([^:]+):([^:]*):([^:]+):([^:]*):([^:]+)/);
 			if (!ssm || ssm.length < 7) {
-				s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			var pdict = {};
@@ -1136,17 +1140,20 @@ local current_node = map:get(section)
 				pluginOpts = pluginParams.join(";");
 			}
 
-			const needSingboxPlugin = has_singbox && (Boolean(queryParam["shadow-tls"]) || (plugin && plugin !== "none" && plugin !== "obfs-local" && plugin !== "simple-obfs"));
-			if (has_xray && !needSingboxPlugin && (ss_type == "xray" || !has_singbox || queryParam.type === "xhttp")) {
+			const needUpgrade = ss_type !== "Xray" && ss_type !== "sing-box" &&
+					queryParam.type && queryParam.type !== "tcp" &&
+					queryParam.headerType && queryParam.headerType !== "none";
+			if (has_xray && (ss_type == "xray" || needUpgrade || queryParam.type === "xhttp")) {
 				dom_prefix = "xray_";
 				opt.set('type', "Xray");
 				opt.set(dom_prefix + 'protocol', "shadowsocks");
-			} else if (has_singbox) {
+			} else if (has_singbox && (ss_type == "sing-box" || needUpgrade)) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
 				opt.set(dom_prefix + 'protocol', "shadowsocks");
 			} else {
-				return;
+				dom_prefix = "ssrust_";
+				opt.set('type', "SS-Rust");
 			}
 
 			const _method = (method || "none").toLowerCase();
@@ -1189,7 +1196,9 @@ local current_node = map:get(section)
 				if (plugin === "shadow-tls") {
 					pluginOpts = pluginOpts.replace(/(^|;)password=/, '$1passwd=');
 					pluginOpts = pluginOpts.replace(/(^|;)version=([123])(?=;|$)/, '$1v$2=1');
-					if (dom_prefix === "singbox_") {
+					if (dom_prefix === "ssrust_") {
+						opt.set(dom_prefix + 'plugin_opts', pluginOpts || "");
+					} else if (dom_prefix === "singbox_") {
 						const opts = Object.fromEntries(pluginOpts.split(';').map(item => item.split('=', 2)));
 						const host = opts.host;
 						const password = opts.passwd;
@@ -1323,7 +1332,12 @@ local current_node = map:get(section)
 							return "";
 						}
 					}
-					if (dom_prefix === "singbox_") {
+					if (dom_prefix === "ssrust_") {
+						opt.set(dom_prefix + 'plugin_enabled', true);
+						opt.set(dom_prefix + 'plugin', "shadow-tls");
+						let shadowtlsOpt = parseShadowTLSParams(queryParam["shadow-tls"]);
+						opt.set(dom_prefix + 'plugin_opts', shadowtlsOpt || "");
+					} else if (dom_prefix === "singbox_") {
 						let shadowtlsOpt = {};
 						parseShadowTLSParams(queryParam["shadow-tls"], shadowtlsOpt);
 						if (Object.keys(shadowtlsOpt).length > 0) {
@@ -1353,7 +1367,7 @@ local current_node = map:get(section)
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
 			if (password === "") {
-				s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			var queryParam = {};
@@ -1479,7 +1493,7 @@ local current_node = map:get(section)
 				sstr = sstr.replace("/?", "?");
 				const ploc = sstr.indexOf("?");
 				let url0 = sstr.substr(0, ploc);
-				let paramStr = sstr.substr(ploc + 1);
+				let paramStr = sstr.substr(ploc + 2);
 
 				const m = new URL("https://" + b64decsafe(url0));
 				if (m.username !== "") {
@@ -1517,7 +1531,7 @@ local current_node = map:get(section)
 				}
 				ssm.allowinsecure = params.allowInsecure;
 			} else {
-				s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 
@@ -1540,7 +1554,7 @@ local current_node = map:get(section)
 					!((ssm.allowinsecure ?? '0') === '0' && (ssm.allowInsecure ?? '0') === '0' && (ssm.insecure ?? '0') === '0')
 				);
 			}
-			ssm.net = (ssm.net || "tcp").toLowerCase();
+			ssm.net = ssm.net.toLowerCase();
 			if (ssm.net === "kcp" || ssm.net === "mkcp")
 				ssm.net = "mkcp"
 			if (dom_prefix == "singbox_" && ssm.net === "raw") {
@@ -1597,7 +1611,7 @@ local current_node = map:get(section)
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
 			if (password === "") {
-				s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			var queryParam = {};
@@ -1612,7 +1626,7 @@ local current_node = map:get(section)
 				}
 			}
 
-			queryParam.type = (queryParam.type || "tcp").toLowerCase();
+			queryParam.type = queryParam.type.toLowerCase();
 			if (["xhttp", "kcp", "mkcp"].includes(queryParam.type) && vless_type !== "xray" && has_xray) {
 				dom_prefix = "xray_";
 			}
@@ -1731,7 +1745,7 @@ local current_node = map:get(section)
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
 			if (password === "") {
-				s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			var queryParam = {};
@@ -1762,6 +1776,7 @@ local current_node = map:get(section)
 				opt.set(dom_prefix + 'hysteria2_hop', queryParam.mport || "");
 				opt.set(dom_prefix + 'use_finalmask', !!queryParam.fm);
 				opt.set(dom_prefix + 'finalmask', queryParam.fm || "");
+				if (is_singbox && (queryParam.pcs || queryParam.pinSHA256)) queryParam.allowinsecure = '1';
 			} else if (has_hysteria2) {
 				opt.set('type', "Hysteria2");
 				dom_prefix = "hysteria2_"
@@ -1851,7 +1866,7 @@ local current_node = map:get(section)
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
 			if (password === "") {
-				s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
+				s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 				return false;
 			}
 			opt.set(dom_prefix + 'password', password);
@@ -1980,10 +1995,6 @@ local current_node = map:get(section)
 			}
 			opt.set(dom_prefix + 'protocol', "wireguard");
 			var info = link_split[1].split('@');
-			if (!info[1]) {
-				s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
-				return false;
-			}
 			var m = parseNodeUrl("wireguard://" + info[1]);
 			var host_port = info[1].split(/[/?#]/)[0];
 			opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
@@ -2180,7 +2191,7 @@ local current_node = map:get(section)
 			return
 		}
 		if (!dom_prefix) {
-			s.innerHTML = "<span class='pw-text-danger'><%:Invalid Share URL Format%></span>";
+			s.innerHTML = "<font color='red'><%:Invalid Share URL Format%></font>";
 			sessionStorage.removeItem("fromUrl");
 			return false;
 		}
@@ -2188,7 +2199,7 @@ local current_node = map:get(section)
 			opt.get(dom_prefix + 'port').focus();
 			opt.get(dom_prefix + 'port').blur();
 		}
-		s.innerHTML = "<span class='pw-text-ok'><%:Import Finished%></span>";
+		s.innerHTML = "<font color='green'><%:Import Finished %></font>";
 		sessionStorage.removeItem("fromUrl");
 		return true;
 	}
@@ -2235,8 +2246,8 @@ local current_node = map:get(section)
 		<% end -%>
 		<input id="exportConfigFileBtn" type="button" class="btn cbi-button cbi-button-apply" value='<%:Export Config File%>' onclick="return exportConfigFile(this, '<%=self.value%>')" />
 	</div>
-	<div id="qrcode_div" style="padding:8px 0;display:none;text-align:center;">
-		<div id="qrcode" style="display:inline-flex;justify-content:center;padding:10px;background:#ffffff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.10);"></div>
+	<div id="qrcode_div" style="padding:5px 0;display:none">
+		<div id="qrcode" style="display:flex;justify-content:center;"></div>
 	</div>
 	<div style="text-align:center;padding:0;min-height:0;line-height:1;">
 		<span id="<%=self.option%>-status" class="status-text"></span>

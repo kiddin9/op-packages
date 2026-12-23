@@ -1084,12 +1084,14 @@ function renderLive(name, modem, graphs, board) {
 					? E('span', { 'style': 'color:#c00;font-weight:bold' }, [ aMsg.join(' · ') ])
 					: aMsg.join(' · ') ]);
 		}
-		/* ...but its APN is: the APN of the modem's default (attach)
-		   profile, which a 5G SA user still wants to see — the row's own
-		   name for it was asked for in ddimension/luci-app-wwand#19
-		   (2026-12-20). Named for what it is, not for an attach. */
+		/* ...but its APN is: the APN of the modem's attach profile, which a
+		   5G SA user still wants to see (ddimension/luci-app-wwand#19).
+		   Not called "Default APN": in 3GPP that is the subscription's APN
+		   the network picks when the device sends none — what the LTE row
+		   above shows after a blank-APN attach — and this value is the
+		   modem's stored profile, not the network's choice. */
 		if (saNoEps && ai.apn)
-			srvRows.push([ term(_('Default APN'), _('The APN of the modem\'s default (attach) profile, as the modem reports it. Under 5G SA there is no EPS attach, so only this APN is shown; which APN the data session uses is set by the interface (left empty, the modem and the network choose)')),
+			srvRows.push([ term(_('Attach profile APN'), _('The APN stored in the modem\'s attach profile, as the modem reports it. Under 5G SA there is no EPS attach, so the network never answers it with an APN of its own and only this stored value is shown. The data session uses the APN of the interface or of a matching SIM entry; a session without one can dial this attach profile')),
 				ai.apn ]);
 		var opLine = fmt.fmtOperator(reg);
 		if (opLine) {

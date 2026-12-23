@@ -1,0 +1,26 @@
+#!/bin/sh
+[ ! -f "/usr/share/ucitrack/luci-app-kwall_server.json" ] && {
+    cat > /usr/share/ucitrack/luci-app-kwall_server.json << EEOF
+{
+    "config": "kwall_server",
+    "init": "kwall_server"
+}
+EEOF
+}
+
+if [ -e "/etc/config/ucitrack" ]; then
+	uci -q batch <<-EOF
+		delete ucitrack.@kwall_server[-1]
+		add ucitrack kwall_server
+		set ucitrack.@kwall_server[-1].init=kwall_server
+		commit ucitrack
+EOF
+fi
+
+[ -s "/etc/config/kwall_server" ] || printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
+
+rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
+rm -rf /tmp/luci-modulecache/
+service rpcd reload 2>/dev/null
+
+exit 0

@@ -2,42 +2,59 @@ local api = require "luci.passwall.api"
 api.set_default_cbi()
 
 m = Map()
-m.redirect = api.url("node_list") .. "?tab=subscribe"
+m.redirect = api.url("node_subscribe")
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
-	return m
 end
 
-local function has_nonempty_list(val)
-	if type(val) == "table" then
-		for _, item in ipairs(val) do
-			if api.trim(tostring(item or "")) ~= "" then return true end
-		end
-		return false
-	elseif type(val) == "string" then
-		return api.trim(val) ~= ""
-	end
-	return false
-end
-
-local function compute_filter_mode(discard_val, keep_val)
-	local has_d = has_nonempty_list(discard_val)
-	local has_k = has_nonempty_list(keep_val)
-	if has_d and has_k then
-		return "4"
-	elseif has_d then
-		return "1"
-	elseif has_k then
-		return "2"
-	end
-	return "0"
+function m.on_before_save(self)
+	self:del(arg[1], "md5")
 end
 
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
+local has_ss_rust = api.is_finded("sslocal")
+local has_singbox = api.finded_com("sing-box")
+local has_xray = api.finded_com("xray")
+local has_hysteria2 = api.finded_com("hysteria")
+local ss_type = {}
+local trojan_type = {}
+local vmess_type = {}
+local vless_type = {}
+local hysteria2_type = {}
+local other_type = {}
+local xray_version = api.get_app_version("xray")
+if has_ss_rust then
+	local s = "shadowsocks-rust"
+	table.insert(ss_type, s)
+end
+if has_singbox then
+	local s = "sing-box"
+	table.insert(trojan_type, s)
+	table.insert(ss_type, s)
+	table.insert(vmess_type, s)
+	table.insert(vless_type, s)
+	table.insert(hysteria2_type, s)
+	table.insert(other_type, s)
+end
+if has_xray then
+	local s = "xray"
+	table.insert(trojan_type, s)
+	table.insert(ss_type, s)
+	table.insert(vmess_type, s)
+	table.insert(vless_type, s)
+	table.insert(other_type, s)
+	if api.compare_versions(xray_version, ">=", "26.1.13") then
+		table.insert(hysteria2_type, s)
+	end
+end
+if has_hysteria2 then
+	local s = "hysteria2"
+	table.insert(hysteria2_type, s)
+end
 local nodes_table = {}
-for _, e in ipairs(api.get_valid_nodes()) do
+for k, e in ipairs(api.get_valid_nodes()) do
 	if e.node_type == "normal" then
 		nodes_table[#nodes_table + 1] = {
 			id = e[".name"],
@@ -54,7 +71,6 @@ s = m:section(NamedSection, arg[1])
 s.addremove = false
 s.dynamic = false
 
--- [[ 1. Primary Subscription Fields ]] --
 o = s:option(Value, "remark", translate("Subscribe Remark"))
 o.rmempty = false
 o.validate = function(self, value, section)
@@ -76,42 +92,30 @@ o.validate = function(self, value, section)
 end
 o.write = function(self, section, value)
 	local old = m:get(section, self.option) or ""
-	if old ~= "" and old ~= value then
-		local function rename_encoded_groups(raw)
-			if not raw or raw == "" then return nil end
-			local gs = ""
-			local changed = false
-			for g in raw:gmatch("%S+") do
-				if api.UrlDecode(g):lower() == old:lower() then
-					gs = gs .. " " .. api.UrlEncode(value)
-					changed = true
-				else
-					gs = gs .. " " .. g
-				end
-			end
-			return changed and api.trim(gs) or nil
-		end
+	if old ~= value then
 		m:foreach("nodes", function(e)
 			if e["group"] and e["group"]:lower() == old:lower() then
 				self.map:set(e[".name"], "group", value)
 			end
 			if e["protocol"] and (e["protocol"] == "_balancing" or e["protocol"] == "_urltest") and e["node_group"] then
-				local gs = rename_encoded_groups(e["node_group"])
-				if gs then self.map:set(e[".name"], "node_group", gs) end
+				local gs = ""
+				for g in e["node_group"]:gmatch("%S+") do
+					if api.UrlEncode(old) == g then
+						gs = gs .. " " .. api.UrlEncode(value)
+					else
+						gs = gs .. " " .. g
+					end
+				end
+				gs = api.trim(gs)
+				self.map:set(e[".name"], "node_group", gs)
 			end
-		end)
-		local fo_ng = rename_encoded_groups(m:get("@global[0]", "failover_node_group"))
-		if fo_ng then self.map:set("@global[0]", "failover_node_group", fo_ng) end
-		m:foreach("socks", function(sk)
-			local s_ng = rename_encoded_groups(sk["backup_node_group"])
-			if s_ng then self.map:set(sk[".name"], "backup_node_group", s_ng) end
 		end)
 	end
 	return Value.write(self, section, value)
 end
 
 o = s:option(TextValue, "url", translate("Subscribe URL"))
-o.rows = 4
+o.rows = 5
 o.rmempty = false
 o.validate = function(self, value)
 	if not value or value == "" then
@@ -120,146 +124,159 @@ o.validate = function(self, value)
 	return value:gsub("%s+", ""):gsub("%z", "")
 end
 
-o = s:option(DummyValue, "_quick_sub_now", translate("Quick Action"))
-o.rawhtml = true
-o.cfgvalue = function(self, section)
-	local xml = require "luci.xml"
-	local last_ts = tonumber(self.map:get(section, "last_update"))
-	local last_st = tostring(self.map:get(section, "last_status") or "")
-	local st_badge
-	if last_ts and last_ts > 0 then
-		local is_fail = (last_st == "fail")
-		local full_t = os.date("%Y-%m-%d %H:%M:%S", last_ts)
-		local st_desc = is_fail and translate("Fetch failed")
-			or ((last_st == "unchanged") and translate("Nodes unchanged") or translate("Updated successfully"))
-		local cls = is_fail and "pw-subcfg-last is-fail" or "pw-subcfg-last"
-		st_badge = string.format('<span class="%s">%s: %s (%s)</span>',
-			cls, xml.pcdata(translate("Last Update")), xml.pcdata(full_t), xml.pcdata(st_desc))
-	else
-		st_badge = string.format('<span class="pw-subcfg-last is-muted">%s: %s</span>',
-			xml.pcdata(translate("Last Update")), xml.pcdata(translate("Never updated")))
+o = s:option(ListValue, "domain_resolver", translate("Domain DNS Resolve"))
+o.description = translate("If the node address is a domain name, this DNS will be used for resolution.") .. "<br>" ..
+		translate("Supports only Xray or Sing-box node types.") .. "<br>" .. string.format('<font color="red">%s</font>',
+		translate("Note: Auto tries to extract node DNS from Clash subscriptions. Disable skips extraction."))
+o.default = ""
+o:value("disable", translate("Disable"))
+o:value("", translate("Auto"))
+o:value("tcp", "TCP")
+o:value("udp", "UDP")
+o:value("https", "DoH")
+
+o = s:option(Value, "domain_resolver_dns", "DNS")
+o.datatype = "or(ipaddr,ipaddrport)"
+o:value("114.114.114.114")
+o:value("223.5.5.5:53")
+o.default = o.keylist[1]
+o:depends({ domain_resolver = "tcp" })
+o:depends({ domain_resolver = "udp" })
+
+o = s:option(Value, "domain_resolver_dns_https", "DNS")
+o:value("https://120.53.53.53/dns-query", "DNSPod")
+o:value("https://223.5.5.5/dns-query", "AliDNS")
+o.default = o.keylist[1]
+o:depends({ domain_resolver = "https" })
+
+o = s:option(ListValue, "domain_strategy", translate("Domain Strategy"), translate("If is domain name, The requested domain name will be resolved to IP before connect."))
+o.default = ""
+o:value("", translate("Auto"))
+o:value("UseIPv4v6", translate("Prefer IPv4"))
+o:value("UseIPv6v4", translate("Prefer IPv6"))
+o:value("UseIPv4", translate("IPv4 Only"))
+o:value("UseIPv6", translate("IPv6 Only"))
+
+o = s:option(Flag, "allowInsecure", translate("allowInsecure"))
+o.default = "0"
+o.rmempty = false
+o.description = translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped.") .. "<br>" ..
+		translate("Used when the node link does not include this parameter.")
+
+o = s:option(ListValue, "filter_keyword_mode", translate("Filter keyword Mode"))
+o.default = "5"
+o:value("0", translate("Close"))
+o:value("1", translate("Discard List"))
+o:value("2", translate("Keep List"))
+o:value("3", translate("Discard List,But Keep List First"))
+o:value("4", translate("Keep List,But Discard List First"))
+o:value("5", translate("Use global config"))
+
+o = s:option(DynamicList, "filter_discard_list", translate("Discard List"))
+o:depends("filter_keyword_mode", "1")
+o:depends("filter_keyword_mode", "3")
+o:depends("filter_keyword_mode", "4")
+
+o = s:option(DynamicList, "filter_keep_list", translate("Keep List"))
+o:depends("filter_keyword_mode", "2")
+o:depends("filter_keyword_mode", "3")
+o:depends("filter_keyword_mode", "4")
+
+if #ss_type > 0 then
+	o = s:option(ListValue, "ss_type", translatef("%s Node Use Type", "Shadowsocks"))
+	o.default = "global"
+	o:value("global", translate("Use global config"))
+	for key, value in pairs(ss_type) do
+		o:value(value)
 	end
-	return string.format([[
-		<style>
-			.pw-subcfg-last { display:inline-block; margin-left:8px; padding:2px 9px; border-radius:999px; font-size:12px; background:rgba(22,163,74,0.12); color:#15803d; vertical-align:middle; }
-			.pw-subcfg-last.is-fail { background:rgba(239,68,68,0.13); color:#dc2626; font-weight:600; }
-			.pw-subcfg-last.is-muted { background:rgba(100,116,139,0.13); color:#64748b; }
-			html[data-darkmode="true"] .pw-subcfg-last, html[data-pw-dark="1"] .pw-subcfg-last { background:rgba(74,222,128,0.18); color:#4ade80; }
-			html[data-darkmode="true"] .pw-subcfg-last.is-fail, html[data-pw-dark="1"] .pw-subcfg-last.is-fail { background:rgba(248,113,113,0.22); color:#f87171; }
-			html[data-darkmode="true"] .pw-subcfg-last.is-muted, html[data-pw-dark="1"] .pw-subcfg-last.is-muted { background:rgba(148,163,184,0.18); color:#cbd5e1; }
-		</style>
-		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
-			<input type="button" class="btn cbi-button cbi-button-apply" onclick="ManualSubscribe('%s', this)" value="%s" />
-			%s
-		</div>
-		<div style="margin-top:4px;font-size:12px;opacity:0.75;">%s</div>
-	]], section, translate("Save & Subscribe Now"), st_badge, translate("Directly save Remark & URL above and fetch subscription nodes immediately."))
 end
 
--- [[ 2. Auto-Update Schedule (4-Tier Native Crond + Smart Post-Boot Overdue Catch-Up) ]] --
-o = s:option(ListValue, "update_week_mode", translate("Auto Update Mode"),
-	translate("Automatically catches up overdue scheduled subscriptions 60s after boot once network and clock are ready."))
+if #trojan_type > 0 then
+	o = s:option(ListValue, "trojan_type", translatef("%s Node Use Type", "Trojan"))
+	o.default = "global"
+	o:value("global", translate("Use global config"))
+	for key, value in pairs(trojan_type) do
+		o:value(value)
+	end
+end
+
+if #vmess_type > 0 then
+	o = s:option(ListValue, "vmess_type", translatef("%s Node Use Type", "VMess"))
+	o.default = "global"
+	o:value("global", translate("Use global config"))
+	for key, value in pairs(vmess_type) do
+		o:value(value)
+	end
+end
+
+if #vless_type > 0 then
+	o = s:option(ListValue, "vless_type", translatef("%s Node Use Type", "VLESS"))
+	o.default = "global"
+	o:value("global", translate("Use global config"))
+	for key, value in pairs(vless_type) do
+		o:value(value)
+	end
+end
+
+if #hysteria2_type > 0 then
+	o = s:option(ListValue, "hysteria2_type", translatef("%s Node Use Type", "Hysteria2"))
+	o.default = "global"
+	o:value("global", translate("Use global config"))
+	for key, value in pairs(hysteria2_type) do
+		o:value(value)
+	end
+end
+
+if #other_type > 0 then
+	o = s:option(ListValue, "other_type", translatef("%s Node Use Type", translate("Other")))
+	o.default = "global"
+	o:value("global", translate("Use global config"))
+	for key, value in pairs(other_type) do
+		o:value(value)
+	end
+end
+
+if #hysteria2_type > 0 then
+	o = s:option(Value, "hysteria_up_mbps", "Hy/Hy2 " .. translate("Max upload Mbps"))
+	o.datatype = "uinteger"
+
+	o = s:option(Value, "hysteria_down_mbps", "Hy/Hy2 " .. translate("Max download Mbps"))
+	o.datatype = "uinteger"
+end
+
+o = s:option(Flag, "boot_update", translate("Update Once on Boot"), translate("Updates the subscription the first time PassWall runs automatically after each system boot."))
+o.default = 0
+
+o = s:option(ListValue, "update_week_mode", translate("Auto Update Mode"))
 o:value("", translate("Disable"))
-o:value("7", translate("Daily (Recommended)"))
-o:value("1", translate("Weekly (Every Monday)"))
-o:value("8", translate("Fixed Interval"))
-o.default = "7"
-o.forcewrite = true
-o.cfgvalue = function(self, section)
-	local v = self.map:get(section, self.option)
-	return (v == "7" or v == "1" or v == "8") and v or ""
-end
+o:value(8, translate("Loop Mode"))
+o:value(7, translate("Every day"))
+o:value(1, translate("Every Monday"))
+o:value(2, translate("Every Tuesday"))
+o:value(3, translate("Every Wednesday"))
+o:value(4, translate("Every Thursday"))
+o:value(5, translate("Every Friday"))
+o:value(6, translate("Every Saturday"))
+o:value(0, translate("Every Sunday"))
 
-o = s:option(Value, "update_time_mode", translate("Update Time"),
-	translate("Recommended 03:00–05:30 off-peak sync; skips proxy reload automatically when nodes are unchanged."))
-o:value("04:30", "04:30 (" .. translate("Recommended") .. ")")
-o:value("03:30", "03:30")
-o:value("05:30", "05:30")
-o:value("06:30", "06:30")
-o:value("07:30", "07:30")
-o:value("12:30", "12:30")
-o:value("23:30", "23:30")
-o.default = "04:30"
-o.placeholder = "04:30"
+o = s:option(Value, "update_time_mode", translate("Update Time"))
+for t = 0, 23 do o:value(t .. ":00") end
+o.default = "0:00"
 o.datatype = "timehhmm"
-o.forcewrite = true
-o:depends("update_week_mode", "7")
+o:depends("update_week_mode", "0")
 o:depends("update_week_mode", "1")
-o.cfgvalue = function(self, section)
-	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
-	return (v ~= "") and v or "04:30"
-end
+o:depends("update_week_mode", "2")
+o:depends("update_week_mode", "3")
+o:depends("update_week_mode", "4")
+o:depends("update_week_mode", "5")
+o:depends("update_week_mode", "6")
+o:depends("update_week_mode", "7")
 
-o = s:option(ListValue, "update_interval_mode", translate("Update Interval"))
-o:value("3", translate("Every 3 hours"))
-o:value("6", translate("Every 6 hours"))
-o:value("12", translate("Every 12 hours"))
-o.default = "12"
-o.forcewrite = true
+o = s:option(ListValue, "update_interval_mode", translate("Update Interval(hour)"))
+for t = 1, 24 do o:value(t, t .. " " .. translate("hour")) end
+o.default = 2
 o:depends("update_week_mode", "8")
-o.cfgvalue = function(self, section)
-	local v = tostring(self.map:get(section, self.option) or "")
-	return (v == "3" or v == "6" or v == "12") and v or "12"
-end
-
--- [[ 3. Per-Subscription Keyword Filter ]] --
-o = s:option(ListValue, "_sub_filter_scope", translate("Keyword Filter"))
-o.default = "global"
-o:value("global", translate("Use global config"))
-o:value("custom", translate("Custom Filter for This Subscription"))
-o.cfgvalue = function(self, section)
-	local fm = m:get(section, "filter_keyword_mode") or "5"
-	return (fm == "5" or fm == "") and "global" or "custom"
-end
-o.write = function(self, section, value)
-	if value ~= self:cfgvalue(section) then self.map.changed = true end
-end
-o.remove = function() end
-
-o = s:option(DynamicList, "filter_discard_list", translate("Exclude Node Keywords"))
-o:depends("_sub_filter_scope", "custom")
-
-o = s:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords (Whitelist)"))
-o:depends("_sub_filter_scope", "custom")
-
--- [[ 4. Collapsible Advanced Subscription Options (Streamlined 4 Core Controls) ]] --
-local adv_fields = {
-	"access_mode", "user_agent",
-	"chain_proxy", "preproxy_node", "to_node", "outbound_iface",
-	"sub_auto_dns", "allowInsecure"
-}
-local adv_fields_js = '["' .. table.concat(adv_fields, '","') .. '"]'
-
-o = s:option(DummyValue, "_sub_adv_collapse", translate("Advanced Options"))
-o.rawhtml = true
-o.cfgvalue = function(self, section)
-	local raw_ua = m:get(section, "user_agent") or ""
-	local has_custom_adv = ((m:get(section, "chain_proxy") or "") ~= "")
-		or ((m:get(section, "access_mode") or "") ~= "")
-		or (raw_ua ~= "")
-		or ((m:get(section, "sub_auto_dns") or "1") == "0")
-		or ((m:get(section, "allowInsecure") or "0") == "1")
-	return string.format([[
-		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_sub_cfg_adv"
-			onclick='window.pwToggleCollapsible("pw_btn_sub_cfg_adv", %s)'
-			data-show-text="%s" data-hide-text="%s">%s ▾</button>
-		<div class="cbi-value-description">%s</div>
-		<script type="text/javascript">
-			document.addEventListener("DOMContentLoaded", function() {
-				if (window.pwInitCollapsibleGroup) {
-					window.pwInitCollapsibleGroup("pw_btn_sub_cfg_adv", %s, %s);
-				}
-			});
-		</script>
-	]],
-	adv_fields_js,
-	translate("Show Advanced Connection & Chain Options"),
-	translate("Hide Advanced Connection & Chain Options"),
-	translate("Show Advanced Connection & Chain Options"),
-	translate("Configure subscription fetch channel/UA, batch chain proxy, or TLS certificate verification."),
-	adv_fields_js,
-	has_custom_adv and "false" or "true")
-end
+o.rmempty = true
 
 o = s:option(ListValue, "access_mode", translate("Subscribe URL Access Method"))
 o.default = ""
@@ -267,27 +284,14 @@ o:value("", translate("Auto"))
 o:value("direct", translate("Direct Connection"))
 o:value("proxy", translate("Proxy"))
 
-local sb_ua_ver = api.normalize_version(api.get_app_version("sing-box"))
-if sb_ua_ver == "" then sb_ua_ver = "1.14.10" end
-o = s:option(Value, "user_agent", translate("User-Agent"), translate("Leave blank to auto-negotiate modern Clash.Meta / Mihomo with automatic v2rayN fallback (Recommended)."))
-o.default = ""
-o:value("", translate("Auto (Clash.Meta Preferred, Recommended)"))
-o:value("clash.meta", "Clash.Meta (Mihomo)")
+o = s:option(Value, "user_agent", translate("User-Agent"))
+o.default = "passwall"
+o:value("passwall", "PassWall")
 o:value("v2rayN/9.99", "v2rayN")
-o:value("sing-box " .. sb_ua_ver, "sing-box")
-o.cfgvalue = function(self, section)
-	return api.trim(tostring(self.map:get(section, self.option) or ""))
-end
-o.write = function(self, section, value)
-	value = api.trim(tostring(value or ""))
-	if value == "" then
-		return self.map:del(section, self.option)
-	end
-	return Value.write(self, section, value)
-end
-o.remove = function(self, section)
-	return self.map:del(section, self.option)
-end
+o:value("clash.meta/v9.99.99", "Clash.Meta")
+o:value("Shadowrocket/9999 CFNetwork/3896.100.1.2.1 Darwin/27.0.0 iPhone19,7", "Shadowrocket")
+o:value("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0", "Edge for Linux")
+o:value("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edg/122.0.0.0", "Edge for Windows")
 
 o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"))
 o:value("", translate("Close(Not use)"))
@@ -319,38 +323,13 @@ for _, d in ipairs(iface) do
 	o3:value(d.name, d.label)
 end
 
-for _, v in pairs(nodes_table) do
+for k, v in pairs(nodes_table) do
 	if (v.type == "Xray" or v.type == "sing-box") and (not v.chain_proxy or v.chain_proxy == "") and v.add_mode ~= "2" then
 		o1:value(v.id, v.remark)
-		o1.group[#o1.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+		o1.group[#o1.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
 		o2:value(v.id, v.remark)
-		o2.group[#o2.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
+		o2.group[#o2.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
 	end
 end
-
-o = s:option(Flag, "sub_auto_dns", translate("Subscription Exclusive DNS"),
-	translate("Automatically use airport-specific DNS from Clash / Sing-Box subscriptions solely to resolve this subscription's node domains (generic public DNS servers are ignored)."))
-o.default = "1"
-o.rmempty = false
-
-o = s:option(Flag, "allowInsecure", translate("allowInsecure"))
-o.default = "0"
-o.rmempty = false
-o.description = translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped.")
-
-function m.on_before_save(self)
-	self:del(arg[1], "md5")
-	local scope_f = s.fields["_sub_filter_scope"]
-	local scope_val = scope_f and scope_f:formvalue(arg[1]) or "global"
-	if scope_val == "global" then
-		self:set(arg[1], "filter_keyword_mode", "5")
-	else
-		local d_val = self:get(arg[1], "filter_discard_list")
-		local k_val = self:get(arg[1], "filter_keep_list")
-		self:set(arg[1], "filter_keyword_mode", compute_filter_mode(d_val, k_val))
-	end
-end
-
-m:appendTemplate("/node_subscribe/js")
 
 return api.return_map(m)

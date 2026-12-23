@@ -1,0 +1,2650 @@
+<%
+local map = self.map
+local api = map.api
+local appname = map.config
+local is_js_luci = api.is_js_luci()
+local section_tag = is_js_luci and "div" or "fieldset"
+local global_enabled = map:get("@global[0]", "enabled") == "1"
+-%>
+<script src="<%=resource%>/view/<%=appname%>/Sortable.min.js"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>"></script>
+
+<style>
+/* Scoped strictly to #node_list so other CBI tables stay untouched */
+#node_list .cbi-section-table th,
+#node_list .cbi-section-table .th {
+	text-align: center;
+	vertical-align: middle;
+}
+
+#node_list .cbi-section-table th.pw-th-remark,
+#node_list .cbi-section-table .th.pw-th-remark {
+	text-align: left;
+}
+
+#node_list .cbi-section-table td,
+#node_list .cbi-section-table .td {
+	text-align: center;
+	vertical-align: middle;
+	word-break: keep-all;
+}
+
+#node_list .cbi-section-table td.pw-remark,
+#node_list .cbi-section-table .td.pw-remark {
+	text-align: left;
+}
+
+#node_list .cbi-section-table .td.cbi-section-actions {
+	text-align: right !important;
+}
+
+#node_list ._now_use_bg {
+	--pw-row-accent: var(--pw-accent, var(--v-accent, var(--primary-color-high, var(--brand, var(--primary, #2563eb)))));
+	background-color: var(--brand-subtle, var(--v-accent-soft, color-mix(in srgb, var(--pw-row-accent) 13%, transparent))) !important;
+}
+
+/* Inner protocol badge + node remark + optional active badge (preserves exact textContent for node_list_sort.js) */
+.pw-remark-main {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	line-height: 1.45;
+}
+
+.pw-proto-tag {
+	display: inline-flex;
+	align-items: center;
+	padding: 1px 7px;
+	border-radius: 5px;
+	font-size: 11.5px;
+	font-weight: 600;
+	line-height: 1.4;
+	background: var(--pw-sub-surface, rgba(127, 127, 127, 0.08));
+	border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
+	white-space: nowrap;
+	flex-shrink: 0;
+}
+
+.pw-proto-sep {
+	display: inline-block;
+	width: 0;
+	height: 0;
+	overflow: hidden;
+	opacity: 0;
+	font-size: 0;
+}
+
+.pw-node-name {
+	font-weight: 600;
+	word-break: break-word;
+}
+
+._now_use_bg .pw-node-name {
+	color: var(--pw-accent, #2563eb);
+}
+
+html[data-darkmode="true"] ._now_use_bg .pw-node-name,
+html[data-pw-dark="1"] ._now_use_bg .pw-node-name {
+	color: #60a5fa;
+}
+
+/* Latency pill links inside Ping / TCPing / URL Test cells */
+.ping a,
+.ping_value a,
+.tcping_value a {
+	text-decoration: none !important;
+	cursor: pointer;
+}
+
+.pw-lat-link {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.35;
+	white-space: nowrap;
+	color: inherit;
+	background: var(--pw-sub-surface, rgba(127, 127, 127, 0.07));
+	border: 1px solid transparent;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.pw-lat-link:hover {
+	background: var(--pw-sub-surface-hover, rgba(127, 127, 127, 0.14));
+	border-color: var(--pw-sub-border, rgba(127, 127, 127, 0.25));
+}
+
+.pw-lat-link.is-fast {
+	background: rgba(22, 163, 74, 0.13);
+	color: #15803d !important;
+}
+
+.pw-lat-link.is-mid {
+	background: rgba(217, 119, 6, 0.14);
+	color: #b45309 !important;
+}
+
+.pw-lat-link.is-err {
+	background: rgba(220, 38, 38, 0.13);
+	color: #dc2626 !important;
+}
+
+html[data-darkmode="true"] .pw-lat-link.is-fast,
+html[data-pw-dark="1"] .pw-lat-link.is-fast {
+	background: rgba(74, 222, 128, 0.18);
+	color: #4ade80 !important;
+}
+
+html[data-darkmode="true"] .pw-lat-link.is-mid,
+html[data-pw-dark="1"] .pw-lat-link.is-mid {
+	background: rgba(251, 191, 36, 0.20);
+	color: #fbbf24 !important;
+}
+
+html[data-darkmode="true"] .pw-lat-link.is-err,
+html[data-pw-dark="1"] .pw-lat-link.is-err {
+	background: rgba(248, 113, 113, 0.20);
+	color: #f87171 !important;
+}
+
+.node-wrapper {
+	align-items: center;
+	display: inline-flex !important;
+	gap: 4px;
+}
+
+.node-wrapper > .cbi-button {
+	margin: 0 !important;
+}
+
+.node-wrapper .drag-handle {
+	cursor: grab !important;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 19px;
+	font-weight: 400;
+	padding: 0 3px !important;
+	line-height: 1;
+	opacity: 0.6;
+	user-select: none;
+	align-self: stretch;
+	background-color: transparent;
+}
+
+.node-wrapper .drag-handle:hover {
+	opacity: 1;
+	background: transparent;
+}
+
+#cbi-<%=appname%>-nodes .pw-checkbox,
+#cbi-<%=appname%>-nodes th:nth-child(1) {
+	padding-right: 0;
+}
+
+#select_all_btn {
+	display: none;
+}
+
+@media screen and (max-width: 1152px) {
+	#node_list .cbi-section-table-row {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		justify-content: space-between;
+	}
+
+	#node_list .cbi-section-table-titles {
+		display: none !important;
+	}
+
+	#cbi-<%=appname%>-nodes .pw-checkbox,
+	#cbi-<%=appname%>-nodes th:nth-child(1) {
+		flex: 0 0 40px;
+		min-width: 0;
+	}
+
+	#cbi-<%=appname%>-nodes .pw-remark {
+		flex: 1 1 36%;
+		min-width: 0;
+	}
+
+	#cbi-<%=appname%>-nodes .pw-ping,
+	#cbi-<%=appname%>-nodes .pw-tcping,
+	#cbi-<%=appname%>-nodes .pw-urltest {
+		flex: 0 0 58px;
+		white-space: nowrap;
+		min-width: 0;
+	}
+
+	#node_list .pw-actions {
+		padding-top: 0 !important;
+		border-top-width: 0 !important;
+		flex: 1 1 350px;
+	}
+
+	#select_all_btn {
+		display: inline-block !important;
+	}
+}
+
+@media screen and (max-width: 500px) {
+	#node_list .node-wrapper {
+		gap: 2px;
+	}
+
+	#node_list .cbi-button,
+	#pw_nodelist_toolbar .cbi-button {
+		margin-left: 0 !important;
+		margin-right: 1px !important;
+	}
+
+	#node_list .pw-actions {
+		padding-left: 6px !important;
+		padding-right: 6px !important;
+	}
+}
+
+.sortable-chosen {
+	background-color: rgba(131, 191, 255, 0.22) !important;
+	opacity: 0.8;
+}
+
+.sortable-ghost {
+	background: rgba(59, 130, 246, 0.28) !important;
+}
+
+.dragging-row {
+	background-color: rgba(131, 191, 255, 0.55) !important;
+	box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14);
+}
+
+/* Node list action toolbar inside native .cbi-section */
+.pw-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 12px;
+}
+
+.pw-toolbar-btns {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.pw-toolbar-btns > .cbi-button {
+	margin: 0 !important;
+}
+
+.pw-nl-toggles {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 12px;
+	padding: 4px 12px;
+	border-radius: 999px;
+	background: var(--pw-sub-surface, rgba(100, 116, 139, 0.08));
+	border: 1px solid var(--pw-sub-border, rgba(100, 116, 139, 0.2));
+	font-size: 12.5px;
+	line-height: 1.4;
+}
+
+/* Sort headers & per-group filter bar (never overwrite select padding-right!) */
+th[data-pw-sort] {
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+}
+
+th[data-pw-sort]:hover {
+	text-decoration: underline;
+}
+
+.pw-sort-arrow {
+	display: inline-block;
+	min-width: 1em;
+	margin-left: 4px;
+	font-size: 90%;
+}
+
+.pw-sort-sub {
+	font-weight: normal;
+	font-size: 85%;
+	opacity: 0.85;
+	margin-left: 8px;
+	cursor: pointer;
+	text-decoration: underline dotted;
+	white-space: nowrap;
+}
+
+.pw-sort-sub.pw-sort-active {
+	opacity: 1;
+	font-weight: 700;
+	color: var(--pw-accent, inherit);
+}
+
+.pw-sort-note {
+	margin: 6px 12px;
+	padding: 6px 10px;
+	border-radius: 6px;
+	background: rgba(245, 158, 11, 0.14);
+	border: 1px solid rgba(245, 158, 11, 0.3);
+	font-size: 12.5px;
+}
+
+tr.pw-row-hidden {
+	display: none !important;
+}
+
+.pw-filter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.2));
+	background: var(--pw-sub-surface, rgba(127, 127, 127, 0.04));
+	font-size: 12.5px;
+}
+
+.pw-filter label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+	margin: 0;
+}
+
+.pw-filter select.cbi-input-select {
+	width: auto !important;
+	min-width: 96px;
+	max-width: 240px;
+	margin: 0 !important;
+}
+
+.pw-filter input[type="search"].cbi-input-text {
+	width: auto !important;
+	min-width: 140px;
+	max-width: 240px;
+	margin: 0 !important;
+}
+
+.pw-filter .cbi-button {
+	margin: 0 !important;
+}
+
+.pw-filter .pw-filter-count {
+	opacity: 0.78;
+}
+
+.pw-filter.pw-filter-on .pw-filter-count {
+	font-weight: 700;
+	opacity: 1;
+	color: var(--pw-accent, inherit);
+}
+
+.pw-node-addr {
+	font-size: 12px;
+	line-height: 1.35;
+	margin-top: 2px;
+	opacity: 0.68;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	word-break: break-all;
+}
+
+#node_list:not(.pw-show-node-addr) .pw-node-addr {
+	display: none !important;
+}
+
+/* Native modal cards in Node List */
+#nodes_link.cbi-input-textarea {
+	width: 100%;
+	min-height: 165px;
+	resize: vertical;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 12.5px;
+	box-sizing: border-box;
+}
+
+.pw-group-select {
+	width: 220px;
+	max-width: 100%;
+	text-align: left;
+}
+
+.pw-group-select > .cbi-dropdown,
+.pw-group-select > .cbi-input-text,
+.pw-group-select > .cbi-input-select {
+	width: 100% !important;
+	min-width: 0 !important;
+	max-width: 100% !important;
+	box-sizing: border-box;
+	margin: 0;
+}
+
+.cbi-section.pw-modal-card.pw-set-node-card {
+	width: min(440px, 100%);
+}
+
+.pw-set-node-target {
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
+	background: var(--pw-sub-surface, rgba(127, 127, 127, 0.06));
+	margin-bottom: 10px;
+	font-size: 13px;
+	line-height: 1.5;
+	word-break: break-word;
+}
+</style>
+
+<script type="text/javascript">
+<% if is_js_luci then -%>
+	var cbi_t = [];
+	function cbi_t_add(section, tab) {
+		var t = document.getElementById('tab.' + section + '.' + tab);
+		var c = document.getElementById('container.' + section + '.' + tab);
+
+		if( t && c ) {
+			cbi_t[section] = (cbi_t[section] || [ ]);
+			cbi_t[section][tab] = { 'tab': t, 'container': c, 'cid': c.id };
+		}
+	}
+
+	function cbi_t_switch(section, tab) {
+		if( cbi_t[section] && cbi_t[section][tab] ) {
+			if (section === "<%=appname%>.nodes" && typeof window.pwHydrateNodeGroup === "function") {
+				window.pwHydrateNodeGroup(tab);
+			}
+			dechecked_all_node();
+			var o = cbi_t[section][tab];
+			var h = document.getElementById('tab.' + section);
+			for( var tid in cbi_t[section] ) {
+				var o2 = cbi_t[section][tid];
+				if( o.tab.id != o2.tab.id ) {
+					o2.tab.className = o2.tab.className.replace(/(^| )cbi-tab( |$)/, " cbi-tab-disabled ");
+					o2.container.style.display = 'none';
+				}
+				else {
+					if(h) h.value = tab;
+					o2.tab.className = o2.tab.className.replace(/(^| )cbi-tab-disabled( |$)/, " cbi-tab ");
+					o2.container.style.display = 'block';
+				}
+			}
+		}
+		return false
+	}
+<%- else %>
+	(function() {
+		if (typeof(cbi_t_switch) === "function") {
+			const ori_cbi_t_switch = cbi_t_switch;
+			cbi_t_switch = function(section, tab) {
+				if (section === "<%=appname%>.nodes" && typeof window.pwHydrateNodeGroup === "function") {
+					window.pwHydrateNodeGroup(tab);
+				}
+				dechecked_all_node();
+				return ori_cbi_t_switch(section, tab);
+			};
+		}
+	})();
+<%- end %>
+</script>
+
+<script type="text/javascript">
+	//<![CDATA[
+	const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
+	const PW_LS_SHOW_ADDR = "kwl_nl_show_addr";
+	function pwReadLocalPref(key, defVal) {
+		try {
+			const v = window.localStorage && localStorage.getItem(key);
+			return (v === "0" || v === "1") ? v : defVal;
+		} catch (e) {
+			return defVal;
+		}
+	}
+	function pwWriteLocalPref(key, val) {
+		try {
+			if (window.localStorage) localStorage.setItem(key, val);
+		} catch (e) {}
+	}
+	let auto_detection_time = (pwReadLocalPref(PW_LS_AUTO_TCPING, "1") === "1") ? "tcping" : "0";
+	let show_node_info = pwReadLocalPref(PW_LS_SHOW_ADDR, "0");
+
+	function pwSetLatencyPill(dom, text, state) {
+		if (!dom) return;
+		dom.innerText = text;
+		dom.style.color = "";
+		dom.className = "pw-lat-link" + (state ? (" " + state) : "");
+	}
+
+	var ajax = {
+		list: [],
+		post: function(url, data, fn_success, timeout, fn_timeout) {
+			var xhr = new XMLHttpRequest();
+			var code = ajax.encode(data);
+			xhr.open("POST", url, true);
+			xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+
+			if (timeout && timeout > 1000) {
+				xhr.timeout = timeout;
+			}
+			if (fn_timeout) {
+				xhr.ontimeout = function() {
+					fn_timeout(xhr);
+				}
+			}
+			xhr.onreadystatechange = function() {
+				if(xhr.readyState == 4 && (xhr.status == 200 || xhr.status == 304)) {
+					var json = null;
+					if (xhr.getResponseHeader("Content-Type") == "application/json") {
+						try {
+							json = eval('(' + xhr.responseText + ')');
+						}
+						catch(e) {
+							json = null;
+						}
+					}
+					fn_success(xhr, json);
+				}
+			};
+			this.list.push(xhr);
+			xhr.send(code);
+		},
+		encode: function(obj) {
+			obj = obj ? obj : { };
+			obj['_'] = Math.random();
+
+			if (typeof obj == 'object')
+			{
+				var code = '';
+				for (var k in obj)
+					code += (code ? '&' : '') +
+						k + '=' + encodeURIComponent(obj[k]);
+				return code;
+			}
+			return obj;
+		},
+		abortAll: function() {
+			this.list.forEach(xhr => xhr.abort());
+			this.list = [];
+		}
+	};
+
+	function node_action(action, cbi_id, a) {
+		ajax.abortAll();
+		switch (action) {
+			case "add":
+				const master = document.getElementById("node_list");
+				const dom = master.getElementsByClassName("cbi-tab")[0];
+				const current_group = dom ? (dom.getAttribute("group_name") || "default") : "default";
+				window.location.href='<%=api.url("add_node")%>?redirect=1&group=' + encodeURIComponent(current_group);
+				break;
+			case "copy":
+				window.pwSaveNodeListReturnState && window.pwSaveNodeListReturnState(cbi_id);
+				window.location.href = '<%=api.url("copy_node")%>' + "?section=" + cbi_id;
+				break;
+			case "edit":
+				if (typeof window.pwOpenNodeQuickDrawer === "function") {
+					window.pwOpenNodeQuickDrawer(cbi_id);
+				} else {
+					window.location.href = '<%=api.url("node_config")%>/' + cbi_id;
+				}
+				break;
+			case "del":
+				const delExec = function() {
+					fetch('<%=api.url("delete_select_nodes")%>', {
+						method: "POST",
+						body: new URLSearchParams({ ids: cbi_id })
+					}).then(function(r) {
+						if (!r.ok) throw new Error();
+						const tr = document.getElementById("cbi-<%=appname%>-" + cbi_id);
+						if (tr) tr.remove();
+						update_select_state();
+						if (window.pwToast) window.pwToast("<%:Node deleted.%>", "ok");
+						if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+					}).catch(function() {
+						if (window.pwToast) window.pwToast("<%:Error%>", "err");
+					});
+				};
+				if (a && a.btn && typeof window.pwConfirmInline === "function") {
+					window.pwConfirmInline(a.btn, "<%:Confirm?%>", delExec);
+				} else {
+					delExec();
+				}
+				break;
+			case "row_top":
+				let btn = a.btn;
+				let group = a.group;
+				const row = btn.closest("tr");
+				if (!row) return;
+				const parent = row.parentNode;
+				let firstDataRow = parent.querySelector("tr:not(.cbi-section-table-titles)");
+				if (firstDataRow && firstDataRow !== row) {
+					parent.insertBefore(row, firstDataRow);
+					set_order(group);
+				}
+				break;
+			case "del_all":
+				if (typeof window.pwConfirmModal === "function") {
+					window.pwConfirmModal({
+						title: "<%:Clear all nodes%>",
+						message: "<%:Are you sure to clear all nodes?%> (<%:A local safety snapshot will be saved automatically before clearing.%>)",
+						confirmText: "<%:Clear all nodes%>",
+						cancelText: "<%:Cancel%>",
+						danger: true,
+						onConfirm: function() {
+							XHR.get('<%=api.url("clear_all_nodes")%>', null, function(x) {
+								if (x && x.status == 200) {
+									if (window.pwToast) window.pwToast("<%:All nodes cleared.%>", "ok");
+									window.pwRefreshNodeListInPlace();
+									if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+								} else if (window.pwToast) {
+									window.pwToast("<%:Error%>", "err");
+								}
+							});
+						}
+					});
+				}
+				break;
+			default:
+		}
+	}
+
+	function node_row_visible(el) {
+		if (window.pwNodeSort && typeof pwNodeSort.rowVisible === "function")
+			return pwNodeSort.rowVisible(el);
+		var row = el && el.closest ? el.closest("tr") : null;
+		return !row || !row.classList.contains("pw-row-hidden");
+	}
+
+	function set_select_all_state(sectionChecked) {
+		var visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+		if (!visibleContainer) return;
+		var nodes = visibleContainer.getElementsByClassName("nodes_select");
+		var selectAllChk = visibleContainer.querySelector(".nodes_select_all");
+		var selectAllBtn = document.getElementById("select_all_btn");
+		var visibleCount = 0;
+		for (var i = 0; i < nodes.length; i++) {
+			if (!node_row_visible(nodes[i])) {
+				nodes[i].checked = false;
+				continue;
+			}
+			nodes[i].checked = sectionChecked;
+			visibleCount++;
+		}
+		sectionChecked = sectionChecked && visibleCount > 0;
+		if (selectAllChk) {
+			selectAllChk.checked = sectionChecked;
+			selectAllChk.title = sectionChecked ? "<%:DeSelect all%>" : "<%:Select all%>";
+			selectAllChk.setAttribute("onclick", sectionChecked ? "dechecked_all_node(this)" : "checked_all_node(this)");
+		}
+		if (selectAllBtn) {
+			selectAllBtn.value = sectionChecked ? "<%:DeSelect all%>" : "<%:Select all%>";
+			selectAllBtn.setAttribute("onclick", sectionChecked ? "dechecked_all_node(this)" : "checked_all_node(this)");
+		}
+		if (typeof window.pwSyncBatchFloatBar === "function") window.pwSyncBatchFloatBar(sectionChecked ? visibleCount : 0);
+	}
+
+	function checked_all_node(btn) {
+		set_select_all_state(true);
+	}
+
+	function dechecked_all_node(btn) {
+		set_select_all_state(false);
+	}
+
+	function update_select_state() {
+		var visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+		if (!visibleContainer) return;
+		var nodes = visibleContainer.getElementsByClassName("nodes_select");
+		if (!nodes.length) return;
+		var selectAllChk = visibleContainer.querySelector(".nodes_select_all");
+		var selectAllBtn = document.getElementById("select_all_btn");
+		var checkedCount = 0;
+		var visibleCount = 0;
+		for (var i = 0; i < nodes.length; i++) {
+			if (!node_row_visible(nodes[i])) continue;
+			visibleCount++;
+			if (nodes[i].checked) checkedCount++;
+		}
+		var allChecked = visibleCount > 0 && checkedCount === visibleCount;
+		var title = allChecked ? "<%:DeSelect all%>" : "<%:Select all%>";
+		var onclickFunc = allChecked ? "dechecked_all_node(this)" : "checked_all_node(this)";
+
+		function updateElement(el) {
+			if (!el) return;
+			if ("checked" in el) el.checked = allChecked;
+			if ("title" in el) el.title = title;
+			if ("value" in el) el.value = title;
+			el.setAttribute("onclick", onclickFunc);
+		}
+
+		updateElement(selectAllChk);
+		updateElement(selectAllBtn);
+		if (typeof window.pwSyncBatchFloatBar === "function") window.pwSyncBatchFloatBar(checkedCount);
+	}
+
+	async function delete_select_nodes() {
+		const ids = [];
+		const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+		if (!visibleContainer) return;
+		const doms = visibleContainer.getElementsByClassName("nodes_select");
+		for (let i = 0; i < doms.length; i++) {
+			if (doms[i].checked && node_row_visible(doms[i])) {
+				ids.push(doms[i].getAttribute("cbid"));
+			}
+		}
+		if (!ids.length) {
+			if (window.pwToast) window.pwToast("<%:You no select nodes !%>", "warn");
+			return;
+		}
+		const runBatchDel = async function() {
+			ajax.abortAll();
+			try {
+				const response = await fetch('<%=api.url("delete_select_nodes")%>', {
+					method: 'POST',
+					body: new URLSearchParams({ ids: ids.join() })
+				});
+				if (!response.ok) throw new Error(response.status);
+				ids.forEach(function(nid) {
+					const tr = document.getElementById("cbi-<%=appname%>-" + nid);
+					if (tr) tr.remove();
+				});
+				if (window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
+				update_select_state();
+				if (window.pwToast) window.pwToast("<%:Deleted%> (" + ids.length + ")", "ok");
+				if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+			} catch (error) {
+				if (window.pwToast) window.pwToast("<%:Error%>", "err");
+			}
+		};
+		if (typeof window.pwConfirmModal === "function") {
+			window.pwConfirmModal({
+				title: "<%:Delete select nodes%> (" + ids.length + ")",
+				message: "<%:Are you sure to delete select nodes?%>",
+				confirmText: "<%:Delete%>",
+				cancelText: "<%:Cancel%>",
+				danger: true,
+				onConfirm: runBatchDel
+			});
+		} else if (confirm('<%:Are you sure to delete select nodes?%>')) {
+			runBatchDel();
+		}
+	}
+
+	function get_address_full(id) {
+		var address = (document.getElementById("cbid.<%=appname%>." + id + ".address") || {}).value || "";
+		var port = (document.getElementById("cbid.<%=appname%>." + id + ".port") || {}).value || "";
+		var reg = /[\u4E00-\u9FFF]+/;
+		address = !reg.test(address) ? address : "";
+		return { address: address, port: port };
+	}
+
+	function get_node_order(group) {
+		let table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
+		if (!table) {
+			return;
+		}
+		let rows = table.querySelectorAll("tr.cbi-section-table-row");
+		if (!rows || rows.length === 0) {
+			if (window._pwNodeGroupsMap && Array.isArray(window._pwNodeGroupsMap[group])) {
+				return window._pwNodeGroupsMap[group].map(function(n) { return n[".name"]; });
+			}
+			return;
+		}
+		var ids = [];
+		rows.forEach(function(row) {
+			var id = row.id.replace("cbi-<%=appname%>-", "");
+			ids.push(id);
+		});
+		return ids;
+	}
+
+	function set_order(group) {
+		let table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
+		if (!table) {
+			alert("<%:No table!%>");
+			return;
+		}
+		let rows = table.querySelectorAll("tr.cbi-section-table-row");
+		if (!rows || rows.length === 0) {
+			alert("<%:No nodes!%>");
+			return;
+		}
+		let ids = [];
+		rows.forEach(function(row) {
+			let id = row.id.replace("cbi-<%=appname%>-", "");
+			ids.push(id);
+		});
+		const input_order = document.getElementsByName(`group.order.${group}`)[0];
+		input_order.value = ids.join(" ");
+		if (typeof window.pwMarkFormDirty === "function") window.pwMarkFormDirty("group.order." + group);
+	}
+
+	function get_now_use_node() {
+		XHR.get('<%=api.url("get_now_use_node")%>', null,
+			function(x, result) {
+				var id = result && result["global"];
+				if (id) {
+					var dom = document.getElementById("cbi-<%=appname%>-" + id);
+					if (dom) {
+						dom.title = "<%:Currently using node%>";
+						dom.classList.add("_now_use_bg");
+						var mainRow = dom.querySelector(".pw-remark-main");
+						if (mainRow && !mainRow.querySelector(".pw-inuse-pill")) {
+							var badge = document.createElement("span");
+							badge.className = "pw-pill pw-pill-green pw-inuse-pill";
+							badge.innerHTML = '<span class="pw-pill-dot"></span><%:Using...%>';
+							mainRow.appendChild(badge);
+						}
+					}
+				}
+			}
+		);
+	}
+
+	function urltest_node(cbi_id, dom, onDone) {
+		if (dom.dataset.busy == "1" || !cbi_id) {
+			if (typeof onDone === "function") onDone();
+			return;
+		}
+		dom.dataset.busy = "1";
+		dom.title = "<%:HTTP request latency, for reference only%>";
+		pwSetLatencyPill(dom, "<%:Check...%>", "");
+		XHR.get('<%=api.url("urltest_node")%>', {
+				id: cbi_id
+			},
+			function(x, result) {
+				let state = "is-err";
+				let text = "<%:Error%>";
+				if (x && x.status == 200 && result) {
+					if (result.use_time == null || String(result.use_time).trim() == "") {
+						text = result.http_code >= 400 ? "HTTP " + result.http_code : "<%:Timeout%>";
+					} else {
+						let use_time = parseInt(result.use_time);
+						if (use_time < 1000)
+							state = "is-fast";
+						else if (use_time < 2000)
+							state = "is-mid";
+						text = use_time + " ms";
+						dom.title += "\n<%:Initial handshake time%>: " + result.handshake_time + " ms";
+					}
+				}
+				pwSetLatencyPill(dom, text, state);
+				dom.dataset.busy = "0";
+				if (typeof onDone === "function") onDone();
+			}
+		);
+	}
+
+	let _batchUrlTestState = null;
+	function urltest_visible_nodes(btn) {
+		if (_batchUrlTestState && _batchUrlTestState.running) {
+			_batchUrlTestState.stop = true;
+			return;
+		}
+		const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+		if (!visibleContainer) return;
+		const rows = Array.from(visibleContainer.querySelectorAll("tr.cbi-section-table-row")).filter(r => !r.classList.contains("pw-row-hidden"));
+		const checkedRows = rows.filter(r => {
+			const chk = r.querySelector(".nodes_select");
+			return chk && chk.checked;
+		});
+		const targetRows = checkedRows.length > 0 ? checkedRows : rows;
+		const tasks = [];
+		targetRows.forEach(r => {
+			const id = r.id.replace("cbi-<%=appname%>-", "");
+			const link = r.querySelector("td.pw-urltest a");
+			if (id && link) tasks.push({ id: id, dom: link });
+		});
+		if (tasks.length === 0) return;
+		const origLabel = btn.dataset.origLabel || btn.value;
+		btn.dataset.origLabel = origLabel;
+		const state = { running: true, stop: false, done: 0, total: tasks.length, idx: 0, active: 0 };
+		_batchUrlTestState = state;
+		const updateBtn = () => {
+			btn.value = "<%:Stop Test%> (" + state.done + "/" + state.total + ")";
+		};
+		const finishIfDone = () => {
+			if (state.active === 0 && (state.stop || state.idx >= state.total)) {
+				state.running = false;
+				btn.value = origLabel;
+			}
+		};
+		const nextTask = () => {
+			if (state.stop || state.idx >= state.total) {
+				finishIfDone();
+				return;
+			}
+			const item = tasks[state.idx++];
+			state.active++;
+			urltest_node(item.id, item.dom, function() {
+				state.active--;
+				state.done++;
+				if (state.running) updateBtn();
+				nextTask();
+			});
+		};
+		updateBtn();
+		const workers = Math.min(4, tasks.length);
+		for (let w = 0; w < workers; w++) {
+			nextTask();
+		}
+	}
+
+	function readCachedTcping(address, port) {
+		if (!address || !port) return null;
+		try {
+			const raw = window.localStorage && localStorage.getItem("tcping:" + address + ":" + port);
+			if (!raw) return null;
+			const obj = JSON.parse(raw);
+			if (obj && obj.savetime && (Date.now() - obj.timestamp) < obj.savetime) {
+				return obj;
+			}
+			localStorage.removeItem("tcping:" + address + ":" + port);
+		} catch (e) {}
+		return null;
+	}
+
+	function saveCachedPing(type, address, port, val) {
+		if ((type !== "tcping" && type !== "icmp") || !address) return;
+		try {
+			if (!window.localStorage) return;
+			localStorage.setItem(type + ":" + address + ":" + port, JSON.stringify({
+				timestamp: Date.now(),
+				savetime: (val >= 0 ? 150 : 60) * 1000,
+				value: val
+			}));
+		} catch (e) {}
+	}
+
+	function ping_node(cbi_id, dom, type, onDone) {
+		if (!dom || dom.dataset.busy == "1" || !cbi_id) {
+			if (typeof onDone === "function") onDone();
+			return;
+		}
+		const full = get_address_full(cbi_id);
+		if ((type == "icmp" && full.address != "" ) || (type == "tcping" && full.address != "" && full.port != "")) {
+			dom.dataset.busy = "1";
+			pwSetLatencyPill(dom, "<%:Check...%>", "");
+			XHR.get('<%=api.url("ping_node")%>', {
+					address: full.address,
+					port: full.port,
+					type: type
+				},
+				function(x, result) {
+					let state = "is-err";
+					let text = "<%:Error%>";
+					if (x && x.status == 200 && result) {
+						if (result.ping == null || String(result.ping).trim() == "") {
+							text = "<%:Timeout%>";
+							saveCachedPing(type, full.address, full.port, -1);
+						} else {
+							var ping = parseInt(result.ping, 10);
+							if (ping < 100)
+								state = "is-fast";
+							else if (ping < 200)
+								state = "is-mid";
+							text = result.ping + " ms";
+							saveCachedPing(type, full.address, full.port, ping);
+						}
+					}
+					pwSetLatencyPill(dom, text, state);
+					dom.dataset.busy = "0";
+					if (typeof onDone === "function") onDone();
+				}
+			);
+		} else {
+			if (typeof onDone === "function") onDone();
+		}
+	}
+
+	let _batchTcpingState = null;
+	function tcping_visible_nodes(btn) {
+		if (_batchTcpingState && _batchTcpingState.running) {
+			_batchTcpingState.stop = true;
+			return;
+		}
+		const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+		if (!visibleContainer) return;
+		const rows = Array.from(visibleContainer.querySelectorAll("tr.cbi-section-table-row")).filter(r => !r.classList.contains("pw-row-hidden"));
+		const checkedRows = rows.filter(r => {
+			const chk = r.querySelector(".nodes_select");
+			return chk && chk.checked;
+		});
+		const targetRows = checkedRows.length > 0 ? checkedRows : rows;
+		const tasks = [];
+		targetRows.forEach(r => {
+			const id = r.id.replace("cbi-<%=appname%>-", "");
+			const full = get_address_full(id);
+			const link = r.querySelector("td.pw-tcping a");
+			if (id && full.address && full.port && link) {
+				tasks.push({ id: id, dom: link });
+			}
+		});
+		if (tasks.length === 0) return;
+		const origLabel = btn.dataset.origLabel || btn.value;
+		btn.dataset.origLabel = origLabel;
+		const state = { running: true, stop: false, done: 0, total: tasks.length, idx: 0, active: 0 };
+		_batchTcpingState = state;
+		const updateBtn = () => {
+			btn.value = "<%:Stop Test%> (" + state.done + "/" + state.total + ")";
+		};
+		const finishIfDone = () => {
+			if (state.active === 0 && (state.stop || state.idx >= state.total)) {
+				state.running = false;
+				btn.value = origLabel;
+			}
+		};
+		const nextTask = () => {
+			if (state.stop || state.idx >= state.total) {
+				finishIfDone();
+				return;
+			}
+			const item = tasks[state.idx++];
+			state.active++;
+			ping_node(item.id, item.dom, "tcping", function() {
+				state.active--;
+				state.done++;
+				if (state.running) updateBtn();
+				nextTask();
+			});
+		};
+		updateBtn();
+		const workers = Math.min(8, tasks.length);
+		for (let w = 0; w < workers; w++) {
+			nextTask();
+		}
+	}
+
+	function toggle_show_node_addr(chk) {
+		show_node_info = (chk && chk.checked) ? "1" : "0";
+		pwWriteLocalPref(PW_LS_SHOW_ADDR, show_node_info);
+		const root = document.getElementById("node_list");
+		if (root) {
+			root.classList.toggle("pw-show-node-addr", show_node_info === "1");
+		}
+	}
+
+	function toggle_auto_tcping(chk) {
+		const on = !!(chk && chk.checked);
+		pwWriteLocalPref(PW_LS_AUTO_TCPING, on ? "1" : "0");
+		auto_detection_time = on ? "tcping" : "0";
+		if (on) {
+			const spans = document.getElementsByClassName("tcping_value");
+			for (let i = 0; i < spans.length; i++) {
+				const a = spans[i].firstElementChild;
+				if (a && a.innerText.trim() === "<%:Test%>") {
+					pwSetLatencyPill(a, "---", "");
+				}
+			}
+			pingAllNodes();
+		} else {
+			ajax.abortAll();
+			const spans = document.getElementsByClassName("tcping_value");
+			for (let i = 0; i < spans.length; i++) {
+				const cbi_id = spans[i].getAttribute("cbiid");
+				const a = spans[i].firstElementChild;
+				if (a && a.innerText.trim() === "---") {
+					pwSetLatencyPill(a, "<%:Test%>", "");
+					a.onclick = function () {
+						ping_node(cbi_id, this, "tcping");
+					};
+				}
+			}
+		}
+	}
+
+	function pingAllNodes(scopeGroup) {
+		if (auto_detection_time == "icmp" || auto_detection_time == "tcping") {
+			const now = Date.now();
+			const nodes = [];
+			let scopeRoot = document;
+			if (scopeGroup) {
+				scopeRoot = document.getElementById("container.<%=appname%>.nodes." + scopeGroup) || document;
+			}
+			const ping_value = scopeRoot.getElementsByClassName(auto_detection_time == "tcping" ? 'tcping_value' : 'ping_value');
+			for (let i = 0; i < ping_value.length; i++) {
+				const cbi_id = ping_value[i].getAttribute("cbiid");
+				const full = get_address_full(cbi_id);
+				if ((auto_detection_time == "icmp" && full.address != "" ) || (auto_detection_time == "tcping" && full.address != "" && full.port != "")) {
+					let flag = false;
+					for (let j = 0; j < nodes.length; j++) {
+						if (nodes[j].address == full.address && nodes[j].port == full.port) {
+							nodes[j].indexs = nodes[j].indexs + "," + i;
+							flag = true;
+							break;
+						}
+					}
+					if (flag)
+						continue;
+
+					const cacheData = JSON.parse(localStorage.getItem(auto_detection_time + ":" + full.address + ":" + full.port));
+					if (cacheData && cacheData.savetime && (now - cacheData.timestamp) < cacheData.savetime) {
+						const a = ping_value[i].firstElementChild;
+						let state = "is-err";
+						let txt = "<%:Timeout%>";
+						if (cacheData.value >= 0) {
+							txt = cacheData.value + " ms";
+							if (cacheData.value < 100)
+								state = "is-fast";
+							else if (cacheData.value < 200)
+								state = "is-mid";
+						}
+						pwSetLatencyPill(a, txt, state);
+						a.onclick = function () {
+							ping_node(cbi_id, this, auto_detection_time);
+						};
+					} else {
+						localStorage.removeItem(auto_detection_time + ":" + full.address + ":" + full.port);
+						nodes.push({
+							indexs: i + "",
+							address: full.address,
+							port: full.port
+						});
+					}
+				}
+			}
+
+			const _xhr = (index) => {
+				return new Promise((res) => {
+					const dom = nodes[index];
+					if (!dom) { res(); return; }
+					ajax.post('<%=api.url("ping_node")%>', {
+						index: dom.indexs,
+						address: dom.address,
+						port: dom.port,
+						type: auto_detection_time
+					},
+					function(x, result) {
+						if (x && x.status == 200 && result) {
+							let strs = dom.indexs.split(",");
+							for (let i = 0; i < strs.length; i++) {
+								const a = ping_value[strs[i]].firstElementChild;
+								const cbi_id = ping_value[strs[i]].getAttribute("cbiid");
+								let state = "is-err";
+								let text = "<%:Timeout%>";
+								if (result.ping !== null && result.ping.trim() !== "") {
+									let ping = parseInt(result.ping);
+									const cache_data = {
+										dom_id: strs[i],
+										timestamp: Date.now(),
+										savetime: 150 * 1000,
+										value: ping
+									};
+									localStorage.setItem(auto_detection_time + ":" + dom.address + ":" + dom.port, JSON.stringify(cache_data));
+									text = result.ping + " ms";
+									if (ping < 100)
+										state = "is-fast";
+									else if (ping < 200)
+										state = "is-mid";
+								} else {
+									const cache_data = {
+										dom_id: strs[i],
+										timestamp: Date.now(),
+										savetime: 60 * 1000,
+										value: -1
+									};
+									localStorage.setItem(auto_detection_time + ":" + dom.address + ":" + dom.port, JSON.stringify(cache_data));
+								}
+								pwSetLatencyPill(a, text, state);
+								a.onclick = function () {
+									ping_node(cbi_id, this, auto_detection_time);
+								};
+							}
+						}
+						res();
+					},
+					5000,
+					function(x) {
+						let strs = dom.indexs.split(",");
+						for (let i = 0; i < strs.length; i++) {
+							const a = ping_value[strs[i]].firstElementChild;
+							const cbi_id = ping_value[strs[i]].getAttribute("cbiid");
+							pwSetLatencyPill(a, "<%:Timeout%>", "is-err");
+							a.onclick = function () {
+								ping_node(cbi_id, this, auto_detection_time);
+							};
+						}
+						res();
+					}
+				);
+				})
+			}
+
+			let task = -1;
+			const thread = () => {
+				task = task + 1
+				if (nodes[task]) {
+					_xhr(task).then(thread);
+				}
+			}
+			for (let i = 0; i < 20; i++) {
+				thread()
+			}
+		}
+	}
+
+	function initSortableForTable(table) {
+		if (!table) return null;
+		let group = table.id.replace("cbi-<%=appname%>-nodes-", "").replace("-table", "")
+		var root = table.querySelector('tbody') || table;
+		if (root._sortable_initialized) return root._sortable_instance;
+		root._sortable_initialized = true;
+		var opts = {
+			handle: ".drag-handle",
+			draggable: "tr.cbi-section-table-row",
+			animation: 150,
+			ghostClass: "dragging-row",
+			fallbackOnBody: true,
+			forceFallback: false,
+			swapThreshold: 0.65,
+			onEnd: function (evt) {
+				set_order(group);
+			}
+		};
+		try {
+			var instance = Sortable.create(root, opts);
+			root._sortable_instance = instance;
+			return instance;
+		} catch (err) {
+			root._sortable_initialized = false;
+			console.error("Sortable init failed:", err);
+			return null;
+		}
+	}
+
+	function escape_html(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({
+			"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+		}[c]));
+	}
+</script>
+
+<script type="text/javascript">
+	//<![CDATA[
+	function normalize_group_name(value, groups) {
+		const name = value.trim();
+		return groups.find(group => group.toLowerCase() === name.toLowerCase()) || name;
+	}
+
+	function init_group_dropdown(div_id) {
+		const container = document.getElementById(div_id);
+		if (!container || container._group_ready || container._group_loading) return;
+		const tabs = document.querySelector("#node_list .cbi-tabmenu");
+		if (!tabs) {
+			setTimeout(() => init_group_dropdown(div_id), 50);
+			return;
+		}
+
+		const choices = { "default": "<%:default%>" };
+		const groups = ["default"];
+		tabs.querySelectorAll("li[group_name]").forEach(function(tab) {
+			const group = tab.getAttribute("group_name");
+			if (group !== "default" && !groups.includes(group)) {
+				choices[group] = group;
+				groups.push(group);
+			}
+		});
+		const input = container.querySelector("input");
+		<% if is_js_luci then -%>
+		container._group_loading = true;
+		L.require("ui").then(function(ui) {
+			const widget = new ui.Dropdown("default", choices, {
+				id: input.id,
+				name: input.name,
+				multiple: false,
+				optional: false,
+				create: true,
+				sort: groups,
+				custom_placeholder: "-- <%:custom%> --"
+			});
+			const dropdown = widget.render();
+			dropdown.addEventListener("keydown", function(e) {
+				if (!e.target.classList.contains("create-item-input") ||
+					(e.key !== "Enter" && e.keyCode !== 13)) return;
+				if (e.isComposing) {
+					e.stopPropagation();
+					return;
+				}
+				const values = Array.from(dropdown.querySelectorAll("ul.dropdown > li[data-value]:not([unselectable])"), li => li.dataset.value);
+				e.target.value = normalize_group_name(e.target.value, values);
+				if (!e.target.value) {
+					e.preventDefault();
+					e.stopPropagation();
+				}
+			}, true);
+			const customInput = dropdown.querySelector(".create-item-input");
+			customInput.parentNode.removeAttribute("data-value");
+			customInput.setAttribute("inputmode", "text");
+			customInput.setAttribute("enterkeyhint", "done");
+			dropdown.addEventListener("cbi-dropdown-change", function() {
+				customInput.value = "";
+			});
+			container.replaceChild(dropdown, input);
+			container._group_widget = widget;
+			container._group_ready = true;
+			container._group_loading = false;
+		}).catch(function(error) {
+			container._group_loading = false;
+			console.error("Group dropdown init failed:", error);
+			alert("<%:Error%>");
+		});
+		<% else -%>
+		input.disabled = false;
+		input.addEventListener("blur", function() {
+			input.value = normalize_group_name(input.value, groups) || "default";
+		});
+		input.addEventListener("keydown", function(e) {
+			if ((e.key === "Enter" || e.keyCode === 13) && !e.isComposing) {
+				e.preventDefault();
+				e.stopPropagation();
+				input.blur();
+			}
+		});
+		cbi_combobox_init(input.id, choices, "<%:default%>", "-- <%:custom%> --");
+		container._group_ready = true;
+		<% end -%>
+	}
+
+	function get_group_value(div_id) {
+		const container = document.getElementById(div_id);
+		return (container._group_widget ? container._group_widget.getValue() : container.querySelector("input").value) || "default";
+	}
+
+	function close_group_dropdown(div_id) {
+		const container = document.getElementById(div_id);
+		if (!container) return;
+		const dropdown = container.querySelector(".cbi-dropdown[open]");
+		if (dropdown) dropdown.dispatchEvent(new CustomEvent("cbi-dropdown-close"));
+		const input = container.querySelector(".create-item-input");
+		if (input) input.value = "";
+	}
+
+	let pwOmniTimer = null;
+	let pwOmniClassified = null;
+
+	window.pwOpenOmniboxImport = function() {
+		add_link_div.open();
+	};
+
+	const add_link_div = {
+		open() {
+			if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+			const wrap = document.getElementById("add_link_modal_mask");
+			if (wrap) wrap.classList.add("is-open");
+			document.body.style.overflow = "hidden";
+			init_group_dropdown("addlink_group_custom");
+			const ta = document.getElementById("nodes_link");
+			if (ta) {
+				ta.focus();
+				this.schedulePreview();
+			}
+		},
+		close() {
+			close_group_dropdown("addlink_group_custom");
+			const wrap = document.getElementById("add_link_modal_mask");
+			if (wrap) wrap.classList.remove("is-open");
+			document.body.style.overflow = "";
+		},
+		loadFile(file) {
+			if (!file) return;
+			const reader = new FileReader();
+			reader.onload = function(ev) {
+				const ta = document.getElementById("nodes_link");
+				if (ta) {
+					ta.value = String(ev.target.result || "");
+					add_link_div.schedulePreview();
+				}
+			};
+			reader.readAsText(file);
+		},
+		schedulePreview() {
+			if (pwOmniTimer) clearTimeout(pwOmniTimer);
+			pwOmniTimer = setTimeout(function() { add_link_div.runPreview(); }, 220);
+		},
+		runPreview() {
+			const ta = document.getElementById("nodes_link");
+			const badgeBox = document.getElementById("pw_omni_preview_bar");
+			const subNameRow = document.getElementById("pw_omni_sub_remark_row");
+			const grpRow = document.getElementById("pw_omni_group_row");
+			if (!ta || !badgeBox) return;
+			const txt = ta.value.trim();
+			if (!txt) {
+				pwOmniClassified = null;
+				badgeBox.style.display = "none";
+				if (subNameRow) subNameRow.style.display = "none";
+				if (grpRow) grpRow.style.display = "";
+				return;
+			}
+			const fd = new FormData();
+			fd.append("mode", "preview");
+			fd.append("content", txt);
+			fetch('<%=api.url("smart_import")%>', { method: "POST", body: fd })
+				.then(function(r) { return r.json(); })
+				.then(function(res) {
+					pwOmniClassified = res;
+					badgeBox.style.display = "block";
+					if (res && res.ok && res.kind === "subscription") {
+						badgeBox.innerHTML = '<span class="pw-pill pw-pill-blue">📡 <%:Detected Subscription URL%>' + (res.unwrapped ? ' (<%:Protocol Unwrapped%>)' : '') + '</span> '
+							+ '<code style="font-size:11.5px;word-break:break-all;">' + escape_html(res.url) + '</code>';
+						if (subNameRow) {
+							subNameRow.style.display = "";
+							const rInp = document.getElementById("pw_omni_sub_remark");
+							if (rInp && !rInp.dataset.userEdited) rInp.value = res.name || "";
+						}
+						if (grpRow) grpRow.style.display = "none";
+					} else if (res && res.ok && res.kind === "nodes") {
+						let extra = (res.provider_count > 0) ? (' + ' + res.provider_count + ' proxy-providers') : '';
+						badgeBox.innerHTML = '<span class="pw-pill pw-pill-green">🧩 ' + escape_html(res.format || "Nodes") + ' · ' + (res.count || 0) + ' <%:nodes%>' + escape_html(extra) + '</span>'
+							+ (res.samples && res.samples.length ? (' <span style="font-size:11.5px;opacity:0.75;">(' + escape_html(res.samples.slice(0, 3).join(", ")) + (res.count > 3 ? "…" : "") + ')</span>') : '');
+						if (subNameRow) subNameRow.style.display = "none";
+						if (grpRow) grpRow.style.display = "";
+					} else {
+						badgeBox.innerHTML = '<span class="pw-pill pw-pill-amber">' + escape_html((res && res.message) || "<%:Unrecognized format%>") + '</span>';
+					}
+				})
+				.catch(function() {});
+		},
+		add_node() {
+			let nodes_link = document.getElementById("nodes_link").value.replace(/\r\n|\r/g, "\n").trim();
+			if (!nodes_link) {
+				document.getElementById("nodes_link").focus();
+				return;
+			}
+			if (pwOmniClassified && pwOmniClassified.ok && pwOmniClassified.kind === "subscription") {
+				const rInp = document.getElementById("pw_omni_sub_remark");
+				const subRemark = (rInp && rInp.value.trim()) || pwOmniClassified.name || "";
+				const fd = new FormData();
+				fd.append("mode", "apply");
+				fd.append("content", nodes_link);
+				fd.append("remark", subRemark);
+				fetch('<%=api.url("smart_import")%>', { method: "POST", body: fd })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (res && res.ok && res.sub_id) {
+							add_link_div.close();
+							if (typeof window.ManualSubscribe === "function") {
+								window.ManualSubscribe(res.sub_id);
+							} else {
+								XHR.get('<%=api.url("subscribe_manual")%>', { section: res.sub_id }, function() {
+									if (window.pwOpenSubscribeModal) {
+										window.pwOpenSubscribeModal({
+											redirectUrl: '<%=api.url("node_list")%>',
+											onClose: function() { window.location.href = '<%=api.url("node_list")%>'; }
+										});
+									} else {
+										window.location.href = '<%=api.url("node_list")%>';
+									}
+								});
+							}
+						} else {
+							alert((res && res.message) || "<%:Error%>");
+						}
+					});
+				return;
+			}
+
+			const group = get_group_value("addlink_group_custom");
+			if (pwOmniClassified && pwOmniClassified.ok && pwOmniClassified.kind === "nodes" && pwOmniClassified.format !== "URI") {
+				this.close();
+				const dom = document.getElementById('modal-mask');
+				dom.classList.add('is-open');
+				dom.innerHTML = '<div class="cbi-section pw-modal-card" style="width:auto;padding:16px 24px;font-weight:600;"><%:Processing, please wait…%></div>';
+				const fd = new FormData();
+				fd.append("mode", "apply");
+				fd.append("content", nodes_link);
+				fd.append("group", group);
+				fetch('<%=api.url("smart_import")%>', { method: "POST", body: fd })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						dom.innerHTML = '';
+						dom.classList.remove('is-open');
+						if (res && res.ok) {
+							if (window.pwToast) window.pwToast("<%:Nodes imported.%> (" + (res.count || 0) + ")", "ok");
+							window.pwRefreshNodeListInPlace(res.group || group);
+							if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+						} else if (window.pwToast) {
+							window.pwToast((res && res.message) || "<%:Error%>", "err");
+						}
+					})
+					.catch(function(e) {
+						dom.innerHTML = '';
+						dom.classList.remove('is-open');
+						alert(e.message || "<%:Error%>");
+					});
+				return;
+			}
+
+			const isYaml = /(^|\n)\s*(proxies|proxy-providers)\s*:/m.test(nodes_link);
+			if (!isYaml && nodes_link.charAt(0) !== "{") {
+				nodes_link = nodes_link.replace(/\t/g, "").replace(/<[^>]*>/g, "").trim();
+				nodes_link = decodeIfBase64(nodes_link);
+			}
+			if (isYaml || nodes_link.charAt(0) === "{" || nodes_link.indexOf("://") !== -1) {
+				this.close();
+				this.ajax_add_node(nodes_link, group);
+			} else {
+				if (window.pwToast) window.pwToast("<%:Please enter the correct link.%>", "warn");
+			}
+		},
+		ajax_add_node(link, group) {
+			const dom = document.getElementById('modal-mask');
+			dom.classList.add('is-open');
+			dom.innerHTML = '<div class="cbi-section pw-modal-card" style="width:auto;padding:16px 24px;font-weight:600;"><%:Processing, please wait…%></div>';
+			const chunkSize = 1000;
+			const totalChunks = Math.ceil(link.length / chunkSize);
+			let currentChunk = 0;
+			function sendNextChunk() {
+				const chunk = link.substring(currentChunk * chunkSize, (currentChunk + 1) * chunkSize);
+				const formData = new FormData();
+				formData.append("chunk", chunk);
+				formData.append("chunk_index", currentChunk);
+				formData.append("total_chunks", totalChunks);
+				formData.append("group", group);
+				formData.append("auto_start", "0");
+				ajax.abortAll();
+				fetch('<%=api.url("quick_setup")%>', { method: "POST", body: formData })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (!res || res.code !== 1) {
+							dom.innerHTML = '';
+							dom.classList.remove('is-open');
+							alert((res && res.data && res.data.message) ? res.data.message : "<%:Error%>");
+							return;
+						}
+						currentChunk++;
+						if (currentChunk < totalChunks) {
+							sendNextChunk();
+						} else if (res.data && res.data.mode === "subscribe" && window.pwOpenSubscribeModal) {
+							dom.innerHTML = '';
+							dom.classList.remove('is-open');
+							add_link_div.close();
+							window.pwOpenSubscribeModal({
+								redirectUrl: (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>',
+								goText: "<%:View Node List%>",
+								doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
+								warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
+								onClose: function(done) {
+									if (done) {
+										if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+										if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace();
+										else location.reload();
+									}
+								}
+							});
+						} else {
+							window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("node_list")%>';
+						}
+					})
+					.catch(function() {
+						dom.innerHTML = '';
+						dom.classList.remove('is-open');
+						alert("<%:Network Error%>");
+					});
+			}
+			sendNextChunk();
+		}
+	};
+
+	const reassign_group_div = {
+		open() {
+			const ids = [];
+			const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+			if (!visibleContainer) return;
+			const doms = visibleContainer.getElementsByClassName("nodes_select");
+			if (doms && doms.length > 0) {
+				for (let i = 0 ; i < doms.length; i++) {
+					if (doms[i].checked && node_row_visible(doms[i])) {
+						ids.push(doms[i].getAttribute("cbid"))
+					}
+				}
+				if (ids.length > 0) {
+					if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+					const wrap = document.getElementById("reassign_group_modal_mask");
+					if (wrap) wrap.classList.add("is-open");
+					document.body.style.overflow = "hidden";
+					init_group_dropdown("reassign_group_custom");
+				} else {
+					if (window.pwToast) window.pwToast("<%:You no select nodes !%>", "warn");
+				}
+			}
+		},
+		close() {
+			close_group_dropdown("reassign_group_custom");
+			const wrap = document.getElementById("reassign_group_modal_mask");
+			if (wrap) wrap.classList.remove("is-open");
+			document.body.style.overflow = "";
+		},
+		action() {
+			const ids = [];
+			const group = get_group_value("reassign_group_custom");
+			const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+			if (!visibleContainer) return;
+			const doms = visibleContainer.getElementsByClassName("nodes_select");
+			if (doms && doms.length > 0) {
+				for (let i = 0 ; i < doms.length; i++) {
+					if (doms[i].checked && node_row_visible(doms[i])) {
+						ids.push(doms[i].getAttribute("cbid"))
+					}
+				}
+				if (ids.length > 0) {
+					ajax.abortAll();
+					XHR.get('<%=api.url("reassign_group")%>', {
+						group: group,
+						ids: ids.join(",")
+					},
+					function(x, data) {
+						if (x && x.status == 200) {
+							reassign_group_div.close();
+							if (window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
+							if (window.pwToast) window.pwToast("<%:Group updated.%>", "ok");
+							window.pwRefreshNodeListInPlace(group);
+							if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+						} else if (window.pwToast) {
+							window.pwToast("<%:Error%>", "err");
+						}
+					});
+				}
+			}
+		}
+	};
+
+	window._pwNodeListGlobalEnabled = <%=global_enabled and "true" or "false"%>;
+
+	const dup_nodes_div = {
+		open() {
+			if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+			const wrap = document.getElementById("dup_nodes_modal_mask");
+			const body = document.getElementById("dup_nodes_modal_body");
+			const btn = document.getElementById("dup_nodes_confirm_btn");
+			if (!wrap || !body) return;
+			wrap.classList.add("is-open");
+			if (btn) btn.style.display = "none";
+			body.innerHTML = '<div style="padding:10px 0;opacity:0.78;"><%:Scanning nodes by canonical connection fingerprint...%></div>';
+			XHR.get('<%=api.url("find_dup_nodes")%>', null, function(x, res) {
+				if (!x || x.status !== 200 || !res || !res.ok) {
+					body.innerHTML = '<div class="pw-text-danger"><%:Failed to scan duplicate nodes.%></div>';
+					return;
+				}
+				if (!res.drop_count || !Array.isArray(res.sets) || res.sets.length === 0) {
+					body.innerHTML = '<div style="padding:8px 0;" class="pw-text-ok">✓ <%:No duplicate nodes found. Every node has distinct connection parameters.%></div>';
+					return;
+				}
+				if (btn) {
+					btn.style.display = "";
+					btn.disabled = false;
+					btn.value = "<%:Merge & Remove Duplicates%>" + " (" + res.drop_count + ")";
+				}
+				let html = '<div style="font-size:12.5px;margin-bottom:8px;opacity:0.86;">'
+					+ '<%:Nodes with identical protocol, address, port, credentials, and TLS/transport parameters are grouped below. Active or manual nodes are kept first, and all shunt/group references are rebound automatically.%>'
+					+ '</div><div style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">';
+				res.sets.forEach(function(s) {
+					const drops = (s.drop || []).map(function(d) {
+						return '<span class="pw-pill pw-pill-slate" style="font-size:11.5px;">[' + escape_html(d.group) + '] ' + escape_html(d.remarks) + '</span>';
+					}).join(" ");
+					html += '<div style="padding:9px 11px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);font-size:12.5px;">'
+						+ '<div style="font-weight:700;margin-bottom:4px;"><span class="pw-pill pw-pill-green" style="font-size:11px;"><%:Keep%></span> [' + escape_html(s.keep.group) + '] ' + escape_html(s.keep.remarks) + (s.keep.in_use ? ' <span class="pw-pill pw-pill-blue" style="font-size:10.5px;"><%:In Use%></span>' : '') + '</div>'
+						+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;"><span style="font-size:11.5px;opacity:0.72;"><%:Remove copies%>:</span> ' + drops + '</div>'
+						+ '</div>';
+				});
+				html += '</div>';
+				body.innerHTML = html;
+			});
+		},
+		close() {
+			const wrap = document.getElementById("dup_nodes_modal_mask");
+			if (wrap) wrap.classList.remove("is-open");
+		},
+		confirm(btn) {
+			if (btn) btn.disabled = true;
+			fetch('<%=api.url("delete_dup_nodes")%>', { method: "POST" })
+				.then(function(r) { return r.json(); })
+				.then(function(res) {
+					if (!res || !res.ok) throw new Error("<%:Error%>");
+					dup_nodes_div.close();
+					if (window.pwToast) window.pwToast("<%:Duplicate nodes merged & cleaned.%> (" + (res.removed || 0) + ")", "ok");
+					window.pwRefreshNodeListInPlace();
+					if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+				})
+				.catch(function(e) {
+					if (btn) btn.disabled = false;
+					alert(e.message || "<%:Error%>");
+				});
+		}
+	};
+
+	const set_node_div = {
+		section: '',
+		open(cbi_id, protocol) {
+			this.section = cbi_id;
+			if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+			const wrap = document.getElementById("set_node_modal_mask");
+			if (wrap) wrap.classList.add("is-open");
+			const node_name = document.getElementById("cbid.<%=appname%>." + cbi_id + ".remarks").value;
+			document.getElementById("set_node_name").textContent = node_name;
+
+			const autoEnableWrap = document.getElementById("set_node_enable_wrap");
+			if (autoEnableWrap) {
+				autoEnableWrap.style.display = window._pwNodeListGlobalEnabled ? "none" : "";
+			}
+		},
+		close() {
+			const wrap = document.getElementById("set_node_modal_mask");
+			if (wrap) wrap.classList.remove("is-open");
+			document.getElementById("set_node_name").textContent = "";
+		},
+		set(type, config) {
+			ajax.abortAll();
+			const enableChk = document.getElementById("set_node_enable_global");
+			const enableGlobal = (!window._pwNodeListGlobalEnabled && enableChk && enableChk.checked) ? "1" : "0";
+			window.location.href = '<%=api.url("set_node")%>?type=' + encodeURIComponent(type) + '&config=' + encodeURIComponent(config) + '&section=' + encodeURIComponent(this.section) + '&enable_global=' + enableGlobal;
+		}
+	};
+
+	document.addEventListener("keydown", function(ev) {
+		if (ev.key === "Escape") {
+			if (document.getElementById("add_link_modal_mask")?.classList.contains("is-open")) add_link_div.close();
+			if (document.getElementById("reassign_group_modal_mask")?.classList.contains("is-open")) reassign_group_div.close();
+			if (document.getElementById("set_node_modal_mask")?.classList.contains("is-open")) set_node_div.close();
+			if (document.getElementById("dup_nodes_modal_mask")?.classList.contains("is-open")) dup_nodes_div.close();
+		}
+	});
+	//]]>
+</script>
+
+<<%=section_tag%> class="cbi-section" id="pw_nodelist_toolbar">
+	<div class="cbi-section-node pw-pad-node pw-toolbar">
+		<div class="pw-toolbar-btns">
+			<input class="btn cbi-button cbi-button-add" type="button" onclick="node_action('add')" value="<%:Add%>" />
+			<input class="btn cbi-button cbi-button-add" type="button" onclick="add_link_div.open()" value="<%:Add the node via the link%>" />
+			<input class="btn cbi-button cbi-button-apply" type="button" id="batch_tcping_btn" onclick="tcping_visible_nodes(this)" value="<%:Batch TCPing%>" />
+			<input class="btn cbi-button cbi-button-apply" type="button" id="batch_urltest_btn" onclick="urltest_visible_nodes(this)" value="<%:Batch URL Test%>" />
+			<input class="btn cbi-button cbi-button-remove" type="button" onclick="node_action('del_all')" value="<%:Clear all nodes%>" />
+			<input class="btn cbi-button cbi-button-remove" type="button" onclick="delete_select_nodes()" value="<%:Delete select nodes%>" />
+			<input class="btn cbi-button cbi-button-edit" type="button" id="select_all_btn" onclick="checked_all_node(this)" value="<%:Select all%>" />
+			<input class="btn cbi-button cbi-button-edit" type="button" onclick="reassign_group_div.open()" value="<%:Reassign Group%>" />
+			<input class="btn cbi-button cbi-button-neutral" type="button" onclick="dup_nodes_div.open()" value="<%:Deduplicate Nodes%>" />
+			<button class="btn cbi-button cbi-button-apply" type="submit" name="cbi.apply" value="1"><%:Save & Apply%></button>
+		</div>
+		<span class="pw-nl-toggles">
+			<span class="pw-inline-check" title="<%:Automatically test TCPing on page load (cached for 2.5m; uncheck for large node lists)%>">
+				<span class="cbi-checkbox">
+					<input class="cbi-input-checkbox" type="checkbox" id="pw_toggle_auto_tcping" onchange="toggle_auto_tcping(this)" />
+					<label for="pw_toggle_auto_tcping"></label>
+				</span>
+				<label for="pw_toggle_auto_tcping"><%:Auto TCPing%></label>
+			</span>
+			<span class="pw-inline-check" title="<%:Temporarily display server address and port below node remarks%>">
+				<span class="cbi-checkbox">
+					<input class="cbi-input-checkbox" type="checkbox" id="pw_toggle_show_addr" onchange="toggle_show_node_addr(this)" />
+					<label for="pw_toggle_show_addr"></label>
+				</span>
+				<label for="pw_toggle_show_addr"><%:Show Address%></label>
+			</span>
+		</span>
+	</div>
+</<%=section_tag%>>
+<script type="text/javascript">
+	(function() {
+		var cAuto = document.getElementById("pw_toggle_auto_tcping");
+		var cAddr = document.getElementById("pw_toggle_show_addr");
+		if (cAuto) cAuto.checked = (auto_detection_time === "tcping");
+		if (cAddr) cAddr.checked = (show_node_info === "1");
+	})();
+</script>
+
+<script type="text/template" id="nodes-table-template">
+	<div class="cbi-section-node" id="cbi-<%=appname%>-nodes-{{group}}-fieldset">
+		<table class="table cbi-section-table" id="cbi-<%=appname%>-nodes-{{group}}-table">
+			<tr class="tr table-titles cbi-section-table-titles anonymous">
+				<th class="th cbi-section-table-cell" style="width:36px">
+					<input class="cbi-input-checkbox nodes_select_all" type="checkbox" onclick="checked_all_node(this)" title="<%:Select all%>"/>
+				</th>
+				<th class="th cbi-section-table-cell pw-th-remark" style="width:40%"><%:Remarks%></th>
+				<th class="th cbi-section-table-cell" style="width:8%">Ping</th>
+				<th class="th cbi-section-table-cell" style="width:8%">TCPing</th>
+				<th class="th cbi-section-table-cell" style="width:8%"><%:URL Test%></th>
+				<th class="th cbi-section-table-cell cbi-section-actions"></th>
+			</tr>
+			{{node-tr}}
+		</table>
+		<input type="hidden" name="group.order.{{group}}">
+		<div class="cbi-section-create cbi-tblsection-create">
+			<input class="btn cbi-button cbi-button-add" type="button" value="<%:Add%>" onclick="node_action('add')">
+		</div>
+	</div>
+</script>
+
+<script type="text/template" id="node-tr-template">
+	<tr class="tr cbi-section-table-row" id="cbi-<%=appname%>-{{id}}">
+		<input class="hidden" id="cbid.<%=appname%>.{{id}}.remarks" value="{{remarks_val}}"/>
+		<input class="hidden" id="cbid.<%=appname%>.{{id}}.address" value="{{address_val}}"/>
+		<input class="hidden" id="cbid.<%=appname%>.{{id}}.port" value="{{port_val}}"/>
+		<td class="td cbi-value-field pw-checkbox">
+			<input class="cbi-input-checkbox nodes_select" type="checkbox" cbid="{{id}}" onclick="update_select_state()"/>
+		</td>
+		<td class="td cbi-value-field pw-remark" data-title="<%:Remarks%>">{{remarks}}</td>
+		<td class="td cbi-value-field pw-ping" data-title="Ping">{{ping}}</td>
+		<td class="td cbi-value-field pw-tcping" data-title="TCPing">{{tcping}}</td>
+		<td class="td cbi-value-field pw-urltest" data-title="<%:URL Test%>">{{url_test}}</td>
+		<td class="td cbi-section-table-cell nowrap cbi-section-actions pw-actions">
+			<div class="node-wrapper">
+				<input class="btn cbi-button cbi-button-edit" type="button" value="<%:To Top%>" onclick="node_action('row_top', null, {btn:this, group:'{{group}}'})" title="<%:To Top%>"/>
+				<input class="btn cbi-button cbi-button-apply" type="button" value="<%:Use%>" id="apply_{{id}}" onclick="set_node_div.open('{{id}}','{{protocol}}')"/>
+				<input class="btn cbi-button cbi-button-add" type="button" value="<%:Copy%>" onclick="node_action('copy', '{{id}}')"/>
+				<input class="btn cbi-button cbi-button-edit" type="button" value="<%:Edit%>" onclick="node_action('edit', '{{id}}')" alt="<%:Edit%>" title="<%:Edit%>">
+				<input class="btn cbi-button cbi-button-remove" type="button" value="<%:Delete%>" onclick="node_action('del', '{{id}}', {btn:this})" alt="<%:Delete%>" title="<%:Delete%>">
+				<span class="drag-handle center" title="<%:Drag to reorder%>">⠿</span>
+			</div>
+		</td>
+	</tr>
+</script>
+
+<<%=section_tag%> class="cbi-section cbi-tblsection" id="node_list">
+</<%=section_tag%>>
+
+<div id="pw-nodesort-i18n" data-app="<%=appname%>" style="display:none">
+	<span data-k="hint"><%:Click to sort; click again to reverse. Press Save & Apply to keep the order.%></span>
+	<span data-k="typeHint"><%:Sort by type or protocol, then by name%></span>
+	<span data-k="addrHint"><%:Sort by server address and port%></span>
+	<span data-k="origHint"><%:Restore the saved order%></span>
+	<span data-k="changed"><%:The order changed on this page only. Press Save & Apply to store it on the router.%></span>
+	<span data-k="restored"><%:Saved order restored.%></span>
+	<span data-k="wait"><%:Automatic ping is still running (%d left). Sorting will run when it finishes.%></span>
+	<span data-k="waitFail"><%:Automatic ping did not finish within 2 minutes. Sorting was cancelled. Reload the page and try again.%></span>
+	<span data-k="filter"><%:Filter:%></span>
+	<span data-k="all"><%:All%></span>
+	<span data-k="empty"><%:(empty)%></span>
+	<span data-k="type"><%:Type%></span>
+	<span data-k="addr"><%:Address%></span>
+	<span data-k="fWord"><%:Word in remarks%></span>
+	<span data-k="search"><%:search...%></span>
+	<span data-k="searchHint"><%:Show only rows that contain this text%></span>
+	<span data-k="shown"><%:Shown %s of %t%></span>
+	<span data-k="reset"><%:Reset%></span>
+	<span data-k="resetHint"><%:Show all rows%></span>
+	<span data-k="filterHint"><%:The filter only hides rows on this page and changes nothing on the router. Select all skips hidden rows.%></span>
+</div>
+
+<script type="text/javascript">
+	if (window.pwNodeSort)
+		pwNodeSort.init();
+
+	function get_remarks_name(o) {
+		let str = "";
+		let remarks = escape_html(o["remarks"] || "");
+		let type = o["type"] || "";
+		str += "<input type='hidden' id='cbid.<%=appname%>." + o[".name"] + ".type' value='" + escape_html(type) + "'/>";
+		if (type == "sing-box" || type == "Xray") {
+			let protocol = o["protocol"]
+			let p = "";
+			if (protocol == "_balancing") {
+				p = "<%:Balancing%>";
+			} else if (protocol == "_urltest") {
+				p = "URLTest";
+			} else if (protocol == "_iface") {
+				p = "<%:Interface%>";
+			} else if (protocol == "vmess") {
+				p = "VMess";
+			} else if (protocol == "vless") {
+				p = "VLESS";
+			} else if (protocol == "shadowsocks") {
+				p = "SS";
+			} else if (protocol == "wireguard") {
+				p = "WG";
+			} else if (protocol == "hysteria") {
+				p = "HY";
+			} else if (protocol == "hysteria2") {
+				p = "HY2";
+			} else if (protocol == "anytls") {
+				p = "AnyTLS";
+			} else if (protocol == "ssh") {
+				p = "SSH";
+			} else {
+				if (protocol && protocol.length > 1) {
+					p = protocol.charAt(0).toUpperCase() + protocol.slice(1);
+				}
+			}
+			if (type == "sing-box") {
+				type = "Sing-Box";
+			}
+			type += (p ? (" " + p) : "");
+		}
+		let tagLabel = escape_html(type);
+		if ((o.type === "Hysteria2" || o.protocol === 'hysteria2') && o.hysteria2_realms === "1") {
+			tagLabel += " Realm";
+		}
+		var transBadge = build_transport_badge(o);
+		var transHtml = transBadge ? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;">' + escape_html(transBadge) + '</span>') : '';
+		var chainHtml = "";
+		if (o.chain_proxy === "1") {
+			var preObj = window._pwNodeByIdMap && window._pwNodeByIdMap[o.preproxy_node];
+			chainHtml = preObj
+				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Preproxy Node%>: ' + escape_html(preObj.remarks || o.preproxy_node) + '">⛓ <%:Preproxy%></span>')
+				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Preproxy Missing%></span>';
+		} else if (o.chain_proxy === "2") {
+			var toObj = window._pwNodeByIdMap && window._pwNodeByIdMap[o.to_node];
+			chainHtml = toObj
+				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Landing Node%>: ' + escape_html(toObj.remarks || o.to_node) + '">⛓ <%:Landing%></span>')
+				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Landing Missing%></span>';
+		}
+		str += '<div class="pw-remark-main"><span class="pw-proto-tag">' + tagLabel + '<span class="pw-proto-sep">：</span></span>' + transHtml + chainHtml + '<span class="pw-node-name">' + remarks + '</span></div>';
+		return str;
+	}
+
+	function build_transport_badge(o) {
+		if (!o || (o.protocol || "").charAt(0) === "_") return "";
+		var parts = [];
+		var tr = String(o.transport || "").toLowerCase();
+		if (tr === "ws") parts.push("WS");
+		else if (tr === "grpc") parts.push("gRPC");
+		else if (tr === "http" || tr === "h2") parts.push("H2");
+		else if (tr === "httpupgrade") parts.push("HTTPUpgrade");
+		else if (tr === "xhttp" || tr === "splithttp") parts.push("XHTTP");
+		else if (tr === "quic") parts.push("QUIC");
+		if (o.reality === "1" || o.stream_security === "reality") {
+			parts.push("Reality");
+		} else if (o.tls === "1" || o.stream_security === "tls" || o.stream_security === "xtls") {
+			var p = String(o.protocol || "").toLowerCase();
+			if (p !== "hysteria2" && p !== "hysteria" && p !== "tuic" && p !== "naive" && p !== "masque") {
+				parts.push("TLS");
+			}
+		}
+		return parts.join(" · ");
+	}
+
+	function loadNodeList() {
+		XHR.get('<%=api.url("get_node")%>', null, function(x, result) {
+			var node_list = Array.isArray(result) ? result : [];
+			window._pwNodeByIdMap = {};
+			for (var ni = 0; ni < node_list.length; ni++) {
+				if (node_list[ni] && node_list[ni][".name"]) {
+					window._pwNodeByIdMap[node_list[ni][".name"]] = node_list[ni];
+				}
+			}
+
+			var group_nodes = {}
+			for (let i = 0; i < node_list.length; i++) {
+				let _node = node_list[i]
+				if (!_node.group || _node.group === "") {
+					_node.group = "default"
+				}
+				if (!group_nodes[_node.group]) {
+					group_nodes[_node.group] = []
+				}
+				group_nodes[_node.group].push(_node)
+			}
+
+			var tab_ul_li_html = ''
+			var tab_content_html = ''
+			var nodes_table_template = document.getElementById("nodes-table-template");
+			var node_template = document.getElementById("node-tr-template");
+			var default_group = null
+			window._pwRenderedGroups = {};
+
+			function buildGroupRowsHtml(group) {
+				var arr = group_nodes[group] || [];
+				var node_tr_html = "";
+				for (var i = 0; i < arr.length; i++) {
+					let o = arr[i];
+					let _port = o["port"] || o["hysteria_hop"] || o["hysteria2_hop"];
+					var innerHTML = node_template.innerHTML.replace(
+						'class="tr cbi-section-table-row"',
+						'class="tr cbi-section-table-row cbi-rowstyle-' + (i % 2 + 1) + '" data-pw-trans="' + escape_html(build_transport_badge(o)) + '"'
+					);
+					let _probe_port = o["port"] || (_port ? String(_port).split(/[:-]/)[0] : "");
+					if (o["address"]) {
+						innerHTML = innerHTML.split("{{ping}}").join('<span class="ping"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'icmp\')"><%:Test%></a></span>');
+					} else {
+						innerHTML = innerHTML.split("{{ping}}").join('<span class="ping_value" cbiid="{{id}}">---</span>');
+					}
+					if (o["address"] && _probe_port) {
+						if (auto_detection_time === "tcping") {
+							innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')">---</a></span>');
+						} else {
+							const _cached = readCachedTcping(o["address"], _probe_port);
+							if (_cached) {
+								let _cState = "is-err";
+								let _cText = "<%:Timeout%>";
+								if (_cached.value >= 0) {
+									_cText = _cached.value + " ms";
+									_cState = _cached.value < 100 ? "is-fast" : (_cached.value < 200 ? "is-mid" : "is-err");
+								}
+								innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a class="pw-lat-link ' + _cState + '" href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')">' + _cText + '</a></span>');
+							} else {
+								innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')"><%:Test%></a></span>');
+							}
+						}
+					} else {
+						innerHTML = innerHTML.split("{{tcping}}").join('<span class="ping" cbiid="{{id}}">---</span>');
+					}
+					let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_balancing" || o["protocol"] === "_iface");
+					if ((o["address"] && _port) || _is_virtual_testable) {
+						innerHTML = innerHTML.split("{{url_test}}").join('<span class="ping"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:urltest_node(\'{{id}}\', this)" title="<%:HTTP request latency, for reference only%>"><%:Test%></a></span>');
+					} else {
+						innerHTML = innerHTML.split("{{url_test}}").join('<span class="ping" cbiid="{{id}}">---</span>');
+					}
+					innerHTML = innerHTML.split("{{id}}").join(o[".name"]);
+					innerHTML = innerHTML.split("{{group}}").join(escape_html(o["group"] || ""));
+					let node_remarks = get_remarks_name(o);
+					if (_port && o["address"]) {
+						let _disp_port = String(_port).replace(/:/g, '-');
+						let _address = o["full_address"] || o["address"];
+						node_remarks += '<div class="pw-node-addr">' + escape_html(_address) + ':' + escape_html(_disp_port) + '</div>';
+					}
+					innerHTML = innerHTML.split("{{remarks}}").join(node_remarks);
+					innerHTML = innerHTML.split("{{remarks_val}}").join(escape_html(o["remarks"] || ""));
+					innerHTML = innerHTML.split("{{address_val}}").join(escape_html(o["address"] || ""));
+					innerHTML = innerHTML.split("{{port_val}}").join(escape_html(_probe_port));
+					innerHTML = innerHTML.split("{{protocol}}").join(escape_html(o["protocol"] || ""));
+					node_tr_html += innerHTML;
+				}
+				return node_tr_html;
+			}
+
+			window.pwHydrateNodeGroup = function(group) {
+				if (!group || window._pwRenderedGroups[group] || !group_nodes[group]) return;
+				var table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
+				if (!table) return;
+				var tbody = table.querySelector("tbody") || table;
+				tbody.insertAdjacentHTML("beforeend", buildGroupRowsHtml(group));
+				window._pwRenderedGroups[group] = true;
+				initSortableForTable(table);
+				if (window.pwNodeSort) pwNodeSort.enhanceAll();
+				get_now_use_node();
+				pingAllNodes(group);
+			};
+
+			for (let group in group_nodes) {
+				if (default_group == null)
+					default_group = group
+
+				var _html = nodes_table_template.innerHTML.split("{{group}}").join(group);
+				var table_html = _html.split("{{node-tr}}").join("");
+
+				var group_name = (group === "default") ? "<%:default%>" : group;
+
+				tab_ul_li_html +=
+					'<li group_name="' + escape_html(group) + '" id="tab.<%=appname%>.nodes.' + escape_html(group) + '" class="cbi-tab">' +
+						'<a onclick="this.blur(); return cbi_t_switch(\'<%=appname%>.nodes\', this.parentElement.getAttribute(\'group_name\'))" href="<%=REQUEST_URI%>?tab.<%=appname%>.nodes=' + encodeURIComponent(group) + '"><span>' + escape_html(group_name) + '</span><span class="pw-nm-badge">' + group_nodes[group].length + '</span></a>' +
+					'</li>'
+				tab_content_html +=
+					'<div class="cbi-tabcontainer" id="container.<%=appname%>.nodes.' + escape_html(group) + '" style="display: none;">' +
+					table_html +
+					'</div>'
+			}
+
+			function addTabDOM(li, content) {
+				let tab_ul_html = li ? ('<ul class="cbi-tabmenu">' + li + '</ul>') : '';
+				let tab_body_html = '<div class="cbi-section-node cbi-section-node-tabbed" id="cbi-<%=appname%>-nodes">' + (content || '') + '</div>';
+				return tab_ul_html + tab_body_html;
+			}
+
+			let normalCount = 0;
+			for (let i = 0; i < node_list.length; i++) {
+				const np = node_list[i].protocol || "";
+				if (!np.startsWith("_") && node_list[i].address) normalCount++;
+			}
+			let emptyGuideHtml = "";
+			if (normalCount === 0) {
+				emptyGuideHtml = '<div class="cbi-section-node pw-pad-node" style="padding-bottom:0;"><div class="alert-message notice pw-inline-alert">' +
+					'<div class="pw-alert-body"><b><%:No proxy nodes imported yet%></b>：<%:Click "Add the node via the link" above to paste a subscription URL, share links, or Clash YAML, or go to%> ' +
+					'<a href="<%=api.url("node_list")%>?tab=subscribe" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab(\'subscribe\');}" style="font-weight:600;text-decoration:underline;"><%:Node Subscribe%></a>.</div>' +
+					'</div></div>';
+			}
+
+			const nodeListRoot = document.getElementById("node_list");
+			nodeListRoot.classList.toggle("pw-show-node-addr", show_node_info === "1");
+			nodeListRoot.innerHTML = emptyGuideHtml + addTabDOM(tab_ul_li_html, tab_content_html);
+
+			for (let group in group_nodes) {
+				cbi_t_add("<%=appname%>.nodes", group)
+			}
+
+			window._pwNodeGroupsMap = group_nodes;
+			window._pwNodeListLoaded = true;
+			window._pwNodeListLoading = false;
+
+			let target_group = default_group;
+			try {
+				const sp = new URLSearchParams(window.location.search);
+				const reqGroup = window._pwPendingGroup || sp.get("group") || sp.get("tab.<%=appname%>.nodes");
+				window._pwPendingGroup = null;
+				if (reqGroup) {
+					for (let g in group_nodes) {
+						if (g === reqGroup || g.toLowerCase() === reqGroup.toLowerCase()) {
+							target_group = g;
+							break;
+						}
+					}
+				}
+			} catch (e) {}
+
+			if (target_group) {
+				cbi_t_switch("<%=appname%>.nodes", target_group)
+			}
+
+			origin_group_node_order = {};
+			for (let group in group_nodes) {
+				origin_group_node_order[group] = get_node_order(group);
+			}
+
+			if (localStorage && localStorage.length > 0) {
+				const now = Date.now();
+				for (let i = localStorage.length - 1; i >= 0; i--) {
+					let key = localStorage.key(i);
+					if (key && (key.startsWith("icmp:") || key.startsWith("tcping:"))) {
+						try {
+							const value = JSON.parse(localStorage.getItem(key));
+							if (!(value && value.savetime && (now - value.timestamp) < value.savetime)) {
+								localStorage.removeItem(key);
+							}
+						} catch (e) {
+							localStorage.removeItem(key);
+						}
+					}
+				}
+			}
+
+			var retState = null;
+			try {
+				var rawRet = sessionStorage.getItem("kwl_nl_return_state");
+				if (rawRet) {
+					sessionStorage.removeItem("kwl_nl_return_state");
+					var parsedRet = JSON.parse(rawRet);
+					if (parsedRet && (Date.now() - (parsedRet.ts || 0) < 180000)) {
+						retState = parsedRet;
+						if (retState.group && group_nodes[retState.group]) {
+							target_group = retState.group;
+							cbi_t_switch("<%=appname%>.nodes", target_group);
+						}
+					}
+				}
+			} catch (e) {}
+
+			if (target_group && !window._pwRenderedGroups[target_group]) {
+				window.pwHydrateNodeGroup(target_group);
+			} else {
+				get_now_use_node();
+				if (window.pwNodeSort) pwNodeSort.enhanceAll();
+			}
+			var nb = document.getElementById("pw_nm_node_badge");
+			if (nb) nb.textContent = String(normalCount);
+
+			if (retState) {
+				setTimeout(function() {
+					if (retState.filterKw && target_group) {
+						var tbl = document.getElementById("cbi-<%=appname%>-nodes-" + target_group + "-table");
+						var sInp = tbl && tbl.parentElement ? tbl.parentElement.querySelector(".pw-filter input[type='search'], .pw-filter input[type='text']") : null;
+						if (sInp) {
+							sInp.value = retState.filterKw;
+							sInp.dispatchEvent(new Event("input", { bubbles: true }));
+						}
+					}
+					if (typeof retState.scrollY === "number" && retState.scrollY > 0) {
+						window.scrollTo({ top: retState.scrollY, behavior: "auto" });
+					}
+					if (retState.focusId) {
+						var fRow = document.getElementById("cbi-<%=appname%>-" + retState.focusId);
+						if (fRow) {
+							fRow.scrollIntoView({ behavior: "smooth", block: "center" });
+							fRow.classList.add("pw-focus-pulse");
+						}
+					}
+				}, 80);
+			}
+		});
+	}
+
+	window.pwRefreshNodeListInPlace = function(preferredGroup) {
+		var curTab = document.querySelector("#node_list .cbi-tabmenu > li.cbi-tab");
+		var curGrp = preferredGroup || (curTab ? curTab.getAttribute("group_name") : "");
+		if (curGrp) window._pwPendingGroup = curGrp;
+		window._pwRenderedGroups = {};
+		if (window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
+		loadNodeList();
+	};
+
+	window.pwSwitchToNodeGroup = function(reqGroup) {
+		if (!reqGroup || !window._pwNodeGroupsMap) return;
+		for (let g in window._pwNodeGroupsMap) {
+			if (g === reqGroup || g.toLowerCase() === reqGroup.toLowerCase()) {
+				cbi_t_switch("<%=appname%>.nodes", g);
+				break;
+			}
+		}
+	};
+
+	window.pwEnsureNodeListLoaded = function(preferredGroup) {
+		if (window._pwNodeListLoaded) {
+			if (preferredGroup) window.pwSwitchToNodeGroup(preferredGroup);
+			return;
+		}
+		if (preferredGroup) window._pwPendingGroup = preferredGroup;
+		if (!window._pwNodeListLoading) {
+			window._pwNodeListLoading = true;
+			loadNodeList();
+		}
+	};
+
+	if (window.pwNodeMgrActiveTab === "list") {
+		window.pwEnsureNodeListLoaded();
+	}
+
+	document.addEventListener("DOMContentLoaded", function () {
+		const links = document.querySelectorAll('a');
+		links.forEach(link => {
+			link.addEventListener('click', (e) => {
+				if (link.getAttribute('target') !== '_blank') {
+					ajax.abortAll();
+				}
+			});
+		});
+		window.addEventListener('beforeunload', (event) => {
+			ajax.abortAll();
+		});
+	});
+	//]]>
+</script>
+
+<div id="modal-mask" class="pw-modal-mask"></div>
+
+<div id="add_link_modal_mask" class="pw-modal-mask" onclick="if(event.target===this)add_link_div.close();">
+	<div id="add_link_div" class="cbi-section pw-modal-card" role="dialog" aria-modal="true" style="width:min(580px,100%);"
+		ondragover="event.preventDefault();"
+		ondrop="event.preventDefault();if(event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0])add_link_div.loadFile(event.dataTransfer.files[0]);">
+		<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 0 16px;">
+			<h3 style="margin:0 !important;padding:0 !important;border:none !important;"><%:Smart Import (URL / Share Links / YAML / JSON)%></h3>
+			<label class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;cursor:pointer;">
+				📂 <%:Load File%>
+				<input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0])add_link_div.loadFile(this.files[0]);this.value='';" />
+			</label>
+		</div>
+		<div class="cbi-section-node pw-pad-node">
+			<div class="cbi-value pw-cbi-fullwidth">
+				<div class="pw-cbi-fullwidth-inner">
+					<textarea id="nodes_link" class="cbi-input-textarea" rows="7" oninput="add_link_div.schedulePreview()" placeholder="https://example.com/sub?token=...#Airport&#10;clash://install-config?url=... / sing-box://import-remote-profile?url=...&#10;vless://uuid@server:443?...#HK-01 (or drag & drop Clash YAML / Sing-Box JSON)"></textarea>
+					<div id="pw_omni_preview_bar" style="display:none;margin-top:7px;padding:6px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);font-size:12px;"></div>
+					<div class="cbi-value-description" style="margin-top:6px;"><%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, Clash YAML (with proxy-providers), or Sing-Box JSON.%></div>
+				</div>
+			</div>
+			<div class="cbi-value" id="pw_omni_sub_remark_row" style="display:none;">
+				<label class="cbi-value-title" for="pw_omni_sub_remark"><%:Subscription Remark%></label>
+				<div class="cbi-value-field">
+					<input id="pw_omni_sub_remark" class="cbi-input-text" type="text" placeholder="<%:Auto-extracted from URL or host%>" oninput="this.dataset.userEdited='1'" />
+				</div>
+			</div>
+			<div class="cbi-value" id="pw_omni_group_row">
+				<label class="cbi-value-title" for="addlink_group"><%:Group Name%></label>
+				<div class="cbi-value-field">
+					<div id="addlink_group_custom" class="pw-group-select">
+						<input id="addlink_group" name="addlink_group" class="cbi-input-text" type="text" value="default" disabled="disabled" />
+					</div>
+				</div>
+			</div>
+			<div class="pw-modal-footer">
+				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="add_link_div.close()" value="<%:Close%>" />
+				<input class="btn cbi-button cbi-button-add" type="button" onclick="add_link_div.add_node()" value="<%:Import%>" />
+			</div>
+		</div>
+	</div>
+</div>
+
+<div id="reassign_group_modal_mask" class="pw-modal-mask" onclick="if(event.target===this)reassign_group_div.close();">
+	<div id="reassign_group_div" class="cbi-section pw-modal-card" style="width:min(440px,100%);" role="dialog" aria-modal="true">
+		<h3><%:Reassign Node Group%></h3>
+		<div class="cbi-section-node pw-pad-node">
+			<div class="cbi-value">
+				<label class="cbi-value-title" for="to_group"><%:Group Name%></label>
+				<div class="cbi-value-field">
+					<div id="reassign_group_custom" class="pw-group-select">
+						<input id="to_group" name="to_group" class="cbi-input-text" type="text" value="default" disabled="disabled" />
+					</div>
+				</div>
+			</div>
+			<div class="pw-modal-footer">
+				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="reassign_group_div.close()" value="<%:Close%>" />
+				<input class="btn cbi-button cbi-button-apply" type="button" onclick="reassign_group_div.action()" value="<%:Save%>" />
+			</div>
+		</div>
+	</div>
+</div>
+
+<div id="set_node_modal_mask" class="pw-modal-mask" onclick="if(event.target===this)set_node_div.close();">
+	<div id="set_node_div" class="cbi-section pw-modal-card pw-set-node-card" role="dialog" aria-modal="true">
+		<h3><%:Set as the main proxy node:%></h3>
+		<div class="cbi-section-node pw-pad-node">
+			<div class="pw-set-node-target">
+				<span style="opacity:0.75;"><%:You choose node is:%></span>
+				<strong id="set_node_name" style="margin-left:4px;"></strong>
+			</div>
+			<div id="set_node_enable_wrap" style="margin-bottom:8px;<%=global_enabled and 'display:none;' or ''%>">
+				<span class="pw-inline-check">
+					<span class="cbi-checkbox">
+						<input id="set_node_enable_global" class="cbi-input-checkbox" type="checkbox" checked="checked" />
+						<label for="set_node_enable_global"></label>
+					</span>
+					<label for="set_node_enable_global"><%:Also enable main switch & start KWall immediately%></label>
+				</span>
+			</div>
+			<div class="pw-modal-footer">
+				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="set_node_div.close()" value="<%:Close%>" />
+				<input class="btn cbi-button cbi-button-apply" type="button" onclick="set_node_div.set('@global[0]', 'node')" value="<%:OK%>" />
+			</div>
+		</div>
+	</div>
+</div>
+
+<div id="dup_nodes_modal_mask" class="pw-modal-mask" onclick="if(event.target===this)dup_nodes_div.close();">
+	<div class="cbi-section pw-modal-card" role="dialog" aria-modal="true" style="width:min(560px,95vw);">
+		<h3><%:Deduplicate Nodes%></h3>
+		<div class="cbi-section-node pw-pad-node">
+			<div id="dup_nodes_modal_body"></div>
+			<div class="pw-modal-footer" style="margin-top:12px;">
+				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="dup_nodes_div.close()" value="<%:Close%>" />
+				<input class="btn cbi-button cbi-button-remove" type="button" id="dup_nodes_confirm_btn" style="display:none;" onclick="dup_nodes_div.confirm(this)" value="<%:Merge & Remove Duplicates%>" />
+			</div>
+		</div>
+	</div>
+</div>
+
+<div id="pw_batch_float_bar" class="pw-batch-float-bar">
+	<span style="font-weight:700;white-space:nowrap;">✓ <%:Selected%> <span id="pw_batch_sel_cnt">0</span> <%:nodes%></span>
+	<button type="button" class="btn cbi-button cbi-button-apply" style="padding:2px 10px;font-size:12px;" onclick="urltest_visible_nodes(document.getElementById('batch_urltest_btn')||this)"><%:Batch URL Test%></button>
+	<button type="button" class="btn cbi-button cbi-button-apply" style="padding:2px 10px;font-size:12px;" onclick="tcping_visible_nodes(document.getElementById('batch_tcping_btn')||this)"><%:Batch TCPing%></button>
+	<button type="button" class="btn cbi-button cbi-button-edit" style="padding:2px 10px;font-size:12px;" onclick="reassign_group_div.open()"><%:Reassign Group%></button>
+	<button type="button" class="btn cbi-button cbi-button-remove" style="padding:2px 10px;font-size:12px;" onclick="delete_select_nodes()"><%:Delete%></button>
+	<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:2px 9px;font-size:12px;" onclick="dechecked_all_node()">✕</button>
+</div>
+
+<div id="pw_node_quick_drawer_mask" class="pw-side-drawer-mask" onclick="if(event.target===this)window.pwCloseNodeQuickDrawer();">
+	<div class="pw-side-drawer" role="dialog" aria-modal="true">
+		<div class="pw-sd-head">
+			<h4 class="pw-sd-title" id="pw_nqd_title"><%:Quick Edit Node%></h4>
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;" onclick="window.pwCloseNodeQuickDrawer()">✕</button>
+		</div>
+		<div class="pw-sd-body">
+			<input type="hidden" id="pw_nqd_id" value="" />
+			<div id="pw_nqd_proto_pill" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+			<div class="pw-sd-grid2">
+				<div class="pw-sd-field">
+					<label for="pw_nqd_remarks"><%:Remarks%></label>
+					<input id="pw_nqd_remarks" type="text" class="cbi-input-text" />
+				</div>
+				<div class="pw-sd-field">
+					<label for="pw_nqd_group"><%:Group Name%></label>
+					<input id="pw_nqd_group" type="text" class="cbi-input-text" list="pw_nqd_group_datalist" placeholder="default" />
+					<datalist id="pw_nqd_group_datalist"></datalist>
+				</div>
+			</div>
+			<div class="pw-sd-grid2" id="pw_nqd_endpoint_row">
+				<div class="pw-sd-field">
+					<label for="pw_nqd_address"><%:Address (Support Domain Name)%></label>
+					<input id="pw_nqd_address" type="text" class="cbi-input-text" />
+				</div>
+				<div class="pw-sd-field">
+					<label for="pw_nqd_port"><%:Port%></label>
+					<input id="pw_nqd_port" type="text" class="cbi-input-text" />
+				</div>
+			</div>
+			<div id="pw_nqd_chain_wrap" style="display:flex;flex-direction:column;gap:10px;padding:11px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
+				<div class="pw-sd-field">
+					<label for="pw_nqd_chain_mode">⛓ <%:Chain Proxy%></label>
+					<select id="pw_nqd_chain_mode" class="cbi-input-select" onchange="window.pwSyncNqdChainMode()">
+						<option value=""><%:Close (Single Hop)%></option>
+						<option value="1"><%:Preproxy Node (Transit -> This Landing Node)%></option>
+						<option value="2"><%:Landing Node (This Transit -> Landing Exit)%></option>
+					</select>
+				</div>
+				<div class="pw-sd-field" id="pw_nqd_hop_field" style="display:none;">
+					<label id="pw_nqd_hop_lbl" for="pw_nqd_hop_node"><%:Preproxy Node%></label>
+					<select id="pw_nqd_hop_node" class="cbi-input-select"></select>
+				</div>
+				<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+					<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:3px 11px;font-size:12px;" onclick="window.pwRunDrawerChainTest(this)">⚡ <%:Test Node / Chain Live%></button>
+					<span style="font-size:11.5px;opacity:0.72;"><%:Verifies handshake, RTT & real exit IP without restarting KWall%></span>
+				</div>
+				<div id="pw_nqd_test_res" style="display:none;padding:7px 10px;border-radius:6px;border:1px solid rgba(127,127,127,0.22);font-size:12px;"></div>
+			</div>
+		</div>
+		<div class="pw-sd-foot">
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;" onclick="window.pwGoFullNodeConfig()"><%:Full Protocol Settings%> →</button>
+			<div style="display:inline-flex;gap:8px;">
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="window.pwCloseNodeQuickDrawer()"><%:Cancel%></button>
+				<button type="button" class="btn cbi-button cbi-button-save" style="margin:0 !important;" onclick="window.pwSaveNodeQuickDrawer(this)"><%:Save%></button>
+			</div>
+		</div>
+	</div>
+</div>
+
+<script type="text/javascript">
+	//<![CDATA[
+	window.pwSyncBatchFloatBar = function(cnt) {
+		var bar = document.getElementById("pw_batch_float_bar");
+		var num = document.getElementById("pw_batch_sel_cnt");
+		if (!bar) return;
+		var show = (cnt > 0) && (window.pwNodeMgrActiveTab === "list");
+		bar.classList.toggle("is-visible", show);
+		if (num) num.textContent = String(cnt || 0);
+	};
+
+	window.pwSaveNodeListReturnState = function(focusId) {
+		try {
+			var curTab = document.querySelector("#node_list .cbi-tabmenu > li.cbi-tab");
+			var grp = curTab ? (curTab.getAttribute("group_name") || "") : "";
+			var tbl = grp ? document.getElementById("cbi-<%=appname%>-nodes-" + grp + "-table") : null;
+			var sInp = tbl && tbl.parentElement ? tbl.parentElement.querySelector(".pw-filter input[type='search'], .pw-filter input[type='text']") : null;
+			sessionStorage.setItem("kwl_nl_return_state", JSON.stringify({
+				ts: Date.now(),
+				group: grp,
+				filterKw: sInp ? sInp.value : "",
+				scrollY: window.scrollY || window.pageYOffset || 0,
+				focusId: focusId || ""
+			}));
+		} catch (e) {}
+	};
+
+	window.pwSyncNqdChainMode = function() {
+		var cm = document.getElementById("pw_nqd_chain_mode").value;
+		var hf = document.getElementById("pw_nqd_hop_field");
+		var hl = document.getElementById("pw_nqd_hop_lbl");
+		if (!hf || !hl) return;
+		if (cm === "1" || cm === "2") {
+			hf.style.display = "";
+			hl.textContent = (cm === "1") ? "<%:Preproxy Node%>" : "<%:Landing Node%>";
+		} else {
+			hf.style.display = "none";
+		}
+	};
+
+	window.pwOpenNodeQuickDrawer = function(nid) {
+		var obj = window._pwNodeByIdMap && window._pwNodeByIdMap[nid];
+		if (!obj) {
+			window.pwSaveNodeListReturnState(nid);
+			window.location.href = '<%=api.url("node_config")%>/' + encodeURIComponent(nid);
+			return;
+		}
+		var proto = String(obj.protocol || "");
+		if (proto.indexOf("_") === 0) {
+			// Virtual composite nodes (_shunt / _urltest / _balancing / _iface) open full config directly with state memory
+			window.pwSaveNodeListReturnState(nid);
+			window.location.href = '<%=api.url("node_config")%>/' + encodeURIComponent(nid);
+			return;
+		}
+		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		document.getElementById("pw_nqd_id").value = nid;
+		document.getElementById("pw_nqd_title").textContent = "<%:Quick Edit Node%> · " + (obj.remarks || nid);
+		document.getElementById("pw_nqd_proto_pill").innerHTML = '<span class="pw-pill pw-pill-blue">' + escape_html((obj.type || "") + " · " + proto.toUpperCase()) + '</span>';
+		document.getElementById("pw_nqd_remarks").value = obj.remarks || "";
+		document.getElementById("pw_nqd_group").value = (obj.group && obj.group !== "default") ? obj.group : "default";
+		document.getElementById("pw_nqd_address").value = obj.address || "";
+		document.getElementById("pw_nqd_port").value = obj.port || "";
+		document.getElementById("pw_nqd_test_res").style.display = "none";
+
+		// Populate group datalist
+		var dl = document.getElementById("pw_nqd_group_datalist");
+		if (dl && window._pwNodeGroupsMap) {
+			dl.innerHTML = Object.keys(window._pwNodeGroupsMap).map(function(g) {
+				return '<option value="' + escape_html(g) + '"></option>';
+			}).join("");
+		}
+
+		// Populate chain proxy hop candidate selector (Sing-Box / Xray normal nodes excluding self & chained loops)
+		var coreType = String(obj.type || "");
+		var chainWrap = document.getElementById("pw_nqd_chain_wrap");
+		if (coreType === "sing-box" || coreType === "Xray") {
+			chainWrap.style.display = "flex";
+			var hopSel = document.getElementById("pw_nqd_hop_node");
+			var opts = ['<option value="">-- <%:Please choose%> --</option>'];
+			var curHop = (obj.chain_proxy === "1") ? (obj.preproxy_node || "") : ((obj.chain_proxy === "2") ? (obj.to_node || "") : "");
+			Object.keys(window._pwNodeByIdMap || {}).forEach(function(cid) {
+				if (cid === nid) return;
+				var cn = window._pwNodeByIdMap[cid];
+				if (!cn || String(cn.protocol || "").indexOf("_") === 0) return;
+				if (String(cn.type || "") !== coreType && cid !== curHop) return;
+				var gLbl = (cn.group && cn.group !== "") ? ("[" + cn.group + "] ") : "";
+				var selAttr = (cid === curHop) ? ' selected="selected"' : '';
+				opts.push('<option value="' + escape_html(cid) + '"' + selAttr + '>' + escape_html(gLbl + (cn.remarks || cid)) + '</option>');
+			});
+			hopSel.innerHTML = opts.join("");
+			var cmSel = document.getElementById("pw_nqd_chain_mode");
+			var opt3 = cmSel.querySelector('option[value="3"]');
+			if (obj.chain_proxy === "3") {
+				if (!opt3) {
+					opt3 = document.createElement("option");
+					opt3.value = "3";
+					cmSel.appendChild(opt3);
+				}
+				opt3.textContent = "<%:Outbound Interface%>" + (obj.outbound_iface ? (" (" + obj.outbound_iface + ")") : "");
+			} else if (opt3) {
+				opt3.remove();
+			}
+			cmSel.value = (obj.chain_proxy === "1" || obj.chain_proxy === "2" || obj.chain_proxy === "3") ? obj.chain_proxy : "";
+			window.pwSyncNqdChainMode();
+		} else {
+			chainWrap.style.display = "none";
+		}
+
+		document.getElementById("pw_node_quick_drawer_mask").classList.add("is-open");
+		setTimeout(function() { document.getElementById("pw_nqd_remarks").focus(); }, 40);
+	};
+
+	window.pwCloseNodeQuickDrawer = function() {
+		var m = document.getElementById("pw_node_quick_drawer_mask");
+		if (m) m.classList.remove("is-open");
+	};
+
+	window.pwGoFullNodeConfig = function() {
+		var nid = document.getElementById("pw_nqd_id").value;
+		if (!nid) return;
+		window.pwSaveNodeListReturnState(nid);
+		window.location.href = '<%=api.url("node_config")%>/' + encodeURIComponent(nid);
+	};
+
+	window.pwRunDrawerChainTest = function(btn) {
+		var nid = document.getElementById("pw_nqd_id").value;
+		var box = document.getElementById("pw_nqd_test_res");
+		if (!nid || !box) return;
+		if (btn) btn.disabled = true;
+		box.style.display = "block";
+		box.innerHTML = '<span style="opacity:0.8;">⏳ <%:Spinning up isolated test instance to verify handshake & exit IP...%></span>';
+		var cm = document.getElementById("pw_nqd_chain_mode").value;
+		var hop = document.getElementById("pw_nqd_hop_node").value;
+		var draft = {
+			remarks: document.getElementById("pw_nqd_remarks").value.trim(),
+			address: document.getElementById("pw_nqd_address").value.trim(),
+			port: document.getElementById("pw_nqd_port").value.trim(),
+			chain_proxy: cm,
+			preproxy_node: (cm === "1") ? hop : "",
+			to_node: (cm === "2") ? hop : ""
+		};
+		var fd = new FormData();
+		fd.append("id", nid);
+		fd.append("draft", JSON.stringify(draft));
+		fetch('<%=api.url("test_chain_proxy")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok) {
+					var land = [];
+					if (res.country) land.push(escape_html(res.country));
+					if (res.ip) land.push(escape_html(res.ip));
+					if (res.isp) land.push(escape_html(res.isp));
+					box.innerHTML = '<span class="pw-pill pw-pill-green">✓ ' + (res.rtt_ms || 0) + ' ms</span> '
+						+ '<b>' + escape_html(res.chain || "") + '</b>'
+						+ (land.length ? (' · <code>' + land.join(" · ") + '</code>') : '');
+				} else {
+					box.innerHTML = '<span class="pw-pill pw-pill-red">✕ <%:Failed%></span> <span class="pw-text-danger">'
+						+ escape_html((res && res.message) || "<%:Connection test failed.%>") + '</span>';
+				}
+			})
+			.catch(function() { box.innerHTML = '<span class="pw-text-danger"><%:Network Error%></span>'; })
+			.finally(function() { if (btn) btn.disabled = false; });
+	};
+
+	window.pwSaveNodeQuickDrawer = function(btn) {
+		var nid = document.getElementById("pw_nqd_id").value;
+		if (!nid) return;
+		var cm = document.getElementById("pw_nqd_chain_mode").value;
+		var hop = document.getElementById("pw_nqd_hop_node").value;
+		var fd = new FormData();
+		fd.append("id", nid);
+		fd.append("remarks", document.getElementById("pw_nqd_remarks").value.trim());
+		fd.append("group", document.getElementById("pw_nqd_group").value.trim());
+		fd.append("address", document.getElementById("pw_nqd_address").value.trim());
+		fd.append("port", document.getElementById("pw_nqd_port").value.trim());
+		fd.append("chain_proxy", cm);
+		if (cm === "1") fd.append("preproxy_node", hop);
+		if (cm === "2") fd.append("to_node", hop);
+		if (btn) btn.disabled = true;
+		fetch('<%=api.url("save_node_quick")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (!res || !res.ok) {
+					var msg = (res && res.message) || "<%:Error%>";
+					if (window.pwToast) window.pwToast(msg, "err"); else alert(msg);
+					return;
+				}
+				if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && L.ui.changes.setIndicator) {
+					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+				}
+				window.pwCloseNodeQuickDrawer();
+				if (res.reloading && typeof window.pwMarkServiceReloading === "function") {
+					window.pwMarkServiceReloading(6);
+				}
+				if (window.pwToast) {
+					window.pwToast(res.reloading ? "<%:Node updated & reloading active core smoothly…%>" : "<%:Node updated.%>", "ok");
+				}
+				window.pwSaveNodeListReturnState(nid);
+				window.pwRefreshNodeListInPlace(res.group);
+			})
+			.catch(function() { if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); })
+			.finally(function() { if (btn) btn.disabled = false; });
+	};
+
+	document.addEventListener("DOMContentLoaded", function() {
+		try {
+			var sp = new URLSearchParams(window.location.search || "");
+			if (sp.get("open_import") === "1") {
+				setTimeout(function() {
+					if (window.pwOpenOmniboxImport) window.pwOpenOmniboxImport();
+				}, 180);
+			}
+		} catch (e) {}
+	});
+
+	document.addEventListener("keydown", function(ev) {
+		if (ev.key === "Escape") {
+			window.pwCloseNodeQuickDrawer();
+		}
+	});
+	//]]>
+</script>

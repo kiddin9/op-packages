@@ -6,7 +6,6 @@ m.redirect = api.url("server")
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
-	return m
 end
 
 m:appendTemplate("/server/config_header", {section = arg[1]})
@@ -24,12 +23,6 @@ s.dynamic = false
 
 local types_dir = "/usr/lib/lua/luci/model/cbi/" .. api.appname .. "/server/type/"
 s.val = m:get(arg[1]) or {}
-if luci.http.formvalue("cbi.submit") == "1" then
-	local formvalue_type = luci.http.formvalue("cbid." .. m.config .. "." .. arg[1] .. ".type")
-	if formvalue_type then
-		s.val["type"] = formvalue_type
-	end
-end
 
 o = s:option(Flag, "enable", translate("Enable"))
 o.default = "1"

@@ -71,7 +71,7 @@ msgid "I/O line control"
 msgstr "Управление линиями I/O"
 
 msgid "Devices with I/O lines only. Allows controlling the output (open collector) from the RMS."
-msgstr "Только для устройств с линиями I/O. Разрешает управлять выходом (открытый коллектор) из СДМ. Включает также «События линий I/O»."
+msgstr "Только для устройств с линиями I/O. Разрешает управлять выходом (открытый коллектор) из СДМ."
 
 msgid "Remote console"
 msgstr "Удалённая консоль"

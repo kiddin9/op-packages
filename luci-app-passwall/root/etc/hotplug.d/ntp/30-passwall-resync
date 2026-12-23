@@ -4,30 +4,19 @@
 
 offset=${offset#-}
 offset=${offset%.*}
-case "$offset" in
-	''|*[!0-9]*) exit 0 ;;
-esac
 
 # Skip service restart if the time adjustment is less than 120 seconds.
 [ "$offset" -lt 120 ] && exit 0
 
 . /usr/share/passwall/utils.sh
 
-[ -f "${LOCK_PATH}/${CONFIG}_ready.lock" ] || exit 0
-[ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || [ "$(get_cache_var "ENABLED_ACLS")" = "1" ] || exit 0
+NTP_LOCK_FILE="${LOCK_PATH}/${CONFIG}_ntp.lock"
+[ -f "${NTP_LOCK_FILE}" ] && exit 0
 
-mkdir -p "$LOCK_PATH" 2>/dev/null || exit 0
-NTP_STAMP_FILE="${LOCK_PATH}/${CONFIG}_ntp.stamp"
-now_ts=$(date +%s 2>/dev/null || echo 0)
-if [ -s "$NTP_STAMP_FILE" ]; then
-	read last_ts < "$NTP_STAMP_FILE"
-	if [ -n "$last_ts" ] && [ "$now_ts" -gt 0 ] 2>/dev/null && [ $((now_ts - last_ts)) -ge 0 ] && [ $((now_ts - last_ts)) -lt 60 ]; then
-		exit 0
-	fi
-fi
-echo "$now_ts" > "$NTP_STAMP_FILE"
+([ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || [ "$(get_cache_var "ENABLED_ACLS")" = "1" ]) && [ -f ${LOCK_PATH}/${CONFIG}_ready.lock ] && {
 
-logger -p notice -t network -s "${CONFIG}: restart after NTP time step (${offset}s)"
-( /etc/init.d/${CONFIG} restart ) </dev/null >/dev/null 2>&1 &
+	echo $$ > ${NTP_LOCK_FILE}
 
-exit 0
+	/etc/init.d/${CONFIG} restart >/dev/null 2>&1 &
+	logger -p notice -t network -s "${CONFIG}: restart after NTP time step (${offset}s)"
+}

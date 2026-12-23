@@ -96,8 +96,8 @@ end
 				</div>
 				<!-- 组内容 -->
 				<ul id="group-<%=self.option%>-<%=idSafe(gname)%>" class="group-items" style="display:none;"
-					data-items="<%=pcdata(json.stringify(items))%>"
-					data-selected="<%=pcdata(json.stringify(selected))%>">
+					data-items='<%=json.stringify(items)%>'
+					data-selected='<%=json.stringify(selected)%>'>
 				</ul>
 			</li>
 			<% end %>
@@ -107,7 +107,7 @@ end
 	<div class="mv-controls">
 		<input class="btn cbi-button cbi-button-edit" type="button" onclick="mv_selectAll('<%=cbid%>','<%=self.option%>',true)" value="<%:Select all%>">
 		<input class="btn cbi-button cbi-button-edit" type="button" onclick="mv_selectAll('<%=cbid%>','<%=self.option%>',false)" value="<%:DeSelect all%>">
-		<span id="count-<%=self.option%>" style="opacity:0.86;font-size:12.5px;"><%:Selected:%> <strong class="pw-text-accent"><%=selected_count%>/<%=total_count%></strong></span>
+		<span id="count-<%=self.option%>" style="color:#666;"><%:Selected:%> <span style='color:red;'><%=selected_count%>/<%=total_count%></span></span>
 	</div>
 </div>
 

@@ -4,28 +4,15 @@ api.set_default_cbi()
 m = Map(api.s_config)
 m.redirect = api.url("server")
 
-t = m:section(NamedSection, "global", "global", translate("Server-Side"),
-	(api.get_singbox_version_alert_html() or "") ..
-	string.format(
-		'<div style="display:flex;flex-wrap:wrap;gap:8px;"><input type="button" class="btn cbi-button cbi-button-neutral" onclick="location.href=\'%s\'" value="← %s" /><input type="button" class="btn cbi-button cbi-button-neutral" onclick="location.href=\'%s\'" value="%s" /></div>',
-		api.url("settings"), translate("Back to Client Settings"),
-		api.url("other") .. "?tab=maintain", translate("System & Maintain")))
+t = m:section(NamedSection, "global", "global", translate("Server-Side"))
 t.anonymous = true
 t.addremove = false
 
-local orig_srv_enable = m:get("global", "enable") or "0"
 e = t:option(Flag, "enable", translate("Enable"))
 e.rmempty = false
-e.write = function(self, section, value)
-	local nv = (tostring(value or "0") == "1") and "1" or "0"
-	Flag.write(self, section, nv)
-	if nv ~= orig_srv_enable then
-		self.map.pw_menu_changed = true
-	end
-end
 
 e = t:option(Value, "start_delay", translate("Delay Start"), translate("Units:seconds"))
-e.default = "5"
+e.default = "90"
 e.datatype = "range(0,600)"
 e.rmempty = false
 
@@ -39,14 +26,12 @@ s_server.extedit = api.url("server_config", "%s")
 function s_server.create(self, section)
 	local uid = api.gen_random_char()
 	TypedSection.create(self, uid)
-	m.uci:save(m.config)
 	luci.http.redirect(self.extedit:format(uid))
 end
 function s_server.remove(self, section)
 	local o = m:get(section) or {}
 	if o[".type"] == self.sectiontype then
 		m:del(section)
-		m.uci:save(m.config)
 	end
 end
 
@@ -57,7 +42,7 @@ e.rmempty = false
 e = s_server:option(DummyValue, "status", translate("Status"))
 e.rawhtml = true
 e.cfgvalue = function(t, n)
-	return string.format('<span class="_servers_status pw-pill pw-pill-slate">%s</span>', translate("Collecting data..."))
+	return string.format('<font class="_servers_status">%s</font>', translate("Collecting data..."))
 end
 
 e = s_server:option(DummyValue, "remarks", translate("Remarks"))
@@ -77,6 +62,8 @@ e.cfgvalue = function(t, n)
 			protocol = "VLESS"
 		elseif protocol == "shadowsocks" then
 			protocol = "SS"
+		elseif protocol == "shadowsocksr" then
+			protocol = "SSR"
 		elseif protocol == "wireguard" then
 			protocol = "WG"
 		elseif protocol == "hysteria" then
@@ -102,7 +89,7 @@ end
 e = s_server:option(DummyValue, "port", translate("Port"))
 
 e = s_server:option(Flag, "log", translate("Log"))
-e.default = "0"
+e.default = "1"
 e.rmempty = false
 
 m:appendTemplate("/cbi/sortable", {sectiontype = s_server.sectiontype})
@@ -118,7 +105,6 @@ s_user.extedit = api.url("server_user_config", "%s")
 s_user.create = function(e, section)
 	local uid = api.gen_random_char()
 	TypedSection.create(e, uid)
-	m.uci:save(m.config)
 	luci.http.redirect(e.extedit:format(uid))
 end
 s_user.remove = function(self, section)
@@ -141,7 +127,6 @@ s_user.remove = function(self, section)
 			end
 		end)
 		m:del(section)
-		m.uci:save(m.config)
 		luci.http.redirect(api.url("server"))
 	end
 end

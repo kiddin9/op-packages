@@ -2,12 +2,10 @@ local api = require "luci.passwall.api"
 api.set_default_cbi()
 
 m = Map()
-m.redirect = api.url("other") .. "?tab=acl"
+m.redirect = api.url("acl")
 
-local sec_id = arg[1]
-if not sec_id or not m:get(sec_id) then
+if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
-	return m
 end
 
 m:appendTemplate("/cbi/nodes_listvalue_com")
@@ -15,31 +13,11 @@ m:appendTemplate("/cbi/nodes_listvalue_com")
 local has_singbox = api.finded_com("sing-box")
 local has_xray = api.finded_com("xray")
 local has_gfwlist = api.fs.access("/usr/share/passwall/rules/gfwlist")
-local has_chn = api.fs.access("/usr/share/passwall/rules/chnlist") or api.fs.access("/usr/share/passwall/rules/chnroute")
-local global_node = m:get("@global[0]", "node") or ""
+local has_chnlist = api.fs.access("/usr/share/passwall/rules/chnlist")
+local has_chnroute = api.fs.access("/usr/share/passwall/rules/chnroute")
 
 local port_validate = function(self, value, t)
-	value = api.trim(value or ""):gsub("%s+", ""):gsub("-", ":")
-	if value == "" or value == "disable" then
-		return value
-	end
-	for part in value:gmatch("[^,]+") do
-		local p1, p2 = part:match("^(%d+):(%d+)$")
-		if p1 and p2 then
-			local n1, n2 = tonumber(p1), tonumber(p2)
-			if not (n1 and n2 and n1 >= 1 and n2 <= 65535 and n1 <= n2) then
-				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
-			end
-		elseif part:match("^%d+$") then
-			local n = tonumber(part)
-			if not (n and n >= 1 and n <= 65535) then
-				return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
-			end
-		else
-			return nil, translate("Invalid port or port range (e.g. 80,443,1000:2000)")
-		end
-	end
-	return value
+	return value:gsub("-", ":")
 end
 
 local nodes_table = {}
@@ -47,96 +25,124 @@ for _, e in ipairs(api.get_valid_nodes()) do
 	nodes_table[#nodes_table + 1] = e
 end
 
+local normal_list = {}
+for _, v in pairs(nodes_table) do
+	if v.node_type == "normal" then
+		normal_list[#normal_list + 1] = v
+	end
+end
+
 local socks_list = {}
 if has_singbox or has_xray then
-	m:foreach("socks", function(sk)
-		if sk.enabled == "1" and sk.node and sk.node ~= "default" then
+	m:foreach("socks", function(s)
+		if s.enabled == "1" and s.node then
 			socks_list[#socks_list + 1] = {
-				id = sk[".name"],
-				remark = translate("Socks Config") .. " " .. string.format("[%s %s]", sk.port, translate("Port")),
+				id = s[".name"],
+				remark = translate("Socks Config") .. " " .. string.format("[%s %s]", s.port, translate("Port")),
 				group = "Socks"
 			}
 		end
 	end)
 end
 
-local function has_custom_port_overrides(section)
-	for _, k in ipairs({
-		"tcp_no_redir_ports",
-		"udp_no_redir_ports",
-		"tcp_redir_ports",
-		"udp_redir_ports",
-		"udp_proxy_drop_ports",
-	}) do
-		local v = m:get(section, k)
-		if v and v ~= "" and v ~= "default" then
-			return true
-		end
-	end
-	return false
-end
+-- [[ ACLs Settings ]]--
+s = m:section(NamedSection, arg[1], translate("ACLs"), translate("ACLs"))
 
-s = m:section(NamedSection, sec_id, "acl_rule", translate("ACLs"))
-s.addremove = false
-s.dynamic = false
+s:tab("Main", translate("Main"))
+s:tab("Proxy", translate("Proxy"))
+s:tab("DNS", translate("DNS"))
+s:tab("Log", translate("Log"))
 
----- 1. Enable & Remarks
-o = s:option(Flag, "enabled", translate("Enable"))
+---- Enable
+o = s:taboption("Main", Flag, "enabled", translate("Enable"))
 o.default = 1
 o.rmempty = false
 
-local auto_acl_main = nil
-if m:get("@global[0]", "acl_enable") ~= "1" then
-	auto_acl_main = s:option(Flag, "_auto_enable_acl_main", translate("Also Enable Access Control Main Switch"),
-		translate("Access Control main switch is currently off. Keep checked so this device rule takes effect immediately upon Save & Apply."))
-	auto_acl_main.default = "1"
-	auto_acl_main.rmempty = false
-	auto_acl_main:depends("enabled", true)
-	auto_acl_main.cfgvalue = function() return "1" end
-	auto_acl_main.write = function(self)
-		m:set("@global[0]", "acl_enable", "1")
-		self.map.changed = true
-	end
-	auto_acl_main.remove = function() end
-end
-
-o = s:option(Value, "remarks", translate("Remarks"))
-o.default = sec_id
+---- Remarks
+o = s:taboption("Main", Value, "remarks", translate("Remarks"))
+o.default = arg[1]
 o.rmempty = false
 
----- 2. Source LAN Devices / Addresses (with DHCP hostnames)
-local lan_list = api.get_lan_devices()
-local sources = s:option(DynamicList, "sources", translate("Source"),
-	translate("Select LAN devices directly from the dropdown, or enter MAC, IPv4, CIDR (e.g. 192.168.1.0/24), or IP range (e.g. 192.168.1.100-192.168.1.200)."))
+o = s:taboption("Main", Value, "interface", translate("Source Interface"))
+o:value("", translate("All"))
+local iface = api.get_network_devices()
+for _, d in ipairs(iface) do
+	o:value(d.name, d.label)
+end
+o.validate = function(self, value, section)
+	if value == "" or value:match("^[a-zA-Z0-9][a-zA-Z0-9%.%_%-]*$") then
+		return value
+	end
+	return nil, translate("Invalid interface name")
+end
+
+local mac_t = {}
+api.sys.net.mac_hints(function(e, t)
+	mac_t[#mac_t + 1] = {
+		ip = t,
+		mac = e
+	}
+end)
+table.sort(mac_t, function(a,b)
+	if #a.ip < #b.ip then
+		return true
+	elseif #a.ip == #b.ip then
+		if a.ip < b.ip then
+			return true
+		else
+			return #a.ip < #b.ip
+		end
+	end
+	return false
+end)
+
+---- Source
+sources = s:taboption("Main", DynamicList, "sources", translate("Source"))
+sources.description = "<ul><li>" .. translate("Example:")
+.. "</li><li>" .. translate("MAC") .. ": 00:00:00:FF:FF:FF"
+.. "</li><li>" .. translate("IP") .. ": 192.168.1.100"
+.. "</li><li>" .. translate("IP CIDR") .. ": 192.168.1.0/24"
+.. "</li><li>" .. translate("IP range") .. ": 192.168.1.100-192.168.1.200"
+.. "</li><li>" .. translate("IPSet") .. ": ipset:lanlist"
+.. "</li></ul>"
 sources.cast = "string"
-for _, dev in ipairs(lan_list) do
-	sources:value(dev.mac, dev.label)
+for _, key in pairs(mac_t) do
+	sources:value(key.mac, "%s (%s)" % {key.mac, key.ip})
 end
 sources.cfgvalue = function(self, section)
+	local value
 	if self.tag_error[section] then
-		return self:formvalue(section)
-	end
-	local value = self.map:get(section, self.option)
-	if type(value) == "string" then
-		local arr = {}
-		for w in value:gmatch("%S+") do
-			arr[#arr + 1] = w
+		value = self:formvalue(section)
+	else
+		value = self.map:get(section, self.option)
+		if type(value) == "string" then
+			local value2 = {}
+			string.gsub(value, '[^' .. " " .. ']+', function(w) table.insert(value2, w) end)
+			value = value2
 		end
-		return arr
 	end
 	return value
 end
 sources.validate = function(self, value, t)
 	local err = {}
-	for _, v in ipairs(value or {}) do
-		v = api.trim(v or "")
-		local ok = false
-		if v:find("^ipset:.+$") then
-			ok = true
-		elseif api.datatypes.macaddr(v) or api.datatypes.ip4addr(v) or api.datatypes.ipmask4(v) or api.datatypes.ip6addr(v) or api.datatypes.ipmask6(v) or api.iprange(v) then
-			ok = true
+	for _, v in ipairs(value) do
+		local flag = false
+		if v:find("ipset:") and v:find("ipset:") == 1 then
+			local ipset = v:gsub("ipset:", "")
+			if ipset and ipset ~= "" then
+				flag = true
+			end
 		end
-		if not ok then
+		if flag == false and api.datatypes.macaddr(v) then
+			flag = true
+		end
+		if flag == false and api.datatypes.ip4addr(v) then
+			flag = true
+		end
+		if flag == false and api.iprange(v) then
+			flag = true
+		end
+		if flag == false then
 			err[#err + 1] = v
 		end
 	end
@@ -149,327 +155,554 @@ sources.validate = function(self, value, t)
 	return value
 end
 
----- 3. Source Interface
-o = s:option(Value, "interface", translate("Source Interface"))
-o:value("", translate("All"))
-for _, d in ipairs(api.get_network_devices()) do
-	o:value(d.name, d.label)
-end
-o.validate = function(self, value)
-	if value == "" or value:match("^[a-zA-Z0-9][a-zA-Z0-9%.%_%-]*$") then
-		return value
-	end
-	return nil, translate("Invalid interface name")
+local NODE = m:get("@global[0]", "node") or ""
+o = s:taboption("Main", ListValue, "mode", translate("Mode"))
+o:value("0", translate("No Proxy"))
+o:value("1", translate("Proxy"))
+
+---- TCP No Redir Ports
+local TCP_NO_REDIR_PORTS = m:get("@global_forwarding[0]", "tcp_no_redir_ports")
+o = s:taboption("Proxy", Value, "tcp_no_redir_ports", translate("TCP No Redir Ports"))
+o:value("", translate("Use global config") .. "(" .. TCP_NO_REDIR_PORTS .. ")")
+o:value("disable", translate("No patterns are used"))
+o:value("1:65535", translate("All"))
+o:depends("mode", "1")
+o.validate = port_validate
+
+---- UDP No Redir Ports
+local UDP_NO_REDIR_PORTS = m:get("@global_forwarding[0]", "udp_no_redir_ports")
+o = s:taboption("Proxy", Value, "udp_no_redir_ports", translate("UDP No Redir Ports"),
+	"<font color='red'>" ..
+		translate("Fill in the ports you don't want to be forwarded by the agent, with the highest priority.") ..
+	"</font>")
+o:value("", translate("Use global config") .. "(" .. UDP_NO_REDIR_PORTS .. ")")
+o:value("disable", translate("No patterns are used"))
+o:value("1:65535", translate("All"))
+o:depends("mode", "1")
+o.validate = port_validate
+
+o = s:taboption("Main", HideValue, "_hide_node_option", "")
+o:depends("mode", "0")
+o:depends({ tcp_no_redir_ports = "1:65535", udp_no_redir_ports = "1:65535" })
+if TCP_NO_REDIR_PORTS == "1:65535" and UDP_NO_REDIR_PORTS == "1:65535" then
+	o:depends({ tcp_no_redir_ports = "", udp_no_redir_ports = "" })
 end
 
----- 4. Unified 3-Way Proxy Policy Selector
-local policy = s:option(ListValue, "_policy_mode", translate("Proxy Policy"))
-policy:value("direct", translate("Direct Bypass (No Proxy)"))
-policy:value("global", translate("Follow Global Proxy"))
-policy:value("custom", translate("Dedicated Node"))
-policy.default = "direct"
-policy.rmempty = false
-policy.cfgvalue = function(self, section)
-	local ug = m:get(section, "use_global_config") == "1"
-	local nid = m:get(section, "node") or ""
-	local mode = m:get(section, "mode") or "0"
-	local tcp_no = m:get(section, "tcp_no_redir_ports") or ""
-	local udp_no = m:get(section, "udp_no_redir_ports") or ""
-	if mode ~= "1" or (tcp_no == "1:65535" and udp_no == "1:65535") then
-		return "direct"
-	end
-	if ug or nid == "" or nid == "default" then
-		return "global"
-	end
-	return "custom"
-end
-policy.write = function(self, section, value)
-	if value ~= self:cfgvalue(section) then self.map.changed = true end
-end
-policy.remove = function() end
+o = s:taboption("Main", Flag, "use_global_config", translatef("Use global config"))
+o.default = "0"
+o.rmempty = false
+o:depends({ _hide_node_option = "1", ['!reverse'] = true })
 
----- 5. Dedicated Node & Proxy Scope
-local o_node = s:option(ListValue, "node", translate("Proxy Node"))
-o_node.group = {}
-o_node:depends("_policy_mode", "custom")
-o_node.template = m:template_path("/cbi/nodes_listvalue")
-o_node.write = function(self, section, value)
-	if (policy:formvalue(section) or "direct") ~= "custom" then
-		return
-	end
-	if value and value ~= "" and m:get(value, "protocol") == "_shunt" then
-		local cur_anode = m:get(section, self.option) or ""
-		local cur_def = m:get(value, "default_node")
-		local need_auto_def = (not cur_def or cur_def == "")
-			or (cur_def ~= "_direct" and cur_def ~= "_blackhole" and not m:get(cur_def))
-			or (cur_anode ~= value and m:get(value, "default_node_auto") == "1")
-		if need_auto_def then
-			local simple_util = require "luci.passwall.util_simple_shunt"
-			local pref_def = simple_util.get_first_proxy_node_id()
-			if pref_def then
-				m:set(value, "default_node", pref_def)
-				m:set(value, "default_node_auto", "1")
-			end
+o = s:taboption("Main", ListValue, "node", "<a style='color: red'>" .. translate("Proxy Node") .. "</a>")
+o.group = {}
+o:depends({ _hide_node_option = false, use_global_config = false })
+o.template = m:template_path("/cbi/nodes_listvalue")
+o.description = translate("Use global configuration when using the global node.")
+
+current_node_id = m:get(arg[1], "node")
+local node_value = s.fields["node"]:formvalue(s.section)
+if node_value then
+	current_node_id = node_value
+end
+current_node = current_node_id and m:get(current_node_id) or {}
+
+o = s:taboption("Main", HideValue, "node_save_before", "")
+o.value = current_node[".name"]
+o.cbid = function(self, section) return "node_save_before" end
+
+o = s:taboption("Main", HideValue, "_acl_node_bool", "")
+o:depends({ node = "", ['!reverse'] = true })
+
+o = s:taboption("Main", HideValue, "_diff_global_node", "")
+if NODE ~= "" then
+	o:depends({ node = NODE, ['!reverse'] = true })
+else
+	o:depends({ _acl_node_bool = "1" })
+end
+
+---- TCP Proxy Drop Ports
+local TCP_PROXY_DROP_PORTS = m:get("@global_forwarding[0]", "tcp_proxy_drop_ports")
+o = s:taboption("Proxy", Value, "tcp_proxy_drop_ports", translate("TCP Proxy Drop Ports"))
+o:value("", translate("Use global config") .. "(" .. TCP_PROXY_DROP_PORTS .. ")")
+o:value("disable", translate("No patterns are used"))
+o.validate = port_validate
+o:depends({ use_global_config = true })
+o:depends({ _acl_node_bool = "1" })
+
+---- UDP Proxy Drop Ports
+local UDP_PROXY_DROP_PORTS = m:get("@global_forwarding[0]", "udp_proxy_drop_ports")
+o = s:taboption("Proxy", Value, "udp_proxy_drop_ports", translate("UDP Proxy Drop Ports"))
+o:value("", translate("Use global config") .. "(" .. UDP_PROXY_DROP_PORTS .. ")")
+o:value("disable", translate("No patterns are used"))
+o:value("443", translate("QUIC"))
+o.validate = port_validate
+o:depends({ use_global_config = true })
+o:depends({ _acl_node_bool = "1" })
+
+---- TCP Redir Ports
+local TCP_REDIR_PORTS = m:get("@global_forwarding[0]", "tcp_redir_ports")
+o = s:taboption("Proxy", Value, "tcp_redir_ports", translate("TCP Redir Ports"), translatef("Only work with using the %s node.", "TCP"))
+o:value("", translate("Use global config") .. "(" .. TCP_REDIR_PORTS .. ")")
+o:value("1:65535", translate("All"))
+o:value("80,443", "80,443")
+o:value("80:65535", "80 " .. translate("or more"))
+o:value("1:443", "443 " .. translate("or less"))
+o.validate = port_validate
+o:depends({ use_global_config = true })
+o:depends({ _acl_node_bool = "1" })
+
+---- UDP Redir Ports
+local UDP_REDIR_PORTS = m:get("@global_forwarding[0]", "udp_redir_ports")
+o = s:taboption("Proxy", Value, "udp_redir_ports", translate("UDP Redir Ports"), translatef("Only work with using the %s node.", "UDP"))
+o:value("", translate("Use global config") .. "(" .. UDP_REDIR_PORTS .. ")")
+o:value("1:65535", translate("All"))
+o:value("53", "53")
+o.validate = port_validate
+o:depends({ use_global_config = true })
+o:depends({ _acl_node_bool = "1" })
+
+o = s:taboption("Proxy", DummyValue, "tips", "　")
+o.rawhtml = true
+o.cfgvalue = function(t, n)
+	return string.format('<font color="red">%s</font>',
+	translate("The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."))
+end
+o:depends({ use_global_config = true })
+o:depends({ _acl_node_bool = "1" })
+
+local proxy_mode_values = {
+	gfw = {
+		chn_list = "0",
+		tcp_proxy_mode = "disable",
+		udp_proxy_mode = "disable"
+	},
+	chn_whitelist = {
+		chn_list = "direct",
+		tcp_proxy_mode = "proxy",
+		udp_proxy_mode = "proxy"
+	},
+	return_chn = {
+		use_gfw_list = "0",
+		chn_list = "proxy",
+		tcp_proxy_mode = "disable",
+		udp_proxy_mode = "disable"
+	},
+	global = {
+		use_gfw_list = "0",
+		chn_list = "0",
+		tcp_proxy_mode = "proxy",
+		udp_proxy_mode = "proxy"
+	}
+}
+
+o = s:taboption("Proxy", ListValue, "proxy_mode_preset", translate("Proxy Mode"), translate("Rule lists such as Direct, Proxy and Block are enabled by default in preset modes."))
+o:value("gfw", translate("GFW List"))
+o:value("chn_whitelist", translate("Not China List (Mainland Whitelist, Recommended)"))
+o:value("return_chn", translate("China List (Return Home)"))
+o:value("global", translate("Global Proxy"))
+o:value("custom", translate("Custom Advanced Combination"))
+o.default = "chn_whitelist"
+o.rmempty = false
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
+
+local proxy_mode_preset = o
+function o.write(self, section, value)
+	local result = ListValue.write(self, section, value)
+	local preset = proxy_mode_values[value]
+	if preset then
+		m:del(section, "use_direct_list")
+		m:del(section, "use_proxy_list")
+		m:del(section, "use_block_list")
+		if preset.use_gfw_list == nil then
+			m:del(section, "use_gfw_list")
 		end
+		for option, setting in pairs(preset) do
+			m:set(section, option, setting)
+		end
+	end
+	return result
+end
+
+local proxy_mode_controls = {}
+
+o = s:taboption("Proxy", Flag, "use_direct_list", translatef("Use %s", translate("Direct List")))
+o.default = "1"
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1", proxy_mode_preset = "custom" })
+proxy_mode_controls.use_direct_list = o
+
+o = s:taboption("Proxy", Flag, "use_proxy_list", translatef("Use %s", translate("Proxy List")))
+o.default = "1"
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1", proxy_mode_preset = "custom" })
+proxy_mode_controls.use_proxy_list = o
+
+o = s:taboption("Proxy", Flag, "use_block_list", translatef("Use %s", translate("Block List")))
+o.default = "1"
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1", proxy_mode_preset = "custom" })
+proxy_mode_controls.use_block_list = o
+
+if has_gfwlist then
+	o = s:taboption("Proxy", Flag, "use_gfw_list", translatef("Use %s", translate("GFW List")))
+	o.default = "1"
+	o:depends({ _acl_node_bool = "1", _diff_global_node = "1", proxy_mode_preset = "custom" })
+	proxy_mode_controls.use_gfw_list = o
+end
+
+if has_chnlist or has_chnroute then
+	o = s:taboption("Proxy", ListValue, "chn_list", translate("China List"))
+	o:value("0", translate("Close(Not use)"))
+	o:value("direct", translate("Direct Connection"))
+	o:value("proxy", translate("Proxy"))
+	o.default = "direct"
+	o:depends({ _acl_node_bool = "1", _diff_global_node = "1", proxy_mode_preset = "custom" })
+	proxy_mode_controls.chn_list = o
+end
+
+o = s:taboption("Proxy", ListValue, "tcp_proxy_mode", "TCP " .. translate("Proxy Mode"))
+o:value("disable", translate("No Proxy"))
+o:value("proxy", translate("Proxy"))
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1", proxy_mode_preset = "custom" })
+proxy_mode_controls.tcp_proxy_mode = o
+
+o = s:taboption("Proxy", ListValue, "udp_proxy_mode", "UDP " .. translate("Proxy Mode"))
+o:value("disable", translate("No Proxy"))
+o:value("proxy", translate("Proxy"))
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1", proxy_mode_preset = "custom" })
+proxy_mode_controls.udp_proxy_mode = o
+
+o = s:taboption("Proxy", DummyValue, "switch_mode", "")
+o.template = m:template_path("/global/proxy")
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1", proxy_mode_preset = "custom" })
+
+for name, option in pairs(proxy_mode_controls) do
+	local remove = option.remove
+	option.remove = function(self, section)
+		local preset = proxy_mode_values[proxy_mode_preset:formvalue(section) or ""]
+		local setting = preset and preset[name]
+		if setting ~= nil then
+			return self.map:set(section, name, setting)
+		end
+		return remove(self, section)
+	end
+end
+
+-- Node → DNS Depends Settings
+o = s:taboption("Main", HideValue, "_node_sel_shunt", "")
+o:depends({ node = "__always__" })
+
+---- DNS
+o = s:taboption("DNS", ListValue, "dns_shunt", "DNS " .. translate("Shunt"))
+o.default = "chinadns-ng"
+o:value("dnsmasq", "Dnsmasq")
+o:value("chinadns-ng", translate("ChinaDNS-NG (recommended)"))
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
+o.write = function(self, section, value)
+	local old = m:get(section, self.option)
+	if old and old ~= value then
+		m:set("@global[0]", "flush_set", "1")
 	end
 	return ListValue.write(self, section, value)
 end
-o_node.remove = function() end
 
-local current_node_id = m:get(sec_id, "node")
-local form_node_val = o_node:formvalue(sec_id)
-if form_node_val and form_node_val ~= "" then
-	current_node_id = form_node_val
-end
-local current_node = (current_node_id and current_node_id ~= "") and (m:get(current_node_id) or {}) or {}
+o = s:taboption("DNS", Flag, "filter_proxy_ipv6", translate("Filter Proxy Host IPv6"), translate("Experimental feature."))
+o.default = "0"
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
 
-o = s:option(HideValue, "node_save_before", "")
-o.value = current_node[".name"] or ""
-o.cbid = function() return "node_save_before" end
-
-local hide_shunt_sel = s:option(HideValue, "_node_sel_shunt", "")
-hide_shunt_sel:depends({ node = "__never__" })
-
-local is_rh_scenario = api.is_returnhome_mode()
-local scope = s:option(ListValue, "_proxy_scope", translate("Proxy Scope"))
-if has_chn then
-	scope:value("chnroute", translate("China Mainland Whitelist (Domestic Direct / Overseas Proxy)"))
+---- DNS Forward Mode
+o = s:taboption("DNS", ListValue, "dns_mode", translate("Filter Mode"))
+if api.is_finded("dns2socks") then
+	o:value("dns2socks", "dns2socks")
 end
-if has_gfwlist then
-	scope:value("gfw", translate("GFW List Only (Blocked Domains Proxy / Others Direct)"))
+if has_singbox then
+	o:value("sing-box", "Sing-Box")
 end
-scope:value("global", is_rh_scenario
-	and translate("Global Return-to-China (All Traffic via Return Node, Ideal for Overseas TV Box)")
-	or translate("Global Proxy (All Traffic via Node, Ideal for TV Box / Console)"))
-if has_chn then
-	scope:value("returnhome", translate("Mainland China Only (Overseas Device Return-to-China Unlock)"))
+if has_xray then
+	o:value("xray", "Xray")
 end
-scope.default = has_chn and (is_rh_scenario and "returnhome" or "chnroute") or "global"
-scope:depends({ _policy_mode = "custom", _node_sel_shunt = "" })
-scope.cfgvalue = function(self, section)
-	local chn = m:get(section, "chn_list") or (has_chn and "direct" or "0")
-	local tpm = m:get(section, "tcp_proxy_mode") or "proxy"
-	if chn == "proxy" and has_chn then
-		return "returnhome"
-	elseif (chn == "0" or chn == "") and tpm == "disable" and has_gfwlist then
-		return "gfw"
-	elseif (chn == "0" or chn == "") and tpm ~= "disable" then
-		return "global"
+o:depends({ _acl_node_bool = "1", _node_sel_shunt = "", _diff_global_node = "1" })
+o.write = function(self, section, value)
+	if value == "dns2socks" then
+		m:del(section, "v2ray_dns_mode")
 	end
-	return has_chn and "chnroute" or "global"
+	return ListValue.write(self, section, value)
 end
-scope.write = function(self, section, value)
-	if value ~= self:cfgvalue(section) then self.map.changed = true end
-end
-scope.remove = function() end
+o.remove = function(self, section)
+	local f = s.fields["node"]
+	local id_val = f and f:formvalue(section) or ""
+	if id_val == "" then
+		return m:del(section, self.option)
+	end
+	for _, v in pairs(nodes_table) do
+		if v.id == id_val then
+			local new_val = (v.type == "Xray") and "xray" or "sing-box"
+			m:set(section, self.option, new_val)
 
-if has_singbox or has_xray then
-	o = s:option(Flag, "remote_fakedns", "FakeDNS",
-		translate("Return virtual IPs for proxied domains to reduce DNS latency and assist streaming media unlocking.")
-		.. "<br /><span style='opacity:0.76;'>"
-		.. translate("Effective only on native Sing-Box/Xray nodes; automatically falls back to real Remote DNS on Socks or cross-process nodes.")
-		.. "</span>")
-	o.default = "0"
-	o.rmempty = false
-	o:depends({ _policy_mode = "custom", _node_sel_shunt = "" })
-end
+			local dns_field = s.fields[v.type == "Xray" and "xray_dns_mode" or "singbox_dns_mode"]
+			local v2ray_dns_mode = dns_field and dns_field:formvalue(section)
+			if v2ray_dns_mode then
+				m:set(section, "v2ray_dns_mode", v2ray_dns_mode)
+			end
 
----- 6. Populate Node Choices
-local shunt_list = {}
-for _, v in ipairs(socks_list) do
-	o_node:value(v.id, v.remark)
-	o_node.group[#o_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
-end
-for _, v in ipairs(nodes_table) do
-	if v.protocol == "_shunt" then
-		if (v.type == "Xray" and has_xray) or (v.type == "sing-box" and has_singbox) then
-			o_node:value(v.id, v.remark)
-			o_node.group[#o_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
-			hide_shunt_sel:depends({ node = v.id })
-			shunt_list[#shunt_list + 1] = v
+			break
 		end
-	else
-		o_node:value(v.id, v.remark)
-		o_node.group[#o_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 	end
 end
 
----- 7. Link to Simple Shunt when a Shunt node is selected
-local o_acl_shunt_tip = s:option(DummyValue, "_acl_shunt_tip", translate("Simple Shunt"))
-o_acl_shunt_tip.rawhtml = true
-o_acl_shunt_tip:depends({ _policy_mode = "custom", _node_sel_shunt = "1" })
-o_acl_shunt_tip.cfgvalue = function()
-	return string.format(
-		'<span style="font-size:12.5px;">%s <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a></span>',
-		translate("Simple Shunt rules and parameters are managed centrally:"),
-		api.url("simple_shunt"),
-		translate("Open Simple Shunt"))
+o = s:taboption("DNS", ListValue, "xray_dns_mode", translate("Request protocol"))
+o.default = "tcp"
+o:value("tcp", "TCP")
+o:value("udp", "UDP")
+o:value("doh", "DoH")
+o:depends("dns_mode", "xray")
+o.cfgvalue = function(self, section)
+	return m:get(section, "v2ray_dns_mode")
 end
-
----- 8. Optional Collapsible Per-Device Port & QUIC Overrides
-local custom_ports = s:option(Flag, "_custom_ports", translate("Custom Port & QUIC Policy"),
-	translate("Override global forwarded/exempted ports or QUIC blocking for this device (e.g. open all ports 1:65535 for game consoles)."))
-custom_ports.default = "0"
-custom_ports.rmempty = false
-custom_ports:depends("_policy_mode", "global")
-custom_ports:depends("_policy_mode", "custom")
-custom_ports.cfgvalue = function(self, section)
-	return has_custom_port_overrides(section) and "1" or "0"
-end
-custom_ports.write = function(self, section, value)
-	if value ~= self:cfgvalue(section) then self.map.changed = true end
-end
-custom_ports.remove = function(self, section)
-	if self:cfgvalue(section) ~= "0" then self.map.changed = true end
-end
-
-local TCP_NO_REDIR_PORTS = m:get("@global_forwarding[0]", "tcp_no_redir_ports") or "disable"
-o = s:option(Value, "tcp_no_redir_ports", translate("TCP No Redir Ports"))
-o:value("", translate("Use global config") .. " (" .. TCP_NO_REDIR_PORTS .. ")")
-o:value("disable", translate("No patterns are used"))
-o:value("1:65535", translate("All"))
-o.validate = port_validate
-o:depends({ _policy_mode = "global", _custom_ports = "1" })
-o:depends({ _policy_mode = "custom", _custom_ports = "1" })
-
-local UDP_NO_REDIR_PORTS = m:get("@global_forwarding[0]", "udp_no_redir_ports") or "disable"
-o = s:option(Value, "udp_no_redir_ports", translate("UDP No Redir Ports"),
-	translate("Fill in the ports you don't want to be forwarded by the agent, with the highest priority."))
-o:value("", translate("Use global config") .. " (" .. UDP_NO_REDIR_PORTS .. ")")
-o:value("disable", translate("No patterns are used"))
-o:value("1:65535", translate("All"))
-o.validate = port_validate
-o:depends({ _policy_mode = "global", _custom_ports = "1" })
-o:depends({ _policy_mode = "custom", _custom_ports = "1" })
-
-local COMMON_TCP_PORTS = "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418"
-local function fmt_global_port_label(v)
-	if not v or v == "" then return "" end
-	if v == COMMON_TCP_PORTS then return translate("Common Use") end
-	if v == "1:65535" then return translate("All") end
-	if v == "80,443" then return translate("Only Web") end
-	if v == "disable" then return translate("Do Not Forward (Disable)") end
-	return v
-end
-
-local TCP_REDIR_PORTS = m:get("@global_forwarding[0]", "tcp_redir_ports") or COMMON_TCP_PORTS
-o = s:option(Value, "tcp_redir_ports", translate("TCP Redir Ports"))
-o:value("", translate("Use global config") .. " (" .. fmt_global_port_label(TCP_REDIR_PORTS) .. ")")
-o:value("1:65535", translate("All"))
-o:value(COMMON_TCP_PORTS, translate("Common Use"))
-o:value("80,443", translate("Only Web"))
-o:value("disable", translate("Do Not Forward (Disable)"))
-o.validate = port_validate
-o:depends({ _policy_mode = "global", _custom_ports = "1" })
-o:depends({ _policy_mode = "custom", _custom_ports = "1" })
-
-local UDP_REDIR_PORTS = m:get("@global_forwarding[0]", "udp_redir_ports") or "1:65535"
-o = s:option(Value, "udp_redir_ports", translate("UDP Redir Ports"),
-	(translate("The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."):gsub("<br>", " ")))
-o:value("", translate("Use global config") .. " (" .. fmt_global_port_label(UDP_REDIR_PORTS) .. ")")
-o:value("1:65535", translate("All"))
-o:value("disable", translate("Do Not Forward (Disable)"))
-o:value("53", "DNS (53)")
-o.validate = port_validate
-o:depends({ _policy_mode = "global", _custom_ports = "1" })
-o:depends({ _policy_mode = "custom", _custom_ports = "1" })
-
-local global_quic_drop = m:get("@global_forwarding[0]", "udp_proxy_drop_ports") or "443"
-local global_quic_on = (global_quic_drop ~= "disable" and global_quic_drop ~= "" and global_quic_drop ~= "0")
-o = s:option(ListValue, "udp_proxy_drop_ports", translate("Disable Proxy QUIC (UDP 443)"))
-o:value("", translate("Use global config") .. " (" .. (global_quic_on and translate("Enable") or translate("Close")) .. ")")
-o:value("443", translate("Enable"))
-o:value("disable", translate("Close"))
-o:depends({ _policy_mode = "global", _custom_ports = "1" })
-o:depends({ _policy_mode = "custom", _custom_ports = "1" })
-
-function m.on_before_save(self)
-	local p_mode = policy:formvalue(sec_id) or policy:cfgvalue(sec_id) or "direct"
-	local use_cports = (custom_ports:formvalue(sec_id) == "1")
-
-	local function clear_port_overrides()
-		for _, pk in ipairs({
-			"tcp_no_redir_ports",
-			"udp_no_redir_ports",
-			"tcp_redir_ports",
-			"udp_redir_ports",
-			"udp_proxy_drop_ports",
-		}) do
-			self:del(sec_id, pk)
-		end
+o.write = function(self, section, value)
+	if s.fields["dns_mode"]:formvalue(section) == "xray" then
+		return m:set(section, "v2ray_dns_mode", value)
 	end
+end
 
-	local function clear_scope_fields()
-		for _, sk in ipairs({
-			"use_direct_list",
-			"use_proxy_list",
-			"use_block_list",
-			"use_gfw_list",
-			"chn_list",
-			"tcp_proxy_mode",
-			"udp_proxy_mode",
-		}) do
-			self:del(sec_id, sk)
-		end
+o = s:taboption("DNS", ListValue, "singbox_dns_mode", translate("Request protocol"))
+o.default = "tcp"
+o:value("tcp", "TCP")
+o:value("udp", "UDP")
+o:value("doh", "DoH")
+o:value("http3", "HTTP3(DoH3)")
+o:value("tls", "TLS(DoT)")
+o:value("quic", "QUIC(DoQ)")
+o:depends("dns_mode", "sing-box")
+o.cfgvalue = function(self, section)
+	return m:get(section, "v2ray_dns_mode")
+end
+o.write = function(self, section, value)
+	if s.fields["dns_mode"]:formvalue(section) == "sing-box" then
+		return m:set(section, "v2ray_dns_mode", value)
 	end
+end
 
-	if p_mode == "direct" then
-		self:set(sec_id, "mode", "0")
-		self:set(sec_id, "use_global_config", "0")
-		self:del(sec_id, "node")
-		self:del(sec_id, "remote_fakedns")
-		clear_scope_fields()
-		clear_port_overrides()
-	elseif p_mode == "global" then
-		self:set(sec_id, "mode", "1")
-		self:set(sec_id, "use_global_config", "1")
-		self:del(sec_id, "node")
-		self:del(sec_id, "remote_fakedns")
-		clear_scope_fields()
-		if not use_cports then
-			clear_port_overrides()
-		end
-	else
-		self:set(sec_id, "mode", "1")
-		self:set(sec_id, "use_global_config", "0")
-		local sel_node = o_node:formvalue(sec_id) or self:get(sec_id, "node") or ""
-		if sel_node ~= "" then
-			self:set(sec_id, "node", sel_node)
-		end
-		if sel_node ~= "" and self:get(sel_node, "protocol") == "_shunt" then
-			self:del(sec_id, "remote_fakedns")
-			clear_scope_fields()
-		else
-			local sc = scope:formvalue(sec_id) or (has_chn and (is_rh_scenario and "returnhome" or "chnroute") or "global")
-			self:set(sec_id, "use_direct_list", "1")
-			self:set(sec_id, "use_proxy_list", "1")
-			self:set(sec_id, "use_block_list", "1")
-			if sc == "gfw" then
-				self:set(sec_id, "use_gfw_list", "1")
-				self:set(sec_id, "chn_list", "0")
-				self:set(sec_id, "tcp_proxy_mode", "disable")
-				self:set(sec_id, "udp_proxy_mode", "disable")
-			elseif sc == "global" then
-				self:set(sec_id, "use_gfw_list", "0")
-				self:set(sec_id, "chn_list", "0")
-				self:set(sec_id, "tcp_proxy_mode", "proxy")
-				self:set(sec_id, "udp_proxy_mode", "proxy")
-			elseif sc == "returnhome" then
-				self:set(sec_id, "use_gfw_list", "0")
-				self:set(sec_id, "chn_list", "proxy")
-				self:set(sec_id, "tcp_proxy_mode", "disable")
-				self:set(sec_id, "udp_proxy_mode", "disable")
-			else
-				self:set(sec_id, "use_gfw_list", "0")
-				self:set(sec_id, "chn_list", "direct")
-				self:set(sec_id, "tcp_proxy_mode", "proxy")
-				self:set(sec_id, "udp_proxy_mode", "proxy")
+---- DNS Forward
+o = s:taboption("DNS", Value, "remote_dns", translate("Remote DNS"))
+o.datatype = "or(ipaddr,ipaddrport(1))"
+o.default = "1.1.1.1"
+o:value("1.1.1.1", "1.1.1.1 (CloudFlare)")
+o:value("1.1.1.2", "1.1.1.2 (CloudFlare-Security)")
+o:value("8.8.4.4", "8.8.4.4 (Google)")
+o:value("8.8.8.8", "8.8.8.8 (Google)")
+o:value("9.9.9.9", "9.9.9.9 (Quad9-Recommended)")
+o:value("149.112.112.112", "149.112.112.112 (Quad9-Recommended)")
+o:value("208.67.220.220", "208.67.220.220 (OpenDNS)")
+o:value("208.67.222.222", "208.67.222.222 (OpenDNS)")
+o:depends({dns_mode = "dns2socks"})
+o:depends({xray_dns_mode = "udp"})
+o:depends({xray_dns_mode = "tcp"})
+o:depends({singbox_dns_mode = "udp"})
+o:depends({singbox_dns_mode = "tcp"})
+o:depends({singbox_dns_mode = "tls"})
+o:depends({singbox_dns_mode = "quic"})
+
+o = s:taboption("DNS", Value, "remote_dns_doh", translate("Remote DNS DoH"))
+o.description = translate("Format: URL[,IP] (optional IP to map the domain in the URL)")
+o:value("https://1.1.1.1/dns-query", "1.1.1.1 (CloudFlare)")
+o:value("https://1.1.1.2/dns-query", "1.1.1.2 (CloudFlare-Security)")
+o:value("https://8.8.4.4/dns-query", "8.8.4.4 (Google)")
+o:value("https://8.8.8.8/dns-query", "8.8.8.8 (Google)")
+o:value("https://9.9.9.9/dns-query", "9.9.9.9 (Quad9)")
+o:value("https://149.112.112.112/dns-query", "149.112.112.112 (Quad9)")
+o:value("https://208.67.222.222/dns-query", "208.67.222.222 (OpenDNS)")
+o:value("https://dns.adguard.com/dns-query,94.140.14.14", "94.140.14.14 (AdGuard)")
+o:value("https://doh.libredns.gr/dns-query,116.202.176.26", "116.202.176.26 (LibreDNS)")
+o:value("https://doh.libredns.gr/ads,116.202.176.26", "116.202.176.26 (LibreDNS-NoAds)")
+o.default = o.keylist[1]
+o.validate = function(self, value, t)
+	if value ~= "" then
+		value = api.trim(value)
+		local flag = 0
+		local util = require "luci.util"
+		local val = util.split(value, ",")
+		local url = val[1]
+		val[1] = nil
+		for i = 1, #val do
+			local v = val[i]
+			if v then
+				if not api.datatypes.ipmask4(v) then
+					flag = 1
+				end
 			end
 		end
-		if not use_cports then
-			clear_port_overrides()
+		if flag == 0 then
+			return value
 		end
 	end
+	return nil, translate("DoH request address") .. " " .. translate("Format must be:") .. " URL,IP"
 end
+o:depends({xray_dns_mode = "doh"})
+o:depends({singbox_dns_mode = "doh"})
+o:depends({singbox_dns_mode = "http3"})
+
+o = s:taboption("DNS", Value, "remote_dns_client_ip", translate("EDNS Client Subnet"))
+o.description = translate("Notify the DNS server when the DNS query is notified, the location of the client (cannot be a private IP address).") .. "<br />" ..
+		translate("This feature requires the DNS server to support the Edns Client Subnet (RFC7871).")
+o.datatype = "ipaddr"
+o:depends({dns_mode = "sing-box"})
+o:depends({dns_mode = "xray"})
+o:depends({_node_sel_shunt = "1", _diff_global_node = "1"})
+
+o = s:taboption("DNS", Flag, "remote_fakedns", "FakeDNS", translate("Use FakeDNS work in the domain that proxy."))
+o.default = "0"
+o.rmempty = false
+o:depends({dns_mode = "sing-box"})
+o:depends({dns_mode = "xray"})
+o.validate = function(self, value, t)
+	if value and value == "1" then
+		local _dns_mode = s.fields["dns_mode"]:formvalue(t)
+		local _node = s.fields["node"]:formvalue(t)
+		if _dns_mode and _node then
+			if (m:get(_node, "type") or ""):lower() ~= _dns_mode and not _node:find("socks_") then
+				return nil, translatef("Node must be '%s' type to use FakeDNS.", _dns_mode)
+			end
+		end
+	end
+	return value
+end
+
+o = s:taboption("DNS", Value, "remote_rewrite_ttl", translate("Remote DNS") .. " TTL")
+o.datatype = "min(1)"
+o.default = "30"
+o:depends({dns_mode = "sing-box"})
+
+o = s:taboption("DNS", ListValue, "chinadns_ng_default_tag", translate("Default DNS"))
+o.default = "none"
+o:value("gfw", translate("Remote DNS"))
+o:value("chn", translate("Direct DNS"))
+o:value("none", translate("Smart, Do not accept no-ip reply from Direct DNS"))
+o:value("none_noip", translate("Smart, Accept no-ip reply from Direct DNS"))
+local desc = "<ul>"
+		.. "<li>" .. translate("When not matching any domain name list:") .. "</li>"
+		.. "<li>" .. translate("Remote DNS: Can avoid more DNS leaks, but some domestic domain names maybe to proxy!") .. "</li>"
+		.. "<li>" .. translate("Direct DNS: Internet experience may be better, but DNS will be leaked!") .. "</li>"
+o.description = desc
+		.. "<li>" .. translate("Smart: Forward to both direct and remote DNS, if the direct DNS resolution result is a mainland China IP, then use the direct result, otherwise use the remote result.") .. "</li>"
+		.. "<li>" .. translate("In smart mode, no-ip reply from Direct DNS:") .. "</li>"
+		.. "<li>" .. translate("Do not accept: Wait and use Remote DNS Reply.") .. "</li>"
+		.. "<li>" .. translate("Accept: Trust the Reply, using this option can improve DNS resolution speeds for some mainland IPv4-only sites.") .. "</li>"
+		.. "</ul>"
+o:depends({dns_shunt = "chinadns-ng", tcp_proxy_mode = "proxy", chn_list = "direct"})
+o:depends({dns_shunt = "chinadns-ng", proxy_mode_preset = "chn_whitelist"})
+
+o = s:taboption("DNS", Flag, "force_https_soa", translate("Force HTTPS SOA"), translate("Force queries with qtype 65 to respond with an SOA record."))
+o.default = "0"
+o.rmempty = false
+o:depends({dns_shunt = "chinadns-ng"})
+
+o = s:taboption("DNS", ListValue, "use_default_dns", translate("Default DNS"))
+o.default = "direct"
+o:value("remote", translate("Remote DNS"))
+o:value("direct", translate("Direct DNS"))
+o.description = desc .. "</ul>"
+o:depends({dns_shunt = "dnsmasq", tcp_proxy_mode = "proxy", chn_list = "direct"})
+o:depends({dns_shunt = "dnsmasq", proxy_mode_preset = "chn_whitelist"})
+
+---- Log
+o = s:taboption("Log", Flag, "log", translate("Enable Node Log"))
+o.default = 0
+o.rmempty = false
+o:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
+
+o = s:taboption("Log", ListValue, "loglevel", translate("Log Level"))
+o.default = "warn"
+o:value("debug", "Debug")
+o:value("info", "Info")
+o:value("warn", "Warning")
+o:value("error", "Error")
+o:depends("log", "1")
+
+o = s:taboption("Log", DummyValue, "_node_log", translate("Log File"))
+o.rawhtml = true
+o.cfgvalue = function(t, n)
+	local log_file = api.TMP_PATH .. "/acl/" .. arg[1] .. "/node.log"
+	local log_url = api.url("get_redir_log") .. "?id=" .. arg[1]
+	local s = "<code>%s</code>&nbsp;&nbsp;" % log_file
+	if api.fs.access(log_file) then
+		local btn = string.format(
+			'<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="window.open(\'%s\', \'_blank\')" />',
+			translate("View Log"),
+			log_url
+		)
+		s = s .. btn
+	end
+	return s
+end
+o:depends("log", "1")
+
+o = s:taboption("Log", Flag, "log_chinadns_ng", translate("Enable") .. " ChinaDNS-NG " .. translate("Log"))
+o.default = "0"
+o.rmempty = false
+o:depends("dns_shunt", "chinadns-ng")
+
+o = s:taboption("Log", DummyValue, "_chinadns_ng_log", translate("Log File"))
+o.rawhtml = true
+o.cfgvalue = function(t, n)
+	local log_file = api.TMP_PATH .. "/acl/" .. arg[1] .. "/chinadns_ng.log"
+	local log_url = api.url("get_chinadns_log") .. "?flag=" .. arg[1]
+	local s = "<code>%s</code>&nbsp;&nbsp;" % log_file
+	if api.fs.access(log_file) then
+		local btn = string.format(
+			'<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="window.open(\'%s\', \'_blank\')" />',
+			translate("View Log"),
+			log_url
+		)
+		s = s .. btn
+	end
+	return s
+end
+o:depends("log_chinadns_ng", "1")
+
+local o_node = s.fields["node"]
+local shunt_list = {}
+
+for k, v in pairs(socks_list) do
+	o_node:value(v.id, v["remark"])
+	o_node.group[#o_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+end
+for k, v in pairs(nodes_table) do
+	if #normal_list == 0 then
+		s.fields["dns_mode"]:depends({ _acl_node_bool = "1", _diff_global_node = "1" })
+		break
+	end
+	if v.protocol and v.protocol == "_shunt" then
+		if v.type == "Xray" and has_xray then
+			o_node:value(v.id, v["remark"])
+			o_node.group[#o_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+
+			s.fields["xray_dns_mode"]:depends({ _acl_node_bool = "1", _diff_global_node = "1", node = v.id })
+			s.fields["_node_sel_shunt"]:depends({ node = v.id })
+		end
+		if v.type == "sing-box" and has_singbox then
+			o_node:value(v.id, v["remark"])
+			o_node.group[#o_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+
+			s.fields["singbox_dns_mode"]:depends({ _acl_node_bool = "1", _diff_global_node = "1", node = v.id })
+			s.fields["_node_sel_shunt"]:depends({ node = v.id })
+			s.fields["remote_rewrite_ttl"]:depends({ _acl_node_bool = "1", _diff_global_node = "1", node = v.id })
+		end
+		shunt_list[#shunt_list + 1] = v
+	else
+		o_node:value(v.id, v["remark"])
+		o_node.group[#o_node.group+1] = (v.group and v.group ~= "") and v.group or translate("default")
+	end
+end
+
+-- Shunt
+if current_node.protocol == "_shunt" and current_node[".name"] ~= NODE then
+	local shunt_lua = loadfile("/usr/lib/lua/luci/model/cbi/passwall/client/include/shunt_options.lua")
+	setfenv(shunt_lua, getfenv(1))(m, s, {
+		node = current_node,
+		verify_option = s.fields["node"],
+		tab = "Shunt",
+		tab_desc = translate("Shunt Rule"),
+	})
+end
+
+m:appendTemplate("/include/node_change", { verify_option = s.fields["node"], shunt_list = api.jsonc.stringify(shunt_list) })
 
 return api.return_map(m)

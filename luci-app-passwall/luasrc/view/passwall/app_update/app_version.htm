@@ -1,21 +1,13 @@
+<div id="app_version">
 <%
 local map = self.map
 local api = map.api
-local com = self.com or require "luci.passwall.com"
-local free_kb = tonumber(api.trim(api.sys.exec("df -Pk /overlay / 2>/dev/null | awk 'NR==2{print $4}'")) or "") or 0
-local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) or ""
+local com = self.com
 -%>
-<div id="app_version" class="cbi-section">
-	<h3><%:App Update%></h3>
-	<div class="cbi-section-descr">
-		<%:Check installed core component versions or update binaries online.%>
-		<% if free_mb_str ~= "" then %>
-		<span class="pw-pill <%=free_kb < 15360 and 'pw-pill-amber' or 'pw-pill-green'%>" style="margin-left:8px;"><%:Available Flash Space%>: <%=free_mb_str%></span>
-		<% end %>
-	</div>
 
 <script type="text/javascript">
 	//<![CDATA[
+	var appname = '<%=api.appname%>';
 	var appInfoList = new Array();
 	var inProgressCount = 0;
 	var tokenStr = '<%=token%>';
@@ -31,11 +23,27 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	var downloadingText = '<%:Downloading...%>';
 	var decompressioningText = '<%:Unpacking...%>';
 	var movingText = '<%:Moving...%>';
+	var installingText = '<%:Installing...%>';
+	var installingNotice = '<%:Do not refresh or switch pages during installation.%>';
 	var updateFailedText = '<%:Update failed%>';
+	var unknownErrorText = '<%:Unknown error%>';
+	var componentUpdates = 0, luciUpdating = false;
+
+	function syncUpdateButtons() {
+		var buttons = document.querySelectorAll('#app_version input[data-update-app]');
+		for (var i = 0; i < buttons.length; i++) {
+			var btn = buttons[i];
+			btn.disabled = !!btn.updateDisabled || luciUpdating ||
+				(btn.getAttribute('data-update-app') === appname && componentUpdates > 0);
+		}
+	}
 
 	function setButtonDisabled(btn, disabled) {
-		btn.disabled = !!disabled;
+		btn.updateDisabled = disabled;
+		syncUpdateButtons();
 	}
+
+	//window.onload = function () {};
 
 	function addPageNotice() {
 		if (inProgressCount === 0) {
@@ -47,10 +55,12 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		inProgressCount++;
 	}
 
-	function removePageNotice() {
+	function removePageNotice(app) {
+		if (app === appname) luciUpdating = false;
+		else if (app) componentUpdates--;
 		inProgressCount--;
-		if (inProgressCount <= 0) {
-			inProgressCount = 0;
+		syncUpdateButtons();
+		if (inProgressCount === 0) {
 			window.onbeforeunload = undefined;
 		}
 	}
@@ -64,23 +74,21 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 
 		if (inProgressCount === 0) {
 			window.setTimeout(function () {
-				if (inProgressCount === 0) {
-					if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("app_update");
-					else window.location.reload();
-				}
+				if (inProgressCount === 0 && !luciUpdating) window.location.reload();
 			}, 1000);
 		}
 	}
 
-	function onRequestError(btn, errorMessage) {
+	function onRequestError(btn, errorMessage, checking) {
 		setButtonDisabled(btn, false);
 		btn.value = retryText;
 
 		var app = btn.getAttribute('data-update-app');
-		var ckeckDetailElm = document.getElementById('_' + app + '-check_btn-detail');
+		var detailId = app === appname ? appname + '-check_btn' : '_' + app + '-check_btn';
+		var ckeckDetailElm = document.getElementById(detailId + '-detail');
+		if (app === appname && !checking && !errorMessage) errorMessage = unknownErrorText;
 		if (errorMessage && ckeckDetailElm) {
-			ckeckDetailElm.textContent = errorMessage;
-			ckeckDetailElm.className = "pw-text-danger";
+			ckeckDetailElm.textContent = errorMessage
 		}
 	}
 
@@ -101,7 +109,6 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		var ckeckDetailElm = document.getElementById(btn.id + '-detail');
 		if (ckeckDetailElm) {
 			ckeckDetailElm.textContent = "";
-			ckeckDetailElm.className = "";
 		}
 		XHR.get('<%=api.url("check_")%>' + app, {
 			token: tokenStr,
@@ -110,7 +117,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 			removePageNotice();
 			if (!json || json.code) {
 				appInfoList[app] = undefined;
-				onRequestError(btn, json && json.error);
+				onRequestError(btn, json && json.error, true);
 			} else {
 				appInfoList[app] = json;
 				if (json.has_update) {
@@ -121,10 +128,9 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 					if (ckeckDetailElm) {
 						var urlNode = '';
 						if (json.remote_version) {
-							var escVer = String(json.remote_version).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-							urlNode = '<span class="pw-pill pw-pill-amber">↑ ' + escVer + '</span>';
+							urlNode = '<em style="color:red;">' + json.remote_version + '</em>';
 							if (json.html_url) {
-								urlNode = '<a href="' + json.html_url + '" target="_blank" style="text-decoration:none;">' + urlNode + '</a>';
+								urlNode = '<a href="' + json.html_url + '" target="_blank">' + urlNode + '</a>';
 							}
 						}
 						ckeckDetailElm.innerHTML = urlNode;
@@ -134,28 +140,24 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 					btn.value = noUpdateText;
 					var forceBtn = document.getElementById('_' + app + '-force_btn');
 					if (forceBtn) {
-						forceBtn.style.display = "inline-block";
+						forceBtn.style.display = "inline";
 					}
 				}
 			}
 		}, 300);
 	}
 
-	var pwFreeFlashKb = <%=free_kb%>;
-	var lowSpaceConfirmTpl = '<%:Available flash space is low (< 15 MB). Updating into /usr/bin may fill up overlay storage. Continue anyway?%>';
-
 	function doUpdate(btn, app) {
+		if (luciUpdating || (app === appname && componentUpdates > 0)) return;
 		var appInfo = appInfoList[app];
-		if (!appInfo || !appInfo.data || !appInfo.data.browser_download_url) {
+		if (!appInfo || !appInfo.data || !appInfo.data.browser_download_url ||
+			(app === appname && (!appInfo.i18n || !appInfo.i18n.browser_download_url))) {
 			onRequestError(btn, updateFailedText);
 			return;
 		}
-		var pathInput = document.querySelector('input[name$=".' + app.replace(/-/g, '_') + '_file"]');
-		var targetPath = pathInput ? pathInput.value.trim() : ('/usr/bin/' + app);
-		if (pwFreeFlashKb > 0 && pwFreeFlashKb < 15360 && targetPath.indexOf('/tmp/') !== 0) {
-			if (!confirm(lowSpaceConfirmTpl)) return;
-		}
 
+		if (app === appname) luciUpdating = true;
+		else componentUpdates++;
 		setButtonDisabled(btn, true);
 		btn.value = downloadingText;
 
@@ -163,7 +165,8 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 
 		var appUpdateUrl = '<%=api.url("update_")%>' + app;
 		var downloadId = Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
-		var totalSize = Number(appInfo.data.size) || 0;
+		var totalSize = appInfo && appInfo.data ? Number(appInfo.data.size) : 0;
+		if (app === appname) totalSize += Number(appInfo.i18n.size) || 0;
 		if (!isFinite(totalSize) || totalSize <= 0) {
 			totalSize = 0;
 		}
@@ -202,70 +205,143 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 			progressTimer = setInterval(updateDownloadProgress, 1000);
 		}
 
-		XHR.get(appUpdateUrl, {
-			token: tokenStr,
-			url: appInfo.data.browser_download_url,
-			size: (Number(appInfo.data.size) || 0) / 1024,
-			id: downloadId
-		}, function (x, json) {
-			stopDownloadProgress();
-			if (!json || json.code) {
-				removePageNotice();
-				onRequestError(btn, json && (json.error || updateFailedText));
-			} else if (json.zip) {
-				btn.value = decompressioningText;
-				XHR.get(appUpdateUrl, {
-					token: tokenStr, task: 'extract', file: json.file, subfix: appInfo.type || ''
-				}, function (x, json) {
-					if (!json || json.code) {
-						removePageNotice();
-						onRequestError(btn, json && json.error);
-					} else {
-						move(btn, app, appUpdateUrl, json.file);
-					}
-				}, 300);
-			} else {
-				move(btn, app, appUpdateUrl, json.file);
-			}
-		}, 300);
+		function download(part) {
+			var asset = app === appname && part === 2 ? appInfo.i18n : appInfo.data;
+			XHR.get(appUpdateUrl, {
+				token: tokenStr, url: asset.browser_download_url,
+				size: (app === appname && part === 1 ? totalSize : asset.size) / 1024,
+				id: downloadId, part: part
+			}, function (x, json) {
+				if (json && !json.code && app === appname && part === 1) {
+					download(2);
+					return;
+				}
+				stopDownloadProgress();
+				if (!json || json.code) {
+					removePageNotice(app);
+					onRequestError(btn, json && (json.error || updateFailedText));
+				} else if (app === appname) {
+					installLuci(btn, appUpdateUrl, downloadId);
+				} else if (json.zip) {
+					btn.value = decompressioningText;
+					XHR.get(appUpdateUrl, {
+						token: tokenStr, task: 'extract', file: json.file, subfix: appInfo.type || ''
+					}, function (x, json) {
+						if (!json || json.code) {
+							removePageNotice(app);
+							onRequestError(btn, json && json.error);
+						} else {
+							move(btn, app, appUpdateUrl, json.file);
+						}
+					}, 300);
+				} else {
+					move(btn, app, appUpdateUrl, json.file);
+				}
+			}, 300);
+		}
+		download(1);
 	}
 
 	function move(btn, app, url, file) {
 		btn.value = movingText;
 
+		// Move file to target dir
 		XHR.get(url, {
 			token: tokenStr,
 			task: 'move',
 			file: file
 		}, function (x, json) {
-			removePageNotice();
-			if (!json || json.code) {
-				onRequestError(btn, json ? json.error : updateFailedText);
+			removePageNotice(app);
+			if (json.code) {
+				onRequestError(btn, json.error);
 			} else {
 				onUpdateSuccess(btn);
 			}
-		}, 300);
+		}, 300)
 	}
-	//]]>
+	function installLuci(btn, url, id) {
+		btn.value = installingText;
+		var detail = document.getElementById(appname + '-check_btn-detail');
+		detail.textContent = installingNotice;
+		// Read the tiny result file even if rpcd restart invalidates the session.
+		var pending = false, finished = false;
+		function finishInstall(code) {
+			if (finished) return;
+			finished = true;
+			clearInterval(timer);
+			removePageNotice(appname);
+			if (code) onRequestError(btn, updateFailedText);
+			else {
+				window.onbeforeunload = undefined;
+				window.location.reload();
+			}
+		}
+		var timer = setInterval(function() {
+			if (pending) return;
+			pending = true;
+			var xhr = new XMLHttpRequest();
+			xhr.open('GET', '<%=resource%>/' + appname + '-update/' + id + '.json?_=' + Date.now(), true);
+			xhr.timeout = 5000;
+			xhr.onerror = xhr.ontimeout = function() { pending = false; };
+			xhr.onload = function() {
+				pending = false;
+				if (finished) return;
+				var json;
+				try { json = JSON.parse(xhr.responseText); } catch (e) { return; }
+				if (!json || typeof json.code !== 'number') return;
+				finishInstall(json.code);
+			};
+			xhr.send();
+		}, 1000);
+		// Legacy LuCI has no static XHR.post(), and its instance callback has no JSON argument.
+		var request = new XMLHttpRequest();
+		request.open('POST', url, true);
+		request.timeout = 300000;
+		request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+		request.onerror = request.ontimeout = function() { finishInstall(1); };
+		request.onload = function() {
+			if (finished) return;
+			var json;
+			try { json = JSON.parse(request.responseText); } catch (e) {}
+			if (request.status < 200 || request.status >= 300 || !json ||
+				typeof json.code !== 'number' || json.code) {
+				finishInstall(1);
+			}
+		};
+		request.send('token=' + encodeURIComponent(tokenStr) + '&task=install&id=' + encodeURIComponent(id) +
+			'&force=' + (appInfoList[appname].has_update ? '0' : '1'));
+	}
+
+//]]>
 </script>
 
 <style>
+	#app_version > .cbi-value {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		margin-top: 0;
+		margin-bottom: 0;
+		padding-top: .25rem;
+		padding-bottom: .25rem;
+	}
+	#app_version > .cbi-value > .cbi-value-title {
+		padding-top: 0;
+		padding-bottom: 0;
+		line-height: 1.2;
+	}
 	#app_version .app-version-sub {
 		display: block;
-		font-size: 12px;
+		font-size: .85em;
 		font-weight: normal;
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		opacity: 0.72;
-		margin-top: 2px;
+		opacity: .7;
 	}
+	/* Keep action controls out of theme help-text folding. */
 	#app_version .app-update-actions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
-	}
-	#app_version .app-update-actions .cbi-button {
-		margin: 0 !important;
+		gap: .5rem;
 	}
 	#app_version .app-update-actions > span {
 		min-width: 0;
@@ -273,51 +349,43 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	}
 </style>
 
-	<div class="cbi-section-node" id="app_version_node">
-		<div class="cbi-value">
-			<label class="cbi-value-title">PassWall <%:Version%></label>
-			<div class="cbi-value-field">
-				<div class="app-update-actions">
-					<span class="pw-ver-chip"><%=api.get_version()%></span>
-				</div>
-			</div>
+<div class="cbi-value">
+	<label class="cbi-value-title">Passwall <%:Version%>
+		<span class="app-version-sub"><%=api.get_version()%></span>
+	</label>
+	<div class="cbi-value-field">
+		<div class="app-update-actions">
+			<input class="btn cbi-button cbi-button-apply" type="button" id="<%=api.appname%>-check_btn" data-update-app="<%=api.appname%>"
+				onclick="onBtnClick(this, appname);" value="<%:Check update%>" />
+			<input class="btn cbi-button cbi-button-apply" type="button" id="_<%=api.appname%>-force_btn" data-update-app="<%=api.appname%>"
+				onclick="doUpdate(this, appname);" value="<%:Force update%>" style="display:none" />
+			<span id="<%=api.appname%>-check_btn-detail"></span>
 		</div>
-
-		<%for _, k in ipairs(com.order) do
-			local v = com[k]
-		%>
-		<div class="cbi-value">
-			<label class="cbi-value-title"><%=v.name%>
-				<%:Version%>
-				<span class="app-version-sub"><span class="com_version" key="<%=k%>"><%=translate("Null")%></span></span>
-			</label>
-			<div class="cbi-value-field">
-				<div class="app-update-actions">
-					<input class="btn cbi-button cbi-button-apply" type="button" id="_<%=k%>-check_btn" data-update-app="<%=k%>"
-						onclick="onBtnClick(this,'<%=k%>');" value="<%:Check update%>" />
-					<input class="btn cbi-button cbi-button-neutral" type="button" id="_<%=k%>-force_btn" data-update-app="<%=k%>"
-						onclick="doUpdate(this,'<%=k%>');" value="<%:Force update%>" style="display:none"/>
-					<span id="_<%=k%>-check_btn-detail"></span>
-				</div>
-			</div>
-		</div>
-		<%end%>
 	</div>
+</div>
+
+<%for _, k in ipairs(com.order) do
+	local v = com[k]
+%>
+<div class="cbi-value">
+	<label class="cbi-value-title"><%=v.name%>
+		<%:Version%>
+		<span class="app-version-sub"><span class="com_version" key="<%=k%>"><%=translate("Null")%></span></span>
+	</label>
+	<div class="cbi-value-field">
+		<div class="app-update-actions">
+			<input class="btn cbi-button cbi-button-apply" type="button" id="_<%=k%>-check_btn" data-update-app="<%=k%>"
+				onclick="onBtnClick(this,'<%=k%>');" value="<%:Check update%>" />
+			<input class="btn cbi-button cbi-button-apply" type="button" id="_<%=k%>-force_btn" data-update-app="<%=k%>"
+				onclick="doUpdate(this,'<%=k%>');" value="<%:Force update%>" style="display:none"/>
+			<span id="_<%=k%>-check_btn-detail"></span>
+		</div>
+	</div>
+</div>
+<%end%>
 
 <script type="text/javascript">
 	//<![CDATA[
-	function isSingboxVersionTooLow(ver) {
-		if (!ver) return false;
-		var clean = String(ver).trim().replace(/^[vV]/, "");
-		if (!clean) return false;
-		var parts = clean.split(/[.\-]/);
-		var major = parseInt(parts[0], 10);
-		var minor = parseInt(parts[1], 10);
-		if (isNaN(major)) return true;
-		if (major !== 1) return major < 1;
-		return isNaN(minor) || minor < 14;
-	}
-
 	document.addEventListener("DOMContentLoaded", function () {
 		let coms = document.getElementsByClassName("com_version");
 		if (coms.length > 0) {
@@ -325,20 +393,12 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 				let key = coms[i].getAttribute("key");
 				coms[i].innerHTML = "<%=translate("Collecting data...")%>";
 				XHR.get('<%=api.url("version_")%>' + key, null, function(x, result) {
-					if (x && x.status == 200 && result && result.code == 1) {
+					if (x.status == 200 && result.code == 1) {
 						let data = result.data;
 						let t = "<%=translate("Null")%>";
 						if (data && data != "")
 							t = data;
-						coms[i].textContent = t;
-						if (key === "sing-box" && data && data !== "" && isSingboxVersionTooLow(data)) {
-							coms[i].className = "com_version pw-text-danger";
-							var detailElm = document.getElementById("_sing-box-check_btn-detail");
-							if (detailElm && !detailElm.textContent) {
-								detailElm.textContent = "<%:Version too low (requires >= 1.14.0)%>";
-								detailElm.className = "pw-text-danger";
-							}
-						}
+						coms[i].innerHTML = t;
 					}
 				});
 			}

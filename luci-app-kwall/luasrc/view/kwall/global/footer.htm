@@ -1,0 +1,669 @@
+<%
+local map = self.map
+local api = map.api
+local appname = map.config
+local sid = "@global[0]"
+local total_ram_mb = tonumber(self.total_ram_mb) or api.get_total_ram_mb() or 0
+local active_socks_count = tonumber(self.active_socks_count) or 0
+-%>
+<style>
+#cbi-<%=appname%>-socks:not(.pw-socks-mounted),
+.cbi-section:has(> #cbi-<%=appname%>-socks):not(.pw-socks-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_delay[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_forwarding[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_singbox[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_xray[0]"]:not(.pw-adv-mounted),
+.cbi-section[id="cbi-<%=appname%>-@global_other[0]"]:not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_delay[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_forwarding[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_singbox[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_xray[0]"]):not(.pw-adv-mounted),
+.cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]):not(.pw-adv-mounted) {
+	display: none !important;
+}
+
+.node-action-row > .node-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: 4px;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+.lv-dropdown-container.node-action-row {
+	display: flex;
+	width: 100%;
+	align-items: center;
+}
+.cbi-section-table-row .td[data-widget="nodes_listvalue"] > .node-action-row {
+	flex-wrap: nowrap;
+}
+@media screen and (max-width: 600px) {
+	.lv-dropdown-container.node-action-row {
+		flex-wrap: wrap;
+	}
+}
+
+#cbi-<%=appname%>-socks .td.cbi-value-field > div {
+	white-space: nowrap;
+}
+code.pw-copy-proxy {
+	cursor: pointer;
+	padding: 1px 6px;
+	border-radius: 4px;
+	border: 1px dashed rgba(128, 128, 128, 0.35);
+	transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+code.pw-copy-proxy:hover {
+	border-color: var(--pw-accent, #2563eb);
+	background: color-mix(in srgb, var(--pw-accent, #2563eb) 11%, transparent);
+}
+html[data-darkmode="true"] code.pw-copy-proxy:hover,
+html[data-pw-dark="1"] code.pw-copy-proxy:hover {
+	border-color: #60a5fa;
+	background: rgba(96, 165, 250, 0.16);
+}
+
+@media screen and (max-width: 1152px) {
+	.cbi-section-table-row .td[data-widget="nodes_listvalue"] > .node-action-row {
+		flex-wrap: wrap;
+	}
+	.node-action-row > .lv-dropdown-container {
+		flex-basis: 4.5em;
+	}
+
+	#cbi-<%=appname%>-socks .td.cbi-value-field > div {
+		white-space: normal;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-section-table,
+	#cbi-<%=appname%>-socks .cbi-section-table > tbody{
+		display: block;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-section-table-titles{
+		display: none !important;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-section-table-row{
+		display: flex;
+		flex-wrap: wrap;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td{
+		display: block;
+		box-sizing: border-box;
+		margin: 0;
+		flex: 1 1 50%;
+		min-width: 0;
+		width: auto !important;
+		height: auto;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-title]::before{
+		content: attr(data-title);
+		display: block;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td.cbi-section-actions{
+		flex: 1 1 100%;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-value-field input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+	#cbi-<%=appname%>-socks .cbi-value-field select{
+		box-sizing: border-box;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-name="enabled"]{
+		flex: 0 0 4.5em;
+	}
+
+	#cbi-<%=appname%>-socks .cbi-section-table-row > .td[data-name="node"]{
+		flex: 1 1 calc(100% - 4.5em);
+		min-width: 0;
+	}
+}
+</style>
+<script type="text/javascript">
+	//<![CDATA[
+	let global_id = "<%=sid%>";
+	const PW_TOTAL_RAM_MB = <%=total_ram_mb%>;
+	const PW_INIT_SOCKS_CNT = <%=active_socks_count%>;
+
+	function escHtml(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+			return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+		});
+	}
+
+	window.pwCopyProxyAddr = function(el) {
+		if (!el) return;
+		const scheme = el.getAttribute("data-scheme") || "socks5";
+		const port = el.getAttribute("data-port") || "";
+		const isLocal = el.getAttribute("data-local") === "1";
+		const auth = el.getAttribute("data-auth") || "";
+		let host = isLocal ? "127.0.0.1" : (window.location.hostname || "127.0.0.1");
+		if (host.indexOf(":") !== -1 && host.charAt(0) !== "[") host = "[" + host + "]";
+		const url = scheme + "://" + (auth ? (auth + "@") : "") + host + ":" + port;
+		const showCopied = function() {
+			const orig = el.getAttribute("data-orig-txt") || el.textContent;
+			el.setAttribute("data-orig-txt", orig);
+			el.textContent = "<%:Copied!%>";
+			setTimeout(function() { el.textContent = orig; }, 1400);
+		};
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(url).then(showCopied).catch(function() {
+				window.prompt("<%:Copy proxy URL:%>", url);
+			});
+		} else {
+			const ta = document.createElement("textarea");
+			ta.value = url;
+			ta.style.position = "fixed";
+			ta.style.opacity = "0";
+			document.body.appendChild(ta);
+			ta.select();
+			try { document.execCommand("copy"); showCopied(); } catch (e) { window.prompt("<%:Copy proxy URL:%>", url); }
+			ta.remove();
+		}
+	};
+
+	function findTabContainer(tabName) {
+		return document.getElementById("container.<%=appname%>." + global_id + "." + tabName)
+			|| document.querySelector('[id^="container.<%=appname%>."][id$=".' + tabName + '"]')
+			|| document.querySelector('.cbi-tabcontainer[data-tab="' + tabName + '"]');
+	}
+
+	function findTabLi(tabName) {
+		return document.getElementById("tab.<%=appname%>." + global_id + "." + tabName)
+			|| document.querySelector('li[data-tab="' + tabName + '"]');
+	}
+
+	function switchGlobalSubTab(targetTab) {
+		const tabEl = findTabLi(targetTab);
+		if (!tabEl) return false;
+		if (typeof cbi_t_switch === "function") {
+			try { cbi_t_switch("<%=appname%>." + global_id, targetTab); } catch (e) {}
+		}
+		const link = tabEl.querySelector("a") || tabEl;
+		if (link && !tabEl.classList.contains("cbi-tab")) {
+			link.click();
+		}
+		return true;
+	}
+
+	function toggleFieldRow(secSelector, optSuffix, visible) {
+		const root = secSelector ? document.querySelector(secSelector) : document;
+		if (!root) return;
+		const inp = root.querySelector('[name$=".' + optSuffix + '"], [id$=".' + optSuffix + '"]');
+		const row = (inp && inp.closest && inp.closest(".cbi-value"))
+			|| root.querySelector('[id$="-' + optSuffix + '"].cbi-value');
+		if (row) {
+			row.style.display = visible ? "" : "none";
+		}
+	}
+
+	function syncOtherPageDepends() {
+		const coopChk = document.querySelector('input[type="checkbox"][name$=".dns_coop_enable"]');
+		if (coopChk) {
+			toggleFieldRow(null, "dns_redirect", !coopChk.checked);
+			toggleFieldRow(null, "dns_coop_port", coopChk.checked);
+		}
+		const ipv6TpChk = document.querySelector('input[type="checkbox"][name$=".ipv6_tproxy"]');
+		if (ipv6TpChk) {
+			toggleFieldRow(null, "ipv6_leak_guard", !ipv6TpChk.checked);
+		}
+		const xraySec = '[id="cbi-<%=appname%>-@global_xray[0]"]';
+		const xrayRoot = document.querySelector(xraySec);
+		if (xrayRoot) {
+			const fragChk = xrayRoot.querySelector('input[type="checkbox"][name$=".fragment"]');
+			if (fragChk) {
+				["fragment_packets", "fragment_lengths", "fragment_delays", "fragment_maxSplit"].forEach(function(k) {
+					toggleFieldRow(xraySec, k, fragChk.checked);
+				});
+			}
+			const noiseChk = xrayRoot.querySelector('input[type="checkbox"][name$=".noise"]');
+			if (noiseChk) {
+				["noise_packet", "noise_delay"].forEach(function(k) {
+					toggleFieldRow(xraySec, k, noiseChk.checked);
+				});
+			}
+			const sniffChk = xrayRoot.querySelector('input[type="checkbox"][name$=".sniffing_override_dest"]');
+			if (sniffChk) {
+				toggleFieldRow(xraySec, "excluded_domains", sniffChk.checked);
+			}
+		}
+		const rwSel = document.querySelector('select[name$=".restart_week_mode"]');
+		if (rwSel) {
+			const wv = String(rwSel.value || "");
+			toggleFieldRow(null, "restart_time_mode", wv === "7" || wv === "1");
+			toggleFieldRow(null, "restart_interval_mode", wv === "8");
+		}
+	}
+
+	function evaluateLiveGuardrails() {
+		syncOtherPageDepends();
+		const box = document.getElementById("pw_sys_guardrail_box");
+		if (!box) return;
+
+		const engineSel = document.querySelector('select[name$=".proxy_engine"]');
+		const socksChk = document.querySelector('input[type="checkbox"][name$=".socks_enabled"]');
+		const coopChk = document.querySelector('input[type="checkbox"][name$=".dns_coop_enable"]');
+		const coopPortInp = document.querySelector('input[name$=".dns_coop_port"]');
+		const ipv6TpChk = document.querySelector('input[type="checkbox"][name$=".ipv6_tproxy"]');
+		const filterV6Chk = document.querySelector('input[type="checkbox"][name$=".filter_proxy_ipv6"]');
+		const tcpNoRedir = document.querySelector('input[name$=".tcp_no_redir_ports"], select[name$=".tcp_no_redir_ports"]');
+		const udpNoRedir = document.querySelector('input[name$=".udp_no_redir_ports"], select[name$=".udp_no_redir_ports"]');
+
+		const engine = engineSel ? engineSel.value : "standard";
+		const socksOn = socksChk ? socksChk.checked : false;
+		const coopOn = coopChk ? coopChk.checked : false;
+		const ipv6TpOn = ipv6TpChk ? ipv6TpChk.checked : false;
+		const filterV6On = filterV6Chk ? filterV6Chk.checked : true;
+		const hasPortEx = (tcpNoRedir && tcpNoRedir.value && tcpNoRedir.value !== "disable")
+			|| (udpNoRedir && udpNoRedir.value && udpNoRedir.value !== "disable");
+
+		const alerts = [];
+
+		if (PW_TOTAL_RAM_MB > 0 && PW_TOTAL_RAM_MB <= 256) {
+			const extraProcs = (socksOn ? Math.max(1, PW_INIT_SOCKS_CNT) : 0);
+			if (engine === "tun_full" || extraProcs >= 2) {
+				alerts.push({
+					level: "warning",
+					title: "<%:Low-RAM Device Guardrail%> (" + PW_TOTAL_RAM_MB + " MB)",
+					text: "<%:Full Virtual NIC (TUN) or multiple concurrent ACL/Socks instances increase memory pressure on <= 256 MB routers. KWall has capped NAT/DNS caches to 2048; prefer Standard Redirect/TProxy and Simple Shunt Device Policies to avoid OOM.%>"
+				});
+			}
+		}
+
+		if (engine === "tun_full" || engine === "tun_hybrid") {
+			const tunDetail = (engine === "tun_full")
+				? "<%:Full TUN routes TCP/UDP/ICMP through virtual NIC kwl-tun (table 106), bypassing kernel Flowtable TCP offload.%>"
+				: "<%:Gaming Hybrid TUN keeps TCP on fast Redirect + Mainland IP Acceleration while routing UDP/ICMP via kwl-tun.%>";
+			const portNote = hasPortEx ? " <%:Configured No-Redir port exemptions remain enforced before TUN routing.%>" : "";
+			alerts.push({
+				level: "notice",
+				title: "<%:TUN Engine Side-Effect Notice%>",
+				text: tunDetail + portNote
+			});
+		}
+
+		if (coopOn) {
+			const p = (coopPortInp && coopPortInp.value) ? coopPortInp.value : "1253";
+			alerts.push({
+				level: "notice",
+				title: "<%:External DNS Co-op Mode Active%>",
+				text: "<%:Port-53 firewall DNS redirect is paused. Point AdGuardHome / MosDNS sole upstream to 127.0.0.1:%>" + p + "."
+			});
+		}
+
+		if (ipv6TpOn && !filterV6On) {
+			alerts.push({
+				level: "warning",
+				title: "<%:IPv6 Dual-Stack Blackhole Risk%>",
+				text: "<%:IPv6 TProxy is enabled while 'Filter Proxy Host IPv6' is off. If your active proxy node lacks IPv6 egress, AAAA connections may stall.%>"
+			});
+		}
+
+		if (!alerts.length) {
+			box.innerHTML = "";
+			box.style.display = "none";
+			return;
+		}
+		box.style.display = "flex";
+		box.innerHTML = alerts.map(function(a) {
+			return '<div class="alert-message ' + a.level + ' pw-inline-alert" style="margin:0;">'
+				+ '<div class="pw-alert-body"><b>' + escHtml(a.title) + '</b>：' + escHtml(a.text) + '</div>'
+				+ '</div>';
+		}).join("");
+	}
+
+	function mountSystemGuardrailBox() {
+		if (document.getElementById("pw_sys_guardrail_box")) return;
+		const globalNode = document.getElementById("cbi-<%=appname%>-" + global_id);
+		const globalSec = (globalNode && globalNode.closest && globalNode.closest(".cbi-section")) || globalNode;
+		const tabMenu = globalSec && globalSec.querySelector("ul.cbi-tabmenu");
+		if (!tabMenu || !tabMenu.parentNode) return;
+
+		const box = document.createElement("div");
+		box.id = "pw_sys_guardrail_box";
+		box.style.cssText = "display:none;flex-direction:column;gap:8px;margin-bottom:10px;";
+		tabMenu.parentNode.insertBefore(box, tabMenu);
+		evaluateLiveGuardrails();
+	}
+
+	function resolveSectionOuter(secName) {
+		const inner = document.getElementById("cbi-<%=appname%>-" + secName);
+		if (!inner) return null;
+		const cand = (inner.closest && inner.closest(".cbi-section")) || inner;
+		const outer = (cand !== inner && cand.querySelector && cand.querySelector(".cbi-tabcontainer")) ? inner : cand;
+		return { inner: inner, outer: outer };
+	}
+
+	function mountCategorizedSections() {
+		const fwdContainer = findTabContainer("forwarding");
+		const fwdRef = resolveSectionOuter("@global_forwarding[0]");
+		if (fwdRef) {
+			if (fwdContainer && fwdRef.inner.getAttribute("data-pw-mounted") !== "1") {
+				const origOuter = (fwdRef.outer !== fwdRef.inner && !fwdRef.outer.contains(fwdContainer)) ? fwdRef.outer : null;
+				if (fwdRef.inner.parentElement !== fwdContainer) {
+					fwdContainer.appendChild(fwdRef.inner);
+				}
+				if (origOuter && origOuter.parentElement && !origOuter.querySelector(".cbi-section-node, .cbi-tabcontainer, .cbi-value")) {
+					origOuter.parentElement.removeChild(origOuter);
+				}
+				fwdRef.inner.setAttribute("data-pw-mounted", "1");
+			}
+			fwdRef.inner.classList.add("pw-adv-mounted");
+			if (fwdRef.outer !== fwdRef.inner && !fwdRef.outer.querySelector(".cbi-tabcontainer")) {
+				fwdRef.outer.classList.add("pw-adv-mounted");
+			}
+		}
+
+		const coreContainer = findTabContainer("core");
+		["@global_singbox[0]", "@global_xray[0]"].forEach(function(sName) {
+			const ref = resolveSectionOuter(sName);
+			if (!ref) return;
+			if (coreContainer && ref.outer.parentElement !== coreContainer && !ref.outer.contains(coreContainer)) {
+				coreContainer.appendChild(ref.outer);
+			}
+			ref.inner.classList.add("pw-adv-mounted");
+			ref.outer.classList.add("pw-adv-mounted");
+		});
+
+		const maintainContainer = findTabContainer("maintain");
+		const backupSec = document.getElementById("pw_maintain_backup_sec");
+		["@global_delay[0]", "@global_other[0]"].forEach(function(sName) {
+			const ref = resolveSectionOuter(sName);
+			if (!ref) return;
+			if (maintainContainer && ref.outer.parentElement !== maintainContainer && !ref.outer.contains(maintainContainer)) {
+				if (backupSec && backupSec.parentElement === maintainContainer) {
+					maintainContainer.insertBefore(ref.outer, backupSec);
+				} else {
+					maintainContainer.insertBefore(ref.outer, maintainContainer.firstChild);
+				}
+			}
+			ref.inner.classList.add("pw-adv-mounted");
+			ref.outer.classList.add("pw-adv-mounted");
+		});
+	}
+
+	function mountSocksTab() {
+		const ref = resolveSectionOuter("socks");
+		if (!ref) return;
+		const socks = ref.outer;
+		const container = findTabContainer("Socks");
+		if (container && socks.parentElement !== container && !socks.contains(container)) {
+			container.appendChild(socks);
+		}
+		ref.inner.classList.add("pw-socks-mounted");
+		socks.classList.add("pw-socks-mounted");
+		if (!socks._pwTabEventsBound) {
+			socks._pwTabEventsBound = true;
+			socks.addEventListener("click", function(ev) {
+				const t = ev.target;
+				if (t && (t.classList.contains("cbi-button-add") || t.classList.contains("cbi-button-remove") || t.classList.contains("cbi-button-edit"))) {
+					try { sessionStorage.setItem("kwl_global_active_tab", "Socks"); } catch (e) {}
+				}
+			});
+		}
+	}
+
+	function activateSubTabIfNeeded() {
+		let targetTab = "";
+		try {
+			const qp = new URLSearchParams(window.location.search || "");
+			const qTab = qp.get("tab");
+			if (qTab) targetTab = qTab;
+		} catch (e) {}
+		if (!targetTab && window.location.hash && window.location.hash.length > 1) {
+			targetTab = window.location.hash.slice(1);
+		}
+		let fromStored = false;
+		try {
+			const stored = sessionStorage.getItem("kwl_global_active_tab");
+			if (stored) {
+				if (!targetTab) {
+					targetTab = stored;
+					fromStored = true;
+				} else {
+					sessionStorage.removeItem("kwl_global_active_tab");
+				}
+			}
+		} catch (e) {}
+		if (!targetTab) return;
+		if (!switchGlobalSubTab(targetTab)) return;
+		if (fromStored) {
+			try { sessionStorage.removeItem("kwl_global_active_tab"); } catch (e) {}
+		}
+		if (window.location.hash === ("#" + targetTab) && window.history && window.history.replaceState) {
+			window.history.replaceState(null, "", window.location.pathname + window.location.search);
+		}
+	}
+
+	function mountMaintainSections() {
+		const logSec = document.getElementById("pw_maintain_log_sec");
+		const appSec = document.getElementById("app_version");
+		const appNode = (appSec && appSec.querySelector(".cbi-section-node")) || appSec;
+		const logNode = (logSec && logSec.querySelector(".cbi-section-node")) || logSec;
+		const maintainBox = (logSec && logSec.parentElement) || (appSec && appSec.parentElement);
+		if (!maintainBox) return;
+		let afterApp = false;
+		Array.from(maintainBox.children).forEach(function(el) {
+			if (el === appSec) {
+				afterApp = true;
+				return;
+			}
+			if (!el.classList || !el.classList.contains("cbi-value")) return;
+			if (!afterApp && logNode) {
+				logNode.appendChild(el);
+			} else if (afterApp && appNode) {
+				appNode.appendChild(el);
+			}
+		});
+	}
+
+	mountCategorizedSections();
+	mountSocksTab();
+	mountMaintainSections();
+	document.addEventListener("DOMContentLoaded", function() {
+		mountCategorizedSections();
+		mountSocksTab();
+		mountMaintainSections();
+		mountSystemGuardrailBox();
+		syncOtherPageDepends();
+		document.addEventListener("change", evaluateLiveGuardrails);
+		document.addEventListener("click", function(ev) {
+			if (ev.target && ev.target.closest && ev.target.closest("ul.cbi-tabmenu > li")) {
+				setTimeout(syncOtherPageDepends, 20);
+			}
+		});
+		document.addEventListener("input", function(ev) {
+			if (ev.target && ev.target.name && ev.target.name.indexOf("dns_coop_port") !== -1) {
+				evaluateLiveGuardrails();
+			}
+		});
+		setTimeout(activateSubTabIfNeeded, 50);
+	});
+	document.addEventListener("luci-loaded", function() {
+		mountCategorizedSections();
+		mountSocksTab();
+		mountMaintainSections();
+		mountSystemGuardrailBox();
+		syncOtherPageDepends();
+		activateSubTabIfNeeded();
+	});
+
+	function to_edit_node(btn, stype) {
+		if (!btn) return;
+		if (!stype) return;
+		let hidden_select = null;
+		const stype_dom = document.getElementById("cbi-<%=appname%>-" + stype);
+		if (!stype_dom) return;
+		const selects = stype_dom.querySelectorAll('select[id^="cbid."][id*="."][id$="node"]');
+		const idReg = /^cbid\..*\..*node$/;
+		for (const sel of selects) {
+			if ( idReg.test(sel.id) && getComputedStyle(sel).display === "none" && (sel.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+				hidden_select = sel;
+			}
+		}
+		if (!hidden_select) return;
+		let node_select_value = hidden_select?.options[0]?.value;
+		if (!node_select_value || node_select_value.indexOf("_default") === 0 || node_select_value.indexOf("_direct") === 0 || node_select_value.indexOf("_blackhole") === 0) {
+			return;
+		}
+		let to_url = '<%=api.url("node_config")%>/' + node_select_value;
+		if (node_select_value === "default") {
+			to_url = '<%=api.url("settings")%>';
+		} else if (node_select_value === "simpleshunt") {
+			to_url = '<%=api.url("simple_shunt")%>';
+		} else if (node_select_value.indexOf("socks_") === 0) {
+			to_url = '<%=api.url("socks_config")%>/' + node_select_value;
+		}
+		location.href = to_url;
+	}
+
+	const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+	async function go() {
+		const _status = document.getElementsByClassName('_socks_status');
+		for (let i = 0; i < _status.length; i++) {
+			const stEl = _status[i];
+			const id = stEl.getAttribute("socks_id");
+			const isActive = stEl.getAttribute("data-active") === "1";
+			const socks = stEl.querySelector('._socks');
+			const http = stEl.querySelector('._http');
+			if (!isActive) {
+				if (socks) { socks.textContent = "○"; socks.style.color = "#94a3b8"; }
+				if (http) { http.textContent = "○"; http.style.color = "#94a3b8"; }
+				continue;
+			}
+			XHR.get('<%=api.url("socks_status")%>', {
+					index: i,
+					id: id
+				},
+				function(x, result) {
+					if (!result || !stEl) return;
+					if (socks) {
+						socks.textContent = result.socks_status ? "✓" : "✗";
+						socks.className = "_socks " + (result.socks_status ? "pw-text-ok" : "pw-text-danger");
+						socks.style.fontWeight = "bold";
+					}
+					if (http) {
+						http.textContent = result.http_status ? "✓" : "✗";
+						http.className = "_http " + (result.http_status ? "pw-text-ok" : "pw-text-danger");
+						http.style.fontWeight = "bold";
+					}
+				}
+			);
+		}
+
+		const global = document.getElementById("cbi-<%=appname%>-" + global_id);
+		if (global) {
+			const editLink = '<a href="#" onclick="return to_edit_node(this, global_id);"><%:Edit%></a>';
+			document.querySelectorAll('.td[data-widget="nodes_listvalue"][data-name="_node"] > div').forEach(container => {
+				if (!container.querySelector('.shunt-node-placeholder')) {
+					const placeholder = document.createElement('div');
+					placeholder.className = 'node-actions shunt-node-placeholder';
+					placeholder.style.visibility = 'hidden';
+					placeholder.innerHTML = editLink;
+					container.classList.add('node-action-row');
+					container.appendChild(placeholder);
+				}
+			});
+
+			await delay(100);
+
+			const all_node = global.querySelectorAll("[id]");
+			const reg1 = /^cbid\..*node\.main$/;
+
+			for (let i = 0; i < all_node.length; i++) {
+				const el = all_node[i];
+				if (!reg1.test(el.id)) continue;
+
+				const node_select = el;
+				if (!node_select || node_select.querySelector(".node-actions")) continue;
+				const cbid = el.id.replace(/\.main$/, "");
+				const hidden_select = document.getElementById(cbid);
+				const node_select_value = hidden_select?.options[0]?.value;
+				if (!node_select_value || node_select_value.indexOf("tcp") === 0 || node_select_value.indexOf("_default") === 0 || node_select_value.indexOf("_direct") === 0 || node_select_value.indexOf("_blackhole") === 0) {
+					continue;
+				}
+
+				const placeholder = node_select.parentElement.querySelector('.shunt-node-placeholder');
+				if (placeholder) {
+					placeholder.style.visibility = '';
+					continue;
+				}
+
+				let html = editLink;
+
+				const m = cbid.match(/\.node$/);
+				if (m) {
+					html += '<a href="<%=api.url("log")%>?type=node"><%:Log%></a>';
+				}
+
+				node_select.classList.add('node-action-row');
+				node_select.insertAdjacentHTML("beforeend", '<div class="node-actions">' + html + '</div>');
+			}
+		}
+
+		mountCategorizedSections();
+		mountSocksTab();
+		mountSystemGuardrailBox();
+		const socks = document.getElementById("cbi-<%=appname%>-socks");
+		if (socks) {
+			const rows = socks.getElementsByClassName("cbi-section-table-row");
+			for (let i = 0; i < rows.length; i++) {
+				try {
+					const row = rows[i];
+					const id = row.id;
+					if (!id || row.querySelector(".node-actions")) continue;
+					let dom_id = id + "-node";
+					const cbid = dom_id.replace("cbi-", "cbid-").replace(new RegExp("-", 'g'), ".");
+					dom_id = cbid + ".main";
+					const node_select = document.getElementById(dom_id);
+					if (!node_select) continue;
+
+					let html = '<a href="#" onclick="try{sessionStorage.setItem(\'kwl_global_active_tab\',\'Socks\');}catch(e){} return to_edit_node(this, \'socks\');"><%:Edit%></a>';
+					const stDom = row.querySelector('._socks_status');
+					if (stDom && stDom.getAttribute("data-has-log") === "1") {
+						html += '<a href="#" onclick="window.open(\'' + '<%=api.url("get_socks_log")%>?name=' + id.replace("cbi-<%=appname%>-", "") + '\', \'_blank\')"><%:Log%></a>';
+					}
+
+					node_select.parentElement.classList.add('node-action-row');
+					node_select.insertAdjacentHTML("afterend", '<div class="node-actions">' + html + '</div>');
+				} catch(err) {
+				}
+			}
+		}
+	}
+
+	(function () {
+		let lastCount = 0;
+		let stableTimes = 0;
+		let totalFrames = 0;
+		const STABLE_THRESHOLD = 5;
+		const MAX_EMPTY_FRAMES = 60;
+		function waitStable() {
+			totalFrames++;
+			const list = document.querySelectorAll('[id^="cbid.<%=appname%>."][id$="node.main"]');
+			const count = list.length;
+			if (count === lastCount && count > 0) {
+				stableTimes++;
+			} else {
+				stableTimes = 0;
+				lastCount = count;
+			}
+			if (stableTimes >= STABLE_THRESHOLD || (count === 0 && totalFrames >= MAX_EMPTY_FRAMES)) {
+				go();
+				return;
+			}
+			requestAnimationFrame(waitStable);
+		}
+		waitStable();
+	})();
+
+	//]]>
+</script>

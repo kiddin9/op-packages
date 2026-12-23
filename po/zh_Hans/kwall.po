@@ -1,0 +1,4682 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: zh_Hans\n"
+
+msgid "KWall"
+msgstr "KWall"
+
+msgid "Auto"
+msgstr "自动"
+
+msgid "RUNNING"
+msgstr "运行中"
+
+msgid "NOT RUNNING"
+msgstr "未运行"
+
+msgid "Problem detected!"
+msgstr "连接失败"
+
+msgid "HTTP request latency, for reference only"
+msgstr "HTTP 请求延迟，仅供参考"
+
+msgid "Initial handshake time"
+msgstr "首次握手耗时"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Basic Settings"
+msgstr "基本设置"
+
+msgid "Node List"
+msgstr "节点列表"
+
+msgid "Other Settings"
+msgstr "高级设置"
+
+msgid "Rule Manage"
+msgstr "规则管理"
+
+msgid "Runtime Logs"
+msgstr "运行日志"
+
+msgid "Node Config"
+msgstr "节点配置"
+
+msgid "Check..."
+msgstr "检测中..."
+
+msgid "Main switch"
+msgstr "主开关"
+
+msgid "Proxy Node"
+msgstr "代理节点"
+
+msgid "Socks Config"
+msgstr "Socks 配置"
+
+msgid "Socks Node"
+msgstr "Socks 节点"
+
+msgid "Current Node"
+msgstr "当前节点"
+
+msgid "Listen Port"
+msgstr "监听端口"
+
+msgid "Port Status"
+msgstr "端口状态"
+
+msgid "Current node: %s"
+msgstr "当前节点：%s"
+
+msgid "Filter Mode"
+msgstr "过滤模式"
+
+msgid "Direct DNS"
+msgstr "直连 DNS"
+
+msgid "Remote DNS"
+msgstr "远程 DNS"
+
+msgid "Requery DNS By %s"
+msgstr "通过 %s 请求 DNS"
+
+msgid "%s request address"
+msgstr "%s 请求地址"
+
+msgid "Format must be:"
+msgstr "格式必须为："
+
+msgid "Request protocol"
+msgstr "请求协议"
+
+msgid "Direct DNS DoH"
+msgstr "直连 DNS DoH"
+
+msgid "Remote DNS DoH"
+msgstr "远程 DNS DoH"
+
+msgid "Format: URL[,IP] (optional IP to map the domain in the URL)"
+msgstr "格式：URL[,IP]（IP 可选，用于绑定 URL 中的域名）"
+
+msgid "Notify the DNS server when the DNS query is notified, the location of the client (cannot be a private IP address)."
+msgstr "在 DNS 查询中附带客户端所在公网网段（不可填写内网私有 IP），以便获取就近 CDN 节点地址。"
+
+msgid "This feature requires the DNS server to support the Edns Client Subnet (RFC7871)."
+msgstr "此功能需要 DNS 服务器支持 EDNS Client Subnet（RFC7871）。"
+
+msgid "Default DNS"
+msgstr "默认 DNS"
+
+msgid "When not matching any domain name list:"
+msgstr "当不匹配任何域名列表时："
+
+msgid "Remote DNS: Can avoid more DNS leaks, but some domestic domain names maybe to proxy!"
+msgstr "远程 DNS：可避免 DNS 泄露，但规则列表外的少数国内域名可能会走代理。"
+
+msgid "Direct DNS: Internet experience may be better, but DNS will be leaked!"
+msgstr "直连 DNS：国内访问响应更快，但未命中代理列表的域名将通过本地 DNS 查询。"
+
+msgid "Smart, Do not accept no-ip reply from Direct DNS"
+msgstr "智能分流（忽略直连 DNS 空响应）"
+
+msgid "Smart, Accept no-ip reply from Direct DNS"
+msgstr "智能分流（接受直连 DNS 空响应）"
+
+msgid "Smart: Forward to both direct and remote DNS, if the direct DNS resolution result is a mainland China IP, then use the direct result, otherwise use the remote result."
+msgstr "智能分流：同时向直连与远程 DNS 发起查询，若直连 DNS 返回中国大陆 IP 则采用直连结果，否则采用远程结果。"
+
+msgid "In smart mode, no-ip reply from Direct DNS:"
+msgstr "智能分流模式下，当直连 DNS 返回空响应（如无 AAAA 记录）时："
+
+msgid "Do not accept: Wait and use Remote DNS Reply."
+msgstr "忽略：继续等待并采用远程 DNS 的返回结果。"
+
+msgid "Accept: Trust the Reply, using this option can improve DNS resolution speeds for some mainland IPv4-only sites."
+msgstr "接受：直接采信空响应，可加快部分国内纯 IPv4 网站在双栈网络下的打开速度。"
+
+msgid "Filter Proxy Host IPv6"
+msgstr "过滤代理域名 IPv6"
+
+msgid "Experimental feature."
+msgstr "实验性功能。"
+
+msgid "Use FakeDNS work in the domain that proxy."
+msgstr "对走代理的域名直接返回虚拟 IP（FakeDNS），省去远程 DNS 查询等待。"
+
+msgid "Suitable scenarios for let the node servers get the target domain names."
+msgstr "连接时由代理节点直接拿到真实域名并在远端解析。"
+
+msgid "DNS Redirect"
+msgstr "DNS 重定向"
+
+msgid "Force special DNS server to need proxy devices."
+msgstr "劫持局域网设备发往外部 53 端口的 DNS 请求，强制走路由器分流解析。"
+
+msgid "Clear NFTSET on Reboot"
+msgstr "重启清空 NFTSET"
+
+msgid "Clear NFTSET on service reboot. This may increase reboot time."
+msgstr "重启服务时清空 NFTSET，可能会延长重启时间。"
+
+msgid "Clear NFTSET"
+msgstr "清空 NFTSET"
+
+msgid "Try this feature if the rule modification does not take effect."
+msgstr "如果修改规则后没有生效，请尝试此功能。"
+
+msgid "Force HTTPS SOA"
+msgstr "停用 HTTPS 记录解析"
+
+msgid "Force queries with qtype 65 to respond with an SOA record."
+msgstr "拦截浏览器 HTTPS（Type 65 / ECH）记录查询并返回空 SOA，防止绕过分流 DNS。"
+
+msgid "custom"
+msgstr "自定义"
+
+msgid "Close(Not use)"
+msgstr "关闭（不使用）"
+
+msgid "Proxy Mode"
+msgstr "代理模式"
+
+msgid "No Proxy"
+msgstr "不代理"
+
+msgid "Proxy"
+msgstr "代理"
+
+msgid "Global Proxy"
+msgstr "全局代理"
+
+msgid "GFW List"
+msgstr "GFW 列表"
+
+msgid "China List"
+msgstr "中国大陆列表"
+
+msgid "Localhost Proxy"
+msgstr "路由器本机代理"
+
+msgid "When selected, localhost can transparent proxy."
+msgstr "勾选后，路由器本机自身发出的流量也会经过透明代理。"
+
+msgid "Client Proxy"
+msgstr "客户端代理"
+
+msgid "Missing components, transparent proxy is unavailable."
+msgstr "缺少组件，透明代理不可用。"
+
+msgid "Add the node via the link"
+msgstr "通过链接添加节点"
+
+msgid "Please enter the correct link."
+msgstr "请输入正确的链接。"
+
+msgid "Clear all nodes"
+msgstr "清空所有节点"
+
+msgid "Are you sure to clear all nodes?"
+msgstr "确定要清空所有节点吗？"
+
+msgid "Success"
+msgstr "成功"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Delete select nodes"
+msgstr "删除选中节点"
+
+msgid "To Top"
+msgstr "置顶"
+
+msgid "Selected:"
+msgstr "已选："
+
+msgid "Select all"
+msgstr "全选"
+
+msgid "DeSelect all"
+msgstr "取消全选"
+
+msgid "Are you sure to delete select nodes?"
+msgstr "确定要删除选中的节点吗？"
+
+msgid "You no select nodes !"
+msgstr "请先选择至少一个节点！"
+
+msgid "Set as the main proxy node:"
+msgstr "设为主代理节点："
+
+msgid "You choose node is:"
+msgstr "已选择节点："
+
+msgid "Timeout"
+msgstr "超时"
+
+msgid "Node Remarks"
+msgstr "节点备注"
+
+msgid "Drag to reorder"
+msgstr "拖动调整顺序"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "_balancing"
+msgstr "负载均衡"
+
+msgid "_shunt"
+msgstr "分流"
+
+msgid "_iface"
+msgstr "接口"
+
+msgid "Balancing"
+msgstr "负载均衡"
+
+msgid "Node Addition Method"
+msgstr "节点添加方式"
+
+msgid "Manual"
+msgstr "手动"
+
+msgid "Batch"
+msgstr "批量"
+
+msgid "Select Group"
+msgstr "选择分组"
+
+msgid "Node Matching Rules"
+msgstr "节点匹配规则"
+
+msgid "Balancing Strategy"
+msgstr "负载均衡策略"
+
+msgid "Fallback Node"
+msgstr "后备节点"
+
+msgid "Probe Interval"
+msgstr "探测间隔"
+
+msgid "The interval between initiating probes."
+msgstr "定期发起连通性探测的时间间隔。"
+
+msgid "The time format is numbers + units, such as '10s', '2h45m', and the supported time units are <code>s</code>, <code>m</code>, <code>h</code>, which correspond to seconds, minutes, and hours, respectively."
+msgstr "格式为数字加单位，例如 <code>10s</code>、<code>2h45m</code>；支持 <code>s</code>（秒）、<code>m</code>（分）、<code>h</code>（时）。"
+
+msgid "When the unit is not filled in, it defaults to seconds."
+msgstr "未填写单位时，默认为秒。"
+
+msgid "Preferred Node Count"
+msgstr "优选节点数量"
+
+msgid "The load balancer selects the optimal number of nodes, and traffic is randomly distributed among them."
+msgstr "从探测延迟最低的前 N 个节点中随机分配流量。"
+
+msgid "Failure Tolerance (%)"
+msgstr "测速失败率容忍度（%）"
+
+msgid "The maximum acceptable speed test failure rate. For example, 1 means allowing a 1% failure rate."
+msgstr "最多可接受的测速失败率，例如 1 表示允许 1% 的测速失败率。"
+
+msgid "Shunt"
+msgstr "分流"
+
+msgid "Preproxy"
+msgstr "前置代理"
+
+msgid "Preproxy Node"
+msgstr "前置代理节点"
+
+msgid "Close (Not use)"
+msgstr "关闭（不使用）"
+
+msgid "Direct Connection"
+msgstr "直连"
+
+msgid "Blackhole (Block)"
+msgstr "黑洞（屏蔽）"
+
+msgid "There are no available nodes, please add or subscribe nodes first."
+msgstr "没有可用节点，请先添加或订阅节点。"
+
+msgid "Domain Strategy"
+msgstr "域名解析策略"
+
+msgid "Domain matcher"
+msgstr "域名匹配算法"
+
+msgid "'AsIs': Only use domain for routing. Default value."
+msgstr "AsIs：仅按域名匹配路由规则，不额外解析 IP（响应最快）。"
+
+msgid "'IPIfNonMatch': When no rule matches current domain, resolves it into IP addresses (A or AAAA records) and try all rules again."
+msgstr "IPIfNonMatch：域名未命中规则时，解析为 IP（A / AAAA 记录）后再次匹配 IP 规则。"
+
+msgid "'IPOnDemand': As long as there is a IP-based rule, resolves the domain into IP immediately."
+msgstr "IPOnDemand：只要存在 IP 规则，匹配时立即将域名解析为 IP。"
+
+msgid "Prefer IPv4"
+msgstr "IPv4 优先"
+
+msgid "Prefer IPv6"
+msgstr "IPv6 优先"
+
+msgid "IPv4 Only"
+msgstr "仅 IPv4"
+
+msgid "IPv6 Only"
+msgstr "仅 IPv6"
+
+msgid "Load balancing node list"
+msgstr "负载均衡节点列表"
+
+msgid "Load balancing node list, <a target='_blank' href='https://xtls.github.io/config/routing.html#balancerobject'>document</a>"
+msgstr "参与负载均衡的节点列表，<a target='_blank' href='https://xtls.github.io/config/routing.html#balancerobject'>官方文档</a>"
+
+msgid "From Share URL"
+msgstr "导入分享链接"
+
+msgid "Build Share URL"
+msgstr "导出分享链接"
+
+msgid "Generate QRCode"
+msgstr "生成二维码"
+
+msgid "Share URL is too long to generate a QR code."
+msgstr "分享链接过长，无法生成二维码。"
+
+msgid "Export Config File"
+msgstr "导出配置文件"
+
+msgid "Import Finished"
+msgstr "导入完成"
+
+msgid "Not a supported scheme:"
+msgstr "不支持的链接协议："
+
+msgid "Invalid Share URL Format"
+msgstr "分享链接格式无效"
+
+msgid "Paste Share URL Here"
+msgstr "在此粘贴节点分享链接"
+
+msgid "Share URL to clipboard unable."
+msgstr "复制分享链接失败，请手动复制。"
+
+msgid "Share URL to clipboard successfully."
+msgstr "已复制分享链接到剪贴板。"
+
+msgid "Faltal on get option, please help in debug:"
+msgstr "读取配置项出错，请反馈排查："
+
+msgid "Address (Support Domain Name)"
+msgstr "地址（支持域名）"
+
+msgid "Finger Print"
+msgstr "TLS 指纹伪装 (uTLS)"
+
+msgid "Obfs Type"
+msgstr "混淆类型"
+
+msgid "Obfs Password"
+msgstr "混淆密码"
+
+msgid "Auth Type"
+msgstr "认证类型"
+
+msgid "Auth Password"
+msgstr "认证密码"
+
+msgid "Commands the client to use the BBR flow control algorithm"
+msgstr "指示客户端启用 BBR 拥塞控制算法"
+
+msgid "Max upload Mbps"
+msgstr "最大上行（Mbps）"
+
+msgid "Max download Mbps"
+msgstr "最大下行（Mbps）"
+
+msgid "QUIC stream receive window"
+msgstr "QUIC 流接收窗口"
+
+msgid "QUIC connection receive window"
+msgstr "QUIC 连接接收窗口"
+
+msgid "QUIC concurrent bidirectional streams"
+msgstr "QUIC 最大并发双向流数"
+
+msgid "QUIC KeepAlive interval"
+msgstr "QUIC KeepAlive 间隔"
+
+msgid "Disable MTU detection"
+msgstr "禁用 MTU 检测"
+
+msgid "ignoreClientBandwidth"
+msgstr "忽略客户端带宽设置"
+
+msgid "Lazy Start"
+msgstr "延迟启动"
+
+msgid "Encrypt Method"
+msgstr "加密方式"
+
+msgid "URL Test"
+msgstr "真连接测速"
+
+msgid "Test"
+msgstr "测试"
+
+msgid "Node num"
+msgstr "节点数量"
+
+msgid "Use"
+msgstr "使用"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "Delay Settings"
+msgstr "开机与定时设置"
+
+msgid "Open and close Daemon"
+msgstr "启用进程守护"
+
+msgid "Delay Start"
+msgstr "开机延时启动"
+
+msgid "Units:seconds"
+msgstr "单位：秒"
+
+msgid "Forwarding Settings"
+msgstr "转发配置"
+
+msgid "TCP No Redir Ports"
+msgstr "TCP 不转发端口"
+
+msgid "UDP No Redir Ports"
+msgstr "UDP 不转发端口"
+
+msgid "Fill in the ports you don't want to be forwarded by the agent, with the highest priority."
+msgstr "填写不经过透明代理的目标端口（直接直连放行，优先级最高）。"
+
+msgid "The port settings support single ports and ranges.<br>Separate multiple ports with commas (,).<br>Example: 21,80,443,1000:2000."
+msgstr "支持单个端口或端口范围，多个端口用英文逗号 (,) 分隔。<br>示例：21,80,443,1000:2000。"
+
+msgid "TCP Redir Ports"
+msgstr "TCP 转发端口"
+
+msgid "UDP Redir Ports"
+msgstr "UDP 转发端口"
+
+msgid "No patterns are used"
+msgstr "不使用"
+
+msgid "All"
+msgstr "全部"
+
+msgid "Common Use"
+msgstr "常用端口"
+
+msgid "Only Web"
+msgstr "仅网页端口 (80, 443)"
+
+msgid "default"
+msgstr "默认"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Auto Switch"
+msgstr "自动切换"
+
+msgid "How often to test"
+msgstr "检测间隔"
+
+msgid "Timeout seconds"
+msgstr "超时时间（秒）"
+
+msgid "Timeout retry num"
+msgstr "超时重试次数"
+
+msgid "List of backup nodes"
+msgstr "备用节点列表"
+
+msgid "Immediately switch back to the main node when it becomes available."
+msgstr "当主节点可用时，立即切换回主节点。"
+
+msgid "Please enter the node keyword, pay attention to distinguish between spaces, uppercase and lowercase."
+msgstr "请输入节点关键字，注意区分空格、大写和小写。"
+
+msgid "Node"
+msgstr "节点"
+
+msgid "Main"
+msgstr "主要"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Check update"
+msgstr "检查更新"
+
+msgid "Force update"
+msgstr "强制更新"
+
+msgid "Rollback"
+msgstr "回滚"
+
+msgid "Rollbacking..."
+msgstr "回滚中..."
+
+msgid "GFW domains(gfwlist) Update URL"
+msgstr "GFW 域名列表 (gfwlist) 更新地址"
+
+msgid "China IPs(chnroute) Update URL"
+msgstr "中国大陆 IPv4 网段 (chnroute) 更新地址"
+
+msgid "China IPv6s(chnroute6) Update URL"
+msgstr "中国大陆 IPv6 网段 (chnroute6) 更新地址"
+
+msgid "China List(Chnlist) Update URL"
+msgstr "中国大陆域名列表 (chnlist) 更新地址"
+
+msgid "Rule status"
+msgstr "规则版本"
+
+msgid "Update Time"
+msgstr "更新时间"
+
+msgid "Auto Update Mode"
+msgstr "自动更新模式"
+
+msgid "Every Monday"
+msgstr "每周一"
+
+msgid "hour"
+msgstr "小时"
+
+msgid "Hour"
+msgstr "小时"
+
+msgid "GeoIP Update URL"
+msgstr "GeoIP 规则库更新地址"
+
+msgid "Geosite Update URL"
+msgstr "Geosite 规则库更新地址"
+
+msgid "Shunt Rule"
+msgstr "分流规则"
+
+msgid "It is the latest version"
+msgstr "已是最新版本"
+
+msgid "Update successful"
+msgstr "更新成功"
+
+msgid "Click to update"
+msgstr "点击更新"
+
+msgid "Updating..."
+msgstr "更新中"
+
+msgid "Retry"
+msgstr "重试"
+
+msgid "Unexpected error"
+msgstr "意外错误"
+
+msgid "Updating, are you sure to close?"
+msgstr "正在更新，你确认要关闭吗？"
+
+msgid "Downloading..."
+msgstr "下载中"
+
+msgid "Unpacking..."
+msgstr "解压中"
+
+msgid "Moving..."
+msgstr "移动中"
+
+msgid "App Update"
+msgstr "组件更新"
+
+msgid "if you want to run from memory, change the path, /tmp beginning then save the application and update it manually."
+msgstr "如需在内存中运行核心，可将路径改为 /tmp/ 开头，保存并应用后再手动更新组件。"
+
+msgid "%s App Path"
+msgstr "%s 程序路径"
+
+msgid "GitHub Proxy"
+msgstr "GitHub 镜像加速"
+
+msgid "Node Subscribe"
+msgstr "节点订阅"
+
+msgid "Subscribe Remark"
+msgstr "订阅备注"
+
+msgid "Subscribe Info"
+msgstr "订阅信息"
+
+msgid "Subscribe URL"
+msgstr "订阅链接"
+
+msgid "Subscribe URL Access Method"
+msgstr "订阅拉取方式"
+
+msgid "Subscribe URL cannot be empty."
+msgstr "订阅链接不能为空。"
+
+msgid "Manual subscription"
+msgstr "更新订阅"
+
+msgid "Delete All Subscribe Node"
+msgstr "删除所有订阅节点"
+
+msgid "Delete the subscribed node"
+msgstr "删除已订阅的节点"
+
+msgid "Are you sure you want to delete all subscribed nodes?"
+msgstr "您确定要删除所有已订阅的节点吗？"
+
+msgid "Manual subscription All"
+msgstr "更新全部订阅"
+
+msgid "This remark already exists, please change a new remark."
+msgstr "该备注名称已存在，请更换其他名称。"
+
+msgid "Remark cannot be empty."
+msgstr "备注不能为空。"
+
+msgid "URL cannot be empty."
+msgstr "网址不能为空。"
+
+msgid "Use global config"
+msgstr "使用全局配置"
+
+msgid "User-Agent"
+msgstr "用户代理(User-Agent)"
+
+msgid "Add"
+msgstr "添加"
+
+msgid "Example:"
+msgstr "例："
+
+msgid "Bridge"
+msgstr "网桥"
+
+msgid "Wireless Adapter"
+msgstr "无线适配器"
+
+msgid "Ethernet Adapter"
+msgstr "以太网适配器"
+
+msgid "Tunnel Interface"
+msgstr "隧道接口"
+
+msgid "Remarks"
+msgstr "备注"
+
+msgid "Direct List"
+msgstr "直连列表"
+
+msgid "Proxy List"
+msgstr "代理列表"
+
+msgid "Block List"
+msgstr "屏蔽列表"
+
+msgid "Inbound Tag"
+msgstr "入站标签"
+
+msgid "Transparent proxy"
+msgstr "透明代理"
+
+msgid "Not valid domain name, please re-enter!"
+msgstr "不是有效域名，请重新输入！"
+
+msgid "Not valid IP format, please re-enter!"
+msgstr "不是有效 IP 格式，请重新输入！"
+
+msgid "Not true format, please re-enter!"
+msgstr "不是正确的格式，请重新输入！"
+
+msgid "Clear logs"
+msgstr "清空日志"
+
+msgid "Only recommend to use with VLESS-TCP-XTLS-Vision."
+msgstr "只推荐与 VLESS-TCP-XTLS-Vision 搭配使用。"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "UDP over TCP"
+msgstr "TCP 封装 UDP"
+
+msgid "Fast Open"
+msgstr "快速打开"
+
+msgid "Need node support required"
+msgstr "需要节点支持"
+
+msgid "plugin"
+msgstr "插件"
+
+msgid "opts"
+msgstr "插件选项"
+
+msgid "Protocol"
+msgstr "协议名称"
+
+msgid "Obfs"
+msgstr "混淆"
+
+msgid "Transport"
+msgstr "传输方式"
+
+msgid "Public Key"
+msgstr "公钥"
+
+msgid "Private Key"
+msgstr "私钥"
+
+msgid "Pre shared key"
+msgstr "预共享密钥"
+
+msgid "Allowed IPs"
+msgstr "允许的 IP"
+
+msgid "Generate key"
+msgstr "生成密钥"
+
+msgid "Local Address"
+msgstr "本地地址"
+
+msgid "System interface"
+msgstr "系统接口"
+
+msgid "Camouflage Domain"
+msgstr "伪装域名"
+
+msgid "Camouflage Type"
+msgstr "伪装类型"
+
+msgid "Transfer mode"
+msgstr "传输模式"
+
+msgid "Do not send server name in ClientHello."
+msgstr "在 TLS 握手 ClientHello 中不发送服务器域名（SNI）。"
+
+msgid "Domain"
+msgstr "域名"
+
+msgid "allowInsecure"
+msgstr "允许不安全连接"
+
+msgid "Whether unsafe connections are allowed. When checked, Certificate validation will be skipped."
+msgstr "是否允许不安全连接。当勾选时，将跳过证书验证。"
+
+msgid "Other"
+msgstr "其他"
+
+msgid "UDP relay mode"
+msgstr "UDP 中继模式"
+
+msgid "Congestion control algorithm"
+msgstr "拥塞控制算法"
+
+msgid "Keep Alive"
+msgstr "保活间隔"
+
+msgid "Heartbeat interval(second)"
+msgstr "保活心跳包发送间隔（单位：秒）"
+
+msgid "Disable SNI"
+msgstr "禁用 SNI（不发送服务器域名）"
+
+msgid "Enable 0-RTT QUIC handshake"
+msgstr "客户端启用 0-RTT QUIC 连接握手"
+
+msgid "<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)<br />dns: Disguising traffic as DNS requests."
+msgstr "<br />none：默认值，不进行伪装，发送的数据是没有特征的数据包。<br />srtp：伪装成 SRTP 数据包，会被识别为视频通话数据（如 FaceTime）。<br />utp：伪装成 uTP 数据包，会被识别为 BT 下载数据。<br />wechat-video：伪装成微信视频通话的数据包。<br />dtls：伪装成 DTLS 1.2 数据包。<br />wireguard：伪装成 WireGuard 数据包。(并不是真正的 WireGuard 协议)<br />dns：把流量伪装成 DNS 请求。"
+
+msgid "Use it together with the DNS disguised type. You can fill in any domain."
+msgstr "配合伪装类型 DNS 使用，可随便填一个域名。"
+
+msgid "This username already exists."
+msgstr "该用户名已存在。"
+
+msgid "IPv6 TProxy"
+msgstr "IPv6 透明代理(TProxy)"
+
+msgid "Destination protocol"
+msgstr "目标协议"
+
+msgid "Destination address"
+msgstr "目标地址"
+
+msgid "Destination port"
+msgstr "目标端口"
+
+msgid "Whether to receive PROXY protocol, when this node want to be fallback or forwarded by proxy, it must be enable, otherwise it cannot be used."
+msgstr "接收上游转发的 PROXY Protocol 头；当前置 Nginx / HAProxy 反代或回落分流到本节点时必须开启。"
+
+msgid "outbound node"
+msgstr "出站节点"
+
+msgid "Custom Socks"
+msgstr "自定义 Socks"
+
+msgid "Custom HTTP"
+msgstr "自定义 HTTP"
+
+msgid "Custom Interface"
+msgstr "自定义接口"
+
+msgid "Interface"
+msgstr "接口"
+
+msgid "Bind Local"
+msgstr "本机监听"
+
+msgid "Firewall Allow"
+msgstr "允许通过防火墙"
+
+msgid "Source zone"
+msgstr "源区域"
+
+msgid "Accept LAN Access"
+msgstr "允许局域网访问"
+
+msgid "When selected, it can accessed lan , this will not be safe!"
+msgstr "勾选后允许连入的客户端访问路由器所在局域网（存在内网安全风险，非异地组网场景请勿开启）。"
+
+msgid "as:"
+msgstr "如："
+
+msgid "Path to the certificate file"
+msgstr "证书文件路径"
+
+msgid "Path to the private key file"
+msgstr "私钥文件路径"
+
+msgid "Path to the ECH key file"
+msgstr "ECH 密钥路径"
+
+msgid "Can't find this file!"
+msgstr "找不到这个文件！"
+
+msgid "Certificate and Private key path can not be empty!"
+msgstr "证书和私钥文件路径不能为空！"
+
+msgid "Certificate and Private key PEM can not be empty!"
+msgstr "证书和私钥 PEM 不能为空！"
+
+msgid "Use PEM"
+msgstr "使用 PEM"
+
+msgid "Use certificate and private key PEM content."
+msgstr "使用证书和私钥的 PEM 内容。"
+
+msgid "Server-Side"
+msgstr "服务器端"
+
+msgid "Server Config"
+msgstr "服务器配置"
+
+msgid "Servers Manager"
+msgstr "服务器管理"
+
+msgid "Users Manager"
+msgstr "用户管理"
+
+msgid "User Config"
+msgstr "用户配置"
+
+msgid "Logs"
+msgstr "日志"
+
+msgid "Log"
+msgstr "日志"
+
+msgid "Log Level"
+msgstr "日志等级"
+
+msgid "Not enabled log"
+msgstr "未启用日志"
+
+msgid "UDP Forward"
+msgstr "UDP 转发"
+
+msgid "Null"
+msgstr "无"
+
+msgid "You did not fill in the %s path. Please save and apply then update manually."
+msgstr "您没有填写 %s 路径。请保存应用后再手动更新。"
+
+msgid "Not installed %s, Can't unzip!"
+msgstr "未安装 %s，无法解压！"
+
+msgid "Can't determine ARCH, or ARCH not supported."
+msgstr "无法识别当前设备 CPU 架构，或该架构暂不受支持。"
+
+msgid "Get remote version info failed."
+msgstr "获取远程版本信息失败。"
+
+msgid "New version found, but failed to get new version download url."
+msgstr "发现新版本，但未能获得新版本的下载地址。"
+
+msgid "Download url is required."
+msgstr "请指定下载地址。"
+
+msgid "File download failed or timed out: %s"
+msgstr "文件下载失败或超时：%s"
+
+msgid "File verification failed."
+msgstr "文件校验失败"
+
+msgid "File path required."
+msgstr "请指定文件路径。"
+
+msgid "%s not enough space."
+msgstr "%s 空间不足。"
+
+msgid "Client file is required."
+msgstr "请指定客户端文件。"
+
+msgid "The client file is not suitable for current device."
+msgstr "客户端文件不适合当前设备。"
+
+msgid "Can't move new file to path: %s"
+msgstr "无法移动新文件到：%s"
+
+msgid "An XHttpObject in JSON format, used for sharing."
+msgstr "JSON 格式的 XHTTP 扩展参数（XHttpObject），可随分享链接导入或导出。"
+
+msgid "Multiplex"
+msgstr "多路复用"
+
+msgid "Mux protocol"
+msgstr "多路复用协议"
+
+msgid "Mux concurrency"
+msgstr "最大并发连接数"
+
+msgid "XUDP Mux concurrency"
+msgstr "XUDP 最大并发连接数"
+
+msgid "Padding"
+msgstr "填充"
+
+msgid "Early data header name"
+msgstr "前置数据 HTTP 头名"
+
+msgid "Recommended value: Sec-WebSocket-Protocol"
+msgstr "推荐值：Sec-WebSocket-Protocol"
+
+msgid "Health check"
+msgstr "健康检查"
+
+msgid "Health check timeout"
+msgstr "检查超时时间"
+
+msgid "Permit without stream"
+msgstr "无活跃连接时保持健康检查"
+
+msgid "Initial Windows Size"
+msgstr "初始窗口大小"
+
+msgid "Excluded Domains"
+msgstr "排除域名"
+
+msgid "If the traffic sniffing result is in this list, the destination address will not be overridden."
+msgstr "如果流量嗅探结果在此列表中，则不会覆盖目标地址。"
+
+msgid "Buffer Size"
+msgstr "缓冲区大小"
+
+msgid "Buffer size for every connection (kB)"
+msgstr "每一个连接的缓冲区大小（kB）"
+
+msgid "Idle Timeout"
+msgstr "空闲超时"
+
+msgid "Hop Interval(second)"
+msgstr "端口跳跃间隔（秒）"
+
+msgid "Supports a fixed value or a random range (e.g., 30, 5-30), minimum 5."
+msgstr "支持固定值或随机范围（如 30 或 5-30），最小 5 秒。"
+
+msgid "HeartbeatPeriod(second)"
+msgstr "心跳周期（单位：秒）"
+
+msgid "Override the connection destination address"
+msgstr "覆盖连接目标地址"
+
+msgid "Handshake Server"
+msgstr "握手服务器"
+
+msgid "Handshake Server Port"
+msgstr "握手服务器端口"
+
+msgid "Override the connection destination address with the sniffed domain.<br />Otherwise use sniffed domain for routing only.<br />If using shunt nodes, configure the domain shunt rules correctly."
+msgstr "用探测出的域名覆盖连接目标地址。<br />否则仅将探测得到的域名用于路由。<br />如使用分流节点，请正确设置域名分流规则。"
+
+msgid "Protocol parameter. Will waste traffic randomly if enabled."
+msgstr "协议混淆参数：开启后会随机填充冗余数据以对抗流量特征识别（会增加少量流量消耗）。"
+
+msgid "Protocol parameter. Enable length block encryption."
+msgstr "协议混淆参数：开启数据包长度块加密以隐藏载荷长度特征。"
+
+msgid "TLS Chain Fingerprint (SHA256)"
+msgstr "TLS 证书链指纹（SHA256）"
+
+msgid "Once set, connects only when the server’s chain fingerprint matches."
+msgstr "设置后，仅在服务器证书链指纹匹配时连接。"
+
+msgid "TLS Certificate Name (CertName)"
+msgstr "TLS 证书名称（CertName）"
+
+msgid "TLS is used to verify the leaf certificate name."
+msgstr "用于校验服务端终端证书（Leaf Certificate）上的域名或名称。"
+
+msgid "Fetch Manually"
+msgstr "手动获取"
+
+msgid "Fetch Failed!"
+msgstr "获取失败！"
+
+msgid "Requires OpenSSL to retrieve the TLS certificate chain fingerprint."
+msgstr "获取 TLS 证书链指纹需要 OpenSSL 支持。"
+
+msgid "QUIC protocols such as HY2 also require curl with http3 support."
+msgstr "HY2 等 QUIC 协议还需要 curl 支持 http3。"
+
+msgid "TLS Certificate (PEM)"
+msgstr "TLS 证书（PEM）"
+
+msgid "Full certificate (chain), PEM format."
+msgstr "完整证书（链），PEM 格式。"
+
+msgid "TLS Private Key (PEM)"
+msgstr "TLS 私钥（PEM）"
+
+msgid "Private key in PEM format."
+msgstr "PEM 格式的私钥。"
+
+msgid "ECH Config"
+msgstr "ECH 配置"
+
+msgid "ECH Key"
+msgstr "ECH 密钥"
+
+msgid "ECH Query Domain"
+msgstr "ECH 查询域名"
+
+msgid "Overrides the domain name used for ECH HTTPS record queries."
+msgstr "覆盖用于 ECH HTTPS 记录查询的域名。"
+
+msgid "Enable Multipath TCP, need to be enabled in both server and client configuration."
+msgstr "启用 Multipath TCP，需在服务端和客户端配置中同时启用。"
+
+msgid "An FinalMaskObject in JSON format, used for sharing."
+msgstr "JSON 格式的底层伪装参数（FinalMaskObject），可随分享链接导入或导出。"
+
+msgid "Custom finalmask overrides mkcp, hysteria2, fragment, noise, and related settings."
+msgstr "自定义 finalmask 将覆盖 mkcp、hysteria2、fragment、noise 等相关配置。"
+
+msgid "Fragment"
+msgstr "分片"
+
+msgid "TCP fragments, which can deceive the censorship system in some cases, such as bypassing SNI blacklists."
+msgstr "将 TCP 握手包拆分为多个小段发送，可用于绕过部分针对 SNI 的阻断。"
+
+msgid "Fragment Packets"
+msgstr "分片方式"
+
+msgid "Fragment Length"
+msgstr "分片包长"
+
+msgid "Fragmented packet length (byte)"
+msgstr "分片包长 (byte)"
+
+msgid "Fragment Delay"
+msgstr "分片延迟"
+
+msgid "Fragmentation interval (ms)"
+msgstr "分片间隔（ms）"
+
+msgid "Max Split"
+msgstr "最大分片数"
+
+msgid "Limit the maximum number of splits."
+msgstr "限制分片的最大数量。"
+
+msgid "Split handshake data into multiple TLS records for better censorship evasion. Low overhead. Recommended to enable first."
+msgstr "将握手数据拆分为多个 TLS 记录，提升抗封锁能力，几乎不增加延迟，建议优先启用。"
+
+msgid "Split handshake into multiple TCP segments. Enhances obfuscation but adds latency; avoid enabling together with TLS Record Fragment unless debugging."
+msgstr "将握手数据拆分为多个 TCP 分段发送。混淆更强但会增加握手延迟；非调试排障请勿与 TLS Record 分片同时勾选。"
+
+msgid "Noise"
+msgstr "噪声"
+
+msgid "UDP noise, Under some circumstances it can bypass some UDP based protocol restrictions."
+msgstr "发送随机 UDP 干扰包，有助于绕过部分运营商对 QUIC / WireGuard 等 UDP 协议的限制。"
+
+msgid "Delay (ms)"
+msgstr "延迟（ms）"
+
+msgid "If is domain name, The requested domain name will be resolved to IP before connect."
+msgstr "若目标地址为域名，将在发起连接前先解析为 IP 地址。"
+
+msgid "Domain DNS Resolve"
+msgstr "节点域名解析 DNS"
+
+msgid "If the node address is a domain name, this DNS will be used for resolution."
+msgstr "如果节点地址是域名，则将使用此 DNS 进行解析。"
+
+msgid "Note: For node-specific DNS only. Keep Auto to avoid extra overhead."
+msgstr "注意：仅用于节点专用 DNS，通常请保持自动，以免增加开销。"
+
+msgid "Enable Happy Eyeballs"
+msgstr "启用 Happy Eyeballs"
+
+msgid "Attempts IPv4 and IPv6 simultaneously; automatically uses the faster connection."
+msgstr "同时尝试 IPv4 和 IPv6 连接，自动使用更快的连接。"
+
+msgid "Chain Proxy"
+msgstr "链式代理"
+
+msgid "Outbound Interface"
+msgstr "出站接口"
+
+msgid "Landing Node"
+msgstr "落地节点"
+
+msgid "Only support a layer of proxy."
+msgstr "仅支持一层代理。"
+
+msgid "Maintain"
+msgstr "维护"
+
+msgid "Backup and Restore"
+msgstr "备份还原"
+
+msgid "Backup or Restore Client and Server Configurations."
+msgstr "备份或还原客户端及服务端配置。"
+
+msgid "Note: Restoring configurations across different versions may cause compatibility issues."
+msgstr "注意：不同版本间的配置恢复可能会导致兼容性问题。"
+
+msgid "Create Backup File"
+msgstr "创建备份文件"
+
+msgid "Restore Backup File"
+msgstr "恢复备份文件"
+
+msgid "Reset %s Configuration"
+msgstr "重置%s配置"
+
+msgid "Client"
+msgstr "客户端"
+
+msgid "Server"
+msgstr "服务端"
+
+msgid "Do Reset"
+msgstr "执行重置"
+
+msgid "Invalid file type. Please upload a .tar.gz file."
+msgstr "文件类型无效，请上传一个 .tar.gz 文件。"
+
+msgid "Are you sure you want to restore the %s to default settings?"
+msgstr "是否真的要恢复%s默认配置？"
+
+msgid "_urltest"
+msgstr "URLTest"
+
+msgid "URLTest node list"
+msgstr "URLTest 节点列表"
+
+msgid "List of nodes to test, <a target='_blank' href='https://sing-box.sagernet.org/configuration/outbound/urltest'>document</a>"
+msgstr "参与自动测速的节点列表，<a target='_blank' href='https://sing-box.sagernet.org/zh/configuration/outbound/urltest'>官方文档</a>"
+
+msgid "Test interval"
+msgstr "测试间隔"
+
+msgid "Test interval must be less or equal than idle timeout."
+msgstr "测试间隔时间必须小于或等于空闲超时时间。"
+
+msgid "Test tolerance"
+msgstr "测试容差"
+
+msgid "The test tolerance in milliseconds."
+msgstr "测试容差时间（单位：毫秒）。"
+
+msgid "Idle timeout"
+msgstr "空闲超时"
+
+msgid "The idle timeout."
+msgstr "空闲超时时间。"
+
+msgid "Interrupt existing connections"
+msgstr "中断现有连接"
+
+msgid "Interrupt existing connections when the selected outbound has changed."
+msgstr "当选择的出站发生变化时中断现有连接。"
+
+msgid "Port hopping range"
+msgstr "端口跳跃范围"
+
+msgid "Format as 1000:2000 or 1000-2000 Multiple groups are separated by commas (,)."
+msgstr "格式为：1000:2000 或 1000-2000 多组时用逗号(,)隔开。"
+
+msgid "Use Custom Config"
+msgstr "使用自定义配置"
+
+msgid "Custom Config"
+msgstr "自定义配置"
+
+msgid "Must be Base64 text!"
+msgstr "必须是 Base64 内容！"
+
+msgid "Must be JSON text!"
+msgstr "必须是 JSON 文本内容！"
+
+msgid "Must be UUID format!"
+msgstr "必须是 UUID 格式！"
+
+msgid "Private Key Passphrase"
+msgstr "私钥口令"
+
+msgid "Host Key"
+msgstr "主机密钥"
+
+msgid "Accept any if empty."
+msgstr "留空则不校验。"
+
+msgid "Host Key Algorithms"
+msgstr "主机密钥算法"
+
+msgid "Client Version"
+msgstr "客户端版本"
+
+msgid "Random version will be used if empty."
+msgstr "如留空，则使用随机版本。"
+
+msgid "Group Name"
+msgstr "分组名"
+
+msgid "Reassign Group"
+msgstr "调整分组"
+
+msgid "Reassign Node Group"
+msgstr "调整节点分组"
+
+msgid "Currently using node"
+msgstr "当前使用的节点"
+
+msgid "Search nodes..."
+msgstr "搜索节点…"
+
+msgid "Concurrent Tunnels"
+msgstr "并发隧道连接数"
+
+msgid "Processing, please wait…"
+msgstr "正在处理，请稍候…"
+
+msgid "Invalid Realm URL."
+msgstr "Realm URL 不正确。"
+
+msgid "Gecko Packet Size (min)"
+msgstr "Gecko 包大小（最小）"
+
+msgid "Gecko Packet Size (max)"
+msgstr "Gecko 包大小（最大）"
+
+msgid "Enable UPnP/NAT-PMP port mapping on your gateway to improve hole punching success."
+msgstr "在网关上启用 UPnP/NAT-PMP 端口映射以提升打洞成功率。"
+
+msgid "valid time (hh:mm)"
+msgstr "有效时间（hh:mm）"
+
+msgid "Not Set"
+msgstr "未设置"
+
+msgid "Cipher Suites"
+msgstr "密码套件"
+
+msgid "Configures the list of supported cipher suites, separated by :"
+msgstr "配置支持的密码套件列表，以冒号 (:) 分隔。"
+
+msgid "Connection Reuse"
+msgstr "连接复用"
+
+msgid "Update failed"
+msgstr "更新失败"
+
+msgid "MASQUE Path"
+msgstr "MASQUE 路径"
+
+msgid "MASQUE XMUX connections"
+msgstr "MASQUE XMUX 连接数"
+
+msgid "Custom HTTP Headers"
+msgstr "自定义 HTTP 请求头"
+
+msgid "MASQUE Address"
+msgstr "MASQUE 隧道地址"
+
+msgid "WARP Device Private Key"
+msgstr "WARP 设备私钥"
+
+msgid "WARP Endpoint Public Key"
+msgstr "WARP 服务端公钥"
+
+msgid "Click to sort; click again to reverse. Press Save & Apply to keep the order."
+msgstr "点击表头排序，再次点击切换方向。按保存并应用可保留顺序。"
+
+msgid "Sort by type or protocol, then by name"
+msgstr "先按类型或协议排序，再按名称排序"
+
+msgid "Sort by server address and port"
+msgstr "按服务器地址和端口排序"
+
+msgid "Restore the saved order"
+msgstr "恢复已保存的顺序"
+
+msgid "The order changed on this page only. Press Save & Apply to store it on the router."
+msgstr "顺序仅在本页改变。按保存并应用才会写入路由器。"
+
+msgid "Saved order restored."
+msgstr "已恢复保存的顺序。"
+
+msgid "Automatic ping is still running (%d left). Sorting will run when it finishes."
+msgstr "自动探测仍在进行（剩余 %d）。结束后会立即排序。"
+
+msgid "Automatic ping did not finish within 2 minutes. Sorting was cancelled. Reload the page and try again."
+msgstr "自动探测在 2 分钟内未结束，已取消排序。请刷新页面后重试。"
+
+msgid "Filter:"
+msgstr "筛选："
+
+msgid "(empty)"
+msgstr "(空)"
+
+msgid "Word in remarks"
+msgstr "备注关键词"
+
+msgid "Address"
+msgstr "地址"
+
+msgid "search..."
+msgstr "搜索..."
+
+msgid "Show only rows that contain this text"
+msgstr "只显示包含此文本的行"
+
+msgid "Shown %s of %t"
+msgstr "显示 %s / %t"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "Show all rows"
+msgstr "显示全部行"
+
+msgid "The filter only hides rows on this page and changes nothing on the router. Select all skips hidden rows."
+msgstr "筛选只在本页隐藏行，不会改动路由器上的设置。全选会跳过隐藏行。"
+
+msgid "Shunt Mode"
+msgstr "分流方式"
+
+msgid "Standard Mode"
+msgstr "标准分流"
+
+msgid "Simple Shunt Rules"
+msgstr "简洁分流规则"
+
+msgid "Simple Shunt Rule"
+msgstr "简洁分流规则"
+
+msgid "Take over all traffic & DNS"
+msgstr "接管全局流量与 DNS"
+
+msgid "Default Outbound"
+msgstr "默认出站"
+
+msgid "Outbound for traffic not matched by any rule below, and target of 'Use default outbound node'."
+msgstr "未命中下方任何分流规则时的默认出站，同时作为下方规则「使用默认出站节点」的目标节点。"
+
+msgid "Default Fallback Nodes"
+msgstr "默认出站后备节点"
+
+msgid "Ordered backup nodes when the default outbound is a proxy node."
+msgstr "默认出站为代理节点时的有序故障转移后备节点列表。"
+
+msgid "Default Outbound FakeDNS"
+msgstr "默认出站使用 FakeDNS"
+
+msgid "Enable FakeDNS for unmatched traffic routed through a proxy default outbound."
+msgstr "当默认出站为代理节点时，对未命中规则的代理域名启用 FakeDNS。"
+
+msgid "Interval between health checks, e.g. 3m or 180s (minimum 10s)."
+msgstr "发起健康检查探测的时间间隔，如 3m 或 180s（最小 10s）。"
+
+msgid "Failback Tolerance (ms)"
+msgstr "故障回切容差（毫秒）"
+
+msgid "Default 30000 ms keeps the current healthy node in priority order without latency flapping. Lower it (e.g. 50) to automatically switch back when a faster primary recovers."
+msgstr "默认 30000 毫秒将稳定保持排在前面的可用节点而不因延迟波动频繁切换；调小（如 50）可在主节点恢复且延迟更低时自动切回。"
+
+msgid "Rule Set Source"
+msgstr "规则集来源"
+
+msgid "Source used to resolve built-in rule set identifiers from MetaCubeX/meta-rules-dat."
+msgstr "用于拼接内置 MetaCubeX/meta-rules-dat 规则集下载地址的镜像源。"
+
+msgid "Rule Set Update Interval"
+msgstr "规则集更新间隔"
+
+msgid "Refresh interval for remote rule sets, e.g. 1d or 12h."
+msgstr "远程规则集的自动更新周期，例如 1d 或 12h。"
+
+msgid "Load Common Rule Presets"
+msgstr "导入常用分流预设"
+
+msgid "Fallback Nodes"
+msgstr "后备节点"
+
+msgid "Built-in Rule Sets"
+msgstr "内置规则集"
+
+msgid "Curated geosite / geoip rule sets from MetaCubeX/meta-rules-dat. Select multiple sets to route them all through the same target outbound."
+msgstr "精选自 MetaCubeX/meta-rules-dat 的常用 geosite / geoip 规则集，支持搜索与分组多选，同行的多个规则集将统一走下方目标出站。"
+
+msgid "Custom Rule Sets"
+msgstr "自定义规则集"
+
+msgid "Enter a full .srs/.json URL, local:/path/to/rule.srs, or an identifier such as geosite/bilibili or geoip/cloudflare. Bare names default to geosite."
+msgstr "可填写完整的 .srs/.json 下载地址、local:/路径/文件.srs 本地规则集，或如 geosite/bilibili、geoip/cloudflare 的标识（纯名称默认按 geosite 处理）。"
+
+msgid "Custom Domains"
+msgstr "自定义域名"
+
+msgid "One domain per line; matches both the root domain and all subdomains automatically (e.g. example.com)."
+msgstr "每行填写一个域名，默认同时匹配根域名及所有子域名（如 example.com）。"
+
+msgid "Optional prefixes: 'full:' (exact match), 'keyword:' (substring match), 'regexp:' (regular expression), '#' (comment)."
+msgstr "可选前缀：'full:'（完整精确匹配）、'keyword:'（关键字匹配）、'regexp:'（正则表达式）、'#'（注释行）。"
+
+msgid "Custom IP / CIDR"
+msgstr "自定义 IP / CIDR"
+
+msgid "One IPv4 / IPv6 address or CIDR block per line (e.g. 1.1.1.1 or 149.154.160.0/20). '#' for comments."
+msgstr "每行填写一个 IPv4 / IPv6 地址或 CIDR 网段（如 1.1.1.1 或 149.154.160.0/20），'#' 开头表示注释。"
+
+msgid "Primary target outbound for traffic matching any condition above (OR logic)."
+msgstr "命中上方任一条件（逻辑或 OR）时的主目标出站。"
+
+msgid "Ordered failover nodes (drag to reorder priority). Automatically used in sequence when the primary node fails health checks."
+msgstr "按优先级排列的故障转移后备节点（支持拖动调整顺序），当主节点健康检查失败时自动按序接管。"
+
+msgid "Optional pre-proxy node used to dial the primary node of this rule."
+msgstr "可选的前置代理节点，启用后该规则的主节点将通过此前置节点链式拨号。"
+
+msgid "Enable FakeDNS for domains matched by this rule (requires FakeDNS Main switch on the Shunt node)."
+msgstr "对该规则命中的代理域名启用 FakeDNS（需先在分流节点开启 FakeDNS 总开关）。"
+
+msgid "Optional target ports or ranges separated by commas, e.g. 80,443,1000:2000."
+msgstr "可选目标端口或端口范围，多个端口用英文逗号分隔，如 80,443,1000:2000。"
+
+msgid "Common & Regions"
+msgstr "常用与区域"
+
+msgid "AI Services"
+msgstr "AI 服务"
+
+msgid "Streaming & Media"
+msgstr "流媒体与视频"
+
+msgid "Social & Messaging"
+msgstr "社交与通讯"
+
+msgid "Gaming Platforms"
+msgstr "游戏平台"
+
+msgid "Cloud & Development"
+msgstr "开发与云服务"
+
+msgid "Finance & Payments"
+msgstr "金融与支付"
+
+msgid "Mainland China"
+msgstr "中国大陆服务"
+
+msgid "GeoIP · Services"
+msgstr "GeoIP · 服务商"
+
+msgid "GeoIP · Regions"
+msgstr "GeoIP · 国家与地区"
+
+msgid "Rule"
+msgstr "规则"
+
+msgid "Use default outbound node"
+msgstr "使用默认出站节点"
+
+msgid "Failover"
+msgstr "故障转移"
+
+msgid "Backup Node Source"
+msgstr "后备节点来源"
+
+msgid "Choose how candidate backup nodes are selected and ordered when the primary node fails."
+msgstr "选择主节点故障时后备候选节点的获取与排序方式。"
+
+msgid "All Available Nodes"
+msgstr "自动使用全部可用节点"
+
+msgid "Manual Selection & Order"
+msgstr "手动选择与排序"
+
+msgid "Group & Keyword Rules"
+msgstr "按分组与规则匹配"
+
+msgid "Exclude Info & Quota Nodes"
+msgstr "自动过滤流量/到期等提示节点"
+
+msgid "Automatically skip non-proxy informational entries such as remaining traffic, expiration date, website, or maintenance notices."
+msgstr "自动跳过剩余流量、套餐到期、官网地址、维护通知等非代理信息节点。"
+
+msgid "Add by Keyword"
+msgstr "按关键字添加"
+
+msgid "Remove by Keyword"
+msgstr "按关键字移除"
+
+msgid "Clear List"
+msgstr "清空列表"
+
+msgid "Clear all nodes in the manual backup list?"
+msgstr "确定清空手动后备列表中的全部节点吗？"
+
+msgid "Auto Switch Back to Primary"
+msgstr "主节点恢复后自动切回"
+
+msgid "Custom Health Check Settings"
+msgstr "自定义健康检测参数"
+
+msgid "Loading..."
+msgstr "正在加载..."
+
+msgid "Check Now"
+msgstr "立即检测"
+
+msgid "Switch to Primary"
+msgstr "切回主节点"
+
+msgid "Primary Node"
+msgstr "守护主节点"
+
+msgid "Current Active Node"
+msgstr "当前生效节点"
+
+msgid "Preview Pool"
+msgstr "展开候选"
+
+msgid "Hide Pool"
+msgstr "收起候选"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Not configured"
+msgstr "未配置"
+
+msgid "Network Unreachable"
+msgstr "网络异常 · 待恢复"
+
+msgid "Failover Active · Backup Takeover"
+msgstr "已故障转移 · 后备节点接管中"
+
+msgid "Guarding · Primary Online"
+msgstr "守护正常 · 主节点在线"
+
+msgid "Not Running"
+msgstr "未运行"
+
+msgid "Interval"
+msgstr "检测间隔"
+
+msgid "Last Check"
+msgstr "最近检测"
+
+msgid "None selected"
+msgstr "未选择节点"
+
+msgid "Backup Node"
+msgstr "后备接管"
+
+msgid "Not active"
+msgstr "未生效"
+
+msgid "candidate nodes"
+msgstr "个候选节点"
+
+msgid "Processing..."
+msgstr "执行中..."
+
+msgid "Switch current active node immediately to:"
+msgstr "确定立即将当前生效节点热切换至："
+
+msgid "Manual List"
+msgstr "手动列表"
+
+msgid "Group & Rules"
+msgstr "分组匹配"
+
+msgid "Shunt Default"
+msgstr "分流默认节点"
+
+msgid "Global Proxy Node"
+msgstr "全局代理节点"
+
+msgid "Standby · Main Switch Off"
+msgstr "待机中 · 主开关未开启"
+
+msgid "Standby · No Proxy Node Selected"
+msgstr "待机中 · 未选择主节点"
+
+msgid "Select a node in Basic Settings -> Proxy Node first"
+msgstr "请先在「基本设置 -> 代理节点」中选择节点"
+
+msgid "Standby · Shunt Default Is Not a Proxy Node"
+msgstr "待机中 · 分流默认节点非代理节点"
+
+msgid "Set Shunt Default Node to a normal proxy node"
+msgstr "请将分流「默认」节点设为普通代理节点"
+
+msgid "Standby · Current Node Has Built-in Switching"
+msgstr "待机中 · 当前节点已自带切换机制"
+
+msgid "Current node is URLTest / Balancing / Socks"
+msgstr "当前节点为 URLTest / 负载均衡 / Socks"
+
+msgid "Standby · No Backup Candidates"
+msgstr "待机中 · 无可用后备节点"
+
+msgid "Pending Apply · Click Save & Apply"
+msgstr "待生效 · 请点击右下角保存并应用"
+
+msgid "Leave all unchecked to match across all groups."
+msgstr "全部不勾选时默认在所有分组中匹配。"
+
+msgid "Client BBR Flow Control"
+msgstr "客户端 BBR 流控"
+
+msgid "EDNS Client Subnet"
+msgstr "EDNS 客户端子网"
+
+msgid "Failed to delete."
+msgstr "删除失败。"
+
+msgid "Fallback"
+msgstr "回落 (Fallback)"
+
+msgid "Invalid download task."
+msgstr "无效的下载任务。"
+
+msgid "Log File"
+msgstr "日志文件"
+
+msgid "Network Error"
+msgstr "网络错误"
+
+msgid "No nodes!"
+msgstr "没有节点！"
+
+msgid "No table!"
+msgstr "未找到表格！"
+
+msgid "Public key"
+msgstr "公钥"
+
+msgid "Reserved"
+msgstr "保留字段 (Reserved)"
+
+msgid "Short Id"
+msgstr "Short ID"
+
+msgid "View Log"
+msgstr "查看日志"
+
+msgid "format: dest,path,xver"
+msgstr "格式：dest,path,xver"
+
+msgid "Active Outbound"
+msgstr "当前出站"
+
+msgid "Also enable main switch & start KWall immediately"
+msgstr "同时开启主开关并立即启动 KWall"
+
+msgid "Auto-selected primary outbound:"
+msgstr "当前自动优选主出站："
+
+msgid "Available Nodes"
+msgstr "可用节点"
+
+msgid "Batch URL Test"
+msgstr "批量真连接测速"
+
+msgid "Click \"Add the node via the link\" above to paste a subscription URL, share links, or Clash YAML, or go to"
+msgstr "请点击上方“通过链接添加节点”直接粘贴机场订阅链接、分享链接或 Clash YAML，或前往"
+
+msgid "Current node uses Simple Shunt to manage domestic/overseas traffic and China Direct DNS centrally. External GFW/China list switches are automatically bypassed."
+msgstr "当前节点已启用简洁分流全局接管，国内外流量分流与国内直连 DNS 由分流规则统一接管，外部列表开关已自动旁路。"
+
+msgid "Directly save Remark & URL above and fetch subscription nodes immediately."
+msgstr "自动保存上方备注与订阅链接并立即拉取节点，无需先返回列表保存。"
+
+msgid "Hide"
+msgstr "收起"
+
+msgid "Import & Start Now"
+msgstr "一键导入并启动"
+
+msgid "No proxy nodes imported yet"
+msgstr "尚未导入代理节点"
+
+msgid "No proxy nodes yet - click Quick Import above to paste a subscription URL or node link."
+msgstr "尚无可用代理节点，点击上方“快速导入”即可一键粘贴订阅链接或节点链接开箱使用。"
+
+msgid "No valid nodes were parsed from the input. Please check the link format."
+msgstr "未能从输入内容解析出有效节点，请检查链接或配置格式。"
+
+msgid "Optional"
+msgstr "选填"
+
+msgid "Pause Service"
+msgstr "暂停服务"
+
+msgid "Please add a subscription first."
+msgstr "请先添加订阅条目。"
+
+msgid "Quick Action"
+msgstr "快捷操作"
+
+msgid "Quick Import"
+msgstr "⚡ 快速导入"
+
+msgid "Remark / Group"
+msgstr "备注/分组"
+
+msgid "Restart Service"
+msgstr "重启服务"
+
+msgid "Save & Subscribe Now"
+msgstr "保存并立即订阅"
+
+msgid "Simple Shunt Takeover Active"
+msgstr "简洁分流接管中"
+
+msgid "Start Now"
+msgstr "立即启动"
+
+msgid "Starting / Standby"
+msgstr "启动中 / 待命"
+
+msgid "Stop Test"
+msgstr "停止测速"
+
+msgid "Subscribe"
+msgstr "订阅"
+
+msgid "Subscribing..."
+msgstr "拉取订阅中..."
+
+msgid "Test All Connectivity"
+msgstr "一键检测连通性"
+
+msgid "Using..."
+msgstr "使用中"
+
+msgid "View nodes in this group"
+msgstr "查看该分组节点"
+
+msgid "Simple Shunt"
+msgstr "简洁分流"
+
+msgid "Open Simple Shunt"
+msgstr "进入简洁分流"
+
+msgid "Switch to Simple Shunt"
+msgstr "一键切换为简洁分流"
+
+msgid "Subscribe / Import Nodes"
+msgstr "去订阅 / 导入节点"
+
+msgid "Shunt Core"
+msgstr "分流核心"
+
+msgid "Sing-Box supports automatic remote .srs rule-set caching and native fallback groups; Xray uses local GeoIP/GeoSite files."
+msgstr "Sing-Box 支持自动拉取并缓存远程 .srs 规则集与原生故障回退组；Xray 使用本地 GeoIP/GeoSite 规则库。"
+
+msgid "Using Simple Shunt Mode"
+msgstr "正在使用简洁分流模式"
+
+msgid "Simple Shunt Stopped"
+msgstr "简洁分流未启动"
+
+msgid "Simple Shunt mode is selected, but KWall main switch is currently off."
+msgstr "当前已选定简洁分流模式，但 KWall 总开关处于关闭状态。"
+
+msgid "Save & Start KWall"
+msgstr "保存并启动 KWall"
+
+msgid "Simple Shunt Not Enabled"
+msgstr "当前未启用简洁分流"
+
+msgid "Currently using:"
+msgstr "当前正在使用："
+
+msgid "Adjust rules below if needed, then click the button at the bottom right to save all settings on this page and switch to Simple Shunt mode."
+msgstr "可先调整下方节点与分流规则，再点击右下角按钮一键保存本页全部修改并切换为简洁分流模式。"
+
+msgid "Save & Enable Simple Shunt"
+msgstr "保存并开启简洁分流"
+
+msgid "Save & Switch to Simple Shunt"
+msgstr "保存并切换为简洁分流模式"
+
+msgid "TLS SNI Spoof"
+msgstr "TLS SNI 伪造欺骗"
+
+msgid "Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."
+msgstr "在真实 TLS 握手前注入携带白名单 SNI 域名的伪造 ClientHello（如 www.bing.com）以绕过中间盒 SNI 审查；底层默认采用最优 wrong-sequence 模式，并对 REALITY、QUIC、纯 IP 或链式代理节点自动跳过，留空则禁用。"
+
+msgid "Disable Chrome QUIC Parrot"
+msgstr "禁用 Chrome QUIC 握手伪装"
+
+msgid "Sing-Box 1.14+ mimics Chrome QUIC handshake by default, which fails against servers using Ed25519 TLS certificates. Enable this option if handshake fails on Ed25519 servers."
+msgstr "Sing-Box 1.14+ 默认模仿 Chrome 的 QUIC 握手，但 Chrome 不支持 Ed25519 证书会导致自建 Ed25519 服务端握手失败；若遇到此问题请勾选禁用。"
+
+msgid "Source Devices / Addresses"
+msgstr "源设备 / 源地址"
+
+msgid "Optional LAN source MAC addresses or device hostnames (Sing-Box) or source IP/CIDR for single-instance per-device routing without extra ACL processes. Leave empty to match all devices."
+msgstr "可选指定局域网设备源 MAC 地址、设备主机名（仅限 Sing-Box 核心）或源 IP/CIDR，在单实例内按设备精细分流而无需多开 ACL 进程；留空则匹配所有设备。"
+
+msgid "Subscription Log"
+msgstr "订阅日志"
+
+msgid "Go to Basic Settings"
+msgstr "前往基本设置"
+
+msgid "Fetching and parsing subscription nodes, please wait..."
+msgstr "正在拉取并解析订阅节点，请稍候..."
+
+msgid "Subscription completed, redirecting to Basic Settings in %s seconds..."
+msgstr "订阅已完成，将在倒数 %s 秒后跳转到基本设置..."
+
+msgid "Subscription finished with warnings, redirecting to Basic Settings in %s seconds..."
+msgstr "订阅已结束（部分失败），将在倒数 %s 秒后跳转到基本设置..."
+
+msgid "Subscription failed, auto-redirect paused. Please check the log below."
+msgstr "订阅失败，已暂停自动跳转，请检查下方日志或订阅地址。"
+
+msgid "Auto-redirect paused."
+msgstr "已暂停自动跳转。"
+
+msgid "Pause"
+msgstr "暂停"
+
+msgid "Disable Proxy QUIC (UDP 443)"
+msgstr "屏蔽代理 QUIC (UDP 443)"
+
+msgid "Block UDP 443 on proxied destinations so browsers fall back to TCP/TLS, avoiding ISP UDP QoS throttling and improving domain shunt accuracy."
+msgstr "阻断代理流量的 UDP 443 端口以迫使浏览器回退至 TCP/TLS，避免运营商对海外 UDP 限速并提升域名分流精度。"
+
+msgid "Random Noise Length"
+msgstr "随机噪声长度"
+
+msgid "Random padding byte length or range (e.g. 10-30). Applies to mKCP and XHTTP (HTTP/3) UDP connections."
+msgstr "随机填充字节长度或范围（如 10-30），对 mKCP 与 XHTTP (HTTP/3) 等 UDP 传输生效。"
+
+msgid "Device Rule"
+msgstr "设备规则"
+
+msgid "Proxy Scope"
+msgstr "代理范围"
+
+msgid "Run independent local SOCKS5 / HTTP proxy ports on the router for browser extensions, LAN devices, or upstream chain-proxy detours."
+msgstr "在路由器上开启独立的本地 SOCKS5 / HTTP 代理监听端口，供浏览器插件、局域网设备或分流前置链式代理调用。"
+
+msgid "Enabled Socks instances exist below. Turn on the Socks Main switch and Save & Apply to activate them."
+msgstr "下方已有启用的 Socks 实例，请开启此处“Socks 总开关”并保存并应用以使其生效。"
+
+msgid "Listen on 0.0.0.0 by default so LAN devices can connect; enable to restrict to 127.0.0.1 (router localhost only)."
+msgstr "默认监听 0.0.0.0 允许局域网设备连接；勾选后仅绑定 127.0.0.1 供路由器自身调用。"
+
+msgid "Simple Shunt core takeover is active: DNS shunting runs inside the core without ChinaDNS-NG. View DNS queries in Node Log."
+msgstr "当前已启用简洁分流全局接管，DNS 分流由核心直接完成（无需运行 ChinaDNS-NG），可在「核心节点日志」中查看解析记录。"
+
+msgid "Custom Rule Lists"
+msgstr "自定义分流列表"
+
+msgid "Rule Library & Update"
+msgstr "规则库状态与更新"
+
+msgid "Direct Domains"
+msgstr "直连域名列表"
+
+msgid "One domain per line (supports # comments and geosite: tags). Matched traffic always connects directly."
+msgstr "每行一个域名（支持 # 注释与 geosite: 标签），匹配到的流量始终直连不走代理。"
+
+msgid "Direct IPs / CIDRs"
+msgstr "直连 IP / 网段列表"
+
+msgid "One IPv4/IPv6 address or CIDR per line. Matched destination IPs bypass proxy."
+msgstr "每行一个 IPv4/IPv6 地址或 CIDR 网段，匹配到的目标 IP 直接放行不走代理。"
+
+msgid "Proxy Domains"
+msgstr "代理域名列表"
+
+msgid "One domain per line (supports # comments and geosite: tags). Matched traffic is routed via proxy."
+msgstr "每行一个域名（支持 # 注释与 geosite: 标签），匹配到的流量强制通过代理转发。"
+
+msgid "Proxy IPs / CIDRs"
+msgstr "代理 IP / 网段列表"
+
+msgid "Block Domains"
+msgstr "屏蔽域名列表"
+
+msgid "One domain per line. Matched requests are rejected immediately."
+msgstr "每行一个域名，匹配到的访问请求将被直接拦截。"
+
+msgid "Block IPs / CIDRs"
+msgstr "屏蔽 IP / 网段列表"
+
+msgid "One IPv4/IPv6 address or CIDR per line. Matched destination IPs are dropped."
+msgstr "每行一个 IPv4/IPv6 地址或 CIDR 网段，匹配到的目标 IP 连接将被丢弃。"
+
+msgid "Rule Source URLs"
+msgstr "规则更新源地址"
+
+msgid "Customize Rule Update URLs"
+msgstr "自定义规则更新源地址"
+
+msgid "Hide Rule Update URLs"
+msgstr "收起规则更新源地址"
+
+msgid "Not downloaded"
+msgstr "未下载"
+
+msgid "entries"
+msgstr "条"
+
+msgid "Please select at least one rule item to update."
+msgstr "请至少勾选一项需要更新的规则。"
+
+msgid "Rule Update Log"
+msgstr "规则更新日志"
+
+msgid "Downloading and verifying selected rule files, please wait..."
+msgstr "正在下载并校验所选规则文件，请稍候..."
+
+msgid "Rule update completed."
+msgstr "规则更新已完成。"
+
+msgid "Rule update finished with warnings."
+msgstr "规则更新完成（部分条目已跳过或存在提示）。"
+
+msgid "Rule update failed. Please check the log below."
+msgstr "规则更新失败，请查看下方日志排查原因。"
+
+msgid "Service & Script Log"
+msgstr "主服务与脚本日志"
+
+msgid "Node Log"
+msgstr "核心节点日志"
+
+msgid "This log is disabled by default during daily use to save memory and flash wear."
+msgstr "日常使用默认关闭此项日志以节省内存与闪存开销，需要排障时可一键开启。"
+
+msgid "Enable Log Now"
+msgstr "立即开启日志"
+
+msgid "Disable Log"
+msgstr "关闭此日志"
+
+msgid "Auto Scroll"
+msgstr "自动滚动"
+
+msgid "Advanced Options"
+msgstr "高级选项"
+
+msgid "Rule cache cleared and service reloading in background."
+msgstr "已清空规则缓存集合并在后台重载生效。"
+
+msgid "Proxy Routing Preset"
+msgstr "代理分流模式"
+
+msgid "Bypass Mainland China (Recommended)"
+msgstr "绕过中国大陆（推荐）"
+
+msgid "GFW List Only"
+msgstr "仅代理 GFW 列表"
+
+msgid "Component Binary Paths"
+msgstr "组件运行路径"
+
+msgid "Customize Binary Paths (e.g. /tmp RAM Run)"
+msgstr "自定义组件路径（如 /tmp 内存运行）"
+
+msgid "Hide Binary Paths"
+msgstr "收起组件路径"
+
+msgid "Check installed core component versions or update binaries online."
+msgstr "查看已安装核心组件版本或在线检查更新二进制文件。"
+
+msgid "Available Flash Space"
+msgstr "可用存储空间"
+
+msgid "Available flash space is low (< 15 MB). Updating into /usr/bin may fill up overlay storage. Continue anyway?"
+msgstr "当前固件可用存储空间不足 15 MB，直接在线更新至 /usr/bin 可能导致 overlay 空间写满并丢失配置。确定继续吗？"
+
+msgid "Click Add to insert a row in place, paste the subscription URL, and click Manual subscription to save and fetch nodes in one step."
+msgstr "点击“添加”直接在表格新增一行，填入备注与订阅网址后点“手动订阅”即可一步完成保存与拉取。"
+
+msgid "Batch Operations"
+msgstr "批量操作"
+
+msgid "Keyword Filter & Core"
+msgstr "关键字过滤与核心"
+
+msgid "Configure Keyword Filter & Core Preference"
+msgstr "配置全局关键字过滤与默认核心"
+
+msgid "Exclude Node Keywords"
+msgstr "排除节点关键字"
+
+msgid "Skip subscription nodes matching any keyword (separate multiple words with |; leave empty to disable)."
+msgstr "包含任一关键字的订阅节点将被跳过不导入（同一行可用 | 分隔多个词，留空则不排除）。"
+
+msgid "Keep Only Keywords (Whitelist)"
+msgstr "仅保留关键字（白名单）"
+
+msgid "Leave empty to import all non-excluded nodes. When filled, only nodes matching these keywords are imported (overrides exclusions above)."
+msgstr "留空表示导入全部未排除节点；填写后仅导入包含关键字的节点（优先生效，可豁免上方排除词）。"
+
+msgid "Default Core Preference"
+msgstr "默认导入核心"
+
+msgid "Applies to both subscriptions and manually imported share links. Auto chooses the optimal installed core per protocol."
+msgstr "同时作用于订阅拉取与手动导入分享链接；“自动”会按协议智能选用最佳已安装核心。"
+
+msgid "Keyword Filter"
+msgstr "关键字过滤"
+
+msgid "Custom Filter for This Subscription"
+msgstr "单独自定义此订阅过滤"
+
+msgid "Show Advanced Connection & Chain Options"
+msgstr "展开高级连接与链式代理选项"
+
+msgid "Hide Advanced Connection & Chain Options"
+msgstr "收起高级连接与链式代理选项"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Disabled"
+msgstr "未启用"
+
+msgid "Open Server-Side Panel"
+msgstr "进入服务端面板"
+
+msgid "Pin Server-Side to Top Menu"
+msgstr "在顶栏常驻显示服务端"
+
+msgid "Server-Side appears in the top bar automatically while enabled; check this to keep it pinned even when disabled."
+msgstr "开启服务端后会自动在顶栏展示；未开启服务端时也可勾选此项使其常驻顶栏。"
+
+msgid "Back to Client Settings"
+msgstr "返回客户端设置"
+
+msgid "AliCloud"
+msgstr "阿里云"
+
+msgid "Fetching exit IP..."
+msgstr "正在获取出口 IP..."
+
+msgid "Click to refresh exit IP"
+msgstr "点击刷新出口 IP"
+
+msgid "Failed to fetch exit IP"
+msgstr "获取出口 IP 失败"
+
+msgid "Latency Test"
+msgstr "连通测速"
+
+msgid "Node Manage"
+msgstr "节点管理"
+
+msgid "Advanced DNS"
+msgstr "DNS 高级"
+
+msgid "Core Settings"
+msgstr "核心设置"
+
+msgid "System & Maintain"
+msgstr "系统与维护"
+
+msgid "Proxy & Routing"
+msgstr "代理与分流"
+
+msgid "Core outbound switch, active node, and traffic shunt mode"
+msgstr "核心出站开关、当前生效节点与流量分流预设"
+
+msgid "Transparent Proxy Scope"
+msgstr "透明代理范围"
+
+msgid "Control whether the router itself and LAN client devices use transparent proxy"
+msgstr "控制路由器本机与局域网终端设备是否接入透明代理"
+
+msgid "DNS Resolution"
+msgstr "DNS 解析"
+
+msgid "Remote anti-pollution DNS and domestic Direct DNS (engine auto-matches active node)"
+msgstr "海外防污染远程 DNS 与国内直连 DNS（解析后端自动跟随当前节点核心）"
+
+msgid "Preferences & Filter"
+msgstr "偏好与过滤"
+
+msgid "Global Subscription Filter & Core"
+msgstr "全局订阅过滤与核心偏好"
+
+msgid "Shunt Rules"
+msgstr "分流规则"
+
+msgid "Shunt Parameters"
+msgstr "分流参数"
+
+msgid "Auto Follow Core (Recommended)"
+msgstr "自动跟随核心（推荐）"
+
+msgid "Auto-matches the active proxy node's core (Sing-Box / Xray) by default. Override only if you need a fixed DNS engine or legacy TCP/UDP port-53 forwarding."
+msgstr "默认自动匹配当前代理节点所使用的核心（Sing-Box / Xray），无需手动切换；仅在需要强制指定解析引擎或使用传统 TCP/UDP 53 端口直发时修改。"
+
+msgid "Also Enable Socks Main Switch"
+msgstr "同步开启「Socks」总开关"
+
+msgid "Configure Shunt"
+msgstr "配置分流"
+
+msgid "Core & Traffic Takeover"
+msgstr "核心与流量接管"
+
+msgid "Domestic/overseas DNS shunting is currently handled directly inside the Simple Shunt core (ChinaDNS-NG Default DNS below is bypassed, while DNS Redirect, IPv6 Filter, EDNS, and TTL remain effective)."
+msgstr "当前国内外 DNS 分流由简洁分流核心直接接管（下方 ChinaDNS-NG「默认 DNS」已自动旁路；DNS 重定向、IPv6 过滤、EDNS 与 TTL 仍正常生效）。"
+
+msgid "Filter Mode Locked"
+msgstr "已固定过滤模式"
+
+msgid "Notice"
+msgstr "提示"
+
+msgid "Remote anti-pollution DNS and domestic Direct DNS"
+msgstr "远程防污染 DNS 与国内直连 DNS"
+
+msgid "Simple Shunt DNS Takeover Active"
+msgstr "简洁分流 DNS 接管生效中"
+
+msgid "Simple Shunt Rule Sets"
+msgstr "简洁分流规则集说明"
+
+msgid "Socks main switch is currently off. Keep checked so this local proxy port starts immediately upon Save & Apply."
+msgstr "当前「Socks」总开关未开启，保持勾选可在点击保存并应用时同步开启总开关使该本地代理端口立即启动。"
+
+msgid "Subscription completed, opening Node List in %s seconds..."
+msgstr "订阅完成，%s 秒后自动打开节点列表..."
+
+msgid "Subscription finished with warnings, opening Node List in %s seconds..."
+msgstr "订阅完成（含提示），%s 秒后自动打开节点列表..."
+
+msgid "View Node List"
+msgstr "查看节点列表"
+
+msgid "View Status / Configure"
+msgstr "查看状态 / 配置"
+
+msgid "Smart Optimal"
+msgstr "智能优选"
+
+msgid "Enable Smart Optimal"
+msgstr "启用智能优选"
+
+msgid "Host outbound switching on a local managed port (supports global proxy and Simple Shunt default outbound) for zero-reload node optimization and instant outage recovery."
+msgstr "通过本地托管端口承载出站切换（同时支持全局代理与简洁分流默认出站），无需重载防火墙即可平滑优选低延迟节点并在断连时秒级容灾。"
+
+msgid "Strategy & Candidate Pool"
+msgstr "调度策略与候选节点池"
+
+msgid "Unify latency-based optimal node selection and primary-backup automatic disaster recovery"
+msgstr "统一整合延迟自动优选驻留与主备故障自动容灾"
+
+msgid "Scheduling Strategy"
+msgstr "调度策略"
+
+msgid "Latency Optimal periodically picks and dwells on faster nodes with anti-flap hysteresis while immediately recovering on failure; Primary-Backup stays pinned to your chosen primary node unless it drops."
+msgstr "「延迟优选」在故障秒切基础上定时筛选更低延迟节点并通过防抖机制稳定驻留；「主备容灾」平时固定使用所选主节点，仅在主节点异常时接管。"
+
+msgid "Latency Optimal + Auto Failover (Recommended)"
+msgstr "延迟优选 + 故障自愈（推荐）"
+
+msgid "Primary-Backup Failover (Primary Node First)"
+msgstr "主备容灾（固定主节点优先）"
+
+msgid "Latency Optimal"
+msgstr "延迟优选"
+
+msgid "Primary-Backup Failover"
+msgstr "主备容灾"
+
+msgid "Candidate Node Scope"
+msgstr "候选节点范围"
+
+msgid "Define which proxy nodes participate in optimal probing and failover takeover."
+msgstr "指定参与自动优选探测与故障接管的代理节点范围。"
+
+msgid "Exclude High-Multiplier Nodes"
+msgstr "排除高倍率节点"
+
+msgid "Automatically skip nodes marked with 2x, 3x, or high-multiplier tags so background probing and switching never burn premium quota."
+msgstr "自动跳过备注含 2x、3倍、高倍率 等标识的节点，避免后台测速与自动切换消耗高倍率专线流量。"
+
+msgid "Candidate Node List"
+msgstr "候选节点列表"
+
+msgid "Drag to adjust priority order. In Primary-Backup mode, nodes are tried in sequence; in Latency Optimal mode, optimal probing runs within this list."
+msgstr "可拖拽调整顺序。主备容灾模式下按此顺序依次接管；延迟优选模式下在此列表范围内自动择优。"
+
+msgid "Anti-Flap Thresholds & Health Probe"
+msgstr "切换防抖与连通性探测"
+
+msgid "Prevent exit IP oscillation while keeping outage self-healing responsive"
+msgstr "抑制出口 IP 频繁横跳，同时保持断连故障快速自愈"
+
+msgid "Optimal Scan Interval"
+msgstr "优选测速周期"
+
+msgid "How often to run two-stage latency funnel evaluation when the current node is online (outages are still detected every health-check cycle)."
+msgstr "当前节点正常在线时执行两级漏斗测速评估的间隔（节点断连仍按连通性巡检秒数快速检测）。"
+
+msgid "10 Minutes"
+msgstr "10 分钟"
+
+msgid "30 Minutes"
+msgstr "30 分钟"
+
+msgid "Anti-Flap Latency Margin"
+msgstr "防抖切换延迟差"
+
+msgid "Optimize Now"
+msgstr "立即优选"
+
+msgid "Smart Optimal Log"
+msgstr "智能优选日志"
+
+msgid "Initial Seed Node"
+msgstr "初始基准节点"
+
+msgid "Candidate Node Pool"
+msgstr "候选节点池"
+
+msgid "Recent Smart Optimal Events"
+msgstr "最近智能优选与切换记录"
+
+msgid "No Smart Optimal events recorded yet."
+msgstr "暂无智能优选与切换日志记录。"
+
+msgid "Smart Optimal Active · Switched to Better Node"
+msgstr "智能优选运行中 · 已切换至更优节点"
+
+msgid "Smart Optimal Active · Optimal Node Online"
+msgstr "智能优选运行中 · 当前节点较优在线"
+
+msgid "Health"
+msgstr "巡检"
+
+msgid "Optimal"
+msgstr "优选"
+
+msgid "Optimal Switched"
+msgstr "已优选切换"
+
+msgid "Active Optimal"
+msgstr "当前最优"
+
+msgid "Smart Optimal Disabled"
+msgstr "智能优选未启用"
+
+msgid "Ranked by latest probe latency when available. Click any candidate node below to hot-switch immediately without restarting service:"
+msgstr "已探测节点按最新延迟从低到高排列；点击下方任意候选节点即可免重启立即平滑热切："
+
+msgid "Candidate node pool based on saved configuration:"
+msgstr "基于当前已保存配置的候选节点池预览："
+
+msgid "Smart Optimal Enabled (Latency Optimal + Auto Failover)"
+msgstr "智能优选守护已开启（延迟优选 + 故障自愈）"
+
+msgid "Smart Optimal Enabled (Primary-Backup Failover)"
+msgstr "智能优选守护已开启（主备容灾）"
+
+msgid "Need automatic lowest-latency node selection or outage hot-switching?"
+msgstr "需要自动优选低延迟节点或断线无感热切？"
+
+msgid "Configure Smart Optimal"
+msgstr "配置智能优选"
+
+msgid "Open Smart Optimal"
+msgstr "前往智能优选"
+
+msgid "5 Minutes"
+msgstr "5 分钟"
+
+msgid "10 Minutes (Recommended)"
+msgstr "10 分钟（推荐）"
+
+msgid "60 Minutes"
+msgstr "60 分钟"
+
+msgid "Comfort Latency Ceiling"
+msgstr "达标免扰延迟"
+
+msgid "Units:ms. As long as the active node stays at or below this HTTP 204 latency (or active high-bandwidth traffic is running), routine background probing and switching stay silent."
+msgstr "单位：毫秒。只要当前节点平滑延迟不高于此值（或正在进行大流量下载/视频传输），后台自动保持静默免扰，不测速也不切换。"
+
+msgid "80 ms (Aggressive)"
+msgstr "80 毫秒（积极优选）"
+
+msgid "130 ms (Balanced Recommended)"
+msgstr "130 毫秒（均衡推荐）"
+
+msgid "200 ms (Conservative Stable)"
+msgstr "200 毫秒（保守稳定）"
+
+msgid "Units:ms. Above the comfort ceiling, a challenger must pass dual-sample verification and beat the active node by at least 35% and this margin across 2 consecutive scans before switching."
+msgstr "单位：毫秒。当前节点超出达标免扰延迟后，候选节点需通过双次采样校验，且连续 2 轮比当前节点快 35% 以上并领先不少于此差值才会切换。"
+
+msgid "Default Outbound Preproxy"
+msgstr "默认出站前置代理"
+
+msgid "Optional pre-proxy node used to dial the default outbound node (chain proxy)."
+msgstr "可选的前置代理节点，用于中转拨号默认出站节点（链式代理）。"
+
+msgid "Invert"
+msgstr "反转匹配"
+
+msgid "Create"
+msgstr "创建"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Optional inbound filter. Leave unchecked to match both transparent proxy and local Socks traffic."
+msgstr "可选入站过滤；均不勾选时同时匹配透明代理与本地 Socks 入站流量。"
+
+msgid "Match traffic NOT hitting the conditions above (Sing-Box only)."
+msgstr "匹配未命中上述条件的流量（仅 Sing-Box 核心支持）。"
+
+msgid "Also supports 'geosite:name' and 'rule-set:remote:https://...' / 'rule-set:local:/path'."
+msgstr "同时支持直接粘贴 'geosite:名称' 以及 'rule-set:remote:https://...' / 'rule-set:local:/路径'。"
+
+msgid "Also supports 'geoip:code' and 'rule-set:remote:https://...' / 'rule-set:local:/path'."
+msgstr "同时支持直接粘贴 'geoip:代码' 以及 'rule-set:remote:https://...' / 'rule-set:local:/路径'。"
+
+msgid "No Shunt Core Detected"
+msgstr "未检测到分流核心组件"
+
+msgid "Simple Shunt requires Sing-Box or Xray. Install either core component first to enable rule-based traffic and DNS shunting."
+msgstr "简洁分流依赖 Sing-Box 或 Xray 核心组件，请先安装其中任意一种核心以启用基于规则的流量与 DNS 分流。"
+
+msgid "%d / %d rules enabled"
+msgstr "已启用 %d / %d 条规则"
+
+msgid "No proxy node"
+msgstr "未配置代理节点"
+
+msgid "Smart Optimal (Primary-Backup) is enabled: this node is monitored as primary, automatically failing over on outage and restoring on recovery."
+msgstr "智能优选（主备容灾）已开启：此处所选节点将作为主节点监控，故障时自动切换备选并在恢复后切回。"
+
+msgid "Smart Optimal (Latency Optimal) is enabled: default outbound is automatically managed and switched to the optimal node (this selection serves as the initial baseline)."
+msgstr "智能优选（延迟优选）已开启：默认出站由智能优选自动托管并择优切换（此处所选仅作初始基准节点）。"
+
+msgid "Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected."
+msgstr "全局智能优选开启期间由智能优选统一接管默认出站切换，此项暂不生效；下方各分流规则独立指定的备用节点与前置代理不受影响。"
+
+msgid "Rule Set Settings"
+msgstr "规则集设置"
+
+msgid "Remote rule-set mirror source and auto-refresh interval"
+msgstr "远程规则集镜像源与自动更新周期"
+
+msgid "Restore missing built-in rule presets without overwriting your existing custom rules?"
+msgstr "将补全缺失的内置常用分流规则（不会覆盖或删除您已有的自定义规则），确定继续？"
+
+msgid "Complete Default Presets"
+msgstr "补全默认预设"
+
+msgid "Custom Rule"
+msgstr "自定义规则"
+
+msgid "Duplicate Copy"
+msgstr "副本"
+
+msgid "Clone this rule above the original for quick per-device or custom overrides"
+msgstr "在此规则上方克隆一条副本，便于快速配置按设备或特定域名的优先分流覆盖"
+
+msgid "Running Scenario"
+msgstr "运行场景"
+
+msgid "Automatically adapts built-in 204 probe targets, proxy/direct DNS direction, and routing defaults across the entire plugin."
+msgstr "自动联动全站内置 204 测速/优选探测源、代理/直连 DNS 解析方向与默认分流策略。"
+
+msgid "Mainland Outbound (Access Overseas Network)"
+msgstr "境内出海（访问海外网络）"
+
+msgid "Overseas Return-to-China (Unlock Mainland Media & Services)"
+msgstr "海外回国（解锁国内影音与大陆服务）"
+
+msgid "Return-to-China Scenario"
+msgstr "海外回国场景"
+
+msgid "Primary return-to-China outbound used by rules set to 'Use default outbound node' (unmatched local overseas traffic automatically goes direct)."
+msgstr "供下方设为「使用默认出站节点」的回国规则调用的主回国节点（未命中的海外本地流量自动走直连，不占用回国带宽）。"
+
+msgid "Load Return-to-China Presets"
+msgstr "加载回国分流预设"
+
+msgid "Reset to Return-to-China Presets"
+msgstr "切换为回国分流预设"
+
+msgid "Reset to Outbound Presets"
+msgstr "切换为出海分流预设"
+
+msgid "Replace the entire rule list with the built-in presets for the current scenario? Existing custom rules will be removed."
+msgstr "确定将当前规则列表整体替换为当前运行场景的内置预设规则？（现有的自定义规则将被替换）"
+
+msgid "Use built-in balanced probe parameters by default (automatic 204 check every 30s matched to Outbound / Return-to-China scenario, 3s timeout, 1 retry). Enable to customize."
+msgstr "默认采用内置均衡探测参数（每 30 秒自动按当前出海/回国场景执行 204 连通性检测，超时 3 秒，重试 1 次）。开启后可微调探测频率与超时。"
+
+msgid "Mainland China Only (Recommended)"
+msgstr "仅代理中国大陆（推荐）"
+
+msgid "Mainland China Only"
+msgstr "仅代理中国大陆"
+
+msgid "Global Return-to-China"
+msgstr "全局回国"
+
+msgid "Bypass Mainland China"
+msgstr "绕过中国大陆"
+
+msgid "Mainland China domains and IPs tunnel through your return node with domestic DNS, while overseas local traffic goes direct. For media-only unlock (saving home upload bandwidth), switch Proxy Node to Simple Shunt."
+msgstr "中国大陆域名与 IP 经回国节点与国内 DNS 解析访问，海外本地流量直连；若仅需解锁国内影音以节省家宽上行带宽，建议将代理节点切换为「简洁分流」。"
+
+msgid "Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all presets."
+msgstr "「规则管理」中的自定义直连、代理与屏蔽列表在所有预设模式下均自动常驻生效。"
+
+msgid "Effective only under single-process native Sing-Box/Xray takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active."
+msgstr "仅在单进程原生 Sing-Box / Xray 接管下生效；开启「智能优选」或使用跨进程代理时将自动回退为真实远程 DNS 解析以避免虚地址黑洞。"
+
+msgid "Hybrid Shunt"
+msgstr "混合分流"
+
+msgid "Recommended. Let Sing-Box/Xray handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."
+msgstr "推荐保持开启，由 Sing-Box/Xray 核心完全按简洁分流表统一接管流量与 DNS。取消勾选则进入混合分流模式（前置生效“基本设置”分流预设与“规则管理”自定义直连/代理/屏蔽列表）。"
+
+msgid "Remote DNS (DoT)"
+msgstr "远程 DNS (DoT)"
+
+msgid "Remote DNS (DoQ)"
+msgstr "远程 DNS (DoQ)"
+
+msgid "Format: Host[:Port][,IP] or IP[:Port] (optional IP avoids bootstrap DNS lookup)"
+msgstr "格式：域名[:端口][,IP] 或 IP[:端口]（可选绑定 IP 免引导解析）"
+
+msgid "Forwarding Ports"
+msgstr "转发端口"
+
+msgid "TCP and UDP destination ports intercepted by transparent proxy"
+msgstr "透明代理拦截转发的 TCP 与 UDP 目标端口"
+
+msgid "Do Not Forward (Disable)"
+msgstr "不转发（关闭）"
+
+msgid "Invalid port or port range (e.g. 80,443,1000:2000)"
+msgstr "端口或端口范围格式无效（示例：80,443,1000:2000）"
+
+msgid "Port Exemptions & Advanced Forwarding"
+msgstr "端口豁免与高级转发"
+
+msgid "Common TCP/UDP forwarding ports are configured in Basic Settings"
+msgstr "常用 TCP/UDP 转发端口请在基本设置中调整"
+
+msgid "Missing TProxy Components"
+msgstr "缺少透明代理组件"
+
+msgid "Transparent Proxy Off"
+msgstr "本机与客户端透明代理已关"
+
+msgid "Client Proxy Off"
+msgstr "客户端透明代理已关"
+
+msgid "Localhost Proxy Off"
+msgstr "本机透明代理已关"
+
+msgid "Global traffic and domain/IP shunting are currently managed centrally by Simple Shunt. Lists on this tab apply when using a normal proxy node (or when Simple Shunt full takeover is turned off)."
+msgstr "当前由「简洁分流」统一接管全局流量与域名/IP 分流；本页列表在使用普通节点（或关闭简洁分流全接管）时生效。"
+
+msgid "One IPv4/IPv6 address or CIDR per line. Matched destination IPs are routed via proxy (explicit remote private subnets such as 10.8.0.0/16 automatically penetrate built-in RFC private direct exemptions)."
+msgstr "每行一个 IPv4/IPv6 地址或网段，命中的目标 IP 强制走代理（显式填入远端内网段如 10.8.0.0/16 时，会自动穿透内置私网直连豁免）。"
+
+msgid "Must be a valid HTTP(S) URL."
+msgstr "必须为有效的 HTTP(S) 链接地址。"
+
+msgid "At least one valid rule source URL is required."
+msgstr "至少需要保留一条有效的规则源地址。"
+
+msgid "Sing-Box Simple Shunt automatically downloads and refreshes .srs rule sets according to Shunt Parameters; the GFW/China/Geosite files below serve normal node presets, hybrid shunting, and geosite: tag expansion."
+msgstr "Sing-Box 简洁分流会按“分流参数”自动下载并刷新 .srs 规则集；下方 GFW / 中国大陆列表与 Geosite 库供普通节点分流预设、混合分流模式及 geosite: 标签展开使用。"
+
+msgid "Advanced: Custom Rule Source URLs"
+msgstr "高级：自定义规则源地址"
+
+msgid "Customized"
+msgstr "已自定义"
+
+msgid "Recommended Defaults"
+msgstr "默认推荐源"
+
+msgid "Sing-Box .srs Rule-Set Mirror"
+msgstr "Sing-Box .srs 规则集源"
+
+msgid "Preconfigured with actively maintained upstream feeds. Multi-source lists merge and deduplicate automatically, skipping any unreachable sub-source without aborting."
+msgstr "默认已内置持续维护的推荐源；多源列表自动合并去重，单个子源异常时自动跳过而不中断整体更新。"
+
+msgid "Restore Default Sources"
+msgstr "恢复默认推荐源"
+
+msgid "Restore all rule source URLs to the built-in recommended defaults?"
+msgstr "确认将所有规则下载源恢复为内置的默认推荐地址吗？"
+
+msgid "Recommended"
+msgstr "推荐"
+
+msgid "Main List"
+msgstr "主列表"
+
+msgid "Add-on"
+msgstr "附加增补"
+
+msgid "Multiple sources merge and deduplicate automatically. Keep at least one [Main List] when adding [Add-on] items."
+msgstr "多条源地址会自动合并去重；添加 [附加增补] 子集时请务必同时保留至少一条 [主列表]。"
+
+msgid "Used by Xray routing and ChinaDNS-NG geosite: tag expansion."
+msgstr "供 Xray 路由分流及 ChinaDNS-NG 的 geosite: 域名标签展开共同使用。"
+
+msgid "Used to expand geosite: tags in Custom Rule Lists and Simple Shunt Hybrid Mode."
+msgstr "供“自定义规则列表”与简洁分流混合模式中的 geosite: 域名标签展开使用。"
+
+msgid "for geosite: tag expansion"
+msgstr "供 geosite: 标签展开"
+
+msgid "Auto (GitHub Raw when proxied, jsDelivr CDN when direct)"
+msgstr "自动（代理连通直连 GitHub，未代理走 jsDelivr 镜像）"
+
+msgid "Daily (Recommended)"
+msgstr "每天定时（推荐）"
+
+msgid "Weekly (Every Monday)"
+msgstr "每周定时（每周一）"
+
+msgid "Fixed Interval"
+msgstr "定时间隔"
+
+msgid "Recommended after 06:00 when upstream daily rule builds complete."
+msgstr "建议设为 06:00 之后（上游每日规则库通常在凌晨 05:00~06:00 完成构建发布）。"
+
+msgid "Update Interval"
+msgstr "更新间隔"
+
+msgid "Every 6 hours"
+msgstr "每 6 小时"
+
+msgid "Every 12 hours"
+msgstr "每 12 小时"
+
+msgid "Auto Update"
+msgstr "自动更新"
+
+msgid "Checked items participate in scheduled & batch updates:"
+msgstr "勾选控制自动更新与批量更新："
+
+msgid "Select All"
+msgstr "全选"
+
+msgid "Clear"
+msgstr "清空"
+
+msgid "Update only this rule file now without changing scheduled auto-update selection"
+msgstr "仅立即单独更新此项规则，不改变自动更新勾选范围"
+
+msgid "Update"
+msgstr "更新"
+
+msgid "Update Selected"
+msgstr "手动更新已勾选"
+
+msgid "Auto Update: Disabled"
+msgstr "自动更新：已关闭"
+
+msgid "Auto Update: Enabled (no rules checked)"
+msgstr "自动更新：已开启（未勾选规则项）"
+
+msgid "Daily"
+msgstr "每天"
+
+msgid "Every %s hours"
+msgstr "每 %s 小时"
+
+msgid "Auto Update:"
+msgstr "自动更新："
+
+msgid "%d selected"
+msgstr "已选 %d 项"
+
+msgid "Mixed Port (SOCKS5 + HTTP)"
+msgstr "混合端口 (Mixed: SOCKS5 + HTTP)"
+
+msgid "Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box & Xray nodes)."
+msgstr "在上方同一监听端口同时支持 SOCKS5（含 UDP）与 HTTP/HTTPS 代理请求（Sing-Box 与 Xray 节点下自动生效）。"
+
+msgid "Separate HTTP Port"
+msgstr "额外独立 HTTP 端口"
+
+msgid "Optional. Expose an additional standalone HTTP port (only needed when Mixed Port is disabled or when using a standalone non-Mixed core such as native Hysteria2)."
+msgstr "可选。额外开放一个独立 HTTP 端口（仅在关闭混合端口，或使用原生 Hysteria2 等不支持单端口混合的独立核心时需要）。"
+
+msgid "Port must be between 1 and 65535."
+msgstr "端口号必须在 1 到 65535 之间。"
+
+msgid "Separate HTTP port cannot be identical to Listen Port; enable Mixed Port above to share one port."
+msgstr "独立 HTTP 端口不能与主监听端口相同；如需单端口复用请直接开启上方的“混合端口”。"
+
+msgid "Enable Authentication"
+msgstr "启用账号认证"
+
+msgid "Require username and password on this instance (shared across Mixed, SOCKS5, and HTTP ports; recommended on shared LANs or remote access)."
+msgstr "为此代理实例开启账号密码校验（同实例下的 Mixed、SOCKS5 与 HTTP 端口统一共用同一套账密；建议在共享局域网或外网连回场景开启）。"
+
+msgid "Username cannot be empty when authentication is enabled."
+msgstr "启用账号认证时用户名不能为空。"
+
+msgid "Username cannot contain spaces, colons (:), or control characters."
+msgstr "用户名不能包含空格、冒号 (:) 或控制字符。"
+
+msgid "Password cannot be empty when authentication is enabled."
+msgstr "启用账号认证时密码不能为空。"
+
+msgid "Password cannot contain control characters."
+msgstr "密码不能包含控制字符。"
+
+msgid "Auth"
+msgstr "认证"
+
+msgid "Follow Current Main Node"
+msgstr "跟随当前主节点"
+
+msgid "This Socks instance is currently selected as the global outbound node and cannot be set to Follow Current Main Node."
+msgstr "当前 Socks 实例已被全局主节点引用，不能设置为跟随当前主节点。"
+
+msgid "Batch TCPing"
+msgstr "批量 TCPing"
+
+msgid "Auto TCPing"
+msgstr "自动 TCPing"
+
+msgid "Show Address"
+msgstr "显示地址"
+
+msgid "Automatically test TCPing on page load (cached for 2.5m; uncheck for large node lists)"
+msgstr "进入列表时自动检测 TCPing 延迟（结果缓存 2.5 分钟；节点较多时可取消勾选改为按需批量测试）"
+
+msgid "Temporarily display server address and port below node remarks"
+msgstr "在节点备注下方显示服务器地址与端口（默认隐藏以防截图泄露）"
+
+msgid "Every 3 hours"
+msgstr "每 3 小时"
+
+msgid "Recommended 03:00–05:30 off-peak sync; skips proxy reload automatically when nodes are unchanged."
+msgstr "推荐凌晨 03:00–05:30 错峰同步；节点无变化时仅刷新流量与到期信息，不重启代理服务。"
+
+msgid "Manual Update"
+msgstr "手动更新"
+
+msgid "Click to configure subscription auto-update schedule"
+msgstr "点击配置此订阅的自动更新计划"
+
+msgid "Last Update"
+msgstr "上次更新"
+
+msgid "Updated"
+msgstr "更新于"
+
+msgid "Update Failed"
+msgstr "更新失败"
+
+msgid "Fetch failed"
+msgstr "拉取失败"
+
+msgid "Nodes unchanged"
+msgstr "节点无变化"
+
+msgid "Updated successfully"
+msgstr "更新成功"
+
+msgid "Never updated"
+msgstr "尚未更新"
+
+msgid "Auto (Clash.Meta Preferred, Recommended)"
+msgstr "自动（Clash.Meta 优先，推荐）"
+
+msgid "Automatically catches up overdue scheduled subscriptions 60s after boot once network and clock are ready."
+msgstr "开启定时更新后，若路由器断电重启错过原定周期，开机联网 60 秒后会自动静默补更一次。"
+
+msgid "Configure subscription fetch channel/UA, batch chain proxy, or TLS certificate verification."
+msgstr "配置订阅拉取通道与 User-Agent、整组链式代理或跳过证书验证。"
+
+msgid "Active outbound node in use:"
+msgstr "当前正在使用的出站节点："
+
+msgid "Deleting its subscription group will stop or fall back active connections."
+msgstr "删除该订阅分组将导致当前活跃连接停止或自动回退。"
+
+msgid "Deleting all subscribed nodes will stop or fall back active connections."
+msgstr "删除所有订阅节点将导致当前活跃连接停止或自动回退。"
+
+msgid "FakeDNS & Engine Tuning"
+msgstr "FakeDNS 与引擎调优"
+
+msgid "Virtual IP acceleration and collapsible core probe / strategy parameters"
+msgstr "虚拟 IP 加速及可折叠的核心探测与底层策略参数"
+
+msgid "Advanced Engine Parameters"
+msgstr "高级引擎参数"
+
+msgid "Show Probe & Core Strategy Options"
+msgstr "展开探测周期与核心策略选项"
+
+msgid "Hide Probe & Core Strategy Options"
+msgstr "收起探测周期与核心策略选项"
+
+msgid "Automatically filters options for the selected core (Sing-Box failback tolerance or Xray domain strategy)."
+msgstr "自动按当前所选分流核心过滤专属参数（Sing-Box 回切容忍度，或 Xray 域名解析策略）。"
+
+msgid "Save & Enable Smart Optimal"
+msgstr "保存并启用智能优选"
+
+msgid "Excluded destination ports and QUIC policy"
+msgstr "排除目标端口与 QUIC 策略"
+
+msgid "Immediate"
+msgstr "立即启动"
+
+msgid "Auto Restart Service"
+msgstr "自动重启服务"
+
+msgid "Restart Time"
+msgstr "重启时间"
+
+msgid "Restart Interval"
+msgstr "重启间隔"
+
+msgid "Every 24 hours"
+msgstr "每 24 小时"
+
+msgid "Click to copy proxy URL"
+msgstr "点击复制代理地址"
+
+msgid "Copied!"
+msgstr "已复制！"
+
+msgid "Copy proxy URL:"
+msgstr "复制代理地址："
+
+msgid "Download Backup"
+msgstr "下载备份"
+
+msgid "Upload & Restore"
+msgstr "上传并还原"
+
+msgid "Main Menu Entry"
+msgstr "主菜单入口"
+
+msgid "Hidden from Navigation"
+msgstr "已从主菜单隐藏"
+
+msgid "Visible in Main Menu"
+msgstr "已显示在主菜单"
+
+msgid "Restore to Main Menu"
+msgstr "恢复显示到主菜单"
+
+msgid "Hide from Main Menu"
+msgstr "从主菜单隐藏"
+
+msgid "Direct recovery URL (bookmark before hiding):"
+msgstr "隐藏后直达恢复网址（建议隐藏前收藏）："
+
+msgid "Start Restore"
+msgstr "开始还原"
+
+msgid "Backup failed!"
+msgstr "创建备份失败！"
+
+msgid "-- Please choose --"
+msgstr "-- 请选择 --"
+
+msgid "-- custom --"
+msgstr "-- 自定义 --"
+
+msgid "Collecting data..."
+msgstr "正在收集数据..."
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Dest"
+msgstr "目标"
+
+msgid "Disable"
+msgstr "禁用"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Network"
+msgstr "网络"
+
+msgid "OK"
+msgstr "确定"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Save & Apply"
+msgstr "保存并应用"
+
+msgid "Source"
+msgstr "源地址"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "User"
+msgstr "用户"
+
+msgid "Username"
+msgstr "用户名"
+
+msgid "Version"
+msgstr "版本"
+
+msgid "Filter AAAA (IPv6) records for proxied domains. Keep enabled when your proxy node has no IPv6 outbound (especially when IPv6 TProxy is on) to prevent connection blackholes."
+msgstr "对走代理的域名过滤 AAAA（IPv6）解析记录。当上游节点无原生 IPv6 出口时请务必保持开启（尤其是开启 IPv6 TProxy 时），防止客户端优先连接 IPv6 导致转圈黑洞。"
+
+msgid "Experimental feature. Ensure your proxy node supports IPv6 outbound, or keep 'Advanced DNS -> Filter Proxy Host IPv6' enabled to prevent AAAA connection timeouts."
+msgstr "实验性功能。请确保代理节点具备原生 IPv6 出口，否则请保持『高级 DNS -> 过滤代理域名 IPv6』开启以避免 AAAA 连接超时。"
+
+msgid "Filter..."
+msgstr "过滤日志..."
+
+msgid "Dual-Stack Overseas IPv6 Leak Guard"
+msgstr "双栈防海外 IPv6 泄露"
+
+msgid "When IPv6 TProxy is off, keep domestic IPv6 direct at full speed while rejecting unproxied overseas IPv6 so clients fall back to proxied IPv4 in <1ms without leaking your real ISP location."
+msgstr "未开启 IPv6 TProxy 时，完整保留国内 IPv6 满速直连，同时快速拒绝未受代理的海外公网 IPv6 连接，让终端在 1ms 内无感回落至代理 IPv4，防止真实宽带位置泄露与双栈网页卡顿。"
+
+msgid "WebRTC Real-IP Leak Protection"
+msgstr "WebRTC 防真实 IP 泄露"
+
+msgid "Prevent overseas web pages from discovering your real domestic WAN IP via public STUN servers, without interrupting voice or video calls."
+msgstr "防止海外网页通过国内或公共 STUN 服务探测真实宽带公网 IP，不影响国内外正常语音与视频通话。"
+
+msgid "Mainland IP Acceleration"
+msgstr "大陆网段加速"
+
+msgid "Smart Enable (Recommended — Auto-detect L7 rule conflicts)"
+msgstr "智能开启（推荐 · 自动兼容协议与设备分流规则）"
+
+msgid "Force Enable"
+msgstr "强制开启"
+
+msgid "Disable (Route all via core)"
+msgstr "关闭（全部流量经核心分流）"
+
+msgid "AI Clean Sticky (Auto Non-HK / Anti-Ban)"
+msgstr "AI 防封优选（自动避开港/澳/陆 · 固定出口）"
+
+msgid "Mainland IP Accel"
+msgstr "大陆网段加速"
+
+msgid "Mainland China IPs bypass the proxy core in firewall for direct kernel forwarding and Flowtable / HWNAT / NSS acceleration"
+msgstr "中国大陆网段已在防火墙层直通内核转发（支持软/硬卸载加速，不占用代理核心 CPU）"
+
+msgid "Full Core Inspection"
+msgstr "核心全量检测"
+
+msgid "Auto-paused kernel bypass to keep L7 protocol inspection active:"
+msgstr "已自动回退为全量核心检测以保障 L7 协议/源设备规则生效："
+
+msgid "AI Anti-Ban Sticky"
+msgstr "AI 固定出口防风控"
+
+msgid "AI traffic is pinned to clean non-HK/MO/CN outbounds without cross-region IP hopping"
+msgstr "AI 流量已固定至非港/澳/陆节点，仅在当前节点断连时切换，避免频繁跳 IP 触发封号风控"
+
+msgid "Zero-Drop Hot Switch"
+msgstr "切换不断流"
+
+msgid "Verified exit region"
+msgstr "实测落地地区"
+
+msgid "Verified exit region differs from node name"
+msgstr "实测落地地区与节点命名不符"
+
+msgid "Used"
+msgstr "已用"
+
+msgid "Remaining"
+msgstr "剩余"
+
+msgid "Expired"
+msgstr "已过期"
+
+msgid "%d days left"
+msgstr "剩 %d 天"
+
+msgid "Dynamic Auto-Optimal Pools"
+msgstr "按地区 / 关键字自动优选"
+
+msgid "Auto Optimal: Hong Kong Pool"
+msgstr "自动优选：香港节点"
+
+msgid "Auto Optimal: Taiwan Pool"
+msgstr "自动优选：台湾节点"
+
+msgid "Auto Optimal: Singapore Pool"
+msgstr "自动优选：新加坡节点"
+
+msgid "Auto Optimal: Japan Pool"
+msgstr "自动优选：日本节点"
+
+msgid "Auto Optimal: United States Pool"
+msgstr "自动优选：美国节点"
+
+msgid "Auto Optimal: South Korea Pool"
+msgstr "自动优选：韩国节点"
+
+msgid "Auto Optimal: Match by Keywords"
+msgstr "自动优选：按关键字匹配"
+
+msgid "Dynamic Match Keywords"
+msgstr "动态匹配关键字"
+
+msgid "Match subscription nodes whose remarks contain any keyword (use '|' to separate multiple keywords, e.g. IEPL|专线|家宽). Automatically updates when subscriptions refresh."
+msgstr "自动归集备注中包含任意关键字的可用节点（多个关键字用 | 分隔，如 IEPL|专线|家宽），订阅更新后自动同步节点池。"
+
+msgid "No matching nodes in current pool; automatically falls back to Default Outbound without interrupting traffic"
+msgstr "当前节点列表中暂无匹配该动态池的节点，运行时将自动无感回退至默认出站"
+
+msgid "No match · Fallback Default"
+msgstr "无匹配节点 · 回退默认"
+
+msgid "%d nodes matched"
+msgstr "已匹配 %d 节点"
+
+msgid "External DNS Co-op Mode (AdGuardHome / MosDNS)"
+msgstr "外置 DNS 协同模式（AdGuardHome / MosDNS）"
+
+msgid "Skip port-53 firewall hijacking and system Dnsmasq restarts, exposing KWall's clean shunted DNS on a fixed local port so AdGuardHome / MosDNS can listen on port 53 and keep real LAN client IPs."
+msgstr "跳过防火墙 53 端口强制劫持与系统 Dnsmasq 重启，将已完成国内外分流与写集合的纯净 DNS 固定暴露在本地端口，方便 AdGuardHome / MosDNS 直接监听 53 端口并保留局域网设备真实客户端 IP。"
+
+msgid "Fixed Shunt DNS Port"
+msgstr "分流 DNS 本地监听端口"
+
+msgid "Set this local address as the sole upstream DNS in AdGuardHome / MosDNS:"
+msgstr "请将此本地地址设为 AdGuardHome / MosDNS 的唯一上游 DNS："
+
+msgid "Click to copy"
+msgstr "点击复制"
+
+msgid "Transparent Proxy Engine"
+msgstr "透明代理转发模式"
+
+msgid "Standard Redirect/TProxy offers maximum throughput. Switch to Hybrid TUN for console/PC multiplayer games and overseas ICMP ping without interrupting Mainland IP Acceleration."
+msgstr "标准模式转发性能最高；游戏联机混合模式通过虚拟网卡 (TUN) 接管海外 UDP 与 ICMP Ping，兼顾大陆网段加速与主机联机 NAT 类型。"
+
+msgid "Standard Mode (TCP Redirect + UDP TProxy · Recommended)"
+msgstr "标准模式（TCP Redirect + UDP TProxy · 推荐）"
+
+msgid "Gaming Hybrid Mode (TCP Redirect + UDP/ICMP Sing-Box TUN)"
+msgstr "游戏联机混合模式（TCP Redirect + UDP/ICMP 虚拟网卡 TUN）"
+
+msgid "Full Virtual NIC Mode (TCP/UDP/ICMP Sing-Box TUN · No TProxy Module Needed)"
+msgstr "全量虚拟网卡模式（TCP/UDP/ICMP Sing-Box TUN · 免 TProxy 内核模块）"
+
+msgid "Live Connections"
+msgstr "实时连接"
+
+msgid "Shunt Diagnostics"
+msgstr "分流诊断"
+
+msgid "Filter device / domain / rule..."
+msgstr "筛选设备 / 域名 / 规则 / 出站..."
+
+msgid "Resume"
+msgstr "继续刷新"
+
+msgid "Close All Connections"
+msgstr "断开全部连接"
+
+msgid "Source Device"
+msgstr "源设备"
+
+msgid "Destination"
+msgstr "目标地址"
+
+msgid "Matched Rule"
+msgstr "命中规则"
+
+msgid "Outbound"
+msgstr "实际出站"
+
+msgid "Traffic"
+msgstr "上下行流量"
+
+msgid "Disconnect"
+msgstr "断开此连接"
+
+msgid "Enter domain, URL, or IP (e.g. chatgpt.com / netflix.com / bilibili.com)"
+msgstr "输入要诊断的域名、完整网址或 IP（如 chatgpt.com / netflix.com / bilibili.com）"
+
+msgid "Diagnose Now"
+msgstr "立即诊断"
+
+msgid "Quick targets"
+msgstr "快捷测试"
+
+msgid "Diagnosing routing, DNS resolution, and outbound connectivity..."
+msgstr "正在检测分流命中规则、本地 DNS 解析与节点连通性..."
+
+msgid "Please enter a domain name, URL, or IP address."
+msgstr "请输入要测试的域名、网址或 IP 地址。"
+
+msgid "Mainland China Domestic Fallback"
+msgstr "大陆网段与国内域名直连兜底"
+
+msgid "Mainland China IP (chnroute)"
+msgstr "中国大陆网段 (chnroute)"
+
+msgid "Overseas / Non-CN IP"
+msgstr "海外 / 非大陆公网 IP"
+
+msgid "Not resolved"
+msgstr "未解析"
+
+msgid "No DNS record / Service stopped"
+msgstr "无解析结果或服务未启动"
+
+msgid "Timeout / Non-HTTPS Port"
+msgstr "连接超时或目标未开放 HTTPS"
+
+msgid "IP Classification"
+msgstr "IP 归属与加速状态"
+
+msgid "Target Outbound & TLS Handshake"
+msgstr "目标出站与连通耗时"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Sing-Box Version Too Low"
+msgstr "Sing-Box 版本过低"
+
+msgid "Current Sing-Box version (%s) is below the minimum supported baseline (%s+). Sing-Box startup will abort with an error until upgraded."
+msgstr "当前 Sing-Box 版本 (%s) 低于最低支持基线 (%s+)，Sing-Box 相关进程将报错并拒绝启动，请立即升级核心程序。"
+
+msgid "Sing-Box version %s is too low (minimum required: %s+)."
+msgstr "Sing-Box 版本 %s 过低（最低要求：%s+）。"
+
+msgid "Version too low (requires >= 1.14.0)"
+msgstr "版本过低 (最低要求 >= 1.14.0)"
+
+msgid "BBR Congestion Profile"
+msgstr "BBR 拥塞控制档位"
+
+msgid "AnyTLS Client Metadata"
+msgstr "AnyTLS 客户端元数据"
+
+msgid "Left empty by default in Sing-Box 1.14+ to prevent client fingerprint profiling. Fill in only if required by a specific server."
+msgstr "Sing-Box 1.14+ 默认留空以防服务端采集客户端指纹画像；仅当特定服务端强制校验时再填写。"
+
+msgid "TLS Public Key Fingerprint (SPKI SHA256)"
+msgstr "TLS 公钥指纹 (SPKI SHA256)"
+
+msgid "Pins the server certificate public key SHA-256 hash (Base64 or Hex). Natively supported in Sing-Box 1.14+."
+msgstr "固定服务端证书公钥的 SHA-256 哈希（支持 Base64 或 Hex 格式），Sing-Box 1.14+ 原生支持。"
+
+msgid "Note: Full certificate SHA256 pinning requires Sing-Box 1.15.0+. On Sing-Box 1.14.x, use TLS Public Key Fingerprint (SPKI SHA256) above instead."
+msgstr "提示：完整证书链 SHA256 指纹固定需 Sing-Box 1.15.0+；在 Sing-Box 1.14.x 下请改用上方的「TLS 公钥指纹 (SPKI SHA256)」。"
+
+msgid "Overview & Basic"
+msgstr "总览与基本设置"
+
+msgid "Nodes & Subscriptions"
+msgstr "节点与订阅"
+
+msgid "Shunt & Devices"
+msgstr "分流与设备"
+
+msgid "Connections & Diagnostics"
+msgstr "连接与诊断"
+
+msgid "System & Advanced"
+msgstr "系统与高级"
+
+msgid "Zero-Reload Live Switchboard"
+msgstr "节点快捷切换"
+
+msgid "Live Switch"
+msgstr "快捷切换"
+
+msgid "Filter nodes or channels..."
+msgstr "搜索节点、分组或分流通道..."
+
+msgid "Failed to load live switchboard data."
+msgstr "加载节点快捷切换数据失败。"
+
+msgid "Clash API Zero-Drop Ready"
+msgstr "秒切就绪（不断流）"
+
+msgid "Background Reload Mode"
+msgstr "后台平滑重载"
+
+msgid "Service Paused (Saves Config)"
+msgstr "服务已暂停（仅保存配置）"
+
+msgid "Global Active Node"
+msgstr "全局主节点"
+
+msgid "Channel Live Routing"
+msgstr "分流规则快捷切换"
+
+msgid "Instant per-channel outbound & DNS detour switch"
+msgstr "直接切换各分流规则的出站节点并同步远程 DNS，无需重启服务"
+
+msgid "Auto Best · Custom Keyword"
+msgstr "自动优选 · 按关键字匹配"
+
+msgid "Zero-reload switched (<10ms)"
+msgstr "已秒切生效（不断流）"
+
+msgid "Topology updated, reloading in background"
+msgstr "配置已更新，正在后台平滑重载"
+
+msgid "Saved"
+msgstr "已保存"
+
+msgid "Device Policy"
+msgstr "设备策略"
+
+msgid "Pinned Direct"
+msgstr "一键固定直连"
+
+msgid "Pinned Block"
+msgstr "一键固定屏蔽"
+
+msgid "Pinned Proxy"
+msgstr "一键固定代理"
+
+msgid "Incomplete node parameters for outbound generation."
+msgstr "节点参数尚未填写完整，暂无法生成核心出站配置。"
+
+msgid "Simple Shunt is currently active. Outbound dropdown changes hot-switch in <10ms when Instant Live Switch is on; click 'Save & Apply' after structural rule edits."
+msgstr "当前正在使用简洁分流。开启「即改即生效」后，切换出站节点可立即无感生效；增删或修改规则条件后请点击底部「保存并应用」。"
+
+msgid "When checked, changing Default Outbound or any channel's Node dropdown hot-switches Sing-Box immediately via Clash API without restarting"
+msgstr "勾选后，修改默认出站或任意分流规则的节点下拉框即可立即切换生效，无需重启 Sing-Box 服务"
+
+msgid "Instant Live Switch"
+msgstr "即改即生效"
+
+msgid "Quick New Rule"
+msgstr "快速新建规则"
+
+msgid "Hybrid Mode (Custom Lists Active)"
+msgstr "混合模式（前置自定义列表生效）"
+
+msgid "Full Takeover (Zero External List Conflict)"
+msgstr "全局接管（不受外部列表干扰）"
+
+msgid "%d / %d channels · Top-down match"
+msgstr "已启用 %d / %d 条规则 · 按顺序匹配"
+
+msgid "Overseas Direct · Final"
+msgstr "海外直连 · 默认回国"
+
+msgid "CN Kernel Fast-Path · Final"
+msgstr "大陆网段加速 · 默认出站"
+
+msgid "Core China Direct · Final"
+msgstr "核心国内直连 · 默认出站"
+
+msgid "Pre-Match Custom Lists"
+msgstr "前置自定义列表"
+
+msgid "Scenario Shunt Channels"
+msgstr "分流规则匹配"
+
+msgid "Domestic Direct & Final Fallback"
+msgstr "国内直连与默认出站"
+
+msgid "Rules are matched from top to bottom (drag ⠿ to reorder). Click a rule name or Quick Edit to configure rule sets, LAN devices, domains, and IPs in place."
+msgstr "规则按从上到下顺序匹配（拖动右侧 ⠿ 可调整优先级）。点击规则名称或「快速编辑」即可直接配置规则集、局域网设备、域名与 IP。"
+
+msgid "Edit Shunt Rule"
+msgstr "编辑分流规则"
+
+msgid "New LAN Device Policy"
+msgstr "新建局域网设备分流策略"
+
+msgid "New Shunt Rule"
+msgstr "新建分流规则"
+
+msgid "Device policies are placed at the top of the pipeline so specified LAN clients match first"
+msgstr "设备分流规则会自动置顶，确保指定局域网设备优先匹配，且不额外占用内存"
+
+msgid "Configure built-in rule sets, domains, IPs, or source devices without leaving the pipeline"
+msgstr "在当前页直接配置内置规则集、自定义域名/IP 或指定局域网设备"
+
+msgid "Rule Name"
+msgstr "规则名称"
+
+msgid "e.g. Living Room Apple TV / AI Direct"
+msgstr "例如：客厅 Apple TV / AI 专线"
+
+msgid "Target Outbound"
+msgstr "目标出站"
+
+msgid "Auto Pool Match Keyword"
+msgstr "自动优选匹配关键字"
+
+msgid "e.g. IEPL|BGP|Game (use | for multiple keywords)"
+msgstr "例如：专线|IEPL|游戏（多个词用 | 分隔）"
+
+msgid "Place at Top Priority"
+msgstr "置顶最高优先级"
+
+msgid "Advanced Full Page (Preproxy / Fallbacks)"
+msgstr "打开高级完整页（前置链式代理 / 后备节点）"
+
+msgid "LAN Source Devices (IP / CIDR / MAC / Hostname)"
+msgstr "局域网源设备（IP / 网段 / MAC / 主机名）"
+
+msgid "Click mode"
+msgstr "点选填入格式"
+
+msgid "MAC (Anti-DHCP Change)"
+msgstr "MAC 地址（防 DHCP 换 IP）"
+
+msgid "Hostname (Sing-Box 1.14+)"
+msgstr "主机名（Sing-Box 1.14+）"
+
+msgid "Scanning LAN devices..."
+msgstr "正在扫描局域网在线设备..."
+
+msgid "Filter rule sets (e.g. openai, netflix)..."
+msgstr "搜索规则集（如 openai, netflix）..."
+
+msgid "one per line"
+msgstr "每行一条"
+
+msgid "Remote Rule-Set URLs (.srs)"
+msgstr "远程规则集地址 (.srs)"
+
+msgid "Destination Port & Protocol"
+msgstr "目标端口与传输协议"
+
+msgid "Ports, e.g. 80,443,1000:2000"
+msgstr "端口，如 80,443,1000:2000"
+
+msgid "Save Draft"
+msgstr "仅保存草稿"
+
+msgid "Save & Apply Now"
+msgstr "保存并立即生效"
+
+msgid "No matching rule sets"
+msgstr "未找到匹配的规则集"
+
+msgid "No active LAN DHCP/ARP devices detected; enter IP, MAC, or hostname manually below."
+msgstr "暂未检测到局域网 DHCP/ARP 活跃租约，可在下方直接手动输入 IP、MAC 或主机名。"
+
+msgid "Failed to load rule details."
+msgstr "加载规则详情失败。"
+
+msgid "Delete this shunt rule?"
+msgstr "确认删除该条分流规则？"
+
+msgid "Quick Edit"
+msgstr "快速编辑"
+
+msgid "Low-RAM Device Guardrail"
+msgstr "小内存设备运行提示"
+
+msgid "Full Virtual NIC (TUN) or multiple concurrent ACL/Socks instances increase memory pressure on <= 256 MB routers. KWall has capped NAT/DNS caches to 2048; prefer Standard Redirect/TProxy and Simple Shunt Device Policies to avoid OOM."
+msgstr "检测到路由器内存不超过 256 MB：开启全局虚拟网卡 (TUN) 或同时运行多个 ACL / Socks 实例会占用较多内存。系统已自动限制连接与 DNS 缓存上限，日常建议优先使用标准模式与简洁分流中的设备规则。"
+
+msgid "Full TUN routes TCP/UDP/ICMP through virtual NIC kwl-tun (table 106), bypassing kernel Flowtable TCP offload."
+msgstr "全局虚拟网卡模式会将 TCP/UDP/ICMP 统一送入 kwl-tun（路由表 106），TCP 流量将不再经过内核 Flowtable 硬件卸载。"
+
+msgid "Gaming Hybrid TUN keeps TCP on fast Redirect + Mainland IP Acceleration while routing UDP/ICMP via kwl-tun."
+msgstr "游戏混合 TUN 模式保留 TCP 高速 Redirect 与大陆网段内核加速，仅将 UDP/ICMP 交由 kwl-tun 接管。"
+
+msgid "Configured No-Redir port exemptions remain enforced before TUN routing."
+msgstr "已配置的不转发端口豁免规则仍会在进入 TUN 路由前优先生效。"
+
+msgid "TUN Engine Side-Effect Notice"
+msgstr "TUN 虚拟网卡模式说明"
+
+msgid "External DNS Co-op Mode Active"
+msgstr "外置 DNS 协同模式已启用"
+
+msgid "Port-53 firewall DNS redirect is paused. Point AdGuardHome / MosDNS sole upstream to 127.0.0.1:"
+msgstr "防火墙 53 端口劫持已自动暂停，请将 AdGuardHome / MosDNS 的唯一上游指向 127.0.0.1:"
+
+msgid "IPv6 Dual-Stack Blackhole Risk"
+msgstr "IPv6 双栈黑洞风险提示"
+
+msgid "IPv6 TProxy is enabled while 'Filter Proxy Host IPv6' is off. If your active proxy node lacks IPv6 egress, AAAA connections may stall."
+msgstr "当前已开启 IPv6 透明代理但关闭了「过滤代理域名 IPv6」，若所选节点不支持 IPv6 出站可能导致网页加载卡顿。"
+
+msgid "Rule pinned"
+msgstr "分流规则已固定"
+
+msgid "Pin Destination"
+msgstr "固定目标域名 / IP"
+
+msgid "Direct"
+msgstr "直连"
+
+msgid "Block"
+msgstr "屏蔽"
+
+msgid "Add to Shunt Channel..."
+msgstr "加入现有分流规则..."
+
+msgid "Pin Source Device"
+msgstr "固定源设备策略"
+
+msgid "Device Direct"
+msgstr "设备直连"
+
+msgid "Device Proxy"
+msgstr "设备走代理"
+
+msgid "Diagnose"
+msgstr "诊断分流"
+
+msgid "Pin Rule"
+msgstr "一键分流"
+
+msgid "Pin to Shunt Channel..."
+msgstr "加入指定分流规则..."
+
+msgid "One-Click Route Override"
+msgstr "一键指定分流规则"
+
+msgid "Pin Direct"
+msgstr "固定直连"
+
+msgid "Pin Proxy"
+msgstr "固定代理"
+
+msgid "Pin Block"
+msgstr "固定屏蔽"
+
+msgid "Loading subscription health & regional pool matrix..."
+msgstr "正在加载订阅状态与地区节点池..."
+
+msgid "Failed to load node overview data."
+msgstr "加载节点与订阅概览数据失败。"
+
+msgid "Total Nodes"
+msgstr "节点总数"
+
+msgid "Tested Reachable"
+msgstr "测速可用"
+
+msgid "Update All Subscriptions"
+msgstr "更新全部订阅"
+
+msgid "Open Full Node Table"
+msgstr "查看全部节点列表"
+
+msgid "Subscription Health Cards"
+msgstr "订阅状态与流量"
+
+msgid "No airport subscriptions configured yet. Add a subscription URL for automatic traffic, expiry, and zero-drop updates."
+msgstr "暂未添加节点订阅。添加订阅链接后可在此查看剩余流量与到期时间，并支持不断流自动更新。"
+
+msgid "Add Subscription"
+msgstr "添加订阅"
+
+msgid "Latency untested or smart probe idle"
+msgstr "尚未测速或后台探测空闲"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "View Nodes"
+msgstr "查看分组节点"
+
+msgid "Dynamic Regional & AI Pool Matrix"
+msgstr "地区与 AI 自动优选池"
+
+msgid "Open Shunt Pipeline"
+msgstr "前往简洁分流"
+
+msgid "candidates"
+msgstr "候选"
+
+msgid "No matching nodes (auto-fallback Default)"
+msgstr "暂无匹配节点（自动回退默认出站）"
+
+msgid "Verified Exit Geo"
+msgstr "实测落地地区"
+
+msgid "Live Core Outbound JSON Preview"
+msgstr "核心出站 JSON 实时预览"
+
+msgid "Verify exact TLS, ECH, SPKI pinning, transport, or QUIC outbound parameters in real time before saving"
+msgstr "保存前实时核验当前节点生成的 Sing-Box / Xray 完整出站配置（TLS / ECH / 公钥指纹 / 传输层 / QUIC 参数）"
+
+msgid "Copy JSON"
+msgstr "复制 JSON"
+
+msgid "Preview Outbound JSON"
+msgstr "预览出站 JSON"
+
+msgid "Hide Preview"
+msgstr "收起预览"
+
+msgid "Engine selection, full traffic/DNS takeover, and mainland IP kernel acceleration"
+msgstr "分流核心选择、全量流量/DNS 接管与大陆网段内核加速"
+
+msgid "Bypass the proxy core in firewall for mainland China IPs so domestic traffic forwards directly in kernel (Flowtable / HWNAT / NSS ready) with near-zero CPU overhead, and automatically keep Direct DNS fallback for unmatched domestic domains."
+msgstr "在防火墙层让中国大陆网段直接走内核原路转发（兼容软路由内核直通与 Flowtable / HWNAT / NSS 卸载加速），跑满高带宽并大幅降低核心 CPU 占用；开启期间自动对未命中显式规则的国内域名启用直连 DNS 解析兜底。"
+
+msgid "flow"
+msgstr "流控模式 (Flow)"
+
+msgid "Spider X"
+msgstr "爬虫初始路径 (SpiderX)"
+
+msgid "XHTTP Extra"
+msgstr "XHTTP 扩展配置 (Extra)"
+
+msgid "acceptProxyProtocol"
+msgstr "接收 PROXY Protocol"
+
+msgid "maxUploadSize"
+msgstr "单次最大上传字节 (maxUploadSize)"
+
+msgid "maxConcurrentUploads"
+msgstr "最大并发上传数 (maxConcurrentUploads)"
+
+msgid "serverNames"
+msgstr "允许的伪装域名 (serverNames)"
+
+msgid "Realms"
+msgstr "P2P 打洞中继 (Realms)"
+
+msgid "Realm URL"
+msgstr "中继服务地址 (Realm URL)"
+
+msgid "Realm STUN"
+msgstr "STUN 打洞服务器 (Realm STUN)"
+
+msgid "Instant"
+msgstr "秒切"
+
+msgid "Active"
+msgstr "生效中"
+
+msgid "Region Restricted"
+msgstr "地区受限"
+
+msgid "Exit node region is not supported by this service (HTTP 403)"
+msgstr "当前出口节点所在地区不受该服务支持 (HTTP 403)"
+
+msgid "Connected, but exit IP was denied by target (HTTP 403)"
+msgstr "链路已连通，但当前出口地区或机房 IP 被目标拒绝 (HTTP 403)"
+
+msgid "Restricted"
+msgstr "受限"
+
+msgid "XUDP UDP/443 policy"
+msgstr "XUDP 的 UDP/443 策略"
+
+msgid "Reject"
+msgstr "拒绝"
+
+msgid "Allow multiplexing"
+msgstr "允许复用"
+
+msgid "Skip multiplexing"
+msgstr "跳过复用"
+
+msgid "HTTP Host"
+msgstr "HTTP 域名 (Host)"
+
+msgid "HTTP Path"
+msgstr "HTTP 路径 (Path)"
+
+msgid "WebSocket Host"
+msgstr "WebSocket 域名 (Host)"
+
+msgid "WebSocket Path"
+msgstr "WebSocket 路径 (Path)"
+
+msgid "HTTPUpgrade Host"
+msgstr "HTTPUpgrade 域名 (Host)"
+
+msgid "HTTPUpgrade Path"
+msgstr "HTTPUpgrade 路径 (Path)"
+
+msgid "HttpUpgrade Host"
+msgstr "HttpUpgrade 域名 (Host)"
+
+msgid "HttpUpgrade Path"
+msgstr "HttpUpgrade 路径 (Path)"
+
+msgid "XHTTP Host"
+msgstr "XHTTP 域名 (Host)"
+
+msgid "XHTTP Path"
+msgstr "XHTTP 路径 (Path)"
+
+msgid "KCP MTU"
+msgstr "mKCP MTU"
+
+msgid "KCP Seed"
+msgstr "mKCP 混淆密码 (Seed)"
+
+msgid "All 6 Data-Plane & Control-Plane Checks Passed"
+msgstr "6 项数据面与控制面自检全部通过"
+
+msgid "All Remaining Domains"
+msgstr "其余未命中域名"
+
+msgid "Another service is occupying the listening port. Check External DNS Co-op Mode or local Socks/Mixed port settings."
+msgstr "当前监听端口已被其他程序占用，请检查外置 DNS 协同模式或本地 Socks/Mixed 端口设置。"
+
+msgid "Automatically use airport-specific DNS from Clash / Sing-Box subscriptions solely to resolve this subscription's node domains (generic public DNS servers are ignored)."
+msgstr "自动提取 Clash / Sing-Box 订阅中的机场私有 DNS 仅用于解析该订阅的节点域名（自动忽略通用公共 DNS，不影响全局与其他订阅）。"
+
+msgid "Blocked"
+msgstr "未解锁"
+
+msgid "Bootstrap"
+msgstr "节点引导"
+
+msgid "CN Fallback"
+msgstr "大陆兜底"
+
+msgid "Check 'Advanced DNS' settings, ChinaDNS-NG / Dnsmasq status, or External DNS Co-op port conflicts."
+msgstr "请检查「DNS 高级」配置、ChinaDNS-NG / Dnsmasq 运行状态或外置 DNS 协同端口冲突。"
+
+msgid "Check Core logs or restart KWall."
+msgstr "请查看核心日志或点击重启服务。"
+
+msgid "Check Match"
+msgstr "试一试"
+
+msgid "Check whether the selected node has invalid TLS/transport parameters or upgrade Sing-Box / Xray to the recommended version."
+msgstr "请检查所选节点的 TLS/传输参数是否合法，或在组件更新中升级 Sing-Box / Xray 至推荐版本。"
+
+msgid "Click 'Restart Service' or run 'One-Click Fault Attribution' in Connections & Diagnostics to inspect the cause."
+msgstr "请点击「重启服务」，或前往「连接与诊断」运行「一键故障定责」定位具体原因。"
+
+msgid "Click 'Restart Service' to rebuild firewall / kwl-tun rules, or check kmod-tun / TProxy modules."
+msgstr "请点击「重启服务」重建防火墙与 kwl-tun 规则表，或检查 kmod-tun / TProxy 内核模块。"
+
+msgid "Click to filter connections by this step"
+msgstr "点击按此分流步骤筛选连接列表"
+
+msgid "Co-op Entry"
+msgstr "协同入口"
+
+msgid "Core Rejected Generated Configuration"
+msgstr "核心拒绝了当前生成的配置"
+
+msgid "Current Outbound Node Cannot Reach Overseas Targets"
+msgstr "当前出站节点无法连通海外目标"
+
+msgid "Custom Lists"
+msgstr "自定义列表"
+
+msgid "Deduplicate Nodes"
+msgstr "清理重复"
+
+msgid "Derived automatically in actual matching order from your active configuration"
+msgstr "根据当前生效配置按真实匹配先后顺序自动推导"
+
+msgid "Direct anti-loop resolution"
+msgstr "直连防回环解析"
+
+msgid "Direct resolution"
+msgstr "本地直连解析"
+
+msgid "Domestic direct CDN resolution"
+msgstr "国内就近 CDN 直连解析"
+
+msgid "Dynamic Pool"
+msgstr "动态优选池"
+
+msgid "Enable KWall on 'Overview & Basic' before running live fault attribution."
+msgstr "请先在「总览与基本设置」开启主开关后再运行实时故障定责。"
+
+msgid "Encrypted via Default Outbound"
+msgstr "经默认代理出站远程加密解析"
+
+msgid "End-to-End Overseas Proxy"
+msgstr "海外代理端到端连通"
+
+msgid "Exact"
+msgstr "仅精确匹配"
+
+msgid "Exclusive"
+msgstr "专属"
+
+msgid "Export Redacted Diagnostics"
+msgstr "导出脱敏诊断包"
+
+msgid "Exports config summary, generated runtime JSON, firewall rules, and recent logs while automatically scrubbing all subscription URLs, server addresses, keys, passwords, and public IPs for safe issue reporting."
+msgstr "一键打包配置结构摘要、实际生成的运行 JSON、防火墙规则及最近日志，并自动脱敏所有订阅链接、服务器地址、密钥、密码与公网 IP，便于安全反馈问题。"
+
+msgid "Failed to generate diagnostics package!"
+msgstr "生成脱敏诊断包失败！"
+
+msgid "Failed to scan duplicate nodes."
+msgstr "扫描重复节点失败。"
+
+msgid "Fault attribution check failed."
+msgstr "故障定责自检执行失败。"
+
+msgid "Highest-priority user domain overrides"
+msgstr "最高优先级自定义域名规则"
+
+msgid "Hybrid custom list priority"
+msgstr "混合模式前置列表优先"
+
+msgid "In Use"
+msgstr "使用中"
+
+msgid "Install kmod-nft-tproxy if transparent UDP forwarding fails."
+msgstr "若透明 UDP 转发异常，请安装 kmod-nft-tproxy 模块。"
+
+msgid "Install kmod-tun or switch Transparent Proxy Engine back to Standard Mode in 'Forwarding Settings'."
+msgstr "请安装 kmod-tun 内核模块，或在「转发配置」中切换回标准模式。"
+
+msgid "Install sing-box or check Component Binary Paths in 'System & Advanced -> App Update'."
+msgstr "请安装 sing-box，或在「系统与高级 -> 组件更新」检查组件二进制路径。"
+
+msgid "Install xray-core or switch node type to Sing-Box."
+msgstr "请安装 xray-core，或将节点类型切换为 Sing-Box。"
+
+msgid "Keep"
+msgstr "保留"
+
+msgid "LAN & Private Network"
+msgstr "局域网与私有网段"
+
+msgid "Live DNS Query Path"
+msgstr "当前 DNS 实际查询路径"
+
+msgid "Live Test"
+msgstr "实测诊断"
+
+msgid "Local Proxy Works, But Transparent Firewall / TUN Table Is Incomplete"
+msgstr "本地代理端口正常，但透明防火墙 / TUN 规则栈不完整"
+
+msgid "Local Proxy or DNS Port Conflict"
+msgstr "本地代理或分流 DNS 端口冲突"
+
+msgid "Local Shunt DNS"
+msgstr "本地分流 DNS"
+
+msgid "Local Shunt DNS Failed to Answer"
+msgstr "本地分流 DNS 无响应"
+
+msgid "Media & AI Unlock"
+msgstr "流媒体与 AI 解锁"
+
+msgid "Merge & Remove Duplicates"
+msgstr "合并并清理重复项"
+
+msgid "Nearest domestic CDN · Zero pollution leak"
+msgstr "国内就近 CDN 解析 · 零污染泄露"
+
+msgid "No Valid Outbound Node Selected"
+msgstr "未选择有效的出站代理节点"
+
+msgid "No duplicate nodes found. Every node has distinct connection parameters."
+msgstr "未发现重复节点，当前所有节点的连接参数均不相同。"
+
+msgid "No port-53 hijack · Keeps real LAN client IP"
+msgstr "跳过 53 端口劫持 · 保留局域网真实客户端 IP"
+
+msgid "Node Server Reachability"
+msgstr "节点服务器连通性"
+
+msgid "Nodes with identical protocol, address, port, credentials, and TLS/transport parameters are grouped below. Active or manual nodes are kept first, and all shunt/group references are rebound automatically."
+msgstr "以下分组内的节点具有完全相同的协议、地址、端口、凭据及 TLS/传输参数。系统优先保留正在使用或手动添加的节点，并自动重绑定所有分流与策略组引用。"
+
+msgid "One-Click Fault Attribution"
+msgstr "一键故障定责"
+
+msgid "Originals Only"
+msgstr "仅自制剧"
+
+msgid "KWall Main Switch Is Off"
+msgstr "KWall 主开关当前处于关闭状态"
+
+msgid "KWall is currently stopped. Start the service first to test unlock status."
+msgstr "KWall 当前未启动，请先启动服务后再检测解锁状态。"
+
+msgid "Pre-Match Lists"
+msgstr "前置列表"
+
+msgid "Probing streaming & AI regional unlock status..."
+msgstr "正在并发检测流媒体与 AI 落地解锁状态..."
+
+msgid "Proxy Core Is Not Running"
+msgstr "代理核心进程未运行"
+
+msgid "Proxy Core Process"
+msgstr "代理核心进程"
+
+msgid "Proxy Core Process Not Running"
+msgstr "代理核心进程未运行"
+
+msgid "Proxy Node Server Domains"
+msgstr "代理节点服务器域名"
+
+msgid "Reachable"
+msgstr "可达"
+
+msgid "Redacted Diagnostics Report"
+msgstr "脱敏诊断报告"
+
+msgid "Remove copies"
+msgstr "移除副本"
+
+msgid "Retest"
+msgstr "重测"
+
+msgid "Return-to-China proxy DNS"
+msgstr "海外回国远程解析"
+
+msgid "Reverted the previous quick rule change."
+msgstr "已撤销上一次快捷分流规则变更。"
+
+msgid "Routed via each matched rule's outbound (Direct rules use Direct DNS)"
+msgstr "按命中规则各自的出站隔离解析（直连规则走直连 DNS）"
+
+msgid "Router direct internet test failed. Check PPPoE/WAN gateway, optical modem, or upstream router connectivity first."
+msgstr "路由器不经代理的物理外网直连测试失败，请先检查 WAN 口拨号、光猫或上级路由网络。"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Running 6-dimension parallel fault attribution (WAN / Core / DNS / Firewall / Node / Overseas Proxy)..."
+msgstr "正在并发执行 6 维故障定责自检（物理 WAN / 核心进程 / 分流 DNS / 透明防火墙 / 节点入口 / 海外连通）..."
+
+msgid "Scanning nodes by canonical connection fingerprint..."
+msgstr "正在按规范化连接参数指纹扫描重复节点..."
+
+msgid "Select an available proxy node or import a subscription in 'Nodes & Subscriptions'."
+msgstr "请在「节点与订阅」中导入订阅或选择一个可用代理节点。"
+
+msgid "Simple Shunt Domain Channels (%d active)"
+msgstr "简洁分流域名通道（已启用 %d 条）"
+
+msgid "Sing-Box Core Binary Missing"
+msgstr "未检测到 Sing-Box 核心程序"
+
+msgid "Skipped"
+msgstr "跳过"
+
+msgid "Skipped Entries"
+msgstr "跳过条目"
+
+msgid "Skipped Subscription Entries"
+msgstr "订阅解析跳过明细"
+
+msgid "Stopped"
+msgstr "未运行"
+
+msgid "Subscription Exclusive DNS"
+msgstr "订阅专属 DNS"
+
+msgid "TProxy Kernel Module Not Detected"
+msgstr "未检测到 TProxy 透明代理内核模块"
+
+msgid "TUN Kernel Module (/dev/net/tun) Missing"
+msgstr "缺少 TUN 虚拟网卡内核模块 (/dev/net/tun)"
+
+msgid "Traffic breakdown will populate automatically as connections flow through the core."
+msgstr "产生经核心转发的活动连接后，此处将自动汇总分流占比与高频规则。"
+
+msgid "Transparent Firewall / TUN"
+msgstr "透明防火墙 / TUN 栈"
+
+msgid "Try a Domain / IP"
+msgstr "试一试"
+
+msgid "UDP/Filtered"
+msgstr "UDP / 禁 Ping"
+
+msgid "Unavailable"
+msgstr "不可用"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Undo snapshot expired or unavailable."
+msgstr "撤销快照已过期或不可用。"
+
+msgid "Undone"
+msgstr "已撤销"
+
+msgid "Unlock Check"
+msgstr "解锁检测"
+
+msgid "Unlock check failed"
+msgstr "解锁检测失败"
+
+msgid "Unlocked"
+msgstr "已解锁"
+
+msgid "Unreachable"
+msgstr "不可达"
+
+msgid "Upstream WAN / Broadband Disconnected"
+msgstr "上级 WAN / 宽带外网连接异常"
+
+msgid "Via global proxy outbound"
+msgstr "经全局代理出站远程解析"
+
+msgid "WAN / Local ISP DNS"
+msgstr "WAN 口 / 本地运营商 DNS"
+
+msgid "WAN Direct Internet"
+msgstr "物理 WAN 外网直连"
+
+msgid "WAN and Core are alive, but traffic through the current node timed out. Switch nodes via Quick Switch or run subscription update."
+msgstr "物理外网与代理核心均正常，但经当前节点访问海外超时；请在顶栏「快捷切换」更换节点或更新订阅。"
+
+msgid "WAN, Core, DNS, Transparent Firewall, and Overseas Outbound are working normally. If only one specific website fails, test that domain above and pin its rule."
+msgstr "物理 WAN、核心进程、分流 DNS、透明防火墙及海外代理出站全部正常。若仅个别网站打不开，请在上方输入该域名诊断并一键指定分流规则。"
+
+msgid "WebRTC Leak Protection"
+msgstr "WebRTC 真实 IP 防泄露"
+
+msgid "Xray Core Binary Missing"
+msgstr "未检测到 Xray 核心程序"
+
+msgid "e.g. api.openai.com or bilibili.com (zero network packets)"
+msgstr "输入网址或 IP（如 api.openai.com，零网络请求秒级推演）"
+
+msgid "root & subdomains"
+msgstr "主域名及子域名"
+
+msgid "Smart Import (URL / Share Links / YAML / JSON)"
+msgstr "万能导入（订阅 URL / 分享链接 / YAML / JSON）"
+
+msgid "Load File"
+msgstr "加载文件"
+
+msgid "Import"
+msgstr "导入"
+
+msgid "Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, Clash YAML (with proxy-providers), or Sing-Box JSON."
+msgstr "自动识别订阅链接、客户端一键导入协议（clash://、sing-box://、mihomo://、sub://）、节点分享链接、Base64、Clash YAML（含 proxy-providers 外部节点集）或 Sing-Box JSON。"
+
+msgid "Subscription Remark"
+msgstr "订阅备注"
+
+msgid "Auto-extracted from URL or host"
+msgstr "自动从链接参数或域名提取"
+
+msgid "Detected Subscription URL"
+msgstr "已识别订阅链接"
+
+msgid "Protocol Unwrapped"
+msgstr "已解包客户端协议"
+
+msgid "Unrecognized format"
+msgstr "未识别的格式"
+
+msgid "nodes"
+msgstr "个节点"
+
+msgid "Paste a subscription URL, node share links, or Clash / Sing-Box config first."
+msgstr "请先粘贴订阅链接、节点分享链接或 Clash / Sing-Box 配置内容。"
+
+msgid "No recognizable subscription URL, proxy share links, Clash YAML, or Sing-Box outbounds found."
+msgstr "未识别到有效的订阅链接、节点分享链接、Clash YAML 或 Sing-Box 出站配置。"
+
+msgid "Rule-Set Cache Status"
+msgstr "规则集本地缓存状态"
+
+msgid "Sing-Box cache builds automatically on first start"
+msgstr "Sing-Box 规则缓存将在首次启动后自动建立"
+
+msgid "Transpiled Clash Rule-Sets"
+msgstr "已转译 Clash 远程规则集"
+
+msgid "Overlay / VPN Subnet Detected"
+msgstr "检测到异地组网 / 虚拟网卡网段"
+
+msgid "Custom virtual NIC subnet is not yet in LAN Direct Bypass list; add it so TUN / Transparent Proxy never hijacks peer traffic"
+msgstr "该自定义虚拟网卡网段尚未加入局域网直连白名单，一键豁免后可避免被透明代理或 TUN 误接管导致组网不通"
+
+msgid "Exempt from Proxy/TUN"
+msgstr "一键直连豁免"
+
+msgid "Added to Direct Bypass"
+msgstr "已加入直连豁免"
+
+msgid "Invalid IPv4 CIDR subnet."
+msgstr "无效的 IPv4 CIDR 网段格式。"
+
+msgid "Per-Domain DNS Overrides"
+msgstr "按域名 DNS 复写"
+
+msgid "Route specific domains to a dedicated streaming-unlock DNS, enterprise split-DNS, or static LAN IP ahead of FakeIP (optional)."
+msgstr "将指定域名强制指向第三方流媒体解锁 DNS、企业内网 Split-DNS 或固定静态 IP，优先于 FakeIP 生效（可选）。"
+
+msgid "Configure Per-Domain DNS / Static Hosts"
+msgstr "配置按域名 DNS 复写 / 静态 Hosts"
+
+msgid "Hide Per-Domain DNS Overrides"
+msgstr "收起按域名 DNS 复写"
+
+msgid "DNS Override"
+msgstr "DNS 复写"
+
+msgid "DNS Override Rules"
+msgstr "按域名 DNS 复写规则"
+
+msgid "Custom Domain Overrides (%d active)"
+msgstr "自定义域名复写（%d 条生效）"
+
+msgid "%d invalid line(s) skipped"
+msgstr "已忽略 %d 行无效规则"
+
+msgid "Matches ahead of FakeIP & Shunt Rules (Unlock DNS / Split-DNS / Static IP)"
+msgstr "最优先匹配，早于 FakeIP 与分流规则（流媒体解锁 DNS / 内网域控 / 静态 IP）"
+
+msgid "One rule per line: <code>domain target [direct|proxy]</code>. Matches ahead of FakeIP and persists across subscription switches.<br />Examples: <code>netflix.com,nflxvideo.net 154.12.x.x direct</code> (Unlock DNS) · <code>nas.home.arpa 192.168.1.10</code> (Static IP) · <code>telemetry.example.com rcode://nxdomain</code>"
+msgstr "每行一条规则：<code>域名 目标DNS或固定IP [direct|proxy]</code>，匹配优先级高于 FakeIP 且在切换订阅时持久生效。<br />示例：<code>netflix.com,nflxvideo.net 154.12.x.x direct</code>（流媒体解锁 DNS）· <code>nas.home.arpa 192.168.1.10</code>（静态 Hosts IP）· <code>telemetry.example.com rcode://nxdomain</code>（DNS 级阻断）"
+
+msgid "Shunt & Device Rules"
+msgstr "分流与设备规则"
+
+msgid "DNS & System Settings"
+msgstr "DNS 与全局系统设置"
+
+msgid "Local Safety Snapshots"
+msgstr "本地防呆自动快照"
+
+msgid "Create Snapshot Now"
+msgstr "立即创建快照"
+
+msgid "Automatically saves up to 5 non-empty rollback points before restore, reset, or bulk clear."
+msgstr "在执行还原、重置或清空所有节点前自动保留最近 5 份非空配置回滚点。"
+
+msgid "No local snapshots yet. Snapshots are created automatically before restore/reset or via the button above."
+msgstr "暂无本地快照。执行还原/重置操作前将自动生成快照，也可点击上方按钮手动创建。"
+
+msgid "Pre-Restore"
+msgstr "还原前自动备份"
+
+msgid "Pre-Reset"
+msgstr "重置前自动备份"
+
+msgid "Pre-Clear"
+msgstr "清空节点前备份"
+
+msgid "Restore…"
+msgstr "还原…"
+
+msgid "Delete this local snapshot?"
+msgstr "确认删除这份本地快照吗？"
+
+msgid "Restore from Local Snapshot"
+msgstr "从本地快照还原"
+
+msgid "Failed to create snapshot."
+msgstr "创建快照失败。"
+
+msgid "Snapshot not found."
+msgstr "未找到对应的快照文件。"
+
+msgid "Backup inspection failed."
+msgstr "备份包校验失败。"
+
+msgid "Invalid or corrupted KWall backup archive."
+msgstr "无效或已损坏的 KWall 备份归档文件。"
+
+msgid "Select Modules to Restore"
+msgstr "选择要还原的配置模块"
+
+msgid "Node Restore Mode"
+msgstr "节点还原方式"
+
+msgid "Replace Existing Nodes"
+msgstr "替换现有节点"
+
+msgid "Merge & Keep Existing Nodes"
+msgstr "合并并保留现有节点"
+
+msgid "Nodes"
+msgstr "节点"
+
+msgid "Subscriptions"
+msgstr "订阅"
+
+msgid "Select at least one module to restore."
+msgstr "请至少勾选一个要还原的配置模块。"
+
+msgid "Restoring..."
+msgstr "正在还原..."
+
+msgid "Restore failed"
+msgstr "还原失败"
+
+msgid "Backup restored successfully! KWall is reloading in the background."
+msgstr "备份已按所选模块成功还原！KWall 正在后台平滑重载配置。"
+
+msgid "Staged backup file expired, please select the file again."
+msgstr "暂存备份文件已过期，请重新选择备份文件。"
+
+msgid "Staged backup file expired, please upload again."
+msgstr "暂存备份文件已过期，请重新上传。"
+
+msgid "Hide KWall from the LuCI navigation menu? Bookmark the recovery URL first!"
+msgstr "确认从 LuCI 导航菜单中隐藏 KWall 入口吗？隐藏前请先收藏恢复访问链接！"
+
+msgid "Test Node / Chain Live"
+msgstr "实测当前节点 / 链路"
+
+msgid "Spinning up isolated test instance to verify handshake & exit IP..."
+msgstr "正在拉起隔离测试实例验证代理握手、往返耗时与真实落地出口 IP..."
+
+msgid "Landing Exit"
+msgstr "实测落地出口"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Connection test failed."
+msgstr "连接测试失败。"
+
+msgid "Handshake timed out through this chain."
+msgstr "经由该节点 / 链路的代理握手超时。"
+
+msgid "Temporary core failed to start; check TLS / protocol / port fields."
+msgstr "临时测试核心启动失败，请检查协议、端口或 TLS 参数是否填写完整。"
+
+msgid "Pre-save live chain testing supports Sing-Box and Xray nodes."
+msgstr "保存前实时节点 / 链式代理实测支持 Sing-Box 与 Xray 节点。"
+
+msgid "Select a Preproxy Node first."
+msgstr "请先选择前置代理节点。"
+
+msgid "Preproxy Node cannot point to itself."
+msgstr "前置代理节点不能指向自身。"
+
+msgid "Referenced Preproxy Node no longer exists (deleted by subscription update)."
+msgstr "所引用的前置代理节点已不存在（可能已被订阅更新移除），请重新绑定。"
+
+msgid "Select a Landing Node first."
+msgstr "请先选择落地节点。"
+
+msgid "Landing Node cannot point to itself."
+msgstr "落地节点不能指向自身。"
+
+msgid "Referenced Landing Node no longer exists (deleted by subscription update)."
+msgstr "所引用的落地节点已不存在（可能已被订阅更新移除），请重新绑定。"
+
+msgid "Preproxy Missing"
+msgstr "前置缺失"
+
+msgid "Landing"
+msgstr "落地"
+
+msgid "Landing Missing"
+msgstr "落地缺失"
+
+msgid "Selection Paused"
+msgstr "框选已冻结刷新"
+
+msgid "queued"
+msgstr "行待刷"
+
+msgid "Smart Import"
+msgstr "万能导入"
+
+msgid "Select Modules"
+msgstr "选择模块"
+
+msgid "Supports selective module restore (e.g. restore Shunt Rules only without overwriting nodes) and node merge/replace modes."
+msgstr "支持按模块勾选局部还原（例如仅恢复分流规则而不覆盖现有节点）以及节点合并/替换模式。"
+
+msgid "Modified"
+msgstr "已修改"
+
+msgid "unsaved setting(s)"
+msgstr "项未保存配置"
+
+msgid "Discard"
+msgstr "放弃更改"
+
+msgid "Confirm?"
+msgstr "确认？"
+
+msgid "Please choose"
+msgstr "请选择"
+
+msgid "Selected"
+msgstr "已选"
+
+msgid "Deleted"
+msgstr "已删除"
+
+msgid "Subscriptions & Overview"
+msgstr "订阅与概览"
+
+msgid "Edit Subscription"
+msgstr "编辑订阅"
+
+msgid "Delete Subscription"
+msgstr "删除订阅"
+
+msgid "Delete this subscription configuration?"
+msgstr "确认删除该订阅配置吗？"
+
+msgid "Delete this subscription configuration and its subscribed nodes"
+msgstr "确认一并删除该订阅配置及其所属订阅节点"
+
+msgid "Subscription saved."
+msgstr "订阅配置已保存。"
+
+msgid "Subscription deleted."
+msgstr "订阅已删除。"
+
+msgid "Invalid subscription section."
+msgstr "无效的订阅配置节。"
+
+msgid "e.g. Main Airport (leave blank to auto-extract)"
+msgstr "例如：主力机场（留空则自动从域名提取）"
+
+msgid "Auto Update Schedule"
+msgstr "定时自动更新"
+
+msgid "Manual Update Only"
+msgstr "仅手动更新"
+
+msgid "Every Day"
+msgstr "每天定时"
+
+msgid "Fixed Hour Interval"
+msgstr "按固定小时间隔"
+
+msgid "Update Time (HH:MM)"
+msgstr "更新时间（时:分）"
+
+msgid "Auto Isolate Private DNS (Recommended)"
+msgstr "自动隔离私有 DNS（推荐）"
+
+msgid "Ignore Subscription DNS"
+msgstr "忽略订阅下发 DNS"
+
+msgid "Exclude Keywords (one per line)"
+msgstr "排除关键字（每行一个）"
+
+msgid "Keep Only Keywords (one per line)"
+msgstr "仅保留关键字（每行一个）"
+
+msgid "Optional, e.g. Expire / Website / 5x"
+msgstr "可选，如：到期 / 官网 / 5x"
+
+msgid "Full Advanced Options"
+msgstr "打开完整高级选项"
+
+msgid "Save & Fetch Now"
+msgstr "保存并立即拉取"
+
+msgid "Quick Edit Node"
+msgstr "快速编辑节点"
+
+msgid "Full Protocol Settings"
+msgstr "打开完整协议参数"
+
+msgid "Close (Single Hop)"
+msgstr "关闭（单跳直出）"
+
+msgid "Preproxy Node (Transit -> This Landing Node)"
+msgstr "前置代理（中转节点 → 本落地节点）"
+
+msgid "Landing Node (This Transit -> Landing Exit)"
+msgstr "落地节点（本中转节点 → 目标落地出口）"
+
+msgid "Verifies handshake, RTT & real exit IP without restarting KWall"
+msgstr "免重启主服务，隔离实测握手延迟与真实落地 IP"
+
+msgid "Select a valid Preproxy Node (cannot point to itself)."
+msgstr "请选择有效的前置代理节点（不能指向自身）。"
+
+msgid "Select a valid Landing Node (cannot point to itself)."
+msgstr "请选择有效的落地节点（不能指向自身）。"
+
+msgid "Invalid port number."
+msgstr "端口号无效（需为 1–65535）。"
+
+msgid "Node does not exist."
+msgstr "目标节点不存在。"
+
+msgid "Node updated."
+msgstr "节点已保存更新。"
+
+msgid "Node updated & reloading active core smoothly…"
+msgstr "节点已更新，正在后台平滑重载活跃核心…"
+
+msgid "Node deleted."
+msgstr "节点已删除。"
+
+msgid "All nodes cleared."
+msgstr "已清空所有节点。"
+
+msgid "A local safety snapshot will be saved automatically before clearing."
+msgstr "清空前将自动生成一份本地安全快照供随时回滚。"
+
+msgid "Group updated."
+msgstr "节点分组已更新。"
+
+msgid "Duplicate nodes merged & cleaned."
+msgstr "重复节点已安全去重并重绑引用。"
+
+msgid "Nodes imported."
+msgstr "节点导入完成。"
+
+msgid "Simple Shunt Unified Takeover"
+msgstr "已由简洁分流统一接管"
+
+msgid "Traffic routing, Mainland acceleration & FakeDNS are managed centrally by Simple Shunt."
+msgstr "国内外流量分流、大陆网段加速与 FakeDNS 当前均由简洁分流集中托管。"
+
+msgid "Configure Shunt Rules"
+msgstr "配置分流规则"
+
+msgid "Ports & Base DNS"
+msgstr "展开端口与回退 DNS"
+
+msgid "Hide Ports & Base DNS"
+msgstr "收起端口与回退 DNS"
+
+msgid "Smart Import & One-Click Start"
+msgstr "万能导入与一键启动"
+
+msgid "KWall starting in background…"
+msgstr "KWall 正在后台启动核心…"
+
+msgid "KWall paused."
+msgstr "KWall 服务已暂停。"
+
+msgid "Reloading KWall core smoothly…"
+msgstr "正在后台平滑重载核心配置…"
+
+msgid "Click to locate related DNS setting"
+msgstr "点击定位并高亮对应的 DNS 配置项"
+
+msgid "Derived automatically in actual matching order from your active configuration (click any step to locate setting)"
+msgstr "按当前生效配置的真实匹配顺序自动推导（点击任意步骤可直接定位对应设置项）"
+
+msgid "Virtual Combo"
+msgstr "组合虚拟节点"
+
+msgid "Import a subscription or proxy link first so Simple Shunt rules have working outbound nodes."
+msgstr "请先导入机场订阅或节点分享链接，以便简洁分流规则绑定可用出站节点。"
+
+msgid "Latency"
+msgstr "按延迟"
+
+msgid "Sort candidates by cached latency"
+msgstr "按本地缓存测速延迟从低到高排列候选节点"
+
+msgid "Please select a backup file first."
+msgstr "请先选择要还原的 .tar.gz 备份文件。"
+
+msgid "Snapshot created."
+msgstr "已创建本地安全快照。"
+
+msgid "Snapshot deleted."
+msgstr "已删除本地快照。"
+
+msgid "Third-Party Kernel Accelerator Detected Alongside Standard TProxy"
+msgstr "检测到标准 TProxy 模式下同时启用了第三方内核流量加速模块"
+
+msgid "Basic connectivity is up, but SFE / NSS-ECM hooks below fw4 can hijack long-lived UDP/TProxy conntracks. If games or voice calls drop intermittently, switch Transparent Proxy Engine to 'TUN Hybrid' in Forwarding Settings."
+msgstr "当前基础连通正常，但绕过 fw4 挂载的 SFE / NSS-ECM 内核加速可能劫持长连接 UDP/TProxy 状态表；若游戏联机或语音通话偶发断流，建议在「转发配置」中将透明代理引擎切换为「TUN 混合模式」。"
+
+msgid "Leave blank to auto-negotiate modern Clash.Meta / Mihomo with automatic v2rayN fallback (Recommended)."
+msgstr "留空则全自动协商现代 Clash.Meta / Mihomo 并在受阻时自动降级 v2rayN 重试（强烈推荐）。"
+
+msgid "Leave blank to use BBR anti-loss congestion control by default (recommended for evening ISP UDP QoS); fill a value only to force Brutal fixed-rate sending."
+msgstr "留空默认启用 BBR 抗丢包拥塞控制（国内晚高峰抗运营商 UDP 限速推荐）；填写数值将强制切换为 Brutal 定速发包。"
+
+msgid "CAPTCHA"
+msgstr "人机验证"
+
+msgid "CN GeoIP"
+msgstr "送中IP"
+
+msgid "Shared exit IP triggered Google human verification; signed-in browser sessions are usually unaffected."
+msgstr "当前共享节点触发 Google 人机验证，浏览器已登录账号会话通常不受影响。"
+
+msgid "Exit IP is tagged as Mainland China in Google GeoIP: Gemini works when signed into a supported-region Google Account, while anonymous access is restricted."
+msgstr "节点 IP 被 Google 位置库标记为中国大陆（送中 IP）：浏览器登录非大陆归属地的 Google 账号仍可正常使用 Gemini，仅未登录访问或定位服务受限。"
+
+msgid "Check Netflix, Disney+, YouTube, ChatGPT, Claude, Gemini & TikTok unlock status"
+msgstr "按需探测当前节点对 Netflix、Disney+、YouTube、ChatGPT、Claude、Gemini 与 TikTok 的地区解锁状态及响应延迟"
+
+msgid "Kernel Direct Bypass"
+msgstr "内核直连放行"
+
+msgid "Proxy Traffic by Channel"
+msgstr "代理分流通道统计"
+
+msgid "Session Proxy Traffic"
+msgstr "本次会话代理流量"
+
+msgid "Active Proxy Connections"
+msgstr "活跃代理连接"
+
+msgid "No active proxy connections matched."
+msgstr "当前无匹配的活跃代理连接。"
+
+msgid "Live proxy connection inspection requires Sing-Box with Clash API enabled."
+msgstr "实时代理连接明细需主核心为启用 Clash API 的 Sing-Box；当前可使用「分流诊断」检测具体域名去向。"
+
+msgid "Applying configuration changes… %ds"
+msgstr "正在应用配置更改… %d 秒"
+
+msgid "minversion"
+msgstr "最低 TLS 版本"
+
+msgid "Independently maintained by kiddin9 (Kwrt), based on PassWall and unaffiliated with the official PassWall project."
+msgstr "由 kiddin9 (Kwrt) 独立维护（基于 PassWall 开发，与 PassWall 官方项目无隶属关系）"
+
+msgid "Report Issue"
+msgstr "问题反馈"
+
+msgid "Device Access Control"
+msgstr "设备访问控制"
+
+msgid "Device Control"
+msgstr "设备控制"
+
+msgid "Device Rules"
+msgstr "设备规则"
+
+msgid "Any LAN Device"
+msgstr "任意局域网设备"
+
+msgid "Kernel LAN Access Mode & Shunt Linkage"
+msgstr "局域网内核访问模式与分流联动"
+
+msgid "Netfilter L2/L3 kernel controls execute at wire speed with zero extra core processes, preserving fw4 Flow Offloading and native NAT1 for bypassed devices while linking seamlessly with Simple Shunt per-device outbounds."
+msgstr "Netfilter L2/L3 内核级访问控制以线速零额外进程执行：绕过设备可完整保留 fw4 流量卸载加速与原生 NAT1，同时与「简洁分流」单设备出站策略双向无缝联动。"
+
+msgid "Loading LAN devices..."
+msgstr "正在加载局域网设备..."
+
+msgid "Shunt Pipeline"
+msgstr "分流管线"
+
+msgid "Refresh Devices"
+msgstr "刷新设备"
+
+msgid "Default Takeover · Blacklist Kernel Bypass"
+msgstr "全屋默认接管 · 黑名单内核直通（推荐）"
+
+msgid "All LAN devices enter transparent proxy / Simple Shunt by default. Set NAS, PT boxes, or IoT cameras to 'Kernel Direct Bypass' below for zero core traversal, hardware offload, and native NAT1."
+msgstr "局域网设备默认进入透明代理与简洁分流管线；将下方 NAS、PT 下载机或监控 IoT 设为「内核直通绕过」即可实现零核心穿透、满速硬件卸载与原生 NAT1。"
+
+msgid "Whitelist Proxy Mode · Selected Devices Only"
+msgstr "白名单代理模式 · 仅指定设备接管"
+
+msgid "Whitelist Proxy Mode"
+msgstr "设备白名单模式"
+
+msgid "Kernel Device Rules"
+msgstr "内核设备控制"
+
+msgid "All household/office devices (TVs, guests, IoT) stay 100% direct in kernel without DNS hijacking; only devices explicitly allowed or bound to a Shunt Outbound below enter KWall."
+msgstr "全屋设备（电视、访客、老人手机、智能家居）默认在内核层 100% 原生直通且不劫持 53 DNS；仅下方显式放行或绑定分流出口的设备进入 KWall。"
+
+msgid "LAN Device Policy Matrix"
+msgstr "局域网设备策略全景表"
+
+msgid "All Devices"
+msgstr "全部设备"
+
+msgid "Configured Only"
+msgstr "仅已配置策略"
+
+msgid "Kernel Bypass / Exempt"
+msgstr "内核直通 / 端口豁免"
+
+msgid "Shunt Outbound"
+msgstr "核心分流出口"
+
+msgid "Search hostname, IP, or MAC..."
+msgstr "搜索主机名、IP 或 MAC..."
+
+msgid "Device / Hostname"
+msgstr "设备 / 主机名"
+
+msgid "IP / MAC Identifier"
+msgstr "IP / MAC 标识"
+
+msgid "Effective Kernel → Shunt Path"
+msgstr "当前生效链路（内核层 → 分流层）"
+
+msgid "Unified Policy (Instant Hot-Apply)"
+msgstr "统一设备策略（秒级热生效）"
+
+msgid "Unified Policy"
+msgstr "统一设备策略"
+
+msgid "Scanning LAN DHCP & ARP tables..."
+msgstr "正在扫描局域网 DHCP 与 ARP 设备表..."
+
+msgid "Add Offline Device / Subnet"
+msgstr "添加离线设备 / 子网段"
+
+msgid "MAC, IPv4/IPv6, or CIDR"
+msgstr "MAC、IPv4/IPv6 或 CIDR 网段"
+
+msgid "Remark (e.g. NAS / PS5)"
+msgstr "备注（如 群晖 NAS / PS5）"
+
+msgid "Add & Apply"
+msgstr "添加并应用"
+
+msgid "Not Whitelisted (Kernel Direct)"
+msgstr "未加白（默认内核直通）"
+
+msgid "Allow Proxy (Follow Global / Shunt)"
+msgstr "允许代理（跟随全局 / 默认分流）"
+
+msgid "Allow Web (80,443) · High Ports Direct (NAT1)"
+msgstr "允许 Web (80,443) · 高端口内核直通 (保 NAT1)"
+
+msgid "Follow Global / Default Shunt"
+msgstr "跟随全局 / 默认分流"
+
+msgid "Kernel Direct Bypass (NAS / PT / IoT)"
+msgstr "内核直通绕过（NAS / PT / IoT 零穿透）"
+
+msgid "Kernel Direct"
+msgstr "内核直通"
+
+msgid "Gaming Port Bypass (Proxy 80,443 · UDP Direct)"
+msgstr "联机高端口直通（仅代理 80,443 · UDP 直通）"
+
+msgid "Gaming Port Bypass"
+msgstr "联机高端口直通"
+
+msgid "Whitelist + Pin Simple Shunt Outbound"
+msgstr "加入白名单 + 指定简洁分流出口"
+
+msgid "Simple Shunt Device Outbound (Zero Extra RAM)"
+msgstr "简洁分流指定出口（单核零额外内存）"
+
+msgid "Whitelisted"
+msgstr "已加白"
+
+msgid "Default Shunt / Global"
+msgstr "默认分流 / 全局"
+
+msgid "Default Shunt"
+msgstr "默认分流"
+
+msgid "Kernel Direct (Unwhitelisted)"
+msgstr "内核零穿透直通（未加白）"
+
+msgid "Kernel Direct Bypass (FlowOffload / NAT1)"
+msgstr "内核零穿透直通（硬件卸载 / NAT1）"
+
+msgid "Simple Shunt is not currently selected as the active global node"
+msgstr "当前全局主节点尚未切换为「简洁分流」模式"
+
+msgid "Enable Simple Shunt"
+msgstr "去启用简洁分流"
+
+msgid "Kernel bypass takes precedence before traffic reaches this Simple Shunt rule"
+msgstr "内核直通优先于核心分流执行，该设备流量不会进入此分流规则"
+
+msgid "Shunt Rule Shadowed"
+msgstr "分流规则被内核直通覆盖"
+
+msgid "LAN Devices"
+msgstr "在线设备"
+
+msgid "Port Exempt"
+msgstr "端口豁免"
+
+msgid "Shunt Device Rules"
+msgstr "核心设备分流"
+
+msgid "No matching LAN devices found."
+msgstr "未找到匹配的局域网设备。"
+
+msgid "Online in DHCP/ARP"
+msgstr "在线设备（DHCP / ARP）"
+
+msgid "Configured Offline Rule"
+msgstr "已配置的离线设备 / 网段规则"
+
+msgid "Proxied TCP"
+msgstr "代理 TCP"
+
+msgid "Proxied UDP"
+msgstr "代理 UDP"
+
+msgid "Empty = All Direct"
+msgstr "留空 = 全部直通"
+
+msgid "Save Ports"
+msgstr "保存端口"
+
+msgid "Access mode updated"
+msgstr "局域网接入模式已热更新"
+
+msgid "Failed to load LAN devices"
+msgstr "加载局域网设备列表失败"
+
+msgid "LAN device list refreshed"
+msgstr "局域网设备列表已刷新"
+
+msgid "Switched to Whitelist Proxy Mode (unwhitelisted LAN devices stay 100% direct in kernel)."
+msgstr "已切换为白名单代理模式（未加白设备在内核层 100% 原生直通，零重启生效）。"
+
+msgid "Switched to Default Takeover + Blacklist Kernel Bypass Mode."
+msgstr "已切换为全屋默认接管 + 黑名单内核直通模式（零重启生效）。"
+
+msgid "Removed from Whitelist (Kernel Direct)"
+msgstr "已移出白名单（恢复内核直通）"
+
+msgid "Whitelisted (Follow Default Shunt)"
+msgstr "已加入代理白名单（跟随默认分流）"
+
+msgid "Whitelist (%d) · %d shunt rules"
+msgstr "白名单 (%d 台) · %d 条分流"
+
+msgid "%d kernel bypass · %d shunt rules"
+msgstr "%d 台内核直通 · %d 条分流"
+
+msgid "Selected device is currently bypassed by Kernel Access Control; auto-allow it in firewall upon save so this shunt rule takes effect"
+msgstr "所选设备当前处于内核直通/未加白状态；保存时自动在内核防火墙放行该设备，确保此分流规则立即生效"
+
+msgid "Kernel Bypassed"
+msgstr "内核直通中"
+
+msgid "Control whether LAN client devices enter transparent proxy. To allow only specific devices while keeping all others 100% direct in kernel, keep this enabled and switch to Whitelist Proxy Mode in Device Access Control."
+msgstr "控制局域网客户端设备是否启用透明代理。若只需让指定设备走代理、其余设备 100% 内核直通，请保持此项开启并前往「设备访问控制」切换为白名单代理模式。"

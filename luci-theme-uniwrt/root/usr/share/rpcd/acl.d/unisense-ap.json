@@ -11,5 +11,19 @@
 				"unisense.ap": [ "names" ]
 			}
 		}
+	},
+	"unisense-ap-manage": {
+		"description": "UniSense firewall, when managing is allowed: Wi-Fi settings, blocking devices, restart",
+		"read": {
+			"ubus": {
+				"unisense.ap": [ "wifi" ],
+				"iwinfo": [ "info", "freqlist", "txpowerlist", "scan", "survey" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"unisense.ap": [ "wifi_set", "wifi_keep", "wifi_undo", "wifi_key", "block", "kick", "reboot" ]
+			}
+		}
 	}
 }

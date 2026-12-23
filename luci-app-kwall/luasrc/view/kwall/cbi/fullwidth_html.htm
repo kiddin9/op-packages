@@ -1,0 +1,5 @@
+<div class="cbi-value pw-cbi-fullwidth" id="cbi-<%=self.config.."-"..section.."-"..self.option%>" data-index="<%=self.index%>" data-depends="<%=pcdata(self:deplist2json(section))%>">
+	<div class="pw-cbi-fullwidth-inner">
+		<%=self:cfgvalue(section) or ""%>
+	</div>
+</div>

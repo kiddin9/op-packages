@@ -1,1845 +1,284 @@
 <%
 local map = self.map
 local api = map.api
-local xml = require "luci.xml"
-local section_tag = api.is_js_luci() and "div" or "fieldset"
-
-local init_normal_count = 0
-map:foreach("nodes", function(n)
-	if not (n.protocol and n.protocol:find("^_")) and n.address and n.address ~= "" then
-		init_normal_count = init_normal_count + 1
-	end
-end)
-
-local init_enabled = map:get("@global[0]", "enabled") == "1"
-local init_node_id = map:get("@global[0]", "node") or ""
-local init_node_label = translate("Not Set")
-local init_is_shunt = false
-local init_fo_enabled = map:get("@global[0]", "failover_enable") == "1"
-if init_node_id ~= "" then
-	local nsec = map:get(init_node_id)
-	if nsec then
-		init_is_shunt = (nsec.protocol == "_shunt")
-		if init_is_shunt then
-			local s_title = translate("Simple Shunt")
-			local eff_def = nsec.default_node
-			if not eff_def or eff_def == "" then
-				local ok, s_util = pcall(require, "luci.passwall.util_simple_shunt")
-				if ok and s_util then
-					eff_def = s_util.get_effective_default_node(nsec)
-				end
-			end
-			local sub_label = ""
-			if eff_def == "_direct" then
-				sub_label = translate("Direct Connection")
-			elseif eff_def == "_blackhole" then
-				sub_label = translate("Blackhole (Block)")
-			elseif eff_def and eff_def ~= "" then
-				local dsec = map:get(eff_def)
-				sub_label = (dsec and (api.get_node_remarks(dsec) or dsec.remarks)) or eff_def
-			end
-			init_node_label = s_title .. (sub_label ~= "" and (" → " .. sub_label) or "")
-		else
-			init_node_label = api.get_node_remarks(nsec) or nsec.remarks or init_node_id
-		end
-	end
-end
-local init_is_rh = api.is_returnhome_mode()
-local init_mode_badge = ""
-if init_node_id ~= "" then
-	if init_is_shunt then
-		local nsec = map:get(init_node_id)
-		if init_is_rh then
-			init_mode_badge = translate("Return-to-China Scenario")
-		elseif nsec and nsec.simple_takeover == "0" then
-			init_mode_badge = translate("Hybrid Shunt")
-		end
-	else
-		local chn_m = map:get("@global[0]", "chn_list") or (init_is_rh and "proxy" or "direct")
-		local tcp_m = map:get("@global[0]", "tcp_proxy_mode") or (init_is_rh and "disable" or "proxy")
-		if init_is_rh then
-			init_mode_badge = (chn_m == "0" and tcp_m ~= "disable") and translate("Global Return-to-China") or translate("Mainland China Only")
-		else
-			if chn_m == "0" and tcp_m == "disable" then
-				init_mode_badge = translate("GFW List Only")
-			elseif chn_m == "0" and tcp_m ~= "disable" then
-				init_mode_badge = translate("Global Proxy")
-			else
-				init_mode_badge = translate("Bypass Mainland China")
-			end
-		end
-	end
-end
-local init_route_href = api.url("node_list")
-local init_route_tip = translate("Node Manage")
-if init_is_shunt then
-	init_route_href = api.url("simple_shunt")
-	init_route_tip = translate("Open Simple Shunt")
-end
 -%>
 
 <style>
-	.pw-bar-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px 12px;
-	}
-	.pw-bar-top {
-		flex-wrap: wrap;
-	}
-	.pw-bar-net {
-		flex-wrap: nowrap;
-		margin-top: 10px;
-		padding-top: 10px;
-		border-top: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
-	}
-	.pw-status-left {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 7px 10px;
-		min-width: 0;
-		flex: 1 1 auto;
-	}
-	.pw-daemon-group {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		flex-shrink: 0;
-	}
-	.pw-daemon {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		padding: 2px 9px;
-		border-radius: 999px;
-		font-size: 11.5px;
-		font-weight: 600;
-		line-height: 1.45;
-		letter-spacing: 0.02em;
-		user-select: none;
-		transition: background 0.18s ease, color 0.18s ease;
-	}
-	.pw-daemon .pw-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: currentColor;
-		flex-shrink: 0;
-	}
-	.pw-daemon.is-on {
-		background: rgba(22, 163, 74, 0.14);
-		color: #15803d;
-	}
-	.pw-daemon.is-wait {
-		background: rgba(217, 119, 6, 0.15);
-		color: #b45309;
-	}
-	.pw-daemon.is-off {
-		background: rgba(239, 68, 68, 0.14);
-		color: #dc2626;
-	}
-	.pw-daemon.is-idle {
-		background: rgba(148, 163, 184, 0.16);
-		color: #64748b;
-	}
-	.pw-vsep {
-		width: 1px;
-		height: 14px;
-		background: rgba(148, 163, 184, 0.35);
-		flex-shrink: 0;
-	}
-	.pw-outbound-wrap {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-		font-size: 13px;
-		line-height: 1.45;
-		min-width: 0;
-	}
-	.pw-outbound-lbl {
-		opacity: 0.72;
-		white-space: nowrap;
-		flex-shrink: 0;
-	}
-	.pw-outbound-val {
-		font-weight: 600;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		max-width: 420px;
-	}
-	.pw-liveswitch-pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		padding: 2px 9px;
-		border-radius: 999px;
-		font-size: 11.5px;
-		font-weight: 600;
-		line-height: 1.45;
-		cursor: pointer;
-		border: 1px solid color-mix(in srgb, var(--pw-accent, #3b82f6) 38%, transparent);
-		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 10%, transparent);
-		color: var(--pw-accent, #2563eb);
-		transition: background 0.15s ease, border-color 0.15s ease;
-		white-space: nowrap;
-	}
-	.pw-liveswitch-pill:hover,
-	.pw-liveswitch-pill.is-open {
-		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 18%, transparent);
-		border-color: var(--pw-accent, #3b82f6);
-	}
-	.pw-ctrl-actions {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-		flex-shrink: 0;
-	}
-	.pw-ctrl-actions .cbi-button {
-		margin: 0 !important;
-	}
-	.pw-ip-capsule {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		flex: 0 1 auto;
-		min-width: 0;
-		overflow: hidden;
-		padding: 4px 10px 4px 7px;
-		border-radius: 7px;
-		border: 1px solid var(--pw-sub-border, rgba(148, 163, 184, 0.24));
-		background: var(--pw-sub-surface, rgba(148, 163, 184, 0.06));
-		cursor: pointer;
-		font-size: 12.5px;
-		line-height: 1.4;
-		transition: background 0.15s ease, border-color 0.15s ease;
-	}
-	.pw-ip-capsule:hover {
-		background: var(--pw-sub-surface-hover, rgba(148, 163, 184, 0.13));
-		border-color: rgba(148, 163, 184, 0.4);
-	}
-	.pw-flag {
-		width: 22px;
-		height: 16px;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		flex-shrink: 0;
-		border-radius: 3px;
-		overflow: hidden;
-	}
-	.pw-flag img {
-		width: 100%;
-		height: 100%;
-		object-fit: cover;
-		display: block;
-	}
-	.pw-flag-txt {
-		display: none;
-		width: 100%;
-		height: 100%;
-		align-items: center;
-		justify-content: center;
-		font-size: 10px;
-		font-weight: 700;
-		letter-spacing: 0.02em;
-		border-radius: 3px;
-		background: rgba(100, 116, 139, 0.18);
-		color: #334155;
-		user-select: none;
-	}
-	.pw-ip-addr {
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		white-space: nowrap;
-		flex-shrink: 0;
-	}
-	.pw-ip-geo {
-		opacity: 0.75;
-		flex: 0 1 auto;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.pw-ip-geo:empty {
-		display: none;
-	}
-	.pw-ip-refresh {
-		font-size: 12px;
-		opacity: 0.55;
-		flex-shrink: 0;
-		display: inline-block;
+/*!
+Pure v1.0.1
+Copyright 2013 Yahoo!
+Licensed under the BSD License.
+https://github.com/pure-css/pure/blob/master/LICENSE.md
+*/
+.pure-g{letter-spacing:-.31em;text-rendering:optimizespeed;font-family:FreeSans,Arimo,"Droid Sans",Helvetica,Arial,sans-serif;display:-webkit-box;display:-webkit-flex;display:-ms-flexbox;display:flex;-webkit-box-orient:horizontal;-webkit-box-direction:normal;-webkit-flex-flow:row wrap;-ms-flex-flow:row wrap;flex-flow:row wrap;-webkit-align-content:flex-start;-ms-flex-line-pack:start;align-content:flex-start}@media all and (-ms-high-contrast:none),(-ms-high-contrast:active) {table .pure-g{display:block}}.opera-only :-o-prefocus,.pure-g{word-spacing:-.43em}.pure-u{display:inline-block;zoom:1;letter-spacing:normal;word-spacing:normal;vertical-align:top;text-rendering:auto}.pure-g [class*=pure-u]{font-family:-apple-system,BlinkMacSystemFont,sans-serif}.pure-u-1,.pure-u-1-1,.pure-u-1-12,.pure-u-1-2,.pure-u-1-24,.pure-u-1-3,.pure-u-1-4,.pure-u-1-5,.pure-u-1-6,.pure-u-1-8,.pure-u-10-24,.pure-u-11-12,.pure-u-11-24,.pure-u-12-24,.pure-u-13-24,.pure-u-14-24,.pure-u-15-24,.pure-u-16-24,.pure-u-17-24,.pure-u-18-24,.pure-u-19-24,.pure-u-2-24,.pure-u-2-3,.pure-u-2-5,.pure-u-20-24,.pure-u-21-24,.pure-u-22-24,.pure-u-23-24,.pure-u-24-24,.pure-u-3-24,.pure-u-3-4,.pure-u-3-5,.pure-u-3-8,.pure-u-4-24,.pure-u-4-5,.pure-u-5-12,.pure-u-5-24,.pure-u-5-5,.pure-u-5-6,.pure-u-5-8,.pure-u-6-24,.pure-u-7-12,.pure-u-7-24,.pure-u-7-8,.pure-u-8-24,.pure-u-9-24{display:inline-block;zoom:1;letter-spacing:normal;word-spacing:normal;vertical-align:top;text-rendering:auto}.pure-u-1-24{width:4.1667%}.pure-u-1-12,.pure-u-2-24{width:8.3333%}.pure-u-1-8,.pure-u-3-24{width:12.5%}.pure-u-1-6,.pure-u-4-24{width:16.6667%}.pure-u-1-5{width:20%}.pure-u-5-24{width:20.8333%}.pure-u-1-4,.pure-u-6-24{width:25%}.pure-u-7-24{width:29.1667%}.pure-u-1-3,.pure-u-8-24{width:33.3333%}.pure-u-3-8,.pure-u-9-24{width:37.5%}.pure-u-2-5{width:40%}.pure-u-10-24,.pure-u-5-12{width:41.6667%}.pure-u-11-24{width:45.8333%}.pure-u-1-2,.pure-u-12-24{width:50%}.pure-u-13-24{width:54.1667%}.pure-u-14-24,.pure-u-7-12{width:58.3333%}.pure-u-3-5{width:60%}.pure-u-15-24,.pure-u-5-8{width:62.5%}.pure-u-16-24,.pure-u-2-3{width:66.6667%}.pure-u-17-24{width:70.8333%}.pure-u-18-24,.pure-u-3-4{width:75%}.pure-u-19-24{width:79.1667%}.pure-u-4-5{width:80%}.pure-u-20-24,.pure-u-5-6{width:83.3333%}.pure-u-21-24,.pure-u-7-8{width:87.5%}.pure-u-11-12,.pure-u-22-24{width:91.6667%}.pure-u-23-24{width:95.8333%}.pure-u-1,.pure-u-1-1,.pure-u-24-24,.pure-u-5-5{width:100%}
+	.block {
+		margin: 0.5rem;
+		padding: 0;
+		font-weight: normal;
+		font-style: normal;
 		line-height: 1;
+		font-family: inherit;
+		min-width: inherit;
+		overflow-x: auto;
+		overflow-y: hidden;
+		border: 1px solid rgba(0,0,0,.05);
+		border-radius: .375rem;
+		box-shadow: 0 0 2rem 0 rgba(136,152,170,.15);
 	}
-	@keyframes pw-spin {
-		to { transform: rotate(360deg); }
+	.img-con {
+		margin: 1rem;
+
 	}
-	.pw-ip-capsule.is-loading .pw-ip-refresh {
-		animation: pw-spin 0.8s linear infinite;
-		opacity: 0.9;
+	.green {
+		font-size:.9rem;
+		color: #2dce89;
 	}
-	.pw-probe-group {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 5px;
-		flex-shrink: 0;
+	.red {
+		font-size:.9rem;
+		color: #fb6340;
 	}
-	.pw-probe-chip {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		padding: 4px 9px;
-		border-radius: 7px;
-		border: 1px solid var(--pw-sub-border, rgba(148, 163, 184, 0.24));
-		background: var(--pw-sub-surface, rgba(148, 163, 184, 0.06));
-		color: inherit;
-		font-size: 12px;
-		line-height: 1.4;
-		cursor: pointer;
-		transition: background 0.15s ease, border-color 0.15s ease;
-		margin: 0;
+	.yellow {
+		font-size:.9rem;
+		color: #fb9a05;
 	}
-	.pw-probe-chip:hover {
-		background: var(--pw-sub-surface-hover, rgba(148, 163, 184, 0.14));
-		border-color: rgba(148, 163, 184, 0.42);
+	.block img {
+		width: 48px;
+		height: auto;
+		/* float:right; */
 	}
-	.pw-probe-ico {
-		width: 13px;
-		height: 13px;
-		flex-shrink: 0;
-		display: block;
-	}
-	.pw-probe-name {
-		font-weight: 500;
-		white-space: nowrap;
-	}
-	.pw-probe-val {
+	.block h4 {
+		font-size: .8125rem;
 		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		opacity: 0.52;
-		white-space: nowrap;
-	}
-	.pw-probe-val.is-busy {
-		opacity: 0.95;
-		color: var(--pw-accent, #3b82f6);
-	}
-	.pw-probe-val.is-ok {
-		opacity: 1;
-		color: #16a34a;
-	}
-	.pw-probe-val.is-warn {
-		opacity: 1;
-		color: #d97706;
-	}
-	.pw-probe-val.is-err {
-		opacity: 1;
-		color: #dc2626;
-	}
-	.pw-probe-group .pw-probe-all-btn {
-		margin: 0 !important;
-	}
-	.pw-quickstart,
-	.pw-liveswitch-drawer {
-		margin-top: 10px;
-		padding: 12px 14px;
-		border-radius: 8px;
-		border: 1px solid color-mix(in srgb, var(--pw-accent, #3b82f6) 35%, transparent);
-		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 5%, transparent);
-	}
-	.pw-quickstart-head,
-	.pw-ls-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px 12px;
-		margin-bottom: 8px;
-	}
-	.pw-quickstart-title,
-	.pw-ls-title {
-		font-size: 13.5px;
-		font-weight: 700;
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-	}
-	.pw-ls-toolbar {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-	}
-	.pw-ls-search {
-		width: 200px !important;
-		min-width: 140px !important;
-		max-width: 100% !important;
-		margin: 0 !important;
-		font-size: 12.5px !important;
-	}
-	.pw-ls-sec-lbl {
-		font-size: 12px;
-		font-weight: 700;
-		opacity: 0.78;
-		margin: 8px 0 6px 0;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 6px;
-	}
-	.pw-ls-node-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
-		gap: 6px;
-		max-height: 215px;
-		overflow-y: auto;
-		padding-right: 2px;
-	}
-	.pw-ls-tile {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 6px;
-		padding: 6px 10px;
-		border-radius: 7px;
-		border: 1px solid rgba(127, 127, 127, 0.24);
-		background: rgba(127, 127, 127, 0.05);
-		color: inherit;
-		cursor: pointer;
-		text-align: left;
-		font-size: 12.5px;
-		line-height: 1.35;
-		transition: background 0.14s ease, border-color 0.14s ease;
-		min-width: 0;
-	}
-	.pw-ls-tile:hover {
-		background: rgba(127, 127, 127, 0.12);
-		border-color: rgba(127, 127, 127, 0.42);
-	}
-	.pw-ls-tile.is-active {
-		border-color: var(--pw-accent, #2563eb);
-		background: color-mix(in srgb, var(--pw-accent, #2563eb) 13%, transparent);
-		font-weight: 600;
-	}
-	.pw-ls-tile-main {
-		min-width: 0;
-		flex: 1 1 auto;
-		overflow: hidden;
-	}
-	.pw-ls-tile-name {
-		display: block;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.pw-ls-tile-sub {
-		display: block;
-		font-size: 11px;
-		opacity: 0.65;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.pw-ls-rtt {
-		font-size: 11px;
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		padding: 1px 6px;
-		border-radius: 999px;
-		background: rgba(127, 127, 127, 0.12);
-		flex-shrink: 0;
-	}
-	.pw-ls-rtt.is-fast {
-		color: #15803d;
-		background: rgba(22, 163, 74, 0.14);
-	}
-	.pw-ls-rtt.is-mid {
-		color: #b45309;
-		background: rgba(217, 119, 6, 0.15);
-	}
-	.pw-ls-rule-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-		gap: 8px;
-		margin-top: 6px;
-		max-height: 260px;
-		overflow-y: auto;
-		padding-right: 2px;
-	}
-	.pw-ls-rule-card {
-		display: flex;
-		flex-direction: column;
-		gap: 5px;
-		padding: 8px 10px;
-		border-radius: 7px;
-		border: 1px solid rgba(127, 127, 127, 0.22);
-		background: rgba(127, 127, 127, 0.05);
-		min-width: 0;
-	}
-	.pw-ls-rule-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 6px;
-		min-width: 0;
-	}
-	.pw-ls-rule-name {
-		font-size: 12.5px;
-		font-weight: 600;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.pw-ls-rule-sum {
-		font-size: 11px;
-		opacity: 0.68;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.pw-ls-rule-card select.cbi-input-select {
-		width: 100% !important;
-		max-width: 100% !important;
-		min-width: 0 !important;
-		margin: 0 !important;
-		font-size: 12px;
-	}
-	.pw-ls-toast {
-		font-size: 11.5px;
-		font-weight: 600;
-		padding: 2px 9px;
-		border-radius: 999px;
-		background: rgba(22, 163, 74, 0.14);
-		color: #15803d;
-	}
-	.pw-quickstart-desc {
-		font-size: 12px;
-		opacity: 0.85;
-		margin-bottom: 8px;
-		line-height: 1.5;
-	}
-	.pw-quickstart textarea.cbi-input-textarea {
-		width: 100%;
-		box-sizing: border-box;
-		min-height: 76px;
-		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 12.5px;
-		margin-bottom: 8px;
-	}
-	.pw-quickstart-foot {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-	}
-	.pw-quickstart-opts {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 10px 14px;
-		font-size: 12.5px;
-	}
-	.pw-quickstart-opts input.cbi-input-text {
-		width: 140px !important;
-		min-width: 100px !important;
+		margin: 1rem 0rem 1rem 1rem;
+		color:#8898aa!important;
+		line-height: 1.8em;
+		min-height: 48px;
+		border-radius: 12.375px;
 	}
 
-	html[data-darkmode="true"] .pw-daemon.is-on,
-	html[data-pw-dark="1"] .pw-daemon.is-on,
-	html[data-darkmode="true"] .pw-ls-rtt.is-fast,
-	html[data-pw-dark="1"] .pw-ls-rtt.is-fast,
-	html[data-darkmode="true"] .pw-ls-toast,
-	html[data-pw-dark="1"] .pw-ls-toast {
-		background: rgba(34, 197, 94, 0.18);
-		color: #4ade80;
-	}
-	html[data-darkmode="true"] .pw-daemon.is-wait,
-	html[data-pw-dark="1"] .pw-daemon.is-wait,
-	html[data-darkmode="true"] .pw-ls-rtt.is-mid,
-	html[data-pw-dark="1"] .pw-ls-rtt.is-mid {
-		background: rgba(245, 158, 11, 0.2);
-		color: #fbbf24;
-	}
-	html[data-darkmode="true"] .pw-daemon.is-off,
-	html[data-pw-dark="1"] .pw-daemon.is-off {
-		background: rgba(248, 113, 113, 0.18);
-		color: #f87171;
-	}
-	html[data-darkmode="true"] .pw-daemon.is-idle,
-	html[data-pw-dark="1"] .pw-daemon.is-idle {
-		background: rgba(148, 163, 184, 0.18);
-		color: #94a3b8;
-	}
-	html[data-darkmode="true"] .pw-liveswitch-pill,
-	html[data-pw-dark="1"] .pw-liveswitch-pill {
-		color: #60a5fa;
-		border-color: rgba(96, 165, 250, 0.36);
-		background: rgba(96, 165, 250, 0.14);
-	}
-	html[data-darkmode="true"] .pw-flag-txt,
-	html[data-pw-dark="1"] .pw-flag-txt {
-		background: rgba(148, 163, 184, 0.24);
-		color: #f1f5f9;
-	}
-	html[data-darkmode="true"] .pw-probe-val.is-ok,
-	html[data-pw-dark="1"] .pw-probe-val.is-ok {
-		color: #4ade80;
-	}
-	html[data-darkmode="true"] .pw-probe-val.is-warn,
-	html[data-pw-dark="1"] .pw-probe-val.is-warn {
-		color: #fbbf24;
-	}
-	html[data-darkmode="true"] .pw-probe-val.is-err,
-	html[data-pw-dark="1"] .pw-probe-val.is-err {
-		color: #f87171;
+	.check {
+		cursor: pointer;
 	}
 
-	@media screen and (max-width: 860px) {
-		.pw-bar-net {
-			flex-wrap: wrap;
-		}
-		.pw-ip-capsule {
-			max-width: 100%;
-		}
-		.pw-probe-group {
-			justify-content: flex-start;
-		}
-	}
 	@media screen and (max-width: 720px) {
-		.pw-vsep {
-			display: none;
+		.block {
+			margin: 0.2rem;
 		}
-		.pw-outbound-val {
-			max-width: 220px;
+		.pure-u-1-4 {
+			width: 50%;
+		}
+		.pure-u-1-2 {
+			width: 100%;
+		}
+		.block h4 {
+			margin: 1rem 0rem 1rem 0.5rem;
 		}
 	}
-	.pw-mode-badge {
-		padding: 1px 8px;
-		border-radius: 999px;
-		font-size: 11px;
-		font-weight: 600;
-		background: rgba(100, 116, 139, 0.13);
-		color: #475569;
-		text-decoration: none !important;
-		white-space: nowrap;
-		cursor: pointer;
+
+	@media screen and (max-width: 480px) {
+		.img-con {
+			margin: 1.5rem 0.5rem;
+		}
+		.block img {
+			width: 36px;
+		}
 	}
-	.pw-mode-badge.is-rh {
-		background: rgba(139, 92, 246, 0.13);
-		color: #7c3aed;
-	}
-	html[data-darkmode="true"] .pw-mode-badge,
-	html[data-pw-dark="1"] .pw-mode-badge {
-		background: rgba(148, 163, 184, 0.18);
-		color: #cbd5e1;
-	}
-	html[data-darkmode="true"] .pw-mode-badge.is-rh,
-	html[data-pw-dark="1"] .pw-mode-badge.is-rh {
-		background: rgba(167, 139, 250, 0.2);
-		color: #c4b5fd;
-	}
+
 </style>
 
-<<%=section_tag%> id="_passwall_status_fieldset" class="cbi-section">
-	<div class="cbi-section-node pw-pad-node">
-		<%=api.get_singbox_version_alert_html() or ""%>
-		<div class="pw-bar-row pw-bar-top">
-			<div class="pw-status-left">
-				<div class="pw-daemon-group">
-					<span id="status_tcp" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="TCP: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
-						<span class="pw-dot"></span>TCP
-					</span>
-					<span id="status_udp" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="UDP: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
-						<span class="pw-dot"></span>UDP
-					</span>
-					<span id="status_dns" class="pw-daemon <%=init_enabled and 'is-wait' or 'is-idle'%>" title="DNS: <%=init_enabled and translate('Starting / Standby') or translate('NOT RUNNING')%>">
-						<span class="pw-dot"></span>DNS
-					</span>
+<fieldset id="_passwall_status_fieldset" class="cbi-section">
+	<legend>
+		<%:Running Status%>
+	</legend>
+	<div class="pure-g status">
+		<div class="pure-u-1-4">
+			<div class="block pure-g">
+				<div class="pure-u-1-3">
+					<div class="img-con">
+						<img src='data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4NCjxzdmcgdmVyc2lvbj0iMS4xIiBpZD0iTGF5ZXJfMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayIgeD0iMHB4IiB5PSIwcHgiDQoJIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiBzdHlsZT0iZW5hYmxlLWJhY2tncm91bmQ6bmV3IDAgMCA1MTIgNTEyOyIgeG1sOnNwYWNlPSJwcmVzZXJ2ZSI+DQo8c3R5bGUgdHlwZT0idGV4dC9jc3MiPg0KCS5zdDB7ZmlsbDojMjBiOGQ0O30NCgkuc3Qxe2ZpbGw6I0ZGRkZGRjt9DQoJLnN0MntmaWxsOiNEMkU1RjE7fQ0KCS5zdDN7ZmlsbDojQjVDRkU0O30NCjwvc3R5bGU+DQo8Zz4NCgk8Y2lyY2xlIGNsYXNzPSJzdDAiIGN4PSIyNTYiIGN5PSIyNTYiIHI9IjI1NiIvPg0KCTxwYXRoIGNsYXNzPSJzdDEiIGQ9Ik0zODAuNiwxNDcuM2wtNDUuNywyMzAuNWMwLDAtNi40LDE2LTI0LDguM2wtMTA1LjUtODAuOUwxNjcsMjg2LjdsLTY0LjYtMjEuN2MwLDAtOS45LTMuNS0xMC45LTExLjINCgkJYy0xLTcuNywxMS4yLTExLjgsMTEuMi0xMS44bDI1Ni44LTEwMC43QzM1OS41LDE0MS4yLDM4MC42LDEzMS45LDM4MC42LDE0Ny4zIi8+DQoJPHBhdGggY2xhc3M9InN0MiIgZD0iTTE5Ny4yLDM3NS4yYzAsMC0zLjEtMC4zLTYuOS0xMi40Yy0zLjgtMTIuMi0yMy4zLTc2LjEtMjMuMy03Ni4xbDE1NS4xLTk4LjVjMCwwLDktNS40LDguNiwwDQoJCWMwLDAsMS42LDEtMy4yLDUuNGMtNC44LDQuNS0xMjEuOCwxMDkuNy0xMjEuOCwxMDkuNyIvPg0KCTxwYXRoIGNsYXNzPSJzdDMiIGQ9Ik0yNDUuOCwzMzYuMmwtNDEuNywzOC4xYzAsMC0zLjMsMi41LTYuOCwwLjlsOC03MC43Ii8+DQo8L2c+DQo8L3N2Zz4NCg=='/>
+					</div>
 				</div>
-				<span class="pw-vsep"></span>
-				<div class="pw-outbound-wrap">
-					<span class="pw-outbound-lbl"><%:Active Outbound%>:</span>
-					<span id="pw_active_route_txt" class="pw-outbound-val"><a href="<%=init_route_href%>" style="font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:2px;" title="<%=xml.pcdata(init_route_tip)%>"><%=xml.pcdata(init_node_label)%></a></span>
-					<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwJumpRoutingMode();return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Proxy Routing Preset%>"><%=xml.pcdata(init_mode_badge)%></a>
-					<a id="pw_fo_guard_badge" class="pw-pill pw-pill-blue" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
-					<button type="button" id="pw_liveswitch_toggle" class="pw-bare-btn pw-liveswitch-pill" onclick="pwToggleLiveSwitch()" title="<%:Zero-Reload Live Switchboard%>">⚡ <%:Live Switch%></button>
-				</div>
-			</div>
-			<div class="pw-ctrl-actions">
-				<input id="pw_quick_toggle_btn" class="btn cbi-button <%=init_enabled and 'cbi-button-remove' or 'cbi-button-apply'%>" type="button" onclick="pwQuickToggle()" value="<%=init_enabled and translate('Pause Service') or translate('Start Now')%>" />
-				<input id="pw_quick_restart_btn" class="btn cbi-button cbi-button-reload" type="button" style="<%=init_enabled and '' or 'display:none;'%>" onclick="pwQuickRestart(this)" value="<%:Restart Service%>" />
-				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="location.href='<%=api.url('log')%>'" value="<%:Connections & Diagnostics%>" />
-				<input class="btn cbi-button cbi-button-add" type="button" onclick="pwToggleQuickSetup()" value="<%:Quick Import%>" />
-			</div>
-		</div>
-
-		<div id="_pw_liveswitch_box" class="pw-liveswitch-drawer" style="display:none;">
-			<div class="pw-ls-head">
-				<div class="pw-ls-title">
-					<span>⚡ <%:Zero-Reload Live Switchboard%></span>
-					<span id="pw_ls_engine_badge" class="pw-pill pw-pill-slate" style="font-size:11px;font-weight:600;">...</span>
-					<span id="pw_ls_toast" class="pw-ls-toast" style="display:none;"></span>
-				</div>
-				<div class="pw-ls-toolbar">
-					<input id="pw_ls_filter" class="cbi-input-text pw-ls-search" type="text" placeholder="🔍 <%:Filter nodes or channels...%>" oninput="pwRenderLiveSwitch()" />
-					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwLoadLiveSwitch(true)">↻ <%:Refresh%></button>
-					<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="pwToggleLiveSwitch()"><%:Hide%></a>
-				</div>
-			</div>
-			<div id="pw_ls_body" style="font-size:12.5px;">
-				<div style="opacity:0.72;padding:6px 0;"><%:Loading...%></div>
-			</div>
-		</div>
-
-		<div id="_pw_quickstart_box" class="pw-quickstart" style="<%=init_normal_count == 0 and '' or 'display:none;'%>"
-			ondragover="event.preventDefault();"
-			ondrop="event.preventDefault();if(event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0]&&window.pwLoadQuickStartFile)window.pwLoadQuickStartFile(event.dataTransfer.files[0]);">
-			<div class="pw-quickstart-head">
-				<span class="pw-quickstart-title">⚡ <%:Smart Import & One-Click Start%></span>
-				<span style="display:inline-flex;align-items:center;gap:10px;">
-					<label style="font-size:12px;cursor:pointer;text-decoration:underline;margin:0;">📂 <%:Load File%><input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0]&&window.pwLoadQuickStartFile)window.pwLoadQuickStartFile(this.files[0]);this.value='';" /></label>
-					<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById('_pw_quickstart_box').style.display='none'"><%:Hide%></a>
-				</span>
-			</div>
-			<div class="pw-quickstart-desc">
-				<%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, Clash YAML (with proxy-providers), or Sing-Box JSON.%>
-			</div>
-			<textarea id="pw_qs_input" class="cbi-input-textarea" oninput="if(window.pwScheduleQsPreview)window.pwScheduleQsPreview()" placeholder="https://example.com/api/v1/client/subscribe?token=...#Airport&#10;clash://install-config?url=... / sing-box://import-remote-profile?url=...&#10;vless://uuid@server:443?security=reality...#HK-01 (or drag & drop YAML / JSON)"></textarea>
-			<div id="pw_qs_preview_bar" style="display:none;margin-top:6px;padding:6px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);font-size:12px;"></div>
-			<div class="pw-quickstart-foot">
-				<div class="pw-quickstart-opts">
-					<label style="display:inline-flex;align-items:center;gap:6px;margin:0;">
-						<span><%:Remark / Group%>:</span>
-						<input id="pw_qs_group" class="cbi-input-text" type="text" placeholder="<%:Optional%>" />
-					</label>
-				</div>
-				<div>
-					<input id="pw_qs_submit_btn" class="btn cbi-button cbi-button-apply" type="button" onclick="pwSubmitQuickSetup(this)" value="<%:Import & Start Now%>" />
+				<div class="pure-u-2-3">
+					<h4 id="status_tcp">TCP<br /><span class="red"><%:NOT RUNNING%></span></h4>
 				</div>
 			</div>
 		</div>
-
-		<div class="pw-bar-row pw-bar-net">
-			<div id="pw_ip_capsule" class="pw-ip-capsule" onclick="pwRefreshIp(true)" title="<%:Click to refresh exit IP%>">
-				<span class="pw-flag">
-					<img id="pw_flag_img" src="/luci-static/passwall/flags/loading.svg" alt="" />
-					<span id="pw_flag_txt" class="pw-flag-txt"></span>
-				</span>
-				<span id="pw_ip_addr" class="pw-ip-addr"><%:Fetching exit IP...%></span>
-				<span id="pw_ip_geo" class="pw-ip-geo"></span>
-				<span class="pw-ip-refresh" aria-hidden="true">↻</span>
-			</div>
-
-			<div class="pw-probe-group">
-				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('aliyun', 'https://dns.alidns.com/resolve?name=aliyun.com&amp;type=1&amp;short=1')" title="<%:HTTP request latency, for reference only%>">
-					<svg class="pw-probe-ico" viewBox="0 0 1653 1653" aria-hidden="true">
-						<g transform="translate(0, 314.5)" fill="#F76E05">
-							<path d="M295.63 783.63a74.9 74.9 0 0 1-59.72-72.59V311.81a77.54 77.54 0 0 1 59.72-72.59l370.7-80.34 38.93-158.87H274.85A272.87 272.87 0 0 0 .16 272.87v471.83a276.66 276.66 0 0 0 274.68 274.85h430.42L666.33 861.34zM1374.23.01H940.52l39.59 158.87 370.7 80.34a75.06 75.06 0 0 1 59.72 72.59v399.24a77.87 77.87 0 0 1-59.72 72.59l-370.7 80.34-39.59 158.87h433.72a275.01 275.01 0 0 0 275.67-275.51V272.87A276.17 276.17 0 0 0 1374.23.01z"/>
-							<path d="M666.33 490.64h316.26v38.93H666.33z"/>
-						</g>
-					</svg>
-					<span class="pw-probe-name"><%:AliCloud%></span>
-					<span id="_aliyun_status" class="pw-probe-val">--</span>
-				</button>
-				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('google', 'https://www.google.com/generate_204')" title="<%:HTTP request latency, for reference only%>">
-					<svg class="pw-probe-ico" viewBox="0 0 24 24" aria-hidden="true">
-						<path d="M23 12.245c0-.905-.075-1.565-.236-2.25h-10.54v4.083h6.186c-.124 1.014-.797 2.542-2.294 3.569l-.021.136 3.332 2.53.23.022C21.779 18.417 23 15.593 23 12.245z" fill="#4285F4"/>
-						<path d="M12.225 23c3.03 0 5.574-.978 7.433-2.665l-3.542-2.688c-.948.648-2.22 1.1-3.891 1.1a6.745 6.745 0 01-6.386-4.572l-.132.011-3.465 2.628-.045.124C4.043 20.531 7.835 23 12.225 23z" fill="#34A853"/>
-						<path d="M5.84 14.175A6.65 6.65 0 015.463 12c0-.758.138-1.491.361-2.175l-.006-.147-3.508-2.67-.115.054A10.831 10.831 0 001 12c0 1.772.436 3.447 1.197 4.938l3.642-2.763z" fill="#FBBC05"/>
-						<path d="M12.225 5.253c2.108 0 3.529.892 4.34 1.638l3.167-3.031C17.787 2.088 15.255 1 12.225 1 7.834 1 4.043 3.469 2.197 7.062l3.63 2.763a6.77 6.77 0 016.398-4.572z" fill="#EB4335"/>
-					</svg>
-					<span class="pw-probe-name">Google</span>
-					<span id="_google_status" class="pw-probe-val">--</span>
-				</button>
-				<button type="button" class="pw-bare-btn pw-probe-chip" onclick="check_connect('github', 'https://github.com')" title="<%:HTTP request latency, for reference only%>">
-					<svg class="pw-probe-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
-					<span class="pw-probe-name">GitHub</span>
-					<span id="_github_status" class="pw-probe-val">--</span>
-				</button>
-				<button type="button" class="btn cbi-button cbi-button-action pw-probe-all-btn" onclick="pwCheckAllSites()" title="<%:Test All Connectivity%>">
-					<%:Latency Test%>
-				</button>
-				<button type="button" class="btn cbi-button cbi-button-neutral pw-probe-all-btn" onclick="pwToggleUnlockStrip()" title="<%:Check Netflix, Disney+, YouTube, ChatGPT, Claude, Gemini & TikTok unlock status%>">
-					<%:Unlock Check%>
-				</button>
-			</div>
-		</div>
-		<div id="pw_unlock_strip" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;">
-			<div id="pw_unlock_items" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;"></div>
-			<div style="display:inline-flex;align-items:center;gap:6px;margin-left:auto;">
-				<button type="button" class="btn cbi-button cbi-button-neutral" id="pw_unlock_refresh_btn" style="padding:1px 9px;font-size:11.5px;margin:0 !important;" onclick="pwRunUnlockProbe(true)">↻ <%:Retest%></button>
-				<a href="javascript:void(0)" style="font-size:12px;opacity:0.72;" onclick="document.getElementById('pw_unlock_strip').style.display='none'"><%:Hide%></a>
-			</div>
-		</div>
-		<div id="pw_fault_alert_box" class="alert-message warning pw-inline-alert" style="display:none;margin-top:10px;margin-bottom:0;">
-			<div class="pw-alert-body" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">
-				<div style="min-width:0;flex:1 1 280px;">
-					<div style="font-weight:700;font-size:13px;" id="pw_fault_alert_title"></div>
-					<div style="font-size:12px;opacity:0.9;margin-top:2px;" id="pw_fault_alert_advice"></div>
+		<div class="pure-u-1-4">
+			<div class="block pure-g">
+				<div class="pure-u-1-3">
+					<div class="img-con">
+						<img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4NCjwhLS0gR2VuZXJhdG9yOiBBZG9iZSBJbGx1c3RyYXRvciAyMy4wLjEsIFNWRyBFeHBvcnQgUGx1Zy1JbiAuIFNWRyBWZXJzaW9uOiA2LjAwIEJ1aWxkIDApICAtLT4NCjxzdmcgdmVyc2lvbj0iMS4xIiBpZD0i5Zu+5bGCXzEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHg9IjBweCIgeT0iMHB4Ig0KCSB2aWV3Qm94PSIwIDAgMTAwIDEwMCIgc3R5bGU9ImVuYWJsZS1iYWNrZ3JvdW5kOm5ldyAwIDAgMTAwIDEwMDsiIHhtbDpzcGFjZT0icHJlc2VydmUiPg0KPHN0eWxlIHR5cGU9InRleHQvY3NzIj4NCgkuc3Qwe2ZpbGw6I0ZCQjE0MDt9DQoJLnN0MXtmaWxsOiNGRkZGRkY7fQ0KPC9zdHlsZT4NCjxjaXJjbGUgY2xhc3M9InN0MCIgY3g9IjUwIiBjeT0iNTAiIHI9IjUwIi8+DQo8cGF0aCBjbGFzcz0ic3QxIiBkPSJNODYuOCw0Ny42QzgzLjYsMzMsNzQuOCwyMi41LDY2LjUsMjNoLTAuM2MtMy4zLDAtNi41LDEuMi04LjksMy4zYy0xLjgsMi00LjQsMy4yLTcuMSwzLjINCgljLTIuNiwwLTUuMS0xLjEtNi45LTNjLTIuNS0yLjMtNS44LTMuNS05LjEtMy41aC0wLjRjLTguMi0wLjUtMTcuMSwxMC0yMC4zLDI0LjZjLTMuNSwxNS41LDAuOCwyOS44LDkuNSwzMS45DQoJYzYuMywxLjYsMTMuMy0zLjksMTcuOS0xM2gxOC43YzQuNyw5LjEsMTEuNiwxNC42LDE3LjksMTNDODYsNzcuNCw5MC4yLDYzLjEsODYuOCw0Ny42TDg2LjgsNDcuNnogTTQyLjksNDguNUgzNnY3LjJoLTUuNnYtNy4yDQoJaC02Ljl2LTUuOGg2Ljl2LTcuMkgzNnY3LjJoNi45TDQyLjksNDguNXogTTYyLjcsNDkuMmMtMiwwLjEtMy43LTEuNC0zLjgtMy40Yy0wLjEtMiwxLjQtMy43LDMuNC0zLjhjMi0wLjEsMy43LDEuNCwzLjgsMy40DQoJYzAsMC4xLDAsMC4xLDAsMC4yQzY2LjIsNDcuNSw2NC43LDQ5LjEsNjIuNyw0OS4yQzYyLjcsNDkuMiw2Mi43LDQ5LjIsNjIuNyw0OS4yeiBNNzMuNyw0OS4yYy0yLDAuMS0zLjctMS40LTMuOC0zLjQNCgljLTAuMS0yLDEuNC0zLjcsMy40LTMuOGMyLTAuMSwzLjcsMS40LDMuOCwzLjRjMCwwLjEsMCwwLjEsMCwwLjJjMC4xLDEuOS0xLjQsMy41LTMuMywzLjZINzMuN3oiLz4NCjwvc3ZnPg0K" />
+					</div>
 				</div>
-				<div style="display:inline-flex;align-items:center;gap:6px;">
-					<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=diag"><%:Diagnose%></a>
-					<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwDownloadDiagFromBanner(this)"><%:Export Redacted Diagnostics%></button>
+				<div class="pure-u-2-3">
+					<h4 id="status_udp">UDP<br /><span class="red"><%:NOT RUNNING%></span></h4>
+				</div>
+			</div>
+		</div>
+		<div class="pure-u-1-4">
+			<div class="block pure-g">
+				<div class="pure-u-1-3">
+					<div class="img-con">
+						<img src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAwIDEwMDAiPg0KICA8c3R5bGU+DQogICAgLnN0MXtmaWxsOiNmZmZ9DQogICAgLnN0MntmaWxsOiMwMTk1ZGV9DQogICAgLnN0NHtmaWxsOiNmMmYyZjJ9DQogIDwvc3R5bGU+DQogIDxjbGlwUGF0aCBpZD0iY2xpcENpcmNsZSI+DQogICAgPGNpcmNsZSBjeD0iNTAwIiBjeT0iNTAwIiByPSI0ODAiLz4NCiAgPC9jbGlwUGF0aD4NCiAgPGNpcmNsZSBjeD0iNTAwIiBjeT0iNTAwIiByPSI0ODAiIGZpbGw9IiMwMGEwZWYiLz4NCiAgPGcgY2xpcC1wYXRoPSJ1cmwoI2NsaXBDaXJjbGUpIj4NCiAgICA8cGF0aCBkPSJNMTI5LjUgMzQ1aDkwLjljMTkuOCAwIDM1LjYgMiA0Ny40IDRhNzcuNSA3Ny41IDAgMCAxIDM3LjYgMjMuNyAxMzEgMTMxIDAgMCAxIDIzLjcgMzkuNWM1LjkgMTUuOCA3LjkgMzUuNiA3LjkgNTkuMyAwIDE5LjgtMiAzNy42LTcuOSA1My40YTExNC45IDExNC45IDAgMCAxLTI1LjcgNDMuNSA3NyA3NyAwIDAgMS0zNS42IDE5LjhjLTExLjkgNC0yNS43IDUuOS00My41IDUuOWgtOTQuOVYzNDVoLjF6bTUxLjQgNDMuNXYxNjQuMWgzNy42YzEzLjggMCAyMy43IDAgMjkuNy0yIDcuOS0yIDE1LjgtNS45IDE5LjgtOS45IDUuOS00IDkuOS0xMy44IDEzLjgtMjMuNyA0LTExLjkgNS45LTI1LjcgNS45LTQ1LjVzLTItMzMuNi01LjktNDMuNWE2OSA2OSAwIDAgMC0xMy44LTIzLjcgNDUuMyA0NS4zIDAgMCAwLTIzLjctMTEuOWMtNy45LTItMTkuOC0yLTQxLjUtMmgtMjEuN3YtMS45aC0uMnpNMzgwLjYgNTk0LjFWMzQ1SDQzMGwxMDAuOCAxNjYuMVYzNDVoNDcuNHYyNDkuMWgtNDkuNEw0MjggNDMydjE2Mi4xaC00Ny40ek02MTcuOCA1MTMuMWw0OS40LTRjMiAxNS44IDcuOSAyNy43IDE3LjggMzUuNmE1NS4yIDU1LjIgMCAwIDAgMzUuNiAxMS45IDU5IDU5IDAgMCAwIDM1LjYtOS45IDMwLjkgMzAuOSAwIDAgMCAxMS45LTIzLjdjMC01LjktMi05LjktNS45LTE1LjgtNC00LTkuOS03LjktMTcuOC05LjktNS45LTItMTkuOC01LjktMzkuNS05LjlhMTU4LjcgMTU4LjcgMCAwIDEtNTcuMy0yMy43IDYyLjcgNjIuNyAwIDAgMS0yMy43LTQ5LjQgODEgODEgMCAwIDEgOS45LTM1LjYgNjcuNiA2Ny42IDAgMCAxIDMxLjYtMjUuNyAxMjQgMTI0IDAgMCAxIDQ5LjQtNy45YzMxLjYgMCA1NS40IDUuOSA3MS4yIDE5LjhzMjMuNyAzMS42IDI1LjcgNTUuNGwtNDkuNCAyYy0yLTExLjktNS45LTIxLjctMTMuOC0yNy43LTcuOS01LjktMTcuOC03LjktMzEuNi03LjlzLTI1LjcgNC0zMy42IDkuOWMtNS45IDQtNy45IDkuOS03LjkgMTUuOHMyIDExLjkgNy45IDE1LjhjNS45IDUuOSAyMS43IDkuOSA0NS41IDE1LjggMjMuNyA1LjkgNDEuNSAxMS45IDUzLjQgMTcuOHMyMS43IDEzLjggMjcuNyAyNS43YTc4LjEgNzguMSAwIDAgMSA5LjkgMzkuNWMwIDEzLjgtNCAyNy43LTExLjkgMzkuNWE3Ny42IDc3LjYgMCAwIDEtMzMuNiAyNy43IDEzNS42IDEzNS42IDAgMCAxLTUzLjQgOS45Yy0zMS42IDAtNTcuMS01LjktNzMuMi0yMS43LTE4LjItMTcuOS0yNS45LTQxLjctMjkuOS02OS4zeiIgY2xhc3M9InN0MSIvPg0KICAgIDxnPg0KICAgICAgPHBhdGggZD0iTTI0OC4xIDU1MC42YzcuOS0yIDE1LjgtNS45IDE5LjgtOS45IDUuOS00IDkuOS0xMy44IDEzLjgtMjMuNyA0LTExLjkgNS45LTI1LjcgNS45LTQ1LjVzLTItMzMuNi01LjktNDMuNWE2OSA2OSAwIDAgMC0xMy44LTIzLjcgNDUuMyA0NS4zIDAgMCAwLTIzLjctMTEuOWMtNy45LTItMTkuOC0yLTQxLjUtMkgxODF2MTYyLjFoMzcuNmMxMy43LjEgMjMuNi4xIDI5LjUtMS45eiIgY2xhc3M9InN0MiIvPg0KICAgICAgPHBhdGggZD0iTTQ3Ni42IDk0OUg4NzBhNzkuMyA3OS4zIDAgMCAwIDc5LjEtNzkuMVY1MTUuMUw3OTMuMSAzNzJhNzkuNSA3OS41IDAgMCAxIDE4LjUgNDguMWwtNDkuNCAyYy0yLTExLjktNS45LTIxLjctMTMuOC0yNy43LTcuOS01LjktMTcuOC03LjktMzEuNi03LjlzLTI1LjcgNC0zMy42IDkuOWMtNS45IDQtNy45IDkuOS03LjkgMTUuOHMyIDExLjkgNy45IDE1LjhjNS45IDUuOSAyMS43IDkuOSA0NS41IDE1LjhzNDEuNSAxMS45IDUzLjQgMTcuOCAyMS43IDEzLjggMjcuNyAyNS43YTc4LjEgNzguMSAwIDAgMSA5LjkgMzkuNWMwIDEzLjgtNCAyNy43LTExLjkgMzkuNWE3Ny42IDc3LjYgMCAwIDEtMzMuNiAyNy43IDEzNS42IDEzNS42IDAgMCAxLTUzLjQgOS45Yy0zMS42IDAtNTcuMS01LjktNzMuMi0yMS43LTE4LTE3LjgtMjUuNy00MS41LTI5LjctNjkuMmw0OS40LTRjMiAxNS44IDcuOSAyNy43IDE3LjggMzUuNmE1NS4yIDU1LjIgMCAwIDAgMzUuNiAxMS45IDU5IDU5IDAgMCAwIDM1LjYtOS45IDMwLjkgMzAuOSAwIDAgMCAxMS45LTIzLjdjMC01LjktMi05LjktNS45LTE1LjgtNC00LTkuOS03LjktMTcuOC05LjktNS45LTItMTkuOC01LjktMzkuNS05LjlhMTU4LjcgMTU4LjcgMCAwIDEtNTcuMy0yMy43IDYyLjcgNjIuNyAwIDAgMS0xOS4zLTcyLjJsLTQ5LjgtNDUuNnYyNDguNGgtNDkuNEw0MjggNDMydjE2Mi4xaC00Ny40VjQ1Mi4zbC01MS40LTQwLjFjNS45IDE1LjggNy45IDM1LjYgNy45IDU5LjMgMCAxOS44LTIgMzcuNi03LjkgNTMuNGExMTQuOSAxMTQuOSAwIDAgMS0yNS43IDQzLjUgNzcgNzcgMCAwIDEtMzUuNiAxOS44Yy0xMS45IDQtMjUuNyA1LjktNDMuNSA1LjloLTk0Ljl2LTYuOWwtLjQgNi45TDQ3Ni42IDk0OXoiIGNsYXNzPSJzdDIiLz4NCiAgICA8L2c+DQogIDwvZz4NCjwvc3ZnPg0K'/>
+					</div>
+				</div>
+				<div class="pure-u-2-3">
+					<h4 id="status_dns">DNS<br /><span class="red"><%:NOT RUNNING%></span></h4>
+				</div>
+			</div>
+		</div>
+		<div class="pure-u-1-4">
+			<div class="block pure-g">
+				<div class="pure-u-1-3">
+					<div class="img-con">
+						<img src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbDpzcGFjZT0icHJlc2VydmUiIGlkPSJMYXllcl8xIiB4PSIwIiB5PSIwIiB2ZXJzaW9uPSIxLjEiIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj48c3R5bGU+LnN0MCwuc3Qxe2ZpbGw6bm9uZTtzdHJva2U6IzI4NGE2YTtzdHJva2Utd2lkdGg6LjI2O3N0cm9rZS1taXRlcmxpbWl0OjEwfS5zdDF7c3Ryb2tlLXdpZHRoOi4xM30uc3Q0e2ZpbGw6IzMzNzhiY30uc3Q1e2ZpbGw6IzE2OWJkNn0uc3Q2e2ZpbGw6IzAwYThkYX08L3N0eWxlPjxwYXRoIGQ9Im0yNTUuOCAxODkuNS01My4yLTYwLjEiIGNsYXNzPSJzdDAiLz48cGF0aCBkPSJtODggMTQzLjMgNDEuNiA2MC44IiBjbGFzcz0ic3QxIi8+PHBhdGggZD0ibTI1NS44IDE4OS42IDUyLjYtNjAuOG0xMSAxMjcuOSA2Mi41LTUyLjZtLTYyLjUgNTIuNSA2Mi41IDU0LjlNMzA5IDM4MWwtNTMuMi01OW0tNTMuMiA1OSA1My4yLTU5bS0xMjYuMS0xMi44IDYwLjEtNTIuNk0xMjkuNyAyMDRsNjAuMSA1Mi42bTY2LTY3LjFMMTI5LjcgMjA0bTEyNi4xLTE0LjVMMzgxLjkgMjA0bS02Mi41IDUyLjYtMTEtMTI3LjhtMTEgMTI3LjhMMzA5IDM4MW03Mi44LTY5LjQtMTI2IDEwLjRtLTEyNi4xLTEyLjhMMjU1LjggMzIybS01My4yIDU5LTEyLjgtMTI0LjNtMTIuOC0xMjcuMy0xMi44IDEyNy4yIiBjbGFzcz0ic3QwIi8+PHBhdGggZD0ibTcxLjkgMjIwLjIgNTcuOC0xNi4ybTEyLjEtMTE4IDYwLjggNDMuNG0xMy45LTcwLjYtMTMuOSA3MC42bTEzLjktNzAuNiA5MS45IDcwbS0xMy45LTcwIDEzLjkgNzBNMzY5LjEgODZsLTYwLjggNDIuOG0xMTUuMiAxNC41LTExNS4xLTE0LjVtNzMuNCA3NS4yIDQxLjYtNjAuOE0zODEuOCAyMDRsNTkgMTYuMm0tNTktMTYuMiA1Ny44IDg3LjlNMjk0LjUgNTguOGwtOTIgNzAuNk0zODEuOCAyMDQgMzY5IDg2bTEyLjggMjI1LjYgNTcuOC0xOS43bS01Ny44IDE5LjcgNTktOTEuNG0tNTkgOTEuNCA0MS42IDU2LjFtLTQxLjYtNTYuMUwzNjkgNDI0LjlNMzA5IDM4MWw2MC4xIDQ0TTMwOSAzODFsMTE0LjUtMTMuM00zMDkgMzgxbC0xMy44IDcxbTEzLjgtNzEtOTIuNSA3MW0tMTMuOS03MSAxMy45IDcxLjJNMjAyLjYgMzgxbDkyLjYgNzFtLTkyLjUtNzEtNjAuOCA0NG02MC44LTQ0TDg4IDM2OC4ybTQxLjctNTktNDEuNyA1OW00MS43LTU5IDEyLjEgMTE1LjdtLTEyLjEtMTE1LjctNTguNC0xNy45bTU4LjQtODcuMy01OC40IDg3LjNtNTguNCAxNy45LTU3LjgtODkuMU0xNDEuOCA4NmwtMTIuMSAxMThNODggMTQzLjNsMTE0LjUtMTMuOSIgY2xhc3M9InN0MSIvPjxwYXRoIGQ9Ik0xNDEuOCA4NiA5Ny4zIDY1LjJNMTQxLjggODZsLTMuNS00OC42bTc4LjIgMjEuNC03OC4xLTIxLjRtNzguMSAyMS40TDE4MyAxNy43bTMzLjUgNDEuMSAxMy45LTQ5LjJNMTQxLjggODZsNDEuMS02OC4ybTExMS42IDQxTDIzMC4zIDkuNm02NC4yIDQ5LjJMMjgwIDcuOW0tNjMuNiA1MC45TDI4MCA3LjltMTQuNSA1MC45TDMyOCAxNy43TTM2OS4xIDg2IDMyOCAxNy44TTM2OS4xIDg2bDQtNDguNm0tNzguNiAyMS40IDc4LjYtMjEuNG0tNCA0OC42IDQ1LjYtMjMuMU0zNjkuMSA4Nmw3OS4yIDEyLjFtLTI0LjggNDUuMiAyNC45LTQ1LjFtLTI0LjkgNDUuMS04LjctODAuNG04LjcgODAuNCA1Mi00bS01MiA0IDcxLjIgNDAuNW0tNTMuOSAzNi40IDM0LjctODFtLTM0LjcgODEgNTMuOC0zNi40bS01My44IDM2LjQgNjAuMSAxMi4xbS02MS4yIDU5LjYgNjEuMy01OS42bS02MS4zIDU5LjYgNjMtMTEuNm0tNjEuOS02MC4xIDYxLjkgNjAuMW0tNjMgMTEuNiA1My44IDM1LjltLTcwIDM5LjggNzAtMzkuOW0tNzAgMzkuOSA1MS41IDUuMm0tMzUuMi04MC45IDM1LjIgODFtLTUxLjQtNS4zIDI0LjMgNDUuNm0tMjQuMy00NS42LTkuMyA3OS44bS0uMS4xLTQ1LjEtMjIuNm0wIDAgMy41IDUwLjRtLTMuNS01MC40IDc4LjYtMTEuNm0tNzguNiAxMS42TDMyOCA0OTQuM00yOTUuMiA0NTJsMzIuOCA0Mi4yTTI5NS4yIDQ1Mmw3Ny41IDIzLjFNMjk1LjIgNDUyIDI4MCA1MDRtMTUuMi01Mi02NC44IDUybS0xMy45LTUyIDEzLjkgNTJtLTEzLjktNTIgNjMuNSA1Mm0tNjMuNS01Mi0zMyA0Mi4ybS00MS43LTY5LjMgNDEuNiA2OS40bTMzLjEtNDIuMy03OC42IDI0LjNtMy45LTUxLjQtNCA1MS41bTQtNTEuNS00NS4xIDI0LjlNODggMzY4LjJsOC43IDgxLjVtNDUuMS0yNC44LTc5LjItMTFNODggMzY4LjJsLTI1LjQgNDUuNk04OCAzNjguMmwtNTIgNS4ybTUyLTUuMi03MS42LTM5LjltNTQuOS0zNy01NC45IDM3bTU0LjktMzctNjIuNS0xMW02Mi41IDExLTM1LjIgODIuMW0zNS44LTE1My4yLTYzIDYwLjFtNjIuNCAxMS02Mi41LTU5bTYzLjEtMTIuMS01My44LTM1LjltNTMuOCAzNS45LTYzIDEyLjFtNjMtMTIuMS0zNS45LTgxbTUyIDQuMS01Mi00bTUyIDQtNjkuOSA0MS4xTTg4IDE0My4zbC0yNC44LTQyLjhNODggMTQzLjNsOS4zLTc4LjFNMTQxLjggODZsLTc4LjcgMTQuNSIgc3R5bGU9ImZpbGw6bm9uZTtzdHJva2UtbWl0ZXJsaW1pdDoxMDtzdHJva2U6IzI0NDA1ZDtzdHJva2Utd2lkdGg6LjEwMSIvPjxwYXRoIGQ9Im0xNTguOSAyODYuNy40LTYwLjggNjAuOC40LS40IDYwLjh6bTY1LjgtNjcgLjQtNjAuOCA2MC44LjQtLjQgNjAuOHptMCAxMzMuNC40LTYwLjggNjAuOC40LS40IDYwLjh6bTY2LjQtNjcgLjQtNjAuOCA2MC44LjQtLjQgNjAuOHoiIHN0eWxlPSJmaWxsOiMyNTZlYTUiLz48cGF0aCBkPSJtMjg3LjYgMTUwIC4zLTQyLjIgNDIuNC4zLS4zIDQyLjJ6bS0xMDYtLjEuMy00Mi4yIDQyLjQuMy0uMyA0Mi4yem0tNzMuNCA3NS4yLjMtNDIuMiA0Mi40LjMtLjMgNDIuMnptMCAxMDYuMS40LTQyLjIgNDIuNC40LS40IDQyLjJ6bTI1Mi44LS44LjMtNDIuMiA0Mi40LjMtLjMgNDIuMnptLjgtMTA1IC40LTQyLjIgNDIuNC40LS40IDQyLjJ6IiBjbGFzcz0ic3Q0Ii8+PHBhdGggZD0ibTczLjkgMTU3IC4yLTI3LjggMjcuNy4yLS4yIDI3Ljh6bTU0LjEtNTYuNS4yLTI3LjggMjcuNy4yLS4yIDI3Ljh6bTc0LjYtMjcuOS4yLTI3LjggMjcuNy4yLS4yIDI3Ljh6TTU3LjUgMjMzLjlsLjItMjcuOCAyNy41LjItLjIgMjcuOHptMzUyLTEwNC4yIDI3LjgtLjIuMiAyNy43LTI3LjguMnptLTU0LjItNTcuNSAyNy44LS4yLjIgMjcuNy0yNy44LjJ6TTI4MC41IDQ1bDI3LjgtLjIuMiAyNy43LTI3LjguMnptMTQ1LjEgMTYxLjUgMjcuOC0uMi4yIDI3LjctMjcuOC4yeiIgY2xhc3M9InN0NSIvPjxwYXRoIGQ9Im0xODEgNDAzLjIuMy00Mi4yIDQyLjQuMy0uMyA0Mi4yem0xMDYgMCAuMy00Mi4yIDQyLjQuMy0uMyA0Mi4yeiIgY2xhc3M9InN0NCIvPjxwYXRoIGQ9Im00MDkuMyAzODEuOC4yLTI3LjggMjcuNy4yLS4yIDI3Ljh6bS01My42IDU3LjEuMi0yNy44IDI3LjcuMi0uMiAyNy44em0tNzQuNSAyNy40LjItMjcuOCAyNy43LjItLjIgMjcuOHpNNDI1LjYgMzA1bC4yLTI3LjggMjcuNy4yLS4yIDI3Ljh6TTczLjkgMzU0LjFsMjcuOC0uMi4yIDI3LjctMjcuOC4yem01NC4yIDU2LjggMjcuOC0uMi4yIDI3LjctMjcuOC4yem03NC4yIDI3LjMgMjcuOC0uMi4yIDI3LjctMjcuOC4yek01Ny44IDI3Ny4zbDI3LjgtLjIuMiAyNy43LTI3LjkuMnoiIGNsYXNzPSJzdDUiLz48cGF0aCBpZD0iQiIgZD0ibTQ2Ny41IDE0Ni43LjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMDk3NTAxNDU3OTIwNjU5ODgxODMwMDAwMDA3NjEzMTYxNTYxNTEzNTY2MzYyXyIgZD0ibTQ4Ny4zIDE5Mi4xLjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMDcxNTQ3MDE0MjgxMTIxMjM3MjkwMDAwMDAyNTQ1NTE0OTE5OTQ4MTQ1MDQ5XyIgZD0ibTQ0MC44IDEwNi41LjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMTA4MzA5MDk5OTkzMzgzODY5NjIwMDAwMDE0ODM0ODY1MjcxMTQ3MjM3NTM1XyIgZD0ibTg5LjYgNzIuMS4xLTE1IDE1LjMuMS0uMSAxNXoiIGNsYXNzPSJzdDYiLz48cGF0aCBpZD0iQl8wMDAwMDAzNjI1Mzc5MjMyMzcyNDE2MTA1MDAwMDAxNzAyNTY0ODkyMjkzNDEwODAzM18iIGQ9Im0xLjYgMjM5LjguMS0xNSAxNS4zLjEtLjEgMTV6IiBjbGFzcz0ic3Q2Ii8+PHBhdGggaWQ9IkJfMDAwMDAwMDMwNzk5MDk4MzcyNDk0NDE0MTAwMDAwMTE3Mzk2NjUxOTA5OTMwNDk0OTJfIiBkPSJtNDA3IDcyLjEuMS0xNSAxNS4zLjEtLjEgMTV6IiBjbGFzcz0ic3Q2Ii8+PHBhdGggaWQ9IkJfMDAwMDAwMjYxMjQ4NDQ4MjY5MzEwNjMxMDAwMDAwMTA0NDAzNTQ4NzMxNTY5NDk5MDlfIiBkPSJtMTAuNCAxOTIuMS4xLTE1IDE1LjMuMS0uMSAxNXoiIGNsYXNzPSJzdDYiLz48cGF0aCBpZD0iQl8wMDAwMDE3MDk4NDg2MzI1OTY2MDU4Mjg4MDAwMDAxNzU0Mjg2NjAyNDM5Njg5MDc4MV8iIGQ9Im0xNzUuOCAyNS41LjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMDQ3MDM4ODU1NTI5Mzg4NDIyMzgwMDAwMDE2OTE3MDM0MDcwNzM1ODY0OTk5XyIgZD0ibTI5IDE0Ni42LjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMTUyOTcyMTc0ODg2NTA2MDM5NzgwMDAwMDA1NDc3ODg4NDM5NTQ2NTA4NDQyXyIgZD0ibTU2LjQgMTA1LjkuMS0xNSAxNS4zLjEtLjEgMTV6IiBjbGFzcz0ic3Q2Ii8+PHBhdGggZD0ibTEzMC42IDI5LjggMTUtLjEuMSAxNS4zLTE1IC4xek0yMjMuNS4zbDE1LS4xLjEgMTUuMy0xNSAuMXoiIGNsYXNzPSJzdDYiLz48cGF0aCBpZD0iQl8wMDAwMDA1NzEzNjY4NzEwOTI5NTIxOTY3MDAwMDAxNTM5MTgxMzc1MjM0MTU0MDczOV8iIGQ9Im0zNjYuMiA0NS4zLjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMDUyMDY1MjM5Mzg5ODIxNjk0MDYwMDAwMDE4MzI3NDczMzAwNDMyNjk5MDM5XyIgZD0ibTQ5NC45IDIzOS4yLjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGQ9Im0yNzIuNCAxNSAuMS0xNSAxNS4zLjEtLjEgMTV6IiBjbGFzcz0ic3Q2Ii8+PHBhdGggaWQ9IkJfMDAwMDAxMDMyNDI5NjA5ODY2ODQ0MTE1NDAwMDAwMTQ1MjE4Nzc5OTAxNzcxMjYzMDZfIiBkPSJtMzIwLjIgMjQuOS4xLTE1IDE1LjMuMS0uMSAxNXoiIGNsYXNzPSJzdDYiLz48cGF0aCBpZD0iQl8wMDAwMDEwNjgzMDIxMDc1ODI1OTU0OTEwMDAwMDAxMjI3MTQ5MTU3NTg5MjYyNjMyMl8iIGQ9Im00MDcgNDU1LjMuMS0xNSAxNS4zLjEtLjEgMTV6IiBjbGFzcz0ic3Q2Ii8+PHBhdGggaWQ9IkJfMDAwMDAwMTY3NTYwNDk1Njg4MzY5MjYxNjAwMDAwMDQ1OTM1NjgyNzkzNDMwMTk5MTFfIiBkPSJtNDk0LjkgMjg3LjYuMS0xNSAxNS4zLjEtLjEgMTV6IiBjbGFzcz0ic3Q2Ii8+PHBhdGggaWQ9IkJfMDAwMDAxMzQ5Mjg1OTQyMTQ5NTUxMTI2NDAwMDAwMDE3MzUwNTQ0MjI0NDg0ODk2NDRfIiBkPSJtODkuNiA0NTUuMy4xLTE1IDE1LjMuMS0uMSAxNXoiIGNsYXNzPSJzdDYiLz48cGF0aCBpZD0iQl8wMDAwMDA2NDM0MTkyMjU0MDg5MTg0NjA1MDAwMDAwMjc1OTc4MDI0NTQyNDg2MTU5M18iIGQ9Im00ODcuMyAzMzYgLjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMTE0NzU2NTU3MDc2NjI3ODE1MjYwMDAwMDEyMTM5NjgwNDczOTQ2NjM0MTM1XyIgZD0ibTMyMC4yIDUwMi41LjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMDg4ODUyMzAwNTIwNDE4NTUwMDUwMDAwMDEyOTgxMzQ5NDA1MDcwODU3Mzc0XyIgZD0ibTQ2Ny41IDM4MS4zLjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMTA3NTY1Nzk2NTYwNTg1MjUwOTcwMDAwMDAwNzcxNjQ0MTc4MDgwNzc5NjY4XyIgZD0ibTQ0MC44IDQyMi4xLjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGQ9Im0zNjUuNiA0NjguMyAxNS0uMS4xIDE1LjMtMTUgLjF6bS05Mi4zIDI4LjQgMTUtLjEuMSAxNS4zLTE1IC4xeiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMDQ2MzAyMDAxNDA5MTQ5NzMwMDMwMDAwMDAxMDU4MzYzODkxODg1ODM1MTc0XyIgZD0ibTEzMC45IDQ4My44LjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMDA3MzkxNjk1Mjk0MDg0NTExNDMwMDAwMDAxNTg1MTc2Njg0MTA2MjQwOTMwXyIgZD0ibTI4LjQgMzgwLjguMS0xNSAxNS4zLjEtLjEgMTV6IiBjbGFzcz0ic3Q2Ii8+PHBhdGggaWQ9IkJfMDAwMDAxMDY4Njc2MzQxMzk5MDAwMjUzMTAwMDAwMTA3MjgzMjg3ODE3NDYyNjQyNDFfIiBkPSJtMTAuNCAzMzUuOS4xLTE1IDE1LjMuMS0uMSAxNXoiIGNsYXNzPSJzdDYiLz48cGF0aCBpZD0iQl8wMDAwMDE2MDE1MTE2MTQ5NzAyNDA2MTc5MDAwMDAwOTk1MzE2NjU0NzgwNjI5Mjg3N18iIGQ9Im01NS44IDQyMi4xLjEtMTUgMTUuMy4xLS4xIDE1eiIgY2xhc3M9InN0NiIvPjxwYXRoIGlkPSJCXzAwMDAwMDU4NTYyMjM4NzExMTkwNDk1NDkwMDAwMDA2NDgxNTA4MTUzNDk2NzQ3OTQ2XyIgZD0ibTEuNiAyODcuNi4xLTE1IDE1LjMuMS0uMSAxNXoiIGNsYXNzPSJzdDYiLz48cGF0aCBpZD0iQl8wMDAwMDAyMjUyMDYxNTA4MDg4Njc1Mjc3MDAwMDAxMjAxODk5NzA3NDMwMzE1NDU4MF8iIGQ9Im0yMjQuMSA1MTEuOC4xLTE1IDE1LjMuMS0uMSAxNXoiIGNsYXNzPSJzdDYiLz48cGF0aCBpZD0iQl8wMDAwMDExMjYxMzMzMDc0OTExMjg5MTU0MDAwMDAwOTg4NTk0NDc2OTYxODA1MzU2MV8iIGQ9Im0xNzUuMiA1MDEuOS4xLTE1IDE1LjMuMS0uMSAxNXoiIGNsYXNzPSJzdDYiLz48L3N2Zz4='/>
+					</div>
+				</div>
+				<div class="pure-u-2-3">
+					<h4 id="status_haproxy">HAPROXY<br /><span class="red">N/A</span></h4>
+				</div>
+			</div>
+		</div>
+		<div class="pure-u-1-4 check" onclick="check_connect('aliyun', 'https://www.aliyun.com/')" title="<%:HTTP request latency, for reference only%>">
+			<div class="block pure-g">
+				<div class="pure-u-1-3">
+					<div class="img-con">
+						<img src="data:image/svg+xml;base64,PHN2ZyB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiBoZWlnaHQ9IjQwMCIgd2lkdGg9IjQwMCIgdmVyc2lvbj0iMS4xIiB2aWV3Qm94PSIwIDAgMTY1MyAxNjUzIiBjbGFzcz0iaWNvbiIgcHJlc2VydmVBc3BlY3RSYXRpbz0ieE1pZFlNaWQgbWVldCI+Cgk8cmVjdCB3aWR0aD0iMTY1MyIgaGVpZ2h0PSIxNjUzIiBmaWxsPSJ0cmFuc3BhcmVudCIvPgoJPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCwgMzE0LjUpIj4KCQk8cGF0aCBmaWxsPSIjRjc2RTA1IiBkPSJNMjk1LjYzMzQ4OCA3ODMuNjMyODE3YTc0Ljg5ODIxNiA3NC44OTgyMTYgMCAwIDEtNTkuNzIwNjA0LTcyLjU4ODU4di0zOTkuMjM3MTg4YTc3LjUzNzgwMSA3Ny41Mzc4MDEgMCAwIDEgNTkuNzIwNjA0LTcyLjU4ODU4bDM3MC42OTY2NzktODAuMzQyMzYgMzguOTMzODc0LTE1OC44NzAwMDVIMjc0Ljg0Njc1OUEyNzIuODY3MDcgMjcyLjg2NzA3IDAgMCAwIDAuMTY0OTc0IDI3Mi44NzMxNzR2NDcxLjgyNTc2OGEyNzYuNjYxNDczIDI3Ni42NjE0NzMgMCAwIDAgMjc0LjY4MTc4NSAyNzQuODQ2NzU5aDQzMC40MTcyODJsLTM4LjkzMzg3NC0xNTguMjEwMTA5ek0xMzc0LjIzMzc5MyAwLjAwNjEwNEg5NDAuNTE3MDI5bDM5LjU5Mzc3MSAxNTguODcwMDA1IDM3MC42OTY2NzkgODAuMzQyMzZhNzUuMDYzMTkgNzUuMDYzMTkgMCAwIDEgNTkuNzIwNjA0IDcyLjU4ODU4djM5OS4yMzcxODhhNzcuODY3NzQ5IDc3Ljg2Nzc0OSAwIDAgMS01OS43MjA2MDQgNzIuNTg4NThsLTM3MC42OTY2NzkgODAuMzQyMzYtMzkuNTkzNzcxIDE1OC44NzAwMDVIMTM3NC4yMzM3OTNhMjc1LjAxMTczMyAyNzUuMDExNzMzIDAgMCAwIDI3NS42NzE2MjktMjc1LjUwNjY1NVYyNzIuODczMTc0QTI3Ni4xNjY1NTEgMjc2LjE2NjU1MSAwIDAgMCAxMzc0LjIzMzc5MyAwLjAwNjEwNHoiLz4KCQk8cGF0aCBmaWxsPSIjRjc2RTA1IiBkPSJNNjY2LjMzMDE2NyA0OTAuNjM4OTEzaDMxNi4yNTUyNDR2MzguOTMzODc1SDY2Ni4zMzAxNjd6Ii8+Cgk8L2c+Cjwvc3ZnPg==" />
+					</div>
+				</div>
+				<div class="pure-u-2-3">
+					<h4 id="status_aliyun"><%:AliCloud Conn.%><br /><span id="_aliyun_status" class="red"><%:Touch Check%></span></h4>
+				</div>
+			</div>
+		</div>
+		<div class="pure-u-1-4 check" onclick="check_connect('google', 'https://www.google.com/generate_204')" title="<%:HTTP request latency, for reference only%>">
+			<div class="block pure-g">
+				<div class="pure-u-1-3">
+					<div class="img-con">
+						<img src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkdvb2dsZTwvdGl0bGU+PHBhdGggZD0iTTIzIDEyLjI0NWMwLS45MDUtLjA3NS0xLjU2NS0uMjM2LTIuMjVoLTEwLjU0djQuMDgzaDYuMTg2Yy0uMTI0IDEuMDE0LS43OTcgMi41NDItMi4yOTQgMy41NjlsLS4wMjEuMTM2IDMuMzMyIDIuNTMuMjMuMDIyQzIxLjc3OSAxOC40MTcgMjMgMTUuNTkzIDIzIDEyLjI0NXoiIGZpbGw9IiM0Mjg1RjQiPjwvcGF0aD48cGF0aCBkPSJNMTIuMjI1IDIzYzMuMDMgMCA1LjU3NC0uOTc4IDcuNDMzLTIuNjY1bC0zLjU0Mi0yLjY4OGMtLjk0OC42NDgtMi4yMiAxLjEtMy44OTEgMS4xYTYuNzQ1IDYuNzQ1IDAgMDEtNi4zODYtNC41NzJsLS4xMzIuMDExLTMuNDY1IDIuNjI4LS4wNDUuMTI0QzQuMDQzIDIwLjUzMSA3LjgzNSAyMyAxMi4yMjUgMjN6IiBmaWxsPSIjMzRBODUzIj48L3BhdGg+PHBhdGggZD0iTTUuODQgMTQuMTc1QTYuNjUgNi42NSAwIDAxNS40NjMgMTJjMC0uNzU4LjEzOC0xLjQ5MS4zNjEtMi4xNzVsLS4wMDYtLjE0Ny0zLjUwOC0yLjY3LS4xMTUuMDU0QTEwLjgzMSAxMC44MzEgMCAwMDEgMTJjMCAxLjc3Mi40MzYgMy40NDcgMS4xOTcgNC45MzhsMy42NDItMi43NjN6IiBmaWxsPSIjRkJCQzA1Ij48L3BhdGg+PHBhdGggZD0iTTEyLjIyNSA1LjI1M2MyLjEwOCAwIDMuNTI5Ljg5MiA0LjM0IDEuNjM4bDMuMTY3LTMuMDMxQzE3Ljc4NyAyLjA4OCAxNS4yNTUgMSAxMi4yMjUgMSA3LjgzNCAxIDQuMDQzIDMuNDY5IDIuMTk3IDcuMDYybDMuNjMgMi43NjNhNi43NyA2Ljc3IDAgMDE2LjM5OC00LjU3MnoiIGZpbGw9IiNFQjQzMzUiPjwvcGF0aD48L3N2Zz4=" />
+					</div>
+				</div>
+				<div class="pure-u-2-3">
+					<h4 id="status_google"><%:Google Conn.%><br /><span id="_google_status" class="red"><%:Touch Check%></span></h4>
+				</div>
+			</div>
+		</div>
+		<div class="pure-u-1-4 check" onclick="check_connect('github', 'https://github.com/')" title="<%:HTTP request latency, for reference only%>">
+			<div class="block pure-g">
+				<div class="pure-u-1-3">
+					<div class="img-con">
+						<img src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjI1MDAiIHZpZXdCb3g9IjAgLTMuMSAyNDkwLjMgMjQ5MyIgd2lkdGg9IjI0OTQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGVsbGlwc2UgY3g9IjEyNDUuMiIgY3k9IjEyNDMuNCIgZmlsbD0iI2ZmZiIgcng9IjEyMTcuNiIgcnk9IjEyNDYuNSIvPjxwYXRoIGQ9Im0xMjQ1LjIgMS42Yy02ODcuNiAwLTEyNDUuMiA1NTcuNC0xMjQ1LjIgMTI0NS4xIDAgNTUwLjIgMzU2LjggMTAxNi45IDg1MS41IDExODEuNSA2Mi4yIDExLjUgODUuMS0yNyA4NS4xLTU5LjkgMC0yOS43LTEuMi0xMjcuOC0xLjctMjMxLjgtMzQ2LjQgNzUuMy00MTkuNS0xNDYuOS00MTkuNS0xNDYuOS01Ni42LTE0My45LTEzOC4zLTE4Mi4yLTEzOC4zLTE4Mi4yLTExMy03Ny4zIDguNS03NS43IDguNS03NS43IDEyNSA4LjggMTkwLjkgMTI4LjMgMTkwLjkgMTI4LjMgMTExLjEgMTkwLjQgMjkxLjMgMTM1LjMgMzYyLjMgMTAzLjUgMTEuMi04MC41IDQzLjQtMTM1LjQgNzkuMS0xNjYuNS0yNzYuNi0zMS41LTU2Ny4zLTEzOC4zLTU2Ny4zLTYxNS40IDAtMTM1LjkgNDguNi0yNDcgMTI4LjMtMzM0LjItMTIuOS0zMS4zLTU1LjUtMTU3LjkgMTIuMS0zMjkuNCAwIDAgMTA0LjYtMzMuNSAzNDIuNSAxMjcuNiA5OS4zLTI3LjYgMjA1LjgtNDEuNCAzMTEuNy00MS45IDEwNS44LjUgMjEyLjQgMTQuMyAzMTEuOSA0MS45IDIzNy43LTE2MS4xIDM0Mi4xLTEyNy42IDM0Mi4xLTEyNy42IDY3LjggMTcxLjUgMjUuMSAyOTguMiAxMi4yIDMyOS41IDc5LjggODcuMiAxMjguMSAxOTguMyAxMjguMSAzMzQuMiAwIDQ3OC4yLTI5MS4zIDU4My42LTU2OC42IDYxNC40IDQ0LjcgMzguNiA4NC41IDExNC40IDg0LjUgMjMwLjYgMCAxNjYuNi0xLjQgMzAwLjctMS40IDM0MS43IDAgMzMuMSAyMi40IDcyIDg1LjUgNTkuNyA0OTQuNS0xNjQuOCA4NTAuOC02MzEuNCA4NTAuOC0xMTgxLjQgMC02ODcuNy01NTcuNS0xMjQ1LjEtMTI0NS4xLTEyNDUuMSIgZmlsbD0iIzVjNmJjMCIvPjwvc3ZnPg==" />
+					</div>
+				</div>
+				<div class="pure-u-2-3">
+					<h4 id="status_github"><%:GitHub Conn.%><br /><span id="_github_status" class="red"><%:Touch Check%></span></h4>
+				</div>
+			</div>
+		</div>
+		<div class="pure-u-1-4 check" onclick="check_connect('youtube', 'https://www.youtube.com/generate_204')" title="<%:HTTP request latency, for reference only%>">
+			<div class="block pure-g">
+				<div class="pure-u-1-3">
+					<div class="img-con">
+						<img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiIHN0YW5kYWxvbmU9Im5vIj8+CjxzdmcKICAgeG1sOnNwYWNlPSJwcmVzZXJ2ZSIKICAgd2lkdGg9IjMwMCIKICAgaGVpZ2h0PSIzMDAiCiAgIHZlcnNpb249IjEuMSIKICAgaWQ9InN2ZzYiCiAgIHNvZGlwb2RpOmRvY25hbWU9IllvdVR1YmVfc29jaWFsX3JlZF9jaXJjbGVfKDIwMjQpLnN2ZyIKICAgaW5rc2NhcGU6dmVyc2lvbj0iMS4yLjIgKGIwYTg0ODY1NDEsIDIwMjItMTItMDEpIgogICB4bWxuczppbmtzY2FwZT0iaHR0cDovL3d3dy5pbmtzY2FwZS5vcmcvbmFtZXNwYWNlcy9pbmtzY2FwZSIKICAgeG1sbnM6c29kaXBvZGk9Imh0dHA6Ly9zb2RpcG9kaS5zb3VyY2Vmb3JnZS5uZXQvRFREL3NvZGlwb2RpLTAuZHRkIgogICB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciCiAgIHhtbG5zOnN2Zz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxkZWZzCiAgIGlkPSJkZWZzMTAiIC8+PHNvZGlwb2RpOm5hbWVkdmlldwogICBpZD0ibmFtZWR2aWV3OCIKICAgcGFnZWNvbG9yPSIjZmZmZmZmIgogICBib3JkZXJjb2xvcj0iIzAwMDAwMCIKICAgYm9yZGVyb3BhY2l0eT0iMC4yNSIKICAgaW5rc2NhcGU6c2hvd3BhZ2VzaGFkb3c9IjIiCiAgIGlua3NjYXBlOnBhZ2VvcGFjaXR5PSIwLjAiCiAgIGlua3NjYXBlOnBhZ2VjaGVja2VyYm9hcmQ9IjAiCiAgIGlua3NjYXBlOmRlc2tjb2xvcj0iI2QxZDFkMSIKICAgc2hvd2dyaWQ9ImZhbHNlIgogICBpbmtzY2FwZTp6b29tPSIxLjI1IgogICBpbmtzY2FwZTpjeD0iMTQyLjQiCiAgIGlua3NjYXBlOmN5PSIxNTAuOCIKICAgaW5rc2NhcGU6d2luZG93LXdpZHRoPSIxMTg3IgogICBpbmtzY2FwZTp3aW5kb3ctaGVpZ2h0PSI1ODIiCiAgIGlua3NjYXBlOndpbmRvdy14PSIwIgogICBpbmtzY2FwZTp3aW5kb3cteT0iMCIKICAgaW5rc2NhcGU6d2luZG93LW1heGltaXplZD0iMSIKICAgaW5rc2NhcGU6Y3VycmVudC1sYXllcj0ic3ZnNiIgLz4KICA8cmVjdAogICB3aWR0aD0iMzAwIgogICBoZWlnaHQ9IjMwMCIKICAgZmlsbD0iI2ZmZiIKICAgcnk9IjE1MCIKICAgaWQ9InJlY3QyIgogICBzdHlsZT0iZmlsbDojZmYwMDMzO2ZpbGwtb3BhY2l0eToxIiAvPgogIDxwYXRoCiAgIGZpbGw9InJlZCIKICAgZD0iTTE0OS45Mzc1MDU4NyA3OS4yMjI2NzM2NHMtNjMuMjE4ODUuMDAwMDU5LTc5LjA4NTkzOTI2IDQuMTIzMDQ3MDdjLTguNDk1Nzg3MTQgMi4zNzM4MDIwNC0xNS40OTE0MDgyNSA5LjM2OTUwMDE1LTE3Ljg2NTIzNDI5IDE3Ljk5MDIzNzI5LTQuMTIyOTUzMDYgMTUuODY3MTAwMjUtNC4xMjMwNDcwNiA0OC43MjY1NjA3OC00LjEyMzA0NzA2IDQ4LjcyNjU2MDc4cy4wMDAwOTQgMzIuOTg0MjAwNTIgNC4xMjMwNDcwNiA0OC42MDE1NjA3N2MyLjM3MzgyNjA0IDguNjIwNjIwMTQgOS4yNDQ1MDYxNSAxNS40OTEzODAyNSAxNy44NjUyMzQyOSAxNy44NjUyNDAyOSAxNS45OTIwMzAyNSA0LjI0Nzg4MDA3IDc5LjA4NTkzOTI2IDQuMjQ4MDQwMDcgNzkuMDg1OTM5MjYgNC4yNDgwNDAwN3M2My4zNDQxODEwMS0uMDAwMDUgNzkuMjEwOTQxMjctNC4xMjMwNDAwN2M4LjYyMDc5MDE0LTIuMzczODEwMDQgMTUuNDkxMzMwMjUtOS4xMTk2NjAxNSAxNy43NDAyMzAyOC0xNy44NjUyNDAyOSA0LjI0NzkzMDA3LTE1Ljc0MjMyMDI1IDQuMjQ4MDUwMDctNDguNjAxNTYwNzcgNC4yNDgwNTAwNy00OC42MDE1NjA3N3MuMTI0ODQtMzIuOTg0NDYwNTMtNC4yNDgwNTAwNy00OC44NTE1NjA3OGMtMi4yNDg5MDAwMy04LjYyMDczNzE0LTkuMTE5NDQwMTQtMTUuNDkxMzM0MjUtMTcuNzQwMjMwMjgtMTcuNzQwMjM3MjktMTUuODY2NzYwMjYtNC4zNzI4NDcwNy03OS4yMTA5NDEyNy00LjM3MzA0NzA3LTc5LjIxMDk0MTI3LTQuMzczMDQ3MDd6bS0yMC4xMTUyMzAzMiA0MC40ODA0NjQ2NSA1Mi41OTk2MTA4NCAzMC4zNTkzODA0OS01Mi41OTk2MTA4NCAzMC4yMzQzODA0OHYtNjAuNTkzNzYwOTd6IgogICBpZD0icGF0aDQiCiAgIHN0eWxlPSJmaWxsOiNmZmZmZmY7ZmlsbC1vcGFjaXR5OjEiIC8+Cjwvc3ZnPg==" />
+					</div>
+				</div>
+				<div class="pure-u-2-3">
+					<h4 id="status_youtube"><%:YouTube Conn.%><br /><span id="_youtube_status" class="red"><%:Touch Check%></span></h4>
 				</div>
 			</div>
 		</div>
 	</div>
-
 	<script>
 		//<![CDATA[
-		(function() {
-			var APPNAME = '<%=map.config%>';
-			var _ASSETS = '/luci-static/passwall/';
-			var CHECK_IP_URL = '<%=api.url("ip")%>';
-			var SIMPLE_SHUNT_BASE = '<%=api.url("simple_shunt")%>';
-			var FAILOVER_URL = '<%=api.url("failover")%>';
-			var NODE_LIST_URL = '<%=api.url("node_list")%>';
-			var LIVE_SWITCH_DATA_URL = '<%=api.url("live_switch_data")%>';
-			var LIVE_SWITCH_OUT_URL = '<%=api.url("live_switch_outbound")%>';
-			var PROBE_TARGETS = [
-				{ type: "aliyun", url: "https://dns.alidns.com/resolve?name=aliyun.com&type=1&short=1" },
-				{ type: "google", url: "https://www.google.com/generate_204" },
-				{ type: "github", url: "https://github.com" }
-			];
-			var IP_RETRY_DELAYS = [3000, 6000, 12000];
-			var ipFetching = false;
-			var ipTimer = null;
-			var ipRetryCount = 0;
-			var ipDeferredOnHidden = false;
-			var ipDeferredOnStarting = false;
-			var lazyProbeTimer = null;
-			var lazyStaggerTimers = [];
-			var lazyDeferredOnHidden = false;
-			var lazyDeferredOnStarting = false;
-			var lazyStartingDeadline = 0;
-			var svcStarting = false;
-			var lastSvcSig = null;
-			var lsData = null;
-			var lsBusy = false;
-			var lsToastTimer = null;
-
-
-			var UNLOCK_PROBE_URL = '<%=api.url("unlock_probe")%>';
-			var DIAG_EXPORT_URL = '<%=api.url("export_diagnostics")%>';
-			var unlockBusy = false;
-
-			window.pwDownloadDiagFromBanner = function(btn) {
-				if (btn) btn.disabled = true;
-				fetch(DIAG_EXPORT_URL, { method: "POST" })
-					.then(function(r) {
-						if (!r.ok) throw new Error("<%:Failed to generate diagnostics package!%>");
-						var fn = r.headers.get("X-Backup-Filename") || "passwall-diagnostics.tar.gz";
-						return r.blob().then(function(b) { return { blob: b, fn: fn }; });
-					})
-					.then(function(res) {
-						var u = window.URL.createObjectURL(res.blob);
-						var a = document.createElement("a");
-						a.href = u;
-						a.download = res.fn;
-						document.body.appendChild(a);
-						a.click();
-						a.remove();
-						window.URL.revokeObjectURL(u);
-					})
-					.catch(function(e) { if (window.pwToast) window.pwToast(e.message, "warn"); else alert(e.message); })
-					.finally(function() { if (btn) btn.disabled = false; });
-			};
-
-			window.pwToggleUnlockStrip = function() {
-				var strip = document.getElementById("pw_unlock_strip");
-				if (!strip) return;
-				if (strip.style.display !== "none") {
-					strip.style.display = "none";
-					return;
-				}
-				strip.style.display = "flex";
-				window.pwRunUnlockProbe(false);
-			};
-
-			window.pwRunUnlockProbe = function(force) {
-				if (unlockBusy) return;
-				var box = document.getElementById("pw_unlock_items");
-				var rbtn = document.getElementById("pw_unlock_refresh_btn");
-				if (!box) return;
-				if (!window._pwGlobalEnabled) {
-					box.innerHTML = '<span style="opacity:0.78;"><%:PassWall is currently stopped. Start the service first to test unlock status.%></span>';
-					return;
-				}
-				unlockBusy = true;
-				if (rbtn) rbtn.disabled = true;
-				box.innerHTML = '<span style="opacity:0.78;">🎬 <%:Probing streaming & AI regional unlock status...%></span>';
-				XHR.get(UNLOCK_PROBE_URL, force ? { force: "1" } : null, function(x, res) {
-					unlockBusy = false;
-					if (rbtn) rbtn.disabled = false;
-					if (!x || x.status !== 200 || !res || !res.ok || !Array.isArray(res.items)) {
-						box.innerHTML = '<span class="pw-text-danger">' + escHtml((res && res.message) || "<%:Unlock check failed%>") + '</span>';
-						return;
-					}
-					var chips = ['<span style="font-weight:700;margin-right:2px;">🎬 <%:Media & AI Unlock%>:</span>'];
-					res.items.forEach(function(it) {
-						var cls = it.state === "yes" ? "pw-pill-green" : (it.state === "partial" ? "pw-pill-amber" : (it.state === "no" ? "pw-pill-red" : "pw-pill-slate"));
-						var msNum = (typeof it.ms === "number" && it.ms > 0) ? Math.round(it.ms) : 0;
-						var tipParts = [];
-						if (it.tip) tipParts.push(it.tip);
-						if (msNum > 0) tipParts.push("<%:HTTP request latency, for reference only%>: " + msNum + " ms");
-						var tipStr = tipParts.join("\n");
-						var tipAttr = tipStr ? (' title="' + escHtml(tipStr) + '" style="font-size:11.5px;' + (it.tip ? 'cursor:help;' : '') + '"') : ' style="font-size:11.5px;"';
-						var msHtml = msNum > 0 ? (' <span style="opacity:0.76;font-weight:500;font-variant-numeric:tabular-nums;">· ' + msNum + 'ms</span>') : '';
-						chips.push('<span class="pw-pill ' + cls + '"' + tipAttr + '><b>' + escHtml(it.name) + '</b> · ' + escHtml(it.label) + msHtml + '</span>');
-					});
-					box.innerHTML = chips.join(" ");
-				});
-			};
-
-			function renderFaultAlert(alertObj, isStarting) {
-				var box = document.getElementById("pw_fault_alert_box");
-				if (!box) return;
-				if (!alertObj || isStarting || !alertObj.code) {
-					box.style.display = "none";
-					return;
-				}
-				var tEl = document.getElementById("pw_fault_alert_title");
-				var aEl = document.getElementById("pw_fault_alert_advice");
-				if (tEl) tEl.textContent = "[" + alertObj.code + "] " + (alertObj.title || "");
-				if (aEl) aEl.textContent = alertObj.advice || "";
-				box.style.display = "";
-			}
-
-			window._pwGlobalEnabled = <%=init_enabled and "true" or "false"%>;
-
-			function escHtml(str) {
-				return String(str == null ? "" : str).replace(/[&<>"']/g, function(c) {
-					return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
-				});
-			}
-
-			window.pwSyncNodeListValue = function(cbid, newKey, newLabel) {
-				if (!cbid) return;
-				var sel = document.getElementById(cbid);
-				if (sel) {
-					sel.innerHTML = "";
-					var opt = document.createElement("option");
-					opt.value = newKey || "";
-					opt.selected = true;
-					opt.textContent = "placeholder";
-					sel.appendChild(opt);
-					sel.value = newKey || "";
-				}
-				var dd = window.lv_dropdown_data && window.lv_dropdown_data[cbid];
-				var resolvedLabel = newLabel || "";
-				if (dd) {
-					if (!resolvedLabel) {
-						(dd.ungrouped || []).forEach(function(it) {
-							if (it.key === newKey) resolvedLabel = it.label;
-						});
-						if (!resolvedLabel && window.lv_groups_pool && window.lv_groups_pool[dd.appname]) {
-							var pool = window.lv_groups_pool[dd.appname];
-							(dd.group_refs || []).forEach(function(ref) {
-								(pool[ref] || []).forEach(function(it) {
-									if (it.key === newKey) resolvedLabel = it.label;
-								});
-							});
+		var imgs = document.getElementsByTagName('img');
+		for (var i = 0 ; i < imgs.length; i++) {
+			document.getElementsByTagName('img')[i].setAttribute("oncontextmenu","return false;");
+			document.getElementsByTagName('img')[i].setAttribute("ondragstart","return false;");
+		}
+		XHR.poll(5, '<%=api.url("index_status")%>', null,
+			function (x, data) {
+				var status_dns = document.getElementById('status_dns');
+				var status_haproxy = document.getElementById('status_haproxy');
+				if (data) {
+					if (true) {
+						var status_tcp = document.getElementById('status_tcp');
+						if (status_tcp) {
+							var text = 'TCP<br />';
+							if (data["tcp_status"])
+								text += '<span class="green"><%:RUNNING%></span>';
+							else
+								text += '<span class="red"><%:NOT RUNNING%></span>';
+							status_tcp.innerHTML = text;
 						}
 					}
-					dd.current_key = newKey;
-					if (resolvedLabel) dd.current_label = resolvedLabel;
-				}
-				var lbl = document.getElementById(cbid + ".label");
-				if (lbl && resolvedLabel) {
-					lbl.title = resolvedLabel;
-					lbl.textContent = (typeof lv_ellipsisByWidth === "function") ? lv_ellipsisByWidth(cbid, resolvedLabel) : resolvedLabel;
-				}
-				var listBox = document.getElementById(cbid + ".list");
-				if (listBox) {
-					listBox.querySelectorAll("li[data-key]").forEach(function(li) {
-						li.classList.toggle("is-selected", li.getAttribute("data-key") === newKey);
-					});
-				}
-				if (sel) {
-					try {
-						sel._pwSyncing = true;
-						sel.dispatchEvent(new Event("change", { bubbles: true }));
-					} catch (e) {}
-					sel._pwSyncing = false;
-				}
-			};
 
-			function syncLuciUnsavedIndicator(res) {
-				if (res && typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
-					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
-				}
-			}
-
-			function syncGlobalNodeDropdownInDom(newKey, newLabel) {
-				var cands = document.querySelectorAll('select[id^="cbid.' + APPNAME + '."][id$=".node"]');
-				for (var i = 0; i < cands.length; i++) {
-					var id = cands[i].id;
-					if (id.indexOf(".@global[0].node") !== -1 || id === "cbid." + APPNAME + ".global.node" || /^cbid\.[^.]+\.cfg[0-9a-f]+\.node$/i.test(id)) {
-						var secBox = cands[i].closest(".cbi-section-node");
-						if (!secBox || (secBox.id && secBox.id.indexOf("acl_rule") === -1 && secBox.id.indexOf("socks") === -1 && secBox.id.indexOf("simple_shunt_rule") === -1)) {
-							window.pwSyncNodeListValue(id, newKey, newLabel);
-							break;
+					if (true) {
+						var status_udp = document.getElementById('status_udp');
+						if (status_udp) {
+							var text = 'UDP<br />';
+							if (data["udp_status"])
+								text += '<span class="green"><%:RUNNING%></span>';
+							else
+								text += '<span class="red"><%:NOT RUNNING%></span>';
+							status_udp.innerHTML = text;
 						}
 					}
-				}
-			}
 
-			function showLsToast(msg, isWarn) {
-				var t = document.getElementById("pw_ls_toast");
-				if (!t) return;
-				t.textContent = msg;
-				t.style.display = "inline-flex";
-				t.style.background = isWarn ? "rgba(217, 119, 6, 0.16)" : "";
-				t.style.color = isWarn ? "#b45309" : "";
-				if (lsToastTimer) clearTimeout(lsToastTimer);
-				lsToastTimer = setTimeout(function() {
-					t.style.display = "none";
-				}, 3600);
-			}
-
-			window.pwToggleLiveSwitch = function() {
-				var box = document.getElementById("_pw_liveswitch_box");
-				var pill = document.getElementById("pw_liveswitch_toggle");
-				if (!box) return;
-				var opening = (box.style.display === "none");
-				box.style.display = opening ? "" : "none";
-				if (pill) pill.classList.toggle("is-open", opening);
-				if (opening) {
-					window.pwLoadLiveSwitch(false);
-				}
-			};
-
-			window.pwLoadLiveSwitch = function(manual) {
-				var body = document.getElementById("pw_ls_body");
-				if (manual && body && !lsData) {
-					body.innerHTML = '<div style="opacity:0.72;padding:6px 0;"><%:Loading...%></div>';
-				}
-				XHR.get(LIVE_SWITCH_DATA_URL, null, function(x, data) {
-					if (x && x.status === 200 && data && data.ok) {
-						lsData = data;
-						window.pwRenderLiveSwitch();
-					} else if (body) {
-						body.innerHTML = '<div class="pw-text-danger"><%:Failed to load live switchboard data.%></div>';
-					}
-				});
-			};
-
-			window.pwRenderLiveSwitch = function() {
-				var body = document.getElementById("pw_ls_body");
-				var badge = document.getElementById("pw_ls_engine_badge");
-				if (!body || !lsData) return;
-
-				if (badge) {
-					if (lsData.clash_api_ready) {
-						badge.className = "pw-pill pw-pill-green";
-						badge.textContent = "<%:Clash API Zero-Drop Ready%>";
-					} else if (lsData.enabled) {
-						badge.className = "pw-pill pw-pill-amber";
-						badge.textContent = "<%:Background Reload Mode%>";
+					if (data.dns_mode_status) {
+						status_dns.innerHTML = 'DNS<br /><span class="green"><%:RUNNING%></span>';
 					} else {
-						badge.className = "pw-pill pw-pill-slate";
-						badge.textContent = "<%:Service Paused (Saves Config)%>";
+						status_dns.innerHTML = 'DNS<br /><span class="red"><%:NOT RUNNING%></span>';
 					}
-				}
-
-				var kw = (document.getElementById("pw_ls_filter")?.value || "").trim().toLowerCase();
-				var nodes = (lsData.nodes || []).slice().sort(function(a, b) {
-					var ra = a.rtt > 0 ? a.rtt : 999999;
-					var rb = b.rtt > 0 ? b.rtt : 999999;
-					if (ra !== rb) return ra - rb;
-					return 0;
-				});
-
-				if (!nodes.length) {
-					body.innerHTML = '<div style="opacity:0.8;padding:4px 0;"><%:No proxy nodes yet - click Quick Import above to paste a subscription URL or node link.%></div>';
-					return;
-				}
-
-				var html = "";
-				var activeTarget = lsData.is_shunt ? (lsData.shunt_default_node || "") : (lsData.run_node || lsData.global_node || "");
-				var nodeScope = lsData.is_shunt ? "shunt_default" : "global";
-
-				html += '<div class="pw-ls-sec-lbl">';
-				if (lsData.is_shunt) {
-					html += '<span><%:Simple Shunt%> · <%:Default Outbound%></span>';
-					html += '<span style="display:inline-flex;gap:8px;font-weight:500;">'
-						+ '<a href="' + escHtml(SIMPLE_SHUNT_BASE) + '" style="text-decoration:underline;"><%:Open Simple Shunt%> →</a>'
-						+ '</span>';
-				} else {
-					html += '<span><%:Global Active Node%></span>';
-					if (lsData.shunt_id) {
-						html += '<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" style="cursor:pointer;" data-nid="' + escHtml(lsData.shunt_id) + '" onclick="pwApplyLiveSwitch(\'global\', this.getAttribute(\'data-nid\'), \'\')">⚡ <%:Switch to Simple Shunt%></button>';
-					}
-				}
-				html += '</div>';
-
-				var matchedNodes = nodes.filter(function(n) {
-					if (!kw) return true;
-					var regExtra = (typeof window.pwDetectRegionAliases === "function") ? window.pwDetectRegionAliases(n.full_remark || n.remark || "") : "";
-					var hay = ((n.remark || "") + " " + (n.full_remark || "") + " " + regExtra + " " + (n.group || "") + " " + (n.protocol || "")).toLowerCase();
-					var toks = kw.split(/\s+/);
-					for (var ti = 0; ti < toks.length; ti++) {
-						if (toks[ti] && hay.indexOf(toks[ti]) === -1) return false;
-					}
-					return true;
-				});
-
-				html += '<div class="pw-ls-node-grid">';
-				if (lsData.is_shunt && (!kw || "direct".indexOf(kw) !== -1)) {
-					var isDirAct = (activeTarget === "_direct");
-					html += '<button type="button" class="pw-bare-btn pw-ls-tile' + (isDirAct ? ' is-active' : '') + '" onclick="pwApplyLiveSwitch(\'shunt_default\', \'_direct\', \'\')">'
-						+ '<span class="pw-ls-tile-main"><span class="pw-ls-tile-name"><%:Direct Connection%></span><span class="pw-ls-tile-sub">Direct</span></span>'
-						+ '</button>';
-				}
-				matchedNodes.forEach(function(n) {
-					var isAct = (n.id === activeTarget);
-					var effRtt = n.rtt || 0;
-					if (!effRtt && window.pwLookupCachedNodeMeta) {
-						var cm = window.pwLookupCachedNodeMeta(n.id);
-						if (cm && cm.ms > 0) effRtt = cm.ms;
-					}
-					var rttHtml = "";
-					if (effRtt > 0) {
-						var rCls = effRtt < 180 ? "is-fast" : (effRtt < 450 ? "is-mid" : "");
-						rttHtml = '<span class="pw-ls-rtt ' + rCls + '">' + effRtt + 'ms</span>';
-					}
-					var subTxt = (n.group ? (n.group + " · ") : "") + (n.protocol || n.type || "").toUpperCase();
-					html += '<button type="button" class="pw-bare-btn pw-ls-tile' + (isAct ? ' is-active' : '') + '" title="' + escHtml(n.full_remark || n.remark) + '" data-scope="' + escHtml(nodeScope) + '" data-nid="' + escHtml(n.id) + '" onclick="pwApplyLiveSwitch(this.getAttribute(\'data-scope\'), this.getAttribute(\'data-nid\'), \'\')">'
-						+ '<span class="pw-ls-tile-main"><span class="pw-ls-tile-name">' + escHtml(n.remark) + '</span><span class="pw-ls-tile-sub">' + escHtml(subTxt) + '</span></span>'
-						+ rttHtml
-						+ '</button>';
-				});
-				html += '</div>';
-
-				if (lsData.is_shunt && lsData.rules && lsData.rules.length > 0) {
-					var matchedRules = lsData.rules.filter(function(r) {
-						if (!kw) return true;
-						return (r.remarks || "").toLowerCase().indexOf(kw) !== -1
-							|| (r.summary || "").toLowerCase().indexOf(kw) !== -1;
-					});
-					if (matchedRules.length > 0) {
-						html += '<div class="pw-ls-sec-lbl" style="margin-top:12px;">'
-							+ '<span><%:Channel Live Routing%> (' + matchedRules.length + ')</span>'
-							+ '<span style="font-weight:400;opacity:0.75;"><%:Instant per-channel outbound & DNS detour switch%></span>'
-							+ '</div>';
-						html += '<div class="pw-ls-rule-grid">';
-						matchedRules.forEach(function(r) {
-							html += '<div class="pw-ls-rule-card">'
-								+ '<div class="pw-ls-rule-top">'
-								+ '<span class="pw-ls-rule-name" title="' + escHtml(r.remarks) + '">' + escHtml(r.remarks) + '</span>'
-								+ (r.hot_ready ? '<span class="pw-pill pw-pill-green" style="font-size:10.5px;padding:0 6px;">⚡ <%:Instant%></span>' : '')
-								+ '</div>'
-								+ '<div class="pw-ls-rule-sum" title="' + escHtml(r.summary || "") + '">' + escHtml(r.summary || "") + '</div>'
-								+ '<select class="cbi-input-select" data-rule-id="' + escHtml(r.id) + '" onchange="pwApplyLiveSwitch(\'shunt_rule\', this.value, this.getAttribute(\'data-rule-id\'))">';
-
-							var curVal = r.node || "_default";
-							var baseOpts = [
-								{ k: "_default", l: "<%:Use default outbound node%>" },
-								{ k: "_direct", l: "<%:Direct Connection%>" },
-								{ k: "_blackhole", l: "<%:Blackhole (Block)%>" }
-							];
-							baseOpts.forEach(function(bo) {
-								html += '<option value="' + escHtml(bo.k) + '"' + (curVal === bo.k ? ' selected="selected"' : '') + '>' + escHtml(bo.l) + '</option>';
-							});
-							if (lsData.pools && lsData.pools.length > 0) {
-								html += '<optgroup label="<%:Dynamic Auto-Optimal Pools%>">';
-								lsData.pools.forEach(function(p) {
-									html += '<option value="' + escHtml(p.key) + '"' + (curVal === p.key ? ' selected="selected"' : '') + '>'
-										+ escHtml(p.label + " (" + p.count + ")") + '</option>';
-								});
-								if (curVal === "_auto_keyword") {
-									html += '<option value="_auto_keyword" selected="selected"><%:Auto Best · Custom Keyword%> (' + escHtml(r.auto_keyword || "") + ')</option>';
-								}
-								html += '</optgroup>';
-							}
-							var byGrp = {};
-							var grpOrder = [];
-							nodes.forEach(function(n) {
-								var g = n.group || "default";
-								if (!byGrp[g]) { byGrp[g] = []; grpOrder.push(g); }
-								byGrp[g].push(n);
-							});
-							grpOrder.forEach(function(g) {
-								html += '<optgroup label="' + escHtml(g) + '">';
-								byGrp[g].forEach(function(n) {
-									var lbl = n.remark + (n.rtt > 0 ? (" [" + n.rtt + "ms]") : "");
-									html += '<option value="' + escHtml(n.id) + '"' + (curVal === n.id ? ' selected="selected"' : '') + '>' + escHtml(lbl) + '</option>';
-								});
-								html += '</optgroup>';
-							});
-							html += '</select></div>';
-						});
-						html += '</div>';
-					}
-				}
-
-				body.innerHTML = html;
-			};
-
-			window.pwApplyLiveSwitch = function(scope, target, ruleId) {
-				if (lsBusy || !target) return;
-				lsBusy = true;
-				var fd = new FormData();
-				fd.append("scope", scope);
-				fd.append("target", target);
-				if (ruleId) fd.append("rule_id", ruleId);
-				fetch(LIVE_SWITCH_OUT_URL, { method: "POST", body: fd })
-					.then(function(r) { return r.json(); })
-					.then(function(res) {
-						lsBusy = false;
-						if (!res || !res.ok) {
-							alert((res && res.message) ? res.message : "<%:Error%>");
-							window.pwLoadLiveSwitch(false);
-							return;
-						}
-						syncLuciUnsavedIndicator(res);
-						if (res.mode === "hot") {
-							showLsToast("⚡ <%:Zero-reload switched (<10ms)%>: " + (res.target_remark || target), false);
-						} else if (res.mode === "reload") {
-							showLsToast("↻ <%:Topology updated, reloading in background%>: " + (res.target_remark || target), true);
+					if (status_haproxy) {
+						if (data.haproxy_status === "-1") {
+							status_haproxy.innerHTML = 'HAPROXY<br /><span class="red"><%:UNINSTALLED%></span>';
+						} else if (data.haproxy_status === "0") {
+							status_haproxy.innerHTML = 'HAPROXY<br /><span class="green"><%:RUNNING%></span>';
 						} else {
-							showLsToast("✓ <%:Saved%>: " + (res.target_remark || target), false);
+							status_haproxy.innerHTML = 'HAPROXY<br /><span class="red"><%:NOT RUNNING%></span>';
 						}
-						if (res.node_label) {
-							var routeTxt = document.getElementById("pw_active_route_txt");
-							if (routeTxt) {
-								var a = routeTxt.querySelector("a");
-								if (a) {
-									a.textContent = res.node_label;
-									a.href = res.is_shunt ? SIMPLE_SHUNT_BASE : NODE_LIST_URL;
-								} else {
-									routeTxt.textContent = res.node_label;
-								}
-							}
-						}
-						if (scope === "global") {
-							syncGlobalNodeDropdownInDom(target, res.target_remark || "");
-						} else if (scope === "shunt_default" && lsData) {
-							window.pwSyncNodeListValue("cbid." + APPNAME + "." + lsData.shunt_id + ".default_node", target, res.target_remark || "");
-						} else if (scope === "shunt_rule" && ruleId) {
-							window.pwSyncNodeListValue("cbid." + APPNAME + "." + ruleId + ".node", target, res.target_remark || "");
-						}
-						window.pwLoadLiveSwitch(false);
-						scheduleIpRefresh(res.mode === "hot" ? 650 : 2200);
-						scheduleLazyProbes(res.mode === "hot" ? 850 : 2500);
-						var ulStrip = document.getElementById("pw_unlock_strip");
-						if (ulStrip && ulStrip.style.display !== "none") {
-							setTimeout(function() { window.pwRunUnlockProbe(true); }, res.mode === "hot" ? 900 : 2600);
-						}
-					})
-					.catch(function() {
-						lsBusy = false;
-						if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
-					});
-			};
-
-			function setDaemonBadge(id, name, running, globalOn, starting) {
-				var el = document.getElementById(id);
-				if (!el) return;
-				var stateCls, stateTxt;
-				if (running) {
-					stateCls = "is-on";
-					stateTxt = "<%:RUNNING%>";
-				} else if (!globalOn) {
-					stateCls = "is-idle";
-					stateTxt = "<%:NOT RUNNING%>";
-				} else if (starting) {
-					stateCls = "is-wait";
-					stateTxt = "<%:Starting / Standby%>";
-				} else {
-					stateCls = "is-off";
-					stateTxt = "<%:NOT RUNNING%>";
-				}
-				el.className = "pw-daemon " + stateCls;
-				el.title = name + ": " + stateTxt;
-			}
-
-			function showFlagText(flagImg, flagTxt, label, tip) {
-				if (flagImg) {
-					flagImg.onload = null;
-					flagImg.onerror = null;
-					flagImg.removeAttribute("data-flag");
-					flagImg.removeAttribute("src");
-					flagImg.style.display = "none";
-				}
-				if (flagTxt) {
-					flagTxt.textContent = label;
-					flagTxt.title = tip || label;
-					flagTxt.style.display = "inline-flex";
-				}
-			}
-
-			function renderIpStatus(data) {
-				var capsule = document.getElementById("pw_ip_capsule");
-				var flagImg = document.getElementById("pw_flag_img");
-				var flagTxt = document.getElementById("pw_flag_txt");
-				var ipAddr = document.getElementById("pw_ip_addr");
-				var ipGeo = document.getElementById("pw_ip_geo");
-
-				if (!data || !data.ip) {
-					showFlagText(flagImg, flagTxt, "--", "");
-					if (ipAddr) ipAddr.textContent = "<%:Failed to fetch exit IP%>";
-					if (ipGeo) ipGeo.textContent = "";
-					if (capsule) capsule.title = "<%:Click to refresh exit IP%>";
-					return;
-				}
-
-				var rawFlag = /^[a-z0-9_-]+$/i.test(data.flag || "") ? String(data.flag).toLowerCase() : "un";
-				var code = /^[a-z0-9_-]+$/i.test(data.flag_code || "")
-					? String(data.flag_code).toUpperCase()
-					: (rawFlag !== "un" ? rawFlag.toUpperCase() : "");
-				var fallbackText = code || (data.country && data.country !== "Unknown" ? String(data.country).slice(0, 2) : "--");
-				var tipCountry = (data.country && data.country !== "Unknown")
-					? (code ? (data.country + " (" + code + ")") : String(data.country))
-					: (code || "");
-
-				if (rawFlag === "un" || data.has_flag === false) {
-					showFlagText(flagImg, flagTxt, fallbackText, tipCountry);
-				} else if (flagImg) {
-					if (flagTxt) flagTxt.style.display = "none";
-					flagImg.title = tipCountry;
-					flagImg.alt = fallbackText;
-					flagImg.onload = function() {
-						if (flagTxt) flagTxt.style.display = "none";
-						flagImg.style.display = "block";
-					};
-					flagImg.onerror = function() {
-						showFlagText(flagImg, flagTxt, fallbackText, tipCountry);
-					};
-					flagImg.style.display = "block";
-					if (flagImg.getAttribute("data-flag") !== rawFlag) {
-						flagImg.setAttribute("data-flag", rawFlag);
-						flagImg.src = _ASSETS + "flags/" + rawFlag + ".svg";
-					}
-				}
-
-				if (ipAddr) ipAddr.textContent = data.ip;
-				var geoParts = [];
-				if (data.country && data.country !== "Unknown") geoParts.push(data.country);
-				if (data.isp) geoParts.push(data.isp);
-				var geoStr = geoParts.join(" · ");
-				if (ipGeo) ipGeo.textContent = geoStr;
-				if (capsule) {
-					capsule.title = data.ip + (geoStr ? (" · " + geoStr) : "") + "\n<%:Click to refresh exit IP%>";
-				}
-			}
-
-			window.pwRefreshIp = function(manual) {
-				if (manual) {
-					if (ipTimer) {
-						clearTimeout(ipTimer);
-						ipTimer = null;
-					}
-					ipRetryCount = 0;
-					ipDeferredOnHidden = false;
-					ipDeferredOnStarting = false;
-				}
-				if (ipFetching) return;
-				ipFetching = true;
-				var capsule = document.getElementById("pw_ip_capsule");
-				var ipAddr = document.getElementById("pw_ip_addr");
-				if (capsule) capsule.classList.add("is-loading");
-				if (manual && ipAddr && (!ipAddr.textContent || ipAddr.textContent === "<%:Failed to fetch exit IP%>")) {
-					ipAddr.textContent = "<%:Fetching exit IP...%>";
-				}
-				XHR.get(CHECK_IP_URL, null, function(x, data) {
-					ipFetching = false;
-					if (capsule) capsule.classList.remove("is-loading");
-					if (x && x.status === 200 && data && data.ip) {
-						ipRetryCount = 0;
-						ipDeferredOnHidden = false;
-						ipDeferredOnStarting = false;
-						renderIpStatus(data);
-					} else {
-						renderIpStatus(null);
-						if (ipRetryCount < IP_RETRY_DELAYS.length) {
-							var retryDelay = IP_RETRY_DELAYS[ipRetryCount++];
-							scheduleIpRefresh(retryDelay, false);
-						}
-					}
-				});
-			};
-
-			function scheduleIpRefresh(delayMs, resetRetry) {
-				if (resetRetry !== false) {
-					ipRetryCount = 0;
-				}
-				if (ipTimer) {
-					clearTimeout(ipTimer);
-					ipTimer = null;
-				}
-				ipTimer = setTimeout(function() {
-					ipTimer = null;
-					if (document.hidden) {
-						ipDeferredOnHidden = true;
-						return;
-					}
-					if (svcStarting && Date.now() < lazyStartingDeadline) {
-						ipDeferredOnStarting = true;
-						scheduleIpRefresh(650, false);
-						return;
-					}
-					window.pwRefreshIp(false);
-				}, typeof delayMs === "number" ? delayMs : 1200);
-			}
-
-			function clearLazyProbeTimers() {
-				if (lazyProbeTimer) {
-					clearTimeout(lazyProbeTimer);
-					lazyProbeTimer = null;
-				}
-				while (lazyStaggerTimers.length > 0) {
-					clearTimeout(lazyStaggerTimers.pop());
-				}
-				lazyDeferredOnHidden = false;
-				lazyDeferredOnStarting = false;
-			}
-
-			function runIdle(fn) {
-				if (typeof window.requestIdleCallback === "function") {
-					window.requestIdleCallback(fn, { timeout: 1200 });
-				} else {
-					setTimeout(fn, 60);
-				}
-			}
-
-			function runProbesStaggered(stepMs) {
-				clearLazyProbeTimers();
-				var gap = (typeof stepMs === "number" && stepMs >= 0) ? stepMs : 160;
-				PROBE_TARGETS.forEach(function(item, idx) {
-					if (idx === 0 || gap === 0) {
-						window.check_connect(item.type, item.url);
-					} else {
-						lazyStaggerTimers.push(setTimeout(function() {
-							window.check_connect(item.type, item.url);
-						}, idx * gap));
-					}
-				});
-			}
-
-			function scheduleLazyProbes(delayMs) {
-				if (lazyProbeTimer) {
-					clearTimeout(lazyProbeTimer);
-					lazyProbeTimer = null;
-				}
-				lazyProbeTimer = setTimeout(function() {
-					lazyProbeTimer = null;
-					if (document.hidden) {
-						lazyDeferredOnHidden = true;
-						return;
-					}
-					if (svcStarting && Date.now() < lazyStartingDeadline) {
-						lazyDeferredOnStarting = true;
-						scheduleLazyProbes(700);
-						return;
-					}
-					runIdle(function() {
-						runProbesStaggered(160);
-					});
-				}, typeof delayMs === "number" ? delayMs : 550);
-			}
-
-			document.addEventListener("visibilitychange", function() {
-				if (!document.hidden) {
-					if (ipDeferredOnHidden) {
-						ipDeferredOnHidden = false;
-						scheduleIpRefresh(200, false);
-					}
-					if (lazyDeferredOnHidden) {
-						lazyDeferredOnHidden = false;
-						scheduleLazyProbes(250);
 					}
 				}
 			});
 
-			XHR.poll(5, '<%=api.url("index_status")%>', null, function(x, data) {
-				if (!data) return;
-				var globalOn = !!data.global_enabled;
-				var tcpOn = !!data.tcp_status;
-				var udpOn = !!data.udp_status;
-				var dnsOn = !!data.dns_mode_status;
-				if (globalOn && tcpOn && dnsOn) {
-					window._pwReloadGraceUntil = 0;
-				}
-				var inReloadGrace = Date.now() < (window._pwReloadGraceUntil || 0);
-				var starting = (globalOn && !tcpOn && !udpOn && !dnsOn) || (globalOn && inReloadGrace && (!tcpOn || !dnsOn));
-				var wasStarting = svcStarting;
-				svcStarting = starting;
-				if (starting && lazyStartingDeadline === 0) {
-					lazyStartingDeadline = Date.now() + 4500;
-				} else if (!starting) {
-					lazyStartingDeadline = 0;
-					if (wasStarting && ipDeferredOnStarting) {
-						ipDeferredOnStarting = false;
-						scheduleIpRefresh(250, true);
-					}
-					if (wasStarting && lazyDeferredOnStarting) {
-						lazyDeferredOnStarting = false;
-						scheduleLazyProbes(350);
-					}
-				}
-
-				window._pwGlobalEnabled = globalOn;
-				setDaemonBadge("status_tcp", "TCP", tcpOn, globalOn, starting);
-				setDaemonBadge("status_udp", "UDP", udpOn, globalOn, starting);
-				setDaemonBadge("status_dns", "DNS", dnsOn, globalOn, starting);
-				renderFaultAlert(data.fault_alert, starting);
-
-				var routeTxt = document.getElementById("pw_active_route_txt");
-				if (routeTxt) {
-					routeTxt.textContent = "";
-					var a = document.createElement("a");
-					if (data.is_failover) {
-						a.href = FAILOVER_URL;
-						a.title = "<%:Smart Optimal%>";
-					} else if (data.is_shunt) {
-						a.href = SIMPLE_SHUNT_BASE;
-						a.title = "<%:Open Simple Shunt%>";
-					} else {
-						a.href = NODE_LIST_URL;
-						a.title = "<%:Node Manage%>";
-					}
-					a.style.fontWeight = "600";
-					a.style.color = "inherit";
-					a.style.textDecoration = "underline";
-					a.style.textUnderlineOffset = "2px";
-					a.textContent = data.node_label || "<%:Not Set%>";
-					routeTxt.appendChild(a);
-					routeTxt.title = a.textContent;
-				}
-				var modeBadge = document.getElementById("pw_route_mode_badge");
-				if (modeBadge) {
-					var mTxt = data.mode_badge || "";
-					modeBadge.style.display = mTxt ? "inline-block" : "none";
-					modeBadge.textContent = mTxt;
-					modeBadge.className = "pw-mode-badge" + (data.is_returnhome ? " is-rh" : "");
-					modeBadge.setAttribute("data-shunt", data.is_shunt ? "1" : "0");
-				}
-				var foBadge = document.getElementById("pw_fo_guard_badge");
-				if (foBadge) {
-					foBadge.style.display = (data.failover_active && !data.is_failover) ? "inline-flex" : "none";
-					foBadge.textContent = "<%:Smart Optimal%>" + (data.failover_rtt ? (" · " + data.failover_rtt + "ms") : "");
-				}
-
-				var toggleBtn = document.getElementById("pw_quick_toggle_btn");
-				if (toggleBtn && !toggleBtn.disabled) {
-					toggleBtn.className = "btn cbi-button " + (globalOn ? "cbi-button-remove" : "cbi-button-apply");
-					toggleBtn.value = globalOn ? "<%:Pause Service%>" : "<%:Start Now%>";
-				}
-				var restartBtn = document.getElementById("pw_quick_restart_btn");
-				if (restartBtn) {
-					restartBtn.style.display = globalOn ? "" : "none";
-				}
-
-				var sig = (data.service_running ? "1" : "0") + "|" + (data.node_label || "") + "|" + (data.mode_badge || "") + "|" + (data.is_returnhome ? "rh" : "ob");
-				if (lastSvcSig === null) {
-					lastSvcSig = sig;
-				} else if (sig !== lastSvcSig) {
-					lastSvcSig = sig;
-					scheduleIpRefresh(1200);
-					if (!starting) {
-						scheduleLazyProbes(1400);
-					}
-					var lsBox = document.getElementById("_pw_liveswitch_box");
-					if (lsBox && lsBox.style.display !== "none") {
-						window.pwLoadLiveSwitch(false);
-					}
-				}
-			});
-
-			function initLazyNetworkProbes() {
-				runIdle(function() {
-					scheduleIpRefresh(200);
-					scheduleLazyProbes(550);
-				});
-			}
-			if (document.readyState === "complete") {
-				initLazyNetworkProbes();
-			} else {
-				window.addEventListener("load", initLazyNetworkProbes, { once: true });
-			}
-
-			window.pwJumpRoutingMode = function() {
-				var badge = document.getElementById("pw_route_mode_badge");
-				if (badge && badge.getAttribute("data-shunt") === "1") {
-					window.location.href = SIMPLE_SHUNT_BASE;
-					return;
-				}
-				var targets = [
-					document.querySelector('[id$="-_returnhome_preset"]'),
-					document.querySelector('[id$="-_proxy_preset"]'),
-					document.querySelector('[id$="-network_mode"]')
-				];
-				for (var i = 0; i < targets.length; i++) {
-					var el = targets[i];
-					if (el && el.offsetParent !== null) {
-						el.scrollIntoView({ behavior: "smooth", block: "center" });
-						var ctrl = el.querySelector("select, input");
-						if (ctrl) ctrl.focus();
-						return;
-					}
-				}
-			};
-
-			window.pwOpenQuickSetup = function() {
-				var box = document.getElementById("_pw_quickstart_box");
-				if (box) {
-					box.style.display = "";
-					var ta = document.getElementById("pw_qs_input");
-					if (ta) ta.focus();
-				}
-			};
-
-			window.pwToggleQuickSetup = function() {
-				var box = document.getElementById("_pw_quickstart_box");
-				if (!box) return;
-				if (box.style.display === "none") {
-					window.pwOpenQuickSetup();
-				} else {
-					box.style.display = "none";
-				}
-			};
-
-			window.pwCheckAllSites = function() {
-				clearLazyProbeTimers();
-				PROBE_TARGETS.forEach(function(item) {
-					window.check_connect(item.type, item.url);
-				});
-				window.pwRefreshIp(true);
-			};
-
-			window.pwMarkServiceReloading = function(sec) {
-				window._pwReloadGraceUntil = Date.now() + ((sec || 6) * 1000);
-				if (window._pwGlobalEnabled) {
-					setDaemonBadge("status_tcp", "TCP", false, true, true);
-					setDaemonBadge("status_udp", "UDP", false, true, true);
-					setDaemonBadge("status_dns", "DNS", false, true, true);
-				}
-			};
-
-			var qsPreviewTimer = null;
-			var qsUnwrappedUrl = "";
-			window.pwLoadQuickStartFile = function(file) {
-				if (!file) return;
-				var reader = new FileReader();
-				reader.onload = function(ev) {
-					var ta = document.getElementById("pw_qs_input");
-					if (ta) {
-						ta.value = String(ev.target.result || "");
-						window.pwScheduleQsPreview();
-					}
-				};
-				reader.readAsText(file);
-			};
-
-			window.pwScheduleQsPreview = function() {
-				if (qsPreviewTimer) clearTimeout(qsPreviewTimer);
-				qsPreviewTimer = setTimeout(function() {
-					var ta = document.getElementById("pw_qs_input");
-					var bar = document.getElementById("pw_qs_preview_bar");
-					if (!ta || !bar) return;
-					var txt = ta.value.trim();
-					qsUnwrappedUrl = "";
-					if (!txt) { bar.style.display = "none"; return; }
-					var fd = new FormData();
-					fd.append("mode", "preview");
-					fd.append("content", txt);
-					fetch('<%=api.url("smart_import")%>', { method: "POST", body: fd })
-						.then(function(r) { return r.json(); })
-						.then(function(res) {
-							bar.style.display = "block";
-							if (res && res.ok && res.kind === "subscription") {
-								qsUnwrappedUrl = res.url || "";
-								bar.innerHTML = '<span class="pw-pill pw-pill-blue">📡 <%:Detected Subscription URL%>' + (res.unwrapped ? ' (<%:Protocol Unwrapped%>)' : '') + '</span> <code style="font-size:11.5px;word-break:break-all;">' + escHtml(res.url) + '</code>';
-								var gInp = document.getElementById("pw_qs_group");
-								if (gInp && !gInp.value && res.name) gInp.value = res.name;
-							} else if (res && res.ok && res.kind === "nodes") {
-								var ex = (res.provider_count > 0) ? (' + ' + res.provider_count + ' proxy-providers') : '';
-								bar.innerHTML = '<span class="pw-pill pw-pill-green">🧩 ' + escHtml(res.format || "Nodes") + ' · ' + (res.count || 0) + ' <%:nodes%>' + escHtml(ex) + '</span>';
+		function check_connect(type, url) {
+			var s = document.getElementById('_' + type + '_status');
+			if (s) {
+				var div = s.parentNode.parentNode.parentNode.parentNode;
+				div.removeAttribute('onclick');
+				div.title = "<%:HTTP request latency, for reference only%>";
+				s.innerHTML = '<%:Check...%>';
+				var sendDate = (new Date()).getTime();
+				XHR.get('<%=api.url("connect_status")%>', {
+						type: type,
+						url : url
+					},
+					function(x, rv) {
+						if (rv.ping_type && rv.ping_type == "curl") {
+							var use_time = rv.use_time;
+							if (use_time < 1000) {
+								s.className="green";
+							} else if (use_time < 2000) {
+								s.className="yellow";
 							} else {
-								bar.innerHTML = '<span class="pw-pill pw-pill-amber">' + escHtml((res && res.message) || "<%:Unrecognized format%>") + '</span>';
+								s.className="red";
 							}
-						}).catch(function() {});
-				}, 220);
-			};
-
-			window.pwQuickToggle = function() {
-				var btn = document.getElementById("pw_quick_toggle_btn");
-				if (!btn || btn.disabled) return;
-				var act = window._pwGlobalEnabled ? "stop" : "start";
-				btn.disabled = true;
-				btn.value = "<%:Processing, please wait…%>";
-				if (act === "start") window.pwMarkServiceReloading(7);
-				XHR.get('<%=api.url("quick_toggle")%>', { act: act }, function(x, res) {
-					btn.disabled = false;
-					if (x && x.status == 200 && res && res.code == 1) {
-						window._pwGlobalEnabled = (act === "start");
-						var mainChk = document.querySelector('input[type="checkbox"][name$=".enabled"]');
-						if (mainChk) mainChk.checked = window._pwGlobalEnabled;
-						btn.className = "btn cbi-button " + (window._pwGlobalEnabled ? "cbi-button-remove" : "cbi-button-apply");
-						btn.value = window._pwGlobalEnabled ? "<%:Pause Service%>" : "<%:Start Now%>";
-						var rBtn = document.getElementById("pw_quick_restart_btn");
-						if (rBtn) rBtn.style.display = window._pwGlobalEnabled ? "" : "none";
-						setDaemonBadge("status_tcp", "TCP", false, window._pwGlobalEnabled, window._pwGlobalEnabled);
-						setDaemonBadge("status_udp", "UDP", false, window._pwGlobalEnabled, window._pwGlobalEnabled);
-						setDaemonBadge("status_dns", "DNS", false, window._pwGlobalEnabled, window._pwGlobalEnabled);
-						if (window.pwToast) window.pwToast(window._pwGlobalEnabled ? "<%:PassWall starting in background…%>" : "<%:PassWall paused.%>", "ok");
-						scheduleIpRefresh(2200);
-						scheduleLazyProbes(2500);
-					} else {
-						window._pwReloadGraceUntil = 0;
-						btn.value = window._pwGlobalEnabled ? "<%:Pause Service%>" : "<%:Start Now%>";
-						var errMsg = (res && res.data && res.data.message) ? res.data.message : "<%:Error%>";
-						if (window.pwToast) window.pwToast(errMsg, "err"); else alert(errMsg);
-						if (act === "start") window.pwOpenQuickSetup();
-					}
-				});
-			};
-
-			window.pwQuickRestart = function(btn) {
-				if (!btn || btn.disabled) return;
-				var orig = btn.value;
-				btn.disabled = true;
-				btn.value = "<%:Processing, please wait…%>";
-				window.pwMarkServiceReloading(7);
-				XHR.get('<%=api.url("quick_toggle")%>', { act: "restart" }, function() {
-					if (window.pwToast) window.pwToast("<%:Reloading PassWall core smoothly…%>", "info");
-					scheduleIpRefresh(2500);
-					scheduleLazyProbes(2800);
-					setTimeout(function() {
-						btn.disabled = false;
-						btn.value = orig;
-					}, 1800);
-				});
-			};
-
-			window.pwSubmitQuickSetup = function(btn) {
-				var ta = document.getElementById("pw_qs_input");
-				var raw = ta ? ta.value.replace(/\r\n|\r/g, "\n").trim() : "";
-				if (qsUnwrappedUrl && !raw.includes("\n")) raw = qsUnwrappedUrl;
-				if (!raw) {
-					if (ta) ta.focus();
-					return;
-				}
-				if (typeof decodeIfBase64 === "function" && raw.indexOf("://") === -1 && raw.indexOf("proxies:") === -1) {
-					raw = decodeIfBase64(raw);
-				}
-				var group = (document.getElementById("pw_qs_group")?.value || "").trim();
-				var origTxt = btn.value;
-				btn.disabled = true;
-				btn.value = "<%:Processing, please wait…%>";
-
-				var chunkSize = 1000;
-				var totalChunks = Math.ceil(raw.length / chunkSize);
-				var idx = 0;
-				function sendChunk() {
-					var fd = new FormData();
-					fd.append("chunk", raw.substring(idx * chunkSize, (idx + 1) * chunkSize));
-					fd.append("chunk_index", idx);
-					fd.append("total_chunks", totalChunks);
-					fd.append("group", group);
-					fd.append("auto_start", "1");
-					fetch('<%=api.url("quick_setup")%>', { method: "POST", body: fd })
-						.then(function(r) { return r.json(); })
-						.then(function(res) {
-							if (!res || res.code !== 1) {
-								btn.disabled = false;
-								btn.value = origTxt;
-								var em = (res && res.data && res.data.message) ? res.data.message : "<%:Error%>"; if (window.pwToast) window.pwToast(em, "err"); else alert(em);
-								return;
-							}
-							idx++;
-							if (idx < totalChunks) {
-								sendChunk();
-							} else {
-								if (res.data && res.data.mode === "subscribe" && window.pwOpenSubscribeModal) {
-									window.pwOpenSubscribeModal({
-										hideGoOnError: true,
-										onClose: function(done, finalStatus) {
-											btn.disabled = false;
-											btn.value = origTxt;
-											if (done && finalStatus !== "error") {
-												window.location.href = '<%=api.url("settings")%>';
-											}
-										}
-									});
-								} else {
-									var mainChk = document.querySelector('input[type="checkbox"][name$=".enabled"]');
-									if (mainChk) mainChk.checked = true;
-									window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("settings")%>';
-								}
-							}
-						})
-						.catch(function() {
-							btn.disabled = false;
-							btn.value = origTxt;
-							if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
-						});
-				}
-				sendChunk();
-			};
-
-			window.check_connect = function(type, url) {
-				var s = document.getElementById("_" + type + "_status");
-				if (!s) return false;
-				var chip = s.closest(".pw-probe-chip");
-				if (chip && chip.getAttribute("data-busy") === "1") return false;
-				if (chip) {
-					chip.setAttribute("data-busy", "1");
-					chip.title = "<%:HTTP request latency, for reference only%>";
-				}
-				s.className = "pw-probe-val is-busy";
-				s.textContent = "...";
-				XHR.get('<%=api.url("connect_status")%>', { type: type, url: url }, function(x, rv) {
-					if (chip) chip.removeAttribute("data-busy");
-					if (rv && rv.ping_type === "curl") {
-						var msNum = parseFloat(rv.use_time);
-						var msLabel = (!isNaN(msNum) ? Math.max(1, Math.round(msNum)) : rv.use_time) + " ms";
-						var latencyTip = "<%:HTTP request latency, for reference only%>: " + rv.use_time + " ms\n<%:Initial handshake time%>: " + rv.handshake_time + " ms";
-						if (rv.region_blocked) {
-							s.className = "pw-probe-val is-warn";
-							s.textContent = "<%:Region Restricted%> · " + msLabel;
-							if (chip) {
-								chip.title = "<%:Exit node region is not supported by this service (HTTP 403)%>\n" + latencyTip;
-							}
-						} else if (rv.access_denied) {
-							s.className = "pw-probe-val is-warn";
-							s.textContent = "<%:Restricted%> · " + msLabel;
-							if (chip) {
-								chip.title = "<%:Connected, but exit IP was denied by target (HTTP 403)%>\n" + latencyTip;
-							}
-						} else {
-							if (!isNaN(msNum)) {
-								s.className = "pw-probe-val " + (msNum < 1000 ? "is-ok" : (msNum < 2000 ? "is-warn" : "is-err"));
-							} else {
-								s.className = "pw-probe-val is-ok";
-							}
-							s.textContent = msLabel;
-							if (chip) {
-								chip.title = latencyTip;
-							}
+							s.innerHTML = use_time + " ms";
+							div.title += "\n<%:Initial handshake time%>: " + rv.handshake_time + " ms";
+						} else if (rv.status) {
+							s.className="green";
+							s.innerHTML = "<%:Working...%>";
 						}
-					} else if (rv && rv.status) {
-						s.className = "pw-probe-val is-ok";
-						s.textContent = "OK";
-					} else {
-						s.className = "pw-probe-val is-err";
-						s.textContent = "<%:Timeout%>";
-						if (chip) chip.title = "<%:Problem detected!%>";
+						else {
+							s.className="red";
+							s.innerHTML = '<%:Problem detected!%>';
+						}
+						div.setAttribute('onclick','check_connect("' + type + '","' + url + '")');
 					}
-				});
-				return false;
-			};
-		})();
-		//]]>
+				);
+			}
+			return false;
+		}
+//]]>
 	</script>
-</<%=section_tag%>>
+</fieldset>

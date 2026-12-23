@@ -1,0 +1,1 @@
+import{r as e}from"./vendor-react-64fcanlc.js";import{u as o,eM as r,b9 as a}from"./index-GHUQ4s4z.js";function i(){const i=o();return e.useCallback(async e=>{const o=await r(e);a(o?"positive":"negative",i(o?"ui.recordCopied":"ui.recordCopyFailed"))},[i])}export{i as u};

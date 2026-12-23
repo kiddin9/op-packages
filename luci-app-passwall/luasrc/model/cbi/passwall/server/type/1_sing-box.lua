@@ -29,11 +29,9 @@ api.set_type_cbi(s)
 
 local singbox_tags = api.get_singbox_tags()
 
-local sb_ver_ok, local_version = api.check_singbox_version()
-local version_ge_1_15_0 = sb_ver_ok and api.compare_versions(local_version, ">=", "1.15.0") or false
-if not sb_ver_ok then
-	s1.description = api.get_singbox_version_alert_html()
-end
+local local_version = api.get_app_version("sing-box"):match("[^v]+")
+local version_ge_1_14_0 = api.compare_versions(local_version, ">=", "1.14.0")
+local version_ge_1_15_0 = api.compare_versions(local_version, ">=", "1.15.0")
 
 local ss_method_list = {
 	"none", "aes-128-gcm", "aes-192-gcm", "aes-256-gcm", "chacha20-ietf-poly1305", "xchacha20-ietf-poly1305",
@@ -72,7 +70,9 @@ o:value("shadowsocks", "Shadowsocks")
 o:value("vmess", "Vmess")
 o:value("vless", "VLESS")
 o:value("trojan", "Trojan")
-o:value("naive", "Naive")
+if singbox_tags:find("with_naive_outbound") then
+	o:value("naive", "Naive")
+end
 o:value("anytls", "AnyTLS")
 o:depends({ custom = false })
 
@@ -111,10 +111,10 @@ if singbox_tags:find("with_quic") then
 	o.default = "100"
 	o:depends({ protocol = "hysteria" })
 
-	o = s:option(Value, "hysteria_recv_window_conn", translate("QUIC stream receive window") .. " (MB)")
+	o = s:option(Value, "hysteria_recv_window_conn", translate("QUIC stream receive window"))
 	o:depends({ protocol = "hysteria" })
 
-	o = s:option(Value, "hysteria_recv_window_client", translate("QUIC connection receive window") .. " (MB)")
+	o = s:option(Value, "hysteria_recv_window_client", translate("QUIC connection receive window"))
 	o:depends({ protocol = "hysteria" })
 
 	o = s:option(Value, "hysteria_max_conn_client", translate("QUIC concurrent bidirectional streams"))
@@ -217,14 +217,6 @@ if singbox_tags:find("with_quic") then
 
 	o = s:option(Value, "hysteria2_down_mbps", translate("Max download Mbps"))
 	o:depends({ protocol = "hysteria2", hysteria2_ignore_client_bandwidth = false })
-
-	o = s:option(ListValue, "hysteria2_bbr_profile", translate("BBR Congestion Profile"))
-	o.default = ""
-	o:value("", translate("Default") .. " (standard)")
-	o:value("conservative", "conservative")
-	o:value("standard", "standard")
-	o:value("aggressive", "aggressive")
-	o:depends({ protocol = "hysteria2" })
 end
 
 o = s:option(ListValue, "d_protocol", translate("Destination protocol"))
@@ -537,29 +529,31 @@ if singbox_tags:find("with_wireguard") then
 	o:depends({ protocol = "wireguard" })
 end
 
--- snell
-s.fields["protocol"]:value("snell", "Snell")
-s.fields["users"]:depends({ protocol = "snell" })
+if version_ge_1_14_0 then
+	-- snell
+	s.fields["protocol"]:value("snell", "Snell")
+	s.fields["users"]:depends({ protocol = "snell" })
 
-o = s:option(ListValue, "snell_version", translate("Version"))
-o:value("5")
-o:value("6")
-o:depends({ protocol = "snell" })
+	o = s:option(ListValue, "snell_version", translate("Version"))
+	o:value("5")
+	o:value("6")
+	o:depends({ protocol = "snell" })
 
-o = s:option(Value, "snell_psk", translate("Pre shared key"))
-o.rmempty = false
-o:depends({ protocol = "snell" })
+	o = s:option(Value, "snell_psk", translate("Pre shared key"))
+	o.rmempty = false
+	o:depends({ protocol = "snell" })
 
-o = s:option(ListValue, "snell_obfs_mode", translate("Obfs"))
-o:value("none")
-o:value("http")
-o:depends({ protocol = "snell", snell_version = "5" })
+	o = s:option(ListValue, "snell_obfs_mode", translate("Obfs"))
+	o:value("none")
+	o:value("http")
+	o:depends({ protocol = "snell", snell_version = "5" })
 
-o = s:option(ListValue, "snell_mode", translate("Mode"))
-o:value("default")
-o:value("unshaped")
-o:value("unsafe-raw")
-o:depends({ protocol = "snell", snell_version = "6" })
+	o = s:option(ListValue, "snell_mode", translate("Mode"))
+	o:value("default")
+	o:value("unshaped")
+	o:value("unsafe-raw")
+	o:depends({ protocol = "snell", snell_version = "6" })
+end
 
 o = s:option(Flag, "firewall_allow", translate("Firewall Allow"))
 o.default = "0"

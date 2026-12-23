@@ -1335,11 +1335,11 @@ msgstr "Esperando a UniSense…"
 msgid "UniSense last asked %s."
 msgstr "UniSense preguntó por última vez %s."
 
-msgid "UniSense has not asked since this router started. It only asks while its Network Map is open."
-msgstr "UniSense no ha preguntado desde que se inició este router. Solo pregunta mientras su mapa de red está abierto."
+msgid "UniSense has not asked since this router started."
+msgstr "UniSense no ha preguntado desde que se inició este router."
 
-msgid "In OPNsense open Lobby, Network Map, Access points and paste this code. It is shown only once."
-msgstr "En OPNsense abre Lobby, Network Map, Access points y pega este código. Solo se muestra una vez."
+msgid "In OPNsense open Lobby, Wi-Fi (or Network Map), press Access points and paste this code. It is shown only once."
+msgstr "En OPNsense abre Lobby, Wi-Fi (o Network Map), pulsa Access points y pega este código. Solo se muestra una vez."
 
 msgid "This router has no HTTPS, so UniSense signs in without encryption. The account can only read who is connected."
 msgstr "Este router no tiene HTTPS, así que UniSense inicia sesión sin cifrado. La cuenta solo puede leer quién está conectado."
@@ -1350,8 +1350,8 @@ msgstr "Este router hace su propio enrutamiento. UniSense solo puede situar los 
 msgid "New code"
 msgstr "Código nuevo"
 
-msgid "Connect to UniSense"
-msgstr "Conectar con UniSense"
+msgid "Connect and manage from UniSense"
+msgstr "Conectar y administrar desde UniSense"
 
 msgid "What is UniSense?"
 msgstr "¿Qué es UniSense?"
@@ -1365,5 +1365,29 @@ msgstr "Cortafuegos UniSense"
 msgid "Connection"
 msgstr "Conexión"
 
-msgid "For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router's own map shows the device names and addresses OPNsense knows. UniSense gets an account that can do only that: it cannot change settings or see Wi-Fi passwords."
-msgstr "Para puntos de acceso detrás de un cortafuegos OPNsense con UniSense. Su mapa de red muestra entonces qué red Wi-Fi y qué punto de acceso usa cada dispositivo, y el mapa de este router muestra los nombres y direcciones que conoce OPNsense. UniSense recibe una cuenta que solo puede hacer eso: no puede cambiar ajustes ni ver contraseñas de Wi-Fi."
+msgid "For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router's own map shows the device names and addresses OPNsense knows. If you allow managing, you can also run this access point's Wi-Fi from there."
+msgstr "Para puntos de acceso detrás de un cortafuegos OPNsense con UniSense. Su mapa de red muestra entonces qué red Wi-Fi y qué punto de acceso usa cada dispositivo, y el mapa de este router muestra los nombres y direcciones que conoce OPNsense. Si permites la administración, también puedes gestionar desde allí el Wi-Fi de este punto de acceso."
+
+msgid "Connect, look only"
+msgstr "Conectar, solo ver"
+
+msgid "Look only"
+msgstr "Solo ver"
+
+msgid "Allow managing"
+msgstr "Permitir administrar"
+
+msgid "UniSense may manage this access point: change its Wi-Fi networks and radios, block devices and restart it."
+msgstr "UniSense puede administrar este punto de acceso: cambiar sus redes Wi-Fi y radios, bloquear dispositivos y reiniciarlo."
+
+msgid "UniSense may only look: who is connected, and how well."
+msgstr "UniSense solo puede ver quién está conectado y con qué calidad."
+
+msgid "This router has no HTTPS, so UniSense can only look, not manage it. For managing, install the package luci-ssl first."
+msgstr "Este router no tiene HTTPS, así que UniSense solo puede verlo, no administrarlo. Para administrarlo, instala primero el paquete luci-ssl."
+
+msgid "UniSense can run this access point for you (Wi-Fi networks, passwords, channels, blocking devices), or only show who is connected. You can change this here at any time."
+msgstr "UniSense puede gestionar este punto de acceso por ti (redes Wi-Fi, contraseñas, canales, bloqueo de dispositivos) o solo mostrar quién está conectado. Puedes cambiarlo aquí en cualquier momento."
+
+msgid "Managing needs HTTPS, so that passwords are not readable on the way. Install the package luci-ssl under System, Software, then sign in again."
+msgstr "Administrar requiere HTTPS, para que las contraseñas no se puedan leer por el camino. Instala el paquete luci-ssl en Sistema, Software y vuelve a iniciar sesión."

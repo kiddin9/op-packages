@@ -16,7 +16,7 @@ if not update_lock then
 end
 -- Scheduled updates wait for the lock; manual requests may skip a busy lock.
 if not update_lock:lock("tlock") then
-	if arg[3] ~= "cron" and arg[3] ~= "auto_sync" then
+	if arg[3] ~= "cron" then
 		api.log("订阅或规则更新正在运行，本次请求跳过。")
 		os.exit(0)
 	end
@@ -42,7 +42,6 @@ local arg3 = arg[3]
 local nftable_name = "inet passwall"
 local rule_path = "/usr/share/passwall/rules"
 local reboot = 0
-local changed_rules = {}
 local gfwlist_update = "0"
 local chnroute_update = "0"
 local chnroute6_update = "0"
@@ -52,91 +51,35 @@ local geosite_update = "0"
 
 local excluded_domain = {"apple.com","sina.cn","sina.com.cn","baidu.com","byr.cn","jlike.com","weibo.com","zhongsou.com","youdao.com","sogou.com","so.com","soso.com","aliyun.com","taobao.com","jd.com","qq.com","bing.com"}
 
-local function to_url_list(raw_val, default_list)
-	local out, seen = {}, {}
-	if type(raw_val) == "table" then
-		for _, item in ipairs(raw_val) do
-			local u = api.trim(tostring(item or ""))
-			if u ~= "" and not seen[u] then
-				seen[u] = true
-				out[#out + 1] = u
-			end
-		end
-	elseif type(raw_val) == "string" then
-		for item in raw_val:gmatch("%S+") do
-			local u = api.trim(item)
-			if u ~= "" and not seen[u] then
-				seen[u] = true
-				out[#out + 1] = u
-			end
-		end
-	end
-	if #out == 0 then
-		return default_list
-	end
-	return out
-end
-
-local gfwlist_url = to_url_list(uci_get("@global_rules[0]", "gfwlist_url"), {"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/gfw.txt"})
-local chnroute_url = to_url_list(uci_get("@global_rules[0]", "chnroute_url"), {"https://ispip.clang.cn/all_cn.txt", "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt"})
-local chnroute6_url = to_url_list(uci_get("@global_rules[0]", "chnroute6_url"), {"https://ispip.clang.cn/all_cn_ipv6.txt", "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt"})
-local chnlist_url = to_url_list(uci_get("@global_rules[0]", "chnlist_url"), {"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt", "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt"})
+local gfwlist_url = uci_get("@global_rules[0]", "gfwlist_url") or {"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/gfw.txt"}
+local chnroute_url = uci_get("@global_rules[0]", "chnroute_url") or {"https://ispip.clang.cn/all_cn.txt"}
+local chnroute6_url = uci_get("@global_rules[0]", "chnroute6_url") or {"https://ispip.clang.cn/all_cn_ipv6.txt"}
+local chnlist_url = uci_get("@global_rules[0]", "chnlist_url") or {"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt","https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt"}
 local geoip_url = uci_get("@global_rules[0]", "geoip_url") or "https://github.com/Loyalsoldier/geoip/releases/latest/download/geoip.dat"
 local geosite_url = uci_get("@global_rules[0]", "geosite_url") or "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
 local asset_location = uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
+local geo2rule = uci_get("@global_rules[0]", "geo2rule") or "0"
+local gh_proxy_url = uci_get("@global_rules[0]", "gh_proxy_url") or ""
+if gh_proxy_url ~= "" and gh_proxy_url:sub(-1) ~= "/" then
+	gh_proxy_url = gh_proxy_url .. "/"
+end
+local geoip_update_ok, geosite_update_ok = false, false
 asset_location = asset_location:match("/$") and asset_location or (asset_location .. "/")
 local backup_path = "/tmp/bak_v2ray/"
-local is_auto_sync = (arg3 == "auto_sync")
-local boot_socks = api.trim(os.getenv("PASSWALL_BOOT_SOCKS") or "")
-local has_xray = api.finded_com("xray") ~= nil
-
-local is_manual_session = (arg3 == "manual")
-local rule_manual_log = api.CACHE_PATH .. "/rule_manual.log"
-local rule_manual_state = api.CACHE_PATH .. "/rule_manual.state"
-local rule_had_error = false
-local rule_had_warn = false
-
-local function write_rule_state(st)
-	if is_manual_session then
-		fs.mkdirr(api.CACHE_PATH)
-		fs.writefile(rule_manual_state, st .. "|" .. tostring(os.time()))
-	end
-end
-
-local function append_rule_log(msg)
-	if is_manual_session then
-		fs.mkdirr(api.CACHE_PATH)
-		local f = io.open(rule_manual_log, "a")
-		if f then
-			f:write(os.date("%Y-%m-%d %H:%M:%S: ") .. tostring(msg) .. "\n")
-			f:close()
-		end
-	end
-end
-
-if is_manual_session then
-	write_rule_state("running")
-end
+local rollback = false
 
 if arg3 == "cron" then
 	arg2 = nil
+elseif arg3 == "rollback" then
+	rollback, geoip_update_ok, geosite_update_ok = true, true, true
 end
 
 local log = function(...)
-	local msg = table.concat({...}, " ")
-	if msg:find("发生错误") or msg:find("失败") or msg:find("异常") then
-		rule_had_error = true
-	elseif msg:find("跳过") or msg:find("警告") then
-		rule_had_warn = true
-	end
-	if is_manual_session then
-		append_rule_log(msg)
-	end
 	if arg1 then
 		if arg1 == "log" then
 			api.log(...)
 		elseif arg1 == "print" then
-			local result = os.date("%Y-%m-%d %H:%M:%S: ") .. msg
+			local result = os.date("%Y-%m-%d %H:%M:%S: ") .. table.concat({...}, " ")
 			print(result)
 		end
 	end
@@ -156,29 +99,21 @@ local function gen_cache(set_name, ip_type, input_file, output_file)
 	nft_pipe:write('#!/usr/sbin/nft -f\n')
 	nft_pipe:write(string.format('add table %s\n', nftable_name))
 	nft_pipe:write(string.format('add set %s %s { type %s; flags interval; auto-merge; }\n', nftable_name, tmp_set_name, ip_type))
+	nft_pipe:write(string.format('add element %s %s { ', nftable_name, tmp_set_name))
 	local count = 0
 	local batch_size = 500
-	local in_batch = false
 	for line in f_in:lines() do
 		local ip = line:match("^%s*(.-)%s*$")
 		if ip and ip ~= "" then
-			if not in_batch then
-				nft_pipe:write(string.format('add element %s %s { ', nftable_name, tmp_set_name))
-				in_batch = true
-			else
-				nft_pipe:write(", ")
-			end
-			nft_pipe:write(ip)
+			nft_pipe:write(ip, ", ")
 			count = count + 1
 			if count % batch_size == 0 then
-				nft_pipe:write(" }\n")
-				in_batch = false
+				nft_pipe:write("}\n")
+				nft_pipe:write(string.format('add element %s %s { ', nftable_name, tmp_set_name))
 			end
 		end
 	end
-	if in_batch then
-		nft_pipe:write(" }\n")
-	end
+	nft_pipe:write("}\n")
 	f_in:close()
 
 	local success = nft_pipe:close()
@@ -188,61 +123,46 @@ local function gen_cache(set_name, ip_type, input_file, output_file)
 	end
 	os.execute(string.format('nft list set %s %s | sed "s/%s/%s/g" > %s', nftable_name, tmp_set_name, tmp_set_name, final_set_name, output_file))
 	os.execute(string.format('nft delete set %s %s 2>/dev/null', nftable_name, tmp_set_name))
-	return (fs.stat(output_file, "size") or 0) > 0
 end
 
--- curl (automatic state-aware GitHub routing: direct over active proxy, multi-mirror pool when unproxied, direct WAN in returnhome)
-local function extract_header_and_code(raw_out)
+-- curl
+local function curl(url, file)
 	local http_code = 0
 	local header_str = ""
-	if raw_out and raw_out ~= "" then
-		local body, code = raw_out:match("^(.-)%s*([0-9]+)$")
-		if code then
-			http_code = tonumber(code) or 0
-			header_str = body:gsub("\r", "")
-		else
-			http_code = tonumber(raw_out:match("(%d+)%s*$")) or 0
-		end
-	end
-	return http_code, header_str
-end
-
-local function curl(url, file)
+	local host = url:match("^https?://([^/:?#]+)")
+	local use_gh_proxy = gh_proxy_url ~= "" and host and (host:lower() == "github.com" or host:lower() == "raw.githubusercontent.com")
 	local args = {
 		"-fskL",
-		is_auto_sync and "--retry 1" or "--retry 3",
-		is_auto_sync and "--connect-timeout 4" or "--connect-timeout 3",
-		is_auto_sync and "--max-time 120" or "--max-time 300",
+		"--retry 3",
+		"--connect-timeout 3",
+		"--max-time 300",
 		"--speed-limit 51200 --speed-time 15",
 		"-H 'Accept: */*'",
 		'-A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"',
 		"--dump-header -",
-		"-w '\n%{http_code}'"
+		"-w '\\n%{http_code}'"
 	}
 	if file then
 		args[#args + 1] = "-o " .. file
 	end
-	local return_code, result = api.curl_github(url, nil, args, {
-		boot_socks = boot_socks,
-		validate = function(raw_out)
-			if not file then return true end
-			local sz = tonumber(fs.stat(file, "size") or 0)
-			if sz <= 0 then return false end
-			local _, hdr = extract_header_and_code(raw_out)
-			if hdr ~= "" then
-				local expected = nil
-				for cl in hdr:gmatch("[Cc]ontent%-[Ll]ength:%s*(%d+)") do
-					local n = tonumber(cl)
-					if n and n > 0 then expected = n end
-				end
-				if expected and expected ~= sz then
-					return false
-				end
-			end
-			return true
+	local return_code, result
+	if use_gh_proxy then
+		return_code, result = api.curl_direct(gh_proxy_url .. url, nil, args)
+	else
+		return_code, result = api.curl_auto(url, nil, args)
+	end
+	if result and result ~= "" then
+		local body, code = result:match("^(.-)%s*([0-9]+)$")
+		if code then
+			http_code = tonumber(code) or 0
+			header_str = body
+		else
+			http_code = tonumber(result:match("(%d+)%s*$")) or 0
 		end
-	})
-	local http_code, header_str = extract_header_and_code(result)
+	end
+	if header_str ~= "" then
+		header_str = header_str:gsub("\r", "")
+	end
 	return return_code, http_code, header_str
 end
 
@@ -579,43 +499,73 @@ local function validate_geo_file(file_path, geo_type)
 	return valid
 end
 
---fetch rule (multi-source resilient: merges all reachable sources and warns instead of aborting if a secondary source times out)
-local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries)
-	local url_list = to_url_list(url, {})
-	local total_urls = #url_list
-	if total_urls == 0 then
-		log(rule_name .. " 更新失败：未配置有效的规则源地址。")
-		return 1
+local function GeoToRule(rule_name, rule_type, out_path)
+	local bin = api.finded_com("geoview")
+	if not (bin and api.compare_versions(api.get_app_version("geoview"), ">=", "0.1.10")) then
+		log("[警告] Geoview 组件缺失或版本过低，规则生成流程已被跳过。")
+		return false
 	end
+	local geo_type = (rule_type == "domain") and "geosite" or "geoip"
+	local geo_tag = (rule_type == "domain" and rule_name == "gfwlist") and "gfw" or "cn"
+	local file_path = asset_location .. geo_type .. ".dat"
+	if sys.call(string.format('"%s" -type %s -input "%s" | grep -q "^%s$"', bin, geo_type, file_path, geo_tag:upper())) ~= 0 then
+		log(string.format("%s 生成失败：%s.dat 中缺少 %s 标签。", rule_name, geo_type, geo_tag))
+		return false
+	end
+	local geo_arg = "-type " .. geo_type .. " -list " .. geo_tag
+	if rule_type == "ip4" then
+		geo_arg = geo_arg .. " -ipv6=false"
+	elseif rule_type == "ip6" then
+		geo_arg = geo_arg .. " -ipv4=false"
+	end
+	local cmd = string.format(bin .. " -input '%s' %s -lowmem=true -output '%s'", file_path, geo_arg, out_path)
+	local code, out = api.exec_call(cmd)
+	local local_file_size = tonumber(fs.stat(out_path, "size") or 0)
+	if code ~= 0 or local_file_size == 0 then
+		api.remove(out_path)
+		log(rule_name .. " 生成失败，原因：" .. out)
+		return false
+	end
+	return true
+end
+
+--fetch rule
+local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries)
+	local sret = 0
 	local max_attempts = max_retries or 2
 	local rule_dataset = {}
-	local ok_urls = 0
-	local failed_urls = {}
 	local file_tmp = "/tmp/" .. rule_name .. "_tmp"
 	local rule_final_path = rule_path .. "/" .. rule_name
-	log(rule_name .. " 开始更新...")
+	if geo2rule == "1" then
+		url = {"geo2rule"}
+		log(rule_name.. " 开始生成...")
+	else
+		log(rule_name.. " 开始更新...")
+	end
 
-	for k, v in ipairs(url_list) do
+	for k, v in ipairs(url) do
 		local current_file = "/tmp/" .. rule_name .. "_dl" .. k
 		local success = false
 
-		for i = 1, max_attempts do
-			local return_code, http_code, header = curl(v, current_file)
-			if return_code == 0 and not non_file_check(current_file, header) then
-				success = true
-				break
+		if v ~= "geo2rule" then
+			for i = 1, max_attempts do
+				local return_code, http_code, header = curl(v, current_file)
+				if return_code == 0 and not non_file_check(current_file, header) then
+					success = true
+					break
+				end
+				api.remove(current_file)
+				log(string.format("%s 第%d条规则下载失败 (HTTP:%s)，正在进行第%d次尝试...", rule_name, k, tostring(http_code), i))
 			end
-			api.remove(current_file)
-			if i < max_attempts then
-				log(string.format("%s 第%d条源响应超时或校验未通过 (HTTP:%s)，正在重试 (%d/%d)...", rule_name, k, tostring(http_code), i + 1, max_attempts))
-			end
+		else
+			if not GeoToRule(rule_name, rule_type, current_file) then return 1 end
+			success = true
 		end
 
 		if success then
-			local added = 0
 			local f = io.open(current_file, "r")
 			if f then
-				if rule_name == "gfwlist" then
+				if rule_name == "gfwlist" and geo2rule == "0" then
 					local decode = api.base64Decode(f:read("*all"))
 					for line in string.gmatch(decode, "[^\r\n]+") do
 						line = line:gsub("full:", "")
@@ -623,7 +573,6 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 							local match = extract_domain(line)
 							if match and not is_ipv4(match) then
 								rule_dataset[match] = true
-								added = added + 1
 							end
 						end
 					end
@@ -635,63 +584,51 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 								local match = extract_domain(line)
 								if match and not is_ipv4(match) then
 									rule_dataset[match] = true
-									added = added + 1
 								end
 							end
 						elseif rule_type == "ip4" then
-							local function is_0dot(s)
-								return s and s:byte(1) == 48 and s:byte(2) == 46
+							local function is_0dot(s) -- "^0%..*"
+								return s and s:byte(1)==48 and s:byte(2)==46
 							end
 							if is_ipv4_cidr(line) and not is_0dot(line) then
 								rule_dataset[line] = true
-								added = added + 1
 							end
 						elseif rule_type == "ip6" then
-							local function is_double_colon_cidr(s)
-								if not s or s:byte(1) ~= 58 or s:byte(2) ~= 58 then return false end
+							local function is_double_colon_cidr(s) -- "^::(/%d+)?$"
+							if not s or s:byte(1)~=58 or s:byte(2)~=58 then return false end
 								local l = #s
-								if l == 2 then return true end
-								if l == 3 or s:byte(3) ~= 47 then return false end
-								for i = 4, l do
-									local b = s:byte(i)
-									if b < 48 or b > 57 then return false end
+								if l==2 then return true end
+								if l==3 or s:byte(3)~=47 then return false end
+								for i=4,l do
+									local b=s:byte(i)
+									if b<48 or b>57 then return false end
 								end
 								return true
 							end
 							if is_ipv6_cidr(line) and not is_double_colon_cidr(line) then
 								rule_dataset[line] = true
-								added = added + 1
 							end
 						end
 					end
 				end
 				f:close()
 			end
-			if added > 0 then
-				ok_urls = ok_urls + 1
-			else
-				failed_urls[#failed_urls + 1] = string.format("#%d (%s)", k, v)
-			end
 		else
-			failed_urls[#failed_urls + 1] = string.format("#%d (%s)", k, v)
+			sret = 1
+			log(string.format("%s 第%d条规则: %s 下载失败！", rule_name, k, v))
 		end
 		api.remove(current_file)
 	end
 
-	local result_list = {}
-	for line, _ in pairs(rule_dataset) do table.insert(result_list, line) end
-
-	if ok_urls > 0 and #result_list > 0 then
+	if sret == 0 then
+		local result_list = {}
+		for line, _ in pairs(rule_dataset) do table.insert(result_list, line) end
 		table.sort(result_list)
 
 		local out = io.open(file_tmp, "w")
 		if out then
 			for _, line in ipairs(result_list) do out:write(line .. "\n") end
 			out:close()
-		end
-
-		if #failed_urls > 0 then
-			log(string.format("警告：%s 有 %d/%d 条子源不可用已跳过 [%s]，已基于其余 %d 条可用源合并。", rule_name, #failed_urls, total_urls, table.concat(failed_urls, ", "), ok_urls))
 		end
 
 		local old_md5 = api.md5_file(rule_final_path)
@@ -705,26 +642,19 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 				elseif rule_name == "chnroute6" then set_name = "psw_chn6" end
 
 				local addr_type = (rule_type == "ip4") and "ipv4_addr" or "ipv6_addr"
-				if gen_cache(set_name, addr_type, file_tmp, nft_file) then
-					os.execute(string.format("mv -f %s %s.nft", nft_file, rule_final_path))
-				else
-					api.remove(nft_file)
-				end
+				gen_cache(set_name, addr_type, file_tmp, nft_file)
+				os.execute(string.format("mv -f %s %s.nft", nft_file, rule_final_path))
 			end
 			os.execute(string.format("mv -f %s %s", file_tmp, rule_final_path))
-			if not rollback then
-				reboot = 1
-				changed_rules[rule_name] = true
-			end
+			if not rollback then reboot = 1 end
 			log(string.format("%s 更新成功，总规则数 %d 条。", rule_name, #result_list))
 		else
 			log(rule_name .. " 版本一致，无需更新。")
 			api.remove(file_tmp)
 		end
 	else
-		log(string.format("%s 更新失败：全部 %d 条规则源均无法获取有效规则，已保留本地旧文件。", rule_name, total_urls))
+		log(rule_name .. " 更新失败（部分或全部资源无法下载）。")
 		api.remove(file_tmp)
-		return 1
 	end
 	return 0
 end
@@ -774,8 +704,12 @@ local function fetch_geofile(geo_name, geo_type, url)
 				sys.call(string.format("mkdir -p %s && mv -f %s %s", backup_path, asset_path, backup_path))
 				sys.call(string.format("mkdir -p %s && mv -f %s %s", asset_location, tmp_path, asset_path))
 				reboot = 1
-				changed_rules[geo_type] = true
 				log(geo_type .. " 更新成功。")
+				if geo_type == "geoip" then
+					geoip_update_ok = true
+				else
+					geosite_update_ok = true
+				end
 			else
 				log(geo_type .. " 更新失败，请稍后重试或更换更新URL。")
 				return 1
@@ -792,8 +726,12 @@ local function fetch_geofile(geo_name, geo_type, url)
 			sys.call(string.format("mkdir -p %s && mv -f %s %s", backup_path, asset_path, backup_path))
 			sys.call(string.format("mkdir -p %s && mv -f %s %s", asset_location, tmp_path, asset_path))
 			reboot = 1
-			changed_rules[geo_type] = true
 			log(geo_type .. " 更新成功。")
+			if geo_type == "geoip" then
+				geoip_update_ok = true
+			else
+				geosite_update_ok = true
+			end
 		end
 	else
 		log(geo_type .. " 更新失败，请稍后重试或更换更新URL。")
@@ -847,17 +785,16 @@ if arg2 then
 			geosite_update = "1"
 		end
 	end)
+	if rollback then arg2 = nil end
 else
 	gfwlist_update = uci_get("@global_rules[0]", "gfwlist_update") or "1"
 	chnroute_update = uci_get("@global_rules[0]", "chnroute_update") or "1"
 	chnroute6_update = uci_get("@global_rules[0]", "chnroute6_update") or "1"
 	chnlist_update = uci_get("@global_rules[0]", "chnlist_update") or "1"
-	geoip_update = has_xray and (uci_get("@global_rules[0]", "geoip_update") or "0") or "0"
-	geosite_update = uci_get("@global_rules[0]", "geosite_update") or "0"
+	geoip_update = uci_get("@global_rules[0]", "geoip_update") or "1"
+	geosite_update = uci_get("@global_rules[0]", "geosite_update") or "1"
 end
-if gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geoip_update == "0" and geosite_update == "0" then
-	append_rule_log("未勾选需要更新的规则项。")
-	write_rule_state("warn")
+if geo2rule ~= "1" and gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geoip_update == "0" and geosite_update == "0" then
 	update_lock:close()
 	return
 end
@@ -876,199 +813,101 @@ local function remove_tmp_geofile(name)
 	api.remove("/tmp/" .. name .. ".dat.sha256sum")
 end
 
-if gfwlist_update == "1" then
-	safe_call(fetch_gfwlist, "更新gfwlist发生错误...")
-end
-
-if chnroute_update == "1" then
-	safe_call(fetch_chnroute, "更新chnroute发生错误...")
-end
-
-if chnroute6_update == "1" then
-	safe_call(fetch_chnroute6, "更新chnroute6发生错误...")
-end
-
-if chnlist_update == "1" then
-	safe_call(fetch_chnlist, "更新chnlist发生错误...")
-end
-
-if geoip_update == "1" then
-	log("geoip 开始更新...")
-	safe_call(fetch_geoip, "更新geoip发生错误...")
-	remove_tmp_geofile("geoip")
-end
-
-if geosite_update == "1" then
-	log("geosite 开始更新...")
-	safe_call(fetch_geosite, "更新geosite发生错误...")
-	remove_tmp_geofile("geosite")
-end
-
-local function custom_lists_reference_geosite()
-	for _, fn in ipairs({ "direct_host", "proxy_host", "block_host" }) do
-		local content = fs.readfile("/etc/" .. appname .. "/rules/" .. fn) or ""
-		for line in content:gmatch("[^\r\n]+") do
-			local s = api.trim(line)
-			if s ~= "" and s:sub(1, 1) ~= "#" and s:find("geosite:", 1, true) then
-				return true
-			end
-		end
+if geo2rule == "1" then
+	if geoip_update == "1" and not rollback then
+		log("geoip 开始更新...")
+		safe_call(fetch_geoip, "更新geoip发生错误...")
+		remove_tmp_geofile("geoip")
 	end
-	return false
-end
 
-local function inspect_runtime_rule_consumers()
-	local global_en = (uci_get("@global[0]", "enabled") == "1")
-	local any_socks_en = false
-	local uses_legacy_lists = false
-	local uses_xray_geodat = false
-	local uses_hybrid_geosite = false
+	if geosite_update == "1" and not rollback then
+		log("geosite 开始更新...")
+		safe_call(fetch_geosite, "更新geosite发生错误...")
+		remove_tmp_geofile("geosite")
+	end
 
-	local function check_node_id(nid, is_transparent)
-		if not nid or nid == "" or nid == "nil" then return end
-		local n = uci_get(nid)
-		if type(n) == "table" and n[".type"] == "socks" and n.node then
-			n = uci_get(n.node)
-		end
-		if type(n) ~= "table" then return end
-		if n.protocol == "_shunt" then
-			if n.type == "Xray" then
-				uses_xray_geodat = true
+	-- 如果是手动更新(arg2存在)始终生成规则
+	if arg2 then
+		geoip_update_ok, geosite_update_ok = true, true
+	end
+	if not rollback then
+		chnroute_update, chnroute6_update, gfwlist_update, chnlist_update = "1", "1", "1", "1"
+	end
+
+	if geoip_update_ok then
+		if fs.access(asset_location .. "geoip.dat") then
+			if chnroute_update == "1" then
+				safe_call(fetch_chnroute, "生成chnroute发生错误...")
 			end
-			if is_transparent and n.simple_takeover == "0" then
-				uses_legacy_lists = true
-				uses_hybrid_geosite = true
+			if chnroute6_update == "1" then
+				safe_call(fetch_chnroute6, "生成chnroute6发生错误...")
 			end
-		elseif is_transparent then
-			uses_legacy_lists = true
+		else
+			log("geoip.dat 文件不存在,跳过规则生成。")
 		end
 	end
 
-	if global_en then
-		check_node_id(uci_get("@global[0]", "node"), true)
-		if uci_get("@global[0]", "acl_enable") == "1" then
-			uci_foreach("acl_rule", function(r)
-				if r.enabled == "1" then
-					local rn = (r.node and r.node ~= "" and r.node ~= "default") and r.node or uci_get("@global[0]", "node")
-					check_node_id(rn, true)
-				end
-			end)
+	if geosite_update_ok then
+		if fs.access(asset_location .. "geosite.dat") then
+			if gfwlist_update == "1" then
+				safe_call(fetch_gfwlist, "生成gfwlist发生错误...")
+			end
+			if chnlist_update == "1" then
+				safe_call(fetch_chnlist, "生成chnlist发生错误...")
+			end
+		else
+			log("geosite.dat 文件不存在,跳过规则生成。")
 		end
 	end
+else
+	if gfwlist_update == "1" then
+		safe_call(fetch_gfwlist, "更新gfwlist发生错误...")
+	end
 
-	uci_foreach("socks", function(s)
-		if s.enabled == "1" and s.node and s.node ~= "" then
-			any_socks_en = true
-			check_node_id(s.node, false)
-		end
-	end)
+	if chnroute_update == "1" then
+		safe_call(fetch_chnroute, "更新chnroute发生错误...")
+	end
 
-	local live_cache = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
-		or (api.get_cache_var("ENABLED_ACLS") == "1")
-		or ((api.get_cache_var("GLOBAL_SOCKS_server") or "") ~= "")
-	return {
-		service_active = global_en or any_socks_en or live_cache,
-		uses_legacy_lists = uses_legacy_lists,
-		uses_xray_geodat = uses_xray_geodat,
-		uses_chinadns_geosite = uses_hybrid_geosite or (uses_legacy_lists and custom_lists_reference_geosite()),
-	}
+	if chnroute6_update == "1" then
+		safe_call(fetch_chnroute6, "更新chnroute6发生错误...")
+	end
+
+	if chnlist_update == "1" then
+		safe_call(fetch_chnlist, "更新chnlist发生错误...")
+	end
+
+	if geoip_update == "1" then
+		log("geoip 开始更新...")
+		safe_call(fetch_geoip, "更新geoip发生错误...")
+		remove_tmp_geofile("geoip")
+	end
+
+	if geosite_update == "1" then
+		log("geosite 开始更新...")
+		safe_call(fetch_geosite, "更新geosite发生错误...")
+		remove_tmp_geofile("geosite")
+	end
 end
 
-local function try_hot_reload_nft_chnsets()
-	if not api.is_finded("fw4") then return false end
-	if changed_rules.chnroute then
-		local nft4 = rule_path .. "/chnroute.nft"
-		if not fs.access(nft4) then return false end
-		if sys.call("nft list set inet passwall psw_chn_static >/dev/null 2>&1") == 0 then
-			if sys.call('{ echo "flush set inet passwall psw_chn_static"; cat ' .. nft4 .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
-				return false
-			end
-		end
-	end
-	if changed_rules.chnroute6 then
-		local nft6 = rule_path .. "/chnroute6.nft"
-		if not fs.access(nft6) then return false end
-		if sys.call("nft list set inet passwall psw_chn6_static >/dev/null 2>&1") == 0 then
-			if sys.call('{ echo "flush set inet passwall psw_chn6_static"; cat ' .. nft6 .. '; } | nft -f - >/dev/null 2>&1') ~= 0 then
-				return false
-			end
-		end
-	end
-	return true
+if not rollback then
+	uci_set("@global_rules[0]", "gfwlist_update", gfwlist_update)
+	uci_set("@global_rules[0]", "chnroute_update", chnroute_update)
+	uci_set("@global_rules[0]", "chnroute6_update", chnroute6_update)
+	uci_set("@global_rules[0]", "chnlist_update", chnlist_update)
+	uci_set("@global_rules[0]", "geoip_update", geoip_update)
+	uci_set("@global_rules[0]", "geosite_update", geosite_update)
+	uci_save(true)
 end
 
-local need_service_restart = false
-if reboot == 1 and not is_auto_sync then
+if reboot == 1 then
+	log("重启服务，应用新的规则。")
 	uci_set("@global[0]", "flush_set", "1")
 	uci_save(true)
-
-	local rt = inspect_runtime_rule_consumers()
-	local need_dns_or_core_reload = false
-	if rt.uses_legacy_lists and (changed_rules.gfwlist or changed_rules.chnlist) then
-		need_dns_or_core_reload = true
-	end
-	if rt.uses_xray_geodat and (changed_rules.geoip or changed_rules.geosite) then
-		need_dns_or_core_reload = true
-	end
-	if rt.uses_chinadns_geosite and changed_rules.geosite then
-		need_dns_or_core_reload = true
-	end
-
-	if not rt.service_active then
-		log("规则已写入磁盘，当前服务未启动，下次启动时将自动生效。")
-	elseif not need_dns_or_core_reload and not rt.uses_legacy_lists then
-		log("当前运行于 Sing-Box 简洁分流全接管模式，新规则已静默落盘预备，无需重启代理服务（零断流）。")
-	elseif not need_dns_or_core_reload and (changed_rules.chnroute or changed_rules.chnroute6) then
-		if try_hot_reload_nft_chnsets() then
-			log("已通过 nftables 原子热刷新内核中国大陆 IP 集合，无需重启代理服务（零断流）。")
-		else
-			need_service_restart = true
-			log("检测到中国大陆 IP 规则更新，正在重载服务应用新规则。")
-		end
-	elseif need_dns_or_core_reload then
-		need_service_restart = true
-		log("检测到当前生效的分流规则变更，正在重载服务应用新规则。")
-	else
-		log("新规则已静默更新落盘，当前运行模式无需重启服务。")
-	end
 end
-
-do
-	local ok_su, simple_util = pcall(require, "luci.passwall.util_simple_shunt")
-	if ok_su and simple_util and simple_util.CLASH_RULESET_MANIFEST and fs.access(simple_util.CLASH_RULESET_MANIFEST) then
-		local ok_m, manifest = pcall(api.jsonc.parse, fs.readfile(simple_util.CLASH_RULESET_MANIFEST) or "")
-		if ok_m and type(manifest) == "table" and next(manifest) ~= nil then
-			-- Keep only Clash rule-set URLs still referenced by simple_shunt_rule
-			local active_urls = {}
-			uci_foreach("simple_shunt_rule", function(r)
-				for _, u in ipairs(simple_util.to_array(r.rule_set_urls)) do
-					local cu = api.trim(u)
-					if cu ~= "" then active_urls[cu] = true end
-				end
-			end)
-			local refreshed = 0
-			for raw_u, meta in pairs(manifest) do
-				if active_urls[raw_u] then
-					simple_util.ensure_clash_ruleset_cached(raw_u, raw_u, false, true)
-					refreshed = refreshed + 1
-				else
-					if type(meta) == "table" and meta.path then api.remove(meta.path) end
-					manifest[raw_u] = nil
-				end
-			end
-			fs.writefile(simple_util.CLASH_RULESET_MANIFEST, api.jsonc.stringify(manifest))
-			if refreshed > 0 then
-				log(string.format("已同步刷新 %d 个 Clash 格式远程分流规则集缓存。", refreshed))
-			end
-		end
-	end
-end
-
 log("规则更新完毕...\n")
-write_rule_state(rule_had_error and "error" or (rule_had_warn and "warn" or "ok"))
 
 update_lock:close()
-if need_service_restart then
+if reboot == 1 then
 	local action = arg3 == "cron" and " cron" or ""
-	sys.call("(/etc/init.d/passwall restart" .. action .. ") </dev/null >/dev/null 2>&1 &")
+	luci.sys.call("/etc/init.d/passwall restart" .. action .. " > /dev/null 2>&1 &")
 end

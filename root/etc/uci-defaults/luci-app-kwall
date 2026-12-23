@@ -1,0 +1,68 @@
+#!/bin/sh
+[ ! -f "/usr/share/ucitrack/luci-app-kwall.json" ] && {
+    cat > /usr/share/ucitrack/luci-app-kwall.json << EEOF
+{
+    "config": "kwall",
+    "init": "kwall"
+}
+EEOF
+}
+
+if [ -e "/etc/config/ucitrack" ]; then
+	uci -q batch <<-EOF
+		delete ucitrack.@kwall[-1]
+		add ucitrack kwall
+		set ucitrack.@kwall[-1].init=kwall
+		commit ucitrack
+EOF
+fi
+
+uci -q batch <<-EOF
+	delete firewall.kwall
+	set firewall.kwall=include
+	set firewall.kwall.type='script'
+	set firewall.kwall.path='/var/etc/kwall.include'
+
+	set dhcp.@dnsmasq[0].localuse=1
+	commit dhcp
+	set uhttpd.main.max_requests=50
+	commit uhttpd
+EOF
+
+uci -q delete firewall.kwall.reload
+uci commit firewall
+
+if [ ! -s "/etc/config/kwall" ]; then
+	cp -f /usr/share/kwall/0_default_config /etc/config/kwall
+	if [ ! -x "$(command -v sing-box)" ]; then
+		if [ -x "$(command -v xray)" ]; then
+			uci -q set kwall.@global[0].dns_mode='xray'
+			uci -q set kwall.simpleshunt.type='Xray'
+		else
+			uci -q set kwall.@global[0].dns_mode='tcp'
+		fi
+		uci -q commit kwall
+	fi
+fi
+
+mkdir -p /etc/kwall/rules
+for file in \
+	direct_host \
+	direct_ip \
+	proxy_host \
+	proxy_ip \
+	block_host \
+	block_ip \
+	domains_excluded
+do
+	[ -f "/etc/kwall/rules/$file" ] || cp "/usr/share/kwall/rules/$file" "/etc/kwall/rules/$file"
+done
+
+chmod +x /usr/share/kwall/*.sh
+
+rm -f /tmp/etc/kwall_tmp/kwall_version
+rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
+rm -rf /tmp/luci-modulecache
+killall -HUP rpcd 2>/dev/null
+
+exit 0

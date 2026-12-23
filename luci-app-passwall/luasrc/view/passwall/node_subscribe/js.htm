@@ -1,62 +1,14 @@
 <%
 local map = self.map
 local api = map.api
-local show_batch_bar = self.show_batch_bar and true or false
-local section_tag = api.is_js_luci() and "div" or "fieldset"
-local jsonc = require "luci.jsonc"
-
-local active_sub_groups = {}
-local active_sub_names = {}
-local active_seen = {}
-local function check_active_sub_nid(nid)
-	if not nid or nid == "" or nid == "nil" or nid == "default" or active_seen[nid] then return end
-	active_seen[nid] = true
-	local sec = map:get(nid)
-	if not sec then return end
-	if sec.protocol == "_shunt" then
-		check_active_sub_nid(sec.default_node)
-		return
-	end
-	if sec[".type"] == "nodes" and sec.add_mode == "2" then
-		local rmk = sec.remarks or api.get_node_remarks(sec) or nid
-		active_sub_names[#active_sub_names + 1] = rmk
-		local grp = sec.group or ""
-		if grp ~= "" and not active_sub_groups[grp] then
-			active_sub_groups[grp] = rmk
-		end
-	end
-end
-check_active_sub_nid(map:get("@global[0]", "node"))
-check_active_sub_nid(api.get_cache_var("ACL_GLOBAL_node"))
-check_active_sub_nid(api.get_cache_var("socks_failover"))
-local active_sub_all_str = table.concat(active_sub_names, " / ")
-local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 -%>
-<% if show_batch_bar then -%>
-<<%=section_tag%> class="cbi-section" id="pw_sub_batch_bar">
-	<div class="cbi-section-node pw-pad-node" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;">
-		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-			<input type="button" class="btn cbi-button cbi-button-apply" style="margin:0;" onclick="ManualSubscribeAll(this)" value="<%:Manual subscription All%>" />
-			<input type="button" class="btn cbi-button cbi-button-remove" style="margin:0;" onclick="return confirmDeleteAll()" value="<%:Delete All Subscribe Node%>" />
-		</div>
-		<a href="#" onclick="if(window.pwSwitchNodeMgrTab){return window.pwSwitchNodeMgrTab('prefs');}" style="font-size:12.5px;font-weight:600;text-decoration:underline;"><%:Configure Keyword Filter & Core Preference%> →</a>
-	</div>
-</<%=section_tag%>>
-<%- end %>
 
 <script type="text/javascript">
 	//<![CDATA[
-	var appname = "<%= api.appname %>";
-	var ACTIVE_SUB_ALL = <%= jsonc.stringify(active_sub_all_str) %>;
-	var ACTIVE_SUB_GROUPS = <%= active_sub_groups_json %>;
+	var appname = "<%= api.appname %>"
 
 	function confirmDeleteNode(remark) {
-		var activeInUse = remark && ACTIVE_SUB_GROUPS && ACTIVE_SUB_GROUPS[remark];
-		var msg = "<%:Delete the subscribed node%>: " + remark + " ?";
-		if (activeInUse) {
-			msg = "<%:Active outbound node in use:%> [" + activeInUse + "]\n<%:Deleting its subscription group will stop or fall back active connections.%>\n\n" + msg;
-		}
-		if (!confirm(msg))
+		if (!confirm("<%:Delete the subscribed node%>: " + remark + " ?"))
 			return false;
 
 		fetch('<%= api.url("subscribe_del_node") %>?remark=' + encodeURIComponent(remark), {
@@ -72,11 +24,7 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 	}
 
 	function confirmDeleteAll() {
-		var msg = "<%:Are you sure you want to delete all subscribed nodes?%>";
-		if (ACTIVE_SUB_ALL) {
-			msg = "<%:Active outbound node in use:%> [" + ACTIVE_SUB_ALL + "]\n<%:Deleting all subscribed nodes will stop or fall back active connections.%>\n\n" + msg;
-		}
-		if (!confirm(msg))
+		if (!confirm("<%:Are you sure you want to delete all subscribed nodes?%>"))
 			return false;
 
 		fetch('<%= api.url("subscribe_del_all") %>', {
@@ -91,117 +39,62 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		return false;
 	}
 
-	function getSubBtnText(el) {
-		if (!el) return "";
-		return el.tagName === "INPUT" ? el.value : el.textContent;
-	}
-	function setSubBtnText(el, txt) {
-		if (!el) return;
-		if (el.tagName === "INPUT") el.value = txt; else el.textContent = txt;
-	}
-
-	function ManualSubscribe(sectionId, btnEl) {
-		var cached = null;
-		if (Array.isArray(window._pwOvSubsCache)) {
-			for (var ci = 0; ci < window._pwOvSubsCache.length; ci++) {
-				if (window._pwOvSubsCache[ci].id === sectionId) { cached = window._pwOvSubsCache[ci]; break; }
-			}
-		}
-		var remarkInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".remark']");
-		var urlInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".url']");
-		var currentRemark = (cached && cached.remark) || (remarkInput ? remarkInput.value.trim() : "");
-		var currentUrl = (cached && cached.url) || (urlInput ? urlInput.value.trim() : "");
+	function ManualSubscribe(sectionId) {
+		var urlInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".url']");
+		var currentUrl = urlInput ? urlInput.value.trim() : "";
 		if (!currentUrl) {
-			if (window.pwToast) window.pwToast("<%:Subscribe URL cannot be empty.%>", "warn");
-			else alert("<%:Subscribe URL cannot be empty.%>");
-			if (urlInput) urlInput.focus();
+			alert("<%:Subscribe URL cannot be empty.%>");
 			return;
 		}
-		var origVal = getSubBtnText(btnEl);
-		if (btnEl) { btnEl.disabled = true; setSubBtnText(btnEl, "<%:Subscribing...%>"); }
-		var accessInput = document.querySelector("[name='cbid." + appname + "." + sectionId + ".access_mode']");
-		var uaInput = document.querySelector("input[name='cbid." + appname + "." + sectionId + ".user_agent'], select[name='cbid." + appname + "." + sectionId + ".user_agent']");
-		var params = new URLSearchParams();
-		params.append("section", sectionId);
-		params.append("url", currentUrl);
-		if (currentRemark) params.append("remark", currentRemark);
-		if (accessInput) params.append("access_mode", accessInput.value);
-		if (uaInput) params.append("user_agent", uaInput.value.trim());
-		fetch('<%= api.url("subscribe_manual") %>', {
-			method: "POST",
-			body: params
-		})
+
+		fetch('<%= api.url("subscribe_manual") %>?section='
+			+ encodeURIComponent(sectionId)
+			+ '&url='
+			+ encodeURIComponent(currentUrl))
 		.then(response => response.json())
 		.then(data => {
 			if (!data.success) {
-				if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-				if (window.pwToast) window.pwToast(data.msg || "<%:Error%>", "err"); else alert(data.msg || "<%:Error%>");
-			} else if (window.pwOpenSubscribeModal) {
-				var listTarget = '<%= api.url("node_list") %>' + ((currentRemark && currentRemark.toLowerCase() !== "default") ? ('?group=' + encodeURIComponent(currentRemark)) : '');
-				window.pwOpenSubscribeModal({
-					redirectUrl: listTarget,
-					goText: "<%:View Node List%>",
-					doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
-					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
-					onClose: function(done) {
-						if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-						if (done) { if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true); if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace(); else location.reload(); }
-					}
-				});
+				alert(data.msg || "Operation failed");
 			} else {
-				window.location.href = '<%= api.url("node_list") %>';
+				window.location.href = '<%= api.url("log") %>'
 			}
-		})
-		.catch(() => {
-			if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-			if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
 		});
 	}
 
-	function ManualSubscribeAll(btnEl) {
+	function ManualSubscribeAll() {
 		var sectionIds = [];
 		var urls = [];
-		var remarks = [];
 
-		if (Array.isArray(window._pwOvSubsCache) && window._pwOvSubsCache.length > 0) {
-			for (var ci = 0; ci < window._pwOvSubsCache.length; ci++) {
-				var sc = window._pwOvSubsCache[ci];
-				if (sc && sc.id && sc.url) {
-					sectionIds.push(sc.id);
-					urls.push(sc.url);
-					remarks.push(sc.remark || "");
-				}
+		var table = document.getElementById("cbi-" + appname + "-subscribe_list");
+		var editBtns = table ? table.getElementsByClassName("cbi-button cbi-button-edit") : [];
+
+		for (var i = 0; i < editBtns.length; i++) {
+			var btn = editBtns[i];
+			var onclickStr = btn.getAttribute("onclick");
+			if (!onclickStr) continue;
+
+			var id = onclickStr.substring(onclickStr.lastIndexOf('/') + 1, onclickStr.length - 1);
+			if (!id) continue;
+
+			var urlInput = document.querySelector("input[name='cbid." + appname + "." + id + ".url']");
+			var currentUrl = urlInput ? urlInput.value.trim() : "";
+			if (!currentUrl) {
+				alert("<%:Subscribe URL cannot be empty.%>");
+				return;
 			}
-		} else {
-			var table = document.getElementById("cbi-" + appname + "-subscribe_list") || document;
-			var urlInputs = table.querySelectorAll("input[name^='cbid." + appname + ".'][name$='.url']");
-			for (var i = 0; i < urlInputs.length; i++) {
-				var m = urlInputs[i].name.match(/^cbid\.[^.]+\.([^.]+)\.url$/);
-				var id = m ? m[1] : "";
-				if (!id) continue;
-				var remarkInput = document.querySelector("input[name='cbid." + appname + "." + id + ".remark']");
-				var urlInput = document.querySelector("input[name='cbid." + appname + "." + id + ".url']");
-				var currentRemark = remarkInput ? remarkInput.value.trim() : "";
-				var currentUrl = urlInput ? urlInput.value.trim() : "";
-				if (!currentUrl) continue;
-				sectionIds.push(id);
-				urls.push(currentUrl);
-				remarks.push(currentRemark);
-			}
+
+			sectionIds.push(id);
+			urls.push(currentUrl);
 		}
 
 		if (sectionIds.length === 0) {
-			alert("<%:Please add a subscription first.%>");
+			//alert("No subscriptions found.");
 			return;
 		}
 
-		var origVal = getSubBtnText(btnEl);
-		if (btnEl) { btnEl.disabled = true; setSubBtnText(btnEl, "<%:Subscribing...%>"); }
 		var params = new URLSearchParams();
 		params.append("sections", sectionIds.join(","));
 		params.append("urls", urls.join(","));
-		params.append("urls_json", JSON.stringify(urls));
-		params.append("remarks_json", JSON.stringify(remarks));
 
 		fetch('<%= api.url("subscribe_manual_all") %>', {
 			method: 'POST',
@@ -210,26 +103,10 @@ local active_sub_groups_json = jsonc.stringify(active_sub_groups) or "{}"
 		.then(response => response.json())
 		.then(data => {
 			if (!data.success) {
-				if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-				if (window.pwToast) window.pwToast(data.msg || "<%:Error%>", "err"); else alert(data.msg || "<%:Error%>");
-			} else if (window.pwOpenSubscribeModal) {
-				window.pwOpenSubscribeModal({
-					redirectUrl: '<%= api.url("node_list") %>',
-					goText: "<%:View Node List%>",
-					doneTpl: "<%:Subscription completed, opening Node List in %s seconds...%>",
-					warnTpl: "<%:Subscription finished with warnings, opening Node List in %s seconds...%>",
-					onClose: function(done) {
-						if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-						if (done) { if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true); if (window.pwRefreshNodeListInPlace) window.pwRefreshNodeListInPlace(); else location.reload(); }
-					}
-				});
+				alert(data.msg || "Operation failed");
 			} else {
-				window.location.href = '<%= api.url("node_list") %>';
+				window.location.href = '<%= api.url("log") %>'
 			}
-		})
-		.catch(() => {
-			if (btnEl) { btnEl.disabled = false; setSubBtnText(btnEl, origVal); }
-			if (window.pwToast) window.pwToast("<%:Network Error%>", "err"); else alert("<%:Network Error%>");
 		});
 	}
 	//]]>

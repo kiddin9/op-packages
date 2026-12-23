@@ -1330,11 +1330,11 @@ msgstr "正在等待 UniSense…"
 msgid "UniSense last asked %s."
 msgstr "UniSense 上次查询：%s。"
 
-msgid "UniSense has not asked since this router started. It only asks while its Network Map is open."
-msgstr "自此路由器启动以来，UniSense 尚未查询。它只在其网络拓扑页面打开时才会查询。"
+msgid "UniSense has not asked since this router started."
+msgstr "自此路由器启动以来，UniSense 尚未查询。"
 
-msgid "In OPNsense open Lobby, Network Map, Access points and paste this code. It is shown only once."
-msgstr "在 OPNsense 中依次打开 Lobby、Network Map、Access points，然后粘贴此代码。它只显示一次。"
+msgid "In OPNsense open Lobby, Wi-Fi (or Network Map), press Access points and paste this code. It is shown only once."
+msgstr "在 OPNsense 中依次打开 Lobby、Wi-Fi（或 Network Map），点击 Access points，然后粘贴此代码。它只显示一次。"
 
 msgid "This router has no HTTPS, so UniSense signs in without encryption. The account can only read who is connected."
 msgstr "此路由器没有 HTTPS，因此 UniSense 以未加密方式登录。该账户只能读取已连接的设备。"
@@ -1345,8 +1345,8 @@ msgstr "此路由器自行进行路由。只有当它作为接入点运行（与
 msgid "New code"
 msgstr "新代码"
 
-msgid "Connect to UniSense"
-msgstr "连接到 UniSense"
+msgid "Connect and manage from UniSense"
+msgstr "连接并由 UniSense 管理"
 
 msgid "What is UniSense?"
 msgstr "什么是 UniSense？"
@@ -1360,5 +1360,29 @@ msgstr "UniSense 防火墙"
 msgid "Connection"
 msgstr "连接"
 
-msgid "For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router's own map shows the device names and addresses OPNsense knows. UniSense gets an account that can do only that: it cannot change settings or see Wi-Fi passwords."
-msgstr "适用于位于装有 UniSense 的 OPNsense 防火墙之后的接入点。连接后，防火墙的网络拓扑会显示每台设备使用的 Wi-Fi 网络和接入点，而此路由器自己的拓扑会显示 OPNsense 所知的设备名称和地址。UniSense 获得的账户只能做这些：不能更改设置，也看不到 Wi-Fi 密码。"
+msgid "For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router's own map shows the device names and addresses OPNsense knows. If you allow managing, you can also run this access point's Wi-Fi from there."
+msgstr "适用于位于装有 UniSense 的 OPNsense 防火墙之后的接入点。连接后，防火墙的网络拓扑会显示每台设备使用的 Wi-Fi 网络和接入点，而此路由器自己的拓扑会显示 OPNsense 所知的设备名称和地址。如果您允许管理，还可以在那里管理此接入点的 Wi-Fi。"
+
+msgid "Connect, look only"
+msgstr "连接，仅查看"
+
+msgid "Look only"
+msgstr "仅查看"
+
+msgid "Allow managing"
+msgstr "允许管理"
+
+msgid "UniSense may manage this access point: change its Wi-Fi networks and radios, block devices and restart it."
+msgstr "UniSense 可以管理此接入点：更改其 Wi-Fi 网络和无线电、阻止设备以及重启它。"
+
+msgid "UniSense may only look: who is connected, and how well."
+msgstr "UniSense 只能查看：谁已连接以及连接质量如何。"
+
+msgid "This router has no HTTPS, so UniSense can only look, not manage it. For managing, install the package luci-ssl first."
+msgstr "此路由器没有 HTTPS，因此 UniSense 只能查看，不能管理。如需管理，请先安装 luci-ssl 软件包。"
+
+msgid "UniSense can run this access point for you (Wi-Fi networks, passwords, channels, blocking devices), or only show who is connected. You can change this here at any time."
+msgstr "UniSense 可以为您管理此接入点（Wi-Fi 网络、密码、信道、阻止设备），也可以只显示谁已连接。您可以随时在此更改。"
+
+msgid "Managing needs HTTPS, so that passwords are not readable on the way. Install the package luci-ssl under System, Software, then sign in again."
+msgstr "管理需要 HTTPS，以免密码在传输途中被读取。请在“系统 → 软件包”中安装 luci-ssl，然后重新登录。"

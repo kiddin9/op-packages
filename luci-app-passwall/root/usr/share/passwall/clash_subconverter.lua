@@ -195,9 +195,8 @@ local function build_common(node)
 			o.transport.path = opts.path
 		end
 
-	elseif net == "xhttp" or net == "splithttp" then
-		o.transport.type = "xhttp"
-		local opts = node["xhttp-opts"] or node["splithttp-opts"]
+	elseif net == "xhttp" then
+		local opts = node["xhttp-opts"]
 		if opts then
 			o.transport.host = opts.host
 			o.transport.path = opts.path
@@ -716,31 +715,6 @@ local function is_unspecified_dns(host)
 	return host == "0.0.0.0" or host:match("^[0:]+$")
 end
 
--- Generic public DNS resolvers (NextBox subdns parity): never treat boilerplate public DNS in a subscription
--- as an airport-exclusive node domain resolver, keeping user's global Direct DNS clean.
-local PUBLIC_DNS_HOSTS = {
-	["8.8.8.8"] = true, ["8.8.4.4"] = true, ["1.1.1.1"] = true, ["1.0.0.1"] = true,
-	["9.9.9.9"] = true, ["149.112.112.112"] = true, ["208.67.222.222"] = true, ["208.67.220.220"] = true,
-	["94.140.14.14"] = true, ["94.140.15.15"] = true, ["185.222.222.222"] = true,
-	["223.5.5.5"] = true, ["223.6.6.6"] = true, ["119.29.29.29"] = true, ["119.28.28.28"] = true,
-	["180.76.76.76"] = true, ["114.114.114.114"] = true, ["114.114.115.115"] = true,
-	["1.2.4.8"] = true, ["210.2.4.8"] = true, ["101.226.4.6"] = true,
-	["2001:4860:4860::8888"] = true, ["2001:4860:4860::8844"] = true,
-	["2606:4700:4700::1111"] = true, ["2606:4700:4700::1001"] = true,
-	["dns.google"] = true, ["dns.google.com"] = true, ["cloudflare-dns.com"] = true,
-	["one.one.one.one"] = true, ["1dot1dot1dot1.cloudflare-dns.com"] = true,
-	["security.cloudflare-dns.com"] = true, ["dns.quad9.net"] = true,
-	["dns.adguard.com"] = true, ["dns.adguard-dns.com"] = true, ["doh.opendns.com"] = true,
-	["dns.alidns.com"] = true, ["doh.pub"] = true, ["dot.pub"] = true, ["dns.pub"] = true,
-	["doh.360.cn"] = true, ["dot.360.cn"] = true, ["dns.twnic.tw"] = true,
-	["dns.nextdns.io"] = true, ["doh.dns.sb"] = true, ["dns.sb"] = true,
-}
-
-local function is_public_dns_host(host)
-	if not host or host == "" then return false end
-	return PUBLIC_DNS_HOSTS[host:lower():gsub("%.$", "")] == true
-end
-
 local function extract_clash_dns(data, nodes)
 	local dns = data.dns
 	if type(dns) ~= "table" or not dns["proxy-server-nameserver"] then return nil end
@@ -750,13 +724,13 @@ local function extract_clash_dns(data, nodes)
 	local resolving = {}
 	local policy = dns["nameserver-policy"]
 	local has_policy = type(policy) == "table" and next(policy)
-	local function pick(candidates, depth, allow_public)
+	local function pick(candidates, depth)
 		if depth > 4 then return nil end
 		if type(candidates) == "string" then candidates = { candidates } end
 		if type(candidates) ~= "table" then return nil end
 		for _, value in ipairs(candidates) do
 			local endpoint = parse_dns_endpoint(value)
-			if endpoint and not is_unspecified_dns(endpoint.host) and (allow_public or not is_public_dns_host(endpoint.host)) then
+			if endpoint and not is_unspecified_dns(endpoint.host) then
 				if is_loopback_dns(endpoint.host) then
 					local key = endpoint.protocol .. "://" .. endpoint.host .. ":" .. endpoint.port
 					local listen_matches = listener and listener.protocol ~= "https" and listener.port == endpoint.port and (
@@ -766,7 +740,7 @@ local function extract_clash_dns(data, nodes)
 						(endpoint.host == "localhost" and is_loopback_dns(listener.host)))
 					if endpoint.protocol ~= "https" and dns.enable == true and listen_matches and not resolving[key] and not has_policy then
 						resolving[key] = true
-						local resolver = pick(dns.nameserver, depth + 1, allow_public)
+						local resolver = pick(dns.nameserver, depth + 1)
 						resolving[key] = nil
 						if resolver then return resolver end
 					end
@@ -799,7 +773,7 @@ local function extract_clash_dns(data, nodes)
 			local domain, rules = suffix or pattern, suffix and wildcard or exact
 			-- 遇到不支持的规则集、geosite 等策略时跳过自动 DNS 提取。
 			if not api.datatypes.hostname(domain) or domain:find("[*+:]") or rules[domain] then return nil end
-			rules[domain] = { resolver = pick(candidates, 0, true) }
+			rules[domain] = { resolver = pick(candidates, 0) }
 		end
 		local node_resolvers = {}
 		for _, node in ipairs(nodes) do
@@ -822,465 +796,57 @@ local function extract_clash_dns(data, nodes)
 	return resolver
 end
 
-local function convert_singbox_outbound_to_clash(ob)
-	if type(ob) ~= "table" or type(ob.type) ~= "string" then return nil end
-	local t = ob.type:lower()
-	local skip_types = { direct = true, block = true, dns = true, selector = true, urltest = true }
-	if skip_types[t] then return nil, true end
-	local map_type = (t == "shadowsocks") and "ss" or ((t == "masque-client") and "masque" or t)
-	local n = {
-		type = map_type,
-		name = tostring(ob.tag or (map_type .. "-" .. tostring(ob.server or ""))),
-		server = ob.server,
-		port = ob.server_port,
-		ports = type(ob.server_ports) == "table" and table.concat(ob.server_ports, ",") or ob.server_ports,
-		uuid = ob.uuid,
-		password = ob.password,
-		cipher = ob.method,
-		flow = ob.flow,
-		up = ob.up_mbps or ob.up,
-		down = ob.down_mbps or ob.down,
-		["auth-str"] = ob.auth_str,
-		congestion_controller = ob.congestion_control,
-		udp_relay_mode = ob.udp_relay_mode,
-	}
-	if type(ob.obfs) == "table" and ob.obfs.type then
-		n.obfs = ob.obfs.type
-		n["obfs-password"] = ob.obfs.password
-	end
-	if type(ob.tls) == "table" and ob.tls.enabled then
-		n.tls = true
-		n.servername = ob.tls.server_name
-		n.sni = ob.tls.server_name
-		n["skip-cert-verify"] = ob.tls.insecure == true
-		n.alpn = ob.tls.alpn
-		if type(ob.tls.utls) == "table" and ob.tls.utls.enabled then
-			n["client-fingerprint"] = ob.tls.utls.fingerprint
-		end
-		if type(ob.tls.reality) == "table" and ob.tls.reality.enabled then
-			n["reality-opts"] = {
-				["public-key"] = ob.tls.reality.public_key,
-				["short-id"] = ob.tls.reality.short_id,
-			}
-		end
-	end
-	if type(ob.transport) == "table" and ob.transport.type then
-		local tr = ob.transport
-		n.network = tr.type
-		if tr.type == "ws" then
-			n["ws-opts"] = { path = tr.path, headers = tr.headers }
-		elseif tr.type == "grpc" then
-			n["grpc-opts"] = { ["grpc-service-name"] = tr.service_name }
-		elseif tr.type == "http" then
-			local host_v = type(tr.host) == "table" and tr.host[1] or tr.host
-			n["h2-opts"] = { path = tr.path, host = host_v and { host_v } or nil }
-		elseif tr.type == "httpupgrade" then
-			n.network = "ws"
-			n["ws-opts"] = { path = tr.path, headers = tr.headers, ["v2ray-http-upgrade"] = true }
-		elseif tr.type == "xhttp" then
-			n["xhttp-opts"] = { path = tr.path, host = tr.host, mode = tr.mode, headers = tr.headers }
-		end
-	end
-	if map_type == "wireguard" then
-		n["private-key"] = ob.private_key
-		n.ip = type(ob.local_address) == "table" and ob.local_address[1] or ob.local_address
-		n.mtu = ob.mtu
-		n.reserved = ob.reserved
-		if type(ob.peers) == "table" and ob.peers[1] then
-			local pr = ob.peers[1]
-			n.server = pr.server or pr.address or n.server
-			n.port = pr.server_port or pr.port or n.port
-			n["public-key"] = pr.public_key
-			n["pre-shared-key"] = pr.pre_shared_key
-			n.reserved = pr.reserved or n.reserved
-		else
-			n["public-key"] = ob.peer_public_key
-			n["pre-shared-key"] = ob.pre_shared_key
-		end
-	end
-	return n, false
-end
-
-local function extract_singbox_sub_dns(data)
-	local dns = type(data) == "table" and data.dns or nil
-	if type(dns) ~= "table" or type(dns.servers) ~= "table" then return nil end
-	for _, srv in ipairs(dns.servers) do
-		if type(srv) == "table" then
-			local detour = tostring(srv.detour or "")
-			if detour == "" or detour == "direct" then
-				local endpoint = nil
-				if type(srv.address) == "string" and srv.address ~= "" then
-					endpoint = parse_dns_endpoint(srv.address)
-				elseif type(srv.server) == "string" and srv.server ~= "" then
-					local st = tostring(srv.type or "udp"):lower()
-					if st == "udp" or st == "tcp" or st == "https" then
-						local p = tonumber(srv.server_port) or (st == "https" and 443 or 53)
-						local path = (st == "https") and (srv.path or "/dns-query") or ""
-						local h = srv.server:find(":", 1, true) and ("[" .. srv.server .. "]") or srv.server
-						endpoint = parse_dns_endpoint(st .. "://" .. h .. ":" .. tostring(p) .. path)
-					end
-				end
-				if endpoint and not is_unspecified_dns(endpoint.host) and not is_loopback_dns(endpoint.host) and not is_public_dns_host(endpoint.host) then
-					if endpoint.protocol == "https" then
-						api.log("订阅转换 → 已提取 Sing-Box 订阅专属节点 DNS：" .. endpoint.url)
-						return { domain_resolver = "https", domain_resolver_dns_https = endpoint.url }
-					elseif api.datatypes.ip4addr(endpoint.host) then
-						local addr = endpoint.host .. ":" .. endpoint.port
-						api.log("订阅转换 → 已提取 Sing-Box 订阅专属节点 DNS：" .. endpoint.protocol .. "://" .. addr)
-						return { domain_resolver = endpoint.protocol, domain_resolver_dns = addr }
-					end
-				end
-			end
-		end
-	end
-	return nil
-end
-
-function unwrap_import_url(raw_input)
-	local s = api.trim(tostring(raw_input or "")):gsub("^\239\187\191", "")
-	if s == "" or s:find("[\r\n]") then return nil end
-	local lower = s:lower()
-
-	local function host_of(u)
-		return u:match("^https?://([^/:?#]+)") or ""
-	end
-
-	local function get_query_param(qs, key)
-		if not qs or qs == "" then return nil end
-		for pair in qs:gmatch("[^&]+") do
-			local k, v = pair:match("^([^=]+)=(.*)$")
-			if k and k:lower() == key:lower() and v ~= "" then
-				return api.UrlDecode(v)
-			end
-		end
-		return nil
-	end
-
-	if lower:find("^https?://") then
-		local base_u, frag = s:match("^(https?://[^#]+)#(.*)$")
-		local clean_u = base_u or s
-		local h = host_of(clean_u)
-		if h == "" then return nil end
-		local name = ""
-		local named = false
-		if frag and frag ~= "" then
-			name = api.trim(api.UrlDecode(frag))
-			named = (name ~= "")
-		end
-		if name == "" then
-			local qs = clean_u:match("%?([^#]+)")
-			local qn = get_query_param(qs, "name") or get_query_param(qs, "title") or get_query_param(qs, "remarks")
-			if qn and api.trim(qn) ~= "" then
-				name = api.trim(qn)
-				named = true
-			end
-		end
-		if name == "" then name = h end
-		return { url = clean_u, name = name, named = named }
-	end
-
-	local scheme_Rest = lower:match("^clash://(.*)$")
-		or lower:match("^clashmeta://(.*)$")
-		or lower:match("^mihomo://(.*)$")
-		or lower:match("^sing%-box://(.*)$")
-		or lower:match("^hiddify://(.*)$")
-		or lower:match("^stash://(.*)$")
-	if scheme_Rest then
-		local orig_rest = s:match("^[%w%-]+://(.*)$") or ""
-		local frag = orig_rest:match("#(.*)$")
-		local no_frag = orig_rest:gsub("#.*$", "")
-		local qs = no_frag:match("%?(.+)$")
-		local target = get_query_param(qs, "url")
-		if not target or not target:lower():find("^https?://") then
-			-- hiddify://import/https://example.com/sub#Name
-			local inline_u = no_frag:match("(https?://.+)$")
-			if inline_u then target = inline_u end
-		end
-		if target and target:lower():find("^https?://") then
-			local sub_res = unwrap_import_url(target)
-			if sub_res then
-				local qn = get_query_param(qs, "name") or (frag and api.UrlDecode(frag))
-				if qn and api.trim(qn) ~= "" then
-					sub_res.name = api.trim(qn)
-					sub_res.named = true
-				end
-				sub_res.unwrapped = true
-				return sub_res
-			end
-		end
-		return nil
-	end
-
-	if lower:find("^sub://") then
-		local payload = s:sub(7)
-		local frag = payload:match("#(.*)$")
-		payload = payload:gsub("#.*$", "")
-		local ok_b, dec = pcall(api.base64Decode, payload)
-		if ok_b and dec and dec:lower():find("^https?://") then
-			local sub_res = unwrap_import_url(dec)
-			if sub_res then
-				if frag and api.trim(api.UrlDecode(frag)) ~= "" then
-					sub_res.name = api.trim(api.UrlDecode(frag))
-					sub_res.named = true
-				end
-				sub_res.unwrapped = true
-				return sub_res
-			end
-		end
-	end
-	return nil
-end
-
-local function match_clash_regex_filter(name, pattern_str)
-	if not pattern_str or pattern_str == "" then return true end
-	local target = tostring(name or "")
-	local pat = tostring(pattern_str)
-	local nocase = false
-	if pat:find("^%(%?i%)") then
-		nocase = true
-		pat = pat:sub(5)
-	end
-	local hay = nocase and target:lower() or target
-	for alt in pat:gmatch("[^|]+") do
-		local sub = api.trim(alt)
-		if sub ~= "" then
-			if sub:find("^%(%?i%)") then
-				sub = sub:sub(5)
-				hay = target:lower()
-				sub = sub:lower()
-			elseif nocase then
-				sub = sub:lower()
-			end
-			-- Try safe plain substring if no Lua pattern metacharacters, else pcall Lua find
-			local has_meta = sub:find("[%^%$%(%)%%%.%[%]%*%+%-%?]")
-			if not has_meta then
-				if hay:find(sub, 1, true) then return true end
-			else
-				-- Convert common PCRE \d \s \. escapes to Lua pattern equivalents
-				local lua_p = sub:gsub("\\d", "%%d"):gsub("\\s", "%%s"):gsub("\\([%.%-%+%*%?%[%]%(%)%^%$])", "%%%1")
-				local ok, pos = pcall(string.find, hay, lua_p)
-				if ok and pos then return true end
-				if hay:find(sub, 1, true) then return true end
-			end
-		end
-	end
-	return false
-end
-
-local SHARE_URI_PREFIX_PAT = "^[%s]*(vmess|vless|trojan|ss|ssr|ssd|hysteria2|hy2|hysteria|tuic|anytls|wireguard|wg|socks|socks5|http|https|snell|naive%+https)://"
-local function looks_like_share_uris(txt)
-	local first = txt:match("^[^\r\n]+") or ""
-	local scheme = first:lower():match("^%s*([%w%+%-]+)://")
-	if scheme then
-		local known = {
-			vmess = true, vless = true, trojan = true, ss = true, ssr = true, ssd = true,
-			hysteria2 = true, hy2 = true, hysteria = true, tuic = true, anytls = true,
-			wireguard = true, wg = true, socks = true, socks5 = true, snell = true,
-			["naive+https"] = true, ["naive+quic"] = true,
-		}
-		if known[scheme] then return true end
-	end
-	return false
-end
-
-function parseClashNode(raw, remark, auto_dns, fetch_fn)
+function parseClashNode(raw, remark, auto_dns)
 	if not raw then return "" end
 	domain_redir = {}
-	local trimmed = api.trim(raw)
-	local is_singbox_json = false
-	local data = nil
+	local ok, lyaml = pcall(require, "lyaml")
+	if not ok then return raw end
 
-	if trimmed:sub(1, 1) == "{" then
-		local j_ok, j_tbl = pcall(json.parse, trimmed)
-		if j_ok and type(j_tbl) == "table" and (type(j_tbl.outbounds) == "table" or type(j_tbl.endpoints) == "table") and type(j_tbl.proxies) ~= "table" then
-			is_singbox_json = true
-			data = j_tbl
-		end
+	local parsed, data = pcall(lyaml.load, raw)
+	if not parsed then
+		api.log('订阅转换 → YAML 解析失败：' .. tostring(remark or ""))
+		return ""
 	end
+	if not data or type(data) ~= "table" then return raw end
+	if type(data.proxies) ~= "table" then return "" end
 
-	if not is_singbox_json then
-		if looks_like_share_uris(trimmed) then
-			return raw
-		end
-		if not trimmed:find("[\r\n]") and not trimmed:find(":%s") then
-			return raw
-		end
-		local ok, lyaml = pcall(require, "lyaml")
-		if not ok then return raw end
-		local parsed, y_tbl = pcall(lyaml.load, raw)
-		if not parsed then
-			api.log('订阅转换 → YAML 解析失败：' .. tostring(remark or ""))
-			return ""
-		end
-		if not y_tbl or type(y_tbl) ~= "table" then return raw end
-		if type(y_tbl.proxies) == "table" or type(y_tbl["proxy-providers"]) == "table" then
-			data = y_tbl
-		elseif type(y_tbl.outbounds) == "table" or type(y_tbl.endpoints) == "table" then
-			is_singbox_json = true
-			data = y_tbl
-		else
-			return ""
-		end
-	end
+	api.log('检测到 Clash 订阅，正在进行转换 ...')
 
-	local skipped = {}
-	local function push_skip(name, reason)
-		skipped[#skipped + 1] = {
-			name = tostring(name or ""),
-			reason = tostring(reason or "格式不受支持"),
-		}
-	end
-
-	local proxy_entries = {}
-	if is_singbox_json then
-		api.log('检测到 Sing-Box JSON 订阅，正在进行转换 ...')
-		for _, list_k in ipairs({ "outbounds", "endpoints" }) do
-			for _, ob in ipairs(type(data[list_k]) == "table" and data[list_k] or {}) do
-				local cnode, is_builtin = convert_singbox_outbound_to_clash(ob)
-				if cnode then
-					proxy_entries[#proxy_entries + 1] = cnode
-				elseif not is_builtin and type(ob) == "table" then
-					push_skip(ob.tag or ob.type or "unknown", "不支持的协议 (" .. tostring(ob.type or "unknown") .. ")")
-				end
-			end
-		end
-	else
-		api.log('检测到 Clash 订阅，正在进行转换 ...')
-		for k, v in pairs(type(data.hosts) == "table" and data.hosts or {}) do
-			if type(k) == "string" and type(v) == "string" then
-				if api.datatypes.hostname(k) and api.datatypes.hostname(v) then
-					domain_redir[k] = v
-				end
-			end
-		end
-		if type(data.proxies) == "table" then
-			for _, pn in ipairs(data.proxies) do
-				proxy_entries[#proxy_entries + 1] = pn
-			end
-		end
-	end
-
-	local extra_provider_links = {}
-	if not is_singbox_json and type(data["proxy-providers"]) == "table" and type(fetch_fn) == "function" then
-		local pkeys = {}
-		for pk, pv in pairs(data["proxy-providers"]) do
-			if type(pv) == "table" and type(pv.url) == "string" and pv.url:lower():find("^https?://") then
-				pkeys[#pkeys + 1] = tostring(pk)
-			end
-		end
-		table.sort(pkeys)
-		local max_prov = 20
-		for idx, pk in ipairs(pkeys) do
-			if idx > max_prov then
-				push_skip("proxy-providers", string.format("外部节点源超过 %d 个上限，其余已略过", max_prov))
-				break
-			end
-			local pv = data["proxy-providers"][pk]
-			local p_url = api.trim(pv.url)
-			local p_flt = (type(pv.filter) == "string" and pv.filter ~= "") and pv.filter or nil
-			local p_exf = (type(pv["exclude-filter"]) == "string" and pv["exclude-filter"] ~= "") and pv["exclude-filter"] or nil
-			local p_body, p_err = fetch_fn(p_url, pk)
-			if not p_body or api.trim(p_body) == "" then
-				push_skip("provider:" .. pk, "外部节点源拉取失败" .. (p_err and (" (" .. tostring(p_err) .. ")") or ""))
-			else
-				local pt = api.trim(p_body)
-				local p_links_str, _, p_skips = parseClashNode(pt, pk, false, nil)
-				if p_links_str and p_links_str ~= "" and p_links_str ~= pt then
-					for line in p_links_str:gmatch("[^\r\n]+") do
-						local frag_name = api.UrlDecode(line:match("#(.*)$") or "")
-						local keep = true
-						if p_flt and not match_clash_regex_filter(frag_name, p_flt) then keep = false end
-						if keep and p_exf and match_clash_regex_filter(frag_name, p_exf) then keep = false end
-						if keep then
-							extra_provider_links[#extra_provider_links + 1] = line
-						end
-					end
-					for _, sk in ipairs(p_skips or {}) do
-						skipped[#skipped + 1] = sk
-					end
-				else
-					local decoded = pt
-					if not pt:find("://") then
-						local ok_b, b_dec = pcall(api.base64Decode, pt)
-						if ok_b and b_dec and b_dec:find("://") then
-							decoded = b_dec
-						end
-					end
-					local found_uri = 0
-					for line in decoded:gmatch("[^\r\n]+") do
-						local ln = api.trim(line)
-						if ln ~= "" and ln:find("://") then
-							local frag_name = api.UrlDecode(ln:match("#(.*)$") or "")
-							if ln:lower():find("^vmess://") and frag_name == "" then
-								local ok_vj, vj = pcall(json.parse, api.base64Decode(ln:sub(9)) or "")
-								if ok_vj and type(vj) == "table" and vj.ps then frag_name = tostring(vj.ps) end
-							end
-							local keep = true
-							if p_flt and not match_clash_regex_filter(frag_name, p_flt) then keep = false end
-							if keep and p_exf and match_clash_regex_filter(frag_name, p_exf) then keep = false end
-							if keep then
-								extra_provider_links[#extra_provider_links + 1] = ln
-							end
-							found_uri = found_uri + 1
-						end
-					end
-					if found_uri == 0 then
-						push_skip("provider:" .. pk, "外部节点源未包含可识别节点")
-					end
-				end
+	-- Some airports use hosts domain redirect to disguise the real node domain name.
+	for k, v in pairs(type(data.hosts) == "table" and data.hosts or {}) do
+		if type(k) == "string" and type(v) == "string" then
+			if api.datatypes.hostname(k) and api.datatypes.hostname(v) then
+				domain_redir[k] = v
 			end
 		end
 	end
 
 	local links, nodes = {}, {}
-	for _, node in ipairs(proxy_entries) do
-		local n_name = type(node) == "table" and (node.name or node.type) or ""
+	for _, node in ipairs(data.proxies) do
 		local converted, err, link = pcall(encode_node, node)
 		if not converted then
-			api.log('订阅转换 → 丢弃节点：' .. tostring(n_name) .. '，转换失败，已跳过。')
-			push_skip(n_name, "参数转换异常")
+			local name = type(node) == "table" and node.name or ""
+			api.log('订阅转换 → 丢弃节点：' .. tostring(name or "") .. '，转换失败，已跳过。')
 		elseif err == 1 and link then
 			api.log(link)
-			local r_txt = tostring(link):match("，([^，]+)$") or "节点参数不完整"
-			push_skip(n_name, r_txt:gsub("。$", ""))
 		elseif link then
 			table.insert(links, link)
 			table.insert(nodes, node)
-		else
-			push_skip(n_name, "不支持的协议 (" .. tostring(type(node) == "table" and node.type or "unknown") .. ")")
 		end
 	end
 
-	for _, pl in ipairs(extra_provider_links) do
-		links[#links + 1] = pl
-	end
-
-	local resolver = nil
-	if #links > 0 and auto_dns then
-		resolver = is_singbox_json and extract_singbox_sub_dns(data) or extract_clash_dns(data, nodes)
-	end
-	return #links > 0 and table.concat(links, "\n") or "", resolver, skipped
+	local resolver = #links > 0 and auto_dns and extract_clash_dns(data, nodes) or nil
+	return #links > 0 and table.concat(links, "\n") or "", resolver
 end
 
 function parse_clash_sub_info(headers)
-	if type(headers) ~= "string" or headers == "" then return nil end
-	local userinfo = nil
-	for line in headers:gmatch("[^\r\n]+") do
-		local k, v = line:match("^%s*([^:]+):%s*(.-)%s*$")
-		if k and v and v ~= "" and k:lower() == "subscription-userinfo" then
-			userinfo = v
-		end
-	end
+	local userinfo = headers:match("[Ss]ubscription%-userinfo:%s*([^\r\n]+)")
 	if not userinfo then return nil end
 
-	local upload = math.floor(tonumber(userinfo:match("upload%s*=%s*(%d+%.?%d*)")) or 0)
-	local download = math.floor(tonumber(userinfo:match("download%s*=%s*(%d+%.?%d*)")) or 0)
-	local total = math.floor(tonumber(userinfo:match("total%s*=%s*(%d+%.?%d*)")) or 0)
-	local expire_num = tonumber(userinfo:match("expire%s*=%s*(%d+%.?%d*)"))
-	local expire = expire_num and math.floor(expire_num) or nil
-	if expire and expire >= 100000000000 then
-		expire = math.floor(expire / 1000)
-	end
+	local upload = tonumber(userinfo:match("upload=(%d+)")) or 0
+	local download = tonumber(userinfo:match("download=(%d+)")) or 0
+	local total = tonumber(userinfo:match("total=(%d+)")) or 0
+	local expire = tonumber(userinfo:match("expire=(%d+)"))
 	local remain = total - (upload + download)
 	if remain < 0 then remain = 0 end
 
@@ -1300,37 +866,18 @@ function parse_clash_sub_info(headers)
 		end
 	end
 
-	local used = upload + download
 	local rem_traffic = format_size(remain)
-	local used_traffic = (total > 0) and format_size(used) or nil
-	local total_traffic = (total > 0) and format_size(total) or nil
-	local used_pct = nil
-	if total > 0 then
-		local pct = math.floor((used * 100) / total + 0.5)
-		if pct < 0 then pct = 0 elseif pct > 100 then pct = 100 end
-		used_pct = tostring(pct)
-	end
 
 	local expired_date
-	local expire_ts = nil
 	if expire and expire > 0 then
-		local ok_t, t = pcall(os.date, "*t", expire)
-		if ok_t and type(t) == "table" and t.year and t.year < 2100 then
-			expired_date = string.format("%04d-%02d-%02d", t.year, t.month, t.day)
-			expire_ts = tostring(expire)
-		else
-			expired_date = "长期有效"
-		end
+		local t = os.date("*t", expire)
+		expired_date = string.format("%d-%d-%d", t.year, t.month, t.day)
 	else
 		expired_date = "长期有效"
 	end
 
 	return {
 		rem_traffic = rem_traffic,
-		used_traffic = used_traffic,
-		total_traffic = total_traffic,
-		used_pct = used_pct,
-		expire_ts = expire_ts,
 		expired_date = expired_date
 	}
 end

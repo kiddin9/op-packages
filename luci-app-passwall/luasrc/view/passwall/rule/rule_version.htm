@@ -2,62 +2,8 @@
 local map = self.map
 local api = map.api
 local fs = api.fs
-local has_xray = api.finded_com("xray")
-local has_old_geoip = has_xray and fs.access("/tmp/bak_v2ray/geoip.dat")
+local has_old_geoip = fs.access("/tmp/bak_v2ray/geoip.dat")
 local has_old_geosite = fs.access("/tmp/bak_v2ray/geosite.dat")
-local geo_dir = ((api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "")) .. "/"
-
-local function fmt_size(bytes)
-	bytes = tonumber(bytes) or 0
-	if bytes >= 1048576 then
-		return string.format("%.1f MB", bytes / 1048576)
-	elseif bytes >= 1024 then
-		return string.format("%.0f KB", bytes / 1024)
-	end
-	return tostring(bytes) .. " B"
-end
-
-local function inspect_rule_file(fpath, is_binary)
-	local st = fs.stat(fpath)
-	if not st or (tonumber(st.size) or 0) <= 0 then
-		return { exists = false, summary = translate("Not downloaded") }
-	end
-	local mtime = st.mtime and os.date("%Y-%m-%d %H:%M", st.mtime) or ""
-	if is_binary then
-		return {
-			exists = true,
-			summary = fmt_size(st.size) .. (mtime ~= "" and (" · " .. mtime) or "")
-		}
-	end
-	local lines = 0
-	local fh = io.open(fpath, "r")
-	if fh then
-		for line in fh:lines() do
-			if line ~= "" and not line:find("^#") then
-				lines = lines + 1
-			end
-		end
-		fh:close()
-	end
-	return {
-		exists = true,
-		summary = string.format("%d %s · %s%s", lines, translate("entries"), fmt_size(st.size), (mtime ~= "" and (" · " .. mtime) or ""))
-	}
-end
-
-local rule_items = {
-	{ key = "gfwlist", label = "GFW List (gfwlist)", info = inspect_rule_file("/usr/share/passwall/rules/gfwlist", false) },
-	{ key = "chnlist", label = translate("China List") .. " (chnlist)", info = inspect_rule_file("/usr/share/passwall/rules/chnlist", false) },
-	{ key = "chnroute", label = "China IPv4 (chnroute)", info = inspect_rule_file("/usr/share/passwall/rules/chnroute", false) },
-	{ key = "chnroute6", label = "China IPv6 (chnroute6)", info = inspect_rule_file("/usr/share/passwall/rules/chnroute6", false) },
-}
-if has_xray then
-	rule_items[#rule_items + 1] = { key = "geoip", label = "Xray GeoIP (geoip.dat)", info = inspect_rule_file(geo_dir .. "geoip.dat", true) }
-end
-local geosite_label = has_xray
-	and "Geosite (geosite.dat)"
-	or ("Geosite (geosite.dat · " .. translate("for geosite: tag expansion") .. ")")
-rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = inspect_rule_file(geo_dir .. "geosite.dat", true) }
 -%>
 
 <style>
@@ -69,162 +15,40 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 	div.cbi-value[id$="-geosite_update"] {
 		display: none !important;
 	}
-	.pw-rule-toolbar {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px 12px;
-		margin-bottom: 10px;
-		font-size: 12px;
-	}
-	.pw-rule-auto-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		padding: 2px 10px;
-		border-radius: 999px;
-		font-size: 12px;
-		font-weight: 600;
-		border: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.25));
-		background: var(--pw-sub-surface, rgba(128, 128, 128, 0.08));
-	}
-	.pw-rule-auto-badge.is-on {
-		border-color: rgba(22, 163, 74, 0.32);
-		background: rgba(22, 163, 74, 0.10);
-		color: #15803d;
-	}
-	html[data-darkmode="true"] .pw-rule-auto-badge.is-on,
-	html[data-pw-dark="1"] .pw-rule-auto-badge.is-on {
-		border-color: rgba(74, 222, 128, 0.35);
-		background: rgba(22, 163, 74, 0.20);
-		color: #86efac;
-	}
-	.pw-rule-auto-badge.is-warn {
-		border-color: rgba(217, 119, 6, 0.36);
-		background: rgba(245, 158, 11, 0.12);
-		color: #b45309;
-	}
-	html[data-darkmode="true"] .pw-rule-auto-badge.is-warn,
-	html[data-pw-dark="1"] .pw-rule-auto-badge.is-warn {
-		border-color: rgba(251, 191, 36, 0.40);
-		background: rgba(245, 158, 11, 0.20);
-		color: #fcd34d;
-	}
-	.pw-rule-sel-tools {
-		display: inline-flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-		opacity: 0.86;
-	}
-	.pw-rule-sel-tools a {
-		font-weight: 600;
-		text-decoration: underline;
-	}
-	.pw-rule-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-		gap: 8px;
-		margin-bottom: 12px;
-	}
-	.pw-rule-item {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 9px 11px;
-		border-radius: 8px;
-		border: 1px solid var(--pw-sub-border, rgba(128, 128, 128, 0.22));
-		background: var(--pw-sub-surface, rgba(128, 128, 128, 0.04));
-		transition: border-color 0.15s ease;
-	}
-	.pw-rule-item:hover {
-		border-color: color-mix(in srgb, var(--pw-accent, #3b82f6) 45%, transparent);
-	}
-	.pw-rule-item-left {
-		display: flex;
-		align-items: flex-start;
-		gap: 8px;
-		flex: 1 1 auto;
-		min-width: 0;
-	}
-	.pw-rule-item-left .cbi-checkbox {
-		margin-top: 2px !important;
-		flex-shrink: 0;
-	}
-	.pw-rule-meta {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		line-height: 1.4;
-		cursor: pointer;
-		margin: 0;
-	}
-	.pw-rule-name {
-		font-size: 13px;
-		font-weight: 600;
-	}
-	.pw-rule-sub {
-		font-size: 11.5px;
-		opacity: 0.78;
-	}
-	.pw-rule-sub.is-missing {
-		color: #d97706;
-		opacity: 1;
-	}
-	html[data-darkmode="true"] .pw-rule-sub.is-missing,
-	html[data-pw-dark="1"] .pw-rule-sub.is-missing {
-		color: #fbbf24;
-	}
-	.pw-rule-item .pw-rule-single-btn {
-		flex: 0 0 auto;
-		margin: 0 !important;
-	}
-	.pw-rule-actions {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 8px;
-	}
-	.pw-rule-actions .cbi-button {
-		margin: 0 !important;
-	}
 </style>
 
 <div class="cbi-value" id="_rule_div">
-	<label class="cbi-value-title"><%:Rule status%></label>
+	<label class="cbi-value-title">
+		<%:Update Options%>
+	</label>
 	<div class="cbi-value-field">
-		<div class="pw-rule-toolbar">
-			<span id="pw_rule_auto_badge" class="pw-rule-auto-badge"><%:Auto Update%></span>
-			<span class="pw-rule-sel-tools">
-				<span><%:Checked items participate in scheduled & batch updates:%></span>
-				<a href="javascript:void(0)" onclick="return window.pwSelectAllRules(true);"><%:Select All%></a>
-				<span>·</span>
-				<a href="javascript:void(0)" onclick="return window.pwSelectAllRules(false);"><%:Clear%></a>
-			</span>
-		</div>
-		<div class="pw-rule-grid">
-			<% for _, item in ipairs(rule_items) do %>
-			<div class="pw-rule-item">
-				<div class="pw-rule-item-left">
-					<span class="cbi-checkbox">
-						<input class="cbi-input-checkbox" type="checkbox" id="pw_rule_chk_<%=item.key%>" name="<%=item.key%>" value="1" />
-						<label for="pw_rule_chk_<%=item.key%>"></label>
-					</span>
-					<label class="pw-rule-meta" for="pw_rule_chk_<%=item.key%>">
-						<span class="pw-rule-name"><%=item.label%></span>
-						<span class="pw-rule-sub <%=not item.info.exists and 'is-missing' or ''%>"><%=item.info.summary%></span>
-					</label>
-				</div>
-				<button type="button" class="btn cbi-button cbi-button-neutral pw-rule-single-btn"
-					title="<%:Update only this rule file now without changing scheduled auto-update selection%>"
-					onclick="return update_single_rule(event, this, '<%=item.key%>');"><%:Update%></button>
-			</div>
-			<% end %>
-		</div>
-		<div class="pw-rule-actions">
-			<input class="btn cbi-button cbi-button-apply" type="button" id="update_rules_btn" onclick="update_rules(this)" value="<%:Update Selected%>" />
+		<div>
+			<label>
+				<input class="cbi-input-checkbox" type="checkbox" name="gfwlist" value="1" />
+				gfwlist
+			</label>
+			<label>
+				<input class="cbi-input-checkbox" type="checkbox" name="chnroute" value="1" />
+				chnroute
+			</label>
+			<label>
+				<input class="cbi-input-checkbox" type="checkbox" name="chnroute6" value="1" />
+				chnroute6
+			</label>
+			<label>
+				<input class="cbi-input-checkbox" type="checkbox" name="chnlist" value="1" />
+				chnlist
+			</label>
+			<label>
+				<input class="cbi-input-checkbox" type="checkbox" name="geoip" value="1" />
+				geoip
+			</label>
+			<label>
+				<input class="cbi-input-checkbox" type="checkbox" name="geosite" value="1" />
+				geosite
+			</label>
+			<br><br>
+			<input class="btn cbi-button cbi-button-apply" type="button" id="update_rules_btn" onclick="update_rules(this)" value="<%:Manually update%>" />
 			<% if has_old_geoip then %>
 			<input class="btn cbi-button cbi-button-reset" type="button" onclick="rollback_rules(this, 'geoip')" value="<%:Rollback%> GeoIP" />
 			<% end %>
@@ -237,206 +61,127 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 
 <script type="text/javascript">
 	//<![CDATA[
-	(function() {
-		var TXT_AUTO_OFF = <%=api.jsonc.stringify(translate("Auto Update: Disabled"))%>;
-		var TXT_AUTO_EMPTY = <%=api.jsonc.stringify(translate("Auto Update: Enabled (no rules checked)"))%>;
-		var TXT_AUTO_DAILY = <%=api.jsonc.stringify(translate("Daily"))%>;
-		var TXT_AUTO_WEEKLY = <%=api.jsonc.stringify(translate("Every Monday"))%>;
-		var TXT_AUTO_EVERY = <%=api.jsonc.stringify(translate("Every %s hours"))%>;
-		var TXT_AUTO_PREFIX = <%=api.jsonc.stringify(translate("Auto Update:"))%>;
-		var TXT_AUTO_ITEMS = <%=api.jsonc.stringify(translate("%d selected"))%>;
-
-		window.pwRefreshAutoUpdateBadge = function() {
-			var badge = document.getElementById("pw_rule_auto_badge");
-			if (!badge) return;
-			var weekEl = document.querySelector('select[name$=".update_week_mode"]');
-			var timeEl = document.querySelector('input[name$=".update_time_mode"]:not([type="hidden"]), select[name$=".update_time_mode"]');
-			var ivEl = document.querySelector('select[name$=".update_interval_mode"]');
-			var w = weekEl ? String(weekEl.value || "") : "";
-			var timeRow = timeEl && timeEl.closest && timeEl.closest('.cbi-value');
-			var ivRow = ivEl && ivEl.closest && ivEl.closest('.cbi-value');
-			if (timeRow) timeRow.style.display = (w === "7" || w === "1") ? "" : "none";
-			if (ivRow) ivRow.style.display = (w === "8") ? "" : "none";
-
-			var boxes = document.querySelectorAll('#_rule_div .cbi-input-checkbox');
-			var checkedCnt = 0;
-			for (var i = 0; i < boxes.length; i++) {
-				if (boxes[i].checked) checkedCnt++;
-			}
-
-			badge.className = "pw-rule-auto-badge";
-			if (!w) {
-				badge.textContent = "○ " + TXT_AUTO_OFF;
-				return;
-			}
-			if (checkedCnt === 0) {
-				badge.classList.add("is-warn");
-				badge.textContent = "● " + TXT_AUTO_EMPTY;
-				return;
-			}
-			var sched = "";
-			var tm = (timeEl && timeEl.value) ? timeEl.value : "06:30";
-			if (w === "8") {
-				var iv = (ivEl && ivEl.value) ? ivEl.value : "12";
-				sched = TXT_AUTO_EVERY.replace("%s", iv);
-			} else if (w === "7") {
-				sched = TXT_AUTO_DAILY + " " + tm;
-			} else {
-				sched = TXT_AUTO_WEEKLY + " " + tm;
-			}
-			badge.classList.add("is-on");
-			badge.textContent = "● " + TXT_AUTO_PREFIX + " " + sched + " (" + TXT_AUTO_ITEMS.replace("%d", String(checkedCnt)) + ")";
-		};
-
-		window.pwSelectAllRules = function(state) {
-			var boxes = document.querySelectorAll('#_rule_div .cbi-input-checkbox');
-			for (var i = 0; i < boxes.length; i++) {
-				if (boxes[i].checked !== !!state) {
-					boxes[i].checked = !!state;
-					boxes[i].dispatchEvent(new Event('change', { bubbles: true }));
+	document.addEventListener('DOMContentLoaded', function () {
+		const flags = [
+			"gfwlist_update","chnroute_update","chnroute6_update",
+			"chnlist_update","geoip_update","geosite_update"
+		];
+		const bindFlags = () => {
+			let allBound = true;
+			flags.forEach(flag => {
+				const orig = Array.from(document.querySelectorAll(`input[name$=".${flag}"]`)).find(i => i.type === 'checkbox');
+				if (!orig) { allBound = false; return; }
+				// 隐藏最外层 div
+				const wrapper = orig.closest('.cbi-value');
+				if (wrapper && wrapper.style.display !== 'none') {
+					wrapper.style.display = 'none';
 				}
-			}
-			window.pwRefreshAutoUpdateBadge();
-			return false;
-		};
-
-		document.addEventListener('DOMContentLoaded', function () {
-			var flags = [
-				"gfwlist_update","chnroute_update","chnroute6_update","chnlist_update",<% if has_xray then %>"geoip_update",<% end %>"geosite_update"
-			];
-			var bindFlags = function() {
-				var allBound = true;
-				flags.forEach(function(flag) {
-					var orig = Array.from(document.querySelectorAll('input[name$=".' + flag + '"]')).find(function(i) { return i.type === 'checkbox'; });
-					if (!orig) { allBound = false; return; }
-					var wrapper = orig.closest('.cbi-value');
-					if (wrapper && wrapper.style.display !== 'none') {
-						wrapper.style.display = 'none';
-					}
-					var custom = document.querySelector('#_rule_div .cbi-input-checkbox[name="' + flag.replace('_update','') + '"]');
-					if (!custom) { allBound = false; return; }
-					custom.checked = orig.checked;
-					if (!custom._binded) {
-						custom._binded = true;
-						orig.addEventListener('change', function() {
-							custom.checked = orig.checked;
-							window.pwRefreshAutoUpdateBadge();
-						});
-						custom.addEventListener('change', function() {
-							orig.checked = custom.checked;
-							orig.dispatchEvent(new Event('change', { bubbles: true }));
-							window.pwRefreshAutoUpdateBadge();
-						});
-					}
-				});
-				window.pwRefreshAutoUpdateBadge();
-				return allBound;
-			};
-
-			['.update_week_mode', '.update_time_mode', '.update_interval_mode'].forEach(function(sfx) {
-				document.addEventListener('change', function(ev) {
-					if (ev && ev.target && ev.target.name && ev.target.name.indexOf(sfx) !== -1) {
-						setTimeout(window.pwRefreshAutoUpdateBadge, 20);
-					}
-				});
+				const custom = document.querySelector(`.cbi-input-checkbox[name="${flag.replace('_update','')}"]`);
+				if (!custom) { allBound = false; return; }
+				custom.checked = orig.checked;
+				// 自定义选择框与原生Flag双向绑定
+				if (!custom._binded) {
+					custom._binded = true;
+					orig.addEventListener('change', () => {
+						custom.checked = orig.checked;
+					});
+					custom.addEventListener('change', () => {
+						orig.checked = custom.checked;
+						orig.dispatchEvent(new Event('change', { bubbles: true }));
+					});
+				}
 			});
-
-			var target = document.querySelector('form') || document.body;
-			var observer = new MutationObserver(function() { if (bindFlags()) observer.disconnect(); });
-			observer.observe(target, { childList: true, subtree: true });
-			var timer = setInterval(function() { if (bindFlags()) { clearInterval(timer); observer.disconnect(); } }, 300);
-			setTimeout(function() { clearInterval(timer); observer.disconnect(); window.pwRefreshAutoUpdateBadge(); }, 5000);
-		});
-	})();
-
-	function run_rule_update_request(btn, targetListStr) {
-		var origIsInput = (btn.tagName === "INPUT");
-		var origText = origIsInput ? btn.value : btn.textContent;
-		var allBtns = document.querySelectorAll('#_rule_div .pw-rule-single-btn, #update_rules_btn');
-		allBtns.forEach(function(b) { b.disabled = true; });
-		if (origIsInput) btn.value = '<%:Updating...%>'; else btn.textContent = '<%:Updating...%>';
-
-		var restoreBtns = function() {
-			allBtns.forEach(function(b) { b.disabled = false; });
-			if (origIsInput) btn.value = origText; else btn.textContent = origText;
+			return allBound;
 		};
 
+		const geo2ruleFlag = () => {
+			const geoEl = document.querySelector('input[type="checkbox"][name*="passwall"][name*="geo2rule"]');
+			if (!geoEl) return;
+			const updateCheckboxes = (disabled) => {
+				flags.filter(flag => !flag.includes('geo')).forEach(flag => {
+					const custom = document.querySelector(`.cbi-input-checkbox[name="${flag.replace('_update','')}"]`);
+					if (custom) {
+						//if (disabled) custom.checked = true;
+						custom.parentElement.style.display = disabled ? 'none' : '';
+					}
+				});
+			};
+			updateCheckboxes(geoEl.checked);
+			geoEl.addEventListener("change", () => {
+				geoEl.blur();
+				updateCheckboxes(geoEl.checked);
+			});
+		};
+
+		const bindAll = () => {
+			bindFlags();
+			geo2ruleFlag();
+		};
+
+		const target = document.querySelector('form') || document.body;
+		const observer = new MutationObserver(() => bindAll() ? observer.disconnect() : 0);
+		observer.observe(target, { childList: true, subtree: true });
+		const timer = setInterval(() => bindAll() ? (clearInterval(timer), observer.disconnect()) : 0, 300);
+		setTimeout(() => { clearInterval(timer); observer.disconnect(); }, 5000);
+	});
+
+	function update_rules(btn) {
+		btn.disabled = true;
+		btn.value = '<%:Updating...%>';
+		var div = document.getElementById('_rule_div');
+		var domList = div.getElementsByTagName('input');
+		var checkBoxList = [];
+		var len = domList.length;
+		while(len--) {
+			var dom = domList[len];
+			if(dom.type == 'checkbox' && dom.checked) {
+				checkBoxList.push(dom.name);
+			}
+		}
 		XHR.get('<%=api.url("update_rules")%>', {
-				update: targetListStr
+				update: checkBoxList.join(",")
 			},
 			function(x, data) {
-				if (x && x.status == 200 && (!data || data.code !== 0)) {
-					if (window.pwOpenSubscribeModal) {
-						window.pwOpenSubscribeModal({
-							title: "<%:Rule Update Log%>",
-							statusUrl: '<%=api.url("rule_update_status")%>',
-							runningText: "<%:Downloading and verifying selected rule files, please wait...%>",
-							doneText: "<%:Rule update completed.%>",
-							warnText: "<%:Rule update finished with warnings.%>",
-							errMsg: "<%:Rule update failed. Please check the log below.%>",
-							autoRedirect: false,
-							onClose: function(done) {
-								restoreBtns();
-								if (done) {
-									if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rule_update");
-									else window.location.reload();
-								}
-							}
-						});
-					} else {
-						restoreBtns();
-						if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rule_update");
-						else window.location.reload();
-					}
+				if(x && x.status == 200) {
+					window.location.href = '<%=api.url("log")%>';
 				} else {
-					if (window.pwToast) window.pwToast((data && data.message) || "<%:Error%>", "info"); else alert((data && data.message) || "<%:Error%>");
-					restoreBtns();
+					alert("<%:Error%>");
+					btn.disabled = false;
+					btn.value = '<%:Manually update%>';
 				}
 			}
 		);
 	}
 
-	function update_single_rule(ev, btn, ruleKey) {
-		if (ev) {
-			if (ev.preventDefault) ev.preventDefault();
-			if (ev.stopPropagation) ev.stopPropagation();
-		}
-		if (!btn || btn.disabled || !ruleKey) return false;
-		run_rule_update_request(btn, ruleKey);
-		return false;
-	}
-
-	function update_rules(btn) {
-		var div = document.getElementById('_rule_div');
-		var domList = div ? div.querySelectorAll('.cbi-input-checkbox') : [];
-		var checkBoxList = [];
-		for (var i = 0; i < domList.length; i++) {
-			var dom = domList[i];
-			if (dom.type === 'checkbox' && dom.checked) {
-				checkBoxList.push(dom.name);
-			}
-		}
-		if (checkBoxList.length === 0) {
-			if (window.pwToast) window.pwToast("<%:Please select at least one rule item to update.%>", "info"); else alert("<%:Please select at least one rule item to update.%>");
-			return;
-		}
-		run_rule_update_request(btn, checkBoxList.join(","));
-	}
-
 	function rollback_rules(btn, type) {
-		var ori_val = btn.value;
+		let ori_val = btn.value;
 		btn.disabled = true;
 		btn.value = '<%:Rollbacking...%>';
+		var div = document.getElementById('_rule_div');
+		var domList = div.getElementsByTagName('input');
+		var checkBoxList = [];
+		var len = domList.length;
+		while(len--) {
+			var dom = domList[len];
+			if(dom.type == 'checkbox' && dom.checked) {
+				if(type == 'geoip' && (dom.name === 'chnroute' || dom.name === 'chnroute6')) {
+					checkBoxList.push(dom.name);
+				}
+				if(type == 'geosite' && (dom.name === 'gfwlist' || dom.name === 'chnlist')) {
+					checkBoxList.push(dom.name);
+				}
+			}
+		}
 		XHR.get('<%=api.url("rollback_rules")%>', {
-			type: type
+			type: type,
+			rules: checkBoxList.join(",")
 			},
 			function(x, data) {
-				if (x && x.status == 200 && data && data.code == 1) {
-					if (window.pwToast) window.pwToast("<%:Success%>", "info"); else alert("<%:Success%>");
-					if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rule_update");
-					else window.location.reload();
+				if(x && x.status == 200 && data.code == 1) {
+					alert("<%:Success%>");
+					btn.style.display = "none";
 				} else {
-					if (window.pwToast) window.pwToast("<%:Error%>", "info"); else alert("<%:Error%>");
+					alert("<%:Error%>");
 					btn.disabled = false;
 					btn.value = ori_val;
 				}

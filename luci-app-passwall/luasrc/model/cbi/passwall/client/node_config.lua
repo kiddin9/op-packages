@@ -6,12 +6,6 @@ m.redirect = api.url("node_list")
 
 if not arg[1] or not m:get(arg[1]) then
 	luci.http.redirect(m.redirect)
-	return m
-end
-
-if m:get(arg[1], "protocol") == "_shunt" then
-	luci.http.redirect(api.url("simple_shunt"))
-	return m
 end
 
 formvalue_key = "cbid." .. m.config .. "." .. arg[1] .. "."
@@ -22,7 +16,7 @@ m:appendTemplate("/cbi/nodes_listvalue_com")
 
 groups = {}
 m:foreach("nodes", function(s)
-	if s[".name"] ~= arg[1] and s.protocol ~= "_shunt" then
+	if s[".name"] ~= arg[1] then
 		if s.group and s.group ~= "" then
 			groups[s.group] = true
 		end

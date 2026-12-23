@@ -4,17 +4,30 @@
 // on its Network Map, and tells this router the names its devices have there.
 //
 //   for UniSense, with its own account and nothing else (acl.d/unisense-ap.json):
-//     status   this router's health, its Wi-Fi networks and who is connected
-//     names    takes device names and addresses; kept in memory, gone on reboot
+//     status     this router's health, its Wi-Fi networks, who is connected and
+//                what is plugged in behind it
+//     names      takes device names and addresses; kept in memory, gone on reboot
+//   the same account, only after the person allowed it here ("manage"):
+//     wifi       the Wi-Fi settings, without passwords
+//     wifi_set   changes them. This router undoes a change by itself after 90
+//                seconds unless wifi_keep says that everything came back up
+//                (UniSense asks for longer where 5 GHz listens for radar first)
+//     wifi_undo  undoes it now
+//     wifi_key   the password of one network, to show or share it
+//     block      keeps devices off the Wi-Fi. Has to be repeated: without the
+//                firewall a block ends by itself after some minutes
+//     kick       disconnects a device once, so that it connects again
+//     reboot
 //   for the person signed in to LuCI:
-//     info     connected or not, and when UniSense last asked
-//     known    the names UniSense sent (for UniWRT's own Network Map)
-//     pair     makes the account with a new random key, returns the pairing code
-//     unpair   removes the account and the names
+//     info       connected or not, may it manage, and when UniSense last asked
+//     known      the names UniSense sent (for UniWRT's own Network Map)
+//     pair       makes the account with a new random key, returns the pairing code
+//     manage     allows or stops managing, without a new code
+//     unpair     removes the account and the names
 //
-// Until "pair" there is no account and status answers nobody. Wi-Fi passwords
-// are never read here, so they can not be sent: what is known about a network
-// comes from hostapd's own status, not from the wireless configuration.
+// Until "pair" there is no account and status answers nobody. The Wi-Fi settings
+// are read only while managing is allowed, which needs HTTPS; only wifi_key ever
+// returns a password. Nothing that arrives here is put into a shell command.
 //
 // Never call an object rpcd itself provides (iwinfo, luci-rpc, session, uci…)
 // from here: rpcd would wait for its own answer.
@@ -27,14 +40,18 @@ import { open, readfile, writefile, popen, lsdir, stat, mkdir, unlink, rename, c
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const PROTO = 1, USER = 'unisense', ROLE = 'unisense-ap';
-const DIR = '/tmp/unisense', NAMES = DIR + '/names.json';
-const MAX_NAMES = 500, MAX_STATIONS = 512;
+const PROTO = 1, API = 2, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
+const DIR = '/tmp/unisense', NAMES = DIR + '/names.json', BANS = DIR + '/bans.json';
+const UNDO = '/tmp/unisense-undo';           // not in DIR: disconnecting must not take the way back away
+const UNDO_AFTER = 90, UNDO_MAX = 900, WIRELESS = '/etc/config/wireless';
+const MAX_NAMES = 500, MAX_STATIONS = 512, MAX_NETS = 8;      // most radios can't do more than 8 networks
 const UNIWRT = '/usr/share/ucode/luci/template/themes/uniwrt/version';
 // the test suite points these at its own copies; unset on a router
 const UHTTPD = getenv('UNISENSE_UHTTPD') ?? '/usr/sbin/uhttpd';
 const UBUS_MOD = getenv('UNISENSE_UHTTPD_UBUS') ?? '/usr/lib/uhttpd_ubus.so';
 const TLS_LIB = getenv('UNISENSE_TLS_LIB') ?? '/lib/libustream-ssl.so';
+const WIFI = getenv('UNISENSE_WIFI') ?? '/sbin/wifi', REBOOT = getenv('UNISENSE_REBOOT') ?? '/sbin/reboot';
+const HOSTAPD = getenv('UNISENSE_HOSTAPD') ?? '/usr/sbin/hostapd';
 
 // kept while rpcd runs: when UniSense last asked, and the sessions it used
 let seen = 0, sessions = {}, retired = {};
@@ -46,6 +63,12 @@ function login() { return cursor().get('rpcd', USER, 'password'); }
 function mac_of(v) {
 	v = lc(replace('' + v, /-/g, ':'));
 	return match(v, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) ? v : null;
+}
+
+// one device's address: never "everyone" (hostapd takes ff:ff:ff:ff:ff:ff for all), a group or nothing
+function device_mac(v) {
+	let m = type(v) == 'string' ? mac_of(v) : null;
+	return m && !(hex(substr(m, 0, 2)) & 1) && m != '00:00:00:00:00:00' ? m : null;
 }
 
 function own_macs() {
@@ -68,7 +91,42 @@ function address(u) {
 	if (!i) return null;
 	let dev = i.l3_device ?? i.device;
 	return { ip: i['ipv4-address'][0].address, ap: !up || !!stat('/sys/class/net/' + dev + '/bridge'),
-	         mac: mac_of(trim(readfile('/sys/class/net/' + dev + '/address', 32) ?? '')) };
+	         mac: mac_of(trim(readfile('/sys/class/net/' + dev + '/address', 32) ?? '')), dev,
+	         gw: filter(i.route ?? [], (r) => r.target == '0.0.0.0' && r.mask == 0)[0]?.nexthop };
+}
+
+// what is plugged in behind this router: [[mac, port]], from its bridge. The port that leads
+// to the firewall has the rest of the network on it, so it has to be known, or nothing is said
+function wired(at) {
+	let net = '/sys/class/net/', br = at?.dev, ports = {}, gw, up, out = [];
+	if (!br || !at.gw || !stat(net + br + '/bridge')) return null;
+	for (let line in split(readfile('/proc/net/arp', 65536) ?? '', '\n')) {
+		let f = split(trim(line), /[ \t]+/);
+		if (f[0] == at.gw && f[5] == br) gw = mac_of(f[3]);
+	}
+	if (!gw || gw == '00:00:00:00:00:00') return null;
+	for (let p in lsdir(net + br + '/brif') ?? [])
+		ports[hex(trim(readfile(net + br + '/brif/' + p + '/port_no', 16) ?? '')) ?? -1] = p;
+	// struct __fdb_entry: address, port, is it our own, age in 1/100 s, port (high byte)
+	let fdb = readfile(net + br + '/brforward', 262144) ?? '', list = [];
+	for (let o = 0; o + 16 <= length(fdb); o += 16) {
+		let b = (n) => ord(fdb, o + n), mac = sprintf('%02x:%02x:%02x:%02x:%02x:%02x', b(0), b(1), b(2), b(3), b(4), b(5));
+		let port = ports[b(6) | (b(12) << 8)];
+		if (b(7) || !port) continue;
+		if (mac == gw) up = port;
+		push(list, [ mac, port ]);
+	}
+	if (!up) return null;
+	// a bridge with VLANs lists a device once for each of them: once is enough, and one that is
+	// also on the way to the firewall is not behind this router
+	let seen_at = {};
+	for (let e in list) if (e[1] == up) seen_at[e[0]] = true;
+	for (let e in list) {
+		if (seen_at[e[0]] || stat(net + e[1] + '/phy80211') || !device_mac(e[0]) || length(out) >= MAX_STATIONS) continue;
+		seen_at[e[0]] = true;
+		push(out, e);
+	}
+	return out;
 }
 
 // the SHA-256 of the web server's certificate: UniSense accepts this one only
@@ -125,6 +183,12 @@ function allowed(req) {
 	return true;
 }
 
+function manages() { return index(cursor().get('rpcd', USER, 'read') ?? [], MANAGE) >= 0; }
+
+// asked on every call: a session opened while managing was allowed keeps that right in rpcd
+function may_manage(req) { return allowed(req) && manages(); }
+const DENIED = { v: PROTO, error: 'not-allowed' };
+
 function band(freq) {
 	return freq < 3000 ? '2.4' : freq < 5925 ? '5' : freq < 7200 ? '6' : '60';
 }
@@ -150,12 +214,13 @@ function status(req) {
 				push(stations, [ mac, dev, st.signal ?? 0, st.rate?.rx ?? 0, st.rate?.tx ?? 0, st.bytes?.rx ?? 0, st.bytes?.tx ?? 0 ]);
 		}
 		push(radios, { dev, ssid: s.ssid, band: band(s.freq ?? 0), channel: s.channel ?? 0,
-		               busy: s.airtime?.utilization ?? null, up: s.status == 'ENABLED', clients: n });
+		               busy: s.airtime?.utilization ?? null, up: s.status == 'ENABLED', clients: n,
+		               wait: s.status == 'DFS' || s.dfs?.cac_active ? max(1, s.dfs?.cac_seconds_left ?? 60) : 0 });
 	}
 	u.disconnect();
 	let ver = trim(readfile(UNIWRT, 32) ?? '');
 	return {
-		v: PROTO, uniwrt: ver || null,
+		v: PROTO, api: API, manage: manages(), wired: wired(at), uniwrt: ver || null,
 		host: b.hostname ?? '', model: b.model ?? b.board_name ?? '', os: b.release?.description ?? '',
 		uptime: i.uptime ?? 0, load: (i.load?.[0] ?? 0) / 65536.0,
 		memory: [ i.memory?.total ?? 0, i.memory?.available ?? i.memory?.free ?? 0 ],
@@ -184,7 +249,7 @@ function names(req) {
 
 function info() {
 	let paired = !!login(), w = web();
-	return { v: PROTO, paired, seen: paired && seen ? max(0, time() - seen) : -1,
+	return { v: PROTO, paired, manage: paired && manages(), seen: paired && seen ? max(0, time() - seen) : -1,
 	         tls: w.scheme == 'https', error: w.error ?? '' };
 }
 
@@ -193,9 +258,10 @@ function known() {
 	return { paired, age: d.at ? max(0, time() - d.at) : -1, names: d.names ?? {} };
 }
 
-function pair() {
-	let w = web();
+function pair(req) {
+	let w = web(), manage = req?.args?.manage === true;
 	if (w.error) return { error: w.error };
+	if (manage && w.scheme != 'https') return { error: 'no-tls' };
 	let u = bus(), at = address(u), host = u?.call('system', 'board')?.hostname ?? 'OpenWrt';
 	u?.disconnect();
 	if (!at) return { error: 'no-address' };
@@ -214,16 +280,306 @@ function pair() {
 	c.set('rpcd', USER, 'login');
 	c.set('rpcd', USER, 'password', hash);
 	c.set('rpcd', USER, 'username', USER);
-	c.set('rpcd', USER, 'read', [ ROLE ]);
-	c.set('rpcd', USER, 'write', [ ROLE ]);
+	c.set('rpcd', USER, 'read', manage ? [ ROLE, MANAGE ] : [ ROLE ]);
+	c.set('rpcd', USER, 'write', manage ? [ ROLE, MANAGE ] : [ ROLE ]);
 	if (!c.commit('rpcd') || login() != hash) return { error: 'no-save' };
 	retire();
 	unlink(NAMES);
 
 	let std = w.scheme == 'https' ? '443' : '80';
 	let url = w.scheme + '://' + at.ip + (w.port && w.port != std ? ':' + w.port : '') + w.prefix;
-	return { url, tls: w.scheme == 'https', ap: at.ap,
+	return { url, tls: w.scheme == 'https', ap: at.ap, manage,
 	         code: 'USAP1.' + b64enc(sprintf('%J', { v: PROTO, u: url, k: key, f: w.fp, n: host })) };
+}
+
+// the same account and key, with or without the right to change this router's Wi-Fi
+function manage(req) {
+	let on = req.args?.on === true, c = cursor();
+	if (!login()) return { error: 'not-paired' };
+	if (on && web().scheme != 'https') return { error: 'no-tls' };
+	c.set('rpcd', USER, 'read', on ? [ ROLE, MANAGE ] : [ ROLE ]);
+	c.set('rpcd', USER, 'write', on ? [ ROLE, MANAGE ] : [ ROLE ]);
+	if (!c.commit('rpcd') || manages() != on) return { error: 'no-save' };
+	let last = seen;
+	retire();                                 // a new session gets the new rights
+	seen = last;
+	return { ok: true, manage: on };
+}
+
+// ---------------------------------------------------------------- the Wi-Fi settings
+const BANDS = { '2g': '2.4', '5g': '5', '6g': '6', '60g': '60' };
+const SECURITY = { none: 'open', owe: 'owe', psk2: 'wpa2', 'sae-mixed': 'mixed', sae: 'wpa3' };
+const WRITES = { open: 'none', owe: 'owe', wpa2: 'psk2', mixed: 'sae-mixed', wpa3: 'sae' };
+
+let sae;                                     // can this hostapd do WPA3 and OWE? it does not change
+function features() {
+	return sae ??= { sae: system([ HOSTAPD, '-vsae' ]) == 0, owe: system([ HOSTAPD, '-vowe' ]) == 0 };
+}
+
+function is_on(v) { return v == '1' || v == 'on' || v == 'true' || v == 'yes' || v == 'enabled'; }
+
+// what the file says now: a change made elsewhere since UniSense read it must not be overwritten
+function rev() {
+	let p = popen('sha256sum ' + WIRELESS, 'r'), h = substr(p?.read('all') ?? '', 0, 16);
+	p?.close();
+	return match(h, /^[0-9a-f]{16}$/) ? h : null;
+}
+
+function security_of(s) {
+	let e = split(s.encryption ?? 'none', '+')[0];
+	return SECURITY[e] ?? 'other';
+}
+
+function radio_band(s) {
+	return BANDS[s.band ?? ''] ?? (match(s.hwmode ?? '', /a/) && s.hwmode != '11ad' || +(s.channel ?? 0) > 14 ? '5' : '2.4');
+}
+
+function config() {
+	let c = cursor(), radios = [], nets = [], others = 0;
+	c.foreach('wireless', 'wifi-device', (s) => {
+		push(radios, { id: s['.name'], band: radio_band(s), channel: s.channel ?? 'auto', width: s.htmode ?? '',
+		               power: s.txpower != null ? +s.txpower : null, country: s.country ?? '', on: !is_on(s.disabled) });
+	});
+	c.foreach('wireless', 'wifi-iface', (s) => {
+		if ((s.mode ?? 'ap') != 'ap') { others++; return; }
+		let dev = type(s.device) == 'array' ? s.device : split(s.device ?? '', ' ');
+		let lan = type(s.network) == 'array' ? join(' ', s.network) : s.network ?? '';
+		push(nets, { id: s['.name'], radio: dev[0], ssid: s.ssid ?? 'OpenWrt', security: security_of(s), hidden: is_on(s.hidden),
+		             isolate: is_on(s.isolate), on: !is_on(s.disabled), lan, has_key: length(s.key ?? '') > 0,
+		             // a key per device, several radios as one, RADIUS…: its password and security stay as they are
+		             simple: length(dev) == 1 && security_of(s) != 'other' && !is_on(s.ppsk) && !match(s.key ?? '', /^[1-4]$/) && !s.wpa_psk_file });
+	});
+	return { c, radios, nets, others };
+}
+
+function lans() {
+	let out = [];
+	cursor().foreach('network', 'interface', (s) => {
+		let n = s['.name'];
+		if (n != 'loopback' && substr(n, 0, 3) != 'wan') push(out, n);
+	});
+	return out;
+}
+
+// the change that waits for wifi_keep: { token, left }
+function pending() {
+	for (let f in lsdir(UNDO) ?? []) {
+		let m = match(f, /^wireless\.([0-9a-f]{16})$/);
+		if (m) return { token: m[1], left: max(0, +(readfile(UNDO + '/until', 16) ?? 0) - time()) };
+	}
+	return null;
+}
+
+function wifi(req) {
+	if (!may_manage(req)) return DENIED;
+	let d = config();
+	return { v: PROTO, radios: d.radios, nets: d.nets, others: d.others, lans: lans(), features: features(), rev: rev(),
+	         pending: pending(), undone: trim(readfile(UNDO + '/undone', 32) ?? '') || null };
+}
+
+function wifi_key(req) {
+	if (!may_manage(req)) return DENIED;
+	let d = config(), n = filter(d.nets, (n) => n.id == req.args?.id)[0];
+	if (!n) return { v: PROTO, error: 'gone' };
+	if (!n.simple) return { v: PROTO, error: 'special' };
+	return { v: PROTO, key: d.c.get('wireless', n.id, 'key') ?? '' };
+}
+
+function good_ssid(v) { return type(v) == 'string' && length(v) >= 1 && length(v) <= 32 && !match(v, /[[:cntrl:]]/); }
+function good_key(v) { return type(v) == 'string' && (match(v, /^[ -~]{8,63}$/) || match(v, /^[0-9A-Fa-f]{64}$/)); }
+
+// returns what is wrong with it, or nothing; "say" does the change
+function op_error(d, op, say) {
+	if (type(op) != 'object') return 'bad';
+	let c = d.c, radio = filter(d.radios, (r) => r.id == (op.op == 'add' ? op.radio : op.id))[0];
+	let has = (k) => op[k] != null, bool = (k) => !has(k) || type(op[k]) == 'bool';
+	let set = (id, k, v) => { if (say) v == null ? c.delete('wireless', id, k) : c.set('wireless', id, k, v); };
+	if (!bool('on') || !bool('hidden') || !bool('isolate')) return 'bad';
+
+	if (op.op == 'radio') {
+		if (!radio) return 'gone';
+		if (has('channel') && op.channel != 'auto' && (type(op.channel) != 'int' || op.channel < 1 || op.channel > 253)) return 'channel';
+		if (has('width') && !match('' + op.width, /^(HT(20|40)|(VHT|HE|EHT)(20|40|80|160)|EHT320)$/)) return 'width';
+		if (has('power') && op.power !== 'auto' && (type(op.power) != 'int' || op.power < 0 || op.power > 40)) return 'power';
+		if (has('country') && !match('' + op.country, /^[A-Z][A-Z0-9]$/)) return 'country';
+		if (has('channel')) { set(radio.id, 'channel', '' + op.channel); set(radio.id, 'channels', null); }
+		if (has('width')) set(radio.id, 'htmode', op.width);
+		if (has('power')) set(radio.id, 'txpower', op.power === 'auto' ? null : '' + op.power);
+		if (has('country')) set(radio.id, 'country', op.country);
+		if (has('on')) set(radio.id, 'disabled', op.on ? null : '1');
+		return null;
+	}
+
+	let net = filter(d.nets, (n) => n.id == op.id)[0], add = op.op == 'add', id = net?.id;
+	if (add ? !radio : op.op != 'net' && op.op != 'del') return add ? 'gone' : 'bad';
+	if (!add && !net) return 'gone';
+	if (op.op == 'del') { if (say) c.delete('wireless', id); return null; }
+	if (add) {
+		if (!has('ssid') || !has('security') || !has('lan')) return 'bad';
+	}
+	if (has('ssid') && !good_ssid(op.ssid)) return 'ssid';
+	if (has('lan') && index(lans(), op.lan) < 0) return 'lan';
+	if ((has('security') || has('key')) && net && !net.simple) return 'special';
+	let sec = has('security') ? op.security : net.security, locked = sec != 'open' && sec != 'owe';
+	if (has('security') && !WRITES[sec]) return 'security';
+	if (has('security') && ((sec == 'mixed' || sec == 'wpa3') && !features().sae || sec == 'owe' && !features().owe)) return 'wpa3';
+	let on = add ? radio : filter(d.radios, (r) => r.id == net.radio)[0];
+	if (on?.band == '6' && has('security') && sec != 'wpa3' && sec != 'owe') return '6ghz';
+	if (has('key') && !good_key(op.key)) return 'key';
+	if (locked && has('security') && !has('key') && !net?.has_key) return 'key';
+	if (!say) return null;
+
+	if (add) {
+		let n = 1;
+		while (c.get('wireless', 'unisense' + n)) n++;
+		id = 'unisense' + n;
+		c.set('wireless', id, 'wifi-iface');
+		set(id, 'device', op.radio);
+		set(id, 'mode', 'ap');
+	}
+	if (has('ssid')) set(id, 'ssid', op.ssid);
+	if (has('lan')) set(id, 'network', op.lan);
+	if (has('hidden')) set(id, 'hidden', op.hidden ? '1' : null);
+	if (has('isolate')) set(id, 'isolate', op.isolate ? '1' : null);
+	if (has('on')) set(id, 'disabled', op.on ? null : '1');
+	if (has('security') && sec != net?.security) {
+		set(id, 'encryption', WRITES[sec]);
+		set(id, 'ieee80211w', null);          // each mode has its own right default
+	}
+	if (!locked) set(id, 'key', null);
+	else if (has('key')) set(id, 'key', op.key);
+	// OpenWrt ships with its radios off: a network that is switched on needs its radio
+	if (on && !on.on && (add ? op.on !== false : op.on === true)) set(on.id, 'disabled', null);
+	return null;
+}
+
+// puts the settings from before back, in a process of its own: it must also work when rpcd is
+// restarted, or this account removed, meanwhile. Whoever renames the copy first decides.
+function restore(token, wait) {
+	let f = UNDO + '/wireless.' + token;     // hexadecimal, made here or checked
+	return `${wait ? 'sleep ' + wait + '; ' : ''}mv ${f} ${f}.go 2>/dev/null && cp ${f}.go /etc/wireless.unisense && chmod 600 /etc/wireless.unisense` +
+		` && mv /etc/wireless.unisense ${WIRELESS} && rm -f ${f}.go && echo ${token} > ${UNDO}/undone && ${WIFI} reload`;
+}
+
+function detached(cmd) { return system('(' + cmd + ') </dev/null >/dev/null 2>&1 &') == 0; }
+
+function token_of(req) {
+	let t = req.args?.token;
+	return type(t) == 'string' && match(t, /^[0-9a-f]{16}$/) ? t : null;
+}
+
+function wifi_set(req) {
+	if (!may_manage(req)) return DENIED;
+	let ops = req.args?.ops, now = rev(), secs = req.args?.secs;
+	secs = type(secs) == 'int' ? min(max(secs, UNDO_AFTER), UNDO_MAX) : UNDO_AFTER;
+	if (pending()) return { v: PROTO, error: 'busy' };
+	if (type(ops) != 'array' || !length(ops) || length(ops) > 64) return { v: PROTO, error: 'bad' };
+	if (!now || req.args?.rev != now) return { v: PROTO, error: 'changed' };
+	let d = config(), count = {};
+	for (let n in d.nets) count[n.radio] = (count[n.radio] ?? 0) + 1;
+	for (let i, op in ops) {
+		let e = op_error(d, op, false);
+		if (!e && op.op == 'add' && (count[op.radio] = (count[op.radio] ?? 0) + 1) > MAX_NETS) e = 'full';
+		if (e) return { v: PROTO, error: e, at: i };
+	}
+	let f = open('/dev/urandom', 'r'), token = hexenc(f?.read(8) ?? '');
+	f?.close();
+	if (!match(token, /^[0-9a-f]{16}$/)) return { v: PROTO, error: 'no-random' };
+	mkdir(UNDO, 0o700);
+	unlink(UNDO + '/undone');
+	// the way back first, then the change
+	let copy = UNDO + '/wireless.' + token, before = readfile(WIRELESS);
+	if (!length(before) || writefile(copy + '.new', before) != length(before) || !chmod(copy + '.new', 0o600) || !rename(copy + '.new', copy) ||
+	    writefile(UNDO + '/until', time() + secs) == null || !detached(restore(token, secs))) {
+		unlink(copy + '.new');
+		unlink(copy);
+		return { v: PROTO, error: 'no-space' };
+	}
+	for (let op in ops) op_error(d, op, true);
+	if (!d.c.commit('wireless')) {
+		detached(restore(token, 0));
+		return { v: PROTO, error: 'no-save' };
+	}
+	detached(`sleep 1; ${WIFI} reload`);       // after this answer is out
+	return { v: PROTO, ok: true, token, undo: secs };
+}
+
+function wifi_keep(req) {
+	if (!may_manage(req)) return DENIED;
+	let t = token_of(req);
+	if (!t) return { v: PROTO, error: 'bad' };
+	// renamed first: from then on the timer finds nothing to put back
+	let f = UNDO + '/wireless.' + t;
+	if (!rename(f, f + '.kept')) return { v: PROTO, error: 'undone' };
+	unlink(f + '.kept');
+	return { v: PROTO, ok: true, rev: rev() };
+}
+
+function wifi_undo(req) {
+	if (!may_manage(req)) return DENIED;
+	let t = token_of(req);
+	if (!t) return { v: PROTO, error: 'bad' };
+	if (!stat(UNDO + '/wireless.' + t)) return { v: PROTO, error: 'undone' };
+	return detached(restore(t, 0)) ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
+}
+
+// ---------------------------------------------------------------- devices
+function access_points(u) { return filter(u?.list() ?? [], (o) => substr(o, 0, 8) == 'hostapd.' && length(o) > 8); }
+
+function bans() {
+	try { let d = json(readfile(BANS) ?? '{}'); return type(d) == 'object' ? d : {}; }
+	catch (e) { return {}; }
+}
+
+// the whole list, each time: what is not on it any more may connect again. Only blocks made here
+// are lifted. "secs" stays under half an hour: hostapd counts in microseconds, in 32 bits
+function block(req) {
+	if (!may_manage(req)) return DENIED;
+	let secs = req.args?.secs, want = {}, mine = own_macs(), had = bans(), start = time(), n = 0, late = false;
+	if (type(req.args?.macs) != 'array' || type(secs) != 'int') return { v: PROTO, error: 'bad' };
+	secs = min(max(secs, 60), 1800);
+	for (let m in slice(req.args.macs, 0, 256)) {
+		m = device_mac(m);
+		if (m && index(mine, m) < 0) want[m] = true;
+	}
+	let u = bus();
+	if (!u) return { v: PROTO, error: 'no-ubus' };
+	for (let obj in access_points(u)) {
+		if (time() - start > 3) { late = true; break; }
+		let now = u.call(obj, 'list_bans')?.clients ?? [];
+		if (length(had)) for (let m in now) {
+			m = device_mac(m);
+			if (m && had[m] && !want[m]) u.call(obj, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: 0 });
+		}
+		for (let m in want) u.call(obj, 'del_client', { addr: m, reason: 5, deauth: true, ban_time: secs * 1000 });
+		n++;
+	}
+	u.disconnect();
+	// one that could not be asked keeps its bans: remember those until next time
+	let blocked = length(want);
+	if (late) for (let m in had) want[m] = true;
+	mkdir(DIR, 0o700);
+	writefile(BANS + '.new', sprintf('%J', want)) != null && chmod(BANS + '.new', 0o600) && rename(BANS + '.new', BANS);
+	return { v: PROTO, ok: true, on: n, blocked };
+}
+
+function kick(req) {
+	if (!may_manage(req)) return DENIED;
+	let m = device_mac(req.args?.mac), u = m ? bus() : null, n = 0;
+	if (!m) return { v: PROTO, error: 'bad' };
+	for (let obj in access_points(u))
+		if (filter(keys(u.call(obj, 'get_clients')?.clients ?? {}), (k) => mac_of(k) == m)[0]) {
+			u.call(obj, 'del_client', { addr: m, reason: 5, deauth: true });
+			n++;
+		}
+	u?.disconnect();
+	return n ? { v: PROTO, ok: true } : { v: PROTO, error: 'gone' };
+}
+
+function reboot(req) {
+	if (!may_manage(req)) return DENIED;
+	if (pending()) return { v: PROTO, error: 'busy' };
+	return detached('sleep 2; ' + REBOOT) ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
 }
 
 function unpair() {
@@ -241,7 +597,16 @@ return {
 		names: { args: { names: {}, sig: '' }, call: names },
 		info: { call: info },
 		known: { call: known },
-		pair: { call: pair },
-		unpair: { call: unpair }
+		pair: { args: { manage: false }, call: pair },
+		manage: { args: { on: false }, call: manage },
+		unpair: { call: unpair },
+		wifi: { call: wifi },
+		wifi_set: { args: { rev: '', ops: [], secs: 0 }, call: wifi_set },
+		wifi_keep: { args: { token: '' }, call: wifi_keep },
+		wifi_undo: { args: { token: '' }, call: wifi_undo },
+		wifi_key: { args: { id: '' }, call: wifi_key },
+		block: { args: { macs: [], secs: 0 }, call: block },
+		kick: { args: { mac: '' }, call: kick },
+		reboot: { call: reboot }
 	}
 };

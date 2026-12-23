@@ -6,12 +6,12 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rms
 PKG_VERSION:=1.0.1
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=git@gitlab.corp.teleofis.ru:stargate-v1/stargate-agent.git
-PKG_SOURCE_VERSION:=dedeb4506748b25c1724c6640652934079d15c77
-PKG_SOURCE_DATE:=2026-12-10
+PKG_SOURCE_VERSION:=bd0b5353b2d6109211041090840d5d714ba1ed98
+PKG_SOURCE_DATE:=2026-12-22
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-$(PKG_SOURCE_VERSION).tar.gz
 PKG_MIRROR_HASH:=skip
 
@@ -42,7 +42,14 @@ endef
 
 define Package/rms/conffiles
 /etc/config/rms
-/etc/rms/*
+/etc/rms/blacklist.txt
+/etc/rms/deferred.conf
+/etc/rms/device_id
+/etc/rms/pending_task
+/etc/rms/certs/*-*.crt
+/etc/rms/certs/*-*.key
+/etc/rms/certs/selfhosted/
+/etc/rms/certs/selfhosted-private/
 endef
 
 define Package/rms/install
@@ -59,6 +66,7 @@ define Package/rms/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/config/metrics.*.csv $(1)/etc/rms/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/config/apply_config.sh  $(1)/etc/rms/
 	$(INSTALL_BIN)  $(PKG_BUILD_DIR)/config/storage_classify.sh $(1)/etc/rms/
+	$(INSTALL_BIN)  $(PKG_BUILD_DIR)/config/route_snapshot.sh $(1)/etc/rms/
 	$(INSTALL_BIN)  $(PKG_BUILD_DIR)/config/device_id.sh $(1)/etc/rms/
 
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iolines

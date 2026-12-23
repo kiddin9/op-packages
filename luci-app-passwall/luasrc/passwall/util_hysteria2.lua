@@ -18,7 +18,7 @@ function gen_config_server(node)
 	end
 	local config = {
 		listen = (function()
-			if node.hysteria2_realms == "1" and node.hysteria2_realm_url then
+			if node.hysteria2_realms and node.hysteria2_realm_url then
 				local url = node.hysteria2_realm_url:gsub("/+$", "")
 				if node.port then
 					url = url .. (url:find("?") and "&lport=" or "?lport=") .. node.port
@@ -47,7 +47,7 @@ function gen_config_server(node)
 		} or nil,
 		ignoreClientBandwidth = (node.hysteria2_ignoreClientBandwidth == "1") and true or false,
 		disableUDP = (node.hysteria2_udp == "0") and true or false,
-		realm = (node.hysteria2_realms == "1" and node.hysteria2_realm_stun) and {
+		realm = (node.hysteria2_realms and node.hysteria2_realm_stun) and {
 			stunServers = node.hysteria2_realm_stun,
 			portMapping = (node.hysteria2_realm_upnp == "1") and { enabled = true } or nil
 		} or nil,
@@ -68,11 +68,13 @@ function gen_config_server(node)
 	return config
 end
 
-function gen_config_from_node(node, var)
-	var = var or {}
-	if not node then
-		return nil
+function gen_config(var)
+	local node_id = var["node"]
+	if not node_id then
+		print("node 不能为空")
+		return
 	end
+	local node = api.uci_get_c(node_id)
 	local local_redir_port = var["local_redir_port"]
 	local local_socks_address = var["local_socks_address"] or "0.0.0.0"
 	local local_socks_port = var["local_socks_port"]
@@ -95,12 +97,12 @@ function gen_config_from_node(node, var)
 
 	local config = {
 		server = (function()
-			if node.hysteria2_realms == "1" and node.hysteria2_realm_url then
+			if node.hysteria2_realms and node.hysteria2_realm_url then
 				return node.hysteria2_realm_url:gsub("/+$", "")
 			end
 			return server
 		end)(),
-		realm = (node.hysteria2_realms == "1" and node.hysteria2_realm_stun) and {
+		realm = (node.hysteria2_realms and node.hysteria2_realm_stun) and {
 			stunServers = node.hysteria2_realm_stun,
 			portMapping = (node.hysteria2_realm_upnp == "1") and { enabled = true } or nil
 		} or nil,
@@ -154,7 +156,7 @@ function gen_config_from_node(node, var)
 				t = tonumber(tostring(t or "0"):match("^%d+"))
 				return (t and t >= 2 and t <= 60) and t .. "s" or nil
 			end)(node.hysteria2_keep_alive_period),
-			disablePathMTUDiscovery = (node.hysteria2_disable_mtu_discovery == "1") and true or false,
+			disablePathMTUDiscovery = (node.hysteria2_disable_mtu_discovery) and true or false,
 		},
 		bandwidth = (node.hysteria2_up_mbps or node.hysteria2_down_mbps) and {
 			up = node.hysteria2_up_mbps and node.hysteria2_up_mbps .. " mbps" or nil,
@@ -195,33 +197,18 @@ function gen_config_from_node(node, var)
 		config.obfs.gecko.maxPacketSize = max
 	end
 
-	return config
-end
-
-function gen_config(var)
-	local node_id = var and var["node"]
-	if not node_id then
-		return nil
-	end
-	local node = api.uci_get_c(node_id)
-	local config = gen_config_from_node(node, var)
-	return config and jsonc.stringify(config, 1) or nil
+	return jsonc.stringify(config, 1)
 end
 
 _G.gen_config = gen_config
 
 if arg[1] then
-	local func = _G[arg[1]]
+	local func =_G[arg[1]]
 	if func then
 		local var = nil
 		if arg[2] then
 			var = jsonc.parse(arg[2])
 		end
-		local res = func(var)
-		if res and res ~= "" then
-			print(res)
-		else
-			os.exit(1)
-		end
+		print(func(var))
 	end
 end

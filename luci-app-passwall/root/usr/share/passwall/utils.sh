@@ -47,129 +47,13 @@ clean_log() {
 }
 
 config_get_type() {
-	[ "$1" = "socks_failover" ] && { printf 'socks'; return; }
 	local ret=$(uci -q get "${CONFIG}.${1}" 2>/dev/null)
 	printf '%s' "${ret:=$2}"
 }
 
 config_n_get() {
-	if [ "$1" = "socks_failover" ]; then
-		local ret=""
-		local custom=$(uci -q get "${CONFIG}.@global[0].failover_custom_probe" 2>/dev/null)
-		case "$2" in
-			enabled|bind_local|enable_autoswitch) ret="1" ;;
-			http_port|mixed|enable_auth) ret="0" ;;
-			port) ret=$(get_cache_var "FAILOVER_PORT") ;;
-			node) ret=$(get_cache_var "FAILOVER_MAIN_NODE") ;;
-			log) ret=$(uci -q get "${CONFIG}.@global[0].log_node" 2>/dev/null); ret=${ret:-0} ;;
-			autoswitch_strategy) ret=$(uci -q get "${CONFIG}.@global[0].failover_strategy" 2>/dev/null); ret=${ret:-optimal} ;;
-			autoswitch_opt_interval) ret=$(uci -q get "${CONFIG}.@global[0].failover_opt_interval" 2>/dev/null); ret=${ret:-600} ;;
-			autoswitch_comfort_rtt) ret=$(uci -q get "${CONFIG}.@global[0].failover_comfort_rtt" 2>/dev/null); ret=${ret:-130} ;;
-			autoswitch_min_diff) ret=$(uci -q get "${CONFIG}.@global[0].failover_min_diff" 2>/dev/null); ret=${ret:-60} ;;
-			autoswitch_pool_mode) ret=$(uci -q get "${CONFIG}.@global[0].failover_mode" 2>/dev/null); ret=${ret:-auto} ;;
-			autoswitch_restore_switch) ret=$(uci -q get "${CONFIG}.@global[0].failover_restore" 2>/dev/null); ret=${ret:-1} ;;
-			autoswitch_testing_time)
-				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_testing_time" 2>/dev/null)
-				ret=${ret:-30}
-				;;
-			autoswitch_connect_timeout)
-				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_connect_timeout" 2>/dev/null)
-				ret=${ret:-3}
-				;;
-			autoswitch_retry_num)
-				[ "$custom" = "1" ] && ret=$(uci -q get "${CONFIG}.@global[0].failover_retry_num" 2>/dev/null)
-				ret=${ret:-1}
-				;;
-			autoswitch_probe_url)
-				ret=$(get_probe_url)
-				;;
-		esac
-		printf '%s' "${ret:=$3}"
-		return
-	fi
 	local ret=$(uci -q get "${CONFIG}.${1}.${2}" 2>/dev/null)
 	printf '%s' "${ret:=$3}"
-}
-
-HTTPDNS_PRIV_V4="203.107.1.0/24, 182.254.116.116, 119.29.29.98, 119.29.29.99, 180.76.76.200, 180.184.1.1, 180.184.2.2"
-HTTPDNS_PRIV_V4_IPT="203.107.1.0/24,182.254.116.116,119.29.29.98,119.29.29.99,180.76.76.200,180.184.1.1,180.184.2.2"
-
-is_returnhome_mode() {
-	[ "$(uci -q get "${CONFIG}.@global[0].network_mode" 2>/dev/null)" = "returnhome" ]
-}
-
-# Extract privacy-truncated /24 public unicast WAN IPv4 for Direct Encrypted DNS ECS (strictly rejects RFC1918 & ISP 100.64.0.0/10 CGNAT)
-get_public_wan_ecs24() {
-	is_returnhome_mode && return 0
-	local raw_ips="" ip=""
-	if command -v get_wan_ips >/dev/null 2>&1; then
-		raw_ips=$(get_wan_ips ip4 2>/dev/null)
-	fi
-	for ip in $raw_ips; do
-		ip="${ip%%/*}"
-		echo "$ip" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || continue
-		local o1 o2 o3 o4
-		IFS='.' read -r o1 o2 o3 o4 <<EOF_IP
-$ip
-EOF_IP
-		[ -n "$o1" ] && [ -n "$o2" ] && [ -n "$o3" ] && [ -n "$o4" ] || continue
-		[ "$o1" -le 0 ] || [ "$o1" -ge 224 ] || [ "$o1" -eq 10 ] || [ "$o1" -eq 127 ] && continue
-		[ "$o1" -eq 100 ] && [ "$o2" -ge 64 ] && [ "$o2" -le 127 ] && continue
-		[ "$o1" -eq 169 ] && [ "$o2" -eq 254 ] && continue
-		[ "$o1" -eq 172 ] && [ "$o2" -ge 16 ] && [ "$o2" -le 31 ] && continue
-		[ "$o1" -eq 192 ] && [ "$o2" -eq 168 ] && continue
-		[ "$o1" -eq 192 ] && [ "$o2" -eq 0 ] && { [ "$o3" -eq 0 ] || [ "$o3" -eq 2 ]; } && continue
-		[ "$o1" -eq 198 ] && { [ "$o2" -eq 18 ] || [ "$o2" -eq 19 ] || { [ "$o2" -eq 51 ] && [ "$o3" -eq 100 ]; }; } && continue
-		[ "$o1" -eq 203 ] && [ "$o2" -eq 0 ] && [ "$o3" -eq 113 ] && continue
-		printf '%s.%s.%s.0/24' "$o1" "$o2" "$o3"
-		return 0
-	done
-	return 0
-}
-
-get_probe_url() {
-	if is_returnhome_mode; then
-		printf '%s' "https://connect.rom.miui.com/generate_204"
-	else
-		printf '%s' "https://www.gstatic.com/generate_204"
-	fi
-}
-
-# Scenario-aware & transparent-proxy-immune local WAN reachability check (uses DIRECT_GID=9911 + pure anycast IPs, zero DNS dependency)
-check_wan_connectivity() {
-	local ip1="223.5.5.5" ip2="119.29.29.29"
-	if is_returnhome_mode; then
-		ip1="1.1.1.1"
-		ip2="8.8.8.8"
-	fi
-	if lua -e "
-		local ok, nixio = pcall(require, 'nixio')
-		if ok and nixio and nixio.setgid then pcall(nixio.setgid, ${DIRECT_GID:-9911}) end
-		local targets = { '$ip1', '$ip2' }
-		local has_tcping = os.execute('command -v tcping >/dev/null 2>&1') == 0
-		for _, ip in ipairs(targets) do
-			if has_tcping then
-				if os.execute('tcping -q -c 1 -i 1 -t 2 -p 443 ' .. ip .. ' >/dev/null 2>&1') == 0
-					or os.execute('tcping -q -c 1 -i 1 -t 2 -p 53 ' .. ip .. ' >/dev/null 2>&1') == 0 then
-					os.exit(0)
-				end
-			else
-				local h = io.popen('/usr/bin/curl -skI --connect-timeout 2 --max-time 3 -o /dev/null -w "%{http_code}" https://' .. ip .. '/ 2>/dev/null')
-				local out = h and h:read('*a') or ''
-				if h then h:close() end
-				if (tonumber(out) or 0) > 0 then os.exit(0) end
-			end
-		end
-		for _, ip in ipairs(targets) do
-			if os.execute('ping -c 1 -W 1 ' .. ip .. ' >/dev/null 2>&1') == 0 then
-				os.exit(0)
-			end
-		end
-		os.exit(1)
-	" >/dev/null 2>&1 8>&- 9>&-; then
-		return 0
-	fi
-	return 1
 }
 
 config_t_get() {
@@ -245,6 +129,26 @@ first_type() {
 
 get_enabled_anonymous_secs() {
 	uci -q show "${CONFIG}" | grep "${1}\[.*\.enabled='1'" | cut -d '.' -sf2
+}
+
+get_geoip() {
+	local geo_output_path="$TMP_PATH2/geo_output"
+	mkdir -p ${geo_output_path}
+	local geoip_code="$1"
+	local geoip_type_flag=""
+	local output_path="${geo_output_path}/geoip-${geoip_code}-$2"
+	[ ! -s "${output_path}" ] && {
+		local geoip_path="$(config_n_get @global_rules[0] v2ray_location_asset)"
+		geoip_path="${geoip_path%*/}/geoip.dat"
+		local bin="$(first_type $(config_n_get @global_app[0] geoview_file) geoview)"
+		[ -n "$bin" ] && [ -s "$geoip_path" ] || { echo ""; return; }
+		case "$2" in
+			"ipv4") geoip_type_flag="-ipv6=false" ;;
+			"ipv6") geoip_type_flag="-ipv4=false" ;;
+		esac
+		"$bin" -input "$geoip_path" -list "$geoip_code" $geoip_type_flag -lowmem=true -output ${output_path}
+	}
+	[ -s "${output_path}" ] && cat "${output_path}"
 }
 
 get_host_ip() {
@@ -373,45 +277,6 @@ check_host() {
 	return 0
 }
 
-sanitize_dns_endpoint() {
-	printf '%s' "$1" | tr -d ' \t\r\n;\047"`$\\&|<>()' | sed -e 's#^[tT][lL][sS]://##' -e 's#^[qQ][uU][iI][cC]://##'
-}
-
-normalize_plain_dns() {
-	local raw=$(sanitize_dns_endpoint "$1")
-	local def_ip="${2:-1.1.1.1}"
-	local host_part="${raw%%,*}"
-	local ip_part=""
-	case "$raw" in
-		*,*) ip_part="${raw#*,}" ;;
-	esac
-	local cand="${ip_part:-$host_part}"
-	local base="${cand%%[:#]*}"
-	case "$base" in
-		""|dot.pub|doh.pub|1.12.12.12|120.53.53.53)
-			if [ -z "$base" ]; then
-				cand="$def_ip"
-			else
-				cand="119.29.29.29"
-			fi
-		;;
-		dns.alidns.com) cand="223.5.5.5" ;;
-		dot.360.cn|doh.360.cn) cand="101.226.4.6" ;;
-		dns.adguard-dns.com|dns.adguard.com) cand="94.140.14.14" ;;
-		unfiltered.adguard-dns.com) cand="94.140.14.140" ;;
-		*controld.com) cand="76.76.2.11" ;;
-		*opendns.com|146.112.41.*) cand="208.67.222.222" ;;
-		*quad9.net) cand="9.9.9.9" ;;
-		dns.google) cand="8.8.8.8" ;;
-		*cloudflare*|one.one.one.one) cand="1.1.1.1" ;;
-	esac
-	# Strip DoT/DoQ :853 or #853 when falling back to plain port-53 DNS
-	case "$cand" in
-		*:853|*#853) cand="${cand%[:#]853}" ;;
-	esac
-	normalize_dns "$cand" "$3"
-}
-
 normalize_dns() {
 	local s="$1"
 	local addr port="${2-}"
@@ -458,25 +323,15 @@ check_port_exists() {
 	local port=$1
 	local protocol=$2
 	[ -n "$protocol" ] || protocol="tcp,udp"
-	local result=0
-	if command -v netstat >/dev/null 2>&1; then
-		if [ "$protocol" = "tcp" ]; then
-			result=$(netstat -tln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
-		elif [ "$protocol" = "udp" ]; then
-			result=$(netstat -uln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
-		elif [ "$protocol" = "tcp,udp" ]; then
-			result=$(netstat -tuln 2>/dev/null | grep -Ec ":${port}[[:space:]]")
-		fi
-	elif command -v ss >/dev/null 2>&1; then
-		if [ "$protocol" = "tcp" ]; then
-			result=$(ss -tlnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
-		elif [ "$protocol" = "udp" ]; then
-			result=$(ss -ulnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
-		elif [ "$protocol" = "tcp,udp" ]; then
-			result=$(ss -tulnH 2>/dev/null | grep -Ec ":${port}[[:space:]]")
-		fi
+	local result=
+	if [ "$protocol" = "tcp" ]; then
+		result=$(netstat -tln | grep -c ":$port ")
+	elif [ "$protocol" = "udp" ]; then
+		result=$(netstat -uln | grep -c ":$port ")
+	elif [ "$protocol" = "tcp,udp" ]; then
+		result=$(netstat -tuln | grep -c ":$port ")
 	fi
-	echo "${result:-0}"
+	echo "${result}"
 }
 
 get_new_port() {
@@ -499,9 +354,6 @@ get_new_port() {
 	local start_port=$port
 	while :; do
 		local result=$(check_port_exists "$port" "$protocol")
-		if [ -n "$(get_cache_var "reserved_socks_port_${port}")" ]; then
-			result=1
-		fi
 		if [ "$is_auto" = "1" ] && [ -n "$(get_cache_var "get_port_${port}")" ]; then
 			# The port has already been allocated, continue to the next port.
 			result=1
@@ -575,7 +427,7 @@ add_ip2route() {
 	[ -z "${device}" ] && device="$2"
 
 	if [ -n "${gateway}" ]; then
-		if ip route replace "${ip}/32" via "$gateway" dev "$device" >/dev/null 2>&1 || route add -host "$ip" gw "$gateway" dev "$device" >/dev/null 2>&1; then
+		if route add -host "$ip" gw "$gateway" dev "$device" >/dev/null 2>&1; then
 			printf '%s\n' "$ip" >> "$TMP_ROUTE_PATH/$device"
 			echolog "  - [${remarks}]添加到接口[${device}]路由表成功！"
 		else
@@ -593,14 +445,10 @@ delete_ip2route() {
 		local interface
 		for interface in $(ls ${TMP_ROUTE_PATH}); do
 			for ip in $(cat ${TMP_ROUTE_PATH}/${interface}); do
-				ip route del "${ip}/32" dev "${interface}" >/dev/null 2>&1 || route del -host ${ip} dev ${interface} >/dev/null 2>&1
+				route del -host ${ip} dev ${interface} >/dev/null 2>&1
 			done
 		done
 	}
-	ip rule del fwmark 0x50005732 table 105 2>/dev/null
-	ip route flush table 105 2>/dev/null
-	ip -6 rule del fwmark 0x50005732 table 105 2>/dev/null
-	ip -6 route flush table 105 2>/dev/null
 }
 
 shell_quote() {
@@ -621,6 +469,7 @@ ln_run() {
 	shift 3;
 	case "$ln_name" in
 		dnsmasq*) set -- -k "$@" ;;
+		haproxy) set -- -db "$@" ;;
 	esac
 	if [  "${file_func%%/*}" != "${file_func}" ]; then
 		[ ! -L "${file_func}" ] && {
@@ -656,179 +505,20 @@ kill_all() {
 }
 
 gen_lanlist() {
-	cat "${RULES_PATH}/lanlist_ipv4" | tr -s '\n' | grep -v "^#"
+	cat $USER_RULES_PATH/lanlist_ipv4 | tr -s '\n' | grep -v "^#"
 }
 
 gen_lanlist_6() {
-	cat "${RULES_PATH}/lanlist_ipv6" | tr -s '\n' | grep -v "^#"
-}
-
-collect_raw_proxy_ip_candidates() {
-	local is_rh="${1:-0}" use_proxy_all="${2:-1}"
-	[ "$use_proxy_all" = "1" ] && filter_stock_user_ip_rules proxy_ip "$is_rh"
-
-	local has_active_shunt=0
-	[ -n "$NODE" ] && [ "$(config_n_get "$NODE" protocol)" = "_shunt" ] && has_active_shunt=1
-	if [ "$has_active_shunt" != "1" ]; then
-		local _asid _anode
-		for _asid in $(uci show "${CONFIG}" 2>/dev/null | grep "=acl_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
-			[ "$(config_n_get "$_asid" enabled)" = "1" ] || continue
-			_anode=$(config_n_get "$_asid" node)
-			if [ -n "$_anode" ] && [ "$(config_n_get "$_anode" protocol)" = "_shunt" ]; then
-				has_active_shunt=1
-				break
-			fi
-		done
-	fi
-
-	if [ "$has_active_shunt" = "1" ]; then
-		local _sdef=$(config_n_get "simpleshunt" default_node)
-		local _sid _rtgt
-		for _sid in $(uci show "${CONFIG}" 2>/dev/null | grep "=simple_shunt_rule" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
-			[ "$(config_n_get "$_sid" enabled 1)" = "0" ] && continue
-			[ "$(config_n_get "$_sid" invert 0)" = "1" ] && continue
-			_rtgt=$(config_n_get "$_sid" node)
-			[ "$_rtgt" = "_default" ] && _rtgt="$_sdef"
-			[ "$_rtgt" = "_direct" ] || [ "$_rtgt" = "_blackhole" ] && continue
-			uci -q get "${CONFIG}.${_sid}.ip_cidrs" | tr ' ,;\t' '\n' | sed 's/#.*//'
-		done
-	fi
-}
-
-filter_routable_private_cidrs() {
-	local family="${1:-ipv4}" local_lans="${2:-}"
-	if [ "$family" = "ipv4" ]; then
-		awk -v lans="$local_lans" '
-			function parse_v4(s, out,    slash, ip, plen, n, o, i, num, sz, st) {
-				gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
-				if (s == "") return 0
-				slash = index(s, "/")
-				if (slash > 0) {
-					ip = substr(s, 1, slash - 1)
-					plen = substr(s, slash + 1)
-					if (plen !~ /^[0-9]+$/) return 0
-					plen = plen + 0
-					if (plen < 8 || plen > 32) return 0
-				} else {
-					ip = s
-					plen = 32
-				}
-				n = split(ip, o, ".")
-				if (n != 4) return 0
-				num = 0
-				for (i = 1; i <= 4; i++) {
-					if (o[i] !~ /^[0-9]+$/) return 0
-					o[i] = o[i] + 0
-					if (o[i] < 0 || o[i] > 255) return 0
-					num = num * 256 + o[i]
-				}
-				sz = pow2[32 - plen]
-				st = int(num / sz) * sz
-				out["start"] = st
-				out["end"] = st + sz - 1
-				out["plen"] = plen
-				out["norm"] = sprintf("%d.%d.%d.%d%s",
-					int(st / 16777216) % 256,
-					int(st / 65536) % 256,
-					int(st / 256) % 256,
-					st % 256,
-					(plen == 32 ? "" : "/" plen))
-				return 1
-			}
-			BEGIN {
-				pow2[0] = 1
-				for (i = 1; i <= 32; i++) pow2[i] = pow2[i - 1] * 2
-				# Routable RFC 1918 & RFC 6598 blocks: 10/8, 172.16/12, 192.168/16, 100.64/10
-				r_st[1] = 167772160;  r_en[1] = 184549375
-				r_st[2] = 2886729728; r_en[2] = 2887778303
-				r_st[3] = 3232235520; r_en[3] = 3232301055
-				r_st[4] = 1681915904; r_en[4] = 1686110207
-
-				ln = split(lans, larr, /[[:space:]]+/)
-				lcnt = 0
-				for (i = 1; i <= ln; i++) {
-					if (parse_v4(larr[i], tmp)) {
-						lcnt++
-						l_st[lcnt] = tmp["start"]
-						l_en[lcnt] = tmp["end"]
-					}
-				}
-			}
-			{
-				sub(/#.*/, "")
-				if (!parse_v4($0, cur)) next
-				in_priv = 0
-				for (i = 1; i <= 4; i++) {
-					if (cur["start"] >= r_st[i] && cur["end"] <= r_en[i]) {
-						in_priv = 1
-						break
-					}
-				}
-				if (!in_priv) next
-				# Never hijack subnets overlapping the router directly attached LAN subnet
-				overlap = 0
-				for (i = 1; i <= lcnt; i++) {
-					if (!(cur["end"] < l_st[i] || cur["start"] > l_en[i])) {
-						overlap = 1
-						break
-					}
-				}
-				if (overlap) next
-				if (!seen[cur["norm"]]++) print cur["norm"]
-			}
-		'
-	else
-		awk -v lans="$local_lans" '
-			BEGIN {
-				ln = split(lans, larr, /[[:space:]]+/)
-				for (i = 1; i <= ln; i++) {
-					s = tolower(larr[i])
-					gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
-					if (s != "") local_map[s] = 1
-				}
-			}
-			{
-				sub(/#.*/, "")
-				s = tolower($0)
-				gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
-				if (s == "") next
-				# Match IPv6 ULA fc00::/7 only (never ::1, fe80::, ff00::)
-				if (s !~ /^f[cd][0-9a-f]?[0-9a-f]?:[0-9a-f:]*(\/[0-9]+)?$/) next
-				slash = index(s, "/")
-				if (slash > 0) {
-					plen = substr(s, slash + 1) + 0
-					if (plen < 7 || plen > 128) next
-				}
-				if (s in local_map) next
-				if (!seen[s]++) print s
-			}
-		'
-	fi
-}
-
-collect_explicit_private_proxy_cidrs() {
-	local family="${1:-ipv4}" local_lans="${2:-}" is_rh="${3:-0}" use_proxy_all="${4:-1}"
-	collect_raw_proxy_ip_candidates "$is_rh" "$use_proxy_all" | filter_routable_private_cidrs "$family" "$local_lans"
+	cat $USER_RULES_PATH/lanlist_ipv6 | tr -s '\n' | grep -v "^#"
 }
 
 get_wan_ips() {
 	local family="$1"
 	local NET_ADDR
-	local iface addr addrs lan_nets="" zone
-	for zone in $(uci -q show firewall | awk -F '[.=]' '$3=="zone"{z[$2]=1} $3=="name" && $4=="\047lan\047" && z[$2]{print $2}'); do
-		lan_nets="$lan_nets $(uci -q get "firewall.$zone.network")"
-	done
-	[ -n "$(echo $lan_nets)" ] || lan_nets="lan"
-
+	local iface addr addrs
 	local INTERFACES=$(ubus call network.interface dump | jsonfilter -e \
-			'@.interface[@.route[0]].interface')
+			'@.interface[!(@.interface ~ /lan/) && @.route[0]].interface')
 	for iface in $INTERFACES; do
-		case " $lan_nets " in
-			*" $iface "*) continue ;;
-		esac
-		case "$iface" in
-			loopback|lan|lan[0-9_-]*) continue ;;
-		esac
 		if [ "$family" = "ip6" ]; then
 			network_get_ipaddrs6 addrs "$iface"
 		else
@@ -845,40 +535,6 @@ get_wan_ips() {
 		done
 	done
 	echo "$NET_ADDR"
-}
-
-get_lan_devices() {
-	local zone zones networks="" zone_devs="" network device
-	type network_flush_cache >/dev/null 2>&1 && network_flush_cache
-	zones=$(uci -q show firewall | awk -F '[.=]' '
-		$3 == "zone" { zones[$2] = 1 }
-		$3 == "name" && $4 == "\047lan\047" && zones[$2] { print $2 }
-	')
-	for zone in $zones; do
-		networks="$networks $(uci -q get "firewall.$zone.network")"
-		zone_devs="$zone_devs $(uci -q get "firewall.$zone.device")"
-	done
-	[ -n "$(echo $networks $zone_devs)" ] || networks=lan
-
-	{
-		for network in $networks; do
-			device=""
-			network_get_device device "$network"
-			[ -z "$device" ] && device=$(uci -q -p /tmp/state get "network.${network}.device" 2>/dev/null)
-			[ -n "$device" ] && printf '%s\n' "$device"
-		done
-		for device in $zone_devs; do
-			[ -n "$device" ] && printf '%s\n' "$device"
-		done
-	} | sort -u
-}
-
-get_lan_cidrs() {
-	local family="$1" device
-	shift
-	for device in "$@"; do
-		ip -o "-$family" addr show dev "$device" 2>/dev/null
-	done | awk 'NF >= 4 && !seen[$4]++ { print $4 }'
 }
 
 get_local_ips() {
@@ -909,85 +565,4 @@ get_local_ips() {
 	for ip in $NET_ADDR; do
 		echo "$ip"
 	done
-}
-
-sync_wan_ip_cache_and_conntrack() {
-	local family="$1"
-	local new_ips="$2"
-	[ -d "$TMP_PATH" ] || mkdir -p "$TMP_PATH" 2>/dev/null
-	local cache_file="${TMP_PATH}/wan_${family}.cache"
-	local old_ips=""
-	[ -f "$cache_file" ] && old_ips=$(cat "$cache_file" 2>/dev/null)
-	printf '%s\n' "$new_ips" > "$cache_file"
-	[ -n "$old_ips" ] || return 0
-
-	local has_ct=0
-	command -v conntrack >/dev/null 2>&1 && has_ct=1
-	local old_ip flushed=0
-	for old_ip in $old_ips; do
-		case " $new_ips " in
-			*" $old_ip "*) ;;
-			*)
-				echo "$old_ip"
-				if [ "$has_ct" = "1" ]; then
-					if [ "$family" = "ip6" ]; then
-						conntrack -D -f ipv6 -p udp --reply-dst "$old_ip" >/dev/null 2>&1
-						conntrack -D -f ipv6 -p udp --orig-src "$old_ip" >/dev/null 2>&1
-					else
-						conntrack -D -p udp --reply-dst "$old_ip" >/dev/null 2>&1
-					fi
-				fi
-				flushed=1
-			;;
-		esac
-	done
-	[ "$flushed" = "1" ] && ip route flush cache >/dev/null 2>&1
-	return 0
-}
-
-COMMON_TCP_REDIR_PORTS="22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418"
-
-resolve_set_tcp_ports() {
-	local p="$1"
-	if [ -z "$p" ] || [ "$p" = "$COMMON_TCP_REDIR_PORTS" ]; then
-		printf '1:65535'
-	else
-		printf '%s' "$p"
-	fi
-}
-
-resolve_catchall_tcp_ports() {
-	local p="$1" chn="$2" gfw="$3" tpm="$4" shunt="$5"
-	if [ "$tpm" != "disable" ] && [ "${chn:-0}" = "0" ] && [ "${gfw:-0}" = "0" ] && [ "${shunt:-0}" != "1" ]; then
-		if [ -z "$p" ] || [ "$p" = "$COMMON_TCP_REDIR_PORTS" ]; then
-			printf '1:65535'
-			return
-		fi
-	fi
-	printf '%s' "$p"
-}
-
-filter_stock_user_ip_rules() {
-	local fname="$1" is_rh="$2"
-	local ufile="${USER_RULES_PATH}/${fname}"
-	local sfile="${RULES_PATH}/${fname}"
-	[ -f "$ufile" ] || return 0
-	if [ "$is_rh" = "1" ] && [ -f "$sfile" ]; then
-		awk '
-			FNR == NR {
-				sub(/#.*/, "")
-				gsub(/^[ \t\r]+|[ \t\r]+$/, "")
-				if ($0 != "") skip[tolower($0)] = 1
-				next
-			}
-			{
-				line = $0
-				sub(/#.*/, "", line)
-				gsub(/^[ \t\r]+|[ \t\r]+$/, "", line)
-				if (line != "" && !(tolower(line) in skip)) print line
-			}
-		' "$sfile" "$ufile"
-	else
-		tr -s "\r\n" "\n" < "$ufile" | sed 's/#.*//' | awk '{gsub(/^[ \t]+|[ \t]+$/, ""); if ($0 != "") print $0}'
-	fi
 }

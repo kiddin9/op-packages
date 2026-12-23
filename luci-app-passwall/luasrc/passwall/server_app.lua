@@ -26,12 +26,11 @@ local function cmd(cmd)
 end
 
 local function ln_run(s, d, command, output)
-	if not s or s == "" then return nil end
 	if not output then
 		output = "/dev/null"
 	end
 	d = TMP_BIN_PATH .. "/" .. d
-	cmd(string.format("ln -sf %s %s 2>/dev/null", api.util.shellquote(s), api.util.shellquote(d)))
+	cmd(string.format('[ ! -f "%s" ] && ln -s %s %s 2>/dev/null', d, s, d))
 	return string.format("%s >%s 2>&1 &", d .. " " .. command, output)
 end
 
@@ -85,7 +84,43 @@ local function start()
 			local config_file = CONFIG_PATH .. "/" .. id .. ".json"
 			local udp_forward = 1
 			local type = server.type or ""
-			if type == "Xray" then
+			if type == "Socks" then
+				local auth = ""
+				if server.auth and server.auth == "1" then
+					local user = nil
+					if server.user then
+						user = api.uci_get_s(server.user)
+					end
+					local username = user and user.username or ""
+					local password = user and user.password or ""
+					if username ~= "" and password ~= "" then
+						username = "-u " .. username
+						password = "-P " .. password
+						auth = username .. " " .. password
+					end
+				end
+				bin = ln_run("/usr/bin/microsocks", "microsocks_" .. id, string.format("-i :: -p %s %s", port, auth), log_path)
+			elseif type == "SSR" then
+				if server.custom == "1" and server.config_str then
+					config = jsonc.parse(api.base64Decode(server.config_str))
+				else
+					config = require(require_dir .. "util_shadowsocks").gen_config_server(server)
+				end
+				local udp_param = ""
+				udp_forward = tonumber(server.udp_forward) or 1
+				if udp_forward == 1 then
+					udp_param = "-u"
+				end
+				type = type:lower()
+				bin = ln_run("/usr/bin/" .. type .. "-server", type .. "-server", "-c " .. config_file .. " " .. udp_param, log_path)
+			elseif type == "SS-Rust" then
+				if server.custom == "1" and server.config_str then
+					config = jsonc.parse(api.base64Decode(server.config_str))
+				else
+					config = require(require_dir .. "util_shadowsocks").gen_config_server(server)
+				end
+				bin = ln_run("/usr/bin/ssserver", "ssserver", "-c " .. config_file, log_path)
+			elseif type == "Xray" then
 				if server.custom == "1" and server.config_str then
 					config = jsonc.parse(api.base64Decode(server.config_str))
 					if log_path then
@@ -99,11 +134,6 @@ local function start()
 				end
 				bin = ln_run(api.get_app_path("xray"), "xray", "run -c " .. config_file, log_path)
 			elseif type == "sing-box" then
-				local sb_ok, sb_ver = api.check_singbox_version()
-				if not sb_ok then
-					log(string.format("错误：%s 启动失败 — 当前 Sing-Box 版本 (%s) 低于最低支持基线 %s+，请升级 Sing-Box 核心！", remarks or id, (sb_ver ~= "" and sb_ver or "未知"), api.SINGBOX_MIN_VERSION))
-					return
-				end
 				if server.custom == "1" and server.config_str then
 					config = jsonc.parse(api.base64Decode(server.config_str))
 					if log_path then
@@ -118,9 +148,7 @@ local function start()
 				else
 					config = require(require_dir .. "util_sing-box").gen_config_server(server)
 				end
-				if config and next(config) then
-					bin = ln_run(api.get_app_path("sing-box"), "sing-box", "run -c " .. config_file, log_path)
-				end
+				bin = ln_run(api.get_app_path("sing-box"), "sing-box", "run -c " .. config_file, log_path)
 			elseif type == "Hysteria2" then
 				if server.custom == "1" and server.config_str then
 					config = jsonc.parse(api.base64Decode(server.config_str))
@@ -130,7 +158,7 @@ local function start()
 				bin = ln_run(api.get_app_path("hysteria"), "hysteria", "-c " .. config_file .. " server", log_path)
 			end
 
-			if config and next(config) then
+			if next(config) then
 				local f, err = io.open(config_file, "w")
 				if f and err == nil then
 					f:write(jsonc.stringify(config, 1))
@@ -161,7 +189,7 @@ local function start()
 end
 
 local function stop()
-	cmd(string.format("busybox pgrep -af %s | awk '!/server_app\\.lua/{print $1}' | xargs -r kill -9 >/dev/null 2>&1", api.util.shellquote(CONFIG_PATH .. "/")))
+	cmd(string.format("/bin/busybox top -bn1 | grep -v 'grep' | grep '%s/' | awk '{print $1}' | xargs kill -9 >/dev/null 2>&1", CONFIG_PATH))
 	remove_firewall_rules()
 	api.remove(CONFIG_PATH, LOG_APP_FILE)
 end

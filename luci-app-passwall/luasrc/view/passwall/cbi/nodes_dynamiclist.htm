@@ -61,7 +61,7 @@ local dropdown_data = {
 %>
 <script>
 window.dl_dropdown_data = window.dl_dropdown_data || {};
-window.dl_dropdown_data[<%=(json.stringify(cbid)):gsub("</", "<\\/")%>] = <%=(json.stringify(dropdown_data)):gsub("</", "<\\/")%>;
+window.dl_dropdown_data["<%=cbid%>"] = <%=json.stringify(dropdown_data)%>;
 </script>
 
 <div id="<%=cbid%>.main" class="dl-dropdown-container">
@@ -82,11 +82,11 @@ window.dl_dropdown_data[<%=(json.stringify(cbid)):gsub("</", "<\\/")%>] = <%=(js
 	<!-- 下拉面板 -->
 	<div id="<%=cbid%>.panel" class="cbi-dynamiclist-panel dl-dropdown-panel" style="display:none;">
 		<!-- 搜索框 -->
-		<div class="dl-dropdown-header">
+		<div style="padding:8px;border-bottom:1px solid #f0f0f0;">
 			<input id="<%=cbid%>.search" class="cbi-input-text dl-dropdown-search" type="text" placeholder="🔍 <%:Search nodes...%>" inputmode="search" enterkeyhint="done" />
 		</div>
 		<!-- 列表容器 -->
-		<div id="<%=cbid%>.list" class="dl-dropdown-list">
+		<div id="<%=cbid%>.list" style="padding:8px;">
 			<!-- 首次点击 display 时由 JS 填充 -->
 		</div>
 	</div>
@@ -103,37 +103,30 @@ window.dl_dropdown_data[<%=(json.stringify(cbid)):gsub("</", "<\\/")%>] = <%=(js
 	const listContainer = document.getElementById(cbid + ".list");
 
 	function init(){
+		const hidden = document.getElementById(cbid + ".hidden");
 		const data = window.dl_dropdown_data[cbid];
-		if (!data) return;
-		const arr = Array.isArray(data.current_key) ? data.current_key : [];
-		if (arr.length === 0) return;
-		const ungrouped = Array.isArray(data.ungrouped) ? data.ungrouped : [];
-		const groups = (data.groups && typeof data.groups === "object" && !Array.isArray(data.groups)) ? Object.values(data.groups) : [];
-		const allItems = ungrouped.concat(...groups);
+		let arr = data.current_key;
+		if (!arr || arr.length === 0) return;
 		arr.forEach(key=>{
 			let label = "";
-			allItems.forEach(v=>{
-				if (v && v.key == key) label = v.label;
+			data.ungrouped.concat(...Object.values(data.groups)).forEach(v=>{
+				if (v.key == key) label = v.label;
 			});
 			if (label)
 				dl_add_item(cbid, key, label);
 		});
 	}
 
-	// 点击 display（新增节点）
+	// 点击 display
 	display.addEventListener("click", function(e){
 		e.stopPropagation();
 		dl_render_dropdown_list(cbid,panel,listContainer,labelSpan,searchInput,display);
 		document.querySelectorAll(".cbi-dynamiclist-panel").forEach(p=>{
 			if (p !== panel) p.style.display = "none";
 		});
-		if (panel.style.display !== "none" && panel._anchorEl === display) {
+		if (panel.style.display !== "none") {
 			dl_closePanel(cbid,panel,listContainer,searchInput);
 		} else {
-			if (panel.style.display !== "none") {
-				dl_closePanel(cbid,panel,listContainer,searchInput);
-			}
-			panel._replaceItem = null;
 			dl_openPanel(cbid,display,panel,listContainer,searchInput);
 		}
 	});
@@ -142,17 +135,10 @@ window.dl_dropdown_data[<%=(json.stringify(cbid)):gsub("</", "<\\/")%>] = <%=(js
 
 	init();
 
-	const selectedEl = document.getElementById(cbid + ".selected");
-	new Sortable(selectedEl, {
+	new Sortable(document.getElementById(cbid + ".selected"), {
 		animation: 150,
 		ghostClass: "dragging-row",
-		onStart: function(){
-			if (selectedEl) selectedEl._dragging = true;
-		},
 		onEnd: function(){
-			if (selectedEl) {
-				setTimeout(function(){ selectedEl._dragging = false; }, 50);
-			}
 			dl_update_hidden(cbid);
 		}
 	});

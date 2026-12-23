@@ -1,23 +1,24 @@
 dns {
     #bind: 'tcp+udp://[::]:53530'
     client_subnet: auto
-    max_cache_size: 50000
+    cache {
+        # 保留旧配置的隐式默认：50000 条、固定 TTL 600 秒；修改容量需重启。
+        size: 50000
+        ttl: 600
+    }
     #ipversion_prefer: 4
     upstream {
         local: 'udp://127.0.0.1:53' -> direct
         remote: 'tcp+udp://dns.google:53'
     }
+    resolver {
+        # 本地应答含 CN IP 才接受；否则回退 remote 重新解析。
+        smart_cn: fallback(local, remote, accept: resp_ip(geoip: cn))
+    }
     routing {
-        request {
-            qtype(https) -> reject
-            qname(geosite: gfw) -> remote
-            fallback: local
-        }
-        response {
-            upstream(remote) -> accept
-            qname(geosite: private) -> accept
-            ip(geoip: cn) -> accept
-            fallback: remote
-        }
+        qtype(https, svcb) -> reject(nodata)
+        qname(geosite: gfw) -> remote
+        qname(geosite: private) -> local
+        fallback: smart_cn
     }
 }

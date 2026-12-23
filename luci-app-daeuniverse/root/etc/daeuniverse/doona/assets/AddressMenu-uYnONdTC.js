@@ -1,0 +1,1 @@
+import{j as s}from"./vendor-react-64fcanlc.js";import{u as o,aM as r}from"./index-GHUQ4s4z.js";import{I as t,l as a,m as i}from"./activity-SQKMjevn.js";function e({address:e,actions:n=[],code:c}){const d=o();if("—"===e)return e;const m=r(e);return s.jsx(t,{ip:m??e,address:e,sites:m?i(m):[],actions:[a(e,d),...n],code:c})}export{e as A};
