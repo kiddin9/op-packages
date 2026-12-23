@@ -93,7 +93,7 @@ jobs:
         git_clone https://github.com/kiddin9/luci-app-quickactions
         git_clone https://github.com/kiddin9/openwrt-adblock && mvdir openwrt-adblock
         git_clone https://github.com/kiddin9/doti-kids-router
-        git_clone https://github.com/kiddin9/openwrt-passwall && mvdir openwrt-passwall
+        git_clone https://github.com/kiddin9/openwrt-kwall && mvdir openwrt-kwall
         ) &
         (
         git_clone https://github.com/kiddin9/openwrt-netdata netdata
@@ -105,7 +105,6 @@ jobs:
         git_clone https://github.com/kiddin9/homeproxy luci-app-homeproxy
         git_clone https://github.com/kiddin9/tencentcloud-openwrt-plugin-ddns luci-app-tencentddns
         git_clone https://github.com/kiddin9/luci-app-partexp partexp && mvdir partexp
-        git_clone https://github.com/kiddin9/luci-app-kwall
         ) &
         (
         git_clone https://github.com/Openwrt-Passwall/openwrt-passwall-packages && mvdir openwrt-passwall-packages;rm -rf xray-core
