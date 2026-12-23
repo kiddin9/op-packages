@@ -173,7 +173,7 @@ msgid "Country Selection"
 msgstr "国家/地区选择"
 
 msgid "Custom Feed Editor"
-msgstr "自定义源编辑器"
+msgstr "自定义源"
 
 msgid "Deduplicate IP addresses across all active Sets and tidy up the local blocklist."
 msgstr "去除所有活跃集合中的重复 IP 地址并整理本地黑名单。"
@@ -1430,7 +1430,7 @@ msgid "Configuration"
 msgstr "配置"
 
 msgid "Custom Feeds"
-msgstr "自定义源编辑器"
+msgstr "自定义源"
 
 msgid "Running"
 msgstr "运行中"
@@ -2832,3 +2832,93 @@ msgstr "暂无已加载的规则名单。"
 
 msgid "Tracks inbound and outbound hits per list (enable Hit Counters in Settings for per-IP stats)"
 msgstr "按名单统计入站与出站匹配次数（开启设置中的「启用拦截计数统计」可进一步统计单 IP 命中）"
+
+msgid "Add, edit, or import custom remote threat feeds (/etc/secbox/secbox.custom.feeds). Clear all entries to revert to built-in default feeds."
+msgstr "新增、编辑或导入自定义远程威胁订阅源（/etc/secbox/secbox.custom.feeds）。清空所有自定义源后将自动恢复使用内置默认源。"
+
+msgid "Add Custom Feed"
+msgstr "添加自定义订阅源"
+
+msgid "Edit Feed: %s"
+msgstr "编辑订阅源：%s"
+
+msgid "Saved feeds appear in Settings → Feeds & Geo"
+msgstr "保存后即可在「设置 → 订阅与地区」中勾选启用"
+
+msgid "e.g. myfeed (3-15 lowercase a-z0-9)"
+msgstr "如 myfeed（3-15 位小写字母或数字）"
+
+msgid "Short description (5-30 chars)"
+msgstr "简短说明（5-30 个字符）"
+
+msgid "Optional IPv6 feed URL (https://...)"
+msgstr "可选 IPv6 订阅地址（https://...）"
+
+msgid "Optional flags: e.g. gz, tcp 80 443"
+msgstr "可选参数：如 gz、tcp 80 443"
+
+msgid "Feed Name must be 3-15 lowercase letters or digits."
+msgstr "源名称必须为 3-15 位小写字母或数字。"
+
+msgid "Description must be 5-30 characters."
+msgstr "描述长度必须为 5-30 个字符。"
+
+msgid "Please provide at least one URLv4 or URLv6."
+msgstr "请至少填写一个有效的 IPv4 或 IPv6 订阅地址。"
+
+msgid "Feed \"%s\" already exists."
+msgstr "订阅源 \"%s\" 已存在。"
+
+msgid "Updated feed \"%s\"."
+msgstr "已更新订阅源 \"%s\"。"
+
+msgid "Added feed \"%s\"."
+msgstr "已添加订阅源 \"%s\"。"
+
+msgid "Failed to save custom feeds: %s"
+msgstr "保存自定义源失败：%s"
+
+msgid "Save Changes"
+msgstr "保存修改"
+
+msgid "Add Feed"
+msgstr "添加订阅源"
+
+msgid "Custom Feeds List"
+msgstr "自定义订阅源列表"
+
+msgid "Search feeds..."
+msgstr "搜索订阅源..."
+
+msgid "Import Defaults"
+msgstr "导入默认源"
+
+msgid "Clear All"
+msgstr "清空全部"
+
+msgid "URLs"
+msgstr "订阅地址"
+
+msgid "Description & Flags"
+msgstr "描述与标记"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Deleted feed \"%s\"."
+msgstr "已删除订阅源 \"%s\"。"
+
+msgid "Imported built-in default feeds into custom list."
+msgstr "已将内置默认订阅源导入自定义列表。"
+
+msgid "Uploaded custom feed file."
+msgstr "已成功上传自定义源文件。"
+
+msgid "Cleared custom feeds and reverted to defaults."
+msgstr "已清空自定义源，恢复使用内置默认订阅源。"
+
+msgid "No custom feeds configured — built-in default feeds are active. Add a feed above or click \"Import Defaults\" to customize."
+msgstr "暂未配置自定义源（当前直接使用内置默认订阅源）。可在上方添加新源，或点击「导入默认源」进行修改。"
+
+msgid "No feeds match your search."
+msgstr "没有匹配的订阅源。"

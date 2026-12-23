@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 两个运营商集合的三段差异：仅主源 / 仅校验源 / 共同，并计算 Jaccard
 #
 # 用法：

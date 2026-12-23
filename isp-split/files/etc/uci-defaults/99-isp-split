@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 首次启动初始化 —— 用于把本包直接编译进固件的情况
 #
 # 为什么需要：打进固件时，opkg/apk 的 postinst 在镜像构建阶段就被跳过

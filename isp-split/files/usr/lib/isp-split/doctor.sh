@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # doctor.sh — 环境体检判据（唯一实现，两套入口共用）
 #
 # 消费者：

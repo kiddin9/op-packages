@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 区间差集：target 减去 claimed
 # 用法：awk -v claimed=<已占用区间文件> -f exclude.awk < target
 #   claimed：已按字典序排好的互不重叠区间 "<起始> <结束>"（零填充定宽）

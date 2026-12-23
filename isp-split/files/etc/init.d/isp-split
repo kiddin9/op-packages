@@ -1,4 +1,5 @@
 #!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 开机时把已构建好的集合灌进 nftables。
 # 注意：开机不下载数据 —— 网络可能还没通，交给 cron 每日更新。
 

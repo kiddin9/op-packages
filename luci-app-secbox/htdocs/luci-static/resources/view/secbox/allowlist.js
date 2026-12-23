@@ -10,7 +10,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26122'
+		'href': L.resource('view/secbox/custom.css') + '?v=26124'
 	}));
 }
 

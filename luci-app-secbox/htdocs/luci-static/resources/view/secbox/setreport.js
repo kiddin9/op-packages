@@ -12,7 +12,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26122'
+		'href': L.resource('view/secbox/custom.css') + '?v=26124'
 	}));
 }
 
@@ -187,10 +187,12 @@ function renderTopPanel(title, hint, list, emptyMsg) {
 			]),
 			E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
 				E('table', { 'class': 'table cbi-section-table', 'style': 'table-layout: fixed; width: 100%;' }, [
-					E('tr', { 'class': 'tr cbi-section-table-titles' }, [
-						E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 50% !important; text-align: left !important;' }, [_('Rule List Name')]),
-						E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [_('Entries')]),
-						E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [_('Hits')])
+					E('thead', {}, [
+						E('tr', { 'class': 'tr cbi-section-table-titles' }, [
+							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 50% !important; text-align: left !important;' }, [_('Rule List Name')]),
+							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [_('Entries')]),
+							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [_('Hits')])
+						])
 					]),
 					E('tbody', {}, rows.length ? rows : [
 						E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
@@ -317,11 +319,9 @@ function buildReportPanels(sum, expiryVal) {
 			])
 		]),
 
-		/* Top & Worst Sets side-by-side */
-		E('div', { 'class': 'op-grid-2' }, [
-			renderTopPanel(_('Top Sets (Most Hits)'), _('Most frequently triggered rule lists'), hits.hits, _('No traffic has matched any rule list yet.')),
-			renderTopPanel(_('Worst Sets (Least Hits)'), _('Rarely hit lists occupying extra memory'), hits.worst, _('No rule lists available yet.'))
-		]),
+		/* Top & Worst Sets stacked vertically */
+		renderTopPanel(_('Top Sets (Most Hits)'), _('Most frequently triggered rule lists'), hits.hits, _('No traffic has matched any rule list yet.')),
+		renderTopPanel(_('Worst Sets (Least Hits)'), _('Rarely hit lists occupying extra memory'), hits.worst, _('No rule lists available yet.')),
 
 		/* Set Details */
 		E('div', { 'class': 'secbox-panel' }, [

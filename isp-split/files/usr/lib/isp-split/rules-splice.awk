@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 把运营商分流规则块插入 /etc/config/mwan3 的正确位置
 #
 # 为什么不直接 uci add：

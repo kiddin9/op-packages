@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 卸载清理的唯一实现（F-14）
 #
 # 背景：卸载有三条路径，以前各写各的清单：

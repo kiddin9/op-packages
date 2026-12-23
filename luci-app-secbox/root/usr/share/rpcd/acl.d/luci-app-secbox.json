@@ -15,7 +15,6 @@
 					"restart",
 					"reload",
 					"reload_local",
-					"refresh_wan",
 					"refresh_ddns",
 					"add_rule",
 					"del_rule"
@@ -42,20 +41,18 @@
 					"read",
 					"stat"
 				],
+				"log": [
+					"read"
+				],
 				"luci.secbox": [
 					"status",
 					"list_rules",
-					"search",
 					"report",
-					"content",
 					"read_logs"
 				]
 			},
 			"uci": [
 				"secbox"
-			],
-			"log": [
-				"read"
 			]
 		}
 	}

@@ -171,11 +171,6 @@
 	border-color: var(--border-color-medium);
 }
 
-.secbox-view .op-card.secbox-card-soft-info > .op-card-body {
-	background: color-mix(in srgb, var(--primary-color-high, #3b82f6) 3%, var(--background-color-high));
-	border-color: color-mix(in srgb, var(--primary-color-high, #3b82f6) 16%, var(--border-color-medium));
-}
-
 .secbox-view .op-card-head-row {
 	display: flex;
 	align-items: center;
@@ -218,18 +213,6 @@
 :root[data-darkmode="true"] .secbox-view .op-card-header,
 :root[data-darkmode="true"] .secbox-view .cbi-section > h3 {
 	color: var(--primary-color-high, var(--text-color-high));
-}
-
-.secbox-view .op-hero-val {
-	font-size: 18px;
-	font-weight: 600;
-	line-height: 1.3;
-	color: var(--text-color-high);
-}
-
-.secbox-view .op-hero-sub {
-	font-size: 12px;
-	color: var(--text-color-medium);
 }
 
 /* (h3 styled with .op-card-header above) */
@@ -599,20 +582,17 @@
 	flex-shrink: 0;
 }
 
-.secbox-view .cbi-value:has(.secbox-note),
-.secbox-view .cbi-value:has(.secbox-subhead) {
+.secbox-view .cbi-value:has(.secbox-note) {
 	display: block !important;
 	border-bottom: none !important;
 	padding: 0 0 10px 0 !important;
 }
 
-.secbox-view .cbi-value:has(.secbox-note) > .cbi-value-title,
-.secbox-view .cbi-value:has(.secbox-subhead) > .cbi-value-title {
+.secbox-view .cbi-value:has(.secbox-note) > .cbi-value-title {
 	display: none !important;
 }
 
-.secbox-view .cbi-value-field:has(.secbox-note),
-.secbox-view .cbi-value-field:has(.secbox-subhead) {
+.secbox-view .cbi-value-field:has(.secbox-note) {
 	width: 100% !important;
 	max-width: 100% !important;
 	margin-left: 0 !important;
@@ -625,24 +605,6 @@
 	width: auto !important;
 	box-sizing: border-box;
 	margin: 2px 20px 6px 20px !important;
-}
-
-.secbox-view .cbi-tabcontainer .secbox-subhead,
-.secbox-view div[data-tab] .secbox-subhead {
-	margin: 8px 20px 4px 20px !important;
-}
-
-.secbox-view .secbox-subhead {
-	font-size: 13px;
-	font-weight: 600;
-	color: var(--primary-color-low, var(--text-color-high));
-	border-bottom: 1px solid color-mix(in srgb, var(--primary-color-high, #3b82f6) 20%, var(--border-color-low));
-	padding-bottom: 6px;
-	margin: 14px 0 6px 0;
-}
-
-:root[data-darkmode="true"] .secbox-view .secbox-subhead {
-	color: var(--primary-color-high, var(--text-color-high));
 }
 
 .secbox-feeds-view .cbi-input-text {

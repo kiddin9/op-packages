@@ -3,8 +3,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=portalbitrate
-PKG_VERSION:=0.0.2
-PKG_RELEASE:=1
+PKG_VERSION:=0.0.3
+PKG_RELEASE:=2
 
 PKG_LICENSE:=GPL-3.0-only
 PKG_LICENSE_FILES:=LICENSE
@@ -36,7 +36,8 @@ define Build/Prepare
 endef
 
 define Build/Compile
-	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 -O2 -Wall -Wextra $(TARGET_LDFLAGS) \
+	$(TARGET_CC) $(TARGET_CFLAGS) -std=gnu11 -O2 -Wall -Wextra \
+		-DPORTAL_ROLE_GATEWAY -DPORTAL_ENABLE_NFQUEUE $(TARGET_LDFLAGS) \
 		-o $(PKG_BUILD_DIR)/portal_engine $(PKG_BUILD_DIR)/portal_engine.c
 endef
 

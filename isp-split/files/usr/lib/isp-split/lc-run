@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 后台探测引擎入口（仅 --background 模式使用）。
 #
 # ash 的命令替换 / 管道会 fork 出继承父进程 argv 的子 shell。如果探测直接

@@ -16,7 +16,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26123'
+		'href': L.resource('view/secbox/custom.css') + '?v=26124'
 	}));
 }
 
@@ -79,15 +79,6 @@ function parsePairs(text) {
 	return pairs;
 }
 
-function pickValue(pairs, key) {
-	for (let i = 0; i < pairs.length; i++) {
-		if (pairs[i][0] === key) {
-			return pairs[i][1];
-		}
-	}
-	return '-';
-}
-
 function expandPairs(pairs) {
 	const result = [];
 	pairs.forEach(function (pair) {
@@ -111,54 +102,6 @@ function expandPairs(pairs) {
 	return result;
 }
 
-function flagChips(text) {
-	const pairs = expandPairs(parsePairs(text)).filter(p => p[0]);
-	if (!pairs.length) {
-		return [E('span', { 'class': 'secbox-muted' }, [_('No runtime flags')])];
-	}
-	return [E('div', { 'style': 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center;' }, pairs.map(function (flag) {
-		const on = flag[1] === '\u2714';
-		return E('span', {
-			'class': on ? 'secbox-pill secbox-pill-ok' : 'secbox-pill secbox-pill-muted',
-			'style': 'margin: 0;'
-		}, [
-			(on ? '\u2714 ' : '\u2718 ') + flag[0]
-		]);
-	}))];
-}
-
-function feedChips(feeds) {
-	const chips = (Array.isArray(feeds) ? feeds : []).filter(f => f && f !== '-');
-	if (!chips.length) {
-		return [E('span', { 'class': 'secbox-muted' }, [_('No active feeds')])];
-	}
-	return [E('div', { 'style': 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center;' }, chips.map(function (feed) {
-		return E('span', {
-			'class': 'secbox-pill secbox-pill-info',
-			'style': 'margin: 0;'
-		}, [feed]);
-	}))];
-}
-
-function sysPairs(text) {
-	let plain = 0;
-	return parsePairs(text).filter(function (pair) {
-		return pair[0] || ++plain === 1;
-	});
-}
-
-function splitCount(text) {
-	const value = text || '';
-	const idx = value.indexOf(' (');
-	if (idx < 0) {
-		return { 'count': value || '-', 'detail': '-' };
-	}
-	return {
-		'count': value.substring(0, idx) || '-',
-		'detail': value.substring(idx + 2).replace(/\)$/, '') || '-'
-	};
-}
-
 function splitUplinks(list) {
 	const v4 = [], v6 = [];
 	(Array.isArray(list) ? list : []).forEach(function (addr) {
@@ -171,31 +114,6 @@ function splitUplinks(list) {
 		'v6': v6.length ? v6.join(', ') : '-'
 	};
 }
-
-const keyMap = {
-	'ver': _('NFT Version'),
-	'table': _('Table'),
-	'priority': _('Priority'),
-	'policy': _('Policy'),
-	'loglevel': _('NFT Log Level'),
-	'expiry': _('Set Expiry'),
-	'proto 4': _('IPv4 Protocol'),
-	'proto 6': _('IPv6 Protocol'),
-	'limit icmp': _('ICMP Limit'),
-	'limit syn': _('SYN Limit'),
-	'limit udp': _('UDP Limit'),
-	'loglimit rate': _('Log Rate Limit'),
-	'loglimit burst': _('Log Burst Limit'),
-	'cores': _('CPU Cores'),
-	'log': _('Log Service'),
-	'fetch': _('Download Tool'),
-	'wan-dev': _('WAN Device'),
-	'wan-if': _('WAN Interface'),
-	'vlan-allow': _('Allowed VLAN'),
-	'vlan-block': _('Blocked VLAN'),
-	'uplink IPv4': _('Uplink IPv4'),
-	'uplink IPv6': _('Uplink IPv6')
-};
 
 const stateMap = {
 	'active': _('Running (active)'),
@@ -235,12 +153,6 @@ return view.extend({
 			const items = (Array.isArray(list) ? list : []).filter(v => v && v !== '-');
 			return items.length ? items.join(', ') : '-';
 		};
-
-		const emptyTableRow = msg => [
-			E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
-				E('td', { 'colspan': 2, 'class': 'td cbi-section-table-cell', 'style': 'text-align: left !important; color: #64748b;' }, [msg])
-			])
-		];
 
 		const applyRuntime = function (info) {
 			const toggleBtn = viewNode ? viewNode.querySelector('#btn-toggle-service') : document.getElementById('btn-toggle-service');
@@ -321,7 +233,6 @@ return view.extend({
 				}
 			}
 
-			const runPairs = parsePairs(info?.last_run);
 			const allowCnt = (info && typeof info.allow_count === 'number') ? info.allow_count : 0;
 			const blockCnt = (info && typeof info.block_count === 'number') ? info.block_count : 0;
 			const allowDom = (info && typeof info.allow_domains === 'number') ? info.allow_domains : 0;
@@ -329,13 +240,13 @@ return view.extend({
 			const allowActive = (info && typeof info.allow_active === 'number') ? info.allow_active : 0;
 			const blockActive = (info && typeof info.block_active === 'number') ? info.block_active : 0;
 
-			setText('allow_count', String(allowCnt));
+			setText('allow_count', String(rawState === 'active' ? allowActive : allowCnt));
 			const allowSubParts = [];
 			if (allowDom > 0) allowSubParts.push(_('%d dynamic').format(allowDom));
 			allowSubParts.push(rawState === 'active' ? _('%d active in firewall').format(allowActive) : _('Not loaded'));
 			setText('allow_sub', allowSubParts.join(' · '));
 
-			setText('block_count', String(blockCnt));
+			setText('block_count', String(rawState === 'active' ? blockActive : blockCnt));
 			const blockSubParts = [];
 			if (blockDom > 0) blockSubParts.push(_('%d dynamic').format(blockDom));
 			blockSubParts.push(rawState === 'active' ? _('%d active in firewall').format(blockActive) : _('Not loaded'));
@@ -485,8 +396,6 @@ return view.extend({
 				E('td', { 'class': 'td cbi-section-table-cell op-col-val' }, [row[1]])
 			]));
 			setNodes('sys_tbody', sysNodes);
-
-			setNodes('feeds_container', feedChips(info?.active_feeds));
 		};
 
 		/*

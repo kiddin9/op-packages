@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # CIDR -> 数值区间
 # 输入：每行一个 CIDR（允许 # 注释、行尾空白）
 # 输出：每行 "<起始> <结束>"，均为零填充的 10 位定宽数字

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 找出不合法的 CIDR 行（校验规则与 cidr2range.awk 保持一致）
 # 输出格式：<行号>: <原始内容>
 {

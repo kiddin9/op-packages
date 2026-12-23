@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 构建期剥离线路体检（FEATURE_LINECHECK=0）。
 #
 # 用法：sh strip-linecheck.sh <staging-root>

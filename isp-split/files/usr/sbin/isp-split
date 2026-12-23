@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # openwrt-isp-split - 按目标 IP 归属运营商做 mwan3 分流
 #
 # 依赖：mwan3-nft (>=3.6，原生 nftables 版)、nft、awk、sort

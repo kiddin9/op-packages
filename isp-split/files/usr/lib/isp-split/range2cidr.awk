@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 # 数值区间 -> 最小 CIDR 集合
 # 输入：每行 "<起始> <结束>"（升序、互不重叠）
 # 输出：每行一个 CIDR

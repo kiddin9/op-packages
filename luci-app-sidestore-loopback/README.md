@@ -1,22 +1,80 @@
-# luci-app-sidestore-loopback
+<p align="center">
+  <img src="docs/images/hero.png" alt="SideStore Loopback — OpenWrt LuCI app that reflects 10.7.0.1 loopback traffic on your router" width="100%">
+</p>
 
-A native **LuCI** app for **OpenWrt 25.12+** (`fw4` / `nftables` / **APKv3**) that reflects traffic sent to `10.7.0.1` back to the device that sent it. This lets iOS sideloading and developer-tunnel apps such as **SideStore** and **Locus** work **without running `localdevVPN`** on the iPhone. With `localdevVPN` no longer needed, the iOS VPN slot stays free for a real VPN such as WireGuard.
+<h1 align="center">SideStore Loopback for OpenWrt</h1>
 
-The loopback runs on the router, so it works for any iPhone or iPad on your home Wi-Fi (`br-lan`), and also for devices connected through a WireGuard tunnel back to your router (see [Using it over VPNs like WireGuard](#3-using-it-over-vpns-like-wireguard-and-the-wi-fi-requirement)).
+<p align="center">
+  <a href="https://github.com/taney/luci-app-sidestore-loopback/releases/tag/v1.0.0-r2"><img src="https://img.shields.io/github/v/release/taney/luci-app-sidestore-loopback?label=release&color=00b5e2" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/OpenWrt-25.12%2B-00b5e2?logo=openwrt&logoColor=white" alt="OpenWrt 25.12+">
+  <img src="https://img.shields.io/badge/LuCI-fw4%20%2F%20nftables-0f2942" alt="LuCI, fw4 / nftables">
+  <img src="https://img.shields.io/badge/package-APKv3-0f2942" alt="APKv3 package">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache License 2.0"></a>
+</p>
+
+<p align="center">
+  <b>Refresh SideStore, Locus, and other iOS sideloading apps without <code>localdevVPN</code>.</b><br>
+  A native LuCI app that makes your OpenWrt router reflect traffic sent to <code>10.7.0.1</code> back to the iPhone or iPad that sent it.
+</p>
+
+---
+
+`luci-app-sidestore-loopback` is a native **LuCI** app for **OpenWrt 25.12+** (`fw4` / `nftables` / **APKv3**). It reflects traffic sent to `10.7.0.1` back to the device that sent it, which lets iOS sideloading and developer-tunnel apps such as **SideStore** and **Locus** work **without running `localdevVPN`** on the iPhone. With `localdevVPN` no longer needed, the iOS VPN slot stays free for a real VPN such as WireGuard.
+
+The loopback runs on the router, so it works for any iPhone or iPad on your home Wi-Fi (`br-lan`), and also for devices connected through a WireGuard tunnel back to your router (see [Using it over VPNs like WireGuard](#using-it-over-vpns-like-wireguard-and-the-wi-fi-requirement)).
 
 > **About the `.apk` file:** OpenWrt 25.12 replaced `opkg` (`.ipk`) with Alpine's `apk-tools` v3 (**APKv3**). Its packages are `.apk` files in the `ADBd` binary container format. They are **not** Android APKs, and they are not the older `.ipk` archives.
 
 **Contents**
 
-1. [How it works](#1-how-it-works)
-2. [How to use it](#2-how-to-use-it)
-3. [Using it over VPNs like WireGuard, and the Wi-Fi requirement](#3-using-it-over-vpns-like-wireguard-and-the-wi-fi-requirement)
-4. [Firmware upgrades (`sysupgrade`) and `owut`](#firmware-upgrades-sysupgrade-and-owut)
-5. [Repository layout](#repository-layout) · [Credits](#credits) · [License](#license)
+- [Features](#features)
+- [LuCI Interface](#luci-interface)
+- [How It Works](#how-it-works)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Verify & Uninstall](#verify--uninstall)
+- [Using It over VPNs like WireGuard, and the Wi-Fi Requirement](#using-it-over-vpns-like-wireguard-and-the-wi-fi-requirement)
+- [Firmware Upgrades (`sysupgrade`) and `owut`](#firmware-upgrades-sysupgrade-and-owut)
+- [Changelog](#changelog)
+- [Repository Layout](#repository-layout) · [Credits](#credits) · [License](#license)
 
 ---
 
-## 1. How it works
+## Features
+
+- **No `localdevVPN` on iOS.** The router does the reflection that `localdevVPN` used to do on the phone, so the single iOS VPN slot stays free for WireGuard or another real VPN.
+- **No app changes.** SideStore and Locus keep sending pairing traffic to `10.7.0.1`, the same address `localdevVPN` used.
+- **One stateless `nftables` rule.** A `prerouting` filter rule at priority `-350` with `notrack` swaps the source and destination IPv4 addresses of packets sent to the target IP. It lives in its own `table ip sidestore`, separate from `fw4`.
+- **LAN and WireGuard.** Reflect traffic arriving on `br-lan`, and add your WireGuard interface (for example `wg0`) to cover devices tunneled back to the router.
+- **Configurable target address.** Defaults to `10.7.0.1`; change it in LuCI if your app uses a different tunnel address.
+- **LuCI settings page** under **Services → SideStore Loopback**, backed by the UCI config `/etc/config/sidestore_loopback` and reloaded automatically by `procd` when the config changes.
+- **Disabled by default.** Nothing changes on the router until you tick **Enable Loopback**.
+- **Survives firmware upgrades.** The install scripts register the app's files in `/etc/sysupgrade.conf`.
+- **Clean uninstall.** `apk del` removes the package, deletes the `nftables` table, and removes its `sysupgrade.conf` entries.
+
+---
+
+## LuCI Interface
+
+<p align="center">
+  <img src="docs/images/luci-settings.png" alt="LuCI: Services → SideStore Loopback settings page with loopback enabled, target 10.7.0.1, and interfaces br-lan and wg0" width="900">
+</p>
+
+<p align="center"><i>Services → SideStore Loopback, with the loopback enabled for <code>br-lan</code> and <code>wg0</code>.</i></p>
+
+---
+
+## How It Works
+
+### At a glance
+
+```mermaid
+flowchart LR
+    A["iPhone / iPad<br/>SideStore or Locus"] -- "src 10.0.0.23 → dst 10.7.0.1:49152" --> B{"OpenWrt router<br/>nftables prerouting, priority -350"}
+    B -- "swap src/dst:<br/>src 10.7.0.1 → dst 10.0.0.23:49152" --> A
+    A --> C["remotepairingd accepts it<br/>as an external connection"]
+```
+
 
 ### The problem
 
@@ -83,9 +141,14 @@ IP 10.7.0.1.65261 > 10.4.11.101.49152: Flags [SEW] ...   ← reflected by OpenWr
 
 ---
 
-## 2. How to use it
+## Installation
 
-### Step 1: Install the package (OpenWrt 25.12+)
+**Requirements:** OpenWrt **25.12 or newer** (which uses `apk` and `fw4`/`nftables`), with LuCI installed. Dependencies `luci-base` and `nftables` are declared by the package.
+
+Download the package from the [**v1.0.0-r2 release**](https://github.com/taney/luci-app-sidestore-loopback/releases/tag/v1.0.0-r2):
+
+- [`luci-app-sidestore-loopback-1.0.0-r2.apk`](https://github.com/taney/luci-app-sidestore-loopback/releases/download/v1.0.0-r2/luci-app-sidestore-loopback-1.0.0-r2.apk) — the OpenWrt APKv3 package
+- [`SHA256SUMS.txt`](https://github.com/taney/luci-app-sidestore-loopback/releases/download/v1.0.0-r2/SHA256SUMS.txt) — SHA-256 checksum
 
 **Option A: download directly on the router (SSH in as `root`)**
 
@@ -122,15 +185,44 @@ If **SideStore Loopback** doesn't appear in the LuCI menu right away, clear the 
 rm -f /tmp/luci-indexcache.*; rm -rf /tmp/luci-modulecache/; /etc/init.d/rpcd reload
 ```
 
-### Step 2: Configure it in LuCI
+---
 
-1. Open **Services → SideStore Loopback** in the LuCI web interface.
-2. Tick **Enable Loopback**. The package installs with it **disabled**, so this step is required.
-3. **Target IPv4 Address**: leave it as `10.7.0.1` unless your app uses a different tunnel address.
-4. **Interfaces**: keep `br-lan` for home Wi-Fi. If you also use WireGuard, add your WireGuard interface (for example `wg0`).
-5. Click **Save & Apply**.
+## Configuration
 
-### Step 3: Verify
+In LuCI, open **Services → SideStore Loopback**:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| **Enable Loopback** | off | Turns the reflection rule on. The package installs with it **disabled**, so tick this box. |
+| **Target IPv4 Address** | `10.7.0.1` | The address the router reflects back to the sender. Leave it as `10.7.0.1` unless your app uses a different tunnel address. |
+| **Interfaces** | `br-lan` | Interfaces allowed to use the loopback. Keep `br-lan` for home Wi-Fi, and add your WireGuard interface (for example `wg0`) if you use WireGuard. |
+
+Then click **Save & Apply**.
+
+The same settings live in `/etc/config/sidestore_loopback`:
+
+```
+config settings 'main'
+	option enabled '1'
+	option target_ip '10.7.0.1'
+	list iface 'br-lan'
+	list iface 'wg0'
+```
+
+From SSH you can change them with UCI, for example:
+
+```sh
+uci set sidestore_loopback.main.enabled='1'
+uci add_list sidestore_loopback.main.iface='wg0'
+uci commit sidestore_loopback
+/etc/init.d/sidestore-loopback reload
+```
+
+---
+
+## Verify & Uninstall
+
+### Verify
 
 Show the active rule and its packet counter:
 
@@ -167,7 +259,7 @@ This removes the package, deletes the `nftables` table, and removes its entries 
 
 ---
 
-## 3. Using it over VPNs like WireGuard, and the Wi-Fi requirement
+## Using It over VPNs like WireGuard, and the Wi-Fi Requirement
 
 ### It works over WireGuard
 
@@ -203,7 +295,7 @@ No app, Shortcut, or Settings toggle on stock iOS can force `remotepairingd` on 
 
 ---
 
-## Firmware upgrades (`sysupgrade`) and `owut`
+## Firmware Upgrades (`sysupgrade`) and `owut`
 
 OpenWrt `sysupgrade` does not reinstall locally installed custom packages. To handle this, the `post-install` and `post-upgrade` scripts add these paths to `/etc/sysupgrade.conf`, skipping any that are already listed:
 
@@ -220,7 +312,21 @@ The files are then kept across `sysupgrade`. `pre-deinstall` removes only these 
 
 **`owut` / Attended Sysupgrade note:** `owut` builds a new image from the packages listed in apk's installed database. It may warn about or fail on `luci-app-sidestore-loopback` because the package isn't in the official online repositories. If that happens, exclude it from the image request, for example with `owut upgrade --remove luci-app-sidestore-loopback`. The preserved files in `/etc/sysupgrade.conf` still carry the app over.
 
-## Repository layout
+---
+
+## Changelog
+
+### [v1.0.0-r2](https://github.com/taney/luci-app-sidestore-loopback/releases/tag/v1.0.0-r2) — OpenWrt 25.12+ (APKv3)
+
+- Native OpenWrt 25.12+ LuCI app for the SideStore / localdevVPN loopback, packaged as APKv3 for `apk`.
+- Stateless `nftables` `prerouting` filter rule (priority `-350`, `notrack`) that swaps the source and destination IPv4 addresses for packets sent to `10.7.0.1`.
+- LuCI page under **Services → SideStore Loopback** with **Enable Loopback**, **Target IPv4 Address**, and **Interfaces**.
+- Works on LAN (`br-lan`) and over WireGuard (add `wg0` under **Interfaces**).
+- `post-install` / `post-upgrade` register the package files in `/etc/sysupgrade.conf`; `pre-deinstall` removes them.
+
+---
+
+## Repository Layout
 
 ```
 Makefile                                   OpenWrt/LuCI package Makefile
@@ -231,6 +337,7 @@ root/usr/share/rpcd/acl.d/                 rpcd ACL for the sidestore_loopback U
 htdocs/luci-static/resources/view/...      LuCI settings page
 scripts/post-install, post-upgrade         register files in /etc/sysupgrade.conf
 scripts/pre-deinstall                      remove those /etc/sysupgrade.conf entries
+docs/images/                               hero banner and LuCI screenshot used in this README
 LICENSE                                    Apache License 2.0
 ```
 
