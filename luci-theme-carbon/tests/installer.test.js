@@ -132,6 +132,7 @@ test('script-only install migrates to a registered package', () => {
 	assert.ok(r.exists('www/luci-static/carbon/carbon.css'));
 	assert.ok(r.exists('www/luci-static/carbon/topology.js'));
 	assert.ok(r.exists('usr/share/rpcd/ucode/luci.carbon_topology'));
+	assert.ok(r.exists('usr/share/rpcd/ucode/luci.carbon_names'));
 	assert.equal(r.version(), null);
 	const { code, out } = r.run();
 	assert.equal(code, 0, out);
@@ -140,6 +141,7 @@ test('script-only install migrates to a registered package', () => {
 	assert.equal(r.exists('www/luci-static/carbon'), false);
 	assert.equal(r.exists('www/luci-static/carbon/topology.js'), false);
 	assert.equal(r.exists('usr/share/rpcd/ucode/luci.carbon_topology'), false);
+	assert.equal(r.exists('usr/share/rpcd/ucode/luci.carbon_names'), false);
 });
 
 test('opkg: installs the embedded ipk; same version reinstalls; newer installed is kept', () => {

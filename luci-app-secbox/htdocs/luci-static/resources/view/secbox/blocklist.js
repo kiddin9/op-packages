@@ -1,149 +1,208 @@
 'use strict';
+'require dom';
 'require view';
 'require fs';
 'require ui';
-'require dom';
+'require rpc';
 
 if (!document.getElementById('secbox-theme-css')) {
 	document.head.appendChild(E('link', {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css')
+		'href': L.resource('view/secbox/custom.css') + '?v=26123'
 	}));
 }
 
-const localFile = '/etc/banip/banip.blocklist';
-const maxSize = 100000;
+const callListRules = rpc.declare({ object: 'luci.secbox', method: 'list_rules', params: ['list', 'kind', 'page', 'limit', 'search'], expect: {} });
+const callAddRule = rpc.declare({ object: 'luci-secbox', method: 'add_rule', params: ['list', 'value', 'comment'], expect: {} });
+const callDelRule = rpc.declare({ object: 'luci.secbox', method: 'del_rule', params: ['list', 'value'], expect: {} });
+const callRefreshDdns = rpc.declare({ object: 'luci.secbox', method: 'refresh_ddns', expect: {} });
 
-const resetScroll = () => {
-	document.body.scrollTop = document.documentElement.scrollTop = 0;
-};
-
-/* Regex definitions for validation */
 const ipv4Regex = /^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
 const cidrRegex = /^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\/([0-9]|[12][0-9]|3[0-2]))$/;
 const ipv6Regex = /^([0-9a-fA-F]{1,4}:){1,7}[0-9a-fA-F]{1,4}(\/([0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8]))?$|^::1$|^([0-9a-fA-F]{1,4}:){1,7}:(\/([0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8]))?$/;
 const macRegex = /^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/;
 const domainRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
-const macIpBindingRegex = /^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\s+((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
 
 function isValidRule(token) {
 	return macRegex.test(token) || cidrRegex.test(token) || ipv4Regex.test(token) ||
-		macIpBindingRegex.test(token) || ipv6Regex.test(token) || domainRegex.test(token);
+		ipv6Regex.test(token) || domainRegex.test(token);
 }
 
-function parseBlocklist(text) {
-	const lines = (text || '').split('\n');
-	const items = [];
-	lines.forEach(function (raw, idx) {
-		const line = raw.trim();
-		if (!line || line.startsWith('#')) return;
-		const parts = line.split(/\s+#\s*(.*)$/);
-		const main = parts[0].trim();
-		const comment = parts[1] ? parts[1].trim() : '';
-		items.push({ id: idx, value: main, comment: comment, raw: line });
-	});
-	return items;
+function fmtGeoText(geo) {
+	if (!geo) return '';
+	const parts = [];
+	if (geo.country) parts.push(geo.country);
+	if (geo.city && geo.city !== geo.country) parts.push(geo.city);
+	if (!parts.length && geo.code) parts.push(geo.code);
+	return parts.join(' · ');
 }
 
-function serializeBlocklist(items) {
-	return items.map(function (item) {
-		return item.comment ? `${item.value} # ${item.comment}` : item.value;
-	}).join('\n') + '\n';
+function geoBadge(geo) {
+	const text = fmtGeoText(geo);
+	if (!text) return '';
+	return E('span', {
+		'class': 'secbox-pill secbox-pill-muted',
+		'style': 'margin: 0 0 0 8px; font-weight: 400; font-size: 11.5px;'
+	}, [text]);
 }
 
 return view.extend({
-	rawContent: '',
-	isRawMode: false,
-	items: [],
+	page: 1,
+	limit: 50,
+	search: '',
+	ddnsData: { total: 0, items: [] },
+	data: { total: 0, items: [] },
 
 	load: function () {
-		return L.resolveDefault(fs.stat(localFile), null)
-			.then(function (stat) {
-				if (!stat) {
-					return fs.write(localFile, "").then(() => [{ size: 0 }, ""]);
-				}
-				return Promise.all([
-					Promise.resolve(stat),
-					L.resolveDefault(fs.read_direct(localFile), "")
-				]);
-			});
+		return Promise.all([
+			L.resolveDefault(callListRules('blocklist', 'domain', 1, 200, ''), { total: 0, items: [] }),
+			L.resolveDefault(callListRules('blocklist', 'static', 1, 50, ''), { total: 0, items: [] })
+		]);
 	},
 
-	render: function (blocklist) {
-		const size = blocklist[0] ? blocklist[0].size : 0;
-		this.rawContent = blocklist[1] != null ? blocklist[1] : '';
-		const tooBig = size >= maxSize;
+	render: function (loaded) {
+		this.ddnsData = (loaded && loaded[0]) || { total: 0, items: [] };
+		this.data = (loaded && loaded[1]) || { total: 0, items: [] };
 		const self = this;
+		const mainContainer = E('div', { 'class': 'cbi-map secbox-view secbox-view-split' });
 
-		this.items = parseBlocklist(this.rawContent);
-
-		if (tooBig) {
-			resetScroll();
-			ui.addNotification(null, E('p', _('The blocklist is too big, raw editor mode enforced.')), 'error');
-			this.isRawMode = true;
+		function fetchAll(p) {
+			self.page = p || 1;
+			return Promise.all([
+				callListRules('blocklist', 'domain', 1, 200, ''),
+				callListRules('blocklist', 'static', self.page, self.limit, self.search)
+			]).then(function (res) {
+				self.ddnsData = res[0] || { total: 0, items: [] };
+				self.data = res[1] || { total: 0, items: [] };
+				renderContainer();
+			});
 		}
 
-		const mainContainer = E('div', { 'class': 'cbi-map secbox-view' });
-
-		function syncAndRebuild() {
-			self.rawContent = serializeBlocklist(self.items);
-			renderContainer();
+		function renderHeaderSection() {
+			return E('div', { 'class': 'secbox-panel' }, [
+				E('h2', { 'name': 'content' }, [_('SecBox Blocklist')]),
+				E('div', { 'class': 'cbi-map-descr' }, [
+					_('Manage blocked domains (incl. DDNS), IP addresses, subnets, and MAC addresses.')
+				])
+			]);
 		}
 
-		/*
-			1. Unified Blocklist Table (Pure OpenWrt Native)
-		*/
-		function renderTable() {
-			const rows = self.items.map(function (item, index) {
-				return E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((index % 2) ? 2 : 1) }, [
-					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: left !important; font-family: monospace;' }, [item.value]),
-					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: left !important;' }, [item.comment || '-']),
-					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
-						E('button', {
-							'class': 'btn cbi-button cbi-button-remove',
-							'title': _('Delete and unblock this rule'),
-							'click': function () {
-								self.items.splice(index, 1);
-								syncAndRebuild();
-							}
-						}, [_('Delete')])
-					])
-				]);
+		function renderDdnsSection() {
+			const items = Array.isArray(self.ddnsData.items) ? self.ddnsData.items : [];
+			const domInput = E('input', {
+				'type': 'text',
+				'class': 'cbi-input-text',
+				'style': 'width: 100%;',
+				'placeholder': _('e.g. ads.example.com')
+			});
+			const cmtInput = E('input', {
+				'type': 'text',
+				'class': 'cbi-input-text',
+				'style': 'width: 100%;',
+				'placeholder': _('Optional comment (e.g. Tracker Domain)')
 			});
 
-			return E('div', { 'class': 'op-card', 'style': 'margin-bottom: 14px;' }, [
-				E('div', { 'class': 'op-card-header' }, [_('Blocklist Entries')]),
-				E('div', { 'class': 'op-card-body', 'style': 'padding: 0;' }, [
-					E('table', { 'class': 'table cbi-section-table' }, [
-						E('tr', { 'class': 'tr cbi-section-table-titles' }, [
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 45%; text-align: left !important;' }, [_('Blocked Address / Domain / Network')]),
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 40%; text-align: left !important;' }, [_('Comment / Source')]),
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 15%; text-align: right !important;' }, [_('Action')])
-						]),
-						E('tbody', {}, rows.length ? rows : [
-							E('tr', { 'class': 'tr cbi-section-table-row' }, [
-								E('td', { 'colspan': 3, 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: center !important; padding: 2em;' },
-									[_('Currently no blocked entries. Add one below.')])
-							])
+			function doAddDdns() {
+				const val = domInput.value.trim();
+				const cmt = cmtInput.value.trim();
+				if (!val || !domainRegex.test(val)) {
+					ui.addNotification(null, E('p', _('Please enter a valid domain name (e.g. ads.example.com).')), 'warning');
+					domInput.focus();
+					return;
+				}
+				return callAddRule('blocklist', val, cmt).then(function (res) {
+					if (res && res.ok) {
+						domInput.value = '';
+						cmtInput.value = '';
+						ui.addNotification(null, E('p', _('Added domain "%s" to blocklist.').format(val)), 'info');
+						return callRefreshDdns().then(() => fetchAll(self.page));
+					}
+					ui.addNotification(null, E('p', res?.error || _('Invalid format or duplicate entry.')), 'error');
+				});
+			}
+
+			domInput.addEventListener('keydown', ev => { if (ev.key === 'Enter') doAddDdns(); });
+			cmtInput.addEventListener('keydown', ev => { if (ev.key === 'Enter') doAddDdns(); });
+
+			const rows = [
+				E('tr', { 'class': 'tr cbi-section-table-titles' }, [
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 28%; text-align: left !important;' }, [_('Domain')]),
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 34%; text-align: left !important;' }, [_('Resolved IPs (RAM)')]),
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 24%; text-align: left !important;' }, [_('Comment / Source')]),
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 14%; text-align: right !important;' }, [_('Action')])
+				])
+			];
+
+			if (!items.length) {
+				rows.push(E('tr', { 'class': 'tr cbi-section-table-row' }, [
+					E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'colspan': '4', 'style': 'text-align: center !important; padding: 14px !important;' }, [
+						_('No blocked domains yet. Supports both static domains and DDNS.')
+					])
+				]));
+			} else {
+				items.forEach(function (item, idx) {
+					let ips = Array.isArray(item.resolved)
+						? item.resolved
+						: [].concat(item.resolved?.v4 || [], item.resolved?.v6 || []);
+					let geoMap = self.ddnsData.geo_map || {};
+					let ipEl = ips.length
+						? E('div', { 'style': 'display: flex; flex-wrap: wrap; gap: 4px;' },
+							ips.map(ip => {
+								const gTxt = fmtGeoText(geoMap[ip]);
+								return E('span', { 'class': 'secbox-pill secbox-pill-err secbox-mono', 'style': 'font-size: 11px;' }, [
+									gTxt ? `${ip} (${gTxt})` : ip
+								]);
+							}))
+						: E('span', { 'class': 'secbox-pill secbox-pill-muted', 'style': 'font-size: 11px;' }, [_('Pending resolution...')]);
+
+					rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
+						E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [item.value]),
+						E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: left !important;' }, [ipEl]),
+						E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [item.comment || '-']),
+						E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
+							E('button', {
+								'class': 'btn cbi-button cbi-button-remove',
+								'click': function () {
+									return callDelRule('blocklist', item.value).then(() => fetchAll(self.page));
+								}
+							}, [_('Delete')])
 						])
+					]));
+				});
+			}
+
+			return E('div', { 'class': 'secbox-panel' }, [
+				E('div', { 'class': 'op-card' }, [
+					E('div', { 'class': 'op-card-head-row' }, [
+						E('div', { 'style': 'display: flex; align-items: center; gap: 8px;' }, [
+							E('div', { 'class': 'op-card-header' }, [_('Domains & DDNS')]),
+							E('span', { 'class': 'secbox-pill secbox-pill-err' }, [String(items.length)])
+						]),
+						E('span', { 'class': 'secbox-muted', 'style': 'font-size: 12px;' }, [_('Supports DDNS · auto-refreshes every 10 min in RAM')])
+					]),
+					E('div', { 'class': 'op-card-body', 'style': 'padding: 12px 14px; margin-bottom: 12px;' }, [
+						E('div', { 'style': 'display: grid; grid-template-columns: 2fr 2fr auto; gap: 8px; align-items: center;' }, [
+							domInput,
+							cmtInput,
+							E('button', { 'class': 'btn cbi-button cbi-button-add', 'style': 'margin: 0;', 'click': doAddDdns }, [_('Add Domain')])
+						])
+					]),
+					E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
+						E('table', { 'class': 'table cbi-section-table' }, rows)
 					])
 				])
 			]);
 		}
 
-		/*
-			2. Quick Add Bar (Pure OpenWrt Native)
-		*/
-		function renderQuickAdd() {
+		function renderStaticGroupSection() {
 			const valInput = E('input', {
 				'type': 'text',
 				'class': 'cbi-input-text',
 				'style': 'width: 100%;',
-				'placeholder': _('e.g. 198.51.100.1, 203.0.113.0/24, or malicious-site.com')
+				'placeholder': _('e.g. 198.51.100.1, 203.0.113.0/24, or AA:BB:CC:DD:EE:FF')
 			});
-
 			const commentInput = E('input', {
 				'type': 'text',
 				'class': 'cbi-input-text',
@@ -164,99 +223,188 @@ return view.extend({
 					valInput.focus();
 					return;
 				}
-
-				self.items.unshift({ id: Date.now(), value: val, comment: cmt, raw: val });
-				valInput.value = '';
-				commentInput.value = '';
-				syncAndRebuild();
-				ui.addNotification(null, E('p', _('Added blocklist entry "%s".').format(val)), 'info');
+				return callAddRule('blocklist', val, cmt).then(function (res) {
+					if (res && res.ok) {
+						valInput.value = '';
+						commentInput.value = '';
+						if (domainRegex.test(val)) {
+							ui.addNotification(null, E('p', _('Added domain "%s" to blocklist.').format(val)), 'info');
+							return callRefreshDdns().then(() => fetchAll(1));
+						}
+						ui.addNotification(null, E('p', _('Added "%s" to blocklist and reloaded.').format(val)), 'info');
+						return fetchAll(1);
+					}
+					ui.addNotification(null, E('p', res?.error || _('Invalid format or duplicate entry.')), 'error');
+				});
 			}
 
-			valInput.addEventListener('keydown', function (ev) {
-				if (ev.key === 'Enter') doAdd();
-			});
-			commentInput.addEventListener('keydown', function (ev) {
-				if (ev.key === 'Enter') doAdd();
+			valInput.addEventListener('keydown', ev => { if (ev.key === 'Enter') doAdd(); });
+			commentInput.addEventListener('keydown', ev => { if (ev.key === 'Enter') doAdd(); });
+
+			const items = Array.isArray(self.data.items) ? self.data.items : [];
+			const total = self.data.total || 0;
+			const totalPages = Math.max(1, Math.ceil(total / self.limit));
+
+			const searchBox = E('input', {
+				'type': 'text',
+				'class': 'cbi-input-text',
+				'placeholder': _('Search rules...'),
+				'value': self.search,
+				'style': 'width: 200px !important; height: 30px; min-height: 30px; font-size: 12.5px;',
+				'keydown': function (ev) {
+					if (ev.key === 'Enter') {
+						self.search = this.value.trim();
+						fetchAll(1);
+					}
+				}
 			});
 
-			return E('div', { 'class': 'op-card', 'style': 'margin-bottom: 14px;' }, [
-				E('div', { 'class': 'op-card-header' }, [_('Quick Add Block Rule')]),
-				E('div', { 'class': 'op-card-body', 'style': 'padding: 0;' }, [
-					E('table', { 'class': 'table cbi-section-table' }, [
-						E('tr', { 'class': 'tr cbi-section-table-titles' }, [
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 45%; text-align: left !important;' }, [_('Address or Domain')]),
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 40%; text-align: left !important;' }, [_('Comment / Source')]),
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 15%; text-align: right !important;' }, [_('Action')])
+			const rows = [
+				E('tr', { 'class': 'tr cbi-section-table-titles' }, [
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 45%; text-align: left !important;' }, [_('Address / Subnet / MAC')]),
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 40%; text-align: left !important;' }, [_('Comment / Source')]),
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 15%; text-align: right !important;' }, [_('Action')])
+				])
+			];
+
+			if (!items.length) {
+				rows.push(E('tr', { 'class': 'tr cbi-section-table-row' }, [
+					E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'colspan': '3', 'style': 'text-align: center !important; padding: 16px !important;' }, [
+						_('Currently no static blocked entries.')
+					])
+				]));
+			} else {
+				items.forEach(function (item, idx) {
+					rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
+						E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [
+							E('span', {}, [item.value]),
+							geoBadge(item.geo)
 						]),
-						E('tr', { 'class': 'tr cbi-section-table-row' }, [
-							E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: left !important;' }, [valInput]),
-							E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: left !important;' }, [commentInput]),
-							E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
-								E('button', {
-									'class': 'btn cbi-button cbi-button-add',
-									'click': doAdd
-								}, [_('Add Rule')])
-							])
+						E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [item.comment || '-']),
+						E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
+							E('button', {
+								'class': 'btn cbi-button cbi-button-remove',
+								'click': function () {
+									return callDelRule('blocklist', item.value).then(() => fetchAll(self.page));
+								}
+							}, [_('Delete')])
+						])
+					]));
+				});
+			}
+
+			return E('div', { 'class': 'secbox-panel' }, [
+				E('div', { 'class': 'op-card', 'style': 'margin-bottom: 16px;' }, [
+					E('div', { 'class': 'op-card-head-row' }, [
+						E('div', { 'class': 'op-card-header' }, [_('Add Static IP / Subnet / MAC')])
+					]),
+					E('div', { 'class': 'op-card-body', 'style': 'padding: 12px 14px;' }, [
+						E('div', { 'style': 'display: grid; grid-template-columns: 2fr 2fr auto; gap: 8px; align-items: center;' }, [
+							valInput,
+							commentInput,
+							E('button', { 'class': 'btn cbi-button cbi-button-add', 'style': 'margin: 0;', 'click': doAdd }, [_('Add Rule')])
 						])
 					])
-				])
-			]);
-		}
-
-		/*
-			3. Raw Textarea Editor
-		*/
-		function renderRawEditor() {
-			return E('div', { 'class': 'cbi-section' }, [
-				E('h3', _('Raw Text Editor')),
-				E('div', { 'class': 'cbi-section-descr' }, [
-					_('One record per line. Supports IPv4, IPv6, CIDR, MAC, Domain and comments starting with "#".')
 				]),
-				E('div', { 'class': 'cbi-section-node' }, [
-					E('textarea', {
-						'id': 'blocklist-raw-textarea',
-						'class': 'cbi-input-textarea',
-						'style': 'width: 100%; height: 480px; font-family: monospace; resize: vertical;',
-						'spellcheck': 'false',
-						'wrap': 'off',
-						'input': function () {
-							self.rawContent = this.value;
-						}
-					}, [self.rawContent || ''])
+				E('div', { 'class': 'op-card' }, [
+					E('div', { 'class': 'op-card-head-row' }, [
+						E('div', { 'style': 'display: flex; align-items: center; gap: 8px;' }, [
+							E('div', { 'class': 'op-card-header' }, [_('Static Blocklist Rules')]),
+							E('span', { 'class': 'secbox-pill secbox-pill-muted' }, [String(total)])
+						]),
+						E('div', { 'style': 'display: flex; align-items: center; gap: 6px;' }, [
+							searchBox,
+							E('button', {
+								'class': 'btn cbi-button cbi-button-neutral',
+								'style': 'margin: 0;',
+								'click': function () {
+									self.search = searchBox.value.trim();
+									fetchAll(1);
+								}
+							}, [_('Search')])
+						])
+					]),
+					E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
+						E('table', { 'class': 'table cbi-section-table' }, rows),
+						totalPages > 1 ? E('div', { 'style': 'display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-top: 1px solid var(--border-color-low);' }, [
+							E('span', { 'class': 'secbox-muted', 'style': 'font-size: 12px;' }, ['Page ' + self.page + ' / ' + totalPages]),
+							E('div', { 'style': 'display: flex; gap: 6px;' }, [
+								E('button', {
+									'class': 'btn cbi-button cbi-button-neutral',
+									'disabled': self.page <= 1 ? 'disabled' : null,
+									'click': () => fetchAll(self.page - 1)
+								}, [_('Previous')]),
+								E('button', {
+									'class': 'btn cbi-button cbi-button-neutral',
+									'disabled': self.page >= totalPages ? 'disabled' : null,
+									'click': () => fetchAll(self.page + 1)
+								}, [_('Next')])
+							])
+						]) : ''
+					])
 				])
 			]);
 		}
 
-		/*
-			Assemble Container
-		*/
+		function fmtRemaining(sec) {
+			if (sec < 0) return '-';
+			if (sec >= 3600) return Math.floor(sec / 3600) + 'h ' + Math.floor((sec % 3600) / 60) + 'm';
+			if (sec >= 60) return Math.floor(sec / 60) + 'm ' + (sec % 60) + 's';
+			return sec + 's';
+		}
+
+		function renderAutoBlockedSection() {
+			const autoList = Array.isArray(self.data.auto_blocked) ? self.data.auto_blocked : [];
+			if (!autoList.length) return '';
+			const rows = [
+				E('tr', { 'class': 'tr cbi-section-table-titles' }, [
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 45%; text-align: left !important;' }, [_('Address / Subnet / MAC')]),
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 40%; text-align: left !important;' }, [_('Remaining TTL')]),
+					E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 15%; text-align: right !important;' }, [_('Action')])
+				])
+			];
+			autoList.forEach(function (item, idx) {
+				rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
+					E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [
+						E('span', {}, [item.value]),
+						geoBadge(item.geo)
+					]),
+					E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [fmtRemaining(item.remaining_secs)]),
+					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
+						E('button', {
+							'class': 'btn cbi-button cbi-button-remove',
+							'click': function () {
+								return callDelRule('blocklist', item.value).then(() => {
+									ui.addNotification(null, E('p', _('Unblocked "%s" from RAM blocklist.').format(item.value)), 'info');
+									return fetchAll(self.page);
+								});
+							}
+						}, [_('Unblock')])
+					])
+				]));
+			});
+			return E('div', { 'class': 'secbox-panel' }, [
+				E('div', { 'class': 'op-card' }, [
+					E('div', { 'class': 'op-card-head-row' }, [
+						E('div', { 'style': 'display: flex; align-items: center; gap: 8px;' }, [
+							E('div', { 'class': 'op-card-header' }, [_('Auto-Blocked IPs (RAM)')]),
+							E('span', { 'class': 'secbox-pill secbox-pill-err' }, [String(autoList.length)])
+						]),
+						E('span', { 'class': 'secbox-muted', 'style': 'font-size: 12px;' }, [_('Temporary brute-force bans')])
+					]),
+					E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
+						E('table', { 'class': 'table cbi-section-table' }, rows)
+					])
+				])
+			]);
+		}
+
 		function renderContainer() {
 			dom.content(mainContainer, [
-				E('h2', { 'name': 'content' }, [_('SecBox Blocklist')]),
-				E('div', { 'class': 'cbi-map-descr' }, [
-					_('Manage locally blocked IP addresses, CIDR ranges, MAC addresses or domains.')
-				]),
-				E('div', { 'style': 'margin-bottom: 1em; text-align: right;' }, [
-					E('button', {
-						'class': 'btn cbi-button cbi-button-neutral',
-						'click': function () {
-							if (self.isRawMode) {
-								self.items = parseBlocklist(self.rawContent);
-								self.isRawMode = false;
-							} else {
-								self.rawContent = serializeBlocklist(self.items);
-								self.isRawMode = true;
-							}
-							renderContainer();
-						}
-					}, [self.isRawMode ? _('Switch to Table View') : _('Switch to Raw Text Editor')])
-				]),
-				self.isRawMode
-					? renderRawEditor()
-					: E('div', {}, [
-						renderQuickAdd(),
-						renderTable()
-					])
+				renderHeaderSection(),
+				renderDdnsSection(),
+				renderStaticGroupSection(),
+				renderAutoBlockedSection()
 			]);
 		}
 
@@ -264,37 +412,7 @@ return view.extend({
 		return mainContainer;
 	},
 
-	handleSaveApply: function (ev, mode) {
-		return this.handleSave(ev).then(function () {
-			ui.showIndicator('banip-action', _('Reloading SecBox service...'));
-			return fs.exec_direct('/etc/init.d/banip', ['reload'])
-				.then(function () {
-					ui.hideIndicator('banip-action');
-					ui.addNotification(null, E('p', _('Blocklist saved and SecBox service reloaded successfully!')), 'info');
-				})
-				.catch(function (e) {
-					ui.hideIndicator('banip-action');
-					ui.addNotification(null, E('p', _('Saved blocklist, but failed to reload SecBox: %s').format(e.message)), 'warning');
-				});
-		});
-	},
-
-	handleSave: function (ev) {
-		const rawEl = document.getElementById('blocklist-raw-textarea');
-		if (rawEl) {
-			this.rawContent = rawEl.value;
-		} else {
-			this.rawContent = serializeBlocklist(this.items);
-		}
-
-		return fs.write(localFile, this.rawContent || '')
-			.then(function () {
-				ui.addNotification(null, E('p', _('Blocklist changes saved.')), 'info');
-			})
-			.catch(function (e) {
-				ui.addNotification(null, E('p', _('Unable to save changes: %s').format(e.message)), 'error');
-			});
-	},
-
+	handleSaveApply: null,
+	handleSave: null,
 	handleReset: null
 });

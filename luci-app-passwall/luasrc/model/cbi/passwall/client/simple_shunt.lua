@@ -190,6 +190,7 @@ o_banner.write = function() end
 o_banner.remove = function() end
 o_banner.cfgvalue = function()
 	local zero_guide = ""
+	local page_action_sw_script = ""
 	if normal_count == 0 then
 		zero_guide = string.format([[
 			<div id="pw_zero_node_guide" class="alert-message warning pw-inline-alert" style="margin-bottom:10px;">
@@ -246,13 +247,67 @@ o_banner.cfgvalue = function()
 			end
 			g_name = g_name .. " (" .. p_lbl .. ")"
 		end
-		desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Adjust rules below if needed, then click the button on the right to save all settings on this page and switch to Simple Shunt mode.")
+		desc_txt = translate("Currently using:") .. " <b>" .. xml.pcdata(g_name) .. "</b>. " .. translate("Adjust rules below if needed, then click the button at the bottom right to save all settings on this page and switch to Simple Shunt mode.")
 		local btn_title = (not global_enabled and normal_count > 0)
 			and translate("Save & Enable Simple Shunt")
 			or translate("Save & Switch to Simple Shunt")
-		act_html = string.format(
-			[[<button class="btn cbi-button cbi-button-apply" type="submit" name="cbi.apply" value="1" onclick="return window.pwSubmitSimpleShunt(this);">%s</button>]],
-			xml.pcdata(btn_title))
+		local sw_btn_json = api.jsonc.stringify(btn_title) or '"Save & Switch to Simple Shunt"'
+		page_action_sw_script = string.format([[
+			<script type="text/javascript">
+				(function() {
+					var BTN_LABEL = %s;
+					function pwMountSwitchSimpleShuntBtn() {
+						if (document.getElementById("pw_switch_simple_shunt_btn")) return;
+						var pa = document.querySelector('form[name="cbi"] .cbi-page-actions') || document.querySelector('.cbi-page-actions');
+						if (!pa) return;
+						var pageApply = pa.querySelector('input.cbi-button-apply:not([data-pw-extra-apply]), button.cbi-button-apply:not([data-pw-extra-apply]), input[name="cbi.apply"]:not([data-pw-extra-apply]), button[name="cbi.apply"]:not([data-pw-extra-apply])');
+						var isInput = !pageApply || pageApply.tagName === "INPUT";
+						var btn = document.createElement(isInput ? "input" : "button");
+						btn.id = "pw_switch_simple_shunt_btn";
+						btn.className = "btn cbi-button cbi-button-apply";
+						btn.type = "button";
+						btn.setAttribute("data-pw-extra-apply", "1");
+						if (isInput) {
+							btn.value = BTN_LABEL;
+						} else {
+							btn.textContent = BTN_LABEL;
+						}
+						if (pageApply && pageApply.disabled) {
+							btn.disabled = true;
+						}
+						btn.onclick = function() { return window.pwSubmitSimpleShunt(this); };
+						if (pageApply && pageApply.parentNode) {
+							pageApply.addEventListener("click", function() {
+								if (!window._pwSwitchingSimpleShunt) {
+									var hid = document.getElementById("pw_apply_simple_shunt");
+									if (hid) hid.value = "0";
+								}
+							}, true);
+							var paStyle = window.getComputedStyle ? window.getComputedStyle(pa) : null;
+							var appStyle = window.getComputedStyle ? window.getComputedStyle(pageApply) : null;
+							var isReversed = (paStyle && paStyle.flexDirection === "row-reverse") || (appStyle && appStyle.cssFloat === "right");
+							if (isReversed) {
+								pageApply.parentNode.insertBefore(btn, pageApply);
+								pageApply.parentNode.insertBefore(document.createTextNode(" "), pageApply);
+							} else {
+								var next = pageApply.nextSibling;
+								pageApply.parentNode.insertBefore(document.createTextNode(" "), next);
+								pageApply.parentNode.insertBefore(btn, next);
+							}
+						} else {
+							pa.appendChild(document.createTextNode(" "));
+							pa.appendChild(btn);
+						}
+					}
+					if (document.readyState === "loading") {
+						document.addEventListener("DOMContentLoaded", pwMountSwitchSimpleShuntBtn);
+					} else {
+						pwMountSwitchSimpleShuntBtn();
+					}
+					document.addEventListener("luci-loaded", pwMountSwitchSimpleShuntBtn);
+				})();
+			</script>
+		]], sw_btn_json)
 	end
 
 	local core_lbl = (current_node.type == "Xray") and "Xray" or "Sing-Box"
@@ -417,15 +472,26 @@ o_banner.cfgvalue = function()
 		translate("Added to Direct Bypass"))
 	end
 
-	return zero_guide .. overlay_html .. string.format([[
+	return zero_guide .. overlay_html .. page_action_sw_script .. string.format([[
 		<input type="hidden" id="pw_apply_simple_shunt" name="pw_apply_simple_shunt" value="0" />
 		<script type="text/javascript">
 			window.pwSubmitSimpleShunt = function(btn) {
 				var hid = document.getElementById("pw_apply_simple_shunt");
 				if (hid) hid.value = "1";
-				var pageApply = document.querySelector('.cbi-page-actions .cbi-button-apply, .cbi-page-actions input[name="cbi.apply"], .cbi-page-actions button[name="cbi.apply"]');
+				if (typeof window.pwMarkServiceReloading === "function") {
+					window.pwMarkServiceReloading(6);
+				}
+				if (typeof window.pwClearFormDirty === "function") {
+					window.pwClearFormDirty();
+				}
+				var pageApply = document.querySelector('.cbi-page-actions .cbi-button-apply:not([data-pw-extra-apply]), .cbi-page-actions input[name="cbi.apply"]:not([data-pw-extra-apply]), .cbi-page-actions button[name="cbi.apply"]:not([data-pw-extra-apply])');
 				if (pageApply && pageApply !== btn) {
-					pageApply.click();
+					window._pwSwitchingSimpleShunt = true;
+					try { pageApply.click(); } finally { window._pwSwitchingSimpleShunt = false; }
+					return false;
+				}
+				if (typeof cbi_submit === "function") {
+					cbi_submit(btn, "cbi.apply");
 					return false;
 				}
 				return true;

@@ -2347,8 +2347,8 @@ msgstr "当前未启用简洁分流"
 msgid "Currently using:"
 msgstr "当前正在使用："
 
-msgid "Adjust rules below if needed, then click the button on the right to save all settings on this page and switch to Simple Shunt mode."
-msgstr "可先调整下方节点与分流规则，再点击右侧按钮一键保存本页全部修改并切换为简洁分流模式。"
+msgid "Adjust rules below if needed, then click the button at the bottom right to save all settings on this page and switch to Simple Shunt mode."
+msgstr "可先调整下方节点与分流规则，再点击右下角按钮一键保存本页全部修改并切换为简洁分流模式。"
 
 msgid "Save & Enable Simple Shunt"
 msgstr "保存并开启简洁分流"

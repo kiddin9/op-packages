@@ -22,6 +22,9 @@ hide_names() {
 		{ uci -q show wireless; uci -q show dhcp; uci -q show uniwrt; } \
 			| sed -n -e "s/'\\\\''/'/g" -e "s/^[^=]*\.\(ssid\|name\)='\(.*\)'$/\2/p"
 		awk '$4 != "*" { print $4 }' "$R/tmp/dhcp.leases"
+		# names a connected UniSense firewall sent: { "names": { mac: [ name, ip ] } }
+		grep -oE '\[ *"([^"\\]|\\.)*"' "$R/tmp/unisense/names.json" \
+			| sed -e 's/^\[ *"//' -e 's/"$//' -e 's/\\\(.\)/\1/g'
 	} 2>/dev/null | awk 'length($0) > 2' | sort -u | sed -e 's/[][\\.*^$/]/\\&/g' -e 's/.*/s\/&\/<name>\/g/'
 }
 

@@ -38,6 +38,7 @@ var callBoard   = rpc.declare({ object: 'luci-rpc', method: 'getBoardJSON', expe
 var callIfDump  = rpc.declare({ object: 'network.interface', method: 'dump', expect: { 'interface': [] } });
 var callAssoc   = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ 'device' ], expect: { results: [] } });
 var callUfp     = rpc.declare({ object: 'fingerprint', method: 'fingerprint', expect: { '': {} } });
+var callKnown   = rpc.declare({ object: 'unisense.ap', method: 'known', expect: { '': {} } });
 var callCommit  = rpc.declare({ object: 'uci', method: 'commit', params: [ 'config' ] });
 var callExec    = rpc.declare({ object: 'file', method: 'exec', params: [ 'command' ] });
 var callRead    = rpc.declare({ object: 'file', method: 'read', params: [ 'path', 'base64' ], expect: { data: '' }, reject: true });   /* errors must not look like an empty table */
@@ -210,6 +211,7 @@ return view.extend({
 	wifiIfs: [],    /* AP interface names learned on the previous refresh */
 	sig: '',        /* topology signature: rebuild DOM only when it changes */
 	ufp: null,
+	us: {},         /* what a connected UniSense firewall told this router */
 	tick: 0,
 	fdbBridges: [], /* bridges with wired ports whose forwarding table we read */
 	brPorts: {},    /* bridge -> its wired member ports */
@@ -270,14 +272,23 @@ return view.extend({
 		/* access point: every 5 minutes, have the router ping-sweep its LAN in
 		   the background so devices' IPs land in the neighbour table (the
 		   helper itself also refuses to run more often) */
-		if (self.ap && self.discover && Date.now() - (self.lastDiscover || 0) > 300000) {
+		if (self.ap && self.discover && !(self.us.paired && self.noIp === 0) && Date.now() - (self.lastDiscover || 0) > 300000) {
 			self.lastDiscover = Date.now();
 			calls.push(L.resolveDefault(callExec('/usr/libexec/uniwrt-discover'), null));
 		}
+		/* names and addresses from a connected UniSense firewall (unisense-ap):
+		   an access point does not know them itself */
+		if (self.tick % (self.us.paired ? 6 : 60) === 0)
+			calls.push(L.resolveDefault(callKnown(), {}).then(function(r) { self.us = r || {}; }));
 		self.tick++;
 		return Promise.all(calls).then(function(r) {
 			return { hints: r[0], wifi: r[1], devs: r[2], ifaces: r[3], assoc: assoc, fdb: fdb, t: Date.now() / 1000 };
 		});
+	},
+
+	usName: function(mac) {
+		var v = ((this.us || {}).names || {})[String(mac).toLowerCase()] || [];
+		return { name: v[0] || '', ip: v[1] || '' };
 	},
 
 	rate: function(key, bytes, t) {
@@ -431,15 +442,19 @@ return view.extend({
 
 		/* fill in names, icons and labels */
 		var total = 0, nwifi = 0;
+		self.noIp = 0;
 		groups.forEach(function(g) {
 			g.clients.forEach(function(c) {
 				var h = clients[c.mac] || {}, o = ov[c.mac] || {};
-				c.host = h.name; c.ips = h.ips || []; c.ip6s = h.ip6s || [];
-				var guess = classify({ mac: c.mac, name: h.name, wifi: c.wifi }, ufp[c.mac] || ufp[c.mac.toLowerCase()]);
+				var us = self.usName(c.mac);
+				c.host = us.name || h.name; c.ips = h.ips || []; c.ip6s = h.ip6s || [];
+				if (us.ip && !c.ips.length && us.ip.indexOf(':') < 0) c.ips = [ us.ip ];
+				if (!c.ips.length) self.noIp++;
+				var guess = classify({ mac: c.mac, name: c.host, wifi: c.wifi }, ufp[c.mac] || ufp[c.mac.toLowerCase()]);
 				c.auto = guess[0]; c.reason = guess[1];
 				c.type = o.icon && ICONS[o.icon] ? o.icon : c.auto;
 				c.custom = !!o.icon;
-				c.label = o.name || h.name || c.ips[0] || c.mac;
+				c.label = o.name || c.host || c.ips[0] || c.mac;
 				c.customName = o.name || '';
 				c.sid = o.sid;
 				total++; if (c.wifi) nwifi++;
@@ -873,7 +888,7 @@ return view.extend({
 	nameOf: function(mac) {
 		var o = this.overrides()[mac] || {}, h = ((this.lastData || {}).hints || {});
 		var hh = h[mac] || h[mac.toLowerCase()] || {};
-		return o.name || hh.name || mac;
+		return o.name || this.usName(mac).name || hh.name || mac;
 	},
 
 	confirmBlock: function(c, g) {

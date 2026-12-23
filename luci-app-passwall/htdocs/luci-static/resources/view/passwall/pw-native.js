@@ -269,7 +269,7 @@
 	function getNativeApplyBtn() {
 		var pa = document.querySelector('form[name="cbi"] .cbi-page-actions') || document.querySelector('.cbi-page-actions');
 		if (!pa) return null;
-		return pa.querySelector('input.cbi-button-apply, button.cbi-button-apply, input[name="cbi.apply"], button[name="cbi.apply"]');
+		return pa.querySelector('input.cbi-button-apply:not([data-pw-extra-apply]), button.cbi-button-apply:not([data-pw-extra-apply]), input[name="cbi.apply"]:not([data-pw-extra-apply]), button[name="cbi.apply"]:not([data-pw-extra-apply])');
 	}
 
 	function getNativeResetBtn() {

@@ -10,9 +10,16 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css')
+		'href': L.resource('view/secbox/custom.css') + '?v=26122'
 	}));
 }
+
+const callSecboxLogs = rpc.declare({
+	object: 'luci.secbox',
+	method: 'read_logs',
+	params: ['lines'],
+	expect: {}
+});
 
 const callLogRead = rpc.declare({
 	object: 'log',
@@ -76,11 +83,11 @@ return view.extend({
 				.filter(entry => {
 					const msgLower = (entry.msg || '').toLowerCase();
 					if (mode === 'firewall') {
-						if (!msgLower.includes('banip/')) return false;
+						if (!msgLower.includes('secbox/')) return false;
 					} else if (mode === 'processing') {
-						if (!msgLower.includes('banip-')) return false;
+						if (!msgLower.includes('secboxd')) return false;
 					} else {
-						if (!msgLower.includes('banip')) return false;
+						if (!msgLower.includes('secbox')) return false;
 					}
 					if (kw && !msgLower.includes(kw)) return false;
 					return true;
@@ -105,9 +112,16 @@ return view.extend({
 		}
 
 		const pollFn = () => {
-			return callLogRead(1000, false, true).then(res => {
-				lastRawLogs = res?.log ?? [];
-				renderFiltered();
+			return L.resolveDefault(callSecboxLogs(1000), null).then(res => {
+				if (res && Array.isArray(res.log)) {
+					lastRawLogs = res.log;
+					renderFiltered();
+					return;
+				}
+				return callLogRead(1000, false, true).then(fallback => {
+					lastRawLogs = fallback?.log ?? [];
+					renderFiltered();
+				});
 			});
 		};
 
@@ -136,10 +150,10 @@ return view.extend({
 					E('textarea', {
 						'id': 'logfile',
 						'class': 'cbi-input-textarea',
-						'style': 'width: 100% !important; box-sizing: border-box !important; height: calc(100vh - 320px); min-height: 460px; resize: none !important; display: block;',
+						'style': 'width: 100% !important; box-sizing: border-box !important; height: calc(100vh - 320px); min-height: 460px; resize: none !important; display: block; white-space: pre-wrap;',
 						'readonly': 'readonly',
 						'spellcheck': 'false',
-						'wrap': 'off'
+						'wrap': 'soft'
 					})
 				])
 			])

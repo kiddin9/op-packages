@@ -2,7 +2,7 @@
 
 LuCI support for SecBox (Network Security & NFTables IP Set Management).
 
-`luci-app-secbox` provides a clean, responsive, and native LuCI web interface for managing banIP and NFTables-based security rules on OpenWrt / ImmortalWrt systems.
+`luci-app-secbox` provides a clean, responsive, and native LuCI web interface for managing [secboxd](https://github.com/permails/secboxd) and `nftables`-based network security rules on OpenWrt systems.
 
 ---
 
@@ -11,7 +11,7 @@ LuCI support for SecBox (Network Security & NFTables IP Set Management).
 - **Real-Time Overview**: High-efficiency dashboard displaying active service status, total element counts, execution time, uplink bindings, and NFT set parameters.
 - **Rule Management**: Dedicated UI views for managing system and user-defined allowlists, blocklists, and custom threat feed sources.
 - **Set Reporting**: Detailed NFT set hit/worst metrics and statistics covering SYN/UDP/ICMP flood mitigations and invalid connection drops.
-- **Dual Log Viewers**: Streamlined log viewers for real-time monitoring of firewall blocks and backend execution tasks.
+- **Unified Log Viewer**: Streamlined real-time log viewer filtering firewall block events and `secboxd` processing logs.
 - **Native OpenWrt Design**: 100% compliant with standard LuCI CBI/JavaScript components, zebra-striped data tables, and dark mode themes.
 
 ---
@@ -20,10 +20,8 @@ LuCI support for SecBox (Network Security & NFTables IP Set Management).
 
 Runtime and build dependencies:
 
-- `banip` (Core backend daemon)
+- `secboxd` ([https://github.com/permails/secboxd](https://github.com/permails/secboxd))
 - `luci-base`
-- `nftables`
-- `kmod-nft-core`
 - `msmtp` (Email notification support)
 
 ---
@@ -37,10 +35,12 @@ Clone the repository into your OpenWrt source tree under the `package/` director
 ```bash
 cd /path/to/openwrt
 
-# Option A: Clone directly into package directory
+# Clone secboxd backend + luci-app-secbox frontend into package/
+git clone https://github.com/permails/secboxd.git package/secboxd
 git clone https://github.com/permails/luci-app-secbox.git package/luci-app-secbox
 
 # Option B: Add to custom feeds (custom.feeds.conf)
+# src-git secboxd https://github.com/permails/secboxd.git
 # src-git secbox https://github.com/permails/luci-app-secbox.git
 ```
 
@@ -76,7 +76,7 @@ make package/luci-app-secbox/compile V=s
 
 The resulting `.ipk` / `.apk` package will be located in:
 ```text
-bin/packages/<architecture>/base/luci-app-secbox_26.11-1_all.ipk
+bin/packages/<architecture>/base/luci-app-secbox_26.12-1_all.ipk
 ```
 
 ---
@@ -86,12 +86,12 @@ bin/packages/<architecture>/base/luci-app-secbox_26.11-1_all.ipk
 Transfer the compiled package to your router and install via `opkg`:
 
 ```bash
-scp bin/packages/<arch>/base/luci-app-secbox_26.11-1_all.ipk root@192.168.1.1:/tmp/
+scp bin/packages/<arch>/base/luci-app-secbox_26.12-1_all.ipk root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 
 # Install package
 opkg update
-opkg install /tmp/luci-app-secbox_26.11-1_all.ipk
+opkg install /tmp/luci-app-secbox_26.12-1_all.ipk
 
 # Clear LuCI index cache
 rm -rf /var/luci-indexcache* /tmp/luci-indexcache* /tmp/luci-modulecache
@@ -118,13 +118,13 @@ luci-app-secbox/
 │   └── luci-static/resources/view/secbox/ # Frontend JavaScript controllers
 │       ├── overview.js                    # Status overview view
 │       ├── settings.js                    # Configuration settings view
-│       ├── allowlist.js                   # Allowlist rule management
-│       ├── blocklist.js                   # Blocklist rule management
+│       ├── allowlist.js                   # Allowlist & domain/DDNS management
+│       ├── blocklist.js                   # Blocklist & domain/DDNS management
+│       ├── custom.css                     # Adaptive Light/Dark LuCI styling
 │       ├── feeds.js                       # Custom threat feed editor
-│       ├── setreport.js                   # NFT set metrics and reporting
-│       ├── firewall_log.js                # Firewall log viewer
-│       ├── processing_log.js              # Processing log viewer
-│       └── logtemplate.js                 # Shared log viewer class
+│       ├── setreport.js                   # NFT set metrics, search, and map
+│       ├── logs.js                        # Unified firewall & daemon log viewer
+│       └── map.html                       # GeoIP map view
 └── po/                                    # Internationalization sources (i18n)
     └── zh_Hans/secbox.po                  # Simplified Chinese localization
 ```
@@ -133,18 +133,24 @@ luci-app-secbox/
 
 ## Configuration
 
-UCI configuration file: `/etc/config/banip`
+UCI configuration file: `/etc/config/secbox`
 
 Supported CLI actions:
 
 ```bash
-/etc/init.d/banip start      # Start security daemon and load NFT sets
-/etc/init.d/banip stop       # Stop daemon and flush active sets
-/etc/init.d/banip restart    # Full restart
-/etc/init.d/banip reload     # Refresh feeds and reload sets
-/etc/init.d/banip report gen # Generate latest set statistics report
-/etc/init.d/banip actual     # Query active uplink and device bindings
+/etc/init.d/secbox start      # Start secboxd and load NFT sets
+/etc/init.d/secbox stop       # Stop secboxd and flush active sets
+/etc/init.d/secbox restart    # Full restart
+/etc/init.d/secbox reload     # Refresh feeds and reload sets
+ubus call luci.secbox status  # Query runtime status, metrics, and uplinks
+ubus call luci.secbox report  # Generate latest NFT set statistics report
 ```
+
+---
+
+## Acknowledgments
+
+SecBox (`luci-app-secbox` and `secboxd`) is inspired by and refactored from the OpenWrt **banIP** project ([openwrt/packages/net/banip](https://github.com/openwrt/packages/tree/master/net/banip)). Special thanks to **Dirk Brenken (dibdot)** and all banIP contributors for their pioneering design and open-source foundation.
 
 ---
 

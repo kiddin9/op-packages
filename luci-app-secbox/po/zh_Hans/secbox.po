@@ -665,7 +665,7 @@ msgid "Set Split Size"
 msgstr "设置分割尺寸"
 
 msgid "Set details"
-msgstr "集详情"
+msgstr "各名单详情"
 
 msgid "Set the NFT chain priority within the SecBox table, lower values means higher priority."
 msgstr "设置 SecBox 表格中的 NFT 链优先级，较低的值表示较高的优先级。"
@@ -1325,7 +1325,7 @@ msgid "Blocked Packets & Auto-added IPs"
 msgstr "攻击拦截与自动添加"
 
 msgid "Top Sets (Most Hits)"
-msgstr "命中最多集合"
+msgstr "命中最多名单"
 
 msgid "Auto-added to Allowlist"
 msgstr "自动添加至白名单"
@@ -1337,7 +1337,7 @@ msgid "Hits"
 msgstr "命中数"
 
 msgid "Worst Sets (Least Hits)"
-msgstr "最少命中集合"
+msgstr "最少命中名单"
 
 msgid "Elements"
 msgstr "规则条目"
@@ -1441,8 +1441,8 @@ msgstr "NFT 版本"
 msgid "Set Expiry"
 msgstr "集合过期时间"
 
-msgid "Waiting for WAN connection..."
-msgstr "等待 WAN 拨号连接..."
+msgid "Waiting for WAN"
+msgstr "等待 WAN 联网"
 
 msgid "Not run yet"
 msgstr "尚未运行"
@@ -1462,8 +1462,8 @@ msgstr "禁用服务"
 msgid "SecBox service is enabled and will start automatically once WAN is connected."
 msgstr "SecBox 服务已启用，将在 WAN 口连接后自动启动。"
 
-msgid "Not Ready (Check Logs)"
-msgstr "未就绪（请查看处理日志）"
+msgid "Not Ready"
+msgstr "未就绪"
 
 msgid "Service inactive"
 msgstr "服务未激活"
@@ -1511,7 +1511,7 @@ msgid "Not generated yet"
 msgstr "尚未生成"
 
 msgid "No Set statistics available yet."
-msgstr "暂无集合命中统计数据，请点击“刷新”生成报告。"
+msgstr "暂无命中统计数据，开启防护后将自动实时更新。"
 
 msgid "No Set details available yet."
 msgstr "暂无集合详情数据。"
@@ -1527,3 +1527,1308 @@ msgstr "无效的 IP、CIDR 或域名格式。"
 
 msgid "Collecting Set content, please wait..."
 msgstr "正在收集集合内容，请稍候..."
+
+msgid "Active WAN Uplinks (RAM only)"
+msgstr "活动 WAN 上行地址（仅内存）"
+
+msgid "Added \"%s\" to allowlist and reloaded."
+msgstr "已将 \"%s\" 添加到白名单并重载。"
+
+msgid "Added \"%s\" to blocklist and reloaded."
+msgstr "已将 \"%s\" 添加到黑名单并重载。"
+
+msgid "Allowlist saved and SecBox reloaded successfully!"
+msgstr "白名单已保存，SecBox 已成功重载！"
+
+msgid "Allowlist synced."
+msgstr "白名单已同步。"
+
+msgid "Blocklist saved and SecBox reloaded successfully!"
+msgstr "黑名单已保存，SecBox 已成功重载！"
+
+msgid "Blocklist synced."
+msgstr "黑名单已同步。"
+
+msgid "Currently no blocked entries."
+msgstr "当前没有被拦截的条目。"
+
+msgid "Custom DNS Resolver"
+msgstr "自定义 DNS 解析器"
+
+msgid "DDNS Refresh Interval"
+msgstr "动态域名刷新间隔"
+
+msgid "Dynamic domains refreshed."
+msgstr "动态域名已刷新。"
+
+msgid "Failed to execute action \"%s\": %s"
+msgstr "执行操作 \"%s\" 失败：%s"
+
+msgid "Failed to update list."
+msgstr "更新列表失败。"
+
+msgid "Format invalid: \"%s\" is not a valid IP, CIDR, MAC, MAC+IP, or domain."
+msgstr "格式无效：\"%s\" 不是有效的 IP、CIDR、MAC、MAC+IP 或域名。"
+
+msgid "Invalid format or duplicate entry."
+msgstr "格式无效或条目重复。"
+
+msgid "Log Sliding Window"
+msgstr "日志滑动时间窗口"
+
+msgid "Log and count matched allowlist traffic in Allowlist Only mode."
+msgstr "在仅白名单模式下记录并统计匹配的白名单流量。"
+
+msgid "Manage locally blocked IP addresses, CIDR ranges, MAC addresses or dynamic domains."
+msgstr "管理本地拦截的 IP 地址、CIDR 网段、MAC 地址或动态域名。"
+
+msgid "Manage trusted local devices, subnets and dynamic domains that will never be blocked by SecBox."
+msgstr "管理受信任的本地设备、子网和动态域名，SecBox 将永不拦截这些目标。"
+
+msgid "Monitor Allowed Traffic"
+msgstr "监控放行流量"
+
+msgid "Next"
+msgstr "下一页"
+
+msgid "No custom allowlist entries yet."
+msgstr "暂无自定义白名单条目。"
+
+msgid "No elements in this set."
+msgstr "此集合中暂无条目。"
+
+msgid "No matching entries found in active SecBox sets."
+msgstr "在当前活动的 SecBox 集合中未找到匹配条目。"
+
+msgid "Optional DNS server IP used for dynamic domain lookups (e.g. 1.1.1.1 or 223.5.5.5)."
+msgstr "用于动态域名解析的可选 DNS 服务器 IP（例如 1.1.1.1 或 223.5.5.5）。"
+
+msgid "Periodic interval in seconds to re-resolve dynamic domains in allowlist and blocklist without writing to flash."
+msgstr "定期重新解析白名单和黑名单中动态域名的间隔（秒），不写入闪存。"
+
+msgid "Previous"
+msgstr "上一页"
+
+msgid "Refresh DDNS"
+msgstr "刷新动态域名"
+
+msgid "Search failed."
+msgstr "搜索失败。"
+
+msgid "Search rules..."
+msgstr "搜索规则..."
+
+msgid "SecBox service action \"%s\" executed successfully."
+msgstr "SecBox 服务操作 \"%s\" 执行成功。"
+
+msgid "Successfully added \"%s\" to %s and reloaded!"
+msgstr "已成功将 \"%s\" 添加到 %s 并重载！"
+
+msgid "Time window in seconds for counting failed attempts per IP."
+msgstr "用于统计单个 IP 失败尝试次数的时间窗口（秒）。"
+
+msgid "e.g. 192.168.1.100, 10.0.0.0/24, or ddns.example.com"
+msgstr "例如 192.168.1.100、10.0.0.0/24 或 ddns.example.com"
+
+msgid "-- auto --"
+msgstr "-- 自动 --"
+
+msgid "-- none --"
+msgstr "-- 无 --"
+
+msgid "-10 (High)"
+msgstr "-10（高）"
+
+msgid "-20 (Highest)"
+msgstr "-20（最高）"
+
+msgid "0 (Disabled)"
+msgstr "0（禁用）"
+
+msgid "0 (Normal)"
+msgstr "0（正常）"
+
+msgid "1 attempt (Strict)"
+msgstr "1 次（严格）"
+
+msgid "1 day"
+msgstr "1 天"
+
+msgid "1 hour"
+msgstr "1 小时"
+
+msgid "1 minute"
+msgstr "1 分钟"
+
+msgid "10 (Low)"
+msgstr "10（低）"
+
+msgid "10 attempts"
+msgstr "10 次"
+
+msgid "10 minutes"
+msgstr "10 分钟"
+
+msgid "19 (Lowest)"
+msgstr "19（最低）"
+
+msgid "3 attempts (Recommended)"
+msgstr "3 次（推荐）"
+
+msgid "30 minutes"
+msgstr "30 分钟"
+
+msgid "5 attempts"
+msgstr "5 次"
+
+msgid "5 minutes (Recommended)"
+msgstr "5 分钟（推荐）"
+
+msgid "6 hours"
+msgstr "6 小时"
+
+msgid "7 days (Recommended)"
+msgstr "7 天（推荐）"
+
+msgid "AFRINIC - Africa"
+msgstr "AFRINIC - 非洲"
+
+msgid "APNIC - Asia-Pacific"
+msgstr "APNIC - 亚太地区"
+
+msgid "ARIN - North America"
+msgstr "ARIN - 北美地区"
+
+msgid "Account profile name configured in /etc/msmtprc."
+msgstr "在 /etc/msmtprc 中配置的账号配置名称。"
+
+msgid "Active Threat Feeds"
+msgstr "已启用威胁订阅源"
+
+msgid "Alerts & Logs"
+msgstr "告警与日志"
+
+msgid "Allowlist-Only Mode"
+msgstr "仅白名单模式"
+
+msgid "Always Allow Protocol/Ports"
+msgstr "始终放行协议/端口"
+
+msgid "Auto-Allow Local Domains & Uplinks"
+msgstr "自动放行本地解析域名与上行 IP"
+
+msgid "Auto-Ban & Statistics"
+msgstr "自动封禁与统计"
+
+msgid "Auto-Ban Duration"
+msgstr "自动封禁时长"
+
+msgid "Auto-Block Entire Subnet (RDAP)"
+msgstr "自动封禁整个子网（RDAP）"
+
+msgid "Auto-Block Suspicious IPs"
+msgstr "自动封禁可疑 IP"
+
+msgid "Auto-Detect WAN Interfaces"
+msgstr "自动检测 WAN 接口"
+
+msgid "Automatic Allow/Block Behavior"
+msgstr "自动放行与封禁策略"
+
+msgid "Automatically block brute-force attackers in RAM with zero flash wear, and track hit statistics."
+msgstr "在内存中自动封禁暴力破解攻击者（零闪存磨损），并记录拦截命中统计。"
+
+msgid "Automatically block resolved blocklist domains and repeated attackers in RAM."
+msgstr "在内存中自动拦截黑名单解析域名及高频攻击者 IP。"
+
+msgid "Automatically detect WAN interfaces and keep dynamic domain (DDNS) rules up to date in RAM."
+msgstr "自动识别 WAN 接口，并在内存中保持动态域名（DDNS）解析最新。"
+
+msgid "Automatically trust resolved allowlist domains and local WAN uplink IPs in RAM."
+msgstr "在内存中自动信任白名单解析域名及本机 WAN 上行 IP。"
+
+msgid "Base Working Directory"
+msgstr "基础工作目录"
+
+msgid "Basic Protection"
+msgstr "基础防护"
+
+msgid "Block IP allocations by Regional Internet Registry."
+msgstr "按区域互联网注册机构（RIR）拦截 IP 地址段。"
+
+msgid "Block IP ranges belonging to specific Autonomous System Numbers (e.g. 15169)."
+msgstr "拦截属于特定自治系统号（ASN）的 IP 段（例如 15169）。"
+
+msgid "Block Statistics"
+msgstr "拦截统计"
+
+msgid "Blocked ASNs"
+msgstr "拦截的 ASN"
+
+msgid "Blocked Countries"
+msgstr "拦截的国家/地区"
+
+msgid "Blocked Regions (RIR)"
+msgstr "拦截的区域（RIR）"
+
+msgid "Blocklist Feeds"
+msgstr "威胁黑名单订阅源"
+
+msgid "Brute-Force Threshold"
+msgstr "防爆破触发次数"
+
+msgid "Bypass blocking for specific protocol and ports on WAN (e.g. tcp 80 443)."
+msgstr "在 WAN 侧放行指定协议与端口，不受拦截规则影响（如 tcp 80 443）。"
+
+msgid "CLI tool used to fetch external threat feeds."
+msgstr "用于拉取外部威胁订阅源的命令行工具。"
+
+msgid "CPU scheduling priority for SecBox background tasks."
+msgstr "SecBox 后台任务的 CPU 调度优先级。"
+
+msgid "Choose which firewall chains record blocked or suspicious packets to system logs."
+msgstr "选择将哪些防火墙链路的拦截或可疑数据包写入系统日志。"
+
+msgid "Click to inspect nftables parameters, system hardware & runtime flags"
+msgstr "点击展开查看 nftables 引擎参数、硬件信息与运行标志位"
+
+msgid "Control how SecBox automatically handles local uplinks and suspicious IPs."
+msgstr "控制 SecBox 如何自动处理本机上行地址和可疑 IP。"
+
+msgid "Core Switch & Mode"
+msgstr "核心开关与防护模式"
+
+msgid "Count blocked packets per rule for the Block Statistics page and GeoIP Map."
+msgstr "统计每条规则的拦截数据包数量，用于“拦截统计”页和 GeoIP 地图。"
+
+msgid "Custom Logfile Path"
+msgstr "自定义日志文件路径"
+
+msgid "Custom subject line for SecBox notification e-mails."
+msgstr "SecBox 告警邮件的自定义主题。"
+
+msgid "DNS & Download Engine"
+msgstr "DNS 与下载引擎参数"
+
+msgid "Debug & Remote Logging"
+msgstr "调试与远程日志"
+
+msgid "Destination e-mail address for SecBox reports."
+msgstr "接收 SecBox 状态报告的目标邮箱。"
+
+msgid "Detection Time Window"
+msgstr "检测时间窗口"
+
+msgid "Disable SSL certificate checks during feed downloads."
+msgstr "下载订阅源时跳过 SSL 证书校验。"
+
+msgid "Drop packets with spoofed or martian source addresses."
+msgstr "拦截从外网发来、却假冒成内网（如 192.168.x.x）或保留地址的欺骗数据包。"
+
+msgid "E-Mail Notifications"
+msgstr "邮件通知"
+
+msgid "E-Mail Subject"
+msgstr "邮件主题"
+
+msgid "Emit detailed diagnostic messages to system log."
+msgstr "向系统日志输出详细的诊断调试信息。"
+
+msgid "Enable BCP38 Spoof Protection"
+msgstr "启用 BCP38 防伪造保护"
+
+msgid "Enable E-Mail Notification"
+msgstr "启用邮件通知"
+
+msgid "Enable Hit Counters"
+msgstr "启用拦截计数统计"
+
+msgid "Enable Remote Log Receiver"
+msgstr "启用远程日志接收"
+
+msgid "Enable SecBox Protection"
+msgstr "启用 SecBox 防护"
+
+msgid "Enable protection and choose whether to block known threats or allow only trusted targets."
+msgstr "开启安全防护，并选择拦截已知威胁或仅放行受信任目标。"
+
+msgid "Engine & System Details"
+msgstr "底层引擎与系统详情"
+
+msgid "Entire Subnet"
+msgstr "整个子网"
+
+msgid "Every 1 hour"
+msgstr "每 1 小时"
+
+msgid "Every 1 minute"
+msgstr "每 1 分钟"
+
+msgid "Every 15 minutes"
+msgstr "每 15 分钟"
+
+msgid "Every 5 minutes (Recommended)"
+msgstr "每 5 分钟（推荐）"
+
+msgid "Expert parameters for DNS, download behavior, nftables internals, and resource limits. Default values work well for most routers."
+msgstr "面向高级用户的 DNS、下载器、nftables 底层及资源限制参数；大多数路由器保持默认即可。"
+
+msgid "External URLs containing trusted IPs or domains to always allow."
+msgstr "包含受信任 IP 或域名的外部白名单 URL。"
+
+msgid "Extra delay in seconds before SecBox starts processing."
+msgstr "SecBox 启动前的额外延迟时间（秒）。"
+
+msgid "Failed login attempts from the same IP before temporary auto-ban."
+msgstr "同一 IP 在窗口期内登录失败多少次后触发临时自动封禁。"
+
+msgid "Failed to refresh DDNS: %s"
+msgstr "刷新动态域名失败：%s"
+
+msgid "Feeds & GeoIP"
+msgstr "订阅与地区"
+
+msgid "Firewall Event Logging"
+msgstr "防火墙事件日志"
+
+msgid "Force Bidirectional Feeds"
+msgstr "强制双向拦截订阅源"
+
+msgid "Force Inbound-Only Feeds"
+msgstr "强制仅入站订阅源"
+
+msgid "Force Outbound-Only Feeds"
+msgstr "强制仅出站订阅源"
+
+msgid "From address for notification e-mails."
+msgstr "通知邮件的发件人地址。"
+
+msgid "How long auto-banned IPs remain blocked in RAM before expiring automatically."
+msgstr "自动封禁的 IP 在内存中保留的时间，到期后自动解除。"
+
+msgid "How often SecBox re-resolves dynamic domains in allowlist/blocklist without writing to flash."
+msgstr "SecBox 在内存中重新解析黑白名单动态域名的频率（不写入闪存）。"
+
+msgid "ICMP DoS Threshold (pps)"
+msgstr "ICMP 防泛洪阈值（pps）"
+
+msgid "IPv4 Protection"
+msgstr "IPv4 防护"
+
+msgid "IPv6 Protection"
+msgstr "IPv6 防护"
+
+msgid "Inbound Block Action"
+msgstr "入站拦截动作"
+
+msgid "LACNIC - Latin America & Caribbean"
+msgstr "LACNIC - 拉美与加勒比地区"
+
+msgid "Limit CPU cores used during feed processing to save RAM."
+msgstr "限制处理订阅源时使用的 CPU 核心数以节省内存。"
+
+msgid "Limit which uplink addresses are automatically trusted."
+msgstr "限制自动信任本机上行地址的范围。"
+
+msgid "Log Inbound Blocks"
+msgstr "记录入站拦截"
+
+msgid "Log Monitor Depth"
+msgstr "日志扫描深度"
+
+msgid "Log Outbound Blocks"
+msgstr "记录出站拦截"
+
+msgid "Log Prerouting Events"
+msgstr "记录预路由拦截"
+
+msgid "Log and count matched allowlist traffic while in Allowlist-Only mode."
+msgstr "在仅白名单模式下记录并统计命中的放行流量。"
+
+msgid "Log blocked incoming packets on WAN-Input and WAN-Forward."
+msgstr "记录 WAN 入站和转发链中被拦截的数据包。"
+
+msgid "Log blocked outgoing packets from LAN devices."
+msgstr "记录局域网设备出站时被拦截的数据包。"
+
+msgid "Manage core protection rules, threat feeds, and advanced firewall parameters."
+msgstr "管理核心防护规则、威胁订阅源与高级防火墙参数。"
+
+msgid "Manual IPv4 Interfaces"
+msgstr "手动指定 IPv4 接口"
+
+msgid "Manual IPv6 Interfaces"
+msgstr "手动指定 IPv6 接口"
+
+msgid "Manual WAN Devices"
+msgstr "手动指定 WAN 设备"
+
+msgid "Master switch for the SecBox firewall daemon."
+msgstr "SecBox 防火墙守护进程总开关。"
+
+msgid "Maximum file descriptors for handling large split sets."
+msgstr "处理大型分片集合时允许的最大文件描述符数量。"
+
+msgid "NFT Log Burst Limit"
+msgstr "NFT 日志突发上限"
+
+msgid "NFT Log Rate Limit (/s)"
+msgstr "NFT 日志速率限制（/秒）"
+
+msgid "Network & Dynamic Domains"
+msgstr "网络接口与动态域名"
+
+msgid "Network & Uplinks"
+msgstr "网络接口与上行地址"
+
+msgid "Network interfaces whose up event triggers SecBox startup."
+msgstr "当这些网络接口上线时自动触发 SecBox 启动。"
+
+msgid "Number of recent log lines inspected for brute-force detection (0 to disable)."
+msgstr "用于防爆破检测的最近日志行数（设为 0 则关闭）。"
+
+msgid "Optional DNS server IP for dynamic domain lookups (e.g. 1.1.1.1 or 223.5.5.5)."
+msgstr "用于动态域名解析的可选 DNS 服务器 IP（例如 1.1.1.1 或 223.5.5.5）。"
+
+msgid "Override download flags; output flag (-o / -O) must be last."
+msgstr "覆盖默认下载参数；输出参数（-o / -O）必须位于最后。"
+
+msgid "Process Nice Level"
+msgstr "进程优先级（Nice）"
+
+msgid "Protect IPv4 WAN traffic."
+msgstr "为 IPv4 WAN 流量启用防护。"
+
+msgid "Protect IPv6 WAN traffic."
+msgstr "为 IPv6 WAN 流量启用防护。"
+
+msgid "Query RDAP and block the entire subnet of a suspicious IP."
+msgstr "通过 RDAP 查询可疑 IP 归属并封禁其所属整个子网。"
+
+msgid "RIPE - Europe, Middle East & Central Asia"
+msgstr "RIPE - 欧洲、中东与中亚"
+
+msgid "Read logs from a custom file instead of logread."
+msgstr "从指定文件读取日志，代替默认的 logread。"
+
+msgid "Recipient Address"
+msgstr "收件人邮箱"
+
+msgid "Recommended. Automatically detect WAN devices and IPv4/IPv6 interfaces."
+msgstr "推荐开启，自动识别 WAN 设备及 IPv4/IPv6 接口。"
+
+msgid "Refreshing dynamic domains..."
+msgstr "正在刷新动态域名解析..."
+
+msgid "Regular expressions matched against system logs to detect failed logins."
+msgstr "用于从系统日志中识别登录失败事件的正则表达式。"
+
+msgid "Remote Allowlist URLs"
+msgstr "远程白名单订阅 URL"
+
+msgid "Remote Log Token"
+msgstr "远程日志令牌"
+
+msgid "Remove duplicate IP entries across active sets."
+msgstr "对各活动集合中的重复 IP 条目进行去重。"
+
+msgid "Requires msmtp to be configured on the router."
+msgstr "需先在路由器上配置好 msmtp 发信服务。"
+
+msgid "Reset Feed Port/Proto Filters"
+msgstr "重置订阅源端口/协议限制"
+
+msgid "Retry count on feed download failure (not supported by uclient-fetch)."
+msgstr "订阅源下载失败时的重试次数（uclient-fetch 不支持）。"
+
+msgid "SYN Flood Threshold (pps)"
+msgstr "SYN 泛洪阈值（pps）"
+
+msgid "Select WAN network device(s) manually when Auto-Detect is off."
+msgstr "关闭自动检测时，手动选择需要防护的 WAN 物理设备。"
+
+msgid "Select external threat feeds, countries, or ASNs to block. Changes require a service reload."
+msgstr "选择需要拦截的外部威胁源、国家/地区或 ASN，修改后需重载服务生效。"
+
+msgid "Select logical IPv4 WAN interface(s) when Auto-Detect is off."
+msgstr "关闭自动检测时，手动选择需要防护的 IPv4 WAN 接口。"
+
+msgid "Select logical IPv6 WAN interface(s) when Auto-Detect is off."
+msgstr "关闭自动检测时，手动选择需要防护的 IPv6 WAN 接口。"
+
+msgid "Send summary reports via msmtp when SecBox reloads or updates."
+msgstr "SecBox 重载或更新时通过 msmtp 发送摘要报告。"
+
+msgid "Sender Address"
+msgstr "发件人邮箱"
+
+msgid "Service is not active."
+msgstr "服务当前未运行。"
+
+msgid "Set Optimization Policy"
+msgstr "集合优化策略"
+
+msgid "Show geographic locations of blocked IPs (requires Hit Counters and external map tiles)."
+msgstr "展示被拦截 IP 的地理位置分布（需开启计数统计并联网加载地图瓦片）。"
+
+msgid "Single IP Only"
+msgstr "仅单个 IP"
+
+msgid "Skip Deduplication for Feeds"
+msgstr "跳过订阅源去重"
+
+msgid "Skip SSL Verification"
+msgstr "跳过 SSL 证书校验"
+
+msgid "Split ASN Sets"
+msgstr "按 ASN 拆分集合"
+
+msgid "Split Country Sets"
+msgstr "按国家/地区拆分集合"
+
+msgid "Split external sets every N members to reduce peak RAM usage."
+msgstr "每 N 条规则拆分一次外部集合，以降低内存峰值占用。"
+
+msgid "Store each selected ASN in its own nftables Set."
+msgstr "为每个选中的 ASN 单独建立 nftables 集合。"
+
+msgid "Store each selected country in its own nftables Set for per-country statistics."
+msgstr "为每个选中的国家/地区单独建立 nftables 集合，便于分地区统计。"
+
+msgid "Strict mode: block all external traffic except entries in your Allowlist."
+msgstr "严格模式：除白名单内的目标外，拦截所有外部访问流量。"
+
+msgid "System Resources & Directories"
+msgstr "系统资源与目录路径"
+
+msgid "Time window for counting failed attempts per IP."
+msgstr "统计单个 IP 失败尝试次数的时间窗口。"
+
+msgid "Trigger Delay (s)"
+msgstr "触发延迟（秒）"
+
+msgid "UDP Flood Threshold (pps)"
+msgstr "UDP 泛洪阈值（pps）"
+
+msgid "Uplink Auto-Allow Scope"
+msgstr "上行地址自动放行范围"
+
+msgid "Watched Log Patterns"
+msgstr "监控日志匹配规则"
+
+msgid "Worker CPU Cores"
+msgstr "工作 CPU 核心数"
+
+msgid "drop (Silent)"
+msgstr "drop（静默丢弃）"
+
+msgid "msmtp Profile"
+msgstr "msmtp 配置文件"
+
+msgid "nftables Table, Chain & DoS Safeguards"
+msgstr "nftables 表、链与防 DoS 参数"
+
+msgid "nftables hook priority (lower values execute earlier)."
+msgstr "规则生效优先级，数值越小越先于系统普通防火墙执行。"
+
+msgid "reject (Active)"
+msgstr "reject（主动拒绝）"
+
+msgid "Add Domain"
+msgstr "添加域名"
+
+msgid "Add Static IP / Subnet / MAC"
+msgstr "添加静态 IP / 网段 / MAC"
+
+msgid "Added dynamic domain \"%s\" to allowlist."
+msgstr "已将动态域名 \"%s\" 添加到白名单。"
+
+msgid "Added dynamic domain \"%s\" to blocklist."
+msgstr "已将动态域名 \"%s\" 添加到黑名单。"
+
+msgid "Address / Subnet / MAC"
+msgstr "地址 / 网段 / MAC"
+
+msgid "Currently no static blocked entries."
+msgstr "当前没有静态黑名单条目。"
+
+msgid "Dynamic Domain"
+msgstr "动态域名"
+
+msgid "Dynamic Domains (DDNS)"
+msgstr "动态域名（DDNS）"
+
+msgid "Manage blocked dynamic domains, IP addresses, subnets, and MAC addresses."
+msgstr "管理拦截的动态域名、IP 地址、子网及 MAC 地址。"
+
+msgid "Manage trusted dynamic domains, local devices, and subnets that will never be blocked by SecBox."
+msgstr "管理受信任的动态域名、本地设备及子网，SecBox 将永不拦截这些目标。"
+
+msgid "No custom static allowlist entries yet."
+msgstr "暂无自定义静态白名单条目。"
+
+msgid "No dynamic domains blocked yet. Add a domain above to track and block its changing IPs automatically."
+msgstr "暂未添加黑名单动态域名。在上方添加域名即可自动追踪并拦截其变化的 IP。"
+
+msgid "No dynamic domains configured. Add a domain above to keep its resolved IPs automatically updated in RAM."
+msgstr "暂未配置白名单动态域名。在上方添加域名即可在内存中自动保持其解析 IP 最新。"
+
+msgid "Optional comment (e.g. Home DDNS)"
+msgstr "可选备注（例如：家庭 DDNS）"
+
+msgid "Optional comment (e.g. Tracker Domain)"
+msgstr "可选备注（例如：追踪域名）"
+
+msgid "Pending resolution..."
+msgstr "等待解析..."
+
+msgid "Please enter a valid domain name (e.g. ads.example.com)."
+msgstr "请输入有效的域名（例如 ads.example.com）。"
+
+msgid "Please enter a valid domain name (e.g. home.example.com)."
+msgstr "请输入有效的域名（例如 home.example.com）。"
+
+msgid "Resolved IPs (RAM)"
+msgstr "当前解析 IP（内存）"
+
+msgid "Static Allowlist Rules"
+msgstr "静态白名单规则"
+
+msgid "Static Blocklist Rules"
+msgstr "静态黑名单规则"
+
+msgid "e.g. 192.168.1.100, 10.0.0.0/24, or AA:BB:CC:DD:EE:FF"
+msgstr "例如 192.168.1.100、10.0.0.0/24 或 AA:BB:CC:DD:EE:FF"
+
+msgid "e.g. 198.51.100.1, 203.0.113.0/24, or AA:BB:CC:DD:EE:FF"
+msgstr "例如 198.51.100.1、203.0.113.0/24 或 AA:BB:CC:DD:EE:FF"
+
+msgid "e.g. ads.example.com"
+msgstr "例如 ads.example.com"
+
+msgid "e.g. home.example.com"
+msgstr "例如 home.example.com"
+
+msgid "Every 5 minutes"
+msgstr "每 5 分钟"
+
+msgid "Every 10 minutes (Recommended)"
+msgstr "每 10 分钟（推荐）"
+
+msgid "Auto-refreshes every 10 min in RAM"
+msgstr "后台每 10 分钟自动刷新（内存）"
+
+msgid "Network Interfaces"
+msgstr "网络接口"
+
+msgid "Automatically detect WAN interfaces for protection."
+msgstr "自动识别需要防护的 WAN 网络接口。"
+
+msgid "Threat Feeds & GeoIP"
+msgstr "威胁订阅与地理拦截"
+
+msgid "Standard Block Mode"
+msgstr "常规拦截模式"
+
+msgid "Policy & Priority"
+msgstr "策略与优先级"
+
+msgid "Flood Limits (ICMP / SYN / UDP)"
+msgstr "防泛洪限流 (ICMP/SYN/UDP)"
+
+msgid "Log Level & Rate Limit"
+msgstr "日志级别与限速"
+
+msgid "Reload Rules"
+msgstr "重载规则"
+
+msgid "Reloading local rules..."
+msgstr "正在重载本地规则..."
+
+msgid "SecBox rules reloaded."
+msgstr "SecBox 规则已重载。"
+
+msgid "Failed to reload rules: %s"
+msgstr "重载规则失败：%s"
+
+msgid "Allowlist Entries"
+msgstr "白名单条目"
+
+msgid "%d dynamic"
+msgstr "含动态域名 %d 条"
+
+msgid "%d active in firewall"
+msgstr "防火墙已生效 %d 条"
+
+msgid "Not loaded"
+msgstr "尚未加载"
+
+msgid "Blocked Hits"
+msgstr "拦截命中"
+
+msgid "%d auto-banned in RAM"
+msgstr "内存自动封禁 %d 个"
+
+msgid "Waiting for service start"
+msgstr "等待启用防护"
+
+msgid "CPU Usage"
+msgstr "CPU 使用率"
+
+msgid "Memory Usage"
+msgstr "RAM使用率"
+
+msgid "secboxd Usage"
+msgstr "secboxd 资源占用"
+
+msgid "Cores"
+msgstr "核"
+
+msgid "RAM"
+msgstr "内存"
+
+msgid "SecBox Service"
+msgstr "SecBox服务"
+
+msgid "Network Status"
+msgstr "网络状态"
+
+msgid "Egress IPv4"
+msgstr "出口 IPv4"
+
+msgid "Egress IPv6"
+msgstr "出口 IPv6"
+
+msgid "LAN Address"
+msgstr "LAN 地址"
+
+msgid "Firewall Engine (nftables)"
+msgstr "防火墙引擎参数 (nftables)"
+
+msgid "Parameter"
+msgstr "参数项"
+
+msgid "Active Value"
+msgstr "当前配置值"
+
+msgid "Role & Meaning"
+msgstr "机制与作用说明"
+
+msgid "Set Optimization"
+msgstr "集合内存策略"
+
+msgid "Controls nftables Set data structures in RAM: \"memory\" saves RAM for large IP sets, while \"performance\" optimizes lookup speed."
+msgstr "控制内存中 IP 集合（Set）的存储结构：memory 优先节省路由器 RAM（适合大名单），performance 优先高速查找匹配。"
+
+msgid "Hook Priority"
+msgstr "钩子执行优先级"
+
+msgid "Netfilter hook execution order (lower runs earlier). Traffic is filtered before standard fw4 rules to reduce conntrack overhead."
+msgstr "Netfilter 数据包钩子执行顺序（数值越小越优先）；比常规 fw4 规则更早拦截恶意包，降低连接追踪（conntrack）负载。"
+
+msgid "Auto-Ban TTL"
+msgstr "动态封禁有效期"
+
+msgid "In-memory lifetime (TTL) for auto-banned IPs from log detection; entries expire automatically without wearing flash storage."
+msgstr "日志防爆破自动拉黑 IP 在内核内存集合中的存活时间（TTL），到期自动释放，避免永久写入闪存。"
+
+msgid "WAN Flood Guard"
+msgstr "WAN 防泛洪限流"
+
+msgid "Inbound WAN packet-rate caps (packets/sec) to mitigate ping, SYN scan, and UDP flood bursts (0 disables the safeguard)."
+msgstr "外网入站每秒异常报文速率上限（pps），超过即丢弃，用于抵御 Ping、SYN 半连接扫描与 UDP 泛洪冲击（0 为关闭）。"
+
+msgid "Kernel Log Limit"
+msgstr "内核日志与限速"
+
+msgid "Syslog severity level and token-bucket rate limit for firewall logs, preventing log buffer exhaustion during heavy scans."
+msgstr "记录防火墙拦截事件的 syslog 等级与令牌桶写入限速，防止高频扫描刷屏占满系统日志缓冲区。"
+
+msgid "memory saves RAM for large sets; performance prioritizes lookup speed."
+msgstr "memory 省内存适合大名单，performance 优先提升匹配速度。"
+
+msgid "Lower runs first; filters before fw4 to save conntrack overhead."
+msgstr "数值越小越先执行；比系统自带防火墙更早拦截恶意流量，减少路由器负担。"
+
+msgid "In-memory TTL for auto-banned IPs; expires cleanly without flash wear."
+msgstr "自动封禁 IP 在内存中的有效时长，到期自动解封，不写入也不损耗闪存。"
+
+msgid "WAN inbound packet-rate caps per second (0 disables)."
+msgstr "每秒允许外网异常冲击包通过的上限，超出即拦截（设为 0 表示不限制）。"
+
+msgid "Syslog level and rate cap to prevent log buffer flooding."
+msgstr "防火墙拦截日志的记录级别与写入频率上限，防止攻击时日志刷屏拖慢系统。"
+
+msgid "Domains & DDNS"
+msgstr "域名与 DDNS"
+
+msgid "Domain"
+msgstr "域名"
+
+msgid "Supports DDNS · auto-refreshes every 10 min in RAM"
+msgstr "支持动态域名 (DDNS)，每 10 分钟在内存中自动刷新解析"
+
+msgid "Manage trusted domains (incl. DDNS), local devices, and subnets that will never be blocked by SecBox."
+msgstr "管理受信任的域名（含 DDNS）、本地设备及子网，SecBox 将永不拦截这些目标。"
+
+msgid "Manage blocked domains (incl. DDNS), IP addresses, subnets, and MAC addresses."
+msgstr "管理拦截的域名（含 DDNS）、IP 地址、子网及 MAC 地址。"
+
+msgid "No allowlisted domains configured yet. Supports both static domains and DDNS."
+msgstr "暂未添加白名单域名。支持普通域名与动态域名（DDNS），解析后将在内存中自动保鲜。"
+
+msgid "No blocked domains yet. Supports both static domains and DDNS."
+msgstr "暂未添加黑名单域名。支持普通域名与动态域名（DDNS），解析后自动拦截对应 IP。"
+
+msgid "Added domain \"%s\" to allowlist."
+msgstr "已将域名 \"%s\" 添加到白名单。"
+
+msgid "Added domain \"%s\" to blocklist."
+msgstr "已将域名 \"%s\" 添加到黑名单。"
+
+msgid "Feed Auto-Refresh Interval"
+msgstr "订阅源自动刷新周期"
+
+msgid "How often SecBox re-downloads selected threat feeds, GeoIP countries, and ASNs into RAM."
+msgstr "定期将威胁订阅源、国家/地区与 ASN 列表重新拉取到内存缓存的时间间隔。"
+
+msgid "Every 6 hours"
+msgstr "每 6 小时"
+
+msgid "Every 12 hours"
+msgstr "每 12 小时"
+
+msgid "Every 24 hours"
+msgstr "每 24 小时"
+
+msgid "Feed Auth Key"
+msgstr "订阅源认证密钥 (Auth Key)"
+
+msgid "Optional API key replacing {authkey} in ThreatFox or URLhaus feed URLs."
+msgstr "可选 API 密钥，用于替换 ThreatFox 或 URLhaus 订阅 URL 中的 {authkey} 占位符。"
+
+msgid "Memory Cache & Set Optimization"
+msgstr "内存缓存与集合优化"
+
+msgid "Batch size when loading large external IP sets into nftables."
+msgstr "将大型外部 IP 列表分批写入 nftables 时的单批条目数。"
+
+msgid "Base Cache Directory"
+msgstr "缓存基准目录"
+
+msgid "RAM directory for feed cache (/tmp, /var, or /mnt)."
+msgstr "用于存放订阅源缓存的目录（建议保持 /tmp 内存目录）。"
+
+msgid "Auto-Blocked IPs (RAM)"
+msgstr "自动封禁 IP（内存）"
+
+msgid "Temporary brute-force bans"
+msgstr "防爆破临时封禁，到期自动释放"
+
+msgid "Remaining TTL"
+msgstr "剩余封禁时间"
+
+msgid "Unblock"
+msgstr "解封"
+
+msgid "Unblocked \"%s\" from RAM blocklist."
+msgstr "已将 \"%s\" 从内存自动封禁列表解封。"
+
+msgid "Set Name"
+msgstr "集合名称"
+
+msgid "Last Updated"
+msgstr "最后更新"
+
+msgid "View active rule counts and blocked traffic statistics in real time."
+msgstr "实时查看当前生效的规则数量与各类攻击拦截统计。"
+
+msgid "Rule List Name"
+msgstr "名单名称"
+
+msgid "Entries"
+msgstr "规则条数"
+
+msgid "Inbound Hits"
+msgstr "入站拦截（次）"
+
+msgid "Outbound Hits"
+msgstr "出站拦截（次）"
+
+msgid "Sample Entries (max. 50)"
+msgstr "包含内容预览（最多 50 条）"
+
+msgid "Port / Protocol"
+msgstr "端口 / 协议"
+
+msgid "Total"
+msgstr "合计"
+
+msgid "Active Rule Lists"
+msgstr "启用名单数"
+
+msgid "Number of security lists currently enabled (allowlist, blocklist, countries, threat feeds)."
+msgstr "当前已开启的安全防护名单数量（如黑白名单、国家/地区、威胁库等）"
+
+msgid "Total Rule Entries"
+msgstr "生效规则总数"
+
+msgid "Total IP addresses, network ranges, and device MACs enforced right now."
+msgstr "所有名单中当前生效的 IP、网段与设备 MAC 地址总条数"
+
+msgid "Last Rule Refresh"
+msgstr "上次规则更新"
+
+msgid "When protection rules were last loaded, how it started, and time taken."
+msgstr "最近一次更新并生效防护规则的时间、触发原因与耗时"
+
+msgid "Router public IPs and trusted domains resolved automatically in RAM."
+msgstr "系统自动识别并放行的本机公网 IP，以及白名单域名解析出的地址"
+
+msgid "Attackers temporarily banned in RAM after triggering repeated failures."
+msgstr "因多次暴力破解或高频异常试探，被系统自动临时封禁的攻击者 IP"
+
+msgid "How long auto-banned IPs stay blocked before expiring automatically."
+msgstr "自动拉黑的攻击者 IP 会被封禁多久，到期后自动解除封禁"
+
+msgid "Total suspicious packets stopped since protection started"
+msgstr "开启防护后，按异常类型累计帮您挡掉的攻击流量次数"
+
+msgid "Defense Type"
+msgstr "拦截类型"
+
+msgid "Blocked Count"
+msgstr "已拦截次数"
+
+msgid "Protection & Purpose"
+msgstr "拦截原因与作用"
+
+msgid "Connection Flood (SYN)"
+msgstr "高频建连攻击 (SYN 洪水)"
+
+msgid "Stops sudden bursts of fake connection requests meant to exhaust router memory or freeze your network."
+msgstr "短时间内发来大量假连接请求，企图占满路由器连接数导致卡顿甚至断网的攻击"
+
+msgid "UDP Traffic Flood"
+msgstr "UDP 流量泛洪"
+
+msgid "Drops massive bursts of junk external UDP traffic that try to clog your internet bandwidth."
+msgstr "外网短时间涌入大量无用垃圾流量，企图挤占宽带带宽、拖慢网速的攻击"
+
+msgid "Excessive Ping (ICMP)"
+msgstr "高频 Ping 探测"
+
+msgid "Limits repeated external Ping probes used to check if your router is online or slow it down."
+msgstr "外部频繁发来探测包试探网络是否在线，或借此消耗路由器性能的行为"
+
+msgid "Stray Unknown Packets"
+msgstr "来路不明的数据包"
+
+msgid "Drops orphan packets that do not belong to any real connection, saving CPU and reducing attack surface."
+msgstr "不属于任何正常上网会话的“黑包”，直接丢弃，既更安全又省路由器资源"
+
+msgid "Malformed Control Packets"
+msgstr "格式异常的畸形包"
+
+msgid "Blocks corrupted or impossible packet patterns used by attackers to probe ports or bypass firewalls."
+msgstr "正常上网软件绝不会发出的异常报文，通常是黑客用来探测漏洞或试探防火墙的"
+
+msgid "Fake Local-IP Packets (BCP38)"
+msgstr "假冒内网地址包 (BCP38)"
+
+msgid "Stops packets arriving from the internet that pretend to come from your home LAN or reserved addresses."
+msgstr "明明来自外网，却伪装成家里内网（如 192.168.x.x）或虚假保留地址的欺骗流量，直接拦截"
+
+msgid "Most frequently triggered rule lists"
+msgstr "最常触发拦截或放行的名单"
+
+msgid "Rarely hit lists occupying extra memory"
+msgstr "很少命中但占用较多内存的名单"
+
+msgid "Enable Hit Counters in Settings to see how many times each list matched"
+msgstr "如需查看每份名单各自拦截了多少次，请在「设置」中开启拦截计数统计"
+
+msgid "Select external threat blocklists to enforce against malicious IPs."
+msgstr "勾选需要启用的外部威胁情报拦截源，自动拉黑已知恶意 IP。"
+
+msgid "Block entire IP allocations assigned to selected countries or regions."
+msgstr "拦截所选国家或地区分配到的全部公网 IP 地址段。"
+
+msgid "\"memory\" minimizes RAM usage for large IP lists; \"performance\" uses extra RAM for faster matching."
+msgstr "“内存”省 RAM，适合大名单；“性能”占用稍多内存换取更快匹配速度。"
+
+msgid "Number of retries when applying rules to nftables temporarily fails."
+msgstr "向防火墙写入规则临时失败时的自动重试次数。"
+
+msgid "\"drop\" silently discards blocked traffic (recommended); \"reject\" sends an error reply back."
+msgstr "drop 直接静默丢弃黑名单流量（推荐）；reject 会返回拒绝响应。"
+
+msgid "Exempt specific VLAN or bridge interfaces from SecBox forwarding blocks."
+msgstr "跳过拦截检查的指定 VLAN 或网桥接口（多网段环境下使用）。"
+
+msgid "Enforce SecBox blocking rules on traffic forwarded through these VLAN interfaces."
+msgstr "对经过所选 VLAN 接口转发的跨网段流量执行 SecBox 拦截规则。"
+
+msgid "Maximum allowed Ping probes per second from WAN; excess is dropped (0 disables)."
+msgstr "外网每秒允许通过的 Ping 探测包上限，超出即丢弃（设为 0 表示关闭限制）。"
+
+msgid "Maximum new TCP connection requests per second from WAN; excess is dropped (0 disables)."
+msgstr "外网每秒允许新建连接（SYN）请求数上限，防连接耗尽攻击（0 为关闭）。"
+
+msgid "Maximum inbound UDP packets per second from WAN; excess is dropped (0 disables)."
+msgstr "外网每秒允许涌入的 UDP 数据包上限，防宽带被流量泛洪挤占（0 为关闭）。"
+
+msgid "Force selected feeds or lists to filter incoming WAN traffic only."
+msgstr "强制指定名单只用来拦截从外网进入的流量（忽略出站方向）。"
+
+msgid "Force selected feeds or lists to filter outgoing LAN-to-WAN traffic only."
+msgstr "强制指定名单只用来拦截内网设备主动访问外网的流量。"
+
+msgid "Force selected feeds or lists to filter both incoming and outgoing traffic."
+msgstr "强制指定名单对入站和出站两个方向同时生效拦截。"
+
+msgid "Ignore default port limits on selected feeds and block all ports instead."
+msgstr "忽略所选名单默认的仅限部分端口规则，改为全端口全部拦截。"
+
+msgid "Keep selected feeds separate without removing duplicate IPs across sets."
+msgstr "跳过跨名单去重步骤，各名单保持独立完整加载（排查规则命中时可用）。"
+
+msgid "Severity level label recorded in system logs for SecBox firewall drops."
+msgstr "防火墙命中拦截后写入系统日志时使用的告警等级标签。"
+
+msgid "Maximum number of firewall block logs written per second (0 disables)."
+msgstr "每秒最多写入多少条防火墙拦截日志，防止刷屏拖慢系统（0 为不限速）。"
+
+msgid "Maximum burst of consecutive firewall log entries allowed before rate-limiting applies."
+msgstr "触发日志限速前允许连续突发的日志条数。"
+
+msgid "Inbound Protection"
+msgstr "入站防护"
+
+msgid "Outbound Protection"
+msgstr "出站防护"
+
+msgid "%s Hits"
+msgstr "%s 次命中"
+
+msgid "Not Started"
+msgstr "未启动"
+
+msgid "Local Allowlist (IPv4)"
+msgstr "本地白名单 (IPv4)"
+
+msgid "Local Allowlist (IPv6)"
+msgstr "本地白名单 (IPv6)"
+
+msgid "Local Allowlist (IPv4 MAC)"
+msgstr "本地白名单 (IPv4 MAC)"
+
+msgid "Local Allowlist (IPv6 MAC)"
+msgstr "本地白名单 (IPv6 MAC)"
+
+msgid "Local Blocklist (IPv4)"
+msgstr "本地黑名单 (IPv4)"
+
+msgid "Local Blocklist (IPv6)"
+msgstr "本地黑名单 (IPv6)"
+
+msgid "Local Blocklist (IPv4 MAC)"
+msgstr "本地黑名单 (IPv4 MAC)"
+
+msgid "Local Blocklist (IPv6 MAC)"
+msgstr "本地黑名单 (IPv6 MAC)"
+
+msgid "Remote Allowlist (IPv4)"
+msgstr "远程白名单订阅 (IPv4)"
+
+msgid "Remote Allowlist (IPv6)"
+msgstr "远程白名单订阅 (IPv6)"
+
+msgid "Country Blocklist (IPv4)"
+msgstr "国家/地区拦截 (IPv4)"
+
+msgid "Country Blocklist (IPv6)"
+msgstr "国家/地区拦截 (IPv6)"
+
+msgid "ASN Blocklist (IPv4)"
+msgstr "ASN 网络拦截 (IPv4)"
+
+msgid "ASN Blocklist (IPv6)"
+msgstr "ASN 网络拦截 (IPv6)"
+
+msgid "Country %s (%s)"
+msgstr "国家/地区 %s (%s)"
+
+msgid "Feed %s (%s)"
+msgstr "威胁源 %s (%s)"
+
+msgid "AbuseIPDB Threat Feed"
+msgstr "AbuseIPDB 恶意源"
+
+msgid "Backscatterer Spam Feed"
+msgstr "Backscatterer 垃圾源"
+
+msgid "BeCyber Attacker Feed"
+msgstr "BeCyber 攻击源"
+
+msgid "Binary Defense Feed"
+msgstr "Binary Defense 封禁库"
+
+msgid "Bogon Reserved Prefixes"
+msgstr "Bogon 保留网段"
+
+msgid "BruteForceBlocker Feed"
+msgstr "防暴力破解恶意源"
+
+msgid "CINSscore Attacker Feed"
+msgstr "CINSscore 恶意攻击源"
+
+msgid "Blocklist.de Fail2ban Feed"
+msgstr "Blocklist.de 恶意源"
+
+msgid "Public DNS Servers"
+msgstr "公共 DNS 服务器"
+
+msgid "Public DoH Servers"
+msgstr "公共 DoH 加密 DNS"
+
+msgid "DShield Threat Feed"
+msgstr "DShield 威胁源"
+
+msgid "ET Compromised Hosts"
+msgstr "ET 失陷主机列表"
+
+msgid "Feodo Botnet Tracker"
+msgstr "Feodo 僵尸网络"
+
+msgid "FireHOL Level 1 Feed"
+msgstr "FireHOL 一级威胁库"
+
+msgid "FireHOL Level 2 Feed"
+msgstr "FireHOL 二级威胁库"
+
+msgid "FireHOL Level 3 Feed"
+msgstr "FireHOL 三级威胁库"
+
+msgid "FireHOL Level 4 Feed"
+msgstr "FireHOL 四级威胁库"
+
+msgid "GreenSnow Attacker Feed"
+msgstr "GreenSnow 攻击源"
+
+msgid "HaGeZi Threat Feed"
+msgstr "HaGeZi 威胁库"
+
+msgid "IP Blackhole Feed"
+msgstr "IP Blackhole 拦截源"
+
+msgid "IPEX Dynamic Feed"
+msgstr "IPEX 动态拦截源"
+
+msgid "IPsum Malicious IPs"
+msgstr "IPsum 恶意地址库"
+
+msgid "IPThreat Botnet Feed"
+msgstr "IPThreat 僵尸网络"
+
+msgid "MyIP Live Blocklist"
+msgstr "MyIP 实时黑名单"
+
+msgid "Open Proxy Nodes"
+msgstr "开放代理节点"
+
+msgid "Spamhaus DROP Feed"
+msgstr "Spamhaus 恶意库"
+
+msgid "Emerging Threats Feed"
+msgstr "Emerging Threats 威胁源"
+
+msgid "ThreatFox IOC Feed"
+msgstr "ThreatFox 恶意指标"
+
+msgid "ThreatView Malicious IPs"
+msgstr "ThreatView 恶意库"
+
+msgid "Tor Exit Nodes"
+msgstr "Tor 出口节点"
+
+msgid "Turris Sentinel Feed"
+msgstr "Turris Sentinel 恶意源"
+
+msgid "UCEPROTECT Level 1"
+msgstr "UCEPROTECT 一级源"
+
+msgid "UCEPROTECT Level 2"
+msgstr "UCEPROTECT 二级源"
+
+msgid "UCEPROTECT Level 3"
+msgstr "UCEPROTECT 三级源"
+
+msgid "URLhaus Malware Feed"
+msgstr "URLhaus 恶意网址库"
+
+msgid "VoIP Fraud Feed"
+msgstr "VoIP 欺诈拦截源"
+
+msgid "Public VPN Nodes"
+msgstr "公共 VPN 节点"
+
+msgid "VPN Datacenter IPs"
+msgstr "VPN 机房 IP"
+
+msgid "Malware Webclient Feed"
+msgstr "恶意 Web 客户端"
+
+msgid "Enable Blocklist GeoIP Tags"
+msgstr "启用黑名单归属地标记"
+
+msgid "Show country and city tags for blocked IPs and auto-banned attackers in the Blocklist page."
+msgstr "在黑名单页面自动查询并标注被封禁 IP 的国家与城市归属地（需路由器联网查询）。"
+
+msgid "Checking SecBox service health..."
+msgstr "正在检测 SecBox 防护状态..."
+
+msgid "SecBox protection is stopped. Click \"Start Service\" above to enable live firewall protection."
+msgstr "SecBox 防护当前未启动，点击右上角「启动服务」即可开启实时防护。"
+
+msgid "SecBox daemon is unreachable. Please check system service status or view Processing Logs."
+msgstr "异常：SecBox 守护进程未响应，请检查系统服务或查看处理日志。"
+
+msgid "Error: failed to initialize nftables firewall rules. Please check configuration and Processing Logs."
+msgstr "错误：防火墙规则表初始化失败，请检查配置并查看处理日志。"
+
+msgid "Error: %s (see Processing Logs for details)."
+msgstr "错误：%s（请查看处理日志了解详情）。"
+
+msgid "Warning: waiting for an active WAN interface connection. Rules will activate automatically once online."
+msgstr "警告：正在等待 WAN 接口联网就绪，连网后将自动激活防护规则。"
+
+msgid "Updating threat feeds and firewall rules in background, please wait..."
+msgstr "警告：正在加载规则或后台更新威胁订阅源，完成后将自动生效。"
+
+msgid "Warning: %s"
+msgstr "警告：%s"
+
+msgid "Warning: protection is active, but no WAN uplink IP was detected yet."
+msgstr "警告：防护已开启，但暂未检测到活动的 WAN 上行地址，请检查网络接口。"
+
+msgid "Warning: both IPv4 and IPv6 protection are unchecked in Settings."
+msgstr "警告：IPv4 与 IPv6 防护均未勾选，请在「设置」中确认启用的协议。"
+
+msgid "Warning: Allowlist-Only mode is enabled with 0 active allowlist rules."
+msgstr "警告：当前处于「仅白名单模式」，但白名单中暂无任何生效条目。"
+
+msgid "SecBox firewall is running normally (%s) — protecting %s with no issues detected."
+msgstr "运行正常：SecBox 防火墙工作状态良好（%s · 正在守护 %s，无异常告警）。"
+
+msgid "WAN"
+msgstr "WAN 接口"
+
+msgid "No traffic has matched any rule list yet."
+msgstr "当前各名单暂未命中流量，产生匹配或启用威胁源后将在此排行。"
+
+msgid "No rule lists available yet."
+msgstr "暂无已加载的规则名单。"
+
+msgid "Tracks inbound and outbound hits per list (enable Hit Counters in Settings for per-IP stats)"
+msgstr "按名单统计入站与出站匹配次数（开启设置中的「启用拦截计数统计」可进一步统计单 IP 命中）"

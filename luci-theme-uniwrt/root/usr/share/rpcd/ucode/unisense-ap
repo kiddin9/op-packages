@@ -1,0 +1,247 @@
+// UniSense connection (rpcd ucode plugin, ubus "unisense.ap").
+//
+// Lets a UniSense firewall (OPNsense) place this access point's Wi-Fi devices
+// on its Network Map, and tells this router the names its devices have there.
+//
+//   for UniSense, with its own account and nothing else (acl.d/unisense-ap.json):
+//     status   this router's health, its Wi-Fi networks and who is connected
+//     names    takes device names and addresses; kept in memory, gone on reboot
+//   for the person signed in to LuCI:
+//     info     connected or not, and when UniSense last asked
+//     known    the names UniSense sent (for UniWRT's own Network Map)
+//     pair     makes the account with a new random key, returns the pairing code
+//     unpair   removes the account and the names
+//
+// Until "pair" there is no account and status answers nobody. Wi-Fi passwords
+// are never read here, so they can not be sent: what is known about a network
+// comes from hostapd's own status, not from the wireless configuration.
+//
+// Never call an object rpcd itself provides (iwinfo, luci-rpc, session, uci…)
+// from here: rpcd would wait for its own answer.
+//
+// Copyright (C) 2026 ox1d3x3 — Apache-2.0
+
+'use strict';
+
+import { open, readfile, writefile, popen, lsdir, stat, mkdir, unlink, rename, chmod } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+
+const PROTO = 1, USER = 'unisense', ROLE = 'unisense-ap';
+const DIR = '/tmp/unisense', NAMES = DIR + '/names.json';
+const MAX_NAMES = 500, MAX_STATIONS = 512;
+const UNIWRT = '/usr/share/ucode/luci/template/themes/uniwrt/version';
+// the test suite points these at its own copies; unset on a router
+const UHTTPD = getenv('UNISENSE_UHTTPD') ?? '/usr/sbin/uhttpd';
+const UBUS_MOD = getenv('UNISENSE_UHTTPD_UBUS') ?? '/usr/lib/uhttpd_ubus.so';
+const TLS_LIB = getenv('UNISENSE_TLS_LIB') ?? '/lib/libustream-ssl.so';
+
+// kept while rpcd runs: when UniSense last asked, and the sessions it used
+let seen = 0, sessions = {}, retired = {};
+
+function bus() { return connect(null, 2); }
+
+function login() { return cursor().get('rpcd', USER, 'password'); }
+
+function mac_of(v) {
+	v = lc(replace('' + v, /-/g, ':'));
+	return match(v, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) ? v : null;
+}
+
+function own_macs() {
+	let out = {};
+	for (let dev in lsdir('/sys/class/net') ?? []) {
+		let m = mac_of(trim(readfile('/sys/class/net/' + dev + '/address', 32) ?? ''));
+		if (m && m != '00:00:00:00:00:00') out[m] = true;
+	}
+	return slice(keys(out), 0, 64);
+}
+
+function first(v) { return type(v) == 'array' ? v[0] : v; }
+
+// the address UniSense reaches this router at: the network that leads to the firewall
+function address(u) {
+	let list = filter(u?.call('network.interface', 'dump')?.interface ?? [],
+		(i) => i.up && i.interface != 'loopback' && length(i['ipv4-address']));
+	let up = filter(list, (i) => length(filter(i.route ?? [], (r) => r.target == '0.0.0.0' && r.mask == 0)))[0];
+	let i = up ?? filter(list, (i) => i.interface == 'lan')[0] ?? list[0];
+	if (!i) return null;
+	let dev = i.l3_device ?? i.device;
+	return { ip: i['ipv4-address'][0].address, ap: !up || !!stat('/sys/class/net/' + dev + '/bridge'),
+	         mac: mac_of(trim(readfile('/sys/class/net/' + dev + '/address', 32) ?? '')) };
+}
+
+// the SHA-256 of the web server's certificate: UniSense accepts this one only
+function fingerprint(path) {
+	let der = readfile(path, 65536);
+	if (!length(der)) return null;
+	let a = index(der, '-----BEGIN CERTIFICATE-----');
+	if (a >= 0) {
+		let body = substr(der, a + 27);
+		body = substr(body, 0, index(body, '-----END'));
+		der = b64dec(replace(body, /[^A-Za-z0-9+\/=]/g, ''));
+		if (!length(der)) return null;
+	}
+	mkdir(DIR, 0o700);
+	let tmp = DIR + '/cert.der';
+	if (writefile(tmp, der) == null) return null;
+	let p = popen('sha256sum ' + tmp, 'r'), fp = substr(p?.read('all') ?? '', 0, 64);
+	p?.close(); unlink(tmp);
+	return match(fp, /^[0-9a-f]{64}$/) ? fp : null;
+}
+
+// how the web server answers: { url part, tls, fp } or { error }
+function web() {
+	let c = cursor(), prefix = c.get('uhttpd', 'main', 'ubus_prefix');
+	if (!stat(UHTTPD)) return { error: 'no-uhttpd' };
+	if (!prefix || !stat(UBUS_MOD)) return { error: 'no-ubus' };
+	let port = (v) => match('' + v, /([0-9]+)$/)?.[1];
+	let cert = c.get('uhttpd', 'main', 'cert'), https = first(c.get('uhttpd', 'main', 'listen_https')), fp;
+	if (https && cert && stat(TLS_LIB) && (fp = fingerprint(cert)))
+		return { scheme: 'https', port: port(https), prefix, fp };
+	let http = first(c.get('uhttpd', 'main', 'listen_http'));
+	return http ? { scheme: 'http', port: port(http), prefix, fp: '' } : { error: 'no-web' };
+}
+
+function known_names() {
+	try { let d = json(readfile(NAMES) ?? '{}'); return type(d) == 'object' ? d : {}; }
+	catch (e) { return {}; }
+}
+
+function retire() {
+	for (let s in sessions) retired[s] = true;
+	sessions = {};
+	seen = 0;
+}
+
+// a session opened with an earlier key keeps working in rpcd until it runs out: not here
+function allowed(req) {
+	let s = req.args?.ubus_rpc_session;
+	if (!login() || (s && retired[s])) return false;
+	if (s) {
+		if (length(sessions) > 64) sessions = {};
+		sessions[s] = true;
+	}
+	return true;
+}
+
+function band(freq) {
+	return freq < 3000 ? '2.4' : freq < 5925 ? '5' : freq < 7200 ? '6' : '60';
+}
+
+function status(req) {
+	if (!allowed(req)) return { v: PROTO, error: 'not-paired' };
+	seen = time();
+	let u = bus();
+	if (!u) return { v: PROTO, error: 'no-ubus' };
+	let b = u.call('system', 'board') ?? {}, i = u.call('system', 'info') ?? {}, at = address(u);
+	let radios = [], stations = [];
+	for (let obj in sort(u.list() ?? [])) {
+		if (substr(obj, 0, 8) != 'hostapd.') continue;
+		if (time() - seen > 3) break;     // hostapd hangs: rpcd (all of LuCI) waits for us
+		let s = u.call(obj, 'get_status'), dev = substr(obj, 8);
+		if (!s?.ssid) continue;
+		let c = u.call(obj, 'get_clients')?.clients ?? {}, n = 0;
+		for (let m, st in c) {
+			let mac = mac_of(m);
+			if (!mac || st.authorized === false || st.assoc === false) continue;
+			n++;
+			if (length(stations) < MAX_STATIONS)
+				push(stations, [ mac, dev, st.signal ?? 0, st.rate?.rx ?? 0, st.rate?.tx ?? 0, st.bytes?.rx ?? 0, st.bytes?.tx ?? 0 ]);
+		}
+		push(radios, { dev, ssid: s.ssid, band: band(s.freq ?? 0), channel: s.channel ?? 0,
+		               busy: s.airtime?.utilization ?? null, up: s.status == 'ENABLED', clients: n });
+	}
+	u.disconnect();
+	let ver = trim(readfile(UNIWRT, 32) ?? '');
+	return {
+		v: PROTO, uniwrt: ver || null,
+		host: b.hostname ?? '', model: b.model ?? b.board_name ?? '', os: b.release?.description ?? '',
+		uptime: i.uptime ?? 0, load: (i.load?.[0] ?? 0) / 65536.0,
+		memory: [ i.memory?.total ?? 0, i.memory?.available ?? i.memory?.free ?? 0 ],
+		ap: at?.ap ?? true, mac: at?.mac, macs: own_macs(), radios, stations,
+		names_sig: known_names().sig ?? ''
+	};
+}
+
+function names(req) {
+	if (!allowed(req)) return { v: PROTO, error: 'not-paired' };
+	let out = {}, n = 0, sig = req.args?.sig;
+	for (let m, v in req.args?.names ?? {}) {
+		let mac = mac_of(m), name = first(v), ip = type(v) == 'array' ? v[1] : null;
+		if (!mac || type(name) != 'string' || length(name) > 256 || match(name, /[<>[:cntrl:]]/)) continue;
+		if (type(ip) != 'string' || length(ip) > 45 || !iptoarr(ip)) ip = '';
+		if (!length(name) && !ip) continue;
+		out[mac] = [ name, ip ];
+		if (++n >= MAX_NAMES) break;
+	}
+	mkdir(DIR, 0o700);
+	let data = sprintf('%J', { sig: match('' + sig, /^[0-9a-f]{1,64}$/) ? sig : '', at: time(), names: out });
+	if (writefile(NAMES + '.new', data) == null || !chmod(NAMES + '.new', 0o600) || !rename(NAMES + '.new', NAMES))
+		return { v: PROTO, error: 'no-space' };
+	return { v: PROTO, ok: true, kept: n };
+}
+
+function info() {
+	let paired = !!login(), w = web();
+	return { v: PROTO, paired, seen: paired && seen ? max(0, time() - seen) : -1,
+	         tls: w.scheme == 'https', error: w.error ?? '' };
+}
+
+function known() {
+	let paired = !!login(), d = paired ? known_names() : {};
+	return { paired, age: d.at ? max(0, time() - d.at) : -1, names: d.names ?? {} };
+}
+
+function pair() {
+	let w = web();
+	if (w.error) return { error: w.error };
+	let u = bus(), at = address(u), host = u?.call('system', 'board')?.hostname ?? 'OpenWrt';
+	u?.disconnect();
+	if (!at) return { error: 'no-address' };
+
+	let f = open('/dev/urandom', 'r'), key = hexenc(f?.read(24) ?? '');
+	f?.close();
+	if (!match(key, /^[0-9a-f]{48}$/)) return { error: 'no-random' };
+	// only the hash is kept. rpcd lets anyone in when a login has an empty
+	// password, so nothing is written unless this really is a hash.
+	let p = popen(UHTTPD + ' -m ' + key, 'r'), hash = trim(p?.read('all') ?? '');
+	p?.close();
+	if (!match(hash, /^\$1\$[^$]*\$[A-Za-z0-9.\/]{22}$/)) return { error: 'no-hash' };
+
+	let c = cursor();
+	c.delete('rpcd', USER);
+	c.set('rpcd', USER, 'login');
+	c.set('rpcd', USER, 'password', hash);
+	c.set('rpcd', USER, 'username', USER);
+	c.set('rpcd', USER, 'read', [ ROLE ]);
+	c.set('rpcd', USER, 'write', [ ROLE ]);
+	if (!c.commit('rpcd') || login() != hash) return { error: 'no-save' };
+	retire();
+	unlink(NAMES);
+
+	let std = w.scheme == 'https' ? '443' : '80';
+	let url = w.scheme + '://' + at.ip + (w.port && w.port != std ? ':' + w.port : '') + w.prefix;
+	return { url, tls: w.scheme == 'https', ap: at.ap,
+	         code: 'USAP1.' + b64enc(sprintf('%J', { v: PROTO, u: url, k: key, f: w.fp, n: host })) };
+}
+
+function unpair() {
+	let c = cursor();
+	c.delete('rpcd', USER);
+	let ok = c.commit('rpcd') && !login();
+	retire();
+	unlink(NAMES);
+	return ok ? { ok: true } : { error: 'no-save' };
+}
+
+return {
+	'unisense.ap': {
+		status: { call: status },
+		names: { args: { names: {}, sig: '' }, call: names },
+		info: { call: info },
+		known: { call: known },
+		pair: { call: pair },
+		unpair: { call: unpair }
+	}
+};

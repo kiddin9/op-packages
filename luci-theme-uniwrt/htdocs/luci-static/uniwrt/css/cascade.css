@@ -1448,3 +1448,11 @@ hr { border: 0; border-top: 1px solid var(--u-line); margin: 18px 0; }
   .u-nm-detail { flex-direction: column; }
   .u-nm-kv { grid-template-columns: 105px minmax(0, 1fr); }
 }
+
+/* System -> UniWRT Theme -> UniSense firewall */
+.u-us-state { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin-bottom: .6rem; }
+.u-us-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--u-text-3); flex: none; }
+.u-us-dot.is-on { background: var(--u-ok); }
+.u-us-code { width: 100%; max-width: 42rem; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.u-us-row { margin: .5rem 0; }
+.u-us-warn { border-left: 3px solid var(--u-warn); padding: .1rem 0 .1rem .7rem; }

@@ -1304,3 +1304,66 @@ msgstr "Consulta las cifras y crea y descarga un informe."
 
 msgid "Open Dev Logs"
 msgstr "Abrir Dev Logs"
+
+msgid "This needs OpenWrt's own web server (uhttpd)."
+msgstr "Esto necesita el servidor web propio de OpenWrt (uhttpd)."
+
+msgid "The package uhttpd-mod-ubus is missing. Install it under System, Software."
+msgstr "Falta el paquete uhttpd-mod-ubus. Instálalo en Sistema, Software."
+
+msgid "This router has no IPv4 address UniSense could reach."
+msgstr "Este router no tiene una dirección IPv4 a la que UniSense pueda llegar."
+
+msgid "The router could not save the connection (%s)."
+msgstr "El router no pudo guardar la conexión (%s)."
+
+msgid "%d seconds ago"
+msgstr "hace %d segundos"
+
+msgid "%d minutes ago"
+msgstr "hace %d minutos"
+
+msgid "%d hours ago"
+msgstr "hace %d horas"
+
+msgid "Sign out and in again to use this."
+msgstr "Cierra la sesión y vuelve a entrar para usar esto."
+
+msgid "Waiting for UniSense…"
+msgstr "Esperando a UniSense…"
+
+msgid "UniSense last asked %s."
+msgstr "UniSense preguntó por última vez %s."
+
+msgid "UniSense has not asked since this router started. It only asks while its Network Map is open."
+msgstr "UniSense no ha preguntado desde que se inició este router. Solo pregunta mientras su mapa de red está abierto."
+
+msgid "In OPNsense open Lobby, Network Map, Access points and paste this code. It is shown only once."
+msgstr "En OPNsense abre Lobby, Network Map, Access points y pega este código. Solo se muestra una vez."
+
+msgid "This router has no HTTPS, so UniSense signs in without encryption. The account can only read who is connected."
+msgstr "Este router no tiene HTTPS, así que UniSense inicia sesión sin cifrado. La cuenta solo puede leer quién está conectado."
+
+msgid "This router does its own routing. UniSense can place devices only when it runs as an access point (same network as the firewall)."
+msgstr "Este router hace su propio enrutamiento. UniSense solo puede situar los dispositivos cuando funciona como punto de acceso (en la misma red que el cortafuegos)."
+
+msgid "New code"
+msgstr "Código nuevo"
+
+msgid "Connect to UniSense"
+msgstr "Conectar con UniSense"
+
+msgid "What is UniSense?"
+msgstr "¿Qué es UniSense?"
+
+msgid "A new code ends the current connection. Continue?"
+msgstr "Un código nuevo termina la conexión actual. ¿Continuar?"
+
+msgid "UniSense firewall"
+msgstr "Cortafuegos UniSense"
+
+msgid "Connection"
+msgstr "Conexión"
+
+msgid "For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router's own map shows the device names and addresses OPNsense knows. UniSense gets an account that can do only that: it cannot change settings or see Wi-Fi passwords."
+msgstr "Para puntos de acceso detrás de un cortafuegos OPNsense con UniSense. Su mapa de red muestra entonces qué red Wi-Fi y qué punto de acceso usa cada dispositivo, y el mapa de este router muestra los nombres y direcciones que conoce OPNsense. UniSense recibe una cuenta que solo puede hacer eso: no puede cambiar ajustes ni ver contraseñas de Wi-Fi."

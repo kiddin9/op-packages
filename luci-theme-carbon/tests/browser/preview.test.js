@@ -1982,7 +1982,7 @@ test('settings page: buttons, links, fields and status text share one centre lin
 			});
 			return { row: row.className, spread: Math.max(...Object.values(lines).map((m) => Math.max(...m) - Math.min(...m))) };
 		}));
-		assert.equal(rows.length, 5, JSON.stringify(rows));
+		assert.equal(rows.length, 6, JSON.stringify(rows));
 		const stray = await page.evaluate(() => [...document.querySelectorAll('#view *')].flatMap((el) => [...el.childNodes])
 			.filter((n) => n.nodeType === 3 && /^(null|undefined)$/.test(n.textContent.trim())).length);
 		assert.equal(stray, 0, 'no "null" / "undefined" text from absent children');
@@ -2737,4 +2737,123 @@ test('sidebar preserves #topmenu scroll across page switches without scrolling w
 		assert.equal(afterDeep.inView, true, `off-screen active item is now visible inside #topmenu (${JSON.stringify(afterDeep)})`);
 		assert.deepEqual(errors, []);
 	} finally { await context.close(); }
+});
+
+test('custom device names: edit dialog, persistence, lease table sync, mobile layout, and settings manager', async () => {
+	/* 1. Desktop (zh-Hans): edit private-MAC leased device, preserve brand on Chinese rename, override icon, persist, sync on lease table, reset */
+	const desk = await open('/src/preview/index.html?lang=zh-Hans', { width: 1440, height: 1000 });
+	try {
+		await dashboardReady(desk.page);
+		const targetMac = 'a6:83:e7:2c:91:0f'; /* iPhone-15-Pro: private MAC + DHCP lease */
+		const editBtn = desk.page.locator(`.cb-clients .cb-list > li .cb-device-edit[data-mac="${targetMac}"]`);
+		assert.equal(await editBtn.count(), 1, 'leased private-MAC row renders edit button with data-mac');
+
+		/* Open edit dialog: shows private-MAC note & detected hostname */
+		await editBtn.click();
+		await desk.page.waitForSelector('.cb-dev-dialog.show');
+		assert.equal(await desk.page.locator('.cb-dev-dialog .cb-dev-note').count(), 1, 'private-MAC hint shown');
+		assert.match(await desk.page.locator('.cb-dev-dialog .cb-dev-preview-meta').textContent(), /iPhone-15-Pro/);
+
+		/* Chinese rename with Auto icon preserves Apple brand avatar from detected hostname */
+		const input = desk.page.locator('.cb-dev-dialog .cb-dev-input');
+		await input.fill('妈妈的手机');
+		assert.equal(await desk.page.locator('.cb-dev-dialog .cb-dev-preview-title').textContent(), '妈妈的手机');
+		assert.equal(await desk.page.locator('.cb-dev-dialog .cb-dev-preview .cb-avatar-brand').count(), 1, 'Apple brand preserved in preview');
+		await desk.page.click('.cb-dev-dialog .cbi-button-save');
+		await desk.page.waitForFunction(() => !document.querySelector('.cb-dev-dialog'));
+		const renamedRow = desk.page.locator(`.cb-clients .cb-list > li:has(.cb-device-edit[data-mac="${targetMac}"])`);
+		assert.equal(await renamedRow.locator('.cb-list-title').textContent(), '妈妈的手机');
+		assert.equal(await renamedRow.locator('.cb-avatar-brand').count(), 1, 'Apple brand preserved on client card');
+
+		/* Switch to explicit TV icon + new name */
+		await desk.page.click(`.cb-device-edit[data-mac="${targetMac}"]`);
+		await desk.page.waitForSelector('.cb-dev-dialog.show');
+		await desk.page.locator('.cb-dev-dialog .cb-dev-input').fill('客厅 Apple TV');
+		await desk.page.click('.cb-dev-dialog .cb-icon-opt[data-type="tv"]');
+		assert.equal(await desk.page.locator('.cb-dev-dialog .cb-icon-opt[data-type="tv"]').getAttribute('aria-pressed'), 'true');
+		await desk.page.click('.cb-dev-dialog .cbi-button-save');
+		await desk.page.waitForFunction(() => !document.querySelector('.cb-dev-dialog'));
+		const updatedRow = desk.page.locator(`.cb-clients .cb-list > li:has(.cb-device-edit[data-mac="${targetMac}"])`);
+		assert.equal(await updatedRow.locator('.cb-list-title').textContent(), '客厅 Apple TV');
+		assert.ok(await updatedRow.locator('.cb-avatar.cb-type').count() > 0, 'custom icon applied to avatar');
+
+		/* Reload preserves custom name & icon from localStorage */
+		await desk.page.reload({ waitUntil: 'load' });
+		await dashboardReady(desk.page);
+		const afterReload = desk.page.locator(`.cb-clients .cb-list > li:has(.cb-device-edit[data-mac="${targetMac}"])`);
+		assert.equal(await afterReload.locator('.cb-list-title').textContent(), '客厅 Apple TV');
+
+		/* Navigate to Connected devices lease table: custom alias reflected read-only alongside original hostname */
+		await desk.page.goto(desk.page.url().replace(/\?.*$/, '?lang=zh-Hans&page=admin/network/dhcp'), { waitUntil: 'load' });
+		await desk.page.waitForSelector('#lease_status_table .cb-host');
+		assert.equal(await desk.page.locator('#lease_status_table .cb-host-alias', { hasText: '客厅 Apple TV' }).count(), 1, 'lease table reflects saved device alias read-only');
+		assert.equal(await desk.page.locator('#lease_status_table .cb-host-orig', { hasText: 'iPhone-15-Pro' }).count(), 1, 'lease table keeps detected hostname subtly visible');
+
+		/* Return to Overview and Restore default */
+		await desk.page.goto(desk.page.url().replace(/\?.*$/, '?lang=zh-Hans'), { waitUntil: 'load' });
+		await dashboardReady(desk.page);
+		await desk.page.click(`.cb-device-edit[data-mac="${targetMac}"]`);
+		await desk.page.waitForSelector('.cb-dev-dialog.show');
+		await desk.page.click('.cb-dev-dialog .cbi-button-reset');
+		await desk.page.waitForFunction(() => !document.querySelector('.cb-dev-dialog'));
+		assert.equal(await desk.page.locator(`.cb-clients .cb-list > li:has(.cb-device-edit[data-mac="${targetMac}"]) .cb-list-title`).textContent(), 'iPhone-15-Pro');
+		assert.deepEqual(desk.errors, []);
+	} finally { await desk.context.close(); }
+
+	/* 2. Mobile (390px): edit dialog stays inside viewport without horizontal overflow */
+	const phone = await open('/src/preview/index.html?lang=en', { width: 390, height: 844 });
+	try {
+		await dashboardReady(phone.page);
+		const editBtn = phone.page.locator('.cb-clients .cb-list > li .cb-device-edit').first();
+		await editBtn.click();
+		await phone.page.waitForSelector('.cb-dev-dialog.show');
+		const box = await phone.page.locator('.cb-dev-dialog').boundingBox();
+		assert.ok(box && box.x >= 0 && box.x + box.width <= 390.5, `mobile dialog fits within 390px viewport (${JSON.stringify(box)})`);
+		assert.ok(box.y >= 0 && box.y + box.height <= 844.5, `mobile dialog fits within 844px height (${JSON.stringify(box)})`);
+		await phone.page.keyboard.press('Escape');
+		await phone.page.waitForFunction(() => !document.querySelector('.cb-dev-dialog'));
+		assert.deepEqual(phone.errors, []);
+	} finally { await phone.context.close(); }
+
+	/* 3. Settings page: Device names row, manager drawer (search, edit, delete), and Clear all confirmation */
+	const settings = await open('/src/tests/fixtures/settings.html', { width: 1200, height: 900 });
+	try {
+		await settings.page.waitForSelector('body[data-ready]');
+		const devRow = settings.page.locator('section.cb-set-row', { hasText: '设备名称' });
+		assert.equal(await devRow.count(), 1, 'Device names row rendered in settings');
+		assert.match(await devRow.locator('.cb-update-note').textContent(), /2/);
+
+		/* Open manager sheet, search, edit one entry, delete another */
+		await devRow.locator('.cbi-button-action').click();
+		await settings.page.waitForSelector('.cb-sheet.cb-sheet-devices.show');
+		assert.equal(await settings.page.locator('.cb-sheet-devices .cb-dev-mgr-row').count(), 2);
+
+		await settings.page.fill('.cb-sheet-devices .cb-sheet-search-input', 'Apple');
+		assert.equal(await settings.page.locator('.cb-sheet-devices .cb-dev-mgr-row').count(), 1);
+		await settings.page.click('.cb-sheet-devices .cb-sheet-search-clear');
+		assert.equal(await settings.page.locator('.cb-sheet-devices .cb-dev-mgr-row').count(), 2);
+
+		await settings.page.click('.cb-sheet-devices .cb-dev-mgr-row[data-mac="02:11:22:33:44:55"] .cb-sheet-btn:not(.cb-sheet-rm)');
+		await settings.page.waitForSelector('.cb-sheet-devices .cb-dev-input');
+		await settings.page.fill('.cb-sheet-devices .cb-dev-input', '主卧电视');
+		await settings.page.click('.cb-sheet-devices .cb-sheet-foot .cbi-button-save:not([hidden])');
+		await settings.page.waitForSelector('.cb-sheet-devices .cb-dev-mgr-row[data-mac="02:11:22:33:44:55"]');
+		assert.match(await settings.page.locator('.cb-sheet-devices .cb-dev-mgr-row[data-mac="02:11:22:33:44:55"]').textContent(), /主卧电视/);
+
+		/* Delete one entry from manager drawer */
+		await settings.page.click('.cb-sheet-devices .cb-dev-mgr-row[data-mac="02:aa:bb:cc:dd:ee"] .cb-sheet-rm');
+		await settings.page.waitForFunction(() => document.querySelectorAll('.cb-sheet-devices .cb-dev-mgr-row').length === 1);
+		await settings.page.click('.cb-sheet-devices .cb-sheet-foot .cbi-button-save:not([hidden])');
+		await settings.page.waitForFunction(() => !document.querySelector('.cb-sheet'));
+		assert.match(await devRow.locator('.cb-update-note').textContent(), /1/);
+
+		/* Clear all via confirmation modal */
+		await devRow.locator('.cbi-button-reset').click();
+		await settings.page.waitForSelector('#modal_overlay .modal');
+		await settings.page.click('#modal_overlay .modal .cbi-button-negative');
+		await settings.page.waitForFunction(() => !document.body.classList.contains('modal-overlay-active'));
+		assert.match(await devRow.locator('.cb-update-note').textContent(), /清除|未自定义/);
+		assert.equal(await devRow.locator('.cbi-button-reset').isDisabled(), true);
+		assert.deepEqual(settings.errors, []);
+	} finally { await settings.context.close(); }
 });

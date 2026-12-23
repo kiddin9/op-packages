@@ -12,7 +12,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css')
+		'href': L.resource('view/secbox/custom.css') + '?v=26122'
 	}));
 }
 
@@ -75,8 +75,8 @@ observer.observe(targetNode, observerConfig);
 */
 function handleEdit(ev) {
 	if (ev === 'upload') {
-		return ui.uploadFile('/etc/banip/banip.custom.feeds').then(function () {
-			return L.resolveDefault(fs.read_direct('/etc/banip/banip.custom.feeds', 'json'), "").then(function (data) {
+		return ui.uploadFile('/etc/secbox/secbox.custom.feeds').then(function () {
+			return L.resolveDefault(fs.read_direct('/etc/secbox/secbox.custom.feeds', 'json'), "").then(function (data) {
 				if (data && Object.keys(data).length > 0) {
 					for (let i = 0; i < Object.keys(data).length; i++) {
 						let feed = Object.keys(data)[i];
@@ -84,13 +84,13 @@ function handleEdit(ev) {
 						if (feed && descr) {
 							continue;
 						}
-						return fs.write('/etc/banip/banip.custom.feeds', null).then(function () {
+						return fs.write('/etc/secbox/secbox.custom.feeds', null).then(function () {
 							ui.addNotification(null, E('p', _('Upload of the custom feed file failed.')), 'error');
 						});
 					}
 					location.reload();
 				} else {
-					return fs.write('/etc/banip/banip.custom.feeds', null).then(function () {
+					return fs.write('/etc/secbox/secbox.custom.feeds', null).then(function () {
 						ui.addNotification(null, E('p', _('Upload of the custom feed file failed.')), 'error');
 					});
 				}
@@ -98,10 +98,10 @@ function handleEdit(ev) {
 		}).catch(function () { });
 	}
 	if (ev === 'download') {
-		return fs.read_direct('/etc/banip/banip.custom.feeds', 'blob').then(function (blob) {
+		return fs.read_direct('/etc/secbox/secbox.custom.feeds', 'blob').then(function (blob) {
 			let url = window.URL.createObjectURL(blob),
 				date = new Date(),
-				name = 'banip.custom.feeds_%04d-%02d-%02d.json'.format(date.getFullYear(), date.getMonth() + 1, date.getDate()),
+				name = 'secbox.custom.feeds_%04d-%02d-%02d.json'.format(date.getFullYear(), date.getMonth() + 1, date.getDate()),
 				link = E('a', { 'style': 'display:none', 'href': url, 'download': name });
 			document.body.appendChild(link);
 			link.click();
@@ -110,14 +110,14 @@ function handleEdit(ev) {
 		}).catch(function () { });
 	}
 	if (ev === 'create') {
-		return fs.read_direct('/etc/banip/banip.feeds', 'json').then(function (content) {
-			fs.write('/etc/banip/banip.custom.feeds', JSON.stringify(content)).then(function () {
+		return fs.read_direct('/etc/secbox/secbox.feeds', 'json').then(function (content) {
+			fs.write('/etc/secbox/secbox.custom.feeds', JSON.stringify(content)).then(function () {
 				location.reload();
 			});
 		});
 	}
 	if (ev === 'clear') {
-		return fs.write('/etc/banip/banip.custom.feeds', null).then(function () {
+		return fs.write('/etc/secbox/secbox.custom.feeds', null).then(function () {
 			location.reload();
 		});
 	}
@@ -162,20 +162,20 @@ function handleEdit(ev) {
 		save to file and reload
 	*/
 	const exportJson = JSON.stringify(exportObj, null, 4);
-	return fs.write('/etc/banip/banip.custom.feeds', exportJson)
+	return fs.write('/etc/secbox/secbox.custom.feeds', exportJson)
 		.then(() => location.reload());
 }
 
 return view.extend({
 	load: function () {
-		return L.resolveDefault(fs.stat('/etc/banip/banip.custom.feeds'), null)
+		return L.resolveDefault(fs.stat('/etc/secbox/secbox.custom.feeds'), null)
 			.then(function (stat) {
 				if (!stat) {
-					return fs.write('/etc/banip/banip.custom.feeds', "").then(function () {
+					return fs.write('/etc/secbox/secbox.custom.feeds', "").then(function () {
 						return { size: 0, data: null };
 					});
 				}
-				return L.resolveDefault(fs.read_direct('/etc/banip/banip.custom.feeds', 'json'), "")
+				return L.resolveDefault(fs.read_direct('/etc/secbox/secbox.custom.feeds', 'json'), "")
 					.then(function (data) {
 						return { size: stat.size, data: data };
 					});
@@ -187,7 +187,7 @@ return view.extend({
 		const data = result.data;
 		fileSize = result.size;
 
-		m = new form.JSONMap(data, null, _('With this editor you can upload your local custom feed file or fill up an initial one (a 1:1 copy of the version shipped with the package). The file is located at \'/etc/banip/banip.custom.feeds\'. Then you can edit this file, delete entries, add new ones or make a local backup. To go back to the maintainers version just clear the custom feed file.'));
+		m = new form.JSONMap(data, null, _('With this editor you can upload your local custom feed file or fill up an initial one (a 1:1 copy of the version shipped with the package). The file is located at \'/etc/secbox/secbox.custom.feeds\'. Then you can edit this file, delete entries, add new ones or make a local backup. To go back to the maintainers version just clear the custom feed file.'));
 		for (let i = 0; i < Object.keys(m.data.data).length; i++) {
 			feed = Object.keys(m.data.data)[i];
 			url_4 = m.data.data[feed].url_4;

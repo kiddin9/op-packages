@@ -668,3 +668,67 @@ test('allDevices, topologyWired and topologyRoutes providers invoke expected ubu
 	await assert.rejects(() => denied.topologyWired(), /ubus code 6/);
 	await assert.rejects(() => denied.topologyRoutes(), /ubus code 4/);
 });
+
+test('menu-carbon wires luci.carbon_names list/set/reset with silent read fallback and denied write mapping', async () => {
+	const saved = { '02:11:22:33:44:55': { name: '客厅 Apple TV', type: 'tv' } };
+	const f = load({
+		ubus: {
+			'luci.carbon_names/list': () => ubusFrame(0, { devices: saved, count: 1, max: 256 }),
+			'luci.carbon_names/set': (mac, name, type) => ubusFrame(0, { ok: true, op: 'set', mac, entry: { name, type }, count: 1 }),
+			'luci.carbon_names/reset': () => ubusFrame(0, { ok: true, count: 0 })
+		}
+	});
+	let mountedProvider, mountedOpts, configuredAdapter;
+	f.context.window.Carbon = {
+		deviceNames: { configure(a) { configuredAdapter = a; } },
+		Dashboard: { mount(h, p, o) { mountedProvider = p; mountedOpts = o; } },
+		mode: { get: () => 'simple' },
+		detailsToggle() {},
+		initShell() {},
+		renderNav() {},
+		setTitle() {},
+		t: (s) => s
+	};
+	f.context.ui.menu = { getChildren: (n) => n.children || [] };
+	f.context.L = {
+		env: { requestpath: ['admin', 'status', 'overview'], dispatchpath: ['admin', 'status', 'overview'] },
+		url: (...p) => '/' + p.join('/'),
+		resolveDefault: (p, d) => Promise.resolve(p).catch(() => d)
+	};
+	f.context._ = (s) => s;
+	f.subject.render({
+		children: [{
+			name: 'admin', title: 'Admin',
+			children: [{
+				name: 'status', title: 'Status',
+				children: [{ name: 'overview', title: 'Overview', children: [] }]
+			}]
+		}]
+	});
+
+	assert.ok(configuredAdapter && typeof configuredAdapter.load === 'function', 'render configures C.deviceNames adapter');
+	assert.deepEqual(JSON.parse(JSON.stringify(await mountedProvider.deviceNames())), saved);
+	const setRes = await mountedOpts.saveDeviceName('02:11:22:33:44:55', '书房', 'pc');
+	assert.equal(setRes.ok, true);
+	const resetRes = await mountedOpts.resetDeviceNames();
+	assert.equal(resetRes.ok, true);
+
+	// Denied / stale session: list falls back silently to {}, set/reset reject with code='denied'
+	const denied = load({
+		ubus: {
+			'luci.carbon_names/list': () => ubusFrame(6),
+			'luci.carbon_names/set': () => ubusFrame(6),
+			'luci.carbon_names/reset': () => ubusFrame(6)
+		}
+	});
+	let dProvider, dOpts;
+	denied.context.window.Carbon = {
+		Dashboard: { mount(h, p, o) { dProvider = p; dOpts = o; } },
+		mode: { get: () => 'simple' },
+		detailsToggle() {}
+	};
+	denied.subject.mountDashboard('admin', {});
+	assert.deepEqual(JSON.parse(JSON.stringify(await dProvider.deviceNames())), {}, 'stale session read fails silently');
+	await assert.rejects(() => dOpts.saveDeviceName('02:11:22:33:44:55', 'x', ''), (err) => err && err.code === 'denied');
+	await assert.rejects(() => dOpts.resetDeviceNames(), (err) => err && err.code === 'denied');
+});

@@ -32,6 +32,7 @@ FILE_PATHS="
 /usr/share/rpcd/acl.d/luci-theme-carbon.json
 /usr/share/rpcd/acl.d/luci-theme-carbon-update.json
 /usr/share/rpcd/ucode/luci.carbon_topology
+/usr/share/rpcd/ucode/luci.carbon_names
 /usr/share/luci/menu.d/luci-theme-carbon.json
 /usr/share/carbon
 /usr/libexec/rpcd/luci.carbon_update

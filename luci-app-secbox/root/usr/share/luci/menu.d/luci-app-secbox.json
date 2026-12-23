@@ -11,13 +11,13 @@
 				"luci-app-secbox"
 			],
 			"fs": {
-				"/usr/bin/banip-service.sh": "executable",
-				"/etc/init.d/banip": "executable",
-				"/etc/banip/banip.feeds": "file",
-				"/etc/banip/banip.countries": "file"
+				"/usr/sbin/secboxd": "executable",
+				"/etc/init.d/secbox": "executable",
+				"/etc/secbox/secbox.feeds": "file",
+				"/etc/secbox/secbox.countries": "file"
 			},
 			"uci": {
-				"banip": true
+				"secbox": true
 			}
 		}
 	},
@@ -30,7 +30,7 @@
 		}
 	},
 	"admin/services/secbox/settings": {
-		"title": "Configuration",
+		"title": "Settings",
 		"order": 20,
 		"action": {
 			"type": "view",
@@ -55,15 +55,15 @@
 	},
 	"admin/services/secbox/feeds": {
 		"title": "Custom Feeds",
-		"order": 50,
+		"order": 70,
 		"action": {
 			"type": "view",
 			"path": "secbox/feeds"
 		}
 	},
 	"admin/services/secbox/setreport": {
-		"title": "Set Reporting",
-		"order": 60,
+		"title": "Block Statistics",
+		"order": 50,
 		"action": {
 			"type": "view",
 			"path": "secbox/setreport"
@@ -71,7 +71,7 @@
 	},
 	"admin/services/secbox/logs": {
 		"title": "Logs",
-		"order": 70,
+		"order": 60,
 		"action": {
 			"type": "view",
 			"path": "secbox/logs"

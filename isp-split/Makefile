@@ -2,8 +2,8 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=isp-split
 PKG_VERSION:=0.6.0
-PKG_RELEASE:=11
-PKG_LICENSE:=MIT
+PKG_RELEASE:=12
+PKG_LICENSE:=LicenseRef-MITNC-1.0
 PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=jihebube <jihebube@users.noreply.github.com>
 

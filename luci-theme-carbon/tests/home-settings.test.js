@@ -38,7 +38,7 @@ test('aliases to overview do not count as custom homepages and loops fail closed
 	assert.equal(home.inspect(tree).hasOverview, false);
 });
 
-function settings({ tree = menu({ dashboard: custom }), enabled = false, contentWidth = 'standard', writable = true, failure, carbon = false } = {}) {
+function settings({ tree = menu({ dashboard: custom }), enabled = false, contentWidth = 'standard', deviceNames = {}, writable = true, failure, carbon = false } = {}) {
 	const nodes = [], writes = [];
 	const rootAttrs = {};
 	const documentElement = {
@@ -68,10 +68,13 @@ function settings({ tree = menu({ dashboard: custom }), enabled = false, content
 	const subject = new Function('view', 'rpc', 'poll', 'ui', 'markdown', 'home', 'document', 'E', 'L', 'window', '_', source)(
 		{ extend: value => value }, { declare: spec => async (...args) => {
 			if (spec.method === 'status') return { default_home: enabled, content_width: contentWidth };
+			if (spec.object === 'luci.carbon_names' && spec.method === 'list')
+				return { devices: deviceNames, count: Object.keys(deviceNames).length, max: 256 };
 			writes.push([spec.method, ...args]);
 			if (failure instanceof Error) throw failure;
 			if (failure) return { error: failure };
 			if (spec.method === 'set_content_width') return { content_width: args[0] === 'full' ? 'full' : 'standard' };
+			if (spec.object === 'luci.carbon_names' && spec.method === 'reset') return { ok: true, count: 0 };
 			return { default_home: args[0] === '1' };
 		} }, { add() {} }, { menu: { load: async () => tree } }, { render: s => s }, home,
 		{ querySelectorAll: () => [], documentElement }, E, { hasViewPermission: () => writable }, win, s => s

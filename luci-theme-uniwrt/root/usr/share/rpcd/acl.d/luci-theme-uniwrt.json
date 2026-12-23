@@ -34,6 +34,10 @@
 				"fingerprint": [
 					"fingerprint"
 				],
+				"unisense.ap": [
+					"info",
+					"known"
+				],
 				"file": [
 					"read",
 					"exec"
@@ -79,6 +83,10 @@
 				],
 				"hostapd.*": [
 					"del_client"
+				],
+				"unisense.ap": [
+					"pair",
+					"unpair"
 				],
 				"file": [
 					"exec"

@@ -1299,3 +1299,66 @@ msgstr "查看数据，并创建和下载报告。"
 
 msgid "Open Dev Logs"
 msgstr "打开开发日志"
+
+msgid "This needs OpenWrt's own web server (uhttpd)."
+msgstr "此功能需要 OpenWrt 自带的 Web 服务器（uhttpd）。"
+
+msgid "The package uhttpd-mod-ubus is missing. Install it under System, Software."
+msgstr "缺少软件包 uhttpd-mod-ubus，请在“系统 → 软件包”中安装。"
+
+msgid "This router has no IPv4 address UniSense could reach."
+msgstr "此路由器没有 UniSense 可以访问的 IPv4 地址。"
+
+msgid "The router could not save the connection (%s)."
+msgstr "路由器无法保存该连接（%s）。"
+
+msgid "%d seconds ago"
+msgstr "%d 秒前"
+
+msgid "%d minutes ago"
+msgstr "%d 分钟前"
+
+msgid "%d hours ago"
+msgstr "%d 小时前"
+
+msgid "Sign out and in again to use this."
+msgstr "请退出并重新登录后使用此功能。"
+
+msgid "Waiting for UniSense…"
+msgstr "正在等待 UniSense…"
+
+msgid "UniSense last asked %s."
+msgstr "UniSense 上次查询：%s。"
+
+msgid "UniSense has not asked since this router started. It only asks while its Network Map is open."
+msgstr "自此路由器启动以来，UniSense 尚未查询。它只在其网络拓扑页面打开时才会查询。"
+
+msgid "In OPNsense open Lobby, Network Map, Access points and paste this code. It is shown only once."
+msgstr "在 OPNsense 中依次打开 Lobby、Network Map、Access points，然后粘贴此代码。它只显示一次。"
+
+msgid "This router has no HTTPS, so UniSense signs in without encryption. The account can only read who is connected."
+msgstr "此路由器没有 HTTPS，因此 UniSense 以未加密方式登录。该账户只能读取已连接的设备。"
+
+msgid "This router does its own routing. UniSense can place devices only when it runs as an access point (same network as the firewall)."
+msgstr "此路由器自行进行路由。只有当它作为接入点运行（与防火墙处于同一网络）时，UniSense 才能定位设备。"
+
+msgid "New code"
+msgstr "新代码"
+
+msgid "Connect to UniSense"
+msgstr "连接到 UniSense"
+
+msgid "What is UniSense?"
+msgstr "什么是 UniSense？"
+
+msgid "A new code ends the current connection. Continue?"
+msgstr "新代码会结束当前连接。是否继续？"
+
+msgid "UniSense firewall"
+msgstr "UniSense 防火墙"
+
+msgid "Connection"
+msgstr "连接"
+
+msgid "For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router's own map shows the device names and addresses OPNsense knows. UniSense gets an account that can do only that: it cannot change settings or see Wi-Fi passwords."
+msgstr "适用于位于装有 UniSense 的 OPNsense 防火墙之后的接入点。连接后，防火墙的网络拓扑会显示每台设备使用的 Wi-Fi 网络和接入点，而此路由器自己的拓扑会显示 OPNsense 所知的设备名称和地址。UniSense 获得的账户只能做这些：不能更改设置，也看不到 Wi-Fi 密码。"

@@ -10,15 +10,16 @@ const vm = require('node:vm');
 const source = fs.readFileSync('htdocs/luci-static/carbon/carbon.js', 'utf8');
 const brands = fs.readFileSync('htdocs/luci-static/carbon/brands.js', 'utf8');
 
-function load({ lang = 'en', src = '/luci-static/carbon/carbon.js?v=1.2.3-r4', catalogue = null, luciTr = null, location } = {}) {
+function load({ lang = 'en', src = '/luci-static/carbon/carbon.js?v=1.2.3-r4', catalogue = null, luciTr = null, location, storage = null } = {}) {
 	const classes = new Set();
 	const element = () => ({
 		setAttribute() {}, getAttribute: () => null, classList: { toggle() {}, contains: () => false, add() {}, remove() {} },
 		addEventListener() {}, appendChild() {}, style: { setProperty() {} }
 	});
+	const localStorage = storage || { getItem: () => null, setItem() {}, removeItem() {} };
 	const window = {
 		location,
-		localStorage: { getItem: () => null, setItem() {} },
+		localStorage,
 		matchMedia: () => ({ matches: false, addEventListener() {} }),
 		addEventListener() {},
 		atob: (b64) => Buffer.from(b64, 'base64').toString('latin1'),
@@ -2363,4 +2364,145 @@ test('renderNav scrolls only #topmenu without scrollIntoView and preserves scrol
 	C.renderNav({ root: 'admin', activePath: ['admin', 'status', 'overview'], categories, url: (p) => '/' + p });
 	assert.equal(nav.scrollTop, 0);
 	assert.equal(window.sessionStorage.getItem('carbon.navScroll.pro'), '260');
+});
+
+test('deviceNames validates MACs, UTF-8 names, types, 256-entry cap and local persistence', async () => {
+	const mem = new Map();
+	const C = load({
+		storage: {
+			getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+			setItem: (k, v) => mem.set(k, String(v)),
+			removeItem: (k) => mem.delete(k)
+		}
+	});
+	const DN = C.deviceNames;
+	const plain = (v) => JSON.parse(JSON.stringify(v));
+
+	// MAC normalization: unicast formats allowed, zero/broadcast/multicast rejected
+	assert.equal(DN.normMac('AA:BB:CC:DD:EE:FF'), 'aa:bb:cc:dd:ee:ff');
+	assert.equal(DN.normMac('02-11-22-33-44-55'), '02:11:22:33:44:55');
+	assert.equal(DN.normMac('0211.2233.4455'), '02:11:22:33:44:55');
+	assert.equal(DN.normMac('021122334455'), '02:11:22:33:44:55');
+	assert.equal(DN.isPrivateMac('02:11:22:33:44:55'), true);
+	assert.equal(DN.isPrivateMac('00:11:22:33:44:55'), false);
+	assert.equal(DN.normMac('00:00:00:00:00:00'), null);
+	assert.equal(DN.normMac('ff:ff:ff:ff:ff:ff'), null);
+	assert.equal(DN.normMac('01:00:5e:00:00:01'), null);
+	assert.equal(DN.normMac('not-a-mac'), null);
+
+	// Name validation: Unicode space collapse, CJK + emoji code points, forbidden controls/bidi/surrogates
+	assert.deepEqual(plain(DN.validateName('  客厅\u3000Apple   TV  ')), { ok: true, value: '客厅 Apple TV' });
+	assert.deepEqual(plain(DN.validateName('   ')), { ok: true, value: '' });
+	assert.deepEqual(plain(DN.validateName(null)), { ok: true, value: '' });
+	assert.deepEqual(plain(DN.validateName('中'.repeat(48))), { ok: true, value: '中'.repeat(48) });
+	assert.equal(DN.validateName('中'.repeat(49)).error, 'name_too_long');
+	assert.equal(DN.validateName('😀'.repeat(48)).ok, true);
+	assert.equal(DN.validateName('😀'.repeat(49)).error, 'name_too_long');
+	assert.equal(DN.validateName('bad\nname').error, 'invalid_name');
+	assert.equal(DN.validateName('bad\tname').error, 'invalid_name');
+	assert.equal(DN.validateName('bad\u202ename').error, 'invalid_name');
+	assert.equal(DN.validateName('bad\u200bname').error, 'invalid_name');
+	assert.equal(DN.validateName('\ud800').error, 'invalid_name');
+	assert.equal(DN.validateName(123).error, 'invalid_name');
+
+	// Type validation
+	assert.deepEqual(plain(DN.validateType('')), { ok: true, value: '' });
+	assert.deepEqual(plain(DN.validateType('auto')), { ok: true, value: '' });
+	assert.deepEqual(plain(DN.validateType('nas')), { ok: true, value: 'nas' });
+	assert.equal(DN.validateType('spaceship').error, 'invalid_type');
+
+	// normalizeMap drops invalid entries and caps at 256
+	const raw = { 'bad': { name: 'x' }, '01:00:5e:00:00:01': { name: 'mc' }, '02:00:00:00:00:00': { name: '' } };
+	for (let i = 0; i < 270; i++) {
+		const mac = `02:00:00:00:${((i >> 8) & 0xff).toString(16).padStart(2, '0')}:${(i & 0xff).toString(16).padStart(2, '0')}`;
+		raw[mac] = { name: `Dev ${i}`, type: i % 2 ? 'iot' : '' };
+	}
+	const norm = DN.normalizeMap(raw);
+	assert.equal(DN.count(norm), 256);
+
+	// Local persistence round-trip: save, update icon-only, delete, reset
+	await DN.saveEntry('02-aa-bb-cc-dd-ee', '客厅电视', 'tv');
+	assert.deepEqual(plain(DN.getEntry('02:aa:bb:cc:dd:ee')), { name: '客厅电视', type: 'tv' });
+	assert.deepEqual(plain(DN.readLocal()), { '02:aa:bb:cc:dd:ee': { name: '客厅电视', type: 'tv' } });
+
+	await DN.saveEntry('02:aa:bb:cc:dd:ee', '', 'nas');
+	assert.deepEqual(plain(DN.getEntry('02:aa:bb:cc:dd:ee')), { type: 'nas' });
+
+	await DN.saveEntry('02:aa:bb:cc:dd:ee', '', '');
+	assert.equal(DN.getEntry('02:aa:bb:cc:dd:ee'), null);
+	assert.deepEqual(plain(DN.readLocal()), {});
+
+	// Adapter mode delegates save/reset and surfaces errors
+	const calls = [];
+	DN.configure({
+		load: async () => ({ devices: { '02:11:22:33:44:55': { name: 'FromRouter', type: 'phone' } } }),
+		save: async (mac, name, type) => { calls.push(['save', mac, name, type]); return { ok: true }; },
+		reset: async () => { calls.push(['reset']); return { ok: true }; }
+	});
+	await DN.ensureLoaded();
+	assert.deepEqual(plain(DN.getEntry('02:11:22:33:44:55')), { name: 'FromRouter', type: 'phone' });
+	await DN.saveEntry('02:11:22:33:44:55', '妈妈的手机', 'phone');
+	await DN.resetAll();
+	assert.equal(DN.count(DN.get()), 0);
+	assert.deepEqual(calls, [
+		['save', '02:11:22:33:44:55', '妈妈的手机', 'phone'],
+		['reset']
+	]);
+});
+
+test('identify and mergeDevices follow alias-first / hostname-fallback / explicit-type precedence', () => {
+	const C = load();
+	C.BRAND_DATA = {
+		brands: {
+			apple: { n: 'Apple', inv: 1, p: 'M0 0' },
+			dell: { n: 'Dell', bg: '#007DB8', p: 'M1 1' }
+		},
+		host: [
+			['iphone', 'apple', 'phone'],
+			['ipad', 'apple', 'tablet'],
+			['phone|手机', null, 'phone']
+		],
+		oui: {
+			dell: Buffer.from([0x00, 0x14, 0x22]).toString('base64')
+		}
+	};
+
+	// A. Private MAC named with keyword matches brand automatically
+	const a = C.identify('', '02:11:22:33:44:55', { name: '客厅 iPad', type: '' });
+	assert.equal(a.key, 'apple');
+	assert.equal(a.type, 'tablet');
+	assert.equal(a.customType, false);
+
+	// B. Private MAC renamed in Chinese preserves brand from original hostname
+	const b = C.identify('iPhone-15', '02:11:22:33:44:55', { name: '妈妈的手机', type: '' });
+	assert.equal(b.key, 'apple');
+	assert.equal(b.type, 'phone');
+	assert.equal(b.customType, false);
+
+	// C. Private MAC named in Chinese with manual icon uses customType
+	const c = C.identify('', '02:11:22:33:44:55', { name: '客厅空调', type: 'iot' });
+	assert.equal(c.brand, null);
+	assert.equal(c.type, 'iot');
+	assert.equal(c.customType, true);
+
+	// D. Real MAC with icon-only override preserves OUI brand while switching avatar to customType
+	const d = C.identify('optiplex', '00:14:22:aa:bb:cc', { name: '', type: 'nas' });
+	assert.equal(d.key, 'dell');
+	assert.equal(d.type, 'nas');
+	assert.equal(d.customType, true);
+
+	// mergeDevices attaches alias/aliasType while keeping hostname for DHCPv6 correlation and skipping offline aliases
+	const merged = C.mergeDevices({
+		leases: [{ hostname: 'laptop', ipaddr: '192.168.1.10', macaddr: '02:11:22:33:44:55', expires: 3600 }],
+		leases6: [{ hostname: 'laptop', ip6addrs: ['fd00::10/128'] }],
+		aliases: {
+			'02:11:22:33:44:55': { name: '书房本', type: 'pc' },
+			'02:99:88:77:66:55': { name: '已离线设备', type: 'phone' }
+		}
+	});
+	assert.equal(merged.length, 1, 'offline aliases must not materialize as discovered devices');
+	assert.equal(merged[0].hostname, 'laptop', 'original detected hostname preserved');
+	assert.equal(merged[0].ip6addr, 'fd00::10', 'DHCPv6 hostname correlation still works');
+	assert.equal(merged[0].alias, '书房本');
+	assert.equal(merged[0].aliasType, 'pc');
 });

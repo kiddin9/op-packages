@@ -3,6 +3,7 @@
 'require form';
 'require uci';
 'require ota-uniwrt as ota';
+'require unisense-uniwrt as unisense';
 
 return view.extend({
 	load: function() {
@@ -123,6 +124,14 @@ return view.extend({
 			_('Show moving lines where traffic flows. Runs in your browser only; it does not affect the router.'));
 		o.default = '1';
 		o.rmempty = false;
+
+		/* ---- UniSense ---- */
+		s = m.section(form.NamedSection, 'global', 'global', _('UniSense firewall'));
+		s.anonymous = true;
+
+		o = s.option(form.DummyValue, '_unisense', _('Connection'),
+			_('For access points behind an OPNsense firewall with UniSense. Its Network Map then shows which Wi-Fi network and access point every device uses, and this router\'s own map shows the device names and addresses OPNsense knows. UniSense gets an account that can do only that: it cannot change settings or see Wi-Fi passwords.'));
+		o.renderWidget = function() { return unisense.widget(); };
 
 		/* ---- Updates ---- */
 		s = m.section(form.NamedSection, 'global', 'global', _('Updates'));

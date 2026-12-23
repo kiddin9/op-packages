@@ -36,18 +36,51 @@ const data = {
 	dashboard_custom: true, simple_menu_custom: true,
 	logo: '../../htdocs/luci-static/carbon/logo.svg'
 };
+const deviceNames = {
+	'02:11:22:33:44:55': { name: '客厅 Apple TV', type: 'tv' },
+	'02:aa:bb:cc:dd:ee': { name: '书房主机', type: 'pc' }
+};
 const requests = [];
 const stubs = {
-	view: { extend: (o) => o }, rpc: { declare: ({ method }) => async (...args) => {
-		requests.push({ method, args });
+	view: { extend: (o) => o }, rpc: { declare: ({ object, method }) => async (...args) => {
+		requests.push({ object, method, args });
+		if (object === 'luci.carbon_names') {
+			if (method === 'list') return { devices: Object.assign({}, deviceNames), count: Object.keys(deviceNames).length, max: 256 };
+			if (method === 'set') {
+				const [mac, name, type] = args;
+				if (!name && !type) delete deviceNames[mac];
+				else deviceNames[mac] = Object.assign({}, name ? { name } : {}, type ? { type } : {});
+				return { ok: true, op: !name && !type ? 'delete' : 'set', mac, entry: deviceNames[mac] || null, count: Object.keys(deviceNames).length };
+			}
+			if (method === 'reset') {
+				Object.keys(deviceNames).forEach((k) => delete deviceNames[k]);
+				return { ok: true, count: 0 };
+			}
+		}
 		if (method === 'set_content_width') {
 			data.content_width = args[0] === 'full' ? 'full' : 'standard';
 			return { content_width: data.content_width };
 		}
 		return data;
 	}, getSessionID: () => 'test' },
-	poll: { add() {} }, ui: { menu: { flushCache() {} } }, request: {}
+	poll: { add() {} }, ui: {
+		menu: { flushCache() {}, load: async () => null },
+		showModal(title, children) {
+			let overlay = document.getElementById('modal_overlay');
+			if (!overlay) { overlay = E('div', { id: 'modal_overlay' }); document.body.appendChild(overlay); }
+			overlay.innerHTML = '';
+			overlay.appendChild(E('div', { class: 'modal' }, [E('h4', {}, title)].concat(children || [])));
+			document.body.classList.add('modal-overlay-active');
+		},
+		hideModal() {
+			document.body.classList.remove('modal-overlay-active');
+			const overlay = document.getElementById('modal_overlay');
+			if (overlay) overlay.innerHTML = '';
+		}
+	}, request: {}
 };
+window.__requests = requests;
+window.__deviceNames = deviceNames;
 /* the real Markdown module, fed real bilingual release notes */
 const text = (url) => fetch(url).then((r) => r.text());
 Promise.all([
@@ -56,6 +89,7 @@ Promise.all([
 	text('../../docs/releases/v1.1.4.md')
 ]).then(([src, md, notes]) => {
 	const markdown = new Function('baseclass', md)({ extend: (o) => o });
+	data.device_names = Object.assign({}, deviceNames);
 	data.notes = notes + '\n| Firmware | File |\n|---|---|\n| OpenWrt 24.10 | `luci-theme-carbon_*_all.ipk` |\n\n```sh\nopkg install /tmp/luci-theme-carbon.ipk\n```\n';
 	const v = new Function('view', 'rpc', 'poll', 'ui', 'request', 'markdown', 'E', 'L', '_', src)(
 		stubs.view, stubs.rpc, stubs.poll, stubs.ui, stubs.request, markdown, E, L, (s) => s);

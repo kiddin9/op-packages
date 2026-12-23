@@ -1,0 +1,15 @@
+{
+	"unisense-ap": {
+		"description": "UniSense firewall: Wi-Fi clients and access point health; device names for this router's own map",
+		"read": {
+			"ubus": {
+				"unisense.ap": [ "status" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"unisense.ap": [ "names" ]
+			}
+		}
+	}
+}

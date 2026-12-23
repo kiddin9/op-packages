@@ -199,7 +199,8 @@
 	border: 1px solid color-mix(in srgb, var(--primary-color-high, #3b82f6) 24%, var(--border-color-medium));
 	border-radius: 8px;
 	background: color-mix(in srgb, var(--primary-color-high, #3b82f6) 7%, var(--background-color-high));
-	font-weight: 600;
+	font-weight: 600 !important;
+	text-shadow: none !important;
 	font-size: 13.5px;
 	color: var(--primary-color-low, var(--text-color-high));
 	align-items: center;
@@ -207,7 +208,7 @@
 	gap: 10px;
 	box-sizing: border-box;
 	flex-shrink: 0;
-	box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+	box-shadow: none;
 }
 
 .secbox-view .op-card-body {
@@ -241,12 +242,14 @@
 	margin: 0;
 }
 
+.secbox-view table.table .th,
 .secbox-view table.table .tr.cbi-section-table-titles > .th {
 	font-size: 11.5px;
 	font-weight: 600;
 	letter-spacing: 0.02em;
 	color: var(--text-color-medium);
 	background: color-mix(in srgb, var(--primary-color-high, #3b82f6) 2.5%, var(--background-color-high));
+	border-top: none;
 	border-bottom: 1px solid color-mix(in srgb, var(--primary-color-high, #3b82f6) 14%, var(--border-color-low));
 	padding: 9px 12px;
 	white-space: nowrap;
@@ -274,8 +277,9 @@
 }
 
 .secbox-view .secbox-mono {
-	font-family: var(--font-mono, monospace);
-	font-size: 12px;
+	font-family: inherit;
+	font-variant-numeric: tabular-nums;
+	font-size: 13px;
 }
 
 .secbox-view .secbox-muted,
@@ -412,6 +416,19 @@
 	background: color-mix(in srgb, var(--error-color-high, #ef4444) 8%, var(--background-color-high));
 }
 
+.secbox-note-muted {
+	border-color: var(--border-color-low);
+	background: color-mix(in srgb, var(--background-color-low) 55%, var(--background-color-high));
+	color: var(--text-color-medium);
+}
+
+.secbox-health-banner {
+	justify-content: flex-start;
+	gap: 8px;
+	margin: 12px 0 0 0;
+	padding: 8px 14px;
+}
+
 .secbox-note-close {
 	background: transparent;
 	border: none;
@@ -546,12 +563,40 @@
 	vertical-align: middle;
 }
 
+.secbox-view .cbi-dynlist {
+	width: 360px;
+	max-width: 100%;
+}
+
 .secbox-view .cbi-dynlist > .item {
 	border-radius: 6px;
 	border: 1px solid var(--border-color-low);
 	background: color-mix(in srgb, var(--background-color-low) 45%, var(--background-color-high));
-	padding: 4px 10px;
+	padding: 6px 38px 6px 10px !important;
 	margin-bottom: 6px;
+	line-height: 1.4;
+	white-space: normal !important;
+	overflow-wrap: anywhere;
+}
+
+.secbox-view .cbi-dynlist > .add-item {
+	display: flex !important;
+	align-items: center;
+	gap: 6px;
+	width: 100% !important;
+	margin-top: 2px;
+}
+
+.secbox-view.secbox-settings-cards .secbox-settings-card-body .cbi-dynlist > .add-item > input.cbi-input-text {
+	flex: 1 1 auto !important;
+	width: auto !important;
+	max-width: none !important;
+	min-width: 0 !important;
+}
+
+.secbox-view.secbox-settings-cards .secbox-settings-card-body .cbi-dynlist > .add-item > .btn {
+	margin: 0 !important;
+	flex-shrink: 0;
 }
 
 .secbox-view .cbi-value:has(.secbox-note),
@@ -649,5 +694,242 @@
 	.secbox-view .btn,
 	.secbox-view button.cbi-button {
 		min-height: 34px;
+	}
+}
+
+/* Card-based settings layout (遵循 luci-frontend-design-spec.md 语义变量与明暗主题规范) */
+.secbox-view.secbox-settings-cards > .cbi-section > .cbi-section-node {
+	background: transparent !important;
+	border: none !important;
+	box-shadow: none !important;
+	padding: 0 !important;
+}
+.secbox-view.secbox-settings-cards div[data-tab][data-tab-active="true"] {
+	display: flex !important;
+	flex-direction: column !important;
+	gap: 14px !important;
+}
+.secbox-view.secbox-settings-cards div[data-tab]:not([data-tab-active="true"]) {
+	display: none !important;
+}
+.secbox-settings-card {
+	background: var(--background-color-high);
+	border: 1px solid var(--border-color-medium);
+	border-radius: 8px;
+	margin-bottom: 0;
+	overflow: hidden;
+	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+.secbox-settings-card-head {
+	padding: 12px 16px;
+	background: color-mix(in srgb, var(--primary-color-high, #3b82f6) 3%, var(--background-color-high));
+	border-bottom: 1px solid var(--border-color-low);
+}
+.secbox-settings-card-title {
+	font-size: 13.5px;
+	font-weight: 600;
+	color: var(--text-color-high);
+}
+.secbox-settings-card-desc {
+	font-size: 12px;
+	color: var(--text-color-medium);
+	margin-top: 2px;
+}
+.secbox-settings-card-body {
+	padding: 2px 16px;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value {
+	display: flex !important;
+	align-items: center !important;
+	gap: 12px !important;
+	margin: 0 !important;
+	padding: 10px 0 !important;
+	border-bottom: none !important;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value:has(~ .cbi-value:not([hidden]):not(.hidden)) {
+	border-bottom: 1px solid var(--border-color-low) !important;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value[hidden],
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value.hidden {
+	display: none !important;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value > label.cbi-value-title {
+	float: none !important;
+	flex: 0 0 175px !important;
+	width: 175px !important;
+	text-align: left !important;
+	padding: 0 !important;
+	margin: 0 !important;
+	font-weight: 600 !important;
+	font-size: 13px !important;
+	color: var(--text-color-high) !important;
+	line-height: 1.4 !important;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value > .cbi-value-field {
+	float: none !important;
+	flex: 0 0 auto !important;
+	width: auto !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	text-align: left !important;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value > .cbi-value-field > .cbi-value-description {
+	display: none !important;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value > .cbi-value-description {
+	flex: 1 1 auto !important;
+	min-width: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body input.cbi-input-text,
+.secbox-view.secbox-settings-cards .secbox-settings-card-body input.cbi-input-password,
+.secbox-view.secbox-settings-cards .secbox-settings-card-body select.cbi-input-select,
+.secbox-view.secbox-settings-cards .secbox-settings-card-body .cbi-dropdown {
+	width: 210px !important;
+	max-width: 210px !important;
+	box-sizing: border-box !important;
+}
+.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value:has(.cbi-dynlist) {
+	align-items: start !important;
+}
+
+/* Remove OpenWrt default question-mark help icons everywhere in SecBox */
+.secbox-view .cbi-value-description {
+	margin: 3px 0 0 0 !important;
+	padding: 0 !important;
+	background: none !important;
+	background-image: none !important;
+	font-size: 12px !important;
+	line-height: 1.45 !important;
+	color: var(--text-color-medium) !important;
+}
+.secbox-view .cbi-value-description::before,
+.secbox-view .cbi-value-description::after,
+.secbox-view .cbi-value-description > img,
+.secbox-view .cbi-value-description > svg,
+.secbox-view .cbi-tooltip-icon {
+	display: none !important;
+	content: none !important;
+	background: none !important;
+}
+
+@media (max-width: 900px) {
+	.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value {
+		flex-direction: column !important;
+		align-items: flex-start !important;
+		gap: 6px !important;
+	}
+	.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value > label.cbi-value-title {
+		flex: none !important;
+		width: auto !important;
+	}
+	.secbox-view.secbox-settings-cards .secbox-settings-card-body input.cbi-input-text,
+	.secbox-view.secbox-settings-cards .secbox-settings-card-body input.cbi-input-password,
+	.secbox-view.secbox-settings-cards .secbox-settings-card-body select.cbi-input-select,
+	.secbox-view.secbox-settings-cards .secbox-settings-card-body .cbi-dropdown {
+		max-width: 100% !important;
+	}
+}
+
+/* Overview Header Bar + 4-Column Summary Grid (luci-frontend-design-spec.md Section 4.1 & 4.2) */
+.secbox-header-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-bottom: 12px;
+}
+.secbox-header-bar > h3 {
+	margin: 0 !important;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--text-color-high);
+}
+.secbox-toolbar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.secbox-summary-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 12px;
+	margin-bottom: 12px;
+}
+@media screen and (max-width: 860px) {
+	.secbox-summary-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+	}
+}
+@media screen and (max-width: 520px) {
+	.secbox-summary-grid {
+		grid-template-columns: 1fr;
+	}
+}
+.secbox-summary-card {
+	min-height: 92px;
+	padding: 14px 16px;
+	border-radius: 8px;
+	border: 1px solid var(--border-color-medium);
+	background: var(--background-color-high);
+	box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	box-sizing: border-box;
+}
+.secbox-summary-card.secbox-card-ok {
+	background: color-mix(in srgb, var(--success-color-high, #22c55e) 5%, var(--background-color-high));
+	border-color: color-mix(in srgb, var(--success-color-high, #22c55e) 24%, var(--border-color-medium));
+}
+.secbox-summary-card.secbox-card-info {
+	background: color-mix(in srgb, var(--primary-color-high, #3b82f6) 5%, var(--background-color-high));
+	border-color: color-mix(in srgb, var(--primary-color-high, #3b82f6) 24%, var(--border-color-medium));
+}
+.secbox-summary-card.secbox-card-warn {
+	background: color-mix(in srgb, var(--warn-color-high, #f59e0b) 7%, var(--background-color-high));
+	border-color: color-mix(in srgb, var(--warn-color-high, #f59e0b) 28%, var(--border-color-medium));
+}
+.secbox-summary-card.secbox-card-err {
+	background: color-mix(in srgb, var(--error-color-high, #ef4444) 5.5%, var(--background-color-high));
+	border-color: color-mix(in srgb, var(--error-color-high, #ef4444) 26%, var(--border-color-medium));
+}
+.secbox-summary-card.secbox-card-muted {
+	background: color-mix(in srgb, var(--background-color-low) 35%, var(--background-color-high));
+}
+.secbox-card-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.secbox-card-title {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-color-medium);
+}
+.secbox-card-main {
+	font-size: 18px;
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--text-color-high);
+	word-break: break-word;
+}
+.secbox-card-sub {
+	font-size: 12px;
+	color: var(--text-color-medium);
+	margin-top: 4px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+@media screen and (max-width: 768px) {
+	.secbox-card-main {
+		font-size: 16px;
 	}
 }

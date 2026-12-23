@@ -1,4 +1,8 @@
 #!/bin/sh
+[ -x "/etc/init.d/secbox" ] && {
+	/etc/init.d/secbox enable
+	/etc/init.d/secbox start >/dev/null 2>&1 || true
+}
 rm -f /var/luci-indexcache.*.json
 [ -x "/etc/init.d/rpcd" ] && /etc/init.d/rpcd reload
 exit 0

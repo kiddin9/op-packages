@@ -1,629 +1,383 @@
 'use strict';
 'require view';
-'require fs';
-'require ui';
+'require rpc';
+'require dom';
+'require poll';
 'require uci';
+
+const callSecboxReport = rpc.declare({ object: 'luci.secbox', method: 'report', expect: {} });
 
 if (!document.getElementById('secbox-theme-css')) {
 	document.head.appendChild(E('link', {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css')
+		'href': L.resource('view/secbox/custom.css') + '?v=26122'
 	}));
 }
 
-/*
-	button handling
-*/
-function handleAction(report, ev) {
-	if (ev === 'search') {
-		const triggerSearch = function () {
-			let searchInput = document.getElementById('search');
-			let ip = searchInput ? searchInput.value.trim().toLowerCase() : '';
-
-			if (ip) {
-				if (!/^[a-zA-Z0-9.:_/-]+$/.test(ip)) {
-					document.getElementById('result').textContent = _('Invalid IP, CIDR, or domain format.');
-					return;
-				}
-				window._lastSearchedIP = ip;
-				document.getElementById('result').textContent = _('Search is running, please wait...');
-				if (window._banipPoller) {
-					clearInterval(window._banipPoller);
-					window._banipPoller = null;
-				}
-				L.resolveDefault(fs.write('/var/run/banIP/banIP.search', ''), '').then(function () {
-					L.resolveDefault(fs.exec_direct('/etc/init.d/banip', ['search', ip]), '').then(function () {
-						let attempts = 0;
-						window._banipPoller = setInterval(function () {
-							attempts++;
-							L.resolveDefault(fs.read('/var/run/banIP/banIP.search'), '').then(function (res) {
-								if (res && res.trim()) {
-									clearInterval(window._banipPoller);
-									window._banipPoller = null;
-									document.getElementById('result').textContent = res.trim();
-								} else if (attempts >= 40) {
-									clearInterval(window._banipPoller);
-									window._banipPoller = null;
-									document.getElementById('result').textContent = _('Search timed out.');
-								}
-							});
-						}, 3000);
-					});
-				});
-			}
-		};
-
-		const appendToList = function (targetFile, listName) {
-			const ip = window._lastSearchedIP || (document.getElementById('search')?.value || '').trim();
-			if (!ip) {
-				ui.addNotification(null, E('p', _('Please enter or search an IP first.')), 'warning');
-				return;
-			}
-			return L.resolveDefault(fs.read_direct(targetFile), '').then(function (cur) {
-				const lines = cur.split('\n').map(l => l.trim());
-				if (lines.includes(ip)) {
-					ui.addNotification(null, E('p', _('IP "%s" is already in %s.').format(ip, listName)), 'info');
-					return;
-				}
-				const newContent = (cur.trim() ? cur.trim() + '\n' : '') + ip + '\n';
-				return fs.write(targetFile, newContent).then(function () {
-					ui.addNotification(null, E('p', _('Successfully added "%s" to %s!').format(ip, listName)), 'info');
-				});
-			}).catch(function (e) {
-				ui.addNotification(null, E('p', _('Failed to update list: %s').format(e.message)), 'error');
-			});
-		};
-
-		ui.showModal(_('IP Search & Quick Action'), [
-			E('p', _('Search the SecBox-related Sets for a specific IP and take quick actions.')),
-			E('div', { 'class': 'left', 'style': 'display:flex; flex-direction:column; margin-bottom:.5em;' }, [
-				E('label', { 'style': 'padding-top:.5em', 'id': 'run' }, [
-					E('input', {
-						'class': 'cbi-input-text',
-						'placeholder': '192.168.0.1 or domain',
-						'style': 'width:300px; padding: 4px 8px;',
-						'spellcheck': 'false',
-						'id': 'search',
-						'keydown': function (e) {
-							if (e.key === 'Enter') {
-								e.preventDefault();
-								triggerSearch();
-							}
-						}
-					})
-				])
-			]),
-			E('div', { 'class': 'left', 'style': 'display:flex; flex-direction:column' }, [
-				E('h5', _('Result')),
-				E('textarea', {
-					'id': 'result',
-					'style': 'width: 100% !important; margin-top:.5em; padding: 6px; font-family: monospace; font-size:12px; border-radius:4px;',
-					'readonly': 'readonly',
-					'wrap': 'off',
-					'rows': 15
-				})
-			]),
-			E('div', { 'style': 'display:flex; justify-content:space-between; align-items:center; margin-top:1em;' }, [
-				E('div', {}, [
-					E('button', {
-						'class': 'btn cbi-button cbi-button-action',
-						'style': 'margin-right:.4em;',
-						'click': ui.createHandlerFn(this, function () {
-							return appendToList('/etc/banip/banip.allowlist', _('Allowlist'));
-						})
-					}, [_('+ Add to Allowlist')]),
-					E('button', {
-						'class': 'btn cbi-button cbi-button-negative',
-						'click': ui.createHandlerFn(this, function () {
-							return appendToList('/etc/banip/banip.blocklist', _('Blocklist'));
-						})
-					}, [_('+ Add to Blocklist')])
-				]),
-				E('div', {}, [
-					E('button', {
-						'class': 'btn cbi-button',
-						'style': 'margin-right:.4em;',
-						'click': ui.hideModal
-					}, _('Close')),
-					E('button', {
-						'class': 'btn cbi-button-positive important',
-						'click': ui.createHandlerFn(this, function () {
-							triggerSearch();
-						})
-					}, _('Search IP'))
-				])
-			])
-		]);
-		document.getElementById('search').focus();
+function fmtCount(value, emptyText) {
+	const text = String(value ?? '').trim();
+	if (!text || text === '-') {
+		return emptyText !== undefined ? emptyText : '0';
 	}
-	if (ev === 'content') {
-		let content, selectOption;
-		let errMsg = false;
+	if (!/^\d+$/.test(text)) {
+		return text;
+	}
+	return text.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
 
-		if (report[1]) {
-			try {
-				content = JSON.parse(report[1]);
-			} catch (e) {
-				content = "";
-				if (!errMsg) {
-					errMsg = true;
-					return ui.addNotification(null, E('p', _('Unable to parse the ruleset file!')), 'error');
-				}
-			}
-		} else {
+function fmtTimestamp(raw) {
+	const text = String(raw || '').trim();
+	if (!text || text === '-') return '';
+	const m = text.match(/date\s*\/\s*time:\s*([^,]+),\s*mode:\s*([^,]+),\s*duration:\s*(.+)/i);
+	if (m) {
+		return `${m[1].trim()} (${m[2].trim()}, ${m[3].trim()})`;
+	}
+	return text;
+}
+
+function hitStats(sets) {
+	const stats = { 'sets': 0, 'counted': 0, 'total': 0, 'hits': [], 'worst': [] };
+
+	Object.keys(sets || {}).forEach(function (key) {
+		const set = sets[key];
+		stats.sets++;
+		if (`${set.cnt_inbound ?? ''}${set.cnt_outbound ?? ''}` === '') {
 			return;
 		}
-		selectOption = [E('option', { value: '' }, [_('-- Set Selection --')])];
-		Object.keys(content.nftables)
-			.filter(key => content.nftables[key].set?.name && (content.nftables[key].set.table === 'SecBox' || content.nftables[key].set.table === 'banIP'))
-			.sort((a, b) => content.nftables[a].set.name.localeCompare(content.nftables[b].set.name))
-			.forEach(key => {
-				selectOption.push(E('option', { 'value': content.nftables[key].set.name }, content.nftables[key].set.name));
-			});
-		ui.showModal(_('Set Content'), [
-			E('p', _('List the elements of a specific SecBox-related Set.')),
-			E('div', { 'class': 'left', 'style': 'display:flex; flex-direction:column' }, [
-				E('label', { 'class': 'cbi-input-select', 'style': 'padding-top:.5em', 'id': 'run' }, [
-					E('h5', _('Set')),
-					E('select', { 'class': 'cbi-input-select', 'id': 'set' },
-						selectOption
-					)
-				]),
-			]),
-			E('div', { 'class': 'left', 'style': 'display:flex; flex-direction:column' }, [
-				E('label', { 'class': 'cbi-checkbox', 'style': 'padding-top:.5em' }, [
-					E('input', {
-						'class': 'cbi-checkbox',
-						'data-update': 'click change',
-						'type': 'checkbox',
-						'id': 'chkFilter',
-						'disabled': 'disabled',
-						'value': 'true'
-					}),
-					E('span', { 'style': 'margin-left: .5em;' }, _('Show only Set elements with hits'))
-				]),
-			]),
-			E('div', { 'class': 'left', 'style': 'display:flex; flex-direction:column' }, [
-				E('h5', _('Result')),
-				E('textarea', {
-					'id': 'result',
-					'style': 'width: 100% !important; margin-top:.5em; padding: 5px; font-family: monospace',
-					'readonly': 'readonly',
-					'wrap': 'off',
-					'rows': 20
-				})
-			]),
-			E('div', { 'class': 'right' }, [
-				E('button', {
-					'class': 'btn cbi-button',
-					'style': 'float:none; margin-right:.4em;',
-					'click': ui.hideModal
-				}, _('Cancel')),
-				' ',
-				E('button', {
-					'class': 'btn cbi-button-action',
-					'click': ui.createHandlerFn(this, function (ev) {
-						const checkbox = document.getElementById('chkFilter');
-						const isChecked = checkbox.checked ? 'true' : 'false';
-						let set = document.getElementById('set').value;
-						if (set) {
-							document.getElementById('result').textContent = _('Collecting Set content, please wait...');
-							return L.resolveDefault(fs.exec_direct('/etc/init.d/banip', ['content', set, isChecked]), '').then(function (res) {
-								let result = document.getElementById('result');
-								result.textContent = res ? res.trim() : _('Network error');
-								document.getElementById('set').value = '';
-							});
-						}
-						document.getElementById('set').focus();
-					})
-				}, _('Show Content'))
-			])
-		]);
-		if (uci.get('banip', 'global', 'ban_nftcount') === '1') {
-			const chk = document.querySelector('#chkFilter');
-			if (chk) {
-				chk.removeAttribute('disabled');
-			}
+		const count = (parseInt(set.cnt_inbound, 10) || 0) + (parseInt(set.cnt_outbound, 10) || 0);
+		const elements = parseInt(String(set.cnt_elements).replace(/\D/g, ''), 10) || 0;
+		stats.counted++;
+		stats.total += count;
+		if (count > 0) {
+			stats.hits.push({ 'name': key, 'elements': elements, 'hits': count, 'value': count });
 		}
-		document.getElementById('set').focus();
+		stats.worst.push({ 'name': key, 'elements': elements, 'hits': count, 'value': elements });
+	});
+	stats.hits.sort(function (a, b) { return b.value - a.value; });
+	stats.worst.sort(function (a, b) { return (a.hits - b.hits) || (b.value - a.value); });
+	return stats;
+}
+
+function formatSetName(rawKey) {
+	const key = String(rawKey || '').trim();
+	const exactMap = {
+		'allowlist.v4': _('Local Allowlist (IPv4)'),
+		'allowlist.v6': _('Local Allowlist (IPv6)'),
+		'allowlist.4MAC': _('Local Allowlist (IPv4 MAC)'),
+		'allowlist.6MAC': _('Local Allowlist (IPv6 MAC)'),
+		'blocklist.v4': _('Local Blocklist (IPv4)'),
+		'blocklist.v6': _('Local Blocklist (IPv6)'),
+		'blocklist.4MAC': _('Local Blocklist (IPv4 MAC)'),
+		'blocklist.6MAC': _('Local Blocklist (IPv6 MAC)'),
+		'allowurl.v4': _('Remote Allowlist (IPv4)'),
+		'allowurl.v6': _('Remote Allowlist (IPv6)'),
+		'country.v4': _('Country Blocklist (IPv4)'),
+		'country.v6': _('Country Blocklist (IPv6)'),
+		'asn.v4': _('ASN Blocklist (IPv4)'),
+		'asn.v6': _('ASN Blocklist (IPv6)')
+	};
+	if (exactMap[key]) {
+		return exactMap[key];
 	}
-	if (ev === 'map') {
-		const modal = ui.showModal(null, [
-			E('div', {
-				id: 'mapModal',
-				style: 'position: relative;'
-			}, [
-				E('iframe', {
-					id: 'mapFrame',
-					src: L.resource('view/secbox/map.html'),
-					style: 'width: 100%; height: 80vh; border: none;'
-				}),
-			]),
-			E('div', { 'class': 'right' }, [
-				E('button', {
-					'class': 'btn cbi-button',
-					'click': ui.createHandlerFn(this, function (ev) {
-						ui.hideModal();
-						sessionStorage.clear();
-						location.reload();
-					})
-				}, _('Cancel')),
-				' ',
-				E('button', {
-					'class': 'btn cbi-button-action',
-					'click': ui.createHandlerFn(this, function (ev) {
-						let iframe = document.getElementById('mapFrame');
-						iframe.contentWindow.location.reload();
-					})
-				}, _('Map Reset'))
-			])
+
+	const suffixMatch = key.match(/^(.+?)\.(v4|v6|4MAC|6MAC)$/);
+	if (!suffixMatch) {
+		return key;
+	}
+	const base = suffixMatch[1];
+	const proto = suffixMatch[2] === 'v4' ? 'IPv4'
+		: suffixMatch[2] === 'v6' ? 'IPv6'
+		: suffixMatch[2] === '4MAC' ? 'IPv4 MAC' : 'IPv6 MAC';
+
+	const cm = base.match(/^country_([a-z0-9]+)$/i);
+	if (cm) {
+		return _('Country %s (%s)').format(cm[1].toUpperCase(), proto);
+	}
+	const am = base.match(/^asn_([0-9]+)$/i);
+	if (am) {
+		return 'ASN ' + am[1] + ' (' + proto + ')';
+	}
+
+	const feedMap = {
+		'abuseipdb': _('AbuseIPDB Threat Feed'),
+		'backscatterer': _('Backscatterer Spam Feed'),
+		'becyber': _('BeCyber Attacker Feed'),
+		'binarydefense': _('Binary Defense Feed'),
+		'bogon': _('Bogon Reserved Prefixes'),
+		'bruteforceblock': _('BruteForceBlocker Feed'),
+		'cinsscore': _('CINSscore Attacker Feed'),
+		'debl': _('Blocklist.de Fail2ban Feed'),
+		'dns': _('Public DNS Servers'),
+		'doh': _('Public DoH Servers'),
+		'dshield': _('DShield Threat Feed'),
+		'etcompromised': _('ET Compromised Hosts'),
+		'feodo': _('Feodo Botnet Tracker'),
+		'firehol1': _('FireHOL Level 1 Feed'),
+		'firehol2': _('FireHOL Level 2 Feed'),
+		'firehol3': _('FireHOL Level 3 Feed'),
+		'firehol4': _('FireHOL Level 4 Feed'),
+		'greensnow': _('GreenSnow Attacker Feed'),
+		'hagezi': _('HaGeZi Threat Feed'),
+		'ipblackhole': _('IP Blackhole Feed'),
+		'ipexdbl': _('IPEX Dynamic Feed'),
+		'ipsum': _('IPsum Malicious IPs'),
+		'ipthreat': _('IPThreat Botnet Feed'),
+		'myip': _('MyIP Live Blocklist'),
+		'proxy': _('Open Proxy Nodes'),
+		'spamhaus': _('Spamhaus DROP Feed'),
+		'threat': _('Emerging Threats Feed'),
+		'threatfox': _('ThreatFox IOC Feed'),
+		'threatview': _('ThreatView Malicious IPs'),
+		'tor': _('Tor Exit Nodes'),
+		'turris': _('Turris Sentinel Feed'),
+		'uceprotect1': _('UCEPROTECT Level 1'),
+		'uceprotect2': _('UCEPROTECT Level 2'),
+		'uceprotect3': _('UCEPROTECT Level 3'),
+		'urlhaus': _('URLhaus Malware Feed'),
+		'voip': _('VoIP Fraud Feed'),
+		'vpn': _('Public VPN Nodes'),
+		'vpndc': _('VPN Datacenter IPs'),
+		'webclient': _('Malware Webclient Feed')
+	};
+	const feedBase = base.replace(/_[0-9]+$/, '');
+	if (feedMap[feedBase]) {
+		return feedMap[feedBase] + ' (' + proto + ')';
+	}
+	return _('Feed %s (%s)').format(base, proto);
+}
+
+function dirNode(direction, count, bold) {
+	const dirText = (direction && direction !== '-') ? direction : '-';
+	const attrs = bold
+		? { 'style': 'font-weight: 600; text-align: left !important;' }
+		: { 'style': 'text-align: left !important;' };
+	if (dirText === '-') {
+		return E('span', { 'class': 'secbox-muted', 'style': bold ? 'font-weight: 600;' : '' }, ['-']);
+	}
+	return E('span', attrs, [_('%s Hits').format(fmtCount(count))]);
+}
+
+function renderStatRow(label, val, idx, isText, isMono) {
+	const hasVal = val !== undefined && val !== null && String(val).trim() !== '' && String(val).trim() !== '-';
+	const displayNode = isText
+		? (hasVal ? E('span', { 'class': isMono ? 'secbox-mono' : '' }, [String(val)]) : E('span', { 'class': 'secbox-muted' }, [_('Not generated yet')]))
+		: E('span', { 'class': 'secbox-mono' }, [fmtCount(val)]);
+	return E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
+		E('td', { 'class': 'td cbi-section-table-cell op-col-key', 'style': 'width: 40% !important; font-weight: 600; text-align: left !important; white-space: nowrap !important;' }, [label]),
+		E('td', { 'class': 'td cbi-section-table-cell op-col-val', 'style': 'width: 60% !important; text-align: left !important; white-space: nowrap !important;' }, [displayNode])
+	]);
+}
+
+function renderTopPanel(title, hint, list, emptyMsg) {
+	const rows = list.slice(0, 10).map(function (item, index) {
+		return E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((index % 2) ? 2 : 1) }, [
+			E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 50% !important; text-align: left !important; font-weight: 600;' }, [formatSetName(item.name)]),
+			E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'width: 25% !important; text-align: left !important;' }, [fmtCount(item.elements)]),
+			E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'width: 25% !important; text-align: left !important; font-weight: 600;' }, [fmtCount(item.hits)])
 		]);
-		modal.style.maxWidth = '90%';
-		document.getElementById('mapModal').focus();
+	});
+
+	return E('div', { 'class': 'secbox-panel' }, [
+		E('div', { 'class': 'op-card' }, [
+			E('div', { 'class': 'op-card-head-row' }, [
+				E('div', { 'class': 'op-card-header' }, [title]),
+				hint ? E('span', { 'class': 'secbox-muted', 'style': 'font-size: 12px;' }, [hint]) : ''
+			]),
+			E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
+				E('table', { 'class': 'table cbi-section-table', 'style': 'table-layout: fixed; width: 100%;' }, [
+					E('tr', { 'class': 'tr cbi-section-table-titles' }, [
+						E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 50% !important; text-align: left !important;' }, [_('Rule List Name')]),
+						E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [_('Entries')]),
+						E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [_('Hits')])
+					]),
+					E('tbody', {}, rows.length ? rows : [
+						E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
+							E('td', { 'colspan': 3, 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: center !important; padding: 16px !important;' }, [
+								emptyMsg || _('No Set statistics available yet.')
+							])
+						])
+					])
+				])
+			])
+		])
+	]);
+}
+
+function buildReportPanels(sum, expiryVal) {
+	sum = sum || {};
+	const setKeys = sum.sets ? Object.keys(sum.sets).sort() : [];
+	const rowSets = [];
+	const tblSets = E('table', { 'class': 'table cbi-section-table', 'id': 'sets', 'style': 'table-layout: fixed; width: 100%;' }, [
+		E('tr', { 'class': 'tr cbi-section-table-titles' }, [
+			E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 22%; text-align: left !important;' }, [_('Rule List Name')]),
+			E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 9%; text-align: left !important;' }, [_('Entries')]),
+			E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 12%; text-align: left !important;' }, [_('Inbound Protection')]),
+			E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 12%; text-align: left !important;' }, [_('Outbound Protection')]),
+			E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 11%; text-align: left !important;' }, [_('Port / Protocol')]),
+			E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 34%; text-align: left !important;' }, [_('Sample Entries (max. 50)')])
+		])
+	]);
+
+	if (setKeys.length > 0) {
+		setKeys.forEach(function (key) {
+			const setObj = sum.sets[key] || {};
+			const setElements = Array.isArray(setObj.set_elements) ? setObj.set_elements.join(', ') : '';
+			rowSets.push([
+				E('span', { 'style': 'font-weight: 600;' }, formatSetName(key)),
+				E('span', { 'class': 'secbox-mono' }, fmtCount(setObj.cnt_elements)),
+				dirNode(setObj.inbound, setObj.cnt_inbound, false),
+				dirNode(setObj.outbound, setObj.cnt_outbound, false),
+				setObj.port && setObj.port !== '-' ? E('span', { 'class': 'secbox-mono' }, setObj.port) : E('span', { 'class': 'secbox-muted' }, ['-']),
+				setElements ? E('span', { 'class': 'secbox-mono', 'style': 'white-space: normal; word-break: break-all;' }, setElements) : E('span', { 'class': 'secbox-muted' }, [_('None')])
+			]);
+		});
+		rowSets.push([
+			E('span', { 'style': 'font-weight: 600;' }, [_('Total') + ' (' + sum.sum_sets + ')']),
+			E('span', { 'class': 'secbox-mono', 'style': 'font-weight: 600;' }, fmtCount(sum.sum_cntelements)),
+			dirNode(sum.sum_setinbound, sum.sum_cntinbound, true),
+			dirNode(sum.sum_setoutbound, sum.sum_cntoutbound, true),
+			E('span', { 'style': 'font-weight: 600;' }, sum.sum_setports || '-'),
+			E('span', { 'class': 'secbox-mono', 'style': 'font-weight: 600;' }, fmtCount(sum.sum_setelements))
+		]);
+		cbi_update_table(tblSets, rowSets);
+	} else {
+		tblSets.appendChild(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
+			E('td', { 'colspan': 6, 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: center !important; padding: 16px !important;' }, [
+				_('No Set details available yet.')
+			])
+		]));
 	}
+
+	const hits = hitStats(sum.sets);
+	const blockMetrics = [
+		[_('Connection Flood (SYN)'), sum.sum_synflood, _('Stops sudden bursts of fake connection requests meant to exhaust router memory or freeze your network.')],
+		[_('UDP Traffic Flood'), sum.sum_udpflood, _('Drops massive bursts of junk external UDP traffic that try to clog your internet bandwidth.')],
+		[_('Excessive Ping (ICMP)'), sum.sum_icmpflood, _('Limits repeated external Ping probes used to check if your router is online or slow it down.')],
+		[_('Stray Unknown Packets'), sum.sum_ctinvalid, _('Drops orphan packets that do not belong to any real connection, saving CPU and reducing attack surface.')],
+		[_('Malformed Control Packets'), sum.sum_tcpinvalid, _('Blocks corrupted or impossible packet patterns used by attackers to probe ports or bypass firewalls.')],
+		[_('Fake Local-IP Packets (BCP38)'), sum.sum_bcp38, _('Stops packets arriving from the internet that pretend to come from your home LAN or reserved addresses.')]
+	];
+
+	return [
+		/* Overview & Auto-Added */
+		E('div', { 'class': 'op-grid-2' }, [
+			E('div', { 'class': 'secbox-panel' }, [
+				E('div', { 'class': 'op-card' }, [
+					E('div', { 'class': 'op-card-header' }, [_('Set Overview')]),
+					E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
+						E('table', { 'class': 'table cbi-section-table' }, [
+							renderStatRow(_('Active Rule Lists'), sum.sum_sets, 0),
+							renderStatRow(_('Total Rule Entries'), sum.sum_cntelements, 1),
+							renderStatRow(_('Last Rule Refresh'), fmtTimestamp(sum.timestamp), 2, true, true)
+						])
+					])
+				])
+			]),
+			E('div', { 'class': 'secbox-panel' }, [
+				E('div', { 'class': 'op-card' }, [
+					E('div', { 'class': 'op-card-header' }, [_('Auto-added IPs')]),
+					E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
+						E('table', { 'class': 'table cbi-section-table' }, [
+							renderStatRow(_('Auto-added to Allowlist'), sum.autoadd_allow, 0),
+							renderStatRow(_('Auto-added to Blocklist'), sum.autoadd_block, 1),
+							renderStatRow(_('Auto-Ban Duration'), expiryVal, 2, true, true)
+						])
+					])
+				])
+			])
+		]),
+
+		/* Blocked Packets */
+		E('div', { 'class': 'secbox-panel' }, [
+			E('div', { 'class': 'op-card' }, [
+				E('div', { 'class': 'op-card-head-row' }, [
+					E('div', { 'class': 'op-card-header' }, [_('Blocked Packets')]),
+					E('span', { 'class': 'secbox-muted', 'style': 'font-size: 12px;' }, [_('Total suspicious packets stopped since protection started')])
+				]),
+				E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
+					E('table', { 'class': 'table cbi-section-table', 'style': 'table-layout: fixed; width: 100%;' }, [
+						E('thead', {}, [
+							E('tr', { 'class': 'tr cbi-section-table-titles' }, [
+								E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 24%; text-align: left !important;' }, [_('Defense Type')]),
+								E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 14%; text-align: left !important;' }, [_('Blocked Count')]),
+								E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 62%; text-align: left !important;' }, [_('Protection & Purpose')])
+							])
+						]),
+						E('tbody', {}, blockMetrics.map(function (m, idx) {
+							return E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
+								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'font-weight: 600;' }, [m[0]]),
+								E('td', { 'class': 'td cbi-section-table-cell secbox-mono' }, [fmtCount(m[1])]),
+								E('td', { 'class': 'td cbi-section-table-cell secbox-muted' }, [m[2]])
+							]);
+						}))
+					])
+				])
+			])
+		]),
+
+		/* Top & Worst Sets side-by-side */
+		E('div', { 'class': 'op-grid-2' }, [
+			renderTopPanel(_('Top Sets (Most Hits)'), _('Most frequently triggered rule lists'), hits.hits, _('No traffic has matched any rule list yet.')),
+			renderTopPanel(_('Worst Sets (Least Hits)'), _('Rarely hit lists occupying extra memory'), hits.worst, _('No rule lists available yet.'))
+		]),
+
+		/* Set Details */
+		E('div', { 'class': 'secbox-panel' }, [
+			E('div', { 'class': 'op-card' }, [
+				E('div', { 'class': 'op-card-head-row' }, [
+					E('div', { 'class': 'op-card-header' }, [_('Set details')]),
+					E('span', { 'class': 'secbox-muted', 'style': 'font-size: 12px;' }, [_('Tracks inbound and outbound hits per list (enable Hit Counters in Settings for per-IP stats)')])
+				]),
+				E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow-x: auto;' }, [
+					tblSets
+				])
+			])
+		])
+	];
 }
 
 return view.extend({
 	load: function () {
 		return Promise.all([
-			L.resolveDefault(fs.exec_direct('/etc/init.d/banip', ['report', 'json']), '')
-				.then(function (res) {
-					if (res && res.trim()) return res;
-					return L.resolveDefault(fs.read_direct('/tmp/banIP-report/ban_report.jsn'), '')
-						.then(function (r) {
-							if (r && r.trim()) {
-								return L.resolveDefault(fs.read_direct('/tmp/banIP-report/ban_map.jsn'), '[]')
-									.then(function (m) {
-										let rObj = JSON.parse(r);
-										let mObj = JSON.parse(m);
-										return JSON.stringify([rObj[0] || rObj, mObj]);
-									}).catch(() => r);
-							}
-							return '';
-						});
-				}),
-			L.resolveDefault(fs.exec_direct('/usr/sbin/nft', ['-tj', 'list', 'sets']), ''),
-			uci.load('banip')
+			L.resolveDefault(callSecboxReport(), {}),
+			uci.load('secbox').catch(() => 0)
 		]);
 	},
 
 	render: function (report) {
-		let content = [], rowSets, tblSets, notMsg;
-
-		if (report) {
-			try {
-				content = JSON.parse(report[0]);
-			} catch (e) {
-				content[0] = "";
-			}
-		} else {
-			content[0] = "";
-		}
-
-		function fmtCount(value, emptyText) {
-			const text = String(value ?? '').trim();
-			if (!text || text === '-') {
-				return emptyText !== undefined ? emptyText : '0';
-			}
-			if (!/^\d+$/.test(text)) {
-				return text;
-			}
-			return text.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-		}
-
-		function hitStats(sets) {
-			const stats = { 'sets': 0, 'counted': 0, 'total': 0, 'hits': [], 'worst': [] };
-
-			Object.keys(sets || {}).forEach(function (key) {
-				const set = sets[key];
-				stats.sets++;
-				if (`${set.cnt_inbound ?? ''}${set.cnt_outbound ?? ''}` === '') {
-					return;
-				}
-				const count = (parseInt(set.cnt_inbound, 10) || 0) + (parseInt(set.cnt_outbound, 10) || 0);
-				const elements = parseInt(String(set.cnt_elements).replace(/\D/g, ''), 10) || 0;
-				stats.counted++;
-				stats.total += count;
-				if (count > 0) {
-					stats.hits.push({ 'name': key, 'elements': elements, 'hits': count, 'value': count });
-				}
-				stats.worst.push({ 'name': key, 'elements': elements, 'hits': count, 'value': elements });
-			});
-			stats.hits.sort(function (a, b) { return b.value - a.value; });
-			stats.worst.sort(function (a, b) { return (a.hits - b.hits) || (b.value - a.value); });
-			return stats;
-		}
-
-		function dirNode(direction, count, bold) {
-			const attrs = bold ? { 'style': 'font-weight: bold; text-align: left !important; word-break: break-all;' } : { 'style': 'text-align: left !important; word-break: break-all;' };
-			if (!count) {
-				return E('em', attrs, [direction]);
-			}
-			return E('em', attrs, [
-				direction, bold ? ' (' : ': (',
-				fmtCount(count),
-				')'
-			]);
-		}
-
-		rowSets = [];
-		tblSets = E('table', { 'class': 'table cbi-section-table', 'id': 'sets', 'style': 'table-layout: fixed; width: 100%; word-break: break-all;' }, [
-			E('tr', { 'class': 'tr cbi-section-table-titles' }, [
-				E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 15%; text-align: left !important;' }, [_('Set')]),
-				E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 10%; text-align: left !important;' }, [_('Count')]),
-				E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 12%; text-align: left !important;' }, [_('Inbound&#160;(packets)').replace(/&#160;/g, '\u00a0')]),
-				E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 12%; text-align: left !important;' }, [_('Outbound&#160;(packets)').replace(/&#160;/g, '\u00a0')]),
-				E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 13%; text-align: left !important;' }, [_('Port&#160;/&#160;Protocol').replace(/&#160;/g, '\u00a0')]),
-				E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 38%; text-align: left !important;' }, [_('Elements (max. 50)')])
-			])
-		]);
-
-		if (content && content[0] && content[0].sets) {
-			Object.keys(content[0].sets).sort().forEach(function (key, idx) {
-				const setObj = content[0].sets[key] || {};
-				const setElements = Array.isArray(setObj.set_elements) ? setObj.set_elements.join(", ") : '';
-				rowSets.push([
-					E('em', { 'style': 'text-align: left !important; word-break: break-all;' }, key),
-					E('em', { 'style': 'text-align: left !important;' }, fmtCount(setObj.cnt_elements)),
-					dirNode(setObj.inbound, setObj.cnt_inbound, false),
-					dirNode(setObj.outbound, setObj.cnt_outbound, false),
-					setObj.port && setObj.port !== '-' ? E('em', { 'style': 'text-align: left !important;' }, setObj.port) : E('span', { 'class': 'secbox-muted' }, [_('None')]),
-					setElements ? E('em', { 'style': 'text-align: left !important; word-break: break-all; white-space: normal; display: block; overflow-wrap: anywhere;' }, setElements) : E('span', { 'class': 'secbox-muted' }, [_('None')])
-				]);
-			});
-			rowSets.push([
-				E('em', { 'style': 'font-weight: bold; text-align: left !important; word-break: break-all;' }, content[0].sum_sets),
-				E('em', { 'style': 'font-weight: bold; text-align: left !important;' }, fmtCount(content[0].sum_cntelements)),
-				dirNode(content[0].sum_setinbound, content[0].sum_cntinbound, true),
-				dirNode(content[0].sum_setoutbound, content[0].sum_cntoutbound, true),
-				E('em', { 'style': 'font-weight: bold; text-align: left !important;' }, content[0].sum_setports),
-				E('em', { 'style': 'font-weight: bold; text-align: left !important; word-break: break-all;' }, content[0].sum_setelements)
-			]);
-		}
-		if (rowSets.length > 0) {
-			cbi_update_table(tblSets, rowSets);
-		} else {
-			tblSets.appendChild(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
-				E('td', { 'colspan': 6, 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: center !important; padding: 1.5em;' }, [
-					_('No Set details available yet.')
-				])
-			]));
-		}
-
-		const sum = content?.[0] || {};
-		const hits = hitStats(sum.sets);
-
-		function renderStatRow(label, val, idx, isText) {
-			const hasVal = val !== undefined && val !== null && String(val).trim() !== '' && String(val).trim() !== '-';
-			const displayNode = isText
-				? (hasVal ? String(val) : E('span', { 'class': 'secbox-muted', 'style': 'font-weight: normal;' }, [_('Not generated yet')]))
-				: fmtCount(val);
-			return E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
-				E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 50% !important; max-width: 50% !important; min-width: 50% !important; text-align: left !important; font-weight: 600;' }, [label]),
-				E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 50% !important; text-align: left !important; font-weight: bold;' }, [displayNode])
-			]);
-		}
-
-		function renderTopCard(title, list) {
-			const rows = list.slice(0, 10).map(function (item, index) {
-				return E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((index % 2) ? 2 : 1) }, [
-					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 50% !important; text-align: left !important; font-family: monospace; word-break: break-all;' }, [item.name]),
-					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [fmtCount(item.elements)]),
-					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important; font-weight: bold;' }, [fmtCount(item.hits)])
-				]);
-			});
-
-			return E('div', { 'class': 'op-card' }, [
-				E('div', { 'class': 'op-card-header' }, [title]),
-				E('div', { 'class': 'op-card-body', 'style': 'padding: 0;' }, [
-					E('table', { 'class': 'table cbi-section-table', 'style': 'table-layout: fixed; width: 100%;' }, [
-						E('tr', { 'class': 'tr cbi-section-table-titles' }, [
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 50% !important; text-align: left !important;' }, [_('Set')]),
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [_('Elements')]),
-							E('th', { 'class': 'th cbi-section-table-cell', 'style': 'width: 25% !important; text-align: left !important;' }, [_('Hits')])
-						]),
-						E('tbody', {}, rows.length ? rows : [
-							E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
-								E('td', { 'colspan': 3, 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: center !important; padding: 1.5em;' }, [
-									_('No Set statistics available yet.')
-								])
-							])
-						])
-					])
-				])
-			]);
-		}
+		const expiryVal = uci.get('secbox', 'global', 'ban_nftexpiry') || '-';
+		const bodyContainer = E('div', { 'id': 'secbox-report-body' }, buildReportPanels(report && report[0], expiryVal));
 
 		const style = E('style', { 'type': 'text/css' }, [
-			'#ban-report-grid .op-grid-2 { display: grid; gap: 12px; grid-template-columns: repeat(2, 1fr); margin-bottom: 14px; align-items: stretch; }' +
-			'@media (max-width: 900px) { #ban-report-grid .op-grid-2 { grid-template-columns: 1fr; } }' +
-			'#ban-report-grid .op-grid-1 { margin-bottom: 14px; width: 100%; }' +
-			'#ban-report-grid .op-card { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; }' +
-			'#ban-report-grid .op-card-body { flex: 1; display: flex; flex-direction: column; justify-content: center; }' +
-			'#ban-report-grid .op-card-body-table { padding: 0 !important; justify-content: flex-start; }' +
-			'#ban-report-grid table.table { table-layout: fixed; }' +
-			'#ban-report-grid table.table td { text-align: left !important; }'
+			'#ban-report-grid .op-grid-2 { display: grid; gap: 16px; grid-template-columns: repeat(2, 1fr); margin-bottom: 16px; align-items: stretch; }' +
+			'#ban-report-grid .op-grid-2 > .secbox-panel { margin-bottom: 0; display: flex; flex-direction: column; }' +
+			'#ban-report-grid .op-grid-2 > .secbox-panel > .op-card { flex: 1; display: flex; flex-direction: column; }' +
+			'#ban-report-grid .op-grid-2 > .secbox-panel > .op-card > .op-card-body { flex: 1; }' +
+			'@media (max-width: 960px) { #ban-report-grid .op-grid-2 { grid-template-columns: 1fr; } }' +
+			'#ban-report-grid table.table .td { white-space: normal !important; word-break: break-word; text-align: left !important; }'
 		]);
 
-		const page = E('div', { 'class': 'cbi-map secbox-view', 'id': 'ban-report-grid' }, [
+		this._pollFn = function () {
+			return L.resolveDefault(callSecboxReport(), null).then(function (data) {
+				if (data) {
+					dom.content(bodyContainer, buildReportPanels(data, uci.get('secbox', 'global', 'ban_nftexpiry') || '-'));
+				}
+			});
+		};
+		poll.add(this._pollFn, 5);
+
+		return E('div', { 'class': 'cbi-map secbox-view secbox-view-split', 'id': 'ban-report-grid' }, [
 			style,
-			E('h2', { 'name': 'content' }, [_('SecBox Set Reporting')]),
-			E('div', { 'class': 'cbi-map-descr' }, [
-				_('This report shows the latest NFT Set statistics, press the \'Refresh\' button to get a new one. \
-				You can also display the specific content of Sets, search for suspicious IPs and finally, these IPs can also be displayed on a map.')
-			]),
-
-			/* Row 1: Strict 2 Columns (Summary Overview & Auto-added) */
-			E('div', { 'class': 'op-grid-2' }, [
-				/* Overview */
-				E('div', { 'class': 'op-card' }, [
-					E('div', { 'class': 'op-card-header' }, [_('Set Overview')]),
-					E('div', { 'class': 'op-card-body op-card-body-table' }, [
-						E('table', { 'class': 'table cbi-section-table' }, [
-							renderStatRow(_('Sets'), sum.sum_sets, 0),
-							renderStatRow(_('Elements'), sum.sum_cntelements, 1),
-							renderStatRow(_('Timestamp'), sum.timestamp, 2, true)
-						])
-					])
-				]),
-
-				/* Auto-added IPs */
-				E('div', { 'class': 'op-card' }, [
-					E('div', { 'class': 'op-card-header' }, [_('Auto-added IPs')]),
-					E('div', { 'class': 'op-card-body op-card-body-table' }, [
-						E('table', { 'class': 'table cbi-section-table' }, [
-							renderStatRow(_('Auto-added to Allowlist'), sum.autoadd_allow, 0),
-							renderStatRow(_('Auto-added to Blocklist'), sum.autoadd_block, 1)
-						])
-					])
+			E('div', { 'class': 'secbox-panel' }, [
+				E('h2', { 'name': 'content', 'style': 'margin-top: 0; margin-bottom: 6px;' }, [_('SecBox Set Reporting')]),
+				E('div', { 'class': 'cbi-map-descr', 'style': 'margin-bottom: 0;' }, [
+					_('View active rule counts and blocked traffic statistics in real time.')
 				])
 			]),
-
-			/* Row 2: Strict Full-Width (Blocked Packets 6 Metrics in 1 Full Card) */
-			E('div', { 'class': 'op-grid-1' }, [
-				E('div', { 'class': 'op-card' }, [
-					E('div', { 'class': 'op-card-header' }, [_('Blocked Packets')]),
-					E('div', { 'class': 'op-card-body op-card-body-table' }, [
-						E('table', { 'class': 'table cbi-section-table', 'style': 'table-layout: fixed; width: 100%;' }, [
-							E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: 600;' }, [_('syn-flood')]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: bold;' }, [fmtCount(sum.sum_synflood)]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: 600;' }, [_('invalid ct')]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: bold;' }, [fmtCount(sum.sum_ctinvalid)])
-							]),
-							E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-2' }, [
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: 600;' }, [_('udp-flood')]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: bold;' }, [fmtCount(sum.sum_udpflood)]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: 600;' }, [_('invalid tcp')]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: bold;' }, [fmtCount(sum.sum_tcpinvalid)])
-							]),
-							E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-1' }, [
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: 600;' }, [_('icmp-flood')]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: bold;' }, [fmtCount(sum.sum_icmpflood)]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: 600;' }, [_('bcp38')]),
-								E('td', { 'class': 'td cbi-section-table-cell', 'style': 'width: 25% !important; font-weight: bold;' }, [fmtCount(sum.sum_bcp38)])
-							])
-						])
-					])
-				])
-			]),
-
-			/* Row 3: Single Row Full-Width (Top Sets) */
-			E('div', { 'class': 'op-grid-1' }, [
-				renderTopCard(_('Top Sets (Most Hits)'), hits.hits)
-			]),
-
-			/* Row 4: Single Row Full-Width (Worst Sets) */
-			E('div', { 'class': 'op-grid-1' }, [
-				renderTopCard(_('Worst Sets (Least Hits)'), hits.worst)
-			]),
-
-			/* Bottom Full-Width Table */
-			E('div', { 'class': 'op-grid-1' }, [
-				E('div', { 'class': 'op-card' }, [
-					E('div', { 'class': 'op-card-header' }, [_('Set details')]),
-					E('div', { 'class': 'op-card-body op-card-body-table', 'style': 'overflow-x: auto;' }, [
-						tblSets
-					])
-				])
-			]),
-
-			/* Actions */
-			E('div', { 'class': 'cbi-page-actions' }, [
-				E('button', {
-					'class': 'btn cbi-button cbi-button-apply',
-					'click': function () {
-						const btn = this;
-						document.querySelectorAll('.cbi-page-actions button').forEach(function (b) {
-							b.disabled = true;
-						});
-						btn.blur();
-						btn.classList.add('spinning');
-						L.resolveDefault(fs.write('/var/run/banIP/banIP.report', ''), '').then(function () {
-							L.resolveDefault(fs.exec_direct('/etc/init.d/banip', ['report', 'gen']), '');
-							let attempts = 0;
-							let poller = setInterval(function () {
-								window._banipReportPoller = poller;
-								L.resolveDefault(fs.read('/var/run/banIP/banIP.report'), '').then(function (res) {
-									res = (res || '').trim();
-									if (res === '1') {
-										clearInterval(poller);
-										location.reload();
-									} else if (res === '0') {
-										// polling
-									} else {
-										attempts++;
-										if (attempts >= 10) {
-											clearInterval(poller);
-											btn.classList.remove('spinning');
-											document.querySelectorAll('.cbi-page-actions button').forEach(function (b) {
-												b.disabled = false;
-											});
-											ui.addNotification(null, E('p', _('Failed to generate a SecBox report!')), 'error');
-										}
-									}
-								});
-							}, 3000);
-						});
-					}
-				}, [_('Refresh')]),
-				' ',
-				E('button', {
-					'class': 'btn cbi-button cbi-button-action',
-					'click': ui.createHandlerFn(this, function () {
-						return handleAction(report, 'search');
-					})
-				}, [_('IP Search...')]),
-				' ',
-				E('button', {
-					'class': 'btn cbi-button cbi-button-action',
-					'click': ui.createHandlerFn(this, function () {
-						return handleAction(report, 'content');
-					})
-				}, [_('Set Content...')]),
-				' ',
-				E('button', {
-					'class': 'btn cbi-button cbi-button-action',
-					'id': 'btnMap',
-					'disabled': 'disabled',
-					'click': ui.createHandlerFn(this, function () {
-						if (Array.isArray(content[1]) && content[1].length > 1) {
-							sessionStorage.setItem('mapData', JSON.stringify(content[1]));
-							return handleAction(report, 'map');
-						} else {
-							if (!notMsg) {
-								notMsg = true;
-								return ui.addNotification(null, E('p', _('No GeoIP Map data!')), 'info');
-							}
-						}
-					})
-				}, [_('Map...')])
-			])
+			bodyContainer
 		]);
-
-		if (uci.get('banip', 'global', 'ban_nftcount') === '1'
-			&& uci.get('banip', 'global', 'ban_map') === '1'
-			&& (uci.get('banip', 'global', 'ban_allowlistonly') !== '1'
-				|| (uci.get('banip', 'global', 'ban_feedin') || "").includes("allowlist")
-				|| (uci.get('banip', 'global', 'ban_feedout') || "").includes("allowlist"))) {
-			const btn = page.querySelector('#btnMap');
-			if (btn) {
-				btn.removeAttribute('disabled');
-			}
-		}
-		return page;
-	},
-	unload: function () {
-		if (window._banipPoller) {
-			clearInterval(window._banipPoller);
-			window._banipPoller = null;
-		}
-		if (window._banipReportPoller) {
-			clearInterval(window._banipReportPoller);
-			window._banipReportPoller = null;
-		}
 	},
 	handleSaveApply: null,
 	handleSave: null,
