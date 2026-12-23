@@ -4,13 +4,14 @@
 
 include $(TOPDIR)/rules.mk
 
-PKG_NAME:=sing-box
-PKG_VERSION:=1.14.11
-PKG_RELEASE:=44
+PKG_NAME:=sing-box-extended
+PKG_VERSION:=1.14.10-extended-2.7.6
+PKG_RELEASE:=45
 
-PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://codeload.github.com/SagerNet/sing-box/tar.gz/v$(PKG_VERSION)?
+PKG_SOURCE:=sing-box-extended-$(PKG_VERSION).tar.gz
+PKG_SOURCE_URL:=https://codeload.github.com/shtorm-7/sing-box-extended/tar.gz/v$(PKG_VERSION)?
 PKG_HASH:=skip
+PKG_BUILD_DIR:=$(BUILD_DIR)/sing-box-extended-$(PKG_VERSION)
 
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_LICENSE_FILES:=LICENSE
@@ -35,35 +36,41 @@ PKG_BUILD_FLAGS:=no-mips16
 
 GO_PKG:=github.com/sagernet/sing-box
 GO_PKG_BUILD_PKG:=$(GO_PKG)/cmd/sing-box
-GO_PKG_LDFLAGS_X:=$(GO_PKG)/constant.Version=$(PKG_VERSION)
+GO_PKG_LDFLAGS:=-checklinkname=0
+GO_PKG_LDFLAGS_X:= \
+	$(GO_PKG)/constant.Version=$(PKG_VERSION) \
+	internal/godebug.defaultGODEBUG=multipathtcp=0
 
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 
-define Package/sing-box
+define Package/sing-box-extended
   SECTION:=net
   CATEGORY:=Network
   SUBMENU:=Web Servers/Proxies
-  TITLE:=The universal proxy platform
-  URL:=https://sing-box.sagernet.org/
+  TITLE:=The universal proxy platform (extended lite)
+  URL:=https://github.com/shtorm-7/sing-box-extended
   DEPENDS:=$(GO_ARCH_DEPENDS) \
     +ca-bundle \
     +kmod-inet-diag \
     +kmod-netlink-diag \
-    +SING_BOX_BUILD_GVISOR:kmod-tun
+    +kmod-tun
   USERID:=sing-box=5566:sing-box=5566
+  PROVIDES:=sing-box
+  CONFLICTS:=sing-box
 endef
 
-define Package/sing-box/description
-  Sing-box is a universal proxy platform which supports hysteria, SOCKS, Shadowsocks,
-  ShadowTLS, Tor, trojan, VLess, VMess, WireGuard and so on.
+define Package/sing-box-extended/description
+  Sing-box-extended (router lite build) is a universal proxy platform supporting
+  XHTTP, mKCP, VLESS Encryption, REALITY, Hysteria2, TUIC, Trojan, VMess,
+  Shadowsocks, ShadowTLS, WireGuard/AmneziaWG and more.
 endef
 
-define Package/sing-box/config
+define Package/sing-box-extended/config
   if PACKAGE_sing-box
     config SING_BOX_BUILD_ACME
     bool "Build with ACME TLS certificate issuer support"
-    default y
+    default n
 
     config SING_BOX_BUILD_CLASH_API
     bool "Build with Clash API support"
@@ -71,15 +78,18 @@ define Package/sing-box/config
 
     config SING_BOX_BUILD_DHCP
     bool "Build with DHCP support"
+    default n
 
     config SING_BOX_BUILD_EMBEDDED_TOR
     bool "Build with embedded Tor support"
     depends on BROKEN
 
     config SING_BOX_BUILD_GRPC
-    bool "Build with standard gPRC support"
+    bool "Build with standard gRPC support"
+    default n
     help
       Standard gRPC has good compatibility but poor performance.
+      Built-in lightweight grpc-lite works without enabling this option.
 
     config SING_BOX_BUILD_GVISOR
     bool "Build with gVisor support"
@@ -89,12 +99,12 @@ define Package/sing-box/config
     bool "Build with QUIC support"
     default y
     help
-      Required by HTTP3 DNS transports, Naive inbound,
-      Hysteria inbound / outbound, and v2ray QUIC transport.
+      Required by HTTP3 DNS transports, XHTTP over H3/QUIC, Naive inbound,
+      Hysteria/Hysteria2, TUIC, and V2Ray QUIC transport.
 
     config SING_BOX_BUILD_TAILSCALE
     bool "Build with Tailscale support"
-    default y
+    default n
 
     config SING_BOX_BUILD_UTLS
     bool "Build with uTLS support"
@@ -102,14 +112,17 @@ define Package/sing-box/config
 
     config SING_BOX_BUILD_V2RAY_API
     bool "Build with V2Ray API support"
+    default n
 
     config SING_BOX_BUILD_WIREGUARD
-    bool "Build with WireGuard support"
+    bool "Build with WireGuard / AmneziaWG support"
     default y
   endif
 endef
 
 GO_PKG_TAGS:=$(subst $(space),$(comma),$(strip \
+	badlinkname \
+	tfogo_checklinkname0 \
 	$(if $(CONFIG_SING_BOX_BUILD_ACME),with_acme) \
 	$(if $(CONFIG_SING_BOX_BUILD_CLASH_API),with_clash_api) \
 	$(if $(CONFIG_SING_BOX_BUILD_DHCP),with_dhcp) \
@@ -123,12 +136,12 @@ GO_PKG_TAGS:=$(subst $(space),$(comma),$(strip \
 	$(if $(CONFIG_SING_BOX_BUILD_WIREGUARD),with_wireguard) \
 ))
 
-define Package/sing-box/conffiles
+define Package/sing-box-extended/conffiles
 endef
 
-define Package/sing-box/install
+define Package/sing-box-extended/install
 	$(call GoPackage/Package/Install/Bin,$(1))
 endef
 
-$(eval $(call GoBinPackage,sing-box))
-$(eval $(call BuildPackage,sing-box))
+$(eval $(call GoBinPackage,sing-box-extended))
+$(eval $(call BuildPackage,sing-box-extended))
