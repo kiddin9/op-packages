@@ -222,7 +222,7 @@ local function build_common(node)
 						serverName = sni,
 						allowInsecure = effective["skip-cert-verify"] == true,
 						fingerprint = effective["client-fingerprint"],
-						pinnedPeerCertSha256 = effective.fingerprint and api.sha256_sb_xray(effective.fingerprint) or nil,
+						pinnedPeerCertSha256 = effective.fingerprint and api.sha256_to_hex(effective.fingerprint) or nil,
 						verifyPeerCertByName = effective["name-cert-verify"],
 						alpn = alpn and api.split(alpn, ",") or nil,
 						echConfigList = build_ech(effective)

@@ -46,7 +46,6 @@ SINGLETON_STYPES = {
 	global_delay = true,
 	global_forwarding = true,
 	global_singbox = true,
-	global_xray = true,
 	global_rules = true,
 	global_subscribe = true,
 	global_app = true,
@@ -378,7 +377,7 @@ function sh_uci_commit(config)
 end
 
 function ensure_singleton_sections(types_list)
-	local list = types_list or { "global", "global_other", "global_delay", "global_forwarding", "global_singbox", "global_xray", "global_app" }
+	local list = types_list or { "global", "global_other", "global_delay", "global_forwarding", "global_singbox", "global_app" }
 	local cur = require("luci.model.uci").cursor()
 	local added = false
 	for _, st in ipairs(list) do
@@ -1094,9 +1093,8 @@ function get_valid_nodes()
 	uci_foreach_c("nodes", function(e)
 		e.id = e[".name"]
 		if e.type and e.remarks then
-			local type_name = e.type
-			if e.type == "sing-box" then type_name = "Sing-Box" end
-			if e.protocol and (e.protocol == "_balancing" or e.protocol == "_shunt" or e.protocol == "_iface" or e.protocol == "_urltest") then
+			local type_name = (e.type == "sing-box") and "Sing-Box" or e.type
+			if e.protocol and (e.protocol == "_shunt" or e.protocol == "_iface" or e.protocol == "_urltest") then
 				if e.protocol == "_shunt" then
 					e["remark"] = trim("%s：[%s]" % {type_name, i18n.translate("Simple Shunt")})
 				else
@@ -1114,7 +1112,7 @@ function get_valid_nodes()
 				if (port and e.address) or is_realm then
 					local address = e.address
 					if is_ip(address) or datatypes.hostname(address) or is_realm then
-						if (e.type == "sing-box" or e.type == "Xray") and e.protocol then
+						if e.type == "sing-box" and e.protocol then
 							local protocol = e.protocol
 							if protocol == "vmess" then
 								protocol = "VMess"
@@ -1199,16 +1197,15 @@ end
 function get_node_remarks(n)
 	local remarks = ""
 	if n then
-		local type_name = n.type
-		if n.type == "sing-box" then type_name = "Sing-Box" end
-		if n.protocol and (n.protocol == "_balancing" or n.protocol == "_shunt" or n.protocol == "_iface" or n.protocol == "_urltest") then
+		local type_name = (n.type == "sing-box") and "Sing-Box" or n.type
+		if n.protocol and (n.protocol == "_shunt" or n.protocol == "_iface" or n.protocol == "_urltest") then
 			if n.protocol == "_shunt" then
 				remarks = trim("%s：[%s]" % {type_name, i18n.translate("Simple Shunt")})
 			else
 				remarks = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(n.protocol), n.remarks})
 			end
 		else
-			if (n.type == "sing-box" or n.type == "Xray") and n.protocol then
+			if n.type == "sing-box" and n.protocol then
 				local protocol = n.protocol
 				if protocol == "vmess" then
 					protocol = "VMess"
@@ -1416,7 +1413,7 @@ function get_bin_version_cache(file, cmd, sb_tags)
 end
 
 function get_app_path(app_name)
-	if com[app_name] then
+	if com[app_name] and not com[app_name].no_bin_path then
 		local def_path = com[app_name].default_path
 		local path = uci_get_c("@global_app[0]", app_name:gsub("%-","_") .. "_file")
 		path = path and (#path>0 and path or def_path) or def_path
@@ -1425,6 +1422,10 @@ function get_app_path(app_name)
 end
 
 function get_app_version(app_name, file)
+	if com[app_name] and com[app_name].is_self_pkg then
+		return get_version()
+	end
+	if not com[app_name] then return "" end
 	if file == nil then file = get_app_path(app_name) end
 	local version = get_bin_version_cache(file, com[app_name].cmd_version, app_name == "sing-box")
 	return version
@@ -1557,6 +1558,13 @@ function check_singbox_version(ver)
 		return false, ""
 	end
 	return compare_versions(clean, ">=", SINGBOX_MIN_VERSION), clean
+end
+
+function is_singbox_extended(ver)
+	if ver == nil then
+		ver = get_app_version("sing-box")
+	end
+	return tostring(ver or ""):lower():find("extended", 1, true) ~= nil
 end
 
 function get_singbox_version_alert_html()
@@ -1815,7 +1823,288 @@ local function cache_update_digests(app_name, assets)
 	fs.writefile(CACHE_PATH .. "/update_" .. app_name .. ".json", jsonc.stringify(digests))
 end
 
+function detect_pkg_manager()
+	if is_finded("apk") and (fs.access("/lib/apk/db/installed") or fs.access("/etc/apk/repositories") or fs.access("/etc/apk/repositories.d") or not is_finded("opkg")) then
+		return "apk"
+	elseif is_finded("opkg") then
+		return "opkg"
+	end
+	return nil
+end
+
+local function parse_apk_name_ver(nv)
+	nv = trim(tostring(nv or ""))
+	if nv == "" then return nil, nil end
+	local pkg, ver = nv:match("^(.-)%-(git%-%d.+%-r%d+)$")
+	if not pkg then
+		pkg, ver = nv:match("^(.-)%-(%d.+%-r%d+)$")
+	end
+	if not pkg then
+		pkg, ver = nv:match("^(.-)%-(git%-%d[%w%.%_%+~%-]*)$")
+	end
+	if not pkg then
+		pkg, ver = nv:match("^(.-)%-(%d[%w%.%_%+~%-]*)$")
+	end
+	return pkg, ver
+end
+
+local function resolve_singbox_pkg_name(pm, default_pkg)
+	default_pkg = default_pkg or "sing-box"
+	if pm == "opkg" then
+		local owner = trim(sys.exec([[opkg search /usr/bin/sing-box 2>/dev/null | awk 'NR==1{print $1}']]) or "")
+		if owner ~= "" then return owner end
+		local inst = trim(sys.exec([[opkg list-installed 2>/dev/null | awk '$1=="sing-box" || $1 ~ /^sing-box-/{print $1; exit}']]) or "")
+		if inst ~= "" then return inst end
+		local cand = trim(sys.exec([[opkg list 2>/dev/null | awk '$1=="sing-box-extended" || $1=="sing-box-extended-lite" || $1=="sing-box"{print $1; exit}']]) or "")
+		if cand ~= "" then return cand end
+	elseif pm == "apk" then
+		local lines = sys.exec("apk list -I 'sing-box*' 2>/dev/null") or ""
+		for line in lines:gmatch("[^\r\n]+") do
+			local first = line:match("^(%S+)")
+			local p, _ = parse_apk_name_ver(first)
+			if p and (p == "sing-box" or p:find("^sing%-box%-")) then
+				return p
+			end
+		end
+		local clines = sys.exec("apk list 'sing-box*' 2>/dev/null") or ""
+		for line in clines:gmatch("[^\r\n]+") do
+			local first = line:match("^(%S+)")
+			local p, _ = parse_apk_name_ver(first)
+			if p and (p == "sing-box" or p == "sing-box-extended" or p == "sing-box-extended-lite") then
+				return p
+			end
+		end
+	end
+	return default_pkg
+end
+
+local function resolve_target_pkg_name(pm, app_name, cinfo)
+	if app_name == "sing-box" then
+		return resolve_singbox_pkg_name(pm, cinfo.pkg_name or app_name)
+	end
+	return cinfo.pkg_name or app_name
+end
+
+local function clear_bin_version_caches()
+	pcall(fs.remove, CACHE_PATH .. "/kwall_version")
+	if fs.access(CACHE_PATH) then
+		local iter = fs.dir(CACHE_PATH)
+		if iter then
+			for fname in iter do
+				if fname:find("^binver_") then
+					pcall(fs.remove, CACHE_PATH .. "/" .. fname)
+				end
+			end
+		end
+	end
+end
+
+function to_pkg_check(app_name)
+	local cinfo = com[app_name]
+	if not cinfo then
+		return { code = 1, error = "Unknown component: " .. tostring(app_name) }
+	end
+	local pm = detect_pkg_manager()
+	if not pm then
+		return { code = 1, error = i18n.translate("OpenWrt package manager (opkg / apk) not found.") }
+	end
+
+	local log_file = "/tmp/kwall_pkg_" .. app_name .. "_check.log"
+	local upd_rc
+	if pm == "apk" then
+		upd_rc = sys.call("apk update >" .. util.shellquote(log_file) .. " 2>&1")
+	else
+		upd_rc = sys.call("opkg update >" .. util.shellquote(log_file) .. " 2>&1")
+	end
+
+	local pkg_name = resolve_target_pkg_name(pm, app_name, cinfo)
+	local q_pkg = util.shellquote(pkg_name)
+	local installed_ver, upgradable_ver, candidate_ver = "", "", ""
+
+	if pm == "opkg" then
+		installed_ver = trim(sys.exec("opkg list-installed " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p{print $3; exit}'") or "")
+		upgradable_ver = trim(sys.exec("opkg list-upgradable 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p{print $5; exit}'") or "")
+		candidate_ver = trim(sys.exec("opkg list " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p && $2==\"-\"{print $3; exit}'") or "")
+	else
+		for line in (sys.exec("apk list -I " .. q_pkg .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+			local p, v = parse_apk_name_ver(line:match("^(%S+)"))
+			if p == pkg_name and v then installed_ver = v; break end
+		end
+		for line in (sys.exec("apk list -u " .. q_pkg .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+			local p, v = parse_apk_name_ver(line:match("^(%S+)"))
+			if p == pkg_name and v then upgradable_ver = v; break end
+		end
+		for line in (sys.exec("apk list " .. q_pkg .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+			local p, v = parse_apk_name_ver(line:match("^(%S+)"))
+			if p == pkg_name and v then
+				if candidate_ver == "" or compare_versions(candidate_ver, "<", v) then
+					candidate_ver = v
+				end
+			end
+		end
+	end
+
+	if candidate_ver == "" and installed_ver == "" then
+		local err_tail = trim(sys.exec("tail -n 3 " .. util.shellquote(log_file) .. " 2>/dev/null") or "")
+		pcall(fs.remove, log_file)
+		return {
+			code = 1,
+			error = (upd_rc ~= 0 and err_tail ~= "")
+				and (i18n.translate("Failed to refresh OpenWrt package feeds: ") .. err_tail)
+				or i18n.translatef("Package %s was not found in current OpenWrt feeds.", pkg_name)
+		}
+	end
+	pcall(fs.remove, log_file)
+
+	if cinfo.is_self_pkg then
+		pcall(fs.remove, CACHE_PATH .. "/kwall_version")
+	end
+	local local_bin_ver = get_app_version(app_name)
+	local remote_ver = (upgradable_ver ~= "" and upgradable_ver)
+		or (candidate_ver ~= "" and candidate_ver)
+		or installed_ver
+	local has_update = false
+	if upgradable_ver ~= "" then
+		has_update = true
+	elseif installed_ver == "" and remote_ver ~= "" then
+		has_update = true
+	elseif installed_ver ~= "" and candidate_ver ~= "" and installed_ver ~= candidate_ver and compare_versions(installed_ver, "<", candidate_ver) then
+		has_update = true
+	end
+
+	if cinfo.is_self_pkg then
+		remote_ver = (tostring(remote_ver or ""):gsub("%-r(%d+)$", "-%1"))
+	end
+
+	return {
+		code = 0,
+		pkg_manager = pm,
+		pkg_name = pkg_name,
+		has_update = has_update,
+		local_version = (local_bin_ver ~= "" and local_bin_ver) or (cinfo.is_self_pkg and (installed_ver:gsub("%-r(%d+)$", "-%1")) or installed_ver),
+		installed_pkg_version = installed_ver,
+		remote_version = remote_ver,
+		data = {
+			pkg_manager = pm,
+			pkg_name = pkg_name
+		}
+	}
+end
+
+function to_pkg_update(app_name, force)
+	local cinfo = com[app_name]
+	if not cinfo then
+		return { code = 1, error = "Unknown component: " .. tostring(app_name) }
+	end
+	local pm = detect_pkg_manager()
+	if not pm then
+		return { code = 1, error = i18n.translate("OpenWrt package manager (opkg / apk) not found.") }
+	end
+
+	local is_force = (tostring(force or "") == "1" or force == true)
+	local pkg_name = resolve_target_pkg_name(pm, app_name, cinfo)
+	local q_pkg = util.shellquote(pkg_name)
+	local log_file = "/tmp/kwall_pkg_" .. app_name .. "_upgrade.log"
+
+	local client_running, server_running
+	if cinfo.is_self_pkg then
+		client_running = (sys.call('busybox pgrep -af "kwall/" >/dev/null 2>&1') == 0)
+		server_running = (sys.call('busybox pgrep -af "kwall_server/" >/dev/null 2>&1') == 0) or (uci_get_s("global", "enable") == "1")
+	else
+		client_running = (sys.call('busybox pgrep -af "kwall/.*' .. app_name .. '" >/dev/null 2>&1') == 0)
+		server_running = (sys.call('busybox pgrep -af "kwall_server/.*' .. app_name .. '" >/dev/null 2>&1') == 0)
+	end
+
+	local cmd
+	if pm == "opkg" then
+		local has_lists = (trim(sys.exec("ls -A /var/opkg-lists /tmp/opkg-lists 2>/dev/null | head -n1") or "") ~= "")
+		local prefix = has_lists and "" or "opkg update && "
+		local is_inst = (trim(sys.exec("opkg list-installed " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p{print $1; exit}'") or "") ~= "")
+		if is_force then
+			cmd = prefix .. "opkg install --force-reinstall " .. q_pkg
+		elseif is_inst then
+			cmd = prefix .. "opkg upgrade " .. q_pkg
+		else
+			cmd = prefix .. "opkg install " .. q_pkg
+		end
+	else
+		local is_inst = (sys.call("apk info -e " .. q_pkg .. " >/dev/null 2>&1") == 0)
+		if is_force then
+			if is_inst then
+				cmd = "apk update && (apk upgrade " .. q_pkg .. " && apk fix --reinstall " .. q_pkg .. ")"
+			else
+				cmd = "apk update && apk add " .. q_pkg
+			end
+		elseif is_inst then
+			cmd = "apk upgrade " .. q_pkg
+		else
+			cmd = "apk add " .. q_pkg
+		end
+	end
+
+	local rc = sys.call("(" .. cmd .. ") >" .. util.shellquote(log_file) .. " 2>&1")
+	if rc ~= 0 then
+		local err_tail = trim(sys.exec("tail -n 4 " .. util.shellquote(log_file) .. " 2>/dev/null") or "")
+		pcall(fs.remove, log_file)
+		return {
+			code = 1,
+			error = i18n.translate("OpenWrt package update failed: ") .. (err_tail ~= "" and err_tail or ("exit " .. tostring(rc)))
+		}
+	end
+	pcall(fs.remove, log_file)
+
+	if cinfo.is_self_pkg then
+		if fs.access("/etc/uci-defaults/luci-app-kwall") then
+			sys.call("sh /etc/uci-defaults/luci-app-kwall >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall")
+		end
+		if fs.access("/etc/uci-defaults/luci-app-kwall_server") then
+			sys.call("sh /etc/uci-defaults/luci-app-kwall_server >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall_server")
+		end
+		sys.call("rm -f /tmp/luci-indexcache /tmp/luci-indexcache.* >/dev/null 2>&1; rm -rf /tmp/luci-modulecache/ >/dev/null 2>&1; /etc/init.d/rpcd reload >/dev/null 2>&1")
+	elseif not cinfo.no_bin_path and cinfo.default_path then
+		local def_path = cinfo.default_path
+		local cur_cfg_path = uci_get_c("@global_app[0]", app_name:gsub("%-", "_") .. "_file")
+		if cur_cfg_path and cur_cfg_path ~= "" and cur_cfg_path ~= def_path and not fs.access(cur_cfg_path) and fs.access(def_path) then
+			sh_uci_set(c_config, "@global_app[0]", app_name:gsub("%-", "_") .. "_file", def_path, true)
+		end
+	end
+
+	clear_bin_version_caches()
+	if app_name == "sing-box" then
+		del_cache_var("SINGBOX_CLASH_API")
+	end
+
+	local new_ver = get_app_version(app_name)
+	if app_name == "sing-box" and new_ver ~= "" then
+		local sb_ok, sb_ver = check_singbox_version(new_ver)
+		if not sb_ok then
+			return {
+				code = 1,
+				error = i18n.translatef("Sing-Box version %s is too low (minimum required: %s+).", sb_ver ~= "" and sb_ver or new_ver, SINGBOX_MIN_VERSION)
+			}
+		end
+	end
+
+	local restart_delay = cinfo.is_self_pkg and "sleep 2; " or ""
+	if client_running or uci_get_c("@global[0]", "enabled") == "1" then
+		sys.call("(" .. restart_delay .. "/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+	end
+	if server_running then
+		sys.call("(" .. restart_delay .. "/etc/init.d/kwall_server restart) </dev/null >/dev/null 2>&1 &")
+	end
+
+	return {
+		code = 0,
+		pkg_manager = pm,
+		pkg_name = pkg_name,
+		version = new_ver
+	}
+end
+
 function to_check(arch, app_name)
+	if com[app_name] and com[app_name].pkg_manager then
+		return to_pkg_check(app_name)
+	end
 	local result = check_path(app_name)
 	if result.code ~= 0 then
 		return result
@@ -2112,16 +2401,30 @@ function get_version()
 	if fs.access(version_file) then
 		version = fs.readfile(version_file)
 	else
-		version = sys.exec("opkg list-installed luci-app-kwall 2>/dev/null | awk '{print $3}'")
-		if not version or version == "" then
-			version = sys.exec("apk list luci-app-kwall 2>/dev/null | awk '/installed/ {print $1}' | cut -d'-' -f4-")
+		local pm = detect_pkg_manager()
+		if pm == "opkg" then
+			version = sys.exec("opkg list-installed luci-app-kwall 2>/dev/null | awk '$1==\"luci-app-kwall\"{print $3; exit}'")
+		elseif pm == "apk" then
+			for line in (sys.exec("apk list -I 'luci-app-kwall' 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+				local p, v = parse_apk_name_ver(line:match("^(%S+)"))
+				if p == "luci-app-kwall" and v then version = v; break end
+			end
 		end
-		version = (version or ""):match("^%s*(.-)%s*$")
+		version = trim(version or "")
+		if version == "" then
+			version = trim(sys.exec("opkg list-installed luci-app-kwall 2>/dev/null | awk '$1==\"luci-app-kwall\"{print $3; exit}'") or "")
+			if version == "" then
+				for line in (sys.exec("apk list -I 'luci-app-kwall' 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+					local p, v = parse_apk_name_ver(line:match("^(%S+)"))
+					if p == "luci-app-kwall" and v then version = v; break end
+				end
+			end
+		end
 		if version ~= "" then
 			fs.writefile(version_file, version)
 		end
 	end
-	version = (version or ""):match("^%s*(.-)%s*$")
+	version = trim(version or "")
 	-- Normalize APK's -rN release notation while retaining the release number.
 	return (version:gsub("%-r(%d+)$", "-%1"))
 end
@@ -2618,14 +2921,12 @@ end
 function is_node_type_available(ntype)
 	if ntype == "sing-box" then
 		return finded_com("sing-box") ~= nil
-	elseif ntype == "Xray" then
-		return finded_com("xray") ~= nil
 	elseif ntype == "Hysteria2" then
 		return finded_com("hysteria") ~= nil
 	elseif ntype == "Naiveproxy" then
 		return is_finded("naive")
 	elseif ntype == "Socks" then
-		return finded_com("sing-box") ~= nil or finded_com("xray") ~= nil
+		return finded_com("sing-box") ~= nil
 	end
 	return false
 end
@@ -3337,7 +3638,7 @@ function is_udp_only_node(sec)
 	if proto == "hysteria2" or proto == "hysteria" or proto == "tuic" or proto == "wireguard" or proto == "quic" then
 		return true
 	end
-	if trans == "quic" or net == "quic" or net == "kcp" or trans == "kcp" then
+	if trans == "quic" or net == "quic" or net == "kcp" or trans == "kcp" or net == "mkcp" or trans == "mkcp" then
 		return true
 	end
 	return false
@@ -3759,7 +4060,7 @@ function fetch_cert_sha256(host, port, sni, timeout, http3)
 	return fp:upper()
 end
 
-function sha256_xray_sb(str)
+function sha256_to_base64(str)
 	local decoded = base64Decode(str)
 	if decoded ~= str and #decoded == 32 then return str end
 	local hex = str:gsub(":", "")
@@ -3770,7 +4071,7 @@ function sha256_xray_sb(str)
 	return base64Encode(binary)
 end
 
-function sha256_sb_xray(str)
+function sha256_to_hex(str)
 	local binary = base64Decode(str)
 	if binary == str or #binary ~= 32 then return str end
 	return (binary:gsub(".", function(byte)
@@ -3937,17 +4238,6 @@ function gen_wireguard_key()
 			public_key = public_key
 		}
 	end
-	local xray = finded_com("xray")
-	if xray then
-		local result = sys.exec(xray .. " wg | awk -F ': ' '{print $2}'")
-		local s = split(result, "\n")
-		local private_key = s[1]
-		local public_key = s[2]
-		return {
-			private_key = private_key,
-			public_key = public_key
-		}
-	end
 	local sb = finded_com("sing-box")
 	if sb then
 		local result = sys.exec(sb .. " generate wg-keypair | awk '{print $2}'")
@@ -4098,7 +4388,7 @@ local function build_hot_reload_state()
 	-- Note: uci:foreach(cfg, nil) is unsupported on some libuci builds; iterate explicit types deterministically
 	if #sections == 0 then
 		for _, st in ipairs({
-			"global", "global_forwarding", "global_singbox", "global_xray",
+			"global", "global_forwarding", "global_singbox",
 			"global_other", "global_delay", "global_rules", "global_app",
 			"global_subscribe", "subscribe_list", "nodes", "simple_shunt_rule",
 			"lan_acl", "socks"

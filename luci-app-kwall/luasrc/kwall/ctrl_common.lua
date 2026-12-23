@@ -86,12 +86,6 @@ local function detect_runtime_fault()
 			title = i18n.translate("Sing-Box Core Binary Missing"),
 			advice = i18n.translate("Install sing-box or check Component Binary Paths in 'System & Advanced -> App Update'."),
 		}
-	elseif ctype == "xray" and not api.finded_com("xray") then
-		return {
-			code = "KW-CORE-001",
-			title = i18n.translate("Xray Core Binary Missing"),
-			advice = i18n.translate("Install xray-core or switch node type to Sing-Box."),
-		}
 	end
 
 	local proxy_engine = uci_get("@global_forwarding[0]", "proxy_engine") or "standard"
@@ -115,7 +109,7 @@ local function detect_runtime_fault()
 		return {
 			code = "KW-CONF-001",
 			title = i18n.translate("Core Rejected Generated Configuration"),
-			advice = i18n.translate("Check whether the selected node has invalid TLS/transport parameters or upgrade Sing-Box / Xray to the recommended version."),
+			advice = i18n.translate("Check whether the selected node has invalid TLS/transport parameters or install sing-box-extended (>= 1.14.0)."),
 		}
 	end
 
@@ -152,28 +146,14 @@ end
 
 local function ensure_normal_dns_mode()
 	local has_sb = api.finded_com("sing-box")
-	local has_xr = api.finded_com("xray")
 	local cur_mode = uci_get("@global[0]", "dns_mode") or ""
 	if uci_get("@global[0]", "dns_mode_auto") ~= "0" and cur_mode ~= "tcp" and cur_mode ~= "udp" then
-		local gnode = uci_get("@global[0]", "node") or ""
-		local is_shunt = (gnode ~= "" and uci_get(gnode, "protocol") == "_shunt")
-		local v2m = uci_get("@global[0]", "v2ray_dns_mode") or ""
-		local ntype = (gnode ~= "") and (uci_get(gnode, "type") or "") or ""
-		local target
-		if not is_shunt and has_sb and (v2m == "http3" or v2m == "tls" or v2m == "quic") then
-			target = "sing-box"
-		else
-			target = (ntype == "Xray" and has_xr) and "xray"
-				or ((ntype == "sing-box" and has_sb) and "sing-box"
-				or (has_sb and "sing-box" or (has_xr and "xray" or "tcp")))
-		end
+		local target = has_sb and "sing-box" or "tcp"
 		if cur_mode ~= target then
 			uci_set("@global[0]", "dns_mode", target)
 		end
 	elseif cur_mode == "sing-box" and not has_sb then
-		uci_set("@global[0]", "dns_mode", has_xr and "xray" or "tcp")
-	elseif cur_mode == "xray" and not has_xr then
-		uci_set("@global[0]", "dns_mode", has_sb and "sing-box" or "tcp")
+		uci_set("@global[0]", "dns_mode", "tcp")
 	end
 end
 

@@ -53,8 +53,6 @@ local function add_node()
 
 	if api.finded_com("sing-box") then
 		uci_set(uid, "type", "sing-box")
-	elseif api.finded_com("xray") then
-		uci_set(uid, "type", "Xray")
 	elseif api.finded_com("hysteria") then
 		uci_set(uid, "type", "Hysteria2")
 	elseif api.is_finded("naive") then
@@ -91,16 +89,12 @@ local function set_node()
 					uci_set(section, "default_node_auto", "1")
 				end
 			end
-			local node_type = uci_get(section, "type")
 			local dns_mode = uci_get(type, "dns_mode")
-			local new_dns_mode = (node_type == "Xray") and "xray" or "sing-box"
-			if dns_mode ~= new_dns_mode then
-				uci_set(type, "dns_mode", new_dns_mode)
+			if dns_mode ~= "sing-box" then
+				uci_set(type, "dns_mode", "sing-box")
 				local cur_dm = uci_get(type, "v2ray_dns_mode")
-				if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+				if not cur_dm or cur_dm == "" then
 					uci_set(type, "v2ray_dns_mode", "doh")
-				elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
-					uci_set(type, "v2ray_dns_mode", "tcp")
 				end
 				if not uci_get(type, "remote_dns_doh") then
 					uci_set(type, "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")
@@ -110,21 +104,11 @@ local function set_node()
 			local cur_dns_mode = uci_get(type, "dns_mode") or ""
 			if cur_dns_mode ~= "tcp" and cur_dns_mode ~= "udp" then
 				local has_sb = api.finded_com("sing-box")
-				local has_xr = api.finded_com("xray")
-				local node_type = uci_get(section, "type") or ""
-				local new_dns_mode = (node_type == "Xray" and has_xr) and "xray"
-					or ((node_type == "sing-box" and has_sb) and "sing-box"
-					or (has_sb and "sing-box" or (has_xr and "xray" or "tcp")))
+				local new_dns_mode = has_sb and "sing-box" or "tcp"
 				if cur_dns_mode ~= new_dns_mode then
 					uci_set(type, "dns_mode", new_dns_mode)
 					local cur_dm = uci_get(type, "v2ray_dns_mode")
-					if new_dns_mode == "xray" then
-						if not cur_dm or cur_dm == "" or cur_dm == "http3" then
-							uci_set(type, "v2ray_dns_mode", "doh")
-						elseif cur_dm == "tls" or cur_dm == "quic" then
-							uci_set(type, "v2ray_dns_mode", "tcp")
-						end
-					elseif new_dns_mode == "sing-box" and (not cur_dm or cur_dm == "") then
+					if new_dns_mode == "sing-box" and (not cur_dm or cur_dm == "") then
 						uci_set(type, "v2ray_dns_mode", "doh")
 					end
 				end
@@ -277,10 +261,6 @@ local function purge_nodes_and_cleanup_refs(selected)
 		local id = t[".name"]
 		clear_chain_proxy(t)
 		remove_selected_from_list(t, "urltest_node")
-		remove_selected_from_list(t, "balancing_node")
-		if selected[t.fallback_node] then
-			uci_del(id, "fallback_node")
-		end
 		if selected[t.ruleset_download_detour] then
 			uci_del(id, "ruleset_download_detour")
 		end
@@ -465,7 +445,7 @@ local function sync_renamed_sub_group(old_remark, new_remark)
 		if e.group and e.group:lower() == old_remark:lower() then
 			uci_set(e[".name"], "group", new_remark)
 		end
-		if (e.protocol == "_balancing" or e.protocol == "_urltest") and e.node_group then
+		if e.protocol == "_urltest" and e.node_group then
 			local gs = rename_encoded(e.node_group)
 			if gs then uci_set(e[".name"], "node_group", gs) end
 		end
@@ -1065,11 +1045,7 @@ local function preview_node_outbound()
 	local core_type = tostring(node_tbl.type or "sing-box")
 
 	local ok, res = pcall(function()
-		if core_type == "Xray" then
-			local util_xray = require "luci.kwall.util_xray"
-			local ob = util_xray.gen_outbound(nil, node_tbl, node_tbl.remarks or "preview", nil, true)
-			return ob
-		elseif core_type == "Hysteria2" then
+		if core_type == "Hysteria2" then
 			local util_hy2 = require "luci.kwall.util_hysteria2"
 			return util_hy2.gen_config_from_node(node_tbl, { local_socks_address = "127.0.0.1", local_socks_port = "1080" })
 		else
@@ -1167,12 +1143,9 @@ local function collect_referenced_node_ids()
 			if type(n.default_fallback_nodes) == "table" then
 				for _, x in ipairs(n.default_fallback_nodes) do mark(x) end
 			end
-		elseif n.protocol == "_urltest" or n.protocol == "_balancing" then
+		elseif n.protocol == "_urltest" then
 			if type(n.urltest_node) == "table" then
 				for _, x in ipairs(n.urltest_node) do mark(x) end
-			end
-			if type(n.balancing_node) == "table" then
-				for _, x in ipairs(n.balancing_node) do mark(x) end
 			end
 		end
 		mark(n.preproxy_node)
@@ -1309,10 +1282,8 @@ local function delete_dup_nodes()
 				rebind_scalar(nid, "default_proxy_tag")
 				rebind_scalar(nid, "ruleset_download_detour")
 				rebind_list(nid, "default_fallback_nodes")
-			elseif n.protocol == "_urltest" or n.protocol == "_balancing" then
+			elseif n.protocol == "_urltest" then
 				rebind_list(nid, "urltest_node")
-				rebind_list(nid, "balancing_node")
-				rebind_scalar(nid, "fallback_node")
 			end
 			rebind_scalar(nid, "preproxy_node")
 			rebind_scalar(nid, "to_node")
@@ -1559,8 +1530,8 @@ local function test_chain_proxy()
 	node_tbl[".type"] = "nodes"
 
 	local core_type = tostring(node_tbl.type or "sing-box")
-	if core_type ~= "sing-box" and core_type ~= "Xray" then
-		http_write_json({ ok = false, message = i18n.translate("Pre-save live chain testing supports Sing-Box and Xray nodes.") })
+	if core_type ~= "sing-box" then
+		http_write_json({ ok = false, message = i18n.translate("Pre-save live chain testing supports Sing-Box nodes.") })
 		return
 	end
 
@@ -1607,14 +1578,14 @@ local function test_chain_proxy()
 	local test_id = "chain_probe_" .. api.gen_random_char(6)
 	fs.mkdirr("/tmp/etc/kwall_tmp")
 	local cfg_file = "/tmp/etc/kwall_tmp/" .. test_id .. ".json"
-	local bin_path = api.finded_com(core_type == "Xray" and "xray" or "sing-box")
+	local bin_path = api.finded_com("sing-box")
 	if not bin_path or bin_path == "" then
 		http_write_json({ ok = false, message = core_type .. " binary not found." })
 		return
 	end
 
 	local ok_gen, cfg_json = pcall(function()
-		if core_type == "sing-box" then
+		if true then
 			local util_sb = require "luci.kwall.util_sing-box"
 			local outbounds, endpoints = {}, {}
 			local main_tag = "target_out"
@@ -1685,52 +1656,6 @@ local function test_chain_proxy()
 				route = { final = main_tag },
 			}
 			return jsonStringify(full_cfg)
-		else
-			local util_xr = require "luci.kwall.util_xray"
-			local outbounds = {}
-			local main_tag = "target_out"
-			local function push_xr_ob(ntbl, tag_name, dialer_tag)
-				local c_copy = {}
-				for k, v in pairs(ntbl) do c_copy[k] = v end
-				c_copy.chain_proxy = nil
-				c_copy.preproxy_node = nil
-				c_copy.to_node = nil
-				local ob = util_xr.gen_outbound(nil, c_copy, tag_name, dialer_tag and { proxy = "1", tag = dialer_tag } or nil, true)
-				if not ob then error(i18n.translate("Incomplete node parameters for outbound generation.")) end
-				if dialer_tag then
-					ob.streamSettings = ob.streamSettings or {}
-					ob.streamSettings.sockopt = ob.streamSettings.sockopt or {}
-					ob.streamSettings.sockopt.dialerProxy = dialer_tag
-				end
-				outbounds[#outbounds + 1] = ob
-			end
-
-			if cp == "1" and hop_node then
-				push_xr_ob(hop_node, "hop_pre", nil)
-				push_xr_ob(node_tbl, main_tag, "hop_pre")
-			elseif cp == "2" and hop_node then
-				push_xr_ob(node_tbl, "hop_entry", nil)
-				push_xr_ob(hop_node, main_tag, "hop_entry")
-			else
-				push_xr_ob(node_tbl, main_tag, nil)
-			end
-			outbounds[#outbounds + 1] = { protocol = "freedom", tag = "direct", settings = { firewall = {{ action = "allow" }} } }
-			local full_cfg = {
-				log = { loglevel = "error" },
-				inbounds = {
-					{ protocol = "socks", tag = "in_socks", listen = "127.0.0.1", port = tmp_port, settings = { udp = true } },
-				},
-				outbounds = outbounds,
-				routing = {
-					rules = {
-						{ type = "field", inboundTag = { "in_socks" }, outboundTag = main_tag },
-					},
-				},
-				version = {
-					min = "26.12.22",
-				},
-			}
-			return jsonStringify(full_cfg)
 		end
 	end)
 
@@ -1740,7 +1665,7 @@ local function test_chain_proxy()
 	end
 
 	fs.writefile(cfg_file, cfg_json)
-	local run_arg = (core_type == "Xray") and ("run -c " .. util.shellquote(cfg_file)) or ("run -c " .. util.shellquote(cfg_file))
+	local run_arg = "run -c " .. util.shellquote(cfg_file)
 	luci.sys.call(string.format("(%s %s) </dev/null >/dev/null 2>&1 &", util.shellquote(bin_path), run_arg))
 
 	-- Wait up to 2.4s for ephemeral SOCKS port to listen
@@ -1839,7 +1764,7 @@ local function rename_subscription_group_refs(old_rmk, new_rmk)
 		if e.group and e.group:lower() == old_rmk:lower() then
 			uci_set(e[".name"], "group", new_rmk)
 		end
-		if e.protocol and (e.protocol == "_balancing" or e.protocol == "_urltest") and e.node_group then
+		if e.protocol == "_urltest" and e.node_group then
 			local gs = rename_encoded_groups(e.node_group)
 			if gs then uci_set(e[".name"], "node_group", gs) end
 		end

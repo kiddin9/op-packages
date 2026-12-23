@@ -4,16 +4,28 @@ local function gh_release_url(self)
 	return "https://api.github.com/repos/" .. self.repo .. "/releases/latest"
 end
 
-local function gh_pre_release_url(self)
-	return "https://api.github.com/repos/" .. self.repo .. "/releases?per_page=1"
-end
-
--- 排序顺序定义
+-- 排序顺序定义（KWall 自身与 Sing-Box 核心直接走 OpenWrt opkg / apk 软件包管理器）
 _M.order = {
-	"chinadns-ng",
-	"xray",
+	"kwall",
 	"sing-box",
+	"chinadns-ng",
 	"hysteria"
+}
+
+_M.kwall = {
+	name = "KWall",
+	pkg_manager = true,
+	pkg_name = "luci-app-kwall",
+	is_self_pkg = true,
+	no_bin_path = true
+}
+
+_M["sing-box"] = {
+	name = "Sing-Box",
+	cmd_version = "version",
+	default_path = "/usr/bin/sing-box",
+	pkg_manager = true,
+	pkg_name = "sing-box"
 }
 
 _M.hysteria = {
@@ -29,49 +41,6 @@ _M.hysteria = {
 		armv6 = "arm",
 		armv7 = "arm",
 		mipsel = "mipsle"
-	}
-}
-
-_M["sing-box"] = {
-	name = "Sing-Box",
-	repo = "SagerNet/sing-box",
-	get_url = gh_release_url,
-	cmd_version = "version",
-	zipped = true,
-	zipped_suffix = "tar.gz",
-	default_path = "/usr/bin/sing-box",
-	match_fmt_str = "^sing%%-box%%-.-%%-linux%%-%s%%.tar%%.gz$",
-	file_tree = {
-		x86_64  = "amd64%-musl",
-		x86     = "386%-musl",
-		aarch64 = "arm64%-musl",
-		rockchip = "arm64%-musl",
-		mips    = "mips%-softfloat",
-		mips64  = "mips64%-softfloat",
-		mipsel  = "mipsle%-softfloat%-musl",
-		mips64el = "mips64le%-softfloat",
-		armv6   = "armv6",
-		armv7   = "armv7%-musl",
-		armv8   = "arm64%-musl",
-		riscv64 = "riscv64%-musl",
-		loongarch64 = "loong64%-musl"
-	}
-}
-
-_M.xray = {
-	name = "Xray",
-	repo = "XTLS/Xray-core",
-	get_url = gh_pre_release_url,
-	cmd_version = "version | awk '{print $2}' | sed -n 1P",
-	zipped = true,
-	default_path = "/usr/bin/xray",
-	match_fmt_str = "linux%%-%s",
-	file_tree = {
-		x86_64 = "64",
-		x86    = "32",
-		mips   = "mips32",
-		mipsel = "mips32le",
-		mips64el = "mips64le"
 	}
 }
 

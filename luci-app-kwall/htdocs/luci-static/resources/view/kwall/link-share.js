@@ -2,7 +2,6 @@
 	const _lsmCfg = () => window.KW_LSM_CFG || {};
 	const _lsmI18n = (k, fb) => ((_lsmCfg().i18n && _lsmCfg().i18n[k]) || fb || "");
 	let has_singbox = _lsmCfg().has_singbox || "";
-	let has_xray = _lsmCfg().has_xray || "";
 	let has_hysteria2 = _lsmCfg().has_hysteria2 || "";
 	let ss_type = _lsmCfg().ss_type || "";
 	let trojan_type = _lsmCfg().trojan_type || "";
@@ -187,8 +186,6 @@
 		if (v_type === "Hysteria2") {
 			dom_prefix = "hysteria2_"
 			protocol = "hysteria2"
-		} else if (v_type === "Xray") {
-			dom_prefix = "xray_"
 		} else if (v_type === "sing-box") {
 			dom_prefix = "singbox_"
 		} else if (v_type === "Socks") {
@@ -208,7 +205,7 @@
 			}
 		}
 		var url = null;
-		if ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "shadowsocks") {
+		if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "shadowsocks") {
 			protocol = "ss"
 			var v_port = opt.get(dom_prefix + "port");
 			var v_method = opt.get(dom_prefix + "method") || opt.get(dom_prefix + "ss_method");
@@ -262,7 +259,7 @@
 						shadow_tls = 1;
 					}
 				}
-			} else if (v_type === "sing-box" || v_type === "Xray") {
+			} else if (v_type === "sing-box") {
 				var v_transport = opt.get(dom_prefix + "transport").value;
 				if (v_transport === "ws") {
 					params += opt.query("host", dom_prefix + "ws_host");
@@ -352,7 +349,7 @@
 			}
 			url += params;
 
-		} else if ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "vmess") {
+		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "vmess") {
 			protocol = "vmess";
 			var info = {};
 			info.v = "2";
@@ -386,6 +383,10 @@
 				info.securty = opt.get(dom_prefix + "quic_security")?.value;
 			} else if (v_transport === "grpc") {
 				info.path = opt.get(dom_prefix + "grpc_serviceName").value;
+			} else if (v_transport === "xhttp") {
+				info.host = opt.get(dom_prefix + "xhttp_host")?.value || "";
+				info.path = opt.get(dom_prefix + "xhttp_path")?.value || "";
+				info.mode = opt.get(dom_prefix + "xhttp_mode")?.value || "auto";
 			}
 			info.net = v_transport;
 
@@ -409,7 +410,7 @@
 			}
 
 			url = b64EncodeUnicode(JSON.stringify(info));
-		} else if ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "vless") {
+		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "vless") {
 			protocol = "vless";
 			var v_password = opt.get(dom_prefix + "uuid");
 			var v_port = opt.get(dom_prefix + "port");
@@ -454,11 +455,9 @@
 			}
 			params += "&type=" + v_transport;
 
-			if (v_type === "sing-box") {
-				params += "&encryption=none";
-			} else {
-				params += opt.query("encryption", dom_prefix + "encryption");
-			}
+			var _venc = opt.get(dom_prefix + "encryption");
+			var _venc_val = (_venc && _venc.value) ? _venc.value : "none";
+			params += "&encryption=" + encodeURIComponent(_venc_val);
 
 			if (opt.get(dom_prefix + "tls").checked) {
 				var v_security = "tls";
@@ -496,7 +495,7 @@
 				params = params.substring(1);
 			}
 			url += params;
-		} else if ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "trojan") {
+		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "trojan") {
 			protocol = "trojan"
 			var v_password = opt.get(dom_prefix + "password");
 			var v_port = opt.get(dom_prefix + "port");
@@ -526,6 +525,16 @@
 				params += opt.query("path", dom_prefix + "grpc_serviceName");
 				params += opt.query("serviceName", dom_prefix + "grpc_serviceName");
 				params += opt.query("mode", dom_prefix + "grpc_mode");
+			} else if (v_transport === "xhttp") {
+				params += opt.query("host", dom_prefix + "xhttp_host");
+				params += opt.query("path", dom_prefix + "xhttp_path");
+				params += opt.query("mode", dom_prefix + "xhttp_mode");
+				if (opt.get(dom_prefix + "use_xhttp_extra")?.checked) {
+					params += opt.query("extra", dom_prefix + "xhttp_extra");
+				}
+			} else if (v_transport === "httpupgrade") {
+				params += opt.query("host", dom_prefix + "httpupgrade_host");
+				params += opt.query("path", dom_prefix + "httpupgrade_path");
 			}
 			params += "&type=" + v_transport;
 
@@ -562,7 +571,7 @@
 				params = params.substring(1);
 			}
 			url += params;
-		} else if ((v_type === "Hysteria2") || ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "hysteria2")) {
+		} else if ((v_type === "Hysteria2") || ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "hysteria2")) {
 			protocol = "hysteria2"
 			var v_port = opt.get(dom_prefix + "port");
 			var params = "";
@@ -720,7 +729,7 @@
 				params = params.substring(1);
 			}
 			url += params;
-		} else if ((v_type === "Xray" || v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "wireguard") {
+		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "wireguard") {
 			protocol = "wireguard";
 			var v_password = opt.get(dom_prefix + "wireguard_secret_key");
 			var v_port = opt.get(dom_prefix + "port");
@@ -736,15 +745,13 @@
 			params += opt.query("reserved", dom_prefix + "wireguard_reserved");
 			params += opt.query("mtu", dom_prefix + "wireguard_mtu");
 			params += opt.query("persistent-keepalive", dom_prefix + "wireguard_keepAlive");
-			if (v_type === "Xray" && opt.get(dom_prefix + "use_finalmask")?.checked) {
-				params += opt.query("fm", dom_prefix + "finalmask");
-			}
+
 			params += "#" + encodeURIComponent(v_alias.value);
 			if (params[0] == "&") {
 				params = params.substring(1);
 			}
 			url += params;
-		} else if (v_type === "Socks" || ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "socks")) {
+		} else if (v_type === "Socks" || ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "socks")) {
 			protocol = "socks";
 			var v_username = opt.get(dom_prefix + "username");
 			var v_password = opt.get(dom_prefix + "password");
@@ -760,7 +767,7 @@
 				url += "?" + params.substring(1);
 			}
 			url += "#" + encodeURIComponent(v_alias.value);
-		} else if ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "http") {
+		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "http") {
 			protocol = opt.get(dom_prefix + "tls").checked ? "https" : "http";
 			var v_username = opt.get(dom_prefix + "username");
 			var v_password = opt.get(dom_prefix + "password");
@@ -788,40 +795,22 @@
 				url += "?" + params.substring(1);
 			}
 			url += "#" + encodeURIComponent(v_alias.value);
-		} else if ((v_type === "sing-box" || v_type === "Xray") && opt.get(dom_prefix + "protocol").value === "masque") {
+		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "masque") {
 			protocol = "masque";
 			var v_username = opt.get(dom_prefix + "username");
 			var v_password = opt.get(dom_prefix + "password");
 			var v_port = opt.get(dom_prefix + "port");
-			var warp = v_type === "Xray" && opt.get(dom_prefix + "masque_warp").checked;
 			url = _address + ":" + v_port.value;
 			var params = "security=tls&type=masque";
-			if (warp) {
-				url = encodeURIComponent(opt.get(dom_prefix + "masque_warp_private_key").value) + "@" + url;
-				params += opt.query("publickey", dom_prefix + "masque_warp_public_key");
-				var addresses = opt.getlist(dom_prefix + "masque_warp_address").map(value => value.trim()).filter(Boolean);
-				params += "&address=" + encodeURIComponent(addresses.join(","));
-			} else if (v_username.value || v_password.value) {
+			if (v_username.value || v_password.value) {
 				url = encodeURIComponent(v_username.value) + ":" + encodeURIComponent(v_password.value) + "@" + url;
 			}
 			params += opt.query("path", dom_prefix + "masque_path");
-			if (v_type === "Xray") {
-				params += opt.query("xmux", dom_prefix + "masque_xmux_connections");
-			}
 			params += opt.query("sni", dom_prefix + "tls_serverName");
 			params += opt.query("pcs", dom_prefix + "tls_pinSHA256");
-			if (v_type === "Xray") {
-				var alpn = opt.get(dom_prefix + "alpn").value;
-				params += "&alpn=" + encodeURIComponent(!alpn || alpn === "default" ? "h3" : alpn);
-				params += opt.query("vcn", dom_prefix + "tls_CertByName");
-				if (opt.get(dom_prefix + "use_finalmask").checked) {
-					params += opt.query("fm", dom_prefix + "finalmask");
-				}
-			} else {
-				params += "&alpn=h3";
-				params += opt.query("insecure", dom_prefix + "tls_allowInsecure");
-				params += opt.query("disable_sni", dom_prefix + "tls_disable_sni");
-			}
+			params += "&alpn=h3";
+			params += opt.query("insecure", dom_prefix + "tls_allowInsecure");
+			params += opt.query("disable_sni", dom_prefix + "tls_disable_sni");
 			if (opt.get(dom_prefix + "ech").checked) {
 				params += opt.query("ech", dom_prefix + "ech_config");
 			}
@@ -1053,12 +1042,7 @@
 				pluginOpts = pluginParams.join(";");
 			}
 
-			const needSingboxPlugin = has_singbox && (Boolean(queryParam["shadow-tls"]) || (plugin && plugin !== "none" && plugin !== "obfs-local" && plugin !== "simple-obfs"));
-			if (has_xray && !needSingboxPlugin && (ss_type == "xray" || !has_singbox || queryParam.type === "xhttp")) {
-				dom_prefix = "xray_";
-				opt.set('type', "Xray");
-				opt.set(dom_prefix + 'protocol', "shadowsocks");
-			} else if (has_singbox) {
+			if (has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
 				opt.set(dom_prefix + 'protocol', "shadowsocks");
@@ -1085,23 +1069,6 @@
 				opt.set(dom_prefix + 'plugin_enabled', true);
 				opt.set(dom_prefix + 'plugin', plugin || "none");
 				opt.set(dom_prefix + 'plugin_opts', pluginOpts || "");
-				//obfs-local插件转换成xray支持的格式
-				if (plugin == "obfs-local" && dom_prefix == "xray_") {
-					var obfs = pluginOpts.match(/obfs=([^;]+)/);
-					var obfs_host = pluginOpts.match(/obfs-host=([^;]+)/);
-					obfs = obfs ? obfs[1] : "";
-					obfs_host = obfs_host ? obfs_host[1] : "";
-					if (obfs === "http") {
-						opt.set(dom_prefix + 'transport', "raw");
-						opt.set(dom_prefix + 'tcp_guise', "http");
-						opt.set(dom_prefix + 'tcp_guise_http_host', obfs_host || '');
-						opt.set(dom_prefix + 'tcp_guise_http_path', '/');
-					} else if (obfs === "tls") {
-						opt.set(dom_prefix + 'tls', true);
-						opt.set(dom_prefix + 'tls_serverName', obfs_host || '');
-						opt.set(dom_prefix + 'tls_allowInsecure', true);
-					}
-				}
 				//部分订阅 ShadowTLS 采用 SIP003
 				if (plugin === "shadow-tls") {
 					pluginOpts = pluginOpts.replace(/(^|;)password=/, '$1passwd=');
@@ -1172,16 +1139,9 @@
 				if (queryParam.type === "h2") {
 					queryParam.type = "http";
 				}
-				if (dom_prefix == "singbox_" && queryParam.type === "raw") {
-					queryParam.type = "tcp";
-				} else if (dom_prefix == "xray_" && queryParam.type === "tcp") {
-					queryParam.type = "raw";
-				}
-				if (dom_prefix == "xray_" && queryParam.type === "http") {
-					opt.set(dom_prefix + 'transport', "xhttp");
-				} else {
-					opt.set(dom_prefix + 'transport', queryParam.type);
-				}
+				if (queryParam.type === "splithttp") queryParam.type = "xhttp";
+				if (queryParam.type === "raw") queryParam.type = "tcp";
+				opt.set(dom_prefix + 'transport', queryParam.type);
 				if (queryParam.type === "raw" || queryParam.type === "tcp") {
 					opt.set(dom_prefix + 'tcp_guise', queryParam.headerType || "none");
 					if (queryParam.headerType === "http") {
@@ -1191,14 +1151,8 @@
 					opt.set(dom_prefix + 'ws_host', queryParam.host || "");
 					opt.set(dom_prefix + 'ws_path', queryParam.path || "");
 				} else if (queryParam.type === "http") {
-					if (dom_prefix == "xray_") {
-						opt.set(dom_prefix + 'xhttp_mode', "stream-one");
-						opt.set(dom_prefix + 'xhttp_host', queryParam.host || "");
-						opt.set(dom_prefix + 'xhttp_path', queryParam.path || "");
-					} else {
-						opt.set(dom_prefix + 'http_host', queryParam.host || "");
-						opt.set(dom_prefix + 'http_path', queryParam.path || "");
-					}
+					opt.set(dom_prefix + 'http_host', queryParam.host || "");
+					opt.set(dom_prefix + 'http_path', queryParam.path || "");
 				} else if (queryParam.type === "quic") {
 					opt.set(dom_prefix + 'quic_guise', queryParam.headerType || "none");
 					opt.set(dom_prefix + 'quic_security', queryParam.quicSecurity);
@@ -1258,14 +1212,12 @@
 			}
 		}
 		if (link_type === "trojan") {
-			if (trojan_type == "sing-box" && has_singbox) {
+			if (has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
 				opt.set(dom_prefix + 'protocol', "trojan");
-			} else if (trojan_type == "xray" && has_xray) {
-				dom_prefix = "xray_";
-				opt.set('type', "Xray");
-				opt.set(dom_prefix + 'protocol', "trojan");
+			} else {
+				return;
 			}
 			var m = parseNodeUrl(link);
 			var password = m.passwd;
@@ -1295,16 +1247,9 @@
 			if (queryParam.type === "h2") {
 				queryParam.type = "http";
 			}
-			if (dom_prefix == "singbox_" && queryParam.type === "raw") {
-				queryParam.type = "tcp";
-			} else if (dom_prefix == "xray_" && queryParam.type === "tcp") {
-				queryParam.type = "raw";
-			}
-			if (dom_prefix == "xray_" && queryParam.type === "http") {
-				opt.set(dom_prefix + 'transport', "xhttp");
-			} else {
-				opt.set(dom_prefix + 'transport', queryParam.type);
-			}
+			if (queryParam.type === "splithttp") queryParam.type = "xhttp";
+			if (queryParam.type === "raw") queryParam.type = "tcp";
+			opt.set(dom_prefix + 'transport', queryParam.type);
 			if (queryParam.type === "raw" || queryParam.type === "tcp") {
 				opt.set(dom_prefix + 'tcp_guise', queryParam.headerType || "none");
 				if (queryParam.headerType === "http") {
@@ -1314,14 +1259,8 @@
 				opt.set(dom_prefix + 'ws_host', queryParam.host || "");
 				opt.set(dom_prefix + 'ws_path', queryParam.path || "");
 			} else if (queryParam.type === "http") {
-				if (dom_prefix == "xray_") {
-					opt.set(dom_prefix + 'xhttp_mode', "stream-one");
-					opt.set(dom_prefix + 'xhttp_host', queryParam.host || "");
-					opt.set(dom_prefix + 'xhttp_path', queryParam.path || "");
-				} else {
-					opt.set(dom_prefix + 'http_host', queryParam.host || "");
-					opt.set(dom_prefix + 'http_path', queryParam.path || "");
-				}
+				opt.set(dom_prefix + 'http_host', queryParam.host || "");
+				opt.set(dom_prefix + 'http_path', queryParam.path || "");
 			} else if (queryParam.type === "quic") {
 				opt.set(dom_prefix + 'quic_guise', queryParam.headerType || "none");
 				opt.set(dom_prefix + 'quic_security', queryParam.quicSecurity);
@@ -1332,6 +1271,15 @@
 			} else if (queryParam.type === "grpc") {
 				opt.set(dom_prefix + 'grpc_serviceName', (queryParam.serviceName || queryParam.path) || "");
 				opt.set(dom_prefix + 'grpc_mode', queryParam.mode || "gun");
+			} else if (queryParam.type === "xhttp") {
+				opt.set(dom_prefix + 'xhttp_host', queryParam.host || "");
+				opt.set(dom_prefix + 'xhttp_path', queryParam.path || "");
+				opt.set(dom_prefix + 'xhttp_mode', queryParam.mode || "auto");
+				opt.set(dom_prefix + 'use_xhttp_extra', !!queryParam.extra);
+				opt.set(dom_prefix + 'xhttp_extra', queryParam.extra || "");
+			} else if (queryParam.type === "httpupgrade") {
+				opt.set(dom_prefix + 'httpupgrade_host', queryParam.host || "");
+				opt.set(dom_prefix + 'httpupgrade_path', queryParam.path || "");
 			}
 
 			queryParam.security = queryParam.security || "tls";
@@ -1378,12 +1326,11 @@
 		}
 		if (link_type === "vmess") {
 			var sstr = b64DecodeUnicode((link_split[1] || "").replace(/#.*/, "").trim());
-			if (vmess_type == "sing-box" && has_singbox) {
+			if (has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
-			} else if (has_xray) {
-				dom_prefix = "xray_";
-				opt.set('type', "Xray");
+			} else {
+				return;
 			}
 			opt.set(dom_prefix + 'protocol', "vmess");
 
@@ -1460,19 +1407,12 @@
 			ssm.net = (ssm.net || "tcp").toLowerCase();
 			if (ssm.net === "kcp" || ssm.net === "mkcp")
 				ssm.net = "mkcp"
-			if (dom_prefix == "singbox_" && ssm.net === "raw") {
-				ssm.net = "tcp";
-			} else if (dom_prefix == "xray_" && ssm.net === "tcp") {
-				ssm.net = "raw";
-			}
+			if (ssm.net === "splithttp") ssm.net = "xhttp";
+			if (ssm.net === "raw") ssm.net = "tcp";
 			if (ssm.net === "h2" || ssm.net === "http") {
 				ssm.net = "http";
 			}
-			if (dom_prefix == "xray_" && ssm.net === "http") {
-				opt.set(dom_prefix + 'transport', "xhttp");
-			} else {
-				opt.set(dom_prefix + 'transport', ssm.net);
-			}
+			opt.set(dom_prefix + 'transport', ssm.net);
 			if (ssm.net === "raw" || ssm.net === "tcp") {
 				const headerType = ssm.type || (ssm.host ? "http" : "none");
 				opt.set(dom_prefix + 'tcp_guise', headerType === "http" ? "http" : "none");
@@ -1483,14 +1423,8 @@
 				opt.set(dom_prefix + 'ws_host', ssm.host);
 				opt.set(dom_prefix + 'ws_path', ssm.path);
 			} else if (ssm.net === "http") {
-				if (dom_prefix == "xray_") {
-					opt.set(dom_prefix + 'xhttp_mode', "stream-one");
-					opt.set(dom_prefix + 'xhttp_host', ssm.host || "");
-					opt.set(dom_prefix + 'xhttp_path', ssm.path || "");
-				} else {
-					opt.set(dom_prefix + 'http_host', ssm.host || "");
-					opt.set(dom_prefix + 'http_path', ssm.path || "");
-				}
+				opt.set(dom_prefix + 'http_host', ssm.host || "");
+				opt.set(dom_prefix + 'http_path', ssm.path || "");
 			} else if (ssm.net === "quic") {
 				opt.set(dom_prefix + 'quic_security', ssm.securty);
 				opt.set(dom_prefix + 'quic_key', ssm.key);
@@ -1499,16 +1433,23 @@
 				opt.set(dom_prefix + 'mkcp_seed', ssm.seed || "");
 			} else if (ssm.net === "grpc") {
 				opt.set(dom_prefix + 'grpc_serviceName', ssm.path);
+			} else if (ssm.net === "xhttp") {
+				opt.set(dom_prefix + 'xhttp_host', ssm.host || "");
+				opt.set(dom_prefix + 'xhttp_path', ssm.path || "");
+				opt.set(dom_prefix + 'xhttp_mode', ssm.mode || "auto");
+			} else if (ssm.net === "httpupgrade") {
+				opt.set(dom_prefix + 'httpupgrade_host', ssm.host || "");
+				opt.set(dom_prefix + 'httpupgrade_path', ssm.path || "");
 			}
 			opt.set(dom_prefix + 'tcp_fast_open', ssm.tfo);
 			opt.set(dom_prefix + 'use_finalmask', !!ssm.fm);
 			opt.set(dom_prefix + 'finalmask', ssm.fm || "");
 		}
 		if (link_type === "vless") {
-			if (vless_type == "sing-box" && has_singbox) {
+			if (has_singbox) {
 				dom_prefix = "singbox_";
-			} else if (has_xray) {
-				dom_prefix = "xray_";
+			} else {
+				return;
 			}
 
 			var m = parseNodeUrl(link);
@@ -1530,10 +1471,7 @@
 			}
 
 			queryParam.type = (queryParam.type || "tcp").toLowerCase();
-			if (["xhttp", "kcp", "mkcp"].includes(queryParam.type) && vless_type !== "xray" && has_xray) {
-				dom_prefix = "xray_";
-			}
-			opt.set('type', dom_prefix == "singbox_" ? "sing-box" : "Xray");
+			opt.set('type', "sing-box");
 
 			opt.set(dom_prefix + 'protocol', "vless");
 			opt.set(dom_prefix + 'uuid', password);
@@ -1588,16 +1526,9 @@
 			if (queryParam.type === "h2") {
 				queryParam.type = "http";
 			}
-			if (dom_prefix == "singbox_" && queryParam.type === "raw") {
-				queryParam.type = "tcp";
-			} else if (dom_prefix == "xray_" && queryParam.type === "tcp") {
-				queryParam.type = "raw";
-			}
-			if (dom_prefix == "xray_" && queryParam.type === "http") {
-				opt.set(dom_prefix + 'transport', "xhttp");
-			} else {
-				opt.set(dom_prefix + 'transport', queryParam.type);
-			}
+			if (queryParam.type === "splithttp") queryParam.type = "xhttp";
+			if (queryParam.type === "raw") queryParam.type = "tcp";
+			opt.set(dom_prefix + 'transport', queryParam.type);
 			if (queryParam.type === "raw" || queryParam.type === "tcp") {
 				opt.set(dom_prefix + 'tcp_guise', queryParam.headerType || "none");
 				if (queryParam.headerType === "http") {
@@ -1607,14 +1538,8 @@
 				opt.set(dom_prefix + 'ws_host', queryParam.host || "");
 				opt.set(dom_prefix + 'ws_path', queryParam.path || "");
 			} else if (queryParam.type === "h2" || queryParam.type === "http") {
-				if (dom_prefix == "xray_") {
-					opt.set(dom_prefix + 'xhttp_mode', "stream-one");
-					opt.set(dom_prefix + 'xhttp_host', queryParam.host || "");
-					opt.set(dom_prefix + 'xhttp_path', queryParam.path || "");
-				} else {
-					opt.set(dom_prefix + 'http_host', queryParam.host || "");
-					opt.set(dom_prefix + 'http_path', queryParam.path || "");
-				}
+				opt.set(dom_prefix + 'http_host', queryParam.host || "");
+				opt.set(dom_prefix + 'http_path', queryParam.path || "");
 			} else if (queryParam.type === "quic") {
 				opt.set(dom_prefix + 'quic_guise', queryParam.headerType || "none");
 				opt.set(dom_prefix + 'quic_security', queryParam.quicSecurity);
@@ -1662,10 +1587,9 @@
 					queryParam[decodeURIComponent(params[0])] = decodeURIComponent(params[1] || '');
 				}
 			}
-			if ((hysteria2_type == "sing-box" && has_singbox) || (hysteria2_type == "xray" && has_xray)) {
-				var is_singbox = hysteria2_type == "sing-box" && has_singbox;
-				opt.set('type', is_singbox ? "sing-box" : "Xray");
-				dom_prefix = is_singbox ? "singbox_" : "xray_";
+			if ((hysteria2_type == "sing-box" && has_singbox) || (!has_hysteria2 && has_singbox)) {
+				opt.set('type', "sing-box");
+				dom_prefix = "singbox_";
 				opt.set(dom_prefix + 'protocol', "hysteria2");
 				opt.set(dom_prefix + 'hysteria2_auth_password', decodeURIComponent(password));
 				if (queryParam["obfs-password"] || queryParam["obfs_password"]) {
@@ -1888,12 +1812,11 @@
 		}
 
 		if (link_type === "wireguard") {
-			if (other_type == "sing-box" && has_singbox) {
+			if (has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
-			} else if (other_type == "xray" && has_xray) {
-				dom_prefix = "xray_";
-				opt.set('type', "Xray");
+			} else {
+				return;
 			}
 			opt.set(dom_prefix + 'protocol', "wireguard");
 			var info = link_split[1].split('@');
@@ -1932,22 +1855,18 @@
 			opt.set(dom_prefix + 'wireguard_reserved', queryParam.reserved || '');
 			opt.set(dom_prefix + 'wireguard_mtu', queryParam.mtu || '1420');
 			opt.set(dom_prefix + 'wireguard_keepAlive', queryParam['persistent-keepalive'] || queryParam.keepalive || '0');
-			if (dom_prefix === "xray_") {
-				opt.set(dom_prefix + 'use_finalmask', !!queryParam.fm);
-				opt.set(dom_prefix + 'finalmask', queryParam.fm || '');
-			}
+
 			if (m.hash) {
 				opt.set('remarks', decodeURIComponent(m.hash.substr(1)));
 			}
 		}
 
 		if (link_type === "socks" || link_type === "socks5" || link_type === "socks5h" || link_type === "http" || link_type === "https") {
-			if (other_type == "sing-box" && has_singbox) {
+			if (has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
-			} else if (other_type == "xray" && has_xray) {
-				dom_prefix = "xray_";
-				opt.set('type', "Xray");
+			} else {
+				return;
 			}
 			var protocol = (link_type === "http" || link_type === "https") ? "http" : "socks";
 			opt.set(dom_prefix + 'protocol', protocol);
@@ -1982,7 +1901,7 @@
 			opt.set(dom_prefix + 'port', m.port || (protocol === "socks" ? "1080" : (link_type === "https" ? "443" : "80")));
 			opt.set(dom_prefix + 'username', username);
 			opt.set(dom_prefix + 'password', password);
-			opt.set(dom_prefix + 'transport', dom_prefix === "xray_" ? "raw" : "tcp");
+			opt.set(dom_prefix + 'transport', "tcp");
 			var queryParam = {};
 			if (m.search.length > 1) {
 				var queryArray = m.search.substr(1).split('&');
@@ -2028,14 +1947,11 @@
 			}
 			var public_key = queryParam.publickey || queryParam['public-key'] || queryParam.public_key || '';
 			var warp = !!public_key;
-			var alpn = queryParam.alpn || queryParam.vhttp || queryParam.network || 'h3';
-			var use_xray = warp || alpn === 'h2' || !!queryParam.fm || !!queryParam.xmux;
-			if ((use_xray || other_type == "xray") && has_xray) {
-				dom_prefix = "xray_";
-				opt.set('type', "Xray");
-			} else if (!use_xray && other_type == "sing-box" && has_singbox) {
+			if (!warp && has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
+			} else {
+				return;
 			}
 			opt.set(dom_prefix + 'protocol', "masque");
 			opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
@@ -2044,9 +1960,7 @@
 			opt.set(dom_prefix + 'username', !warp ? decodeURIComponent(index >= 0 ? auth.substr(0, index) : auth) : '');
 			opt.set(dom_prefix + 'password', !warp && index >= 0 ? decodeURIComponent(auth.substr(index + 1)) : '');
 			opt.set(dom_prefix + 'masque_path', queryParam.path || '');
-			if (dom_prefix === "xray_") {
-				opt.set(dom_prefix + 'masque_xmux_connections', queryParam.xmux || '');
-			}
+
 			opt.set(dom_prefix + 'tls_serverName', queryParam.sni || '');
 			opt.set(dom_prefix + 'tls_pinSHA256', queryParam.pcs || '');
 			opt.set(dom_prefix + 'ech', !!queryParam.ech);
@@ -2059,29 +1973,6 @@
 			}
 			opt.set(dom_prefix + 'user_agent', user_agent);
 			opt.set(dom_prefix + 'masque_headers', lines.join('\n'));
-			if (dom_prefix === "xray_") {
-				opt.set(dom_prefix + 'masque_warp', warp);
-				opt.set(dom_prefix + 'masque_warp_private_key', warp ? (queryParam.privatekey || queryParam['private-key'] || queryParam.private_key || decodeURIComponent(auth)) : '');
-				opt.set(dom_prefix + 'masque_warp_public_key', public_key);
-				var addresses = ((queryParam.address || queryParam.ip || '') + ',' + (queryParam.ipv6 || '')).split(/[,\s]+/).filter(Boolean);
-				var fullName = opt.base + '.' + dom_prefix + 'masque_warp_address';
-				var lists = document.querySelectorAll('.cbi-dynlist');
-				for (var i = 0; i < lists.length; i++) {
-					var label = lists[i].closest('.cbi-value')?.querySelector('label.cbi-value-title');
-					if (label?.getAttribute('for') === fullName) {
-						L.dom.callClassMethod(lists[i], 'setValue', addresses);
-						lists[i].dispatchEvent(new Event('change', { bubbles: true }));
-						break;
-					}
-				}
-				opt.set(dom_prefix + 'alpn', alpn);
-				opt.set(dom_prefix + 'tls_CertByName', queryParam.vcn || '');
-				opt.set(dom_prefix + 'use_finalmask', !!queryParam.fm);
-				opt.set(dom_prefix + 'finalmask', queryParam.fm || '');
-			} else {
-				opt.set(dom_prefix + 'tls_allowInsecure', (queryParam.allowinsecure || queryParam.insecure || '0') === '1');
-				opt.set(dom_prefix + 'tls_disable_sni', queryParam.disable_sni === '1');
-			}
 			if (m.hash) {
 				opt.set('remarks', decodeURIComponent(m.hash.substr(1)));
 			}

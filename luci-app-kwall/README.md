@@ -1,6 +1,6 @@
 # KWall (`luci-app-kwall`)
 
-面向现代 OpenWrt 22.03+ / Kwrt（纯 `fw4 / nftables` 单一原子防火墙栈，`Sing-Box + Xray` 异构双核协同）深度重构与轻量化演进的高性能透明代理客户端及服务端 LuCI 应用（`v1.0-1`）。
+面向现代 OpenWrt 22.03+ / Kwrt（纯 `fw4 / nftables` 单一原子防火墙栈，纯 `Sing-Box (sing-box-extended >= 1.14.0)` 单核全协议架构）深度重构与轻量化演进的高性能透明代理客户端及服务端 LuCI 应用（`v1.0-1`）。
 
 > **项目渊源与独立维护声明**：本项目基于 [Openwrt-Passwall/openwrt-passwall](https://github.com/Openwrt-Passwall/openwrt-passwall "null")（`GPL-3.0`）二次开发，由 **kiddin9（Kwrt / [openwrt.ai](https://openwrt.ai "null")）** 独立维护，与 PassWall 官方项目无隶属关系；相关问题与建议请仅在本仓库或 Kwrt 社区反馈。
 
@@ -23,7 +23,7 @@
 
 2. **`O(1)` 内核级设备访问控制 + 简洁分流双向联动**：移除拉起多个核心实例、消耗大量内存的传统多实例设备 ACL（约 1,500 行），统一收敛至 `nftables` 集合级 **设备访问控制**（全屋接管 + 黑名单内核零穿透直通 / 白名单代理模式 / 游戏联机高端口豁免保 NAT1），`<30ms` 零重启热生效，并与单核简洁分流按设备指定出站双向打通。
 
-3. **`Sing-Box 1.14+` 与 `Xray` 异构双核无感协同**：淘汰老旧 `SSR`，遵循 Sing-Box 1.14+ / 1.15+ 原生 `.srs` 规则集、`query_type` DNS 规则项与 `default_domain_resolver` 规范（零废弃字段、零私有魔改核心补丁）；主核心引用另一核心独占协议（如 `XHTTP / SplitHTTP / mKCP` 或 `AnyTLS / TUIC / ShadowTLS`）时自动合并进单个极简无路由附属实例桥接，未引用时零附属进程驻留。
+3. **纯 `Sing-Box 1.14+ (sing-box-extended)` 单核全协议架构**：基于 `sing-box-extended` 单一核心原生支持 `XHTTP (SplitHTTP / XMUX / 上下行 CDN 分离)`、`mKCP`、`VLESS Encryption`、`REALITY X25519MLKEM768`、`Rmux` 以及 `AnyTLS / TUIC / Hysteria2 / MASQUE / ShadowTLS`，同时保持对标准版 `sing-box` 的向下兼容；简洁分流采用 Sing-Box 1.14 原生 `evaluate + match_response` 响应级国内 IP 兜底，`luci-app-kwall` 自身与 `Sing-Box` 核心更新均直接联动 OpenWrt `opkg / apk` 软件包管理器。
 
 4. **按需懒加载 Controller 与前端静态缓存架构**：将原本逾 7,300 行的单体 Controller 拆分为轻量路由入口与 6 个按需懒加载子模块（菜单构建与状态心跳 Lua 解析开销降低 75%～95%）；将节点选择器与分享链接编解码器抽离为浏览器强缓存静态 JS/CSS，外层 100% 采用原生 LuCI 容器类名自适应 `vantage`、`bootstrap`、`argon`、`material` 等亮 / 暗色主题。
 
@@ -62,10 +62,9 @@
 
 | 类别 | 核心引擎 | 支持协议与传输特性 | 
 | ----- | ----- | ----- | 
-| **客户端出站** | **Sing-Box 1.14+ / 1.15+**（主力核心，自动单实例桥接 Xray 独占协议） | VLESS（Reality / Vision / WS / gRPC / HTTPUpgrade / QUIC）、VMess、Trojan、Shadowsocks（含 SS-2022、SIP003 / ShadowTLS v3）、Hysteria 2（端口跳跃 / BBR / Brutal / Realms）、TUIC v5、AnyTLS、WireGuard、MASQUE、Naive、Snell v4+、SSH、SOCKS5、HTTP | 
-| **客户端出站** | **Xray-core**（协同核心，自动单实例桥接 Sing-Box 独占协议） | VLESS（Reality / Vision / **XHTTP (SplitHTTP)** / HTTPUpgrade / gRPC / WS / TCP / **mKCP**）、VMess、Trojan、Shadowsocks、Hysteria 2、MASQUE、WireGuard、SOCKS5、HTTP（支持 FinalMask、TLS/TCP 分片与 UDP 噪声） | 
+| **客户端出站** | **Sing-Box 1.14+ / `sing-box-extended`**（单一主力核心） | VLESS（Reality `X25519MLKEM768` / Post-Quantum `Encryption` / Vision / **XHTTP (SplitHTTP + XMUX + 上下行分离)** / **mKCP** / WS / gRPC / HTTPUpgrade / QUIC）、VMess、Trojan、Shadowsocks（含 SS-2022、SIP003 / ShadowTLS v3）、Hysteria 2（端口跳跃 / BBR / Brutal / Realms）、TUIC v5、AnyTLS、WireGuard、MASQUE、Naive、Snell v4+、SSH、SOCKS5、HTTP（支持 `smux / yamux / h2mux / rmux`、TLS 分片与 SNI 伪造） | 
 | **客户端出站** | **独立核心（可选）** | Hysteria 2 官方客户端（支持证书指纹固定 `pinSHA256` / Realms / Gecko）、NaiveProxy（Chromium 网络栈抗深度探测） | 
-| **服务端入站** | **Sing-Box / Xray / Hysteria 2** | VLESS（含 Reality）、VMess、Trojan、Shadowsocks（含 SS-2022）、Hysteria 2、TUIC、AnyTLS、MASQUE、Naive、SOCKS5、HTTP 入站及多用户独立分流管理 | 
+| **服务端入站** | **Sing-Box (`sing-box-extended`) / Hysteria 2** | VLESS（含 Reality / Decryption / XHTTP / mKCP）、VMess、Trojan、Shadowsocks（含 SS-2022）、Hysteria 2、TUIC、AnyTLS、MASQUE、Naive、SOCKS5、HTTP 入站及多用户管理 | 
 
 ## 编译选项与源码编译指南
 
@@ -75,8 +74,7 @@
 | ----- | ----- | ----- | 
 | `Nftables_Transparent_Proxy` | `fw4 / nftables` 透明代理支持（自动选中 `firewall4`、`nftables`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-nft-nat`、`kmod-nf-reject`、`kmod-nf-reject6`） | `y` | 
 | `INCLUDE_ChinaDNS_NG` | 集成 `chinadns-ng`（单节点模式与真实 IP 双并发防污染及动态 `nftset` 写入支持） | `y` | 
-| `INCLUDE_SingBox` | 集成 `sing-box`（需 `>= 1.14.0`，建议编译开启 Clash API 以启用零断流拓扑热切、实时连接管理与无感智能优选） | `y` | 
-| `INCLUDE_Xray` | 集成 `xray-core` 与 `unzip`（与 Sing-Box 同时启用即可激活 `XHTTP + AnyTLS` 全协议异构双核协同） | `n` | 
+| `INCLUDE_SingBox` | 集成 `sing-box`（需 `>= 1.14.0`，强烈推荐软件源提供 `shtorm-7/sing-box-extended` 或 `sing-box-extended-lite` 包以原生支持 `XHTTP / mKCP / VLESS Encryption / Rmux`，并直接支持 OpenWrt `opkg / apk` 在线软件包升级） | `y` | 
 | `INCLUDE_Hysteria` | 集成独立 `hysteria` 客户端二进制 | `n` | 
 | `INCLUDE_NaiveProxy` | 集成独立 `naiveproxy` 客户端二进制（按目标 CPU 架构自动显示） | `n` | 
 

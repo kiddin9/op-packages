@@ -9,6 +9,7 @@ local ECH_DNS_TAG = "ech-dns"
 local SINGBOX_MIN_VERSION = api.SINGBOX_MIN_VERSION or "1.14.0"
 local version_ok, local_version = api.check_singbox_version()
 local version_ge_1_15_0 = version_ok and api.compare_versions(local_version, ">=", "1.15.0") or false
+local is_sb_extended = api.is_singbox_extended(local_version)
 
 local NO_RUN = nil
 local TMP_PORT = nil
@@ -17,9 +18,7 @@ local GLOBAL = {
 	DNS_SERVER = {},
 	DNS_HOSTNAME = {},
 	VPS_EXCLUDE = {},
-	PIN_WARNED = {},
-	SIDECAR_XRAY = {},
-	SIDECAR_BATCH = false
+	PIN_WARNED = {}
 }
 
 local function reset_global_state(no_run)
@@ -29,10 +28,193 @@ local function reset_global_state(no_run)
 		DNS_SERVER = {},
 		DNS_HOSTNAME = {},
 		VPS_EXCLUDE = {},
-		PIN_WARNED = {},
-		SIDECAR_XRAY = {},
-		SIDECAR_BATCH = false
+		PIN_WARNED = {}
 	}
+end
+
+local function is_nonzero_xmux_val(v)
+	if v == nil or v == "" or v == 0 or v == "0" or v == "0-0" then
+		return false
+	end
+	return true
+end
+
+local function build_xmux_object(xm)
+	if type(xm) ~= "table" then return nil end
+	local out = {}
+	local mc = xm.max_concurrency ~= nil and xm.max_concurrency or xm.maxConcurrency
+	local mconn = xm.max_connections ~= nil and xm.max_connections or xm.maxConnections
+	local creuse = xm.c_max_reuse_times ~= nil and xm.c_max_reuse_times or xm.cMaxReuseTimes
+	local hreq = xm.h_max_request_times ~= nil and xm.h_max_request_times or xm.hMaxRequestTimes
+	local hreuse = xm.h_max_reusable_secs ~= nil and xm.h_max_reusable_secs or xm.hMaxReusableSecs
+	local hka = tonumber(xm.h_keep_alive_period ~= nil and xm.h_keep_alive_period or xm.hKeepAlivePeriod)
+
+	if is_nonzero_xmux_val(mconn) then out.max_connections = mconn end
+	if is_nonzero_xmux_val(mc) then out.max_concurrency = mc end
+	if out.max_connections ~= nil and out.max_concurrency ~= nil then
+		out.max_concurrency = nil
+	end
+	if is_nonzero_xmux_val(creuse) then out.c_max_reuse_times = creuse end
+	if is_nonzero_xmux_val(hreq) then out.h_max_request_times = hreq end
+	if is_nonzero_xmux_val(hreuse) then out.h_max_reusable_secs = hreuse end
+	if hka and hka > 0 then out.h_keep_alive_period = hka end
+
+	return next(out) ~= nil and out or nil
+end
+
+local function apply_xhttp_extra_fields(dst, ex, allow_mode_specific_mode)
+	if type(ex) ~= "table" then return end
+	if type(ex.headers) == "table" then
+		dst.headers = dst.headers or {}
+		for hk, hv in pairs(ex.headers) do
+			dst.headers[hk] = hv
+		end
+	end
+	local function pick(k_snake, k_camel, k_alt)
+		if ex[k_snake] ~= nil then return ex[k_snake] end
+		if k_camel and ex[k_camel] ~= nil then return ex[k_camel] end
+		if k_alt and ex[k_alt] ~= nil then return ex[k_alt] end
+		return nil
+	end
+	local function pick_bool(k_snake, k_camel)
+		local v = pick(k_snake, k_camel)
+		if v == nil then return nil end
+		if type(v) == "boolean" then return v end
+		return tostring(v) == "1" or tostring(v):lower() == "true"
+	end
+
+	dst.x_padding_bytes = pick("x_padding_bytes", "xPaddingBytes") or dst.x_padding_bytes
+	dst.no_grpc_header = pick_bool("no_grpc_header", "noGRPCHeader")
+	dst.no_sse_header = pick_bool("no_sse_header", "noSSEHeader")
+	dst.sc_max_each_post_bytes = pick("sc_max_each_post_bytes", "scMaxEachPostBytes")
+	dst.sc_min_posts_interval_ms = pick("sc_min_posts_interval_ms", "scMinPostsIntervalMs")
+	dst.sc_max_buffered_posts = pick("sc_max_buffered_posts", "scMaxBufferedPosts")
+	dst.sc_stream_up_server_secs = pick("sc_stream_up_server_secs", "scStreamUpServerSecs")
+	dst.x_padding_obfs_mode = pick_bool("x_padding_obfs_mode", "xPaddingObfsMode")
+	dst.x_padding_key = pick("x_padding_key", "xPaddingKey")
+	dst.x_padding_header = pick("x_padding_header", "xPaddingHeader")
+	dst.x_padding_placement = pick("x_padding_placement", "xPaddingPlacement")
+	dst.x_padding_method = pick("x_padding_method", "xPaddingMethod")
+
+	local up_method = pick("uplink_http_method", "uplinkHTTPMethod")
+	if type(up_method) == "string" and up_method ~= "" then
+		if up_method:upper() == "GET" and allow_mode_specific_mode ~= "packet-up" then
+			up_method = "POST"
+		end
+		dst.uplink_http_method = up_method
+	end
+
+	dst.session_placement = pick("session_placement", "sessionPlacement", "sessionIDPlacement")
+	dst.session_key = pick("session_key", "sessionKey", "sessionIDKey")
+	dst.seq_placement = pick("seq_placement", "seqPlacement")
+	dst.seq_key = pick("seq_key", "seqKey")
+
+	local up_place = pick("uplink_data_placement", "uplinkDataPlacement")
+	if type(up_place) == "string" and up_place ~= "" then
+		if (up_place == "header" or up_place == "cookie") and allow_mode_specific_mode ~= "packet-up" then
+			up_place = nil
+		end
+		dst.uplink_data_placement = up_place
+	end
+	dst.uplink_data_key = pick("uplink_data_key", "uplinkDataKey")
+	dst.uplink_chunk_size = pick("uplink_chunk_size", "uplinkChunkSize")
+
+	local xm = build_xmux_object(ex.xmux or ex.Xmux)
+	if xm then dst.xmux = xm end
+end
+
+local function build_xhttp_transport(node, base_tls)
+	local mode = (node.xhttp_mode and node.xhttp_mode ~= "") and node.xhttp_mode or "auto"
+	local tr = {
+		type = "xhttp",
+		mode = mode,
+		host = (node.xhttp_host and node.xhttp_host ~= "") and node.xhttp_host or nil,
+		path = (node.xhttp_path and node.xhttp_path ~= "") and node.xhttp_path or "/",
+		headers = (node.user_agent and node.user_agent ~= "") and {
+			["User-Agent"] = node.user_agent
+		} or nil,
+	}
+
+	local raw_extra = (node.use_xhttp_extra ~= "0") and node.xhttp_extra or nil
+	if type(raw_extra) == "string" and raw_extra ~= "" then
+		local decoded = api.base64Decode(raw_extra)
+		local ok, parsed = pcall(jsonc.parse, (decoded and decoded ~= "") and decoded or raw_extra)
+		if (not ok or type(parsed) ~= "table") and decoded ~= raw_extra then
+			ok, parsed = pcall(jsonc.parse, raw_extra)
+		end
+		if ok and type(parsed) == "table" then
+			local ex = parsed.extra or parsed.Extra or parsed
+			if type(ex) == "table" then
+				apply_xhttp_extra_fields(tr, ex, mode)
+				if node.user_agent and node.user_agent ~= "" then
+					tr.headers = tr.headers or {}
+					if not tr.headers["User-Agent"] and not tr.headers["user-agent"] then
+						tr.headers["User-Agent"] = node.user_agent
+					end
+				end
+
+				local dl = ex.download or ex.downloadSettings or ex.DownloadSettings
+				if type(dl) == "table" then
+					local d_addr = dl.server or dl.address or dl.Address
+					if type(d_addr) == "string" and d_addr ~= "" then
+						d_addr = d_addr:gsub("^%[", ""):gsub("%]$", "")
+						local xs = dl.xhttpSettings or dl.XhttpSettings or dl
+						local d_out = {
+							server = d_addr,
+							server_port = tonumber(dl.server_port or dl.port or dl.Port) or tonumber(node.port),
+							host = (type(xs) == "table" and xs.host and xs.host ~= "") and xs.host or tr.host,
+							path = (type(xs) == "table" and xs.path and xs.path ~= "") and xs.path or tr.path,
+							detour = dl.detour or node.detour,
+						}
+						if type(xs) == "table" then
+							apply_xhttp_extra_fields(d_out, xs.extra or xs.Extra or xs, mode)
+						end
+						local sec_mode = tostring(dl.security or dl.Security or ""):lower()
+						local rs = dl.realitySettings or dl.RealitySettings
+						local ts = dl.tlsSettings or dl.TlsSettings
+						if type(dl.tls) == "table" then
+							d_out.tls = api.clone(dl.tls)
+						elseif sec_mode == "reality" or type(rs) == "table" then
+							rs = type(rs) == "table" and rs or {}
+							d_out.tls = {
+								enabled = true,
+								server_name = rs.serverName or rs.server_name or (base_tls and base_tls.server_name) or d_addr,
+								utls = {
+									enabled = true,
+									fingerprint = rs.fingerprint or (base_tls and base_tls.utls and base_tls.utls.fingerprint) or "chrome",
+								},
+								reality = {
+									enabled = true,
+									public_key = rs.publicKey or rs.public_key or (base_tls and base_tls.reality and base_tls.reality.public_key),
+									short_id = rs.shortId or rs.short_id or (base_tls and base_tls.reality and base_tls.reality.short_id),
+									support_x25519mlkem768 = (is_sb_extended and node.reality_pq ~= "0") and true or nil,
+								},
+							}
+						elseif sec_mode == "tls" or type(ts) == "table" then
+							ts = type(ts) == "table" and ts or {}
+							d_out.tls = {
+								enabled = true,
+								server_name = ts.serverName or ts.server_name or (base_tls and base_tls.server_name) or d_addr,
+								insecure = (ts.allowInsecure == true) or (base_tls and base_tls.insecure) or false,
+								alpn = (type(ts.alpn) == "table" and #ts.alpn > 0 and ts.alpn) or (base_tls and base_tls.alpn) or nil,
+								utls = (ts.fingerprint and ts.fingerprint ~= "") and { enabled = true, fingerprint = ts.fingerprint } or (base_tls and base_tls.utls) or nil,
+							}
+						elseif sec_mode == "none" then
+							d_out.tls = nil
+						elseif base_tls then
+							d_out.tls = api.clone(base_tls)
+						end
+						tr.download = d_out
+						node.download_address = d_addr
+						if api.datatypes.hostname(d_addr) and not api.is_ip(d_addr) and node.domain_resolver and (node.domain_resolver_dns or node.domain_resolver_dns_https) then
+							GLOBAL.VPS_EXCLUDE[d_addr:lower()] = true
+						end
+					end
+				end
+			end
+		end
+	end
+	return tr
 end
 
 local function assert_singbox_version(no_run)
@@ -351,36 +533,23 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 					end
 					if run_socks_instance then
 						new_port = api.get_new_port()
-						local can_batch_xray = GLOBAL.SIDECAR_BATCH and relay_port == ""
-							and tostring(node.type or ""):lower() == "xray"
-							and node.chain_proxy ~= "1" and node.chain_proxy ~= "2"
-							and not (node.protocol and node.protocol:find("^_"))
-							and api.finded_com("xray") ~= nil
-						if can_batch_xray then
-							GLOBAL.SIDECAR_XRAY[#GLOBAL.SIDECAR_XRAY + 1] = {
-								node_id = node_id,
-								port = new_port,
-							}
-							api.set_socks_port_to_cache(node_id, new_port)
-						else
-							local config_file = string.format("nodesocks_%s_%s.json", node_id, new_port)
-							if tag and node_id and not tag:find(node_id) then
-								config_file = string.format("nodesocks_%s_%s_%s.json", tag, node_id, new_port)
-							end
-							sys.call(string.format('/usr/share/kwall/app.sh run_socks "%s"> /dev/null',
-								string.format("flag=%s node=%s bind=%s socks_port=%s config_file=%s relay_port=%s",
-									new_port, --flag
-									node_id, --node
-									"127.0.0.1", --bind
-									new_port, --socks port
-									config_file, --config file
-									relay_port --relay port
-									)
+						local config_file = string.format("nodesocks_%s_%s.json", node_id, new_port)
+						if tag and node_id and not tag:find(node_id) then
+							config_file = string.format("nodesocks_%s_%s_%s.json", tag, node_id, new_port)
+						end
+						sys.call(string.format('/usr/share/kwall/app.sh run_socks "%s"> /dev/null',
+							string.format("flag=%s node=%s bind=%s socks_port=%s config_file=%s relay_port=%s",
+								new_port, --flag
+								node_id, --node
+								"127.0.0.1", --bind
+								new_port, --socks port
+								config_file, --config file
+								relay_port --relay port
 								)
 							)
-							if relay_port == "" then
-								api.set_socks_port_to_cache(node_id, new_port)
-							end
+						)
+						if relay_port == "" then
+							api.set_socks_port_to_cache(node_id, new_port)
 						end
 					end
 				end
@@ -418,6 +587,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				strategy = node.domain_strategy
 			},
 			detour = node.detour,
+			tcp_fast_open = (node.tcp_fast_open == "1" or node.tcp_fast_open == "true") and true or nil,
 		}
 
 		if api.datatypes.hostname(node.address) and node.domain_resolver and (node.domain_resolver_dns or node.domain_resolver_dns_https) then
@@ -500,7 +670,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				certificate = (node.tls_certificate == "1" and node.tls_certificate_pem ~= "") and api.split(node.tls_certificate_pem:gsub("\\n", "\n"), "\n") or nil,
 				cipher_suites = (node.cipherSuites and node.cipherSuites ~= "") and api.split(node.cipherSuites, ":") or nil,
 				ech = (node.ech == "1") and (function()
-					local function get_ech_domain(s) --兼容xray "域名+DNS" 格式ech
+					local function get_ech_domain(s) --兼容 "域名+DNS" 格式 ECH
 						local domain, dns = s:match("^([^+]+)%+(.+)$")
 						if not domain or not dns then return nil end
 						if not (dns:match("^https?://") or dns:match("^tcp://") or dns:match("^udp://") or dns:match("^h2c://")) then
@@ -532,7 +702,8 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				reality = (node.reality == "1") and {
 					enabled = true,
 					public_key = node.reality_publicKey,
-					short_id = node.reality_shortId
+					short_id = node.reality_shortId,
+					support_x25519mlkem768 = (is_sb_extended and node.reality_pq ~= "0") and true or nil,
 				} or nil
 			}
 			if tls_spoof and tls_spoof ~= "" then
@@ -548,7 +719,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 			if node.protocol ~= "naive" and node.tls_pubkeySHA256 and node.tls_pubkeySHA256 ~= "" then
 				local pks = {}
 				for token in node.tls_pubkeySHA256:gmatch("[^,%s]+") do
-					pks[#pks + 1] = api.sha256_xray_sb(token)
+					pks[#pks + 1] = api.sha256_to_base64(token)
 				end
 				if #pks > 0 then
 					tls.certificate_public_key_sha256 = pks
@@ -558,7 +729,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				if version_ge_1_15_0 then
 					local certs = {}
 					for token in node.tls_pinSHA256:gmatch("[^,%s]+") do
-						certs[#certs + 1] = api.sha256_xray_sb(token)
+						certs[#certs + 1] = api.sha256_to_base64(token)
 					end
 					if #certs > 0 then
 						tls.certificate_sha256 = certs
@@ -571,7 +742,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 		end
 
 		local mux = nil
-		if node.mux == "1" then
+		if node.mux == "1" and node.transport ~= "xhttp" then
 			mux = {
 				enabled = true,
 				protocol = node.mux_type or "h2mux",
@@ -589,7 +760,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 
 		local v2ray_transport = nil
 
-		if node.transport == "tcp" and node.tcp_guise == "http" then  --模拟xray raw(tcp)传输
+		if node.transport == "tcp" and node.tcp_guise == "http" then
 			local path = node.tcp_guise_http_path
 			if type(path) == "table" then path = path[1] end
 			v2ray_transport = {
@@ -662,7 +833,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 			v2ray_transport = {
 				type = "quic"
 			}
-			--没有额外的加密支持： 它基本上是重复加密。 并且 Xray-core 在这里与 v2ray-core 不兼容。
+			-- QUIC 传输层已内置 TLS 加密
 		end
 
 		if node.transport == "grpc" then
@@ -672,6 +843,27 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				idle_timeout = (node.grpc_health_check == "1") and api.format_go_time(node.grpc_idle_timeout, "15s") or nil,
 				ping_timeout = (node.grpc_health_check == "1") and api.format_go_time(node.grpc_health_check_timeout, "15s") or nil,
 				permit_without_stream = (node.grpc_permit_without_stream == "1") and true or nil,
+			}
+		end
+
+		if node.transport == "xhttp" then
+			v2ray_transport = build_xhttp_transport(node, tls)
+		end
+
+		if node.transport == "mkcp" then
+			local hdr_type = (node.mkcp_guise and node.mkcp_guise ~= "" and node.mkcp_guise ~= "none") and node.mkcp_guise or nil
+			v2ray_transport = {
+				type = "mkcp",
+				mtu = tonumber(node.mkcp_mtu) or 1350,
+				tti = tonumber(node.mkcp_tti) or 50,
+				uplink_capacity = tonumber(node.mkcp_uplinkCapacity) or 12,
+				downlink_capacity = tonumber(node.mkcp_downlinkCapacity) or 100,
+				congestion = (node.mkcp_congestion == "1") and true or false,
+				read_buffer_size = tonumber(node.mkcp_readBufferSize) or 2,
+				write_buffer_size = tonumber(node.mkcp_writeBufferSize) or 2,
+				header_type = hdr_type,
+				seed = (node.mkcp_seed and node.mkcp_seed ~= "") and node.mkcp_seed or nil,
+				domain = (hdr_type == "dns" and node.mkcp_domain and node.mkcp_domain ~= "") and node.mkcp_domain or nil,
 			}
 		end
 
@@ -730,18 +922,21 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				global_padding = (node.global_padding == "1") and true or false,
 				authenticated_length = (node.authenticated_length == "1") and true or false,
 				tls = tls,
-				packet_encoding = "", --UDP 包编码。(空)：禁用	packetaddr：由 v2ray 5+ 支持	xudp：由 xray 支持
+				packet_encoding = "", -- UDP 包编码 (xudp / packetaddr)
 				multiplex = mux,
 				transport = v2ray_transport,
 			}
 		end
 
 		if node.protocol == "vless" then
+			local vless_enc = (node.encryption and node.encryption ~= "" and node.encryption ~= "none") and node.encryption or nil
+			local allow_flow = (node.transport ~= "xhttp" and node.mux ~= "1" and (node.tls == "1" or vless_enc ~= nil))
 			protocol_table = {
 				uuid = node.uuid,
-				flow = (node.tls == '1' and node.flow) and node.flow or nil,
+				encryption = vless_enc,
+				flow = (allow_flow and node.flow and node.flow ~= "") and node.flow or nil,
 				tls = tls,
-				packet_encoding = "xudp", --UDP 包编码。(空)：禁用	packetaddr：由 v2ray 5+ 支持	xudp：由 xray 支持
+				packet_encoding = "xudp", -- UDP 包编码 (xudp / packetaddr)
 				multiplex = mux,
 				transport = v2ray_transport,
 			}
@@ -1063,12 +1258,12 @@ function gen_config_server(node)
 		tls.reality = {
 			enabled = true,
 			private_key = node.reality_private_key,
-			short_id = {
-				node.reality_shortId
+			short_id = type(node.reality_shortId) == "table" and node.reality_shortId or {
+				node.reality_shortId or ""
 			},
 			handshake = {
 				server = node.reality_handshake_server,
-				server_port = tonumber(node.reality_handshake_server_port)
+				server_port = tonumber(node.reality_handshake_server_port) or 443
 			}
 		}
 	end
@@ -1124,13 +1319,35 @@ function gen_config_server(node)
 		v2ray_transport = {
 			type = "quic"
 		}
-		--没有额外的加密支持： 它基本上是重复加密。 并且 Xray-core 在这里与 v2ray-core 不兼容。
+		-- QUIC 传输层已内置 TLS 加密
 	end
 
 	if node.transport == "grpc" then
 		v2ray_transport = {
 			type = "grpc",
 			service_name = node.grpc_serviceName,
+		}
+	end
+
+	if node.transport == "xhttp" then
+		v2ray_transport = {
+			type = "xhttp",
+			mode = (node.xhttp_mode and node.xhttp_mode ~= "") and node.xhttp_mode or "auto",
+			host = (node.xhttp_host and node.xhttp_host ~= "") and node.xhttp_host or nil,
+			path = (node.xhttp_path and node.xhttp_path ~= "") and node.xhttp_path or "/",
+			sc_max_each_post_bytes = tonumber(node.xhttp_maxuploadsize) or nil,
+			sc_max_buffered_posts = tonumber(node.xhttp_maxconcurrentuploads) or nil,
+		}
+	end
+
+	if node.transport == "mkcp" then
+		local hdr_type = (node.mkcp_guise and node.mkcp_guise ~= "" and node.mkcp_guise ~= "none") and node.mkcp_guise or nil
+		v2ray_transport = {
+			type = "mkcp",
+			mtu = tonumber(node.mkcp_mtu) or 1350,
+			header_type = hdr_type,
+			seed = (node.mkcp_seed and node.mkcp_seed ~= "") and node.mkcp_seed or nil,
+			domain = (hdr_type == "dns" and node.mkcp_domain and node.mkcp_domain ~= "") and node.mkcp_domain or nil,
 		}
 	end
 
@@ -1251,8 +1468,9 @@ function gen_config_server(node)
 		if users then
 			protocol_table = {
 				users = users,
+				decryption = (node.decryption and node.decryption ~= "" and node.decryption ~= "none") and node.decryption or nil,
 				tls = (node.tls == "1") and tls or nil,
-				multiplex = mux,
+				multiplex = (node.transport ~= "xhttp") and mux or nil,
 				transport = v2ray_transport,
 			}
 		end
@@ -1543,7 +1761,6 @@ function gen_config(var)
 	end
 	reset_global_state(var["no_run"])
 	local flag = var["flag"]
-	GLOBAL.SIDECAR_BATCH = (not NO_RUN) and true or false
 	local log = var["log"] or "0"
 	local loglevel = var["loglevel"] or "warn"
 	local logfile = var["logfile"] or "/dev/null"
@@ -2112,6 +2329,7 @@ function gen_config(var)
 			COMMON.default_outbound_tag = spl_res.default_outbound_tag
 			COMMON.ruleset_download_tag = spl_res.download_detour_tag
 			COMMON.has_remote_rs = spl_res.has_remote_rs
+			COMMON.cn_dns_eval_rs_tag = spl_res.cn_dns_eval_rs_tag
 			if spl_res.default_fakedns then
 				remote_dns_fake = true
 			end
@@ -2407,7 +2625,7 @@ function gen_config(var)
 		if direct_dns_udp_server or direct_dns_tcp_server or direct_dns_doh then
 			if dns_listen_port then
 				local domain = {}
-				local nodes_domain_text = sys.exec([[uci show kwall | sed -n "s/.*\.address='\([^']*\)'/\1/p" | sort -u]])
+				local nodes_domain_text = sys.exec([[uci show kwall | sed -n "s/.*\.\(address\|download_address\)='\([^']*\)'/\2/p" | sort -u]])
 				string.gsub(nodes_domain_text, '[^' .. "\r\n" .. ']+', function(w)
 					w = (w or ""):lower()
 					if not api.vps_domain_exclude(w) and api.datatypes.hostname(w) and not GLOBAL.VPS_EXCLUDE[w] then
@@ -2638,6 +2856,30 @@ function gen_config(var)
 			end
 		end
 		if default_dns_flag == "remote" then
+			local cn_eval_active = (COMMON.cn_dns_eval_rs_tag ~= nil and dns_listen_port ~= nil)
+			if cn_eval_active then
+				local eval_qtypes = { "A", "AAAA" }
+				if direct_strategy == "ipv4_only" then
+					eval_qtypes = { "A" }
+				elseif direct_strategy == "ipv6_only" then
+					eval_qtypes = { "AAAA" }
+				end
+				local eval_ecs = (direct_dns_doh and direct_dns_client_ip and direct_dns_client_ip ~= "") and direct_dns_client_ip or nil
+				table.insert(dns.rules, {
+					query_type = eval_qtypes,
+					action = "evaluate",
+					server = "direct",
+					client_subnet = eval_ecs,
+					timeout = "1500ms",
+				})
+				table.insert(dns.rules, {
+					query_type = eval_qtypes,
+					match_response = true,
+					rule_set = { COMMON.cn_dns_eval_rs_tag },
+					action = "respond",
+					race = true,
+				})
+			end
 			local block_rule
 			local dns_rule_query_type = { "A", "AAAA" }
 			if remote_strategy == "ipv4_only" then
@@ -2672,6 +2914,7 @@ function gen_config(var)
 			local remote_dns_rule = {
 				action = "route",
 				server = "remote",
+				speculative = (cn_eval_active and not remote_dns_fake) and true or nil,
 				disable_cache = (not use_optimistic_dns) and true or false,
 				rewrite_ttl = tonumber(remote_rewrite_ttl)
 			}
@@ -3082,202 +3325,8 @@ function gen_config(var)
 		if #endpoints > 0 then
 			config.endpoints = endpoints
 		end
-		if not NO_RUN and GLOBAL.SIDECAR_XRAY and #GLOBAL.SIDECAR_XRAY > 0 then
-			local ok_xr, util_xray = pcall(require, "luci.kwall.util_xray")
-			if ok_xr and util_xray and util_xray.gen_multi_socks_sidecar then
-				local sc_json, sc_ids = util_xray.gen_multi_socks_sidecar(GLOBAL.SIDECAR_XRAY)
-				if sc_json and sc_json ~= "" and sc_ids and #sc_ids > 0 then
-					fs.mkdirr(api.TMP_PATH)
-					local sc_file = string.format("%s/sidecar_xray_%s.json", api.TMP_PATH, tostring(flag or "global"):gsub("[^%w_%-]", "_"))
-					fs.writefile(sc_file, sc_json)
-					for _, sid in ipairs(sc_ids) do
-						sys.call(string.format("echo '%s' >> %s", sid, api.TMP_PATH .. "/direct_node_list"))
-					end
-					sys.call(string.format('/usr/share/kwall/app.sh run_sidecar "core=xray flag=%s config_file=%s" >/dev/null 2>&1',
-						tostring(flag or "global"):gsub("[^%w_%-]", "_"), sc_file))
-					api.log(string.format("  - [双核协同] 已合并拉起单实例 Xray 附属桥接（承载 %d 个异构节点，零多进程内存膨胀）", #sc_ids))
-				end
-			end
-		end
 		return jsonc.stringify(config, 1)
 	end
-end
-
-function gen_multi_socks_sidecar(entries)
-	if type(entries) ~= "table" or #entries == 0 or not assert_singbox_version(true) then
-		return nil, nil
-	end
-	local sc_inbounds, sc_outbounds, sc_rules, sc_ids = {}, {}, {}, {}
-	for idx, ent in ipairs(entries) do
-		local nsec = ent.node_id and api.uci_get_c(ent.node_id) or nil
-		local prt = tonumber(ent.port)
-		if nsec and prt and tostring(nsec.type or ""):lower() == "sing-box" then
-			local in_tag = "sc-sb-in-" .. idx
-			local out_tag = "sc-sb-out-" .. idx
-			local ob = gen_outbound("sidecar", api.clone(nsec), out_tag, { raw_tag = true }, true)
-			if ob then
-				ob.tag = out_tag
-				ob.detour = "direct"
-				ob.domain_resolver = nil
-				for k, _ in pairs(ob) do
-					if k:sub(1, 1) == "_" then ob[k] = nil end
-				end
-				sc_inbounds[#sc_inbounds + 1] = {
-					type = "socks",
-					tag = in_tag,
-					listen = "127.0.0.1",
-					listen_port = prt,
-				}
-				sc_outbounds[#sc_outbounds + 1] = ob
-				sc_rules[#sc_rules + 1] = {
-					inbound = { in_tag },
-					action = "route",
-					outbound = out_tag,
-				}
-				sc_ids[#sc_ids + 1] = ent.node_id
-			end
-		end
-	end
-	if #sc_inbounds == 0 then return nil, nil end
-	sc_outbounds[#sc_outbounds + 1] = {
-		type = "direct",
-		tag = "direct",
-		routing_mark = 255,
-	}
-	local sc_cfg = {
-		log = { disabled = true, level = "warn" },
-		inbounds = sc_inbounds,
-		outbounds = sc_outbounds,
-		route = {
-			rules = sc_rules,
-			final = "direct",
-		},
-	}
-	local eps = extract_endpoints(sc_cfg.outbounds, {})
-	if #eps > 0 then sc_cfg.endpoints = eps end
-	return jsonc.stringify(sc_cfg, 1), sc_ids
-end
-
-function gen_proto_config(var)
-	var = var or {}
-	if not assert_singbox_version(var["no_run"]) then
-		return nil
-	end
-	local local_socks_address = var["local_socks_address"] or "0.0.0.0"
-	local local_socks_port = var["local_socks_port"]
-	local local_socks_mixed = var["local_socks_mixed"]
-	local local_socks_username = var["local_socks_username"]
-	local local_socks_password = var["local_socks_password"]
-	local local_http_address = var["local_http_address"] or "0.0.0.0"
-	local local_http_port = var["local_http_port"]
-	local local_http_username = var["local_http_username"]
-	local local_http_password = var["local_http_password"]
-	local local_redir_port = var["local_redir_port"]
-	local tcp_proxy_way = var["tcp_proxy_way"] or "redirect"
-	local server_proto = var["server_proto"]
-	local server_address = var["server_address"]
-	local server_port = var["server_port"]
-	local server_username = var["server_username"]
-	local server_password = var["server_password"]
-	local log_file = var["log_file"]
-
-	local inbounds = {}
-	local outbounds = {}
-
-	if local_redir_port then
-		local auto_udp_nat_max = select(1, get_adaptive_mem_profile())
-		local inbound_tproxy = {
-			type = "tproxy",
-			tag = "tproxy",
-			listen = "::",
-			listen_port = tonumber(local_redir_port),
-			udp_nat_max = auto_udp_nat_max,
-		}
-		if tcp_proxy_way ~= "tproxy" then
-			table.insert(inbounds, {
-				type = "redirect",
-				tag = "redirect_tcp",
-				listen = "::",
-				listen_port = tonumber(local_redir_port),
-			})
-			inbound_tproxy.tag = "tproxy_udp"
-			inbound_tproxy.network = "udp"
-		end
-		table.insert(inbounds, inbound_tproxy)
-	end
-
-	if local_socks_address and local_socks_port then
-		local inbound = {
-			type = (local_socks_mixed == "1") and "mixed" or "socks",
-			tag = "socks-in",
-			listen = local_socks_address,
-			listen_port = tonumber(local_socks_port),
-		}
-		if local_socks_username and local_socks_password and local_socks_username ~= "" and local_socks_password ~= "" then
-			inbound.users = {
-				{
-					username = local_socks_username,
-					password = local_socks_password
-				}
-			}
-		end
-		table.insert(inbounds, inbound)
-	end
-
-	if local_http_address and local_http_port then
-		local inbound = {
-			type = "http",
-			tag = "http-in",
-			tls = nil,
-			listen = local_http_address,
-			listen_port = tonumber(local_http_port),
-		}
-		if local_http_username and local_http_password and local_http_username ~= "" and local_http_password ~= "" then
-			inbound.users = {
-				{
-					username = local_http_username,
-					password = local_http_password
-				}
-			}
-		end
-		table.insert(inbounds, inbound)
-	end
-
-	if server_proto and server_proto ~= "nil" and server_address and server_address ~= "nil" and server_port and server_port ~= "nil" then
-		local has_auth = server_username and server_username ~= "" and server_password and server_password ~= ""
-		local outbound = {
-			type = server_proto,
-			tag = "out",
-			server = server_address,
-			server_port = tonumber(server_port),
-			username = has_auth and server_username or nil,
-			password = has_auth and server_password or nil,
-			routing_mark = 255,
-		}
-		table.insert(outbounds, outbound)
-	else
-		table.insert(outbounds, {
-			type = "direct",
-			tag = "out",
-			routing_mark = 255,
-		})
-	end
-
-	local has_log = (log_file and log_file ~= "" and log_file ~= "/dev/null")
-	local config = {
-		log = {
-			disabled = not has_log,
-			level = "warn",
-			timestamp = true,
-			output = has_log and log_file or nil,
-		},
-		inbounds = inbounds,
-		outbounds = outbounds,
-		route = {
-			final = "out",
-		},
-	}
-	return jsonc.stringify(config, 1)
 end
 
 _G.gen_config = gen_config

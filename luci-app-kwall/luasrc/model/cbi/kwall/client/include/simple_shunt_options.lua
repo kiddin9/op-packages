@@ -12,7 +12,6 @@ local current_node = data.node
 local current_node_id = current_node[".name"]
 local node_list = data.node_list or api.get_node_list()
 local has_singbox = (data.has_singbox ~= false)
-local has_xray = (data.has_xray ~= false)
 
 if not m._nodes_dynamiclist_com then
 	local cbi = require "luci.cbi"
@@ -153,17 +152,8 @@ end
 
 add_params_divider("_div_spl_core", translate("Core & Traffic Takeover"), translate("Engine selection, full traffic/DNS takeover, and mainland IP kernel acceleration"), true)
 
-if data.show_core_type then
-	local core_o = add_option(ListValue, "type", translate("Shunt Core"),
-		translate("Sing-Box supports automatic remote .srs rule-set caching and native fallback groups; Xray uses local GeoIP/GeoSite files."))
-	core_o:value("sing-box", "Sing-Box")
-	core_o:value("Xray", "Xray")
-	core_o.default = current_node.type or "sing-box"
-	core_o.rmempty = false
-end
-
 o = add_option(Flag, "simple_takeover", translate("Take over all traffic & DNS"),
-	translate("Recommended. Let Sing-Box/Xray handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."))
+	translate("Recommended. Let Sing-Box handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."))
 o.default = "1"
 o.rmempty = false
 
@@ -263,7 +253,7 @@ o.cfgvalue = function(self, section)
 	translate("Show Probe & Core Strategy Options"),
 	translate("Hide Probe & Core Strategy Options"),
 	translate("Show Probe & Core Strategy Options"),
-	translate("Automatically filters options for the selected core (Sing-Box failback tolerance or Xray domain strategy)."),
+	translate("Configure health probe intervals and automatic failback tolerance thresholds."),
 	spl_adv_js,
 	has_custom and "false" or "true")
 end
@@ -281,24 +271,6 @@ if has_singbox then
 	o.placeholder = tostring(simple_util.DEFAULT_FAILBACK_TOLERANCE)
 end
 
-if has_xray then
-	o = add_option(ListValue, "domainStrategy", translate("Domain Strategy"))
-	o:value("AsIs")
-	o:value("IPIfNonMatch")
-	o:value("IPOnDemand")
-	o.default = "IPIfNonMatch"
-	o.description = "<br /><ul><li>" .. translate("'AsIs': Only use domain for routing. Default value.")
-		.. "</li><li>" .. translate("'IPIfNonMatch': When no rule matches current domain, resolves it into IP addresses (A or AAAA records) and try all rules again.")
-		.. "</li><li>" .. translate("'IPOnDemand': As long as there is a IP-based rule, resolves the domain into IP immediately.")
-		.. "</li></ul>"
-
-	o = add_option(ListValue, "domainMatcher", translate("Domain matcher"))
-	o:value("hybrid", "Hybrid (MPH)")
-	if current_node.domainMatcher == "linear" then
-		o:value("linear", "Linear")
-	end
-	o.default = "hybrid"
-end
 
 local drawer_node_opts = {
 	{ key = "_default", label = translate("Use default outbound node"), group = "" },
@@ -533,7 +505,7 @@ m:appendTemplate("/include/simple_shunt_options", {
 	section_id = section_id,
 	section_type = s2.sectiontype,
 	tab_name = data.tab,
-	init_core_type = current_node.type or (has_singbox and "sing-box" or "Xray"),
+	init_core_type = "sing-box",
 	copy_rule_url = api.url("copy_simple_shunt_rule"),
 	extedit_base = api.url("simple_shunt_rules"),
 	from_query = from_query,

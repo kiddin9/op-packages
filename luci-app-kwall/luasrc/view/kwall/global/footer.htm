@@ -12,12 +12,10 @@ local active_socks_count = tonumber(self.active_socks_count) or 0
 .cbi-section[id="cbi-<%=appname%>-@global_delay[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-<%=appname%>-@global_forwarding[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-<%=appname%>-@global_singbox[0]"]:not(.pw-adv-mounted),
-.cbi-section[id="cbi-<%=appname%>-@global_xray[0]"]:not(.pw-adv-mounted),
 .cbi-section[id="cbi-<%=appname%>-@global_other[0]"]:not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_delay[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_forwarding[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_singbox[0]"]):not(.pw-adv-mounted),
-.cbi-section:has(> [id="cbi-<%=appname%>-@global_xray[0]"]):not(.pw-adv-mounted),
 .cbi-section:has(> [id="cbi-<%=appname%>-@global_other[0]"]):not(.pw-adv-mounted) {
 	display: none !important;
 }
@@ -214,26 +212,6 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		if (ipv6TpChk) {
 			toggleFieldRow(null, "ipv6_leak_guard", !ipv6TpChk.checked);
 		}
-		const xraySec = '[id="cbi-<%=appname%>-@global_xray[0]"]';
-		const xrayRoot = document.querySelector(xraySec);
-		if (xrayRoot) {
-			const fragChk = xrayRoot.querySelector('input[type="checkbox"][name$=".fragment"]');
-			if (fragChk) {
-				["fragment_packets", "fragment_lengths", "fragment_delays", "fragment_maxSplit"].forEach(function(k) {
-					toggleFieldRow(xraySec, k, fragChk.checked);
-				});
-			}
-			const noiseChk = xrayRoot.querySelector('input[type="checkbox"][name$=".noise"]');
-			if (noiseChk) {
-				["noise_packet", "noise_delay"].forEach(function(k) {
-					toggleFieldRow(xraySec, k, noiseChk.checked);
-				});
-			}
-			const sniffChk = xrayRoot.querySelector('input[type="checkbox"][name$=".sniffing_override_dest"]');
-			if (sniffChk) {
-				toggleFieldRow(xraySec, "excluded_domains", sniffChk.checked);
-			}
-		}
 		const rwSel = document.querySelector('select[name$=".restart_week_mode"]');
 		if (rwSel) {
 			const wv = String(rwSel.value || "");
@@ -362,7 +340,7 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		}
 
 		const coreContainer = findTabContainer("core");
-		["@global_singbox[0]", "@global_xray[0]"].forEach(function(sName) {
+		["@global_singbox[0]"].forEach(function(sName) {
 			const ref = resolveSectionOuter(sName);
 			if (!ref) return;
 			if (coreContainer && ref.outer.parentElement !== coreContainer && !ref.outer.contains(coreContainer)) {

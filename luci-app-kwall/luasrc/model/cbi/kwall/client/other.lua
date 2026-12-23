@@ -6,7 +6,6 @@ local fs = api.fs
 api.set_default_cbi()
 
 local has_singbox = api.finded_com("sing-box")
-local has_xray = api.finded_com("xray")
 
 local port_validate = function(self, value, t)
 	value = api.trim(value or ""):gsub("%s+", ""):gsub("-", ":")
@@ -48,13 +47,7 @@ local function resolve_auto_dns_mode(map_obj, node_id)
 			ref_id = ref_sec.node
 		end
 	end
-	local ntype = (ref_id and ref_id ~= "") and (map_obj:get(ref_id, "type") or "") or ""
-	if ntype == "Xray" and has_xray then
-		return "xray"
-	elseif ntype == "sing-box" and has_singbox then
-		return "sing-box"
-	end
-	return has_singbox and "sing-box" or (has_xray and "xray" or "tcp")
+	return has_singbox and "sing-box" or "tcp"
 end
 
 local function detect_dns_backend_override(map_obj, sec)
@@ -62,12 +55,8 @@ local function detect_dns_backend_override(map_obj, sec)
 	if dm == "tcp" or dm == "udp" then
 		return dm
 	end
-	if map_obj:get(sec, "dns_mode_auto") == "0" then
-		if dm == "sing-box" and has_singbox then
-			return "sing-box"
-		elseif dm == "xray" and has_xray then
-			return "xray"
-		end
+	if map_obj:get(sec, "dns_mode_auto") == "0" and dm == "sing-box" and has_singbox then
+		return "sing-box"
 	end
 	return "auto"
 end
@@ -113,7 +102,7 @@ s_global = m:section(NamedSection, "@global[0]", "global")
 -- High-frequency network & DNS tuning first; low-frequency maintenance & binary updates last
 s_global:tab("adv", translate("Advanced DNS"))
 s_global:tab("forwarding", translate("Forwarding Settings"))
-if has_singbox or has_xray then
+if has_singbox then
 	s_global:tab("core", translate("Core Settings"))
 end
 s_global:tab("Socks", socks_tab_title)
@@ -131,14 +120,16 @@ if is_simple_dns_takeover then
 	o.template = m:template_path("/cbi/fullwidth_html")
 	o.rawhtml = true
 	o.cfgvalue = function()
+		local title_txt = translate("Simple Shunt DNS Takeover Active")
+		local body_txt = translate("Domestic/overseas DNS shunting is currently handled directly inside the Simple Shunt core (ChinaDNS-NG Default DNS below is bypassed, while DNS Redirect, IPv6 Filter, EDNS, and TTL remain effective).")
 		return string.format([[
 			<div class="alert-message notice pw-inline-alert">
 				<div class="pw-alert-body"><b>%s</b>：%s
 				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
 			</div>
 		]],
-		translate("Simple Shunt DNS Takeover Active"),
-		translate("Domestic/overseas DNS shunting is currently handled directly inside the Simple Shunt core (ChinaDNS-NG Default DNS below is bypassed, while DNS Redirect, IPv6 Filter, EDNS, and TTL remain effective)."),
+		title_txt,
+		body_txt,
 		spl_params_url,
 		translate("Shunt Parameters"))
 	end
@@ -168,14 +159,11 @@ function o.cfgvalue(self, section)
 end
 
 o = s_global:taboption("adv", ListValue, "_dns_backend", translate("Filter Mode"),
-	translate("Auto-matches the active proxy node's core (Sing-Box / Xray) by default. Override only if you need a fixed DNS engine or legacy TCP/UDP port-53 forwarding."))
+	translate("Uses Sing-Box encrypted DNS engine by default. Override only if you need legacy TCP/UDP port-53 forwarding."))
 o.default = "auto"
 o:value("auto", translate("Auto Follow Core (Recommended)"))
 if has_singbox then
 	o:value("sing-box", "Sing-Box")
-end
-if has_xray then
-	o:value("xray", "Xray")
 end
 o:value("tcp", translatef("Requery DNS By %s", "TCP"))
 o:value("udp", translatef("Requery DNS By %s", "UDP"))
@@ -190,14 +178,7 @@ o.write = function(self, section, value)
 		m:del(section, "dns_mode_auto")
 		local auto_dm = resolve_auto_dns_mode(m, m:get(section, "node"))
 		m:set(section, "dns_mode", auto_dm)
-		local cur_v2 = m:get(section, "v2ray_dns_mode") or ""
-		if auto_dm == "xray" then
-			if cur_v2 == "" or cur_v2 == "http3" then
-				m:set(section, "v2ray_dns_mode", "doh")
-			elseif cur_v2 == "tls" or cur_v2 == "quic" then
-				m:set(section, "v2ray_dns_mode", "tcp")
-			end
-		elseif auto_dm == "sing-box" and cur_v2 == "" then
+		if auto_dm == "sing-box" and (m:get(section, "v2ray_dns_mode") or "") == "" then
 			m:set(section, "v2ray_dns_mode", "doh")
 		end
 	else
@@ -205,17 +186,8 @@ o.write = function(self, section, value)
 		m:set(section, "dns_mode", value)
 		if value == "tcp" or value == "udp" then
 			m:del(section, "v2ray_dns_mode")
-		elseif value == "xray" then
-			local cur_v2 = m:get(section, "v2ray_dns_mode") or ""
-			if cur_v2 == "" or cur_v2 == "http3" then
-				m:set(section, "v2ray_dns_mode", "doh")
-			elseif cur_v2 == "tls" or cur_v2 == "quic" then
-				m:set(section, "v2ray_dns_mode", "tcp")
-			end
-		elseif value == "sing-box" then
-			if (m:get(section, "v2ray_dns_mode") or "") == "" then
-				m:set(section, "v2ray_dns_mode", "doh")
-			end
+		elseif value == "sing-box" and (m:get(section, "v2ray_dns_mode") or "") == "" then
+			m:set(section, "v2ray_dns_mode", "doh")
 		end
 	end
 end
@@ -260,7 +232,7 @@ o.datatype = "port"
 o.default = "1253"
 o.placeholder = "1253"
 
-if has_singbox or has_xray then
+if has_singbox then
 	o = s_global:taboption("adv", Value, "remote_dns_client_ip", translate("EDNS Client Subnet"))
 	o.description = translate("Notify the DNS server when the DNS query is notified, the location of the client (cannot be a private IP address).") .. "<br />" ..
 		translate("This feature requires the DNS server to support the Edns Client Subnet (RFC7871).")
@@ -461,7 +433,7 @@ else
 end
 
 -- 3. Sub-Tab: Core Parameters (core)
-if has_singbox or has_xray then
+if has_singbox then
 	o = s_global:taboption("core", DummyValue, "_core_holder", "")
 	o.template = m:template_path("/cbi/tab_holder")
 end
@@ -502,7 +474,7 @@ o.com = com
 local app_path_fields = {}
 local has_custom_app_path = false
 for _, k in ipairs(com.order) do
-	if k ~= "chinadns-ng" then
+	if k ~= "chinadns-ng" and not com[k].no_bin_path then
 		local opt_k = k:gsub("%-", "_") .. "_file"
 		app_path_fields[#app_path_fields + 1] = opt_k
 		local def_p = com[k].default_path or ("/usr/bin/" .. k)
@@ -540,7 +512,7 @@ o.cfgvalue = function()
 end
 
 for _, k in ipairs(com.order) do
-	if k ~= "chinadns-ng" then
+	if k ~= "chinadns-ng" and not com[k].no_bin_path then
 		local v = com[k]
 		local opt_k = k:gsub("%-", "_") .. "_file"
 		local def_p = v.default_path or ("/usr/bin/" .. k)
@@ -631,7 +603,7 @@ end
 
 
 
--- B. Mounted into `core` Tab: Sing-Box & Xray Settings
+-- B. Mounted into `core` Tab: Sing-Box Settings
 if has_singbox then
 	s = m:section(NamedSection, "@global_singbox[0]", "global_singbox", "Sing-Box " .. translate("Settings"),
 		api.get_singbox_version_alert_html())
@@ -650,63 +622,6 @@ if has_singbox then
 	o.placeholder = "www.bing.com"
 end
 
-if has_xray then
-	s_xray = m:section(NamedSection, "@global_xray[0]", "global_xray", "Xray " .. translate("Settings"))
-
-	o = s_xray:option(Flag, "fragment", translate("Fragment"), translate("TCP fragments, which can deceive the censorship system in some cases, such as bypassing SNI blacklists."))
-	o.default = 0
-
-	o = s_xray:option(ListValue, "fragment_packets", translate("Fragment Packets"), translate("\"1-3\" is for segmentation at TCP layer, applying to the beginning 1 to 3 data writes by the client. \"tlshello\" is for TLS client hello packet fragmentation."))
-	o.default = "tlshello"
-	o:value("tlshello", "tlshello")
-	o:value("1-1", "1-1")
-	o:value("1-2", "1-2")
-	o:value("1-3", "1-3")
-	o:value("1-5", "1-5")
-
-	o = s_xray:option(Value, "fragment_lengths", translate("Fragment Length"), translate("Fragmented packet length (byte)"))
-	o.default = "3-5,6-8,10-20"
-
-	o = s_xray:option(Value, "fragment_delays", translate("Fragment Delay"), translate("Fragmentation interval (ms)"))
-	o.default = "10-20"
-
-	o = s_xray:option(Value, "fragment_maxSplit", translate("Max Split"), translate("Limit the maximum number of splits."))
-	o.datatype = "or(uinteger,portrange)"
-	o.default = "3-6"
-
-	o = s_xray:option(Flag, "noise", translate("Noise"), translate("UDP noise, Under some circumstances it can bypass some UDP based protocol restrictions."))
-	o.default = 0
-
-	o = s_xray:option(Value, "noise_packet", translate("Random Noise Length"),
-		translate("Random padding byte length or range (e.g. 10-30). Applies to mKCP and XHTTP (HTTP/3) UDP connections."))
-	o.datatype = "or(uinteger,portrange)"
-	o.default = "10-30"
-
-	o = s_xray:option(Value, "noise_delay", translate("Delay (ms)"))
-	o.datatype = "or(uinteger,portrange)"
-	o.default = "10-20"
-
-	o = s_xray:option(Flag, "sniffing_override_dest", translate("Override the connection destination address"))
-	o.default = 0
-	o.description = translate("Override the connection destination address with the sniffed domain.<br />Otherwise use sniffed domain for routing only.<br />If using shunt nodes, configure the domain shunt rules correctly.")
-
-	local domains_excluded = string.format("/etc/%s/rules/domains_excluded", m.config)
-	o = s_xray:option(TextValue, "excluded_domains", translate("Excluded Domains"), translate("If the traffic sniffing result is in this list, the destination address will not be overridden."))
-	o.rows = 15
-	o.wrap = "off"
-	o.cfgvalue = function(self, section) return fs.readfile(domains_excluded) or "" end
-	o.write = function(self, section, value)
-		local normalized = (value or ""):gsub("\r\n", "\n")
-		if normalized ~= (fs.readfile(domains_excluded) or "") then
-			fs.writefile(domains_excluded, normalized)
-			self.map.changed = true
-			self.map:set(section, "excluded_mod", tostring(os.time()))
-		end
-	end
-
-	o = s_xray:option(Value, "buffer_size", translate("Buffer Size"), translate("Buffer size for every connection (kB)"))
-	o.datatype = "uinteger"
-end
 
 -- C. Mounted into Top of `maintain` Tab: Startup/Timer & Server-Side Entry
 s = m:section(NamedSection, "@global_delay[0]", "global_delay", translate("Delay Settings"))
@@ -871,10 +786,6 @@ function s2.remove(e, t)
 	map:foreach("nodes", function(s)
 		local sname = s[".name"]
 		remove_from_list(s, "urltest_node")
-		remove_from_list(s, "balancing_node")
-		if s.fallback_node == t then
-			map:del(sname, "fallback_node")
-		end
 		if s.ruleset_download_detour == t then
 			map:del(sname, "ruleset_download_detour")
 		end
@@ -965,8 +876,8 @@ o.cfgvalue = function(t, n)
 	local cfg_nid = m:get(n, "node") or ""
 	local cfg_nsec = (cfg_nid ~= "") and m:get(cfg_nid) or nil
 	local ntype = cfg_nsec and tostring(cfg_nsec.type or ""):lower() or ""
-	local core_supports_mixed = (ntype == "sing-box" or ntype == "xray" or (ntype == "socks" and (has_singbox or has_xray)) or (ntype == "" and (has_singbox or has_xray)))
-	local is_mixed = core_supports_mixed and ((m:get(n, "mixed") or "1") ~= "0" or ntype == "xray")
+	local core_supports_mixed = (ntype == "sing-box" or ((ntype == "socks" or ntype == "") and has_singbox))
+	local is_mixed = core_supports_mixed and ((m:get(n, "mixed") or "1") ~= "0")
 	local proto_lbl = is_mixed and "Mixed (SOCKS5+HTTP)" or "SOCKS5"
 	local auth_user = api.trim(tostring(m:get(n, "username") or ""))
 	local auth_pass = tostring(m:get(n, "password") or "")
@@ -1055,7 +966,7 @@ for _, v in pairs(nodes_table) do
 	local allow_when_empty = (v.protocol == "_shunt")
 	if #normal_list > 0 or #iface_list > 0 or allow_when_empty then
 		if v.type == "Socks" then
-			if has_singbox or has_xray then
+			if has_singbox then
 				o_socks:value(v.id, v["remark"])
 				o_socks.group[#o_socks.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 			end
@@ -1068,10 +979,8 @@ end
 
 m:appendTemplate("/global/footer", {
 	total_ram_mb = total_ram_mb,
-	
 	active_socks_count = active_socks_count,
 })
-m:appendTemplate("/cbi/sortable", {sectiontype = s_acl.sectiontype})
 m:appendTemplate("/cbi/sortable", {sectiontype = s2.sectiontype})
 
 return api.return_map(m)

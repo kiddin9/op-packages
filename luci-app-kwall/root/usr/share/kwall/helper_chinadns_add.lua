@@ -516,7 +516,7 @@ if GFWLIST == "1" and is_file_nonzero(RULES_PATH .. "/gfwlist") then
 	if NO_IPV6_TRUST == "1" then table.insert(tmp_lines, "no-ipv6 tag:gfw") end
 	merge_array(config_lines, tmp_lines)
 	log(string.format("  - 防火墙域名表(gfwlist)：%s", DNS_TRUST or "默认"))
-elseif not IS_RETURNHOME and not IS_SHUNT_NODE and CHNLIST == "direct" and DEFAULT_MODE == "proxy" and is_file_nonzero(RULES_PATH .. "/gfwlist") then
+elseif not IS_RETURNHOME and CHNLIST == "direct" and DEFAULT_MODE == "proxy" and is_file_nonzero(RULES_PATH .. "/gfwlist") then
 	tmp_lines = {
 		"gfwlist-file " .. RULES_PATH .. "/gfwlist"
 	}
@@ -560,11 +560,12 @@ if CHNLIST ~= "0" and is_file_nonzero(RULES_PATH .. "/chnlist") then
 	end
 end
 
---分流规则（简洁分流关闭全局核心接管时的混合兼容模式：支持 geosite 展开，并严格区分黑洞屏蔽/直连/代理解析组）
+--分流规则（简洁分流混合兼容模式：支持 geosite 展开，按自顶向下首条命中去重，并严格区分黑洞屏蔽/直连/代理解析组）
 if IS_SHUNT_NODE and not only_global then
-	local direct_domain, lookup_direct_domain = {}, {}
-	local proxy_domain, lookup_proxy_domain = {}, {}
-	local black_domain, lookup_black_domain = {}, {}
+	local claimed_domain = {}
+	local direct_domain, lookup_direct_domain = {}, claimed_domain
+	local proxy_domain, lookup_proxy_domain = {}, claimed_domain
+	local black_domain, lookup_black_domain = {}, claimed_domain
 	local direct_gs, direct_gs_seen = {}, {}
 	local proxy_gs, proxy_gs_seen = {}, {}
 	local black_gs, black_gs_seen = {}, {}
@@ -794,7 +795,7 @@ end
 --输出配置文件
 if #config_lines > 0 then
 	for i = 1, #config_lines do
-		line = config_lines[i]
+		local line = config_lines[i]
 		if line ~= "" and not line:find("^#--") then
 			print(line)
 		end

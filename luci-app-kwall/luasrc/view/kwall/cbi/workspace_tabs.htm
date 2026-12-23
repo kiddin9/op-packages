@@ -20,7 +20,7 @@ local req_tab = http.formvalue("tab") or ""
 	</li>
 </ul>
 <% elseif domain == "shunt" then
-	local has_shunt_core = api.finded_com("sing-box") or api.finded_com("xray")
+	local has_shunt_core = api.finded_com("sing-box")
 	local lan_mode = api.uci_get_c("@global[0]", "lan_access_mode") or "default"
 	local dev_rule_cnt = 0
 	api.uci_foreach_c("lan_acl", function(a)

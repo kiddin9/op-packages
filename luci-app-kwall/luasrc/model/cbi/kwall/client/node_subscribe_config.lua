@@ -95,7 +95,7 @@ o.write = function(self, section, value)
 			if e["group"] and e["group"]:lower() == old:lower() then
 				self.map:set(e[".name"], "group", value)
 			end
-			if e["protocol"] and (e["protocol"] == "_balancing" or e["protocol"] == "_urltest") and e["node_group"] then
+			if e["protocol"] == "_urltest" and e["node_group"] then
 				local gs = rename_encoded_groups(e["node_group"])
 				if gs then self.map:set(e[".name"], "node_group", gs) end
 			end
@@ -295,7 +295,7 @@ o:value("1", translate("Preproxy Node"))
 o:value("2", translate("Landing Node"))
 o:value("3", translate("Outbound Interface"))
 
-local descrStr = "Chained proxy works only with Xray or Sing-box nodes.<br>"
+local descrStr = "Chained proxy works with Sing-Box nodes.<br>"
 descrStr = descrStr .. "You can only use manual or imported nodes as chained nodes."
 descrStr = translate(descrStr) .. "<br>" .. translate("Only support a layer of proxy.")
 
@@ -320,7 +320,7 @@ for _, d in ipairs(iface) do
 end
 
 for _, v in pairs(nodes_table) do
-	if (v.type == "Xray" or v.type == "sing-box") and (not v.chain_proxy or v.chain_proxy == "") and v.add_mode ~= "2" then
+	if v.type == "sing-box" and (not v.chain_proxy or v.chain_proxy == "") and v.add_mode ~= "2" then
 		o1:value(v.id, v.remark)
 		o1.group[#o1.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 		o2:value(v.id, v.remark)

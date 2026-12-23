@@ -12,12 +12,10 @@
 GLOBAL_ACL_PATH=${TMP_ACL_PATH}/default
 LUA_UTIL_PATH=/usr/lib/lua/luci/kwall
 UTIL_SINGBOX=$LUA_UTIL_PATH/util_sing-box.lua
-UTIL_XRAY=$LUA_UTIL_PATH/util_xray.lua
 UTIL_NAIVE=$LUA_UTIL_PATH/util_naiveproxy.lua
 UTIL_HYSTERIA2=$LUA_UTIL_PATH/util_hysteria2.lua
 SINGBOX_MIN_VER="1.14.0"
 SINGBOX_BIN=$(first_type $(config_n_get @global_app[0] sing_box_file) sing-box)
-XRAY_BIN=$(first_type $(config_n_get @global_app[0] xray_file) xray)
 SINGBOX_VER=""
 SINGBOX_VER_OK=0
 if [ -n "$SINGBOX_BIN" ]; then
@@ -86,15 +84,11 @@ run_redir2socks() {
 		_bin="${SINGBOX_BIN}"
 		_util="${UTIL_SINGBOX}"
 		_name="sing-box"
-	elif [ -n "${XRAY_BIN}" ]; then
-		_bin="${XRAY_BIN}"
-		_util="${UTIL_XRAY}"
-		_name="xray"
 	elif [ -n "${SINGBOX_BIN}" ]; then
 		echolog "  - 错误：当前 Sing-Box 版本 (${SINGBOX_VER:-未知}) 低于最低支持基线 ${SINGBOX_MIN_VER}+，无法启动透明代理桥接 (${flag})！"
 		return 1
 	else
-		echolog "  - 缺少 Sing-Box 或 Xray 核心，无法启动透明代理桥接 (${flag})！"
+		echolog "  - 缺少 Sing-Box 核心，无法启动透明代理桥接 (${flag})！"
 		return 1
 	fi
 	local _cfg="${config_file}"
@@ -365,151 +359,6 @@ run_singbox() {
 	[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
 }
 
-run_xray() {
-	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
-	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy dns_cache dns_socks_address dns_socks_port
-	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global
-	eval_set_val "$@"
-	[ -z "$type" ] && {
-		type=$(echo $(config_n_get $node type) | tr 'A-Z' 'a-z')
-		[ "$type" != "xray" ] && [ -n "$XRAY_BIN" ] && type="xray"
-	}
-	[ -z "$type" ] && return 1
-	json_init
-	[ -n "$log_file" ] || log_file="/dev/null"
-	[ -z "$loglevel" ] && loglevel=$(config_n_get @global[0] loglevel "warning")
-	[ -n "$flag" ] && json_add_string "flag" "$flag"
-	[ -n "$node" ] && json_add_string "node" "$node"
-	[ -n "$use_proxy_list" ] && json_add_string "use_proxy_list" "$use_proxy_list"
-	[ -n "$use_gfw_list" ] && json_add_string "use_gfw_list" "$use_gfw_list"
-	[ -n "$chn_list" ] && json_add_string "chn_list" "$chn_list"
-	[ -n "$tcp_proxy_drop_ports" ] && json_add_string "tcp_proxy_drop_ports" "$tcp_proxy_drop_ports"
-	[ -n "$udp_proxy_drop_ports" ] && json_add_string "udp_proxy_drop_ports" "$udp_proxy_drop_ports"
-	[ -n "$server_host" ] && json_add_string "server_host" "$server_host"
-	[ -n "$server_port" ] && json_add_string "server_port" "$server_port"
-	[ -n "$redir_port" ] && json_add_string "redir_port" "$redir_port"
-	[ -n "$tcp_proxy_way" ] && json_add_string "tcp_proxy_way" "$tcp_proxy_way"
-	[ -z "$socks_username" ] && [ -n "$PW_IN_USER" ] && socks_username="$PW_IN_USER"
-	[ -z "$socks_password" ] && [ -n "$PW_IN_PASS" ] && socks_password="$PW_IN_PASS"
-	[ -z "$http_username" ] && [ -n "$socks_username" ] && http_username="$socks_username"
-	[ -z "$http_password" ] && [ -n "$socks_password" ] && http_password="$socks_password"
-	[ -n "$socks_address" ] && json_add_string "local_socks_address" "$socks_address"
-	[ -n "$socks_port" ] && json_add_string "local_socks_port" "$socks_port"
-	[ -n "$socks_username" ] && [ -n "$socks_password" ] && {
-		json_add_string "local_socks_username" "$socks_username"
-		json_add_string "local_socks_password" "$socks_password"
-	}
-	[ -n "$http_address" ] && json_add_string "local_http_address" "$http_address"
-	[ -n "$http_port" ] && json_add_string "local_http_port" "$http_port"
-	[ -n "$http_username" ] && [ -n "$http_password" ] && {
-		json_add_string "local_http_username" "$http_username"
-		json_add_string "local_http_password" "$http_password"
-	}
-	[ -n "$dns_socks_address" ] && [ -n "$dns_socks_port" ] && {
-		json_add_string "dns_socks_address" "${dns_socks_address}"
-		json_add_string "dns_socks_port" "${dns_socks_port}"
-	}
-	[ -n "$dns_listen_port" ] && json_add_string "dns_listen_port" "${dns_listen_port}"
-	[ -n "$direct_dns_listen_port" ] && json_add_string "direct_dns_listen_port" "${direct_dns_listen_port}"
-
-	if [ -n "$direct_dns_doh" ]; then
-		json_add_string "direct_dns_doh" "$direct_dns_doh"
-		[ -n "$bootstrap_dns_server" ] && json_add_string "bootstrap_dns_server" "$bootstrap_dns_server"
-		if [ -z "$no_run" ] && ! is_returnhome_mode; then
-			local _xr_decs=$(get_cache_var "ACTIVE_DIRECT_ECS24")
-			[ -z "$_xr_decs" ] && _xr_decs=$(get_public_wan_ecs24)
-			[ -n "$_xr_decs" ] && {
-				set_cache_var "ACTIVE_DIRECT_ECS24" "$_xr_decs"
-				json_add_string "direct_dns_client_ip" "$_xr_decs"
-			}
-		fi
-	elif [ -n "$direct_dns_udp_server" ]; then
-		direct_dns_port=$(echo ${direct_dns_udp_server} | awk -F '#' '{print $2}')
-		json_add_string "direct_dns_udp_server" "$(echo ${direct_dns_udp_server} | awk -F '#' '{print $1}')"
-	elif [ -n "$direct_dns_tcp_server" ]; then
-		direct_dns_port=$(echo ${direct_dns_tcp_server} | awk -F '#' '{print $2}')
-		json_add_string "direct_dns_tcp_server" "$(echo ${direct_dns_tcp_server} | awk -F '#' '{print $1}')"
-	else
-		json_add_string "direct_dns_udp_server" "$(echo ${LOCAL_DNS} | awk -F '#' '{print $1}')"
-		direct_dns_port=$(echo ${LOCAL_DNS} | awk -F '#' '{print $2}')
-	fi
-	json_add_string "direct_dns_port" "${direct_dns_port:-53}"
-
-	direct_dns_query_strategy=${direct_dns_query_strategy:-UseIP}
-	json_add_string "direct_dns_query_strategy" "${direct_dns_query_strategy}"
-	[ -n "$remote_dns_query_strategy" ] && json_add_string "remote_dns_query_strategy" "${remote_dns_query_strategy}"
-	[ -n "$remote_dns_client_ip" ] && json_add_string "remote_dns_client_ip" "${remote_dns_client_ip}"
-	[ "$remote_fakedns" = "1" ] && json_add_string "remote_dns_fake" "1"
-	[ -n "$dns_cache" ] && json_add_string "dns_cache" "${dns_cache}"
-
-	case "$remote_dns_protocol" in
-		udp)
-			local _dns_address=$(echo "$remote_dns_udp_server" | awk -F '#' '{print $1}')
-			local _dns_port=$(echo "$remote_dns_udp_server" | awk -F '#' '{print ($2 ? $2 : 53)}')
-			json_add_string "remote_dns_udp_server" "$_dns_address"
-			json_add_string "remote_dns_udp_port" "$_dns_port"
-		;;
-		tcp)
-			local _dns_address=$(echo "$remote_dns_tcp_server" | awk -F '#' '{print $1}')
-			local _dns_port=$(echo "$remote_dns_tcp_server" | awk -F '#' '{print ($2 ? $2 : 53)}')
-			json_add_string "remote_dns_tcp_server" "$_dns_address"
-			json_add_string "remote_dns_tcp_port" "$_dns_port"
-		;;
-		doh)
-			json_add_string "remote_dns_doh" "${remote_dns_doh}"
-		;;
-	esac
-
-	json_add_string "loglevel" "$loglevel"
-	[ -n "$no_run" ] && json_add_string "no_run" "1"
-	[ -n "$run_in_global" ] && json_add_string "run_in_global" "1"
-	local _json_arg="$(json_dump)"
-	lua $UTIL_XRAY gen_config "${_json_arg}" > "$config_file"
-	local _gen_rc=$?
-	if [ "$_gen_rc" != "0" ] || [ ! -s "$config_file" ]; then
-		rm -f "$config_file"
-		[ -z "$no_run" ] && echolog "错误：Xray 配置文件 $config_file 生成失败，进程已终止启动！"
-		return 1
-	fi
-	[ -n "$no_run" ] && return 0
-
-	local test_log_file=$log_file
-	local status=0
-	[ "$test_log_file" = "/dev/null" ] && test_log_file="${TMP_PATH}/${config_file##*/}_test.log"
-	[ -n "$run_in_global" ] && {
-		$XRAY_BIN run -test -c "$config_file" > $test_log_file 2>&1; status=$?
-	}
-	if [ "${status}" = 0 ]; then
-		ln_run "$XRAY_BIN" "xray" "${log_file}" run -c "$config_file"
-	else
-		echolog "Xray 配置文件 $config_file 校验有误，进程启动失败，错误信息："
-		cat ${test_log_file} >> ${LOG_FILE}
-		[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
-		return 1
-	fi
-	[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
-}
-
-run_chinadns_ng() {
-	local _flag _listen_port _dns_local _dns_trust _no_ipv6_trust _use_direct_list _use_proxy_list _use_block_list _gfwlist _chnlist _default_mode _default_tag _no_logic_log _node _filter_https _log _returnhome
-	local _extra_param=""
-	eval_set_val "$@"
-
-	local _CONF_FILE=$TMP_ACL_PATH/$_flag/chinadns_ng.conf
-	local _LOG_FILE="/dev/null"
-	[ "${_log}" = "1" ] && _LOG_FILE=$TMP_ACL_PATH/$_flag/chinadns_ng.log
-
-	_extra_param="-FLAG ${_flag} -NODE ${_node} -LISTEN_PORT ${_listen_port} -DNS_LOCAL ${_dns_local} -DNS_TRUST ${_dns_trust}"
-	_extra_param="${_extra_param} -USE_DIRECT_LIST ${_use_direct_list} -USE_PROXY_LIST ${_use_proxy_list} -USE_BLOCK_LIST ${_use_block_list}"
-	_extra_param="${_extra_param} -GFWLIST ${_gfwlist} -CHNLIST ${_chnlist} -NO_IPV6_TRUST ${_no_ipv6_trust} -DEFAULT_MODE ${_default_mode}"
-	_extra_param="${_extra_param} -DEFAULT_TAG ${_default_tag} -NO_LOGIC_LOG ${_no_logic_log}"
-	_extra_param="${_extra_param} -FILTER_HTTPS ${_filter_https} -LOG_FILE ${_LOG_FILE}"
-	[ -n "${_returnhome}" ] && _extra_param="${_extra_param} -RETURNHOME ${_returnhome}"
-
-	lua $APP_PATH/helper_chinadns_add.lua ${_extra_param} > ${_CONF_FILE}
-	ln_run "$(first_type chinadns-ng)" chinadns-ng "${_LOG_FILE}" -C ${_CONF_FILE}
-}
-
 run_socks() {
 	local flag node bind socks_port config_file http_port http_config_file relay_port log_file no_run loglevel
 	eval_set_val "$@"
@@ -532,7 +381,7 @@ run_socks() {
 		local _fo_prt="$(get_cache_var "FAILOVER_PORT")"
 		local _g_run="${ACL_GLOBAL_node:-$(get_cache_var "ACL_GLOBAL_node")}"
 		local _gs="${GLOBAL_SOCKS_server:-$(get_cache_var "GLOBAL_SOCKS_server")}"
-		if [ "$_ed_acl" = "1" ] && { [ -n "${SINGBOX_BIN}" ] || [ -n "${XRAY_BIN}" ]; }; then
+		if [ "$_ed_acl" = "1" ] && [ -n "${SINGBOX_BIN}" ]; then
 			if [ "$_g_run" = "socks_failover" ] && [ "$_fo_act" = "1" ] && [ -n "$_fo_prt" ]; then
 				type="socks"
 				server_host="127.0.0.1"
@@ -592,9 +441,9 @@ run_socks() {
 		error_msg="某种原因，此 Socks 服务的相关配置已失联，启动中止！"
 	fi
 
-	if [ "$type" = "sing-box" ] || [ "$type" = "xray" ]; then
+	if [ "$type" = "sing-box" ]; then
 		local protocol=$(config_n_get $node protocol)
-		if [ "$protocol" = "_balancing" ] || [ "$protocol" = "_shunt" ] || [ "$protocol" = "_iface" ] || [ "$protocol" = "_urltest" ]; then
+		if [ "$protocol" = "_shunt" ] || [ "$protocol" = "_iface" ] || [ "$protocol" = "_urltest" ]; then
 			unset error_msg
 		fi
 	fi
@@ -661,10 +510,6 @@ run_socks() {
 			type="sing-box"
 			local bin="${SINGBOX_BIN}"
 			local util="${UTIL_SINGBOX}"
-		elif [ -n "${XRAY_BIN}" ]; then
-			type="xray"
-			local bin="${XRAY_BIN}"
-			local util="${UTIL_XRAY}"
 		elif [ -n "${SINGBOX_BIN}" ]; then
 			[ -z "$no_run" ] && echolog "错误：当前 Sing-Box 版本 (${SINGBOX_VER:-未知}) 低于最低支持基线 ${SINGBOX_MIN_VER}+，无法启动 Socks 桥接 (${flag})！"
 			return 1
@@ -685,17 +530,6 @@ run_socks() {
 		[ -n "$relay_port" ] && _args="${_args} server_host=$server_host server_port=$server_port"
 		[ -n "$no_run" ] && _args="${_args} no_run=1"
 		PW_IN_MIXED="$_in_mixed" PW_IN_USER="$_in_user" PW_IN_PASS="$_in_pass" 			run_singbox flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args}
-	;;
-	xray)
-		local _args=""
-		[ "$http_port" != "0" ] && {
-			http_flag=1
-			config_file="${config_file%%.*}+http${config_file#${config_file%%.*}}"
-			_args="http_address=$bind http_port=$http_port"
-		}
-		[ -n "$relay_port" ] && _args="${_args} server_host=$server_host server_port=$server_port"
-		[ -n "$no_run" ] && _args="${_args} no_run=1"
-		PW_IN_USER="$_in_user" PW_IN_PASS="$_in_pass" 			run_xray flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args}
 	;;
 	naiveproxy)
 		json_add_string "run_type" "socks"
@@ -730,7 +564,7 @@ run_socks() {
 	esac
 
 	# http to socks
-	[ -z "$http_flag" ] && [ "$http_port" != "0" ] && [ -n "$http_config_file" ] && [ "$type" != "sing-box" ] && [ "$type" != "xray" ] && [ "$type" != "socks" ] && {
+	[ -z "$http_flag" ] && [ "$http_port" != "0" ] && [ -n "$http_config_file" ] && [ "$type" != "sing-box" ] && [ "$type" != "socks" ] && {
 		local http_type
 		json_init
 		json_add_string "local_http_address" "$bind"
@@ -746,10 +580,6 @@ run_socks() {
 			http_type="sing-box"
 			local bin="${SINGBOX_BIN}"
 			local util="${UTIL_SINGBOX}"
-		elif [ -n "${XRAY_BIN}" ]; then
-			http_type="xray"
-			local bin="${XRAY_BIN}"
-			local util="${UTIL_XRAY}"
 		elif [ -n "${SINGBOX_BIN}" ]; then
 			[ -z "$no_run" ] && echolog "错误：当前 Sing-Box 版本 (${SINGBOX_VER:-未知}) 低于最低支持基线 ${SINGBOX_MIN_VER}+，无法启动 HTTP 桥接 (${flag})！"
 			return 1
@@ -762,7 +592,7 @@ run_socks() {
 	}
 	unset http_flag
 
-	[ -z "$no_run" ] && [ "${server_host}" != "127.0.0.1" ] && [ "$type" != "sing-box" ] && [ "$type" != "xray" ] && echo "${node}" >> $TMP_PATH/direct_node_list
+	[ -z "$no_run" ] && [ "${server_host}" != "127.0.0.1" ] && [ "$type" != "sing-box" ] && echo "${node}" >> $TMP_PATH/direct_node_list
 	return 0
 }
 
@@ -780,15 +610,7 @@ start_global() {
 	[ "$(config_get_type $NODE)" = "socks" ] && is_socks_cfg=1
 
 	if [ "$type" = "socks" ] || [ "$is_socks_cfg" = "1" ] ; then
-		if [ "${DNS_MODE}" = "xray" ]; then
-			type="xray"
-		elif [ "${DNS_MODE}" = "sing-box" ]; then
-			type="sing-box"
-		elif [ -n "${SINGBOX_BIN}" ] && [ "${SINGBOX_VER_OK}" = "1" ]; then
-			type="sing-box"
-		elif [ -n "${XRAY_BIN}" ]; then
-			type="xray"
-		elif [ -n "${SINGBOX_BIN}" ]; then
+		if [ -n "${SINGBOX_BIN}" ]; then
 			type="sing-box"
 		else
 			type="socks"
@@ -943,7 +765,7 @@ start_global() {
 			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
 		}
 		_args="${_args} use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
-		if [ "$SIMPLE_DNS_PASSTHROUGH" = "1" ]; then
+		if [ "${SIMPLE_TRAFFIC_TAKEOVER:-$SIMPLE_DNS_PASSTHROUGH}" = "1" ]; then
 			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_REDIR_PORTS" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				_args="${_args} tcp_proxy_drop_ports=$TCP_PROXY_DROP_PORTS"
 				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 TCP 端口[${TCP_PROXY_DROP_PORTS}]（直连保留）"
@@ -985,107 +807,6 @@ start_global() {
 		fi
 		run_singbox flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args} || return 1
 	;;
-	xray)
-		local _flag="global"
-		local _args="run_in_global=1"
-		[ "$on_node_socks" = "1" ] && {
-			node_socks_flag=1
-			_args="${_args} socks_address=${node_socks_bind} socks_port=${GLOBAL_SOCKS_port}"
-		}
-
-		local protocol=$(config_n_get $NODE protocol)
-		local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
-		[ "${DNS_MODE}" != "xray" ] && [ "$protocol" = "_shunt" ] && {
-			DNS_MODE="xray"
-			case "$v2ray_dns_mode" in
-				http3) v2ray_dns_mode="doh" ;;
-				tls|quic)
-					v2ray_dns_mode="tcp"
-				;;
-			esac
-		}
-
-		[ "$protocol" = "_shunt" ] && {
-			local geoip_path="${GEO_DIR%/}/geoip.dat"
-			local geosite_path="${GEO_DIR%/}/geosite.dat"
-			if [ ! -s "$geoip_path" ] || [ ! -s "$geosite_path" ]; then
-				echolog "* 缺少Geo规则文件，TCP Xray分流节点无法正常使用！"
-			fi
-			[ "$(config_n_get $NODE fakedns)" = "1" ] && {
-				USE_FAKEDNS=1
-				GLOBAL_SHUNT_NODE_FAKEDNS=1
-			}
-		}
-
-		[ "${DNS_MODE}" = "xray" ] && {
-			case "$v2ray_dns_mode" in
-				http3) v2ray_dns_mode="doh" ;;
-				tls|quic) v2ray_dns_mode="tcp" ;;
-			esac
-			NO_PLUGIN_DNS=1
-			_args="${_args} remote_dns_query_strategy=${REMOTE_DNS_QUERY_STRATEGY}"
-			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
-			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
-			[ "${DNS_CACHE}" = "0" ] && _args="${_args} dns_cache=0"
-			resolve_dns_port=$(get_new_port "$NEXT_DNS_LISTEN_PORT" tcp,udp)
-			[ -n "$resolve_dns_port" ] || return 1
-			_args="${_args} dns_listen_port=${resolve_dns_port}"
-
-			case "$(get_direct_dns_mode)" in
-				udp)
-					_args="${_args} direct_dns_udp_server=$(normalize_dns "$(config_n_get @global[0] direct_dns "${DEF_DIRECT_DNS_IP}:53")")"
-				;;
-				tcp)
-					_args="${_args} direct_dns_tcp_server=$(normalize_dns "$(config_n_get @global[0] direct_dns "${DEF_DIRECT_DNS_IP}:53")")"
-				;;
-				doh|http3)
-					local _xr_ddoh_is_rh=0
-					is_returnhome_mode || _xr_ddoh_is_rh=1
-					local _direct_doh=$(resolve_effective_doh "$(config_n_get @global[0] direct_dns_doh "${DEF_DIRECT_DOH}")" "${_xr_ddoh_is_rh}" "doh")
-					_args="${_args} direct_dns_doh=${_direct_doh} bootstrap_dns_server=${LOCAL_DNS}"
-				;;
-				*)
-					_args="${_args} direct_dns_udp_server=$(normalize_dns "${LOCAL_DNS}")"
-				;;
-			esac
-
-			_args="${_args} remote_dns_protocol=${v2ray_dns_mode}"
-			case "$v2ray_dns_mode" in
-				udp|tcp)
-					local _proto="$v2ray_dns_mode"
-					_args="${_args} remote_dns_${_proto}_server=${REMOTE_DNS}"
-					resolve_dns_log="Xray DNS(127.0.0.1#${resolve_dns_port}) -> ${_proto}://${REMOTE_DNS}"
-				;;
-				doh)
-					local remote_dns_doh="${EFFECTIVE_REMOTE_DOH}"
-					_args="${_args} remote_dns_doh=${remote_dns_doh}"
-					resolve_dns_log="Xray DNS(127.0.0.1#${resolve_dns_port}) -> ${remote_dns_doh}"
-				;;
-			esac
-			local remote_fakedns=$(config_n_get @global[0] remote_fakedns 0)
-			[ "${remote_fakedns}" = "1" ] && {
-				REMOTE_FAKEDNS=1
-				_args="${_args} remote_fakedns=1"
-				resolve_dns_log="${resolve_dns_log} + FakeDNS"
-				USE_FAKEDNS=1
-			}
-			NEXT_DNS_LISTEN_PORT=$(expr $resolve_dns_port + 1)
-		}
-		_args="${_args} use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
-		if [ "$SIMPLE_DNS_PASSTHROUGH" = "1" ]; then
-			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_REDIR_PORTS" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
-				_args="${_args} tcp_proxy_drop_ports=$TCP_PROXY_DROP_PORTS"
-				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 TCP 端口[${TCP_PROXY_DROP_PORTS}]（直连保留）"
-			}
-			[ "$UDP_PROXY_MODE" != "disable" ] && [ "$UDP_REDIR_PORTS" != "disable" ] && [ "$UDP_PROXY_DROP_PORTS" != "disable" ] && {
-				_args="${_args} udp_proxy_drop_ports=$UDP_PROXY_DROP_PORTS"
-				echolog "  - 简洁分流核心接管：仅屏蔽代理流量 UDP 端口[${UDP_PROXY_DROP_PORTS}]（直连保留 QUIC/HTTP3）"
-			}
-			GLOBAL_CORE_DROP_PORTS=1
-			set_cache_var "GLOBAL_CORE_DROP_PORTS" "1"
-		fi
-		run_xray flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args} || return 1
-	;;
 	naiveproxy)
 		json_add_string "run_type" "redir"
 		json_add_string "local_addr" "0.0.0.0"
@@ -1126,7 +847,7 @@ start_global() {
 		GLOBAL_SOCKS_server="127.0.0.1:$GLOBAL_SOCKS_port"
 		set_cache_var "GLOBAL_SOCKS_server" "${GLOBAL_SOCKS_server}"
 	}
-	[ "$type" != "sing-box" ] && [ "$type" != "xray" ] && echo "${NODE}" >> $TMP_PATH/direct_node_list
+	[ "$type" != "sing-box" ] && echo "${NODE}" >> $TMP_PATH/direct_node_list
 	set_cache_var "ACL_GLOBAL_node" "$NODE"
 }
 
@@ -1701,13 +1422,6 @@ start_dns() {
 						set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
 						china_ng_local_dns="${LOCAL_DNS}"
 						echolog "  - Sing-Box 直连 DoH(${LOCAL_DNS}) -> ${_direct_doh}"
-					elif [ -n "$XRAY_BIN" ]; then
-						local _d_cfg="${GLOBAL_ACL_PATH}/DIRECT_DNS.json"
-						run_xray type=xray config_file="${_d_cfg}" log_file=/dev/null direct_dns_listen_port="${DIRECT_RESOLVE_DNS_PORT}" direct_dns_doh="${_direct_doh}" bootstrap_dns_server="${_bootstrap_dns}" direct_dns_query_strategy="${DIRECT_DNS_QUERY_STRATEGY}"
-						LOCAL_DNS="127.0.0.1#${DIRECT_RESOLVE_DNS_PORT}"
-						set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
-						china_ng_local_dns="${LOCAL_DNS}"
-						echolog "  - Xray 直连 DoH(${LOCAL_DNS}) -> ${_direct_doh}"
 					fi
 				fi
 			else
@@ -1789,47 +1503,6 @@ start_dns() {
 			run_singbox ${_args} || return 1
 		}
 	;;
-	xray)
-		[ -z "${NO_PLUGIN_DNS}" ] && {
-			local config_file=${GLOBAL_ACL_PATH}/DNS.json
-			# local log_file=${GLOBAL_ACL_PATH}/DNS.log
-			local log_file=/dev/null
-			local _args="type=$DNS_MODE config_file=$config_file log_file=$log_file"
-			[ "${DNS_CACHE}" = "0" ] && _args="${_args} dns_cache=0"
-			_args="${_args} direct_dns_query_strategy=${DIRECT_DNS_QUERY_STRATEGY}"
-			_args="${_args} remote_dns_query_strategy=${REMOTE_DNS_QUERY_STRATEGY}"
-			local remote_fakedns=$(config_n_get @global[0] remote_fakedns 0)
-			[ "${remote_fakedns}" = "1" ] && {
-				REMOTE_FAKEDNS=0
-				USE_FAKEDNS=0
-				echolog "  * 当前处于智能优选或跨进程透明代理模式，独立 DNS 进程不共享 FakeIP 映射表，已自动回退为真实远程 DNS 解析。"
-			}
-			local _remote_dns_client_ip=$(config_n_get @global[0] remote_dns_client_ip)
-			[ -n "${_remote_dns_client_ip}" ] && _args="${_args} remote_dns_client_ip=${_remote_dns_client_ip}"
-			local v2ray_dns_mode=$(config_n_get @global[0] v2ray_dns_mode doh)
-			case "$v2ray_dns_mode" in
-				http3) v2ray_dns_mode="doh" ;;
-				tls|quic) v2ray_dns_mode="tcp" ;;
-			esac
-			_args="${_args} dns_listen_port=${NEXT_DNS_LISTEN_PORT}"
-			_args="${_args} remote_dns_protocol=${v2ray_dns_mode}"
-			case "$v2ray_dns_mode" in
-				udp|tcp)
-					local _proto="$v2ray_dns_mode"
-					_args="${_args} remote_dns_${_proto}_server=${REMOTE_DNS}"
-					echolog "  - Xray DNS(${TUN_DNS}) -> ${_proto}://${REMOTE_DNS}"
-				;;
-				doh)
-					local remote_dns_doh="${EFFECTIVE_REMOTE_DOH}"
-					_args="${_args} remote_dns_doh=${remote_dns_doh}"
-					echolog "  - Xray DNS(${TUN_DNS}) -> ${remote_dns_doh}"
-				;;
-			esac
-			_args="${_args} dns_socks_address=127.0.0.1 dns_socks_port=${GLOBAL_SOCKS_port}"
-			[ -n "${v2ray_local_dns}" ] && _args="${_args} ${v2ray_local_dns}"
-			run_xray ${_args}
-		}
-	;;
 	udp)
 		UDP_PROXY_DNS=1
 		local china_ng_listen_port=${NEXT_DNS_LISTEN_PORT}
@@ -1871,6 +1544,7 @@ start_dns() {
 
 		local _global_rh=0
 		is_returnhome_mode && _global_rh=1
+		local _cng_chnlist="${CHN_LIST}"
 		run_chinadns_ng \
 			_flag="default" \
 			_listen_port=${china_ng_listen_port} \
@@ -1881,7 +1555,7 @@ start_dns() {
 			_use_proxy_list=${USE_PROXY_LIST} \
 			_use_block_list=${USE_BLOCK_LIST} \
 			_gfwlist=${USE_GFW_LIST} \
-			_chnlist=${CHN_LIST} \
+			_chnlist=${_cng_chnlist} \
 			_default_mode=${TCP_PROXY_MODE} \
 			_default_tag=$(config_n_get @global[0] chinadns_ng_default_tag smart) \
 			_no_logic_log=0 \
@@ -1940,89 +1614,6 @@ start_dns() {
 }
 
 
-node_needs_local_geodata() {
-	local nid="$1"
-	[ -z "$nid" ] || [ "$nid" = "nil" ] || [ "$nid" = "default" ] && return 1
-	if [ "$(config_get_type "$nid")" = "socks" ]; then
-		nid=$(config_n_get "$nid" node)
-		[ -z "$nid" ] && return 1
-	fi
-	[ "$(config_get_type "$nid")" = "nodes" ] || return 1
-	[ "$(config_n_get "$nid" protocol)" = "_shunt" ] || return 1
-
-	local ntype=$(echo "$(config_n_get "$nid" type)" | tr 'A-Z' 'a-z')
-	if [ "$ntype" = "xray" ]; then
-		return 0
-	elif [ "$ntype" = "sing-box" ] && [ -z "$SINGBOX_BIN" ] && [ -n "$XRAY_BIN" ]; then
-		return 0
-	fi
-	return 1
-}
-
-ensure_local_geodata() {
-	local geoip_path="${GEO_DIR%/}/geoip.dat"
-	local geosite_path="${GEO_DIR%/}/geosite.dat"
-	[ -s "$geoip_path" ] && [ -s "$geosite_path" ] && return 0
-
-	local need_geo=0
-	local prefer_shunt=""
-
-	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && node_needs_local_geodata "$NODE"; then
-		need_geo=1
-		prefer_shunt="$NODE"
-	fi
-
-	if [ "$need_geo" = "0" ] && [ "$SOCKS_ENABLED" = "1" ]; then
-		local sid snode
-		for sid in $(uci -q show "$CONFIG" | grep "=socks$" | cut -d '.' -sf 2 | cut -d '=' -sf 1); do
-			[ "$(config_n_get "$sid" enabled 0)" = "1" ] || continue
-			snode=$(config_n_get "$sid" node)
-			if node_needs_local_geodata "$snode"; then
-				need_geo=1
-				prefer_shunt="$snode"
-				break
-			fi
-		done
-	fi
-
-
-	[ "$need_geo" = "1" ] || return 0
-
-	local missing_geo=""
-	[ ! -s "$geoip_path" ] && missing_geo="geoip"
-	[ ! -s "$geosite_path" ] && missing_geo="${missing_geo:+$missing_geo,}geosite"
-	[ -z "$missing_geo" ] && return 0
-
-	echolog "检测到当前配置依赖本地 Geo 规则库且缺失 [${missing_geo}]，正在自动拉取到本地..."
-	mkdir -p "${GEO_DIR%/}" 2>/dev/null
-
-	local boot_socks="" boot_port="" boot_node=""
-	if ! is_returnhome_mode; then
-		boot_node=$(KWALL_PREFER_SHUNT="$prefer_shunt" lua -e "local s = require 'luci.kwall.util_simple_shunt'; print(s.get_bootstrap_proxy_node_id(os.getenv('KWALL_PREFER_SHUNT')) or '')" 2>/dev/null)
-	fi
-	if [ -n "$boot_node" ]; then
-		boot_port=$(get_new_port 2090 tcp)
-		if [ -n "$boot_port" ]; then
-			NO_REC_PROCESS=1 run_socks flag=geo_boot node="$boot_node" bind=127.0.0.1 socks_port="$boot_port" config_file=geo_boot.json log_file=/dev/null
-			local _w
-			for _w in 1 2 3; do
-				if [ "$(check_port_exists "$boot_port" tcp)" != "0" ]; then
-					boot_socks="127.0.0.1:${boot_port}"
-					break
-				fi
-				sleep 1
-			done
-		fi
-	fi
-
-	KWALL_BOOT_SOCKS="$boot_socks" lua "$APP_PATH/rule_update.lua" log "$missing_geo" auto_sync
-
-	if [ -n "$boot_port" ]; then
-		busybox pgrep -af "$TMP_BIN_PATH" | awk '/geo_boot\.json/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
-		rm -rf "$TMP_PATH/geo_boot"* "$TMP_PATH/direct_node_list"
-	fi
-}
-
 wait_ntp_sync_on_boot() {
 	[ "$1" = "boot" ] || return 0
 	[ "$ENABLED_DEFAULT_ACL" = "1" ] || return 0
@@ -2056,15 +1647,6 @@ start() {
 	set_cache_var "AUTO_LOCAL_DNS" "${DEFAULT_DNS:-223.5.5.5}"
 	get_config
 	wait_ntp_sync_on_boot "$1"
-	GEO_DIR=$(config_n_get @global_rules[0] v2ray_location_asset "/usr/share/v2ray/")
-	ensure_local_geodata
-	export XRAY_LOCATION_ASSET="$TMP_PATH2/geodata"
-	mkdir -p "$XRAY_LOCATION_ASSET" 2>/dev/null
-	local geo_file
-	for geo_file in "${GEO_DIR%/}"/*.dat; do
-		[ -f "$geo_file" ] || continue
-		ln -sf "$geo_file" "$XRAY_LOCATION_ASSET/${geo_file##*/}" 2>/dev/null
-	done
 	ulimit -n 65535
 	start_socks
 	start_failover
@@ -2137,7 +1719,6 @@ stop() {
 		kill -9 "$_mp" >/dev/null 2>&1
 	done
 	busybox pgrep -af "${CONFIG}/" | awk '! /app\.sh|subscribe\.lua|rule_update\.lua|server_app\.lua|ujail/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
-	unset XRAY_LOCATION_ASSET
 	stop_crontab "$1"
 	rm -rf $GLOBAL_DNSMASQ_CONF
 	rm -rf $GLOBAL_DNSMASQ_CONF_PATH
@@ -2249,36 +1830,18 @@ get_config() {
 		LOCALHOST_UDP_PROXY_MODE=$UDP_PROXY_MODE
 	}
 	CLIENT_PROXY=$(config_n_get @global[0] client_proxy 1)
+	SIMPLE_TRAFFIC_TAKEOVER=0
 	SIMPLE_DNS_PASSTHROUGH=0
 	DNS_MODE=$(config_n_get @global[0] dns_mode sing-box)
 	DNS_MODE_AUTO=$(config_n_get @global[0] dns_mode_auto 1)
 	if [ "$DNS_MODE_AUTO" != "0" ] && [ "$DNS_MODE" != "tcp" ] && [ "$DNS_MODE" != "udp" ]; then
-		local _dns_ref_node="$NODE"
-		[ "$(config_get_type "$_dns_ref_node")" = "socks" ] && _dns_ref_node=$(config_n_get "$_dns_ref_node" node)
-		local _dns_ref_type=$(echo $(config_n_get "$_dns_ref_node" type) | tr 'A-Z' 'a-z')
-		if [ "$_dns_ref_type" = "xray" ] && [ -n "$XRAY_BIN" ]; then
-			DNS_MODE="xray"
-		elif [ "$_dns_ref_type" = "sing-box" ] && [ -n "$SINGBOX_BIN" ]; then
-			DNS_MODE="sing-box"
-		elif [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ]; then
-			DNS_MODE="sing-box"
-		elif [ -n "$XRAY_BIN" ]; then
-			DNS_MODE="xray"
-		elif [ -n "$SINGBOX_BIN" ]; then
+		if [ -n "$SINGBOX_BIN" ]; then
 			DNS_MODE="sing-box"
 		else
 			DNS_MODE="tcp"
 		fi
-	elif { [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; } || { [ "$DNS_MODE" = "xray" ] && [ -z "$XRAY_BIN" ]; }; then
-		if [ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ]; then
-			DNS_MODE="sing-box"
-		elif [ -n "$XRAY_BIN" ]; then
-			DNS_MODE="xray"
-		elif [ -n "$SINGBOX_BIN" ]; then
-			DNS_MODE="sing-box"
-		else
-			DNS_MODE="tcp"
-		fi
+	elif [ "$DNS_MODE" = "sing-box" ] && [ -z "$SINGBOX_BIN" ]; then
+		DNS_MODE="tcp"
 	fi
 	local _init_v2_proto=$(config_n_get @global[0] v2ray_dns_mode doh)
 	if is_returnhome_mode; then
@@ -2325,6 +1888,7 @@ get_config() {
 		EFFECTIVE_REMOTE_DOH=$(resolve_effective_doh "$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")" "0" "$_init_v2_proto")
 	fi
 	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
+		SIMPLE_TRAFFIC_TAKEOVER=1
 		USE_DIRECT_LIST=0
 		USE_PROXY_LIST=0
 		USE_BLOCK_LIST=0
@@ -2380,8 +1944,8 @@ get_config() {
 	fi
 	set_cache_var "DNS_COOP_ENABLE" "$DNS_COOP_ENABLE"
 
-	REDIRECT_LIST="socks sing-box xray naiveproxy hysteria2"
-	TPROXY_LIST="socks sing-box xray hysteria2"
+	REDIRECT_LIST="socks sing-box naiveproxy hysteria2"
+	TPROXY_LIST="socks sing-box hysteria2"
 
 	NEXT_DNS_LISTEN_PORT=$(get_new_port 25353 tcp,udp)
 	TUN_DNS="127.0.0.1#${NEXT_DNS_LISTEN_PORT}"
@@ -2427,24 +1991,6 @@ get_local_dns
 
 arg1=$1
 shift
-run_sidecar() {
-	local core flag config_file
-	eval_set_val "$@"
-	[ -n "$config_file" ] && [ -f "$config_file" ] || return 1
-	case "$core" in
-		xray)
-			local _xbin=$(first_type $(config_n_get @global_app[0] xray_file) xray)
-			[ -n "$_xbin" ] || return 1
-			ln_run "$_xbin" "xray_sidecar_${flag:-global}" "/dev/null" run -c "$config_file"
-		;;
-		sing-box)
-			local _sbin=$(first_type $(config_n_get @global_app[0] sing_box_file) sing-box)
-			[ -n "$_sbin" ] || return 1
-			ln_run "$_sbin" "sing-box_sidecar_${flag:-global}" "/dev/null" run -c "$config_file"
-		;;
-	esac
-}
-
 try_hot_reload() {
 	lua -e "local api = require 'luci.kwall.api'; os.exit(api.try_clash_api_hot_reload() and 0 or 1)" >/dev/null 2>&1
 }
@@ -2452,9 +1998,6 @@ try_hot_reload() {
 case $arg1 in
 run_socks)
 	run_socks "$@"
-	;;
-run_sidecar)
-	run_sidecar "$@"
 	;;
 try_hot_reload)
 	try_hot_reload

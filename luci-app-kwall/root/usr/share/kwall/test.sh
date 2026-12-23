@@ -60,7 +60,7 @@ url_test_node() (
 			esac
 			curlx="socks5h://${_address}:${_port}"
 			[ -n "${_username}" ] && [ -n "${_password}" ] && set -- --proxy-user "${_username}:${_password}"
-		elif [ "$_proto" = "_shunt" ] || [ "$_proto" = "_urltest" ] || [ "$_proto" = "_balancing" ] || [ "$_proto" = "_iface" ]; then
+		elif [ "$_proto" = "_shunt" ] || [ "$_proto" = "_urltest" ] || [ "$_proto" = "_iface" ]; then
 			# 若被测分流/策略组正是当前运行中的全局出站，直接复用已就绪的本地全局 Socks 端口，零重复进程且免去规则集冷启动等待
 			if [ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] && [ "$(get_cache_var "ACL_GLOBAL_node")" = "$node_id" ]; then
 				local _gs=$(get_cache_var "GLOBAL_SOCKS_server")

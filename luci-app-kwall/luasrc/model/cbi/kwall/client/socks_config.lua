@@ -14,7 +14,6 @@ m:appendTemplate("/cbi/nodes_dynamiclist_com")
 m:appendTemplate("/cbi/nodes_listvalue_com")
 
 local has_singbox = api.finded_com("sing-box")
-local has_xray = api.finded_com("xray")
 
 local nodes_table = {}
 for _, e in ipairs(api.get_valid_nodes()) do
@@ -112,9 +111,9 @@ o_port.default = tostring(def_socks_port)
 o_port.datatype = "range(1,65535)"
 o_port.rmempty = false
 
-if has_singbox or has_xray then
+if has_singbox then
 	local o_mixed = s:option(Flag, "mixed", translate("Mixed Port (SOCKS5 + HTTP)"),
-		translate("Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box & Xray nodes)."))
+		translate("Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box nodes)."))
 	o_mixed.default = "1"
 	o_mixed.rmempty = false
 	o_mixed.forcewrite = true
@@ -125,7 +124,7 @@ if has_singbox or has_xray then
 end
 
 local enable_http
-if has_singbox or has_xray then
+if has_singbox then
 	local saved_http = tonumber(m:get(sec_id, "http_port") or 0) or 0
 	enable_http = s:option(Flag, "_enable_http", translate("Separate HTTP Port"),
 		translate("Optional. Expose an additional standalone HTTP port (only needed when Mixed Port is disabled or when using a standalone non-Mixed core such as native Hysteria2)."))

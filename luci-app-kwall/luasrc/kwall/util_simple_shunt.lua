@@ -1,6 +1,6 @@
 -- Copyright (C) 2026 Openwrt-Passwall Organization
 -- Copyright (C) 2026 kiddin9
--- Simple Shunt (简洁分流) core helper for Sing-Box, Xray, and DNS/Firewall helpers
+-- Simple Shunt (简洁分流) core helper for Sing-Box and DNS/Firewall helpers
 
 module("luci.kwall.util_simple_shunt", package.seeall)
 local api = require "luci.kwall.api"
@@ -114,7 +114,7 @@ RULESET_URL_BASES = {
 	{ key = "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo", label = "GitHub Raw" },
 }
 
--- Curated rule sets from MetaCubeX/meta-rules-dat@sing/geo (compatible with Sing-Box .srs and Xray geodat)
+-- Curated rule sets from MetaCubeX/meta-rules-dat@sing/geo (Sing-Box .srs)
 CLASH_RULESET_CACHE_DIR = "/etc/kwall/rules_cache"
 CLASH_RULESET_MANIFEST = "/etc/kwall/rules_cache/manifest.json"
 
@@ -727,7 +727,7 @@ local function is_usable_proxy_target(id, valid_map, avail_cache)
 		if e.protocol == "_shunt" then
 			return false
 		end
-		if e.node_type == "normal" or e.protocol == "_urltest" or e.protocol == "_balancing" or e.protocol == "_iface" then
+		if e.node_type == "normal" or e.protocol == "_urltest" or e.protocol == "_iface" then
 			local t = e.type or ""
 			if avail_cache[t] == nil then
 				avail_cache[t] = api.is_node_type_available(t)
@@ -807,7 +807,7 @@ function get_first_proxy_node_id(prefer_node_id)
 	end
 
 	for _, e in ipairs(valid_list) do
-		if e.protocol and (e.protocol == "_urltest" or e.protocol == "_balancing") then
+		if e.protocol == "_urltest" then
 			local t = e.type or ""
 			if avail_cache[t] == nil then
 				avail_cache[t] = api.is_node_type_available(t)
@@ -1273,7 +1273,7 @@ end
 
 -- Parse domain entries into categorized arrays (including inline geosite: and rule-set: lines)
 local function collect_domains(raw_domains)
-	local exact, suffix, keyword, regex, xray_list, rulesets = {}, {}, {}, {}, {}, {}
+	local exact, suffix, keyword, regex, rulesets = {}, {}, {}, {}, {}
 	for _, line in ipairs(to_array(raw_domains)) do
 		if line ~= "" and line:sub(1, 1) ~= "#" then
 			if line:find("^geosite[/:]") then
@@ -1285,34 +1285,19 @@ local function collect_domains(raw_domains)
 				rulesets[#rulesets + 1] = line
 			elseif line:find("full:", 1, true) == 1 then
 				local d = api.trim(line:sub(6))
-				if d ~= "" then
-					exact[#exact + 1] = d
-					xray_list[#xray_list + 1] = "full:" .. d
-				end
+				if d ~= "" then exact[#exact + 1] = d end
 			elseif line:find("domain:", 1, true) == 1 then
 				local d = api.trim(line:sub(8)):gsub("^%.+", "")
-				if d ~= "" then
-					suffix[#suffix + 1] = d
-					xray_list[#xray_list + 1] = "domain:" .. d
-				end
+				if d ~= "" then suffix[#suffix + 1] = d end
 			elseif line:find("keyword:", 1, true) == 1 then
 				local d = api.trim(line:sub(9))
-				if d ~= "" then
-					keyword[#keyword + 1] = d
-					xray_list[#xray_list + 1] = d
-				end
+				if d ~= "" then keyword[#keyword + 1] = d end
 			elseif line:find("regexp:", 1, true) == 1 then
 				local d = api.trim(line:sub(8))
-				if d ~= "" then
-					regex[#regex + 1] = d
-					xray_list[#xray_list + 1] = "regexp:" .. d
-				end
+				if d ~= "" then regex[#regex + 1] = d end
 			else
 				local d = api.get_std_domain(line)
-				if d ~= "" then
-					suffix[#suffix + 1] = d
-					xray_list[#xray_list + 1] = "domain:" .. d
-				end
+				if d ~= "" then suffix[#suffix + 1] = d end
 			end
 		end
 	end
@@ -1321,20 +1306,18 @@ local function collect_domains(raw_domains)
 		suffix = suffix,
 		keyword = keyword,
 		regex = regex,
-		xray = xray_list,
 		rulesets = rulesets,
 	}
 end
 
 -- Parse IP/CIDR entries (including inline geoip: and rule-set: lines)
 local function collect_ips(raw_ips)
-	local cidrs, xray_ips, rulesets = {}, {}, {}
+	local cidrs, rulesets = {}, {}
 	local is_private = false
 	for _, line in ipairs(to_array(raw_ips)) do
 		if line ~= "" and line:sub(1, 1) ~= "#" then
 			if line == "geoip:private" or line == "geoip/private" then
 				is_private = true
-				xray_ips[#xray_ips + 1] = "geoip:private"
 			elseif line:find("^geoip[/:]") then
 				local code = api.trim(line:sub(7))
 				if code ~= "" then
@@ -1344,14 +1327,12 @@ local function collect_ips(raw_ips)
 				rulesets[#rulesets + 1] = line
 			else
 				cidrs[#cidrs + 1] = line
-				xray_ips[#xray_ips + 1] = line
 			end
 		end
 	end
 	return {
 		cidrs = cidrs,
 		is_private = is_private,
-		xray = xray_ips,
 		rulesets = rulesets,
 	}
 end
@@ -1407,18 +1388,6 @@ local function intervals_to_singbox(ivs)
 	return (#ports > 0 and ports or nil), (#ranges > 0 and ranges or nil)
 end
 
-local function intervals_to_xray(ivs)
-	if not ivs then return nil end
-	local parts = {}
-	for _, iv in ipairs(ivs) do
-		if iv[1] == iv[2] then
-			parts[#parts + 1] = tostring(iv[1])
-		else
-			parts[#parts + 1] = iv[1] .. "-" .. iv[2]
-		end
-	end
-	return #parts > 0 and table.concat(parts, ",") or nil
-end
 
 local function is_ip_or_cidr(tok)
 	if not tok or tok == "" then return false end
@@ -1441,7 +1410,7 @@ end
 
 -- Parse LAN source devices / addresses (MAC, Hostname, IPv4/IPv6 CIDR, geoip:private)
 local function collect_sources(raw_sources, allow_neighbor)
-	local macs, hostnames, cidrs, xray_sources = {}, {}, {}, {}
+	local macs, hostnames, cidrs = {}, {}, {}
 	local is_private = false
 	local had_mac = false
 	local had_hostname = false
@@ -1451,7 +1420,6 @@ local function collect_sources(raw_sources, allow_neighbor)
 			if token ~= "" and token:sub(1, 1) ~= "#" then
 				if token == "geoip:private" or token == "geoip/private" then
 					is_private = true
-					xray_sources[#xray_sources + 1] = "geoip:private"
 				elseif datatypes.macaddr(token) then
 					had_mac = true
 					if allow_neighbor then
@@ -1459,7 +1427,6 @@ local function collect_sources(raw_sources, allow_neighbor)
 					end
 				elseif is_ip_or_cidr(token) then
 					cidrs[#cidrs + 1] = token
-					xray_sources[#xray_sources + 1] = token
 				elseif datatypes.hostname(token) then
 					had_hostname = true
 					if allow_neighbor then
@@ -1474,7 +1441,6 @@ local function collect_sources(raw_sources, allow_neighbor)
 		hostnames = hostnames,
 		cidrs = cidrs,
 		is_private = is_private,
-		xray = xray_sources,
 		had_mac = had_mac,
 		had_hostname = had_hostname,
 		has_any = (#macs > 0) or (#hostnames > 0) or (#cidrs > 0) or is_private,
@@ -2410,6 +2376,7 @@ function build_singbox_simple(ctx)
 	end
 
 	-- Domestic DNS fallback (Outbound mode only): automatically follows Mainland IP Acceleration / routing preset when default outbound is a proxy
+	local cn_dns_eval_rs_tag = nil
 	if is_cn_dns_fallback_enabled(node) and final_outbound_tag ~= "direct" and final_outbound_tag ~= "block" then
 		local cn_rs = {}
 		if not covered_dns_geosite["geolocation-cn"] then
@@ -2427,6 +2394,7 @@ function build_singbox_simple(ctx)
 				rule_set = cn_rs,
 			})
 		end
+		cn_dns_eval_rs_tag = register_ruleset("geoip/cn")
 	end
 
 	-- Automatically route remote rule sets via overseas proxy in Outbound mode, or fetch directly in Return-to-China mode
@@ -2453,487 +2421,17 @@ function build_singbox_simple(ctx)
 		default_fakedns = final_fakedns,
 		download_detour_tag = is_returnhome and "direct" or ((download_detour_tag ~= "direct") and download_detour_tag or nil),
 		has_remote_rs = has_remote_rs,
+		cn_dns_eval_rs_tag = cn_dns_eval_rs_tag,
 	}
 end
 
--- Build Xray configuration structures for Simple Shunt
-function build_xray_simple(ctx)
-	local node = ctx.node
-	local flag = ctx.flag
-	local outbounds = ctx.outbounds
-	local balancers = ctx.balancers
-	local rules = ctx.rules
-	local dns_domain_rules = ctx.dns_domain_rules
-	local get_node_by_id = ctx.get_node_by_id
-	local gen_outbound_get_tag = ctx.gen_outbound_get_tag
-	local gen_loopback = ctx.gen_loopback
-	local xray_settings = ctx.xray_settings or {}
-
-	local inner_fakedns = node.fakedns == "1"
-	local is_returnhome = api.is_returnhome_mode()
-	local health_url = api.get_probe_url()
-	local interval_sec = parse_DurationSeconds(node.health_check_interval, 180)
-	if interval_sec < 10 then interval_sec = 10 end
-	local health_interval = api.format_go_time(tostring(interval_sec) .. "s", DEFAULT_HEALTH_INTERVAL)
-
-	local member_tag_cache = {}
-	local member_count = 0
-	local group_tag_cache = {}
-	local group_count = 0
-	local need_observatory = false
-	local obs_selectors = { "spln-" }
-	local obs_selector_seen = { ["spln-"] = true }
-
-	local function track_obs_tag(tag)
-		if tag and tag:sub(1, 5) ~= "spln-" and not obs_selector_seen[tag] then
-			obs_selector_seen[tag] = true
-			obs_selectors[#obs_selectors + 1] = tag
-		end
-	end
-
-	local function ensure_node_tag(nid, preproxy_id)
-		if not nid or nid == "" or nid == "nil" then return nil end
-		local ncfg = get_node_by_id(nid)
-		if not ncfg then return nil end
-
-		local cache_key = nid .. "|" .. (preproxy_id or "")
-		if member_tag_cache[cache_key] then
-			return member_tag_cache[cache_key]
-		end
-
-		member_count = member_count + 1
-		local proxy_table = {
-			fragment = xray_settings.fragment == "1",
-			noise = xray_settings.noise == "1",
-		}
-		if preproxy_id and preproxy_id ~= "" and preproxy_id ~= nid and get_node_by_id(preproxy_id) then
-			proxy_table.chain_proxy = "2"
-			proxy_table.to_node = nid
-			local pre_tag = string.format("splp-%d-%s", member_count, preproxy_id)
-			local out_tag = gen_outbound_get_tag(flag, preproxy_id, pre_tag, proxy_table)
-			member_tag_cache[cache_key] = out_tag
-			track_obs_tag(out_tag)
-			return out_tag
-		end
-
-		local base_tag = string.format("spln-%d-%s", member_count, nid)
-		local out_tag = gen_outbound_get_tag(flag, nid, base_tag, proxy_table)
-		member_tag_cache[cache_key] = out_tag
-		track_obs_tag(out_tag)
-		return out_tag
-	end
-
-	-- Strict ordered multi-node failover via chained Xray balancers + loopback outbounds
-	local function resolve_row_outbound(rule_label, primary_id, fallback_ids, preproxy_id, is_default_row, auto_kw)
-		if not primary_id or primary_id == "" then
-			return nil
-		end
-		if primary_id == "_direct" then
-			return "direct"
-		elseif primary_id == "_blackhole" then
-			return "blackhole"
-		elseif primary_id == "_default" and not is_default_row then
-			return "default"
-		elseif primary_id == "_ai_sticky" then
-			if is_returnhome then
-				return is_default_row and "direct" or "default"
-			end
-			local ai_ids = api.get_ai_sticky_candidates(8, "xray")
-			if #ai_ids == 0 then
-				if not ctx.no_run and ctx.run_in_global then
-					api.log(string.format("  - [简洁分流] 规则【%s】未检出非港/澳/陆节点，自动回退至默认出站", rule_label))
-				end
-				return is_default_row and nil or "default"
-			end
-			local p_first = ai_ids[1]
-			local fb_rest = {}
-			for i = 2, #ai_ids do fb_rest[#fb_rest + 1] = ai_ids[i] end
-			return resolve_row_outbound(rule_label, p_first, fb_rest, preproxy_id, is_default_row)
-		elseif api.is_dynamic_shunt_target(primary_id) then
-			if is_returnhome then
-				return is_default_row and "direct" or "default"
-			end
-			local dyn_ids = api.get_dynamic_shunt_candidates(primary_id, auto_kw, 10, "xray")
-			if #dyn_ids == 0 then
-				if not ctx.no_run and ctx.run_in_global then
-					api.log(string.format("  - [简洁分流] 规则【%s】动态节点池(%s)暂无匹配节点，自动平滑回退至默认出站", rule_label, primary_id))
-				end
-				return is_default_row and nil or "default"
-			end
-			local p_first = dyn_ids[1]
-			local fb_rest = {}
-			for i = 2, #dyn_ids do fb_rest[#fb_rest + 1] = dyn_ids[i] end
-			return resolve_row_outbound(rule_label, p_first, fb_rest, preproxy_id, is_default_row)
-		end
-
-		local valid_tags = {}
-		local seen_tags = {}
-
-		local p_tag = ensure_node_tag(primary_id, preproxy_id)
-		if p_tag then
-			valid_tags[#valid_tags + 1] = p_tag
-			seen_tags[p_tag] = true
-		end
-
-		for _, fb_id in ipairs(fallback_ids or {}) do
-			if fb_id ~= primary_id and fb_id ~= "_direct" and fb_id ~= "_blackhole" and fb_id ~= "_default" then
-				local fb_tag = ensure_node_tag(fb_id, nil)
-				if fb_tag and not seen_tags[fb_tag] then
-					valid_tags[#valid_tags + 1] = fb_tag
-					seen_tags[fb_tag] = true
-				end
-			end
-		end
-
-		if not p_tag then
-			if #valid_tags > 0 then
-				if not ctx.no_run and ctx.run_in_global then
-					api.log(string.format("  - [简洁分流] 规则【%s】主节点已失效，自动启用后备节点：%s", rule_label, valid_tags[1]))
-				end
-			else
-				if not ctx.no_run and ctx.run_in_global then
-					api.log(string.format("  - [简洁分流] 规则【%s】所选节点均不可用，安全阻断该规则流量", rule_label))
-				end
-				return "blackhole"
-			end
-		end
-
-		if #valid_tags == 1 then
-			return valid_tags[1]
-		end
-
-		local sig = table.concat(valid_tags, "|")
-		if group_tag_cache[sig] then
-			return group_tag_cache[sig]
-		end
-
-		need_observatory = true
-		group_count = group_count + 1
-		local gid = group_count
-
-		-- Chain from tail to head so valid_tags[1] -> valid_tags[2] -> ... -> valid_tags[N]
-		local next_fallback_tag = valid_tags[#valid_tags]
-		for idx = #valid_tags - 1, 1, -1 do
-			local bal_tag = string.format("splb-%d-%d", gid, idx)
-			local lo_tag = (idx == 1) and string.format("splg-%d", gid) or string.format("splg-%d-%d", gid, idx)
-			table.insert(balancers, {
-				tag = bal_tag,
-				selector = { valid_tags[idx] },
-				fallbackTag = next_fallback_tag,
-				strategy = { type = "random" },
-			})
-			local lo_out = gen_loopback(lo_tag, bal_tag)
-			table.insert(rules, {
-				inboundTag = { lo_out.settings.inboundTag },
-				balancerTag = bal_tag,
-			})
-			next_fallback_tag = lo_out.tag
-		end
-
-		group_tag_cache[sig] = next_fallback_tag
-		return next_fallback_tag
-	end
-
-	local default_node_id = get_effective_default_node(node)
-	local default_outbound_tag = resolve_row_outbound("Default", default_node_id, to_array(node.default_fallback_nodes), node.default_proxy_tag, true) or "direct"
-	local default_fakedns = (inner_fakedns and node.default_fakedns == "1" and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole")
-
-	local row_idx = 0
-	local xray_primary_rules = {}
-	local xray_deferred_geoip_rules = {}
-	local covered_dns_geosite = {}
-
-	api.uci_foreach_c("simple_shunt_rule", function(r)
-		if r.enabled == "0" then return end
-		if not r.node or r.node == "" then return end
-
-		local row_label = r.remarks or r[".name"]
-		if r.invert == "1" then
-			if not ctx.no_run and ctx.run_in_global then
-				api.log(string.format("  - [简洁分流] Xray 核心不支持反转匹配，已跳过规则【%s】", row_label))
-			end
-			return
-		end
-		local parsed_inb = collect_inbounds(r.inbound)
-		local inbound_tags = nil
-		if parsed_inb.has_spec then
-			inbound_tags = {}
-			if parsed_inb.want_tproxy and ctx.redir_port then
-				inbound_tags[#inbound_tags + 1] = "tcp_redir"
-				inbound_tags[#inbound_tags + 1] = "udp_redir"
-			end
-			if parsed_inb.want_socks and ctx.local_socks_port then
-				inbound_tags[#inbound_tags + 1] = "socks-in"
-			end
-			if #inbound_tags == 0 then
-				return
-			end
-		end
-		local parsed_srcs = collect_sources(r.sources, false)
-		if parsed_srcs.had_mac or parsed_srcs.had_hostname then
-			if #parsed_srcs.xray == 0 then
-				if not ctx.no_run and ctx.run_in_global then
-					api.log(string.format("  - [简洁分流] Xray 核心暂不支持按源 MAC / 主机名分流，已跳过规则【%s】", row_label))
-				end
-				return
-			elseif not ctx.no_run and ctx.run_in_global then
-				api.log(string.format("  - [简洁分流] Xray 核心暂不支持源 MAC / 主机名，规则【%s】仅匹配其余源 IP", row_label))
-			end
-		end
-		local has_source = (#parsed_srcs.xray > 0)
-		local out_tag = resolve_row_outbound(row_label, r.node, to_array(r.fallback_nodes), r.proxy_tag, false, r.auto_keyword)
-		if not out_tag then return end
-		if out_tag == "default" then
-			out_tag = default_outbound_tag
-		end
-
-		local domains = {}
-		local ips = {}
-
-		local function collect_xray_rs(raw_val)
-			local spec = parse_ruleset_spec("local", raw_val)
-			if not spec then return end
-			if spec.category == "geosite" and spec.name then
-				domains[#domains + 1] = "geosite:" .. spec.name
-			elseif spec.category == "geoip" and spec.name then
-				ips[#ips + 1] = "geoip:" .. spec.name
-			elseif not ctx.no_run and ctx.run_in_global then
-				api.log(string.format("  - [简洁分流] Xray 核心暂不支持非 Geo 规则集地址，已忽略：%s", raw_val))
-			end
-		end
-
-		for _, ident in ipairs(to_array(r.rule_sets)) do
-			collect_xray_rs(ident)
-		end
-		for _, custom_u in ipairs(to_array(r.rule_set_urls)) do
-			collect_xray_rs(custom_u)
-		end
-
-		local parsed_doms = collect_domains(r.domains)
-		for _, inline_drs in ipairs(parsed_doms.rulesets) do
-			collect_xray_rs(inline_drs)
-		end
-		for _, d in ipairs(parsed_doms.xray) do
-			domains[#domains + 1] = d
-		end
-		local parsed_ips = collect_ips(r.ip_cidrs)
-		for _, inline_irs in ipairs(parsed_ips.rulesets) do
-			collect_xray_rs(inline_irs)
-		end
-		for _, ip in ipairs(parsed_ips.xray) do
-			ips[#ips + 1] = ip
-		end
-
-		local protocols = nil
-		if r.protocol and r.protocol ~= "" then
-			protocols = {}
-			local p_str = type(r.protocol) == "table" and table.concat(r.protocol, " ") or tostring(r.protocol)
-			for w in p_str:gmatch("%S+") do
-				protocols[#protocols + 1] = w
-				if w == "bittorrent" then
-					ctx._has_explicit_bt_rule_xr = true
-				end
-			end
-			if #protocols == 0 then protocols = nil end
-		end
-
-		local port_val = (r.port and api.trim(r.port) ~= "") and api.trim(r.port):gsub(":", "-") or nil
-		local net_val = (r.network and r.network ~= "") and r.network or "tcp,udp"
-
-		if #domains == 0 and #ips == 0 and not inbound_tags and not protocols and not port_val and not has_source then
-			return
-		end
-
-		row_idx = row_idx + 1
-		local base_rule = {
-			ruleTag = row_label,
-			inboundTag = inbound_tags,
-			outboundTag = out_tag,
-			network = net_val,
-			source = has_source and parsed_srcs.xray or nil,
-			port = port_val,
-			protocol = protocols,
-		}
-
-		local xr_tcp_drop = ctx.redir_port and parse_port_intervals(ctx.tcp_proxy_drop_ports) or nil
-		local xr_udp_drop = ctx.redir_port and parse_port_intervals(ctx.udp_proxy_drop_ports) or nil
-		local row_port_ivs = r.port and parse_port_intervals(r.port) or nil
-		local allow_tproxy_drop = (not inbound_tags) or api.is_exist(inbound_tags, "tcp_redir")
-		local function push_xray_rule(tbl, r_obj)
-			if allow_tproxy_drop and r_obj.outboundTag ~= "direct" and r_obj.outboundTag ~= "blackhole" then
-				if xr_tcp_drop and net_val:find("tcp", 1, true) then
-					local iv = intersect_port_intervals(row_port_ivs, xr_tcp_drop)
-					if iv then
-						local dr = api.clone(r_obj)
-						dr.ruleTag = dr.ruleTag .. " DropTCP"
-						dr.outboundTag = "blackhole"
-						dr.inboundTag = { "tcp_redir" }
-						dr.network = "tcp"
-						dr.port = intervals_to_xray(iv)
-						tbl[#tbl + 1] = dr
-					end
-				end
-				if xr_udp_drop and net_val:find("udp", 1, true) then
-					local iv = intersect_port_intervals(row_port_ivs, xr_udp_drop)
-					if iv then
-						local dr = api.clone(r_obj)
-						dr.ruleTag = dr.ruleTag .. " DropUDP"
-						dr.outboundTag = "blackhole"
-						dr.inboundTag = { "udp_redir" }
-						dr.network = "udp"
-						dr.port = intervals_to_xray(iv)
-						tbl[#tbl + 1] = dr
-					end
-				end
-			end
-			tbl[#tbl + 1] = r_obj
-		end
-
-		local inline_ips, deferred_geoips = {}, {}
-		for _, ip_entry in ipairs(ips) do
-			if #domains > 0 and ip_entry:find("^geoip:") then
-				deferred_geoips[#deferred_geoips + 1] = ip_entry
-			else
-				inline_ips[#inline_ips + 1] = ip_entry
-			end
-		end
-
-		if #inline_ips > 0 then
-			local ip_rule = api.clone(base_rule)
-			ip_rule.ruleTag = ip_rule.ruleTag .. " IP"
-			ip_rule.ip = inline_ips
-			push_xray_rule(xray_primary_rules, ip_rule)
-		end
-
-		if #domains > 0 then
-			local d_rule = api.clone(base_rule)
-			d_rule.ruleTag = d_rule.ruleTag .. " Domains"
-			d_rule.domains = domains
-			push_xray_rule(xray_primary_rules, d_rule)
-
-			if not inbound_tags and not protocols and not port_val and not (has_source and (out_tag == "direct" or out_tag == "blackhole")) then
-				table.insert(dns_domain_rules, {
-					shunt_rule_name = "spl-" .. row_idx,
-					outboundTag = out_tag,
-					domain = api.clone(domains),
-					fakedns = (not has_source and inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "blackhole") or nil,
-				})
-				if not has_source then
-					for _, dom_entry in ipairs(domains) do
-						local gname = dom_entry:match("^geosite:(.+)$")
-						if gname then
-							covered_dns_geosite[gname:lower()] = true
-						end
-					end
-			end
-			end
-		end
-
-		if #deferred_geoips > 0 then
-			local g_rule = api.clone(base_rule)
-			g_rule.ruleTag = g_rule.ruleTag .. " GeoIP"
-			g_rule.ip = deferred_geoips
-			push_xray_rule(xray_deferred_geoip_rules, g_rule)
-		end
-
-		if #domains == 0 and #ips == 0 then
-			push_xray_rule(xray_primary_rules, base_rule)
-		end
-	end)
-
-	if not is_returnhome and (api.uci_get_c("@global_forwarding[0]", "webrtc_leak_guard") or "1") == "1"
-		and default_outbound_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "blackhole" then
-		table.insert(rules, {
-			type = "field",
-			network = "udp",
-			port = "3478,5349",
-			outboundTag = default_outbound_tag,
-		})
-	end
-
-	for _, pr in ipairs(xray_primary_rules) do
-		table.insert(rules, pr)
-	end
-	for _, gr in ipairs(xray_deferred_geoip_rules) do
-		table.insert(rules, gr)
-	end
-	local final_outbound_tag = is_returnhome and "direct" or default_outbound_tag
-	if not ctx._has_explicit_bt_rule_xr and not is_returnhome and final_outbound_tag ~= "direct" and final_outbound_tag ~= "blackhole" then
-		local xr_trackers = {}
-		for _, ts in ipairs(PUBLIC_BT_TRACKER_SUFFIXES) do
-			xr_trackers[#xr_trackers + 1] = "domain:" .. ts
-		end
-		table.insert(rules, {
-			type = "field",
-			protocol = { "bittorrent" },
-			outboundTag = "direct",
-		})
-		table.insert(rules, {
-			type = "field",
-			domain = xr_trackers,
-			outboundTag = "direct",
-		})
-	end
-	local final_fakedns = (not is_returnhome) and default_fakedns or false
-
-	if ctx.redir_port and final_outbound_tag ~= "direct" and final_outbound_tag ~= "blackhole" then
-		local xr_tcp_final = intervals_to_xray(parse_port_intervals(ctx.tcp_proxy_drop_ports))
-		local xr_udp_final = intervals_to_xray(parse_port_intervals(ctx.udp_proxy_drop_ports))
-		if xr_tcp_final then
-			table.insert(rules, {
-				ruleTag = "default DropTCP",
-				outboundTag = "blackhole",
-				inboundTag = { "tcp_redir" },
-				network = "tcp",
-				port = xr_tcp_final,
-			})
-		end
-		if xr_udp_final then
-			table.insert(rules, {
-				ruleTag = "default DropUDP",
-				outboundTag = "blackhole",
-				inboundTag = { "udp_redir" },
-				network = "udp",
-				port = xr_udp_final,
-			})
-		end
-	end
-
-	if is_cn_dns_fallback_enabled(node) and final_outbound_tag ~= "direct" and final_outbound_tag ~= "blackhole" then
-		local cn_doms = {}
-		if not covered_dns_geosite["geolocation-cn"] then
-			cn_doms[#cn_doms + 1] = "geosite:geolocation-cn"
-		end
-		if not covered_dns_geosite["cn"] then
-			cn_doms[#cn_doms + 1] = "geosite:cn"
-		end
-		if #cn_doms > 0 then
-			table.insert(dns_domain_rules, {
-				shunt_rule_name = "spl-cn-fallback",
-				outboundTag = "direct",
-				domain = cn_doms,
-			})
-		end
-	end
-
-	return {
-		default_outbound_tag = final_outbound_tag,
-		default_fakedns = final_fakedns,
-		need_observatory = need_observatory,
-		obs_selectors = obs_selectors,
-		health_url = health_url,
-		health_interval = health_interval,
-	}
-end
 
 -- Ensure Global Singleton 'simpleshunt' exists and matches an installed core
 function ensure_singleton_shunt()
 	local uci = api.uci
 	local cfg = api.c_config
 	local changed = false
-	local has_sb = api.finded_com("sing-box")
-	local has_xr = api.finded_com("xray")
-	local fallback_core = (has_sb and "sing-box") or (has_xr and "Xray") or "sing-box"
+	local fallback_core = "sing-box"
 
 	local _seq = 0
 	local function alloc_rule_uid(hint)
@@ -2978,10 +2476,7 @@ function ensure_singleton_shunt()
 	end
 
 	local cur_type = uci:get(cfg, SINGLETON_ID, "type") or fallback_core
-	if cur_type == "sing-box" and not has_sb and has_xr then
-		uci:set(cfg, SINGLETON_ID, "type", "Xray")
-		changed = true
-	elseif cur_type == "Xray" and not has_xr and has_sb then
+	if cur_type ~= "sing-box" then
 		uci:set(cfg, SINGLETON_ID, "type", "sing-box")
 		changed = true
 	end
@@ -3252,10 +2747,10 @@ function build_dns_query_path(map_or_uci)
 	end
 
 	-- 2. Describe Remote DNS
-	local dns_m = get_g("dns_mode") or "sing-box"
+	local dns_m = is_shunt and "sing-box" or (get_g("dns_mode") or "sing-box")
 	local v2_m = get_g("v2ray_dns_mode") or "doh"
 	local remote_addr
-	if dns_m == "sing-box" or dns_m == "xray" then
+	if dns_m ~= "tcp" and dns_m ~= "udp" then
 		if v2_m == "doh" or v2_m == "http3" then
 			local raw_doh = api.trim((get_g("remote_dns_doh") or (is_rh and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")):match("^([^,%s]+)") or "")
 			remote_addr = ((v2_m == "http3") and "H3 " or "") .. raw_doh
@@ -3356,9 +2851,9 @@ function build_dns_query_path(map_or_uci)
 			steps[#steps + 1] = {
 				kind = "direct",
 				badge = i18n.translate("CN Fallback"),
-				scope = "geosite/geolocation-cn & geosite/cn",
+				scope = takeover and "geosite/cn + evaluate & match_response (geoip/cn)" or "geosite/geolocation-cn & geosite/cn",
 				server = direct_addr,
-				note = i18n.translate("Nearest domestic CDN · Zero pollution leak"),
+				note = takeover and i18n.translate("Sing-Box 1.14 native response match · Nearest domestic CDN") or i18n.translate("Nearest domestic CDN · Zero pollution leak"),
 			}
 		end
 

@@ -1,7 +1,13 @@
 {
 	"luci-app-sidestore-loopback": {
-		"description": "Grant access to SideStore Loopback config",
+		"description": "Grant access to SideStore Loopback settings and status",
 		"read": {
+			"ubus": {
+				"file": [ "exec" ]
+			},
+			"file": {
+				"/usr/sbin/nft -n list chain ip sidestore prerouting": [ "exec" ]
+			},
 			"uci": [ "sidestore_loopback" ]
 		},
 		"write": {

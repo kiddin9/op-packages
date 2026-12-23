@@ -1,6 +1,6 @@
 <%
 local api = require "luci.kwall.api"
-local has_shunt_core = (api.finded_com("sing-box") or api.finded_com("xray")) and true or false
+local has_shunt_core = api.finded_com("sing-box") and true or false
 -%>
 <style>
 	.kw-mode-grid {

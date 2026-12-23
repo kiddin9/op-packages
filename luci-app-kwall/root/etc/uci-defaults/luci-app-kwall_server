@@ -17,7 +17,9 @@ if [ -e "/etc/config/ucitrack" ]; then
 EOF
 fi
 
-[ -s "/etc/config/kwall_server" ] || printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
+if [ ! -s "/etc/config/kwall_server" ]; then
+	printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
+fi
 
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache/

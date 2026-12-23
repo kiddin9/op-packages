@@ -677,7 +677,6 @@ end
 			<div class="pw-ctrl-actions">
 				<input id="pw_quick_toggle_btn" class="btn cbi-button <%=init_enabled and 'cbi-button-remove' or 'cbi-button-apply'%>" type="button" onclick="pwQuickToggle()" value="<%=init_enabled and translate('Pause Service') or translate('Start Now')%>" />
 				<input id="pw_quick_restart_btn" class="btn cbi-button cbi-button-reload" type="button" style="<%=init_enabled and '' or 'display:none;'%>" onclick="pwQuickRestart(this)" value="<%:Restart Service%>" />
-				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="location.href='<%=api.url('log')%>'" value="<%:Connections & Diagnostics%>" />
 				<input class="btn cbi-button cbi-button-add" type="button" onclick="pwToggleQuickSetup()" value="<%:Quick Import%>" />
 			</div>
 		</div>

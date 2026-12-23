@@ -47,7 +47,6 @@ local gfwlist_update = "0"
 local chnroute_update = "0"
 local chnroute6_update = "0"
 local chnlist_update = "0"
-local geoip_update = "0"
 local geosite_update = "0"
 
 local excluded_domain = {"apple.com","sina.cn","sina.com.cn","baidu.com","byr.cn","jlike.com","weibo.com","zhongsou.com","youdao.com","sogou.com","so.com","soso.com","aliyun.com","taobao.com","jd.com","qq.com","bing.com"}
@@ -81,14 +80,12 @@ local gfwlist_url = to_url_list(uci_get("@global_rules[0]", "gfwlist_url"), {"ht
 local chnroute_url = to_url_list(uci_get("@global_rules[0]", "chnroute_url"), {"https://ispip.clang.cn/all_cn.txt", "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt"})
 local chnroute6_url = to_url_list(uci_get("@global_rules[0]", "chnroute6_url"), {"https://ispip.clang.cn/all_cn_ipv6.txt", "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt"})
 local chnlist_url = to_url_list(uci_get("@global_rules[0]", "chnlist_url"), {"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt", "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt"})
-local geoip_url = uci_get("@global_rules[0]", "geoip_url") or "https://github.com/Loyalsoldier/geoip/releases/latest/download/geoip.dat"
 local geosite_url = uci_get("@global_rules[0]", "geosite_url") or "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
 local asset_location = uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
 asset_location = asset_location:match("/$") and asset_location or (asset_location .. "/")
 local backup_path = "/tmp/kwall_bak_v2ray/"
 local is_auto_sync = (arg3 == "auto_sync")
 local boot_socks = api.trim(os.getenv("KWALL_BOOT_SOCKS") or "")
-local has_xray = api.finded_com("xray") ~= nil
 
 local is_manual_session = (arg3 == "manual")
 local rule_manual_log = api.CACHE_PATH .. "/rule_manual.log"
@@ -818,10 +815,6 @@ local function fetch_chnlist()
 	fetch_rule("chnlist","domain",chnlist_url,false)
 end
 
-local function fetch_geoip()
-	fetch_geofile("geoip.dat","geoip",geoip_url)
-end
-
 local function fetch_geosite()
 	fetch_geofile("geosite.dat","geosite",geosite_url)
 end
@@ -840,9 +833,6 @@ if arg2 then
 		if w == "chnlist" then
 			chnlist_update = "1"
 		end
-		if w == "geoip" then
-			geoip_update = "1"
-		end
 		if w == "geosite" then
 			geosite_update = "1"
 		end
@@ -852,10 +842,9 @@ else
 	chnroute_update = uci_get("@global_rules[0]", "chnroute_update") or "1"
 	chnroute6_update = uci_get("@global_rules[0]", "chnroute6_update") or "1"
 	chnlist_update = uci_get("@global_rules[0]", "chnlist_update") or "1"
-	geoip_update = has_xray and (uci_get("@global_rules[0]", "geoip_update") or "0") or "0"
 	geosite_update = uci_get("@global_rules[0]", "geosite_update") or "0"
 end
-if gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geoip_update == "0" and geosite_update == "0" then
+if gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geosite_update == "0" then
 	append_rule_log("未勾选需要更新的规则项。")
 	write_rule_state("warn")
 	update_lock:close()
@@ -892,12 +881,6 @@ if chnlist_update == "1" then
 	safe_call(fetch_chnlist, "更新chnlist发生错误...")
 end
 
-if geoip_update == "1" then
-	log("geoip 开始更新...")
-	safe_call(fetch_geoip, "更新geoip发生错误...")
-	remove_tmp_geofile("geoip")
-end
-
 if geosite_update == "1" then
 	log("geosite 开始更新...")
 	safe_call(fetch_geosite, "更新geosite发生错误...")
@@ -921,7 +904,6 @@ local function inspect_runtime_rule_consumers()
 	local global_en = (uci_get("@global[0]", "enabled") == "1")
 	local any_socks_en = false
 	local uses_legacy_lists = false
-	local uses_xray_geodat = false
 	local uses_hybrid_geosite = false
 
 	local function check_node_id(nid, is_transparent)
@@ -932,9 +914,6 @@ local function inspect_runtime_rule_consumers()
 		end
 		if type(n) ~= "table" then return end
 		if n.protocol == "_shunt" then
-			if n.type == "Xray" then
-				uses_xray_geodat = true
-			end
 			if is_transparent and n.simple_takeover == "0" then
 				uses_legacy_lists = true
 				uses_hybrid_geosite = true
@@ -960,7 +939,6 @@ local function inspect_runtime_rule_consumers()
 	return {
 		service_active = global_en or any_socks_en or live_cache,
 		uses_legacy_lists = uses_legacy_lists,
-		uses_xray_geodat = uses_xray_geodat,
 		uses_chinadns_geosite = uses_hybrid_geosite or (uses_legacy_lists and custom_lists_reference_geosite()),
 	}
 end
@@ -996,9 +974,6 @@ if reboot == 1 and not is_auto_sync then
 	local rt = inspect_runtime_rule_consumers()
 	local need_dns_or_core_reload = false
 	if rt.uses_legacy_lists and (changed_rules.gfwlist or changed_rules.chnlist) then
-		need_dns_or_core_reload = true
-	end
-	if rt.uses_xray_geodat and (changed_rules.geoip or changed_rules.geosite) then
 		need_dns_or_core_reload = true
 	end
 	if rt.uses_chinadns_geosite and changed_rules.geosite then

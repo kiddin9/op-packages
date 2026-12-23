@@ -2,11 +2,8 @@ local api = require "luci.kwall.api"
 api.set_default_cbi()
 
 local has_singbox = api.finded_com("sing-box")
-local has_xray = api.finded_com("xray")
 local has_hysteria2 = api.finded_com("hysteria")
-local xray_version = api.get_app_version("xray")
-local xray_has_hy2 = has_xray and api.compare_versions(xray_version, ">=", "26.1.13")
-local multi_core = (has_singbox and has_xray) or ((has_singbox or has_xray) and has_hysteria2)
+local multi_core = (has_singbox and has_hysteria2) and true or false
 
 local function has_nonempty_list(val)
 	if type(val) == "table" then
@@ -49,8 +46,6 @@ local function sync_global_core_fields(map_obj, sec_id, core_val)
 	end
 	if core_val == "sing-box" and has_singbox then
 		map_obj:set(sec_id, "hysteria2_type", "sing-box")
-	elseif core_val == "xray" and xray_has_hy2 then
-		map_obj:set(sec_id, "hysteria2_type", "xray")
 	else
 		map_obj:del(sec_id, "hysteria2_type")
 	end
@@ -216,7 +211,7 @@ o.write = function(self, section, value)
 			if e["group"] and e["group"]:lower() == old:lower() then
 				m:set(e[".name"], "group", value)
 			end
-			if e["protocol"] and (e["protocol"] == "_balancing" or e["protocol"] == "_urltest") and e["node_group"] then
+			if e["protocol"] == "_urltest" and e["node_group"] then
 				local gs = rename_encoded_groups(e["node_group"])
 				if gs then m:set(e[".name"], "node_group", gs) end
 			end
@@ -374,9 +369,6 @@ if multi_core then
 	o:value("", translate("Auto"))
 	if has_singbox then
 		o:value("sing-box", "Sing-Box")
-	end
-	if has_xray then
-		o:value("xray", "Xray")
 	end
 	o.cfgvalue = function(self, section)
 		return detect_global_core_pref(m, section)

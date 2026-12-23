@@ -1,4 +1,4 @@
-if not api.finded_com("sing-box") and not api.finded_com("xray") then
+if not api.finded_com("sing-box") then
 	return
 end
 

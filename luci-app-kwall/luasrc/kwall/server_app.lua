@@ -85,20 +85,7 @@ local function start()
 			local config_file = CONFIG_PATH .. "/" .. id .. ".json"
 			local udp_forward = 1
 			local type = server.type or ""
-			if type == "Xray" then
-				if server.custom == "1" and server.config_str then
-					config = jsonc.parse(api.base64Decode(server.config_str))
-					if log_path then
-						if not config.log then
-							config.log = {}
-						end
-						config.log.loglevel = server.loglevel
-					end
-				else
-					config = require(require_dir .. "util_xray").gen_config_server(server)
-				end
-				bin = ln_run(api.get_app_path("xray"), "xray", "run -c " .. config_file, log_path)
-			elseif type == "sing-box" then
+			if type == "sing-box" then
 				local sb_ok, sb_ver = api.check_singbox_version()
 				if not sb_ok then
 					log(string.format("错误：%s 启动失败 — 当前 Sing-Box 版本 (%s) 低于最低支持基线 %s+，请升级 Sing-Box 核心！", remarks or id, (sb_ver ~= "" and sb_ver or "未知"), api.SINGBOX_MIN_VERSION))

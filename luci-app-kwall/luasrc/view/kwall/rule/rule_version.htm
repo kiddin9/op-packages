@@ -2,8 +2,6 @@
 local map = self.map
 local api = map.api
 local fs = api.fs
-local has_xray = api.finded_com("xray")
-local has_old_geoip = has_xray and fs.access("/tmp/kwall_bak_v2ray/geoip.dat")
 local has_old_geosite = fs.access("/tmp/kwall_bak_v2ray/geosite.dat")
 local geo_dir = ((api.uci_get_c("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"):gsub("/+$", "")) .. "/"
 
@@ -51,12 +49,7 @@ local rule_items = {
 	{ key = "chnroute", label = "China IPv4 (chnroute)", info = inspect_rule_file("/usr/share/kwall/rules/chnroute", false) },
 	{ key = "chnroute6", label = "China IPv6 (chnroute6)", info = inspect_rule_file("/usr/share/kwall/rules/chnroute6", false) },
 }
-if has_xray then
-	rule_items[#rule_items + 1] = { key = "geoip", label = "Xray GeoIP (geoip.dat)", info = inspect_rule_file(geo_dir .. "geoip.dat", true) }
-end
-local geosite_label = has_xray
-	and "Geosite (geosite.dat)"
-	or ("Geosite (geosite.dat · " .. translate("for geosite: tag expansion") .. ")")
+local geosite_label = "Geosite (geosite.dat · " .. translate("for geosite: tag expansion") .. ")"
 rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = inspect_rule_file(geo_dir .. "geosite.dat", true) }
 -%>
 
@@ -302,7 +295,7 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 
 		document.addEventListener('DOMContentLoaded', function () {
 			var flags = [
-				"gfwlist_update","chnroute_update","chnroute6_update","chnlist_update",<% if has_xray then %>"geoip_update",<% end %>"geosite_update"
+				"gfwlist_update","chnroute_update","chnroute6_update","chnlist_update","geosite_update"
 			];
 			var bindFlags = function() {
 				var allBound = true;

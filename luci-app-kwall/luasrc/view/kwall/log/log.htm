@@ -2,8 +2,7 @@
 local api = require "luci.kwall.api"
 local section_tag = api.is_js_luci() and "div" or "fieldset"
 local has_singbox = api.finded_com("sing-box")
-local has_xray = api.finded_com("xray")
-local core_label = (has_singbox and has_xray) and "Sing-Box / Xray" or (has_singbox and "Sing-Box" or (has_xray and "Xray" or translate("Node")))
+local core_label = has_singbox and "Sing-Box" or translate("Node")
 local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>

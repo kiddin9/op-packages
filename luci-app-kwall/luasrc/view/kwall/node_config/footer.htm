@@ -34,7 +34,7 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 		<div class="pw-json-preview-head">
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
 				<span style="font-weight:700;font-size:13.5px;">{ } <%:Live Core Outbound JSON Preview%></span>
-				<span id="pw_ob_core_badge" class="pw-pill pw-pill-slate" style="font-size:11.5px;">Sing-Box / Xray</span>
+				<span id="pw_ob_core_badge" class="pw-pill pw-pill-slate" style="font-size:11.5px;">Sing-Box</span>
 				<span style="font-size:12px;opacity:0.75;"><%:Verify exact TLS, ECH, SPKI pinning, transport, or QUIC outbound parameters in real time before saving%></span>
 			</div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
@@ -62,7 +62,6 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 		let optPrefix = "";
 		let stripPrefix = false;
 		if (curType === "sing-box") { optPrefix = "singbox_"; stripPrefix = true; }
-		else if (curType === "Xray") { optPrefix = "xray_"; stripPrefix = true; }
 		else if (curType === "Hysteria2") { optPrefix = "hysteria2_"; stripPrefix = false; }
 		else if (curType === "Socks") { optPrefix = "socks_"; stripPrefix = true; }
 		else if (curType === "Naiveproxy") { optPrefix = "naive_"; stripPrefix = true; }

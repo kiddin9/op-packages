@@ -268,9 +268,6 @@ msgstr "拖动调整顺序"
 msgid "Type"
 msgstr "类型"
 
-msgid "_balancing"
-msgstr "负载均衡"
-
 msgid "_shunt"
 msgstr "分流"
 
@@ -1870,9 +1867,6 @@ msgstr "去订阅 / 导入节点"
 msgid "Shunt Core"
 msgstr "分流核心"
 
-msgid "Sing-Box supports automatic remote .srs rule-set caching and native fallback groups; Xray uses local GeoIP/GeoSite files."
-msgstr "Sing-Box 支持自动拉取并缓存远程 .srs 规则集与原生故障回退组；Xray 使用本地 GeoIP/GeoSite 规则库。"
-
 msgid "Using Simple Shunt Mode"
 msgstr "正在使用简洁分流模式"
 
@@ -2215,9 +2209,6 @@ msgstr "分流参数"
 msgid "Auto Follow Core (Recommended)"
 msgstr "自动跟随核心（推荐）"
 
-msgid "Auto-matches the active proxy node's core (Sing-Box / Xray) by default. Override only if you need a fixed DNS engine or legacy TCP/UDP port-53 forwarding."
-msgstr "默认自动匹配当前代理节点所使用的核心（Sing-Box / Xray），无需手动切换；仅在需要强制指定解析引擎或使用传统 TCP/UDP 53 端口直发时修改。"
-
 msgid "Also Enable Socks Main Switch"
 msgstr "同步开启「Socks」总开关"
 
@@ -2449,9 +2440,6 @@ msgstr "同时支持直接粘贴 'geoip:代码' 以及 'rule-set:remote:https://
 msgid "No Shunt Core Detected"
 msgstr "未检测到分流核心组件"
 
-msgid "Simple Shunt requires Sing-Box or Xray. Install either core component first to enable rule-based traffic and DNS shunting."
-msgstr "简洁分流依赖 Sing-Box 或 Xray 核心组件，请先安装其中任意一种核心以启用基于规则的流量与 DNS 分流。"
-
 msgid "%d / %d rules enabled"
 msgstr "已启用 %d / %d 条规则"
 
@@ -2539,14 +2527,8 @@ msgstr "中国大陆域名与 IP 经回国节点与国内 DNS 解析访问，海
 msgid "Custom Direct / Proxy / Block lists in Rule Manage remain active automatically in all presets."
 msgstr "「规则管理」中的自定义直连、代理与屏蔽列表在所有预设模式下均自动常驻生效。"
 
-msgid "Effective only under single-process native Sing-Box/Xray takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active."
-msgstr "仅在单进程原生 Sing-Box / Xray 接管下生效；开启「智能优选」或使用跨进程代理时将自动回退为真实远程 DNS 解析以避免虚地址黑洞。"
-
 msgid "Hybrid Shunt"
 msgstr "混合分流"
-
-msgid "Recommended. Let Sing-Box/Xray handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."
-msgstr "推荐保持开启，由 Sing-Box/Xray 核心完全按简洁分流表统一接管流量与 DNS。取消勾选则进入混合分流模式（前置生效“基本设置”分流预设与“规则管理”自定义直连/代理/屏蔽列表）。"
 
 msgid "Remote DNS (DoT)"
 msgstr "远程 DNS (DoT)"
@@ -2635,9 +2617,6 @@ msgstr "附加增补"
 msgid "Multiple sources merge and deduplicate automatically. Keep at least one [Main List] when adding [Add-on] items."
 msgstr "多条源地址会自动合并去重；添加 [附加增补] 子集时请务必同时保留至少一条 [主列表]。"
 
-msgid "Used by Xray routing and ChinaDNS-NG geosite: tag expansion."
-msgstr "供 Xray 路由分流及 ChinaDNS-NG 的 geosite: 域名标签展开共同使用。"
-
 msgid "Used to expand geosite: tags in Custom Rule Lists and Simple Shunt Hybrid Mode."
 msgstr "供“自定义规则列表”与简洁分流混合模式中的 geosite: 域名标签展开使用。"
 
@@ -2709,9 +2688,6 @@ msgstr "已选 %d 项"
 
 msgid "Mixed Port (SOCKS5 + HTTP)"
 msgstr "混合端口 (Mixed: SOCKS5 + HTTP)"
-
-msgid "Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box & Xray nodes)."
-msgstr "在上方同一监听端口同时支持 SOCKS5（含 UDP）与 HTTP/HTTPS 代理请求（Sing-Box 与 Xray 节点下自动生效）。"
 
 msgid "Separate HTTP Port"
 msgstr "额外独立 HTTP 端口"
@@ -2832,9 +2808,6 @@ msgstr "展开探测周期与核心策略选项"
 
 msgid "Hide Probe & Core Strategy Options"
 msgstr "收起探测周期与核心策略选项"
-
-msgid "Automatically filters options for the selected core (Sing-Box failback tolerance or Xray domain strategy)."
-msgstr "自动按当前所选分流核心过滤专属参数（Sing-Box 回切容忍度，或 Xray 域名解析策略）。"
 
 msgid "Save & Enable Smart Optimal"
 msgstr "保存并启用智能优选"
@@ -3529,9 +3502,6 @@ msgstr "实测落地地区"
 msgid "Live Core Outbound JSON Preview"
 msgstr "核心出站 JSON 实时预览"
 
-msgid "Verify exact TLS, ECH, SPKI pinning, transport, or QUIC outbound parameters in real time before saving"
-msgstr "保存前实时核验当前节点生成的 Sing-Box / Xray 完整出站配置（TLS / ECH / 公钥指纹 / 传输层 / QUIC 参数）"
-
 msgid "Copy JSON"
 msgstr "复制 JSON"
 
@@ -3673,9 +3643,6 @@ msgstr "请查看核心日志或点击重启服务。"
 msgid "Check Match"
 msgstr "试一试"
 
-msgid "Check whether the selected node has invalid TLS/transport parameters or upgrade Sing-Box / Xray to the recommended version."
-msgstr "请检查所选节点的 TLS/传输参数是否合法，或在组件更新中升级 Sing-Box / Xray 至推荐版本。"
-
 msgid "Click 'Restart Service' or run 'One-Click Fault Attribution' in Connections & Diagnostics to inspect the cause."
 msgstr "请点击「重启服务」，或前往「连接与诊断」运行「一键故障定责」定位具体原因。"
 
@@ -3762,9 +3729,6 @@ msgstr "请安装 kmod-tun 内核模块，或在「转发配置」中切换回�
 
 msgid "Install sing-box or check Component Binary Paths in 'System & Advanced -> App Update'."
 msgstr "请安装 sing-box，或在「系统与高级 -> 组件更新」检查组件二进制路径。"
-
-msgid "Install xray-core or switch node type to Sing-Box."
-msgstr "请安装 xray-core，或将节点类型切换为 Sing-Box。"
 
 msgid "Keep"
 msgstr "保留"
@@ -3963,9 +3927,6 @@ msgstr "物理 WAN、核心进程、分流 DNS、透明防火墙及海外代理�
 
 msgid "WebRTC Leak Protection"
 msgstr "WebRTC 真实 IP 防泄露"
-
-msgid "Xray Core Binary Missing"
-msgstr "未检测到 Xray 核心程序"
 
 msgid "e.g. api.openai.com or bilibili.com (zero network packets)"
 msgstr "输入网址或 IP（如 api.openai.com，零网络请求秒级推演）"
@@ -4170,9 +4131,6 @@ msgstr "经由该节点 / 链路的代理握手超时。"
 
 msgid "Temporary core failed to start; check TLS / protocol / port fields."
 msgstr "临时测试核心启动失败，请检查协议、端口或 TLS 参数是否填写完整。"
-
-msgid "Pre-save live chain testing supports Sing-Box and Xray nodes."
-msgstr "保存前实时节点 / 链式代理实测支持 Sing-Box 与 Xray 节点。"
 
 msgid "Select a Preproxy Node first."
 msgstr "请先选择前置代理节点。"
@@ -4680,3 +4638,63 @@ msgstr "内核直通中"
 
 msgid "Control whether LAN client devices enter transparent proxy. To allow only specific devices while keeping all others 100% direct in kernel, keep this enabled and switch to Whitelist Proxy Mode in Device Access Control."
 msgstr "控制局域网客户端设备是否启用透明代理。若只需让指定设备走代理、其余设备 100% 内核直通，请保持此项开启并前往「设备访问控制」切换为白名单代理模式。"
+
+msgid "Sing-Box 1.14 native response match · Nearest domestic CDN"
+msgstr "Sing-Box 1.14 原生响应 IP 匹配 · 国内就近 CDN 解析"
+
+msgid "OpenWrt Package"
+msgstr "OpenWrt 软件包"
+
+msgid "Force Reinstall"
+msgstr "强制重装"
+
+msgid "Updating via package manager..."
+msgstr "正在通过软件包管理器更新..."
+
+msgid "Standard Edition"
+msgstr "标准版核心"
+
+msgid "Install sing-box-extended package to enable XHTTP, mKCP, VLESS Encryption and Rmux"
+msgstr "安装 sing-box-extended 软件包即可启用 XHTTP、mKCP、VLESS 加密与 Rmux"
+
+msgid "OpenWrt package manager (opkg / apk) not found."
+msgstr "未检测到 OpenWrt 软件包管理器 (opkg / apk)。"
+
+msgid "Failed to refresh OpenWrt package feeds: "
+msgstr "刷新 OpenWrt 软件源失败："
+
+msgid "Package %s was not found in current OpenWrt feeds."
+msgstr "当前 OpenWrt 软件源中未找到软件包 %s。"
+
+msgid "OpenWrt package update failed: "
+msgstr "OpenWrt 软件包更新失败："
+
+msgid "Simple Shunt requires Sing-Box (>= 1.14.0). Install Sing-Box first to enable rule-based traffic and DNS shunting."
+msgstr "简洁分流需要 Sing-Box (>= 1.14.0) 核心，请先安装 Sing-Box 以启用规则流量与 DNS 分流。"
+
+msgid "Recommended. Let Sing-Box handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."
+msgstr "推荐开启。由 Sing-Box 按简洁分流表统一接管流量与 DNS 分流；取消勾选则切换为混合兼容模式（前置叠加基础设置分流预设及规则管理自定义直连/代理/屏蔽列表）。"
+
+msgid "Configure health probe intervals and automatic failback tolerance thresholds."
+msgstr "配置健康探测周期与故障恢复自动回切容差阈值。"
+
+msgid "Uses Sing-Box encrypted DNS engine by default. Override only if you need legacy TCP/UDP port-53 forwarding."
+msgstr "默认使用 Sing-Box 加密 DNS 解析引擎；仅在需要传统 53 端口明文 TCP/UDP 转发时手动覆盖。"
+
+msgid "Effective only under single-process native Sing-Box takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active."
+msgstr "仅在单进程 Sing-Box 原生接管下生效；启用智能优选或跨进程代理时将自动回退为真实远程 DNS 解析。"
+
+msgid "Pre-save live chain testing supports Sing-Box nodes."
+msgstr "保存前实时链式连通性测试仅支持 Sing-Box 节点。"
+
+msgid "Chained proxy works with Sing-Box nodes.<br>You can only use manual or imported nodes as chained nodes."
+msgstr "链式代理支持 Sing-Box 节点。<br>仅可使用手动添加或导入的节点作为前置/落地节点。"
+
+msgid "Accept both SOCKS5 (with UDP) and HTTP/HTTPS requests on the single listen port above (automatically active on Sing-Box nodes)."
+msgstr "在上方同一监听端口同时接收 SOCKS5（含 UDP）与 HTTP/HTTPS 代理请求（Sing-Box 节点自动生效）。"
+
+msgid "Check whether the selected node has invalid TLS/transport parameters or install sing-box-extended (>= 1.14.0)."
+msgstr "请检查所选节点的 TLS / 传输层参数是否正确，或安装更新至 sing-box-extended (>= 1.14.0)。"
+
+msgid "Enable hybrid post-quantum key exchange (X25519MLKEM768) for REALITY servers."
+msgstr "启用 REALITY 服务端混合后量子密钥交换（X25519MLKEM768）。"

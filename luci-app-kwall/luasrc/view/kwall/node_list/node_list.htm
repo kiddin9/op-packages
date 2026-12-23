@@ -1884,12 +1884,10 @@ tr.pw-row-hidden {
 		let remarks = escape_html(o["remarks"] || "");
 		let type = o["type"] || "";
 		str += "<input type='hidden' id='cbid.<%=appname%>." + o[".name"] + ".type' value='" + escape_html(type) + "'/>";
-		if (type == "sing-box" || type == "Xray") {
+		if (type == "sing-box") {
 			let protocol = o["protocol"]
 			let p = "";
-			if (protocol == "_balancing") {
-				p = "<%:Balancing%>";
-			} else if (protocol == "_urltest") {
+			if (protocol == "_urltest") {
 				p = "URLTest";
 			} else if (protocol == "_iface") {
 				p = "<%:Interface%>";
@@ -2027,7 +2025,7 @@ tr.pw-row-hidden {
 					} else {
 						innerHTML = innerHTML.split("{{tcping}}").join('<span class="ping" cbiid="{{id}}">---</span>');
 					}
-					let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_balancing" || o["protocol"] === "_iface");
+					let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_iface");
 					if ((o["address"] && _port) || _is_virtual_testable) {
 						innerHTML = innerHTML.split("{{url_test}}").join('<span class="ping"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:urltest_node(\'{{id}}\', this)" title="<%:HTTP request latency, for reference only%>"><%:Test%></a></span>');
 					} else {
@@ -2475,7 +2473,7 @@ tr.pw-row-hidden {
 		}
 		var proto = String(obj.protocol || "");
 		if (proto.indexOf("_") === 0) {
-			// Virtual composite nodes (_shunt / _urltest / _balancing / _iface) open full config directly with state memory
+			// Virtual composite nodes (_shunt / _urltest / _iface) open full config directly with state memory
 			window.pwSaveNodeListReturnState(nid);
 			window.location.href = '<%=api.url("node_config")%>/' + encodeURIComponent(nid);
 			return;
@@ -2498,10 +2496,10 @@ tr.pw-row-hidden {
 			}).join("");
 		}
 
-		// Populate chain proxy hop candidate selector (Sing-Box / Xray normal nodes excluding self & chained loops)
+		// Populate chain proxy hop candidate selector (Sing-Box normal nodes excluding self & chained loops)
 		var coreType = String(obj.type || "");
 		var chainWrap = document.getElementById("pw_nqd_chain_wrap");
-		if (coreType === "sing-box" || coreType === "Xray") {
+		if (coreType === "sing-box") {
 			chainWrap.style.display = "flex";
 			var hopSel = document.getElementById("pw_nqd_hop_node");
 			var opts = ['<option value="">-- <%:Please choose%> --</option>'];

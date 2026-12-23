@@ -708,10 +708,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			"health_check_interval", "failback_tolerance",
 			"_div_spl_rs", "ruleset_url_base", "ruleset_update_interval"
 		];
-		const XRAY_ONLY_OPTS = {
-			domainStrategy: true,
-			domainMatcher: true
-		};
+
 		const SINGBOX_ONLY_OPTS = {
 			failback_tolerance: true,
 			_div_spl_rs: true,
@@ -829,8 +826,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		}
 
 		function syncSimpleHeaderDepends() {
-			const curCore = readCbiValue("<%=section_id%>", "type", INIT_CORE_TYPE) || INIT_CORE_TYPE;
-			const isXray = (curCore === "Xray");
 			const defVal = readCbiValue("<%=section_id%>", "default_node", "_direct") || "_direct";
 			const isProxyDef = !isSpecialShuntTarget(defVal, false);
 			const isFakeOn = readCbiChecked("<%=section_id%>", "fakedns", false);
@@ -854,16 +849,12 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				const row = findSimpleRow(opt);
 				if (!row) return;
 				let hide = false;
-				if (XRAY_ONLY_OPTS[opt] && !isXray) {
-					hide = true;
-				} else if (SINGBOX_ONLY_OPTS[opt] && isXray) {
-					hide = true;
-				} else if (opt === "default_fakedns") {
+				if (opt === "default_fakedns") {
 					hide = !(isProxyDef && isFakeOn);
 				} else if (opt === "simple_kernel_bypass") {
 					hide = !isTakeoverOn;
 				} else if (opt === "ruleset_update_interval") {
-					hide = (isXray || isLocalRs);
+					hide = isLocalRs;
 				}
 				row.classList.toggle("shunt_hidden", hide);
 				row.style.display = hide ? "none" : "";

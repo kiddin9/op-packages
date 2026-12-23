@@ -31,15 +31,12 @@ local function update_config()
 			for k, v in pairs(data_t) do
 				uci_set(id, k, v)
 			end
-			if data_t.type and uci_get("@global[0]", "node") == id and uci_get(id, "protocol") == "_shunt" then
-				local new_dns_mode = (data_t.type == "Xray") and "xray" or "sing-box"
-				if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
-					uci_set("@global[0]", "dns_mode", new_dns_mode)
+			if uci_get("@global[0]", "node") == id and uci_get(id, "protocol") == "_shunt" then
+				if uci_get("@global[0]", "dns_mode") ~= "sing-box" then
+					uci_set("@global[0]", "dns_mode", "sing-box")
 					local cur_dm = uci_get("@global[0]", "v2ray_dns_mode")
-					if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+					if not cur_dm or cur_dm == "" then
 						uci_set("@global[0]", "v2ray_dns_mode", "doh")
-					elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
-						uci_set("@global[0]", "v2ray_dns_mode", "tcp")
 					end
 					if not uci_get("@global[0]", "remote_dns_doh") then
 						uci_set("@global[0]", "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")
@@ -133,7 +130,7 @@ end
 
 local function rollback_rules()
 	local arg_type = http.formvalue("type")
-	if arg_type ~= "geoip" and arg_type ~= "geosite" then
+	if arg_type ~= "geosite" then
 		http_write_json_error()
 		return
 	end
@@ -202,7 +199,9 @@ end
 local function com_update(comname)
 	local json = nil
 	local task = http.formvalue("task")
-	if task == "progress" then
+	if task == "pkg_upgrade" then
+		json = api.to_pkg_update(comname, http.formvalue("force"))
+	elseif task == "progress" then
 		json = api.to_download_progress(comname, http.formvalue("id"), http.formvalue("total_size"))
 	elseif task == "extract" then
 		json = api.to_extract(comname, http.formvalue("file"), http.formvalue("subfix"))
@@ -351,7 +350,7 @@ local function classify_uci_block(b)
 	elseif b.stype == "simple_shunt_rule" or b.stype == "lan_acl" then
 		return "shunt_rules"
 	else
-		-- global, global_forwarding, global_subscribe, global_rules, global_delay, global_singbox, global_xray, global_other, global_app, socks
+		-- global, global_forwarding, global_subscribe, global_rules, global_delay, global_singbox, global_other, global_app, socks
 		return "dns_system"
 	end
 end

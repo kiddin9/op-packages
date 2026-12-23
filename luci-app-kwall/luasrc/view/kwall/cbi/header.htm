@@ -2,7 +2,7 @@
 local map = self.map
 local api = map.api
 local _pw_ver = pcdata(api.get_version())
-local _shunt_parent = (api.finded_com("sing-box") or api.finded_com("xray")) and "simple_shunt" or "rule"
+local _shunt_parent = api.finded_com("sing-box") and "simple_shunt" or "rule"
 local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 -%>
 <!-- map header -->

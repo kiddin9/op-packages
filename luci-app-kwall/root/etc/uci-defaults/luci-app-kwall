@@ -35,12 +35,7 @@ uci commit firewall
 if [ ! -s "/etc/config/kwall" ]; then
 	cp -f /usr/share/kwall/0_default_config /etc/config/kwall
 	if [ ! -x "$(command -v sing-box)" ]; then
-		if [ -x "$(command -v xray)" ]; then
-			uci -q set kwall.@global[0].dns_mode='xray'
-			uci -q set kwall.simpleshunt.type='Xray'
-		else
-			uci -q set kwall.@global[0].dns_mode='tcp'
-		fi
+		uci -q set kwall.@global[0].dns_mode='tcp'
 		uci -q commit kwall
 	fi
 fi

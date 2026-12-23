@@ -32,11 +32,13 @@ local ss_method_old_list = {
 }
 
 local security_list = { "none", "auto", "aes-128-gcm", "chacha20-poly1305", "zero" }
+local header_type_list = { "none", "srtp", "utp", "wechat-video", "dtls", "wireguard", "dns" }
 
 local singbox_tags = api.get_singbox_tags()
 
 local sb_ver_ok, singbox_version = api.check_singbox_version()
 local version_ge_1_15_0 = sb_ver_ok and api.compare_versions(singbox_version, ">=", "1.15.0") or false
+local is_sb_extended = api.is_singbox_extended(singbox_version)
 if not sb_ver_ok then
 	s1.description = api.get_singbox_version_alert_html()
 end
@@ -288,11 +290,20 @@ o = s:option(Flag, "authenticated_length", "authenticated_length", translate("Pr
 o.default = "0"
 o:depends({ protocol = "vmess" })
 
+o = s:option(Value, "encryption", translate("Encrypt Method") .. " (encryption)")
+o.default = "none"
+o.placeholder = "none"
+o:depends({ protocol = "vless" })
+o.validate = function(self, value)
+	value = api.trim(value or "")
+	return (value == "" and "none" or value)
+end
+
 o = s:option(ListValue, "flow", translate("flow"))
 o.default = ""
 o:value("", translate("Disable"))
 o:value("xtls-rprx-vision")
-o:depends({ protocol = "vless", tls = true })
+o:depends({ protocol = "vless" })
 
 if singbox_tags:find("with_quic") then
 	o = s:option(Value, "hysteria_hop", translate("Port hopping range"))
@@ -671,10 +682,19 @@ if singbox_tags:find("with_utls") then
 
 	o = s:option(Value, "reality_shortId", translate("Short Id"))
 	o:depends({ reality = true })
+
+	if is_sb_extended then
+		o = s:option(Flag, "reality_pq", "REALITY X25519MLKEM768",
+			translate("Enable hybrid post-quantum key exchange (X25519MLKEM768) for REALITY servers."))
+		o.default = "1"
+		o:depends({ reality = true })
+	end
 end
 
 o = s:option(ListValue, "transport", translate("Transport"))
 o:value("tcp", "TCP")
+o:value("xhttp", "XHTTP")
+o:value("mkcp", "mKCP")
 o:value("http", "HTTP")
 o:value("ws", "WebSocket")
 o:value("httpupgrade", "HTTPUpgrade")
@@ -782,6 +802,82 @@ o = s:option(Flag, "grpc_permit_without_stream", translate("Permit without strea
 o.default = "0"
 o:depends({ grpc_health_check = true })
 
+-- [[ XHTTP部分 (sing-box-extended) ]]--
+o = s:option(ListValue, "xhttp_mode", "XHTTP " .. translate("Mode"))
+o:depends({ transport = "xhttp" })
+o.default = "auto"
+o:value("auto")
+o:value("packet-up")
+o:value("stream-up")
+o:value("stream-one")
+
+o = s:option(Value, "xhttp_host", translate("XHTTP Host"))
+o:depends({ transport = "xhttp" })
+
+o = s:option(Value, "xhttp_path", translate("XHTTP Path"))
+o.placeholder = "/"
+o:depends({ transport = "xhttp" })
+
+o = s:option(Flag, "use_xhttp_extra", translate("XHTTP Extra"))
+o.default = "0"
+o:depends({ transport = "xhttp" })
+
+o = s:option(TextValue, "xhttp_extra", "　", translate("An XHttpObject in JSON format, used for sharing."))
+o:depends({ use_xhttp_extra = true })
+o.rows = 10
+o.wrap = "off"
+o.datatype = "json"
+local _xhttp_extra_validate = o.validate
+o.validate = function(self, value)
+	value = api.trim(value or ""):gsub("\r\n", "\n"):gsub("^[ \t]*\n", ""):gsub("\n[ \t]*$", ""):gsub("\n[ \t]*\n", "\n")
+	local v = _xhttp_extra_validate(self, value)
+	if v then return v end
+	return nil, "XHTTP Extra " .. translate("Must be JSON text!")
+end
+o.cfgvalue = function(self, section)
+	local raw = m:get(section, "xhttp_extra")
+	if raw then
+		return api.base64Decode(raw)
+	end
+end
+o.write = function(self, section, value)
+	m:set(section, "xhttp_extra", api.base64Encode(value) or "")
+	local ok, data = pcall(api.jsonc.parse, value)
+	if ok and type(data) == "table" then
+		local ex = data.extra or data.Extra or data
+		local dl = type(ex) == "table" and (ex.download or ex.downloadSettings or ex.DownloadSettings) or nil
+		local address = type(dl) == "table" and (dl.server or dl.address or dl.Address) or nil
+		if type(address) == "string" and address ~= "" then
+			address = address:gsub("^%[", ""):gsub("%]$", "")
+			m:set(section, "download_address", address)
+		else
+			m:del(section, "download_address")
+		end
+	else
+		m:del(section, "download_address")
+	end
+end
+o.remove = function(self, section)
+	m:del(section, "xhttp_extra")
+	m:del(section, "download_address")
+end
+
+-- [[ mKCP部分 (sing-box-extended) ]]--
+o = s:option(ListValue, "mkcp_guise", translate("Camouflage Type"), translate('<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)<br />dns: Disguising traffic as DNS requests.'))
+for _, t in ipairs(header_type_list) do o:value(t) end
+o:depends({ transport = "mkcp" })
+
+o = s:option(Value, "mkcp_domain", translate("Camouflage Domain"), translate("Use it together with the DNS disguised type. You can fill in any domain."))
+o:depends({ mkcp_guise = "dns" })
+
+o = s:option(Value, "mkcp_mtu", translate("KCP MTU"))
+o.datatype = "uinteger"
+o.default = "1350"
+o:depends({ transport = "mkcp" })
+
+o = s:option(Value, "mkcp_seed", translate("KCP Seed"))
+o:depends({ transport = "mkcp" })
+
 -- [[ User-Agent ]]--
 o = s:option(Value, "user_agent", translate("User-Agent"))
 o.default = ""
@@ -796,6 +892,7 @@ o:depends({ tcp_guise = "http" })
 o:depends({ transport = "http" })
 o:depends({ transport = "ws" })
 o:depends({ transport = "httpupgrade" })
+o:depends({ transport = "xhttp" })
 o:depends({ protocol = "naive" })
 o:depends({ protocol = "masque" })
 
@@ -811,6 +908,9 @@ o = s:option(ListValue, "mux_type", translate("Mux protocol"))
 o:value("smux")
 o:value("yamux")
 o:value("h2mux")
+if is_sb_extended then
+	o:value("rmux")
+end
 o:depends({ mux = true })
 
 o = s:option(Value, "mux_concurrency", translate("Mux concurrency"))
@@ -910,6 +1010,9 @@ o:value("https://223.5.5.5/dns-query", "AliDNS")
 o.default = o.keylist[1]
 o:depends({ domain_resolver = "https" })
 
+o = s:option(Flag, "tcp_fast_open", "TCP " .. translate("Fast Open"))
+o.default = "0"
+
 o = s:option(ListValue, "domain_strategy", translate("Domain Strategy"), translate("If is domain name, The requested domain name will be resolved to IP before connect."))
 o.default = ""
 o:value("", translate("Auto"))
@@ -931,6 +1034,9 @@ if #protocols > 0 then
 			s.fields["port"]:depends(depends_condition)
 			s.fields["domain_resolver"]:depends(depends_condition)
 			s.fields["domain_strategy"]:depends(depends_condition)
+			if v ~= "hysteria" and v ~= "hysteria2" and v ~= "tuic" and v ~= "wireguard" and v ~= "masque" then
+				s.fields["tcp_fast_open"]:depends(depends_condition)
+			end
 		end
 	end
 end

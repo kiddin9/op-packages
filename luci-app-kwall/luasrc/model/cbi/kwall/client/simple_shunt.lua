@@ -6,9 +6,8 @@ local xml = require "luci.xml"
 api.set_default_cbi()
 
 local has_singbox = api.finded_com("sing-box")
-local has_xray = api.finded_com("xray")
 
-if not has_singbox and not has_xray then
+if not has_singbox then
 	m = Map()
 	m:appendTemplate("/cbi/workspace_tabs", { ws_domain = "shunt", ws_active = "pipeline" })
 	local s_empty = m:section(NamedSection, "@global[0]", "global", translate("Simple Shunt"))
@@ -26,7 +25,7 @@ if not has_singbox and not has_xray then
 			</div>
 		]],
 		xml.pcdata(translate("No Shunt Core Detected")),
-		xml.pcdata(translate("Simple Shunt requires Sing-Box or Xray. Install either core component first to enable rule-based traffic and DNS shunting.")))
+		xml.pcdata(translate("Simple Shunt requires Sing-Box (>= 1.14.0). Install Sing-Box first to enable rule-based traffic and DNS shunting.")))
 	end
 	return api.return_map(m)
 end
@@ -99,15 +98,12 @@ m:foreach("lan_acl", function(a)
 end)
 local try_dev_opts_html = table.concat(try_dev_opts, "")
 
-local function sync_global_dns_for_shunt(map_obj, core_type)
-	local new_dns_mode = (core_type == "Xray") and "xray" or "sing-box"
-	if map_obj:get("@global[0]", "dns_mode") ~= new_dns_mode then
-		map_obj:set("@global[0]", "dns_mode", new_dns_mode)
+local function sync_global_dns_for_shunt(map_obj)
+	if map_obj:get("@global[0]", "dns_mode") ~= "sing-box" then
+		map_obj:set("@global[0]", "dns_mode", "sing-box")
 		local cur_dm = map_obj:get("@global[0]", "v2ray_dns_mode")
-		if not cur_dm or cur_dm == "" or (new_dns_mode == "xray" and cur_dm == "http3") then
+		if not cur_dm or cur_dm == "" then
 			map_obj:set("@global[0]", "v2ray_dns_mode", "doh")
-		elseif new_dns_mode == "xray" and (cur_dm == "tls" or cur_dm == "quic") then
-			map_obj:set("@global[0]", "v2ray_dns_mode", "tcp")
 		end
 		if not map_obj:get("@global[0]", "remote_dns_doh") then
 			map_obj:set("@global[0]", "remote_dns_doh", api.is_returnhome_mode() and "https://223.5.5.5/dns-query" or "https://1.1.1.1/dns-query")
@@ -130,8 +126,7 @@ function m.on_before_save(self)
 	end
 
 	if (self:get("@global[0]", "node") or "") == current_node_id then
-		local stype = self:get(current_node_id, "type") or current_node.type or (has_singbox and "sing-box" or "Xray")
-		sync_global_dns_for_shunt(self, stype)
+		sync_global_dns_for_shunt(self)
 	end
 end
 
@@ -148,9 +143,7 @@ end
 local s = m:section(NamedSection, current_node_id, "nodes")
 s.addremove = false
 s.dynamic = false
-if (current_node.type or (has_singbox and "sing-box" or "Xray")) == "sing-box" then
-	s.description = api.get_singbox_version_alert_html()
-end
+s.description = api.get_singbox_version_alert_html()
 
 s:tab("rules", translate("Shunt Rules"))
 s:tab("params", translate("Shunt Parameters"))
@@ -340,7 +333,7 @@ o_banner.cfgvalue = function()
 		]], sw_btn_json)
 	end
 
-	local core_lbl = (current_node.type == "Xray") and "Xray" or "Sing-Box"
+	local core_lbl = "Sing-Box"
 	local core_badge = string.format(
 		[[<a class="pw-pill pw-pill-slate" href="javascript:void(0)" onclick="window.pwOpenShuntParamsTab && window.pwOpenShuntParamsTab();return false;" title="%s">%s</a>]],
 		xml.pcdata(translate("Shunt Parameters")),
@@ -428,8 +421,8 @@ o_banner.cfgvalue = function()
 	end
 
 	local drawer_btns = string.format(
-		[[<button class="btn cbi-button cbi-button-add" type="button" onclick="window.pwOpenShuntDrawer && window.pwOpenShuntDrawer('__new__', false)">+ %s</button> <button class="btn cbi-button cbi-button-neutral" type="button" onclick="location.href='%s'">🖥 %s</button>]],
-		xml.pcdata(translate("Quick New Rule")), api.url("devices"), xml.pcdata(translate("Device Control")))
+		[[<button class="btn cbi-button cbi-button-add" type="button" onclick="window.pwOpenShuntDrawer && window.pwOpenShuntDrawer('__new__', false)">+ %s</button>]],
+		xml.pcdata(translate("Quick New Rule")))
 
 	local urltest_btn = string.format(
 		[[<button class="btn cbi-button cbi-button-edit" type="button" onclick="window.pwUrlTestShuntNode && window.pwUrlTestShuntNode(this)" title="%s">%s</button>]],
@@ -734,8 +727,7 @@ if simple_lua then
 		from = "simple_shunt",
 		tab = "rules",
 		has_singbox = has_singbox and true or false,
-		has_xray = has_xray and true or false,
-		show_core_type = (has_singbox and has_xray) and true or false,
+		show_core_type = false,
 	}, add_option)
 end
 

@@ -381,7 +381,7 @@ local function diag_domain()
 			else
 				matched_rule = "Final (" .. i18n.translate("Default Outbound") .. ")"
 				outbound_label, verdict = resolve_target_display(eff_def, nil, "_direct")
-				dns_channel = (verdict == "direct" or is_cn_dom) and i18n.translate("Direct DNS") or (global_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS"))
+				dns_channel = (verdict == "direct" or is_cn_dom or (cn_dns_fb and is_chn_ip)) and i18n.translate("Direct DNS") or (global_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS"))
 			end
 		end
 	else
@@ -487,7 +487,7 @@ end
 -- [[ Zero-Reload Live Switchboard, Inline Shunt Pipeline, 1-Click Pinning & Node Overview RPCs ]] --
 
 local PUBLIC_TECH_WORDS = {
-	["sing-box"] = true, ["xray"] = true, ["vless"] = true, ["vmess"] = true, ["trojan"] = true,
+	["sing-box"] = true, ["sing-box-extended"] = true, ["vless"] = true, ["vmess"] = true, ["trojan"] = true,
 	["shadowsocks"] = true, ["hysteria2"] = true, ["hysteria"] = true, ["tuic"] = true,
 	["anytls"] = true, ["wireguard"] = true, ["masque"] = true, ["naive"] = true, ["socks"] = true,
 	["http"] = true, ["https"] = true, ["direct"] = true, ["block"] = true, ["default"] = true,
@@ -624,7 +624,6 @@ local function export_diagnostics()
 	local ow_rel = fs.access("/etc/openwrt_release") and (fs.readfile("/etc/openwrt_release") or "") or ""
 	local uname_s = api.trim(luci.sys.exec("uname -a 2>/dev/null") or "")
 	local sb_ver = api.get_app_version("sing-box")
-	local xr_ver = api.get_app_version("xray")
 	local mem_s = api.trim(luci.sys.exec("free -m 2>/dev/null") or "")
 
 	local sum_lines = {
@@ -632,8 +631,7 @@ local function export_diagnostics()
 		"Maintainer: kiddin9 (Kwrt / openwrt.ai, independent project unaffiliated with official PassWall)",
 		"Generated: " .. os.date("%Y-%m-%dT%H:%M:%S%z"),
 		"KWall Version: " .. tostring(api.get_version()),
-		"Sing-Box Version: " .. tostring(sb_ver ~= "" and sb_ver or "not installed"),
-		"Xray Version: " .. tostring(xr_ver ~= "" and xr_ver or "not installed"),
+		"Sing-Box Version: " .. tostring(sb_ver ~= "" and sb_ver or "not installed") .. (api.is_singbox_extended(sb_ver) and " (extended)" or ""),
 		"Kernel: " .. uname_s,
 		"Firewall Backend: fw4 (nftables)",
 		"Proxy Engine: " .. tostring(uci_get("@global_forwarding[0]", "proxy_engine") or "standard"),

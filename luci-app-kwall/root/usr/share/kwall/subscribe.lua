@@ -92,7 +92,6 @@ local sub_total_cnt, sub_ok_cnt, sub_fail_cnt = 0, 0, 0
 -- [[ 逻辑锁 End ]] --
 
 local has_singbox = api.finded_com("sing-box")
-local has_xray = api.finded_com("xray")
 local has_hysteria2 = api.finded_com("hysteria")
 local DEFAULT_ALLOWINSECURE = true
 -- 展开 DynamicList 每行中的关键字，保留原有空格并忽略空项和重复项。
@@ -129,14 +128,13 @@ local DEFAULT_FILTER_KEYWORD = {
 	keep_list = _g_keep
 }
 -- 取节点使用core类型（节点订阅页面未设置时，自动取默认）
-local DEFAULT_SS_TYPE = api.get_core("ss_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
-local DEFAULT_TROJAN_TYPE =  api.get_core("trojan_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
-local DEFAULT_VMESS_TYPE = api.get_core("vmess_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
-local DEFAULT_VLESS_TYPE = api.get_core("vless_type", {{has_xray,"xray"},{has_singbox,"sing-box"}})
-local DEFAULT_HYSTERIA2_TYPE = api.get_core("hysteria2_type", {{has_hysteria2,"hysteria2"},{has_singbox,"sing-box"},{has_xray,"xray"}})
-local DEFAULT_OTHER_TYPE = api.get_core("other_type", {{has_singbox,"sing-box"},{has_xray,"xray"}})
+local DEFAULT_SS_TYPE = has_singbox and "sing-box" or nil
+local DEFAULT_TROJAN_TYPE = has_singbox and "sing-box" or nil
+local DEFAULT_VMESS_TYPE = has_singbox and "sing-box" or nil
+local DEFAULT_VLESS_TYPE = has_singbox and "sing-box" or nil
+local DEFAULT_HYSTERIA2_TYPE = api.get_core("hysteria2_type", {{has_hysteria2,"hysteria2"},{has_singbox,"sing-box"}})
+local DEFAULT_OTHER_TYPE = has_singbox and "sing-box" or nil
 local core_has = {
-	["xray"] = has_xray,
 	["sing-box"] = has_singbox,
 	["hysteria2"] = has_hysteria2
 }
@@ -488,63 +486,6 @@ do
 					end
 				end
 			end
-		elseif node.protocol and node.protocol == '_balancing' then
-			local flag = "Xray负载均衡节点[" .. node_id .. "]列表"
-			local currentNodes = {}
-			local newNodes = {}
-			if node.balancing_node then
-				for k, b_node_id in pairs(node.balancing_node) do
-					currentNodes[#currentNodes + 1] = {
-						log = true,
-						node = b_node_id,
-						currentNode = (function()
-							local section = uci_get(b_node_id) or {}
-							if section[".type"] == "socks" then
-								return { Socks = b_node_id }
-							end
-							return section
-						end)(),
-						remarks = b_node_id,
-						set = function(o, server)
-							if o and server and server ~= "nil" then
-								table.insert(o.newNodes, server)
-							end
-						end
-					}
-				end
-			end
-			CONFIG[#CONFIG + 1] = {
-				remarks = flag,
-				currentNodes = currentNodes,
-				newNodes = newNodes,
-				set = function(o, newNodes)
-					if o then
-						if not newNodes then newNodes = o.newNodes end
-						uci_set(node_id, "balancing_node", newNodes or {})
-					end
-				end
-			}
-
-			--后备节点
-			local currentNode = uci_get(node_id) or nil
-			if currentNode and currentNode.fallback_node then
-				local section = uci_get(currentNode.fallback_node) or {}
-				if section[".type"] == "nodes" then
-					CONFIG[#CONFIG + 1] = {
-						log = true,
-						id = node_id,
-						remarks = "Xray负载均衡节点[" .. node_id .. "]后备节点",
-						currentNode = section,
-						set = function(o, server)
-							uci_set(node_id, "fallback_node", server)
-							o.newNodeId = server
-						end,
-						delete = function(o)
-							uci_del(node_id, "fallback_node")
-						end
-					}
-				end
-			end
 		elseif node.protocol and node.protocol == '_urltest' then
 			local flag = "Sing-Box URLTest节点[" .. node_id .. "]列表"
 			local currentNodes = {}
@@ -678,23 +619,12 @@ local function get_subscribe_info(cfgid, value)
 end
 
 -- 设置 ss 协议实现类型
-local function set_ss_implementation(ss_type, result)
-	if ss_type == "xray" and has_xray then
-		result.type = 'Xray'
-		result.protocol = 'shadowsocks'
-		result.transport = 'raw'
-	elseif ss_type == "sing-box" and has_singbox then
+local function set_ss_implementation(_, result)
+	if has_singbox then
 		result.type = 'sing-box'
 		result.protocol = 'shadowsocks'
-	elseif has_singbox then
-		result.type = 'sing-box'
-		result.protocol = 'shadowsocks'
-	elseif has_xray then
-		result.type = 'Xray'
-		result.protocol = 'shadowsocks'
-		result.transport = 'raw'
 	else
-		log("跳过 SS 节点，因未适配到 SS 核心程序，或未正确设置节点使用类型。")
+		log("跳过 SS 节点，因未检测到 Sing-Box 核心程序。")
 		return nil
 	end
 	return result
@@ -745,12 +675,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		group = group
 	}
 	if szType == 'vmess' then
-		if (sub_vmess_type == "sing-box" and has_singbox) or (not has_xray and has_singbox) then
+		if has_singbox then
 			result.type = 'sing-box'
-		elseif (sub_vmess_type == "xray" and has_xray) or has_xray then
-			result.type = "Xray"
 		else
-			log("跳过 VMess 节点，因未适配到 VMess 核心程序，或未正确设置节点使用类型。")
+			log("跳过 VMess 节点，因未检测到 Sing-Box 核心程序。")
 			return nil
 		end
 		-- vmess://base64(json)
@@ -808,30 +736,16 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 
 		if not info.net then info.net = "tcp" end
 		info.net = string.lower(info.net)
-		if result.type == "sing-box" and info.net == "raw" then
-			info.net = "tcp"
-		elseif result.type == "Xray" and info.net == "tcp" then
-			info.net = "raw"
-		end
-		-- Clash 'network: http' = TCP + HTTP/1.1 header obfuscation (no TLS),
-		-- i.e. Xray raw transport with tcp header type "http" -- NOT xhttp
-		-- (splithttp). Normalize to 'raw' + guise 'http' so the tcp_guise
-		-- block below handles it; the server otherwise replies HTTP 400.
-		-- 'h2' still maps to xhttp (Xray dropped the standalone h2 transport).
-		local _vnet = string.lower(tostring(info.net or ""))
-		if ({ xhttp = true, splithttp = true, kcp = true, mkcp = true })[_vnet] and result.type ~= "Xray" and has_xray then
-			result.type = "Xray"
-		elseif _vnet == "quic" and result.type == "Xray" and has_singbox then
-			result.type = "sing-box"
-		end
-		if _vnet == "splithttp" then info.net = "xhttp" end
-		if info.net == 'http' and result.type == "Xray" then
-			info.net = "raw"
-			info.type = "http"
-			result.transport = "raw"
-		elseif info.net == 'h2' or info.net == 'http' then
+		if info.net == "raw" then info.net = "tcp" end
+		if info.net == "splithttp" then info.net = "xhttp" end
+		if info.net == "kcp" then info.net = "mkcp" end
+		if info.net == "h2" then
 			info.net = "http"
-			result.transport = (result.type == "Xray") and "xhttp" or "http"
+			result.transport = "http"
+		elseif info.net == "http" and tostring(info.tls or "") ~= "tls" and tostring(info.tls or "") ~= "1" then
+			info.net = "tcp"
+			info.type = "http"
+			result.transport = "tcp"
 		else
 			result.transport = info.net
 		end
@@ -840,14 +754,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.ws_path = info.path
 		end
 		if info.net == "http" then
-			if result.type == "Xray" then
-				result.xhttp_mode = "stream-one"
-				result.xhttp_host = info.host
-				result.xhttp_path = info.path
-			else
-				result.http_host = (info.host and info.host ~= "") and { info.host } or nil
-				result.http_path = info.path
-			end
+			result.http_host = (info.host and info.host ~= "") and { info.host } or nil
+			result.http_path = info.path
 		end
 		if info.net == 'raw' or info.net == 'tcp' then
 			if info.type and info.type ~= "http" then
@@ -909,10 +817,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.use_finalmask = (info.fm and info.fm ~= "") and "1" or nil
 		result.finalmask = (info.fm and info.fm ~= "") and api.base64Encode(info.fm) or nil
 
-		if result.type == "sing-box" and (result.transport == "mkcp" or result.transport == "xhttp") then
-			log("跳过节点:" .. result.remarks .."，因Sing-Box不支持" .. szType .. "协议的" .. result.transport .. "传输方式，需更换Xray。")
-			return nil
-		end
+
 	elseif szType == "ss" then
 		result = set_ss_implementation(sub_ss_type, result)
 		if not result then return nil end
@@ -999,41 +904,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
 
-			if has_xray and params.type == "xhttp" then
-				result.type = "Xray"
-				result.protocol = "shadowsocks"
-			elseif has_singbox and result.type == "Xray" and (params["shadow-tls"] or (result.plugin and result.plugin ~= "obfs-local")) then
-				result.type = "sing-box"
-				result.protocol = "shadowsocks"
-				result.transport = nil
-			end
-
 			if result.plugin then
-				if result.type == 'Xray' then
-					-- obfs-local插件转换成xray支持的格式
-					if result.plugin ~= "obfs-local" then
-						result.error_msg = "Xray 不支持 SS " .. result.plugin .. " 插件。"
-					else
-						local popts = result.plugin_opts or ""
-						local obfs = popts:match("obfs=([^;]+)") or ""
-						local obfs_host = popts:match("obfs%-host=([^;]+)") or ""
-						if obfs == "" or obfs_host == "" then
-							result.error_msg = "SS " .. result.plugin .. " 插件选项不完整。"
-						end
-						if obfs == "http" then
-							result.transport = "raw"
-							result.tcp_guise = "http"
-							result.tcp_guise_http_host = (obfs_host and obfs_host ~= "") and { obfs_host } or nil
-							result.tcp_guise_http_path = { "/" }
-						elseif obfs == "tls" then
-							result.tls = "1"
-							result.tls_serverName = obfs_host
-							result.tls_allowInsecure = "1"
-						end
-						result.plugin = nil
-						result.plugin_opts = nil
-					end
-				elseif result.type == 'sing-box' then
+				if result.type == 'sing-box' then
 					if result.plugin ~= "obfs-local" and result.plugin ~= "v2ray-plugin" and result.plugin ~= "shadow-tls" then
 						result.error_msg = "Sing-Box 不支持 SS " .. result.plugin .. " 插件。"
 					else
@@ -1062,38 +934,22 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			if params.type then
 				params.type = string.lower(params.type)
 				if params.type == "splithttp" then params.type = "xhttp" end
-				if ({ xhttp = true, kcp = true, mkcp = true })[params.type] and result.type ~= "Xray" and has_xray then
-					result.type = "Xray"
-				elseif params.type == "quic" and result.type == "Xray" and has_singbox then
-					result.type = "sing-box"
-				end
-				if result.type == "sing-box" and params.type == "raw" then
-					params.type = "tcp"
-				elseif result.type == "Xray" and params.type == "tcp" then
-					params.type = "raw"
-				end
+				if params.type == "raw" then params.type = "tcp" end
 				if params.type == "h2" or params.type == "http" then
 					params.type = "http"
-					result.transport = (result.type == "Xray") and "xhttp" or "http"
+					result.transport = "http"
 				else
 					result.transport = params.type
 				end
-				if result.type == "sing-box" or result.type == "Xray" then
+				if result.type == "sing-box" then
 					if params.type == 'ws' then
 						result.ws_host = params.host
 						result.ws_path = params.path
 					end
 					if params.type == "http" then
-						if result.type == "sing-box" then
-							result.transport = "http"
-							result.http_host = (params.host and params.host ~= "") and { params.host } or nil
-							result.http_path = params.path
-						elseif result.type == "Xray" then
-							result.transport = "xhttp"
-							result.xhttp_mode = "stream-one"
-							result.xhttp_host = params.host
-							result.xhttp_path = params.path
-						end
+						result.transport = "http"
+						result.http_host = (params.host and params.host ~= "") and { params.host } or nil
+						result.http_path = params.path
 					end
 					if params.type == 'raw' or params.type == 'tcp' then
 						result.tcp_guise = params.headerType or "none"
@@ -1118,9 +974,6 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 						result.grpc_mode = params.mode or "gun"
 					end
 					if params.type == 'xhttp' then
-						if result.type ~= "Xray" then
-							result.error_msg = "请更换 Xray 以支持 xhttp 传输方式。"
-						end
 						result.xhttp_host = params.host
 						result.xhttp_path = params.path
 						result.xhttp_mode = params.mode or "auto"
@@ -1129,8 +982,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 						local success, Data = pcall(jsonParse, params.extra)
 						if success and type(Data) == "table" then
 							local ex = Data.extra or Data.Extra or Data
-							local dl = type(ex) == "table" and (ex.downloadSettings or ex.DownloadSettings) or nil
-							local address = type(dl) == "table" and (dl.address or dl.Address) or nil
+							local dl = type(ex) == "table" and (ex.download or ex.downloadSettings or ex.DownloadSettings) or nil
+							local address = type(dl) == "table" and (dl.server or dl.address or dl.Address) or nil
 							result.download_address = (type(address) == "string" and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
 						end
 					end
@@ -1162,7 +1015,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
 					result.uot = params.uot or params.udp
 				else
-					result.error_msg = "请更换 Xray 或 Sing-Box 来支持 SS 更多的传输方式。"
+					result.error_msg = "请安装 Sing-Box 以支持 SS 传输层配置。"
 				end
 			end
 
@@ -1197,14 +1050,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 		end
 	elseif szType == "trojan" then
-		if (sub_trojan_type == "sing-box" and has_singbox) or (not has_xray and has_singbox) then
+		if has_singbox then
 			result.type = 'sing-box'
 			result.protocol = 'trojan'
-		elseif (sub_trojan_type == "xray" and has_xray) or has_xray then
-			result.type = 'Xray'
-			result.protocol = 'trojan'
 		else
-			log("跳过 Trojan 节点，因未适配到 Trojan 核心程序，或未正确设置节点使用类型。")
+			log("跳过 Trojan 节点，因未检测到 Sing-Box 核心程序。")
 			return nil
 		end
 
@@ -1259,19 +1109,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			if not params.type then params.type = "tcp" end
 			params.type = string.lower(params.type)
 			if params.type == "splithttp" then params.type = "xhttp" end
-			if ({ xhttp = true, kcp = true, mkcp = true })[params.type] and result.type ~= "Xray" and has_xray then
-				result.type = "Xray"
-			elseif params.type == "quic" and result.type == "Xray" and has_singbox then
-				result.type = "sing-box"
-			end
-			if result.type == "sing-box" and params.type == "raw" then
-				params.type = "tcp"
-			elseif result.type == "Xray" and params.type == "tcp" then
-				params.type = "raw"
-			end
+			if params.type == "raw" then params.type = "tcp" end
 			if params.type == "h2" or params.type == "http" then
 				params.type = "http"
-				result.transport = (result.type == "Xray") and "xhttp" or "http"
+				result.transport = "http"
 			else
 				result.transport = params.type
 			end
@@ -1280,16 +1121,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.ws_path = params.path
 			end
 			if params.type == "http" then
-				if result.type == "sing-box" then
-					result.transport = "http"
-					result.http_host = (params.host and params.host ~= "") and { params.host } or nil
-					result.http_path = params.path
-				elseif result.type == "Xray" then
-					result.transport = "xhttp"
-					result.xhttp_mode = "stream-one"
-					result.xhttp_host = params.host
-					result.xhttp_path = params.path
-				end
+				result.transport = "http"
+				result.http_host = (params.host and params.host ~= "") and { params.host } or nil
+				result.http_path = params.path
 			end
 			if params.type == 'raw' or params.type == 'tcp' then
 				result.tcp_guise = params.headerType or "none"
@@ -1321,8 +1155,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				local success, Data = pcall(jsonParse, params.extra)
 				if success and type(Data) == "table" then
 					local ex = Data.extra or Data.Extra or Data
-					local dl = type(ex) == "table" and (ex.downloadSettings or ex.DownloadSettings) or nil
-					local address = type(dl) == "table" and (dl.address or dl.Address) or nil
+					local dl = type(ex) == "table" and (ex.download or ex.downloadSettings or ex.DownloadSettings) or nil
+					local address = type(dl) == "table" and (dl.server or dl.address or dl.Address) or nil
 					result.download_address = (type(address) == "string" and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
 				end
 			end
@@ -1335,10 +1169,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
 
-			if result.type == "sing-box" and (result.transport == "mkcp" or result.transport == "xhttp") then
-				log("跳过节点：" .. result.remarks .."，因 Sing-Box 不支持 " .. szType .. " 协议的 " .. result.transport .. " 传输方式，需更换 Xray。")
-				return nil
-			end
+
 		end
 
 	elseif szType == "ssd" then
@@ -1353,12 +1184,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.group = content.airport
 		result.remarks = content.remarks
 	elseif szType == "vless" then
-		if (sub_vless_type == "sing-box" and has_singbox) or (not has_xray and has_singbox) then
+		if has_singbox then
 			result.type = 'sing-box'
-		elseif (sub_vless_type == "xray" and has_xray) or has_xray then
-			result.type = "Xray"
 		else
-			log("跳过 VLESS 节点，因未适配到 VLESS 核心程序，或未正确设置节点使用类型。")
+			log("跳过 VLESS 节点，因未检测到 Sing-Box 核心程序。")
 			return nil
 		end
 		result.protocol = "vless"
@@ -1388,19 +1217,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			if not params.type then params.type = "tcp" end
 			params.type = string.lower(params.type)
 			if params.type == "splithttp" then params.type = "xhttp" end
-			if ({ xhttp=true, kcp=true, mkcp=true })[params.type] and result.type ~= "Xray" and has_xray then
-				result.type = "Xray"
-			elseif params.type == "quic" and result.type == "Xray" and has_singbox then
-				result.type = "sing-box"
-			end
-			if result.type == "sing-box" and params.type == "raw" then
-				params.type = "tcp"
-			elseif result.type == "Xray" and params.type == "tcp" then
-				params.type = "raw"
-			end
+			if params.type == "raw" then params.type = "tcp" end
 			if params.type == "h2" or params.type == "http" then
 				params.type = "http"
-				result.transport = (result.type == "Xray") and "xhttp" or "http"
+				result.transport = "http"
 			else
 				result.transport = params.type
 			end
@@ -1409,16 +1229,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.ws_path = params.path
 			end
 			if params.type == "http" then
-				if result.type == "sing-box" then
-					result.transport = "http"
-					result.http_host = (params.host and params.host ~= "") and { params.host } or nil
-					result.http_path = params.path
-				elseif result.type == "Xray" then
-					result.transport = "xhttp"
-					result.xhttp_mode = "stream-one"
-					result.xhttp_host = params.host
-					result.xhttp_path = params.path
-				end
+				result.transport = "http"
+				result.http_host = (params.host and params.host ~= "") and { params.host } or nil
+				result.http_path = params.path
 			end
 			if params.type == 'raw' or params.type == 'tcp' then
 				result.tcp_guise = params.headerType or "none"
@@ -1451,8 +1264,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				local success, Data = pcall(jsonParse, params.extra)
 				if success and type(Data) == "table" then
 					local ex = Data.extra or Data.Extra or Data
-					local dl = type(ex) == "table" and (ex.downloadSettings or ex.DownloadSettings) or nil
-					local address = type(dl) == "table" and (dl.address or dl.Address) or nil
+					local dl = type(ex) == "table" and (ex.download or ex.downloadSettings or ex.DownloadSettings) or nil
+					local address = type(dl) == "table" and (dl.server or dl.address or dl.Address) or nil
 					result.download_address = (type(address) == "string" and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
 				end
 			end
@@ -1499,10 +1312,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
 
-			if result.type == "sing-box" and (result.transport == "mkcp" or result.transport == "xhttp") then
-				log("跳过节点：" .. result.remarks .."，因 Sing-Box 不支持 " .. szType .. " 协议的 " .. result.transport .. " 传输方式，需更换 Xray。")
-				return nil
-			end
+
 		end
 	elseif szType == 'hysteria' then
 		if has_singbox then
@@ -1587,12 +1397,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.hysteria2_obfs_MinPacketSize = params.minpacketsize or "512"
 			result.hysteria2_obfs_MaxPacketSize = params.maxpacketsize or "1200"
 		end
-		if (sub_hysteria2_type == "sing-box" and has_singbox) or (sub_hysteria2_type == "xray" and has_xray) or (not has_hysteria2 and (has_singbox or has_xray)) then
-			local is_singbox = (sub_hysteria2_type == "sing-box" and has_singbox) or (not has_xray and has_singbox)
-			result.type = is_singbox and 'sing-box' or 'Xray'
+		if (sub_hysteria2_type == "sing-box" and has_singbox) or (not has_hysteria2 and has_singbox) then
+			result.type = 'sing-box'
 			result.protocol = "hysteria2"
-			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
-			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
 		elseif has_hysteria2 then
 			result.type = "Hysteria2"
 		else
@@ -1806,12 +1613,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.snell_reuse = (params.reuse == "1") and "1" or "0"
 	elseif szType == "wireguard" then
 		-- wireguard://<客户端私钥>@<服务器>:<端口>?publicKey=<服务器公钥>&address=<客户端地址>&mtu=1420&persistent-keepalive=25#节点名
-		if sub_other_type == "sing-box" and has_singbox then
+		if has_singbox then
 			result.type = "sing-box"
-		elseif sub_other_type == "xray" and has_xray then
-			result.type = "Xray"
 		else
-			log("跳过 WireGuard 节点，因未安装 WireGuard 核心程序 Xray 或 Sing-box。")
+			log("跳过 WireGuard 节点，因未检测到 Sing-Box 核心程序。")
 			return nil
 		end
 		result.protocol = "wireguard"
@@ -1847,12 +1652,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 		result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
 	elseif szType == "socks" or szType == "socks5" or szType == "socks5h" or szType == "http" or szType == "https" then
-		if sub_other_type == "sing-box" and has_singbox then
+		if has_singbox then
 			result.type = "sing-box"
-		elseif sub_other_type == "xray" and has_xray then
-			result.type = "Xray"
 		else
-			log("跳过 " .. szType .. " 节点，因未安装 " .. szType .. " 核心程序 Xray 或 Sing-box。")
+			log("跳过 " .. szType .. " 节点，因未检测到 Sing-Box 核心程序。")
 			return nil
 		end
 		result.protocol = (szType == "http" or szType == "https") and "http" or "socks"
@@ -1894,7 +1697,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		end
 		local port = result.protocol == "socks" and "1080" or (szType == "https" and "443" or "80")
 		result.address, result.port = parse_host_port(host_port, port)
-		result.transport = result.type == "Xray" and "raw" or "tcp"
+		result.transport = "tcp"
 		result.uot = params.uot
 		result.tcp_fast_open = params.tfo
 		result.tls = szType == "https" and "1" or "0"
@@ -1937,13 +1740,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		local public_key = params.publickey or params['public-key'] or params.public_key
 		local warp = public_key and public_key ~= ""
 		local alpn = params.alpn or params.vhttp or params.network or "h3"
-		local use_xray = warp or alpn == "h2" or (params.fm and params.fm ~= "") or (params.xmux and params.xmux ~= "")
-		if (use_xray or sub_other_type == "xray") and has_xray then
-			result.type = "Xray"
-		elseif not use_xray and sub_other_type == "sing-box" and has_singbox then
+		if has_singbox and not warp then
 			result.type = "sing-box"
 		else
-			log("跳过 " .. szType .. " 节点，因未安装 " .. szType .. " 核心程序 Xray 或 Sing-box。")
+			log("跳过 " .. szType .. " 节点，因未检测到支持该模式的 Sing-Box 核心程序。")
 			return nil
 		end
 		result.protocol = "masque"
@@ -1952,9 +1752,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.username = not warp and UrlDecode((idx and auth:sub(1, idx - 1) or auth):gsub("%+", "%%2B")) or nil
 		result.password = not warp and idx and UrlDecode(auth:sub(idx + 1):gsub("%+", "%%2B")) or nil
 		result.masque_path = params.path
-		if result.type == "Xray" then
-			result.masque_xmux_connections = params.xmux
-		end
+
 		result.tls_serverName = params.sni
 		result.tls_pinSHA256 = params.pcs
 		if params.ech and params.ech ~= "" then
@@ -1968,26 +1766,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			else lines[#lines + 1] = key .. ": " .. value end
 		end
 		result.masque_headers = table.concat(lines, "\\n")
-		if result.type == "Xray" then
-			result.masque_warp = warp and "1" or "0"
-			if warp then
-				local private_key = params.privatekey or params['private-key'] or params.private_key or UrlDecode(auth:gsub("%+", "%%2B"))
-				result.masque_warp_private_key = private_key:gsub("\r\n?", "\n"):gsub("\n", "\\n")
-				result.masque_warp_public_key = public_key:gsub("\r\n?", "\n"):gsub("\n", "\\n")
-				result.masque_warp_address = {}
-				for value in ((params.address or params.ip or "") .. "," .. (params.ipv6 or "")):gmatch("[^,%s]+") do
-					result.masque_warp_address[#result.masque_warp_address + 1] = value
-				end
-			end
-			result.alpn = alpn
-			result.tls_CertByName = params.vcn
-			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
-			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
-		else
-			local insecure = params.allowinsecure or params.insecure
-			result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
-			result.tls_disable_sni = params.disable_sni
-		end
+		local insecure = params.allowinsecure or params.insecure
+		result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
+		result.tls_disable_sni = params.disable_sni
 	else
 		log("暂时不支持 " .. szType .. " 类型的节点订阅，跳过此节点。")
 		return nil
@@ -2424,7 +2205,7 @@ local function update_node(manual)
 			local cp = uci_get(node, "chain_proxy") or ""
 			local am = uci_get(node, "add_mode") or "0"
 			chain_node_type = (cp == "" and am ~= "2") and (uci_get(node, "type") or "") or ""
-			if chain_node_type ~= "Xray" and chain_node_type ~= "sing-box" then
+			if chain_node_type ~= "sing-box" then
 				chain_node_type = ""
 				return ""
 			end
@@ -2444,7 +2225,7 @@ local function update_node(manual)
 				end
 			end
 			local node_type = vv.type
-			if node_type == "Xray" or node_type == "sing-box" then
+			if node_type == "sing-box" then
 				if not values.domain_resolver and auto_res and auto_res.domain_resolver then
 					values.domain_resolver = auto_res.domain_resolver
 					if auto_res.domain_resolver == "https" and auto_res.domain_resolver_dns_https then
@@ -2888,7 +2669,7 @@ local execute = function()
 					if resolver and resolver.nodes then
 						for _, node in ipairs(parsed_nodes) do
 							local dns = resolver.nodes[node.address:lower():gsub("%.$", "")]
-							if dns and (node.type == "Xray" or node.type == "sing-box") then
+							if dns and node.type == "sing-box" then
 								node.domain_resolver = dns.domain_resolver
 								node.domain_resolver_dns = dns.domain_resolver_dns
 								node.domain_resolver_dns_https = dns.domain_resolver_dns_https
@@ -3002,16 +2783,14 @@ local execute = function()
 					local cur_nid = uci_get("@global[0]", "node") or ""
 					local cur_sec = (cur_nid ~= "") and uci_get(cur_nid) or nil
 					local keep_virtual = cur_sec and cur_sec.protocol
-						and (cur_sec.protocol == "_shunt" or cur_sec.protocol == "_urltest" or cur_sec.protocol == "_balancing")
+						and (cur_sec.protocol == "_shunt" or cur_sec.protocol == "_urltest")
 					if not keep_virtual and cur_nid ~= first_node[".name"] then
 						uci_set("@global[0]", "node", first_node[".name"])
 						uci_set("@global[0]", "flush_set", "1")
 					end
 					local cur_mode = uci_get("@global[0]", "dns_mode")
 					if cur_mode == "sing-box" and not has_singbox then
-						uci_set("@global[0]", "dns_mode", has_xray and "xray" or "tcp")
-					elseif cur_mode == "xray" and not has_xray then
-						uci_set("@global[0]", "dns_mode", has_singbox and "sing-box" or "tcp")
+						uci_set("@global[0]", "dns_mode", "tcp")
 					end
 					local chosen_label = keep_virtual and (cur_sec.remarks or cur_nid) or (first_node.remarks or first_node[".name"])
 					log("一键导入：已自动开启主开关，代理节点已选中：" .. chosen_label)

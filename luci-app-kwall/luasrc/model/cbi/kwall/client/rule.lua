@@ -3,7 +3,6 @@ local http = require "luci.http"
 local xml = require "luci.xml"
 local fs = api.fs
 local datatypes = api.datatypes
-local has_xray = api.finded_com("xray")
 local has_singbox = api.finded_com("sing-box")
 local rule_dir = string.format("/etc/%s/rules/", api.appname)
 
@@ -160,12 +159,7 @@ local function is_rule_sources_customized(map_obj)
 	if cur_gs ~= "" and cur_gs ~= DEFAULT_RULE_SOURCES.geosite_url then
 		return true
 	end
-	if has_xray then
-		local cur_gi = api.trim(tostring(map_obj:get("@global_rules[0]", "geoip_url") or ""))
-		if cur_gi ~= "" and cur_gi ~= DEFAULT_RULE_SOURCES.geoip_url then
-			return true
-		end
-	end
+
 	return false
 end
 
@@ -283,9 +277,6 @@ add_rule_file_option(
 
 -- [[ Tab 2: Rule Library Status, Auto Update & Collapsible Custom Source URLs ]] --
 local flags = { "gfwlist_update", "chnroute_update", "chnroute6_update", "chnlist_update", "geosite_update" }
-if has_xray then
-	table.insert(flags, 5, "geoip_update")
-end
 for _, f in ipairs(flags) do
 	o = s:taboption("rule_update", Flag, f)
 	o.rmempty = false
@@ -598,18 +589,8 @@ o:value("https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/HEAD/a
 o.default = DEFAULT_RULE_SOURCES.chnlist_url[1]
 o.validate = validate_http_url
 
-if has_xray then
-	o = s:taboption("rule_update", Value, "geoip_url", translate("GeoIP Update URL"))
-	o:value("https://github.com/Loyalsoldier/geoip/releases/latest/download/geoip.dat", "Loyalsoldier/geoip" .. rec_tag)
-	o:value("https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geoip.dat", "MetaCubeX/geoip")
-	o.default = DEFAULT_RULE_SOURCES.geoip_url
-	o.rmempty = false
-	o.validate = validate_http_url
-end
 
-local geosite_desc = has_xray
-	and translate("Used by Xray routing and ChinaDNS-NG geosite: tag expansion.")
-	or translate("Used to expand geosite: tags in Custom Rule Lists and Simple Shunt Hybrid Mode.")
+local geosite_desc = translate("Used to expand geosite: tags in Custom Rule Lists and Simple Shunt Hybrid Mode.")
 o = s:taboption("rule_update", Value, "geosite_url", translate("Geosite Update URL"), geosite_desc)
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat", "Loyalsoldier/geosite" .. rec_tag)
 o:value("https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geosite.dat", "MetaCubeX/geosite")
@@ -634,9 +615,6 @@ m.on_before_save = function(self)
 			end
 		end
 		self:set(r_sid, "geosite_url", DEFAULT_RULE_SOURCES.geosite_url)
-		if has_xray then
-			self:set(r_sid, "geoip_url", DEFAULT_RULE_SOURCES.geoip_url)
-		end
 		self.changed = true
 	end
 	self:set("@global[0]", "flush_set", "1")

@@ -31,6 +31,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	var downloadingText = '<%:Downloading...%>';
 	var decompressioningText = '<%:Unpacking...%>';
 	var movingText = '<%:Moving...%>';
+	var pkgUpdatingText = '<%:Updating via package manager...%>';
 	var updateFailedText = '<%:Update failed%>';
 
 	function setButtonDisabled(btn, disabled) {
@@ -122,7 +123,8 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 						var urlNode = '';
 						if (json.remote_version) {
 							var escVer = String(json.remote_version).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-							urlNode = '<span class="pw-pill pw-pill-amber">↑ ' + escVer + '</span>';
+							var pmTag = json.pkg_manager ? (' (' + String(json.pkg_manager).toUpperCase() + ': ' + String(json.pkg_name || app).replace(/&/g, "&amp;").replace(/</g, "&lt;") + ')') : '';
+							urlNode = '<span class="pw-pill pw-pill-amber">↑ ' + escVer + pmTag + '</span>';
 							if (json.html_url) {
 								urlNode = '<a href="' + json.html_url + '" target="_blank" style="text-decoration:none;">' + urlNode + '</a>';
 							}
@@ -144,8 +146,30 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	var pwFreeFlashKb = <%=free_kb%>;
 	var lowSpaceConfirmTpl = '<%:Available flash space is low (< 15 MB). Updating into /usr/bin may fill up overlay storage. Continue anyway?%>';
 
-	function doUpdate(btn, app) {
+	function doUpdate(btn, app, isForce) {
 		var appInfo = appInfoList[app];
+		if (appInfo && appInfo.pkg_manager) {
+			var minFreeKb = (app === 'kwall') ? 2048 : 15360;
+			if (pwFreeFlashKb > 0 && pwFreeFlashKb < minFreeKb) {
+				if (!confirm(lowSpaceConfirmTpl)) return;
+			}
+			setButtonDisabled(btn, true);
+			btn.value = pkgUpdatingText;
+			addPageNotice();
+			XHR.get('<%=api.url("update_")%>' + app, {
+				token: tokenStr,
+				task: 'pkg_upgrade',
+				force: isForce ? '1' : '0'
+			}, function (x, json) {
+				removePageNotice();
+				if (!json || json.code) {
+					onRequestError(btn, json ? (json.error || updateFailedText) : updateFailedText);
+				} else {
+					onUpdateSuccess(btn);
+				}
+			}, 300);
+			return;
+		}
 		if (!appInfo || !appInfo.data || !appInfo.data.browser_download_url) {
 			onRequestError(btn, updateFailedText);
 			return;
@@ -274,32 +298,28 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 </style>
 
 	<div class="cbi-section-node" id="app_version_node">
-		<div class="cbi-value">
-			<label class="cbi-value-title">KWall <%:Version%></label>
-			<div class="cbi-value-field">
-				<div class="app-update-actions">
-					<span class="pw-ver-chip"><%=api.get_version()%></span>
-					<span style="font-size:12px;opacity:0.72;"><%:Independently maintained by kiddin9 (Kwrt), based on PassWall and unaffiliated with the official PassWall project.%> · <a href="https://github.com/kiddin9/luci-app-kwall/issues" target="_blank" rel="noopener noreferrer"><%:Report Issue%></a></span>
-				</div>
-			</div>
-		</div>
-
 		<%for _, k in ipairs(com.order) do
 			local v = com[k]
+			local init_ver = v.is_self_pkg and api.get_version() or ""
 		%>
 		<div class="cbi-value">
 			<label class="cbi-value-title"><%=v.name%>
-				<%:Version%>
-				<span class="app-version-sub"><span class="com_version" key="<%=k%>"><%=translate("Null")%></span></span>
+				<%:Version%><% if v.pkg_manager then %> <span class="pw-pill pw-pill-slate" style="font-size:11px;font-weight:500;"><%:OpenWrt Package%></span><% end %>
+				<span class="app-version-sub"><span class="com_version" key="<%=k%>" data-prefill="<%=init_ver ~= '' and '1' or '0'%>"><%=init_ver ~= "" and init_ver or translate("Null")%></span></span>
 			</label>
 			<div class="cbi-value-field">
 				<div class="app-update-actions">
 					<input class="btn cbi-button cbi-button-apply" type="button" id="_<%=k%>-check_btn" data-update-app="<%=k%>"
 						onclick="onBtnClick(this,'<%=k%>');" value="<%:Check update%>" />
 					<input class="btn cbi-button cbi-button-neutral" type="button" id="_<%=k%>-force_btn" data-update-app="<%=k%>"
-						onclick="doUpdate(this,'<%=k%>');" value="<%:Force update%>" style="display:none"/>
+						onclick="doUpdate(this,'<%=k%>', true);" value="<%=v.pkg_manager and translate('Force Reinstall') or translate('Force update')%>" style="display:none"/>
 					<span id="_<%=k%>-check_btn-detail"></span>
 				</div>
+				<% if v.is_self_pkg then %>
+				<div style="font-size:12px;opacity:0.72;margin-top:4px;">
+					<%:Independently maintained by kiddin9 (Kwrt), based on PassWall and unaffiliated with the official PassWall project.%> · <a href="https://github.com/kiddin9/luci-app-kwall/issues" target="_blank" rel="noopener noreferrer"><%:Report Issue%></a>
+				</div>
+				<% end %>
 			</div>
 		</div>
 		<%end%>
@@ -324,6 +344,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		if (coms.length > 0) {
 			for (let i = 0; i < coms.length; i++) {
 				let key = coms[i].getAttribute("key");
+				if (coms[i].getAttribute("data-prefill") === "1") continue;
 				coms[i].innerHTML = "<%=translate("Collecting data...")%>";
 				XHR.get('<%=api.url("version_")%>' + key, null, function(x, result) {
 					if (x && x.status == 200 && result && result.code == 1) {
@@ -332,12 +353,20 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 						if (data && data != "")
 							t = data;
 						coms[i].textContent = t;
-						if (key === "sing-box" && data && data !== "" && isSingboxVersionTooLow(data)) {
-							coms[i].className = "com_version pw-text-danger";
+						if (key === "sing-box" && data && data !== "") {
 							var detailElm = document.getElementById("_sing-box-check_btn-detail");
-							if (detailElm && !detailElm.textContent) {
-								detailElm.textContent = "<%:Version too low (requires >= 1.14.0)%>";
-								detailElm.className = "pw-text-danger";
+							if (isSingboxVersionTooLow(data)) {
+								coms[i].className = "com_version pw-text-danger";
+								if (detailElm && !detailElm.textContent) {
+									detailElm.textContent = "<%:Version too low (requires >= 1.14.0)%>";
+									detailElm.className = "pw-text-danger";
+								}
+							} else if (detailElm && !detailElm.innerHTML) {
+								if (String(data).toLowerCase().indexOf("extended") !== -1) {
+									detailElm.innerHTML = '<span class="pw-pill pw-pill-green">sing-box-extended</span>';
+								} else {
+									detailElm.innerHTML = '<span class="pw-pill pw-pill-slate" title="<%:Install sing-box-extended package to enable XHTTP, mKCP, VLESS Encryption and Rmux%>"><%:Standard Edition%></span>';
+								}
 							}
 						}
 					}

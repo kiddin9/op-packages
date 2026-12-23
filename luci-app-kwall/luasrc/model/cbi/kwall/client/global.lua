@@ -2,7 +2,6 @@ api = require "luci.kwall.api"
 datatypes = api.datatypes
 local fs = api.fs
 has_singbox = api.finded_com("sing-box")
-has_xray = api.finded_com("xray")
 local has_gfwlist = fs.access("/usr/share/kwall/rules/gfwlist")
 local has_chnlist = fs.access("/usr/share/kwall/rules/chnlist")
 local has_chnroute = fs.access("/usr/share/kwall/rules/chnroute")
@@ -35,7 +34,7 @@ for _, v in pairs(nodes_table) do
 end
 
 local socks_list = {}
-if has_singbox or has_xray then
+if has_singbox then
 	m:foreach("socks", function(s)
 		if s.enabled == "1" and s.node and s.node ~= "default" then
 			socks_list[#socks_list + 1] = {
@@ -49,37 +48,13 @@ end
 
 local function resolve_effective_dns_mode(map_obj, sec, node_id)
 	if node_id and node_id ~= "" and map_obj:get(node_id, "protocol") == "_shunt" then
-		return (map_obj:get(node_id, "type") == "Xray" and has_xray) and "xray" or (has_singbox and "sing-box" or "xray")
+		return "sing-box"
 	end
 	local cur_dm = map_obj:get(sec, "dns_mode") or ""
 	if cur_dm == "tcp" or cur_dm == "udp" then
 		return cur_dm
 	end
-	if map_obj:get(sec, "dns_mode_auto") == "0" then
-		if cur_dm == "xray" and has_xray then
-			return "xray"
-		elseif cur_dm == "sing-box" and has_singbox then
-			return "sing-box"
-		end
-	end
-	local v2m = map_obj:get(sec, "v2ray_dns_mode") or ""
-	if has_singbox and (v2m == "http3" or v2m == "tls" or v2m == "quic") then
-		return "sing-box"
-	end
-	local ref_id = node_id
-	if ref_id and ref_id ~= "" then
-		local ref_sec = map_obj:get(ref_id)
-		if ref_sec and ref_sec[".type"] == "socks" then
-			ref_id = ref_sec.node
-		end
-	end
-	local ntype = (ref_id and ref_id ~= "") and (map_obj:get(ref_id, "type") or "") or ""
-	if ntype == "Xray" and has_xray then
-		return "xray"
-	elseif ntype == "sing-box" and has_singbox then
-		return "sing-box"
-	end
-	return has_singbox and "sing-box" or (has_xray and "xray" or "tcp")
+	return has_singbox and "sing-box" or "tcp"
 end
 
 local function trim_doh(u)
@@ -429,14 +404,7 @@ function m.on_before_save(self)
 		if cur_dm ~= target_dm then
 			self:set(gsec, "dns_mode", target_dm)
 		end
-		if target_dm == "xray" then
-			local v2m = self:get(gsec, "v2ray_dns_mode") or ""
-			if v2m == "" or v2m == "http3" then
-				self:set(gsec, "v2ray_dns_mode", "doh")
-			elseif v2m == "tls" or v2m == "quic" then
-				self:set(gsec, "v2ray_dns_mode", "tcp")
-			end
-		elseif target_dm == "sing-box" then
+		if target_dm == "sing-box" then
 			local v2m = self:get(gsec, "v2ray_dns_mode") or ""
 			if v2m == "" then
 				self:set(gsec, "v2ray_dns_mode", "doh")
@@ -538,7 +506,7 @@ if node_value then
 	current_node_id = node_value
 end
 
-if (has_singbox or has_xray) and #nodes_table > 0 and #normal_list == 0 and #iface_list == 0 then
+if has_singbox and #nodes_table > 0 and #normal_list == 0 and #iface_list == 0 then
 	local tips = s:option(DummyValue, "tips", "　")
 	tips.rawhtml = true
 	tips.cfgvalue = function(t, n)
@@ -551,9 +519,8 @@ end
 local saved_dns_mode = m:get(s.section, "dns_mode") or ""
 local saved_dns_auto = m:get(s.section, "dns_mode_auto")
 local is_manual_l4_dns = (saved_dns_mode == "tcp" or saved_dns_mode == "udp")
-local is_locked_xray_dns = (saved_dns_auto == "0" and saved_dns_mode == "xray")
 
-if has_singbox or has_xray then
+if has_singbox then
 	o = s:option(HideValue, "_node_sel_shunt", "")
 	o:depends({ node = "__always__" })
 end
@@ -838,12 +805,11 @@ if is_manual_l4_dns then
 		translate("Filter Mode Locked"),
 		translatef("Requery DNS By %s", saved_dns_mode:upper()),
 		dns_adv_url, translate("Advanced DNS"))
-elseif saved_dns_auto == "0" and (saved_dns_mode == "sing-box" or saved_dns_mode == "xray") then
+elseif saved_dns_auto == "0" and saved_dns_mode == "sing-box" then
 	dns_engine_desc = string.format(
-		'<span style="opacity:0.68;">%s · </span><span class="pw-text-accent" style="font-weight:600;">%s: %s</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
+		'<span style="opacity:0.68;">%s · </span><span class="pw-text-accent" style="font-weight:600;">%s: Sing-Box</span><span style="opacity:0.68;"> · </span><a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
 		translate("Remote anti-pollution DNS and domestic Direct DNS"),
 		translate("Filter Mode Locked"),
-		(saved_dns_mode == "sing-box" and "Sing-Box" or "Xray"),
 		dns_adv_url, translate("Advanced DNS"))
 else
 	dns_engine_desc = string.format(
@@ -853,7 +819,7 @@ else
 end
 add_divider("_div_dns", translate("DNS Resolution"), dns_engine_desc, false, true)
 
-local allow_sb_ext_proto = has_singbox and not is_locked_xray_dns
+local allow_sb_ext_proto = has_singbox and true or false
 
 local function get_active_form_scenario(sec)
 	local nm_f = s.fields["network_mode"]
@@ -869,7 +835,7 @@ local function is_active_form_shunt(sec)
 end
 
 local function get_active_remote_proto_class(sec)
-	if not (has_singbox or has_xray) then
+	if not has_singbox then
 		return "l4"
 	end
 	if is_manual_l4_dns and not is_active_form_shunt(sec) then
@@ -896,13 +862,13 @@ local function get_active_direct_proto_class(sec)
 		return "l4"
 	elseif dp == "http3" and has_singbox then
 		return "http3"
-	elseif (dp == "doh" or dp == "http3") and (has_singbox or has_xray) then
+	elseif (dp == "doh" or dp == "http3") and has_singbox then
 		return "doh"
 	end
 	return ""
 end
 
-if has_singbox or has_xray then
+if has_singbox then
 	o = s:option(ListValue, "v2ray_dns_mode", translate("Remote DNS") .. " " .. translate("Request protocol"))
 	o.default = "doh"
 	o:value("doh", "DoH")
@@ -925,7 +891,7 @@ local l4_locked_desc = is_manual_l4_dns and string.format('%s (<a href="%s" styl
 
 -- 1A. Outbound Remote DNS: Plain TCP / UDP (Port 53)
 local function bind_remote_l4_depends(opt, nm_val)
-	if has_singbox or has_xray then
+	if has_singbox then
 		if is_manual_l4_dns then
 			opt:depends({ network_mode = nm_val, _node_sel_shunt = "" })
 			opt:depends({ network_mode = nm_val, _node_sel_shunt = "1", v2ray_dns_mode = "tcp" })
@@ -1125,7 +1091,7 @@ o.forcewrite = true
 	o.remove = function() end
 end
 
-if has_singbox or has_xray then
+if has_singbox then
 	-- 4A. Outbound Remote DNS: DoH (HTTPS TCP Port 443 — Overseas Verified Endpoints Only)
 	o = s:option(Value, "_remote_doh_ob", translate("Remote DNS DoH"))
 o.forcewrite = true
@@ -1262,7 +1228,7 @@ o.forcewrite = true
 	if not is_manual_l4_dns then
 		local fakedns_desc = translate("Use FakeDNS work in the domain that proxy.")
 			.. "<br /><span style='opacity:0.76;'>"
-			.. translate("Effective only under single-process native Sing-Box/Xray takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active.")
+			.. translate("Effective only under single-process native Sing-Box takeover; automatically falls back to real Remote DNS when Smart Optimal or cross-process proxy is active.")
 			.. "</span>"
 		o = s:option(Flag, "remote_fakedns", "FakeDNS", fakedns_desc)
 		o.default = "0"
@@ -1275,7 +1241,7 @@ o = s:option(ListValue, "direct_dns_mode", translate("Direct DNS") .. " " .. tra
 o:value("", translate("Auto"))
 o:value("udp", translatef("Requery DNS By %s", "UDP"))
 o:value("tcp", translatef("Requery DNS By %s", "TCP"))
-if has_singbox or has_xray then
+if has_singbox then
 	o:value("doh", translatef("Requery DNS By %s", "DoH"))
 end
 if has_singbox then
@@ -1340,7 +1306,7 @@ o.write = function(self, section, value)
 end
 o.remove = function() end
 
-if has_singbox or has_xray then
+if has_singbox then
 	-- 7A. Outbound Direct DNS: DoH (Domestic China)
 	o = s:option(Value, "_direct_doh_ob", translate("Direct DNS DoH"))
 o.forcewrite = true
@@ -1459,7 +1425,7 @@ for _, v in pairs(nodes_table) do
 	local allow_when_empty = (v.protocol == "_shunt")
 	if #normal_list > 0 or #iface_list > 0 or allow_when_empty then
 		if v.protocol and v.protocol == "_shunt" then
-			if has_singbox or has_xray then
+			if has_singbox then
 				o_node:value(v.id, v["remark"])
 				o_node.group[#o_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 

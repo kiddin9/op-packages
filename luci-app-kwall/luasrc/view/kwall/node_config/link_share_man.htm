@@ -6,7 +6,6 @@ local api = map.api
 local config = map.config
 
 local has_singbox = api.finded_com("sing-box") or ""
-local has_xray = api.finded_com("xray") or ""
 local has_hysteria2 = api.finded_com("hysteria") or ""
 
 local current_node = map:get(section) or {}
@@ -17,14 +16,13 @@ local lsm_cfg = {
 	current_type = current_node.type or "",
 	gen_url = api.url("gen_client_config"),
 	has_singbox = tostring(has_singbox),
-	has_xray = tostring(has_xray),
 	has_hysteria2 = tostring(has_hysteria2),
-	ss_type = tostring(api.get_core("ss_type", {{has_singbox ~= "" and has_singbox or nil, "sing-box"}, {has_xray ~= "" and has_xray or nil, "xray"}}) or ""),
-	trojan_type = tostring(api.get_core("trojan_type", {{has_singbox ~= "" and has_singbox or nil, "sing-box"}, {has_xray ~= "" and has_xray or nil, "xray"}}) or ""),
-	vmess_type = tostring(api.get_core("vmess_type", {{has_xray ~= "" and has_xray or nil, "xray"}, {has_singbox ~= "" and has_singbox or nil, "sing-box"}}) or ""),
-	vless_type = tostring(api.get_core("vless_type", {{has_xray ~= "" and has_xray or nil, "xray"}, {has_singbox ~= "" and has_singbox or nil, "sing-box"}}) or ""),
-	hysteria2_type = tostring(api.get_core("hysteria2_type", {{has_hysteria2 ~= "" and has_hysteria2 or nil, "hysteria2"}, {has_singbox ~= "" and has_singbox or nil, "sing-box"}, {has_xray ~= "" and has_xray or nil, "xray"}}) or ""),
-	other_type = tostring(api.get_core("other_type", {{has_singbox ~= "" and has_singbox or nil, "sing-box"}, {has_xray ~= "" and has_xray or nil, "xray"}}) or ""),
+	ss_type = has_singbox ~= "" and "sing-box" or "",
+	trojan_type = has_singbox ~= "" and "sing-box" or "",
+	vmess_type = has_singbox ~= "" and "sing-box" or "",
+	vless_type = has_singbox ~= "" and "sing-box" or "",
+	hysteria2_type = tostring(api.get_core("hysteria2_type", {{has_hysteria2 ~= "" and has_hysteria2 or nil, "hysteria2"}, {has_singbox ~= "" and has_singbox or nil, "sing-box"}}) or ""),
+	other_type = has_singbox ~= "" and "sing-box" or "",
 	i18n = {
 		qr_too_long = translate("Share URL is too long to generate a QR code."),
 		fatal_get = translate("Faltal on get option, please help in debug: "),
@@ -39,7 +37,7 @@ local lsm_cfg = {
 -%>
 <script type="text/javascript">window.KW_LSM_CFG = <%=(json.stringify(lsm_cfg)):gsub("</", "<\/")%>;</script>
 <script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/qrcode.min.js?v=26.12.23"></script>
-<script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/link-share.js?v=26.12.23"></script>
+<script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/link-share.js?v=26.12.24"></script>
 <style>
 .share-toolbar {
 	display: inline-block;

@@ -32,7 +32,7 @@ function index()
 	--[[ Client (5-Domain Workspace Architecture) ]]
 	entry({"admin", "services", appname, "settings"}, cbi(appname .. "/client/global"), _("Overview & Basic"), 1).dependent = true
 	entry({"admin", "services", appname, "node_list"}, cbi(appname .. "/client/node_list"), _("Nodes & Subscriptions"), 2).dependent = true
-	if api.finded_com("sing-box") or api.finded_com("xray") then
+	if api.finded_com("sing-box") then
 		entry({"admin", "services", appname, "simple_shunt"}, cbi(appname .. "/client/simple_shunt"), _("Shunt & Devices"), 3).dependent = true
 	else
 		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule"), _("Shunt & Devices"), 3).leaf = true
@@ -40,7 +40,7 @@ function index()
 	entry({"admin", "services", appname, "other"}, cbi(appname .. "/client/other"), _("System & Advanced"), 4).leaf = true
 	entry({"admin", "services", appname, "log"}, template(appname .. "/log/log"), _("Connections & Diagnostics"), 5).leaf = true
 	entry({"admin", "services", appname, "failover"}, cbi(appname .. "/client/failover")).leaf = true
-	if api.finded_com("sing-box") or api.finded_com("xray") then
+	if api.finded_com("sing-box") then
 		entry({"admin", "services", appname, "rule"}, cbi(appname .. "/client/rule")).leaf = true
 	end
 	entry({"admin", "services", appname, "node_subscribe_config"}, cbi(appname .. "/client/node_subscribe_config")).leaf = true

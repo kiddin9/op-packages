@@ -50,9 +50,6 @@ config global_forwarding
 	option webrtc_leak_guard '1'
 	option proxy_engine 'standard'
 
-config global_xray
-	option sniffing_override_dest '0'
-
 config global_singbox
 
 config global_other
@@ -65,7 +62,6 @@ config global_rules
 	option chnroute6_update '1'
 	option gfwlist_update '1'
 	option geosite_update '0'
-	option geoip_update '0'
 	list gfwlist_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/gfw.txt'
 	list chnroute_url 'https://ispip.clang.cn/all_cn.txt'
 	list chnroute_url 'https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt'
@@ -74,12 +70,10 @@ config global_rules
 	list chnlist_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt'
 	list chnlist_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt'
 	option v2ray_location_asset '/usr/share/v2ray/'
-	option geoip_url 'https://github.com/Loyalsoldier/geoip/releases/latest/download/geoip.dat'
 	option geosite_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat'
 
 config global_app
 	option sing_box_file '/usr/bin/sing-box'
-	option xray_file '/usr/bin/xray'
 	option hysteria_file '/usr/bin/hysteria'
 
 config global_subscribe

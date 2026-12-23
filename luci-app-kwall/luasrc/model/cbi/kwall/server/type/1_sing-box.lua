@@ -443,8 +443,12 @@ o.validate = function(self, value)
 	return value:gsub("\n", "\\n")
 end
 
+local header_type_list = { "none", "srtp", "utp", "wechat-video", "dtls", "wireguard", "dns" }
+
 o = s:option(ListValue, "transport", translate("Transport"))
 o:value("tcp", "TCP")
+o:value("xhttp", "XHTTP")
+o:value("mkcp", "mKCP")
 o:value("http", "HTTP")
 o:value("ws", "WebSocket")
 o:value("httpupgrade", "HTTPUpgrade")
@@ -486,6 +490,38 @@ o:depends({ transport = "httpupgrade" })
 -- [[ gRPC部分 ]]--
 o = s:option(Value, "grpc_serviceName", "ServiceName")
 o:depends({ transport = "grpc" })
+
+-- [[ XHTTP部分 (sing-box-extended) ]]--
+o = s:option(Value, "xhttp_host", translate("XHTTP Host"))
+o:depends({ transport = "xhttp" })
+
+o = s:option(Value, "xhttp_path", translate("XHTTP Path"))
+o.placeholder = "/"
+o:depends({ transport = "xhttp" })
+
+o = s:option(Value, "xhttp_maxuploadsize", translate("maxUploadSize"))
+o.default = "1000000"
+o:depends({ transport = "xhttp" })
+
+o = s:option(Value, "xhttp_maxconcurrentuploads", translate("maxConcurrentUploads"))
+o.default = "10"
+o:depends({ transport = "xhttp" })
+
+-- [[ mKCP部分 (sing-box-extended) ]]--
+o = s:option(ListValue, "mkcp_guise", translate("Camouflage Type"))
+for _, t in ipairs(header_type_list) do o:value(t) end
+o:depends({ transport = "mkcp" })
+
+o = s:option(Value, "mkcp_domain", translate("Camouflage Domain"))
+o:depends({ mkcp_guise = "dns" })
+
+o = s:option(Value, "mkcp_mtu", translate("KCP MTU"))
+o.datatype = "uinteger"
+o.default = "1350"
+o:depends({ transport = "mkcp" })
+
+o = s:option(Value, "mkcp_seed", translate("KCP Seed"))
+o:depends({ transport = "mkcp" })
 
 -- [[ Mux ]]--
 o = s:option(Flag, "mux", translate("Multiplex") .. " (Mux)")

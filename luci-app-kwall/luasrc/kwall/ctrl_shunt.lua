@@ -379,10 +379,8 @@ local function live_switch_outbound()
 					uci_set(target, "default_node_auto", "1")
 				end
 			end
-			local stype = uci_get(target, "type") or "sing-box"
-			local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
-			if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
-				uci_set("@global[0]", "dns_mode", new_dns_mode)
+			if uci_get("@global[0]", "dns_mode") ~= "sing-box" then
+				uci_set("@global[0]", "dns_mode", "sing-box")
 			end
 			uci_set("@global[0]", "node", target)
 		else
@@ -619,7 +617,7 @@ local function lan_devices_list()
 	by_ip = by_ip or {}
 
 	local lan_mode = uci_get("@global[0]", "lan_access_mode") or "default"
-	local has_shunt_core = (api.finded_com("sing-box") or api.finded_com("xray")) and true or false
+	local has_shunt_core = api.finded_com("sing-box") and true or false
 	local g_node = uci_get("@global[0]", "node") or ""
 	local global_enabled = (uci_get("@global[0]", "enabled") == "1")
 	local is_shunt_active = global_enabled and (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
@@ -1428,10 +1426,8 @@ local function quick_pin_rule()
 					uci_set(shunt_id, "default_node", seed_def)
 				end
 			end
-			local stype = uci_get(shunt_id, "type") or "sing-box"
-			local new_dns_mode = (stype == "Xray") and "xray" or "sing-box"
-			if uci_get("@global[0]", "dns_mode") ~= new_dns_mode then
-				uci_set("@global[0]", "dns_mode", new_dns_mode)
+			if uci_get("@global[0]", "dns_mode") ~= "sing-box" then
+				uci_set("@global[0]", "dns_mode", "sing-box")
 			end
 			uci_set("@global[0]", "node", shunt_id)
 		end
