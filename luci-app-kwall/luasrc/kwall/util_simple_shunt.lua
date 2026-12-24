@@ -1905,8 +1905,11 @@ function build_singbox_simple(ctx)
 		return { type = "logical", mode = "or", rules = parts }
 	end
 
-	local function append_phase_route_rule(phase_tbl, conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, out_tag, is_invert)
-		if not is_invert and out_tag ~= "direct" and out_tag ~= "block" and (not inbound_tags or api.is_exist(inbound_tags, "tproxy") or api.is_exist(inbound_tags, "redirect_tcp") or api.is_exist(inbound_tags, "tproxy_udp") or api.is_exist(inbound_tags, "kwl-tun")) then
+	local function append_phase_route_rule(phase_tbl, conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, out_tag, is_invert, is_proxy_target)
+		if is_proxy_target == nil then
+			is_proxy_target = (out_tag ~= "direct" and out_tag ~= "block")
+		end
+		if not is_invert and is_proxy_target and (not inbound_tags or api.is_exist(inbound_tags, "tproxy") or api.is_exist(inbound_tags, "redirect_tcp") or api.is_exist(inbound_tags, "tproxy_udp") or api.is_exist(inbound_tags, "kwl-tun")) then
 			local drop_cond = build_sb_drop_cond(network, row_port_ivs)
 			if drop_cond then
 				local drop_parts = {}
@@ -2239,22 +2242,23 @@ function build_singbox_simple(ctx)
 		end
 
 		local row_port_ivs = r.port and parse_port_intervals(r.port) or nil
+		local is_proxy_target = (out_tag ~= "direct" and out_tag ~= "block")
 		row_idx = row_idx + 1
 		if #primary_conds > 0 then
-			append_phase_route_rule(primary_phase_rules, primary_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, is_invert)
+			append_phase_route_rule(primary_phase_rules, primary_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, is_invert, is_proxy_target)
 		end
 		if #deferred_conds > 0 then
-			append_phase_route_rule(deferred_geoip_rules, deferred_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, false)
+			append_phase_route_rule(deferred_geoip_rules, deferred_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, false, is_proxy_target)
 		end
 		if #primary_conds == 0 and #deferred_conds == 0 and (has_filter or has_source) then
-			append_phase_route_rule(primary_phase_rules, {}, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, is_invert)
+			append_phase_route_rule(primary_phase_rules, {}, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, is_invert, is_proxy_target)
 			if protocols and api.is_exist(protocols, "bittorrent") and not is_invert then
-				append_phase_route_rule(primary_phase_rules, { { domain_suffix = PUBLIC_BT_TRACKER_SUFFIXES } }, src_cond, false, inbound_tags, nil, network, port_list, port_ranges, row_port_ivs, route_out_tag, false)
+				append_phase_route_rule(primary_phase_rules, { { domain_suffix = PUBLIC_BT_TRACKER_SUFFIXES } }, src_cond, false, inbound_tags, nil, network, port_list, port_ranges, row_port_ivs, route_out_tag, false, is_proxy_target)
 			end
 		end
 
-		-- Register ordered DNS rules for domain/geosite conditions (guard device/inbound/port-scoped rules against polluting global DNS)
-		if not inbound_tags and not protocols and not port_list and not port_ranges and not (has_source and (out_tag == "direct" or out_tag == "block")) then
+		-- Register ordered DNS rules for domain/geosite conditions (guard device/inbound/network/port-scoped rules against polluting global DNS)
+		if not inbound_tags and not protocols and not network and not port_list and not port_ranges and not (has_source and (out_tag == "direct" or out_tag == "block")) then
 			local row_fakedns = (not has_source and inner_fakedns and r.fakedns == "1" and out_tag ~= "direct" and out_tag ~= "block") or nil
 			local shunt_tag_base = "spl_dns_" .. row_idx
 

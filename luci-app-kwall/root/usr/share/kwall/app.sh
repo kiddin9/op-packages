@@ -108,9 +108,10 @@ run_redir2socks() {
 	json_add_string "server_username" "${socks_username}"
 	json_add_string "server_password" "${socks_password}"
 	json_add_string "log_file" "${log_file}"
-	if ! lua ${_util} gen_proto_config "$(json_dump)" > "${_cfg}" || [ ! -s "${_cfg}" ]; then
+	lua ${_util} gen_proto_config "$(json_dump)" > "${_cfg}"
+	if [ "$?" != "0" ] || [ ! -s "${_cfg}" ]; then
 		rm -f "${_cfg}"
-		echolog "  - 错误：透明代理桥接配置 ${_cfg} 生成失败 (${flag})！"
+		echolog "  - 错误：透明代理桥接配置 (${_cfg}) 生成失败！"
 		return 1
 	fi
 	ln_run "${_bin}" "${_name}_r2s_${flag}" "${log_file}" run -c "${_cfg}"
@@ -520,12 +521,13 @@ run_socks() {
 			return 1
 		fi
 		[ -n "${bin}" ] && [ -n "${util}" ] && {
-			if ! lua ${util} gen_proto_config "$(json_dump)" > "$config_file" || [ ! -s "$config_file" ]; then
+			lua ${util} gen_proto_config "$(json_dump)" > "$config_file"
+			if [ "$?" != "0" ] || [ ! -s "$config_file" ]; then
 				rm -f "$config_file"
-				[ -z "$no_run" ] && echolog "错误：Socks 桥接配置 $config_file 生成失败 (${flag})！"
+				[ -z "$no_run" ] && echolog "错误：Socks 桥接配置文件 $config_file 生成失败！"
 				return 1
 			fi
-			[ -n "$no_run" ] || ln_run "$bin" $type $log_file run -c "$config_file"
+			[ -n "$no_run" ] || ln_run "$bin" "$type" "$log_file" run -c "$config_file" || return 1
 		}
 		unset bin util
 	;;
@@ -538,7 +540,8 @@ run_socks() {
 		}
 		[ -n "$relay_port" ] && _args="${_args} server_host=$server_host server_port=$server_port"
 		[ -n "$no_run" ] && _args="${_args} no_run=1"
-		PW_IN_MIXED="$_in_mixed" PW_IN_USER="$_in_user" PW_IN_PASS="$_in_pass" 			run_singbox flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args}
+		PW_IN_MIXED="$_in_mixed" PW_IN_USER="$_in_user" PW_IN_PASS="$_in_pass" \
+			run_singbox flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args} || return 1
 	;;
 	naiveproxy)
 		json_add_string "run_type" "socks"
@@ -594,12 +597,12 @@ run_socks() {
 			return 1
 		fi
 		[ -n "${bin}" ] && [ -n "${util}" ] && {
-			if ! lua ${util} gen_proto_config "$(json_dump)" > "$http_config_file" || [ ! -s "$http_config_file" ]; then
+			lua ${util} gen_proto_config "$(json_dump)" > "$http_config_file"
+			if [ "$?" = "0" ] && [ -s "$http_config_file" ]; then
+				[ -n "$no_run" ] || ln_run "$bin" "$http_type" /dev/null run -c "$http_config_file"
+			else
 				rm -f "$http_config_file"
-				[ -z "$no_run" ] && echolog "错误：HTTP 桥接配置 $http_config_file 生成失败 (${flag})！"
-				return 1
 			fi
-			[ -n "$no_run" ] || ln_run "$bin" "$http_type" /dev/null run -c "$http_config_file"
 		}
 		unset bin util
 	}
@@ -845,14 +848,14 @@ start_global() {
 	if [ -n "${_socks_flag}" ]; then
 		local _socks_tproxy=""
 		[ "${TCP_PROXY_WAY}" = "tproxy" ] && _socks_tproxy="1"
-		run_redir2socks flag=default tcp_tproxy="${_socks_tproxy}" local_port="${REDIR_PORT}" socks_address="${_socks_address}" socks_port="${_socks_port}" socks_username="${_socks_username}" socks_password="${_socks_password}" log_file="${log_file}"
+		run_redir2socks flag=default tcp_tproxy="${_socks_tproxy}" local_port="${REDIR_PORT}" socks_address="${_socks_address}" socks_port="${_socks_port}" socks_username="${_socks_username}" socks_password="${_socks_password}" log_file="${log_file}" || return 1
 	fi
 
 	[ -z "$node_socks_flag" ] && {
 		[ "$on_node_socks" = "1" ] && {
 			local config_file=${GLOBAL_ACL_PATH}/global_socks.json
 			local log_file=${GLOBAL_ACL_PATH}/global_socks.log
-			run_socks flag=TCP node=$NODE bind=$node_socks_bind socks_port=$GLOBAL_SOCKS_port config_file=$config_file
+			run_socks flag=TCP node=$NODE bind=$node_socks_bind socks_port=$GLOBAL_SOCKS_port config_file=$config_file || return 1
 		}
 	}
 
@@ -891,7 +894,7 @@ start_socks() {
 				NO_REC_PROCESS=$no_rec $APP_PATH/app.sh run_socks flag=$id node=$node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file
 				set_cache_var "${id}" "$node"
 				#自动切换逻辑
-				[ "$enable_autoswitch" = "1" ] && { $APP_PATH/socks_auto_switch.sh ${id} > /dev/null 2>&1 & }
+				[ "$enable_autoswitch" = "1" ] && { $APP_PATH/socks_auto_switch.sh ${id} </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- & }
 			done
 		}
 	}
@@ -1010,10 +1013,24 @@ start_failover() {
 			fi
 			local init_native=$(lua -e "local api = require 'luci.kwall.api'; print(api.is_singbox_native_node(api.uci_get_c('$main_node')) and '1' or '0')" 2>/dev/null)
 			if [ "$init_native" != "1" ]; then
-				NO_REC_PROCESS=1 $APP_PATH/app.sh run_socks flag=socks_failover node=$main_node bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$log_file
+				if ! NO_REC_PROCESS=1 $APP_PATH/app.sh run_socks flag=socks_failover node=$main_node bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$log_file; then
+					local _fo_cand
+					for _fo_cand in $b_nodes; do
+						[ "$_fo_cand" = "$main_node" ] && continue
+						local _cand_nat=$(lua -e "local api = require 'luci.kwall.api'; print(api.is_singbox_native_node(api.uci_get_c('$_fo_cand')) and '1' or '0')" 2>/dev/null)
+						if [ "$_cand_nat" = "1" ] || NO_REC_PROCESS=1 $APP_PATH/app.sh run_socks flag=socks_failover node=$_fo_cand bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$log_file; then
+							main_node="$_fo_cand"
+							set_cache_var "FAILOVER_MAIN_NODE" "$main_node"
+							set_cache_var "socks_failover" "$main_node"
+							[ "$target_mode" = "global" ] && NODE="$main_node"
+							echolog "  * 智能优选初始外置节点启动失败，已自动容灾切换至候选节点 [$(config_n_get "$main_node" remarks)]"
+							break
+						fi
+					done
+				fi
 			fi
 			echolog "启动智能优选守护（${strat_txt} · 单核零断流热切）：初始节点 [$(config_n_get "$main_node" remarks)]"
-			$APP_PATH/socks_auto_switch.sh socks_failover > /dev/null 2>&1 &
+			$APP_PATH/socks_auto_switch.sh socks_failover </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
 			echo "$!" > "${TMP_PATH}/socks_auto_switch_socks_failover.pid"
 			return
 		fi
@@ -1024,9 +1041,20 @@ start_failover() {
 		NODE="socks_failover"
 	fi
 	echolog "启动智能优选守护（${strat_txt}）：初始节点 [$(config_n_get "$main_node" remarks)]，本地托管端口：$fo_port"
-	NO_REC_PROCESS=1 $APP_PATH/app.sh run_socks flag=socks_failover node=$main_node bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$log_file
+	if ! NO_REC_PROCESS=1 $APP_PATH/app.sh run_socks flag=socks_failover node=$main_node bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$log_file; then
+		local _fo_cand
+		for _fo_cand in $b_nodes; do
+			[ "$_fo_cand" = "$main_node" ] && continue
+			if NO_REC_PROCESS=1 $APP_PATH/app.sh run_socks flag=socks_failover node=$_fo_cand bind=127.0.0.1 socks_port=$fo_port config_file=socks_failover.json log_file=$log_file; then
+				main_node="$_fo_cand"
+				set_cache_var "FAILOVER_MAIN_NODE" "$main_node"
+				echolog "  * 智能优选初始节点校验失败，已自动容灾切换至候选节点 [$(config_n_get "$main_node" remarks)]"
+				break
+			fi
+		done
+	fi
 	set_cache_var "socks_failover" "$main_node"
-	$APP_PATH/socks_auto_switch.sh socks_failover > /dev/null 2>&1 &
+	$APP_PATH/socks_auto_switch.sh socks_failover </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
 	echo "$!" > "${TMP_PATH}/socks_auto_switch_socks_failover.pid"
 }
 
@@ -1034,6 +1062,9 @@ socks_node_switch() {
 	local flag new_node manual outage
 	eval_set_val "$@"
 	[ -n "$flag" ] && [ -n "$new_node" ] && {
+		if [ "$new_node" != "default" ] && [ "$(config_get_type "$new_node")" != "nodes" ] && [ "$(config_get_type "$new_node")" != "socks" ]; then
+			return 1
+		fi
 		(
 			exec 7>"${LOCK_PATH}/${CONFIG}_socks_switch_${flag}.lock"
 			flock -x -w 20 7 || exit 1
@@ -1086,25 +1117,32 @@ socks_node_switch() {
 
 					if [ "$put_code" = "204" ] || [ "$put_code" = "200" ]; then
 						if [ "$outage" = "1" ] && [ -n "$prev_node" ] && [ "$prev_node" != "$new_node" ]; then
-							lua -e "
-								local jsonc = require 'luci.jsonc'
-								local port, sec, pnode = '$api_port', '$api_secret', 'kwl-fo-$prev_node'
-								local hdr = (sec ~= '') and ('-H \"Authorization: Bearer ' .. sec .. '\" ') or ''
-								local raw = io.popen('/usr/bin/curl -fsS --max-time 2 ' .. hdr .. 'http://127.0.0.1:' .. port .. '/connections 2>/dev/null'):read('*a')
-								local data = raw and jsonc.parse(raw)
-								if data and type(data.connections) == 'table' then
+							KWL_API_PORT="$api_port" KWL_API_SEC="$api_secret" KWL_PREV_NODE="kwl-fo-$prev_node" lua -e '
+								local jsonc = require "luci.jsonc"
+								local util = require "luci.util"
+								local port = tostring(os.getenv("KWL_API_PORT") or ""):match("^%d+$")
+								if not port then os.exit(0) end
+								local sec = os.getenv("KWL_API_SEC") or ""
+								local pnode = os.getenv("KWL_PREV_NODE") or ""
+								local hdr = (sec ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. sec) .. " ") or ""
+								local h = io.popen("/usr/bin/curl -fsS --max-time 2 " .. hdr .. "http://127.0.0.1:" .. port .. "/connections 2>/dev/null")
+								local raw = h and h:read("*a") or ""
+								if h then h:close() end
+								local data = (raw ~= "") and jsonc.parse(raw) or nil
+								if data and type(data.connections) == "table" then
 									for _, c in ipairs(data.connections) do
-										if c.id and type(c.chains) == 'table' then
+										local cid = tostring(c.id or "")
+										if cid:match("^[%w%-_%.]+$") and type(c.chains) == "table" then
 											for _, ch in ipairs(c.chains) do
-												if ch == pnode or ch == 'kwl-smart-ext' then
-													os.execute('/usr/bin/curl -fsS --max-time 1 -X DELETE ' .. hdr .. 'http://127.0.0.1:' .. port .. '/connections/' .. tostring(c.id) .. ' >/dev/null 2>&1')
+												if ch == pnode or ch == "kwl-smart-ext" then
+													os.execute("/usr/bin/curl -fsS --max-time 1 -X DELETE " .. hdr .. "http://127.0.0.1:" .. port .. "/connections/" .. cid .. " >/dev/null 2>&1")
 													break
 												end
 											end
 										end
 									end
 								end
-							" >/dev/null 2>&1 7>&- &
+							' </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
 						fi
 						set_cache_var "socks_failover" "$new_node"
 						[ "$manual" = "1" ] && date +%s > "${TMP_PATH}/socks_auto_switch_${flag}.manual_ts" 2>/dev/null
@@ -1113,13 +1151,13 @@ socks_node_switch() {
 				fi
 			fi
 			local suffix filename waited=0
-			busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="${flag}" 'BEGIN{IGNORECASE=1}$0~P1 && !/acl\/|acl_/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
+			busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="/${flag}(\.json|\+http\.json|_http\.json)" 'BEGIN{IGNORECASE=1}$0~P1 && !/acl\/|acl_/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 			for suffix in "" "+http" "_http"; do
-				rm -rf "$TMP_PATH/${flag}${suffix}"*
+				rm -f "$TMP_PATH/${flag}${suffix}.json" "$TMP_PATH/${flag}${suffix}.log" "$TMP_PATH/${flag}${suffix}_test.log"
 			done
 
 			for filename in $(ls ${TMP_SCRIPT_FUNC_PATH} 2>/dev/null); do
-				grep -q "${flag}" "${TMP_SCRIPT_FUNC_PATH}/${filename}" 2>/dev/null && \
+				grep -Eq "/${flag}(\.json|\+http\.json|_http\.json)" "${TMP_SCRIPT_FUNC_PATH}/${filename}" 2>/dev/null && \
 					rm -f "${TMP_SCRIPT_FUNC_PATH}/${filename}" "${TMP_PATH}/script_rstats/${filename}.count"
 			done
 			local bind_local=$(config_n_get $flag bind_local 0)
@@ -1228,7 +1266,7 @@ start_crontab() {
 
 	if [ "$ENABLED_DEFAULT_ACL" = "1" ] || [ "$SOCKS_ENABLED" = "1" ]; then
 		local start_daemon=$(config_n_get @global_delay[0] start_daemon 0)
-		[ "$start_daemon" = "1" ] && { $APP_PATH/monitor.sh > /dev/null 2>&1 & }
+		[ "$start_daemon" = "1" ] && { $APP_PATH/monitor.sh </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- & }
 	fi
 
 	if [ "$1" = "cron" ]; then
@@ -1539,6 +1577,43 @@ start_dns() {
 	[ -n "${TCP_PROXY_DNS}" ] && echolog "  * 请确认上游 DNS 支持 TCP 查询，如非直连地址，确保 TCP 代理打开，并且已经正确转发！"
 	[ -n "${UDP_PROXY_DNS}" ] && echolog "  * 请确认上游 DNS 支持 UDP 查询并已使用 UDP 节点，如上游 DNS 非直连地址，确保 UDP 代理打开，并且已经正确转发！"
 
+	run_chinadns_ng() {
+		local _flag _listen_port _dns_local _dns_trust _no_ipv6_trust _use_direct_list _use_proxy_list _use_block_list _gfwlist _chnlist _default_mode _default_tag _no_logic_log _node _filter_https _log _returnhome
+		eval_set_val "$@"
+		local _cng_bin
+		_cng_bin="$(first_type chinadns-ng)"
+		[ -n "$_cng_bin" ] && [ -n "$_flag" ] && [ -n "$_listen_port" ] || return 1
+		mkdir -p "${TMP_ACL_PATH}/${_flag}"
+		local _config_file="${TMP_ACL_PATH}/${_flag}/chinadns_ng.conf"
+		local _log_file="/dev/null"
+		[ "$_log" = "1" ] && _log_file="${TMP_ACL_PATH}/${_flag}/chinadns_ng.log"
+		lua "${APP_PATH}/helper_chinadns_add.lua" \
+			-FLAG "${_flag}" \
+			-LISTEN_PORT "${_listen_port}" \
+			-DNS_LOCAL "${_dns_local}" \
+			-DNS_TRUST "${_dns_trust}" \
+			-NO_IPV6_TRUST "${_no_ipv6_trust}" \
+			-USE_DIRECT_LIST "${_use_direct_list}" \
+			-USE_PROXY_LIST "${_use_proxy_list}" \
+			-USE_BLOCK_LIST "${_use_block_list}" \
+			-GFWLIST "${_gfwlist}" \
+			-CHNLIST "${_chnlist}" \
+			-DEFAULT_MODE "${_default_mode}" \
+			-DEFAULT_TAG "${_default_tag}" \
+			-NO_LOGIC_LOG "${_no_logic_log:-0}" \
+			-NODE "${_node}" \
+			-FILTER_HTTPS "${_filter_https:-0}" \
+			-LOG_FILE "${_log_file}" \
+			-RETURNHOME "${_returnhome:-0}" > "${_config_file}"
+		if [ "$?" != "0" ] || [ ! -s "${_config_file}" ]; then
+			rm -f "${_config_file}"
+			echolog "  * 警告：ChinaDNS-NG 配置文件生成失败，自动回退至核心 DNS 上游。"
+			return 1
+		fi
+		ln_run "${_cng_bin}" "chinadns_ng" "${_log_file}" -C "${_config_file}" || return 1
+		return 0
+	}
+
 	local china_ng_listen=0
 
 	if [ "$SIMPLE_DNS_PASSTHROUGH" != "1" ] && [ -n "$(first_type chinadns-ng)" ]; then
@@ -1576,7 +1651,10 @@ start_dns() {
 			_node=${NODE} \
 			_filter_https=$(config_n_get @global[0] force_https_soa 0) \
 			_log=$(config_n_get @global[0] log_chinadns_ng 0) \
-			_returnhome=${_global_rh}
+			_returnhome=${_global_rh} || {
+			china_ng_listen=0
+			set_cache_var "GLOBAL_DNS_BACKEND" "passthrough"
+		}
 	fi
 
 	local DNSMASQ_TUN_DNS=$(normalize_dns $TUN_DNS 53)
@@ -1598,7 +1676,7 @@ start_dns() {
 		set_cache_var "DNS_COOP_ACTIVE_PORT" "${GLOBAL_DNSMASQ_PORT}"
 		DNS_REDIRECT_PORT=${GLOBAL_DNSMASQ_PORT}
 		echolog "  - 外置 DNS 协同模式已就绪：已跳过 53 端口劫持与系统 Dnsmasq 重启，固定分流上游监听于 [127.0.0.1:${GLOBAL_DNSMASQ_PORT}]"
-		$APP_PATH/lease2hosts.sh > /dev/null 2>&1 &
+		$APP_PATH/lease2hosts.sh </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
 	elif [ "${RUN_NEW_DNSMASQ}" = "0" ]; then
 		lua $APP_PATH/helper_dnsmasq.lua stretch
 		lua $APP_PATH/helper_dnsmasq.lua add_rule -FLAG "default" -TMP_DNSMASQ_PATH "${GLOBAL_DNSMASQ_CONF_PATH}" -DNSMASQ_CONF_FILE "${GLOBAL_DNSMASQ_CONF}" \
@@ -1623,7 +1701,7 @@ start_dns() {
 		ln_run "$(first_type dnsmasq)" "dnsmasq_default" "/dev/null" -C ${GLOBAL_DNSMASQ_CONF} -x ${GLOBAL_ACL_PATH}/dnsmasq.pid
 		set_cache_var "ACL_default_dns_port" "${GLOBAL_DNSMASQ_PORT}"
 		DNS_REDIRECT_PORT=${GLOBAL_DNSMASQ_PORT}
-		$APP_PATH/lease2hosts.sh > /dev/null 2>&1 &
+		$APP_PATH/lease2hosts.sh </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
 	fi
 	return 0
 }
@@ -1659,7 +1737,9 @@ start() {
 	}
 	mkdir -p /tmp/etc /tmp/log $TMP_PATH $TMP_BIN_PATH $TMP_SCRIPT_FUNC_PATH $TMP_ACL_PATH $TMP_PATH2
 	set_cache_var "LOCAL_DNS" "$LOCAL_DNS"
-	set_cache_var "AUTO_LOCAL_DNS" "${DEFAULT_DNS:-223.5.5.5}"
+	local _auto_dns_fb="223.5.5.5"
+	is_returnhome_mode && _auto_dns_fb="1.1.1.1"
+	set_cache_var "AUTO_LOCAL_DNS" "${DEFAULT_DNS:-$_auto_dns_fb}"
 	get_config
 	wait_ntp_sync_on_boot "$1"
 	ulimit -n 65535
@@ -1678,11 +1758,28 @@ start() {
 	fi
 	[ "$ENABLED_DEFAULT_ACL" = 1 ] && {
 		mkdir -p ${GLOBAL_ACL_PATH}
-		start_global || {
-			echolog "全局节点启动失败，停止服务。"
-			stop
-			return 1
-		}
+		if ! start_global; then
+			local _g_recovered=0
+			if [ "$(get_cache_var "FAILOVER_ACTIVE")" = "1" ] && [ "$(get_cache_var "FAILOVER_TARGET")" = "global" ] && [ "$(get_cache_var "FAILOVER_BACKEND")" = "clash_api" ]; then
+				local _g_cand
+				for _g_cand in $(lua_api 'get_socks_backup_nodes("socks_failover")'); do
+					[ "$_g_cand" = "$NODE" ] && continue
+					NODE="$_g_cand"
+					set_cache_var "FAILOVER_MAIN_NODE" "$_g_cand"
+					set_cache_var "socks_failover" "$_g_cand"
+					echolog "全局初始节点校验异常，智能优选自动容灾尝试候选节点 [$(config_n_get "$_g_cand" remarks)]..."
+					if start_global; then
+						_g_recovered=1
+						break
+					fi
+				done
+			fi
+			if [ "$_g_recovered" != "1" ]; then
+				echolog "全局节点启动失败，停止服务。"
+				stop
+				return 1
+			fi
+		fi
 		start_dns || {
 			echolog "DNS 启动失败，停止服务。"
 			stop
@@ -1719,7 +1816,7 @@ start() {
 	echolog "运行完成！\n"
 
 	if [ "$1" = "boot" ] && { [ "$ENABLED" = 1 ] || [ "$SOCKS_ENABLED" = "1" ]; }; then
-		boot_catchup_subscriptions >/dev/null 2>&1 &
+		boot_catchup_subscriptions </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
 	fi
 	return 0
 }
@@ -1974,7 +2071,7 @@ get_config() {
 	DNSMASQ_CONF_DIR=/tmp/dnsmasq.d
 	DEFAULT_DNSMASQ_CFGID="$(uci -q show "dhcp.@dnsmasq[0]" | awk 'NR==1 {split($0, conf, /[.=]/); print conf[2]}')"
 	if [ -f "/var/etc/dnsmasq.conf.$DEFAULT_DNSMASQ_CFGID" ]; then
-		DNSMASQ_CONF_DIR="$(awk -F '=' '/^conf-dir=/ {print $2}' "/var/etc/dnsmasq.conf.$DEFAULT_DNSMASQ_CFGID")"
+		DNSMASQ_CONF_DIR="$(awk -F '=' '/^conf-dir=/ {sub(/,.*/, "", $2); print $2; exit}' "/var/etc/dnsmasq.conf.$DEFAULT_DNSMASQ_CFGID")"
 		if [ -n "$DNSMASQ_CONF_DIR" ]; then
 			DNSMASQ_CONF_DIR=${DNSMASQ_CONF_DIR%*/}
 		else

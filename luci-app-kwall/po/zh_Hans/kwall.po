@@ -409,7 +409,7 @@ msgstr "复制分享链接失败，请手动复制。"
 msgid "Share URL to clipboard successfully."
 msgstr "已复制分享链接到剪贴板。"
 
-msgid "Faltal on get option, please help in debug:"
+msgid "Fatal on get option, please help in debug:"
 msgstr "读取配置项出错，请反馈排查："
 
 msgid "Address (Support Domain Name)"
@@ -4660,13 +4660,13 @@ msgstr "安装 sing-box-extended 软件包即可启用 XHTTP、mKCP、VLESS 加�
 msgid "OpenWrt package manager (opkg / apk) not found."
 msgstr "未检测到 OpenWrt 软件包管理器 (opkg / apk)。"
 
-msgid "Failed to refresh OpenWrt package feeds: "
+msgid "Failed to refresh OpenWrt package feeds:"
 msgstr "刷新 OpenWrt 软件源失败："
 
 msgid "Package %s was not found in current OpenWrt feeds."
 msgstr "当前 OpenWrt 软件源中未找到软件包 %s。"
 
-msgid "OpenWrt package update failed: "
+msgid "OpenWrt package update failed:"
 msgstr "OpenWrt 软件包更新失败："
 
 msgid "Simple Shunt requires Sing-Box (>= 1.14.0). Install Sing-Box first to enable rule-based traffic and DNS shunting."
@@ -4698,3 +4698,12 @@ msgstr "请检查所选节点的 TLS / 传输层参数是否正确，或安装�
 
 msgid "Enable hybrid post-quantum key exchange (X25519MLKEM768) for REALITY servers."
 msgstr "启用 REALITY 服务端混合后量子密钥交换（X25519MLKEM768）。"
+
+msgid "Decimal numbers separated by \",\" or Base64-encoded strings."
+msgstr "以英文逗号分隔的十进制数字，或 Base64 编码字符串。"
+
+msgid "Verify exact TLS, ECH, SPKI pinning, transport, or QUIC outbound parameters in real time before saving"
+msgstr "保存前实时校验当前 TLS、ECH、SPKI 公钥指纹、传输层或 QUIC 出站参数连通性"
+
+msgid "Remove"
+msgstr "移除"

@@ -172,11 +172,34 @@ check_wan_connectivity() {
 }
 
 
+_assign_kv_pair() {
+	local __kv="$1" __k __v
+	case "$__kv" in
+		*=*)
+			__k="${__kv%%=*}"
+			__v="${__kv#*=}"
+			case "$__k" in
+				""|[!a-zA-Z_]*|*[!a-zA-Z0-9_]*) return 0 ;;
+			esac
+			eval "${__k}=$(shell_quote "$__v")"
+		;;
+	esac
+}
+
 eval_set_val() {
-	for i in $@; do
-		for j in $i; do
-			eval $j
-		done
+	local __arg __tok
+	if [ "$#" -eq 1 ]; then
+		case "$1" in
+			[a-zA-Z_]*=*\ [a-zA-Z_]*=*)
+				for __tok in $1; do
+					_assign_kv_pair "$__tok"
+				done
+				return 0
+			;;
+		esac
+	fi
+	for __arg in "$@"; do
+		_assign_kv_pair "$__arg"
 	done
 }
 
@@ -196,23 +219,46 @@ eval_cache_var() {
 
 del_cache_var() {
 	local key="${1}"
-	[ -n "${key}" ] && [ -f "${TMP_PATH}/var" ] && {
-		sed -i "/^${key}=/d" "$TMP_PATH/var" >/dev/null 2>&1
-	}
+	case "$key" in
+		""|[!a-zA-Z_]*|*[!a-zA-Z0-9_]*) return 0 ;;
+	esac
+	[ -f "${TMP_PATH}/var" ] || return 0
+	mkdir -p "$LOCK_PATH" 2>/dev/null
+	(
+		command exec 6>"${LOCK_PATH}/${CONFIG}_var.lock" 2>/dev/null && flock -x -w 5 6
+		if [ -f "${TMP_PATH}/var" ]; then
+			awk -v pfx="${key}=" 'index($0, pfx) != 1 { print $0 }' "${TMP_PATH}/var" > "${TMP_PATH}/var.tmp.$$" 2>/dev/null && \
+				mv -f "${TMP_PATH}/var.tmp.$$" "${TMP_PATH}/var" 2>/dev/null || rm -f "${TMP_PATH}/var.tmp.$$"
+		fi
+	)
 }
 
 set_cache_var() {
 	local key="${1}"
-	shift 1
-	[ -n "${key}" ] && {
-		del_cache_var ${key}
-		local val="$@"
-		[ -n "${val}" ] && {
-			[ ! -d $TMP_PATH ] && mkdir -p $TMP_PATH
-			printf '%s=%s\n' "$key" "$(shell_quote "$val")" >> "$TMP_PATH/var"
-			eval "$key=\$val"
-		}
-	}
+	[ "$#" -gt 0 ] && shift 1
+	case "$key" in
+		""|[!a-zA-Z_]*|*[!a-zA-Z0-9_]*) return 0 ;;
+	esac
+	local val="$*"
+	if [ -z "${val}" ]; then
+		del_cache_var "${key}"
+		return 0
+	fi
+	[ -d "$TMP_PATH" ] || mkdir -p "$TMP_PATH"
+	mkdir -p "$LOCK_PATH" 2>/dev/null
+	local qval
+	qval="$(shell_quote "$val")"
+	(
+		command exec 6>"${LOCK_PATH}/${CONFIG}_var.lock" 2>/dev/null && flock -x -w 5 6
+		{
+			if [ -f "${TMP_PATH}/var" ]; then
+				awk -v pfx="${key}=" 'index($0, pfx) != 1 { print $0 }' "${TMP_PATH}/var" 2>/dev/null
+			fi
+			printf '%s=%s\n' "$key" "$qval"
+		} > "${TMP_PATH}/var.tmp.$$" 2>/dev/null && \
+			mv -f "${TMP_PATH}/var.tmp.$$" "${TMP_PATH}/var" 2>/dev/null || rm -f "${TMP_PATH}/var.tmp.$$"
+	)
+	eval "${key}=${qval}"
 }
 
 get_cache_var() {
@@ -551,7 +597,7 @@ ln_run() {
 		return 1
 	}
 
-	"$file_func" "$@" >"$output" 2>&1 &
+	"$file_func" "$@" </dev/null >"$output" 2>&1 6>&- 7>&- 8>&- 9>&- &
 	local pid=$!
 
 	[ "$NO_REC_PROCESS" = "1" ] && return 0

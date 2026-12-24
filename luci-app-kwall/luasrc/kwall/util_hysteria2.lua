@@ -8,7 +8,7 @@ function gen_config_server(node)
 		users = {}
 		for i, v in ipairs(node.users) do
 			local user = api.uci_get_s(v) or {}
-			if user[".type"] == "user" then
+			if user[".type"] == "user" and user.username and user.username ~= "" and user.password ~= nil then
 				users[user.username] = user.password
 			end
 		end

@@ -646,7 +646,7 @@ html[data-pw-dark="1"] .pw-fo-link-btn { color: #60a5fa !important; }
 	document.addEventListener("DOMContentLoaded", function() {
 		pollStatus();
 		setInterval(function() {
-			if (isFailoverTabVisible()) {
+			if (document.visibilityState !== "hidden" && isFailoverTabVisible()) {
 				pollStatus();
 			}
 		}, 5000);

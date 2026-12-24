@@ -73,9 +73,10 @@ function kind(url) {
 	return /(^|\.)(openwrt\.org|github\.com)$/.test(u.hostname) ? 'internet: ' + u.hostname : 'internet: another site';
 }
 function record(name, ms, status) {
+	/* a refused request says nothing about how fast the router is */
+	if (status >= 400) return event('http ' + status, name, ms);
 	add(delta.req, name, ms);
-	if (status >= 400) event('http ' + status, name, ms);
-	else if (ms >= SLOW_REQ) event('slow request', name, ms);
+	if (ms >= SLOW_REQ) event('slow request', name, ms);
 	else if (name !== 'static files' && name !== 'browser add-on' && detailed()) event('request', name, ms);
 }
 function onResource(e) {
@@ -154,9 +155,12 @@ function sample() {
 
 /* frames per second over two seconds, detailed recording only */
 function frames() {
-	var n = 0, t0 = 0;
+	var n = 0, t0 = 0, last = 0;
 	function tick(t) {
 		if (document.hidden) return;
+		/* the computer slept, or the tab was in the background */
+		if (last && t - last > 1000) return;
+		last = t;
 		if (!t0) t0 = t; else n++;
 		if (t - t0 < 2000) return window.requestAnimationFrame(tick);
 		var fps = n * 1000 / (t - t0);

@@ -1950,7 +1950,7 @@ function to_pkg_check(app_name)
 		return {
 			code = 1,
 			error = (upd_rc ~= 0 and err_tail ~= "")
-				and (i18n.translate("Failed to refresh OpenWrt package feeds: ") .. err_tail)
+				and (i18n.translate("Failed to refresh OpenWrt package feeds:") .. " " .. err_tail)
 				or i18n.translatef("Package %s was not found in current OpenWrt feeds.", pkg_name)
 		}
 	end
@@ -2048,7 +2048,7 @@ function to_pkg_update(app_name, force)
 		pcall(fs.remove, log_file)
 		return {
 			code = 1,
-			error = i18n.translate("OpenWrt package update failed: ") .. (err_tail ~= "" and err_tail or ("exit " .. tostring(rc)))
+			error = i18n.translate("OpenWrt package update failed:") .. " " .. (err_tail ~= "" and err_tail or ("exit " .. tostring(rc)))
 		}
 	end
 	pcall(fs.remove, log_file)
@@ -3484,16 +3484,16 @@ function is_singbox_hot_preloadable(sec)
 	if not is_singbox_native_node(sec) then return false end
 	if is_placeholder_node_addr(sec.address) then return false end
 	local proto = (sec.protocol or ""):lower()
-	local trans = (sec.transport or ""):lower()
 	if proto == "wireguard" or proto == "masque" or proto == "tailscale" then
 		return false
 	end
-	if (trans == "xhttp" or trans == "mkcp" or proto == "snell") and not is_singbox_extended() then
-		return false
-	end
-	local tags = get_singbox_tags()
-	if tags ~= "" then
-		if (proto == "hysteria" or proto == "hysteria2" or proto == "tuic" or trans == "quic") and not tags:find("with_quic", 1, true) then
+	if (sec.type or ""):lower() == "sing-box" then
+		local tr = (sec.transport or ""):lower()
+		if (tr == "xhttp" or tr == "mkcp" or proto == "snell" or (sec.mux == "1" and sec.mux_type == "rmux")) and not is_singbox_extended() then
+			return false
+		end
+		local tags = get_singbox_tags() or ""
+		if (proto == "hysteria" or proto == "hysteria2" or proto == "tuic" or tr == "quic") and not tags:find("with_quic", 1, true) then
 			return false
 		end
 		if sec.reality == "1" and not tags:find("with_utls", 1, true) then
@@ -4256,7 +4256,7 @@ function gen_wireguard_key()
 	end
 	local sb = finded_com("sing-box")
 	if sb then
-		local result = sys.exec(sb .. " generate wg-keypair | awk '{print $2}'")
+		local result = sys.exec(util.shellquote(sb) .. " generate wg-keypair | awk '{print $2}'")
 		local s = split(result, "\n")
 		local private_key = s[1]
 		local public_key = s[2]
@@ -4529,8 +4529,13 @@ local function hot_clash_req(api_port, secret, method, path, body_tbl)
 		local code_s = sys.exec(table.concat(args, " ") .. " -o /dev/null -w '%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
 		return nil, tonumber(code_s) or 0
 	end
-	local raw = sys.exec(table.concat(args, " ") .. " " .. util.shellquote(url) .. " 2>/dev/null") or ""
-	return (raw ~= "" and jsonc.parse(raw) or nil), (raw ~= "" and 200 or 0)
+	local raw = sys.exec(table.concat(args, " ") .. " -w '\n%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
+	local body, code_s = raw:match("^(.*)\n(%d+)%s*$")
+	local code = tonumber(code_s) or 0
+	if code >= 200 and code < 300 and body and body ~= "" then
+		return jsonc.parse(body), code
+	end
+	return nil, code
 end
 
 local function map_hot_desired_prefix(scope, target)
@@ -4641,10 +4646,11 @@ function try_clash_api_hot_reload()
 		if m.vps_id and nft_ready then
 			local nhost = cur_uci:get(c_config, m.vps_id, "address") or ""
 			local ndhost = cur_uci:get(c_config, m.vps_id, "download_address") or ""
-			if nhost ~= "" or ndhost ~= "" then
-				sys.call(string.format("/usr/share/kwall/nftables.sh filter_vps_addr %s %s >/dev/null 2>&1",
-					nhost ~= "" and util.shellquote(nhost) or "",
-					ndhost ~= "" and util.shellquote(ndhost) or ""))
+			local fargs = {}
+			if nhost ~= "" then fargs[#fargs + 1] = util.shellquote(nhost) end
+			if ndhost ~= "" then fargs[#fargs + 1] = util.shellquote(ndhost) end
+			if #fargs > 0 then
+				sys.call("/usr/share/kwall/nftables.sh filter_vps_addr " .. table.concat(fargs, " ") .. " >/dev/null 2>&1")
 			end
 		end
 		local _, code = hot_clash_req(api_port, secret, "PUT", "/proxies/" .. m.selector, { name = m.exact_tag })

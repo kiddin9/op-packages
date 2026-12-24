@@ -42,7 +42,9 @@ can_hot_refresh_on_ifup() {
 	local isp_dns=$(grep -Eo "$IPv4_REGEX" "$rfile" 2>/dev/null | grep -Ev '^(0\.0\.0\.0|127\.0\.0\.1)$' | awk '!seen[$0]++')
 	local def_dns=$(uci -q show dhcp.@dnsmasq[0] 2>/dev/null | grep "\.server=" | awk -F '=' '{print $2}' | sed "s/'//g" | tr ' ' '\n' | grep -v "\/" | sed ':label;N;s/\n/,/;b label')
 	[ -z "$def_dns" ] && [ -n "$isp_dns" ] && def_dns=$(echo -n "$isp_dns" | tr ' ' '\n' | tr '\n' ',' | sed 's/,$//')
-	local cur_auto_dns="${def_dns:-223.5.5.5}"
+	local _def_fb="223.5.5.5"
+	is_returnhome_mode && _def_fb="1.1.1.1"
+	local cur_auto_dns="${def_dns:-$_def_fb}"
 	local old_auto_dns=$(get_cache_var "AUTO_LOCAL_DNS")
 	[ -n "$old_auto_dns" ] && [ "$cur_auto_dns" != "$old_auto_dns" ] && return 1
 

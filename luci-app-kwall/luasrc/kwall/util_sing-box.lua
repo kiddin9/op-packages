@@ -10,8 +10,8 @@ local SINGBOX_MIN_VERSION = api.SINGBOX_MIN_VERSION or "1.14.0"
 local version_ok, local_version = api.check_singbox_version()
 local version_ge_1_15_0 = version_ok and api.compare_versions(local_version, ">=", "1.15.0") or false
 local is_sb_extended = api.is_singbox_extended(local_version)
-local singbox_tags = api.get_singbox_tags()
-local has_utls_tag = (singbox_tags == "" or singbox_tags:find("with_utls", 1, true) ~= nil)
+local sb_tags = api.get_singbox_tags() or ""
+local has_utls_tag = sb_tags:find("with_utls", 1, true) ~= nil
 
 local NO_RUN = nil
 local TMP_PORT = nil
@@ -199,7 +199,7 @@ local function build_xhttp_transport(node, base_tls)
 								server_name = ts.serverName or ts.server_name or (base_tls and base_tls.server_name) or d_addr,
 								insecure = (ts.allowInsecure == true) or (base_tls and base_tls.insecure) or false,
 								alpn = (type(ts.alpn) == "table" and #ts.alpn > 0 and ts.alpn) or (base_tls and base_tls.alpn) or nil,
-								utls = (has_utls_tag and ts.fingerprint and ts.fingerprint ~= "") and { enabled = true, fingerprint = ts.fingerprint } or (base_tls and base_tls.utls) or nil,
+								utls = has_utls_tag and ((ts.fingerprint and ts.fingerprint ~= "") and { enabled = true, fingerprint = ts.fingerprint } or (base_tls and base_tls.utls)) or nil,
 							}
 						elseif sec_mode == "none" then
 							d_out.tls = nil
@@ -539,17 +539,13 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 						if tag and node_id and not tag:find(node_id) then
 							config_file = string.format("nodesocks_%s_%s_%s.json", tag, node_id, new_port)
 						end
-						sys.call(string.format('/usr/share/kwall/app.sh run_socks "%s"> /dev/null',
-							string.format("flag=%s node=%s bind=%s socks_port=%s config_file=%s relay_port=%s",
-								new_port, --flag
-								node_id, --node
-								"127.0.0.1", --bind
-								new_port, --socks port
-								config_file, --config file
-								relay_port --relay port
-								)
-							)
-						)
+						sys.call(string.format("/usr/share/kwall/app.sh run_socks %s %s bind=127.0.0.1 %s %s %s >/dev/null",
+							api.util.shellquote("flag=" .. tostring(new_port)),
+							api.util.shellquote("node=" .. tostring(node_id)),
+							api.util.shellquote("socks_port=" .. tostring(new_port)),
+							api.util.shellquote("config_file=" .. tostring(config_file)),
+							api.util.shellquote("relay_port=" .. tostring(relay_port))
+						))
 						if relay_port == "" then
 							api.set_socks_port_to_cache(node_id, new_port)
 						end
@@ -697,7 +693,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 					end
 					return ech
 				end)() or nil,
-				utls = ((node.utls == "1" and has_utls_tag) or node.reality == "1") and {
+				utls = (node.reality == "1" or (node.utls == "1" and has_utls_tag)) and {
 					enabled = true,
 					fingerprint = node.fingerprint or "chrome"
 				} or nil,
@@ -745,9 +741,13 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 
 		local mux = nil
 		if node.mux == "1" and node.transport ~= "xhttp" then
+			local mux_proto = node.mux_type or "h2mux"
+			if mux_proto == "rmux" and not is_sb_extended then
+				mux_proto = "h2mux"
+			end
 			mux = {
 				enabled = true,
-				protocol = node.mux_type or "h2mux",
+				protocol = mux_proto,
 				max_connections = ( (node.tcpbrutal == "1") and 1 ) or tonumber(node.mux_concurrency) or 4,
 				padding = (node.mux_padding == "1") and true or false,
 				--min_streams = 4,
@@ -816,8 +816,10 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 					v2ray_transport.path = path .. "?" .. table.concat(query_params, "&")
 				end
 				v2ray_transport.max_early_data = ed
+				v2ray_transport.early_data_header_name = params.eh or "Sec-WebSocket-Protocol"
+			elseif params.eh and params.eh ~= "" then
+				v2ray_transport.early_data_header_name = params.eh
 			end
-			v2ray_transport.early_data_header_name = params.eh or "Sec-WebSocket-Protocol"
 		end
 
 		if node.transport == "httpupgrade" then
@@ -932,7 +934,8 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 
 		if node.protocol == "vless" then
 			local vless_enc = (node.encryption and node.encryption ~= "" and node.encryption ~= "none") and node.encryption or nil
-			local allow_flow = (node.transport ~= "xhttp" and node.mux ~= "1" and (node.tls == "1" or vless_enc ~= nil))
+			local is_raw_tcp = (not node.transport or node.transport == "" or node.transport == "tcp" or node.transport == "raw") and node.tcp_guise ~= "http"
+			local allow_flow = (is_raw_tcp and node.mux ~= "1" and (node.tls == "1" or vless_enc ~= nil))
 			protocol_table = {
 				uuid = node.uuid,
 				encryption = vless_enc,
@@ -980,11 +983,16 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 			if node.hysteria_hop then
 				node.hysteria_hop = string.gsub(node.hysteria_hop, "-", ":")
 				for range in node.hysteria_hop:gmatch("([^,]+)") do
-					if range:match("^%d+:%d+$") then
+					range = api.trim(range)
+					if range:match("^%d+$") then
+						table.insert(server_ports, range .. ":" .. range)
+					elseif range:match("^%d+:%d+$") then
 						table.insert(server_ports, range)
 					end
 				end
-				result.server_port = nil
+				if #server_ports > 0 then
+					result.server_port = nil
+				end
 			end
 			protocol_table = {
 				server_ports = next(server_ports) and server_ports or nil,
@@ -1034,17 +1042,19 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 
 		if node.protocol == "hysteria2" then
 			local server_ports = {}
-			if node.hysteria2_hop then
+			if node.hysteria2_hop and node.hysteria2_realms ~= "1" then
 				node.hysteria2_hop = string.gsub(node.hysteria2_hop, "-", ":")
 				for range in node.hysteria2_hop:gmatch("([^,]+)") do
-					if range:match("^%d+:%d+$") then
+					range = api.trim(range)
+					if range:match("^%d+$") then
+						table.insert(server_ports, range .. ":" .. range)
+					elseif range:match("^%d+:%d+$") then
 						table.insert(server_ports, range)
 					end
 				end
-				result.server_port = nil
-			end
-			if node.hysteria2_realms == "1" then
-				server_ports = {}
+				if #server_ports > 0 then
+					result.server_port = nil
+				end
 			end
 			local interval, interval_max
 			if next(server_ports) then
@@ -1106,10 +1116,10 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				disable_chrome_parrot = (node.hysteria2_disable_chrome_parrot == "1") and true or nil,
 				tls = tls,
 				realm = (node.hysteria2_realms == "1") and (function()
-					result.server = nil
-					result.server_port = nil
 					local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 					if realm then
+						result.server = nil
+						result.server_port = nil
 						realm.server_url = (realm.scheme == "realm+http" and "http://" or "https://") .. realm.server_url
 						realm.stun_servers = realm.stun_servers or node.hysteria2_realm_stun
 						realm.scheme = nil
@@ -2627,7 +2637,7 @@ function gen_config(var)
 		if direct_dns_udp_server or direct_dns_tcp_server or direct_dns_doh then
 			if dns_listen_port then
 				local domain = {}
-				local nodes_domain_text = sys.exec([[uci show kwall | sed -n "s/.*\.\(address\|download_address\)='\([^']*\)'/\2/p" | sort -u]])
+				local nodes_domain_text = sys.exec(string.format([[uci show %s 2>/dev/null | sed -n "s/.*\.\(address\|download_address\)='\([^']*\)'/\2/p" | sort -u]], api.util.shellquote(api.c_config)))
 				string.gsub(nodes_domain_text, '[^' .. "\r\n" .. ']+', function(w)
 					w = (w or ""):lower()
 					if not api.vps_domain_exclude(w) and api.datatypes.hostname(w) and not GLOBAL.VPS_EXCLUDE[w] then
@@ -3160,7 +3170,7 @@ function gen_config(var)
 							type = e.proto,
 							server = e.host,
 							server_port = e.port,
-							detour = (detour_tag ~= "direct") and detour_tag or nil,
+							detour = detour_tag,
 						}
 						if e.proto == "https" or e.proto == "h3" then
 							srv.path = e.path or "/dns-query"
@@ -3310,10 +3320,15 @@ function gen_config(var)
 		})
 		for index, value in ipairs(config.outbounds) do
 			if not value["_flag_proxy_tag"] and not value.detour and value["_id"] and value.server and (value.server_port or value.server_ports) and not NO_RUN then
-				sys.call(string.format("echo '%s' >> %s", value["_id"], api.TMP_PATH .. "/direct_node_list"))
+				sys.call(string.format("printf '%%s\n' %s >> %s", api.util.shellquote(tostring(value["_id"])), api.util.shellquote(api.TMP_PATH .. "/direct_node_list")))
 			end
 			if not value.detour and not value.bind_interface and value.server then
 				value.detour = "direct"
+			end
+			if type(value.transport) == "table" and value.transport.type == "xhttp" and type(value.transport.download) == "table" then
+				if not value.transport.download.detour and not value.bind_interface then
+					value.transport.download.detour = value.detour or "direct"
+				end
 			end
 			if value.server and not api.datatypes.hostname(value.server) and not value.realm
 				and value.domain_resolver and value.domain_resolver.server ~= ECH_DNS_TAG then
@@ -3335,134 +3350,150 @@ end
 
 function gen_proto_config(var)
 	var = var or {}
-	if not assert_singbox_version(true) then
+	if not assert_singbox_version(var["no_run"]) then
 		return nil
 	end
-	local inbounds = {}
 	local local_socks_address = var["local_socks_address"] or "0.0.0.0"
-	local local_socks_port = tonumber(var["local_socks_port"])
+	local local_socks_port = var["local_socks_port"]
 	local local_socks_mixed = var["local_socks_mixed"]
 	local local_socks_username = var["local_socks_username"]
 	local local_socks_password = var["local_socks_password"]
 	local local_http_address = var["local_http_address"] or "0.0.0.0"
-	local local_http_port = tonumber(var["local_http_port"])
+	local local_http_port = var["local_http_port"]
 	local local_http_username = var["local_http_username"]
 	local local_http_password = var["local_http_password"]
-	local local_redir_port = tonumber(var["local_redir_port"])
-	local tcp_proxy_way = var["tcp_proxy_way"] or "redirect"
 	local server_proto = var["server_proto"] or "socks"
 	local server_address = var["server_address"]
-	local server_port = tonumber(var["server_port"])
+	local server_port = var["server_port"]
 	local server_username = var["server_username"]
 	local server_password = var["server_password"]
+	local local_redir_port = var["local_redir_port"]
+	local tcp_proxy_way = var["tcp_proxy_way"] or "redirect"
 	local log_file = var["log_file"] or "/dev/null"
-	local loglevel = get_log_level(var["loglevel"] or api.uci_get_c("@global[0]", "loglevel") or "warn")
+	local loglevel = var["loglevel"] or "warn"
 
-	if not server_address or server_address == "" or not server_port then
-		return nil
-	end
+	local inbounds = {}
+	local outbounds = {}
+	local route_rules = {}
 
-	if local_socks_port and local_socks_port > 0 then
-		local ib = {
+	if local_socks_port and tonumber(local_socks_port) then
+		local inbound = {
 			type = (local_socks_mixed == "1") and "mixed" or "socks",
 			tag = "socks-in",
 			listen = local_socks_address,
-			listen_port = local_socks_port,
+			listen_port = tonumber(local_socks_port),
 		}
 		if local_socks_username and local_socks_password and local_socks_username ~= "" and local_socks_password ~= "" then
-			ib.users = {{ username = local_socks_username, password = local_socks_password }}
+			inbound.users = {
+				{ username = local_socks_username, password = local_socks_password }
+			}
 		end
-		table.insert(inbounds, ib)
+		table.insert(inbounds, inbound)
 	end
 
-	if local_http_port and local_http_port > 0 then
-		local ib = {
+	if local_http_port and tonumber(local_http_port) then
+		local inbound = {
 			type = "http",
 			tag = "http-in",
 			listen = local_http_address,
-			listen_port = local_http_port,
+			listen_port = tonumber(local_http_port),
 		}
 		if local_http_username and local_http_password and local_http_username ~= "" and local_http_password ~= "" then
-			ib.users = {{ username = local_http_username, password = local_http_password }}
+			inbound.users = {
+				{ username = local_http_username, password = local_http_password }
+			}
 		end
-		table.insert(inbounds, ib)
+		table.insert(inbounds, inbound)
 	end
 
-	if local_redir_port and local_redir_port > 0 then
+	if local_redir_port and tonumber(local_redir_port) then
 		local auto_udp_nat_max = get_adaptive_mem_profile()
-		local ib_tp = {
+		local inbound_tproxy = {
 			type = "tproxy",
 			tag = "tproxy",
 			listen = "::",
-			listen_port = local_redir_port,
+			listen_port = tonumber(local_redir_port),
 			udp_nat_max = auto_udp_nat_max,
 		}
 		if tcp_proxy_way ~= "tproxy" then
-			table.insert(inbounds, {
+			local inbound_redir = {
 				type = "redirect",
 				tag = "redirect_tcp",
 				listen = "::",
-				listen_port = local_redir_port,
+				listen_port = tonumber(local_redir_port),
+			}
+			table.insert(inbounds, inbound_redir)
+			table.insert(route_rules, {
+				action = "sniff",
+				inbound = inbound_redir.tag,
+				timeout = "100ms",
 			})
-			ib_tp.tag = "tproxy_udp"
-			ib_tp.network = "udp"
+			inbound_tproxy.tag = "tproxy_udp"
+			inbound_tproxy.network = "udp"
 		end
-		table.insert(inbounds, ib_tp)
+		table.insert(inbounds, inbound_tproxy)
+		table.insert(route_rules, {
+			action = "sniff",
+			inbound = inbound_tproxy.tag,
+			timeout = "100ms",
+		})
 	end
 
-	if #inbounds == 0 then
-		return nil
+	if server_proto and server_address and server_port and tonumber(server_port) then
+		local outbound = {
+			type = server_proto,
+			tag = "out",
+			server = server_address,
+			server_port = tonumber(server_port),
+			detour = "direct",
+		}
+		if server_proto == "socks" then
+			outbound.version = "5"
+		end
+		if server_username and server_password and server_username ~= "" and server_password ~= "" then
+			outbound.username = server_username
+			outbound.password = server_password
+		end
+		if not api.is_ip(server_address) and api.datatypes.hostname(server_address) then
+			outbound.domain_resolver = { server = "direct" }
+		end
+		table.insert(outbounds, outbound)
 	end
 
-	local proxy_out = {
-		type = server_proto,
-		tag = "proxy",
-		server = server_address,
-		server_port = server_port,
-		detour = "direct",
-	}
-	if server_proto == "socks" then
-		proxy_out.version = "5"
-	end
-	if server_username and server_password and server_username ~= "" and server_password ~= "" then
-		proxy_out.username = server_username
-		proxy_out.password = server_password
-	end
-	if api.datatypes.hostname(server_address) and not api.is_ip(server_address) then
-		proxy_out.domain_resolver = { server = "direct" }
-	end
+	table.insert(outbounds, {
+		type = "direct",
+		tag = "direct",
+		routing_mark = 255,
+	})
 
-	local cfg = {
+	local config = {
 		log = {
 			disabled = (log_file == "/dev/null"),
-			level = loglevel,
+			level = get_log_level(loglevel),
 			timestamp = true,
 			output = (log_file ~= "/dev/null") and log_file or nil,
 		},
 		dns = {
-			servers = {{
-				type = "local",
-				tag = "direct",
-				prefer_go = true,
-				neighbor_domain = { ".", ".lan" },
-				detour = "direct",
-			}},
+			servers = {
+				{
+					type = "local",
+					tag = "direct",
+					prefer_go = true,
+					neighbor_domain = { ".", ".lan" },
+					detour = "direct",
+				}
+			},
+			final = "direct",
 		},
 		inbounds = inbounds,
-		outbounds = {
-			proxy_out,
-			{
-				type = "direct",
-				tag = "direct",
-				routing_mark = 255,
-			},
-		},
+		outbounds = outbounds,
 		route = {
-			final = "proxy",
+			rules = (#route_rules > 0) and route_rules or nil,
+			final = (#outbounds > 1) and "out" or "direct",
 			default_domain_resolver = { server = "direct" },
 		},
 	}
-	return jsonc.stringify(cfg, 1)
+	return jsonc.stringify(config, 1)
 end
 
 _G.gen_config = gen_config

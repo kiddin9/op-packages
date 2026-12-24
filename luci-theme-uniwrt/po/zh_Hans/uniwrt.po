@@ -1386,3 +1386,19 @@ msgstr "UniSense 可以为您管理此接入点（Wi-Fi 网络、密码、信道
 
 msgid "Managing needs HTTPS, so that passwords are not readable on the way. Install the package luci-ssl under System, Software, then sign in again."
 msgstr "管理需要 HTTPS，以免密码在传输途中被读取。请在“系统 → 软件包”中安装 luci-ssl，然后重新登录。"
+
+#, c-format
+msgid "%d failed"
+msgstr "%d 次失败"
+
+msgid "The part about the router is missing."
+msgstr "缺少路由器部分的信息。"
+
+msgid "A program on this computer, most likely an antivirus, blocked the requests to the router. Reload the page and create the report again. If that does not help, add the router to the trusted addresses of that program."
+msgstr "此电脑上的某个程序（很可能是杀毒软件）拦截了发往路由器的请求。请重新加载页面并再次创建报告。如果仍无效，请将路由器添加到该程序的信任地址中。"
+
+msgid "Sign out and in again to allow it, then create the report again."
+msgstr "请退出并重新登录以获得权限，然后再次创建报告。"
+
+msgid "The router did not answer. Reload the page and create the report again."
+msgstr "路由器没有响应。请重新加载页面并再次创建报告。"

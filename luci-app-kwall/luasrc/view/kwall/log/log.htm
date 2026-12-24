@@ -1104,9 +1104,18 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		});
 	}
 
+	var pwLogInFlight = false;
+	var pwLogInFlightTs = 0;
+
 	function pwFetchLog(forceScroll) {
+		if (!forceScroll && document.visibilityState === "hidden") return;
+		var nowMs = Date.now();
+		if (!forceScroll && pwLogInFlight && (nowMs - pwLogInFlightTs) < 10000) return;
+		pwLogInFlight = true;
+		pwLogInFlightTs = nowMs;
 		var reqType = pwCurLogType;
 		XHR.get('<%=api.url("log_center_data")%>', { type: reqType }, function(x, data) {
+			pwLogInFlight = false;
 			if (!x || x.status !== 200 || !data || reqType !== pwCurLogType) return;
 			var dotNode = document.getElementById("pw_dot_node");
 			var dotDns = document.getElementById("pw_dot_dns");

@@ -703,16 +703,14 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 
 				local addr_type = (rule_type == "ip4") and "ipv4_addr" or "ipv6_addr"
 				if gen_cache(set_name, addr_type, file_tmp, nft_file) then
-					os.execute(string.format("mv -f %s %s.nft", nft_file, rule_final_path))
+					os.execute(string.format("mv -f %s %s", api.util.shellquote(nft_file), api.util.shellquote(rule_final_path .. ".nft")))
 				else
 					api.remove(nft_file)
 				end
 			end
-			os.execute(string.format("mv -f %s %s", file_tmp, rule_final_path))
-			if not rollback then
-				reboot = 1
-				changed_rules[rule_name] = true
-			end
+			os.execute(string.format("mv -f %s %s", api.util.shellquote(file_tmp), api.util.shellquote(rule_final_path)))
+			reboot = 1
+			changed_rules[rule_name] = true
 			log(string.format("%s 更新成功，总规则数 %d 条。", rule_name, #result_list))
 		else
 			log(rule_name .. " 版本一致，无需更新。")
@@ -729,12 +727,14 @@ end
 local function fetch_geofile(geo_name, geo_type, url)
 	local tmp_path = "/tmp/kwall_" .. geo_name
 	local asset_path = asset_location .. geo_name
-	local down_filename = url:match("^.*/([^/?#]+)")
-	local sha_url = url:gsub((down_filename:gsub("(%W)", "%%%1")), down_filename .. ".sha256sum")
+	local down_filename = tostring(url or ""):match("^.*/([^/?#]+)")
+	local sha_url = (down_filename and down_filename ~= "")
+		and url:gsub((down_filename:gsub("(%W)", "%%%1")), down_filename .. ".sha256sum")
+		or nil
 	local sha_path = tmp_path .. ".sha256sum"
 
 	local digest
-	local sha_verify = select(1, curl(sha_url, sha_path)) == 0
+	local sha_verify = (sha_url ~= nil) and (select(1, curl(sha_url, sha_path)) == 0)
 	if sha_verify then
 		local f = io.open(sha_path, "r")
 		if f then
@@ -766,10 +766,16 @@ local function fetch_geofile(geo_name, geo_type, url)
 		end
 	end
 	if sret_tmp == 0 then
+		local q_bak = api.util.shellquote(backup_path)
+		local q_dir = api.util.shellquote(asset_location)
+		local q_asset = api.util.shellquote(asset_path)
+		local q_tmp = api.util.shellquote(tmp_path)
 		if sha_verify then
 			if api.verify_sha256(tmp_path, digest) then
-				sys.call(string.format("mkdir -p %s && mv -f %s %s", backup_path, asset_path, backup_path))
-				sys.call(string.format("mkdir -p %s && mv -f %s %s", asset_location, tmp_path, asset_path))
+				if fs.access(asset_path) then
+					sys.call(string.format("mkdir -p %s && cp -f %s %s", q_bak, q_asset, q_bak))
+				end
+				sys.call(string.format("mkdir -p %s && mv -f %s %s", q_dir, q_tmp, q_asset))
 				reboot = 1
 				changed_rules[geo_type] = true
 				log(geo_type .. " 更新成功。")
@@ -782,12 +788,14 @@ local function fetch_geofile(geo_name, geo_type, url)
 				log(geo_type .. " 文件格式校验错误，更新失败。")
 				return 1
 			end
-			if fs.access(asset_path) and sys.call(string.format("cmp -s %s %s", tmp_path, asset_path)) == 0 then
+			if fs.access(asset_path) and sys.call(string.format("cmp -s %s %s", q_tmp, q_asset)) == 0 then
 				log(geo_type .. " 版本一致，无需更新。")
 				return 0
 			end
-			sys.call(string.format("mkdir -p %s && mv -f %s %s", backup_path, asset_path, backup_path))
-			sys.call(string.format("mkdir -p %s && mv -f %s %s", asset_location, tmp_path, asset_path))
+			if fs.access(asset_path) then
+				sys.call(string.format("mkdir -p %s && cp -f %s %s", q_bak, q_asset, q_bak))
+			end
+			sys.call(string.format("mkdir -p %s && mv -f %s %s", q_dir, q_tmp, q_asset))
 			reboot = 1
 			changed_rules[geo_type] = true
 			log(geo_type .. " 更新成功。")
@@ -1013,16 +1021,26 @@ do
 				end
 			end)
 			local refreshed = 0
-			for raw_u, meta in pairs(manifest) do
+			local stale_urls = {}
+			for raw_u, _ in pairs(manifest) do
 				if active_urls[raw_u] then
 					simple_util.ensure_clash_ruleset_cached(raw_u, raw_u, false, true)
 					refreshed = refreshed + 1
 				else
-					if type(meta) == "table" and meta.path then api.remove(meta.path) end
-					manifest[raw_u] = nil
+					stale_urls[#stale_urls + 1] = raw_u
 				end
 			end
-			fs.writefile(simple_util.CLASH_RULESET_MANIFEST, api.jsonc.stringify(manifest))
+			if #stale_urls > 0 then
+				local ok_m2, latest_m = pcall(api.jsonc.parse, fs.readfile(simple_util.CLASH_RULESET_MANIFEST) or "")
+				if ok_m2 and type(latest_m) == "table" then
+					for _, su in ipairs(stale_urls) do
+						local meta = latest_m[su]
+						if type(meta) == "table" and meta.path then api.remove(meta.path) end
+						latest_m[su] = nil
+					end
+					fs.writefile(simple_util.CLASH_RULESET_MANIFEST, api.jsonc.stringify(latest_m))
+				end
+			end
 			if refreshed > 0 then
 				log(string.format("已同步刷新 %d 个 Clash 格式远程分流规则集缓存。", refreshed))
 			end

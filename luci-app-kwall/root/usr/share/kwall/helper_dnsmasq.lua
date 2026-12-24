@@ -154,10 +154,12 @@ function copy_instance(var)
 	end
 	if #conf_lines > 0 then
 		local DNSMASQ_CONF = var["-DNSMASQ_CONF"]
-		local conf_out = io.open(DNSMASQ_CONF, "a")
-		conf_out:write(table.concat(conf_lines, "\n"))
-		conf_out:write("\n")
-		conf_out:close()
+		local conf_out = DNSMASQ_CONF and io.open(DNSMASQ_CONF, "a") or nil
+		if conf_out then
+			conf_out:write(table.concat(conf_lines, "\n"))
+			conf_out:write("\n")
+			conf_out:close()
+		end
 	end
 end
 
@@ -180,7 +182,7 @@ function add_rule(var)
 		if LISTEN_PORT then
 			conf_lines = copy_instance({["-LISTEN_PORT"] = LISTEN_PORT, ["-TMP_DNSMASQ_PATH"] = TMP_DNSMASQ_PATH, ["-return"] = "1"})
 			local hosts = api.CACHE_PATH .. "/dhcp-hosts"
-			sys.call("touch " .. hosts)
+			sys.call("touch " .. api.util.shellquote(hosts))
 			tinsert(conf_lines, "addn-hosts=" .. hosts)
 		end
 		if upstream_dns and upstream_dns ~= "" then
@@ -194,7 +196,13 @@ function add_rule(var)
 					local all_d = {}
 					for _, d in ipairs(e.exact or {}) do all_d[#all_d + 1] = d end
 					for _, d in ipairs(e.suffix or {}) do all_d[#all_d + 1] = d end
-					if e.kind == "hosts" or e.kind == "hosts_suffix" then
+					if e.kind == "hosts" then
+						for _, d in ipairs(e.exact or {}) do
+							for _, ip in ipairs(e.ips or {}) do
+								tinsert(conf_lines, string.format("host-record=%s,%s", d, ip))
+							end
+						end
+					elseif e.kind == "hosts_suffix" then
 						for _, d in ipairs(all_d) do
 							for _, ip in ipairs(e.ips or {}) do
 								tinsert(conf_lines, string.format("address=/%s/%s", d, ip))

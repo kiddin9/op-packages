@@ -129,6 +129,8 @@ local function build_common(node)
 		o.tls.security = "reality"
 		o.tls.pbk = node["reality-opts"]["public-key"]
 		o.tls.sid = node["reality-opts"]["short-id"]
+		o.tls.spx = node["reality-opts"]["spider-x"]
+		o.tls.pqv = node["reality-opts"]["support-x25519mlkem768"] and "1" or node["reality-opts"]["mldsa65-verify"]
 	elseif node.tls then
 		o.tls.security = "tls"
 	end
@@ -269,6 +271,8 @@ local function encode_vless(node)
 	add_param(p, "security", o.tls.security)
 	add_param(p, "pbk", o.tls.pbk)
 	add_param(p, "sid", o.tls.sid)
+	add_param(p, "spx", o.tls.spx)
+	add_param(p, "pqv", o.tls.pqv)
 	add_param(p, "sni", o.tls.sni)
 	add_param(p, "fp", o.tls.fp)
 	add_param(p, "alpn", o.tls.alpn)
@@ -303,6 +307,8 @@ local function encode_trojan(node)
 	add_param(p, "security", o.tls.security)
 	add_param(p, "pbk", o.tls.pbk)
 	add_param(p, "sid", o.tls.sid)
+	add_param(p, "spx", o.tls.spx)
+	add_param(p, "pqv", o.tls.pqv)
 	add_param(p, "sni", o.tls.sni)
 	add_param(p, "fp", o.tls.fp)
 	add_param(p, "alpn", o.tls.alpn)
@@ -315,6 +321,8 @@ local function encode_trojan(node)
 	add_param(p, "host", o.transport.host)
 	add_param(p, "path", o.transport.path)
 	add_param(p, "serviceName", o.transport.serviceName)
+	add_param(p, "mode", o.transport.mode)
+	add_param(p, "extra", o.transport.extra)
 
 	if #p > 0 then
 		link = link .. "?" .. table.concat(p, "&")
@@ -348,7 +356,9 @@ local function encode_vmess(node)
 		pcs = o.tls.pcs,
 		vcn = o.tls.vcn,
 		insecure = o.tls.insecure and "1" or "0",
-		tfo = node.tfo and "1" or "0"
+		tfo = node.tfo and "1" or "0",
+		mode = o.transport.mode,
+		extra = o.transport.extra,
 	}
 
 	if o.transport.type == "grpc" then
@@ -410,6 +420,27 @@ local function encode_ss(node)
 		else
 			return 1, "订阅转换 → 丢弃 SS 节点：" .. (node.name or "") .. "，因 Core 不支持 " .. plugin .. " 插件"
 		end
+	elseif node.network and node.network ~= "" then
+		local o = build_common(node)
+		add_param(p, "type", o.transport.type)
+		add_param(p, "headerType", o.transport.headerType)
+		add_param(p, "host", o.transport.host)
+		add_param(p, "path", o.transport.path)
+		add_param(p, "serviceName", o.transport.serviceName)
+		add_param(p, "mode", o.transport.mode)
+		add_param(p, "extra", o.transport.extra)
+		add_param(p, "security", o.tls.security)
+		add_param(p, "pbk", o.tls.pbk)
+		add_param(p, "sid", o.tls.sid)
+		add_param(p, "spx", o.tls.spx)
+		add_param(p, "pqv", o.tls.pqv)
+		add_param(p, "sni", o.tls.sni)
+		add_param(p, "fp", o.tls.fp)
+		add_param(p, "alpn", o.tls.alpn)
+		add_param(p, "ech", o.tls.ech)
+		add_param(p, "pcs", o.tls.pcs)
+		add_param(p, "vcn", o.tls.vcn)
+		add_param(p, "allowInsecure", o.tls.insecure)
 	end
 
 	if #p > 0 then
@@ -524,11 +555,14 @@ local function encode_anytls(node)
 	add_param(p, "security", o.tls.security)
 	add_param(p, "pbk", o.tls.pbk)
 	add_param(p, "sid", o.tls.sid)
+	add_param(p, "spx", o.tls.spx)
+	add_param(p, "pqv", o.tls.pqv)
 	add_param(p, "sni", o.tls.sni)
 	add_param(p, "alpn", o.tls.alpn)
 	add_param(p, "fp", o.tls.fp)
 	add_param(p, "ech", o.tls.ech)
 	add_param(p, "pcs", o.tls.pcs)
+	add_param(p, "vcn", o.tls.vcn)
 	add_param(p, "insecure", o.tls.insecure)
 
 	if #p > 0 then
@@ -1057,7 +1091,8 @@ local function looks_like_share_uris(txt)
 		local known = {
 			vmess = true, vless = true, trojan = true, ss = true,
 			hysteria2 = true, hy2 = true, hysteria = true, tuic = true, anytls = true,
-			wireguard = true, wg = true, socks = true, socks5 = true, snell = true,
+			wireguard = true, wg = true, socks = true, socks5 = true, socks5h = true,
+			http = true, https = true, masque = true, snell = true,
 			["naive+https"] = true, ["naive+quic"] = true,
 		}
 		if known[scheme] then return true end

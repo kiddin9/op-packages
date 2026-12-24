@@ -32,7 +32,7 @@ local function ln_run(s, d, command, output)
 	end
 	d = TMP_BIN_PATH .. "/" .. d
 	cmd(string.format("ln -sf %s %s 2>/dev/null", api.util.shellquote(s), api.util.shellquote(d)))
-	return string.format("%s >%s 2>&1 &", d .. " " .. command, output)
+	return string.format("%s %s </dev/null >%s 2>&1 &", api.util.shellquote(d), command, api.util.shellquote(output))
 end
 
 local function remove_firewall_rules(defer_commit)
@@ -92,9 +92,9 @@ local function start()
 					return
 				end
 				if server.custom == "1" and server.config_str then
-					config = jsonc.parse(api.base64Decode(server.config_str))
-					if log_path then
-						if not config.log then
+					config = jsonc.parse(api.base64Decode(server.config_str) or "")
+					if _G.type(config) == "table" and log_path then
+						if _G.type(config.log) ~= "table" then
 							config.log = {}
 						end
 						config.log.timestamp = true
@@ -105,25 +105,27 @@ local function start()
 				else
 					config = require(require_dir .. "util_sing-box").gen_config_server(server)
 				end
-				if config and next(config) then
-					bin = ln_run(api.get_app_path("sing-box"), "sing-box", "run -c " .. config_file, log_path)
+				if _G.type(config) == "table" and next(config) then
+					bin = ln_run(api.get_app_path("sing-box"), "sing-box", "run -c " .. api.util.shellquote(config_file), log_path)
 				end
 			elseif type == "Hysteria2" then
 				if server.custom == "1" and server.config_str then
-					config = jsonc.parse(api.base64Decode(server.config_str))
+					config = jsonc.parse(api.base64Decode(server.config_str) or "")
 				else
 					config = require(require_dir .. "util_hysteria2").gen_config_server(server)
 				end
-				bin = ln_run(api.get_app_path("hysteria"), "hysteria", "-c " .. config_file .. " server", log_path)
+				if _G.type(config) == "table" and next(config) then
+					bin = ln_run(api.get_app_path("hysteria"), "hysteria", "-c " .. api.util.shellquote(config_file) .. " server", log_path)
+				end
 			end
 
-			if config and next(config) then
+			if _G.type(config) == "table" and next(config) then
 				local f, err = io.open(config_file, "w")
 				if f and err == nil then
 					f:write(jsonc.stringify(config, 1))
 					f:close()
 				end
-				log(string.format("%s 生成配置文件并运行 - %s", remarks, config_file))
+				log(string.format("%s 生成配置文件并运行 - %s", remarks or id, config_file))
 			end
 
 			if bin then
@@ -131,7 +133,7 @@ local function start()
 			end
 
 			local firewall_allow = server.firewall_allow
-			if firewall_allow == "1" then
+			if firewall_allow == "1" and port then
 				firewall_num = firewall_num + 1
 				local uid = CONFIG .. "_" .. id
 				uci:section("firewall", "rule", uid)

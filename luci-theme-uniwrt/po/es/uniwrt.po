@@ -1391,3 +1391,19 @@ msgstr "UniSense puede gestionar este punto de acceso por ti (redes Wi-Fi, contr
 
 msgid "Managing needs HTTPS, so that passwords are not readable on the way. Install the package luci-ssl under System, Software, then sign in again."
 msgstr "Administrar requiere HTTPS, para que las contraseñas no se puedan leer por el camino. Instala el paquete luci-ssl en Sistema, Software y vuelve a iniciar sesión."
+
+#, c-format
+msgid "%d failed"
+msgstr "%d fallidas"
+
+msgid "The part about the router is missing."
+msgstr "Falta la parte sobre el router."
+
+msgid "A program on this computer, most likely an antivirus, blocked the requests to the router. Reload the page and create the report again. If that does not help, add the router to the trusted addresses of that program."
+msgstr "Un programa de este equipo, probablemente un antivirus, bloqueó las solicitudes al router. Recarga la página y vuelve a crear el informe. Si no ayuda, añade el router a las direcciones de confianza de ese programa."
+
+msgid "Sign out and in again to allow it, then create the report again."
+msgstr "Cierra la sesión y vuelve a iniciarla para permitirlo, y crea el informe de nuevo."
+
+msgid "The router did not answer. Reload the page and create the report again."
+msgstr "El router no respondió. Recarga la página y vuelve a crear el informe."

@@ -352,21 +352,19 @@ local function log_center_data()
 			content = luci.sys.exec("grep -E '智能优选|故障转移|socks_failover' " .. util.shellquote(target) .. " 2>/dev/null | tail -n 800") or ""
 		end
 	elseif ltype == "node" then
-		local parts = {}
 		local fo_log = api.TMP_PATH .. "/socks_failover.log"
-		if fs.access(fo_log) then
-			local fo_txt = api.trim(luci.sys.exec("tail -n 1500 " .. util.shellquote(fo_log)) or "")
-			if fo_txt ~= "" then
-				parts[#parts + 1] = "=== [socks_failover.log] ===\n" .. fo_txt
-			end
+		local has_fo = fs.access(fo_log) and ((fs.stat(fo_log, "size") or 0) > 0)
+		local has_gl = fs.access(target) and ((fs.stat(target, "size") or 0) > 0)
+		if has_fo and not has_gl then
+			target = fo_log
+			content = luci.sys.exec("tail -n 3000 " .. util.shellquote(fo_log)) or ""
+		elseif has_fo and has_gl then
+			local gl_txt = luci.sys.exec("tail -n 1500 " .. util.shellquote(target)) or ""
+			local fo_txt = luci.sys.exec("tail -n 1500 " .. util.shellquote(fo_log)) or ""
+			content = "=== [socks_failover.log] ===\n" .. fo_txt .. "\n=== [global.log] ===\n" .. gl_txt
+		elseif fs.access(target) then
+			content = luci.sys.exec("tail -n 3000 " .. util.shellquote(target)) or ""
 		end
-		if fs.access(target) then
-			local g_txt = api.trim(luci.sys.exec("tail -n 1500 " .. util.shellquote(target)) or "")
-			if g_txt ~= "" then
-				parts[#parts + 1] = (#parts > 0 and "=== [global.log] ===\n" or "") .. g_txt
-			end
-		end
-		content = table.concat(parts, "\n\n")
 	elseif fs.access(target) then
 		content = luci.sys.exec("tail -n 3000 " .. util.shellquote(target)) or ""
 	end
@@ -681,13 +679,13 @@ local function socks_status()
 	local id = http.formvalue("id")
 	e.index = index
 	local valid_id = (type(id) == "string" and id:match("^[%w_%-]+$") ~= nil)
-	e.socks_status = valid_id and (luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep -q '/%s'", appname, id)) == 0) or false
+	e.socks_status = valid_id and (luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep -q -E '/%s(\.json|\+http\.json|_http\.json)'", appname, id)) == 0) or false
 	local use_http = valid_id and uci_get(id, "http_port") or 0
 	e.use_http = 0
 	e.http_status = false
 	if valid_id and (tonumber(use_http) or 0) > 0 then
 		e.use_http = 1
-		e.http_status = luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep '/%s' | grep -q -E '\\+http|_http'", appname, id)) == 0
+		e.http_status = luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v -E 'acl/|acl_' | grep -q -E '/%s(\+http\.json|_http\.json)'", appname, id)) == 0
 	end
 	http_write_json(e)
 end

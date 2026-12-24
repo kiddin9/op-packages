@@ -138,14 +138,15 @@
 			},
 			getlist: function (opt) {
 				var id = this.base + "." + opt;
-				var objs = document.getElementsByName(id) || document.getElementsByClassName(id);
+				var objs = document.getElementsByName(id);
+				if (!objs || !objs.length) {
+					objs = document.getElementsByClassName(id);
+				}
 				var ret = [];
 				if (objs) {
 					for (var i = 0; i < objs.length; i++) {
 						ret[i] = objs[i].value;
 					}
-				} else {
-					alert(_lsmI18n("fatal_get") + opt);
 				}
 				return ret;
 			},
@@ -286,13 +287,13 @@
 					params += opt.query("host", dom_prefix + "xhttp_host");
 					params += opt.query("path", dom_prefix + "xhttp_path");
 					params += opt.query("mode", dom_prefix + "xhttp_mode");
-					if (opt.get(dom_prefix + "use_xhttp_extra").checked) {
+					if (opt.get(dom_prefix + "use_xhttp_extra")?.checked) {
 						params += opt.query("extra", dom_prefix + "xhttp_extra");
 					}
 				}
 				params += "&type=" + v_transport;
 
-				if (opt.get(dom_prefix + "tls").checked) {
+				if (opt.get(dom_prefix + "tls")?.checked) {
 					var v_security = "tls";
 					if (opt.get(dom_prefix + "fingerprint") && opt.get(dom_prefix + "fingerprint").value != "") {
 						let v_fp = opt.get(dom_prefix + "fingerprint").value;
@@ -380,22 +381,26 @@
 			} else if (v_transport === "quic") {
 				info.type = opt.get(dom_prefix + "quic_guise")?.value;
 				info.key = opt.get(dom_prefix + "quic_key")?.value;
-				info.securty = opt.get(dom_prefix + "quic_security")?.value;
+				info.security = opt.get(dom_prefix + "quic_security")?.value;
 			} else if (v_transport === "grpc") {
-				info.path = opt.get(dom_prefix + "grpc_serviceName").value;
+				info.path = opt.get(dom_prefix + "grpc_serviceName")?.value || "";
 			} else if (v_transport === "xhttp") {
 				info.host = opt.get(dom_prefix + "xhttp_host")?.value || "";
 				info.path = opt.get(dom_prefix + "xhttp_path")?.value || "";
 				info.mode = opt.get(dom_prefix + "xhttp_mode")?.value || "auto";
+				if (opt.get(dom_prefix + "use_xhttp_extra")?.checked) {
+					var _vx_ex = opt.get(dom_prefix + "xhttp_extra")?.value;
+					if (_vx_ex) info.extra = _vx_ex;
+				}
 			}
 			info.net = v_transport;
 
-			info.security = opt.get(dom_prefix + "security").value || "auto";
-			info.scy = info.security;
-			if (opt.get(dom_prefix + "tls").checked) {
+			info.scy = opt.get(dom_prefix + "security")?.value || "auto";
+			if (!info.security) info.security = info.scy;
+			if (opt.get(dom_prefix + "tls")?.checked) {
 				var v_security = "tls";
 				info.tls = "tls";
-				info.sni = opt.get(dom_prefix + "tls_serverName").value;
+				info.sni = opt.get(dom_prefix + "tls_serverName")?.value || "";
 				info.alpn = opt.get(dom_prefix + "alpn")?.value;
 				if (info.alpn === "default") info.alpn = undefined;
 				info.fp = opt.get(dom_prefix + "fingerprint")?.value;
@@ -405,7 +410,7 @@
 
 			opt.get(dom_prefix + "tcp_fast_open")?.checked && (info.tfo = "1");
 			if (opt.get(dom_prefix + "use_finalmask")?.checked) {
-				info.fm = opt.get(dom_prefix + "finalmask").value;
+				info.fm = opt.get(dom_prefix + "finalmask")?.value || "";
 				if (info.fm) info.fm = encodeURI(info.fm);
 			}
 
@@ -445,7 +450,7 @@
 				params += opt.query("host", dom_prefix + "xhttp_host");
 				params += opt.query("path", dom_prefix + "xhttp_path");
 				params += opt.query("mode", dom_prefix + "xhttp_mode");
-				if (opt.get(dom_prefix + "use_xhttp_extra").checked) {
+				if (opt.get(dom_prefix + "use_xhttp_extra")?.checked) {
 					params += opt.query("extra", dom_prefix + "xhttp_extra");
 				}
 			} else if (v_transport === "httpupgrade") {
@@ -811,13 +816,13 @@
 			params += "&alpn=h3";
 			params += opt.query("insecure", dom_prefix + "tls_allowInsecure");
 			params += opt.query("disable_sni", dom_prefix + "tls_disable_sni");
-			if (opt.get(dom_prefix + "ech").checked) {
+			if (opt.get(dom_prefix + "ech")?.checked) {
 				params += opt.query("ech", dom_prefix + "ech_config");
 			}
 			var headers = {};
-			var user_agent = opt.get(dom_prefix + "user_agent").value;
+			var user_agent = opt.get(dom_prefix + "user_agent")?.value || "";
 			if (user_agent) headers["user-agent"] = user_agent;
-			for (var line of opt.get(dom_prefix + "masque_headers").value.split(/[\r\n]+/)) {
+			for (var line of (opt.get(dom_prefix + "masque_headers")?.value || "").split(/[\r\n]+/)) {
 				var index = line.indexOf(':');
 				if (index > 0) headers[line.substr(0, index).trim().toLowerCase()] = line.substr(index + 1).trim();
 			}
@@ -1426,7 +1431,7 @@
 				opt.set(dom_prefix + 'http_host', ssm.host || "");
 				opt.set(dom_prefix + 'http_path', ssm.path || "");
 			} else if (ssm.net === "quic") {
-				opt.set(dom_prefix + 'quic_security', ssm.securty);
+				opt.set(dom_prefix + 'quic_security', ssm.security || ssm.securty);
 				opt.set(dom_prefix + 'quic_key', ssm.key);
 			} else if (ssm.net === "kcp" || ssm.net === "mkcp") {
 				opt.set(dom_prefix + 'mkcp_guise', ssm.type || "none");
@@ -1437,6 +1442,9 @@
 				opt.set(dom_prefix + 'xhttp_host', ssm.host || "");
 				opt.set(dom_prefix + 'xhttp_path', ssm.path || "");
 				opt.set(dom_prefix + 'xhttp_mode', ssm.mode || "auto");
+				var _ssm_ex = (typeof ssm.extra === "object" && ssm.extra !== null) ? JSON.stringify(ssm.extra) : (ssm.extra || "");
+				opt.set(dom_prefix + 'use_xhttp_extra', !!_ssm_ex);
+				opt.set(dom_prefix + 'xhttp_extra', _ssm_ex);
 			} else if (ssm.net === "httpupgrade") {
 				opt.set(dom_prefix + 'httpupgrade_host', ssm.host || "");
 				opt.set(dom_prefix + 'httpupgrade_path', ssm.path || "");

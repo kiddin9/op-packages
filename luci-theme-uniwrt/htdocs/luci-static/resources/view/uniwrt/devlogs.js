@@ -69,7 +69,7 @@ return view.extend({
 				card(_('Errors'), String(count(err)), cpu != null ? _('router: CPU %s, memory %s on average').format(Math.round(cpu) + '%', mem != null ? Math.round(mem) + '%' : '–') : '')
 			]),
 			this.test ? E('div', { 'class': 'u-card' }, [ E('div', { 'class': 'u-card-title' }, [ _('Speed test') ]),
-				table([ _('What'), _('Typical'), _('Slowest') ], this.test.map(function(t) { return [ t[0], ms(t[1]), ms(t[2]) ]; })) ]) : '',
+				table([ _('What'), _('Typical'), _('Slowest') ], this.test.map(function(t) { return [ t[0] + (t[3] ? ' – ' + _('%d failed').format(t[3]) : ''), ms(t[1]), ms(t[2]) ]; })) ]) : '',
 			E('div', { 'class': 'u-card' }, [ E('div', { 'class': 'u-card-title' }, [ _('Pages') ]),
 				table([ _('Page'), _('Opened'), _('Router answered'), _('Ready on average'), _('Slowest') ], pages.slice(0, 15).map(function(p) {
 					var x = d.pages[p]; return [ pageName(p), String(x.ready[0]), ms(avg(x.answer)), ms(avg(x.ready)), ms(x.ready[2]) ];
@@ -86,19 +86,20 @@ return view.extend({
 	/* how long this router takes for typical work, one request at a time */
 	measure: function() {
 		var out = [], tests = [
-			[ _('Web server (small file)'), 5, function() { return window.fetch(L.resource('cbi.js'), { cache: 'no-store', credentials: 'same-origin' }).then(function(r) { return r.text(); }); } ],
+			[ _('Web server (small file)'), 5, function() { return window.fetch(L.resource('cbi.js'), { cache: 'no-store', credentials: 'same-origin' }).then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }); } ],
 			[ _('Simple request (system.info)'), 5, function() { return callInfo(); } ],
 			[ _('File read (/proc/stat)'), 3, function() { return fs.read('/proc/stat'); } ],
 			[ _('Heavy request (network devices)'), 3, function() { return callDevs(); } ]
 		];
 		return tests.reduce(function(chain, t) {
 			return chain.then(function() {
-				var times = [];
+				var times = [], failed = 0;
 				var one = function() {
 					var t0 = performance.now();
-					return Promise.resolve(t[2]()).catch(function() {}).then(function() { times.push(performance.now() - t0); if (times.length < t[1]) return one(); });
+					return Promise.resolve(t[2]()).then(function() { times.push(performance.now() - t0); }, function() { failed++; })
+						.then(function() { if (times.length + failed < t[1]) return one(); });
 				};
-				return one().then(function() { times.sort(function(a, b) { return a - b; }); out.push([ t[0], times[times.length >> 1], times[times.length - 1] ]); });
+				return one().then(function() { times.sort(function(a, b) { return a - b; }); out.push([ t[0], times[times.length >> 1], times[times.length - 1], failed ]); });
 			});
 		}, Promise.resolve()).then(function() { return out; });
 	},
@@ -110,12 +111,23 @@ return view.extend({
 	},
 
 	report: function(b) {
-		var self = this;
+		var self = this, denied = false;
 		b.disabled = true; b.classList.add('spinning');
 		return Promise.all([
 			this.test ? Promise.resolve(this.test) : this.measure(),
-			fs.exec('/usr/libexec/uniwrt-report').then(function(r) { return (r && r.stdout) || ''; }, function(e) { return '[router]\nnot available: ' + e.message + '\n(sign out and in again after updating UniWRT)\n'; })
-		]).then(function(r) { self.test = r[0]; self.paint(); self.preview(self.text(r[0], r[1])); });
+			fs.exec('/usr/libexec/uniwrt-report').then(function(r) { return (r && r.stdout) || ''; }, function(e) { denied = e.name === 'PermissionError'; return '[router]\nnot available: ' + e.message + '\n'; })
+		]).then(function(r) {
+			var hint = '';
+			self.test = r[0]; self.paint();
+			if (/^\[router\]\nnot available/.test(r[1])) {
+				/* OpenWrt's web server has no status 499; antivirus programs answer with it */
+				var blocked = devlog.data().ev.some(function(e) { return e[1] === 'http 499' && Date.now() - e[0] < 60000; });
+				hint = blocked ? _('A program on this computer, most likely an antivirus, blocked the requests to the router. Reload the page and create the report again. If that does not help, add the router to the trusted addresses of that program.')
+					: denied ? _('Sign out and in again to allow it, then create the report again.')
+					: _('The router did not answer. Reload the page and create the report again.');
+			}
+			self.preview(self.text(r[0], r[1]), hint);
+		});
 	},
 
 	text: function(test, router) {
@@ -128,7 +140,7 @@ return view.extend({
 		line('window: ' + window.innerWidth + 'x' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + ', cores: ' + (navigator.hardwareConcurrency || '?') + ', memory: ' + (navigator.deviceMemory || '?') + ' GB');
 		line('animation: ' + (h.getAttribute('data-uniwrt-motion') || '?') + ', reduced motion: ' + window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 		line(''); line('[speed test]  typical / slowest');
-		test.forEach(function(t) { line(t[0] + ': ' + ms(t[1]) + ' / ' + ms(t[2])); });
+		test.forEach(function(t) { line(t[0] + ': ' + ms(t[1]) + ' / ' + ms(t[2]) + (t[3] ? '  (' + t[3] + ' failed)' : '')); });
 		line(''); line('[router load while LuCI was open]  average / highest');
 		[ 'cpu', 'memory' ].forEach(function(k) { var a = d.load[k]; if (a) line(k + ': ' + Math.round(avg(a)) + '% / ' + Math.round(a[2]) + '% (' + a[0] + ' samples)'); });
 		line(''); line('[pages]  opened | router answered avg/max | ready avg/max | page busy total');
@@ -152,7 +164,7 @@ return view.extend({
 		return [ pick(/^uniwrt: .*/m), pick(/^model: .*/m), pick(/^RELEASE: .*/m), pick(/^cores: .*/m), pick(/^MemTotal.*/m), '', section('speed test', 5), '', section('pages', 5) ].join('\n').slice(0, 1500);
 	},
 
-	preview: function(text) {
+	preview: function(text, hint) {
 		var name = 'uniwrt-report-' + stamp(Date.now()).slice(0, 16).replace(/[ :]/g, '-') + '.txt';
 		var save = function() {
 			var url = URL.createObjectURL(new Blob([ text ], { type: 'text/plain' }));
@@ -162,6 +174,7 @@ return view.extend({
 		};
 		var area = E('textarea', { 'class': 'u-dl-report', 'readonly': 'readonly', 'rows': 16, 'aria-label': _('Report') }, [ text ]), self = this;
 		ui.showModal(_('Report'), [
+			hint ? E('div', { 'class': 'alert-message warning' }, [ E('p', {}, [ E('strong', {}, [ _('The part about the router is missing.') ]), ' ', hint ]) ]) : '',
 			E('p', {}, [ _('This is everything the report contains. Addresses, Wi-Fi names, device names and the hostname are replaced, and passwords are never included. Please still look through it before sharing: GitHub issues are public.') ]),
 			area,
 			E('p', { 'class': 'u-card-sub' }, [ _('To report a problem: download the file, open the issue page, and drop the file into it.') ]),

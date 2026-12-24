@@ -775,7 +775,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		if info.net == 'quic' then
 			result.quic_guise = info.type
 			result.quic_key = info.key
-			result.quic_security = info.securty
+			result.quic_security = info.security or info.securty
 		end
 		if info.net == 'grpc' then
 			result.grpc_serviceName = info.path
@@ -784,6 +784,18 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.xhttp_host = info.host
 			result.xhttp_path = info.path
 			result.xhttp_mode = info.mode or "auto"
+			local extra_str = type(info.extra) == "table" and jsonStringify(info.extra) or (type(info.extra) == "string" and info.extra or nil)
+			if extra_str and extra_str ~= "" then
+				result.use_xhttp_extra = "1"
+				result.xhttp_extra = api.base64Encode(extra_str)
+				local ok_ex, Data = pcall(jsonParse, extra_str)
+				if ok_ex and type(Data) == "table" then
+					local ex = Data.extra or Data.Extra or Data
+					local dl = type(ex) == "table" and (ex.download or ex.downloadSettings or ex.DownloadSettings) or nil
+					local address = type(dl) == "table" and (dl.server or dl.address or dl.Address) or nil
+					result.download_address = (type(address) == "string" and address ~= "") and address:gsub("^%[", ""):gsub("%]$", "") or nil
+				end
+			end
 		end
 		if info.net == 'httpupgrade' then
 			result.httpupgrade_host = info.host
@@ -1095,6 +1107,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.reality = "1"
 					result.reality_publicKey = params.pbk or nil
 					result.reality_shortId = params.sid or nil
+					result.reality_spiderX = params.spx or nil
+					result.use_mldsa65Verify = (params.pqv and params.pqv ~= "") and "1" or nil
+					result.reality_mldsa65Verify = params.pqv or nil
 				end
 				if params.ech and params.ech ~= "" then
 					result.ech = "1"
@@ -1497,6 +1512,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.tls = "1"
 				result.tls_serverName = params.sni or params.peer
 				result.tls_pinSHA256 = params.pcs or params.pinsha256
+				result.tls_CertByName = params.vcn
 				result.alpn = params.alpn
 				if params.fp and params.fp ~= "" then
 					result.utls = "1"
@@ -1506,6 +1522,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.reality = "1"
 					result.reality_publicKey = params.pbk or nil
 					result.reality_shortId = params.sid or nil
+					result.reality_spiderX = params.spx or nil
+					result.use_mldsa65Verify = (params.pqv and params.pqv ~= "") and "1" or nil
+					result.reality_mldsa65Verify = params.pqv or nil
 				end
 				if params.ech and params.ech ~= "" then
 					result.ech = "1"
@@ -1628,9 +1647,12 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			content = content:sub(0, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
+		if not content:find("@", 1, true) then
+			return nil
+		end
 		local contents = split(content, "@")
-		result.wireguard_secret_key = UrlDecode(contents[1]:gsub("%+", "%%2B"))
-		local query = split(contents[2], "%?")
+		result.wireguard_secret_key = UrlDecode((contents[1] or ""):gsub("%+", "%%2B"))
+		local query = split(contents[2] or "", "%?")
 		local host_port = query[1]
 		local params = {}
 		for _, v in pairs(split(query[2], '&')) do
@@ -2248,8 +2270,16 @@ local function update_node(manual)
 				end
 			end
 			for key, value in pairs(values) do
-				if type(value) == "number" then value = value .. "" end
-				values[key] = #value > 0 and value or nil
+				local vt = type(value)
+				if vt == "number" then
+					values[key] = tostring(value)
+				elseif vt == "boolean" then
+					values[key] = value and "1" or "0"
+				elseif vt == "string" or vt == "table" then
+					values[key] = (#value > 0) and value or nil
+				else
+					values[key] = nil
+				end
 			end
 
 			if manual == 0 then
@@ -2596,8 +2626,11 @@ local execute = function()
 			end
 			if fs.access(tmp_file) then
 				local function read_and_parse_sub_file()
-					if luci.sys.call("[ -f " .. tmp_file .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. tmp_file) ~= 0 then
-						return nil, nil
+					if not url_is_local then
+						local qtmp = api.util.shellquote(tmp_file)
+						if luci.sys.call("[ -f " .. qtmp .. " ] && sed -i -e '/^[ \t]*$/d' -e '/^[ \t]*\r$/d' " .. qtmp) ~= 0 then
+							return nil, nil
+						end
 					end
 					local f = io.open(tmp_file, "r")
 					if not f then return nil, nil end

@@ -345,7 +345,7 @@ setup_lan_acl_chains() {
 		local psid psrc rmk tp up match_expr tp_set up_set
 		for psid in $port_exempt_sids; do
 			psrc=$(config_n_get "$psid" source "")
-			rmk=$(config_n_get "$psid" remarks "$psrc")
+			rmk=$(config_n_get "$psid" remarks "$psrc" | tr -d '"\\;\r\n')
 			tp=$(config_n_get "$psid" tcp_ports "80,443")
 			up=$(config_n_get "$psid" udp_ports "disable")
 			if echo "$psrc" | grep -qE '^([A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}$'; then
@@ -671,13 +671,17 @@ filter_node() {
 
 filter_direct_node_list() {
 	[ ! -s "$TMP_PATH/direct_node_list" ] && return
-	local _is_tproxy
-	[ "${TCP_PROXY_WAY:-$([ "$(config_n_get @global_forwarding[0] ipv6_tproxy 0)" = "1" ] && echo tproxy || echo redirect)}" = "tproxy" ] && _is_tproxy="TPROXY"
-	awk '!seen[$0]++' "$TMP_PATH/direct_node_list" | while read -r _node_id; do
-		filter_node "$_node_id" TCP "$_is_tproxy"
-		filter_node "$_node_id" UDP
-		unset _node_id
-	done
+	mkdir -p "$LOCK_PATH" 2>/dev/null
+	(
+		command exec 6>"${LOCK_PATH}/${CONFIG}_direct_nodes.lock" 2>/dev/null && flock -xn 6 || exit 0
+		local _is_tproxy _node_id
+		[ "${TCP_PROXY_WAY:-$([ "$(config_n_get @global_forwarding[0] ipv6_tproxy 0)" = "1" ] && echo tproxy || echo redirect)}" = "tproxy" ] && _is_tproxy="TPROXY"
+		awk '!seen[$0]++' "$TMP_PATH/direct_node_list" 2>/dev/null | while read -r _node_id; do
+			filter_node "$_node_id" TCP "$_is_tproxy"
+			filter_node "$_node_id" UDP
+			unset _node_id
+		done
+	)
 }
 
 del_script_mwan3() {
@@ -1439,6 +1443,7 @@ add_firewall_rule() {
 			ip rule del fwmark ${TUN_FWMARK} table 106 2>/dev/null
 			ip rule add fwmark ${TUN_FWMARK} table 106 pref 106 2>/dev/null
 			if [ "$PROXY_IPV6" = "1" ]; then
+				sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1
 				ip -6 route replace default dev kwl-tun table 106 2>/dev/null
 				ip -6 rule del fwmark ${TUN_FWMARK} table 106 2>/dev/null
 				ip -6 rule add fwmark ${TUN_FWMARK} table 106 pref 106 2>/dev/null
@@ -1541,19 +1546,23 @@ del_firewall_rule() {
 }
 
 flush_include() {
-	echo '#!/bin/sh' >$FWI
+	[ -n "$FWI" ] && echo '#!/bin/sh' > "$FWI"
 }
 
 gen_include() {
+	[ -n "$FWI" ] || return 0
 	flush_include
 	local nft_chain_file=$TMP_PATH/KWL_RULE.nft
-	echo '#!/bin/sh' > $nft_chain_file
-	nft list table $NFTABLE_NAME >> $nft_chain_file
+	echo '#!/usr/sbin/nft -f' > "$nft_chain_file"
+	nft list table $NFTABLE_NAME >> "$nft_chain_file" 2>/dev/null
 
 	local __nft=" "
 	__nft=$(cat <<- EOF
 
-		[ -z "\$(nft list chain $NFTABLE_NAME mangle_prerouting | grep KWL_DIVERT)" ] && nft -f ${nft_chain_file}
+		if [ -s "${nft_chain_file}" ] && [ -z "\$(nft list chain $NFTABLE_NAME mangle_prerouting 2>/dev/null | grep KWL_DIVERT)" ]; then
+			nft delete table $NFTABLE_NAME 2>/dev/null
+			nft -f "${nft_chain_file}" 2>/dev/null
+		fi
 
 		${MY_PATH} update_lan_sets
 		${MY_PATH} update_wan_sets
@@ -1561,7 +1570,7 @@ gen_include() {
 	EOF
 	)
 
-	cat <<-EOF >> $FWI
+	cat <<-EOF >> "$FWI"
 	${__nft}
 
 	return 0
@@ -1591,6 +1600,7 @@ stop() {
 		rm -rf $TMP_PATH2/geodata
 		rm -rf $TMP_PATH2/user_rules
 	fi
+	rm -f "$TMP_PATH/KWL_RULE.nft" 2>/dev/null
 	flush_include 2>/dev/null || :
 }
 

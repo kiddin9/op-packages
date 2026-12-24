@@ -164,7 +164,7 @@ local function server_status()
 	local e = {}
 	local id = http.formvalue("id") or ""
 	e.index = http.formvalue("index")
-	e.status = id:match("^[%w_%-]+$") ~= nil and luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -q -Fi %s", appname .. "_server", util.shellquote(id))) == 0
+	e.status = id:match("^[%w_%-]+$") ~= nil and luci.sys.call(string.format("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -q -F %s", appname .. "_server", util.shellquote("/" .. id .. ".json"))) == 0
 	http_write_json(e)
 end
 
@@ -427,6 +427,11 @@ local function build_backup_archive(mods_str)
 	return tar_file, dl_name, nil
 end
 
+local function is_safe_extracted_reg(path)
+	local st = nixio.fs.lstat(path)
+	return st ~= nil and st.type == "reg"
+end
+
 local function inspect_extracted_dir(temp_dir)
 	local summary = {
 		version = "",
@@ -438,11 +443,11 @@ local function inspect_extracted_dir(temp_dir)
 		has_rule_files = false,
 		has_server = false,
 	}
-	if fs.access(temp_dir .. "/kwall-version") then
+	if is_safe_extracted_reg(temp_dir .. "/kwall-version") then
 		summary.version = api.trim(fs.readfile(temp_dir .. "/kwall-version") or "")
 	end
 	local pw_cfg = temp_dir .. "/etc/config/kwall"
-	if fs.access(pw_cfg) then
+	if is_safe_extracted_reg(pw_cfg) then
 		local blocks = parse_uci_blocks(fs.readfile(pw_cfg) or "")
 		for _, b in ipairs(blocks) do
 			local cat = classify_uci_block(b)
@@ -460,12 +465,12 @@ local function inspect_extracted_dir(temp_dir)
 		end
 	end
 	for _, bf in ipairs(backup_files) do
-		if bf:find("^/etc/kwall/rules/") and fs.access(temp_dir .. bf) then
+		if bf:find("^/etc/kwall/rules/") and is_safe_extracted_reg(temp_dir .. bf) then
 			summary.has_rule_files = true
 			break
 		end
 	end
-	if fs.access(temp_dir .. "/etc/config/kwall_server") then
+	if is_safe_extracted_reg(temp_dir .. "/etc/config/kwall_server") then
 		summary.has_server = true
 	end
 	return summary
@@ -483,7 +488,7 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 	local touched_server = false
 	local src_pw = temp_dir .. "/etc/config/kwall"
 
-	if fs.access(src_pw) and (mods.nodes_subs or mods.shunt_rules or mods.dns_system) then
+	if is_safe_extracted_reg(src_pw) and (mods.nodes_subs or mods.shunt_rules or mods.dns_system) then
 		if mods.nodes_subs and mods.shunt_rules and mods.dns_system and node_mode == "replace" then
 			luci.sys.call("cp -f " .. util.shellquote(src_pw) .. " /etc/config/kwall")
 			touched_client = true
@@ -529,14 +534,14 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 	if mods.shunt_rules then
 		fs.mkdirr("/etc/kwall/rules")
 		for _, bf in ipairs(backup_files) do
-			if bf:find("^/etc/kwall/rules/") and fs.access(temp_dir .. bf) then
+			if bf:find("^/etc/kwall/rules/") and is_safe_extracted_reg(temp_dir .. bf) then
 				luci.sys.call("cp -f " .. util.shellquote(temp_dir .. bf) .. " " .. util.shellquote(bf))
 				touched_client = true
 			end
 		end
 	end
 
-	if mods.server and fs.access(temp_dir .. "/etc/config/kwall_server") then
+	if mods.server and is_safe_extracted_reg(temp_dir .. "/etc/config/kwall_server") then
 		luci.sys.call("cp -f " .. util.shellquote(temp_dir .. "/etc/config/kwall_server") .. " /etc/config/kwall_server")
 		touched_server = true
 	end

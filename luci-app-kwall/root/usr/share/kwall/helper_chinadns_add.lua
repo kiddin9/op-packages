@@ -433,20 +433,22 @@ end
 local file_vpslist = TMP_PATH .. "/vpslist"
 if not is_file_nonzero(file_vpslist) then
 	local f_out = io.open(file_vpslist, "w")
-	local written_domains = {}
-	local function process_address(address)
-		address = (address or ""):lower()
-		if api.vps_domain_exclude(address) then return end
-		if datatypes.hostname(address) and not written_domains[address] then
-			f_out:write(address .. "\n")
-			written_domains[address] = true
+	if f_out then
+		local written_domains = {}
+		local function process_address(address)
+			address = (address or ""):lower()
+			if api.vps_domain_exclude(address) then return end
+			if datatypes.hostname(address) and not written_domains[address] then
+				f_out:write(address .. "\n")
+				written_domains[address] = true
+			end
 		end
+		api.uci_foreach_c("nodes", function(t)
+			process_address(t.address)
+			process_address(t.download_address)
+		end)
+		f_out:close()
 	end
-	api.uci_foreach_c("nodes", function(t)
-		process_address(t.address)
-		process_address(t.download_address)
-	end)
-	f_out:close()
 end
 if is_file_nonzero(file_vpslist) then
 	local sets = {
