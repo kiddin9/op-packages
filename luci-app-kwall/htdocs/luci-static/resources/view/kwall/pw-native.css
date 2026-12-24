@@ -30,7 +30,7 @@ html[data-pw-zeropad="1"] .cbi-section > .cbi-section-node.pw-pad-node {
 	box-sizing: border-box;
 }
 
-/* Static-flow guard for native LuCI .alert-message inside sections/maps */
+/* Static-flow & theme-harmonized callout for .alert-message.pw-inline-alert (prevents Argon neon-cyan toast fill) */
 .alert-message.pw-inline-alert {
 	position: static !important;
 	top: auto !important;
@@ -42,6 +42,8 @@ html[data-pw-zeropad="1"] .cbi-section > .cbi-section-node.pw-pad-node {
 	width: auto !important;
 	max-width: 100% !important;
 	margin: 0 0 12px 0;
+	padding: 10px 14px !important;
+	border-radius: 8px !important;
 	box-sizing: border-box;
 	display: flex;
 	flex-wrap: wrap;
@@ -49,17 +51,71 @@ html[data-pw-zeropad="1"] .cbi-section > .cbi-section-node.pw-pad-node {
 	justify-content: space-between;
 	gap: 8px 14px;
 	font-size: 13px;
+	font-weight: 400 !important;
 	line-height: 1.55;
+	background: rgba(37, 99, 235, 0.08) !important;
+	background: color-mix(in srgb, var(--pw-accent, #2563eb) 8%, transparent) !important;
+	border: 1px solid rgba(37, 99, 235, 0.24) !important;
+	border: 1px solid color-mix(in srgb, var(--pw-accent, #2563eb) 25%, transparent) !important;
+	border-left: 3.5px solid var(--pw-accent, #2563eb) !important;
+	background-image: none !important;
+	box-shadow: none !important;
+	text-shadow: none !important;
+	color: inherit !important;
+}
+
+.alert-message.warning.pw-inline-alert {
+	background: rgba(245, 158, 11, 0.10) !important;
+	border: 1px solid rgba(217, 119, 6, 0.28) !important;
+	border-left: 3.5px solid #d97706 !important;
+}
+
+.alert-message.danger.pw-inline-alert {
+	background: rgba(239, 68, 68, 0.10) !important;
+	border: 1px solid rgba(220, 38, 38, 0.30) !important;
+	border-left: 3.5px solid #dc2626 !important;
+}
+
+html[data-darkmode="true"] .alert-message.pw-inline-alert,
+html[data-pw-dark="1"] .alert-message.pw-inline-alert {
+	background: rgba(96, 165, 250, 0.12) !important;
+	border-color: rgba(96, 165, 250, 0.28) !important;
+	border-left-color: #60a5fa !important;
+}
+
+html[data-darkmode="true"] .alert-message.warning.pw-inline-alert,
+html[data-pw-dark="1"] .alert-message.warning.pw-inline-alert {
+	background: rgba(251, 191, 36, 0.13) !important;
+	border-color: rgba(251, 191, 36, 0.30) !important;
+	border-left-color: #fbbf24 !important;
+}
+
+html[data-darkmode="true"] .alert-message.danger.pw-inline-alert,
+html[data-pw-dark="1"] .alert-message.danger.pw-inline-alert {
+	background: rgba(248, 113, 113, 0.14) !important;
+	border-color: rgba(248, 113, 113, 0.32) !important;
+	border-left-color: #f87171 !important;
+}
+
+.alert-message.pw-inline-alert a:not(.btn):not(.cbi-button) {
+	color: var(--pw-accent, #2563eb) !important;
+}
+
+html[data-darkmode="true"] .alert-message.pw-inline-alert a:not(.btn):not(.cbi-button),
+html[data-pw-dark="1"] .alert-message.pw-inline-alert a:not(.btn):not(.cbi-button) {
+	color: #60a5fa !important;
 }
 
 .alert-message.pw-inline-alert::before,
 .alert-message.pw-inline-alert::after {
 	position: static !important;
+	display: none !important;
 }
 
 .alert-message.pw-inline-alert .pw-alert-body {
 	flex: 1 1 300px;
 	min-width: 0;
+	white-space: normal;
 }
 
 .alert-message.pw-inline-alert .pw-alert-actions {
@@ -74,6 +130,11 @@ html[data-pw-zeropad="1"] .cbi-section > .cbi-section-node.pw-pad-node {
 	margin: 0 !important;
 }
 
+.cbi-value-field .cbi-value-description {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 /* Bare-button reset for custom inner interactive chips/tiles (never used on .btn.cbi-button) */
 button.pw-bare-btn {
 	appearance: none;
@@ -83,6 +144,7 @@ button.pw-bare-btn {
 	text-shadow: none !important;
 	min-height: 0 !important;
 	height: auto !important;
+	white-space: normal;
 	font-family: inherit;
 	color: inherit;
 }
@@ -443,34 +505,6 @@ button.pw-inline-confirming {
 	font-weight: 700 !important;
 }
 
-/* Viewport-Bottom Sticky Unsaved Changes Bar (delegates 100% to native CBI submit) */
-.pw-dirty-bar {
-	position: fixed;
-	left: 50%;
-	bottom: 16px;
-	transform: translateX(-50%);
-	z-index: 2147483635;
-	display: none;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px 18px;
-	padding: 9px 16px;
-	border-radius: 999px;
-	background: var(--pw-card-bg, #ffffff);
-	color: var(--pw-card-fg, #1e293b);
-	border: 1px solid var(--pw-accent, rgba(37, 99, 235, 0.45));
-	box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
-	font-size: 13px;
-	max-width: calc(100vw - 24px);
-	box-sizing: border-box;
-}
-.pw-dirty-bar.is-visible {
-	display: inline-flex;
-}
-.pw-dirty-bar .cbi-button {
-	margin: 0 !important;
-}
-
 /* Viewport-Bottom Floating Batch Node Selection Bar */
 .pw-batch-float-bar {
 	position: fixed;
@@ -614,7 +648,6 @@ html[data-pw-dark="1"] .pw-side-drawer {
 		bottom: 68px;
 		max-width: none;
 	}
-	.pw-dirty-bar,
 	.pw-batch-float-bar {
 		width: calc(100vw - 16px);
 		border-radius: 12px;

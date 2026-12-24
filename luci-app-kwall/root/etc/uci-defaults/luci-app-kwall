@@ -53,11 +53,72 @@ do
 	[ -f "/etc/kwall/rules/$file" ] || cp "/usr/share/kwall/rules/$file" "/etc/kwall/rules/$file"
 done
 
-chmod +x /usr/share/kwall/*.sh
+# Directory permissions (0755 so dnsmasq/ujail and core helpers can traverse public rule/static assets)
+for dir in \
+	/etc/kwall \
+	/etc/kwall/rules \
+	/usr/share/kwall \
+	/usr/share/kwall/rules
+do
+	[ -d "$dir" ] && chmod 0755 "$dir"
+done
+[ -d "/etc/kwall/rules_cache" ] && chmod 0755 /etc/kwall/rules_cache
+
+if [ -d "/www/luci-static/kwall" ]; then
+	find /www/luci-static/kwall -type d -exec chmod 0755 {} + 2>/dev/null
+	find /www/luci-static/kwall -type f -exec chmod 0644 {} + 2>/dev/null
+fi
+
+if [ -d "/usr/lib/lua/luci/kwall" ]; then
+	chmod 0755 /usr/lib/lua/luci/kwall
+	chmod 0644 /usr/lib/lua/luci/kwall/*.lua 2>/dev/null
+fi
+
+# Non-executable rule lists, helper modules, default config template, rpcd ACL, and ucitrack definitions
+for ro_file in \
+	/usr/share/kwall/0_default_config \
+	/usr/share/kwall/helper_chinadns_add.lua \
+	/usr/share/kwall/helper_dnsmasq.lua \
+	/usr/share/rpcd/acl.d/luci-app-kwall.json \
+	/usr/share/ucitrack/luci-app-kwall.json \
+	/usr/share/ucitrack/luci-app-kwall-server.json
+do
+	[ -f "$ro_file" ] && chmod 0644 "$ro_file"
+done
+chmod 0644 /usr/share/kwall/rules/* /etc/kwall/rules/* 2>/dev/null
+
+# Executable init scripts, hotplug hooks, shell scripts, and shebang Lua CLI scripts
+for exec_file in \
+	/etc/init.d/kwall \
+	/etc/init.d/kwall_server \
+	/etc/hotplug.d/iface/98-kwall \
+	/etc/hotplug.d/ntp/30-kwall-resync \
+	/usr/share/kwall/clash_subconverter.lua \
+	/usr/share/kwall/rule_update.lua \
+	/usr/share/kwall/subscribe.lua \
+	/usr/lib/lua/luci/kwall/server_app.lua
+do
+	[ -f "$exec_file" ] && chmod 0755 "$exec_file"
+done
+chmod 0755 /usr/share/kwall/*.sh 2>/dev/null
+
+# Sensitive UCI configs & configuration snapshots (protect node keys/passwords/subscription tokens)
+[ -f "/etc/config/kwall" ] && chmod 0600 /etc/config/kwall
+[ -f "/etc/config/kwall_server" ] && chmod 0600 /etc/config/kwall_server
+if [ -d "/etc/kwall/snapshots" ]; then
+	chmod 0700 /etc/kwall/snapshots
+	chmod 0600 /etc/kwall/snapshots/* 2>/dev/null
+fi
 
 rm -f /tmp/etc/kwall_tmp/kwall_version
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 rm -rf /tmp/luci-modulecache
-killall -HUP rpcd 2>/dev/null
+
+if [ -z "$IPKG_INSTROOT" ]; then
+	[ -x "/etc/init.d/kwall" ] && {
+		/etc/init.d/kwall enabled >/dev/null 2>&1 || /etc/init.d/kwall enable >/dev/null 2>&1
+	}
+	( /etc/init.d/rpcd reload || killall -HUP rpcd ) </dev/null >/dev/null 2>&1
+fi
 
 exit 0

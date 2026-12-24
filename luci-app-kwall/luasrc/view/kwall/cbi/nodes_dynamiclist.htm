@@ -75,9 +75,7 @@ window.dl_dropdown_data[<%=(json.stringify(cbid)):gsub("</", "<\\/")%>] = <%=(js
 	<div id="<%=cbid%>.selected" class="dl-selected-list"></div>
 	<!-- 模拟 listvalue 控件外观 -->
 	<div class="cbi-input-value cbi-input-select dl-dropdown-display" id="<%=cbid%>.display" tabindex="0">
-		<span id="<%=cbid%>.label" class="dl-dropdown-label">
-			<%=translate("-- Please choose --")%>
-		</span>
+		<span id="<%=cbid%>.label" class="dl-dropdown-label"><%=pcdata(translate("-- Please choose --"))%></span>
 		<span class="dl-arrow-down"></span>
 	</div>
 	<!-- 下拉面板 -->

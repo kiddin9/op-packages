@@ -348,7 +348,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		const EXTEDIT_BASE = "<%=extedit_base%>";
 		const FROM_QUERY = "<%=from_query%>";
 		const IS_ACTIVE_SHUNT = <%=is_active_shunt and "true" or "false"%>;
-		const LIVE_SWITCH_OUT_URL = "<%=api.url('live_switch_outbound')%>";
 		const RULE_DETAIL_URL = "<%=api.url('shunt_rule_detail')%>";
 		const RULE_SAVE_URL = "<%=api.url('shunt_rule_save')%>";
 		const RULE_DEL_URL = "<%=api.url('shunt_rule_delete')%>";
@@ -359,65 +358,11 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 		let drCatalog = [];
 		let drSelectedRs = new Set();
 		let drLanDevices = [];
-		let hotToastTimer = null;
 
 		function escHtml(s) {
 			return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
 				return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
 			});
-		}
-
-		function showSplHotToast(msg, isWarn) {
-			const el = document.getElementById("pw_spl_hot_toast");
-			if (!el) return;
-			el.textContent = msg;
-			el.className = "pw-pill " + (isWarn ? "pw-pill-amber" : "pw-pill-green");
-			el.style.display = "inline-flex";
-			if (hotToastTimer) clearTimeout(hotToastTimer);
-			hotToastTimer = setTimeout(function() {
-				el.style.display = "none";
-			}, 3600);
-		}
-
-		function syncLuciUnsavedIndicator(res) {
-			if (res && typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
-				try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
-			}
-		}
-
-		function maybeHotSwitchDropdown(targetEl) {
-			if (!IS_ACTIVE_SHUNT || !targetEl || targetEl._pwSyncing || targetEl.tagName !== "SELECT") return;
-			const hotChk = document.getElementById("pw_spl_instant_hot");
-			if (!hotChk || !hotChk.checked) return;
-			const id = targetEl.id || "";
-			let scope = "";
-			let ruleId = "";
-			if (id === "cbid.<%=config%>.<%=section_id%>.default_node") {
-				scope = "shunt_default";
-			} else {
-				const m = id.match(/^cbid\.[^.]+\.([^.]+)\.node$/);
-				if (m && m[1] !== "<%=section_id%>") {
-					scope = "shunt_rule";
-					ruleId = m[1];
-				}
-			}
-			if (!scope || !targetEl.value) return;
-			const fd = new FormData();
-			fd.append("scope", scope);
-			fd.append("target", targetEl.value);
-			if (ruleId) fd.append("rule_id", ruleId);
-			fetch(LIVE_SWITCH_OUT_URL, { method: "POST", body: fd })
-				.then(function(r) { return r.json(); })
-				.then(function(res) {
-					if (!res || !res.ok) return;
-					syncLuciUnsavedIndicator(res);
-					if (res.mode === "hot") {
-						showSplHotToast("⚡ <%:Zero-reload switched (<10ms)%>: " + (res.target_remark || targetEl.value), false);
-					} else if (res.mode === "reload") {
-						showSplHotToast("↻ <%:Topology updated, reloading in background%>", true);
-					}
-				})
-				.catch(function() {});
 		}
 
 		function populateDrawerNodeSelect(selectedKey) {
@@ -996,7 +941,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			document.addEventListener("change", function(ev) {
 				if (!ev.target) return;
 				refreshAllSimple();
-				maybeHotSwitchDropdown(ev.target);
 			});
 
 			["widget-change", "cbi-dropdown-change", "dependency-update"].forEach(function(evtName) {

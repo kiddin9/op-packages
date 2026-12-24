@@ -527,6 +527,7 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 
 			-- Ensure global node pointer remains valid if nodes_subs wasn't restored or active node disappeared
 			fs.writefile("/etc/config/kwall", serialize_uci_blocks(out_blocks))
+			luci.sys.call("chmod 0600 /etc/config/kwall")
 			touched_client = true
 		end
 	end
@@ -535,14 +536,14 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 		fs.mkdirr("/etc/kwall/rules")
 		for _, bf in ipairs(backup_files) do
 			if bf:find("^/etc/kwall/rules/") and is_safe_extracted_reg(temp_dir .. bf) then
-				luci.sys.call("cp -f " .. util.shellquote(temp_dir .. bf) .. " " .. util.shellquote(bf))
+				luci.sys.call("cp -f " .. util.shellquote(temp_dir .. bf) .. " " .. util.shellquote(bf) .. " && chmod 0644 " .. util.shellquote(bf))
 				touched_client = true
 			end
 		end
 	end
 
 	if mods.server and is_safe_extracted_reg(temp_dir .. "/etc/config/kwall_server") then
-		luci.sys.call("cp -f " .. util.shellquote(temp_dir .. "/etc/config/kwall_server") .. " /etc/config/kwall_server")
+		luci.sys.call("cp -f " .. util.shellquote(temp_dir .. "/etc/config/kwall_server") .. " /etc/config/kwall_server && chmod 0600 /etc/config/kwall_server")
 		touched_server = true
 	end
 
@@ -747,13 +748,13 @@ local function reset_config()
 		luci.sys.call("echo '' > /tmp/log/kwall.log")
 		luci.sys.call('/etc/init.d/kwall stop')
 		if luci.sys.call('[ -s "/usr/share/kwall/0_default_config" ]') == 0 then
-			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall')
+			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall && chmod 0600 /etc/config/kwall')
 			local files = {
 				"direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip",
 				"domains_excluded"
 			}
 			for _, f in ipairs(files) do
-				luci.sys.call("cp -f /usr/share/kwall/rules/" .. f .. " /etc/kwall/rules/" .. f)
+				luci.sys.call("cp -f /usr/share/kwall/rules/" .. f .. " /etc/kwall/rules/" .. f .. " && chmod 0644 /etc/kwall/rules/" .. f)
 			end
 			api.log(" * 恢复默认配置成功。")
 		else
@@ -763,7 +764,7 @@ local function reset_config()
 		uci:revert(api.s_config)
 		luci.sys.call("echo '' > /tmp/log/kwall_server.log")
 		luci.sys.call('/etc/init.d/kwall_server stop')
-		luci.sys.call("echo \"config global 'global'\" > /etc/config/kwall_server")
+		luci.sys.call("echo \"config global 'global'\" > /etc/config/kwall_server && chmod 0600 /etc/config/kwall_server")
 	end
 end
 

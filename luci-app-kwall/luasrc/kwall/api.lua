@@ -36,8 +36,24 @@ function log(...)
 	end
 end
 
+local _cached_is_old_uci = nil
 function is_old_uci()
-	return sys.call("grep -E 'require[ \t]*\"uci\"' /usr/lib/lua/luci/model/uci.lua >/dev/null 2>&1") == 0
+	if _cached_is_old_uci ~= nil then
+		return _cached_is_old_uci
+	end
+	if type(uci) == "table" and type(uci.get_session_id) == "function" then
+		_cached_is_old_uci = false
+		return false
+	end
+	local raw = fs.access("/usr/lib/lua/luci/model/uci.lua") and (fs.readfile("/usr/lib/lua/luci/model/uci.lua") or "") or ""
+	if raw:find("util%.ubus%s*%(%s*[\"']uci[\"']") then
+		_cached_is_old_uci = false
+	elseif raw:find("require%s*%(?%s*[\"']uci[\"']") then
+		_cached_is_old_uci = true
+	else
+		_cached_is_old_uci = false
+	end
+	return _cached_is_old_uci
 end
 
 SINGLETON_STYPES = {
@@ -212,6 +228,31 @@ function uci_commit_without_procd(cursor, config)
 			tuples = raw_ch
 		elseif type(raw_ch[config]) == "table" and type(raw_ch[config][1]) == "table" and type(raw_ch[config][1][1]) == "string" then
 			tuples = raw_ch[config]
+		else
+			local dict_pkg = (type(raw_ch[config]) == "table" and raw_ch[config][1] == nil) and raw_ch[config] or nil
+			if type(dict_pkg) == "table" then
+				for sec, sec_tbl in pairs(dict_pkg) do
+					if type(sec) == "string" and sec ~= "" and type(sec_tbl) == "table" then
+						if type(sec_tbl[".type"]) == "string" and sec_tbl[".type"] ~= "" then
+							tuples[#tuples + 1] = { "set", sec, sec_tbl[".type"] }
+						end
+						for opt, val in pairs(sec_tbl) do
+							if type(opt) == "string" and opt:sub(1, 1) ~= "." then
+								if val == "" then
+									tuples[#tuples + 1] = { "remove", sec, opt }
+								elseif type(val) == "table" then
+									tuples[#tuples + 1] = { "remove", sec, opt }
+									for _, item in ipairs(val) do
+										tuples[#tuples + 1] = { "list-add", sec, opt, tostring(item) }
+									end
+								else
+									tuples[#tuples + 1] = { "set", sec, opt, tostring(val) }
+								end
+							end
+						end
+					end
+				end
+			end
 		end
 	end
 
@@ -297,7 +338,11 @@ function uci_commit_without_procd(cursor, config)
 			))
 		end
 	else
-		pcall(function() cursor:revert(config) end)
+		local has_isolated_sid = (type(cursor.get_session_id) == "function")
+			and (cursor:get_session_id() ~= nil and cursor:get_session_id() ~= "")
+		if has_isolated_sid then
+			pcall(function() cursor:revert(config) end)
+		end
 		exec_call(string.format(
 			"( if command -v flock >/dev/null 2>&1; then flock -x -w 15 9; fi\nuci -q commit %s ) 9>%s",
 			q_cfg, q_lock

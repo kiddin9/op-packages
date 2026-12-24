@@ -232,7 +232,7 @@ o_banner.cfgvalue = function()
 	if is_global_this and global_enabled then
 		pill_cls = "pw-pill-green"
 		pill_txt = translate("Using Simple Shunt Mode")
-		desc_txt = translate("Simple Shunt is currently active. Outbound dropdown changes hot-switch in <10ms when Instant Live Switch is on; click 'Save & Apply' after structural rule edits.")
+		desc_txt = translate("Simple Shunt is currently active. After modifying outbound nodes, rule switches, or rule order below, click 'Save & Apply' at the bottom to take effect.")
 	elseif is_global_this and not global_enabled then
 		pill_cls = "pw-pill-amber"
 		pill_txt = translate("Simple Shunt Stopped")
@@ -410,14 +410,6 @@ o_banner.cfgvalue = function()
 				xml.pcdata(translate("AI traffic is pinned to clean non-HK/MO/CN outbounds without cross-region IP hopping")),
 				xml.pcdata(translate("AI Anti-Ban Sticky")))
 		end
-	end
-
-	local hot_toggle_html = ""
-	if is_global_this and global_enabled then
-		hot_toggle_html = string.format(
-			[[<label style="display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;border:1px solid rgba(22,163,74,0.32);background:rgba(22,163,74,0.1);font-size:12px;font-weight:600;cursor:pointer;margin:0;" title="%s"><input type="checkbox" id="pw_spl_instant_hot" checked="checked" style="margin:0;" /> ⚡ %s</label><span id="pw_spl_hot_toast" class="pw-pill pw-pill-green" style="display:none;font-size:11.5px;"></span>]],
-			xml.pcdata(translate("When checked, changing Default Outbound or any channel's Node dropdown hot-switches Sing-Box immediately via Clash API without restarting")),
-			xml.pcdata(translate("Instant Live Switch")))
 	end
 
 	local drawer_btns = string.format(
@@ -611,7 +603,7 @@ o_banner.cfgvalue = function()
 					<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin-bottom:5px;">
 						<span class="pw-pill %s">
 							<span class="pw-pill-dot"></span>%s
-						</span> %s %s %s %s
+						</span> %s %s %s
 					</div>
 					<div style="font-size:12.5px;opacity:0.88;">%s</div>
 				</div>
@@ -659,7 +651,7 @@ o_banner.cfgvalue = function()
 	xml.pcdata(translate("Timeout")),
 	xml.pcdata(translate("Error")),
 	pill_cls, xml.pcdata(pill_txt),
-	core_badge, out_badge, rule_badge, hot_toggle_html,
+	core_badge, out_badge, rule_badge,
 	desc_txt, act_html,
 	api.url("devices"), xml.pcdata(translate("Device Access Control")), xml.pcdata(st1_sub),
 	api.url("rule"), xml.pcdata(translate("Pre-Match Custom Lists")), xml.pcdata(st2_sub),

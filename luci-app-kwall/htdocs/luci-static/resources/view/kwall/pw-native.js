@@ -148,7 +148,7 @@
 
 
 	/* ======================================================================
-	 * Non-Blocking Toast Notifications, Inline Confirm & Sticky Dirty-Bar
+	 * Non-Blocking Toast Notifications, Inline Confirm & Form State Guards
 	 * ====================================================================== */
 	var toastStack = null;
 	window.pwToast = function (msg, type, durationMs) {
@@ -260,96 +260,42 @@
 		bOk.focus();
 	};
 
-	/* Sticky Dirty-Bar & Pure-Action Footer Guard */
+	/* Pure-Action Footer & Form Submit/Keydown Guard */
 	var dirtyFields = Object.create(null);
 	var extraDirtyCount = 0;
-	var nativeFooterInView = false;
-	var dirtyBarEl = null;
 
-	function getNativeApplyBtn() {
-		var pa = document.querySelector('form[name="cbi"] .cbi-page-actions') || document.querySelector('.cbi-page-actions');
-		if (!pa) return null;
-		return pa.querySelector('input.cbi-button-apply:not([data-pw-extra-apply]), button.cbi-button-apply:not([data-pw-extra-apply]), input[name="cbi.apply"]:not([data-pw-extra-apply]), button[name="cbi.apply"]:not([data-pw-extra-apply])');
-	}
-
-	function getNativeResetBtn() {
-		var pa = document.querySelector('form[name="cbi"] .cbi-page-actions') || document.querySelector('.cbi-page-actions');
-		if (!pa) return null;
-		return pa.querySelector('input.cbi-button-reset, button.cbi-button-reset, input[type="reset"]');
-	}
-
-	function updateDirtyBarVisibility() {
+	function syncBodyDirtyState() {
 		var cnt = Object.keys(dirtyFields).length + extraDirtyCount;
 		if (document.body) {
 			document.body.classList.toggle('pw-form-is-dirty', cnt > 0);
 		}
-		if (!dirtyBarEl) return;
-		var applyBtn = getNativeApplyBtn();
-		var batchOpen = false;
-		var bb = document.getElementById('pw_batch_float_bar');
-		if (bb && bb.classList.contains('is-visible')) batchOpen = true;
-		var show = (cnt > 0) && !!applyBtn && !nativeFooterInView && !batchOpen;
-		dirtyBarEl.classList.toggle('is-visible', show);
-		var cntSpan = document.getElementById('pw_dirty_cnt_num');
-		if (cntSpan) cntSpan.textContent = String(cnt);
 	}
 
 	window.pwMarkFormDirty = function (key) {
 		if (key) dirtyFields[String(key)] = true;
 		else extraDirtyCount = Math.max(1, extraDirtyCount);
-		updateDirtyBarVisibility();
+		syncBodyDirtyState();
 	};
 
 	window.pwClearFormDirty = function () {
 		dirtyFields = Object.create(null);
 		extraDirtyCount = 0;
-		updateDirtyBarVisibility();
+		syncBodyDirtyState();
 	};
 
 	window.pwSetPureActionTab = function (isPure) {
 		if (!document.body) return;
 		document.body.classList.toggle('pw-pure-action-tab', !!isPure);
-		updateDirtyBarVisibility();
+		syncBodyDirtyState();
 	};
 
-	window.pwInitDirtyBar = function (i18n) {
-		if (window._pwDirtyBarReady || !document.body) return;
+	window.pwInitDirtyBar = function () {
+		if (window._pwFormGuardReady || !document.body) return;
 		var form = document.querySelector('form[name="cbi"]');
-		var pa = document.querySelector('.cbi-page-actions');
-		if (!form || !pa || !getNativeApplyBtn()) return;
-		window._pwDirtyBarReady = true;
-		i18n = i18n || {};
-
-		dirtyBarEl = document.createElement('div');
-		dirtyBarEl.id = 'pw_sticky_dirty_bar';
-		dirtyBarEl.className = 'pw-dirty-bar';
-		dirtyBarEl.innerHTML = '<span style="font-weight:600;white-space:nowrap;">● '
-			+ (i18n.modifiedPrefix || '已修改') + ' <b id="pw_dirty_cnt_num">1</b> ' + (i18n.modifiedSuffix || '项未保存设置')
-			+ '</span>'
-			+ '<span style="display:inline-flex;align-items:center;gap:7px;">'
-			+ '<button type="button" class="btn cbi-button cbi-button-neutral" id="pw_dirty_reset_btn" style="padding:3px 11px;font-size:12.5px;">' + (i18n.discard || '放弃更改') + '</button>'
-			+ '<button type="button" class="btn cbi-button cbi-button-apply" id="pw_dirty_apply_btn" style="padding:3px 13px;font-size:12.5px;font-weight:600;">' + (i18n.saveApply || '保存并应用') + '</button>'
-			+ '</span>';
-		document.body.appendChild(dirtyBarEl);
-
-		document.getElementById('pw_dirty_reset_btn').onclick = function () {
-			var rb = getNativeResetBtn();
-			window.pwClearFormDirty();
-			if (rb) rb.click();
-			else window.location.reload();
-		};
-		document.getElementById('pw_dirty_apply_btn').onclick = function () {
-			var ab = getNativeApplyBtn();
-			if (!ab) return;
-			this.disabled = true;
-			if (typeof window.pwMarkServiceReloading === 'function') {
-				window.pwMarkServiceReloading(6);
-			}
-			ab.click();
-		};
+		if (!form) return;
+		window._pwFormGuardReady = true;
 
 		var initialVals = Object.create(null);
-		var baselineReady = false;
 		function isTrackedField(el) {
 			return !!(el && el.name && (el.name.indexOf('cbid.') === 0 || el.name.indexOf('group.order') === 0));
 		}
@@ -393,51 +339,32 @@
 				delete dirtyFields[k];
 			}
 		}
+
 		captureBaseline(false);
-		setTimeout(function () { captureBaseline(true); baselineReady = true; }, 260);
+		setTimeout(function () { captureBaseline(true); }, 300);
 		document.addEventListener('luci-loaded', function () {
 			captureBaseline(true);
-			baselineReady = true;
 		});
 
 		function onFieldMutate(ev) {
 			var el = ev.target;
-			if (!isTrackedField(el)) return;
-			var k = el.name;
-			// Programmatic sync after instant XHR live-switch updates baseline instead of flagging dirty
-			if (el._pwSyncing || el.hasAttribute('data-pw-liveswitch-handled')) {
-				initialVals[k] = groupValOfName(k);
-				delete dirtyFields[k];
-				updateDirtyBarVisibility();
+			if (!el || el._pwSyncing) return;
+			if (!isTrackedField(el)) {
+				var rawId = (el.id || '').replace(/^widget\./, '');
+				if (rawId.indexOf('cbid.') === 0) {
+					setTimeout(function () {
+						evaluateKeyDirty(rawId);
+						syncBodyDirtyState();
+					}, 0);
+				}
 				return;
 			}
-			evaluateKeyDirty(k);
-			updateDirtyBarVisibility();
+			evaluateKeyDirty(el.name);
+			syncBodyDirtyState();
 		}
 		form.addEventListener('change', onFieldMutate, true);
 		form.addEventListener('input', onFieldMutate, true);
-		// Re-evaluate dirty state after LuCI DynamicList / Combobox clicks that may not fire native change events
-		form.addEventListener('click', function (ev) {
-			if (!baselineReady || !ev.target || !ev.target.closest) return;
-			var wrap = ev.target.closest('.cbi-dynlist, .cbi-dropdown');
-			if (!wrap) return;
-			setTimeout(function () {
-				var fields = wrap.querySelectorAll('input[name^="cbid."], select[name^="cbid."], textarea[name^="cbid."]');
-				if (!fields.length) return;
-				var seen = Object.create(null);
-				for (var i = 0; i < fields.length; i++) {
-					var f = fields[i];
-					if (f._pwSyncing || f.hasAttribute('data-pw-liveswitch-handled')) continue;
-					var name = f.name;
-					if (name && !seen[name]) {
-						seen[name] = true;
-						evaluateKeyDirty(name);
-					}
-				}
-				updateDirtyBarVisibility();
-			}, 60);
-		}, true);
-		// Prevent Enter inside non-UCI filter/search/drawer/modal inputs from accidentally submitting <form name="cbi">
+
 		form.addEventListener('keydown', function (ev) {
 			if (ev.key !== 'Enter' || ev.defaultPrevented) return;
 			var el = ev.target;
@@ -448,53 +375,13 @@
 				ev.preventDefault();
 			}
 		});
-		// Detect DynamicList item add/remove (+ / -) DOM mutations inside <form name="cbi">
-		if ('MutationObserver' in window) {
-			var dynTimer = null;
-			var touchedNames = Object.create(null);
-			var collectTrackedNames = function (node) {
-				if (!node || node.nodeType !== 1) return;
-				if (isTrackedField(node)) touchedNames[node.name] = true;
-				if (node.querySelectorAll) {
-					node.querySelectorAll('input[name^="cbid."], select[name^="cbid."], textarea[name^="cbid."]').forEach(function (c) {
-						touchedNames[c.name] = true;
-					});
-				}
-			};
-			var mo = new MutationObserver(function (muts) {
-				if (!baselineReady) return;
-				var hit = false;
-				for (var i = 0; i < muts.length; i++) {
-					var m = muts[i];
-					for (var a = 0; a < m.addedNodes.length; a++) { collectTrackedNames(m.addedNodes[a]); hit = true; }
-					for (var r = 0; r < m.removedNodes.length; r++) { collectTrackedNames(m.removedNodes[r]); hit = true; }
-				}
-				if (!hit || !Object.keys(touchedNames).length) return;
-				if (dynTimer) clearTimeout(dynTimer);
-				dynTimer = setTimeout(function () {
-					Object.keys(touchedNames).forEach(evaluateKeyDirty);
-					touchedNames = Object.create(null);
-					updateDirtyBarVisibility();
-				}, 45);
-			});
-			mo.observe(form, { childList: true, subtree: true });
-		}
+
 		form.addEventListener('submit', function () {
 			if (typeof window.pwMarkServiceReloading === 'function') {
 				window.pwMarkServiceReloading(6);
 			}
 			window.pwClearFormDirty();
 		});
-
-		if ('IntersectionObserver' in window) {
-			var io = new IntersectionObserver(function (entries) {
-				entries.forEach(function (ent) {
-					nativeFooterInView = ent.isIntersecting;
-				});
-				updateDirtyBarVisibility();
-			}, { threshold: 0.15 });
-			io.observe(pa);
-		}
 	};
 
 	if (document.readyState === 'loading') {

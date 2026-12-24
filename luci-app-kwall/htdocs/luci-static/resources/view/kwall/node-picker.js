@@ -136,7 +136,54 @@
 	}
 
 	function npIsExplicitSize(v) {
-		return !!v && v !== "auto" && v !== "none" && v !== "0" && v !== "0px" && !/^(fit-content|min-content|max-content|calc-size\()/i.test(v);
+		return !!v && v !== "auto" && v !== "none" && v !== "0" && v !== "0px"
+			&& !/^(fit-content|-moz-fit-content|min-content|max-content|-webkit-fill-available|-moz-available|stretch|calc-size\()/i.test(v);
+	}
+
+	function npResolveFormBoxWidthRules(styleSelect, inTableRow) {
+		var rawW = String(styleSelect.width || "").trim();
+		var rawMinW = String(styleSelect.minWidth || "").trim();
+		var rawMaxW = String(styleSelect.maxWidth || "").trim();
+		var hasExplicitMaxW = npIsExplicitSize(rawMaxW) && rawMaxW !== "100%" && rawMaxW.indexOf("%") === -1;
+
+		if (inTableRow) {
+			return {
+				main: ["max-width: 100%;"],
+				box: ["width: 100%;", "min-width: 150px;", "max-width: 100%;"]
+			};
+		}
+
+		// Extract concrete px length if theme uses pure px or CSS min(100%, Npx) / clamp(..., Npx)
+		var targetPx = 0;
+		if (/^\d+(\.\d+)?px$/i.test(rawW)) {
+			targetPx = Math.round(parseFloat(rawW));
+		} else if (rawW.indexOf("%") !== -1) {
+			var pxMatches = rawW.match(/(\d+(?:\.\d+)?)px/gi);
+			if (pxMatches && pxMatches.length > 0) {
+				var lastPx = parseFloat(pxMatches[pxMatches.length - 1]);
+				if (!isNaN(lastPx) && lastPx > 0) targetPx = Math.round(lastPx);
+			}
+			if (!targetPx) targetPx = 320;
+		}
+
+		var floorPx = 240;
+		if (/^\d+(\.\d+)?px$/i.test(rawMinW)) {
+			var parsedMin = Math.round(parseFloat(rawMinW));
+			if (parsedMin > floorPx && parsedMin <= 420) floorPx = parsedMin;
+		}
+
+		var capRule = hasExplicitMaxW ? ("max-width: " + rawMaxW + ";") : "max-width: 380px;";
+		if (targetPx > 0) {
+			var clampedPx = Math.max(floorPx, Math.min(targetPx, 420));
+			return {
+				main: ["max-width: 100%;"],
+				box: ["width: " + clampedPx + "px;", "min-width: " + floorPx + "px;", "max-width: 100%;"]
+			};
+		}
+		return {
+			main: ["max-width: 100%;"],
+			box: ["width: auto;", "min-width: " + floorPx + "px;", capRule]
+		};
 	}
 
 	function npRepositionPanel(panel, display) {
@@ -236,12 +283,6 @@
 		var styleSelect = window.getComputedStyle(hiddenSelect);
 		var styleOption = window.getComputedStyle(elOption);
 		var inTableRow = !!(main && main.closest(".cbi-section-table-row"));
-		var hasExplicitW = npIsExplicitSize(styleSelect.width);
-		var isPercentW = hasExplicitW && styleSelect.width.endsWith("%");
-		var hasExplicitMinW = npIsExplicitSize(styleSelect.minWidth);
-		var hasExplicitMaxW = npIsExplicitSize(styleSelect.maxWidth) && styleSelect.maxWidth !== "100%";
-		var resolvedMaxW = hasExplicitMaxW ? ("min(100%, " + styleSelect.maxWidth + ")") : "100%";
-
 		var styleNode = document.head.querySelector('style[data-lv-adaptive="' + CSS.escape(cbid) + '"]');
 		if (!styleNode) {
 			styleNode = document.createElement("style");
@@ -251,25 +292,9 @@
 		var styleNames = ["color", "height", "padding", "margin", "lineHeight", "border", "borderRadius", "minHeight"];
 		if (styleSelect.borderBottomStyle !== "none") styleNames.push("borderBottomWidth", "borderBottomStyle", "borderBottomColor");
 		var optionStyleNames = ["color", "padding", "lineHeight"];
-		var mainRules = [], widthRules = [];
-		if (inTableRow) {
-			var limit = resolvedMaxW;
-			if (!hasExplicitMaxW) {
-				if (hasExplicitW && !isPercentW) limit = styleSelect.width;
-				else if (hasExplicitMinW) limit = styleSelect.minWidth;
-			}
-			mainRules.push("max-width: " + limit + ";");
-			widthRules.push("width: 100%; min-width: 0; max-width: 100%;");
-		} else {
-			if (hasExplicitW) {
-				widthRules.push("width: " + styleSelect.width + ";");
-				if (isPercentW) mainRules.push("width: " + styleSelect.width + ";");
-			} else if (hasExplicitMinW) {
-				widthRules.push("width: " + styleSelect.minWidth + ";");
-			}
-			widthRules.push(hasExplicitMinW ? ("min-width: " + styleSelect.minWidth + ";") : (hasExplicitW ? "min-width: 0;" : "min-width: 220px;"));
-			widthRules.push("max-width: " + resolvedMaxW + ";");
-		}
+		var resolved = npResolveFormBoxWidthRules(styleSelect, inTableRow);
+		var mainRules = resolved.main;
+		var widthRules = resolved.box;
 		var colors = npGetNodeSelectorColors(hiddenSelect, true);
 		var panelRadius = styleSelect.borderRadius;
 		var panelBorderColor = (styleSelect.borderTopStyle !== "none" && styleSelect.borderTopColor) ? styleSelect.borderTopColor : "rgba(127, 127, 127, 0.35)";
@@ -557,12 +582,6 @@
 		var styleSelect = window.getComputedStyle(hiddenRef);
 		var styleOption = window.getComputedStyle(elOption);
 		var inTableRow = !!(main && main.closest(".cbi-section-table-row"));
-		var hasExplicitW = npIsExplicitSize(styleSelect.width);
-		var isPercentW = hasExplicitW && styleSelect.width.endsWith("%");
-		var hasExplicitMinW = npIsExplicitSize(styleSelect.minWidth);
-		var hasExplicitMaxW = npIsExplicitSize(styleSelect.maxWidth) && styleSelect.maxWidth !== "100%";
-		var resolvedMaxW = hasExplicitMaxW ? ("min(100%, " + styleSelect.maxWidth + ")") : "100%";
-
 		var styleNode = document.head.querySelector('style[data-dl-adaptive="' + CSS.escape(cbid) + '"]');
 		if (!styleNode) {
 			styleNode = document.createElement("style");
@@ -572,18 +591,9 @@
 		var styleNames = ["color", "height", "padding", "margin", "lineHeight", "border", "borderRadius", "minHeight"];
 		if (styleSelect.borderBottomStyle !== "none") styleNames.push("borderBottomWidth", "borderBottomStyle", "borderBottomColor");
 		var optionStyleNames = ["color", "padding", "lineHeight"];
-		var mainRules = [], widthRules = [];
-		if (hasExplicitW) {
-			widthRules.push("width: " + styleSelect.width + ";");
-			if (isPercentW) mainRules.push("width: " + styleSelect.width + ";");
-		} else if (hasExplicitMinW) {
-			widthRules.push("width: " + styleSelect.minWidth + ";");
-		}
-		if (inTableRow) widthRules.push("min-width: 0;");
-		else if (hasExplicitMinW) widthRules.push("min-width: " + styleSelect.minWidth + ";");
-		else if (hasExplicitW) widthRules.push("min-width: 0;");
-		else widthRules.push("min-width: 220px;");
-		widthRules.push("max-width: " + resolvedMaxW + ";");
+		var resolved = npResolveFormBoxWidthRules(styleSelect, inTableRow);
+		var mainRules = resolved.main;
+		var widthRules = resolved.box;
 
 		var colors = npGetNodeSelectorColors(hiddenRef, false);
 		var panelRadius = styleSelect.borderRadius;
@@ -957,11 +967,7 @@
 		var containerStyleNames = ["color", "margin", "lineHeight", "border", "borderRadius"];
 		if (styleSelect.borderBottomStyle !== "none") containerStyleNames.push("borderBottomWidth", "borderBottomStyle", "borderBottomColor");
 		var inTableRow = !!mainDiv.closest(".cbi-section-table-row");
-		var widthRules = ["height: auto !important;", "min-height: 0 !important;", "max-width: " + resolvedMaxW + ";"];
-		if (isPercentW && !inTableRow) { widthRules.push("min-width: 0;", "width: " + styleSelect.width + " !important;"); }
-		else if (hasExplicitMinW && !inTableRow) { widthRules.push("min-width: " + styleSelect.minWidth + ";", "width: auto !important;"); }
-		else if (hasExplicitW && !isPercentW && !inTableRow) { widthRules.push("min-width: " + styleSelect.width + ";", "width: auto !important;"); }
-		else { widthRules.push(inTableRow ? "min-width: 0;" : "min-width: 220px;", "width: auto !important;"); }
+		var widthRules = ["height: auto !important;", "min-height: 0 !important;", "max-width: 100%;", inTableRow ? "min-width: 150px;" : "min-width: 240px;", "width: auto !important;"];
 
 		var colors = npGetNodeSelectorColors(hiddenRef, false);
 		var panelRadius = styleSelect.borderRadius;

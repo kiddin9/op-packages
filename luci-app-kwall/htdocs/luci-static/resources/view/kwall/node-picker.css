@@ -63,7 +63,18 @@
 	vertical-align: middle;
 }
 @media (max-width: 600px) {
-	.lv-dropdown-container, .dl-dropdown-container { white-space: normal; }
+	.lv-dropdown-container, .dl-dropdown-container {
+		white-space: normal;
+		width: 100%;
+		max-width: 100%;
+	}
+	.lv-dropdown-display.cbi-input-select,
+	.dl-dropdown-display.cbi-input-select,
+	.dl-selected-item {
+		width: 100% !important;
+		min-width: 0 !important;
+		max-width: 100% !important;
+	}
 }
 @media screen and (max-width: 1152px) {
 	.cbi-section-table-row .dl-dropdown-container {
@@ -86,7 +97,7 @@
 	align-items: center;
 	justify-content: space-between;
 	box-sizing: border-box;
-	min-width: 220px;
+	min-width: 240px;
 	max-width: 100%;
 	vertical-align: middle;
 }
@@ -96,8 +107,7 @@
 }
 .lv-dropdown-label, .dl-dropdown-label, .dl-selected-label {
 	display: block;
-	flex: 1 1 0%;
-	width: 0;
+	flex: 1 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -167,10 +177,12 @@
 	align-items: center;
 	min-width: 0;
 }
-.cbi-section-table-row .lv-dropdown-container {
+.cbi-section-table-row .lv-dropdown-container,
+.cbi-section-table-row .dl-dropdown-container {
 	flex: 1 1 auto;
 	width: 220px;
-	min-width: 0;
+	min-width: 150px;
+	max-width: 100%;
 }
 .cbi-listvalue-panel li[data-key], .lv-group-item {
 	display: flex;

@@ -21,8 +21,30 @@ if [ ! -s "/etc/config/kwall_server" ]; then
 	printf "\nconfig global 'global'\n\toption enable '0'\n\toption start_delay '90'\n" > /etc/config/kwall_server
 fi
 
+for exec_file in \
+	/etc/init.d/kwall_server \
+	/usr/lib/lua/luci/kwall/server_app.lua
+do
+	[ -f "$exec_file" ] && chmod 0755 "$exec_file"
+done
+
+for ro_file in \
+	/usr/share/rpcd/acl.d/luci-app-kwall.json \
+	/usr/share/ucitrack/luci-app-kwall-server.json
+do
+	[ -f "$ro_file" ] && chmod 0644 "$ro_file"
+done
+
+[ -f "/etc/config/kwall_server" ] && chmod 0600 /etc/config/kwall_server
+
 rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
-rm -rf /tmp/luci-modulecache/
-service rpcd reload 2>/dev/null
+rm -rf /tmp/luci-modulecache
+
+if [ -z "$IPKG_INSTROOT" ]; then
+	[ -x "/etc/init.d/kwall_server" ] && {
+		/etc/init.d/kwall_server enabled >/dev/null 2>&1 || /etc/init.d/kwall_server enable >/dev/null 2>&1
+	}
+	( /etc/init.d/rpcd reload || killall -HUP rpcd ) </dev/null >/dev/null 2>&1
+fi
 
 exit 0

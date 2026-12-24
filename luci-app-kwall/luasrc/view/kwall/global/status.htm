@@ -344,6 +344,16 @@ end
 	}
 	.pw-probe-group .pw-probe-all-btn {
 		margin: 0 !important;
+		padding: 4px 11px !important;
+		font-size: 12px !important;
+		line-height: 1.4 !important;
+		height: auto !important;
+		min-height: 0 !important;
+		border-radius: 7px;
+		white-space: nowrap !important;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 	}
 	.pw-quickstart,
 	.pw-liveswitch-drawer {
@@ -764,12 +774,8 @@ end
 					<span class="pw-probe-name">GitHub</span>
 					<span id="_github_status" class="pw-probe-val">--</span>
 				</button>
-				<button type="button" class="btn cbi-button cbi-button-action pw-probe-all-btn" onclick="pwCheckAllSites()" title="<%:Test All Connectivity%>">
-					<%:Latency Test%>
-				</button>
-				<button type="button" class="btn cbi-button cbi-button-neutral pw-probe-all-btn" onclick="pwToggleUnlockStrip()" title="<%:Check Netflix, Disney+, YouTube, ChatGPT, Claude, Gemini & TikTok unlock status%>">
-					<%:Unlock Check%>
-				</button>
+				<button type="button" class="btn cbi-button cbi-button-action pw-probe-all-btn" onclick="pwCheckAllSites()" title="<%:Test All Connectivity%>"><%:Latency Test%></button>
+				<button type="button" class="btn cbi-button cbi-button-neutral pw-probe-all-btn" onclick="pwToggleUnlockStrip()" title="<%:Check Netflix, Disney+, YouTube, ChatGPT, Claude, Gemini & TikTok unlock status%>"><%:Unlock Check%></button>
 			</div>
 		</div>
 		<div id="pw_unlock_strip" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;">

@@ -23,14 +23,15 @@ local active_socks_count = tonumber(self.active_socks_count) or 0
 .node-action-row > .node-actions {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
-	margin-left: 4px;
+	gap: 8px;
+	margin-left: 8px;
 	flex-shrink: 0;
 	white-space: nowrap;
 }
 .lv-dropdown-container.node-action-row {
-	display: flex;
-	width: 100%;
+	display: inline-flex;
+	width: auto;
+	max-width: 100%;
 	align-items: center;
 }
 .cbi-section-table-row .td[data-widget="nodes_listvalue"] > .node-action-row {

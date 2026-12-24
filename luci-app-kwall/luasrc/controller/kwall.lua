@@ -8,7 +8,7 @@ module("luci.controller.kwall", package.seeall)
 function index()
 	if not nixio.fs.access("/etc/config/kwall") then
 		if nixio.fs.access("/usr/share/kwall/0_default_config") then
-			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall')
+			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall && chmod 0600 /etc/config/kwall')
 		else return end
 	end
 	luci.sys.call("mkdir -p /etc/kwall/rules")

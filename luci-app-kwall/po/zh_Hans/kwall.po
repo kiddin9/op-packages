@@ -3244,14 +3244,8 @@ msgstr "一键固定代理"
 msgid "Incomplete node parameters for outbound generation."
 msgstr "节点参数尚未填写完整，暂无法生成核心出站配置。"
 
-msgid "Simple Shunt is currently active. Outbound dropdown changes hot-switch in <10ms when Instant Live Switch is on; click 'Save & Apply' after structural rule edits."
-msgstr "当前正在使用简洁分流。开启「即改即生效」后，切换出站节点可立即无感生效；增删或修改规则条件后请点击底部「保存并应用」。"
-
-msgid "When checked, changing Default Outbound or any channel's Node dropdown hot-switches Sing-Box immediately via Clash API without restarting"
-msgstr "勾选后，修改默认出站或任意分流规则的节点下拉框即可立即切换生效，无需重启 Sing-Box 服务"
-
-msgid "Instant Live Switch"
-msgstr "即改即生效"
+msgid "Simple Shunt is currently active. After modifying outbound nodes, rule switches, or rule order below, click 'Save & Apply' at the bottom to take effect."
+msgstr "当前正在使用简洁分流。修改下方出站节点、规则开关或匹配顺序后，请点击底部「保存并应用」使配置生效。"
 
 msgid "Quick New Rule"
 msgstr "快速新建规则"
@@ -4881,3 +4875,4 @@ msgstr "路径前缀"
 
 msgid "Fallback Address"
 msgstr "回落地址"
+

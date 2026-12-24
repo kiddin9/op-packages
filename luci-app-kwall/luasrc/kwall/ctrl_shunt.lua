@@ -327,6 +327,61 @@ local function format_active_status_label()
 	return get_node_short_remark(g_node) or g_node, false
 end
 
+local function sync_runtime_singbox_selector_default(selector_tag, desired_tag)
+	if not selector_tag or selector_tag == "" or not desired_tag or desired_tag == "" then
+		return false
+	end
+	local cfg_path = api.TMP_PATH .. "/acl/default/global.json"
+	if not fs.access(cfg_path) then
+		return false
+	end
+	local raw = fs.readfile(cfg_path)
+	if not raw or raw == "" then
+		return false
+	end
+	local parsed = jsonParse(raw)
+	if type(parsed) ~= "table" or type(parsed.outbounds) ~= "table" then
+		return false
+	end
+	local updated = false
+	for _, ob in ipairs(parsed.outbounds) do
+		if type(ob) == "table" and ob.type == "selector" and ob.tag == selector_tag then
+			if ob.default ~= desired_tag then
+				ob.default = desired_tag
+				updated = true
+			end
+			break
+		end
+	end
+	if updated then
+		local serialized = jsonc.stringify(parsed, 1)
+		if serialized and serialized ~= "" then
+			fs.writefile(cfg_path, serialized)
+		end
+	end
+	return updated
+end
+
+local function format_special_target_remark(target)
+	if target == "" then
+		return i18n.translate("Close (Not use)")
+	elseif target == "_direct" then
+		return i18n.translate("Direct Connection")
+	elseif target == "_blackhole" then
+		return i18n.translate("Blackhole (Block)")
+	elseif target == "_default" then
+		return i18n.translate("Use default outbound node")
+	elseif target == "_ai_sticky" then
+		return i18n.translate("AI Anti-Ban Sticky")
+	end
+	for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+		if dt.key == target then
+			return i18n.translate(dt.label)
+		end
+	end
+	return get_node_short_remark(target) or target
+end
+
 local function live_switch_outbound()
 	pcall(api.remove, api.TMP_PATH .. "/unlock_cache.json")
 	local scope = api.trim(http.formvalue("scope") or "global")
@@ -338,7 +393,6 @@ local function live_switch_outbound()
 		return
 	end
 
-	local simple_util = require "luci.kwall.util_simple_shunt"
 	local allowed_special = {
 		_direct = true,
 		_blackhole = true,
@@ -357,11 +411,12 @@ local function live_switch_outbound()
 		return
 	end
 
+	local simple_util = require "luci.kwall.util_simple_shunt"
 	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
 	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local shunt_id = simple_util.ensure_singleton_shunt()
 	local prev_val = ""
 	local selector_tag = nil
-	local shunt_id = simple_util.ensure_singleton_shunt()
 
 	if scope == "global" then
 		if allowed_special[target] then
@@ -408,9 +463,11 @@ local function live_switch_outbound()
 			http_write_json({ ok = false, message = "Rule not found" })
 			return
 		end
-		prev_val = rsec.node or "_default"
+		prev_val = rsec.node or ""
 		uci_set(rule_id, "node", target)
-		if prev_val ~= "_direct" and prev_val ~= "_blackhole" and target ~= "_direct" and target ~= "_blackhole" then
+		if rsec.enabled ~= "0"
+			and prev_val ~= "" and prev_val ~= "_direct" and prev_val ~= "_blackhole"
+			and target ~= "_direct" and target ~= "_blackhole" then
 			selector_tag = "kwl-rule-" .. rule_id
 		end
 	else
@@ -423,7 +480,7 @@ local function live_switch_outbound()
 	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
 	if g_enabled and default_acl_on and fo_active and not target:find("^_") and uci_get(target, "protocol") ~= "_shunt" then
 		if (scope == "global" and fo_target == "global") or (scope == "shunt_default" and fo_target == "shunt") then
-			local rem_changes = persist_uci_without_procd_reload()
+			persist_uci_without_procd_reload()
 			pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
 			api.set_cache_var("socks_failover", target)
 			api.set_cache_var("FAILOVER_MAIN_NODE", target)
@@ -441,10 +498,9 @@ local function live_switch_outbound()
 				ok = true,
 				mode = "hot",
 				target = target,
-				target_remark = get_node_short_remark(target) or target,
+				target_remark = format_special_target_remark(target),
 				node_label = lbl,
 				is_shunt = is_sh,
-				uci_changes_count = rem_changes,
 			})
 			return
 		end
@@ -469,8 +525,9 @@ local function live_switch_outbound()
 				ensure_vps_firewall_bypass(target)
 				local _, put_code = clash_api_request("PUT", "/proxies/" .. selector_tag, { name = desired_tag })
 				if put_code == 200 or put_code == 204 then
-					local rem_changes = persist_uci_without_procd_reload()
+					persist_uci_without_procd_reload()
 					pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
+					pcall(sync_runtime_singbox_selector_default, selector_tag, desired_tag)
 					if scope == "global" then
 						api.set_cache_var("ACL_GLOBAL_node", target)
 					end
@@ -492,10 +549,9 @@ local function live_switch_outbound()
 						ok = true,
 						mode = "hot",
 						target = target,
-						target_remark = get_node_short_remark(target) or target,
+						target_remark = format_special_target_remark(target),
 						node_label = lbl,
 						is_shunt = is_sh,
-						uci_changes_count = rem_changes,
 					})
 					return
 				end
@@ -505,17 +561,16 @@ local function live_switch_outbound()
 
 	-- Fallback: topology changed or non-Clash-API core -> commit & async background reload
 	uci_set("@global[0]", "flush_set", "1")
-	local rem_changes = persist_uci_without_procd_reload()
+	persist_uci_without_procd_reload()
 	local reloaded = trigger_background_service_reload()
 	local lbl, is_sh = format_active_status_label()
 	http_write_json({
 		ok = true,
 		mode = reloaded and "reload" or "saved",
 		target = target,
-		target_remark = get_node_short_remark(target) or target,
+		target_remark = format_special_target_remark(target),
 		node_label = lbl,
 		is_shunt = is_sh,
-		uci_changes_count = rem_changes,
 	})
 end
 

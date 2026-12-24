@@ -160,9 +160,7 @@ end
 	</div>
 	<!-- 模拟 ListValue 控件外观 -->
 	<div class="cbi-input-value cbi-input-select lv-dropdown-display" id="<%=cbid%>.display" tabindex="0">
-		<span id="<%=cbid%>.label" class="lv-dropdown-label" title="<%=pcdata(current_label)%>">
-			<%=pcdata("( "..translate("Not Set").." )")%>
-		</span>
+		<span id="<%=cbid%>.label" class="lv-dropdown-label" title="<%=pcdata(current_label)%>"><%=pcdata(current_label ~= "" and current_label or ("( " .. translate("Not Set") .. " )"))%></span>
 		<span class="lv-arrow-down"></span>
 	</div>
 	<!-- 下拉面板 -->
