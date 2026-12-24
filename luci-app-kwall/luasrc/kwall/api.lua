@@ -3484,8 +3484,24 @@ function is_singbox_hot_preloadable(sec)
 	if not is_singbox_native_node(sec) then return false end
 	if is_placeholder_node_addr(sec.address) then return false end
 	local proto = (sec.protocol or ""):lower()
+	local trans = (sec.transport or ""):lower()
 	if proto == "wireguard" or proto == "masque" or proto == "tailscale" then
 		return false
+	end
+	if (trans == "xhttp" or trans == "mkcp" or proto == "snell") and not is_singbox_extended() then
+		return false
+	end
+	local tags = get_singbox_tags()
+	if tags ~= "" then
+		if (proto == "hysteria" or proto == "hysteria2" or proto == "tuic" or trans == "quic") and not tags:find("with_quic", 1, true) then
+			return false
+		end
+		if sec.reality == "1" and not tags:find("with_utls", 1, true) then
+			return false
+		end
+		if proto == "naive" and not tags:find("with_naive_outbound", 1, true) then
+			return false
+		end
 	end
 	return true
 end

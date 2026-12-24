@@ -12,7 +12,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26124'
+		'href': L.resource('view/secbox/custom.css') + '?v=26125'
 	}));
 }
 
@@ -155,6 +155,7 @@ return view.extend({
 
 		o = s.taboption('general', form.Flag, 'ban_map', _('Enable Blocklist GeoIP Tags'),
 			_('Show country and city tags for blocked IPs and auto-banned attackers in the Blocklist page.'));
+		o.default = '1';
 		o.rmempty = false;
 
 		/* =========================================================

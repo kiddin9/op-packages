@@ -549,6 +549,7 @@
 .secbox-view .cbi-dynlist {
 	width: 360px;
 	max-width: 100%;
+	margin: 0 !important;
 }
 
 .secbox-view .cbi-dynlist > .item {
@@ -752,8 +753,8 @@
 	max-width: 210px !important;
 	box-sizing: border-box !important;
 }
-.secbox-view.secbox-settings-cards .secbox-settings-card-body > .cbi-value:has(.cbi-dynlist) {
-	align-items: start !important;
+.secbox-view .cbi-dynlist > .add-item:first-child {
+	margin-top: 0;
 }
 
 /* Remove OpenWrt default question-mark help icons everywhere in SecBox */

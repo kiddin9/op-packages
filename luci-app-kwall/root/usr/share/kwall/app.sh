@@ -108,7 +108,11 @@ run_redir2socks() {
 	json_add_string "server_username" "${socks_username}"
 	json_add_string "server_password" "${socks_password}"
 	json_add_string "log_file" "${log_file}"
-	lua ${_util} gen_proto_config "$(json_dump)" > "${_cfg}"
+	if ! lua ${_util} gen_proto_config "$(json_dump)" > "${_cfg}" || [ ! -s "${_cfg}" ]; then
+		rm -f "${_cfg}"
+		echolog "  - 错误：透明代理桥接配置 ${_cfg} 生成失败 (${flag})！"
+		return 1
+	fi
 	ln_run "${_bin}" "${_name}_r2s_${flag}" "${log_file}" run -c "${_cfg}"
 }
 
@@ -342,21 +346,22 @@ run_singbox() {
 	fi
 	[ -n "$no_run" ] && return 0
 
-	local test_log_file=$log_file
+	local test_log_file="${TMP_PATH}/${config_file##*/}_test.log"
 	local status=0
-	[ "$test_log_file" = "/dev/null" ] && test_log_file="${TMP_PATH}/${config_file##*/}_test.log"
-	[ -n "$run_in_global" ] && {
-		$SINGBOX_BIN check -c "$config_file" > $test_log_file 2>&1; status=$?
-	}
+	if [ -n "$run_in_global" ] || [ "$flag" = "socks_failover" ]; then
+		"$SINGBOX_BIN" check -c "$config_file" > "$test_log_file" 2>&1
+		status=$?
+	fi
 	if [ "${status}" = 0 ]; then
-		ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file"
+		rm -f "${test_log_file}"
+		ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file" || return 1
 	else
 		echolog "Sing-Box 配置文件 $config_file 校验有误，进程启动失败，错误信息："
-		cat ${test_log_file} >> ${LOG_FILE}
-		[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
+		cat "${test_log_file}" >> "${LOG_FILE}"
+		rm -f "${test_log_file}"
 		return 1
 	fi
-	[ "$test_log_file" != "$log_file" ] && rm -f "${test_log_file}"
+	return 0
 }
 
 run_socks() {
@@ -515,7 +520,11 @@ run_socks() {
 			return 1
 		fi
 		[ -n "${bin}" ] && [ -n "${util}" ] && {
-			lua ${util} gen_proto_config "$(json_dump)" > $config_file
+			if ! lua ${util} gen_proto_config "$(json_dump)" > "$config_file" || [ ! -s "$config_file" ]; then
+				rm -f "$config_file"
+				[ -z "$no_run" ] && echolog "错误：Socks 桥接配置 $config_file 生成失败 (${flag})！"
+				return 1
+			fi
 			[ -n "$no_run" ] || ln_run "$bin" $type $log_file run -c "$config_file"
 		}
 		unset bin util
@@ -585,7 +594,11 @@ run_socks() {
 			return 1
 		fi
 		[ -n "${bin}" ] && [ -n "${util}" ] && {
-			lua ${util} gen_proto_config "$(json_dump)" > $http_config_file
+			if ! lua ${util} gen_proto_config "$(json_dump)" > "$http_config_file" || [ ! -s "$http_config_file" ]; then
+				rm -f "$http_config_file"
+				[ -z "$no_run" ] && echolog "错误：HTTP 桥接配置 $http_config_file 生成失败 (${flag})！"
+				return 1
+			fi
 			[ -n "$no_run" ] || ln_run "$bin" "$http_type" /dev/null run -c "$http_config_file"
 		}
 		unset bin util
@@ -849,6 +862,7 @@ start_global() {
 	}
 	[ "$type" != "sing-box" ] && echo "${NODE}" >> $TMP_PATH/direct_node_list
 	set_cache_var "ACL_GLOBAL_node" "$NODE"
+	return 0
 }
 
 start_socks() {
@@ -1611,6 +1625,7 @@ start_dns() {
 		DNS_REDIRECT_PORT=${GLOBAL_DNSMASQ_PORT}
 		$APP_PATH/lease2hosts.sh > /dev/null 2>&1 &
 	fi
+	return 0
 }
 
 

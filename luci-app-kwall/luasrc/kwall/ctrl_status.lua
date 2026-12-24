@@ -313,6 +313,10 @@ local function clear_log()
 	local target = "/tmp/log/kwall.log"
 	if ltype == "node" then
 		target = api.TMP_PATH .. "/acl/default/global.log"
+		local fo_log = api.TMP_PATH .. "/socks_failover.log"
+		if fs.access(fo_log) then
+			fs.writefile(fo_log, "")
+		end
 	elseif ltype == "dns" then
 		target = api.TMP_PATH .. "/acl/default/chinadns_ng.log"
 	elseif ltype == "failover" then
@@ -347,6 +351,22 @@ local function log_center_data()
 		if fs.access(target) then
 			content = luci.sys.exec("grep -E '智能优选|故障转移|socks_failover' " .. util.shellquote(target) .. " 2>/dev/null | tail -n 800") or ""
 		end
+	elseif ltype == "node" then
+		local parts = {}
+		local fo_log = api.TMP_PATH .. "/socks_failover.log"
+		if fs.access(fo_log) then
+			local fo_txt = api.trim(luci.sys.exec("tail -n 1500 " .. util.shellquote(fo_log)) or "")
+			if fo_txt ~= "" then
+				parts[#parts + 1] = "=== [socks_failover.log] ===\n" .. fo_txt
+			end
+		end
+		if fs.access(target) then
+			local g_txt = api.trim(luci.sys.exec("tail -n 1500 " .. util.shellquote(target)) or "")
+			if g_txt ~= "" then
+				parts[#parts + 1] = (#parts > 0 and "=== [global.log] ===\n" or "") .. g_txt
+			end
+		end
+		content = table.concat(parts, "\n\n")
 	elseif fs.access(target) then
 		content = luci.sys.exec("tail -n 3000 " .. util.shellquote(target)) or ""
 	end

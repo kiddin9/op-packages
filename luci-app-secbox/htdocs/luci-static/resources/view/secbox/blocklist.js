@@ -62,8 +62,15 @@ function geoBadge(geo) {
 	if (!text) return '';
 	return E('span', {
 		'class': 'secbox-pill secbox-pill-muted',
-		'style': 'margin: 0 0 0 8px; font-weight: 400; font-size: 11.5px;'
+		'style': 'margin: 0; font-weight: 400; font-size: 11.5px;'
 	}, [text]);
+}
+
+function ipWithGeoCell(value, geo) {
+	return E('div', { 'style': 'display: flex; align-items: center; gap: 10px; flex-wrap: wrap;' }, [
+		E('span', { 'style': 'display: inline-block; min-width: 15ch;' }, [value]),
+		geoBadge(geo)
+	]);
 }
 
 return view.extend({
@@ -295,8 +302,7 @@ return view.extend({
 				items.forEach(function (item, idx) {
 					rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
 						E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [
-							E('span', {}, [item.value]),
-							geoBadge(item.geo)
+							ipWithGeoCell(item.value, item.geo)
 						]),
 						E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [item.comment || '-']),
 						E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
@@ -384,8 +390,7 @@ return view.extend({
 			autoList.forEach(function (item, idx) {
 				rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
 					E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [
-						E('span', {}, [item.value]),
-						geoBadge(item.geo)
+						ipWithGeoCell(item.value, item.geo)
 					]),
 					E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [fmtRemaining(item.remaining_secs)]),
 					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [

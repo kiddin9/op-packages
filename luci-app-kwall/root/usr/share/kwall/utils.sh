@@ -554,7 +554,7 @@ ln_run() {
 	"$file_func" "$@" >"$output" 2>&1 &
 	local pid=$!
 
-	[ "$NO_REC_PROCESS" = "1" ] && return
+	[ "$NO_REC_PROCESS" = "1" ] && return 0
 	local process_file=$(mktemp "$TMP_SCRIPT_FUNC_PATH/XXXXXX")
 	local arg
 	{
@@ -565,6 +565,7 @@ ln_run() {
 		done
 		printf ' >%s 2>&1\n' "$(shell_quote "$output")"
 	} > "$process_file"
+	return 0
 }
 
 
