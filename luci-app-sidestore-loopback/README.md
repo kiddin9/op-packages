@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/hero.png" alt="SideStore Loopback — OpenWrt LuCI app that reflects 10.7.0.1 loopback traffic on your router" width="100%">
+  <img src="docs/images/hero.png" alt="SideStore Loopback v1.1.0-r1 — OpenWrt LuCI app that reflects 10.7.0.1 loopback traffic on your router, showing the live Overview status table and the Devices picker" width="100%">
 </p>
 
 <h1 align="center">SideStore Loopback for OpenWrt</h1>
@@ -62,10 +62,10 @@ The loopback runs on the router, so it works for any iPhone or iPad on your home
 ## LuCI Interface
 
 <p align="center">
-  <img src="docs/images/luci-settings.png" alt="LuCI: Services → SideStore Loopback settings page with loopback enabled, target 10.7.0.1, and interfaces br-lan and wg0" width="900">
+  <img src="docs/images/luci-settings.png" alt="LuCI: Services → SideStore Loopback v1.1.0-r1 page with the live Overview table showing Active, 10.7.0.1, br-lan, wg0, and Settings with Enable ticked, IPv4 address 10.7.0.1, and Devices br-lan and wg0 selected" width="900">
 </p>
 
-<p align="center"><i>Services → SideStore Loopback, with the loopback enabled for <code>br-lan</code> and <code>wg0</code>.</i></p>
+<p align="center"><i>Services → SideStore Loopback in <code>v1.1.0-r1</code>: the live <b>Overview</b> table (status, IPv4 address, devices, packets, traffic) above <b>Settings</b>, with <b>Enable</b> ticked and <code>br-lan</code> and <code>wg0</code> selected in the <b>Devices</b> picker.</i></p>
 
 ---
 
