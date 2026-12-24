@@ -210,7 +210,7 @@ end
 
 _G.gen_config = gen_config
 
-if arg[1] then
+if type(arg) == "table" and type(arg[0]) == "string" and arg[0]:find("util_hysteria2%.lua$") and arg[1] then
 	local func = _G[arg[1]]
 	if func then
 		local var = nil
