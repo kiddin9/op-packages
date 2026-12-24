@@ -18,6 +18,7 @@ local has_masque_tag = sb_tags:find("with_masque", 1, true) ~= nil
 local has_sudoku_tag = sb_tags:find("with_sudoku", 1, true) ~= nil
 local has_trusttunnel_tag = sb_tags:find("with_trusttunnel", 1, true) ~= nil
 local has_mieru_tag = is_sb_extended and (not sb_tags:find("kwall_slim", 1, true) or sb_tags:find("with_mieru", 1, true) ~= nil)
+local has_sdns_tag = api.singbox_has_sdns(sb_tags)
 local has_ssh_tag = (not sb_tags:find("kwall_slim", 1, true) or sb_tags:find("with_ssh", 1, true) ~= nil)
 
 local NO_RUN = nil
@@ -687,6 +688,60 @@ local function build_masque_extended_tls(node, fragment_flag, record_fragment_fl
 	return next(t) and t or nil
 end
 
+local DEFAULT_REALM_STUN_SERVERS = {
+	"stun.sip.us:3478",
+	"stun.nextcloud.com:3478",
+	"global.stun.twilio.com:3478",
+}
+
+local function normalize_realm_stun_servers(primary, fallback)
+	local src = primary
+	if not src or (type(src) == "table" and #src == 0) or (type(src) == "string" and api.trim(src) == "") then
+		src = fallback
+	end
+	local out = {}
+	if type(src) == "table" then
+		for _, item in ipairs(src) do
+			for tok in tostring(item or ""):gmatch("[^,%s]+") do
+				tok = api.trim(tok)
+				if tok ~= "" then out[#out + 1] = tok end
+			end
+		end
+	elseif type(src) == "string" then
+		for tok in src:gmatch("[^,%s]+") do
+			tok = api.trim(tok)
+			if tok ~= "" then out[#out + 1] = tok end
+		end
+	end
+	if #out == 0 then
+		return api.clone(DEFAULT_REALM_STUN_SERVERS)
+	end
+	return out
+end
+
+local function normalize_wg_prefixes(raw)
+	if not raw then return nil end
+	local items = (type(raw) == "table") and raw or { raw }
+	local out = {}
+	for _, entry in ipairs(items) do
+		for tok in tostring(entry or ""):gmatch("[^,%s]+") do
+			tok = api.trim(tok):gsub("^%[", ""):gsub("%]$", "")
+			if tok ~= "" then
+				if tok:find("/", 1, true) then
+					out[#out + 1] = tok
+				elseif api.datatypes.ip4addr(tok) then
+					out[#out + 1] = tok .. "/32"
+				elseif api.datatypes.ip6addr(tok) then
+					out[#out + 1] = tok .. "/128"
+				else
+					out[#out + 1] = tok
+				end
+			end
+		end
+	end
+	return (#out > 0) and out or nil
+end
+
 local function parse_mieru_port_ranges(raw)
 	local out = {}
 	for item in tostring(raw or ""):gmatch("[^,%s]+") do
@@ -756,7 +811,7 @@ function extract_endpoints(outbounds_tbl, endpoints_tbl)
 				system = value.system_interface,
 				name = value.interface_name,
 				mtu = value.mtu,
-				address = value.local_address,
+				address = normalize_wg_prefixes(value.local_address),
 				private_key = value.private_key,
 				preallocated_buffers_per_pool = (is_sb_extended and not NO_RUN) and wg_pool_buffers or nil,
 				amnezia = is_sb_extended and value.amnezia or nil,
@@ -806,7 +861,7 @@ function extract_endpoints(outbounds_tbl, endpoints_tbl)
 	return endpoints_tbl
 end
 
-local function add_ech_dns(dns, outbounds, direct_detour)
+function add_ech_dns(dns, outbounds, direct_detour)
 	local domains, seen = {}, {}
 	for _, outbound in ipairs(outbounds) do
 		local tls = outbound.tls
@@ -1231,11 +1286,11 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 			}
 		end
 
-		if node.transport == "xhttp" then
+		if node.transport == "xhttp" and is_sb_extended then
 			v2ray_transport = build_xhttp_transport(node, tls)
 		end
 
-		if node.transport == "mkcp" then
+		if node.transport == "mkcp" and is_sb_extended then
 			local hdr_type = (node.mkcp_guise and node.mkcp_guise ~= "" and node.mkcp_guise ~= "none" and node.mkcp_guise ~= "dns") and node.mkcp_guise or nil
 			v2ray_transport = {
 				type = "mkcp",
@@ -1495,10 +1550,11 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				up_mbps = (node.hysteria2_up_mbps and tonumber(node.hysteria2_up_mbps)) and tonumber(node.hysteria2_up_mbps) or nil,
 				down_mbps = (node.hysteria2_down_mbps and tonumber(node.hysteria2_down_mbps)) and tonumber(node.hysteria2_down_mbps) or nil,
 				obfs = (function(t)
-					if not t or t == "" then return nil end
+					local pw = api.trim(tostring(node.hysteria2_obfs_password or ""))
+					if not t or t == "" or pw == "" then return nil end
 					local o = {
 						type = t,
-						password = node.hysteria2_obfs_password
+						password = pw
 					}
 					if t == "gecko" then
 						local min = tonumber(node.hysteria2_obfs_MinPacketSize) or 512
@@ -1533,7 +1589,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 						result.server = nil
 						result.server_port = nil
 						realm.server_url = (realm.scheme == "realm+http" and "http://" or "https://") .. realm.server_url
-						realm.stun_servers = realm.stun_servers or node.hysteria2_realm_stun
+						realm.stun_servers = normalize_realm_stun_servers(realm.stun_servers, node.hysteria2_realm_stun)
 						realm.scheme = nil
 						realm.address = nil
 						realm.port = nil
@@ -1609,6 +1665,9 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 
 		if node.protocol == "masque" then
 			if is_sb_extended then
+				if not has_masque_tag then
+					return nil
+				end
 				local m_addr = api.trim(tostring(node.address or ""))
 				local m_ip = (m_addr ~= "" and api.is_ip(m_addr)) and m_addr:gsub("^%[", ""):gsub("%]$", "") or nil
 				local m_port = tonumber(node.port)
@@ -1620,7 +1679,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				protocol_table = {
 					type = "masque",
 					address = m_ip,
-					port = (m_port and m_port > 0 and (m_ip ~= nil or m_port ~= 443)) and m_port or nil,
+					port = (m_ip ~= nil and m_port and m_port > 0) and m_port or nil,
 					use_http2 = (m_net == "h2") and true or nil,
 					use_l4_proxy = (m_net == "h3-l4proxy") and true or nil,
 					use_ipv6 = (node.masque_ipv6 == "1") and true or nil,
@@ -1628,7 +1687,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 					profile = build_cf_profile(node, "masque", proxy_tag),
 					tls = build_masque_extended_tls(node, fragment, record_fragment),
 				}
-			else
+			elseif version_ge_1_15_0 and has_quic_tag then
 				local headers = {}
 				if node.user_agent and node.user_agent ~= "" then
 					headers["user-agent"] = { node.user_agent }
@@ -1670,15 +1729,22 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 
 		if node.protocol == "sudoku" and is_sb_extended and has_sudoku_tag then
 			local hm_on = (node.sudoku_http_mask == "1")
+			local pmin = tonumber(node.sudoku_padding_min)
+			local pmax = tonumber(node.sudoku_padding_max)
 			protocol_table = {
 				key = tostring(node.sudoku_key or node.password or ""),
 				aead_method = (node.sudoku_aead and node.sudoku_aead ~= "") and node.sudoku_aead or nil,
 				table_type = (node.sudoku_table_type and node.sudoku_table_type ~= "") and node.sudoku_table_type or nil,
+				padding_min = pmin,
+				padding_max = pmax,
+				custom_table = (node.sudoku_custom_table and node.sudoku_custom_table ~= "") and node.sudoku_custom_table or nil,
+				multiplex = (node.sudoku_multiplex and node.sudoku_multiplex ~= "") and node.sudoku_multiplex or nil,
 				http_mask = hm_on and {
 					enabled = true,
 					mode = (node.sudoku_http_mask_mode and node.sudoku_http_mask_mode ~= "") and node.sudoku_http_mask_mode or nil,
 					host = (node.sudoku_http_mask_host and node.sudoku_http_mask_host ~= "") and node.sudoku_http_mask_host or nil,
 					path_root = (node.sudoku_path_root and node.sudoku_path_root ~= "") and node.sudoku_path_root or nil,
+					multiplex = (node.sudoku_http_mask_mux and node.sudoku_http_mask_mux ~= "") and node.sudoku_http_mask_mux or nil,
 					tls = (node.tls == "1") and tls or nil,
 				} or nil,
 			}
@@ -1698,15 +1764,16 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 		end
 
 		if node.protocol == "snell" then
+			local snell_ver = (tonumber(node.snell_version) == 6) and 6 or 4
 			protocol_table = {
-				version = tonumber(node.snell_version),
-				psk = node.snell_psk,
-				userkey = node.password,
+				version = snell_ver,
+				psk = tostring(node.snell_psk or ""),
+				userkey = (node.password and node.password ~= "") and node.password or nil,
 				reuse = node.snell_reuse == "1" and true or false,
-				network = node.snell_network,
-				obfs_mode = node.snell_version == "4" and node.snell_obfs_mode or nil,
-				obfs_host = node.snell_version == "4" and node.snell_obfs_host or nil,
-				mode = node.snell_version == "6" and node.snell_mode or nil,
+				network = (node.snell_network and node.snell_network ~= "") and node.snell_network or nil,
+				obfs_mode = (snell_ver == 4 and node.snell_obfs_mode and node.snell_obfs_mode ~= "") and node.snell_obfs_mode or nil,
+				obfs_host = (snell_ver == 4 and node.snell_obfs_host and node.snell_obfs_host ~= "") and node.snell_obfs_host or nil,
+				mode = (snell_ver == 6 and node.snell_mode and node.snell_mode ~= "") and node.snell_mode or nil,
 			}
 		end
 
@@ -1843,7 +1910,7 @@ function gen_config_server(node)
 		}
 	end
 
-	if node.transport == "xhttp" then
+	if node.transport == "xhttp" and is_sb_extended then
 		local srv_mode_raw = (node.xhttp_mode and node.xhttp_mode ~= "") and api.trim(node.xhttp_mode) or "auto"
 		local srv_mode = VALID_XHTTP_MODES[srv_mode_raw] and srv_mode_raw or "auto"
 		v2ray_transport = sanitize_xhttp_base({
@@ -1857,7 +1924,7 @@ function gen_config_server(node)
 		})
 	end
 
-	if node.transport == "mkcp" then
+	if node.transport == "mkcp" and is_sb_extended then
 		local hdr_type = (node.mkcp_guise and node.mkcp_guise ~= "" and node.mkcp_guise ~= "none" and node.mkcp_guise ~= "dns") and node.mkcp_guise or nil
 		v2ray_transport = {
 			type = "mkcp",
@@ -1917,7 +1984,7 @@ function gen_config_server(node)
 				if node.protocol == "wireguard" then
 					u.public_key = user.wireguard_public_key
 					u.pre_shared_key = user.wireguard_pre_shared_key
-					u.allowed_ips = user.allowed_ips or {}
+					u.allowed_ips = normalize_wg_prefixes(user.allowed_ips) or {}
 					u.persistent_keepalive_interval = 0
 				end
 				if node.protocol == "snell" then
@@ -1934,7 +2001,7 @@ function gen_config_server(node)
 
 	local protocol_table = nil
 
-	if node.protocol == "masque" then
+	if node.protocol == "masque" and (not is_sb_extended) and version_ge_1_15_0 and has_quic_tag then
 		tls.alpn = nil
 		protocol_table = {
 			type = "masque-server",
@@ -2059,10 +2126,11 @@ function gen_config_server(node)
 			up_mbps = (node.hysteria2_ignore_client_bandwidth ~= "1" and node.hysteria2_up_mbps and tonumber(node.hysteria2_up_mbps)) and tonumber(node.hysteria2_up_mbps) or nil,
 			down_mbps = (node.hysteria2_ignore_client_bandwidth ~= "1" and node.hysteria2_down_mbps and tonumber(node.hysteria2_down_mbps)) and tonumber(node.hysteria2_down_mbps) or nil,
 			obfs = (function(t)
-				if not t or t == "" then return nil end
+				local pw = api.trim(tostring(node.hysteria2_obfs_password or ""))
+				if not t or t == "" or pw == "" then return nil end
 				local o = {
 					type = t,
-					password = node.hysteria2_obfs_password
+					password = pw
 				}
 				if t == "gecko" then
 					local min = tonumber(node.hysteria2_obfs_MinPacketSize) or 512
@@ -2084,7 +2152,7 @@ function gen_config_server(node)
 				local realm = api.parse_realm_uri(node.hysteria2_realm_url)
 				if realm then
 					realm.server_url = (realm.scheme == "realm+http" and "http://" or "https://") .. realm.server_url
-					realm.stun_servers = realm.stun_servers or node.hysteria2_realm_stun
+					realm.stun_servers = normalize_realm_stun_servers(realm.stun_servers, node.hysteria2_realm_stun)
 					realm.scheme = nil
 					realm.address = nil
 					realm.port = nil
@@ -2112,7 +2180,7 @@ function gen_config_server(node)
 		inbound.system = node.wireguard_system_interface == "1" and true or false
 		inbound.name = "sbwg_" .. node[".name"]
 		inbound.mtu = tonumber(node.wireguard_mtu or 1408)
-		inbound.address = node.wireguard_local_address
+		inbound.address = normalize_wg_prefixes(node.wireguard_local_address)
 		inbound.private_key = node.wireguard_private_key
 		inbound.amnezia = build_wireguard_amnezia(node)
 		if users then
@@ -2161,12 +2229,13 @@ function gen_config_server(node)
 	end
 
 	if node.protocol == "snell" then
+		local snell_ver = (tonumber(node.snell_version) == 6) and 6 or 5
 		protocol_table = {
 			users = users,
-			version = tonumber(node.snell_version),
-			psk = node.snell_psk,
-			obfs_mode = node.snell_version == "5" and node.snell_obfs_mode or nil,
-			mode = node.snell_version == "6" and node.snell_mode or nil,
+			version = snell_ver,
+			psk = tostring(node.snell_psk or ""),
+			obfs_mode = (snell_ver == 5 and node.snell_obfs_mode and node.snell_obfs_mode ~= "") and node.snell_obfs_mode or nil,
+			mode = (snell_ver == 6 and node.snell_mode and node.snell_mode ~= "") and node.snell_mode or nil,
 		}
 	end
 
@@ -2184,9 +2253,9 @@ function gen_config_server(node)
 		end
 	end
 
-	if node.protocol == "wireguard" or node.protocol == "masque" then
+	if node.protocol == "wireguard" or (node.protocol == "masque" and not is_sb_extended) then
 		table.insert(endpoints, inbound)
-	else
+	elseif not (node.protocol == "masque" and is_sb_extended) then
 		table.insert(inbounds, inbound)
 	end
 
@@ -3317,7 +3386,7 @@ function gen_config(var)
 				end
 			elseif remote_dns_doh then
 				local raw_rdoh = api.trim(tostring(remote_dns_doh))
-				if is_sb_extended and raw_rdoh:lower():find("^sdns://") then
+				if has_sdns_tag and raw_rdoh:lower():find("^sdns://") then
 					remote_server.type = "sdns"
 					remote_server.stamp = raw_rdoh:match("^([^,%s]+)") or raw_rdoh
 				else
@@ -3460,7 +3529,7 @@ function gen_config(var)
 
 			if direct_dns_doh then
 				local raw_ddoh = api.trim(tostring(direct_dns_doh))
-				if is_sb_extended and raw_ddoh:lower():find("^sdns://") then
+				if has_sdns_tag and raw_ddoh:lower():find("^sdns://") then
 					table.insert(dns.servers, {
 						tag = "direct",
 						type = "sdns",
@@ -3981,7 +4050,7 @@ function gen_config(var)
 							detour_tag = eff_proxy_out
 						end
 						local srv
-						if e.proto == "sdns" and is_sb_extended then
+						if e.proto == "sdns" and has_sdns_tag then
 							srv = {
 								tag = ov_tag,
 								type = "sdns",

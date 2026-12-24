@@ -932,6 +932,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.tls_serverName = (info.sni and info.sni ~= "") and info.sni or info.host
 			result.tls_pinSHA256 = info.pcs
 			result.tls_pubkeySHA256 = info.spki
+			result.tls_pubkeySHA256 = info.spki
 			result.tls_CertByName = info.vcn
 			local insecure = info.allowinsecure or info.allowInsecure or info.insecure
 			result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
@@ -1147,6 +1148,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 							result.reality_spiderX = params.spx or nil
 							result.use_mldsa65Verify = (params.pqv and params.pqv ~= "") and "1" or nil
 							result.reality_mldsa65Verify = params.pqv or nil
+							if params.rpq == "0" or params.rpq == "1" then result.reality_pq = params.rpq end
 						end
 					end
 					local insecure = params.allowinsecure or params.allowInsecure or params.insecure
@@ -1227,7 +1229,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.reality_spiderX = params.spx or nil
 					result.use_mldsa65Verify = (params.pqv and params.pqv ~= "") and "1" or nil
 					result.reality_mldsa65Verify = params.pqv or nil
+					if params.rpq == "0" or params.rpq == "1" then result.reality_pq = params.rpq end
 				end
+				result.tls_pubkeySHA256 = result.tls_pubkeySHA256 or params.spki
 				if params.ech and params.ech ~= "" then
 					result.ech = "1"
 					result.ech_config = params.ech
@@ -1432,6 +1436,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.reality_spiderX = params.spx or nil
 					result.use_mldsa65Verify = (params.pqv and params.pqv ~= "") and "1" or nil
 					result.reality_mldsa65Verify = params.pqv or nil
+					if params.rpq == "0" or params.rpq == "1" then result.reality_pq = params.rpq end
 				end
 				local insecure = params.allowinsecure or params.allowInsecure or params.insecure
 				result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
@@ -1512,11 +1517,16 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.address, result.port = parse_host_port(host_port, "443")
 		result.tls_serverName = params.sni
 		result.tls_pinSHA256 = params.pcs or params.pinsha256
+		result.tls_pubkeySHA256 = params.spki
 		result.tls_CertByName = params.vcn
 		result.hysteria2_up_mbps = (params.upmbps and tonumber(params.upmbps) and tonumber(params.upmbps) > 0) and params.upmbps or nil
 		result.hysteria2_down_mbps = (params.downmbps and tonumber(params.downmbps) and tonumber(params.downmbps) > 0) and params.downmbps or nil
 		result.hysteria2_hop = (params.mport and params.mport ~= "") and params.mport or ((params.ports and params.ports ~= "") and params.ports or nil)
 		result.hysteria2_hop_interval = params.hopinterval or params["hop-interval"] or (result.hysteria2_hop and "30" or nil)
+		result.hysteria2_bbr_profile = params.bbr_profile or params["bbr-profile"]
+		if params.disable_chrome_parrot == "1" or params["disable-chrome-parrot"] == "1" then
+			result.hysteria2_disable_chrome_parrot = "1"
+		end
 		if params.ech and params.ech ~= "" then
 			result.ech = "1"
 			result.ech_config = params.ech
@@ -1588,6 +1598,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.tuic_alpn = params.alpn or "h3"
 		result.tuic_congestion_control = params.congestion_control or "cubic"
 		result.tuic_udp_relay_mode = params.udp_relay_mode or "native"
+		result.tls_pubkeySHA256 = params.spki
 		local insecure = params.allowinsecure or params.insecure or params.allow_insecure
 		result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
 	elseif szType == "anytls" then
@@ -1642,7 +1653,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.reality_spiderX = params.spx or nil
 					result.use_mldsa65Verify = (params.pqv and params.pqv ~= "") and "1" or nil
 					result.reality_mldsa65Verify = params.pqv or nil
+					if params.rpq == "0" or params.rpq == "1" then result.reality_pq = params.rpq end
 				end
+				result.tls_pubkeySHA256 = result.tls_pubkeySHA256 or params.spki
 				if params.ech and params.ech ~= "" then
 					result.ech = "1"
 					result.ech_config = params.ech
@@ -1890,17 +1903,18 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 		end
 		local sb_ext = api.is_singbox_extended()
+		local sb_tags_cur = has_singbox and (api.get_singbox_tags() or "") or ""
 		local public_key = params.publickey or params['public-key'] or params.public_key
-		local warp = (public_key and public_key ~= "") or (params.license and params.license ~= "") or host_port == "" or host_port == "auto"
+		local warp = (public_key and public_key ~= "") or (params.license and params.license ~= "") or host_port == "" or host_port:lower() == "auto" or host_port:lower():find("^auto:") ~= nil
 		local net_mode = params.network or params.alpn or params.vhttp or "h3"
-		if has_singbox and (sb_ext or not warp) then
+		if has_singbox and ((sb_ext and sb_tags_cur:find("with_masque", 1, true)) or (not sb_ext and not warp)) then
 			result.type = "sing-box"
 		else
 			log("跳过 " .. szType .. " 节点，因未检测到支持该模式的 Sing-Box 核心程序。")
 			return nil
 		end
 		result.protocol = "masque"
-		if host_port == "" or host_port:lower() == "auto" then
+		if host_port == "" or host_port:lower() == "auto" or host_port:lower():find("^auto:") ~= nil then
 			result.address = nil
 			result.port = nil
 		else
@@ -1942,8 +1956,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
 		result.tls_disable_sni = params.disable_sni
 	elseif szType == "warp" then
-		if not (has_singbox and api.is_singbox_extended()) then
-			log("跳过 WARP 节点，因需要 sing-box-extended 核心。")
+		if not (has_singbox and api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_wireguard", 1, true)) then
+			log("跳过 WARP 节点，因需要启用 with_wireguard 的 sing-box-extended 核心。")
 			return nil
 		end
 		result.type = "sing-box"
@@ -1966,7 +1980,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
 			end
 		end
-		if host_port ~= "" and host_port:lower() ~= "auto" then
+		if host_port ~= "" and host_port:lower() ~= "auto" and not host_port:lower():find("^auto:") then
 			result.address, result.port = parse_host_port(host_port, "2408")
 		end
 		if auth ~= "" then
@@ -2021,6 +2035,108 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.mieru_multiplexing = params.multiplexing
 		result.mieru_handshake_mode = params["handshake-mode"] or params.handshake_mode
 		result.mieru_mtu = params.mtu
+	elseif szType == "sudoku" then
+		if not (has_singbox and api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_sudoku", 1, true)) then
+			log("跳过 Sudoku 节点，因当前核心未启用 with_sudoku 编译支持。")
+			return nil
+		end
+		result.type = "sing-box"
+		result.protocol = "sudoku"
+		local alias = ""
+		if content:find("#") then
+			local idx_sp = content:find("#")
+			alias = content:sub(idx_sp + 1, -1)
+			content = content:sub(0, idx_sp - 1)
+		end
+		result.remarks = UrlDecode(alias)
+		local auth, rest = "", content
+		if content:find("@") then
+			local s_at = content:find("@", 1, true)
+			auth = content:sub(1, s_at - 1)
+			rest = content:sub(s_at + 1)
+		end
+		local query = split(rest:gsub("/%?", "?"), "%?")
+		local host_port = query[1] or ""
+		local params = {}
+		for _, v in pairs(split(query[2] or "", "&")) do
+			local s = v:find("=", 1, true)
+			if s and s > 1 then
+				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
+			end
+		end
+		result.address, result.port = parse_host_port(host_port, "443")
+		result.sudoku_key = (auth ~= "") and UrlDecode(auth:gsub("%+", "%%2B")) or params.key
+		result.sudoku_aead = params.aead or params.aead_method or "chacha20-poly1305"
+		result.sudoku_table_type = params.table_type or params["table-type"]
+		result.sudoku_padding_min = params.padding_min
+		result.sudoku_padding_max = params.padding_max
+		result.sudoku_custom_table = params.custom_table
+		result.sudoku_multiplex = params.multiplex
+		result.sudoku_http_mask = (params.http_mask == "0" or params.http_mask == "false") and "0" or "1"
+		result.sudoku_http_mask_mode = params.mode or params.http_mask_mode
+		result.sudoku_http_mask_host = params.host or params.http_mask_host
+		result.sudoku_path_root = params.path_root
+		if params.tls == "1" or params.tls == "true" or params.security == "tls" then
+			result.tls = "1"
+			result.tls_serverName = params.sni or params.host
+			local insecure = params.allowinsecure or params.insecure
+			result.tls_allowInsecure = (insecure == "1" or insecure == "true") and "1" or "0"
+		end
+	elseif szType == "trusttunnel" then
+		if not (has_singbox and api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_trusttunnel", 1, true)) then
+			log("跳过 TrustTunnel 节点，因当前核心未启用 with_trusttunnel 编译支持。")
+			return nil
+		end
+		result.type = "sing-box"
+		result.protocol = "trusttunnel"
+		local alias = ""
+		if content:find("#") then
+			local idx_sp = content:find("#")
+			alias = content:sub(idx_sp + 1, -1)
+			content = content:sub(0, idx_sp - 1)
+		end
+		result.remarks = UrlDecode(alias)
+		local auth, rest = "", content
+		if content:find("@") then
+			local s_at = content:find("@", 1, true)
+			auth = content:sub(1, s_at - 1)
+			rest = content:sub(s_at + 1)
+		end
+		local idx_c = auth:find(":", 1, true)
+		if idx_c then
+			result.username = UrlDecode(auth:sub(1, idx_c - 1):gsub("%+", "%%2B"))
+			result.password = UrlDecode(auth:sub(idx_c + 1):gsub("%+", "%%2B"))
+		elseif auth ~= "" then
+			result.username = UrlDecode(auth:gsub("%+", "%%2B"))
+		end
+		local query = split(rest:gsub("/%?", "?"), "%?")
+		local host_port = query[1] or ""
+		local params = {}
+		for _, v in pairs(split(query[2] or "", "&")) do
+			local s = v:find("=", 1, true)
+			if s and s > 1 then
+				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
+			end
+		end
+		result.address, result.port = parse_host_port(host_port, "443")
+		result.trusttunnel_quic = (params.quic == "1" or params.quic == "true") and "1" or "0"
+		result.trusttunnel_health_check = (params.health_check == "0" or params.health_check == "false") and "0" or "1"
+		result.trusttunnel_congestion = params.congestion or params.congestion_controller
+		result.tls = "1"
+		result.tls_serverName = params.sni
+		result.tls_disable_sni = (params.disable_sni == "1" or params.disable_sni == "true") and "1" or "0"
+		result.alpn = params.alpn
+		if params.fp and params.fp ~= "" then
+			result.utls = "1"
+			result.fingerprint = params.fp
+		end
+		if params.ech and params.ech ~= "" then
+			result.ech = "1"
+			result.ech_config = params.ech
+		end
+		result.tls_pubkeySHA256 = params.spki
+		local insecure = params.allowinsecure or params.insecure
+		result.tls_allowInsecure = (insecure == "1" or insecure == "true") and "1" or ((insecure == "0" or insecure == "false") and "0" or (sub_allowinsecure and "1" or "0"))
 	else
 		log("暂时不支持 " .. szType .. " 类型的节点订阅，跳过此节点。")
 		return nil

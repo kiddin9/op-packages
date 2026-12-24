@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=sing-box-extended
 PKG_VERSION:=1.14.10-extended-2.7.6
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 
 PKG_SOURCE:=sing-box-extended-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/shtorm-7/sing-box-extended/tar.gz/v$(PKG_VERSION)?
@@ -29,6 +29,7 @@ PKG_CONFIG_DEPENDS:= \
 	CONFIG_SING_BOX_EXTENDED_BUILD_MIERU \
 	CONFIG_SING_BOX_EXTENDED_BUILD_PROVIDER \
 	CONFIG_SING_BOX_EXTENDED_BUILD_QUIC \
+	CONFIG_SING_BOX_EXTENDED_BUILD_SDNS \
 	CONFIG_SING_BOX_EXTENDED_BUILD_SSH \
 	CONFIG_SING_BOX_EXTENDED_BUILD_SUDOKU \
 	CONFIG_SING_BOX_EXTENDED_BUILD_TAILSCALE \
@@ -46,7 +47,7 @@ GO_PKG_BUILD_PKG:=$(GO_PKG)/cmd/sing-box
 GO_PKG_LDFLAGS:=-s -w -buildid= -checklinkname=0
 GO_PKG_LDFLAGS_X:= \
 	$(GO_PKG)/constant.Version=$(PKG_VERSION) \
-	internal/godebug.defaultGODEBUG=multipathtcp=0
+	runtime.godebugDefault=multipathtcp=0,tlssha1=1
 
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
@@ -128,6 +129,10 @@ define Package/sing-box-extended/config
       Required by HTTP3 DNS transports, XHTTP over H3/QUIC, Naive inbound,
       Hysteria/Hysteria2, TUIC, and V2Ray QUIC transport.
 
+    config SING_BOX_EXTENDED_BUILD_SDNS
+    bool "Build with SDNS (DNSCrypt stamp) DNS transport support"
+    default y
+
     config SING_BOX_EXTENDED_BUILD_SSH
     bool "Build with SSH proxy protocol support"
     default n
@@ -159,6 +164,7 @@ define Package/sing-box-extended/config
 endef
 
 GO_PKG_TAGS:=$(subst $(space),$(comma),$(strip \
+	http2legacy \
 	badlinkname \
 	tfogo_checklinkname0 \
 	kwall_slim \
@@ -173,6 +179,7 @@ GO_PKG_TAGS:=$(subst $(space),$(comma),$(strip \
 	$(if $(CONFIG_SING_BOX_EXTENDED_BUILD_MIERU),with_mieru) \
 	$(if $(CONFIG_SING_BOX_EXTENDED_BUILD_PROVIDER),with_provider) \
 	$(if $(CONFIG_SING_BOX_EXTENDED_BUILD_QUIC),with_quic) \
+	$(if $(CONFIG_SING_BOX_EXTENDED_BUILD_SDNS),with_sdns) \
 	$(if $(CONFIG_SING_BOX_EXTENDED_BUILD_SSH),with_ssh) \
 	$(if $(CONFIG_SING_BOX_EXTENDED_BUILD_SUDOKU),with_sudoku) \
 	$(if $(CONFIG_SING_BOX_EXTENDED_BUILD_TAILSCALE),with_tailscale) \

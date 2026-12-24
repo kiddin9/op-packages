@@ -4842,3 +4842,42 @@ msgstr "已恢复大陆网段内核直通加速"
 
 msgid "Temporarily route new domestic direct connections via core to sniff real domains; auto-restores kernel bypass 60s after leaving"
 msgstr "临时让新发起的国内直连连接经由核心嗅探真实域名，离开页面 60 秒后自动恢复内核直通"
+
+msgid "Access Time"
+msgstr "访问时间"
+
+msgid "Just now"
+msgstr "刚刚"
+
+msgid "sec ago"
+msgstr "秒前"
+
+msgid "min ago"
+msgstr "分前"
+
+msgid "hr ago"
+msgstr "小时前"
+
+msgid "Reused"
+msgstr "连接复用"
+
+msgid "Opened at"
+msgstr "建连时间"
+
+msgid "Click to toggle sort"
+msgstr "点击切换排序"
+
+msgid "Key"
+msgstr "密钥"
+
+msgid "Table Type"
+msgstr "编码表类型"
+
+msgid "HTTP Mask Mode"
+msgstr "HTTP 伪装模式"
+
+msgid "Path Prefix"
+msgstr "路径前缀"
+
+msgid "Fallback Address"
+msgstr "回落地址"

@@ -50,8 +50,11 @@ The loopback runs on the router, so it works for any iPhone or iPad on your home
 - **LAN and WireGuard.** Reflect traffic arriving on `br-lan`, and add your WireGuard interface (for example `wg0`) to cover devices tunneled back to the router.
 - **Configurable target address.** Defaults to `10.7.0.1`; change it in LuCI if your app uses a different tunnel address.
 - **LuCI settings page** under **Services → SideStore Loopback**, backed by the UCI config `/etc/config/sidestore_loopback` and reloaded automatically by `procd` when the config changes.
-- **Disabled by default.** Nothing changes on the router until you tick **Enable Loopback**.
-- **Survives firmware upgrades.** The install scripts register the app's files in `/etc/sysupgrade.conf`.
+- **Native device selector.** The **Devices** option uses LuCI's built-in multi-select device picker, so you can pick `br-lan`, `wg0`, and other devices from a list or type a device name.
+- **Live status on the settings page.** An **Overview** table shows whether the loopback is active, the IPv4 address, devices, packet count, and traffic from the live `nftables` rule, and warns when the rule differs from the saved settings.
+- **Validated, atomic updates.** The service checks the enabled flag, IPv4 address, and device names, and replaces the `nftables` table in a single transaction, so an invalid setting or a failed update leaves the previous rule in place.
+- **Disabled by default.** Nothing changes on the router until you tick **Enable**.
+- **Survives firmware upgrades.** The install scripts register the app's files, including the `status.js` module, in `/etc/sysupgrade.conf`.
 - **Clean uninstall.** `apk del` removes the package, deletes the `nftables` table, and removes its `sysupgrade.conf` entries.
 
 ---
@@ -173,21 +176,21 @@ For subsequent upgrades, run `apk update && apk upgrade luci-app-sidestore-loopb
 
 **Option B: download directly on the router**
 
-SSH in as `root` and download both files. The manual examples use `1.0.0-r2`. For another [release](https://github.com/taney/luci-app-sidestore-loopback/releases), replace that version throughout the commands, including the tag and filenames. If `wget` is missing, use `uclient-fetch` with the same arguments.
+SSH in as `root` and download both files. The manual examples use `1.1.0-r1`. For another [release](https://github.com/taney/luci-app-sidestore-loopback/releases), replace that version throughout the commands, including the tag and filenames. If `wget` is missing, use `uclient-fetch` with the same arguments.
 
 ```sh
-wget -O /tmp/luci-app-sidestore-loopback-1.0.0-r2.apk \
-  https://github.com/taney/luci-app-sidestore-loopback/releases/download/v1.0.0-r2/luci-app-sidestore-loopback-1.0.0-r2.apk &&
+wget -O /tmp/luci-app-sidestore-loopback-1.1.0-r1.apk \
+  https://github.com/taney/luci-app-sidestore-loopback/releases/download/v1.1.0-r1/luci-app-sidestore-loopback-1.1.0-r1.apk &&
 wget -O /tmp/SHA256SUMS.txt \
-  https://github.com/taney/luci-app-sidestore-loopback/releases/download/v1.0.0-r2/SHA256SUMS.txt
+  https://github.com/taney/luci-app-sidestore-loopback/releases/download/v1.1.0-r1/SHA256SUMS.txt
 ```
 
 **Option C: copy from your computer with `scp`**
 
-Download `luci-app-sidestore-loopback-1.0.0-r2.apk` and `SHA256SUMS.txt` from [v1.0.0-r2](https://github.com/taney/luci-app-sidestore-loopback/releases/tag/v1.0.0-r2). Replace `192.168.1.1` with your router's IP address.
+Download `luci-app-sidestore-loopback-1.1.0-r1.apk` and `SHA256SUMS.txt` from [v1.1.0-r1](https://github.com/taney/luci-app-sidestore-loopback/releases/tag/v1.1.0-r1). Replace `192.168.1.1` with your router's IP address.
 
 ```sh
-scp luci-app-sidestore-loopback-1.0.0-r2.apk SHA256SUMS.txt root@192.168.1.1:/tmp/
+scp luci-app-sidestore-loopback-1.1.0-r1.apk SHA256SUMS.txt root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
@@ -195,8 +198,8 @@ ssh root@192.168.1.1
 
 ```sh
 cd /tmp &&
-    awk '$2 == "luci-app-sidestore-loopback-1.0.0-r2.apk"' SHA256SUMS.txt | sha256sum -c - &&
-    apk add --allow-untrusted ./luci-app-sidestore-loopback-1.0.0-r2.apk
+    awk '$2 == "luci-app-sidestore-loopback-1.1.0-r1.apk"' SHA256SUMS.txt | sha256sum -c - &&
+    apk add --allow-untrusted ./luci-app-sidestore-loopback-1.1.0-r1.apk
 ```
 
 If **SideStore Loopback** doesn't appear in the LuCI menu right away, clear the LuCI cache:
@@ -213,9 +216,9 @@ In LuCI, open **Services → SideStore Loopback**:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| **Enable Loopback** | off | Turns the reflection rule on. The package installs with it **disabled**, so tick this box. |
-| **Target IPv4 Address** | `10.7.0.1` | The address the router reflects back to the sender. Leave it as `10.7.0.1` unless your app uses a different tunnel address. |
-| **Interfaces** | `br-lan` | Interfaces allowed to use the loopback. Keep `br-lan` for home Wi-Fi, and add your WireGuard interface (for example `wg0`) if you use WireGuard. |
+| **Enable** | off | Turns the reflection rule on. The package installs with it **disabled**, so tick this box. |
+| **IPv4 address** | `10.7.0.1` | The **IPv4 address** and **Devices** options appear once **Enable** is ticked. The address the router reflects back to the sender. Leave it as `10.7.0.1` unless your app uses a different tunnel address. |
+| **Devices** | `br-lan` | Devices allowed to use the loopback, chosen with LuCI's multi-select device picker or typed in. Keep `br-lan` for home Wi-Fi, and add your WireGuard interface (for example `wg0`) if you use WireGuard. |
 
 Then click **Save & Apply**.
 
@@ -244,7 +247,7 @@ uci commit sidestore_loopback
 
 ### Verify
 
-In LuCI, **Runtime status** shows the active IPv4 address, interfaces, and packet and byte counters directly from nftables. It refreshes automatically and warns if the rule differs from the UCI settings. **Inactive** means the chain is absent. **Unavailable** means LuCI could not read or recognize the rule.
+In LuCI, the **Overview** table at the top of **Services → SideStore Loopback** shows the active IPv4 address, devices, packet count, and traffic directly from nftables. It refreshes automatically and warns if the rule differs from the UCI settings. **Active** means the rule is installed, **Disabled** means the loopback is off and no rule is present, and **Not Found** means the loopback is enabled but no matching rule is present. **No information available** means LuCI could not read or recognize the rule.
 
 Show the active rule and its packet counter:
 
@@ -294,7 +297,7 @@ This removes the package, deletes the `nftables` table, and removes its entries 
 
 When your iPhone is connected to your home router through WireGuard, for example from cellular or another Wi-Fi network, its traffic arrives on the router's WireGuard interface instead of `br-lan`. The same reflection rule works there too, as long as three things are set up:
 
-1. **Add the WireGuard interface in LuCI.** Go to **Services → SideStore Loopback → Interfaces** and add your WireGuard interface name, for example `wg0`. Check the name with `wg show interfaces`. Then click **Save & Apply**.
+1. **Add the WireGuard interface in LuCI.** Go to **Services → SideStore Loopback → Devices** and add your WireGuard interface name, for example `wg0`. Check the name with `wg show interfaces`. Then click **Save & Apply**.
 2. **Route `10.7.0.1` into the tunnel on the phone.** In the WireGuard app on the iPhone, make sure `10.7.0.1/32` is covered by the peer's **AllowedIPs**, for example `AllowedIPs = 0.0.0.0/0` (full tunnel), or add `10.7.0.1/32` to a split-tunnel list. Otherwise the phone won't send traffic for `10.7.0.1` through WireGuard.
 3. **Allow forwarding in the WireGuard firewall zone.** The reflected packet has to be sent back out through the tunnel. The simplest setup is to put the WireGuard interface in the `lan` zone, which has `forward = ACCEPT`. If WireGuard is in its own zone, that zone must allow forwarding back to itself (WireGuard → WireGuard).
 
@@ -334,6 +337,7 @@ OpenWrt `sysupgrade` does not reinstall locally installed custom packages. To ha
 /usr/share/luci/menu.d/luci-app-sidestore-loopback.json
 /usr/share/rpcd/acl.d/luci-app-sidestore-loopback.json
 /www/luci-static/resources/view/sidestore-loopback/overview.js
+/www/luci-static/resources/sidestore_loopback/status.js
 /etc/rc.d/S95sidestore-loopback
 ```
 
@@ -344,6 +348,17 @@ The files are then kept across `sysupgrade`. `pre-deinstall` removes only these 
 ---
 
 ## Changelog
+
+### [v1.1.0-r1](https://github.com/taney/luci-app-sidestore-loopback/releases/tag/v1.1.0-r1) — OpenWrt 25.12+ (APKv3)
+
+- **Native LuCI device selector:** **Interfaces** is now **Devices** and uses LuCI's built-in multi-select device picker (`tools.widgets.DeviceSelect`), with validation of literal device names.
+- **Live status on the settings page:** a new **Overview** table shows status, IPv4 address, devices, packets, and traffic from the live `nftables` rule, refreshed automatically, with a warning when the rule differs from the saved settings.
+- **`status.js` module:** the nftables status parsing moved into `/www/luci-static/resources/sidestore_loopback/status.js`, which the install and upgrade scripts now keep in `/etc/sysupgrade.conf` and removal cleans up.
+- **Validated, atomic nftables updates:** invalid enabled, IPv4 address, or device values are rejected and logged, and the table is replaced in one transaction so the previous rule stays active on failure.
+- Settings labels renamed to **Enable** and **IPv4 address**; both dependent options are shown only while the loopback is enabled.
+- **Reproducible builds:** the release workflow pins `apk-tools` 3.0.12 from the Alpine 3.25.1 minirootfs release archive, verified by SHA-256.
+- **Automated tests:** CI now runs nftables tests in an isolated network namespace and LuCI status parser tests (19 cases); the release workflow tests installation, upgrade from an older package, configuration preservation, sysupgrade entries, and removal on OpenWrt 25.12.6.
+- Upgrades cleanly from `v1.0.0-r2` and keeps your existing `/etc/config/sidestore_loopback` settings.
 
 ### [v1.0.0-r2](https://github.com/taney/luci-app-sidestore-loopback/releases/tag/v1.0.0-r2) — OpenWrt 25.12+ (APKv3)
 
@@ -360,13 +375,18 @@ The files are then kept across `sysupgrade`. `pre-deinstall` removes only these 
 ```
 Makefile                                   OpenWrt/LuCI package Makefile
 .github/workflows/release.yml              manual GitHub Actions release workflow
+.github/workflows/test.yml                 nftables tests on pull requests and main
 .github/scripts/build-apk.sh               build the APK and optional signed indexes
 .github/scripts/test-apk.sh                test installation, upgrade and removal
+.github/scripts/test-nftables.sh           test service in an isolated Linux network namespace
+.github/scripts/test-status.mjs            LuCI status parser tests
+.github/workflows/test-status.yml          LuCI status tests on pull requests and main
 root/etc/config/sidestore_loopback         default UCI config (disabled by default)
 root/etc/init.d/sidestore-loopback         procd init script that installs the nftables rule
 root/usr/share/luci/menu.d/                LuCI menu entry (Services → SideStore Loopback)
 root/usr/share/rpcd/acl.d/                 rpcd ACL for the sidestore_loopback UCI config
-htdocs/luci-static/resources/view/...      LuCI settings page
+htdocs/luci-static/resources/view/...      LuCI settings page with live Overview status
+htdocs/luci-static/resources/sidestore_loopback/status.js  LuCI status parser module
 scripts/post-install, post-upgrade         register files in /etc/sysupgrade.conf
 scripts/pre-deinstall                      remove those /etc/sysupgrade.conf entries
 docs/images/                               hero banner and LuCI screenshot used in this README

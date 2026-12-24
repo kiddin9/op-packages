@@ -1093,8 +1093,12 @@ function is_auto_endpoint_node(e)
 		return true
 	end
 	if e.type == "sing-box" or not e.type or e.type == "" then
-		if p == "warp" then return true end
-		if p == "masque" and is_singbox_extended() then return true end
+		if p == "warp" and is_singbox_extended() then
+			return (get_singbox_tags() or ""):find("with_wireguard", 1, true) ~= nil
+		end
+		if p == "masque" and is_singbox_extended() then
+			return (get_singbox_tags() or ""):find("with_masque", 1, true) ~= nil
+		end
 	end
 	return false
 end
@@ -3544,6 +3548,17 @@ function singbox_has_mieru(tags)
 	tags = tags or get_singbox_tags() or ""
 	if tags:find("kwall_slim", 1, true) then
 		return tags:find("with_mieru", 1, true) ~= nil
+	end
+	return true
+end
+
+function singbox_has_sdns(tags)
+	if not is_singbox_extended() then
+		return false
+	end
+	tags = tags or get_singbox_tags() or ""
+	if tags:find("kwall_slim", 1, true) then
+		return tags:find("with_sdns", 1, true) ~= nil
 	end
 	return true
 end

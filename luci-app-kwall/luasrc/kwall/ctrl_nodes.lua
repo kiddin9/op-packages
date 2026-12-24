@@ -1083,8 +1083,13 @@ local function preview_node_outbound()
 			return util_hy2.gen_config_from_node(node_tbl, { local_socks_address = "127.0.0.1", local_socks_port = "1080" })
 		else
 			local util_sb = require "luci.kwall.util_sing-box"
-			local ob = util_sb.gen_outbound(nil, node_tbl, node_tbl.remarks or "preview", nil, true)
+			local preview_tag = (node_tbl.remarks and node_tbl.remarks ~= "") and node_tbl.remarks or (node_tbl[".name"] or "preview")
+			local ob = util_sb.gen_outbound(nil, node_tbl, preview_tag, { raw_tag = true }, true)
 			if type(ob) == "table" then
+				if tostring(node_tbl.chain_proxy or "") == "3" and node_tbl.outbound_iface and node_tbl.outbound_iface ~= "" then
+					ob.detour = nil
+					ob.bind_interface = node_tbl.outbound_iface
+				end
 				for k, _ in pairs(ob) do
 					if type(k) == "string" and k:sub(1, 1) == "_" then
 						ob[k] = nil
@@ -1619,6 +1624,8 @@ local function test_chain_proxy()
 	local test_id = "chain_probe_" .. api.gen_random_char(6)
 	fs.mkdirr("/tmp/etc/kwall_tmp")
 	local cfg_file = "/tmp/etc/kwall_tmp/" .. test_id .. ".json"
+	local err_file = "/tmp/etc/kwall_tmp/" .. test_id .. ".err"
+	local pid_file = "/tmp/etc/kwall_tmp/" .. test_id .. ".pid"
 	local bin_path = api.finded_com("sing-box")
 	if not bin_path or bin_path == "" then
 		http_write_json({ ok = false, message = core_type .. " binary not found." })
@@ -1626,79 +1633,124 @@ local function test_chain_proxy()
 	end
 
 	local ok_gen, cfg_json = pcall(function()
-		if true then
-			local util_sb = require "luci.kwall.util_sing-box"
-			local outbounds, endpoints = {}, {}
-			local main_tag = "target_out"
-			local function push_sb_ob(ntbl, tag_name, detour_tag)
-				local c_copy = {}
-				for k, v in pairs(ntbl) do c_copy[k] = v end
-				c_copy.chain_proxy = nil
-				c_copy.preproxy_node = nil
-				c_copy.to_node = nil
-				local ob = util_sb.gen_outbound(nil, c_copy, tag_name, nil, true)
-				if not ob then error(i18n.translate("Incomplete node parameters for outbound generation.")) end
-				for k, _ in pairs(ob) do
-					if type(k) == "string" and k:sub(1, 1) == "_" then ob[k] = nil end
-				end
-				if detour_tag then ob.detour = detour_tag end
-				local host_chk = ob.server or ob.address
-				if host_chk and host_chk ~= "" and not api.is_ip(host_chk) and not ob.detour then
-					ob.domain_resolver = "dns_direct"
-				else
-					ob.domain_resolver = nil
-				end
-				if ob.type == "masque" and api.is_singbox_extended() and ob.detour and ob.detour ~= "direct" then
-					ob.profile = ob.profile or {}
-					ob.profile.detour = ob.detour
-				end
-				outbounds[#outbounds + 1] = ob
+		local util_sb = require "luci.kwall.util_sing-box"
+		local outbounds, endpoints = {}, {}
+		local main_tag = "target_out"
+		local function push_sb_ob(ntbl, tag_name, detour_tag)
+			local orig_cp = tostring(ntbl.chain_proxy or "")
+			local orig_iface = api.trim(tostring(ntbl.outbound_iface or ""))
+			local c_copy = {}
+			for k, v in pairs(ntbl) do c_copy[k] = v end
+			c_copy.chain_proxy = nil
+			c_copy.preproxy_node = nil
+			c_copy.to_node = nil
+			local ob = util_sb.gen_outbound(nil, c_copy, tag_name, { raw_tag = true }, true)
+			if not ob then error(i18n.translate("Incomplete node parameters for outbound generation.")) end
+			ob.tag = tag_name
+			for k, _ in pairs(ob) do
+				if type(k) == "string" and k:sub(1, 1) == "_" then ob[k] = nil end
 			end
-
-			if cp == "1" and hop_node then
-				push_sb_ob(hop_node, "hop_pre", nil)
-				push_sb_ob(node_tbl, main_tag, "hop_pre")
-			elseif cp == "2" and hop_node then
-				push_sb_ob(node_tbl, "hop_entry", nil)
-				push_sb_ob(hop_node, main_tag, "hop_entry")
-			else
-				push_sb_ob(node_tbl, main_tag, nil)
+			if detour_tag then
+				ob.detour = detour_tag
+			elseif orig_cp == "3" and orig_iface ~= "" then
+				ob.detour = nil
+				ob.bind_interface = orig_iface
+				ob.routing_mark = 255
+			elseif not ob.detour and not ob.bind_interface and (ob.server or ob.address or ob.type == "masque" or ob.type == "warp" or ob.type == "masque-client" or ob.type == "wireguard") then
+				ob.detour = "direct"
 			end
-			local need_warp_db, need_masque_db = false, false
-			for _, ob in ipairs(outbounds) do
-				if ob.type == "warp" then need_warp_db = true end
-				if ob.type == "masque" and api.is_singbox_extended() then need_masque_db = true end
+			if ob.type == "masque" and api.is_singbox_extended() and ob.detour and ob.detour ~= "direct" then
+				ob.profile = ob.profile or {}
+				ob.profile.detour = ob.detour
 			end
-			util_sb.extract_endpoints(outbounds, endpoints)
-			outbounds[#outbounds + 1] = { type = "direct", tag = "direct" }
-
-			local dir_dns = (uci_get("@global[0]", "direct_dns") or "223.5.5.5"):match("^([^:%s,]+)") or "223.5.5.5"
-			local exp_cfg = (need_warp_db or need_masque_db) and {
-				cache_file = {
-					enabled = true,
-					path = "/tmp/kwl_chaintest_" .. test_id .. ".db",
-					store_warp_config = need_warp_db or nil,
-					store_masque_config = need_masque_db or nil,
-				}
-			} or nil
-			local full_cfg = {
-				log = { level = "error" },
-				dns = {
-					servers = {
-						{ tag = "dns_direct", type = "udp", server = dir_dns, server_port = 53 },
-					},
-					final = "dns_direct",
-				},
-				inbounds = {
-					{ type = "mixed", tag = "in_socks", listen = "127.0.0.1", listen_port = tmp_port },
-				},
-				outbounds = outbounds,
-				endpoints = (#endpoints > 0) and endpoints or nil,
-				experimental = exp_cfg,
-				route = { final = main_tag },
-			}
-			return jsonStringify(full_cfg)
+			if type(ob.transport) == "table" and ob.transport.type == "xhttp" and type(ob.transport.download) == "table" then
+				if not ob.transport.download.detour and not ob.bind_interface then
+					ob.transport.download.detour = ob.detour or "direct"
+				end
+			end
+			if ob.server and not api.datatypes.hostname(ob.server) and not ob.realm and ob.domain_resolver then
+				ob.domain_resolver = nil
+			end
+			outbounds[#outbounds + 1] = ob
 		end
+
+		if cp == "1" and hop_node then
+			push_sb_ob(hop_node, "hop_pre", nil)
+			push_sb_ob(node_tbl, main_tag, "hop_pre")
+		elseif cp == "2" and hop_node then
+			push_sb_ob(node_tbl, "hop_entry", nil)
+			push_sb_ob(hop_node, main_tag, "hop_entry")
+		else
+			push_sb_ob(node_tbl, main_tag, nil)
+		end
+
+		local raw_ddns = api.trim(tostring(uci_get("@global[0]", "direct_dns") or ""))
+		local first_ddns = raw_ddns:match("^([^,%s]+)") or ""
+		local ddns_ip, ddns_port = nil, 53
+		if first_ddns ~= "" then
+			local b6, p6 = first_ddns:match("^%[([^%]]+)%][:#](%d+)$")
+			if b6 and api.datatypes.ip6addr(b6) then
+				ddns_ip, ddns_port = b6, tonumber(p6) or 53
+			elseif api.datatypes.ip6addr(first_ddns) then
+				ddns_ip = first_ddns
+			else
+				local h4, p4 = first_ddns:match("^([^:#]+)[:#](%d+)$")
+				if h4 and api.datatypes.ip4addr(h4) then
+					ddns_ip, ddns_port = h4, tonumber(p4) or 53
+				elseif api.datatypes.ip4addr(first_ddns) then
+					ddns_ip = first_ddns
+				end
+			end
+		end
+		if not ddns_ip then
+			ddns_ip, ddns_port = "223.5.5.5", 53
+		end
+
+		local dns_cfg = {
+			servers = {
+				{ tag = "direct", type = "udp", server = ddns_ip, server_port = ddns_port, detour = "direct" },
+			},
+			final = "direct",
+		}
+		if type(util_sb.add_ech_dns) == "function" then
+			util_sb.add_ech_dns(dns_cfg, outbounds, "direct")
+		end
+
+		local need_warp_db, need_masque_db, has_realm = false, false, false
+		for _, ob in ipairs(outbounds) do
+			if ob.type == "warp" then need_warp_db = true end
+			if ob.type == "masque" and api.is_singbox_extended() then need_masque_db = true end
+			if ob.realm ~= nil then has_realm = true end
+		end
+		util_sb.extract_endpoints(outbounds, endpoints)
+		outbounds[#outbounds + 1] = { type = "direct", tag = "direct", routing_mark = 255 }
+
+		local exp_cfg = (need_warp_db or need_masque_db) and {
+			cache_file = {
+				enabled = true,
+				path = "/tmp/kwl_chaintest_" .. test_id .. ".db",
+				store_warp_config = need_warp_db or nil,
+				store_masque_config = need_masque_db or nil,
+			}
+		} or nil
+		local full_cfg = {
+			log = { level = "error" },
+			dns = dns_cfg,
+			inbounds = {
+				{ type = "mixed", tag = "in_socks", listen = "127.0.0.1", listen_port = tmp_port },
+			},
+			outbounds = outbounds,
+			endpoints = (#endpoints > 0) and endpoints or nil,
+			http_clients = has_realm and {
+				{ tag = "direct_http_client", detour = "direct" },
+			} or nil,
+			experimental = exp_cfg,
+			route = {
+				final = main_tag,
+				default_domain_resolver = { server = "direct" },
+			},
+		}
+		return jsonStringify(full_cfg)
 	end)
 
 	if not ok_gen or not cfg_json or cfg_json == "" then
@@ -1707,16 +1759,22 @@ local function test_chain_proxy()
 	end
 
 	fs.writefile(cfg_file, cfg_json)
-	local run_arg = "run -c " .. util.shellquote(cfg_file)
-	luci.sys.call(string.format("(%s %s) </dev/null >/dev/null 2>&1 &", util.shellquote(bin_path), run_arg))
+	luci.sys.call(string.format("(%s run -c %s >%s 2>&1 & echo $! >%s) </dev/null >/dev/null 2>&1",
+		util.shellquote(bin_path), util.shellquote(cfg_file), util.shellquote(err_file), util.shellquote(pid_file)))
+	local probe_pid = api.trim(fs.readfile(pid_file) or "")
 
-	-- Wait up to 2.4s for ephemeral SOCKS port to listen
+	-- Wait up to 3.0s for ephemeral SOCKS port to listen; abort fast if core process already exited
 	local ready = false
-	for _ = 1, 12 do
+	for step = 1, 15 do
 		local listening = tonumber(api.trim(luci.sys.exec('. /usr/share/kwall/utils.sh; check_port_exists ' .. tostring(tmp_port) .. ' tcp 2>/dev/null') or "")) or 0
 		if listening > 0 then
 			ready = true
 			break
+		end
+		if step >= 2 and probe_pid:match("^%d+$") then
+			if luci.sys.call("kill -0 " .. probe_pid .. " >/dev/null 2>&1") ~= 0 then
+				break
+			end
 		end
 		luci.sys.call("sleep 0.2 2>/dev/null || sleep 1")
 	end
@@ -1752,13 +1810,34 @@ local function test_chain_proxy()
 		end
 	end
 
+	local core_err = ""
+	if not ready and fs.access(err_file) then
+		local raw_err = (fs.readfile(err_file) or ""):gsub("\27%[[0-9;]*m", "")
+		for line in raw_err:gmatch("[^\r\n]+") do
+			local s = api.trim(line)
+			if s ~= "" then
+				s = s:gsub("^[%+%-]?%d+%s+%d+:%d+:%d+%s+", ""):gsub("^FATAL%[%d+%]%s*", ""):gsub("^ERROR%[%d+%]%s*", "")
+				core_err = s
+			end
+		end
+	end
+
 	-- Cleanup ephemeral core process & config file unconditionally
+	if probe_pid:match("^%d+$") then
+		luci.sys.call("kill -9 " .. probe_pid .. " >/dev/null 2>&1")
+	end
 	luci.sys.call("busybox pgrep -af " .. util.shellquote(test_id) .. " | awk '{print $1}' | xargs -r kill -9 >/dev/null 2>&1")
 	api.remove(cfg_file)
+	api.remove(err_file)
+	api.remove(pid_file)
 	api.remove("/tmp/kwl_chaintest_" .. test_id .. ".db")
 
 	if not ready then
-		http_write_json({ ok = false, chain = chain_desc, message = i18n.translate("Temporary core failed to start; check TLS / protocol / port fields.") })
+		local base_msg = i18n.translate("Temporary core failed to start; check TLS / protocol / port fields.")
+		if core_err ~= "" then
+			base_msg = base_msg .. " (" .. core_err .. ")"
+		end
+		http_write_json({ ok = false, chain = chain_desc, message = base_msg })
 		return
 	end
 	if not rtt_ms then

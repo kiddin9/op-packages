@@ -69,7 +69,7 @@ local doh_validate = function(self, value, t)
 			flag = 1
 		end
 		local util = require "luci.util"
-		if flag == 0 and api.is_singbox_extended() and value:lower():find("^sdns://[A-Za-z0-9_%-]+") and not value:find(",", 1, true) then
+		if flag == 0 and api.singbox_has_sdns() and value:lower():find("^sdns://[A-Za-z0-9_%-]+") and not value:find(",", 1, true) then
 			return value
 		end
 		local val = util.split(value, ",")

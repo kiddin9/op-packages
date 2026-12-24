@@ -2779,7 +2779,7 @@ function parse_dns_overrides(raw_val)
 								suffix = suffix_doms,
 								raw_target = target,
 							}
-						elseif tl:find("^sdns://") and api.is_singbox_extended() then
+						elseif tl:find("^sdns://") and api.singbox_has_sdns() then
 							local stamp_body = target:sub(8)
 							if stamp_body ~= "" and not stamp_body:find("[%s;'\"`]") then
 								res.active_count = res.active_count + 1

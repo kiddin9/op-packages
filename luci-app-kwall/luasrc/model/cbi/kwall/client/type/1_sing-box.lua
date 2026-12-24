@@ -288,30 +288,32 @@ if is_sb_extended then
 		o:depends({ protocol = "masque" })
 	end
 
-	o = s:option(ListValue, "mieru_transport", translate("Transport"))
-	o.default = "TCP"
-	o:value("TCP", "TCP")
-	o:value("UDP", "UDP")
-	o:depends({ protocol = "mieru" })
+	if has_mieru_support then
+		o = s:option(ListValue, "mieru_transport", translate("Transport"))
+		o.default = "TCP"
+		o:value("TCP", "TCP")
+		o:value("UDP", "UDP")
+		o:depends({ protocol = "mieru" })
 
-	o = s:option(Value, "mieru_port_range", translate("Port hopping range"),
-		translate("Optional port range(s) such as 2000-2010,3000-3005. Can be used instead of or alongside single Port."))
-	o:depends({ protocol = "mieru" })
+		o = s:option(Value, "mieru_port_range", translate("Port hopping range"),
+			translate("Optional port range(s) such as 2000-2010,3000-3005. Can be used instead of or alongside single Port."))
+		o:depends({ protocol = "mieru" })
 
-	o = s:option(ListValue, "mieru_multiplexing", translate("Multiplex"))
-	o.default = "MULTIPLEXING_LOW"
-	o:value("MULTIPLEXING_OFF", translate("Disable"))
-	o:value("MULTIPLEXING_LOW", "Low (Recommended)")
-	o:value("MULTIPLEXING_MIDDLE", "Middle")
-	o:value("MULTIPLEXING_HIGH", "High")
-	o:depends({ protocol = "mieru" })
+		o = s:option(ListValue, "mieru_multiplexing", translate("Multiplex"))
+		o.default = "MULTIPLEXING_LOW"
+		o:value("MULTIPLEXING_OFF", translate("Disable"))
+		o:value("MULTIPLEXING_LOW", "Low (Recommended)")
+		o:value("MULTIPLEXING_MIDDLE", "Middle")
+		o:value("MULTIPLEXING_HIGH", "High")
+		o:depends({ protocol = "mieru" })
 
-	o = s:option(ListValue, "mieru_handshake_mode", translate("Handshake Mode"))
-	o.default = ""
-	o:value("", translate("Default"))
-	o:value("HANDSHAKE_STANDARD", "Standard")
-	o:value("HANDSHAKE_NO_WAIT", "0-RTT No-Wait")
-	o:depends({ protocol = "mieru" })
+		o = s:option(ListValue, "mieru_handshake_mode", translate("Handshake Mode"))
+		o.default = ""
+		o:value("", translate("Default"))
+		o:value("HANDSHAKE_STANDARD", "Standard")
+		o:value("HANDSHAKE_NO_WAIT", "0-RTT No-Wait")
+		o:depends({ protocol = "mieru" })
+	end
 
 	if singbox_tags:find("with_sudoku") then
 		o = s:option(Value, "sudoku_key", translate("Key"))
@@ -325,11 +327,31 @@ if is_sb_extended then
 		o:value("none")
 		o:depends({ protocol = "sudoku" })
 
+		o = s:option(ListValue, "sudoku_table_type", translate("Table Type"))
+		o.default = "prefer_ascii"
+		o:value("prefer_ascii", "prefer_ascii")
+		o:value("prefer_entropy", "prefer_entropy")
+		o:value("up_ascii_down_entropy", "up_ascii_down_entropy")
+		o:value("up_entropy_down_ascii", "up_entropy_down_ascii")
+		o:depends({ protocol = "sudoku" })
+
 		o = s:option(Flag, "sudoku_http_mask", "HTTP Mask")
 		o.default = "1"
 		o:depends({ protocol = "sudoku" })
 
-		o = s:option(Value, "sudoku_http_mask_host", "HTTP Host")
+		o = s:option(ListValue, "sudoku_http_mask_mode", translate("HTTP Mask Mode"))
+		o.default = "auto"
+		o:value("auto", "auto")
+		o:value("stream", "stream")
+		o:value("poll", "poll")
+		o:value("ws", "ws")
+		o:value("legacy", "legacy")
+		o:depends({ protocol = "sudoku", sudoku_http_mask = true })
+
+		o = s:option(Value, "sudoku_http_mask_host", translate("HTTP Host"))
+		o:depends({ protocol = "sudoku", sudoku_http_mask = true })
+
+		o = s:option(Value, "sudoku_path_root", translate("Path Prefix"))
 		o:depends({ protocol = "sudoku", sudoku_http_mask = true })
 	end
 
@@ -396,10 +418,12 @@ o:depends({ protocol = "snell" })
 o = s:option(ListValue, "snell_obfs_mode", translate("Camouflage Type"))
 o:value("none")
 o:value("http")
+o:value("tls")
 o:depends({ protocol = "snell", snell_version = "4" })
 
 o = s:option(Value, "snell_obfs_host", translate("HTTP Host"))
 o:depends({ protocol = "snell", snell_version = "4", snell_obfs_mode = "http" })
+o:depends({ protocol = "snell", snell_version = "4", snell_obfs_mode = "tls" })
 
 o = s:option(ListValue, "snell_mode", translate("Mode"))
 o:value("default")
@@ -687,6 +711,9 @@ o:depends({ protocol = "http" })
 o:depends({ protocol = "trojan" })
 o:depends({ protocol = "shadowsocks" })
 o:depends({ protocol = "anytls" })
+if is_sb_extended and singbox_tags:find("with_sudoku") then
+	o:depends({ protocol = "sudoku", sudoku_http_mask = true })
+end
 
 o = s:option(ListValue, "alpn", translate("ALPN"))
 o.default = "default"
@@ -733,14 +760,15 @@ o:depends({ tls = true })
 o:depends({ protocol = "hysteria" })
 o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
-o:depends({ protocol = "masque" })
+if not is_sb_extended then o:depends({ protocol = "masque" }) end
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(Value, "tls_pinSHA256", translate("TLS Chain Fingerprint (SHA256)"))
 o:depends({ tls = true })
 o:depends({ protocol = "hysteria" })
 o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
-o:depends({ protocol = "masque" })
+if not is_sb_extended then o:depends({ protocol = "masque" }) end
 o.description = translate("Once set, connects only when the server’s chain fingerprint matches.") ..
 		string.format("<a href='javascript:void(0)' onclick='javascript:fetchCertSha256(this)'>%s</a>", "→ " .. translate("Fetch Manually")) ..
 		((not version_ge_1_15_0) and ("<br><span class='pw-text-warn'>" .. translate("Note: Full certificate SHA256 pinning requires Sing-Box 1.15.0+. On Sing-Box 1.14.x, use TLS Public Key Fingerprint (SPKI SHA256) above instead.") .. "</span>") or "")
@@ -752,7 +780,8 @@ o:depends({ protocol = "hysteria"})
 o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
 o:depends({ protocol = "naive" })
-o:depends({ protocol = "masque" })
+if not is_sb_extended then o:depends({ protocol = "masque" }) end
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(TextValue, "tls_certificate_pem", "　", translate("Full certificate (chain), PEM format."))
 o.default = ""
@@ -778,7 +807,8 @@ o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria" })
 o:depends({ protocol = "hysteria2", hysteria2_realms = false })
 o:depends({ protocol = "naive" })
-o:depends({ protocol = "masque" })
+if not is_sb_extended then o:depends({ protocol = "masque" }) end
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(TextValue, "ech_config", translate("ECH Config"))
 o.default = ""
@@ -803,6 +833,13 @@ if singbox_tags:find("with_utls") then
 
 	o = s:option(ListValue, "fingerprint", translate("Finger Print"))
 	o:value("chrome")
+	if is_sb_extended then
+		o:value("chrome_pq")
+		o:value("chrome_pq_psk")
+		o:value("chrome_psk")
+		o:value("chrome_psk_shuffle")
+		o:value("chrome_padding_psk_shuffle")
+	end
 	o:value("firefox")
 	o:value("edge")
 	o:value("safari")
@@ -841,8 +878,10 @@ end
 
 o = s:option(ListValue, "transport", translate("Transport"))
 o:value("tcp", "TCP")
-o:value("xhttp", "XHTTP")
-o:value("mkcp", "mKCP")
+if is_sb_extended then
+	o:value("xhttp", "XHTTP")
+	o:value("mkcp", "mKCP")
+end
 o:value("http", "HTTP")
 o:value("ws", "WebSocket")
 o:value("httpupgrade", "HTTPUpgrade")
@@ -1081,7 +1120,7 @@ o:depends({ transport = "ws" })
 o:depends({ transport = "httpupgrade" })
 o:depends({ transport = "xhttp" })
 o:depends({ protocol = "naive" })
-o:depends({ protocol = "masque" })
+if not is_sb_extended then o:depends({ protocol = "masque" }) end
 
 -- [[ Mux ]]--
 o = s:option(Flag, "mux", translate("Multiplex") .. " (Mux)")
@@ -1148,15 +1187,22 @@ if singbox_tags:find("with_utls") then
 
 	o = s:option(ListValue, "shadowtls_fingerprint", "ShadowTLS " .. translate("Finger Print"))
 	o:value("chrome")
+	if is_sb_extended then
+		o:value("chrome_pq")
+		o:value("chrome_pq_psk")
+		o:value("chrome_psk")
+		o:value("chrome_psk_shuffle")
+		o:value("chrome_padding_psk_shuffle")
+	end
 	o:value("firefox")
 	o:value("edge")
 	o:value("safari")
-	-- o:value("360")
+	o:value("360")
 	o:value("qq")
 	o:value("ios")
-	-- o:value("android")
+	o:value("android")
 	o:value("random")
-	-- o:value("randomized")
+	o:value("randomized")
 	o.default = "chrome"
 	o:depends({ shadowtls = true, shadowtls_utls = true })
 end

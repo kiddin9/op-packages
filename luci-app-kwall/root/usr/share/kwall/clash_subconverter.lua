@@ -150,7 +150,10 @@ local function build_common(node)
 		o.tls.pbk = node["reality-opts"]["public-key"]
 		o.tls.sid = node["reality-opts"]["short-id"]
 		o.tls.spx = node["reality-opts"]["spider-x"]
-		o.tls.pqv = node["reality-opts"]["support-x25519mlkem768"] and "1" or node["reality-opts"]["mldsa65-verify"]
+		o.tls.pqv = node["reality-opts"]["mldsa65-verify"]
+		if node["reality-opts"]["support-x25519mlkem768"] ~= nil then
+			o.tls.rpq = node["reality-opts"]["support-x25519mlkem768"] and "1" or "0"
+		end
 	elseif node.tls then
 		o.tls.security = "tls"
 	end
@@ -347,6 +350,7 @@ local function encode_vless(node)
 	add_param(p, "sid", o.tls.sid)
 	add_param(p, "spx", o.tls.spx)
 	add_param(p, "pqv", o.tls.pqv)
+	add_param(p, "rpq", o.tls.rpq)
 	add_param(p, "sni", o.tls.sni)
 	add_param(p, "fp", o.tls.fp)
 	add_param(p, "alpn", o.tls.alpn)
@@ -396,6 +400,7 @@ local function encode_trojan(node)
 	add_param(p, "sid", o.tls.sid)
 	add_param(p, "spx", o.tls.spx)
 	add_param(p, "pqv", o.tls.pqv)
+	add_param(p, "rpq", o.tls.rpq)
 	add_param(p, "sni", o.tls.sni)
 	add_param(p, "fp", o.tls.fp)
 	add_param(p, "alpn", o.tls.alpn)
@@ -566,6 +571,7 @@ local function encode_ss(node)
 		add_param(p, "sid", o.tls.sid)
 		add_param(p, "spx", o.tls.spx)
 		add_param(p, "pqv", o.tls.pqv)
+	add_param(p, "rpq", o.tls.rpq)
 		add_param(p, "sni", o.tls.sni)
 		add_param(p, "fp", o.tls.fp)
 		add_param(p, "alpn", o.tls.alpn)
@@ -631,6 +637,9 @@ local function encode_hysteria2(node)
 	add_param(p, "sni", node.sni)
 	add_param(p, "insecure", node["skip-cert-verify"] == true)
 	add_param(p, "pinSHA256", node.fingerprint)
+	add_param(p, "spki", node["spki-fingerprint"])
+	add_param(p, "bbr_profile", node["bbr-profile"])
+	if node["disable-chrome-parrot"] then add_param(p, "disable_chrome_parrot", "1") end
 
 	if #p > 0 then
 		link = link .. "?" .. table.concat(p, "&")
@@ -657,6 +666,7 @@ local function encode_tuic(node)
 	add_param(p, "allowInsecure", node["skip-cert-verify"] == true)
 	add_param(p, "udp_relay_mode", node["udp-relay-mode"])
 	add_param(p, "pcs", node.fingerprint)
+	add_param(p, "spki", node["spki-fingerprint"])
 	add_param(p, "vcn", node["name-cert-verify"])
 
 	if #p > 0 then
@@ -691,6 +701,7 @@ local function encode_anytls(node)
 	add_param(p, "sid", o.tls.sid)
 	add_param(p, "spx", o.tls.spx)
 	add_param(p, "pqv", o.tls.pqv)
+	add_param(p, "rpq", o.tls.rpq)
 	add_param(p, "sni", o.tls.sni)
 	add_param(p, "alpn", o.tls.alpn)
 	add_param(p, "fp", o.tls.fp)
@@ -710,7 +721,7 @@ end
 local function encode_snell(node)
 	local err_msg
 	local obfs = node["obfs-opts"] or {}
-	if obfs.mode and obfs.mode ~= "http" and obfs.mode ~= "none" then
+	if obfs.mode and obfs.mode ~= "http" and obfs.mode ~= "tls" and obfs.mode ~= "none" then
 		err_msg = obfs.mode
 	end
 	if err_msg then
@@ -728,6 +739,8 @@ local function encode_snell(node)
 	local p = {}
 
 	add_param(p, "psk", node.psk)
+	add_param(p, "userkey", node.userkey)
+	add_param(p, "mode", node.mode)
 	add_param(p, "version", version)
 	if obfs.mode == "http" then
 		add_param(p, "obfs", "http")
@@ -790,9 +803,10 @@ local function encode_warp(node)
 		return 1, "订阅转换 → 丢弃 WARP 节点：" .. tostring(node.name) .. "，需要 sing-box-extended 核心。"
 	end
 	local srv = (node.server and node.server ~= "") and host_format(node.server) or "auto"
-	local prt = tonumber(node.port) or 2408
+	local prt_n = tonumber(node.port)
+	local prt = (prt_n and prt_n > 0) and prt_n or 2408
 	local auth = urlencode(node["private-key"] or "")
-	local link = "warp://" .. (auth ~= "" and (auth .. "@") or "") .. srv .. ((srv ~= "auto" and node.port) and (":" .. tostring(prt)) or "")
+	local link = "warp://" .. (auth ~= "" and (auth .. "@") or "") .. srv .. ((srv ~= "auto" and prt_n and prt_n > 0) and (":" .. tostring(prt)) or "")
 	local p = {}
 	add_param(p, "license", node.license or node["license-key"])
 	add_param(p, "id", node.id)
@@ -815,7 +829,8 @@ local function encode_masque(node)
 		return 1, "订阅转换 → 丢弃 MASQUE 节点：" .. node.name .. "，当前 Core 不支持 h3-l4proxy 传输。"
 	end
 	local srv = (node.server and node.server ~= "") and host_format(node.server) or "auto"
-	local prt = node.port and (":" .. tostring(node.port)) or (srv ~= "auto" and ":443" or "")
+	local prt_n = tonumber(node.port)
+	local prt = (srv ~= "auto") and ((prt_n and prt_n > 0) and (":" .. tostring(prt_n)) or ":443") or ""
 	local pk = node["private-key"] or ""
 	local link = "masque://" .. (pk ~= "" and (urlencode(pk) .. "@") or "") .. srv .. prt
 	local p = {}
@@ -852,6 +867,55 @@ local function encode_mieru(node)
 	add_param(p, "multiplexing", node.multiplexing)
 	add_param(p, "handshake-mode", node["handshake-mode"] or node.handshake_mode)
 	add_param(p, "mtu", node.mtu)
+	if #p > 0 then link = link .. "?" .. table.concat(p, "&") end
+	return 0, link .. "#" .. urlencode(node.name or "")
+end
+
+-- Sudoku
+local function encode_sudoku(node)
+	if not (api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_sudoku", 1, true)) then
+		return 1, "订阅转换 → 丢弃 Sudoku 节点：" .. tostring(node.name) .. "，当前核心未启用 with_sudoku。"
+	end
+	local link = "sudoku://" .. urlencode(node.key or node.password or "") .. "@" .. host_format(node.server) .. ":" .. tostring(node.port)
+	local p = {}
+	add_param(p, "aead", node["aead-method"] or node.aead_method)
+	add_param(p, "table_type", node["table-type"] or node.table_type)
+	add_param(p, "padding_min", node["padding-min"] or node.padding_min)
+	add_param(p, "padding_max", node["padding-max"] or node.padding_max)
+	add_param(p, "custom_table", node["custom-table"] or node.custom_table)
+	add_param(p, "multiplex", node.multiplex)
+	if node["http-mask"] ~= nil then
+		add_param(p, "http_mask", node["http-mask"] and "1" or "0")
+	end
+	add_param(p, "mode", node["http-mask-mode"])
+	add_param(p, "host", node["http-mask-host"])
+	add_param(p, "path_root", node["path-root"])
+	if node.tls then
+		add_param(p, "tls", "1")
+		add_param(p, "sni", node.sni or node.servername)
+		add_param(p, "insecure", node["skip-cert-verify"] == true)
+	end
+	if #p > 0 then link = link .. "?" .. table.concat(p, "&") end
+	return 0, link .. "#" .. urlencode(node.name or "")
+end
+
+-- TrustTunnel
+local function encode_trusttunnel(node)
+	if not (api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_trusttunnel", 1, true)) then
+		return 1, "订阅转换 → 丢弃 TrustTunnel 节点：" .. tostring(node.name) .. "，当前核心未启用 with_trusttunnel。"
+	end
+	local link = "trusttunnel://" .. urlencode(node.username or "") .. ":" .. urlencode(node.password or "") .. "@" .. host_format(node.server) .. ":" .. tostring(node.port)
+	local p = {}
+	if node.quic then add_param(p, "quic", "1") end
+	if node["health-check"] ~= nil then add_param(p, "health_check", node["health-check"] and "1" or "0") end
+	add_param(p, "congestion", node["congestion-controller"])
+	add_param(p, "sni", node.sni or node.servername)
+	if node["disable-sni"] then add_param(p, "disable_sni", "1") end
+	add_param(p, "insecure", node["skip-cert-verify"] == true)
+	add_param(p, "alpn", build_alpn(node.alpn))
+	add_param(p, "fp", node["client-fingerprint"])
+	add_param(p, "spki", node["spki-fingerprint"])
+	add_param(p, "ech", build_ech(node))
 	if #p > 0 then link = link .. "?" .. table.concat(p, "&") end
 	return 0, link .. "#" .. urlencode(node.name or "")
 end
@@ -925,6 +989,8 @@ local function encode_node(node)
 	elseif t == "warp" then rc, res = encode_warp(node)
 	elseif t == "masque" then rc, res = encode_masque(node)
 	elseif t == "mieru" then rc, res = encode_mieru(node)
+	elseif t == "sudoku" then rc, res = encode_sudoku(node)
+	elseif t == "trusttunnel" then rc, res = encode_trusttunnel(node)
 	else
 		api.log("订阅转换 → 丢弃不支持的节点：" .. node.name .. "，节点类型：" .. t)
 		return
@@ -1088,7 +1154,12 @@ end
 local function convert_singbox_outbound_to_clash(ob)
 	if type(ob) ~= "table" or type(ob.type) ~= "string" then return nil end
 	local t = ob.type:lower()
-	local skip_types = { direct = true, block = true, dns = true, selector = true, urltest = true, fallback = true, ["bandwidth-limiter"] = true, ["connection-limiter"] = true }
+	local skip_types = {
+		direct = true, block = true, dns = true, selector = true, urltest = true,
+		fallback = true, failover = true, parser = true,
+		["bandwidth-limiter"] = true, ["connection-limiter"] = true,
+		["rate-limiter"] = true, ["traffic-limiter"] = true,
+	}
 	if skip_types[t] then return nil, true end
 	local map_type = (t == "shadowsocks") and "ss" or ((t == "masque-client") and "masque" or t)
 	local n = {
@@ -1099,24 +1170,44 @@ local function convert_singbox_outbound_to_clash(ob)
 		ports = type(ob.server_ports) == "table" and table.concat(ob.server_ports, ",") or ob.server_ports,
 		uuid = ob.uuid,
 		password = ob.password,
-		cipher = ob.method,
+		cipher = ob.method or ob.security,
 		flow = ob.flow,
 		up = ob.up_mbps or ob.up,
 		down = ob.down_mbps or ob.down,
 		["auth-str"] = ob.auth_str,
-		congestion_controller = ob.congestion_control,
-		udp_relay_mode = ob.udp_relay_mode,
+		["congestion-controller"] = ob.congestion_control or ob.congestion_controller,
+		["udp-relay-mode"] = ob.udp_relay_mode,
+		["bbr-profile"] = ob.bbr_profile,
+		["disable-chrome-parrot"] = ob.disable_chrome_parrot == true or nil,
 	}
+	if ob.hop_interval then
+		local hmin = tostring(ob.hop_interval):match("^(%d+)")
+		local hmax = ob.hop_interval_max and tostring(ob.hop_interval_max):match("^(%d+)") or nil
+		n["hop-interval"] = (hmin and hmax and hmax ~= hmin) and (hmin .. "-" .. hmax) or hmin
+	end
 	if type(ob.obfs) == "table" and ob.obfs.type then
 		n.obfs = ob.obfs.type
 		n["obfs-password"] = ob.obfs.password
+		n["obfs-min-packet-size"] = ob.obfs.min_packet_size
+		n["obfs-max-packet-size"] = ob.obfs.max_packet_size
 	end
 	if type(ob.tls) == "table" and ob.tls.enabled then
 		n.tls = true
 		n.servername = ob.tls.server_name
 		n.sni = ob.tls.server_name
+		n["disable-sni"] = ob.tls.disable_sni == true or nil
 		n["skip-cert-verify"] = ob.tls.insecure == true
 		n.alpn = ob.tls.alpn
+		if ob.tls.certificate_public_key_sha256 then
+			local spki = type(ob.tls.certificate_public_key_sha256) == "table" and ob.tls.certificate_public_key_sha256[1] or ob.tls.certificate_public_key_sha256
+			n["spki-fingerprint"] = spki
+		end
+		if type(ob.tls.ech) == "table" and ob.tls.ech.enabled then
+			n["ech-opts"] = {
+				enable = true,
+				config = type(ob.tls.ech.config) == "table" and table.concat(ob.tls.ech.config, "\n") or ob.tls.ech.config,
+			}
+		end
 		if type(ob.tls.utls) == "table" and ob.tls.utls.enabled then
 			n["client-fingerprint"] = ob.tls.utls.fingerprint
 		end
@@ -1124,6 +1215,7 @@ local function convert_singbox_outbound_to_clash(ob)
 			n["reality-opts"] = {
 				["public-key"] = ob.tls.reality.public_key,
 				["short-id"] = ob.tls.reality.short_id,
+				["support-x25519mlkem768"] = ob.tls.reality.support_x25519mlkem768,
 			}
 		end
 	end
@@ -1131,7 +1223,7 @@ local function convert_singbox_outbound_to_clash(ob)
 		local tr = ob.transport
 		n.network = tr.type
 		if tr.type == "ws" then
-			n["ws-opts"] = { path = tr.path, headers = tr.headers }
+			n["ws-opts"] = { path = tr.path, headers = tr.headers, ["max-early-data"] = tr.max_early_data, ["early-data-header-name"] = tr.early_data_header_name }
 		elseif tr.type == "grpc" then
 			n["grpc-opts"] = { ["grpc-service-name"] = tr.service_name }
 		elseif tr.type == "http" then
@@ -1141,12 +1233,38 @@ local function convert_singbox_outbound_to_clash(ob)
 			n.network = "ws"
 			n["ws-opts"] = { path = tr.path, headers = tr.headers, ["v2ray-http-upgrade"] = true }
 		elseif tr.type == "xhttp" then
-			n["xhttp-opts"] = { path = tr.path, host = tr.host, mode = tr.mode, headers = tr.headers }
+			local xraw = {}
+			local has_xraw = false
+			for xk, xv in pairs(tr) do
+				if xk ~= "type" and xk ~= "path" and xk ~= "host" and xk ~= "mode" then
+					xraw[xk] = xv
+					has_xraw = true
+				end
+			end
+			n["xhttp-opts"] = {
+				path = tr.path,
+				host = tr.host,
+				mode = tr.mode,
+				headers = tr.headers,
+				raw_xray_extra = has_xraw and xraw or nil,
+			}
 		end
 	end
 	if map_type == "wireguard" then
 		n["private-key"] = ob.private_key
-		n.ip = type(ob.local_address) == "table" and ob.local_address[1] or ob.local_address
+		local wg_addrs = ob.address or ob.local_address
+		if type(wg_addrs) == "table" then
+			for _, wa in ipairs(wg_addrs) do
+				local ws = tostring(wa or "")
+				if ws:find(":", 1, true) then
+					n.ipv6 = n.ipv6 or ws
+				else
+					n.ip = n.ip or ws
+				end
+			end
+		elseif type(wg_addrs) == "string" then
+			if wg_addrs:find(":", 1, true) then n.ipv6 = wg_addrs else n.ip = wg_addrs end
+		end
 		n.mtu = ob.mtu
 		n.reserved = ob.reserved
 		if type(ob.peers) == "table" and ob.peers[1] then
@@ -1205,6 +1323,40 @@ local function convert_singbox_outbound_to_clash(ob)
 		n.multiplexing = ob.multiplexing
 		n["handshake-mode"] = ob.handshake_mode
 		n.mtu = ob.mtu
+	elseif map_type == "snell" then
+		n.psk = ob.psk
+		n.userkey = ob.userkey
+		n.version = ob.version
+		n.reuse = ob.reuse
+		n.mode = ob.mode
+		if ob.obfs_mode or ob.obfs_host then
+			n["obfs-opts"] = { mode = ob.obfs_mode, host = ob.obfs_host }
+		end
+	elseif map_type == "sudoku" then
+		n.key = ob.key
+		n["aead-method"] = ob.aead_method
+		n["table-type"] = ob.table_type
+		n["padding-min"] = ob.padding_min
+		n["padding-max"] = ob.padding_max
+		n["custom-table"] = ob.custom_table
+		n.multiplex = ob.multiplex
+		if type(ob.http_mask) == "table" then
+			n["http-mask"] = ob.http_mask.enabled == true
+			n["http-mask-mode"] = ob.http_mask.mode
+			n["http-mask-host"] = ob.http_mask.host
+			n["path-root"] = ob.http_mask.path_root
+			if type(ob.http_mask.tls) == "table" and ob.http_mask.tls.enabled then
+				n.tls = true
+				n.sni = ob.http_mask.tls.server_name
+				n["skip-cert-verify"] = ob.http_mask.tls.insecure == true
+			end
+		end
+	elseif map_type == "trusttunnel" then
+		n.username = ob.username
+		n.password = ob.password
+		n.quic = ob.quic == true or nil
+		n["health-check"] = ob.health_check
+		n["congestion-controller"] = ob.congestion_controller
 	end
 	if ob.encryption and ob.encryption ~= "" then n.encryption = ob.encryption end
 	if ob.tcp_fast_open == true then n.tfo = true end
@@ -1895,7 +2047,8 @@ local function looks_like_share_uris(txt)
 			vmess = true, vless = true, trojan = true, ss = true,
 			hysteria2 = true, hy2 = true, hysteria = true, tuic = true, anytls = true,
 			wireguard = true, wg = true, socks = true, socks5 = true, socks5h = true,
-			http = true, https = true, masque = true, warp = true, mieru = true, mierus = true, snell = true,
+			http = true, https = true, masque = true, warp = true, mieru = true, mierus = true,
+			sudoku = true, trusttunnel = true, snell = true,
 			["naive+https"] = true, ["naive+quic"] = true,
 		}
 		if known[scheme] then return true end
@@ -2055,13 +2208,22 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 		end
 		for _, cfg in ipairs(sb_configs) do
 			for _, list_k in ipairs({ "outbounds", "endpoints" }) do
-				for _, ob in ipairs(type(cfg[list_k]) == "table" and cfg[list_k] or {}) do
+				local function collect_sb_entry(ob)
+					if type(ob) == "table" and tostring(ob.type or ""):lower() == "failover" and type(ob.outbounds) == "table" then
+						for _, child_ob in ipairs(ob.outbounds) do
+							if type(child_ob) == "table" then collect_sb_entry(child_ob) end
+						end
+						return
+					end
 					local cnode, is_builtin = convert_singbox_outbound_to_clash(ob)
 					if cnode then
 						proxy_entries[#proxy_entries + 1] = cnode
 					elseif not is_builtin and type(ob) == "table" then
 						push_skip(ob.tag or ob.type or "unknown", "不支持的协议 (" .. tostring(ob.type or "unknown") .. ")")
 					end
+				end
+				for _, ob in ipairs(type(cfg[list_k]) == "table" and cfg[list_k] or {}) do
+					collect_sb_entry(ob)
 				end
 			end
 		end

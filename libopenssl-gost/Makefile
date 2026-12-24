@@ -3,11 +3,11 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libopenssl-gost
 PKG_VERSION:=3.0.5
-PKG_RELEASE:=25
+PKG_RELEASE:=26
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/gost-engine/engine.git
-PKG_SOURCE_VERSION:=3b7899cefa422cadaed6a5a978b4e4bc7333defa
+PKG_SOURCE_VERSION:=3fb9735ddb8177c473bfba330db291400a6a851d
 
 PKG_MAINTAINER:=
 PKG_LICENSE:=Apache-2.0

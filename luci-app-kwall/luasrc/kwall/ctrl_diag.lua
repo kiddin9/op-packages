@@ -117,6 +117,38 @@ local function format_host_port(host, dport)
 	return host .. ":" .. dport
 end
 
+local function parse_rfc3339_ms(s)
+	if type(s) ~= "string" or s == "" then return 0 end
+	local Y, M, D, h, m, sec, rest = s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)[Tt ](%d%d):(%d%d):(%d%d)(.*)$")
+	if not Y then return 0 end
+	Y, M, D = tonumber(Y), tonumber(M), tonumber(D)
+	h, m, sec = tonumber(h), tonumber(m), tonumber(sec)
+	local ms = 0
+	if rest and rest:sub(1, 1) == "." then
+		local frac, after = rest:match("^%.(%d+)(.*)$")
+		if frac then
+			ms = tonumber((frac .. "000"):sub(1, 3)) or 0
+			rest = after or ""
+		end
+	end
+	local tz_offset_sec = 0
+	if rest and rest ~= "" and rest ~= "Z" and rest ~= "z" then
+		local sign, tzh, tzm = rest:match("^([%+%-])(%d%d):?(%d%d)$")
+		if sign then
+			tz_offset_sec = (tonumber(tzh) * 3600 + tonumber(tzm) * 60) * (sign == "-" and -1 or 1)
+		end
+	end
+	local y = Y - (M <= 2 and 1 or 0)
+	local era = math.floor((y >= 0 and y or (y - 399)) / 400)
+	local yoe = y - era * 400
+	local mp = M + (M > 2 and -3 or 9)
+	local doy = math.floor((153 * mp + 2) / 5) + D - 1
+	local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+	local days = era * 146097 + doe - 719468
+	local utc_sec = days * 86400 + h * 3600 + m * 60 + sec - tz_offset_sec
+	return utc_sec * 1000 + ms
+end
+
 local CAPTURE_DIRECT_TS_FILE = "/var/run/" .. appname .. "_capture_direct.ts"
 local CAPTURE_DIRECT_LEASE_SEC = 60
 
@@ -257,6 +289,8 @@ local function connections_data(test_opts)
 						rule_txt = rule_txt .. "(" .. tostring(c.rulePayload) .. ")"
 					end
 					local step_lbl, step_kind = resolve_connection_step(c, c.chains, step_meta_map, (rule_txt ~= "") and rule_txt or "final")
+					local start_raw = tostring(c.start or "")
+					local start_ms = parse_rfc3339_ms(start_raw)
 					list[#list + 1] = {
 						id = tostring(c.id or ""),
 						src_ip = sip,
@@ -273,15 +307,21 @@ local function connections_data(test_opts)
 						outbound = out_lbl,
 						upload = up,
 						download = down,
-						start = tostring(c.start or ""),
+						start = start_raw,
+						start_ms = start_ms,
 					}
 				end
 			end
 			table.sort(list, function(a, b)
-				if (a.verdict == "proxy") ~= (b.verdict == "proxy") then
-					return a.verdict == "proxy"
+				if (a.start_ms or 0) ~= (b.start_ms or 0) then
+					return (a.start_ms or 0) > (b.start_ms or 0)
 				end
-				return (a.download + a.upload) > (b.download + b.upload)
+				local ta = (a.download or 0) + (a.upload or 0)
+				local tb = (b.download or 0) + (b.upload or 0)
+				if ta ~= tb then
+					return ta > tb
+				end
+				return tostring(a.id or "") > tostring(b.id or "")
 			end)
 			local all_cnt = #list
 			if all_cnt > 300 then
@@ -302,6 +342,7 @@ local function connections_data(test_opts)
 				core_memory = tonumber(parsed.memory) or 0,
 				upload_total = tot_up,
 				download_total = tot_down,
+				server_now_ms = os.time() * 1000,
 				capture_direct = cap_on,
 				can_capture_direct = can_cap,
 				capture_ttl = cap_ttl,

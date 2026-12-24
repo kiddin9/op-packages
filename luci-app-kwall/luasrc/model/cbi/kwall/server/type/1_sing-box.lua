@@ -260,7 +260,7 @@ o:value("xtls-rprx-vision")
 o:depends({ protocol = "vless" , tls = true })
 
 -- [[ MASQUE ]] --
-if version_ge_1_15_0 and singbox_tags:find("with_quic") then
+if (not is_sb_extended) and version_ge_1_15_0 and singbox_tags:find("with_quic") then
 	s.fields["protocol"]:value("masque", "MASQUE")
 	s.fields["users"]:depends({ protocol = "masque" })
 
@@ -345,6 +345,7 @@ o:value("h2,http/1.1")
 o:value("h3,h2,http/1.1")
 o:depends({ tls = true, reality = false })
 o:depends({ protocol = "hysteria" })
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 -- [[ TLS部分 ]] --
 
@@ -355,6 +356,7 @@ o:depends({ protocol = "hysteria" })
 o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
 o:depends({ protocol = "masque" })
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(FileUpload, "tls_certificateFile", translate("Path to the certificate file"), translate("as:") .. "/etc/ssl/fullchain.crt")
 o.default = m:get(s.section, "tls_certificateFile") or "/etc/config/ssl/" .. arg[1] .. ".crt"
@@ -365,6 +367,7 @@ o:depends({ protocol = "hysteria", tls_use_pem = false })
 o:depends({ protocol = "tuic", tls_use_pem = false })
 o:depends({ protocol = "hysteria2", tls_use_pem = false })
 o:depends({ protocol = "masque", tls_use_pem = false })
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel", tls_use_pem = false }) end
 o.validate = function(self, value, t)
 	if value and value ~= "" then
 		if not api.fs.access(value) then
@@ -385,6 +388,7 @@ o:depends({ protocol = "hysteria", tls_use_pem = false })
 o:depends({ protocol = "tuic", tls_use_pem = false })
 o:depends({ protocol = "hysteria2", tls_use_pem = false })
 o:depends({ protocol = "masque", tls_use_pem = false })
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel", tls_use_pem = false }) end
 o.validate = function(self, value, t)
 	if value and value ~= "" then
 		if not api.fs.access(value) then
@@ -430,6 +434,7 @@ o:depends({ protocol = "hysteria" })
 o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2", hysteria2_realms = false })
 o:depends({ protocol = "masque" })
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(TextValue, "ech_key", translate("ECH Key"))
 o.default = ""
@@ -448,13 +453,21 @@ local header_type_list = { "none", "srtp", "utp", "wechat-video", "dtls", "wireg
 
 o = s:option(ListValue, "transport", translate("Transport"))
 o:value("tcp", "TCP")
-o:value("xhttp", "XHTTP")
-o:value("mkcp", "mKCP")
+if is_sb_extended then
+	o:value("xhttp", "XHTTP")
+	o:value("mkcp", "mKCP")
+end
 o:value("http", "HTTP")
 o:value("ws", "WebSocket")
 o:value("httpupgrade", "HTTPUpgrade")
-o:value("quic", "QUIC")
-o:value("grpc", "gRPC")
+if singbox_tags:find("with_quic") then
+	o:value("quic", "QUIC")
+end
+if singbox_tags:find("with_grpc") then
+	o:value("grpc", "gRPC")
+else
+	o:value("grpc", "gRPC-lite")
+end
 o:depends({ protocol = "shadowsocks" })
 o:depends({ protocol = "vmess" })
 o:depends({ protocol = "vless" })
@@ -598,6 +611,7 @@ o:depends({ protocol = "snell" })
 o = s:option(ListValue, "snell_obfs_mode", translate("Obfs"))
 o:value("none")
 o:value("http")
+o:value("tls")
 o:depends({ protocol = "snell", snell_version = "5" })
 
 o = s:option(ListValue, "snell_mode", translate("Mode"))
@@ -627,12 +641,46 @@ if is_sb_extended then
 		o = s:option(Value, "sudoku_key", translate("Key"))
 		o.password = true
 		o:depends({ protocol = "sudoku" })
+
+		o = s:option(ListValue, "sudoku_aead", translate("Encrypt Method"))
+		o.default = "chacha20-poly1305"
+		o:value("chacha20-poly1305")
+		o:value("aes-128-gcm")
+		o:value("none")
+		o:depends({ protocol = "sudoku" })
+
+		o = s:option(ListValue, "sudoku_table_type", translate("Table Type"))
+		o.default = "prefer_ascii"
+		o:value("prefer_ascii", "prefer_ascii")
+		o:value("prefer_entropy", "prefer_entropy")
+		o:value("up_ascii_down_entropy", "up_ascii_down_entropy")
+		o:value("up_entropy_down_ascii", "up_entropy_down_ascii")
+		o:depends({ protocol = "sudoku" })
+
+		o = s:option(Flag, "sudoku_http_mask", "HTTP Mask")
+		o.default = "1"
+		o:depends({ protocol = "sudoku" })
+
+		o = s:option(ListValue, "sudoku_http_mask_mode", translate("HTTP Mask Mode"))
+		o.default = "auto"
+		o:value("auto", "auto")
+		o:value("stream", "stream")
+		o:value("poll", "poll")
+		o:value("ws", "ws")
+		o:value("legacy", "legacy")
+		o:depends({ protocol = "sudoku", sudoku_http_mask = true })
+
+		o = s:option(Value, "sudoku_path_root", translate("Path Prefix"))
+		o:depends({ protocol = "sudoku", sudoku_http_mask = true })
+
+		o = s:option(Value, "sudoku_fallback", translate("Fallback Address"))
+		o.placeholder = "127.0.0.1:8080"
+		o:depends({ protocol = "sudoku" })
 	end
 
 	if singbox_tags:find("with_trusttunnel") then
 		s.fields["protocol"]:value("trusttunnel", "TrustTunnel")
 		s.fields["users"]:depends({ protocol = "trusttunnel" })
-		s.fields["tls"]:depends({ protocol = "trusttunnel" })
 		if singbox_tags:find("with_quic") then
 			o = s:option(Flag, "trusttunnel_quic", "HTTP/3 QUIC")
 			o.default = "0"
