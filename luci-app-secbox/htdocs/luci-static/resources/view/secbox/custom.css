@@ -749,6 +749,10 @@
 	max-width: 210px !important;
 	box-sizing: border-box !important;
 }
+.secbox-view.secbox-settings-cards .secbox-settings-card-body .cbi-dropdown[multiple] {
+	width: 360px !important;
+	max-width: 100% !important;
+}
 .secbox-view .cbi-dynlist > .add-item:first-child {
 	margin-top: 0;
 }

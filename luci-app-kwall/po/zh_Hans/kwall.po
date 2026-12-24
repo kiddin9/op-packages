@@ -1892,7 +1892,7 @@ msgid "Save & Enable Simple Shunt"
 msgstr "保存并开启简洁分流"
 
 msgid "Save & Switch to Simple Shunt"
-msgstr "保存并切换为简洁分流模式"
+msgstr "保存并切换为简洁分流"
 
 msgid "TLS SNI Spoof"
 msgstr "TLS SNI 伪造欺骗"
@@ -4803,3 +4803,42 @@ msgstr "正在导入并智能优选节点…"
 
 msgid "Optimal node selected"
 msgstr "已智能优选接入"
+
+msgid "Capture Direct"
+msgstr "捕获直连"
+
+msgid "Capturing Direct"
+msgstr "捕获直连中"
+
+msgid "Restore Kernel Bypass"
+msgstr "立即恢复内核加速"
+
+msgid "Direct domain capture is active"
+msgstr "直连域名捕获已开启"
+
+msgid "New domestic direct requests temporarily pass through the core to sniff real domains (refresh web pages or reopen apps for existing long-lived connections). Kernel bypass restores automatically 60s after leaving this page."
+msgstr "新发起的国内直连请求将临时经由核心嗅探真实域名（已有长连接请刷新网页或重开 App）；离开本页 60 秒后自动恢复内核直通加速。"
+
+msgid "Mainland IP Kernel Acceleration is active"
+msgstr "当前已启用大陆网段内核直通加速"
+
+msgid "Domestic direct traffic forwards directly in the firewall kernel for hardware offload and zero CPU overhead, bypassing Sing-Box by default."
+msgstr "日常国内直连流量由防火墙内核直接转发（享软硬加速与零 CPU 损耗），默认不经过 Sing-Box 核心。"
+
+msgid "Temporarily Capture Direct Domains"
+msgstr "临时开启直连域名捕获"
+
+msgid "Waiting for new direct connections..."
+msgstr "正在等待新的直连连接..."
+
+msgid "Refresh the target webpage or reopen the app on your device; newly initiated direct domains will appear here immediately."
+msgstr "请在手机或电脑上刷新目标网页或重新打开 App，新发起的直连域名将立即显示在此处。"
+
+msgid "Direct domain capture enabled (refresh target webpage or app to inspect)"
+msgstr "已开启直连域名捕获（刷新目标网页或 App 即可查看）"
+
+msgid "Restored mainland IP kernel direct acceleration"
+msgstr "已恢复大陆网段内核直通加速"
+
+msgid "Temporarily route new domestic direct connections via core to sniff real domains; auto-restores kernel bypass 60s after leaving"
+msgstr "临时让新发起的国内直连连接经由核心嗅探真实域名，离开页面 60 秒后自动恢复内核直通"

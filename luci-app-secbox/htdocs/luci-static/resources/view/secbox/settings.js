@@ -13,7 +13,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26125'
+		'href': L.resource('view/secbox/custom.css') + '?v=26126'
 	}));
 }
 
@@ -137,10 +137,11 @@ return view.extend({
 		o = s.taboption('general', form.ListValue, 'ban_logcount', _('Brute-Force Threshold'),
 			_('Failed login attempts from the same IP before temporary auto-ban.'));
 		o.value('1', _('1 attempt (Strict)'));
-		o.value('3', _('3 attempts (Recommended)'));
+		o.value('3', _('3 attempts'));
 		o.value('5', _('5 attempts'));
+		o.value('8', _('8 attempts (Recommended)'));
 		o.value('10', _('10 attempts'));
-		o.default = '1';
+		o.default = '8';
 		o.create = true;
 		o.datatype = 'uinteger';
 		o.optional = true;
@@ -162,8 +163,10 @@ return view.extend({
 		o.value('1h', _('1 hour'));
 		o.value('6h', _('6 hours'));
 		o.value('1d', _('1 day'));
-		o.value('7d', _('7 days (Recommended)'));
-		o.default = '7d';
+		o.value('48h', _('48 hours (Recommended)'));
+		o.value('7d', _('7 days'));
+		o.value('365d', _('1 year'));
+		o.default = '48h';
 		o.create = true;
 		o.optional = true;
 		o.rmempty = true;
@@ -263,7 +266,7 @@ return view.extend({
 		o.value('21600', _('Every 6 hours'));
 		o.value('43200', _('Every 12 hours'));
 		o.value('86400', _('Every 24 hours'));
-		o.default = '0';
+		o.default = '21600';
 		o.optional = true;
 		o.rmempty = true;
 

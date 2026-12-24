@@ -2408,6 +2408,9 @@ function gen_config(var)
 	local tcp_proxy_drop_ports = var["tcp_proxy_drop_ports"]
 	local udp_proxy_drop_ports = var["udp_proxy_drop_ports"]
 	local run_in_global = var["run_in_global"]
+	local chn_list = var["chn_list"]
+	local use_direct_list = var["use_direct_list"]
+	local use_proxy_list = var["use_proxy_list"]
 
 	local dns_domain_rules = {}
 	local dns = nil
@@ -2992,6 +2995,119 @@ function gen_config(var)
 			end
 		end
 
+		local need_core_chn_fallback = (run_in_global and redir_port and not api.is_returnhome_mode()
+			and chn_list == "direct"
+			and (not node or node.protocol ~= "_shunt" or node.simple_takeover == "0")
+			and COMMON.default_outbound_tag and COMMON.default_outbound_tag ~= "direct" and COMMON.default_outbound_tag ~= "block")
+		local has_capi_steps = (run_in_global and not NO_RUN and experimental and experimental.clash_api ~= nil)
+		local function wrap_scene_step(step_tag, target_out)
+			if not has_capi_steps then return target_out end
+			table.insert(outbounds, {
+				type = "selector",
+				tag = step_tag,
+				outbounds = { target_out },
+				default = target_out,
+				interrupt_exist_connections = false,
+			})
+			return step_tag
+		end
+		local function parse_host_ip_files(host_file, ip_file)
+			local exact, suffix, keyword, cidrs = {}, {}, {}, {}
+			local se, ss, sk, sc = {}, {}, {}, {}
+			if host_file and fs.access(host_file) then
+				for line in (fs.readfile(host_file) or ""):gmatch("[^\r\n]+") do
+					local s = api.trim(line:gsub("#.*$", "")):lower()
+					if s ~= "" and not s:find("^geosite:") and not s:find("^regexp:") then
+						if s:find("^full:") then
+							local v = api.trim(s:sub(6))
+							if v ~= "" and not se[v] then se[v] = true; exact[#exact + 1] = v end
+						elseif s:find("^keyword:") then
+							local v = api.trim(s:sub(9))
+							if v ~= "" and not sk[v] then sk[v] = true; keyword[#keyword + 1] = v end
+						else
+							local v = s:gsub("^domain:", ""):gsub("^%*%.", "")
+							if v ~= "" and api.datatypes.hostname(v) and not ss[v] then ss[v] = true; suffix[#suffix + 1] = v end
+						end
+					end
+				end
+			end
+			if ip_file and fs.access(ip_file) then
+				for line in (fs.readfile(ip_file) or ""):gmatch("[^\r\n]+") do
+					local s = api.trim(line:gsub("#.*$", ""))
+					if s ~= "" then
+						local ip, mask = s:match("^([^/]+)/(%d+)$")
+						local valid = false
+						if ip and mask then
+							local m = tonumber(mask)
+							valid = (api.datatypes.ip4addr(ip) and m and m >= 0 and m <= 32) or (api.datatypes.ip6addr(ip) and m and m >= 0 and m <= 128)
+						elseif api.datatypes.ip4addr(s) then
+							s = s .. "/32"; valid = true
+						elseif api.datatypes.ip6addr(s) then
+							s = s .. "/128"; valid = true
+						end
+						if valid and not sc[s] then sc[s] = true; cidrs[#cidrs + 1] = s end
+					end
+				end
+			end
+			return exact, suffix, keyword, cidrs
+		end
+		local function append_host_ip_route_rules(exact, suffix, keyword, cidrs, target_out)
+			if #exact > 0 or #suffix > 0 or #keyword > 0 then
+				local dr = { action = "route", outbound = target_out }
+				if #exact > 0 then dr.domain = exact end
+				if #suffix > 0 then dr.domain_suffix = suffix end
+				if #keyword > 0 then dr.domain_keyword = keyword end
+				table.insert(route.rules, dr)
+			end
+			if #cidrs > 0 then
+				table.insert(route.rules, { ip_cidr = cidrs, action = "route", outbound = target_out })
+			end
+		end
+		local function ensure_local_chnroute_ruleset()
+			local c4 = "/usr/share/kwall/rules/chnroute"
+			local c6 = "/usr/share/kwall/rules/chnroute6"
+			local st4 = fs.stat(c4)
+			if not st4 or (st4.size or 0) == 0 then return nil end
+			local st6 = fs.stat(c6)
+			local sig = string.format("%s:%s:%s:%s", tostring(st4.size or 0), tostring(st4.mtime or 0), tostring(st6 and st6.size or 0), tostring(st6 and st6.mtime or 0))
+			fs.mkdirr(CACHE_PATH)
+			local sig_f = CACHE_PATH .. "/kwl_chnroute_rs.sig"
+			local srs_f = CACHE_PATH .. "/kwl_chnroute_rs.srs"
+			local json_f = CACHE_PATH .. "/kwl_chnroute_rs.json"
+			local old_sig = fs.access(sig_f) and api.trim(fs.readfile(sig_f) or "") or ""
+			if old_sig == sig then
+				if (fs.stat(srs_f, "size") or 0) > 0 then
+					return { type = "local", tag = "kwl_chnroute_rs", format = "binary", path = srs_f }
+				elseif (fs.stat(json_f, "size") or 0) > 0 then
+					return { type = "local", tag = "kwl_chnroute_rs", format = "source", path = json_f }
+				end
+			end
+			local cidrs = {}
+			for _, fp in ipairs({ c4, c6 }) do
+				if fs.access(fp) then
+					for line in (fs.readfile(fp) or ""):gmatch("[^\r\n]+") do
+						local s = api.trim(line:gsub("#.*$", ""))
+						if s ~= "" and s:find("[0-9a-fA-F]") then
+							cidrs[#cidrs + 1] = '"' .. s:gsub('["\\]', '') .. '"'
+						end
+					end
+				end
+			end
+			if #cidrs == 0 then return nil end
+			fs.writefile(json_f, '{"version":1,"rules":[{"ip_cidr":[' .. table.concat(cidrs, ",") .. ']}]}')
+			local sb_bin = api.finded_com("sing-box")
+			if sb_bin and not NO_RUN then
+				local rc = sys.call(string.format("%s rule-set compile %q -o %q >/dev/null 2>&1", sb_bin, json_f, srs_f))
+				if rc == 0 and (fs.stat(srs_f, "size") or 0) > 0 then
+					pcall(api.remove, json_f)
+					fs.writefile(sig_f, sig)
+					return { type = "local", tag = "kwl_chnroute_rs", format = "binary", path = srs_f }
+				end
+			end
+			fs.writefile(sig_f, sig)
+			return { type = "local", tag = "kwl_chnroute_rs", format = "source", path = json_f }
+		end
+
 		if redir_port then
 			table.insert(route.rules, {
 				network = { "udp" },
@@ -3000,8 +3116,44 @@ function gen_config(var)
 				outbound = "direct",
 			})
 		end
+		if need_core_chn_fallback then
+			local rdir = "/etc/" .. api.c_config .. "/rules"
+			if use_direct_list ~= "0" then
+				local de, ds, dk, dc = parse_host_ip_files(rdir .. "/direct_host", rdir .. "/direct_ip")
+				if #de > 0 or #ds > 0 or #dk > 0 or #dc > 0 then
+					append_host_ip_route_rules(de, ds, dk, dc, wrap_scene_step("kwl-step:scene:direct_list", "direct"))
+				end
+			end
+			if use_proxy_list ~= "0" then
+				local pe, ps, pk, pc = parse_host_ip_files(rdir .. "/proxy_host", rdir .. "/proxy_ip")
+				if #pe > 0 or #ps > 0 or #pk > 0 or #pc > 0 then
+					append_host_ip_route_rules(pe, ps, pk, pc, wrap_scene_step("kwl-step:scene:proxy_list", COMMON.default_outbound_tag))
+				end
+			end
+		end
 		for index, value in ipairs(rules) do
 			table.insert(route.rules, rules[index])
+		end
+		if need_core_chn_fallback and (not node or node.protocol ~= "_shunt") then
+			local chn_out = wrap_scene_step("kwl-step:scene:chn_direct", "direct")
+			local chn_dom_rule = {
+				domain_suffix = { "cn", "xn--fiqs8s", "xn--fiqz9s" },
+				action = "route",
+				outbound = chn_out,
+			}
+			table.insert(route.rules, chn_dom_rule)
+			for _, gcand in ipairs({ "/etc/" .. api.c_config .. "/rules_cache/geosite_cn.srs", "/usr/share/sing-box/geosite-cn.srs" }) do
+				if (fs.stat(gcand, "size") or 0) > 0 then
+					add_rule_set({ type = "local", tag = "kwl_geosite_cn_local", format = "binary", path = gcand })
+					table.insert(route.rules, { rule_set = { "kwl_geosite_cn_local" }, action = "route", outbound = chn_out })
+					break
+				end
+			end
+			local chn_rs = ensure_local_chnroute_ruleset()
+			if chn_rs then
+				add_rule_set(chn_rs)
+				table.insert(route.rules, { rule_set = { chn_rs.tag }, action = "route", outbound = chn_out })
+			end
 		end
 		-- Traditional non-shunt mode universal BitTorrent / Tracker anti-ban direct protection
 		if redir_port and (not node or node.protocol ~= "_shunt") and not api.is_returnhome_mode()

@@ -1657,17 +1657,23 @@ msgstr "10（低）"
 msgid "10 attempts"
 msgstr "10 次"
 
+msgid "1 year"
+msgstr "1 年"
+
 msgid "10 minutes"
 msgstr "10 分钟"
 
 msgid "19 (Lowest)"
 msgstr "19（最低）"
 
-msgid "3 attempts (Recommended)"
-msgstr "3 次（推荐）"
+msgid "3 attempts"
+msgstr "3 次"
 
 msgid "30 minutes"
 msgstr "30 分钟"
+
+msgid "48 hours (Recommended)"
+msgstr "48 小时（推荐）"
 
 msgid "5 attempts"
 msgstr "5 次"
@@ -1678,8 +1684,11 @@ msgstr "5 分钟（推荐）"
 msgid "6 hours"
 msgstr "6 小时"
 
-msgid "7 days (Recommended)"
-msgstr "7 天（推荐）"
+msgid "7 days"
+msgstr "7 天"
+
+msgid "8 attempts (Recommended)"
+msgstr "8 次（推荐）"
 
 msgid "AFRINIC - Africa"
 msgstr "AFRINIC - 非洲"
@@ -2979,3 +2988,6 @@ msgstr "保存并应用"
 
 msgid "Search"
 msgstr "搜索"
+
+msgid "Page %d / %d"
+msgstr "第 %d / %d 页"

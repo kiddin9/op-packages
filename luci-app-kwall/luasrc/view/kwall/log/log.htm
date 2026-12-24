@@ -134,6 +134,70 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		gap: 8px 12px;
 		font-size: 12.5px;
 	}
+	@keyframes pw-cap-pulse {
+		0%, 100% { opacity: 1; transform: scale(1); }
+		50% { opacity: 0.42; transform: scale(0.86); }
+	}
+	.pw-cap-pill {
+		cursor: pointer;
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		border: 1px solid rgba(127, 127, 127, 0.26);
+		transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+	}
+	.pw-cap-pill:hover {
+		background: rgba(127, 127, 127, 0.18);
+		border-color: rgba(127, 127, 127, 0.42);
+	}
+	.pw-cap-pill.is-on {
+		background: rgba(22, 163, 74, 0.15);
+		color: #15803d;
+		border-color: rgba(22, 163, 74, 0.42);
+	}
+	html[data-darkmode="true"] .pw-cap-pill.is-on,
+	html[data-pw-dark="1"] .pw-cap-pill.is-on {
+		background: rgba(34, 197, 94, 0.2);
+		color: #4ade80;
+		border-color: rgba(74, 222, 128, 0.42);
+	}
+	.pw-cap-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: currentColor;
+		flex-shrink: 0;
+		animation: pw-cap-pulse 1.5s ease-in-out infinite;
+	}
+	.pw-cap-banner {
+		display: none;
+		align-items: center;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 8px 12px;
+		margin-bottom: 10px;
+		padding: 9px 12px;
+		border-radius: 8px;
+		border: 1px solid rgba(22, 163, 74, 0.34);
+		background: rgba(22, 163, 74, 0.08);
+		font-size: 12.5px;
+		line-height: 1.45;
+	}
+	html[data-darkmode="true"] .pw-cap-banner,
+	html[data-pw-dark="1"] .pw-cap-banner {
+		border-color: rgba(74, 222, 128, 0.32);
+		background: rgba(34, 197, 94, 0.11);
+	}
+	.pw-cap-empty {
+		max-width: 520px;
+		margin: 0 auto;
+		padding: 8px 6px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 6px;
+		line-height: 1.5;
+	}
 </style>
 
 <div class="cbi-map" id="cbi-<%=api.appname%>-log">
@@ -250,6 +314,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-vf="proxy" id="pw_cvf_proxy" onclick="pwSetConnVerdictFilter('proxy')"><%:Proxy%></button>
 							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-vf="direct" id="pw_cvf_direct" onclick="pwSetConnVerdictFilter('direct')"><%:Direct Connection%></button>
 						</span>
+						<button type="button" class="pw-bare-btn pw-pill pw-pill-slate pw-cap-pill" id="pw_capture_direct_btn" style="display:none;" onclick="pwToggleCaptureDirect()" title="<%:Temporarily route new domestic direct connections via core to sniff real domains; auto-restores kernel bypass 60s after leaving%>">👁 <%:Capture Direct%></button>
 						<input id="pw_conn_filter_inp" class="cbi-input-text" style="width:200px !important;" type="search" placeholder="<%:Filter device / domain / rule...%>" oninput="pwRenderConnections()" autocomplete="off" />
 						<span class="pw-pill pw-pill-green" id="pw_conn_pin_toast" style="display:none;"></span>
 					</div>
@@ -257,6 +322,15 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 						<input class="btn cbi-button cbi-button-neutral" type="button" id="pw_conn_pause_btn" onclick="pwToggleConnPause()" value="<%:Pause%>" />
 						<input class="btn cbi-button cbi-button-remove" type="button" id="pw_conn_closeall_btn" onclick="pwCloseConnection('all')" value="<%:Close All Connections%>" />
 					</div>
+				</div>
+				<div id="pw_capture_banner" class="pw-cap-banner">
+					<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 280px;">
+						<span class="pw-cap-dot" style="color:#16a34a;"></span>
+						<div style="min-width:0;">
+							<b><%:Direct domain capture is active%></b> · <span style="opacity:0.86;"><%:New domestic direct requests temporarily pass through the core to sniff real domains (refresh web pages or reopen apps for existing long-lived connections). Kernel bypass restores automatically 60s after leaving this page.%></span>
+						</div>
+					</div>
+					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;flex-shrink:0;" onclick="pwToggleCaptureDirect(false)"><%:Restore Kernel Bypass%></button>
 				</div>
 				<div style="overflow-x:auto;">
 					<table id="pw_conn_table" class="table cbi-section-table" style="width:100%;font-size:12.5px;">
@@ -688,6 +762,63 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 
 	var pwConnBackend = "clash_api";
 	var pwConnVerdictFilter = "all";
+	var pwCaptureDirectOn = false;
+	var pwCanCaptureDirect = false;
+	var pwCaptureBusy = false;
+	var pwPausedHbTick = 0;
+
+	function pwSyncCaptureDirectUI() {
+		var btn = document.getElementById("pw_capture_direct_btn");
+		var banner = document.getElementById("pw_capture_banner");
+		if (btn) {
+			if (!pwCanCaptureDirect || pwConnBackend !== "clash_api") {
+				btn.style.display = "none";
+			} else {
+				btn.style.display = "inline-flex";
+				btn.disabled = pwCaptureBusy;
+				if (pwCaptureDirectOn) {
+					btn.className = "pw-bare-btn pw-pill pw-cap-pill is-on";
+					btn.innerHTML = '<span class="pw-cap-dot"></span><span><%:Capturing Direct%></span>';
+				} else {
+					btn.className = "pw-bare-btn pw-pill pw-pill-slate pw-cap-pill";
+					btn.innerHTML = '<span>👁 <%:Capture Direct%></span>';
+				}
+			}
+		}
+		if (banner) {
+			banner.style.display = (pwCanCaptureDirect && pwCaptureDirectOn && pwConnBackend === "clash_api") ? "flex" : "none";
+		}
+	}
+
+	window.pwToggleCaptureDirect = function(forceState) {
+		if (pwCaptureBusy) return;
+		var targetOn = (typeof forceState === "boolean") ? forceState : !pwCaptureDirectOn;
+		pwCaptureBusy = true;
+		pwSyncCaptureDirectUI();
+		XHR.get('<%=api.url("connections_capture")%>', { enable: targetOn ? "1" : "0" }, function(x, res) {
+			pwCaptureBusy = false;
+			if (x && x.status === 200 && res && res.ok) {
+				pwCaptureDirectOn = !!res.capture_direct;
+				if (typeof res.can_capture_direct === "boolean") pwCanCaptureDirect = res.can_capture_direct;
+				if (pwCaptureDirectOn) {
+					if (pwConnVerdictFilter === "proxy") {
+						pwSetConnVerdictFilter("all");
+					}
+					if (pwConnPaused) {
+						pwConnPaused = false;
+						var pBtn = document.getElementById("pw_conn_pause_btn");
+						if (pBtn) pBtn.value = "<%:Pause%>";
+					}
+					pwShowPinToast("<%:Direct domain capture enabled (refresh target webpage or app to inspect)%>", "");
+				} else {
+					pwShowPinToast("<%:Restored mainland IP kernel direct acceleration%>", "");
+				}
+			}
+			pwSyncCaptureDirectUI();
+			pwRenderConnections();
+			if (!pwConnPaused) pwFetchConnections();
+		});
+	};
 
 	window.pwSetConnVerdictFilter = function(mode) {
 		pwConnVerdictFilter = mode || "all";
@@ -724,6 +855,23 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		}
 		pwFilteredRows = rows;
 		if (!rows.length) {
+			if (!kw && pwConnVerdictFilter === "direct" && pwCanCaptureDirect && !pwCaptureDirectOn) {
+				tbody.innerHTML = '<tr class="tr"><td class="td" colspan="7" style="text-align:center;padding:20px 14px;">'
+					+ '<div class="pw-cap-empty">'
+					+ '<div style="font-weight:700;font-size:13px;">⚡ <%:Mainland IP Kernel Acceleration is active%></div>'
+					+ '<div style="font-size:12px;opacity:0.76;"><%:Domestic direct traffic forwards directly in the firewall kernel for hardware offload and zero CPU overhead, bypassing Sing-Box by default.%></div>'
+					+ '<div style="margin-top:4px;"><button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwToggleCaptureDirect(true)">👁 <%:Temporarily Capture Direct Domains%></button></div>'
+					+ '</div></td></tr>';
+				return;
+			}
+			if (!kw && pwCaptureDirectOn && (pwConnVerdictFilter === "direct" || pwConnVerdictFilter === "all")) {
+				tbody.innerHTML = '<tr class="tr"><td class="td" colspan="7" style="text-align:center;padding:20px 14px;">'
+					+ '<div class="pw-cap-empty">'
+					+ '<div style="font-weight:700;font-size:13px;display:inline-flex;align-items:center;gap:6px;"><span class="pw-cap-dot" style="color:#16a34a;"></span><span><%:Waiting for new direct connections...%></span></div>'
+					+ '<div style="font-size:12px;opacity:0.76;"><%:Refresh the target webpage or reopen the app on your device; newly initiated direct domains will appear here immediately.%></div>'
+					+ '</div></td></tr>';
+				return;
+			}
 			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="7" style="text-align:center;padding:18px;opacity:0.7;"><%:No active connections matched.%></td></tr>';
 			return;
 		}
@@ -758,14 +906,40 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 	}
 
 	function pwFetchConnections() {
-		if (pwCurLogType !== "conns" || pwConnPaused || document.visibilityState === "hidden") return;
+		if (pwCurLogType !== "conns" || document.visibilityState === "hidden") return;
+		if (pwConnPaused) {
+			if (pwCaptureDirectOn && pwCanCaptureDirect) {
+				pwPausedHbTick = (pwPausedHbTick + 1) % 8;
+				if (pwPausedHbTick === 0) {
+					XHR.get('<%=api.url("connections_capture")%>', { act: "hb" }, function(x, res) {
+						if (x && x.status === 200 && res && res.ok) {
+							pwCaptureDirectOn = !!res.capture_direct;
+							pwSyncCaptureDirectUI();
+						}
+					});
+				}
+			}
+			return;
+		}
 		var pop = document.getElementById("pw_pin_popover");
-		if (pop && pop.style.display !== "none") return;
-		XHR.get('<%=api.url("connections_data")%>', null, function(x, data) {
+		if (pop && pop.style.display !== "none") {
+			if (pwCaptureDirectOn && pwCanCaptureDirect) {
+				pwPausedHbTick = (pwPausedHbTick + 1) % 8;
+				if (pwPausedHbTick === 0) {
+					XHR.get('<%=api.url("connections_capture")%>', { act: "hb" }, function() {});
+				}
+			}
+			return;
+		}
+		var reqParams = pwCaptureDirectOn ? { capture_hb: "1" } : null;
+		XHR.get('<%=api.url("connections_data")%>', reqParams, function(x, data) {
 			if (!x || x.status !== 200 || !data || pwCurLogType !== "conns") return;
 			pwConnBackend = data.backend || "clash_api";
 			pwConnCache = Array.isArray(data.connections) ? data.connections : [];
 			pwConnCanClose = !!data.can_close;
+			pwCanCaptureDirect = !!data.can_capture_direct;
+			pwCaptureDirectOn = !!data.capture_direct;
+			pwSyncCaptureDirectUI();
 			pwUpdateSessionRouteBreakdown(pwConnCache, pwConnBackend);
 			var cntEl = document.getElementById("pw_conn_cnt_pill");
 			var dlEl = document.getElementById("pw_conn_dl_pill");

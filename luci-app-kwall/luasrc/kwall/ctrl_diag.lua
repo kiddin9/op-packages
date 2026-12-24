@@ -47,13 +47,21 @@ local function resolve_connection_step(c, chains, step_meta_map, rule_txt)
 			end
 			if hop == "kwl-step:scene:webrtc" then
 				return i18n.translate("WebRTC Leak Protection"), "scene"
+			elseif hop == "kwl-step:scene:direct_list" then
+				return i18n.translate("Direct List"), "scene"
+			elseif hop == "kwl-step:scene:proxy_list" then
+				return i18n.translate("Proxy List"), "scene"
+			elseif hop == "kwl-step:scene:chn_direct" then
+				return i18n.translate("Bypass Mainland China"), "scene"
+			elseif hop == "kwl-step:scene:chn_fallback" then
+				return i18n.translate("Mainland China Domestic Fallback"), "scene"
 			end
 		end
 	end
 	local rp = tostring(c.rulePayload or ""):lower()
 	local rlow = tostring(rule_txt or ""):lower()
-	if rp:find("geosite/cn", 1, true) or rp:find("geolocation-cn", 1, true) or rp:find("geoip/cn", 1, true)
-		or rlow:find("geosite/cn", 1, true) or rlow:find("geoip/cn", 1, true) or rlow:find("ip_is_private", 1, true) then
+	if rp:find("geosite/cn", 1, true) or rp:find("geolocation-cn", 1, true) or rp:find("geoip/cn", 1, true) or rp:find("kwl_chnroute_rs", 1, true) or rp:find("kwl_geosite_cn", 1, true)
+		or rlow:find("geosite/cn", 1, true) or rlow:find("geoip/cn", 1, true) or rlow:find("kwl_chnroute_rs", 1, true) or rlow:find("kwl_geosite_cn", 1, true) or rlow:find("ip_is_private", 1, true) then
 		if rlow:find("ip_is_private", 1, true) then
 			return i18n.translate("LAN & Private Network"), "scene"
 		end
@@ -109,12 +117,89 @@ local function format_host_port(host, dport)
 	return host .. ":" .. dport
 end
 
+local CAPTURE_DIRECT_TS_FILE = "/var/run/" .. appname .. "_capture_direct.ts"
+local CAPTURE_DIRECT_LEASE_SEC = 60
+
+local function get_capture_direct_state(refresh_hb, test_opts)
+	local can_cap = (test_opts and test_opts.can_capture_direct ~= nil)
+		and (test_opts.can_capture_direct and true or false)
+		or (api.get_cache_var("CAPTURE_DIRECT_SUPPORTED") == "1")
+	local already_core = (api.get_cache_var("DIRECT_ALREADY_IN_CORE") == "1")
+	if not can_cap then
+		return false, false, 0, already_core
+	end
+	local ts_path = (test_opts and test_opts.capture_ts_file) or CAPTURE_DIRECT_TS_FILE
+	if fs.access(ts_path) then
+		local now = os.time()
+		local ts = tonumber(api.trim(fs.readfile(ts_path) or "")) or 0
+		if ts > 0 and (now - ts) < CAPTURE_DIRECT_LEASE_SEC then
+			if refresh_hb then
+				fs.writefile(ts_path, tostring(now))
+				return true, true, CAPTURE_DIRECT_LEASE_SEC, already_core
+			end
+			return true, true, math.max(1, CAPTURE_DIRECT_LEASE_SEC - (now - ts)), already_core
+		end
+	end
+	return false, true, 0, already_core
+end
+
+local function connections_capture(test_opts)
+	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
+	if not g_enabled then
+		http_write_json({ ok = false, capture_direct = false, can_capture_direct = false, capture_ttl = 0 })
+		return
+	end
+	local act = api.trim((test_opts and test_opts.act) or http.formvalue("act") or "")
+	if act == "hb" then
+		local cap_on, can_cap, cap_ttl, already_core = get_capture_direct_state(true, test_opts)
+		http_write_json({
+			ok = true,
+			capture_direct = cap_on,
+			can_capture_direct = can_cap,
+			capture_ttl = cap_ttl,
+			direct_already_in_core = already_core,
+		})
+		return
+	end
+	local enable = (((test_opts and test_opts.enable) or http.formvalue("enable") or "") == "1")
+	local can_cap = (test_opts and test_opts.can_capture_direct ~= nil)
+		and (test_opts.can_capture_direct and true or false)
+		or (api.get_cache_var("CAPTURE_DIRECT_SUPPORTED") == "1")
+	if enable then
+		if not can_cap then
+			http_write_json({ ok = false, capture_direct = false, can_capture_direct = false, capture_ttl = 0 })
+			return
+		end
+		if not (test_opts and test_opts.skip_nft_exec) then
+			luci.sys.call("/usr/share/kwall/nftables.sh capture_direct_on >/dev/null 2>&1")
+		else
+			fs.writefile((test_opts and test_opts.capture_ts_file) or CAPTURE_DIRECT_TS_FILE, tostring(os.time()))
+		end
+	else
+		if not (test_opts and test_opts.skip_nft_exec) then
+			luci.sys.call("/usr/share/kwall/nftables.sh capture_direct_off >/dev/null 2>&1")
+		else
+			pcall(api.remove, (test_opts and test_opts.capture_ts_file) or CAPTURE_DIRECT_TS_FILE)
+		end
+	end
+	local cap_on, can_cap_now, cap_ttl, already_core = get_capture_direct_state(false, test_opts)
+	http_write_json({
+		ok = true,
+		capture_direct = cap_on,
+		can_capture_direct = can_cap_now,
+		capture_ttl = cap_ttl,
+		direct_already_in_core = already_core,
+	})
+end
+
 local function connections_data(test_opts)
 	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
 	if not g_enabled then
 		http_write_json({ ok = true, backend = "stopped", active_count = 0, upload_total = 0, download_total = 0, connections = {} })
 		return
 	end
+	local want_hb = (((test_opts and test_opts.capture_hb) or (not test_opts and http.formvalue("capture_hb")) or "") == "1")
+	local cap_on, can_cap, cap_ttl, already_core = get_capture_direct_state(want_hb, test_opts)
 
 	local _, _, lan_by_ip = api.get_lan_devices()
 	if test_opts and test_opts.lan_by_ip then lan_by_ip = test_opts.lan_by_ip end
@@ -217,13 +302,17 @@ local function connections_data(test_opts)
 				core_memory = tonumber(parsed.memory) or 0,
 				upload_total = tot_up,
 				download_total = tot_down,
+				capture_direct = cap_on,
+				can_capture_direct = can_cap,
+				capture_ttl = cap_ttl,
+				direct_already_in_core = already_core,
 				connections = list,
 			})
 			return
 		end
 	end
 
-	http_write_json({ ok = true, backend = "unavailable", can_close = false, active_count = 0, upload_total = 0, download_total = 0, connections = {} })
+	http_write_json({ ok = true, backend = "unavailable", can_close = false, active_count = 0, upload_total = 0, download_total = 0, capture_direct = false, can_capture_direct = false, connections = {} })
 end
 
 local function connections_close()
@@ -1279,6 +1368,7 @@ end
 
 M.connections_data = connections_data
 M.connections_close = connections_close
+M.connections_capture = connections_capture
 M.diag_domain = diag_domain
 M.export_diagnostics = export_diagnostics
 M.unlock_probe = unlock_probe

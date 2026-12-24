@@ -222,7 +222,7 @@ resolve_effective_dot_doq() {
 run_singbox() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
 	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
-	local loglevel log_file config_file server_host server_port no_run use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global tun_mode
+	local loglevel log_file config_file server_host server_port no_run use_direct_list use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global tun_mode
 	eval_set_val "$@"
 	if [ -z "$SINGBOX_BIN" ]; then
 		[ -z "$no_run" ] && echolog "错误：未找到 Sing-Box 核心程序，无法启动 (${flag:-sing-box})！"
@@ -341,6 +341,10 @@ run_singbox() {
 	[ -n "$remote_dns_client_ip" ] && json_add_string "remote_dns_client_ip" "${remote_dns_client_ip}"
 	[ "$remote_fakedns" = "1" ] && json_add_string "remote_dns_fake" "1"
 	[ -n "$remote_rewrite_ttl" ] && json_add_string "remote_rewrite_ttl" "${remote_rewrite_ttl}"
+	[ -n "$chn_list" ] && json_add_string "chn_list" "$chn_list"
+	[ -n "$use_direct_list" ] && json_add_string "use_direct_list" "$use_direct_list"
+	[ -n "$use_proxy_list" ] && json_add_string "use_proxy_list" "$use_proxy_list"
+	[ -n "$use_gfw_list" ] && json_add_string "use_gfw_list" "$use_gfw_list"
 	[ -n "$no_run" ] && json_add_string "no_run" "1"
 	[ -n "$run_in_global" ] && json_add_string "run_in_global" "1"
 	local _json_arg="$(json_dump)"
@@ -786,7 +790,7 @@ start_global() {
 			}
 			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
 		}
-		_args="${_args} use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
+		_args="${_args} use_direct_list=$USE_DIRECT_LIST use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
 		if [ "${SIMPLE_TRAFFIC_TAKEOVER:-$SIMPLE_DNS_PASSTHROUGH}" = "1" ]; then
 			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_REDIR_PORTS" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				_args="${_args} tcp_proxy_drop_ports=$TCP_PROXY_DROP_PORTS"
@@ -1874,6 +1878,13 @@ stop() {
 		[ -n "$_b_ipt" ] && sysctl -w net.bridge.bridge-nf-call-iptables="${_b_ipt}" >/dev/null 2>&1
 		[ -n "$_b_ip6t" ] && sysctl -w net.bridge.bridge-nf-call-ip6tables="${_b_ip6t}" >/dev/null 2>&1
 		rm -f "$_br_bak_file"
+	fi
+	if [ "${KWALL_RESTART:-0}" != "1" ]; then
+		if [ -f "/var/run/${CONFIG}_capture_direct.pid" ]; then
+			local _cap_pid=$(cat "/var/run/${CONFIG}_capture_direct.pid" 2>/dev/null)
+			[ -n "$_cap_pid" ] && kill -9 "$_cap_pid" >/dev/null 2>&1
+		fi
+		rm -f "/var/run/${CONFIG}_capture_direct.ts" "/var/run/${CONFIG}_capture_direct.pid"
 	fi
 	rm -rf $TMP_PATH
 	echolog "清空并关闭相关程序和缓存完成。"

@@ -101,6 +101,7 @@ function index()
 	entry({"admin", "services", appname, "log_center_toggle"}, call("log_center_toggle")).leaf = true
 	entry({"admin", "services", appname, "connections_data"}, call("connections_data")).leaf = true
 	entry({"admin", "services", appname, "connections_close"}, call("connections_close")).leaf = true
+	entry({"admin", "services", appname, "connections_capture"}, call("connections_capture")).leaf = true
 	entry({"admin", "services", appname, "diag_domain"}, call("diag_domain")).leaf = true
 	entry({"admin", "services", appname, "live_switch_data"}, call("live_switch_data")).leaf = true
 	entry({"admin", "services", appname, "live_switch_outbound"}, call("live_switch_outbound")).leaf = true
@@ -153,7 +154,7 @@ local _LAZY_ROUTES = {
 	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "gen_wireguard_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick" },
 	ctrl_shunt = { "copy_simple_shunt_rule", "init_simple_shunt_presets", "live_switch_data", "live_switch_outbound", "lan_devices_list", "lan_access_mode_save", "lan_device_save", "shunt_rule_detail", "shunt_rule_save", "shunt_rule_delete", "undo_quick_pin", "quick_pin_rule", "shunt_dryrun", "add_overlay_direct" },
 	ctrl_maintain = { "update_config", "update_rules", "rule_update_status", "rollback_rules", "server_update_config", "server_status", "server_log", "server_get_log", "server_clear_log", "com_check", "com_update", "com_version", "create_backup", "inspect_backup", "restore_backup", "snapshot_action", "reset_config", "flush_set" },
-	ctrl_diag = { "connections_data", "connections_close", "diag_domain", "export_diagnostics", "unlock_probe", "fault_selfcheck" },
+	ctrl_diag = { "connections_data", "connections_close", "connections_capture", "diag_domain", "export_diagnostics", "unlock_probe", "fault_selfcheck" },
 }
 
 for mod_name, fn_list in pairs(_LAZY_ROUTES) do

@@ -2470,7 +2470,7 @@ function build_singbox_simple(ctx)
 		end
 	end
 
-	-- Domestic DNS fallback (Outbound mode only): automatically follows Mainland IP Acceleration / routing preset when default outbound is a proxy
+	-- Domestic DNS & Route fallback (Outbound mode only): automatically follows Mainland IP Acceleration / routing preset when default outbound is a proxy
 	local cn_dns_eval_rs_tag = nil
 	if is_cn_dns_fallback_enabled(node) and final_outbound_tag ~= "direct" and final_outbound_tag ~= "block" then
 		local cn_rs = {}
@@ -2490,6 +2490,31 @@ function build_singbox_simple(ctx)
 			})
 		end
 		cn_dns_eval_rs_tag = register_ruleset("geoip/cn")
+		if cn_dns_eval_rs_tag then
+			local chn_fb_out = "direct"
+			if enable_live_selectors then
+				table.insert(outbounds, {
+					type = "selector",
+					tag = "kwl-step:scene:chn_fallback",
+					outbounds = { "direct" },
+					default = "direct",
+					interrupt_exist_connections = false,
+				})
+				chn_fb_out = "kwl-step:scene:chn_fallback"
+			end
+			if #cn_rs > 0 then
+				table.insert(rules, {
+					rule_set = cn_rs,
+					action = "route",
+					outbound = chn_fb_out,
+				})
+			end
+			table.insert(rules, {
+				rule_set = { cn_dns_eval_rs_tag },
+				action = "route",
+				outbound = chn_fb_out,
+			})
+		end
 	end
 
 	-- Automatically route remote rule sets via overseas proxy in Outbound mode, or fetch directly in Return-to-China mode
