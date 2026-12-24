@@ -1,0 +1,27 @@
+diff --git a/cpulimit/patches/010-gcc14.patch b/cpulimit/patches/010-gcc14.patch
+deleted file mode 100644
+index 19409ed615..0000000000
+--- a/cpulimit/patches/010-gcc14.patch
++++ /dev/null
+@@ -1,21 +0,0 @@
+---- a/src/process_group.c
+-+++ b/src/process_group.c
+-@@ -24,17 +24,10 @@
+- #include <limits.h>
+- #include <sys/time.h>
+- #include <signal.h>
+--
+--#if defined(__APPLE__) || defined(__FREEBSD__)
+--    #include <libgen.h>
+--#endif
+-+#include <libgen.h>
+- 
+- #include <assert.h>
+- 
+--#ifdef __sun__
+--    #include <libgen.h>
+--#endif
+--
+- #include "process_iterator.h"
+- #include "process_group.h"
+- #include "list.h"
