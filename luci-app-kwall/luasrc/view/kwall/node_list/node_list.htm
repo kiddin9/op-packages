@@ -599,26 +599,29 @@ tr.pw-row-hidden {
 				}
 				break;
 			case "del":
-				const delExec = function() {
-					fetch('<%=api.url("delete_select_nodes")%>', {
-						method: "POST",
-						body: new URLSearchParams({ ids: cbi_id })
-					}).then(function(r) {
-						if (!r.ok) throw new Error();
-						const tr = document.getElementById("cbi-<%=appname%>-" + cbi_id);
-						if (tr) tr.remove();
-						update_select_state();
-						if (window.pwToast) window.pwToast("<%:Node deleted.%>", "ok");
-						if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
-					}).catch(function() {
-						if (window.pwToast) window.pwToast("<%:Error%>", "err");
-					});
-				};
-				if (a && a.btn && typeof window.pwConfirmInline === "function") {
-					window.pwConfirmInline(a.btn, "<%:Confirm?%>", delExec);
-				} else {
-					delExec();
+				if (a && a.btn) {
+					if (a.btn.dataset && a.btn.dataset.pwDeleting === "1") break;
+					if (a.btn.dataset) a.btn.dataset.pwDeleting = "1";
+					a.btn.disabled = true;
 				}
+				fetch('<%=api.url("delete_select_nodes")%>', {
+					method: "POST",
+					body: new URLSearchParams({ ids: cbi_id })
+				}).then(function(r) {
+					if (!r.ok) throw new Error();
+					const tr = document.getElementById("cbi-<%=appname%>-" + cbi_id);
+					if (tr) tr.remove();
+					if (window._pwNodeByIdMap) delete window._pwNodeByIdMap[cbi_id];
+					update_select_state();
+					if (window.pwToast) window.pwToast("<%:Node deleted.%>", "ok");
+					if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+				}).catch(function() {
+					if (a && a.btn) {
+						if (a.btn.dataset) delete a.btn.dataset.pwDeleting;
+						a.btn.disabled = false;
+					}
+					if (window.pwToast) window.pwToast("<%:Error%>", "err");
+				});
 				break;
 			case "row_top":
 				let btn = a.btn;
@@ -746,37 +749,24 @@ tr.pw-row-hidden {
 			if (window.pwToast) window.pwToast("<%:You no select nodes !%>", "warn");
 			return;
 		}
-		const runBatchDel = async function() {
-			ajax.abortAll();
-			try {
-				const response = await fetch('<%=api.url("delete_select_nodes")%>', {
-					method: 'POST',
-					body: new URLSearchParams({ ids: ids.join() })
-				});
-				if (!response.ok) throw new Error(response.status);
-				ids.forEach(function(nid) {
-					const tr = document.getElementById("cbi-<%=appname%>-" + nid);
-					if (tr) tr.remove();
-				});
-				if (window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
-				update_select_state();
-				if (window.pwToast) window.pwToast("<%:Deleted%> (" + ids.length + ")", "ok");
-				if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
-			} catch (error) {
-				if (window.pwToast) window.pwToast("<%:Error%>", "err");
-			}
-		};
-		if (typeof window.pwConfirmModal === "function") {
-			window.pwConfirmModal({
-				title: "<%:Delete select nodes%> (" + ids.length + ")",
-				message: "<%:Are you sure to delete select nodes?%>",
-				confirmText: "<%:Delete%>",
-				cancelText: "<%:Cancel%>",
-				danger: true,
-				onConfirm: runBatchDel
+		ajax.abortAll();
+		try {
+			const response = await fetch('<%=api.url("delete_select_nodes")%>', {
+				method: 'POST',
+				body: new URLSearchParams({ ids: ids.join() })
 			});
-		} else if (confirm('<%:Are you sure to delete select nodes?%>')) {
-			runBatchDel();
+			if (!response.ok) throw new Error(response.status);
+			ids.forEach(function(nid) {
+				const tr = document.getElementById("cbi-<%=appname%>-" + nid);
+				if (tr) tr.remove();
+				if (window._pwNodeByIdMap) delete window._pwNodeByIdMap[nid];
+			});
+			if (window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
+			update_select_state();
+			if (window.pwToast) window.pwToast("<%:Deleted%> (" + ids.length + ")", "ok");
+			if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+		} catch (error) {
+			if (window.pwToast) window.pwToast("<%:Error%>", "err");
 		}
 	}
 

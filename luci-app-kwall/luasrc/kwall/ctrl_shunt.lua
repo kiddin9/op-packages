@@ -480,7 +480,7 @@ local function live_switch_outbound()
 	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
 	if g_enabled and default_acl_on and fo_active and not target:find("^_") and uci_get(target, "protocol") ~= "_shunt" then
 		if (scope == "global" and fo_target == "global") or (scope == "shunt_default" and fo_target == "shunt") then
-			persist_uci_without_procd_reload()
+			local rem_changes = persist_uci_without_procd_reload()
 			pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
 			api.set_cache_var("socks_failover", target)
 			api.set_cache_var("FAILOVER_MAIN_NODE", target)
@@ -501,6 +501,7 @@ local function live_switch_outbound()
 				target_remark = format_special_target_remark(target),
 				node_label = lbl,
 				is_shunt = is_sh,
+				uci_changes_count = rem_changes,
 			})
 			return
 		end
@@ -525,7 +526,7 @@ local function live_switch_outbound()
 				ensure_vps_firewall_bypass(target)
 				local _, put_code = clash_api_request("PUT", "/proxies/" .. selector_tag, { name = desired_tag })
 				if put_code == 200 or put_code == 204 then
-					persist_uci_without_procd_reload()
+					local rem_changes = persist_uci_without_procd_reload()
 					pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
 					pcall(sync_runtime_singbox_selector_default, selector_tag, desired_tag)
 					if scope == "global" then
@@ -552,6 +553,7 @@ local function live_switch_outbound()
 						target_remark = format_special_target_remark(target),
 						node_label = lbl,
 						is_shunt = is_sh,
+						uci_changes_count = rem_changes,
 					})
 					return
 				end
@@ -561,7 +563,7 @@ local function live_switch_outbound()
 
 	-- Fallback: topology changed or non-Clash-API core -> commit & async background reload
 	uci_set("@global[0]", "flush_set", "1")
-	persist_uci_without_procd_reload()
+	local rem_changes = persist_uci_without_procd_reload()
 	local reloaded = trigger_background_service_reload()
 	local lbl, is_sh = format_active_status_label()
 	http_write_json({
@@ -571,6 +573,7 @@ local function live_switch_outbound()
 		target_remark = format_special_target_remark(target),
 		node_label = lbl,
 		is_shunt = is_sh,
+		uci_changes_count = rem_changes,
 	})
 end
 
@@ -1019,7 +1022,7 @@ local function lan_device_save()
 		local rel = false
 		if not hot_ok then
 			uci_set("@global[0]", "flush_set", "1")
-			persist_uci_without_procd_reload()
+			local rem_changes = persist_uci_without_procd_reload()
 			rel = trigger_background_service_reload()
 		end
 		http_write_json({

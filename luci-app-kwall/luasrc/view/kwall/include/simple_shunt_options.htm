@@ -365,6 +365,12 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			});
 		}
 
+		function syncLuciUnsavedIndicator(res) {
+			if (res && typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+				try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+			}
+		}
+
 		function populateDrawerNodeSelect(selectedKey) {
 			const sel = document.getElementById("pw_dr_node");
 			if (!sel) return;
@@ -626,7 +632,6 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		window.pwDeleteDrawerRule = function() {
 			if (!drCurrentId) return;
-			if (!window.confirm("<%:Delete this shunt rule?%>")) return;
 			const fd = new FormData();
 			fd.append("id", drCurrentId);
 			fd.append("apply", IS_ACTIVE_SHUNT ? "1" : "0");
