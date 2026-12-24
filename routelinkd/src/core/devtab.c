@@ -130,6 +130,32 @@ void rl_devtab_presence(rl_devtab *t, int64_t now, void (*cb)(rl_device *, bool,
 	}
 }
 
+void rl_devtab_home(rl_devtab *t, int64_t now, int (*away_after)(const rl_device *, void *),
+		    void (*cb)(rl_device *, bool, int64_t, void *), void *ctx)
+{
+	for (size_t i = 0; i < t->n; i++) {
+		rl_device *d = &t->devs[i];
+		int after = away_after ? away_after(d, ctx) : RL_AWAY_AFTER;
+		if (after < RL_OFFLINE_AFTER)
+			after = RL_OFFLINE_AFTER;
+		/* last_seen survives restarts: a device seen just before one is still at home */
+		int64_t gone = d->last_seen ? now - d->last_seen : INT64_MAX;
+		uint8_t home = gone <= after ? RL_HOME_IN : RL_HOME_AWAY;
+		if (home == d->home)
+			continue;
+		bool known = d->home != RL_HOME_UNKNOWN;
+		d->home = home;
+		if (known && cb)
+			cb(d, home == RL_HOME_IN, home == RL_HOME_IN ? 0 : gone, ctx);
+	}
+}
+
+void rl_devtab_home_reset(rl_devtab *t)
+{
+	for (size_t i = 0; i < t->n; i++)
+		t->devs[i].home = RL_HOME_UNKNOWN;
+}
+
 void rl_devtab_clear(rl_devtab *t)
 {
 	t->n = 0;

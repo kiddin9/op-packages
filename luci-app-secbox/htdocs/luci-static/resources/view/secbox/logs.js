@@ -1,9 +1,8 @@
 'use strict';
 'require rpc';
 'require view';
-'require dom';
-'require ui';
 'require poll';
+'require view.secbox.common as secboxCommon';
 
 if (!document.getElementById('secbox-theme-css')) {
 	document.head.appendChild(E('link', {
@@ -102,6 +101,7 @@ return view.extend({
 				});
 
 			countPill.textContent = String(filtered.length);
+			updateLogsBanner(filtered.length);
 			logEl.value = filtered.length > 0
 				? filtered.join('\n')
 				: _('No related logs');
@@ -125,15 +125,31 @@ return view.extend({
 			});
 		};
 
+		const banner = secboxCommon.createPageBanner('margin: 0 0 14px 0;');
+		banner.setDefault('muted', _('Loading SecBox logs...'));
+
+		function updateLogsBanner(totalMatched) {
+			const mode = filterSelect.value;
+			const modeLabel = mode === 'firewall' ? _('Firewall Log')
+				: mode === 'processing' ? _('Processing Log')
+				: _('All Logs');
+			if (totalMatched > 0) {
+				banner.setDefault('ok', _('Live log stream active (%s): showing %d SecBox log entries (auto-refreshes every 3s).').format(modeLabel, totalMatched));
+			} else {
+				banner.setDefault('muted', _('No matching SecBox log entries yet (%s) — events appear automatically when rules trigger or service runs.').format(modeLabel));
+			}
+		}
+
 		this._pollFn = pollFn;
 		poll.add(pollFn, 3);
 		pollFn();
 
 		return E('div', { 'class': 'cbi-map secbox-view' }, [
 			E('h2', { 'name': 'content' }, [_('Logs')]),
-			E('div', { 'class': 'cbi-map-descr' }, [
+			E('div', { 'class': 'cbi-map-descr', 'style': 'margin-bottom: 10px;' }, [
 				_('Real-time firewall block events and backend processing logs for the SecBox service.')
 			]),
+			banner.el,
 			E('div', { 'class': 'op-card' }, [
 				E('div', { 'class': 'op-card-head-row', 'style': 'flex-wrap: wrap;' }, [
 					E('div', { 'class': 'op-card-header' }, [

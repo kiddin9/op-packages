@@ -11,6 +11,10 @@ sshrec_marker=/usr/share/smartsafehub/recovery-pilot-v1
 sshrec_helper=/usr/lib/smartsafehub/recovery-pilot.sh
 sshrec_control=/usr/libexec/smartsafehub-recovery
 sshrec_hook=/lib/preinit/35_smartsafehub_recovery
+# AX3000Q uses a one-time token for stock failsafe instead of the pilot server.
+sshrec_q_marker=/usr/share/smartsafehub/ax3000q-recovery-v1
+sshrec_q_path=/.smartsafehub-failsafe.request
+sshrec_q_session="$sshrec_runtime/failsafe-session"
 
 # Preinit runs before the usual init scripts create the shared runtime directory.
 # Refuse a symlink, non-root owner or a group/world-writable parent; private
@@ -71,22 +75,43 @@ sshrec_read_request() {
 }
 
 sshrec_model_ok() {
-	local compatible board
+	local compatible board model="${1:-iptime,ax3000sm}"
 	board="$(cat /tmp/sysinfo/board_name 2>/dev/null)" || return 1
-	[ "$board" = iptime,ax3000sm ] || return 1
+	[ "$board" = "$model" ] || return 1
 	compatible="$(tr '\000' '\n' 2>/dev/null < /proc/device-tree/compatible)" || return 1
-	printf '%s\n' "$compatible" | grep -x 'iptime,ax3000sm' >/dev/null
+	printf '%s\n' "$compatible" | grep -Fx "$model" >/dev/null
 }
 
-sshrec_gate() {
-	local prefix="$1" file tool
-	sshrec_model_ok || return 1
-	[ -f "$prefix$sshrec_marker" ] && [ ! -L "$prefix$sshrec_marker" ] &&
-		[ "$(cat "$prefix$sshrec_marker" 2>/dev/null)" = 'pilot-v1' ] || return 1
+# Only the complete, known AX3000SM ROM set may differ after an APK update.
+sshrec_known_rom() {
+	local hash
+	hash="$(sha256sum "$1" 2>/dev/null)" || return 1
+	case "${1##*/}:${hash%% *}" in
+		recovery-pilot.sh:eb2f77e4ba0f77fef66b6ab52840ed491295867fd1a358135b16552d4be3e0ab) ;;
+		smartsafehub-recovery:989af1a1596da62291454b24d93c85ab724ea09f612941a324a4ce4e86f8b9fe) ;;
+		35_smartsafehub_recovery:0c23ed847193a6c6912f5c300f132cc7956e8c064091e5477b5f1dbf52158a52) ;;
+		*) return 1 ;;
+	esac
+}
+
+sshrec_gate() { sshrec_rom_gate "$1" iptime,ax3000sm "$sshrec_marker" pilot-v1; }
+sshrec_q_gate() { sshrec_rom_gate "$1" iptime,ax3000q "$sshrec_q_marker" ax3000q-recovery-v1; }
+
+sshrec_rom_gate() {
+	local prefix="$1" marker="$3" file tool mismatch=0
+	sshrec_model_ok "$2" || return 1
+	[ -f "$prefix$marker" ] && [ ! -L "$prefix$marker" ] &&
+		[ "$(cat "$prefix$marker" 2>/dev/null)" = "$4" ] || return 1
 	for file in "$sshrec_helper" "$sshrec_control" "$sshrec_hook"; do
 		[ -f "$prefix$file" ] && [ ! -L "$prefix$file" ] || return 1
-		[ -z "$prefix" ] || cmp -s "$prefix$file" "$file" || return 1
+		[ -z "$prefix" ] || cmp -s "$prefix$file" "$file" || mismatch=1
 	done
+	if [ "$mismatch" = 1 ]; then
+		[ "$2" = iptime,ax3000sm ] || return 1
+		for file in "$sshrec_helper" "$sshrec_control" "$sshrec_hook"; do
+			sshrec_known_rom "$prefix$file" || return 1
+		done
+	fi
 	for tool in /usr/sbin/dropbear /usr/bin/dropbearkey; do
 		[ -x "$prefix$tool" ] || return 1
 		[ -z "$prefix" ] || cmp -s "$prefix$tool" "$tool" || return 1
@@ -119,6 +144,33 @@ sshrec_geometry() {
 		[ "$(cat "${b}_2/type")" = dynamic ] &&
 		[ "$(cat "${b}_2/corrupted")" = 0 ] &&
 		[ "$(cat "${b}_2/upd_marker")" = 0 ]
+}
+
+# AX3000Q storage: <volume> <reserved LEBs>.
+sshrec_q_volume() {
+	local b="/sys/class/ubi/ubi0_$1"
+	[ "$(cat "$b/name" 2>/dev/null)" = rootfs_data ] &&
+		[ "$(cat "$b/reserved_ebs" 2>/dev/null)" = "$2" ] &&
+		[ "$(cat "$b/corrupted" 2>/dev/null)" = 0 ] &&
+		[ "$(cat "$b/upd_marker" 2>/dev/null)" = 0 ]
+}
+
+# The single writable overlay must have <reserved> LEBs with <available> free.
+# Factory can keep the volume IDs of an earlier sysupgrade; expanded storage is ID 2.
+sshrec_q_overlay() {
+	local dev
+	dev="$(awk '$2=="/overlay" { n++; if($3=="ubifs" && $4 ~ /^rw(,|$)/) dev=$1 }
+		END { if(n==1) print dev }' /proc/mounts)" || return 1
+	case "$dev:$1" in /dev/ubi0_2:767|/dev/ubi0_[023]:265) ;; *) return 1 ;; esac
+	sshrec_q_volume "${dev#/dev/ubi0_}" "$1" &&
+		[ "$(cat /sys/class/ubi/ubi0/avail_eraseblocks 2>/dev/null)" = "$2" ]
+}
+
+# One line, exactly the 32-digit session. Sets sshrec_session.
+sshrec_q_read() {
+	sshrec_regular "$1" 33 && IFS= read -r sshrec_session < "$1" &&
+		sshrec_session_valid "$sshrec_session" &&
+		printf '%s\n' "$sshrec_session" | cmp -s "$1" -
 }
 
 sshrec_mountinfo_safe() {

@@ -70,8 +70,7 @@ local orig_gsub_sig = table.concat({
 
 local normal_node_count = 0
 m:foreach("nodes", function(nd)
-	local np = nd.protocol or ""
-	if not np:find("^_") and ((nd.address and nd.address ~= "") or nd.hysteria2_realms == "1") then
+	if api.has_valid_node_endpoint(nd) then
 		normal_node_count = normal_node_count + 1
 	end
 end)

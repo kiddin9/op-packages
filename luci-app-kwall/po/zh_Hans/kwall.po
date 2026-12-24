@@ -4707,3 +4707,99 @@ msgstr "保存前实时校验当前 TLS、ECH、SPKI 公钥指纹、传输层或
 
 msgid "Remove"
 msgstr "移除"
+
+msgid "Group Strategy"
+msgstr "节点组策略"
+
+msgid "URLTest probes latency periodically to pick the fastest node; Fallback sends zero periodic probes and strictly stays on the primary node until real traffic fails."
+msgstr "URLTest 会定时主动测速并切换至最低延迟节点；Fallback（故障回退组）零定时探测流量，严格固定使用主节点，仅在实际流量连接失败时瞬时切至备选节点。"
+
+msgid "URLTest (Latency Auto-Select)"
+msgstr "URLTest（延迟自动优选）"
+
+msgid "Fallback (Ordered Failover · Zero Probe Traffic)"
+msgstr "Fallback（主备顺序回退 · 零探测流量）"
+
+msgid "Failure Blacklist Timeout"
+msgstr "故障拉黑冷却时间"
+
+msgid "Cooldown duration before a failed node is retried (e.g. 1m, 30s, 5m)."
+msgstr "失败节点临时拉黑的冷却时长，到期后自动恢复主节点尝试（如 1m、30s、5m）。"
+
+msgid "Leave blank on Cloudflare WARP / MASQUE to auto-select official endpoint."
+msgstr "使用 Cloudflare WARP / MASQUE 时可留空以自动分配官方接入端点。"
+
+msgid "WARP+ License Key"
+msgstr "WARP+ 授权密钥"
+
+msgid "Optional. Leave blank to auto-register a free Cloudflare WARP profile and cache it automatically."
+msgstr "可选。留空即可零配置自动注册免费 Cloudflare WARP 设备凭证并持久化缓存。"
+
+msgid "Optional existing WARP private key. Leave blank for zero-config auto-registration."
+msgstr "可选已有 WARP 私钥；留空则自动完成免密钥设备注册。"
+
+msgid "AmneziaWG Obfuscation"
+msgstr "AmneziaWG 协议混淆"
+
+msgid "Enable junk packet & handshake header obfuscation to bypass ISP WireGuard DPI blocking."
+msgstr "启用垃圾包填充与握手包头特征混淆，绕过运营商对 WireGuard / WARP 的 DPI 识别阻断。"
+
+msgid "Enable AmneziaWG v1.5/v2 packet padding and header obfuscation to defeat WireGuard protocol fingerprinting."
+msgstr "启用 AmneziaWG v1.5/v2 报文填充与魔术头混淆，彻底消除标准 WireGuard 协议指纹特征。"
+
+msgid "Optional. Leave blank to auto-register a free Cloudflare MASQUE profile and cache it automatically."
+msgstr "可选。留空即可零配置自动注册免费 Cloudflare MASQUE 设备凭证并持久化缓存。"
+
+msgid "Optional ECDSA/WireGuard private key. Leave blank for zero-config auto-registration."
+msgstr "可选已有 ECDSA/WireGuard 私钥；留空则自动完成免密钥设备注册。"
+
+msgid "Optional port range(s) such as 2000-2010,3000-3005. Can be used instead of or alongside single Port."
+msgstr "可选跳跃端口段（如 2000-2010,3000-3005），可替代单端口或与单端口同时启用。"
+
+msgid "Optional port range(s) such as 2000-2010,3000-3005."
+msgstr "可选监听端口段（如 2000-2010,3000-3005）。"
+
+msgid "Handshake Mode"
+msgstr "握手模式"
+
+msgid "Health Check"
+msgstr "连接健康检查"
+
+msgid "Bandwidth Limit"
+msgstr "总带宽限速"
+
+msgid "Optional total bidirectional speed cap with per-IP fair queueing (e.g. 50 mbps or 100 mbps). Leave blank for unlimited."
+msgstr "可选服务端双向总速率上限（内置按来源 IP 公平队列调度，例如 50 mbps 或 100 mbps）；留空不限速。"
+
+msgid "Max Concurrent Connections"
+msgstr "最大并发连接数"
+
+msgid "Optional active connection ceiling to protect router memory against connection floods. Leave blank for unlimited."
+msgstr "可选服务端全局活跃并发连接上限，防止异常连接洪泛耗尽路由器内存；留空不限制。"
+
+msgid "Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake. Supports domain or domain#method (wrong-sequence, wrong-checksum, wrong-ack, wrong-md5, wrong-timestamp). Automatically skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."
+msgstr "在真实 TLS 握手前发送携带白名单 SNI 的伪造 ClientHello 干扰包。支持填写「域名」或「域名#伪造方式」（wrong-sequence、wrong-checksum、wrong-ack、wrong-md5、wrong-timestamp），自动跳过 REALITY、QUIC、纯 IP 及链式节点；留空关闭。"
+
+msgid "Format: domain or domain#method (wrong-sequence / wrong-checksum / wrong-ack / wrong-md5 / wrong-timestamp)"
+msgstr "格式必须为：域名 或 域名#伪造方式（wrong-sequence / wrong-checksum / wrong-ack / wrong-md5 / wrong-timestamp）"
+
+msgid "DNS, FakeIP, and dynamic NFTSet caches flushed live without interrupting connections."
+msgstr "已在线热刷新 DNS、FakeIP 与动态防火墙集合缓存（零断流）。"
+
+msgid "Core in-use memory"
+msgstr "核心实时占用内存"
+
+msgid "No active connections matched."
+msgstr "暂无匹配的活跃连接。"
+
+msgid "Unified Delay (RTT without handshake)"
+msgstr "统一去握手延迟 (Unified Delay RTT)"
+
+msgid "Auto-detects subscription URLs, one-click client links (clash://, sing-box://, v2rayng://, xray://, sub://), share links, Base64, Clash YAML, Sing-Box JSON, or Xray JSON, and benchmarks nodes to connect to an optimal low-latency line automatically."
+msgstr "自动识别订阅地址、客户端一键链接（clash://、sing-box://、v2rayng://、xray://、sub://）、节点分享链接、Base64、Clash YAML、Sing-Box JSON 或原生 Xray JSON，并自动并发测速优选低延迟节点启动。"
+
+msgid "Importing & selecting optimal node…"
+msgstr "正在导入并智能优选节点…"
+
+msgid "Optimal node selected"
+msgstr "已智能优选接入"

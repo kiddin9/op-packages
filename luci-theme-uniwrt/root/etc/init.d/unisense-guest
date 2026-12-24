@@ -1,0 +1,181 @@
+#!/bin/sh /etc/rc.common
+#
+# The guest Wi-Fi a UniSense firewall set up here: a network of its own inside this
+# access point. Guests reach the Internet, and nothing else: not your network, not
+# this router, not each other. Nothing runs until there is one (network.usguest).
+#
+#   create <dns> <Mbit/s>   makes the network (dns: who answers names, "-" for this
+#                           router's own; Mbit/s: a limit for all guests together, 0: none)
+#   remove                  takes it away, once no Wi-Fi uses it
+#   purge                   takes it away together with its Wi-Fi: before this file goes
+#
+# It has a firewall table and an address service (dnsmasq) of its own, so it does not
+# matter whether this router's are switched off, as they are on many access points, and
+# neither is started or changed. The rules come first: without them there is no address
+# service, and this router's own firewall, where it runs, lets no guest through
+# (/usr/share/nftables.d/chain-pre: only packets these rules have marked). Routing rules
+# say the same once more, because "firewall stop" throws away everybody's rules.
+#
+# Copyright (C) 2026 ox1d3x3 — Apache-2.0
+
+START=19
+STOP=91
+USE_PROCD=1
+EXTRA_COMMANDS="create remove purge"
+EXTRA_HELP="	create	Make the guest network
+	remove	Take it away
+	purge	Take it away with the Wi-Fi that uses it"
+
+NET=usguest
+BR=br-usguest
+RUN="${UNISENSE_GUEST_RUN:-/var/run/unisense-guest}"
+DNS_PORT=5354
+HOME_NETS="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10"
+MARK=0x5553
+
+guest_log() { logger -t unisense-guest "$*"; }
+
+guest_rules() {
+	local net="$1" rate="$2" up="" down=""
+	if [ "$rate" -gt 0 ]; then
+		up="iifname \"$BR\" limit rate over $((rate * 125)) kbytes/second burst $((rate * 25 + 64)) kbytes drop"
+		down="oifname \"$BR\" limit rate over $((rate * 125)) kbytes/second burst $((rate * 25 + 64)) kbytes drop"
+	fi
+	cat <<-EOF
+	table inet unisense_guest
+	delete table inet unisense_guest
+	table inet unisense_guest {
+		chain guest_dns {
+			type nat hook prerouting priority dstnat - 5; policy accept;
+			iifname "$BR" meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 redirect to :$DNS_PORT
+		}
+		chain guest_in {
+			type filter hook input priority filter - 5; policy accept;
+			iifname != "$BR" accept
+			meta nfproto != ipv4 drop
+			udp sport 68 udp dport 67 meta mark set $MARK accept
+			ip daddr $net.1 meta l4proto { tcp, udp } th dport $DNS_PORT meta mark set $MARK accept
+			ip daddr $net.1 icmp type echo-request limit rate 20/second meta mark set $MARK accept
+			drop
+		}
+		chain guest_fwd {
+			type filter hook forward priority filter - 5; policy accept;
+			$down
+			oifname "$BR" ct state established,related accept
+			oifname "$BR" drop
+			iifname != "$BR" accept
+			meta nfproto != ipv4 drop
+			ip saddr != $net.0/24 drop
+			ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } reject with icmp type admin-prohibited
+			$up
+			meta mark set $MARK accept
+		}
+		chain guest_nat {
+			type nat hook postrouting priority srcnat - 5; policy accept;
+			ip saddr $net.0/24 oifname != "$BR" masquerade
+		}
+	}
+	EOF
+}
+
+start_service() {
+	local ip net rate dns user=root ask
+	ip="$(uci -q get network.$NET.ipaddr)" || return 0
+	net="${ip%.1}"; rate="$(uci -q get network.$NET.us_rate)"; dns="$(uci -q get network.$NET.us_dns)"
+	echo "$ip" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){2}\.1$' || { guest_log "network.$NET.ipaddr has to end in .1"; return 1; }
+	echo "$rate" | grep -qE '^[0-9]{1,4}$' || rate=0
+	mkdir -p "$RUN" /tmp/resolv.conf.d       # dnsmasq gives up when the folder is missing
+	if ! { guest_rules "$net" "$rate" > "$RUN/rules.nft" && nft -f "$RUN/rules.nft"; }; then
+		guest_log "the rules could not be loaded, so guests get no address"
+		return 1
+	fi
+	echo 1 > /proc/sys/net/ipv4/ip_forward
+	# this router's firewall reads its part when it starts: once more, if it was running before that part was here
+	if nft list chain inet fw4 forward >/dev/null 2>&1 && ! nft list chain inet fw4 forward | grep -q "$BR"; then
+		/etc/init.d/firewall reload >/dev/null 2>&1
+	fi
+	# not up yet (at boot): service_triggers starts this again
+	ip -4 addr show dev "$BR" 2>/dev/null | grep -q " $ip/" || return 0
+	grep -q '^dnsmasq:' /etc/passwd && user=dnsmasq
+	if echo "$dns" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; then ask="--no-resolv --server=$dns"; else ask="--resolv-file=/tmp/resolv.conf.d/resolv.conf.auto"; fi
+	procd_open_instance
+	procd_set_param command /usr/sbin/dnsmasq --keep-in-foreground --conf-file=/dev/null --port=$DNS_PORT --interface="$BR" --except-interface=lo --bind-dynamic \
+		--dhcp-range="$net.20,$net.250,255.255.255.0,1h" --dhcp-option="option:dns-server,$ip" --dhcp-leasefile="$RUN/leases" --dhcp-authoritative --no-ping \
+		--no-hosts --domain-needed --bogus-priv --cache-size=500 --pid-file="$RUN/pid" --user="$user" $ask
+	procd_set_param respawn
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_interface_trigger "interface.*" "$NET" /etc/init.d/unisense-guest start
+}
+
+create() {
+	local gw way net="" n
+	case "$1" in *[!0-9.]*|"") set -- "" "${2:-0}" ;; esac
+	case "${2:-0}" in *[!0-9]*|?????*) set -- "$1" 0 ;; esac
+	net="$(uci -q get network.$NET.ipaddr)"; net="${net%.1}"
+	if [ -z "$net" ]; then
+		# one this router knows no other way to than out
+		gw="$(ip -4 route show default | sed -n 's/^default via \([0-9.]*\) .*/\1/p' | head -n 1)"
+		for n in 172.30.77 172.29.77 192.168.187 10.187.77; do
+			way="$(ip -4 route get "$n.1" 2>/dev/null)"
+			case "$way" in ""|*" via ${gw:-none} "*) net="$n"; break ;; esac
+		done
+		[ -n "$net" ] || { guest_log "no free addresses for a guest network"; return 1; }
+	fi
+	uci -q batch <<-EOF
+		set network.${NET}_dev=device
+		set network.${NET}_dev.name=$BR
+		set network.${NET}_dev.type=bridge
+		set network.${NET}_dev.bridge_empty=1
+		set network.${NET}_dev.ipv6=0
+		set network.$NET=interface
+		set network.$NET.proto=static
+		set network.$NET.device=$BR
+		set network.$NET.ipaddr=$net.1
+		set network.$NET.netmask=255.255.255.0
+		set network.$NET.delegate=0
+		set network.$NET.us_dns=${1:--}
+		set network.$NET.us_rate=${2:-0}
+	EOF
+	n=0
+	for way in $HOME_NETS; do
+		n=$((n + 1))
+		uci -q batch <<-EOF
+			set network.${NET}_no$n=rule
+			set network.${NET}_no$n.in=$NET
+			set network.${NET}_no$n.dest=$way
+			set network.${NET}_no$n.action=prohibit
+			set network.${NET}_no$n.priority=$((900 + n))
+		EOF
+	done
+	uci -q commit network
+	[ "$(uci -q get network.$NET.ipaddr)" = "$net.1" ] || return 1
+	enable
+	start                              # the rules, before there is anybody; the address service follows
+	ubus call network reload           # when the network is up (service_triggers), or is up already
+}
+
+remove() {
+	local n
+	if uci -q show wireless | grep -qE "^wireless\.[^=]*\.network=(.* )?'?$NET'?( .*)?$"; then return 2; fi
+	stop
+	rm -rf "$RUN"
+	uci -q delete network.$NET
+	uci -q delete network.${NET}_dev
+	for n in 1 2 3 4; do uci -q delete network.${NET}_no$n; done
+	uci -q commit network
+	ubus call network reload
+	nft delete table inet unisense_guest 2>/dev/null
+	return 0
+}
+
+purge() {
+	local id
+	[ -n "$(uci -q get network.$NET)" ] || return 0
+	for id in $(uci -q show wireless | sed -nE "s/^wireless\.([^=.]*)\.network='?$NET'?\$/\1/p"); do uci -q delete "wireless.$id"; done
+	uci -q commit wireless
+	remove
+	"${UNISENSE_WIFI:-/sbin/wifi}" reload
+}

@@ -149,13 +149,18 @@ function o.cfgvalue(self, section)
 					btn.disabled = false;
 					var tip = document.getElementById('pw_flush_set_msg');
 					if (tip && x && x.status === 200) {
+						tip.textContent = "✓ " + ((data && data.mode === "hot") ? %q : %q);
 						tip.style.display = 'inline-flex';
-						setTimeout(function() { tip.style.display = 'none'; }, 3500);
+						setTimeout(function() { tip.style.display = 'none'; }, 3800);
 					}
 				});
 			};
 		</script>
-	]], set_title, translate("Rule cache cleared and service reloading in background."), api.url("flush_set"))
+	]], set_title,
+	translate("Rule cache cleared and service reloading in background."),
+	api.url("flush_set"),
+	translate("DNS, FakeIP, and dynamic NFTSet caches flushed live without interrupting connections."),
+	translate("Rule cache cleared and service reloading in background."))
 end
 
 o = s_global:taboption("adv", ListValue, "_dns_backend", translate("Filter Mode"),
@@ -616,10 +621,30 @@ if has_singbox then
 		translate("Split handshake into multiple TCP segments. Enhances obfuscation but adds latency; avoid enabling together with TLS Record Fragment unless debugging."))
 	o.default = 0
 
+	local is_sb_ext = api.is_singbox_extended()
 	o = s:option(Value, "tls_spoof", translate("TLS SNI Spoof"),
-		translate("Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."))
-	o.datatype = "hostname"
-	o.placeholder = "www.bing.com"
+		is_sb_ext and translate("Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake. Supports domain or domain#method (wrong-sequence, wrong-checksum, wrong-ack, wrong-md5, wrong-timestamp). Automatically skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable.")
+		or translate("Inject a forged ClientHello carrying a whitelisted SNI domain before the real TLS handshake (e.g. www.bing.com). Automatically uses the optimal wrong-sequence method and skips REALITY, QUIC, IP-only, or chained proxy nodes. Leave empty to disable."))
+	o.placeholder = is_sb_ext and "www.bing.com or www.bing.com#wrong-checksum" or "www.bing.com"
+	if is_sb_ext then
+		o:value("", translate("Disable"))
+		o:value("www.bing.com", "www.bing.com (wrong-sequence)")
+		o:value("www.bing.com#wrong-checksum", "www.bing.com#wrong-checksum")
+		o:value("www.bing.com#wrong-timestamp", "www.bing.com#wrong-timestamp")
+	end
+	o.validate = function(self, value)
+		value = api.trim(value or "")
+		if value == "" then return "" end
+		local util_sb = require "luci.kwall.util_sing-box"
+		local dom, method = util_sb.parse_tls_spoof_spec(value)
+		if not dom then
+			return nil, translate("Format: domain or domain#method (wrong-sequence / wrong-checksum / wrong-ack / wrong-md5 / wrong-timestamp)")
+		end
+		if method and is_sb_ext then
+			return dom .. "#" .. method
+		end
+		return dom
+	end
 end
 
 

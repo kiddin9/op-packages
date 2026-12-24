@@ -15,7 +15,8 @@ static void test_subscriptions(void)
 {
 	T_EQ_U64(rl_notify_sub_parse("quota"), RL_NS_QUOTA);
 	T_EQ_U64(rl_notify_sub_parse("nope"), 0);
-	T_EQ_U64(rl_notify_sub_of(RL_NE_DEVICE_OFFLINE), RL_NS_DEVICE_WATCH);
+	T_EQ_U64(rl_notify_sub_of(RL_NE_DEVICE_LEAVE), RL_NS_DEVICE_WATCH);
+	T_EQ_U64(rl_notify_sub_of(RL_NE_DEVICE_ARRIVE), RL_NS_DEVICE_WATCH);
 	T_EQ_U64(rl_notify_sub_of(RL_NE_OUTAGE), RL_NS_OUTAGE);
 	T_EQ_I64(rl_notify_type_parse("feishu"), RL_NT_FEISHU);
 	T_EQ_I64(rl_notify_type_parse("x"), -1);
@@ -28,6 +29,22 @@ static void test_format_single(void)
 	rl_notify_format(&e, 1, "家里", true, title, sizeof(title), body, sizeof(body));
 	T_EQ_STR(title, "新设备接入：iPhone");
 	T_EQ_STR(body, "192.168.1.23 · AA:BB:CC:DD:EE:01\n家里");
+
+	e = ev(RL_NE_DEVICE_ARRIVE, 0, "小明的手机");
+	rl_notify_format(&e, 1, "家里", true, title, sizeof(title), body, sizeof(body));
+	T_EQ_STR(title, "小明的手机 到家了");
+	T_EQ_STR(body, "192.168.1.23\n家里");
+
+	e = ev(RL_NE_DEVICE_LEAVE, 0, "小明的手机");
+	e.duration = 720;
+	rl_notify_format(&e, 1, "家里", true, title, sizeof(title), body, sizeof(body));
+	T_EQ_STR(title, "小明的手机 离家了");
+	T_EQ_STR(body, "已 12 分钟没有连接\n家里");
+
+	e = ev(RL_NE_DEVICE_ARRIVE, 0, "");
+	e.ip[0] = '\0';
+	rl_notify_format(&e, 1, "", false, title, sizeof(title), body, sizeof(body));
+	T_EQ_STR(title, "AA:BB:CC:DD:EE:01 arrived home");
 
 	e = ev(RL_NE_QUOTA_WARN, 0, "TV");
 	e.used = 85ull << 30;
@@ -52,10 +69,11 @@ static void test_format_single(void)
 static void test_format_merged_and_truncated(void)
 {
 	char title[64], body[512], tiny[24];
-	rl_notify_event e[2] = { ev(RL_NE_DEVICE_ONLINE, 0, "NAS"), ev(RL_NE_DEVICE_OFFLINE, 5, "iPad") };
+	rl_notify_event e[2] = { ev(RL_NE_DEVICE_ARRIVE, 0, "NAS"), ev(RL_NE_DEVICE_LEAVE, 5, "iPad") };
+	e[1].duration = 659;
 	rl_notify_format(e, 2, "Home", false, title, sizeof(title), body, sizeof(body));
 	T_EQ_STR(title, "Home: 2 notices");
-	T_EQ_STR(body, "NAS is online (192.168.1.23)\niPad went offline (192.168.1.23)");
+	T_EQ_STR(body, "NAS arrived home (192.168.1.23)\niPad left home (Not connected for 10 min)");
 	rl_notify_format(e, 2, "Home", false, title, sizeof(title), tiny, sizeof(tiny));
 	T_EQ_U64(strlen(tiny), sizeof(tiny) - 1);
 }

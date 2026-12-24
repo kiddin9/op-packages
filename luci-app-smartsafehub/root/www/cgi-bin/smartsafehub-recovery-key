@@ -14,8 +14,10 @@ deny() { reply '403 Forbidden' '{"error":"forbidden"}'; }
 case "${HTTP_HOST:-}" in 192.168.1.1|192.168.1.1:80) ;; *) deny ;; esac
 # Explicit protocol selection, not authentication. Keep all LAN1/key gates.
 [ "${QUERY_STRING:-}" = schema=1 ] || deny
+board="$(cat /tmp/sysinfo/board_name 2>/dev/null)" || deny
+case "$board" in iptime,ax3000sm|iptime,ax3000q) ;; *) deny ;; esac
 key="$(/usr/libexec/smartsafehub-recovery web-host-key 2>/dev/null)" || deny
 [ "${#key}" = 68 ] || deny
 case "$key" in AAAAC3NzaC1lZDI1NTE5AAAAI*) ;; *) deny ;; esac
 case "$key" in *[!A-Za-z0-9+/]*) deny ;; esac
-reply '200 OK' "{\"schema\":1,\"model\":\"iptime-ax3000sm\",\"publicKey\":\"$key\"}"
+reply '200 OK' "{\"schema\":1,\"model\":\"iptime-${board#iptime,}\",\"publicKey\":\"$key\"}"

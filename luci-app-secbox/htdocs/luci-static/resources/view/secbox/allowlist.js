@@ -1,9 +1,8 @@
 'use strict';
 'require dom';
 'require view';
-'require fs';
-'require ui';
 'require rpc';
+'require view.secbox.common as secboxCommon';
 
 if (!document.getElementById('secbox-theme-css')) {
 	document.head.appendChild(E('link', {
@@ -17,7 +16,6 @@ if (!document.getElementById('secbox-theme-css')) {
 const callListRules = rpc.declare({ object: 'luci.secbox', method: 'list_rules', params: ['list', 'kind', 'page', 'limit', 'search'], expect: {} });
 const callAddRule = rpc.declare({ object: 'luci.secbox', method: 'add_rule', params: ['list', 'value', 'comment'], expect: {} });
 const callDelRule = rpc.declare({ object: 'luci.secbox', method: 'del_rule', params: ['list', 'value'], expect: {} });
-const callRefreshDdns = rpc.declare({ object: 'luci.secbox', method: 'refresh_ddns', expect: {} });
 
 const domainRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
 
@@ -40,6 +38,26 @@ return view.extend({
 		this.data = (loaded && loaded[1]) || { total: 0, items: [], uplinks: [] };
 		const self = this;
 		const mainContainer = E('div', { 'class': 'cbi-map secbox-view secbox-view-split' });
+		const banner = secboxCommon.createPageBanner('margin: 10px 0 0 0;');
+
+		function updatePageBanner(statusInfo) {
+			const domCnt = self.ddnsData.total || 0;
+			const staticCnt = self.data.total || 0;
+			const uplinkCnt = Array.isArray(self.data.uplinks) ? self.data.uplinks.length : 0;
+			if (statusInfo && statusInfo.status === 'active') {
+				banner.setDefault('ok', _('Allowlist active: %d domain(s), %d static rule(s), and %d protected WAN uplink(s) — allowlist always overrides all block rules.').format(domCnt, staticCnt, uplinkCnt));
+			} else if (statusInfo && statusInfo.status === 'disabled') {
+				banner.setDefault('muted', _('Service is stopped: %d domain(s) and %d static rule(s) saved; they will take effect once SecBox is started.').format(domCnt, staticCnt));
+			} else {
+				banner.setDefault('info', _('Allowlist rules (%d domain(s), %d static) always take highest priority over blocklists and threat feeds.').format(domCnt, staticCnt));
+			}
+		}
+		let lastStatusInfo = null;
+		L.resolveDefault(secboxCommon.callStatus(), null).then(function (st) {
+			lastStatusInfo = st;
+			updatePageBanner(st);
+		});
+		updatePageBanner(null);
 
 		function fetchAll(p) {
 			self.page = p || 1;
@@ -49,16 +67,35 @@ return view.extend({
 			]).then(function (res) {
 				self.ddnsData = res[0] || { total: 0, items: [] };
 				self.data = res[1] || { total: 0, items: [], uplinks: [] };
+				updatePageBanner(lastStatusInfo);
 				renderContainer();
 			});
+		}
+
+		function scheduleAsyncResolveRefresh(domName, attempt) {
+			if (attempt > 4) return;
+			setTimeout(function () {
+				if (!document.body.contains(mainContainer)) return;
+				callListRules('allowlist', 'domain', 1, 200, '').then(function (res) {
+					if (!document.body.contains(mainContainer)) return;
+					self.ddnsData = res || { total: 0, items: [] };
+					renderContainer();
+					const found = (self.ddnsData.items || []).find(it => (it.value || '').toLowerCase() === domName.toLowerCase());
+					const hasIps = found && ((found.resolved?.v4?.length || 0) > 0 || (found.resolved?.v6?.length || 0) > 0);
+					if (found && !hasIps) {
+						scheduleAsyncResolveRefresh(domName, attempt + 1);
+					}
+				}).catch(() => {});
+			}, attempt === 1 ? 450 : 1000);
 		}
 
 		function renderHeaderSection() {
 			return E('div', { 'class': 'secbox-panel' }, [
 				E('h2', { 'name': 'content' }, [_('SecBox Allowlist')]),
-				E('div', { 'class': 'cbi-map-descr' }, [
+				E('div', { 'class': 'cbi-map-descr', 'style': 'margin-bottom: 0;' }, [
 					_('Manage trusted domains (incl. DDNS), local devices, and subnets that will never be blocked by SecBox.')
-				])
+				]),
+				banner.el
 			]);
 		}
 
@@ -81,7 +118,7 @@ return view.extend({
 				const val = domInput.value.trim();
 				const cmt = cmtInput.value.trim();
 				if (!val || !domainRegex.test(val)) {
-					ui.addNotification(null, E('p', _('Please enter a valid domain name (e.g. home.example.com).')), 'warning');
+					banner.flash('warn', _('Please enter a valid domain name (e.g. home.example.com).'));
 					domInput.focus();
 					return;
 				}
@@ -89,10 +126,12 @@ return view.extend({
 					if (res && res.ok) {
 						domInput.value = '';
 						cmtInput.value = '';
-						ui.addNotification(null, E('p', _('Added domain "%s" to allowlist.').format(val)), 'info');
-						return callRefreshDdns().then(() => fetchAll(self.page));
+						banner.flash('ok', _('Added domain "%s" to allowlist.').format(val));
+						return fetchAll(self.page).then(function () {
+							if (res.pending) scheduleAsyncResolveRefresh(val, 1);
+						});
 					}
-					ui.addNotification(null, E('p', res?.error || _('Invalid format or duplicate entry.')), 'error');
+					banner.flash('err', res?.error || _('Invalid format or duplicate entry.'));
 				});
 			}
 
@@ -203,7 +242,7 @@ return view.extend({
 				const val = valInput.value.trim();
 				const cmt = commentInput.value.trim();
 				if (!val) {
-					ui.addNotification(null, E('p', _('Please specify a valid IP, CIDR, Domain or MAC address.')), 'warning');
+					banner.flash('warn', _('Please specify a valid IP, CIDR, Domain or MAC address.'));
 					valInput.focus();
 					return;
 				}
@@ -212,13 +251,15 @@ return view.extend({
 						valInput.value = '';
 						commentInput.value = '';
 						if (domainRegex.test(val)) {
-							ui.addNotification(null, E('p', _('Added domain "%s" to allowlist.').format(val)), 'info');
-							return callRefreshDdns().then(() => fetchAll(1));
+							banner.flash('ok', _('Added domain "%s" to allowlist.').format(val));
+							return fetchAll(1).then(function () {
+								if (res.pending) scheduleAsyncResolveRefresh(val, 1);
+							});
 						}
-						ui.addNotification(null, E('p', _('Added "%s" to allowlist and reloaded.').format(val)), 'info');
+						banner.flash('ok', _('Added "%s" to allowlist and reloaded.').format(val));
 						return fetchAll(1);
 					}
-					ui.addNotification(null, E('p', res?.error || _('Invalid format or duplicate entry.')), 'error');
+					banner.flash('err', res?.error || _('Invalid format or duplicate entry.'));
 				});
 			}
 

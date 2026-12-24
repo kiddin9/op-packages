@@ -79,6 +79,9 @@ typedef struct {
 	rl_mac mac;
 	bool trusted; /* known device (WF-3) */
 	bool watch;   /* report when it comes and goes */
+	bool arrive;  /* watch and option arrive (default on): a notice when it comes home */
+	bool leave;   /* watch and option leave (default on): a notice when it left */
+	int leave_after; /* seconds unseen before it counts as gone (option leave_after) */
 } rl_devflag;
 
 void rl_config_defaults(rl_config *c);

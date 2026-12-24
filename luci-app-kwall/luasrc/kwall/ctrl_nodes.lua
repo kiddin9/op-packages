@@ -561,7 +561,18 @@ local function subscribe_status()
 		running = false
 	end
 	local log_txt = fs.readfile(sub_log_file) or ""
-	http_write_json({ running = running, status = state, log = log_txt })
+	local qs_info = nil
+	if not running and (state == "ok" or state == "warn") then
+		local qs_path = api.CACHE_PATH .. "/quickstart_last.json"
+		if fs.access(qs_path) then
+			local ok_q, parsed_q = pcall(jsonParse, fs.readfile(qs_path) or "")
+			if ok_q and type(parsed_q) == "table" and (os.time() - (tonumber(parsed_q.ts) or 0)) <= 120 then
+				qs_info = parsed_q
+			end
+			api.remove(qs_path)
+		end
+	end
+	http_write_json({ running = running, status = state, log = log_txt, quickstart = qs_info })
 end
 
 local function subscribe_manual()
@@ -653,24 +664,36 @@ local function ensure_default_global_node()
 	if cur ~= "" and uci_get(cur) then
 		return cur
 	end
-	local first_norm = api.get_first_normal_node()
+	local first_norm = api.select_optimal_quickstart_node()
 	if first_norm then
 		uci_set("@global[0]", "node", first_norm[".name"])
+		api.arm_quickstart_calibration(first_norm[".name"])
 		ensure_normal_dns_mode()
 		return first_norm[".name"]
 	end
 	return ""
 end
 
-local function select_first_usable_global_node()
-	local first_norm = api.get_first_normal_node()
-	if first_norm then
-		if uci_get("@global[0]", "node") ~= first_norm[".name"] then
-			uci_set("@global[0]", "node", first_norm[".name"])
+local function select_first_usable_global_node(prefer_groups)
+	local cur_nid = uci_get("@global[0]", "node") or ""
+	local cur_sec = (cur_nid ~= "") and uci_get(cur_nid) or nil
+	if cur_sec and (cur_sec.protocol == "_shunt" or cur_sec.protocol == "_urltest") then
+		local any_norm = api.get_first_normal_node(nil, prefer_groups)
+		if any_norm then
+			ensure_normal_dns_mode()
+			return cur_sec, nil, { total = 1, mode = "virtual" }
+		end
+		return nil
+	end
+	local best_norm, best_rtt, stats = api.select_optimal_quickstart_node(nil, prefer_groups)
+	if best_norm then
+		if cur_nid ~= best_norm[".name"] then
+			uci_set("@global[0]", "node", best_norm[".name"])
 			uci_set("@global[0]", "flush_set", "1")
 		end
+		api.arm_quickstart_calibration(best_norm[".name"])
 		ensure_normal_dns_mode()
-		return first_norm
+		return best_norm, best_rtt, stats
 	end
 	return nil
 end
@@ -680,7 +703,7 @@ local function quick_toggle()
 	if act == "start" then
 		local normal_count = 0
 		uci_foreach("nodes", function(n)
-			if not (n.protocol and n.protocol:find("^_")) and ((n.address and n.address ~= "") or n.hysteria2_realms == "1") then
+			if api.has_valid_node_endpoint(n) then
 				normal_count = normal_count + 1
 			end
 		end)
@@ -841,7 +864,7 @@ local function quick_setup()
 
 	local before_count = 0
 	uci_foreach("nodes", function(n)
-		if not (n.protocol and n.protocol:find("^_")) and ((n.address and n.address ~= "") or n.hysteria2_realms == "1") then
+		if api.has_valid_node_endpoint(n) then
 			before_count = before_count + 1
 		end
 	end)
@@ -852,7 +875,7 @@ local function quick_setup()
 	uci:load(c_config)
 	local after_count = 0
 	uci_foreach("nodes", function(n)
-		if not (n.protocol and n.protocol:find("^_")) and ((n.address and n.address ~= "") or n.hysteria2_realms == "1") then
+		if api.has_valid_node_endpoint(n) then
 			after_count = after_count + 1
 		end
 	end)
@@ -861,15 +884,25 @@ local function quick_setup()
 		return
 	end
 	if auto_start then
-		local first_norm = select_first_usable_global_node()
+		local pref_grps = (grp ~= "default") and { [grp:lower()] = true } or nil
+		local first_norm, best_rtt, qs_stats = select_first_usable_global_node(pref_grps)
 		if not first_norm then
 			http_write_json_error({ message = i18n.translate("No valid nodes were parsed from the input. Please check the link format.") })
 			return
 		end
+		local added_cnt = after_count - before_count
+		local chosen_lbl = first_norm.remarks or first_norm.address or first_norm[".name"]
 		uci_set("@global[0]", "enabled", "1")
 		uci_save(true, true)
 		luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
-		http_write_json_ok({ mode = "links", redirect = api.url("settings") })
+		http_write_json_ok({
+			mode = "links",
+			redirect = api.url("settings"),
+			imported_count = added_cnt,
+			selected_node = chosen_lbl,
+			selected_rtt = best_rtt or 0,
+			total_pool = (qs_stats and qs_stats.total) or added_cnt,
+		})
 	else
 		uci_save(true, true)
 		local list_url = api.url("node_list") .. (grp ~= "default" and ("?group=" .. api.UrlEncode(grp)) or "")
@@ -901,7 +934,7 @@ local function node_overview_data()
 
 	uci_foreach("nodes", function(nd)
 		local proto = nd.protocol or ""
-		if not proto:find("^_") and ((nd.address and nd.address ~= "") or nd.hysteria2_realms == "1") then
+		if api.has_valid_node_endpoint(nd) then
 			total_normal = total_normal + 1
 			local grp = (nd.group and nd.group ~= "") and nd.group:lower() or "default"
 			local gs = group_stats[grp]
@@ -1057,6 +1090,10 @@ local function preview_node_outbound()
 						ob[k] = nil
 					end
 				end
+				if ob.type == "wireguard" or ob.type == "warp" or ob.type == "masque-client" then
+					local eps = util_sb.extract_endpoints({ ob }, {})
+					if eps and eps[1] then return eps[1] end
+				end
 			end
 			return ob
 		end
@@ -1092,8 +1129,7 @@ local function calc_node_conn_fingerprint(n)
 	if proto == "" or proto:sub(1, 1) == "_" then return nil end
 	if n.chain_proxy and n.chain_proxy ~= "" and n.chain_proxy ~= "0" then return nil end
 	local addr = api.trim(tostring(n.address or "")):lower()
-	local port = api.trim(tostring(n.port or n.hysteria2_hop or n.hysteria_hop or ""))
-	if addr == "" and n.hysteria2_realms ~= "1" then return nil end
+	if addr == "" and not api.is_auto_endpoint_node(n) then return nil end
 
 	local keys = {}
 	for k, v in pairs(n) do
@@ -1402,8 +1438,13 @@ local function smart_import()
 	local converted_links = ""
 	local skipped = {}
 
-	if text:sub(1, 1) == "{" then
-		format_label = "Sing-Box JSON"
+	if text:sub(1, 1) == "{" or text:sub(1, 1) == "[" then
+		if csc_env.detect_structured_sub_format then
+			local det_lbl = csc_env.detect_structured_sub_format(text)
+			format_label = det_lbl or "JSON"
+		else
+			format_label = "Sing-Box JSON"
+		end
 	elseif text:find("proxies:%s*[\r\n]") or text:find("^proxies:") or text:find("proxy%-providers:") then
 		format_label = "Clash YAML"
 	end
@@ -1601,31 +1642,17 @@ local function test_chain_proxy()
 					if type(k) == "string" and k:sub(1, 1) == "_" then ob[k] = nil end
 				end
 				if detour_tag then ob.detour = detour_tag end
-				if ob.type == "wireguard" then
-					endpoints[#endpoints + 1] = {
-						type = "wireguard",
-						tag = ob.tag,
-						mtu = ob.mtu,
-						address = ob.local_address,
-						private_key = ob.private_key,
-						detour = ob.detour,
-						domain_resolver = (not api.is_ip(ob.server or "")) and "dns_direct" or nil,
-						peers = {{
-							address = ob.server,
-							port = ob.server_port,
-							public_key = ob.peer_public_key,
-							pre_shared_key = ob.pre_shared_key,
-							allowed_ips = { "0.0.0.0/0", "::/0" },
-							persistent_keepalive_interval = ob.persistent_keepalive_interval,
-							reserved = ob.reserved,
-						}},
-					}
+				local host_chk = ob.server or ob.address
+				if host_chk and host_chk ~= "" and not api.is_ip(host_chk) and not ob.detour then
+					ob.domain_resolver = "dns_direct"
 				else
-					if ob.server and not api.is_ip(ob.server) and not ob.detour then
-						ob.domain_resolver = "dns_direct"
-					end
-					outbounds[#outbounds + 1] = ob
+					ob.domain_resolver = nil
 				end
+				if ob.type == "masque" and api.is_singbox_extended() and ob.detour and ob.detour ~= "direct" then
+					ob.profile = ob.profile or {}
+					ob.profile.detour = ob.detour
+				end
+				outbounds[#outbounds + 1] = ob
 			end
 
 			if cp == "1" and hop_node then
@@ -1637,9 +1664,23 @@ local function test_chain_proxy()
 			else
 				push_sb_ob(node_tbl, main_tag, nil)
 			end
+			local need_warp_db, need_masque_db = false, false
+			for _, ob in ipairs(outbounds) do
+				if ob.type == "warp" then need_warp_db = true end
+				if ob.type == "masque" and api.is_singbox_extended() then need_masque_db = true end
+			end
+			util_sb.extract_endpoints(outbounds, endpoints)
 			outbounds[#outbounds + 1] = { type = "direct", tag = "direct" }
 
 			local dir_dns = (uci_get("@global[0]", "direct_dns") or "223.5.5.5"):match("^([^:%s,]+)") or "223.5.5.5"
+			local exp_cfg = (need_warp_db or need_masque_db) and {
+				cache_file = {
+					enabled = true,
+					path = "/tmp/kwl_chaintest_" .. test_id .. ".db",
+					store_warp_config = need_warp_db or nil,
+					store_masque_config = need_masque_db or nil,
+				}
+			} or nil
 			local full_cfg = {
 				log = { level = "error" },
 				dns = {
@@ -1653,6 +1694,7 @@ local function test_chain_proxy()
 				},
 				outbounds = outbounds,
 				endpoints = (#endpoints > 0) and endpoints or nil,
+				experimental = exp_cfg,
 				route = { final = main_tag },
 			}
 			return jsonStringify(full_cfg)
@@ -1713,6 +1755,7 @@ local function test_chain_proxy()
 	-- Cleanup ephemeral core process & config file unconditionally
 	luci.sys.call("busybox pgrep -af " .. util.shellquote(test_id) .. " | awk '{print $1}' | xargs -r kill -9 >/dev/null 2>&1")
 	api.remove(cfg_file)
+	api.remove("/tmp/kwl_chaintest_" .. test_id .. ".db")
 
 	if not ready then
 		http_write_json({ ok = false, chain = chain_desc, message = i18n.translate("Temporary core failed to start; check TLS / protocol / port fields.") })

@@ -12,10 +12,7 @@
 				"luci.secbox": [
 					"start",
 					"stop",
-					"restart",
-					"reload",
 					"reload_local",
-					"refresh_ddns",
 					"add_rule",
 					"del_rule"
 				]
@@ -31,9 +28,17 @@
 		},
 		"read": {
 			"file": {
-				"/etc/secbox/*": [
+				"/etc/secbox/secbox.custom.feeds": [
 					"read",
-					"list"
+					"stat"
+				],
+				"/etc/secbox/secbox.feeds": [
+					"read",
+					"stat"
+				],
+				"/etc/secbox/secbox.countries": [
+					"read",
+					"stat"
 				]
 			},
 			"ubus": {

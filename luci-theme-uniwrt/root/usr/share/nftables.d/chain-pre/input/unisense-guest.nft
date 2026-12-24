@@ -1,0 +1,2 @@
+# UniSense guest Wi-Fi: what its own rules (/etc/init.d/unisense-guest) let through. Nothing else sets this mark
+iifname "br-usguest" meta mark 0x5553 accept comment "UniSense guest Wi-Fi"

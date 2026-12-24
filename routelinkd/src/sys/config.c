@@ -5,6 +5,7 @@
 #include <syslog.h>
 #include <uci.h>
 
+#include "core/devtab.h"
 #include "core/util.h"
 #include "sys/config.h"
 
@@ -390,6 +391,9 @@ size_t rl_config_devices(rl_devflag **out)
 			}
 			f->trusted = get_bool(ctx, s, "trusted", false);
 			f->watch = get_bool(ctx, s, "watch", false);
+			f->arrive = f->watch && get_bool(ctx, s, "arrive", true);
+			f->leave = f->watch && get_bool(ctx, s, "leave", true);
+			f->leave_after = clamp(get_int(ctx, s, "leave_after", RL_AWAY_AFTER), RL_OFFLINE_AFTER, 86400);
 		}
 	}
 	uci_free_context(ctx);

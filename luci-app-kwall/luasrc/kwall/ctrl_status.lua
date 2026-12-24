@@ -801,6 +801,69 @@ local function ping_node()
 	http_write_json(e)
 end
 
+local function try_live_clash_node_delay(id)
+	if not id or id == "" then return nil end
+	if uci_get("@global[0]", "enabled") ~= "1" or api.get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then
+		return nil
+	end
+	local api_port = api.get_cache_var("CLASH_API_PORT")
+	if not api_port or api_port == "" then return nil end
+	local nsec = uci_get(id)
+	if type(nsec) ~= "table" or nsec[".type"] ~= "nodes" then return nil end
+	local proto = tostring(nsec.protocol or "")
+	if proto == "" or proto:sub(1, 1) == "_" then return nil end
+	if nsec.chain_proxy == "1" or nsec.chain_proxy == "2" then return nil end
+
+	local run_cfg = "/tmp/etc/kwall/acl/default/global.json"
+	local run_mt = fs.stat(run_cfg, "mtime") or 0
+	if run_mt <= 0 then return nil end
+	local cfg_mt = math.max(fs.stat("/etc/config/kwall", "mtime") or 0, fs.stat("/tmp/.uci/kwall", "mtime") or 0)
+	if cfg_mt > run_mt then
+		return nil
+	end
+
+	local parsed = jsonParse(fs.readfile(run_cfg) or "")
+	if type(parsed) ~= "table" or type(parsed.outbounds) ~= "table" then
+		return nil
+	end
+	local cand_map = {
+		["spl-" .. id] = 1,
+		["kwl-fo-" .. id] = 2,
+		["kwl-live-" .. id] = 3,
+		["ut-" .. id] = 4,
+		[id] = 5,
+	}
+	local matched_tag, best_prio = nil, 99
+	for _, ob in ipairs(parsed.outbounds) do
+		if type(ob) == "table" and type(ob.tag) == "string" and ob.type ~= "selector" and ob.type ~= "urltest" and ob.type ~= "fallback" then
+			local base_tag = ob.tag:match("^([^:]+)") or ob.tag
+			local p = cand_map[ob.tag] or cand_map[base_tag]
+			if p and p < best_prio and (not ob.detour or ob.detour == "direct") then
+				matched_tag = ob.tag
+				best_prio = p
+			end
+		end
+	end
+	if not matched_tag then return nil end
+
+	local probe_u = api.get_probe_url() or "https://www.gstatic.com/generate_204"
+	if probe_u:sub(1, 7) == "http://" then
+		probe_u = "https://" .. probe_u:sub(8)
+	end
+	local res, code = clash_api_request(
+		"GET",
+		"/proxies/" .. util.urlencode(matched_tag) .. "/delay?timeout=4500&url=" .. util.urlencode(probe_u),
+		nil,
+		6
+	)
+	if code == 200 and type(res) == "table" and tonumber(res.delay) and tonumber(res.delay) > 0 then
+		return { ok = true, delay = tonumber(res.delay) }
+	elseif code == 503 or code == 504 then
+		return { ok = false, timeout = true }
+	end
+	return nil
+end
+
 local function urltest_node()
 	local index = http.formvalue("index")
 	local id = http.formvalue("id")
@@ -813,6 +876,16 @@ local function urltest_node()
 			http_write_json(e)
 			return
 		end
+	end
+	local live_res = try_live_clash_node_delay(id)
+	if live_res then
+		if live_res.ok and live_res.delay then
+			e.http_code = 204
+			e.use_time = string.format("%.2f", live_res.delay)
+			e.unified_delay = true
+		end
+		http_write_json(e)
+		return
 	end
 	local result = luci.sys.exec("/usr/share/kwall/test.sh url_test_node " .. util.shellquote(id or ""))
 	local code, pretransfer, starttransfer = result:match("^%s*(%d+):([%d%.]+):([%d%.]+)%s*$")

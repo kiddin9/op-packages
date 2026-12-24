@@ -170,7 +170,7 @@ html[data-pw-dark="1"] .pw-sub-status-text.is-error { color: #f87171; }
 		if (/失败|发生错误|异常中断|无法|未获取到可用|请求跳过|校验不一致/.test(msg)) return "pw-sub-msg-err";
 		if (/没有变化|无需更新|版本一致/.test(msg)) return "pw-sub-msg-muted";
 		if (/丢弃|跳过|内容为空/.test(msg)) return "pw-sub-msg-warn";
-		if (/订阅完毕|规则更新完毕|更新成功|下载成功|成功解析|已自动开启|更新【|刷新订阅/.test(msg)) return "pw-sub-msg-ok";
+		if (/订阅完毕|规则更新完毕|更新成功|下载成功|成功解析|已自动开启|智能择优|更新【|刷新订阅/.test(msg)) return "pw-sub-msg-ok";
 		return "pw-sub-msg-info";
 	}
 
@@ -340,6 +340,9 @@ html[data-pw-dark="1"] .pw-sub-status-text.is-error { color: #f87171; }
 			if (res && res.running === false && res.status !== "idle") {
 				isFinished = true;
 				lastFinalStatus = res.status || "";
+				if (res.quickstart && res.quickstart.node) {
+					try { sessionStorage.setItem("kwall_qs_toast", JSON.stringify(res.quickstart)); } catch (e) {}
+				}
 				dom.spinner.style.display = "none";
 				if (res.status === "error") {
 					dom.goBtn.style.display = (activeOpts && (activeOpts.autoRedirect === false || activeOpts.hideGoOnError)) ? "none" : "inline-block";

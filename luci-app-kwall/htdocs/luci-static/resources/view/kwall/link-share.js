@@ -750,6 +750,12 @@
 			params += opt.query("reserved", dom_prefix + "wireguard_reserved");
 			params += opt.query("mtu", dom_prefix + "wireguard_mtu");
 			params += opt.query("persistent-keepalive", dom_prefix + "wireguard_keepAlive");
+			if (opt.get(dom_prefix + "wireguard_amnezia")?.checked) {
+				params += "&awg=1";
+				["jc","jmin","jmax","s1","s2","s3","s4","h1","h2","h3","h4","i1"].forEach(function(k) {
+					params += opt.query(k, dom_prefix + "amnezia_" + k);
+				});
+			}
 
 			params += "#" + encodeURIComponent(v_alias.value);
 			if (params[0] == "&") {
@@ -802,34 +808,77 @@
 			url += "#" + encodeURIComponent(v_alias.value);
 		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "masque") {
 			protocol = "masque";
-			var v_username = opt.get(dom_prefix + "username");
-			var v_password = opt.get(dom_prefix + "password");
-			var v_port = opt.get(dom_prefix + "port");
-			url = _address + ":" + v_port.value;
-			var params = "security=tls&type=masque";
-			if (v_username.value || v_password.value) {
-				url = encodeURIComponent(v_username.value) + ":" + encodeURIComponent(v_password.value) + "@" + url;
-			}
-			params += opt.query("path", dom_prefix + "masque_path");
-			params += opt.query("sni", dom_prefix + "tls_serverName");
-			params += opt.query("pcs", dom_prefix + "tls_pinSHA256");
-			params += "&alpn=h3";
-			params += opt.query("insecure", dom_prefix + "tls_allowInsecure");
-			params += opt.query("disable_sni", dom_prefix + "tls_disable_sni");
-			if (opt.get(dom_prefix + "ech")?.checked) {
-				params += opt.query("ech", dom_prefix + "ech_config");
-			}
-			var headers = {};
-			var user_agent = opt.get(dom_prefix + "user_agent")?.value || "";
+			var v_mnet = opt.get(dom_prefix + "masque_network");
+			if (v_mnet) {
+				var v_mpk = opt.get(dom_prefix + "masque_private_key")?.value || "";
+				var v_mport = opt.get(dom_prefix + "port")?.value || "";
+				var m_host = _address || "auto";
+				url = (v_mpk ? (encodeURIComponent(v_mpk) + "@") : "") + m_host + ((m_host !== "auto" && v_mport) ? (":" + v_mport) : "");
+				var params = "network=" + encodeURIComponent(v_mnet.value || "h3");
+				params += opt.query("license", dom_prefix + "masque_license");
+				params += opt.query("sni", dom_prefix + "tls_serverName");
+				params += opt.query("insecure", dom_prefix + "tls_allowInsecure");
+				url += "?" + params + "#" + encodeURIComponent(v_alias.value);
+			} else {
+				var v_username = opt.get(dom_prefix + "username");
+				var v_password = opt.get(dom_prefix + "password");
+				var v_port = opt.get(dom_prefix + "port");
+				url = _address + ":" + v_port.value;
+				var params = "security=tls&type=masque";
+				if (v_username?.value || v_password?.value) {
+					url = encodeURIComponent(v_username?.value || "") + ":" + encodeURIComponent(v_password?.value || "") + "@" + url;
+				}
+				params += opt.query("path", dom_prefix + "masque_path");
+				params += opt.query("sni", dom_prefix + "tls_serverName");
+				params += opt.query("pcs", dom_prefix + "tls_pinSHA256");
+				params += "&alpn=h3";
+				params += opt.query("insecure", dom_prefix + "tls_allowInsecure");
+				params += opt.query("disable_sni", dom_prefix + "tls_disable_sni");
+				if (opt.get(dom_prefix + "ech")?.checked) {
+					params += opt.query("ech", dom_prefix + "ech_config");
+				}
+				var headers = {};
+				var user_agent = opt.get(dom_prefix + "user_agent")?.value || "";
 			if (user_agent) headers["user-agent"] = user_agent;
-			for (var line of (opt.get(dom_prefix + "masque_headers")?.value || "").split(/[\r\n]+/)) {
-				var index = line.indexOf(':');
-				if (index > 0) headers[line.substr(0, index).trim().toLowerCase()] = line.substr(index + 1).trim();
+				for (var line of (opt.get(dom_prefix + "masque_headers")?.value || "").split(/[\r\n]+/)) {
+					var index = line.indexOf(':');
+					if (index > 0) headers[line.substr(0, index).trim().toLowerCase()] = line.substr(index + 1).trim();
+				}
+				if (Object.keys(headers).length) {
+					params += "&headers=" + encodeURIComponent(JSON.stringify(headers));
+				}
+				url += "?" + params + "#" + encodeURIComponent(v_alias.value);
 			}
-			if (Object.keys(headers).length) {
-				params += "&headers=" + encodeURIComponent(JSON.stringify(headers));
+		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "warp") {
+			protocol = "warp";
+			var v_wpk = opt.get(dom_prefix + "warp_private_key")?.value || "";
+			var v_wport = opt.get(dom_prefix + "port")?.value || "";
+			var w_host = _address || "auto";
+			url = (v_wpk ? (encodeURIComponent(v_wpk) + "@") : "") + w_host + ((w_host !== "auto" && v_wport) ? (":" + v_wport) : "");
+			var params = "";
+			params += opt.query("license", dom_prefix + "warp_license");
+			params += opt.query("keepalive", dom_prefix + "wireguard_keepAlive");
+			if (opt.get(dom_prefix + "warp_amnezia")?.checked) {
+				params += "&awg=1";
+				["jc","jmin","jmax","i1"].forEach(function(k) {
+					params += opt.query(k, dom_prefix + "amnezia_" + k);
+				});
 			}
-			url += "?" + params + "#" + encodeURIComponent(v_alias.value);
+			if (params) url += "?" + params.substring(1);
+			url += "#" + encodeURIComponent(v_alias.value);
+		} else if ((v_type === "sing-box") && opt.get(dom_prefix + "protocol").value === "mieru") {
+			protocol = "mieru";
+			var v_mu = opt.get(dom_prefix + "username")?.value || "";
+			var v_mp = opt.get(dom_prefix + "password")?.value || "";
+			var v_prt = opt.get(dom_prefix + "port")?.value || "443";
+			url = encodeURIComponent(v_mu) + ":" + encodeURIComponent(v_mp) + "@" + _address + ":" + v_prt;
+			var params = "";
+			params += opt.query("transport", dom_prefix + "mieru_transport");
+			params += opt.query("port-range", dom_prefix + "mieru_port_range");
+			params += opt.query("multiplexing", dom_prefix + "mieru_multiplexing");
+			params += opt.query("handshake-mode", dom_prefix + "mieru_handshake_mode");
+			if (params) url += "?" + params.substring(1);
+			url += "#" + encodeURIComponent(v_alias.value);
 		}
 
 		if (url) {
@@ -1008,14 +1057,15 @@
 			queryParam = Object.fromEntries(new URLSearchParams(queryStr));
 
 			var server, port, method, password, plugin, pluginOpts;
-			var sipIndex = url0.indexOf("@");
+			var sipIndex = url0.lastIndexOf("@");
 			if (sipIndex !== -1) {
-				// SIP002 base64(method:pass)@host:port
-				var userInfo = b64decsafe(decodeURIComponent(url0.substr(0, sipIndex)));
-				var temp = url0.substr(sipIndex + 1);
-				var serverInfo = temp.split(":");
-				server = serverInfo[0];
-				port = serverInfo[1];
+				// SIP002 base64(method:pass)@host:port OR plain method:pass@host:port (protect '+' in SS2022 PSK)
+				var rawUserPart = decodeURIComponent(url0.substr(0, sipIndex).replace(/\+/g, "%2B"));
+				var userInfo = rawUserPart.indexOf(":") !== -1 ? rawUserPart : b64decsafe(rawUserPart);
+				var temp = url0.substr(sipIndex + 1).replace(/\/.*$/, "");
+				var colonIdx = temp.lastIndexOf(":");
+				server = colonIdx > 0 ? temp.slice(0, colonIdx) : temp;
+				port = colonIdx > 0 ? temp.slice(colonIdx + 1) : "";
 				var userInfoSplitIndex = userInfo.indexOf(":");
 				if (userInfoSplitIndex !== -1) {
 					method = userInfo.substr(0, userInfoSplitIndex);
@@ -1237,8 +1287,13 @@
 				var queryArray = queryParams.split('&');
 				var params;
 				for (var i = 0; i < queryArray.length; i++) {
-					params = queryArray[i].split('=');
-					queryParam[decodeURIComponent(params[0])] = decodeURIComponent(params[1] || '');
+					var _eqIdx = queryArray[i].indexOf('=');
+					if (_eqIdx > 0) {
+						var _qk = decodeURIComponent(queryArray[i].slice(0, _eqIdx));
+						var _qvRaw = queryArray[i].slice(_eqIdx + 1);
+						if (/^(pbk|ech|pqv|pcs|spki|pinsha256|encryption|extra|seed|key|fm)$/i.test(_qk)) _qvRaw = _qvRaw.replace(/\+/g, '%2B');
+						queryParam[_qk] = decodeURIComponent(_qvRaw);
+					}
 				}
 			}
 			opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
@@ -1318,6 +1373,9 @@
 					}
 					opt.set(dom_prefix + 'reality_publicKey', queryParam.pbk || '');
 					opt.set(dom_prefix + 'reality_shortId', queryParam.sid || '');
+					opt.set(dom_prefix + 'reality_spiderX', queryParam.spx || '');
+					opt.set(dom_prefix + 'use_mldsa65Verify', !!queryParam.pqv);
+					opt.set(dom_prefix + 'reality_mldsa65Verify', queryParam.pqv || '');
 				}
 			}
 
@@ -1330,7 +1388,9 @@
 			}
 		}
 		if (link_type === "vmess") {
-			var sstr = b64DecodeUnicode((link_split[1] || "").replace(/#.*/, "").trim());
+			var rawVmRest = (link.slice(link.indexOf("://") + 3) || "").trim();
+			var preQueryVm = rawVmRest.split(/[?#]/)[0] || "";
+			var sstr = preQueryVm.indexOf("@") !== -1 ? "" : b64DecodeUnicode(rawVmRest.replace(/#.*/, "").trim());
 			if (has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
@@ -1340,7 +1400,47 @@
 			opt.set(dom_prefix + 'protocol', "vmess");
 
 			let ssm = {};
-			if (is_json(sstr)) {
+			if (preQueryVm.indexOf("@") !== -1) {
+				var vmParsed = parseNodeUrl(link);
+				var vmQp = {};
+				if (vmParsed.search.length > 1) {
+					var vmPairs = vmParsed.search.replace(/^\?/, "").split("&");
+					for (var vi = 0; vi < vmPairs.length; vi++) {
+						var veq = vmPairs[vi].indexOf("=");
+						if (veq > 0) {
+							var vk = decodeURIComponent(vmPairs[vi].slice(0, veq));
+							var vv = vmPairs[vi].slice(veq + 1);
+							if (/^(pbk|ech|pqv|pcs|spki|extra|seed|key|fm)$/i.test(vk)) vv = vv.replace(/\+/g, "%2B");
+							vmQp[vk] = decodeURIComponent(vv);
+						}
+					}
+				}
+				ssm = {
+					ps: vmParsed.hash ? decodeURIComponent(vmParsed.hash.slice(1)) : unbracketIP(vmParsed.hostname),
+					add: unbracketIP(vmParsed.hostname),
+					port: vmParsed.port || "443",
+					id: decodeURIComponent(vmParsed.passwd || ""),
+					aid: vmQp.alterId || vmQp.aid || "0",
+					scy: vmQp.encryption || "auto",
+					net: vmQp.type || "tcp",
+					type: vmQp.headerType || "none",
+					host: vmQp.host || vmQp.authority || "",
+					path: vmQp.serviceName || vmQp.path || "",
+					seed: vmQp.seed || "",
+					key: vmQp.key || "",
+					mode: vmQp.mode || "auto",
+					extra: vmQp.extra || "",
+					tls: (vmQp.security === "tls" || vmQp.tls === "1" || vmQp.tls === "tls") ? "tls" : "",
+					sni: vmQp.sni || vmQp.peer || "",
+					alpn: vmQp.alpn || "",
+					fp: vmQp.fp || "",
+					ech: vmQp.ech || "",
+					pcs: vmQp.pcs || "",
+					allowInsecure: vmQp.allowInsecure || vmQp.allowinsecure || vmQp.insecure || "0",
+					tfo: vmQp.tfo,
+					fm: vmQp.fm || "",
+				};
+			} else if (is_json(sstr)) {
 				// vmess://base64(json)
 				ssm = JSON.parse(sstr);
 			} else if (sstr.indexOf("?") > 0) {
@@ -1473,8 +1573,13 @@
 				var queryArray = queryParams.split('&');
 				var params;
 				for (i = 0; i < queryArray.length; i++) {
-					params = queryArray[i].split('=');
-					queryParam[decodeURIComponent(params[0])] = decodeURIComponent(params[1] || '');
+					var _eqIdx = queryArray[i].indexOf('=');
+					if (_eqIdx > 0) {
+						var _qk = decodeURIComponent(queryArray[i].slice(0, _eqIdx));
+						var _qvRaw = queryArray[i].slice(_eqIdx + 1);
+						if (/^(pbk|ech|pqv|pcs|spki|pinsha256|encryption|extra|seed|key|fm)$/i.test(_qk)) _qvRaw = _qvRaw.replace(/\+/g, '%2B');
+						queryParam[_qk] = decodeURIComponent(_qvRaw);
+					}
 				}
 			}
 
@@ -1486,8 +1591,17 @@
 			opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
 			opt.set(dom_prefix + 'port', m.port || "443");
 
-			opt.set(dom_prefix + 'encryption', queryParam.encryption || "none");
-			queryParam.security = (!queryParam.security && queryParam.flow) ? "tls" : queryParam.security;
+			var _vlEnc = (queryParam.encryption && queryParam.encryption.trim() !== "") ? queryParam.encryption.trim() : "none";
+			opt.set(dom_prefix + 'encryption', _vlEnc);
+			if (queryParam.flow === "xtls-rprx-vision-udp443") queryParam.flow = "xtls-rprx-vision";
+			opt.set(dom_prefix + 'flow', queryParam.flow || '');
+			if (!queryParam.security && queryParam.flow && _vlEnc === "none") {
+				queryParam.security = "tls";
+			}
+			if (!queryParam.security || queryParam.security === "none") {
+				opt.set(dom_prefix + 'tls', false);
+				opt.set(dom_prefix + 'reality', false);
+			}
 			if (queryParam.security) {
 				if (queryParam.security == "tls") {
 					opt.set(dom_prefix + 'tls', true);
@@ -1591,8 +1705,13 @@
 				var queryArray = queryParams.split('&');
 				var params;
 				for (i = 0; i < queryArray.length; i++) {
-					params = queryArray[i].split('=');
-					queryParam[decodeURIComponent(params[0])] = decodeURIComponent(params[1] || '');
+					var _eqIdx = queryArray[i].indexOf('=');
+					if (_eqIdx > 0) {
+						var _qk = decodeURIComponent(queryArray[i].slice(0, _eqIdx));
+						var _qvRaw = queryArray[i].slice(_eqIdx + 1);
+						if (/^(pbk|ech|pqv|pcs|spki|pinsha256|encryption|extra|seed|key|fm)$/i.test(_qk)) _qvRaw = _qvRaw.replace(/\+/g, '%2B');
+						queryParam[_qk] = decodeURIComponent(_qvRaw);
+					}
 				}
 			}
 			if ((hysteria2_type == "sing-box" && has_singbox) || (!has_hysteria2 && has_singbox)) {
@@ -1673,8 +1792,13 @@
 				var queryArray = queryParams.split('&');
 				var params;
 				for (i = 0; i < queryArray.length; i++) {
-					params = queryArray[i].split('=');
-					queryParam[decodeURIComponent(params[0]).toLowerCase()] = decodeURIComponent(params[1] || '');
+					var _eqIdx = queryArray[i].indexOf('=');
+					if (_eqIdx > 0) {
+						var _qk = decodeURIComponent(queryArray[i].slice(0, _eqIdx)).toLowerCase();
+						var _qvRaw = queryArray[i].slice(_eqIdx + 1);
+						if (/^(pbk|ech|pqv|pcs|spki|pinsha256|encryption|extra|seed|key|fm)$/i.test(_qk)) _qvRaw = _qvRaw.replace(/\+/g, '%2B');
+						queryParam[_qk] = decodeURIComponent(_qvRaw);
+					}
 				}
 			}
 			opt.set(dom_prefix + 'tuic_congestion_control', queryParam.congestion_control || 'cubic');
@@ -1713,8 +1837,13 @@
 				var queryArray = queryParams.split('&');
 				var params;
 				for (i = 0; i < queryArray.length; i++) {
-					params = queryArray[i].split('=');
-					queryParam[decodeURIComponent(params[0]).toLowerCase()] = decodeURIComponent(params[1] || '');
+					var _eqIdx = queryArray[i].indexOf('=');
+					if (_eqIdx > 0) {
+						var _qk = decodeURIComponent(queryArray[i].slice(0, _eqIdx)).toLowerCase();
+						var _qvRaw = queryArray[i].slice(_eqIdx + 1);
+						if (/^(pbk|ech|pqv|pcs|spki|pinsha256|encryption|extra|seed|key|fm)$/i.test(_qk)) _qvRaw = _qvRaw.replace(/\+/g, '%2B');
+						queryParam[_qk] = decodeURIComponent(_qvRaw);
+					}
 				}
 			}
 			queryParam.security = queryParam.security || "tls";
@@ -1770,8 +1899,13 @@
 				var queryArray = queryParams.split('&');
 				var params;
 				for (i = 0; i < queryArray.length; i++) {
-					params = queryArray[i].split('=');
-					queryParam[decodeURIComponent(params[0])] = decodeURIComponent(params[1] || '');
+					var _eqIdx = queryArray[i].indexOf('=');
+					if (_eqIdx > 0) {
+						var _qk = decodeURIComponent(queryArray[i].slice(0, _eqIdx));
+						var _qvRaw = queryArray[i].slice(_eqIdx + 1);
+						if (/^(pbk|ech|pqv|pcs|spki|pinsha256|encryption|extra|seed|key|fm)$/i.test(_qk)) _qvRaw = _qvRaw.replace(/\+/g, '%2B');
+						queryParam[_qk] = decodeURIComponent(_qvRaw);
+					}
 				}
 			}
 			opt.set(dom_prefix + 'naive_insecure_concurrency', queryParam['insecure-concurrency'] || '0');
@@ -1803,8 +1937,13 @@
 				var queryArray = queryParams.split('&');
 				var params;
 				for (i = 0; i < queryArray.length; i++) {
-					params = queryArray[i].split('=');
-					queryParam[decodeURIComponent(params[0]).toLowerCase()] = decodeURIComponent(params[1] || '');
+					var _eqIdx = queryArray[i].indexOf('=');
+					if (_eqIdx > 0) {
+						var _qk = decodeURIComponent(queryArray[i].slice(0, _eqIdx)).toLowerCase();
+						var _qvRaw = queryArray[i].slice(_eqIdx + 1);
+						if (/^(pbk|ech|pqv|pcs|spki|pinsha256|encryption|extra|seed|key|fm)$/i.test(_qk)) _qvRaw = _qvRaw.replace(/\+/g, '%2B');
+						queryParam[_qk] = decodeURIComponent(_qvRaw);
+					}
 				}
 			}
 			opt.set(dom_prefix + 'password', queryParam.userkey || '');
@@ -1953,20 +2092,28 @@
 					}
 				}
 			}
+			var hasExtMasque = !!opt.get("singbox_masque_network");
 			var public_key = queryParam.publickey || queryParam['public-key'] || queryParam.public_key || '';
-			var warp = !!public_key;
-			if (!warp && has_singbox) {
+			var warp = !!public_key || !!queryParam.license || m.hostname === 'auto';
+			if ((hasExtMasque || !warp) && has_singbox) {
 				dom_prefix = "singbox_";
 				opt.set('type', "sing-box");
 			} else {
 				return;
 			}
 			opt.set(dom_prefix + 'protocol', "masque");
-			opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
-			opt.set(dom_prefix + 'port', m.port || '443');
+			var mHost = unbracketIP(m.hostname);
+			opt.set(dom_prefix + 'address', mHost === 'auto' ? '' : mHost);
+			opt.set(dom_prefix + 'port', mHost === 'auto' ? '' : (m.port || '443'));
 			var index = auth.indexOf(':');
-			opt.set(dom_prefix + 'username', !warp ? decodeURIComponent(index >= 0 ? auth.substr(0, index) : auth) : '');
-			opt.set(dom_prefix + 'password', !warp && index >= 0 ? decodeURIComponent(auth.substr(index + 1)) : '');
+			if (hasExtMasque) {
+				opt.set(dom_prefix + 'masque_network', queryParam.network || queryParam.alpn || 'h3');
+				opt.set(dom_prefix + 'masque_private_key', (auth && index < 0) ? decodeURIComponent(auth) : '');
+				opt.set(dom_prefix + 'masque_license', queryParam.license || '');
+			} else {
+				opt.set(dom_prefix + 'username', !warp ? decodeURIComponent(index >= 0 ? auth.substr(0, index) : auth) : '');
+				opt.set(dom_prefix + 'password', !warp && index >= 0 ? decodeURIComponent(auth.substr(index + 1)) : '');
+			}
 			opt.set(dom_prefix + 'masque_path', queryParam.path || '');
 
 			opt.set(dom_prefix + 'tls_serverName', queryParam.sni || '');
@@ -1981,6 +2128,55 @@
 			}
 			opt.set(dom_prefix + 'user_agent', user_agent);
 			opt.set(dom_prefix + 'masque_headers', lines.join('\n'));
+			if (m.hash) {
+				opt.set('remarks', decodeURIComponent(m.hash.substr(1)));
+			}
+		}
+
+		if ((link_type === "warp" || link_type === "mieru" || link_type === "mierus") && has_singbox) {
+			var content = link_split[1];
+			var atIdx = content.indexOf('@');
+			var auth = atIdx >= 0 ? content.substr(0, atIdx) : '';
+			var m = parseNodeUrl("http://" + (atIdx >= 0 ? content.substr(atIdx + 1) : content));
+			var queryParam = {};
+			if (m.search.length > 1) {
+				var queryArray = m.search.substr(1).split('&');
+				for (var i = 0; i < queryArray.length; i++) {
+					var eq = queryArray[i].indexOf('=');
+					if (eq > 0) {
+						queryParam[decodeURIComponent(queryArray[i].substr(0, eq)).toLowerCase()] = decodeURIComponent(queryArray[i].substr(eq + 1));
+					}
+				}
+			}
+			dom_prefix = "singbox_";
+			opt.set('type', "sing-box");
+			if (link_type === "warp") {
+				opt.set(dom_prefix + 'protocol', "warp");
+				var wHost = unbracketIP(m.hostname);
+				opt.set(dom_prefix + 'address', (wHost && wHost !== 'auto') ? wHost : '');
+				opt.set(dom_prefix + 'port', (wHost && wHost !== 'auto') ? (m.port || '2408') : '');
+				opt.set(dom_prefix + 'warp_private_key', auth ? decodeURIComponent(auth) : '');
+				opt.set(dom_prefix + 'warp_license', queryParam.license || '');
+				opt.set(dom_prefix + 'wireguard_keepAlive', queryParam.keepalive || '0');
+				var wAwg = (queryParam.awg === '1' || !!queryParam.jc || !!queryParam.i1);
+				opt.set(dom_prefix + 'warp_amnezia', wAwg);
+				if (wAwg) {
+					['jc','jmin','jmax','i1'].forEach(function(k) {
+						if (queryParam[k]) opt.set(dom_prefix + 'amnezia_' + k, queryParam[k]);
+					});
+				}
+			} else {
+				opt.set(dom_prefix + 'protocol', "mieru");
+				opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
+				opt.set(dom_prefix + 'port', m.port || '443');
+				var cIdx = auth.indexOf(':');
+				opt.set(dom_prefix + 'username', decodeURIComponent(cIdx >= 0 ? auth.substr(0, cIdx) : auth));
+				opt.set(dom_prefix + 'password', cIdx >= 0 ? decodeURIComponent(auth.substr(cIdx + 1)) : '');
+				opt.set(dom_prefix + 'mieru_transport', String(queryParam.transport || 'TCP').toUpperCase() === 'UDP' ? 'UDP' : 'TCP');
+				opt.set(dom_prefix + 'mieru_port_range', queryParam['port-range'] || queryParam.port_range || '');
+				if (queryParam.multiplexing) opt.set(dom_prefix + 'mieru_multiplexing', queryParam.multiplexing);
+				if (queryParam['handshake-mode']) opt.set(dom_prefix + 'mieru_handshake_mode', queryParam['handshake-mode']);
+			}
 			if (m.hash) {
 				opt.set('remarks', decodeURIComponent(m.hash.substr(1)));
 			}

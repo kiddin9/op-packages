@@ -24,7 +24,7 @@ device_code="$(json_field "$metadata" '@.device_code')"
 build_id="$(json_field "$metadata" '@.build_id')"
 channel="$(json_field "$metadata" '@.channel')"
 case "$device_code" in
- iptime-ax3000sm|iptime-ax3000se|iptime-a3004t|gl-mt300n-v2|xiaomi-ax3000t) ;;
+ iptime-ax3000sm|iptime-ax3000se|iptime-ax3000q|iptime-a3004t|gl-mt300n-v2|xiaomi-ax3000t) ;;
  *) exit 2 ;;
 esac
 case "$build_id" in

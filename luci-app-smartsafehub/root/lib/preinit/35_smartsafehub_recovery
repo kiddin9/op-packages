@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Opt-in test ROM only. Never set FAILSAFE or call the stock failsafe hooks.
+# Opt-in ROM only. The AX3000SM path never sets FAILSAFE or calls the stock
+# failsafe hooks. The separate AX3000Q path below only selects stock failsafe.
 sshrec_pilot_stop() {
 	# A failed unmount must not fall through to mount_root or unauthenticated SSH.
 	ip link set dev lan1 down 2>/dev/null
@@ -124,8 +125,32 @@ sshrec_pilot_run() {
 	sshrec_pilot_stop
 }
 
+# AX3000Q: remove a one-time token, then let the stock failsafe hook run. The
+# Installer repeats every check there. Nothing else is written or deleted. If
+# removal cannot be confirmed, continue with a normal boot.
+sshrec_q_consume() {
+	local file="$sshrec_mount$sshrec_q_path" options=noexec,nosuid,nodev
+	sshrec_runtime_ready && mkdir -m 700 "$sshrec_mount" &&
+		mount -t ubifs -o "ro,$options" /dev/ubi0_2 "$sshrec_mount" || return 1
+	if sshrec_q_read "$file" &&
+		mount -o "remount,rw,$options" /dev/ubi0_2 "$sshrec_mount" &&
+		rm -f "$file" && sync && [ ! -e "$file" ] && umount "$sshrec_mount"; then
+		(umask 077; printf '%s\n' "$sshrec_session" > "$sshrec_q_session")
+		return
+	fi
+	umount "$sshrec_mount"
+	return 1
+}
+
+sshrec_q_preinit() {
+	. /usr/lib/smartsafehub/recovery-pilot.sh
+	sshrec_q_gate '' && sshrec_q_volume 2 767 && sshrec_q_consume || return 0
+	touch /tmp/failsafe && export FAILSAFE=true
+}
+
 sshrec_pilot_preinit() {
 	[ "${pi_preinit_no_failsafe:-}" != y ] || return 0
+	[ ! -f /usr/share/smartsafehub/ax3000q-recovery-v1 ] || { sshrec_q_preinit; return 0; }
 	[ -f /usr/share/smartsafehub/recovery-pilot-v1 ] || return 0
 	. /usr/lib/smartsafehub/recovery-pilot.sh
 	sshrec_gate '' && sshrec_geometry && sshrec_mount_safe || return 0

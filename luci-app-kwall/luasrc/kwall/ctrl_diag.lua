@@ -132,16 +132,33 @@ local function connections_data(test_opts)
 		local parsed = (raw and raw ~= "") and jsonParse(raw) or nil
 		if parsed and type(parsed.connections) == "table" then
 			local list = {}
+			local proxy_cnt, direct_cnt, block_cnt = 0, 0, 0
 			local active_up_sum, active_down_sum = 0, 0
 			local skipped_direct_up, skipped_direct_down = 0, 0
 			for _, c in ipairs(parsed.connections) do
 				local out_lbl, leaf_raw = humanize_chain(c.chains, node_map)
 				local up = tonumber(c.upload) or 0
 				local down = tonumber(c.download) or 0
-				if leaf_raw == "direct" or leaf_raw == "block" or leaf_raw == "dns-out" then
+				if leaf_raw == "dns-out" then
 					skipped_direct_up = skipped_direct_up + up
 					skipped_direct_down = skipped_direct_down + down
 				else
+					local row_verdict = "proxy"
+					if leaf_raw == "direct" then
+						row_verdict = "direct"
+						direct_cnt = direct_cnt + 1
+						skipped_direct_up = skipped_direct_up + up
+						skipped_direct_down = skipped_direct_down + down
+					elseif leaf_raw == "block" then
+						row_verdict = "block"
+						block_cnt = block_cnt + 1
+						skipped_direct_up = skipped_direct_up + up
+						skipped_direct_down = skipped_direct_down + down
+					else
+						proxy_cnt = proxy_cnt + 1
+						active_up_sum = active_up_sum + up
+						active_down_sum = active_down_sum + down
+					end
 					local md = type(c.metadata) == "table" and c.metadata or {}
 					local sip = tostring(md.sourceIP or "")
 					local dip = tostring(md.destinationIP or "")
@@ -155,8 +172,6 @@ local function connections_data(test_opts)
 						rule_txt = rule_txt .. "(" .. tostring(c.rulePayload) .. ")"
 					end
 					local step_lbl, step_kind = resolve_connection_step(c, c.chains, step_meta_map, (rule_txt ~= "") and rule_txt or "final")
-					active_up_sum = active_up_sum + up
-					active_down_sum = active_down_sum + down
 					list[#list + 1] = {
 						id = tostring(c.id or ""),
 						src_ip = sip,
@@ -169,6 +184,7 @@ local function connections_data(test_opts)
 						rule = (rule_txt ~= "") and rule_txt or "final",
 						step_label = step_lbl,
 						step_kind = step_kind,
+						verdict = row_verdict,
 						outbound = out_lbl,
 						upload = up,
 						download = down,
@@ -177,12 +193,15 @@ local function connections_data(test_opts)
 				end
 			end
 			table.sort(list, function(a, b)
+				if (a.verdict == "proxy") ~= (b.verdict == "proxy") then
+					return a.verdict == "proxy"
+				end
 				return (a.download + a.upload) > (b.download + b.upload)
 			end)
-			local total_cnt = #list
-			if total_cnt > 250 then
+			local all_cnt = #list
+			if all_cnt > 300 then
 				local trimmed = {}
-				for i = 1, 250 do trimmed[i] = list[i] end
+				for i = 1, 300 do trimmed[i] = list[i] end
 				list = trimmed
 			end
 			local tot_up = math.max(active_up_sum, (tonumber(parsed.uploadTotal) or 0) - skipped_direct_up)
@@ -191,7 +210,11 @@ local function connections_data(test_opts)
 				ok = true,
 				backend = "clash_api",
 				can_close = true,
-				active_count = total_cnt,
+				active_count = proxy_cnt,
+				direct_count = direct_cnt,
+				block_count = block_cnt,
+				total_count = all_cnt,
+				core_memory = tonumber(parsed.memory) or 0,
 				upload_total = tot_up,
 				download_total = tot_down,
 				connections = list,
@@ -258,28 +281,50 @@ local function diag_domain()
 	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
 	local kb_active = (api.get_cache_var("SIMPLE_KERNEL_BYPASS") == "1")
 
-	-- 1. Live DNS Resolution via KWall active DNS port (if running)
+	-- 1. Live DNS Resolution: query Sing-Box in-memory DNSRouter (/dns/query) first, fallback to active DNS port
 	local dns_port = api.get_cache_var("DNS_COOP_ACTIVE_PORT") or api.get_cache_var("ACL_default_dns_port") or "53"
 	local resolved_ips = {}
+	local seen_rip = {}
+	local function add_resolved_ip(val)
+		val = api.trim(tostring(val or ""))
+		if val ~= "" and val ~= "127.0.0.1" and val ~= "::1" and api.is_ip(val) and not seen_rip[val] then
+			seen_rip[val] = true
+			resolved_ips[#resolved_ips + 1] = val
+		end
+	end
 	if is_ip_target then
 		resolved_ips[1] = clean_target
 	elseif g_enabled then
-		local ns_cmd = "nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1:" .. tostring(tonumber(dns_port) or 53)
-		if tonumber(dns_port) == 53 then
-			ns_cmd = "nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1"
+		local api_port = api.get_cache_var("CLASH_API_PORT")
+		if api_port and api_port ~= "" then
+			for _, qtype in ipairs({ "A", "AAAA" }) do
+				local dq = clash_api_request("GET", "/dns/query?name=" .. util.urlencode(clean_target) .. "&type=" .. qtype, nil, 3)
+				if dq and type(dq.Answer) == "table" then
+					for _, rr in ipairs(dq.Answer) do
+						if type(rr) == "table" and rr.data then
+							add_resolved_ip(rr.data)
+						end
+					end
+				end
+				if #resolved_ips > 0 and qtype == "A" then break end
+			end
 		end
-		local ns_out = luci.sys.exec("timeout 3 " .. ns_cmd .. " 2>/dev/null") or ""
-		local after_name = false
-		for line in ns_out:gmatch("[^\r\n]+") do
-			if line:find("^Name:") then after_name = true end
-			if after_name then
-				local ip4 = line:match("(%d+%.%d+%.%d+%.%d+)")
-				if ip4 and ip4 ~= "127.0.0.1" then
-					resolved_ips[#resolved_ips + 1] = ip4
-				else
-					local ip6 = line:match("Address[^:]*:%s*([%x:]+:[%x:]+)")
-					if ip6 and ip6 ~= "::1" then
-						resolved_ips[#resolved_ips + 1] = ip6
+		if #resolved_ips == 0 then
+			local ns_cmd = "nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1:" .. tostring(tonumber(dns_port) or 53)
+			if tonumber(dns_port) == 53 then
+				ns_cmd = "nslookup " .. util.shellquote(clean_target) .. " 127.0.0.1"
+			end
+			local ns_out = luci.sys.exec("timeout 3 " .. ns_cmd .. " 2>/dev/null") or ""
+			local after_name = false
+			for line in ns_out:gmatch("[^\r\n]+") do
+				if line:find("^Name:") then after_name = true end
+				if after_name then
+					local ip4 = line:match("(%d+%.%d+%.%d+%.%d+)")
+					if ip4 then
+						add_resolved_ip(ip4)
+					else
+						local ip6 = line:match("Address[^:]*:%s*([%x:]+:[%x:]+)")
+						if ip6 then add_resolved_ip(ip6) end
 					end
 				end
 			end
@@ -489,7 +534,7 @@ end
 local PUBLIC_TECH_WORDS = {
 	["sing-box"] = true, ["sing-box-extended"] = true, ["vless"] = true, ["vmess"] = true, ["trojan"] = true,
 	["shadowsocks"] = true, ["hysteria2"] = true, ["hysteria"] = true, ["tuic"] = true,
-	["anytls"] = true, ["wireguard"] = true, ["masque"] = true, ["naive"] = true, ["socks"] = true,
+	["anytls"] = true, ["wireguard"] = true, ["warp"] = true, ["masque"] = true, ["mieru"] = true, ["sudoku"] = true, ["trusttunnel"] = true, ["fallback"] = true, ["naive"] = true, ["socks"] = true,
 	["http"] = true, ["https"] = true, ["direct"] = true, ["block"] = true, ["default"] = true,
 	["reality"] = true, ["chrome"] = true, ["firefox"] = true, ["safari"] = true, ["ios"] = true,
 	["android"] = true, ["random"] = true, ["randomized"] = true, ["xtls-rprx-vision"] = true,
@@ -550,7 +595,9 @@ local function build_two_pass_redactor()
 		"xhttp_host", "xhttp_path", "wireguard_public_key", "wireguard_private_key",
 		"wireguard_preSharedKey", "hy2_obfs", "hysteria_obfs", "hysteria_auth_string",
 		"masque_headers", "snell_psk", "domain_resolver_dns", "domain_resolver_dns_https",
-		"ssh_priv_key", "ssh_priv_key_pp",
+		"ssh_priv_key", "ssh_priv_key_pp", "wireguard_secret_key",
+		"warp_private_key", "warp_auth_token", "warp_license",
+		"masque_private_key", "masque_auth_token", "masque_license", "sudoku_key",
 	}
 	uci_foreach("nodes", function(n)
 		if n.protocol == "_shunt" then return end
@@ -1099,7 +1146,16 @@ local function fault_selfcheck()
 	local node_addr = tsec and (tsec.address or "") or ""
 	local node_port = tsec and tonumber(tsec.port or tostring(tsec.hysteria2_hop or ""):match("^(%d+)")) or nil
 
-	local core_alive = (luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0)
+	local core_pid = api.trim(luci.sys.exec("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep 'global' | awk 'NR==1{print $1}'" % api.TMP_PATH) or "")
+	local core_alive = (core_pid ~= "" and tonumber(core_pid) ~= nil)
+	local core_mem_mb = nil
+	if core_alive and fs.access("/proc/" .. core_pid .. "/status") then
+		local st_txt = fs.readfile("/proc/" .. core_pid .. "/status") or ""
+		local rss_kb = tonumber(st_txt:match("VmRSS:%s*(%d+)"))
+		if rss_kb and rss_kb > 0 then
+			core_mem_mb = string.format("%.1f MB", rss_kb / 1024)
+		end
+	end
 	local dns_port = tonumber(api.get_cache_var("DNS_COOP_ACTIVE_PORT") or api.get_cache_var("ACL_default_dns_port") or "53") or 53
 	local g_socks = api.get_cache_var("GLOBAL_SOCKS_server") or ""
 	local proxy_engine = uci_get("@global_forwarding[0]", "proxy_engine") or "standard"
@@ -1167,7 +1223,7 @@ local function fault_selfcheck()
 
 	local checks = {
 		{ id = "wan", label = i18n.translate("WAN Direct Internet"), state = wan_ok and "ok" or "err", detail = wan_ok and ("HTTP " .. wan_c) or i18n.translate("Unreachable") },
-		{ id = "core", label = i18n.translate("Proxy Core Process"), state = core_alive and "ok" or "err", detail = core_alive and i18n.translate("Running") or i18n.translate("Stopped") },
+		{ id = "core", label = i18n.translate("Proxy Core Process"), state = core_alive and "ok" or "err", detail = core_alive and (i18n.translate("Running") .. (core_mem_mb and (" · " .. core_mem_mb) or "")) or i18n.translate("Stopped") },
 		{ id = "dns", label = i18n.translate("Local Shunt DNS"), state = dns_ok and "ok" or "err", detail = "127.0.0.1:" .. tostring(dns_port) },
 		{ id = "fw", label = i18n.translate("Transparent Firewall / TUN"), state = (not fw_ok) and "err" or (accel_warn and "warn" or "ok"), detail = fw_detail },
 		{ id = "node", label = i18n.translate("Node Server Reachability"), state = (node_s == "ok") and "ok" or ((node_s == "skip") and "warn" or "warn"), detail = (node_s == "ok") and i18n.translate("Reachable") or ((node_s == "skip") and i18n.translate("Dynamic Pool") or i18n.translate("UDP/Filtered")) },

@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Escape a shell string for use inside a JSON string literal.
-# SmartSafeHub state/event payloads are single-line JSON, so CR/LF are
-# normalized to spaces before escaping backslashes and double quotes.
+# SmartSafeHub state/event payloads are single-line JSON, so every ASCII
+# control character (U+0001-U+001F: CR, LF, TAB, ESC, ...) is normalized to a
+# space before escaping backslashes and double quotes. JSON forbids raw control
+# characters inside string literals; shell strings cannot carry NUL.
 json_escape() {
-	printf '%s' "${1:-}" | tr '\r\n' '  ' | sed \
+	printf '%s' "${1:-}" | tr '\001-\037' ' ' | sed \
 		-e 's/\\/\\\\/g' \
 		-e 's/"/\\"/g'
 }

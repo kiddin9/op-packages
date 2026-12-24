@@ -12,8 +12,8 @@
 
 typedef enum {
 	RL_NE_DEVICE_NEW,
-	RL_NE_DEVICE_ONLINE,  /* watched device */
-	RL_NE_DEVICE_OFFLINE, /* watched device */
+	RL_NE_DEVICE_ARRIVE, /* watched device came home */
+	RL_NE_DEVICE_LEAVE,  /* watched device left: gone for `duration` seconds */
 	RL_NE_QUOTA_WARN,
 	RL_NE_QUOTA_EXCEEDED,
 	RL_NE_OUTAGE, /* sent after the internet is back, with its duration */
@@ -27,7 +27,7 @@ typedef struct {
 	char mac[18];
 	uint64_t used, limit; /* quota, bytes */
 	bool slow_down;       /* quota action: slowed down instead of cut off */
-	int64_t duration;     /* outage, seconds */
+	int64_t duration;     /* outage, leave: seconds */
 	const char *cause;    /* outage: "wan_down" | "redial" | "upstream" */
 } rl_notify_event;
 

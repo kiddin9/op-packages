@@ -238,7 +238,7 @@ local SNAPSHOT_MAX_KEEP = 5
 local function has_meaningful_config()
 	local has_any = false
 	uci:foreach(c_config, "nodes", function(n)
-		if n.protocol ~= "_shunt" and ((n.address and n.address ~= "") or n.hysteria2_realms == "1") then
+		if n.protocol ~= "_shunt" and (api.has_valid_node_endpoint(n) or (n.protocol and n.protocol:find("^_"))) then
 			has_any = true
 			return false
 		end
@@ -767,17 +767,46 @@ local function reset_config()
 	end
 end
 
+local function hot_flush_runtime_caches()
+	if uci_get("@global[0]", "enabled") ~= "1" then
+		return false
+	end
+	if api.get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then
+		return false
+	end
+	local _, dns_code = clash_api_request("POST", "/cache/dns/flush")
+	if dns_code ~= 200 and dns_code ~= 204 then
+		return false
+	end
+	clash_api_request("POST", "/cache/fakeip/flush")
+	-- Flush only dynamic DNS-populated runtime sets; preserve WAN/LAN/VPS/static chnroute & device ACL sets
+	local dyn_sets = {
+		"kwl_shunt", "kwl_gfw", "kwl_chn", "kwl_black", "kwl_white", "kwl_block",
+		"kwl_shunt6", "kwl_gfw6", "kwl_chn6", "kwl_black6", "kwl_white6", "kwl_block6",
+	}
+	local nft_cmds = {}
+	for _, sname in ipairs(dyn_sets) do
+		nft_cmds[#nft_cmds + 1] = "nft flush set inet kwall " .. sname .. " 2>/dev/null"
+	end
+	luci.sys.call(table.concat(nft_cmds, "; ") .. "; killall -HUP dnsmasq 2>/dev/null")
+	return true
+end
+
 local function flush_set()
 	local redirect = http.formvalue("redirect") or "0"
 	local reload = http.formvalue("reload") or "0"
 	local ajax = http.formvalue("ajax") or "0"
 	if ajax == "1" then
+		if reload == "1" and hot_flush_runtime_caches() then
+			http_write_json({ status = 0, ok = true, mode = "hot" })
+			return
+		end
 		uci_set('@global[0]', "flush_set", "1")
 		uci_save(true)
 		if reload == "1" and uci_get("@global[0]", "enabled") == "1" then
 			luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
 		end
-		http_write_json_ok()
+		http_write_json({ status = 0, ok = true, mode = "reload" })
 		return
 	end
 	if reload == "1" then

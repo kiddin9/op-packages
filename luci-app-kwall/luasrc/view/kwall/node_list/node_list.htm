@@ -875,7 +875,11 @@ tr.pw-row-hidden {
 						else if (use_time < 2000)
 							state = "is-mid";
 						text = use_time + " ms";
-						dom.title += "\n<%:Initial handshake time%>: " + result.handshake_time + " ms";
+						if (result.handshake_time != null && String(result.handshake_time).trim() !== "") {
+							dom.title += "\n<%:Initial handshake time%>: " + result.handshake_time + " ms";
+						} else if (result.unified_delay) {
+							dom.title += "\n<%:Unified Delay (RTT without handshake)%>";
+						}
 					}
 				}
 				pwSetLatencyPill(dom, text, state);
@@ -1525,11 +1529,12 @@ tr.pw-row-hidden {
 			}
 
 			const isYaml = /(^|\n)\s*(proxies|proxy-providers)\s*:/m.test(nodes_link);
-			if (!isYaml && nodes_link.charAt(0) !== "{") {
+			const isJsonStruct = (nodes_link.charAt(0) === "{" || nodes_link.charAt(0) === "[");
+			if (!isYaml && !isJsonStruct) {
 				nodes_link = nodes_link.replace(/\t/g, "").replace(/<[^>]*>/g, "").trim();
 				nodes_link = decodeIfBase64(nodes_link);
 			}
-			if (isYaml || nodes_link.charAt(0) === "{" || nodes_link.indexOf("://") !== -1) {
+			if (isYaml || isJsonStruct || nodes_link.charAt(0) === "{" || nodes_link.charAt(0) === "[" || nodes_link.indexOf("://") !== -1) {
 				this.close();
 				this.ajax_add_node(nodes_link, group);
 			} else {
@@ -1888,7 +1893,7 @@ tr.pw-row-hidden {
 			let protocol = o["protocol"]
 			let p = "";
 			if (protocol == "_urltest") {
-				p = "URLTest";
+				p = (o["urltest_group_type"] === "fallback") ? "Fallback" : "URLTest";
 			} else if (protocol == "_iface") {
 				p = "<%:Interface%>";
 			} else if (protocol == "vmess") {
@@ -1898,7 +1903,17 @@ tr.pw-row-hidden {
 			} else if (protocol == "shadowsocks") {
 				p = "SS";
 			} else if (protocol == "wireguard") {
-				p = "WG";
+				p = (o["wireguard_amnezia"] === "1") ? "AWG" : "WG";
+			} else if (protocol == "warp") {
+				p = "WARP";
+			} else if (protocol == "masque") {
+				p = "MASQUE";
+			} else if (protocol == "mieru") {
+				p = "Mieru";
+			} else if (protocol == "sudoku") {
+				p = "Sudoku";
+			} else if (protocol == "trusttunnel") {
+				p = "TrustTunnel";
 			} else if (protocol == "hysteria") {
 				p = "HY";
 			} else if (protocol == "hysteria2") {
@@ -1994,7 +2009,7 @@ tr.pw-row-hidden {
 				var node_tr_html = "";
 				for (var i = 0; i < arr.length; i++) {
 					let o = arr[i];
-					let _port = o["port"] || o["hysteria_hop"] || o["hysteria2_hop"];
+					let _port = o["port"] || o["hysteria_hop"] || o["hysteria2_hop"] || o["mieru_port_range"];
 					var innerHTML = node_template.innerHTML.replace(
 						'class="tr cbi-section-table-row"',
 						'class="tr cbi-section-table-row cbi-rowstyle-' + (i % 2 + 1) + '" data-pw-trans="' + escape_html(build_transport_badge(o)) + '"'
@@ -2025,7 +2040,7 @@ tr.pw-row-hidden {
 					} else {
 						innerHTML = innerHTML.split("{{tcping}}").join('<span class="ping" cbiid="{{id}}">---</span>');
 					}
-					let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_iface");
+					let _is_virtual_testable = (o["protocol"] === "_urltest" || o["protocol"] === "_iface" || o["protocol"] === "warp" || o["protocol"] === "masque" || o["hysteria2_realms"] === "1");
 					if ((o["address"] && _port) || _is_virtual_testable) {
 						innerHTML = innerHTML.split("{{url_test}}").join('<span class="ping"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:urltest_node(\'{{id}}\', this)" title="<%:HTTP request latency, for reference only%>"><%:Test%></a></span>');
 					} else {
@@ -2090,7 +2105,7 @@ tr.pw-row-hidden {
 			let normalCount = 0;
 			for (let i = 0; i < node_list.length; i++) {
 				const np = node_list[i].protocol || "";
-				if (!np.startsWith("_") && node_list[i].address) normalCount++;
+				if (!np.startsWith("_") && (node_list[i].address || np === "warp" || np === "masque" || node_list[i].hysteria2_realms === "1")) normalCount++;
 			}
 			let emptyGuideHtml = "";
 			if (normalCount === 0) {

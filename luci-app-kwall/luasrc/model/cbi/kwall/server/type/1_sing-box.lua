@@ -31,6 +31,7 @@ local singbox_tags = api.get_singbox_tags()
 
 local sb_ver_ok, local_version = api.check_singbox_version()
 local version_ge_1_15_0 = sb_ver_ok and api.compare_versions(local_version, ">=", "1.15.0") or false
+local is_sb_extended = api.is_singbox_extended(local_version)
 if not sb_ver_ok then
 	s1.description = api.get_singbox_version_alert_html()
 end
@@ -443,7 +444,7 @@ o.validate = function(self, value)
 	return value:gsub("\n", "\\n")
 end
 
-local header_type_list = { "none", "srtp", "utp", "wechat-video", "dtls", "wireguard", "dns" }
+local header_type_list = { "none", "srtp", "utp", "wechat-video", "dtls", "wireguard" }
 
 o = s:option(ListValue, "transport", translate("Transport"))
 o:value("tcp", "TCP")
@@ -512,9 +513,6 @@ o = s:option(ListValue, "mkcp_guise", translate("Camouflage Type"))
 for _, t in ipairs(header_type_list) do o:value(t) end
 o:depends({ transport = "mkcp" })
 
-o = s:option(Value, "mkcp_domain", translate("Camouflage Domain"))
-o:depends({ mkcp_guise = "dns" })
-
 o = s:option(Value, "mkcp_mtu", translate("KCP MTU"))
 o.datatype = "uinteger"
 o.default = "1350"
@@ -571,6 +569,17 @@ if singbox_tags:find("with_wireguard") then
 	o = s:option(DummyValue, "gen_wireguard_key")
 	o.template = m:template_path("/server/gen_wireguard_key")
 	o:depends({ protocol = "wireguard" })
+
+	if is_sb_extended then
+		o = s:option(Flag, "wireguard_amnezia", translate("AmneziaWG Obfuscation"))
+		o.default = "0"
+		o:depends({ protocol = "wireguard" })
+
+		for _, ak in ipairs({ "jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4" }) do
+			o = s:option(Value, "amnezia_" .. ak, "Amnezia " .. ak:upper())
+			o:depends({ protocol = "wireguard", wireguard_amnezia = true })
+		end
+	end
 end
 
 -- snell
@@ -596,6 +605,41 @@ o:value("default")
 o:value("unshaped")
 o:value("unsafe-raw")
 o:depends({ protocol = "snell", snell_version = "6" })
+
+if is_sb_extended then
+	if api.singbox_has_mieru(singbox_tags) then
+		s.fields["protocol"]:value("mieru", "Mieru")
+		s.fields["users"]:depends({ protocol = "mieru" })
+
+		o = s:option(ListValue, "mieru_transport", translate("Transport"))
+		o.default = "TCP"
+		o:value("TCP", "TCP")
+		o:value("UDP", "UDP")
+		o:depends({ protocol = "mieru" })
+
+		o = s:option(Value, "mieru_port_range", translate("Port hopping range"),
+			translate("Optional port range(s) such as 2000-2010,3000-3005."))
+		o:depends({ protocol = "mieru" })
+	end
+
+	if singbox_tags:find("with_sudoku") then
+		s.fields["protocol"]:value("sudoku", "Sudoku")
+		o = s:option(Value, "sudoku_key", translate("Key"))
+		o.password = true
+		o:depends({ protocol = "sudoku" })
+	end
+
+	if singbox_tags:find("with_trusttunnel") then
+		s.fields["protocol"]:value("trusttunnel", "TrustTunnel")
+		s.fields["users"]:depends({ protocol = "trusttunnel" })
+		s.fields["tls"]:depends({ protocol = "trusttunnel" })
+		if singbox_tags:find("with_quic") then
+			o = s:option(Flag, "trusttunnel_quic", "HTTP/3 QUIC")
+			o.default = "0"
+			o:depends({ protocol = "trusttunnel" })
+		end
+	end
+end
 
 o = s:option(Flag, "firewall_allow", translate("Firewall Allow"))
 o.default = "0"
@@ -660,6 +704,19 @@ o:depends({ outbound_node = "_iface" })
 local netdev_list = api.get_network_devices()
 for _, d in ipairs(netdev_list) do
 	o:value(d.name, d.label)
+end
+
+if is_sb_extended then
+	o = s:option(Value, "limit_bandwidth", translate("Bandwidth Limit"),
+		translate("Optional total bidirectional speed cap with per-IP fair queueing (e.g. 50 mbps or 100 mbps). Leave blank for unlimited."))
+	o.placeholder = "e.g. 50 mbps"
+	o:depends({ custom = false })
+
+	o = s:option(Value, "limit_connections", translate("Max Concurrent Connections"),
+		translate("Optional active connection ceiling to protect router memory against connection floods. Leave blank for unlimited."))
+	o.datatype = "uinteger"
+	o.placeholder = "e.g. 512"
+	o:depends({ custom = false })
 end
 
 o = s:option(Flag, "log", translate("Log"))

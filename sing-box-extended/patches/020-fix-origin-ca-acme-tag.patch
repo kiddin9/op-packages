@@ -1,0 +1,57 @@
+diff --git a/common/tls/acme_logger.go b/common/tls/acme_logger.go
+index cb3a1e3..560ee7b 100644
+--- a/common/tls/acme_logger.go
++++ b/common/tls/acme_logger.go
+@@ -1,3 +1,5 @@
++//go:build with_acme
++
+ package tls
+ 
+ import (
+diff --git a/include/acme.go b/include/acme.go
+index 093fd50..827b80f 100644
+--- a/include/acme.go
++++ b/include/acme.go
+@@ -5,8 +5,10 @@ package include
+ import (
+ 	"github.com/sagernet/sing-box/adapter/certificate"
+ 	"github.com/sagernet/sing-box/service/acme"
++	originca "github.com/sagernet/sing-box/service/origin_ca"
+ )
+ 
+ func registerACMECertificateProvider(registry *certificate.Registry) {
+ 	acme.RegisterCertificateProvider(registry)
++	originca.RegisterCertificateProvider(registry)
+ }
+diff --git a/include/acme_stub.go b/include/acme_stub.go
+index bceab3d..d48830c 100644
+--- a/include/acme_stub.go
++++ b/include/acme_stub.go
+@@ -17,4 +17,7 @@ func registerACMECertificateProvider(registry *certificate.Registry) {
+ 	certificate.Register[option.ACMECertificateProviderOptions](registry, C.TypeACME, func(ctx context.Context, logger log.ContextLogger, tag string, options option.ACMECertificateProviderOptions) (adapter.CertificateProviderService, error) {
+ 		return nil, E.New(`ACME is not included in this build, rebuild with -tags with_acme`)
+ 	})
++	certificate.Register[option.CloudflareOriginCACertificateProviderOptions](registry, C.TypeCloudflareOriginCA, func(ctx context.Context, logger log.ContextLogger, tag string, options option.CloudflareOriginCACertificateProviderOptions) (adapter.CertificateProviderService, error) {
++		return nil, E.New(`Cloudflare Origin CA is not included in this build, rebuild with -tags with_acme`)
++	})
+ }
+diff --git a/include/registry.go b/include/registry.go
+index 16901bb..b01ca45 100644
+--- a/include/registry.go
++++ b/include/registry.go
+@@ -52,7 +52,6 @@ import (
+ 	remoteProvider "github.com/sagernet/sing-box/provider/remote"
+ 	"github.com/sagernet/sing-box/service/admin_panel"
+ 	"github.com/sagernet/sing-box/service/manager"
+-	originca "github.com/sagernet/sing-box/service/origin_ca"
+ 	"github.com/sagernet/sing-box/service/resolved"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ )
+@@ -217,7 +216,6 @@ func CertificateProviderRegistry() *certificate.Registry {
+ 
+ 	registerACMECertificateProvider(registry)
+ 	registerTailscaleCertificateProvider(registry)
+-	originca.RegisterCertificateProvider(registry)
+ 
+ 	return registry
+ }

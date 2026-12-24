@@ -1086,10 +1086,58 @@ function get_domain_from_url(url)
 	return url
 end
 
+function is_auto_endpoint_node(e)
+	if type(e) ~= "table" then return false end
+	local p = (e.protocol or ""):lower()
+	if (e.type == "Hysteria2" or p == "hysteria2") and e.hysteria2_realms == "1" then
+		return true
+	end
+	if e.type == "sing-box" or not e.type or e.type == "" then
+		if p == "warp" then return true end
+		if p == "masque" and is_singbox_extended() then return true end
+	end
+	return false
+end
+
+function has_valid_node_endpoint(e)
+	if type(e) ~= "table" then return false end
+	local p = tostring(e.protocol or "")
+	if p:find("^_") then return false end
+	if is_auto_endpoint_node(e) then return true end
+	local port = e.port or e.hysteria_hop or e.hysteria2_hop or e.mieru_port_range
+	local addr = trim(e.address or "")
+	if port and tostring(port) ~= "" and addr ~= "" then
+		if is_ip(addr) or datatypes.hostname(addr) then
+			return true
+		end
+	end
+	return false
+end
+
+local function format_singbox_proto_label(e)
+	local protocol = tostring(e and e.protocol or "")
+	if protocol == "vmess" then return "VMess"
+	elseif protocol == "vless" then return "VLESS"
+	elseif protocol == "shadowsocks" then return "SS"
+	elseif protocol == "wireguard" then return (e.wireguard_amnezia == "1" and is_singbox_extended()) and "AWG" or "WG"
+	elseif protocol == "warp" then return "WARP"
+	elseif protocol == "masque" then return "MASQUE"
+	elseif protocol == "mieru" then return "Mieru"
+	elseif protocol == "sudoku" then return "Sudoku"
+	elseif protocol == "trusttunnel" then return "TrustTunnel"
+	elseif protocol == "hysteria" then return "HY"
+	elseif protocol == "hysteria2" then return "HY2"
+	elseif protocol == "anytls" then return "AnyTLS"
+	elseif protocol == "ssh" then return "SSH"
+	else return (protocol:gsub("^%l", string.upper))
+	end
+end
+
 function get_valid_nodes()
 	local nodes = {}
 	local default_nodes = {}
 	local other_nodes = {}
+	local sb_ext = is_singbox_extended()
 	uci_foreach_c("nodes", function(e)
 		e.id = e[".name"]
 		if e.type and e.remarks then
@@ -1097,6 +1145,8 @@ function get_valid_nodes()
 			if e.protocol and (e.protocol == "_shunt" or e.protocol == "_iface" or e.protocol == "_urltest") then
 				if e.protocol == "_shunt" then
 					e["remark"] = trim("%s：[%s]" % {type_name, i18n.translate("Simple Shunt")})
+				elseif e.protocol == "_urltest" and sb_ext and e.urltest_group_type == "fallback" then
+					e["remark"] = trim("%s：[%s]" % {type_name .. " " .. i18n.translate("Fallback"), e.remarks})
 				else
 					e["remark"] = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(e.protocol), e.remarks})
 				end
@@ -1107,43 +1157,20 @@ function get_valid_nodes()
 					other_nodes[#other_nodes + 1] = e
 				end
 			elseif not (e.protocol and e.protocol:find("^_")) then
-				local port = e.port or e.hysteria_hop or e.hysteria2_hop
 				local is_realm = (e.type == "Hysteria2" or e.protocol == 'hysteria2') and (e.hysteria2_realms == "1") or nil
-				if (port and e.address) or is_realm then
-					local address = e.address
-					if is_ip(address) or datatypes.hostname(address) or is_realm then
-						if e.type == "sing-box" and e.protocol then
-							local protocol = e.protocol
-							if protocol == "vmess" then
-								protocol = "VMess"
-							elseif protocol == "vless" then
-								protocol = "VLESS"
-							elseif protocol == "shadowsocks" then
-								protocol = "SS"
-							elseif protocol == "wireguard" then
-								protocol = "WG"
-							elseif protocol == "hysteria" then
-								protocol = "HY"
-							elseif protocol == "hysteria2" then
-								protocol = "HY2"
-							elseif protocol == "anytls" then
-								protocol = "AnyTLS"
-							elseif protocol == "ssh" then
-								protocol = "SSH"
-							else
-								protocol = protocol:gsub("^%l",string.upper)
-							end
-							type_name = type_name .. " " .. protocol
-						end
-						if is_ipv6(address) then address = get_ipv6_full(address) end
-						type_name = is_realm and type_name .. " Realm" or type_name
-						e["remark"] = trim("%s：[%s]" % {type_name, e.remarks})
-						e.node_type = "normal"
-						if not e.group or e.group == "" then
-							default_nodes[#default_nodes + 1] = e
-						else
-							other_nodes[#other_nodes + 1] = e
-						end
+				if has_valid_node_endpoint(e) then
+					local address = e.address or ""
+					if e.type == "sing-box" and e.protocol then
+						type_name = type_name .. " " .. format_singbox_proto_label(e)
+					end
+					if address ~= "" and is_ipv6(address) then address = get_ipv6_full(address) end
+					type_name = is_realm and type_name .. " Realm" or type_name
+					e["remark"] = trim("%s：[%s]" % {type_name, e.remarks})
+					e.node_type = "normal"
+					if not e.group or e.group == "" then
+						default_nodes[#default_nodes + 1] = e
+					else
+						other_nodes[#other_nodes + 1] = e
 					end
 				end
 			end
@@ -1201,32 +1228,14 @@ function get_node_remarks(n)
 		if n.protocol and (n.protocol == "_shunt" or n.protocol == "_iface" or n.protocol == "_urltest") then
 			if n.protocol == "_shunt" then
 				remarks = trim("%s：[%s]" % {type_name, i18n.translate("Simple Shunt")})
+			elseif n.protocol == "_urltest" and is_singbox_extended() and n.urltest_group_type == "fallback" then
+				remarks = trim("%s：[%s]" % {type_name .. " " .. i18n.translate("Fallback"), n.remarks})
 			else
 				remarks = trim("%s：[%s]" % {type_name .. " " .. i18n.translatef(n.protocol), n.remarks})
 			end
 		else
 			if n.type == "sing-box" and n.protocol then
-				local protocol = n.protocol
-				if protocol == "vmess" then
-					protocol = "VMess"
-				elseif protocol == "vless" then
-					protocol = "VLESS"
-				elseif protocol == "shadowsocks" then
-					protocol = "SS"
-				elseif protocol == "wireguard" then
-					protocol = "WG"
-				elseif protocol == "hysteria" then
-					protocol = "HY"
-				elseif protocol == "hysteria2" then
-					protocol = "HY2"
-				elseif protocol == "anytls" then
-					protocol = "AnyTLS"
-				elseif protocol == "ssh" then
-					protocol = "SSH"
-				else
-					protocol = protocol:gsub("^%l",string.upper)
-				end
-				type_name = type_name .. " " .. protocol
+				type_name = type_name .. " " .. format_singbox_proto_label(n)
 			end
 			if (n.type == "Hysteria2" or n.protocol == 'hysteria2') and n.hysteria2_realms == "1" then
 				type_name = type_name .. " Realm"
@@ -2958,7 +2967,7 @@ function get_first_normal_node(exclude_id, prefer_groups)
 					end
 					local addr = trim(e.address or "")
 					local rmk = e.remarks or ""
-					if addr ~= "127.0.0.1" and addr ~= "0.0.0.0" and addr ~= "::" and addr ~= "::1" and not is_failover_info_node(rmk) then
+					if (is_auto_endpoint_node(e) or (addr ~= "" and addr ~= "127.0.0.1" and addr ~= "0.0.0.0" and addr ~= "::" and addr ~= "::1")) and not is_failover_info_node(rmk) then
 						if not is_high_multiplier_node(rmk) then
 							return e
 						elseif not high_mult_fallback then
@@ -3040,7 +3049,7 @@ function get_failover_backup_nodes_list(main_node, include_main)
 	local high_mult_raw = {}
 	local function accept_auto_or_batch(e)
 		if not e or not valid_map[e.id] then return end
-		if is_placeholder_node_addr(e.address) then return end
+		if not is_auto_endpoint_node(e) and is_placeholder_node_addr(e.address) then return end
 		local rmk = e.remarks or e.remark or ""
 		if exclude_info and is_failover_info_node(rmk) then return end
 		if exclude_mult and is_high_multiplier_node(rmk) then
@@ -3147,6 +3156,12 @@ end
 function read_smart_rtt_map(id)
 	id = trim(id or "socks_failover")
 	local rtt_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".rtt"
+	if not fs.access(rtt_file) and id == "socks_failover" then
+		local seed_file = CACHE_PATH .. "/quickstart_seed.rtt"
+		if fs.access(seed_file) then
+			rtt_file = seed_file
+		end
+	end
 	local map = {}
 	if not fs.access(rtt_file) then return map end
 	local content = fs.readfile(rtt_file) or ""
@@ -3252,7 +3267,7 @@ end
 function is_ai_clean_node(nid, sec, loc_map)
 	if not sec then return false end
 	local rmk = sec.remarks or sec.remark or ""
-	if is_failover_info_node(rmk) or is_placeholder_node_addr(sec.address) then
+	if is_failover_info_node(rmk) or (not is_auto_endpoint_node(sec) and is_placeholder_node_addr(sec.address)) then
 		return false
 	end
 	local cc, is_verified = get_node_effective_region(nid, rmk, loc_map)
@@ -3352,7 +3367,7 @@ function get_dynamic_shunt_candidates(target, keyword_expr, max_count, prefer_co
 				avail_cache[t] = is_node_type_available(t)
 			end
 			local rmk = e.remarks or e.remark or ""
-			if avail_cache[t] and not is_failover_info_node(rmk) and not is_placeholder_node_addr(e.address) then
+			if avail_cache[t] and not is_failover_info_node(rmk) and (is_auto_endpoint_node(e) or not is_placeholder_node_addr(e.address)) then
 				local matched = false
 				if want_cc then
 					local cc = get_node_effective_region(e.id, rmk, loc_map)
@@ -3484,16 +3499,20 @@ function is_singbox_hot_preloadable(sec)
 	if not is_singbox_native_node(sec) then return false end
 	if is_placeholder_node_addr(sec.address) then return false end
 	local proto = (sec.protocol or ""):lower()
-	if proto == "wireguard" or proto == "masque" or proto == "tailscale" then
+	if proto == "wireguard" or proto == "warp" or proto == "masque" or proto == "tailscale" then
 		return false
 	end
 	if (sec.type or ""):lower() == "sing-box" then
 		local tr = (sec.transport or ""):lower()
-		if (tr == "xhttp" or tr == "mkcp" or proto == "snell" or (sec.mux == "1" and sec.mux_type == "rmux")) and not is_singbox_extended() then
+		local sb_ext = is_singbox_extended()
+		if (tr == "xhttp" or tr == "mkcp" or proto == "snell" or proto == "mieru" or proto == "sudoku" or proto == "trusttunnel" or (sec.mux == "1" and sec.mux_type == "rmux")) and not sb_ext then
+			return false
+		end
+		if proto == "mieru" and (not sec.port or sec.port == "") and (not sec.mieru_port_range or sec.mieru_port_range == "") then
 			return false
 		end
 		local tags = get_singbox_tags() or ""
-		if (proto == "hysteria" or proto == "hysteria2" or proto == "tuic" or tr == "quic") and not tags:find("with_quic", 1, true) then
+		if (proto == "hysteria" or proto == "hysteria2" or proto == "tuic" or tr == "quic" or (proto == "trusttunnel" and sec.trusttunnel_quic == "1")) and not tags:find("with_quic", 1, true) then
 			return false
 		end
 		if sec.reality == "1" and not tags:find("with_utls", 1, true) then
@@ -3502,6 +3521,37 @@ function is_singbox_hot_preloadable(sec)
 		if proto == "naive" and not tags:find("with_naive_outbound", 1, true) then
 			return false
 		end
+		if proto == "sudoku" and not tags:find("with_sudoku", 1, true) then
+			return false
+		end
+		if proto == "trusttunnel" and not tags:find("with_trusttunnel", 1, true) then
+			return false
+		end
+		if proto == "mieru" and not singbox_has_mieru(tags) then
+			return false
+		end
+		if proto == "ssh" and not singbox_has_ssh(tags) then
+			return false
+		end
+	end
+	return true
+end
+
+function singbox_has_mieru(tags)
+	if not is_singbox_extended() then
+		return false
+	end
+	tags = tags or get_singbox_tags() or ""
+	if tags:find("kwall_slim", 1, true) then
+		return tags:find("with_mieru", 1, true) ~= nil
+	end
+	return true
+end
+
+function singbox_has_ssh(tags)
+	tags = tags or get_singbox_tags() or ""
+	if tags:find("kwall_slim", 1, true) then
+		return tags:find("with_ssh", 1, true) ~= nil
 	end
 	return true
 end
@@ -3651,7 +3701,13 @@ function is_udp_only_node(sec)
 	if ntype == "hysteria2" or ntype == "hysteria" or ntype == "tuic" or ntype == "wireguard" then
 		return true
 	end
-	if proto == "hysteria2" or proto == "hysteria" or proto == "tuic" or proto == "wireguard" or proto == "quic" then
+	if proto == "hysteria2" or proto == "hysteria" or proto == "tuic" or proto == "wireguard" or proto == "warp" or proto == "masque" or proto == "quic" then
+		return true
+	end
+	if proto == "mieru" and (sec.mieru_transport or ""):upper() == "UDP" then
+		return true
+	end
+	if proto == "trusttunnel" and sec.trusttunnel_quic == "1" then
 		return true
 	end
 	if trans == "quic" or net == "quic" or net == "kcp" or trans == "kcp" or net == "mkcp" or trans == "mkcp" then
@@ -3660,12 +3716,653 @@ function is_udp_only_node(sec)
 	return false
 end
 
+-- Concurrent non-blocking TCP handshake prober under DIRECT_GID (immune to transparent proxy self-hijack).
+-- Uses built-in nixio.socket + nixio.poll inside a single forked child; falls back to tcping if nixio.socket is absent.
+local function nixio_poll_tcp_batch_in_proc(items, timeout_ms)
+	local res = {}
+	if type(nixio) ~= "table" or type(nixio.socket) ~= "function" or type(nixio.poll) ~= "function" or type(nixio.poll_flags) ~= "function" then
+		return nil
+	end
+	timeout_ms = tonumber(timeout_ms) or 500
+	local out_flag = nixio.poll_flags("out")
+	local active = {}
+	local t_deadline = read_monotonic_ms() + timeout_ms
+
+	for _, item in ipairs(items) do
+		local ip = item.ip
+		local port = tonumber(item.port)
+		if ip and ip ~= "" and port and port >= 1 and port <= 65535 then
+			local fam = datatypes.ip6addr(ip) and "inet6" or "inet"
+			local ok_s, sock = pcall(nixio.socket, fam, "stream")
+			if ok_s and sock then
+				pcall(function() sock:setblocking(false) end)
+				local t0 = read_monotonic_ms()
+				local ok_c, conn_ret = pcall(function() return sock:connect(ip, port) end)
+				if ok_c and conn_ret == true then
+					res[item.id] = math.max(1, read_monotonic_ms() - t0)
+					pcall(function() sock:close() end)
+				elseif ok_c then
+					active[#active + 1] = { fd = sock, events = out_flag, id = item.id, t0 = t0 }
+				else
+					res[item.id] = 0
+					pcall(function() sock:close() end)
+				end
+			else
+				res[item.id] = 0
+			end
+		else
+			res[item.id] = 0
+		end
+	end
+
+	while #active > 0 do
+		local rem = t_deadline - read_monotonic_ms()
+		if rem <= 0 then break end
+		local ok_p, ready = pcall(nixio.poll, active, math.min(rem, 120))
+		local now_ms = read_monotonic_ms()
+		if not ok_p then break end
+		if ready and ready > 0 then
+			local next_active = {}
+			for _, ent in ipairs(active) do
+				if ent.revents and ent.revents ~= 0 then
+					local fl = nixio.poll_flags(ent.revents) or {}
+					local ok_err, serr = pcall(function() return ent.fd:getopt("socket", "error") end)
+					local ok_peer, peer_ip = pcall(function() return ent.fd:getpeername() end)
+					if not fl.err and not fl.hup and not fl.nval and (not ok_err or serr == 0 or serr == nil) and ok_peer and peer_ip then
+						res[ent.id] = math.max(1, now_ms - ent.t0)
+					else
+						res[ent.id] = 0
+					end
+					pcall(function() ent.fd:close() end)
+				else
+					ent.revents = nil
+					next_active[#next_active + 1] = ent
+				end
+			end
+			active = next_active
+		end
+	end
+
+	for _, ent in ipairs(active) do
+		if res[ent.id] == nil then res[ent.id] = 0 end
+		pcall(function() ent.fd:close() end)
+	end
+	return res
+end
+
+function probe_tcp_endpoints_concurrent(items, timeout_ms)
+	local results = {}
+	if type(items) ~= "table" or #items == 0 then
+		return results, true
+	end
+	timeout_ms = tonumber(timeout_ms) or 550
+
+	-- Optional test hook for deterministic unit tests without live network sockets
+	if type(_G._KWALL_TEST_TCP_PROBER) == "function" then
+		return _G._KWALL_TEST_TCP_PROBER(items, timeout_ms), true
+	end
+
+	local has_nixio_sock = (type(nixio) == "table" and type(nixio.socket) == "function" and type(nixio.poll) == "function" and type(nixio.fork) == "function" and type(nixio.pipe) == "function")
+	if has_nixio_sock then
+		local rfd, wfd = nixio.pipe()
+		if rfd and wfd then
+			local pid = nixio.fork()
+			if pid == 0 then
+				rfd:close()
+				pcall(nixio.setgid, DIRECT_GID)
+				local sub_res = nixio_poll_tcp_batch_in_proc(items, timeout_ms) or {}
+				local out_lines = {}
+				for _, it in ipairs(items) do
+					out_lines[#out_lines + 1] = tostring(it.id) .. "=" .. tostring(sub_res[it.id] or 0)
+				end
+				wfd:write(table.concat(out_lines, "\n"))
+				wfd:close()
+				os.exit(0)
+			elseif pid and pid > 0 then
+				wfd:close()
+				local chunks = {}
+				while true do
+					local buf = rfd:read(4096)
+					if not buf or #buf == 0 then break end
+					chunks[#chunks + 1] = buf
+				end
+				rfd:close()
+				pcall(nixio.waitpid, pid)
+				local payload = table.concat(chunks)
+				for k, v in payload:gmatch("([^=\r\n]+)=(%d+)") do
+					results[k] = tonumber(v) or 0
+				end
+				return results, true
+			else
+				rfd:close()
+				wfd:close()
+			end
+		end
+	end
+
+	-- Fallback to parallel tcping if nixio.socket was unavailable
+	local has_tcping = (sys.exec("command -v tcping 2>/dev/null") or "") ~= ""
+	if has_tcping and type(nixio) == "table" and type(nixio.fork) == "function" and type(nixio.pipe) == "function" then
+		local batch_size = 8
+		for bstart = 1, #items, batch_size do
+			local workers = {}
+			for i = bstart, math.min(bstart + batch_size - 1, #items) do
+				local item = items[i]
+				if item.ip then
+					local rfd, wfd = nixio.pipe()
+					if rfd and wfd then
+						local pid = nixio.fork()
+						if pid == 0 then
+							rfd:close()
+							pcall(nixio.setgid, DIRECT_GID)
+							local t0 = read_monotonic_ms()
+							local cmd = string.format("tcping -q -c 1 -i 1 -t 1 -p %d %s 2>&1", item.port, util.shellquote(item.ip))
+							local ph = io.popen(cmd)
+							local out = ph and ph:read("*a") or ""
+							if ph then ph:close() end
+							local elapsed = math.max(1, read_monotonic_ms() - t0)
+							local parsed = tonumber(out:match("time=([%d%.]+)"))
+							local ms = 0
+							if parsed then
+								ms = math.max(1, math.floor(parsed + 0.5))
+							elseif out:find("open", 1, true) or out:find("0%% packet loss", 1, true) or out:find("1 successful", 1, true) then
+								ms = elapsed
+							end
+							wfd:write(tostring(ms))
+							wfd:close()
+							os.exit(0)
+						elseif pid and pid > 0 then
+							wfd:close()
+							workers[#workers + 1] = { pid = pid, rfd = rfd, id = item.id }
+						else
+							rfd:close()
+							wfd:close()
+						end
+					end
+				else
+					results[item.id] = 0
+				end
+			end
+			for _, w in ipairs(workers) do
+				local buf = w.rfd:read(64) or "0"
+				w.rfd:close()
+				pcall(nixio.waitpid, w.pid)
+				results[w.id] = tonumber(buf) or 0
+			end
+		end
+		return results, true
+	end
+	return results, false
+end
+
+function arm_quickstart_calibration(node_id)
+	pcall(function()
+		fs.mkdirr(CACHE_PATH)
+		fs.writefile(CACHE_PATH .. "/quickstart_calibrate.flag", tostring(os.time() or 0) .. "|" .. tostring(node_id or ""))
+	end)
+end
+
+function save_quickstart_summary(info)
+	if type(info) ~= "table" then return end
+	pcall(function()
+		fs.mkdirr(CACHE_PATH)
+		fs.writefile(CACHE_PATH .. "/quickstart_last.json", jsonc.stringify(info))
+	end)
+end
+
+function is_hk_node(remarks)
+	local r = trim(tostring(remarks or ""))
+	if r == "" then return false end
+	if r:find("香港", 1, true) or r:find("🇭🇰", 1, true)
+		or r:find("深港", 1, true) or r:find("广港", 1, true) or r:find("粤港", 1, true) or r:find("粵港", 1, true)
+		or r:find("沪港", 1, true) or r:find("京港", 1, true)
+		or r:find("港线", 1, true) or r:find("港专", 1, true) or r:find("港專", 1, true)
+		or r:match("^港[%d%-%s_%[%(IebB]") ~= nil
+		or r:match("[%s%[%(%-_|]港[%d%-%s_%]%)IebB]") ~= nil then
+		return true
+	end
+	local rl = " " .. r:lower() .. " "
+	if rl:find("hong kong", 1, true) or rl:find("hongkong", 1, true)
+		or rl:match("[^%a]hk[^%a]") or rl:match("[^%a]hkg[^%a]")
+		or rl:match("[^%a]hkt[^%a]") or rl:match("[^%a]hkbn[^%a]") or rl:match("[^%a]hgc[^%a]") then
+		return true
+	end
+	return false
+end
+
+-- Score regional & dedicated-line latency affinity for initial quickstart node selection.
+-- Outbound tiers: 0 = Hong Kong (top priority), 1 = nearby Asia/IEPL, 2 = standard, 3 = ultra-distant.
+function score_quickstart_affinity(remarks, returnhome)
+	local r = tostring(remarks or "")
+	local rl = " " .. r:lower() .. " "
+	if returnhome then
+		if r:find("中国", 1, true) or r:find("大陆", 1, true) or r:find("国内", 1, true) or r:find("回国", 1, true)
+			or r:find("上海", 1, true) or r:find("北京", 1, true) or r:find("广州", 1, true) or r:find("深圳", 1, true)
+			or r:find("杭州", 1, true) or r:find("江苏", 1, true) or r:find("浙江", 1, true) or r:find("🇨🇳", 1, true)
+			or r:find("专线", 1, true) or rl:find("china", 1, true) or rl:find("bgp", 1, true)
+			or rl:match("[^%a]cn[^%a]") then
+			return 1, 0
+		end
+		return 2, 35
+	end
+
+	-- Outbound mode: Tier 0 Hong Kong (always preferred first when available & reachable)
+	if is_hk_node(r) then
+		return 0, 0
+	end
+
+	-- Outbound mode: Tier 3 ultra-distant regions (high physical RTT even via domestic relay entry)
+	if r:find("阿根廷", 1, true) or r:find("巴西", 1, true) or r:find("智利", 1, true) or r:find("南非", 1, true)
+		or r:find("尼日利亚", 1, true) or r:find("土耳其", 1, true) or r:find("埃及", 1, true) or r:find("秘鲁", 1, true)
+		or r:find("哥伦比亚", 1, true) or r:find("🇦🇷", 1, true) or r:find("🇧🇷", 1, true) or r:find("🇿🇦", 1, true)
+		or r:find("🇹🇷", 1, true) or rl:find("argentina", 1, true) or rl:find("brazil", 1, true)
+		or rl:find("chile", 1, true) or rl:find("south africa", 1, true) or rl:find("nigeria", 1, true)
+		or rl:find("turkey", 1, true) then
+		return 3, 90
+	end
+
+	-- Outbound mode: Tier 1 other nearby Asia-Pacific hubs & IEPL/IPLC dedicated lines
+	if r:find("台湾", 1, true) or r:find("臺灣", 1, true) or r:find("新加坡", 1, true)
+		or r:find("狮城", 1, true) or r:find("日本", 1, true) or r:find("东京", 1, true) or r:find("大阪", 1, true)
+		or r:find("韩国", 1, true) or r:find("韓國", 1, true) or r:find("首尔", 1, true) or r:find("澳门", 1, true)
+		or r:find("澳門", 1, true) or r:find("专线", 1, true) or r:find("專線", 1, true)
+		or r:find("🇹🇼", 1, true) or r:find("🇸🇬", 1, true) or r:find("🇯🇵", 1, true)
+		or r:find("🇰🇷", 1, true) or r:find("🇲🇴", 1, true)
+		or rl:find("taiwan", 1, true) or rl:find("singapore", 1, true)
+		or rl:find("japan", 1, true) or rl:find("tokyo", 1, true) or rl:find("osaka", 1, true)
+		or rl:find("korea", 1, true) or rl:find("seoul", 1, true)
+		or rl:find("iepl", 1, true) or rl:find("iplc", 1, true)
+		or rl:match("[^%a]tw[^%a]") or rl:match("[^%a]sg[^%a]")
+		or rl:match("[^%a]jp[^%a]") or rl:match("[^%a]kr[^%a]") then
+		return 1, 0
+	end
+
+	return 2, 35
+end
+
+local function resolve_hosts_parallel_cached(hosts)
+	local now = os.time() or 0
+	local dns_cache_file = TMP_PATH .. "/smart_dns_cache.txt"
+	local dns_cache = {}
+	if fs.access(dns_cache_file) then
+		for line in (fs.readfile(dns_cache_file) or ""):gmatch("[^\r\n]+") do
+			local h, ip, exp = line:match("^([^|]+)|([^|]+)|(%d+)$")
+			local exp_num = tonumber(exp) or 0
+			if h and ip and exp_num > now then
+				dns_cache[h] = { ip = ip, exp = exp_num }
+			end
+		end
+	end
+
+	local resolved_map = {}
+	local todo = {}
+	local seen_todo = {}
+	for _, raw_h in ipairs(hosts) do
+		local host = trim(tostring(raw_h or "")):gsub("^%[(.-)%]$", "%1")
+		if host ~= "" then
+			if datatypes.ip4addr(host) or datatypes.ip6addr(host) then
+				resolved_map[raw_h] = host
+			elseif dns_cache[host] then
+				resolved_map[raw_h] = dns_cache[host].ip
+			elseif not seen_todo[host] and #todo < 12 then
+				seen_todo[host] = true
+				todo[#todo + 1] = host
+			end
+		end
+	end
+
+	local dns_dirty = false
+	if #todo > 0 then
+		if type(_G._KWALL_TEST_DNS_RESOLVER) == "function" then
+			for _, h in ipairs(todo) do
+				local ip = _G._KWALL_TEST_DNS_RESOLVER(h)
+				if ip and ip ~= "" then
+					dns_cache[h] = { ip = ip, exp = now + 600 }
+					dns_dirty = true
+				end
+			end
+		elseif type(nixio) == "table" and type(nixio.fork) == "function" and type(nixio.pipe) == "function" then
+			local workers = {}
+			local local_dns = get_cache_var("LOCAL_DNS") or "223.5.5.5"
+			local first_dns = (split(local_dns, ",")[1] or "223.5.5.5"):gsub("#", ":")
+			for _, h in ipairs(todo) do
+				local rfd, wfd = nixio.pipe()
+				if rfd and wfd then
+					local pid = nixio.fork()
+					if pid == 0 then
+						rfd:close()
+						pcall(nixio.setgid, DIRECT_GID)
+						local ph = io.popen("LC_ALL=C busybox nslookup " .. util.shellquote(h) .. " " .. util.shellquote(first_dns) .. " 2>/dev/null")
+						local out = ph and ph:read("*a") or ""
+						if ph then ph:close() end
+						local answer = false
+						local found_ip = ""
+						for ln in out:gmatch("[^\r\n]+") do
+							if ln:match("^%s*Name:") then answer = true end
+							local ip = answer and ln:match("^%s*Address%s*%d*:%s*(%S+)")
+							if ip and (datatypes.ip4addr(ip) or datatypes.ip6addr(ip)) then
+								found_ip = ip
+								break
+							end
+						end
+						wfd:write(found_ip)
+						wfd:close()
+						os.exit(0)
+					elseif pid and pid > 0 then
+						wfd:close()
+						workers[#workers + 1] = { pid = pid, rfd = rfd, host = h }
+					else
+						rfd:close()
+						wfd:close()
+					end
+				end
+			end
+			local wait_deadline = read_monotonic_ms() + 850
+			for _, w in ipairs(workers) do
+				local wpid = nixio.waitpid(w.pid, "nohang")
+				while not wpid and read_monotonic_ms() < wait_deadline do
+					if nixio.nanosleep then nixio.nanosleep(0, 25000000) end
+					wpid = nixio.waitpid(w.pid, "nohang")
+				end
+				if not wpid then
+					pcall(nixio.kill, w.pid, 9)
+					pcall(nixio.waitpid, w.pid)
+				else
+					local ip = trim(w.rfd:read(128) or "")
+					if ip ~= "" and (datatypes.ip4addr(ip) or datatypes.ip6addr(ip)) then
+						dns_cache[w.host] = { ip = ip, exp = now + 600 }
+						dns_dirty = true
+					end
+				end
+				w.rfd:close()
+			end
+		else
+			for _, h in ipairs(todo) do
+				local ips = resolve_domain(h)
+				if ips and ips[1] then
+					dns_cache[h] = { ip = ips[1], exp = now + 600 }
+					dns_dirty = true
+				end
+			end
+		end
+	end
+
+	for _, raw_h in ipairs(hosts) do
+		if not resolved_map[raw_h] then
+			local host = trim(tostring(raw_h or "")):gsub("^%[(.-)%]$", "%1")
+			if dns_cache[host] then
+				resolved_map[raw_h] = dns_cache[host].ip
+			end
+		end
+	end
+
+	if dns_dirty then
+		pcall(function()
+			local lines = {}
+			for h, rec in pairs(dns_cache) do
+				lines[#lines + 1] = string.format("%s|%s|%d", h, rec.ip, rec.exp)
+			end
+			fs.mkdirr(TMP_PATH)
+			fs.writefile(dns_cache_file, table.concat(lines, "\n") .. "\n")
+		end)
+	end
+	return resolved_map
+end
+
+-- Two-Stage Quickstart Stage 1: Sub-second regional-affinity + concurrent non-blocking TCP selection.
+-- Returns: chosen_node, chosen_rtt_ms (or nil if unprobed/UDP), stats_tbl
+function select_optimal_quickstart_node(exclude_id, prefer_groups)
+	local exclude_lookup = {}
+	if type(exclude_id) == "table" then
+		for _, v in ipairs(exclude_id) do exclude_lookup[v] = true end
+	elseif type(exclude_id) == "string" and exclude_id ~= "" then
+		exclude_lookup[exclude_id] = true
+	end
+
+	local avail_cache = {}
+	local valid_nodes = get_valid_nodes()
+	local rh_mode = is_returnhome_mode()
+
+	local function collect_candidates(only_preferred)
+		local std_list, high_mult_list, raw_fallback = {}, {}, nil
+		for idx, e in ipairs(valid_nodes) do
+			if e.node_type == "normal" and not exclude_lookup[e[".name"]]
+				and (not only_preferred or (e.group and prefer_groups[e.group:lower()])) then
+				local t = e.type or ""
+				if avail_cache[t] == nil then
+					avail_cache[t] = is_node_type_available(t)
+				end
+				if avail_cache[t] then
+					if not raw_fallback then raw_fallback = e end
+					local addr = trim(e.address or "")
+					local rmk = e.remarks or ""
+					if (is_auto_endpoint_node(e) or (addr ~= "" and addr ~= "127.0.0.1" and addr ~= "0.0.0.0" and addr ~= "::" and addr ~= "::1"))
+						and not is_failover_info_node(rmk) then
+						local tier, pen = score_quickstart_affinity(rmk, rh_mode)
+						local entry = { node = e, idx = idx, tier = tier, penalty = pen }
+						if not is_high_multiplier_node(rmk) then
+							std_list[#std_list + 1] = entry
+						else
+							high_mult_list[#high_mult_list + 1] = entry
+						end
+					end
+				end
+			end
+		end
+		if #std_list > 0 then return std_list end
+		if #high_mult_list > 0 then return high_mult_list end
+		if raw_fallback then return { { node = raw_fallback, idx = 1, tier = 2, penalty = 35 } } end
+		return {}
+	end
+
+	local pool = {}
+	if type(prefer_groups) == "table" and next(prefer_groups) then
+		pool = collect_candidates(true)
+	end
+	if #pool == 0 then
+		pool = collect_candidates(false)
+	end
+	if #pool == 0 then
+		return nil, nil, { total = 0, probed = 0, alive = 0 }
+	end
+
+	-- Fast path: single imported node needs 0ms probing
+	if #pool == 1 then
+		return pool[1].node, nil, { total = 1, probed = 0, alive = 1, mode = "single" }
+	end
+
+	-- Sort pool by regional affinity tier first, preserving subscription order within each tier
+	local sorted_pool = {}
+	for i, it in ipairs(pool) do sorted_pool[i] = it end
+	table.sort(sorted_pool, function(a, b)
+		if a.tier ~= b.tier then return a.tier < b.tier end
+		return a.idx < b.idx
+	end)
+
+	-- Split TCP-probable vs UDP-only nodes (Tier 0 = Hong Kong, Tier 1 = nearby Asia, Tier 2/3 = others)
+	local hk_tcp, tier1_tcp, other_tcp, best_non_tcp = {}, {}, {}, nil
+	for _, entry in ipairs(sorted_pool) do
+		local nd = entry.node
+		local port_num = tonumber(nd.port)
+		if port_num and port_num >= 1 and port_num <= 65535 and not is_placeholder_node_addr(nd.address)
+			and (not nd.chain_proxy or nd.chain_proxy == "") and not is_udp_only_node(nd) then
+			if entry.tier == 0 then
+				hk_tcp[#hk_tcp + 1] = entry
+			elseif entry.tier == 1 then
+				tier1_tcp[#tier1_tcp + 1] = entry
+			else
+				other_tcp[#other_tcp + 1] = entry
+			end
+		elseif not best_non_tcp then
+			best_non_tcp = entry
+		end
+	end
+
+	-- If Hong Kong exists ONLY as UDP nodes (e.g. Hysteria2 / TUIC HK + VLESS US), honor HK priority immediately
+	-- and let Stage-2 HTTP 204 background calibration verify end-to-end connectivity!
+	if #hk_tcp == 0 and best_non_tcp and best_non_tcp.tier == 0 then
+		return best_non_tcp.node, nil, { total = #pool, probed = 0, alive = 0, mode = "hk_udp_priority" }
+	end
+
+	local function sample_evenly(list, limit)
+		if limit <= 0 or #list == 0 then return {} end
+		if #list <= limit then
+			local cp = {}
+			for i = 1, #list do cp[i] = list[i] end
+			return cp
+		end
+		local out, used = {}, {}
+		for i = 0, limit - 1 do
+			local pos = math.floor(i * (#list - 1) / math.max(1, limit - 1)) + 1
+			if not used[pos] then
+				used[pos] = true
+				out[#out + 1] = list[pos]
+			end
+		end
+		return out
+	end
+
+	local max_probes = 20
+	local selected_entries = {}
+	if #hk_tcp > 0 then
+		local non_hk_cnt = #tier1_tcp + #other_tcp
+		local hk_quota = (non_hk_cnt > 0) and math.min(15, max_probes) or max_probes
+		for _, e in ipairs(sample_evenly(hk_tcp, hk_quota)) do
+			selected_entries[#selected_entries + 1] = e
+		end
+	end
+	local rem_quota = max_probes - #selected_entries
+	if rem_quota > 0 and #tier1_tcp > 0 then
+		local t1_quota = (#other_tcp > 0 and #hk_tcp == 0) and math.min(14, rem_quota) or rem_quota
+		for _, e in ipairs(sample_evenly(tier1_tcp, t1_quota)) do
+			selected_entries[#selected_entries + 1] = e
+		end
+		rem_quota = max_probes - #selected_entries
+	end
+	if rem_quota > 0 and #other_tcp > 0 then
+		for _, e in ipairs(sample_evenly(other_tcp, rem_quota)) do
+			selected_entries[#selected_entries + 1] = e
+		end
+	end
+
+	if #selected_entries == 0 then
+		return sorted_pool[1].node, nil, { total = #pool, probed = 0, alive = 0, mode = "affinity_udp" }
+	end
+
+	local unique_hosts = {}
+	for _, ent in ipairs(selected_entries) do
+		unique_hosts[#unique_hosts + 1] = trim(ent.node.address or "")
+	end
+	local host_ips = resolve_hosts_parallel_cached(unique_hosts)
+
+	local probe_items = {}
+	local entry_by_id = {}
+	for _, ent in ipairs(selected_entries) do
+		local nid = ent.node[".name"]
+		local addr = trim(ent.node.address or "")
+		entry_by_id[nid] = ent
+		probe_items[#probe_items + 1] = {
+			id = nid,
+			address = addr,
+			ip = host_ips[addr],
+			port = tonumber(ent.node.port),
+		}
+	end
+
+	local tcp_results, probe_ran = probe_tcp_endpoints_concurrent(probe_items, 500)
+	if not probe_ran then
+		return sorted_pool[1].node, nil, { total = #pool, probed = 0, alive = 0, mode = "affinity" }
+	end
+
+	-- Seed initial Stage-1 RTTs into CACHE_PATH/quickstart_seed.rtt (survives app.sh restart!) and TMP_PATH
+	local now = os.time() or 0
+	local tstr = os.date("%H:%M:%S")
+	local seed_lines = {}
+	local best_hk_entry, best_hk_rtt = nil, 999999
+	local best_entry, best_rtt, best_score = nil, nil, 999999
+	local alive_cnt = 0
+
+	for _, it in ipairs(probe_items) do
+		local ms = tonumber(tcp_results[it.id]) or 0
+		local ent = entry_by_id[it.id]
+		if ms > 0 and ent then
+			alive_cnt = alive_cnt + 1
+			seed_lines[#seed_lines + 1] = string.format("%s|%d|tcp|%s|%d", it.id, ms, tstr, now)
+			if ent.tier == 0 then
+				if ms < best_hk_rtt or (ms == best_hk_rtt and ent.idx < best_hk_entry.idx) then
+					best_hk_rtt = ms
+					best_hk_entry = ent
+				end
+			end
+			local eff_score = ms + (ent.penalty or 0)
+			if eff_score < best_score or (eff_score == best_score and ent.idx < best_entry.idx) then
+				best_score = eff_score
+				best_rtt = ms
+				best_entry = ent
+			end
+		else
+			seed_lines[#seed_lines + 1] = string.format("%s|0|fail|%s|%d", it.id, tstr, now)
+		end
+	end
+
+	if #seed_lines > 0 then
+		pcall(function()
+			local payload = table.concat(seed_lines, "\n") .. "\n"
+			fs.mkdirr(CACHE_PATH)
+			fs.writefile(CACHE_PATH .. "/quickstart_seed.rtt", payload)
+			fs.mkdirr(TMP_PATH)
+			fs.writefile(TMP_PATH .. "/socks_auto_switch_socks_failover.rtt", payload)
+		end)
+	end
+
+	-- Strictly prefer reachable Hong Kong nodes first whenever available!
+	if best_hk_entry then
+		return best_hk_entry.node, best_hk_rtt, {
+			total = #pool,
+			probed = #probe_items,
+			alive = alive_cnt,
+			rtt = best_hk_rtt,
+			mode = "hk_tcp_optimal",
+		}
+	end
+
+	-- If all probed HK TCP nodes timed out, check if an HK UDP node exists before falling back to non-HK TCP
+	if best_non_tcp and best_non_tcp.tier == 0 then
+		return best_non_tcp.node, nil, {
+			total = #pool,
+			probed = #probe_items,
+			alive = alive_cnt,
+			mode = "hk_udp_fallback",
+		}
+	end
+
+	if best_entry then
+		return best_entry.node, best_rtt, {
+			total = #pool,
+			probed = #probe_items,
+			alive = alive_cnt,
+			rtt = best_rtt,
+			mode = "tcp_optimal",
+		}
+	end
+
+	-- If all TCP probes timed out (e.g. UDP-preferred network or UDP nodes present), prefer Tier-1 UDP node or Tier-1 first node
+	local fallback_node = (best_non_tcp and best_non_tcp.node) or sorted_pool[1].node
+	return fallback_node, nil, {
+		total = #pool,
+		probed = #probe_items,
+		alive = 0,
+		mode = best_non_tcp and "udp_fallback" or "affinity_fallback",
+	}
+end
+
 -- Stage 1 Direct WAN pre-screening (immune to localhost_proxy & FakeDNS via DIRECT_GID)
-function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd)
+function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd, prefer_hk)
 	id = trim(id or "socks_failover")
 	top_n = tonumber(top_n) or 4
 	skip_node = trim(skip_node or "")
 	local force_no_cd = (tostring(ignore_cd or "") == "1")
+	local hk_first = (tostring(prefer_hk or "") == "1") and not is_returnhome_mode()
 	local now = os.time() or 0
 
 	local pool = {}
@@ -3711,24 +4408,36 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd)
 
 	local rtt_map = read_smart_rtt_map(id)
 	local tcp_all, udp_all = {}, {}
+	local hk_map = {}
 	for _, nid in ipairs(eligible) do
 		local sec = uci_get_c(nid)
 		if sec and sec[".type"] == "nodes" then
+			if hk_first and is_hk_node(sec.remarks) then
+				hk_map[nid] = true
+			end
 			local port_num = tonumber(sec.port)
 			if port_num and port_num >= 1 and port_num <= 65535 and not is_placeholder_node_addr(sec.address) and (not sec.chain_proxy or sec.chain_proxy == "") and not is_udp_only_node(sec) then
-				tcp_all[#tcp_all + 1] = { id = nid, address = trim(sec.address), port = port_num }
+				tcp_all[#tcp_all + 1] = { id = nid, address = trim(sec.address), port = port_num, is_hk = hk_map[nid] or false }
 			else
 				udp_all[#udp_all + 1] = nid
 			end
 		end
 	end
 
-	-- Cap per-round TCP probes to 32 nodes using cached-best + rotating cursor so large subscriptions stay feather-light
+	-- Cap per-round TCP probes to 32 nodes using HK-first (when requested) + cached-best + rotating cursor
 	local tcp_cands = {}
 	if #tcp_all <= 32 then
 		tcp_cands = tcp_all
 	else
 		local picked = {}
+		if hk_first then
+			for _, item in ipairs(tcp_all) do
+				if item.is_hk and #tcp_cands < 18 then
+					tcp_cands[#tcp_cands + 1] = item
+					picked[item.id] = true
+				end
+			end
+		end
 		local with_rtt = {}
 		for _, item in ipairs(tcp_all) do
 			local r = rtt_map[item.id]
@@ -3796,59 +4505,9 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd)
 		fs.writefile(dns_cache_file, table.concat(lines, "\n") .. "\n")
 	end
 
-	-- Parallel tcping under DIRECT_GID in batches of 8
-	local has_tcping = (sys.exec("command -v tcping 2>/dev/null") or "") ~= ""
-	local tcp_results = {}
-	if has_tcping and #tcp_cands > 0 then
-		local batch_size = 8
-		for bstart = 1, #tcp_cands, batch_size do
-			local workers = {}
-			for i = bstart, math.min(bstart + batch_size - 1, #tcp_cands) do
-				local item = tcp_cands[i]
-				if item.ip then
-					local rfd, wfd = nixio.pipe()
-					if rfd and wfd then
-						local pid = nixio.fork()
-						if pid == 0 then
-							rfd:close()
-							pcall(nixio.setgid, DIRECT_GID)
-							local t0 = read_monotonic_ms()
-							local cmd = string.format("tcping -q -c 1 -i 1 -t 2 -p %d %s 2>&1", item.port, util.shellquote(item.ip))
-							local ph = io.popen(cmd)
-							local out = ph and ph:read("*a") or ""
-							if ph then ph:close() end
-							local elapsed = math.max(1, read_monotonic_ms() - t0)
-							local parsed = tonumber(out:match("time=([%d%.]+)"))
-							local ms = 0
-							if parsed then
-								ms = math.max(1, math.floor(parsed + 0.5))
-							elseif out:find("open", 1, true) or out:find("0%% packet loss", 1, true) or out:find("1 successful", 1, true) then
-								ms = elapsed
-							end
-							wfd:write(tostring(ms))
-							wfd:close()
-							os.exit(0)
-						elseif pid and pid > 0 then
-							wfd:close()
-							workers[#workers + 1] = { pid = pid, rfd = rfd, id = item.id }
-						else
-							rfd:close()
-							wfd:close()
-						end
-					end
-				else
-					tcp_results[item.id] = 0
-				end
-			end
-			for _, w in ipairs(workers) do
-				local buf = w.rfd:read(64) or "0"
-				w.rfd:close()
-				pcall(nixio.waitpid, w.pid)
-				tcp_results[w.id] = tonumber(buf) or 0
-			end
-		end
-	else
-		-- Fallback if tcping binary is unavailable: pass first top_n candidates straight to Stage 2
+	-- Concurrent non-blocking TCP probe under DIRECT_GID (zero external tcping dependency)
+	local tcp_results, probe_ran = probe_tcp_endpoints_concurrent(tcp_cands, 650)
+	if not probe_ran then
 		local out = {}
 		for i = 1, math.min(top_n, #eligible) do
 			out[#out + 1] = eligible[i]
@@ -3886,10 +4545,13 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd)
 	for _, item in ipairs(tcp_cands) do
 		local ms = tcp_results[item.id] or 0
 		if ms > 0 then
-			live_tcp[#live_tcp + 1] = { id = item.id, rtt = ms }
+			live_tcp[#live_tcp + 1] = { id = item.id, rtt = ms, is_hk = item.is_hk and 1 or 0 }
 		end
 	end
-	table.sort(live_tcp, function(a, b) return a.rtt < b.rtt end)
+	table.sort(live_tcp, function(a, b)
+		if hk_first and a.is_hk ~= b.is_hk then return a.is_hk > b.is_hk end
+		return a.rtt < b.rtt
+	end)
 
 	local shortlist, seen = {}, {}
 	for i = 1, math.min(top_n, #live_tcp) do
@@ -3897,8 +4559,13 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd)
 		seen[live_tcp[i].id] = true
 	end
 
-	-- Sort UDP-only candidates by cached HTTP RTT (or untested first) and include up to 2
+	-- Sort UDP-only candidates (HK first when requested, then cached HTTP RTT) and include up to 2
 	table.sort(udp_all, function(a, b)
+		if hk_first then
+			local ha = hk_map[a] and 1 or 0
+			local hb = hk_map[b] and 1 or 0
+			if ha ~= hb then return ha > hb end
+		end
 		local ra = rtt_map[a] and rtt_map[a].rtt or 0
 		local rb = rtt_map[b] and rtt_map[b].rtt or 0
 		if ra > 0 and rb > 0 then return ra < rb end
@@ -4078,7 +4745,7 @@ end
 
 function sha256_to_base64(str)
 	local decoded = base64Decode(str)
-	if decoded ~= str and #decoded == 32 then return str end
+	if decoded ~= str and #decoded == 32 then return base64Encode(decoded) end
 	local hex = str:gsub(":", "")
 	if #hex ~= 64 or not hex:match("^[A-Fa-f0-9]+$") then return str end
 	local binary = hex:gsub("%x%x", function(byte)
@@ -4099,7 +4766,7 @@ function vps_domain_exclude(domain)
 	domain = trim(domain)
 	if domain == "" then return true end
 	local map = {
-		["engage.cloudflareclient.com"] = 1, ["google.com"] = 1, ["youtube.com"] = 1,
+		["engage.cloudflareclient.com"] = 1, ["cloudflareclient.com"] = 1, ["google.com"] = 1, ["youtube.com"] = 1,
 		["github.com"] = 1, ["telegram.org"] = 1, ["cloudflare.com"] = 1,
 		["bing.com"] = 1, ["x.com"] = 1, ["dns.google"] = 1, ["opendns.com"] = 1,
 		["cloudflare-dns.com"] = 1, ["one.one.one.one"] = 1, ["quad9.net"] = 1,

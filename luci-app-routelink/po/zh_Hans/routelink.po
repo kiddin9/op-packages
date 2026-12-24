@@ -5,6 +5,9 @@ msgstr "Content-Type: text/plain; charset=UTF-8\n"
 msgid "%d lookups, newest first."
 msgstr "共 %d 次查询，最新的在前。"
 
+msgid "%d min"
+msgstr "%d 分钟"
+
 msgid "%s used of %s; last written %s."
 msgstr "已用 %s，上限 %s；上次写盘 %s。"
 
@@ -76,6 +79,9 @@ msgstr "解析结果"
 
 msgid "Apply"
 msgstr "应用"
+
+msgid "Arrival"
+msgstr "到家"
 
 msgid "At most (DNS records)"
 msgstr "最多（DNS 记录条数）"
@@ -356,6 +362,9 @@ msgstr "主路由（统计流量）"
 msgid "General"
 msgstr "常规"
 
+msgid "Gone after"
+msgstr "离家判定"
+
 msgid "Good"
 msgstr "良"
 
@@ -461,6 +470,9 @@ msgstr "最近的 DNS 查询"
 msgid "Latest rate to the device: %s."
 msgstr "最近的下行协商速率：%s。"
 
+msgid "Leave"
+msgstr "离家"
+
 msgid "Let through"
 msgstr "临时放行"
 
@@ -504,7 +516,7 @@ msgid "Measuring latency"
 msgstr "正在测延迟"
 
 msgid "Messages for \"Watched devices come and go\" are about these devices; trusted ones are not flagged as unknown in the app."
-msgstr "“关注设备上线和离线”的消息只针对这些设备；标为信任的设备在 App 里不会被当作陌生设备。"
+msgstr "“关注设备到家和离家”的消息只针对这些设备；标为信任的设备在 App 里不会被当作陌生设备。"
 
 msgid "Mode"
 msgstr "模式"
@@ -1047,7 +1059,7 @@ msgid "Watched devices"
 msgstr "关注的设备"
 
 msgid "Watched devices come and go"
-msgstr "关注设备上线和离线"
+msgstr "关注设备到家和离家"
 
 msgid "Webhook"
 msgstr "Webhook"

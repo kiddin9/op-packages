@@ -244,7 +244,13 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 						<span class="pw-pill pw-pill-blue" id="pw_conn_cnt_pill"><%:Active Proxy Connections%>: 0</span>
 						<span class="pw-pill pw-pill-green" id="pw_conn_dl_pill">↓ 0 B</span>
 						<span class="pw-pill pw-pill-slate" id="pw_conn_ul_pill">↑ 0 B</span>
-						<input id="pw_conn_filter_inp" class="cbi-input-text" style="width:220px !important;" type="search" placeholder="<%:Filter device / domain / rule...%>" oninput="pwRenderConnections()" autocomplete="off" />
+						<span class="pw-pill pw-pill-slate" id="pw_conn_mem_pill" style="display:none;" title="<%:Core in-use memory%>"></span>
+						<span id="pw_conn_verdict_pills" style="display:inline-flex;align-items:center;gap:4px;">
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" data-vf="all" id="pw_cvf_all" onclick="pwSetConnVerdictFilter('all')"><%:All%></button>
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-vf="proxy" id="pw_cvf_proxy" onclick="pwSetConnVerdictFilter('proxy')"><%:Proxy%></button>
+							<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-vf="direct" id="pw_cvf_direct" onclick="pwSetConnVerdictFilter('direct')"><%:Direct Connection%></button>
+						</span>
+						<input id="pw_conn_filter_inp" class="cbi-input-text" style="width:200px !important;" type="search" placeholder="<%:Filter device / domain / rule...%>" oninput="pwRenderConnections()" autocomplete="off" />
 						<span class="pw-pill pw-pill-green" id="pw_conn_pin_toast" style="display:none;"></span>
 					</div>
 					<div class="pw-log-toolbar-right">
@@ -371,7 +377,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		var nowIds = {};
 		for (var i = 0; i < conns.length; i++) {
 			var c = conns[i];
-			if (!c.id) continue;
+			if (!c.id || c.verdict === "direct" || c.verdict === "block") continue;
 			nowIds[c.id] = true;
 			var sl = c.step_label || c.rule || "Final";
 			var out = c.outbound || "-";
@@ -681,6 +687,19 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 	}
 
 	var pwConnBackend = "clash_api";
+	var pwConnVerdictFilter = "all";
+
+	window.pwSetConnVerdictFilter = function(mode) {
+		pwConnVerdictFilter = mode || "all";
+		var wrap = document.getElementById("pw_conn_verdict_pills");
+		if (wrap) {
+			wrap.querySelectorAll("button[data-vf]").forEach(function(b) {
+				var active = b.getAttribute("data-vf") === pwConnVerdictFilter;
+				b.className = "pw-bare-btn pw-pill " + (active ? "pw-pill-blue" : "pw-pill-slate");
+			});
+		}
+		pwRenderConnections();
+	};
 
 	function pwRenderConnections() {
 		var tbody = document.getElementById("pw_conn_tbody");
@@ -692,6 +711,11 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		}
 		var kw = (document.getElementById("pw_conn_filter_inp")?.value || "").trim().toLowerCase();
 		var rows = pwConnCache;
+		if (pwConnVerdictFilter === "proxy") {
+			rows = rows.filter(function(r) { return (r.verdict || "proxy") === "proxy"; });
+		} else if (pwConnVerdictFilter === "direct") {
+			rows = rows.filter(function(r) { return r.verdict === "direct"; });
+		}
 		if (kw) {
 			rows = rows.filter(function(r) {
 				var hay = (r.src_ip + " " + r.src_name + " " + r.dst + " " + r.dip + " " + (r.step_label || "") + " " + r.rule + " " + r.outbound).toLowerCase();
@@ -700,7 +724,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		}
 		pwFilteredRows = rows;
 		if (!rows.length) {
-			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="7" style="text-align:center;padding:18px;opacity:0.7;"><%:No active proxy connections matched.%></td></tr>';
+			tbody.innerHTML = '<tr class="tr"><td class="td" colspan="7" style="text-align:center;padding:18px;opacity:0.7;"><%:No active connections matched.%></td></tr>';
 			return;
 		}
 		var html = "";
@@ -726,7 +750,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				+ '<td class="td" style="text-align:left;">' + dstHtml + '</td>'
 				+ '<td class="td"><span class="pw-proto-tag">' + pwEsc(r.proto) + '</span></td>'
 				+ '<td class="td" style="text-align:left;font-size:12px;" title="' + pwEsc(r.rule || "") + '">' + (r.step_label && r.step_label !== r.rule ? ('<span class="pw-pill pw-pill-slate" style="font-size:11.5px;">' + pwEsc(r.step_label) + '</span>') : pwEsc(r.rule)) + '</td>'
-				+ '<td class="td" style="text-align:left;"><span class="pw-pill pw-pill-blue">' + pwEsc(r.outbound) + '</span></td>'
+				+ '<td class="td" style="text-align:left;"><span class="pw-pill ' + (r.verdict === "direct" ? "pw-pill-green" : (r.verdict === "block" ? "pw-pill-red" : "pw-pill-blue")) + '">' + pwEsc(r.outbound) + '</span></td>'
 				+ '<td class="td" style="white-space:nowrap;font-variant-numeric:tabular-nums;">↓ ' + pwFmtBytes(r.download) + ' / ↑ ' + pwFmtBytes(r.upload) + '</td>'
 				+ '<td class="td" style="text-align:right;">' + actBtns + '</td></tr>';
 		}
@@ -746,10 +770,28 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			var cntEl = document.getElementById("pw_conn_cnt_pill");
 			var dlEl = document.getElementById("pw_conn_dl_pill");
 			var ulEl = document.getElementById("pw_conn_ul_pill");
+			var memEl = document.getElementById("pw_conn_mem_pill");
 			var closeAllBtn = document.getElementById("pw_conn_closeall_btn");
-			if (cntEl) cntEl.textContent = "<%:Active Proxy Connections%>: " + (data.active_count || 0);
+			var pCnt = data.active_count || 0;
+			var dCnt = data.direct_count || 0;
+			var tCnt = (typeof data.total_count === "number") ? data.total_count : (pCnt + dCnt);
+			if (cntEl) cntEl.textContent = "<%:Active Proxy Connections%>: " + pCnt + (dCnt > 0 ? (" · <%:Direct Connection%>: " + dCnt) : "");
+			var bAll = document.getElementById("pw_cvf_all");
+			var bPrx = document.getElementById("pw_cvf_proxy");
+			var bDir = document.getElementById("pw_cvf_direct");
+			if (bAll) bAll.textContent = "<%:All%> (" + tCnt + ")";
+			if (bPrx) bPrx.textContent = "<%:Proxy%> (" + pCnt + ")";
+			if (bDir) bDir.textContent = "<%:Direct Connection%> (" + dCnt + ")";
 			if (dlEl) dlEl.textContent = "↓ " + pwFmtBytes(data.download_total || 0);
 			if (ulEl) ulEl.textContent = "↑ " + pwFmtBytes(data.upload_total || 0);
+			if (memEl) {
+				if (data.core_memory && data.core_memory > 0) {
+					memEl.textContent = "RAM " + pwFmtBytes(data.core_memory);
+					memEl.style.display = "inline-flex";
+				} else {
+					memEl.style.display = "none";
+				}
+			}
 			if (closeAllBtn) closeAllBtn.style.display = pwConnCanClose ? "" : "none";
 			pwRenderConnections();
 		});

@@ -16,7 +16,7 @@
 #   install    注册开机自启与每日更新
 #   uninstall  卸载所有改动
 set -u
-ISP_VERSION="0.6.0"
+ISP_VERSION="0.7.0"
 
 # 配置表里的注释行（# 开头，允许前导空白）必须在按空白展开之前整行删掉
 # （B-1）。否则 `for row in $ISP_TABLE` 会把 "#" 与后面的文字拆成两个
@@ -5930,6 +5930,13 @@ conf_get() {
 	printf 'dns_mode\t%s\n' "$(_conf_val DNS_MODE)"
 	printf 'policies\t%s\n' \
 		"$(uci -q show mwan3 2>/dev/null | sed -n 's/^mwan3\.\([^=]*\)=policy$/\1/p' | tr '\n' ' ')"
+	printf 'ifaces\t%s\n' \
+		"$(uci -q show mwan3 2>/dev/null | sed -n 's/^mwan3\.\([^=]*\)=interface$/\1/p' | while IFS= read -r _gi; do
+			[ -n "$_gi" ] || continue
+			_ge=$(uci -q get "mwan3.$_gi.enabled" 2>/dev/null); [ -n "$_ge" ] || _ge=1
+			_gf=$(uci -q get "mwan3.$_gi.family" 2>/dev/null); [ -n "$_gf" ] || _gf=ipv4
+			[ "$_ge" = "1" ] && [ "$_gf" = "ipv4" ] && printf '%s ' "$_gi"
+		done)"
 	# 值支持两种书写格式：多行（每行一条）或单行空格分隔。
 	# 先把所有空白折叠成换行，再按冒号拆字段——两种格式统一处理。
 	_conf_table ISP_TABLE | tr -s ' \t' '\n' |
@@ -6712,14 +6719,57 @@ conf_preview() {
 	return $_pv_rc
 }
 
+conf_set_batch() {
+	[ $# -ge 2 ] || die "用法: isp-split conf set-batch <项> <值> [<项> <值> ...]"
+	[ $(($# % 2)) -eq 0 ] || die "conf set-batch 需要成对的 <项> <值> 参数"
+	[ -f "$CONF" ] || die "找不到 $CONF"
+
+	_op_lock_acquire ||
+		die "另一个 isp-split 操作正在运行（锁: $OP_LOCK），本次未做任何改动；稍后重试"
+
+	_sb_dir=$(dirname "$CONF")
+	_sb_tmp=$(mktemp "$_sb_dir/.isp-split-conf.XXXXXX" 2>/dev/null) || {
+		_op_lock_release
+		die "无法创建临时配置文件"
+	}
+	if ! cp -f "$CONF" "$_sb_tmp"; then
+		rm -f "$_sb_tmp"
+		_op_lock_release
+		die "无法复制配置"
+	fi
+
+	while [ $# -ge 2 ]; do
+		_sb_key=$1
+		_sb_val=$(printf '%s' "$2" | tr '|' '\n')
+		shift 2
+		if ! _conf_write "$_sb_key" "$_sb_val" "$_sb_tmp"; then
+			rm -f "$_sb_tmp"
+			_op_lock_release
+			return 1
+		fi
+	done
+
+	_sb_mode=$(stat -c %a "$CONF" 2>/dev/null) || _sb_mode=600
+	chmod "$_sb_mode" "$_sb_tmp" 2>/dev/null || true
+	if ! mv -f "$_sb_tmp" "$CONF"; then
+		rm -f "$_sb_tmp"
+		_op_lock_release
+		die "原子替换配置失败：$CONF 未被修改"
+	fi
+
+	_op_lock_release
+	log "已批量更新配置（原子写入）。"
+}
+
 cmd_conf() {
 	_op=${1:-get}
 	case "$_op" in
 	get) conf_get ;;
 	set) shift; conf_set "$@" || return $? ;;
+	set-batch) shift; conf_set_batch "$@" || return $? ;;
 	check) shift; conf_check "$@" || return $? ;;
 	preview) shift; conf_preview "$@" || return $? ;;
-	*) die "用法: isp-split conf [get | set <项> <值> | check <项> <值> | preview <项> <值> ...]" ;;
+	*) die "用法: isp-split conf [get | set <项> <值> | set-batch <项> <值>... | check <项> <值> | preview <项> <值> ...]" ;;
 	esac
 }
 

@@ -71,6 +71,7 @@ board_device_code() {
 		iptime,ax3000sm) printf '%s' 'iptime-ax3000sm' ;;
 		iptime,a3004t) printf '%s' 'iptime-a3004t' ;;
 		iptime,ax3000se) printf '%s' 'iptime-ax3000se' ;;
+		iptime,ax3000q) printf '%s' 'iptime-ax3000q' ;;
 		glinet,gl-mt300n-v2) printf '%s' 'gl-mt300n-v2' ;;
 		xiaomi,mi-router-ax3000t|xiaomi,ax3000t) printf '%s' 'xiaomi-ax3000t' ;;
 		*) return 1 ;;

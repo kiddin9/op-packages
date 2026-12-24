@@ -15,7 +15,7 @@ PKG_NAME:=luci-theme-uniwrt
 PKG_VERSION:=$(shell cat $(CURDIR)/ucode/template/themes/uniwrt/version | tr -d '[:space:]')
 # CI may pass THEME_RELEASE (e.g. the run number) for unique nightly builds;
 # falls back to 1 for normal/local builds.
-PKG_RELEASE:=15
+PKG_RELEASE:=16
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=ox1d3x3 <https://github.com/ox1d3x3>
 
@@ -32,6 +32,8 @@ define Package/luci-theme-uniwrt/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || [ "$${PKG_UPGRADE}" = 1 ] || {
 	/usr/libexec/uniwrt-ota cron off 2>/dev/null
+	# a guest Wi-Fi without its rules must not stay behind
+	/etc/init.d/unisense-guest purge >/dev/null 2>&1
 	# the account made for a UniSense firewall
 	uci -q delete rpcd.unisense && uci -q commit rpcd
 	rm -rf /tmp/unisense

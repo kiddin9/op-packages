@@ -643,6 +643,75 @@ local function parse_host_port(host_port, default_port)
 	return address or authority, (port and port ~= "") and port or default_port
 end
 
+local CRYPTO_PLUS_SAFE_PARAMS = {
+	pbk = true, ech = true, pqv = true, pcs = true, spki = true,
+	pinsha256 = true, encryption = true, extra = true, seed = true,
+	key = true, ["shadow-tls"] = true, fm = true,
+}
+
+local function parse_uri_query_params(qs, lower_keys)
+	local params = {}
+	if type(qs) ~= "string" or qs == "" then return params end
+	for pair in qs:gmatch("[^&]+") do
+		local eq = pair:find("=", 1, true)
+		if eq and eq > 1 then
+			local raw_k = UrlDecode(pair:sub(1, eq - 1)) or ""
+			local k = lower_keys and raw_k:lower() or raw_k
+			local raw_v = pair:sub(eq + 1)
+			if CRYPTO_PLUS_SAFE_PARAMS[raw_k:lower()] then
+				raw_v = raw_v:gsub("%+", "%%2B")
+			end
+			params[k] = UrlDecode(raw_v)
+		end
+	end
+	return params
+end
+
+local function split_uri_userinfo_host_query(raw_part)
+	local s = tostring(raw_part or ""):gsub("/%?", "?")
+	local qpos = s:find("?", 1, true)
+	local main_part = qpos and s:sub(1, qpos - 1) or s
+	local query_part = qpos and s:sub(qpos + 1) or ""
+	-- Split at the LAST '@' in main_part so passwords containing '@' are preserved intact
+	local user_part, host_part = main_part:match("^(.*)@([^@]+)$")
+	return user_part, (host_part or main_part), query_part
+end
+
+local function decode_xhttp_extra_json(raw_extra)
+	if type(raw_extra) ~= "string" or raw_extra == "" then return nil, nil end
+	local trimmed = api.trim(raw_extra)
+	if trimmed:sub(1, 1) == "{" then
+		local ok, tbl = pcall(jsonParse, trimmed)
+		if ok and type(tbl) == "table" then return trimmed, tbl end
+	end
+	local dec = base64Decode(trimmed)
+	if type(dec) == "string" and dec ~= "" and api.trim(dec):sub(1, 1) == "{" then
+		local ok2, tbl2 = pcall(jsonParse, dec)
+		if ok2 and type(tbl2) == "table" then return dec, tbl2 end
+	end
+	return trimmed, nil
+end
+
+local function normalize_vless_flow(flow_val)
+	if type(flow_val) ~= "string" or flow_val == "" then return nil end
+	local f = api.trim(flow_val)
+	if f == "xtls-rprx-vision-udp443" then
+		return "xtls-rprx-vision"
+	end
+	return f
+end
+
+local function apply_kcp_extra_params(result, params)
+	if not params then return end
+	if params.kcp_mtu and tonumber(params.kcp_mtu) then result.mkcp_mtu = tostring(tonumber(params.kcp_mtu)) end
+	if params.kcp_tti and tonumber(params.kcp_tti) then result.mkcp_tti = tostring(tonumber(params.kcp_tti)) end
+	if params.kcp_up and tonumber(params.kcp_up) then result.mkcp_uplinkCapacity = tostring(tonumber(params.kcp_up)) end
+	if params.kcp_down and tonumber(params.kcp_down) then result.mkcp_downlinkCapacity = tostring(tonumber(params.kcp_down)) end
+	if params.kcp_cong == "1" or params.kcp_cong == "true" then result.mkcp_congestion = "1" end
+	if params.kcp_rbuf and tonumber(params.kcp_rbuf) then result.mkcp_readBufferSize = tostring(tonumber(params.kcp_rbuf)) end
+	if params.kcp_wbuf and tonumber(params.kcp_wbuf) then result.mkcp_writeBufferSize = tostring(tonumber(params.kcp_wbuf)) end
+end
+
 local function parse_raw_http_list(value)
 	if not value or value == "" then return nil end
 	-- v2rayN shares RAW HTTP Host and Path lists as comma-separated strings.
@@ -681,8 +750,58 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			log("跳过 VMess 节点，因未检测到 Sing-Box 核心程序。")
 			return nil
 		end
-		-- vmess://base64(json)
+		-- Support: (1) vmess://base64(json), (2) Xray RFC-3986 vmess://uuid@host:port?type=...&security=...#remarks, (3) Shadowrocket vmess://base64?remarks=...
 		local info = jsonParse(content)
+		if not info and content:find("@", 1, true) then
+			local raw_vm = content
+			local frag_rmk = ""
+			local hpos = raw_vm:find("#", 1, true)
+			if hpos then
+				frag_rmk = UrlDecode(raw_vm:sub(hpos + 1)) or ""
+				raw_vm = raw_vm:sub(1, hpos - 1)
+			end
+			local u_part, hp_part, q_part = split_uri_userinfo_host_query(raw_vm)
+			if u_part and u_part ~= "" and hp_part and hp_part ~= "" then
+				local qp = parse_uri_query_params(q_part, false)
+				local uid_str = UrlDecode(u_part:gsub("%+", "%%2B"))
+				local scy_val = qp.encryption or qp.security_method or "auto"
+				if uid_str:find(":", 1, true) then
+					local cpos = uid_str:find(":", 1, true)
+					scy_val = uid_str:sub(1, cpos - 1)
+					uid_str = uid_str:sub(cpos + 1)
+				end
+				local v_addr, v_port = parse_host_port(hp_part, "443")
+				info = {
+					id = uid_str,
+					add = v_addr,
+					port = v_port,
+					ps = (frag_rmk ~= "") and frag_rmk or (qp.remarks or qp.remark or v_addr),
+					aid = qp.alterId or qp.aid or "0",
+					scy = scy_val,
+					net = qp.type or "tcp",
+					type = qp.headerType or "none",
+					host = qp.host or qp.authority,
+					path = qp.serviceName or qp.path,
+					seed = qp.seed,
+					key = qp.key,
+					mode = qp.mode,
+					extra = qp.extra,
+					tls = (qp.security == "tls" or qp.tls == "1" or qp.tls == "tls") and "tls" or "",
+					sni = qp.sni or qp.peer,
+					alpn = qp.alpn,
+					fp = qp.fp,
+					ech = qp.ech,
+					pcs = qp.pcs,
+					spki = qp.spki,
+					vcn = qp.vcn,
+					allowInsecure = qp.allowInsecure or qp.allowinsecure or qp.insecure,
+					tfo = qp.tfo,
+					fm = qp.fm,
+					detour = qp.detour,
+					iface = qp.iface,
+				}
+			end
+		end
 		if not info then
 			-- vmess://base64(auto:uuid@host:port)?tfo=1&remark=xxx&&alterId=0&obfs=websocket&path=%2F&obfsParam=host (obfs ~= ws obfsParam={})
 			if content:find("?", 1, true) then
@@ -754,7 +873,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.ws_path = info.path
 		end
 		if info.net == "http" then
-			result.http_host = (info.host and info.host ~= "") and { info.host } or nil
+			result.http_host = parse_raw_http_list(info.host)
 			result.http_path = info.path
 		end
 		if info.net == 'raw' or info.net == 'tcp' then
@@ -771,6 +890,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			info.net = "mkcp"
 			result.mkcp_guise = info.type
 			result.mkcp_seed = info.seed
+			apply_kcp_extra_params(result, info)
 		end
 		if info.net == 'quic' then
 			result.quic_guise = info.type
@@ -784,12 +904,12 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.xhttp_host = info.host
 			result.xhttp_path = info.path
 			result.xhttp_mode = info.mode or "auto"
-			local extra_str = type(info.extra) == "table" and jsonStringify(info.extra) or (type(info.extra) == "string" and info.extra or nil)
+			local raw_ex_in = type(info.extra) == "table" and jsonStringify(info.extra) or (type(info.extra) == "string" and info.extra or nil)
+			local extra_str, Data = decode_xhttp_extra_json(raw_ex_in)
 			if extra_str and extra_str ~= "" then
 				result.use_xhttp_extra = "1"
 				result.xhttp_extra = api.base64Encode(extra_str)
-				local ok_ex, Data = pcall(jsonParse, extra_str)
-				if ok_ex and type(Data) == "table" then
+				if type(Data) == "table" then
 					local ex = Data.extra or Data.Extra or Data
 					local dl = type(ex) == "table" and (ex.download or ex.downloadSettings or ex.DownloadSettings) or nil
 					local address = type(dl) == "table" and (dl.server or dl.address or dl.Address) or nil
@@ -811,6 +931,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 			result.tls_serverName = (info.sni and info.sni ~= "") and info.sni or info.host
 			result.tls_pinSHA256 = info.pcs
+			result.tls_pubkeySHA256 = info.spki
 			result.tls_CertByName = info.vcn
 			local insecure = info.allowinsecure or info.allowInsecure or info.insecure
 			result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
@@ -828,6 +949,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		info.fm = (info.fm and info.fm ~= "") and UrlDecode(info.fm) or nil
 		result.use_finalmask = (info.fm and info.fm ~= "") and "1" or nil
 		result.finalmask = (info.fm and info.fm ~= "") and api.base64Encode(info.fm) or nil
+		result._preproxy_tag = (info.detour and info.detour ~= "") and info.detour or nil
+		result._bind_iface = (info.iface and info.iface ~= "") and info.iface or nil
 
 
 	elseif szType == "ss" then
@@ -851,15 +974,9 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.remarks = UrlDecode(alias)
 		local info = content:sub(1, idx_sp - 1):gsub("/%?", "?")
 		local params = {}
-		if info:find("%?") then
-			local find_index = info:find("%?")
-			local query = split(info, "%?")
-			for _, v in pairs(split(query[2], '&')) do
-				local s = v:find("=", 1, true)
-				if s and s > 1 then
-					params[v:sub(1, s - 1)] = UrlDecode(v:sub(s + 1))
-				end
-			end
+		if info:find("?", 1, true) then
+			local find_index = info:find("?", 1, true)
+			params = parse_uri_query_params(info:sub(find_index + 1), false)
 			if params.plugin then
 				local plugin_info = params.plugin
 				local idx_pn = plugin_info:find(";")
@@ -881,7 +998,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			info = info:sub(1, find_index - 1)
 		end
 
-		local hostInfo = split(base64Decode(UrlDecode(info)), "@")
+		local raw_ss = UrlDecode(info:gsub("%+", "%%2B"))
+		if not raw_ss:find("@", 1, true) then
+			raw_ss = base64Decode(raw_ss)
+		end
+		local hostInfo = split(raw_ss, "@")
 		if hostInfo and #hostInfo > 0 then
 			local host_port = hostInfo[#hostInfo]
 			-- SIP002 要求显式端口，不设置缺省值。
@@ -895,7 +1016,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				end
 				userinfo = table.concat(userinfo, '@')
 			else
-				userinfo = base64Decode(hostInfo[1])
+				-- Plain SIP002 (e.g. Xray SS2022 method:base64psk@host:port) already contains ':'
+				userinfo = (hostInfo[1] and hostInfo[1]:find(":", 1, true)) and hostInfo[1] or base64Decode(hostInfo[1])
 			end
 			local method, password
 			if userinfo:find(":") then
@@ -915,6 +1037,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.tcp_fast_open = params.tfo
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
+			result._preproxy_tag = (params.detour and params.detour ~= "") and params.detour or nil
+			result._bind_iface = (params.iface and params.iface ~= "") and params.iface or nil
 
 			if result.plugin then
 				if result.type == 'sing-box' then
@@ -974,6 +1098,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 						result.transport = "mkcp"
 						result.mkcp_guise = params.headerType or "none"
 						result.mkcp_seed = params.seed
+						apply_kcp_extra_params(result, params)
 					end
 					if params.type == 'quic' then
 						result.quic_guise = params.headerType or "none"
@@ -1013,6 +1138,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 							result.ech_config = params.ech
 						end
 						result.tls_pinSHA256 = params.pcs
+						result.tls_pubkeySHA256 = params.spki
 						result.tls_CertByName = params.vcn
 						if params.security == "reality" then
 							result.reality = "1"
@@ -1077,20 +1203,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			content = content:sub(0, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		if content:find("@") then
-			local Info = split(content, "@")
-			result.password = UrlDecode(Info[1])
+		if content:find("@", 1, true) then
+			local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
+			result.password = UrlDecode((u_part or ""):gsub("%+", "%%2B"))
 			local port = "443"
-			Info[2] = (Info[2] or ""):gsub("/%?", "?")
-			local query = split(Info[2], "%?")
-			local host_port = query[1]
-			local params = {}
-			for _, v in pairs(split(query[2], '&')) do
-				local s = v:find("=", 1, true)
-				if s and s > 1 then
-					params[v:sub(1, s - 1)] = UrlDecode(v:sub(s + 1))
-				end
-			end
+			local params = parse_uri_query_params(q_part, false)
 			result.address, port = parse_host_port(host_port, port)
 			result.port = port
 
@@ -1116,6 +1233,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.ech_config = params.ech
 				end
 				result.tls_pinSHA256 = params.pcs
+				result.tls_pubkeySHA256 = params.spki
 				result.tls_CertByName = params.vcn
 				local insecure = params.allowinsecure or params.allowInsecure or params.insecure
 				result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
@@ -1137,7 +1255,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 			if params.type == "http" then
 				result.transport = "http"
-				result.http_host = (params.host and params.host ~= "") and { params.host } or nil
+				result.http_host = parse_raw_http_list(params.host)
 				result.http_path = params.path
 			end
 			if params.type == 'raw' or params.type == 'tcp' then
@@ -1151,6 +1269,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.transport = "mkcp"
 				result.mkcp_guise = params.headerType or "none"
 				result.mkcp_seed = params.seed
+				apply_kcp_extra_params(result, params)
 			end
 			if params.type == 'quic' then
 				result.quic_guise = params.headerType or "none"
@@ -1165,10 +1284,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.xhttp_host = params.host
 				result.xhttp_path = params.path
 				result.xhttp_mode = params.mode or "auto"
-				result.use_xhttp_extra = (params.extra and params.extra ~= "") and "1" or nil
-				result.xhttp_extra = (params.extra and params.extra ~= "") and api.base64Encode(params.extra) or nil
-				local success, Data = pcall(jsonParse, params.extra)
-				if success and type(Data) == "table" then
+				local extra_json, Data = decode_xhttp_extra_json(params.extra)
+				result.use_xhttp_extra = (extra_json and extra_json ~= "") and "1" or nil
+				result.xhttp_extra = (extra_json and extra_json ~= "") and api.base64Encode(extra_json) or nil
+				if type(Data) == "table" then
 					local ex = Data.extra or Data.Extra or Data
 					local dl = type(ex) == "table" and (ex.download or ex.downloadSettings or ex.DownloadSettings) or nil
 					local address = type(dl) == "table" and (dl.server or dl.address or dl.Address) or nil
@@ -1183,6 +1302,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.tcp_fast_open = params.tfo
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
+			result._preproxy_tag = (params.detour and params.detour ~= "") and params.detour or nil
+			result._bind_iface = (params.iface and params.iface ~= "") and params.iface or nil
 
 
 		end
@@ -1213,20 +1334,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			content = content:sub(0, idx_sp - 1)
 		end
 		result.remarks = UrlDecode(alias)
-		if content:find("@") then
-			local Info = split(content, "@")
-			result.uuid = UrlDecode(Info[1])
+		if content:find("@", 1, true) then
+			local u_part, host_port, q_part = split_uri_userinfo_host_query(content)
+			result.uuid = UrlDecode((u_part or ""):gsub("%+", "%%2B"))
 			local port = "443"
-			Info[2] = (Info[2] or ""):gsub("/%?", "?")
-			local query = split(Info[2], "%?")
-			local host_port = query[1]
-			local params = {}
-			for _, v in pairs(split(query[2], '&')) do
-				local s = v:find("=", 1, true)
-				if s and s > 1 then
-					params[v:sub(1, s - 1)] = UrlDecode(v:sub(s + 1))
-				end
-			end
+			local params = parse_uri_query_params(q_part, false)
 			result.address, port = parse_host_port(host_port, port)
 
 			if not params.type then params.type = "tcp" end
@@ -1245,7 +1357,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			end
 			if params.type == "http" then
 				result.transport = "http"
-				result.http_host = (params.host and params.host ~= "") and { params.host } or nil
+				result.http_host = parse_raw_http_list(params.host)
 				result.http_path = params.path
 			end
 			if params.type == 'raw' or params.type == 'tcp' then
@@ -1259,6 +1371,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.transport = "mkcp"
 				result.mkcp_guise = params.headerType or "none"
 				result.mkcp_seed = params.seed
+				apply_kcp_extra_params(result, params)
 			end
 			if params.type == 'quic' then
 				result.quic_guise = params.headerType or "none"
@@ -1274,10 +1387,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.xhttp_host = params.host
 				result.xhttp_path = params.path
 				result.xhttp_mode = params.mode or "auto"
-				result.use_xhttp_extra = (params.extra and params.extra ~= "") and "1" or nil
-				result.xhttp_extra = (params.extra and params.extra ~= "") and api.base64Encode(params.extra) or nil
-				local success, Data = pcall(jsonParse, params.extra)
-				if success and type(Data) == "table" then
+				local extra_json, Data = decode_xhttp_extra_json(params.extra)
+				result.use_xhttp_extra = (extra_json and extra_json ~= "") and "1" or nil
+				result.xhttp_extra = (extra_json and extra_json ~= "") and api.base64Encode(extra_json) or nil
+				if type(Data) == "table" then
 					local ex = Data.extra or Data.Extra or Data
 					local dl = type(ex) == "table" and (ex.download or ex.downloadSettings or ex.DownloadSettings) or nil
 					local address = type(dl) == "table" and (dl.server or dl.address or dl.Address) or nil
@@ -1288,17 +1401,18 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.httpupgrade_host = params.host
 				result.httpupgrade_path = params.path
 			end
-			result.encryption = params.encryption or "none"
-			result.flow = params.flow
+			result.encryption = (params.encryption and params.encryption ~= "") and params.encryption or "none"
+			result.flow = normalize_vless_flow(params.flow)
 
-			if (not params.security or params.security == "") and params.flow then
+			-- Only infer TLS from Vision flow when VLESS native encryption is NOT enabled
+			if (not params.security or params.security == "") and result.flow and result.encryption == "none" then
 				params.security = "tls"
 			end
 
 			result.tls = "0"
 			if params.security == "tls" or params.security == "reality" then
 				result.tls = "1"
-				result.tls_serverName = (params.sni and params.sni ~= "") and params.sni or params.host
+				result.tls_serverName = (params.sni and params.sni ~= "") and params.sni or params.authority or params.host
 				result.alpn = params.alpn
 				if params.fp and params.fp ~= "" then
 					result.utls = "1"
@@ -1309,6 +1423,7 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					result.ech_config = params.ech
 				end
 				result.tls_pinSHA256 = params.pcs
+				result.tls_pubkeySHA256 = params.spki
 				result.tls_CertByName = params.vcn
 				if params.security == "reality" then
 					result.reality = "1"
@@ -1326,6 +1441,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.tcp_fast_open = params.tfo
 			result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 			result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
+			result._preproxy_tag = (params.detour and params.detour ~= "") and params.detour or nil
+			result._bind_iface = (params.iface and params.iface ~= "") and params.iface or nil
 
 
 		end
@@ -1671,8 +1788,18 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.wireguard_reserved = params.reserved
 		result.wireguard_mtu = params.mtu or "1420"
 		result.wireguard_keepAlive = params["persistent-keepalive"] or params.keepalive or "0"
+		if params.awg == "1" or params.jc or params.h1 or params.s1 or params.i1 then
+			result.wireguard_amnezia = "1"
+			for _, ak in ipairs({ "jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5" }) do
+				if params[ak] and params[ak] ~= "" then
+					result["amnezia_" .. ak] = params[ak]
+				end
+			end
+		end
 		result.use_finalmask = (params.fm and params.fm ~= "") and "1" or nil
 		result.finalmask = (params.fm and params.fm ~= "") and api.base64Encode(params.fm) or nil
+		result._preproxy_tag = (params.detour and params.detour ~= "") and params.detour or nil
+		result._bind_iface = (params.iface and params.iface ~= "") and params.iface or nil
 	elseif szType == "socks" or szType == "socks5" or szType == "socks5h" or szType == "http" or szType == "https" then
 		if has_singbox then
 			result.type = "sing-box"
@@ -1738,7 +1865,10 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				result.ech = "1"
 				result.ech_config = params.ech
 			end
+			result.tls_pubkeySHA256 = params.spki
 		end
+		result._preproxy_tag = (params.detour and params.detour ~= "") and params.detour or nil
+		result._bind_iface = (params.iface and params.iface ~= "") and params.iface or nil
 	elseif szType == "masque" then
 		-- masque://<私钥>@<服务器>:<端口>?publickey=<公钥>&address=<地址列表>&alpn=h3&sni=<SNI>#名称
 		local alias = ""
@@ -1759,21 +1889,41 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
 			end
 		end
+		local sb_ext = api.is_singbox_extended()
 		local public_key = params.publickey or params['public-key'] or params.public_key
-		local warp = public_key and public_key ~= ""
-		local alpn = params.alpn or params.vhttp or params.network or "h3"
-		if has_singbox and not warp then
+		local warp = (public_key and public_key ~= "") or (params.license and params.license ~= "") or host_port == "" or host_port == "auto"
+		local net_mode = params.network or params.alpn or params.vhttp or "h3"
+		if has_singbox and (sb_ext or not warp) then
 			result.type = "sing-box"
 		else
 			log("跳过 " .. szType .. " 节点，因未检测到支持该模式的 Sing-Box 核心程序。")
 			return nil
 		end
 		result.protocol = "masque"
-		result.address, result.port = parse_host_port(host_port, "443")
+		if host_port == "" or host_port:lower() == "auto" then
+			result.address = nil
+			result.port = nil
+		else
+			result.address, result.port = parse_host_port(host_port, "443")
+			if sb_ext and result.address and not api.is_ip(result.address) then
+				if not params.sni or params.sni == "" then params.sni = result.address end
+				result.address = nil
+			end
+		end
 		local idx = auth:find(":", 1, true)
-		result.username = not warp and UrlDecode((idx and auth:sub(1, idx - 1) or auth):gsub("%+", "%%2B")) or nil
-		result.password = not warp and idx and UrlDecode(auth:sub(idx + 1):gsub("%+", "%%2B")) or nil
-		result.masque_path = params.path
+		if sb_ext then
+			result.masque_network = (net_mode == "h2" or net_mode == "h3-l4proxy") and net_mode or "h3"
+			if auth ~= "" and not idx then
+				result.masque_private_key = UrlDecode(auth:gsub("%+", "%%2B"))
+			end
+			result.masque_license = params.license or params["license-key"]
+			result.masque_id = params.id
+			result.masque_auth_token = params.auth_token or params["auth-token"]
+		else
+			result.username = not warp and UrlDecode((idx and auth:sub(1, idx - 1) or auth):gsub("%+", "%%2B")) or nil
+			result.password = not warp and idx and UrlDecode(auth:sub(idx + 1):gsub("%+", "%%2B")) or nil
+			result.masque_path = params.path
+		end
 
 		result.tls_serverName = params.sni
 		result.tls_pinSHA256 = params.pcs
@@ -1791,6 +1941,86 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		local insecure = params.allowinsecure or params.insecure
 		result.tls_allowInsecure = (insecure == "1" or insecure == "0") and insecure or (sub_allowinsecure and "1" or "0")
 		result.tls_disable_sni = params.disable_sni
+	elseif szType == "warp" then
+		if not (has_singbox and api.is_singbox_extended()) then
+			log("跳过 WARP 节点，因需要 sing-box-extended 核心。")
+			return nil
+		end
+		result.type = "sing-box"
+		result.protocol = "warp"
+		local alias = ""
+		if content:find("#") then
+			local idx_sp = content:find("#")
+			alias = content:sub(idx_sp + 1, -1)
+			content = content:sub(0, idx_sp - 1)
+		end
+		result.remarks = UrlDecode(alias)
+		local query = split(content, "%?")
+		local auth, host_port = (query[1] or ""):match("^(.-)@(.*)$")
+		host_port = (host_port or query[1] or ""):gsub("/+$", "")
+		auth = auth or ""
+		local params = {}
+		for _, v in pairs(split(query[2], '&')) do
+			local s = v:find("=", 1, true)
+			if s and s > 1 then
+				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1):gsub("%+", "%%2B"))
+			end
+		end
+		if host_port ~= "" and host_port:lower() ~= "auto" then
+			result.address, result.port = parse_host_port(host_port, "2408")
+		end
+		if auth ~= "" then
+			result.warp_private_key = UrlDecode(auth:gsub("%+", "%%2B"))
+		end
+		result.warp_license = params.license or params["license-key"]
+		result.warp_id = params.id
+		result.warp_auth_token = params.auth_token or params["auth-token"]
+		result.wireguard_keepAlive = params.keepalive or params["persistent-keepalive"]
+		if params.awg == "1" or params.jc or params.i1 then
+			result.warp_amnezia = "1"
+			for _, ak in ipairs({ "jc", "jmin", "jmax", "i1", "i2", "i3", "i4", "i5" }) do
+				if params[ak] and params[ak] ~= "" then result["amnezia_" .. ak] = params[ak] end
+			end
+		end
+		if not result.remarks or result.remarks == "" then result.remarks = "Cloudflare WARP" end
+	elseif szType == "mieru" or szType == "mierus" then
+		if not (has_singbox and api.singbox_has_mieru()) then
+			log("跳过 Mieru 节点，因当前核心未启用 with_mieru 编译支持。")
+			return nil
+		end
+		result.type = "sing-box"
+		result.protocol = "mieru"
+		local alias = ""
+		if content:find("#") then
+			local idx_sp = content:find("#")
+			alias = content:sub(idx_sp + 1, -1)
+			content = content:sub(0, idx_sp - 1)
+		end
+		result.remarks = UrlDecode(alias)
+		local query = split(content, "%?")
+		local auth, host_port = (query[1] or ""):match("^(.-)@(.*)$")
+		host_port = (host_port or query[1] or ""):gsub("/+$", "")
+		auth = auth or ""
+		local idx = auth:find(":", 1, true)
+		if idx then
+			result.username = UrlDecode(auth:sub(1, idx - 1))
+			result.password = UrlDecode(auth:sub(idx + 1))
+		elseif auth ~= "" then
+			result.username = UrlDecode(auth)
+		end
+		local params = {}
+		for _, v in pairs(split(query[2], '&')) do
+			local s = v:find("=", 1, true)
+			if s and s > 1 then
+				params[UrlDecode(v:sub(1, s - 1)):lower()] = UrlDecode(v:sub(s + 1))
+			end
+		end
+		result.address, result.port = parse_host_port(host_port, "443")
+		result.mieru_transport = (params.transport or params.protocol or "TCP"):upper() == "UDP" and "UDP" or "TCP"
+		result.mieru_port_range = params["port-range"] or params.port_range or params.ports
+		result.mieru_multiplexing = params.multiplexing
+		result.mieru_handshake_mode = params["handshake-mode"] or params.handshake_mode
+		result.mieru_mtu = params.mtu
 	else
 		log("暂时不支持 " .. szType .. " 类型的节点订阅，跳过此节点。")
 		return nil
@@ -2088,7 +2318,7 @@ local function update_subscribe_info()
 end
 
 local function calc_deterministic_sub_id(group_name, vals, seq_map)
-	local auth = tostring(vals.uuid or vals.password or vals.hysteria2_auth_password or vals.hysteria_auth_password or vals.hysteria_auth_string or vals.snell_psk or vals.wireguard_secret_key or vals.masque_warp_private_key or vals.username or "")
+	local auth = tostring(vals.uuid or vals.password or vals.hysteria2_auth_password or vals.hysteria_auth_password or vals.hysteria_auth_string or vals.snell_psk or vals.wireguard_secret_key or vals.warp_private_key or vals.warp_license or vals.masque_private_key or vals.masque_license or vals.masque_warp_private_key or vals.sudoku_key or vals.username or "")
 	local transport = table.concat({
 		tostring(vals.transport or ""),
 		tostring(vals.ws_path or vals.http_path or vals.httpupgrade_path or vals.xhttp_path or vals.grpc_serviceName or vals.masque_path or ""),
@@ -2100,7 +2330,7 @@ local function calc_deterministic_sub_id(group_name, vals, seq_map)
 		tostring(vals.type or ""):lower(),
 		tostring(vals.protocol or ""):lower(),
 		tostring(vals.address or vals.hysteria2_realm_url or ""):lower(),
-		tostring(vals.port or vals.hysteria2_hop or vals.hysteria_hop or ""),
+		tostring(vals.port or vals.hysteria2_hop or vals.hysteria_hop or vals.mieru_port_range or ""),
 		auth,
 		transport
 	}, "|")
@@ -2215,6 +2445,8 @@ local function update_node(manual)
 	local added_cnt, removed_cnt, conn_mod_cnt, remark_mod_cnt = 0, 0, 0, 0
 	local active_touched = false
 	local seq_map = {}
+	local imported_name_to_id = {}
+	local pending_preproxy_links = {}
 
 	for _, v in ipairs(nodeResult) do
 		local remark = v["remark"]
@@ -2240,9 +2472,11 @@ local function update_node(manual)
 			chain_node_type = (outbound_iface_group ~= "") and "iface" or chain_node_type
 		end
 		for _, vv in ipairs(list) do
+			local item_preproxy_tag = vv._preproxy_tag
+			local item_bind_iface = vv._bind_iface
 			local values = {}
 			for key, value in pairs(vv) do
-				if key ~= "group" or value ~= "default" then
+				if key:sub(1, 1) ~= "_" and (key ~= "group" or value ~= "default") then
 					values[key] = value
 				end
 			end
@@ -2267,6 +2501,9 @@ local function update_node(manual)
 						values.chain_proxy = "3"
 						values.outbound_iface = outbound_iface_group
 					end
+				elseif item_bind_iface and item_bind_iface ~= "" and not item_preproxy_tag then
+					values.chain_proxy = "3"
+					values.outbound_iface = item_bind_iface
 				end
 			end
 			for key, value in pairs(values) do
@@ -2319,10 +2556,45 @@ local function update_node(manual)
 					uci:section(c_config, "nodes", nid, values)
 					added_cnt = added_cnt + 1
 				end
+				if values.remarks and values.remarks ~= "" then
+					imported_name_to_id[values.remarks] = nid
+				end
+				if item_preproxy_tag and item_preproxy_tag ~= "" and not values.chain_proxy then
+					pending_preproxy_links[#pending_preproxy_links + 1] = { nid = nid, target = item_preproxy_tag }
+				end
 			else
-				uci:section(c_config, "nodes", api.gen_random_char(), values)
+				local gen_nid = api.gen_random_char()
+				uci:section(c_config, "nodes", gen_nid, values)
 				added_cnt = added_cnt + 1
 				active_touched = true
+				if values.remarks and values.remarks ~= "" then
+					imported_name_to_id[values.remarks] = gen_nid
+				end
+				if item_preproxy_tag and item_preproxy_tag ~= "" and not values.chain_proxy then
+					pending_preproxy_links[#pending_preproxy_links + 1] = { nid = gen_nid, target = item_preproxy_tag }
+				end
+			end
+		end
+	end
+
+	if #pending_preproxy_links > 0 then
+		local existing_by_rmk = nil
+		for _, lnk in ipairs(pending_preproxy_links) do
+			local front_id = imported_name_to_id[lnk.target]
+			if not front_id then
+				if not existing_by_rmk then
+					existing_by_rmk = {}
+					uci_foreach("nodes", function(n)
+						if n.remarks and n.remarks ~= "" and n.type == "sing-box" and not stale_sub_ids[n[".name"]] then
+							existing_by_rmk[n.remarks] = n[".name"]
+						end
+					end)
+				end
+				front_id = existing_by_rmk[lnk.target]
+			end
+			if front_id and front_id ~= lnk.nid then
+				uci_set(lnk.nid, "chain_proxy", "1")
+				uci_set(lnk.nid, "preproxy_node", front_id)
 			end
 		end
 	end
@@ -2495,14 +2767,21 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 						result = processData(szType, v, add_mode, group, sub_cfg)
 					elseif not szType then
 						local node = api.trim(v)
-						local dat = split(node, "://")
-						if dat and dat[1] and dat[2] then
-							if dat[1] == 'vmess' then
-								local link = api.trim(dat[2]:gsub("#.*$", ""))
-								result = processData(dat[1], base64Decode(link), add_mode, group, sub_cfg)
+						local raw_scheme, raw_rest = node:match("^([%w%+%-]+)://(.+)$")
+						if raw_scheme and raw_rest then
+							local scheme_l = raw_scheme:lower()
+							if scheme_l == 'vmess' then
+								local pre_q = raw_rest:match("^([^?#]+)") or raw_rest
+								if pre_q:find("@", 1, true) then
+									local link = raw_rest:gsub("&amp;", "&"):gsub("%s*#%s*", "#")
+									result = processData(scheme_l, link, add_mode, group, sub_cfg)
+								else
+									local link = api.trim(raw_rest:gsub("#.*$", ""))
+									result = processData(scheme_l, base64Decode(link), add_mode, group, sub_cfg)
+								end
 							else
-								local link = dat[2]:gsub("&amp;", "&"):gsub("%s*#%s*", "#")  -- 一些奇葩的链接用"&amp;"当做"&"，"#"前后带空格
-								result = processData(dat[1], link, add_mode, group, sub_cfg)
+								local link = raw_rest:gsub("&amp;", "&"):gsub("%s*#%s*", "#")
+								result = processData(scheme_l, link, add_mode, group, sub_cfg)
 							end
 						end
 					else
@@ -2810,23 +3089,44 @@ local execute = function()
 						imported_groups[sv.remark:lower()] = true
 					end
 				end
-				local first_node = api.get_first_normal_node(nil, next(imported_groups) and imported_groups or nil)
+				local cur_nid = uci_get("@global[0]", "node") or ""
+				local cur_sec = (cur_nid ~= "") and uci_get(cur_nid) or nil
+				local keep_virtual = cur_sec and cur_sec.protocol
+					and (cur_sec.protocol == "_shunt" or cur_sec.protocol == "_urltest")
+				local pref_grps = next(imported_groups) and imported_groups or nil
+				local first_node, chosen_rtt, qs_stats
+				if keep_virtual then
+					first_node = api.get_first_normal_node(nil, pref_grps)
+				else
+					log("一键导入：正在并发测速预筛最优低延迟节点...")
+					first_node, chosen_rtt, qs_stats = api.select_optimal_quickstart_node(nil, pref_grps)
+				end
 				if first_node then
 					uci_set("@global[0]", "enabled", "1")
-					local cur_nid = uci_get("@global[0]", "node") or ""
-					local cur_sec = (cur_nid ~= "") and uci_get(cur_nid) or nil
-					local keep_virtual = cur_sec and cur_sec.protocol
-						and (cur_sec.protocol == "_shunt" or cur_sec.protocol == "_urltest")
-					if not keep_virtual and cur_nid ~= first_node[".name"] then
-						uci_set("@global[0]", "node", first_node[".name"])
-						uci_set("@global[0]", "flush_set", "1")
+					if not keep_virtual then
+						if cur_nid ~= first_node[".name"] then
+							uci_set("@global[0]", "node", first_node[".name"])
+							uci_set("@global[0]", "flush_set", "1")
+						end
+						api.arm_quickstart_calibration(first_node[".name"])
 					end
 					local cur_mode = uci_get("@global[0]", "dns_mode")
 					if cur_mode == "sing-box" and not has_singbox then
 						uci_set("@global[0]", "dns_mode", "tcp")
 					end
 					local chosen_label = keep_virtual and (cur_sec.remarks or cur_nid) or (first_node.remarks or first_node[".name"])
-					log("一键导入：已自动开启主开关，代理节点已选中：" .. chosen_label)
+					local total_avail = (qs_stats and qs_stats.total) or 1
+					if not keep_virtual and chosen_rtt and chosen_rtt > 0 and total_avail > 1 then
+						log(string.format("一键导入智能择优：已从 %d 个可用节点中优选【%s】(%dms)，已自动开启主开关（启动后将在后台完成端到端延迟校准）。", total_avail, chosen_label, chosen_rtt))
+					else
+						log("一键导入：已自动开启主开关，代理节点已选中：" .. chosen_label)
+					end
+					api.save_quickstart_summary({
+						node = chosen_label,
+						rtt = chosen_rtt or 0,
+						total = total_avail,
+						ts = os.time() or 0,
+					})
 					quick_start_ready = true
 				else
 					sub_ok_cnt = 0

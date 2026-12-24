@@ -59,6 +59,16 @@ ls() {
     esac
     command printf '%s\n' "$meta" | awk -v uid="$HOST_UID" 'NF==3 {if ($3==uid) $3=0; print $1,$2,$3; ok=1} END {exit !ok}'
 }
+# Map fixture contents to the digests of the released files.
+sha256sum() {
+    [ "${RELEASED:-0}" = 1 ] || return 1
+    case "$(cat "$1")" in
+        'released recovery-pilot.sh') command printf 'eb2f77e4ba0f77fef66b6ab52840ed491295867fd1a358135b16552d4be3e0ab  %s\n' "$1" ;;
+        'released smartsafehub-recovery') command printf '989af1a1596da62291454b24d93c85ab724ea09f612941a324a4ce4e86f8b9fe  %s\n' "$1" ;;
+        'released 35_smartsafehub_recovery') command printf '0c23ed847193a6c6912f5c300f132cc7956e8c064091e5477b5f1dbf52158a52  %s\n' "$1" ;;
+        *) command printf '%064d  %s\n' 0 "$1" ;;
+    esac
+}
 sshrec_geometry() { [ "$FAULT" != geometry ]; }
 sshrec_lan1_peer() { [ "$1" = 192.168.1.100 ] && [ "$FAULT" != wrong_port ]; }
 sshrec_host_public() { command printf '%s\n' "$KEY"; }
@@ -190,7 +200,28 @@ reset; printf 'iptime,ax3000se\n' > "$WORK/board"; arm; error ROM_UNSUPPORTED; n
 reset; printf 'iptime,ax3000se\000' > "$WORK/compatible"; arm; error ROM_UNSUPPORTED; no_reboot; no_pending
 reset; FAULT=partial_compatible; arm; error ROM_UNSUPPORTED; no_reboot; no_pending; clean
 reset; printf 'changed\n' >> "$WORK/live/usr/libexec/smartsafehub-recovery"; arm; error ROM_UNSUPPORTED; no_reboot; no_pending
+# Automatic package updates reach Stable routers before new firmware. Exactly the
+# released ROM files stay accepted; one changed byte or another old file does not.
+released() {
+    reset; export RELEASED=1
+    for rel in usr/lib/smartsafehub/recovery-pilot.sh usr/libexec/smartsafehub-recovery lib/preinit/35_smartsafehub_recovery; do
+        printf 'released %s\n' "${rel##*/}" > "$WORK/rom$WORK/live/$rel"
+    done
+}
+released; arm
+[ "$code" = 0 ] && grep -qx "RECOVERY_PILOT_ARMED session=$SESSION" "$WORK/out" || fail released_rom
+clean
+for rel in usr/lib/smartsafehub/recovery-pilot.sh usr/libexec/smartsafehub-recovery lib/preinit/35_smartsafehub_recovery; do
+    released; printf 'x' >> "$WORK/rom$WORK/live/$rel"; arm; error ROM_UNSUPPORTED; no_reboot; no_pending
+done
+released; printf 'released smartsafehub-recovery\n' > "$WORK/rom$WORK/live/lib/preinit/35_smartsafehub_recovery"
+arm; error ROM_UNSUPPORTED; no_reboot; no_pending
+released; cp "$WORK/live/usr/libexec/smartsafehub-recovery" "$WORK/rom$WORK/live/usr/libexec/smartsafehub-recovery"
+arm; error ROM_UNSUPPORTED; no_reboot; no_pending
+unset RELEASED
 reset; SSH_CONNECTION='192.168.1.101 1234 192.168.1.1 22'; arm; error LOCAL_SSH_REQUIRED; no_reboot; no_pending
+reset; run expand build "$SESSION" 1; error ARGUMENTS; no_reboot; no_pending; clean
+reset; run arm-failsafe build "$SESSION"; error ARGUMENTS; no_reboot; no_pending; clean
 reset; run arm "$SESSION" "$KEY" "$OTHER"; error ARGUMENTS; no_reboot; no_pending; clean
 reset; FAULT=geometry; arm; error UBI_LAYOUT; no_reboot; no_pending
 reset; mkdir "$WORK/runtime/recovery-control.lock"; arm; error BUSY; no_reboot; no_pending

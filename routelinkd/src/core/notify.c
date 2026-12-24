@@ -29,8 +29,8 @@ unsigned rl_notify_sub_of(rl_notify_kind k)
 	switch (k) {
 	case RL_NE_DEVICE_NEW:
 		return RL_NS_DEVICE_NEW;
-	case RL_NE_DEVICE_ONLINE:
-	case RL_NE_DEVICE_OFFLINE:
+	case RL_NE_DEVICE_ARRIVE:
+	case RL_NE_DEVICE_LEAVE:
 		return RL_NS_DEVICE_WATCH;
 	case RL_NE_QUOTA_WARN:
 	case RL_NE_QUOTA_EXCEEDED:
@@ -97,11 +97,14 @@ static void describe(const rl_notify_event *e, bool zh, char *head, size_t hs, c
 		snprintf(head, hs, zh ? "新设备接入：%s" : "New device: %s", who);
 		snprintf(detail, ds, "%s%s%s", e->ip, e->ip[0] && e->mac[0] ? " · " : "", e->mac);
 		break;
-	case RL_NE_DEVICE_ONLINE:
-	case RL_NE_DEVICE_OFFLINE: {
-		bool on = e->kind == RL_NE_DEVICE_ONLINE;
-		snprintf(head, hs, zh ? (on ? "%s 上线了" : "%s 离线了") : (on ? "%s is online" : "%s went offline"), who);
+	case RL_NE_DEVICE_ARRIVE:
+		snprintf(head, hs, zh ? "%s 到家了" : "%s arrived home", who);
 		snprintf(detail, ds, "%s", e->ip[0] ? e->ip : e->mac);
+		break;
+	case RL_NE_DEVICE_LEAVE: {
+		int64_t min = e->duration / 60;
+		snprintf(head, hs, zh ? "%s 离家了" : "%s left home", who);
+		snprintf(detail, ds, zh ? "已 %" PRId64 " 分钟没有连接" : "Not connected for %" PRId64 " min", min);
 		break;
 	}
 	case RL_NE_QUOTA_WARN:

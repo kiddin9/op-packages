@@ -1,0 +1,388 @@
+diff --git a/common/settings/wifi_linux.go b/common/settings/wifi_linux.go
+index 8b5b349..005f74e 100644
+--- a/common/settings/wifi_linux.go
++++ b/common/settings/wifi_linux.go
+@@ -1,3 +1,5 @@
++//go:build linux && with_dbus
++
+ package settings
+ 
+ import (
+diff --git a/common/settings/wifi_linux_connman.go b/common/settings/wifi_linux_connman.go
+index d547807..162a58c 100644
+--- a/common/settings/wifi_linux_connman.go
++++ b/common/settings/wifi_linux_connman.go
+@@ -1,4 +1,4 @@
+-//go:build linux
++//go:build linux && with_dbus
+ 
+ package settings
+ 
+diff --git a/common/settings/wifi_linux_iwd.go b/common/settings/wifi_linux_iwd.go
+index 2a42735..ea0dbd2 100644
+--- a/common/settings/wifi_linux_iwd.go
++++ b/common/settings/wifi_linux_iwd.go
+@@ -1,4 +1,4 @@
+-//go:build linux
++//go:build linux && with_dbus
+ 
+ package settings
+ 
+diff --git a/common/settings/wifi_linux_nm.go b/common/settings/wifi_linux_nm.go
+index 56cdf2c..bd67511 100644
+--- a/common/settings/wifi_linux_nm.go
++++ b/common/settings/wifi_linux_nm.go
+@@ -1,4 +1,4 @@
+-//go:build linux
++//go:build linux && with_dbus
+ 
+ package settings
+ 
+diff --git a/common/settings/wifi_linux_wpa.go b/common/settings/wifi_linux_wpa.go
+index 87d4e02..7fd287b 100644
+--- a/common/settings/wifi_linux_wpa.go
++++ b/common/settings/wifi_linux_wpa.go
+@@ -1,3 +1,5 @@
++//go:build linux && with_dbus
++
+ //nolint:unused
+ package settings
+ 
+diff --git a/common/settings/wifi_stub.go b/common/settings/wifi_stub.go
+index 3bc776c..1ec932d 100644
+--- a/common/settings/wifi_stub.go
++++ b/common/settings/wifi_stub.go
+@@ -1,4 +1,4 @@
+-//go:build !linux && !windows
++//go:build (!linux || !with_dbus) && !windows
+ 
+ //nolint:unused
+ package settings
+diff --git a/dns/transport/local/local_resolved_linux.go b/dns/transport/local/local_resolved_linux.go
+index c439fb4..2ab53d0 100644
+--- a/dns/transport/local/local_resolved_linux.go
++++ b/dns/transport/local/local_resolved_linux.go
+@@ -1,3 +1,5 @@
++//go:build linux && with_dbus
++
+ package local
+ 
+ import (
+diff --git a/dns/transport/local/local_resolved_stub.go b/dns/transport/local/local_resolved_stub.go
+index 1b767d6..326bfa7 100644
+--- a/dns/transport/local/local_resolved_stub.go
++++ b/dns/transport/local/local_resolved_stub.go
+@@ -1,4 +1,4 @@
+-//go:build !linux
++//go:build !linux || !with_dbus
+ 
+ //nolint:unused
+ package local
+diff --git a/dns/transport/sdns.go b/dns/transport/sdns.go
+index 45da4b4..1708c73 100644
+--- a/dns/transport/sdns.go
++++ b/dns/transport/sdns.go
+@@ -1,3 +1,5 @@
++//go:build with_sdns
++
+ package transport
+ 
+ import (
+diff --git a/dns/transport/sdns_stub.go b/dns/transport/sdns_stub.go
+new file mode 100644
+index 0000000..6280638
+--- /dev/null
++++ b/dns/transport/sdns_stub.go
+@@ -0,0 +1,20 @@
++//go:build !with_sdns
++
++package transport
++
++import (
++	"context"
++
++	"github.com/sagernet/sing-box/adapter"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/dns"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func RegisterSDNS(registry *dns.TransportRegistry) {
++	dns.RegisterTransport[option.SDNSDNSServerOptions](registry, C.DNSTypeSDNS, func(ctx context.Context, logger log.ContextLogger, tag string, options option.SDNSDNSServerOptions) (adapter.DNSTransport, error) {
++		return nil, E.New(`SDNS (DNSCrypt) is not included in this build, rebuild with -tags with_sdns`)
++	})
++}
+diff --git a/include/provider.go b/include/provider.go
+new file mode 100644
+index 0000000..ed0c048
+--- /dev/null
++++ b/include/provider.go
+@@ -0,0 +1,21 @@
++//go:build with_provider
++
++package include
++
++import (
++	"github.com/sagernet/sing-box/adapter/outbound"
++	"github.com/sagernet/sing-box/adapter/provider"
++	"github.com/sagernet/sing-box/protocol/parser"
++	localProvider "github.com/sagernet/sing-box/provider/local"
++	remoteProvider "github.com/sagernet/sing-box/provider/remote"
++)
++
++func registerParserOutbound(registry *outbound.Registry) {
++	parser.RegisterOutbound(registry)
++}
++
++func registerProviders(registry *provider.Registry) {
++	localProvider.RegisterProviderInline(registry)
++	localProvider.RegisterProviderLocal(registry)
++	remoteProvider.RegisterProvider(registry)
++}
+diff --git a/include/provider_stub.go b/include/provider_stub.go
+new file mode 100644
+index 0000000..d223839
+--- /dev/null
++++ b/include/provider_stub.go
+@@ -0,0 +1,33 @@
++//go:build !with_provider
++
++package include
++
++import (
++	"context"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	"github.com/sagernet/sing-box/adapter/provider"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func registerParserOutbound(registry *outbound.Registry) {
++	outbound.Register[option.ParserOutboundOptions](registry, C.TypeParser, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.ParserOutboundOptions) (adapter.Outbound, error) {
++		return nil, E.New(`Parser outbound is not included in this build, rebuild with -tags with_provider`)
++	})
++}
++
++func registerProviders(registry *provider.Registry) {
++	provider.Register[option.ProviderInlineOptions](registry, C.ProviderTypeInline, func(ctx context.Context, router adapter.Router, logFactory log.Factory, tag string, options option.ProviderInlineOptions) (adapter.Provider, error) {
++		return nil, E.New(`Provider is not included in this build, rebuild with -tags with_provider`)
++	})
++	provider.Register[option.ProviderLocalOptions](registry, C.ProviderTypeLocal, func(ctx context.Context, router adapter.Router, logFactory log.Factory, tag string, options option.ProviderLocalOptions) (adapter.Provider, error) {
++		return nil, E.New(`Provider is not included in this build, rebuild with -tags with_provider`)
++	})
++	provider.Register[option.ProviderRemoteOptions](registry, C.ProviderTypeRemote, func(ctx context.Context, router adapter.Router, logFactory log.Factory, tag string, options option.ProviderRemoteOptions) (adapter.Provider, error) {
++		return nil, E.New(`Provider is not included in this build, rebuild with -tags with_provider`)
++	})
++}
+diff --git a/include/registry.go b/include/registry.go
+index b01ca45..a2af08c 100644
+--- a/include/registry.go
++++ b/include/registry.go
+@@ -35,21 +35,16 @@ import (
+ 	"github.com/sagernet/sing-box/protocol/limiter/traffic"
+ 	"github.com/sagernet/sing-box/protocol/mixed"
+ 	"github.com/sagernet/sing-box/protocol/naive"
+-	"github.com/sagernet/sing-box/protocol/parser"
+ 	"github.com/sagernet/sing-box/protocol/redirect"
+ 	"github.com/sagernet/sing-box/protocol/shadowsocks"
+ 	"github.com/sagernet/sing-box/protocol/shadowtls"
+ 	"github.com/sagernet/sing-box/protocol/snell"
+ 	"github.com/sagernet/sing-box/protocol/socks"
+-	"github.com/sagernet/sing-box/protocol/ssh"
+-	"github.com/sagernet/sing-box/protocol/tor"
+ 	"github.com/sagernet/sing-box/protocol/trojan"
+ 	"github.com/sagernet/sing-box/protocol/tun"
+ 	"github.com/sagernet/sing-box/protocol/vless"
+ 	"github.com/sagernet/sing-box/protocol/vmess"
+ 	"github.com/sagernet/sing-box/protocol/vpn"
+-	localProvider "github.com/sagernet/sing-box/provider/local"
+-	remoteProvider "github.com/sagernet/sing-box/provider/remote"
+ 	"github.com/sagernet/sing-box/service/admin_panel"
+ 	"github.com/sagernet/sing-box/service/manager"
+ 	"github.com/sagernet/sing-box/service/resolved"
+@@ -81,7 +76,7 @@ func InboundRegistry() *inbound.Registry {
+ 	vless.RegisterInbound(registry)
+ 	anytls.RegisterInbound(registry)
+ 	registerMieruInbound(registry)
+-	ssh.RegisterInbound(registry)
++	registerSSHInbound(registry)
+ 
+ 	bond.RegisterInbound(registry)
+ 	failover.RegisterInbound(registry)
+@@ -116,8 +111,8 @@ func OutboundRegistry() *outbound.Registry {
+ 	vmess.RegisterOutbound(registry)
+ 	trojan.RegisterOutbound(registry)
+ 	registerNaiveOutbound(registry)
+-	tor.RegisterOutbound(registry)
+-	ssh.RegisterOutbound(registry)
++	registerTorOutbound(registry)
++	registerSSHOutbound(registry)
+ 	shadowtls.RegisterOutbound(registry)
+ 	vless.RegisterOutbound(registry)
+ 	registerMieruOutbound(registry)
+@@ -133,7 +128,7 @@ func OutboundRegistry() *outbound.Registry {
+ 	traffic.RegisterOutbound(registry)
+ 	rate.RegisterOutbound(registry)
+ 
+-	parser.RegisterOutbound(registry)
++	registerParserOutbound(registry)
+ 
+ 	registerQUICOutbounds(registry)
+ 	registerStubForRemovedOutbounds(registry)
+@@ -160,9 +155,7 @@ func EndpointRegistry() *endpoint.Registry {
+ func ProviderRegistry() *provider.Registry {
+ 	registry := provider.NewRegistry()
+ 
+-	localProvider.RegisterProviderInline(registry)
+-	localProvider.RegisterProviderLocal(registry)
+-	remoteProvider.RegisterProvider(registry)
++	registerProviders(registry)
+ 
+ 	return registry
+ }
+diff --git a/include/ssh.go b/include/ssh.go
+new file mode 100644
+index 0000000..2903a69
+--- /dev/null
++++ b/include/ssh.go
+@@ -0,0 +1,17 @@
++//go:build with_ssh
++
++package include
++
++import (
++	"github.com/sagernet/sing-box/adapter/inbound"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	"github.com/sagernet/sing-box/protocol/ssh"
++)
++
++func registerSSHInbound(registry *inbound.Registry) {
++	ssh.RegisterInbound(registry)
++}
++
++func registerSSHOutbound(registry *outbound.Registry) {
++	ssh.RegisterOutbound(registry)
++}
+diff --git a/include/ssh_stub.go b/include/ssh_stub.go
+new file mode 100644
+index 0000000..c59b82a
+--- /dev/null
++++ b/include/ssh_stub.go
+@@ -0,0 +1,27 @@
++//go:build !with_ssh
++
++package include
++
++import (
++	"context"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/inbound"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func registerSSHInbound(registry *inbound.Registry) {
++	inbound.Register[option.SSHInboundOptions](registry, C.TypeSSH, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SSHInboundOptions) (adapter.Inbound, error) {
++		return nil, E.New(`SSH is not included in this build, rebuild with -tags with_ssh`)
++	})
++}
++
++func registerSSHOutbound(registry *outbound.Registry) {
++	outbound.Register[option.SSHOutboundOptions](registry, C.TypeSSH, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.SSHOutboundOptions) (adapter.Outbound, error) {
++		return nil, E.New(`SSH is not included in this build, rebuild with -tags with_ssh`)
++	})
++}
+diff --git a/include/tor.go b/include/tor.go
+new file mode 100644
+index 0000000..01f8290
+--- /dev/null
++++ b/include/tor.go
+@@ -0,0 +1,12 @@
++//go:build with_embedded_tor || with_tor
++
++package include
++
++import (
++	"github.com/sagernet/sing-box/adapter/outbound"
++	"github.com/sagernet/sing-box/protocol/tor"
++)
++
++func registerTorOutbound(registry *outbound.Registry) {
++	tor.RegisterOutbound(registry)
++}
+diff --git a/include/tor_stub.go b/include/tor_stub.go
+new file mode 100644
+index 0000000..1389a2b
+--- /dev/null
++++ b/include/tor_stub.go
+@@ -0,0 +1,20 @@
++//go:build !with_embedded_tor && !with_tor
++
++package include
++
++import (
++	"context"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func registerTorOutbound(registry *outbound.Registry) {
++	outbound.Register[option.TorOutboundOptions](registry, C.TypeTor, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TorOutboundOptions) (adapter.Outbound, error) {
++		return nil, E.New(`Tor is not included in this build, rebuild with -tags with_tor`)
++	})
++}
+diff --git a/service/resolved/resolve1.go b/service/resolved/resolve1.go
+index 99f4fa9..2f0fe3f 100644
+--- a/service/resolved/resolve1.go
++++ b/service/resolved/resolve1.go
+@@ -1,4 +1,4 @@
+-//go:build linux
++//go:build linux && with_dbus
+ 
+ package resolved
+ 
+diff --git a/service/resolved/service.go b/service/resolved/service.go
+index cca58dc..01bf5b0 100644
+--- a/service/resolved/service.go
++++ b/service/resolved/service.go
+@@ -1,4 +1,4 @@
+-//go:build linux
++//go:build linux && with_dbus
+ 
+ package resolved
+ 
+diff --git a/service/resolved/stub.go b/service/resolved/stub.go
+index ede6469..ceb4548 100644
+--- a/service/resolved/stub.go
++++ b/service/resolved/stub.go
+@@ -1,4 +1,4 @@
+-//go:build !linux
++//go:build !linux || !with_dbus
+ 
+ package resolved
+ 
+diff --git a/service/resolved/transport.go b/service/resolved/transport.go
+index 34dfa33..27d7885 100644
+--- a/service/resolved/transport.go
++++ b/service/resolved/transport.go
+@@ -1,4 +1,4 @@
+-//go:build linux
++//go:build linux && with_dbus
+ 
+ package resolved
+ 

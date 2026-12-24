@@ -608,10 +608,6 @@
 	margin: 2px 20px 6px 20px !important;
 }
 
-.secbox-feeds-view .cbi-input-text {
-	width: 90%;
-}
-
 .secbox-view .cbi-page-actions,
 .secbox-view ~ .cbi-page-actions {
 	background: var(--background-color-high);

@@ -589,7 +589,7 @@ try_switch_funnel_recovery() {
 	local failed_node="$2"
 	local shortlist best_node="" best_rtt=999999 cand cand_rtt tested_set=" "
 
-	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', 5, '$failed_node', '1') or '')" 2>/dev/null)
+	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', 5, '$failed_node', '1', '1') or '')" 2>/dev/null)
 	for cand in $shortlist; do
 		[ "$cand" = "$failed_node" ] && continue
 		tested_set="${tested_set}${cand} "
@@ -630,6 +630,7 @@ run_optimal_evaluation() {
 	local now_node="$1"
 	local cur_rtt="$2"
 	local is_forced="$3"
+	local is_qs_cal="${4:-0}"
 	local now_ts shortlist cand cand_rtt best_node="" best_rtt=999999 eff_cur_rtt
 
 	now_ts=$(now_epoch)
@@ -663,10 +664,16 @@ run_optimal_evaluation() {
 	fi
 
 	# 2. Good-Enough Comfort Floor: if current node is already <= comfort_rtt (default 130ms), stay silent & stable
-	if [ "$is_forced" != "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+	#    (One-shot Quickstart calibration bypasses 130ms lock unless real HTTP 204 RTT is already <= 50ms)
+	if [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
 		last_opt_ts="$now_ts"
 		streak_node=""
 		streak_count=0
+		initial_opt_done=1
+		return 0
+	fi
+	if [ "$is_qs_cal" = "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le 50 ]; then
+		last_opt_ts="$now_ts"
 		initial_opt_done=1
 		return 0
 	fi
@@ -691,18 +698,34 @@ run_optimal_evaluation() {
 		if [ "$ewma_node" = "$now_node" ] && [ "${ewma_rtt:-0}" -gt 0 ] && [ "$ewma_rtt" -lt "$eff_cur_rtt" ]; then
 			eff_cur_rtt="$ewma_rtt"
 		fi
-		if [ "$is_forced" != "1" ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+		if [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
 			streak_node=""
 			streak_count=0
 			initial_opt_done=1
 			return 0
 		fi
+		if [ "$is_qs_cal" = "1" ] && [ "$eff_cur_rtt" -le 50 ]; then
+			initial_opt_done=1
+			return 0
+		fi
 	fi
 
-	# Run Stage 1 TCP pre-screen + Stage 2 dual-sample HTTP 204 check on Top 4 candidates
+	# Run Stage 1 TCP pre-screen + Stage 2 HTTP 204 check on Top candidates (6 on quickstart calibration, 4 routine)
 	local sample_mode="2"
-	[ "$is_forced" = "1" ] && sample_mode="1"
-	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', 4, '', '$is_forced') or '')" 2>/dev/null)
+	local top_k="4"
+	local ign_cd="$is_forced"
+	if [ "$is_forced" = "1" ] || [ "$is_qs_cal" = "1" ]; then
+		sample_mode="1"
+		ign_cd="1"
+	fi
+	local pref_hk="0"
+	local lock_to_hk="0"
+	if [ "$is_qs_cal" = "1" ]; then
+		top_k="6"
+		pref_hk="1"
+		lock_to_hk=$(lua -e "local api = require 'luci.kwall.api'; print((not api.is_returnhome_mode() and api.is_hk_node(api.uci_get_c('$now_node', 'remarks'))) and '1' or '0')" 2>/dev/null)
+	fi
+	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', $top_k, '', '$ign_cd', '$pref_hk') or '')" 2>/dev/null)
 	for cand in $shortlist; do
 		if [ "$cand" = "$now_node" ]; then
 			if [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -lt "$best_rtt" ]; then
@@ -710,6 +733,11 @@ run_optimal_evaluation() {
 				best_node="$now_node"
 			fi
 			continue
+		fi
+		if [ "$lock_to_hk" = "1" ]; then
+			local cand_is_hk
+			cand_is_hk=$(lua -e "local api = require 'luci.kwall.api'; print(api.is_hk_node(api.uci_get_c('$cand', 'remarks')) and '1' or '0')" 2>/dev/null)
+			[ "$cand_is_hk" != "1" ] && continue
 		fi
 		cand_rtt=$(test_node_rtt "$cand" "$now_node" "$cur_rtt" "$sample_mode")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
@@ -730,10 +758,13 @@ run_optimal_evaluation() {
 		return 0
 	fi
 
-	# 4. Hysteresis + Anti-Ping-Pong penalty if switching back to a recently left node within 30 minutes
+	# 4. Hysteresis + Anti-Ping-Pong penalty (Quickstart one-shot calibration uses responsive 25ms / 20% threshold)
 	local req_diff="$min_diff"
 	local req_pct=35
-	if [ "$is_forced" != "1" ] && [ -n "$prev_from_node" ] && [ "$best_node" = "$prev_from_node" ] && [ $((now_ts - prev_from_ts)) -lt 1800 ]; then
+	if [ "$is_qs_cal" = "1" ]; then
+		req_diff=25
+		req_pct=20
+	elif [ "$is_forced" != "1" ] && [ -n "$prev_from_node" ] && [ "$best_node" = "$prev_from_node" ] && [ $((now_ts - prev_from_ts)) -lt 1800 ]; then
 		req_diff=$((min_diff + 30))
 		req_pct=45
 	fi
@@ -747,6 +778,13 @@ run_optimal_evaluation() {
 		fi
 		initial_opt_done=1
 		return 0
+	fi
+
+	# One-shot Quickstart E2E HTTP 204 calibration switches seamlessly once meaningful gain (>=25ms & >=20%) is verified
+	if [ "$is_qs_cal" = "1" ]; then
+		initial_opt_done=1
+		perform_switch "$best_node" "$now_node" "一键导入端到端校准（优于初始 ${eff_cur_rtt}ms），无感优选切换至" "$best_rtt" "1"
+		return $?
 	fi
 
 	# Manual "Optimize Now" switches immediately once threshold is met
@@ -787,6 +825,7 @@ run_optimal_evaluation() {
 test_auto_switch() {
 	local b_nodes="$1"
 	local is_forced="$2"
+	local is_qs_cal="${3:-0}"
 	local now_node
 
 	now_node=$(get_cache_var "${id}")
@@ -839,11 +878,11 @@ test_auto_switch() {
 	fi
 
 	if [ "$status" = "0" ]; then
-		if [ "$id" = "socks_failover" ] && [ "$strategy" = "optimal" ]; then
+		if [ "$id" = "socks_failover" ] && { [ "$strategy" = "optimal" ] || [ "$is_qs_cal" = "1" ]; }; then
 			local now_ts
 			now_ts=$(now_epoch)
-			if [ "$is_forced" = "1" ] || [ "$initial_opt_done" = "0" ] || [ $((now_ts - last_opt_ts)) -ge "$opt_interval" ]; then
-				run_optimal_evaluation "$now_node" "$cur_rtt" "$is_forced"
+			if [ "$is_forced" = "1" ] || [ "$is_qs_cal" = "1" ] || [ "$initial_opt_done" = "0" ] || [ $((now_ts - last_opt_ts)) -ge "$opt_interval" ]; then
+				run_optimal_evaluation "$now_node" "$cur_rtt" "$is_forced" "$is_qs_cal"
 			fi
 		fi
 		return 0
@@ -958,6 +997,26 @@ start() {
 
 	local force_file="${TMP_PATH}/socks_auto_switch_${id}.force"
 	local force_now=0
+	local qs_cal_pending=0
+	if [ "$id" = "socks_failover" ]; then
+		local seed_rtt="${TMP_PATH2}/quickstart_seed.rtt"
+		local live_rtt="${TMP_PATH}/socks_auto_switch_${id}.rtt"
+		if [ -s "$seed_rtt" ]; then
+			[ ! -s "$live_rtt" ] && cp -f "$seed_rtt" "$live_rtt" 2>/dev/null
+			rm -f "$seed_rtt" 2>/dev/null
+		fi
+		local qs_flag="${TMP_PATH2}/quickstart_calibrate.flag"
+		if [ -f "$qs_flag" ]; then
+			local qs_raw qs_ts now_boot
+			qs_raw=$(cat "$qs_flag" 2>/dev/null)
+			rm -f "$qs_flag" 2>/dev/null
+			qs_ts="${qs_raw%%|*}"
+			now_boot=$(now_epoch)
+			if [ -n "$qs_ts" ] && [ $((now_boot - qs_ts)) -le 180 ] 2>/dev/null; then
+				qs_cal_pending=1
+			fi
+		fi
+	fi
 
 	while [ -n "$backup_node" ]; do
 		[ "$id" = "socks_failover" ] && {
@@ -977,7 +1036,13 @@ start() {
 			force_now=1
 		fi
 		check_process
-		test_auto_switch "$backup_node" "$force_now"
+		local run_qs_cal=0
+		if [ "$qs_cal_pending" = "1" ]; then
+			qs_cal_pending=0
+			run_qs_cal=1
+			sleep 2 8>&- 9>&-
+		fi
+		test_auto_switch "$backup_node" "$force_now" "$run_qs_cal"
 		sleep "${delay}" 8>&- 9>&- &
 		sleep_pid=$!
 		wait "$sleep_pid" 2>/dev/null

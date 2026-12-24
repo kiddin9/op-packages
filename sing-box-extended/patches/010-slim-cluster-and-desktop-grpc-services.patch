@@ -1,0 +1,259 @@
+diff --git a/include/daemon_api.go b/include/daemon_api.go
+new file mode 100644
+index 0000000..4df019a
+--- /dev/null
++++ b/include/daemon_api.go
+@@ -0,0 +1,12 @@
++//go:build with_daemon_api
++
++package include
++
++import (
++	"github.com/sagernet/sing-box/adapter/service"
++	"github.com/sagernet/sing-box/service/api"
++)
++
++func registerDaemonAPIService(registry *service.Registry) {
++	api.RegisterService(registry)
++}
+diff --git a/include/daemon_api_stub.go b/include/daemon_api_stub.go
+new file mode 100644
+index 0000000..2fccaf3
+--- /dev/null
++++ b/include/daemon_api_stub.go
+@@ -0,0 +1,20 @@
++//go:build !with_daemon_api
++
++package include
++
++import (
++	"context"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/service"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func registerDaemonAPIService(registry *service.Registry) {
++	service.Register[option.APIServiceOptions](registry, C.TypeAPI, func(ctx context.Context, logger log.ContextLogger, tag string, options option.APIServiceOptions) (adapter.Service, error) {
++		return nil, E.New(`Daemon API service is not included in this build, rebuild with -tags with_daemon_api`)
++	})
++}
+diff --git a/include/manager_cluster.go b/include/manager_cluster.go
+new file mode 100644
+index 0000000..5f3080f
+--- /dev/null
++++ b/include/manager_cluster.go
+@@ -0,0 +1,16 @@
++//go:build with_manager
++
++package include
++
++import (
++	"github.com/sagernet/sing-box/adapter/service"
++	"github.com/sagernet/sing-box/service/manager_api"
++	"github.com/sagernet/sing-box/service/node"
++	"github.com/sagernet/sing-box/service/node_manager_api"
++)
++
++func registerManagerClusterServices(registry *service.Registry) {
++	manager_api.RegisterService(registry)
++	node.RegisterService(registry)
++	node_manager_api.RegisterService(registry)
++}
+diff --git a/include/manager_cluster_stub.go b/include/manager_cluster_stub.go
+new file mode 100644
+index 0000000..88ec36f
+--- /dev/null
++++ b/include/manager_cluster_stub.go
+@@ -0,0 +1,26 @@
++//go:build !with_manager
++
++package include
++
++import (
++	"context"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/service"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func registerManagerClusterServices(registry *service.Registry) {
++	service.Register[option.ManagerAPIOptions](registry, C.TypeManagerAPI, func(ctx context.Context, logger log.ContextLogger, tag string, options option.ManagerAPIOptions) (adapter.Service, error) {
++		return nil, E.New(`Manager API is not included in this build, rebuild with -tags with_manager`)
++	})
++	service.Register[option.NodeServiceOptions](registry, C.TypeNode, func(ctx context.Context, logger log.ContextLogger, tag string, options option.NodeServiceOptions) (adapter.Service, error) {
++		return nil, E.New(`Node service is not included in this build, rebuild with -tags with_manager`)
++	})
++	service.Register[option.NodeManagerAPIOptions](registry, C.TypeNodeManagerAPI, func(ctx context.Context, logger log.ContextLogger, tag string, options option.NodeManagerAPIOptions) (adapter.Service, error) {
++		return nil, E.New(`Node Manager API is not included in this build, rebuild with -tags with_manager`)
++	})
++}
+diff --git a/include/mieru.go b/include/mieru.go
+new file mode 100644
+index 0000000..21031d0
+--- /dev/null
++++ b/include/mieru.go
+@@ -0,0 +1,17 @@
++//go:build with_mieru
++
++package include
++
++import (
++	"github.com/sagernet/sing-box/adapter/inbound"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	"github.com/sagernet/sing-box/protocol/mieru"
++)
++
++func registerMieruInbound(registry *inbound.Registry) {
++	mieru.RegisterInbound(registry)
++}
++
++func registerMieruOutbound(registry *outbound.Registry) {
++	mieru.RegisterOutbound(registry)
++}
+diff --git a/include/mieru_stub.go b/include/mieru_stub.go
+new file mode 100644
+index 0000000..45bbdba
+--- /dev/null
++++ b/include/mieru_stub.go
+@@ -0,0 +1,27 @@
++//go:build !with_mieru
++
++package include
++
++import (
++	"context"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/inbound"
++	"github.com/sagernet/sing-box/adapter/outbound"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func registerMieruInbound(registry *inbound.Registry) {
++	inbound.Register[option.MieruInboundOptions](registry, C.TypeMieru, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.MieruInboundOptions) (adapter.Inbound, error) {
++		return nil, E.New(`Mieru is not included in this build, rebuild with -tags with_mieru`)
++	})
++}
++
++func registerMieruOutbound(registry *outbound.Registry) {
++	outbound.Register[option.MieruOutboundOptions](registry, C.TypeMieru, func(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.MieruOutboundOptions) (adapter.Outbound, error) {
++		return nil, E.New(`Mieru is not included in this build, rebuild with -tags with_mieru`)
++	})
++}
+diff --git a/include/registry.go b/include/registry.go
+index 49747e7..16901bb 100644
+--- a/include/registry.go
++++ b/include/registry.go
+@@ -33,7 +33,6 @@ import (
+ 	"github.com/sagernet/sing-box/protocol/limiter/connection"
+ 	"github.com/sagernet/sing-box/protocol/limiter/rate"
+ 	"github.com/sagernet/sing-box/protocol/limiter/traffic"
+-	"github.com/sagernet/sing-box/protocol/mieru"
+ 	"github.com/sagernet/sing-box/protocol/mixed"
+ 	"github.com/sagernet/sing-box/protocol/naive"
+ 	"github.com/sagernet/sing-box/protocol/parser"
+@@ -52,14 +51,9 @@ import (
+ 	localProvider "github.com/sagernet/sing-box/provider/local"
+ 	remoteProvider "github.com/sagernet/sing-box/provider/remote"
+ 	"github.com/sagernet/sing-box/service/admin_panel"
+-	"github.com/sagernet/sing-box/service/api"
+ 	"github.com/sagernet/sing-box/service/manager"
+-	"github.com/sagernet/sing-box/service/manager_api"
+-	"github.com/sagernet/sing-box/service/node"
+-	"github.com/sagernet/sing-box/service/node_manager_api"
+ 	originca "github.com/sagernet/sing-box/service/origin_ca"
+ 	"github.com/sagernet/sing-box/service/resolved"
+-	"github.com/sagernet/sing-box/service/ssmapi"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ )
+ 
+@@ -87,7 +81,7 @@ func InboundRegistry() *inbound.Registry {
+ 	shadowtls.RegisterInbound(registry)
+ 	vless.RegisterInbound(registry)
+ 	anytls.RegisterInbound(registry)
+-	mieru.RegisterInbound(registry)
++	registerMieruInbound(registry)
+ 	ssh.RegisterInbound(registry)
+ 
+ 	bond.RegisterInbound(registry)
+@@ -127,7 +121,7 @@ func OutboundRegistry() *outbound.Registry {
+ 	ssh.RegisterOutbound(registry)
+ 	shadowtls.RegisterOutbound(registry)
+ 	vless.RegisterOutbound(registry)
+-	mieru.RegisterOutbound(registry)
++	registerMieruOutbound(registry)
+ 	anytls.RegisterOutbound(registry)
+ 	registerMASQUEOutbound(registry)
+ 
+@@ -203,12 +197,10 @@ func ServiceRegistry() *service.Registry {
+ 
+ 	admin_panel.RegisterService(registry)
+ 	manager.RegisterService(registry)
+-	manager_api.RegisterService(registry)
+-	node.RegisterService(registry)
+-	node_manager_api.RegisterService(registry)
+-	api.RegisterService(registry)
++	registerManagerClusterServices(registry)
++	registerDaemonAPIService(registry)
+ 	resolved.RegisterService(registry)
+-	ssmapi.RegisterService(registry)
++	registerSSMAPIService(registry)
+ 
+ 	registerQUICServices(registry)
+ 	registerDERPService(registry)
+diff --git a/include/ssmapi.go b/include/ssmapi.go
+new file mode 100644
+index 0000000..5e47461
+--- /dev/null
++++ b/include/ssmapi.go
+@@ -0,0 +1,12 @@
++//go:build with_ssmapi
++
++package include
++
++import (
++	"github.com/sagernet/sing-box/adapter/service"
++	"github.com/sagernet/sing-box/service/ssmapi"
++)
++
++func registerSSMAPIService(registry *service.Registry) {
++	ssmapi.RegisterService(registry)
++}
+diff --git a/include/ssmapi_stub.go b/include/ssmapi_stub.go
+new file mode 100644
+index 0000000..b45adc8
+--- /dev/null
++++ b/include/ssmapi_stub.go
+@@ -0,0 +1,20 @@
++//go:build !with_ssmapi
++
++package include
++
++import (
++	"context"
++
++	"github.com/sagernet/sing-box/adapter"
++	"github.com/sagernet/sing-box/adapter/service"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/log"
++	"github.com/sagernet/sing-box/option"
++	E "github.com/sagernet/sing/common/exceptions"
++)
++
++func registerSSMAPIService(registry *service.Registry) {
++	service.Register[option.SSMAPIServiceOptions](registry, C.TypeSSMAPI, func(ctx context.Context, logger log.ContextLogger, tag string, options option.SSMAPIServiceOptions) (adapter.Service, error) {
++		return nil, E.New(`SSM API service is not included in this build, rebuild with -tags with_ssmapi`)
++	})
++}

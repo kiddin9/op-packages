@@ -68,8 +68,24 @@ board_file="${SMARTSAFEHUB_INSTALL_BOARD_FILE:-/tmp/sysinfo/board_name}"
 size="$(wc -c < "$rom")" || unavailable
 [ "$size" -gt 0 ] && [ "$size" -le 16384 ] || unavailable
 board="$(cat "$board_file")" || unavailable
+data_id=2
+product_id=
 case "$board" in
-	iptime,ax3000sm) code=iptime-ax3000sm ;;
+	iptime,ax3000sm) code=iptime-ax3000sm; product_id=ax3ksm ;;
+	iptime,ax3000q)
+		code=iptime-ax3000q; product_id=ax3000q
+		# Factory installs observed before and after OEM restore use IDs 3 and 0.
+		# Select once for both mount tables, q_layout and allocation.
+		q_base="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/ubi/ubi0"
+		data_id=3
+		if [ -d "${q_base}_0" ]; then
+			case "$(cat "${q_base}_0/name" 2>/dev/null)" in
+				rootfs_data) data_id=0 ;;
+				kernel) data_id=2 ;;
+				*) data_id=invalid ;;
+			esac
+		fi
+		;;
 	iptime,ax3000se) code=iptime-ax3000se ;;
 	*) unavailable ;;
 esac
@@ -117,13 +133,36 @@ ram_mounts() {
  $2=="/" {nroot++; if($3=="overlay" && has($4,"rw") && has($4,"upperdir=/tmp/root/upper") && has($4,"workdir=/tmp/root/work")) root=1}
  END {exit !(r==1 && t==1 && o==0 && nroot==1 && rom && ram && root)}' "$1"
 }
+# Match complete layouts only. Never mix Factory and Sysupgrade volume IDs.
+q_volume() {
+ local expected
+ case "$data_id:$2" in
+  3:1|0:1|2:0) expected=kernel ;;
+  3:2|0:2|2:1) expected=rootfs ;;
+  3:3|0:0|2:2) expected=rootfs_data ;;
+  *) return 1 ;;
+ esac
+ [ "$(cat "$1/name" 2>/dev/null)" = "$expected" ] &&
+ [ "$(cat "$1/type" 2>/dev/null)" = dynamic ] &&
+ [ "$(cat "$1/corrupted" 2>/dev/null)" = 0 ] &&
+ [ "$(cat "$1/upd_marker" 2>/dev/null)" = 0 ]
+}
+q_layout() (
+ set +f
+ local base="$1" path count=0
+ for path in "${base}_"*; do
+  q_volume "$path" "${path##*_}" || return 1
+  count=$((count+1))
+ done
+ [ "$count" = 3 ]
+)
 storage_state() {
  local mounts="${SMARTSAFEHUB_INSTALL_MOUNTS:-/proc/mounts}"
  local init_mounts="${SMARTSAFEHUB_INSTALL_INIT_MOUNTS:-/proc/1/mounts}"
  local sys="${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}" b mtd f
  b="$sys/ubi/ubi0"
  [ -r "$mounts" ] && [ -r "$init_mounts" ] || { echo unknown; return; }
- if ram_mounts "$mounts" && ram_mounts "$init_mounts" && factory_pending "$sys"; then
+ if [ "$code" = iptime-ax3000sm ] && ram_mounts "$mounts" && ram_mounts "$init_mounts" && factory_pending "$sys"; then
   echo factory_pending; return
  fi
  for f in "$mounts" "$init_mounts"; do
@@ -131,10 +170,10 @@ storage_state() {
   if awk '$2=="/tmp/root" && $3=="tmpfs" {v=1} $2=="/" && $3=="overlay" && $4 ~ /(^|,)upperdir=\/tmp\// {v=1} END {exit !v}' "$f"; then
    echo volatile; return
   fi
-  awk '
+  awk -v volume="/dev/ubi0_$data_id" '
    function has(opt, value, a,n,j) { n=split(opt,a,","); for(j=1;j<=n;j++) if(a[j]==value) return 1; return 0 }
    $2=="/rom" {r++; if($3=="squashfs" && has($4,"ro")) rom=1}
-   $2=="/overlay" {o++; if($3=="ubifs" && ($1=="/dev/ubi0_2" || $1=="ubi0:rootfs_data") && has($4,"rw")) ov=1}
+   $2=="/overlay" {o++; if($3=="ubifs" && ($1==volume || $1=="ubi0:rootfs_data") && has($4,"rw")) ov=1}
    $2=="/" {nroot++; if($3=="overlay" && has($4,"rw") && has($4,"upperdir=/overlay/upper") && has($4,"workdir=/overlay/work")) root=1}
    END {exit !(r==1 && o==1 && nroot==1 && rom && ov && root)}' "$f" || { echo invalid; return; }
  done
@@ -145,17 +184,18 @@ storage_state() {
     [ "$(cat "$sys/mtd/mtd$mtd/erasesize" 2>/dev/null)" = 131072 ] &&
     [ "$(cat "$b/eraseblock_size" 2>/dev/null)" = 126976 ] &&
     [ "$(cat "$b/ro_mode" 2>/dev/null)" = 0 ] &&
-    [ "$(cat "${b}_2/name" 2>/dev/null)" = rootfs_data ] &&
-    [ "$(cat "${b}_2/type" 2>/dev/null)" = dynamic ] &&
-    [ "$(cat "${b}_2/corrupted" 2>/dev/null)" = 0 ] &&
-    [ "$(cat "${b}_2/upd_marker" 2>/dev/null)" = 0 ]; then
+    [ "$(cat "${b}_${data_id}/name" 2>/dev/null)" = rootfs_data ] &&
+    [ "$(cat "${b}_${data_id}/type" 2>/dev/null)" = dynamic ] &&
+    [ "$(cat "${b}_${data_id}/corrupted" 2>/dev/null)" = 0 ] &&
+    [ "$(cat "${b}_${data_id}/upd_marker" 2>/dev/null)" = 0 ]; then
+  if [ "$code" = iptime-ax3000q ] && ! q_layout "$b"; then echo invalid; return; fi
   echo persistent
  else
   echo invalid
  fi
 }
 storage=unknown
-[ "$code" != iptime-ax3000sm ] || storage="$(storage_state)"
+[ -z "$product_id" ] || storage="$(storage_state)"
 # SMARTSAFEHUB_INSTALL_IDENTITY_SCHEMA=5
 # SMARTSAFEHUB_INSTALL_IDENTITY_SCHEMA=6
 # Read-only capacity evidence. Unknown layout or failed reads never offer optimization.
@@ -166,25 +206,29 @@ allocation() (
  for path in "${b}_"*; do
   [ -d "$path" ] || return 1
   id="${path##*_}"
-  case "$id" in 0) name=kernel ;; 1) name=rootfs ;; 2) name=rootfs_data ;; 3) name=kernel2 ;; 4) name=rootfs2 ;; *) return 1 ;; esac
-  [ "$(cat "$path/name" 2>/dev/null)" = "$name" ] &&
-  [ "$(cat "$path/type" 2>/dev/null)" = dynamic ] &&
-  [ "$(cat "$path/corrupted" 2>/dev/null)" = 0 ] &&
-  [ "$(cat "$path/upd_marker" 2>/dev/null)" = 0 ] || return 1
+  if [ "$code" = iptime-ax3000q ]; then
+   q_volume "$path" "$id" || return 1
+  else
+   case "$id" in 0) name=kernel ;; 1) name=rootfs ;; 2) name=rootfs_data ;; 3) name=kernel2 ;; 4) name=rootfs2 ;; *) return 1 ;; esac
+   [ "$(cat "$path/name" 2>/dev/null)" = "$name" ] &&
+   [ "$(cat "$path/type" 2>/dev/null)" = dynamic ] &&
+   [ "$(cat "$path/corrupted" 2>/dev/null)" = 0 ] &&
+   [ "$(cat "$path/upd_marker" 2>/dev/null)" = 0 ] || return 1
+  fi
   n="$(cat "$path/reserved_ebs" 2>/dev/null)" || return 1
   case "$n" in ""|0*|*[!0-9]*) return 1 ;; esac
   [ "${#n}" -le 3 ] && [ "$n" -le 880 ] || return 1
   sum=$((sum+n)); count=$((count+1))
-  [ "$id" != 2 ] || data="$n"
+  [ "$id" != "$data_id" ] || data="$n"
  done
- [ "$count" = 5 ] || return 1
+ if [ "$code" = iptime-ax3000q ]; then [ "$count" = 3 ] || return 1; else [ "$count" = 5 ] || return 1; fi
  free="$(cat "$b/avail_eraseblocks" 2>/dev/null)" || return 1
  total="$(cat "$b/total_eraseblocks" 2>/dev/null)" || return 1
  case "$free" in 0) ;; ""|0*|*[!0-9]*) return 1 ;; esac
  case "$total" in ""|0*|*[!0-9]*) return 1 ;; esac
  [ "${#free}" -le 3 ] && [ "${#total}" -le 3 ] && [ "$total" -le 880 ] &&
  [ "$((sum+free))" -le "$total" ] || return 1
- kib="$(df -Pk /overlay 2>/dev/null | awk 'NR==2 && ($1=="/dev/ubi0_2" || $1=="ubi0:rootfs_data") && $6=="/overlay" {print $2}')"
+ kib="$(df -Pk /overlay 2>/dev/null | awk -v volume="/dev/ubi0_$data_id" 'NR==2 && ($1==volume || $1=="ubi0:rootfs_data") && $6=="/overlay" {print $2}')"
  case "$kib" in ""|0*|*[!0-9]*) return 1 ;; esac
  [ "${#kib}" -le 6 ] && [ "$kib" -le "$((data*124))" ] || return 1
  printf '{"overlay_lebs":%s,"available_lebs":%s,"overlay_total_kib":%s}' "$data" "$free" "$kib"
@@ -237,14 +281,15 @@ bootloader_mac() (
  wait "$pid" || exit 1
  values="$(cat "$dir/env.out")" || exit 1
  [ ! -s "$dir/env.err" ] || exit 1
- [ "$(printf '%s\n' "$values" | grep -c '^product_id=ax3ksm$')" = 1 ] || exit 1
+ [ "$(printf '%s\n' "$values" | grep -c '^product_id=')" = 1 ] || exit 1
+ printf '%s\n' "$values" | grep -Fxq "product_id=$product_id" || exit 1
  [ "$(printf '%s\n' "$values" | grep -c '^ethaddr=')" = 1 ] || exit 1
  mac="$(printf '%s\n' "$values" | sed -n 's/^ethaddr=//p')"
  valid_mac "$mac" || exit 1
  printf '%s\n' "$mac" | tr 'A-F' 'a-f'
 )
 if [ "$schema" = 5 ] || [ "$schema" = 6 ]; then
- [ "$code" = iptime-ax3000sm ] || reply '400 Bad Request' '{"error":"schema"}'
+ [ -n "$product_id" ] || reply '400 Bad Request' '{"error":"schema"}'
  # Use the actual L3 LAN interface already checked against the direct route.
  lan_mac="$(cat "${SMARTSAFEHUB_INSTALL_SYS:-/sys/class}/net/$dev/address" 2>/dev/null)" || unavailable
  valid_mac "$lan_mac" || unavailable
@@ -276,6 +321,6 @@ if [ "$schema" = 3 ]; then
  reply '200 OK' "{\"schema\":3,\"device_code\":\"$code\",\"build_id\":\"$build\",\"storage\":\"$storage\"}"
 fi
 # Older clients cannot interpret storage. Do not advertise success on a RAM overlay.
-[ "$code" != iptime-ax3000sm ] || [ "$storage" = persistent ] || unavailable
+[ -z "$product_id" ] || [ "$storage" = persistent ] || unavailable
 # Only fixed model codes and validated ASCII build IDs reach JSON interpolation.
 reply '200 OK' "{\"schema\":2,\"device_code\":\"$code\",\"build_id\":\"$build\"}"

@@ -97,7 +97,8 @@ local function detect_runtime_fault()
 		}
 	end
 
-	local log_blob = (read_tail_text("/tmp/etc/kwall/acl/default/global.log", 6144) .. "\n" .. read_tail_text("/tmp/log/kwall.log", 6144)):lower()
+	local raw_log_blob = read_tail_text("/tmp/etc/kwall/acl/default/global.log", 6144) .. "\n" .. read_tail_text("/tmp/log/kwall.log", 6144)
+	local log_blob = raw_log_blob:lower()
 	if log_blob:find("address already in use", 1, true) or log_blob:find("bind: address", 1, true) then
 		return {
 			code = "KW-NET-001",
@@ -105,11 +106,25 @@ local function detect_runtime_fault()
 			advice = i18n.translate("Another service is occupying the listening port. Check External DNS Co-op Mode or local Socks/Mixed port settings."),
 		}
 	end
-	if log_blob:find("decode config", 1, true) or log_blob:find("unknown field", 1, true) or log_blob:find("failed to start", 1, true) or log_blob:find("fatal", 1, true) then
+	if log_blob:find("decode config", 1, true) or log_blob:find("unknown field", 1, true)
+		or log_blob:find("cannot be disabled", 1, true) or log_blob:find("can't contain", 1, true)
+		or log_blob:find("校验有误", 1, true) or log_blob:find("failed to start", 1, true)
+		or log_blob:find("fatal", 1, true) then
+		local last_fatal = nil
+		for line in raw_log_blob:gmatch("[^\r\n]+") do
+			local ll = line:lower()
+			if ll:find("fatal", 1, true) or ll:find("decode config", 1, true) or ll:find("unknown field", 1, true) or ll:find("cannot be disabled", 1, true) then
+				last_fatal = api.trim(line:gsub("^.-FATAL%[[^%]]*%]%s*", ""))
+			end
+		end
+		local base_adv = i18n.translate("Check whether the selected node has invalid TLS/transport parameters or install sing-box-extended (>= 1.14.0).")
+		if last_fatal and last_fatal ~= "" and #last_fatal <= 160 then
+			base_adv = base_adv .. " (" .. last_fatal .. ")"
+		end
 		return {
 			code = "KW-CONF-001",
 			title = i18n.translate("Core Rejected Generated Configuration"),
-			advice = i18n.translate("Check whether the selected node has invalid TLS/transport parameters or install sing-box-extended (>= 1.14.0)."),
+			advice = base_adv,
 		}
 	end
 
@@ -171,12 +186,14 @@ local function trigger_background_service_reload()
 	return false
 end
 
-local function clash_api_request(method, path, body_tbl)
+local function clash_api_request(method, path, body_tbl, timeout_sec)
 	local api_port = api.get_cache_var("CLASH_API_PORT")
 	if not api_port or api_port == "" then return nil, 0 end
 	local secret_file = api.TMP_PATH .. "/clash_api.secret"
 	local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
-	local args = { "/usr/bin/curl -sS --connect-timeout 1 --max-time 2" }
+	local max_t = tonumber(timeout_sec) or 2
+	if max_t < 1 then max_t = 1 end
+	local args = { string.format("/usr/bin/curl -sS --connect-timeout 1 --max-time %d", math.floor(max_t)) }
 	if method and method ~= "GET" then
 		args[#args + 1] = "-X " .. method
 	end
@@ -188,12 +205,20 @@ local function clash_api_request(method, path, body_tbl)
 		args[#args + 1] = "-d " .. util.shellquote(jsonStringify(body_tbl))
 	end
 	local url = "http://127.0.0.1:" .. tostring(api_port) .. path
-	if method == "PUT" then
+	if method == "PUT" or method == "DELETE" or (method == "POST" and not body_tbl) then
 		local code_s = luci.sys.exec(table.concat(args, " ") .. " -o /dev/null -w '%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
 		return nil, tonumber(code_s) or 0
 	end
-	local raw = luci.sys.exec(table.concat(args, " ") .. " " .. util.shellquote(url) .. " 2>/dev/null") or ""
-	return (raw ~= "" and jsonParse(raw) or nil), (raw ~= "" and 200 or 0)
+	local out = luci.sys.exec(table.concat(args, " ") .. " -w '\n%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
+	local body, code_s = out:match("^(.*)\n(%d%d%d)%s*$")
+	if not code_s then
+		return nil, 0
+	end
+	local code = tonumber(code_s) or 0
+	if code >= 200 and code < 300 then
+		return (body and body ~= "" and jsonParse(body) or nil), code
+	end
+	return nil, code
 end
 
 local function build_node_remark_map()

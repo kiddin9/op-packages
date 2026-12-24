@@ -4,6 +4,7 @@
 'require dom';
 'require poll';
 'require uci';
+'require view.secbox.common as secboxCommon';
 
 const callSecboxReport = rpc.declare({ object: 'luci.secbox', method: 'report', expect: {} });
 
@@ -348,6 +349,23 @@ return view.extend({
 
 	render: function (report) {
 		const expiryVal = uci.get('secbox', 'global', 'ban_nftexpiry') || '-';
+		const banner = secboxCommon.createPageBanner('margin: 10px 0 0 0;');
+
+		function updateReportBanner(data) {
+			const enabled = uci.get('secbox', 'global', 'ban_enabled') === '1';
+			const nftCountOn = uci.get('secbox', 'global', 'ban_nftcount') === '1';
+			const setsCnt = data && typeof data.sum_sets === 'number' ? data.sum_sets : 0;
+			const elemCnt = data && typeof data.sum_cntelements === 'number' ? data.sum_cntelements : 0;
+			if (!enabled) {
+				banner.setDefault('muted', _('Service is stopped: start SecBox protection to collect live hit counts and blocked packet statistics.'));
+			} else if (!nftCountOn) {
+				banner.setDefault('warn', _('Hit Counters are disabled in Basic Protection — enable "Enable Hit Counters" to record per-list and per-IP hits.'));
+			} else {
+				banner.setDefault('ok', _('Hit statistics active: monitoring %d rule list(s) with %s total entries (auto-refreshes every 5s).').format(setsCnt, fmtCount(elemCnt)));
+			}
+		}
+
+		updateReportBanner(report && report[0]);
 		const bodyContainer = E('div', { 'id': 'secbox-report-body' }, buildReportPanels(report && report[0], expiryVal));
 
 		const style = E('style', { 'type': 'text/css' }, [
@@ -363,6 +381,7 @@ return view.extend({
 			return L.resolveDefault(callSecboxReport(), null).then(function (data) {
 				if (data) {
 					dom.content(bodyContainer, buildReportPanels(data, uci.get('secbox', 'global', 'ban_nftexpiry') || '-'));
+					updateReportBanner(data);
 				}
 			});
 		};
@@ -374,7 +393,8 @@ return view.extend({
 				E('h2', { 'name': 'content', 'style': 'margin-top: 0; margin-bottom: 6px;' }, [_('SecBox Set Reporting')]),
 				E('div', { 'class': 'cbi-map-descr', 'style': 'margin-bottom: 0;' }, [
 					_('View active rule counts and blocked traffic statistics in real time.')
-				])
+				]),
+				banner.el
 			]),
 			bodyContainer
 		]);

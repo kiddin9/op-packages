@@ -1561,14 +1561,8 @@ msgstr "动态域名刷新间隔"
 msgid "Dynamic domains refreshed."
 msgstr "动态域名已刷新。"
 
-msgid "Failed to execute action \"%s\": %s"
-msgstr "执行操作 \"%s\" 失败：%s"
-
 msgid "Failed to update list."
 msgstr "更新列表失败。"
-
-msgid "Format invalid: \"%s\" is not a valid IP, CIDR, MAC, MAC+IP, or domain."
-msgstr "格式无效：\"%s\" 不是有效的 IP、CIDR、MAC、MAC+IP 或域名。"
 
 msgid "Invalid format or duplicate entry."
 msgstr "格式无效或条目重复。"
@@ -1617,9 +1611,6 @@ msgstr "搜索失败。"
 
 msgid "Search rules..."
 msgstr "搜索规则..."
-
-msgid "SecBox service action \"%s\" executed successfully."
-msgstr "SecBox 服务操作 \"%s\" 执行成功。"
 
 msgid "Successfully added \"%s\" to %s and reloaded!"
 msgstr "已成功将 \"%s\" 添加到 %s 并重载！"
@@ -2922,3 +2913,69 @@ msgstr "暂未配置自定义源（当前直接使用内置默认订阅源）。
 
 msgid "No feeds match your search."
 msgstr "没有匹配的订阅源。"
+
+msgid "SecBox protection is currently disabled. You can adjust settings below and enable protection in Overview or Basic Protection."
+msgstr "SecBox 防护当前未启用：您仍可提前调整下方参数，随后在「概览」或「基础防护」中启动服务。"
+
+msgid "Warning: both IPv4 and IPv6 protection are unchecked. Enable at least one protocol below and click Save & Apply."
+msgstr "警告：IPv4 与 IPv6 防护均未勾选，请在下方至少启用一项协议后点击「保存并应用」。"
+
+msgid "Configuration loaded (%s) — edit any option across tabs and click Save & Apply at the bottom to apply."
+msgstr "配置已就绪（%s）：调整各标签页参数后，点击底部「保存并应用」即可立即生效。"
+
+msgid "Allowlist active: %d domain(s), %d static rule(s), and %d protected WAN uplink(s) — allowlist always overrides all block rules."
+msgstr "白名单放行中：已生效 %d 个域名、%d 条静态规则及 %d 个受保护上行地址（白名单优先级始终高于所有拦截规则）。"
+
+msgid "Service is stopped: %d domain(s) and %d static rule(s) saved; they will take effect once SecBox is started."
+msgstr "服务未启动：已保存 %d 个域名和 %d 条静态规则，启动 SecBox 服务后将自动加载生效。"
+
+msgid "Allowlist rules (%d domain(s), %d static) always take highest priority over blocklists and threat feeds."
+msgstr "白名单已配置 %d 个域名、%d 条静态规则，优先级始终高于黑名单和威胁订阅源。"
+
+msgid "GeoIP tags enabled"
+msgstr "已开启属地标记"
+
+msgid "GeoIP tags disabled"
+msgstr "未开启属地标记"
+
+msgid "Blocklist active: %d domain(s), %d static rule(s), %d auto-banned IP(s) in RAM (%s)."
+msgstr "黑名单拦截中：已生效 %d 个域名、%d 条静态规则及 %d 个内存自动封禁 IP（%s）。"
+
+msgid "Service is stopped: %d domain(s) and %d static rule(s) saved; protection will enforce them after start."
+msgstr "服务未启动：已保存 %d 个域名和 %d 条静态规则，启动 SecBox 服务后将自动开始拦截。"
+
+msgid "Blocklist summary: %d domain(s), %d static rule(s), %d auto-banned IP(s) (%s)."
+msgstr "黑名单概览：共 %d 个域名、%d 条静态规则及 %d 个自动封禁 IP（%s）。"
+
+msgid "Service is stopped: start SecBox protection to collect live hit counts and blocked packet statistics."
+msgstr "服务未启动：开启 SecBox 防护后，将在此实时统计拦截数据包与规则命中排行。"
+
+msgid "Hit Counters are disabled in Basic Protection — enable \"Enable Hit Counters\" to record per-list and per-IP hits."
+msgstr "提示：当前未开启「启用拦截计数统计」，请前往「基础设置 → 基础防护」开启以累计命中次数。"
+
+msgid "Hit statistics active: monitoring %d rule list(s) with %s total entries (auto-refreshes every 5s)."
+msgstr "统计采集中：当前正在监控 %d 份规则名单、共计 %s 条规则（每 5 秒自动刷新）。"
+
+msgid "Loading SecBox logs..."
+msgstr "正在读取 SecBox 日志..."
+
+msgid "Live log stream active (%s): showing %d SecBox log entries (auto-refreshes every 3s)."
+msgstr "日志实时采集中（%s）：当前共显示 %d 条 SecBox 相关记录（每 3 秒自动刷新）。"
+
+msgid "No matching SecBox log entries yet (%s) — events appear automatically when rules trigger or service runs."
+msgstr "暂无匹配的 SecBox 日志（%s）：触发拦截规则或运行服务后将在此实时展示。"
+
+msgid "Custom feeds active: %d custom feed(s) defined in /etc/secbox/secbox.custom.feeds. Select them in Settings → Feeds & GeoIP."
+msgstr "自定义源生效中：已定义 %d 个自定义订阅源（/etc/secbox/secbox.custom.feeds），可在「基础设置 → 订阅与地区」勾选使用。"
+
+msgid "Using built-in default threat feeds (no custom overrides configured). Add a feed below or click \"Import Defaults\" to customize."
+msgstr "当前使用内置默认威胁订阅源（未配置自定义覆盖）；可在下方新增订阅源，或点击「导入默认源」按需定制。"
+
+msgid "Loading..."
+msgstr "正在加载..."
+
+msgid "Save & Apply"
+msgstr "保存并应用"
+
+msgid "Search"
+msgstr "搜索"

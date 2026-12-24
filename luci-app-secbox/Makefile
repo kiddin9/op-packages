@@ -8,7 +8,7 @@ LUCI_DEPENDS:=+luci-base +secboxd
 LUCI_PKGARCH:=all
 
 PKG_VERSION:=26.12
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 PKG_LICENSE:=Apache-2.0
 PKG_MAINTAINER:=permails <logo@permails.com>
 

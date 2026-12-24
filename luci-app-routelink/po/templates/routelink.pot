@@ -5,6 +5,10 @@ msgstr "Content-Type: text/plain; charset=UTF-8"
 msgid "%d lookups, newest first."
 msgstr ""
 
+#: htdocs/luci-static/resources/view/routelink/notify.js:219
+msgid "%d min"
+msgstr ""
+
 #: htdocs/luci-static/resources/view/routelink/settings.js:163
 msgid "%s used of %s; last written %s."
 msgstr ""
@@ -99,6 +103,10 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/routelink/traffic.js:151
 msgid "Apply"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/routelink/notify.js:208
+msgid "Arrival"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/routelink/dns.js:46
@@ -473,6 +481,10 @@ msgstr ""
 msgid "General"
 msgstr ""
 
+#: htdocs/luci-static/resources/view/routelink/notify.js:216
+msgid "Gone after"
+msgstr ""
+
 #: htdocs/luci-static/resources/routelink/common.js:200
 msgid "Good"
 msgstr ""
@@ -611,6 +623,10 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/routelink/wireless.js:189
 msgid "Latest rate to the device: %s."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/routelink/notify.js:212
+msgid "Leave"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/routelink/limits.js:16
@@ -917,7 +933,7 @@ msgstr ""
 msgid "Push messages"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/routelink/notify.js:213
+#: htdocs/luci-static/resources/view/routelink/notify.js:229
 msgid "Push messages are sent by a gateway; this router is not one."
 msgstr ""
 
@@ -1301,7 +1317,7 @@ msgstr ""
 msgid "Traffic class"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/routelink/notify.js:207
+#: htdocs/luci-static/resources/view/routelink/notify.js:223
 msgid "Trusted"
 msgstr ""
 

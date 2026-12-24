@@ -10,6 +10,13 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 IDENTITY_CGI="$ROOT_DIR/root/www/cgi-bin/smartsafehub-install-identity"
 [ -x "$IDENTITY_CGI" ] || fail 'identity CGI must be executable'
 grep -Fxq 'exec /rom/www/cgi-bin/smartsafehub-install-status' "$IDENTITY_CGI" || fail 'identity CGI must execute the ROM version'
+# ax3000q_v1: the firmware build and released Installers pin these bytes. See docs/INSTALLER.md.
+for pin in \
+	"$IDENTITY_CGI 393a2e2dd1a6ddea2bd32325d66a49c7c32cc20f2ffd89c078a5f0e2a2605062" \
+	"$CGI a24581ef3f1371682dc4a5001f0be308642067f30271ded69d8181efefd9c934"; do
+	file="${pin% *}"
+	[ "$(sha256sum "$file" | cut -d ' ' -f 1)" = "${pin##* }" ] || fail "AX3000Q ROM contract changed: ${file##*/}"
+done
 QUERY_STRING=schema=4 "$IDENTITY_CGI" | grep -q '400 Bad Request' || fail 'identity CGI must reject legacy query'
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/ubus" <<'STUB'
@@ -98,6 +105,96 @@ export SMARTSAFEHUB_INSTALL_ACTIVE_FILE="$TMP/active.json"
 export SMARTSAFEHUB_INSTALL_TEST_CONFIG_PATH="$TMP/fw-env-config-path"
 cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
 (export QUERY_STRING=schema=5; expect '200 OK' '.schema==5 and .storage=="persistent" and .bootloader_mac=="b0:38:6c:02:35:48" and .lan_mac=="b0:38:6c:02:35:4b" and .overlay_metadata=="matches"')
+# Isolate Q fixtures from SM, including both mount namespaces and product ID.
+(
+ export QUERY_STRING=schema=6 PRODUCT_ID=ax3000q
+ export SMARTSAFEHUB_INSTALL_BOARD_FILE="$TMP/q-board" SMARTSAFEHUB_INSTALL_ROM_FILE="$TMP/q-rom"
+ export SMARTSAFEHUB_INSTALL_ACTIVE_FILE="$TMP/q-active" SMARTSAFEHUB_INSTALL_SYS="$TMP/q-sys"
+ export SMARTSAFEHUB_INSTALL_MOUNTS="$TMP/q-mounts" SMARTSAFEHUB_INSTALL_INIT_MOUNTS="$TMP/q-init"
+ printf '%s\n' iptime,ax3000q > "$SMARTSAFEHUB_INSTALL_BOARD_FILE"
+ write_metadata "$valid"
+ expect '503 Service Unavailable' '.error=="unavailable"'
+ write_metadata '{"schema":1,"device_code":"iptime-ax3000q","build_id":"20261222T064558Z-252b729f6060"}'
+ cp "$SMARTSAFEHUB_INSTALL_ROM_FILE" "$SMARTSAFEHUB_INSTALL_ACTIVE_FILE"
+ cp -R "$TMP/sys" "$TMP/q-sys"
+ mv "$TMP/q-sys/mtd/mtd7" "$TMP/q-sys/mtd/mtd4"
+ b="$TMP/q-sys/ubi/ubi0"
+ printf '4\n' > "$b/mtd_num"
+ printf '502\n' > "$b/avail_eraseblocks"
+ printf '880\n' > "$b/total_eraseblocks"
+ for row in 1:kernel:36 2:rootfs:52 3:rootfs_data:265; do
+  d="${b}_${row%%:*}"; fields="${row#*:}"
+  mkdir -p "$d"
+  printf '%s\n' "${fields%:*}" > "$d/name"
+  printf '%s\n' "${fields#*:}" > "$d/reserved_ebs"
+  printf 'dynamic\n' > "$d/type"
+  printf '0\n' > "$d/corrupted"; printf '0\n' > "$d/upd_marker"
+ done
+ sed 's/ubi0_2/ubi0_3/' "$TMP/mounts" > "$TMP/q-mounts"
+ cp "$TMP/q-mounts" "$TMP/q-init"
+ cat > "$TMP/bin/df" <<'STUB'
+#!/bin/sh
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/ubi0_3 28440 60 26931 0%% /overlay\n'
+STUB
+ chmod +x "$TMP/bin/df"
+ expect '200 OK' '.schema==6 and .device_code=="iptime-ax3000q" and .storage=="persistent" and .overlay_metadata=="matches" and .allocation=={overlay_lebs:265,available_lebs:502,overlay_total_kib:28440}'
+ (export QUERY_STRING=schema=5; expect '200 OK' '.schema==5 and .storage=="persistent" and (has("allocation")|not)')
+ python3 "$ROOT_DIR/tools/check_cgi_http.py" install-q "$CGI"
+ (export PRODUCT_ID=ax3ksm; expect '503 Service Unavailable' '.error=="unavailable"')
+ (export ENV_WARN=1; expect '503 Service Unavailable' '.error=="unavailable"')
+ (export SMARTSAFEHUB_INSTALL_INIT_MOUNTS="$TMP/mounts"; expect '200 OK' '.storage=="invalid" and .allocation==null')
+ printf '1\n' > "${b}_1/corrupted"
+ expect '200 OK' '.storage=="invalid" and .allocation==null'
+ printf '0\n' > "${b}_1/corrupted"
+ # Reinstall after OEM restore. Reject duplicate data IDs and stale mount/df sources.
+ cp -R "${b}_3" "${b}_0"
+ expect '200 OK' '.storage=="invalid" and .allocation==null'
+ mv "${b}_3" "$TMP/q-old"
+ sed 's/ubi0_2/ubi0_0/' "$TMP/mounts" > "$TMP/q-mounts"
+ expect '200 OK' '.storage=="invalid" and .allocation==null'
+ cp "$TMP/q-mounts" "$TMP/q-init"
+ expect '200 OK' '.storage=="persistent" and .allocation==null'
+ sed 's/ubi0_3/ubi0_0/;s/28467/28440/' "$TMP/bin/df" > "$TMP/df-zero"
+ cp "$TMP/df-zero" "$TMP/bin/df"
+ chmod +x "$TMP/bin/df"
+ expect '200 OK' '.schema==6 and .storage=="persistent" and .allocation=={overlay_lebs:265,available_lebs:502,overlay_total_kib:28440}'
+ (export QUERY_STRING=schema=5; expect '200 OK' '.storage=="persistent" and (has("allocation")|not)')
+ for flag in corrupted upd_marker; do
+  printf '1\n' > "${b}_0/$flag"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  printf '0\n' > "${b}_0/$flag"
+ done
+ # Simulate NAND recreation with kernel/rootfs/data at 0/1/2. Sizes may vary.
+ (
+  mv "${b}_0" "$TMP/data"
+  mv "${b}_1" "${b}_0"
+  mv "${b}_2" "${b}_1"
+  mv "$TMP/data" "${b}_2"
+  printf '767\n' > "${b}_2/reserved_ebs"
+  printf '0\n' > "$b/avail_eraseblocks"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  cp "$TMP/mounts" "$TMP/q-mounts"
+  cp "$TMP/mounts" "$TMP/q-init"
+  expect '200 OK' '.storage=="persistent" and .allocation==null'
+  sed 's/ubi0_0/ubi0_2/;s/28440/87000/' "$TMP/df-zero" > "$TMP/bin/df"
+  expect '200 OK' '.storage=="persistent" and .allocation=={overlay_lebs:767,available_lebs:0,overlay_total_kib:87000}'
+  (export QUERY_STRING=schema=5; expect '200 OK' '.storage=="persistent" and (has("allocation")|not)')
+  cp -R "${b}_2" "${b}_3"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  mv "${b}_3" "$TMP/extra-data"
+  printf '1\n' > "${b}_2/upd_marker"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  printf '0\n' > "${b}_2/upd_marker"
+  printf 'kernel\n' > "${b}_1/name"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+  printf 'rootfs\n' > "${b}_0/name"
+  expect '200 OK' '.storage=="invalid" and .allocation==null'
+ )
+ printf 'rootfs\n' > "${b}_0/name"
+ expect '200 OK' '.storage=="invalid" and .allocation==null'
+ (export QUERY_STRING=schema=2; expect '503 Service Unavailable' '.error=="unavailable"')
+ rm "$TMP/bin/df"
+)
 # Schema 6 is read-only and leaves legacy schema 5 response unchanged.
 (
  for entry in 0:kernel:36 1:rootfs:52 3:kernel2:31 4:rootfs2:32; do

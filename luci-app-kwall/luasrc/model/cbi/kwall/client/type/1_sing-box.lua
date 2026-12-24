@@ -32,7 +32,7 @@ local ss_method_old_list = {
 }
 
 local security_list = { "none", "auto", "aes-128-gcm", "chacha20-poly1305", "zero" }
-local header_type_list = { "none", "srtp", "utp", "wechat-video", "dtls", "wireguard", "dns" }
+local header_type_list = { "none", "srtp", "utp", "wechat-video", "dtls", "wireguard" }
 
 local singbox_tags = api.get_singbox_tags()
 
@@ -50,7 +50,10 @@ o:value("shadowsocks", "Shadowsocks")
 o:value("vmess", "Vmess")
 o:value("trojan", "Trojan")
 if singbox_tags:find("with_wireguard") then
-	o:value("wireguard", "WireGuard")
+	o:value("wireguard", is_sb_extended and "WireGuard / AmneziaWG" or "WireGuard")
+	if is_sb_extended then
+		o:value("warp", "Cloudflare WARP")
+	end
 end
 if singbox_tags:find("with_quic") then
 	o:value("hysteria", "Hysteria")
@@ -62,16 +65,34 @@ end
 if singbox_tags:find("with_quic") then
 	o:value("hysteria2", "Hysteria2")
 end
+local has_mieru_support = api.singbox_has_mieru(singbox_tags)
+local has_ssh_support = api.singbox_has_ssh(singbox_tags)
+
 o:value("anytls", "AnyTLS")
-o:value("ssh", "SSH")
+if has_ssh_support then
+	o:value("ssh", "SSH")
+end
 if singbox_tags:find("with_naive_outbound") then
 	o:value("naive", "NaïveProxy")
 end
 o:value("snell", "Snell")
-if version_ge_1_15_0 and singbox_tags:find("with_quic") then
+if is_sb_extended then
+	if singbox_tags:find("with_masque") then
+		o:value("masque", "Cloudflare MASQUE")
+	end
+	if has_mieru_support then
+		o:value("mieru", "Mieru")
+	end
+	if singbox_tags:find("with_sudoku") then
+		o:value("sudoku", "Sudoku")
+	end
+	if singbox_tags:find("with_trusttunnel") then
+		o:value("trusttunnel", "TrustTunnel")
+	end
+elseif version_ge_1_15_0 and singbox_tags:find("with_quic") then
 	o:value("masque", "MASQUE")
 end
-o:value("_urltest", "── " .. translate("Virtual Combo") .. ": " .. translate("URLTest"))
+o:value("_urltest", "── " .. translate("Virtual Combo") .. ": " .. (is_sb_extended and (translate("URLTest") .. " / " .. translate("Fallback")) or translate("URLTest")))
 o:value("_iface", "── " .. translate("Virtual Combo") .. ": " .. translate("Custom Interface"))
 
 local protocol_val = m:get(s.section, "protocol")
@@ -91,6 +112,15 @@ local netdev_list = api.get_network_devices()
 local node_list = api.get_node_list()
 
 if load_urltest_options then -- [[ URLTest Start ]]
+	if is_sb_extended then
+		o = s:option(ListValue, "urltest_group_type", translate("Group Strategy"),
+			translate("URLTest probes latency periodically to pick the fastest node; Fallback sends zero periodic probes and strictly stays on the primary node until real traffic fails."))
+		o:depends({ protocol = "_urltest" })
+		o.default = "urltest"
+		o:value("urltest", translate("URLTest (Latency Auto-Select)"))
+		o:value("fallback", translate("Fallback (Ordered Failover · Zero Probe Traffic)"))
+	end
+
 	o = s:option(ListValue, "node_add_mode", translate("Node Addition Method"))
 	o:depends({ protocol = "_urltest" })
 	o.default = "manual"
@@ -130,8 +160,17 @@ if load_urltest_options then -- [[ URLTest Start ]]
 	o.description = translate(descrStr)
 
 
+	if is_sb_extended then
+		o = s:option(Value, "fallback_blacklist_timeout", translate("Failure Blacklist Timeout"),
+			translate("Cooldown duration before a failed node is retried (e.g. 1m, 30s, 5m)."))
+		o:depends({ protocol = "_urltest", urltest_group_type = "fallback" })
+		o.default = "1m"
+		o.placeholder = "1m"
+	end
+
+	local ut_only_dep = is_sb_extended and { protocol = "_urltest", urltest_group_type = "urltest" } or { protocol = "_urltest" }
 	o = s:option(Value, "urltest_interval", translate("Test interval"))
-	o:depends({ protocol = "_urltest" })
+	o:depends(ut_only_dep)
 	o.default = "3m"
 	o.placeholder = "3m"
 	o.description = translate("The interval between initiating probes.") .. "<br>" ..
@@ -140,13 +179,13 @@ if load_urltest_options then -- [[ URLTest Start ]]
 			translate("Test interval must be less or equal than idle timeout.")
 
 	o = s:option(Value, "urltest_tolerance", translate("Test tolerance"), translate("The test tolerance in milliseconds."))
-	o:depends({ protocol = "_urltest" })
+	o:depends(ut_only_dep)
 	o.datatype = "uinteger"
 	o.placeholder = "50"
 	o.default = "50"
 
 	o = s:option(Value, "urltest_idle_timeout", translate("Idle timeout"))
-	o:depends({ protocol = "_urltest" })
+	o:depends(ut_only_dep)
 	o.placeholder = "30m"
 	o.default = "30m"
 	o.description = translate("The idle timeout.") .. "<br>" ..
@@ -154,7 +193,7 @@ if load_urltest_options then -- [[ URLTest Start ]]
 			translate("When the unit is not filled in, it defaults to seconds.")
 
 	o = s:option(Flag, "urltest_interrupt_exist_connections", translate("Interrupt existing connections"))
-	o:depends({ protocol = "_urltest" })
+	o:depends(ut_only_dep)
 	o.default = "0"
 	o.description = translate("Interrupt existing connections when the selected outbound has changed.")
 end -- [[ URLTest End ]]
@@ -170,7 +209,8 @@ end
 
 if load_normal_options then
 
-o = s:option(Value, "address", translate("Address (Support Domain Name)"))
+o = s:option(Value, "address", translate("Address (Support Domain Name)"),
+	is_sb_extended and translate("Leave blank on Cloudflare WARP / MASQUE to auto-select official endpoint.") or nil)
 
 o = s:option(Value, "port", translate("Port"))
 o.datatype = "port"
@@ -186,7 +226,12 @@ o:depends({ protocol = "http" })
 o:depends({ protocol = "socks" })
 o:depends({ protocol = "ssh" })
 o:depends({ protocol = "naive" })
-o:depends({ protocol = "masque" })
+if is_sb_extended then
+	o:depends({ protocol = "mieru" })
+	o:depends({ protocol = "trusttunnel" })
+else
+	o:depends({ protocol = "masque" })
+end
 
 o = s:option(Value, "password", translate("Password"))
 o.password = true
@@ -198,16 +243,116 @@ o:depends({ protocol = "tuic" })
 o:depends({ protocol = "anytls" })
 o:depends({ protocol = "ssh" })
 o:depends({ protocol = "naive" })
-o:depends({ protocol = "masque" })
+if is_sb_extended then
+	o:depends({ protocol = "mieru" })
+	o:depends({ protocol = "trusttunnel" })
+else
+	o:depends({ protocol = "masque" })
+end
 
--- [[ MASQUE ]] --
+-- [[ Cloudflare WARP & MASQUE / Mieru / Sudoku / TrustTunnel ]] --
+if is_sb_extended then
+	if singbox_tags:find("with_wireguard") then
+		o = s:option(Value, "warp_license", translate("WARP+ License Key"),
+			translate("Optional. Leave blank to auto-register a free Cloudflare WARP profile and cache it automatically."))
+		o.password = true
+		o:depends({ protocol = "warp" })
+
+		o = s:option(Value, "warp_private_key", translate("Private Key"),
+			translate("Optional existing WARP private key. Leave blank for zero-config auto-registration."))
+		o.password = true
+		o:depends({ protocol = "warp" })
+
+		o = s:option(Flag, "warp_amnezia", translate("AmneziaWG Obfuscation"),
+			translate("Enable junk packet & handshake header obfuscation to bypass ISP WireGuard DPI blocking."))
+		o.default = "0"
+		o:depends({ protocol = "warp" })
+	end
+
+	if singbox_tags:find("with_masque") then
+		o = s:option(ListValue, "masque_network", translate("Transport"))
+		o.default = "h3"
+		o:value("h3", "HTTP/3 QUIC (Recommended)")
+		o:value("h2", "HTTP/2 TLS (TCP Fallback)")
+		o:value("h3-l4proxy", "HTTP/3 L4Proxy")
+		o:depends({ protocol = "masque" })
+
+		o = s:option(Value, "masque_license", translate("WARP+ License Key"),
+			translate("Optional. Leave blank to auto-register a free Cloudflare MASQUE profile and cache it automatically."))
+		o.password = true
+		o:depends({ protocol = "masque" })
+
+		o = s:option(Value, "masque_private_key", translate("Private Key"),
+			translate("Optional ECDSA/WireGuard private key. Leave blank for zero-config auto-registration."))
+		o.password = true
+		o:depends({ protocol = "masque" })
+	end
+
+	o = s:option(ListValue, "mieru_transport", translate("Transport"))
+	o.default = "TCP"
+	o:value("TCP", "TCP")
+	o:value("UDP", "UDP")
+	o:depends({ protocol = "mieru" })
+
+	o = s:option(Value, "mieru_port_range", translate("Port hopping range"),
+		translate("Optional port range(s) such as 2000-2010,3000-3005. Can be used instead of or alongside single Port."))
+	o:depends({ protocol = "mieru" })
+
+	o = s:option(ListValue, "mieru_multiplexing", translate("Multiplex"))
+	o.default = "MULTIPLEXING_LOW"
+	o:value("MULTIPLEXING_OFF", translate("Disable"))
+	o:value("MULTIPLEXING_LOW", "Low (Recommended)")
+	o:value("MULTIPLEXING_MIDDLE", "Middle")
+	o:value("MULTIPLEXING_HIGH", "High")
+	o:depends({ protocol = "mieru" })
+
+	o = s:option(ListValue, "mieru_handshake_mode", translate("Handshake Mode"))
+	o.default = ""
+	o:value("", translate("Default"))
+	o:value("HANDSHAKE_STANDARD", "Standard")
+	o:value("HANDSHAKE_NO_WAIT", "0-RTT No-Wait")
+	o:depends({ protocol = "mieru" })
+
+	if singbox_tags:find("with_sudoku") then
+		o = s:option(Value, "sudoku_key", translate("Key"))
+		o.password = true
+		o:depends({ protocol = "sudoku" })
+
+		o = s:option(ListValue, "sudoku_aead", translate("Encrypt Method"))
+		o.default = "chacha20-poly1305"
+		o:value("chacha20-poly1305")
+		o:value("aes-128-gcm")
+		o:value("none")
+		o:depends({ protocol = "sudoku" })
+
+		o = s:option(Flag, "sudoku_http_mask", "HTTP Mask")
+		o.default = "1"
+		o:depends({ protocol = "sudoku" })
+
+		o = s:option(Value, "sudoku_http_mask_host", "HTTP Host")
+		o:depends({ protocol = "sudoku", sudoku_http_mask = true })
+	end
+
+	if singbox_tags:find("with_trusttunnel") then
+		if singbox_tags:find("with_quic") then
+			o = s:option(Flag, "trusttunnel_quic", "HTTP/3 QUIC")
+			o.default = "0"
+			o:depends({ protocol = "trusttunnel" })
+		end
+		o = s:option(Flag, "trusttunnel_health_check", translate("Health Check"))
+		o.default = "1"
+		o:depends({ protocol = "trusttunnel" })
+	end
+end
+
+-- [[ MASQUE (Upstream 1.15) ]] --
 o = s:option(Value, "masque_path", translate("MASQUE Path"))
-o:depends({ protocol = "masque" })
+if not is_sb_extended then o:depends({ protocol = "masque" }) else o:depends({ protocol = "__never__" }) end
 
 o = s:option(TextValue, "masque_headers", translate("Custom HTTP Headers"))
 o.rows = 5
 o.wrap = "off"
-o:depends({ protocol = "masque" })
+if not is_sb_extended then o:depends({ protocol = "masque" }) else o:depends({ protocol = "__never__" }) end
 o.cfgvalue = function(self, section)
 	return (m:get(section, "masque_headers") or ""):gsub("\\n", "\n")
 end
@@ -561,7 +706,8 @@ o:depends({ tls = true })
 o:depends({ protocol = "hysteria"})
 o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
-o:depends({ protocol = "masque" })
+if not is_sb_extended then o:depends({ protocol = "masque" }) end
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(Value, "tls_serverName", "SNI " .. translate("Domain"))
 o:depends({ tls = true })
@@ -570,6 +716,7 @@ o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
 o:depends({ protocol = "naive" })
 o:depends({ protocol = "masque" })
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(Flag, "tls_allowInsecure", translate("allowInsecure"), translate("Whether unsafe connections are allowed. When checked, Certificate validation will be skipped."))
 o.default = "0"
@@ -578,6 +725,7 @@ o:depends({ protocol = "hysteria" })
 o:depends({ protocol = "tuic" })
 o:depends({ protocol = "hysteria2" })
 o:depends({ protocol = "masque" })
+if is_sb_extended and singbox_tags:find("with_trusttunnel") then o:depends({ protocol = "trusttunnel" }) end
 
 o = s:option(Value, "tls_pubkeySHA256", translate("TLS Public Key Fingerprint (SPKI SHA256)"),
 	translate("Pins the server certificate public key SHA-256 hash (Base64 or Hex). Natively supported in Sing-Box 1.14+."))
@@ -727,12 +875,54 @@ if singbox_tags:find("with_wireguard") then
 	o.default = "1420"
 	o:depends({ protocol = "wireguard" })
 
-	o = s:option(Value, "wireguard_reserved", translate("Reserved"), translate("Decimal numbers separated by \",\" or Base64-encoded strings."))
-	o:depends({ protocol = "wireguard" })
+	if not is_sb_extended then
+		o = s:option(Value, "wireguard_reserved", translate("Reserved"), translate("Decimal numbers separated by \",\" or Base64-encoded strings."))
+		o:depends({ protocol = "wireguard" })
+	end
 
 	o = s:option(Value, "wireguard_keepAlive", translate("Keep Alive"))
 	o.default = "0"
 	o:depends({ protocol = "wireguard" })
+	if is_sb_extended then o:depends({ protocol = "warp" }) end
+
+	if is_sb_extended then
+		o = s:option(Flag, "wireguard_amnezia", translate("AmneziaWG Obfuscation"),
+			translate("Enable AmneziaWG v1.5/v2 packet padding and header obfuscation to defeat WireGuard protocol fingerprinting."))
+		o.default = "0"
+		o:depends({ protocol = "wireguard" })
+
+		o = s:option(Value, "amnezia_jc", "Amnezia JC (Junk Packet Count)")
+		o.datatype = "uinteger"
+		o.placeholder = "4"
+		o:depends({ protocol = "wireguard", wireguard_amnezia = true })
+		o:depends({ protocol = "warp", warp_amnezia = true })
+
+		o = s:option(Value, "amnezia_jmin", "Amnezia JMin (Min Junk Size)")
+		o.datatype = "uinteger"
+		o.placeholder = "40"
+		o:depends({ protocol = "wireguard", wireguard_amnezia = true })
+		o:depends({ protocol = "warp", warp_amnezia = true })
+
+		o = s:option(Value, "amnezia_jmax", "Amnezia JMax (Max Junk Size)")
+		o.datatype = "uinteger"
+		o.placeholder = "70"
+		o:depends({ protocol = "wireguard", wireguard_amnezia = true })
+		o:depends({ protocol = "warp", warp_amnezia = true })
+
+		for _, sp in ipairs({ { "s1", "S1" }, { "s2", "S2" }, { "s3", "S3" }, { "s4", "S4" } }) do
+			o = s:option(Value, "amnezia_" .. sp[1], "Amnezia " .. sp[2] .. " (Header Padding)")
+			o.datatype = "uinteger"
+			o:depends({ protocol = "wireguard", wireguard_amnezia = true })
+		end
+		for _, hp in ipairs({ { "h1", "H1" }, { "h2", "H2" }, { "h3", "H3" }, { "h4", "H4" } }) do
+			o = s:option(Value, "amnezia_" .. hp[1], "Amnezia " .. hp[2] .. " (Magic Header / Range)")
+			o.placeholder = "e.g. 123456 or 100000-200000"
+			o:depends({ protocol = "wireguard", wireguard_amnezia = true })
+		end
+		o = s:option(Value, "amnezia_i1", "Amnezia I1 (CPS Signature Packet)")
+		o:depends({ protocol = "wireguard", wireguard_amnezia = true })
+		o:depends({ protocol = "warp", warp_amnezia = true })
+	end
 end
 
 -- [[ TCP部分（模拟） ]]--
@@ -863,12 +1053,9 @@ o.remove = function(self, section)
 end
 
 -- [[ mKCP部分 (sing-box-extended) ]]--
-o = s:option(ListValue, "mkcp_guise", translate("Camouflage Type"), translate('<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)<br />dns: Disguising traffic as DNS requests.'))
+o = s:option(ListValue, "mkcp_guise", translate("Camouflage Type"), translate('<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)'))
 for _, t in ipairs(header_type_list) do o:value(t) end
 o:depends({ transport = "mkcp" })
-
-o = s:option(Value, "mkcp_domain", translate("Camouflage Domain"), translate("Use it together with the DNS disguised type. You can fill in any domain."))
-o:depends({ mkcp_guise = "dns" })
 
 o = s:option(Value, "mkcp_mtu", translate("KCP MTU"))
 o.datatype = "uinteger"
@@ -1034,7 +1221,7 @@ if #protocols > 0 then
 			s.fields["port"]:depends(depends_condition)
 			s.fields["domain_resolver"]:depends(depends_condition)
 			s.fields["domain_strategy"]:depends(depends_condition)
-			if v ~= "hysteria" and v ~= "hysteria2" and v ~= "tuic" and v ~= "wireguard" and v ~= "masque" then
+			if v ~= "hysteria" and v ~= "hysteria2" and v ~= "tuic" and v ~= "wireguard" and v ~= "warp" and v ~= "masque" then
 				s.fields["tcp_fast_open"]:depends(depends_condition)
 			end
 		end

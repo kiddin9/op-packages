@@ -40,6 +40,8 @@ def check(mode, cgi):
                           "SMARTSAFEHUB_INSTALL_ACTIVE_FILE"]
         else:
             env_names += ["KEY"]
+        if mode == "install-q":
+            env_names.append("PRODUCT_ID")
         exports = "\n".join(f"export {name}={shlex.quote(os.environ[name])}" for name in env_names)
         peer = "192.168.1.2" if install else "192.168.1.100"
         wrapper.write_text(
@@ -87,7 +89,15 @@ def check(mode, cgi):
                         connection.close()
 
                 if install:
-                    persistent = mode == "install-persistent"
+                    persistent = mode in ("install-persistent", "install-q")
+                    if mode == "install-q":
+                        request("?schema=6", 200, {
+                            "schema": 6, "device_code": "iptime-ax3000q",
+                            "build_id": "20261222T064558Z-252b729f6060", "storage": "persistent",
+                            "overlay_metadata": "matches",
+                            "allocation": {"overlay_lebs": 265, "available_lebs": 502, "overlay_total_kib": 28440},
+                        })
+                        request("?schema=6", 403, {"error": "forbidden"}, headers={"Host": "example.com"})
                     request("?schema=5", 200, {"schema": 5, "storage": "persistent" if persistent else "factory_pending",
                                                 "bootloader_mac": "b0:38:6c:02:35:48", "lan_mac": "b0:38:6c:02:35:4b"})
                     request("?schema=5", 403, {"error": "forbidden"}, headers={"Host": "example.com"})

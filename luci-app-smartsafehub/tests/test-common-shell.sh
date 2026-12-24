@@ -29,6 +29,18 @@ expected='path\\name\"value  next'
 [ "$actual" = "$expected" ] || fail "json_escape 결과가 올바르지 않습니다: $actual"
 [ -z "$(json_escape '')" ] || fail 'json_escape는 빈 문자열을 그대로 처리해야 합니다.'
 
+# JSON string literals must not contain raw U+0001-U+001F control characters.
+# TAB/ESC/VT/FF and the range boundaries must all become spaces, while
+# printable ASCII, DEL and UTF-8 bytes stay untouched.
+actual="$(json_escape "$(printf 'a\tb\033c\001d\037e\013f\014g')")"
+[ "$actual" = 'a b c d e f g' ] || fail "json_escape가 제어 문자를 공백으로 바꿔야 합니다: $actual"
+actual="$(json_escape "$(printf 'tab\t\\"q\177 한글 ~')")"
+expected="$(printf 'tab \\\\\\"q\177 한글 ~')"
+[ "$actual" = "$expected" ] || fail "json_escape가 제어 문자 정규화 후 이스케이프를 유지해야 합니다: $actual"
+if printf '%s' "$(json_escape "$(printf 'x\001\002\003\004\005\006\007\010\t\016\017\020\021\022\023\024\025\026\027\030\031\032\033\034\035\036\037y')")" | LC_ALL=C grep -q "$(printf '[\001-\037]')"; then
+	fail 'json_escape 결과에 JSON 금지 제어 문자가 남아 있으면 안 됩니다.'
+fi
+
 # The actual reader may return plausible partial output and then fail.
 # Never trust that output or leak transient open/read errors to package hooks.
 TMP="$(mktemp -d)"

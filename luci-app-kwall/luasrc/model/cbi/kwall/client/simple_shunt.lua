@@ -43,7 +43,7 @@ local global_enabled = m:get("@global[0]", "enabled") == "1"
 
 local normal_count = 0
 m:foreach("nodes", function(n)
-	if not (n.protocol and n.protocol:find("^_")) and ((n.address and n.address ~= "") or n.hysteria2_realms == "1") then
+	if api.has_valid_node_endpoint(n) then
 		normal_count = normal_count + 1
 	end
 end)

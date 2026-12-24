@@ -3,6 +3,7 @@
 'require view';
 'require fs';
 'require ui';
+'require view.secbox.common as secboxCommon';
 
 if (!document.getElementById('secbox-theme-css')) {
 	document.head.appendChild(E('link', {
@@ -62,13 +63,25 @@ return view.extend({
 		this.feeds = (loaded && typeof loaded === 'object' && !Array.isArray(loaded)) ? loaded : {};
 		const self = this;
 		const mainContainer = E('div', { 'class': 'cbi-map secbox-view secbox-view-split' });
+		const banner = secboxCommon.createPageBanner('margin: 10px 0 0 0;');
+
+		function updateFeedsBanner() {
+			const cnt = Object.keys(self.feeds || {}).length;
+			if (cnt > 0) {
+				banner.setDefault('ok', _('Custom feeds active: %d custom feed(s) defined in /etc/secbox/secbox.custom.feeds. Select them in Settings → Feeds & GeoIP.').format(cnt));
+			} else {
+				banner.setDefault('info', _('Using built-in default threat feeds (no custom overrides configured). Add a feed below or click "Import Defaults" to customize.'));
+			}
+		}
+		updateFeedsBanner();
 
 		function renderHeaderSection() {
 			return E('div', { 'class': 'secbox-panel' }, [
 				E('h2', { 'name': 'content' }, [_('Custom Feeds')]),
-				E('div', { 'class': 'cbi-map-descr' }, [
+				E('div', { 'class': 'cbi-map-descr', 'style': 'margin-bottom: 0;' }, [
 					_('Add, edit, or import custom remote threat feeds (/etc/secbox/secbox.custom.feeds). Clear all entries to revert to built-in default feeds.')
-				])
+				]),
+				banner.el
 			]);
 		}
 
@@ -133,31 +146,31 @@ return view.extend({
 				const flag = flagInput.value.trim();
 
 				if (!NAME_RE.test(name)) {
-					ui.addNotification(null, E('p', _('Feed Name must be 3-15 lowercase letters or digits.')), 'warning');
+					banner.flash('warn', _('Feed Name must be 3-15 lowercase letters or digits.'));
 					nameInput.focus();
 					return;
 				}
 				if (!descr || descr.length < 5 || descr.length > 30) {
-					ui.addNotification(null, E('p', _('Description must be 5-30 characters.')), 'warning');
+					banner.flash('warn', _('Description must be 5-30 characters.'));
 					descrInput.focus();
 					return;
 				}
 				if (!url_4 && !url_6) {
-					ui.addNotification(null, E('p', _('Please provide at least one URLv4 or URLv6.')), 'warning');
+					banner.flash('warn', _('Please provide at least one URLv4 or URLv6.'));
 					url4Input.focus();
 					return;
 				}
 				if ((url_4 && !URL_RE.test(url_4)) || (url_6 && !URL_RE.test(url_6))) {
-					ui.addNotification(null, E('p', _('Protocol/URL format not supported')), 'error');
+					banner.flash('err', _('Protocol/URL format not supported'));
 					return;
 				}
 				if (flag && !FLAG_RE.test(flag)) {
-					ui.addNotification(null, E('p', _('Flag not supported')), 'error');
+					banner.flash('err', _('Flag not supported'));
 					flagInput.focus();
 					return;
 				}
 				if ((!isEdit || name !== self.editingKey) && self.feeds[name]) {
-					ui.addNotification(null, E('p', _('Feed "%s" already exists.').format(name)), 'warning');
+					banner.flash('warn', _('Feed "%s" already exists.').format(name));
 					nameInput.focus();
 					return;
 				}
@@ -178,10 +191,10 @@ return view.extend({
 				self.editingKey = null;
 
 				return saveCustomFeeds(self.feeds).then(function () {
-					ui.addNotification(null, E('p', isEdit ? _('Updated feed "%s".').format(name) : _('Added feed "%s".').format(name)), 'info');
+					banner.flash('ok', isEdit ? _('Updated feed "%s".').format(name) : _('Added feed "%s".').format(name));
 					renderContainer();
 				}).catch(function (e) {
-					ui.addNotification(null, E('p', _('Failed to save custom feeds: %s').format(e.message)), 'error');
+					banner.flash('err', _('Failed to save custom feeds: %s').format(e.message));
 				});
 			}
 
@@ -301,7 +314,7 @@ return view.extend({
 									delete self.feeds[k];
 									if (self.editingKey === k) self.editingKey = null;
 									return saveCustomFeeds(self.feeds).then(function () {
-										ui.addNotification(null, E('p', _('Deleted feed "%s".').format(k)), 'info');
+										banner.flash('ok', _('Deleted feed "%s".').format(k));
 										renderContainer();
 									});
 								}
@@ -328,7 +341,7 @@ return view.extend({
 										if (!defaults || typeof defaults !== 'object') return;
 										self.feeds = Object.assign({}, defaults, self.feeds);
 										return saveCustomFeeds(self.feeds).then(function () {
-											ui.addNotification(null, E('p', _('Imported built-in default feeds into custom list.')), 'info');
+											banner.flash('ok', _('Imported built-in default feeds into custom list.'));
 											renderContainer();
 										});
 									});
@@ -343,12 +356,12 @@ return view.extend({
 											if (data && typeof data === 'object' && !Array.isArray(data) && Object.keys(data).length > 0) {
 												self.feeds = data;
 												self.editingKey = null;
-												ui.addNotification(null, E('p', _('Uploaded custom feed file.')), 'info');
+												banner.flash('ok', _('Uploaded custom feed file.'));
 												renderContainer();
 												return;
 											}
 											return saveCustomFeeds(self.feeds).then(function () {
-												ui.addNotification(null, E('p', _('Upload of the custom feed file failed.')), 'error');
+												banner.flash('err', _('Upload of the custom feed file failed.'));
 											});
 										});
 									}).catch(function () {});
@@ -377,7 +390,7 @@ return view.extend({
 									self.feeds = {};
 									self.editingKey = null;
 									return saveCustomFeeds({}).then(function () {
-										ui.addNotification(null, E('p', _('Cleared custom feeds and reverted to defaults.')), 'info');
+										banner.flash('ok', _('Cleared custom feeds and reverted to defaults.'));
 										renderContainer();
 									});
 								}
@@ -402,6 +415,7 @@ return view.extend({
 		}
 
 		function renderContainer() {
+			updateFeedsBanner();
 			dom.content(mainContainer, [
 				renderHeaderSection(),
 				renderFormSection(),

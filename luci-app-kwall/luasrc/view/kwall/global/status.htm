@@ -710,7 +710,7 @@ end
 				</span>
 			</div>
 			<div class="pw-quickstart-desc">
-				<%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, Clash YAML (with proxy-providers), or Sing-Box JSON.%>
+				<%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, v2rayng://, xray://, sub://), share links, Base64, Clash YAML, Sing-Box JSON, or Xray JSON, and benchmarks nodes to connect to an optimal low-latency line automatically.%>
 			</div>
 			<textarea id="pw_qs_input" class="cbi-input-textarea" oninput="if(window.pwScheduleQsPreview)window.pwScheduleQsPreview()" placeholder="https://example.com/api/v1/client/subscribe?token=...#Airport&#10;clash://install-config?url=... / sing-box://import-remote-profile?url=...&#10;vless://uuid@server:443?security=reality...#HK-01 (or drag & drop YAML / JSON)"></textarea>
 			<div id="pw_qs_preview_bar" style="display:none;margin-top:6px;padding:6px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);font-size:12px;"></div>
@@ -1555,7 +1555,26 @@ end
 				}
 			});
 
+			function consumeQuickstartToast() {
+				try {
+					var rawQs = sessionStorage.getItem("kwall_qs_toast");
+					if (!rawQs) return;
+					sessionStorage.removeItem("kwall_qs_toast");
+					var qs = JSON.parse(rawQs);
+					if (!qs || !qs.node) return;
+					window._pwGlobalEnabled = true;
+					window.pwMarkServiceReloading(6);
+					var rttPart = (qs.rtt && qs.rtt > 0) ? (" (" + qs.rtt + "ms)") : "";
+					var cntPart = (qs.total && qs.total > 1) ? (" · " + qs.total + " <%:nodes%>") : "";
+					var msg = "⚡ <%:Optimal node selected%>: " + qs.node + rttPart + cntPart;
+					setTimeout(function() {
+						if (window.pwToast) window.pwToast(msg, "ok");
+					}, 180);
+				} catch (e) {}
+			}
+
 			function initLazyNetworkProbes() {
+				consumeQuickstartToast();
 				runIdle(function() {
 					scheduleIpRefresh(200);
 					scheduleLazyProbes(550);
@@ -1729,13 +1748,13 @@ end
 					if (ta) ta.focus();
 					return;
 				}
-				if (typeof decodeIfBase64 === "function" && raw.indexOf("://") === -1 && raw.indexOf("proxies:") === -1) {
+				if (typeof decodeIfBase64 === "function" && raw.charAt(0) !== "{" && raw.charAt(0) !== "[" && raw.indexOf("://") === -1 && raw.indexOf("proxies:") === -1) {
 					raw = decodeIfBase64(raw);
 				}
 				var group = (document.getElementById("pw_qs_group")?.value || "").trim();
 				var origTxt = btn.value;
 				btn.disabled = true;
-				btn.value = "<%:Processing, please wait…%>";
+				btn.value = "<%:Importing & selecting optimal node…%>";
 
 				var chunkSize = 1000;
 				var totalChunks = Math.ceil(raw.length / chunkSize);
@@ -1772,6 +1791,15 @@ end
 										}
 									});
 								} else {
+									if (res.data && res.data.selected_node) {
+										try {
+											sessionStorage.setItem("kwall_qs_toast", JSON.stringify({
+												node: res.data.selected_node,
+												rtt: res.data.selected_rtt || 0,
+												total: res.data.imported_count || res.data.total_pool || 1
+											}));
+										} catch (e) {}
+									}
 									var mainChk = document.querySelector('input[type="checkbox"][name$=".enabled"]');
 									if (mainChk) mainChk.checked = true;
 									window.location.href = (res.data && res.data.redirect) ? res.data.redirect : '<%=api.url("settings")%>';

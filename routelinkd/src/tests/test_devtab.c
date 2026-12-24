@@ -131,10 +131,105 @@ static void presence(void)
 	rl_devtab_free(t);
 }
 
+static int home_changes;
+static bool last_home;
+static int64_t last_away_for;
+
+static void on_home(rl_device *d, bool home, int64_t away_for, void *ctx)
+{
+	(void)d;
+	(void)ctx;
+	home_changes++;
+	last_home = home;
+	last_away_for = away_for;
+}
+
+static int ten_minutes(const rl_device *d, void *ctx)
+{
+	(void)d;
+	(void)ctx;
+	return 600;
+}
+
+static int too_short(const rl_device *d, void *ctx)
+{
+	(void)d;
+	(void)ctx;
+	return 10;
+}
+
+static void home(void)
+{
+	rl_devtab *t = rl_devtab_new();
+	bool created;
+	rl_mac a = mac("AA:00:00:00:00:01");
+	rl_device *d = rl_devtab_get(t, &a, 1000, &created);
+
+	/* the first judgement only learns: a device already there is not announced */
+	rl_devtab_home(t, 1000, ten_minutes, on_home, NULL);
+	T_EQ_I64(home_changes, 0);
+	T_EQ_I64(d->home, RL_HOME_IN);
+
+	/* Wi-Fi asleep for five minutes: offline, but still at home */
+	rl_devtab_touch(d, 1000);
+	rl_devtab_home(t, 1300, ten_minutes, on_home, NULL);
+	rl_devtab_touch(d, 1300);
+	rl_devtab_home(t, 1890, ten_minutes, on_home, NULL);
+	T_EQ_I64(home_changes, 0);
+
+	/* ten minutes unseen: left */
+	rl_devtab_home(t, 1900, ten_minutes, on_home, NULL);
+	T_EQ_I64(home_changes, 0);
+	rl_devtab_home(t, 1901, ten_minutes, on_home, NULL);
+	T_EQ_I64(home_changes, 1);
+	T_ASSERT(!last_home);
+	T_EQ_I64(last_away_for, 601);
+	rl_devtab_home(t, 3000, ten_minutes, on_home, NULL);
+	T_EQ_I64(home_changes, 1);
+
+	/* back */
+	rl_devtab_touch(d, 3600);
+	rl_devtab_home(t, 3600, ten_minutes, on_home, NULL);
+	T_EQ_I64(home_changes, 2);
+	T_ASSERT(last_home);
+	T_EQ_I64(last_away_for, 0);
+
+	/* a NULL callback learns silently (start-up grace, clock jump) */
+	rl_devtab_home(t, 5000, ten_minutes, NULL, NULL);
+	T_EQ_I64(d->home, RL_HOME_AWAY);
+	rl_devtab_touch(d, 5001);
+	rl_devtab_home(t, 5001, ten_minutes, NULL, NULL);
+	T_EQ_I64(home_changes, 2);
+
+	/* after a reset the next round only learns */
+	rl_devtab_home_reset(t);
+	T_EQ_I64(d->home, RL_HOME_UNKNOWN);
+	rl_devtab_home(t, 9000, ten_minutes, on_home, NULL);
+	T_EQ_I64(home_changes, 2);
+	T_EQ_I64(d->home, RL_HOME_AWAY);
+
+	/* never shorter than the offline timeout */
+	rl_devtab_touch(d, 10000);
+	rl_devtab_home(t, 10000, too_short, on_home, NULL);
+	T_EQ_I64(home_changes, 3);
+	rl_devtab_home(t, 10000 + RL_OFFLINE_AFTER, too_short, on_home, NULL);
+	T_EQ_I64(home_changes, 3);
+	rl_devtab_home(t, 10001 + RL_OFFLINE_AFTER, too_short, on_home, NULL);
+	T_EQ_I64(home_changes, 4);
+
+	/* the default without a callback for the delay */
+	rl_devtab_touch(d, 20000);
+	rl_devtab_home(t, 20000, NULL, on_home, NULL);
+	rl_devtab_home(t, 20000 + RL_AWAY_AFTER + 1, NULL, on_home, NULL);
+	T_EQ_I64(home_changes, 6);
+	rl_devtab_free(t);
+}
+
 int main(void)
 {
 	T_RUN(indexes);
 	T_RUN(save_load);
 	T_RUN(presence);
+	T_RUN(home);
 	T_DONE();
 }

@@ -90,3 +90,24 @@ grep -Fq 'resolved_build_id != current.buildId' "$RPC_MODULE" || \
 	fail 'firmware RPC must reject resolve data generated for a different installed build'
 
 echo 'PASS: firmware identity prefers immutable ROM metadata and invalidates stale update state'
+
+# Exercise AX3000Q through the same ROM-first identity path.
+: > "$UCI_LOG"
+printf '%s\n' 'iptime,ax3000q' > "$TMP/sysinfo/board_name"
+printf '%s\n' '{"schema":1,"device_code":"iptime-ax3000q","build_id":"20261223T025138Z-252b729f6060","channel":"stable"}' > "$ROM_METADATA"
+SMARTSAFEHUB_FIRMWARE_STATE_FILE="$TMP/state" \
+SMARTSAFEHUB_FIRMWARE_RESOLVE_FILE="$RESOLVE_FILE" \
+SMARTSAFEHUB_FIRMWARE_IMAGE_FILE="$TMP/firmware.bin" \
+SMARTSAFEHUB_FIRMWARE_LOCK_DIR="$TMP/lock" \
+SMARTSAFEHUB_FIRMWARE_METADATA_FILE="$OVERLAY_METADATA" \
+SMARTSAFEHUB_FIRMWARE_ROM_METADATA_FILE="$ROM_METADATA" \
+SMARTSAFEHUB_FIRMWARE_BOARD_NAME_FILE="$TMP/sysinfo/board_name" \
+SMARTSAFEHUB_FIRMWARE_UCI_BIN="$TMP/bin/uci" \
+SMARTSAFEHUB_FIRMWARE_JSONFILTER_BIN="$TMP/bin/jsonfilter" \
+	"$FIRMWARE" sync-identity
+
+grep -Fq 'set smartsafehub.firmware.device_code=iptime-ax3000q' "$UCI_LOG" || \
+	fail 'sync-identity must persist the current ROM device code'
+grep -Fq "case 'iptime,ax3000q':" "$RPC_MODULE" || fail 'missing AX3000Q board'
+grep -Fq 'iptime-ax3000q' "$ROOT_DIR/root/usr/libexec/smartsafehub-apps" || fail 'missing AX3000Q Apps'
+grep -Fq 'iptime,ax3000q)' "$ROOT_DIR/root/usr/libexec/smartsafehub-backup" || fail 'missing AX3000Q backup'

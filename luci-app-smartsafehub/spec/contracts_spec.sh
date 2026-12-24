@@ -1,6 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 Describe 'SmartSafeHub 셸 계약 테스트'
+  It 'AX3000Q 복구 프로그램의 모델과 ROM 검사를 확인한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-ax3000q-recovery.sh"
+    The status should be success
+    The output should start with 'PASS:'
+    The error should be blank
+  End
+
   It '자동 복구 시험 요청의 소비 및 인증 명령 제한을 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-recovery-pilot.sh"
     The status should be success
@@ -266,7 +273,7 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     The error should be blank
   End
 
-  It 'CHANGELOG 릴리즈 사이 빈 줄 두 개를 검증한다'
+  It 'CHANGELOG 릴리즈 사이 빈 줄 규칙를 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-changelog-spacing.sh"
     The status should be success
     The output should start with 'PASS:'

@@ -168,7 +168,7 @@ function convert_clash_ruleset_to_singbox(raw_text)
 			if line:match("^payload:%s*$") then
 				in_payload = true
 			end
-		elseif line ~= "" and line:sub(1, 1) ~= "#" and line:sub(1, 2) ~= "//" and line:sub(1, 1) ~= ";" and not line:match("^payload:%s*") then
+		elseif line ~= "" and line:sub(1, 1) ~= "#" and line:sub(1, 1) ~= "!" and line:sub(1, 2) ~= "//" and line:sub(1, 1) ~= ";" and line:sub(1, 1) ~= "[" and not line:find("##", 1, true) and not line:find("#@#", 1, true) and not line:find("#$#", 1, true) and line:sub(1, 2) ~= "@@" and not line:match("^payload:%s*") then
 			-- Strip YAML list bullet "- " and wrapping quotes
 			if line:sub(1, 2) == "- " or line:sub(1, 2) == "-\t" then
 				line = api.trim(line:sub(3))
@@ -210,8 +210,14 @@ function convert_clash_ruleset_to_singbox(raw_text)
 						end
 					end
 				else
-					local cidr = is_valid_cidr_or_ip(line)
-					if cidr then
+					local ag_dom = (line:sub(1, 2) == "||") and line:match("^||([%w%.%-_]+)%^") or nil
+					local ag_exact = (not ag_dom and line:sub(1, 1) == "|") and line:match("^|https?://([%w%.%-_]+)[/%^]") or nil
+					local cidr = (not ag_dom and not ag_exact) and is_valid_cidr_or_ip(line) or nil
+					if ag_dom and ag_dom:find(".", 1, true) then
+						push_uniq(dom_suffix, seen.sfx, ag_dom:lower())
+					elseif ag_exact and ag_exact:find(".", 1, true) then
+						push_uniq(dom_exact, seen.dom, ag_exact:lower())
+					elseif cidr then
 						push_uniq(ip_cidrs, seen.ip, cidr)
 					elseif line:sub(1, 2) == "+." or line:sub(1, 2) == "*." then
 						local d = line:sub(3):lower()
@@ -223,7 +229,7 @@ function convert_clash_ruleset_to_singbox(raw_text)
 						if d ~= "" and not d:find("[%s/:]") then
 							push_uniq(dom_suffix, seen.sfx, d)
 						end
-					elseif not line:find("[%s/]") and line:find("%.", 1, true) and not line:find(":", 1, true) then
+					elseif not line:find("[%s/]") and line:find(".", 1, true) and not line:find(":", 1, true) then
 						push_uniq(dom_exact, seen.dom, line:lower())
 					end
 				end
@@ -260,11 +266,33 @@ function convert_clash_ruleset_to_singbox(raw_text)
 	return api.jsonc.stringify(out_tbl), cat, nil
 end
 
+local function try_compile_ruleset_srs(json_path, srs_path)
+	if (api.fs.stat(json_path, "size") or 0) <= 28 then
+		return false
+	end
+	local sb_bin = api.finded_com("sing-box")
+	if not sb_bin or sb_bin == "" then
+		return false
+	end
+	local tmp_srs = srs_path .. ".tmp"
+	local cmd = string.format("%s rule-set compile -o %s %s >/dev/null 2>&1",
+		api.util.shellquote(sb_bin), api.util.shellquote(tmp_srs), api.util.shellquote(json_path))
+	local rc = api.sys.call(cmd)
+	if rc == 0 and (api.fs.stat(tmp_srs, "size") or 0) > 8 then
+		os.rename(tmp_srs, srs_path)
+		return true
+	end
+	api.remove(tmp_srs)
+	return false
+end
+
 function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 	local clean_u = api.trim(raw_url or "")
-	if clean_u == "" then return nil, nil end
+	if clean_u == "" then return nil, nil, nil end
 	local digest = (api.md5_string and api.md5_string(clean_u)) or clean_u:gsub("[^%w]", "_"):sub(-24)
-	local cache_path = CLASH_RULESET_CACHE_DIR .. "/clash_rs_" .. digest:sub(1, 16) .. ".json"
+	local stem = CLASH_RULESET_CACHE_DIR .. "/clash_rs_" .. digest:sub(1, 16)
+	local cache_path = stem .. ".json"
+	local srs_path = stem .. ".srs"
 	local meta_cat = nil
 
 	local manifest = {}
@@ -276,12 +304,22 @@ function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 		meta_cat = manifest[clean_u].category
 	end
 
+	local has_srs = (api.fs.stat(srs_path, "size") or 0) > 8
 	local exists = (api.fs.stat(cache_path, "size") or 0) > 10
-	if exists and not force_refresh then
-		return cache_path, meta_cat
+	if (has_srs or exists) and not force_refresh then
+		if not has_srs and exists and not no_run then
+			has_srs = try_compile_ruleset_srs(cache_path, srs_path)
+		end
+		if has_srs then
+			return srs_path, meta_cat, "binary"
+		end
+		return cache_path, meta_cat, "source"
 	end
 	if no_run then
-		return cache_path, meta_cat
+		if has_srs then
+			return srs_path, meta_cat, "binary"
+		end
+		return cache_path, meta_cat, "source"
 	end
 
 	api.fs.mkdirr(CLASH_RULESET_CACHE_DIR)
@@ -294,9 +332,11 @@ function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 		local json_str, cat, err = convert_clash_ruleset_to_singbox(body)
 		if json_str and json_str ~= "" then
 			api.fs.writefile(cache_path, json_str)
+			has_srs = try_compile_ruleset_srs(cache_path, srs_path)
 			meta_cat = cat
 			manifest[clean_u] = {
-				path = cache_path,
+				path = has_srs and srs_path or cache_path,
+				format = has_srs and "binary" or "source",
 				category = cat,
 				updated = os.time(),
 			}
@@ -308,17 +348,21 @@ function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 	end
 	api.remove(tmp_dl)
 
-	if not ok_conv and not exists then
+	if not ok_conv and not exists and not has_srs then
 		-- Write a valid empty Sing-Box v2 rule-set so core boot never crashes while offline
 		api.fs.writefile(cache_path, '{"version":2,"rules":[]}')
 		manifest[clean_u] = {
 			path = cache_path,
+			format = "source",
 			category = meta_cat,
 			updated = 0,
 		}
 		api.fs.writefile(CLASH_RULESET_MANIFEST, api.jsonc.stringify(manifest))
 	end
-	return cache_path, meta_cat
+	if has_srs then
+		return srs_path, meta_cat, "binary"
+	end
+	return cache_path, meta_cat, "source"
 end
 
 function get_ruleset_cache_status()
@@ -1687,16 +1731,25 @@ function build_singbox_simple(ctx)
 		group_count = group_count + 1
 		local grp_tag = "spl-grp-" .. group_count
 		group_tag_cache[sig] = grp_tag
-		table.insert(outbounds, {
-			type = "urltest",
-			tag = grp_tag,
-			outbounds = valid_tags,
-			url = health_url,
-			interval = health_interval,
-			tolerance = tolerance,
-			idle_timeout = idle_timeout,
-			interrupt_exist_connections = true,
-		})
+		if api.is_singbox_extended() then
+			table.insert(outbounds, {
+				type = "fallback",
+				tag = grp_tag,
+				outbounds = valid_tags,
+				blacklist_timeout = "1m",
+			})
+		else
+			table.insert(outbounds, {
+				type = "urltest",
+				tag = grp_tag,
+				outbounds = valid_tags,
+				url = health_url,
+				interval = health_interval,
+				tolerance = tolerance,
+				idle_timeout = idle_timeout,
+				interrupt_exist_connections = true,
+			})
+		end
 		return track_proxy_tag(grp_tag)
 	end
 
@@ -1776,7 +1829,7 @@ function build_singbox_simple(ctx)
 			if remote_rs_tags[key] then
 				return remote_rs_tags[key], spec.category
 			end
-			local c_path, c_cat = ensure_clash_ruleset_cached(spec.raw_url or spec.url, spec.url, ctx.no_run, false)
+			local c_path, c_cat, c_fmt = ensure_clash_ruleset_cached(spec.raw_url or spec.url, spec.url, ctx.no_run, false)
 			if not c_path then return nil, nil end
 			rs_counter = rs_counter + 1
 			local safe_name = (spec.name or tostring(rs_counter)):gsub("[^%w_%-]", "_")
@@ -1785,7 +1838,7 @@ function build_singbox_simple(ctx)
 			add_rule_set({
 				type = "local",
 				tag = tag,
-				format = "source",
+				format = c_fmt or (c_path:match("%.srs$") and "binary" or "source"),
 				path = c_path,
 			})
 			return tag, c_cat
@@ -1979,12 +2032,50 @@ function build_singbox_simple(ctx)
 		phase_tbl[#phase_tbl + 1] = route_rule
 	end
 
+	local is_sb_ext_neighbor = api.is_singbox_extended()
+	local need_neighbor = false
+	local lan_Fallback_loaded = false
+	local lan_by_mac, lan_by_name = nil, nil
+	local function ensure_lan_fallback_maps()
+		if lan_Fallback_loaded then return end
+		lan_Fallback_loaded = true
+		lan_by_name = {}
+		local _, by_mac = api.get_lan_devices()
+		lan_by_mac = by_mac or {}
+		for _, dev in pairs(lan_by_mac) do
+			if type(dev) == "table" and dev.name and dev.name ~= "" and dev.ip and dev.ip ~= "" then
+				lan_by_name[dev.name:lower()] = dev.ip
+			end
+		end
+	end
+
 	api.uci_foreach_c("simple_shunt_rule", function(r)
 		if r.enabled == "0" then return end
 		if not r.node or r.node == "" then return end
 
 		local row_label = r.remarks or r[".name"]
-		local parsed_srcs = collect_sources(r.sources, true)
+		local parsed_srcs = collect_sources(r.sources, is_sb_ext_neighbor)
+		if is_sb_ext_neighbor and (#parsed_srcs.macs > 0 or #parsed_srcs.hostnames > 0) then
+			need_neighbor = true
+		elseif not is_sb_ext_neighbor and (parsed_srcs.had_mac or parsed_srcs.had_hostname) then
+			ensure_lan_fallback_maps()
+			for _, entry in ipairs(to_array(r.sources)) do
+				for token in entry:gmatch("%S+") do
+					token = api.trim(token):lower()
+					local resolved_ip = nil
+					if datatypes.macaddr(token) and lan_by_mac and lan_by_mac[token] then
+						resolved_ip = lan_by_mac[token].ip
+					elseif datatypes.hostname(token) and lan_by_name and lan_by_name[token] then
+						resolved_ip = lan_by_name[token]
+					end
+					if resolved_ip and is_ip_or_cidr(resolved_ip) then
+						local suffix = resolved_ip:find(":", 1, true) and "/128" or "/32"
+						parsed_srcs.cidrs[#parsed_srcs.cidrs + 1] = resolved_ip .. suffix
+						parsed_srcs.has_any = true
+					end
+				end
+			end
+		end
 		local src_cond = nil
 		if parsed_srcs.has_any then
 			local src_parts = {}
@@ -2426,6 +2517,7 @@ function build_singbox_simple(ctx)
 		download_detour_tag = is_returnhome and "direct" or ((download_detour_tag ~= "direct") and download_detour_tag or nil),
 		has_remote_rs = has_remote_rs,
 		cn_dns_eval_rs_tag = cn_dns_eval_rs_tag,
+		need_neighbor = need_neighbor,
 	}
 end
 
@@ -2662,6 +2754,22 @@ function parse_dns_overrides(raw_val)
 								suffix = suffix_doms,
 								raw_target = target,
 							}
+						elseif tl:find("^sdns://") and api.is_singbox_extended() then
+							local stamp_body = target:sub(8)
+							if stamp_body ~= "" and not stamp_body:find("[%s;'\"`]") then
+								res.active_count = res.active_count + 1
+								res.entries[#res.entries + 1] = {
+									kind = "server",
+									proto = "sdns",
+									stamp = target,
+									via = via or "direct",
+									exact = exact_doms,
+									suffix = suffix_doms,
+									raw_target = target,
+								}
+							else
+								res.skipped[#res.skipped + 1] = line
+							end
 						else
 							-- Parse DNS server URL: udp://, tcp://, tls://, quic://, https://, h3://, or IP:port
 							local proto, host, port, path = nil, nil, nil, nil

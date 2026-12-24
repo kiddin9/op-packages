@@ -162,6 +162,7 @@ function supported_device_code(device_code) {
 	case 'iptime-ax3000sm':
 	case 'iptime-a3004t':
 	case 'iptime-ax3000se':
+	case 'iptime-ax3000q':
 	case 'gl-mt300n-v2':
 	case 'xiaomi-ax3000t':
 		return true;
@@ -176,6 +177,8 @@ function board_device_code(board_name) {
 		return 'iptime-ax3000sm';
 	case 'iptime,a3004t':
 		return 'iptime-a3004t';
+	case 'iptime,ax3000q':
+		return 'iptime-ax3000q';
 	case 'iptime,ax3000se':
 		return 'iptime-ax3000se';
 	case 'glinet,gl-mt300n-v2':

@@ -226,6 +226,10 @@ static int m_devices(struct ubus_context *ctx, struct ubus_object *obj, struct u
 		blobmsg_add_u8(&b, "random_mac", rl_mac_is_random(&d->mac));
 		blobmsg_add_u8(&b, "trusted", flag && flag->trusted);
 		blobmsg_add_u8(&b, "watch", flag && flag->watch);
+		blobmsg_add_u8(&b, "arrive", flag && flag->arrive);
+		blobmsg_add_u8(&b, "leave", flag && flag->leave);
+		if (flag && flag->watch)
+			blobmsg_add_u32(&b, "leave_after", (uint32_t)flag->leave_after);
 		if (st && st->associated) {
 			blobmsg_add_string(&b, "ifname", st->ifname);
 			if (st->s.has & RL_STA_SIGNAL)

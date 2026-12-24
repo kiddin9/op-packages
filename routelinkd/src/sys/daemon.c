@@ -257,9 +257,33 @@ static void on_presence(rl_device *dev, bool online, void *ctx)
 	if (rl_daemon_now() - d->started < RL_STARTUP_GRACE)
 		return;
 	event(d, online ? RL_EV_DEVICE_ONLINE : RL_EV_DEVICE_OFFLINE, dev->idx, 0);
+}
+
+/* ---- home / away (arrival and leave notices of watched devices) ---- */
+
+static int away_after(const rl_device *dev, void *ctx)
+{
+	const rl_devflag *flag = rl_daemon_devflag(ctx, &dev->mac);
+	return flag && flag->watch ? flag->leave_after : RL_AWAY_AFTER;
+}
+
+static void on_home(rl_device *dev, bool home, int64_t away_for, void *ctx)
+{
+	rl_daemon *d = ctx;
 	const rl_devflag *flag = rl_daemon_devflag(d, &dev->mac);
-	if (flag && flag->watch)
-		device_notice(d, dev, online ? RL_NE_DEVICE_ONLINE : RL_NE_DEVICE_OFFLINE);
+	if (!flag || !(home ? flag->arrive : flag->leave))
+		return;
+	rl_notify_event ev = { .kind = home ? RL_NE_DEVICE_ARRIVE : RL_NE_DEVICE_LEAVE, .ts = rl_daemon_now(),
+			       .duration = away_for };
+	rl_daemon_describe(d, &dev->mac, &ev);
+	rl_daemon_notify(d, &ev);
+}
+
+static void home_tick(rl_daemon *d, int64_t now)
+{
+	/* right after start or a clock step every device is only learned, or all of them would come home */
+	bool quiet = now - d->started < RL_STARTUP_GRACE || now < d->home_quiet_until;
+	rl_devtab_home(d->devs, now, away_after, quiet ? NULL : on_home, d);
 }
 
 static void on_reachable(const rl_mac *mac, int64_t now, void *ctx)
@@ -306,6 +330,8 @@ static void handle_time_jump(rl_daemon *d, int64_t now)
 {
 	int64_t jump = now - d->last_clock;
 	syslog(LOG_NOTICE, "clock jumped by %lld s", (long long)jump);
+	rl_devtab_home_reset(d->devs);
+	d->home_quiet_until = now + RL_STARTUP_GRACE;
 	if (!d->synced) {
 		/* everything recorded so far carries the wrong time: drop it, the clock is set now */
 		rl_agg_reset(d->agg);
@@ -375,6 +401,7 @@ void rl_daemon_sample(rl_daemon *d)
 	rl_agg_tick(d->agg, now);
 	rl_agg_sample_done(d->agg, now_ms());
 	rl_devtab_presence(d->devs, now, on_presence, d);
+	home_tick(d, now);
 	if (d->visits && rl_visits_on(d->visits)) {
 		rl_visits_tick(d->visits, now); /* an hour that ended without traffic since */
 		rl_visits_writable(d->visits, d->synced);

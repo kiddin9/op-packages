@@ -125,6 +125,12 @@ resolve_effective_doh() {
 	local raw=$(sanitize_doh_val "$1")
 	local is_rh="${2:-0}"
 	local proto="${3:-doh}"
+	case "$raw" in
+		sdns://*|SDNS://*)
+			printf '%s' "$raw"
+			return 0
+		;;
+	esac
 	if [ "$is_rh" = "1" ]; then
 		case "$raw" in
 			""|*1.1.1.*|*1.0.0.*|*cloudflare*|*8.8.*|*dns.google*|*9.9.9.9*|*149.112.*|*quad9*|*208.67.*|*146.112.*|*opendns*|*adguard*|*controld*|*libredns*|*mullvad*)
@@ -449,12 +455,12 @@ run_socks() {
 
 	if [ "$type" = "sing-box" ]; then
 		local protocol=$(config_n_get $node protocol)
-		if [ "$protocol" = "_shunt" ] || [ "$protocol" = "_iface" ] || [ "$protocol" = "_urltest" ]; then
+		if [ "$protocol" = "_shunt" ] || [ "$protocol" = "_iface" ] || [ "$protocol" = "_urltest" ] || [ "$protocol" = "warp" ] || [ "$protocol" = "masque" ]; then
 			unset error_msg
 		fi
 	fi
 
-	if [ -n "${error_msg}" ] && { [ -n "$(config_n_get $node hysteria_hop)" ] || [ -n "$(config_n_get $node hysteria2_hop)" ] || [ "$(config_n_get $node hysteria2_realms)" = "1" ]; }; then
+	if [ -n "${error_msg}" ] && { [ -n "$(config_n_get $node hysteria_hop)" ] || [ -n "$(config_n_get $node hysteria2_hop)" ] || [ -n "$(config_n_get $node mieru_port_range)" ] || [ "$(config_n_get $node hysteria2_realms)" = "1" ]; }; then
 		unset error_msg
 	fi
 

@@ -1,0 +1,780 @@
+diff --git a/cmd/sing-box/cmd_api.go b/cmd/sing-box/cmd_api.go
+index dea0073..efae4d5 100644
+--- a/cmd/sing-box/cmd_api.go
++++ b/cmd/sing-box/cmd_api.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_connection.go b/cmd/sing-box/cmd_api_connection.go
+index 80b1f7d..a542ead 100644
+--- a/cmd/sing-box/cmd_api_connection.go
++++ b/cmd/sing-box/cmd_api_connection.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_connection_close.go b/cmd/sing-box/cmd_api_connection_close.go
+index 892a055..51a49a8 100644
+--- a/cmd/sing-box/cmd_api_connection_close.go
++++ b/cmd/sing-box/cmd_api_connection_close.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_connection_list.go b/cmd/sing-box/cmd_api_connection_list.go
+index 2859570..82897d0 100644
+--- a/cmd/sing-box/cmd_api_connection_list.go
++++ b/cmd/sing-box/cmd_api_connection_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_connection_show.go b/cmd/sing-box/cmd_api_connection_show.go
+index 1bffe3d..6fa3f66 100644
+--- a/cmd/sing-box/cmd_api_connection_show.go
++++ b/cmd/sing-box/cmd_api_connection_show.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_group.go b/cmd/sing-box/cmd_api_group.go
+index 6e0b63f..f7d0eef 100644
+--- a/cmd/sing-box/cmd_api_group.go
++++ b/cmd/sing-box/cmd_api_group.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_group_list.go b/cmd/sing-box/cmd_api_group_list.go
+index 2366623..5e632b7 100644
+--- a/cmd/sing-box/cmd_api_group_list.go
++++ b/cmd/sing-box/cmd_api_group_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_group_select.go b/cmd/sing-box/cmd_api_group_select.go
+index 7ea725c..0e71cbb 100644
+--- a/cmd/sing-box/cmd_api_group_select.go
++++ b/cmd/sing-box/cmd_api_group_select.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_group_show.go b/cmd/sing-box/cmd_api_group_show.go
+index 86de1fe..5aff22a 100644
+--- a/cmd/sing-box/cmd_api_group_show.go
++++ b/cmd/sing-box/cmd_api_group_show.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_group_urltest.go b/cmd/sing-box/cmd_api_group_urltest.go
+index 2dbc59f..f7f13ec 100644
+--- a/cmd/sing-box/cmd_api_group_urltest.go
++++ b/cmd/sing-box/cmd_api_group_urltest.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_logs.go b/cmd/sing-box/cmd_api_logs.go
+index 5e196c9..e7ab0a4 100644
+--- a/cmd/sing-box/cmd_api_logs.go
++++ b/cmd/sing-box/cmd_api_logs.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_mode.go b/cmd/sing-box/cmd_api_mode.go
+index e8b4da6..e9a6f04 100644
+--- a/cmd/sing-box/cmd_api_mode.go
++++ b/cmd/sing-box/cmd_api_mode.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_mode_list.go b/cmd/sing-box/cmd_api_mode_list.go
+index 17badee..44c5c86 100644
+--- a/cmd/sing-box/cmd_api_mode_list.go
++++ b/cmd/sing-box/cmd_api_mode_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_mode_set.go b/cmd/sing-box/cmd_api_mode_set.go
+index 025e3b3..958ea50 100644
+--- a/cmd/sing-box/cmd_api_mode_set.go
++++ b/cmd/sing-box/cmd_api_mode_set.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_networkquality.go b/cmd/sing-box/cmd_api_networkquality.go
+index f0b69bb..c71301c 100644
+--- a/cmd/sing-box/cmd_api_networkquality.go
++++ b/cmd/sing-box/cmd_api_networkquality.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openconnect.go b/cmd/sing-box/cmd_api_openconnect.go
+index 041b5fa..69a59b7 100644
+--- a/cmd/sing-box/cmd_api_openconnect.go
++++ b/cmd/sing-box/cmd_api_openconnect.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openconnect_auth.go b/cmd/sing-box/cmd_api_openconnect_auth.go
+index 12c67a5..045a667 100644
+--- a/cmd/sing-box/cmd_api_openconnect_auth.go
++++ b/cmd/sing-box/cmd_api_openconnect_auth.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openconnect_auth_browser.go b/cmd/sing-box/cmd_api_openconnect_auth_browser.go
+index 67a5204..49ab19e 100644
+--- a/cmd/sing-box/cmd_api_openconnect_auth_browser.go
++++ b/cmd/sing-box/cmd_api_openconnect_auth_browser.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openconnect_cancel.go b/cmd/sing-box/cmd_api_openconnect_cancel.go
+index a09b376..9020077 100644
+--- a/cmd/sing-box/cmd_api_openconnect_cancel.go
++++ b/cmd/sing-box/cmd_api_openconnect_cancel.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openconnect_openvpn.go b/cmd/sing-box/cmd_api_openconnect_openvpn.go
+index 260b98b..20802ce 100644
+--- a/cmd/sing-box/cmd_api_openconnect_openvpn.go
++++ b/cmd/sing-box/cmd_api_openconnect_openvpn.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openconnect_status.go b/cmd/sing-box/cmd_api_openconnect_status.go
+index 912c971..6d84ac9 100644
+--- a/cmd/sing-box/cmd_api_openconnect_status.go
++++ b/cmd/sing-box/cmd_api_openconnect_status.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openvpn.go b/cmd/sing-box/cmd_api_openvpn.go
+index e9fc203..27d74e1 100644
+--- a/cmd/sing-box/cmd_api_openvpn.go
++++ b/cmd/sing-box/cmd_api_openvpn.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openvpn_auth.go b/cmd/sing-box/cmd_api_openvpn_auth.go
+index f975551..50e7e9a 100644
+--- a/cmd/sing-box/cmd_api_openvpn_auth.go
++++ b/cmd/sing-box/cmd_api_openvpn_auth.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openvpn_cancel.go b/cmd/sing-box/cmd_api_openvpn_cancel.go
+index db0ab08..e8b9419 100644
+--- a/cmd/sing-box/cmd_api_openvpn_cancel.go
++++ b/cmd/sing-box/cmd_api_openvpn_cancel.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_openvpn_status.go b/cmd/sing-box/cmd_api_openvpn_status.go
+index 735aa04..d404093 100644
+--- a/cmd/sing-box/cmd_api_openvpn_status.go
++++ b/cmd/sing-box/cmd_api_openvpn_status.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_outbounds.go b/cmd/sing-box/cmd_api_outbounds.go
+index b8840fd..941964d 100644
+--- a/cmd/sing-box/cmd_api_outbounds.go
++++ b/cmd/sing-box/cmd_api_outbounds.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_output.go b/cmd/sing-box/cmd_api_output.go
+index f56dca3..e612026 100644
+--- a/cmd/sing-box/cmd_api_output.go
++++ b/cmd/sing-box/cmd_api_output.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_status.go b/cmd/sing-box/cmd_api_status.go
+index 2ac0c0d..8a2d7a6 100644
+--- a/cmd/sing-box/cmd_api_status.go
++++ b/cmd/sing-box/cmd_api_status.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_stun.go b/cmd/sing-box/cmd_api_stun.go
+index 0fd54bd..7b328af 100644
+--- a/cmd/sing-box/cmd_api_stun.go
++++ b/cmd/sing-box/cmd_api_stun.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale.go b/cmd/sing-box/cmd_api_tailscale.go
+index 2511c28..cab17b8 100644
+--- a/cmd/sing-box/cmd_api_tailscale.go
++++ b/cmd/sing-box/cmd_api_tailscale.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_certificate.go b/cmd/sing-box/cmd_api_tailscale_certificate.go
+index 7fda2ae..e0ee362 100644
+--- a/cmd/sing-box/cmd_api_tailscale_certificate.go
++++ b/cmd/sing-box/cmd_api_tailscale_certificate.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_certificate_export.go b/cmd/sing-box/cmd_api_tailscale_certificate_export.go
+index 57369b9..bc3bf7b 100644
+--- a/cmd/sing-box/cmd_api_tailscale_certificate_export.go
++++ b/cmd/sing-box/cmd_api_tailscale_certificate_export.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_certificate_list.go b/cmd/sing-box/cmd_api_tailscale_certificate_list.go
+index b9e507e..76bc10f 100644
+--- a/cmd/sing-box/cmd_api_tailscale_certificate_list.go
++++ b/cmd/sing-box/cmd_api_tailscale_certificate_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_exit_node.go b/cmd/sing-box/cmd_api_tailscale_exit_node.go
+index d056a64..f5517bd 100644
+--- a/cmd/sing-box/cmd_api_tailscale_exit_node.go
++++ b/cmd/sing-box/cmd_api_tailscale_exit_node.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_exit_node_clear.go b/cmd/sing-box/cmd_api_tailscale_exit_node_clear.go
+index 276a76d..3040931 100644
+--- a/cmd/sing-box/cmd_api_tailscale_exit_node_clear.go
++++ b/cmd/sing-box/cmd_api_tailscale_exit_node_clear.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_exit_node_list.go b/cmd/sing-box/cmd_api_tailscale_exit_node_list.go
+index 6c1b219..20ee6cc 100644
+--- a/cmd/sing-box/cmd_api_tailscale_exit_node_list.go
++++ b/cmd/sing-box/cmd_api_tailscale_exit_node_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_exit_node_set.go b/cmd/sing-box/cmd_api_tailscale_exit_node_set.go
+index 29d4c74..d04a0b6 100644
+--- a/cmd/sing-box/cmd_api_tailscale_exit_node_set.go
++++ b/cmd/sing-box/cmd_api_tailscale_exit_node_set.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_logout.go b/cmd/sing-box/cmd_api_tailscale_logout.go
+index cfab0a4..5c1f6f1 100644
+--- a/cmd/sing-box/cmd_api_tailscale_logout.go
++++ b/cmd/sing-box/cmd_api_tailscale_logout.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_peer.go b/cmd/sing-box/cmd_api_tailscale_peer.go
+index 43cc0c1..e1b2e56 100644
+--- a/cmd/sing-box/cmd_api_tailscale_peer.go
++++ b/cmd/sing-box/cmd_api_tailscale_peer.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_peer_list.go b/cmd/sing-box/cmd_api_tailscale_peer_list.go
+index eadbeb5..1e39c01 100644
+--- a/cmd/sing-box/cmd_api_tailscale_peer_list.go
++++ b/cmd/sing-box/cmd_api_tailscale_peer_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_peer_show.go b/cmd/sing-box/cmd_api_tailscale_peer_show.go
+index 4aefa6a..6645bdb 100644
+--- a/cmd/sing-box/cmd_api_tailscale_peer_show.go
++++ b/cmd/sing-box/cmd_api_tailscale_peer_show.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_ping.go b/cmd/sing-box/cmd_api_tailscale_ping.go
+index be717d7..edb91a3 100644
+--- a/cmd/sing-box/cmd_api_tailscale_ping.go
++++ b/cmd/sing-box/cmd_api_tailscale_ping.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_ssh.go b/cmd/sing-box/cmd_api_tailscale_ssh.go
+index f6bbcc4..5920171 100644
+--- a/cmd/sing-box/cmd_api_tailscale_ssh.go
++++ b/cmd/sing-box/cmd_api_tailscale_ssh.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_ssh_unix.go b/cmd/sing-box/cmd_api_tailscale_ssh_unix.go
+index 509d49b..7caeb01 100644
+--- a/cmd/sing-box/cmd_api_tailscale_ssh_unix.go
++++ b/cmd/sing-box/cmd_api_tailscale_ssh_unix.go
+@@ -1,4 +1,4 @@
+-//go:build !windows
++//go:build with_cli_extra && !windows
+ 
+ package main
+ 
+diff --git a/cmd/sing-box/cmd_api_tailscale_ssh_windows.go b/cmd/sing-box/cmd_api_tailscale_ssh_windows.go
+index 709f530..de763c9 100644
+--- a/cmd/sing-box/cmd_api_tailscale_ssh_windows.go
++++ b/cmd/sing-box/cmd_api_tailscale_ssh_windows.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_status.go b/cmd/sing-box/cmd_api_tailscale_status.go
+index 6199048..f02b9b6 100644
+--- a/cmd/sing-box/cmd_api_tailscale_status.go
++++ b/cmd/sing-box/cmd_api_tailscale_status.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_taildrop.go b/cmd/sing-box/cmd_api_tailscale_taildrop.go
+index a3f794b..1d2d0c5 100644
+--- a/cmd/sing-box/cmd_api_tailscale_taildrop.go
++++ b/cmd/sing-box/cmd_api_tailscale_taildrop.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_taildrop_delete.go b/cmd/sing-box/cmd_api_tailscale_taildrop_delete.go
+index 4c51c1d..d9db8b1 100644
+--- a/cmd/sing-box/cmd_api_tailscale_taildrop_delete.go
++++ b/cmd/sing-box/cmd_api_tailscale_taildrop_delete.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_taildrop_get.go b/cmd/sing-box/cmd_api_tailscale_taildrop_get.go
+index 88aa2f0..a5158ee 100644
+--- a/cmd/sing-box/cmd_api_tailscale_taildrop_get.go
++++ b/cmd/sing-box/cmd_api_tailscale_taildrop_get.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_taildrop_list.go b/cmd/sing-box/cmd_api_tailscale_taildrop_list.go
+index e51d66f..1db0e01 100644
+--- a/cmd/sing-box/cmd_api_tailscale_taildrop_list.go
++++ b/cmd/sing-box/cmd_api_tailscale_taildrop_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_taildrop_send.go b/cmd/sing-box/cmd_api_tailscale_taildrop_send.go
+index 022833d..fe54064 100644
+--- a/cmd/sing-box/cmd_api_tailscale_taildrop_send.go
++++ b/cmd/sing-box/cmd_api_tailscale_taildrop_send.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_tailscale_taildrop_targets.go b/cmd/sing-box/cmd_api_tailscale_taildrop_targets.go
+index 4014470..898466d 100644
+--- a/cmd/sing-box/cmd_api_tailscale_taildrop_targets.go
++++ b/cmd/sing-box/cmd_api_tailscale_taildrop_targets.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_usbip.go b/cmd/sing-box/cmd_api_usbip.go
+index 1deab7f..d436474 100644
+--- a/cmd/sing-box/cmd_api_usbip.go
++++ b/cmd/sing-box/cmd_api_usbip.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_usbip_local.go b/cmd/sing-box/cmd_api_usbip_local.go
+index 1fd884b..313ca24 100644
+--- a/cmd/sing-box/cmd_api_usbip_local.go
++++ b/cmd/sing-box/cmd_api_usbip_local.go
+@@ -1,4 +1,4 @@
+-//go:build with_usbip && (linux || (darwin && cgo) || windows)
++//go:build with_cli_extra && (with_usbip && (linux || (darwin && cgo) || windows))
+ 
+ package main
+ 
+diff --git a/cmd/sing-box/cmd_api_usbip_share.go b/cmd/sing-box/cmd_api_usbip_share.go
+index 23b9c11..d3d6539 100644
+--- a/cmd/sing-box/cmd_api_usbip_share.go
++++ b/cmd/sing-box/cmd_api_usbip_share.go
+@@ -1,4 +1,4 @@
+-//go:build with_usbip && (linux || (darwin && cgo) || windows)
++//go:build with_cli_extra && (with_usbip && (linux || (darwin && cgo) || windows))
+ 
+ package main
+ 
+diff --git a/cmd/sing-box/cmd_api_usbip_status.go b/cmd/sing-box/cmd_api_usbip_status.go
+index 9ba93f5..58d9be8 100644
+--- a/cmd/sing-box/cmd_api_usbip_status.go
++++ b/cmd/sing-box/cmd_api_usbip_status.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_api_usbip_stub.go b/cmd/sing-box/cmd_api_usbip_stub.go
+index 32f6176..1741b18 100644
+--- a/cmd/sing-box/cmd_api_usbip_stub.go
++++ b/cmd/sing-box/cmd_api_usbip_stub.go
+@@ -1,4 +1,4 @@
+-//go:build !with_usbip || !(linux || (darwin && cgo) || windows)
++//go:build with_cli_extra && (!with_usbip || !(linux || (darwin && cgo) || windows))
+ 
+ package main
+ 
+diff --git a/cmd/sing-box/cmd_api_version.go b/cmd/sing-box/cmd_api_version.go
+index 4615435..a9d0320 100644
+--- a/cmd/sing-box/cmd_api_version.go
++++ b/cmd/sing-box/cmd_api_version.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_format.go b/cmd/sing-box/cmd_format.go
+index b44877b..bde0aeb 100644
+--- a/cmd/sing-box/cmd_format.go
++++ b/cmd/sing-box/cmd_format.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geoip.go b/cmd/sing-box/cmd_geoip.go
+index dbbbff1..5646ab3 100644
+--- a/cmd/sing-box/cmd_geoip.go
++++ b/cmd/sing-box/cmd_geoip.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geoip_export.go b/cmd/sing-box/cmd_geoip_export.go
+index 6f59b4d..f2a444c 100644
+--- a/cmd/sing-box/cmd_geoip_export.go
++++ b/cmd/sing-box/cmd_geoip_export.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geoip_list.go b/cmd/sing-box/cmd_geoip_list.go
+index 54dd426..81aa375 100644
+--- a/cmd/sing-box/cmd_geoip_list.go
++++ b/cmd/sing-box/cmd_geoip_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geoip_lookup.go b/cmd/sing-box/cmd_geoip_lookup.go
+index d5157bb..210a408 100644
+--- a/cmd/sing-box/cmd_geoip_lookup.go
++++ b/cmd/sing-box/cmd_geoip_lookup.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geosite.go b/cmd/sing-box/cmd_geosite.go
+index 95db935..6c76f44 100644
+--- a/cmd/sing-box/cmd_geosite.go
++++ b/cmd/sing-box/cmd_geosite.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geosite_export.go b/cmd/sing-box/cmd_geosite_export.go
+index 573cc1d..82c9794 100644
+--- a/cmd/sing-box/cmd_geosite_export.go
++++ b/cmd/sing-box/cmd_geosite_export.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geosite_list.go b/cmd/sing-box/cmd_geosite_list.go
+index cedb7ad..f80b553 100644
+--- a/cmd/sing-box/cmd_geosite_list.go
++++ b/cmd/sing-box/cmd_geosite_list.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geosite_lookup.go b/cmd/sing-box/cmd_geosite_lookup.go
+index f648ce6..45ed85f 100644
+--- a/cmd/sing-box/cmd_geosite_lookup.go
++++ b/cmd/sing-box/cmd_geosite_lookup.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_geosite_matcher.go b/cmd/sing-box/cmd_geosite_matcher.go
+index 791dba2..05c842e 100644
+--- a/cmd/sing-box/cmd_geosite_matcher.go
++++ b/cmd/sing-box/cmd_geosite_matcher.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_merge.go b/cmd/sing-box/cmd_merge.go
+index dc7f25d..035bfeb 100644
+--- a/cmd/sing-box/cmd_merge.go
++++ b/cmd/sing-box/cmd_merge.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_schema.go b/cmd/sing-box/cmd_schema.go
+index 7353812..f633df7 100644
+--- a/cmd/sing-box/cmd_schema.go
++++ b/cmd/sing-box/cmd_schema.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_tools.go b/cmd/sing-box/cmd_tools.go
+index d187af1..9166cab 100644
+--- a/cmd/sing-box/cmd_tools.go
++++ b/cmd/sing-box/cmd_tools.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_tools_connect.go b/cmd/sing-box/cmd_tools_connect.go
+index d352d53..e26faf2 100644
+--- a/cmd/sing-box/cmd_tools_connect.go
++++ b/cmd/sing-box/cmd_tools_connect.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_tools_fetch.go b/cmd/sing-box/cmd_tools_fetch.go
+index 5ee3b87..1a71a07 100644
+--- a/cmd/sing-box/cmd_tools_fetch.go
++++ b/cmd/sing-box/cmd_tools_fetch.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_tools_fetch_http3.go b/cmd/sing-box/cmd_tools_fetch_http3.go
+index f87450b..40a5d18 100644
+--- a/cmd/sing-box/cmd_tools_fetch_http3.go
++++ b/cmd/sing-box/cmd_tools_fetch_http3.go
+@@ -1,4 +1,4 @@
+-//go:build with_quic
++//go:build with_cli_extra && with_quic
+ 
+ package main
+ 
+diff --git a/cmd/sing-box/cmd_tools_fetch_http3_stub.go b/cmd/sing-box/cmd_tools_fetch_http3_stub.go
+index ae13f54..aa62a17 100644
+--- a/cmd/sing-box/cmd_tools_fetch_http3_stub.go
++++ b/cmd/sing-box/cmd_tools_fetch_http3_stub.go
+@@ -1,4 +1,4 @@
+-//go:build !with_quic
++//go:build with_cli_extra && !with_quic
+ 
+ package main
+ 
+diff --git a/cmd/sing-box/cmd_tools_networkquality.go b/cmd/sing-box/cmd_tools_networkquality.go
+index 5f63571..9cc0318 100644
+--- a/cmd/sing-box/cmd_tools_networkquality.go
++++ b/cmd/sing-box/cmd_tools_networkquality.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_tools_stun.go b/cmd/sing-box/cmd_tools_stun.go
+index f13086c..a589b4b 100644
+--- a/cmd/sing-box/cmd_tools_stun.go
++++ b/cmd/sing-box/cmd_tools_stun.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (
+diff --git a/cmd/sing-box/cmd_tools_synctime.go b/cmd/sing-box/cmd_tools_synctime.go
+index 09d487e..7a8705b 100644
+--- a/cmd/sing-box/cmd_tools_synctime.go
++++ b/cmd/sing-box/cmd_tools_synctime.go
+@@ -1,3 +1,5 @@
++//go:build with_cli_extra
++
+ package main
+ 
+ import (

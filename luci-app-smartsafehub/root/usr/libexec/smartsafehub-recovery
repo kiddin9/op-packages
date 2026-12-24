@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Non-destructive AX3000SM pilot; invoked only through an existing root SSH login.
+# AX3000Q shares the entry checks and has its own two commands.
 set -f
 umask 077
 . /usr/lib/smartsafehub/recovery-pilot.sh
@@ -30,7 +31,13 @@ if [ "${1:-}" = pilot-session ]; then
 fi
 
 awk '$2=="/rom" && $3=="squashfs" && $4 ~ /(^|,)ro(,|$)/ {ok=1} END {exit !ok}' /proc/mounts || fail ROM_UNSUPPORTED
-sshrec_gate /rom || fail ROM_UNSUPPORTED
+q=0
+if sshrec_model_ok iptime,ax3000q; then
+	q=1
+	sshrec_q_gate /rom && [ ! -e /tmp/failsafe ] || fail ROM_UNSUPPORTED
+else
+	sshrec_gate /rom || fail ROM_UNSUPPORTED
+fi
 # Normal path requires an already authenticated root SSH session from the
 # isolated, fixed installer address. Never enable SSH or alter passwords.
 # The dedicated CGI can read ONLY the public key from a verified LAN1 peer.
@@ -42,6 +49,52 @@ else
 	sshrec_lan1_peer 192.168.1.100 || fail LAN1_REQUIRED
 fi
 awk -F: '$1=="root" && $2 ~ /^\$/ {ok=1} END {exit !ok}' /etc/shadow || fail PASSWORD_NOT_CONFIGURED
+
+if [ "$q" = 1 ]; then
+	pin="$(sshrec_host_public "$sshrec_host")" || fail HOST_KEY
+	case "${1:-}" in
+		web-host-key)
+			[ "$#" = 1 ] || fail ARGUMENTS
+			printf '%s\n' "$pin"
+			exit 0 ;;
+		arm-failsafe)
+			[ "$#" = 3 ] && sshrec_session_valid "$3" || fail ARGUMENTS
+			sshrec_q_overlay 767 0 || fail UBI_LAYOUT ;;
+		expand)
+			[ "$#" = 4 ] && [ "${#3}" = 64 ] && [ "${#4}" -le 8 ] || fail ARGUMENTS
+			case "$3" in *[!0123456789abcdef]*) fail ARGUMENTS ;; esac
+			case "$4" in ''|*[!0123456789]*) fail ARGUMENTS ;; esac
+			[ "$4" -gt 0 ] && [ "$4" -le 33554432 ] || fail ARGUMENTS
+			sshrec_q_overlay 265 502 || fail UBI_LAYOUT ;;
+		*) fail ARGUMENTS ;;
+	esac
+	[ -n "$2" ] && [ "$(jsonfilter -i /rom/usr/share/smartsafehub/firmware.json -e '@.build_id')" = "$2" ] || fail BUILD
+	sshrec_runtime_ready || fail RUNTIME
+	# One attempt per boot: this lock is intentionally kept until the reboot.
+	mkdir "$sshrec_lock" || fail BUSY
+	if [ "$1" = arm-failsafe ]; then
+		request="/overlay$sshrec_q_path"
+		[ ! -e "$request" ] && [ ! -L "$request" ] || fail PENDING
+		if ! (set -C; printf '%s\n' "$3" > "$request") || ! sync || ! sshrec_q_read "$request"; then
+			rm -f "$request" && sync || fail STORE_AND_CANCEL
+			fail STORE
+		fi
+		(trap '' HUP; sleep 3; /sbin/reboot || { rm -f "$request"; sync; }) </dev/null >/dev/null 2>&1 &
+		printf 'RECOVERY_FAILSAFE_ARMED session=%s\n' "$3"
+		exit 0
+	fi
+	image="$sshrec_lock/image"
+	trap 'rm -f "$image"' EXIT
+	trap 'exit 1' HUP INT TERM
+	head -c "$4" > "$image" && [ "$(wc -c < "$image")" -eq "$4" ] || fail IMAGE_SIZE
+	hash="$(sha256sum "$image")" && [ "${hash%% *}" = "$3" ] || fail IMAGE_HASH
+	/sbin/sysupgrade -T "$image" >&2 || fail IMAGE_REJECTED
+	trap - EXIT
+	(trap '' HUP; sleep 3; /sbin/sysupgrade "$image") </dev/null >/dev/null 2>&1 &
+	printf 'RECOVERY_EXPAND_SCHEDULED sha256=%s\n' "$3"
+	exit 0
+fi
+
 sshrec_geometry || fail UBI_LAYOUT
 awk '$2=="/overlay" && $3=="ubifs" && $1 ~ /^(ubi0:rootfs_data|\/dev\/ubi0_2)$/ {ok=1} END {exit !ok}' /proc/mounts || fail OVERLAY_UNSUPPORTED
 [ -d /overlay/upper ] && [ ! -L /overlay/upper ] &&

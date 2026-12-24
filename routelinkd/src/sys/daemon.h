@@ -84,6 +84,7 @@ typedef struct rl_daemon {
 	int n_ifaces;
 	rl_devflag *devflags; /* config device sections */
 	size_t n_devflags;
+	int64_t home_quiet_until; /* arrivals and leaves only learned until then (after a clock jump) */
 
 	/* latency probes and outages (gateway role) */
 	rl_icmp *icmp;                              /* open while probing runs */
