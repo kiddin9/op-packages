@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const { render } = require('./helpers/i18n.cjs');
 const { spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
@@ -149,7 +150,7 @@ test('install requires an explicitly confirmed version and rejects a changed rel
 });
 
 function overview() {
-    const lua = fs.readFileSync(path.join(root, 'luasrc/model/cbi/minigate/general.lua'), 'utf8');
+    const lua = render(fs.readFileSync(path.join(root, 'luasrc/model/cbi/minigate/general.lua'), 'utf8'));
     const js = lua.slice(lua.indexOf('function mgGet'), lua.indexOf('var limitSel')).replace(/\]\] \.\. (\w+) \.\. \[\[/g, '$1');
     const elements = new Map();
     const element = id => {

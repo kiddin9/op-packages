@@ -152,6 +152,20 @@ mkdir -p /usr/lib/lua/luci/view/minigate
 cp "$D"/luasrc/controller/minigate.lua /usr/lib/lua/luci/controller/
 cp "$D"/luasrc/model/cbi/minigate/*.lua /usr/lib/lua/luci/model/cbi/minigate/
 cp "$D"/luasrc/view/minigate/*.htm /usr/lib/lua/luci/view/minigate/
+
+# 简体中文翻译：优先安装随仓库提交的编译产物，并注册到 LuCI 语言列表
+if [ -f "$D/po/zh_Hans/minigate.lmo" ]; then
+    mkdir -p /usr/lib/lua/luci/i18n
+    cp "$D/po/zh_Hans/minigate.lmo" /usr/lib/lua/luci/i18n/minigate.zh-cn.lmo
+    uci -q get luci.languages.zh_cn >/dev/null 2>&1 || {
+        uci set luci.languages.zh_cn='简体中文'
+        uci commit luci
+    }
+    echo "[*] 已安装简体中文翻译"
+else
+    echo "[!] 未找到 po/zh_Hans/minigate.lmo，界面将显示英文"
+fi
+
 rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache 2>/dev/null
 /etc/init.d/minigate enable 2>/dev/null
 /etc/init.d/minigate start 9>&- 2>/dev/null || true

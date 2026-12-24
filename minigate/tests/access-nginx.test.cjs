@@ -45,8 +45,9 @@ async function running(t, options = {}) {
     fs.writeFileSync(site, fs.readFileSync(site, 'utf8').replace('listen 2000;', `listen unix:${socketPath} proxy_protocol;`));
     const main = path.join(fixture.dir, 'main.conf');
     fs.mkdirSync(path.join(fixture.dir, 'logs'));
+    // 模拟 OpenWrt 重启后的空目录，让真实 Nginx 检查临时目录的父目录是否已创建。
     const tempPaths = ['client_body', 'proxy', 'fastcgi', 'uwsgi', 'scgi']
-        .map(name => `    ${name}_temp_path ${fixture.dir}/${name}-temp;`).join('\n');
+        .map(name => `    ${name}_temp_path ${fixture.dir}/var/lib/nginx/${name}-temp;`).join('\n');
     fs.writeFileSync(main, fs.readFileSync(main, 'utf8').replace('http {', `http {\n${tempPaths}`));
     const check = spawnSync(nginx, ['-t', '-c', main, '-p', fixture.dir], { encoding: 'utf8' });
     assert.equal(check.status, 0, check.stderr);

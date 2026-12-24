@@ -2,3 +2,5 @@
 *.ipk
 *.apk
 *.tar.gz
+__pycache__/
+*.pyc

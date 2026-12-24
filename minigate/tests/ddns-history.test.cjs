@@ -4,12 +4,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { render } = require('./helpers/i18n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const ddnsScript = path.join(root, 'root/usr/lib/minigate/ddns.sh');
 const controller = fs.readFileSync(path.join(root, 'luasrc/controller/minigate.lua'), 'utf8');
 const model = fs.readFileSync(path.join(root, 'luasrc/model/cbi/minigate/ddns.lua'), 'utf8');
-const view = fs.readFileSync(path.join(root, 'luasrc/view/minigate/ddns_history.htm'), 'utf8');
+const view = render(fs.readFileSync(path.join(root, 'luasrc/view/minigate/ddns_history.htm'), 'utf8'));
 
 function runHistory(script, options = {}) {
     const historyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'minigate-ddns-history-'));

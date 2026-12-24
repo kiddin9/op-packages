@@ -107,7 +107,10 @@ test('bundled regions all cover IPv4 and IPv6 and data follows every install pat
         assert.match(data, /^[a-f0-9:]+\/\d+ 1;$/m, code);
         assert.equal(data.trim().split('\n').length - 1, metadata.networks[code]['4'] + metadata.networks[code]['6']);
     }
-    for (const file of ['Makefile', 'install.sh', 'scripts/build-ipk.sh']) {
+    const makefile = fs.readFileSync(path.join(root, 'Makefile'), 'utf8');
+    assert.match(makefile, /include \$\(TOPDIR\)\/feeds\/luci\/luci\.mk/);
+    assert.ok(fs.existsSync(path.join(root, 'root/usr/lib/minigate/geo/regions.txt')));
+    for (const file of ['install.sh', 'scripts/build-ipk.sh']) {
         assert.match(fs.readFileSync(path.join(root, file), 'utf8'), /root\/usr\/lib\/minigate\/geo/, file);
     }
     assert.match(fs.readFileSync(path.join(geoDir, 'LICENSE.ip2region'), 'utf8'), /Copyright.*Lionsoul/);

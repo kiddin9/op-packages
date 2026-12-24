@@ -5,6 +5,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const lua = process.env.MINIGATE_TEST_LUA;
+const { prelude: i18n } = require('./helpers/lua-i18n.cjs');
 const root = path.resolve(__dirname, '..');
 const template = path.join(root, 'luasrc/view/minigate/region_select.htm');
 const proxyPage = path.join(root, 'luasrc/model/cbi/minigate/proxy.lua');
@@ -27,6 +28,8 @@ local function compile(src)
             code[#code + 1] = "_w(" .. body:sub(2) .. ")\\n"
         elseif mode == "+" then
             code[#code + 1] = "_w('<!--include " .. body:sub(2):gsub("%s", "") .. "-->')\\n"
+        elseif mode == ":" then
+            code[#code + 1] = "_w(translate(" .. string.format("%q", body:sub(2)) .. "))\\n"
         else
             code[#code + 1] = body .. "\\n"
         end
@@ -69,6 +72,7 @@ function Map()
     return m
 end
 for _, name in ipairs({'Flag','Value','DynamicList','ListValue','DummyValue','MultiValue','NamedSection','TypedSection','SimpleSection'}) do _G[name] = name end
+${i18n}
 package.preload['luci.model.uci'] = function() return {cursor=function() return {foreach=function() end, get=function() return nil end} end} end
 package.preload['luci.controller.minigate'] = function() return {ddns_state=function() return {} end} end
 local real_open = io.open

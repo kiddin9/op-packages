@@ -97,6 +97,7 @@ ${nginxFails ? 'echo "nginx: [emerg] unknown directive in site_1.conf:3" >&2; ex
             MINIGATE_PROXY_LOCK: path.join(dir, 'proxy.lock'),
             MINIGATE_PROXY_STATUS: path.join(dir, 'proxy.status'),
             MINIGATE_NGINX_CONF: path.join(dir, 'main.conf'),
+            MINIGATE_NGINX_LIB_DIR: path.join(dir, 'var/lib/nginx'),
             MINIGATE_MIME_TYPES: '/dev/null',
             MINIGATE_SITES_DIR: path.join(dir, 'sites'),
             MINIGATE_STREAMS_DIR: path.join(dir, 'streams'),
@@ -183,9 +184,33 @@ test('a configuration nginx rejects is rolled back so the last working files sta
     assert.deepEqual(result.leftovers, []);
 });
 
+test('启动准备阶段会重建重启后缺失的 Nginx 临时目录', () => {
+    const { result, dir } = generate(BASE.replace('WC_ENABLED', '1'));
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(fs.statSync(path.join(dir, 'var/lib/nginx')).isDirectory());
+});
+
 test('nginx runs in the foreground under procd and clears stale sockets first', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'minigate-proxy-run-'));
+    fs.writeFileSync(path.join(dir, 'stale.sock'), '');
+    fs.writeFileSync(path.join(dir, 'nginx'), `#!/bin/sh
+[ -d "$MINIGATE_NGINX_LIB_DIR" ] && [ ! -e "$MINIGATE_SOCKET_DIR/stale.sock" ] || exit 1
+printf '%s\\n' "$@"
+`, { mode: 0o755 });
+    const result = spawnSync('/bin/sh', [script, 'run'], {
+        encoding: 'utf8',
+        env: {
+            ...process.env,
+            PATH: `${dir}:${process.env.PATH}`,
+            MINIGATE_NGINX_CONF: path.join(dir, 'main.conf'),
+            MINIGATE_NGINX_LIB_DIR: path.join(dir, 'var/lib/nginx'),
+            MINIGATE_SOCKET_DIR: dir
+        }
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split('\n'), ['-c', path.join(dir, 'main.conf'), '-g', 'daemon off;']);
     const source = fs.readFileSync(script, 'utf8');
-    assert.match(source, /do_run\(\) \{\n    mkdir -p "\$SOCKET_DIR"\n    rm -f "\$SOCKET_DIR"\/\*\.sock\n    exec nginx -c "\$NGINX_CONF" -g 'daemon off;'/);
+    assert.match(source, /exec nginx -c "\$NGINX_CONF" -g 'daemon off;'/);
     const init = fs.readFileSync(path.join(root, 'root/etc/init.d/minigate'), 'utf8');
     assert.match(init, /USE_PROCD=1/);
     assert.match(init, /procd_set_param command \/bin\/sh "\$PROXY" run/);

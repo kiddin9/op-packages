@@ -1,16 +1,16 @@
 local m, s, o
 
 -- 保存并应用后由 procd 的配置触发器重载服务（见 /etc/init.d/minigate）
-m = Map("minigate", "MiniGate", "轻量级网关管理：动态域名解析（IPv4/IPv6双栈）、SSL 证书签发、反向代理和登录防护。")
+m = Map("minigate", "MiniGate", translate("Lightweight gateway management: dynamic DNS (IPv4/IPv6 dual-stack), SSL certificate issuance, reverse proxy and login protection."))
 
 -- 总开关放在最上方，新安装时不必翻到页面底部寻找
-s = m:section(NamedSection, "global", "global", "全局设置")
+s = m:section(NamedSection, "global", "global", translate("Global Settings"))
 s.anonymous = true
-o = s:option(Flag, "enabled", "启用 MiniGate")
-o.description = "总开关。关闭后停止 DDNS 定时任务、证书续期和反向代理；登录防护单独控制。点击「保存并应用」后生效。"
+o = s:option(Flag, "enabled", translate("Enable MiniGate"))
+o.description = translate("Main switch. When disabled, DDNS scheduled tasks, certificate renewal and reverse proxy are stopped; login protection is controlled separately. Click Save & Apply to take effect.")
 o.rmempty = false
 
-s = m:section(NamedSection, "global", "global", "服务状态")
+s = m:section(NamedSection, "global", "global", translate("Service Status"))
 s.anonymous = true
 
 o = s:option(DummyValue, "_status")
@@ -25,7 +25,7 @@ o.cfgvalue = function()
     local iu = luci.dispatcher.build_url("admin/services/minigate/update_apply")
     local du = luci.dispatcher.build_url("admin/services/minigate/uninstall")
     local services_url = luci.dispatcher.build_url("admin/services")
-    return [[
+    local html = [[
 <style>
 .mg-wrap{display:flex;flex-direction:column;gap:16px;--mg-success:#2f9e44;--mg-info:#1971c2;--mg-warning:#f08c00;--mg-danger:#e03131;--mg-danger-solid:#c92a2a;--mg-muted:#6b7280;--mg-link:#15803d;--mg-accent:#7c3aed;--mg-surface:#fff;--mg-surface-muted:#f6f8fb;--mg-surface-alt:#f8fafc;--mg-surface-hover:#eef4ff;--mg-control:#fff;--mg-text:#1f2937;--mg-text-soft:#2f3a47;--mg-text-muted:#5f6b7a;--mg-border:#d7dce3;--mg-border-soft:#e6eaf0;--mg-code-bg:#e8edf6;--mg-shadow:0 10px 24px rgba(15,23,42,.08)}
 .mg-wrap{--mg-danger-hover:#fff5f5;--mg-danger-border:#f1b8b8}
@@ -106,44 +106,44 @@ o.cfgvalue = function()
 .mg-table td:nth-child(2){order:1;justify-content:flex-start}
 .mg-table td:nth-child(1){order:2;justify-content:flex-end}
 .mg-table td:nth-child(n+3){order:3;grid-column:1/-1}
-.mg-table td:nth-child(3):before{content:"归属地"}
-.mg-table td:nth-child(4):before{content:"最后请求"}
-.mg-table td:nth-child(5):before{content:"域名"}
-.mg-table td:nth-child(6):before{content:"请求次数"}
+.mg-table td:nth-child(3):before{content:"@@T:Location@@"}
+.mg-table td:nth-child(4):before{content:"@@T:Last request@@"}
+.mg-table td:nth-child(5):before{content:"@@T:Domain@@"}
+.mg-table td:nth-child(6):before{content:"@@T:Requests@@"}
 .mg-table td:before{flex:0 0 auto;color:var(--mg-text-muted)}
 }
 </style>
 
 <div class="mg-wrap">
-<div id="mg-disabled" class="mg-notice" role="status" hidden>MiniGate 尚未启用：勾选上方「启用 MiniGate」，再点击页面底部的「保存并应用」。</div>
+<div id="mg-disabled" class="mg-notice" role="status" hidden>@@T:MiniGate is not enabled yet: enable MiniGate above, then click Save & Apply at the bottom of the page.@@</div>
 <div id="mg" class="mg-status-grid">
 <div id="mg-ddns-card" class="mg-card" style="--accent:var(--mg-success)">
-<div class="mg-card-title">动态 DNS</div>
+<div class="mg-card-title">@@T:Dynamic DNS@@</div>
 <div id="mg-d1" class="mg-card-state">--</div>
 <div id="mg-d2" class="mg-card-body"></div>
 </div>
 <div id="mg-cert-card" class="mg-card" style="--accent:var(--mg-info)">
-<div class="mg-card-title">SSL/TLS 证书</div>
+<div class="mg-card-title">@@T:SSL/TLS Certificate@@</div>
 <div id="mg-a1" class="mg-card-state">--</div>
 <div id="mg-a2" class="mg-card-body"></div>
 </div>
 <div id="mg-proxy-card" class="mg-card" style="--accent:var(--mg-warning)">
-<div class="mg-card-title">反向代理</div>
+<div class="mg-card-title">@@T:Reverse Proxy@@</div>
 <div id="mg-p1" class="mg-card-state">--</div>
 <div id="mg-p2" class="mg-card-body"></div>
 </div>
 </div>
 
 <div id="mg-update" class="mg-panel">
-<div class="mg-panel-head"><div class="mg-panel-title">软件更新</div></div>
+<div class="mg-panel-head"><div class="mg-panel-title">@@T:Software Update@@</div></div>
 <div class="mg-update-body">
 <div class="mg-update-copy">
-<div id="mg-u-version" class="mg-update-version">当前版本 --</div>
-<div id="mg-u-message" class="mg-update-message">正在读取更新状态...</div>
+<div id="mg-u-version" class="mg-update-version">@@T:Current version --@@</div>
+<div id="mg-u-message" class="mg-update-message">@@T:Reading update status...@@</div>
 </div>
 <div class="mg-update-actions">
-<button type="button" id="mg-u-check" class="cbi-button cbi-button-reload" onclick="mgCheckUpdate()">检查更新</button>
-<button type="button" id="mg-u-apply" class="cbi-button cbi-button-apply" onclick="mgApplyUpdate()" style="display:none">一键更新</button>
+<button type="button" id="mg-u-check" class="cbi-button cbi-button-reload" onclick="mgCheckUpdate()">@@T:Check for updates@@</button>
+<button type="button" id="mg-u-apply" class="cbi-button cbi-button-apply" onclick="mgApplyUpdate()" style="display:none">@@T:Update now@@</button>
 </div>
 </div>
 <div class="mg-update-progress"><span id="mg-u-progress"></span></div>
@@ -152,40 +152,40 @@ o.cfgvalue = function()
 <div id="mg-update-modal" class="mg-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="mg-update-modal-title">
 <div class="mg-modal-dialog">
 <div class="mg-modal-head">
-<h3 id="mg-update-modal-title" class="mg-modal-title">本次更新内容</h3>
-<button type="button" class="mg-modal-close" aria-label="关闭更新说明" title="关闭更新说明" onclick="mgCloseUpdateDialog()">&times;</button>
+<h3 id="mg-update-modal-title" class="mg-modal-title">@@T:Update contents@@</h3>
+<button type="button" class="mg-modal-close" aria-label="@@T:Close update notes@@" title="@@T:Close update notes@@" onclick="mgCloseUpdateDialog()">&times;</button>
 </div>
-<div id="mg-update-modal-notes" class="mg-modal-notes" tabindex="0" aria-label="本次更新内容"></div>
+<div id="mg-update-modal-notes" class="mg-modal-notes" tabindex="0" aria-label="@@T:Update contents@@"></div>
 <div class="mg-modal-actions">
-<button type="button" class="cbi-button" onclick="mgCloseUpdateDialog()">取消</button>
-<button type="button" id="mg-update-confirm" class="cbi-button cbi-button-apply" onclick="mgStartUpdate()">确认更新</button>
+<button type="button" class="cbi-button" onclick="mgCloseUpdateDialog()">@@T:Cancel@@</button>
+<button type="button" id="mg-update-confirm" class="cbi-button cbi-button-apply" onclick="mgStartUpdate()">@@T:Confirm update@@</button>
 </div>
 </div>
 </div>
 
 <div id="mg-visitors" class="mg-panel">
 <div class="mg-panel-head">
-<div class="mg-panel-title">访问记录 <span id="mg-v-count" class="mg-count"></span></div>
-<label class="mg-limit-label">显示
+<div class="mg-panel-title">@@T:Access Records@@ <span id="mg-v-count" class="mg-count"></span></div>
+<label class="mg-limit-label">@@T:Entries shown@@
 <select id="mg-v-limit" class="mg-select">
 <option value="5" selected>5</option>
 <option value="20">20</option>
 <option value="50">50</option>
-</select>条</label>
+</select></label>
 </div>
-<div class="mg-request-detail" style="padding:10px 16px">包含被拦截的请求；结果对应最后一次请求，次数为最近日志内按 IP 汇总。已转发不代表已登录。</div>
-<div id="mg-v-list" class="mg-table-wrap"><div class="mg-empty">加载中...</div></div>
+<div class="mg-request-detail" style="padding:10px 16px">@@T:Blocked requests are included. The result reflects the most recent request, and counts are grouped by IP in recent logs. Forwarded does not mean logged in.@@</div>
+<div id="mg-v-list" class="mg-table-wrap"><div class="mg-empty">@@T:Loading...@@</div></div>
 </div>
 
 <div id="mg-danger" class="mg-panel">
-<div class="mg-panel-head"><div class="mg-panel-title">危险操作</div></div>
+<div class="mg-panel-head"><div class="mg-panel-title">@@T:Danger Zone@@</div></div>
 <div class="mg-update-body">
 <div class="mg-update-copy">
-<div class="mg-update-version">卸载 MiniGate</div>
-<div class="mg-update-message">停止所有服务并移除程序；卸载时可选择是否保留配置、证书和封禁记录。</div>
+<div class="mg-update-version">@@T:Uninstall MiniGate@@</div>
+<div class="mg-update-message">@@T:Stop all services and remove the program. You can choose whether to keep configuration, certificates and ban records during uninstallation.@@</div>
 </div>
 <div class="mg-update-actions">
-<button type="button" id="mg-uninstall-open" class="cbi-button mg-uninstall-trigger" onclick="mgOpenUninstallDialog()">卸载</button>
+<button type="button" id="mg-uninstall-open" class="cbi-button mg-uninstall-trigger" onclick="mgOpenUninstallDialog()">@@T:Uninstall@@</button>
 </div>
 </div>
 </div>
@@ -193,22 +193,22 @@ o.cfgvalue = function()
 <div id="mg-uninstall-modal" class="mg-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="mg-uninstall-modal-title">
 <div class="mg-modal-dialog">
 <div class="mg-modal-head">
-<h3 id="mg-uninstall-modal-title" class="mg-modal-title">卸载 MiniGate</h3>
-<button type="button" id="mg-uninstall-close" class="mg-modal-close" aria-label="关闭卸载确认" title="关闭卸载确认" onclick="mgCloseUninstallDialog()">&times;</button>
+<h3 id="mg-uninstall-modal-title" class="mg-modal-title">@@T:Uninstall MiniGate@@</h3>
+<button type="button" id="mg-uninstall-close" class="mg-modal-close" aria-label="@@T:Close uninstall confirmation@@" title="@@T:Close uninstall confirmation@@" onclick="mgCloseUninstallDialog()">&times;</button>
 </div>
 <div class="mg-uninstall-body">
-<p>卸载会停止动态 DNS、证书续期、反向代理和登录防护，并移除 MiniGate 的程序及 LuCI 页面。</p>
-<div class="mg-uninstall-warning">由 MiniGate 提供的公网访问会立即中断。</div>
+<p>@@T:Uninstallation stops dynamic DNS, certificate renewal, reverse proxy and login protection, and removes the MiniGate program and LuCI pages.@@</p>
+<div class="mg-uninstall-warning">@@T:Public access provided by MiniGate will be interrupted immediately.@@</div>
 <label class="mg-uninstall-choice" for="mg-uninstall-purge">
 <input type="checkbox" id="mg-uninstall-purge" onchange="mgUpdateUninstallChoice()">
-<span>同时删除配置、证书、封禁记录和日志</span>
+<span>@@T:Also delete configuration, certificates, ban records and logs@@</span>
 </label>
-<p id="mg-uninstall-detail" class="mg-uninstall-detail">默认保留这些数据，方便以后重新安装。</p>
+<p id="mg-uninstall-detail" class="mg-uninstall-detail">@@T:This data is kept by default to make reinstallation easier later.@@</p>
 <div id="mg-uninstall-status" class="mg-uninstall-status" role="status" aria-live="polite"></div>
 </div>
 <div class="mg-modal-actions">
-<button type="button" id="mg-uninstall-cancel" class="cbi-button" onclick="mgCloseUninstallDialog()">取消</button>
-<button type="button" id="mg-uninstall-confirm" class="cbi-button mg-danger-button" onclick="mgStartUninstall()">确认卸载</button>
+<button type="button" id="mg-uninstall-cancel" class="cbi-button" onclick="mgCloseUninstallDialog()">@@T:Cancel@@</button>
+<button type="button" id="mg-uninstall-confirm" class="cbi-button mg-danger-button" onclick="mgStartUninstall()">@@T:Confirm uninstall@@</button>
 </div>
 </div>
 </div>
@@ -240,6 +240,8 @@ function mgList(value){
     return value&&typeof value==='object'&&Object.keys(value).length===0?[]:null;
 }
 
+function mgFmt(s){var a=[].slice.call(arguments,1);return s.replace(/%[sd]/g,function(){return a.shift()})}
+
 function escHtml(s){
     return String(s||'').replace(/[&<>"']/g,function(c){
         return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
@@ -266,7 +268,7 @@ function queryGeo(ip,cb){
     }
     _geoPending[ip]=[cb];
     mgGet(']] .. gu .. [[',{ip:ip},function(x,d){
-        var loc=(d&&d.geo)?d.geo:'未知';
+        var loc=(d&&d.geo)?d.geo:'@@T:Unknown@@';
         var list=_geoPending[ip]||[];
         delete _geoPending[ip];
         if(d&&d.geo)_geoCache[ip]=loc;
@@ -275,7 +277,7 @@ function queryGeo(ip,cb){
 }
 
 function mgGeoHtml(loc){
-    return loc?'<span style="font-size:11px">'+escHtml(loc)+'</span>':'<span style="color:'+mgColor('muted')+'">查询中...</span>';
+    return loc?'<span style="font-size:11px">'+escHtml(loc)+'</span>':'<span style="color:'+mgColor('muted')+'">@@T:Querying...@@</span>';
 }
 
 function loadVisitors(force){
@@ -289,33 +291,33 @@ function loadVisitors(force){
         var ct=document.getElementById('mg-v-count');
         var visitors=mgList(d&&d.visitors);
         if(!visitors){
-            if(!el.querySelector('table'))el.innerHTML='<div class="mg-empty">访问记录读取失败，稍后自动重试</div>';
+            if(!el.querySelector('table'))el.innerHTML='<div class="mg-empty">@@T:Failed to read access records, retrying automatically@@</div>';
             return;
         }
         var gen=++_visitorGen;
         if(visitors.length===0){
-            el.innerHTML='<div class="mg-empty">暂无访问记录</div>';
+            el.innerHTML='<div class="mg-empty">@@T:No access records yet@@</div>';
             ct.textContent='';
             return;
         }
-        ct.textContent='('+visitors.length+' 个IP)';
+        ct.textContent=mgFmt('@@T:(%s IPs)@@',visitors.length);
         var h='<table class="mg-table">';
-        h+='<thead><tr><th>最近结果</th><th>IP 地址</th><th>归属地</th><th>最后请求</th><th>域名</th><th>请求次数</th></tr></thead><tbody>';
+        h+='<thead><tr><th>@@T:Latest result@@</th><th>@@T:IP Address@@</th><th>@@T:Location@@</th><th>@@T:Last request@@</th><th>@@T:Domain@@</th><th>@@T:Requests@@</th></tr></thead><tbody>';
         for(var i=0;i<visitors.length;i++){
             var v=visitors[i];
-            var outcomes={blocked:['已拦截','danger'],forwarded:['已转发','success'],responded:['已响应','info'],error:['请求失败','warning']};
-            var outcome=outcomes[v.outcome]||['结果未知','muted'];
-            var status=typeof v.status==='number'?('HTTP '+v.status):'无状态码';
-            var activity=typeof v.recent==='boolean'?(v.recent?'近5分钟有请求':'5分钟内无新请求'):'请求时间未知';
+            var outcomes={blocked:['@@T:Blocked@@','danger'],forwarded:['@@T:Forwarded@@','success'],responded:['@@T:Responded@@','info'],error:['@@T:Request failed@@','warning']};
+            var outcome=outcomes[v.outcome]||['@@T:Unknown result@@','muted'];
+            var status=typeof v.status==='number'?('HTTP '+v.status):'@@T:No status code@@';
+            var activity=typeof v.recent==='boolean'?(v.recent?'@@T:Requests in the last 5 minutes@@':'@@T:No new requests in the last 5 minutes@@'):'@@T:Request time unknown@@';
             h+='<tr>';
             h+='<td><div class="mg-request-result"><span class="mg-status" style="color:'+mgColor(outcome[1])+'">'+outcome[0]+'</span><span class="mg-request-detail">'+escHtml(status)+'</span></div></td>';
             h+='<td><code class="mg-ip">'+escHtml(v.ip)+'</code></td>';
             h+='<td id="geo-'+i+'">'+mgGeoHtml(_geoCache[v.ip])+'</td>';
             h+='<td style="white-space:nowrap"><div class="mg-request-result"><span>'+escHtml(fmtT(v.last_time))+'</span><span class="mg-request-detail">'+activity+'</span></div></td>';
             h+='<td>'+escHtml(v.domain)+'</td>';
-            h+='<td><div class="mg-request-result"><span>总计 '+escHtml(String(v.count))+'</span>';
+            h+='<td><div class="mg-request-result"><span>'+escHtml(mgFmt('@@T:Total %s@@',v.count))+'</span>';
             if(typeof v.blocked_count==='number'&&typeof v.forwarded_count==='number'&&typeof v.other_count==='number'){
-                h+='<span class="mg-request-detail">拦截 '+escHtml(String(v.blocked_count))+' · 转发 '+escHtml(String(v.forwarded_count))+' · 其他 '+escHtml(String(v.other_count))+'</span>';
+                h+='<span class="mg-request-detail">'+escHtml(mgFmt('@@T:Blocked %s; forwarded %s; other %s@@',v.blocked_count,v.forwarded_count,v.other_count))+'</span>';
             }
             h+='</div></td>';
             h+='</tr>';
@@ -378,9 +380,9 @@ function mgCloseUninstallDialog(){
 function mgUpdateUninstallChoice(){
     var purge=document.getElementById('mg-uninstall-purge').checked;
     document.getElementById('mg-uninstall-detail').textContent=purge
-        ?'配置、证书、封禁记录和日志将一并删除，无法恢复。'
-        :'默认保留这些数据，方便以后重新安装。';
-    document.getElementById('mg-uninstall-confirm').textContent=purge?'彻底卸载':'确认卸载';
+        ?'@@T:Configuration, certificates, ban records and logs will be deleted together and cannot be recovered.@@'
+        :'@@T:This data is kept by default to make reinstallation easier later.@@';
+    document.getElementById('mg-uninstall-confirm').textContent=purge?'@@T:Uninstall completely@@':'@@T:Confirm uninstall@@';
 }
 
 function mgStartUninstall(){
@@ -393,7 +395,7 @@ function mgStartUninstall(){
     document.getElementById('mg-uninstall-purge').disabled=true;
     document.getElementById('mg-uninstall-cancel').disabled=true;
     document.getElementById('mg-uninstall-close').disabled=true;
-    status.textContent='正在启动卸载任务...';
+    status.textContent='@@T:Starting uninstall task...@@';
     XHR.post(']] .. du .. [[',{confirm:'uninstall-minigate',purge:purge},function(x,d){
         if(!d||!d.success){
             _uninstallStarting=false;
@@ -401,11 +403,11 @@ function mgStartUninstall(){
             document.getElementById('mg-uninstall-purge').disabled=false;
             document.getElementById('mg-uninstall-cancel').disabled=false;
             document.getElementById('mg-uninstall-close').disabled=false;
-            status.textContent=(d&&d.message)||'无法启动卸载任务';
+            status.textContent=(d&&d.message)||'@@T:Unable to start uninstall task@@';
             return;
         }
-        confirm.textContent='卸载中...';
-        status.textContent='正在移除 MiniGate，完成后将返回服务页面。';
+        confirm.textContent='@@T:Uninstalling...@@';
+        status.textContent='@@T:Removing MiniGate. You will return to the services page when finished.@@';
         setTimeout(function(){location.href=']] .. services_url .. [[';},3000);
     });
 }
@@ -419,7 +421,7 @@ function mgRenderUpdate(d){
     var apply=document.getElementById('mg-u-apply');
     var progress=document.getElementById('mg-u-progress');
     var current=d.current||'--';
-    version.textContent='当前版本 '+current+(d.latest?' · 最新版本 '+d.latest:'');
+    version.textContent=d.latest?mgFmt('@@T:Current version %s · Latest version %s@@',current,d.latest):mgFmt('@@T:Current version %s@@',current);
     message.textContent=d.message||'--';
     message.style.color=d.success===false?mgColor('danger'):(d.status=='success'?mgColor('success'):mgColor('muted'));
     progress.style.width=Math.max(0,Math.min(100,Number(d.progress)||0))+'%';
@@ -456,20 +458,20 @@ function mgLoadUpdate(){
 function mgCheckUpdate(){
     var check=document.getElementById('mg-u-check');
     check.disabled=true;
-    document.getElementById('mg-u-message').textContent='正在连接 GitHub...';
+    document.getElementById('mg-u-message').textContent='@@T:Connecting to GitHub...@@';
     mgGet(']] .. cu .. [[',null,function(x,d){
         check.disabled=false;
-        mgRenderUpdate(d||{success:false,message:'检查失败，请稍后重试'});
+        mgRenderUpdate(d||{success:false,message:'@@T:Check failed; try again later@@'});
     });
 }
 
 function mgAutoCheckUpdate(){
     var check=document.getElementById('mg-u-check');
     check.disabled=true;
-    document.getElementById('mg-u-message').textContent='正在自动检查更新...';
+    document.getElementById('mg-u-message').textContent='@@T:Automatically checking for updates...@@';
     mgGet(']] .. xu .. [[',null,function(x,d){
         check.disabled=false;
-        mgRenderUpdate(d||{success:false,message:'自动检查失败，可稍后手动重试'});
+        mgRenderUpdate(d||{success:false,message:'@@T:Automatic check failed; try manually later@@'});
     });
 }
 
@@ -480,8 +482,8 @@ function mgApplyUpdate(){
     var notes=document.getElementById('mg-update-modal-notes');
     _updateDialogOpener=document.getElementById('mg-u-apply');
     _confirmedUpdate=_latestUpdate;
-    title.textContent=_latestUpdate.release_title||('更新到 v'+(_latestUpdate.latest||''));
-    notes.textContent=_latestUpdate.release_notes||'GitHub Release 未提供本次更新说明。';
+    title.textContent=_latestUpdate.release_title||mgFmt('@@T:Update to v%s@@',(_latestUpdate.latest||''));
+    notes.textContent=_latestUpdate.release_notes||'@@T:GitHub Release did not provide notes for this update.@@';
     modal.className='mg-modal is-open';
     modal.setAttribute('aria-hidden','false');
     _bodyOverflow=document.body.style.overflow;
@@ -506,12 +508,12 @@ function mgStartUpdate(){
     var apply=document.getElementById('mg-u-apply');
     apply.disabled=true;
     document.getElementById('mg-u-check').disabled=true;
-    document.getElementById('mg-u-message').textContent='正在启动更新任务...';
+    document.getElementById('mg-u-message').textContent='@@T:Starting update task...@@';
     XHR.post(']] .. iu .. [[',{version:confirmed.latest},function(x,d){
         _updateStarting=false;
         if(!d||!d.success){
             confirmed.success=false;
-            confirmed.message=(d&&d.message)||'无法启动更新任务';
+            confirmed.message=(d&&d.message)||'@@T:Unable to start update task@@';
             mgRenderUpdate(confirmed);
             return;
         }
@@ -567,7 +569,7 @@ function mgLoadStatus(){
         _statusLoading=false;
         if(!d){
             if(!_statusLoaded){
-                var failed='<span style="color:'+mgColor('danger')+'">读取失败</span>';
+                var failed='<span style="color:'+mgColor('danger')+'">@@T:Read failed@@</span>';
                 document.getElementById('mg-d1').innerHTML=failed;
                 document.getElementById('mg-a1').innerHTML=failed;
                 document.getElementById('mg-p1').innerHTML=failed;
@@ -579,7 +581,7 @@ function mgLoadStatus(){
     });
 }
 
-var MG_DDNS_STATE={ok:['\u2713 正常','success'],partial:['\u26a0 部分成功','warning'],error:['\u26a0 异常','danger'],stopped:['已停止','muted'],unknown:['未同步','muted'],disabled:['未启用','muted']};
+var MG_DDNS_STATE={ok:['@@T:Normal@@','success'],partial:['@@T:Partially successful@@','warning'],error:['@@T:Error@@','danger'],stopped:['@@T:Stopped@@','muted'],unknown:['@@T:Not synchronized@@','muted'],disabled:['@@T:Disabled@@','muted']};
 
 function mgStateHtml(label,color){
     return '<span style="color:'+mgColor(color)+'">'+escHtml(label)+'</span>';
@@ -594,7 +596,7 @@ function mgRenderDdns(d){
     var card=document.getElementById('mg-ddns-card');
     var list=mgList(d.ddns_list)||[];
     if(!list.length){
-        d1.innerHTML=mgStateHtml('未配置','muted');d2.textContent='';
+        d1.innerHTML=mgStateHtml('@@T:Not configured@@','muted');d2.textContent='';
         card.style.setProperty('--accent',mgColor('muted'));
         return;
     }
@@ -608,7 +610,7 @@ function mgRenderDdns(d){
         var ips=[e.last_ip?'A '+e.last_ip:'',e.last_ip6?'AAAA '+e.last_ip6:''].filter(Boolean).join(' · ');
         h+='<div class="mg-row">'+mgDot(st[1])+'<strong>'+escHtml(e.domain||'--')+'</strong>'+(ips?'<span class="mg-sub">'+escHtml(ips)+'</span>':'')+'</div>';
         if(e.status_msg&&(e.status=='error'||e.status=='partial'))h+='<div class="mg-'+(e.status=='error'?'danger':'warn')+'-text">'+escHtml(e.status_msg)+'</div>';
-        if(e.last_update||e.next_sync)h+='<div class="mg-sub">'+escHtml((e.last_update?'更新 '+e.last_update:'')+(e.next_sync?' · 下次 '+e.next_sync:''))+'</div>';
+        if(e.last_update||e.next_sync){var parts=[];if(e.last_update)parts.push(mgFmt('@@T:Updated %s@@',e.last_update));if(e.next_sync)parts.push(mgFmt('@@T:Next %s@@',e.next_sync));h+='<div class="mg-sub">'+escHtml(parts.join(' · '))+'</div>';}
     }
     d2.innerHTML=h;
 }
@@ -616,8 +618,8 @@ function mgRenderDdns(d){
 function mgCertLine(c){
     var left=typeof c.days_left==='number'?c.days_left:null;
     var color=left===null?'muted':(left<0?'danger':(left<14||c.staging?'warning':'success'));
-    var when=c.expires_date?('到期 '+c.expires_date+(left===null?'':(left<0?'（已过期）':'（剩 '+left+' 天）'))):'到期时间未知';
-    return '<div class="mg-row">'+mgDot(color)+'<strong>'+escHtml(c.domain)+'</strong><span class="mg-sub">'+escHtml(when)+'</span>'+(c.staging?'<span class="mg-warn-text">测试证书，浏览器不信任</span>':'')+'</div>';
+    var when;if(c.expires_date){if(left===null)when=mgFmt('@@T:Expires %s@@',c.expires_date);else if(left<0)when=mgFmt('@@T:Expires %s (expired)@@',c.expires_date);else when=mgFmt('@@T:Expires %s (%s days left)@@',c.expires_date,left);}else when='@@T:Expiration time unknown@@';
+    return '<div class="mg-row">'+mgDot(color)+'<strong>'+escHtml(c.domain)+'</strong><span class="mg-sub">'+escHtml(when)+'</span>'+(c.staging?'<span class="mg-warn-text">@@T:Staging certificate; not trusted by browsers@@</span>':'')+'</div>';
 }
 
 function mgRenderCerts(d){
@@ -634,17 +636,17 @@ function mgRenderCerts(d){
             else if(typeof left==='number'&&left<14)soon=true;
             if(certs[i].staging)staging=true;
         }
-        if(expired){label='\u26a0 有证书已过期';color='danger';}
-        else if(soon){label='\u26a0 即将到期';color='warning';}
-        else if(staging){label='\u26a0 测试证书';color='warning';}
-        else{label='\u2713 有效';color='success';}
-    }else if(acme.enabled=='1'){label='暂无证书';color='muted';}
-    else{label='未启用';color='muted';}
+        if(expired){label='@@T:A certificate has expired@@';color='danger';}
+        else if(soon){label='@@T:Expiring soon@@';color='warning';}
+        else if(staging){label='@@T:Staging certificate@@';color='warning';}
+        else{label='@@T:Valid@@';color='success';}
+    }else if(acme.enabled=='1'){label='@@T:No certificates yet@@';color='muted';}
+    else{label='@@T:Disabled@@';color='muted';}
     card.style.setProperty('--accent',mgColor(color));
     a1.innerHTML=mgStateHtml(label,color);
     var h='';
     for(var j=0;j<certs.length;j++)h+=mgCertLine(certs[j]);
-    if(acme.result=='error'||acme.result=='partial')h+='<div class="mg-'+(acme.result=='error'?'danger':'warn')+'-text">最近一次签发：'+escHtml(acme.message)+'</div>';
+    if(acme.result=='error'||acme.result=='partial')h+='<div class="mg-'+(acme.result=='error'?'danger':'warn')+'-text">'+escHtml('@@T:Latest issuance:@@')+' '+escHtml(acme.message)+'</div>';
     a2.innerHTML=h;
 }
 
@@ -653,10 +655,10 @@ function mgRenderProxy(d){
     var card=document.getElementById('mg-proxy-card');
     var warnings=mgList(d.proxy_warnings)||[];
     var label,color;
-    if(!d.proxy_running){label='已停止';color='muted';}
-    else if(d.proxy_check=='error'){label='\u26a0 运行中，最近一次配置未生效';color='danger';}
-    else if(warnings.length){label='\u26a0 运行中，有规则未生效';color='warning';}
-    else{label='\u2713 运行中';color='success';}
+    if(!d.proxy_running){label='@@T:Stopped@@';color='muted';}
+    else if(d.proxy_check=='error'){label='@@T:Running; latest configuration did not take effect@@';color='danger';}
+    else if(warnings.length){label='@@T:Running; some rules did not take effect@@';color='warning';}
+    else{label='@@T:Running@@';color='success';}
     card.style.setProperty('--accent',mgColor(color));
     p1.innerHTML=mgStateHtml(label,color);
     var h='';
@@ -667,7 +669,7 @@ function mgRenderProxy(d){
         var v6tag=r.ipv6_listen=='1'?' <span class="mg-sub" style="font-size:10px">[IPv6]</span>':'';
         h+='<div><a class="mg-link" href="'+escHtml(url)+'" target="_blank" rel="noopener noreferrer">'+escHtml(url)+'</a>'+v6tag+' \u2192 '+escHtml(r.target)+'</div>';
     }
-    if(!rules.length&&d.proxy_running)h='Nginx 运行中，暂无代理规则';
+    if(!rules.length&&d.proxy_running)h='@@T:Nginx is running; no proxy rules yet@@';
     if(d.proxy_check=='error'&&d.proxy_message)h+='<div class="mg-danger-text">'+escHtml(d.proxy_message)+'</div>';
     for(var k=0;k<warnings.length;k++)h+='<div class="mg-warn-text">'+escHtml(warnings[k])+'</div>';
     p2.innerHTML=h;
@@ -693,6 +695,103 @@ document.addEventListener('visibilitychange',function(){
 });
 mgAutoCheckUpdate();
 </script>
-]] end
+]]
+local translations = {
+    ["@@T:Location@@"] = translate("Location"),
+    ["@@T:Last request@@"] = translate("Last request"),
+    ["@@T:Domain@@"] = translate("Domain"),
+    ["@@T:Requests@@"] = translate("Requests"),
+    ["@@T:MiniGate is not enabled yet: enable MiniGate above, then click Save & Apply at the bottom of the page.@@"] = translate("MiniGate is not enabled yet: enable MiniGate above, then click Save & Apply at the bottom of the page."),
+    ["@@T:Dynamic DNS@@"] = translate("Dynamic DNS"),
+    ["@@T:SSL/TLS Certificate@@"] = translate("SSL/TLS Certificate"),
+    ["@@T:Reverse Proxy@@"] = translate("Reverse Proxy"),
+    ["@@T:Software Update@@"] = translate("Software Update"),
+    ["@@T:Current version --@@"] = translate("Current version --"),
+    ["@@T:Reading update status...@@"] = translate("Reading update status..."),
+    ["@@T:Check for updates@@"] = translate("Check for updates"),
+    ["@@T:Update now@@"] = translate("Update now"),
+    ["@@T:Update contents@@"] = translate("Update contents"),
+    ["@@T:Close update notes@@"] = translate("Close update notes"),
+    ["@@T:Cancel@@"] = translate("Cancel"),
+    ["@@T:Confirm update@@"] = translate("Confirm update"),
+    ["@@T:Access Records@@"] = translate("Access Records"),
+    ["@@T:Entries shown@@"] = translate("Entries shown"),
+    ["@@T:Blocked requests are included. The result reflects the most recent request, and counts are grouped by IP in recent logs. Forwarded does not mean logged in.@@"] = translate("Blocked requests are included. The result reflects the most recent request, and counts are grouped by IP in recent logs. Forwarded does not mean logged in."),
+    ["@@T:Loading...@@"] = translate("Loading..."),
+    ["@@T:Danger Zone@@"] = translate("Danger Zone"),
+    ["@@T:Uninstall MiniGate@@"] = translate("Uninstall MiniGate"),
+    ["@@T:Stop all services and remove the program. You can choose whether to keep configuration, certificates and ban records during uninstallation.@@"] = translate("Stop all services and remove the program. You can choose whether to keep configuration, certificates and ban records during uninstallation."),
+    ["@@T:Uninstall@@"] = translate("Uninstall"),
+    ["@@T:Close uninstall confirmation@@"] = translate("Close uninstall confirmation"),
+    ["@@T:Uninstallation stops dynamic DNS, certificate renewal, reverse proxy and login protection, and removes the MiniGate program and LuCI pages.@@"] = translate("Uninstallation stops dynamic DNS, certificate renewal, reverse proxy and login protection, and removes the MiniGate program and LuCI pages."),
+    ["@@T:Public access provided by MiniGate will be interrupted immediately.@@"] = translate("Public access provided by MiniGate will be interrupted immediately."),
+    ["@@T:Also delete configuration, certificates, ban records and logs@@"] = translate("Also delete configuration, certificates, ban records and logs"),
+    ["@@T:This data is kept by default to make reinstallation easier later.@@"] = translate("This data is kept by default to make reinstallation easier later."),
+    ["@@T:Confirm uninstall@@"] = translate("Confirm uninstall"),
+    ["@@T:Unknown@@"] = translate("Unknown"),
+    ["@@T:Querying...@@"] = translate("Querying..."),
+    ["@@T:Failed to read access records, retrying automatically@@"] = translate("Failed to read access records, retrying automatically"),
+    ["@@T:No access records yet@@"] = translate("No access records yet"),
+    ["@@T:(%s IPs)@@"] = translate("(%s IPs)"),
+    ["@@T:Latest result@@"] = translate("Latest result"),
+    ["@@T:IP Address@@"] = translate("IP Address"),
+    ["@@T:Blocked@@"] = translate("Blocked"),
+    ["@@T:Forwarded@@"] = translate("Forwarded"),
+    ["@@T:Responded@@"] = translate("Responded"),
+    ["@@T:Request failed@@"] = translate("Request failed"),
+    ["@@T:Unknown result@@"] = translate("Unknown result"),
+    ["@@T:No status code@@"] = translate("No status code"),
+    ["@@T:Requests in the last 5 minutes@@"] = translate("Requests in the last 5 minutes"),
+    ["@@T:No new requests in the last 5 minutes@@"] = translate("No new requests in the last 5 minutes"),
+    ["@@T:Request time unknown@@"] = translate("Request time unknown"),
+    ["@@T:Total %s@@"] = translate("Total %s"),
+    ["@@T:Blocked %s; forwarded %s; other %s@@"] = translate("Blocked %s; forwarded %s; other %s"),
+    ["@@T:Configuration, certificates, ban records and logs will be deleted together and cannot be recovered.@@"] = translate("Configuration, certificates, ban records and logs will be deleted together and cannot be recovered."),
+    ["@@T:Uninstall completely@@"] = translate("Uninstall completely"),
+    ["@@T:Starting uninstall task...@@"] = translate("Starting uninstall task..."),
+    ["@@T:Unable to start uninstall task@@"] = translate("Unable to start uninstall task"),
+    ["@@T:Uninstalling...@@"] = translate("Uninstalling..."),
+    ["@@T:Removing MiniGate. You will return to the services page when finished.@@"] = translate("Removing MiniGate. You will return to the services page when finished."),
+    ["@@T:Current version %s · Latest version %s@@"] = translate("Current version %s · Latest version %s"),
+    ["@@T:Current version %s@@"] = translate("Current version %s"),
+    ["@@T:Connecting to GitHub...@@"] = translate("Connecting to GitHub..."),
+    ["@@T:Check failed; try again later@@"] = translate("Check failed; try again later"),
+    ["@@T:Automatically checking for updates...@@"] = translate("Automatically checking for updates..."),
+    ["@@T:Automatic check failed; try manually later@@"] = translate("Automatic check failed; try manually later"),
+    ["@@T:Update to v%s@@"] = translate("Update to v%s"),
+    ["@@T:GitHub Release did not provide notes for this update.@@"] = translate("GitHub Release did not provide notes for this update."),
+    ["@@T:Starting update task...@@"] = translate("Starting update task..."),
+    ["@@T:Unable to start update task@@"] = translate("Unable to start update task"),
+    ["@@T:Read failed@@"] = translate("Read failed"),
+    ["@@T:Normal@@"] = translate("Normal"),
+    ["@@T:Partially successful@@"] = translate("Partially successful"),
+    ["@@T:Error@@"] = translate("Error"),
+    ["@@T:Stopped@@"] = translate("Stopped"),
+    ["@@T:Not synchronized@@"] = translate("Not synchronized"),
+    ["@@T:Disabled@@"] = translate("Disabled"),
+    ["@@T:Not configured@@"] = translate("Not configured"),
+    ["@@T:Updated %s@@"] = translate("Updated %s"),
+    ["@@T:Next %s@@"] = translate("Next %s"),
+    ["@@T:Expires %s@@"] = translate("Expires %s"),
+    ["@@T:Expires %s (expired)@@"] = translate("Expires %s (expired)"),
+    ["@@T:Expires %s (%s days left)@@"] = translate("Expires %s (%s days left)"),
+    ["@@T:Expiration time unknown@@"] = translate("Expiration time unknown"),
+    ["@@T:Staging certificate; not trusted by browsers@@"] = translate("Staging certificate; not trusted by browsers"),
+    ["@@T:A certificate has expired@@"] = translate("A certificate has expired"),
+    ["@@T:Expiring soon@@"] = translate("Expiring soon"),
+    ["@@T:Staging certificate@@"] = translate("Staging certificate"),
+    ["@@T:Valid@@"] = translate("Valid"),
+    ["@@T:No certificates yet@@"] = translate("No certificates yet"),
+    ["@@T:Latest issuance:@@"] = translate("Latest issuance:"),
+    ["@@T:Running; latest configuration did not take effect@@"] = translate("Running; latest configuration did not take effect"),
+    ["@@T:Running; some rules did not take effect@@"] = translate("Running; some rules did not take effect"),
+    ["@@T:Running@@"] = translate("Running"),
+    ["@@T:Nginx is running; no proxy rules yet@@"] = translate("Nginx is running; no proxy rules yet"),
+
+}
+return (html:gsub("@@T:.-@@", function(token)
+    return translations[token] or token
+end))
+end
 
 return m

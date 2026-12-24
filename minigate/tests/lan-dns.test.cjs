@@ -166,7 +166,7 @@ test('proxy.sh stop removes the LAN hosts file', () => {
 test('LuCI exposes the toggle and an optional IPv4 address, disabled by default', () => {
     const page = fs.readFileSync(path.join(root, 'luasrc/model/cbi/minigate/proxy.lua'), 'utf8');
     const config = fs.readFileSync(path.join(root, 'root/etc/config/minigate'), 'utf8');
-    assert.match(page, /s:option\(Flag, "lan_dns", "启用局域网直连解析"\)\no\.default = "0"/);
+    assert.match(page, /s:option\(Flag, "lan_dns", translate\("Enable LAN direct resolution"\)\)\no\.default = "0"/);
     assert.match(page, /s:option\(Value, "lan_ip",[^\n]*\)\no\.datatype = "ip4addr"/);
     assert.match(page, /o:depends\("lan_dns", "1"\)/);
     assert.match(config, /option lan_dns '0'/);

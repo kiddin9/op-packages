@@ -5,7 +5,7 @@ set -eu
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-REPOSITORY="tpxcer/minigate"
+REPOSITORY="tpxcer/MiniGate"
 LATEST_ROOT="https://github.com/${REPOSITORY}/releases/latest/download"
 TMP_DIR=""
 SOURCE_NAME=""
@@ -14,11 +14,11 @@ EXPECTED_HASH=""
 DOWNLOADER=""
 
 info() {
-    printf '[minigate] %s\n' "$*"
+    printf '[MiniGate] %s\n' "$*"
 }
 
 die() {
-    printf '[minigate] 安装失败：%s\n' "$*" >&2
+    printf '[MiniGate] 安装失败：%s\n' "$*" >&2
     exit 1
 }
 
@@ -117,8 +117,8 @@ download_release() {
         sums_after="$TMP_DIR/SHA256SUMS.after"
 
         fetch_to_file "$LATEST_ROOT/SHA256SUMS" "$sums_before" || die "无法下载 SHA256SUMS"
-        read_release "$sums_before" || die "SHA256SUMS 中没有唯一、有效的 minigate 源码包"
-        info "正在下载 minigate v${RELEASE_VERSION}"
+        read_release "$sums_before" || die "SHA256SUMS 中没有唯一、有效的 MiniGate 源码包"
+        info "正在下载 MiniGate v${RELEASE_VERSION}"
         fetch_to_file "$LATEST_ROOT/$SOURCE_NAME" "$TMP_DIR/$SOURCE_NAME" || die "无法下载 $SOURCE_NAME"
         fetch_to_file "$LATEST_ROOT/SHA256SUMS" "$sums_after" || die "无法再次确认 SHA256SUMS"
 
@@ -156,7 +156,7 @@ main() {
 
     /bin/sh "$TMP_DIR/source/install.sh"
     restart_luci
-    info "minigate v${RELEASE_VERSION} 安装完成"
+    info "MiniGate v${RELEASE_VERSION} 安装完成"
 }
 
 main "$@"

@@ -4,6 +4,8 @@
 	for code in tostring(self:cfgvalue(section) or self.default or ""):gmatch("%S+") do selected[code] = true end
 	local names = {}
 	for i, key in ipairs(self.keylist) do names[key] = self.vallist[i] end
+	local t_remove = translate("Remove %s")
+	local t_selected = translate("Selected: %s")
 %>
 <div class="mgx-region" id="<%=cbid%>.region">
 	<div class="mgx-region-field" role="button" tabindex="0" aria-expanded="false" aria-controls="<%=cbid%>.panel">
@@ -13,8 +15,8 @@
 	</div>
 	<div class="mgx-region-panel" id="<%=cbid%>.panel" hidden="hidden">
 		<div class="mgx-region-tools">
-			<input type="text" class="cbi-input-text mgx-region-search" placeholder="搜索地区，如 川、重庆、西南" aria-label="搜索地区" />
-			<button type="button" class="cbi-button mgx-region-clear">清空</button>
+			<input type="text" class="cbi-input-text mgx-region-search" placeholder="<%:Search by region or group%>" aria-label="<%:Search regions%>" />
+			<button type="button" class="cbi-button mgx-region-clear"><%:Clear%></button>
 		</div>
 		<% for _, group in ipairs(self.groups) do if #group[2] > 0 then %>
 		<div class="mgx-region-group" data-group="<%=pcdata(group[1])%>">
@@ -26,7 +28,7 @@
 			</div>
 		</div>
 		<% end end %>
-		<div class="mgx-region-empty mgx-muted" hidden="hidden">没有匹配的地区</div>
+		<div class="mgx-region-empty mgx-muted" hidden="hidden"><%:No matching regions%></div>
 	</div>
 </div>
 <script type="text/javascript">
@@ -36,6 +38,7 @@
 	var field=root.querySelector('.mgx-region-field'),panel=root.querySelector('.mgx-region-panel');
 	var chips=root.querySelector('.mgx-region-chips'),count=root.querySelector('.mgx-region-count');
 	var boxes=root.querySelectorAll('input[type=checkbox]');
+	function mgxRegionFmt(s,v){return s.replace('%s',v)}
 	function render(){
 		chips.textContent='';
 		var n=0;
@@ -47,7 +50,7 @@
 			chip.appendChild(document.createTextNode(boxes[i].parentNode.getAttribute('data-name')));
 			remove.type='button';
 			remove.className='mgx-region-remove';
-			remove.setAttribute('aria-label','移除'+boxes[i].parentNode.getAttribute('data-name'));
+			remove.setAttribute('aria-label',mgxRegionFmt('<%=t_remove%>',boxes[i].parentNode.getAttribute('data-name')));
 			remove.textContent='×';
 			remove.onclick=(function(box){return function(e){e.stopPropagation();box.checked=false;render();};})(boxes[i]);
 			chip.appendChild(remove);
@@ -56,10 +59,10 @@
 		if(!n){
 			var hint=document.createElement('span');
 			hint.className='mgx-err';
-			hint.textContent='请至少选择一个地区';
+			hint.textContent='<%=translate("Select at least one allowed region")%>';
 			chips.appendChild(hint);
 		}
-		count.textContent='已选 '+n+' 个';
+		count.textContent=mgxRegionFmt('<%=t_selected%>',n);
 	}
 	function toggle(open){
 		if(open===undefined)open=panel.hidden;

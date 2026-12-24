@@ -18,6 +18,7 @@ function config(body, { enabled = '1', regions = '510000', directory = geoDir } 
     const command = `
         export MINIGATE_PROXY_LIBRARY_ONLY=1
         export MINIGATE_NGINX_CONF=${quote(path.join(dir, 'main.conf'))}
+        export MINIGATE_NGINX_LIB_DIR=${quote(path.join(dir, 'var/lib/nginx'))}
         export MINIGATE_SITES_DIR=${quote(path.join(dir, 'sites'))}
         export MINIGATE_STREAMS_DIR=${quote(path.join(dir, 'streams'))}
         export MINIGATE_MIME_TYPES=${quote(path.join(dir, 'mime.types'))}

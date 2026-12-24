@@ -9,6 +9,8 @@ PID_FILE="${MINIGATE_PID_FILE:-/var/run/minigate-nginx.pid}"
 NGINX_ERROR_LOG="${MINIGATE_NGINX_ERROR_LOG:-/var/log/minigate-nginx-error.log}"
 ACCESS_LOG="${MINIGATE_ACCESS_LOG:-/var/log/minigate-access.log}"
 SOCKET_DIR="${MINIGATE_SOCKET_DIR:-/var/run/minigate}"
+# OpenWrt 重启后 /var 可能被清空，nginx -t 和直接启动都需要临时目录的父目录。
+NGINX_LIB_DIR="${MINIGATE_NGINX_LIB_DIR:-/var/lib/nginx}"
 STREAM_MODULE="${MINIGATE_STREAM_MODULE:-/usr/lib/nginx/modules/ngx_stream_module.so}"
 ACCESS_LOG_MAX="${MINIGATE_ACCESS_LOG_MAX:-1048576}"
 # OpenWrt 的 dnsmasq 以 addn-hosts=/tmp/hosts 读取整个目录，收到 SIGHUP 时重新加载
@@ -52,7 +54,7 @@ write_status() {
 generate_main_conf() {
     local http_redirect=$(get_http_redirect)
     local use_stream=0
-    mkdir -p "$(dirname "$NGINX_CONF")" "$SITES_DIR" "$STREAMS_DIR" "$SOCKET_DIR"
+    mkdir -p "$(dirname "$NGINX_CONF")" "$SITES_DIR" "$STREAMS_DIR" "$SOCKET_DIR" "$NGINX_LIB_DIR" || return 1
 
     if [ "$http_redirect" = "1" ] && ls "$STREAMS_DIR"/*.conf >/dev/null 2>&1; then
         use_stream=1
@@ -669,7 +671,7 @@ nginx_pid() {
 
 # 由 procd 启动（前台运行，崩溃后自动拉起）。启动前清掉上次异常退出留下的 socket。
 do_run() {
-    mkdir -p "$SOCKET_DIR"
+    mkdir -p "$SOCKET_DIR" "$NGINX_LIB_DIR" || return 1
     rm -f "$SOCKET_DIR"/*.sock
     exec nginx -c "$NGINX_CONF" -g 'daemon off;'
 }

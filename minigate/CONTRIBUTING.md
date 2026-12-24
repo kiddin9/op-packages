@@ -28,7 +28,7 @@ Before opening a pull request:
 
 ## Releases
 
-Use the Asia/Shanghai publication date as `YYYY.M.D`. The first release on a
+Use the UTC+8 publication date as `YYYY.M.D`. The first release on a
 date has no suffix; further releases use `-1`, `-2`, and so on. Tags start with
 `v`. Never replace an existing release with different code.
 

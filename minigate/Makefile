@@ -1,94 +1,47 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=minigate
-PKG_VERSION:=2026.10.29
-PKG_RELEASE:=10
+PKG_VERSION:=2026.12.24
+PKG_RELEASE:=11
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=MiniGate
 
-include $(INCLUDE_DIR)/package.mk
+LUCI_NAME:=luci-app-minigate
+LUCI_TITLE:=MiniGate (DDNS + ACME + Reverse Proxy + Login Guard)
+LUCI_DEPENDS:=+luci-base +luci-compat +nginx-ssl +nginx-mod-stream +openssl-util +wget +curl +jsonfilter +coreutils-stat +nftables
+LUCI_PKGARCH:=all
+LUCI_URL:=https://github.com/tpxcer/MiniGate
+LUCI_MAINTAINER:=MiniGate
+LUCI_DESCRIPTION:=Lightweight gateway management for OpenWrt: Cloudflare DDNS, \
+  Let's Encrypt SSL certificates, Nginx reverse proxy, and SSH/LuCI brute-force \
+  protection with a LuCI web interface.
+LUCI_MINIFY_LUA:=0
 
-define Package/$(PKG_NAME)
-	SECTION:=luci
-	CATEGORY:=LuCI
-	SUBMENU:=3. Applications
-	TITLE:=LuCI - MiniGate (DDNS + ACME + Reverse Proxy + Login Guard)
-	DEPENDS:=+luci-base +luci-compat +nginx-ssl +nginx-mod-stream +openssl-util +wget +curl +jsonfilter +coreutils-stat +nftables
-	PROVIDES:=luci-app-minigate
-	CONFLICTS:=luci-app-minigate
-	VERSION:=$(if $(CONFIG_USE_APK),$(subst -,-r,$(PKG_VERSION)),$(PKG_VERSION))
-	PKGARCH:=all
-endef
-
-define Package/$(PKG_NAME)/description
-Lightweight gateway management for OpenWrt: Cloudflare DDNS, Let's Encrypt SSL certificates,
-Nginx reverse proxy, and SSH/LuCI brute-force ban (Login Guard) with LuCI web interface.
-endef
+PKG_PROVIDES:=luci-app-minigate
+PKG_PO_VERSION:=$(PKG_VERSION)-r$(PKG_RELEASE)
 
 define Package/$(PKG_NAME)/conffiles
 /etc/config/minigate
 endef
 
-define Build/Compile
-endef
-
-define Package/$(PKG_NAME)/install
-	# LuCI files
-	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/controller
-	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/model/cbi/minigate
-	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/view/minigate
-	$(CP) ./luasrc/controller/minigate.lua $(1)/usr/lib/lua/luci/controller/
-	$(CP) ./luasrc/model/cbi/minigate/*.lua $(1)/usr/lib/lua/luci/model/cbi/minigate/
-	$(CP) ./luasrc/view/minigate/*.htm $(1)/usr/lib/lua/luci/view/minigate/
-
-	# Backend scripts
-	$(INSTALL_DIR) $(1)/usr/lib/minigate
-	$(INSTALL_BIN) ./root/usr/lib/minigate/*.sh $(1)/usr/lib/minigate/
-	$(CP) ./root/usr/lib/minigate/geo $(1)/usr/lib/minigate/
-
-	# Login guard nftables sets and rules, loaded by fw4 on every reload
-	$(INSTALL_DIR) $(1)/usr/share/nftables.d/table-pre
-	$(INSTALL_DIR) $(1)/usr/share/nftables.d/chain-pre/input
-	$(INSTALL_DATA) ./root/usr/share/nftables.d/table-pre/20-minigate-login-guard.nft $(1)/usr/share/nftables.d/table-pre/
-	$(INSTALL_DATA) ./root/usr/share/nftables.d/chain-pre/input/20-minigate-login-guard.nft $(1)/usr/share/nftables.d/chain-pre/input/
-
-	# Config
-	$(INSTALL_DIR) $(1)/etc/config
-	$(CP) ./root/etc/config/minigate $(1)/etc/config/
-
-	# Init script
-	$(INSTALL_DIR) $(1)/etc/init.d
-	$(INSTALL_BIN) ./root/etc/init.d/minigate $(1)/etc/init.d/
-
-	# Data directories
-	$(INSTALL_DIR) $(1)/etc/minigate/acme
-	$(INSTALL_DIR) $(1)/etc/minigate/certs
-	$(INSTALL_DIR) $(1)/etc/minigate/nginx
-	$(INSTALL_DIR) $(1)/etc/minigate/nginx/sites
-	$(INSTALL_DIR) $(1)/etc/minigate/nginx/streams
-	$(INSTALL_DIR) $(1)/etc/minigate/login-guard
-
-	# i18n / translations
-	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n
-	[ ! -f ./po/zh-cn/minigate.po ] || $(STAGING_DIR_HOSTPKG)/bin/po2lmo ./po/zh-cn/minigate.po $(1)/usr/lib/lua/luci/i18n/minigate.zh-cn.lmo
-endef
-
 define Package/$(PKG_NAME)/postinst
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || {
-	chmod +x /etc/init.d/minigate
-	chmod +x /usr/lib/minigate/*.sh
-	/etc/init.d/minigate enable
-	echo "MiniGate installed. Configure at: LuCI → Services → MiniGate"
-}
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+rm -f /tmp/luci-indexcache.*
+rm -rf /tmp/luci-modulecache/
+/etc/init.d/rpcd reload 2>/dev/null
+/etc/init.d/minigate enable 2>/dev/null
+exit 0
 endef
 
 define Package/$(PKG_NAME)/prerm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || {
-	/etc/init.d/minigate stop
-	/etc/init.d/minigate disable
-}
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+/etc/init.d/minigate stop 2>/dev/null
+/etc/init.d/minigate disable 2>/dev/null
+exit 0
 endef
 
-$(eval $(call BuildPackage,$(PKG_NAME)))
+include $(TOPDIR)/feeds/luci/luci.mk
+
+# call BuildPackage - OpenWrt buildroot signature

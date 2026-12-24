@@ -84,7 +84,10 @@ test('fw4 includes declare both ban sets before the input rules that use them', 
     assert.match(tablePre, /set login_banned_v6 \{\n\ttype ipv6_addr\n\tflags timeout\n\}/);
     assert.match(chainPre, /^ip saddr @login_banned_v4 counter drop comment "minigate-login-guard"$/m);
     assert.match(chainPre, /^ip6 saddr @login_banned_v6 counter drop comment "minigate-login-guard"$/m);
-    for (const file of ['Makefile', 'install.sh', 'scripts/build-ipk.sh', 'root/usr/lib/minigate/uninstall.sh']) {
+    const makefile = fs.readFileSync(path.join(root, 'Makefile'), 'utf8');
+    assert.match(makefile, /include \$\(TOPDIR\)\/feeds\/luci\/luci\.mk/);
+    assert.ok(fs.existsSync(path.join(root, 'root/usr/share/nftables.d/chain-pre/input/20-minigate-login-guard.nft')));
+    for (const file of ['install.sh', 'scripts/build-ipk.sh', 'root/usr/lib/minigate/uninstall.sh']) {
         assert.match(fs.readFileSync(path.join(root, file), 'utf8'), /nftables\.d\/chain-pre\/input\/20-minigate-login-guard\.nft/, file);
     }
 });

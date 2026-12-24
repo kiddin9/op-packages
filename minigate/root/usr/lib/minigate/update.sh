@@ -3,8 +3,8 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-CURRENT_VERSION="2026.10.29"
-REPOSITORY="tpxcer/minigate"
+CURRENT_VERSION="2026.12.24"
+REPOSITORY="tpxcer/MiniGate"
 API_URL="https://api.github.com/repos/${REPOSITORY}/releases/latest"
 DOWNLOAD_ROOT="https://github.com/${REPOSITORY}/releases/download"
 STATE_FILE="/tmp/minigate-update-state.json"

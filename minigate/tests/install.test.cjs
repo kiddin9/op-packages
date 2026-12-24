@@ -27,8 +27,10 @@ function shell(body, env = {}) {
 test('online installer is valid POSIX shell and uses the fixed repository', () => {
     const result = spawnSync('/bin/sh', ['-n', installerPath], { encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(source, /^REPOSITORY="tpxcer\/minigate"$/m);
+    assert.match(source, /^REPOSITORY="tpxcer\/MiniGate"$/m);
     assert.match(source, /releases\/latest\/download/);
+    const updater = fs.readFileSync(path.join(root, 'root/usr/lib/minigate/update.sh'), 'utf8');
+    assert.match(updater, /^REPOSITORY="tpxcer\/MiniGate"$/m);
 });
 
 test('source installer skips package installation when a working OpenSSL CLI already exists', () => {
@@ -132,7 +134,7 @@ test('online installer verifies and installs a mocked latest release end to end'
     `, { TEST_SUMS: sumsPath, TEST_ARCHIVE: archivePath, INSTALL_MARKER: markerPath });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(fs.readFileSync(markerPath, 'utf8'), 'installedrestarted');
-    assert.match(result.stdout, new RegExp(`minigate v${currentVersion.replaceAll('.', '\\.')} 安装完成`));
+    assert.match(result.stdout, new RegExp(`MiniGate v${currentVersion.replaceAll('.', '\\.')} 安装完成`));
 });
 
 test('online installer stops before installation when SHA-256 does not match', () => {
@@ -146,7 +148,7 @@ test('online installer stops before installation when SHA-256 does not match', (
 
 test('README exposes the short command and keeps a fixed-version fallback', () => {
     const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
-    assert.match(readme, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/tpxcer\/minigate\/main\/scripts\/install\.sh \| sh/);
+    assert.match(readme, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/tpxcer\/MiniGate\/main\/scripts\/install\.sh \| sh/);
     assert.ok(readme.includes(`releases/download/v${currentVersion}/minigate-v${currentVersion}-src.tar.gz`));
 });
 

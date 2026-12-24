@@ -1,5 +1,8 @@
 module("luci.controller.minigate", package.seeall)
 
+local i18n = require "luci.i18n"
+local translate = i18n.translate
+
 local RUN_DIR = "/var/run/minigate"
 local JOB_DIR = RUN_DIR .. "/jobs"
 local DDNS_STATE_DIR = RUN_DIR .. "/ddns"
@@ -109,12 +112,12 @@ end
 
 function index()
     entry({"admin","services","minigate"}, alias("admin","services","minigate","general"), "MiniGate", 60).dependent=false
-    entry({"admin","services","minigate","general"}, cbi("minigate/general"), "总览", 10)
-    entry({"admin","services","minigate","ddns"}, cbi("minigate/ddns"), "动态DNS", 20)
-    entry({"admin","services","minigate","acme"}, cbi("minigate/acme"), "SSL 证书", 30)
-    entry({"admin","services","minigate","proxy"}, cbi("minigate/proxy"), "反向代理", 40)
-    entry({"admin","services","minigate","login_guard"}, cbi("minigate/login_guard"), "登录防护", 45)
-    entry({"admin","services","minigate","log"}, template("minigate/log"), "日志", 50)
+    entry({"admin","services","minigate","general"}, cbi("minigate/general"), translate("Overview"), 10)
+    entry({"admin","services","minigate","ddns"}, cbi("minigate/ddns"), translate("Dynamic DNS"), 20)
+    entry({"admin","services","minigate","acme"}, cbi("minigate/acme"), translate("SSL Certificate"), 30)
+    entry({"admin","services","minigate","proxy"}, cbi("minigate/proxy"), translate("Reverse Proxy"), 40)
+    entry({"admin","services","minigate","login_guard"}, cbi("minigate/login_guard"), translate("Login Guard"), 45)
+    entry({"admin","services","minigate","log"}, template("minigate/log"), translate("Log"), 50)
     entry({"admin","services","minigate","status"}, call("action_status")).leaf=true
     entry({"admin","services","minigate","get_log"}, call("action_get_log")).leaf=true
     entry({"admin","services","minigate","acme_install"}, post("action_acme_install")).leaf=true
@@ -183,7 +186,7 @@ local function update_response(command)
             available = false,
             running = false,
             success = false,
-            message = "更新服务返回了无效结果"
+            message = translate("Update service returned an invalid result")
         }
     end
 
@@ -223,7 +226,7 @@ function action_update_apply()
 
     if type(version) ~= "string" or #version > 32 or not (
         version:match("^%d+%.%d+%.%d+$") or version:match("^%d+%.%d+%.%d+%-%d+$")) then
-        bad_request("请先查看更新内容并确认版本")
+        bad_request(translate("Please review the update notes and confirm the version first"))
         return
     end
 
@@ -236,7 +239,7 @@ function action_update_apply()
 
     write_json({
         success = ok,
-        message = ok and "更新任务已启动" or "无法启动更新任务"
+        message = ok and translate("Update task started") or translate("Unable to start update task")
     })
 end
 
@@ -248,7 +251,7 @@ function action_uninstall()
     local ok = false
 
     if confirm ~= "uninstall-minigate" or (purge ~= "0" and purge ~= "1") then
-        bad_request("卸载确认无效，请重新操作")
+        bad_request(translate("Invalid uninstall confirmation, please try again"))
         return
     end
 
@@ -261,7 +264,7 @@ function action_uninstall()
 
     write_json({
         success = ok,
-        message = ok and "卸载任务已启动" or "无法启动卸载任务"
+        message = ok and translate("Uninstall task started") or translate("Unable to start uninstall task")
     })
 end
 
@@ -369,10 +372,10 @@ end
 
 local LOG_SOURCES = {
     ddns = {{"DDNS", "/var/log/minigate-ddns.log"}},
-    acme = {{"证书", "/var/log/minigate-acme.log"}},
-    proxy = {{"反代", "/var/log/minigate-proxy.log"}, {"Nginx", "/var/log/minigate-nginx-error.log"}},
-    login_guard = {{"登录防护", "/var/log/minigate-login-guard.log"}},
-    update = {{"更新", "/var/log/minigate-update.log"}}
+    acme = {{translate("Certificate"), "/var/log/minigate-acme.log"}},
+    proxy = {{translate("Proxy"), "/var/log/minigate-proxy.log"}, {"Nginx", "/var/log/minigate-nginx-error.log"}},
+    login_guard = {{translate("Login Guard"), "/var/log/minigate-login-guard.log"}},
+    update = {{translate("Updates"), "/var/log/minigate-update.log"}}
 }
 local LOG_ORDER = {"ddns", "acme", "proxy", "login_guard", "update"}
 
@@ -431,17 +434,17 @@ end
 
 function action_acme_install()
     local ok = start_job("acme", "/bin/sh /usr/lib/minigate/acme.sh install")
-    write_json({success = ok, message = ok and "已开始安装" or "无法启动安装任务"})
+    write_json({success = ok, message = ok and translate("Installation started") or translate("Unable to start installation task")})
 end
 
 function action_acme_issue()
     local d = luci.http.formvalue("domain") or ""
     if d ~= "" and (#d > 253 or not d:match("^[%*%w][%w%.%-]*$")) then
-        bad_request("域名无效")
+        bad_request(translate("Invalid domain"))
         return
     end
     local ok = start_job("acme", "/bin/sh /usr/lib/minigate/acme.sh issue " .. shellquote(d))
-    write_json({success = ok, message = ok and "已开始签发" or "无法启动签发任务"})
+    write_json({success = ok, message = ok and translate("Issuance started") or translate("Unable to start issuance task")})
 end
 
 function action_acme_job()
@@ -465,17 +468,17 @@ end
 function action_ddns_sync()
     local sec = luci.http.formvalue("section") or ""
     if not valid_ddns_section(sec) then
-        bad_request("DDNS 记录参数无效", {status = "invalid"})
+        bad_request(translate("Invalid DDNS record parameter"), {status = "invalid"})
         return
     end
     local ok = start_job("ddns-" .. sec, "/bin/sh /usr/lib/minigate/ddns.sh single " .. shellquote(sec))
-    write_json({success = ok, message = ok and "已开始同步" or "无法启动同步任务"})
+    write_json({success = ok, message = ok and translate("Synchronization started") or translate("Unable to start synchronization task")})
 end
 
 function action_ddns_job()
     local sec = luci.http.formvalue("section") or ""
     if not valid_ddns_section(sec) then
-        bad_request("DDNS 记录参数无效", {status = "invalid"})
+        bad_request(translate("Invalid DDNS record parameter"), {status = "invalid"})
         return
     end
     local uci = require "luci.model.uci".cursor()
@@ -532,7 +535,7 @@ function action_ddns_history()
     local sections = {}
 
     if #requested > 64 or (requested ~= "" and not requested:match("^[%w_%-]+$")) then
-        bad_request("DDNS 记录参数无效")
+        bad_request(translate("Invalid DDNS record parameter"))
         return
     end
 
@@ -696,7 +699,7 @@ function action_geo_lookup()
     local ip = luci.http.formvalue("ip") or ""
     -- 安全校验：只允许 IP 地址字符
     if #ip > 39 or not ip:match("^[%d%.%:a-fA-F]+$") then
-        write_json({ ip = ip, geo = "无效IP" })
+        write_json({ ip = ip, geo = translate("Invalid IP") })
         return
     end
 
@@ -728,9 +731,9 @@ function action_geo_lookup()
         if addr ~= "" then geo = addr:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "") end
     end
 
-    fs.writefile(cache_file, geo or "未知")
+    fs.writefile(cache_file, geo or translate("Unknown"))
     prune_geo_cache()
-    write_json({ ip = ip, geo = geo or "未知" })
+    write_json({ ip = ip, geo = geo or translate("Unknown") })
 end
 
 -- ============== 登录防护 API ==============
@@ -858,7 +861,7 @@ function action_lg_ban()
     local sys = require "luci.sys"
     local ip = luci.http.formvalue("ip") or ""
     if not valid_ban_ip(ip) then
-        write_json({success=false, error="无效 IP"})
+        write_json({success=false, error=translate("Invalid IP")})
         return
     end
     local rc = sys.call("/bin/sh /usr/lib/minigate/login_guard.sh ban " .. shellquote(ip) .. " >/dev/null 2>&1")
@@ -869,7 +872,7 @@ function action_lg_unban()
     local sys = require "luci.sys"
     local ip = luci.http.formvalue("ip") or ""
     if not valid_ban_ip(ip) then
-        write_json({success=false, error="无效 IP"})
+        write_json({success=false, error=translate("Invalid IP")})
         return
     end
     local rc = sys.call("/bin/sh /usr/lib/minigate/login_guard.sh unban " .. shellquote(ip) .. " >/dev/null 2>&1")

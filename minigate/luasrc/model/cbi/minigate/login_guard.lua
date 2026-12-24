@@ -3,12 +3,12 @@ local sys = require "luci.sys"
 local fs = require "nixio.fs"
 
 -- 保存并应用后由 procd 按新配置重启登录防护
-m = Map("minigate", "MiniGate - 登录防护",
-    "监控 SSH（dropbear）和 LuCI 网页登录失败，达到阈值自动封禁源 IP，支持 IPv4 和 IPv6。" ..
-    "适用于 SSH 端口被映射到公网、防爆破。LAN 私有地址自动豁免。")
+m = Map("minigate", translate("MiniGate - Login Guard"),
+    translate("Monitors SSH (dropbear) and LuCI login failures and automatically bans source IPs after the threshold is reached. Supports IPv4 and IPv6.") .. " " ..
+    translate("Intended for SSH ports exposed to the internet and brute-force protection. LAN private addresses are automatically exempt."))
 
 -- ============== 实时状态 ==============
-s = m:section(NamedSection, "login_guard", "login_guard", "实时状态")
+s = m:section(NamedSection, "login_guard", "login_guard", translate("Live Status"))
 s.anonymous = true
 
 local lu = luci.dispatcher.build_url("admin/services/minigate/lg_status")
@@ -27,9 +27,17 @@ o.cfgvalue = function()
         return v
     end
 
+    -- 把译文安全编码为 JavaScript 字符串字面量，译文含引号或 < 也不会破坏脚本
+    local function jsq(v)
+        v = tostring(v or "")
+        v = v:gsub("\\", "\\\\"):gsub("'", "\\'"):gsub("\n", "\\n"):gsub("\r", "\\r")
+        v = v:gsub("<", "\\x3c"):gsub(">", "\\x3e")
+        return "'" .. v .. "'"
+    end
+
     local function kind_html(kind)
-        local labels = {ssh = {"SSH", "ssh"}, luci = {"LuCI", "luci"}, manual = {"手动", "manual"}}
-        local k = labels[kind or ""] or {"未记录", "none"}
+        local labels = {ssh = {"SSH", "ssh"}, luci = {"LuCI", "luci"}, manual = {translate("Manual"), "manual"}}
+        local k = labels[kind or ""] or {translate("Not recorded"), "none"}
         return '<span class="lg-kind lg-kind-' .. k[2] .. '">' .. k[1] .. '</span>'
     end
 
@@ -79,16 +87,16 @@ o.cfgvalue = function()
         watching_rows[#watching_rows + 1] =
             '<tr class="lg-watch-row" data-ip="' .. esc(item.ip) .. '" data-index="' .. tostring(i) .. '"' .. style .. '><td><code class="lg-ip">' .. esc(item.ip) .. '</code></td>' ..
             '<td>' .. kind_html(item.kind) .. '</td>' ..
-            '<td id="lg-watch-geo-initial-' .. tostring(i) .. '"><span style="color:var(--lg-muted)">查询中...</span></td>' ..
+            '<td id="lg-watch-geo-initial-' .. tostring(i) .. '"><span style="color:var(--lg-muted)">' .. translate("Querying...") .. '</span></td>' ..
             '<td><span style="font-weight:bold">' .. esc(item.count) .. ' / ' .. esc(threshold) .. '</span></td>' ..
             '<td>' .. esc(item.last_seen) .. '</td>' ..
             '<td>' .. esc(fmt_duration(item.age)) .. '</td></tr>'
     end
 
-    local initial_watching = '<div class="lg-empty">无</div>'
+    local initial_watching = '<div class="lg-empty">' .. translate("None") .. '</div>'
     if #watching_rows > 0 then
         initial_watching =
-            '<table class="lg-table lg-table-watch"><thead><tr><th>IP 地址</th><th>访问类型</th><th>归属地</th><th>失败次数</th><th>最近访问时间</th><th>距首次失败</th></tr></thead><tbody>' ..
+            '<table class="lg-table lg-table-watch"><thead><tr><th>' .. translate("IP Address") .. '</th><th>' .. translate("Access Type") .. '</th><th>' .. translate("Location") .. '</th><th>' .. translate("Failures") .. '</th><th>' .. translate("Last access time") .. '</th><th>' .. translate("Since first failure") .. '</th></tr></thead><tbody>' ..
             table.concat(watching_rows, "") ..
             '</tbody></table>'
     end
@@ -141,12 +149,12 @@ o.cfgvalue = function()
 .lg-table td:nth-child(n+3){grid-column:1/-1}
 .lg-table td:before{flex:0 0 auto;color:var(--lg-text-muted)}
 .lg-table-ban td:nth-child(2),.lg-table-watch td:nth-child(2){justify-content:flex-end}
-.lg-table-ban td:nth-child(3):before,.lg-table-watch td:nth-child(3):before{content:"归属地"}
-.lg-table-ban td:nth-child(4):before{content:"剩余时间"}
+.lg-table-ban td:nth-child(3):before,.lg-table-watch td:nth-child(3):before{content:"]] .. translate("Location") .. [["}
+.lg-table-ban td:nth-child(4):before{content:"]] .. translate("Remaining") .. [["}
 .lg-table-ban td:nth-child(5){justify-content:flex-end}
-.lg-table-watch td:nth-child(4):before{content:"失败次数"}
-.lg-table-watch td:nth-child(5):before{content:"最近访问"}
-.lg-table-watch td:nth-child(6):before{content:"距首次失败"}
+.lg-table-watch td:nth-child(4):before{content:"]] .. translate("Failures") .. [["}
+.lg-table-watch td:nth-child(5):before{content:"]] .. translate("Last access") .. [["}
+.lg-table-watch td:nth-child(6):before{content:"]] .. translate("Since first failure") .. [["}
 .lg-tools .lg-btn{flex:1}
 }
 </style>
@@ -154,50 +162,50 @@ o.cfgvalue = function()
 <div class="lg-wrap">
 <div id="lg-summary" class="lg-summary">
   <div class="lg-card" style="--accent:var(--lg-success)">
-    <div class="lg-card-title">服务状态</div>
+    <div class="lg-card-title">]] .. translate("Service Status") .. [[</div>
     <div id="lg-running" class="lg-card-value">--</div>
   </div>
   <div class="lg-card" style="--accent:var(--lg-danger)">
-    <div class="lg-card-title">当前已封禁</div>
+    <div class="lg-card-title">]] .. translate("Currently Banned") .. [[</div>
     <div id="lg-banned-count" class="lg-card-value" style="color:var(--lg-danger)">--</div>
   </div>
   <div class="lg-card" style="--accent:var(--lg-warning)">
-    <div class="lg-card-title">失败计数中</div>
+    <div class="lg-card-title">]] .. translate("Failure Counting") .. [[</div>
     <div id="lg-watching-count" class="lg-card-value" style="color:var(--lg-warning)">--</div>
   </div>
 </div>
 
 <div class="lg-panel">
   <div class="lg-panel-head">
-    <div class="lg-panel-title">已封禁 IP 列表</div>
+    <div class="lg-panel-title">]] .. translate("Banned IP List") .. [[</div>
     <div class="lg-tools">
-      <label class="lg-limit-label">显示
+      <label class="lg-limit-label">]] .. translate("Entries shown") .. [[
         <select id="lg-ban-limit" class="lg-select">
-          <option value="5">5 条</option>
-          <option value="20">20 条</option>
-          <option value="30">30 条</option>
+          <option value="5">5</option>
+          <option value="20">20</option>
+          <option value="30">30</option>
         </select>
       </label>
-      <input id="lg-ban-input" class="lg-input" type="text" placeholder="输入 IPv4 或 IPv6 手动封禁" />
-      <button type="button" class="lg-btn lg-btn-primary" onclick="lgManualBan()">封禁</button>
+      <input id="lg-ban-input" class="lg-input" type="text" placeholder="]] .. translate("Enter an IPv4 or IPv6 address to ban manually") .. [[" />
+      <button type="button" class="lg-btn lg-btn-primary" onclick="lgManualBan()">]] .. translate("Ban") .. [[</button>
     </div>
   </div>
-  <div id="lg-banned-list" class="lg-table-wrap"><div class="lg-empty">加载中...</div></div>
+  <div id="lg-banned-list" class="lg-table-wrap"><div class="lg-empty">]] .. translate("Loading...") .. [[</div></div>
   <div class="lg-panel-foot">
-    <span class="lg-foot-note">清空后所有已封禁 IP 立即恢复访问，无法撤销。</span>
-    <button type="button" class="lg-btn-outline-danger" onclick="lgFlushAll()">清空全部封禁</button>
+    <span class="lg-foot-note">]] .. translate("After clearing, all banned IPs immediately regain access. This cannot be undone.") .. [[</span>
+    <button type="button" class="lg-btn-outline-danger" onclick="lgFlushAll()">]] .. translate("Clear all bans") .. [[</button>
   </div>
 </div>
 
 <div class="lg-panel">
   <div class="lg-panel-head">
-    <div class="lg-panel-title">失败计数中（未达阈值）</div>
+    <div class="lg-panel-title">]] .. translate("Failure Counting (below threshold)") .. [[</div>
     <div class="lg-tools">
-      <label class="lg-limit-label">显示
+      <label class="lg-limit-label">]] .. translate("Entries shown") .. [[
         <select id="lg-watch-limit" class="lg-select">
-          <option value="5">5 条</option>
-          <option value="20">20 条</option>
-          <option value="30">30 条</option>
+          <option value="5">5</option>
+          <option value="20">20</option>
+          <option value="30">30</option>
         </select>
       </label>
     </div>
@@ -232,15 +240,17 @@ function lgList(value){
 }
 
 function lgGeoHtml(loc){
-    return loc?'<span style="font-size:11px">'+lgEscHtml(loc)+'</span>':'<span style="color:'+lgColor('muted')+'">查询中...</span>';
+    return loc?'<span style="font-size:11px">'+lgEscHtml(loc)+'</span>':'<span style="color:'+lgColor('muted')+'">]] .. translate("Querying...") .. [[</span>';
 }
 
 // 访问类型：ssh / luci / manual；旧版封禁记录没有类型
 function lgKindHtml(kind){
-    var map={ssh:['SSH','ssh'],luci:['LuCI','luci'],manual:['手动','manual']};
-    var k=map[kind]||['未记录','none'];
+    var map={ssh:['SSH','ssh'],luci:['LuCI','luci'],manual:[']] .. translate("Manual") .. [[','manual']};
+    var k=map[kind]||[']] .. translate("Not recorded") .. [[','none'];
     return '<span class="lg-kind lg-kind-'+k[1]+'">'+k[0]+'</span>';
 }
+
+function lgFmt(s){var a=[].slice.call(arguments,1);return s.replace(/%[sd]/g,function(){return a.shift()})}
 
 function lgEscHtml(s){
     return String(s||'').replace(/[&<>"']/g,function(c){
@@ -262,7 +272,7 @@ function lgQueryGeo(ip,cb){
     }
     _lgGeoPending[ip]=[cb];
     lgRequest('get',']] .. gu .. [[',{ip:ip},function(x,d){
-        var loc=(d&&d.geo)?d.geo:'未知';
+        var loc=(d&&d.geo)?d.geo:]] .. jsq(translate("Unknown")) .. [[;
         var list=_lgGeoPending[ip]||[];
         delete _lgGeoPending[ip];
         if(d&&d.geo)_lgGeoCache[ip]=loc;
@@ -304,31 +314,31 @@ function fmtDuration(s){
 }
 
 function lgUnban(ip,btn){
-    if(!confirm('确认解封 '+ip+' ?'))return;
+    if(!confirm(lgFmt(']] .. translate("Confirm unbanning %s?") .. [[',ip)))return;
     btn.disabled=true; btn.textContent='...';
     lgRequest('post',']] .. uu .. [[',{ip:ip},function(x,d){
         if(d&&d.success){lgRefresh();}
-        else{btn.disabled=false;btn.textContent='解封';alert((d&&d.error)||'解封失败，请刷新页面后重试');}
+        else{btn.disabled=false;btn.textContent=']] .. translate("Unban") .. [[';alert((d&&d.error)||']] .. translate("Unban failed; refresh the page and try again") .. [[');}
     });
 }
 
 function lgManualBan(){
     var ip=document.getElementById('lg-ban-input').value.trim();
-    if(!ip){alert('请输入 IP');return;}
-    if(!ip.match(/^\d+\.\d+\.\d+\.\d+$/)&&!(ip.match(/^[0-9a-fA-F:]+$/)&&ip.split(':').length>2)){alert('IP 格式不对');return;}
+    if(!ip){alert(']] .. translate("Please enter an IP address") .. [[');return;}
+    if(!ip.match(/^\d+\.\d+\.\d+\.\d+$/)&&!(ip.match(/^[0-9a-fA-F:]+$/)&&ip.split(':').length>2)){alert(']] .. translate("Invalid IP format") .. [[');return;}
     lgRequest('post',']] .. bu .. [[',{ip:ip},function(x,d){
         if(d&&d.success){
             document.getElementById('lg-ban-input').value='';
             lgRefresh();
-        }else alert((d&&d.error)||'封禁失败，请刷新页面后重试');
+        }else alert((d&&d.error)||']] .. translate("Ban failed; refresh the page and try again") .. [[');
     });
 }
 
 function lgFlushAll(){
-    if(!confirm('确认清空所有封禁？此操作不可撤销。'))return;
+    if(!confirm(']] .. translate("Clear all bans? This cannot be undone.") .. [['))return;
     lgRequest('post',']] .. fu .. [[',null,function(x,d){
         if(d&&d.success)lgRefresh();
-        else alert('清空失败，请刷新页面后重试');
+        else alert(']] .. translate("Clear failed; refresh the page and try again") .. [[');
     });
 }
 
@@ -339,11 +349,11 @@ function lgRenderWatching(watching,threshold){
     watching=lgList(watching)||[];
     threshold=Number(threshold)||3;
     if(watching.length==0){
-        wEl.innerHTML='<div class="lg-empty">无</div>';
+        wEl.innerHTML='<div class="lg-empty">]] .. translate("None") .. [[</div>';
         return;
     }
     var h2='<table class="lg-table lg-table-watch">';
-    h2+='<thead><tr><th>IP 地址</th><th>访问类型</th><th>归属地</th><th>失败次数</th><th>最近访问时间</th><th>距首次失败</th></tr></thead><tbody>';
+    h2+='<thead><tr><th>]] .. translate("IP Address") .. [[</th><th>]] .. translate("Access Type") .. [[</th><th>]] .. translate("Location") .. [[</th><th>]] .. translate("Failures") .. [[</th><th>]] .. translate("Last access time") .. [[</th><th>]] .. translate("Since first failure") .. [[</th></tr></thead><tbody>';
     for(var j=0;j<watching.length;j++){
         var w=watching[j]||{};
         var ip=w.ip||'--';
@@ -383,16 +393,16 @@ function lgRenderWatching(watching,threshold){
 function lgApplyStatus(d){
         if(!d){
             var wEl=document.getElementById('lg-watching-list');
-            if(wEl)wEl.innerHTML='<div class="lg-empty">刷新失败，请稍后再试</div>';
+            if(wEl)wEl.innerHTML='<div class="lg-empty">]] .. translate("Refresh failed; try again later") .. [[</div>';
             return;
         }
         // 服务状态
         var rEl=document.getElementById('lg-running');
         if(d.enabled=='1'){
-            if(d.running) rEl.innerHTML='<span style="color:'+lgColor('success')+'">✓ 运行中</span>';
-            else rEl.innerHTML='<span style="color:'+lgColor('danger')+'">✗ 未运行</span>';
+            if(d.running) rEl.innerHTML='<span style="color:'+lgColor('success')+'">]] .. translate("Running") .. [[</span>';
+            else rEl.innerHTML='<span style="color:'+lgColor('danger')+'">]] .. translate("Not running") .. [[</span>';
         }else{
-            rEl.innerHTML='<span style="color:'+lgColor('muted')+'">未启用</span>';
+            rEl.innerHTML='<span style="color:'+lgColor('muted')+'">]] .. translate("Disabled") .. [[</span>';
         }
         document.getElementById('lg-banned-count').textContent=(d.banned_total!=null)?d.banned_total:(d.banned||[]).length;
         document.getElementById('lg-watching-count').textContent=(d.watching_total!=null)?d.watching_total:(d.watching||[]).length;
@@ -402,10 +412,10 @@ function lgApplyStatus(d){
         var banned=lgList(d.banned)||[];
         var banGen=++_lgBanGen;
         if(banned.length==0){
-            listEl.innerHTML='<div class="lg-empty">暂无封禁</div>';
+            listEl.innerHTML='<div class="lg-empty">]] .. translate("No bans yet") .. [[</div>';
         }else{
             var h='<table class="lg-table lg-table-ban">';
-            h+='<thead><tr><th>IP 地址</th><th>访问类型</th><th>归属地</th><th>剩余时间</th><th>操作</th></tr></thead><tbody>';
+            h+='<thead><tr><th>]] .. translate("IP Address") .. [[</th><th>]] .. translate("Access Type") .. [[</th><th>]] .. translate("Location") .. [[</th><th>]] .. translate("Remaining") .. [[</th><th>]] .. translate("Actions") .. [[</th></tr></thead><tbody>';
             for(var i=0;i<banned.length;i++){
                 var b=banned[i];
                 h+='<tr>';
@@ -413,7 +423,7 @@ function lgApplyStatus(d){
                 h+='<td>'+lgKindHtml(b.kind)+'</td>';
                 h+='<td id="lg-geo-'+i+'">'+lgGeoHtml(_lgGeoCache[b.ip])+'</td>';
                 h+='<td>'+fmtDuration(b.remaining)+'</td>';
-                h+='<td><button class="lg-unban" onclick="lgUnban(\''+lgEscHtml(b.ip)+'\',this)">解封</button></td>';
+                h+='<td><button class="lg-unban" onclick="lgUnban(\''+lgEscHtml(b.ip)+'\',this)">]] .. translate("Unban") .. [[</button></td>';
                 h+='</tr>';
             }
             h+='</tbody></table>';
@@ -438,7 +448,7 @@ function lgApplyStatus(d){
         try{lgRenderWatching(d.watching,d.threshold);}
         catch(e){
             var wEl=document.getElementById('lg-watching-list');
-            if(wEl)wEl.innerHTML='<div class="lg-empty">渲染失败：'+lgEscHtml(e.message)+'</div>';
+            if(wEl)wEl.innerHTML='<div class="lg-empty">'+lgEscHtml(lgFmt(']] .. translate("Render failed: %s") .. [[',e.message))+'</div>';
         }
 
 }
@@ -486,41 +496,41 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)lgRe
 end
 
 -- ============== 设置 ==============
-s = m:section(NamedSection, "login_guard", "login_guard", "设置")
+s = m:section(NamedSection, "login_guard", "login_guard", translate("Settings"))
 s.anonymous = true
 
-o = s:option(Flag, "enabled", "启用登录防护")
-o.description = "开启后将自动监控 SSH/LuCI 失败登录。LAN IP 永远不会被封禁。"
+o = s:option(Flag, "enabled", translate("Enable Login Guard"))
+o.description = translate("When enabled, SSH/LuCI login failures are monitored. LAN IPs are never banned.")
 o.rmempty = false
 
-o = s:option(Value, "threshold", "失败次数阈值")
-o.description = "在「失败窗口」时间内累积达到此次数则封禁，范围 1-100。"
+o = s:option(Value, "threshold", translate("Failure threshold"))
+o.description = translate("The source is banned after this many failures within the failure window. Range: 1-100.")
 o.datatype = "range(1,100)"
 o.default = "3"
 o.placeholder = "3"
 
-o = s:option(ListValue, "window", "失败窗口")
-o.description = "在多长时间内累计失败次数。超过此时间未再失败则计数清零。"
-o:value("300", "5 分钟")
-o:value("600", "10 分钟")
-o:value("1800", "30 分钟")
-o:value("3600", "1 小时")
-o:value("86400", "24 小时")
+o = s:option(ListValue, "window", translate("Failure window"))
+o.description = translate("Time window for counting failures. Counter resets if no failures occur within this period.")
+o:value("300", translate("5 minutes"))
+o:value("600", translate("10 minutes"))
+o:value("1800", translate("30 minutes"))
+o:value("3600", translate("1 hour"))
+o:value("86400", translate("24 hours"))
 o.default = "600"
 
-o = s:option(ListValue, "bantime", "封禁时长")
-o:value("3600", "1 小时")
-o:value("21600", "6 小时")
-o:value("43200", "12 小时")
-o:value("86400", "24 小时")
-o:value("604800", "1 周")
-o:value("2592000", "30 天")
+o = s:option(ListValue, "bantime", translate("Ban duration"))
+o:value("3600", translate("1 hour"))
+o:value("21600", translate("6 hours"))
+o:value("43200", translate("12 hours"))
+o:value("86400", translate("24 hours"))
+o:value("604800", translate("1 week"))
+o:value("2592000", translate("30 days"))
 o.default = "43200"
 
-o = s:option(DynamicList, "whitelist", "白名单（额外）")
-o.description = "LAN 私有地址（192.168.x、10.x、172.16-31.x、IPv6 fd/fe80）和 LAN 分配的 IPv6 子网默认豁免，" ..
-                "这里再加其他 IP 或子网，支持 IPv4/IPv6 和任意前缀长度。"
-o.placeholder = "如 8.8.8.8、203.0.113.0/24 或 2001:db8::/48"
+o = s:option(DynamicList, "whitelist", translate("Whitelist (extra)"))
+o.description = translate("LAN private addresses (192.168.x, 10.x, 172.16-31.x, IPv6 fd/fe80) and LAN-assigned IPv6 subnets are exempt by default.") .. " " ..
+                translate("Add other IPs or subnets here. IPv4/IPv6 and arbitrary prefix lengths are supported.")
+o.placeholder = translate("For example 8.8.8.8, 203.0.113.0/24 or 2001:db8::/48")
 -- 只接受地址或「地址/前缀长度」，与 login_guard.sh 的匹配方式一致
 o.validate = function(self, value)
     local dt = require "luci.cbi.datatypes"
@@ -531,7 +541,7 @@ o.validate = function(self, value)
         addr = addr or item
         bits = tonumber(bits)
         local ok = (dt.ip4addr(addr) and (not bits or bits <= 32)) or (dt.ip6addr(addr) and (not bits or bits <= 128))
-        if not ok then return nil, "白名单格式不正确：" .. item end
+        if not ok then return nil, translatef("Invalid whitelist format: %s", item) end
     end
     return value
 end

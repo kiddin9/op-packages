@@ -2,8 +2,8 @@
 
 include $(TOPDIR)/rules.mk
 
-PKG_VERSION:=0.0.3-r1
-PKG_RELEASE:=2
+PKG_VERSION:=0.0.4-r1
+PKG_RELEASE:=3
 
 LUCI_TITLE:=LuCI support for PS Portal High Bitrate
 LUCI_PKGARCH:=all

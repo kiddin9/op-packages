@@ -5,7 +5,7 @@ ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 OUT_DIR="${1:-$ROOT_DIR/dist}"
 
 PKG_NAME="minigate"
-PKG_VERSION="2026.10.29"
+PKG_VERSION="2026.12.24"
 PKG_ARCH="all"
 PKG_FILE="${PKG_NAME}_${PKG_VERSION}_${PKG_ARCH}.ipk"
 DEPS="libc, luci-base, luci-compat, nginx-ssl, nginx-mod-stream, openssl-util, wget, curl, jsonfilter, coreutils-stat, nftables"
@@ -43,10 +43,25 @@ install -m 0755 "$ROOT_DIR/root/etc/init.d/minigate" "$DATA_DIR/etc/init.d/minig
 install -m 0644 "$ROOT_DIR/root/usr/share/nftables.d/table-pre/20-minigate-login-guard.nft" "$DATA_DIR/usr/share/nftables.d/table-pre/"
 install -m 0644 "$ROOT_DIR/root/usr/share/nftables.d/chain-pre/input/20-minigate-login-guard.nft" "$DATA_DIR/usr/share/nftables.d/chain-pre/input/"
 
-if [ -f "$ROOT_DIR/po/zh-cn/minigate.po" ] && command -v po2lmo >/dev/null 2>&1; then
-	mkdir -p "$DATA_DIR/usr/lib/lua/luci/i18n"
-	po2lmo "$ROOT_DIR/po/zh-cn/minigate.po" "$DATA_DIR/usr/lib/lua/luci/i18n/minigate.zh-cn.lmo"
+# 简体中文翻译必须进包：优先用随仓库的 Python 转换器从 po 现场生成，
+# 没有 python3 时回退到随仓库提交的编译产物，两者都缺失则直接失败，
+# 避免再次打出没有翻译的包。
+mkdir -p "$DATA_DIR/usr/lib/lua/luci/i18n" "$DATA_DIR/etc/uci-defaults"
+if command -v python3 >/dev/null 2>&1; then
+	python3 "$ROOT_DIR/scripts/po2lmo.py" "$ROOT_DIR/po/zh_Hans/minigate.po" \
+		"$DATA_DIR/usr/lib/lua/luci/i18n/minigate.zh-cn.lmo"
+elif [ -f "$ROOT_DIR/po/zh_Hans/minigate.lmo" ]; then
+	install -m 0644 "$ROOT_DIR/po/zh_Hans/minigate.lmo" "$DATA_DIR/usr/lib/lua/luci/i18n/minigate.zh-cn.lmo"
+else
+	echo "error: cannot produce minigate.zh-cn.lmo (need python3 or po/zh_Hans/minigate.lmo)" >&2
+	exit 1
 fi
+[ -s "$DATA_DIR/usr/lib/lua/luci/i18n/minigate.zh-cn.lmo" ] || {
+	echo "error: minigate.zh-cn.lmo missing or empty" >&2
+	exit 1
+}
+printf '%s\n' "uci set luci.languages.zh_cn='简体中文'" "uci commit luci" \
+	> "$DATA_DIR/etc/uci-defaults/luci-i18n-minigate-zh-cn"
 
 cat > "$CONTROL_DIR/control" <<EOF
 Package: $PKG_NAME

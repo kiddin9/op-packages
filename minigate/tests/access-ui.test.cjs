@@ -5,10 +5,12 @@ const { root, geoDir } = require('./helpers/access-fixture.cjs');
 const path = require('node:path');
 
 const lua = process.env.MINIGATE_TEST_LUA;
+const { prelude: i18n } = require('./helpers/lua-i18n.cjs');
 
 test('LuCI access settings offer all provinces, default off, validate multiple choices and reject invalid values', { skip: !lua }, () => {
     const result = spawnSync(lua, ['-'], { encoding: 'utf8', input: `
         local options = {}
+        ${i18n}
         package.preload['luci.sys'] = function() return {} end
         package.preload['luci.controller.minigate'] = function() return {ddns_state=function() return {} end} end
         package.preload['luci.model.uci'] = function()

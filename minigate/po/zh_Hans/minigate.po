@@ -1,0 +1,1110 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: MiniGate\n"
+"PO-Revision-Date: 2026-12-23 00:00+0000\n"
+"Last-Translator: MiniGate maintainers\n"
+"Language-Team: Simplified Chinese\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: zh-Hans\n"
+"MIME-Version: 1.0\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+
+msgid "Overview"
+msgstr "总览"
+
+msgid "Dynamic DNS"
+msgstr "动态 DNS"
+
+msgid "SSL Certificate"
+msgstr "SSL 证书"
+
+msgid "Reverse Proxy"
+msgstr "反向代理"
+
+msgid "Login Guard"
+msgstr "登录防护"
+
+msgid "Log"
+msgstr "日志"
+
+msgid "Update service returned an invalid result"
+msgstr "更新服务返回了无效结果"
+
+msgid "Please review the update notes and confirm the version first"
+msgstr "请先查看更新内容并确认版本"
+
+msgid "Update task started"
+msgstr "更新任务已启动"
+
+msgid "Unable to start update task"
+msgstr "无法启动更新任务"
+
+msgid "Invalid uninstall confirmation, please try again"
+msgstr "卸载确认无效，请重新操作"
+
+msgid "Uninstall task started"
+msgstr "卸载任务已启动"
+
+msgid "Unable to start uninstall task"
+msgstr "无法启动卸载任务"
+
+msgid "Certificate"
+msgstr "证书"
+
+msgid "Proxy"
+msgstr "反向代理"
+
+msgid "Updates"
+msgstr "软件更新"
+
+msgid "Installation started"
+msgstr "安装任务已启动"
+
+msgid "Unable to start installation task"
+msgstr "无法启动安装任务"
+
+msgid "Invalid domain"
+msgstr "域名无效"
+
+msgid "Issuance started"
+msgstr "签发任务已启动"
+
+msgid "Unable to start issuance task"
+msgstr "无法启动签发任务"
+
+msgid "Invalid DDNS record parameter"
+msgstr "DDNS 记录参数无效"
+
+msgid "Synchronization started"
+msgstr "同步任务已启动"
+
+msgid "Unable to start synchronization task"
+msgstr "无法启动同步任务"
+
+msgid "Invalid IP"
+msgstr "无效 IP"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "MiniGate - SSL Certificate"
+msgstr "MiniGate - SSL 证书"
+
+msgid "ACME (Let's Encrypt) certificates are issued automatically and renewed daily. Domains and tokens are inherited from Dynamic DNS."
+msgstr "ACME（Let's Encrypt）证书自动签发并每天检查续期。域名和令牌继承自动态 DNS。"
+
+msgid "ACME Settings"
+msgstr "ACME 设置"
+
+msgid "Enable ACME"
+msgstr "启用 ACME"
+
+msgid "Account email"
+msgstr "账户邮箱"
+
+msgid "Optional. Used to receive Let's Encrypt expiry notices."
+msgstr "可选。用于接收 Let's Encrypt 到期通知。"
+
+msgid "Key type"
+msgstr "密钥类型"
+
+msgid "ECC P-256 (recommended)"
+msgstr "ECC P-256（推荐）"
+
+msgid "Staging mode"
+msgstr "测试模式"
+
+msgid "Certificates issued in staging mode are not trusted by browsers and are only for validating configuration. Disable staging mode after successful validation to issue production certificates."
+msgstr "测试模式签发的证书不受浏览器信任，仅用于验证配置。验证成功后请关闭测试模式，再签发正式证书。"
+
+msgid "Issued certificates"
+msgstr "已签发证书"
+
+msgid "Staging mode is enabled: issued certificates are not trusted by browsers. For production use, disable staging mode, save, then click Issue now below."
+msgstr "测试模式已开启：签发的证书不受浏览器信任。正式使用请关闭测试模式并保存，再点击下方「立即签发」。"
+
+msgid "Domain"
+msgstr "域名"
+
+msgid "Expires"
+msgstr "到期时间"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "%s (expired)"
+msgstr "%s（已过期）"
+
+msgid "%s (%s days left)"
+msgstr "%s（剩 %s 天）"
+
+msgid "Staging certificate (not trusted)"
+msgstr "测试证书（不受信任）"
+
+msgid "Production certificate"
+msgstr "正式证书"
+
+msgid "No certificates yet"
+msgstr "暂无证书"
+
+msgid "acme.sh status"
+msgstr "acme.sh 状态"
+
+msgid "Installed"
+msgstr "已安装"
+
+msgid "DNS plugin missing; reinstall required"
+msgstr "缺少 DNS 插件，请重新安装"
+
+msgid "Not installed (automatically installed on first issuance)"
+msgstr "未安装（首次签发时会自动安装）"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Download and install acme.sh"
+msgstr "下载并安装 acme.sh"
+
+msgid "Issue domain:"
+msgstr "签发域名："
+
+msgid "Configure Dynamic DNS first"
+msgstr "请先配置动态 DNS"
+
+msgid "Issue now"
+msgstr "立即签发"
+
+msgid "Certificates with more than 30 days remaining are not reissued, avoiding Let's Encrypt rate limits. They are renewed automatically within 30 days of expiry."
+msgstr "证书剩余超过 30 天时不会重复签发，以避免触发 Let's Encrypt 频率限制；到期前 30 天内会自动续期。"
+
+msgid "Processing..."
+msgstr "处理中..."
+
+msgid "Unable to read the task result; refresh the page later"
+msgstr "无法读取任务结果，请稍后刷新页面"
+
+msgid "The task is still running; refresh the page later"
+msgstr "任务仍在进行，请稍后刷新页面查看"
+
+msgid "Installation successful"
+msgstr "安装成功"
+
+msgid "Installation failed; check the ACME log"
+msgstr "安装失败，请查看 ACME 日志"
+
+msgid "Certificate issued successfully"
+msgstr "签发成功！"
+
+msgid "Certificate issuance failed; check the ACME log"
+msgstr "签发失败，请查看 ACME 日志"
+
+msgid "Downloading and verifying acme.sh (about 30 seconds)..."
+msgstr "正在下载并校验 acme.sh（约 30 秒）..."
+
+msgid "Please select a domain"
+msgstr "请选择域名"
+
+msgid "Issuing %s (about 1-2 minutes; you may leave this page)..."
+msgstr "正在签发 %s（约 1-2 分钟，可离开本页）..."
+
+msgid "MiniGate - Dynamic DNS"
+msgstr "MiniGate - 动态 DNS"
+
+msgid "Supports multiple domains and IPv4/IPv6 dual-stack. Syncs immediately after saving and applying. Enable MiniGate on the Overview page first."
+msgstr "支持多域名和 IPv4/IPv6 双栈。保存并应用后立即同步。请先在总览页启用 MiniGate。"
+
+msgid "DDNS Records"
+msgstr "DDNS 记录"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Invalid domain format, for example home.example.com or *.example.com"
+msgstr "域名格式无效，例如 home.example.com 或 *.example.com"
+
+msgid "Find it in the API section at the bottom right of the Cloudflare domain overview page."
+msgstr "在 Cloudflare 域名概览页右下方的 API 区域查看。"
+
+msgid "Zone ID must be 32 hexadecimal characters"
+msgstr "Zone ID 必须是 32 个十六进制字符"
+
+msgid "API Token"
+msgstr "API 令牌"
+
+msgid "Create it under Cloudflare My Profile → API Tokens. Use Zone → DNS → Edit permission and select this domain as the zone resource."
+msgstr "在 Cloudflare「我的资料 → API 令牌」中创建。权限选择 Zone → DNS → Edit，并将区域资源选择为此域名。"
+
+msgid "API token may only contain letters, digits, hyphens and underscores; check for copied whitespace"
+msgstr "API 令牌只能包含字母、数字、连字符和下划线；请检查是否复制了空白字符"
+
+msgid "IP Version"
+msgstr "协议版本"
+
+msgid "IPv4 only (A record)"
+msgstr "仅 IPv4（A 记录）"
+
+msgid "IPv6 only (AAAA record)"
+msgstr "仅 IPv6（AAAA 记录）"
+
+msgid "Dual-stack (A + AAAA)"
+msgstr "双栈（A + AAAA）"
+
+msgid "Select which DNS record type to update. Dual-stack updates both A and AAAA records."
+msgstr "选择更新哪种 DNS 记录。双栈模式同时更新 A 和 AAAA 记录。"
+
+msgid "IP Source"
+msgstr "IP 来源"
+
+msgid "From network interface"
+msgstr "从网卡获取"
+
+msgid "From external URL"
+msgstr "从外部 URL 获取"
+
+msgid "If this router is behind an upstream router and its interface has a private address such as 192.168.x.x, select From external URL. Private addresses are never pushed to Cloudflare."
+msgstr "如果本路由器位于上级路由之后，接口地址是 192.168.x.x 等私有地址，请选择「从外部 URL 获取」。私有地址永远不会推送到 Cloudflare。"
+
+msgid "IPv4 network interface"
+msgstr "IPv4 网络接口"
+
+msgid "IPv4 detection URL"
+msgstr "IPv4 获取地址"
+
+msgid "ddns.oray.com (HTTPS, recommended)"
+msgstr "ddns.oray.com（HTTPS，推荐）"
+
+msgid "ip.3322.net (HTTP)"
+msgstr "ip.3322.net（HTTP）"
+
+msgid "members.3322.org (HTTP)"
+msgstr "members.3322.org（HTTP）"
+
+msgid "ns1.dnspod.net (HTTP)"
+msgstr "ns1.dnspod.net（HTTP）"
+
+msgid "If the selected endpoint fails, the others are tried automatically. Side-router or proxy environments bypass the proxy and connect directly to detect the real public IP."
+msgstr "如果所选接口失败，会自动尝试其他接口。旁路由或代理环境会绕过代理并直连检测真实公网 IP。"
+
+msgid "IPv6 network interface"
+msgstr "IPv6 网络接口"
+
+msgid "Interface used to obtain the IPv6 address (usually wan6); only global unicast addresses are used."
+msgstr "用于获取 IPv6 地址的接口（通常是 wan6）；仅使用全球单播地址。"
+
+msgid "IPv6 detection URL"
+msgstr "IPv6 获取地址"
+
+msgid "v6.66666.host (HTTP)"
+msgstr "v6.66666.host（HTTP）"
+
+msgid "Fetches the address through an IPv6-only connection"
+msgstr "通过纯 IPv6 连接获取地址"
+
+msgid "Check interval (seconds)"
+msgstr "检查间隔（秒）"
+
+msgid "5 minutes"
+msgstr "5 分钟"
+
+msgid "10 minutes"
+msgstr "10 分钟"
+
+msgid "30 minutes"
+msgstr "30 分钟"
+
+msgid "1 hour"
+msgstr "1 小时"
+
+msgid "Minimum 300 seconds. The cron job checks every 5 minutes; the actual interval is rounded up to a multiple of 5 minutes."
+msgstr "最小 300 秒。定时任务每 5 分钟检查一次，实际间隔按 5 分钟向上取整。"
+
+msgid "Check interval cannot be less than 300 seconds"
+msgstr "检查间隔不能小于 300 秒"
+
+msgid "Normal"
+msgstr "正常"
+
+msgid "Partially successful"
+msgstr "部分成功"
+
+msgid "Error"
+msgstr "异常"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Status"
+msgstr "运行状态"
+
+msgid "Not synced"
+msgstr "未同步"
+
+msgid "Updated:"
+msgstr "更新："
+
+msgid "Next:"
+msgstr "下次："
+
+msgid "Sync now"
+msgstr "立即同步"
+
+msgid "The form has unsaved changes. Manual sync uses the saved configuration. Continue?"
+msgstr "表单里有尚未保存的修改。手动同步使用已保存的配置，确定继续吗？"
+
+msgid "Syncing..."
+msgstr "同步中..."
+
+msgid "Unable to read the sync result; refresh the page later"
+msgstr "无法读取同步结果，请稍后刷新页面"
+
+msgid "Sync is still running; refresh the page later"
+msgstr "仍在同步，请稍后刷新页面查看"
+
+msgid "Sync completed: %s"
+msgstr "同步完成：%s"
+
+msgid "Sync failed; check the log"
+msgstr "同步失败，请查看日志"
+
+msgid "Request failed; check the network and try again"
+msgstr "请求失败，请检查网络后重试"
+
+msgid "Lightweight gateway management: dynamic DNS (IPv4/IPv6 dual-stack), SSL certificate issuance, reverse proxy and login protection."
+msgstr "轻量级网关管理：动态域名解析（IPv4/IPv6 双栈）、SSL 证书签发、反向代理和登录防护。"
+
+msgid "Global Settings"
+msgstr "全局设置"
+
+msgid "Enable MiniGate"
+msgstr "启用 MiniGate"
+
+msgid "Main switch. When disabled, DDNS scheduled tasks, certificate renewal and reverse proxy are stopped; login protection is controlled separately. Click Save & Apply to take effect."
+msgstr "总开关。关闭后停止 DDNS 定时任务、证书续期和反向代理；登录防护单独控制。点击「保存并应用」后生效。"
+
+msgid "Service Status"
+msgstr "服务状态"
+
+msgid "Location"
+msgstr "归属地"
+
+msgid "Last request"
+msgstr "最后请求"
+
+msgid "Requests"
+msgstr "请求次数"
+
+msgid "MiniGate is not enabled yet: enable MiniGate above, then click Save & Apply at the bottom of the page."
+msgstr "MiniGate 尚未启用：勾选上方「启用 MiniGate」，再点击页面底部的「保存并应用」。"
+
+msgid "SSL/TLS Certificate"
+msgstr "SSL/TLS 证书"
+
+msgid "Software Update"
+msgstr "软件更新"
+
+msgid "Current version --"
+msgstr "当前版本 --"
+
+msgid "Reading update status..."
+msgstr "正在读取更新状态..."
+
+msgid "Check for updates"
+msgstr "检查更新"
+
+msgid "Update now"
+msgstr "一键更新"
+
+msgid "Update contents"
+msgstr "本次更新内容"
+
+msgid "Close update notes"
+msgstr "关闭更新说明"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Confirm update"
+msgstr "确认更新"
+
+msgid "Access Records"
+msgstr "访问记录"
+
+msgid "Entries shown"
+msgstr "显示条数"
+
+msgid "Blocked requests are included. The result reflects the most recent request, and counts are grouped by IP in recent logs. Forwarded does not mean logged in."
+msgstr "包含被拦截的请求；结果对应最后一次请求，次数为最近日志内按 IP 汇总。已转发不代表已登录。"
+
+msgid "Loading..."
+msgstr "加载中..."
+
+msgid "Danger Zone"
+msgstr "危险操作"
+
+msgid "Uninstall MiniGate"
+msgstr "卸载 MiniGate"
+
+msgid "Stop all services and remove the program. You can choose whether to keep configuration, certificates and ban records during uninstallation."
+msgstr "停止所有服务并移除程序；卸载时可选择是否保留配置、证书和封禁记录。"
+
+msgid "Uninstall"
+msgstr "卸载"
+
+msgid "Close uninstall confirmation"
+msgstr "关闭卸载确认"
+
+msgid "Uninstallation stops dynamic DNS, certificate renewal, reverse proxy and login protection, and removes the MiniGate program and LuCI pages."
+msgstr "卸载会停止动态 DNS、证书续期、反向代理和登录防护，并移除 MiniGate 的程序及 LuCI 页面。"
+
+msgid "Public access provided by MiniGate will be interrupted immediately."
+msgstr "由 MiniGate 提供的公网访问会立即中断。"
+
+msgid "Also delete configuration, certificates, ban records and logs"
+msgstr "同时删除配置、证书、封禁记录和日志"
+
+msgid "This data is kept by default to make reinstallation easier later."
+msgstr "默认保留这些数据，方便以后重新安装。"
+
+msgid "Confirm uninstall"
+msgstr "确认卸载"
+
+msgid "Querying..."
+msgstr "查询中..."
+
+msgid "Failed to read access records, retrying automatically"
+msgstr "访问记录读取失败，稍后自动重试"
+
+msgid "No access records yet"
+msgstr "暂无访问记录"
+
+msgid "(%s IPs)"
+msgstr "（%s 个 IP）"
+
+msgid "Latest result"
+msgstr "最近结果"
+
+msgid "IP Address"
+msgstr "IP 地址"
+
+msgid "Blocked"
+msgstr "已拦截"
+
+msgid "Forwarded"
+msgstr "已转发"
+
+msgid "Responded"
+msgstr "已响应"
+
+msgid "Request failed"
+msgstr "请求失败"
+
+msgid "Unknown result"
+msgstr "结果未知"
+
+msgid "No status code"
+msgstr "无状态码"
+
+msgid "Requests in the last 5 minutes"
+msgstr "近 5 分钟有请求"
+
+msgid "No new requests in the last 5 minutes"
+msgstr "5 分钟内无新请求"
+
+msgid "Request time unknown"
+msgstr "请求时间未知"
+
+msgid "Total %s"
+msgstr "总计 %s"
+
+msgid "Blocked %s; forwarded %s; other %s"
+msgstr "拦截 %s · 转发 %s · 其他 %s"
+
+msgid "Configuration, certificates, ban records and logs will be deleted together and cannot be recovered."
+msgstr "配置、证书、封禁记录和日志将一并删除，无法恢复。"
+
+msgid "Uninstall completely"
+msgstr "彻底卸载"
+
+msgid "Starting uninstall task..."
+msgstr "正在启动卸载任务..."
+
+msgid "Uninstalling..."
+msgstr "卸载中..."
+
+msgid "Removing MiniGate. You will return to the services page when finished."
+msgstr "正在移除 MiniGate，完成后将返回服务页面。"
+
+msgid "Current version %s · Latest version %s"
+msgstr "当前版本 %s · 最新版本 %s"
+
+msgid "Current version %s"
+msgstr "当前版本 %s"
+
+msgid "Connecting to GitHub..."
+msgstr "正在连接 GitHub..."
+
+msgid "Check failed; try again later"
+msgstr "检查失败，请稍后重试"
+
+msgid "Automatically checking for updates..."
+msgstr "正在自动检查更新..."
+
+msgid "Automatic check failed; try manually later"
+msgstr "自动检查失败，可稍后手动重试"
+
+msgid "Update to v%s"
+msgstr "更新到 v%s"
+
+msgid "GitHub Release did not provide notes for this update."
+msgstr "GitHub Release 未提供本次更新说明。"
+
+msgid "Starting update task..."
+msgstr "正在启动更新任务..."
+
+msgid "Read failed"
+msgstr "读取失败"
+
+msgid "Not synchronized"
+msgstr "未同步"
+
+msgid "Disabled"
+msgstr "禁用"
+
+msgid "Not configured"
+msgstr "未配置"
+
+msgid "Updated %s"
+msgstr "更新 %s"
+
+msgid "Next %s"
+msgstr "下次 %s"
+
+msgid "Expires %s"
+msgstr "到期 %s"
+
+msgid "Expires %s (expired)"
+msgstr "到期 %s（已过期）"
+
+msgid "Expires %s (%s days left)"
+msgstr "到期 %s（剩 %s 天）"
+
+msgid "Expiration time unknown"
+msgstr "到期时间未知"
+
+msgid "Staging certificate; not trusted by browsers"
+msgstr "测试证书，浏览器不信任"
+
+msgid "A certificate has expired"
+msgstr "有证书已过期"
+
+msgid "Expiring soon"
+msgstr "即将到期"
+
+msgid "Staging certificate"
+msgstr "测试证书"
+
+msgid "Valid"
+msgstr "有效"
+
+msgid "Latest issuance:"
+msgstr "最近一次签发："
+
+msgid "Running; latest configuration did not take effect"
+msgstr "运行中，最近一次配置未生效"
+
+msgid "Running; some rules did not take effect"
+msgstr "运行中，有规则未生效"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Nginx is running; no proxy rules yet"
+msgstr "Nginx 运行中，暂无代理规则"
+
+msgid "MiniGate - Login Guard"
+msgstr "MiniGate - 登录防护"
+
+msgid "Monitors SSH (dropbear) and LuCI login failures and automatically bans source IPs after the threshold is reached. Supports IPv4 and IPv6."
+msgstr "监控 SSH（dropbear）和 LuCI 登录失败，达到阈值后自动封禁来源 IP。支持 IPv4 和 IPv6。"
+
+msgid "Intended for SSH ports exposed to the internet and brute-force protection. LAN private addresses are automatically exempt."
+msgstr "适用于暴露到公网的 SSH 端口和防暴力破解。LAN 私有地址自动豁免。"
+
+msgid "Live Status"
+msgstr "实时状态"
+
+msgid "Manual"
+msgstr "手动"
+
+msgid "Not recorded"
+msgstr "未记录"
+
+msgid "None"
+msgstr "无"
+
+msgid "Access Type"
+msgstr "访问类型"
+
+msgid "Failures"
+msgstr "失败次数"
+
+msgid "Last access time"
+msgstr "最近访问时间"
+
+msgid "Since first failure"
+msgstr "距首次失败"
+
+msgid "Remaining"
+msgstr "剩余时间"
+
+msgid "Last access"
+msgstr "最近访问"
+
+msgid "Currently Banned"
+msgstr "当前封禁"
+
+msgid "Failure Counting"
+msgstr "失败计数中"
+
+msgid "Banned IP List"
+msgstr "封禁 IP 列表"
+
+msgid "Enter an IPv4 or IPv6 address to ban manually"
+msgstr "输入 IPv4 或 IPv6 手动封禁"
+
+msgid "Ban"
+msgstr "封禁"
+
+msgid "After clearing, all banned IPs immediately regain access. This cannot be undone."
+msgstr "清空后所有已封禁 IP 立即恢复访问，无法撤销。"
+
+msgid "Clear all bans"
+msgstr "清空全部封禁"
+
+msgid "Failure Counting (below threshold)"
+msgstr "失败计数中（未达阈值）"
+
+msgid "Confirm unbanning %s?"
+msgstr "确认解封 %s？"
+
+msgid "Unban"
+msgstr "解封"
+
+msgid "Unban failed; refresh the page and try again"
+msgstr "解封失败，请刷新页面后重试"
+
+msgid "Please enter an IP address"
+msgstr "请输入 IP 地址"
+
+msgid "Invalid IP format"
+msgstr "IP 格式无效"
+
+msgid "Ban failed; refresh the page and try again"
+msgstr "封禁失败，请刷新页面后重试"
+
+msgid "Clear all bans? This cannot be undone."
+msgstr "确认清空所有封禁？此操作不可撤销。"
+
+msgid "Clear failed; refresh the page and try again"
+msgstr "清空失败，请刷新页面后重试"
+
+msgid "Refresh failed; try again later"
+msgstr "刷新失败，请稍后再试"
+
+msgid "Not running"
+msgstr "未运行"
+
+msgid "No bans yet"
+msgstr "暂无封禁"
+
+msgid "Render failed: %s"
+msgstr "渲染失败：%s"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Enable Login Guard"
+msgstr "启用登录防护"
+
+msgid "When enabled, SSH/LuCI login failures are monitored. LAN IPs are never banned."
+msgstr "开启后将自动监控 SSH/LuCI 失败登录。LAN IP 永远不会被封禁。"
+
+msgid "Failure threshold"
+msgstr "失败次数阈值"
+
+msgid "The source is banned after this many failures within the failure window. Range: 1-100."
+msgstr "在失败窗口内达到此次数后封禁来源。范围：1-100。"
+
+msgid "Failure window"
+msgstr "失败窗口"
+
+msgid "Time window for counting failures. Counter resets if no failures occur within this period."
+msgstr "在多长时间内累计失败次数。超过此时间未再失败则计数清零。"
+
+msgid "24 hours"
+msgstr "24 小时"
+
+msgid "Ban duration"
+msgstr "封禁时长"
+
+msgid "6 hours"
+msgstr "6 小时"
+
+msgid "12 hours"
+msgstr "12 小时"
+
+msgid "1 week"
+msgstr "1 周"
+
+msgid "30 days"
+msgstr "30 天"
+
+msgid "Whitelist (extra)"
+msgstr "白名单（额外）"
+
+msgid "LAN private addresses (192.168.x, 10.x, 172.16-31.x, IPv6 fd/fe80) and LAN-assigned IPv6 subnets are exempt by default."
+msgstr "LAN 私有地址（192.168.x、10.x、172.16-31.x、IPv6 fd/fe80）和 LAN 分配的 IPv6 网段默认豁免。"
+
+msgid "Add other IPs or subnets here. IPv4/IPv6 and arbitrary prefix lengths are supported."
+msgstr "在此添加其他 IP 或网段。支持 IPv4/IPv6 和任意前缀长度。"
+
+msgid "For example 8.8.8.8, 203.0.113.0/24 or 2001:db8::/48"
+msgstr "例如 8.8.8.8、203.0.113.0/24 或 2001:db8::/48"
+
+msgid "Invalid whitelist format: %s"
+msgstr "白名单格式无效：%s"
+
+msgid "MiniGate - Reverse Proxy"
+msgstr "MiniGate - 反向代理"
+
+msgid "Configure proxy rules first. Advanced settings for HTTP redirect, IPv6, LAN resolution and access regions are below. Changes take effect automatically after saving and applying."
+msgstr "先配置代理规则，页面下方是 HTTP 跳转、IPv6、局域网解析和访问地区等高级设置。保存并应用后自动生效。"
+
+msgid "Wildcard domains"
+msgstr "通配符域名"
+
+msgid "Configure the listen port and HTTPS. Forwarding is controlled by subdomain rules. When disabled, all subdomains below it are disabled as well."
+msgstr "配置监听端口和 HTTPS，具体转发由「子域名」控制。禁用后，它下面的子域名一起停用。"
+
+msgid "-- Select --"
+msgstr "-- 请选择 --"
+
+msgid "Listen port"
+msgstr "监听端口"
+
+msgid "Enabled"
+msgstr "启用"
+
+msgid "Subdomain rules"
+msgstr "子域名规则"
+
+msgid "WebSocket is automatically supported for all sites."
+msgstr "所有站点都自动支持 WebSocket。"
+
+msgid "Parent domain"
+msgstr "主域名"
+
+msgid "Prefix"
+msgstr "前缀"
+
+msgid "Prefix may only contain letters, digits and hyphens, for example app"
+msgstr "前缀只能包含字母、数字和连字符，例如 app"
+
+msgid "Target address"
+msgstr "目标地址"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "Resolved domain"
+msgstr "实际域名"
+
+msgid "Proxy rules"
+msgstr "代理规则"
+
+msgid "Reverse proxy for non-wildcard domains. Each port can only serve one protocol (HTTP or HTTPS); conflicting rules do not take effect and are shown on the overview page. WebSocket is automatically supported for all sites."
+msgstr "非通配符域名的反向代理。同一端口只能用于一种协议（HTTP 或 HTTPS），冲突的规则不会生效并在总览页提示。所有站点都自动支持 WebSocket。"
+
+msgid "Target port"
+msgstr "目标端口"
+
+msgid "Advanced Settings: HTTP Redirect and IPv6"
+msgstr "高级设置：HTTP 跳转与 IPv6"
+
+msgid "HTTP redirect lets every HTTPS-enabled listen port also accept HTTP. Plaintext requests are redirected with HTTP 308 to HTTPS on the same domain and port."
+msgstr "HTTP 跳转让每个已启用 HTTPS 的监听端口同时接受 HTTP，明文请求以 308 跳转到同域名、同端口的 HTTPS。"
+
+msgid "Enable HTTP redirect"
+msgstr "启用 HTTP 跳转"
+
+msgid "Listen on IPv6"
+msgstr "监听 IPv6"
+
+msgid "When enabled, the reverse proxy listens on both IPv4 and IPv6 addresses (listen [::]:port)."
+msgstr "开启后，反向代理同时监听 IPv4 和 IPv6 地址（listen [::]:端口）。"
+
+msgid "Advanced Settings: LAN Direct Resolution"
+msgstr "高级设置：局域网直连解析"
+
+msgid "Let LAN devices resolve the proxied domains on this page directly to this machine's LAN address: traffic bypasses the public IP, hairpin NAT on the main router, upstream DNS caches, and the proxy itself; public DNS resolution is unchanged."
+msgstr "让局域网设备把本页的代理域名直接解析到本机 LAN 地址：访问不经过公网 IP、主路由回流和上游 DNS 缓存，也不进入代理；公网解析不变。"
+
+msgid "Only affects devices using this machine's DNS (dnsmasq), and requires the public port mapping to keep the same port numbers."
+msgstr "仅对使用本机 DNS（dnsmasq）的设备生效，且要求公网端口映射没有改端口号。"
+
+msgid "Enable LAN direct resolution"
+msgstr "启用局域网直连解析"
+
+msgid "LAN address to resolve to"
+msgstr "解析到的 LAN 地址"
+
+msgid "Leave empty to use the LAN interface IPv4 address automatically."
+msgstr "留空自动使用 LAN 口 IPv4 地址。"
+
+msgid "Auto (%s)"
+msgstr "自动（%s）"
+
+msgid "Auto"
+msgstr "自动"
+
+msgid "Advanced Settings: Public Access Regions"
+msgstr "高级设置：公网访问范围"
+
+msgid "When enabled, only public IP addresses from the selected regions may access all reverse-proxied sites of this plugin, including HTTP redirects and WebSocket connections. Other regions and unknown locations are disconnected."
+msgstr "启用后，仅允许所选地区的公网 IP 访问本插件的所有反代站点（含 HTTP 跳转和 WebSocket）；其他地区及归属地未知的 IP 直接断开。"
+
+msgid "LAN private and loopback addresses remain usable, and other services such as SSH and RustDesk are unaffected. Both IPv4 and IPv6 are checked according to the actual connection source."
+msgstr "局域网私有地址和回环地址继续可用，不影响 SSH、RustDesk 等其他服务。IPv4/IPv6 均按实际连接来源检查。"
+
+msgid "Uses the offline location database bundled with this release. Locations may be inaccurate; access while traveling or through an out-of-province proxy exit may also be denied."
+msgstr "使用随版本附带的离线地址库，归属地可能存在误差；外出或使用外省代理出口也可能被拒绝。"
+
+msgid "Restrict public access by region"
+msgstr "限制公网访问地区"
+
+msgid "Beijing"
+msgstr "北京市"
+
+msgid "Tianjin"
+msgstr "天津市"
+
+msgid "Hebei"
+msgstr "河北省"
+
+msgid "Shanxi"
+msgstr "山西省"
+
+msgid "Inner Mongolia"
+msgstr "内蒙古"
+
+msgid "Liaoning"
+msgstr "辽宁省"
+
+msgid "Jilin"
+msgstr "吉林省"
+
+msgid "Heilongjiang"
+msgstr "黑龙江省"
+
+msgid "Shanghai"
+msgstr "上海市"
+
+msgid "Jiangsu"
+msgstr "江苏省"
+
+msgid "Zhejiang"
+msgstr "浙江省"
+
+msgid "Anhui"
+msgstr "安徽省"
+
+msgid "Fujian"
+msgstr "福建省"
+
+msgid "Jiangxi"
+msgstr "江西省"
+
+msgid "Shandong"
+msgstr "山东省"
+
+msgid "Henan"
+msgstr "河南省"
+
+msgid "Hubei"
+msgstr "湖北省"
+
+msgid "Hunan"
+msgstr "湖南省"
+
+msgid "Guangdong"
+msgstr "广东省"
+
+msgid "Guangxi"
+msgstr "广西"
+
+msgid "Hainan"
+msgstr "海南省"
+
+msgid "Chongqing"
+msgstr "重庆市"
+
+msgid "Sichuan"
+msgstr "四川省"
+
+msgid "Guizhou"
+msgstr "贵州省"
+
+msgid "Yunnan"
+msgstr "云南省"
+
+msgid "Tibet"
+msgstr "西藏"
+
+msgid "Shaanxi"
+msgstr "陕西省"
+
+msgid "Gansu"
+msgstr "甘肃省"
+
+msgid "Qinghai"
+msgstr "青海省"
+
+msgid "Ningxia"
+msgstr "宁夏"
+
+msgid "Xinjiang"
+msgstr "新疆"
+
+msgid "Taiwan"
+msgstr "台湾省"
+
+msgid "Hong Kong SAR"
+msgstr "香港特别行政区"
+
+msgid "Macao SAR"
+msgstr "澳门特别行政区"
+
+msgid "North China"
+msgstr "华北"
+
+msgid "Northeast China"
+msgstr "东北"
+
+msgid "East China"
+msgstr "华东"
+
+msgid "Central China"
+msgstr "华中"
+
+msgid "South China"
+msgstr "华南"
+
+msgid "Southwest China"
+msgstr "西南"
+
+msgid "Northwest China"
+msgstr "西北"
+
+msgid "Hong Kong, Macao and Taiwan"
+msgstr "港澳台"
+
+msgid "Allowed provincial regions"
+msgstr "允许的省级地区"
+
+msgid "Select one or more regions allowed to access. Disable region restriction to allow all regions again."
+msgstr "勾选允许访问的地区，可多选。关闭地区限制即恢复所有地区访问。"
+
+msgid "Select at least one allowed region"
+msgstr "请选择至少一个允许的地区"
+
+msgid "Select valid provincial regions from the list"
+msgstr "请从列表中选择有效的省级地区"
+
+msgid "IP change history (last 24 hours)"
+msgstr "最近一天 IP 变化明细"
+
+msgid "DDNS Record"
+msgstr "DDNS 记录"
+
+msgid "All records"
+msgstr "全部记录"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Loading"
+msgstr "读取中"
+
+msgid "Start Time"
+msgstr "开始时间"
+
+msgid "End Time"
+msgstr "结束时间"
+
+msgid "Duration"
+msgstr "持续时间"
+
+msgid "No IP change records"
+msgstr "暂无 IP 变化记录"
+
+msgid "In use"
+msgstr "使用中"
+
+msgid "Last 24 hours"
+msgstr "最近 24 小时"
+
+msgid "IP records"
+msgstr "条 IP 记录"
+
+msgid "Failed to load, please try again later"
+msgstr "读取失败，请稍后重试"
+
+msgid "Unable to load IP change history"
+msgstr "无法读取 IP 变化明细"
+
+msgid "No logs available"
+msgstr "暂无日志"
+
+msgid "Paused following new logs; scroll to the bottom to resume"
+msgstr "已暂停跟随最新日志，滚动到底部恢复"
+
+msgid "Unable to read logs"
+msgstr "无法读取日志"
+
+msgid "Source"
+msgstr "来源"
+
+msgid "All (merged by time)"
+msgstr "全部（按时间合并）"
+
+msgid "Auto-refresh (5 seconds)"
+msgstr "自动刷新（5 秒）"
+
+msgid "No domains are available yet."
+msgstr "还没有可用的域名。"
+
+msgid "Add a domain in Dynamic DNS"
+msgstr "在「动态 DNS」中添加域名"
+
+msgid "After adding a domain, return here to configure reverse proxy."
+msgstr "添加域名后，再回到这里配置反向代理。"
+
+msgid "Remove %s"
+msgstr "移除 %s"
+
+msgid "Selected: %s"
+msgstr "已选：%s"
+
+msgid "Search by region or group"
+msgstr "搜索地区或大区"
+
+msgid "Search regions"
+msgstr "搜索地区"
+
+msgid "Clear"
+msgstr "清空"
+
+msgid "No matching regions"
+msgstr "没有匹配的地区"

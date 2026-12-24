@@ -5,9 +5,11 @@ const { spawnSync } = require('node:child_process');
 
 const lua = process.env.MINIGATE_TEST_LUA;
 const controller = path.resolve(__dirname, '../luasrc/controller/minigate.lua');
+const { prelude: i18n } = require('./helpers/lua-i18n.cjs');
 
 test('visitor aggregation distinguishes blocked, upstream, legacy and failed requests', { skip: !lua }, () => {
     const input = [
+        i18n,
         "local raw, response, limit = '', nil, '50'",
         "package.preload['luci.sys'] = function() return {exec=function() return raw end} end",
         "luci = {http={formvalue=function() return limit end, prepare_content=function() end, write_json=function(v) response=v end}}",

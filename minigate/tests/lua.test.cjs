@@ -8,6 +8,7 @@ const { spawnSync } = require('node:child_process');
 const lua = process.env.MINIGATE_TEST_LUA;
 const root = path.resolve(__dirname, '..');
 const controller = path.join(root, 'luasrc/controller/minigate.lua');
+const { prelude: i18n } = require('./helpers/lua-i18n.cjs');
 
 function runLua(source) {
     const result = spawnSync(lua, ['-'], { encoding: 'utf8', input: source });
@@ -38,6 +39,7 @@ const controllerPrelude = `
         write_json=function(v) response=v end,
         status=function(code) status_code=code end
     }}
+    ${i18n}
     package.preload['luci.sys'] = function() return {
         call=function(cmd) calls[#calls + 1] = cmd; return 0 end,
         exec=function() return '' end
@@ -124,6 +126,7 @@ test('manual DDNS sync starts a background job only for a real DDNS section', { 
 
 // 用最小 CBI 桩加载每个页面，并执行表单渲染时会调用的 cfgvalue
 const cbiPrelude = `
+    ${i18n}
     local options = {}
     local function node()
         local n = {}
