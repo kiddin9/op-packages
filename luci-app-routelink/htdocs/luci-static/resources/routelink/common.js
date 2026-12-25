@@ -36,6 +36,7 @@ var callDestinations = rpc.declare({
 var callDns = rpc.declare({ object: 'routelink', method: 'dns', params: [ 'mac', 'start', 'end', 'q', 'limit', 'offset' ] });
 var callNotifyTest = rpc.declare({ object: 'routelink', method: 'notify_test', params: [ 'section' ] });
 var callNotifyStatus = rpc.declare({ object: 'routelink', method: 'notify_status' });
+var callMqttStatus = rpc.declare({ object: 'routelink', method: 'mqtt_status' });
 var callReset = rpc.declare({ object: 'routelink', method: 'reset', params: [ 'scope' ] });
 var callCommit = rpc.declare({ object: 'routelink', method: 'commit' });
 var callInit = rpc.declare({ object: 'rc', method: 'init', params: [ 'name', 'action' ] });
@@ -327,13 +328,16 @@ function deviceChoices(o, devices) {
 	});
 }
 
-/* Busiest destinations: host or address, traffic, connections. */
-function destinationTable(list, limit) {
+/* Busiest destinations: host or address, traffic, connections; badgeOf(host) puts an app badge first. */
+function destinationTable(list, limit, badgeOf) {
 	var total = 0;
 	list.forEach(function(d) { total += d.rx + d.tx; });
 	var rows = list.slice(0, limit || list.length).map(function(d) {
 		return E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, d.host ? [ E('strong', {}, [ d.host ]), E('br'), E('small', {}, [ d.ip ]) ] : [ d.ip ]),
+			E('td', { 'class': 'td left' }, E('div', { style: 'display:flex;align-items:center' }, [
+				badgeOf ? badgeOf(d.host) : E([]),
+				E('div', {}, d.host ? [ E('strong', {}, [ d.host ]), E('br'), E('small', {}, [ d.ip ]) ] : [ d.ip ])
+			])),
 			E('td', { 'class': 'td left' }, formatBytes(d.rx)),
 			E('td', { 'class': 'td left' }, formatBytes(d.tx)),
 			E('td', { 'class': 'td left' }, String(d.conns)),
@@ -351,14 +355,17 @@ function destinationTable(list, limit) {
 	].concat(rows.length ? rows : [ E('tr', { 'class': 'tr placeholder' }, E('td', { 'class': 'td' }, _('No destinations in this range.'))) ]));
 }
 
-/* DNS records, newest first; byMac labels the devices (omit to leave the device column out). */
-function dnsTable(records, byMac) {
+/*
+ * DNS records, newest first; byMac labels the devices (omit to leave the device column out), badgeOf(name)
+ * puts an app badge before the name.
+ */
+function dnsTable(records, byMac, badgeOf) {
 	var rows = records.map(function(r) {
 		var result = r.rcode !== 'NOERROR' ? r.rcode : r.answers.length ? r.answers.join(', ') : _('no address');
 		return E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td left', style: 'white-space:nowrap' }, formatTime(r.ts)),
 			byMac ? E('td', { 'class': 'td left' }, [ deviceLabel(byMac[r.mac] || { mac: r.mac }) ]) : E([]),
-			E('td', { 'class': 'td left', style: 'word-break:break-all' }, [ r.name ]),
+			E('td', { 'class': 'td left', style: 'word-break:break-all' }, badgeOf ? [ badgeOf(r.name), r.name ] : [ r.name ]),
 			E('td', { 'class': 'td left' }, [ r.type ]),
 			E('td', { 'class': 'td left', style: 'word-break:break-all' }, [ result ])
 		]);
@@ -413,6 +420,7 @@ return baseclass.extend({
 	dns: callDns,
 	notifyTest: callNotifyTest,
 	notifyStatus: callNotifyStatus,
+	mqttStatus: callMqttStatus,
 	reset: callReset,
 	commit: callCommit,
 	initAction: callInit,

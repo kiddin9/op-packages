@@ -14,7 +14,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wwand-ipa
 PKG_VERSION:=0.2.0_p4
-PKG_RELEASE:=14
+PKG_RELEASE:=15
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/ddimension/wwand-ipa.git
@@ -100,6 +100,19 @@ define Package/luci-app-wwand-ipa/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/luci/root/usr/share/rpcd/acl.d/luci-app-wwand-ipa.json \
 		$(1)/usr/share/rpcd/acl.d/
 endef
+
+# ONE restart of a running wwand after the package transaction, so the daemon
+# loads this plugin's new code (wwand: files/wwand-upgrade-restart; a restart
+# in the middle of an upgrade kept the old plugin, ddimension/wwand-rsim#4).
+# Harmless with a wwand too old to ship the helper.
+define WWAND_RESTART_POSTINST
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -x /usr/libexec/wwand/upgrade-restart ] && /usr/libexec/wwand/upgrade-restart
+exit 0
+endef
+
+Package/wwand-ipa/postinst = $(WWAND_RESTART_POSTINST)
 
 $(eval $(call BuildPackage,wwand-ipa))
 $(eval $(call BuildPackage,luci-app-wwand-ipa))

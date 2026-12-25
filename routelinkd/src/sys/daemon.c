@@ -107,6 +107,7 @@ void rl_daemon_describe(rl_daemon *d, const rl_mac *mac, rl_notify_event *ev)
 
 void rl_daemon_notify(rl_daemon *d, const rl_notify_event *ev)
 {
+	rl_hass_event(d->hass, ev);
 	if (d->role.gateway && d->notifier)
 		rl_notifier_event(d->notifier, ev);
 }
@@ -407,6 +408,7 @@ void rl_daemon_sample(rl_daemon *d)
 		rl_visits_writable(d->visits, d->synced);
 	}
 	d->last_sample = now;
+	rl_hass_tick(d->hass, d);
 }
 
 static void sample_timer_cb(struct uloop_timeout *t)
@@ -537,8 +539,11 @@ static void wifi_sample(rl_daemon *d)
 			complete = false;
 	}
 	rl_wifi_end(d->wifi, now, complete);
-	if (!rl_daemon_traffic_on(d))
+	if (!rl_daemon_traffic_on(d)) {
 		rl_devtab_presence(d->devs, now, NULL, NULL); /* no online/offline events from an AP */
+		home_tick(d, now);
+		rl_hass_tick(d->hass, d); /* an access point has no traffic samples */
+	}
 }
 
 static void wifi_timer_cb(struct uloop_timeout *t)
@@ -826,6 +831,7 @@ static void probe_done(const rl_icmp_probe *p, int n, void *ctx)
 	int custom = 0, answered = 0;
 	for (int i = 0; i < n; i++) {
 		rl_lat_add(&d->lat, d->round_ts, p[i].tag, p[i].answered, p[i].rtt_us);
+		rl_hass_probe(d->hass, p[i].tag, p[i].answered, p[i].rtt_us);
 		if (p[i].tag != RL_LAT_GATEWAY) {
 			custom++;
 			answered += p[i].answered;
@@ -1440,6 +1446,7 @@ int rl_daemon_init(rl_daemon *d)
 	d->notifier = rl_notifier_new();
 	rl_notifier_set_refresh(d->notifier, refresh_notice, d);
 	configure_notify(d);
+	d->hass = rl_hass_new();
 	int caught_up = rl_recover(d->store, d->agg, d->started);
 	if (caught_up)
 		syslog(LOG_INFO, "rebuilt %d hour/day/month records after downtime", caught_up);
@@ -1514,6 +1521,7 @@ void rl_daemon_reload(rl_daemon *d)
 		close_traffic(d);
 	rl_control_reload(d); /* limits, quotas, channels */
 	configure_notify(d);
+	rl_hass_configure(d->hass);
 	detect_dns(d);
 	uloop_timeout_set(&d->names_timer, 0);
 	/* a shorter interval applies at once, a longer one after the next commit: a reload puts off none */
@@ -1530,6 +1538,8 @@ void rl_daemon_shutdown(rl_daemon *d)
 	rl_control_shutdown(d); /* limits and blocks go with the daemon */
 	rl_notifier_free(d->notifier);
 	d->notifier = NULL;
+	rl_hass_free(d->hass); /* Home Assistant shows the router offline */
+	d->hass = NULL;
 	close_traffic(d);
 	close_nl(d);
 	close_signal(d);

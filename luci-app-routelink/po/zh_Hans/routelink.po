@@ -2,6 +2,9 @@ msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\n"
 "Language: zh_Hans\n"
 
+msgid "%d lookups"
+msgstr "%d 次查询"
+
 msgid "%d lookups, newest first."
 msgstr "共 %d 次查询，最新的在前。"
 
@@ -53,6 +56,9 @@ msgstr "无线接入点（AP）"
 msgid "Access points"
 msgstr "无线接口"
 
+msgid "Activity"
+msgstr "访问时段"
+
 msgid "Add channel"
 msgstr "添加渠道"
 
@@ -76,6 +82,9 @@ msgstr "全部设备"
 
 msgid "Answer"
 msgstr "解析结果"
+
+msgid "App"
+msgstr "应用"
 
 msgid "Apply"
 msgstr "应用"
@@ -112,6 +121,12 @@ msgstr "流量最多的去向，%s – %s。"
 
 msgid "Busy"
 msgstr "繁忙度"
+
+msgid "By app"
+msgstr "按应用"
+
+msgid "By domain"
+msgstr "按域名"
 
 msgid "came online"
 msgstr "上线"
@@ -266,6 +281,9 @@ msgstr "DNS 记录已关闭。之前记录的内容仍显示在下面。"
 msgid "DNS lookups"
 msgstr "DNS 查询"
 
+msgid "Domains"
+msgstr "域名"
+
 msgid "Download"
 msgstr "下载"
 
@@ -367,6 +385,9 @@ msgstr "离家判定"
 
 msgid "Good"
 msgstr "良"
+
+msgid "Group by"
+msgstr "分组"
 
 msgid "Hardware"
 msgstr "硬件加速"
@@ -488,6 +509,9 @@ msgstr "限速与配额"
 msgid "Limits or blocking could not be set up: %s"
 msgstr "限速或断网没能生效：%s"
 
+msgid "List"
+msgstr "列表"
+
 msgid "Live"
 msgstr "实时"
 
@@ -499,6 +523,9 @@ msgstr "加载中…"
 
 msgid "Local network"
 msgstr "局域网"
+
+msgid "Lookup timeline"
+msgstr "请求时间线"
 
 msgid "Loss"
 msgstr "丢包"
@@ -529,6 +556,9 @@ msgstr "每月从这一天开始"
 
 msgid "Monthly"
 msgstr "每月"
+
+msgid "Most looked up"
+msgstr "查询排行"
 
 msgid "Name"
 msgstr "名称"
@@ -602,6 +632,9 @@ msgstr "噪声"
 msgid "Not a gateway"
 msgstr "不是主路由"
 
+msgid "not loaded"
+msgstr "未加载"
+
 msgid "Not synchronised"
 msgstr "未同步"
 
@@ -632,6 +665,9 @@ msgstr "较早的数据按%s保存，统计从 %s 开始。"
 msgid "One point per %s."
 msgstr "每 %s 一个点。"
 
+msgid "One tick per lookup, darker where busier. Click a row to see only its activity."
+msgstr "每一道刻线是一次查询，越密集颜色越深。点一行只看它的访问时段。"
+
 msgid "Ongoing"
 msgstr "仍在断网"
 
@@ -652,6 +688,9 @@ msgstr "可选：机器人的加签密钥（SEC…）"
 
 msgid "Optional. {title} and {body} are replaced; empty sends {\"title\": …, \"body\": …}."
 msgstr "可选。{title} 和 {body} 会被替换；留空时发送 {\"title\": …, \"body\": …}。"
+
+msgid "Other"
+msgstr "其他"
 
 msgid "Outage log (days)"
 msgstr "断网记录（天）"
@@ -905,6 +944,9 @@ msgstr "测试"
 msgid "Test message"
 msgstr "测试消息"
 
+msgid "The charts use the newest %d of %d lookups, from %s on."
+msgstr "图表只用了最新的 %d 条查询（共 %d 条），从 %s 起。"
+
 msgid "The end must be after the start."
 msgstr "结束时间必须晚于开始时间。"
 
@@ -986,6 +1028,9 @@ msgstr "流量"
 msgid "Traffic accounting"
 msgstr "流量统计"
 
+msgid "Traffic by app"
+msgstr "各应用流量占比"
+
 msgid "Traffic class"
 msgstr "流量类型"
 
@@ -1000,6 +1045,9 @@ msgstr "类型"
 
 msgid "Unidentified devices"
 msgstr "未识别的设备"
+
+msgid "Unknown name"
+msgstr "未知名称"
 
 msgid "unlimited"
 msgstr "不限"
@@ -1117,3 +1165,93 @@ msgstr "已写入磁盘。"
 
 msgid "Yesterday"
 msgstr "昨天"
+
+msgid "Connected since %s: %d devices, %d entities."
+msgstr "%s 起已连接：%d 台设备，%d 个实体。"
+
+msgid "Not connected: %s (%s)"
+msgstr "未连接：%s（%s）"
+
+msgid "Connecting…"
+msgstr "正在连接…"
+
+msgid "Home Assistant"
+msgstr "Home Assistant"
+
+msgid "The router sends its state and that of the chosen devices to an MQTT broker (such as the Mosquitto add-on of Home Assistant); Home Assistant finds them through MQTT discovery. Plain MQTT: use a broker on the LAN."
+msgstr "路由器把自身和所选设备的状态发送到 MQTT 服务器（例如 Home Assistant 的 Mosquitto 加载项），Home Assistant 通过 MQTT 自动发现找到它们。MQTT 未加密：请使用局域网内的服务器。"
+
+msgid "Broker"
+msgstr "MQTT 服务器"
+
+msgid "Broker address"
+msgstr "服务器地址"
+
+msgid "The IP address of Home Assistant (or of the broker)."
+msgstr "Home Assistant（或 MQTT 服务器）的 IP 地址。"
+
+msgid "Enter the broker address"
+msgstr "请输入服务器地址"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "User name"
+msgstr "用户名"
+
+msgid "A user of the broker; for the Mosquitto add-on a Home Assistant user works."
+msgstr "MQTT 服务器的用户；使用 Mosquitto 加载项时可以用 Home Assistant 的用户。"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Devices"
+msgstr "设备"
+
+msgid "Each device gets presence (home / away), its rates and today's use. A device's own setting below wins."
+msgstr "每台设备会有在家/离家状态、实时速率和今日用量。下方单台设备的设置优先。"
+
+msgid "Trusted and watched devices"
+msgstr "受信任和关注的设备"
+
+msgid "All devices (at most 128)"
+msgstr "所有设备（最多 128 台）"
+
+msgid "Only devices set to Show below"
+msgstr "仅下方设为“显示”的设备"
+
+msgid "Base topic"
+msgstr "主题前缀"
+
+msgid "No wildcards, spaces or leading and trailing /"
+msgstr "不能包含通配符、空格或首尾的 /"
+
+msgid "Discovery prefix"
+msgstr "自动发现前缀"
+
+msgid "As set in Home Assistant's MQTT integration."
+msgstr "与 Home Assistant 的 MQTT 集成中的设置一致。"
+
+msgid "Router ID"
+msgstr "路由器 ID"
+
+msgid "Empty: from the LAN's MAC address. Changing it makes Home Assistant see a new router."
+msgstr "留空则取局域网 MAC 地址。修改后 Home Assistant 会当作一台新路由器。"
+
+msgid "Lowercase letters, digits, _ and - only"
+msgstr "只能用小写字母、数字、_ 和 -"
+
+msgid "Devices in Home Assistant"
+msgstr "Home Assistant 中的设备"
+
+msgid "Show or hide single devices regardless of the choice above."
+msgstr "不论上面的选择，单独显示或隐藏某台设备。"
+
+msgid "As chosen above"
+msgstr "按上面的选择"
+
+msgid "Show"
+msgstr "显示"
+
+msgid "Hide"
+msgstr "隐藏"

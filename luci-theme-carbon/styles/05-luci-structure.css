@@ -33,7 +33,8 @@ h2[name="content"] {
 }
 .cbi-section > h3,
 .cbi-section > legend,
-.cbi-tblsection > h3 {
+.cbi-tblsection > h3,
+#view > .cbi-section > div:not([class]) > h3 {
 	margin: 0 0 10px;
 	padding: 0 4px;
 	font-size: 11px;
@@ -42,7 +43,10 @@ h2[name="content"] {
 	text-transform: uppercase;
 	letter-spacing: .09em;
 }
-.cbi-section > h3:empty { display: none; }
+.cbi-section > h3:empty,
+#view > .cbi-section > div:not([class]) > h3:empty { display: none; }
+.cbi-section > .table + h3,
+#view > .cbi-section > div:not([class]) > h3:not(:first-child) { margin-top: 22px; }
 
 .cbi-section-node,
 .cbi-section > .table,

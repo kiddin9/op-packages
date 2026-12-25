@@ -30,6 +30,27 @@ const callServiceAction = rpc.declare({
 	params: ['action']
 });
 
+const callReadConfigFile = rpc.declare({
+	object: 'easytier',
+	method: 'read_config_file',
+	params: ['path'],
+	expect: { }
+});
+
+const callWriteConfigFile = rpc.declare({
+	object: 'easytier',
+	method: 'write_config_file',
+	params: ['path', 'content'],
+	expect: { }
+});
+
+const callCheckConfigFile = rpc.declare({
+	object: 'easytier',
+	method: 'check_config_file',
+	params: ['content'],
+	expect: { }
+});
+
 let refreshDashboardHook = null;
 
 function handleServiceRestart() {
@@ -253,9 +274,12 @@ function injectTooltipStyle() {
 		'.et-topo-container { background-color: #f8fafc; background-image: radial-gradient(#cbd5e1 1.2px, transparent 1.2px); border-color: #e2e8f0; }',
 		'.et-topo-legend { color: #475569; }',
 		'.et-btn-toolbar { background: rgba(255, 255, 255, 0.95); color: #475569; border-color: #cbd5e1; }',
+		'.et-group-header { width: 100%; margin: 12px 0 4px 0; padding: 10px 0 4px 0; border-top: 1px solid rgba(128, 128, 128, 0.22); font-size: 0.92em; font-weight: 600; color: #4b5563; letter-spacing: 0.02em; }',
+		'.et-toml-editor { width: 100%; min-height: 300px; font-family: monospace; font-size: 12px; line-height: 1.5; padding: 10px; border-radius: 4px; box-sizing: border-box; resize: vertical; }',
 		'',
 		'/* 夜间/暗黑主题自适应 (响应系统偏好及各类 OpenWrt 暗色主题) */',
 		'@media (prefers-color-scheme: dark) {',
+		'    .et-group-header { color: #cbd5e1 !important; }',
 		'    .et-node-title { fill: #f8fafc !important; }',
 		'    .et-node-title.is-local { fill: #93c5fd !important; }',
 		'    .et-node-ip { fill: #94a3b8 !important; }',
@@ -282,6 +306,7 @@ function injectTooltipStyle() {
 		'[data-darkmode="true"] .et-topo-container, [data-theme="dark"] .et-topo-container, [data-mode="dark"] .et-topo-container, .dark .et-topo-container, .theme-dark .et-topo-container, body[data-theme="dark"] .et-topo-container, .et-dark.et-topo-container { background-color: #0f172a !important; background-image: radial-gradient(#334155 1.2px, transparent 1.2px) !important; border-color: #334155 !important; }',
 		'[data-darkmode="true"] .et-topo-legend, [data-theme="dark"] .et-topo-legend, [data-mode="dark"] .et-topo-legend, .dark .et-topo-legend, .theme-dark .et-topo-legend, body[data-theme="dark"] .et-topo-legend, .et-dark .et-topo-legend { color: #94a3b8 !important; }',
 		'[data-darkmode="true"] .et-btn-toolbar, [data-theme="dark"] .et-btn-toolbar, [data-mode="dark"] .et-btn-toolbar, .dark .et-btn-toolbar, .theme-dark .et-btn-toolbar, body[data-theme="dark"] .et-btn-toolbar, .et-dark .et-btn-toolbar { background: rgba(30, 41, 59, 0.95) !important; color: #f1f5f9 !important; border-color: #475569 !important; }',
+		'[data-darkmode="true"] .et-group-header, [data-theme="dark"] .et-group-header, [data-mode="dark"] .et-group-header, .dark .et-group-header, .theme-dark .et-group-header, body[data-theme="dark"] .et-group-header { color: #cbd5e1 !important; }',
 		'',
 		'/* 拓扑图连线防御宿主主题全局样式污染 */',
 		'#view div[style] > svg line.et-topo-link, line.et-topo-link { vector-effect: non-scaling-stroke; }',
@@ -1956,7 +1981,12 @@ return view.extend({
 		o.onchange = function(ev, section_id, value) {
 			const mapNode = this.map.node || document.querySelector('.cbi-map') || document.body;
 			cleanHiddenErrors(mapNode);
-			window.requestAnimationFrame(function() { cleanHiddenErrors(mapNode); });
+			window.requestAnimationFrame(function() {
+				cleanHiddenErrors(mapNode);
+				if (value === 'config' && typeof loadTomlEditor === 'function') {
+					loadTomlEditor(false);
+				}
+			});
 			window.setTimeout(function() { cleanHiddenErrors(mapNode); }, 50);
 			window.setTimeout(function() { cleanHiddenErrors(mapNode); }, 150);
 		};
@@ -1972,6 +2002,14 @@ return view.extend({
 			_('The secret phrase used to authorize and encrypt traffic (Corresponding flag: --network-secret).')
 		);
 		o.password = true;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('general', form.Value, 'hostname', _('Node Hostname'),
+			_('Custom hostname displayed in the virtual network and Magic DNS (Corresponding flag: --hostname). Leave blank to use the router system hostname.')
+		);
+		o.placeholder = 'OpenWrt';
+		o.rmempty = true;
 		o.retain = true;
 		o.depends('etcmd', 'etcmd');
 
@@ -1991,13 +2029,21 @@ return view.extend({
 		o.retain = true;
 		o.depends({ 'etcmd': 'etcmd', 'ip_dhcp': '0' });
 
+		o = s.taboption('general', form.Flag, 'dhcpv6', _('Enable DHCPv6 Allocation'),
+			_('Automatically assign a virtual IPv6 address (Corresponding flag: --dhcpv6).')
+		);
+		o.default = '0';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
 		o = s.taboption('general', form.Value, 'ip6addr', _('Interface IPv6 Address'),
 			_('The static IPv6 address of this node (Corresponding flag: --ipv6).')
 		);
 		o.datatype = 'or(ip6addr, cidr6)';
 		o.placeholder = 'fd00:144::1/64';
 		o.retain = true;
-		o.depends('etcmd', 'etcmd');
+		o.depends({ 'etcmd': 'etcmd', 'dhcpv6': '0' });
 
 		o = s.taboption('general', form.DynamicList, 'peeradd', _('Peer Nodes'),
 			_('Initial connection peer node URLs (Corresponding flag: -p, --peers).')
@@ -2009,6 +2055,14 @@ return view.extend({
 			_('Public discovery node URL (Corresponding flag: -e, --external-node).')
 		);
 		o.placeholder = 'tcp://public.easytier.top:11010';
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('general', form.Value, 'derp_map', _('DERP Map'),
+			_('HTTP(S) URL or local JSON file path for DERP relay networking (Corresponding flag: --derp-map).')
+		);
+		o.placeholder = 'https://controlplane.tailscale.com/derpmap/default';
+		o.rmempty = true;
 		o.retain = true;
 		o.depends('etcmd', 'etcmd');
 
@@ -2048,15 +2102,15 @@ return view.extend({
 		o.retain = true;
 		o.depends({ 'etcmd': 'etcmd', 'magic_dns': '1' });
 
-		// Config File Path under 'config' mode
-		o = s.taboption('general', form.Value, 'custom_config_file', _('Configuration File Path'),
-			_('Absolute path to the TOML configuration file (Corresponding flag: -c, --config-file). Ensure the file exists with valid EasyTier configuration.')
+		// Config File Path & Online Editor under 'config' mode
+		const cfgFileOpt = s.taboption('general', form.Value, 'custom_config_file', _('Configuration File Path'),
+			_('Absolute path to the TOML configuration file under /etc/easytier/ (Corresponding flag: -c, --config-file).')
 		);
-		o.default = '/etc/easytier/config.toml';
-		o.placeholder = '/etc/easytier/config.toml';
-		o.retain = true;
-		o.depends('etcmd', 'config');
-		o.renderWidget = function() {
+		cfgFileOpt.default = '/etc/easytier/config.toml';
+		cfgFileOpt.placeholder = '/etc/easytier/config.toml';
+		cfgFileOpt.retain = true;
+		cfgFileOpt.depends('etcmd', 'config');
+		cfgFileOpt.renderWidget = function() {
 			const node = form.Value.prototype.renderWidget.apply(this, arguments);
 			const input = node.querySelector ? (node.querySelector('input') || node) : node;
 			if (input && input.style) {
@@ -2066,9 +2120,96 @@ return view.extend({
 			return node;
 		};
 
+		let tomlLoadedPath = null;
+		function getCurrentTomlPath() {
+			const v = cfgFileOpt.formvalue('settings');
+			return (v && v.trim()) ? v.trim() : (uci.get('easytier', 'settings', 'custom_config_file') || '/etc/easytier/config.toml');
+		}
+		function loadTomlEditor(force) {
+			const ta = queryEl('easytier_toml_editor');
+			if (!ta) return Promise.resolve(false);
+			const targetPath = getCurrentTomlPath();
+			if (!force && tomlLoadedPath === targetPath) return Promise.resolve(true);
+			return L.resolveDefault(callReadConfigFile(targetPath), {}).then(function(res) {
+				if (res && res.error) {
+					ui.addTimeLimitedNotification(null, [ E('p', {}, res.error) ], 5000, 'error');
+					return false;
+				}
+				ta.value = (res && typeof res.content === 'string') ? res.content : '';
+				tomlLoadedPath = targetPath;
+				return true;
+			});
+		}
+
+		o = s.taboption('general', form.DummyValue, '_toml_editor', _('Configuration File Content'));
+		o.depends('etcmd', 'config');
+		o.renderWidget = function() {
+			const ta = E('textarea', {
+				'id': 'easytier_toml_editor',
+				'class': 'cbi-input-textarea et-toml-editor',
+				'spellcheck': 'false',
+				'wrap': 'off'
+			});
+
+			const btnRow = E('div', { 'style': 'margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 8px;' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-action',
+					'click': ui.createHandlerFn(this, function() {
+						return loadTomlEditor(true).then(function(ok) {
+							if (ok) {
+								ui.addTimeLimitedNotification(null, [ E('p', {}, _('Configuration reloaded from file.')) ], 3000, 'info');
+							}
+						});
+					})
+				}, _('Reload File')),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-neutral',
+					'click': ui.createHandlerFn(this, function() {
+						return callCheckConfigFile(ta.value || '').then(function(res) {
+							if (res && res.valid) {
+								ui.addTimeLimitedNotification(null, [ E('p', {}, _('Configuration syntax is valid.')) ], 4000, 'info');
+							} else {
+								const detail = (res && res.output) ? res.output : _('Unknown validation error');
+								ui.showModal(_('Configuration Validation Failed'), [
+									E('pre', { 'style': 'white-space: pre-wrap; max-height: 360px; overflow: auto; font-size: 12px;' }, detail),
+									E('div', { 'class': 'right' }, [
+										E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Close'))
+									])
+								]);
+							}
+						});
+					})
+				}, _('Validate Config')),
+				E('button', {
+					'type': 'button',
+					'class': 'btn cbi-button cbi-button-apply',
+					'click': ui.createHandlerFn(this, function() {
+						const targetPath = getCurrentTomlPath();
+						return callWriteConfigFile(targetPath, ta.value || '').then(function(res) {
+							if (res && res.success) {
+								tomlLoadedPath = targetPath;
+								ui.addTimeLimitedNotification(null, [ E('p', {}, _('Configuration file saved. Click "Save & Apply" or restart service to take effect.')) ], 4500, 'info');
+							} else {
+								ui.addTimeLimitedNotification(null, [ E('p', {}, (res && res.error) ? res.error : _('Failed to save configuration file.')) ], 5000, 'error');
+							}
+						});
+					})
+				}, _('Save File'))
+			]);
+
+			window.requestAnimationFrame(function() {
+				const curMode = uci.get('easytier', 'settings', 'etcmd') || 'etcmd';
+				if (curMode === 'config') loadTomlEditor(false);
+			});
+
+			return E('div', { 'style': 'width: 100%; max-width: 780px;' }, [ btnRow, ta ]);
+		};
+
 		// Web Server Options under 'web' mode
 		o = s.taboption('general', form.Value, 'web_config', _('Web Config Server URL'),
-			_('Remote web configuration server address or username (Corresponding flag: -w, --web-config). Supports complete URL (e.g. udp://127.0.0.1:22020/admin) or username only (e.g. admin, connecting to official cloud server).')
+			_('Remote web configuration server full URL (Corresponding flag: -w, --config-server). Must include protocol scheme, e.g. udp://127.0.0.1:22020/admin or udp://config-server.easytier.cn:22020/username.')
 		);
 		o.default = 'udp://127.0.0.1:22020/admin';
 		o.placeholder = 'udp://127.0.0.1:22020/admin';
@@ -2083,16 +2224,8 @@ return view.extend({
 					return _('Web Config Server URL cannot be empty.');
 				}
 				const val = value.trim();
-				// If URL schema is provided, must start with supported protocols
-				if (val.indexOf('://') !== -1) {
-					if (!/^(tcp|udp|ws|wss|wg|quic):\/\/.+/.test(val)) {
-						return _('Invalid URL format, must start with tcp://, udp://, ws://, wss://, wg://, or quic://');
-					}
-				} else {
-					// Single username/network name token
-					if (!/^[a-zA-Z0-9_\-\.\@]+$/.test(val)) {
-						return _('Invalid username format, only letters, digits, and _ - . @ are allowed.');
-					}
+				if (!/^(tcp|udp|ws|wss):\/\/.+/.test(val)) {
+					return _('Invalid URL format, must start with udp://, tcp://, ws://, or wss://');
 				}
 			}
 			return true;
@@ -2136,6 +2269,130 @@ return view.extend({
 		};
 
 		// --- Advanced Options ---
+		const addAdvGroupHeader = function(id, label, dep) {
+			const hdr = s.taboption('advanced', form.DummyValue, id);
+			if (dep) hdr.depends(dep);
+			hdr.render = function(option_index, section_id, in_table) {
+				return form.DummyValue.prototype.render.apply(this, arguments).then(function(el) {
+					el.style.padding = '0';
+					el.style.margin = '0';
+					el.replaceChildren(E('div', { 'class': 'et-group-header' }, [ label ]));
+					return el;
+				});
+			};
+		};
+
+		// Group 1: Transport & Routing Tuning
+		addAdvGroupHeader('_adv_group_transport', _('Transport & Routing'), { 'etcmd': 'etcmd' });
+
+		o = s.taboption('advanced', form.ListValue, 'encryption_algorithm', _('Encryption Algorithm'));
+		o.value('aes-gcm', 'AES-GCM');
+		o.value('chacha20-poly1305', 'ChaCha20-Poly1305');
+		o.value('none', _('None'));
+		o.default = 'aes-gcm';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('advanced', form.ListValue, 'compression', _('Compression Algorithm'),
+			_('Payload compression algorithm (Corresponding flag: --compression). LZO is lightweight for low-power routers.')
+		);
+		o.value('none', _('None'));
+		o.value('lzo', 'LZO');
+		o.value('zstd', 'Zstd');
+		o.default = 'none';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('advanced', form.ListValue, 'default_protocol', _('Default Connection Protocol'),
+			_('Default protocol used when connecting to peers (Corresponding flag: --default-protocol).')
+		);
+		o.value('tcp', 'TCP');
+		o.value('udp', 'UDP');
+		o.value('wg', 'WireGuard');
+		o.value('quic', 'QUIC');
+		o.value('ws', 'WebSocket');
+		o.value('wss', 'WebSocket TLS');
+		o.default = 'tcp';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('advanced', form.Flag, 'latency_first', _('Latency-First Routing'),
+			_('Prefer lowest-latency path instead of fewest hops (Corresponding flag: --latency-first).')
+		);
+		o.default = '0';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('advanced', form.Flag, 'enable_kcp_proxy', _('Enable KCP Proxy'),
+			_('Accelerate TCP traffic over lossy links via KCP (Corresponding flag: --enable-kcp-proxy).')
+		);
+		o.default = '0';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('advanced', form.Flag, 'enable_quic_proxy', _('Enable QUIC Proxy'),
+			_('Accelerate TCP traffic over lossy links via QUIC (Corresponding flag: --enable-quic-proxy).')
+		);
+		o.default = '0';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('advanced', form.Flag, 'enable_udp_fec', _('Enable UDP FEC'),
+			_('Enable bidirectional UDP forward error correction on lossy links (Corresponding flag: --enable-udp-fec). Requires support on both peers and increases bandwidth usage.')
+		);
+		o.default = '0';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('advanced', form.Flag, 'multi_thread', _('Multi-threaded Mode'),
+			_('Enable multi-threaded packet processing for higher throughput (Corresponding flag: --multi-thread).')
+		);
+		o.default = '0';
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		// Group 2: Listeners & Security
+		addAdvGroupHeader('_adv_group_security', _('Listeners & Security'));
+
+		o = s.taboption('advanced', form.Flag, 'no_listener', _('Disable Listeners'),
+			_('Do not listen on any port; suitable for client-only nodes (Corresponding flag: --no-listener).')
+		);
+		o.default = '0';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		o = s.taboption('advanced', form.DynamicList, 'listeners', _('Custom Listener URLs'),
+			_('Optional listener addresses (Corresponding flag: -l, --listeners), e.g. udp://0.0.0.0:11010. Leave blank to use defaults.')
+		);
+		o.rmempty = true;
+		o.retain = true;
+		o.depends({ 'etcmd': 'etcmd', 'no_listener': '0' });
+
+		o = s.taboption('advanced', form.Flag, 'allow_wan', _('Allow WAN Access'),
+			_('Automatically open and manage firewall traffic rules on WAN zone to allow incoming connections for external peers.')
+		);
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.taboption('advanced', form.Flag, 'private_mode', _('Private Mode'),
+			_('Disallow relaying traffic for other networks (Corresponding flag: --private-mode).')
+		);
+		o.default = '0';
+		o.rmempty = false;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+
+		// Group 3: System & Network Integration
+		addAdvGroupHeader('_adv_group_system', _('System & Network Integration'));
+
 		o = s.taboption('advanced', form.Value, 'rpc_port', _('RPC Management Port'),
 			_('Port for local CLI and RPC management portal (Corresponding flag: --rpc-portal, listening on 127.0.0.1). In Configuration File or Cloud Web Config mode, keep this aligned with the actual RPC port for status monitoring and firewall sync.')
 		);
@@ -2149,32 +2406,20 @@ return view.extend({
 		o.default = 'easytier0';
 		o.placeholder = 'easytier0';
 
-		o = s.taboption('advanced', form.ListValue, 'encryption_algorithm', _('Encryption Algorithm'));
-		o.value('aes-gcm', 'AES-GCM');
-		o.value('chacha20-poly1305', 'ChaCha20-Poly1305');
-		o.value('none', _('None'));
-		o.default = 'aes-gcm';
-		o.rmempty = false;
-		o.retain = true;
-		o.depends('etcmd', 'etcmd');
-
-		o = s.taboption('advanced', form.Flag, 'multi_thread', _('Multi-threaded Mode'),
-			_('Enable multi-threaded packet processing for higher throughput (Corresponding flag: --multi-thread).')
-		);
-		o.default = '0';
-		o.retain = true;
-		o.depends('etcmd', 'etcmd');
-
-		o = s.taboption('advanced', form.Flag, 'allow_wan', _('Allow WAN Access'),
-			_('Automatically open and manage firewall traffic rules on WAN zone to allow incoming connections for external peers.')
-		);
-		o.default = '0';
-		o.rmempty = false;
-
 		o = s.taboption('advanced', form.Flag, 'tunnel_snat', _('Enable Tunnel Traffic SNAT'),
 			_('Use OpenWrt system firewall to manage NAT for EasyTier tunnel and subnet traffic. Disabling this option disables source address masquerading to preserve real source IPs of remote peers and subnets in the local network.')
 		);
 		o.default = '0';
+
+		o = s.taboption('advanced', form.Value, 'socket_mark', _('Socket Mark (SO_MARK)'),
+			_('Optional Linux fwmark applied to underlay sockets for policy routing isolation (Corresponding flag: --socket-mark), supports decimal or 0x hex.')
+		);
+		o.datatype = 'or(uinteger, hex)';
+		o.placeholder = '0x666';
+		o.rmempty = true;
+		o.retain = true;
+		o.depends('etcmd', 'etcmd');
+		o.depends('etcmd', 'web');
 
 		o = s.taboption('advanced', form.ListValue, 'log_level', _('Log Level'),
 			_('Console log output verbosity level (Corresponding flag: --console-log-level).')
@@ -2214,6 +2459,12 @@ return view.extend({
 			);
 			o.default = '/etc/easytier';
 			o.placeholder = '/etc/easytier';
+
+			o = s.taboption('web', form.Value, 'web_config_server_host', _('Config Server Advertised Address'),
+				_('Optional address advertised in device enrollment commands (Corresponding flag: --config-server-host), such as host, host:port, or full URL (e.g. udp://et.example.com:22020).')
+			);
+			o.placeholder = 'udp://et.example.com:22020';
+			o.rmempty = true;
 		}
 
 		// --- Network Topology ---

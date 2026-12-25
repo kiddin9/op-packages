@@ -10,8 +10,6 @@ msgstr ""
 msgid "> 150ms (Fair)"
 msgstr ""
 
-msgid "Absolute path to the TOML configuration file (Corresponding flag: -c, --config-file). Ensure the file exists with valid EasyTier configuration."
-msgstr ""
 
 msgid "Action"
 msgstr ""
@@ -133,13 +131,10 @@ msgstr ""
 msgid "Interface IPv6 Address"
 msgstr ""
 
-msgid "Invalid URL format, must start with tcp://, udp://, ws://, wss://, wg://, or quic://"
+msgid "Invalid URL format, must start with udp://, tcp://, ws://, or wss://"
 msgstr ""
 
 msgid "Invalid UUID format (e.g. %s)"
-msgstr ""
-
-msgid "Invalid username format, only letters, digits, and _ - . @ are allowed."
 msgstr ""
 
 msgid "Latency"
@@ -235,7 +230,7 @@ msgstr ""
 msgid "Refresh Topology"
 msgstr ""
 
-msgid "Remote web configuration server address or username (Corresponding flag: -w, --web-config). Supports complete URL (e.g. udp://127.0.0.1:22020/admin) or username only (e.g. admin, connecting to official cloud server)."
+msgid "Remote web configuration server full URL (Corresponding flag: -w, --config-server). Must include protocol scheme, e.g. udp://127.0.0.1:22020/admin or udp://config-server.easytier.cn:22020/username."
 msgstr ""
 
 msgid "Reset View"
@@ -334,6 +329,12 @@ msgstr ""
 msgid "Web Data Directory"
 msgstr ""
 
+msgid "Config Server Advertised Address"
+msgstr ""
+
+msgid "Optional address advertised in device enrollment commands (Corresponding flag: --config-server-host), such as host, host:port, or full URL (e.g. udp://et.example.com:22020)."
+msgstr ""
+
 msgid "Zoom In"
 msgstr ""
 
@@ -389,4 +390,127 @@ msgid "Console log output verbosity level (Corresponding flag: --console-log-lev
 msgstr ""
 
 msgid "Off"
+msgstr ""
+
+msgid "Absolute path to the TOML configuration file under /etc/easytier/ (Corresponding flag: -c, --config-file)."
+msgstr ""
+
+msgid "Accelerate TCP traffic over lossy links via KCP (Corresponding flag: --enable-kcp-proxy)."
+msgstr ""
+
+msgid "Accelerate TCP traffic over lossy links via QUIC (Corresponding flag: --enable-quic-proxy)."
+msgstr ""
+
+msgid "Automatically assign a virtual IPv6 address (Corresponding flag: --dhcpv6)."
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Compression Algorithm"
+msgstr ""
+
+msgid "Configuration File Content"
+msgstr ""
+
+msgid "Configuration Validation Failed"
+msgstr ""
+
+msgid "Configuration file saved. Click \"Save & Apply\" or restart service to take effect."
+msgstr ""
+
+msgid "Configuration reloaded from file."
+msgstr ""
+
+msgid "Configuration syntax is valid."
+msgstr ""
+
+msgid "Custom Listener URLs"
+msgstr ""
+
+msgid "Custom hostname displayed in the virtual network and Magic DNS (Corresponding flag: --hostname). Leave blank to use the router system hostname."
+msgstr ""
+
+msgid "DERP Map"
+msgstr ""
+
+msgid "Default Connection Protocol"
+msgstr ""
+
+msgid "Default protocol used when connecting to peers (Corresponding flag: --default-protocol)."
+msgstr ""
+
+msgid "Disable Listeners"
+msgstr ""
+
+msgid "Disallow relaying traffic for other networks (Corresponding flag: --private-mode)."
+msgstr ""
+
+msgid "Do not listen on any port; suitable for client-only nodes (Corresponding flag: --no-listener)."
+msgstr ""
+
+msgid "Enable DHCPv6 Allocation"
+msgstr ""
+
+msgid "Enable KCP Proxy"
+msgstr ""
+
+msgid "Enable QUIC Proxy"
+msgstr ""
+
+msgid "Enable UDP FEC"
+msgstr ""
+
+msgid "Enable bidirectional UDP forward error correction on lossy links (Corresponding flag: --enable-udp-fec). Requires support on both peers and increases bandwidth usage."
+msgstr ""
+
+msgid "Failed to save configuration file."
+msgstr ""
+
+msgid "HTTP(S) URL or local JSON file path for DERP relay networking (Corresponding flag: --derp-map)."
+msgstr ""
+
+msgid "Latency-First Routing"
+msgstr ""
+
+msgid "Listeners & Security"
+msgstr ""
+
+msgid "Node Hostname"
+msgstr ""
+
+msgid "Optional Linux fwmark applied to underlay sockets for policy routing isolation (Corresponding flag: --socket-mark), supports decimal or 0x hex."
+msgstr ""
+
+msgid "Optional listener addresses (Corresponding flag: -l, --listeners), e.g. udp://0.0.0.0:11010. Leave blank to use defaults."
+msgstr ""
+
+msgid "Payload compression algorithm (Corresponding flag: --compression). LZO is lightweight for low-power routers."
+msgstr ""
+
+msgid "Prefer lowest-latency path instead of fewest hops (Corresponding flag: --latency-first)."
+msgstr ""
+
+msgid "Private Mode"
+msgstr ""
+
+msgid "Reload File"
+msgstr ""
+
+msgid "Save File"
+msgstr ""
+
+msgid "Socket Mark (SO_MARK)"
+msgstr ""
+
+msgid "System & Network Integration"
+msgstr ""
+
+msgid "Transport & Routing"
+msgstr ""
+
+msgid "Unknown validation error"
+msgstr ""
+
+msgid "Validate Config"
 msgstr ""

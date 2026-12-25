@@ -320,9 +320,11 @@ atomic_clean_cloud_dir() {
 }
 
 start_core() {
-	local enabled etcmd network_name network_secret ip_dhcp ipaddr ip6addr
-	local external_node rpc_port encryption_algorithm dev_name proxy_cidrs
-	local custom_params custom_config_file web_config multi_thread
+	local enabled etcmd network_name network_secret hostname ip_dhcp ipaddr dhcpv6 ip6addr
+	local external_node derp_map rpc_port encryption_algorithm compression default_protocol
+	local dev_name proxy_cidrs custom_params custom_config_file web_config multi_thread
+	local latency_first enable_kcp_proxy enable_quic_proxy enable_udp_fec
+	local no_listener private_mode socket_mark
 	local magic_dns tld_dns_zone
 	local machine_id config_dir log_level
 
@@ -337,18 +339,30 @@ start_core() {
 	config_get etcmd settings etcmd 'etcmd'
 	config_get network_name settings network_name ''
 	config_get network_secret settings network_secret ''
+	config_get hostname settings hostname ''
 	config_get_bool ip_dhcp settings ip_dhcp 1
 	config_get ipaddr settings ipaddr ''
+	config_get_bool dhcpv6 settings dhcpv6 0
 	config_get ip6addr settings ip6addr ''
 	config_get external_node settings external_node ''
+	config_get derp_map settings derp_map ''
 	config_get rpc_port settings rpc_port '15888'
 	config_get encryption_algorithm settings encryption_algorithm 'aes-gcm'
+	config_get compression settings compression 'none'
+	config_get default_protocol settings default_protocol 'tcp'
 	config_get dev_name settings dev_name 'easytier0'
 	config_get custom_config_file settings custom_config_file '/etc/easytier/config.toml'
 	config_get web_config settings web_config ''
 	config_get machine_id settings machine_id ''
 	config_get custom_params settings custom_params ''
 	config_get_bool multi_thread settings multi_thread 0
+	config_get_bool latency_first settings latency_first 0
+	config_get_bool enable_kcp_proxy settings enable_kcp_proxy 0
+	config_get_bool enable_quic_proxy settings enable_quic_proxy 0
+	config_get_bool enable_udp_fec settings enable_udp_fec 0
+	config_get_bool no_listener settings no_listener 0
+	config_get_bool private_mode settings private_mode 0
+	config_get socket_mark settings socket_mark ''
 	config_get_bool magic_dns settings magic_dns 0
 	config_get tld_dns_zone settings tld_dns_zone 'et.net.'
 	[ -z "$tld_dns_zone" ] && tld_dns_zone='et.net.'
@@ -363,22 +377,43 @@ start_core() {
 		*) log_level='warn' ;;
 	esac
 
-	mkdir -p "$CONF_DIR"
+	# 规范化 socket_mark（支持十进制或 0x 十六进制，转为无符号十进制）
+	local socket_mark_dec=""
+	if [ -n "$socket_mark" ]; then
+		case "$socket_mark" in
+			0x[0-9a-fA-F]*|0X[0-9a-fA-F]*|[0-9]*)
+				socket_mark_dec=$(printf '%u' "$socket_mark" 2>/dev/null || echo "")
+				;;
+		esac
+	fi
 
-	procd_open_instance "core"
-	procd_set_param command "$PROG" --console-log-level "$log_level"
+	mkdir -p "$CONF_DIR"
 
 	if [ "$etcmd" = "config" ]; then
 		[ -f "$custom_config_file" ] || {
 			logger -t "$NAME" "Custom config file $custom_config_file not found"
 			return 1
 		}
-		procd_append_param command -c "$custom_config_file"
 	elif [ "$etcmd" = "web" ]; then
 		[ -n "$web_config" ] || {
 			logger -t "$NAME" "Web config URL is not configured"
 			return 1
 		}
+		case "$web_config" in
+			*://*) ;;
+			*)
+				logger -t "$NAME" "Invalid web_config '$web_config': EasyTier v2.7+ requires a full URL (e.g. udp://host:22020/username)"
+				return 1
+				;;
+		esac
+	fi
+
+	procd_open_instance "core"
+	procd_set_param command "$PROG" --console-log-level "$log_level"
+
+	if [ "$etcmd" = "config" ]; then
+		procd_append_param command -c "$custom_config_file"
+	elif [ "$etcmd" = "web" ]; then
 		procd_append_param command -w "$web_config"
 
 		# Machine ID (ensure unique UUID exists)
@@ -414,9 +449,10 @@ start_core() {
 
 		procd_append_param command --config-dir "$config_dir"
 
-		# System proxy forward & device name
+		# System proxy forward, device name & optional socket mark
 		procd_append_param command --proxy-forward-by-system
 		[ -n "$dev_name" ] && procd_append_param command --dev-name "$dev_name"
+		[ -n "$socket_mark_dec" ] && procd_append_param command --socket-mark "$socket_mark_dec"
 
 		# Additional custom arguments
 		if [ -n "$custom_params" ]; then
@@ -428,6 +464,7 @@ start_core() {
 		# Default command-line configuration
 		[ -n "$network_name" ] && procd_append_param command --network-name "$network_name"
 		[ -n "$network_secret" ] && procd_append_param command --network-secret "$network_secret"
+		[ -n "$hostname" ] && procd_append_param command --hostname "$hostname"
 
 		if [ "$ip_dhcp" -eq 1 ]; then
 			procd_append_param command -d
@@ -435,12 +472,41 @@ start_core() {
 			procd_append_param command -i "$ipaddr"
 		fi
 
-		[ -n "$ip6addr" ] && procd_append_param command --ipv6 "$ip6addr"
+		if [ "$dhcpv6" -eq 1 ]; then
+			procd_append_param command --dhcpv6
+		elif [ -n "$ip6addr" ]; then
+			procd_append_param command --ipv6 "$ip6addr"
+		fi
+
 		[ -n "$external_node" ] && procd_append_param command -e "$external_node"
+		[ -n "$derp_map" ] && procd_append_param command --derp-map "$derp_map"
 		[ -n "$rpc_port" ] && procd_append_param command --rpc-portal "127.0.0.1:${rpc_port}"
-		[ -n "$encryption_algorithm" ] && procd_append_param command --encryption-algorithm "$encryption_algorithm"
+
+		if [ "$encryption_algorithm" = "none" ]; then
+			procd_append_param command -u
+		elif [ -n "$encryption_algorithm" ]; then
+			procd_append_param command --encryption-algorithm "$encryption_algorithm"
+		fi
+
+		[ -n "$compression" ] && [ "$compression" != "none" ] && procd_append_param command --compression "$compression"
+		[ -n "$default_protocol" ] && [ "$default_protocol" != "tcp" ] && procd_append_param command --default-protocol "$default_protocol"
 		[ -n "$dev_name" ] && procd_append_param command --dev-name "$dev_name"
 		[ "$multi_thread" -eq 1 ] && procd_append_param command --multi-thread
+		[ "$latency_first" -eq 1 ] && procd_append_param command --latency-first
+		[ "$enable_kcp_proxy" -eq 1 ] && procd_append_param command --enable-kcp-proxy
+		[ "$enable_quic_proxy" -eq 1 ] && procd_append_param command --enable-quic-proxy
+		[ "$enable_udp_fec" -eq 1 ] && procd_append_param command --enable-udp-fec
+		[ "$private_mode" -eq 1 ] && procd_append_param command --private-mode
+		[ -n "$socket_mark_dec" ] && procd_append_param command --socket-mark "$socket_mark_dec"
+
+		if [ "$no_listener" -eq 1 ]; then
+			procd_append_param command --no-listener
+		else
+			append_listener() {
+				[ -n "$1" ] && procd_append_param command -l "$1"
+			}
+			config_list_foreach settings listeners append_listener
+		fi
 
 		# Always disable user-space built-in NAT and delegate forwarding to Linux kernel
 		procd_append_param command --proxy-forward-by-system
@@ -514,7 +580,7 @@ update_firewall() {
 }
 
 start_web() {
-	local web_enabled web_port web_dir log_level
+	local web_enabled web_port web_dir web_config_server_host log_level
 
 	config_get_bool web_enabled settings web_enabled 0
 	[ "$web_enabled" -eq 1 ] || return 0
@@ -526,6 +592,7 @@ start_web() {
 
 	config_get web_port settings web_html_port '22020'
 	config_get web_dir settings web_dir '/etc/easytier'
+	config_get web_config_server_host settings web_config_server_host ''
 	config_get log_level settings log_level 'warn'
 	case "$log_level" in
 		off|error|warn|info|debug|trace) ;;
@@ -534,8 +601,25 @@ start_web() {
 
 	mkdir -p "$web_dir"
 
+	# 跨主次版本升级前自动留存 SQLite 数据库备份（防止 v2.6 -> v2.7 Schema 迁移后无法回退）
+	local cur_ver cur_minor ver_file="$web_dir/.db_schema_ver"
+	cur_ver=$("$WEB_PROG" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+	cur_minor=$(echo "$cur_ver" | cut -d. -f1,2)
+	if [ -n "$cur_minor" ] && [ -f "$web_dir/easytier.db" ]; then
+		local prev_minor=""
+		[ -f "$ver_file" ] && prev_minor=$(cat "$ver_file" 2>/dev/null)
+		if [ "$prev_minor" != "$cur_minor" ]; then
+			local bak_tag="${prev_minor:-legacy}"
+			local bak_file="$web_dir/easytier.db.bak.${bak_tag}"
+			[ -f "$bak_file" ] || cp -p "$web_dir/easytier.db" "$bak_file" 2>/dev/null
+			logger -t "$NAME" "Backed up easytier.db to $bak_file before schema version $cur_minor"
+		fi
+	fi
+	[ -n "$cur_minor" ] && echo "$cur_minor" > "$ver_file" 2>/dev/null
+
 	procd_open_instance "web"
 	procd_set_param command "$WEB_PROG" --console-log-level "$log_level" --db "$web_dir/easytier.db" --web-server-port "$web_port" --api-server-port "$web_port" --file-log-dir "$web_dir"
+	[ -n "$web_config_server_host" ] && procd_append_param command --config-server-host "$web_config_server_host"
 	procd_set_param respawn 3600 5 0
 	procd_set_param stdout 1
 	procd_set_param stderr 1

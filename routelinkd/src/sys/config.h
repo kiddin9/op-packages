@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "core/addr.h"
 #include "core/probe.h"
@@ -43,7 +44,26 @@ typedef struct {
 
 	/* push messages: section notify (type notify_settings), option lang: auto | zh_cn | en */
 	char notify_lang[16];
+
+	/* Home Assistant over MQTT: section mqtt */
+	bool mqtt;
+	char mqtt_host[128];
+	int mqtt_port;
+	char mqtt_user[64];
+	char mqtt_pass[128];
+	char mqtt_base[64];   /* state topics: <base>/<id>/... */
+	char mqtt_prefix[64]; /* Home Assistant's discovery prefix */
+	char mqtt_id[24];     /* "" = from the LAN's MAC address */
+	int mqtt_devices;     /* RL_HA_EXPOSE_* */
 } rl_config;
+
+/* Which LAN devices Home Assistant gets (option devices); a device's option ha overrides it. */
+enum {
+	RL_HA_EXPOSE_MARKED = 0, /* trusted or watched (default) */
+	RL_HA_EXPOSE_WATCHED,
+	RL_HA_EXPOSE_ALL,
+	RL_HA_EXPOSE_SELECTED, /* only those with option ha '1' */
+};
 
 /* An enabled `config limit` section (P4 plan §1.1). */
 typedef struct {
@@ -82,6 +102,7 @@ typedef struct {
 	bool arrive;  /* watch and option arrive (default on): a notice when it comes home */
 	bool leave;   /* watch and option leave (default on): a notice when it left */
 	int leave_after; /* seconds unseen before it counts as gone (option leave_after) */
+	int8_t ha;       /* option ha: -1 unset (option devices decides), 0 never, 1 always */
 } rl_devflag;
 
 void rl_config_defaults(rl_config *c);

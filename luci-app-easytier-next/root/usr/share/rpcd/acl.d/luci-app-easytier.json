@@ -9,7 +9,9 @@
 					"get_peers",
 					"get_topology",
 					"get_logs",
-					"get_subroutes"
+					"get_subroutes",
+					"read_config_file",
+					"check_config_file"
 				]
 			},
 			"uci": [ "easytier" ]
@@ -18,7 +20,8 @@
 			"ubus": {
 				"easytier": [
 					"clear_logs",
-					"service_action"
+					"service_action",
+					"write_config_file"
 				]
 			},
 			"uci": [ "easytier" ]

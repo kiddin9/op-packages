@@ -12,7 +12,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wwand-simauth
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/ddimension/wwand-simauth.git
@@ -55,5 +55,18 @@ define Package/wwand-simauth/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/plugins/simauth.uc $(1)$(UCDIR)/plugins/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/files/wwand-simauth.acl.json $(1)/usr/share/rpcd/acl.d/wwand-simauth.json
 endef
+
+# ONE restart of a running wwand after the package transaction, so the daemon
+# loads this plugin's new code (wwand: files/wwand-upgrade-restart; a restart
+# in the middle of an upgrade kept the old plugin, ddimension/wwand-rsim#4).
+# Harmless with a wwand too old to ship the helper.
+define WWAND_RESTART_POSTINST
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -x /usr/libexec/wwand/upgrade-restart ] && /usr/libexec/wwand/upgrade-restart
+exit 0
+endef
+
+Package/wwand-simauth/postinst = $(WWAND_RESTART_POSTINST)
 
 $(eval $(call BuildPackage,wwand-simauth))

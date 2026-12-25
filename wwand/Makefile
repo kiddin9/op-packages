@@ -50,12 +50,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wwand
-PKG_VERSION:=1.10.0_pre72
-PKG_RELEASE:=122
+PKG_VERSION:=1.10.0_pre74
+PKG_RELEASE:=123
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/ddimension/wwand.git
-PKG_SOURCE_VERSION:=85dfd8b5f059ec292d791b6d54eb47be5d612ec9
+PKG_SOURCE_VERSION:=2d3d1a69f79a1fe95e3541e8e6fdeac5d2405ebe
 PKG_MIRROR_HASH:=skip
 
 PKG_LICENSE:=GPL-2.0-only
@@ -286,6 +286,9 @@ if [ -x /etc/init.d/wwand ] && [ -n "$$start" ]; then
 	}
 fi
 
+# one restart after the whole transaction (see WWAND_RESTART_POSTINST)
+[ -x /usr/libexec/wwand/upgrade-restart ] && /usr/libexec/wwand/upgrade-restart
+
 exit 0
 endef
 
@@ -313,6 +316,7 @@ define Package/wwand/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/wwand-proto.sh $(1)/lib/netifd/proto/wwand.sh
 	$(INSTALL_DIR) $(1)/usr/libexec/wwand
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/wwand-migrate $(1)/usr/libexec/wwand/migrate
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/files/wwand-upgrade-restart $(1)/usr/libexec/wwand/upgrade-restart
 	# migration is user-triggered (LuCI modem list / the migrate CLI); the
 	# Config migration is ALWAYS user-triggered: nothing is installed under
 	# /etc/uci-defaults, so installing or upgrading wwand never rewrites an
@@ -753,6 +757,30 @@ define Package/wwand-apntest/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) $(PKG_BUILD_DIR)/files/apntest.config $(1)/etc/config/apntest
 endef
+
+# Every package that puts code under the running daemon asks for ONE restart
+# of wwand after the transaction. apk replaces the packages one after another,
+# and a restart in the middle runs the new core against a backend or plugin
+# replaced only later, and logs the old version (apk writes its database
+# last). The helper waits for apk, the newest call wins, and a stopped wwand
+# stays stopped (files/wwand-upgrade-restart; ddimension/wwand-rsim#4).
+define WWAND_RESTART_POSTINST
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -x /usr/libexec/wwand/upgrade-restart ] && /usr/libexec/wwand/upgrade-restart
+exit 0
+endef
+
+Package/wwand-qmi/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-mbim/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-ncm/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-mhi/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-qrtr/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-esim/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-gps/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-apntest/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-datapath-rmnet_nss/postinst = $(WWAND_RESTART_POSTINST)
+Package/wwand-datapath-rmnet_nss_mhi/postinst = $(WWAND_RESTART_POSTINST)
 
 $(eval $(call BuildPackage,wwand))
 $(eval $(call BuildPackage,wwand-qmi))

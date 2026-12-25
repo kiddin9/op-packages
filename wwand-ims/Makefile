@@ -31,7 +31,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=wwand-ims
 PKG_VERSION:=0.2.0_pre32
-PKG_RELEASE:=20
+PKG_RELEASE:=21
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/ddimension/wwand-ims.git
@@ -274,6 +274,19 @@ define Package/luci-app-wwand-ims/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/luci/root/usr/share/rpcd/acl.d/luci-app-wwand-ims.json \
 		$(1)/usr/share/rpcd/acl.d/
 endef
+
+# ONE restart of a running wwand after the package transaction, so the daemon
+# loads this plugin's new code (wwand: files/wwand-upgrade-restart; a restart
+# in the middle of an upgrade kept the old plugin, ddimension/wwand-rsim#4).
+# Harmless with a wwand too old to ship the helper.
+define WWAND_RESTART_POSTINST
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -x /usr/libexec/wwand/upgrade-restart ] && /usr/libexec/wwand/upgrade-restart
+exit 0
+endef
+
+Package/wwand-ims/postinst = $(WWAND_RESTART_POSTINST)
 
 $(eval $(call BuildPackage,wwand-ims))
 $(eval $(call BuildPackage,wwand-ims-vowifi))

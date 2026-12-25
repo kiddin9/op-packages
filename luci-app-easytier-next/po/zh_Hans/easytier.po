@@ -10,8 +10,6 @@ msgstr "< 50ms (优)"
 msgid "> 150ms (Fair)"
 msgstr "> 150ms (一般)"
 
-msgid "Absolute path to the TOML configuration file (Corresponding flag: -c, --config-file). Ensure the file exists with valid EasyTier configuration."
-msgstr "TOML 格式配置文件的绝对路径 (对应参数：-c, --config-file)。请确保该文件已存在并包含有效的 EasyTier 配置。"
 
 msgid "Action"
 msgstr "操作"
@@ -133,14 +131,11 @@ msgstr "虚拟 IPv4 地址"
 msgid "Interface IPv6 Address"
 msgstr "虚拟 IPv6 地址"
 
-msgid "Invalid URL format, must start with tcp://, udp://, ws://, wss://, wg://, or quic://"
-msgstr "URL 格式无效，必须以 tcp://、udp://、ws://、wss://、wg:// 或 quic:// 开头"
+msgid "Invalid URL format, must start with udp://, tcp://, ws://, or wss://"
+msgstr "URL 格式无效，必须以 udp://、tcp://、ws:// 或 wss:// 开头"
 
 msgid "Invalid UUID format (e.g. %s)"
 msgstr "UUID 格式无效（示例：%s）"
-
-msgid "Invalid username format, only letters, digits, and _ - . @ are allowed."
-msgstr "用户名格式无效，仅支持字母、数字及 _ - . @"
 
 msgid "Latency"
 msgstr "延迟"
@@ -235,8 +230,8 @@ msgstr "刷新日志"
 msgid "Refresh Topology"
 msgstr "刷新拓扑"
 
-msgid "Remote web configuration server address or username (Corresponding flag: -w, --web-config). Supports complete URL (e.g. udp://127.0.0.1:22020/admin) or username only (e.g. admin, connecting to official cloud server)."
-msgstr "远程 Web 配置服务器地址或用户名 (对应参数：-w, --web-config)。支持完整 URL（如 udp://127.0.0.1:22020/admin）或仅填用户名/网络名（如 admin，自动连接官方云端服务器）。"
+msgid "Remote web configuration server full URL (Corresponding flag: -w, --config-server). Must include protocol scheme, e.g. udp://127.0.0.1:22020/admin or udp://config-server.easytier.cn:22020/username."
+msgstr "远程 Web 配置服务器完整 URL（对应参数：-w, --config-server）。必须包含协议头，例如 udp://127.0.0.1:22020/admin 或 udp://config-server.easytier.cn:22020/username。"
 
 msgid "Reset View"
 msgstr "重置视图"
@@ -334,6 +329,12 @@ msgstr "控制台服务状态"
 msgid "Web Data Directory"
 msgstr "控制台数据目录"
 
+msgid "Config Server Advertised Address"
+msgstr "设备接入通告地址"
+
+msgid "Optional address advertised in device enrollment commands (Corresponding flag: --config-server-host), such as host, host:port, or full URL (e.g. udp://et.example.com:22020)."
+msgstr "设备接入命令中通告的服务器地址（对应参数：--config-server-host），适用于反代或 NAT 环境，支持域名、域名:端口或完整 URL（如 udp://et.example.com:22020）。"
+
 msgid "Zoom In"
 msgstr "放大"
 
@@ -390,3 +391,126 @@ msgstr "控制台日志输出详细级别 (对应参数：--console-log-level)�
 
 msgid "Off"
 msgstr "关闭"
+
+msgid "Absolute path to the TOML configuration file under /etc/easytier/ (Corresponding flag: -c, --config-file)."
+msgstr "位于 /etc/easytier/ 目录下的 TOML 配置文件绝对路径（对应参数：-c, --config-file）。"
+
+msgid "Accelerate TCP traffic over lossy links via KCP (Corresponding flag: --enable-kcp-proxy)."
+msgstr "在高丢包链路上通过 KCP 加速 TCP 流量（对应参数：--enable-kcp-proxy）。"
+
+msgid "Accelerate TCP traffic over lossy links via QUIC (Corresponding flag: --enable-quic-proxy)."
+msgstr "在高丢包链路上通过 QUIC 加速 TCP 流量（对应参数：--enable-quic-proxy）。"
+
+msgid "Automatically assign a virtual IPv6 address (Corresponding flag: --dhcpv6)."
+msgstr "自动分配虚拟 IPv6 地址（对应参数：--dhcpv6）。"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Compression Algorithm"
+msgstr "压缩算法"
+
+msgid "Configuration File Content"
+msgstr "配置文件内容"
+
+msgid "Configuration Validation Failed"
+msgstr "配置校验失败"
+
+msgid "Configuration file saved. Click \"Save & Apply\" or restart service to take effect."
+msgstr "配置文件已保存，点击保存并应用或重启服务后生效。"
+
+msgid "Configuration reloaded from file."
+msgstr "已从文件重新加载配置。"
+
+msgid "Configuration syntax is valid."
+msgstr "配置语法校验通过。"
+
+msgid "Custom Listener URLs"
+msgstr "自定义监听地址"
+
+msgid "Custom hostname displayed in the virtual network and Magic DNS (Corresponding flag: --hostname). Leave blank to use the router system hostname."
+msgstr "在虚拟网络与 Magic DNS 中显示的节点主机名（对应参数：--hostname），留空则使用路由器系统主机名。"
+
+msgid "DERP Map"
+msgstr "DERP 中继映射"
+
+msgid "Default Connection Protocol"
+msgstr "默认连接协议"
+
+msgid "Default protocol used when connecting to peers (Corresponding flag: --default-protocol)."
+msgstr "连接对端节点时默认使用的传输协议（对应参数：--default-protocol）。"
+
+msgid "Disable Listeners"
+msgstr "禁用监听"
+
+msgid "Disallow relaying traffic for other networks (Corresponding flag: --private-mode)."
+msgstr "拒绝为其他未知网络中继流量（对应参数：--private-mode）。"
+
+msgid "Do not listen on any port; suitable for client-only nodes (Corresponding flag: --no-listener)."
+msgstr "不监听任何本地端口，适用于纯客户端节点（对应参数：--no-listener）。"
+
+msgid "Enable DHCPv6 Allocation"
+msgstr "自动分配 IPv6"
+
+msgid "Enable KCP Proxy"
+msgstr "启用 KCP 代理加速"
+
+msgid "Enable QUIC Proxy"
+msgstr "启用 QUIC 代理加速"
+
+msgid "Enable UDP FEC"
+msgstr "启用 UDP FEC 前向纠错"
+
+msgid "Enable bidirectional UDP forward error correction on lossy links (Corresponding flag: --enable-udp-fec). Requires support on both peers and increases bandwidth usage."
+msgstr "在丢包链路上启用双向 UDP 前向纠错（对应参数：--enable-udp-fec），需两端支持且会增加带宽占用。"
+
+msgid "Failed to save configuration file."
+msgstr "保存配置文件失败。"
+
+msgid "HTTP(S) URL or local JSON file path for DERP relay networking (Corresponding flag: --derp-map)."
+msgstr "用于 DERP 中继组网的 HTTP(S) 地址或本地 JSON 文件路径（对应参数：--derp-map）。"
+
+msgid "Latency-First Routing"
+msgstr "延迟优先路由"
+
+msgid "Listeners & Security"
+msgstr "监听与安全边界"
+
+msgid "Node Hostname"
+msgstr "节点主机名"
+
+msgid "Optional Linux fwmark applied to underlay sockets for policy routing isolation (Corresponding flag: --socket-mark), supports decimal or 0x hex."
+msgstr "为底层隧道 Socket 设置 Linux fwmark 标记以配合策略路由隔离（对应参数：--socket-mark），支持十进制或 0x 十六进制。"
+
+msgid "Optional listener addresses (Corresponding flag: -l, --listeners), e.g. udp://0.0.0.0:11010. Leave blank to use defaults."
+msgstr "自定义监听地址列表（对应参数：-l, --listeners），如 udp://0.0.0.0:11010，留空使用默认监听器。"
+
+msgid "Payload compression algorithm (Corresponding flag: --compression). LZO is lightweight for low-power routers."
+msgstr "数据载荷压缩算法（对应参数：--compression），低算力路由器推荐使用 LZO。"
+
+msgid "Prefer lowest-latency path instead of fewest hops (Corresponding flag: --latency-first)."
+msgstr "优先选择最低延迟路径而非最少跳数（对应参数：--latency-first）。"
+
+msgid "Private Mode"
+msgstr "私有模式"
+
+msgid "Reload File"
+msgstr "重新加载"
+
+msgid "Save File"
+msgstr "保存文件"
+
+msgid "Socket Mark (SO_MARK)"
+msgstr "底层 Socket 标记"
+
+msgid "System & Network Integration"
+msgstr "系统与网络集成"
+
+msgid "Transport & Routing"
+msgstr "传输与路由调优"
+
+msgid "Unknown validation error"
+msgstr "未知校验错误"
+
+msgid "Validate Config"
+msgstr "校验配置"

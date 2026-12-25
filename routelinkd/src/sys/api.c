@@ -15,7 +15,7 @@
 #define MAX_EVENTS_OUT 1000
 #define MAX_IPS 8
 
-static const char *const CAPABILITIES[] = { "traffic", "wifi", "latency", "speedtest", "limits", "quotas", "dns", "notify" };
+static const char *const CAPABILITIES[] = { "traffic", "wifi", "latency", "speedtest", "limits", "quotas", "dns", "notify", "mqtt" };
 
 static struct rl_daemon *D;
 static struct blob_buf b;
@@ -132,6 +132,8 @@ static int m_info(struct ubus_context *ctx, struct ubus_object *obj, struct ubus
 		blobmsg_add_string(&b, NULL, "dns");
 	if (D->role.gateway)
 		blobmsg_add_string(&b, NULL, "notify");
+	if (D->cfg.mqtt)
+		blobmsg_add_string(&b, NULL, "mqtt");
 	blobmsg_close_array(&b, c);
 	/* every module this build has, switched on or not (modules only lists the running ones) */
 	c = blobmsg_open_array(&b, "capabilities");
@@ -1299,6 +1301,26 @@ static int m_notify_status(struct ubus_context *ctx, struct ubus_object *obj, st
 	return ubus_send_reply(ctx, req, b.head);
 }
 
+/* ---- Home Assistant (MQTT) ---- */
+
+static int m_mqtt_status(struct ubus_context *ctx, struct ubus_object *obj, struct ubus_request_data *req,
+			 const char *method, struct blob_attr *msg)
+{
+	rl_hass_status st;
+	rl_hass_get_status(D->hass, &st);
+	blob_buf_init(&b, 0);
+	blobmsg_add_u8(&b, "enabled", st.enabled);
+	blobmsg_add_u8(&b, "connected", st.connected);
+	blobmsg_add_u64(&b, "since", (uint64_t)st.since);
+	blobmsg_add_string(&b, "last_error", st.last_error);
+	blobmsg_add_u64(&b, "last_error_ts", (uint64_t)st.last_error_ts);
+	blobmsg_add_string(&b, "node_id", st.node_id);
+	blobmsg_add_u32(&b, "devices", st.devices);
+	blobmsg_add_u32(&b, "entities", st.entities);
+	blobmsg_add_u64(&b, "published", st.published);
+	return ubus_send_reply(ctx, req, b.head);
+}
+
 /* ---- maintenance ---- */
 
 static const struct blobmsg_policy reset_policy[] = { { "scope", BLOBMSG_TYPE_STRING } };
@@ -1371,6 +1393,7 @@ static const struct ubus_method methods[] = {
 	UBUS_METHOD("dns", m_dns, dns_policy),
 	UBUS_METHOD("notify_test", m_notify_test, notify_test_policy),
 	UBUS_METHOD_NOARG("notify_status", m_notify_status),
+	UBUS_METHOD_NOARG("mqtt_status", m_mqtt_status),
 	UBUS_METHOD("reset", m_reset, reset_policy),
 	UBUS_METHOD_NOARG("commit", m_commit),
 	UBUS_METHOD_NOARG("ntp_synced", m_ntp_synced),

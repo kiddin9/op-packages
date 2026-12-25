@@ -3,6 +3,7 @@
 'require poll';
 'require ui';
 'require routelink.common as rl';
+'require routelink.insights as ins';
 
 var PAGE = 50;
 var SPARK = 30; /* live points per device */
@@ -289,11 +290,12 @@ return view.extend({
 			access ? L.resolveDefault(rl.dns(mac, r[0], r[1], undefined, 20, 0), { count: 0, records: [] }) : null
 		]).then(function(res) {
 			var h = res[0], ev = res[1].events || [], dest = res[2] && res[2].destinations || [], dns = res[3];
+			var badgeOf = function(host) { return ins.badge(ins.serviceOf(host), host ? ins.siteOf(host) : '?'); };
 			var accessNodes = !access ? [] : !self.info.dns_enabled && !dest.length && !(dns && dns.count) ?
 				[ E('h4', {}, _('Destinations and DNS lookups')),
 					E('p', {}, [ _('DNS logging is off.') + ' ', E('a', { href: L.url('admin/services/routelink/access') }, _('Access log')) ]) ] :
-				[ E('h4', {}, _('Destinations')), rl.destinationTable(dest),
-					E('h4', {}, _('Latest DNS lookups')), rl.dnsTable(dns.records || []),
+				[ E('h4', {}, _('Destinations')), rl.destinationTable(dest, null, badgeOf),
+					E('h4', {}, _('Latest DNS lookups')), rl.dnsTable(dns.records || [], null, badgeOf),
 					E('p', {}, E('a', { href: L.url('admin/services/routelink/access') }, _('Access log'))) ];
 			var rx = 0, tx = 0, peak = 0;
 			h.points.forEach(function(p) {

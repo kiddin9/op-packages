@@ -70,7 +70,7 @@ textarea#syslog {
 #cbi-network-switch_vlan .td { text-align: center; }
 
 /* overview page (LuCI status widgets) */
-[data-page="admin-status-overview"] .cbi-section > h3,
-[data-page="admin-status"] .cbi-section > h3,
-[data-page="admin"] .cbi-section > h3 { margin-top: 4px; }
+[data-page="admin-status-overview"] .cbi-section > h3:first-child,
+[data-page="admin-status"] .cbi-section > h3:first-child,
+[data-page="admin"] .cbi-section > h3:first-child { margin-top: 4px; }
 

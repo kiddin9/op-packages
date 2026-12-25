@@ -2,9 +2,10 @@
 
 import { connect } from 'ubus';
 import { cursor } from 'uci';
-import { access, readfile, writefile, popen } from 'fs';
+import { access, readfile, writefile, popen, unlink, mkdir } from 'fs';
 
 const LOG_CLEAR_MARKER = '/tmp/easytier_log_clear.marker';
+let check_seq = 0;
 
 function exec(cmd) {
 	let p = popen(cmd, 'r');
@@ -521,6 +522,66 @@ methods.service_action = {
 
 		exec('/etc/init.d/easytier ' + action + ' >/dev/null 2>&1');
 		return { success: true };
+	}
+};
+
+function validate_toml_path(p) {
+	let target = trim(p);
+	if (target == '')
+		target = '/etc/easytier/config.toml';
+	if (!match(target, /^\/etc\/easytier\/[a-zA-Z0-9._\/-]+\.toml$/))
+		return null;
+	if (index(target, '..') != -1)
+		return null;
+	return target;
+}
+
+methods.read_config_file = {
+	args: { path: '' },
+	call: function(req) {
+		let target = validate_toml_path(req.args?.path);
+		if (!target)
+			return { exists: false, content: '', error: 'Invalid path (must be a .toml file under /etc/easytier/)' };
+		if (!access(target, 'r'))
+			return { exists: false, content: '' };
+		return { exists: true, content: readfile(target) || '' };
+	}
+};
+
+methods.write_config_file = {
+	args: { path: '', content: '' },
+	call: function(req) {
+		let target = validate_toml_path(req.args?.path);
+		if (!target)
+			return { success: false, error: 'Invalid path (must be a .toml file under /etc/easytier/)' };
+		let content = (type(req.args?.content) === 'string') ? req.args.content : '';
+		if (length(content) > 262144)
+			return { success: false, error: 'Config file too large (max 256 KB)' };
+		if (!access('/etc/easytier'))
+			mkdir('/etc/easytier', 0o755);
+		let ok = writefile(target, content);
+		return { success: !!ok, error: ok ? null : 'Failed to write config file' };
+	}
+};
+
+methods.check_config_file = {
+	args: { content: '' },
+	call: function(req) {
+		if (!access('/usr/bin/easytier-core', 'x'))
+			return { valid: false, output: 'easytier-core not found' };
+		let content = (type(req.args?.content) === 'string') ? req.args.content : '';
+		if (length(content) > 262144)
+			return { valid: false, output: 'Config file too large (max 256 KB)' };
+		let tmp_path = '/tmp/easytier_check_' + time() + '_' + (++check_seq) + '.toml';
+		if (!writefile(tmp_path, content))
+			return { valid: false, output: 'Failed to create temp file' };
+		let res = exec('/usr/bin/easytier-core --check-config -c ' + tmp_path + ' 2>&1');
+		if (access(tmp_path))
+			unlink(tmp_path);
+		return {
+			valid: (res.code === 0),
+			output: join('\n', res.stdout)
+		};
 	}
 };
 

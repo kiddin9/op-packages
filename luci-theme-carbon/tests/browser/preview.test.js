@@ -2857,3 +2857,75 @@ test('custom device names: edit dialog, persistence, lease table sync, mobile la
 		assert.deepEqual(settings.errors, []);
 	} finally { await settings.context.close(); }
 });
+
+test('overview nested DHCPv6 heading matches section heading style and spacing (#39)', async () => {
+	for (const mount of ['src', 'min']) {
+		for (const width of [1280, 390]) {
+			const { page, context, errors } = await open('/src/preview/form.html', { width, height: 900 });
+			try {
+				await page.setContent(`<!doctype html><html><head><meta charset="utf-8">
+					<link rel="stylesheet" href="/${mount}/htdocs/luci-static/carbon/carbon.css">
+					</head><body data-page="admin-status-overview"><main id="maincontent"><div id="view">
+					<div class="cbi-section" id="sec-dhcp">
+						<h3 id="h-v4">已分配的 DHCP 租约</h3>
+						<div>
+							<table id="status_leases" class="table">
+								<tr class="tr table-titles"><th class="th">主机名</th><th class="th">IPv4 地址</th></tr>
+								<tr class="tr"><td class="td">MacBook</td><td class="td">192.168.1.10</td></tr>
+							</table>
+							<h3 id="h-v6">已分配的 DHCPv6 租约</h3>
+							<table id="status_leases6" class="table">
+								<tr class="tr table-titles"><th class="th">主机</th><th class="th">IPv6 地址</th></tr>
+								<tr class="tr"><td class="td">MacBook</td><td class="td">2001:db8::1/128</td></tr>
+							</table>
+						</div>
+					</div>
+					<div class="cbi-section" id="sec-next">
+						<h3 id="h-next">无线</h3>
+						<div>
+							<table id="status_wifi" class="table">
+								<tr class="tr"><td class="td">OpenWrt</td></tr>
+							</table>
+						</div>
+					</div>
+					<div class="cbi-section" id="sec-direct">
+						<h3 id="h-dir1">Direct A</h3>
+						<table id="t-dir1" class="table"><tr class="tr"><td class="td">A</td></tr></table>
+						<h3 id="h-dir2">Direct B</h3>
+						<table id="t-dir2" class="table"><tr class="tr"><td class="td">B</td></tr></table>
+					</div>
+					</div></main></body></html>`, { waitUntil: 'load' });
+
+				const m = await page.evaluate(() => {
+					const rect = (id) => document.getElementById(id).getBoundingClientRect();
+					const style = (id) => {
+						const s = getComputedStyle(document.getElementById(id));
+						return {
+							fontSize: s.fontSize,
+							fontWeight: s.fontWeight,
+							color: s.color,
+							textTransform: s.textTransform,
+							paddingLeft: s.paddingLeft
+						};
+					};
+					return {
+						v4Style: style('h-v4'),
+						v6Style: style('h-v6'),
+						gapV4Header: rect('status_leases').top - rect('h-v4').bottom,
+						gapV6Header: rect('status_leases6').top - rect('h-v6').bottom,
+						gapV4ToV6: rect('h-v6').top - rect('status_leases').bottom,
+						gapV6ToNext: rect('h-next').top - rect('status_leases6').bottom,
+						gapDirect: rect('h-dir2').top - rect('t-dir1').bottom
+					};
+				});
+				const label = `${mount} ${width}px`;
+				assert.deepEqual(m.v6Style, m.v4Style, `${label}: DHCPv6 heading matches section heading typography`);
+				assert.ok(Math.abs(m.gapV4ToV6 - m.gapV6ToNext) <= 1, `${label}: DHCPv6 top gap (${m.gapV4ToV6}) matches sibling section gap (${m.gapV6ToNext})`);
+				assert.ok(m.gapV4ToV6 >= 21, `${label}: DHCPv6 top gap is at least 22px (got ${m.gapV4ToV6})`);
+				assert.ok(Math.abs(m.gapV6Header - m.gapV4Header) <= 1, `${label}: DHCPv6 heading bottom gap (${m.gapV6Header}) matches DHCPv4 (${m.gapV4Header})`);
+				assert.ok(m.gapDirect >= 21, `${label}: direct .table + h3 top gap is at least 22px (got ${m.gapDirect})`);
+				assert.deepEqual(errors, []);
+			} finally { await context.close(); }
+		}
+	}
+});

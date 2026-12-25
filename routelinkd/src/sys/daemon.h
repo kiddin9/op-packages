@@ -19,6 +19,7 @@
 #include "sys/block.h"
 #include "sys/config.h"
 #include "sys/control.h"
+#include "sys/hass.h"
 #include "sys/ct.h"
 #include "sys/icmp.h"
 #include "sys/neigh.h"
@@ -118,6 +119,7 @@ typedef struct rl_daemon {
 	rl_visits *visits; /* DNS log and destinations, opened when first switched on */
 
 	rl_notifier *notifier;
+	rl_hass *hass; /* Home Assistant over MQTT */
 	int64_t quiet_until; /* no new-device notices before (a fresh device table) */
 
 	struct ubus_auto_conn ubus;

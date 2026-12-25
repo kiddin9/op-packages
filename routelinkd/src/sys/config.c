@@ -6,6 +6,7 @@
 #include <uci.h>
 
 #include "core/devtab.h"
+#include "core/ha.h"
 #include "core/util.h"
 #include "sys/config.h"
 
@@ -39,6 +40,11 @@ void rl_config_defaults(rl_config *c)
 	c->dns_keep_days = 7;
 	c->dns_max_records = 100000;
 	snprintf(c->notify_lang, sizeof(c->notify_lang), "auto");
+	c->mqtt = false;
+	c->mqtt_port = 1883;
+	snprintf(c->mqtt_base, sizeof(c->mqtt_base), "routelink");
+	snprintf(c->mqtt_prefix, sizeof(c->mqtt_prefix), "homeassistant");
+	c->mqtt_devices = RL_HA_EXPOSE_MARKED;
 }
 
 static int clamp(int v, int lo, int hi)
@@ -98,6 +104,53 @@ static void load_targets(rl_config *c, struct uci_context *ctx, struct uci_secti
 		for (char *save, *tok = strtok_r(buf, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save))
 			add_target(c, tok);
 	}
+}
+
+static void copy_opt(struct uci_context *ctx, struct uci_section *s, const char *name, char *out, size_t size)
+{
+	const char *v = uci_lookup_option_string(ctx, s, name);
+	if (v)
+		snprintf(out, size, "%s", v);
+}
+
+/* config mqtt 'mqtt' (Home Assistant) */
+static void load_mqtt(rl_config *c, struct uci_context *ctx, struct uci_section *s)
+{
+	if (!s)
+		return;
+	c->mqtt = get_bool(ctx, s, "enabled", false);
+	copy_opt(ctx, s, "host", c->mqtt_host, sizeof(c->mqtt_host));
+	c->mqtt_port = clamp(get_int(ctx, s, "port", c->mqtt_port), 1, 65535);
+	copy_opt(ctx, s, "username", c->mqtt_user, sizeof(c->mqtt_user));
+	copy_opt(ctx, s, "password", c->mqtt_pass, sizeof(c->mqtt_pass));
+	char topic[64] = "";
+	copy_opt(ctx, s, "base_topic", topic, sizeof(topic));
+	if (topic[0] && rl_ha_topic_ok(topic))
+		snprintf(c->mqtt_base, sizeof(c->mqtt_base), "%s", topic);
+	else if (topic[0])
+		syslog(LOG_WARNING, "mqtt base_topic %s ignored: no wildcards or empty levels", topic);
+	topic[0] = '\0';
+	copy_opt(ctx, s, "discovery_prefix", topic, sizeof(topic));
+	if (topic[0] && rl_ha_topic_ok(topic))
+		snprintf(c->mqtt_prefix, sizeof(c->mqtt_prefix), "%s", topic);
+	else if (topic[0])
+		syslog(LOG_WARNING, "mqtt discovery_prefix %s ignored: no wildcards or empty levels", topic);
+	char id[24] = "";
+	copy_opt(ctx, s, "node_id", id, sizeof(id));
+	bool id_ok = id[0] != '\0';
+	for (char *p = id; *p && id_ok; p++)
+		id_ok = (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_' || *p == '-';
+	if (id_ok)
+		snprintf(c->mqtt_id, sizeof(c->mqtt_id), "%s", id);
+	else if (id[0])
+		syslog(LOG_WARNING, "mqtt node_id %s ignored: lowercase letters, digits, _ and - only", id);
+	const char *dev = uci_lookup_option_string(ctx, s, "devices");
+	if (dev && !strcmp(dev, "watched"))
+		c->mqtt_devices = RL_HA_EXPOSE_WATCHED;
+	else if (dev && !strcmp(dev, "all"))
+		c->mqtt_devices = RL_HA_EXPOSE_ALL;
+	else if (dev && !strcmp(dev, "selected"))
+		c->mqtt_devices = RL_HA_EXPOSE_SELECTED;
 }
 
 void rl_config_load(rl_config *c)
@@ -164,6 +217,7 @@ void rl_config_load(rl_config *c)
 		const char *lang = ns ? uci_lookup_option_string(ctx, ns, "lang") : NULL;
 		if (lang && *lang)
 			snprintf(c->notify_lang, sizeof(c->notify_lang), "%s", lang);
+		load_mqtt(c, ctx, uci_lookup_section(ctx, pkg, "mqtt"));
 	}
 	uci_free_context(ctx);
 }
@@ -394,6 +448,8 @@ size_t rl_config_devices(rl_devflag **out)
 			f->arrive = f->watch && get_bool(ctx, s, "arrive", true);
 			f->leave = f->watch && get_bool(ctx, s, "leave", true);
 			f->leave_after = clamp(get_int(ctx, s, "leave_after", RL_AWAY_AFTER), RL_OFFLINE_AFTER, 86400);
+			const char *ha = uci_lookup_option_string(ctx, s, "ha");
+			f->ha = !ha || !*ha ? -1 : get_bool(ctx, s, "ha", false) ? 1 : 0;
 		}
 	}
 	uci_free_context(ctx);
