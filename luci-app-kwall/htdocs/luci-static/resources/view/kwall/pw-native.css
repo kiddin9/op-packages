@@ -149,6 +149,51 @@ button.pw-bare-btn {
 	color: inherit;
 }
 
+button.pw-bare-btn.pw-pill {
+	border: 1px solid transparent;
+	white-space: nowrap;
+}
+
+button.pw-bare-btn.pw-pill.pw-pill-blue {
+	border-color: rgba(37, 99, 235, 0.28);
+}
+
+html[data-darkmode="true"] button.pw-bare-btn.pw-pill.pw-pill-blue,
+html[data-pw-dark="1"] button.pw-bare-btn.pw-pill.pw-pill-blue {
+	border-color: rgba(96, 165, 250, 0.36);
+}
+
+/* Prevent theme .cbi-input-select background chevron from doubling up with LuCI .cbi-dropdown > .open or Chromium base-select arrows */
+.cbi-dropdown.cbi-input-select {
+	background-image: none !important;
+	padding-right: 0 !important;
+	flex-wrap: nowrap !important;
+}
+
+select.cbi-input-select:not([multiple]):not([size]),
+select.cbi-input-select:not([multiple])[size="1"],
+select.cbi-input-select:not([multiple])[size=""] {
+	appearance: none !important;
+	-webkit-appearance: none !important;
+}
+
+select.cbi-input-select:not([multiple]):not([size])::picker-icon,
+select.cbi-input-select:not([multiple])[size="1"]::picker-icon,
+select.cbi-input-select:not([multiple])[size=""]::picker-icon {
+	display: none !important;
+}
+
+/* Prevent active tab text clipping in segmented tab bars & give bottom sticky page actions breathing room */
+.cbi-map ul.cbi-tabmenu > li > a {
+	white-space: nowrap;
+	overflow: visible !important;
+	text-overflow: clip !important;
+}
+
+form[name="cbi"] {
+	padding-bottom: 14px;
+}
+
 /* Semantic status pills & badges (theme-adaptive light + dark) */
 .pw-pill {
 	display: inline-flex;
@@ -374,7 +419,7 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 .pw-modal-mask {
 	position: fixed;
 	inset: 0;
-	z-index: 10050;
+	z-index: 2147483644;
 	display: none;
 	align-items: center;
 	justify-content: center;
@@ -383,6 +428,10 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 	background: rgba(15, 23, 42, 0.54);
 	backdrop-filter: blur(2px);
 	-webkit-backdrop-filter: blur(2px);
+}
+
+#pw_confirm_modal_mask {
+	z-index: 2147483646;
 }
 
 .pw-modal-mask.is-open {

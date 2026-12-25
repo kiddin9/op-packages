@@ -842,6 +842,7 @@ M.create_backup = create_backup
 M.inspect_backup = inspect_backup
 M.restore_backup = restore_backup
 M.snapshot_action = snapshot_action
+M.save_auto_snapshot = save_auto_snapshot
 M.reset_config = reset_config
 M.flush_set = flush_set
 

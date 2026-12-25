@@ -976,9 +976,6 @@ end
 
 local need_service_restart = false
 if reboot == 1 and not is_auto_sync then
-	uci_set("@global[0]", "flush_set", "1")
-	uci_save(true)
-
 	local rt = inspect_runtime_rule_consumers()
 	local need_dns_or_core_reload = false
 	if rt.uses_legacy_lists and (changed_rules.gfwlist or changed_rules.chnlist) then
@@ -989,21 +986,32 @@ if reboot == 1 and not is_auto_sync then
 	end
 
 	if not rt.service_active then
+		uci_set("@global[0]", "flush_set", "1")
+		uci_save(true)
 		log("规则已写入磁盘，当前服务未启动，下次启动时将自动生效。")
-	elseif not need_dns_or_core_reload and not rt.uses_legacy_lists then
-		log("当前运行于 Sing-Box 简洁分流全接管模式，新规则已静默落盘预备，无需重启代理服务（零断流）。")
-	elseif not need_dns_or_core_reload and (changed_rules.chnroute or changed_rules.chnroute6) then
-		if try_hot_reload_nft_chnsets() then
-			log("已通过 nftables 原子热刷新内核中国大陆 IP 集合，无需重启代理服务（零断流）。")
-		else
-			need_service_restart = true
-			log("检测到中国大陆 IP 规则更新，正在重载服务应用新规则。")
+	elseif not need_dns_or_core_reload then
+		local chn_changed = (changed_rules.chnroute or changed_rules.chnroute6) and true or false
+		local hot_nft_ok = true
+		if chn_changed then
+			hot_nft_ok = try_hot_reload_nft_chnsets()
 		end
-	elseif need_dns_or_core_reload then
-		need_service_restart = true
-		log("检测到当前生效的分流规则变更，正在重载服务应用新规则。")
+		if not hot_nft_ok and rt.uses_legacy_lists then
+			need_service_restart = true
+			uci_set("@global[0]", "flush_set", "1")
+			uci_save(true)
+			log("检测到中国大陆 IP 规则更新，正在重载服务应用新规则。")
+		elseif chn_changed and hot_nft_ok then
+			log("已通过 nftables 原子热刷新内核中国大陆 IP 集合，无需重启代理服务（零断流）。")
+		elseif not rt.uses_legacy_lists then
+			log("当前运行于 Sing-Box 简洁分流全接管模式，新规则已静默落盘预备，无需重启代理服务（零断流）。")
+		else
+			log("新规则已静默更新落盘，当前运行模式无需重启服务。")
+		end
 	else
-		log("新规则已静默更新落盘，当前运行模式无需重启服务。")
+		need_service_restart = true
+		uci_set("@global[0]", "flush_set", "1")
+		uci_save(true)
+		log("检测到当前生效的分流规则变更，正在重载服务应用新规则。")
 	end
 end
 

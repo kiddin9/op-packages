@@ -519,7 +519,7 @@ local sub_count = tonumber(self.sub_count) or 0
 			</div>
 			<div class="pw-sd-field">
 				<label for="pw_sd_sub_url"><%:Subscribe URL%></label>
-				<textarea id="pw_sd_sub_url" class="cbi-input-textarea" rows="3" placeholder="https://example.com/api/v1/client/subscribe?token=... (supports clash:// & sing-box:// links)"></textarea>
+				<textarea id="pw_sd_sub_url" class="cbi-input-textarea" rows="3" placeholder="https://example.com/api/v1/client/subscribe?token=... (<%:supports clash:// & sing-box:// links%>)"></textarea>
 			</div>
 			<div class="pw-sd-grid2">
 				<div class="pw-sd-field">
@@ -642,19 +642,41 @@ local sub_count = tonumber(self.sub_count) or 0
 				}
 				window.pwCloseSubDrawer();
 				if (window.pwToast) window.pwToast("<%:Subscription saved.%>", "ok");
-				// Update cache immediately so ManualSubscribe has the latest URL & remark without reload
+				// Update cache immediately so ManualSubscribe & quick-drawer reflect latest settings without waiting for reload
+				var savedWeek = document.getElementById("pw_sd_sub_week").value;
+				var savedTime = document.getElementById("pw_sd_sub_time").value.trim();
+				var savedIv = document.getElementById("pw_sd_sub_iv").value;
+				var savedDns = document.getElementById("pw_sd_sub_dns").value;
+				var savedDiscard = document.getElementById("pw_sd_sub_discard").value.split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
+				var savedKeep = document.getElementById("pw_sd_sub_keep").value.split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
 				window._pwOvSubsCache = window._pwOvSubsCache || [];
 				var hit = false;
 				for (var i = 0; i < window._pwOvSubsCache.length; i++) {
 					if (window._pwOvSubsCache[i].id === res.id) {
 						window._pwOvSubsCache[i].remark = res.remark;
 						window._pwOvSubsCache[i].url = res.url;
+						window._pwOvSubsCache[i].update_week_mode = savedWeek;
+						window._pwOvSubsCache[i].update_time_mode = savedTime;
+						window._pwOvSubsCache[i].update_interval_mode = savedIv;
+						window._pwOvSubsCache[i].sub_auto_dns = savedDns;
+						window._pwOvSubsCache[i].filter_discard_list = savedDiscard;
+						window._pwOvSubsCache[i].filter_keep_list = savedKeep;
 						hit = true;
 						break;
 					}
 				}
 				if (!hit) {
-					window._pwOvSubsCache.push({ id: res.id, remark: res.remark, url: res.url });
+					window._pwOvSubsCache.push({
+						id: res.id,
+						remark: res.remark,
+						url: res.url,
+						update_week_mode: savedWeek,
+						update_time_mode: savedTime,
+						update_interval_mode: savedIv,
+						sub_auto_dns: savedDns,
+						filter_discard_list: savedDiscard,
+						filter_keep_list: savedKeep
+					});
 				}
 				window.pwLoadNodeOverview(true);
 				if (window._pwNodeListLoaded && typeof window.pwRefreshNodeListInPlace === "function") {

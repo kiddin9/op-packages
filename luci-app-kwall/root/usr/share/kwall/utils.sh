@@ -93,7 +93,7 @@ config_n_get() {
 	printf '%s' "${ret:=$3}"
 }
 
-HTTPDNS_PRIV_V4="203.107.1.0/24, 182.254.116.116, 119.29.29.98, 119.29.29.99, 180.76.76.200, 180.184.1.1, 180.184.2.2"
+HTTPDNS_PRIV_V4="203.107.1.0/24, 182.254.116.116, 119.29.29.98, 119.29.29.99, 180.76.76.200"
 
 is_returnhome_mode() {
 	[ "$(uci -q get "${CONFIG}.@global[0].network_mode" 2>/dev/null)" = "returnhome" ]

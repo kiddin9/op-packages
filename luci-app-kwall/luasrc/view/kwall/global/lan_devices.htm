@@ -157,7 +157,7 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 						<th class="th cbi-section-table-cell" style="text-align:left;"><%:Device / Hostname%></th>
 						<th class="th cbi-section-table-cell" style="text-align:left;"><%:IP / MAC Identifier%></th>
 						<th class="th cbi-section-table-cell" style="text-align:left;"><%:Effective Kernel → Shunt Path%></th>
-						<th class="th cbi-section-table-cell" style="text-align:left;min-width:265px;"><%:Unified Policy (Instant Hot-Apply)%></th>
+						<th class="th cbi-section-table-cell" style="text-align:left;min-width:190px;width:230px;"><%:Unified Policy (Instant Hot-Apply)%></th>
 					</tr>
 				</thead>
 				<tbody id="kw_dev_tbody">
@@ -166,12 +166,12 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 			</table>
 		</div>
 
-		<div class="kw-add-bar">
+		<div class="kw-add-bar" style="max-width:100%;box-sizing:border-box;">
 			<span style="font-weight:600;font-size:12.5px;white-space:nowrap;">+ <%:Add Offline Device / Subnet%>:</span>
-			<input id="kw_add_source" class="cbi-input-text" type="text" style="width:195px !important;margin:0 !important;" placeholder="<%:MAC, IPv4/IPv6, or CIDR%>" />
-			<input id="kw_add_remarks" class="cbi-input-text" type="text" style="width:165px !important;margin:0 !important;" placeholder="<%:Remark (e.g. NAS / PS5)%>" />
-			<select id="kw_add_policy" class="cbi-input-select" style="width:auto !important;min-width:220px;margin:0 !important;"></select>
-			<button type="button" class="btn cbi-button cbi-button-add" style="margin:0 !important;" onclick="kwAddCustomDevice(this)"><%:Add & Apply%></button>
+			<input id="kw_add_source" class="cbi-input-text" type="text" style="flex:1 1 120px;min-width:98px;width:120px !important;margin:0 !important;" placeholder="<%:MAC, IPv4/IPv6, or CIDR%>" />
+			<input id="kw_add_remarks" class="cbi-input-text" type="text" style="flex:1 1 92px;min-width:76px;width:92px !important;margin:0 !important;" placeholder="<%:Remark (e.g. NAS / PS5)%>" />
+			<select id="kw_add_policy" class="cbi-input-select" style="flex:1 1 140px;min-width:115px;max-width:165px;width:140px !important;margin:0 !important;"></select>
+			<button type="button" class="btn cbi-button cbi-button-add" style="margin:0 !important;flex-shrink:0;" onclick="kwAddCustomDevice(this)"><%:Add & Apply%></button>
 		</div>
 	</div>
 </div>
@@ -444,7 +444,7 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 					+ renderEffectivePathHtml(d) + '</td>'
 					+ '<td class="td cbi-value-field" data-title="<%:Unified Policy%>" style="text-align:left;">'
 					+ '<div style="display:flex;align-items:center;gap:6px;">'
-					+ '<select class="cbi-input-select" style="width:100% !important;min-width:220px;margin:0 !important;font-size:12.5px;" data-src="' + esc(d.source) + '" data-name="' + esc(d.name || "") + '" onchange="kwOnPolicyChange(this)">'
+					+ '<select class="cbi-input-select" style="width:100% !important;min-width:160px;max-width:215px;margin:0 !important;font-size:12.5px;" data-src="' + esc(d.source) + '" data-name="' + esc(d.name || "") + '" onchange="kwOnPolicyChange(this)">'
 					+ buildPolicyOptionsHtml(curVal)
 					+ '</select>' + delBtn + '</div>'
 					+ portEditor

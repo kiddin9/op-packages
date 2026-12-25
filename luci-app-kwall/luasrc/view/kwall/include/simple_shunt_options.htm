@@ -632,18 +632,34 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 
 		window.pwDeleteDrawerRule = function() {
 			if (!drCurrentId) return;
-			const fd = new FormData();
-			fd.append("id", drCurrentId);
-			fd.append("apply", IS_ACTIVE_SHUNT ? "1" : "0");
-			fetch(RULE_DEL_URL, { method: "POST", body: fd })
-				.then(function(r) { return r.json(); })
-				.then(function(res) {
-					if (res && res.ok) {
-						syncLuciUnsavedIndicator(res);
-						window.pwCloseShuntDrawer();
-						window.location.reload();
-					}
+			const rmk = (document.getElementById("pw_dr_remarks") && document.getElementById("pw_dr_remarks").value || "").trim() || drCurrentId;
+			const execDelRule = function() {
+				const fd = new FormData();
+				fd.append("id", drCurrentId);
+				fd.append("apply", IS_ACTIVE_SHUNT ? "1" : "0");
+				fetch(RULE_DEL_URL, { method: "POST", body: fd })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (res && res.ok) {
+							syncLuciUnsavedIndicator(res);
+							window.pwCloseShuntDrawer();
+							window.location.reload();
+						}
+					});
+			};
+			if (typeof window.pwConfirmModal === "function") {
+				window.pwConfirmModal({
+					title: "<%:Delete this shunt rule?%>",
+					message: rmk,
+					confirmText: "<%:Delete%>",
+					cancelText: "<%:Cancel%>",
+					danger: true,
+					onConfirm: execDelRule
 				});
+				return;
+			}
+			if (!window.confirm("<%:Delete this shunt rule?%> (" + rmk + ")")) return;
+			execDelRule();
 		};
 
 		function isSpecialShuntTarget(val, allowDefault) {
@@ -889,7 +905,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				'input[name^="cbid.<%=config%>."][name$=".fakedns"], ' +
 				'div.cbi-checkbox[id^="cbid.<%=config%>."][id$=".fakedns"], ' +
 				'input[id^="cbid.<%=config%>."][id$=".fakedns"], ' +
-				'[data-ui-widget*=".fakedns\""]'
+				'[data-ui-widget*=".fakedns"]'
 			);
 			const sampleTd = sampleChk && sampleChk.closest(".td, td");
 			if (!sampleTd || !sampleTd.parentElement) return;

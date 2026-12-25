@@ -354,14 +354,6 @@ elseif #missing_presets > 0 then
 end
 s2.description = desc_html
 
-local orig_s2_parse = s2.parse
-s2.parse = function(self, readinput)
-	if luci.http.formvalue("cbi.submit") == "1" then
-		m:set("@global[0]", "flush_set", "1")
-	end
-	return orig_s2_parse(self, readinput)
-end
-
 s2.create = function(self, section)
 	local uid = nil
 	for _ = 1, 12 do

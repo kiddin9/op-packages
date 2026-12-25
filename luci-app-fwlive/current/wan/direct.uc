@@ -109,8 +109,7 @@ function field(value) {
 	return value;
 }
 
-function selectZone(ctx) {
-	const all = zoneSections(ctx);
+function selectFromZones(all) {
 	if (type(all) != 'object')
 		return null;
 	let wan, binding;
@@ -151,6 +150,27 @@ function selectZone(ctx) {
 	return { id: wan['.name'], raw, binding, identity: sprintf('%J', wan) };
 }
 
+function selectZone(ctx) {
+	return selectFromZones(zoneSections(ctx));
+}
+
+function sameBinding(a, b) {
+	return a.name === b.name && a.network === b.network &&
+	       a.device === b.device && a.section === b.section;
+}
+
+// A saved identity includes the ordinal and unrelated options. Reuse the
+// selector's normalization so neither alone counts as a WAN replacement.
+export function differentBinding(identity, binding) {
+	const zone = json(identity);
+	if (type(zone) !== 'object' || type(zone['.name']) !== 'string')
+		return false;
+	const zones = {};
+	zones[zone['.name']] = zone;
+	const saved = selectFromZones(zones);
+	return saved && saved.identity === identity && !sameBinding(saved.binding, binding);
+};
+
 function matches(ctx, identity, raw) {
 	const zone = selectZone(ctx);
 	return zone && zone.identity === identity && zone.raw === raw;
@@ -188,9 +208,7 @@ function selectedZone(observer, expected) {
 	const zone = selectZone(observer);
 	if (!zone)
 		return { error: 'unsupported_fixture' };
-	if (expected?.id != null && (zone.id !== expected.id ||
-	                zone.binding.name !== expected.name || zone.binding.network !== expected.network ||
-	                zone.binding.device !== expected.device || zone.binding.section !== expected.section))
+	if (expected?.id != null && (zone.id !== expected.id || !sameBinding(zone.binding, expected)))
 		return { error: 'wan_zone_identity_changed' };
 	if (expected?.identity != null && zone.identity !== expected.identity)
 		return { error: 'wan_zone_identity_changed' };
@@ -212,9 +230,7 @@ export function selectedBindingEnabled(uci, selector, binding) {
 	if (!zone || !selector || !(decimal(zone.raw) & 1))
 		return false;
 	const selected = observer.get_all('firewall', selector);
-	return selected && selected['.name'] === zone.id &&
-	       zone.binding.name === binding.name && zone.binding.network === binding.network &&
-	       zone.binding.device === binding.device && zone.binding.section === binding.section;
+	return selected && selected['.name'] === zone.id && sameBinding(zone.binding, binding);
 };
 
 export function observeUci(uci, expected) {

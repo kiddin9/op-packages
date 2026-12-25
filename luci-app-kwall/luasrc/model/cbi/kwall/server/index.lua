@@ -1,7 +1,7 @@
 local api = require "luci.kwall.api"
 api.set_default_cbi()
 
-m = Map(api.s_config)
+m = Map(api.s_config, translate("Server-Side"))
 m.redirect = api.url("server")
 
 t = m:section(NamedSection, "global", "global", translate("Server-Side"),

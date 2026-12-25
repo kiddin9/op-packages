@@ -154,10 +154,10 @@ local function copy_node()
 	http.redirect(api.url("node_config", uid))
 end
 
-local save_auto_snapshot
-
 local function clear_all_nodes()
-	pcall(save_auto_snapshot, "pre_clear_nodes", false)
+	pcall(function()
+		require("luci.kwall.ctrl_maintain").save_auto_snapshot("pre_clear_nodes", false)
+	end)
 	uci_set('@global[0]', "enabled", "0")
 	uci_set('@global[0]', "socks_enabled", "0")
 	uci_del('@global[0]', "node")
@@ -1287,10 +1287,12 @@ local function delete_dup_nodes()
 		end
 	end
 
+	local any_ref_remapped = false
 	local function rebind_scalar(sec, opt)
 		local v = uci_get(sec, opt)
 		if type(v) == "string" and remap[v] then
 			uci_set(sec, opt, remap[v])
+			any_ref_remapped = true
 		end
 	end
 	local function rebind_list(sec, opt)
@@ -1309,6 +1311,7 @@ local function delete_dup_nodes()
 		end
 		if changed then
 			uci_set(sec, opt, out)
+			any_ref_remapped = true
 		end
 	end
 
@@ -1354,9 +1357,11 @@ local function delete_dup_nodes()
 		end
 	end
 
-	uci_set("@global[0]", "flush_set", "1")
+	if any_ref_remapped then
+		uci_set("@global[0]", "flush_set", "1")
+	end
 	local rem_changes = persist_uci_without_procd_reload()
-	local reloaded = trigger_background_service_reload()
+	local reloaded = any_ref_remapped and trigger_background_service_reload() or false
 	http_write_json({
 		ok = true,
 		removed = removed,
@@ -1412,17 +1417,31 @@ local function smart_import()
 					if s.remark and s.remark ~= "" then remark_taken[s.remark:lower()] = true end
 				end)
 				local sid = existing_sid
+				local rem_changes = nil
 				if not sid then
 					if remark_taken[final_remark:lower()] then
 						local idx = 2
 						while remark_taken[(final_remark .. "_" .. idx):lower()] do idx = idx + 1 end
 						final_remark = final_remark .. "_" .. idx
 					end
-					sid = uci:add(c_config, "subscribe_list")
+					for _ = 1, 12 do
+						local cand = "sub_" .. api.gen_random_char(6)
+						if not uci_get(cand) then
+							sid = cand
+							break
+						end
+					end
+					sid = sid or ("sub_" .. tostring(os.time() % 1000000))
+					uci:section(c_config, "subscribe_list", sid)
 					uci_set(sid, "remark", final_remark)
 					uci_set(sid, "url", uw.url)
 					uci_set(sid, "sub_auto_dns", "1")
-					uci_save()
+					uci_set(sid, "update_week_mode", "7")
+					uci_set(sid, "update_time_mode", "04:30")
+					uci_set(sid, "update_interval_mode", "12")
+					uci_set(sid, "filter_keyword_mode", "5")
+					rem_changes = persist_uci_without_procd_reload()
+					luci.sys.call("(/usr/share/kwall/app.sh start_crontab) </dev/null >/dev/null 2>&1 &")
 				else
 					final_remark = uci_get(sid, "remark") or final_remark
 				end
@@ -1432,6 +1451,7 @@ local function smart_import()
 					sub_id = sid,
 					remark = final_remark,
 					existed = (existing_sid ~= nil),
+					uci_changes_count = rem_changes,
 				})
 				return
 			end
@@ -1539,7 +1559,7 @@ local function smart_import()
 
 	-- Apply batch node import via subscribe.lua add <group>
 	if group == "" then group = "default" end
-	fs.writefile("/tmp/kwall_links.conf", (format_label == "Clash YAML" and provider_cnt > 0) and text or converted_links)
+	fs.writefile("/tmp/kwall_links.conf", (converted_links ~= "") and converted_links or text)
 	local rc = luci.sys.call("lua /usr/share/" .. appname .. "/subscribe.lua add " .. util.shellquote(group) .. " >/dev/null 2>&1")
 	api.remove("/tmp/kwall_links.conf")
 	http_write_json({
@@ -2010,10 +2030,14 @@ local function save_subscribe_quick()
 	if #d_list > 0 then uci_set(sid, "filter_discard_list", d_list) else uci:delete(c_config, sid, "filter_discard_list") end
 	if #k_list > 0 then uci_set(sid, "filter_keep_list", k_list) else uci:delete(c_config, sid, "filter_keep_list") end
 
+	local prev_fmode = (not is_new) and uci_get(sid, "filter_keyword_mode") or nil
 	local fmode = "0"
 	if #d_list > 0 and #k_list > 0 then fmode = "4"
 	elseif #d_list > 0 then fmode = "1"
 	elseif #k_list > 0 then fmode = "2"
+	elseif prev_fmode == "0" then
+		-- Preserve explicit "Close / No Filter" setting if previously configured on full page
+		fmode = "0"
 	else
 		-- Inherit global filter mode when per-subscription lists are empty
 		fmode = "5"

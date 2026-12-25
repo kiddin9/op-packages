@@ -28,6 +28,7 @@ do
 	[ -f "$exec_file" ] && chmod 0755 "$exec_file"
 done
 
+rm -f /usr/share/ucitrack/luci-app-kwall_server.json
 for ro_file in \
 	/usr/share/rpcd/acl.d/luci-app-kwall.json \
 	/usr/share/ucitrack/luci-app-kwall-server.json

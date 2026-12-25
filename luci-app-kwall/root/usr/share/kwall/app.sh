@@ -1888,7 +1888,7 @@ stop() {
 	fi
 	rm -rf $TMP_PATH
 	echolog "清空并关闭相关程序和缓存完成。"
-	exit 0
+	return 0
 }
 
 get_config() {

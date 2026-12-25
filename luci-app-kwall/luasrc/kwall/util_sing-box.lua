@@ -888,7 +888,7 @@ function add_ech_dns(dns, outbounds, direct_detour)
 		table.insert(dns.servers, {
 			tag = ECH_DNS_TAG,
 			type = "https",
-			server = "223.5.5.5",
+			server = api.is_returnhome_mode() and "1.1.1.1" or "223.5.5.5",
 			detour = direct_detour
 		})
 		dns.rules = dns.rules or {}
@@ -4010,31 +4010,45 @@ function gen_config(var)
 						if #e.suffix > 0 then r_rule.domain_suffix = e.suffix end
 						table.insert(dns.rules, 1, r_rule)
 					elseif e.kind == "hosts_suffix" then
-						-- Predefined DNS answers for wildcard suffix static IP overrides
+						-- Predefined wildcard DNS answers ("*.") so Answer RR owner matches exact queried subdomain, split by query_type with NODATA fallback
 						local ans4, ans6 = {}, {}
 						for _, ip in ipairs(e.ips) do
 							if api.datatypes.ip4addr(ip) then
-								for _, sfx in ipairs(e.suffix) do
-									ans4[#ans4 + 1] = string.format("%s. 60 IN A %s", sfx, ip)
-								end
+								ans4[#ans4 + 1] = string.format("*. 60 IN A %s", ip)
 							elseif api.datatypes.ip6addr(ip) then
-								for _, sfx in ipairs(e.suffix) do
-									ans6[#ans6 + 1] = string.format("%s. 60 IN AAAA %s", sfx, ip)
-								end
+								ans6[#ans6 + 1] = string.format("*. 60 IN AAAA %s", ip)
 							end
 						end
 						if #ans4 > 0 or #ans6 > 0 then
-							local p_ans = {}
-							for _, a in ipairs(ans4) do p_ans[#p_ans + 1] = a end
-							for _, a in ipairs(ans6) do p_ans[#p_ans + 1] = a end
-							local r_rule = {
+							local nodata_rule = {
 								action = "predefined",
 								rcode = "NOERROR",
-								answer = p_ans,
 							}
-							if #e.exact > 0 then r_rule.domain = e.exact end
-							if #e.suffix > 0 then r_rule.domain_suffix = e.suffix end
-							table.insert(dns.rules, 1, r_rule)
+							if #e.exact > 0 then nodata_rule.domain = api.clone(e.exact) end
+							if #e.suffix > 0 then nodata_rule.domain_suffix = api.clone(e.suffix) end
+							table.insert(dns.rules, 1, nodata_rule)
+							if #ans6 > 0 then
+								local r6 = {
+									query_type = { "AAAA" },
+									action = "predefined",
+									rcode = "NOERROR",
+									answer = ans6,
+								}
+								if #e.exact > 0 then r6.domain = api.clone(e.exact) end
+								if #e.suffix > 0 then r6.domain_suffix = api.clone(e.suffix) end
+								table.insert(dns.rules, 1, r6)
+							end
+							if #ans4 > 0 then
+								local r4 = {
+									query_type = { "A" },
+									action = "predefined",
+									rcode = "NOERROR",
+									answer = ans4,
+								}
+								if #e.exact > 0 then r4.domain = api.clone(e.exact) end
+								if #e.suffix > 0 then r4.domain_suffix = api.clone(e.suffix) end
+								table.insert(dns.rules, 1, r4)
+							end
 						end
 					elseif e.kind == "hosts" and #e.exact > 0 then
 						table.insert(dns.rules, 1, {
@@ -4272,7 +4286,7 @@ function gen_config(var)
 		if #endpoints > 0 then
 			config.endpoints = endpoints
 		end
-		return jsonc.stringify(config, 1)
+		return api.json_stringify(config, 1)
 	end
 end
 
@@ -4421,7 +4435,7 @@ function gen_proto_config(var)
 			default_domain_resolver = { server = "direct" },
 		},
 	}
-	return jsonc.stringify(config, 1)
+	return api.json_stringify(config, 1)
 end
 
 _G.gen_config = gen_config

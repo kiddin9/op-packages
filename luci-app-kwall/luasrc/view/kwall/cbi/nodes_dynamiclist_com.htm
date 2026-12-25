@@ -10,6 +10,8 @@ if map then
 end
 if need_np then
 	local json = require "luci.jsonc"
+	local api = (map and map.api) or require("luci.kwall.api")
+	local ver = pcdata(api.get_version())
 	local np_i18n = {
 		pleaseChoose = translate("-- Please choose --"),
 		clearBackupConfirm = translate("Clear all nodes in the manual backup list?"),
@@ -17,9 +19,9 @@ if need_np then
 		selectedLabel = translate("Selected:"),
 	}
 -%>
-<link rel="stylesheet" href="<%=resource%>/view/kwall/node-picker.css?v=26.12.25.1" />
+<link rel="stylesheet" href="<%=resource%>/view/kwall/node-picker.css?v=<%=ver%>" />
 <script type="text/javascript">window.KW_NP_I18N = <%=(json.stringify(np_i18n)):gsub("</", "<\/")%>;</script>
-<script type="text/javascript" src="<%=resource%>/view/kwall/node-picker.js?v=26.12.25.1"></script>
+<script type="text/javascript" src="<%=resource%>/view/kwall/node-picker.js?v=<%=ver%>"></script>
 <% end -%>
 <%
 local map2 = self and self.map
@@ -31,6 +33,8 @@ if map2 then
 		map2._kw_sortable_loaded = true
 	end
 end
-if need_sort then -%>
-<script type="text/javascript" src="<%=resource%>/view/kwall/Sortable.min.js?v=26.12.23"></script>
+if need_sort then
+	local api2 = (map2 and map2.api) or require("luci.kwall.api")
+-%>
+<script type="text/javascript" src="<%=resource%>/view/kwall/Sortable.min.js?v=<%=pcdata(api2.get_version())%>"></script>
 <% end -%>

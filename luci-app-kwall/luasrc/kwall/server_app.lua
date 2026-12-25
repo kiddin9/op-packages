@@ -122,7 +122,7 @@ local function start()
 			if _G.type(config) == "table" and next(config) then
 				local f, err = io.open(config_file, "w")
 				if f and err == nil then
-					f:write(jsonc.stringify(config, 1))
+					f:write(api.json_stringify(config, 1))
 					f:close()
 				end
 				log(string.format("%s 生成配置文件并运行 - %s", remarks or id, config_file))

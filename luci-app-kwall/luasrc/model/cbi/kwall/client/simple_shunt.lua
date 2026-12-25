@@ -112,10 +112,15 @@ local function sync_global_dns_for_shunt(map_obj)
 end
 
 function m.on_before_save(self)
-	self:set("@global[0]", "flush_set", "1")
-	self:set(current_node_id, "protocol", "_shunt")
-	self:set(current_node_id, "shunt_mode", "simple")
-	self:set(current_node_id, "remarks", "简洁分流")
+	if self:get(current_node_id, "protocol") ~= "_shunt" then
+		self:set(current_node_id, "protocol", "_shunt")
+	end
+	if self:get(current_node_id, "shunt_mode") ~= "simple" then
+		self:set(current_node_id, "shunt_mode", "simple")
+	end
+	if self:get(current_node_id, "remarks") ~= "简洁分流" then
+		self:set(current_node_id, "remarks", "简洁分流")
+	end
 
 	local apply_now = (http.formvalue("pw_apply_simple_shunt") == "1")
 	if apply_now then
@@ -127,6 +132,11 @@ function m.on_before_save(self)
 
 	if (self:get("@global[0]", "node") or "") == current_node_id then
 		sync_global_dns_for_shunt(self)
+	end
+
+	-- Preserve Clash API zero-downtime hot-reload when only hot-switchable outbound selectors changed
+	if apply_now or not api.can_hot_reload_cursor(self.uci) then
+		self:set("@global[0]", "flush_set", "1")
 	end
 end
 
@@ -597,6 +607,21 @@ o_banner.cfgvalue = function()
 				});
 			};
 		</script>
+		<style>
+			.pw-shunt-stage-grid {
+				display: grid;
+				grid-template-columns: repeat(4, minmax(0, 1fr));
+				gap: 8px;
+				padding-top: 10px;
+				border-top: 1px dashed rgba(127, 127, 127, 0.24);
+			}
+			@media screen and (max-width: 960px) {
+				.pw-shunt-stage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+			}
+			@media screen and (max-width: 560px) {
+				.pw-shunt-stage-grid { grid-template-columns: 1fr; }
+			}
+		</style>
 		<div style="display:flex;flex-direction:column;gap:10px;padding:12px 15px;border-radius:9px;border:1px solid var(--pw-sub-border,rgba(128,128,128,0.22));background:var(--pw-sub-surface,rgba(128,128,128,0.05));line-height:1.55;">
 			<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;">
 				<div style="flex:1 1 360px;min-width:0;">
@@ -609,20 +634,20 @@ o_banner.cfgvalue = function()
 				</div>
 				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">%s</div>
 			</div>
-			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;padding-top:10px;border-top:1px dashed rgba(127,127,127,0.24);">
-				<button type="button" class="pw-bare-btn" onclick="location.href='%s'" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;">
+			<div class="pw-shunt-stage-grid">
+				<button type="button" class="pw-bare-btn" onclick="location.href='%s'" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
 					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">1. %s →</div>
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
 				</button>
-				<button type="button" class="pw-bare-btn" onclick="location.href='%s'" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;">
+				<button type="button" class="pw-bare-btn" onclick="location.href='%s'" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
 					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">2. %s →</div>
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
 				</button>
-				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToShuntTable && window.pwScrollToShuntTable()" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;">
+				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToShuntTable && window.pwScrollToShuntTable()" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
 					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">3. %s →</div>
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;">%s</div>
 				</button>
-				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToDefaultOutbound && window.pwScrollToDefaultOutbound()" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;">
+				<button type="button" class="pw-bare-btn" onclick="window.pwScrollToDefaultOutbound && window.pwScrollToDefaultOutbound()" title="%s" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
 					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">4. %s →</div>
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">%s</div>
 				</button>
@@ -656,7 +681,7 @@ o_banner.cfgvalue = function()
 	api.url("devices"), xml.pcdata(translate("Device Access Control")), xml.pcdata(st1_sub),
 	api.url("rule"), xml.pcdata(translate("Pre-Match Custom Lists")), xml.pcdata(st2_sub),
 	xml.pcdata(translate("Scenario Shunt Channels")), xml.pcdata(st3_sub),
-	xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub),
+	xml.pcdata(st4_sub), xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub),
 	xml.pcdata(translate("Try a Domain / IP")),
 	try_dev_opts_html,
 	xml.pcdata(translate("e.g. api.openai.com or bilibili.com (zero network packets)")),

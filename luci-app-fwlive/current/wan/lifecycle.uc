@@ -2,27 +2,35 @@
 'use strict';
 
 // WAN logging transaction shared by installed actions and host fixtures.
-import { inputFits, fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, observeUci, inspectUci, decimal, toggleTarget, writeUci, snapshotMatches } from './direct.uc';
+import { inputFits, fixtureUci, installedUci, stagedSelection, selectedBindingEnabled, differentBinding, observeUci, inspectUci, decimal, toggleTarget, writeUci, snapshotMatches } from './direct.uc';
 import { fixtureState, installedState, withLock, readGeneration, bumpGeneration, hasBaseline, readBaseline, saveBaseline, dropBaseline } from './state.uc';
-import { legacyMarkers, legacyUnchanged, readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
+import { legacyMarkers, foreignBaseline, retainedUnchanged, readReloadIntent, saveReloadIntent, clearReloadIntent } from './state.uc';
 import { forecast } from './wan-policy.uc';
 
 function begin(uci, state, action, hooks, expected) {
 	if (action == 'restore' && !hasBaseline(state))
 		return { changed: false };
 
-	const legacy = expected?.legacy;
+	const retained = expected?.legacy ?? expected?.foreign;
 	const savedIntent = readReloadIntent(state);
-	if (legacy && (action !== 'disable' || savedIntent))
+	const generationNow = readGeneration(state);
+	const pendingReload = savedIntent?.generation === generationNow ? savedIntent : null;
+	const nativeStop = forecast && expected?.identity != null && action === 'disable' && savedIntent?.action === 'disable';
+	if (nativeStop && savedIntent.generation > generationNow)
 		return { error: 'rollback_tracking_failed' };
-	const pendingReload = savedIntent?.generation === readGeneration(state) ? savedIntent : null;
+	// Only an interrupted stop on this same replacement WAN can be retried.
+	// An older plan is evidence for a fresh reload, never for discarding staging.
+	if (retained && (action !== 'disable' || (savedIntent &&
+	    (retained.old || savedIntent.generation > generationNow || savedIntent.action !== 'disable' ||
+	     savedIntent.identity !== expected.identity || savedIntent.baseline !== null))))
+		return { error: 'rollback_tracking_failed' };
 	const view = inspectUci(uci, pendingReload, expected);
 	if (view.error)
 		return view;
 	const previous = view.previous, identity = view.identity, binding = view.binding;
-	// A legacy Disable owns neither marker. A conflicting V2 still
+	// A retained marker belongs to a different or unknown WAN. A conflicting V2 still
 	// requests a reload on an already-off retry, but must never be retired.
-	let baseline = legacy ? null : readBaseline(state, binding);
+	let baseline = retained ? null : readBaseline(state, binding);
 	if (action == 'restore' && baseline === null)
 		return { error: 'restore_raced' };
 	const off = toggleTarget(previous, false);
@@ -45,15 +53,20 @@ function begin(uci, state, action, hooks, expected) {
 	if (action == 'enable' && changed && baseline !== null && decimal(baseline) != decimal(off))
 		return { error: 'baseline_value_mismatch' };
 
-	let reload = changed || (action != 'enable' && (baseline !== null || !!legacy?.v2));
+	let reload = changed || (action != 'enable' && (baseline !== null || !!retained?.v2));
 	const sameIntent = savedIntent && identity === savedIntent.identity && baseline === savedIntent.baseline;
 	const committedTarget = sameIntent && decimal(previous) == decimal(savedIntent.target);
-	if (pendingReload) {
+	const markerlessStop = nativeStop && !retained && baseline === null && savedIntent.baseline === null;
+	if (pendingReload || (retained && savedIntent) || markerlessStop) {
 		// Publication precedes commit. Either value can be the committed
 		// state at interruption, including after a failed reload rollback.
-		const compatible = sameIntent && (committedTarget || decimal(previous) == decimal(pendingReload.previous));
-		if (!compatible && action === pendingReload.action)
-			return { error: 'wan_zone_identity_changed' };
+		const compatible = sameIntent && (committedTarget || decimal(previous) == decimal(savedIntent.previous));
+		if (!compatible && action === savedIntent.action) {
+			// With no marker, a verified new WAN that is on can be stopped
+			// independently. Keep even an older intent until atomic publication.
+			if (!markerlessStop || !changed || !differentBinding(savedIntent.identity, binding))
+				return { error: 'wan_zone_identity_changed' };
+		}
 		reload = reload || compatible;
 	} else if (savedIntent) {
 		// A retry can exit after bumping generation and before replacing intent.
@@ -64,7 +77,7 @@ function begin(uci, state, action, hooks, expected) {
 			clearReloadIntent(state, savedIntent.generation);
 	}
 
-	if (legacy && !legacyUnchanged(state, legacy))
+	if (retained && !retainedUnchanged(state, retained))
 		return { error: 'rollback_tracking_failed' };
 
 	// Even a restore retry without a UCI write supersedes older intent.
@@ -77,10 +90,10 @@ function begin(uci, state, action, hooks, expected) {
 		return { changed: false };
 
 	const plan = { action, changed, generation, previous, target, baseline, identity, binding, reload };
-	if (legacy) {
-		plan.legacy = legacy;
+	if (retained) {
+		plan.retained = retained;
 		plan.selector = expected.selector;
-		hooks = { ...(hooks ?? {}), stillCurrent: () => legacyUnchanged(state, legacy, plan) };
+		hooks = { ...(hooks ?? {}), stillCurrent: () => retainedUnchanged(state, retained, plan) };
 	}
 	saveReloadIntent(state, plan);
 	if (changed) {
@@ -97,7 +110,7 @@ function stillOwned(uci, state, plan) {
 	// A shell restore can retire the marker without changing generation.
 	if (readGeneration(state) !== plan.generation)
 		return false;
-	if (plan.legacy ? !legacyUnchanged(state, plan.legacy, plan) : readBaseline(state, plan.binding) !== plan.baseline)
+	if (plan.retained ? !retainedUnchanged(state, plan.retained, plan) : readBaseline(state, plan.binding) !== plan.baseline)
 		return false;
 	const view = inspectUci(uci);
 	return !view.error && view.identity === plan.identity && view.previous === plan.target;
@@ -120,7 +133,7 @@ function compensate(uci, state, plan) {
 	const generation = bumpGeneration(state);
 	const rollback = { ...plan, generation, previous: plan.target, target: plan.previous };
 	saveReloadIntent(state, rollback);
-	const hooks = plan.legacy ? { stillCurrent: () => legacyUnchanged(state, plan.legacy, rollback) } : null;
+	const hooks = plan.retained ? { stillCurrent: () => retainedUnchanged(state, plan.retained, rollback) } : null;
 	const reverted = writeUci(uci, plan.target, plan.previous, plan.identity, hooks, forecastInput);
 	return reverted.changed === true;
 }
@@ -145,10 +158,10 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 	}
 	return withLock(state, function() {
 		if (!stillOwned(uci, state, plan)) {
-			// An already-off legacy Disable still reloads for a retained V2.
+			// An already-off Disable still reloads for a retained V2.
 			// Report a verified on-bit on the original WAN even when a newer
 			// intent owns cleanup. A replacement zone proves no such race.
-			if (action === 'disable' && !plan.changed && plan.legacy?.v2 &&
+			if (action === 'disable' && !plan.changed && plan.retained?.v2 &&
 			    selectedBindingEnabled(uci, plan.selector, plan.binding))
 				return { error: 'firewall_commit_raced' };
 			// A newer toggle owns its own baseline. An older uninstall
@@ -175,8 +188,8 @@ function finish(uci, state, action, plan, succeeded, onRetry, retries) {
 
 function transact(openUci, state, action, reload, onRetry, retries, hooks, expected) {
 	assert(index(['enable', 'disable', 'restore'], action) >= 0, 'unknown action');
-	const legacy = expected?.legacy;
-	const observeFirst = expected?.staged || !!legacy;
+	const retained = expected?.legacy ?? expected?.foreign;
+	const observeFirst = expected?.staged || !!retained;
 	let uci = openUci(observeFirst);
 	try {
 		const plan = withLock(state, function() {
@@ -195,12 +208,15 @@ function transact(openUci, state, action, reload, onRetry, retries, hooks, expec
 					return current;
 				if (current.error)
 					return { error: 'wan_zone_identity_changed' };
-				if (legacy) {
-					if (!legacyUnchanged(state, legacy))
+				if (retained) {
+					if (!retainedUnchanged(state, retained))
 						return { error: 'rollback_tracking_failed' };
 					if (action === 'enable') {
 						if (!(decimal(current.raw) & 1))
-							return { error: 'legacy_baseline_present' };
+							return { error: retained.old ? 'legacy_baseline_present' : 'baseline_identity_mismatch' };
+						// A compensated Disable still needs its generation for an explicit retry.
+						if (readReloadIntent(state))
+							return { error: 'rollback_tracking_failed' };
 						bumpGeneration(state);
 						return { changed: false };
 					}
@@ -222,7 +238,7 @@ function transact(openUci, state, action, reload, onRetry, retries, hooks, expec
 			try {
 				withLock(state, () => {
 					if (readGeneration(state) === plan.generation &&
-						    (!plan.legacy || legacyUnchanged(state, plan.legacy, plan)))
+						    (!plan.retained || retainedUnchanged(state, plan.retained, plan)))
 						clearReloadIntent(state, plan.generation);
 				}, onRetry, retries);
 			} catch (e) {
@@ -269,15 +285,24 @@ export function checkedIdentity(uci, state, expected, action) {
 		const legacy = legacyMarkers(state);
 		if (legacy) {
 			// A stored plan cannot prove which legacy files it observed.
-			if (!legacyUnchanged(state, legacy))
+			if (!retainedUnchanged(state, legacy))
 				return null;
 			expected.legacy = legacy;
 		}
 	}
 	const marker = !expected?.legacy && hasBaseline(state);
 	const zone = expected?.staged ? stagedSelection(uci, expected) : observeUci(uci, expected);
-	if (zone.error || (marker && readBaseline(state, zone.binding) === null))
+	if (zone.error)
 		return null;
+	if (marker && forecast && (action === 'enable' || action === 'disable')) {
+		// The feed keeps its existing shell fallback. Restore still requires
+		// the original binding, even on a native installation.
+		const foreign = foreignBaseline(state, zone.binding);
+		if (foreign)
+			expected.foreign = foreign;
+	} else if (marker && readBaseline(state, zone.binding) === null) {
+		return null;
+	}
 	return zone.identity;
 };
 

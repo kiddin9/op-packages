@@ -5,8 +5,18 @@ local appname = map.config
 local is_js_luci = api.is_js_luci()
 local section_tag = is_js_luci and "div" or "fieldset"
 local global_enabled = map:get("@global[0]", "enabled") == "1"
+local need_sort = true
+if map then
+	if map._kw_sortable_loaded then
+		need_sort = false
+	else
+		map._kw_sortable_loaded = true
+	end
+end
 -%>
-<script src="<%=resource%>/view/<%=appname%>/Sortable.min.js"></script>
+<% if need_sort then -%>
+<script src="<%=resource%>/view/<%=appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
+<% end -%>
 <script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>"></script>
 
 <style>
@@ -191,7 +201,7 @@ html[data-pw-dark="1"] .pw-lat-link.is-err {
 	display: none;
 }
 
-@media screen and (max-width: 1152px) {
+@media screen and (max-width: 820px) {
 	#node_list .cbi-section-table-row {
 		display: flex;
 		flex-direction: row;
@@ -1799,17 +1809,19 @@ tr.pw-row-hidden {
 <script type="text/template" id="nodes-table-template">
 	<div class="cbi-section-node" id="cbi-<%=appname%>-nodes-{{group}}-fieldset">
 		<table class="table cbi-section-table" id="cbi-<%=appname%>-nodes-{{group}}-table">
-			<tr class="tr table-titles cbi-section-table-titles anonymous">
-				<th class="th cbi-section-table-cell" style="width:36px">
-					<input class="cbi-input-checkbox nodes_select_all" type="checkbox" onclick="checked_all_node(this)" title="<%:Select all%>"/>
-				</th>
-				<th class="th cbi-section-table-cell pw-th-remark" style="width:40%"><%:Remarks%></th>
-				<th class="th cbi-section-table-cell" style="width:8%">Ping</th>
-				<th class="th cbi-section-table-cell" style="width:8%">TCPing</th>
-				<th class="th cbi-section-table-cell" style="width:8%"><%:URL Test%></th>
-				<th class="th cbi-section-table-cell cbi-section-actions"></th>
-			</tr>
-			{{node-tr}}
+			<thead>
+				<tr class="tr table-titles cbi-section-table-titles anonymous">
+					<th class="th cbi-section-table-cell" style="width:36px">
+						<input class="cbi-input-checkbox nodes_select_all" type="checkbox" onclick="checked_all_node(this)" title="<%:Select all%>"/>
+					</th>
+					<th class="th cbi-section-table-cell pw-th-remark" style="width:40%"><%:Remarks%></th>
+					<th class="th cbi-section-table-cell" style="width:8%">Ping</th>
+					<th class="th cbi-section-table-cell" style="width:8%">TCPing</th>
+					<th class="th cbi-section-table-cell" style="width:8%"><%:URL Test%></th>
+					<th class="th cbi-section-table-cell cbi-section-actions"></th>
+				</tr>
+			</thead>
+			<tbody>{{node-tr}}</tbody>
 		</table>
 		<input type="hidden" name="group.order.{{group}}">
 		<div class="cbi-section-create cbi-tblsection-create">
@@ -1820,10 +1832,10 @@ tr.pw-row-hidden {
 
 <script type="text/template" id="node-tr-template">
 	<tr class="tr cbi-section-table-row" id="cbi-<%=appname%>-{{id}}">
-		<input class="hidden" id="cbid.<%=appname%>.{{id}}.remarks" value="{{remarks_val}}"/>
-		<input class="hidden" id="cbid.<%=appname%>.{{id}}.address" value="{{address_val}}"/>
-		<input class="hidden" id="cbid.<%=appname%>.{{id}}.port" value="{{port_val}}"/>
 		<td class="td cbi-value-field pw-checkbox">
+			<input class="hidden" type="hidden" id="cbid.<%=appname%>.{{id}}.remarks" value="{{remarks_val}}"/>
+			<input class="hidden" type="hidden" id="cbid.<%=appname%>.{{id}}.address" value="{{address_val}}"/>
+			<input class="hidden" type="hidden" id="cbid.<%=appname%>.{{id}}.port" value="{{port_val}}"/>
 			<input class="cbi-input-checkbox nodes_select" type="checkbox" cbid="{{id}}" onclick="update_select_state()"/>
 		</td>
 		<td class="td cbi-value-field pw-remark" data-title="<%:Remarks%>">{{remarks}}</td>
@@ -1832,10 +1844,10 @@ tr.pw-row-hidden {
 		<td class="td cbi-value-field pw-urltest" data-title="<%:URL Test%>">{{url_test}}</td>
 		<td class="td cbi-section-table-cell nowrap cbi-section-actions pw-actions">
 			<div class="node-wrapper">
-				<input class="btn cbi-button cbi-button-edit" type="button" value="<%:To Top%>" onclick="node_action('row_top', null, {btn:this, group:'{{group}}'})" title="<%:To Top%>"/>
-				<input class="btn cbi-button cbi-button-apply" type="button" value="<%:Use%>" id="apply_{{id}}" onclick="set_node_div.open('{{id}}','{{protocol}}')"/>
-				<input class="btn cbi-button cbi-button-add" type="button" value="<%:Copy%>" onclick="node_action('copy', '{{id}}')"/>
+				<input class="btn cbi-button cbi-button-apply important" type="button" value="<%:Use%>" id="apply_{{id}}" onclick="set_node_div.open('{{id}}','{{protocol}}')"/>
 				<input class="btn cbi-button cbi-button-edit" type="button" value="<%:Edit%>" onclick="node_action('edit', '{{id}}')" alt="<%:Edit%>" title="<%:Edit%>">
+				<input class="btn cbi-button cbi-button-neutral" type="button" value="<%:To Top%>" onclick="node_action('row_top', null, {btn:this, group:'{{group}}'})" title="<%:To Top%>"/>
+				<input class="btn cbi-button cbi-button-neutral" type="button" value="<%:Copy%>" onclick="node_action('copy', '{{id}}')"/>
 				<input class="btn cbi-button cbi-button-remove" type="button" value="<%:Delete%>" onclick="node_action('del', '{{id}}', {btn:this})" alt="<%:Delete%>" title="<%:Delete%>">
 				<span class="drag-handle center" title="<%:Drag to reorder%>">⠿</span>
 			</div>
@@ -2274,7 +2286,7 @@ tr.pw-row-hidden {
 		<div class="cbi-section-node pw-pad-node">
 			<div class="cbi-value pw-cbi-fullwidth">
 				<div class="pw-cbi-fullwidth-inner">
-					<textarea id="nodes_link" class="cbi-input-textarea" rows="7" oninput="add_link_div.schedulePreview()" placeholder="https://example.com/sub?token=...#Airport&#10;clash://install-config?url=... / sing-box://import-remote-profile?url=...&#10;vless://uuid@server:443?...#HK-01 (or drag & drop Clash YAML / Sing-Box JSON)"></textarea>
+					<textarea id="nodes_link" class="cbi-input-textarea" rows="7" oninput="add_link_div.schedulePreview()" placeholder="https://example.com/sub?token=...#Airport&#10;clash://install-config?url=... / sing-box://import-remote-profile?url=...&#10;vless://uuid@server:443?...#HK-01 (<%:or drag & drop Clash YAML / Sing-Box JSON%>)"></textarea>
 					<div id="pw_omni_preview_bar" style="display:none;margin-top:7px;padding:6px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);font-size:12px;"></div>
 					<div class="cbi-value-description" style="margin-top:6px;"><%:Auto-detects subscription URLs, one-click client links (clash://, sing-box://, mihomo://, sub://), share links, Base64, Clash YAML (with proxy-providers), or Sing-Box JSON.%></div>
 				</div>

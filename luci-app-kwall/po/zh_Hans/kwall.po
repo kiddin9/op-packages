@@ -4882,3 +4882,19 @@ msgstr "绕过节点 IP"
 msgid "Disable to apply routing rules to other sites sharing a node's IP address."
 msgstr "关闭后，与节点共用 IP 的其他网站将按分流规则处理。"
 
+msgid "<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)"
+msgstr "<br />none：默认，无伪装，发送无特征数据包。<br />srtp：伪装为 SRTP 数据包，将被识别为视频通话流量（如 FaceTime）。<br />utp：伪装为 uTP 数据包，将被识别为 BT 下载流量。<br />wechat-video：伪装为微信视频通话数据包。<br />dtls：伪装为 DTLS 1.2 数据包。<br />wireguard：伪装为 WireGuard 数据包（并非真正的 WireGuard 协议）。"
+
+msgid "Built-in"
+msgstr "内置默认"
+
+msgid "or drag & drop YAML / JSON"
+msgstr "或直接拖入 YAML / JSON 文件"
+
+msgid "or drag & drop Clash YAML / Sing-Box JSON"
+msgstr "或直接拖入 Clash YAML / Sing-Box JSON 文件"
+
+msgid "supports clash:// & sing-box:// links"
+msgstr "支持 clash:// 与 sing-box:// 一键导入链接"
+
+

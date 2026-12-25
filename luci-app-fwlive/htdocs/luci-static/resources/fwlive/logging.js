@@ -177,6 +177,7 @@ function primaryLoggingControl(root) {
 	return (
 		findLoggingControl(root, 'enable') ||
 		findLoggingControl(root, 'disable') ||
+		findLoggingControl(root, 'refresh') ||
 		findLoggingControl(root, 'dismiss')
 	);
 }
@@ -388,6 +389,26 @@ function renderToolbar(host, state, callbacks) {
 	const live = toolbarLiveStatus(host);
 	replaceToolbarControls(host, live);
 	updateLiveStatus(live, state);
+
+	if (state.loggingStatusStale) {
+		host.style.display = 'contents';
+		placeToolbarNode(
+			host,
+			live,
+			E(
+				'button',
+				{
+					'class': 'cbi-button',
+					'type': 'button',
+					'data-fwlive-logging-action': 'refresh',
+					'aria-disabled': state.loggingBusy ? 'true' : null,
+					'click': () => callbacks.onRefresh()
+				},
+				[_('Refresh logging status')]
+			)
+		);
+		return;
+	}
 
 	const st = state.loggingStatus;
 	if (!st) {
@@ -660,7 +681,21 @@ function renderManualTestNodes(host, _state, _callbacks) {
 	host.appendChild(document.createTextNode(_('Then ping the router.')));
 }
 
+/* A missing zone, a bounded scan failure and the RPC default all carry
+   wan_log=false. Only a selected WAN can confirm the result of a toggle. */
+function canConfirmStatus(status) {
+	if (typeof status?.wan_zone !== 'string' || !status.wan_zone) return false;
+	if (typeof status.wan_log !== 'boolean' || !Array.isArray(status.blockers)) return false;
+	return !status.blockers.some(
+		(code) =>
+			code === 'wan_status_unavailable' ||
+			code === 'wan_zone_limit_exceeded' ||
+			code === 'no_wan_zone'
+	);
+}
+
 return baseclass.extend({
+	canConfirmStatus: canConfirmStatus,
 	CONSENT_STORAGE_KEY: CONSENT_STORAGE_KEY,
 	consentDismissedPermanent: consentDismissedPermanent,
 	persistConsentDismissed: persistConsentDismissed,

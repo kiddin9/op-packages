@@ -107,12 +107,16 @@ local function get_geosite_dat_path()
 end
 
 -- Extract domain/full entries for requested geosite:<name>[@attr] tags from geosite.dat or cached Sing-Box .srs
-local function expand_geosite_tags(specs, dest_table, lookup_table)
+local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out)
 	if not specs or #specs == 0 then return end
 	local wanted_by_code = {}
 	for _, raw in ipairs(specs) do
-		local code, attr = raw:lower():match("^([^@]+)@(.+)$")
-		if not code then code = raw:lower() end
+		local raw_key = raw:lower()
+		if per_spec_out and not per_spec_out[raw_key] then
+			per_spec_out[raw_key] = { list = {}, seen = {} }
+		end
+		local code, attr = raw_key:match("^([^@]+)@(.+)$")
+		if not code then code = raw_key end
 		code = api.trim(code)
 		if code ~= "" then
 			local attr_neg = false
@@ -124,8 +128,20 @@ local function expand_geosite_tags(specs, dest_table, lookup_table)
 				end
 			end
 			if not wanted_by_code[code] then wanted_by_code[code] = {} end
-			table.insert(wanted_by_code[code], { raw = raw, attr = attr, attr_neg = attr_neg, matched = false })
+			table.insert(wanted_by_code[code], { raw = raw, raw_key = raw_key, attr = attr, attr_neg = attr_neg, matched = false })
 		end
+	end
+	local function record_hit(r, clean)
+		if per_spec_out then
+			local bucket = per_spec_out[r.raw_key]
+			if bucket then
+				insert_unique(bucket.list, clean, bucket.seen)
+			end
+		end
+		if dest_table and lookup_table then
+			insert_unique(dest_table, clean, lookup_table)
+		end
+		r.matched = true
 	end
 
 	local dat_path = get_geosite_dat_path()
@@ -254,8 +270,7 @@ local function expand_geosite_tags(specs, dest_table, lookup_table)
 											if ok_attr then
 												local clean = api.get_std_domain(dval:lower())
 												if clean ~= "" and not clean:find("#") and not clean:find(":") then
-													insert_unique(dest_table, clean, lookup_table)
-													r.matched = true
+													record_hit(r, clean)
 												end
 											end
 										end
@@ -308,15 +323,13 @@ local function expand_geosite_tags(specs, dest_table, lookup_table)
 												for _, dv in ipairs(rl[key]) do
 													local clean = api.get_std_domain(tostring(dv):lower():gsub("^%.", ""))
 													if clean ~= "" and not clean:find("#") and not clean:find(":") then
-														insert_unique(dest_table, clean, lookup_table)
-														r.matched = true
+														record_hit(r, clean)
 													end
 												end
 											elseif type(rl[key]) == "string" then
 												local clean = api.get_std_domain(rl[key]:lower():gsub("^%.", ""))
 												if clean ~= "" and not clean:find("#") and not clean:find(":") then
-													insert_unique(dest_table, clean, lookup_table)
-													r.matched = true
+													record_hit(r, clean)
 												end
 											end
 										end
@@ -565,21 +578,21 @@ if CHNLIST ~= "0" and is_file_nonzero(RULES_PATH .. "/chnlist") then
 	end
 end
 
---分流规则（简洁分流混合兼容模式：支持 geosite 展开，按自顶向下首条命中去重，并严格区分黑洞屏蔽/直连/代理解析组）
+--分流规则（简洁分流混合兼容模式：支持 geosite 单遍展开，严格按自顶向下规则顺序首条命中去重，并区分黑洞屏蔽/直连/代理解析组）
 if IS_SHUNT_NODE and not only_global then
 	local claimed_domain = {}
-	local direct_domain, lookup_direct_domain = {}, claimed_domain
-	local proxy_domain, lookup_proxy_domain = {}, claimed_domain
-	local black_domain, lookup_black_domain = {}, claimed_domain
-	local direct_gs, direct_gs_seen = {}, {}
-	local proxy_gs, proxy_gs_seen = {}, {}
-	local black_gs, black_gs_seen = {}, {}
+	local direct_domain = {}
+	local proxy_domain = {}
+	local black_domain = {}
+	local all_gs, all_gs_seen = {}, {}
+	local ordered_rule_items = {}
 	local CACHE_FLAG_PATH = CACHE_RULES_PATH .. "/" .. FLAG
 	local shunt_direct_host = CACHE_FLAG_PATH .. "/shunt_direct_host"
 	local shunt_direct_host_tmp = shunt_direct_host .. "_tmp"
 	local shunt_proxy_host = CACHE_FLAG_PATH .. "/shunt_proxy_host"
 	local shunt_black_host = CACHE_FLAG_PATH .. "/shunt_black_host"
-	local SHUNT_LIST = file_sig(get_geosite_dat_path()) .. "|"
+	local SHUNT_LIST = file_sig(get_geosite_dat_path()) .. "|" .. tostring(CHNLIST or "") .. "|"
+		.. ((CHNLIST == "direct") and file_sig(RULES_PATH .. "/chnlist") or "") .. "|"
 
 	local t = api.uci_get_c(NODE)
 	local simple_util = require("luci.kwall.util_simple_shunt")
@@ -589,6 +602,12 @@ if IS_SHUNT_NODE and not only_global then
 		if _node_id then
 			if _node_id == "_default" then
 				_node_id = default_node_id
+			end
+			local dest_tbl = proxy_domain
+			if _node_id == "_direct" then
+				dest_tbl = direct_domain
+			elseif _node_id == "_blackhole" then
+				dest_tbl = black_domain
 			end
 
 			local domain_list = s.domain_list or ""
@@ -600,13 +619,11 @@ if IS_SHUNT_NODE and not only_global then
 						gs = api.trim(gs)
 						if gs ~= "" then
 							local gs_low = gs:lower()
-							if _node_id == "_direct" then
-								if not direct_gs_seen[gs_low] then direct_gs_seen[gs_low] = true; direct_gs[#direct_gs + 1] = gs end
-							elseif _node_id == "_blackhole" then
-								if not black_gs_seen[gs_low] then black_gs_seen[gs_low] = true; black_gs[#black_gs + 1] = gs end
-							else
-								if not proxy_gs_seen[gs_low] then proxy_gs_seen[gs_low] = true; proxy_gs[#proxy_gs + 1] = gs end
+							if not all_gs_seen[gs_low] then
+								all_gs_seen[gs_low] = true
+								all_gs[#all_gs + 1] = gs
 							end
+							ordered_rule_items[#ordered_rule_items + 1] = { kind = "gs", val = gs_low, raw = gs, dest = dest_tbl }
 						end
 					else
 						if line:find("^domain:") or line:find("^full:") then
@@ -614,13 +631,7 @@ if IS_SHUNT_NODE and not only_global then
 						end
 						line = api.get_std_domain(line)
 						if line ~= "" and not line:find("#") and not line:find(":") then
-							if _node_id == "_direct" then
-								insert_unique(direct_domain, line, lookup_direct_domain)
-							elseif _node_id == "_blackhole" then
-								insert_unique(black_domain, line, lookup_black_domain)
-							else
-								insert_unique(proxy_domain, line, lookup_proxy_domain)
-							end
+							ordered_rule_items[#ordered_rule_items + 1] = { kind = "dom", val = line, dest = dest_tbl }
 						end
 					end
 				end
@@ -648,9 +659,23 @@ if IS_SHUNT_NODE and not only_global then
 	if need_rebuild then
 		api.remove(CACHE_FLAG_PATH)
 		sys.call("mkdir -p %s" % CACHE_FLAG_PATH)
-		if #black_gs > 0 then expand_geosite_tags(black_gs, black_domain, lookup_black_domain) end
-		if #direct_gs > 0 then expand_geosite_tags(direct_gs, direct_domain, lookup_direct_domain) end
-		if #proxy_gs > 0 then expand_geosite_tags(proxy_gs, proxy_domain, lookup_proxy_domain) end
+		local gs_expanded = {}
+		if #all_gs > 0 then
+			expand_geosite_tags(all_gs, nil, nil, gs_expanded)
+		end
+		for _, item in ipairs(ordered_rule_items) do
+			if item.kind == "dom" then
+				insert_unique(item.dest, item.val, claimed_domain)
+			elseif item.kind == "gs" then
+				local bucket = gs_expanded[item.val]
+				local glist = bucket and bucket.list or nil
+				if glist then
+					for i = 1, #glist do
+						insert_unique(item.dest, glist[i], claimed_domain)
+					end
+				end
+			end
+		end
 		fs.writefile(MD5_FILE, new_md5)
 	end
 

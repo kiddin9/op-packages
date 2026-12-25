@@ -227,17 +227,33 @@ export function legacyMarkers(state) {
 	return { old, v2: markerSnapshot(state, state.baseline, 16384) };
 };
 
+// Only a well-formed V2 marker for another binding can be retained by
+// native Disable. Never treat malformed or unreadable state as a mismatch.
+export function foreignBaseline(state, binding) {
+	const v2 = markerSnapshot(state, state.baseline, 16384);
+	assert(v2, 'baseline disappeared');
+	const fields = split(v2.data, '\n');
+	assert(length(fields) === 7, 'invalid baseline fields');
+	const stored = { name: fields[1], network: fields[2], device: fields[3], section: fields[4] };
+	assert(v2.data === baselineBytes(fields[5], stored), 'invalid baseline');
+	return markerPrefix(stored) === markerPrefix(binding) ? null : { old: null, v2 };
+};
+
 function sameMarker(a, b) {
 	return (!a && !b) || (a && b && a.data === b.data && sameFile(a.file, b.file));
 }
 
-export function legacyUnchanged(state, markers, plan) {
+export function retainedUnchanged(state, markers, plan) {
 	try {
-		const current = legacyMarkers(state);
+		const current = markers.old ? legacyMarkers(state) : {
+			old: info(state, state.legacy, true),
+			v2: markerSnapshot(state, state.baseline, 16384)
+		};
 		if (!current || !sameMarker(markers.old, current.old) || !sameMarker(markers.v2, current.v2))
 			return false;
 		if (!plan)
-			return !info(state, state.intent);
+			// The transaction checks a prior stop for this binding under lock.
+			return !markers.old || !info(state, state.intent);
 		return readGeneration(state) === plan.generation &&
 		       readState(state, state.intent, RELOAD_INTENT_LIMIT) === reloadIntentBytes(plan);
 	} catch (e) {

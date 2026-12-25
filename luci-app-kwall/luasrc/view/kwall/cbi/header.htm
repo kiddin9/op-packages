@@ -1,7 +1,7 @@
 <%
 local map = self.map
 local api = map.api
-local _pw_ver = pcdata(api.get_version()) .. ".r15"
+local _pw_ver = pcdata(api.get_version()) .. ".r18"
 local _shunt_parent = api.finded_com("sing-box") and "simple_shunt" or "rule"
 local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 -%>

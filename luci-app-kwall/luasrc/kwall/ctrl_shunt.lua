@@ -354,7 +354,7 @@ local function sync_runtime_singbox_selector_default(selector_tag, desired_tag)
 		end
 	end
 	if updated then
-		local serialized = jsonc.stringify(parsed, 1)
+		local serialized = api.json_stringify(parsed, 1)
 		if serialized and serialized ~= "" then
 			fs.writefile(cfg_path, serialized)
 		end
@@ -526,6 +526,7 @@ local function live_switch_outbound()
 				ensure_vps_firewall_bypass(target)
 				local _, put_code = clash_api_request("PUT", "/proxies/" .. selector_tag, { name = desired_tag })
 				if put_code == 200 or put_code == 204 then
+					pcall(clash_api_request, "POST", "/cache/dns/flush")
 					local rem_changes = persist_uci_without_procd_reload()
 					pcall(api.sync_hot_reload_snapshot_target, scope, target, rule_id)
 					pcall(sync_runtime_singbox_selector_default, selector_tag, desired_tag)

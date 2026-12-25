@@ -574,7 +574,12 @@
 	text-decoration-style: dotted;
 	cursor: pointer;
 }
-.fwlive-filter-link:hover { color: var(--primary-color-high); }
+/* Keep text readable over row tints, including hover left by a touch. */
+.fwlive-filter-link:hover,
+.fwlive-filter-link:focus-visible {
+	color: inherit;
+	text-decoration-style: solid;
+}
 .fwlive-chips {
 	display: none;
 	flex-wrap: wrap;

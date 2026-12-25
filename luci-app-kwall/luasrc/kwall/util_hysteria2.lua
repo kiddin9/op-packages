@@ -205,7 +205,7 @@ function gen_config(var)
 	end
 	local node = api.uci_get_c(node_id)
 	local config = gen_config_from_node(node, var)
-	return config and jsonc.stringify(config, 1) or nil
+	return config and api.json_stringify(config, 1) or nil
 end
 
 _G.gen_config = gen_config

@@ -302,8 +302,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 			local v = com[k]
 		%>
 		<div class="cbi-value">
-			<label class="cbi-value-title"><%=v.name%>
-				<%:Version%><% if v.pkg_manager then %> <span class="pw-pill pw-pill-slate" style="font-size:11px;font-weight:500;"><%:OpenWrt Package%></span><% end %>
+			<label class="cbi-value-title"><span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;"><span><%=v.name%> <%:Version%></span><% if v.pkg_manager then %><span class="pw-pill pw-pill-slate" style="font-size:10.5px;padding:1px 6px;font-weight:500;"><%:OpenWrt Package%></span><% end %></span>
 				<span class="app-version-sub"><span class="com_version" key="<%=k%>"><%=translate("Null")%></span></span>
 			</label>
 			<div class="cbi-value-field">

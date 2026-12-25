@@ -451,12 +451,7 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		};
 		if (window.pwConfirmModal) { window.pwConfirmModal({ title: "<%:Delete this local snapshot?%>", message: name, confirmText: "<%:Delete%>", cancelText: "<%:Cancel%>", danger: true, onConfirm: execDelSnap }); return; }
 		if (!confirm("<%:Delete this local snapshot?%>")) return;
-		var fd = new FormData();
-		fd.append("act", "delete");
-		fd.append("name", name);
-		fetch('<%=api.url("snapshot_action")%>', { method: "POST", body: fd })
-			.then(function(r) { return r.json(); })
-			.then(function(res) { if (res && res.ok) { pwRenderSnapshots(res.list); if (window.pwToast) window.pwToast("<%:Snapshot created.%>", "ok"); } });
+		execDelSnap();
 	}
 
 	function pwStageSnapshot(name) {

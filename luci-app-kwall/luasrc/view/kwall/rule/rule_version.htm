@@ -20,7 +20,8 @@ local function inspect_rule_file(fpath, is_binary)
 	if not st or (tonumber(st.size) or 0) <= 0 then
 		return { exists = false, summary = translate("Not downloaded") }
 	end
-	local mtime = st.mtime and os.date("%Y-%m-%d %H:%M", st.mtime) or ""
+	local raw_mt = tonumber(st.mtime) or 0
+	local mtime = (raw_mt >= 946684800) and os.date("%Y-%m-%d %H:%M", raw_mt) or translate("Built-in")
 	if is_binary then
 		return {
 			exists = true,

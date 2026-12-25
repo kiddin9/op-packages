@@ -3,8 +3,18 @@ local map = self.map
 local sectiontype = self.sectiontype
 local api = map.api
 local appname = self.appname or map.config
+local need_sort = true
+if map then
+	if map._kw_sortable_loaded then
+		need_sort = false
+	else
+		map._kw_sortable_loaded = true
+	end
+end
 -%>
-<script src="<%=resource%>/view/<%=api.appname%>/Sortable.min.js"></script>
+<% if need_sort then -%>
+<script src="<%=resource%>/view/<%=api.appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
+<% end -%>
 <style>
 	#cbi-<%=appname%>-<%=sectiontype%> table .cbi-button-up,
 	#cbi-<%=appname%>-<%=sectiontype%> table .cbi-button-down,
@@ -37,7 +47,7 @@ local appname = self.appname or map.config
 		box-shadow: 0 4px 6px rgba(0,0,0,0.1);
 	}
 
-	@media screen and (max-width: 1152px) {
+	@media screen and (max-width: 820px) {
 		#cbi-<%=appname%>-<%=sectiontype%> .cbi-section-table-titles {
 			display: none !important;
 		}

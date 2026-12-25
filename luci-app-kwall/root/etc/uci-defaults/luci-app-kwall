@@ -53,8 +53,14 @@ do
 	[ -f "/etc/kwall/rules/$file" ] || cp "/usr/share/kwall/rules/$file" "/etc/kwall/rules/$file"
 done
 
-chmod 0755 /etc/init.d/{kwall,kwall_server} /usr/share/kwall/*.sh 2>/dev/null
+chmod 0755 /etc/init.d/kwall /etc/init.d/kwall_server /usr/share/kwall/*.sh 2>/dev/null
+chmod 0644 /usr/share/rpcd/acl.d/luci-app-kwall.json /usr/share/ucitrack/luci-app-kwall.json 2>/dev/null
 
-rm -f /tmp/etc/kwall_tmp/kwall_version
+rm -f /tmp/etc/kwall_tmp/kwall_version /tmp/luci-indexcache /tmp/luci-indexcache.*
+rm -rf /tmp/luci-modulecache
+
+if [ -z "$IPKG_INSTROOT" ]; then
+	( /etc/init.d/rpcd reload || killall -HUP rpcd ) </dev/null >/dev/null 2>&1
+fi
 
 exit 0

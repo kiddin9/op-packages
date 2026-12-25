@@ -13,6 +13,41 @@ datatypes = require "luci.cbi.datatypes"
 jsonc = require "luci.jsonc"
 i18n = require "luci.i18n"
 
+-- Guard against OpenWrt luci.jsonc.stringify emitting `null` when a non-cyclic Lua table is referenced in two places (e.g. dns.rules & route.rules)
+local function _unshare_json_tables(v, active, visited)
+	if type(v) ~= "table" then return v end
+	if active[v] then return nil end
+	local need_copy = visited[v]
+	visited[v] = true
+	active[v] = true
+	if need_copy then
+		local out = {}
+		for k, child in pairs(v) do
+			out[k] = _unshare_json_tables(child, active, visited)
+		end
+		active[v] = nil
+		return out
+	end
+	for k, child in pairs(v) do
+		if type(child) == "table" then
+			local nc = _unshare_json_tables(child, active, visited)
+			if nc ~= child then v[k] = nc end
+		end
+	end
+	active[v] = nil
+	return v
+end
+
+function json_stringify(val, pretty)
+	if type(val) == "table" then
+		val = _unshare_json_tables(val, {}, {})
+	end
+	if pretty ~= nil then
+		return jsonc.stringify(val, pretty)
+	end
+	return jsonc.stringify(val)
+end
+
 curl_args = { "-skfL", "--connect-timeout 3", "--retry 3", "-H 'Accept: */*'" }
 command_timeout = 300
 DIRECT_GID = 9922
@@ -1451,9 +1486,12 @@ function get_bin_version_cache(file, cmd, sb_tags)
 			local version = cached and trim(cached:match("^[^\n]*"))
 			if version and version ~= "" then
 				if sb_tags then
-					return version, trim(cached:match("^[^\n]*\n([^\n]*)"))
+					if cached:find("\n", 1, true) then
+						return version, trim(cached:match("^[^\n]*\n([^\n]*)"))
+					end
+				else
+					return version
 				end
-				return version
 			end
 		end
 		local version, tags
@@ -5121,9 +5159,11 @@ end
 -- Zero-Downtime Topology-Digest & Clash API Hot-Switch Engine
 local HOT_RELOAD_SNAP_FILE = TMP_PATH .. "/hot_reload_snap.json"
 
-local function build_hot_reload_state()
-	local cur_uci = require("luci.model.uci").cursor()
-	pcall(function() cur_uci:load(c_config) end)
+local function build_hot_reload_state(custom_uci)
+	local cur_uci = custom_uci or require("luci.model.uci").cursor()
+	if not custom_uci then
+		pcall(function() cur_uci:load(c_config) end)
+	end
 	local topo_parts = {}
 	local g_node = ""
 	local shunt_def = ""
@@ -5258,7 +5298,7 @@ local function hot_clash_req(api_port, secret, method, path, body_tbl)
 		args[#args + 1] = "-d " .. util.shellquote(jsonc.stringify(body_tbl))
 	end
 	local url = "http://127.0.0.1:" .. tostring(api_port) .. path
-	if method == "PUT" or method == "DELETE" then
+	if method == "PUT" or method == "DELETE" or (method == "POST" and not body_tbl) then
 		local code_s = sys.exec(table.concat(args, " ") .. " -o /dev/null -w '%{http_code}' " .. util.shellquote(url) .. " 2>/dev/null") or ""
 		return nil, tonumber(code_s) or 0
 	end
@@ -5289,6 +5329,53 @@ local function map_hot_desired_prefix(scope, target)
 		return "spl-" .. target
 	end
 	return nil
+end
+
+function can_hot_reload_cursor(custom_uci)
+	if not fs.access(HOT_RELOAD_SNAP_FILE) then return false end
+	if get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then return false end
+	local api_port = get_cache_var("CLASH_API_PORT")
+	if not api_port or api_port == "" then return false end
+
+	local snap = jsonc.parse(fs.readfile(HOT_RELOAD_SNAP_FILE) or "")
+	if type(snap) ~= "table" or not snap.topology_hash then return false end
+
+	local ok, cur = pcall(build_hot_reload_state, custom_uci)
+	if not ok or not cur or cur.flush_set == "1" then return false end
+	if cur.topology_hash ~= snap.topology_hash or cur.mode ~= snap.mode then
+		return false
+	end
+
+	local fo_active = (get_cache_var("FAILOVER_ACTIVE") == "1")
+	if cur.mode == "global" then
+		if fo_active then return false end
+		if cur.global_node ~= snap.global_node then
+			if not map_hot_desired_prefix("global", snap.global_node) or not map_hot_desired_prefix("global", cur.global_node) then
+				return false
+			end
+		end
+	else
+		if cur.global_node ~= snap.global_node then return false end
+		if cur.shunt_default ~= snap.shunt_default then
+			if fo_active and get_cache_var("FAILOVER_TARGET") == "shunt" then return false end
+			if not map_hot_desired_prefix("shunt_default", snap.shunt_default) or not map_hot_desired_prefix("shunt_default", cur.shunt_default) then
+				return false
+			end
+		end
+		local old_rules = type(snap.shunt_rules) == "table" and snap.shunt_rules or {}
+		for rid, new_t in pairs(cur.shunt_rules or {}) do
+			local old_t = old_rules[rid]
+			if old_t ~= new_t then
+				if not map_hot_desired_prefix("shunt_rule", old_t) or not map_hot_desired_prefix("shunt_rule", new_t) then
+					return false
+				end
+			end
+		end
+		for rid, _ in pairs(old_rules) do
+			if not (cur.shunt_rules and cur.shunt_rules[rid]) then return false end
+		end
+	end
+	return true
 end
 
 function try_clash_api_hot_reload()
@@ -5394,6 +5481,9 @@ function try_clash_api_hot_reload()
 			set_cache_var("ACL_GLOBAL_node", m.vps_id)
 		end
 	end
+
+	-- Flush Sing-Box in-memory DNS cache so reconnecting flows resolve fresh regional CDN IPs immediately
+	pcall(hot_clash_req, api_port, secret, "POST", "/cache/dns/flush")
 
 	-- Selectively close active proxy connections traversing mutated selectors (leaving domestic direct connections 100% intact)
 	local cdata = hot_clash_req(api_port, secret, "GET", "/connections")

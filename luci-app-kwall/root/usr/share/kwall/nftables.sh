@@ -579,9 +579,9 @@ load_acl() {
 				fi
 			fi
 			if [ -n "$DNS_REDIRECT" ] && [ "$(config_n_get @global[0] dns_redirect "1")" = "1" ] && ! is_returnhome_mode; then
-				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol tcp ip daddr { ${HTTPDNS_PRIV_V4} } tcp dport { 80, 443 } counter reject with tcp reset comment \"KWL_HTTPDNS\""
-				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp ip daddr { ${HTTPDNS_PRIV_V4} } udp dport { 80, 443 } counter reject comment \"KWL_HTTPDNS\""
-				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp ip daddr { ${HTTPDNS_PRIV_V4} } tcp dport { 80, 443 } counter reject with tcp reset comment \"KWL_HTTPDNS\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol tcp ip daddr { ${HTTPDNS_PRIV_V4} } ip daddr != @$NFTSET_WHITE_STATIC tcp dport { 80, 443 } counter reject with tcp reset comment \"KWL_HTTPDNS\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp ip daddr { ${HTTPDNS_PRIV_V4} } ip daddr != @$NFTSET_WHITE_STATIC udp dport { 80, 443 } counter reject comment \"KWL_HTTPDNS\""
+				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp ip daddr { ${HTTPDNS_PRIV_V4} } ip daddr != @$NFTSET_WHITE_STATIC tcp dport { 80, 443 } counter reject with tcp reset comment \"KWL_HTTPDNS\""
 			fi
 			[ "$PROXY_IPV6" = "1" ] && {
 				[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "KWL_MANGLE_V6" "ip6 daddr" "$NFTSET_BLOCK6" "counter reject comment \"默认\""
@@ -1087,8 +1087,9 @@ add_firewall_rule() {
 	if [ "$USE_DIRECT_LIST_ALL" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
 		filter_stock_user_ip_rules direct_ip "$_nft_rh" | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_WHITE_STATIC
 		filter_stock_user_ip_rules direct_ip "$_nft_rh" | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_WHITE6_STATIC
-	elif [ "$v6_guard_active" = "1" ]; then
-		filter_stock_user_ip_rules direct_ip "$_nft_rh" | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_WHITE6_STATIC
+	else
+		[ "$(config_n_get @global[0] dns_redirect "1")" = "1" ] && [ "$_nft_rh" != "1" ] && filter_stock_user_ip_rules direct_ip "$_nft_rh" | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_WHITE_STATIC
+		[ "$v6_guard_active" = "1" ] && filter_stock_user_ip_rules direct_ip "$_nft_rh" | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_WHITE6_STATIC
 	fi
 
 	#代理列表
@@ -1241,6 +1242,7 @@ add_firewall_rule() {
 		nft "flush chain $NFTABLE_NAME KWL_V6_GUARD"
 		nft "add rule $NFTABLE_NAME KWL_V6_GUARD meta l4proto ipv6-icmp counter return"
 		nft "add rule $NFTABLE_NAME KWL_V6_GUARD ct direction reply counter return"
+		nft "add rule $NFTABLE_NAME KWL_V6_GUARD ct state established,related counter return"
 		nft "add rule $NFTABLE_NAME KWL_V6_GUARD ip6 daddr @$NFTSET_LOCAL6 counter return"
 		if [ "$_has_lan_proxy_v6" = "1" ]; then
 			nft "add rule $NFTABLE_NAME KWL_V6_GUARD ip6 daddr @$NFTSET_LAN6 ip6 daddr != @$NFTSET_LAN_PROXY6 counter return"
@@ -1708,6 +1710,7 @@ add_firewall_rule() {
 			nft "flush chain $NFTABLE_NAME KWL_ICMP"
 			nft "add rule $NFTABLE_NAME KWL_ICMP ip daddr @$NFTSET_LOCAL counter return"
 			nft "add rule $NFTABLE_NAME KWL_ICMP ip daddr @$NFTSET_LAN counter return"
+			nft "add rule $NFTABLE_NAME KWL_ICMP ip daddr @$NFTSET_WAN counter return"
 			nft "add rule $NFTABLE_NAME KWL_ICMP ip daddr @$NFTSET_VPS counter return"
 			nft_rule_dual "KWL_ICMP" "ip daddr" "$NFTSET_WHITE" "counter return"
 			nft_rule_dual "KWL_ICMP" "ip daddr" "$NFTSET_CHN" "counter return"
