@@ -308,6 +308,7 @@ html[data-theme="dark"]  .u-ico-dark { display: block; }
 .u-dl-big { font-size: 1.5rem; font-weight: 700; color: var(--u-text); font-variant-numeric: tabular-nums; margin: 6px 0 2px; }
 .u-dl-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px; margin: 14px 0 16px; }
 .u-dl-cards > .u-card { margin: 0; }
+.u-dl-found ul { margin: 6px 0 0; padding-left: 18px; }
 .u-dl-cards .u-card-sub { overflow-wrap: anywhere; }
 .u-dl-table .td:first-child { overflow-wrap: anywhere; }
 .u-dl-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }

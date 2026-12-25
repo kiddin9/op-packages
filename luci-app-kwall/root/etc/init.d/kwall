@@ -92,28 +92,43 @@ stop() {
 	unset_lock
 }
 
+all_disabled() {
+	[ "$(config_n_get @global[0] enabled 0)" != "1" ] &&
+	[ "$(config_n_get @global[0] socks_enabled 0)" != "1" ]
+}
+
 restart() {
 	local action=${2:-$1}
 	[ "$action" = "restart" ] && action=
 	if ! set_lock; then
 		mkdir -p "$LOCK_PATH" || return 1
-		command exec 8>"$PENDING_LOCK_FILE" || return 0
-		if ! flock -xn 8; then
-			exec 8>&-
-			echolog "已有排队中的重启请求，自动合并本次触发."
-			return 0
-		fi
-		echolog "检测到服务正在变更中，排队等待完成后同步最新配置..."
-		if ! set_lock_wait; then
+		if ! command exec 8>"$PENDING_LOCK_FILE"; then
+			all_disabled || return 0
+			set_lock_wait || return 1
+		else
+			if ! flock -xn 8; then
+				exec 8>&-
+				echolog "已有排队中的重启请求，自动合并本次触发."
+				return 0
+			fi
+			echolog "检测到服务正在变更中，排队等待完成后同步最新配置..."
+			if ! set_lock_wait; then
+				flock -u 8
+				exec 8>&-
+				return 1
+			fi
 			flock -u 8
 			exec 8>&-
-			return 1
 		fi
-		flock -u 8
-		exec 8>&-
 	fi
 	local update_status=1
 	for i in $(seq 1 300); do
+		if all_disabled; then
+			"$APP_FILE" stop "$action" 9>&-
+			local stop_status=$?
+			unset_lock
+			return "$stop_status"
+		fi
 		KWALL_UPDATE_LOCK="${LOCK_PATH}/${CONFIG}_sub_rule.lock" lua -e '
 			local nixio = require "nixio"
 			local file = nixio.open(os.getenv("KWALL_UPDATE_LOCK"), "a")

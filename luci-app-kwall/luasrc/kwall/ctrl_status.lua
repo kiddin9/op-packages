@@ -793,9 +793,11 @@ local function ping_node()
 			if api.is_ipv6(address) then
 				address = api.get_ipv6_only(address)
 			end
-			e.ping = luci.sys.exec(string.format("echo -n $(tcping -q -c 1 -i 1 -t 2 -p %d %s 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}') 2>/dev/null", tonumber(port), util.shellquote(address)))
+			local _, result = api.exec_call_as_direct(string.format("tcping -q -c 1 -i 1 -t 2 -p %d %s 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}' 2>/dev/null", tonumber(port), util.shellquote(address)))
+			e.ping = result
 		else
-			e.ping = luci.sys.exec("echo -n $(ping -c 1 -W 1 %s 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}') 2>/dev/null" % util.shellquote(address))
+			local _, result = api.exec_call_as_direct("ping -c 1 -W 1 " .. util.shellquote(address) .. " 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}' 2>/dev/null")
+			e.ping = result
 		end
 	end
 	http_write_json(e)

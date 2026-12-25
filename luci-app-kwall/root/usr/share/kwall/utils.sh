@@ -39,11 +39,13 @@ echolog() {
 }
 
 clean_log() {
-	logsnum=$(cat $LOG_FILE 2>/dev/null | wc -l)
-	[ "$logsnum" -gt 1000 ] && {
-		echo "" > $LOG_FILE
-		echolog "日志文件过长，清空处理！"
-	}
+	[ -f "$LOG_FILE" ] || return 0
+	[ "$(wc -l < "$LOG_FILE")" -ge 1000 ] || return 0
+	local tmp
+	tmp=$(mktemp "${LOG_FILE}.XXXXXX") || return 1
+	tail -n 500 "$LOG_FILE" > "$tmp" && mv -f "$tmp" "$LOG_FILE" && return 0
+	rm -f "$tmp"
+	return 1
 }
 
 config_get_type() {
@@ -586,6 +588,7 @@ ln_run() {
 	esac
 	if [  "${file_func%%/*}" != "${file_func}" ]; then
 		[ ! -L "${file_func}" ] && {
+			mkdir -p "${TMP_BIN_PATH}" >/dev/null 2>&1
 			ln -s "${file_func}" "${TMP_BIN_PATH}/${ln_name}" >/dev/null 2>&1
 			file_func="${TMP_BIN_PATH}/${ln_name}"
 		}
@@ -597,6 +600,19 @@ ln_run() {
 		return 1
 	}
 
+	# Lua 5.1 only sets arg for scripts. Use exec to preserve the monitored PID.
+	case "$ln_name" in
+		sing-box*|naive|hysteria)
+			set -- -c 'exec lua - "$@" <<-"LUA"
+				local n = require "nixio"
+				local unpack = table.unpack or unpack
+				if not n.setgid(tonumber(arg[1])) then os.exit(1) end
+				n.execp(unpack(arg, 2))
+				os.exit(127)
+			LUA' sh "$DIRECT_GID" "$file_func" "$@"
+			file_func=sh
+			;;
+	esac
 	"$file_func" "$@" </dev/null >"$output" 2>&1 6>&- 7>&- 8>&- 9>&- &
 	local pid=$!
 

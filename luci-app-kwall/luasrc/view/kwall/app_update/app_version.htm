@@ -300,12 +300,11 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	<div class="cbi-section-node" id="app_version_node">
 		<%for _, k in ipairs(com.order) do
 			local v = com[k]
-			local init_ver = v.is_self_pkg and api.get_version() or ""
 		%>
 		<div class="cbi-value">
 			<label class="cbi-value-title"><%=v.name%>
 				<%:Version%><% if v.pkg_manager then %> <span class="pw-pill pw-pill-slate" style="font-size:11px;font-weight:500;"><%:OpenWrt Package%></span><% end %>
-				<span class="app-version-sub"><span class="com_version" key="<%=k%>" data-prefill="<%=init_ver ~= '' and '1' or '0'%>"><%=init_ver ~= "" and init_ver or translate("Null")%></span></span>
+				<span class="app-version-sub"><span class="com_version" key="<%=k%>"><%=translate("Null")%></span></span>
 			</label>
 			<div class="cbi-value-field">
 				<div class="app-update-actions">
@@ -339,40 +338,62 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		return isNaN(minor) || minor < 14;
 	}
 
-	document.addEventListener("DOMContentLoaded", function () {
+	var pwAppVersionsLoaded = false;
+
+	function isAppUpdateTabActive() {
+		var appSec = document.getElementById("app_version");
+		if (!appSec) return false;
+		var tc = appSec.closest ? appSec.closest(".cbi-tabcontainer") : null;
+		if (!tc) return true;
+		if (tc.getAttribute("data-tab-active") === "true") return true;
+		var tabLi = document.querySelector('li[data-tab="app_update"], li[id^="tab."][id$=".app_update"]');
+		if (tabLi) return tabLi.classList.contains("cbi-tab");
+		return false;
+	}
+
+	function loadAppVersionsOnce() {
+		if (pwAppVersionsLoaded || !isAppUpdateTabActive()) return;
 		let coms = document.getElementsByClassName("com_version");
-		if (coms.length > 0) {
-			for (let i = 0; i < coms.length; i++) {
-				let key = coms[i].getAttribute("key");
-				if (coms[i].getAttribute("data-prefill") === "1") continue;
-				coms[i].innerHTML = "<%=translate("Collecting data...")%>";
-				XHR.get('<%=api.url("version_")%>' + key, null, function(x, result) {
-					if (x && x.status == 200 && result && result.code == 1) {
-						let data = result.data;
-						let t = "<%=translate("Null")%>";
-						if (data && data != "")
-							t = data;
-						coms[i].textContent = t;
-						if (key === "sing-box" && data && data !== "") {
-							var detailElm = document.getElementById("_sing-box-check_btn-detail");
-							if (isSingboxVersionTooLow(data)) {
-								coms[i].className = "com_version pw-text-danger";
-								if (detailElm && !detailElm.textContent) {
-									detailElm.textContent = "<%:Version too low (requires >= 1.14.0)%>";
-									detailElm.className = "pw-text-danger";
-								}
-							} else if (detailElm && !detailElm.innerHTML) {
-								if (String(data).toLowerCase().indexOf("extended") !== -1) {
-									detailElm.innerHTML = '<span class="pw-pill pw-pill-green">sing-box-extended</span>';
-								} else {
-									detailElm.innerHTML = '<span class="pw-pill pw-pill-slate" title="<%:Install sing-box-extended package to enable XHTTP, mKCP, VLESS Encryption and Rmux%>"><%:Standard Edition%></span>';
-								}
-							}
+		if (coms.length === 0) return;
+		pwAppVersionsLoaded = true;
+		for (let i = 0; i < coms.length; i++) {
+			let key = coms[i].getAttribute("key");
+			coms[i].textContent = "<%=translate("Collecting data...")%>";
+			XHR.get('<%=api.url("version_")%>' + key, null, function(x, result) {
+				let data = (x && x.status == 200 && result && result.code == 1 && result.data) ? result.data : "";
+				coms[i].textContent = (data && data !== "") ? data : "<%=translate("Null")%>";
+				if (key === "sing-box" && data && data !== "") {
+					var detailElm = document.getElementById("_sing-box-check_btn-detail");
+					if (isSingboxVersionTooLow(data)) {
+						coms[i].className = "com_version pw-text-danger";
+						if (detailElm && !detailElm.textContent) {
+							detailElm.textContent = "<%:Version too low (requires >= 1.14.0)%>";
+							detailElm.className = "pw-text-danger";
+						}
+					} else if (detailElm && !detailElm.innerHTML) {
+						if (String(data).toLowerCase().indexOf("extended") !== -1) {
+							detailElm.innerHTML = '<span class="pw-pill pw-pill-green">sing-box-extended</span>';
+						} else {
+							detailElm.innerHTML = '<span class="pw-pill pw-pill-slate" title="<%:Install sing-box-extended package to enable XHTTP, mKCP, VLESS Encryption and Rmux%>"><%:Standard Edition%></span>';
 						}
 					}
-				});
-			}
+				}
+			});
 		}
+	}
+
+	document.addEventListener("DOMContentLoaded", function () {
+		loadAppVersionsOnce();
+		setTimeout(loadAppVersionsOnce, 100);
+		document.addEventListener("click", function (ev) {
+			if (pwAppVersionsLoaded) return;
+			var li = ev.target && ev.target.closest && ev.target.closest("ul.cbi-tabmenu > li");
+			if (li) setTimeout(loadAppVersionsOnce, 20);
+		});
+	});
+	document.addEventListener("luci-loaded", function () {
+		loadAppVersionsOnce();
+		setTimeout(loadAppVersionsOnce, 90);
 	});
 	//]]>
 </script>

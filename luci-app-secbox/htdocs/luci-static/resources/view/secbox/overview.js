@@ -5,6 +5,7 @@
 'require rpc';
 'require ui';
 'require uci';
+'require view.secbox.common as secboxCommon';
 
 const callSecboxStatus = rpc.declare({ object: 'luci.secbox', method: 'status', expect: {} });
 const callSecboxStart = rpc.declare({ object: 'luci.secbox', method: 'start', expect: {} });
@@ -16,7 +17,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26124'
+		'href': L.resource('view/secbox/custom.css') + '?v=26126'
 	}));
 }
 
@@ -161,32 +162,35 @@ return view.extend({
 			const titleBadge = viewNode ? viewNode.querySelector('#secbox-service-badge') : document.getElementById('secbox-service-badge');
 
 			const isEnabled = (uci.get('secbox', 'global', 'ban_enabled') === '1');
-			const rawState = info?.status || (isEnabled ? 'waiting_wan' : 'disabled');
+			const daemonUnreachable = !info;
+			const rawState = daemonUnreachable ? 'not running' : (info.status || (isEnabled ? 'waiting_wan' : 'disabled'));
 			const isRunning = (rawState === 'active' || rawState === 'processing');
 
 			const wanDevStr = join(info?.wan_devices);
 			const wanIfStr = join(info?.wan_interfaces);
 			const uplinks = splitUplinks(info?.active_uplink);
 			const noWanUplink = (wanDevStr === '-' && wanIfStr === '-' && uplinks.v4 === '-' && uplinks.v6 === '-');
-			const waitingForWan = (rawState === 'waiting_wan') || (isEnabled && !isRunning && noWanUplink && (!info || rawState === 'error' || rawState === 'not running' || rawState === 'stopped'));
+			const waitingForWan = !daemonUnreachable && ((rawState === 'waiting_wan') || (isEnabled && !isRunning && noWanUplink && (rawState === 'error' || rawState === 'not running' || rawState === 'stopped')));
 			const isDisabledError = !isEnabled && !isRunning && rawState === 'error';
 			currentRunning = isRunning || waitingForWan;
 
-			const statusLabel = waitingForWan
-				? _('Waiting for WAN')
-				: (isDisabledError ? _('Disabled') : (stateMap[rawState] || rawState));
+			const statusLabel = daemonUnreachable
+				? _('Not Running')
+				: waitingForWan
+					? _('Waiting for WAN')
+					: (isDisabledError ? _('Disabled') : (stateMap[rawState] || rawState));
 			setText('state_text', statusLabel);
 
 			if (titleBadge) {
 				const badgeCls = rawState === 'active' ? 'secbox-pill secbox-pill-ok'
 					: rawState === 'processing' ? 'secbox-pill secbox-pill-info'
 					: waitingForWan ? 'secbox-pill secbox-pill-warn'
-					: (rawState === 'error' && !isDisabledError) ? 'secbox-pill secbox-pill-err'
+					: (daemonUnreachable || (rawState === 'error' && !isDisabledError)) ? 'secbox-pill secbox-pill-err'
 					: 'secbox-pill secbox-pill-muted';
 				const dotCls = rawState === 'active' ? 'secbox-dot secbox-dot-ok'
 					: rawState === 'processing' ? 'secbox-dot secbox-dot-info'
 					: waitingForWan ? 'secbox-dot secbox-dot-warn'
-					: (rawState === 'error' && !isDisabledError) ? 'secbox-dot secbox-dot-err'
+					: (daemonUnreachable || (rawState === 'error' && !isDisabledError)) ? 'secbox-dot secbox-dot-err'
 					: 'secbox-dot secbox-dot-muted';
 				titleBadge.className = badgeCls;
 				titleBadge.style.margin = '0';
@@ -211,7 +215,7 @@ return view.extend({
 				} else if (waitingForWan) {
 					dotEl.className = 'secbox-dot secbox-dot-warn';
 					if (statusCard) statusCard.className = 'secbox-summary-card secbox-card-warn';
-				} else if (rawState === 'error' && !isDisabledError) {
+				} else if (daemonUnreachable || (rawState === 'error' && !isDisabledError)) {
 					dotEl.className = 'secbox-dot secbox-dot-err';
 					if (statusCard) statusCard.className = 'secbox-summary-card secbox-card-err';
 				} else {
@@ -288,8 +292,8 @@ return view.extend({
 					dCls = 'secbox-dot secbox-dot-warn';
 					hMsg = _('Warning: waiting for an active WAN interface connection. Rules will activate automatically once online.');
 				} else if (rawState === 'processing' || info.fetch_running) {
-					hCls = 'secbox-note secbox-note-warn secbox-health-banner';
-					dCls = 'secbox-dot secbox-dot-warn';
+					hCls = 'secbox-note secbox-note-loading secbox-health-banner';
+					dCls = 'secbox-dot secbox-dot-info secbox-dot-pulse';
 					hMsg = _('Updating threat feeds and firewall rules in background, please wait...');
 				} else if (info.last_warning) {
 					hCls = 'secbox-note secbox-note-warn secbox-health-banner';
@@ -302,7 +306,7 @@ return view.extend({
 						hCls = 'secbox-note secbox-note-warn secbox-health-banner';
 						dCls = 'secbox-dot secbox-dot-warn';
 						hMsg = _('Warning: protection is active, but no WAN uplink IP was detected yet.');
-					} else if (!v4On && !v6On && uci.get('secbox', 'global', 'ban_autodetect') !== '1') {
+					} else if (!v4On && !v6On) {
 						hCls = 'secbox-note secbox-note-warn secbox-health-banner';
 						dCls = 'secbox-dot secbox-dot-warn';
 						hMsg = _('Warning: both IPv4 and IPv6 protection are unchecked in Settings.');
@@ -399,11 +403,23 @@ return view.extend({
 		};
 
 		/*
-			poll runtime information
+			poll runtime information (guarded against races & overlapping RPCs)
 		*/
-		this._pollFn = function () {
+		const statusGate = secboxCommon.createRequestGate();
+		let statusInFlight = false;
+		let actionBusy = false;
+
+		this._pollFn = function (force) {
+			if (!force && (statusInFlight || actionBusy))
+				return Promise.resolve();
+			const ticket = statusGate.next();
+			statusInFlight = true;
 			return L.resolveDefault(callSecboxStatus(), null).then(function (info) {
-				applyRuntime(info);
+				if (statusGate.isLatest(ticket))
+					applyRuntime(info);
+			}).finally(function () {
+				if (statusGate.isLatest(ticket))
+					statusInFlight = false;
 			});
 		};
 		poll.add(this._pollFn, 3);
@@ -456,22 +472,35 @@ return view.extend({
 							'id': 'btn-toggle-service',
 							'class': isEnabled ? 'btn cbi-button cbi-button-negative' : 'btn cbi-button cbi-button-positive',
 							'click': ui.createHandlerFn(this, function () {
-								return handleToggleService(!currentRunning, this._pollFn);
+								actionBusy = true;
+								statusGate.invalidate();
+								statusInFlight = false;
+								return handleToggleService(!currentRunning, L.bind(function () {
+									actionBusy = false;
+									return this._pollFn ? this._pollFn(true) : null;
+								}, this)).finally(function () {
+									actionBusy = false;
+								});
 							})
 						}, [isEnabled ? _('Stop Service') : _('Start Service')]),
 						E('button', {
 							'type': 'button',
 							'class': 'btn cbi-button cbi-button-neutral',
 							'click': ui.createHandlerFn(this, function () {
+								actionBusy = true;
+								statusGate.invalidate();
+								statusInFlight = false;
 								ui.showIndicator('secbox-action', _('Reloading local rules...'));
 								return callSecboxReload()
 									.then(L.bind(function () {
 										ui.hideIndicator('secbox-action');
 										showInlineNotice('ok', _('SecBox rules reloaded.'));
-										return this._pollFn ? this._pollFn() : null;
+										actionBusy = false;
+										return this._pollFn ? this._pollFn(true) : null;
 									}, this))
 									.catch(function (e) {
 										ui.hideIndicator('secbox-action');
+										actionBusy = false;
 										showInlineNotice('err', _('Failed to reload rules: %s').format(e.message));
 									});
 							})

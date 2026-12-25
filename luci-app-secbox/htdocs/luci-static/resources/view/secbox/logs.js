@@ -9,7 +9,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26124'
+		'href': L.resource('view/secbox/custom.css') + '?v=26126'
 	}));
 }
 
@@ -92,6 +92,7 @@ return view.extend({
 					return true;
 				})
 				.map(entry => {
+					if (!entry.time) return entry.msg;
 					const ts = entry.time < 1e12 ? entry.time * 1000 : entry.time;
 					const d = new Date(ts);
 					const pad = n => String(n).padStart(2, '0');
@@ -111,22 +112,31 @@ return view.extend({
 			}
 		}
 
+		let inFlight = false;
 		const pollFn = () => {
+			if (inFlight) return Promise.resolve();
+			inFlight = true;
 			return L.resolveDefault(callSecboxLogs(1000), null).then(res => {
 				if (res && Array.isArray(res.log)) {
 					lastRawLogs = res.log;
 					renderFiltered();
 					return;
 				}
-				return callLogRead(1000, false, true).then(fallback => {
-					lastRawLogs = fallback?.log ?? [];
-					renderFiltered();
+				return L.resolveDefault(callLogRead(1000, false, true), null).then(fallback => {
+					if (fallback && Array.isArray(fallback.log)) {
+						lastRawLogs = fallback.log;
+						renderFiltered();
+					} else {
+						banner.setDefault('warn', _('Request timed out or failed, retrying...'));
+					}
 				});
+			}).finally(() => {
+				inFlight = false;
 			});
 		};
 
 		const banner = secboxCommon.createPageBanner('margin: 0 0 14px 0;');
-		banner.setDefault('muted', _('Loading SecBox logs...'));
+		banner.setDefault('loading', _('Loading SecBox logs...'));
 
 		function updateLogsBanner(totalMatched) {
 			const mode = filterSelect.value;
@@ -142,7 +152,6 @@ return view.extend({
 
 		this._pollFn = pollFn;
 		poll.add(pollFn, 3);
-		pollFn();
 
 		return E('div', { 'class': 'cbi-map secbox-view' }, [
 			E('h2', { 'name': 'content' }, [_('Logs')]),
@@ -170,7 +179,7 @@ return view.extend({
 						'readonly': 'readonly',
 						'spellcheck': 'false',
 						'wrap': 'soft'
-					})
+					}, [_('Loading SecBox logs...')])
 				])
 			])
 		]);

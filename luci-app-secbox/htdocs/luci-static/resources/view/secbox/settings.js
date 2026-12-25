@@ -51,7 +51,7 @@ return view.extend({
 		const v6On = uci.get('secbox', 'global', 'ban_protov6') === '1';
 		if (!isEnabled) {
 			banner.setDefault('muted', _('SecBox protection is currently disabled. You can adjust settings below and enable protection in Overview or Basic Protection.'));
-		} else if (!v4On && !v6On && uci.get('secbox', 'global', 'ban_autodetect') !== '1') {
+		} else if (!v4On && !v6On) {
 			banner.setDefault('warn', _('Warning: both IPv4 and IPv6 protection are unchecked. Enable at least one protocol below and click Save & Apply.'));
 		} else {
 			banner.setDefault('ok', _('Configuration loaded (%s) — edit any option across tabs and click Save & Apply at the bottom to apply.').format(
@@ -470,6 +470,12 @@ return view.extend({
 			_('RAM directory for feed cache (/tmp, /var, or /mnt).'));
 		o.placeholder = '/tmp';
 		o.rmempty = true;
+		o.validate = function (section_id, value) {
+			if (!value || !value.trim()) return true;
+			const v = value.trim();
+			if (/^\/(tmp|var|mnt)(\/[a-zA-Z0-9._-]+)*$/.test(v) && v.indexOf('..') < 0) return true;
+			return _('Path must be under /tmp, /var, or /mnt.');
+		};
 
 		/* --- 4.3 nftables Table/Chain Internals --- */
 		addGroupHeader(s, 'advanced', '_grp_adv_nft', _('nftables Table, Chain & DoS Safeguards'));
@@ -479,6 +485,7 @@ return view.extend({
 		o.value('10'); o.value('0'); o.value('-100'); o.value('-150');
 		o.default = '-100';
 		o.create = true;
+		o.datatype = 'integer';
 		o.optional = true;
 		o.rmempty = true;
 
@@ -510,6 +517,21 @@ return view.extend({
 			_('Bypass blocking for specific protocol and ports on WAN (e.g. tcp 80 443).'));
 		o.placeholder = 'tcp 80 443-445';
 		o.rmempty = true;
+		o.validate = function (section_id, value) {
+			if (!value || !value.trim()) return true;
+			const tokens = value.trim().split(/\s+/);
+			for (let i = 0; i < tokens.length; i++) {
+				const t = tokens[i].toLowerCase();
+				if (t === 'tcp' || t === 'udp') continue;
+				const pm = t.match(/^([0-9]+)(?:-([0-9]+))?$/);
+				if (!pm) return _('Flag not supported');
+				const p1 = parseInt(pm[1], 10);
+				const p2 = pm[2] ? parseInt(pm[2], 10) : p1;
+				if (p1 < 1 || p1 > 65535 || p2 < 1 || p2 > 65535 || p1 > p2)
+					return _('Flag not supported');
+			}
+			return true;
+		};
 
 		o = s.taboption('advanced', widgets.DeviceSelect, 'ban_vlanallow', _('Allow VLAN Forwards'),
 			_('Exempt specific VLAN or bridge interfaces from SecBox forwarding blocks.'));
@@ -659,8 +681,7 @@ return view.extend({
 				E('button', {
 					'class': 'btn cbi-button cbi-button-apply',
 					'click': ui.createHandlerFn(this, function () {
-						let map = document.querySelector('.cbi-map');
-						return dom.callClassMethod(map, 'save')
+						return m.save()
 							.then(L.bind(ui.changes.apply, ui.changes));
 					})
 				}, [_('Save & Apply')])

@@ -8,6 +8,15 @@ const callSecboxStatus = rpc.declare({ object: 'luci.secbox', method: 'status', 
 return baseclass.extend({
 	callStatus: callSecboxStatus,
 
+	createRequestGate: function () {
+		let seq = 0;
+		return {
+			next: function () { return ++seq; },
+			isLatest: function (id) { return id === seq; },
+			invalidate: function () { seq++; }
+		};
+	},
+
 	createPageBanner: function (marginStyle) {
 		let defaultState = {
 			type: 'muted',
@@ -29,6 +38,7 @@ return baseclass.extend({
 			if (type === 'ok') return 'secbox-note secbox-note-ok secbox-health-banner';
 			if (type === 'warn') return 'secbox-note secbox-note-warn secbox-health-banner';
 			if (type === 'err') return 'secbox-note secbox-note-err secbox-health-banner';
+			if (type === 'loading') return 'secbox-note secbox-note-loading secbox-health-banner';
 			if (type === 'info') return 'secbox-note secbox-health-banner';
 			return 'secbox-note secbox-note-muted secbox-health-banner';
 		}
@@ -37,6 +47,7 @@ return baseclass.extend({
 			if (type === 'ok') return 'secbox-dot secbox-dot-ok';
 			if (type === 'warn') return 'secbox-dot secbox-dot-warn';
 			if (type === 'err') return 'secbox-dot secbox-dot-err';
+			if (type === 'loading') return 'secbox-dot secbox-dot-info secbox-dot-pulse';
 			if (type === 'info') return 'secbox-dot secbox-dot-info';
 			return 'secbox-dot secbox-dot-muted';
 		}

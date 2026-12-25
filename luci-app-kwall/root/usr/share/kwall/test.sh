@@ -76,6 +76,7 @@ url_test_node() (
 			# 与其他临时节点测试互斥分配端口和启动代理，避免端口尚未监听时被重复选中。
 			exec 8>"${LOCK_PATH}/${CONFIG}_socks_auto_switch_test.lock"
 			flock -x 8 || { echo 0; return 1; }
+			mkdir -p "$TMP_BIN_PATH" || { echo 0; return 1; }
 			_tmp_port=$(get_new_port $((48900 + $$ % 201)) tcp,udp) || { echo 0; return 1; }
 			if [ "${_type}" = "sing-box" ] && [ "$_proto" = "_shunt" ]; then
 				mkdir -p "$TMP_PATH2" 2>/dev/null

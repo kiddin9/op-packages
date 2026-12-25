@@ -161,7 +161,7 @@ return view.extend({
 	summary: function(text) {
 		var pick = function(re) { var m = text.match(re); return m ? m[0] : ''; };
 		var section = function(name, n) { var i = text.indexOf('\n[' + name + ']'); return i < 0 ? '' : text.slice(i + 1).split('\n').slice(0, n).join('\n'); };
-		return [ pick(/^uniwrt: .*/m), pick(/^model: .*/m), pick(/^RELEASE: .*/m), pick(/^cores: .*/m), pick(/^MemTotal.*/m), '', section('speed test', 5), '', section('pages', 5) ].join('\n').slice(0, 1500);
+		return [ pick(/^uniwrt: .*/m), pick(/^model: .*/m), pick(/^RELEASE: .*/m), pick(/^cores: .*/m), pick(/^MemTotal.*/m), '', section('look at this first', 8), '', section('speed test', 5), '', section('pages', 5) ].join('\n').slice(0, 1500);
 	},
 
 	preview: function(text, hint) {
@@ -173,9 +173,14 @@ return view.extend({
 			window.setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
 		};
 		var area = E('textarea', { 'class': 'u-dl-report', 'readonly': 'readonly', 'rows': 16, 'aria-label': _('Report') }, [ text ]), self = this;
+		/* what the router's own checks noticed (/usr/share/uniwrt/diag.uc) */
+		var found = ((text.match(/\n\[look at this first\]\n([\s\S]*?)\n\n/) || [])[1] || '').split('\n').filter(function(l) { return l.charAt(0) === '!'; });
 		ui.showModal(_('Report'), [
 			hint ? E('div', { 'class': 'alert-message warning' }, [ E('p', {}, [ E('strong', {}, [ _('The part about the router is missing.') ]), ' ', hint ]) ]) : '',
 			E('p', {}, [ _('This is everything the report contains. Addresses, Wi-Fi names, device names and the hostname are replaced, and passwords are never included. Please still look through it before sharing: GitHub issues are public.') ]),
+			found.length ? E('div', { 'class': 'alert-message warning u-dl-found' }, [
+				E('strong', {}, [ _('Look at this first') ]), E('ul', {}, found.map(function(l) { return E('li', {}, [ l.slice(2) ]); }))
+			]) : '',
 			area,
 			E('p', { 'class': 'u-card-sub' }, [ _('To report a problem: download the file, open the issue page, and drop the file into it.') ]),
 			E('div', { 'class': 'right' }, [

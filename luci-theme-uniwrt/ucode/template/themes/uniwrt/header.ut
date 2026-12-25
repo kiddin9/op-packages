@@ -48,7 +48,7 @@
      anything that is not exactly an expected value falls back to its default.
      /etc/config/uniwrt is root-writable, but the theme must never be the step
      that turns a bad config value into injected markup. */
-  const u_hex = (v, d) => (type(v) == 'string' && match(v, /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/)) ? v : d;
+  const u_hex = (v, d) => (type(v) == 'string' && match(v, /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/)?.[0] === v) ? v : d;
   const u_one = (v, allowed, d) => (index(allowed, v) >= 0) ? v : d;
   u_mode           = u_one(u_mode, [ 'auto', 'light', 'dark' ], 'auto');
   u_accent         = u_hex(u_accent, '#006fff');

@@ -92,7 +92,7 @@ function callNames(content) {
 		var p = (m && m.params) || [], a = p[3] || {}, f = a.command || a.path;
 		if (p[1]) seen[p[1] + '.' + p[2] + (p[1] === 'file' && f ? ' ' + String(f).split('/').pop() : '')] = 1;
 	});
-	return Object.keys(seen).sort().join(' + ').slice(0, 200) || 'ubus';
+	return Object.keys(seen).sort().join(' + ').slice(0, 320) || 'ubus';
 }
 /* LuCI bundles calls and sends them through request.request() */
 function timeCalls() {
@@ -182,6 +182,8 @@ return baseclass.extend({
 		});
 		window.addEventListener('unhandledrejection', function(ev) {
 			var r = ev.reason;
+			/* left open for a long time: LuCI asks to sign in again, nothing is wrong */
+			if (r && r.name === 'SessionError') return event('signed out', 'the session ended');
 			event('error', (r && (r.name ? r.name + ': ' : '') + (r.message || '')) || String(r));
 		});
 		observe('resource', onResource);

@@ -18,7 +18,7 @@
   }
 
   /* validate: these are written verbatim into <style>/<script> below */
-  const u_hex = (v, d) => (type(v) == 'string' && match(v, /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/)) ? v : d;
+  const u_hex = (v, d) => (type(v) == 'string' && match(v, /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/)?.[0] === v) ? v : d;
   u_mode        = (index([ 'auto', 'light', 'dark' ], u_mode) >= 0) ? u_mode : 'auto';
   u_accent      = u_hex(u_accent, '#006fff');
   u_dark_accent = u_hex(u_dark_accent, '#4797ff');

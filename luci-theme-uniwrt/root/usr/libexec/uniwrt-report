@@ -67,6 +67,9 @@ report() {
 	ls "$R/usr/share/luci/menu.d" 2>/dev/null | sed 's/\.json$//' | tr '\n' ' ' | sed 's/^/luci apps: /'; echo
 	uci -q show uhttpd.main | grep -E 'max_requests|max_connections|script_timeout|network_timeout|http_keepalive|tcp_keepalive|ubus'
 
+	# Wi-Fi, network ports, UniSense and the guest network, and what looks wrong
+	if have ucode && [ -f "$R/usr/share/uniwrt/diag.uc" ]; then echo; ucode "$R/usr/share/uniwrt/diag.uc"; fi
+
 	echo; echo "[memory by program]"
 	# memory really in use; top's own column counts reserved memory as well
 	cat "$R"/proc/[0-9]*/status 2>/dev/null | awk '
@@ -84,10 +87,14 @@ report() {
 		  sub(/^\{/, "", p); sub(/\}$/, "", p)
 		  if (p != "") print c, p }' | head -n 12
 
-	echo; echo "[system log]  web interface, memory and storage only"
+	echo; echo "[system log]  web interface, Wi-Fi, guest network, memory and storage only"
 	have logread && logread 2>/dev/null \
-		| grep -iE 'out of memory|oom|killed process|segfault|rpcd|uhttpd|ucode|uniwrt|jffs2|ubifs|squashfs|i/o error|watchdog|respawn|crash' \
-		| grep -viE 'login|password|session' | tail -n 40 | redact | cut -c1-220
+		| grep -iE 'out of memory|oom|killed process|segfault|rpcd|uhttpd|ucode|uniwrt|jffs2|ubifs|squashfs|i/o error|watchdog|respawn|crash|unisense|hostapd.*(fail|error|dfs|disabled|could not)|netifd.*(fail|error|could not)|mt7[0-9]{3}|ath1[012]k|ath9k|firmware|nf_tables|call trace|blocked for more|link is (up|down)' \
+		| grep -viE 'login|password|session|passphrase|psk|uniwrt-ota daily|adjusted my out-of-memory' | tail -n 60 | redact | cut -c1-220
+	# what the kernel saved when it crashed, from before this start
+	for f in "$R"/sys/fs/pstore/* "$R/sys/kernel/debug/crashlog"; do
+		[ -f "$f" ] && { echo; echo "[crash before the last start]"; grep -aiE 'panic|oops|bug:|pc is at|pc :|lr :|out of memory|watchdog|call trace' "$f" | head -n 12 | redact | cut -c1-220; break; }
+	done
 	[ -s "$R/tmp/uniwrt-ota/log" ] && { echo; echo "[last update]"; tail -n 15 "$R/tmp/uniwrt-ota/log" | redact | cut -c1-220; }
 	return 0
 }

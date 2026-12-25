@@ -4,6 +4,7 @@
 'require dom';
 'require poll';
 'require uci';
+'require ui';
 'require view.secbox.common as secboxCommon';
 
 const callSecboxReport = rpc.declare({ object: 'luci.secbox', method: 'report', expect: {} });
@@ -13,7 +14,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26124'
+		'href': L.resource('view/secbox/custom.css') + '?v=26127'
 	}));
 }
 
@@ -208,6 +209,45 @@ function renderTopPanel(title, hint, list, emptyMsg) {
 	]);
 }
 
+function openSampleModal(title, list, totalCount) {
+	ui.showModal(title, [
+		E('div', { 'class': 'secbox-muted', 'style': 'margin-bottom: 10px; font-size: 12.5px;' }, [
+			_('Showing %d sample entries (total %s in set)').format(list.length, fmtCount(totalCount))
+		]),
+		E('div', { 'class': 'secbox-sample-modal-grid' }, list.map(function (el) {
+			return E('span', { 'class': 'secbox-sample-chip secbox-mono' }, [el]);
+		})),
+		E('div', { 'class': 'right', 'style': 'margin-top: 14px;' }, [
+			E('button', {
+				'type': 'button',
+				'class': 'btn cbi-button cbi-button-neutral',
+				'click': ui.hideModal
+			}, [_('Close')])
+		])
+	]);
+}
+
+function renderSamplePreview(key, setObj) {
+	const list = Array.isArray(setObj.set_elements) ? setObj.set_elements : [];
+	if (!list.length) {
+		return E('span', { 'class': 'secbox-muted' }, [_('None')]);
+	}
+	const maxInline = 3;
+	const chips = list.slice(0, maxInline).map(function (el) {
+		return E('span', { 'class': 'secbox-sample-chip secbox-mono' }, [el]);
+	});
+	if (list.length > maxInline) {
+		chips.push(E('button', {
+			'type': 'button',
+			'class': 'secbox-sample-more',
+			'click': function () {
+				openSampleModal(formatSetName(key), list, setObj.cnt_elements);
+			}
+		}, [_('View all (%d)').format(list.length)]));
+	}
+	return E('div', { 'class': 'secbox-sample-list' }, chips);
+}
+
 function buildReportPanels(sum, expiryVal) {
 	sum = sum || {};
 	const setKeys = sum.sets ? Object.keys(sum.sets).sort() : [];
@@ -226,14 +266,13 @@ function buildReportPanels(sum, expiryVal) {
 	if (setKeys.length > 0) {
 		setKeys.forEach(function (key) {
 			const setObj = sum.sets[key] || {};
-			const setElements = Array.isArray(setObj.set_elements) ? setObj.set_elements.join(', ') : '';
 			rowSets.push([
 				E('span', { 'style': 'font-weight: 600;' }, formatSetName(key)),
 				E('span', { 'class': 'secbox-mono' }, fmtCount(setObj.cnt_elements)),
 				dirNode(setObj.inbound, setObj.cnt_inbound, false),
 				dirNode(setObj.outbound, setObj.cnt_outbound, false),
 				setObj.port && setObj.port !== '-' ? E('span', { 'class': 'secbox-mono' }, setObj.port) : E('span', { 'class': 'secbox-muted' }, ['-']),
-				setElements ? E('span', { 'class': 'secbox-mono', 'style': 'white-space: normal; word-break: break-all;' }, setElements) : E('span', { 'class': 'secbox-muted' }, [_('None')])
+				renderSamplePreview(key, setObj)
 			]);
 		});
 		rowSets.push([
@@ -242,7 +281,7 @@ function buildReportPanels(sum, expiryVal) {
 			dirNode(sum.sum_setinbound, sum.sum_cntinbound, true),
 			dirNode(sum.sum_setoutbound, sum.sum_cntoutbound, true),
 			E('span', { 'style': 'font-weight: 600;' }, sum.sum_setports || '-'),
-			E('span', { 'class': 'secbox-mono', 'style': 'font-weight: 600;' }, fmtCount(sum.sum_setelements))
+			E('span', { 'class': 'secbox-muted' }, ['-'])
 		]);
 		cbi_update_table(tblSets, rowSets);
 	} else {
@@ -358,6 +397,8 @@ return view.extend({
 			const elemCnt = data && typeof data.sum_cntelements === 'number' ? data.sum_cntelements : 0;
 			if (!enabled) {
 				banner.setDefault('muted', _('Service is stopped: start SecBox protection to collect live hit counts and blocked packet statistics.'));
+			} else if (setsCnt === 0) {
+				banner.setDefault('loading', _('Loading firewall statistics... (auto-refreshes every 5s).'));
 			} else if (!nftCountOn) {
 				banner.setDefault('warn', _('Hit Counters are disabled in Basic Protection — enable "Enable Hit Counters" to record per-list and per-IP hits.'));
 			} else {
@@ -377,12 +418,19 @@ return view.extend({
 			'#ban-report-grid table.table .td { white-space: normal !important; word-break: break-word; text-align: left !important; }'
 		]);
 
+		let inFlight = false;
 		this._pollFn = function () {
+			if (inFlight) return Promise.resolve();
+			inFlight = true;
 			return L.resolveDefault(callSecboxReport(), null).then(function (data) {
 				if (data) {
 					dom.content(bodyContainer, buildReportPanels(data, uci.get('secbox', 'global', 'ban_nftexpiry') || '-'));
 					updateReportBanner(data);
+				} else {
+					banner.setDefault('warn', _('Request timed out or failed, retrying...'));
 				}
+			}).finally(function () {
+				inFlight = false;
 			});
 		};
 		poll.add(this._pollFn, 5);
@@ -399,6 +447,14 @@ return view.extend({
 			bodyContainer
 		]);
 	},
+
+	unload: function () {
+		if (this._pollFn) {
+			poll.remove(this._pollFn);
+			this._pollFn = null;
+		}
+	},
+
 	handleSaveApply: null,
 	handleSave: null,
 	handleReset: null

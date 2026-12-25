@@ -1402,3 +1402,6 @@ msgstr "请退出并重新登录以获得权限，然后再次创建报告。"
 
 msgid "The router did not answer. Reload the page and create the report again."
 msgstr "路由器没有响应。请重新加载页面并再次创建报告。"
+
+msgid "Look at this first"
+msgstr "请先查看这些"

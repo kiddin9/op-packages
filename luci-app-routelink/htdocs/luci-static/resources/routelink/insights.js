@@ -1,5 +1,6 @@
 'use strict';
 'require baseclass';
+'require routelink.chart as charts';
 
 /*
  * Rankings and charts of the access log (the app's src/features/control/insights.ts and services.ts):
@@ -163,9 +164,11 @@ function badge(service, fallback, size) {
 	return E('span', {
 		'class': 'rl-badge',
 		title: service ? serviceName(service) : '',
+		/* a fixed square that themes cannot stretch: no padding, letter spacing or transforms from outside */
 		style: 'display:inline-flex;align-items:center;justify-content:center;flex:none;vertical-align:middle;' +
-			'width:' + size + 'px;height:' + size + 'px;border-radius:' + Math.round(size * 0.28) + 'px;' +
-			'font-size:' + font + 'px;font-weight:700;line-height:1;margin-right:6px;overflow:hidden;' +
+			'box-sizing:border-box;width:' + size + 'px;min-width:' + size + 'px;max-width:' + size + 'px;height:' + size + 'px;' +
+			'padding:0;border-radius:' + Math.round(size * 0.28) + 'px;white-space:nowrap;letter-spacing:0;text-transform:none;' +
+			'transform:none;font-style:normal;font-size:' + font + 'px;font-weight:700;line-height:1;margin-right:6px;overflow:hidden;' +
 			(service ? 'background:' + service.color + ';color:' + inkOn(service.color) :
 				'background:#8883;color:#777')
 	}, [ mark ]);
@@ -308,23 +311,6 @@ function bucketText(t, step, span) {
 	return (span > 86400 ? day(t) + ' ' : '') + clock(t) + '–' + clock(t + step);
 }
 
-/* Tick times at round local hours for a span, about `count` of them. */
-function ticks(start, end, count) {
-	var span = end - start, steps = [ 300, 900, 1800, 3600, 10800, 21600, 43200, 86400, 172800, 604800 ];
-	var step = steps[steps.length - 1];
-	for (var i = 0; i < steps.length; i++)
-		if (span / steps[i] <= count) {
-			step = steps[i];
-			break;
-		}
-	var mid = new Date(start * 1000);
-	mid.setHours(0, 0, 0, 0);
-	var base = Math.floor(mid.getTime() / 1000), out = [];
-	for (var t = base + Math.ceil((start - base) / step) * step; t <= end; t += step)
-		out.push({ t: t, label: step >= 86400 ? day(t) : clock(t) });
-	return out;
-}
-
 /* Ring of shares; slices: [{ key, value, color, label }]. */
 function donut(slices, centerValue, centerLabel, size) {
 	size = size || 160;
@@ -387,38 +373,32 @@ function rankBars(rows, selected, onSelect) {
 
 /* Lookups per bucket as bars; describe(bucket) is the hover text of a bar. */
 function activityChart(act, start, end, color, describe) {
-	var width = 800, h = 120, pad = 20, buckets = act.buckets, n = Math.max(1, buckets.length), max = 1;
+	var width = charts.W, h = 120, buckets = act.buckets, n = Math.max(1, buckets.length), max = 1;
 	buckets.forEach(function(b) { max = Math.max(max, b.count || 0); });
 	var p = Math.pow(10, Math.floor(Math.log10(max)));
 	max = ([ 1, 2, 5, 10 ].filter(function(m) { return m * p >= max; })[0] || 10) * p;
 	var first = buckets.length ? buckets[0].t : start, span = Math.max(1, n * act.step), slot = width / n;
-	var root = svg('svg', { viewBox: '0 0 ' + width + ' ' + (h + pad), width: '100%', preserveAspectRatio: 'none',
-		style: 'max-height:' + (h + pad) + 'px', role: 'img' });
-	[ 0, 0.5, 1 ].forEach(function(f) {
-		root.appendChild(svg('line', { x1: 0, x2: width, y1: f * h, y2: f * h, stroke: '#8884', 'stroke-width': '1' }));
+	var root = charts.plot(h);
+	var marks = charts.timeTicks(Math.max(first, start), Math.min(first + span, end), 8).map(function(k) {
+		return { f: (k.t - first) / span, label: k.label };
 	});
+	charts.vLines(root, h, marks.map(function(k) { return k.f; }));
+	charts.gridLines(root, h, [ 0, 0.5, 1 ]);
 	buckets.forEach(function(b, i) {
 		var gap = slot > 6 ? 2 : 0, x = i * slot + gap / 2, w = Math.max(1, slot - gap);
 		if (b.count === null) {
-			root.appendChild(svg('rect', { x: x, y: h - 6, width: w, height: 6, fill: 'none', stroke: '#999',
-				'stroke-dasharray': '2 2' }, describe(b)));
+			root.appendChild(svg('rect', { x: x, y: h - 6, width: w, height: 6, fill: 'currentColor', 'fill-opacity': '0.12' }, describe(b)));
 			return;
 		}
 		var bh = b.count / max * h;
 		root.appendChild(svg('rect', { x: i * slot, y: 0, width: slot, height: h, fill: 'transparent' }, describe(b)));
 		if (b.count > 0)
-			root.appendChild(svg('rect', { x: x, y: h - bh, width: w, height: bh, rx: Math.min(3, w / 2), fill: color },
-				describe(b)));
+			root.appendChild(svg('rect', { x: x, y: h - bh, width: w, height: bh, fill: color }, describe(b)));
 	});
-	var top = svg('text', { x: 4, y: 12, 'font-size': '11', fill: '#888' });
-	top.textContent = String(max);
-	root.appendChild(top);
-	ticks(Math.max(first, start), Math.min(first + span, end), 8).forEach(function(k) {
-		var t = svg('text', { x: (k.t - first) / span * width, y: h + 15, 'font-size': '11', fill: '#888', 'text-anchor': 'middle' });
-		t.textContent = k.label;
-		root.appendChild(t);
+	return charts.frame({
+		panes: [ { height: h, plot: root, y: [ { f: 0, label: '0' }, { f: 0.5, label: String(max / 2) }, { f: 1, label: String(max) } ] } ],
+		x: marks
 	});
-	return root;
 }
 
 /*
@@ -426,17 +406,10 @@ function activityChart(act, start, end, color, describe) {
  * darker. onSelect(key or null) on a click on a row's label or strip.
  */
 function stripTimeline(rows, start, end, selected, onSelect, badgeOf) {
-	var width = 800, rowH = 26, tickH = 16, axis = 18, span = Math.max(1, end - start), cols = 400;
-	var plot = svg('svg', { viewBox: '0 0 ' + width + ' ' + (rows.length * rowH + axis), width: '100%',
-		preserveAspectRatio: 'none', style: 'display:block;height:' + (rows.length * rowH + axis) + 'px', role: 'img' });
-	var marks = ticks(start, end, 8);
-	marks.forEach(function(k) {
-		var x = (k.t - start) / span * width;
-		plot.appendChild(svg('line', { x1: x, x2: x, y1: 0, y2: rows.length * rowH, stroke: '#8884', 'stroke-width': '1' }));
-		var t = svg('text', { x: x, y: rows.length * rowH + 13, 'font-size': '11', fill: '#888', 'text-anchor': 'middle' });
-		t.textContent = k.label;
-		plot.appendChild(t);
-	});
+	var width = charts.W, rowH = 26, tickH = 16, span = Math.max(1, end - start), cols = 400;
+	var plot = charts.plot(rows.length * rowH);
+	var marks = charts.timeTicks(start, end, 8).map(function(k) { return { f: (k.t - start) / span, label: k.label }; });
+	charts.vLines(plot, rows.length * rowH, marks.map(function(k) { return k.f; }));
 	rows.forEach(function(r, i) {
 		var y = i * rowH + (rowH - tickH) / 2, counts = {}, max = 1, dim = selected && selected !== r.key ? 0.25 : 1;
 		var g = svg('g', { style: onSelect ? 'cursor:pointer' : '' });
@@ -469,7 +442,8 @@ function stripTimeline(rows, start, end, selected, onSelect, badgeOf) {
 			click: onSelect ? function() { onSelect(selected === r.key ? null : r.key); } : null
 		}, [ badgeOf ? badgeOf(r) : E([]), E('span', { style: 'overflow:hidden;text-overflow:ellipsis' }, [ r.label ]) ]);
 	}));
-	return E('div', { style: 'display:flex;gap:8px;align-items:flex-start' }, [ labels, E('div', { style: 'flex:1;min-width:0' }, [ plot ]) ]);
+	return E('div', { style: 'display:flex;gap:8px;align-items:flex-start;font-size:inherit' }, [ labels,
+		E('div', { style: 'flex:1;min-width:0;font-size:11px' }, [ plot, charts.xAxis(marks) ]) ]);
 }
 
 return baseclass.extend({

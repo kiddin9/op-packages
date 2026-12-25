@@ -5,6 +5,7 @@
 'require ui';
 'require routelink.common as rl';
 'require routelink.insights as ins';
+'require routelink.table as tbl';
 
 /*
  * Access log (P4): the DNS log (searchable) and where devices go, and the switch that turns both on. Both
@@ -12,7 +13,6 @@
  * device with a tick at each lookup, and the most looked-up apps.
  */
 
-var PAGE = 100;
 var RANGES = [
 	[ 'lastHour', _('Last hour') ],
 	[ 'today', _('Today') ],
@@ -36,7 +36,7 @@ return view.extend({
 		var info = data[0], devices = data[1] || [], self = this;
 		this.byMac = {};
 		devices.forEach(function(d) { self.byMac[d.mac] = d; });
-		this.state = { tab: 'dns', range: 'today', mac: '', q: '', page: 0, group: 'app', destGroup: 'app', selected: null };
+		this.state = { tab: 'dns', range: 'today', mac: '', q: '', group: 'app', destGroup: 'app', selected: null };
 
 		var m = new form.Map('routelink', _('Access log'),
 			_('Which names the devices look up (DNS) and where their internet traffic goes. Devices that use encrypted DNS (DoH, DoT) show up with addresses only.'));
@@ -54,7 +54,6 @@ return view.extend({
 
 		var deviceSelect = E('select', { 'class': 'cbi-input-select', change: function(ev) {
 			self.state.mac = ev.target.value;
-			self.state.page = 0;
 			self.refresh();
 		} }, [ E('option', { value: '' }, _('All devices')) ].concat(devices.filter(function(d) {
 			return d.mac.indexOf(':') > 0;
@@ -64,21 +63,18 @@ return view.extend({
 		})));
 		var rangeSelect = E('select', { 'class': 'cbi-input-select', change: function(ev) {
 			self.state.range = ev.target.value;
-			self.state.page = 0;
 			self.refresh();
 		} }, RANGES.map(function(r) { return E('option', { value: r[0], selected: r[0] === 'today' ? '' : null }, r[1]); }));
 		this.search = E('input', { type: 'search', 'class': 'cbi-input-text', placeholder: _('Name contains…'), keydown: function(ev) {
 			if (ev.key === 'Enter') {
 				self.state.q = this.value.trim();
-				self.state.page = 0;
-				self.refresh();
+					self.refresh();
 			}
 		} });
 		this.searchRow = E('span', {}, [ ' ', this.search, ' ',
 			E('button', { 'class': 'btn cbi-button', click: function() {
 				self.state.q = self.search.value.trim();
-				self.state.page = 0;
-				self.refresh();
+					self.refresh();
 			} }, _('Search')) ]);
 
 		this.tabs = E('ul', { 'class': 'cbi-tabmenu' }, [
@@ -88,15 +84,13 @@ return view.extend({
 		this.charts = E('div', { style: 'margin:8px 0 16px' });
 		this.summary = E('p', { 'class': 'cbi-section-descr' });
 		this.table = E('div');
-		this.pager = E('div', { style: 'margin-top:8px' });
 
 		var log = E('div', { 'class': 'cbi-section' }, [
 			this.tabs,
 			E('div', { style: 'margin:8px 0' }, [ _('Device') + ': ', deviceSelect, ' ', _('Range') + ': ', rangeSelect, this.searchRow ]),
 			this.charts,
 			this.summary,
-			this.table,
-			this.pager
+			this.table
 		]);
 
 		return m.render().then(function(node) {
@@ -116,7 +110,6 @@ return view.extend({
 
 	setTab: function(tab) {
 		this.state.tab = tab;
-		this.state.page = 0;
 		this.state.selected = null;
 		this.tabs.querySelectorAll('li').forEach(function(li) {
 			li.className = li.getAttribute('data-tab') === tab ? 'cbi-tab' : 'cbi-tab-disabled';
@@ -132,7 +125,6 @@ return view.extend({
 	refresh: function() {
 		var self = this, st = this.state, r = rl.resolvePreset(st.range, new Date());
 		var badgeOf = function(host) { return self.badgeOf(host); };
-		this.pager.replaceChildren();
 		if (st.tab === 'dest') {
 			if (!st.mac) {
 				this.charts.replaceChildren();
@@ -154,25 +146,52 @@ return view.extend({
 				st.selected = null;
 				return sample;
 			});
-		return Promise.all([
-			rl.dns(st.mac || undefined, r[0], r[1], st.q || undefined, PAGE, st.page * PAGE),
-			charts.then(function(sample) { self.renderDnsCharts(sample, r[0], r[1]); })
-		]).then(function(all) {
-			var res = all[0];
-			self.summary.textContent = _('%d lookups, newest first.').format(res.count);
-			self.table.replaceChildren(rl.dnsTable(res.records || [], st.mac ? null : self.byMac, badgeOf));
-			var pages = Math.ceil(res.count / PAGE);
-			if (pages > 1) {
-				var buttons = [];
-				if (st.page > 0)
-					buttons.push(E('button', { 'class': 'btn cbi-button', click: function() { st.page--; self.refresh(); } }, _('Newer')));
-				buttons.push(' %d / %d '.format(st.page + 1, pages));
-				if (st.page + 1 < pages)
-					buttons.push(E('button', { 'class': 'btn cbi-button', click: function() { st.page++; self.refresh(); } }, _('Older')));
-				self.pager.replaceChildren.apply(self.pager, buttons);
-			}
+		return charts.then(function(sample) {
+			self.renderDnsCharts(sample, r[0], r[1]);
+			self.renderDnsLog(sample, r, badgeOf);
 		}).catch(function(e) {
 			ui.addNotification(null, E('p', {}, [ _('Query failed: %s').format(e.message) ]), 'error');
+		});
+	},
+
+	/*
+	 * The log. When the sample holds every lookup of the range it is sorted and paged here, by any column;
+	 * otherwise pages come from the router, newest or oldest first.
+	 */
+	renderDnsLog: function(sample, r, badgeOf) {
+		var self = this, st = this.state, records = sample.records || [];
+		var complete = records.length >= sample.count, byMac = st.mac ? null : this.byMac;
+		this.dnsQuery = { mac: st.mac || undefined, start: r[0], end: r[1], q: st.q || undefined, count: sample.count };
+		var layout = [ complete, !!byMac ].join('|');
+		if (!this.dnsLog || this.dnsLayout !== layout) {
+			this.dnsLayout = layout;
+			this.dnsLog = tbl.create({
+				id: 'dns-log',
+				sort: [ 0, true ],
+				empty: _('No lookups in this range.'),
+				columns: rl.dnsColumns(byMac, badgeOf, !complete),
+				rows: complete ? records : null,
+				fetch: complete ? null : function(q) { return self.fetchDnsPage(q); }
+			});
+		}
+		this.summary.textContent = complete ? _('%d lookups.').format(sample.count) :
+			_('%d lookups. Sorting by a column other than the time needs at most %d lookups in the range: narrow it down or search.')
+				.format(sample.count, ins.SAMPLE_MAX);
+		this.table.replaceChildren(this.dnsLog.node);
+		return complete ? this.dnsLog.setRows(records, true) : this.dnsLog.reload(true);
+	},
+
+	/* A page of the log from the router, which serves it newest first: oldest-first pages count from the end. */
+	fetchDnsPage: function(q) {
+		var d = this.dnsQuery, n = d.count, offset = q.page * q.size, limit = q.size;
+		if (!q.desc) {
+			var to = Math.min(n, (q.page + 1) * q.size);
+			offset = Math.max(0, n - to);
+			limit = Math.max(1, to - q.page * q.size);
+		}
+		return rl.dns(d.mac, d.start, d.end, d.q, limit, offset).then(function(res) {
+			var rows = res.records || [];
+			return { total: res.count, rows: q.desc ? rows : rows.slice().reverse() };
 		});
 	},
 
@@ -181,7 +200,7 @@ return view.extend({
 		var self = this, st = this.state, list = this.destinations || [];
 		if (!list.length) {
 			this.charts.replaceChildren();
-			this.table.replaceChildren(rl.destinationTable(list));
+			this.table.replaceChildren(this.domainTable(list, badgeOf).node);
 			return;
 		}
 		var apps = ins.rank(list, function(d) {
@@ -221,32 +240,48 @@ return view.extend({
 			]) ])
 		]));
 		if (st.destGroup === 'domain') {
-			this.table.replaceChildren(rl.destinationTable(list, null, badgeOf));
+			this.table.replaceChildren(this.domainTable(list, badgeOf).node);
 			return;
 		}
-		this.table.replaceChildren(E('table', { 'class': 'table' }, [
-			E('tr', { 'class': 'tr table-titles' }, [
-				E('th', { 'class': 'th' }, _('App')),
-				E('th', { 'class': 'th' }, _('Domains')),
-				E('th', { 'class': 'th' }, _('Traffic')),
-				E('th', { 'class': 'th' }, _('Connections')),
-				E('th', { 'class': 'th' }, _('Share'))
-			])
-		].concat(apps.map(function(a) {
+		var rows = apps.map(function(a) {
 			var hosts = list.filter(function(d) { return (d.host ? ins.appOf(d.host).key : ins.UNKNOWN) === a.key; });
 			var conns = 0;
 			hosts.forEach(function(d) { conns += d.conns; });
-			return E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td left' }, E('div', { style: 'display:flex;align-items:center' }, [
-					a.key === ins.UNKNOWN ? ins.badge(null, '?') : ins.badge(a.service, a.label), E('strong', {}, [ a.label ]) ])),
-				E('td', { 'class': 'td left', style: 'word-break:break-all' }, [ E('small', {}, [ hosts.map(function(d) {
-					return d.host || d.ip;
-				}).join(', ') ]) ]),
-				E('td', { 'class': 'td left' }, rl.formatBytes(a.value)),
-				E('td', { 'class': 'td left' }, String(conns)),
-				E('td', { 'class': 'td left', width: '20%' }, rl.bar(a.value, total || 1))
-			]);
-		}))));
+			return { app: a, hosts: hosts, conns: conns };
+		});
+		if (!this.appTable) {
+			this.appTotal = 0;
+			this.appTable = tbl.create({
+				id: 'destinations-app',
+				sort: [ 2, true ],
+				empty: _('No destinations in this range.'),
+				columns: [
+					{ title: _('App'), value: function(r) { return r.app.label; }, render: function(r) {
+						return E('div', { style: 'display:flex;align-items:center' }, [
+							r.app.key === ins.UNKNOWN ? ins.badge(null, '?') : ins.badge(r.app.service, r.app.label), E('strong', {}, [ r.app.label ]) ]);
+					} },
+					{ title: _('Domains'), value: function(r) { return r.hosts.length; }, desc: true,
+						attrs: { 'class': 'td left', style: 'word-break:break-all' }, render: function(r) {
+							return [ E('small', {}, [ r.hosts.map(function(d) { return d.host || d.ip; }).join(', ') ]) ];
+						} },
+					{ title: _('Traffic'), desc: true, value: function(r) { return r.app.value; }, render: function(r) { return rl.formatBytes(r.app.value); } },
+					{ title: _('Connections'), desc: true, value: function(r) { return r.conns; }, render: function(r) { return String(r.conns); } },
+					{ title: _('Share'), attrs: { 'class': 'td left', width: '18%' }, render: function(r) { return rl.bar(r.app.value, self.appTotal || 1); } }
+				]
+			});
+		}
+		this.appTotal = total;
+		this.appTable.setRows(rows);
+		this.table.replaceChildren(this.appTable.node);
+	},
+
+	/* The destinations one per domain (kept between renders, so the sort and page stay). */
+	domainTable: function(list, badgeOf) {
+		if (!this.domains)
+			this.domains = rl.destinationTable(list, { id: 'destinations-domain', badgeOf: badgeOf });
+		else
+			this.domains.setRows(list);
+		return this.domains;
 	},
 
 	/* Lookups per hour (or finer), a strip per app or device with a tick at each lookup, and the ranking. */

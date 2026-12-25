@@ -71,6 +71,11 @@ m:foreach("global", function(gs)
 	global_sec_id = gs[".name"]
 	return false
 end)
+local gother_sec_id = "@global_other[0]"
+m:foreach("global_other", function(go)
+	gother_sec_id = go[".name"]
+	return false
+end)
 
 local nodes_table = {}
 local normal_list = {}
@@ -574,6 +579,20 @@ o.cfgvalue = function(self, section)
 	local val = self.map:get(section, self.option)
 	if val == nil then return self.default end
 	return (val ~= "disable" and val ~= "" and val ~= "0") and "443" or "disable"
+end
+
+o = s:option(Flag, "bypass_node", translate("Bypass node IPs"),
+	translate("Disable to apply routing rules to other sites sharing a node's IP address."))
+o.default = "1"
+o.rmempty = false
+o.cfgvalue = function(self)
+	return m:get(gother_sec_id, "bypass_node") or "1"
+end
+o.write = function(self, section, value)
+	m:set(gother_sec_id, "bypass_node", (tostring(value or "0") == "1") and "1" or "0")
+end
+o.remove = function(self)
+	m:set(gother_sec_id, "bypass_node", "0")
 end
 
 local has_tproxy, has_ipv6_tproxy = has_tproxy_glob, has_ipv6_tproxy_glob

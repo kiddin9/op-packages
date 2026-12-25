@@ -22,7 +22,7 @@
 		},
 		"write": {
 			"ubus": {
-				"unisense.ap": [ "wifi_set", "wifi_keep", "wifi_undo", "wifi_key", "guest", "block", "kick", "reboot", "tool" ]
+				"unisense.ap": [ "wifi_set", "wifi_keep", "wifi_undo", "wifi_key", "guest", "home", "block", "kick", "reboot", "tool", "backup", "update" ]
 			}
 		}
 	}

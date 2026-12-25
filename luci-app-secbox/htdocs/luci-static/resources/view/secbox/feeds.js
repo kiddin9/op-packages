@@ -10,14 +10,31 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26124'
+		'href': L.resource('view/secbox/custom.css') + '?v=26126'
 	}));
 }
 
 const CUSTOM_FEEDS_PATH = '/etc/secbox/secbox.custom.feeds';
 const DEFAULT_FEEDS_PATH = '/etc/secbox/secbox.feeds';
 const NAME_RE = /^[a-z0-9]{3,15}$/;
-const URL_RE = /^https?:\/\/[A-Za-z0-9._~:\/?#=@!*+,;%&\[\]-]+$/;
+const URL_RE = /^https?:\/\/[A-Za-z0-9._~:\/?#=@!*+,;%&\[\]{}-]+$/;
+const CHAIN_SET = { 'in': true, 'out': true, 'inout': true };
+
+function validateUploadedFeeds(obj) {
+	if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+	const keys = Object.keys(obj);
+	if (!keys.length) return false;
+	for (let i = 0; i < keys.length; i++) {
+		const k = keys[i];
+		const f = obj[k];
+		if (!NAME_RE.test(k) || !f || typeof f !== 'object' || Array.isArray(f)) return false;
+		if (f.chain && !CHAIN_SET[f.chain]) return false;
+		if (!f.url_4 && !f.url_6) return false;
+		if ((f.url_4 && !URL_RE.test(f.url_4)) || (f.url_6 && !URL_RE.test(f.url_6))) return false;
+		if (f.flag && !FLAG_RE.test(f.flag)) return false;
+	}
+	return true;
+}
 const FLAG_RE = /^(?:(?:gz|tcp|udp|[0-9]+(?:-[0-9]+)?)(?:\s+(?:gz|tcp|udp|[0-9]+(?:-[0-9]+)?))*)?$/;
 
 function saveCustomFeeds(obj) {
@@ -353,7 +370,7 @@ return view.extend({
 								'click': function () {
 									return ui.uploadFile(CUSTOM_FEEDS_PATH).then(function () {
 										return L.resolveDefault(fs.read_direct(CUSTOM_FEEDS_PATH, 'json'), null).then(function (data) {
-											if (data && typeof data === 'object' && !Array.isArray(data) && Object.keys(data).length > 0) {
+											if (validateUploadedFeeds(data)) {
 												self.feeds = data;
 												self.editingKey = null;
 												banner.flash('ok', _('Uploaded custom feed file.'));

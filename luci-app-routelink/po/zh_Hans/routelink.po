@@ -5,8 +5,11 @@ msgstr "Content-Type: text/plain; charset=UTF-8\n"
 msgid "%d lookups"
 msgstr "%d 次查询"
 
-msgid "%d lookups, newest first."
-msgstr "共 %d 次查询，最新的在前。"
+msgid "%d lookups."
+msgstr "%d 次查询。"
+
+msgid "%d lookups. Sorting by a column other than the time needs at most %d lookups in the range: narrow it down or search."
+msgstr "%d 次查询。按时间以外的列排序需要该范围内不超过 %d 次查询：请缩小范围或搜索。"
 
 msgid "%d min"
 msgstr "%d 分钟"
@@ -112,9 +115,6 @@ msgstr "按 %d 分钟平均"
 
 msgid "Bark device key, ServerChan SendKey, PushPlus token or Telegram bot token."
 msgstr "Bark 设备 key、Server酱 SendKey、PushPlus token 或 Telegram 机器人 token。"
-
-msgid "Blue: download, orange: upload. Updated every 2 seconds."
-msgstr "蓝色为下载，橙色为上传。每 2 秒刷新。"
 
 msgid "Busiest destinations, %s – %s."
 msgstr "流量最多的去向，%s – %s。"
@@ -362,6 +362,9 @@ msgstr "一般"
 msgid "Feishu group robot"
 msgstr "飞书群机器人"
 
+msgid "First page"
+msgstr "第一页"
+
 msgid "first seen"
 msgstr "首次出现"
 
@@ -379,6 +382,12 @@ msgstr "主路由（统计流量）"
 
 msgid "General"
 msgstr "常规"
+
+msgid "Go"
+msgstr "跳转"
+
+msgid "Go to page"
+msgstr "跳至页码"
 
 msgid "Gone after"
 msgstr "离家判定"
@@ -428,6 +437,9 @@ msgstr "断网（恢复后发送）"
 msgid "Internet traffic per day, week or month in the router time zone. At 80 % a push message goes out (if set up); at 100 % the device is cut off from the internet (the local network keeps working) or slowed down, until the next period or until you let it through."
 msgstr "按天、周或月统计外网流量，以路由器的时区为准。用到 80% 时推送提醒（如果设置了推送）；用到 100% 时断开这台设备的外网（局域网照常可用）或者限速，直到下一个周期开始或者手动临时放行。"
 
+msgid "IP address"
+msgstr "IP 地址"
+
 msgid "IP addresses (IPv4 or IPv6), at most 8; host names are not resolved. Without any target no outage is recorded."
 msgstr "IP 地址（IPv4 或 IPv6），最多 8 个，不解析域名。没有目标时不记录断网。"
 
@@ -469,6 +481,9 @@ msgstr "最近一分钟"
 
 msgid "Last month"
 msgstr "上月"
+
+msgid "Last page"
+msgstr "最后一页"
 
 msgid "Last write to disk"
 msgstr "上次写盘"
@@ -572,8 +587,8 @@ msgstr "从未"
 msgid "New devices"
 msgstr "新设备接入"
 
-msgid "Newer"
-msgstr "较新"
+msgid "Next page"
+msgstr "下一页"
 
 msgid "nlbwmon is running and resets the connection counters this plugin reads."
 msgstr "nlbwmon 正在运行，它会把本插件读取的连接计数清零。"
@@ -589,6 +604,9 @@ msgstr "这个时间段内没有变化。"
 
 msgid "No channel data yet."
 msgstr "暂时没有信道数据。"
+
+msgid "No data."
+msgstr "没有数据。"
 
 msgid "No destinations in this range."
 msgstr "这段时间没有访问去向。"
@@ -655,9 +673,6 @@ msgstr "默认关闭。开启后，路由器会记录每台设备查询的每个
 
 msgid "OK"
 msgstr "正常"
-
-msgid "Older"
-msgstr "较早"
 
 msgid "Older data is kept per %s; counting starts at %s."
 msgstr "较早的数据按%s保存，统计从 %s 开始。"
@@ -728,6 +743,9 @@ msgstr "周期"
 msgid "Poor"
 msgstr "差"
 
+msgid "Previous page"
+msgstr "上一页"
+
 msgid "Probe the WAN next hop"
 msgstr "探测 WAN 上一跳网关"
 
@@ -797,6 +815,9 @@ msgstr "RouteLink 设置"
 msgid "Router itself"
 msgstr "路由器自身"
 
+msgid "Rows per page"
+msgstr "每页行数"
+
 msgid "Sampling interval (seconds)"
 msgstr "采样间隔（秒）"
 
@@ -860,6 +881,12 @@ msgstr "占比"
 msgid "Share of the time the channel was busy during the last minute. Other channels show what the driver measured during the last scan."
 msgstr "最近一分钟内信道处于繁忙状态的时间比例。其他信道显示驱动在最近一次扫描时测得的数据。"
 
+msgid "Showing %d–%d of %d"
+msgstr "第 %d–%d 条，共 %d 条"
+
+msgid "Showing the %d busiest of %d devices."
+msgstr "显示流量最多的 %d 台设备（共 %d 台）。"
+
 msgid "Signal"
 msgstr "信号"
 
@@ -889,6 +916,9 @@ msgstr "信噪比"
 
 msgid "Software"
 msgstr "软件加速"
+
+msgid "Sort by this column"
+msgstr "按此列排序"
 
 msgid "Speed limits"
 msgstr "限速"
@@ -1060,6 +1090,9 @@ msgstr "到 %s"
 
 msgid "Until the period ends"
 msgstr "放行到本周期结束"
+
+msgid "Updated every 2 seconds."
+msgstr "每 2 秒刷新。"
 
 msgid "Upload"
 msgstr "上传"

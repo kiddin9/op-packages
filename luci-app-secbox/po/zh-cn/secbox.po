@@ -2991,3 +2991,24 @@ msgstr "搜索"
 
 msgid "Page %d / %d"
 msgstr "第 %d / %d 页"
+
+msgid "Path must be under /tmp, /var, or /mnt."
+msgstr "路径必须位于 /tmp、/var 或 /mnt 目录下。"
+
+msgid "Resolving GeoIP..."
+msgstr "归属地查询中..."
+
+msgid "Loading firewall statistics... (auto-refreshes every 5s)."
+msgstr "正在加载防火墙拦截统计（每 5 秒自动刷新）..."
+
+msgid "View all (%d)"
+msgstr "查看全部 (%d)"
+
+msgid "Showing %d sample entries (total %s in set)"
+msgstr "当前展示 %d 条预览样本（该集合共 %s 条规则）"
+
+msgid "Request timed out or failed, please retry."
+msgstr "请求超时或失败，请重试。"
+
+msgid "Request timed out or failed, retrying..."
+msgstr "请求超时或失败，正在自动重试..."

@@ -9,7 +9,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26124'
+		'href': L.resource('view/secbox/custom.css') + '?v=26126'
 	}));
 }
 
@@ -55,19 +55,38 @@ function fmtGeoText(geo) {
 	return parts.join(' · ');
 }
 
-function geoBadge(geo) {
-	const text = fmtGeoText(geo);
-	if (!text) return '';
-	return E('span', {
-		'class': 'secbox-pill secbox-pill-muted',
-		'style': 'margin: 0; font-weight: 400; font-size: 11.5px;'
-	}, [text]);
+function isPublicIpForGeo(token) {
+	if (!token || macRegex.test(token) || domainRegex.test(token)) return false;
+	const bare = String(token).split('/')[0];
+	if (!bare) return false;
+	if (!bare.includes(':')) {
+		return !/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|169\.254\.|0\.|22[4-9]\.|23[0-9]\.|24[0-9]\.|25[0-5]\.)/.test(bare);
+	}
+	const l = bare.toLowerCase();
+	return !(l === '::' || l === '::1' || l.startsWith('fe80') || l.startsWith('fc') || l.startsWith('fd') || l.startsWith('ff'));
 }
 
-function ipWithGeoCell(value, geo) {
+function geoBadge(geo, pending, value) {
+	const text = fmtGeoText(geo);
+	if (text) {
+		return E('span', {
+			'class': 'secbox-pill secbox-pill-muted',
+			'style': 'margin: 0; font-weight: 400; font-size: 11.5px;'
+		}, [text]);
+	}
+	if (pending && isPublicIpForGeo(value)) {
+		return E('span', {
+			'class': 'secbox-pill secbox-pill-muted secbox-pill-loading',
+			'style': 'margin: 0; font-weight: 400; font-size: 11.5px;'
+		}, [_('Resolving GeoIP...')]);
+	}
+	return '';
+}
+
+function ipWithGeoCell(value, geo, pending) {
 	return E('div', { 'style': 'display: flex; align-items: center; gap: 10px; flex-wrap: wrap;' }, [
 		E('span', { 'style': 'display: inline-block; min-width: 15ch;' }, [value]),
-		geoBadge(geo)
+		geoBadge(geo, pending, value)
 	]);
 }
 
@@ -97,57 +116,125 @@ return view.extend({
 		const mainContainer = E('div', { 'class': 'cbi-map secbox-view secbox-view-split' });
 		const banner = secboxCommon.createPageBanner('margin: 10px 0 0 0;');
 
-		function updatePageBanner(statusInfo) {
+		const ddnsGate = secboxCommon.createRequestGate();
+		const staticGate = secboxCommon.createRequestGate();
+		const autoGate = secboxCommon.createRequestGate();
+		let resolveTimer = null;
+		let geoTimer = null;
+		let geoGaveUp = false;
+
+		function updatePageBanner(statusStr) {
 			const domCnt = self.ddnsData.total || 0;
 			const staticCnt = self.data.total || 0;
 			const autoCnt = self.autoData.total || 0;
-			const geoTag = (self.autoData.geo_enabled || self.data.geo_enabled) ? _('GeoIP tags enabled') : _('GeoIP tags disabled');
-			if (statusInfo && statusInfo.status === 'active') {
-				banner.setDefault('ok', _('Blocklist active: %d domain(s), %d static rule(s), %d auto-banned IP(s) in RAM (%s).').format(domCnt, staticCnt, autoCnt, geoTag));
-			} else if (statusInfo && statusInfo.status === 'disabled') {
+			const geoEnabled = !!(self.autoData.geo_enabled || self.data.geo_enabled || self.ddnsData.geo_enabled);
+			const geoPending = !geoGaveUp && !!(self.autoData.geo_pending || self.data.geo_pending || self.ddnsData.geo_pending);
+			const geoTag = !geoEnabled ? _('GeoIP tags disabled')
+				: geoPending ? _('Resolving GeoIP...')
+				: _('GeoIP tags enabled');
+			const st = statusStr || self.autoData.service_status || self.data.service_status || self.ddnsData.service_status || '';
+			if (st === 'active') {
+				banner.setDefault(geoPending ? 'loading' : 'ok', _('Blocklist active: %d domain(s), %d static rule(s), %d auto-banned IP(s) in RAM (%s).').format(domCnt, staticCnt, autoCnt, geoTag));
+			} else if (st === 'disabled') {
 				banner.setDefault('muted', _('Service is stopped: %d domain(s) and %d static rule(s) saved; protection will enforce them after start.').format(domCnt, staticCnt));
 			} else {
-				banner.setDefault('info', _('Blocklist summary: %d domain(s), %d static rule(s), %d auto-banned IP(s) (%s).').format(domCnt, staticCnt, autoCnt, geoTag));
+				banner.setDefault(geoPending ? 'loading' : 'info', _('Blocklist summary: %d domain(s), %d static rule(s), %d auto-banned IP(s) (%s).').format(domCnt, staticCnt, autoCnt, geoTag));
 			}
 		}
-		let lastStatusInfo = null;
-		L.resolveDefault(secboxCommon.callStatus(), null).then(function (st) {
-			lastStatusInfo = st;
-			updatePageBanner(st);
-		});
-		updatePageBanner(null);
+		updatePageBanner();
+
+		function scheduleGeoRefresh(attempt) {
+			if (geoTimer) {
+				clearTimeout(geoTimer);
+				geoTimer = null;
+			}
+			const needDom = !!self.ddnsData.geo_pending;
+			const needStatic = !!self.data.geo_pending;
+			const needAuto = !!self.autoData.geo_pending;
+			if (!needDom && !needStatic && !needAuto) {
+				geoGaveUp = false;
+				return;
+			}
+			if ((attempt || 1) > 4) {
+				geoGaveUp = true;
+				updatePageBanner();
+				renderContainer();
+				return;
+			}
+			geoGaveUp = false;
+			geoTimer = setTimeout(function () {
+				geoTimer = null;
+				if (!document.body.contains(mainContainer)) return;
+				const tasks = [];
+				const dTicket = needDom ? ddnsGate.next() : 0;
+				const sTicket = needStatic ? staticGate.next() : 0;
+				const aTicket = needAuto ? autoGate.next() : 0;
+				if (needDom) tasks.push(callListRules('blocklist', 'domain', 1, 200, '').then(r => { if (r && ddnsGate.isLatest(dTicket)) self.ddnsData = r; }));
+				if (needStatic) tasks.push(callListRules('blocklist', 'static', self.page, self.limit, self.search).then(r => { if (r && staticGate.isLatest(sTicket)) self.data = r; }));
+				if (needAuto) tasks.push(callListRules('blocklist', 'auto', self.autoPage, self.autoLimit, '').then(r => { if (r && autoGate.isLatest(aTicket)) self.autoData = r; }));
+				Promise.all(tasks).then(function () {
+					if (!document.body.contains(mainContainer)) return;
+					if ((needDom && !ddnsGate.isLatest(dTicket)) || (needStatic && !staticGate.isLatest(sTicket)) || (needAuto && !autoGate.isLatest(aTicket)))
+						return;
+					updatePageBanner();
+					renderContainer();
+					scheduleGeoRefresh((attempt || 1) + 1);
+				}).catch(() => {});
+			}, 1200);
+		}
 
 		function fetchAll(p, ap) {
 			self.page = p || 1;
 			if (ap !== undefined) self.autoPage = ap || 1;
+			const dTicket = ddnsGate.next();
+			const sTicket = staticGate.next();
+			const aTicket = autoGate.next();
 			return Promise.all([
 				callListRules('blocklist', 'domain', 1, 200, ''),
 				callListRules('blocklist', 'static', self.page, self.limit, self.search),
 				callListRules('blocklist', 'auto', self.autoPage, self.autoLimit, '')
 			]).then(function (res) {
+				if (!ddnsGate.isLatest(dTicket) || !staticGate.isLatest(sTicket) || !autoGate.isLatest(aTicket))
+					return;
 				self.ddnsData = res[0] || { total: 0, items: [] };
 				self.data = res[1] || { total: 0, items: [] };
 				self.autoData = res[2] || { total: 0, auto_blocked: [] };
-				updatePageBanner(lastStatusInfo);
+				updatePageBanner();
 				renderContainer();
+				scheduleGeoRefresh(1);
+			}).catch(function () {
+				if (staticGate.isLatest(sTicket))
+					banner.flash('warn', _('Request timed out or failed, please retry.'));
 			});
 		}
 
 		function fetchAuto(ap) {
 			self.autoPage = ap || 1;
+			const aTicket = autoGate.next();
 			return callListRules('blocklist', 'auto', self.autoPage, self.autoLimit, '').then(function (res) {
+				if (!autoGate.isLatest(aTicket)) return;
 				self.autoData = res || { total: 0, auto_blocked: [] };
-				updatePageBanner(lastStatusInfo);
+				updatePageBanner();
 				renderContainer();
+				scheduleGeoRefresh(1);
+			}).catch(function () {
+				if (autoGate.isLatest(aTicket))
+					banner.flash('warn', _('Request timed out or failed, please retry.'));
 			});
 		}
 
 		function scheduleAsyncResolveRefresh(domName, attempt) {
+			if (resolveTimer) {
+				clearTimeout(resolveTimer);
+				resolveTimer = null;
+			}
 			if (attempt > 4) return;
-			setTimeout(function () {
+			resolveTimer = setTimeout(function () {
+				resolveTimer = null;
 				if (!document.body.contains(mainContainer)) return;
+				const dTicket = ddnsGate.next();
 				callListRules('blocklist', 'domain', 1, 200, '').then(function (res) {
-					if (!document.body.contains(mainContainer)) return;
+					if (!document.body.contains(mainContainer) || !ddnsGate.isLatest(dTicket)) return;
 					self.ddnsData = res || { total: 0, items: [] };
 					renderContainer();
 					const found = (self.ddnsData.items || []).find(it => (it.value || '').toLowerCase() === domName.toLowerCase());
@@ -237,7 +324,7 @@ return view.extend({
 									gTxt ? `${ip} (${gTxt})` : ip
 								]);
 							}))
-						: E('span', { 'class': 'secbox-pill secbox-pill-muted', 'style': 'font-size: 11px;' }, [_('Pending resolution...')]);
+						: E('span', { 'class': 'secbox-pill secbox-pill-muted secbox-pill-loading', 'style': 'font-size: 11px;' }, [_('Pending resolution...')]);
 
 					rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
 						E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [item.value]),
@@ -361,7 +448,7 @@ return view.extend({
 				items.forEach(function (item, idx) {
 					rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
 						E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [
-							ipWithGeoCell(item.value, item.geo)
+							ipWithGeoCell(item.value, item.geo, !geoGaveUp && !!self.data.geo_pending)
 						]),
 						E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [item.comment || '-']),
 						E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
@@ -452,7 +539,7 @@ return view.extend({
 			autoList.forEach(function (item, idx) {
 				rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
 					E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [
-						ipWithGeoCell(item.value, item.geo)
+						ipWithGeoCell(item.value, item.geo, !geoGaveUp && !!self.autoData.geo_pending)
 					]),
 					E('td', { 'class': 'td cbi-section-table-cell secbox-muted', 'style': 'text-align: left !important;' }, [fmtRemaining(item.remaining_secs)]),
 					E('td', { 'class': 'td cbi-section-table-cell', 'style': 'text-align: right !important;' }, [
@@ -510,9 +597,7 @@ return view.extend({
 		}
 
 		renderContainer();
-		if (self.autoData.geo_pending || self.data.geo_pending || self.ddnsData.geo_pending) {
-			setTimeout(function () { fetchAll(self.page, self.autoPage); }, 1500);
-		}
+		scheduleGeoRefresh(1);
 		return mainContainer;
 	},
 

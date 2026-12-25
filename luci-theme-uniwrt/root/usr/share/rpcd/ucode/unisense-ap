@@ -16,12 +16,18 @@
 //     wifi_key   the password of one network, to show or share it
 //     guest      makes, limits or removes the guest network: one of its own inside this
 //                router, with rules and an address service (/etc/init.d/unisense-guest)
+//     home       makes, changes or removes the rules of the smart-home Wi-Fi: it is in the same
+//                network, but its devices only answer yours (the same service)
 //     block      keeps devices off the Wi-Fi. Has to be repeated: without the
 //                firewall a block ends by itself after some minutes
 //     kick       disconnects a device once, so that it connects again
 //     reboot
 //     tool       restarts the Wi-Fi, blinks or switches this router's lights, or returns the
 //                last lines of its log
+//     backup     the settings of this router in one file, for the person who asks: with the Wi-Fi
+//                passwords, but without its own sign-ins and private keys
+//     update     what is known about new versions of UniWRT and OpenWrt; looks again, or lets
+//                UniWRT's own updater (/usr/libexec/uniwrt-ota) install the new UniWRT
 //   for the person signed in to LuCI:
 //     info       connected or not, may it manage, and when UniSense last asked
 //     known      the names UniSense sent (for UniWRT's own Network Map)
@@ -32,7 +38,7 @@
 // Until "pair" there is no account and status answers nobody. The Wi-Fi settings
 // are read only while managing is allowed, which needs HTTPS; only wifi_key ever
 // returns a password. Nothing that arrives here is put into a shell command,
-// but for an IPv4 address and a number, checked to be just that.
+// but for IPv4 and device addresses and a number, checked to be just that.
 //
 // Never call an object rpcd itself provides (iwinfo, luci-rpc, session, uci…)
 // from here: rpcd would wait for its own answer.
@@ -45,9 +51,12 @@ import { open, readfile, writefile, popen, lsdir, stat, mkdir, unlink, rename, c
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const PROTO = 1, API = 4, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
+const PROTO = 1, API = 6, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
 const DIR = '/tmp/unisense', NAMES = DIR + '/names.json', BANS = DIR + '/bans.json';
 const UNDO = '/tmp/unisense-undo';           // not in DIR: disconnecting must not take the way back away
+// the same way back on the flash, for a router that is switched off meanwhile: OpenWrt runs what is
+// in uci-defaults once when it starts, before the network
+const BOOT = '/etc/uci-defaults/00-unisense-undo', BOOT_COPY = '/etc/unisense-undo.wireless';
 const UNDO_AFTER = 90, UNDO_MAX = 900, WIRELESS = '/etc/config/wireless';
 const MAX_NAMES = 500, MAX_STATIONS = 512, MAX_NETS = 8;      // most radios can't do more than 8 networks
 const UNIWRT = '/usr/share/ucode/luci/template/themes/uniwrt/version';
@@ -57,14 +66,20 @@ const UBUS_MOD = getenv('UNISENSE_UHTTPD_UBUS') ?? '/usr/lib/uhttpd_ubus.so';
 const TLS_LIB = getenv('UNISENSE_TLS_LIB') ?? '/lib/libustream-ssl.so';
 const WIFI = getenv('UNISENSE_WIFI') ?? '/sbin/wifi', REBOOT = getenv('UNISENSE_REBOOT') ?? '/sbin/reboot';
 const GUEST = getenv('UNISENSE_GUEST') ?? '/etc/init.d/unisense-guest', GUEST_RUN = getenv('UNISENSE_GUEST_RUN') ?? '/var/run/unisense-guest';
-const GUEST_NET = 'usguest', GUEST_BR = 'br-usguest';
+const GUEST_NET = 'usguest', GUEST_BR = 'br-usguest', HOME_DEV = 'ushome', MAX_MINE = 64;
 const DNSMASQ = getenv('UNISENSE_DNSMASQ') ?? '/usr/sbin/dnsmasq', NFT = getenv('UNISENSE_NFT') ?? '/usr/sbin/nft';
 const LED = getenv('UNISENSE_LED') ?? '/etc/init.d/led', LOGREAD = getenv('UNISENSE_LOGREAD') ?? '/sbin/logread';
 const SYS = getenv('UNISENSE_SYS') ?? '/sys', PROC = getenv('UNISENSE_PROC') ?? '/proc';
 const HOSTAPD = getenv('UNISENSE_HOSTAPD') ?? '/usr/sbin/hostapd';
+const SYSUPGRADE = getenv('UNISENSE_SYSUPGRADE') ?? '/sbin/sysupgrade', OTA = getenv('UNISENSE_OTA') ?? '/usr/libexec/uniwrt-ota';
+const MAX_BACKUP = 600 * 1024;               // a message on the bus may have 1 MB, and this is sent as text
 
 // kept while rpcd runs: when UniSense last asked, and the sessions it used
 let seen = 0, sessions = {}, retired = {};
+
+// Does the whole text match /^…$/? In ucode since 2026-07 (OpenWrt 25.12.7) ^ and $ also match at a
+// line break inside it, and before that only at its ends: compare what matched, and it does not matter
+function whole(v, re) { let m = match(v, re); return m && m[0] === v ? m : null; }
 
 function bus() { return connect(null, 2); }
 
@@ -72,7 +87,7 @@ function login() { return cursor().get('rpcd', USER, 'password'); }
 
 function mac_of(v) {
 	v = lc(replace('' + v, /-/g, ':'));
-	return match(v, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) ? v : null;
+	return whole(v, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/) ? v : null;
 }
 
 // one device's address: never "everyone" (hostapd takes ff:ff:ff:ff:ff:ff for all), a group or nothing
@@ -100,7 +115,7 @@ function address(u) {
 	let i = up ?? filter(list, (i) => i.interface == 'lan')[0] ?? list[0];
 	if (!i) return null;
 	let dev = i.l3_device ?? i.device;
-	return { ip: i['ipv4-address'][0].address, ap: !up || !!stat('/sys/class/net/' + dev + '/bridge'),
+	return { ip: i['ipv4-address'][0].address, net: i.interface, ap: !up || !!stat('/sys/class/net/' + dev + '/bridge'),
 	         mac: mac_of(trim(readfile('/sys/class/net/' + dev + '/address', 32) ?? '')), dev,
 	         gw: filter(i.route ?? [], (r) => r.target == '0.0.0.0' && r.mask == 0)[0]?.nexthop };
 }
@@ -147,7 +162,7 @@ function fingerprint(path) {
 	if (a >= 0) {
 		let body = substr(der, a + 27);
 		body = substr(body, 0, index(body, '-----END'));
-		der = b64dec(replace(body, /[^A-Za-z0-9+\/=]/g, ''));
+		der = b64dec(replace(body, /[[:space:]]/g, ''));
 		if (!length(der)) return null;
 	}
 	mkdir(DIR, 0o700);
@@ -155,7 +170,7 @@ function fingerprint(path) {
 	if (writefile(tmp, der) == null) return null;
 	let p = popen('sha256sum ' + tmp, 'r'), fp = substr(p?.read('all') ?? '', 0, 64);
 	p?.close(); unlink(tmp);
-	return match(fp, /^[0-9a-f]{64}$/) ? fp : null;
+	return whole(fp, /^[0-9a-f]{64}$/) ? fp : null;
 }
 
 // how the web server answers: { url part, tls, fp } or { error }
@@ -212,7 +227,7 @@ function guest_state(u) {
 	let p = popen(NFT + ' list table inet unisense_guest 2>/dev/null', 'r'), rules = p?.read('all') ?? '';
 	p?.close();
 	let pid = trim(readfile(GUEST_RUN + '/pid', 16) ?? ''), leases = [];
-	let runs = match(pid, /^[0-9]+$/) && index(readfile('/proc/' + pid + '/cmdline', 4096) ?? '', 'dnsmasq') >= 0;
+	let runs = whole(pid, /^[0-9]+$/) && index(readfile('/proc/' + pid + '/cmdline', 4096) ?? '', 'dnsmasq') >= 0;
 	// expires, address, IP, name, client id
 	for (let line in split(readfile(GUEST_RUN + '/leases', 65536) ?? '', '\n')) {
 		let f = split(line, ' '), m = mac_of(f[1] ?? '');
@@ -222,6 +237,17 @@ function guest_state(u) {
 		!i?.up || i['ipv4-address']?.[0]?.address != ip ? 'network' : !runs ? 'addresses' : '';
 	return { ok: !error, error, ip, rate: +(c.get('network', GUEST_NET, 'us_rate') ?? 0), leases };
 }
+
+// the smart-home Wi-Fi's rules, if there is one: are they in place? Without them it does not go on the air
+function home_state() {
+	let c = cursor(), s = c.get_all('unisense', 'home');
+	if (!s) return null;
+	let p = popen(NFT + ' list chain bridge unisense_home forward 2>/dev/null', 'r'), rules = p?.read('all') ?? '';
+	p?.close();
+	let error = trim(readfile(GUEST_RUN + '/home.error', 16) ?? '') || (index(rules, 'goto home_out') >= 0 && index(rules, 'goto home_in') >= 0 ? '' : 'rules');
+	return { ok: !error, error, inet: s.inet == '1', who: s.who == 'some' ? 'some' : 'all', macs: filter(type(s.mac) == 'array' ? s.mac : [], mac_of) };
+}
+function is_home(dev) { return substr(dev ?? '', 0, length(HOME_DEV)) == HOME_DEV; }
 
 // ---------------------------------------------------------------- how this router itself does
 // busy since the last question, in percent. Nothing waits here: the first answer has none
@@ -239,7 +265,7 @@ function cpu() {
 // the hottest sensor, in whole degrees
 function heat() {
 	let top = 0, seen = [];
-	for (let z in lsdir(SYS + '/class/thermal') ?? []) if (match(z, /^thermal_zone[0-9]+$/)) push(seen, `${SYS}/class/thermal/${z}/temp`);
+	for (let z in lsdir(SYS + '/class/thermal') ?? []) if (whole(z, /^thermal_zone[0-9]+$/)) push(seen, `${SYS}/class/thermal/${z}/temp`);
 	for (let h in lsdir(SYS + '/class/hwmon') ?? []) push(seen, `${SYS}/class/hwmon/${h}/temp1_input`);
 	for (let f in slice(seen, 0, 24)) {
 		let v = int(+(trim(readfile(f, 16) ?? '') || 0) / 1000);
@@ -308,7 +334,7 @@ function status(req) {
 				                 st.he ? 6 : st.vht ? 5 : st.ht ? 4 : 0 ]);     // Wi-Fi 7 also says he
 		}
 		push(radios, { dev, ssid: s.ssid, band: band(s.freq ?? 0), channel: s.channel ?? 0,
-		               busy: s.airtime?.utilization ?? null, up: s.status == 'ENABLED', clients: n, guest: !!stat('/sys/class/net/' + GUEST_BR + '/brif/' + dev),
+		               busy: s.airtime?.utilization ?? null, up: s.status == 'ENABLED', clients: n, guest: !!stat('/sys/class/net/' + GUEST_BR + '/brif/' + dev), home: is_home(dev),
 		               wait: s.status == 'DFS' || s.dfs?.cac_active ? max(1, s.dfs?.cac_seconds_left ?? 60) : 0 });
 	}
 	let guest = guest_state(u);
@@ -320,7 +346,7 @@ function status(req) {
 		uptime: i.uptime ?? 0, load: (i.load?.[0] ?? 0) / 65536.0,
 		memory: [ i.memory?.total ?? 0, i.memory?.available ?? i.memory?.free ?? 0 ],
 		sys: { cpu: cpu(), temp: heat(), flash: room(), ports: ports(), lights: lights() },
-		ap: at?.ap ?? true, mac: at?.mac, macs: own_macs(), radios, stations, guest,
+		ap: at?.ap ?? true, mac: at?.mac, macs: own_macs(), radios, stations, guest, home: home_state(),
 		names_sig: known_names().sig ?? ''
 	};
 }
@@ -337,7 +363,7 @@ function names(req) {
 		if (++n >= MAX_NAMES) break;
 	}
 	mkdir(DIR, 0o700);
-	let data = sprintf('%J', { sig: match('' + sig, /^[0-9a-f]{1,64}$/) ? sig : '', at: time(), names: out });
+	let data = sprintf('%J', { sig: whole('' + sig, /^[0-9a-f]{1,64}$/) ? sig : '', at: time(), names: out });
 	if (writefile(NAMES + '.new', data) == null || !chmod(NAMES + '.new', 0o600) || !rename(NAMES + '.new', NAMES))
 		return { v: PROTO, error: 'no-space' };
 	return { v: PROTO, ok: true, kept: n };
@@ -364,12 +390,12 @@ function pair(req) {
 
 	let f = open('/dev/urandom', 'r'), key = hexenc(f?.read(24) ?? '');
 	f?.close();
-	if (!match(key, /^[0-9a-f]{48}$/)) return { error: 'no-random' };
+	if (!whole(key, /^[0-9a-f]{48}$/)) return { error: 'no-random' };
 	// only the hash is kept. rpcd lets anyone in when a login has an empty
 	// password, so nothing is written unless this really is a hash.
 	let p = popen(UHTTPD + ' -m ' + key, 'r'), hash = trim(p?.read('all') ?? '');
 	p?.close();
-	if (!match(hash, /^\$1\$[^$]*\$[A-Za-z0-9.\/]{22}$/)) return { error: 'no-hash' };
+	if (!whole(hash, /^\$1\$[^$]*\$[A-Za-z0-9.\/]{22}$/)) return { error: 'no-hash' };
 
 	let c = cursor();
 	c.delete('rpcd', USER);
@@ -410,7 +436,7 @@ const WRITES = { open: 'none', owe: 'owe', wpa2: 'psk2', mixed: 'sae-mixed', wpa
 let sae;                                     // can this hostapd do WPA3 and OWE? it does not change
 function features() {
 	return sae ??= { sae: system([ HOSTAPD, '-vsae' ]) == 0, owe: system([ HOSTAPD, '-vowe' ]) == 0,
-	                 guest: !!stat(GUEST) && !!stat(DNSMASQ) && !!stat(NFT) };
+	                 guest: !!stat(GUEST) && !!stat(DNSMASQ) && !!stat(NFT), home: !!stat(GUEST) && !!stat(NFT) };
 }
 
 function is_on(v) { return v == '1' || v == 'on' || v == 'true' || v == 'yes' || v == 'enabled'; }
@@ -419,7 +445,7 @@ function is_on(v) { return v == '1' || v == 'on' || v == 'true' || v == 'yes' ||
 function rev() {
 	let p = popen('sha256sum ' + WIRELESS, 'r'), h = substr(p?.read('all') ?? '', 0, 16);
 	p?.close();
-	return match(h, /^[0-9a-f]{16}$/) ? h : null;
+	return whole(h, /^[0-9a-f]{16}$/) ? h : null;
 }
 
 function security_of(s) {
@@ -442,9 +468,9 @@ function config() {
 		let dev = type(s.device) == 'array' ? s.device : split(s.device ?? '', ' ');
 		let lan = type(s.network) == 'array' ? join(' ', s.network) : s.network ?? '';
 		push(nets, { id: s['.name'], radio: dev[0], ssid: s.ssid ?? 'OpenWrt', security: security_of(s), hidden: is_on(s.hidden),
-		             isolate: is_on(s.isolate), on: !is_on(s.disabled), lan, guest: lan == GUEST_NET, has_key: length(s.key ?? '') > 0,
+		             isolate: is_on(s.isolate), on: !is_on(s.disabled), lan, guest: lan == GUEST_NET, home: is_home(s.ifname), has_key: length(s.key ?? '') > 0,
 		             // a key per device, several radios as one, RADIUS…: its password and security stay as they are
-		             simple: length(dev) == 1 && security_of(s) != 'other' && !is_on(s.ppsk) && !match(s.key ?? '', /^[1-4]$/) && !s.wpa_psk_file });
+		             simple: length(dev) == 1 && security_of(s) != 'other' && !is_on(s.ppsk) && !whole(s.key ?? '', /^[1-4]$/) && !s.wpa_psk_file });
 	});
 	return { c, radios, nets, others };
 }
@@ -461,7 +487,7 @@ function lans() {
 // the change that waits for wifi_keep: { token, left }
 function pending() {
 	for (let f in lsdir(UNDO) ?? []) {
-		let m = match(f, /^wireless\.([0-9a-f]{16})$/);
+		let m = whole(f, /^wireless\.([0-9a-f]{16})$/);
 		if (m) return { token: m[1], left: max(0, +(readfile(UNDO + '/until', 16) ?? 0) - time()) };
 	}
 	return null;
@@ -483,7 +509,7 @@ function wifi_key(req) {
 }
 
 function good_ssid(v) { return type(v) == 'string' && length(v) >= 1 && length(v) <= 32 && !match(v, /[[:cntrl:]]/); }
-function good_key(v) { return type(v) == 'string' && (match(v, /^[ -~]{8,63}$/) || match(v, /^[0-9A-Fa-f]{64}$/)); }
+function good_key(v) { return type(v) == 'string' && (whole(v, /^[ -~]{8,63}$/) || whole(v, /^[0-9A-Fa-f]{64}$/)); }
 
 // returns what is wrong with it, or nothing; "say" does the change
 function op_error(d, op, say) {
@@ -491,14 +517,14 @@ function op_error(d, op, say) {
 	let c = d.c, radio = filter(d.radios, (r) => r.id == (op.op == 'add' ? op.radio : op.id))[0];
 	let has = (k) => op[k] != null, bool = (k) => !has(k) || type(op[k]) == 'bool';
 	let set = (id, k, v) => { if (say) v == null ? c.delete('wireless', id, k) : c.set('wireless', id, k, v); };
-	if (!bool('on') || !bool('hidden') || !bool('isolate') || !bool('guest')) return 'bad';
+	if (!bool('on') || !bool('hidden') || !bool('isolate') || !bool('guest') || !bool('home')) return 'bad';
 
 	if (op.op == 'radio') {
 		if (!radio) return 'gone';
 		if (has('channel') && op.channel != 'auto' && (type(op.channel) != 'int' || op.channel < 1 || op.channel > 253)) return 'channel';
-		if (has('width') && !match('' + op.width, /^(HT(20|40)|(VHT|HE|EHT)(20|40|80|160)|EHT320)$/)) return 'width';
+		if (has('width') && !whole('' + op.width, /^(HT(20|40)|(VHT|HE|EHT)(20|40|80|160)|EHT320)$/)) return 'width';
 		if (has('power') && op.power !== 'auto' && (type(op.power) != 'int' || op.power < 0 || op.power > 40)) return 'power';
-		if (has('country') && !match('' + op.country, /^[A-Z][A-Z0-9]$/)) return 'country';
+		if (has('country') && !whole('' + op.country, /^[A-Z][A-Z0-9]$/)) return 'country';
 		if (has('channel')) { set(radio.id, 'channel', '' + op.channel); set(radio.id, 'channels', null); }
 		if (has('width')) set(radio.id, 'htmode', op.width);
 		if (has('power')) set(radio.id, 'txpower', op.power === 'auto' ? null : '' + op.power);
@@ -512,11 +538,13 @@ function op_error(d, op, say) {
 	if (!add && !net) return 'gone';
 	if (op.op == 'del') { if (say) c.delete('wireless', id); return null; }
 	if (add) {
-		if (!has('ssid') || !has('security') || op.guest !== true && !has('lan')) return 'bad';
+		if (!has('ssid') || !has('security') || op.guest && op.home || !op.guest && !op.home && !has('lan')) return 'bad';
 		if (op.guest && !d.guest?.ok) return 'guest';
 	}
-	let guest = add ? op.guest === true : net.guest;
-	if (guest && has('lan')) return 'lan';
+	let guest = add ? op.guest === true : net.guest, home = has('home') ? op.home : !add && net.home, turn = has('home') && op.home != (net?.home ?? false);
+	if (home && (turn || op.on === true) && !d.home?.ok) return 'home';
+	if (turn && !add && (guest || net.lan != d.at)) return 'home-lan';     // it is on a network of its own already
+	if ((guest || home) && has('lan')) return 'lan';
 	if (has('ssid') && !good_ssid(op.ssid)) return 'ssid';
 	if (has('lan') && index(lans(), op.lan) < 0) return 'lan';
 	if ((has('security') || has('key')) && net && !net.simple) return 'special';
@@ -545,7 +573,15 @@ function op_error(d, op, say) {
 		set(id, 'isolate', '1');
 		set(id, 'bridge_isolate', '1');
 	}
-	if (has('isolate') && !guest) set(id, 'isolate', op.isolate ? '1' : null);
+	if (turn && !home) set(id, 'ifname', null);
+	if (turn && home) {                       // the name of its interface is what the rules go by
+		let used = {}, k = 0;
+		c.foreach('wireless', 'wifi-iface', (s) => { used[s.ifname ?? ''] = true; });
+		while (used[HOME_DEV + k]) k++;
+		set(id, 'network', d.at);
+		set(id, 'ifname', HOME_DEV + k);
+	}
+	if (has('isolate') && !guest && !home) set(id, 'isolate', op.isolate ? '1' : null);
 	if (has('on')) set(id, 'disabled', op.on ? null : '1');
 	if (has('security') && sec != net?.security) {
 		set(id, 'encryption', WRITES[sec]);
@@ -563,14 +599,24 @@ function op_error(d, op, say) {
 function restore(token, wait) {
 	let f = UNDO + '/wireless.' + token;     // hexadecimal, made here or checked
 	return `${wait ? 'sleep ' + wait + '; ' : ''}mv ${f} ${f}.go 2>/dev/null && cp ${f}.go /etc/wireless.unisense && chmod 600 /etc/wireless.unisense` +
-		` && mv /etc/wireless.unisense ${WIRELESS} && rm -f ${f}.go && echo ${token} > ${UNDO}/undone && ${WIFI} reload`;
+		` && mv /etc/wireless.unisense ${WIRELESS} && rm -f ${f}.go ${BOOT} ${BOOT_COPY} && echo ${token} > ${UNDO}/undone` +
+		` && { logger -t unisense "put the Wi-Fi settings from before the last change back"; ${WIFI} reload; }`;
+}
+
+function forget_boot() { unlink(BOOT); unlink(BOOT_COPY); }
+
+function keep_for_boot(before) {
+	mkdir('/etc/uci-defaults', 0o755);
+	return writefile(BOOT_COPY + '.new', before) == length(before) && chmod(BOOT_COPY + '.new', 0o600) && rename(BOOT_COPY + '.new', BOOT_COPY) &&
+		writefile(BOOT, `# made by UniSense: this router was switched off before a Wi-Fi change was confirmed\n` +
+			`[ ! -s ${BOOT_COPY} ] || { mv ${BOOT_COPY} ${WIRELESS}; logger -t unisense "started before a Wi-Fi change was confirmed: put the settings from before it back"; }\n:\n`) != null;
 }
 
 function detached(cmd) { return system('(' + cmd + ') </dev/null >/dev/null 2>&1 &') == 0; }
 
 function token_of(req) {
 	let t = req.args?.token;
-	return type(t) == 'string' && match(t, /^[0-9a-f]{16}$/) ? t : null;
+	return type(t) == 'string' && whole(t, /^[0-9a-f]{16}$/) ? t : null;
 }
 
 function wifi_set(req) {
@@ -582,6 +628,8 @@ function wifi_set(req) {
 	if (!now || req.args?.rev != now) return { v: PROTO, error: 'changed' };
 	let d = config(), count = {}, u = bus();
 	d.guest = guest_state(u);
+	d.home = home_state();
+	d.at = address(u)?.net;
 	u?.disconnect();
 	for (let n in d.nets) count[n.radio] = (count[n.radio] ?? 0) + 1;
 	for (let i, op in ops) {
@@ -591,15 +639,17 @@ function wifi_set(req) {
 	}
 	let f = open('/dev/urandom', 'r'), token = hexenc(f?.read(8) ?? '');
 	f?.close();
-	if (!match(token, /^[0-9a-f]{16}$/)) return { v: PROTO, error: 'no-random' };
+	if (!whole(token, /^[0-9a-f]{16}$/)) return { v: PROTO, error: 'no-random' };
 	mkdir(UNDO, 0o700);
 	unlink(UNDO + '/undone');
 	// the way back first, then the change
 	let copy = UNDO + '/wireless.' + token, before = readfile(WIRELESS);
 	if (!length(before) || writefile(copy + '.new', before) != length(before) || !chmod(copy + '.new', 0o600) || !rename(copy + '.new', copy) ||
-	    writefile(UNDO + '/until', time() + secs) == null || !detached(restore(token, secs))) {
+	    !keep_for_boot(before) || writefile(UNDO + '/until', time() + secs) == null || !detached(restore(token, secs))) {
 		unlink(copy + '.new');
 		unlink(copy);
+		unlink(BOOT_COPY + '.new');
+		forget_boot();
 		return { v: PROTO, error: 'no-space' };
 	}
 	for (let op in ops) op_error(d, op, true);
@@ -618,6 +668,7 @@ function wifi_keep(req) {
 	// renamed first: from then on the timer finds nothing to put back
 	let f = UNDO + '/wireless.' + t;
 	if (!rename(f, f + '.kept')) return { v: PROTO, error: 'undone' };
+	forget_boot();
 	unlink(f + '.kept');
 	return { v: PROTO, ok: true, rev: rev() };
 }
@@ -636,11 +687,30 @@ function guest(req) {
 	let a = req.args ?? {}, c = cursor(), had = c.get('network', GUEST_NET, 'us_dns') ?? '';
 	let dns = a.dns ?? (had == '-' ? '' : had), rate = a.rate ?? +(c.get('network', GUEST_NET, 'us_rate') ?? 0);
 	if (type(a.on) != 'bool' || type(dns) != 'string' || type(rate) != 'int' || rate < 0 || rate > 1000) return { v: PROTO, error: 'bad' };
-	if (length(dns) && !(match(dns, /^[0-9.]{7,15}$/) && length(iptoarr(dns)) == 4)) return { v: PROTO, error: 'bad' };
+	if (length(dns) && !(whole(dns, /^[0-9.]{7,15}$/) && length(iptoarr(dns)) == 4)) return { v: PROTO, error: 'bad' };
 	if (!features().guest) return { v: PROTO, error: 'no-guest' };
 	if (!a.on && length(filter(config().nets, (n) => n.guest))) return { v: PROTO, error: 'in-use' };
 	// in the background: it reloads the network, and rpcd must not wait for that
 	return detached(a.on ? `${GUEST} create ${length(dns) ? dns : '-'} ${rate}` : `${GUEST} remove`) ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
+}
+
+// the rules of the smart-home Wi-Fi; its networks come after them, like those for guests
+function home(req) {
+	if (!may_manage(req)) return DENIED;
+	let a = req.args ?? {}, had = home_state(), inet = a.inet ?? had?.inet ?? true, who = a.who ?? had?.who ?? 'all', macs = a.macs ?? had?.macs ?? [];
+	if (type(a.on) != 'bool' || type(inet) != 'bool' || who != 'all' && who != 'some' || type(macs) != 'array' || length(macs) > MAX_MINE) return { v: PROTO, error: 'bad' };
+	macs = map(macs, device_mac);
+	if (length(filter(macs, (m) => !m))) return { v: PROTO, error: 'bad' };
+	if (!features().home) return { v: PROTO, error: 'no-guest' };
+	if (!a.on) {
+		if (length(filter(config().nets, (n) => n.home))) return { v: PROTO, error: 'in-use' };
+		return detached(`${GUEST} unhome`) ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
+	}
+	let u = bus(), at = address(u);
+	u?.disconnect();
+	// its devices are told apart where they enter the bridge that leads to the firewall
+	if (!at?.gw || !stat('/sys/class/net/' + at.dev + '/bridge')) return { v: PROTO, error: 'home-router' };
+	return detached(`${GUEST} home ${inet ? 1 : 0} ${who} ${join(' ', macs)}`) ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
 }
 
 // ---------------------------------------------------------------- devices
@@ -728,6 +798,37 @@ function tool(req) {
 	return ok ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
 }
 
+// what "sysupgrade" would keep, but for what lets somebody in: passwords of this router's accounts, this
+// account, and private keys. Put back over a router that has its own, those stay as they are
+const SECRETS = '^/etc/(shadow|shadow-|passwd-|config/rpcd|config/luci-opkg|unisense-undo.*|uci-defaults/.*unisense.*|dropbear/.*host_key.*|ssh/ssh_host.*|uhttpd\\.(key|crt)|ssl/private/.*|acme/.*)$|\\.(key|p12|pfx)$';
+function backup(req) {
+	if (!may_manage(req)) return DENIED;
+	if (pending()) return { v: PROTO, error: 'busy' };
+	if (!stat(SYSUPGRADE)) return { v: PROTO, error: 'no-backup' };
+	let list = DIR + '/backup';
+	mkdir(DIR, 0o700);
+	system(`(${SYSUPGRADE} -l | grep '^/' | grep -vE '${SECRETS}' | sort -u) > ${list} 2>/dev/null`);
+	let files = filter(split(readfile(list, 262144) ?? '', '\n'), length), p = length(files) ? popen(`tar -C / -czf - -T ${list} 2>/dev/null`, 'r') : null, data = p?.read(MAX_BACKUP + 1) ?? '';
+	let rc = p?.close();
+	unlink(list);
+	if (length(data) > MAX_BACKUP) return { v: PROTO, error: 'too-big' };
+	if (rc != 0 || length(data) < 100 || index(files, '/etc/config/wireless') < 0) return { v: PROTO, error: 'no-backup' };
+	return { v: PROTO, ok: true, files: length(files), data: b64enc(data) };
+}
+
+// UniWRT's updater does the work and all the checks, the same as behind its button in LuCI
+function update(req) {
+	if (!may_manage(req)) return DENIED;
+	let what = { status: 'status', check: 'check force', start: 'start' }[req.args?.what ?? ''], d;
+	if (!what) return { v: PROTO, error: 'bad' };
+	if (!stat(OTA)) return { v: PROTO, error: 'no-uniwrt' };
+	if (what == 'start' && pending()) return { v: PROTO, error: 'busy' };
+	let p = popen(`${OTA} ${what} 2>/dev/null`, 'r'), text = p?.read(65536) ?? '';
+	p?.close();
+	try { d = json(text); } catch (e) { }
+	return type(d) == 'object' ? { v: PROTO, ok: true, state: d } : { v: PROTO, error: 'no-answer' };
+}
+
 function unpair() {
 	let c = cursor();
 	c.delete('rpcd', USER);
@@ -737,24 +838,56 @@ function unpair() {
 	return ok ? { ok: true } : { error: 'no-save' };
 }
 
+// ---------------------------------------------------------------- for a Dev Logs report
+// what was asked, how long it took and what went wrong: counted in memory, never names or settings
+let calls = {}, last = [], started = time();
+function now_ms() { let c = clock(true); return c[0] * 1000 + c[1] / 1000000; }
+function counted(name, fn, note) {
+	return (req) => {
+		let t = now_ms(), r = fn(req), ms = int(now_ms() - t), c = calls[name] ??= { count: 0, sum: 0, max: 0, errors: 0 }, bad = type(r?.error) == 'string' ? r.error : '';
+		c.count++; c.sum += ms; c.max = max(c.max, ms);
+		if (length(bad)) c.errors++;
+		if (note || length(bad)) {
+			let e = last[-1];
+			if (e && e[1] == name && e[2] == bad) { e[0] = time(); e[3]++; }      // the same again: one line
+			else push(last, [ time(), name, bad, 1 ]);
+			if (length(last) > 30) last = slice(last, -30);
+		}
+		return r;
+	};
+}
+
+// only for root on this router (/usr/share/uniwrt/diag.uc): no account is allowed to ask
+function diag() {
+	let u = bus(), g = guest_state(u), w = web(), d = known_names(), p = pending(), paired = !!login();
+	u?.disconnect();
+	return { paired, manage: paired && manages(), seen: paired && seen ? max(0, time() - seen) : -1, web: w.error ?? w.scheme,
+	         pending: p ? p.left : -1, undone: !!stat(UNDO + '/undone'), at_boot: !!stat(BOOT), blocked: length(bans()), names: length(d.names ?? {}),
+	         guest: g ? { error: g.error, devices: length(g.leases), rate: g.rate } : null, home: home_state(), sys: { temp: heat(), flash: room(), ports: ports() }, calls, last, since: started };
+}
+
 return {
 	'unisense.ap': {
-		status: { call: status },
-		names: { args: { names: {}, sig: '' }, call: names },
+		status: { call: counted('status', status) },
+		names: { args: { names: {}, sig: '' }, call: counted('names', names) },
 		info: { call: info },
 		known: { call: known },
-		pair: { args: { manage: false }, call: pair },
-		manage: { args: { on: false }, call: manage },
-		unpair: { call: unpair },
-		wifi: { call: wifi },
-		wifi_set: { args: { rev: '', ops: [], secs: 0 }, call: wifi_set },
-		wifi_keep: { args: { token: '' }, call: wifi_keep },
-		wifi_undo: { args: { token: '' }, call: wifi_undo },
-		wifi_key: { args: { id: '' }, call: wifi_key },
-		guest: { args: { on: false, dns: '', rate: 0 }, call: guest },
-		block: { args: { macs: [], secs: 0 }, call: block },
-		kick: { args: { mac: '' }, call: kick },
-		reboot: { call: reboot },
-		tool: { args: { what: '' }, call: tool }
+		diag: { call: diag },
+		pair: { args: { manage: false }, call: counted('pair', pair, true) },
+		manage: { args: { on: false }, call: counted('manage', manage, true) },
+		unpair: { call: counted('unpair', unpair, true) },
+		wifi: { call: counted('wifi', wifi) },
+		wifi_set: { args: { rev: '', ops: [], secs: 0 }, call: counted('wifi_set', wifi_set, true) },
+		wifi_keep: { args: { token: '' }, call: counted('wifi_keep', wifi_keep, true) },
+		wifi_undo: { args: { token: '' }, call: counted('wifi_undo', wifi_undo, true) },
+		wifi_key: { args: { id: '' }, call: counted('wifi_key', wifi_key) },
+		guest: { args: { on: false, dns: '', rate: 0 }, call: counted('guest', guest, true) },
+		home: { args: { on: false, inet: false, who: '', macs: [] }, call: counted('home', home, true) },
+		block: { args: { macs: [], secs: 0 }, call: counted('block', block) },
+		kick: { args: { mac: '' }, call: counted('kick', kick, true) },
+		reboot: { call: counted('reboot', reboot, true) },
+		tool: { args: { what: '' }, call: counted('tool', tool, true) },
+		backup: { call: counted('backup', backup, true) },
+		update: { args: { what: '' }, call: counted('update', update) }
 	}
 };

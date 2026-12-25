@@ -9,7 +9,7 @@ if (!document.getElementById('secbox-theme-css')) {
 		'id': 'secbox-theme-css',
 		'rel': 'stylesheet',
 		'type': 'text/css',
-		'href': L.resource('view/secbox/custom.css') + '?v=26124'
+		'href': L.resource('view/secbox/custom.css') + '?v=26126'
 	}));
 }
 
@@ -17,7 +17,34 @@ const callListRules = rpc.declare({ object: 'luci.secbox', method: 'list_rules',
 const callAddRule = rpc.declare({ object: 'luci.secbox', method: 'add_rule', params: ['list', 'value', 'comment'], expect: {} });
 const callDelRule = rpc.declare({ object: 'luci.secbox', method: 'del_rule', params: ['list', 'value'], expect: {} });
 
+const ipv4Regex = /^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
+const cidrRegex = /^((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)(\/([0-9]|[12][0-9]|3[0-2]))$/;
+const macRegex = /^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/;
 const domainRegex = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
+function isValidIpv6(token) {
+	const parts = token.split('/');
+	if (parts.length > 2) return false;
+	const addr = parts[0];
+	if (parts.length === 2) {
+		if (!/^(?:0|[1-9][0-9]?|1[01][0-9]|12[0-8])$/.test(parts[1])) return false;
+	}
+	if (!addr || !addr.includes(':') || !/^[0-9a-fA-F:]+$/.test(addr)) return false;
+	const doubleColons = addr.match(/::/g);
+	if (doubleColons && doubleColons.length > 1) return false;
+	if (addr.includes(':::')) return false;
+	const halves = addr.split('::');
+	const left = halves[0] ? halves[0].split(':') : [];
+	const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+	const groups = left.concat(right);
+	if (groups.some(g => !/^[0-9a-fA-F]{1,4}$/.test(g))) return false;
+	return halves.length === 2 ? groups.length <= 7 : groups.length === 8;
+}
+
+function isValidRule(token) {
+	return macRegex.test(token) || cidrRegex.test(token) || ipv4Regex.test(token) ||
+		isValidIpv6(token) || domainRegex.test(token);
+}
 
 return view.extend({
 	page: 1,
@@ -40,44 +67,57 @@ return view.extend({
 		const mainContainer = E('div', { 'class': 'cbi-map secbox-view secbox-view-split' });
 		const banner = secboxCommon.createPageBanner('margin: 10px 0 0 0;');
 
-		function updatePageBanner(statusInfo) {
+		function updatePageBanner(statusStr) {
 			const domCnt = self.ddnsData.total || 0;
 			const staticCnt = self.data.total || 0;
 			const uplinkCnt = Array.isArray(self.data.uplinks) ? self.data.uplinks.length : 0;
-			if (statusInfo && statusInfo.status === 'active') {
+			const st = statusStr || self.data.service_status || self.ddnsData.service_status || '';
+			if (st === 'active') {
 				banner.setDefault('ok', _('Allowlist active: %d domain(s), %d static rule(s), and %d protected WAN uplink(s) — allowlist always overrides all block rules.').format(domCnt, staticCnt, uplinkCnt));
-			} else if (statusInfo && statusInfo.status === 'disabled') {
+			} else if (st === 'disabled') {
 				banner.setDefault('muted', _('Service is stopped: %d domain(s) and %d static rule(s) saved; they will take effect once SecBox is started.').format(domCnt, staticCnt));
 			} else {
 				banner.setDefault('info', _('Allowlist rules (%d domain(s), %d static) always take highest priority over blocklists and threat feeds.').format(domCnt, staticCnt));
 			}
 		}
-		let lastStatusInfo = null;
-		L.resolveDefault(secboxCommon.callStatus(), null).then(function (st) {
-			lastStatusInfo = st;
-			updatePageBanner(st);
-		});
-		updatePageBanner(null);
+		updatePageBanner(self.data.service_status || self.ddnsData.service_status);
+
+		const ddnsGate = secboxCommon.createRequestGate();
+		const staticGate = secboxCommon.createRequestGate();
+		let resolveTimer = null;
 
 		function fetchAll(p) {
 			self.page = p || 1;
+			const dTicket = ddnsGate.next();
+			const sTicket = staticGate.next();
 			return Promise.all([
 				callListRules('allowlist', 'domain', 1, 200, ''),
 				callListRules('allowlist', 'static', self.page, self.limit, self.search)
 			]).then(function (res) {
+				if (!ddnsGate.isLatest(dTicket) || !staticGate.isLatest(sTicket))
+					return;
 				self.ddnsData = res[0] || { total: 0, items: [] };
 				self.data = res[1] || { total: 0, items: [], uplinks: [] };
-				updatePageBanner(lastStatusInfo);
+				updatePageBanner();
 				renderContainer();
+			}).catch(function () {
+				if (staticGate.isLatest(sTicket))
+					banner.flash('warn', _('Request timed out or failed, please retry.'));
 			});
 		}
 
 		function scheduleAsyncResolveRefresh(domName, attempt) {
+			if (resolveTimer) {
+				clearTimeout(resolveTimer);
+				resolveTimer = null;
+			}
 			if (attempt > 4) return;
-			setTimeout(function () {
+			resolveTimer = setTimeout(function () {
+				resolveTimer = null;
 				if (!document.body.contains(mainContainer)) return;
+				const dTicket = ddnsGate.next();
 				callListRules('allowlist', 'domain', 1, 200, '').then(function (res) {
-					if (!document.body.contains(mainContainer)) return;
+					if (!document.body.contains(mainContainer) || !ddnsGate.isLatest(dTicket)) return;
 					self.ddnsData = res || { total: 0, items: [] };
 					renderContainer();
 					const found = (self.ddnsData.items || []).find(it => (it.value || '').toLowerCase() === domName.toLowerCase());
@@ -161,7 +201,7 @@ return view.extend({
 					let ipEl = ips.length
 						? E('div', { 'style': 'display: flex; flex-wrap: wrap; gap: 4px;' },
 							ips.map(ip => E('span', { 'class': 'secbox-pill secbox-pill-ok secbox-mono', 'style': 'font-size: 11px;' }, [ip])))
-						: E('span', { 'class': 'secbox-pill secbox-pill-muted', 'style': 'font-size: 11px;' }, [_('Pending resolution...')]);
+						: E('span', { 'class': 'secbox-pill secbox-pill-muted secbox-pill-loading', 'style': 'font-size: 11px;' }, [_('Pending resolution...')]);
 
 					rows.push(E('tr', { 'class': 'tr cbi-section-table-row cbi-rowstyle-' + ((idx % 2) ? 2 : 1) }, [
 						E('td', { 'class': 'td cbi-section-table-cell secbox-mono', 'style': 'text-align: left !important; font-weight: 600;' }, [item.value]),
@@ -243,6 +283,11 @@ return view.extend({
 				const cmt = commentInput.value.trim();
 				if (!val) {
 					banner.flash('warn', _('Please specify a valid IP, CIDR, Domain or MAC address.'));
+					valInput.focus();
+					return;
+				}
+				if (!isValidRule(val)) {
+					banner.flash('err', _('Format invalid: "%s" is not a valid IP, CIDR, MAC, MAC+IP, or domain.').format(val));
 					valInput.focus();
 					return;
 				}
@@ -349,7 +394,7 @@ return view.extend({
 					E('div', { 'class': 'op-card-body', 'style': 'padding: 0; overflow: hidden;' }, [
 						E('table', { 'class': 'table cbi-section-table' }, rows),
 						totalPages > 1 ? E('div', { 'style': 'display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-top: 1px solid var(--border-color-low);' }, [
-							E('span', { 'class': 'secbox-muted', 'style': 'font-size: 12px;' }, ['Page ' + self.page + ' / ' + totalPages]),
+							E('span', { 'class': 'secbox-muted', 'style': 'font-size: 12px;' }, [_('Page %d / %d').format(self.page, totalPages)]),
 							E('div', { 'style': 'display: flex; gap: 6px;' }, [
 								E('button', {
 									'class': 'btn cbi-button cbi-button-neutral',

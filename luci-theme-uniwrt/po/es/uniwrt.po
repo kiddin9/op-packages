@@ -1407,3 +1407,6 @@ msgstr "Cierra la sesión y vuelve a iniciarla para permitirlo, y crea el inform
 
 msgid "The router did not answer. Reload the page and create the report again."
 msgstr "El router no respondió. Recarga la página y vuelve a crear el informe."
+
+msgid "Look at this first"
+msgstr "Mira esto primero"
