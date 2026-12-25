@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=luci-app-maofan
-PKG_VERSION:=1.3.3
-PKG_RELEASE:=6
+PKG_VERSION:=1.3.4
+PKG_RELEASE:=7
 PKG_LICENSE:=Apache-2.0
 PKGARCH:=all
 include $(INCLUDE_DIR)/package.mk

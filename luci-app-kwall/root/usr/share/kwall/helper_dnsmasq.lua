@@ -132,8 +132,11 @@ function copy_instance(var)
 			if line:find("conf%-dir=") == 1 then
 				filter = true
 				local tmp_path = line:sub(1 + #"conf-dir="):match("^[^,%s]+")
-				if tmp_path and fs.stat(tmp_path, "type") == "dir" then
-					tinsert(conf_lines, "conf-dir=" .. tmp_path .. ",*.overall")
+				if tmp_path then
+					tmp_path = tmp_path:gsub("/+$", "")
+					if tmp_path ~= "" and fs.stat(tmp_path, "type") == "dir" then
+						tinsert(conf_lines, "conf-dir=" .. tmp_path .. ",*.overall")
+					end
 				end
 			end
 			if line:find("address=") == 1 or (line:find("server=") == 1 and line:find("/")) then filter = nil end
@@ -145,6 +148,13 @@ function copy_instance(var)
 		sys.call("logger -t kwall 'ERROR: dnsmasq config " .. conf_file .. " not found after 5s wait! DNS hijacking will fail.'")
 	end
 
+	local adb_dnsdir = api.uci_get("adblock", "global", "adb_dnsdir")
+	if type(adb_dnsdir) == "string" and adb_dnsdir ~= "" then
+		adb_dnsdir = adb_dnsdir:gsub("/+$", "")
+		if adb_dnsdir ~= "" and fs.stat(adb_dnsdir, "type") == "dir" then
+			tinsert(conf_lines, "conf-dir=" .. adb_dnsdir .. ",*.overall")
+		end
+	end
 	tinsert(conf_lines, "port=" .. LISTEN_PORT)
 	if TMP_DNSMASQ_PATH then
 		api.remove(TMP_DNSMASQ_PATH .. "/*kwall*")
@@ -237,8 +247,57 @@ function add_rule(var)
 				conf_out:write("\n")
 				conf_out:close()
 			end
+			if LISTEN_PORT then
+				local acl_dir = DNSMASQ_CONF_FILE:match("^(.*)/[^/]+$")
+				if acl_dir then
+					local st_out = io.open(acl_dir .. "/.overall_state", "w")
+					if st_out then
+						st_out:write("|" .. compute_overall_sig(DNSMASQ_CONF_FILE) .. "\n")
+						st_out:close()
+					end
+				end
+			end
 		end
 	end
+end
+
+function compute_overall_sig(conf_file)
+	if not conf_file or not fs.access(conf_file) then
+		return ""
+	end
+	local dirs, seen = {}, {}
+	for line in io.lines(conf_file) do
+		local d = line:match("^conf%-dir=([^,%s]+),%*%.overall%s*$")
+		if d then
+			d = d:gsub("/+$", "")
+			if d ~= "" and not seen[d] and fs.stat(d, "type") == "dir" then
+				seen[d] = true
+				dirs[#dirs + 1] = d
+			end
+		end
+	end
+	table.sort(dirs)
+	local files = {}
+	for _, d in ipairs(dirs) do
+		local iter = fs.dir(d)
+		if iter then
+			for entry in iter do
+				if entry:sub(-8) == ".overall" then
+					local fp = d .. "/" .. entry
+					local st = fs.stat(fp)
+					if st and st.type == "reg" then
+						files[#files + 1] = string.format("%s:%s:%s:%s;", fp, tostring(st.ino or 0), tostring(st.size or 0), tostring(st.mtime or 0))
+					end
+				end
+			end
+		end
+	end
+	table.sort(files)
+	return table.concat(files)
+end
+
+function overall_sig(var)
+	io.write(compute_overall_sig(var["-DNSMASQ_CONF_FILE"]))
 end
 
 _G.stretch = stretch
@@ -246,6 +305,7 @@ _G.restart = restart
 _G.logic_restart = logic_restart
 _G.copy_instance = copy_instance
 _G.add_rule = add_rule
+_G.overall_sig = overall_sig
 
 if arg[1] then
 	local func = _G[arg[1]]

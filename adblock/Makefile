@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=adblock
 PKG_VERSION:=4.5.10
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 PKG_LICENSE:=GPL-3.0-or-later
 PKG_MAINTAINER:=Dirk Brenken <dev@brenken.org>
 
@@ -21,7 +21,7 @@ define Package/adblock
 endef
 
 define Package/adblock/description
-Streamlined DNS & nftables ad/abuse blocking for OpenWrt with automatic rule format recognition, local allow/block/IP lists, DNS reporting and PassWall live sync.
+Streamlined DNS & nftables ad/abuse blocking for OpenWrt with automatic rule format recognition, local allow/block/IP lists, DNS reporting and KWall live sync.
 endef
 
 define Package/adblock/conffiles

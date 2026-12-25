@@ -21,6 +21,9 @@
 //     block      keeps devices off the Wi-Fi. Has to be repeated: without the
 //                firewall a block ends by itself after some minutes
 //     kick       disconnects a device once, so that it connects again
+//     roam       helps devices to find the nearest of several access points: tells hostapd who its
+//                neighbours with the same network are. A device asks for that by itself, none is ever
+//                moved. It is in no settings: a restart of the Wi-Fi forgets it, UniSense repeats it
 //     reboot
 //     tool       restarts the Wi-Fi, blinks or switches this router's lights, or returns the
 //                last lines of its log
@@ -51,7 +54,7 @@ import { open, readfile, writefile, popen, lsdir, stat, mkdir, unlink, rename, c
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const PROTO = 1, API = 6, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
+const PROTO = 1, API = 7, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
 const DIR = '/tmp/unisense', NAMES = DIR + '/names.json', BANS = DIR + '/bans.json';
 const UNDO = '/tmp/unisense-undo';           // not in DIR: disconnecting must not take the way back away
 // the same way back on the flash, for a router that is switched off meanwhile: OpenWrt runs what is
@@ -467,10 +470,14 @@ function config() {
 		if ((s.mode ?? 'ap') != 'ap') { others++; return; }
 		let dev = type(s.device) == 'array' ? s.device : split(s.device ?? '', ' ');
 		let lan = type(s.network) == 'array' ? join(' ', s.network) : s.network ?? '';
-		push(nets, { id: s['.name'], radio: dev[0], ssid: s.ssid ?? 'OpenWrt', security: security_of(s), hidden: is_on(s.hidden),
+		let known = security_of(s), own = length(dev) == 1 && !is_on(s.ppsk) && !whole(s.key ?? '', /^[1-4]$/) && !s.wpa_psk_file;
+		push(nets, { id: s['.name'], radio: dev[0], ssid: s.ssid ?? 'OpenWrt', security: known, hidden: is_on(s.hidden),
 		             isolate: is_on(s.isolate), on: !is_on(s.disabled), lan, guest: lan == GUEST_NET, home: is_home(s.ifname), has_key: length(s.key ?? '') > 0,
 		             // a key per device, several radios as one, RADIUS…: its password and security stay as they are
-		             simple: length(dev) == 1 && security_of(s) != 'other' && !is_on(s.ppsk) && !whole(s.key ?? '', /^[1-4]$/) && !s.wpa_psk_file });
+		             simple: own && known != 'other',
+		             // WPA from before 2004, alone or with WPA2: one password too, so it can be changed to
+		             // something better. "simple" stays off for a UniSense that does not know this kind
+		             old: own && index([ 'psk', 'psk-mixed' ], split(s.encryption ?? '', '+')[0]) >= 0 });
 	});
 	return { c, radios, nets, others };
 }
@@ -547,7 +554,7 @@ function op_error(d, op, say) {
 	if ((guest || home) && has('lan')) return 'lan';
 	if (has('ssid') && !good_ssid(op.ssid)) return 'ssid';
 	if (has('lan') && index(lans(), op.lan) < 0) return 'lan';
-	if ((has('security') || has('key')) && net && !net.simple) return 'special';
+	if ((has('security') || has('key')) && net && !net.simple && !net.old) return 'special';
 	let sec = has('security') ? op.security : net.security, locked = sec != 'open' && sec != 'owe';
 	if (has('security') && !WRITES[sec]) return 'security';
 	if (has('security') && ((sec == 'mixed' || sec == 'wpa3') && !features().sae || sec == 'owe' && !features().owe)) return 'wpa3';
@@ -766,6 +773,41 @@ function kick(req) {
 	return n ? { v: PROTO, ok: true } : { v: PROTO, error: 'gone' };
 }
 
+// 802.11k (and v, with the full wpad): a device that looks for a better place asks its access point, and gets
+// this list. "own" is what the others have to know of this one; "set" what the others said; "off" empties it.
+// hostapd switches the answering on while it runs, no device notices
+const REPORT = /^([0-9a-f]{2}){13,128}$/;
+function roam(req) {
+	if (!may_manage(req)) return DENIED;
+	let a = req.args ?? {}, what = a.what, lists = a.lists ?? {}, u = bus(), n = 0, v = 0, own = [];
+	let done = (r) => { u?.disconnect(); return { v: PROTO, ...r }; };
+	if (index([ 'own', 'set', 'off' ], what) < 0 || type(lists) != 'object' || length(lists) > 32) return done({ error: 'bad' });
+	// these look after it themselves, and would take turns with UniSense in overwriting the list
+	if (what != 'off' && filter(u?.list() ?? [], (o) => o == 'usteer' || o == 'dawn')[0]) return done({ error: 'steered' });
+	if (what == 'set')
+		for (let dev, list in lists)
+			if (type(list) != 'array' || length(list) > 32 || filter(list, (x) => type(x) != 'array' || length(x) != 2 || !device_mac(x[0]) || type(x[1]) != 'string' || !whole(x[1], REPORT) ||
+			    substr(x[1], 0, 12) != replace(mac_of(x[0]), /:/g, ''))[0]) return done({ error: 'bad' });
+	for (let obj in access_points(u)) {
+		let dev = substr(obj, 8), more = !!u.list(obj)?.[0]?.bss_transition_request;
+		if (what == 'own') {
+			let r = u.call(obj, 'rrm_nr_get_own')?.value, m = device_mac(r?.[0]), hexa = lc(r?.[2] ?? '');
+			if (m && whole(hexa, REPORT)) push(own, [ dev, m, r[1], hexa, more ]);
+			continue;
+		}
+		let list = what == 'off' ? [] : lists[dev];
+		if (!list) continue;
+		let say = (l) => join(' ', sort(map(l, (x) => lc(x[0]) + '=' + lc(x[-1])))), have = u.call(obj, 'rrm_nr_list')?.list;
+		if (type(have) != 'array') continue;          // a hostapd without it
+		if (what == 'set') u.call(obj, 'bss_mgmt_enable', { neighbor_report: true, bss_transition: true });
+		// '': the name of the network it is told to, so names never have to be put into words here
+		if (say(have) != say(list)) u.call(obj, 'rrm_nr_set', { list: map(list, (x) => [ x[0], '', x[1] ]) });
+		n++;
+		if (more) v++;
+	}
+	return done(what == 'own' ? { ok: true, own } : { ok: true, n, trans: v });
+}
+
 function reboot(req) {
 	if (!may_manage(req)) return DENIED;
 	if (pending()) return { v: PROTO, error: 'busy' };
@@ -885,6 +927,7 @@ return {
 		home: { args: { on: false, inet: false, who: '', macs: [] }, call: counted('home', home, true) },
 		block: { args: { macs: [], secs: 0 }, call: counted('block', block) },
 		kick: { args: { mac: '' }, call: counted('kick', kick, true) },
+		roam: { args: { what: '', lists: {} }, call: counted('roam', roam) },
 		reboot: { call: counted('reboot', reboot, true) },
 		tool: { args: { what: '' }, call: counted('tool', tool, true) },
 		backup: { call: counted('backup', backup, true) },

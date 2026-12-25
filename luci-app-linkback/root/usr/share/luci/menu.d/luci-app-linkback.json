@@ -1,6 +1,6 @@
 {
 	"admin/services/linkback": {
-		"title": "LinkBack 链路守护",
+		"title": "LinkBack",
 		"order": 90,
 		"action": {
 			"type": "firstchild"

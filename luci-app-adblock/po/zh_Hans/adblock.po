@@ -756,17 +756,14 @@ msgstr "可选的 tcpdump 筛选表达式，逻辑上等同于内部端口筛选
 msgid "Override the pre-configured download options for the selected download utility. The output flag, e.g. '-o' for curl or '-O' for wget, must be the last parameter."
 msgstr "覆盖所选下载工具的预配置下载选项。输出标记，如 curl 的 '-o' 或 wget 的 '-O'，必须是最后一个参数。"
 
-msgid "General Settings"
-msgstr "基本设置"
-
 msgid "Overwrite the default target directory for the generated blocklist."
 msgstr "自定义拦截列表存放目录。"
 
 msgid "Package tcpdump-mini or tcpdump is not installed. Please install tcpdump-mini and restart adblock to collect DNS statistics."
 msgstr "当前系统未安装 tcpdump-mini 或 tcpdump，请安装后再重启广告屏蔽服务以采集 DNS 统计数据。"
 
-msgid "PassWall sync: updated %s instance \"%s\""
-msgstr "PassWall 联动：已同步更新 %s 实例“%s”"
+msgid "KWall sync: updated %s instance \"%s\""
+msgstr "KWall 联动：已同步更新 %s 实例“%s”"
 
 msgid "Pause Refresh"
 msgstr "暂停刷新"
@@ -1152,5 +1149,5 @@ msgstr "低内存保护阈值"
 msgid "Low memory protection active: capped blocklist from %s to %s domains (%s MB free across %s DNS instance(s), threshold %s MB)"
 msgstr "已触发低内存保护：拦截规则已从 %s 条自动缩减至 %s 条（当前可用内存 %s MB，%s 个 DNS 实例，保底阈值 %s MB）"
 
-msgid "Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for PassWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable."
-msgstr "至少保留的系统可用内存（MB）。当规则过大或开启 PassWall 多实例时会自动按内存预算缩减规则上限，低于该阈值时跳过加载以防死机；设为 0 则禁用保护。"
+msgid "Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for KWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable."
+msgstr "至少保留的系统可用内存（MB）。当规则过大或开启 KWall 多实例时会自动按内存预算缩减规则上限，低于该阈值时跳过加载以防死机；设为 0 则禁用保护。"

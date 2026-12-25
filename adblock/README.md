@@ -11,7 +11,7 @@
   - `Dnsmasq` (`address=/.../`、`local=/.../`、`server=/.../`)
   - `SmartDNS` (`address /.../#`)
   - `Clash` / `Surge` (`DOMAIN`、`DOMAIN-SUFFIX`) 与 `v2ray` (`domain:`、`full:`)
-- **实用增强功能**：支持一键屏蔽国内主流短视频应用/网站、搜索引擎安全搜索 (`SafeSearch`)、每日定时自动更新、`fw4` (`nftables`) IPv4/IPv6 黑名单实时拦截，以及与 `openwrt-passwall` / `passwall2` 独立 DNS 实例联动热重载。
+- **实用增强功能**：支持一键屏蔽国内主流短视频应用/网站、搜索引擎安全搜索 (`SafeSearch`)、每日定时自动更新、`fw4` (`nftables`) IPv4/IPv6 黑名单实时拦截，以及与 `openwrt-kwall` 独立 DNS 实例联动热重载。
 - **轻量 DNS 统计报告**：完整兼容 `tcpdump-mini` 与标准 `tcpdump`，支持按客户端、域名与拦截状态实时检索及一键加入黑白名单。
 
 ## 常用命令

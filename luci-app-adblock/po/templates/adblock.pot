@@ -761,7 +761,7 @@ msgstr ""
 msgid "Package tcpdump-mini or tcpdump is not installed. Please install tcpdump-mini and restart adblock to collect DNS statistics."
 msgstr ""
 
-msgid "PassWall sync: updated %s instance \"%s\""
+msgid "KWall sync: updated %s instance \"%s\""
 msgstr ""
 
 msgid "Pause Refresh"
@@ -1148,5 +1148,5 @@ msgstr ""
 msgid "Low memory protection active: capped blocklist from %s to %s domains (%s MB free across %s DNS instance(s), threshold %s MB)"
 msgstr ""
 
-msgid "Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for PassWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable."
+msgid "Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for KWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable."
 msgstr ""

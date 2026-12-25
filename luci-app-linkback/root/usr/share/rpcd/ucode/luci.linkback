@@ -1,49 +1,181 @@
 'use strict';
 
-import { readfile } from 'fs';
-import { popen } from 'fs';
+import { access, readfile, writefile, popen } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
 
 const STATUS_FILE = '/var/run/linkback.json';
+const CTRL_FILE = '/var/run/linkback.ctrl';
+const LOG_CLEAR_MARKER = '/tmp/linkback_log_clear.marker';
+const DAEMON_BIN = '/usr/sbin/linkbackd';
+
+function get_procd_status() {
+	let u = connect();
+	if (!u) return { running: false, pid: null };
+	let res = null;
+	try {
+		res = u.call('service', 'list', { name: 'linkback' });
+	} catch (e) {}
+	u.disconnect();
+
+	if (res && res.linkback && res.linkback.instances) {
+		for (let name in res.linkback.instances) {
+			let inst = res.linkback.instances[name];
+			if (inst && inst.running) {
+				return { running: true, pid: inst.pid || null };
+			}
+		}
+	}
+	return { running: false, pid: null };
+}
+
+function get_rogue_pid(managed_pid) {
+	let p = popen('pidof ' + DAEMON_BIN + ' 2>/dev/null', 'r');
+	if (!p) return null;
+	let out = p.read('all') || '';
+	p.close();
+	let pids = split(trim(out), /\s+/);
+	for (let i = 0; i < length(pids); i++) {
+		let pid = pids[i];
+		if (pid != '' && match(pid, /^[0-9]+$/) && (managed_pid == null || pid != ('' + managed_pid))) {
+			return +pid;
+		}
+	}
+	return null;
+}
+
+function resolve_service_state() {
+	let procd = get_procd_status();
+	if (procd.running) {
+		return { state: 'managed', running: true, pid: procd.pid };
+	}
+	let rogue = get_rogue_pid(null);
+	if (rogue) {
+		return { state: 'unmanaged', running: true, pid: rogue };
+	}
+	return { state: 'stopped', running: false, pid: null };
+}
 
 const methods = {
 	get_status: {
 		call: function() {
-			let content = readfile(STATUS_FILE);
+			let svc = resolve_service_state();
 			let status = null;
 
-			if (content) {
-				try {
-					status = json(content);
-				} catch (err) {
-					// Handle JSON parse error gracefully
+			if (svc.running) {
+				let content = readfile(STATUS_FILE);
+				if (content) {
+					try {
+						status = json(content);
+					} catch (err) {}
 				}
 			}
 
 			if (!status) {
+				let u = cursor();
+				let cfg_enabled = false;
+				let cfg_mode = 'multi_wan';
+				let cfg_failback = 'auto';
+				let cfg_iface = 'wan';
+				let cfg_interval = 5;
+				if (u) {
+					u.foreach('linkback', 'global', function(s) {
+						cfg_enabled = (s.enabled == '1');
+						cfg_mode = s.mode || 'multi_wan';
+						cfg_failback = s.failback_mode || 'auto';
+						cfg_iface = s.interface || 'wan';
+						cfg_interval = +(s.check_interval || 5);
+						return false;
+					});
+				}
 				status = {
-					enabled: false,
-					mode: "multi_wan",
-					interface: "wan",
-					check_interval: 5,
-					active_link: "none",
+					enabled: cfg_enabled,
+					mode: cfg_mode,
+					failback_mode: cfg_failback,
+					manual_target: '',
+					interface: cfg_iface,
+					check_interval: cfg_interval,
+					active_link: 'none',
+					last_switch_time: 0,
+					last_switch_reason: '',
 					links: []
 				};
 			}
 
+			status.service_state = svc.state;
+			status.running = svc.running;
+			status.pid = svc.pid;
 			return status;
 		}
 	},
 
 	get_log: {
 		call: function() {
-			// Extract last 100 lines of linkbackd logs from syslog
-			let p = popen('logread -e linkbackd | tail -n 100', 'r');
-			let log_content = '';
+			let p = popen('logread -e linkbackd 2>/dev/null | tail -n 150', 'r');
+			let lines = [];
 			if (p) {
-				log_content = p.read('all');
+				while (true) {
+					let line = p.read('line');
+					if (line == null) break;
+					let cleaned = rtrim(line, '\r\n');
+					if (cleaned != '') push(lines, cleaned);
+				}
 				p.close();
 			}
-			return { log: log_content || 'No logs available.' };
+
+			if (length(lines) > 0 && access(LOG_CLEAR_MARKER, 'r')) {
+				let marker = rtrim(readfile(LOG_CLEAR_MARKER) || '', '\r\n');
+				if (marker != '') {
+					let last_idx = -1;
+					for (let i = length(lines) - 1; i >= 0; i--) {
+						if (lines[i] == marker) {
+							last_idx = i;
+							break;
+						}
+					}
+					if (last_idx != -1) {
+						lines = slice(lines, last_idx + 1);
+					}
+				}
+			}
+
+			return { log: join('\n', lines) };
+		}
+	},
+
+	clear_log: {
+		call: function() {
+			let p = popen('logread -e linkbackd 2>/dev/null | tail -n 1', 'r');
+			let last_line = '';
+			if (p) {
+				last_line = rtrim(p.read('all') || '', '\r\n');
+				p.close();
+			}
+			writefile(LOG_CLEAR_MARKER, last_line + '\n');
+			return { success: true };
+		}
+	},
+
+	switch_link: {
+		args: { target: 'string' },
+		call: function(request) {
+			let target = trim('' + (request.args?.target || ''));
+			if (target == '' || length(target) > 31 || match(target, /[\x00-\x1f]/)) {
+				return { success: false, error: 'Invalid target name' };
+			}
+
+			let svc = resolve_service_state();
+			if (!svc.running || !svc.pid) {
+				return { success: false, error: 'Service is not running' };
+			}
+
+			let cmd_line = (target === 'auto') ? 'auto\n' : ('prefer ' + target + '\n');
+			if (!writefile(CTRL_FILE, cmd_line)) {
+				return { success: false, error: 'Failed to write control file' };
+			}
+
+			let rc = system(['/bin/kill', '-USR1', '' + svc.pid]);
+			return { success: (rc === 0) };
 		}
 	},
 
@@ -55,9 +187,27 @@ const methods = {
 				return { success: false, error: 'Invalid action' };
 			}
 
-			let cmd = `/etc/init.d/linkback ${action} >/dev/null 2>&1`;
-			let rc = system(cmd);
-			
+			if (action === 'stop' || action === 'restart') {
+				let svc = resolve_service_state();
+				if (svc.state === 'unmanaged' && svc.pid) {
+					let pid_str = '' + svc.pid;
+					system(['/bin/kill', '-TERM', pid_str]);
+					let exited = false;
+					for (let i = 0; i < 3; i++) {
+						system(['/bin/sleep', '1']);
+						if (system(['/bin/kill', '-0', pid_str]) !== 0) {
+							exited = true;
+							break;
+						}
+					}
+					if (!exited) {
+						system(['/bin/kill', '-KILL', pid_str]);
+						system(['/bin/sleep', '1']);
+					}
+				}
+			}
+
+			let rc = system(['/etc/init.d/linkback', action]);
 			return { success: (rc === 0) };
 		}
 	}

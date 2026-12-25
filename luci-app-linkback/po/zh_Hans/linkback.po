@@ -1,350 +1,389 @@
 msgid ""
-msgstr "Content-Type: text/plain; charset=UTF-8\n"
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-linkback\n"
+"Language: zh_Hans\n"
 
-msgid "LinkBack 链路守护"
-msgstr "网关切换"
+msgid "%s (configured)"
+msgstr "%s（已配置）"
 
-msgid "Overview"
-msgstr "概览"
+msgid "-- Not Configured --"
+msgstr "未配置"
 
-msgid "Settings"
-msgstr "设置"
+msgid "Action"
+msgstr "操作"
 
-msgid "Log"
-msgstr "日志"
+msgid "Active"
+msgstr "当前活跃"
 
-msgid "Real-time health state, priority mapping, and service control for Multi-WAN default routing metrics."
-msgstr "用于 Multi-WAN 默认路由 Metric 的实时健康状态、优先级映射及服务控制。"
-
-msgid "Real-time health state, priority mapping, and service control for Multi-WAN / Multi-Gateway failover."
-msgstr "用于多 WAN / 多网关容灾切换的实时健康状态、优先级映射与服务控制。"
-
-msgid "Configure Multi-WAN / Multi-Gateway failover service, shared health check parameters, and monitored targets."
-msgstr "配置多 WAN / 多网关容灾切换服务、全局共用健康检测参数与监控目标。"
-
-msgid "Service Status"
-msgstr "服务状态"
-
-msgid "Current Status"
-msgstr "当前状态"
-
-msgid "Service Control"
-msgstr "服务控制"
-
-msgid "Restart"
-msgstr "重启"
-
-msgid "Start"
-msgstr "启动"
-
-msgid "Stop"
-msgstr "停止"
-
-msgid "Link Status"
-msgstr "链路状态"
-
-msgid "Link / Gateway Status"
-msgstr "链路 / 网关状态"
-
-msgid "Loading real-time link status..."
-msgstr "正在加载实时链路状态..."
-
-msgid "Running"
-msgstr "运行中"
-
-msgid "Stopped"
-msgstr "已停止"
-
-msgid "LinkBack daemon is not running or no links are configured. Please check Settings page."
-msgstr "网关切换守护进程未运行或未配置任何链路。请检查设置页面。"
-
-msgid "LinkBack daemon is not running or no targets are configured. Please check Settings page."
-msgstr "网关切换守护进程未运行或未配置任何监控目标。请检查设置页面。"
-
-msgid "Working Mode"
-msgstr "工作模式"
-
-msgid "多wan口模式"
-msgstr "多wan口模式"
-
-msgid "单wan多网关模式"
-msgstr "单wan多网关模式"
-
-msgid "wan网络接口"
-msgstr "wan网络接口"
-
-msgid "选择存在多个wan网关的接口"
-msgstr "选择存在多个wan网关的接口"
-
-msgid "Choose failover mode: Multi-WAN interface failover or Single-WAN multi-gateway redundancy."
-msgstr "选择容灾模式：多 WAN 接口链路容灾，或单 WAN 多网关主备容灾。"
-
-msgid "Monitored Gateways"
-msgstr "监控网关列表"
-
-msgid "Monitored WAN Interfaces"
-msgstr "监控 WAN 接口列表"
-
-msgid "Add next-hop gateways with custom probe targets and priorities (1 = primary, 2 = backup)."
-msgstr "添加下一跳网关并配置自定义探测目标与优先级 (1 = 主选，2 = 备选)。"
-
-msgid "Add WAN interfaces from firewall zone with custom probe targets and priorities (1 = primary, 2 = backup)."
-msgstr "添加来自防火墙区域的 WAN 接口并配置自定义探测目标与优先级 (1 = 主选，2 = 备选)。"
-
-msgid "WAN Interface"
-msgstr "WAN 接口"
-
-msgid "Logical interface from firewall WAN zone."
-msgstr "来自防火墙 WAN 区域的逻辑接口。"
-
-msgid "Gateway Alias (Optional)"
-msgstr "网关别名 (选填)"
-
-msgid "Descriptive alias for this gateway (e.g. Primary_GW, Backup_GW). If empty, Gateway IP will be used."
-msgstr "该网关的自定义名称 (例如：主网关、备用网关)。若留空则自动使用网关 IP。"
-
-msgid "Gateway IP"
-msgstr "网关 IP"
-
-msgid "Next-hop IPv4 address of this gateway (e.g. 192.168.1.1)."
-msgstr "该网关的下一跳 IPv4 地址 (例如：192.168.1.1)。"
-
-msgid "Gateway IP is required."
-msgstr "网关 IP 不能为空。"
-
-msgid "Gateway IP %s is already used by another link."
-msgstr "网关 IP %s 已被其他目标使用，必须唯一。"
+msgid "Active (Locked)"
+msgstr "当前活跃（手动锁定）"
 
 msgid "Add Monitored Gateway"
 msgstr "添加监控网关"
 
-msgid "Edit Monitored Gateway"
-msgstr "编辑监控网关"
-
 msgid "Add Monitored WAN Interface"
 msgstr "添加监控 WAN 接口"
 
-msgid "Edit Monitored WAN Interface"
-msgstr "编辑监控 WAN 接口"
+msgid "Add WAN interfaces from firewall zone with custom probe targets and priorities (1 = primary, 2 = backup)."
+msgstr "添加来自防火墙区域的 WAN 接口并配置探测目标与优先级（1 为主用，2 为备用）。"
 
-msgid "Target / Interface"
-msgstr "监控目标 / 接口"
+msgid "Add next-hop gateways with custom probe targets and priorities (1 = primary, 2 = backup)."
+msgstr "添加下一跳网关并配置探测目标与优先级（1 为主用，2 为备用）。"
 
-msgid "Running State"
-msgstr "运行状态"
+msgid "Auto Failback"
+msgstr "自动回切"
 
-msgid "Routing Attributes"
-msgstr "路由属性"
-
-msgid "Latency Details"
-msgstr "时延明细"
-
-msgid "Priority"
-msgstr "优先级"
-
-msgid "Lower number indicates higher priority (e.g. 1 = Primary, 2 = Backup)."
-msgstr "数值越小代表优先级越高 (例如：1 = 主选，2 = 备选)。"
-
-msgid "Metric"
-msgstr "路由跃点 (Metric)"
-
-msgid "Gateway"
-msgstr "网关地址"
-
-msgid "Score"
-msgstr "得分"
-
-msgid "Failed"
-msgstr "失败"
-
-msgid "Executing service action: %s ..."
-msgstr "正在执行服务操作: %s ..."
-
-msgid "Service action completed successfully."
-msgstr "服务操作执行成功。"
-
-msgid "Failed to execute service action."
-msgstr "服务操作执行失败。"
-
-msgid "RPC error: %s"
-msgstr "RPC 错误: %s"
-
-msgid "Global Settings"
-msgstr "全局设置"
-
-msgid "Enable Service"
-msgstr "启用服务"
-
-msgid "Master switch to enable or disable the LinkBack failover daemon."
-msgstr "启用或禁用网关切换服务的全局总开关。"
-
-msgid "Check Interval (s)"
-msgstr "检测间隔 (秒)"
-
-msgid "Shared interval in seconds between health check cycles for all targets."
-msgstr "所有链路与网关共用的健康检测周期时间 (秒)。"
-
-msgid "Check Timeout (s)"
-msgstr "检测超时 (秒)"
-
-msgid "Shared maximum wait time in seconds for each probe (1s recommended to prevent blocking)."
-msgstr "所有探针共用的最大等待超时时间 (推荐 1 秒以杜绝网络阻塞)。"
-
-msgid "Recovery Delay"
-msgstr "恢复判定延迟"
-
-msgid "Number of consecutive successful checks required before marking link as recovered (failback anti-flap)."
-msgstr "故障网关恢复健康所需连续检测成功的次数 (防抖动回切)。"
-
-msgid "Failover Delay"
-msgstr "故障判定延迟"
-
-msgid "Number of consecutive failed checks required before marking link as faulted (failover anti-flap)."
-msgstr "健康网关判定为故障所需连续检测失败的次数 (防抖动切换)。"
-
-msgid "Interface"
-msgstr "网络接口"
-
-msgid "Enabled"
-msgstr "已启用"
+msgid "Auto failback switches back to the primary link once recovered; manual failback stays on the current healthy link until it fails or is manually switched."
+msgstr "自动回切在主线路恢复后立即切回；手动回切保持当前健康线路，直到其故障或人工触发切换。"
 
 msgid "Base Metric"
 msgstr "默认跃点"
 
-msgid "Default route metric when this link is healthy (e.g., wan=10, wan2=20)."
-msgstr "当该接口健康时应用的默认路由 Metric 跃点数值 (例如：wan=10, wan2=20)。"
+msgid "Cannot enable service: At least 2 enabled monitored links/gateways must be configured for failover switcher."
+msgstr "无法启用服务：容灾切换至少需要配置 2 个已启用的监控链路或网关。"
 
-msgid "Ping Targets"
-msgstr "Ping 探测目标"
+msgid "Cannot enable service: Interface \"%s\" is configured multiple times."
+msgstr "无法启用服务：接口“%s”被重复配置。"
+
+msgid "Cannot enable service: Target \"%s\" has an invalid or missing Gateway IP."
+msgstr "无法启用服务：监控目标“%s”缺少有效的网关 IP。"
+
+msgid "Cannot enable service: Target \"%s\" has no health check configured."
+msgstr "无法启用服务：监控目标“%s”未配置健康检测策略。"
+
+msgid "Cannot enable service: Targets \"%s\" and \"%s\" have the same Gateway IP %s."
+msgstr "无法启用服务：目标“%s”和“%s”具有相同的网关 IP %s，不允许重复。"
+
+msgid "Cannot enable service: Targets \"%s\" and \"%s\" have the same priority %s."
+msgstr "无法启用服务：目标“%s”和“%s”的优先级均为 %s，不允许重复。"
+
+msgid "Cannot enable service: WAN interface must be configured in Multi-Gateway mode."
+msgstr "无法启用服务：单 WAN 多网关模式下必须指定 WAN 网络接口。"
+
+msgid "Check Interval (s)"
+msgstr "检测间隔（秒）"
+
+msgid "Check Timeout (s)"
+msgstr "检测超时（秒）"
+
+msgid "Check Type"
+msgstr "检测方式"
+
+msgid "Choose failover mode: Multi-WAN interface failover or Single-WAN multi-gateway redundancy."
+msgstr "选择容灾模式：多 WAN 接口切换，或单 WAN 多网关主备切换。"
+
+msgid "Clear Logs"
+msgstr "清空日志"
+
+msgid "Clear NAT conntrack entries of the previous egress interface upon failover or failback (requires conntrack package)."
+msgstr "主备切换或回切时清理原出口接口的 NAT 连接追踪会话（需安装 conntrack 软件包）。"
+
+msgid "Clear logs?"
+msgstr "确定要清空日志吗？"
+
+msgid "Collecting..."
+msgstr "检测中..."
+
+msgid "Configure Multi-WAN / Multi-Gateway failover service, shared health check parameters, and monitored targets."
+msgstr "配置多 WAN / 多网关容灾切换服务、全局检测参数与监控目标。"
+
+msgid "Configure monitored WAN interfaces or next-hop gateways with custom probe targets and priorities (1 = primary, 2 = backup)."
+msgstr "配置监控的 WAN 接口或下一跳网关，并设置探测目标与优先级（1 为主用，2 为备用）。"
 
 msgid "Custom IP list to ping through this link/gateway (comma-separated, e.g. 223.5.5.5,119.29.29.29)."
-msgstr "通过该链路/网关探测的目标 IP 列表 (逗号分隔，例如：223.5.5.5,119.29.29.29)。"
+msgstr "通过该链路或网关探测的目标 IP 列表（逗号分隔，例如 223.5.5.5,119.29.29.29）。"
 
-msgid "Ping Targets is required."
-msgstr "Ping 探测目标 IP 不能为空。"
+msgid "DNS Domain"
+msgstr "DNS 解析域名"
 
-msgid "Invalid IP address: \"%s\""
-msgstr "无效的 IP 地址: \"%s\""
+msgid "DNS Probe"
+msgstr "DNS 探测"
 
 msgid "DNS Server"
 msgstr "DNS 服务器"
 
 msgid "DNS server IP for UDP query probe (e.g. 119.29.29.29)."
-msgstr "用于 UDP 解析探测的 DNS 服务器 IP (例如：119.29.29.29)。"
+msgstr "用于 UDP 解析探测的 DNS 服务器 IP（例如 119.29.29.29）。"
 
-msgid "DNS Domain"
-msgstr "DNS 解析域名"
+msgid "Descriptive alias for this gateway (e.g. Primary_GW, Backup_GW). If empty, Gateway IP will be used."
+msgstr "该网关的自定义名称（例如主网关、备用网关），留空则自动使用网关 IP。"
 
 msgid "Domain name to resolve for DNS probe (e.g. www.baidu.com)."
-msgstr "用于 DNS 探针解析的测试目标域名 (例如：www.baidu.com)。"
+msgstr "用于 DNS 探测解析的测试域名（例如 www.baidu.com）。"
 
-msgid "TCP Target"
-msgstr "TCP 检测目标"
+msgid "Edit Monitored Gateway"
+msgstr "编辑监控网关"
 
-msgid "Target IP for TCP handshake probe."
-msgstr "用于 TCP 三次握手探测的目标主机 IP 地址。"
+msgid "Edit Monitored WAN Interface"
+msgstr "编辑监控 WAN 接口"
 
-msgid "TCP Port"
-msgstr "TCP 检测端口"
+msgid "Enable Service"
+msgstr "启用服务"
 
-msgid "Target port for TCP handshake probe (e.g. 80 or 443)."
-msgstr "用于 TCP 探测的测试目标端口号 (例如：80 或 443)。"
+msgid "Enabled"
+msgstr "启用"
 
-msgid "Loading logs..."
-msgstr "正在加载运行日志..."
+msgid "Executing service action: %s ..."
+msgstr "正在执行服务操作：%s ..."
 
-msgid "Real-time routing adjustments and health check state transitions from the linkbackd daemon."
-msgstr "来自后台 linkbackd 守护程序的实时路由调整和网关健康状态转换详情。"
+msgid "Failback Policy"
+msgstr "回切策略"
 
-msgid "System Logs"
-msgstr "系统日志"
+msgid "Failed"
+msgstr "失败"
 
-msgid "No logs available."
-msgstr "暂无可用运行日志。"
+msgid "Failed to execute service action."
+msgstr "服务操作执行失败。"
 
-msgid "Check Type"
-msgstr "检测类型"
+msgid "Failed to switch link."
+msgstr "切换链路失败。"
 
-msgid "Health probe method for this specific target."
-msgstr "该目标采用的健康探测方式。"
+msgid "Failover Delay"
+msgstr "故障判定次数"
 
-msgid "Cannot enable service: At least 2 monitored links/gateways must be configured for failover switcher."
-msgstr "无法启用服务: 容灾切换至少需要配置 2 个监控链路或网关。"
-
-msgid "Cannot enable service: WAN interface must be configured in Multi-Gateway mode."
-msgstr "无法启用服务: 单wan多网关模式下必须指定wan网络接口。"
-
-msgid "Cannot enable service: Target \"%s\" has no health check configured."
-msgstr "无法启用服务: 监控目标「%s」未配置健康检测策略。"
-
-msgid "Cannot enable service: Targets \"%s\" and \"%s\" have the same priority %s."
-msgstr "无法启用服务: 目标「%s」和「%s」的路由优先级均为 %s，不允许重复。"
-
-msgid "Cannot enable service: Target \"%s\" has an invalid or missing Gateway IP."
-msgstr "无法启用服务: 目标「%s」缺少有效的网关 IP。"
-
-msgid "Cannot enable service: Targets \"%s\" and \"%s\" have the same Gateway IP %s."
-msgstr "无法启用服务: 目标「%s」和「%s」具有相同的网关 IP %s，不允许重复。"
-
-msgid "Cannot enable service: Interface \"%s\" is configured multiple times."
-msgstr "无法启用服务: 接口「%s」被重复配置。"
-
-msgid "Service has been auto-disabled because the configuration is no longer valid: "
-msgstr "由于配置不再合法，服务已被自动禁用: "
-
-msgid "Ping Probe"
-msgstr "Ping 探测"
-
-msgid "DNS Probe"
-msgstr "DNS 探测"
-
-msgid "TCP Probe"
-msgstr "TCP 探测"
-
-msgid "%s (configured)"
-msgstr "%s (已配置)"
-
-msgid "This interface has already been configured."
-msgstr "该接口已被配置，请选择其他接口。"
-
-msgid "Priority must not be empty."
-msgstr "优先级不能为空。"
-
-msgid "Priority %s conflicts with another target. Priorities must be unique."
-msgstr "优先级 %s 与其他目标冲突。优先级必须是唯一的。"
-
-msgid "Active"
-msgstr "主选活跃"
-
-msgid "Standby"
-msgstr "备选待命"
+msgid "Failover progress: %d/%d"
+msgstr "故障判定：%d/%d"
 
 msgid "Faulted"
 msgstr "故障离线"
 
-msgid "-- Not Configured --"
-msgstr "-- 未配置 --"
+msgid "Flush NAT Connections on Switch"
+msgstr "切换时清理 NAT 会话"
 
-msgid "Monitored Targets"
-msgstr "监控目标列表"
+msgid "Gateway"
+msgstr "网关地址"
 
-msgid "Configure monitored WAN interfaces or next-hop gateways with custom probe targets and priorities (1 = primary, 2 = backup)."
-msgstr "配置监控的 WAN 接口或下一跳网关，并设置自定义探测目标与优先级 (1 = 主选，2 = 备选)。"
+msgid "Gateway Alias (Optional)"
+msgstr "网关别名（选填）"
+
+msgid "Gateway IP"
+msgstr "网关 IP"
+
+msgid "Gateway IP %s is already used by another link."
+msgstr "网关 IP %s 已被其他目标使用，必须唯一。"
+
+msgid "Gateway IP is required."
+msgstr "网关 IP 不能为空。"
+
+msgid "Global Settings"
+msgstr "全局设置"
+
+msgid "Health probe method for this specific target."
+msgstr "该监控目标使用的健康探测方式。"
+
+msgid "Invalid IP address: \"%s\""
+msgstr "无效的 IP 地址：“%s”"
+
+msgid "Last Switch"
+msgstr "最近切换"
+
+msgid "Latency Details"
+msgstr "探测结果"
+
+msgid "Link / Gateway Status"
+msgstr "链路与网关状态"
+
+msgid "LinkBack"
+msgstr "网关切换"
+
+msgid "LinkBack daemon is not running or no targets are configured. Please check Settings page."
+msgstr "网关切换守护进程未运行或未配置监控目标，请检查设置页面。"
+
+msgid "Loading logs..."
+msgstr "正在加载日志..."
+
+msgid "Loading real-time link status..."
+msgstr "正在加载实时链路状态..."
+
+msgid "Locked to: %s"
+msgstr "已手动锁定：%s"
+
+msgid "Log"
+msgstr "日志"
+
+msgid "Logical interface from firewall WAN zone."
+msgstr "来自防火墙 WAN 区域的逻辑接口。"
+
+msgid "Lower number indicates higher priority (e.g. 1 = Primary, 2 = Backup)."
+msgstr "数值越小优先级越高（例如 1 为主用，2 为备用）。"
+
+msgid "Manual Failback"
+msgstr "手动回切"
+
+msgid "Master switch to enable or disable the LinkBack failover daemon."
+msgstr "启用或禁用网关切换服务的全局总开关。"
+
+msgid "Metric"
+msgstr "路由跃点"
+
+msgid "Monitored Gateways"
+msgstr "监控网关列表"
 
 msgid "Monitored Target"
 msgstr "监控目标"
 
-msgid "Missing Gateway IP: %s"
-msgstr "缺少网关 IP: %s"
+msgid "Monitored Targets"
+msgstr "监控目标列表"
 
-msgid "Unset"
-msgstr "未设置"
+msgid "Monitored WAN Interfaces"
+msgstr "监控 WAN 接口列表"
 
-msgid "Unselected"
-msgstr "未选择"
+msgid "Multi-WAN Failover"
+msgstr "多 WAN 接口模式"
+
+msgid "Next-hop IPv4 address of this gateway (e.g. 192.168.1.1)."
+msgstr "该网关的下一跳 IPv4 地址（例如 192.168.1.1）。"
+
+msgid "No logs available."
+msgstr "暂无日志内容。"
+
+msgid "Not Enabled"
+msgstr "未启用"
+
+msgid "Number of consecutive failed checks required before marking link as faulted (failover anti-flap)."
+msgstr "连续检测失败达到该次数后判定故障并触发切换。"
+
+msgid "Number of consecutive successful checks required before marking link as recovered (failback anti-flap)."
+msgstr "连续检测成功达到该次数后判定恢复健康。"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "Ping Probe"
+msgstr "Ping 探测"
+
+msgid "Ping Targets"
+msgstr "Ping 探测目标"
+
+msgid "Ping Targets is required."
+msgstr "Ping 探测目标 IP 不能为空。"
+
+msgid "Priority"
+msgstr "优先级"
+
+msgid "Priority %s conflicts with another target. Priorities must be unique."
+msgstr "优先级 %s 与其他目标冲突，优先级必须唯一。"
+
+msgid "Priority must not be empty."
+msgstr "优先级不能为空。"
+
+msgid "RPC error: %s"
+msgstr "RPC 错误：%s"
+
+msgid "Real-time health state, priority mapping, and service control for Multi-WAN / Multi-Gateway failover."
+msgstr "多 WAN / 多网关容灾切换的实时健康状态、路由优先级及服务控制。"
+
+msgid "Real-time routing adjustments and health check state transitions from the linkbackd daemon."
+msgstr "来自 linkbackd 守护进程的实时路由调整与链路健康状态日志。"
+
+msgid "Recovery Delay"
+msgstr "恢复判定次数"
+
+msgid "Recovery progress: %d/%d"
+msgstr "恢复判定：%d/%d"
+
+msgid "Refresh Logs"
+msgstr "刷新日志"
+
+msgid "Restart"
+msgstr "重启"
+
+msgid "Restore Auto"
+msgstr "恢复自动"
+
+msgid "Restored automatic scheduling."
+msgstr "已恢复自动优先级调度。"
+
+msgid "Routing Attributes"
+msgstr "路由属性"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Running (Unmanaged)"
+msgstr "运行中（非托管）"
+
+msgid "Running State"
+msgstr "运行状态"
+
+msgid "Running initial health check..."
+msgstr "正在执行首轮健康探测..."
+
+msgid "Select the WAN interface that shares multiple next-hop gateways."
+msgstr "选择承载多个下一跳网关的 WAN 网络接口。"
+
+msgid "Service Status"
+msgstr "服务状态"
+
+msgid "Service action completed successfully."
+msgstr "服务操作执行成功。"
+
+msgid "Service has been auto-disabled because the configuration is no longer valid: "
+msgstr "由于配置不再合法，服务已被自动禁用："
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Shared interval in seconds between health check cycles for all targets."
+msgstr "所有监控目标共用的健康检测周期（秒）。"
+
+msgid "Shared maximum wait time in seconds for each probe (1s recommended to prevent blocking)."
+msgstr "单次探测的最大等待超时时间（推荐 1 秒）。"
+
+msgid "Single-WAN Multi-Gateway"
+msgstr "单 WAN 多网关模式"
+
+msgid "Standby"
+msgstr "备选待命"
+
+msgid "Start"
+msgstr "启动"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Switch Here"
+msgstr "切换至此"
+
+msgid "Switched active link to %s."
+msgstr "已将活跃链路切换至 %s。"
+
+msgid "Switching working mode will clear all configured targets. Continue?"
+msgstr "切换工作模式将清空当前所有已配置的监控目标，确定继续吗？"
+
+msgid "System Logs"
+msgstr "系统日志"
+
+msgid "TCP Port"
+msgstr "TCP 端口"
+
+msgid "TCP Probe"
+msgstr "TCP 探测"
+
+msgid "TCP Target"
+msgstr "TCP 目标地址"
+
+msgid "Target / Interface"
+msgstr "监控目标 / 接口"
+
+msgid "Target IP for TCP handshake probe."
+msgstr "用于 TCP 三次握手探测的目标 IP 地址。"
+
+msgid "Target port for TCP handshake probe (e.g. 80 or 443)."
+msgstr "用于 TCP 探测的目标端口号（例如 80 或 443）。"
+
+msgid "This interface has already been configured."
+msgstr "该接口已被配置，请选择其他接口。"
+
+msgid "WAN Interface"
+msgstr "WAN 接口"
 
 msgid "WAN Interface is required."
-msgstr "WAN 网络接口不能为空。"
+msgstr "WAN 接口不能为空。"
 
-
-
+msgid "Working Mode"
+msgstr "工作模式"

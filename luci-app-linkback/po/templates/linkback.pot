@@ -1,0 +1,388 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-linkback\n"
+
+msgid "%s (configured)"
+msgstr ""
+
+msgid "-- Not Configured --"
+msgstr ""
+
+msgid "Action"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Active (Locked)"
+msgstr ""
+
+msgid "Add Monitored Gateway"
+msgstr ""
+
+msgid "Add Monitored WAN Interface"
+msgstr ""
+
+msgid "Add WAN interfaces from firewall zone with custom probe targets and priorities (1 = primary, 2 = backup)."
+msgstr ""
+
+msgid "Add next-hop gateways with custom probe targets and priorities (1 = primary, 2 = backup)."
+msgstr ""
+
+msgid "Auto Failback"
+msgstr ""
+
+msgid "Auto failback switches back to the primary link once recovered; manual failback stays on the current healthy link until it fails or is manually switched."
+msgstr ""
+
+msgid "Base Metric"
+msgstr ""
+
+msgid "Cannot enable service: At least 2 enabled monitored links/gateways must be configured for failover switcher."
+msgstr ""
+
+msgid "Cannot enable service: Interface \"%s\" is configured multiple times."
+msgstr ""
+
+msgid "Cannot enable service: Target \"%s\" has an invalid or missing Gateway IP."
+msgstr ""
+
+msgid "Cannot enable service: Target \"%s\" has no health check configured."
+msgstr ""
+
+msgid "Cannot enable service: Targets \"%s\" and \"%s\" have the same Gateway IP %s."
+msgstr ""
+
+msgid "Cannot enable service: Targets \"%s\" and \"%s\" have the same priority %s."
+msgstr ""
+
+msgid "Cannot enable service: WAN interface must be configured in Multi-Gateway mode."
+msgstr ""
+
+msgid "Check Interval (s)"
+msgstr ""
+
+msgid "Check Timeout (s)"
+msgstr ""
+
+msgid "Check Type"
+msgstr ""
+
+msgid "Choose failover mode: Multi-WAN interface failover or Single-WAN multi-gateway redundancy."
+msgstr ""
+
+msgid "Clear Logs"
+msgstr ""
+
+msgid "Clear NAT conntrack entries of the previous egress interface upon failover or failback (requires conntrack package)."
+msgstr ""
+
+msgid "Clear logs?"
+msgstr ""
+
+msgid "Collecting..."
+msgstr ""
+
+msgid "Configure Multi-WAN / Multi-Gateway failover service, shared health check parameters, and monitored targets."
+msgstr ""
+
+msgid "Configure monitored WAN interfaces or next-hop gateways with custom probe targets and priorities (1 = primary, 2 = backup)."
+msgstr ""
+
+msgid "Custom IP list to ping through this link/gateway (comma-separated, e.g. 223.5.5.5,119.29.29.29)."
+msgstr ""
+
+msgid "DNS Domain"
+msgstr ""
+
+msgid "DNS Probe"
+msgstr ""
+
+msgid "DNS Server"
+msgstr ""
+
+msgid "DNS server IP for UDP query probe (e.g. 119.29.29.29)."
+msgstr ""
+
+msgid "Descriptive alias for this gateway (e.g. Primary_GW, Backup_GW). If empty, Gateway IP will be used."
+msgstr ""
+
+msgid "Domain name to resolve for DNS probe (e.g. www.baidu.com)."
+msgstr ""
+
+msgid "Edit Monitored Gateway"
+msgstr ""
+
+msgid "Edit Monitored WAN Interface"
+msgstr ""
+
+msgid "Enable Service"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Executing service action: %s ..."
+msgstr ""
+
+msgid "Failback Policy"
+msgstr ""
+
+msgid "Failed"
+msgstr ""
+
+msgid "Failed to execute service action."
+msgstr ""
+
+msgid "Failed to switch link."
+msgstr ""
+
+msgid "Failover Delay"
+msgstr ""
+
+msgid "Failover progress: %d/%d"
+msgstr ""
+
+msgid "Faulted"
+msgstr ""
+
+msgid "Flush NAT Connections on Switch"
+msgstr ""
+
+msgid "Gateway"
+msgstr ""
+
+msgid "Gateway Alias (Optional)"
+msgstr ""
+
+msgid "Gateway IP"
+msgstr ""
+
+msgid "Gateway IP %s is already used by another link."
+msgstr ""
+
+msgid "Gateway IP is required."
+msgstr ""
+
+msgid "Global Settings"
+msgstr ""
+
+msgid "Health probe method for this specific target."
+msgstr ""
+
+msgid "Invalid IP address: \"%s\""
+msgstr ""
+
+msgid "Last Switch"
+msgstr ""
+
+msgid "Latency Details"
+msgstr ""
+
+msgid "Link / Gateway Status"
+msgstr ""
+
+msgid "LinkBack"
+msgstr ""
+
+msgid "LinkBack daemon is not running or no targets are configured. Please check Settings page."
+msgstr ""
+
+msgid "Loading logs..."
+msgstr ""
+
+msgid "Loading real-time link status..."
+msgstr ""
+
+msgid "Locked to: %s"
+msgstr ""
+
+msgid "Log"
+msgstr ""
+
+msgid "Logical interface from firewall WAN zone."
+msgstr ""
+
+msgid "Lower number indicates higher priority (e.g. 1 = Primary, 2 = Backup)."
+msgstr ""
+
+msgid "Manual Failback"
+msgstr ""
+
+msgid "Master switch to enable or disable the LinkBack failover daemon."
+msgstr ""
+
+msgid "Metric"
+msgstr ""
+
+msgid "Monitored Gateways"
+msgstr ""
+
+msgid "Monitored Target"
+msgstr ""
+
+msgid "Monitored Targets"
+msgstr ""
+
+msgid "Monitored WAN Interfaces"
+msgstr ""
+
+msgid "Multi-WAN Failover"
+msgstr ""
+
+msgid "Next-hop IPv4 address of this gateway (e.g. 192.168.1.1)."
+msgstr ""
+
+msgid "No logs available."
+msgstr ""
+
+msgid "Not Enabled"
+msgstr ""
+
+msgid "Number of consecutive failed checks required before marking link as faulted (failover anti-flap)."
+msgstr ""
+
+msgid "Number of consecutive successful checks required before marking link as recovered (failback anti-flap)."
+msgstr ""
+
+msgid "Overview"
+msgstr ""
+
+msgid "Ping Probe"
+msgstr ""
+
+msgid "Ping Targets"
+msgstr ""
+
+msgid "Ping Targets is required."
+msgstr ""
+
+msgid "Priority"
+msgstr ""
+
+msgid "Priority %s conflicts with another target. Priorities must be unique."
+msgstr ""
+
+msgid "Priority must not be empty."
+msgstr ""
+
+msgid "RPC error: %s"
+msgstr ""
+
+msgid "Real-time health state, priority mapping, and service control for Multi-WAN / Multi-Gateway failover."
+msgstr ""
+
+msgid "Real-time routing adjustments and health check state transitions from the linkbackd daemon."
+msgstr ""
+
+msgid "Recovery Delay"
+msgstr ""
+
+msgid "Recovery progress: %d/%d"
+msgstr ""
+
+msgid "Refresh Logs"
+msgstr ""
+
+msgid "Restart"
+msgstr ""
+
+msgid "Restore Auto"
+msgstr ""
+
+msgid "Restored automatic scheduling."
+msgstr ""
+
+msgid "Routing Attributes"
+msgstr ""
+
+msgid "Running"
+msgstr ""
+
+msgid "Running (Unmanaged)"
+msgstr ""
+
+msgid "Running State"
+msgstr ""
+
+msgid "Running initial health check..."
+msgstr ""
+
+msgid "Select the WAN interface that shares multiple next-hop gateways."
+msgstr ""
+
+msgid "Service Status"
+msgstr ""
+
+msgid "Service action completed successfully."
+msgstr ""
+
+msgid "Service has been auto-disabled because the configuration is no longer valid: "
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Shared interval in seconds between health check cycles for all targets."
+msgstr ""
+
+msgid "Shared maximum wait time in seconds for each probe (1s recommended to prevent blocking)."
+msgstr ""
+
+msgid "Single-WAN Multi-Gateway"
+msgstr ""
+
+msgid "Standby"
+msgstr ""
+
+msgid "Start"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "Switch Here"
+msgstr ""
+
+msgid "Switched active link to %s."
+msgstr ""
+
+msgid "Switching working mode will clear all configured targets. Continue?"
+msgstr ""
+
+msgid "System Logs"
+msgstr ""
+
+msgid "TCP Port"
+msgstr ""
+
+msgid "TCP Probe"
+msgstr ""
+
+msgid "TCP Target"
+msgstr ""
+
+msgid "Target / Interface"
+msgstr ""
+
+msgid "Target IP for TCP handshake probe."
+msgstr ""
+
+msgid "Target port for TCP handshake probe (e.g. 80 or 443)."
+msgstr ""
+
+msgid "This interface has already been configured."
+msgstr ""
+
+msgid "WAN Interface"
+msgstr ""
+
+msgid "WAN Interface is required."
+msgstr ""
+
+msgid "Working Mode"
+msgstr ""

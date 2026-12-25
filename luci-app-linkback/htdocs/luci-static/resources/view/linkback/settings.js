@@ -13,35 +13,49 @@ return view.extend({
 		]);
 	},
 
-	// Comprehensive validation: check all conditions required for the service
-	// to be safely enabled. Returns an error message string, or null if OK.
-	_validateServiceConfig: function() {
+	// Comprehensive validation against live form / UCI state (filters out disabled links to match linkbackd)
+	_validateServiceConfig: function(liveMode, liveIface, linkSectionObj) {
 		var global_sec = uci.sections('linkback', 'global')[0] || {};
-		var mode = global_sec.mode || 'multi_wan';
-		var link_sections = uci.sections('linkback', 'link') || [];
+		var mode = liveMode || global_sec.mode || 'multi_wan';
+		var all_links = uci.sections('linkback', 'link') || [];
+		var enabled_links = [];
 
-		// Rule 1: At least 2 targets
-		if (link_sections.length < 2) {
-			return _('Cannot enable service: At least 2 monitored links/gateways must be configured for failover switcher.');
+		for (var idx = 0; idx < all_links.length; idx++) {
+			var sid = all_links[idx]['.name'];
+			var linkEnabled = linkSectionObj ? linkSectionObj.formvalue(sid, 'enabled') : null;
+			if (linkEnabled == null || linkEnabled === '') {
+				linkEnabled = uci.get('linkback', sid, 'enabled');
+			}
+			if (linkEnabled !== '0') {
+				enabled_links.push(all_links[idx]);
+			}
+		}
+
+		// Rule 1: At least 2 enabled targets
+		if (enabled_links.length < 2) {
+			return _('Cannot enable service: At least 2 enabled monitored links/gateways must be configured for failover switcher.');
 		}
 
 		if (mode === 'multi_gw') {
-			var iface = global_sec.interface || 'wan';
+			var iface = liveIface || global_sec.interface || 'wan';
 			if (!iface) {
 				return _('Cannot enable service: WAN interface must be configured in Multi-Gateway mode.');
 			}
 		}
 
-		// Rule 2: ALL targets must have a health check configured
+		// Rule 2: ALL enabled targets must have a health check configured and unique priority/target
 		var priorities = {};
 		var gateways = {};
 		var names = {};
 
-		for (var i = 0; i < link_sections.length; i++) {
-			var s_id = link_sections[i]['.name'];
+		for (var i = 0; i < enabled_links.length; i++) {
+			var s_id = enabled_links[i]['.name'];
 			var target_name = uci.get('linkback', s_id, 'name') || s_id;
 			var gw = uci.get('linkback', s_id, 'gateway');
-			var prio = uci.get('linkback', s_id, 'priority') || '1';
+			var prio = linkSectionObj ? linkSectionObj.formvalue(s_id, 'priority') : null;
+			if (prio == null || prio === '') {
+				prio = uci.get('linkback', s_id, 'priority') || '1';
+			}
 
 			var has_check = uci.get('linkback', s_id, 'ping_targets') ||
 			                uci.get('linkback', s_id, 'dns_server') ||
@@ -50,13 +64,11 @@ return view.extend({
 				return _('Cannot enable service: Target "%s" has no health check configured.').format(target_name);
 			}
 
-			// Priority uniqueness
 			if (priorities[prio]) {
 				return _('Cannot enable service: Targets "%s" and "%s" have the same priority %s.').format(priorities[prio], target_name, prio);
 			}
 			priorities[prio] = target_name;
 
-			// Mode specific checks
 			if (mode === 'multi_gw') {
 				var ipPattern = /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
 				if (!gw || !ipPattern.test(gw)) {
@@ -119,11 +131,6 @@ return view.extend({
 			});
 		}
 
-		// 智能判断当前是否为中文环境，并提供实时校验的翻译 fallback
-		var is_zh = (_('Base Metric') === '默认跃点' || _('Base Metric') === '默认跃点 (Metric)');
-		var t_priority_empty = is_zh ? '优先级不能为空。' : _('Priority must not be empty.');
-		var t_priority_conflict = is_zh ? '优先级 %s 与其他目标冲突。优先级必须是唯一的。' : _('Priority %s conflicts with another target. Priorities must be unique.');
-
 		// Helper function to expand table column controls and eliminate right empty space
 		var makeTableColumnExpand = function(opt, width) {
 			var origRender = opt.render;
@@ -145,42 +152,42 @@ return view.extend({
 		};
 
 		m = new form.Map('linkback',
-			_('LinkBack 链路守护') + ' - ' + _('Settings'),
+			_('LinkBack') + ' - ' + _('Settings'),
 			_('Configure Multi-WAN / Multi-Gateway failover service, shared health check parameters, and monitored targets.'));
 
 		// --- Global Settings Section ---
-		s = m.section(form.TypedSection, 'global', _('Global Settings'));
+		var global_section = s = m.section(form.TypedSection, 'global', _('Global Settings'));
 		s.anonymous = true;
 
-		// 1. Enable switch
+		// 1. Enable switch (validated atomically in m.save)
 		o = s.option(form.Flag, 'enabled', _('Enable Service'),
 			_('Master switch to enable or disable the LinkBack failover daemon.'));
 		o.rmempty = false;
-		o.write = function(section_id, value) {
-			if (value === '1') {
-				var err = self._validateServiceConfig();
-				if (err) {
-					ui.addNotification(null, E('p', err), 'error');
-					uci.set('linkback', section_id, 'enabled', '0');
-					return;
-				}
-			}
-			uci.set('linkback', section_id, 'enabled', value);
-		};
 
 		var refreshTargetsSection = null;
+		var lastConfirmedMode = current_mode;
 
 		// 2. Working Mode
 		o = s.option(form.ListValue, 'mode', _('Working Mode'),
 			_('Choose failover mode: Multi-WAN interface failover or Single-WAN multi-gateway redundancy.'));
-		o.value('multi_wan', _('多wan口模式'));
-		o.value('multi_gw', _('单wan多网关模式'));
+		o.value('multi_wan', _('Multi-WAN Failover'));
+		o.value('multi_gw', _('Single-WAN Multi-Gateway'));
 		o.default = 'multi_wan';
 		o.rmempty = false;
 		o.onchange = function(ev, section_id, value) {
+			if (value === lastConfirmedMode) return;
+			var existingLinks = uci.sections('linkback', 'link') || [];
+			if (existingLinks.length > 0) {
+				if (!window.confirm(_('Switching working mode will clear all configured targets. Continue?'))) {
+					var sel = ev && ev.target ? ev.target : document.querySelector('[name="cbid.linkback.' + section_id + '.mode"]');
+					if (sel) sel.value = lastConfirmedMode;
+					m.checkDepends();
+					return;
+				}
+			}
+			lastConfirmedMode = value;
 			uci.set('linkback', section_id, 'mode', value);
-			// 切换工作模式时直接清空旧链路配置，保持单模式纯净性
-			uci.sections('linkback', 'link').forEach(function(sec) {
+			existingLinks.forEach(function(sec) {
 				uci.remove('linkback', sec['.name']);
 			});
 			if (typeof refreshTargetsSection === 'function') {
@@ -189,8 +196,8 @@ return view.extend({
 		};
 
 		// 3. WAN Interface in Multi-Gateway mode
-		o = s.option(form.ListValue, 'interface', _('wan网络接口'),
-			_('选择存在多个wan网关的接口'));
+		o = s.option(form.ListValue, 'interface', _('WAN Interface'),
+			_('Select the WAN interface that shares multiple next-hop gateways.'));
 		o.default = 'wan';
 		o.rmempty = false;
 		o.depends('mode', 'multi_gw');
@@ -198,6 +205,20 @@ return view.extend({
 		Object.keys(wan_interfaces).forEach(function(iface) {
 			o.value(iface);
 		});
+
+		// 4. Failback Policy
+		o = s.option(form.ListValue, 'failback_mode', _('Failback Policy'),
+			_('Auto failback switches back to the primary link once recovered; manual failback stays on the current healthy link until it fails or is manually switched.'));
+		o.value('auto', _('Auto Failback'));
+		o.value('manual', _('Manual Failback'));
+		o.default = 'auto';
+		o.rmempty = false;
+
+		// 5. Flush Conntrack on switch
+		o = s.option(form.Flag, 'flush_conntrack', _('Flush NAT Connections on Switch'),
+			_('Clear NAT conntrack entries of the previous egress interface upon failover or failback (requires conntrack package).'));
+		o.default = '0';
+		o.rmempty = false;
 
 		// 4. Global Shared Health Check & Failover Parameters (共用调度超时)
 		o = s.option(form.Value, 'check_interval', _('Check Interval (s)'),
@@ -258,7 +279,7 @@ return view.extend({
 
 		// Custom dynamic Modal title
 		s.modaltitle = function(section_id) {
-			var parent_title = _('LinkBack 链路守护') + ' - ' + _('Settings');
+			var parent_title = _('LinkBack') + ' - ' + _('Settings');
 			var mode = getActiveMode();
 			var is_new = (this.map.addedSection === section_id) ||
 			             (mode === 'multi_gw' ? !uci.get('linkback', section_id, 'gateway') : !uci.get('linkback', section_id, 'name'));
@@ -462,7 +483,7 @@ return view.extend({
 		};
 		o.validate = function(section_id, value) {
 			if (value == null || value === '') {
-				return t_priority_empty;
+				return _('Priority must not be empty.');
 			}
 			var self_opt = this;
 			var has_conflict = false;
@@ -479,18 +500,14 @@ return view.extend({
 				}
 			});
 			if (has_conflict) {
-				return t_priority_conflict.format(value);
+				return _('Priority %s conflicts with another target. Priorities must be unique.').format(value);
 			}
 			return true;
 		};
 		makeTableColumnExpand(o, '12%');
 
 		// 4. Metric (Read-only, generated from priority * 10)
-		var metric_title = _('Base Metric');
-		if (metric_title === '默认跃点 (Metric)') {
-			metric_title = '默认跃点';
-		}
-		o = s.option(form.DummyValue, 'metric', metric_title);
+		o = s.option(form.DummyValue, 'metric', _('Base Metric'));
 		o.cfgvalue = function(section_id) {
 			var prio = uci.get('linkback', section_id, 'priority');
 			var prio_val = parseInt(prio, 10);
@@ -620,6 +637,27 @@ return view.extend({
 		o.rmempty = false;
 		o.modalonly = true;
 		o.depends('check_type', 'tcp');
+
+		// Atomic cross-section validation before saving
+		var origMapSave = m.save;
+		m.save = function() {
+			var gsec = uci.sections('linkback', 'global')[0];
+			var gsid = gsec ? gsec['.name'] : '@global[0]';
+			var liveEnabled = global_section.formvalue(gsid, 'enabled');
+			if (liveEnabled == null || liveEnabled === '') {
+				liveEnabled = uci.get('linkback', gsid, 'enabled');
+			}
+			if (liveEnabled === '1') {
+				var liveMode = global_section.formvalue(gsid, 'mode') || getActiveMode();
+				var liveIface = global_section.formvalue(gsid, 'interface') || uci.get('linkback', gsid, 'interface');
+				var err = self._validateServiceConfig(liveMode, liveIface, targets_section);
+				if (err) {
+					ui.addTimeLimitedNotification(null, E('p', err), 6000, 'danger');
+					return Promise.reject(new Error('LinkBack config validation failed'));
+				}
+			}
+			return origMapSave.apply(m, arguments);
+		};
 
 		// 提示：超时与防抖延迟由全局配置统一管理，子项完全无需重复配置
 		return m.render();

@@ -18,42 +18,51 @@ last_cleanup_date=$(date +%Y%m%d)
 while [ "$ENABLED" -eq 1 ]; do
 	for file in "$TMP_SCRIPT_FUNC_PATH"/*; do
 		[ -f "$file" ] || continue
-		{
-			IFS= read -r pid
-			IFS= read -r start_time
-		} < "$file"
-		cmd=$(sed '1,2d' "$file")
-		[ -z "$cmd" ] && continue
-
-		filename=$(basename "$file")
-		stats_file="${RESTART_STATS_DIR}/${filename}.count"
-		if [ -s "$stats_file" ]; then
-			read restart_count < "$stats_file"
-			[ -z "$restart_count" ] && restart_count=0
-		else
-			restart_count=0
-		fi
-		# 检查是否超过最大重启次数
-		[ "$restart_count" -ge "$MAX_RESTART_COUNT" ] && continue
-
-		current_start_time=$(get_process_start_time "$pid")
-		if [ -z "$current_start_time" ] || [ "$current_start_time" != "$start_time" ]; then
-			restart_count=$((restart_count + 1))
-			echo "$restart_count" > "$stats_file"
-			echolog "进程守护：检测到进程 [${filename}] 异常退出，正在执行第 ${restart_count}/${MAX_RESTART_COUNT} 次自动拉起..."
-			if command -v nohup >/dev/null 2>&1; then
-				pid=$(sh -c "nohup ${cmd} >/dev/null 2>&1 & echo \$!" 9>&-)
-			elif command -v setsid >/dev/null 2>&1; then
-				pid=$(sh -c "setsid ${cmd} >/dev/null 2>&1 & echo \$!" 9>&-)
-			else
-				pid=$(sh -c "${cmd} >/dev/null 2>&1 & echo \$!" 9>&-)
-			fi
+		_restarted=0
+		(
+			exec 8>"${LOCK_PATH}/${CONFIG}_dnsmasq_sync.lock"
+			flock -x 8
+			[ -f "$file" ] || exit 0
 			{
-				printf '%s\n' "$pid" "$(get_process_start_time "$pid")"
-				printf '%s\n' "$cmd"
-			} > "$file"
-			sleep 1 9>&-
-		fi
+				IFS= read -r pid
+				IFS= read -r start_time
+			} < "$file"
+			cmd=$(sed '1,2d' "$file")
+			[ -z "$cmd" ] && exit 0
+
+			filename=$(basename "$file")
+			stats_file="${RESTART_STATS_DIR}/${filename}.count"
+			if [ -s "$stats_file" ]; then
+				read restart_count < "$stats_file"
+				[ -z "$restart_count" ] && restart_count=0
+			else
+				restart_count=0
+			fi
+			# 检查是否超过最大重启次数
+			[ "$restart_count" -ge "$MAX_RESTART_COUNT" ] && exit 0
+
+			current_start_time=$(get_process_start_time "$pid")
+			if [ -z "$current_start_time" ] || [ "$current_start_time" != "$start_time" ]; then
+				restart_count=$((restart_count + 1))
+				echo "$restart_count" > "$stats_file"
+				echolog "进程守护：检测到进程 [${filename}] 异常退出，正在执行第 ${restart_count}/${MAX_RESTART_COUNT} 次自动拉起..."
+				if command -v nohup >/dev/null 2>&1; then
+					pid=$(sh -c "nohup ${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
+				elif command -v setsid >/dev/null 2>&1; then
+					pid=$(sh -c "setsid ${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
+				else
+					pid=$(sh -c "${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&-)
+				fi
+				sleep 0.05 2>/dev/null || true
+				{
+					printf '%s\n' "$pid" "$(get_process_start_time "$pid")"
+					printf '%s\n' "$cmd"
+				} > "${file}.tmp.$$" && mv -f "${file}.tmp.$$" "$file"
+				exit 2
+			fi
+			exit 0
+		) || _restarted=$?
+		[ "$_restarted" -eq 2 ] && sleep 1 9>&-
 	done
 
 	# 每天清理一次统计文件（跨天后执行一次）

@@ -622,7 +622,7 @@ return view.extend({
 		o.optional = true;
 		o.rmempty = true;
 
-		o = markAdvanced(s.taboption('additional', form.Value, 'adb_minmem', _('Low Memory Protection Threshold'), _('Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for PassWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable.')));
+		o = markAdvanced(s.taboption('additional', form.Value, 'adb_minmem', _('Low Memory Protection Threshold'), _('Reserve at least this amount of available RAM (MB). Automatically caps oversized blocklists (accounting for KWall multi-instance overhead) or skips loading when free memory drops below the threshold; set to 0 to disable.')));
 		[['0', _('Disabled (0 MB)')], ['16', '16 MB'], ['32', _('32 MB (Default)')], ['48', '48 MB'], ['64', '64 MB'], ['128', '128 MB']].forEach(p => o.value(p[0], p[1]));
 		o.placeholder = '32';
 		o.datatype = 'range(0,512)';

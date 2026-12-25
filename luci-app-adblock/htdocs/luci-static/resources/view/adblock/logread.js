@@ -265,9 +265,9 @@ const LOG_RULES = [
 		fn: () => _('Mail client msmtp was not found; please install msmtp first')
 	},
 	{
-		re: /^f_passwall_sync ::: synced (dnsmasq|smartdns) instance '([^']+)'$/,
+		re: /^f_kwall_sync ::: synced (dnsmasq) instance '([^']+)'$/,
 		level: 'debug',
-		fn: m => _('PassWall sync: updated %s instance "%s"').format(m[1], m[2])
+		fn: m => _('KWall sync: updated %s instance "%s"').format(m[1], m[2])
 	},
 	{
 		re: /^f_dns\s+::: dns: ([^,]+), dns_instance: ([^,]+), dns_user: ([^,]+), dns_dir: ([^,]+), backup_dir: ([^,]+), final_dir: (.+)$/,

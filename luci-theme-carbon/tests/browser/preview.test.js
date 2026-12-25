@@ -2929,3 +2929,231 @@ test('overview nested DHCPv6 heading matches section heading style and spacing (
 		}
 	}
 });
+
+test('mwan3 overview cards and status views override late-loaded mwan3.css (#40)', async () => {
+	/* Mirrors dl12345/luci-app-mwan3 + upstream mwan3.css rules injected into <head> after carbon.css. */
+	const mwan3Css = `
+		#mwan3-service-status > .alert-message { display: inline-block; margin: 1rem; padding: 1rem; width: 15rem; height: 6rem; vertical-align: middle; }
+		.mwan3-ok { color: #5cb85c; }
+		.mwan3-bad { color: #d9534f; }
+		.mwan3-warn { color: #f0ad4e; }
+		.mwan3-muted { color: #888888; }
+		.mwan3-info { color: #5bc0de; }
+		.mwan3-card { border: 2px solid; border-radius: 4px; padding: 0.6em 1em; }
+		.mwan3-card--ok { border-color: #5cb85c; }
+		.mwan3-card--bad { border-color: #d9534f; }
+		.mwan3-card--warn { border-color: #f0ad4e; }
+		.mwan3-card--muted { border-color: #888888; }
+		.mwan3-card--info { border-color: #5bc0de; }
+		.mwan3-card--sm { padding: 0.5em 0.8em; }
+		.mwan3-card--grow { flex: 1 1 auto; }
+		.mwan3-card--policy { border-color: #999999; }
+		.mwan3-summary { border: 2px solid; border-radius: 4px; padding: 0.6em 1em; margin-bottom: 1em; font-weight: bold; }
+		.mwan3-grid { display: grid; grid-template-columns: repeat(auto-fill, 13em); gap: 0.5em; }
+		.mwan3-flexwrap { display: flex; flex-wrap: wrap; gap: 0.5em; }
+		.mwan3-guide { border: 1px solid #888888; border-radius: 4px; padding: 0.8em 1em; }
+		.mwan3-ipset-panel { margin-bottom: 1em; padding: 0.6em 1em; border: 1px solid rgba(128,128,128,0.4); border-radius: 4px; }
+		.mwan3-ts-summary { padding: 0.4em 0.6em; background: rgba(128,128,128,0.12); border-radius: 4px; }
+		.mwan3-ts-pre { border-left: 2px solid #999; background: rgba(128,128,128,0.05); }
+		.mwan3-rules-table { width: 100%; table-layout: fixed; }
+		.mwan3-rules-table .mwan3-col-rule { width: 20%; text-align: left; }
+		.mwan3-rules-table .mwan3-col-match { width: 55%; text-align: center; }
+		.mwan3-rules-table .mwan3-col-policy { width: 25%; text-align: right; }
+	`;
+
+	for (const mount of ['src', 'min']) {
+		for (const dark of [false, true]) {
+			for (const width of [1280, 390]) {
+				const { page, context, errors } = await open('/src/preview/form.html', { width, height: 900 });
+				try {
+					const expectedGreen = dark ? 'rgb(52, 211, 153)' : 'rgb(22, 163, 74)';
+					const expectedRed = dark ? 'rgb(248, 113, 113)' : 'rgb(229, 72, 77)';
+					const expectedCardBg = dark ? 'rgba(24, 26, 34, 0.8)' : 'rgba(255, 255, 255, 0.84)';
+
+					await page.setContent(`<!doctype html><html${dark ? ' data-darkmode="true"' : ''}><head><meta charset="utf-8">
+						<link rel="stylesheet" href="/${mount}/htdocs/luci-static/carbon/carbon.css">
+						<style id="late-mwan3">${mwan3Css}</style>
+						</head><body data-page="admin-status-overview"><main id="maincontent" style="padding:16px"><div id="view">
+						<div class="cbi-section">
+							<div class="mwan3-flexwrap" id="ov-wrap">
+								<div id="ov-ok" class="mwan3-card mwan3-card--ok mwan3-card--sm mwan3-card--grow">
+									<div><strong>Interface:&nbsp;</strong>wan</div>
+									<div><strong>Status:&nbsp;</strong><span id="ov-ok-txt" class="mwan3-ok">Online</span></div>
+									<div><strong>Online:&nbsp;</strong>3h 57m 37s</div>
+								</div>
+								<div id="ov-bad" class="mwan3-card mwan3-card--bad mwan3-card--sm mwan3-card--grow">
+									<div><strong>Interface:&nbsp;</strong>wan2</div>
+									<div><strong>Status:&nbsp;</strong><span id="ov-bad-txt" class="mwan3-bad">Offline</span></div>
+									<div><strong>Offline:&nbsp;</strong>12m 04s</div>
+								</div>
+								<div class="mwan3-card mwan3-card--ok mwan3-card--sm mwan3-card--grow">
+									<div><strong>Interface:&nbsp;</strong>wan3</div>
+									<div><strong>Status:&nbsp;</strong><span class="mwan3-ok">Online</span></div>
+								</div>
+								<div class="mwan3-card mwan3-card--warn mwan3-card--sm mwan3-card--grow">
+									<div><strong>Interface:&nbsp;</strong>wan4</div>
+									<div><strong>Status:&nbsp;</strong><span class="mwan3-warn">No Tracking</span></div>
+								</div>
+							</div>
+						</div>
+						<div class="cbi-section">
+							<div id="mwan3-service-status">
+								<div id="up-ok" class="alert-message success">
+									<div><strong>Interface: </strong>wan</div>
+									<div><strong>Status: </strong>Online</div>
+								</div>
+								<div class="alert-message danger">
+									<div><strong>Interface: </strong>wan2</div>
+									<div><strong>Status: </strong>Offline</div>
+								</div>
+							</div>
+						</div>
+						</div></main></body></html>`, { waitUntil: 'load' });
+
+					const ov = await page.evaluate(() => {
+						const ok = document.getElementById('ov-ok');
+						const bad = document.getElementById('ov-bad');
+						const okCs = getComputedStyle(ok);
+						const okBefore = getComputedStyle(ok, '::before');
+						const badBefore = getComputedStyle(bad, '::before');
+						const upWrap = document.getElementById('mwan3-service-status');
+						const upOk = document.getElementById('up-ok');
+						const upCs = getComputedStyle(upOk);
+						const cards = [...document.querySelectorAll('#ov-wrap > .mwan3-card')].map((el) => el.getBoundingClientRect());
+						return {
+							borderWidth: okCs.borderTopWidth,
+							borderRadius: okCs.borderRadius,
+							bg: okCs.backgroundColor,
+							shadow: okCs.boxShadow,
+							barWidth: okBefore.width,
+							okBarColor: okBefore.backgroundColor,
+							badBarColor: badBefore.backgroundColor,
+							okTextColor: getComputedStyle(document.getElementById('ov-ok-txt')).color,
+							badTextColor: getComputedStyle(document.getElementById('ov-bad-txt')).color,
+							flexGap: getComputedStyle(document.getElementById('ov-wrap')).columnGap,
+							cardRects: cards.map((r) => ({ top: Math.round(r.top), width: Math.round(r.width) })),
+							upDisplay: getComputedStyle(upWrap).display,
+							upCardMarginTop: upCs.marginTop,
+							upCardPaddingLeft: upCs.paddingLeft,
+							overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+						};
+					});
+
+					const label = `${mount} ${dark ? 'dark' : 'light'} ${width}px`;
+					assert.equal(ov.borderWidth, '0px', `${label}: overview card removes 2px solid border`);
+					assert.equal(ov.borderRadius, '12px', `${label}: overview card uses --cb-radius-md`);
+					assert.equal(ov.bg, expectedCardBg, `${label}: overview card uses --cb-card surface`);
+					assert.notEqual(ov.shadow, 'none', `${label}: overview card has Carbon shadow`);
+					assert.equal(ov.barWidth, '3px', `${label}: overview card renders 3px status bar`);
+					assert.equal(ov.okBarColor, expectedGreen, `${label}: ok bar uses --cb-green`);
+					assert.equal(ov.badBarColor, expectedRed, `${label}: bad bar uses --cb-red`);
+					assert.equal(ov.okTextColor, expectedGreen, `${label}: ok text uses --cb-green`);
+					assert.equal(ov.badTextColor, expectedRed, `${label}: bad text uses --cb-red`);
+					assert.equal(ov.flexGap, '12px', `${label}: flexwrap uses 12px gap`);
+					assert.equal(ov.upDisplay, 'flex', `${label}: upstream #mwan3-service-status uses flex`);
+					assert.equal(ov.upCardMarginTop, '0px', `${label}: upstream alert card resets 1rem margin`);
+					assert.equal(ov.upCardPaddingLeft, width <= 760 ? '18px' : '20px', `${label}: upstream alert card keeps clear left padding`);
+					assert.ok(ov.overflow <= 1, `${label}: overview has no horizontal overflow (${ov.overflow}px)`);
+					if (width === 1280) {
+						assert.equal(new Set(ov.cardRects.map((r) => r.top)).size, 1, `${label}: 4 overview cards fit on one desktop row`);
+					} else {
+						assert.ok(ov.cardRects[0].width >= 320, `${label}: phone overview card fills column width (got ${ov.cardRects[0].width})`);
+					}
+
+					/* Also verify Overview aliases (admin, admin-status) and mwan3 dedicated views + non-leakage. */
+					const aliasAndViews = await page.evaluate(() => {
+						const check = (dp) => {
+							document.body.setAttribute('data-page', dp);
+							const cs = getComputedStyle(document.getElementById('ov-ok'));
+							return { border: cs.borderTopWidth, radius: cs.borderRadius, bg: cs.backgroundColor };
+						};
+						return {
+							admin: check('admin'),
+							adminStatus: check('admin-status'),
+							unrelated: check('admin-system-system')
+						};
+					});
+					assert.equal(aliasAndViews.admin.border, '0px', `${label}: data-page=admin matches`);
+					assert.equal(aliasAndViews.adminStatus.border, '0px', `${label}: data-page=admin-status matches`);
+					assert.equal(aliasAndViews.unrelated.border, '2px', `${label}: adapter does not leak to unrelated pages`);
+
+					await page.setContent(`<!doctype html><html${dark ? ' data-darkmode="true"' : ''}><head><meta charset="utf-8">
+						<link rel="stylesheet" href="/${mount}/htdocs/luci-static/carbon/carbon.css">
+						<style id="late-mwan3">${mwan3Css}</style>
+						</head><body data-page="admin-status-mwan3-overview"><main id="maincontent" style="padding:16px"><div id="view">
+						<div id="grid" class="mwan3-grid">
+							<div id="pol" class="mwan3-card mwan3-card--sm mwan3-card--policy">
+								<div class="mwan3-policy-title">Policy: balanced</div>
+								<div class="mwan3-ok">wan (100%)</div>
+							</div>
+						</div>
+						<div id="sum" class="mwan3-summary mwan3-card--ok mwan3-ok">2 interfaces healthy</div>
+						<div id="direct-ok" class="mwan3-card mwan3-card--ok mwan3-ok">No issues detected.</div>
+						<div id="ipset" class="mwan3-ipset-panel">cn_domains</div>
+						<div id="guide" class="mwan3-guide">Field reference</div>
+						<details id="ts" class="mwan3-ts" open><summary class="mwan3-ts-summary">Version</summary><pre class="mwan3-ts-pre">3.0</pre></details>
+						<div id="mwan3-service-status"><div id="sub-up" class="alert-message success"><div><strong>Interface: </strong>wan</div></div></div>
+						<div class="mwan3-stale"><table id="stale-tbl" class="table mwan3-stale-table"><tr class="tr"><td class="td">1001</td></tr></table></div>
+						<table id="rules-empty" class="table mwan3-rules-table">
+							<tr class="tr table-titles"><th class="th mwan3-col-rule">Rule</th><th class="th mwan3-col-match">Match</th><th class="th mwan3-col-policy">Policy</th></tr>
+							<tr class="tr placeholder"><td id="rules-ph" class="td mwan3-col-rule"><em>No rules configured</em></td></tr>
+						</table>
+						<table id="rules-data" class="table mwan3-rules-table">
+							<tr class="tr table-titles"><th class="th mwan3-col-rule">Rule</th><th class="th mwan3-col-match">Match</th><th class="th mwan3-col-policy">Policy</th></tr>
+							<tr class="tr"><td class="td mwan3-col-rule" data-title="Rule">default</td><td class="td mwan3-col-match" data-title="Match">all</td><td id="rules-pol" class="td mwan3-col-policy" data-title="Policy">balanced</td></tr>
+						</table>
+						</div></main></body></html>`, { waitUntil: 'load' });
+
+					const sub = await page.evaluate(() => {
+						const pol = document.getElementById('pol');
+						const sum = document.getElementById('sum');
+						const direct = document.getElementById('direct-ok');
+						const ipset = document.getElementById('ipset');
+						const guide = document.getElementById('guide');
+						const ts = document.getElementById('ts');
+						const subUp = document.getElementById('sub-up');
+						const staleTbl = document.getElementById('stale-tbl');
+						const rulesEmpty = document.getElementById('rules-empty');
+						const rulesPh = document.getElementById('rules-ph');
+						const rulesPol = document.getElementById('rules-pol');
+						return {
+							polBorder: getComputedStyle(pol).borderTopWidth,
+							polBefore: getComputedStyle(pol, '::before').display,
+							polWidth: Math.round(pol.getBoundingClientRect().width),
+							sumBorder: getComputedStyle(sum).borderTopWidth,
+							sumColor: getComputedStyle(sum).color,
+							directColor: getComputedStyle(direct).color,
+							ipsetBorder: getComputedStyle(ipset).borderTopWidth,
+							ipsetBg: getComputedStyle(ipset).backgroundColor,
+							guideBorder: getComputedStyle(guide).borderTopWidth,
+							tsBg: getComputedStyle(ts).backgroundColor,
+							subUpMarginTop: getComputedStyle(subUp).marginTop,
+							staleBg: getComputedStyle(staleTbl).backgroundColor,
+							phWidth: Math.round(rulesPh.getBoundingClientRect().width),
+							phAlign: getComputedStyle(rulesPh).textAlign,
+							tblWidth: Math.round(rulesEmpty.getBoundingClientRect().width),
+							polAlign: getComputedStyle(rulesPol).textAlign
+						};
+					});
+					assert.equal(sub.polBorder, '0px', `${label}: mwan3 policy card removes border`);
+					assert.equal(sub.polBefore, 'none', `${label}: mwan3 policy card omits status bar`);
+					if (width === 390)
+						assert.ok(sub.polWidth >= 320, `${label}: mwan3 grid card fills mobile width (got ${sub.polWidth})`);
+					assert.equal(sub.sumBorder, '0px', `${label}: mwan3 summary removes border`);
+					assert.equal(sub.sumColor, expectedGreen, `${label}: mwan3 summary preserves semantic text colour`);
+					assert.equal(sub.directColor, expectedGreen, `${label}: mwan3 card with direct .mwan3-ok preserves colour`);
+					assert.equal(sub.ipsetBorder, '0px', `${label}: mwan3 ipset panel uses borderless Carbon card`);
+					assert.equal(sub.ipsetBg, expectedCardBg, `${label}: mwan3 ipset panel uses --cb-card`);
+					assert.equal(sub.guideBorder, '0px', `${label}: mwan3 guide uses borderless Carbon card`);
+					assert.equal(sub.tsBg, expectedCardBg, `${label}: mwan3 troubleshooting panel uses --cb-card`);
+					assert.equal(sub.subUpMarginTop, '0px', `${label}: upstream #mwan3-service-status is adapted on admin-status-mwan3-overview too`);
+					assert.equal(sub.staleBg, expectedCardBg, `${label}: nested stale rules table gets --cb-card surface`);
+					assert.ok(sub.tblWidth - sub.phWidth <= (width <= 760 ? 10 : 2), `${label}: empty rules placeholder spans table width (${sub.phWidth} vs ${sub.tblWidth})`);
+					assert.equal(sub.phAlign, 'center', `${label}: empty rules placeholder stays centred`);
+					assert.equal(sub.polAlign, width <= 760 ? 'left' : 'right', `${label}: rules policy column aligns left on phone and right on desktop`);
+					assert.deepEqual(errors, []);
+				} finally { await context.close(); }
+			}
+		}
+	}
+});

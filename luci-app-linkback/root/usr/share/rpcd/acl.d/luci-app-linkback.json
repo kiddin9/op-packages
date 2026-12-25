@@ -12,7 +12,7 @@
 		"write": {
 			"uci": [ "linkback", "network" ],
 			"ubus": {
-				"luci.linkback": [ "manage_service" ]
+				"luci.linkback": [ "manage_service", "switch_link", "clear_log" ]
 			}
 		}
 	}
