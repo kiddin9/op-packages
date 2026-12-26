@@ -8,7 +8,7 @@ function index()
         local uci = require "luci.model.uci".cursor()
         entry({"admin", "quickstart"}, template("quickstart/home"), _("QuickStart"), 1).leaf = true
         entry({"admin", "network_guide"}, call("networkguide_index")).leaf = true
-        entry({"admin", "network", "network_guide"}, call("networkguide_index"), _("NetworkGuide"), 12)
+        entry({"admin", "network", "network_guide"}, call("networkguide_index"), _("NetworkGuide"), 10)
         entry({"admin", "network", "network_guide", "pages"}, call("quickstart_index", {index={"admin", "network", "network_guide", "pages"}})).leaf = true
         if uci:get("quickstart", "main", "wifi_menu") == "1" then
             entry({"admin", "quickwifi"}, call("quickwifi_index"), _("Wireless"), 3)

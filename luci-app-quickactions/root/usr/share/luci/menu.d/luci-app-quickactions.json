@@ -1,5 +1,5 @@
 {
-	"admin/system/quickactions": {
+	"admin/quickactions": {
 		"title": "Quick Actions",
 		"order": 25,
 		"action": {
