@@ -12,24 +12,11 @@ CYAN='\033[0;36m'; BOLD='\033[1m'; DIM='\033[2m'; NC='\033[0m'
 OC_MENU_ENGINE="/usr/share/openclaw/oc-menu-engine.js"
 OC_INTERACTIVE="/usr/share/openclaw/oc-config-interactive.js"
 
-# ── 端口检查兼容函数 (ss 或 netstat) ──
-# check_port_listening <port> — 检查端口是否在监听，返回 0/1
+# 与状态页使用同一套网关进程识别，端口冲突时不能显示重启成功。
 check_port_listening() {
-	local p="$1"
-	if command -v ss >/dev/null 2>&1; then
-		ss -ltn 2>/dev/null | grep -q ":${p} "
-	else
-		netstat -tln 2>/dev/null | grep -q ":${p} "
-	fi
-}
-# get_pid_by_port <port> — 获取监听指定端口的进程 PID
-get_pid_by_port() {
-	local p="$1"
-	if command -v ss >/dev/null 2>&1; then
-		ss -tlnp 2>/dev/null | grep ":${p} " | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1
-	else
-		netstat -tlnp 2>/dev/null | grep ":${p} " | sed -n 's|.* \([0-9]*\)/.*|\1|p' | head -1
-	fi
+	local status
+	status=$(lua /usr/lib/lua/openclaw/service.lua listeners "$NODE_BIN" "$1" 0 2>/dev/null) || return 1
+	case "$status" in running*) return 0 ;; *) return 1 ;; esac
 }
 
 # ── 路径 (OpenWrt 适配，支持自定义安装路径) ──
@@ -37,7 +24,8 @@ get_pid_by_port() {
 # 注意 OC_INSTALL_PATH 历史上被当作“基础路径”传入，统一解析后再展开到 openclaw 根目录。
 [ -r /usr/libexec/openclaw-paths.sh ] && . /usr/libexec/openclaw-paths.sh
 OC_CONFIGURED_PATH="${OC_INSTALL_PATH:-$(uci -q get openclaw.main.install_path 2>/dev/null || echo '/opt')}"
-if command -v oc_load_paths >/dev/null 2>&1 && oc_load_paths "$OC_CONFIGURED_PATH"; then
+if command -v oc_load_paths >/dev/null 2>&1; then
+	oc_load_paths "$OC_CONFIGURED_PATH" || { echo "安装路径无效，请检查 openclaw.main.install_path" >&2; exit 1; }
 	OC_INSTALL_PATH="$OC_ROOT"
 else
 	OC_BASE_PATH="${OC_CONFIGURED_PATH%/}"
@@ -554,9 +542,10 @@ restart_gateway() {
 	port=$(json_get gateway.port)
 	port=${port:-18789}
 
-	# ── kill gateway 进程，让 procd respawn ──
-	/etc/init.d/openclaw restart_gateway >/dev/null 2>&1
-	/etc/init.d/openclaw start >/dev/null 2>&1
+	if ! /etc/init.d/openclaw restart_gateway >/dev/null 2>&1; then
+		echo "网关重载失败，请查看 logread -e openclaw。"
+		return 1
+	fi
 
 	# ── 等待端口恢复 (最多 30 秒，含端口释放 + Node.js 冷启动) ──
 	echo -e "  ${YELLOW}⏳ Gateway 启动中，请稍候 (约 15-30 秒)...${NC}"
@@ -1365,14 +1354,13 @@ configure_feishu() {
 	if ! command -v python3 >/dev/null 2>&1; then
 		echo -e "  ${YELLOW}⚠️  飞书插件需要 Python 3 支持${NC}"
 		echo -e "  ${CYAN}正在尝试安装 python3-light...${NC}"
-		opkg update >/dev/null 2>&1
 		# 使用 python3-light 减少安装体积 (约 2MB vs 完整版 30MB+)
-		opkg install python3-light 2>&1 | tail -5 || true
+		( . /usr/libexec/openclaw-packages.sh && oc_install_packages python3-light ) 2>&1 | tail -5 || true
 		if command -v python3 >/dev/null 2>&1; then
 			echo -e "  ${GREEN}✅ Python 3 安装成功${NC}"
 		else
 			echo -e "  ${RED}❌ Python 3 安装失败${NC}"
-			echo -e "  ${YELLOW}请手动安装: opkg install python3-light${NC}"
+			echo -e "  ${YELLOW}请手动安装: opkg install python3-light 或 apk add python3-light${NC}"
 			echo ""
 			prompt_with_default "是否继续尝试安装飞书? (y/n)" "n" continue_install
 			if ! confirm_yes "$continue_install"; then
@@ -1875,20 +1863,9 @@ reset_to_defaults() {
 				echo ""
 				echo -e "  ${CYAN}[1/5] 停止 Gateway...${NC}"
 				# 只停止 gateway 实例, 不能停 pty (否则会断开当前终端连接)
-				local gw_pid=""
-				gw_pid=$(ubus call service list '{"name":"openclaw"}' 2>/dev/null | jsonfilter -e '$.openclaw.instances.gateway.pid' 2>/dev/null) || true
-				if [ -n "$gw_pid" ] && kill -0 "$gw_pid" 2>/dev/null; then
-					kill "$gw_pid" 2>/dev/null || true
-					sleep 2
-				else
-					# 按端口查找 gateway 进程
-					local gw_port_cur=$(json_get gateway.port)
-					gw_port_cur=${gw_port_cur:-18789}
-					local gw_pid2=$(get_pid_by_port "$gw_port_cur")
-					if [ -n "$gw_pid2" ]; then
-						kill "$gw_pid2" 2>/dev/null || true
-						sleep 2
-					fi
+				if ! /etc/init.d/openclaw stop gateway >/dev/null 2>&1; then
+					echo -e "  ${RED}无法停止网关，已取消重置。${NC}"
+					return 1
 				fi
 				echo -e "  ${GREEN}   Gateway 已停止${NC}"
 
@@ -2432,8 +2409,12 @@ advanced_menu() {
 								echo -e "  ${YELLOW}无效端口: 需在 1-65535 之间${NC}"
 							elif json_set "gateway.port" "$new_port"; then
 								# 仅在 JSON 写入成功后才同步 UCI，避免两边不一致
-								uci set openclaw.main.port="$new_port" 2>/dev/null
-								uci commit openclaw 2>/dev/null
+								if ! uci set openclaw.main.port="$new_port" 2>/dev/null || ! uci commit openclaw 2>/dev/null; then
+									uci revert openclaw.main.port 2>/dev/null || true
+									json_set "gateway.port" "$gw_port" || true
+									echo "UCI 保存失败，请检查原有设置。"
+									continue
+								fi
 								echo -e "  ${GREEN}✅ 端口已设置为 ${new_port}${NC}"
 								ask_restart
 							fi
@@ -2448,7 +2429,7 @@ advanced_menu() {
 				# 不被上游接受 (实测: gateway.bind: Invalid input)，
 				# 想监听所有接口应使用 custom + customBindHost。
 				echo -e "  ${CYAN}绑定地址选项:${NC}"
-				echo "    lan      - 仅 LAN 接口 (推荐)"
+				echo "    lan      - 监听所有 IPv4 接口，请检查防火墙访问范围"
 				echo "    loopback - 仅本机访问"
 				echo "    auto     - 自动选择"
 				echo "    custom   - 自定义地址 (可配合 0.0.0.0 监听所有接口)"
@@ -2460,13 +2441,26 @@ advanced_menu() {
 					if [ "$new_bind" = "all" ]; then
 						echo -e "  ${YELLOW}提示: OpenClaw 已不接受 all，已改用 custom + 0.0.0.0${NC}"
 						new_bind="custom"
-						json_set "gateway.customBindHost" "0.0.0.0" || true
+						json_set "gateway.customBindHost" "0.0.0.0" || continue
+					elif [ "$new_bind" = custom ]; then
+						local bind_host
+						bind_host=$(json_get gateway.customBindHost)
+						prompt_with_default "请输入监听 IPv4 地址" "${bind_host:-0.0.0.0}" bind_host
+						if ! "$NODE_BIN" -e 'process.exit(require("node:net").isIPv4(process.argv[1]) ? 0 : 1)' -- "$bind_host"; then
+							echo "请输入有效的 IPv4 地址，已保留原配置。"
+							continue
+						fi
+						json_set "gateway.customBindHost" "$bind_host" || continue
 					fi
 					case "$new_bind" in
 						auto|lan|loopback|custom|tailnet)
 							if json_set "gateway.bind" "$new_bind"; then
-								uci set openclaw.main.bind="$new_bind" 2>/dev/null
-								uci commit openclaw 2>/dev/null
+								if ! uci set openclaw.main.bind="$new_bind" 2>/dev/null || ! uci commit openclaw 2>/dev/null; then
+									uci revert openclaw.main.bind 2>/dev/null || true
+									json_set "gateway.bind" "$gw_bind" || true
+									echo "UCI 保存失败，请检查原有设置。"
+									continue
+								fi
 								echo -e "  ${GREEN}✅ 绑定地址已设置为 ${new_bind}${NC}"
 								ask_restart
 							fi

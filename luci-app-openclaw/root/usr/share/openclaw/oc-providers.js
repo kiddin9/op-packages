@@ -97,6 +97,18 @@ function loadCatalog() {
   if (!cat || cat.schema !== 1 || !Array.isArray(cat.providers) || !Array.isArray(cat.groups)) {
     throw new Error(`provider 目录格式不正确: ${CATALOG_FILE}`);
   }
+  // 只应用当前核心实测过的差异。锁定旧版本时保留原先的候选模型和默认值。
+  const version = installedOpenClawVersion();
+  for (const patch of cat.coreOverrides || []) {
+    if (!patch.versions.includes(version)) continue;
+    Object.assign(cat.models, patch.models);
+    for (const p of cat.providers) {
+      for (const method of p.methods) {
+        const ref = p.id + ':' + method.id;
+        if (Object.hasOwn(patch.defaults, ref)) method.defaultModel = patch.defaults[ref];
+      }
+    }
+  }
   catalogCache = cat;
   return cat;
 }
@@ -350,7 +362,12 @@ function pluginStatus(pkg) {
 /** 显式安装官方 provider 插件 (调用方负责先征得用户同意) */
 function installPlugin(pkg) {
   if (!/^@openclaw\/[a-z0-9-]+-provider$/.test(pkg)) return { ok: false, reason: `拒绝安装非官方 provider 插件: ${pkg}` };
-  const res = runOpenClaw(['plugins', 'install', pkg, '--accept-capabilities'], { timeout: T_PLUGIN });
+  // 新版把没有前缀的包名交给 ClawHub。官方 npm 包与核心同步发布，
+  // 直接取 latest 可能拉到要求更高版本核心的插件。
+  const version = installedOpenClawVersion();
+  if (!/^\d+\.\d+\.\d+$/.test(version || '')) return { ok: false, reason: '无法确定核心对应的官方插件版本，请核对已安装的 OpenClaw 版本' };
+  const spec = `npm:${pkg}@${version}`;
+  const res = runOpenClaw(['plugins', 'install', '--force', '--pin', spec, '--accept-capabilities'], { timeout: T_PLUGIN });
   if (res.status !== 0) return { ok: false, reason: failureReason(res) };
   return { ok: true };
 }
@@ -395,6 +412,7 @@ function applyApiKey(ref, key, opts = {}) {
   if (!k) return { ok: false, reason: 'API Key 为空或包含非法字符' };
   if (f.provider.plugin) {
     const ps = pluginStatus(f.provider.plugin);
+    if (ps.error) return { ok: false, reason: `无法确认插件状态: ${ps.error}` };
     if (!ps.installed && !opts.pluginConfirmed) {
       return { ok: false, reason: `需要先安装官方插件 ${f.provider.plugin}`, needPlugin: f.provider.plugin };
     }
@@ -425,6 +443,7 @@ function applyApiKey(ref, key, opts = {}) {
     if (res.status !== 0) return { ok: false, reason: failureReason(res) };
   }
   const fin = finalizeDefault(f.method.provider, prev, opts);
+  if (!fin.primary) notes.push('凭据已保存，尚未设置默认模型。请从模型列表中选择或手动输入模型 ID。');
   return { ok: true, provider: f.method.provider, primary: fin.primary, notes: [...notes, ...fin.notes] };
 }
 
@@ -631,7 +650,7 @@ function cacheFile(provider) {
 function readCache(provider) {
   try {
     const j = JSON.parse(fs.readFileSync(cacheFile(provider), 'utf8'));
-    if (j && Array.isArray(j.models)) return j;
+    if (j && j.version === installedOpenClawVersion() && Array.isArray(j.models)) return j;
   } catch {}
   return null;
 }

@@ -16,14 +16,14 @@
 set -e
 
 # ── Node.js 版本策略 ──
-# 24.22.2 (24 LTS) 同时满足 OpenClaw 2026.3.x ~ 2026.10.x 全部 engines.node，
+# 24.24.0 (24 LTS) 满足兼容矩阵里所有核心版本的 engines.node，
 # 因此升级时先换 Node、回滚到旧版 OpenClaw 时也无需降级 Node。
-NODE_VERSION_V2="24.22.2"
+NODE_VERSION_V2="24.24.0"
 # 默认使用 V2 版本 (可通过 NODE_VERSION 环境变量覆盖)
 NODE_VERSION="${NODE_VERSION:-${NODE_VERSION_V2}}"
 # 默认通道 (extended-stable) 的已验证版本，需与 openclaw-compat.json 保持一致 (测试会校验)
-OC_TESTED_VERSION="2026.9.36"
-# 已验证版本 engines.node 的最低要求。
+OC_TESTED_VERSION="2026.11.35"
+# 尚未安装时的保守下限，兼顾 2026.9.36 和 2026.10.9 的回滚需求。
 # 安装成功后还会从 package.json 再做一次强校验。
 OC_NODE_MIN_VERSION="${OC_NODE_MIN_VERSION:-24.22.1}"
 # 支持底线: 兼容矩阵内最低版本 (2026.9.1) 的要求，已安装包的 engines 不能把要求拉低到它以下
@@ -79,30 +79,6 @@ OPENCLAW_STATE_DIR="${OPENCLAW_STATE_DIR:-${OC_DATA}/.openclaw}"
 OPENCLAW_CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-${CONFIG_FILE}}"
 export OPENCLAW_STATE_DIR OPENCLAW_CONFIG_PATH NODE_BASE OC_GLOBAL OC_DATA CONFIG_FILE
 
-# ── OverlayFS 兼容性修复 ──
-# iStoreOS/OpenWrt 上 Docker 的 bind mount (/overlay/upper/opt/docker)
-# 会导致 OverlayFS 合并视图中 /opt 完全不可写 (mkdir 报 "Directory not empty")。
-# 解决方案: 将 /overlay/upper/opt bind mount 到 /opt，绕过 OverlayFS 冲突。
-# 注意: 仅当基础路径为 /opt 时才需要此修复
-_oc_fix_opt() {
-	# 如果基础路径不是 /opt，无需修复
-	[ "$OC_BASE_PATH" != "/opt" ] && return 0
-	# 如果 /opt 可正常写入，无需修复
-	if mkdir -p /opt/openclaw/.probe 2>/dev/null; then
-		rmdir /opt/openclaw/.probe 2>/dev/null
-		return 0
-	fi
-	# /opt 不可写且 overlay upper 层存在 — 执行 bind mount 修复
-	if [ -d /overlay/upper/opt ]; then
-		# 确保 upper 层有 openclaw 目录
-		mkdir -p /overlay/upper/opt/openclaw 2>/dev/null
-		# 绑定挂载 upper 层的 /opt 到合并视图的 /opt
-		mount --bind /overlay/upper/opt /opt 2>/dev/null && return 0
-	fi
-	return 1
-}
-_oc_fix_opt
-
 NODE_BIN="${NODE_BASE}/bin/node"
 NPM_BIN="${NODE_BASE}/bin/npm"
 PNPM_BIN="${OC_GLOBAL}/bin/pnpm"
@@ -130,6 +106,11 @@ NODE_MIRROR_CN="https://npmmirror.com/mirrors/node"
 NODE_MUSL_MIRROR="https://unofficial-builds.nodejs.org/download/release"
 # 项目自托管 musl Node.js 兜底资产
 NODE_SELF_HOST="https://github.com/10000ge10000/luci-app-openclaw/releases/download/node-bins"
+# 每次插件 Release 都上传 ARM64 归档和 .sha256。独立 node-bins 发布可能落后。
+OC_PLUGIN_RELEASE=$(cat /usr/share/openclaw/VERSION 2>/dev/null || true)
+if printf '%s\n' "$OC_PLUGIN_RELEASE" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+	NODE_SELF_HOST="https://github.com/10000ge10000/luci-app-openclaw/releases/download/v$OC_PLUGIN_RELEASE"
+fi
 
 OC_PACKAGE_CONTRACT="/usr/share/openclaw/openclaw-package-contract.js"
 if [ ! -f "$OC_PACKAGE_CONTRACT" ]; then
@@ -185,6 +166,24 @@ ensure_openclaw_user() {
 	echo 'openclaw:x:0:0:99999:7:::' >> /etc/shadow
 	echo "openclaw:x:${oc_gid}:" >> /etc/group
 	log_info "已创建 openclaw 系统用户 (uid=${oc_uid}, gid=${oc_gid})"
+}
+
+# 只限制需要下载整套核心的操作。预放置初始化、修 npm 和仅升级 LuCI 不受影响。
+# Kwrt x86_64 实测 2026.11.35 候选目录约 627 MiB，独立 npm 缓存约 309 MiB。
+# 这里检查可预知的最低空间，用户数据的备份大小和附加插件还可能增加占用。
+oc_check_core_space() {
+	local need_mb="$1" path="$OC_INSTALL_PATH" free_kb
+	if command -v oc_find_existing_path >/dev/null 2>&1; then
+		path=$(oc_find_existing_path "$path")
+	fi
+	free_kb=$(df -Pk "$path" 2>/dev/null | awk 'END {if ($4 ~ /^[0-9]+$/) print $4}')
+	case "$free_kb" in
+		''|*[!0-9]*) log_warn "无法读取 $path 可用空间，请确认安装分区容量"; return 0 ;;
+	esac
+	if [ "$((free_kb / 1024))" -lt "$need_mb" ]; then
+		log_error "$path 可用 $((free_kb / 1024)) MiB，本次操作至少需要 ${need_mb} MiB。请先释放空间或使用更大的存储。"
+		return 1
+	fi
 }
 
 probe_install_root() {
@@ -402,7 +401,7 @@ verify_node_tarball() {
 	actual=$(oc_sum256 "$file") || { log_error "无可用 sha256 工具，无法校验文件哈希"; return 1; }
 
 	local expected=""
-	if [ "${mirror_url#*node-bins}" != "$mirror_url" ]; then
+	if [ "${mirror_url#"$NODE_SELF_HOST"/}" != "$mirror_url" ]; then
 		# 自托管 Release 资产: 下载 .sha256 边车文件
 		local fetch_sidecar=0
 		if command -v curl >/dev/null 2>&1; then
@@ -634,8 +633,12 @@ download_node() {
 
 		# x64 与 arm64 musl 均优先官方/社区 unofficial-builds，其次 npmmirror，最后 fallback 到项目自托管资产
 		mirror_list="${NODE_MUSL_MIRROR}/v${node_ver}/${musl_tarball}"
+		# 官方 x64 musl 包与社区版是不同构建，各自按同源清单校验。
+		[ "$node_arch" != linux-x64 ] || mirror_list="$mirror_list ${NODE_MIRROR:-https://nodejs.org/dist}/v${node_ver}/${musl_tarball}"
 		mirror_list="$mirror_list ${NODE_MIRROR_CN}/v${node_ver}/${musl_tarball}"
-		mirror_list="$mirror_list ${NODE_SELF_HOST}/${musl_tarball}"
+		if [ "$node_arch" = linux-arm64 ]; then
+			mirror_list="$mirror_list ${NODE_SELF_HOST}/${musl_tarball}"
+		fi
 	else
 		echo ""
 		echo "=== 下载 Node.js v${node_ver} (${node_arch}, glibc) ==="
@@ -705,71 +708,74 @@ download_node() {
 		return 1 2>/dev/null || exit 1
 	fi
 
-	# 解压
-	echo "  正在解压到 ${NODE_BASE}..."
-	# 先解压到临时目录并确认完整，再替换 NODE_BASE。
-	# 这样即使 tar/xz 缺失或压缩包损坏，也不会删除已有 Node.js。
-	local tmp_extract="${dl_tmp_dir}/extract"
-	rm -rf "$tmp_extract" 2>/dev/null
-	ensure_mkdir "$tmp_extract"
-	if ! tar xf "$tmp_file" -C "$tmp_extract" 2>/dev/null; then
-		log_error "Node.js 解压失败，请确认已安装 GNU tar（opkg install tar）且下载文件完整"
-		rm -rf "$dl_tmp_dir" 2>/dev/null || true
-		return 1 2>/dev/null || exit 1
-	fi
-	# 找顶层目录 (node-vX.X.X-linux-xxx)
-	local top_dir
-	top_dir=$(ls "$tmp_extract" 2>/dev/null | head -1)
-	if [ -z "$top_dir" ] || [ ! -d "$tmp_extract/$top_dir" ]; then
-		log_error "解压后未找到顶层目录，安装失败"
-		rm -rf "$dl_tmp_dir" 2>/dev/null || true
-		return 1 2>/dev/null || exit 1
-	fi
-
-	# 校验解压出的产物名称是否与请求版本及架构精确一致
-	local expected_top="node-v${node_ver}-${node_arch}"
-	[ "$libc_type" = "musl" ] && expected_top="node-v${node_ver}-${node_arch}-musl"
-	if [ "$top_dir" != "$expected_top" ]; then
-		log_error "构建产物顶层目录名称不符: 期望 ${expected_top}, 实际 ${top_dir}"
-		rm -rf "$dl_tmp_dir" 2>/dev/null || true
-		return 1 2>/dev/null || exit 1
-	fi
-
-	# OverlayFS 兼容: rm -rf 后可能因 whiteout 导致 mkdir 失败
-	# 只有在临时目录已解压成功后才替换正式 Node 目录。
-	rm -rf "$NODE_BASE" 2>/dev/null
-	if [ -d /overlay/upper ]; then
-		rm -rf "/overlay/upper${NODE_BASE}" 2>/dev/null
-	fi
-	ensure_mkdir "$NODE_BASE"
-	cp -a "$tmp_extract/$top_dir/." "$NODE_BASE/"
+	# 先解压到临时目录并确认完整，再替换 NODE_BASE。候选目录和正式目录
+	# 必须在同一文件系统，避免跨设备复制失败时伤到仍可使用的运行时。
+	local rc=0
+	oc_install_node_archive "$tmp_file" "$node_ver" "$node_arch" "$libc_type" || rc=$?
 	rm -rf "$dl_tmp_dir" 2>/dev/null || true
-
-	# 验证
-	if [ -x "$NODE_BIN" ]; then
-		local installed_ver
-		installed_ver=$("$NODE_BIN" --version 2>/dev/null | sed 's/^v//' || echo "unknown")
-		if [ "$installed_ver" != "$node_ver" ]; then
-			log_error "Node.js 安装版本不匹配: 期望 v${node_ver}, 实际 v${installed_ver}"
-			return 1 2>/dev/null || exit 1
-		fi
-
-		local installed_arch
-		installed_arch=$("$NODE_BIN" -p "process.arch" 2>/dev/null || echo "unknown")
-		local expected_arch="x64"
-		[ "$node_arch" = "linux-arm64" ] && expected_arch="arm64"
-		if [ "$installed_arch" != "$expected_arch" ]; then
-			log_error "Node.js 架构不匹配: 期望 ${expected_arch}, 实际 ${installed_arch}"
-			return 1 2>/dev/null || exit 1
-		fi
-
-		log_info "Node.js v${installed_ver} (${installed_arch}) 安装成功"
-		assert_node_runtime
-	else
-		log_error "Node.js 安装验证失败: ${NODE_BIN} 不可执行"
-		return 1 2>/dev/null || exit 1
-	fi
+	return "$rc"
 }
+
+oc_install_node_archive() (
+	local archive="$1" version="$2" arch="$3" libc="$4"
+	local parent="${NODE_BASE%/*}" stage candidate expected_arch="x64" ready=0
+	if [ -L "$NODE_BASE" ]; then
+		log_error "Node 目录为符号链接，已取消自动替换，请核对实际安装路径"
+		exit 1
+	fi
+	ensure_mkdir "$parent" || exit 1
+	stage=$(mktemp -d "$parent/.node-stage.XXXXXX") || { log_error "无法创建 Node 临时目录，请检查空间和权限"; exit 1; }
+	# 如果第二次改名失败或收到终止信号，优先恢复原目录。恢复失败时保留原件。
+	trap '
+		rc=$?
+		if [ "$ready" != 1 ] && [ -d "$stage/previous" ]; then
+			if [ -e "$NODE_BASE" ] || ! mv "$stage/previous" "$NODE_BASE"; then
+				log_error "无法自动恢复，旧 Node.js 保留于 $stage/previous"
+				exit 1
+			fi
+		fi
+		rm -rf "$stage" 2>/dev/null || true
+		exit "$rc"
+	' EXIT
+	trap 'exit 1' INT TERM HUP
+	candidate="$stage/node-v$version-$arch"
+	[ "$libc" != musl ] || candidate="$candidate-musl"
+	[ "$arch" != linux-arm64 ] || expected_arch=arm64
+	echo "  正在安装分区校验 Node.js 候选运行时..."
+	if ! tar xf "$archive" -C "$stage" 2>/dev/null; then
+		log_error "解压失败，原运行时未改动。请检查剩余空间、GNU tar 和 xz"
+		exit 1
+	fi
+	if [ ! -x "$candidate/bin/node" ] || [ -L "$candidate" ]; then
+		log_error "未找到与目标平台匹配的 Node.js 运行时"
+		exit 1
+	fi
+	(
+		NODE_BASE="$candidate"
+		NODE_BIN="$candidate/bin/node"
+		NPM_BIN="$candidate/bin/npm"
+		export PATH="$candidate/bin:$PATH" NODE_ICU_DATA="$candidate/share/icu"
+		if [ "$("$NODE_BIN" --version 2>/dev/null)" != "v$version" ]; then
+			log_error "Node.js 版本不符或无法执行，期望 v$version，请检查依赖与分区执行权限"
+			exit 1
+		fi
+		if [ "$("$NODE_BIN" -p process.arch 2>/dev/null)" != "$expected_arch" ]; then
+			log_error "Node.js 架构不匹配，期望 $expected_arch"
+			exit 1
+		fi
+		assert_node_runtime || exit 1
+		if ! npm_selfcheck; then
+			log_error "新运行时的 npm 自检失败，已保留原版本"
+			exit 1
+		fi
+	) || exit 1
+	if [ -e "$NODE_BASE" ]; then
+		mv "$NODE_BASE" "$stage/previous" || { log_error "无法移动旧 Node.js 目录"; exit 1; }
+	fi
+	mv "$candidate" "$NODE_BASE" || { log_error "无法切换至新 Node.js，正在恢复原版本"; exit 1; }
+	ready=1
+	log_info "Node.js v$version ($expected_arch) 安装成功"
+)
 
 install_pnpm() {
 	echo ""
@@ -793,6 +799,28 @@ install_pnpm() {
 	else
 		log_warn "pnpm 安装失败, 将使用 npm 作为回退"
 	fi
+}
+
+# /tmp 在 OpenWrt 上通常是 tmpfs。预检只读取 npm 清单和两份获准的
+# lifecycle 脚本，避免 npm 安装前在内存里额外展开整套核心。
+oc_stage_manifest() {
+	local archive="$1" dest="$2" rel
+	mkdir -p "$dest/package/scripts" || return 1
+	set -- package/package.json
+	if [ "${OC_TARGET_VERIFIED:-}" != verified ]; then
+		# 用户明确选择的未验证版本可以不含 lifecycle 脚本。
+		tar -tzf "$archive" > "$dest/entries" 2>/dev/null || return 1
+	fi
+	for rel in package/scripts/preinstall-package-manager-warning.mjs package/scripts/postinstall-bundled-plugins.mjs; do
+		if [ "${OC_TARGET_VERIFIED:-}" = verified ] || grep -Fxq "$rel" "$dest/entries"; then
+			set -- "$@" "$rel"
+		fi
+	done
+	rm -f "$dest/entries"
+	tar -xzf "$archive" --no-same-owner -C "$dest" -- "$@" 2>/dev/null || return 1
+	for rel in "$@"; do
+		[ -f "$dest/$rel" ] && [ ! -L "$dest/$rel" ] || return 1
+	done
 }
 
 validate_openclaw_manifest() {
@@ -934,8 +962,7 @@ install_openclaw() {
 	# 检查 git 是否可用 (openclaw 部分依赖可能使用 git:// 协议)
 	if ! command -v git >/dev/null 2>&1; then
 		log_warn "未检测到 git，正在尝试安装..."
-		opkg update >/dev/null 2>&1
-		opkg install git git-http 2>&1 | tail -3 || true
+		( . /usr/libexec/openclaw-packages.sh && oc_install_packages git git-http ) 2>&1 | tail -5 || true
 		if command -v git >/dev/null 2>&1; then
 			log_info "git 安装成功"
 		else
@@ -996,7 +1023,7 @@ install_openclaw() {
 
 	local unpack_dir="${stage_dir}/unpacked"
 	ensure_mkdir "$unpack_dir"
-	if ! tar xzf "$tarball" -C "$unpack_dir" 2>/dev/null; then
+	if ! oc_stage_manifest "$tarball" "$unpack_dir"; then
 		log_error "解压预检 tarball 失败: $tarball"
 		rm -rf "$stage_dir" 2>/dev/null || true
 		OC_STAGE_DIR=""
@@ -1004,17 +1031,6 @@ install_openclaw() {
 	fi
 
 	local staged_pkg_dir="${unpack_dir}/package"
-	if [ ! -f "${staged_pkg_dir}/package.json" ]; then
-		staged_pkg_dir=$(find "$unpack_dir" -maxdepth 2 -name "package.json" 2>/dev/null | head -1)
-		[ -n "$staged_pkg_dir" ] && staged_pkg_dir=$(dirname "$staged_pkg_dir")
-	fi
-	if [ -z "$staged_pkg_dir" ] || [ ! -f "${staged_pkg_dir}/package.json" ]; then
-		log_error "预检解包产物中未找到 package.json"
-		rm -rf "$stage_dir" 2>/dev/null || true
-		OC_STAGE_DIR=""
-		exit 1
-	fi
-
 	echo "  正在执行解包清单与运行时预检 (零执行静态预检)..."
 	if ! validate_openclaw_manifest "$staged_pkg_dir" "$target_ver"; then
 		log_error "OpenClaw 预检校验失败，终止安装 (未修改现有安装)"
@@ -1140,7 +1156,7 @@ install_openclaw() {
 	oc_found=$(find_oc_entry)
 	local oc_ver=""
 	if [ -n "$oc_found" ]; then
-		oc_ver=$("$NODE_BIN" "$oc_found" --version 2>/dev/null | tr -d '[:space:]')
+		oc_ver=$(oc_cli_version "$NODE_BIN" "$oc_found" || true)
 	fi
 	if [ -n "$oc_ver" ]; then
 		log_info "OpenClaw v${oc_ver} 安装成功"
@@ -1264,6 +1280,7 @@ do_setup() {
 	echo "  数据路径:   ${OC_DATA}"
 	echo ""
 
+	oc_check_core_space 2048 || exit 1
 	ensure_openclaw_user
 	probe_install_root
 	if [ -e "$OC_INSTALL_PATH" ]; then
@@ -1314,7 +1331,7 @@ do_check() {
 	local oc_entry=""
 	oc_entry=$(find_oc_entry)
 	if [ -n "$oc_entry" ] && [ -x "$NODE_BIN" ]; then
-		echo "  OpenClaw: v$($NODE_BIN $oc_entry --version 2>/dev/null | tr -d '[:space:]')"
+		echo "  OpenClaw: v$(oc_installed_version "$NODE_BIN" "$oc_entry" || echo 未知)"
 	else
 		echo "  OpenClaw: 未安装"
 	fi
@@ -1428,7 +1445,7 @@ upgrade_openclaw() {
 	local target_pkg="openclaw@${OC_TARGET_VER}"
 	echo "目标版本: ${target_ver}"
 
-	# 先把 Node.js 升级到推荐版本 (2026.9.34+ 要求 >= 24.22.1)。
+	# 先把 Node.js 升级到推荐版本，确保新旧核心均可运行。
 	# 推荐的 24.x 同时满足旧版 OpenClaw 的 engines，后续步骤失败或显式回滚时旧版本仍可运行；
 	# download_node 只在新运行时完整解压并通过校验后才替换旧目录。
 	local node_rc=0
@@ -1489,7 +1506,7 @@ upgrade_openclaw() {
 
 	local unpack_dir="${stage_dir}/unpacked"
 	ensure_mkdir "$unpack_dir"
-	if ! tar xzf "$tarball" -C "$unpack_dir" 2>/dev/null; then
+	if ! oc_stage_manifest "$tarball" "$unpack_dir"; then
 		log_error "解压预检 tarball 失败: $tarball"
 		rm -rf "$stage_dir" 2>/dev/null || true
 		OC_STAGE_DIR=""
@@ -1499,19 +1516,6 @@ upgrade_openclaw() {
 	fi
 
 	local staged_pkg_dir="${unpack_dir}/package"
-	if [ ! -f "${staged_pkg_dir}/package.json" ]; then
-		staged_pkg_dir=$(find "$unpack_dir" -maxdepth 2 -name "package.json" 2>/dev/null | head -1)
-		[ -n "$staged_pkg_dir" ] && staged_pkg_dir=$(dirname "$staged_pkg_dir")
-	fi
-	if [ -z "$staged_pkg_dir" ] || [ ! -f "${staged_pkg_dir}/package.json" ]; then
-		log_error "预检解包产物中未找到 package.json"
-		rm -rf "$stage_dir" 2>/dev/null || true
-		OC_STAGE_DIR=""
-		rep_result="failed"
-		print_upgrade_report
-		exit 1
-	fi
-
 	echo "  正在执行解包清单与运行时预检 (零执行静态预检)..."
 	local manifest_rc=0
 	if ! validate_openclaw_manifest "$staged_pkg_dir" "$target_ver"; then
@@ -1879,7 +1883,7 @@ upgrade_openclaw() {
 		[ -z "$new_ver" ] && new_ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$final_pkg_dir/package.json" 2>/dev/null | head -1)
 	fi
 	if [ -z "$new_ver" ] && [ -n "$final_installed_entry" ]; then
-		new_ver=$("$NODE_BIN" "$final_installed_entry" --version 2>/dev/null | tr -d '[:space:]' || true)
+		new_ver=$(oc_cli_version "$NODE_BIN" "$final_installed_entry" || true)
 	fi
 
 	rep_result="success"
@@ -1905,6 +1909,7 @@ upgrade_openclaw() {
 }
 
 do_upgrade() {
+	oc_check_core_space 1024 || exit 1
 	upgrade_openclaw "$@"
 }
 
@@ -2076,7 +2081,7 @@ do_setup_offline() {
 				log_error "OpenClaw 离线包契约校验或 lifecycle 脚本执行失败"
 				exit 1
 			fi
-			local oc_ver=$("$NODE_BIN" "$oc_entry" --version 2>/dev/null | tr -d '[:space:]')
+			local oc_ver=$(oc_cli_version "$NODE_BIN" "$oc_entry" || true)
 			if ! install_openclaw_cli_wrapper; then
 				log_error "OpenClaw CLI wrapper 安装失败"
 				exit 1
@@ -2104,6 +2109,9 @@ do_setup_offline() {
 }
 
 # ── 主入口 ──
+case "${1:-}" in
+	setup|setup-offline|upgrade|node) _oc_fix_opt || exit 1 ;;
+esac
 case "${1:-}" in
 	setup)
 		oc_run_with_npm_cache_cleanup do_setup

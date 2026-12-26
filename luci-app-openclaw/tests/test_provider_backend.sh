@@ -220,7 +220,7 @@ log_assert "!calls.some((c) => c.argv[0] === 'plugins' && c.argv[1] === 'install
 log_reset
 run "$KEY" apply-key "$PLUGIN_REF" --install-plugin --keep-default
 [ "$RC" -eq 0 ] || { cat "$OUT" >&2; fail "apply-key with confirmed plugin install should succeed"; }
-log_assert "calls.some((c) => c.argv.join(' ') === 'plugins install @openclaw/zai-provider --accept-capabilities')" \
+log_assert "calls.some((c) => c.argv.join(' ') === 'plugins install --force --pin npm:@openclaw/zai-provider@2026.9.36 --accept-capabilities')" \
 	"confirmed install must install exactly the catalog package"
 no_key_in_argv "plugin flow"
 # 插件已装 (按 id 匹配，name 为显示名) 时不再重复安装
@@ -313,6 +313,28 @@ set +e
 set -e
 out_has "DISCOVERY	cache	auth-rejected" "failed discovery must fall back to cache and report the auth rejection"
 out_has "M	live-model-a	cache" "cached models must be offered when discovery fails"
+
+# 锁定旧核心须保留旧默认值。升级后不能把旧核心查询出的缓存当作新模型。
+for ver in 2026.11.35 2026.12.21; do
+	printf '{"name":"openclaw","version":"%s"}\n' "$ver" > "$WORK/oc/package.json"
+	( MOCK_DISCOVERY=fail ocp models "$BUILTIN_REF" --discover </dev/null ) >"$OUT" 2>&1
+	out_has "DISCOVERY	none	auth-rejected" "不应重用旧核心模型列表"
+	run - models anthropic:api
+	out_has "DEFAULT	claude-opus-5-6" "新版 Claude 默认模型"
+	run - models google:api
+	out_has "DEFAULT	gemini-4-carbon" "新版 Gemini 默认模型"
+	run - models vercel-ai-gateway:api
+	out_lacks "claude-opus-4.6" "Vercel 不会自动设置模型"
+	run - models zai-coding:cn
+	if [ "$ver" = 2026.12.21 ]; then
+		out_has "DEFAULT	glm-5.4" "最新通道 GLM Coding Plan"
+	else
+		out_has "DEFAULT	glm-5.3" "长期通道 GLM Coding Plan"
+	fi
+done
+printf '{"name":"openclaw","version":"2026.9.36"}\n' > "$WORK/oc/package.json"
+run - models anthropic:api
+out_has "DEFAULT	claude-opus-5-5" "锁定旧版的默认值"
 
 rm -rf "$WORK/cache"
 set +e

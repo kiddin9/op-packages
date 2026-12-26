@@ -28,7 +28,8 @@
 //     tool       restarts the Wi-Fi, blinks or switches this router's lights, or returns the
 //                last lines of its log
 //     backup     the settings of this router in one file, for the person who asks: with the Wi-Fi
-//                passwords, but without its own sign-ins and private keys
+//                passwords and what else /etc/config has (a VPN's key, an Internet password), but
+//                without this router's own sign-ins and the files with private keys
 //     update     what is known about new versions of UniWRT and OpenWrt; looks again, or lets
 //                UniWRT's own updater (/usr/libexec/uniwrt-ota) install the new UniWRT
 //   for the person signed in to LuCI:
@@ -248,7 +249,8 @@ function home_state() {
 	let p = popen(NFT + ' list chain bridge unisense_home forward 2>/dev/null', 'r'), rules = p?.read('all') ?? '';
 	p?.close();
 	let error = trim(readfile(GUEST_RUN + '/home.error', 16) ?? '') || (index(rules, 'goto home_out') >= 0 && index(rules, 'goto home_in') >= 0 ? '' : 'rules');
-	return { ok: !error, error, inet: s.inet == '1', who: s.who == 'some' ? 'some' : 'all', macs: filter(type(s.mac) == 'array' ? s.mac : [], mac_of) };
+	let need = error == 'rules' ? trim(readfile(GUEST_RUN + '/home.need', 32) ?? '') : '';      // the package that is missing
+	return { ok: !error, error, inet: s.inet == '1', who: s.who == 'some' ? 'some' : 'all', macs: filter(type(s.mac) == 'array' ? s.mac : [], mac_of), ...(length(need) ? { need } : {}) };
 }
 function is_home(dev) { return substr(dev ?? '', 0, length(HOME_DEV)) == HOME_DEV; }
 
@@ -550,6 +552,7 @@ function op_error(d, op, say) {
 	}
 	let guest = add ? op.guest === true : net.guest, home = has('home') ? op.home : !add && net.home, turn = has('home') && op.home != (net?.home ?? false);
 	if (home && (turn || op.on === true) && !d.home?.ok) return 'home';
+	if (!add && guest && op.on === true && (!d.guest || d.guest.error == 'rules')) return 'guest';
 	if (turn && !add && (guest || net.lan != d.at)) return 'home-lan';     // it is on a network of its own already
 	if ((guest || home) && has('lan')) return 'lan';
 	if (has('ssid') && !good_ssid(op.ssid)) return 'ssid';
@@ -562,6 +565,8 @@ function op_error(d, op, say) {
 	if (on?.band == '6' && has('security') && sec != 'wpa3' && sec != 'owe') return '6ghz';
 	if (has('key') && !good_key(op.key)) return 'key';
 	if (locked && has('security') && !has('key') && !net?.has_key) return 'key';
+	// 64 digits are the key itself, not a password. WPA3 needs a password: nobody could connect
+	if ((has('security') || has('key')) && (sec == 'mixed' || sec == 'wpa3') && whole(op.key ?? (net ? c.get('wireless', id, 'key') : null) ?? '', /^[0-9A-Fa-f]{64}$/)) return 'key';
 	if (!say) return null;
 
 	if (add) {
@@ -605,9 +610,11 @@ function op_error(d, op, say) {
 // restarted, or this account removed, meanwhile. Whoever renames the copy first decides.
 function restore(token, wait) {
 	let f = UNDO + '/wireless.' + token;     // hexadecimal, made here or checked
+	// sync: a file that is renamed before it is on the flash is an empty one after a power cut. And a
+	// smart-home Wi-Fi that comes back needs its rules before it is on the air
 	return `${wait ? 'sleep ' + wait + '; ' : ''}mv ${f} ${f}.go 2>/dev/null && cp ${f}.go /etc/wireless.unisense && chmod 600 /etc/wireless.unisense` +
-		` && mv /etc/wireless.unisense ${WIRELESS} && rm -f ${f}.go ${BOOT} ${BOOT_COPY} && echo ${token} > ${UNDO}/undone` +
-		` && { logger -t unisense "put the Wi-Fi settings from before the last change back"; ${WIFI} reload; }`;
+		` && { sync; mv /etc/wireless.unisense ${WIRELESS}; } && { sync; rm -f ${BOOT} ${BOOT_COPY}; echo ${token} > ${UNDO}/undone; }` +
+		` && { logger -t unisense "put the Wi-Fi settings from before the last change back"; ! grep -qE "ifname +'?${HOME_DEV}" ${WIRELESS} || ${GUEST} start; rm -f ${f}.go; ${WIFI} reload; }`;
 }
 
 function forget_boot() { unlink(BOOT); unlink(BOOT_COPY); }
@@ -616,7 +623,7 @@ function keep_for_boot(before) {
 	mkdir('/etc/uci-defaults', 0o755);
 	return writefile(BOOT_COPY + '.new', before) == length(before) && chmod(BOOT_COPY + '.new', 0o600) && rename(BOOT_COPY + '.new', BOOT_COPY) &&
 		writefile(BOOT, `# made by UniSense: this router was switched off before a Wi-Fi change was confirmed\n` +
-			`[ ! -s ${BOOT_COPY} ] || { mv ${BOOT_COPY} ${WIRELESS}; logger -t unisense "started before a Wi-Fi change was confirmed: put the settings from before it back"; }\n:\n`) != null;
+			`[ ! -s ${BOOT_COPY} ] || { mv ${BOOT_COPY} ${WIRELESS}; ( echo "unisense: started before a Wi-Fi change was confirmed: put the settings from before it back" > /dev/kmsg ) 2>/dev/null; }\n:\n`) != null;
 }
 
 function detached(cmd) { return system('(' + cmd + ') </dev/null >/dev/null 2>&1 &') == 0; }
@@ -664,7 +671,7 @@ function wifi_set(req) {
 		detached(restore(token, 0));
 		return { v: PROTO, error: 'no-save' };
 	}
-	detached(`sleep 1; ${WIFI} reload`);       // after this answer is out
+	detached(`sync; sleep 1; ${WIFI} reload`);       // after this answer is out, and with the way back on the flash
 	return { v: PROTO, ok: true, token, undo: secs };
 }
 
@@ -696,6 +703,7 @@ function guest(req) {
 	if (type(a.on) != 'bool' || type(dns) != 'string' || type(rate) != 'int' || rate < 0 || rate > 1000) return { v: PROTO, error: 'bad' };
 	if (length(dns) && !(whole(dns, /^[0-9.]{7,15}$/) && length(iptoarr(dns)) == 4)) return { v: PROTO, error: 'bad' };
 	if (!features().guest) return { v: PROTO, error: 'no-guest' };
+	if (!a.on && pending()) return { v: PROTO, error: 'busy' };        // a Wi-Fi deleted just now may come back
 	if (!a.on && length(filter(config().nets, (n) => n.guest))) return { v: PROTO, error: 'in-use' };
 	// in the background: it reloads the network, and rpcd must not wait for that
 	return detached(a.on ? `${GUEST} create ${length(dns) ? dns : '-'} ${rate}` : `${GUEST} remove`) ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
@@ -710,6 +718,7 @@ function home(req) {
 	if (length(filter(macs, (m) => !m))) return { v: PROTO, error: 'bad' };
 	if (!features().home) return { v: PROTO, error: 'no-guest' };
 	if (!a.on) {
+		if (pending()) return { v: PROTO, error: 'busy' };          // the same: it would be back without its rules
 		if (length(filter(config().nets, (n) => n.home))) return { v: PROTO, error: 'in-use' };
 		return detached(`${GUEST} unhome`) ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
 	}
@@ -779,7 +788,7 @@ function kick(req) {
 const REPORT = /^([0-9a-f]{2}){13,128}$/;
 function roam(req) {
 	if (!may_manage(req)) return DENIED;
-	let a = req.args ?? {}, what = a.what, lists = a.lists ?? {}, u = bus(), n = 0, v = 0, own = [];
+	let a = req.args ?? {}, what = a.what, lists = a.lists ?? {}, u = bus(), n = 0, v = 0, own = [], start = time();
 	let done = (r) => { u?.disconnect(); return { v: PROTO, ...r }; };
 	if (index([ 'own', 'set', 'off' ], what) < 0 || type(lists) != 'object' || length(lists) > 32) return done({ error: 'bad' });
 	// these look after it themselves, and would take turns with UniSense in overwriting the list
@@ -789,6 +798,7 @@ function roam(req) {
 			if (type(list) != 'array' || length(list) > 32 || filter(list, (x) => type(x) != 'array' || length(x) != 2 || !device_mac(x[0]) || type(x[1]) != 'string' || !whole(x[1], REPORT) ||
 			    substr(x[1], 0, 12) != replace(mac_of(x[0]), /:/g, ''))[0]) return done({ error: 'bad' });
 	for (let obj in access_points(u)) {
+		if (time() - start > 3) break;                // hostapd hangs: all of LuCI waits for this. UniSense asks again
 		let dev = substr(obj, 8), more = !!u.list(obj)?.[0]?.bss_transition_request;
 		if (what == 'own') {
 			let r = u.call(obj, 'rrm_nr_get_own')?.value, m = device_mac(r?.[0]), hexa = lc(r?.[2] ?? '');
@@ -841,15 +851,17 @@ function tool(req) {
 }
 
 // what "sysupgrade" would keep, but for what lets somebody in: passwords of this router's accounts, this
-// account, and private keys. Put back over a router that has its own, those stay as they are
-const SECRETS = '^/etc/(shadow|shadow-|passwd-|config/rpcd|config/luci-opkg|unisense-undo.*|uci-defaults/.*unisense.*|dropbear/.*host_key.*|ssh/ssh_host.*|uhttpd\\.(key|crt)|ssl/private/.*|acme/.*)$|\\.(key|p12|pfx)$';
+// account, and files with private keys, by their names and by what is in them. Put back over a router that
+// has its own, those stay as they are. What /etc/config itself has stays in, or it would be no backup
+const SECRETS = '^/etc/(shadow|shadow-|passwd-|config/rpcd.*|config/luci-opkg|unisense-undo.*|uci-defaults/00-unisense-undo|dropbear/.*host_key.*|ssh/ssh_host.*|uhttpd\\.(key|crt)|ssl/private/.*|acme/.*)$|\\.(key|p12|pfx)$|/\\.ssh/id_';
 function backup(req) {
 	if (!may_manage(req)) return DENIED;
 	if (pending()) return { v: PROTO, error: 'busy' };
 	if (!stat(SYSUPGRADE)) return { v: PROTO, error: 'no-backup' };
 	let list = DIR + '/backup';
 	mkdir(DIR, 0o700);
-	system(`(${SYSUPGRADE} -l | grep '^/' | grep -vE '${SECRETS}' | sort -u) > ${list} 2>/dev/null`);
+	system(`(${SYSUPGRADE} -l | grep '^/' | grep -vE '${SECRETS}' | sort -u | while IFS= read -r f; do ` +
+		`case "$f" in /etc/config/*) ;; *) ! grep -qs -e '-----BEGIN .*PRIVATE KEY' "$f" || continue ;; esac; printf '%s\\n' "$f"; done) > ${list} 2>/dev/null`);
 	let files = filter(split(readfile(list, 262144) ?? '', '\n'), length), p = length(files) ? popen(`tar -C / -czf - -T ${list} 2>/dev/null`, 'r') : null, data = p?.read(MAX_BACKUP + 1) ?? '';
 	let rc = p?.close();
 	unlink(list);

@@ -1,6 +1,7 @@
 -- luci-app-openclaw — LuCI Controller
 module("luci.controller.openclaw", package.seeall)
 
+local jobs = require "openclaw.jobs"
 local paths_ok, oc_paths = pcall(require, "openclaw.paths")
 local devices_ok, oc_devices = pcall(require, "openclaw.devices")
 local backup_ok, oc_backup = pcall(require, "openclaw.backup")
@@ -17,17 +18,8 @@ local function normalize_install_base(value)
 	if paths_ok and oc_paths.normalize_install_path then
 		return oc_paths.normalize_install_path(value)
 	end
-	local raw = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("/+$", "")
-	if raw == "" then raw = "/opt" end
-	if raw:sub(1, 1) ~= "/" then return nil end
-	if raw:match("[%s'\"`$;&|<>()]") then return nil end
-	local unsafe = { "proc", "sys", "dev", "tmp", "var", "etc", "usr", "bin", "sbin", "lib", "rom", "overlay" }
-	if raw == "/" then return nil end
-	for _, name in ipairs(unsafe) do
-		if raw == "/" .. name or raw:match("^/" .. name .. "/") then return nil end
-	end
-	if raw:match("/openclaw$") then raw = raw:gsub("/openclaw$", "") end
-	return raw ~= "" and raw or nil
+	-- 模块缺失时不能用另一套规则处理传入的安装或卸载路径。
+	return nil
 end
 
 local function get_path_info(input)
@@ -52,9 +44,7 @@ local function is_safe_openclaw_root(value)
 	if paths_ok and oc_paths.is_safe_openclaw_root then
 		return oc_paths.is_safe_openclaw_root(value)
 	end
-	-- 与 luasrc/openclaw/paths.lua 的白名单保持一致（此处仅作模块加载失败时的兜底）
-	if value == "/openclaw" or value == "/opt/openclaw" or value == "/overlay/upper/opt/openclaw" then return true end
-	return value:match("^/mnt/[^/]+/openclaw$") ~= nil or value:match("^/media/[^/]+/openclaw$") ~= nil or value:match("^/srv/[^/]+/openclaw$") ~= nil
+	return false
 end
 
 local function compare_versions(a, b)
@@ -268,7 +258,7 @@ local function wechat_openclaw_plugin_install_cmd(install_path, oc_entry, log_fi
 		"OPENCLAW_SUPERVISOR_MODE=external OPENCLAW_SERVICE_REPAIR_POLICY=external " ..
 		"NODE_ICU_DATA=" .. install_path .. "/node/share/icu NPM_CONFIG_CACHE=$OC_WECHAT_DATA/.npm npm_config_cache=$OC_WECHAT_DATA/.npm TMPDIR=$OC_WECHAT_DATA/.tmp " ..
 		"PATH=" .. install_path .. "/node/bin:" .. install_path .. "/global/bin:$PATH " ..
-		"\"$OC_WECHAT_NODE\" \"$OC_WECHAT_ENTRY\" plugins install --force --pin @tencent-weixin/openclaw-weixin@2.4.10' >> " .. shellquote(log_file) .. " 2>&1; " ..
+		"\"$OC_WECHAT_NODE\" \"$OC_WECHAT_ENTRY\" plugins install --force --pin npm:@tencent-weixin/openclaw-weixin@2.4.10' >> " .. shellquote(log_file) .. " 2>&1; " ..
 		"RC=$?; echo $RC > " .. shellquote(exit_file) .. "; " ..
 		"if [ $RC -eq 0 ]; then echo '✅ OpenClaw 插件索引注册完成' >> " .. shellquote(log_file) .. "; else echo '❌ OpenClaw 插件安装失败 (exit: '$RC')' >> " .. shellquote(log_file) .. "; fi; "
 end
@@ -297,9 +287,9 @@ local function wechat_finalize_plugin_registry_cmd(install_path, oc_entry, log_f
 		"if [ $FINAL_RC -eq 0 ]; then " ..
 		"echo '正在验证微信插件运行时状态 (plugins inspect openclaw-weixin --runtime --json)...' >> " .. shellquote(log_file) .. "; " ..
 		"_OC_WECHAT_INSPECT=/tmp/openclaw-wechat-inspect-$$.log; " ..
-		"_oc_as_openclaw '" .. cli .. " plugins inspect openclaw-weixin --runtime --json' > \"$_OC_WECHAT_INSPECT\" 2>&1; " ..
-		"VERIFY_RC=$?; cat \"$_OC_WECHAT_INSPECT\" >> " .. shellquote(log_file) .. "; " ..
-		"if [ $VERIFY_RC -ne 0 ] || ! " .. node_bin .. " -e 'const fs=require(\"fs\"); const raw=fs.readFileSync(process.argv[1],\"utf8\"); try { const j=JSON.parse(raw); const ok=(j && (j.status===\"loaded\" || j.loaded===true || j.enabled===true || j.channel===\"openclaw-weixin\" || (j.channels && j.channels.includes(\"openclaw-weixin\")) || (j.capabilities && j.capabilities.includes(\"channel\")))); process.exit(ok ? 0 : 1); } catch(e) { process.exit(1); }' \"$_OC_WECHAT_INSPECT\" >/dev/null 2>&1; then FINAL_RC=1; fi; " ..
+		"_oc_as_openclaw '" .. cli .. " plugins inspect openclaw-weixin --runtime --json' > \"$_OC_WECHAT_INSPECT\" 2>> " .. shellquote(log_file) .. "; " ..
+		"VERIFY_RC=$?; " ..
+		"if [ $VERIFY_RC -ne 0 ] || [ \"$(" .. shellquote(node_bin) .. " /usr/share/openclaw/openclaw-package-contract.js wechat-inspect \"$_OC_WECHAT_INSPECT\")\" != loaded ]; then FINAL_RC=1; fi; " ..
 		"rm -f \"$_OC_WECHAT_INSPECT\"; fi; " ..
 		"if [ $FINAL_RC -eq 0 ]; then " ..
 		"echo '✅ 微信插件已启用，SQLite 注册表已刷新并通过加载验证' >> " .. shellquote(log_file) .. "; " ..
@@ -345,10 +335,10 @@ end
 local function wechat_python3_bootstrap_cmd(log_file)
 	return "if ! command -v python3 >/dev/null 2>&1; then " ..
 		"echo '未检测到 python3，正在尝试安装 python3-light...' >> " .. shellquote(log_file) .. "; " ..
-		"(opkg update && opkg install python3-light) >> " .. shellquote(log_file) .. " 2>&1 || true; " ..
+		"( . /usr/libexec/openclaw-packages.sh && oc_install_packages python3-light ) >> " .. shellquote(log_file) .. " 2>&1 || true; " ..
 		"fi; " ..
 		"if ! command -v python3 >/dev/null 2>&1; then " ..
-		"echo '❌ python3-light 自动安装失败，请手动执行: opkg update && opkg install python3-light' >> " .. shellquote(log_file) .. "; " ..
+		"echo '❌ python3-light 自动安装失败，请手动执行: opkg install python3-light 或 apk add python3-light' >> " .. shellquote(log_file) .. "; " ..
 		"echo 127 > /tmp/openclaw-wechat-install.exit; exit 0; " ..
 		"fi; "
 end
@@ -449,98 +439,6 @@ local function get_install_path()
 	return get_path_info().oc_root
 end
 
--- 确保网关端口可用：检测占用并尝试优雅停止或强制杀死占用进程
--- 优雅停止必须走安装目录里的 CLI wrapper 全路径：uhttpd 进程不加载
--- /etc/profile.d，裸 `openclaw` 在 LuCI 环境下必然 PATH 不可达。
-local function gateway_graceful_stop_cmd()
-	local oc_cli = get_install_path() .. "/global/bin/openclaw"
-	return "if [ -x " .. shellquote(oc_cli) .. " ]; then " .. shellquote(oc_cli) .. " gateway stop >/dev/null 2>&1 || true; fi"
-end
-
--- 按 argv 找服务进程。pgrep -f 是子串匹配，sys.exec 自己的 sh -c 命令行就含 "openclaw-gateway"，
--- 会把调用者和任何恰好含该词的进程一起杀掉。
-local function oc_service_pids(include_pty)
-	local pids = {}
-	local iter = nixio.fs.dir("/proc")
-	if not iter then return pids end
-	for name in iter do
-		if name:match("^%d+$") then
-			local f = io.open("/proc/" .. name .. "/cmdline", "rb")
-			local raw = f and f:read(4096) or ""
-			if f then f:close() end
-			local argv = {}
-			for a in raw:gmatch("[^%z]+") do argv[#argv + 1] = a end
-			local a0 = argv[1] or ""
-			local is_node = a0 == "node" or a0:match("/node$") ~= nil
-			local hit = a0:match("^openclaw%-gateway%s*$") ~= nil
-			if not hit and is_node then
-				for i = 2, #argv - 1 do
-					if argv[i] == "gateway" and argv[i + 1] == "run" then hit = true break end
-				end
-				if include_pty and (argv[2] or ""):match("/web%-pty%.js$") then hit = true end
-			end
-			if hit then pids[#pids + 1] = name end
-		end
-	end
-	return pids
-end
-
-local function kill_oc_service_pids(signal, include_pty)
-	local sys = require "luci.sys"
-	local pids = oc_service_pids(include_pty)
-	if #pids > 0 then
-		sys.exec("kill -" .. signal .. " " .. table.concat(pids, " ") .. " >/dev/null 2>&1 || true")
-	end
-end
-
-local function ensure_port_free(port)
-	local sys = require "luci.sys"
-	if not port or port == "" then return end
-	if not tostring(port):match("^%d+$") then return end
-	-- 优先尝试使用 openclaw 自身的 stop 命令（如果已安装）
-	sys.exec(gateway_graceful_stop_cmd())
-
-	-- 查询占用端口的行
-	local check_cmd = ""
-	if os.execute("command -v ss >/dev/null 2>&1") == 0 then
-		check_cmd = "ss -tulnp 2>/dev/null | grep -E " .. shellquote(":" .. port .. " ") .. " || true"
-	else
-		check_cmd = "netstat -tulnp 2>/dev/null | grep -E " .. shellquote(":" .. port .. " ") .. " || true"
-	end
-	local out = sys.exec(check_cmd)
-	out = out or ""
-	if out:match("%S") then
-		-- 尝试解析 pid
-		local pid = out:match("pid=(%d+)") or out:match(" (%d+)/") or out:match("/(%d+)")
-		pid = pid and pid:gsub("%s+", "") or nil
-		if pid and pid ~= "" then
-			-- 再次尝试优雅停止
-			sys.exec(gateway_graceful_stop_cmd())
-			-- 发送 SIGTERM
-			sys.exec("kill -TERM " .. pid .. " >/dev/null 2>&1 || true")
-			-- 等待释放，最多等待 5 次（每次 1s）
-			for i = 1,5 do
-				local still = sys.exec(check_cmd) or ""
-				if not still:match("%S") then break end
-				os.execute("sleep 1")
-			end
-			-- 如果仍然存在则强杀
-			local still2 = sys.exec(check_cmd) or ""
-			if still2:match("%S") then
-				sys.exec("kill -9 " .. pid .. " >/dev/null 2>&1 || true")
-			end
-		else
-			-- 未能解析 PID，则尝试批量杀死关键进程名
-			kill_oc_service_pids("TERM")
-			os.execute("sleep 1")
-			local still3 = sys.exec(check_cmd) or ""
-			if still3:match("%S") then
-				kill_oc_service_pids("KILL")
-			end
-		end
-	end
-end
-
 local function read_upgrade_transaction_status(install_path)
 	local status = {
 		phase = "idle",
@@ -587,6 +485,15 @@ end
 -- ═══════════════════════════════════════════
 -- 状态查询 API: 返回 JSON
 -- ═══════════════════════════════════════════
+local function read_core_config(path)
+	local f = io.open(path, "r")
+	if not f then return nil end
+	local content = f:read("*a")
+	f:close()
+	local ok, data = pcall(require("luci.jsonc").parse, content)
+	if ok and type(data) == "table" then return data end
+end
+
 function action_status()
 	local http = require "luci.http"
 	local sys = require "luci.sys"
@@ -665,10 +572,18 @@ function action_status()
 		end
 	end
 
-	-- 网关端口检查
-	local gw_check_cmd = "if command -v ss >/dev/null 2>&1; then ss -tulnp 2>/dev/null | grep -c ':" .. port .. " ' || echo 0; else netstat -tulnp 2>/dev/null | grep -c ':" .. port .. " ' || echo 0; fi"
-		local gw_check = sys.exec(gw_check_cmd):gsub("%s+", "")
-	result.gateway_running = (tonumber(gw_check) or 0) > 0
+	-- 一次获取两条 TCP 监听记录。端口由其他程序占用时不能给它发送 Token。
+	local listeners = require("openclaw.service").inspect(node_bin, port, pty_port)
+	result.gateway_running = listeners.gateway.state == "running"
+	result.pty_running = listeners.pty.state == "running"
+	result.gateway_scope = listeners.gateway.scope
+	result.pty_conflict = listeners.pty.state == "conflict"
+	result.pty_unconfirmed = listeners.pty.state == "unknown"
+	if listeners.gateway.state == "conflict" then
+		result.gateway_error = "端口 " .. port .. " 已被其他程序占用，请检查网关端口设置。"
+	elseif listeners.gateway.state == "unknown" then
+		result.gateway_error = "无法核实端口 " .. port .. " 的监听进程，请检查 ss 或 netstat。"
+	end
 
 	-- 如果端口未监听，结合 procd 与真实进程判断状态。
 	-- 不能只看 pid 字段或 pidfile：procd crash-loop / stale pidfile 会让 LuCI 误显示“正在启动”。
@@ -703,50 +618,52 @@ function action_status()
 		end
 	end
 
-	-- PTY 端口检查
-	local pty_check = sys.exec("netstat -tulnp 2>/dev/null | grep -c ':" .. pty_port .. " ' || echo 0"):gsub("%s+", "")
-	result.pty_running = (tonumber(pty_check) or 0) > 0
-
-	-- 读取当前活跃模型 (使用自定义安装路径)
-	local config_file = install_path .. "/data/.openclaw/openclaw.json"
-	local cf = io.open(config_file, "r")
-	if cf then
-		local content = cf:read("*a")
-		cf:close()
-		-- 简单正则提取 "primary": "xxx"
-		local model = content:match('"primary"%s*:%s*"([^"]+)"')
-		if model and model ~= "" then
-			result.active_model = model
+	-- procd 注册前中止时没有实例退出码，读取本次启动检查的分类。
+	if enabled == "1" and not result.gateway_running then
+		local messages = {
+			config_sync = "网关配置同步失败，请检查 JSON、绑定地址、写入权限和磁盘空间。",
+			node_exec = "服务用户执行 Node.js 失败，请运行 /etc/init.d/openclaw check_exec。",
+			node_missing = "未找到 Node.js，请先安装运行环境。",
+			node_version = "Node.js 版本不可用，请运行 openclaw-env node。",
+			core_missing = "未找到 OpenClaw 入口，请检查安装路径或安装运行环境。",
+			same_port = "网关和配置终端不能使用同一端口。",
+			port_conflict = "启动时网关端口被占用，请检查端口后重新启动。",
+			storage = "无法写入安装目录，请检查挂载状态、目录权限和剩余空间。",
+			invalid_path = "安装路径无效，请检查 openclaw.main.install_path。"
+		}
+		local error_file = io.open("/var/run/openclaw-start.error", "r")
+		if error_file then
+			local reason = error_file:read("*l")
+			error_file:close()
+			result.gateway_error = result.gateway_error or messages[reason]
 		end
+		if result.gateway_error then
+			result.gateway_starting, result.gateway_failed = false, true
+		end
+	end
 
-		-- 读取已配置的渠道列表
+	-- 只读配置中实际的模型和渠道，避免把插件注册、停用的渠道或其它 primary 字段当作已启用。
+	local config = read_core_config(install_path .. "/data/.openclaw/openclaw.json")
+	if config then
+		local defaults = type(config.agents) == "table" and config.agents.defaults
+		local model = type(defaults) == "table" and defaults.model
+		if type(model) == "table" then model = model.primary end
+		if type(model) == "string" and model ~= "" then result.active_model = model end
 		local channels = {}
-		if content:match('"openclaw%-weixin"%s*:%s*{') then
-			channels[#channels+1] = "微信"
+		local names = {
+			{ "openclaw-weixin", "微信" }, { "qqbot", "QQ" }, { "telegram", "Telegram" },
+			{ "discord", "Discord" }, { "feishu", "飞书" }, { "slack", "Slack" }
+		}
+		for _, pair in ipairs(names) do
+			local c = type(config.channels) == "table" and config.channels[pair[1]]
+			if type(c) == "table" and c.enabled ~= false then channels[#channels+1] = pair[2] end
 		end
-		if content:match('"qqbot"%s*:%s*{') and content:match('"appId"%s*:%s*"[^"]+"') then
-			channels[#channels+1] = "QQ"
-		end
-		if content:match('"telegram"%s*:%s*{') and content:match('"botToken"%s*:%s*"[^"]+"') then
-			channels[#channels+1] = "Telegram"
-		end
-		if content:match('"discord"%s*:%s*{') then
-			channels[#channels+1] = "Discord"
-		end
-		if content:match('"feishu"%s*:%s*{') then
-			channels[#channels+1] = "飞书"
-		end
-		if content:match('"slack"%s*:%s*{') then
-			channels[#channels+1] = "Slack"
-		end
-		if #channels > 0 then
-			result.channels = table.concat(channels, ", ")
-		end
+		if #channels > 0 then result.channels = table.concat(channels, ", ") end
 	end
 
 	-- PID 和内存
 	if result.gateway_running then
-		local pid = sys.exec("netstat -tulnp 2>/dev/null | awk '/:" .. port .. " /{split($NF,a,\"/\");print a[1];exit}'"):gsub("%s+", "")
+		local pid = listeners.gateway.pid
 		if pid and pid ~= "" then
 			result.pid = pid
 			-- 内存 (VmRSS from /proc)
@@ -822,6 +739,41 @@ function action_status()
 end
 
 -- ═══════════════════════════════════════════
+-- 安装/升级可能从 LuCI 发起 (有 pid 文件)，也可能从 SSH 手动执行，所以直接看进程参数
+local function openclaw_env_job_running()
+	if jobs.running() then
+		return true
+	end
+	local iter = nixio.fs.dir("/proc")
+	if not iter then return false end
+	local actions = { setup = true, ["setup-offline"] = true, upgrade = true, node = true, ["factory-reset"] = true }
+	for name in iter do
+		if name:match("^%d+$") then
+			local f = io.open("/proc/" .. name .. "/cmdline", "rb")
+			local raw = f and f:read(4096) or ""
+			if f then f:close() end
+			local argv = {}
+			for a in raw:gmatch("[^%z]+") do argv[#argv + 1] = a end
+			for i = 1, #argv - 1 do
+				if (argv[i] == "openclaw-env" or argv[i]:match("/openclaw%-env$")) and actions[argv[i + 1]] then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function start_env_job(http, name, command, message)
+	http.prepare_content("application/json")
+	if openclaw_env_job_running() then
+		http.write_json({ status = "error", message = "正在安装或升级，请等待当前任务结束。" })
+		return
+	end
+	local ok, err = jobs.start(name, command)
+	http.write_json({ status = ok and "ok" or "error", message = ok and message or err })
+end
+
 -- 服务控制 API: start/stop/restart/setup
 -- ═══════════════════════════════════════════
 function action_service_ctl()
@@ -849,52 +801,36 @@ function action_service_ctl()
 		sys.exec("/etc/init.d/openclaw enable 2>/dev/null")
 	elseif action == "disable" then
 		sys.exec("/etc/init.d/openclaw disable 2>/dev/null")
-	elseif action == "setup" then
-		-- 先清理旧日志和状态
-		sys.exec("rm -f /tmp/openclaw-setup.log /tmp/openclaw-setup.pid /tmp/openclaw-setup.exit")
-		-- 发布通道 / 锁定版本 / 是否允许未验证版本 (旧版前端只传 version=stable|latest|<x.y.z>)
-		local install_path = http.formvalue("install_path") or ""
+	elseif action == "setup" or action == "upgrade" then
 		local sel, err = parse_version_selection(http.formvalue("channel"), http.formvalue("pin"), http.formvalue("version"), http.formvalue("allow_unverified"))
 		if not sel then
 			http.prepare_content("application/json")
 			http.write_json({ status = "error", message = err })
 			return
 		end
-		-- 安装时记住所选通道与锁定版本，后续「检测升级」与升级按同一策略执行
-		sys.exec("uci set openclaw.main.channel=" .. shellquote(sel.channel) .. "; uci set openclaw.main.pin_version=" .. shellquote(sel.pin) .. "; uci commit openclaw 2>/dev/null")
 		local env_prefix = version_env_prefix(sel)
-		-- 处理自定义安装路径
+		if action == "upgrade" then
+			start_env_job(http, "setup", env_prefix .. "/usr/bin/openclaw-env upgrade", "OpenClaw 核心升级已启动。")
+			return
+		end
+		-- 先校验所有字段，取得任务锁后才写 UCI。拒绝重复提交时保留原日志和通道设置。
+		local save = "uci set openclaw.main.channel=" .. shellquote(sel.channel) ..
+			" && uci set openclaw.main.pin_version=" .. shellquote(sel.pin)
+		local install_path = http.formvalue("install_path") or ""
 		if install_path ~= "" then
 			local normalized = normalize_install_base(install_path)
 			if not normalized then
 				http.prepare_content("application/json")
-				http.write_json({ status = "error", message = "安装路径无效：必须是绝对路径，且不能包含空格、引号或 shell 特殊字符。" })
+				http.write_json({ status = "error", message = "安装路径无效，请使用不含空格、通配符和相对路径段的绝对路径。" })
 				return
 			end
-			-- 保存规范化后的基础路径，公开字段仍为 install_path，避免破坏兼容。
-			sys.exec("uci set openclaw.main.install_path=" .. shellquote(normalized) .. "; uci commit openclaw 2>/dev/null")
+			save = save .. " && uci set openclaw.main.install_path=" .. shellquote(normalized)
 			env_prefix = env_prefix .. "OC_INSTALL_PATH=" .. shellquote(normalized) .. " "
 		end
-		-- 后台安装，成功后自动启用并启动服务
-		-- 注: openclaw-env 脚本有 set -e，init_openclaw 中的非关键失败不应阻止启动
-		sys.exec("( " .. env_prefix .. "/usr/bin/openclaw-env setup > /tmp/openclaw-setup.log 2>&1; RC=$?; echo $RC > /tmp/openclaw-setup.exit; if [ $RC -eq 0 ]; then uci set openclaw.main.enabled=1; uci commit openclaw; /etc/init.d/openclaw enable 2>/dev/null; sleep 1; /etc/init.d/openclaw start >> /tmp/openclaw-setup.log 2>&1; fi ) & echo $! > /tmp/openclaw-setup.pid")
-		http.prepare_content("application/json")
-		http.write_json({ status = "ok", message = "安装已启动，请查看安装日志..." })
-		return
-	elseif action == "upgrade" then
-		-- 先清理旧日志和状态
-		sys.exec("rm -f /tmp/openclaw-setup.log /tmp/openclaw-setup.pid /tmp/openclaw-setup.exit")
-		local sel, err = parse_version_selection(http.formvalue("channel"), http.formvalue("pin"), http.formvalue("version"), http.formvalue("allow_unverified"))
-		if not sel then
-			http.prepare_content("application/json")
-			http.write_json({ status = "error", message = err })
-			return
-		end
-		local env_prefix = version_env_prefix(sel)
-		-- 异步执行 openclaw-env upgrade 事务状态机
-		sys.exec("( " .. env_prefix .. "/usr/bin/openclaw-env upgrade > /tmp/openclaw-setup.log 2>&1; echo $? > /tmp/openclaw-setup.exit ) & echo $! > /tmp/openclaw-setup.pid")
-		http.prepare_content("application/json")
-		http.write_json({ status = "ok", message = "OpenClaw 核心升级已启动，正在执行安全事务..." })
+		local cmd = save .. " && uci commit openclaw && " .. env_prefix .. "/usr/bin/openclaw-env setup && " ..
+			"uci set openclaw.main.enabled=1 && uci commit openclaw && /etc/init.d/openclaw enable && " ..
+			"/etc/init.d/openclaw start && [ ! -s /var/run/openclaw-start.error ]"
+		start_env_job(http, "setup", cmd, "安装已启动，请查看安装日志。")
 		return
 	else
 		http.prepare_content("application/json")
@@ -911,7 +847,6 @@ end
 -- ═══════════════════════════════════════════
 function action_setup_log()
 	local http = require "luci.http"
-	local sys = require "luci.sys"
 
 	-- 读取日志内容
 	local log = ""
@@ -921,38 +856,8 @@ function action_setup_log()
 		f:close()
 	end
 
-	-- 检查进程是否还在运行
-	local running = false
-	local pid_file = io.open("/tmp/openclaw-setup.pid", "r")
-	if pid_file then
-		local pid = pid_file:read("*a"):gsub("%s+", "")
-		pid_file:close()
-		if pid ~= "" then
-			local check = sys.exec("kill -0 " .. pid .. " 2>/dev/null && echo yes || echo no"):gsub("%s+", "")
-			running = (check == "yes")
-		end
-	end
-
-	-- 读取退出码
-	local exit_code = -1
-	if not running then
-		local exit_file = io.open("/tmp/openclaw-setup.exit", "r")
-		if exit_file then
-			local code = exit_file:read("*a"):gsub("%s+", "")
-			exit_file:close()
-			exit_code = tonumber(code) or -1
-		end
-	end
-
-	-- 判断状态
-	local state = "idle"
-	if running then
-		state = "running"
-	elseif exit_code == 0 then
-		state = "success"
-	elseif exit_code > 0 then
-		state = "failed"
-	end
+	local state, exit_code = jobs.status("setup")
+	if exit_code == 125 then log = log .. "\n安装进程已退出，未留下完成记录。请检查系统日志。" end
 
 	local up_status = read_upgrade_transaction_status()
 	http.prepare_content("application/json")
@@ -989,22 +894,12 @@ function action_check_update()
 	local release_notes = ""
 	local plugin_has_update = false
 
-	-- 使用 GitHub API 获取最新 release (tag + body)
-	local gh_json = sys.exec("curl -sf --connect-timeout 5 --max-time 10 'https://api.github.com/repos/10000ge10000/luci-app-openclaw/releases/latest' 2>/dev/null")
-	if gh_json and gh_json ~= "" then
-		-- 提取 tag_name
-		local tag = gh_json:match('"tag_name"%s*:%s*"([^"]+)"')
-		if tag and tag ~= "" then
-			plugin_latest = tag:gsub("^v", ""):gsub("%s+", "")
-		end
-		-- 提取 body (release notes), 处理 JSON 转义
-		-- 结束引号后可能紧跟 \n、空格、, 或 }，用宽松匹配
-		local body = gh_json:match('"body"%s*:%s*"(.-)"[,}%]\n ]')
-		if body and body ~= "" then
-			-- 还原 JSON 转义: \n \r \" \\
-			body = body:gsub("\\n", "\n"):gsub("\\r", ""):gsub('\\"', '"'):gsub("\\\\", "\\")
-			release_notes = body
-		end
+	-- 交给 JSON 解析器处理转义字符和多行发布说明。
+	local gh_json = sys.exec("curl -fsS --connect-timeout 5 --max-time 12 'https://api.github.com/repos/10000ge10000/luci-app-openclaw/releases/latest' 2>/dev/null")
+	local ok, release = pcall(require("luci.jsonc").parse, gh_json or "")
+	if ok and type(release) == "table" and type(release.tag_name) == "string" then
+		plugin_latest = release.tag_name:match("^v(%d+%.%d+%.%d+)$") or ""
+		if type(release.body) == "string" then release_notes = release.body end
 	end
 
 	if is_newer_version(plugin_latest, plugin_current) then
@@ -1066,6 +961,12 @@ function action_uninstall()
 	local sys = require "luci.sys"
 	local uci = require "luci.model.uci".cursor()
 
+	if openclaw_env_job_running() then
+		http.prepare_content("application/json")
+		http.write_json({ status = "error", message = "安装或升级过程中不能卸载。" })
+		return
+	end
+
 	-- 获取并校验安装路径。卸载只能作用于规范化后的 <base>/openclaw。
 	local configured_base = uci:get("openclaw", "main", "install_path") or "/opt"
 	local normalized_base = normalize_install_base(configured_base)
@@ -1082,33 +983,49 @@ function action_uninstall()
 		return
 	end
 	local q_install_path = shellquote(install_path)
+	local actual = nixio.fs.realpath(install_path)
+	if actual and actual ~= install_path then
+		http.prepare_content("application/json")
+		http.write_json({ status = "error", message = "安装路径经过符号链接，已取消卸载。请先确认实际目录。" })
+		return
+	end
 
-	-- 1. 停止服务 (通过 init.d 正常流程)
-	sys.exec("/etc/init.d/openclaw stop >/dev/null 2>&1")
-	
-	-- 2. 获取配置端口，确保在清理前端口对应的进程都被杀掉
-	local port = uci:get("openclaw", "main", "port") or "18789"
-	local pty_port = uci:get("openclaw", "main", "pty_port") or "18793"
-	
-	-- 3. 终极无感化清理僵尸进程
-	sys.exec("for p in " .. port .. " " .. pty_port .. "; do pid=$(netstat -tulnp 2>/dev/null | grep \":$p \" | awk '{print $7}' | cut -d'/' -f1); [ -n \"$pid\" ] && kill -9 \"$pid\" 2>/dev/null; done")
-	sys.exec("ss -tulnp 2>/dev/null | awk '/:" .. port .. " |:" .. pty_port .. " /{print $NF}' | awk -F',' '{print $2}' | awk -F'=' '{print $2}' | xargs -r kill -9 2>/dev/null")
-	kill_oc_service_pids("KILL", true)
-	-- BusyBox pgrep 没有 -u，按 /proc 属主枚举服务用户的进程
-	sys.exec("ls -ld /proc/[0-9]* 2>/dev/null | awk '$3 == \"openclaw\" { p = $NF; sub(\".*/\", \"\", p); print p }' | xargs -r kill -9 2>/dev/null")
+	-- 运行目录或其子目录本身是挂载点时，不能先卸载再递归删除隐藏的底层目录。
+	local mounts = io.open("/proc/mounts", "r")
+	if not mounts then
+		http.prepare_content("application/json")
+		http.write_json({ status = "error", message = "无法核实挂载信息，已取消卸载。" })
+		return
+	end
+	for line in mounts:lines() do
+		local target = line:match("^%S+%s+(%S+)")
+		if target and (target == install_path or target:sub(1, #install_path + 1) == install_path .. "/") then
+			mounts:close()
+			http.prepare_content("application/json")
+			http.write_json({ status = "error", message = "运行目录内存在挂载点，请先确认并手动解除挂载。" })
+			return
+		end
+	end
+	mounts:close()
 
+	-- 注销失败时保留配置和文件，避免仍有进程向运行目录写入。
+	if sys.call("/etc/init.d/openclaw stop >/dev/null 2>&1") ~= 0 then
+		http.prepare_content("application/json")
+		http.write_json({ status = "error", message = "无法停止服务，已取消卸载。" })
+		return
+	end
+
+	-- procd 注销实例后由 service_stopped 清理残留写进程。禁止按端口发信号。
 	-- 禁用开机启动
 	sys.exec("/etc/init.d/openclaw disable 2>/dev/null")
 	-- 设置 UCI enabled=0
 	sys.exec("uci set openclaw.main.enabled=0; uci commit openclaw 2>/dev/null")
-	-- 删除 Node.js + OpenClaw 运行环境 (包含所有插件: qqbot, 飞书等)
-        -- 尝试先解绑可能挂载的目录；失败不阻断后续删除。
-        sys.exec("umount " .. q_install_path .. " 2>/dev/null || true")
-        -- 删除 Node.js + OpenClaw 运行环境。不要通过全局提权绕过权限问题。
-        sys.exec("rm -rf " .. q_install_path)
-        -- OverlayFS 兼容: 只清理同一规范化路径在 upper 层的残留。
-	local overlay_install_path = "/overlay/upper" .. install_path
-        sys.exec("[ -d " .. shellquote(overlay_install_path) .. " ] && rm -rf " .. shellquote(overlay_install_path) .. " 2>/dev/null || true")
+	-- 通过挂载后的正常路径删除，不绕过 OverlayFS 直接改写 upper 层。
+	if sys.call("rm -rf " .. q_install_path) ~= 0 or nixio.fs.stat(install_path, "type") then
+		http.prepare_content("application/json")
+		http.write_json({ status = "error", message = "运行目录清理失败，服务已停用，已保留服务用户。请检查挂载和权限。" })
+		return
+	end
 	-- 清理临时文件
 	sys.exec("rm -f /tmp/openclaw-setup.* /tmp/openclaw-update.log /tmp/openclaw-plugin-upgrade.* /var/run/openclaw*.pid")
 	-- 清理 LuCI 缓存
@@ -1131,20 +1048,23 @@ end
 function action_get_token()
 	local http = require "luci.http"
 	local uci = require "luci.model.uci".cursor()
+	local purpose = http.formvalue("purpose")
 	local token = uci:get("openclaw", "main", "token") or ""
 	local pty_token = uci:get("openclaw", "main", "pty_token") or ""
-	if token == "" then
-		local install_path = normalize_install_path(uci:get("openclaw", "main", "install_path"))
-		local config_file = install_path .. "/data/.openclaw/openclaw.json"
-		local cf = io.open(config_file, "r")
-		if cf then
-			local content = cf:read("*a")
-			cf:close()
-			token = content:match('"token"%s*:%s*"([^"]+)"') or ""
-		end
+	if token == "" and purpose ~= "pty" then
+		-- 老配置可能只有 JSON。只取网关字段，不能把 Discord 等渠道的同名密钥发给控制台。
+		local base = normalize_install_base(uci:get("openclaw", "main", "install_path"))
+		local config = base and read_core_config(get_path_info(base).config_file)
+		local auth = config and type(config.gateway) == "table" and config.gateway.auth
+		if type(auth) == "table" and type(auth.token) == "string" then token = auth.token end
 	end
+	http.header("Cache-Control", "no-store")
 	http.prepare_content("application/json")
-	http.write_json({ token = token, pty_token = pty_token })
+	-- 旧页面没有 purpose，仍兼容其一次性请求。新版页面各自只取得所需字段。
+	if purpose == "pty" then http.write_json({ pty_token = pty_token })
+	elseif purpose == "gateway" then http.write_json({ token = token })
+	elseif not purpose or purpose == "" then http.write_json({ token = token, pty_token = pty_token })
+	else http.write_json({ status = "error" }) end
 end
 
 -- ═══════════════════════════════════════════
@@ -1153,79 +1073,17 @@ end
 -- ═══════════════════════════════════════════
 function action_plugin_upgrade()
 	local http = require "luci.http"
-	local sys = require "luci.sys"
-
 	local version = http.formvalue("version") or ""
-	if version == "" then
-		http.prepare_content("application/json")
-		http.write_json({ status = "error", message = "缺少版本号参数" })
-		return
-	end
-
-	-- 安全检查: version 只允许数字和点
-	if not version:match("^[%d%.]+$") then
+	if not version:match("^%d+%.%d+%.%d+$") then
 		http.prepare_content("application/json")
 		http.write_json({ status = "error", message = "版本号格式无效" })
 		return
 	end
-
-	-- 清理旧日志和状态
-	sys.exec("rm -f /tmp/openclaw-plugin-upgrade.log /tmp/openclaw-plugin-upgrade.pid /tmp/openclaw-plugin-upgrade.exit")
-
-	-- 后台执行: 下载 .run 并执行安装
-	local run_url = "https://github.com/10000ge10000/luci-app-openclaw/releases/download/v" .. version .. "/luci-app-openclaw_" .. version .. ".run"
-	-- 使用 curl 下载 (-L 跟随重定向), 然后 sh 执行
-	sys.exec(string.format(
-		"( echo '正在下载插件 v%s ...' > /tmp/openclaw-plugin-upgrade.log; " ..
-		"curl -sL --connect-timeout 15 --max-time 120 -o /tmp/luci-app-openclaw-update.run '%s' >> /tmp/openclaw-plugin-upgrade.log 2>&1; " ..
-		"RC=$?; " ..
-		"if [ $RC -ne 0 ]; then " ..
-		"  echo '下载失败 (curl exit: '$RC')' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"  echo '如果无法访问 GitHub，请手动下载: %s' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"  echo $RC > /tmp/openclaw-plugin-upgrade.exit; " ..
-		"else " ..
-		"  FSIZE=$(wc -c < /tmp/luci-app-openclaw-update.run 2>/dev/null | tr -d ' '); " ..
-		"  echo \"下载完成 (${FSIZE} bytes)\" >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"  FHEAD=$(head -c 9 /tmp/luci-app-openclaw-update.run 2>/dev/null); " ..
-		"  if [ \"$FSIZE\" -lt 10000 ] 2>/dev/null; then " ..
-		"    if [ \"$FHEAD\" = 'Not Found' ]; then " ..
-		"      echo '❌ GitHub 返回 \"Not Found\"，可能是网络被拦截（GFW）或 Release 资产不存在' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"    else " ..
-		"      echo '❌ 文件过小，可能 GitHub 访问受限或网络异常' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"    fi; " ..
-		"    echo '请检查路由器是否能访问 github.com，或手动下载后安装: %s' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"    echo 1 > /tmp/openclaw-plugin-upgrade.exit; " ..
-		"  else " ..
-		"    echo '' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"    echo '正在安装...' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"    sh /tmp/luci-app-openclaw-update.run >> /tmp/openclaw-plugin-upgrade.log 2>&1; " ..
-		"    RC2=$?; echo $RC2 > /tmp/openclaw-plugin-upgrade.exit; " ..
-		"    if [ $RC2 -eq 0 ]; then " ..
-		"      echo '' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"      echo '✅ 插件升级完成！请刷新浏览器页面。' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"    else " ..
-		"      echo '安装执行失败 (exit: '$RC2')' >> /tmp/openclaw-plugin-upgrade.log; " ..
-		"    fi; " ..
-		"  fi; " ..
-		"  rm -f /tmp/luci-app-openclaw-update.run; " ..
-		"fi " ..
-		") & echo $! > /tmp/openclaw-plugin-upgrade.pid",
-		version, run_url, run_url, run_url
-	))
-
-	http.prepare_content("application/json")
-	http.write_json({
-		status = "ok",
-		message = "插件升级已在后台启动..."
-	})
+	start_env_job(http, "plugin", "/usr/libexec/openclaw-plugin-update.sh " .. shellquote(version), "插件升级已在后台启动。")
 end
 
--- ═══════════════════════════════════════════
--- 插件升级日志轮询 API
--- ═══════════════════════════════════════════
 function action_plugin_upgrade_log()
 	local http = require "luci.http"
-	local sys = require "luci.sys"
 
 	local log = ""
 	local f = io.open("/tmp/openclaw-plugin-upgrade.log", "r")
@@ -1234,35 +1092,9 @@ function action_plugin_upgrade_log()
 		f:close()
 	end
 
-	local running = false
-	local pid_file = io.open("/tmp/openclaw-plugin-upgrade.pid", "r")
-	if pid_file then
-		local pid = pid_file:read("*a"):gsub("%s+", "")
-		pid_file:close()
-		if pid ~= "" then
-			local check = sys.exec("kill -0 " .. pid .. " 2>/dev/null && echo yes || echo no"):gsub("%s+", "")
-			running = (check == "yes")
-		end
-	end
-
-	local exit_code = -1
-	if not running then
-		local exit_file = io.open("/tmp/openclaw-plugin-upgrade.exit", "r")
-		if exit_file then
-			local code = exit_file:read("*a"):gsub("%s+", "")
-			exit_file:close()
-			exit_code = tonumber(code) or -1
-		end
-	end
-
-	local state = "idle"
-	if running then
-		state = "running"
-	elseif exit_code == 0 then
-		state = "success"
-	elseif exit_code > 0 then
-		state = "failed"
-	end
+	local state, exit_code = jobs.status("plugin")
+	local running = state == "running"
+	if exit_code == 125 then log = log .. "\n升级进程已退出，未留下完成记录。请检查系统日志。" end
 
 	http.prepare_content("application/json")
 	http.write_json({
@@ -1359,6 +1191,25 @@ function action_backup()
 		end
 	end
 
+	-- sys.exec 只返回输出。tar 遇到截断包时可能已经列出了全部成员，仍须核对退出码。
+	local function checked_output(command)
+		local raw = sys.exec("( " .. command .. " ); printf '\\n__OC_RC=%d' $?") or ""
+		local output, code = raw:match("^(.*)\n__OC_RC=(%d+)%s*$")
+		return output or "", tonumber(code) or 1
+	end
+
+	local function archive_listing(path, strict)
+		local names_text, rc = checked_output("tar -tzf " .. shellquote(path) .. " 2>/dev/null")
+		if rc ~= 0 then return nil, "压缩包不完整或已损坏" end
+		local verbose_text
+		if strict then
+			verbose_text, rc = checked_output("tar -tvzf " .. shellquote(path) .. " 2>/dev/null")
+			if rc ~= 0 then return nil, "无法完整读取归档条目" end
+		end
+		local info, err = oc_backup.validate_listing(names_text, verbose_text, strict)
+		return info, err, names_text
+	end
+
 	local function run_backup_cli(subcmd)
 		local state_db_dir = oc_data_dir .. "/state"
 		local prep = string.format(
@@ -1393,7 +1244,7 @@ function action_backup()
 			"if [ \"$(id -u 2>/dev/null || echo 1)\" = \"0\" ] && id openclaw >/dev/null 2>&1; then " ..
 			"_oc_as_openclaw " .. shellquote(inner) .. " 2>&1; " ..
 			"else sh -c " .. shellquote(inner) .. " 2>&1; fi"
-		return sys.exec(full_cmd) or ""
+		return checked_output(full_cmd)
 	end
 
 	local function list_backup_names()
@@ -1474,6 +1325,19 @@ function action_backup()
 		return "/tmp/openclaw-backup-upload-" .. id .. ".part"
 	end
 
+	local function upload_size(part)
+		local f = part and io.open(part .. ".size", "r")
+		if not f then return nil end
+		local size = tonumber(f:read(16) or "")
+		f:close()
+		return size
+	end
+
+	local function discard_upload(part)
+		os.remove(part)
+		os.remove(part .. ".size")
+	end
+
 	if action == "create" then
 		local only_config = http.formvalue("only_config") or "1"
 		local subcmd
@@ -1482,13 +1346,13 @@ function action_backup()
 		else
 			subcmd = "backup create --no-include-workspace"
 		end
-		local output = run_backup_cli(subcmd)
+		local output, rc = run_backup_cli(subcmd)
 		-- 完整备份可能输出到 HOME，移动到 backup_dir
 		sys.exec("mv " .. shellquote(data_dir) .. "/*-openclaw-backup.tar.gz " .. shellquote(backup_dir) .. "/ 2>/dev/null")
 		-- 以归档实际落盘为准判断成败，CLI 崩溃时不能返回 ok
 		local reported = output:match("([%S]+%-openclaw%-backup%.tar%.gz)")
 		local created = reported and oc_backup.valid_name(reported:match("([^/]+)$") or "")
-		if not created or not nixio.fs.stat(backup_dir .. "/" .. created, "type") then
+		if rc ~= 0 or not created or not nixio.fs.stat(backup_dir .. "/" .. created, "type") then
 			local tail = output:gsub("\27%[[%d;]*m", ""):sub(-600)
 			reply({ status = "error", action = "create", message = "备份创建失败: " .. (tail ~= "" and tail or "未生成备份文件"), output = output })
 			return
@@ -1507,14 +1371,19 @@ function action_backup()
 			return
 		end
 		local latest = backup_dir .. "/" .. names[1].name
-		local output = run_backup_cli("backup verify " .. shellquote(latest))
+		local output, rc = run_backup_cli("backup verify " .. shellquote(latest))
 		reply({
-			status = "ok",
+			status = rc == 0 and "ok" or "error",
+			message = rc ~= 0 and "备份校验未通过" or nil,
 			action = "verify",
 			output = output,
 			backup_path = latest
 		})
 	elseif action == "restore" then
+		if openclaw_env_job_running() then
+			reply({ status = "error", message = "安装或升级过程中不能恢复备份。" })
+			return
+		end
 		-- 指定文件名时必须精确命中，不再静默回退到最新备份 (避免恢复了用户没选的备份)
 		local target_file = http.formvalue("file") or ""
 		local restore_path, restore_name
@@ -1533,69 +1402,73 @@ function action_backup()
 			restore_name = names[1].name
 			restore_path = backup_dir .. "/" .. restore_name
 		end
-		local config_path = oc_data_dir .. "/openclaw.json"
-
-		-- 1) 校验归档结构: 上传的备份严格校验 (仅普通文件、仅状态目录子树)
 		local strict = oc_backup.is_uploaded(restore_name)
-		local names_text = sys.exec("tar -tzf " .. shellquote(restore_path) .. " 2>/dev/null")
-		local verbose_text = strict and sys.exec("tar -tvzf " .. shellquote(restore_path) .. " 2>/dev/null") or nil
-		local info, verr = oc_backup.validate_listing(names_text, verbose_text, strict)
+		local info, verr, names_text = archive_listing(restore_path, strict)
 		if not info then
 			reply({ status = "error", message = "备份校验失败: " .. tostring(verr) })
 			return
 		end
-
-		-- 2) 验证备份中的 openclaw.json 是否为合法 JSON 对象
-		local json_content = sys.exec("tar -xzf " .. shellquote(restore_path) .. " -O " .. shellquote(info.member .. "/openclaw.json") .. " 2>/dev/null")
-		local jsonc = require "luci.jsonc"
-		local parsed = json_content and json_content ~= "" and jsonc.parse(json_content) or nil
-		if type(parsed) ~= "table" then
-			reply({ status = "error", message = "备份文件中的配置无效，恢复已取消" })
-			return
-		end
-
-		-- 3) 备份当前配置
-		sys.exec("cp -f " .. shellquote(config_path) .. " " .. shellquote(config_path .. ".pre-restore") .. " 2>/dev/null")
-
-		-- 4) 停止服务
-		sys.exec("/etc/init.d/openclaw stop >/dev/null 2>&1")
-		-- 等待端口释放
-		sys.exec("sleep 2")
-
-		-- 5) 删掉将被替换的 SQLite 库残留的 -wal/-shm/-journal，否则旧日志会回放到恢复出的库上
-		for _, rel in ipairs(oc_backup.sqlite_members(names_text, info)) do
-			local target = oc_data_dir .. "/" .. rel
-			for _, suffix in ipairs({ "-wal", "-shm", "-journal" }) do
-				os.remove(target .. suffix)
+		if oc_entry ~= "" then
+			local _, rc = run_backup_cli("backup verify " .. shellquote(restore_path))
+			if rc ~= 0 then
+				reply({ status = "error", message = "OpenClaw 备份校验未通过，服务和原数据未改动。" })
+				return
 			end
 		end
-
-		-- 6) 只解压备份中的状态目录子树，写入当前状态目录
-		--    (兼容从其它安装路径迁移，且归档中的其它路径不会被写到磁盘)
-		sys.exec("mkdir -p " .. shellquote(oc_data_dir))
-		local extract_out = sys.exec(string.format(
-			"tar -xzf %s --strip-components=%d -C %s %s 2>&1; echo \"__EXIT:$?__\"",
-			shellquote(restore_path), info.strip, shellquote(oc_data_dir), shellquote(info.member)
-		)) or ""
-		local extract_rc = tonumber(extract_out:match("__EXIT:(%d+)__") or "1")
-		extract_out = extract_out:gsub("%s*__EXIT:%d+__%s*$", "")
-
-		-- 7) 修复权限
-		fix_openclaw_state_permissions(install_path .. "/data")
-
-		-- 8) 重启服务
-		sys.exec("/etc/init.d/openclaw start >/dev/null 2>&1 &")
-
-		if extract_rc ~= 0 then
-			reply({ status = "error", action = "restore", message = "解压备份失败，原配置已保存为 openclaw.json.pre-restore: " .. extract_out:sub(-400) })
+		if sys.call("mkdir -p " .. shellquote(oc_data_dir)) ~= 0 or not oc_backup.activation_allowed(oc_data_dir) then
+			reply({ status = "error", message = "状态目录不可用、经过符号链接或含有挂载点，已取消恢复。" })
 			return
 		end
+		local stage, rc = checked_output("mktemp -d " .. shellquote(data_dir .. "/.restore.XXXXXX"))
+		stage = stage:gsub("%s+$", "")
+		if rc ~= 0 or stage:sub(1, #data_dir + 10) ~= data_dir .. "/.restore." or not stage:match("/%.restore%.%w+$") then
+			reply({ status = "error", message = "无法创建恢复临时目录，请检查可用空间。" })
+			return
+		end
+		local function cleanup()
+			sys.call("rm -rf " .. shellquote(stage))
+		end
+		local unpacked = stage .. "/unpacked"
+		local extract_cmd = string.format(
+			"tar -xzf %s --no-same-owner --strip-components=%d -C %s -- %s 2>/dev/null",
+			shellquote(restore_path), info.strip, shellquote(unpacked), shellquote(info.member))
+		if not nixio.fs.mkdir(unpacked, "700") or sys.call(extract_cmd) ~= 0 then
+			cleanup()
+			reply({ status = "error", message = "无法完整解压备份，原数据未改动。请检查归档和可用空间。" })
+			return
+		end
+		local staged_config = unpacked .. "/openclaw.json"
+		local f = nixio.fs.lstat(staged_config, "type") == "reg" and io.open(staged_config, "r")
+		local valid = f and (f:read("*a") or ""):match("^%s*{") and read_core_config(staged_config)
+		if f then f:close() end
+		if not valid then
+			cleanup()
+			reply({ status = "error", message = "备份中的 openclaw.json 不是有效配置对象，原数据未改动。" })
+			return
+		end
+		-- 所有检查通过后才停止写进程。失败也恢复原先的服务状态。
+		local was_running = sys.call("/etc/init.d/openclaw running >/dev/null 2>&1") == 0
+		if sys.call("/etc/init.d/openclaw stop >/dev/null 2>&1") ~= 0 then
+			cleanup()
+			reply({ status = "error", message = "无法停止服务，已取消恢复。" })
+			return
+		end
+		local ran, ok, err, keep = pcall(oc_backup.activate, stage, oc_data_dir,
+			oc_backup.sqlite_members(names_text, info), shellquote)
+		if not ran then
+			ok, err = nil, "恢复过程中出现异常"
+			keep = nixio.fs.stat(stage .. "/previous", "type") ~= nil
+			if keep then err = err .. "，请保留 " .. stage end
+		end
+		if not keep then
+			cleanup()
+			if ok then fix_openclaw_state_permissions(data_dir) end
+			if was_running then sys.exec("/etc/init.d/openclaw start </dev/null >/dev/null 2>&1 &") end
+		end
 		reply({
-			status = "ok",
-			action = "restore",
-			message = "已从备份恢复配置和数据，服务正在重启。原配置已保存为 openclaw.json.pre-restore",
-			backup_path = restore_path,
-			extract_output = extract_out
+			status = ok and "ok" or "error", action = "restore",
+			message = ok and ("已从备份恢复。" .. (was_running and "正在启动服务。" or "服务保持停止。")) or err,
+			backup_path = restore_path
 		})
 	elseif action == "list" then
 		-- 返回结构化的备份文件列表(含类型/大小/时间)，文件名不合规的条目不展示
@@ -1616,7 +1489,10 @@ function action_backup()
 			reply({ status = "error", message = del_name })
 			return
 		end
-		os.remove(del_path)
+		if not os.remove(del_path) then
+			reply({ status = "error", message = "备份删除失败，请检查文件和目录权限。" })
+			return
+		end
 		reply({
 			status = "ok",
 			action = "delete",
@@ -1666,18 +1542,18 @@ function action_backup()
 			reply({ status = "error", message = string.format("备份文件过大 (上限 %d MB)", oc_backup.MAX_UPLOAD_BYTES / 1048576) })
 			return
 		end
-		-- 清理 1 小时前遗留的未完成上传
-		sys.exec("find /tmp -maxdepth 1 -name 'openclaw-backup-upload-*.part' -mmin +60 -exec rm -f {} \\; 2>/dev/null")
-		local id = sys.exec("head -c 8 /dev/urandom 2>/dev/null | hexdump -v -e '/1 \"%02x\"' 2>/dev/null"):gsub("%s+", "")
+		sys.exec("find /tmp -maxdepth 1 -name 'openclaw-backup-upload-*.part*' -mmin +60 -exec rm -f {} \\; 2>/dev/null")
+		local id = sys.exec("openssl rand -hex 8 2>/dev/null"):gsub("%s+", "")
 		if not oc_backup.valid_upload_id(id) then
-			id = string.format("%08x%08x", os.time() % 4294967296, math.random(0, 4294967295))
-		end
-		local f = io.open(upload_part_path(id), "wb")
-		if not f then
-			reply({ status = "error", message = "无法在 /tmp 创建临时文件" })
+			reply({ status = "error", message = "无法生成上传会话标识，请检查 openssl-util。" })
 			return
 		end
-		f:close()
+		local part = upload_part_path(id)
+		if sys.call("umask 077; set -C; : > " .. shellquote(part) .. " && echo " .. tostring(size) ..
+			" > " .. shellquote(part .. ".size")) ~= 0 then
+			reply({ status = "error", message = "无法在 /tmp 创建上传临时文件" })
+			return
+		end
 		reply({ status = "ok", upload_id = id, chunk_b64 = 65536 })
 	elseif action == "upload_chunk" then
 		local id = oc_backup.valid_upload_id(http.formvalue("upload_id"))
@@ -1685,7 +1561,8 @@ function action_backup()
 		local data = http.formvalue("data") or ""
 		local part = id and upload_part_path(id)
 		local st = part and nixio.fs.stat(part)
-		if not st then
+		local expected_size = upload_size(part)
+		if not st or not expected_size then
 			reply({ status = "error", message = "上传会话不存在或已过期，请重新上传" })
 			return
 		end
@@ -1698,12 +1575,12 @@ function action_backup()
 			return
 		end
 		local bytes = oc_backup.b64decode(data)
-		if not bytes then
+		if not bytes or #bytes == 0 then
 			reply({ status = "error", message = "上传数据编码无效" })
 			return
 		end
-		if st.size + #bytes > oc_backup.MAX_UPLOAD_BYTES then
-			os.remove(part)
+		if st.size + #bytes > oc_backup.MAX_UPLOAD_BYTES or st.size + #bytes > expected_size then
+			discard_upload(part)
 			reply({ status = "error", message = "备份文件过大，已取消上传" })
 			return
 		end
@@ -1712,8 +1589,13 @@ function action_backup()
 			reply({ status = "error", message = "写入临时文件失败" })
 			return
 		end
-		f:write(bytes)
-		f:close()
+		local written = f:write(bytes)
+		local closed = f:close()
+		if not written or not closed or nixio.fs.stat(part, "size") ~= st.size + #bytes then
+			discard_upload(part)
+			reply({ status = "error", message = "分块写入失败，请检查 /tmp 可用空间。" })
+			return
+		end
 		reply({ status = "ok", received = st.size + #bytes })
 	elseif action == "upload_finish" then
 		local id = oc_backup.valid_upload_id(http.formvalue("upload_id"))
@@ -1722,21 +1604,28 @@ function action_backup()
 			reply({ status = "error", message = "上传会话不存在或已过期，请重新上传" })
 			return
 		end
-		local names_text = sys.exec("tar -tzf " .. shellquote(part) .. " 2>/dev/null")
-		local verbose_text = sys.exec("tar -tvzf " .. shellquote(part) .. " 2>/dev/null")
-		local info, verr = oc_backup.validate_listing(names_text, verbose_text, true)
+		if nixio.fs.stat(part, "size") ~= upload_size(part) then
+			discard_upload(part)
+			reply({ status = "error", message = "上传文件大小与声明不符，请重新上传。" })
+			return
+		end
+		local info, verr = archive_listing(part, true)
 		if not info then
-			os.remove(part)
+			discard_upload(part)
 			reply({ status = "error", message = "不是有效的 OpenClaw 备份: " .. tostring(verr) })
 			return
 		end
-		sys.exec("mkdir -p " .. shellquote(backup_dir))
-		local name = oc_backup.upload_name()
+		local name = oc_backup.upload_name(nil, id)
 		local dest = backup_dir .. "/" .. name
-		local mv_out = sys.exec("mv -f " .. shellquote(part) .. " " .. shellquote(dest) .. " 2>&1 && chmod 600 " .. shellquote(dest) .. " && echo __OK__")
-		if not mv_out:find("__OK__", 1, true) then
-			os.remove(part)
-			reply({ status = "error", message = "保存上传的备份失败: " .. mv_out })
+		-- /tmp 和数据盘可能跨文件系统，先写同目录临时文件，再原子发布。
+		local temp_dest = dest .. ".part"
+		local ok = sys.call("umask 077; mkdir -p " .. shellquote(backup_dir) .. " && cp " ..
+			shellquote(part) .. " " .. shellquote(temp_dest)) == 0 and
+			nixio.fs.stat(temp_dest, "size") == upload_size(part) and os.rename(temp_dest, dest)
+		discard_upload(part)
+		if not ok then
+			os.remove(temp_dest)
+			reply({ status = "error", message = "保存上传的备份失败，请检查数据盘空间和权限。" })
 			return
 		end
 		reply({ status = "ok", action = "upload", filename = name, message = "备份已上传: " .. name })
@@ -1748,7 +1637,7 @@ end
 -- ═══════════════════════════════════════════
 -- 系统配置检测 API (安装前检测)
 -- 检测内存和磁盘空间是否满足最低要求
--- 要求: 内存 > 1GB, 磁盘可用空间 > 2GB (OpenClaw v2026.3.28+ 包体积约 200MB)
+-- 检测初装空间。升级时还要保留正在使用的版本。
 -- 支持自定义安装路径，检测对应路径的磁盘空间
 -- ═══════════════════════════════════════════
 function action_check_system()
@@ -1760,7 +1649,7 @@ function action_check_system()
 	local raw_install_path = http.formvalue("install_path") or uci:get("openclaw", "main", "install_path") or "/opt"
 	local install_path = normalize_install_base(raw_install_path)
 
-	-- 最低要求配置 (v2026.3.28: 包体积 ~200MB, 建议 2GB 可用空间)
+	-- 初装所需磁盘空间与 openclaw-env 的预检查一致。
 	local MIN_MEMORY_MB = 1024      -- 1GB
 	local MIN_DISK_MB = 2048        -- 2GB
 
@@ -2906,36 +2795,6 @@ local function doctor_lint_running()
 	if nixio.fs.stat(DOCTOR_EXIT, "type") then return false end
 	local pid = (read_small_file(DOCTOR_PID) or ""):match("^%s*(%d+)%s*$")
 	return pid ~= nil and nixio.fs.stat("/proc/" .. pid, "type") ~= nil
-end
-
-local function pid_file_alive(path)
-	local pid = (read_small_file(path) or ""):match("^%s*(%d+)%s*$")
-	return pid ~= nil and nixio.fs.stat("/proc/" .. pid, "type") ~= nil
-end
-
--- 安装/升级可能从 LuCI 发起 (有 pid 文件)，也可能从 SSH 手动执行，所以直接看进程参数
-local function openclaw_env_job_running()
-	if pid_file_alive("/tmp/openclaw-setup.pid") or pid_file_alive("/tmp/openclaw-plugin-upgrade.pid") then
-		return true
-	end
-	local iter = nixio.fs.dir("/proc")
-	if not iter then return false end
-	local jobs = { setup = true, ["setup-offline"] = true, upgrade = true }
-	for name in iter do
-		if name:match("^%d+$") then
-			local f = io.open("/proc/" .. name .. "/cmdline", "rb")
-			local raw = f and f:read(4096) or ""
-			if f then f:close() end
-			local argv = {}
-			for a in raw:gmatch("[^%z]+") do argv[#argv + 1] = a end
-			for i = 1, #argv - 1 do
-				if (argv[i] == "openclaw-env" or argv[i]:match("/openclaw%-env$")) and jobs[argv[i + 1]] then
-					return true
-				end
-			end
-		end
-	end
-	return false
 end
 
 local function doctor_json(http, payload)

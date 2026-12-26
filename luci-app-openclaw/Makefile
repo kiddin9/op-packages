@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-openclaw
 PKG_VERSION:=$(strip $(shell cat $(CURDIR)/VERSION 2>/dev/null || echo "1.0.0"))
-PKG_RELEASE:=32
+PKG_RELEASE:=33
 
 PKG_MAINTAINER:=10000ge10000 <10000ge10000@users.noreply.github.com>
 PKG_LICENSE:=GPL-3.0
@@ -66,11 +66,15 @@ define Package/$(PKG_NAME)/install
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) ./root/usr/libexec/openclaw-paths.sh $(1)/usr/libexec/openclaw-paths.sh
 	$(INSTALL_BIN) ./root/usr/libexec/openclaw-node.sh $(1)/usr/libexec/openclaw-node.sh
+	$(INSTALL_BIN) ./root/usr/libexec/openclaw-plugin-update.sh $(1)/usr/libexec/openclaw-plugin-update.sh
+	$(INSTALL_BIN) ./root/usr/libexec/openclaw-packages.sh $(1)/usr/libexec/openclaw-packages.sh
 	$(INSTALL_BIN) ./root/usr/libexec/openclaw-permissions.sh $(1)/usr/libexec/openclaw-permissions.sh
 	$(INSTALL_BIN) ./root/usr/libexec/openclaw-upgrade-state.sh $(1)/usr/libexec/openclaw-upgrade-state.sh
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/controller
 	$(INSTALL_DATA) ./luasrc/controller/openclaw.lua $(1)/usr/lib/lua/luci/controller/openclaw.lua
 	$(INSTALL_DIR) $(1)/usr/lib/lua/openclaw
+	$(INSTALL_DATA) ./luasrc/openclaw/jobs.lua $(1)/usr/lib/lua/openclaw/jobs.lua
+	$(INSTALL_DATA) ./luasrc/openclaw/service.lua $(1)/usr/lib/lua/openclaw/service.lua
 	$(INSTALL_DATA) ./luasrc/openclaw/paths.lua $(1)/usr/lib/lua/openclaw/paths.lua
 	$(INSTALL_DATA) ./luasrc/openclaw/devices.lua $(1)/usr/lib/lua/openclaw/devices.lua
 	$(INSTALL_DATA) ./luasrc/openclaw/console.lua $(1)/usr/lib/lua/openclaw/console.lua
@@ -98,6 +102,8 @@ define Package/$(PKG_NAME)/install
 	$(INSTALL_DATA) ./root/usr/share/openclaw/openclaw-compat.json $(1)/usr/share/openclaw/openclaw-compat.json
 	$(INSTALL_DIR) $(1)/usr/share/openclaw/ui
 	$(CP) ./root/usr/share/openclaw/ui/* $(1)/usr/share/openclaw/ui/
+	find $(1)/usr/share/openclaw/ui -type f -exec chmod 0644 {} +
+	find $(1)/usr/share/openclaw/ui -type d -exec chmod 0755 {} +
 endef
 
 define Package/$(PKG_NAME)/postinst
@@ -117,7 +123,7 @@ define Package/$(PKG_NAME)/postinst
 	fi
 	if [ "$$(uci -q get openclaw.main.enabled 2>/dev/null || echo 0)" = "1" ] && [ -x /etc/init.d/openclaw ]; then
 		/etc/init.d/openclaw enable >/dev/null 2>&1 || true
-		/etc/init.d/openclaw start >/dev/null 2>&1 || true
+		/etc/init.d/openclaw start >/dev/null 2>&1 || echo "插件已安装，服务启动失败，请运行 /etc/init.d/openclaw check_exec 检查环境。"
 	fi
 	rm -f /tmp/luci-indexcache /tmp/luci-modulecache/* 2>/dev/null
 	exit 0

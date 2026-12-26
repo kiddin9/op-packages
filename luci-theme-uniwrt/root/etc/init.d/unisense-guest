@@ -25,7 +25,7 @@
 #   watch                          keeps the rules in place ("firewall restart" throws them away)
 #
 # Without its rules it does not stay on the air: not at the next start, nor for longer than
-# a few seconds while this router runs.
+# a few seconds while this router runs, nor on a firmware that came without this file (keep_start).
 #
 # Copyright (C) 2026 ox1d3x3 — Apache-2.0
 
@@ -45,6 +45,8 @@ BR=br-usguest
 RUN="${UNISENSE_GUEST_RUN:-/var/run/unisense-guest}"
 DNS_PORT=5354
 KEEP=/lib/upgrade/keep.d/unisense-guest
+AGAIN=/etc/uci-defaults/01-unisense-apart      # after 00-unisense-undo, which may put the Wi-Fi settings back
+UNDO=/tmp/unisense-undo                        # a Wi-Fi change that can still be undone (rpcd plugin unisense-ap)
 HOME_NETS="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10"
 MARK=0x5553
 
@@ -145,7 +147,7 @@ home_rules() {
 			ip saddr != { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } accept
 			ether saddr @gate goto home_ask
 			udp sport { 53, 67 } accept
-			tcp sport 53 accept
+			tcp sport 53 tcp flags & (syn | ack) != syn accept
 			$mine
 			goto home_ask
 		}
@@ -164,12 +166,12 @@ home_rules() {
 			ether type arp goto home_arp
 			ether type != ip drop
 			udp sport 67 drop
+			ip daddr != { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } $out
 			udp sport 68 udp dport 67 accept
 			ip frag-off & 0x1fff != 0 accept
 			meta l4proto { tcp, udp } th dport 53 accept
 			${gw:+ip daddr $gw udp dport 123 accept}
 			${gw:+ip daddr $gw icmp type echo-request limit rate 20/second accept}
-			ip daddr != { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } $out
 			ip daddr 224.0.0.251 udp dport 5353 limit rate 50/second accept
 			ip daddr 239.255.255.250 udp dport 1900 limit rate 50/second accept
 			ip protocol igmp accept
@@ -186,6 +188,9 @@ home_rules() {
 
 home_wifi() { uci -q show wireless | sed -nE "s/^wireless\.([^=.]*)\.ifname='?ushome[0-9]*'?\$/\1/p"; }
 
+# its Wi-Fi may have been deleted and still come back: by the timer, or by hand
+home_undo() { ls "$UNDO"/wireless.* >/dev/null 2>&1; }
+
 home_way() { ip -4 route show default 2>/dev/null | sed -nE 's/^default via ([0-9.]+) .*/\1/p' | head -n 1; }
 
 # 1: it could not; the reason is in $RUN/home.error
@@ -198,11 +203,15 @@ home_load() {
 	me="$(ip -4 -o addr show scope global 2>/dev/null | sed -nE 's/.* inet ([0-9.]+)\/.*/\1/p')"
 	at="$([ -z "$gw" ] || ip -4 neigh show "$gw" 2>/dev/null | sed -nE 's/.* lladdr ([0-9a-f:]{17}).*/\1/p' | head -n 1)"
 	macs="$(for at_mac in $(uci -q get unisense.home.mac); do echo "$at_mac"; done | grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' | sort -u)"
+	# without this module the kernel takes no rule about a bridge's interfaces, and OpenWrt does not have it by itself
+	if [ -d /sys/module/nft_meta_bridge ] || [ -n "$(find "/lib/modules/$(uname -r)/" -name 'nft_meta_bridge.ko*' 2>/dev/null)" ]; then rm -f "$RUN/home.need"; else echo kmod-nft-bridge > "$RUN/home.need"; fi
+	home_count > "$RUN/home.base"            # new rules count from 0, whoever loads them: watch compares the two
 	if ! { home_rules "$gw" "$me" "$(uci -q get unisense.home.inet)" "$(uci -q get unisense.home.who)" "$at" "$macs" > "$RUN/home.nft.$$" && nft -f "$RUN/home.nft.$$"; }; then
 		echo rules > "$RUN/home.error"
+		[ ! -s "$RUN/home.need" ] || guest_log "the smart-home Wi-Fi needs the package $(cat "$RUN/home.need"): install it on this router, then switch this Wi-Fi on again"
 		return 1
 	fi
-	rm -f "$RUN/home.nft.$$" "$RUN/home.error"
+	rm -f "$RUN/home.nft.$$" "$RUN/home.error" "$RUN/home.need"
 	echo "$gw $(echo $me)" > "$RUN/home.at"
 }
 
@@ -221,6 +230,8 @@ home_shut() {
 
 home_start() {
 	if [ -z "$(uci -q get unisense.home)" ]; then
+		# its Wi-Fi without its settings, as an older copy of the settings can have it: nobody knows its rules
+		if [ -n "$(home_wifi)" ]; then mkdir -p "$RUN"; echo settings > "$RUN/home.error"; home_shut; fi
 		nft delete table bridge unisense_home 2>/dev/null
 		rm -f "$RUN"/home.*
 		return 0
@@ -229,6 +240,7 @@ home_start() {
 	home_load || home_shut
 	procd_open_instance home
 	procd_set_param command /bin/sh /etc/rc.common /etc/init.d/unisense-guest watch
+	procd_set_param file /etc/init.d/unisense-guest      # an update of this file: not the old one any longer
 	procd_set_param respawn
 	procd_close_instance
 }
@@ -238,28 +250,30 @@ home_count() { cat /sys/class/net/ushome*/statistics/rx_packets 2>/dev/null | aw
 home_saw() { nft list chain bridge unisense_home seen 2>/dev/null | sed -nE 's/.*counter packets ([0-9]+) .*/\1/p' | head -n 1; }
 
 watch() {
-	local tries=0 none=0 base saw at
+	local tries=0 none=0 now base saw at
 	exec 1000>&-                       # procd.sh locks the service for every call of this script: this one stays
-	base="$(home_count)"
 	while sleep "${UNISENSE_HOME_EVERY:-5}"; do
 		[ -n "$(uci -q get unisense.home)" ] || return 0
 		saw="$(home_saw)"
+		now="$(home_count)"; base="$(cat "$RUN/home.base" 2>/dev/null)"
+		# an interface that was made again counts from 0, too
+		[ "$now" -ge "${base:-0}" ] || { base="$now"; echo "$now" > "$RUN/home.base"; }
 		at="$(home_way) $(echo $(ip -4 -o addr show scope global 2>/dev/null | sed -nE 's/.* inet ([0-9.]+)\/.*/\1/p'))"
-		if [ -z "$saw" ] || { [ "${at%% *}" ] && [ "$at" != "$(cat "$RUN/home.at" 2>/dev/null)" ]; }; then
+		# bridger can start after this did, or be installed later
+		if [ -z "$saw" ] || pidof bridger >/dev/null 2>&1 || { [ "${at%% *}" ] && [ "$at" != "$(cat "$RUN/home.at" 2>/dev/null)" ]; }; then
 			[ -n "$saw$(cat "$RUN/home.error" 2>/dev/null)" ] || guest_log "the rules of the smart-home Wi-Fi were gone: loading them again"
 			tries=0
 			until home_load; do
 				tries=$((tries + 1)); [ "$tries" -lt 3 ] || { home_shut; break; }
 				sleep 1
 			done
-			base="$(home_count)"
-		elif [ "$saw" = 0 ] && [ "$(($(home_count) - base))" -gt 200 ]; then
+		elif [ "$saw" = 0 ] && [ -n "$base" ] && [ "$((now - base))" -gt 200 ]; then
 			# something takes its packets past the bridge: the rules would mean nothing
 			echo bypass > "$RUN/home.error"
-			home_shut; base="$(home_count)"
+			home_shut; home_count > "$RUN/home.base"
 		fi
 		# a change that was undone, or a Wi-Fi deleted by hand: nothing to keep apart any more
-		if [ -z "$(home_wifi)" ]; then none=$((none + 1)); else none=0; fi
+		if [ -z "$(home_wifi)" ] && ! home_undo; then none=$((none + 1)); else none=0; fi
 		[ "$none" -lt "${UNISENSE_HOME_IDLE:-36}" ] || { unhome; return 0; }
 	done
 }
@@ -284,18 +298,44 @@ home() {
 }
 
 unhome() {
-	[ -z "$(home_wifi)" ] || return 2
+	[ -z "$(home_wifi)" ] && ! home_undo || return 2
 	uci -q delete unisense.home
 	uci -q commit unisense
 	nft delete table bridge unisense_home 2>/dev/null
 	rm -f "$RUN"/home.*
+	[ -n "$(uci -q get network.$NET)" ] || rm -f "$KEEP" "$AGAIN"
 	start
 }
 
 # ---------------------------------------------------------------- both
-# a firmware upgrade keeps these networks with the settings, but not by itself that this starts at boot
+# a firmware upgrade keeps these networks with the settings, but not by itself that this starts at boot. And where
+# UniWRT is a package, the new firmware does not have this file at all, nor does a router that gets a backup of this
+# one: then the script below keeps both kinds of Wi-Fi off the air. OpenWrt runs it before the network at the next
+# start, and again at every later one for as long as it fails, so it does that until there is nothing to look after
 keep_start() {
-	[ -s "$KEEP" ] || { mkdir -p "${KEEP%/*}" && printf '%s\n' /etc/rc.d/S19unisense-guest /etc/rc.d/K91unisense-guest "$KEEP" > "$KEEP"; }
+	local f
+	mkdir -p "${KEEP%/*}" "${AGAIN%/*}"
+	f="$(printf '%s\n' /etc/rc.d/S19unisense-guest /etc/rc.d/K91unisense-guest "$AGAIN" "$KEEP")"
+	[ "$(cat "$KEEP" 2>/dev/null)" = "$f" ] || printf '%s\n' "$f" > "$KEEP"
+	f="$(again_script)"
+	[ "$(cat "$AGAIN" 2>/dev/null)" = "$f" ] || printf '%s\n' "$f" > "$AGAIN"
+}
+
+again_script() {
+	cat <<-'EOF'
+	# made by UniSense (/etc/init.d/unisense-guest): no smart-home or guest Wi-Fi without its rules
+	ids="$(uci -q show wireless | sed -nE "s/^wireless\.([^=.]*)\.(ifname='?ushome[0-9]*|network='?usguest)'?\$/\1/p" | sort -u)"
+	if [ -n "$ids" ] && ! grep -qs unisense_home /etc/rc.d/S19unisense-guest; then
+		for id in $ids; do
+			[ "$(uci -q get "wireless.$id.disabled")" != 1 ] || continue
+			uci -q set "wireless.$id.disabled=1"
+			# the log does not run yet, but it reads the kernel's when it starts
+			( echo "unisense-guest: UniWRT is missing, and with it the rules of the Wi-Fi $id: switched off. Install UniWRT, then switch it on in UniSense" > /dev/kmsg ) 2>/dev/null
+		done
+		uci -q commit wireless
+	fi
+	[ -z "$ids" ]
+	EOF
 }
 
 start_service() {
@@ -385,7 +425,7 @@ create() {
 
 remove() {
 	local n
-	if uci -q show wireless | grep -qE "^wireless\.[^=]*\.network=(.* )?'?$NET'?( .*)?$"; then return 2; fi
+	if home_undo || uci -q show wireless | grep -qE "^wireless\.[^=]*\.network=(.* )?'?$NET'?( .*)?$"; then return 2; fi
 	stop
 	rm -f "$RUN"/pid "$RUN"/leases "$RUN"/rules.nft
 	uci -q delete network.$NET
@@ -394,12 +434,18 @@ remove() {
 	uci -q commit network
 	ubus call network reload
 	nft delete table inet unisense_guest 2>/dev/null
-	if [ -n "$(uci -q get unisense.home)" ]; then start; else rm -rf "$RUN" "$KEEP"; fi
+	if [ -n "$(uci -q get unisense.home)" ]; then start; else rm -rf "$RUN" "$KEEP" "$AGAIN"; fi
 	return 0
 }
 
 purge() {
-	local id
+	local id f
+	[ -n "$(uci -q get unisense.home)$(uci -q get network.$NET)$(home_wifi)" ] || return 0
+	# a change that nobody confirmed yet: its timer would bring back a Wi-Fi whose rules are gone. So undo it now
+	for f in "$UNDO"/wireless.????????????????; do
+		[ -s "$f" ] && mv "$f" "$f.go" && cp "$f.go" /etc/wireless.unisense && chmod 600 /etc/wireless.unisense && { sync; mv /etc/wireless.unisense /etc/config/wireless; }
+	done
+	rm -f "$UNDO"/wireless.* /etc/uci-defaults/00-unisense-undo /etc/unisense-undo.wireless
 	if [ -n "$(uci -q get unisense.home)$(home_wifi)" ]; then
 		for id in $(home_wifi); do uci -q delete "wireless.$id"; done
 		uci -q commit wireless
@@ -408,7 +454,7 @@ purge() {
 		uci -q commit unisense
 		stop
 		nft delete table bridge unisense_home 2>/dev/null
-		[ -n "$(uci -q get network.$NET)" ] || rm -rf "$RUN" "$KEEP"
+		[ -n "$(uci -q get network.$NET)" ] || rm -rf "$RUN" "$KEEP" "$AGAIN"
 	fi
 	[ -n "$(uci -q get network.$NET)" ] || return 0
 	for id in $(uci -q show wireless | sed -nE "s/^wireless\.([^=.]*)\.network='?$NET'?\$/\1/p"); do uci -q delete "wireless.$id"; done

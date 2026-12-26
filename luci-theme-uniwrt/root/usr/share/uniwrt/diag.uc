@@ -106,6 +106,7 @@ function unisense(d) {
 			d.home.who == 'some' ? some(length(d.home.macs), 'chosen device', 'chosen devices') : 'everybody at home', boot ? 'yes' : 'NO');
 		let why = { rules: 'its rules could not be loaded', bridger: 'the package bridger takes packets past its rules', bypass: 'something takes its packets past its rules' };
 		if (length(d.home.error)) look('Smart-home Wi-Fi: %s, so it is kept switched off', why[d.home.error] ?? word(d.home.error));
+		if (d.home.need) look('Smart-home Wi-Fi: install the package %s on this router, then switch this Wi-Fi on again in UniSense', word(d.home.need));
 		if (!boot) look('Smart-home Wi-Fi: its rules do not load when this router starts. Install UniWRT again to put that right');
 	} else say('smart-home network: none');
 
