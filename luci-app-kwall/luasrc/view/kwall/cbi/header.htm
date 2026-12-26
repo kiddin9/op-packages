@@ -1,7 +1,7 @@
 <%
 local map = self.map
 local api = map.api
-local _pw_ver = pcdata(api.get_version()) .. ".r18"
+local _pw_ver = pcdata(api.get_version()) .. ".r27"
 local _shunt_parent = api.finded_com("sing-box") and "simple_shunt" or "rule"
 local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 -%>
@@ -106,19 +106,9 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 		syncParentTopTab();
 		document.addEventListener("DOMContentLoaded", function() {
 			syncParentTopTab();
-			setTimeout(syncParentTopTab, 80);
-			setTimeout(syncParentTopTab, 300);
-			try {
-				var obs = new MutationObserver(function() {
-					syncParentTopTab();
-				});
-				["tabmenu", "vt-tabs"].forEach(function(id) {
-					var el = document.getElementById(id);
-					if (el) obs.observe(el, { childList: true, subtree: true });
-				});
-				setTimeout(function() { obs.disconnect(); }, 3000);
-			} catch (e) {}
+			setTimeout(syncParentTopTab, 120);
 		});
+		document.addEventListener("luci-loaded", syncParentTopTab);
 	})();
 
 	function update_config(cfgid, data, redirect_url) {

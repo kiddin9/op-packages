@@ -1,17 +1,10 @@
 'use strict';
 'require view';
+'require dom';
 'require form';
 'require ui';
 'require uci';
-'require rpc';
 'require fs';
-
-var callInitAction = rpc.declare({
-    object: 'luci',
-    method: 'setInitAction',
-    params: ['name', 'action'],
-    expect: { result: false }
-});
 
 // SFO warning for dynamic rule parameters
 function addSfoWarning(description, paramName) {
@@ -32,28 +25,6 @@ function addSfoWarning(description, paramName) {
 }
 
 return view.extend({
-    handleSaveApply: function(ev) {
-        return this.handleSave(ev)
-            .then(() => ui.changes.apply())
-            .then(() => uci.load('qosmate'))
-            .then(() => uci.get_first('qosmate', 'global', 'enabled'))
-            .then(enabled => {
-                if (enabled === '0') {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['stop']);
-                } else {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['restart']);
-                }
-            })
-            .then(() => {
-                ui.hideModal();
-                window.location.reload();
-            })
-            .catch(err => {
-                ui.hideModal();
-                ui.addNotification(null, E('p', _('Failed to save settings or update QoSmate service: ') + err.message));
-            });
-    },
-    
     render: function() {
         return Promise.all([
             uci.load('qosmate'),
@@ -250,6 +221,10 @@ return view.extend({
             _('Log every rate change to system log (for debugging). May spam logs.'));
         o.rmempty = false;
 
+        o = s.option(form.Flag, 'flash_history', _('Enable long-term history'),
+            _('Keep up to 30 days of the autorate history for the Statistics tab. It is written to the flash storage once an hour.'));
+        o.rmempty = false;
+
         o = s.option(form.Value, 'min_ul_rate', _('Min Upload Rate (kbps)'),
             _('Leave empty for auto-calculation (25% of configured upload rate).'));
         o.datatype = 'uinteger';
@@ -299,11 +274,10 @@ return view.extend({
         o.write = function() {};
         o.remove = function() {};
         o.renderWidget = function() {
-            return Promise.all([
-                fs.exec_direct('/etc/init.d/qosmate', ['check_version'])
-            ]).then(function(res) {
-                var output = res[0];
-                
+            // The answer may have to wait for GitHub, the page does not
+            var widget = E('div', {}, E('em', { 'class': 'spinning' }, _('Loading…')));
+
+            fs.exec_direct('/etc/init.d/qosmate', ['check_version']).then(function(output) {
                 // A backend from a package has no update channel
                 if (/^Update channel: package$/m.test(output))
                     return E('em', {}, _('Updates are installed with apk or in System → Software.'));
@@ -420,7 +394,13 @@ return view.extend({
                         }, _('Change Update Channel'))
                     ])
                 ]);
+            }).catch(function(err) {
+                return E('em', {}, [ err.message ]);
+            }).then(function(content) {
+                dom.content(widget, content);
             });
+
+            return widget;
         };
 
             return m.render();

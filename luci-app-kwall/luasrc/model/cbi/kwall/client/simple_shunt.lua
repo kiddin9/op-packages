@@ -157,6 +157,7 @@ s.description = api.get_singbox_version_alert_html()
 
 s:tab("rules", translate("Shunt Rules"))
 s:tab("params", translate("Shunt Parameters"))
+s.selected_tab = (http.formvalue("tab") == "params") and "params" or "rules"
 
 local function detect_unexempted_overlay_nics()
 	local function ip4_to_u32(ip)
@@ -620,6 +621,16 @@ o_banner.cfgvalue = function()
 			}
 			@media screen and (max-width: 560px) {
 				.pw-shunt-stage-grid { grid-template-columns: 1fr; }
+				.pw-spl-try-bar > select.cbi-input-select {
+					flex: 1 1 100%% !important;
+					width: 100%% !important;
+					max-width: 100%% !important;
+				}
+				.pw-spl-try-bar > input.cbi-input-text {
+					flex: 1 1 140px !important;
+					min-width: 0 !important;
+					max-width: 100%% !important;
+				}
 			}
 		</style>
 		<div style="display:flex;flex-direction:column;gap:10px;padding:12px 15px;border-radius:9px;border:1px solid var(--pw-sub-border,rgba(128,128,128,0.22));background:var(--pw-sub-surface,rgba(128,128,128,0.05));line-height:1.55;">
@@ -652,11 +663,11 @@ o_banner.cfgvalue = function()
 					<div style="font-size:12.5px;font-weight:600;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">%s</div>
 				</button>
 			</div>
-			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12.5px;">
+			<div class="pw-spl-try-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12.5px;">
 				<span style="font-weight:700;white-space:nowrap;">🔎 %s:</span>
-				<select id="pw_spl_try_dev" class="cbi-input-select" style="width:auto !important;max-width:210px;margin:0 !important;height:28px;padding:1px 24px 1px 8px;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">%s</select>
-				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="width:225px !important;max-width:100%%;margin:0 !important;height:28px;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
-				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwRunShuntTry()">%s</button>
+				<select id="pw_spl_try_dev" class="cbi-input-select" style="width:auto !important;max-width:220px;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 28px 2px 9px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">%s</select>
+				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 250px;min-width:190px;max-width:420px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
+				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 12px !important;font-size:12px;display:inline-flex;align-items:center;" onclick="window.pwRunShuntTry()">%s</button>
 				<span id="pw_spl_try_res" style="display:none;align-items:center;flex-wrap:wrap;gap:6px;"></span>
 			</div>
 		</div>

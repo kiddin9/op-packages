@@ -227,7 +227,7 @@ html[data-pw-dark="1"] .pw-lat-link.is-err {
 	#cbi-<%=appname%>-nodes .pw-ping,
 	#cbi-<%=appname%>-nodes .pw-tcping,
 	#cbi-<%=appname%>-nodes .pw-urltest {
-		flex: 0 0 58px;
+		flex: 0 0 auto;
 		white-space: nowrap;
 		min-width: 0;
 	}
@@ -386,6 +386,17 @@ tr.pw-row-hidden {
 	max-width: 240px;
 	margin: 0 !important;
 }
+@media screen and (max-width: 600px) {
+	.pw-filter > label:has(input[type="search"]) {
+		flex: 1 1 100%;
+	}
+	.pw-filter input[type="search"].cbi-input-text {
+		flex: 1 1 auto;
+		width: 100% !important;
+		min-width: 0;
+		max-width: 100%;
+	}
+}
 
 .pw-filter .cbi-button {
 	margin: 0 !important;
@@ -537,32 +548,45 @@ tr.pw-row-hidden {
 
 	var ajax = {
 		list: [],
+		epoch: 0,
 		post: function(url, data, fn_success, timeout, fn_timeout) {
+			var self = this;
 			var xhr = new XMLHttpRequest();
 			var code = ajax.encode(data);
 			xhr.open("POST", url, true);
 			xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+
+			var removeSelf = function() {
+				var idx = self.list.indexOf(xhr);
+				if (idx !== -1) self.list.splice(idx, 1);
+			};
 
 			if (timeout && timeout > 1000) {
 				xhr.timeout = timeout;
 			}
 			if (fn_timeout) {
 				xhr.ontimeout = function() {
+					removeSelf();
 					fn_timeout(xhr);
 				}
 			}
+			xhr.onabort = removeSelf;
+			xhr.onerror = removeSelf;
 			xhr.onreadystatechange = function() {
-				if(xhr.readyState == 4 && (xhr.status == 200 || xhr.status == 304)) {
-					var json = null;
-					if (xhr.getResponseHeader("Content-Type") == "application/json") {
-						try {
-							json = eval('(' + xhr.responseText + ')');
+				if (xhr.readyState == 4) {
+					removeSelf();
+					if (xhr.status == 200 || xhr.status == 304) {
+						var json = null;
+						if (xhr.getResponseHeader("Content-Type") == "application/json") {
+							try {
+								json = JSON.parse(xhr.responseText);
+							}
+							catch(e) {
+								json = null;
+							}
 						}
-						catch(e) {
-							json = null;
-						}
+						fn_success(xhr, json);
 					}
-					fn_success(xhr, json);
 				}
 			};
 			this.list.push(xhr);
@@ -583,8 +607,12 @@ tr.pw-row-hidden {
 			return obj;
 		},
 		abortAll: function() {
-			this.list.forEach(xhr => xhr.abort());
+			this.epoch++;
+			var pending = this.list.slice();
 			this.list = [];
+			pending.forEach(function(xhr) {
+				try { xhr.abort(); } catch (e) {}
+			});
 		}
 	};
 
@@ -1224,15 +1252,18 @@ tr.pw-row-hidden {
 				})
 			}
 
+			const myEpoch = ajax.epoch;
 			let task = -1;
 			const thread = () => {
-				task = task + 1
+				if (myEpoch !== ajax.epoch) return;
+				task = task + 1;
 				if (nodes[task]) {
 					_xhr(task).then(thread);
 				}
-			}
-			for (let i = 0; i < 20; i++) {
-				thread()
+			};
+			const workers = Math.min(2, nodes.length);
+			for (let i = 0; i < workers; i++) {
+				thread();
 			}
 		}
 	}
@@ -1940,15 +1971,16 @@ tr.pw-row-hidden {
 		var transBadge = build_transport_badge(o);
 		var transHtml = transBadge ? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;">' + escape_html(transBadge) + '</span>') : '';
 		var chainHtml = "";
+		var chainIconSvg = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1.5px;margin-right:3px;flex-shrink:0;" aria-hidden="true"><path d="M6.6 9.4a3.2 3.2 0 0 0 4.5 0l2-2a3.2 3.2 0 0 0-4.5-4.5L7.5 4"/><path d="M9.4 6.6a3.2 3.2 0 0 0-4.5 0l-2 2a3.2 3.2 0 0 0 4.5 4.5L8.5 12"/></svg>';
 		if (o.chain_proxy === "1") {
 			var preObj = window._pwNodeByIdMap && window._pwNodeByIdMap[o.preproxy_node];
 			chainHtml = preObj
-				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Preproxy Node%>: ' + escape_html(preObj.remarks || o.preproxy_node) + '">⛓ <%:Preproxy%></span>')
+				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Preproxy Node%>: ' + escape_html(preObj.remarks || o.preproxy_node) + '">' + chainIconSvg + '<%:Preproxy%></span>')
 				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Preproxy Missing%></span>';
 		} else if (o.chain_proxy === "2") {
 			var toObj = window._pwNodeByIdMap && window._pwNodeByIdMap[o.to_node];
 			chainHtml = toObj
-				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Landing Node%>: ' + escape_html(toObj.remarks || o.to_node) + '">⛓ <%:Landing%></span>')
+				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Landing Node%>: ' + escape_html(toObj.remarks || o.to_node) + '">' + chainIconSvg + '<%:Landing%></span>')
 				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Landing Missing%></span>';
 		}
 		str += '<div class="pw-remark-main"><span class="pw-proto-tag">' + tagLabel + '<span class="pw-proto-sep">：</span></span>' + transHtml + chainHtml + '<span class="pw-node-name">' + remarks + '</span></div>';
@@ -2255,15 +2287,15 @@ tr.pw-row-hidden {
 	}
 
 	document.addEventListener("DOMContentLoaded", function () {
-		const links = document.querySelectorAll('a');
-		links.forEach(link => {
-			link.addEventListener('click', (e) => {
-				if (link.getAttribute('target') !== '_blank') {
-					ajax.abortAll();
-				}
-			});
+		document.addEventListener('click', function (e) {
+			if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+			const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+			if (!link || link.getAttribute('target') === '_blank' || link.hasAttribute('download')) return;
+			const rawHref = (link.getAttribute('href') || '').trim();
+			if (!rawHref || rawHref.charAt(0) === '#' || /^javascript:/i.test(rawHref)) return;
+			ajax.abortAll();
 		});
-		window.addEventListener('beforeunload', (event) => {
+		window.addEventListener('beforeunload', function () {
 			ajax.abortAll();
 		});
 	});
@@ -2277,11 +2309,8 @@ tr.pw-row-hidden {
 		ondragover="event.preventDefault();"
 		ondrop="event.preventDefault();if(event.dataTransfer&&event.dataTransfer.files&&event.dataTransfer.files[0])add_link_div.loadFile(event.dataTransfer.files[0]);">
 		<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 0 16px;">
-			<h3 style="margin:0 !important;padding:0 !important;border:none !important;"><%:Smart Import (URL / Share Links / YAML / JSON)%></h3>
-			<label class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;cursor:pointer;">
-				📂 <%:Load File%>
-				<input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0])add_link_div.loadFile(this.files[0]);this.value='';" />
-			</label>
+			<h3 style="margin:0 !important;padding:0 !important;border:none !important;background:transparent !important;box-shadow:none !important;border-radius:0 !important;"><%:Smart Import (URL / Share Links / YAML / JSON)%></h3>
+			<label class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;cursor:pointer;white-space:nowrap !important;flex-shrink:0;">📂 <%:Load File%><input type="file" accept=".yaml,.yml,.json,.txt,.conf" style="display:none;" onchange="if(this.files&&this.files[0])add_link_div.loadFile(this.files[0]);this.value='';" /></label>
 		</div>
 		<div class="cbi-section-node pw-pad-node">
 			<div class="cbi-value pw-cbi-fullwidth">
@@ -2412,7 +2441,7 @@ tr.pw-row-hidden {
 			</div>
 			<div id="pw_nqd_chain_wrap" style="display:flex;flex-direction:column;gap:10px;padding:11px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));">
 				<div class="pw-sd-field">
-					<label for="pw_nqd_chain_mode">⛓ <%:Chain Proxy%></label>
+					<label for="pw_nqd_chain_mode" style="display:inline-flex;align-items:center;gap:5px;"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.6 9.4a3.2 3.2 0 0 0 4.5 0l2-2a3.2 3.2 0 0 0-4.5-4.5L7.5 4"/><path d="M9.4 6.6a3.2 3.2 0 0 0-4.5 0l-2 2a3.2 3.2 0 0 0 4.5 4.5L8.5 12"/></svg><span><%:Chain Proxy%></span></label>
 					<select id="pw_nqd_chain_mode" class="cbi-input-select" onchange="window.pwSyncNqdChainMode()">
 						<option value=""><%:Close (Single Hop)%></option>
 						<option value="1"><%:Preproxy Node (Transit -> This Landing Node)%></option>
@@ -2431,7 +2460,7 @@ tr.pw-row-hidden {
 			</div>
 		</div>
 		<div class="pw-sd-foot">
-			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;" onclick="window.pwGoFullNodeConfig()"><%:Full Protocol Settings%> →</button>
+			<a id="pw_nqd_full_link" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;text-decoration:none;" href="#"><%:Full Protocol Settings%> →</a>
 			<div style="display:inline-flex;gap:8px;">
 				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="window.pwCloseNodeQuickDrawer()"><%:Cancel%></button>
 				<button type="button" class="btn cbi-button cbi-button-save" style="margin:0 !important;" onclick="window.pwSaveNodeQuickDrawer(this)"><%:Save%></button>
@@ -2495,7 +2524,13 @@ tr.pw-row-hidden {
 			return;
 		}
 		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		window._pwCurrentNqdId = nid;
 		document.getElementById("pw_nqd_id").value = nid;
+		if (typeof window.pwSaveNodeListReturnState === "function") {
+			try { window.pwSaveNodeListReturnState(nid); } catch (e) {}
+		}
+		var fullLink = document.getElementById("pw_nqd_full_link");
+		if (fullLink) fullLink.href = '<%=api.url("node_config")%>/' + encodeURIComponent(nid);
 		document.getElementById("pw_nqd_title").textContent = "<%:Quick Edit Node%> · " + (obj.remarks || nid);
 		document.getElementById("pw_nqd_proto_pill").innerHTML = '<span class="pw-pill pw-pill-blue">' + escape_html((obj.type || "") + " · " + proto.toUpperCase()) + '</span>';
 		document.getElementById("pw_nqd_remarks").value = obj.remarks || "";
@@ -2558,10 +2593,17 @@ tr.pw-row-hidden {
 	};
 
 	window.pwGoFullNodeConfig = function() {
-		var nid = document.getElementById("pw_nqd_id").value;
+		var inp = document.getElementById("pw_nqd_id");
+		var nid = window._pwCurrentNqdId || (inp && inp.value) || "";
 		if (!nid) return;
-		window.pwSaveNodeListReturnState(nid);
-		window.location.href = '<%=api.url("node_config")%>/' + encodeURIComponent(nid);
+		if (typeof window.pwSaveNodeListReturnState === "function") {
+			try { window.pwSaveNodeListReturnState(nid); } catch (e) {}
+		}
+		var fullLink = document.getElementById("pw_nqd_full_link");
+		var targetUrl = '<%=api.url("node_config")%>/' + encodeURIComponent(nid);
+		if (fullLink && fullLink.getAttribute("href") !== targetUrl) {
+			fullLink.setAttribute("href", targetUrl);
+		}
 	};
 
 	window.pwRunDrawerChainTest = function(btn) {

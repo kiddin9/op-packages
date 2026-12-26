@@ -61,7 +61,8 @@ bin/packages/x86_64/base/luci-app-dlna-player_1.0.0-r5_all.ipk
 ```bash
 scp bin/packages/x86_64/base/luci-app-dlna-player_*.ipk root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
-opkg install /tmp/luci-app-dlna-player_*.ipk
+opkg install /tmp/luci-app-dlna-player_*.ipk                 # OpenWrt ≤ 24.10
+apk add --allow-untrusted /tmp/luci-app-dlna-player_*.apk      # OpenWrt ≥ 25.12
 /etc/init.d/rpcd restart          # 重要！否则菜单不显示
 ```
 
@@ -114,7 +115,7 @@ uci commit dlna-player
 |---|---|
 | 24.10 | ✅ 已测试 |
 | 23.05 | ⚠️ 理论可用，未测试 |
-| 25.12 | ⚠️ 需要适配 `apk` |
+| 25.12 | ✅ 已适配 `apk`（未实测）|
 
 ## 📄 License
 

@@ -1,42 +1,8 @@
 'use strict';
 'require view';
-'require rpc';
-'require ui';
-'require uci';
 'require form';
-'require fs';
-'require tools.widgets as widgets';
-
-var callInitAction = rpc.declare({
-    object: 'luci',
-    method: 'setInitAction',
-    params: ['name', 'action'],
-    expect: { result: false }
-});
 
 return view.extend({
-    handleSaveApply: function(ev) {
-        return this.handleSave(ev)
-            .then(() => ui.changes.apply())
-            .then(() => uci.load('qosmate'))
-            .then(() => uci.get_first('qosmate', 'global', 'enabled'))
-            .then(enabled => {
-                if (enabled === '0') {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['stop']);
-                } else {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['restart']);
-                }
-            })
-            .then(() => {
-                ui.hideModal();
-                window.location.reload();
-            })
-            .catch(err => {
-                ui.hideModal();
-                ui.addNotification(null, E('p', _('Failed to save settings or update QoSmate service: ') + err.message));
-            });
-    },
-
     render: function() {
         var m, s, o;
 
@@ -56,6 +22,9 @@ return view.extend({
             }
             if (!/^[a-zA-Z0-9_]+$/.test(value)) {
                 return _('Set name must contain only letters, numbers, and underscore');
+            }
+            if (/^[0-9]/.test(value)) {
+                return _('Set name must not start with a number');
             }
             return true;
         };

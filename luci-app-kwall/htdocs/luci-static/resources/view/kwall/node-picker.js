@@ -417,7 +417,17 @@
 		requestAnimationFrame(function() { targetLi.scrollIntoView({ block: "nearest" }); });
 	}
 
+	function npCloseAllOpenPanels(exceptPanel) {
+		document.querySelectorAll(".lv-dropdown-panel, .dl-dropdown-panel").forEach(function(p) {
+			if (p === exceptPanel || p.style.display === "none") return;
+			if (typeof p._closeFn === "function") p._closeFn();
+			else p.style.display = "none";
+		});
+	}
+
 	function lv_openPanel(cbid, display, panel, listContainer, hiddenSelect, searchInput) {
+		npCloseAllOpenPanels(panel);
+		lv_adaptiveStyle(cbid);
 		if (panel._docClickHandler) { document.removeEventListener("click", panel._docClickHandler); panel._docClickHandler = null; }
 		if (panel._repositionHandler) {
 			window.removeEventListener("scroll", panel._repositionHandler, true);
@@ -425,6 +435,9 @@
 			panel._repositionHandler = null;
 		}
 		if (!panel._moved) { document.body.appendChild(panel); panel._moved = true; }
+		panel._closeFn = function() {
+			lv_closePanel(cbid, panel, listContainer, hiddenSelect, searchInput);
+		};
 		lv_expandGroupOfCurrent(cbid, listContainer, hiddenSelect);
 		lv_highlightSelectedItem(listContainer, hiddenSelect);
 		panel.style.display = "flex";
@@ -715,6 +728,8 @@
 	}
 
 	function dl_openPanel(cbid, display, panel, listContainer, searchInput) {
+		npCloseAllOpenPanels(panel);
+		dl_adaptiveStyle(cbid);
 		if (panel._docClickHandler) { document.removeEventListener("click", panel._docClickHandler); panel._docClickHandler = null; }
 		if (panel._repositionHandler) {
 			window.removeEventListener("scroll", panel._repositionHandler, true);
@@ -722,6 +737,9 @@
 			panel._repositionHandler = null;
 		}
 		if (!panel._moved) { document.body.appendChild(panel); panel._moved = true; }
+		panel._closeFn = function() {
+			dl_closePanel(cbid, panel, listContainer, searchInput);
+		};
 		panel._anchorEl = display;
 		var activeKey = (panel._replaceItem && panel._replaceItem.isConnected) ? panel._replaceItem.getAttribute("data-key") : "";
 		dl_syncActiveItem(cbid, listContainer, activeKey);
@@ -1144,24 +1162,69 @@
 		mv_registerAdaptive(cbid);
 	}
 
+	function refreshAllAdaptiveStyles() {
+		lvSet.forEach(function(cbid) {
+			lv_adaptiveStyle(cbid);
+			var el = document.getElementById(cbid + ".label");
+			if (el && el.title && el.textContent !== el.title.trim()) el.textContent = el.title.trim();
+		});
+		dlSet.forEach(dl_adaptiveStyle);
+		mvSet.forEach(mv_adaptiveStyle);
+	}
+
 	var resizeTicking = false;
 	window.addEventListener("resize", function() {
 		if (resizeTicking) return;
 		resizeTicking = true;
 		requestAnimationFrame(function() {
-			lvSet.forEach(function(cbid) {
-				lv_adaptiveStyle(cbid);
-				var el = document.getElementById(cbid + ".label");
-				if (el && el.title && el.textContent !== el.title.trim()) el.textContent = el.title.trim();
-			});
-			dlSet.forEach(dl_adaptiveStyle);
-			mvSet.forEach(mv_adaptiveStyle);
+			refreshAllAdaptiveStyles();
 			resizeTicking = false;
 		});
 	});
 
+	document.addEventListener("keydown", function(e) {
+		if (e.key === "Escape" || e.keyCode === 27) {
+			var hadOpen = false;
+			document.querySelectorAll(".lv-dropdown-panel, .dl-dropdown-panel").forEach(function(p) {
+				if (p.style.display !== "none") {
+					hadOpen = true;
+					if (typeof p._closeFn === "function") p._closeFn();
+					else p.style.display = "none";
+				}
+			});
+			if (hadOpen) {
+				e.stopPropagation();
+			}
+		}
+	});
+
+	try {
+		var themeTicking = false;
+		var onThemeMutate = function() {
+			if (themeTicking) return;
+			themeTicking = true;
+			requestAnimationFrame(function() {
+				themeTicking = false;
+				refreshAllAdaptiveStyles();
+				setTimeout(refreshAllAdaptiveStyles, 60);
+			});
+		};
+		var npThemeObs = new MutationObserver(onThemeMutate);
+		npThemeObs.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["data-argon-mode", "data-darkmode", "data-pw-dark", "data-theme", "class"]
+		});
+		if (window.matchMedia) {
+			var npMq = window.matchMedia("(prefers-color-scheme: dark)");
+			if (npMq.addEventListener) npMq.addEventListener("change", onThemeMutate);
+			else if (npMq.addListener) npMq.addListener(onThemeMutate);
+		}
+	} catch (e) {}
+
 	/* Export public global APIs for CBI widget templates & external callers */
 	Object.assign(window, {
+		npRefreshAllAdaptive: refreshAllAdaptiveStyles,
+		npCloseAllOpenPanels: npCloseAllOpenPanels,
 		lv_adaptiveStyle: lv_adaptiveStyle,
 		lv_registerAdaptive: lv_registerAdaptive,
 		lv_ellipsisByWidth: lv_ellipsisByWidth,

@@ -208,6 +208,7 @@ s = m:section(NamedSection, "@global_rules[0]", "global_rules")
 
 s:tab("custom_list", translate("Custom Rule Lists"))
 s:tab("rule_update", translate("Rule Library & Update"))
+s.selected_tab = (http.formvalue("tab") == "rule_update") and "rule_update" or "custom_list"
 
 -- [[ Tab 1: Custom Direct / Proxy / Block Lists ]] --
 local cur_gnode_id = m:get("@global[0]", "node") or ""
@@ -276,12 +277,6 @@ add_rule_file_option(
 )
 
 -- [[ Tab 2: Rule Library Status, Auto Update & Collapsible Custom Source URLs ]] --
-local flags = { "gfwlist_update", "chnroute_update", "chnroute6_update", "chnlist_update", "geosite_update" }
-for _, f in ipairs(flags) do
-	o = s:taboption("rule_update", Flag, f)
-	o.rmempty = false
-end
-
 if is_simple_takeover_active then
 	local spl_rs_url = api.url("simple_shunt") .. "?tab=params"
 	local o_ru_tip = s:taboption("rule_update", DummyValue, "_rule_update_simple_tip", "")
@@ -303,6 +298,21 @@ end
 
 o = s:taboption("rule_update", DummyValue, "_rule_version_panel")
 o.template = m:template_path("/rule/rule_version")
+o.parse = function(self, section, novld)
+	if novld or self.map:formvalue("pw_rule_flags_present") ~= "1" then
+		return
+	end
+	for _, k in ipairs({ "gfwlist", "chnroute", "chnroute6", "chnlist", "geosite" }) do
+		local opt = k .. "_update"
+		local fval = (self.map:formvalue("cbid." .. self.config .. "." .. section .. "." .. opt) == "1") and "1" or "0"
+		local cur = tostring(self.map:get(section, opt) or "0")
+		if fval ~= cur then
+			self.map:set(section, opt, fval)
+			self.section.changed = true
+			self.map.changed = true
+		end
+	end
+end
 
 o = s:taboption("rule_update", ListValue, "update_week_mode", translate("Auto Update Mode"))
 o:value("", translate("Disable"))

@@ -1,20 +1,10 @@
 'use strict';
 'require view';
-'require ui';
 'require uci';
 'require form';
 'require rpc';
-'require fs';
 'require poll';
 'require validation';
-'require tools.widgets as widgets';
-
-var callInitAction = rpc.declare({
-    object: 'luci',
-    method: 'setInitAction',
-    params: ['name', 'action'],
-    expect: { result: false }
-});
 
 var callRuleCounters = rpc.declare({
     object: 'luci.qosmate_stats',
@@ -157,28 +147,19 @@ return view.extend({
     pollHandler: null,
     pollInterval: 8,
     
-    load: function() {
-        this.counterData = {};
-        return this.super && this.super('load') || Promise.resolve();
-    },
-    
     // Create polling function for rule counter updates
     createPollFunction: function() {
         var view = this;
         return function() {
+            // Nobody looks at a hidden tab, so spare the router the work until it is shown again
+            if (document.hidden)
+                return Promise.resolve();
 
             return callRuleCounters().then(function(result) {
-
-                if (result && Array.isArray(result)) {
-
+                if (Array.isArray(result))
                     view.updateCounterData(result);
-                } else {
-
-                }
-                return result;
             }).catch(function(err) {
-
-                return null;
+                console.error('Error fetching rule counters:', err);
             });
         };
     },
@@ -193,28 +174,15 @@ return view.extend({
         var startPollingWhenReady = function() {
             var luciTable = document.querySelector('.cbi-section-table');
 
-            
             if (luciTable) {
-
                 view.pollHandler = view.createPollFunction();
-                poll.add(view.pollHandler, view.pollInterval);
-                view.pollHandler(); // Initial call
+                poll.add(view.pollHandler, view.pollInterval); // runs it at once
             } else {
-
                 setTimeout(startPollingWhenReady, 1000); // Retry after 1 second
             }
         };
         
         startPollingWhenReady();
-    },
-    
-    // Stop counter polling
-    stopCounterPolling: function() {
-        if (this.pollHandler) {
-            poll.remove(this.pollHandler);
-            this.pollHandler = null;
-
-        }
     },
     
     // Update counter data and refresh UI
@@ -242,10 +210,8 @@ return view.extend({
             // Find LuCI table and Activity column
             var table = document.querySelector('.cbi-section-table');
             if (!table) {
-
                 return;
             }
-            
 
             var headerRow = table.querySelector('tr');
             var activityColumnIndex = -1;
@@ -255,7 +221,6 @@ return view.extend({
                 headers.forEach(function(th, index) {
                     if (th.textContent.includes(_('Activity'))) {
                         activityColumnIndex = index;
-
                     }
                 });
             }
@@ -263,16 +228,13 @@ return view.extend({
             if (activityColumnIndex >= 0) {
                 var dataRows = table.querySelectorAll('tr[data-sid]');
 
-                
                 dataRows.forEach(function(row) {
                     var sectionId = row.getAttribute('data-sid');
                     var cells = row.querySelectorAll('td');
                     if (cells[activityColumnIndex] && sectionId) {
                         var ruleName = uci.get('qosmate', sectionId, 'name');
                         var counterEnabled = uci.get('qosmate', sectionId, 'counter');
-                        
 
-                        
                         var activityCell = cells[activityColumnIndex];
                         var content = view.formatCounterDisplay(ruleName, counterEnabled);
                         activityCell.innerHTML = '';
@@ -289,7 +251,8 @@ return view.extend({
             return E('span', {'style': 'color: #999; font-size: 0.9em;'}, '-');
         }
         
-        var stats = this.counterData[ruleName];
+        // The backend leaves double quotes out of the comment the counter is found by
+        var stats = this.counterData[String(ruleName).replace(/"/g, '')];
         if (!stats || stats.packets === 0) {
             return E('span', {'style': 'color: #999; font-size: 0.9em;'}, _('no activity'));
         }
@@ -316,28 +279,6 @@ return view.extend({
             'style': 'color: #0a84ff; font-size: 0.9em; font-weight: 500;',
             'title': `Total: ${totalPackets} packets, ${(stats.bytes / 1024).toFixed(1)} KB${breakdown}`
         }, displayText);
-    },
-
-    handleSaveApply: function(ev) {
-        return this.handleSave(ev)
-            .then(() => ui.changes.apply())
-            .then(() => uci.load('qosmate'))
-            .then(() => uci.get_first('qosmate', 'global', 'enabled'))
-            .then(enabled => {
-                if (enabled === '0') {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['stop']);
-                } else {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['restart']);
-                }
-            })
-            .then(() => {
-                ui.hideModal();
-                window.location.reload();
-            })
-            .catch(err => {
-                ui.hideModal();
-                ui.addNotification(null, E('p', _('Failed to save settings or update QoSmate service: ') + err.message));
-            });
     },
 
     render: function() {
@@ -406,6 +347,10 @@ return view.extend({
 
         o = s.taboption('general', form.Value, 'name', _('Name'));
         o.rmempty = false;
+        o.validate = function(section_id, value) {
+            // The name becomes a quoted comment in the nftables rules
+            return (value && value.indexOf('"') !== -1) ? _('Name must not contain double quotes') : true;
+        };
 
         o = s.option(form.DummyValue, 'proto', _('Protocol'));
         o.cfgvalue = function(section_id) {
@@ -605,30 +550,12 @@ return view.extend({
         };
 
         var self = this;
-        // Store reference to the map for grid updates
-        this.gridMap = m;
-        this.gridSection = s;
-        
+
         return m.render().then(function(rendered) {
-            // Store view instance globally for textvalue access
-            document.qosmateRulesView = self;
-            
             // Start counter polling
-            if (!self.pollHandler) {
-                self.startCounterPolling();
-            }
-            
+            self.startCounterPolling();
+
             return rendered;
         });
-    },
-    
-    // Handle view destruction - cleanup polling
-    handleDestroy: function() {
-        this.stopCounterPolling();
-    },
-    
-    // Handle window unload - cleanup polling
-    handleUnload: function() {
-        this.stopCounterPolling();
     }
 });

@@ -45,8 +45,15 @@ local lsm_cfg = {
 	padding: 5px 0 5px;
 	white-space: nowrap;
 }
-@media screen and (max-width: 500px) {
-	.share-toolbar { white-space: normal; }
+@media screen and (max-width: 600px) {
+	.share-toolbar {
+		display: block;
+		text-align: left;
+		white-space: normal;
+	}
+	[id^="cbi-<%=config%>-"][id$="-<%=self.option%>"] > .cbi-value-title {
+		display: none !important;
+	}
 }
 .toolbar-buttons .cbi-button {
 	margin-right: 2px;

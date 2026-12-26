@@ -54,7 +54,8 @@ bin/packages/<架构>/base/luci-app-wolplus_*.ipk
 ```bash
 scp bin/packages/x86_64/base/luci-app-wolplus_*.ipk root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
-opkg install /tmp/luci-app-wolplus_*.ipk
+opkg install /tmp/luci-app-wolplus_*.ipk                 # OpenWrt ≤ 24.10
+apk add --allow-untrusted /tmp/luci-app-wolplus_*.apk      # OpenWrt ≥ 25.12
 /etc/init.d/rpcd restart          # 重要！否则菜单不显示
 ```
 
@@ -88,7 +89,7 @@ make -j$(nproc)
 |---|---|
 | 24.10 | ✅ 已适配并测试 |
 | 23.05 | ⚠️ 需要旧版 LuCI（Lua/CBI）|
-| 25.12 | ⚠️ 需要适配 `apk` |
+| 25.12 | ✅ 已适配 `apk`（未实测）|
 
 ## 📄 License
 

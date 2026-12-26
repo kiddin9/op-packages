@@ -6,6 +6,8 @@ end
 
 local api = m.api
 local util = require "luci.util"
+local ok_xml, luci_xml = pcall(require, "luci.xml")
+local pcdata = (ok_xml and luci_xml and luci_xml.pcdata) or util.pcdata
 local simple_util = require "luci.kwall.util_simple_shunt"
 local section_id = s.section
 local current_node = data.node
@@ -44,7 +46,7 @@ local def_extra_hint = ""
 if use_auto_def and first_proxy_id then
 	local fp_sec = m:get(first_proxy_id)
 	local fp_name = fp_sec and (api.get_node_remarks(fp_sec) or fp_sec.remarks) or first_proxy_id
-	def_extra_hint = def_extra_hint .. "<br><span class='pw-text-ok' style='font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. util.pcdata(fp_name) .. "</span>"
+	def_extra_hint = def_extra_hint .. "<br><span class='pw-text-ok' style='font-weight:600;'>" .. translate("Auto-selected primary outbound:") .. " " .. pcdata(fp_name) .. "</span>"
 end
 if is_this_active_shunt and fo_enabled then
 	local fo_tip = (fo_strategy == "failover")
@@ -52,9 +54,9 @@ if is_this_active_shunt and fo_enabled then
 		or translate("Smart Optimal (Latency Optimal) is enabled: default outbound is automatically managed and switched to the optimal node (this selection serves as the initial baseline).")
 	def_extra_hint = def_extra_hint .. string.format(
 		'<br><span class="pw-text-accent" style="font-weight:600;">● %s</span> <a href="%s" style="font-weight:600;text-decoration:underline;">%s →</a>',
-		util.pcdata(fo_tip),
+		pcdata(fo_tip),
 		api.url("failover"),
-		util.pcdata(translate("Open Smart Optimal")))
+		pcdata(translate("Open Smart Optimal")))
 end
 
 local is_returnhome = api.is_returnhome_mode()
@@ -95,7 +97,7 @@ end
 
 local fo_override_note = ""
 if is_this_active_shunt and fo_enabled then
-	fo_override_note = "<br><span class='pw-text-warn' style='font-size:12px;'>" .. util.pcdata(translate("Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected.")) .. "</span>"
+	fo_override_note = "<br><span class='pw-text-warn' style='font-size:12px;'>" .. pcdata(translate("Superseded while Global Smart Optimal manages the default outbound; per-rule fallback nodes and preproxy below remain unaffected.")) .. "</span>"
 end
 
 local def_fb = add_option(DynamicList, "default_fallback_nodes", translate("Default Fallback Nodes"),
@@ -330,7 +332,7 @@ if rule_count == 0 then
 	local load_lbl = is_returnhome and translate("Load Return-to-China Presets") or translate("Load Common Rule Presets")
 	desc_html = desc_html .. string.format(
 		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-apply" type="button" value="%s" onclick="location.href='%s'" />]],
-		util.pcdata(load_lbl),
+		pcdata(load_lbl),
 		preset_url
 	)
 elseif #missing_presets > 0 then
@@ -338,7 +340,7 @@ elseif #missing_presets > 0 then
 	local confirm_js = api.jsonc.stringify(translate("Restore missing built-in rule presets without overwriting your existing custom rules?")) or '""'
 	desc_html = desc_html .. string.format(
 		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-edit" type="button" value="%s" onclick='if(window.confirm(%s))location.href=%q;' />]],
-		util.pcdata(translate("Complete Default Presets")),
+		pcdata(translate("Complete Default Presets")),
 		confirm_js,
 		preset_url
 	)
@@ -347,7 +349,7 @@ elseif #missing_presets > 0 then
 	local replace_confirm_js = api.jsonc.stringify(translate("Replace the entire rule list with the built-in presets for the current scenario? Existing custom rules will be removed.")) or '""'
 	desc_html = desc_html .. string.format(
 		[[&nbsp;<input class="btn cbi-button cbi-button-reset" type="button" value="%s" onclick='if(window.confirm(%s))location.href=%q;' />]],
-		util.pcdata(replace_lbl),
+		pcdata(replace_lbl),
 		replace_confirm_js,
 		replace_url
 	)
@@ -400,32 +402,32 @@ o = s2:option(DummyValue, "remarks", translate("Rule"))
 o.rawhtml = true
 o.cfgvalue = function(self, section)
 	local r = m:get(section) or {}
-	local title = util.pcdata(r.remarks or section)
-	local summary = util.pcdata(simple_util.summarize_rule(r))
+	local title = pcdata(r.remarks or section)
+	local summary = pcdata(simple_util.summarize_rule(r))
 	local edit_href = s2.extedit:format(section)
 	local badges = ""
 	if #(simple_util.to_array(r.sources)) > 0 then
 		badges = badges .. string.format(
 			' <span class="pw-pill pw-pill-purple" style="font-size:11px;padding:1px 6px;">%s</span>',
-			util.pcdata(translate("Device Policy")))
+			pcdata(translate("Device Policy")))
 	end
 	if not is_returnhome and r.enabled ~= "0" and api.is_dynamic_shunt_target(r.node) then
 		local cands = api.get_dynamic_shunt_candidates(r.node, r.auto_keyword, 12)
 		if not cands or #cands == 0 then
 			badges = badges .. string.format(
 				' <span class="pw-pill pw-pill-amber" style="font-size:11px;padding:1px 6px;" title="%s">%s</span>',
-				util.pcdata(translate("No matching nodes in current pool; automatically falls back to Default Outbound without interrupting traffic")),
-				util.pcdata(translate("No match · Fallback Default")))
+				pcdata(translate("No matching nodes in current pool; automatically falls back to Default Outbound without interrupting traffic")),
+				pcdata(translate("No match · Fallback Default")))
 		else
-			local kw_note = (r.node == "_auto_keyword" and r.auto_keyword and r.auto_keyword ~= "") and (" · " .. util.pcdata(r.auto_keyword)) or ""
+			local kw_note = (r.node == "_auto_keyword" and r.auto_keyword and r.auto_keyword ~= "") and (" · " .. pcdata(r.auto_keyword)) or ""
 			badges = badges .. string.format(
 				' <span class="pw-pill pw-pill-blue" style="font-size:11px;padding:1px 6px;">%s%s</span>',
-				util.pcdata(string.format(translate("%d nodes matched"), #cands)), kw_note)
+				pcdata(string.format(translate("%d nodes matched"), #cands)), kw_note)
 		end
 	end
 	return string.format(
 		'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;"><a href="%s" class="pw-shunt-rule-link" data-rid="%s" onclick="if(window.pwOpenShuntDrawer&&!event.ctrlKey&&!event.metaKey){window.pwOpenShuntDrawer(\'%s\',false);return false;}" style="font-weight:600;">%s</a>%s</div><div class="pw-shunt-rule-sum" style="font-size:12px;opacity:0.75;margin-top:2px;white-space:normal;">%s</div>',
-		edit_href, util.pcdata(section), util.pcdata(section), title, badges, summary
+		edit_href, pcdata(section), pcdata(section), title, badges, summary
 	)
 end
 

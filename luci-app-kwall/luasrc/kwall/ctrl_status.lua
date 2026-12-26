@@ -781,6 +781,14 @@ local function connect_status()
 	http_write_json(e)
 end
 
+local _has_tcping_cached = nil
+local function has_tcping_bin()
+	if _has_tcping_cached == nil then
+		_has_tcping_cached = (fs.access("/usr/bin/tcping") or fs.access("/bin/tcping") or api.finded_com("tcping")) and true or false
+	end
+	return _has_tcping_cached
+end
+
 local function ping_node()
 	local index = http.formvalue("index")
 	local address = http.formvalue("address")
@@ -789,7 +797,7 @@ local function ping_node()
 	local e = {}
 	e.index = index
 	if address and address ~= "" then
-		if type == "tcping" and tonumber(port) and luci.sys.exec("echo -n $(command -v tcping)") ~= "" then
+		if type == "tcping" and tonumber(port) and has_tcping_bin() then
 			if api.is_ipv6(address) then
 				address = api.get_ipv6_only(address)
 			end

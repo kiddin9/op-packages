@@ -1,18 +1,8 @@
 'use strict';
 'require view';
 'require form';
-'require ui';
 'require uci';
-'require fs';
-'require rpc';
 'require validation';
-
-var callInitAction = rpc.declare({
-    object: 'luci',
-    method: 'setInitAction',
-    params: ['name', 'action'],
-    expect: { result: false }
-});
 
 // Bridges LuCI's validation types into plain functions; see LuCI.validation docs
 var stubValidator = {
@@ -76,28 +66,6 @@ function validateTargetField(section_id, value) {
 }
 
 return view.extend({
-    handleSaveApply: function(ev) {
-        return this.handleSave(ev)
-            .then(() => ui.changes.apply())
-            .then(() => uci.load('qosmate'))
-            .then(() => uci.get_first('qosmate', 'global', 'enabled'))
-            .then(enabled => {
-                if (enabled === '0') {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['stop']);
-                } else {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['restart']);
-                }
-            })
-            .then(() => {
-                ui.hideModal();
-                window.location.reload();
-            })
-            .catch(err => {
-                ui.hideModal();
-                ui.addNotification(null, E('p', _('Failed to save settings or update QoSmate service: ') + err.message));
-            });
-    },
-
     render: function() {
         return Promise.all([
             uci.load('qosmate')
@@ -119,6 +87,10 @@ return view.extend({
             o = s.taboption('general', form.Value, 'name', _('Name'));
             o.rmempty = false;
             o.placeholder = _('e.g., Guest Network Limit');
+            o.validate = function(section_id, value) {
+                // The name becomes a quoted comment in the nftables rules
+                return (value && value.indexOf('"') !== -1) ? _('Name must not contain double quotes') : true;
+            };
 
             o = s.taboption('general', form.DynamicList, 'target', _('Target Devices'));
             o.datatype = 'string';
@@ -191,7 +163,7 @@ return view.extend({
                 if (!value || value === '') return true;
                 
                 // Only allow digits, comma, and period
-                if (!/^[0-9,\.]+$/.test(value)) {
+                if (!/^[0-9,.]+$/.test(value)) {
                     return _('Only digits and decimal separators allowed');
                 }
                 

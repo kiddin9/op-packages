@@ -621,6 +621,9 @@ end
 			max-width: 100%;
 		}
 		.pw-probe-group {
+			flex: 1 1 100%;
+			min-width: 0;
+			max-width: 100%;
 			justify-content: flex-start;
 		}
 	}
@@ -629,7 +632,91 @@ end
 			display: none;
 		}
 		.pw-outbound-val {
-			max-width: 220px;
+			max-width: 240px;
+		}
+	}
+	@media screen and (max-width: 640px) {
+		.pw-bar-top {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 10px;
+		}
+		.pw-status-left {
+			width: 100%;
+			flex-direction: column;
+			align-items: flex-start;
+			gap: 7px;
+		}
+		.pw-outbound-wrap {
+			width: 100%;
+			gap: 6px 7px;
+		}
+		.pw-outbound-val {
+			max-width: calc(100% - 72px);
+		}
+		.pw-ctrl-actions {
+			width: 100%;
+			display: flex;
+			flex-wrap: wrap;
+			gap: 6px;
+		}
+		.pw-ctrl-actions > .cbi-button {
+			flex: 1 1 0;
+			min-width: 0;
+			justify-content: center;
+			text-align: center;
+			font-size: 13px !important;
+			padding-left: 6px !important;
+			padding-right: 6px !important;
+		}
+		.pw-bar-net {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 8px;
+		}
+		.pw-ip-capsule {
+			width: 100%;
+			box-sizing: border-box;
+		}
+		.pw-ip-geo {
+			flex: 1 1 auto;
+		}
+		.pw-ip-refresh {
+			margin-left: auto;
+		}
+		.pw-probe-group {
+			display: grid;
+			grid-template-columns: repeat(6, minmax(0, 1fr));
+			gap: 6px;
+			width: 100%;
+		}
+		.pw-probe-group > .pw-probe-chip {
+			grid-column: span 2;
+			flex-wrap: wrap;
+			justify-content: center;
+			align-content: center;
+			min-width: 0;
+			padding: 6px 4px !important;
+			gap: 2px 4px;
+			font-size: 12px;
+		}
+		.pw-probe-group > .pw-probe-chip .pw-probe-ico {
+			width: 12px;
+			height: 12px;
+		}
+		.pw-probe-group > .pw-probe-chip > .pw-probe-val {
+			flex: 0 0 100%;
+			text-align: center;
+			font-size: 12px;
+			line-height: 1.3;
+		}
+		.pw-probe-group > .pw-probe-all-btn {
+			grid-column: span 3;
+			width: 100%;
+			min-width: 0;
+			min-height: 34px !important;
+			padding: 6px 8px !important;
+			box-sizing: border-box;
 		}
 	}
 	.pw-mode-badge {

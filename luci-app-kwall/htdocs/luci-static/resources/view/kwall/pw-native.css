@@ -17,11 +17,48 @@
 }
 
 html[data-darkmode="true"],
+html[data-argon-mode="dark"],
 html[data-pw-dark="1"] {
 	--pw-card-bg: #1e293b;
 	--pw-sub-border: rgba(148, 163, 184, 0.22);
 	--pw-sub-surface: rgba(255, 255, 255, 0.045);
 	--pw-sub-surface-hover: rgba(255, 255, 255, 0.10);
+}
+
+/* Break out of Argon's #maincontent z-index:50 stacking trap ONLY while a KWall modal or drawer is open */
+.main-right > #maincontent:has(.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open, .pw-drawer-mask.is-open),
+body.pw-overlay-open .main-right > #maincontent {
+	z-index: 2000 !important;
+}
+
+body:has(.pw-modal-mask.is-open, .pw-side-drawer-mask.is-open, .pw-drawer-mask.is-open) #argon-appearance,
+body.pw-overlay-open #argon-appearance {
+	z-index: 1 !important;
+	pointer-events: none !important;
+}
+
+/* Restore crisp button foreground contrast on anchor buttons under Argon (where a:link 0,1,1 overrides .cbi-button-neutral 0,1,0) */
+html[data-argon-mode] a.btn.cbi-button.cbi-button-neutral:link,
+html[data-argon-mode] a.btn.cbi-button.cbi-button-neutral:visited {
+	color: var(--neutral-action-text, #ffffff) !important;
+	text-decoration: none !important;
+}
+
+html[data-argon-mode] a.btn.cbi-button:is(.cbi-button-apply, .cbi-button-action, .cbi-button-add, .cbi-button-save, .cbi-button-positive, .cbi-button-edit):link,
+html[data-argon-mode] a.btn.cbi-button:is(.cbi-button-apply, .cbi-button-action, .cbi-button-add, .cbi-button-save, .cbi-button-positive, .cbi-button-edit):visited,
+html[data-argon-mode] a.btn.cbi-button:is(.cbi-button-remove, .cbi-button-reset, .cbi-button-negative):link,
+html[data-argon-mode] a.btn.cbi-button:is(.cbi-button-remove, .cbi-button-reset, .cbi-button-negative):visited {
+	color: var(--primary-button-text, var(--text-on-accent, #ffffff)) !important;
+	text-decoration: none !important;
+}
+
+/* Exact 2.5rem (40px) single-select height parity between LuCI .cbi-dropdown comboboxes and native <select>/<input> in Argon */
+html[data-argon-mode] .cbi-dropdown:not([multiple]):not([open]) {
+	min-height: 2.5rem;
+	height: 2.5rem;
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
 }
 
 /* Zero-padding card themes (e.g. Argon, Material) where .cbi-section has padding: 0 */
@@ -163,6 +200,11 @@ html[data-pw-dark="1"] button.pw-bare-btn.pw-pill.pw-pill-blue {
 	border-color: rgba(96, 165, 250, 0.36);
 }
 
+/* Prevent Bootstrap's .btn/.cbi-button { white-space: pre } from expanding multi-line markup into tall preformatted boxes */
+:is(a, button, label).btn.cbi-button {
+	white-space: nowrap;
+}
+
 /* Prevent theme .cbi-input-select background chevron from doubling up with LuCI .cbi-dropdown > .open or Chromium base-select arrows */
 .cbi-dropdown.cbi-input-select {
 	background-image: none !important;
@@ -175,6 +217,43 @@ select.cbi-input-select:not([multiple])[size="1"],
 select.cbi-input-select:not([multiple])[size=""] {
 	appearance: none !important;
 	-webkit-appearance: none !important;
+	white-space: nowrap !important;
+	overflow: hidden !important;
+	text-overflow: ellipsis !important;
+}
+
+/* Supply a crisp theme-adaptive dropdown chevron ONLY when the active theme (e.g. Bootstrap) does not paint its own select background-image */
+html[data-pw-select-arrow="1"] select.cbi-input-select:not([multiple]):not([size]):not(.cbi-select *),
+html[data-pw-select-arrow="1"] select.cbi-input-select:not([multiple])[size="1"]:not(.cbi-select *),
+html[data-pw-select-arrow="1"] select.cbi-input-select:not([multiple])[size=""]:not(.cbi-select *) {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23555555' d='M2.5 4.25L6 7.75l3.5-3.5z'/%3E%3C/svg%3E") !important;
+	background-repeat: no-repeat !important;
+	background-position: right 7px center !important;
+	background-size: 12px 12px !important;
+	padding-right: 26px !important;
+}
+
+/* Match Bootstrap's .cbi-dropdown adaptive width (210px..400px) so long ListValue options never clip over the chevron */
+html[data-pw-select-arrow="1"] .cbi-value-field select.cbi-input-select:not([multiple]):not(.cbi-select *) {
+	min-width: 210px;
+	width: auto;
+	max-width: min(400px, 100%);
+}
+@media screen and (max-width: 600px) {
+	html[data-pw-select-arrow="1"] .cbi-value-field select.cbi-input-select:not([multiple]):not(.cbi-select *) {
+		min-width: 0;
+		width: 100%;
+		max-width: 100%;
+	}
+}
+
+html[data-pw-select-arrow="1"][data-darkmode="true"] select.cbi-input-select:not([multiple]):not([size]):not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-pw-dark="1"] select.cbi-input-select:not([multiple]):not([size]):not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-darkmode="true"] select.cbi-input-select:not([multiple])[size="1"]:not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-pw-dark="1"] select.cbi-input-select:not([multiple])[size="1"]:not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-darkmode="true"] select.cbi-input-select:not([multiple])[size=""]:not(.cbi-select *),
+html[data-pw-select-arrow="1"][data-pw-dark="1"] select.cbi-input-select:not([multiple])[size=""]:not(.cbi-select *) {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23cbd5e1' d='M2.5 4.25L6 7.75l3.5-3.5z'/%3E%3C/svg%3E") !important;
 }
 
 select.cbi-input-select:not([multiple]):not([size])::picker-icon,
@@ -183,11 +262,116 @@ select.cbi-input-select:not([multiple])[size=""]::picker-icon {
 	display: none !important;
 }
 
-/* Prevent active tab text clipping in segmented tab bars & give bottom sticky page actions breathing room */
-.cbi-map ul.cbi-tabmenu > li > a {
+/* Uniform tab item height, indicator/badge vertical alignment & smooth responsive horizontal scrolling */
+.cbi-map ul.cbi-tabmenu,
+ul.cbi-tabmenu {
+	margin-left: 0;
+	margin-right: 0;
+	max-width: 100%;
+	box-sizing: border-box;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	scrollbar-width: none;
+}
+
+.cbi-map ul.cbi-tabmenu::-webkit-scrollbar,
+ul.cbi-tabmenu::-webkit-scrollbar {
+	display: none;
+}
+
+html[data-argon-mode] .cbi-map > ul.cbi-tabmenu,
+html[data-argon-mode] form[name="cbi"] > .cbi-map > ul.cbi-tabmenu {
+	padding-inline: 2px;
+}
+
+.cbi-map ul.cbi-tabmenu > li,
+ul.cbi-tabmenu > li {
+	flex: 0 0 auto;
+	max-width: none;
+}
+
+.cbi-map ul.cbi-tabmenu > li > a,
+ul.cbi-tabmenu > li > a {
+	display: inline-flex !important;
+	align-items: center;
+	gap: 6px;
+	min-height: var(--ctl-h, 26px);
+	line-height: 1.75;
+	box-sizing: border-box;
 	white-space: nowrap;
 	overflow: visible !important;
 	text-overflow: clip !important;
+}
+
+@media screen and (max-width: 900px) {
+	html[data-argon-mode] #tabmenu > .tabs > li > a,
+	.cbi-map ul.cbi-tabmenu > li > a,
+	ul.cbi-tabmenu > li > a {
+		padding-left: 10px !important;
+		padding-right: 10px !important;
+		font-size: 13px;
+	}
+}
+
+@media screen and (max-width: 600px) {
+	html[data-argon-mode] #tabmenu > .tabs > li > a {
+		padding: 6px 9px !important;
+		font-size: 12.5px !important;
+	}
+	.cbi-map ul.cbi-tabmenu > li > a,
+	ul.cbi-tabmenu > li > a {
+		padding-left: 9px !important;
+		padding-right: 9px !important;
+		font-size: 12.5px !important;
+	}
+
+	/* Fallback .cbi-value vertical stacking ONLY for themes lacking modern viewport @media stacking (e.g. Bootstrap's max-device-width mobile.css), while keeping single-checkbox rows inline & centered */
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):not(:has(> .cbi-value-field > .cbi-checkbox)) {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):not(:has(> .cbi-value-field > .cbi-checkbox)) > label.cbi-value-title,
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):not(:has(> .cbi-value-field > .cbi-checkbox)) > .cbi-value-title {
+		flex: 0 0 auto !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		text-align: left !important;
+		padding-top: 0 !important;
+		margin: 0 0 5px 0 !important;
+		font-weight: 600;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):not(:has(> .cbi-value-field > .cbi-checkbox)) > .cbi-value-field {
+		margin-left: 0 !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		box-sizing: border-box;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider) > .cbi-value-field > textarea.cbi-input-textarea {
+		width: 100% !important;
+		max-width: 100% !important;
+		box-sizing: border-box;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):has(> .cbi-value-field > .cbi-checkbox) {
+		display: flex;
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 10px;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):has(> .cbi-value-field > .cbi-checkbox) > label.cbi-value-title,
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):has(> .cbi-value-field > .cbi-checkbox) > .cbi-value-title {
+		flex: 0 1 auto !important;
+		width: auto !important;
+		text-align: left !important;
+		padding-top: 0 !important;
+		margin: 0 !important;
+		font-weight: 600;
+	}
+	html[data-pw-select-arrow="1"] .cbi-map .cbi-value:not(.pw-sec-divider):has(> .cbi-value-field > .cbi-checkbox) > .cbi-value-field {
+		flex: 0 1 auto;
+		width: auto !important;
+		margin: 0 !important;
+	}
 }
 
 form[name="cbi"] {
@@ -375,18 +559,28 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 	text-align: left;
 }
 
-/* Section Divider inside long NamedSections */
+/* Section Divider inside long NamedSections (preserves theme horizontal .cbi-value inset) */
 .pw-sec-divider {
 	margin: 16px 0 10px;
-	padding: 18px 0 6px;
+	padding-top: 18px;
+	padding-bottom: 6px;
 	border-top: 1px solid var(--pw-sub-border);
 	border-bottom: 1px dashed rgba(127, 127, 127, 0.15);
 }
 
 .pw-sec-divider.is-first {
 	margin: 2px 0 10px;
-	padding: 0 0 6px;
+	padding-top: 4px;
+	padding-bottom: 6px;
 	border-top: none;
+}
+
+html[data-pw-zeropad="1"] .cbi-section > .cbi-value.pw-sec-divider,
+html[data-pw-zeropad="1"] .cbi-section > .cbi-section-node:not(.pw-pad-node) .cbi-value.pw-sec-divider,
+html[data-pw-zeropad="1"] .cbi-tabcontainer > .cbi-value.pw-sec-divider,
+html[data-pw-zeropad="1"] [data-tab] > .cbi-value.pw-sec-divider {
+	padding-left: var(--section-inset, var(--pw-sec-pad-x, 16px)) !important;
+	padding-right: var(--section-inset, var(--pw-sec-pad-x, 16px)) !important;
 }
 
 .pw-sec-divider-head {
@@ -396,6 +590,7 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 	justify-content: space-between;
 	gap: 4px 12px;
 	width: 100%;
+	min-width: 0;
 	margin: 0;
 	padding-left: 9px;
 	border-left: 3px solid var(--pw-accent, #2563eb);
@@ -413,6 +608,17 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 	font-size: 12px;
 	opacity: 0.72;
 	font-weight: 400;
+	min-width: 0;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+@media screen and (max-width: 600px) {
+	.pw-sec-divider-head {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 3px;
+	}
 }
 
 /* Unified Native LuCI Modal Overlay & .cbi-section Dialog Card */
@@ -441,6 +647,7 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 .cbi-section.pw-modal-card {
 	width: min(560px, 100%);
 	max-height: calc(100vh - 32px);
+	max-height: calc(100dvh - 24px);
 	margin: 0 !important;
 	display: flex;
 	flex-direction: column;
@@ -449,11 +656,11 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 	background-color: var(--pw-card-bg, #ffffff);
 	color: var(--pw-card-fg, inherit);
 	box-shadow: 0 22px 54px rgba(0, 0, 0, 0.34);
-	animation: pwModalCardIn 0.15s ease-out;
+	animation: pwModalCardIn 0.1s ease-out;
 }
 
 @keyframes pwModalCardIn {
-	from { opacity: 0; transform: translateY(6px) scale(0.985); }
+	from { opacity: 0.92; transform: translateY(4px) scale(0.99); }
 	to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -461,6 +668,14 @@ html[data-pw-dark="1"] .cbi-tabmenu > li.cbi-tab > a .pw-nm-badge {
 	overflow-y: auto;
 	min-height: 0;
 	flex: 1 1 auto;
+}
+
+/* Prevent Argon's generic h3 { background: var(--surface-raised) } from painting a shrink-wrapped pill behind flex modal headings */
+.cbi-section.pw-modal-card h3:not(:first-child),
+.cbi-section.pw-modal-card > div > h3 {
+	background: transparent !important;
+	box-shadow: none !important;
+	border-radius: 0 !important;
 }
 
 html[data-pw-zeropad="1"] .cbi-section.pw-modal-card > .pw-modal-footer {
@@ -512,7 +727,7 @@ body.pw-pure-action-tab:not(.pw-form-is-dirty):not(.pw-rule-sources-open) .cbi-p
 .pw-toast-stack {
 	position: fixed;
 	right: 18px;
-	bottom: 72px;
+	bottom: calc(var(--bar-h, 0px) + env(safe-area-inset-bottom, 0px) + 68px);
 	z-index: 2147483647;
 	display: flex;
 	flex-direction: column;
@@ -558,7 +773,7 @@ button.pw-inline-confirming {
 .pw-batch-float-bar {
 	position: fixed;
 	left: 50%;
-	bottom: 16px;
+	bottom: calc(var(--bar-h, 0px) + env(safe-area-inset-bottom, 0px) + 14px);
 	transform: translateX(-50%);
 	z-index: 2147483636;
 	display: none;
@@ -600,6 +815,7 @@ button.pw-inline-confirming {
 	width: 520px;
 	max-width: 100vw;
 	height: 100%;
+	height: 100dvh;
 	display: flex;
 	flex-direction: column;
 	background: var(--pw-card-bg, #ffffff);
@@ -642,7 +858,7 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px 12px;
-	padding: 12px 18px;
+	padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
 	border-top: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24));
 	flex-shrink: 0;
 }
@@ -681,12 +897,118 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	border-radius: 7px;
 }
 
-/* Sticky filter bar inside node list & live connections */
+/* Sticky filter bar inside node list & live connections (offsets dynamically below sticky theme headers such as Bootstrap) */
 #node_list .pw-filter {
 	position: sticky;
-	top: 0;
+	top: var(--pw-sticky-top, 0px);
 	z-index: 18;
+	background: var(--pw-card-bg, #ffffff);
 	backdrop-filter: blur(8px);
+}
+
+/* <= 1152px Tablet / Compact Viewport Alignment (matches Argon's 1152px .table flex-card breakpoint) */
+@media screen and (max-width: 1152px) {
+	/* Live Connections Table -> Clean Zero-Overlap Responsive Card Stream */
+	#pw_conn_table thead,
+	#pw_conn_table tr.table-titles {
+		display: none !important;
+	}
+	#pw_conn_table,
+	#pw_conn_table tbody {
+		display: block !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		box-sizing: border-box !important;
+	}
+	#pw_conn_table tbody tr {
+		display: flex !important;
+		flex-wrap: wrap !important;
+		align-items: center !important;
+		gap: 6px 10px !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		padding: 10px 12px !important;
+		margin: 0 0 8px 0 !important;
+		border-radius: 8px !important;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24)) !important;
+		box-sizing: border-box !important;
+	}
+	#pw_conn_table tbody tr td {
+		display: inline-flex !important;
+		align-items: center !important;
+		gap: 5px !important;
+		flex: 0 1 auto !important;
+		position: static !important;
+		background: transparent !important;
+		border: none !important;
+		padding: 0 !important;
+		width: auto !important;
+		max-width: 100% !important;
+		min-width: 0 !important;
+		text-align: left !important;
+	}
+	#pw_conn_table tbody tr td:nth-child(2) {
+		order: 1;
+		font-weight: 600;
+		max-width: 55% !important;
+	}
+	#pw_conn_table tbody tr td:nth-child(1) {
+		order: 2;
+		opacity: 0.86;
+	}
+	#pw_conn_table tbody tr td:nth-child(8) {
+		order: 3;
+		margin-left: auto !important;
+		flex-shrink: 0 !important;
+	}
+	#pw_conn_table tbody tr td:nth-child(4) {
+		order: 4;
+	}
+	#pw_conn_table tbody tr td:nth-child(3) {
+		order: 5;
+		flex: 1 1 calc(100% - 64px) !important;
+		flex-direction: column;
+		align-items: flex-start !important;
+		gap: 1px !important;
+	}
+	#pw_conn_table tbody tr td:nth-child(3) .pw-conn-dst {
+		max-width: 100% !important;
+		width: 100%;
+	}
+	#pw_conn_table tbody tr td:nth-child(5) {
+		order: 6;
+		max-width: 45% !important;
+	}
+	#pw_conn_table tbody tr td:nth-child(6) {
+		order: 7;
+		max-width: 55% !important;
+	}
+	#pw_conn_table tbody tr td:nth-child(6) .pw-pill,
+	#pw_conn_table tbody tr td:nth-child(5) .pw-pill {
+		max-width: 175px !important;
+	}
+	#pw_conn_table tbody tr td:nth-child(7) {
+		order: 8;
+		margin-left: auto !important;
+		flex-direction: row !important;
+		gap: 8px !important;
+	}
+
+	/* Argon 821px..1152px Node List Card Checkbox & Remark Proportion Fix */
+	html[data-argon-mode] #node_list .cbi-section-table-row > td.pw-checkbox {
+		flex: 0 0 44px !important;
+		width: 44px !important;
+		min-width: 0 !important;
+	}
+	html[data-argon-mode] #node_list .cbi-section-table-row > td.pw-remark {
+		flex: 1 1 calc(100% - 52px) !important;
+		min-width: 0 !important;
+		text-align: left !important;
+	}
+	html[data-argon-mode] #node_list .cbi-section-table-row > td[data-title]::before {
+		white-space: nowrap !important;
+		overflow-wrap: normal !important;
+	}
 }
 
 /* <= 768px Mobile "Sofa Rescue" Responsive Projection (Pure CSS, Zero TR/TD DOM Mutation) */
@@ -754,10 +1076,24 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	#node_list table.cbi-section-table tr.cbi-section-table-row > td {
 		display: inline-flex !important;
 		align-items: center !important;
+		gap: 4px !important;
+		flex: 0 0 auto !important;
 		border: none !important;
 		padding: 0 !important;
 		width: auto !important;
 		background: transparent !important;
+	}
+	#node_list table.cbi-section-table tr.cbi-section-table-row > td[data-title]::before {
+		display: inline !important;
+		white-space: nowrap !important;
+		overflow-wrap: normal !important;
+		word-break: keep-all !important;
+		font-size: 11.5px;
+		opacity: 0.72;
+		margin: 0 !important;
+	}
+	#node_list table.cbi-section-table tr.cbi-section-table-row > td.pw-remark[data-title]::before {
+		display: none !important;
 	}
 	#node_list table.cbi-section-table tr.cbi-section-table-row > td.pw-checkbox {
 		order: 1;
@@ -780,6 +1116,8 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	}
 	#node_list table.cbi-section-table tr.cbi-section-table-row > td.pw-actions {
 		order: 5;
+		flex: 1 1 100% !important;
+		justify-content: flex-end !important;
 		margin-left: auto !important;
 	}
 	#node_list table.cbi-section-table tr.cbi-section-table-row .drag-handle {
@@ -788,33 +1126,5 @@ html[data-pw-dark="1"] .pw-side-drawer {
 	#node_list table.cbi-section-table tr.cbi-section-table-row .node-wrapper .btn {
 		min-height: 29px !important;
 		padding: 3px 9px !important;
-	}
-	/* Live Connections Table -> Mobile Readable Card Stream */
-	#pw_conn_table thead {
-		display: none !important;
-	}
-	#pw_conn_table,
-	#pw_conn_table tbody {
-		display: block !important;
-		width: 100% !important;
-	}
-	#pw_conn_table tbody tr {
-		display: flex !important;
-		flex-wrap: wrap !important;
-		align-items: center !important;
-		gap: 5px 10px !important;
-		padding: 9px 11px !important;
-		margin-bottom: 7px !important;
-		border-radius: 8px !important;
-		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.24)) !important;
-	}
-	#pw_conn_table tbody tr td {
-		border: none !important;
-		padding: 0 !important;
-		width: auto !important;
-	}
-	#pw_conn_table tbody tr td:nth-child(2) {
-		flex: 1 1 100% !important;
-		font-weight: 600;
 	}
 }

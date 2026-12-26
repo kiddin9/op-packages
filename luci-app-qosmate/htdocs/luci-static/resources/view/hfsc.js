@@ -1,10 +1,7 @@
 'use strict';
 'require view';
 'require form';
-'require ui';
 'require uci';
-'require rpc';
-'require fs';
 
 // Helper function to add relevance info to descriptions
 function addRelevanceInfo(description, settingName, rootQdisc, gameqdisc) {
@@ -82,36 +79,7 @@ function addRelevanceInfo(description, settingName, rootQdisc, gameqdisc) {
     return description + note;
 }
 
-var callInitAction = rpc.declare({
-    object: 'luci',
-    method: 'setInitAction',
-    params: ['name', 'action'],
-    expect: { result: false }
-});
-
 return view.extend({
-    handleSaveApply: function(ev) {
-        return this.handleSave(ev)
-            .then(() => ui.changes.apply())
-            .then(() => uci.load('qosmate'))
-            .then(() => uci.get_first('qosmate', 'global', 'enabled'))
-            .then(enabled => {
-                if (enabled === '0') {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['stop']);
-                } else {
-                    return fs.exec_direct('/etc/init.d/qosmate', ['restart']);
-                }
-            })
-            .then(() => {
-                ui.hideModal();
-                window.location.reload();
-            })
-            .catch(err => {
-                ui.hideModal();
-                ui.addNotification(null, E('p', _('Failed to save settings or update QoSmate service: ') + err.message));
-            });
-    },
-
     render: function() {
         return Promise.all([
             uci.load('qosmate')
@@ -195,7 +163,10 @@ return view.extend({
         o.value('paretonormal', _('Pareto Normal'));
         o.default = 'normal';
 
-        createOption('pktlossp', _('Packet Loss Percentage'), _('Percentage of packet loss'), _('Default: none'));
+        o = createOption('pktlossp', _('Packet Loss Percentage'), _('Percentage of packet loss'), _('Default: none'));
+        o.validate = function(section_id, value) {
+            return (!value || /^[a-zA-Z0-9.% ]+$/.test(value)) ? true : _('Expecting "none" or a percentage such as 1%');
+        };
 
         return m.render();
         });

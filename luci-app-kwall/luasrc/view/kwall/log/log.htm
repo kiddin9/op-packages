@@ -6,7 +6,7 @@ local core_label = has_singbox and "Sing-Box" or translate("Node")
 local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>
-<% local _pw_ver = pcdata(api.get_version()) .. ".r18" -%>
+<% local _pw_ver = pcdata(api.get_version()) .. ".r27" -%> -%>
 <link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css?v=<%=_pw_ver%>" />
 <script src="<%=resource%>/view/<%=api.appname%>/pw-native.js?v=<%=_pw_ver%>"></script>
 <style>
@@ -112,6 +112,17 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 12.5px;
 		line-height: 1.56;
+	}
+	@media screen and (max-width: 600px) {
+		.pw-log-tabmenu {
+			flex-wrap: wrap !important;
+			overflow-x: visible;
+		}
+		#log_textarea.cbi-input-textarea {
+			white-space: pre-wrap !important;
+			word-break: break-all !important;
+			overflow-x: hidden !important;
+		}
 	}
 	.pw-pin-popover {
 		position: fixed;
@@ -589,9 +600,9 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			} else {
 				stepsEl.innerHTML = topArr.slice(0, 4).map(function(x, idx) {
 					var sharePct = proxyB > 0 ? Math.round((x.bytes / proxyB) * 100) : 0;
-					var dot = '<i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:' + PW_SEG_COLORS[idx % 4] + ';margin-right:5px;"></i>';
-					return '<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" style="cursor:pointer;font-size:11.5px;" title="<%:Click to filter connections by this step%>" data-st="' + pwEsc(x.step) + '" onclick="pwFilterByStep(this.getAttribute(\'data-st\'))">'
-						+ dot + pwEsc(x.step) + ' → ' + pwEsc(x.exit) + ' · <b>' + pwFmtBytes(x.bytes) + '</b> (' + sharePct + '%)</button>';
+					var dot = '<i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:' + PW_SEG_COLORS[idx % 4] + ';margin-right:5px;flex-shrink:0;"></i>';
+					return '<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" style="cursor:pointer;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;" title="<%:Click to filter connections by this step%>" data-st="' + pwEsc(x.step) + '" onclick="pwFilterByStep(this.getAttribute(\'data-st\'))">'
+						+ dot + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + pwEsc(x.step) + ' → ' + pwEsc(x.exit) + ' · <b>' + pwFmtBytes(x.bytes) + '</b> (' + sharePct + '%)</span></button>';
 				}).join(" ");
 			}
 		}
@@ -763,14 +774,43 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				+ '</div>';
 		}
 
+		if (pop.parentElement !== document.body) {
+			document.body.appendChild(pop);
+		}
 		pop.innerHTML = html;
+		pop.style.maxHeight = "";
+		pop.style.overflowY = "auto";
 		pop.style.display = "flex";
 		var rect = btn.getBoundingClientRect();
+		var vh = window.innerHeight || document.documentElement.clientHeight;
+		var vw = window.innerWidth || document.documentElement.clientWidth;
 		var popW = pop.offsetWidth || 260;
 		var popH = pop.offsetHeight || 150;
-		var left = Math.min(rect.right - popW, window.innerWidth - popW - 10);
+		var left = Math.min(rect.right - popW, vw - popW - 10);
 		if (left < 10) left = 10;
-		var top = (rect.bottom + popH + 10 <= window.innerHeight) ? (rect.bottom + 4) : Math.max(8, rect.top - popH - 4);
+		var spaceBelow = vh - rect.bottom - 10;
+		var routeBar = document.getElementById("pw_conn_route_bar");
+		var topFloor = 10;
+		if (routeBar && routeBar.offsetParent !== null) {
+			var rbRect = routeBar.getBoundingClientRect();
+			if (rbRect.bottom > 0 && rbRect.bottom < rect.top) {
+				topFloor = Math.max(10, Math.round(rbRect.bottom + 4));
+			}
+		}
+		var spaceAbove = rect.top - topFloor - 4;
+		var top;
+		if (spaceBelow >= popH) {
+			top = rect.bottom + 4;
+		} else if (spaceAbove >= popH) {
+			top = rect.top - popH - 4;
+		} else {
+			var maxAvail = Math.max(120, vh - topFloor - 12);
+			if (popH > maxAvail) {
+				pop.style.maxHeight = Math.floor(maxAvail) + "px";
+				popH = maxAvail;
+			}
+			top = Math.max(topFloor, Math.min(rect.bottom + 4, vh - popH - 8));
+		}
 		pop.style.left = left + "px";
 		pop.style.top = top + "px";
 	};
@@ -1078,7 +1118,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			var diagTarget = pwExtractCleanHost(r.host || r.dip || r.dst || "");
 			var actBtns = '<div style="display:inline-flex;align-items:center;gap:3px;white-space:nowrap;">';
 			if (diagTarget) {
-				actBtns += '<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:1px 6px;font-size:11px;margin:0 !important;" title="<%:Diagnose%>" data-dt="' + pwEsc(diagTarget) + '" onclick="pwJumpDiagTarget(this.getAttribute(&quot;data-dt&quot;))">🔍</button>';
+				actBtns += '<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:1px 7px;font-size:11px;margin:0 !important;" title="<%:Diagnose%>" data-dt="' + pwEsc(diagTarget) + '" onclick="pwJumpDiagTarget(this.getAttribute(&quot;data-dt&quot;))"><%:Diagnose%></button>';
 				actBtns += '<button type="button" class="btn cbi-button cbi-button-action" style="padding:1px 7px;font-size:11px;margin:0 !important;" onclick="pwOpenConnPinMenu(this, ' + i + ', event)"><%:Pin Rule%></button>';
 			}
 			if (pwConnCanClose && r.id) {
@@ -1611,6 +1651,15 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			var pop = document.getElementById("pw_pin_popover");
 			if (pop && pop.style.display !== "none" && !pop.contains(ev.target)) {
 				pwClosePinPopover();
+			}
+		});
+		document.addEventListener("keydown", function(ev) {
+			if (ev.key === "Escape" || ev.keyCode === 27) {
+				var pop = document.getElementById("pw_pin_popover");
+				if (pop && pop.style.display !== "none") {
+					pwClosePinPopover();
+					ev.stopPropagation();
+				}
 			}
 		});
 		pwLoadShuntChannelsOnce();

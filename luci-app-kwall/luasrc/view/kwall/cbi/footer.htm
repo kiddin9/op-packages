@@ -131,7 +131,20 @@ local menu_changed = map.pw_menu_changed and true or false
 					'ul.cbi-tabmenu:not(#pw_shunt_flat_tabs):not(#pw_nodemgr_tabs) > li[id$=".' + qTab + '"], ' +
 					'ul.cbi-tabmenu:not(#pw_shunt_flat_tabs):not(#pw_nodemgr_tabs) > li[data-tab="' + qTab + '"]'
 				);
-				if (!li) return false;
+				if (!li) {
+					var targetPane = document.querySelector('.cbi-tabcontainer[data-tab="' + qTab + '"]');
+					if (targetPane && targetPane.parentElement) {
+						Array.from(targetPane.parentElement.children).forEach(function(sib) {
+							if (sib.classList && sib.classList.contains("cbi-tabcontainer")) {
+								var nextVal = (sib === targetPane) ? "true" : "false";
+								if (sib.getAttribute("data-tab-active") !== nextVal) {
+									sib.setAttribute("data-tab-active", nextVal);
+								}
+							}
+						});
+					}
+					return false;
+				}
 				initialQueryTab = "";
 				var m = li.id && li.id.match(/^tab\.(.+)\.([^.]+)$/);
 				if (m && typeof cbi_t_switch === "function") {
@@ -155,6 +168,7 @@ local menu_changed = map.pw_menu_changed and true or false
 		}
 
 		function restoreActiveTabs(consume) {
+			if (document.getElementById("pw_shunt_flat_tabs")) return;
 			if (switchQueryTab()) return;
 			if (window.location.hash) return;
 			try {

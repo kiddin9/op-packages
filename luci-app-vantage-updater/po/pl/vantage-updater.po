@@ -1,0 +1,236 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-vantage-updater\n"
+"PO-Revision-Date: 2026-12-25 17:30+0100\n"
+"Last-Translator: Payti\n"
+"Language-Team: Polish\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "%d updates available"
+msgstr "Dostępne aktualizacje: %d"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "1 update available"
+msgstr "Dostępna 1 aktualizacja"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "A package repository failed signature verification. Check the log and repository keys before trying again."
+msgstr "Weryfikacja podpisu repozytorium pakietów nie powiodła się. Sprawdź dziennik i klucze repozytorium przed ponowieniem."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "All installed Vantage packages are already up to date."
+msgstr "Wszystkie zainstalowane pakiety Vantage są już aktualne."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Another check or upgrade is already running."
+msgstr "Inne sprawdzanie lub aktualizacja jest już w toku."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Available"
+msgstr "Dostępna"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Cancel"
+msgstr "Anuluj"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Check for updates"
+msgstr "Sprawdź aktualizacje"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Check for updates first before upgrading."
+msgstr "Przed aktualizacją najpierw sprawdź dostępność nowych wersji."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Check the configured signed repository and upgrade installed Vantage packages only."
+msgstr "Sprawdza skonfigurowane podpisane repozytorium i aktualizuje wyłącznie zainstalowane pakiety Vantage."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Checking…"
+msgstr "Sprawdzanie…"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Command output"
+msgstr "Wynik polecenia"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Confirm Vantage package upgrade"
+msgstr "Potwierdź aktualizację pakietów Vantage"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Confirm upgrade"
+msgstr "Potwierdź aktualizację"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Could not compare installed packages with the Vantage repository. Check the package lists and try again."
+msgstr "Nie udało się porównać zainstalowanych pakietów z repozytorium Vantage. Sprawdź listy pakietów i spróbuj ponownie."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Could not prepare the updater state directory."
+msgstr "Nie udało się przygotować katalogu stanu aktualizatora."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Could not reach luci.vantage.updater. Reload or log out and back in after installing."
+msgstr "Brak połączenia z luci.vantage.updater. Odśwież stronę lub wyloguj się i zaloguj ponownie po instalacji."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Could not refresh package lists. See the log below for details."
+msgstr "Nie udało się odświeżyć list pakietów. Szczegóły znajdziesz w dzienniku poniżej."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Could not start the background worker."
+msgstr "Nie udało się uruchomić procesu w tle."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Could not start the update check."
+msgstr "Nie udało się rozpocząć sprawdzania aktualizacji."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Could not start the upgrade."
+msgstr "Nie udało się rozpocząć aktualizacji."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Failed"
+msgstr "Niepowodzenie"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Hide log"
+msgstr "Ukryj dziennik"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Incomplete check"
+msgstr "Niepełne sprawdzanie"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Installed"
+msgstr "Zainstalowana"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Installed Vantage packages"
+msgstr "Zainstalowane pakiety Vantage"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Installed packages"
+msgstr "Zainstalowane pakiety"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Last checked: %s"
+msgstr "Ostatnie sprawdzanie: %s"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Neither apk nor opkg was found on this device."
+msgstr "Na tym urządzeniu nie znaleziono ani apk, ani opkg."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "No Vantage package repository was found in this router's feed configuration. Add the signed Vantage repository once over SSH before checking for updates."
+msgstr "W konfiguracji repozytoriów routera nie znaleziono repozytorium Vantage. Dodaj najpierw podpisane repozytorium Vantage przez SSH."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "No installed Vantage packages were detected."
+msgstr "Nie wykryto żadnych zainstalowanych pakietów Vantage."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Not checked yet"
+msgstr "Jeszcze nie sprawdzono"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Not in repository"
+msgstr "Brak w repozytorium"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Package"
+msgstr "Pakiet"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Reload page"
+msgstr "Odśwież stronę"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Repository setup guide"
+msgstr "Instrukcja konfiguracji repozytorium"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Show log"
+msgstr "Pokaż dziennik"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Some packages did not reach the versions shown. Reload the page and check for updates again."
+msgstr "Niektóre pakiety nie osiągnęły pokazanych wersji. Odśwież stronę i sprawdź aktualizacje ponownie."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Status"
+msgstr "Status"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The Vantage feed or other feeds reported errors. Package versions may be cached. Check the log before upgrading."
+msgstr "Repozytorium Vantage lub inne feedy zgłosiły błędy. Wersje pakietów mogą pochodzić z pamięci podręcznej. Sprawdź dziennik przed aktualizacją."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The package manager finished without upgrading the selected packages. See the log below for details."
+msgstr "Menedżer pakietów zakończył pracę bez aktualizacji wybranych pakietów. Szczegóły znajdziesz w dzienniku poniżej."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The previous run stopped unexpectedly. Check the log and try again."
+msgstr "Poprzednie uruchomienie zostało nieoczekiwanie przerwane. Sprawdź dziennik i spróbuj ponownie."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The updater returned an unexpected error."
+msgstr "Aktualizator zwrócił nieoczekiwany błąd."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "The upgrade exited with an error. See the log below for details."
+msgstr "Aktualizacja zakończyła się błędem. Szczegóły znajdziesz w dzienniku poniżej."
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Unavailable"
+msgstr "Niedostępne"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Up to date"
+msgstr "Aktualne"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Update available"
+msgstr "Dostępna aktualizacja"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Updated"
+msgstr "Zaktualizowano"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Updater log"
+msgstr "Dziennik aktualizatora"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Upgrade"
+msgstr "Aktualizuj"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Upgrade %d packages"
+msgstr "Aktualizuj %d pakietów"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Upgrade 1 package"
+msgstr "Aktualizuj 1 pakiet"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Upgrading…"
+msgstr "Aktualizowanie…"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+#: luci-app-vantage-updater/root/usr/share/luci/menu.d/luci-app-vantage-updater.json
+msgid "Vantage Updates"
+msgstr "Aktualizacje Vantage"
+
+#: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
+msgid "Vantage packages were upgraded. Reload this page to load the updated interface; log out and back in if a release changed permissions."
+msgstr "Pakiety Vantage zostały zaktualizowane. Odśwież stronę, aby załadować nowy interfejs; wyloguj się i zaloguj ponownie, jeśli wydanie zmieniło uprawnienia."
+
+#: luci-app-vantage-updater/root/usr/share/rpcd/acl.d/luci-app-vantage-updater.json
+msgid "Vantage updater: check for and install Vantage package updates from the configured signed repository (luci.vantage.updater). Runs apk or opkg to refresh indexes and upgrade installed luci-theme-vantage, luci-app-vantage, add-on and translation packages only. Give this group to administrators only"
+msgstr "Aktualizator Vantage: sprawdzanie i instalacja aktualizacji pakietów Vantage ze skonfigurowanego podpisanego repozytorium (luci.vantage.updater). Uruchamia apk lub opkg wyłącznie dla zainstalowanych pakietów luci-theme-vantage, luci-app-vantage, dodatków i tłumaczeń. Uprawnienie wyłącznie dla administratorów"

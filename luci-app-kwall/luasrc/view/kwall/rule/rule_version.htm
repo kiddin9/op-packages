@@ -52,17 +52,43 @@ local rule_items = {
 }
 local geosite_label = "Geosite (geosite.dat · " .. translate("for geosite: tag expansion") .. ")"
 rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = inspect_rule_file(geo_dir .. "geosite.dat", true) }
+
+local sec_id = section or api.resolve_uci_section(map.uci, map.config, "@global_rules[0]", false)
+local checked_cnt = 0
+for _, item in ipairs(rule_items) do
+	item.checked = (tostring(map:get(sec_id, item.key .. "_update") or "0") == "1")
+	if item.checked then checked_cnt = checked_cnt + 1 end
+end
+
+local cur_week = tostring(map:get(sec_id, "update_week_mode") or "")
+if cur_week ~= "7" and cur_week ~= "1" and cur_week ~= "8" then cur_week = "" end
+local cur_time = api.trim(tostring(map:get(sec_id, "update_time_mode") or ""))
+if cur_time == "" then cur_time = "06:30" end
+local cur_iv = tostring(map:get(sec_id, "update_interval_mode") or "")
+if cur_iv ~= "6" and cur_iv ~= "12" then cur_iv = "12" end
+
+local init_badge_cls = "pw-rule-auto-badge"
+local init_badge_txt
+if cur_week == "" then
+	init_badge_txt = "○ " .. translate("Auto Update: Disabled")
+elseif checked_cnt == 0 then
+	init_badge_cls = init_badge_cls .. " is-warn"
+	init_badge_txt = "● " .. translate("Auto Update: Enabled (no rules checked)")
+else
+	local sched
+	if cur_week == "8" then
+		sched = string.format(translate("Every %s hours"), cur_iv)
+	elseif cur_week == "7" then
+		sched = translate("Daily") .. " " .. cur_time
+	else
+		sched = translate("Every Monday") .. " " .. cur_time
+	end
+	init_badge_cls = init_badge_cls .. " is-on"
+	init_badge_txt = string.format("● %s %s (%s)", translate("Auto Update:"), sched, string.format(translate("%d selected"), checked_cnt))
+end
 -%>
 
 <style>
-	div.cbi-value[id$="-gfwlist_update"],
-	div.cbi-value[id$="-chnroute_update"],
-	div.cbi-value[id$="-chnroute6_update"],
-	div.cbi-value[id$="-chnlist_update"],
-	div.cbi-value[id$="-geoip_update"],
-	div.cbi-value[id$="-geosite_update"] {
-		display: none !important;
-	}
 	.pw-rule-toolbar {
 		display: flex;
 		flex-wrap: wrap;
@@ -189,8 +215,9 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 <div class="cbi-value" id="_rule_div">
 	<label class="cbi-value-title"><%:Rule status%></label>
 	<div class="cbi-value-field">
+		<input type="hidden" name="pw_rule_flags_present" value="1" />
 		<div class="pw-rule-toolbar">
-			<span id="pw_rule_auto_badge" class="pw-rule-auto-badge"><%:Auto Update%></span>
+			<span id="pw_rule_auto_badge" class="<%=init_badge_cls%>"><%=pcdata(init_badge_txt)%></span>
 			<span class="pw-rule-sel-tools">
 				<span><%:Checked items participate in scheduled & batch updates:%></span>
 				<a href="javascript:void(0)" onclick="return window.pwSelectAllRules(true);"><%:Select All%></a>
@@ -203,7 +230,12 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 			<div class="pw-rule-item">
 				<div class="pw-rule-item-left">
 					<span class="cbi-checkbox">
-						<input class="cbi-input-checkbox" type="checkbox" id="pw_rule_chk_<%=item.key%>" name="<%=item.key%>" value="1" />
+						<input class="cbi-input-checkbox" type="checkbox"
+							id="pw_rule_chk_<%=item.key%>"
+							name="cbid.<%=map.config%>.<%=sec_id%>.<%=item.key%>_update"
+							data-rule-key="<%=item.key%>"
+							value="1"<%=item.checked and ' checked="checked"' or ''%>
+							onchange="if(window.pwRefreshAutoUpdateBadge) window.pwRefreshAutoUpdateBadge();" />
 						<label for="pw_rule_chk_<%=item.key%>"></label>
 					</span>
 					<label class="pw-rule-meta" for="pw_rule_chk_<%=item.key%>">
@@ -243,14 +275,20 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		window.pwRefreshAutoUpdateBadge = function() {
 			var badge = document.getElementById("pw_rule_auto_badge");
 			if (!badge) return;
-			var weekEl = document.querySelector('select[name$=".update_week_mode"]');
-			var timeEl = document.querySelector('input[name$=".update_time_mode"]:not([type="hidden"]), select[name$=".update_time_mode"]');
-			var ivEl = document.querySelector('select[name$=".update_interval_mode"]');
-			var w = weekEl ? String(weekEl.value || "") : "";
-			var timeRow = timeEl && timeEl.closest && timeEl.closest('.cbi-value');
-			var ivRow = ivEl && ivEl.closest && ivEl.closest('.cbi-value');
-			if (timeRow) timeRow.style.display = (w === "7" || w === "1") ? "" : "none";
-			if (ivRow) ivRow.style.display = (w === "8") ? "" : "none";
+			var weekEl = document.querySelector('select[name$=".update_week_mode"], input[type="hidden"][name$=".update_week_mode"]');
+			var timeEl = document.querySelector('input[name$=".update_time_mode"]:not([type="hidden"]), select[name$=".update_time_mode"], input[type="hidden"][name$=".update_time_mode"]');
+			var ivEl = document.querySelector('select[name$=".update_interval_mode"], input[type="hidden"][name$=".update_interval_mode"]');
+			var w = weekEl ? String(weekEl.value || "") : <%=api.jsonc.stringify(cur_week)%>;
+			var timeRow = document.querySelector('div.cbi-value[id$="-update_time_mode"]');
+			var ivRow = document.querySelector('div.cbi-value[id$="-update_interval_mode"]');
+			if (timeRow) {
+				var nextTimeDisp = (w === "7" || w === "1") ? "" : "none";
+				if (timeRow.style.display !== nextTimeDisp) timeRow.style.display = nextTimeDisp;
+			}
+			if (ivRow) {
+				var nextIvDisp = (w === "8") ? "" : "none";
+				if (ivRow.style.display !== nextIvDisp) ivRow.style.display = nextIvDisp;
+			}
 
 			var boxes = document.querySelectorAll('#_rule_div .cbi-input-checkbox');
 			var checkedCnt = 0;
@@ -258,28 +296,29 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 				if (boxes[i].checked) checkedCnt++;
 			}
 
-			badge.className = "pw-rule-auto-badge";
+			var nextCls = "pw-rule-auto-badge";
+			var nextTxt = "";
 			if (!w) {
-				badge.textContent = "○ " + TXT_AUTO_OFF;
-				return;
-			}
-			if (checkedCnt === 0) {
-				badge.classList.add("is-warn");
-				badge.textContent = "● " + TXT_AUTO_EMPTY;
-				return;
-			}
-			var sched = "";
-			var tm = (timeEl && timeEl.value) ? timeEl.value : "06:30";
-			if (w === "8") {
-				var iv = (ivEl && ivEl.value) ? ivEl.value : "12";
-				sched = TXT_AUTO_EVERY.replace("%s", iv);
-			} else if (w === "7") {
-				sched = TXT_AUTO_DAILY + " " + tm;
+				nextTxt = "○ " + TXT_AUTO_OFF;
+			} else if (checkedCnt === 0) {
+				nextCls += " is-warn";
+				nextTxt = "● " + TXT_AUTO_EMPTY;
 			} else {
-				sched = TXT_AUTO_WEEKLY + " " + tm;
+				var sched = "";
+				var tm = (timeEl && timeEl.value) ? timeEl.value : <%=api.jsonc.stringify(cur_time)%>;
+				if (w === "8") {
+					var iv = (ivEl && ivEl.value) ? ivEl.value : <%=api.jsonc.stringify(cur_iv)%>;
+					sched = TXT_AUTO_EVERY.replace("%s", iv);
+				} else if (w === "7") {
+					sched = TXT_AUTO_DAILY + " " + tm;
+				} else {
+					sched = TXT_AUTO_WEEKLY + " " + tm;
+				}
+				nextCls += " is-on";
+				nextTxt = "● " + TXT_AUTO_PREFIX + " " + sched + " (" + TXT_AUTO_ITEMS.replace("%d", String(checkedCnt)) + ")";
 			}
-			badge.classList.add("is-on");
-			badge.textContent = "● " + TXT_AUTO_PREFIX + " " + sched + " (" + TXT_AUTO_ITEMS.replace("%d", String(checkedCnt)) + ")";
+			if (badge.className !== nextCls) badge.className = nextCls;
+			if (badge.textContent !== nextTxt) badge.textContent = nextTxt;
 		};
 
 		window.pwSelectAllRules = function(state) {
@@ -294,53 +333,23 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 			return false;
 		};
 
-		document.addEventListener('DOMContentLoaded', function () {
-			var flags = [
-				"gfwlist_update","chnroute_update","chnroute6_update","chnlist_update","geosite_update"
-			];
-			var bindFlags = function() {
-				var allBound = true;
-				flags.forEach(function(flag) {
-					var orig = Array.from(document.querySelectorAll('input[name$=".' + flag + '"]')).find(function(i) { return i.type === 'checkbox'; });
-					if (!orig) { allBound = false; return; }
-					var wrapper = orig.closest('.cbi-value');
-					if (wrapper && wrapper.style.display !== 'none') {
-						wrapper.style.display = 'none';
-					}
-					var custom = document.querySelector('#_rule_div .cbi-input-checkbox[name="' + flag.replace('_update','') + '"]');
-					if (!custom) { allBound = false; return; }
-					custom.checked = orig.checked;
-					if (!custom._binded) {
-						custom._binded = true;
-						orig.addEventListener('change', function() {
-							custom.checked = orig.checked;
-							window.pwRefreshAutoUpdateBadge();
-						});
-						custom.addEventListener('change', function() {
-							orig.checked = custom.checked;
-							orig.dispatchEvent(new Event('change', { bubbles: true }));
-							window.pwRefreshAutoUpdateBadge();
-						});
-					}
-				});
-				window.pwRefreshAutoUpdateBadge();
-				return allBound;
-			};
-
-			['.update_week_mode', '.update_time_mode', '.update_interval_mode'].forEach(function(sfx) {
-				document.addEventListener('change', function(ev) {
-					if (ev && ev.target && ev.target.name && ev.target.name.indexOf(sfx) !== -1) {
-						setTimeout(window.pwRefreshAutoUpdateBadge, 20);
-					}
-				});
+		var matchSchedTarget = function(el) {
+			if (!el) return false;
+			var ident = String((el.name || "") + " " + (el.id || ""));
+			return ident.indexOf(".update_week_mode") !== -1
+				|| ident.indexOf(".update_time_mode") !== -1
+				|| ident.indexOf(".update_interval_mode") !== -1;
+		};
+		['change', 'cbi-dropdown-change', 'widget-change'].forEach(function(evName) {
+			document.addEventListener(evName, function(ev) {
+				if (ev && matchSchedTarget(ev.target)) {
+					setTimeout(window.pwRefreshAutoUpdateBadge, 20);
+				}
 			});
-
-			var target = document.querySelector('form') || document.body;
-			var observer = new MutationObserver(function() { if (bindFlags()) observer.disconnect(); });
-			observer.observe(target, { childList: true, subtree: true });
-			var timer = setInterval(function() { if (bindFlags()) { clearInterval(timer); observer.disconnect(); } }, 300);
-			setTimeout(function() { clearInterval(timer); observer.disconnect(); window.pwRefreshAutoUpdateBadge(); }, 5000);
 		});
+
+		document.addEventListener('DOMContentLoaded', window.pwRefreshAutoUpdateBadge);
+		document.addEventListener('luci-loaded', window.pwRefreshAutoUpdateBadge);
 	})();
 
 	function run_rule_update_request(btn, targetListStr) {
@@ -407,7 +416,7 @@ rule_items[#rule_items + 1] = { key = "geosite", label = geosite_label, info = i
 		for (var i = 0; i < domList.length; i++) {
 			var dom = domList[i];
 			if (dom.type === 'checkbox' && dom.checked) {
-				checkBoxList.push(dom.name);
+				checkBoxList.push(dom.getAttribute('data-rule-key') || dom.name);
 			}
 		}
 		if (checkBoxList.length === 0) {
