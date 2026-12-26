@@ -155,7 +155,7 @@ end
 add_params_divider("_div_spl_core", translate("Core & Traffic Takeover"), translate("Engine selection, full traffic/DNS takeover, and mainland IP kernel acceleration"), true)
 
 o = add_option(Flag, "simple_takeover", translate("Take over all traffic & DNS"),
-	translate("Recommended. Let Sing-Box handle all traffic and DNS centrally via the Simple Shunt table. Uncheck for Hybrid Mode (fronting Simple Shunt with Basic Settings routing preset and Rule Manage custom Direct/Proxy/Block lists)."))
+	translate("Recommended. Let Sing-Box handle all traffic, DNS, and Custom Rule Lists centrally without running ChinaDNS-NG. Uncheck for Hybrid Mode (fronting Simple Shunt with ChinaDNS-NG and Basic Settings routing preset)."))
 o.default = "1"
 o.rmempty = false
 
@@ -338,18 +338,33 @@ if rule_count == 0 then
 elseif #missing_presets > 0 then
 	local preset_url = string.format("%s?mode=missing&%s", api.url("init_simple_shunt_presets"), from_query)
 	local confirm_js = api.jsonc.stringify(translate("Restore missing built-in rule presets without overwriting your existing custom rules?")) or '""'
+	local complete_lbl = translate("Complete Default Presets")
+	local complete_lbl_js = api.jsonc.stringify(complete_lbl) or '""'
+	local cancel_lbl_js = api.jsonc.stringify(translate("Cancel")) or '""'
+	local ok_lbl_js = api.jsonc.stringify(translate("Confirm")) or '""'
 	desc_html = desc_html .. string.format(
-		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-edit" type="button" value="%s" onclick='if(window.confirm(%s))location.href=%q;' />]],
-		pcdata(translate("Complete Default Presets")),
+		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-edit" type="button" value="%s" onclick='if(window.pwConfirmModal){window.pwConfirmModal({title:%s,message:%s,confirmText:%s,cancelText:%s,onConfirm:function(){location.href=%q;}});}else if(window.confirm(%s)){location.href=%q;}' />]],
+		pcdata(complete_lbl),
+		complete_lbl_js,
+		confirm_js,
+		ok_lbl_js,
+		cancel_lbl_js,
+		preset_url,
 		confirm_js,
 		preset_url
 	)
 	local replace_url = string.format("%s?mode=replace_scenario&%s", api.url("init_simple_shunt_presets"), from_query)
 	local replace_lbl = is_returnhome and translate("Reset to Return-to-China Presets") or translate("Reset to Outbound Presets")
+	local replace_lbl_js = api.jsonc.stringify(replace_lbl) or '""'
 	local replace_confirm_js = api.jsonc.stringify(translate("Replace the entire rule list with the built-in presets for the current scenario? Existing custom rules will be removed.")) or '""'
 	desc_html = desc_html .. string.format(
-		[[&nbsp;<input class="btn cbi-button cbi-button-reset" type="button" value="%s" onclick='if(window.confirm(%s))location.href=%q;' />]],
+		[[&nbsp;<input class="btn cbi-button cbi-button-reset" type="button" value="%s" onclick='if(window.pwConfirmModal){window.pwConfirmModal({title:%s,message:%s,confirmText:%s,cancelText:%s,danger:true,onConfirm:function(){location.href=%q;}});}else if(window.confirm(%s)){location.href=%q;}' />]],
 		pcdata(replace_lbl),
+		replace_lbl_js,
+		replace_confirm_js,
+		ok_lbl_js,
+		cancel_lbl_js,
+		replace_url,
 		replace_confirm_js,
 		replace_url
 	)
@@ -390,7 +405,6 @@ s2.create = function(self, section)
 end
 
 s2.remove = function(self, section)
-	m:set("@global[0]", "flush_set", "1")
 	return TypedSection.remove(self, section)
 end
 
@@ -410,6 +424,12 @@ o.cfgvalue = function(self, section)
 		badges = badges .. string.format(
 			' <span class="pw-pill pw-pill-purple" style="font-size:11px;padding:1px 6px;">%s</span>',
 			pcdata(translate("Device Policy")))
+	end
+	if tostring(r.invert or "0") == "1" then
+		badges = badges .. string.format(
+			' <span class="pw-pill pw-pill-amber" style="font-size:11px;padding:1px 6px;" title="%s">! %s</span>',
+			pcdata(translate("Match traffic NOT hitting the conditions above (Sing-Box only).")),
+			pcdata(translate("Invert")))
 	end
 	if not is_returnhome and r.enabled ~= "0" and api.is_dynamic_shunt_target(r.node) then
 		local cands = api.get_dynamic_shunt_candidates(r.node, r.auto_keyword, 12)

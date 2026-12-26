@@ -500,6 +500,46 @@
 		});
 	};
 
+	// Unicode-codepoint-safe middle ellipsis: preserves flag/region prefix & trailing sequence numbers (01, 02, IEPL-03)
+	window.pwMidEllipsis = function (str, maxLen, headLen, tailLen) {
+		var s = String(str == null ? '' : str).trim();
+		if (!s) return '';
+		var cps = Array.from(s);
+		var limit = Number(maxLen) || 26;
+		if (cps.length <= limit) return s;
+		var h = Number(headLen) || Math.max(10, Math.floor(limit * 0.58));
+		var t = Number(tailLen) || Math.max(6, limit - h - 1);
+		if (h + t + 1 >= cps.length) return s;
+		return cps.slice(0, h).join('') + ' … ' + cps.slice(cps.length - t).join('');
+	};
+
+	window.pwFmtRelAge = function (tsSec, nowSec) {
+		var ts = Number(tsSec) || 0;
+		if (ts <= 0) return '';
+		var now = (Number(nowSec) > 0) ? Number(nowSec) : Math.floor(Date.now() / 1000);
+		var diff = Math.max(0, now - ts);
+		if (diff < 60) return '1m';
+		var m = Math.floor(diff / 60);
+		if (m < 60) return m + 'm';
+		var h = Math.floor(m / 60);
+		if (h < 48) return h + 'h';
+		return Math.floor(h / 24) + 'd';
+	};
+
+	// ReasonButton delegate: elements with data-pw-reason explain how to unlock disabled actions on click/tap
+	document.addEventListener('click', function (ev) {
+		var t = ev.target && ev.target.closest ? ev.target.closest('[data-pw-reason]') : null;
+		if (!t) return;
+		var reason = t.getAttribute('data-pw-reason') || '';
+		if (reason && (t.getAttribute('aria-disabled') === 'true' || t.classList.contains('is-reason-off'))) {
+			ev.preventDefault();
+			ev.stopPropagation();
+			if (typeof window.pwToast === 'function') {
+				window.pwToast(reason, 'warn');
+			}
+		}
+	}, true);
+
 	if (document.readyState === 'loading') {
 		document.addEventListener('DOMContentLoaded', boot);
 	} else {

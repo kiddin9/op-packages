@@ -584,8 +584,8 @@ load_acl() {
 				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp ip daddr { ${HTTPDNS_PRIV_V4} } ip daddr != @$NFTSET_WHITE_STATIC tcp dport { 80, 443 } counter reject with tcp reset comment \"KWL_HTTPDNS\""
 			fi
 			[ "$PROXY_IPV6" = "1" ] && {
-				[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "KWL_MANGLE_V6" "ip6 daddr" "$NFTSET_BLOCK6" "counter reject comment \"默认\""
-				if [ "${USE_DIRECT_LIST}" = "1" ]; then
+				{ [ "${USE_BLOCK_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_MANGLE_V6" "ip6 daddr" "$NFTSET_BLOCK6" "counter reject comment \"默认\""
+				if [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
 					if [ "$_cap_sup" = "1" ]; then
 						set_cache_var "CAPTURE_HAS_WHITE6" "1"
 						nft "add chain $NFTABLE_NAME KWL_BYPASS_WHITE6" 2>/dev/null
@@ -1304,8 +1304,8 @@ add_firewall_rule() {
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE ip daddr @$NFTSET_LAN counter return"
 	fi
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE ip daddr @$NFTSET_VPS counter return"
-	[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "KWL_OUTPUT_MANGLE" "ip daddr" "$NFTSET_BLOCK" "counter reject"
-	[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "KWL_OUTPUT_MANGLE" "ip daddr" "$NFTSET_WHITE" "counter return"
+	{ [ "${USE_BLOCK_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_MANGLE" "ip daddr" "$NFTSET_BLOCK" "counter reject"
+	{ [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_MANGLE" "ip daddr" "$NFTSET_WHITE" "counter return"
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE ct direction reply counter return"
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE meta mark and 0xff == 0xff counter return"
 
@@ -1348,8 +1348,8 @@ add_firewall_rule() {
 			nft "add rule $NFTABLE_NAME KWL_OUTPUT_TCP_FILTER ip daddr @$NFTSET_LAN counter return"
 		fi
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_TCP_FILTER ip daddr @$NFTSET_VPS counter return"
-		[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "KWL_OUTPUT_TCP_FILTER" "ip daddr" "$NFTSET_BLOCK" "counter reject"
-		[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "KWL_OUTPUT_TCP_FILTER" "ip daddr" "$NFTSET_WHITE" "counter return"
+		{ [ "${USE_BLOCK_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_TCP_FILTER" "ip daddr" "$NFTSET_BLOCK" "counter reject"
+		{ [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_TCP_FILTER" "ip daddr" "$NFTSET_WHITE" "counter return"
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_TCP_FILTER meta mark and 0xff == 0xff counter return"
 
 		nft "add chain $NFTABLE_NAME KWL_OUTPUT_NAT"
@@ -1361,7 +1361,7 @@ add_firewall_rule() {
 			nft "add rule $NFTABLE_NAME KWL_OUTPUT_NAT ip daddr @$NFTSET_LAN counter return"
 		fi
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_NAT ip daddr @$NFTSET_VPS counter return"
-		[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "KWL_OUTPUT_NAT" "ip daddr" "$NFTSET_WHITE" "counter return"
+		{ [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_NAT" "ip daddr" "$NFTSET_WHITE" "counter return"
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_NAT meta mark and 0xff == 0xff counter return"
 	}
 
@@ -1396,8 +1396,8 @@ add_firewall_rule() {
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_LAN6 counter return"
 	fi
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6 ip6 daddr @$NFTSET_VPS6 counter return"
-	[ "${USE_BLOCK_LIST}" = "1" ] && nft_rule_dual "KWL_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_BLOCK6" "counter reject"
-	[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "KWL_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_WHITE6" "counter return"
+	{ [ "${USE_BLOCK_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_BLOCK6" "counter reject"
+	{ [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_WHITE6" "counter return"
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6 ct direction reply counter return"
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6 meta mark and 0xff == 0xff counter return"
 

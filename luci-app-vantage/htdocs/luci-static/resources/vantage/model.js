@@ -311,6 +311,15 @@ function prefixes(list) {
 	});
 	return out;
 }
+function bytePair(s) {
+	return !!s && finite(s.rx_bytes) && finite(s.tx_bytes) && s.rx_bytes >= 0 && s.tx_bytes >= 0;
+}
+
+function blindCounter(parent, port) {
+	return parent && port && ((num(parent.rx_bytes) === 0 && num(port.rx_bytes) > 0) ||
+		(num(parent.tx_bytes) === 0 && num(port.tx_bytes) > 0));
+}
+
 /* Two lines on DSA ports of one switch: the conduit carries both (and
    the other ports), so each keeps its own port's counters. */
 function ownConduits(lines) {
@@ -322,6 +331,8 @@ function ownConduits(lines) {
 }
 
 return baseclass.extend({
+	bytePair: bytePair,
+
 	/* the highest rate a sample may carry; above it a counter was reset */
 	MAX_BPS: MAX_BPS,
 
@@ -740,8 +751,7 @@ return baseclass.extend({
 		var phys = (vlanParent && devs[vlanParent]) || counted || d;
 		if (vlanParent && devs[vlanParent] && devs[vlanParent]['hw-tc-offload']) {
 			var ps = devs[vlanParent].statistics, vs = counted && counted.statistics;
-			var pBlind = !!(ps && vs && ((num(ps.rx_bytes) === 0 && num(vs.rx_bytes) > 0) || (num(ps.tx_bytes) === 0 && num(vs.tx_bytes) > 0)));
-			if (!pBlind) {
+			if (bytePair(ps) && !blindCounter(ps, vs)) {
 				statsDev = vlanParent;
 				counted = devs[vlanParent];
 			}
@@ -751,8 +761,8 @@ return baseclass.extend({
 		   blind in a direction the port is actively counting (e.g. IPQ60xx, #266). */
 		if (!under && d && d.devtype === 'dsa' && d['hw-tc-offload'] && d.conduit && devs[d.conduit]) {
 			var cs = devs[d.conduit].statistics, ws = d.statistics;
-			var blind = !!(cs && ws && ((num(cs.rx_bytes) === 0 && num(ws.rx_bytes) > 0) || (num(cs.tx_bytes) === 0 && num(ws.tx_bytes) > 0)));
-			if (!blind) statsDev = d.conduit;
+			/* With neither baseline yet, still probe the expected conduit. */
+			if ((bytePair(cs) || !bytePair(ws)) && !blindCounter(cs, ws)) statsDev = d.conduit;
 		}
 
 		var route = defRoute(pick), hop = route && route.nexthop;
@@ -1037,6 +1047,16 @@ return baseclass.extend({
 
 	/* --------------------------------------------- paired access points */
 
+	/* Only a later, complete list from the AP that last saw this
+	   device can establish that it is no longer there. */
+	apObservedAfter: function(aps, samples, last) {
+		var sample = samples && samples[last.ap];
+		if (!sample || (last.at != null && sample.time <= last.at)) return false;
+		return arr(aps).some(function(a) {
+			return a.id === last.ap && a.state === 'ok' && !(last.wired ? a.wiredIncomplete : a.incomplete);
+		});
+	},
+
 	/* vantage.collector report -> the paired access points, checked again
 	   here (types, ranges, MACs, caps), whatever the collector did:
 	   [ { id, name, addr, state, error, age, info: { name, model, uptime }
@@ -1102,6 +1122,14 @@ return baseclass.extend({
 			};
 			if (state === 'ok') {
 				var nodeOf = Object.create(null), seen = Object.create(null);
+				/* Older APs did not flag capped reports. The collector can
+				   hold its last answer past a fetch interval + timeout (10 + 15 s). */
+				var stale = !!x.error || a.age == null || a.age > 25;
+				if (rep.wiredIncomplete === true || stale || arr(rep.wired).length >= MAX_AP_WIRED)
+					a.wiredIncomplete = true;
+				if (rep.incomplete === true || stale ||
+				    arr(rep.stations).length >= MAX_AP_STATIONS || total + arr(rep.stations).length > MAX_REMOTE_STATIONS)
+					a.incomplete = true;
 				arr(rep.macs).slice(0, MAX_AP_OWN).forEach(function(v) { var o = unicast(v); if (o && a.macs.indexOf(o) < 0) a.macs.push(o); });
 				arr(rep.ssids).slice(0, MAX_AP_SSIDS).forEach(function(s) {
 					s = obj(s);
@@ -1725,8 +1753,12 @@ return baseclass.extend({
 		var lans = Object.create(null);
 		arr(raw.ifaces).forEach(function(i) {
 			var d = i && (i.l3_device || i.device);
-			if (typeof d === 'string' && i.interface && !lans[d])
-				lans[d] = { name: String(i.interface), ipv4: arr(i['ipv4-address']).map(function(a) { return a && a.address ? a.address + '/' + a.mask : null; }).filter(Boolean) };
+			if (typeof d !== 'string' || !i.interface || i.up === false) return;
+			/* A DHCPv6 alias can precede the interface with the host's
+			   IPv4 subnet on the same VLAN. */
+			var ipv4 = arr(i['ipv4-address']).map(function(a) { return a && a.address ? a.address + '/' + a.mask : null; }).filter(Boolean);
+			if (!lans[d] || (!lans[d].ipv4.length && ipv4.length))
+				lans[d] = { name: String(i.interface), ipv4: ipv4 };
 		});
 		function fdbInSubnet(entry, mac) {
 			var l = entry && entry.bridge ? ((entry.vlan != null && lans[entry.bridge + '.' + entry.vlan]) || lans[entry.bridge] || null) : null;
@@ -1870,10 +1902,10 @@ return baseclass.extend({
 			var via = this.resolveUplink(raw.ifaces, devs, wlNames, gwPort, kernel);
 			if (via && via.port === gwPort) uplink = via;
 		}
-		var uplinks = uplink ? ownConduits([ uplink ].concat(this.extraUplinks(raw.ifaces, devs, wlNames, uplink, function(hop, l3) {
+		var uplinks = uplink ? [ uplink ].concat(this.extraUplinks(raw.ifaces, devs, wlNames, uplink, function(hop, l3) {
 			var mac = macOf(hop, l3);
 			return mac ? linePort(mac, l3) : null;
-		}, kernel).slice(0, MAX_LINES))) : [];
+		}, kernel).slice(0, MAX_LINES)) : [];
 		/* A VLAN uplink counted on its offloaded parent keeps the VLAN's own
 		   counters when the parent is bridged, carries another interface or a
 		   sibling VLAN (router-on-a-stick, where offloaded sibling traffic
@@ -1914,6 +1946,9 @@ return baseclass.extend({
 				u.stats = devs[base] && devs[base].statistics ? devs[base].statistics : u.ownStats;
 			}
 		});
+		/* Separate VLANs on one parent have distinct counters. Only sessions
+		   still sharing a device after that check need their own counters. */
+		ownConduits(uplinks);
 		routeWeights(uplinks, kernel);
 		uplinks.forEach(function(u) {
 			u.minus = self.lineVlans(u, devs, raw.ifaces);

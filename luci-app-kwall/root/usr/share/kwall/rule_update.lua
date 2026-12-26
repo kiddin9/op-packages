@@ -899,8 +899,8 @@ local function custom_lists_reference_geosite()
 	for _, fn in ipairs({ "direct_host", "proxy_host", "block_host" }) do
 		local content = fs.readfile("/etc/" .. appname .. "/rules/" .. fn) or ""
 		for line in content:gmatch("[^\r\n]+") do
-			local s = api.trim(line)
-			if s ~= "" and s:sub(1, 1) ~= "#" and s:find("geosite:", 1, true) then
+			local s = api.trim((line or ""):gsub("#.*$", ""))
+			if s ~= "" and s:find("^geosite[/:]") then
 				return true
 			end
 		end

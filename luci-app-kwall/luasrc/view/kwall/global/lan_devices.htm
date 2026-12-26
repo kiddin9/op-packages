@@ -474,6 +474,12 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 				if (d.ip) idParts.push('<code style="font-size:12px;">' + esc(d.ip) + '</code>');
 				if (d.mac) idParts.push('<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;opacity:0.8;">' + esc(d.mac) + '</span>');
 				if (!d.ip && !d.mac && d.source) idParts.push('<code style="font-size:12px;">' + esc(d.source) + '</code>');
+				if (d.rule_by_dynamic_ip) {
+					var rebindBtn = d.mac
+						? (' <button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:0 6px;font-size:10.5px;line-height:1.5;" data-mac="' + esc(d.mac) + '" data-name="' + esc(d.name || "") + '" data-pol="' + esc(curVal) + '" data-tp="' + esc(d.tcp_ports || "80,443") + '" data-up="' + esc(d.udp_ports || "disable") + '" onclick="kwRebindDeviceToMac(this)"><%:Bind MAC%></button>')
+						: '';
+					idParts.push('<div style="margin-top:2px;display:flex;flex-wrap:wrap;align-items:center;gap:4px;"><span class="pw-pill pw-pill-amber" style="font-size:10.5px;" title="<%:This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease.%>">⚠ <%:Dynamic IP%></span>' + rebindBtn + '</div>');
+				}
 
 				var portEditor = "";
 				if (curVal === "kernel_port_exempt") {
@@ -555,6 +561,20 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 					if (cb) cb(false);
 				});
 		}
+
+		window.kwRebindDeviceToMac = function(btn) {
+			if (!btn) return;
+			var mac = btn.getAttribute("data-mac") || "";
+			if (!mac) return;
+			var name = btn.getAttribute("data-name") || "";
+			var pol = btn.getAttribute("data-pol") || "default";
+			var tp = (pol === "kernel_port_exempt") ? (btn.getAttribute("data-tp") || "80,443") : null;
+			var up = (pol === "kernel_port_exempt") ? (btn.getAttribute("data-up") || "disable") : null;
+			btn.disabled = true;
+			postDevicePolicy(mac, name, pol, tp, up, function() {
+				btn.disabled = false;
+			});
+		};
 
 		window.kwOnPolicyChange = function(sel) {
 			if (!sel) return;

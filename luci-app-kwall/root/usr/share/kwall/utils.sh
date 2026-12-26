@@ -603,13 +603,28 @@ ln_run() {
 	# Lua 5.1 only sets arg for scripts. Use exec to preserve the monitored PID.
 	case "$ln_name" in
 		sing-box*|naive|hysteria)
-			set -- -c 'exec lua - "$@" <<-"LUA"
+			local _go_memlimit=""
+			case "$ln_name" in
+				sing-box*)
+					if [ -z "${GOMEMLIMIT:-}" ] && [ -r /proc/meminfo ]; then
+						local _mem_kb
+						_mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null)
+						if [ -n "$_mem_kb" ] && [ "$_mem_kb" -gt 0 ] && [ "$_mem_kb" -le 560000 ] 2>/dev/null; then
+							local _mem_mib=$(( (_mem_kb * 45) / 102400 ))
+							[ "$_mem_mib" -lt 96 ] && _mem_mib=96
+							[ "$_mem_mib" -gt 240 ] && _mem_mib=240
+							_go_memlimit="${_mem_mib}MiB"
+						fi
+					fi
+					;;
+			esac
+			set -- -c 'if [ -n "$1" ]; then GOMEMLIMIT="$1"; export GOMEMLIMIT; fi; shift; exec lua - "$@" <<-"LUA"
 				local n = require "nixio"
 				local unpack = table.unpack or unpack
 				if not n.setgid(tonumber(arg[1])) then os.exit(1) end
 				n.execp(unpack(arg, 2))
 				os.exit(127)
-			LUA' sh "$DIRECT_GID" "$file_func" "$@"
+			LUA' sh "$_go_memlimit" "$DIRECT_GID" "$file_func" "$@"
 			file_func=sh
 			;;
 	esac
@@ -641,10 +656,11 @@ gen_lanlist_6() {
 
 collect_raw_proxy_ip_candidates() {
 	local is_rh="${1:-0}" use_proxy_all="${2:-1}"
-	[ "$use_proxy_all" = "1" ] && filter_stock_user_ip_rules proxy_ip "$is_rh"
-
 	local has_active_shunt=0
 	[ -n "$NODE" ] && [ "$(config_n_get "$NODE" protocol)" = "_shunt" ] && has_active_shunt=1
+	if [ "$use_proxy_all" = "1" ] || [ "$has_active_shunt" = "1" ]; then
+		filter_stock_user_ip_rules proxy_ip "$is_rh"
+	fi
 
 	if [ "$has_active_shunt" = "1" ]; then
 		local _sdef=$(config_n_get "simpleshunt" default_node)

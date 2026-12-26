@@ -3012,3 +3012,21 @@ msgstr "请求超时或失败，请重试。"
 
 msgid "Request timed out or failed, retrying..."
 msgstr "请求超时或失败，正在自动重试..."
+
+msgid "Deleting..."
+msgstr "删除中..."
+
+msgid "Deleted \"%s\"."
+msgstr "已删除“%s”。"
+
+msgid "Failed to delete rule: %s"
+msgstr "删除规则失败：%s"
+
+msgid "Failed to save rule: %s"
+msgstr "保存规则失败：%s"
+
+msgid "No public IP"
+msgstr "无公网 IP"
+
+msgid "%d from threat feeds"
+msgstr "订阅源黑名单 %d 条"

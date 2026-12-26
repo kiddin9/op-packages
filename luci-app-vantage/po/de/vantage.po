@@ -825,6 +825,7 @@ msgid "Clear filter"
 msgstr "Filter löschen"
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/clients.js
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/insight.js
 #: luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js
 msgid "Client list incomplete"
@@ -2472,6 +2473,7 @@ msgstr "Smarte Steckdose"
 msgid "Solar panel"
 msgstr "Solarmodul"
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/insight.js
 #: luci-app-vantage/htdocs/luci-static/resources/view/vantage/overview.js
 msgid "Some devices may be missing"

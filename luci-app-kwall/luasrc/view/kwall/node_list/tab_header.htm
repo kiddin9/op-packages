@@ -197,6 +197,15 @@ local sub_count = tonumber(self.sub_count) or 0
 				return;
 			}
 			pwOvLoaded = true;
+			window._pwNodeOverviewMeta = {
+				delays: data.delays_cache || {},
+				loc: data.loc_detail || {},
+				locked: data.locked_nodes || {},
+				now: Number(data.server_now) || Math.floor(Date.now() / 1000)
+			};
+			if (typeof window.pwHydrateNodeMetaBadges === "function") {
+				setTimeout(function() { window.pwHydrateNodeMetaBadges(); }, 20);
+			}
 			var protoChips = [];
 			var protos = data.protocols || {};
 			Object.keys(protos).sort(function(a, b) { return (protos[b] || 0) - (protos[a] || 0); }).forEach(function(k) {
@@ -296,8 +305,10 @@ local sub_count = tonumber(self.sub_count) or 0
 			if (pools.length > 0) {
 				html += '<div class="pw-ov-sec-title" style="margin-top:16px;">'
 					+ '<span>🌐 <%:Dynamic Regional & AI Pool Matrix%></span>'
+					+ '<span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;">'
+					+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" onclick="window.pwVerifyAiPoolExits && window.pwVerifyAiPoolExits(this)" title="<%:Probes real exit IPs of top AI pool candidates and automatically evicts mislabeled HK/CN nodes%>">🛡 <%:Verify AI Pool Exits%></button>'
 					+ '<a href="<%=api.url("simple_shunt")%>" style="font-size:12px;font-weight:600;text-decoration:underline;"><%:Open Shunt Pipeline%> →</a>'
-					+ '</div>'
+					+ '</span></div>'
 					+ '<div class="pw-ov-pool-grid">';
 				pools.forEach(function(p) {
 					var hasCands = p.count > 0;
@@ -306,8 +317,9 @@ local sub_count = tonumber(self.sub_count) or 0
 						: (p.is_live
 							? '<span class="pw-pill pw-pill-green" style="font-size:11px;">● <%:Active%> · ' + p.count + '</span>'
 							: '<span class="pw-pill pw-pill-blue" style="font-size:11px;">' + p.count + ' <%:candidates%></span>');
+					var shortPoolRmk = (hasCands && window.pwMidEllipsis) ? window.pwMidEllipsis(p.active_remark || "-", 26, 15, 8) : (p.active_remark || "-");
 					var activeTxt = hasCands
-						? pwOvEsc(p.active_remark || "-")
+						? ('<span title="' + pwOvEsc(p.active_remark || "") + '">' + pwOvEsc(shortPoolRmk) + '</span>')
 						: '<span style="opacity:0.6;"><%:No matching nodes (auto-fallback Default)%></span>';
 					var metaBadges = [];
 					if (p.rtt > 0) metaBadges.push('<span class="pw-pill pw-pill-green" style="font-size:11px;">' + p.rtt + ' ms</span>');
@@ -328,6 +340,40 @@ local sub_count = tonumber(self.sub_count) or 0
 			var sb = document.getElementById('pw_nm_sub_badge'); if (sb) sb.textContent = String(subs.length);
 			var nb = document.getElementById('pw_nm_node_badge'); if (nb && typeof data.total_nodes === 'number') nb.textContent = String(data.total_nodes);
 		});
+	};
+
+	window.pwVerifyAiPoolExits = function(btn) {
+		if (!btn || btn.disabled) return;
+		var origTxt = btn.textContent;
+		btn.disabled = true;
+		btn.textContent = "⏳ <%:Verifying real exit regions...%>";
+		var fd = new FormData();
+		fd.append("scope", "ai_pool");
+		fetch('<%=api.url("verify_node_region")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (!res || !res.ok) {
+					var em = (res && res.message) || "<%:Verification failed%>";
+					if (window.pwToast) window.pwToast(em, "warn"); else alert(em);
+					return;
+				}
+				var msg = "";
+				if (res.evicted_ai_restricted > 0) {
+					msg = "⚠ " + "<%:Detected & evicted %d mislabeled restricted-exit node(s) from AI pool!%>".replace("%d", res.evicted_ai_restricted);
+					if (window.pwToast) window.pwToast(msg, "warn");
+				} else {
+					msg = "✓ " + "<%:Verified %d AI candidate node(s): all exits are clean supported regions.%>".replace("%d", res.checked_count || 0);
+					if (window.pwToast) window.pwToast(msg, "ok");
+				}
+				window.pwLoadNodeOverview(true);
+			})
+			.catch(function() {
+				if (window.pwToast) window.pwToast("<%:Network Error%>", "err");
+			})
+			.finally(function() {
+				btn.disabled = false;
+				btn.textContent = origTxt;
+			});
 	};
 
 	window.pwTagNodeMgrSections = function() {

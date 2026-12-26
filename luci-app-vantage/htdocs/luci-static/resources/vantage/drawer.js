@@ -248,6 +248,16 @@ var METHODS = {
 		this.m.clients.forEach(function(x) { if (x.mac === mac) c = x; });
 		/* on a cable now: that, not the Wi-Fi it left a moment ago */
 		if (!c) (this.m.wiredHosts || []).forEach(function(x) { if (x.mac === mac) c = x; });
+		/* Unnamed devices have no history. Keep just the open drawer's
+		   source so a missing AP report cannot look like a departure. */
+		var d = this.ui && this.ui.drawer, partial = this.m.clientsPartial;
+		if (d && d.kind === 'client' && d.id === mac) {
+			if (c) {
+				var sample = c.ap && st.apSamples && st.apSamples[c.ap.id];
+				d.lastAp = c.ap ? { ap: c.ap.id, at: sample ? sample.time : null, wired: typeof c.port === 'string' } : null;
+			}
+			else if (d.lastAp && !model.apObservedAfter(this.m.accessPoints, st.apSamples, d.lastAp)) partial = true;
+		}
 		if (!c) st.gone.forEach(function(g) { if (g.client.mac === mac) gone = g; });
 		if (!c && gone) c = Object.assign({}, gone.client, { gone: true, goneAt: gone.at });
 		if (c && typeof c.port === 'string') return this.drawerWired(c);
@@ -255,7 +265,9 @@ var METHODS = {
 		if (c && c.offline) return this.drawerOffline(c);
 		if (!c) return {
 			title: [ E('span', { 'class': 'vt-drawer-name' + (names.normMac(mac) ? ' vt-sens' : '') }, [ names.normMac(mac) ? fmt.mac(mac) : _('Unknown device', 'vantage') ]) ],
-			body: [ E('div', { 'class': 'vt-empty' }, [ icon('wifi'), E('p', { 'class': 'vt-empty-title' }, [ _('Not connected') ]), E('p', {}, [ _('This station is not associated right now.') ]) ]) ]
+			body: [ E('div', { 'class': 'vt-empty' }, [ icon('wifi'),
+				E('p', { 'class': 'vt-empty-title' }, [ partial ? _('Client list incomplete') : _('Not connected') ]),
+				E('p', {}, [ partial ? _('Some devices may be missing') : _('This station is not associated right now.') ]) ]) ]
 		};
 
 		var r = c.gone ? null : st.staRates[c.mac], hist = st.clientHist[c.mac] || [];

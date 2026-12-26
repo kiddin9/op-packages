@@ -60,9 +60,289 @@ DEFAULT_FAKEIP_FILTER_SUFFIX = {
 	"mcdn.bilivideo.cn", "cm.bilibili.com",
 }
 
-function collect_fakeip_filter_domains()
-	local exact, suffix, keyword = {}, {}, {}
-	local seen_e, seen_s, seen_k = {}, {}, {}
+local STOCK_RULES_DIR = "/usr/share/kwall/rules"
+
+local function canon_domain_rule_token(raw_line)
+	local s = api.trim(tostring(raw_line or ""):gsub("#.*$", ""))
+	if s == "" then return "" end
+	if s:find("^regexp:") then
+		local r = api.trim(s:sub(8))
+		return (r ~= "") and ("regexp:" .. r) or ""
+	end
+	s = api.sanitize_domain_entry(s):lower()
+	if s == "" or s:sub(1, 1) == "#" then return "" end
+	if s:find("^domain:") then
+		s = api.trim(s:sub(8)):gsub("^%.+", "")
+	end
+	return s
+end
+
+local function canon_ip_rule_token(raw_line)
+	local s = api.trim(tostring(raw_line or ""):gsub("#.*$", ""))
+	if s == "" then return nil, nil end
+	local ip, mask = s:match("^([^/]+)/(%d+)$")
+	if ip and mask then
+		local m = tonumber(mask)
+		if datatypes.ip4addr(ip) and m and m >= 0 and m <= 32 then
+			local key = (m == 32) and ip:lower() or (ip:lower() .. "/" .. tostring(m))
+			return s, key
+		elseif datatypes.ip6addr(ip) and m and m >= 0 and m <= 128 then
+			local key = (m == 128) and ip:lower() or (ip:lower() .. "/" .. tostring(m))
+			return s, key
+		end
+		return nil, nil
+	elseif datatypes.ip4addr(s) then
+		return s .. "/32", s:lower()
+	elseif datatypes.ip6addr(s) then
+		return s .. "/128", s:lower()
+	end
+	return nil, nil
+end
+
+local function load_stock_token_set(basename, is_ip)
+	local set = {}
+	local fp = STOCK_RULES_DIR .. "/" .. basename
+	if not api.fs.access(fp) then return set end
+	local raw = api.fs.readfile(fp) or ""
+	for line in raw:gmatch("[^\r\n]+") do
+		if is_ip then
+			local _, key = canon_ip_rule_token(line)
+			if key and key ~= "" then set[key] = true end
+		else
+			local tok = canon_domain_rule_token(line)
+			if tok ~= "" then set[tok] = true end
+		end
+	end
+	return set
+end
+
+local function extract_plain_host_from_tok(tok)
+	if not tok or tok == "" then return nil, false end
+	if tok:find("^geosite:") or tok:find("^keyword:") or tok:find("^regexp:") or tok:find("^rule%-set:") or tok:find("^rs:") then
+		return nil, false
+	end
+	if tok:find("^full:") then
+		local h = api.trim(tok:sub(6))
+		return (h ~= "" and h or nil), true
+	end
+	return tok, false
+end
+
+local function is_strict_child_of_suffix_set(host, suffix_set)
+	if not host or host == "" or not suffix_set then return nil end
+	local dot = host:find(".", 1, true)
+	while dot do
+		local parent = host:sub(dot + 1)
+		if parent ~= "" and suffix_set[parent] then
+			return parent
+		end
+		dot = host:find(".", dot + 1, true)
+	end
+	return nil
+end
+
+function load_custom_rule_lists(is_returnhome)
+	if is_returnhome == nil then
+		is_returnhome = api.is_returnhome_mode()
+	end
+	local udir = string.format("/etc/%s/rules", api.c_config)
+	local stock_dh = load_stock_token_set("direct_host", false)
+	local stock_di = load_stock_token_set("direct_ip", true)
+	local stock_ph = load_stock_token_set("proxy_host", false)
+	local stock_pi = load_stock_token_set("proxy_ip", true)
+
+	local function read_dom_list(fn, skip_set)
+		local list, seen, suffix_set = {}, {}, {}
+		local fp = udir .. "/" .. fn
+		if api.fs.access(fp) then
+			for line in (api.fs.readfile(fp) or ""):gmatch("[^\r\n]+") do
+				local tok = canon_domain_rule_token(line)
+				if tok ~= "" and not seen[tok] and not (skip_set and skip_set[tok]) then
+					seen[tok] = true
+					list[#list + 1] = tok
+					local h, is_full = extract_plain_host_from_tok(tok)
+					if h and not is_full then
+						suffix_set[h] = true
+					end
+				end
+			end
+		end
+		return list, seen, suffix_set
+	end
+
+	local function read_ip_list(fn, skip_set)
+		local list, seen = {}, {}
+		local fp = udir .. "/" .. fn
+		if api.fs.access(fp) then
+			for line in (api.fs.readfile(fp) or ""):gmatch("[^\r\n]+") do
+				local cidr, key = canon_ip_rule_token(line)
+				if cidr and key and not seen[key] and not (skip_set and skip_set[key]) then
+					seen[key] = true
+					list[#list + 1] = cidr
+				end
+			end
+		end
+		return list, seen
+	end
+
+	local block_doms, block_dom_seen, block_sfx = read_dom_list("block_host", nil)
+	local block_ips, block_ip_seen = read_ip_list("block_ip", nil)
+
+	local direct_skip_d = is_returnhome and stock_dh or nil
+	local direct_skip_i = is_returnhome and stock_di or nil
+	local raw_direct_doms, _, direct_sfx = read_dom_list("direct_host", direct_skip_d)
+	local direct_doms, direct_dom_seen = {}, {}
+	for _, tok in ipairs(raw_direct_doms) do
+		local h = extract_plain_host_from_tok(tok)
+		local blocked = block_dom_seen[tok] or (h and (block_sfx[h] or is_strict_child_of_suffix_set(h, block_sfx) ~= nil))
+		if not blocked then
+			direct_dom_seen[tok] = true
+			direct_doms[#direct_doms + 1] = tok
+		end
+	end
+	local raw_direct_ips = read_ip_list("direct_ip", direct_skip_i)
+	local direct_ips, direct_ip_seen = {}, {}
+	for _, cidr in ipairs(raw_direct_ips) do
+		local _, key = canon_ip_rule_token(cidr)
+		if key and not block_ip_seen[key] then
+			direct_ip_seen[key] = true
+			direct_ips[#direct_ips + 1] = cidr
+		end
+	end
+
+	local all_proxy_doms = read_dom_list("proxy_host", nil)
+	local promoted_proxy_doms = {}
+	local user_proxy_doms = {}
+	local stock_proxy_doms = {}
+	for _, tok in ipairs(all_proxy_doms) do
+		local h = extract_plain_host_from_tok(tok)
+		local blocked = block_dom_seen[tok] or (h and (block_sfx[h] or is_strict_child_of_suffix_set(h, block_sfx) ~= nil))
+		if not blocked and not direct_dom_seen[tok] then
+			local parent_in_direct = h and is_strict_child_of_suffix_set(h, direct_sfx) or nil
+			if parent_in_direct then
+				if not (is_returnhome and stock_ph[tok]) then
+					promoted_proxy_doms[#promoted_proxy_doms + 1] = tok
+				end
+			elseif not stock_ph[tok] then
+				user_proxy_doms[#user_proxy_doms + 1] = tok
+			elseif not is_returnhome then
+				stock_proxy_doms[#stock_proxy_doms + 1] = tok
+			end
+		end
+	end
+
+	local all_proxy_ips = read_ip_list("proxy_ip", nil)
+	local user_proxy_ips = {}
+	local stock_proxy_ips = {}
+	for _, cidr in ipairs(all_proxy_ips) do
+		local _, key = canon_ip_rule_token(cidr)
+		if key and not block_ip_seen[key] and not direct_ip_seen[key] then
+			if not stock_pi[key] then
+				user_proxy_ips[#user_proxy_ips + 1] = cidr
+			elseif not is_returnhome then
+				stock_proxy_ips[#stock_proxy_ips + 1] = cidr
+			end
+		end
+	end
+
+	return {
+		block_domains = block_doms,
+		block_ips = block_ips,
+		has_block = (#block_doms > 0 or #block_ips > 0),
+		promoted_proxy_domains = promoted_proxy_doms,
+		has_promoted_proxy = (#promoted_proxy_doms > 0),
+		direct_domains = direct_doms,
+		direct_ips = direct_ips,
+		has_direct = (#direct_doms > 0 or #direct_ips > 0),
+		user_proxy_domains = user_proxy_doms,
+		user_proxy_ips = user_proxy_ips,
+		has_user_proxy = (#user_proxy_doms > 0 or #user_proxy_ips > 0),
+		stock_proxy_domains = stock_proxy_doms,
+		stock_proxy_ips = stock_proxy_ips,
+		has_stock_proxy = (#stock_proxy_doms > 0 or #stock_proxy_ips > 0),
+	}
+end
+
+function inspect_custom_rule_lists_ui()
+	local udir = string.format("/etc/%s/rules", api.c_config)
+	local files = {
+		{ name = "direct_host", is_ip = false },
+		{ name = "direct_ip",   is_ip = true  },
+		{ name = "proxy_host",  is_ip = false },
+		{ name = "proxy_ip",    is_ip = true  },
+		{ name = "block_host",  is_ip = false },
+		{ name = "block_ip",    is_ip = true  },
+	}
+	local counts = {}
+	local seen_by_file = {}
+	local sfx_by_file = {}
+	local is_customized = false
+
+	local function canonical_file_text(dir, fn, is_ip)
+		local fp = dir .. "/" .. fn
+		if not api.fs.access(fp) then return "", {}, {} end
+		local toks, seen, sfx = {}, {}, {}
+		for line in (api.fs.readfile(fp) or ""):gmatch("[^\r\n]+") do
+			if is_ip then
+				local _, key = canon_ip_rule_token(line)
+				if key and not seen[key] then
+					seen[key] = true
+					toks[#toks + 1] = key
+				end
+			else
+				local tok = canon_domain_rule_token(line)
+				if tok ~= "" and not seen[tok] then
+					seen[tok] = true
+					toks[#toks + 1] = tok
+					local h, is_full = extract_plain_host_from_tok(tok)
+					if h and not is_full then sfx[h] = true end
+				end
+			end
+		end
+		table.sort(toks)
+		return table.concat(toks, "\n"), seen, sfx
+	end
+
+	for _, f in ipairs(files) do
+		local utxt, useen, usfx = canonical_file_text(udir, f.name, f.is_ip)
+		local stxt = canonical_file_text(STOCK_RULES_DIR, f.name, f.is_ip)
+		local cnt = 0
+		for _ in pairs(useen) do cnt = cnt + 1 end
+		counts[f.name] = cnt
+		seen_by_file[f.name] = useen
+		sfx_by_file[f.name] = usfx
+		if utxt ~= stxt then
+			is_customized = true
+		end
+	end
+
+	local dup_conflicts = {}
+	local function check_dups(hi_fn, lo_fn)
+		local hi, lo = seen_by_file[hi_fn] or {}, seen_by_file[lo_fn] or {}
+		for k in pairs(lo) do
+			if hi[k] then
+				dup_conflicts[#dup_conflicts + 1] = { item = k, winner = hi_fn, shadowed = lo_fn }
+			end
+		end
+	end
+	check_dups("block_host", "direct_host")
+	check_dups("block_host", "proxy_host")
+	check_dups("direct_host", "proxy_host")
+	check_dups("block_ip", "direct_ip")
+	check_dups("block_ip", "proxy_ip")
+	check_dups("direct_ip", "proxy_ip")
+	table.sort(dup_conflicts, function(a, b) return a.item < b.item end)
+
+	return {
+		counts = counts,
+		is_customized = is_customized,
+		dup_conflicts = dup_conflicts,
+	}
+end
+
+function collect_fakeip_filter_domains(skip_direct_host)
+	local exact, suffix, keyword, regex = {}, {}, {}, {}
+	local seen_e, seen_s, seen_k, seen_r = {}, {}, {}, {}
 	local function add_e(d)
 		d = api.trim(tostring(d or "")):lower():gsub("^%.", "")
 		if d ~= "" and not seen_e[d] then seen_e[d] = true; exact[#exact + 1] = d end
@@ -75,35 +355,54 @@ function collect_fakeip_filter_domains()
 		d = api.trim(tostring(d or "")):lower()
 		if d ~= "" and not seen_k[d] then seen_k[d] = true; keyword[#keyword + 1] = d end
 	end
+	local function add_r(d)
+		d = api.trim(tostring(d or ""))
+		if d ~= "" and not seen_r[d] then seen_r[d] = true; regex[#regex + 1] = d end
+	end
 	for _, d in ipairs(DEFAULT_FAKEIP_FILTER_EXACT) do add_e(d) end
 	for _, d in ipairs(COMMON_NTP_DOMAINS) do add_e(d) end
 	for _, d in ipairs(DEFAULT_FAKEIP_FILTER_SUFFIX) do add_s(d) end
-	-- Automatically merge user's existing domains_excluded and direct_host so zero extra FakeIP exclusion box is needed
-	for _, fpath in ipairs({
-		string.format("/etc/%s/rules/domains_excluded", api.c_config),
-		string.format("/etc/%s/rules/direct_host", api.c_config),
-	}) do
-		if api.fs.access(fpath) then
-			local raw = api.fs.readfile(fpath) or ""
-			for line in raw:gmatch("[^\r\n]+") do
-				local s = api.trim(line:gsub("#.*$", ""))
-				if s ~= "" and not s:find("^geosite:") and not s:find("^regexp:") then
-					if s:find("^full:") then
-						add_e(s:sub(6))
-					elseif s:find("^domain:") then
-						add_s(s:sub(8))
-					elseif s:find("^keyword:") then
-						add_k(s:sub(9))
-					elseif s:find("^%*%.") then
-						add_s(s:sub(3))
-					elseif api.datatypes.hostname(s) then
-						add_s(s)
-					end
+
+	local excl_path = string.format("/etc/%s/rules/domains_excluded", api.c_config)
+	if api.fs.access(excl_path) then
+		for line in (api.fs.readfile(excl_path) or ""):gmatch("[^\r\n]+") do
+			local s = api.trim(line:gsub("#.*$", ""))
+			if s ~= "" and not s:find("^geosite[/:]") then
+				if s:find("^regexp:") then
+					add_r(s:sub(8))
+				elseif s:find("^full:") then
+					add_e(s:sub(6))
+				elseif s:find("^domain:") then
+					add_s(s:sub(8))
+				elseif s:find("^keyword:") then
+					add_k(s:sub(9))
+				elseif s:find("^%*%.") then
+					add_s(s:sub(3))
+				elseif api.datatypes.hostname(s) then
+					add_s(s)
 				end
 			end
 		end
 	end
-	return { exact = exact, suffix = suffix, keyword = keyword }
+
+	if not skip_direct_host then
+		local crl = load_custom_rule_lists(api.is_returnhome_mode())
+		for _, tok in ipairs(crl.direct_domains) do
+			if not tok:find("^geosite:") then
+				if tok:find("^regexp:") then
+					add_r(tok:sub(8))
+				elseif tok:find("^full:") then
+					add_e(tok:sub(6))
+				elseif tok:find("^keyword:") then
+					add_k(tok:sub(9))
+				elseif api.datatypes.hostname(tok) then
+					add_s(tok)
+				end
+			end
+		end
+	end
+
+	return { exact = exact, suffix = suffix, keyword = keyword, regex = regex }
 end
 
 RULESET_URL_BASES = {
@@ -1910,9 +2209,13 @@ function build_singbox_simple(ctx)
 	end
 
 	local row_idx = 0
+	local device_phase_rules = {}
+	local device_deferred_rules = {}
 	local primary_phase_rules = {}
 	local deferred_geoip_rules = {}
 	local covered_dns_geosite = {}
+	local is_takeover_mode = ((node.simple_takeover or "1") ~= "0")
+	local takeover_lists = is_takeover_mode and load_custom_rule_lists(is_returnhome) or nil
 
 	local tcp_drop_ivs = ctx.redir_port and parse_port_intervals(ctx.tcp_proxy_drop_ports) or nil
 	local udp_drop_ivs = ctx.redir_port and parse_port_intervals(ctx.udp_proxy_drop_ports) or nil
@@ -2334,17 +2637,19 @@ function build_singbox_simple(ctx)
 
 		local row_port_ivs = r.port and parse_port_intervals(r.port) or nil
 		local is_proxy_target = (out_tag ~= "direct" and out_tag ~= "block")
+		local target_primary_tbl = has_source and device_phase_rules or primary_phase_rules
+		local target_deferred_tbl = has_source and device_deferred_rules or deferred_geoip_rules
 		row_idx = row_idx + 1
 		if #primary_conds > 0 then
-			append_phase_route_rule(primary_phase_rules, primary_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, is_invert, is_proxy_target)
+			append_phase_route_rule(target_primary_tbl, primary_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, is_invert, is_proxy_target)
 		end
 		if #deferred_conds > 0 then
-			append_phase_route_rule(deferred_geoip_rules, deferred_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, false, is_proxy_target)
+			append_phase_route_rule(target_deferred_tbl, deferred_conds, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, false, is_proxy_target)
 		end
 		if #primary_conds == 0 and #deferred_conds == 0 and (has_filter or has_source) then
-			append_phase_route_rule(primary_phase_rules, {}, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, is_invert, is_proxy_target)
+			append_phase_route_rule(target_primary_tbl, {}, src_cond, has_filter, inbound_tags, protocols, network, port_list, port_ranges, row_port_ivs, route_out_tag, is_invert, is_proxy_target)
 			if protocols and api.is_exist(protocols, "bittorrent") and not is_invert then
-				append_phase_route_rule(primary_phase_rules, { { domain_suffix = PUBLIC_BT_TRACKER_SUFFIXES } }, src_cond, false, inbound_tags, nil, network, port_list, port_ranges, row_port_ivs, route_out_tag, false, is_proxy_target)
+				append_phase_route_rule(target_primary_tbl, { { domain_suffix = PUBLIC_BT_TRACKER_SUFFIXES } }, src_cond, false, inbound_tags, nil, network, port_list, port_ranges, row_port_ivs, route_out_tag, false, is_proxy_target)
 			end
 		end
 
@@ -2394,6 +2699,130 @@ function build_singbox_simple(ctx)
 		end
 	end)
 
+
+
+	-- Compile Custom Rule Lists natively in Full Takeover mode:
+	-- Route order: 1) block_host/ip -> 2) device policies -> 3) promoted specific proxy_host -> 4) direct_host/ip -> 5) user proxy_host/ip -> 6) general shunt rules -> 7) stock proxy_host/ip -> 8) deferred geoip
+	-- DNS order:   1) block_host -> 2) promoted specific proxy_host -> 3) direct_host -> 4) user proxy_host -> 5) shunt rules -> 6) stock proxy_host
+	local pre_block_route, pre_promoted_route, pre_direct_route, pre_uproxy_route, post_sproxy_route = {}, {}, {}, {}, {}
+	if takeover_lists then
+		local scene_sel_added = {}
+		local function get_scene_out_tag(step_tag, target_out)
+			if not enable_live_selectors or target_out == "block" then
+				return target_out
+			end
+			if not scene_sel_added[step_tag] then
+				scene_sel_added[step_tag] = true
+				table.insert(outbounds, {
+					type = "selector",
+					tag = step_tag,
+					outbounds = { target_out },
+					default = target_out,
+					interrupt_exist_connections = false,
+				})
+			end
+			return step_tag
+		end
+
+		local function compile_custom_tier(dom_lines, ip_cidrs, out_tag, route_out_tag, dns_bucket, tag_prefix, allow_fakedns)
+			local doms = collect_domains(dom_lines)
+			local rs_tags = {}
+			for _, inline_drs in ipairs(doms.rulesets) do
+				local spec = parse_ruleset_spec(base, inline_drs, gh_proxy, false)
+				local tag, cat = register_ruleset(inline_drs)
+				if tag and tag ~= "__ip_is_private__" and cat ~= "geoip" then
+					rs_tags[#rs_tags + 1] = tag
+					if spec and spec.category == "geosite" and spec.name and out_tag ~= "block" then
+						covered_dns_geosite[spec.name] = true
+					end
+				end
+			end
+			local conds = {}
+			if ip_cidrs and #ip_cidrs > 0 then
+				conds[#conds + 1] = { ip_cidr = ip_cidrs }
+			end
+			if #rs_tags > 0 then
+				conds[#conds + 1] = { rule_set = rs_tags }
+			end
+			if #doms.exact > 0 then
+				conds[#conds + 1] = { domain = doms.exact }
+			end
+			if #doms.suffix > 0 then
+				conds[#conds + 1] = { domain_suffix = doms.suffix }
+			end
+			if #doms.keyword > 0 then
+				conds[#conds + 1] = { domain_keyword = doms.keyword }
+			end
+			if #doms.regex > 0 then
+				conds[#conds + 1] = { domain_regex = doms.regex }
+			end
+			local out_rules = {}
+			if #conds > 0 then
+				local is_proxy_t = (out_tag ~= "direct" and out_tag ~= "block")
+				append_phase_route_rule(out_rules, conds, nil, false, nil, nil, nil, nil, nil, nil, route_out_tag, false, is_proxy_t)
+			end
+			if dns_bucket then
+				local use_fake = (allow_fakedns and out_tag ~= "direct" and out_tag ~= "block") and true or nil
+				local function push_d(field, arr, sfx)
+					if arr and #arr > 0 then
+						local e = {
+							shunt_tag = tag_prefix .. "_" .. sfx,
+							outboundTag = out_tag,
+							fakedns = use_fake,
+						}
+						e[field] = api.clone(arr)
+						dns_bucket[#dns_bucket + 1] = e
+					end
+				end
+				push_d("rule_set", rs_tags, "rs")
+				push_d("domain", doms.exact, "dom")
+				push_d("domain_suffix", doms.suffix, "sfx")
+				push_d("domain_keyword", doms.keyword, "kw")
+				push_d("domain_regex", doms.regex, "re")
+			end
+			return out_rules
+		end
+
+		local pre_dns_rules = {}
+		local post_dns_rules = {}
+		local has_proxy_def = (default_outbound_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block")
+
+		if takeover_lists.has_block then
+			pre_block_route = compile_custom_tier(takeover_lists.block_domains, takeover_lists.block_ips, "block", "block", pre_dns_rules, "spl_cl_blk", false)
+		end
+		if takeover_lists.has_promoted_proxy and has_proxy_def then
+			local p_out = get_scene_out_tag("kwl-step:scene:proxy_list", default_outbound_tag)
+			pre_promoted_route = compile_custom_tier(takeover_lists.promoted_proxy_domains, nil, default_outbound_tag, p_out, pre_dns_rules, "spl_cl_ppx", default_fakedns)
+		end
+		if takeover_lists.has_direct then
+			local d_out = get_scene_out_tag("kwl-step:scene:direct_list", "direct")
+			pre_direct_route = compile_custom_tier(takeover_lists.direct_domains, takeover_lists.direct_ips, "direct", d_out, pre_dns_rules, "spl_cl_dir", false)
+		end
+		if takeover_lists.has_user_proxy and has_proxy_def then
+			local p_out = get_scene_out_tag("kwl-step:scene:proxy_list", default_outbound_tag)
+			pre_uproxy_route = compile_custom_tier(takeover_lists.user_proxy_domains, takeover_lists.user_proxy_ips, default_outbound_tag, p_out, pre_dns_rules, "spl_cl_upx", default_fakedns)
+		end
+		if takeover_lists.has_stock_proxy and not is_returnhome and has_proxy_def then
+			local p_out = get_scene_out_tag("kwl-step:scene:proxy_list", default_outbound_tag)
+			post_sproxy_route = compile_custom_tier(takeover_lists.stock_proxy_domains, takeover_lists.stock_proxy_ips, default_outbound_tag, p_out, post_dns_rules, "spl_cl_spx", default_fakedns)
+		end
+
+		if #pre_dns_rules > 0 then
+			local merged_dns = {}
+			for _, dr in ipairs(pre_dns_rules) do merged_dns[#merged_dns + 1] = dr end
+			for _, dr in ipairs(dns_domain_rules) do merged_dns[#merged_dns + 1] = dr end
+			for _, dr in ipairs(post_dns_rules) do merged_dns[#merged_dns + 1] = dr end
+			for i = #dns_domain_rules, 1, -1 do dns_domain_rules[i] = nil end
+			for i, dr in ipairs(merged_dns) do dns_domain_rules[i] = dr end
+		elseif #post_dns_rules > 0 then
+			for _, dr in ipairs(post_dns_rules) do
+				dns_domain_rules[#dns_domain_rules + 1] = dr
+			end
+		end
+	end
+
+	for _, r0 in ipairs(pre_block_route) do table.insert(rules, r0) end
+
 	-- Prevent overseas pages from harvesting real China WAN IPv4 via domestic public STUN (3478/5349) while keeping WebRTC calls intact
 	if not is_returnhome and (api.uci_get_c("@global_forwarding[0]", "webrtc_leak_guard") or "1") == "1"
 		and default_outbound_tag and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
@@ -2415,13 +2844,14 @@ function build_singbox_simple(ctx)
 			outbound = webrtc_out_tag,
 		})
 	end
-
-	for _, pr in ipairs(primary_phase_rules) do
-		table.insert(rules, pr)
-	end
-	for _, dr in ipairs(deferred_geoip_rules) do
-		table.insert(rules, dr)
-	end
+	for _, dr0 in ipairs(device_phase_rules) do table.insert(rules, dr0) end
+	for _, ddr0 in ipairs(device_deferred_rules) do table.insert(rules, ddr0) end
+	for _, rp0 in ipairs(pre_promoted_route) do table.insert(rules, rp0) end
+	for _, rd0 in ipairs(pre_direct_route) do table.insert(rules, rd0) end
+	for _, ru0 in ipairs(pre_uproxy_route) do table.insert(rules, ru0) end
+	for _, pr in ipairs(primary_phase_rules) do table.insert(rules, pr) end
+	for _, rs0 in ipairs(post_sproxy_route) do table.insert(rules, rs0) end
+	for _, dr in ipairs(deferred_geoip_rules) do table.insert(rules, dr) end
 
 	-- Built-in zero-config BitTorrent / Tracker anti-ban protection when no explicit bittorrent rule row was defined
 	if not ctx._has_explicit_bt_rule and not is_returnhome and default_outbound_tag ~= "direct" and default_outbound_tag ~= "block" then
@@ -2956,13 +3386,14 @@ function build_dns_query_path(map_or_uci)
 	if is_shunt then
 		local takeover = (nsec.simple_takeover or "1") ~= "0"
 		local global_fake = (nsec.fakedns == "1")
-		if not takeover then
+		local crl = load_custom_rule_lists(is_rh)
+		if (not takeover) or crl.has_block or crl.has_direct or crl.has_user_proxy or crl.has_promoted_proxy then
 			steps[#steps + 1] = {
 				kind = "list",
 				badge = i18n.translate("Pre-Match Lists"),
 				scope = "block_host / direct_host / proxy_host",
 				server = "NOERROR / " .. direct_addr .. " / " .. remote_addr,
-				note = i18n.translate("Hybrid custom list priority"),
+				note = takeover and i18n.translate("Highest-priority user domain overrides") or i18n.translate("Hybrid custom list priority"),
 			}
 		end
 

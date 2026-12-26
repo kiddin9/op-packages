@@ -375,7 +375,46 @@ local function parse_mods_set(mods_str)
 	return m, is_all
 end
 
-local function build_backup_archive(mods_str)
+local SECRET_UCI_KEYS = {
+	password = true, uuid = true, auth_str = true, hysteria2_auth_password = true,
+	hysteria_auth_password = true, hysteria_auth_string = true, snell_psk = true,
+	wireguard_secret_key = true, wireguard_preshared_key = true, warp_private_key = true,
+	warp_license = true, masque_private_key = true, masque_license = true,
+	masque_warp_private_key = true, sudoku_key = true, reality_privateKey = true,
+	reality_publicKey = true, reality_shortId = true, hysteria2_obfs_password = true,
+	hysteria_obfs = true, ssh_priv_key = true, tuic_uuid = true, tuic_password = true,
+}
+
+local function redact_uci_content(raw_text)
+	local out = {}
+	local cur_stype = ""
+	for line in tostring(raw_text or ""):gsub("\r\n", "\n"):gmatch("[^\n]*") do
+		local st = line:match("^%s*config%s+([%w_]+)")
+		if st then cur_stype = st end
+		local opt_k = line:match("^%s*option%s+([%w_]+)%s+")
+		if opt_k and (SECRET_UCI_KEYS[opt_k] or (cur_stype == "subscribe_list" and opt_k == "url")) then
+			local indent = line:match("^(%s*)") or "\t"
+			out[#out + 1] = indent .. "option " .. opt_k .. " 'REDACTED'"
+		else
+			out[#out + 1] = line
+		end
+	end
+	return table.concat(out, "\n") .. "\n"
+end
+
+local function count_non_empty_rule_lines(filepath)
+	if not filepath or not fs.access(filepath) then return 0 end
+	local cnt = 0
+	for ln in (fs.readfile(filepath) or ""):gmatch("[^\r\n]+") do
+		local s = api.trim(ln)
+		if s ~= "" and s:sub(1, 1) ~= "#" then
+			cnt = cnt + 1
+		end
+	end
+	return cnt
+end
+
+local function build_backup_archive(mods_str, redact_secrets)
 	local mods, is_all = parse_mods_set(mods_str)
 	local date = os.date("%y%m%d%H%M")
 	local stage_root = "/tmp/kwl_bk_build_" .. api.gen_random_char(6)
@@ -390,24 +429,39 @@ local function build_backup_archive(mods_str)
 	local items_to_tar = { "kwall-version" }
 
 	if fs.access("/etc/config/kwall") and (mods.nodes_subs or mods.shunt_rules or mods.dns_system) then
-		if mods.nodes_subs and mods.shunt_rules and mods.dns_system then
+		if mods.nodes_subs and mods.shunt_rules and mods.dns_system and not redact_secrets then
 			luci.sys.call("cp -f /etc/config/kwall " .. util.shellquote(stage_root .. "/etc/config/kwall"))
 		else
 			local raw_pw = fs.readfile("/etc/config/kwall") or ""
-			local kept = {}
-			for _, b in ipairs(parse_uci_blocks(raw_pw)) do
-				if mods[classify_uci_block(b)] then
-					kept[#kept + 1] = b
+			local out_pw = raw_pw
+			if not (mods.nodes_subs and mods.shunt_rules and mods.dns_system) then
+				local kept = {}
+				for _, b in ipairs(parse_uci_blocks(raw_pw)) do
+					if mods[classify_uci_block(b)] then
+						kept[#kept + 1] = b
+					end
 				end
+				out_pw = serialize_uci_blocks(kept)
 			end
-			fs.writefile(stage_root .. "/etc/config/kwall", serialize_uci_blocks(kept))
+			if redact_secrets then
+				out_pw = redact_uci_content(out_pw)
+			end
+			fs.writefile(stage_root .. "/etc/config/kwall", out_pw)
 		end
 		items_to_tar[#items_to_tar + 1] = "etc/config/kwall"
 	end
 
 	if mods.server and fs.access("/etc/config/kwall_server") then
-		luci.sys.call("cp -f /etc/config/kwall_server " .. util.shellquote(stage_root .. "/etc/config/kwall_server"))
+		if redact_secrets then
+			fs.writefile(stage_root .. "/etc/config/kwall_server", redact_uci_content(fs.readfile("/etc/config/kwall_server") or ""))
+		else
+			luci.sys.call("cp -f /etc/config/kwall_server " .. util.shellquote(stage_root .. "/etc/config/kwall_server"))
+		end
 		items_to_tar[#items_to_tar + 1] = "etc/config/kwall_server"
+	end
+	if redact_secrets then
+		fs.writefile(stage_root .. "/kwall-redacted", "1\n")
+		items_to_tar[#items_to_tar + 1] = "kwall-redacted"
 	end
 
 	if mods.shunt_rules then
@@ -423,7 +477,7 @@ local function build_backup_archive(mods_str)
 	luci.sys.call("tar -czf " .. util.shellquote(tar_file) .. " -C " .. util.shellquote(stage_root) .. " " .. table.concat(items_to_tar, " ") .. " >/dev/null 2>&1")
 	api.remove(stage_root)
 
-	local dl_name = "kwall-" .. date .. "-backup.tar.gz"
+	local dl_name = "kwall-" .. date .. (redact_secrets and "-redacted-backup.tar.gz" or "-backup.tar.gz")
 	return tar_file, dl_name, nil
 end
 
@@ -473,6 +527,79 @@ local function inspect_extracted_dir(temp_dir)
 	if is_safe_extracted_reg(temp_dir .. "/etc/config/kwall_server") then
 		summary.has_server = true
 	end
+	summary.is_redacted = is_safe_extracted_reg(temp_dir .. "/kwall-redacted")
+	if not summary.is_redacted and is_safe_extracted_reg(pw_cfg) then
+		local raw_bk = fs.readfile(pw_cfg) or ""
+		if raw_bk:find("'REDACTED'", 1, true) then summary.is_redacted = true end
+	end
+
+	-- Compute non-sensitive Restore Preview Diff against current router state
+	local cur_nodes, cur_subs, cur_shunt = {}, {}, {}
+	local cur_nodes_cnt, cur_subs_cnt, cur_shunt_cnt = 0, 0, 0
+	if fs.access("/etc/config/kwall") then
+		for _, b in ipairs(parse_uci_blocks(fs.readfile("/etc/config/kwall") or "")) do
+			local cat = classify_uci_block(b)
+			local key = (b.sname ~= "" and b.sname) or api.md5_string(table.concat(b.lines, "\n"))
+			if b.stype == "nodes" and cat == "nodes_subs" then
+				cur_nodes[key] = true
+				cur_nodes_cnt = cur_nodes_cnt + 1
+			elseif b.stype == "subscribe_list" then
+				cur_subs[key] = true
+				cur_subs_cnt = cur_subs_cnt + 1
+			elseif b.stype == "simple_shunt_rule" then
+				cur_shunt[key] = true
+				cur_shunt_cnt = cur_shunt_cnt + 1
+			end
+		end
+	end
+	local bk_nodes, bk_subs, bk_shunt = {}, {}, {}
+	if is_safe_extracted_reg(pw_cfg) then
+		for _, b in ipairs(parse_uci_blocks(fs.readfile(pw_cfg) or "")) do
+			local cat = classify_uci_block(b)
+			local key = (b.sname ~= "" and b.sname) or api.md5_string(table.concat(b.lines, "\n"))
+			if b.stype == "nodes" and cat == "nodes_subs" then bk_nodes[key] = true
+			elseif b.stype == "subscribe_list" then bk_subs[key] = true
+			elseif b.stype == "simple_shunt_rule" then bk_shunt[key] = true end
+		end
+	end
+	local function set_diff_counts(cur_s, bk_s)
+		local added, removed, kept = 0, 0, 0
+		for k, _ in pairs(bk_s) do
+			if cur_s[k] then kept = kept + 1 else added = added + 1 end
+		end
+		for k, _ in pairs(cur_s) do
+			if not bk_s[k] then removed = removed + 1 end
+		end
+		return added, removed, kept
+	end
+	local n_add, n_rem, n_keep = set_diff_counts(cur_nodes, bk_nodes)
+	local s_add, s_rem = set_diff_counts(cur_subs, bk_subs)
+	local r_add, r_rem = set_diff_counts(cur_shunt, bk_shunt)
+
+	local cur_rule_lines, bk_rule_lines = 0, 0
+	for _, bf in ipairs(backup_files) do
+		if bf:find("^/etc/kwall/rules/") then
+			cur_rule_lines = cur_rule_lines + count_non_empty_rule_lines(bf)
+			if is_safe_extracted_reg(temp_dir .. bf) then
+				bk_rule_lines = bk_rule_lines + count_non_empty_rule_lines(temp_dir .. bf)
+			end
+		end
+	end
+
+	summary.diff = {
+		cur_nodes = cur_nodes_cnt,
+		nodes_added = n_add,
+		nodes_removed = n_rem,
+		nodes_kept = n_keep,
+		cur_subs = cur_subs_cnt,
+		subs_added = s_add,
+		subs_removed = s_rem,
+		cur_shunt = cur_shunt_cnt,
+		shunt_added = r_add,
+		shunt_removed = r_rem,
+		cur_rule_lines = cur_rule_lines,
+		bk_rule_lines = bk_rule_lines,
+	}
 	return summary
 end
 
@@ -560,7 +687,8 @@ end
 
 local function create_backup()
 	local mods_str = http.formvalue("mods") or "all"
-	local out_file, dl_name, err = build_backup_archive(mods_str)
+	local redact_secrets = (http.formvalue("redact") == "1")
+	local out_file, dl_name, err = build_backup_archive(mods_str, redact_secrets)
 	if not out_file then
 		http.status(400, "Bad Request")
 		http_write_json({ ok = false, message = err or "Backup failed" })

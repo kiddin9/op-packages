@@ -37,7 +37,7 @@ return view.extend({
 	},
 
 	render: function (result) {
-		const banner = secboxCommon.createPageBanner('margin: 0 0 14px 0;');
+		const banner = secboxCommon.createPageBanner('margin: 10px 0 0 0;');
 		if (!result[3] || result[3].length === 0) {
 			banner.flash('err', _('No SecBox config found!'));
 			return E('div', { 'class': 'cbi-map secbox-view' }, [
@@ -614,14 +614,22 @@ return view.extend({
 		o.default = '5'; o.create = true; o.datatype = 'uinteger'; o.optional = true; o.rmempty = true;
 
 		return m.render().then(function (node) {
-			node.classList.add('secbox-view', 'secbox-settings-cards');
-			const descr = node.querySelector('.cbi-map-descr');
-			if (descr && descr.parentNode) {
-				descr.parentNode.insertBefore(banner.el, descr.nextSibling);
-			} else {
-				node.insertBefore(banner.el, node.firstChild);
+			node.classList.add('secbox-view', 'secbox-view-split', 'secbox-settings-cards');
+			const titleEl = node.querySelector(':scope > h2');
+			const descrEl = node.querySelector(':scope > .cbi-map-descr');
+			const headerPanel = E('div', { 'class': 'secbox-panel' });
+			if (titleEl) headerPanel.appendChild(titleEl);
+			if (descrEl) {
+				descrEl.style.marginBottom = '0';
+				headerPanel.appendChild(descrEl);
 			}
+			headerPanel.appendChild(banner.el);
+			node.insertBefore(headerPanel, node.firstChild);
 			if (parseErr) banner.flash('err', parseErr);
+
+			node.querySelectorAll('.cbi-section').forEach(function (sec) {
+				sec.classList.add('secbox-panel');
+			});
 
 			node.querySelectorAll('.cbi-value-description img, .cbi-value-description svg, .cbi-tooltip-icon').forEach(function (ic) {
 				ic.remove();

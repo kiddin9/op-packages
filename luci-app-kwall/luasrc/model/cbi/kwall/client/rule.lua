@@ -1,10 +1,18 @@
 local api = require "luci.kwall.api"
 local http = require "luci.http"
 local xml = require "luci.xml"
+local simple_util = require "luci.kwall.util_simple_shunt"
 local fs = api.fs
 local datatypes = api.datatypes
 local has_singbox = api.finded_com("sing-box")
 local rule_dir = string.format("/etc/%s/rules/", api.appname)
+local stock_rule_dir = "/usr/share/kwall/rules/"
+
+local CUSTOM_LIST_FILES = {
+	"direct_host", "direct_ip",
+	"proxy_host", "proxy_ip",
+	"block_host", "block_ip",
+}
 
 local DEFAULT_RULE_SOURCES = {
 	gfwlist_url = {
@@ -35,7 +43,7 @@ local function clean_text(text)
 	if not text then return "" end
 	local nbsp = string.char(0xC2, 0xA0)
 	local fullwidth_space = string.char(0xE3, 0x80, 0x80)
-	return text
+	return tostring(text)
 		:gsub("\t", " ")
 		:gsub(nbsp, " ")
 		:gsub(fullwidth_space, " ")
@@ -45,59 +53,161 @@ local function clean_text(text)
 		:gsub("[ \t]*\n[ \t]*", "\n")
 end
 
+local function split_rule_and_comment(raw)
+	local line = api.trim(raw or "")
+	if line == "" then return "", nil end
+	if line:sub(1, 1) == "#" then
+		return "", line
+	end
+	if line:find("^regexp:") then
+		local r_body, r_cmt = line:match("^(regexp:%S+)%s+(#.*)$")
+		if r_body then
+			return api.trim(r_body), api.trim(r_cmt)
+		end
+		return line, nil
+	end
+	-- When a user pastes a full URL like https://example.com/path#fragment (no whitespace before #),
+	-- strip the URL fragment rather than treating #fragment as a trailing rule comment.
+	if line:find("^%a[%w%+%-%.]*://") then
+		local u_token, u_cmt = line:match("^(%S+)%s+(#.*)$")
+		if u_token then
+			return api.trim(u_token:gsub("#.*$", "")), api.trim(u_cmt)
+		end
+		return api.trim(line:gsub("#.*$", "")), nil
+	end
+	local body, cmt = line:match("^([^#]-)%s*(#.*)$")
+	if body then
+		return api.trim(body), api.trim(cmt)
+	end
+	return line, nil
+end
+
 local function normalize_domain_text(value)
-	local out, seen = {}, {}
+	local out, bodies, seen = {}, {}, {}
 	value = clean_text(value)
 	for raw in value:gmatch("[^\r\n]+") do
-		local line = api.trim(raw)
-		if line ~= "" then
-			if line:sub(1, 1) == "#" then
-				out[#out + 1] = line
-			else
-				line = api.sanitize_domain_entry(line)
-				if line ~= "" and not seen[line] then
-					seen[line] = true
-					out[#out + 1] = line
+		local body, cmt = split_rule_and_comment(raw)
+		if body == "" then
+			if cmt and cmt ~= "" then
+				out[#out + 1] = cmt
+			end
+		else
+			local clean_body = api.sanitize_domain_entry(body)
+			if clean_body ~= "" then
+				local dedup_key = clean_body:find("^regexp:") and clean_body or clean_body:lower()
+				if dedup_key:find("^domain:") then
+					dedup_key = api.trim(dedup_key:sub(8)):gsub("^%.+", "")
+				end
+				if not seen[dedup_key] then
+					seen[dedup_key] = true
+					bodies[#bodies + 1] = clean_body
+					out[#out + 1] = (cmt and cmt ~= "") and (clean_body .. " " .. cmt) or clean_body
 				end
 			end
 		end
 	end
-	return table.concat(out, "\n"), out
+	return table.concat(out, "\n"), bodies
 end
 
 local function validate_domain_lines(self, value)
+	if http.formvalue("pw_reset_custom_lists") == "1" then
+		return value or ""
+	end
 	local norm, hosts = normalize_domain_text(value)
 	for _, host in ipairs(hosts) do
-		if host ~= "" and not host:find("^#") and not host:find("^geosite:") and not host:find("^regexp:") and not host:find("^keyword:") then
-			local check_h = host
-			if check_h:find("^full:") then
-				check_h = api.trim(check_h:sub(6))
-			elseif check_h:find("^domain:") then
-				check_h = api.trim(check_h:sub(8)):gsub("^%.+", "")
-			end
-			if check_h == "" or not datatypes.hostname(check_h) then
-				return nil, host .. " " .. translate("Not valid domain name, please re-enter!")
+		if host ~= "" then
+			if host:find("^geosite:") then
+				local tag = api.trim(host:sub(9))
+				if tag == "" or not tag:match("^[%w!@%.%_%-]+$") then
+					return nil, host .. " " .. translate("Not valid domain name, please re-enter!")
+				end
+			elseif host:find("^regexp:") then
+				if api.trim(host:sub(8)) == "" then
+					return nil, host .. " " .. translate("Not valid domain name, please re-enter!")
+				end
+			elseif host:find("^keyword:") then
+				if api.trim(host:sub(9)) == "" or host:sub(9):find("%s") then
+					return nil, host .. " " .. translate("Not valid domain name, please re-enter!")
+				end
+			else
+				local check_h = host
+				if check_h:find("^full:") then
+					check_h = api.trim(check_h:sub(6))
+				elseif check_h:find("^domain:") then
+					check_h = api.trim(check_h:sub(8)):gsub("^%.+", "")
+				end
+				if check_h == "" or not datatypes.hostname(check_h) then
+					return nil, host .. " " .. translate("Not valid domain name, please re-enter!")
+				end
 			end
 		end
 	end
 	return norm
 end
 
-local function validate_ip_lines(self, value)
-	local ipmasks = {}
+local function is_valid_ip_or_cidr(s)
+	if not s or s == "" then return false, nil end
+	local ip, mask = s:match("^([^/]+)/(%d+)$")
+	if ip and mask then
+		local m = tonumber(mask)
+		if datatypes.ip4addr(ip) and m and m >= 0 and m <= 32 then
+			local key = (m == 32) and ip:lower() or (ip:lower() .. "/" .. tostring(m))
+			return true, key
+		elseif datatypes.ip6addr(ip) and m and m >= 0 and m <= 128 then
+			local key = (m == 128) and ip:lower() or (ip:lower() .. "/" .. tostring(m))
+			return true, key
+		end
+		return false, nil
+	elseif datatypes.ip4addr(s) or datatypes.ip6addr(s) then
+		return true, s:lower()
+	end
+	return false, nil
+end
+
+local function normalize_ip_text(value)
+	local out, bodies, seen = {}, {}, {}
 	value = clean_text(value)
-	string.gsub(value, "[^\r\n]+", function(w) table.insert(ipmasks, api.trim(w)) end)
+	for raw in value:gmatch("[^\r\n]+") do
+		local body, cmt = split_rule_and_comment(raw)
+		if body == "" then
+			if cmt and cmt ~= "" then
+				out[#out + 1] = cmt
+			end
+		else
+			local ok, key = is_valid_ip_or_cidr(body)
+			local dedup_key = ok and key or body:lower()
+			if not seen[dedup_key] then
+				seen[dedup_key] = true
+				bodies[#bodies + 1] = body
+				out[#out + 1] = (cmt and cmt ~= "") and (body .. " " .. cmt) or body
+			end
+		end
+	end
+	return table.concat(out, "\n"), bodies
+end
+
+local function validate_ip_lines(self, value)
+	if http.formvalue("pw_reset_custom_lists") == "1" then
+		return value or ""
+	end
+	local norm, ipmasks = normalize_ip_text(value)
 	for _, ipmask in ipairs(ipmasks) do
-		if ipmask ~= "" and not ipmask:find("^#") and not ipmask:find("^geoip:") then
-			if not (datatypes.ipmask4(ipmask) or datatypes.ipmask6(ipmask)) then
+		if ipmask ~= "" then
+			if ipmask:lower():find("^geoip[/:]") then
+				return nil, ipmask .. " — " .. translate("GeoIP tags are not supported in IP/CIDR lists; use Shunt Rules for GeoIP rule sets.")
+			end
+			if not is_valid_ip_or_cidr(ipmask) then
 				return nil, ipmask .. " " .. translate("Not valid IP format, please re-enter!")
 			end
 		end
 	end
-	return value
+	return norm
 end
 
 local function validate_http_url(self, value)
+	if http.formvalue("pw_reset_rule_sources") == "1" then
+		return value
+	end
 	if type(value) == "table" then
 		local out, seen = {}, {}
 		for _, item in ipairs(value) do
@@ -163,39 +273,59 @@ local function is_rule_sources_customized(map_obj)
 	return false
 end
 
-local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, rows, validator, placeholder)
-	local fpath = rule_dir .. file_name
-	local o = sec:taboption(tab, TextValue, opt_name, title, desc)
-	o.rows = rows or 7
-	o.wrap = "off"
-	if placeholder then
-		o.placeholder = placeholder
+local function touch_rule_delta(map_obj, sec_id)
+	map_obj.changed = true
+	if sec_id then
+		map_obj:set(sec_id, "last_mod", tostring(os.time()))
 	end
-	local function touch_rule_delta(map_obj)
-		map_obj.changed = true
-		map_obj:set("@global[0]", "flush_set", "1")
-		map_obj:set(sec.section, "last_mod", tostring(os.time()))
+end
+
+local function add_rule_file_option(sec, tab, opt_name, file_name, title, desc, rows, validator, placeholder, init_cnt)
+	local fpath = rule_dir .. file_name
+	local badge_title = string.format(
+		[[%s <span class="pw-cl-cnt" data-cl-cnt="%s">%d</span>]],
+		xml.pcdata(title),
+		xml.pcdata(opt_name),
+		tonumber(init_cnt) or 0
+	)
+	local o = sec:taboption(tab, TextValue, opt_name, badge_title, desc)
+	o.rows = rows or 6
+	o.wrap = "off"
+	if placeholder and placeholder ~= "" then
+		o.placeholder = placeholder
 	end
 	o.cfgvalue = function()
 		return fs.readfile(fpath) or ""
 	end
 	o.write = function(self, section, value)
+		if http.formvalue("pw_reset_custom_lists") == "1" then
+			return
+		end
 		local normalized = (value or ""):gsub("\r\n", "\n")
 		if validator == validate_domain_lines then
 			normalized = normalize_domain_text(normalized)
-			if normalized ~= "" then normalized = normalized .. "\n" end
+		elseif validator == validate_ip_lines then
+			normalized = normalize_ip_text(normalized)
+		end
+		if normalized ~= "" and normalized:sub(-1) ~= "\n" then
+			normalized = normalized .. "\n"
 		end
 		local prev = fs.readfile(fpath) or ""
 		if normalized ~= prev then
+			fs.mkdirr(rule_dir)
 			fs.writefile(fpath, normalized)
-			touch_rule_delta(self.map)
+			touch_rule_delta(self.map, sec.section)
 		end
 	end
 	o.remove = function(self)
+		if http.formvalue("pw_reset_custom_lists") == "1" then
+			return
+		end
 		local prev = fs.readfile(fpath) or ""
 		if prev ~= "" then
+			fs.mkdirr(rule_dir)
 			fs.writefile(fpath, "")
-			touch_rule_delta(self.map)
+			touch_rule_delta(self.map, sec.section)
 		end
 	end
 	if validator then
@@ -214,66 +344,582 @@ s.selected_tab = (http.formvalue("tab") == "rule_update") and "rule_update" or "
 local cur_gnode_id = m:get("@global[0]", "node") or ""
 local cur_gnode_sec = (cur_gnode_id ~= "") and m:get(cur_gnode_id) or nil
 local is_simple_takeover_active = (cur_gnode_sec and cur_gnode_sec.protocol == "_shunt" and cur_gnode_sec.simple_takeover ~= "0")
+local cl_ui_meta = (simple_util and simple_util.inspect_custom_rule_lists_ui) and simple_util.inspect_custom_rule_lists_ui() or {
+	counts = {},
+	is_customized = false,
+	dup_conflicts = {},
+}
+local cl_counts = cl_ui_meta.counts or {}
 
-if is_simple_takeover_active then
-	local spl_url = api.url("simple_shunt")
-	local o_notice = s:taboption("custom_list", DummyValue, "_custom_list_scope_tip", "")
-	o_notice.template = m:template_path("/cbi/fullwidth_html")
-	o_notice.rawhtml = true
-	o_notice.cfgvalue = function()
-		return string.format([[
-			<div class="alert-message notice pw-inline-alert">
-				<div class="pw-alert-body"><b>%s</b>：%s
-				<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
+local o_cl_hdr = s:taboption("custom_list", DummyValue, "_custom_list_header", "")
+o_cl_hdr.template = m:template_path("/cbi/fullwidth_html")
+o_cl_hdr.rawhtml = true
+o_cl_hdr.write = function() end
+o_cl_hdr.remove = function() end
+o_cl_hdr.cfgvalue = function()
+	local latest_meta = (simple_util and simple_util.inspect_custom_rule_lists_ui) and simple_util.inspect_custom_rule_lists_ui() or cl_ui_meta
+	local cnts = latest_meta.counts or {}
+	local is_cust = latest_meta.is_customized and true or false
+	local dups = latest_meta.dup_conflicts or {}
+
+	local d_sum = (cnts.direct_host or 0) + (cnts.direct_ip or 0)
+	local p_sum = (cnts.proxy_host or 0) + (cnts.proxy_ip or 0)
+	local b_sum = (cnts.block_host or 0) + (cnts.block_ip or 0)
+
+	local state_pill = is_cust
+		and string.format([[<span class="pw-rs-pill pw-rs-pill-custom">%s</span>]], xml.pcdata(translate("Customized")))
+		or string.format([[<span class="pw-rs-pill">%s</span>]], xml.pcdata(translate("Built-in")))
+
+	local reset_btn = is_cust
+		and string.format(
+			[[<button type="button" class="btn cbi-button cbi-button-reset" onclick="return window.pwResetCustomLists(event);">%s</button>]],
+			xml.pcdata(translate("Restore Default Lists")))
+		or ""
+
+	local file_labels = {
+		block_host = translate("Block Domains"),
+		block_ip = translate("Block IPs / CIDRs"),
+		direct_host = translate("Direct Domains"),
+		direct_ip = translate("Direct IPs / CIDRs"),
+		proxy_host = translate("Proxy Domains"),
+		proxy_ip = translate("Proxy IPs / CIDRs"),
+	}
+	local dup_alert_html = ""
+	if #dups > 0 then
+		local items_html = {}
+		local max_show = math.min(#dups, 5)
+		for i = 1, max_show do
+			local c = dups[i]
+			items_html[#items_html + 1] = string.format(
+				"<code>%s</code> (%s &gt; %s)",
+				xml.pcdata(c.item),
+				xml.pcdata(file_labels[c.winner] or c.winner),
+				xml.pcdata(file_labels[c.shadowed] or c.shadowed)
+			)
+		end
+		local more = (#dups > max_show) and string.format(" +%d", #dups - max_show) or ""
+		dup_alert_html = string.format([[
+			<div class="alert-message warning pw-inline-alert" style="margin:10px 0 2px 0;">
+				<div class="pw-alert-body"><b>%s</b> %s%s</div>
 			</div>
 		]],
-		translate("Simple Shunt Takeover Active"),
-		translate("Global traffic and domain/IP shunting are currently managed centrally by Simple Shunt. Lists on this tab apply when using a normal proxy node (or when Simple Shunt full takeover is turned off)."),
-		spl_url,
-		translate("Open Simple Shunt"))
+		xml.pcdata(translate("Duplicate entries across lists (higher-priority list wins):")),
+		table.concat(items_html, " · "),
+		xml.pcdata(more))
 	end
+
+	return string.format([[
+		<style>
+			.pw-cl-toolbar {
+				padding: 10px 14px;
+				border-radius: 9px;
+				border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
+				background: var(--pw-sub-surface, rgba(127, 127, 127, 0.045));
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px 14px;
+				margin-bottom: 4px;
+			}
+			.pw-cl-meta {
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+				flex: 1 1 360px;
+				min-width: 0;
+			}
+			.pw-cl-chips {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: center;
+				gap: 6px;
+				font-size: 12.5px;
+			}
+			.pw-cl-chip {
+				display: inline-flex;
+				align-items: center;
+				gap: 4px;
+				padding: 1px 8px;
+				border-radius: 999px;
+				font-size: 11.5px;
+				font-weight: 600;
+				border: 1px solid rgba(127, 127, 127, 0.24);
+				background: rgba(127, 127, 127, 0.07);
+			}
+			.pw-cl-chip-dir { border-color: rgba(22, 163, 74, 0.34); background: rgba(22, 163, 74, 0.10); color: #15803d; }
+			.pw-cl-chip-prx { border-color: rgba(37, 99, 235, 0.34); background: rgba(37, 99, 235, 0.10); color: #1d4ed8; }
+			.pw-cl-chip-blk { border-color: rgba(220, 38, 38, 0.34); background: rgba(220, 38, 38, 0.10); color: #b91c1c; }
+			html[data-darkmode="true"] .pw-cl-chip-dir, html[data-pw-dark="1"] .pw-cl-chip-dir { color: #86efac; background: rgba(22, 163, 74, 0.18); }
+			html[data-darkmode="true"] .pw-cl-chip-prx, html[data-pw-dark="1"] .pw-cl-chip-prx { color: #93c5fd; background: rgba(59, 130, 246, 0.18); }
+			html[data-darkmode="true"] .pw-cl-chip-blk, html[data-pw-dark="1"] .pw-cl-chip-blk { color: #fca5a5; background: rgba(239, 68, 68, 0.18); }
+			.pw-cl-sub {
+				font-size: 12px;
+				opacity: 0.78;
+				line-height: 1.5;
+			}
+			.pw-cl-cnt {
+				display: inline-flex;
+				align-items: center;
+				justify-content: center;
+				min-width: 20px;
+				height: 18px;
+				padding: 0 6px;
+				margin-left: 5px;
+				border-radius: 999px;
+				font-size: 11px;
+				font-weight: 600;
+				border: 1px solid rgba(127, 127, 127, 0.25);
+				background: rgba(127, 127, 127, 0.09);
+				vertical-align: middle;
+			}
+			.pw-cl-hit {
+				display: none;
+				align-items: center;
+				justify-content: center;
+				height: 18px;
+				padding: 0 7px;
+				margin-left: 6px;
+				border-radius: 999px;
+				font-size: 11px;
+				font-weight: 600;
+				color: var(--pw-probed-accent, #2563eb);
+				background: color-mix(in srgb, var(--pw-probed-accent, #2563eb) 14%%, transparent);
+				border: 1px solid color-mix(in srgb, var(--pw-probed-accent, #2563eb) 36%%, transparent);
+				vertical-align: middle;
+				cursor: pointer;
+			}
+			div.cbi-value.pw-cl-search-hit {
+				box-shadow: 0 0 0 2px color-mix(in srgb, var(--pw-probed-accent, #2563eb) 42%%, transparent);
+			}
+			div.cbi-value.pw-cl-search-dim {
+				opacity: 0.48;
+			}
+			#cbi-kwall div.cbi-value[id$="-direct_host"] textarea.cbi-input-textarea,
+			#cbi-kwall div.cbi-value[id$="-direct_ip"] textarea.cbi-input-textarea,
+			#cbi-kwall div.cbi-value[id$="-proxy_host"] textarea.cbi-input-textarea,
+			#cbi-kwall div.cbi-value[id$="-proxy_ip"] textarea.cbi-input-textarea,
+			#cbi-kwall div.cbi-value[id$="-block_host"] textarea.cbi-input-textarea,
+			#cbi-kwall div.cbi-value[id$="-block_ip"] textarea.cbi-input-textarea {
+				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+				font-size: 12.5px;
+				line-height: 1.52;
+				resize: vertical;
+				box-sizing: border-box;
+			}
+			@media screen and (min-width: 880px) {
+				#cbi-kwall .cbi-tabcontainer[data-tab="custom_list"][data-tab-active="true"],
+				#cbi-kwall div.cbi-tabcontainer[id$=".custom_list"]:not([data-tab]):not([style*="none"]) {
+					display: grid;
+					grid-template-columns: repeat(2, minmax(0, 1fr));
+					gap: 12px 16px;
+					align-items: stretch;
+				}
+				#cbi-kwall .cbi-tabcontainer[data-tab="custom_list"][data-tab-active="true"] > .pw-cbi-fullwidth,
+				#cbi-kwall div.cbi-tabcontainer[id$=".custom_list"]:not([data-tab]):not([style*="none"]) > .pw-cbi-fullwidth {
+					grid-column: 1 / -1;
+				}
+				#cbi-kwall div.cbi-value[id$="-direct_host"],
+				#cbi-kwall div.cbi-value[id$="-direct_ip"],
+				#cbi-kwall div.cbi-value[id$="-proxy_host"],
+				#cbi-kwall div.cbi-value[id$="-proxy_ip"],
+				#cbi-kwall div.cbi-value[id$="-block_host"],
+				#cbi-kwall div.cbi-value[id$="-block_ip"] {
+					margin: 0 !important;
+					padding: 12px 14px !important;
+					border-radius: 9px;
+					border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22)) !important;
+					background: var(--pw-sub-surface, rgba(127, 127, 127, 0.04)) !important;
+					display: flex !important;
+					flex-direction: column !important;
+					align-items: stretch !important;
+					box-sizing: border-box;
+				}
+				#cbi-kwall div.cbi-value[id$="-direct_host"],
+				#cbi-kwall div.cbi-value[id$="-direct_ip"] {
+					border-left: 3px solid #16a34a !important;
+				}
+				#cbi-kwall div.cbi-value[id$="-proxy_host"],
+				#cbi-kwall div.cbi-value[id$="-proxy_ip"] {
+					border-left: 3px solid var(--pw-accent, #2563eb) !important;
+				}
+				#cbi-kwall div.cbi-value[id$="-block_host"],
+				#cbi-kwall div.cbi-value[id$="-block_ip"] {
+					border-left: 3px solid #dc2626 !important;
+				}
+				#cbi-kwall div.cbi-value[id$="-direct_host"] > .cbi-value-title,
+				#cbi-kwall div.cbi-value[id$="-direct_ip"] > .cbi-value-title,
+				#cbi-kwall div.cbi-value[id$="-proxy_host"] > .cbi-value-title,
+				#cbi-kwall div.cbi-value[id$="-proxy_ip"] > .cbi-value-title,
+				#cbi-kwall div.cbi-value[id$="-block_host"] > .cbi-value-title,
+				#cbi-kwall div.cbi-value[id$="-block_ip"] > .cbi-value-title {
+					float: none !important;
+					width: auto !important;
+					max-width: none !important;
+					text-align: left !important;
+					padding: 0 0 7px 0 !important;
+					margin: 0 !important;
+					font-weight: 600;
+				}
+				#cbi-kwall div.cbi-value[id$="-direct_host"] > .cbi-value-field,
+				#cbi-kwall div.cbi-value[id$="-direct_ip"] > .cbi-value-field,
+				#cbi-kwall div.cbi-value[id$="-proxy_host"] > .cbi-value-field,
+				#cbi-kwall div.cbi-value[id$="-proxy_ip"] > .cbi-value-field,
+				#cbi-kwall div.cbi-value[id$="-block_host"] > .cbi-value-field,
+				#cbi-kwall div.cbi-value[id$="-block_ip"] > .cbi-value-field {
+					float: none !important;
+					width: 100%% !important;
+					max-width: none !important;
+					margin: 0 !important;
+					padding: 0 !important;
+					display: flex;
+					flex-direction: column;
+					flex: 1 1 auto;
+				}
+				#cbi-kwall div.cbi-value[id$="-direct_host"] textarea.cbi-input-textarea,
+				#cbi-kwall div.cbi-value[id$="-direct_ip"] textarea.cbi-input-textarea,
+				#cbi-kwall div.cbi-value[id$="-proxy_host"] textarea.cbi-input-textarea,
+				#cbi-kwall div.cbi-value[id$="-proxy_ip"] textarea.cbi-input-textarea,
+				#cbi-kwall div.cbi-value[id$="-block_host"] textarea.cbi-input-textarea,
+				#cbi-kwall div.cbi-value[id$="-block_ip"] textarea.cbi-input-textarea {
+					min-height: 142px;
+				}
+			}
+		</style>
+		<input type="hidden" id="pw_reset_custom_lists" name="pw_reset_custom_lists" value="0" />
+		<div class="pw-cl-toolbar">
+			<div class="pw-cl-meta">
+				<div class="pw-cl-chips">
+					%s
+					<span class="pw-cl-chip pw-cl-chip-dir">%s: <b id="pw_cl_sum_dir">%d</b></span>
+					<span class="pw-cl-chip pw-cl-chip-prx">%s: <b id="pw_cl_sum_prx">%d</b></span>
+					<span class="pw-cl-chip pw-cl-chip-blk">%s: <b id="pw_cl_sum_blk">%d</b></span>
+				</div>
+				<div class="pw-cl-sub">%s</div>
+			</div>
+			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+				<input id="pw_cl_search_inp" class="cbi-input-text" type="search" style="width:210px !important;min-width:150px;margin:0 !important;height:30px !important;min-height:30px !important;padding:2px 9px !important;font-size:12px;" placeholder="🔍 %s" oninput="window.pwFilterCustomLists && window.pwFilterCustomLists(false)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwFilterCustomLists && window.pwFilterCustomLists(true);}" autocomplete="off" />
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="return window.pwFormatCustomLists && window.pwFormatCustomLists();">✨ %s</button>
+				%s
+			</div>
+		</div>
+		%s
+		<script type="text/javascript">
+			(function() {
+				var CL_KEYS = ["direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip"];
+				var TXT_RESET_TITLE = %s;
+				var TXT_RESET_CL = %s;
+				var TXT_CANCEL = %s;
+				var TXT_CONFIRM = %s;
+				var TXT_FMT_DONE = %s;
+				var TXT_FMT_CLEAN = %s;
+
+				function execResetCustomLists() {
+					var hid = document.getElementById("pw_reset_custom_lists");
+					if (hid) hid.value = "1";
+					var pageBtn = document.querySelector('.cbi-page-actions .cbi-button-apply, .cbi-page-actions input[name="cbi.apply"], .cbi-page-actions button[name="cbi.apply"], .cbi-page-actions .cbi-button-save, .cbi-page-actions input[name="cbi.save"]');
+					if (pageBtn) {
+						pageBtn.click();
+					} else if (hid && hid.form) {
+						hid.form.submit();
+					}
+				}
+
+				window.pwResetCustomLists = function(ev) {
+					if (ev && ev.stopPropagation) ev.stopPropagation();
+					if (typeof window.pwConfirmModal === "function") {
+						window.pwConfirmModal({
+							title: TXT_RESET_TITLE,
+							message: TXT_RESET_CL,
+							confirmText: TXT_CONFIRM,
+							cancelText: TXT_CANCEL,
+							danger: true,
+							onConfirm: execResetCustomLists
+						});
+						return false;
+					}
+					if (!window.confirm(TXT_RESET_CL)) return false;
+					execResetCustomLists();
+					return false;
+				};
+
+				function splitLineAndComment(raw) {
+					var s = String(raw || "").replace(/[\t\u00A0\u3000]+/g, " ").trim();
+					if (!s) return { body: "", cmt: "" };
+					if (s.charAt(0) === "#") return { body: "", cmt: s };
+					if (s.indexOf("regexp:") === 0) {
+						var rm = s.match(/^(regexp:\S+)\s+(#.*)$/);
+						return rm ? { body: rm[1].trim(), cmt: rm[2].trim() } : { body: s, cmt: "" };
+					}
+					if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) {
+						var um = s.match(/^(\S+)\s+(#.*)$/);
+						if (um) return { body: um[1].replace(/#.*$/, "").trim(), cmt: um[2].trim() };
+						return { body: s.replace(/#.*$/, "").trim(), cmt: "" };
+					}
+					var m = s.match(/^([^#]*?)\s*(#.*)$/);
+					return m ? { body: m[1].trim(), cmt: m[2].trim() } : { body: s, cmt: "" };
+				}
+
+				function sanitizeClientEntry(body, isIp) {
+					if (!body) return "";
+					if (isIp) {
+						var ipm = body.match(/^([^/]+)\/(\d+)$/);
+						if (ipm) {
+							var plen = parseInt(ipm[2], 10);
+							if ((ipm[1].indexOf(":") === -1 && plen === 32) || (ipm[1].indexOf(":") !== -1 && plen === 128)) {
+								return ipm[1].toLowerCase();
+							}
+							return ipm[1].toLowerCase() + "/" + plen;
+						}
+						return body.toLowerCase();
+					}
+					if (/^(regexp:|keyword:|geosite:)/i.test(body)) {
+						var colonIdx = body.indexOf(":");
+						var pfx = body.slice(0, colonIdx + 1).toLowerCase();
+						var rest = body.slice(colonIdx + 1).trim();
+						return pfx + (pfx === "regexp:" ? rest : rest.toLowerCase());
+					}
+					var pfxOut = "";
+					var h = body;
+					if (/^full:/i.test(h)) {
+						pfxOut = "full:";
+						h = h.slice(5).trim();
+					} else if (/^domain:/i.test(h)) {
+						h = h.slice(7).trim();
+					}
+					h = h.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "").replace(/[/?#].*$/, "").replace(/^[^@]+@/, "");
+					if (h.indexOf(":") !== -1 && h.charAt(0) !== "[") {
+						h = h.replace(/:\d+$/, "");
+					}
+					h = h.replace(/^\*\./, "").replace(/^\.+|\.+$/g, "").toLowerCase();
+					return h ? (pfxOut + h) : "";
+				}
+
+				function countActiveLines(txt) {
+					if (!txt) return 0;
+					var seen = Object.create(null);
+					var n = 0;
+					String(txt).split(/\r?\n/).forEach(function(raw) {
+						var sp = splitLineAndComment(raw);
+						if (!sp.body) return;
+						var k = sp.body.indexOf("regexp:") === 0 ? sp.body : sp.body.toLowerCase();
+						if (!seen[k]) { seen[k] = 1; n++; }
+					});
+					return n;
+				}
+
+				function syncCustomListCounts() {
+					var map = {};
+					CL_KEYS.forEach(function(k) {
+						var ta = document.querySelector('textarea[id$=".' + k + '"]');
+						var c = ta ? countActiveLines(ta.value) : 0;
+						map[k] = c;
+						var badge = document.querySelector('.pw-cl-cnt[data-cl-cnt="' + k + '"]');
+						if (badge) badge.textContent = String(c);
+					});
+					var dEl = document.getElementById("pw_cl_sum_dir");
+					var pEl = document.getElementById("pw_cl_sum_prx");
+					var bEl = document.getElementById("pw_cl_sum_blk");
+					if (dEl) dEl.textContent = String((map.direct_host || 0) + (map.direct_ip || 0));
+					if (pEl) pEl.textContent = String((map.proxy_host || 0) + (map.proxy_ip || 0));
+					if (bEl) bEl.textContent = String((map.block_host || 0) + (map.block_ip || 0));
+				}
+
+				function focusMatchingLine(ta, kwLow) {
+					if (!ta || !kwLow) return;
+					var val = ta.value || "";
+					var idx = val.toLowerCase().indexOf(kwLow);
+					if (idx === -1) return;
+					var lineStart = val.lastIndexOf("\n", idx) + 1;
+					var lineEnd = val.indexOf("\n", idx);
+					if (lineEnd === -1) lineEnd = val.length;
+					ta.focus();
+					if (typeof ta.setSelectionRange === "function") {
+						ta.setSelectionRange(lineStart, lineEnd);
+					}
+					var beforeLines = val.slice(0, lineStart).split("\n").length - 1;
+					ta.scrollTop = Math.max(0, beforeLines * 19 - 38);
+				}
+
+				window.pwFilterCustomLists = function(jumpFirst) {
+					var inp = document.getElementById("pw_cl_search_inp");
+					var kw = inp ? (inp.value || "").trim().toLowerCase() : "";
+					var firstHitTa = null;
+					CL_KEYS.forEach(function(k) {
+						var row = document.querySelector('div.cbi-value[id$="-' + k + '"]');
+						var ta = document.querySelector('textarea[id$=".' + k + '"]');
+						if (!row || !ta) return;
+						var hitBadge = row.querySelector('.pw-cl-hit[data-cl-hit="' + k + '"]');
+						if (!hitBadge) {
+							var cntBadge = row.querySelector('.pw-cl-cnt[data-cl-cnt="' + k + '"]');
+							if (cntBadge && cntBadge.parentNode) {
+								hitBadge = document.createElement("span");
+								hitBadge.className = "pw-cl-hit";
+								hitBadge.setAttribute("data-cl-hit", k);
+								hitBadge.onclick = function(e) {
+									e.preventDefault();
+									e.stopPropagation();
+									focusMatchingLine(ta, (document.getElementById("pw_cl_search_inp")?.value || "").trim().toLowerCase());
+								};
+								cntBadge.parentNode.insertBefore(hitBadge, cntBadge.nextSibling);
+							}
+						}
+						if (!kw) {
+							row.classList.remove("pw-cl-search-hit", "pw-cl-search-dim");
+							if (hitBadge) hitBadge.style.display = "none";
+							return;
+						}
+						var hits = 0;
+						String(ta.value || "").split(/\r?\n/).forEach(function(ln) {
+							if (ln.toLowerCase().indexOf(kw) !== -1) hits++;
+						});
+						if (hits > 0) {
+							if (!firstHitTa) firstHitTa = ta;
+							row.classList.add("pw-cl-search-hit");
+							row.classList.remove("pw-cl-search-dim");
+							if (hitBadge) {
+								hitBadge.textContent = "🎯 " + hits;
+								hitBadge.style.display = "inline-flex";
+							}
+						} else {
+							row.classList.remove("pw-cl-search-hit");
+							row.classList.add("pw-cl-search-dim");
+							if (hitBadge) hitBadge.style.display = "none";
+						}
+					});
+					if (jumpFirst && firstHitTa) {
+						focusMatchingLine(firstHitTa, kw);
+					}
+				};
+
+				window.pwFormatCustomLists = function() {
+					var cleanedCount = 0;
+					var anyChanged = false;
+					CL_KEYS.forEach(function(k) {
+						var ta = document.querySelector('textarea[id$=".' + k + '"]');
+						if (!ta) return;
+						var isIp = /_ip$/.test(k);
+						var rawLines = String(ta.value || "").replace(/\r\n/g, "\n").split("\n");
+						var seen = Object.create(null);
+						var out = [];
+						rawLines.forEach(function(raw) {
+							var sp = splitLineAndComment(raw);
+							if (!sp.body) {
+								if (sp.cmt) out.push(sp.cmt);
+								else if (raw.trim() === "" && rawLines.length > 1) cleanedCount++;
+								return;
+							}
+							var cleanBody = sanitizeClientEntry(sp.body, isIp);
+							if (!cleanBody) { cleanedCount++; return; }
+							var dedupKey = cleanBody.indexOf("regexp:") === 0 ? cleanBody : cleanBody.toLowerCase();
+							if (seen[dedupKey]) {
+								cleanedCount++;
+								return;
+							}
+							seen[dedupKey] = 1;
+							var formatted = sp.cmt ? (cleanBody + " " + sp.cmt) : cleanBody;
+							if (formatted !== raw.trim()) anyChanged = true;
+							out.push(formatted);
+						});
+						var nextVal = out.join("\n");
+						if (nextVal !== ta.value.replace(/\r\n/g, "\n").replace(/\n+$/, "")) {
+							ta.value = nextVal;
+							anyChanged = true;
+							ta.dispatchEvent(new Event("input", { bubbles: true }));
+							ta.dispatchEvent(new Event("change", { bubbles: true }));
+						}
+					});
+					syncCustomListCounts();
+					window.pwFilterCustomLists(false);
+					if (window.pwToast) {
+						if (anyChanged || cleanedCount > 0) {
+							window.pwToast(TXT_FMT_DONE.replace("%d", String(Math.max(1, cleanedCount))), "ok");
+						} else {
+							window.pwToast(TXT_FMT_CLEAN, "info");
+						}
+					}
+					return false;
+				};
+
+				document.addEventListener("DOMContentLoaded", function() {
+					CL_KEYS.forEach(function(k) {
+						var ta = document.querySelector('textarea[id$=".' + k + '"]');
+						if (ta) {
+							ta.addEventListener("input", function() {
+								syncCustomListCounts();
+								if (document.getElementById("pw_cl_search_inp")?.value) {
+									window.pwFilterCustomLists(false);
+								}
+							});
+						}
+					});
+				});
+			})();
+		</script>
+	]],
+	state_pill,
+	xml.pcdata(translate("Direct List")), d_sum,
+	xml.pcdata(translate("Proxy List")), p_sum,
+	xml.pcdata(translate("Block List")), b_sum,
+	xml.pcdata(translate("Priority Order: Block > Direct > Proxy (specific subdomains automatically override broader parent domains; active across both Simple Shunt and normal nodes).")),
+	xml.pcdata(translate("Search / locate entries across lists...")),
+	xml.pcdata(translate("Format & Deduplicate")),
+	reset_btn,
+	dup_alert_html,
+	api.jsonc.stringify(translate("Restore Default Lists")) or '"Restore"',
+	api.jsonc.stringify(translate("Restore all Custom Rule Lists to the built-in recommended defaults? Your added custom entries will be reset.")) or '"Confirm?"',
+	api.jsonc.stringify(translate("Cancel")) or '"Cancel"',
+	api.jsonc.stringify(translate("Confirm")) or '"Confirm"',
+	api.jsonc.stringify(translate("Formatted & deduplicated custom rule lists (%d duplicate or blank lines cleaned).")) or '"Formatted"',
+	api.jsonc.stringify(translate("All custom rule lists are already clean and deduplicated.")) or '"Clean"')
 end
 
 add_rule_file_option(
 	s, "custom_list", "direct_host", "direct_host",
 	translate("Direct Domains"),
-	translate("One domain per line (supports # comments and geosite: tags). Matched traffic always connects directly."),
-	6, validate_domain_lines, "example.cn\ngeosite:cn"
+	translate("One domain per line (supports inline # comments, full:, keyword:, regexp:, and geosite: tags). Matched traffic always connects directly."),
+	6, validate_domain_lines, "example.cn # remark\ngeosite:cn",
+	cl_counts.direct_host
 )
 
 add_rule_file_option(
 	s, "custom_list", "direct_ip", "direct_ip",
 	translate("Direct IPs / CIDRs"),
-	translate("One IPv4/IPv6 address or CIDR per line. Matched destination IPs bypass proxy."),
-	5, validate_ip_lines, "223.5.5.5\n192.168.2.0/24"
+	translate("One IPv4/IPv6 address or CIDR per line (supports inline # comments). Matched destination IPs bypass proxy."),
+	6, validate_ip_lines, "223.5.5.5 # AliDNS\n192.168.2.0/24",
+	cl_counts.direct_ip
 )
 
 add_rule_file_option(
 	s, "custom_list", "proxy_host", "proxy_host",
 	translate("Proxy Domains"),
-	translate("One domain per line (supports # comments and geosite: tags). Matched traffic is routed via proxy."),
-	6, validate_domain_lines, "google.com\ngeosite:openai"
+	translate("One domain per line (supports inline # comments, full:, keyword:, regexp:, and geosite: tags). Matched traffic is routed via proxy."),
+	6, validate_domain_lines, "google.com\ngeosite:openai",
+	cl_counts.proxy_host
 )
 
 add_rule_file_option(
 	s, "custom_list", "proxy_ip", "proxy_ip",
 	translate("Proxy IPs / CIDRs"),
 	translate("One IPv4/IPv6 address or CIDR per line. Matched destination IPs are routed via proxy (explicit remote private subnets such as 10.8.0.0/16 automatically penetrate built-in RFC private direct exemptions)."),
-	5, validate_ip_lines, "8.8.8.8\n91.108.4.0/20"
+	6, validate_ip_lines, "8.8.8.8\n10.8.0.0/16 # Remote VPN LAN",
+	cl_counts.proxy_ip
 )
 
 add_rule_file_option(
 	s, "custom_list", "block_host", "block_host",
 	translate("Block Domains"),
-	translate("One domain per line. Matched requests are rejected immediately."),
-	5, validate_domain_lines, "ads.example.com"
+	translate("One domain per line (supports inline # comments, full:, keyword:, regexp:, and geosite: tags). Matched requests are rejected immediately."),
+	5, validate_domain_lines, "ads.example.com",
+	cl_counts.block_host
 )
 
 add_rule_file_option(
 	s, "custom_list", "block_ip", "block_ip",
 	translate("Block IPs / CIDRs"),
-	translate("One IPv4/IPv6 address or CIDR per line. Matched destination IPs are dropped."),
-	5, validate_ip_lines, ""
+	translate("One IPv4/IPv6 address or CIDR per line (supports inline # comments). Matched destination IPs are dropped."),
+	5, validate_ip_lines, "",
+	cl_counts.block_ip
 )
 
 -- [[ Tab 2: Rule Library Status, Auto Update & Collapsible Custom Source URLs ]] --
@@ -526,9 +1172,7 @@ o_drawer.cfgvalue = function()
 					window.pwSetRuleSourcesOpen(nextOpen);
 					return false;
 				};
-				window.pwResetRuleSources = function(ev) {
-					if (ev && ev.stopPropagation) ev.stopPropagation();
-					if (!window.confirm(TXT_CONFIRM_RESET)) return false;
+				function execResetRuleSources() {
 					var hid = document.getElementById("pw_reset_rule_sources");
 					if (hid) hid.value = "1";
 					var pageBtn = document.querySelector('.cbi-page-actions .cbi-button-apply, .cbi-page-actions input[name="cbi.apply"], .cbi-page-actions button[name="cbi.apply"], .cbi-page-actions .cbi-button-save, .cbi-page-actions input[name="cbi.save"]');
@@ -537,6 +1181,19 @@ o_drawer.cfgvalue = function()
 					} else if (hid && hid.form) {
 						hid.form.submit();
 					}
+				}
+				window.pwResetRuleSources = function(ev) {
+					if (ev && ev.stopPropagation) ev.stopPropagation();
+					if (typeof window.pwConfirmModal === "function") {
+						window.pwConfirmModal({
+							title: document.getElementById("pw_rs_reset_btn")?.textContent || "Reset",
+							message: TXT_CONFIRM_RESET,
+							onConfirm: execResetRuleSources
+						});
+						return false;
+					}
+					if (!window.confirm(TXT_CONFIRM_RESET)) return false;
+					execResetRuleSources();
 					return false;
 				};
 				document.addEventListener("DOMContentLoaded", function() {
@@ -599,7 +1256,6 @@ o:value("https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/HEAD/a
 o.default = DEFAULT_RULE_SOURCES.chnlist_url[1]
 o.validate = validate_http_url
 
-
 local geosite_desc = translate("Used to expand geosite: tags in Custom Rule Lists and Simple Shunt Hybrid Mode.")
 o = s:taboption("rule_update", Value, "geosite_url", translate("Geosite Update URL"), geosite_desc)
 o:value("https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat", "Loyalsoldier/geosite" .. rec_tag)
@@ -609,14 +1265,22 @@ o.rmempty = false
 o.validate = validate_http_url
 
 m.on_before_save = function(self)
+	local r_sid = "@global_rules[0]"
+	self.uci:foreach(self.config, "global_rules", function(sec)
+		if sec and sec[".name"] then
+			r_sid = sec[".name"]
+			return false
+		end
+	end)
+	if http.formvalue("pw_reset_custom_lists") == "1" then
+		fs.mkdirr(rule_dir)
+		for _, fn in ipairs(CUSTOM_LIST_FILES) do
+			local stock_content = fs.readfile(stock_rule_dir .. fn) or ""
+			fs.writefile(rule_dir .. fn, stock_content)
+		end
+		touch_rule_delta(self, r_sid)
+	end
 	if http.formvalue("pw_reset_rule_sources") == "1" then
-		local r_sid = "@global_rules[0]"
-		self.uci:foreach(self.config, "global_rules", function(sec)
-			if sec and sec[".name"] then
-				r_sid = sec[".name"]
-				return false
-			end
-		end)
 		for _, k in ipairs({ "gfwlist_url", "chnroute_url", "chnroute6_url", "chnlist_url" }) do
 			if self.uci.set_list then
 				self.uci:set_list(self.config, r_sid, k, DEFAULT_RULE_SOURCES[k])
@@ -627,7 +1291,6 @@ m.on_before_save = function(self)
 		self:set(r_sid, "geosite_url", DEFAULT_RULE_SOURCES.geosite_url)
 		self.changed = true
 	end
-	self:set("@global[0]", "flush_set", "1")
 end
 
 return api.return_map(m)

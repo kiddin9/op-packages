@@ -66,6 +66,12 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="dns_system" checked="checked" /> <%:DNS & System Settings%></label>
 						<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" class="pw-exp-mod" value="server" checked="checked" /> <%:Server-Side%></label>
 					</div>
+					<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12.5px;">
+						<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+							<input type="checkbox" id="pw_exp_redact_chk" value="1" />
+							<span>🛡 <%:Public Redacted Export (strip node passwords, keys & subscription URLs for safe sharing)%></span>
+						</label>
+					</div>
 				</div>
 			</div>
 		</div>
@@ -221,7 +227,37 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		badges.push('<span class="pw-pill pw-pill-blue"><%:Nodes%>: ' + (s.nodes_count || 0) + ' · <%:Subscriptions%>: ' + (s.subs_count || 0) + '</span>');
 		badges.push('<span class="pw-pill pw-pill-green"><%:Shunt Rules%>: ' + (s.shunt_rules_count || 0) + (s.acl_count ? (' · <%:Device Rules%>: ' + s.acl_count) : '') + '</span>');
 		if (s.has_server) badges.push('<span class="pw-pill pw-pill-purple"><%:Server-Side%></span>');
-		sbox.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' + badges.join(" ") + '</div>';
+		if (s.is_redacted) badges.push('<span class="pw-pill pw-pill-amber">🛡 <%:Redacted Backup%></span>');
+
+		var diffHtml = "";
+		if (s.diff) {
+			var d = s.diff;
+			var dRows = [];
+			if ((s.nodes_count || 0) > 0 || (d.cur_nodes || 0) > 0) {
+				dRows.push('<span><%:Nodes%>: <b>+' + (d.nodes_added || 0) + '</b> / <span style="opacity:0.8;">-' + (d.nodes_removed || 0) + '</span> (<%:unchanged%> ' + (d.nodes_kept || 0) + ')</span>');
+			}
+			if ((s.subs_count || 0) > 0 || (d.cur_subs || 0) > 0) {
+				dRows.push('<span><%:Subscriptions%>: <b>+' + (d.subs_added || 0) + '</b> / <span style="opacity:0.8;">-' + (d.subs_removed || 0) + '</span></span>');
+			}
+			if ((s.shunt_rules_count || 0) > 0 || (d.cur_shunt || 0) > 0) {
+				dRows.push('<span><%:Shunt Channels%>: <b>+' + (d.shunt_added || 0) + '</b> / <span style="opacity:0.8;">-' + (d.shunt_removed || 0) + '</span></span>');
+			}
+			if (s.has_rule_files || (d.cur_rule_lines || 0) > 0) {
+				var deltaLines = (d.bk_rule_lines || 0) - (d.cur_rule_lines || 0);
+				var deltaStr = (deltaLines >= 0 ? ("+" + deltaLines) : String(deltaLines));
+				dRows.push('<span><%:Custom Rule Lines%>: ' + (d.cur_rule_lines || 0) + ' → <b>' + (d.bk_rule_lines || 0) + '</b> (' + deltaStr + ')</span>');
+			}
+			if (dRows.length > 0) {
+				diffHtml = '<div style="margin-top:7px;padding-top:7px;border-top:1px dashed rgba(127,127,127,0.22);font-size:11.5px;display:flex;flex-wrap:wrap;gap:6px 14px;">'
+					+ '<span style="font-weight:700;opacity:0.82;"><%:Preview Diff vs Current%>:</span> '
+					+ dRows.join(" · ")
+					+ '</div>';
+			}
+		}
+		var redactWarn = s.is_redacted
+			? '<div style="margin-top:6px;color:#d97706;font-size:11.5px;font-weight:600;">⚠ <%:This archive is a redacted export (passwords & subscription URLs were stripped). Restore Shunt/DNS rules only, or choose Merge mode.%></div>'
+			: '';
+		sbox.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' + badges.join(" ") + '</div>' + diffHtml + redactWarn;
 
 		document.querySelectorAll(".pw-res-mod").forEach(function(chk) {
 			if (chk.value === "nodes_subs") chk.checked = ((s.nodes_count || 0) + (s.subs_count || 0)) > 0;
@@ -352,6 +388,8 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 		if (btn) btn.disabled = true;
 		var fd = new FormData();
 		fd.append("mods", mods);
+		var redChk = document.getElementById("pw_exp_redact_chk");
+		if (redChk && redChk.checked) fd.append("redact", "1");
 		fetch('<%= api.url("create_backup") %>', { method: 'POST', body: fd })
 			.then(function(response) {
 				if (!response.ok) {
@@ -408,7 +446,8 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 			pre_restore: "<%:Pre-Restore%>",
 			pre_reset_client: "<%:Pre-Reset%>",
 			pre_reset_server: "<%:Pre-Reset%>",
-			pre_clear_nodes: "<%:Pre-Clear%>"
+			pre_clear_nodes: "<%:Pre-Clear%>",
+			pre_dedup: "<%:Pre-Dedup%>"
 		};
 		box.innerHTML = list.map(function(s) {
 			var rlbl = reasonMap[s.reason] || s.reason;

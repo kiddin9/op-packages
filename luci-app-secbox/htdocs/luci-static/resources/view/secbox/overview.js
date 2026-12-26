@@ -243,6 +243,7 @@ return view.extend({
 			const blockDom = (info && typeof info.block_domains === 'number') ? info.block_domains : 0;
 			const allowActive = (info && typeof info.allow_active === 'number') ? info.allow_active : 0;
 			const blockActive = (info && typeof info.block_active === 'number') ? info.block_active : 0;
+			const feedActive = (info && typeof info.feed_active === 'number') ? info.feed_active : 0;
 
 			setText('allow_count', String(rawState === 'active' ? allowActive : allowCnt));
 			const allowSubParts = [];
@@ -253,7 +254,15 @@ return view.extend({
 			setText('block_count', String(rawState === 'active' ? blockActive : blockCnt));
 			const blockSubParts = [];
 			if (blockDom > 0) blockSubParts.push(_('%d dynamic').format(blockDom));
-			blockSubParts.push(rawState === 'active' ? _('%d active in firewall').format(blockActive) : _('Not loaded'));
+			if (rawState === 'active') {
+				if (feedActive > 0) {
+					blockSubParts.push(_('%d from threat feeds').format(feedActive));
+				} else {
+					blockSubParts.push(_('%d active in firewall').format(blockActive));
+				}
+			} else {
+				blockSubParts.push(_('Not loaded'));
+			}
 			setText('block_sub', blockSubParts.join(' · '));
 
 			const blockedPkts = (info && typeof info.blocked_packets === 'number') ? info.blocked_packets : 0;

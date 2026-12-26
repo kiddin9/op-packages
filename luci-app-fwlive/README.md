@@ -43,6 +43,7 @@ No `luasrc/` — modern JS-only app.
 ## Dependencies
 
 - `luci-base`, `logd`, `jsonfilter`, `ucode`, `ucode-mod-fs`, `ucode-mod-ubus`, and `ucode-mod-uci` (declared in `LUCI_DEPENDS`; `rpcd` via `luci-base`)
+- For limited accounts, keep LuCI’s basic read grants (`unauthenticated` and `luci-base`). Add `luci-app-fwlive` read access for the page and write access only for users who may change WAN logging.
 - The live poll requires both the app read grant and a separate system-log read grant for the same LuCI session.
 - Optional reverse DNS uses BusyBox `nslookup` (stock image; not a package depend)
 - No hard `firewall4` dependency

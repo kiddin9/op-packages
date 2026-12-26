@@ -352,7 +352,7 @@ function snapshot() {
 			r = s.report;
 
 			if (length(r.stations) > left)
-				r = { ...r, stations: slice(r.stations, 0, left) };
+				r = { ...r, incomplete: true, stations: slice(r.stations, 0, left) };
 
 			left -= length(r.stations);
 		}

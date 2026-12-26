@@ -38,8 +38,33 @@ while [ "$ENABLED" -eq 1 ]; do
 			else
 				restart_count=0
 			fi
-			# 检查是否超过最大重启次数
-			[ "$restart_count" -ge "$MAX_RESTART_COUNT" ] && exit 0
+			# 检查是否超过最大重启次数；若主全局核心彻底无法拉起，自动旁路 DNS 与透明劫持以保障家庭基础直连不断网
+			if [ "$restart_count" -ge "$MAX_RESTART_COUNT" ]; then
+				current_start_time=$(get_process_start_time "$pid")
+				if { [ -z "$current_start_time" ] || [ "$current_start_time" != "$start_time" ]; } && [ ! -f "${TMP_PATH}/core_emergency_fallback" ]; then
+					case "$cmd" in
+						*"/acl/default/global.json"*|*"dnsmasq_default"*|*"/acl/default/chinadns_ng.conf"*)
+							if ( exec 7>"${LOCK_PATH}/${CONFIG}.lock" && flock -n 7 ) 2>/dev/null; then
+								printf '%s|%s\n' "$(date +%s 2>/dev/null || echo 1)" "$filename" > "${TMP_PATH}/core_emergency_fallback"
+								[ -f "/usr/share/${CONFIG}/nftables.sh" ] && sh "/usr/share/${CONFIG}/nftables.sh" stop >/dev/null 2>&1
+								nft delete table inet kwall >/dev/null 2>&1 || true
+								for _dconf in /tmp/dnsmasq.d/dnsmasq-${CONFIG}.conf /tmp/dnsmasq.*.d/dnsmasq-${CONFIG}.conf "${TMP_PATH}/acl/default/dnsmasq.conf"; do
+									[ -e "$_dconf" ] && rm -rf "$_dconf" 2>/dev/null
+								done
+								_g_dpath="${TMP_PATH}/acl/default/dnsmasq.d"
+								if uci -q get dhcp.@dnsmasq[0].addnmount 2>/dev/null | grep -qF "$_g_dpath"; then
+									uci -q del_list dhcp.@dnsmasq[0].addnmount="$_g_dpath"
+									uci -q commit dhcp
+								fi
+								rm -rf "$_g_dpath" 2>/dev/null
+								/etc/init.d/dnsmasq reload >/dev/null 2>&1 || killall -HUP dnsmasq 2>/dev/null || true
+								echolog "故障自愈保护：核心进程连续异常退出已达上限(${MAX_RESTART_COUNT}次)，已自动旁路 DNS 与透明转发劫持，保障局域网基础直连不断网！"
+							fi
+							;;
+					esac
+				fi
+				exit 0
+			fi
 
 			current_start_time=$(get_process_start_time "$pid")
 			if [ -z "$current_start_time" ] || [ "$current_start_time" != "$start_time" ]; then

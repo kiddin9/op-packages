@@ -134,10 +134,7 @@ function m.on_before_save(self)
 		sync_global_dns_for_shunt(self)
 	end
 
-	-- Preserve Clash API zero-downtime hot-reload when only hot-switchable outbound selectors changed
-	if apply_now or not api.can_hot_reload_cursor(self.uci) then
-		self:set("@global[0]", "flush_set", "1")
-	end
+	-- Tier-1 Clash API hot-switch and Tier-2 Fast Core Reload automatically evaluate topology/firewall digests
 end
 
 function m.on_after_save(self)
@@ -237,6 +234,28 @@ o_banner.cfgvalue = function()
 		api.url("node_list") .. "?tab=list&open_import=1",
 		xml.pcdata(translate("Smart Import")))
 	end
+	-- Detect disappeared pinned nodes on channels or default outbound (Linker gone.go safety net)
+	local gone_items = {}
+	local raw_def_n = current_node.default_node or ""
+	if raw_def_n ~= "" and not raw_def_n:find("^_") and not api.is_dynamic_shunt_target(raw_def_n) and not m:get(raw_def_n) then
+		gone_items[#gone_items + 1] = translate("Default Outbound") .. " (" .. raw_def_n .. ")"
+	end
+	m:foreach("simple_shunt_rule", function(r)
+		if r.enabled ~= "0" and r.node and r.node ~= "" and not r.node:find("^_") and not api.is_dynamic_shunt_target(r.node) and not m:get(r.node) then
+			gone_items[#gone_items + 1] = (r.remarks or r[".name"]) .. " (" .. r.node .. ")"
+		end
+	end)
+	if #gone_items > 0 then
+		zero_guide = zero_guide .. string.format([[
+			<div class="alert-message warning pw-inline-alert" style="margin-bottom:10px;">
+				<div class="pw-alert-body"><b>%s</b>：%s <code>%s</code></div>
+			</div>
+		]],
+		xml.pcdata(translate("Pinned Outbound Node Disappeared")),
+		xml.pcdata(translate("The following shunt channel(s) reference a node removed by subscription update and have temporarily fallen back to default; please reselect a target node:")),
+		xml.pcdata(table.concat(gone_items, " · ")))
+	end
+
 	local is_global_this = (global_node == current_node_id)
 	local is_rh = api.is_returnhome_mode()
 	local pill_cls, pill_txt, desc_txt, act_html = "pw-pill-blue", "", "", ""
@@ -244,6 +263,10 @@ o_banner.cfgvalue = function()
 		pill_cls = "pw-pill-green"
 		pill_txt = translate("Using Simple Shunt Mode")
 		desc_txt = translate("Simple Shunt is currently active. After modifying outbound nodes, rule switches, or rule order below, click 'Save & Apply' at the bottom to take effect.")
+		act_html = string.format(
+			[[<a class="btn cbi-button cbi-button-action" href="%s" style="margin:0 !important;">🧭 %s</a>]],
+			api.url("log") .. "?type=diag&autorun=matrix",
+			xml.pcdata(translate("Shunt Matrix Check")))
 	elseif is_global_this and not global_enabled then
 		pill_cls = "pw-pill-amber"
 		pill_txt = translate("Simple Shunt Stopped")
@@ -443,7 +466,11 @@ o_banner.cfgvalue = function()
 		and string.format(translate("Whitelist (%d) · %d shunt rules"), kernel_dev_count, device_rules)
 		or string.format(translate("%d kernel bypass · %d shunt rules"), kernel_dev_count, device_rules)
 	local is_hybrid = (current_node.simple_takeover == "0")
-	local st2_sub = is_hybrid and translate("Hybrid Mode (Custom Lists Active)") or translate("Full Takeover (Zero External List Conflict)")
+	local cl_ui = simple_util.inspect_custom_rule_lists_ui and simple_util.inspect_custom_rule_lists_ui() or nil
+	local cl_total = cl_ui and ((cl_ui.counts.direct_host or 0) + (cl_ui.counts.direct_ip or 0) + (cl_ui.counts.proxy_host or 0) + (cl_ui.counts.proxy_ip or 0) + (cl_ui.counts.block_host or 0) + (cl_ui.counts.block_ip or 0)) or 0
+	local st2_sub = is_hybrid
+		and translate("Hybrid Mode (Custom Lists Active)")
+		or string.format(translate("Core Native (%d entries active)"), cl_total)
 	local st3_sub = string.format(translate("%d / %d channels · Top-down match"), enabled_rules, total_rules)
 	local st4_sub
 	if is_rh then
@@ -558,11 +585,28 @@ o_banner.cfgvalue = function()
 					var extraLink = "";
 					if (res.stage === 0) {
 						extraLink = '<a href="' + esc('%s') + '" style="font-size:12px;text-decoration:underline;white-space:nowrap;">' + esc('%s') + ' →</a>';
+					} else if (res.stage === 2) {
+						extraLink = '<a href="' + esc('%s') + '" style="font-size:12px;text-decoration:underline;white-space:nowrap;">' + esc('%s') + ' →</a>';
 					} else {
 						var diagHref = '%s?type=diag&target=' + encodeURIComponent(res.target || q);
 						extraLink = '<a href="' + esc(diagHref) + '" style="font-size:12px;text-decoration:underline;white-space:nowrap;">%s →</a>';
 					}
-					box.innerHTML = '<span class="pw-pill ' + cls + '">' + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(res.outbound) + '</b></span>' + extraLink;
+					var tClean = res.target || q;
+					var pinBtns = '<span style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;">';
+					if (res.verdict !== "direct") {
+						pinBtns += '<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11.5px;" data-t="' + esc(tClean) + '" onclick="window.pwQuickPinFromTry(this.getAttribute(\'data-t\'), \'direct\')">→ ' + esc(%s) + '</button>';
+					}
+					if (res.verdict !== "proxy") {
+						pinBtns += '<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11.5px;" data-t="' + esc(tClean) + '" onclick="window.pwQuickPinFromTry(this.getAttribute(\'data-t\'), \'proxy\')">→ ' + esc(%s) + '</button>';
+					}
+					if (res.verdict !== "block") {
+						pinBtns += '<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11.5px;" data-t="' + esc(tClean) + '" onclick="window.pwQuickPinFromTry(this.getAttribute(\'data-t\'), \'block\')">🚫 ' + esc(%s) + '</button>';
+					}
+					if (window._pwLastTryUndoToken) {
+						pinBtns += '<button type="button" class="pw-bare-btn pw-pill pw-pill-amber" style="cursor:pointer;font-size:11.5px;" onclick="window.pwUndoQuickPinFromTry()">↩ ' + esc(%s) + '</button>';
+					}
+					pinBtns += '</span>';
+					box.innerHTML = '<span class="pw-pill ' + cls + '">' + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(res.outbound) + '</b></span>' + pinBtns + extraLink;
 					if (res.matched_rule_id) {
 						var hitRow = document.getElementById("cbi-kwall-" + res.matched_rule_id);
 						if (hitRow) {
@@ -573,6 +617,48 @@ o_banner.cfgvalue = function()
 						}
 					}
 				});
+			};
+			window.pwQuickPinFromTry = function(targetVal, policy) {
+				if (!targetVal || !policy) return;
+				var fd = new FormData();
+				fd.append("kind", "domain");
+				fd.append("value", targetVal);
+				fd.append("policy", policy);
+				fetch('%s', { method: "POST", body: fd })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (!res || !res.ok) {
+							if (window.pwToast) window.pwToast((res && res.message) || "Error", "warn");
+							return;
+						}
+						window._pwLastTryUndoToken = res.undo_token || "";
+						if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+							try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+						}
+						var fastTag = (res.reload_mode === "fast_core" || res.reload_mode === "hot_switch" || res.reload_mode === "hot_kernel") ? (" · ⚡ " + %s) : "";
+						if (window.pwToast) window.pwToast("✓ " + (res.summary || targetVal) + fastTag, "ok");
+						window.pwRunShuntTry();
+					});
+			};
+			window.pwUndoQuickPinFromTry = function() {
+				var tok = window._pwLastTryUndoToken;
+				if (!tok) return;
+				var fd = new FormData();
+				fd.append("token", tok);
+				fetch('%s', { method: "POST", body: fd })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (!res || !res.ok) {
+							if (window.pwToast) window.pwToast((res && res.message) || "Error", "warn");
+							return;
+						}
+						window._pwLastTryUndoToken = "";
+						if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+							try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+						}
+						if (window.pwToast) window.pwToast("↩ " + (res.message || "Undone"), "ok");
+						window.pwRunShuntTry();
+					});
 			};
 			window.pwScrollToDefaultOutbound = function() {
 				var el = document.getElementById("cbi-kwall-%s-default_node") || document.querySelector('[id$="default_node.main"]');
@@ -676,8 +762,17 @@ o_banner.cfgvalue = function()
 	api.url("shunt_dryrun"),
 	api.url("devices"),
 	xml.pcdata(translate("Device Access Control")),
+	api.url("rule") .. "?tab=custom_list",
+	xml.pcdata(translate("Custom Rule Lists")),
 	api.url("log"),
 	xml.pcdata(translate("Live Test")),
+	api.jsonc.stringify(translate("Pin Direct")) or '"Pin Direct"',
+	api.jsonc.stringify(translate("Pin Proxy")) or '"Pin Proxy"',
+	api.jsonc.stringify(translate("Pin Block")) or '"Pin Block"',
+	api.jsonc.stringify(translate("Undo")) or '"Undo"',
+	api.url("quick_pin_rule"),
+	api.jsonc.stringify(translate("Fast Hot-Reloaded")) or '"Fast Hot-Reloaded"',
+	api.url("undo_quick_pin"),
 	xml.pcdata(current_node_id),
 	xml.pcdata(translate("Check...")),
 	api.url("urltest_node"),
@@ -690,7 +785,7 @@ o_banner.cfgvalue = function()
 	core_badge, out_badge, rule_badge,
 	desc_txt, act_html,
 	api.url("devices"), xml.pcdata(translate("Device Access Control")), xml.pcdata(st1_sub),
-	api.url("rule"), xml.pcdata(translate("Pre-Match Custom Lists")), xml.pcdata(st2_sub),
+	api.url("rule") .. "?tab=custom_list", xml.pcdata(translate("Pre-Match Custom Lists")), xml.pcdata(st2_sub),
 	xml.pcdata(translate("Scenario Shunt Channels")), xml.pcdata(st3_sub),
 	xml.pcdata(st4_sub), xml.pcdata(translate("Domestic Direct & Final Fallback")), xml.pcdata(st4_sub),
 	xml.pcdata(translate("Try a Domain / IP")),

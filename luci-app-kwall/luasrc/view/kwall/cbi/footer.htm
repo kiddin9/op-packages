@@ -266,9 +266,14 @@ local menu_changed = map.pw_menu_changed and true or false
 <script type="text/javascript">
 	document.addEventListener("luci-loaded", function() {
 		let tt;
+		let finished = false;
 		let ts = Date.now();
-		const deadline = Date.now() + L.env.apply_rollback * 1000;
+		const applyStartMs = Date.now();
+		const applyStartSec = Math.floor(applyStartMs / 1000) - 1;
+		const hardCeilingMs = 2200;
+		const deadline = Date.now() + (L.env.apply_rollback || 90) * 1000;
 		const tick = () => {
+			if (finished) return;
 			const now = Date.now();
 
 			L.ui.changes.displayStatus('notice spinning',
@@ -283,9 +288,18 @@ local menu_changed = map.pw_menu_changed and true or false
 		};
 		tick();
 
-		window.setTimeout(() => {
-			if (tt)
-				window.clearTimeout(tt);
+		const doneApply = (reloadMode) => {
+			if (finished) return;
+			finished = true;
+			if (tt) window.clearTimeout(tt);
+			if (reloadMode) {
+				try {
+					sessionStorage.setItem("kwall_apply_toast", JSON.stringify({
+						mode: reloadMode,
+						ts: Date.now()
+					}));
+				} catch (e) {}
+			}
 			var needMenuFlush = <%= menu_changed and "true" or "false" %>;
 			try {
 				if (sessionStorage.getItem("kwl_pending_menu_flush") === "1") {
@@ -309,7 +323,45 @@ local menu_changed = map.pw_menu_changed and true or false
 			} else {
 				finishReload();
 			}
-		}, 2000);
+		};
+
+		const pollApplyReady = () => {
+			if (finished) return;
+			if ((Date.now() - applyStartMs) >= hardCeilingMs) {
+				doneApply("full_reload");
+				return;
+			}
+			fetch('<%=api.url("index_status")%>', { cache: "no-store" })
+				.then(function(r) { return r.ok ? r.json() : null; })
+				.then(function(st) {
+					if (finished) return;
+					if (st) {
+						if (!st.global_enabled) {
+							doneApply("saved");
+							return;
+						}
+						var lr = st.last_reload;
+						if (lr && Number(lr.ts) >= applyStartSec && st.tcp_status && st.dns_mode_status) {
+							doneApply(lr.mode || "fast_core");
+							return;
+						}
+					}
+					if ((Date.now() - applyStartMs) >= hardCeilingMs) {
+						doneApply("full_reload");
+					} else {
+						window.setTimeout(pollApplyReady, 260);
+					}
+				})
+				.catch(function() {
+					if ((Date.now() - applyStartMs) >= hardCeilingMs) {
+						doneApply("full_reload");
+					} else {
+						window.setTimeout(pollApplyReady, 300);
+					}
+				});
+		};
+
+		window.setTimeout(pollApplyReady, 420);
 	});
 </script>
 <%- end %>

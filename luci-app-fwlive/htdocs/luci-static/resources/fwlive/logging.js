@@ -9,7 +9,7 @@
  *
  * renderToolbar(host, state, callbacks) → void
  *   host      - #fwlive-logging-bar strip slot (controls rebuilt; live status kept)
- *   state     - { loggingStatus, loggingBusy, loggingNotice, loggingNoticeFail }
+ *   state     - { readOnly, loggingStatus, loggingBusy, loggingNotice, loggingNoticeFail }
  *   callbacks - { onEnable(), onDisable() }
  *
  * G Hybrid chrome: when WAN logging is on, one merged control carries status +
@@ -425,6 +425,13 @@ function renderToolbar(host, state, callbacks) {
 	const blocker = blockerCode(state);
 
 	if (blocker) appendBlockerStatus(host, live, blocker, st);
+	if (state.readOnly) {
+		if (!blocker) {
+			const label = st.wan_log ? _('WAN logging on') : _('WAN logging off');
+			placeToolbarNode(host, live, E('span', { 'class': 'fwlive-logging-status' }, [label]));
+		}
+		return;
+	}
 	if (blocker === 'wan_disable_unconfirmed') {
 		placeToolbarNode(
 			host,
@@ -626,6 +633,8 @@ function buildEmptyStateNodes(state, callbacks) {
 			)
 		])
 	);
+
+	if (state.readOnly) return nodes;
 
 	/* Consent bullets already spell out the effect — do not repeat it or the CTA. */
 	if (state.showConsent) {

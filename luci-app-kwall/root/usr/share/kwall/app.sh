@@ -222,7 +222,7 @@ resolve_effective_dot_doq() {
 run_singbox() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
 	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
-	local loglevel log_file config_file server_host server_port no_run use_direct_list use_proxy_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global tun_mode
+	local loglevel log_file config_file server_host server_port no_run use_direct_list use_proxy_list use_block_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global tun_mode
 	eval_set_val "$@"
 	if [ -z "$SINGBOX_BIN" ]; then
 		[ -z "$no_run" ] && echolog "错误：未找到 Sing-Box 核心程序，无法启动 (${flag:-sing-box})！"
@@ -344,6 +344,7 @@ run_singbox() {
 	[ -n "$chn_list" ] && json_add_string "chn_list" "$chn_list"
 	[ -n "$use_direct_list" ] && json_add_string "use_direct_list" "$use_direct_list"
 	[ -n "$use_proxy_list" ] && json_add_string "use_proxy_list" "$use_proxy_list"
+	[ -n "$use_block_list" ] && json_add_string "use_block_list" "$use_block_list"
 	[ -n "$use_gfw_list" ] && json_add_string "use_gfw_list" "$use_gfw_list"
 	[ -n "$no_run" ] && json_add_string "no_run" "1"
 	[ -n "$run_in_global" ] && json_add_string "run_in_global" "1"
@@ -365,6 +366,9 @@ run_singbox() {
 	fi
 	if [ "${status}" = 0 ]; then
 		rm -f "${test_log_file}"
+		if [ -n "$run_in_global" ] && [ -z "$no_run" ]; then
+			printf '%s\n' "${_json_arg}" > "${GLOBAL_ACL_PATH}/global_gen_args.json"
+		fi
 		ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file" || return 1
 	else
 		echolog "Sing-Box 配置文件 $config_file 校验有误，进程启动失败，错误信息："
@@ -790,7 +794,7 @@ start_global() {
 			}
 			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
 		}
-		_args="${_args} use_direct_list=$USE_DIRECT_LIST use_proxy_list=$USE_PROXY_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
+		_args="${_args} use_direct_list=$USE_DIRECT_LIST use_proxy_list=$USE_PROXY_LIST use_block_list=$USE_BLOCK_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"
 		if [ "${SIMPLE_TRAFFIC_TAKEOVER:-$SIMPLE_DNS_PASSTHROUGH}" = "1" ]; then
 			[ "$TCP_PROXY_MODE" != "disable" ] && [ "$TCP_REDIR_PORTS" != "disable" ] && [ "$TCP_PROXY_DROP_PORTS" != "disable" ] && {
 				_args="${_args} tcp_proxy_drop_ports=$TCP_PROXY_DROP_PORTS"
@@ -1620,6 +1624,29 @@ start_dns() {
 			echolog "  * 警告：ChinaDNS-NG 配置文件生成失败，自动回退至核心 DNS 上游。"
 			return 1
 		fi
+		if [ "$_flag" = "default" ]; then
+			(
+				json_init
+				json_add_string "flag" "${_flag}"
+				json_add_string "listen_port" "${_listen_port}"
+				json_add_string "dns_local" "${_dns_local}"
+				json_add_string "dns_trust" "${_dns_trust}"
+				json_add_string "no_ipv6_trust" "${_no_ipv6_trust}"
+				json_add_string "use_direct_list" "${_use_direct_list}"
+				json_add_string "use_proxy_list" "${_use_proxy_list}"
+				json_add_string "use_block_list" "${_use_block_list}"
+				json_add_string "gfwlist" "${_gfwlist}"
+				json_add_string "chnlist" "${_chnlist}"
+				json_add_string "default_mode" "${_default_mode}"
+				json_add_string "default_tag" "${_default_tag}"
+				json_add_string "no_logic_log" "${_no_logic_log:-0}"
+				json_add_string "node" "${_node}"
+				json_add_string "filter_https" "${_filter_https:-0}"
+				json_add_string "log_file" "${_log_file}"
+				json_add_string "returnhome" "${_returnhome:-0}"
+				json_dump > "${GLOBAL_ACL_PATH}/chinadns_gen_args.json"
+			) 2>/dev/null
+		fi
 		ln_run "${_cng_bin}" "chinadns_ng" "${_log_file}" -C "${_config_file}" || return 1
 		return 0
 	}
@@ -1740,6 +1767,7 @@ wait_ntp_sync_on_boot() {
 }
 
 start() {
+	rm -f "${TMP_PATH}/core_emergency_fallback" 2>/dev/null
 	busybox pgrep -f ${TMP_PATH}/bin > /dev/null 2>&1 && {
 		logger -t KWL-RESTART "Upgrade or overload residue is detected, and the subprocess is being called to perform complete cleaning..."
 		(stop "$1")
@@ -1822,7 +1850,7 @@ start() {
 	fi
 
 	start_crontab "$1"
-	lua -e "local api = require 'luci.kwall.api'; pcall(api.save_hot_reload_snapshot)" >/dev/null 2>&1
+	lua -e "local api = require 'luci.kwall.api'; pcall(api.save_hot_reload_snapshot, 'full_reload')" >/dev/null 2>&1
 	echolog "运行完成！\n"
 
 	if [ "$1" = "boot" ] && { [ "$ENABLED" = 1 ] || [ "$SOCKS_ENABLED" = "1" ]; }; then
@@ -1832,6 +1860,7 @@ start() {
 }
 
 stop() {
+	rm -f "${TMP_PATH}/core_emergency_fallback" 2>/dev/null
 	clean_log
 	eval_cache_var
 	[ -x "$APP_PATH/nftables.sh" ] && source $APP_PATH/nftables.sh stop
@@ -2120,8 +2149,180 @@ get_local_dns
 
 arg1=$1
 shift
+fast_core_reload() {
+	eval_cache_var
+	[ "$ENABLED_DEFAULT_ACL" = "1" ] || return 1
+	[ -n "$SINGBOX_BIN" ] && [ "$SINGBOX_VER_OK" = "1" ] || return 1
+	busybox pgrep -af "${TMP_PATH}/bin/" 2>/dev/null | grep 'default' | grep -q 'global' || return 1
+
+	local _need_cng=0 _cng_bin=""
+	if [ "$GLOBAL_DNS_BACKEND" = "chinadns-ng" ]; then
+		_need_cng=1
+		_cng_bin="$(first_type chinadns-ng)"
+		[ -n "$_cng_bin" ] || return 1
+	fi
+
+	lua -e "local api = require 'luci.kwall.api'; os.exit(api.prepare_fast_core_reload_files() and 0 or 1)" >/dev/null 2>&1 || return 1
+
+	local _next_cfg="${GLOBAL_ACL_PATH}/global.json.next"
+	local _test_log="${TMP_PATH}/fast_reload_test.log"
+	if ! "$SINGBOX_BIN" check -c "$_next_cfg" > "$_test_log" 2>&1; then
+		echolog "极速热重载配置预检未通过，自动回退至完整重启流程："
+		cat "$_test_log" >> "${LOG_FILE}" 2>/dev/null
+		rm -f "$_test_log" "$_next_cfg" "${GLOBAL_ACL_PATH}/global_gen_args.json.next" \
+			"${GLOBAL_ACL_PATH}/chinadns_ng.conf.next" "${GLOBAL_ACL_PATH}/chinadns_gen_args.json.next"
+		return 1
+	fi
+	rm -f "$_test_log"
+
+	if [ "$NFT_READY" = "1" ] && [ "$(config_n_get @global_other[0] bypass_node 1)" != "0" ] && [ -x "$APP_PATH/nftables.sh" ]; then
+		"$APP_PATH/nftables.sh" filter_direct_node_list >/dev/null 2>&1
+		local _new_gn="$(config_n_get @global[0] node)"
+		if [ -n "$_new_gn" ]; then
+			local _nh="$(config_n_get "$_new_gn" address)"
+			local _ndh="$(config_n_get "$_new_gn" download_address)"
+			if [ -n "$_nh" ] || [ -n "$_ndh" ]; then
+				"$APP_PATH/nftables.sh" filter_vps_addr $_nh $_ndh >/dev/null 2>&1
+			fi
+		fi
+	fi
+
+	local _sb_log="/dev/null" _cng_log="/dev/null"
+	[ "$(config_n_get @global[0] log_node 1)" = "1" ] && _sb_log="${GLOBAL_ACL_PATH}/global.log"
+	[ "$(config_n_get @global[0] log_chinadns_ng 0)" = "1" ] && _cng_log="${GLOBAL_ACL_PATH}/chinadns_ng.log"
+
+	mkdir -p "$LOCK_PATH" "$TMP_SCRIPT_FUNC_PATH" "${TMP_PATH}/script_rstats" 2>/dev/null
+	if ! (
+		command exec 8>"${LOCK_PATH}/${CONFIG}_dnsmasq_sync.lock" || exit 1
+		flock -x 8 || exit 1
+
+		mv -f "$_next_cfg" "${GLOBAL_ACL_PATH}/global.json" || exit 1
+		[ -f "${GLOBAL_ACL_PATH}/global_gen_args.json.next" ] && mv -f "${GLOBAL_ACL_PATH}/global_gen_args.json.next" "${GLOBAL_ACL_PATH}/global_gen_args.json"
+		if [ "$_need_cng" = "1" ]; then
+			mv -f "${GLOBAL_ACL_PATH}/chinadns_ng.conf.next" "${GLOBAL_ACL_PATH}/chinadns_ng.conf" || exit 1
+			[ -f "${GLOBAL_ACL_PATH}/chinadns_gen_args.json.next" ] && mv -f "${GLOBAL_ACL_PATH}/chinadns_gen_args.json.next" "${GLOBAL_ACL_PATH}/chinadns_gen_args.json"
+		fi
+
+		_old_pids=""
+		for _sf in "$TMP_SCRIPT_FUNC_PATH"/*; do
+			[ -f "$_sf" ] || continue
+			_match=0
+			grep -qF "${GLOBAL_ACL_PATH}/global.json" "$_sf" 2>/dev/null && _match=1
+			if [ "$_need_cng" = "1" ] && grep -qF "${GLOBAL_ACL_PATH}/chinadns_ng.conf" "$_sf" 2>/dev/null; then
+				_match=1
+			fi
+			if [ "$_match" = "1" ]; then
+				{
+					IFS= read -r _fpid
+					IFS= read -r _fstime
+				} < "$_sf"
+				if [ -n "$_fpid" ] && [ "$(get_process_start_time "$_fpid")" = "$_fstime" ]; then
+					_old_pids="${_old_pids} ${_fpid}"
+				fi
+				_sbase="$(basename "$_sf")"
+				rm -f "$_sf" "${TMP_PATH}/script_rstats/${_sbase}.count" 2>/dev/null
+			fi
+		done
+
+		for _ep in $(busybox pgrep -f "${GLOBAL_ACL_PATH}/global\.json" 2>/dev/null); do
+			case " ${_old_pids} " in *" ${_ep} "*) ;; *) _old_pids="${_old_pids} ${_ep}" ;; esac
+		done
+		if [ "$_need_cng" = "1" ]; then
+			for _ep in $(busybox pgrep -f "${GLOBAL_ACL_PATH}/chinadns_ng\.conf" 2>/dev/null); do
+				case " ${_old_pids} " in *" ${_ep} "*) ;; *) _old_pids="${_old_pids} ${_ep}" ;; esac
+			done
+		fi
+
+		for _op in $_old_pids; do
+			kill -TERM "$_op" 2>/dev/null
+		done
+		_kw=0
+		while [ "$_kw" -lt 12 ]; do
+			_alive=0
+			for _op in $_old_pids; do
+				if kill -0 "$_op" 2>/dev/null; then
+					_alive=1
+					break
+				fi
+			done
+			[ "$_alive" = "0" ] && break
+			lua -e 'require("nixio").nanosleep(0, 35000000)' 2>/dev/null || sleep 1
+			_kw=$((_kw + 1))
+		done
+		for _op in $_old_pids; do
+			kill -0 "$_op" 2>/dev/null && kill -9 "$_op" 2>/dev/null
+		done
+
+		ln_run "$SINGBOX_BIN" "sing-box" "${_sb_log}" run -c "${GLOBAL_ACL_PATH}/global.json" || exit 1
+		if [ "$_need_cng" = "1" ]; then
+			ln_run "$_cng_bin" "chinadns_ng" "${_cng_log}" -C "${GLOBAL_ACL_PATH}/chinadns_ng.conf" || exit 1
+		fi
+		exit 0
+	); then
+		rm -f "${GLOBAL_ACL_PATH}/global.json.next" "${GLOBAL_ACL_PATH}/global_gen_args.json.next" \
+			"${GLOBAL_ACL_PATH}/chinadns_ng.conf.next" "${GLOBAL_ACL_PATH}/chinadns_gen_args.json.next"
+		return 1
+	fi
+
+	local _act_tun="$(get_cache_var "ACTIVE_TUN_MODE")"
+	if [ -n "$_act_tun" ]; then
+		local _tw=0
+		while [ "$_tw" -lt 25 ] && ! ip link show kwl-tun >/dev/null 2>&1; do
+			lua -e 'require("nixio").nanosleep(0, 45000000)' 2>/dev/null || sleep 1
+			_tw=$((_tw + 1))
+		done
+		if ! ip link show kwl-tun >/dev/null 2>&1; then
+			echolog "极速热重载：等待 kwl-tun 虚拟网卡就绪超时，自动回退至完整重启..."
+			return 1
+		fi
+		ip link set kwl-tun up 2>/dev/null
+		sysctl -w net.ipv4.conf.kwl-tun.rp_filter=0 >/dev/null 2>&1
+		ip route replace default dev kwl-tun table 106 2>/dev/null
+		ip rule del fwmark 0x4b005732 table 106 2>/dev/null
+		ip rule add fwmark 0x4b005732 table 106 pref 106 2>/dev/null
+		if [ "$(config_n_get @global_forwarding[0] ipv6_tproxy 0)" = "1" ]; then
+			sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1
+			ip -6 route replace default dev kwl-tun table 106 2>/dev/null
+			ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null
+			ip -6 rule add fwmark 0x4b005732 table 106 pref 106 2>/dev/null
+		fi
+	fi
+
+	local _rw=0 _cport="$(get_cache_var "CLASH_API_PORT")"
+	while [ "$_rw" -lt 8 ]; do
+		if busybox pgrep -af "${TMP_PATH}/bin/" 2>/dev/null | grep 'default' | grep -q 'global'; then
+			if [ -z "$_cport" ] || [ "$(check_port_exists "$_cport" tcp)" != "0" ]; then
+				break
+			fi
+		fi
+		lua -e 'require("nixio").nanosleep(0, 35000000)' 2>/dev/null || break
+		_rw=$((_rw + 1))
+	done
+
+	if [ "$NFT_READY" = "1" ]; then
+		local _dset
+		for _dset in kwl_shunt kwl_gfw kwl_chn kwl_black kwl_white kwl_block \
+			kwl_shunt6 kwl_gfw6 kwl_chn6 kwl_black6 kwl_white6 kwl_block6; do
+			nft "flush set inet kwall ${_dset}" 2>/dev/null
+		done
+	fi
+	killall -HUP dnsmasq 2>/dev/null
+
+	if ! { [ "$(get_cache_var "FAILOVER_ACTIVE")" = "1" ] && [ "$(get_cache_var "FAILOVER_TARGET")" = "global" ] && [ "$(get_cache_var "ACL_GLOBAL_node")" = "socks_failover" ]; }; then
+		local _live_gn="$(config_n_get @global[0] node)"
+		[ -n "$_live_gn" ] && set_cache_var "ACL_GLOBAL_node" "$_live_gn"
+	fi
+	rm -f "${TMP_PATH}/unlock_cache.json" "${TMP_PATH}/core_emergency_fallback" 2>/dev/null
+	lua -e "local api = require 'luci.kwall.api'; pcall(api.save_hot_reload_snapshot, 'fast_core')" >/dev/null 2>&1
+	echolog "⚡ 核心极速热重载完成：防火墙与本地网络零中断，新分流规则与 DNS/FakeIP 缓存已即时刷新生效。"
+	return 0
+}
+
 try_hot_reload() {
-	lua -e "local api = require 'luci.kwall.api'; os.exit(api.try_clash_api_hot_reload() and 0 or 1)" >/dev/null 2>&1
+	if lua -e "local api = require 'luci.kwall.api'; os.exit(api.try_clash_api_hot_reload() and 0 or 1)" >/dev/null 2>&1; then
+		return 0
+	fi
+	fast_core_reload
 }
 
 case $arg1 in

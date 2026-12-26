@@ -116,7 +116,13 @@ url_test_node() (
 		probeUrl=$(get_probe_url)
 		# 预热代理链路，减轻首次请求的冷启动影响，提高部分节点的测试成功率和延迟稳定性
 		curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk -A 'Mozilla/5.0' "$@" -x "$curlx" "$probeUrl" >/dev/null 2>&1
-		result=$(curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk -A 'Mozilla/5.0' -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$@" -x "$curlx" "${probeUrl}") || result=0
+		local _curl_rc=0
+		result=$(curl --connect-timeout 3 --max-time 5 -o /dev/null -I -sk -A 'Mozilla/5.0' -w "%{http_code}:%{time_pretransfer}:%{time_starttransfer}" "$@" -x "$curlx" "${probeUrl}") || _curl_rc=$?
+		if [ "$_curl_rc" != "0" ]; then
+			result="000:0:0:${_curl_rc}"
+		else
+			result="${result}:0"
+		fi
 		if [ "$_type" != "socks" ] && [ "$_use_live_global" != "1" ]; then
 			busybox pgrep -af "${TMP_PATH}/${test_flag}[._]" | awk '! /test\.sh/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 			if [ -s "${TMP_PATH2}/singbox_${test_flag}.db" ] && [ ! -s "${TMP_PATH2}/singbox_global.db" ]; then

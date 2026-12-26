@@ -92,6 +92,66 @@ for index, value in ipairs(type_table) do
 	setfenv(p_func, getfenv(1))(m, s)
 end
 
+local _committed_before_edit = nil
+if m:get(arg[1], "add_mode") == "2" then
+	local fresh_cur = api.uci_lib and api.uci_lib.cursor() or require("luci.model.uci").cursor()
+	_committed_before_edit = fresh_cur:get_all(m.config, arg[1])
+end
+
+function m.on_after_save(self)
+	if not _committed_before_edit or tostring(_committed_before_edit.add_mode) ~= "2" then
+		return
+	end
+	local staged = self.uci:get_all(self.config, arg[1]) or {}
+	local locked = api.parse_user_edited_set(_committed_before_edit.user_edited)
+	local orig = (_committed_before_edit.sub_orig and api.jsonc.parse(_committed_before_edit.sub_orig)) or {}
+	if type(orig) ~= "table" then orig = {} end
+
+	local function val_eq(a, b)
+		if type(a) ~= type(b) then return tostring(a or "") == tostring(b or "") end
+		if type(a) == "table" then
+			if #a ~= #b then return false end
+			for i = 1, #a do
+				if tostring(a[i]) ~= tostring(b[i]) then return false end
+			end
+			return true
+		end
+		return tostring(a or "") == tostring(b or "")
+	end
+
+	local changed = false
+	local keys_union = {}
+	for k, _ in pairs(_committed_before_edit) do
+		if k:sub(1, 1) ~= "." and k ~= "user_edited" and k ~= "sub_orig" and k ~= "add_mode" then
+			keys_union[k] = true
+		end
+	end
+	for k, _ in pairs(staged) do
+		if k:sub(1, 1) ~= "." and k ~= "user_edited" and k ~= "sub_orig" and k ~= "add_mode" then
+			keys_union[k] = true
+		end
+	end
+
+	for k, _ in pairs(keys_union) do
+		if not val_eq(_committed_before_edit[k], staged[k]) then
+			if orig[k] == nil then
+				orig[k] = (_committed_before_edit[k] ~= nil) and _committed_before_edit[k] or "__nil__"
+			end
+			locked[k] = true
+			changed = true
+		end
+	end
+
+	if changed then
+		local locked_str = api.format_user_edited_str(locked)
+		if locked_str ~= "" then
+			self.uci:set(self.config, arg[1], "user_edited", locked_str)
+			self.uci:set(self.config, arg[1], "sub_orig", api.jsonc.stringify(orig))
+			self.uci:save(self.config)
+		end
+	end
+end
+
 m:appendTemplate("/node_config/footer", {section = arg[1]})
 
 return api.return_map(m)

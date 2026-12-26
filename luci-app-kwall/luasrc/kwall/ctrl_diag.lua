@@ -18,7 +18,7 @@ local luci = luci or { sys = require("luci.sys"), jsonc = jsonc, http = http, ut
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
-local http_write_json, http_write_json_ok, http_write_json_error, get_node_short_remark, read_tail_text, detect_runtime_fault, probe_sub_rule_lock, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map, ipv4_to_u32, ipv4_in_cidr, is_ip_in_chnroute, BUILTIN_GEOSITE_HINTS, domain_matches_suffix, domain_in_list_file, match_simple_rule_for_target = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.get_node_short_remark, _C.read_tail_text, _C.detect_runtime_fault, _C.probe_sub_rule_lock, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.is_ip_in_chnroute, _C.BUILTIN_GEOSITE_HINTS, _C.domain_matches_suffix, _C.domain_in_list_file, _C.match_simple_rule_for_target
+local http_write_json, http_write_json_ok, http_write_json_error, get_node_short_remark, read_tail_text, detect_runtime_fault, probe_sub_rule_lock, ensure_normal_dns_mode, persist_uci_without_procd_reload, trigger_background_service_reload, clash_api_request, build_node_remark_map, ipv4_to_u32, ipv4_in_cidr, is_ip_in_chnroute, BUILTIN_GEOSITE_HINTS, domain_matches_suffix, domain_in_list_file, match_custom_rule_lists, match_simple_rule_for_target = _C.http_write_json, _C.http_write_json_ok, _C.http_write_json_error, _C.get_node_short_remark, _C.read_tail_text, _C.detect_runtime_fault, _C.probe_sub_rule_lock, _C.ensure_normal_dns_mode, _C.persist_uci_without_procd_reload, _C.trigger_background_service_reload, _C.clash_api_request, _C.build_node_remark_map, _C.ipv4_to_u32, _C.ipv4_in_cidr, _C.is_ip_in_chnroute, _C.BUILTIN_GEOSITE_HINTS, _C.domain_matches_suffix, _C.domain_in_list_file, _C.match_custom_rule_lists, _C.match_simple_rule_for_target
 
 local M = {}
 
@@ -501,26 +501,43 @@ local function diag_domain()
 		local snode = uci_get(g_node) or {}
 		local eff_def = simple_util.get_effective_default_node(snode)
 		local global_fake = (snode.fakedns == "1")
-		if snode.simple_takeover == "0" and not is_ip_target then
-			if domain_in_list_file(clean_target, "/etc/kwall/rules/block_host") then
-				matched_rule = "block_host"
+		local takeover = ((snode.simple_takeover or "1") ~= "0")
+		local def_lbl_shunt, def_v_shunt = resolve_target_display(eff_def, nil, "_direct")
+		local def_fake = global_fake and (snode.default_fakedns == "1") and (def_v_shunt == "proxy")
+		local function apply_cl_hit(cl_hit)
+			if not cl_hit then return false end
+			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" and takeover then
+				return false
+			end
+			matched_rule = cl_hit.rule
+			matched_detail = cl_hit.detail or ""
+			if cl_hit.verdict == "block" then
 				verdict = "block"
 				outbound_label = i18n.translate("Blackhole (Block)")
 				dns_channel = "NOERROR"
-			elseif domain_in_list_file(clean_target, "/etc/kwall/rules/direct_host") then
-				matched_rule = "direct_host"
+			elseif cl_hit.verdict == "direct" then
 				verdict = "direct"
 				outbound_label = i18n.translate("Direct Connection")
 				dns_channel = i18n.translate("Direct DNS")
-			elseif domain_in_list_file(clean_target, "/etc/kwall/rules/proxy_host") then
-				matched_rule = "proxy_host"
-				verdict = "proxy"
-				outbound_label = resolve_target_display(eff_def, nil, "_direct")
-				dns_channel = i18n.translate("Remote DNS")
+			else
+				verdict = def_v_shunt
+				outbound_label = def_lbl_shunt
+				dns_channel = def_fake and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")
 			end
+			return true
 		end
+		local pre_phase = takeover and "pre_shunt" or "all"
+		local pre_opts = takeover and { is_returnhome = is_rh, phase = pre_phase } or {
+			is_returnhome = is_rh,
+			phase = pre_phase,
+			use_block = (uci_get("@global[0]", "use_block_list") ~= "0"),
+			use_direct = (uci_get("@global[0]", "use_direct_list") ~= "0"),
+			use_proxy = (uci_get("@global[0]", "use_proxy_list") ~= "0"),
+		}
+		apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, pre_opts))
 		uci_foreach("simple_shunt_rule", function(r)
 			if matched_rule ~= "" or r.enabled == "0" or not r.node or r.node == "" then return end
+			if #(simple_util.to_array(r.sources)) > 0 then return end
 			local ok, why = match_simple_rule_for_target(r, not is_ip_target and clean_target or nil, first_u32)
 			if ok then
 				matched_rule = r.remarks or r[".name"]
@@ -537,6 +554,9 @@ local function diag_domain()
 				end
 			end
 		end)
+		if matched_rule == "" and takeover then
+			apply_cl_hit(match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, { is_returnhome = is_rh, phase = "post_shunt" }))
+		end
 		if matched_rule == "" then
 			local kb_ok = simple_util.check_kernel_bypass_safety(snode)
 			local cn_dns_fb = simple_util.is_cn_dns_fallback_enabled(snode)
@@ -566,21 +586,29 @@ local function diag_domain()
 		local fake_on = (uci_get("@global[0]", "remote_fakedns") == "1")
 		local def_lbl, _ = resolve_target_display(g_node, nil, g_node)
 
-		if not is_ip_target and domain_in_list_file(clean_target, "/etc/kwall/rules/block_host") then
-			matched_rule = "block_host"
-			verdict = "block"
-			outbound_label = i18n.translate("Blackhole (Block)")
-			dns_channel = "NOERROR"
-		elseif not is_ip_target and domain_in_list_file(clean_target, "/etc/kwall/rules/direct_host") then
-			matched_rule = "direct_host"
-			verdict = "direct"
-			outbound_label = i18n.translate("Direct Connection")
-			dns_channel = i18n.translate("Direct DNS")
-		elseif not is_ip_target and domain_in_list_file(clean_target, "/etc/kwall/rules/proxy_host") then
-			matched_rule = "proxy_host"
-			verdict = "proxy"
-			outbound_label = def_lbl
-			dns_channel = fake_on and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")
+		local cl_hit = match_custom_rule_lists(clean_target, is_ip_target, resolved_ips, {
+			is_returnhome = is_rh,
+			phase = "all",
+			use_block = (uci_get("@global[0]", "use_block_list") ~= "0"),
+			use_direct = (uci_get("@global[0]", "use_direct_list") ~= "0"),
+			use_proxy = (uci_get("@global[0]", "use_proxy_list") ~= "0"),
+		})
+		if cl_hit then
+			matched_rule = cl_hit.rule
+			matched_detail = cl_hit.detail or ""
+			if cl_hit.verdict == "block" then
+				verdict = "block"
+				outbound_label = i18n.translate("Blackhole (Block)")
+				dns_channel = "NOERROR"
+			elseif cl_hit.verdict == "direct" then
+				verdict = "direct"
+				outbound_label = i18n.translate("Direct Connection")
+				dns_channel = i18n.translate("Direct DNS")
+			else
+				verdict = "proxy"
+				outbound_label = def_lbl
+				dns_channel = fake_on and "FakeDNS (198.18.0.0/16)" or i18n.translate("Remote DNS")
+			end
 		elseif gfw_m == "1" and not is_ip_target and domain_in_list_file(clean_target, "/usr/share/kwall/rules/gfwlist") then
 			matched_rule = "gfwlist"
 			verdict = "proxy"
@@ -1413,6 +1441,408 @@ M.connections_capture = connections_capture
 M.diag_domain = diag_domain
 M.export_diagnostics = export_diagnostics
 M.unlock_probe = unlock_probe
+local MATRIX_SITES = {
+	{ id = "baidu", name = "Baidu", host = "www.baidu.com", category = "domestic" },
+	{ id = "bilibili", name = "Bilibili", host = "www.bilibili.com", category = "domestic" },
+	{ id = "google", name = "Google", host = "www.google.com", category = "global" },
+	{ id = "github", name = "GitHub", host = "github.com", category = "global" },
+	{ id = "youtube", name = "YouTube", host = "www.youtube.com", category = "global" },
+	{ id = "chatgpt", name = "ChatGPT", host = "chatgpt.com", category = "ai" },
+	{ id = "claude", name = "Claude", host = "claude.ai", category = "ai" },
+}
+
+local function predict_static_route_for_host(clean_target, is_shunt, is_rh, g_node, node_map)
+	local function resolve_target_display(nid, auto_kw, eff_def)
+		if not nid or nid == "" or nid == "_default" then nid = eff_def end
+		if nid == "_direct" then return i18n.translate("Direct Connection"), "direct" end
+		if nid == "_blackhole" then return i18n.translate("Blackhole (Block)"), "block" end
+		if api.is_dynamic_shunt_target(nid) then
+			local cands = api.get_dynamic_shunt_candidates(nid, auto_kw, 3)
+			local grp_name = (nid == "_ai_sticky") and i18n.translate("AI Anti-Ban Sticky") or (node_map["spl-" .. nid:gsub("^_", ""):gsub("_", "-")] or nid)
+			if cands and #cands > 0 then
+				return grp_name .. " → " .. (node_map[cands[1]] or cands[1]), "proxy"
+			end
+			local fb_lbl, fb_v = resolve_target_display(eff_def, nil, "_direct")
+			return grp_name .. " (" .. fb_lbl .. ")", fb_v
+		end
+		if uci_get("@global[0]", "failover_enable") == "1" and nid == eff_def then
+			local fo_cur = api.get_cache_var("socks_failover") or nid
+			return i18n.translate("Smart Optimal") .. " → " .. (node_map[fo_cur] or fo_cur), "proxy"
+		end
+		return node_map[nid] or nid, "proxy"
+	end
+
+	local matched_rule, verdict, out_lbl = "", "proxy", ""
+	if is_shunt then
+		local simple_util = require "luci.kwall.util_simple_shunt"
+		local snode = uci_get(g_node) or {}
+		local eff_def = simple_util.get_effective_default_node(snode)
+		local takeover = ((snode.simple_takeover or "1") ~= "0")
+		local def_lbl_shunt, def_v_shunt = resolve_target_display(eff_def, nil, "_direct")
+		local function apply_cl(cl_hit)
+			if not cl_hit then return false end
+			if cl_hit.verdict == "proxy" and def_v_shunt ~= "proxy" and takeover then return false end
+			matched_rule = cl_hit.rule
+			if cl_hit.verdict == "block" then
+				verdict, out_lbl = "block", i18n.translate("Blackhole (Block)")
+			elseif cl_hit.verdict == "direct" then
+				verdict, out_lbl = "direct", i18n.translate("Direct Connection")
+			else
+				verdict, out_lbl = def_v_shunt, def_lbl_shunt
+			end
+			return true
+		end
+		local pre_opts = takeover and { is_returnhome = is_rh, phase = "pre_shunt" } or {
+			is_returnhome = is_rh,
+			phase = "all",
+			use_block = (uci_get("@global[0]", "use_block_list") ~= "0"),
+			use_direct = (uci_get("@global[0]", "use_direct_list") ~= "0"),
+			use_proxy = (uci_get("@global[0]", "use_proxy_list") ~= "0"),
+		}
+		apply_cl(match_custom_rule_lists(clean_target, false, {}, pre_opts))
+		uci_foreach("simple_shunt_rule", function(r)
+			if matched_rule ~= "" or r.enabled == "0" or not r.node or r.node == "" then return end
+			if #(simple_util.to_array(r.sources)) > 0 then return end
+			local ok = match_simple_rule_for_target(r, clean_target, nil)
+			if ok then
+				matched_rule = r.remarks or r[".name"]
+				out_lbl, verdict = resolve_target_display(r.node, r.auto_keyword, eff_def)
+			end
+		end)
+		if matched_rule == "" and takeover then
+			apply_cl(match_custom_rule_lists(clean_target, false, {}, { is_returnhome = is_rh, phase = "post_shunt" }))
+		end
+		if matched_rule == "" then
+			local kb_ok = simple_util.check_kernel_bypass_safety(snode)
+			local cn_dns_fb = simple_util.is_cn_dns_fallback_enabled(snode)
+			local is_cn_dom = cn_dns_fb and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/kwall/rules/chnlist"))
+			if not is_rh and kb_ok and is_cn_dom then
+				matched_rule = i18n.translate("Mainland China Domestic Fallback")
+				verdict, out_lbl = "direct", i18n.translate("Direct Connection")
+			elseif is_rh then
+				matched_rule = i18n.translate("Default Outbound")
+				verdict, out_lbl = "direct", i18n.translate("Direct Connection")
+			else
+				matched_rule = i18n.translate("Default Outbound")
+				out_lbl, verdict = resolve_target_display(eff_def, nil, "_direct")
+			end
+		end
+	else
+		local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+		local gfw_m = uci_get("@global[0]", "use_gfw_list") or "0"
+		local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or "proxy"
+		local def_lbl = resolve_target_display(g_node, nil, g_node)
+		local cl_hit = match_custom_rule_lists(clean_target, false, {}, {
+			is_returnhome = is_rh,
+			phase = "all",
+			use_block = (uci_get("@global[0]", "use_block_list") ~= "0"),
+			use_direct = (uci_get("@global[0]", "use_direct_list") ~= "0"),
+			use_proxy = (uci_get("@global[0]", "use_proxy_list") ~= "0"),
+		})
+		if cl_hit then
+			matched_rule = cl_hit.rule
+			verdict = cl_hit.verdict
+			out_lbl = (verdict == "direct") and i18n.translate("Direct Connection") or ((verdict == "block") and i18n.translate("Blackhole (Block)") or def_lbl)
+		elseif gfw_m == "1" and domain_in_list_file(clean_target, "/usr/share/kwall/rules/gfwlist") then
+			matched_rule, verdict, out_lbl = "gfwlist", "proxy", def_lbl
+		elseif chn_m ~= "0" and (clean_target:match("%.cn$") or domain_in_list_file(clean_target, "/usr/share/kwall/rules/chnlist")) then
+			matched_rule = "chnlist"
+			verdict = (chn_m == "proxy") and "proxy" or "direct"
+			out_lbl = (verdict == "proxy") and def_lbl or i18n.translate("Direct Connection")
+		else
+			matched_rule = "Final"
+			verdict = (tcp_m ~= "disable") and "proxy" or "direct"
+			out_lbl = (verdict == "proxy") and def_lbl or i18n.translate("Direct Connection")
+		end
+	end
+	return verdict, matched_rule, out_lbl
+end
+
+local function fast_poll_clash_connections(api_port, secret)
+	if not api_port or api_port == "" then return nil end
+	local sock = nixio.socket("inet", "stream")
+	if not sock then return nil end
+	sock:setopt("socket", "rcvtimeo", 1)
+	sock:setopt("socket", "sndtimeo", 1)
+	local ok = sock:connect("127.0.0.1", tonumber(api_port))
+	if not ok then
+		sock:close()
+		return nil
+	end
+	local req = "GET /connections HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+	if secret and secret ~= "" then
+		req = req .. "Authorization: Bearer " .. secret .. "\r\n"
+	end
+	req = req .. "\r\n"
+	sock:write(req)
+	local chunks = {}
+	while true do
+		local buf = sock:read(16384)
+		if not buf or #buf == 0 then break end
+		chunks[#chunks + 1] = buf
+	end
+	sock:close()
+	local raw = table.concat(chunks)
+	local body = raw:match("\r\n\r\n(.*)$")
+	return (body and body ~= "") and jsonParse(body) or nil
+end
+
+local function extract_leaf_node_id(leaf_raw)
+	leaf_raw = tostring(leaf_raw or "")
+	if leaf_raw == "" or leaf_raw == "direct" or leaf_raw == "block" or leaf_raw == "dns-out" then
+		return ""
+	end
+	if uci_get(leaf_raw) then return leaf_raw end
+	local base = leaf_raw:match("^splp%-[^%-]+%-(.+)$")
+		or leaf_raw:match("^spl%-(.+)$")
+		or leaf_raw:match("^kwl%-fo%-(.+)$")
+		or leaf_raw:match("^kwl%-live%-(.+)$")
+		or leaf_raw:match("^ut%-(.+)$")
+	if base and uci_get(base) then return base end
+	return ""
+end
+
+local function route_matrix_check(test_opts)
+	local g_enabled = (test_opts and test_opts.g_enabled ~= nil) and test_opts.g_enabled or (uci_get("@global[0]", "enabled") == "1")
+	if not g_enabled then
+		http_write_json({
+			ok = false,
+			message = i18n.translate("Turn on KWall main switch first before running live Shunt Matrix Check."),
+		})
+		return
+	end
+
+	local g_socks = (test_opts and test_opts.g_socks) or api.get_cache_var("GLOBAL_SOCKS_server") or ""
+	if g_socks == "" and not (test_opts and test_opts.mock_probes) then
+		http_write_json({
+			ok = false,
+			message = i18n.translate("Local proxy listener is not ready yet. Wait a moment or check service status."),
+		})
+		return
+	end
+
+	local is_rh = (test_opts and test_opts.is_rh ~= nil) and test_opts.is_rh or api.is_returnhome_mode()
+	local g_node = uci_get("@global[0]", "node") or ""
+	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
+	local node_map = build_node_remark_map()
+	local step_meta_map = build_shunt_step_meta_map()
+	local loc_map = api.read_node_loc_cache()
+	local api_port = (test_opts and test_opts.clash_api_port) or api.get_cache_var("CLASH_API_PORT") or ""
+	local secret_file = api.TMP_PATH .. "/clash_api.secret"
+	local secret = (api_port ~= "" and fs.access(secret_file)) and api.trim(fs.readfile(secret_file) or "") or ""
+
+	local captured_by_port = {}
+	local captured_by_host = {}
+	local function ingest_conn_snapshot(parsed)
+		if type(parsed) ~= "table" or type(parsed.connections) ~= "table" then return end
+		for _, c in ipairs(parsed.connections) do
+			local md = type(c.metadata) == "table" and c.metadata or {}
+			local sp = tostring(md.sourcePort or "")
+			local sip = tostring(md.sourceIP or "")
+			local h = tostring(md.host ~= "" and md.host or (md.sniffHost or "")):lower()
+			if sp ~= "" and (sip == "127.0.0.1" or sip == "::1" or sip == "") then
+				captured_by_port[sp] = c
+			end
+			if h ~= "" and (sip == "127.0.0.1" or sip == "::1" or sip == "") then
+				captured_by_host[h] = c
+			end
+		end
+	end
+
+	local raw_probes = {}
+	if test_opts and test_opts.mock_probes then
+		raw_probes = test_opts.mock_probes
+		if test_opts.mock_connections then
+			ingest_conn_snapshot(test_opts.mock_connections)
+		end
+	else
+		local tmp_dir = "/tmp/kwl_mchk_" .. tostring(nixio.getpid() or "0") .. "_" .. api.gen_random_char(4)
+		fs.mkdirr(tmp_dir)
+		local batch_size = 3
+		for bstart = 1, #MATRIX_SITES, batch_size do
+			local bend = math.min(#MATRIX_SITES, bstart + batch_size - 1)
+			local cmd_parts = {}
+			for idx = bstart, bend do
+				local site = MATRIX_SITES[idx]
+				local out_f = tmp_dir .. "/" .. tostring(idx)
+				cmd_parts[#cmd_parts + 1] = string.format(
+					"( out=$(/usr/bin/curl -I -sk -o /dev/null --connect-timeout 3 --max-time 4 -A 'Mozilla/5.0' -x %s -w '%%{http_code}:%%{time_appconnect}:%%{time_starttransfer}:%%{local_port}' %s 2>/dev/null); rc=$?; printf '%%s:%%d' \"$out\" \"$rc\" > %s ) &",
+					util.shellquote("socks5h://" .. g_socks),
+					util.shellquote("https://" .. site.host .. "/"),
+					util.shellquote(out_f)
+				)
+			end
+			luci.sys.call(table.concat(cmd_parts, " "))
+			-- Poll Clash API /connections at 45ms intervals while batch probes are in flight (up to 4.3s)
+			for _ = 1, 95 do
+				if api_port ~= "" then
+					ingest_conn_snapshot(fast_poll_clash_connections(api_port, secret))
+				end
+				local all_done = true
+				for idx = bstart, bend do
+					if not fs.access(tmp_dir .. "/" .. tostring(idx)) then
+						all_done = false
+						break
+					end
+				end
+				if all_done then break end
+				pcall(function() nixio.nanosleep(0, 45000000) end)
+			end
+			if api_port ~= "" then
+				ingest_conn_snapshot(fast_poll_clash_connections(api_port, secret))
+			end
+			for idx = bstart, bend do
+				local raw_line = fs.readfile(tmp_dir .. "/" .. tostring(idx)) or ""
+				local hc, t_tls, t_ttf, lport, rc = raw_line:match("^(%d+):([%d%.]+):([%d%.]+):(%d+):(%d+)")
+				local best_t = (tonumber(t_ttf) and tonumber(t_ttf) > 0) and tonumber(t_ttf) or tonumber(t_tls)
+				raw_probes[idx] = {
+					http_code = tonumber(hc) or 0,
+					latency_ms = (best_t and best_t > 0) and math.max(1, math.floor(best_t * 1000 + 0.5)) or 0,
+					local_port = tostring(lport or ""),
+					curl_rc = tonumber(rc) or 0,
+				}
+			end
+		end
+		api.remove(tmp_dir)
+	end
+
+	local results = {}
+	local pass_cnt, warn_cnt, fail_cnt = 0, 0, 0
+	local has_drift = false
+
+	for idx, site in ipairs(MATRIX_SITES) do
+		local pr = raw_probes[idx] or { http_code = 0, latency_ms = 0, local_port = "", curl_rc = 28 }
+		local pred_verdict, pred_rule, pred_out = predict_static_route_for_host(site.host, is_shunt, is_rh, g_node, node_map)
+
+		local live_c = (pr.local_port ~= "" and pr.local_port ~= "0" and captured_by_port[pr.local_port])
+			or captured_by_host[site.host:lower()]
+		local live_verdict, live_rule, live_out, leaf_nid = pred_verdict, pred_rule, pred_out, ""
+		local live_captured = false
+		if live_c then
+			live_captured = true
+			local out_lbl, leaf_raw = humanize_chain(live_c.chains, node_map)
+			local rule_txt = tostring(live_c.rule or "")
+			if live_c.rulePayload and tostring(live_c.rulePayload) ~= "" then
+				rule_txt = rule_txt .. "(" .. tostring(live_c.rulePayload) .. ")"
+			end
+			local step_lbl = resolve_connection_step(live_c, live_c.chains, step_meta_map, (rule_txt ~= "") and rule_txt or "final")
+			live_rule = step_lbl or rule_txt
+			live_out = out_lbl
+			if leaf_raw == "direct" then
+				live_verdict = "direct"
+			elseif leaf_raw == "block" then
+				live_verdict = "block"
+			else
+				live_verdict = "proxy"
+				leaf_nid = extract_leaf_node_id(leaf_raw)
+			end
+		end
+
+		local expect_verdict
+		if is_rh then
+			expect_verdict = (site.category == "domestic") and "proxy" or "direct"
+		else
+			expect_verdict = (site.category == "domestic") and "direct" or "proxy"
+		end
+
+		local reached = (pr.http_code and pr.http_code > 0 and pr.curl_rc == 0)
+		local err_code, err_lbl = "", ""
+		if not reached then
+			err_code, err_lbl = api.classify_delay_error("", pr.curl_rc, pr.http_code)
+		end
+
+		local leaf_cc = ""
+		local ai_risk = false
+		if site.category == "ai" and not is_rh and live_verdict == "proxy" then
+			if leaf_nid ~= "" then
+				local sec = uci_get(leaf_nid)
+				local rmk = sec and (sec.remarks or leaf_nid) or live_out
+				leaf_cc = api.get_node_effective_region(leaf_nid, rmk, loc_map) or ""
+			else
+				leaf_cc = api.infer_remark_country_code(live_out) or ""
+			end
+			if leaf_cc ~= "" and api.AI_RESTRICTED_CODES[leaf_cc] then
+				ai_risk = true
+			end
+		end
+
+		local status, hint, fix_action = "ok", i18n.translate("Matches expected route"), ""
+		if live_captured and pred_verdict ~= live_verdict then
+			status = "warn"
+			has_drift = true
+			hint = i18n.translate("Live path differs from static rule deduction (stale DNS / FakeIP cache)")
+			fix_action = "flush_dns"
+			warn_cnt = warn_cnt + 1
+		elseif not reached then
+			status = "fail"
+			if live_verdict == "direct" and expect_verdict == "proxy" then
+				hint = i18n.translate("Overseas site leaked via Direct Connection and failed") .. " (" .. err_lbl .. ")"
+				fix_action = "pin_proxy"
+			elseif live_verdict == "block" then
+				hint = i18n.translate("Blocked by Blackhole rule")
+			else
+				hint = i18n.translate("Outbound unreachable") .. " · " .. err_lbl
+			end
+			fail_cnt = fail_cnt + 1
+		elseif live_verdict ~= expect_verdict then
+			status = "warn"
+			if site.category == "domestic" and live_verdict == "proxy" and not is_rh then
+				hint = i18n.translate("Domestic site routed via Proxy (slows speed & consumes quota)")
+				fix_action = "pin_direct"
+			elseif expect_verdict == "proxy" and live_verdict == "direct" then
+				hint = i18n.translate("Expected Proxy but routed via Direct Connection")
+				fix_action = "pin_proxy"
+			else
+				hint = i18n.translate("Direction differs from scenario expectation")
+			end
+			warn_cnt = warn_cnt + 1
+		elseif ai_risk then
+			status = "warn"
+			hint = string.format(i18n.translate("AI site routed via restricted region (%s) — account ban / 403 risk"), leaf_cc)
+			warn_cnt = warn_cnt + 1
+		else
+			pass_cnt = pass_cnt + 1
+		end
+
+		results[#results + 1] = {
+			id = site.id,
+			name = site.name,
+			host = site.host,
+			category = site.category,
+			expect_verdict = expect_verdict,
+			reached = reached,
+			http_code = pr.http_code,
+			latency_ms = pr.latency_ms,
+			error_code = err_code,
+			error_label = err_lbl,
+			live_captured = live_captured,
+			live_verdict = live_verdict,
+			live_rule = live_rule,
+			live_outbound = live_out,
+			pred_verdict = pred_verdict,
+			pred_rule = pred_rule,
+			pred_outbound = pred_out,
+			leaf_cc = leaf_cc,
+			status = status,
+			hint = hint,
+			fix_action = fix_action,
+		}
+	end
+
+	http_write_json({
+		ok = true,
+		is_shunt = is_shunt,
+		is_returnhome = is_rh,
+		total = #results,
+		pass_count = pass_cnt,
+		warn_count = warn_cnt,
+		fail_count = fail_cnt,
+		has_drift = has_drift,
+		results = results,
+	})
+end
+
 M.fault_selfcheck = fault_selfcheck
+M.route_matrix_check = route_matrix_check
 
 return M

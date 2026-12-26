@@ -543,6 +543,24 @@ local function get_ip_geo_info()
 		end
 		isp_val = api.trim(isp_val:gsub("[,%.%s]+$", ""))
 	end
+	if default_acl_on and cc and #cc == 2 and ip_val ~= "" then
+		local measured_nid = ""
+		if not is_shunt then
+			measured_nid = (run_node == "socks_failover" or fo_active) and (api.get_cache_var("socks_failover") or "") or run_node
+		elseif not is_rh then
+			if fo_active and api.get_cache_var("FAILOVER_SHUNT_NODE") == run_node then
+				measured_nid = api.get_cache_var("socks_failover") or ""
+			else
+				local def_n = uci_get(run_node, "default_node") or ""
+				if def_n ~= "" and not def_n:find("^_") then
+					measured_nid = def_n
+				end
+			end
+		end
+		if measured_nid ~= "" and not measured_nid:find("^_") then
+			pcall(api.write_node_loc_cache, measured_nid, cc, ip_val, isp_val)
+		end
+	end
 	return {
 		flag = flag,
 		flag_code = cc or "",
@@ -593,6 +611,7 @@ local function index_status()
 
 	e.global_enabled = uci_get("@global[0]", "enabled") == "1"
 	e.service_running = default_acl_on and (e["tcp_status"] == true)
+	e.last_reload = api.get_last_reload_info()
 
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
@@ -860,7 +879,7 @@ local function try_live_clash_node_delay(id)
 	if probe_u:sub(1, 7) == "http://" then
 		probe_u = "https://" .. probe_u:sub(8)
 	end
-	local res, code = clash_api_request(
+	local res, code, err_msg = clash_api_request(
 		"GET",
 		"/proxies/" .. util.urlencode(matched_tag) .. "/delay?timeout=4500&url=" .. util.urlencode(probe_u),
 		nil,
@@ -868,8 +887,15 @@ local function try_live_clash_node_delay(id)
 	)
 	if code == 200 and type(res) == "table" and tonumber(res.delay) and tonumber(res.delay) > 0 then
 		return { ok = true, delay = tonumber(res.delay) }
-	elseif code == 503 or code == 504 then
-		return { ok = false, timeout = true }
+	elseif code == 502 or code == 503 or code == 504 then
+		local rcode, rlbl = api.classify_delay_error(err_msg, 0, code)
+		return {
+			ok = false,
+			timeout = (rcode == "timeout"),
+			error_code = rcode,
+			error_label = rlbl,
+			error_raw = api.trim(tostring(err_msg or "")):sub(1, 160),
+		}
 	end
 	return nil
 end
@@ -879,6 +905,8 @@ local function urltest_node()
 	local id = http.formvalue("id")
 	local e = {}
 	e.index = index
+	local now_ts = os.time() or 0
+	e.tested_at = now_ts
 	if id and id ~= "" and uci_get(id, "protocol") == "_shunt" then
 		local simple_util = require "luci.kwall.util_simple_shunt"
 		if not simple_util.get_bootstrap_proxy_node_id(id) then
@@ -893,18 +921,65 @@ local function urltest_node()
 			e.http_code = 204
 			e.use_time = string.format("%.2f", live_res.delay)
 			e.unified_delay = true
+			pcall(api.record_delay_cache, id, {
+				ms = math.floor(tonumber(live_res.delay) + 0.5),
+				code = "ok",
+				unified = true,
+				ts = now_ts,
+			})
+		else
+			e.error_code = live_res.error_code or "timeout"
+			e.error_label = live_res.error_label or i18n.translate("Timeout")
+			e.error_raw = live_res.error_raw or ""
+			pcall(api.record_delay_cache, id, {
+				code = e.error_code,
+				label = e.error_label,
+				raw = e.error_raw,
+				ts = now_ts,
+			})
 		end
 		http_write_json(e)
 		return
 	end
-	local result = luci.sys.exec("/usr/share/kwall/test.sh url_test_node " .. util.shellquote(id or ""))
-	local code, pretransfer, starttransfer = result:match("^%s*(%d+):([%d%.]+):([%d%.]+)%s*$")
-	code, pretransfer, starttransfer = tonumber(code), tonumber(pretransfer), tonumber(starttransfer)
+	local result = luci.sys.exec("/usr/share/kwall/test.sh url_test_node " .. util.shellquote(id or "")) or ""
+	local code, pretransfer, starttransfer, curl_rc = result:match("^%s*(%d+):([%d%.]+):([%d%.]+):?(%d*)%s*$")
+	code, pretransfer, starttransfer, curl_rc = tonumber(code), tonumber(pretransfer), tonumber(starttransfer), tonumber(curl_rc) or 0
 	if code and code > 0 then e.http_code = code end
 	if code and code >= 200 and code < 600 and pretransfer and pretransfer >= 0 and starttransfer and starttransfer > 0 and starttransfer >= pretransfer then
 		-- Keep node test parsing independent from the homepage test.
-		e.use_time = string.format("%.2f", (starttransfer - pretransfer) * 1000)
-		e.handshake_time = string.format("%.2f", pretransfer * 1000)
+		local ms_val = (starttransfer - pretransfer) * 1000
+		local hs_val = pretransfer * 1000
+		e.use_time = string.format("%.2f", ms_val)
+		e.handshake_time = string.format("%.2f", hs_val)
+		if code < 400 then
+			pcall(api.record_delay_cache, id, {
+				ms = math.max(1, math.floor(ms_val + 0.5)),
+				hs_ms = math.floor(hs_val + 0.5),
+				code = "ok",
+				ts = now_ts,
+			})
+		else
+			e.error_code = "http_" .. tostring(code)
+			e.error_label = "HTTP " .. tostring(code)
+			pcall(api.record_delay_cache, id, {
+				code = e.error_code,
+				label = e.error_label,
+				ts = now_ts,
+			})
+		end
+	else
+		local rcode, rlbl = api.classify_delay_error("", curl_rc ~= 0 and curl_rc or 28, code)
+		e.error_code = rcode
+		e.error_label = rlbl
+		if curl_rc ~= 0 then
+			e.error_raw = "curl exit " .. tostring(curl_rc)
+		end
+		pcall(api.record_delay_cache, id, {
+			code = e.error_code,
+			label = e.error_label,
+			raw = e.error_raw or "",
+			ts = now_ts,
+		})
 	end
 	http_write_json(e)
 end

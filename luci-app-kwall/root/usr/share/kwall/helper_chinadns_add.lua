@@ -380,8 +380,10 @@ local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
 						geosite_seen[gs:lower()] = true
 						geosite_specs[#geosite_specs + 1] = gs
 					end
+				elseif line:find("^keyword:") or line:find("^regexp:") then
+					-- ChinaDNS-NG group-dnl supports domain suffix entries only
 				else
-					line = line:gsub("^domain:", ""):gsub("^full:", "")
+					line = line:gsub("^domain:", ""):gsub("^full:", ""):gsub("^%*%.", "")
 					local std = api.get_std_domain(line)
 					if std ~= "" and not std:find("#") and not std:find(":") then
 						if not (stock_skip and stock_skip[std:lower()]) then
@@ -428,7 +430,7 @@ config_lines = {
 	tonumber(FILTER_HTTPS) == 1 and "filter-qtype 65" or ""
 }
 
-for i = 1, 6 do
+for i = 1, 7 do
 	table.insert(config_lines, "#--" .. i)
 end
 
@@ -477,14 +479,24 @@ if is_file_nonzero(file_vpslist) then
 		}
 		table.insert(tmp_lines, "group-ipset " .. table.concat(sets, ","))
 	end
-	insert_array_after(config_lines, tmp_lines, "#--6")
+	insert_array_after(config_lines, tmp_lines, "#--7")
 	log(string.format("  - 节点列表中的域名(vpslist)：%s", DNS_LOCAL or "默认"))
 end
 
 --直连（白名单）列表
+local compiled_direct_set = nil
 if USE_DIRECT_LIST == "1" then
 	local file_direct_host = compile_user_domain_list("direct_host", true)
 	if is_file_nonzero(file_direct_host) then
+		compiled_direct_set = {}
+		local fd = io.open(file_direct_host, "r")
+		if fd then
+			for dline in fd:lines() do
+				local dl = api.trim(dline or ""):lower()
+				if dl ~= "" then compiled_direct_set[dl] = true end
+			end
+			fd:close()
+		end
 		local sets = {
 			setflag .. "kwl_white",
 			setflag .. "kwl_white6"
@@ -500,7 +512,7 @@ if USE_DIRECT_LIST == "1" then
 	end
 end
 
---代理（黑名单）列表
+--代理（黑名单）列表（若子域名比 directlist 中的父后缀更具体，自动提升优先级至 #--5）
 if USE_PROXY_LIST == "1" then
 	local file_proxy_host = compile_user_domain_list("proxy_host", true)
 	if is_file_nonzero(file_proxy_host) then
@@ -517,6 +529,42 @@ if USE_PROXY_LIST == "1" then
 		if NO_IPV6_TRUST == "1" then table.insert(tmp_lines, "no-ipv6 tag:proxylist") end
 		insert_array_after(config_lines, tmp_lines, "#--3")
 		log(string.format("  - 代理域名表(blacklist)：%s", DNS_TRUST or "默认"))
+
+		if compiled_direct_set then
+			local specific_sub_domains = {}
+			local fp = io.open(file_proxy_host, "r")
+			if fp then
+				for pline in fp:lines() do
+					local pl = api.trim(pline or ""):lower()
+					if pl ~= "" and not compiled_direct_set[pl] then
+						local dot = pl:find(".", 1, true)
+						while dot do
+							local parent = pl:sub(dot + 1)
+							if parent ~= "" and compiled_direct_set[parent] then
+								specific_sub_domains[#specific_sub_domains + 1] = pl
+								break
+							end
+							dot = pl:find(".", dot + 1, true)
+						end
+					end
+				end
+				fp:close()
+			end
+			local file_proxy_sub = CACHE_RULES_PATH .. "/proxy_host_specific"
+			if #specific_sub_domains > 0 then
+				fs.writefile(file_proxy_sub, table.concat(specific_sub_domains, "\n") .. "\n")
+				local sub_lines = {
+					"group proxylist_sub",
+					"group-dnl " .. file_proxy_sub,
+					"group-upstream " .. DNS_TRUST,
+					"group-ipset " .. table.concat(sets, ",")
+				}
+				if NO_IPV6_TRUST == "1" then table.insert(sub_lines, "no-ipv6 tag:proxylist_sub") end
+				insert_array_after(config_lines, sub_lines, "#--5")
+			else
+				api.remove(file_proxy_sub)
+			end
+		end
 	end
 end
 
@@ -784,7 +832,7 @@ if #block_dnl_files > 0 then
 		"group null",
 		"group-dnl " .. table.concat(block_dnl_files, ",")
 	}
-	insert_array_after(config_lines, tmp_lines, "#--5")
+	insert_array_after(config_lines, tmp_lines, "#--6")
 end
 
 --只使用gfwlist模式，GFW列表以外的域名及默认使用直连DNS

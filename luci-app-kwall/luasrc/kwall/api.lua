@@ -1128,7 +1128,19 @@ function sanitize_domain_entry(line)
 	if line == "" or line:sub(1, 1) == "#" then
 		return line
 	end
-	if line:find("^regexp:") or line:find("^keyword:") or line:find("^geosite[/:]") or line:find("^rule%-set:") or line:find("^rs:") then
+	if line:find("^geosite[/:]") then
+		local g = trim(line:sub(9))
+		return (g ~= "") and ("geosite:" .. g) or ""
+	end
+	if line:find("^regexp:") then
+		local r = trim(line:sub(8))
+		return (r ~= "") and ("regexp:" .. r) or ""
+	end
+	if line:find("^keyword:") then
+		local k = trim(line:sub(9))
+		return (k ~= "") and ("keyword:" .. k) or ""
+	end
+	if line:find("^rule%-set:") or line:find("^rs:") then
 		return line
 	end
 	local prefix = ""
@@ -1148,7 +1160,11 @@ function sanitize_domain_entry(line)
 	elseif body:find(":%d+$") and not body:find(":.*:") then
 		body = body:gsub(":%d+$", "")
 	end
+	if prefix ~= "full:" then
+		body = body:gsub("^%*%.", "")
+	end
 	body = body:gsub("^%.+", ""):gsub("%.+$", "")
+	if body == "" then return "" end
 	return prefix .. body
 end
 
@@ -5156,87 +5172,298 @@ function get_lan_devices()
 end
 
 
--- Zero-Downtime Topology-Digest & Clash API Hot-Switch Engine
+-- 3-Tier Zero-Friction Reload Engine (Tier 1: Clash API Hot-Switch, Tier 2: Fast Core Reload, Tier 3: Full Firewall Reload)
 local HOT_RELOAD_SNAP_FILE = TMP_PATH .. "/hot_reload_snap.json"
+local LAST_RELOAD_FILE = TMP_PATH .. "/last_reload.json"
 
-local function build_hot_reload_state(custom_uci)
+local FW_SECTION_TYPES = {
+	global = true,
+	global_forwarding = true,
+	global_other = true,
+	global_delay = true,
+	global_app = true,
+	global_singbox = true,
+	lan_acl = true,
+	socks = true,
+}
+
+local CRON_OPT_KEYS = {
+	auto_update = true,
+	week_update = true,
+	time_update = true,
+	update_week_mode = true,
+	update_time_mode = true,
+	update_interval_mode = true,
+}
+
+local GLOBAL_FW_SKIP_KEYS = {
+	node = true,
+	flush_set = true,
+	log_node = true,
+	loglevel = true,
+	log_chinadns_ng = true,
+	use_direct_list = true,
+	use_proxy_list = true,
+	use_block_list = true,
+}
+
+local GLOBAL_TOPO_SKIP_KEYS = {
+	node = true,
+	flush_set = true,
+	lan_access_mode = true,
+	use_direct_list = true,
+	use_proxy_list = true,
+	use_block_list = true,
+}
+
+local SUB_META_SKIP_KEYS = {
+	last_update = true,
+	last_status = true,
+	rem_traffic = true,
+	used_traffic = true,
+	total_traffic = true,
+	used_pct = true,
+	expired_date = true,
+	expire_ts = true,
+}
+
+local function extract_raw_shunt_ip_literals(ip_cidrs)
+	local out = {}
+	local items = type(ip_cidrs) == "table" and ip_cidrs or (ip_cidrs and { ip_cidrs } or {})
+	for _, raw in ipairs(items) do
+		for tok in tostring(raw or ""):gsub("#[^\r\n]*", ""):gmatch("[^%s,;]+") do
+			local s = trim(tok):lower()
+			if s ~= "" and not s:find("^geoip[/:]") and not s:find("^rule%-set:") and not s:find("^rs:") then
+				out[#out + 1] = s
+			end
+		end
+	end
+	if #out > 1 then table.sort(out) end
+	return out
+end
+
+local function shunt_rules_map_differ(a, b)
+	local ma = type(a) == "table" and a or {}
+	local mb = type(b) == "table" and b or {}
+	for k, v in pairs(ma) do
+		if mb[k] ~= v then return true end
+	end
+	for k, _ in pairs(mb) do
+		if ma[k] == nil then return true end
+	end
+	return false
+end
+
+function record_reload_telemetry(mode)
+	if not mode or mode == "" then return false end
+	fs.mkdirr(TMP_PATH)
+	fs.writefile(LAST_RELOAD_FILE, jsonc.stringify({
+		ts = os.time(),
+		mode = tostring(mode),
+	}))
+	return true
+end
+
+function get_last_reload_info()
+	if not fs.access(LAST_RELOAD_FILE) then return nil end
+	local d = jsonc.parse(fs.readfile(LAST_RELOAD_FILE) or "")
+	if type(d) ~= "table" then return nil end
+	return {
+		ts = tonumber(d.ts) or 0,
+		mode = tostring(d.mode or ""),
+	}
+end
+
+function build_hot_reload_state(custom_uci)
 	local cur_uci = custom_uci or require("luci.model.uci").cursor()
 	if not custom_uci then
 		pcall(function() cur_uci:load(c_config) end)
 	end
 	local topo_parts = {}
+	local fw_parts = {}
 	local g_node = ""
+	local g_fo_en = "0"
 	local shunt_def = ""
 	local shunt_rules = {}
+	local raw_rule_list = {}
 	local is_shunt = false
+	local global_runner_kind = "none"
 
+	-- Iterate explicit section types deterministically across all libuci builds
 	local sections = {}
-	cur_uci:foreach(c_config, nil, function(s)
-		sections[#sections + 1] = s
-	end)
-	-- Note: uci:foreach(cfg, nil) is unsupported on some libuci builds; iterate explicit types deterministically
-	if #sections == 0 then
-		for _, st in ipairs({
-			"global", "global_forwarding", "global_singbox",
-			"global_other", "global_delay", "global_rules", "global_app",
-			"global_subscribe", "subscribe_list", "nodes", "simple_shunt_rule",
-			"lan_acl", "socks"
-		}) do
-			cur_uci:foreach(c_config, st, function(s)
-				sections[#sections + 1] = s
-			end)
-		end
+	for _, st in ipairs({
+		"global", "global_forwarding", "global_singbox",
+		"global_other", "global_delay", "global_rules", "global_app",
+		"global_subscribe", "subscribe_list", "nodes", "simple_shunt_rule",
+		"lan_acl", "socks"
+	}) do
+		cur_uci:foreach(c_config, st, function(s)
+			sections[#sections + 1] = s
+		end)
 	end
 
 	for idx, s in ipairs(sections) do
 		local stype = s[".type"] or ""
 		local sname = s[".name"] or tostring(idx)
-		local keys = {}
-		for k, _ in pairs(s) do
-			if k:sub(1, 1) ~= "." then
-				local skip = false
-				if stype == "global" and (k == "node" or k == "flush_set") then
-					skip = true
-				elseif stype == "nodes" and s.protocol == "_shunt" and (k == "default_node" or k == "default_node_auto") then
-					skip = true
-				elseif stype == "simple_shunt_rule" and k == "node" then
-					skip = true
-				elseif stype == "subscribe_list" and (k == "last_update" or k == "last_status" or k == "rem_traffic" or k == "used_traffic" or k == "total_traffic" or k == "used_pct" or k == "expired_date" or k == "expire_ts") then
-					skip = true
-				end
-				if not skip then
-					keys[#keys + 1] = k
-				end
-			end
-		end
-		table.sort(keys)
-		local kparts = { stype .. ":" .. sname }
-		for _, k in ipairs(keys) do
-			local v = s[k]
-			if type(v) == "table" then
-				kparts[#kparts + 1] = k .. "=[" .. table.concat(v, ",") .. "]"
-			else
-				kparts[#kparts + 1] = k .. "=" .. tostring(v)
-			end
-		end
-		topo_parts[#topo_parts + 1] = table.concat(kparts, ";")
 
 		if stype == "global" then
 			g_node = tostring(s.node or "")
-		elseif stype == "simple_shunt_rule" and s.enabled ~= "0" then
-			shunt_rules[sname] = tostring(s.node or "_default")
+			g_fo_en = tostring(s.failover_enable or "0")
+		elseif stype == "simple_shunt_rule" then
+			raw_rule_list[#raw_rule_list + 1] = s
+			if s.enabled ~= "0" then
+				shunt_rules[sname] = tostring(s.node or "_default")
+			end
+		end
+
+		-- 1) Core & DNS topology digest (excludes pure kernel lan_acl & volatile metadata)
+		if stype ~= "lan_acl" then
+			local tkeys = {}
+			for k, _ in pairs(s) do
+				if k:sub(1, 1) ~= "." then
+					local skip = false
+					if stype == "global" and GLOBAL_TOPO_SKIP_KEYS[k] then
+						skip = true
+					elseif stype == "nodes" and s.protocol == "_shunt" and (k == "default_node" or k == "default_node_auto") then
+						skip = true
+					elseif stype == "simple_shunt_rule" and k == "node" then
+						skip = true
+					elseif stype == "global_rules" and (k == "last_mod" or k:match("_url$") or k:match("_update$")) then
+						skip = true
+					elseif stype == "subscribe_list" and SUB_META_SKIP_KEYS[k] then
+						skip = true
+					end
+					if not skip then
+						tkeys[#tkeys + 1] = k
+					end
+				end
+			end
+			table.sort(tkeys)
+			local kparts = { stype .. ":" .. sname }
+			for _, k in ipairs(tkeys) do
+				local v = s[k]
+				if type(v) == "table" then
+					kparts[#kparts + 1] = k .. "=[" .. table.concat(v, ",") .. "]"
+				else
+					kparts[#kparts + 1] = k .. "=" .. tostring(v)
+				end
+			end
+			topo_parts[#topo_parts + 1] = table.concat(kparts, ";")
+		end
+
+		-- 2) Firewall / Dnsmasq / Socks / Crontab invariant digest
+		if FW_SECTION_TYPES[stype] or stype == "global_rules" or stype == "subscribe_list" then
+			local fkeys = {}
+			for k, _ in pairs(s) do
+				if k:sub(1, 1) ~= "." then
+					local keep = true
+					if stype == "global" and GLOBAL_FW_SKIP_KEYS[k] then
+						keep = false
+					elseif (stype == "global_rules" or stype == "subscribe_list") and not CRON_OPT_KEYS[k] then
+						keep = false
+					end
+					if keep then
+						fkeys[#fkeys + 1] = k
+					end
+				end
+			end
+			table.sort(fkeys)
+			if #fkeys > 0 or FW_SECTION_TYPES[stype] then
+				local fitem = { stype .. ":" .. sname }
+				for _, k in ipairs(fkeys) do
+					local v = s[k]
+					if type(v) == "table" then
+						fitem[#fitem + 1] = k .. "=[" .. table.concat(v, ",") .. "]"
+					else
+						fitem[#fitem + 1] = k .. "=" .. tostring(v)
+					end
+				end
+				fw_parts[#fw_parts + 1] = table.concat(fitem, ";")
+			end
 		end
 	end
 
-	if g_node ~= "" then
-		local gn = cur_uci:get_all(c_config, g_node)
-		if gn and gn.protocol == "_shunt" then
-			is_shunt = true
-			local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
-			if ok_su and simple_util and simple_util.get_effective_default_node then
-				shunt_def = tostring(simple_util.get_effective_default_node(gn) or "")
+	local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
+	local has_sb = finded_com("sing-box") and true or false
+	local gn = nil
+	if g_node == "socks_failover" then
+		global_runner_kind = has_sb and "sing-box" or "socks"
+	elseif g_node ~= "" then
+		gn = cur_uci:get_all(c_config, g_node)
+		if gn then
+			if gn[".type"] == "socks" then
+				global_runner_kind = has_sb and "sing-box" or "socks"
 			else
-				shunt_def = tostring(gn.default_node or "")
+				local ntype = tostring(gn.type or ""):lower()
+				if ntype == "sing-box" or (ntype == "socks" and has_sb) then
+					global_runner_kind = "sing-box"
+				elseif ntype ~= "" then
+					global_runner_kind = "other:" .. ntype
+				end
+			end
+			if gn.protocol == "_shunt" then
+				is_shunt = true
+				if ok_su and simple_util and simple_util.get_effective_default_node then
+					shunt_def = tostring(simple_util.get_effective_default_node(gn) or "")
+				else
+					shunt_def = tostring(gn.default_node or "")
+				end
+			end
+		end
+	end
+
+	fw_parts[#fw_parts + 1] = "mode:" .. (is_shunt and "shunt" or "global") .. "|runner:" .. global_runner_kind
+	if g_fo_en == "1" then
+		local fo_anchor = is_shunt and (g_node .. ":" .. shunt_def) or g_node
+		fw_parts[#fw_parts + 1] = "fo_anchor:" .. fo_anchor .. "|" .. tostring(get_cache_var("FAILOVER_BACKEND") or "")
+	end
+	if is_shunt and gn then
+		local tk = (tostring(gn.simple_takeover or "1") ~= "0") and "1" or "0"
+		local fd = (tostring(gn.fakedns or "0") == "1") and "1" or "0"
+		local is_rh_cur = (tostring(cur_uci:get(c_config, "@global[0]", "network_mode") or "") == "returnhome")
+		local kb_mode = tostring(gn.simple_kernel_bypass or "auto")
+		local kb_bool = false
+		if tk == "1" and not is_rh_cur then
+			if kb_mode == "1" or kb_mode == "force" then
+				kb_bool = true
+			elseif kb_mode ~= "0" and kb_mode ~= "disable" then
+				kb_bool = true
+				for _, r in ipairs(raw_rule_list) do
+					if r.enabled ~= "0" then
+						local rt = tostring(r.node or "")
+						if rt ~= "" and rt ~= "_direct" then
+							local p_str = type(r.protocol) == "table" and table.concat(r.protocol, " ") or tostring(r.protocol or "")
+							if p_str:match("%S") then
+								kb_bool = false
+								break
+							end
+							local has_s = (type(r.sources) == "table" and #r.sources > 0) or (type(r.sources) == "string" and r.sources:match("%S") ~= nil)
+							if has_s and not (fd == "1" and tostring(r.fakedns or "0") == "1") then
+								kb_bool = false
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+		fw_parts[#fw_parts + 1] = string.format("shunt_fw:tk=%s;fd=%s;kb=%s", tk, fd, kb_bool and "1" or "0")
+	end
+
+	-- Raw IP/CIDR literals in simple_shunt_rule affect static nftsets & RFC1918 private penetration
+	for r_i, r in ipairs(raw_rule_list) do
+		if r.enabled ~= "0" and tostring(r.invert or "0") ~= "1" then
+			local raw_ips = extract_raw_shunt_ip_literals(r.ip_cidrs)
+			if #raw_ips > 0 then
+				local rt = tostring(r.node or "_default")
+				local eff = (rt == "_default" or rt == "") and shunt_def or rt
+				local bucket = (eff == "_direct" and "D") or (eff == "_blackhole" and "B") or "P"
+				local has_src = (r.sources and ((type(r.sources) == "table" and #r.sources > 0) or tostring(r.sources) ~= "")) and "1" or "0"
+				local has_l4 = ((tostring(r.port or "") ~= "") or (tostring(r.protocol or "") ~= "") or (tostring(r.inbound or "") ~= "")) and "1" or "0"
+				fw_parts[#fw_parts + 1] = string.format(
+					"rip:%s:%d:%s:%s:%s:%s",
+					tostring(r[".name"] or r_i), r_i, bucket, has_src, has_l4, table.concat(raw_ips, ",")
+				)
 			end
 		end
 	end
@@ -5244,12 +5471,26 @@ local function build_hot_reload_state(custom_uci)
 	for _, rf in ipairs({ "direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip", "domains_excluded" }) do
 		local fp = "/etc/" .. c_config .. "/rules/" .. rf
 		local raw = fs.access(fp) and (fs.readfile(fp) or "") or ""
-		topo_parts[#topo_parts + 1] = "rf:" .. rf .. ":" .. (md5_string(raw) or tostring(#raw))
+		local digest = md5_string(raw) or tostring(#raw)
+		topo_parts[#topo_parts + 1] = "rf:" .. rf .. ":" .. digest
+		if rf == "direct_ip" or rf == "proxy_ip" or rf == "block_ip" then
+			fw_parts[#fw_parts + 1] = "fw_rf:" .. rf .. ":" .. digest
+		end
+	end
+
+	for _, lf in ipairs({ "lanlist_ipv4", "lanlist_ipv6" }) do
+		local u_lf = "/etc/" .. c_config .. "/rules/" .. lf
+		local s_lf = "/usr/share/" .. c_config .. "/rules/" .. lf
+		local active_lf = fs.access(u_lf) and u_lf or (fs.access(s_lf) and s_lf or nil)
+		local raw_lf = active_lf and (fs.readfile(active_lf) or "") or ""
+		fw_parts[#fw_parts + 1] = "fw_lan:" .. lf .. ":" .. (md5_string(raw_lf) or tostring(#raw_lf))
 	end
 
 	local flush_flag = tostring(cur_uci:get(c_config, "@global[0]", "flush_set") or "0")
 	return {
 		topology_hash = md5_string(table.concat(topo_parts, "\n")) or "",
+		firewall_hash = md5_string(table.concat(fw_parts, "\n")) or "",
+		global_runner_kind = global_runner_kind,
 		mode = is_shunt and "shunt" or "global",
 		global_node = g_node,
 		shunt_default = shunt_def,
@@ -5258,12 +5499,29 @@ local function build_hot_reload_state(custom_uci)
 	}
 end
 
-function save_hot_reload_snapshot()
+function save_hot_reload_snapshot(reload_mode)
 	local ok, st = pcall(build_hot_reload_state)
 	if not ok or not st or st.topology_hash == "" then return false end
 	st.flush_set = nil
 	fs.mkdirr(TMP_PATH)
 	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(st))
+	if reload_mode and reload_mode ~= "" then
+		record_reload_telemetry(reload_mode)
+	end
+	return true
+end
+
+function sync_hot_reload_firewall_snapshot(record_kernel)
+	if not fs.access(HOT_RELOAD_SNAP_FILE) then return false end
+	local snap = jsonc.parse(fs.readfile(HOT_RELOAD_SNAP_FILE) or "")
+	if type(snap) ~= "table" or not snap.topology_hash then return false end
+	local ok, cur = pcall(build_hot_reload_state)
+	if not ok or not cur or not cur.firewall_hash then return false end
+	snap.firewall_hash = cur.firewall_hash
+	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(snap))
+	if record_kernel then
+		record_reload_telemetry("hot_kernel")
+	end
 	return true
 end
 
@@ -5345,6 +5603,9 @@ function can_hot_reload_cursor(custom_uci)
 	if cur.topology_hash ~= snap.topology_hash or cur.mode ~= snap.mode then
 		return false
 	end
+	if snap.firewall_hash and snap.firewall_hash ~= "" and cur.firewall_hash ~= snap.firewall_hash then
+		return false
+	end
 
 	local fo_active = (get_cache_var("FAILOVER_ACTIVE") == "1")
 	if cur.mode == "global" then
@@ -5378,6 +5639,169 @@ function can_hot_reload_cursor(custom_uci)
 	return true
 end
 
+local function check_fast_core_reload_eligibility(snap, cur)
+	if type(snap) ~= "table" or type(cur) ~= "table" then return false end
+	if not snap.firewall_hash or snap.firewall_hash == "" then return false end
+	if cur.flush_set == "1" then return false end
+	if cur.mode ~= snap.mode then return false end
+	if cur.global_runner_kind ~= "sing-box" then return false end
+	if cur.firewall_hash ~= snap.firewall_hash then return false end
+	if fs.access(TMP_PATH .. "/acl/default/DNS.json") then return false end
+	if not fs.access(TMP_PATH .. "/acl/default/global_gen_args.json") then return false end
+	if get_cache_var("GLOBAL_DNS_BACKEND") == "chinadns-ng" and not fs.access(TMP_PATH .. "/acl/default/chinadns_gen_args.json") then
+		return false
+	end
+	local has_change = (cur.topology_hash ~= snap.topology_hash)
+		or (cur.global_node ~= snap.global_node)
+		or (cur.shunt_default ~= snap.shunt_default)
+		or shunt_rules_map_differ(cur.shunt_rules, snap.shunt_rules)
+	return has_change
+end
+
+function can_fast_core_reload_cursor(custom_uci)
+	if not fs.access(HOT_RELOAD_SNAP_FILE) then return false end
+	if get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then return false end
+	local snap = jsonc.parse(fs.readfile(HOT_RELOAD_SNAP_FILE) or "")
+	if type(snap) ~= "table" or not snap.topology_hash then return false end
+	local ok, cur = pcall(build_hot_reload_state, custom_uci)
+	if not ok or not cur then return false end
+	return check_fast_core_reload_eligibility(snap, cur)
+end
+
+function classify_pending_reload_mode(custom_uci)
+	local cur_uci = custom_uci or require("luci.model.uci").cursor()
+	if not custom_uci then
+		pcall(function() cur_uci:load(c_config) end)
+	end
+	if tostring(cur_uci:get(c_config, "@global[0]", "enabled") or "0") ~= "1" then
+		return "saved"
+	end
+	if can_hot_reload_cursor(cur_uci) then
+		return "hot_switch"
+	end
+	if can_fast_core_reload_cursor(cur_uci) then
+		return "fast_core"
+	end
+	return "full_reload"
+end
+
+function prepare_fast_core_reload_files(custom_uci, opts)
+	opts = opts or {}
+	if not fs.access(HOT_RELOAD_SNAP_FILE) then return false end
+	if get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then return false end
+	local snap = jsonc.parse(fs.readfile(HOT_RELOAD_SNAP_FILE) or "")
+	if type(snap) ~= "table" or not snap.topology_hash then return false end
+	local cur_uci = custom_uci or require("luci.model.uci").cursor()
+	if not custom_uci then
+		pcall(function() cur_uci:load(c_config) end)
+	end
+	local ok, cur = pcall(build_hot_reload_state, cur_uci)
+	if not ok or not cur or not check_fast_core_reload_eligibility(snap, cur) then
+		return false
+	end
+
+	local acl_dir = TMP_PATH .. "/acl/default"
+	local args_file = acl_dir .. "/global_gen_args.json"
+	local args = jsonc.parse(fs.readfile(args_file) or "")
+	if type(args) ~= "table" then return false end
+
+	local eff_node = cur.global_node
+	if get_cache_var("FAILOVER_ACTIVE") == "1"
+		and get_cache_var("FAILOVER_TARGET") == "global"
+		and get_cache_var("ACL_GLOBAL_node") == "socks_failover" then
+		eff_node = "socks_failover"
+	end
+	if eff_node == "" then return false end
+
+	local log_on = (tostring(cur_uci:get(c_config, "@global[0]", "log_node") or "1") == "1")
+	args.node = eff_node
+	args.log = log_on and "1" or "0"
+	if log_on then
+		args.logfile = acl_dir .. "/global.log"
+	else
+		args.logfile = nil
+	end
+	args.loglevel = tostring(cur_uci:get(c_config, "@global[0]", "loglevel") or "warn")
+
+	local next_cfg_path = acl_dir .. "/global.json.next"
+	local next_args_json = jsonc.stringify(args)
+	local sb_script = "/usr/lib/lua/luci/kwall/util_sing-box.lua"
+	local generated_ok = false
+	if not opts.in_process and fs.access(sb_script) then
+		local rc = sys.call("lua " .. util.shellquote(sb_script) .. " gen_config " .. util.shellquote(next_args_json) .. " > " .. util.shellquote(next_cfg_path) .. " 2>/dev/null")
+		generated_ok = (rc == 0) and ((fs.stat(next_cfg_path, "size") or 0) > 2)
+	else
+		local ok_mod, sb_mod = pcall(require, "luci.kwall.util_sing-box")
+		if ok_mod and sb_mod and type(sb_mod.gen_config) == "function" then
+			local ok_gen, cfg_str = pcall(sb_mod.gen_config, args)
+			if ok_gen and type(cfg_str) == "string" and #cfg_str > 2 then
+				fs.writefile(next_cfg_path, cfg_str .. "\n")
+				generated_ok = true
+			end
+		end
+	end
+	if not generated_ok then
+		pcall(remove, next_cfg_path)
+		return false
+	end
+	fs.writefile(acl_dir .. "/global_gen_args.json.next", next_args_json)
+
+	if get_cache_var("GLOBAL_DNS_BACKEND") == "chinadns-ng" then
+		local cng_args_file = acl_dir .. "/chinadns_gen_args.json"
+		local cargs = jsonc.parse(fs.readfile(cng_args_file) or "")
+		if type(cargs) ~= "table" then
+			pcall(remove, next_cfg_path)
+			pcall(remove, acl_dir .. "/global_gen_args.json.next")
+			return false
+		end
+		local cng_log_on = (tostring(cur_uci:get(c_config, "@global[0]", "log_chinadns_ng") or "0") == "1")
+		cargs.node = eff_node
+		cargs.log_file = cng_log_on and (acl_dir .. "/chinadns_ng.log") or "/dev/null"
+		cargs.default_tag = tostring(cur_uci:get(c_config, "@global[0]", "chinadns_ng_default_tag") or cargs.default_tag or "smart")
+		cargs.filter_https = tostring(cur_uci:get(c_config, "@global[0]", "force_https_soa") or cargs.filter_https or "0")
+
+		local helper_cng = "/usr/share/" .. c_config .. "/helper_chinadns_add.lua"
+		local next_cng_conf = acl_dir .. "/chinadns_ng.conf.next"
+		if fs.access(helper_cng) then
+			local cmd = table.concat({
+				"lua", util.shellquote(helper_cng),
+				"-FLAG", util.shellquote(tostring(cargs.flag or "default")),
+				"-LISTEN_PORT", util.shellquote(tostring(cargs.listen_port or "")),
+				"-DNS_LOCAL", util.shellquote(tostring(cargs.dns_local or "")),
+				"-DNS_TRUST", util.shellquote(tostring(cargs.dns_trust or "")),
+				"-NO_IPV6_TRUST", util.shellquote(tostring(cargs.no_ipv6_trust or "0")),
+				"-USE_DIRECT_LIST", util.shellquote(tostring(cargs.use_direct_list or "1")),
+				"-USE_PROXY_LIST", util.shellquote(tostring(cargs.use_proxy_list or "1")),
+				"-USE_BLOCK_LIST", util.shellquote(tostring(cargs.use_block_list or "1")),
+				"-GFWLIST", util.shellquote(tostring(cargs.gfwlist or "0")),
+				"-CHNLIST", util.shellquote(tostring(cargs.chnlist or "0")),
+				"-DEFAULT_MODE", util.shellquote(tostring(cargs.default_mode or "proxy")),
+				"-DEFAULT_TAG", util.shellquote(tostring(cargs.default_tag or "smart")),
+				"-NO_LOGIC_LOG", util.shellquote(tostring(cargs.no_logic_log or "0")),
+				"-NODE", util.shellquote(tostring(cargs.node or "")),
+				"-FILTER_HTTPS", util.shellquote(tostring(cargs.filter_https or "0")),
+				"-LOG_FILE", util.shellquote(tostring(cargs.log_file or "/dev/null")),
+				"-RETURNHOME", util.shellquote(tostring(cargs.returnhome or "0")),
+				">", util.shellquote(next_cng_conf), "2>/dev/null"
+			}, " ")
+			local rc_cng = sys.call(cmd)
+			if rc_cng ~= 0 or (fs.stat(next_cng_conf, "size") or 0) == 0 then
+				pcall(remove, next_cfg_path)
+				pcall(remove, acl_dir .. "/global_gen_args.json.next")
+				pcall(remove, next_cng_conf)
+				return false
+			end
+		elseif not opts.in_process then
+			pcall(remove, next_cfg_path)
+			pcall(remove, acl_dir .. "/global_gen_args.json.next")
+			return false
+		end
+		fs.writefile(acl_dir .. "/chinadns_gen_args.json.next", jsonc.stringify(cargs))
+	end
+
+	return true
+end
+
 function try_clash_api_hot_reload()
 	if not fs.access(HOT_RELOAD_SNAP_FILE) then return false end
 	if get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then return false end
@@ -5393,6 +5817,9 @@ function try_clash_api_hot_reload()
 	local ok, cur = pcall(build_hot_reload_state)
 	if not ok or not cur or cur.flush_set == "1" then return false end
 	if cur.topology_hash ~= snap.topology_hash or cur.mode ~= snap.mode then
+		return false
+	end
+	if snap.firewall_hash and snap.firewall_hash ~= "" and cur.firewall_hash ~= snap.firewall_hash then
 		return false
 	end
 
@@ -5482,8 +5909,9 @@ function try_clash_api_hot_reload()
 		end
 	end
 
-	-- Flush Sing-Box in-memory DNS cache so reconnecting flows resolve fresh regional CDN IPs immediately
+	-- Flush Sing-Box in-memory DNS & FakeIP caches so reconnecting flows resolve fresh regional CDN IPs immediately
 	pcall(hot_clash_req, api_port, secret, "POST", "/cache/dns/flush")
+	pcall(hot_clash_req, api_port, secret, "POST", "/cache/fakeip/flush")
 
 	-- Selectively close active proxy connections traversing mutated selectors (leaving domestic direct connections 100% intact)
 	local cdata = hot_clash_req(api_port, secret, "GET", "/connections")
@@ -5505,6 +5933,201 @@ function try_clash_api_hot_reload()
 	cur.flush_set = nil
 	pcall(remove, TMP_PATH .. "/unlock_cache.json")
 	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(cur))
+	record_reload_telemetry("hot_switch")
 	log(string.format("⚡ 零断流热切换完成：底层拓扑未变，已通过 Clash API 毫秒级切换 %d 项出站指向（国内直连零中断）。", #mutations))
 	return true
+end
+
+try_hot_reload = try_clash_api_hot_reload
+
+-- =============================================================================
+-- r30: 6-Class Delay Failure Attribution, /tmp Delay Freshness Cache,
+--      Measured Exit Region Writer & Subscription Local-Edit Lock Helpers
+-- =============================================================================
+
+local DELAYS_CACHE_MAX = 1000
+local function get_delays_cache_file()
+	return TMP_PATH .. "/delays_cache.json"
+end
+local function get_node_loc_detail_file()
+	return TMP_PATH .. "/node_loc_detail.json"
+end
+
+function classify_delay_error(err_msg, curl_rc, http_code)
+	local m = tostring(err_msg or ""):lower()
+	local rc = tonumber(curl_rc) or 0
+	local hc = tonumber(http_code) or 0
+
+	local function has(...)
+		for i = 1, select("#", ...) do
+			local sub = select(i, ...)
+			if sub and sub ~= "" and m:find(sub, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+
+	if rc == 6 or has("no such host", "lookup ", "server misbehaving", "name resolution", "temporary failure in name") then
+		return "dns", i18n.translate("DNS Failed")
+	elseif rc == 7 or has("connection refused", "actively refused", "network is unreachable", "no route to host") then
+		return "refused", i18n.translate("Refused")
+	elseif rc == 35 or rc == 51 or rc == 58 or rc == 60 or has("tls:", "x509", "certificate", "handshake", "bad record mac", "reality") then
+		return "tls", i18n.translate("TLS Failed")
+	elseif rc == 52 or rc == 56 or has("eof", "connection reset", "broken pipe", "forcibly closed", "early eof", "stream error") then
+		return "closed", i18n.translate("Reset / EOF")
+	elseif rc == 28 or hc == 504 or has("deadline exceeded", "timeout", "timed out", "i/o timeout") then
+		return "timeout", i18n.translate("Timeout")
+	elseif hc >= 400 then
+		return "http_" .. tostring(hc), "HTTP " .. tostring(hc)
+	end
+	return "failed", i18n.translate("Unreachable")
+end
+
+function read_delays_cache()
+	if not fs.access(get_delays_cache_file()) then return {} end
+	local raw = fs.readfile(get_delays_cache_file())
+	local tbl = (raw and raw ~= "") and jsonc.parse(raw) or nil
+	return (type(tbl) == "table") and tbl or {}
+end
+
+function record_delay_cache(nid, entry)
+	nid = trim(tostring(nid or ""))
+	if nid == "" or type(entry) ~= "table" then return end
+	fs.mkdirr(TMP_PATH)
+	local tbl = read_delays_cache()
+	entry.ts = tonumber(entry.ts) or os.time() or 0
+	tbl[nid] = entry
+
+	local keys = {}
+	for k, v in pairs(tbl) do
+		if type(v) == "table" then
+			keys[#keys + 1] = k
+		else
+			tbl[k] = nil
+		end
+	end
+	if #keys > DELAYS_CACHE_MAX then
+		table.sort(keys, function(a, b)
+			return (tonumber(tbl[a].ts) or 0) > (tonumber(tbl[b].ts) or 0)
+		end)
+		for i = DELAYS_CACHE_MAX + 1, #keys do
+			tbl[keys[i]] = nil
+		end
+	end
+
+	local tmp_f = get_delays_cache_file() .. ".tmp." .. tostring(nixio.getpid() or "0")
+	local encoded = jsonc.stringify(tbl)
+	if encoded and fs.writefile(tmp_f, encoded) then
+		os.rename(tmp_f, get_delays_cache_file())
+	else
+		pcall(remove, tmp_f)
+	end
+end
+
+function read_node_loc_detail_cache()
+	if not fs.access(get_node_loc_detail_file()) then return {} end
+	local raw = fs.readfile(get_node_loc_detail_file())
+	local tbl = (raw and raw ~= "") and jsonc.parse(raw) or nil
+	return (type(tbl) == "table") and tbl or {}
+end
+
+function write_node_loc_cache(nid, cc, ip, org)
+	nid = trim(tostring(nid or ""))
+	cc = trim(tostring(cc or "")):upper()
+	if nid == "" or not cc:match("^[A-Z][A-Z]$") then return false end
+	local sec = uci_get_c(nid)
+	if not sec or sec[".type"] ~= "nodes" or (sec.protocol and sec.protocol:find("^_")) then
+		return false
+	end
+
+	fs.mkdirr(TMP_PATH)
+	local now = os.time() or 0
+	local cache_file = TMP_PATH .. "/node_loc.cache"
+	local existing = {}
+	local order = {}
+	if fs.access(cache_file) then
+		for line in (fs.readfile(cache_file) or ""):gmatch("[^\r\n]+") do
+			local enid, ecc, ets = line:match("^([^|]+)|([A-Za-z][A-Za-z])|(%d+)$")
+			if enid and ecc and enid ~= nid and ((tonumber(ets) or 0) + 86400) > now then
+				if not existing[enid] then
+					order[#order + 1] = enid
+				end
+				existing[enid] = ecc:upper() .. "|" .. tostring(ets)
+			end
+		end
+	end
+	order[#order + 1] = nid
+	existing[nid] = cc .. "|" .. tostring(now)
+
+	local start_idx = math.max(1, #order - 1000 + 1)
+	local lines = {}
+	for i = start_idx, #order do
+		local k = order[i]
+		if existing[k] then
+			lines[#lines + 1] = k .. "|" .. existing[k]
+		end
+	end
+	local tmp_c = cache_file .. ".tmp." .. tostring(nixio.getpid() or "0")
+	fs.writefile(tmp_c, table.concat(lines, "\n") .. "\n")
+	os.rename(tmp_c, cache_file)
+
+	local det = read_node_loc_detail_cache()
+	local rmk = sec.remarks or sec.remark or ""
+	local inf_cc = infer_remark_country_code(rmk)
+	det[nid] = {
+		cc = cc,
+		ip = trim(tostring(ip or "")),
+		org = trim(tostring(org or "")),
+		inferred_cc = inf_cc or "",
+		mismatch = (inf_cc ~= nil and inf_cc ~= "" and inf_cc ~= cc) and true or false,
+		ai_restricted = AI_RESTRICTED_CODES[cc] == true,
+		ts = now,
+	}
+	local dkeys = {}
+	for k, v in pairs(det) do
+		if type(v) == "table" then dkeys[#dkeys + 1] = k else det[k] = nil end
+	end
+	if #dkeys > 1000 then
+		table.sort(dkeys, function(a, b) return (tonumber(det[a].ts) or 0) > (tonumber(det[b].ts) or 0) end)
+		for i = 1001, #dkeys do det[dkeys[i]] = nil end
+	end
+	local tmp_d = get_node_loc_detail_file() .. ".tmp." .. tostring(nixio.getpid() or "0")
+	local enc_d = jsonc.stringify(det)
+	if enc_d then
+		fs.writefile(tmp_d, enc_d)
+		os.rename(tmp_d, get_node_loc_detail_file())
+	end
+	return true
+end
+
+function parse_user_edited_set(val)
+	local set = {}
+	if type(val) == "table" then
+		for _, item in ipairs(val) do
+			for tok in tostring(item or ""):gmatch("[%w_%-]+") do
+				set[tok] = true
+			end
+		end
+	elseif type(val) == "string" and val ~= "" then
+		for tok in val:gmatch("[%w_%-]+") do
+			set[tok] = true
+		end
+	end
+	set.user_edited = nil
+	set.sub_orig = nil
+	set.add_mode = nil
+	return set
+end
+
+function format_user_edited_str(set_tbl)
+	if type(set_tbl) ~= "table" then return "" end
+	local arr = {}
+	for k, v in pairs(set_tbl) do
+		if v and type(k) == "string" and k ~= "" and k ~= "user_edited" and k ~= "sub_orig" and k ~= "add_mode" and k:sub(1, 1) ~= "." then
+			arr[#arr + 1] = k
+		end
+	end
+	table.sort(arr)
+	return table.concat(arr, " ")
 end

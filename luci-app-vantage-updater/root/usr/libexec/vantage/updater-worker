@@ -28,7 +28,7 @@ const MAX_DB_BYTES = 4194304;
 const MAX_WORLD_BYTES = 65536;
 const MAX_STATE = 65536;
 const MAX_QUERY_BYTES = 524288;
-const MAX_TARGETS = 32;
+const MAX_TARGETS = 42; // Six packages and six translations of each.
 const CHECK_TIMEOUT_MS = 120000;
 const UPGRADE_TIMEOUT_MS = 180000;
 const CHECK_MAX_AGE_S = 1800;
@@ -142,6 +142,12 @@ function clear_luci_cache() {
 	}
 }
 
+// An alphabetical prefix can omit the theme while including its translations.
+function checked_names(installed) {
+	let names = filter(keys(installed), n => updater.valid_pkg(n));
+	return length(names) <= MAX_TARGETS ? sort(names) : null;
+}
+
 function query_versions(mgr, installed, names) {
 	if (mgr == 'apk') {
 		let argv = [ APK, 'query', '--no-network', '--from', 'repositories', '--fields', 'name,version', '--format', 'json', '--' ];
@@ -163,10 +169,10 @@ function run_check(mgr, started) {
 	});
 
 	let installed = read_installed(mgr);
-	let names = slice(sort(filter(keys(installed), n => updater.valid_pkg(n))), 0, MAX_TARGETS);
+	let names = checked_names(installed);
 
-	if (!length(names)) {
-		append_log('No installed Vantage packages found.');
+	if (names == null || !length(names)) {
+		append_log(names == null ? 'Too many installed Vantage packages to check together.' : 'No installed Vantage packages found.');
 		write_state({
 			v: 1, status: 'failed', action: 'check', manager: mgr,
 			started_at: started, finished_at: time(), checked_at: null,
@@ -243,13 +249,14 @@ function run_upgrade(mgr, started) {
 	let avail = (type(prev?.available) == 'object') ? prev.available : {};
 
 	let installed = read_installed(mgr);
+	let names = checked_names(installed);
 	let diff = updater.diff_packages(installed, avail);
 	reset_log();
-	let valid = checked_at != null && checked_at <= now && now - checked_at <= CHECK_MAX_AGE_S &&
+	let valid = names != null && length(names) > 0 &&
+		checked_at != null && checked_at <= now && now - checked_at <= CHECK_MAX_AGE_S &&
 		prev.manager === mgr && prev.plan === updater.snapshot(diff);
 	// System Software can refresh the local index independently of Vantage.
 	if (valid) {
-		let names = slice(sort(filter(keys(installed), n => updater.valid_pkg(n))), 0, MAX_TARGETS);
 		let query = query_versions(mgr, installed, names);
 		valid = query.rc === 0 && prev.plan === updater.snapshot(updater.diff_packages(installed, query.available));
 	}

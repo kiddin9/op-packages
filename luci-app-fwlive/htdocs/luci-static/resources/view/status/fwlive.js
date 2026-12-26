@@ -1049,8 +1049,13 @@ return view.extend({
 		}
 	},
 
+	canChangeLogging() {
+		/* This view depends on the luci-app-fwlive ACL alone. */
+		return typeof L !== 'undefined' && L?.hasViewPermission?.() === true;
+	},
+
 	async runLoggingToggle(opts) {
-		if (this.loggingBusy || this.loggingStatusStale) return;
+		if (!this.canChangeLogging() || this.loggingBusy || this.loggingStatusStale) return;
 
 		/* Older recovery reads must not overwrite this toggle's later status. */
 		this.loggingStatusReadGeneration++;
@@ -1114,7 +1119,7 @@ return view.extend({
 
 	shouldShowLoggingConsent() {
 		const st = this.loggingStatus;
-		if (this.loggingStatusStale || !st || st.wan_log) return false;
+		if (!this.canChangeLogging() || this.loggingStatusStale || !st || st.wan_log) return false;
 		const blockers = st.blockers || [];
 		if (blockers.length) return false;
 		if (logging.consentDismissedPermanent()) return false;
@@ -1131,6 +1136,7 @@ return view.extend({
 
 	loggingState() {
 		return {
+			readOnly: !this.canChangeLogging(),
 			loggingStatus: this.loggingStatusStale ? null : this.loggingStatus,
 			loggingStatusStale: this.loggingStatusStale,
 			loggingBusy: this.loggingBusy,
@@ -1150,6 +1156,7 @@ return view.extend({
 		const candidates =
 			st && Array.isArray(st.wan_zone_candidates) ? st.wan_zone_candidates.join(',') : '';
 		return [
+			this.canChangeLogging() ? 'w' : 'r',
 			st ? (st.wan_log ? '1' : '0') : 'x',
 			st ? String(st.wan_log_limit || '') : '',
 			blockers,

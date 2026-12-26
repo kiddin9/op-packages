@@ -1,22 +1,40 @@
+# Core Relay, Package & Container Registries
 engage.cloudflareclient.com
 github.com
 ghcr.io
+docker.io
+registry-1.docker.io
+quay.io
+registry.k8s.io
 bing.com
-c.mi.com
 apple-relay.apple.com
+apple-relay.cloudflare.com
+apple-relay.fastly-edge.com
+cp4.cloudflare.com
 
-#google
+# Google & .google Services
 googleapis.cn
 googleapis.com
 google.com.tw
 google.com.hk
 gstatic.com
+gemini.google
+notebooklm.google
 deepmind.google
+labs.google
+ai.google.dev
 xn--ngstr-lra8j.com
 
-#AI & Developer Services (Region-Restricted / Static Assets Missing from GFWList)
+# AI & Developer Services (Region-Restricted / Static Assets Missing from GFWList)
 oaistatic.com
 oaiusercontent.com
+claude.ai
+anthropic.com
+claudeusercontent.com
+grok.com
+x.ai
+perplexity.ai
+pplx.ai
 cursor.sh
 cursor.com
 windsurf.com
@@ -26,25 +44,21 @@ openrouter.ai
 together.ai
 replicate.com
 huggingface.co
+hf.co
 civitai.com
 
-#Streaming & Social Media CDNs
+# Streaming & Social Media CDNs
 bamgrid.com
 scdn.co
 byteoversea.com
 ibytedtos.com
 discord.media
 
-#DNS-Leak
+# DNS & IP Leak Test
 dnsleaktest.com
 dnsleak.com
-expressvpn.com
-nordvpn.com
-surfshark.com
 ipleak.net
-perfect-privacy.com
 browserleaks.com
 browserleaks.org
-vpnunlimited.com
 whoer.net
 whrq.net

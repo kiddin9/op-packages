@@ -247,6 +247,9 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				<label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
 					<input id="pw_dr_fakedns" type="checkbox" /> <span style="color:#FF8C00;font-weight:600;">FakeDNS</span>
 				</label>
+				<label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;" title="<%:Match traffic NOT hitting the conditions above (Sing-Box only).%>">
+					<input id="pw_dr_invert" type="checkbox" /> <span><%:Invert%></span>
+				</label>
 				<label id="pw_dr_top_wrap" style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
 					<input id="pw_dr_place_top" type="checkbox" /> <span><%:Place at Top Priority%></span>
 				</label>
@@ -565,6 +568,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				document.getElementById("pw_dr_remarks").value = r.remarks || "";
 				document.getElementById("pw_dr_enabled").checked = (r.enabled !== "0");
 				document.getElementById("pw_dr_fakedns").checked = (r.fakedns === "1");
+				document.getElementById("pw_dr_invert").checked = (r.invert === "1");
 				document.getElementById("pw_dr_auto_kw").value = r.auto_keyword || "";
 				document.getElementById("pw_dr_domains").value = r.domains || "";
 				document.getElementById("pw_dr_ips").value = r.ip_cidrs || "";
@@ -601,6 +605,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				auto_keyword: (document.getElementById("pw_dr_auto_kw").value || "").trim(),
 				enabled: document.getElementById("pw_dr_enabled").checked ? "1" : "0",
 				fakedns: document.getElementById("pw_dr_fakedns").checked ? "1" : "0",
+				invert: document.getElementById("pw_dr_invert").checked ? "1" : "0",
 				place_top: document.getElementById("pw_dr_place_top").checked,
 				rule_sets: Array.from(drSelectedRs),
 				rule_set_urls: document.getElementById("pw_dr_rs_urls").value || "",
@@ -629,8 +634,17 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 						return;
 					}
 					syncLuciUnsavedIndicator(res);
+					if (res.reloaded && res.reload_mode) {
+						try {
+							sessionStorage.setItem("kwall_apply_toast", JSON.stringify({
+								mode: res.reload_mode,
+								ts: Date.now()
+							}));
+						} catch (e) {}
+					}
 					window.pwCloseShuntDrawer();
-					window.location.reload();
+					if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rules");
+					else window.location.reload();
 				})
 				.catch(function() {
 					if (btn) btn.disabled = false;
@@ -650,8 +664,17 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 					.then(function(res) {
 						if (res && res.ok) {
 							syncLuciUnsavedIndicator(res);
+							if (res.reloaded && res.reload_mode) {
+								try {
+									sessionStorage.setItem("kwall_apply_toast", JSON.stringify({
+										mode: res.reload_mode,
+										ts: Date.now()
+									}));
+								} catch (e) {}
+							}
 							window.pwCloseShuntDrawer();
-							window.location.reload();
+							if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("rules");
+							else window.location.reload();
 						}
 					});
 			};

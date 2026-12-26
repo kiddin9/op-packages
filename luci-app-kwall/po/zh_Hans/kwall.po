@@ -4897,4 +4897,284 @@ msgstr "或直接拖入 Clash YAML / Sing-Box JSON 文件"
 msgid "supports clash:// & sing-box:// links"
 msgstr "支持 clash:// 与 sing-box:// 一键导入链接"
 
+msgid "Core Native (%d entries active)"
+msgstr "核心原生接管（已生效 %d 条）"
 
+msgid "Recommended. Let Sing-Box handle all traffic, DNS, and Custom Rule Lists centrally without running ChinaDNS-NG. Uncheck for Hybrid Mode (fronting Simple Shunt with ChinaDNS-NG and Basic Settings routing preset)."
+msgstr "推荐开启。由 Sing-Box 统一原生接管流量、DNS 与自定义分流列表（无需运行 ChinaDNS-NG）；取消勾选则切换为混合兼容模式（前置叠加 ChinaDNS-NG 与基础设置分流预设）。"
+
+msgid "Restore Default Lists"
+msgstr "恢复默认列表"
+
+msgid "Restore all Custom Rule Lists to the built-in recommended defaults? Your added custom entries will be reset."
+msgstr "确定将自定义分流列表全部恢复为内置推荐默认值吗？您新增的自定义条目将被重置。"
+
+msgid "Priority Order: Block > Direct > Proxy (specific subdomains automatically override broader parent domains; active across both Simple Shunt and normal nodes)."
+msgstr "匹配优先级：屏蔽列表 > 直连列表 > 代理列表（更具体的子域名自动优先于宽泛父域名；简洁分流与普通节点模式均全局生效）。"
+
+msgid "Duplicate entries across lists (higher-priority list wins):"
+msgstr "检测到跨列表重复条目（按优先级高者生效）："
+
+msgid "GeoIP tags are not supported in IP/CIDR lists; use Shunt Rules for GeoIP rule sets."
+msgstr "IP / 网段列表不支持 geoip: 标签，请在「分流规则」中选择 GeoIP 规则集。"
+
+msgid "One domain per line (supports inline # comments, full:, keyword:, regexp:, and geosite: tags). Matched traffic always connects directly."
+msgstr "每行一个域名（支持行内 # 注释、full:、keyword:、regexp: 与 geosite: 标签），匹配到的流量始终直连不走代理。"
+
+msgid "One domain per line (supports inline # comments, full:, keyword:, regexp:, and geosite: tags). Matched traffic is routed via proxy."
+msgstr "每行一个域名（支持行内 # 注释、full:、keyword:、regexp: 与 geosite: 标签），匹配到的流量走代理访问。"
+
+msgid "One domain per line (supports inline # comments, full:, keyword:, regexp:, and geosite: tags). Matched requests are rejected immediately."
+msgstr "每行一个域名（支持行内 # 注释、full:、keyword:、regexp: 与 geosite: 标签），匹配到的请求将被直接阻断。"
+
+msgid "One IPv4/IPv6 address or CIDR per line (supports inline # comments). Matched destination IPs bypass proxy."
+msgstr "每行一个 IPv4/IPv6 地址或 CIDR 网段（支持行内 # 注释），匹配到的目标 IP 直接放行不走代理。"
+
+msgid "One IPv4/IPv6 address or CIDR per line (supports inline # comments). Matched destination IPs are dropped."
+msgstr "每行一个 IPv4/IPv6 地址或 CIDR 网段（支持行内 # 注释），匹配到的目标 IP 将被直接丢弃阻断。"
+
+msgid "Confirm"
+msgstr "确认"
+
+msgid "Flush DNS & FakeIP"
+msgstr "刷新 DNS / FakeIP"
+
+msgid "DNS, FakeIP & dynamic routing caches flushed instantly."
+msgstr "DNS、FakeIP 与动态分流缓存已即时刷新。"
+
+msgid "DNS & FakeIP cache clear queued; reloading service..."
+msgstr "已提交清理 DNS 与 FakeIP 缓存，服务正在重载..."
+
+msgid "Search / locate entries across lists..."
+msgstr "搜索定位列表条目..."
+
+msgid "Format & Deduplicate"
+msgstr "整理与去重"
+
+msgid "Formatted & deduplicated custom rule lists (%d duplicate or blank lines cleaned)."
+msgstr "已自动整理并去重自定义分流列表（清理 %d 处重复或空行）。"
+
+msgid "All custom rule lists are already clean and deduplicated."
+msgstr "所有自定义分流列表均已整洁无重复。"
+
+msgid "Zero-drop hot-switched"
+msgstr "零断流热切换已生效"
+
+msgid "Fast core hot-reloaded (zero firewall interruption, DNS/FakeIP refreshed)"
+msgstr "核心极速热重载已完成（防火墙零中断，DNS/FakeIP 缓存已刷新）"
+
+msgid "Configuration applied & service reloaded"
+msgstr "配置已应用并完成服务重载"
+
+msgid "Fast Hot-Reloaded"
+msgstr "极速热重载生效"
+
+msgid "AI site routed via restricted region (%s) — account ban / 403 risk"
+msgstr "AI 站点经受限地区（%s）出站，存在封号或 403 风险"
+
+msgid "Actual Matched Rule → Outbound"
+msgstr "实际命中规则 → 出口"
+
+msgid "All 7 domestic, global & AI routes match expected shunt directions"
+msgstr "全部 7 项国内外及 AI 代表站实际分流方向均符合预期"
+
+msgid "Bind MAC"
+msgstr "改绑 MAC"
+
+msgid "Blocked by Blackhole rule"
+msgstr "已被黑洞规则拦截"
+
+msgid "Cached test result"
+msgstr "缓存测速结果"
+
+msgid "Click to retest"
+msgstr "点击重新测速"
+
+msgid "Core Crashed Repeatedly · Emergency Direct Network Restored"
+msgstr "核心连续异常崩溃 · 已自动恢复直连网络防断网"
+
+msgid "Custom Rule Lines"
+msgstr "自定义规则行数"
+
+msgid "DNS Failed"
+msgstr "DNS 解析失败"
+
+msgid "Detected & evicted %d mislabeled restricted-exit node(s) from AI pool!"
+msgstr "已检出并从 AI 防封池自动剔除 %d 个伪外区/送中出口节点！"
+
+msgid "Direction differs from scenario expectation"
+msgstr "实际分流方向与当前场景预期不符"
+
+msgid "Domestic"
+msgstr "国内"
+
+msgid "Domestic site routed via Proxy (slows speed & consumes quota)"
+msgstr "国内站点误走代理（拖慢网速且消耗订阅流量）"
+
+msgid "Dynamic IP"
+msgstr "动态 IP"
+
+msgid "Exit"
+msgstr "实测"
+
+msgid "Expected Proxy but routed via Direct Connection"
+msgstr "预期走代理但实际走了直连"
+
+msgid "Failed to measure exit region (node unreachable or timed out)."
+msgstr "实测节点出口地区失败（节点不可达或连接超时）。"
+
+msgid "Filter domain / device / -exclude..."
+msgstr "筛选域名 / 设备 / -排除词..."
+
+msgid "Flush DNS & Recheck"
+msgstr "刷新 DNS 缓存并复检"
+
+msgid "Global"
+msgstr "国际"
+
+msgid "Group Repeats"
+msgstr "合并重复"
+
+msgid "Group repeated connections with identical device, target, and outbound into ×N"
+msgstr "将同一设备、目标与出口的连续重复连接折叠显示为 ×N"
+
+msgid "KWall automatically bypassed DNS and firewall hijacking after 10 consecutive core crashes so LAN internet stays online. Check logs and click 'Restart Service' to resume proxy."
+msgstr "核心连续 10 次崩溃后 KWall 已自动旁路 DNS 与透明防火墙劫持，确保局域网基础直连不断网。请排查日志后点击「重启服务」恢复代理。"
+
+msgid "Live path differs from static rule deduction (stale DNS / FakeIP cache)"
+msgstr "实际连接路径与静态规则推演不一致（存在旧连接或 DNS/FakeIP 缓存）"
+
+msgid "Local edits locked"
+msgstr "本地修改已锁定"
+
+msgid "Local edits locked across subscription updates"
+msgstr "已锁定本地手改字段（订阅更新不覆盖）"
+
+msgid "Local proxy listener is not ready yet. Wait a moment or check service status."
+msgstr "本地代理监听端口尚未就绪，请稍候再试或检查服务状态。"
+
+msgid "Locked"
+msgstr "已锁定"
+
+msgid "Matches expected route"
+msgstr "符合预期分流"
+
+msgid "Measured exit region differs from node remark"
+msgstr "实测落地出口地区与节点备注不一致"
+
+msgid "Modified fields on this subscription node are automatically protected across future subscription updates"
+msgstr "该订阅节点已修改的参数将在后续订阅更新中自动保留，不会被远端配置覆盖"
+
+msgid "No eligible candidate nodes to verify."
+msgstr "当前没有可校验的候选节点。"
+
+msgid "Nodes with identical protocol, address, port, credentials, and TLS/transport parameters are grouped below. Subscription nodes are kept first so provider updates continue seamlessly, a local safety snapshot is saved automatically, and all shunt/group references are migrated."
+msgstr "以下分组中的节点具有完全相同的协议、地址、端口、凭据及 TLS/传输层参数。系统将优先保留订阅节点以继续跟随机场更新，自动创建本地安全快照，并无感迁移所有分流与策略组引用。"
+
+msgid "Outbound unreachable"
+msgstr "代理出站不可达"
+
+msgid "Overseas site leaked via Direct Connection and failed"
+msgstr "海外站点漏出直连导致连接失败"
+
+msgid "Passed"
+msgstr "符合预期"
+
+msgid "Pinned Outbound Node Disappeared"
+msgstr "绑定的指定节点已下线"
+
+msgid "Pre-Dedup"
+msgstr "去重前自动快照"
+
+msgid "Preview Diff vs Current"
+msgstr "恢复变更预览（对比当前配置）"
+
+msgid "Probes real exit IPs of top AI pool candidates and automatically evicts mislabeled HK/CN nodes"
+msgstr "实测 AI 池候选节点的真实落地出口，自动识别并剔除备注造假的港/澳/中等受限节点"
+
+msgid "Probing 7 representative domestic, global & AI endpoints through live proxy and verifying actual vs predicted shunt routes..."
+msgstr "正在通过实时代理并发探测 7 个国内外与 AI 代表站点，并交叉校验实际路径与静态分流推演..."
+
+msgid "Protected across updates"
+msgstr "订阅更新自动保留"
+
+msgid "Public Redacted Export (strip node passwords, keys & subscription URLs for safe sharing)"
+msgstr "公开脱敏导出（自动剥离节点密码、密钥与订阅链接，可安全发帖排障）"
+
+msgid "Reachability & Latency"
+msgstr "连通性与延迟"
+
+msgid "Recheck"
+msgstr "重新自检"
+
+msgid "Redacted Backup"
+msgstr "脱敏备份包"
+
+msgid "Refused"
+msgstr "拒绝连接"
+
+msgid "Reset / EOF"
+msgstr "连接重置"
+
+msgid "Reset to Subscription Default"
+msgstr "恢复订阅默认参数"
+
+msgid "Restored subscription default parameters."
+msgstr "已恢复订阅默认节点参数。"
+
+msgid "Route Warnings"
+msgstr "分流异常"
+
+msgid "Shunt Channels"
+msgstr "分流通道"
+
+msgid "Shunt Matrix Check"
+msgstr "分流矩阵自检"
+
+msgid "Shunt Matrix Check failed"
+msgstr "分流矩阵自检失败"
+
+msgid "Static prediction"
+msgstr "静态推演预期"
+
+msgid "Supports multiple space-separated words, 'exact phrases', and -word to exclude noise"
+msgstr "支持空格分隔多关键词、'精确短语' 以及 -排除词（如 -udp -apple）滤除背景噪音"
+
+msgid "TLS Failed"
+msgstr "TLS 握手失败"
+
+msgid "Target Site"
+msgstr "目标站点"
+
+msgid "The following shunt channel(s) reference a node removed by subscription update and have temporarily fallen back to default; please reselect a target node:"
+msgstr "以下分流通道绑定的节点已在订阅更新中下线（当前已临时回退至默认出站），请重新选择目标节点："
+
+msgid "This archive is a redacted export (passwords & subscription URLs were stripped). Restore Shunt/DNS rules only, or choose Merge mode."
+msgstr "该备份为脱敏导出包（节点密码与订阅链接已剥离），建议仅勾选恢复「分流与设备规则 / DNS 设置」或使用合并模式。"
+
+msgid "This policy matches a non-static DHCP IPv4 address and may drift after lease renewal. Bind by MAC or add a Static DHCP Lease."
+msgstr "该策略按非静态 DHCP 动态 IP 匹配，租约变更后可能漂移串台；建议一键改绑 MAC 或添加静态 DHCP 租约。"
+
+msgid "Turn on KWall main switch first before running live Shunt Matrix Check."
+msgstr "请先开启 KWall 主开关，再运行实时分流矩阵自检。"
+
+msgid "Turn on KWall main switch first to check streaming & AI unlock status."
+msgstr "请先开启 KWall 主开关，再执行流媒体与 AI 解锁检测。"
+
+msgid "Verdict & Quick Fix"
+msgstr "诊断结论与一键修复"
+
+msgid "Verification failed"
+msgstr "出口校验失败"
+
+msgid "Verified %d AI candidate node(s): all exits are clean supported regions."
+msgstr "已实测校验 %d 个 AI 候选节点：所有落地出口均为纯净支持地区。"
+
+msgid "Verify AI Pool Exits"
+msgstr "校验 AI 池真实出口"
+
+msgid "Verifying real exit regions..."
+msgstr "正在实测出口地区..."
+
+msgid "unchanged"
+msgstr "保持不变"

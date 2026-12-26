@@ -118,7 +118,6 @@ local function set_node()
 		if config == "default_node" then
 			uci_del(type, "default_node_auto")
 		end
-		uci_set("@global[0]", "flush_set", "1")
 	end
 	if enable_global == "1" then
 		uci_set("@global[0]", "enabled", "1")
@@ -689,7 +688,6 @@ local function select_first_usable_global_node(prefer_groups)
 	if best_norm then
 		if cur_nid ~= best_norm[".name"] then
 			uci_set("@global[0]", "node", best_norm[".name"])
-			uci_set("@global[0]", "flush_set", "1")
 		end
 		api.arm_quickstart_calibration(best_norm[".name"])
 		ensure_normal_dns_mode()
@@ -927,6 +925,9 @@ local function node_overview_data()
 		if type(sk_tbl) == "table" then skipped_map = sk_tbl end
 	end
 
+	local delays_cache = api.read_delays_cache()
+	local loc_detail = api.read_node_loc_detail_cache()
+	local locked_nodes = {}
 	local group_stats = {}
 	local proto_counts = {}
 	local total_normal = 0
@@ -955,6 +956,23 @@ local function node_overview_data()
 						gs.best_rtt = ms
 						gs.best_remark = nd.remarks or nd[".name"]
 					end
+				end
+			end
+			if nd.add_mode == "2" and nd.user_edited and nd.user_edited ~= "" then
+				locked_nodes[nd[".name"]] = nd.user_edited
+			end
+			local drec = delays_cache[nd[".name"]]
+			if not rec and drec then
+				if drec.code == "ok" and tonumber(drec.ms) and tonumber(drec.ms) > 0 then
+					local ms = tonumber(drec.ms)
+					gs.tested_ok = gs.tested_ok + 1
+					total_tested_ok = total_tested_ok + 1
+					if gs.best_rtt == 0 or ms < gs.best_rtt then
+						gs.best_rtt = ms
+						gs.best_remark = nd.remarks or nd[".name"]
+					end
+				elseif drec.code and drec.code ~= "ok" then
+					gs.failed = gs.failed + 1
 				end
 			end
 			local p_lbl = (proto ~= "" and proto:upper()) or (nd.type or "OTHER"):upper()
@@ -1045,6 +1063,10 @@ local function node_overview_data()
 		subscriptions = subs,
 		pools = pools,
 		protocols = proto_counts,
+		delays_cache = delays_cache,
+		loc_detail = loc_detail,
+		locked_nodes = locked_nodes,
+		server_now = os.time() or 0,
 	})
 end
 
@@ -1126,6 +1148,7 @@ local DUP_IGNORE_KEYS = {
 	[".name"] = true, [".type"] = true, [".index"] = true, [".anonymous"] = true,
 	remarks = true, group = true, add_mode = true, add_from = true,
 	ping = true, tcping = true, urltest = true,
+	user_edited = true, sub_orig = true,
 }
 
 local function calc_node_conn_fingerprint(n)
@@ -1220,9 +1243,17 @@ local function scan_duplicate_node_sets()
 
 	local function rank_node(n)
 		local nid = n[".name"]
-		if refs[nid] then return 0 end
-		if tostring(n.add_mode or "0") ~= "2" then return 1 end
-		return 2
+		local is_sub = (tostring(n.add_mode or "0") == "2")
+		local has_lock = (n.user_edited and n.user_edited ~= "") and true or false
+		-- Prefer active subscription nodes over manual copies (Linker duplines philosophy)
+		-- so provider updates continue seamlessly without re-spawning duplicates, while rebinding all refs
+		if is_sub then
+			if refs[nid] then return 0 end
+			if has_lock then return 1 end
+			return 2
+		end
+		if refs[nid] then return 3 end
+		return 4
 	end
 
 	local sets = {}
@@ -1280,6 +1311,9 @@ local function delete_dup_nodes()
 		http_write_json({ ok = true, removed = 0 })
 		return
 	end
+	pcall(function()
+		require("luci.kwall.ctrl_maintain").save_auto_snapshot("pre_dedup", false)
+	end)
 	local remap = {}
 	for _, s in ipairs(sets) do
 		for _, d in ipairs(s.drop) do
@@ -1357,9 +1391,6 @@ local function delete_dup_nodes()
 		end
 	end
 
-	if any_ref_remapped then
-		uci_set("@global[0]", "flush_set", "1")
-	end
 	local rem_changes = persist_uci_without_procd_reload()
 	local reloaded = any_ref_remapped and trigger_background_service_reload() or false
 	http_write_json({
@@ -2070,7 +2101,14 @@ local function delete_subscribe_quick()
 	if del_nodes and rmk ~= "" then
 		local to_del_map = {}
 		uci_foreach("nodes", function(nd)
-			if nd.group and nd.group:lower() == rmk:lower() then
+			local eff_grp = nd.group
+			if nd.sub_orig and nd.sub_orig ~= "" then
+				local ok_o, orig_o = pcall(jsonParse, nd.sub_orig)
+				if ok_o and type(orig_o) == "table" and type(orig_o.group) == "string" and orig_o.group ~= "" and orig_o.group ~= "__nil__" then
+					eff_grp = orig_o.group
+				end
+			end
+			if eff_grp and eff_grp:lower() == rmk:lower() then
 				to_del_map[nd[".name"]] = true
 			end
 		end)
@@ -2104,11 +2142,14 @@ local function save_node_quick()
 
 	local proto = tostring(sec.protocol or "")
 	local is_virtual = (proto:find("^_") ~= nil)
+	local old_rmk = tostring(sec.remarks or "")
+	local old_grp = tostring(sec.group or "")
 	local old_addr = tostring(sec.address or "")
 	local old_port = tostring(sec.port or "")
 	local old_cp = tostring(sec.chain_proxy or "")
 	local old_pre = tostring(sec.preproxy_node or "")
 	local old_to = tostring(sec.to_node or "")
+	local is_sub_node = (tostring(sec.add_mode or "0") == "2")
 
 	uci_set(id, "remarks", remarks)
 	if group ~= "" then
@@ -2170,6 +2211,37 @@ local function save_node_quick()
 		or tostring(new_sec.to_node or "") ~= old_to
 	)
 
+	local locked_str = tostring(new_sec.user_edited or "")
+	if is_sub_node and not is_virtual then
+		local locked = api.parse_user_edited_set(sec.user_edited)
+		local orig = (sec.sub_orig and jsonParse(sec.sub_orig)) or {}
+		if type(orig) ~= "table" then orig = {} end
+		local lock_dirty = false
+		local function check_track(field, old_v, new_v)
+			if tostring(old_v or "") ~= tostring(new_v or "") then
+				if orig[field] == nil then
+					orig[field] = (old_v ~= nil and old_v ~= "") and old_v or "__nil__"
+				end
+				locked[field] = true
+				lock_dirty = true
+			end
+		end
+		check_track("remarks", old_rmk, new_sec.remarks)
+		check_track("group", old_grp, new_sec.group)
+		check_track("address", old_addr, new_sec.address)
+		check_track("port", old_port, new_sec.port)
+		check_track("chain_proxy", old_cp, new_sec.chain_proxy)
+		check_track("preproxy_node", old_pre, new_sec.preproxy_node)
+		check_track("to_node", old_to, new_sec.to_node)
+		if lock_dirty then
+			locked_str = api.format_user_edited_str(locked)
+			if locked_str ~= "" then
+				uci_set(id, "user_edited", locked_str)
+				uci_set(id, "sub_orig", jsonStringify(orig))
+			end
+		end
+	end
+
 	local changes_cnt = persist_uci_without_procd_reload()
 
 	-- Reload active service only when connection parameters actually changed on an active node
@@ -2210,8 +2282,194 @@ local function save_node_quick()
 		id = id,
 		remarks = remarks,
 		group = (group ~= "") and group or "default",
+		user_edited = locked_str,
 		reloading = in_use,
 		uci_changes_count = changes_cnt,
+	})
+end
+
+local function reset_node_overrides()
+	local id = api.trim(http.formvalue("id") or "")
+	local sec = (id ~= "" and id:match("^[%w_%-]+$")) and uci_get(id) or nil
+	if not sec or sec[".type"] ~= "nodes" then
+		http_write_json({ ok = false, message = i18n.translate("Node does not exist.") })
+		return
+	end
+	local orig = (sec.sub_orig and jsonParse(sec.sub_orig)) or nil
+	local restored_cnt = 0
+	if type(orig) == "table" then
+		for k, v in pairs(orig) do
+			if type(k) == "string" and k ~= "" and k:sub(1, 1) ~= "." and k ~= "user_edited" and k ~= "sub_orig" then
+				if v == "__nil__" then
+					uci:delete(c_config, id, k)
+				else
+					uci_set(id, k, v)
+				end
+				restored_cnt = restored_cnt + 1
+			end
+		end
+	end
+	uci:delete(c_config, id, "user_edited")
+	uci:delete(c_config, id, "sub_orig")
+	local changes_cnt = persist_uci_without_procd_reload()
+	local reloaded = trigger_background_service_reload()
+	local after_sec = uci_get(id) or {}
+	http_write_json({
+		ok = true,
+		restored = restored_cnt,
+		remarks = after_sec.remarks or id,
+		reloaded = reloaded,
+		uci_changes_count = changes_cnt,
+	})
+end
+
+local function probe_single_node_exit_geo(nid, test_opts)
+	local sec = (nid ~= "" and nid:match("^[%w_%-]+$")) and uci_get(nid) or nil
+	if not sec or sec[".type"] ~= "nodes" or (sec.protocol and sec.protocol:find("^_")) then
+		return { ok = false, id = nid, message = i18n.translate("Node does not exist.") }
+	end
+	if test_opts and test_opts.mock_probe_fn then
+		local mock_res = test_opts.mock_probe_fn(nid, sec)
+		if mock_res and mock_res.cc then
+			api.write_node_loc_cache(nid, mock_res.cc, mock_res.ip, mock_res.org)
+			local det = api.read_node_loc_detail_cache()[nid] or {}
+			return {
+				ok = true,
+				id = nid,
+				remarks = sec.remarks or nid,
+				cc = det.cc or mock_res.cc,
+				ip = det.ip or mock_res.ip or "",
+				org = det.org or mock_res.org or "",
+				inferred_cc = det.inferred_cc or "",
+				mismatch = det.mismatch == true,
+				ai_restricted = det.ai_restricted == true,
+			}
+		end
+		return { ok = false, id = nid, remarks = sec.remarks or nid, message = (mock_res and mock_res.message) or i18n.translate("Unreachable") }
+	end
+
+	-- Spin up isolated local socks instance on an ephemeral port to query real exit geo (3-tier fallback: ipinfo -> ip.sb -> cloudflare trace)
+	local tmp_port = api.get_new_port and api.get_new_port() or tostring(49200 + (os.time() % 500))
+	local flag = "geo_vfy_" .. nid .. "_" .. tostring(nixio.getpid() or "0")
+	local cfg_file = flag .. ".json"
+	local rc = luci.sys.call(string.format(
+		"NO_REC_PROCESS=1 /usr/share/kwall/app.sh run_socks flag=%s node=%s bind=127.0.0.1 socks_port=%s config_file=%s >/dev/null 2>&1",
+		util.shellquote(flag), util.shellquote(nid), util.shellquote(tostring(tmp_port)), util.shellquote(cfg_file)
+	))
+	local socks_u = util.shellquote("socks5h://127.0.0.1:" .. tostring(tmp_port))
+	-- Wait up to ~2.2s for temporary socks listener
+	for _ = 1, 11 do
+		if luci.sys.call("busybox netstat -tuln 2>/dev/null | grep -q ':" .. tostring(tmp_port) .. " '") == 0 then
+			break
+		end
+		pcall(function() nixio.nanosleep(0, 200000000) end)
+	end
+
+	local cc, ip_val, org_val = "", "", ""
+	-- Tier 1: ipinfo.io/json
+	local raw1 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://ipinfo.io/json" 2>/dev/null') or ""
+	if raw1 ~= "" then
+		local j1 = jsonParse(raw1)
+		if type(j1) == "table" and type(j1.country) == "string" and #j1.country == 2 then
+			cc = j1.country:upper()
+			ip_val = tostring(j1.ip or "")
+			org_val = tostring(j1.org or "")
+		end
+	end
+	-- Tier 2: api.ip.sb/geoip
+	if cc == "" then
+		local raw2 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://api.ip.sb/geoip" 2>/dev/null') or ""
+		if raw2 ~= "" then
+			local j2 = jsonParse(raw2)
+			if type(j2) == "table" and type(j2.country_code) == "string" and #j2.country_code == 2 then
+				cc = j2.country_code:upper()
+				ip_val = tostring(j2.ip or "")
+				org_val = tostring(j2.organization or j2.isp or "")
+			end
+		end
+	end
+	-- Tier 3: cloudflare cdn-cgi/trace
+	if cc == "" then
+		local raw3 = luci.sys.exec('/usr/bin/curl --connect-timeout 3 --max-time 5 -fsSL -A "Mozilla/5.0" -x ' .. socks_u .. ' "https://www.cloudflare.com/cdn-cgi/trace" 2>/dev/null') or ""
+		if raw3 ~= "" then
+			for ln in raw3:gmatch("[^\r\n]+") do
+				local k, v = ln:match("^([%w_]+)=(.+)$")
+				if k == "loc" and #v == 2 then cc = v:upper()
+				elseif k == "ip" then ip_val = v end
+			end
+		end
+	end
+
+	luci.sys.call(string.format(
+		"busybox pgrep -af %s | awk '!/ctrl_nodes/ {print $1}' | xargs -r kill -9 >/dev/null 2>&1; rm -f %s/%s* 2>/dev/null",
+		util.shellquote(api.TMP_PATH .. "/" .. flag), util.shellquote(api.TMP_PATH), flag
+	))
+
+	if rc ~= 0 or cc == "" then
+		return { ok = false, id = nid, remarks = sec.remarks or nid, message = i18n.translate("Failed to measure exit region (node unreachable or timed out).") }
+	end
+
+	api.write_node_loc_cache(nid, cc, ip_val, org_val)
+	local det = api.read_node_loc_detail_cache()[nid] or {}
+	return {
+		ok = true,
+		id = nid,
+		remarks = sec.remarks or nid,
+		cc = cc,
+		ip = ip_val,
+		org = org_val,
+		inferred_cc = det.inferred_cc or "",
+		mismatch = det.mismatch == true,
+		ai_restricted = det.ai_restricted == true,
+	}
+end
+
+local function verify_node_region(test_opts)
+	local scope = api.trim((test_opts and test_opts.scope) or http.formvalue("scope") or "")
+	local single_id = api.trim((test_opts and test_opts.id) or http.formvalue("id") or "")
+	local target_ids = {}
+
+	if scope == "ai_pool" then
+		local cands = api.get_ai_sticky_candidates(6, "sing-box")
+		for _, cid in ipairs(cands or {}) do
+			target_ids[#target_ids + 1] = cid
+		end
+	elseif single_id ~= "" then
+		target_ids[1] = single_id
+	end
+
+	if #target_ids == 0 then
+		http_write_json({ ok = false, message = i18n.translate("No eligible candidate nodes to verify.") })
+		return
+	end
+
+	local results = {}
+	local restricted_evicted = 0
+	local mismatch_cnt = 0
+	for _, tid in ipairs(target_ids) do
+		local r = probe_single_node_exit_geo(tid, test_opts)
+		results[#results + 1] = r
+		if r.ok then
+			if r.mismatch then mismatch_cnt = mismatch_cnt + 1 end
+			if r.ai_restricted then restricted_evicted = restricted_evicted + 1 end
+		end
+	end
+
+	local reloaded = false
+	if restricted_evicted > 0 and uci_get("@global[0]", "enabled") == "1" and not (test_opts and test_opts.skip_reload) then
+		local g_nid = uci_get("@global[0]", "node") or ""
+		if g_nid ~= "" and uci_get(g_nid, "protocol") == "_shunt" then
+			reloaded = trigger_background_service_reload()
+		end
+	end
+
+	http_write_json({
+		ok = true,
+		checked_count = #results,
+		mismatch_count = mismatch_cnt,
+		evicted_ai_restricted = restricted_evicted,
+		reloaded = reloaded,
+		results = results,
 	})
 end
 
@@ -2241,5 +2499,7 @@ M.test_chain_proxy = test_chain_proxy
 M.save_subscribe_quick = save_subscribe_quick
 M.delete_subscribe_quick = delete_subscribe_quick
 M.save_node_quick = save_node_quick
+M.reset_node_overrides = reset_node_overrides
+M.verify_node_region = verify_node_region
 
 return M

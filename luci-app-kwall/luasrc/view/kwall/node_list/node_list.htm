@@ -895,7 +895,13 @@ tr.pw-row-hidden {
 				let text = "<%:Error%>";
 				if (x && x.status == 200 && result) {
 					if (result.use_time == null || String(result.use_time).trim() == "") {
-						text = result.http_code >= 400 ? "HTTP " + result.http_code : "<%:Timeout%>";
+						text = result.error_label || (result.http_code >= 400 ? ("HTTP " + result.http_code) : "<%:Timeout%>");
+						if (result.error_raw) {
+							dom.title = text + " — " + result.error_raw;
+						}
+						if (window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.delays) {
+							window._pwNodeOverviewMeta.delays[cbi_id] = { code: result.error_code || "failed", label: text, raw: result.error_raw || "", ts: result.tested_at || Math.floor(Date.now() / 1000) };
+						}
 					} else {
 						let use_time = parseInt(result.use_time);
 						if (use_time < 1000)
@@ -908,9 +914,13 @@ tr.pw-row-hidden {
 						} else if (result.unified_delay) {
 							dom.title += "\n<%:Unified Delay (RTT without handshake)%>";
 						}
+						if (window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.delays) {
+							window._pwNodeOverviewMeta.delays[cbi_id] = { ms: use_time, code: "ok", ts: result.tested_at || Math.floor(Date.now() / 1000) };
+						}
 					}
 				}
 				pwSetLatencyPill(dom, text, state);
+				dom.style.opacity = "";
 				dom.dataset.busy = "0";
 				if (typeof onDone === "function") onDone();
 			}
@@ -1721,7 +1731,7 @@ tr.pw-row-hidden {
 					btn.value = "<%:Merge & Remove Duplicates%>" + " (" + res.drop_count + ")";
 				}
 				let html = '<div style="font-size:12.5px;margin-bottom:8px;opacity:0.86;">'
-					+ '<%:Nodes with identical protocol, address, port, credentials, and TLS/transport parameters are grouped below. Active or manual nodes are kept first, and all shunt/group references are rebound automatically.%>'
+					+ '<%:Nodes with identical protocol, address, port, credentials, and TLS/transport parameters are grouped below. Subscription nodes are kept first so provider updates continue seamlessly, a local safety snapshot is saved automatically, and all shunt/group references are migrated.%>'
 					+ '</div><div style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">';
 				res.sets.forEach(function(s) {
 					const drops = (s.drop || []).map(function(d) {
@@ -2097,6 +2107,68 @@ tr.pw-row-hidden {
 				return node_tr_html;
 			}
 
+			window.pwHydrateNodeMetaBadges = function(scopeRoot) {
+				var meta = window._pwNodeOverviewMeta;
+				if (!meta) return;
+				var root = scopeRoot || document.getElementById("cbi-<%=appname%>-nodes");
+				if (!root) return;
+				var nowSec = meta.now || Math.floor(Date.now() / 1000);
+				var rows = root.querySelectorAll("tr.cbi-section-table-row");
+				for (var i = 0; i < rows.length; i++) {
+					var row = rows[i];
+					var nid = (row.id || "").replace("cbi-<%=appname%>-", "");
+					if (!nid) continue;
+					var drec = meta.delays && meta.delays[nid];
+					if (drec) {
+						var uLink = row.querySelector("td.pw-urltest a.pw-lat-link");
+						if (uLink && uLink.dataset.busy !== "1" && uLink.textContent.trim() === "<%:Test%>") {
+							var ageSec = Math.max(0, nowSec - (Number(drec.ts) || 0));
+							var isStale = ageSec > 21600;
+							var ageTxt = window.pwFmtRelAge ? window.pwFmtRelAge(drec.ts, nowSec) : "";
+							if (drec.code === "ok" && drec.ms > 0) {
+								var st = drec.ms < 1000 ? "is-fast" : (drec.ms < 2000 ? "is-mid" : "is-err");
+								pwSetLatencyPill(uLink, drec.ms + " ms", st);
+								uLink.title = "<%:Cached test result%>" + (ageTxt ? (" (" + ageTxt + ")") : "") + " · <%:Click to retest%>";
+							} else if (drec.label) {
+								pwSetLatencyPill(uLink, drec.label, "is-err");
+								uLink.title = drec.label + (drec.raw ? (" — " + drec.raw) : "") + (ageTxt ? (" (" + ageTxt + ")") : "");
+							}
+							if (isStale) uLink.style.opacity = "0.58";
+						}
+					}
+					var mainRow = row.querySelector(".pw-remark-main");
+					if (!mainRow) continue;
+					var lockFields = meta.locked && meta.locked[nid];
+					var oldLock = mainRow.querySelector(".pw-lock-pill");
+					if (lockFields) {
+						if (!oldLock) {
+							var lp = document.createElement("span");
+							lp.className = "pw-pill pw-pill-slate pw-lock-pill";
+							lp.style.fontSize = "10.5px";
+							lp.title = "<%:Local edits locked across subscription updates%>: " + lockFields;
+							lp.textContent = "🔒 <%:Locked%>";
+							mainRow.appendChild(lp);
+						}
+					} else if (oldLock) {
+						oldLock.remove();
+					}
+					var locInfo = meta.loc && meta.loc[nid];
+					var oldGeo = mainRow.querySelector(".pw-geo-mismatch-pill");
+					if (locInfo && locInfo.mismatch && locInfo.cc) {
+						if (!oldGeo) {
+							var gp = document.createElement("span");
+							gp.className = "pw-pill " + (locInfo.ai_restricted ? "pw-pill-amber" : "pw-pill-slate") + " pw-geo-mismatch-pill";
+							gp.style.fontSize = "10.5px";
+							gp.title = "<%:Measured exit region differs from node remark%>" + (locInfo.ip ? (" (" + locInfo.ip + ")") : "");
+							gp.textContent = (locInfo.ai_restricted ? "⚠ " : "🌐 ") + "<%:Exit%>: " + locInfo.cc;
+							mainRow.appendChild(gp);
+						}
+					} else if (oldGeo) {
+						oldGeo.remove();
+					}
+				}
+			};
+
 			window.pwHydrateNodeGroup = function(group) {
 				if (!group || window._pwRenderedGroups[group] || !group_nodes[group]) return;
 				var table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
@@ -2107,6 +2179,7 @@ tr.pw-row-hidden {
 				initSortableForTable(table);
 				if (window.pwNodeSort) pwNodeSort.enhanceAll();
 				get_now_use_node();
+				if (window.pwHydrateNodeMetaBadges) window.pwHydrateNodeMetaBadges(table);
 				pingAllNodes(group);
 			};
 
@@ -2417,7 +2490,11 @@ tr.pw-row-hidden {
 		</div>
 		<div class="pw-sd-body">
 			<input type="hidden" id="pw_nqd_id" value="" />
-			<div id="pw_nqd_proto_pill" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+			<div id="pw_nqd_proto_pill" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"></div>
+			<div id="pw_nqd_lock_bar" style="display:none;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:7px 10px;border-radius:7px;border:1px solid rgba(217,119,6,0.35);background:rgba(217,119,6,0.08);font-size:12px;">
+				<span>🔒 <b><%:Local edits locked%></b> · <span id="pw_nqd_lock_fields" style="opacity:0.85;"></span></span>
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:1px 8px;font-size:11.5px;" onclick="window.pwResetNodeOverridesDrawer(this)">↺ <%:Reset to Subscription Default%></button>
+			</div>
 			<div class="pw-sd-grid2">
 				<div class="pw-sd-field">
 					<label for="pw_nqd_remarks"><%:Remarks%></label>
@@ -2533,6 +2610,16 @@ tr.pw-row-hidden {
 		if (fullLink) fullLink.href = '<%=api.url("node_config")%>/' + encodeURIComponent(nid);
 		document.getElementById("pw_nqd_title").textContent = "<%:Quick Edit Node%> · " + (obj.remarks || nid);
 		document.getElementById("pw_nqd_proto_pill").innerHTML = '<span class="pw-pill pw-pill-blue">' + escape_html((obj.type || "") + " · " + proto.toUpperCase()) + '</span>';
+		var lockBar = document.getElementById("pw_nqd_lock_bar");
+		var lockMeta = (window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.locked && window._pwNodeOverviewMeta.locked[nid]) || obj.user_edited || "";
+		if (lockBar) {
+			if (String(obj.add_mode || "") === "2" && lockMeta) {
+				document.getElementById("pw_nqd_lock_fields").textContent = "<%:Protected across updates%> (" + lockMeta + ")";
+				lockBar.style.display = "flex";
+			} else {
+				lockBar.style.display = "none";
+			}
+		}
 		document.getElementById("pw_nqd_remarks").value = obj.remarks || "";
 		document.getElementById("pw_nqd_group").value = (obj.group && obj.group !== "default") ? obj.group : "default";
 		document.getElementById("pw_nqd_address").value = obj.address || "";
@@ -2646,6 +2733,30 @@ tr.pw-row-hidden {
 			.finally(function() { if (btn) btn.disabled = false; });
 	};
 
+	window.pwResetNodeOverridesDrawer = function(btn) {
+		var nid = document.getElementById("pw_nqd_id").value;
+		if (!nid) return;
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append("id", nid);
+		fetch('<%=api.url("reset_node_overrides")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (!res || !res.ok) throw new Error((res && res.message) || "<%:Error%>");
+				if (window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.locked) {
+					delete window._pwNodeOverviewMeta.locked[nid];
+				}
+				window.pwCloseNodeQuickDrawer();
+				if (window.pwToast) window.pwToast("<%:Restored subscription default parameters.%>", "ok");
+				window.pwRefreshNodeListInPlace();
+				if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+			})
+			.catch(function(e) {
+				if (window.pwToast) window.pwToast(e.message || "<%:Error%>", "err");
+			})
+			.finally(function() { if (btn) btn.disabled = false; });
+	};
+
 	window.pwSaveNodeQuickDrawer = function(btn) {
 		var nid = document.getElementById("pw_nqd_id").value;
 		if (!nid) return;
@@ -2668,6 +2779,9 @@ tr.pw-row-hidden {
 					var msg = (res && res.message) || "<%:Error%>";
 					if (window.pwToast) window.pwToast(msg, "err"); else alert(msg);
 					return;
+				}
+				if (res.user_edited && window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.locked) {
+					window._pwNodeOverviewMeta.locked[nid] = res.user_edited;
 				}
 				if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && L.ui.changes.setIndicator) {
 					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}

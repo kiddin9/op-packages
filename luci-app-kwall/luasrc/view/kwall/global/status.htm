@@ -968,6 +968,14 @@ end
 				}
 				unlockBusy = true;
 				if (rbtn) rbtn.disabled = true;
+				if (!window._pwGlobalEnabled) {
+					unlockBusy = false;
+					if (rbtn) rbtn.disabled = false;
+					var offMsg = "<%:Turn on KWall main switch first to check streaming & AI unlock status.%>";
+					box.innerHTML = '<span style="opacity:0.78;">⚠ ' + escHtml(offMsg) + '</span>';
+					if (window.pwToast) window.pwToast(offMsg, "warn");
+					return;
+				}
 				box.innerHTML = '<span style="opacity:0.78;">🎬 <%:Probing streaming & AI regional unlock status...%></span>';
 				XHR.get(UNLOCK_PROBE_URL, force ? { force: "1" } : null, function(x, res) {
 					unlockBusy = false;
@@ -1205,8 +1213,9 @@ end
 						rttHtml = '<span class="pw-ls-rtt ' + rCls + '">' + effRtt + 'ms</span>';
 					}
 					var subTxt = (n.group ? (n.group + " · ") : "") + (n.protocol || n.type || "").toUpperCase();
+					var dispTileName = window.pwMidEllipsis ? window.pwMidEllipsis(n.remark, 24, 14, 7) : n.remark;
 					html += '<button type="button" class="pw-bare-btn pw-ls-tile' + (isAct ? ' is-active' : '') + '" title="' + escHtml(n.full_remark || n.remark) + '" data-scope="' + escHtml(nodeScope) + '" data-nid="' + escHtml(n.id) + '" onclick="pwApplyLiveSwitch(this.getAttribute(\'data-scope\'), this.getAttribute(\'data-nid\'), \'\')">'
-						+ '<span class="pw-ls-tile-main"><span class="pw-ls-tile-name">' + escHtml(n.remark) + '</span><span class="pw-ls-tile-sub">' + escHtml(subTxt) + '</span></span>'
+						+ '<span class="pw-ls-tile-main"><span class="pw-ls-tile-name">' + escHtml(dispTileName) + '</span><span class="pw-ls-tile-sub">' + escHtml(subTxt) + '</span></span>'
 						+ rttHtml
 						+ '</button>';
 				});
@@ -1294,8 +1303,11 @@ end
 							return;
 						}
 						syncLuciUnsavedIndicator(res);
+						var isInstant = (res.mode === "hot" || res.mode === "fast_core");
 						if (res.mode === "hot") {
 							showLsToast("⚡ <%:Zero-reload switched (<10ms)%>: " + (res.target_remark || target), false);
+						} else if (res.mode === "fast_core") {
+							showLsToast("⚡ <%:Fast Hot-Reloaded%>: " + (res.target_remark || target), false);
 						} else if (res.mode === "reload") {
 							showLsToast("↻ <%:Topology updated, reloading in background%>: " + (res.target_remark || target), true);
 						} else {
@@ -1321,11 +1333,11 @@ end
 							window.pwSyncNodeListValue("cbid." + APPNAME + "." + ruleId + ".node", target, res.target_remark || "");
 						}
 						window.pwLoadLiveSwitch(false);
-						scheduleIpRefresh(res.mode === "hot" ? 650 : 2200);
-						scheduleLazyProbes(res.mode === "hot" ? 850 : 2500);
+						scheduleIpRefresh(isInstant ? 680 : 2200);
+						scheduleLazyProbes(isInstant ? 880 : 2500);
 						var ulStrip = document.getElementById("pw_unlock_strip");
 						if (ulStrip && ulStrip.style.display !== "none") {
-							setTimeout(function() { window.pwRunUnlockProbe(true); }, res.mode === "hot" ? 900 : 2600);
+							setTimeout(function() { window.pwRunUnlockProbe(true); }, isInstant ? 920 : 2600);
 						}
 					})
 					.catch(function() {
@@ -1666,8 +1678,30 @@ end
 				} catch (e) {}
 			}
 
+			function consumeApplyReloadToast() {
+				try {
+					var rawAp = sessionStorage.getItem("kwall_apply_toast");
+					if (!rawAp) return;
+					sessionStorage.removeItem("kwall_apply_toast");
+					var ap = JSON.parse(rawAp);
+					if (!ap || (Date.now() - (Number(ap.ts) || 0) > 12000)) return;
+					var msg = "";
+					if (ap.mode === "hot_switch" || ap.mode === "hot_kernel") {
+						msg = "⚡ <%:Zero-drop hot-switched%>";
+					} else if (ap.mode === "fast_core") {
+						msg = "⚡ <%:Fast core hot-reloaded (zero firewall interruption, DNS/FakeIP refreshed)%>";
+					} else if (ap.mode === "full_reload") {
+						msg = "✓ <%:Configuration applied & service reloaded%>";
+					}
+					if (msg && window.pwToast) {
+						setTimeout(function() { window.pwToast(msg, "ok"); }, 140);
+					}
+				} catch (e) {}
+			}
+
 			function initLazyNetworkProbes() {
 				consumeQuickstartToast();
+				consumeApplyReloadToast();
 				runIdle(function() {
 					scheduleIpRefresh(200);
 					scheduleLazyProbes(550);
