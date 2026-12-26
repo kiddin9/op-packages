@@ -58,10 +58,20 @@ var METHODS = {
 		var el = this.el, switching = this.ui.drawer && !el.drawer.hidden;
 		if (this.drawerHide) { window.clearTimeout(this.drawerHide); this.drawerHide = null; }
 		/* the walk test reads only while it is shown */
-		if (kind !== 'walk' || (this.ui.drawer && this.ui.drawer.id !== id)) this.walkPause();
+		if (this.walkPause && (kind !== 'walk' || (this.ui.drawer && this.ui.drawer.id !== id))) this.walkPause();
 		this.walkKey = null;
 		this.ui.drawer = { kind: kind, id: id };
 		this.ui.editing = null;
+		/* Only a saved walk can change the label in the client drawer.
+		   The walk module checks the session before offering Resume. */
+		if (kind === 'client' && !this.walkNow) {
+			var pending = this.ui.drawer, that = this;
+			try {
+				if (window.sessionStorage.getItem(kit.WALK_KEY)) this.loadWalk().then(function(ok) {
+					if (ok && that.ui.drawer === pending) that.paintDrawer();
+				});
+			} catch (e) {}
+		}
 		/* the address names what is shown, also when the open drawer
 		   moves on (from a radio to one of its clients) */
 		try { history.replaceState(null, '', '#' + kind + (kind === 'uplink' && !id ? '' : '=' + encodeURIComponent(id))); } catch (e) {}
@@ -90,7 +100,7 @@ var METHODS = {
 		var el = this.el, self = this;
 		if (el.drawer.hidden || !this.ui.drawer) return;
 		if (this.drawerFrame) { window.cancelAnimationFrame(this.drawerFrame); this.drawerFrame = null; }
-		this.walkPause();
+		if (this.walkPause) this.walkPause();
 		this.ui.drawer = null;
 		this.ui.editing = null;
 		el.root.classList.remove('vt-drawer-open');
@@ -130,6 +140,48 @@ var METHODS = {
 		}
 	},
 
+	/* No dependency on the walk UI before first use. Multiple opens
+	   share one request. A failed transfer leaves the dashboard usable. */
+	loadWalk: function() {
+		var self = this;
+		if (this.paintWalk) return Promise.resolve(true);
+		if (!this.walkLoad) this.walkLoad = Promise.resolve().then(function() {
+			return L.require('vantage.walk');
+		}).then(function(mod) {
+			if (!mod || typeof mod.attach !== 'function') return false;
+			mod.attach(self);
+			return true;
+		}).catch(function() { return false; }).finally(function() { self.walkLoad = null; });
+		return this.walkLoad;
+	},
+
+	walkButton: function(c) {
+		var self = this, w = this.walkNow && this.walkNow();
+		return E('button', { 'type': 'button', 'class': 'vt-btn vt-btn-ghost', 'click': function() { self.openDrawer('walk', c.mac); } }, [
+			icon('signal'), E('span', {}, [ w && !w.done && w.mac === c.mac ? _('Resume walk test') : _('Walk test') ]) ]);
+	},
+
+	openWalk: function(d) {
+		if (this.paintWalk) return this.paintWalk();
+		if (d.pending) return;
+		d.pending = true;
+		var self = this, el = this.el;
+		dom.content(el.drawerTitle, [ E('span', { 'class': 'vt-drawer-name' }, [ _('Wi-Fi walk test') ]) ]);
+		dom.content(el.drawerBody, [ E('p', { 'role': 'status' }, [ _('Loading…') ]) ]);
+		this.loadWalk().then(function(ok) {
+			if (self.ui.drawer !== d || el.drawer.hidden) return;
+			if (ok) { self.paintDrawer(); return; }
+			/* LuCI can keep a rejected module request until the page reloads. */
+			dom.content(el.drawerBody, [
+				E('p', { 'role': 'status' }, [ _('Could not load the walk test.') ]),
+				E('div', { 'class': 'vt-dactions' }, [
+					E('button', { 'type': 'button', 'class': 'vt-btn vt-btn-ghost', 'click': function() { self.openDrawer('client', d.id); } }, [ _('Back to the client') ]),
+					E('button', { 'type': 'button', 'class': 'vt-btn', 'click': function() { window.location.reload(); } }, [ _('Reload page') ])
+				])
+			]);
+		});
+	},
+
 	paintDrawer: function() {
 		var d = this.ui.drawer, el = this.el;
 		if (!d || !el.drawer || el.drawer.hidden) return;
@@ -137,7 +189,7 @@ var METHODS = {
 		/* nor a text someone selected in the details, to copy by hand */
 		var body = el.drawerBody, sel = body.contains && window.getSelection ? window.getSelection() : null;
 		if (sel && !sel.isCollapsed && sel.anchorNode && body.contains(sel.anchorNode)) return;
-		if (d.kind === 'walk') { this.paintWalk(); return; }
+		if (d.kind === 'walk') { this.openWalk(d); return; }
 		var content;
 		if (d.kind === 'client') content = this.drawerClient(d.id);
 		else if (d.kind === 'radio') content = this.drawerRadio(d.id);
