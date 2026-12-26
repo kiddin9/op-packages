@@ -192,7 +192,7 @@ msgstr "無法使用"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Up to date"
-msgstr "已是最新"
+msgstr "已是最新版本"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Update available"

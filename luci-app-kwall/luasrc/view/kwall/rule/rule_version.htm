@@ -86,6 +86,33 @@ else
 	init_badge_cls = init_badge_cls .. " is-on"
 	init_badge_txt = string.format("● %s %s (%s)", translate("Auto Update:"), sched, string.format(translate("%d selected"), checked_cnt))
 end
+
+local sync_state_path = api.trim(os.getenv("KWALL_RULE_SYNC_STATE_FILE") or "")
+if sync_state_path == "" then
+	sync_state_path = "/usr/share/kwall/rules/.last_update"
+end
+local raw_sync = fs.readfile(sync_state_path) or ""
+local sync_ts_s, sync_st = raw_sync:match("^(%d+)|([%a_]+)")
+local sync_ts = tonumber(sync_ts_s) or 0
+local sync_pill_cls = "pw-rule-sync-pill"
+local sync_pill_txt
+if sync_ts >= 946684800 then
+	local sync_time_str = os.date("%Y-%m-%d %H:%M", sync_ts)
+	if sync_st == "fail" then
+		sync_pill_cls = sync_pill_cls .. " is-fail"
+		sync_pill_txt = string.format("%s: %s (%s)", translate("Last Sync"), sync_time_str, translate("Fetch failed"))
+	elseif sync_st == "warn" then
+		sync_pill_cls = sync_pill_cls .. " is-warn"
+		sync_pill_txt = string.format("%s: %s (%s)", translate("Last Sync"), sync_time_str, translate("Partial sub-source skipped"))
+	elseif sync_st == "unchanged" then
+		sync_pill_txt = string.format("%s: %s (%s)", translate("Last Sync"), sync_time_str, translate("Already up to date"))
+	else
+		sync_pill_txt = string.format("%s: %s", translate("Last Sync"), sync_time_str)
+	end
+else
+	sync_pill_cls = sync_pill_cls .. " is-muted"
+	sync_pill_txt = string.format("%s: %s", translate("Last Sync"), translate("Built-in baseline (not synced online yet)"))
+end
 -%>
 
 <style>
@@ -130,6 +157,58 @@ end
 		border-color: rgba(251, 191, 36, 0.40);
 		background: rgba(245, 158, 11, 0.20);
 		color: #fcd34d;
+	}
+	.pw-rule-badges {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+	.pw-rule-sync-pill {
+		display: inline-flex;
+		align-items: center;
+		padding: 2px 10px;
+		border-radius: 999px;
+		font-size: 12px;
+		font-weight: 500;
+		border: 1px solid rgba(22, 163, 74, 0.28);
+		background: rgba(22, 163, 74, 0.08);
+		color: #15803d;
+	}
+	html[data-darkmode="true"] .pw-rule-sync-pill,
+	html[data-pw-dark="1"] .pw-rule-sync-pill {
+		border-color: rgba(74, 222, 128, 0.32);
+		background: rgba(22, 163, 74, 0.16);
+		color: #86efac;
+	}
+	.pw-rule-sync-pill.is-muted {
+		border-color: var(--pw-sub-border, rgba(128, 128, 128, 0.24));
+		background: var(--pw-sub-surface, rgba(128, 128, 128, 0.07));
+		color: inherit;
+		opacity: 0.82;
+	}
+	.pw-rule-sync-pill.is-warn {
+		border-color: rgba(217, 119, 6, 0.36);
+		background: rgba(245, 158, 11, 0.12);
+		color: #b45309;
+	}
+	html[data-darkmode="true"] .pw-rule-sync-pill.is-warn,
+	html[data-pw-dark="1"] .pw-rule-sync-pill.is-warn {
+		border-color: rgba(251, 191, 36, 0.40);
+		background: rgba(245, 158, 11, 0.20);
+		color: #fcd34d;
+	}
+	.pw-rule-sync-pill.is-fail {
+		border-color: rgba(239, 68, 68, 0.36);
+		background: rgba(239, 68, 68, 0.11);
+		color: #dc2626;
+		font-weight: 600;
+	}
+	html[data-darkmode="true"] .pw-rule-sync-pill.is-fail,
+	html[data-pw-dark="1"] .pw-rule-sync-pill.is-fail {
+		border-color: rgba(248, 113, 113, 0.40);
+		background: rgba(239, 68, 68, 0.20);
+		color: #fca5a5;
 	}
 	.pw-rule-sel-tools {
 		display: inline-flex;
@@ -217,7 +296,10 @@ end
 	<div class="cbi-value-field">
 		<input type="hidden" name="pw_rule_flags_present" value="1" />
 		<div class="pw-rule-toolbar">
-			<span id="pw_rule_auto_badge" class="<%=init_badge_cls%>"><%=pcdata(init_badge_txt)%></span>
+			<span class="pw-rule-badges">
+				<span id="pw_rule_auto_badge" class="<%=init_badge_cls%>"><%=pcdata(init_badge_txt)%></span>
+				<span id="pw_rule_sync_badge" class="<%=sync_pill_cls%>"><%=pcdata(sync_pill_txt)%></span>
+			</span>
 			<span class="pw-rule-sel-tools">
 				<span><%:Checked items participate in scheduled & batch updates:%></span>
 				<a href="javascript:void(0)" onclick="return window.pwSelectAllRules(true);"><%:Select All%></a>

@@ -12,225 +12,225 @@ msgstr ""
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "%d updates available"
-msgstr ""
+msgstr "有 %d 个更新可用"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "1 update available"
-msgstr ""
+msgstr "有 1 个更新可用"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "A package repository failed signature verification. Check the log and repository keys before trying again."
-msgstr ""
+msgstr "某个软件源未通过签名验证。请检查日志和软件源密钥后重试。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "All installed Vantage packages are already up to date."
-msgstr ""
+msgstr "所有已安装的 Vantage 软件包均为最新版本。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Another check or upgrade is already running."
-msgstr ""
+msgstr "已有检查或升级任务正在运行。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Available"
-msgstr ""
+msgstr "可用"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Cancel"
-msgstr ""
+msgstr "取消"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Check for updates"
-msgstr ""
+msgstr "检查更新"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Check for updates first before upgrading."
-msgstr ""
+msgstr "请先检查更新，再进行升级。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Check the configured signed repository and upgrade installed Vantage packages only."
-msgstr ""
+msgstr "检查已配置的签名软件源，仅升级已安装的 Vantage 软件包。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Checking…"
-msgstr ""
+msgstr "正在检查…"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Command output"
-msgstr ""
+msgstr "命令输出"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Confirm Vantage package upgrade"
-msgstr ""
+msgstr "确认升级 Vantage 软件包"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Confirm upgrade"
-msgstr ""
+msgstr "确认升级"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Could not compare installed packages with the Vantage repository. Check the package lists and try again."
-msgstr ""
+msgstr "无法将已安装的软件包与 Vantage 软件源进行比较。请检查软件包列表后重试。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Could not prepare the updater state directory."
-msgstr ""
+msgstr "无法准备更新程序的状态目录。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Could not reach luci.vantage.updater. Reload or log out and back in after installing."
-msgstr ""
+msgstr "无法连接到 luci.vantage.updater。安装后请刷新页面或退出并重新登录。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Could not refresh package lists. See the log below for details."
-msgstr ""
+msgstr "无法刷新软件包列表。详情请查看下方日志。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Could not start the background worker."
-msgstr ""
+msgstr "无法启动后台进程。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Could not start the update check."
-msgstr ""
+msgstr "无法开始检查更新。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Could not start the upgrade."
-msgstr ""
+msgstr "无法开始升级。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Failed"
-msgstr ""
+msgstr "失败"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Hide log"
-msgstr ""
+msgstr "隐藏日志"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Incomplete check"
-msgstr ""
+msgstr "检查未完成"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Installed"
-msgstr ""
+msgstr "已安装"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Installed Vantage packages"
-msgstr ""
+msgstr "已安装的 Vantage 软件包"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Installed packages"
-msgstr ""
+msgstr "已安装的软件包"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Last checked: %s"
-msgstr ""
+msgstr "上次检查：%s"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Neither apk nor opkg was found on this device."
-msgstr ""
+msgstr "此设备上未找到 apk 或 opkg。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "No Vantage package repository was found in this router's feed configuration. Add the signed Vantage repository once over SSH before checking for updates."
-msgstr ""
+msgstr "此路由器的软件源配置中没有 Vantage 软件源。首次检查更新前，请通过 SSH 添加一次已签名的 Vantage 软件源。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "No installed Vantage packages were detected."
-msgstr ""
+msgstr "未检测到已安装的 Vantage 软件包。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Not checked yet"
-msgstr ""
+msgstr "尚未检查"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Not in repository"
-msgstr ""
+msgstr "软件源中没有此包"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Package"
-msgstr ""
+msgstr "软件包"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Reload page"
-msgstr ""
+msgstr "重新加载页面"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Repository setup guide"
-msgstr ""
+msgstr "软件源配置指南"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Show log"
-msgstr ""
+msgstr "显示日志"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Some packages did not reach the versions shown. Reload the page and check for updates again."
-msgstr ""
+msgstr "部分软件包未升级到所示版本。请刷新页面并重新检查更新。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Status"
-msgstr ""
+msgstr "状态"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The Vantage feed or other feeds reported errors. Package versions may be cached. Check the log before upgrading."
-msgstr ""
+msgstr "Vantage 或其他软件源报告了错误。软件包版本信息可能来自缓存。升级前请检查日志。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The package manager finished without upgrading the selected packages. See the log below for details."
-msgstr ""
+msgstr "软件包管理器已退出，但选中的软件包未升级。详情请查看下方日志。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The previous run stopped unexpectedly. Check the log and try again."
-msgstr ""
+msgstr "上次运行意外中止。请检查日志后重试。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The updater returned an unexpected error."
-msgstr ""
+msgstr "更新程序返回了意外错误。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "The upgrade exited with an error. See the log below for details."
-msgstr ""
+msgstr "升级出错并退出。详情请查看下方日志。"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Unavailable"
-msgstr ""
+msgstr "不可用"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Up to date"
-msgstr ""
+msgstr "已是最新版本"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Update available"
-msgstr ""
+msgstr "有更新可用"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Updated"
-msgstr ""
+msgstr "已更新"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Updater log"
-msgstr ""
+msgstr "更新日志"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Upgrade"
-msgstr ""
+msgstr "升级"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Upgrade %d packages"
-msgstr ""
+msgstr "升级 %d 个软件包"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Upgrade 1 package"
-msgstr ""
+msgstr "升级 1 个软件包"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Upgrading…"
-msgstr ""
+msgstr "正在升级…"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 #: luci-app-vantage-updater/root/usr/share/luci/menu.d/luci-app-vantage-updater.json
 msgid "Vantage Updates"
-msgstr ""
+msgstr "Vantage 更新"
 
 #: luci-app-vantage-updater/htdocs/luci-static/resources/view/vantage/updater.js
 msgid "Vantage packages were upgraded. Reload this page to load the updated interface; log out and back in if a release changed permissions."
-msgstr ""
+msgstr "Vantage 软件包已升级。请重新加载本页以使用新界面。若此版本更改了权限，请退出并重新登录。"
 
 #: luci-app-vantage-updater/root/usr/share/rpcd/acl.d/luci-app-vantage-updater.json
 msgid "Vantage updater: check for and install Vantage package updates from the configured signed repository (luci.vantage.updater). Runs apk or opkg to refresh indexes and upgrade installed luci-theme-vantage, luci-app-vantage, add-on and translation packages only. Give this group to administrators only"
-msgstr ""
+msgstr "Vantage 更新程序：从已配置的签名软件源中检查并安装 Vantage 软件包更新（luci.vantage.updater）。运行 apk 或 opkg 刷新索引，仅升级已安装的 luci-theme-vantage、luci-app-vantage、附加组件和翻译软件包。此权限组仅应授予管理员"

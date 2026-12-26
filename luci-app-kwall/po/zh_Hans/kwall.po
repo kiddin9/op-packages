@@ -5178,3 +5178,24 @@ msgstr "正在实测出口地区..."
 
 msgid "unchanged"
 msgstr "保持不变"
+
+msgid "Direct Connection (Kernel Bypass)"
+msgstr "直连（内核直通）"
+
+msgid "Single-Node mode exit is in restricted region (%s) — enable Simple Shunt to auto-route AI via clean nodes"
+msgstr "单节点模式主出口位于受限地区 (%s) — 开启简洁分流可自动切至纯净节点"
+
+msgid "Automatically syncs checked rules in the background after cold boot if never synced online or past the scheduled interval."
+msgstr "启用后按计划自动同步勾选规则；冷启动时若规则库尚未在线同步或已逾更新周期，将在网络稳定后自动后台静默更新。"
+
+msgid "Last Sync"
+msgstr "上次同步"
+
+msgid "Built-in baseline (not synced online yet)"
+msgstr "内置基线（尚未在线同步）"
+
+msgid "Partial sub-source skipped"
+msgstr "部分子源跳过"
+
+msgid "Already up to date"
+msgstr "已是最新"

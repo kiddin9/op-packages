@@ -411,7 +411,7 @@ var METHODS = {
 				kv(_('Uploaded', 'vantage'), fmt.bytes(c.rxBytes)),
 				kv(_('Frames to device'), c.txPackets ? _('%s sent · %s retried · %s failed').format(fmt.count(c.txPackets), fmt.pct(c.txRetries / Math.max(1, c.txPackets) * 100, 1), fmt.pct(c.txFailed / Math.max(1, c.txPackets + c.txFailed) * 100, 1)) : fmt.DASH)
 			]) ]),
-			this.section(_('Identity'), [ E('dl', { 'class': 'vt-kvs' }, [
+			this.section(_('Identity', 'vantage'), [ E('dl', { 'class': 'vt-kvs' }, [
 				kv(_('MAC address'), this.copyLine(c.macLabel), true),
 				kv(_('Address type'), c.isPrivate ? _('Private Wi-Fi address (randomised by the device)') : (c.vendor ? _('Globally unique · %s').format(c.vendor) : _('Globally unique'))),
 				kv(_('IP addresses'), c.ips && c.ips.length ? c.ips.map(this.addrLine, this) : E('span', { 'class': 'vt-muted' }, [ _('not known to this AP') ]), true),
@@ -464,7 +464,7 @@ var METHODS = {
 				kv(_('Network'), [ c.network || c.bridge || fmt.DASH, c.vlan != null ? E('small', {}, [ _('VLAN %d').format(c.vlan) ]) : '' ]),
 				kv(_('Last heard'), c.seen == null ? _('static entry') : fmt.ago(c.seen * 1000))
 			].concat(c.behind ? [ kv(_('Access point'), [ sens(c.behind.name), E('small', {}, [ _('its port %s').format(c.behind.port) ]), alsoLine(c.behind) ]) ] : [])) ]),
-			this.section(_('Identity'), [ E('dl', { 'class': 'vt-kvs' }, [
+			this.section(_('Identity', 'vantage'), [ E('dl', { 'class': 'vt-kvs' }, [
 				kv(_('MAC address'), this.copyLine(c.macLabel), true),
 				c.own ? kv(_('Access point'), [ sens(c.own.name), E('small', {}, [].concat(this.ownText(c.own, true))) ]) : '',
 				kv(_('Address type'), c.isPrivate ? _('Private address (randomised by the device)') : (c.vendor ? _('Globally unique · %s').format(c.vendor) : _('Globally unique'))),
@@ -486,7 +486,7 @@ var METHODS = {
 			E('div', { 'class': 'vt-banner vt-banner-muted' }, [ icon('info'), E('span', {}, [ _('Not connected right now. A wired device that stays quiet is forgotten after about five minutes.') ]) ]),
 			E('div', { 'class': 'vt-dactions' }, [ rename ]),
 			this.el.renameSlot = E('div', { 'class': 'vt-rename-slot' }),
-			this.section(_('Identity'), [ E('dl', { 'class': 'vt-kvs' }, [
+			this.section(_('Identity', 'vantage'), [ E('dl', { 'class': 'vt-kvs' }, [
 				kv(_('MAC address'), sens(c.macLabel), true),
 				kv(_('Address type'), c.isPrivate ? _('Private address (randomised by the device)') : (c.vendor ? _('Globally unique · %s').format(c.vendor) : _('Globally unique'))),
 				c.ips.length ? kv(_('Last address'), sens(c.ips.join('\n')), true) : '',
@@ -526,7 +526,7 @@ var METHODS = {
 	startRename: function(c) {
 		var self = this;
 		this.nameForm({ editing: { mac: c.mac }, value: c.alias || '', icon: (this.aliases[c.mac] && this.aliases[c.mac].icon) || null, icons: names.ICONS,
-			placeholder: _('e.g. Living room TV', 'vantage'), label: _('Device name'), group: _('Device type'),
+			placeholder: _('e.g. Living room TV', 'vantage'), label: _('Device name', 'vantage'), group: _('Device type', 'vantage'),
 			save: function(name, ic) { return self.saveAlias(c.mac, name, ic); } });
 	},
 

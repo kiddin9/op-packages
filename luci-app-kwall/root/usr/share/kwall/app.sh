@@ -1250,15 +1250,108 @@ collect_overdue_boot_subscriptions() {
 
 boot_catchup_subscriptions() {
 	sleep "${PW_BOOT_CATCHUP_DELAY:-60}"
+	[ "$(config_n_get @global[0] enabled 0)" = "1" ] || [ "$(config_n_get @global[0] socks_enabled 0)" = "1" ] || return 0
 	local now=$(date +%s 2>/dev/null || echo 0)
 	if [ "$now" -lt 1700000000 ] 2>/dev/null; then
-		sleep 30
+		sleep "${PW_BOOT_NTP_RETRY_DELAY:-30}"
 		now=$(date +%s 2>/dev/null || echo 0)
 	fi
 	local cfgids
 	cfgids=$(collect_overdue_boot_subscriptions "$now") || return 0
 	echolog "开机漏更检测：发现定时订阅已逾更新周期，启动后台静默补更..."
 	lua $APP_PATH/subscribe.lua start "$cfgids" cron >/dev/null 2>&1
+}
+
+detect_boot_catchup_rules() {
+	local now="$1"
+	[ -z "$now" ] && now=$(date +%s 2>/dev/null || echo 0)
+	local wm=$(config_n_get @global_rules[0] update_week_mode "")
+	[ -z "$wm" ] || [ "$wm" = "0" ] || [ "$wm" = "stop" ] && return 1
+	local max_age iv
+	case "$wm" in
+		1|2|3|4|5|6) max_age=604800 ;;
+		7) max_age=86400 ;;
+		8)
+			iv=$(config_n_get @global_rules[0] update_interval_mode 12)
+			case "$iv" in
+				6|12) ;;
+				*) iv=12 ;;
+			esac
+			max_age=$((iv * 3600))
+		;;
+		*) return 1 ;;
+	esac
+	local gfw_u=$(config_n_get @global_rules[0] gfwlist_update 1)
+	local chn_u=$(config_n_get @global_rules[0] chnroute_update 1)
+	local chn6_u=$(config_n_get @global_rules[0] chnroute6_update 1)
+	local chnl_u=$(config_n_get @global_rules[0] chnlist_update 1)
+	local geo_u=$(config_n_get @global_rules[0] geosite_update 0)
+	if [ "$gfw_u" = "0" ] && [ "$chn_u" = "0" ] && [ "$chn6_u" = "0" ] && [ "$chnl_u" = "0" ] && [ "$geo_u" = "0" ]; then
+		return 1
+	fi
+	local state_file="${PW_RULE_SYNC_STATE_FILE:-${APP_PATH}/rules/.last_update}"
+	if [ ! -s "$state_file" ]; then
+		printf '%s' "never"
+		return 0
+	fi
+	local raw_state="" last_up=0 last_st=""
+	IFS= read -r raw_state < "$state_file" 2>/dev/null || raw_state=""
+	last_up="${raw_state%%|*}"
+	last_st="${raw_state#*|}"
+	[ "$last_st" = "$raw_state" ] && last_st=""
+	case "$last_up" in
+		''|*[!0-9]*) last_up=0 ;;
+	esac
+	if [ "$last_up" -le 0 ]; then
+		printf '%s' "never"
+		return 0
+	fi
+	if [ "$last_st" = "fail" ]; then
+		printf '%s' "retry"
+		return 0
+	fi
+	[ "$now" -lt 1700000000 ] 2>/dev/null && return 1
+	if [ $((now - last_up)) -ge "$max_age" ]; then
+		printf '%s' "overdue"
+		return 0
+	fi
+	return 1
+}
+
+boot_catchup_rules() {
+	sleep "${PW_BOOT_RULE_CATCHUP_DELAY:-30}"
+	[ "$(config_n_get @global[0] enabled 0)" = "1" ] || [ "$(config_n_get @global[0] socks_enabled 0)" = "1" ] || return 0
+	local now=$(date +%s 2>/dev/null || echo 0)
+	if [ "$now" -lt 1700000000 ] 2>/dev/null; then
+		sleep "${PW_BOOT_NTP_RETRY_DELAY:-30}"
+		now=$(date +%s 2>/dev/null || echo 0)
+	fi
+	local reason
+	reason=$(detect_boot_catchup_rules "$now") || return 0
+	case "$reason" in
+		never)
+			echolog "开机规则检测：当前规则库尚未执行过在线同步，启动后台静默更新..."
+		;;
+		retry)
+			echolog "开机规则检测：上次规则更新未成功，启动后台静默重试..."
+		;;
+		*)
+			echolog "开机漏更检测：发现分流规则已逾更新周期，启动后台静默补更..."
+		;;
+	esac
+	lua $APP_PATH/rule_update.lua log all cron >/dev/null 2>&1
+}
+
+boot_catchup_all() {
+	if [ "${PW_SKIP_BOOT_ONCE:-0}" != "1" ]; then
+		local once_dir="${PW_BOOT_ONCE_DIR:-/var/run}"
+		local once_file="${once_dir}/${CONFIG}_boot_catchup.once"
+		[ -f "$once_file" ] && return 0
+		mkdir -p "$once_dir" 2>/dev/null
+		echo "$$" > "$once_file" 2>/dev/null
+	fi
+	boot_catchup_subscriptions
+	boot_catchup_rules
 }
 
 calc_cron_jitter() {
@@ -1854,7 +1947,7 @@ start() {
 	echolog "运行完成！\n"
 
 	if [ "$1" = "boot" ] && { [ "$ENABLED" = 1 ] || [ "$SOCKS_ENABLED" = "1" ]; }; then
-		boot_catchup_subscriptions </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
+		boot_catchup_all </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- &
 	fi
 	return 0
 }

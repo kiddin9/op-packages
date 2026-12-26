@@ -833,7 +833,7 @@ o_cl_hdr.cfgvalue = function()
 					window.pwFilterCustomLists(false);
 					if (window.pwToast) {
 						if (anyChanged || cleanedCount > 0) {
-							window.pwToast(TXT_FMT_DONE.replace("%d", String(Math.max(1, cleanedCount))), "ok");
+							window.pwToast(TXT_FMT_DONE.replace("%%d", String(Math.max(1, cleanedCount))), "ok");
 						} else {
 							window.pwToast(TXT_FMT_CLEAN, "info");
 						}
@@ -960,7 +960,8 @@ o.parse = function(self, section, novld)
 	end
 end
 
-o = s:taboption("rule_update", ListValue, "update_week_mode", translate("Auto Update Mode"))
+o = s:taboption("rule_update", ListValue, "update_week_mode", translate("Auto Update Mode"),
+	translate("Automatically syncs checked rules in the background after cold boot if never synced online or past the scheduled interval."))
 o:value("", translate("Disable"))
 o:value("7", translate("Daily (Recommended)"))
 o:value("1", translate("Weekly (Every Monday)"))

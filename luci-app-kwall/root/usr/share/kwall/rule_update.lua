@@ -87,6 +87,24 @@ local backup_path = "/tmp/kwall_bak_v2ray/"
 local is_auto_sync = (arg3 == "auto_sync")
 local boot_socks = api.trim(os.getenv("KWALL_BOOT_SOCKS") or "")
 
+local rule_sync_state_file = api.trim(os.getenv("KWALL_RULE_SYNC_STATE_FILE") or "")
+if rule_sync_state_file == "" then
+	rule_sync_state_file = rule_path .. "/.last_update"
+end
+
+local function write_rule_sync_marker(st)
+	local dir = rule_sync_state_file:match("^(.*)/[^/]+$")
+	if dir and dir ~= "" then fs.mkdirr(dir) end
+	local tmp_f = rule_sync_state_file .. ".tmp"
+	local payload = tostring(os.time()) .. "|" .. tostring(st) .. "\n"
+	if fs.writefile(tmp_f, payload) then
+		if not os.rename(tmp_f, rule_sync_state_file) then
+			api.remove(tmp_f)
+			fs.writefile(rule_sync_state_file, payload)
+		end
+	end
+end
+
 local is_manual_session = (arg3 == "manual")
 local rule_manual_log = api.CACHE_PATH .. "/rule_manual.log"
 local rule_manual_state = api.CACHE_PATH .. "/rule_manual.state"
@@ -827,6 +845,12 @@ local function fetch_geosite()
 	fetch_geofile("geosite.dat","geosite",geosite_url)
 end
 
+local sched_gfwlist = uci_get("@global_rules[0]", "gfwlist_update") or "1"
+local sched_chnroute = uci_get("@global_rules[0]", "chnroute_update") or "1"
+local sched_chnroute6 = uci_get("@global_rules[0]", "chnroute6_update") or "1"
+local sched_chnlist = uci_get("@global_rules[0]", "chnlist_update") or "1"
+local sched_geosite = uci_get("@global_rules[0]", "geosite_update") or "0"
+
 if arg2 then
 	string.gsub(arg2, '[^' .. "," .. ']+', function(w)
 		if w == "gfwlist" then
@@ -846,11 +870,11 @@ if arg2 then
 		end
 	end)
 else
-	gfwlist_update = uci_get("@global_rules[0]", "gfwlist_update") or "1"
-	chnroute_update = uci_get("@global_rules[0]", "chnroute_update") or "1"
-	chnroute6_update = uci_get("@global_rules[0]", "chnroute6_update") or "1"
-	chnlist_update = uci_get("@global_rules[0]", "chnlist_update") or "1"
-	geosite_update = uci_get("@global_rules[0]", "geosite_update") or "0"
+	gfwlist_update = sched_gfwlist
+	chnroute_update = sched_chnroute
+	chnroute6_update = sched_chnroute6
+	chnlist_update = sched_chnlist
+	geosite_update = sched_geosite
 end
 if gfwlist_update == "0" and chnroute_update == "0" and chnroute6_update == "0" and chnlist_update == "0" and geosite_update == "0" then
 	append_rule_log("未勾选需要更新的规则项。")
@@ -1058,6 +1082,19 @@ end
 
 log("规则更新完毕...\n")
 write_rule_state(rule_had_error and "error" or (rule_had_warn and "warn" or "ok"))
+
+local has_any_scheduled = (sched_gfwlist == "1" or sched_chnroute == "1" or sched_chnroute6 == "1" or sched_chnlist == "1" or sched_geosite == "1")
+local covers_all_scheduled = has_any_scheduled
+	and (gfwlist_update == "1" or sched_gfwlist ~= "1")
+	and (chnroute_update == "1" or sched_chnroute ~= "1")
+	and (chnroute6_update == "1" or sched_chnroute6 ~= "1")
+	and (chnlist_update == "1" or sched_chnlist ~= "1")
+	and (geosite_update == "1" or sched_geosite ~= "1")
+if not is_auto_sync and covers_all_scheduled then
+	local sync_st = rule_had_error and "fail"
+		or (rule_had_warn and "warn" or (reboot == 1 and "ok" or "unchanged"))
+	write_rule_sync_marker(sync_st)
+end
 
 update_lock:close()
 if need_service_restart then
