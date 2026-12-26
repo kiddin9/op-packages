@@ -726,6 +726,11 @@ var METHODS = {
 		var up = id ? lines.filter(function(x) { return x.iface === id; })[0] : m.uplink;
 		var r = up && up === m.uplink ? st.uplinkRate : model.lineRate(up, st.devRates);
 		var hist = up ? st.hist.net[lineKey(up)] : null, several = lines.length > 1;
+		var families = up && up.families || [];
+		var gates = families.length > 1 ? families.map(function(f) { return f.gateway; }).filter(Boolean) : up && up.gateway ? [ up.gateway ] : [];
+		var metrics = families.length > 1 ? families.map(function(f) {
+			return (f.family === 6 ? _('IPv6') : _('IPv4')) + ' ' + f.metric;
+		}).join(' · ') : up && up.metric != null ? String(up.metric) : fmt.DASH;
 		var tunR = up && up.tunnel ? st.devRates[up.tunnel.dev] || null : null;
 		function errors(n) { return fmt.N_(n, '%s error', '%s errors').format(fmt.count(n)); }
 		if (id && !up) return {
@@ -773,9 +778,9 @@ var METHODS = {
 					kv(_('IPv6'), up.ipv6.length ? up.ipv6.map(this.addrLine, this) : fmt.DASH, true),
 					/* the prefix the provider delegated, where there is one */
 					up.prefix6 && up.prefix6.length ? kv(_('IPv6 prefix'), sens(up.prefix6.join('\n')), true) : '',
-					kv(_('Gateway'), up.gateway ? this.addrLine(up.gateway) : fmt.DASH, true),
+					kv(_('Gateway'), gates.length ? gates.map(this.addrLine, this) : fmt.DASH, true),
 					/* beside other lines, the metric says which one the kernel takes */
-					several ? kv(_('Route metric'), up.metric != null ? String(up.metric) : fmt.DASH, true) : '',
+					several ? kv(_('Route metric'), metrics, true) : '',
 					kv(_('DNS'), up.dns.length ? up.dns.map(this.addrLine, this) : fmt.DASH, true)
 				]) ]),
 				this.section(_('Counters since boot'), [ E('dl', { 'class': 'vt-kvs' }, [

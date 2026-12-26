@@ -622,6 +622,10 @@ msgstr ""
 msgid "Active"
 msgstr ""
 
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/hero.js
+msgid "Active connections"
+msgstr ""
+
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/walk.js
 msgid "Add"
 msgstr ""
@@ -934,6 +938,7 @@ msgid "DHCP hostname"
 msgstr ""
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/hero.js
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/names.js
 msgid "DNS"
 msgstr ""
@@ -1330,6 +1335,7 @@ msgid "IP addresses"
 msgstr ""
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/hero.js
 msgid "IPv4"
 msgstr ""
 
@@ -1338,10 +1344,12 @@ msgid "IPv4 weight %d"
 msgstr ""
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/hero.js
 msgid "IPv6"
 msgstr ""
 
 #: luci-app-vantage/htdocs/luci-static/resources/vantage/drawer.js
+#: luci-app-vantage/htdocs/luci-static/resources/vantage/hero.js
 msgid "IPv6 prefix"
 msgstr ""
 

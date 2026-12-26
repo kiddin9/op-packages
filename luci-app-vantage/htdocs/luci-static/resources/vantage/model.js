@@ -131,9 +131,10 @@ function mainTable(i, r) {
 	return t == null || t === '' || t === 'main' || +t === 254;
 }
 /* the interface's best default route in the main table, IPv4 first */
-function defRoute(i) {
+function defRoute(i, family) {
 	return arr(i.route).filter(function(r) {
-		return r && +r.mask === 0 && (r.target === '0.0.0.0' || r.target === '::') && mainTable(i, r);
+		return r && +r.mask === 0 && ((r.target === '0.0.0.0' && family !== 6) ||
+			(r.target === '::' && family !== 4)) && mainTable(i, r);
 	}).sort(function(a, b) {
 		return (a.target === '::') - (b.target === '::') || metric(i, a) - metric(i, b);
 	})[0] || null;
@@ -262,6 +263,30 @@ function bestLink(d) {
 	var both = ours.filter(function(s) { return theirs.indexOf(s) >= 0; });
 	return both.length ? Math.max.apply(null, both) : null;
 }
+/* A WAN and its IPv6 companion may share the same device but have
+   different gateways, protocols and start times. Keep the owner of
+   each default route before combining the line for the drawer. */
+function upstreams(members) {
+	return [ 4, 6 ].map(function(family) {
+		var pick = null, best = null, v6 = family === 6;
+		members.forEach(function(i) {
+			var r = defRoute(i, family);
+			if (r && (!best || metric(i, r) < metric(pick, best))) { pick = i; best = r; }
+		});
+		if (!pick) return null;
+		var gw = best.nexthop;
+		return {
+			family: family, iface: pick.interface, proto: typeof pick.proto === 'string' ? pick.proto : null,
+			metric: metric(pick, best),
+			uptime: finite(pick.uptime) && pick.uptime >= 0 ? pick.uptime : null,
+			addresses: cidrs(pick[v6 ? 'ipv6-address' : 'ipv4-address']),
+			prefixes: v6 ? prefixes(pick['ipv6-prefix']) : [],
+			gateway: typeof gw === 'string' && gw && gw !== '0.0.0.0' && gw !== '::' ? gw : null,
+			dns: arr(pick['dns-server']).filter(function(s) { return typeof s === 'string' && s && (s.indexOf(':') >= 0) === v6; })
+		};
+	}).filter(Boolean);
+}
+
 /* a line's other interfaces add their addresses and DNS to it (wan6's
    IPv6 on wan's line) */
 function absorb(x, g) {
@@ -274,6 +299,7 @@ function absorb(x, g) {
 	});
 	x.metric = g.metric;
 	x.ifaces = g.members.map(function(i) { return i.interface; });
+	x.families = upstreams(g.members);
 	return x;
 }
 /* Weights belong to the L3 devices in one IPv4 default, never to the
@@ -792,6 +818,7 @@ return baseclass.extend({
 			dns: arr(pick['dns-server']).filter(function(s) { return typeof s === 'string'; }),
 			/* the interfaces the line is made of (wan, wan6) */
 			ifaces: [ pick.interface ],
+			families: [],
 			stats: counted && counted.statistics ? counted.statistics : null,
 			ownStats: d && d.statistics ? d.statistics : null
 		};

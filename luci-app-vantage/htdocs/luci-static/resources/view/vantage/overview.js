@@ -284,7 +284,7 @@ var callAccess = rpc.declare({ object: 'session', method: 'access', params: [ 's
    object and a function answers all of it, { scope: { object: [ method ]
    } } (the call LuCI's dispatcher makes for every request). Read once a
    page (again only after a read that failed), for the providers this
-   login may ask (tileIds), and for nothing else */
+   login may ask (tileIds) and LuCI's status counters (#344) */
 var callAcls = rpc.declare({ object: 'session', method: 'access', expect: { '': {} } });
 
 /* ubus / libubox serializes an empty table ({}) as [] inside a reply (#265),
@@ -1194,17 +1194,44 @@ return view.extend(Object.assign({
 		var self = this;
 		/* here, not in initState: the first poll comes before it */
 		if (this.tilePick === undefined) this.tilePick = readProviders();
-		if (!this.tilesMay) this.tilesMay = callAcls().then(tileIds, function() { self.tilesMay = null; return []; });
+		if (!this.tilesMay) this.tilesMay = callAcls().then(function(acl) {
+			var status = acl && acl['access-group'] && acl['access-group']['luci-mod-status-index'];
+			self.statusRead = Array.isArray(status) && status.indexOf('read') >= 0;
+			return tileIds(acl);
+		}, function() { self.tilesMay = null; return []; });
 		return this.tilesMay.then(function(ids) {
 			self.tileAll = self.tilesMay ? ids : null;
 			self.tileIds = tilesPicked(ids, self.tilePick);
 			var now = Date.now(), asks = self.tileIds.map(function(id) { return self.askTile(id, now); }).filter(Boolean);
+			/* Share the session lookup and the wait budget, never a provider slot. */
+			var counts = self.askConnections(now);
+			if (counts) asks.push(counts);
 			if (!asks.length) return null;
 			return new Promise(function(resolve) {
 				var timer = setTimeout(resolve, TILE_WAIT_MS);
 				Promise.all(asks).then(function() { clearTimeout(timer); resolve(); });
 			});
 		}).then(function() { return self.tileAnswers(); });
+	},
+
+	/* Status → Overview already grants these two aggregate values. No
+	   request for restricted logins and no connection table on the wire. */
+	askConnections: function(now) {
+		var self = this, age = now - this.connectionAt;
+		if (!this.statusRead || this.hiddenHero || this.connectionBusy) return null;
+		if (age >= 0 && age < (this.connections ? 15000 : 60000)) return null;
+		this.connectionBusy = true;
+		this.connectionAt = now;
+		function count(v) {
+			return typeof v === 'string' && /^\d{1,10}$/.test(v.trim()) && +v <= 4294967295 ? +v : null;
+		}
+		return Promise.all([
+			L.resolveDefault(callRead('/proc/sys/net/netfilter/nf_conntrack_count'), null),
+			L.resolveDefault(callRead('/proc/sys/net/netfilter/nf_conntrack_max'), null)
+		]).then(function(r) {
+			var n = count(r[0]), max = count(r[1]);
+			self.connections = n != null && max > 0 ? { count: n, max: max } : null;
+		}).finally(function() { self.connectionBusy = false; });
 	},
 
 	/* one provider's call, unless it is off, out, waited for or hidden
