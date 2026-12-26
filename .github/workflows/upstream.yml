@@ -416,7 +416,6 @@ jobs:
         git_clone https://github.com/wrttools/luci-app-liteportal
         git_clone https://github.com/matthewlu070111/smart-srun
         git_clone https://github.com/amrfateem/luci-V2raya-NextGen luci-V2raya && mv -f luci-V2raya/*v2raya* ./;rm -rf luci-V2raya
-        git_clone https://github.com/21hkcloud/51ddns-openwrt && mv -f 51ddns-openwrt/luci-app-51ddns 51ddns-openwrt/packages/51ddns-agent ./;rm -rf 51ddns-openwrt
         ) &
         (
         git_sparse_clone revision https://github.com/Self-Hosting-Group/luci applications/luci-app-upnp
@@ -609,12 +608,29 @@ jobs:
           sleep 1
         done
 
+    - name: Import pinned 51DDNS packages after feed rewrites
+      run: |
+        set -eu
+        src=$(mktemp -d "$RUNNER_TEMP/51ddns.XXXXXX")
+        git clone --depth 1 --branch v0.6.7-r7 https://github.com/21hkcloud/51ddns-openwrt "$src"
+        test "$(git -C "$src" rev-parse HEAD)" = "6e687daebc79ecdd1f34f6113a6290a1547b2e25"
+        # The generic overlay can already contain an outdated Chinese translation.
+        test ! -e 51ddns-agent
+        test ! -e luci-app-51ddns/Makefile
+        if test -d luci-app-51ddns; then mv luci-app-51ddns "$src/old-overlay"; fi
+        cp -R "$src/packages/51ddns-agent" "$src/luci-app-51ddns" .
+        sed -i '/^  DEPENDS:=/s/$/ +jshn +jsonfilter/' 51ddns-agent/Makefile
+        sed -i '/^LUCI_DEPENDS:=/s/$/ +51ddns-agent/' luci-app-51ddns/Makefile
+        grep -Fxq 'PKG_HASH:=6efaa1b8a56e741f93f135017a4b88cb6338c940612a5b7e5fd8e016319d5c60' 51ddns-agent/Makefile
+        cmp "$src/luci-app-51ddns/po/zh_Hans/51ddns.po" luci-app-51ddns/po/zh_Hans/51ddns.po
+
     - name: Apply
       run: |
         Emoji=("🎉" "🤞" "✨" "🎁" "🎈" "🎄" "🎨" "💋" "🍓" "🍕" "🍉" "💐" "🌴" "🚀" "🛸" "🗽" "⛅" "🌈" "🔥" "⛄" "🐶" "🏅" "🦄" "🐤")
         git add .
         git commit -m "${Emoji[$[$RANDOM % ${#Emoji[@]}]]} Sync $(date +%Y-%m-%d" "%H:%M:%S)"
         for pkg in $(git diff-tree --no-commit-id --name-only HEAD | grep -v "naiveproxy" | grep -v "luci-app-store"); do
+          case "$pkg" in 51ddns-agent|luci-app-51ddns) continue ;; esac
           if [ "$(grep "PKG_RELEASE" $pkg/Makefile)" ]; then
             sed -i "s/PKG_RELEASE:=.*/PKG_RELEASE:=$(git rev-list --count main $pkg)/" $pkg/Makefile || true
           fi
