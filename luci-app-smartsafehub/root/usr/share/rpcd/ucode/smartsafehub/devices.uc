@@ -113,7 +113,49 @@ function connected_device_read_leases(index, order, now) {
 	}
 }
 
+// Neighbours on an upstream link (ISP modem, parent router) are not home devices.
+// An unavailable interface list excludes nothing, as before.
+function connected_device_upstream_interfaces() {
+	const dump = safe_call('network.interface', 'dump', {});
+	const upstream = {};
+	const lan = {};
+
+	for (let item in dump?.interface ?? []) {
+		const name = string_value(item?.interface, '');
+		let is_upstream = name == 'wan' || name == 'wan6';
+
+		// Covers renamed uplinks such as a Travelmate Wi-Fi client.
+		for (let route in item?.route ?? []) {
+			if (route?.target == '0.0.0.0' && route?.mask == 0) {
+				is_upstream = true;
+			}
+		}
+
+		// With PPPoE, l3_device is the tunnel and device is the Ethernet port.
+		for (let device in [ item?.device, item?.l3_device ]) {
+			const ifname = string_value(device, null);
+			if (ifname == null) {
+				continue;
+			}
+			// In access point mode LAN itself has the default route.
+			if (name == 'lan') {
+				lan[ifname] = true;
+			}
+			else if (is_upstream) {
+				upstream[ifname] = true;
+			}
+		}
+	}
+
+	for (let ifname in keys(lan)) {
+		delete upstream[ifname];
+	}
+
+	return upstream;
+}
+
 function connected_device_read_arp(index, order) {
+	const upstream = connected_device_upstream_interfaces();
 	const raw = fs.readfile('/proc/net/arp') ?? '';
 	let first = true;
 
@@ -129,7 +171,7 @@ function connected_device_read_arp(index, order) {
 		}
 
 		const parts = split(value, /\s+/);
-		if (length(parts) < 6 || parts[2] == '0x0') {
+		if (length(parts) < 6 || parts[2] == '0x0' || upstream[parts[5]]) {
 			continue;
 		}
 

@@ -948,27 +948,129 @@ resolve_catchall_tcp_ports() {
 	printf '%s' "$p"
 }
 
+emit_builtin_ip_rules() {
+	case "$1" in
+		direct_ip)
+			cat <<-'EOF'
+				223.5.5.5
+				223.6.6.6
+				119.29.29.29
+				119.28.28.28
+				1.12.12.12
+				120.53.53.53
+				114.114.114.114
+				114.114.115.115
+				180.184.1.1
+				180.184.2.2
+				180.76.76.76
+				101.226.4.6
+				218.30.118.6
+				203.107.6.88
+				2400:3200::1
+				2400:3200:baba::1
+				2402:4e00::
+			EOF
+		;;
+		proxy_ip)
+			cat <<-'EOF'
+				149.154.160.0/20
+				95.161.64.0/20
+				91.108.0.0/22
+				91.108.4.0/22
+				91.108.8.0/22
+				91.108.12.0/22
+				91.108.16.0/22
+				91.108.20.0/22
+				91.108.56.0/22
+				91.105.192.0/23
+				185.76.151.0/24
+				109.239.140.0/24
+				67.198.55.0/24
+				2001:67c:4e8::/48
+				2001:b28:f23c::/47
+				2001:b28:f23f::/48
+				2001:b28:f242::/48
+				2a0a:f280::/32
+				1.1.1.1
+				1.0.0.1
+				1.1.1.2
+				1.0.0.2
+				8.8.8.8
+				8.8.4.4
+				9.9.9.9
+				149.112.112.112
+				208.67.222.222
+				208.67.220.220
+				146.112.41.2
+				94.140.14.14
+				94.140.15.15
+				94.140.14.140
+				94.140.14.141
+				2606:4700:4700::1111
+				2606:4700:4700::1001
+				2606:4700:4700::1112
+				2606:4700:4700::1002
+				2001:4860:4860::8888
+				2001:4860:4860::8844
+				2620:fe::fe
+				2620:fe::9
+			EOF
+		;;
+	esac
+}
+
 filter_stock_user_ip_rules() {
 	local fname="$1" is_rh="$2"
 	local ufile="${USER_RULES_PATH}/${fname}"
-	local sfile="${RULES_PATH}/${fname}"
-	[ -f "$ufile" ] || return 0
-	if [ "$is_rh" = "1" ] && [ -f "$sfile" ]; then
-		awk '
-			FNR == NR {
-				sub(/#.*/, "")
-				gsub(/^[ \t\r]+|[ \t\r]+$/, "")
-				if ($0 != "") skip[tolower($0)] = 1
-				next
-			}
-			{
-				line = $0
-				sub(/#.*/, "", line)
-				gsub(/^[ \t\r]+|[ \t\r]+$/, "", line)
-				if (line != "" && !(tolower(line) in skip)) print line
-			}
-		' "$sfile" "$ufile"
-	else
-		tr -s "\r\n" "\n" < "$ufile" | sed 's/#.*//' | awk '{gsub(/^[ \t]+|[ \t]+$/, ""); if ($0 != "") print $0}'
+	local bfile="${USER_RULES_PATH}/block_ip"
+	local migrated_flag="${USER_RULES_PATH}/.builtin_migrated"
+	local ofile=""
+	if [ "$fname" = "direct_ip" ]; then
+		ofile="${USER_RULES_PATH}/proxy_ip"
+	elif [ "$fname" = "proxy_ip" ]; then
+		ofile="${USER_RULES_PATH}/direct_ip"
 	fi
+	{
+		if [ -s "$bfile" ]; then
+			sed 's/#.*//' "$bfile" 2>/dev/null | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "BLK\t" $0}'
+		fi
+		if [ -n "$ofile" ] && [ -s "$ofile" ]; then
+			if [ -f "$migrated_flag" ]; then
+				sed 's/#.*//' "$ofile" 2>/dev/null | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "OVR\t" $0}'
+			fi
+		fi
+		if [ -s "$ufile" ]; then
+			if [ "$is_rh" = "1" ] && [ ! -f "$migrated_flag" ]; then
+				emit_builtin_ip_rules "$fname" | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "SKP\t" $0}'
+			fi
+			sed 's/#.*//' "$ufile" 2>/dev/null | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "USR\t" $0}'
+		fi
+		if [ "$is_rh" != "1" ]; then
+			emit_builtin_ip_rules "$fname" | awk '{gsub(/^[ \t\r]+|[ \t\r]+$/, ""); if ($0 != "") print "STK\t" $0}'
+		fi
+	} | awk -F '\t' -v mode="$fname" '
+		function norm_ip_key(s,   k) {
+			k = tolower(s)
+			if (k !~ /:/ && k ~ /\/32$/) sub(/\/32$/, "", k)
+			else if (k ~ /:/ && k ~ /\/128$/) sub(/\/128$/, "", k)
+			return k
+		}
+		$1 == "BLK" { blk[norm_ip_key($2)] = 1; next }
+		$1 == "OVR" { ovr[norm_ip_key($2)] = 1; next }
+		$1 == "SKP" { skp[norm_ip_key($2)] = 1; next }
+		$1 == "USR" {
+			k = norm_ip_key($2)
+			if (k in blk || k in skp || k in seen) next
+			if (mode == "proxy_ip" && (k in ovr)) next
+			seen[k] = 1
+			print $2
+			next
+		}
+		$1 == "STK" {
+			k = norm_ip_key($2)
+			if (k in blk || k in ovr || k in seen) next
+			seen[k] = 1
+			print $2
+		}
+	'
 }

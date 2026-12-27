@@ -2615,12 +2615,14 @@
 /* The decorative status indicator must not imply that unavailable or broken
  * services are healthy. Stage colors supplement, never replace, the text. */
 .ssh-home-onboarding[data-stage='unavailable'] .ssh-home-stage-label,
+.ssh-home-onboarding[data-stage='catalog-error'] .ssh-home-stage-label,
 .ssh-home-onboarding[data-stage='repair'] .ssh-home-stage-label {
   border-color: #eecf91;
   background: #fff8e8;
   color: #925a13;
 }
 .ssh-home-onboarding[data-stage='unavailable'] .ssh-home-status-dot,
+.ssh-home-onboarding[data-stage='catalog-error'] .ssh-home-status-dot,
 .ssh-home-onboarding[data-stage='repair'] .ssh-home-status-dot {
   background: #e6a23c;
   box-shadow: 0 0 0 3px rgb(230 162 60 / .13);
@@ -2793,6 +2795,7 @@
 .ssh-app[data-theme='dark'] .ssh-home-step-number { color: #5eead4; }
 
 .ssh-app[data-theme='dark'] .ssh-home-onboarding[data-stage='unavailable'] .ssh-home-stage-label,
+.ssh-app[data-theme='dark'] .ssh-home-onboarding[data-stage='catalog-error'] .ssh-home-stage-label,
 .ssh-app[data-theme='dark'] .ssh-home-onboarding[data-stage='repair'] .ssh-home-stage-label {
   border-color: #72551f;
   background: #3a2d1c;

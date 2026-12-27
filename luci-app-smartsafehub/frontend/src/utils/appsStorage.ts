@@ -2,6 +2,8 @@ import type { AppsStorage } from '../types/apps';
 
 export interface StorageSummary {
   availablePercent: number;
+  /** Complements availablePercent, so both always add up to 100. */
+  usedPercent: number;
   availableRatio: number;
   availableText: string;
   usedText: string;
@@ -25,8 +27,10 @@ export function summarizeAppsStorage(storage: AppsStorage | null | undefined): S
     storage.availableBytes < 0 || storage.availableBytes > storage.totalBytes ||
     (storage.mount !== '/overlay' && storage.mount !== '/')) return null;
   const availableRatio = storage.availableBytes / storage.totalBytes;
+  const availablePercent = Math.round(availableRatio * 100);
   return {
-    availablePercent: Math.round(availableRatio * 100),
+    availablePercent,
+    usedPercent: 100 - availablePercent,
     availableRatio,
     availableText: formatStorageBytes(storage.availableBytes),
     // Includes filesystem-reserved space, not only files written by apps.

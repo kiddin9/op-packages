@@ -278,7 +278,7 @@ export function SoftwareUpdatesCard({
     >
       <section class="min-w-0 xl:col-start-1 xl:row-start-1" data-section="software-update-status">
         <div class="p-5 sm:p-6">
-          <div class="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div class="flex flex-col gap-5" data-layout="software-update-header">
             <div class="flex min-w-0 gap-4">
               <span class="grid size-12 shrink-0 place-items-center rounded-2xl bg-teal-50 text-teal-700">
                 <UpdateIcon class="size-6" />
@@ -307,7 +307,7 @@ export function SoftwareUpdatesCard({
             </div>
 
             {data ? (
-              <div class="flex shrink-0 flex-col gap-2 sm:flex-row lg:justify-end">
+              <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 <button
                   class="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-extrabold text-slate-800 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
                   disabled={busy}

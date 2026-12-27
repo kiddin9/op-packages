@@ -3,11 +3,17 @@
 'require poll';
 'require ui';
 'require routelink.common as rl';
+'require routelink.cache as cache';
 
 var WINDOW = 60; /* live points kept for the WAN chart (2 s each) */
 
 return view.extend({
 	load: function() {
+		var self = this;
+		return cache.check(rl, 'routelink.common', 2).then(function() { return self.loadData(); });
+	},
+
+	loadData: function() {
 		var now = new Date(), today = rl.resolvePreset('today', now);
 		return Promise.all([
 			rl.info(),

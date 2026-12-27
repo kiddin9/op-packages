@@ -18,6 +18,7 @@ test('앱 공간: /overlay 기준 실제 설치 가능 공간과 백분율을 �
 test('앱 공간: 극단값, 경계값과 ext4 루트 파일시스템을 처리한다', () => {
   const empty = summarizeAppsStorage({ mount: '/', totalBytes: 100 * MB, availableBytes: 0 });
   assert.equal(empty.availablePercent, 0);
+  assert.equal(empty.usedPercent, 100);
   assert.equal(empty.usedText, '100.0 MB');
   const full = summarizeAppsStorage({ mount: '/', totalBytes: 100 * MB, availableBytes: 100 * MB });
   assert.equal(full.availableRatio, 1);
@@ -54,7 +55,8 @@ test('앱 공간: 작은 용량과 큰 용량을 올바른 단위로 표시한�
 
 test('대시보드 디스크 사용률은 Apps 설치 가능 여유 공간과 정확히 대응한다', () => {
   const summary = summarizeAppsStorage({ mount: '/', totalBytes: 100 * MB, availableBytes: 89 * MB });
-  assert.equal(100 - summary.availablePercent, 11);
+  assert.equal(summary.usedPercent, 11);
+  assert.equal(summary.usedPercent + summary.availablePercent, 100);
   assert.equal(summary.usedText, '11.0 MB');
   assert.equal(summary.totalText, '100.0 MB');
   assert.equal(summarizeAppsStorage(null), null); // older RPC: never show a false 0% bar

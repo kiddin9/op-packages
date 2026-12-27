@@ -575,9 +575,9 @@ remove_lan_hosts() {
     log "局域网直连解析已移除"
 }
 
-# 内容未变时不重载 dnsmasq，避免每次保存都清空整个 DNS 缓存
+# 内容和权限均未变时不重载 dnsmasq，避免每次保存都清空整个 DNS 缓存
 sync_lan_hosts() {
-    local ip domains domain content
+    local ip domains domain content dir mode tmp=""
     if [ "$(uci -q get minigate.global.lan_dns)" != "1" ]; then
         remove_lan_hosts
         return 0
@@ -600,10 +600,24 @@ sync_lan_hosts() {
         content="${content}
 ${ip} ${domain}"
     done
-    [ -f "$LAN_HOSTS_FILE" ] && [ "$(cat "$LAN_HOSTS_FILE")" = "$content" ] && return 0
+    # 更新器可能使用 umask 077，dnsmasq 降权后仍需读取该文件。
+    if [ -L "$LAN_HOSTS_FILE" ] || { [ -e "$LAN_HOSTS_FILE" ] && [ ! -f "$LAN_HOSTS_FILE" ]; }; then
+        log "局域网直连解析：${LAN_HOSTS_FILE} 不是普通文件"
+        return 1
+    fi
+    if [ -f "$LAN_HOSTS_FILE" ] && [ "$(cat "$LAN_HOSTS_FILE")" = "$content" ]; then
+        mode=$(stat -c '%a' "$LAN_HOSTS_FILE" 2>/dev/null || stat -f '%Lp' "$LAN_HOSTS_FILE" 2>/dev/null)
+        [ "$mode" = 644 ] && return 0
+    fi
 
-    mkdir -p "$(dirname "$LAN_HOSTS_FILE")" && printf '%s\n' "$content" > "$LAN_HOSTS_FILE" || {
-        log "局域网直连解析：写入 ${LAN_HOSTS_FILE} 失败"
+    # 只为新建目录设置默认权限，写好临时文件再替换，避免读到半份记录。
+    dir=$(dirname "$LAN_HOSTS_FILE")
+    (umask 022 && mkdir -p "$dir") &&
+        tmp=$(mktemp "$dir/.minigate.XXXXXX") &&
+        printf '%s\n' "$content" > "$tmp" &&
+        chmod 0644 "$tmp" && mv -f "$tmp" "$LAN_HOSTS_FILE" || {
+        [ -z "${tmp:-}" ] || rm -f "$tmp"
+        log "局域网直连解析：写入 ${LAN_HOSTS_FILE} 或设置权限失败"
         return 1
     }
     reload_dnsmasq_hosts

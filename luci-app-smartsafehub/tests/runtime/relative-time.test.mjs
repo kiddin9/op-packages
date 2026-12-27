@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  formatBootTime,
   formatRecentTimestamp,
   formatTimestamp,
   parseArtifactVersionTimestamp,
@@ -39,5 +40,30 @@ test('보호 데이터 버전: 정확한 UTC 시각을 변환한다', () => {
 test('보호 데이터 버전: 누락·형식 오류·존재하지 않는 날짜를 거부한다', () => {
   for (const value of [null, '', '20261016T020000', '20261016T020000+0900', '20230229T120000Z', '20261316T120000Z', '20261016T250000Z', '20261016T026000Z', '20261016T020060Z']) {
     assert.equal(parseArtifactVersionTimestamp(value), null);
+  }
+});
+
+test('부팅 시각: 공유기 현지 시각에 브라우저 시간대를 다시 더하지 않는다', () => {
+  // ubus system.info reports local wall-clock seconds: 2026-12-27 00:04 KST.
+  const localtime = Date.UTC(2026, 11, 27, 0, 4) / 1000;
+  const expected = new Intl.DateTimeFormat('ko-KR', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
+  }).format(Date.UTC(2026, 11, 26, 22, 53));
+  const previous = process.env.TZ;
+  try {
+    for (const timezone of ['Asia/Seoul', 'UTC', 'America/New_York']) {
+      process.env.TZ = timezone;
+      assert.equal(formatBootTime(localtime, 71 * 60), expected, timezone);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+  assert.match(expected, /12\. 26\./);
+});
+
+test('부팅 시각: 잘못된 값과 실행 시간보다 작은 시계는 날짜로 표시하지 않는다', () => {
+  for (const [localtime, uptime] of [[0, 10], [NaN, 10], [NOW, -1], [NOW, NaN], [100, 100], [100, 200]]) {
+    assert.equal(formatBootTime(localtime, uptime), '확인 불가');
   }
 });

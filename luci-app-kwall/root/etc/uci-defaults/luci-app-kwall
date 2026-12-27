@@ -41,17 +41,13 @@ if [ ! -s "/etc/config/kwall" ]; then
 fi
 
 mkdir -p /etc/kwall/rules
-for file in \
-	direct_host \
-	direct_ip \
-	proxy_host \
-	proxy_ip \
-	block_host \
-	block_ip \
-	domains_excluded
-do
-	[ -f "/etc/kwall/rules/$file" ] || cp "/usr/share/kwall/rules/$file" "/etc/kwall/rules/$file"
+[ -f "/etc/kwall/rules/domains_excluded" ] || cp "/usr/share/kwall/rules/domains_excluded" "/etc/kwall/rules/domains_excluded"
+for file in direct_host direct_ip proxy_host proxy_ip block_host block_ip; do
+	[ -f "/etc/kwall/rules/$file" ] || : > "/etc/kwall/rules/$file"
 done
+if [ -z "$IPKG_INSTROOT" ] && command -v lua >/dev/null 2>&1; then
+	lua -e "local ok, s = pcall(require, 'luci.kwall.util_simple_shunt'); if ok and s and s.ensure_user_rule_files_migrated then pcall(s.ensure_user_rule_files_migrated, false) end" >/dev/null 2>&1 || true
+fi
 if [ -f "/etc/kwall/rules/domains_excluded" ]; then
 	sed -i 's/^regexp:.*c2c\\\.wechat\\\.com\$$/c2c.wechat.com/' /etc/kwall/rules/domains_excluded 2>/dev/null || true
 fi

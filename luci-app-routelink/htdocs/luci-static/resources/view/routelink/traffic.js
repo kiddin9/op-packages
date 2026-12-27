@@ -3,6 +3,7 @@
 'require poll';
 'require ui';
 'require routelink.common as rl';
+'require routelink.cache as cache';
 'require routelink.insights as ins';
 'require routelink.table as tbl';
 
@@ -26,6 +27,11 @@ function fromInput(value) {
 
 return view.extend({
 	load: function() {
+		var self = this;
+		return cache.check(rl, 'routelink.common', 2).then(function() { return self.loadData(); });
+	},
+
+	loadData: function() {
 		return Promise.all([ rl.info(), rl.devices() ]);
 	},
 

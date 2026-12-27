@@ -76,6 +76,12 @@ check('lg:grid-cols-[minmax(0,1fr)_minmax(0,18.5rem)]' in page,
       'Apps storage should be a compact fixed-width column on desktop, stacked on mobile')
 check('ssh-apps-storage-card' in card and 'size-24' in card and 'gap-3' in card and 'sm:p-5' not in card,
       'storage card must be compact without hiding the donut or capacity data')
+check('summary.usedPercent' in card and 'summary.availablePercent' not in card and
+      '>사용률</span>' in card and '>여유</span>' not in card,
+      'Apps 저장 공간도 대시보드처럼 사용률로 표시해야 합니다')
+check('(1 - summary.availableRatio) * RING_CIRCUMFERENCE' in card and 'summary.availableRatio < 1' in card,
+      'Apps 도넛의 호는 사용률과 같은 비율이어야 하며 사용량이 없으면 그리지 않아야 합니다')
+check('{summary.availableText} 남음' in card, 'Apps에 설치 가능한 남은 용량을 함께 표시해야 합니다')
 check('<AppsStorageCard storage={metrics?.storage} />' in page,
       'Apps storage should be read from independent optional metrics')
 check('stroke-dasharray=' in card and 'aria-label="앱 설치 저장 공간"' in card,

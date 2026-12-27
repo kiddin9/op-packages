@@ -467,7 +467,7 @@ o_banner.cfgvalue = function()
 		or string.format(translate("%d kernel bypass · %d shunt rules"), kernel_dev_count, device_rules)
 	local is_hybrid = (current_node.simple_takeover == "0")
 	local cl_ui = simple_util.inspect_custom_rule_lists_ui and simple_util.inspect_custom_rule_lists_ui() or nil
-	local cl_total = cl_ui and ((cl_ui.counts.direct_host or 0) + (cl_ui.counts.direct_ip or 0) + (cl_ui.counts.proxy_host or 0) + (cl_ui.counts.proxy_ip or 0) + (cl_ui.counts.block_host or 0) + (cl_ui.counts.block_ip or 0)) or 0
+	local cl_total = cl_ui and (cl_ui.total_active or ((cl_ui.counts.direct_host or 0) + (cl_ui.counts.direct_ip or 0) + (cl_ui.counts.proxy_host or 0) + (cl_ui.counts.proxy_ip or 0) + (cl_ui.counts.block_host or 0) + (cl_ui.counts.block_ip or 0))) or 0
 	local st2_sub = is_hybrid
 		and translate("Hybrid Mode (Custom Lists Active)")
 		or string.format(translate("Core Native (%d entries active)"), cl_total)

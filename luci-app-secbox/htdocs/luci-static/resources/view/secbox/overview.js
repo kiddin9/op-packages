@@ -255,11 +255,7 @@ return view.extend({
 			const blockSubParts = [];
 			if (blockDom > 0) blockSubParts.push(_('%d dynamic').format(blockDom));
 			if (rawState === 'active') {
-				if (feedActive > 0) {
-					blockSubParts.push(_('%d from threat feeds').format(feedActive));
-				} else {
-					blockSubParts.push(_('%d active in firewall').format(blockActive));
-				}
+				blockSubParts.push(_('%d from threat feeds').format(feedActive));
 			} else {
 				blockSubParts.push(_('Not loaded'));
 			}

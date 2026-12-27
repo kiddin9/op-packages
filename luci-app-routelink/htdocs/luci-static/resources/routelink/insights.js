@@ -3,12 +3,12 @@
 'require routelink.chart as charts';
 
 /*
- * Rankings and charts of the access log (the app's src/features/control/insights.ts and services.ts):
+ * Rankings and charts of the access log:
  * well-known apps by domain with drawn badges (no logos are fetched), shares, lookups per hour and a strip
  * per app or device with a tick at each lookup.
  */
 
-/* BEGIN SERVICES (generated from src/features/control/services.json by scripts/sync-luci-services.js) */
+/* BEGIN SERVICES (generated, do not edit) */
 var SERVICES = [
 	{"id":"wechat","en":"WeChat","zh":"微信","color":"#07C160","mark":"微","domains":["weixin.qq.com","wx.qq.com","wechat.com","servicewechat.com","weixinbridge.com","wx.qlogo.cn","wxs.qq.com","wechatpay.com"]},
 	{"id":"tencentvideo","en":"Tencent Video","zh":"腾讯视频","color":"#FF6022","mark":"腾","domains":["v.qq.com","video.qq.com","vqq.com"]},

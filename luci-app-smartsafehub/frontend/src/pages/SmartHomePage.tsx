@@ -14,6 +14,7 @@ import { SmartHomeRoomPicker } from '../components/SmartHomeRoomPicker';
 import { HOME_ROOMS, homeInventory, homeRoomLabel, nextHomePollBatch, normalizeHomeRoom, type HomeRoom } from '../utils/smartHomeGroups';
 import { hasRecentSensorMqttReading, sensorRetryHint } from '../utils/shellySensor';
 import { smartHomeEntry } from '../utils/smartHomeEntry';
+import { supportsLightControl } from '../utils/lightControls';
 import type { AppsCatalog, AppsInstallStatus } from '../types/apps';
 import type { JarbisCandidate, JarbisCredentials, JarbisDevice, JarbisStatus, JarbisLightState, JarbisSensorState } from '../types/jarbis';
 import { isShellyHtg3 } from '../types/jarbis';
@@ -824,7 +825,7 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
                   </button>
                 </div>
               </div>
-              <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+              {supportsLightControl(device, observed, 'color') ? <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
                 <label class="text-xs font-bold text-slate-700" for={`color-${device.id}`}>RGB 색상</label>
                 <div class="flex items-center gap-2">
                   <input id={`color-${device.id}`} type="color" class="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
@@ -833,7 +834,7 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
                     onChange={event => void sendLight(device, 'color', event.currentTarget.value.slice(1).toUpperCase())} />
                   <span class="font-mono text-xs text-slate-500">{chosenColor.toUpperCase()}</span>
                 </div>
-              </div>
+              </div> : null}
               <div class="border-t border-slate-200 pt-3">
                 <div class="flex items-center justify-between gap-2">
                   <label class="text-xs font-bold text-slate-700" for={`brightness-${device.id}`}>밝기 조절</label>
@@ -846,7 +847,7 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
                   onPointerUp={event => void sendLight(device, 'brightness', event.currentTarget.value)}
                   onKeyUp={event => { if (['ArrowLeft','ArrowRight','Home','End','PageUp','PageDown'].includes(event.key)) void sendLight(device, 'brightness', event.currentTarget.value); }} />
               </div>
-              <div class="border-t border-slate-200 pt-3">
+              {supportsLightControl(device, observed, 'color_temperature') ? <div class="border-t border-slate-200 pt-3">
                 <div class="flex items-center justify-between gap-2">
                   <label class="text-xs font-bold text-slate-700" for={`kelvin-${device.id}`}>색온도</label>
                   <span class="text-sm font-extrabold tabular-nums text-slate-900">{chosenKelvin}K</span>
@@ -858,7 +859,7 @@ export function SmartHomePage({ statusResource, devicesResource, candidatesResou
                   onPointerUp={event => void sendLight(device, 'color_temperature', miredFromKelvin(Number(event.currentTarget.value)))}
                   onKeyUp={event => { if (['ArrowLeft','ArrowRight','Home','End','PageUp','PageDown'].includes(event.key)) void sendLight(device, 'color_temperature', miredFromKelvin(Number(event.currentTarget.value))); }} />
                 <div class="mt-1 flex items-center justify-between gap-2 text-xs text-slate-500"><span>따뜻한색 · 2700K</span><span>차가운색 · 6500K</span></div>
-              </div>
+              </div> : null}
             </div>
             <div class="relative mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
               <button class={secondaryButton} type="button" disabled={!!busy || !ready || !device.enabled}

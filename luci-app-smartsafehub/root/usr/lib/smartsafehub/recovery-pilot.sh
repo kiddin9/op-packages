@@ -82,14 +82,19 @@ sshrec_model_ok() {
 	printf '%s\n' "$compatible" | grep -Fx "$model" >/dev/null
 }
 
-# Only the complete, known AX3000SM ROM set may differ after an APK update.
+# Only a complete, released ROM set may differ after an APK update.
+# Prints its generation so that files from different releases are never mixed.
 sshrec_known_rom() {
 	local hash
 	hash="$(sha256sum "$1" 2>/dev/null)" || return 1
 	case "${1##*/}:${hash%% *}" in
-		recovery-pilot.sh:eb2f77e4ba0f77fef66b6ab52840ed491295867fd1a358135b16552d4be3e0ab) ;;
-		smartsafehub-recovery:989af1a1596da62291454b24d93c85ab724ea09f612941a324a4ce4e86f8b9fe) ;;
-		35_smartsafehub_recovery:0c23ed847193a6c6912f5c300f132cc7956e8c064091e5477b5f1dbf52158a52) ;;
+		recovery-pilot.sh:eb2f77e4ba0f77fef66b6ab52840ed491295867fd1a358135b16552d4be3e0ab) echo 1 ;;
+		smartsafehub-recovery:989af1a1596da62291454b24d93c85ab724ea09f612941a324a4ce4e86f8b9fe) echo 1 ;;
+		35_smartsafehub_recovery:0c23ed847193a6c6912f5c300f132cc7956e8c064091e5477b5f1dbf52158a52) echo 1 ;;
+		# 1.0.0-r8 and 1.1.0-r1: the first shared AX3000SM and AX3000Q set.
+		recovery-pilot.sh:d45276beb04f2c0aac0dfd1eb8f9d4b4fb1daaaf9ba8acbf097f22bce3c2847d) echo 2 ;;
+		smartsafehub-recovery:afc5070b4373edd7a450d0fce89aa9c6b58cf5d5b401ff7d6b4be956af5b34e6) echo 2 ;;
+		35_smartsafehub_recovery:3f9db948195bcba5cfd320c9ea45f836958d677162c059190a0ffc268db05eb0) echo 2 ;;
 		*) return 1 ;;
 	esac
 }
@@ -98,7 +103,7 @@ sshrec_gate() { sshrec_rom_gate "$1" iptime,ax3000sm "$sshrec_marker" pilot-v1; 
 sshrec_q_gate() { sshrec_rom_gate "$1" iptime,ax3000q "$sshrec_q_marker" ax3000q-recovery-v1; }
 
 sshrec_rom_gate() {
-	local prefix="$1" marker="$3" file tool mismatch=0
+	local prefix="$1" marker="$3" file tool mismatch=0 known=''
 	sshrec_model_ok "$2" || return 1
 	[ -f "$prefix$marker" ] && [ ! -L "$prefix$marker" ] &&
 		[ "$(cat "$prefix$marker" 2>/dev/null)" = "$4" ] || return 1
@@ -107,10 +112,10 @@ sshrec_rom_gate() {
 		[ -z "$prefix" ] || cmp -s "$prefix$file" "$file" || mismatch=1
 	done
 	if [ "$mismatch" = 1 ]; then
-		[ "$2" = iptime,ax3000sm ] || return 1
 		for file in "$sshrec_helper" "$sshrec_control" "$sshrec_hook"; do
-			sshrec_known_rom "$prefix$file" || return 1
+			known="$known$(sshrec_known_rom "$prefix$file")" || return 1
 		done
+		case "$2:$known" in iptime,ax3000sm:111|iptime,ax3000sm:222|iptime,ax3000q:222) ;; *) return 1 ;; esac
 	fi
 	for tool in /usr/sbin/dropbear /usr/bin/dropbearkey; do
 		[ -x "$prefix$tool" ] || return 1
@@ -156,12 +161,13 @@ sshrec_q_volume() {
 }
 
 # The single writable overlay must have <reserved> LEBs with <available> free.
-# Factory can keep the volume IDs of an earlier sysupgrade; expanded storage is ID 2.
+# Factory keeps the data volume at ID 3 or 0, Sysupgrade uses ID 2. First-boot
+# expansion keeps the ID, so both sizes may have any of them.
 sshrec_q_overlay() {
 	local dev
 	dev="$(awk '$2=="/overlay" { n++; if($3=="ubifs" && $4 ~ /^rw(,|$)/) dev=$1 }
 		END { if(n==1) print dev }' /proc/mounts)" || return 1
-	case "$dev:$1" in /dev/ubi0_2:767|/dev/ubi0_[023]:265) ;; *) return 1 ;; esac
+	case "$dev:$1" in /dev/ubi0_[023]:767|/dev/ubi0_[023]:265) ;; *) return 1 ;; esac
 	sshrec_q_volume "${dev#/dev/ubi0_}" "$1" &&
 		[ "$(cat /sys/class/ubi/ubi0/avail_eraseblocks 2>/dev/null)" = "$2" ]
 }

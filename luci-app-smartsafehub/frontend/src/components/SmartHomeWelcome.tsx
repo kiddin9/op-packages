@@ -34,6 +34,11 @@ const descriptions: Record<Exclude<SmartHomeEntry, 'ready'>, { eyebrow: string; 
     body: 'Jarbis 설치는 확인했지만 서비스에서 응답하지 않습니다. 잠시 후 다시 확인하거나 Apps에서 앱 상태를 점검해 주세요.',
     status: '서비스 응답 없음',
   },
+  'catalog-error': {
+    eyebrow: '스마트홈 설치 확인', title: '앱 목록을 가져오지 못했어요',
+    body: 'Jarbis를 설치할 수 있는지 확인하려면 앱 목록이 필요합니다. 인터넷 연결을 확인한 뒤 SmartSafeHub Apps에서 목록을 새로고침해 주세요.',
+    status: '앱 목록 확인 실패',
+  },
   unknown: {
     eyebrow: '스마트홈 상태 확인', title: '연결 상태를 확인해 주세요',
     body: '공유기 또는 앱 정보 조회에 문제가 있습니다. Jarbis 미설치로 단정할 수 없으므로 연결을 확인한 뒤 다시 시도해 주세요.',

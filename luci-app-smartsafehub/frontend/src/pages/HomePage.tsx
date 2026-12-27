@@ -522,7 +522,7 @@ export function HomePage({
 
   const memoryPercent = memory ? Math.round(memory.percent) : 0;
   const disk = summarizeAppsStorage(data.runtime.storage);
-  const diskAvailableArc = disk ? (disk.availableRatio * DISK_RING_CIRCUMFERENCE).toFixed(2) : '0';
+  const diskUsedArc = disk ? ((1 - disk.availableRatio) * DISK_RING_CIRCUMFERENCE).toFixed(2) : '0';
   const safeShieldSummary = safeShieldOverview(
     safeshield,
     safeshieldLoading,
@@ -900,6 +900,7 @@ export function HomePage({
                 <div class="flex items-center gap-2 text-slate-500">
                   <MemoryIcon class="size-4" />
                   <span class="text-xs font-extrabold">메모리</span>
+                  <span class="-ml-1 text-xs font-semibold">사용률</span>
                 </div>
                 <div class="flex min-h-0 flex-1 flex-col justify-center py-1">
                   <p class="mt-2 mb-0 text-xl font-black text-slate-950">{memoryPercent}%</p>
@@ -928,25 +929,26 @@ export function HomePage({
                 <div class="flex items-center gap-2 text-slate-500">
                   <DatabaseIcon class="size-4" />
                   <span class="text-xs font-extrabold">디스크</span>
+                  <span class="-ml-1 text-xs font-semibold">사용률</span>
                 </div>
                 <div class="ssh-resource-disk-detail">
                   <div
                     class="mt-1 flex justify-center"
                     role="img"
                     aria-label={disk
-                      ? `디스크 여유 공간 ${disk.availablePercent}%, ${disk.availableText} 남음, 사용 ${disk.usedText} / 전체 ${disk.totalText}`
+                      ? `디스크 사용률 ${disk.usedPercent}%, ${disk.availableText} 남음, 사용 ${disk.usedText} / 전체 ${disk.totalText}`
                       : '디스크 저장 공간 확인 불가'}
                   >
                     <div class="ssh-apps-storage-ring relative grid size-[76px] shrink-0 place-items-center" data-level={disk?.level ?? 'unavailable'}>
                       <svg aria-hidden="true" class="size-[76px]" viewBox="0 0 96 96">
                         <circle class="ssh-apps-storage-track" cx="48" cy="48" r="39" />
-                        {disk && disk.availableRatio > 0 ? (
+                        {disk && disk.availableRatio < 1 ? (
                           <circle class="ssh-apps-storage-free" cx="48" cy="48" r="39"
-                            stroke-dasharray={`${diskAvailableArc} ${DISK_RING_CIRCUMFERENCE.toFixed(2)}`} />
+                            stroke-dasharray={`${diskUsedArc} ${DISK_RING_CIRCUMFERENCE.toFixed(2)}`} />
                         ) : null}
                       </svg>
                       <div class="absolute inset-0 flex items-center justify-center text-center">
-                        <strong class="text-base leading-none font-black text-slate-950">{disk ? `${disk.availablePercent}%` : '—'}</strong>
+                        <strong class="text-base leading-none font-black text-slate-950">{disk ? `${disk.usedPercent}%` : '—'}</strong>
                       </div>
                     </div>
                   </div>

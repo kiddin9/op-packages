@@ -5,6 +5,7 @@
 'require ui';
 'require poll';
 'require routelink.common as rl';
+'require routelink.cache as cache';
 
 /* Home Assistant over MQTT: the broker, which devices it gets, the connection's state. */
 
@@ -12,6 +13,11 @@ var TOPIC_RE = /^[^\/#+\s][^#+\s]*[^\/#+\s]$|^[^\/#+\s]$/;
 
 return view.extend({
 	load: function() {
+		var self = this;
+		return cache.check(rl, 'routelink.common', 2).then(function() { return self.loadData(); });
+	},
+
+	loadData: function() {
 		return Promise.all([
 			L.resolveDefault(rl.mqttStatus(), {}),
 			L.resolveDefault(rl.devices(), []),

@@ -1,18 +1,30 @@
-# Apple & Microsoft Captive / Domestic Update CDNs (avoid root domain direct override)
+# KWall Probes, NTP & Domestic Rule Feeds
+connect.rom.miui.com
+connectivitycheck.platform.hicloud.com
+ipw.cn
+ispip.clang.cn
+speedtest.cn
+ntp.ntsc.ac.cn
+cn.ntp.org.cn
+ntp.aliyun.com
+ntp.tencent.com
+
+# Apple & Microsoft Captive / Domestic Update CDNs
 captive.apple.com
 mesu.apple.com
 swcdn.apple.com
 swdist.apple.com
 windowsupdate.microsoft.com
-download.delivery.mp.microsoft.com
+windowsupdate.com
+delivery.mp.microsoft.com
 
-# Domestic Live & Media CDNs
+# Domestic Live & Game Download CDNs
 douyucdn.cn
 douyucdn2.cn
-
-# Steam & Epic Domestic Download CDNs
 steamcontent.com
 steamchina.com
+steamserver.net
+xboxlive.cn
 dl.steam.clngaa.com
 dl.steam.ksyna.com
 st.dl.bscstorage.net
@@ -21,14 +33,12 @@ st.dl.pinyuncloud.com
 cdn.mileweb.cs.steampowered.com.8686c.com
 epicgames-download1-1251447533.file.myqcloud.com
 
-# Domestic DoT / DoH
+# Domestic DoH / DoT & GitHub Mirrors
 dns.alidns.com
 doh.pub
 dot.pub
 doh.360.cn
 dot.360.cn
-
-# GitHub Mirrors
 gh-proxy.org
 gh-proxy.com
 ghfast.top

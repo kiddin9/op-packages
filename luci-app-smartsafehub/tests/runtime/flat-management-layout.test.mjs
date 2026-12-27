@@ -27,8 +27,8 @@ test('리소스 사용량은 실제 카드 너비에 따라 1, 2, 4열로 전환
   assert.match(css, /@container ssh-resource \(min-width: 300px\)\s*\{\s*\.ssh-resource-grid\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   assert.match(css, /@container ssh-resource \(min-width: 800px\)\s*\{\s*\.ssh-resource-grid\s*\{\s*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
   flat(resources);
-  assert.match(resources, /disk\.availablePercent/);
-  assert.match(resources, /disk\.availableRatio > 0/);
+  assert.match(resources, /disk\.usedPercent/);
+  assert.match(resources, /disk\.availableRatio < 1/);
   assert.match(resources, /memoryPercent >= 90/);
   assert.match(resources, /formatUptime\(data\.runtime\.uptime\)/);
 });

@@ -4,8 +4,9 @@
 'require uci';
 'require ui';
 'require routelink.common as rl';
+'require routelink.cache as cache';
 
-/* Push messages (P4): channels, what they get, a test message, the last error of each. */
+/* Push messages: channels, what they get, a test message, the last error of each. */
 
 var TYPES = [
 	[ 'webhook', _('Webhook') ],
@@ -34,6 +35,11 @@ function typeLabel(type) {
 
 return view.extend({
 	load: function() {
+		var self = this;
+		return cache.check(rl, 'routelink.common', 2).then(function() { return self.loadData(); });
+	},
+
+	loadData: function() {
 		return Promise.all([
 			rl.info(),
 			L.resolveDefault(rl.notifyStatus(), { channels: [] }),

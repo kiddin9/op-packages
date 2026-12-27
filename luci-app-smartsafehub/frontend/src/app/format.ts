@@ -5,6 +5,11 @@ const TIMESTAMP_FORMATTER = new Intl.DateTimeFormat('ko-KR', {
   dateStyle: 'medium',
   timeStyle: 'short',
 });
+const ROUTER_WALL_CLOCK_FORMATTER = new Intl.DateTimeFormat('ko-KR', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'UTC',
+});
 
 export function formatUptime(totalSeconds: number): string {
   if (!Number.isFinite(totalSeconds) || totalSeconds < 0) {
@@ -51,6 +56,7 @@ export function formatNumber(value: number): string {
   return Number.isFinite(value) ? NUMBER_FORMATTER.format(value) : '-';
 }
 
+/** ubus system.info localtime already includes the router's UTC offset. */
 export function formatBootTime(localtime: number, uptime: number): string {
   if (
     !Number.isFinite(localtime) ||
@@ -61,7 +67,11 @@ export function formatBootTime(localtime: number, uptime: number): string {
     return '확인 불가';
   }
 
-  return formatTimestamp(localtime - uptime);
+  const bootTime = localtime - uptime;
+  // Formatting in the browser timezone would add the offset a second time.
+  return bootTime > 0
+    ? ROUTER_WALL_CLOCK_FORMATTER.format(new Date(bootTime * 1000))
+    : '확인 불가';
 }
 
 export function formatTimestamp(timestamp: number): string {

@@ -1,6 +1,14 @@
 #!/bin/sh /etc/rc.common
 START=99
 USE_PROCD=1
+
+# default_postinst starts every init script before the app restores its policy.
+# Exit before rc.common opens a procd transaction, preserving any active relay.
+# The app will reconcile the relay when the IPTV link and policy are ready.
+if [ "${action:-}" = start ] && [ "${PKG_UPGRADE:-}" = 1 ]; then
+    exit 0
+fi
+
 start_service() {
     [ "$(uci -q get iptvhelper.main.service_enabled)" = "0" ] && return 0
     local args

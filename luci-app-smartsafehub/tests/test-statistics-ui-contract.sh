@@ -91,8 +91,8 @@ grep -Fq '              이전' "$DEVICE_LIST" || \
   fail 'device statistics pagination must provide a previous-page control'
 grep -Fq '              다음' "$DEVICE_LIST" || \
   fail 'device statistics pagination must provide a next-page control'
-jq -e '.dependencies["chart.js"] == "4.6.2"' "$PACKAGE_JSON" >/dev/null || \
-  fail 'frontend must pin Chart.js 4.6.2'
+jq -e '.dependencies["chart.js"] == "4.6.4"' "$PACKAGE_JSON" >/dev/null || \
+  fail 'frontend must pin Chart.js 4.6.4'
 grep -Fq "from 'chart.js';" "$CHART" || \
   fail 'statistics chart must import Chart.js modules directly'
 grep -Fq 'BarController' "$CHART" || fail 'statistics chart must register BarController'

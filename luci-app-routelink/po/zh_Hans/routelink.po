@@ -1288,3 +1288,21 @@ msgstr "显示"
 
 msgid "Hide"
 msgstr "隐藏"
+
+msgid "About"
+msgstr "关于"
+
+msgid "RouteLink is free software under the MIT license."
+msgstr "RouteLink 是基于 MIT 许可证的自由软件。"
+
+msgid "Author"
+msgstr "作者"
+
+msgid "Email"
+msgstr "邮箱"
+
+msgid "Project"
+msgstr "项目主页"
+
+msgid "Report a problem"
+msgstr "问题反馈"

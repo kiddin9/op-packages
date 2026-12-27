@@ -2,7 +2,7 @@ import type { AppsCatalog, AppsInstallStatus } from '../types/apps';
 import type { JarbisStatus } from '../types/jarbis';
 
 /** Do not infer installation from a failed Jarbis RPC: rpcd can be unavailable too. */
-export type SmartHomeEntry = 'ready' | 'checking' | 'installing' | 'install' | 'repair' | 'unavailable' | 'service-error' | 'unknown';
+export type SmartHomeEntry = 'ready' | 'checking' | 'installing' | 'install' | 'repair' | 'unavailable' | 'service-error' | 'catalog-error' | 'unknown';
 
 export function smartHomeEntry(
   status: JarbisStatus | null,
@@ -17,7 +17,8 @@ export function smartHomeEntry(
 
   // A missing or unready Apps snapshot is not evidence that Jarbis is absent.
   if (appsError) return 'unknown';
-  if (!appsStatus || appsStatus.ready === false) return 'checking';
+  if (!appsStatus) return 'checking';
+  if (appsStatus.ready === false) return appsStatus.refreshFailed ? 'unknown' : 'checking';
   const installation = appsStatus.installed?.jarbis;
   if (installation?.installed) return 'service-error';
   if (appsStatus.job.appId === 'jarbis' &&
@@ -28,6 +29,8 @@ export function smartHomeEntry(
   if (installation?.managed || installation?.partial) return 'repair';
   // Only the firmware-matched, approved catalog can advertise an installation.
   if (catalogError) return 'unknown';
-  if (!catalog || catalog.ready === false) return 'checking';
+  if (!catalog) return 'checking';
+  // A failed first download has no snapshot to wait for; Apps can retry it.
+  if (catalog.ready === false) return catalog.refreshFailed ? 'catalog-error' : 'checking';
   return catalog.apps.some(app => app.id === 'jarbis') ? 'install' : 'unavailable';
 }

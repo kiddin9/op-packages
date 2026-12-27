@@ -5199,3 +5199,105 @@ msgstr "部分子源跳过"
 
 msgid "Already up to date"
 msgstr "已是最新"
+
+msgid "Built-in Baseline Active"
+msgstr "内置基线已生效"
+
+msgid "Return-Home Mode: Built-in baseline bypassed"
+msgstr "回国模式：内置出海基线已自动豁免"
+
+msgid "Custom Rules Added"
+msgstr "已添加自定义规则"
+
+msgid "Clear Custom Lists"
+msgstr "清空自定义列表"
+
+msgid "Clear all personal entries in the custom rule boxes below? Built-in baseline rules will remain active."
+msgstr "确定清空下方全部个人自定义规则吗？程序内置的必要直连与代理基线仍将继续保持生效。"
+
+msgid "Custom Direct"
+msgstr "自定义直连"
+
+msgid "Custom Proxy"
+msgstr "自定义代理"
+
+msgid "Custom Block"
+msgstr "自定义屏蔽"
+
+msgid "Essential direct & proxy baselines are built into KWall automatically; use the boxes below solely for your personal rules (Priority: Block > Direct > Proxy; custom entries automatically override built-in baselines)."
+msgstr "必要直连与代理基线已内置于程序自动生效；下方编辑框仅用于添加个人自定义规则（优先级：屏蔽 > 直连 > 代理，同名自定义规则自动覆盖内置基线）。"
+
+msgid "Search custom or built-in entries..."
+msgstr "搜索自定义或内置条目..."
+
+msgid "View Built-in Baseline"
+msgstr "查看内置基线"
+
+msgid "Hide Built-in Baseline"
+msgstr "收起内置基线"
+
+msgid "Built-in Direct Domains"
+msgstr "内置直连域名"
+
+msgid "Built-in Direct IPs"
+msgstr "内置直连 IP"
+
+msgid "Built-in Proxy Domains"
+msgstr "内置代理域名"
+
+msgid "Built-in Proxy IPs"
+msgstr "内置代理 IP / 网段"
+
+msgid "Apple & Microsoft Captive / Domestic Update CDNs"
+msgstr "Apple / Microsoft 认证与国内更新 CDN"
+
+msgid "Domestic Live & Game Download CDNs"
+msgstr "国内直播与 Steam / Epic 下载 CDN"
+
+msgid "Domestic DoH / DoT & GitHub Mirrors"
+msgstr "国内公共 DoH / DoT 与 GitHub 加速镜像"
+
+msgid "Domestic Public DNS Servers"
+msgstr "国内公共 DNS 服务器"
+
+msgid "Core Relay, Code & Container Registries"
+msgstr "基础中继、代码托管与容器镜像仓库"
+
+msgid "Google & .google Services"
+msgstr "Google 与 .google 服务"
+
+msgid "AI & Developer Platforms"
+msgstr "AI 与开发者平台静态资源"
+
+msgid "Overseas Media CDNs & Leak Diagnostics"
+msgstr "海外流媒体 CDN 与泄漏检测站点"
+
+msgid "Telegram Official MTProto DC Subnets"
+msgstr "Telegram 官方 MTProto 纯 IP 数据中心网段"
+
+msgid "Overseas Public DNS / DoH Bootstrap IPs"
+msgstr "海外公共 DNS / DoH 引导 IP"
+
+msgid "These essential baseline entries are compiled directly into KWall and updated automatically with package upgrades. You do not need to copy them into the custom boxes below; adding a matching domain or IP to another custom box below automatically overrides the built-in baseline."
+msgstr "以下必要基线条目已直接编译内置于 KWall 程序中并随版本升级自动更新，无需手动粘贴到下方编辑框；若在下方任一自定义框中填写相同域名或 IP，将自动按个人自定义策略优先覆盖内置基线。"
+
+msgid "KWall Probes, NTP & Domestic Rule Feeds"
+msgstr "KWall 连通探针、国内授时与规则源"
+
+msgid "Domestic Public DNS & NTP Servers"
+msgstr "国内公共 DNS 与授时服务器"
+
+msgid "KWall Program Probes, Exit-IP & Overseas DoH"
+msgstr "KWall 程序探针、出口检测与海外 DoH"
+
+msgid "GitHub, Rule-Set CDNs & Package Registries"
+msgstr "GitHub、规则源 CDN 与容器镜像仓库"
+
+msgid "Google, GMS & Search Services"
+msgstr "Google、GMS 推送与搜索服务"
+
+msgid "Overseas Streaming & Messaging CDNs"
+msgstr "海外流媒体与即时通讯资源 CDN"
+
+msgid "These essential baseline entries are compiled directly into KWall and updated automatically with package upgrades. Click any entry below to one-click toggle an opposite custom override in the boxes below (overridden entries appear struck-through)."
+msgstr "以下必要基线条目已直接编译内置于 KWall 程序中并随版本升级自动更新；点击任意内置条目即可在下方对应自定义框中一键添加或取消反向覆盖规则（已被自定义覆盖的内置条目会显示删除线高亮）。"

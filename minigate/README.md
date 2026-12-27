@@ -2,7 +2,7 @@
 
 MiniGate 是一款适用于 **OpenWrt 和 ImmortalWrt 的 LuCI 插件**。你可以为 NAS、家庭相册或自建网站配置域名和 HTTPS，按地区限制公网访问，并在总览中查看哪些请求被拦截、哪些已转发。界面支持简体中文和英文。
 
-**[下载 v2026.12.24](https://github.com/tpxcer/MiniGate/releases/latest)** · [安装方法](#安装方法) · [配置指南](#使用指南) · [升级方法](#升级方法) · [更新日志](#更新日志)
+**[下载 v2026.12.27](https://github.com/tpxcer/MiniGate/releases/latest)** · [安装方法](#安装方法) · [配置指南](#使用指南) · [升级方法](#升级方法) · [更新日志](#更新日志)
 
 ## 在家和外出时用同一个域名访问 NAS
 
@@ -22,12 +22,12 @@ MiniGate 是一款适用于 **OpenWrt 和 ImmortalWrt 的 LuCI 插件**。你可
 
 ## 选择安装方式
 
-- **使用 opkg 的系统**可以从 [Releases](https://github.com/tpxcer/MiniGate/releases/latest) 下载 `minigate_2026.12.24_all.ipk`，在 LuCI 的「系统 → 软件包」上传安装。GitHub 自动生成的 `Source code` 压缩包不能作为 IPK 上传。
+- **使用 opkg 的系统**可以从 [Releases](https://github.com/tpxcer/MiniGate/releases/latest) 下载 `minigate_2026.12.27_all.ipk`，在 LuCI 的「系统 → 软件包」上传安装。GitHub 自动生成的 `Source code` 压缩包不能作为 IPK 上传。
 - **使用 apk 的系统**推荐通过 [SSH 一键安装](#方法-2ssh-一键安装推荐opkg--apk)源码。若希望由包管理器管理，请用[匹配固件的 SDK 编译 APK](#方法-4openwrt-sdk-编译适用所有版本含-apk)。
 
 安装后进入 **LuCI → 服务 → MiniGate → 总览**，勾选「启用 MiniGate」并保存应用。先在「动态 DNS」添加域名，再配置证书和反向代理。
 
-**v2026.12.24** 已内置简体中文翻译，并修复了部分固件重启后因 `/var/lib/nginx` 缺失导致反向代理启动失败的问题。[查看本版说明](releases/v2026.12.24.md)
+**v2026.12.27** 修复了开启局域网直连解析后，因 DNS 服务无法读取解析文件而仍然绕行公网的问题。[查看本版说明](releases/v2026.12.27.md)
 
 ## 功能特性
 
@@ -104,20 +104,20 @@ MiniGate 是一款适用于 **OpenWrt 和 ImmortalWrt 的 LuCI 插件**。你可
 
 从 [Releases](https://github.com/tpxcer/MiniGate/releases/latest) 下载：
 
-`minigate_2026.12.24_all.ipk`
+`minigate_2026.12.27_all.ipk`
 
 **通过 LuCI 界面安装：**
 1. 打开 LuCI → **系统** → **软件包**
 2. 点击 **上传软件包**
-3. 选择 `minigate_2026.12.24_all.ipk`，点击安装
+3. 选择 `minigate_2026.12.27_all.ipk`，点击安装
 
 **通过命令行安装：**
 
 ```bash
 cd /tmp
-wget -O minigate_2026.12.24_all.ipk https://github.com/tpxcer/MiniGate/releases/download/v2026.12.24/minigate_2026.12.24_all.ipk
+wget -O minigate_2026.12.27_all.ipk https://github.com/tpxcer/MiniGate/releases/download/v2026.12.27/minigate_2026.12.27_all.ipk
 opkg update
-opkg install /tmp/minigate_2026.12.24_all.ipk
+opkg install /tmp/minigate_2026.12.27_all.ipk
 rm -f /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null
 /etc/init.d/uhttpd restart
 /etc/init.d/minigate restart
@@ -136,7 +136,7 @@ Release 用的 `.ipk` 请用仓库脚本生成，避免生成 Debian 风格 ar �
 脚本会输出：
 
 ```text
-dist/minigate_2026.12.24_all.ipk
+dist/minigate_2026.12.27_all.ipk
 ```
 
 该文件外层是 OpenWrt/ImmortalWrt 24.10 兼容的 `tar.gz`，内部成员顺序为 `debian-binary`、`control.tar.gz`、`data.tar.gz`。
@@ -164,7 +164,7 @@ wget -qO- https://raw.githubusercontent.com/tpxcer/MiniGate/main/scripts/install
 需要指定并核对具体版本时，执行：
 
 ```bash
-d="$(mktemp -d /tmp/minigate.XXXXXX)" && cd "$d" && wget -q https://github.com/tpxcer/MiniGate/releases/download/v2026.12.24/minigate-v2026.12.24-src.tar.gz && wget -q https://github.com/tpxcer/MiniGate/releases/download/v2026.12.24/SHA256SUMS && grep 'minigate-v2026.12.24-src.tar.gz$' SHA256SUMS | sha256sum -c - && tar xzf minigate-v2026.12.24-src.tar.gz && sh install.sh && /etc/init.d/uhttpd restart && /etc/init.d/minigate restart
+d="$(mktemp -d /tmp/minigate.XXXXXX)" && cd "$d" && wget -q https://github.com/tpxcer/MiniGate/releases/download/v2026.12.27/minigate-v2026.12.27-src.tar.gz && wget -q https://github.com/tpxcer/MiniGate/releases/download/v2026.12.27/SHA256SUMS && grep 'minigate-v2026.12.27-src.tar.gz$' SHA256SUMS | sha256sum -c - && tar xzf minigate-v2026.12.27-src.tar.gz && sh install.sh && /etc/init.d/uhttpd restart && /etc/init.d/minigate restart
 ```
 
 其中 `minigate.XXXXXX` 是临时目录模板，系统会自动把六个 `X` 替换为随机字符，避免与已有目录重名。该命令会校验源码包的 SHA-256、保留现有 MiniGate 配置并重启 LuCI 与 MiniGate 服务。
@@ -179,14 +179,14 @@ ssh root@192.168.1.1
 
 # 2. 在路由器上直接下载 Release 源码包
 cd /tmp
-wget -O minigate-src.tar.gz https://github.com/tpxcer/MiniGate/releases/download/v2026.12.24/minigate-v2026.12.24-src.tar.gz
-wget -O minigate-SHA256SUMS https://github.com/tpxcer/MiniGate/releases/download/v2026.12.24/SHA256SUMS
-awk '$2 == "minigate-v2026.12.24-src.tar.gz" {print $1 "  minigate-src.tar.gz"}' minigate-SHA256SUMS | sha256sum -c - || exit 1
+wget -O minigate-src.tar.gz https://github.com/tpxcer/MiniGate/releases/download/v2026.12.27/minigate-v2026.12.27-src.tar.gz
+wget -O minigate-SHA256SUMS https://github.com/tpxcer/MiniGate/releases/download/v2026.12.27/SHA256SUMS
+awk '$2 == "minigate-v2026.12.27-src.tar.gz" {print $1 "  minigate-src.tar.gz"}' minigate-SHA256SUMS | sha256sum -c - || exit 1
 
 # 3. 解压到独立目录并安装
-mkdir -p /tmp/minigate-v2026.12.24
-tar xzf minigate-src.tar.gz -C /tmp/minigate-v2026.12.24
-cd /tmp/minigate-v2026.12.24
+mkdir -p /tmp/minigate-v2026.12.27
+tar xzf minigate-src.tar.gz -C /tmp/minigate-v2026.12.27
+cd /tmp/minigate-v2026.12.27
 sh install.sh
 
 # 4. 启动服务
@@ -237,7 +237,7 @@ SSH 登录后执行上方「方法 2」的一条命令，保留原有配置并�
 ### IPK 升级
 
 ```bash
-opkg install --force-reinstall /tmp/minigate_2026.12.24_all.ipk
+opkg install --force-reinstall /tmp/minigate_2026.12.27_all.ipk
 rm -f /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null
 /etc/init.d/minigate restart
 ```
@@ -327,7 +327,7 @@ opkg remove minigate 2>/dev/null || apk del minigate 2>/dev/null
 ### 局域网直连解析
 宽带重新拨号后，DDNS 会很快更新公网记录，但主路由或运营商 DNS 可能在一段时间内继续返回旧 IP（部分运营商 DNS 不遵守 TTL），内网访问因此时好时坏；主路由不支持 NAT 回流时也无法从内网访问。
 
-开启后，MiniGate 在每次启动和重载时把已生成站点的具体域名写入 `/tmp/hosts/minigate`，并通知 dnsmasq 重新加载（不重启任何服务，内容未变时不重载）：
+开启后，MiniGate 在每次启动和重载时把已生成站点的具体域名写入 `/tmp/hosts/minigate`，并将文件权限设为 `0644`，供 dnsmasq 读取。只有内容或权限发生变化时才通知 dnsmasq 重新加载，无需重启服务。示例记录如下。
 
 ```
 192.168.1.1 app.example.com
@@ -433,6 +433,11 @@ MiniGate 由 [@tpxcer](https://github.com/tpxcer) 维护，主分支为 `main`�
 [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [MIT 许可证](LICENSE)
 
 ## 更新日志
+
+### v2026.12.27
+- 修复部分设备在升级或重启后因解析文件权限过严，导致局域网访问仍解析到公网地址的问题
+- 即使域名和地址没有变化，MiniGate 也会在同步时修复错误权限。写入或设置权限失败时保留原文件
+- 更新安装和在线升级链接，统一使用 MiniGate 仓库名称，简化地区搜索提示
 
 ### v2026.12.24
 - 修复部分 OpenWrt 固件重启后因 `/var/lib/nginx` 消失导致反向代理无法启动的问题

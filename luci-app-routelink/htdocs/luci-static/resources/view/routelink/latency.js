@@ -3,10 +3,11 @@
 'require poll';
 'require ui';
 'require routelink.common as rl';
+'require routelink.cache as cache';
 'require routelink.chart as charts';
 'require routelink.table as tbl';
 
-/* Latency to the probe targets, the outage log and the router-side speed test (P3). */
+/* Latency to the probe targets, the outage log and the router-side speed test. */
 
 var RANGES = [
 	[ 3600, _('1 hour') ],
@@ -121,6 +122,11 @@ function latencyChart(series, outages, start, end) {
 
 return view.extend({
 	load: function() {
+		var self = this;
+		return cache.check(rl, 'routelink.common', 2).then(function() { return self.loadData(); });
+	},
+
+	loadData: function() {
 		return Promise.all([ rl.info(), L.resolveDefault(rl.speedtestStatus(), null) ]);
 	},
 

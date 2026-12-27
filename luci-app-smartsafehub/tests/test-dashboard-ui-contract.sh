@@ -260,6 +260,7 @@ fi
 # Disk belongs to the normal dashboard status payload; no Apps metrics polling.
 python3 - "$HOME" "$ROOT_DIR/root/usr/share/rpcd/ucode/smartsafehub/system.uc" "$ROOT_DIR/frontend/src/types/status.ts" "$ROOT_DIR/frontend/src/demo/data.ts" <<'PY_DASH_DISK'
 from pathlib import Path
+import re
 import sys
 
 home, backend, types, demo = [Path(name).read_text() for name in sys.argv[1:]]
@@ -269,18 +270,23 @@ assert all(home.count(label) == 1 for label in labels), '리소스 카드 네 �
 assert [home.index(label) for label in labels] == sorted(home.index(label) for label in labels), '카드 순서 오류'
 assert 'ssh-resource-card min-w-0' in home and 'ssh-resource-grid mt-5 grid min-w-0' in home, '리소스 카드는 내부 너비에 반응해야 합니다'
 assert 'summarizeAppsStorage(data.runtime.storage)' in home, 'Apps 저장 공간 계산을 재사용해야 합니다'
-assert 'disk.availablePercent' in home and 'disk.availableText' in home, 'Apps와 동일한 여유 공간 표시가 필요합니다'
+assert 'disk.usedPercent' in home and 'disk.availableText' in home, '디스크 사용률과 남은 용량 표시가 필요합니다'
+assert 'disk.availablePercent' not in home, '메모리 사용률 옆에 디스크 여유 비율을 표시하면 안 됩니다'
+for name in ('메모리', '디스크'):
+    label = re.search(r'<span class="[^"]*">' + name + r'</span>\s*<span class="([^"]*)">사용률</span>', home)
+    assert label, f'{name} 이름 바로 뒤에 사용률임을 표시해야 합니다'
+    assert 'ml-auto' not in label.group(1).split(), f'{name} 사용률 표시가 옆 칸 이름에 붙어 보이면 안 됩니다'
 assert '사용 {disk.usedText} / 전체 {disk.totalText}' in home, '사용/전체 용량을 표시해야 합니다'
-assert "disk.availableRatio * DISK_RING_CIRCUMFERENCE" in home, '실제 여유 비율로 도넛 호를 계산해야 합니다'
+assert "(1 - disk.availableRatio) * DISK_RING_CIRCUMFERENCE" in home, '실제 사용 비율로 도넛 호를 계산해야 합니다'
 assert 'DISK_RING_CIRCUMFERENCE = 2 * Math.PI * 39' in home, 'Apps 도넛과 같은 반지름을 사용해야 합니다'
 assert 'ssh-apps-storage-track' in home and 'ssh-apps-storage-free' in home and 'ssh-apps-storage-ring' in home, 'Apps의 테마 색상과 도넛 스타일을 재사용해야 합니다'
-assert 'disk && disk.availableRatio > 0' in home, '여유 공간이 0인 경우 가짜 호를 그리면 안 됩니다'
+assert 'disk && disk.availableRatio < 1' in home, '사용량이 0인 경우 가짜 호를 그리면 안 됩니다'
 assert "data-level={disk?.level ?? 'unavailable'}" in home, 'Apps와 같은 부족 경고 색상 상태가 필요합니다'
-assert 'aria-label={disk' in home and '디스크 여유 공간 ${disk.availablePercent}%' in home, '스크린 리더에 저장 공간 정보를 제공해야 합니다'
+assert 'aria-label={disk' in home and '디스크 사용률 ${disk.usedPercent}%' in home, '스크린 리더에 저장 공간 정보를 제공해야 합니다'
 assert "{disk ? `${disk.availableText} 남음` : '저장 공간 확인 불가'}" in home, '용량 조회 실패를 0%로 표시하면 안 됩니다'
 assert 'diskUsedPercent' not in home, '기존 선형 사용률 막대 로직을 제거해야 합니다'
 assert '<svg aria-hidden="true" class="size-[76px]" viewBox="0 0 96 96">' in home, '대시보드 도넛은 76px로 줄이고 Apps 링 스타일을 유지해야 합니다'
-assert 'stroke-dasharray={`${diskAvailableArc} ${DISK_RING_CIRCUMFERENCE.toFixed(2)}`}' in home, 'Apps와 동일한 SVG 호 표시가 필요합니다'
+assert 'stroke-dasharray={`${diskUsedArc} ${DISK_RING_CIRCUMFERENCE.toFixed(2)}`}' in home, 'Apps와 동일한 SVG 호 표시가 필요합니다'
 assert 'class="ssh-apps-storage-ring relative grid size-[76px] shrink-0 place-items-center"' in home, '도넛 외곽도 76px이어야 합니다'
 ring = home[home.index('class="ssh-apps-storage-ring relative grid size-[76px]'):home.index('ssh-apps-storage-available mt-1 mb-0')]
 assert 'text-base leading-none font-black' in ring, '도넛 % 글자는 16px로 표시해야 합니다'

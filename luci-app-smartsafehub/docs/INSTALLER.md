@@ -55,6 +55,7 @@ GET http://192.168.1.1/cgi-bin/smartsafehub-install-status?schema=4
 | Factory 설치 후 | 1 | 2 | 3 또는 0 |
 | Sysupgrade 설치 후 | 0 | 1 | 2 |
 
+- 1.1.0-r2부터 첫 부팅 때 자동 확장한 저장공간은 Factory 설치 후의 번호를 유지한 채 767 LEB가 된다. 자세한 조건은 [FIRSTBOOT-STORAGE.md](FIRSTBOOT-STORAGE.md)를 참고한다.
 - AX3000SM의 `factory_pending` 판정은 적용하지 않는다.
 - 미할당 0 LEB도 유효한 값이다. Installer는 확장된 저장공간을 확인한 뒤 별도 동의를 받아 복원을 준비한다.
 - schema 6의 용량 정보는 조회 전용이며, 이 API로 저장공간 재할당이나 제조사 복원을 실행할 수 없다.
@@ -74,6 +75,7 @@ smartsafehub-recovery-key를 사용한다. 새 기기는 보드와 ROM 표식,
   recovery-pilot.sh의 sshrec_known_rom에 기록한 SM ROM 파일 세 개가 모두
   일치해야 예외를 적용한다. 변경 시 이전 배포 이미지의 세 파일을 함께
   검증하고 서로 다른 세대가 섞인 조합은 거부한다.
+  1.0.0-r8과 1.1.0-r1의 파일 세 개는 AX3000Q에서도 허용한다.
 - AX3000Q는 Installer 1.0.38과 r8 전체 이미지가 필요하다. arm-failsafe는
   OpenWrt 기본 Failsafe를 한 번 예약하고 expand는 같은 빌드로 확장한다.
   이전 Q ROM에서는 패키지 단독 업데이트로 새 복구 경로를 사용할 수 없다.

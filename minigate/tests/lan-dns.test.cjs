@@ -73,10 +73,56 @@ test('enabled sync maps every concrete site domain to the LAN address and reload
     assert.deepEqual(hups(box), ['101 102']);
 });
 
+test('严格权限下首次同步仍允许 dnsmasq 读取，且不改变调用方的 umask', () => {
+    const box = sandbox();
+    const result = runLibrary(box, 'umask 077; before=$(umask); sync_lan_hosts && [ "$(umask)" = "$before" ]');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.statSync(path.dirname(box.hostsFile)).mode & 0o777, 0o755);
+    assert.equal(fs.statSync(box.hostsFile).mode & 0o777, 0o644);
+    assert.deepEqual(hups(box), ['101 102']);
+});
+
+test('内容相同时自动修复不可读的旧文件，只重载一次', () => {
+    const hosts = `${HEADER}\n192.168.2.2 box.example.com\n192.168.2.2 ly.example.com\n`;
+    const box = sandbox({ hosts });
+    fs.chmodSync(box.hostsFile, 0o600);
+    const result = runLibrary(box, 'umask 077; sync_lan_hosts && sync_lan_hosts');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(read(box.hostsFile), hosts);
+    assert.equal(fs.statSync(box.hostsFile).mode & 0o777, 0o644);
+    assert.deepEqual(hups(box), ['101 102']);
+});
+
+test('设置权限失败时保留原文件，清理临时文件且不重载', () => {
+    const hosts = '192.168.2.9 box.example.com\n';
+    const box = sandbox({ hosts });
+    const result = runLibrary(box, 'chmod() { return 1; }; sync_lan_hosts');
+    assert.equal(result.status, 1);
+    assert.equal(read(box.hostsFile), hosts);
+    assert.deepEqual(fs.readdirSync(path.dirname(box.hostsFile)), ['minigate']);
+    assert.deepEqual(hups(box), []);
+    assert.match(read(box.logFile), /设置权限失败/);
+});
+
+test('拒绝跟随解析文件的符号链接，保留目标内容和权限', () => {
+    const box = sandbox({ hosts: 'original' });
+    const target = path.join(box.dir, 'target');
+    fs.renameSync(box.hostsFile, target);
+    fs.chmodSync(target, 0o600);
+    fs.symlinkSync(target, box.hostsFile);
+    const result = runLibrary(box, 'sync_lan_hosts');
+    assert.equal(result.status, 1);
+    assert.equal(read(target), 'original');
+    assert.equal(fs.statSync(target).mode & 0o777, 0o600);
+    assert.deepEqual(hups(box), []);
+});
+
 test('a changed address rewrites the file and reloads again', () => {
     const box = sandbox({ hosts: `${HEADER}\n192.168.2.9 box.example.com\n192.168.2.9 ly.example.com\n` });
-    const result = runLibrary(box, 'sync_lan_hosts');
+    fs.chmodSync(box.hostsFile, 0o600);
+    const result = runLibrary(box, 'umask 077; sync_lan_hosts');
     assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.statSync(box.hostsFile).mode & 0o777, 0o644);
     assert.match(read(box.hostsFile), /^192\.168\.2\.2 box\.example\.com$/m);
     assert.deepEqual(hups(box), ['101 102']);
 });

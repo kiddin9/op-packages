@@ -2,6 +2,7 @@ local api = require "luci.kwall.api"
 local http = require "luci.http"
 local xml = require "luci.xml"
 local simple_util = require "luci.kwall.util_simple_shunt"
+if simple_util and simple_util.ensure_user_rule_files_migrated then simple_util.ensure_user_rule_files_migrated(false) end
 local fs = api.fs
 local datatypes = api.datatypes
 local has_singbox = api.finded_com("sing-box")
@@ -359,6 +360,9 @@ o_cl_hdr.remove = function() end
 o_cl_hdr.cfgvalue = function()
 	local latest_meta = (simple_util and simple_util.inspect_custom_rule_lists_ui) and simple_util.inspect_custom_rule_lists_ui() or cl_ui_meta
 	local cnts = latest_meta.counts or {}
+	local bcnts = latest_meta.builtin_counts or {}
+	local btotal = tonumber(latest_meta.builtin_total) or 0
+	local bactive = (latest_meta.builtin_active ~= false)
 	local is_cust = latest_meta.is_customized and true or false
 	local dups = latest_meta.dup_conflicts or {}
 
@@ -366,14 +370,30 @@ o_cl_hdr.cfgvalue = function()
 	local p_sum = (cnts.proxy_host or 0) + (cnts.proxy_ip or 0)
 	local b_sum = (cnts.block_host or 0) + (cnts.block_ip or 0)
 
-	local state_pill = is_cust
-		and string.format([[<span class="pw-rs-pill pw-rs-pill-custom">%s</span>]], xml.pcdata(translate("Customized")))
-		or string.format([[<span class="pw-rs-pill">%s</span>]], xml.pcdata(translate("Built-in")))
+	local builtin_pill
+	if bactive then
+		builtin_pill = string.format(
+			[[<span class="pw-rs-pill" style="border-color:rgba(22,163,74,0.34);background:rgba(22,163,74,0.10);color:#15803d;opacity:1;">✓ %s (%d)</span>]],
+			xml.pcdata(translate("Built-in Baseline Active")),
+			btotal
+		)
+	else
+		builtin_pill = string.format(
+			[[<span class="pw-rs-pill">%s</span>]],
+			xml.pcdata(translate("Return-Home Mode: Built-in baseline bypassed"))
+		)
+	end
+	if is_cust then
+		builtin_pill = builtin_pill .. " " .. string.format(
+			[[<span class="pw-rs-pill pw-rs-pill-custom">%s</span>]],
+			xml.pcdata(translate("Custom Rules Added"))
+		)
+	end
 
 	local reset_btn = is_cust
 		and string.format(
-			[[<button type="button" class="btn cbi-button cbi-button-reset" onclick="return window.pwResetCustomLists(event);">%s</button>]],
-			xml.pcdata(translate("Restore Default Lists")))
+			[[<button type="button" class="btn cbi-button cbi-button-reset" style="margin:0 !important;" onclick="return window.pwResetCustomLists(event);">%s</button>]],
+			xml.pcdata(translate("Clear Custom Lists")))
 		or ""
 
 	local file_labels = {
@@ -407,6 +427,47 @@ o_cl_hdr.cfgvalue = function()
 		table.concat(items_html, " · "),
 		xml.pcdata(more))
 	end
+
+	local brules = (simple_util and simple_util.BUILTIN_CUSTOM_RULES) or {}
+	local builtin_cards_html = {}
+	local card_defs = {
+		{ key = "direct_host", title = translate("Built-in Direct Domains"), accent = "#16a34a" },
+		{ key = "direct_ip",   title = translate("Built-in Direct IPs"),     accent = "#16a34a" },
+		{ key = "proxy_host",  title = translate("Built-in Proxy Domains"),  accent = "#2563eb" },
+		{ key = "proxy_ip",    title = translate("Built-in Proxy IPs"),      accent = "#2563eb" },
+	}
+	for _, cd in ipairs(card_defs) do
+		local grp_blocks = {}
+		for _, grp in ipairs(brules[cd.key] or {}) do
+			local tags = {}
+			for _, it in ipairs(grp.items or {}) do
+				tags[#tags + 1] = string.format(
+					[[<code class="pw-bi-tok" data-bi-cat="%s" data-bi-val="%s" data-bi-tok="%s" onclick="return window.pwToggleBuiltinOverride && window.pwToggleBuiltinOverride(this);">%s</code>]],
+					xml.pcdata(cd.key),
+					xml.pcdata(it),
+					xml.pcdata(tostring(it):lower()),
+					xml.pcdata(it)
+				)
+			end
+			grp_blocks[#grp_blocks + 1] = string.format(
+				[[<div class="pw-bi-grp"><div class="pw-bi-grp-title">%s</div><div class="pw-bi-tags">%s</div></div>]],
+				xml.pcdata(translate(grp.group)),
+				table.concat(tags, "")
+			)
+		end
+		builtin_cards_html[#builtin_cards_html + 1] = string.format(
+			[[<div class="pw-bi-card" style="border-left:3px solid %s;"><div class="pw-bi-card-hd"><span>%s</span><span class="pw-cl-cnt">%d</span></div>%s</div>]],
+			cd.accent,
+			xml.pcdata(cd.title),
+			tonumber(bcnts[cd.key]) or 0,
+			table.concat(grp_blocks, "")
+		)
+	end
+	local builtin_panel_html = string.format(
+		[[<div id="pw_builtin_rules_drawer" class="pw-bi-drawer" style="display:none;"><div class="pw-bi-note">%s</div><div class="pw-bi-grid">%s</div></div>]],
+		xml.pcdata(translate("These essential baseline entries are compiled directly into KWall and updated automatically with package upgrades. Click any entry below to one-click toggle an opposite custom override in the boxes below (overridden entries appear struck-through).")),
+		table.concat(builtin_cards_html, "")
+	)
 
 	return string.format([[
 		<style>
@@ -489,6 +550,70 @@ o_cl_hdr.cfgvalue = function()
 				vertical-align: middle;
 				cursor: pointer;
 			}
+			.pw-bi-drawer {
+				margin: 8px 0 6px 0;
+				padding: 12px 14px;
+				border-radius: 9px;
+				border: 1px dashed var(--pw-sub-border, rgba(127, 127, 127, 0.30));
+				background: var(--pw-sub-surface, rgba(127, 127, 127, 0.035));
+			}
+			.pw-bi-note {
+				font-size: 12px;
+				opacity: 0.80;
+				margin-bottom: 10px;
+				line-height: 1.5;
+			}
+			.pw-bi-grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+				gap: 10px;
+			}
+			.pw-bi-card {
+				padding: 9px 11px;
+				border-radius: 8px;
+				border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.20));
+				background: rgba(127, 127, 127, 0.03);
+			}
+			.pw-bi-card-hd {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				font-size: 12.5px;
+				font-weight: 600;
+				margin-bottom: 6px;
+			}
+			.pw-bi-grp { margin-top: 6px; }
+			.pw-bi-grp-title { font-size: 11px; opacity: 0.72; margin-bottom: 3px; }
+			.pw-bi-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+			.pw-bi-tok {
+				padding: 1px 6px;
+				border-radius: 4px;
+				font-size: 11px;
+				font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+				border: 1px solid rgba(127, 127, 127, 0.20);
+				background: rgba(127, 127, 127, 0.06);
+				cursor: pointer;
+				transition: border-color 0.12s ease, background 0.12s ease;
+			}
+			.pw-bi-tok:hover {
+				border-color: rgba(37, 99, 235, 0.48);
+			}
+			.pw-bi-tok.is-overridden {
+				border-color: rgba(217, 119, 6, 0.55);
+				background: rgba(245, 158, 11, 0.15);
+				color: #b45309;
+				text-decoration: line-through;
+			}
+			html[data-darkmode="true"] .pw-bi-tok.is-overridden,
+			html[data-pw-dark="1"] .pw-bi-tok.is-overridden {
+				color: #fcd34d;
+			}
+			.pw-bi-tok.is-hit {
+				border-color: rgba(37, 99, 235, 0.55);
+				background: rgba(37, 99, 235, 0.16);
+				font-weight: 600;
+			}
+			.pw-bi-tok.is-dim { opacity: 0.30; }
 			div.cbi-value.pw-cl-search-hit {
 				box-shadow: 0 0 0 2px color-mix(in srgb, var(--pw-probed-accent, #2563eb) 42%%, transparent);
 			}
@@ -582,7 +707,7 @@ o_cl_hdr.cfgvalue = function()
 				#cbi-kwall div.cbi-value[id$="-proxy_ip"] textarea.cbi-input-textarea,
 				#cbi-kwall div.cbi-value[id$="-block_host"] textarea.cbi-input-textarea,
 				#cbi-kwall div.cbi-value[id$="-block_ip"] textarea.cbi-input-textarea {
-					min-height: 142px;
+					min-height: 132px;
 				}
 			}
 		</style>
@@ -598,21 +723,35 @@ o_cl_hdr.cfgvalue = function()
 				<div class="pw-cl-sub">%s</div>
 			</div>
 			<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-				<input id="pw_cl_search_inp" class="cbi-input-text" type="search" style="width:210px !important;min-width:150px;margin:0 !important;height:30px !important;min-height:30px !important;padding:2px 9px !important;font-size:12px;" placeholder="🔍 %s" oninput="window.pwFilterCustomLists && window.pwFilterCustomLists(false)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwFilterCustomLists && window.pwFilterCustomLists(true);}" autocomplete="off" />
+				<input id="pw_cl_search_inp" class="cbi-input-text" type="search" style="width:205px !important;min-width:150px;margin:0 !important;height:30px !important;min-height:30px !important;padding:2px 9px !important;font-size:12px;" placeholder="🔍 %s" oninput="window.pwFilterCustomLists && window.pwFilterCustomLists(false)" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwFilterCustomLists && window.pwFilterCustomLists(true);}" autocomplete="off" />
+				<button type="button" class="btn cbi-button cbi-button-neutral" id="pw_bi_toggle_btn" style="margin:0 !important;" onclick="return window.pwToggleBuiltinBaseline && window.pwToggleBuiltinBaseline();">📦 <span id="pw_bi_toggle_lbl">%s</span><span id="pw_bi_hit_badge" style="display:none;margin-left:5px;font-weight:700;color:#2563eb;"></span></button>
 				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="return window.pwFormatCustomLists && window.pwFormatCustomLists();">✨ %s</button>
 				%s
 			</div>
 		</div>
 		%s
+		%s
 		<script type="text/javascript">
 			(function() {
 				var CL_KEYS = ["direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip"];
+				var TXT_VIEW_BI = %s;
+				var TXT_HIDE_BI = %s;
 				var TXT_RESET_TITLE = %s;
 				var TXT_RESET_CL = %s;
 				var TXT_CANCEL = %s;
 				var TXT_CONFIRM = %s;
 				var TXT_FMT_DONE = %s;
 				var TXT_FMT_CLEAN = %s;
+
+				window.pwToggleBuiltinBaseline = function() {
+					var dr = document.getElementById("pw_builtin_rules_drawer");
+					var lbl = document.getElementById("pw_bi_toggle_lbl");
+					if (!dr) return false;
+					var nextOpen = (dr.style.display === "none");
+					dr.style.display = nextOpen ? "" : "none";
+					if (lbl) lbl.textContent = nextOpen ? TXT_HIDE_BI : TXT_VIEW_BI;
+					return false;
+				};
 
 				function execResetCustomLists() {
 					var hid = document.getElementById("pw_reset_custom_lists");
@@ -787,8 +926,37 @@ o_cl_hdr.cfgvalue = function()
 							if (hitBadge) hitBadge.style.display = "none";
 						}
 					});
+
+					var biToks = document.querySelectorAll("#pw_builtin_rules_drawer .pw-bi-tok");
+					var biHits = 0;
+					for (var i = 0; i < biToks.length; i++) {
+						var el = biToks[i];
+						if (!kw) {
+							el.classList.remove("is-hit", "is-dim");
+						} else if ((el.getAttribute("data-bi-tok") || "").indexOf(kw) !== -1) {
+							el.classList.add("is-hit");
+							el.classList.remove("is-dim");
+							biHits++;
+						} else {
+							el.classList.remove("is-hit");
+							el.classList.add("is-dim");
+						}
+					}
+					var biBadge = document.getElementById("pw_bi_hit_badge");
+					if (biBadge) {
+						if (kw && biHits > 0) {
+							biBadge.textContent = "🎯 " + biHits;
+							biBadge.style.display = "inline";
+						} else {
+							biBadge.style.display = "none";
+						}
+					}
+
 					if (jumpFirst && firstHitTa) {
 						focusMatchingLine(firstHitTa, kw);
+					} else if (jumpFirst && !firstHitTa && biHits > 0) {
+						var dr = document.getElementById("pw_builtin_rules_drawer");
+						if (dr && dr.style.display === "none") window.pwToggleBuiltinBaseline();
 					}
 				};
 
@@ -857,17 +1025,21 @@ o_cl_hdr.cfgvalue = function()
 			})();
 		</script>
 	]],
-	state_pill,
-	xml.pcdata(translate("Direct List")), d_sum,
-	xml.pcdata(translate("Proxy List")), p_sum,
-	xml.pcdata(translate("Block List")), b_sum,
-	xml.pcdata(translate("Priority Order: Block > Direct > Proxy (specific subdomains automatically override broader parent domains; active across both Simple Shunt and normal nodes).")),
-	xml.pcdata(translate("Search / locate entries across lists...")),
+	builtin_pill,
+	xml.pcdata(translate("Custom Direct")), d_sum,
+	xml.pcdata(translate("Custom Proxy")), p_sum,
+	xml.pcdata(translate("Custom Block")), b_sum,
+	xml.pcdata(translate("Essential direct & proxy baselines are built into KWall automatically; use the boxes below solely for your personal rules (Priority: Block > Direct > Proxy; custom entries automatically override built-in baselines).")),
+	xml.pcdata(translate("Search custom or built-in entries...")),
+	xml.pcdata(translate("View Built-in Baseline")),
 	xml.pcdata(translate("Format & Deduplicate")),
 	reset_btn,
+	builtin_panel_html,
 	dup_alert_html,
-	api.jsonc.stringify(translate("Restore Default Lists")) or '"Restore"',
-	api.jsonc.stringify(translate("Restore all Custom Rule Lists to the built-in recommended defaults? Your added custom entries will be reset.")) or '"Confirm?"',
+	api.jsonc.stringify(translate("View Built-in Baseline")) or '"View"',
+	api.jsonc.stringify(translate("Hide Built-in Baseline")) or '"Hide"',
+	api.jsonc.stringify(translate("Clear Custom Lists")) or '"Clear"',
+	api.jsonc.stringify(translate("Clear all personal entries in the custom rule boxes below? Built-in baseline rules will remain active.")) or '"Confirm?"',
 	api.jsonc.stringify(translate("Cancel")) or '"Cancel"',
 	api.jsonc.stringify(translate("Confirm")) or '"Confirm"',
 	api.jsonc.stringify(translate("Formatted & deduplicated custom rule lists (%d duplicate or blank lines cleaned).")) or '"Formatted"',
@@ -1276,9 +1448,9 @@ m.on_before_save = function(self)
 	if http.formvalue("pw_reset_custom_lists") == "1" then
 		fs.mkdirr(rule_dir)
 		for _, fn in ipairs(CUSTOM_LIST_FILES) do
-			local stock_content = fs.readfile(stock_rule_dir .. fn) or ""
-			fs.writefile(rule_dir .. fn, stock_content)
+			fs.writefile(rule_dir .. fn, "")
 		end
+		fs.writefile(rule_dir .. ".builtin_migrated", "1\n")
 		touch_rule_delta(self, r_sid)
 	end
 	if http.formvalue("pw_reset_rule_sources") == "1" then

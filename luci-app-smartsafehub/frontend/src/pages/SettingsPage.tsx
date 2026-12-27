@@ -1471,7 +1471,7 @@ function ScheduledRebootSection(props: {
         </div>
       ) : (
         <>
-          <div class="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
+          <div class="mt-4 grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <label class="mb-2 block text-sm font-extrabold text-slate-800" for="scheduled-reboot-frequency">
                 주기
@@ -1510,7 +1510,7 @@ function ScheduledRebootSection(props: {
               />
             </div>
 
-            <div>
+            <div class="md:col-span-2">
               <label class="mb-2 block text-sm font-extrabold text-slate-800" for="scheduled-reboot-time-hour">
                 재부팅 시간
               </label>

@@ -350,14 +350,21 @@ local function expand_geosite_tags(specs, dest_table, lookup_table, per_spec_out
 end
 
 local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
-	local cache_base = CACHE_RULES_PATH .. "/" .. rule_basename .. ((filter_stock_in_rh and IS_RETURNHOME) and "_rh" or "")
+	local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
+	if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
+		simple_util.ensure_user_rule_files_migrated(false)
+	end
+	local eff_rh = (filter_stock_in_rh and IS_RETURNHOME) and true or false
+	local cache_base = CACHE_RULES_PATH .. "/" .. rule_basename .. (eff_rh and "_rh" or "")
 	local sig_path = cache_base .. ".sig"
 	local ok_path = cache_base .. "_ok"
 	local cur_sig = table.concat({
-		file_sig(USER_RULES_PATH .. "/" .. rule_basename),
-		file_sig(RULES_PATH .. "/" .. rule_basename),
+		"r36_builtin",
+		file_sig(USER_RULES_PATH .. "/block_host"),
+		file_sig(USER_RULES_PATH .. "/direct_host"),
+		file_sig(USER_RULES_PATH .. "/proxy_host"),
 		file_sig(get_geosite_dat_path()),
-		(filter_stock_in_rh and IS_RETURNHOME) and "rh1" or "rh0"
+		eff_rh and "rh1" or "rh0"
 	}, "|")
 
 	if fs.access(ok_path) and fs.access(sig_path) and (fs.readfile(sig_path) == cur_sig) then
@@ -365,35 +372,41 @@ local function compile_user_domain_list(rule_basename, filter_stock_in_rh)
 	end
 	api.remove(cache_base, ok_path, sig_path)
 
-	local stock_skip = (filter_stock_in_rh and IS_RETURNHOME) and load_stock_domain_set(rule_basename) or nil
 	local domains, lookup = {}, {}
 	local geosite_specs, geosite_seen = {}, {}
-	local f = io.open(USER_RULES_PATH .. "/" .. rule_basename, "r")
-	if f then
-		for raw_line in f:lines() do
-			local line = api.trim((raw_line or ""):gsub("#.*$", ""))
-			if line ~= "" then
-				local gs = line:match("^geosite[/:](.+)$")
-				if gs then
-					gs = api.trim(gs)
-					if gs ~= "" and not geosite_seen[gs:lower()] then
-						geosite_seen[gs:lower()] = true
-						geosite_specs[#geosite_specs + 1] = gs
-					end
-				elseif line:find("^keyword:") or line:find("^regexp:") then
-					-- ChinaDNS-NG group-dnl supports domain suffix entries only
-				else
-					line = line:gsub("^domain:", ""):gsub("^full:", ""):gsub("^%*%.", "")
-					local std = api.get_std_domain(line)
-					if std ~= "" and not std:find("#") and not std:find(":") then
-						if not (stock_skip and stock_skip[std:lower()]) then
-							insert_unique(domains, std, lookup)
-						end
-					end
+	local src_tokens = {}
+	if ok_su and simple_util and simple_util.load_custom_rule_lists then
+		local crl = simple_util.load_custom_rule_lists(eff_rh)
+		if rule_basename == "block_host" then
+			src_tokens = crl.block_domains or {}
+		elseif rule_basename == "direct_host" then
+			src_tokens = crl.direct_domains or {}
+		elseif rule_basename == "proxy_host" then
+			for _, t in ipairs(crl.promoted_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
+			for _, t in ipairs(crl.user_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
+			for _, t in ipairs(crl.stock_proxy_domains or {}) do src_tokens[#src_tokens + 1] = t end
+		end
+	end
+	for _, tok in ipairs(src_tokens) do
+		local line = api.trim(tok or "")
+		if line ~= "" then
+			local gs = line:match("^geosite[/:](.+)$")
+			if gs then
+				gs = api.trim(gs)
+				if gs ~= "" and not geosite_seen[gs:lower()] then
+					geosite_seen[gs:lower()] = true
+					geosite_specs[#geosite_specs + 1] = gs
+				end
+			elseif line:find("^keyword:") or line:find("^regexp:") then
+				-- ChinaDNS-NG group-dnl supports domain suffix entries only
+			else
+				line = line:gsub("^domain:", ""):gsub("^full:", ""):gsub("^%*%.", "")
+				local std = api.get_std_domain(line)
+				if std ~= "" and not std:find("#") and not std:find(":") then
+					insert_unique(domains, std, lookup)
 				end
 			end
 		end
-		f:close()
 	end
 
 	if #geosite_specs > 0 then

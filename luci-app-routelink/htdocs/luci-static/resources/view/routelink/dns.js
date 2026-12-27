@@ -4,11 +4,12 @@
 'require uci';
 'require ui';
 'require routelink.common as rl';
+'require routelink.cache as cache';
 'require routelink.insights as ins';
 'require routelink.table as tbl';
 
 /*
- * Access log (P4): the DNS log (searchable) and where devices go, and the switch that turns both on. Both
+ * Access log: the DNS log (searchable) and where devices go, and the switch that turns both on. Both
  * tabs start with charts (routelink/insights): traffic share by app, lookups over time, a strip per app or
  * device with a tick at each lookup, and the most looked-up apps.
  */
@@ -22,6 +23,11 @@ var RANGES = [
 
 return view.extend({
 	load: function() {
+		var self = this;
+		return cache.check(rl, 'routelink.common', 2).then(function() { return self.loadData(); });
+	},
+
+	loadData: function() {
 		return Promise.all([ rl.info(), L.resolveDefault(rl.devices(), []), uci.load('routelink') ]).then(function(r) {
 			/* a configuration from before 0.4 has no dns section */
 			if (!uci.get('routelink', 'dns')) {

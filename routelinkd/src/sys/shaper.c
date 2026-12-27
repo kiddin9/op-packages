@@ -193,7 +193,7 @@ static void clear_port(rl_shaper *s, port_t *p)
 static void tc_error(int rc, const char *out, char *line, size_t size)
 {
 	if (rc == 127)
-		snprintf(line, size, "tc is not installed (package tc-tiny)");
+		snprintf(line, size, "tc is not installed (package tc-tiny or tc-full)");
 	else if (rc < 0)
 		snprintf(line, size, "tc did not finish");
 	else

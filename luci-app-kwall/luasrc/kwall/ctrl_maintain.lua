@@ -228,7 +228,8 @@ local backup_files = {
 	"/etc/kwall/rules/direct_ip",
 	"/etc/kwall/rules/proxy_host",
 	"/etc/kwall/rules/proxy_ip",
-	"/etc/kwall/rules/domains_excluded"
+	"/etc/kwall/rules/domains_excluded",
+	"/etc/kwall/rules/.builtin_migrated"
 }
 
 local SNAPSHOT_DIR = "/etc/kwall/snapshots"
@@ -468,7 +469,7 @@ local function build_backup_archive(mods_str, redact_secrets)
 		for _, bf in ipairs(backup_files) do
 			if bf:find("^/etc/kwall/rules/") and fs.access(bf) then
 				local rel = bf:sub(2)
-				luci.sys.call("cp -f " .. util.shellquote(bf) .. " " .. util.shellquote(stage_root .. "/" .. rel))
+				fs.writefile(stage_root .. "/" .. rel, fs.readfile(bf) or "")
 				items_to_tar[#items_to_tar + 1] = rel
 			end
 		end
@@ -576,12 +577,26 @@ local function inspect_extracted_dir(temp_dir)
 	local s_add, s_rem = set_diff_counts(cur_subs, bk_subs)
 	local r_add, r_rem = set_diff_counts(cur_shunt, bk_shunt)
 
+	local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
+	if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
+		simple_util.ensure_user_rule_files_migrated(false)
+	end
+	local bk_is_migrated = is_safe_extracted_reg(temp_dir .. "/etc/kwall/rules/.builtin_migrated")
 	local cur_rule_lines, bk_rule_lines = 0, 0
 	for _, bf in ipairs(backup_files) do
-		if bf:find("^/etc/kwall/rules/") then
+		local rname = bf:match("^/etc/kwall/rules/([%w_]+)$")
+		if rname and rname ~= "domains_excluded" then
 			cur_rule_lines = cur_rule_lines + count_non_empty_rule_lines(bf)
 			if is_safe_extracted_reg(temp_dir .. bf) then
-				bk_rule_lines = bk_rule_lines + count_non_empty_rule_lines(temp_dir .. bf)
+				if not bk_is_migrated and ok_su and simple_util and simple_util.strip_builtin_custom_rule_lines then
+					local cleaned = simple_util.strip_builtin_custom_rule_lines(rname, fs.readfile(temp_dir .. bf) or "")
+					for ln in cleaned:gmatch("[^\r\n]+") do
+						local s = api.trim(ln)
+						if s ~= "" and s:sub(1, 1) ~= "#" then bk_rule_lines = bk_rule_lines + 1 end
+					end
+				else
+					bk_rule_lines = bk_rule_lines + count_non_empty_rule_lines(temp_dir .. bf)
+				end
 			end
 		end
 	end
@@ -660,10 +675,20 @@ local function apply_extracted_backup(temp_dir, mods_str, node_mode)
 
 	if mods.shunt_rules then
 		fs.mkdirr("/etc/kwall/rules")
+		local bk_has_mig = is_safe_extracted_reg(temp_dir .. "/etc/kwall/rules/.builtin_migrated")
+		if not bk_has_mig then
+			api.remove("/etc/kwall/rules/.builtin_migrated")
+		end
 		for _, bf in ipairs(backup_files) do
 			if bf:find("^/etc/kwall/rules/") and is_safe_extracted_reg(temp_dir .. bf) then
 				luci.sys.call("cp -f " .. util.shellquote(temp_dir .. bf) .. " " .. util.shellquote(bf))
 				touched_client = true
+			end
+		end
+		if not bk_has_mig then
+			local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
+			if ok_su and simple_util and simple_util.ensure_user_rule_files_migrated then
+				simple_util.ensure_user_rule_files_migrated(true)
 			end
 		end
 	end
@@ -876,13 +901,12 @@ local function reset_config()
 		luci.sys.call('/etc/init.d/kwall stop')
 		if luci.sys.call('[ -s "/usr/share/kwall/0_default_config" ]') == 0 then
 			luci.sys.call('cp -f /usr/share/kwall/0_default_config /etc/config/kwall')
-			local files = {
-				"direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip",
-				"domains_excluded"
-			}
-			for _, f in ipairs(files) do
-				luci.sys.call("cp -f /usr/share/kwall/rules/" .. f .. " /etc/kwall/rules/" .. f)
+			fs.mkdirr("/etc/kwall/rules")
+			for _, f in ipairs({ "direct_host", "direct_ip", "proxy_host", "proxy_ip", "block_host", "block_ip" }) do
+				fs.writefile("/etc/kwall/rules/" .. f, "")
 			end
+			fs.writefile("/etc/kwall/rules/.builtin_migrated", "1\n")
+			luci.sys.call("cp -f /usr/share/kwall/rules/domains_excluded /etc/kwall/rules/domains_excluded")
 			api.log(" * 恢复默认配置成功。")
 		else
 			api.log(" * 找不到默认配置文件，重置失败！")

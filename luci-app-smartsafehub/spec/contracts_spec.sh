@@ -497,6 +497,13 @@ Describe 'SmartSafeHub 셸 계약 테스트'
     The error should be blank
   End
 
+  It '연결된 기기에서 상위 네트워크의 장비를 제외하는지 검증한다'
+    When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-connected-devices.sh"
+    The status should be success
+    The output should start with 'PASS:'
+    The error should be blank
+  End
+
   It 'ucode import 계약을 검증한다'
     When run command sh "$SHELLSPEC_PROJECT_ROOT/tests/test-ucode-imports.sh"
     The status should be success

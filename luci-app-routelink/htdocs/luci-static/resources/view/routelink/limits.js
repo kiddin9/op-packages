@@ -5,9 +5,10 @@
 'require uci';
 'require ui';
 'require routelink.common as rl';
+'require routelink.cache as cache';
 'require routelink.table as tbl';
 
-/* Speed limits and data quotas (P4): the rules in UCI, the quotas' current use, letting a device through. */
+/* Speed limits and data quotas: the rules in UCI, the quotas' current use, letting a device through. */
 
 var WEEKDAYS = [
 	[ 'mon', _('Mon') ], [ 'tue', _('Tue') ], [ 'wed', _('Wed') ], [ 'thu', _('Thu') ],
@@ -58,6 +59,11 @@ function rateOption(s, name, title) {
 
 return view.extend({
 	load: function() {
+		var self = this;
+		return cache.check(rl, 'routelink.common', 2).then(function() { return self.loadData(); });
+	},
+
+	loadData: function() {
 		return Promise.all([
 			rl.info(),
 			L.resolveDefault(rl.devices(), []),

@@ -5,20 +5,20 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 39;
 
 export function AppsStorageCard({ storage }: { storage: AppsStorage | null | undefined }) {
   const summary = summarizeAppsStorage(storage);
-  const availableArc = summary ? (summary.availableRatio * RING_CIRCUMFERENCE).toFixed(2) : '0';
+  const usedArc = summary ? ((1 - summary.availableRatio) * RING_CIRCUMFERENCE).toFixed(2) : '0';
   return (
     <aside aria-label="앱 설치 저장 공간" data-level={summary?.level ?? 'unavailable'} class="ssh-apps-storage-card flex min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-900/5">
       <div class="ssh-apps-storage-ring relative grid size-24 shrink-0 place-items-center" data-level={summary?.level ?? 'unavailable'}>
         <svg aria-hidden="true" class="size-24" viewBox="0 0 96 96">
           <circle class="ssh-apps-storage-track" cx="48" cy="48" r="39" />
-          {summary && summary.availableRatio > 0 ? (
+          {summary && summary.availableRatio < 1 ? (
             <circle class="ssh-apps-storage-free" cx="48" cy="48" r="39"
-              stroke-dasharray={`${availableArc} ${RING_CIRCUMFERENCE.toFixed(2)}`} />
+              stroke-dasharray={`${usedArc} ${RING_CIRCUMFERENCE.toFixed(2)}`} />
           ) : null}
         </svg>
         <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <strong class="text-lg leading-6 font-black text-slate-950">{summary ? `${summary.availablePercent}%` : '—'}</strong>
-          <span class="text-[10px] font-bold text-slate-500">여유</span>
+          <strong class="text-lg leading-6 font-black text-slate-950">{summary ? `${summary.usedPercent}%` : '—'}</strong>
+          <span class="text-[10px] font-bold text-slate-500">사용률</span>
         </div>
       </div>
       <div aria-live="polite" class="min-w-0 flex-1">

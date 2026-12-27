@@ -36,7 +36,10 @@ jsonfilter() { echo "$BUILD"; }
 sync() { :; }
 sleep() { :; }
 boot_hook_add() { [ "$*" = 'preinit_main sshrec_pilot_preinit' ]; }
-sha256sum() { echo "$DIGEST  $1"; }
+# A fixture file "release <hash>" stands for that released ROM file.
+sha256sum() {
+    case "$(cat "$1")" in 'release '*) sed 's/^release //' "$1" ;; *) echo "$DIGEST  $1" ;; esac
+}
 mockreboot() { : > reset; }
 mockupgrade() { [ "$1" = -T ] || { : > reset; return; }; [ "${FAIL_CHECK:-0}" = 0 ]; }
 sshrec_lan1_peer() { [ "$1" = 192.168.1.100 ] && [ "${FAIL_LAN1:-0}" = 0 ]; }
@@ -46,7 +49,7 @@ mount() {
     [ "${FAIL_MOUNT:-0}" = 0 ] || return 1
     case "$*" in
         *remount,rw*) [ "${FAIL_REMOUNT:-0}" = 0 ] ;;
-        *) echo mount >> mounts; [ -z "${VOLUME_TOKEN-$TOKEN}" ] ||
+        *) echo "mount $5" >> mounts; [ -z "${VOLUME_TOKEN-$TOKEN}" ] ||
             (umask 077; printf '%s\n' "${VOLUME_TOKEN-$TOKEN}" > tmp/smartsafehub/recovery-overlay/.smartsafehub-failsafe.request) ;;
     esac
 }
@@ -107,7 +110,7 @@ board() {
 }
 mounts() { put proc/mounts "/dev/root /rom squashfs ro 0 0
 $1"; }
-expanded() { device 2 767 0; }
+expanded() { device "${1:-2}" 767 0; }
 compact() { device "${1:-0}" 265 502; }
 CLIENT=192.168.1.100
 control() {
@@ -163,6 +166,15 @@ expanded
 [ "$(boot)" = true ] || fail 'token did not enter Failsafe'
 [ -e tmp/failsafe ] && [ "$(cat tmp/smartsafehub/failsafe-session)" = "$TOKEN" ] || fail 'Failsafe state missing'
 [ ! -e tmp/smartsafehub/recovery-overlay/.smartsafehub-failsafe.request ] || fail 'token kept'
+# First-boot expansion keeps the Factory volume ID.
+for volume in 0 3; do
+    expanded "$volume"
+    [ "$(arm)" = "RECOVERY_FAILSAFE_ARMED session=$TOKEN" ] || fail "arm on volume $volume: $(cat error)"
+    scheduled arm
+    expanded "$volume"
+    [ "$(boot)" = true ] && [ -e tmp/failsafe ] || fail "no Failsafe on volume $volume"
+    [ "$(cat mounts)" = "mount /dev/ubi0_$volume" ] || fail "wrong volume mounted: $(cat mounts)"
+done
 for setting in VOLUME_TOKEN= VOLUME_TOKEN=short pi_preinit_no_failsafe=y FAIL_MOUNT=1 FAIL_REMOUNT=1 FAIL_UMOUNT=1; do
     expanded
     [ "$(export "${setting?}"; boot)" = normal ] || fail "Failsafe with $setting"
@@ -263,5 +275,42 @@ for condition in other_board sm_board no_marker bad_marker old_rom; do
     "$condition"
     refused ROM_UNSUPPORTED expand
 done
+
+# After an APK update the older ROM keeps its scripts. Accept only one complete
+# released set, and never the set released before AX3000Q support.
+rom_set() {
+    put "rom/$LIB" "release $1"; put "rom/$CONTROL" "release $2"; put "rom/$HOOK" "release $3"
+    chmod 755 "rom/$CONTROL" "rom/$HOOK"
+}
+R2_LIB=d45276beb04f2c0aac0dfd1eb8f9d4b4fb1daaaf9ba8acbf097f22bce3c2847d
+R2_CONTROL=afc5070b4373edd7a450d0fce89aa9c6b58cf5d5b401ff7d6b4be956af5b34e6
+R2_HOOK=3f9db948195bcba5cfd320c9ea45f836958d677162c059190a0ffc268db05eb0
+R1_LIB=eb2f77e4ba0f77fef66b6ab52840ed491295867fd1a358135b16552d4be3e0ab
+R1_CONTROL=989af1a1596da62291454b24d93c85ab724ea09f612941a324a4ce4e86f8b9fe
+R1_HOOK=0c23ed847193a6c6912f5c300f132cc7956e8c064091e5477b5f1dbf52158a52
+expanded
+rom_set "$R2_LIB" "$R2_CONTROL" "$R2_HOOK"
+[ "$(arm)" = "RECOVERY_FAILSAFE_ARMED session=$TOKEN" ] || fail "released ROM: $(cat error)"
+scheduled arm
+expanded
+rom_set "$R2_LIB" "$R2_CONTROL" "$R1_HOOK"
+refused ROM_UNSUPPORTED arm
+expanded
+rom_set "$R1_LIB" "$R1_CONTROL" "$R1_HOOK"
+refused ROM_UNSUPPORTED arm
+gate() { (. "$TMP/recovery-pilot.sh"; . "$TMP/mocks"; sshrec_gate ./rom); }
+sm_rom() {
+    expanded
+    sm_board
+    put usr/share/smartsafehub/recovery-pilot-v1 pilot-v1
+    put rom/usr/share/smartsafehub/recovery-pilot-v1 pilot-v1
+    rom_set "$@"
+}
+sm_rom "$R1_LIB" "$R1_CONTROL" "$R1_HOOK"
+gate || fail 'AX3000SM ROM before AX3000Q support refused'
+sm_rom "$R2_LIB" "$R2_CONTROL" "$R2_HOOK"
+gate || fail 'AX3000SM ROM 1.1.0-r1 refused'
+sm_rom "$R1_LIB" "$R2_CONTROL" "$R2_HOOK"
+if gate; then fail 'mixed AX3000SM ROM accepted'; fi
 
 printf 'PASS: AX3000Q commands in the shared recovery files are marker-gated, one-time and board-specific\n'

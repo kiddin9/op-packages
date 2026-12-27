@@ -23,6 +23,26 @@ test('Jarbis 미설치·승인 확인 시에만 설치 안내를 보여준다', 
   assert.equal(entry(null, catalog, '상태 실패'), 'unknown');
 });
 
+test('앱 목록이나 설치 상태를 처음부터 가져오지 못하면 확인 중에 머물지 않는다', () => {
+  const pending = { ...catalog, ready: false, apps: [], refreshing: true, refreshFailed: false };
+  const failed = { ...pending, refreshing: false, refreshFailed: true };
+  assert.equal(entry(status(null), pending), 'checking');
+  assert.equal(entry(status(null), failed), 'catalog-error');
+  // A usable earlier list still answers the question after a failed refresh.
+  assert.equal(entry(status(null), { ...catalog, refreshFailed: true }), 'install');
+  // What is known about the installation takes precedence over the list.
+  assert.equal(entry(status({ installed: true, managed: true }), failed), 'service-error');
+  assert.equal(entry(status({ installed: false, managed: true }), failed), 'repair');
+  assert.equal(entry(status(null, { ready: false, refreshFailed: true })), 'unknown');
+
+  const welcome = source('frontend/src/components/SmartHomeWelcome.tsx');
+  assert.match(welcome, /'catalog-error': \{/);
+  const css = source('frontend/src/styles/app.css');
+  assert.match(css, /\n\.ssh-home-onboarding\[data-stage='catalog-error'\] \.ssh-home-stage-label,/);
+  assert.match(css, /data-theme='dark'\] \.ssh-home-onboarding\[data-stage='catalog-error'\] \.ssh-home-stage-label,/);
+  assert.match(welcome, /!checking && stage !== 'unknown' \? <a class="ssh-home-primary" href="#apps/);
+});
+
 test('설치된 Jarbis RPC 장애는 미설치로 오인하지 않는다', () => {
   assert.equal(entry(status({ installed: true, managed: true })), 'service-error');
   assert.equal(entry(status({ installed: false, managed: true })), 'repair');

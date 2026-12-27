@@ -1100,8 +1100,8 @@ add_firewall_rule() {
 
 	#屏蔽列表
 	if [ "$USE_BLOCK_LIST_ALL" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; then
-		cat $USER_RULES_PATH/block_ip | sed 's/#.*//' | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLOCK_STATIC
-		cat $USER_RULES_PATH/block_ip | sed 's/#.*//' | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLOCK6_STATIC
+		[ -s "$USER_RULES_PATH/block_ip" ] && sed 's/#.*//' "$USER_RULES_PATH/block_ip" | grep -E "$IPv4_REGEX" | insert_nftset $NFTSET_BLOCK_STATIC
+		[ -s "$USER_RULES_PATH/block_ip" ] && sed 's/#.*//' "$USER_RULES_PATH/block_ip" | grep -E "$IPv6_REGEX" | insert_nftset $NFTSET_BLOCK6_STATIC
 	fi
 
 	#分流列表（含大陆网段加速模式下的显式 IP 规则保护）

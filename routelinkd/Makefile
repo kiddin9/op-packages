@@ -1,10 +1,10 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=routelinkd
-PKG_VERSION:=1.1.0
-PKG_RELEASE:=7
+PKG_VERSION:=1.1.1
+PKG_RELEASE:=8
 PKG_LICENSE:=MIT
-PKG_MAINTAINER:=tsix2019 <tsix2019@users.noreply.github.com>
+PKG_MAINTAINER:=Yongjun Tang <tsix2019@gmail.com>
 
 include $(INCLUDE_DIR)/package.mk
 include $(INCLUDE_DIR)/cmake.mk
@@ -14,7 +14,7 @@ define Package/routelinkd
   CATEGORY:=Network
   TITLE:=RouteLink per-device traffic, wireless, latency and limits
   URL:=https://github.com/tsix2019/RouteLink
-  DEPENDS:=+libubox +libubus +libuci +libblobmsg-json +libjson-c +libmnl +kmod-nf-conntrack-netlink +uclient-fetch +tc-tiny +kmod-sched-core +kmod-sched-flower +kmod-ifb +ca-bundle
+  DEPENDS:=+libubox +libubus +libuci +libblobmsg-json +libjson-c +libmnl +kmod-nf-conntrack-netlink +uclient-fetch +tc +kmod-sched-core +kmod-sched-flower +kmod-ifb +ca-bundle
 endef
 
 define Package/routelinkd/description

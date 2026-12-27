@@ -51,7 +51,7 @@ function secs(d) {
 	return Math.floor(d.getTime() / 1000);
 }
 
-/* Same presets as the app (src/features/traffic/timeRange.ts), in the browser's time zone. */
+/* Same presets as the app, in the browser's time zone. */
 var PRESETS = [
 	[ 'lastHour', _('Last hour') ],
 	[ 'today', _('Today') ],
@@ -210,7 +210,7 @@ function chart(points, step, height, opts) {
 
 /* ---- wireless ---- */
 
-/* Signal grades of the app (design §17.1): >= -60 dBm excellent, >= -70 good, >= -80 fair, else poor;
+/* Signal grades: >= -60 dBm excellent, >= -70 good, >= -80 fair, else poor;
  * a signal-to-noise ratio under 20 dB costs a grade. */
 var GRADES = [
 	[ _('Excellent'), '#2e9e44' ],
@@ -313,7 +313,7 @@ function bar(value, total, color) {
 	]);
 }
 
-/* ---- limits, DNS log, destinations (P4) ---- */
+/* ---- limits, DNS log, destinations ---- */
 
 /* Limit rates are configured in kbit/s. */
 function formatKbps(kbps) {
@@ -423,6 +423,9 @@ function download(name, text) {
 }
 
 return baseclass.extend({
+	/* raised when views need something new from this module; see routelink/cache.js */
+	apiVersion: 2,
+
 	info: callInfo,
 	devices: callDevices,
 	live: callLive,

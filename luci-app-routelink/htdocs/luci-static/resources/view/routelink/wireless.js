@@ -3,6 +3,7 @@
 'require poll';
 'require ui';
 'require routelink.common as rl';
+'require routelink.cache as cache';
 'require routelink.table as tbl';
 
 /* Signal history ranges: the first one reads the in-memory samples of the last minutes. */
@@ -16,6 +17,11 @@ var RANGES = [
 
 return view.extend({
 	load: function() {
+		var self = this;
+		return cache.check(rl, 'routelink.common', 2).then(function() { return self.loadData(); });
+	},
+
+	loadData: function() {
 		return Promise.all([
 			rl.info(),
 			L.resolveDefault(rl.devices(), []),
