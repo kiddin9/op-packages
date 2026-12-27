@@ -20,7 +20,7 @@
  'require network';
  'require ui';
  
-@@ -278,26 +279,14 @@ return view.extend({
+@@ -255,29 +256,14 @@ return view.extend({
  	},
  
  	load: function() {
@@ -36,6 +36,9 @@
 -		];
 -
 -		return Promise.all(includeModules.map(L.bind(function(spec) {
+-			if (spec.name === 'view.status.include.50_dsl' && L.env.has_dsl_view === false)
+-				return null;
+-
 -			if (spec.deferFirstLoad)
 -				return this.wrapDeferredInclude(spec);
 -
