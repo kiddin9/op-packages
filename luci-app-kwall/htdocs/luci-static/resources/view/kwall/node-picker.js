@@ -1082,14 +1082,111 @@
 		if (!keyword) mv_collapseAllGroups(opt, nodeList);
 	}
 
+	var mvOrderState = {};
+	var mvLabelsMap = {};
+
+	function mv_initOrderState(cbid, opt, nodeList, searchInput) {
+		if (mvOrderState[cbid]) return;
+		var root = document.getElementById(cbid);
+		if (!root) return;
+		try {
+			mvOrderState[cbid] = JSON.parse(root.dataset.ordered || "[]");
+			mvLabelsMap[cbid] = JSON.parse(root.dataset.labels || "{}");
+		} catch (e) {
+			mvOrderState[cbid] = [];
+			mvLabelsMap[cbid] = {};
+		}
+		mv_syncOrderDOM(cbid, opt, nodeList, searchInput);
+		var listEl = document.getElementById(cbid + ".order_list");
+		if (listEl && window.Sortable && !listEl.dataset.sortableInit) {
+			listEl.dataset.sortableInit = "1";
+			window.Sortable.create(listEl, {
+				animation: 140,
+				filter: ".mv-order-rm",
+				preventOnFilter: false,
+				onEnd: function() {
+					var next = [];
+					listEl.querySelectorAll(".mv-order-chip[data-key]").forEach(function(ch) {
+						var k = ch.getAttribute("data-key");
+						if (k) next.push(k);
+					});
+					mvOrderState[cbid] = next;
+					mv_syncOrderDOM(cbid, opt, nodeList, searchInput);
+				}
+			});
+		}
+	}
+
+	function mv_syncOrderDOM(cbid, opt, nodeList, searchInput) {
+		var arr = mvOrderState[cbid] || [];
+		var labels = mvLabelsMap[cbid] || {};
+		var hq = document.getElementById(cbid + ".hidden_queue");
+		if (hq) {
+			hq.innerHTML = "";
+			arr.forEach(function(k) {
+				var inp = document.createElement("input");
+				inp.type = "hidden";
+				inp.name = cbid;
+				inp.value = k;
+				hq.appendChild(inp);
+			});
+		}
+		var wrap = document.getElementById(cbid + ".order_wrap");
+		var listEl = document.getElementById(cbid + ".order_list");
+		if (wrap && listEl) {
+			wrap.style.display = arr.length > 0 ? "block" : "none";
+			listEl.innerHTML = "";
+			arr.forEach(function(k, idx) {
+				var chip = document.createElement("span");
+				chip.className = "mv-order-chip" + (idx === 0 ? " is-primary" : "");
+				chip.setAttribute("data-key", k);
+				var fullLbl = labels[k] || k;
+				chip.title = "#" + (idx + 1) + " " + fullLbl;
+				var badgeTxt = (idx === 0) ? ("1 · " + npI18n("primaryBadge", "Primary")) : String(idx + 1);
+				var idxEl = document.createElement("span");
+				idxEl.className = "mv-order-idx";
+				idxEl.textContent = badgeTxt;
+				var txtEl = document.createElement("span");
+				txtEl.className = "mv-order-txt";
+				txtEl.textContent = fullLbl;
+				var rmEl = document.createElement("i");
+				rmEl.className = "mv-order-rm";
+				rmEl.title = "Remove";
+				rmEl.textContent = "×";
+				chip.appendChild(idxEl);
+				chip.appendChild(txtEl);
+				chip.appendChild(rmEl);
+				rmEl.addEventListener("click", function(ev) {
+					ev.stopPropagation();
+					mvOrderState[cbid] = (mvOrderState[cbid] || []).filter(function(x) { return x !== k; });
+					var cb = document.getElementById(cbid + "." + k);
+					if (cb) cb.checked = false;
+					mv_syncOrderDOM(cbid, opt, nodeList, searchInput);
+					if (window.mv_nodeitem_rendered && window.mv_nodeitem_rendered[cbid] && nodeList && searchInput) {
+						mv_updateCount(opt, nodeList, searchInput);
+					} else {
+						var totalSpan = document.getElementById("count-" + opt);
+						var totalKeys = Object.keys(labels).length;
+						if (totalSpan) {
+							totalSpan.innerHTML = npEscapeHtml(npI18n("selectedLabel", "Selected:")) + " <strong class='pw-text-accent'>" + mvOrderState[cbid].length + "/" + totalKeys + "</strong>";
+						}
+					}
+				});
+				listEl.appendChild(chip);
+			});
+		}
+	}
+
 	window.mv_nodeitem_rendered = window.mv_nodeitem_rendered || {};
 	function mv_render_multivalue_list(cbid, opt, nodeList, searchInput) {
 		if (window.mv_nodeitem_rendered[cbid]) return;
 		var root = document.getElementById(cbid);
 		if (!root) return;
+		mv_initOrderState(cbid, opt, nodeList, searchInput);
+		var curSelectedMap = {};
+		(mvOrderState[cbid] || []).forEach(function(k) { curSelectedMap[k] = true; });
 		root.querySelectorAll(".group-items").forEach(function(ul) {
 			var items = JSON.parse(ul.dataset.items || "[]");
-			var selected = JSON.parse(ul.dataset.selected || "{}");
 			ul.innerHTML = "";
 			items.forEach(function(item) {
 				var li = document.createElement("li");
@@ -1103,9 +1200,10 @@
 				checkbox.type = "checkbox";
 				checkbox.className = "cbi-input-checkbox mv-node-checkbox";
 				checkbox.id = checkboxId;
-				checkbox.name = cbid;
+				// Note: no checkbox.name = cbid here! Submission is strictly driven by ordered #<cbid>.hidden_queue
 				checkbox.value = item.key;
-				if (selected[item.key]) checkbox.checked = true;
+				checkbox.dataset.key = item.key;
+				if (curSelectedMap[item.key]) checkbox.checked = true;
 				var label = document.createElement("label");
 				label.className = "mv-node-label";
 				label.htmlFor = checkboxId;
@@ -1121,17 +1219,54 @@
 		searchInput.addEventListener("keydown", function(e) {
 			if (e.key === "Enter" || e.keyCode === 13) { e.stopPropagation(); e.preventDefault(); searchInput.blur(); }
 		});
-		nodeList.addEventListener("change", function() { mv_updateCount(opt, nodeList, searchInput); });
+		nodeList.addEventListener("change", function(ev) {
+			var cb = ev.target;
+			if (cb && cb.type === "checkbox") {
+				var k = cb.dataset.key || cb.value;
+				var arr = mvOrderState[cbid] || [];
+				var pos = arr.indexOf(k);
+				if (cb.checked && pos === -1) {
+					arr.push(k);
+				} else if (!cb.checked && pos !== -1) {
+					arr.splice(pos, 1);
+				}
+				mvOrderState[cbid] = arr;
+				mv_syncOrderDOM(cbid, opt, nodeList, searchInput);
+			}
+			mv_updateCount(opt, nodeList, searchInput);
+		});
 	}
 
 	function mv_selectAll(cbid, opt, flag) {
-		if (!window.mv_nodeitem_rendered[cbid]) return;
 		var nodeList = document.getElementById(cbid + ".node_list");
 		var searchInput = document.getElementById(cbid + ".search");
 		if (!nodeList || !searchInput) return;
+		if (!window.mv_nodeitem_rendered[cbid]) {
+			mv_render_multivalue_list(cbid, opt, nodeList, searchInput);
+		}
+		var arr = (mvOrderState[cbid] || []).slice();
+		var inArr = {};
+		arr.forEach(function(k) { inArr[k] = true; });
+		var anyVisibleGroup = Array.from(nodeList.querySelectorAll(".group-items")).some(function(u) { return u.style.display !== "none"; });
 		nodeList.querySelectorAll("input[type=checkbox]").forEach(function(cb) {
-			if (cb.offsetParent !== null) cb.checked = flag;
+			var li = cb.closest("li");
+			var eligible = anyVisibleGroup ? (cb.offsetParent !== null) : (!li || li.style.display !== "none");
+			if (eligible) {
+				cb.checked = flag;
+				var k = cb.dataset.key || cb.value;
+				if (flag && !inArr[k]) {
+					arr.push(k);
+					inArr[k] = true;
+				} else if (!flag && inArr[k]) {
+					inArr[k] = false;
+				}
+			}
 		});
+		if (!flag) {
+			arr = arr.filter(function(k) { return inArr[k] !== false; });
+		}
+		mvOrderState[cbid] = arr;
+		mv_syncOrderDOM(cbid, opt, nodeList, searchInput);
 		mv_updateCount(opt, nodeList, searchInput);
 	}
 
@@ -1153,6 +1288,7 @@
 	function dl_registerAdaptive(cbid) { dlSet.add(cbid); dl_adaptiveStyle(cbid); }
 	function mv_registerAdaptive(cbid) { mvSet.add(cbid); mv_adaptiveStyle(cbid); }
 	function mv_multivalue_init(cbid, opt, nodeList, searchInput) {
+		mv_initOrderState(cbid, opt, nodeList, searchInput);
 		mv_onControlVisible(cbid, function() {
 			var root = document.getElementById(cbid);
 			if (!root || root.dataset.rendered) return;

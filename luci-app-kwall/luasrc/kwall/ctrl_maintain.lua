@@ -14,7 +14,7 @@ local i18n = require "luci.i18n"
 local jsonc = require "luci.jsonc"
 local jsonStringify = jsonc.stringify
 local jsonParse = jsonc.parse
-local luci = luci or { sys = require("luci.sys"), jsonc = jsonc, http = http, util = util, i18n = i18n }
+local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
@@ -199,7 +199,17 @@ end
 local function com_update(comname)
 	local json = nil
 	local task = http.formvalue("task")
-	if task == "pkg_upgrade" then
+	if task == "start_bg" then
+		json = api.start_bg_com_update(comname, {
+			force = http.formvalue("force"),
+			url = http.formvalue("url"),
+			size = http.formvalue("size"),
+			total_size = http.formvalue("total_size"),
+			subfix = http.formvalue("subfix"),
+		})
+	elseif task == "bg_status" then
+		json = api.get_bg_com_update_status(comname)
+	elseif task == "pkg_upgrade" then
 		json = api.to_pkg_update(comname, http.formvalue("force"))
 	elseif task == "progress" then
 		json = api.to_download_progress(comname, http.formvalue("id"), http.formvalue("total_size"))
@@ -487,6 +497,29 @@ local function is_safe_extracted_reg(path)
 	return st ~= nil and st.type == "reg"
 end
 
+local function validate_uci_file_isolated(src_path, pkg_name)
+	if not src_path or not fs.access(src_path) then return true, nil end
+	local uci_bin = fs.access("/sbin/uci") and "/sbin/uci" or (fs.access("/usr/sbin/uci") and "/usr/sbin/uci" or nil)
+	if not uci_bin then
+		-- Fallback structural check when uci CLI is unavailable
+		local raw = fs.readfile(src_path) or ""
+		if raw == "" then return false, "Empty UCI configuration file" end
+		return true, nil
+	end
+	local tmpdir = "/tmp/kwl_ucichk_" .. api.gen_random_char(8)
+	fs.mkdirr(tmpdir)
+	luci.sys.call("cp -f " .. util.shellquote(src_path) .. " " .. util.shellquote(tmpdir .. "/" .. pkg_name) .. " >/dev/null 2>&1")
+	local out = luci.sys.exec(util.shellquote(uci_bin) .. " -c " .. util.shellquote(tmpdir) .. " show " .. util.shellquote(pkg_name) .. " >/dev/null 2>&1; echo $?") or ""
+	local rc = tonumber(out:match("(%d+)%s*$")) or 1
+	local err_msg = nil
+	if rc ~= 0 then
+		err_msg = api.trim(luci.sys.exec(util.shellquote(uci_bin) .. " -c " .. util.shellquote(tmpdir) .. " show " .. util.shellquote(pkg_name) .. " 2>&1 >/dev/null") or "")
+		if err_msg == "" then err_msg = "UCI parse error (exit " .. tostring(rc) .. ")" end
+	end
+	api.remove(tmpdir)
+	return (rc == 0), err_msg
+end
+
 local function inspect_extracted_dir(temp_dir)
 	local summary = {
 		version = "",
@@ -615,10 +648,39 @@ local function inspect_extracted_dir(temp_dir)
 		cur_rule_lines = cur_rule_lines,
 		bk_rule_lines = bk_rule_lines,
 	}
+	summary.uci_valid = true
+	if is_safe_extracted_reg(pw_cfg) then
+		local ok_u, err_u = validate_uci_file_isolated(pw_cfg, "kwall")
+		if not ok_u then
+			summary.uci_valid = false
+			summary.uci_error = err_u
+		end
+	end
+	if summary.uci_valid and is_safe_extracted_reg(temp_dir .. "/etc/config/kwall_server") then
+		local ok_s, err_s = validate_uci_file_isolated(temp_dir .. "/etc/config/kwall_server", "kwall_server")
+		if not ok_s then
+			summary.uci_valid = false
+			summary.uci_error = err_s
+		end
+	end
 	return summary
 end
 
 local function apply_extracted_backup(temp_dir, mods_str, node_mode)
+	if is_safe_extracted_reg(temp_dir .. "/etc/config/kwall") then
+		local ok_u, err_u = validate_uci_file_isolated(temp_dir .. "/etc/config/kwall", "kwall")
+		if not ok_u then
+			api.log(" * UCI 配置预检未通过，已拦截还原：" .. tostring(err_u))
+			error("UCI syntax error: " .. tostring(err_u))
+		end
+	end
+	if is_safe_extracted_reg(temp_dir .. "/etc/config/kwall_server") then
+		local ok_s, err_s = validate_uci_file_isolated(temp_dir .. "/etc/config/kwall_server", "kwall_server")
+		if not ok_s then
+			api.log(" * Server UCI 配置预检未通过，已拦截还原：" .. tostring(err_s))
+			error("Server UCI syntax error: " .. tostring(err_s))
+		end
+	end
 	save_auto_snapshot("pre_restore", false)
 	uci:revert(c_config)
 	uci:revert(api.s_config)
@@ -1166,6 +1228,116 @@ local function srs_inspector()
 		end
 	end)
 
+	local function scan_orphan_rules_cache()
+		local orphans = {}
+		local total_bytes = 0
+		local cache_dir = "/etc/kwall/rules_cache"
+		local iter = fs.dir(cache_dir)
+		if type(iter) ~= "function" then
+			return orphans, 0
+		end
+		-- Collect geosite:<tag> references from user custom lists & simple_shunt_rule inline domain_list
+		local active_geosite_tags = { cn = true }
+		local active_geoip_tags = { cn = true, private = true }
+		for _, fn in ipairs({ "direct_host", "proxy_host", "block_host" }) do
+			local txt = fs.readfile("/etc/kwall/rules/" .. fn) or ""
+			for tag in txt:gmatch("geosite:([%w!@%.%_%-]+)") do
+				active_geosite_tags[tag:lower()] = true
+			end
+		end
+		local active_clash_stems = {}
+		uci_foreach("simple_shunt_rule", function(r)
+			local dl = r.domain_list
+			if type(dl) == "table" then dl = table.concat(dl, "\n") end
+			for tag in tostring(dl or ""):gmatch("geosite:([%w!@%.%_%-]+)") do
+				active_geosite_tags[tag:lower()] = true
+			end
+			for _, rsu in ipairs(simple_util.to_array(r.rule_set_urls)) do
+				local cu = api.trim(rsu)
+				if cu ~= "" then
+					local dg = (api.md5_string and api.md5_string(cu)) or cu:gsub("[^%w]", "_"):sub(-24)
+					active_clash_stems["clash_rs_" .. dg:sub(1, 16)] = true
+				end
+			end
+		end)
+
+		for fn in iter do
+			if fn ~= "." and fn ~= ".." and fn ~= "manifest.json" then
+				local full = cache_dir .. "/" .. fn
+				local st = fs.lstat and fs.lstat(full) or fs.stat(full)
+				if st and st.type == "reg" then
+					local is_orphan = false
+					local cat, rest = fn:match("^(geo[a-z]+)_(.+)%.srs$")
+					if cat and rest then
+						local ident_low = (cat .. "/" .. rest):lower()
+						local rest_low = rest:lower()
+						local protected = (cat == "geosite" and active_geosite_tags[rest_low])
+							or (cat == "geoip" and active_geoip_tags[rest_low])
+							or (shunt_refs[ident_low] and #shunt_refs[ident_low] > 0)
+						if not protected then
+							is_orphan = true
+						end
+					else
+						local cstem = fn:match("^(clash_rs_[0-9a-fA-F_]+)%.srs$") or fn:match("^(clash_rs_[0-9a-fA-F_]+)%.json$")
+						if cstem and not active_clash_stems[cstem] then
+							is_orphan = true
+						end
+					end
+					if is_orphan then
+						local sz = tonumber(st.size) or 0
+						total_bytes = total_bytes + sz
+						orphans[#orphans + 1] = { name = fn, path = full, size = sz }
+					end
+				end
+			end
+		end
+		table.sort(orphans, function(a, b) return a.name < b.name end)
+		return orphans, total_bytes
+	end
+
+	if action == "clean_orphans" then
+		local orphans, total_bytes = scan_orphan_rules_cache()
+		local deleted = {}
+		local freed = 0
+		for _, it in ipairs(orphans) do
+			pcall(fs.remove, it.path)
+			if not fs.access(it.path) then
+				deleted[#deleted + 1] = it.name
+				freed = freed + it.size
+			end
+		end
+		-- Prune dead entries in /etc/kwall/rules_cache/manifest.json if present
+		local mf_path = "/etc/kwall/rules_cache/manifest.json"
+		if fs.access(mf_path) then
+			local ok_m, mf = pcall(jsonParse, fs.readfile(mf_path) or "")
+			if ok_m and type(mf) == "table" then
+				local live_urls = {}
+				uci_foreach("simple_shunt_rule", function(r)
+					for _, rsu in ipairs(simple_util.to_array(r.rule_set_urls)) do
+						live_urls[api.trim(rsu)] = true
+					end
+				end)
+				local dirty = false
+				for k in pairs(mf) do
+					if not live_urls[k] then
+						mf[k] = nil
+						dirty = true
+					end
+				end
+				if dirty then
+					fs.writefile(mf_path, jsonStringify(mf) or "{}")
+				end
+			end
+		end
+		http_write_json({
+			ok = true,
+			deleted_count = #deleted,
+			freed_bytes = freed,
+			deleted_files = deleted,
+		})
+		return
+	end
+
 	if action == "catalog" then
 		local cat_map = {}
 		local items = {}
@@ -1217,12 +1389,15 @@ local function srs_inspector()
 				stocks[#stocks + 1] = { key = sf.key, label = sf.label, size = st.size }
 			end
 		end
+		local orphans, orphan_bytes = scan_orphan_rules_cache()
 		http_write_json({
 			ok = true,
 			has_singbox = (sb_bin ~= nil),
 			items = items,
 			stocks = stocks,
 			shunt_rules = shunt_rules_list,
+			orphan_count = #orphans,
+			orphan_bytes = orphan_bytes,
 		})
 		return
 	end
@@ -1721,6 +1896,280 @@ M.restore_backup = restore_backup
 M.snapshot_action = snapshot_action
 M.save_auto_snapshot = save_auto_snapshot
 M.reset_config = reset_config
+
+local PANEL_DL_LOCK = "/tmp/kwl_panel_dl.lock"
+local PANEL_DL_LOG = "/tmp/kwl_panel_dl.log"
+
+local function install_panel_zip_file(zip_path)
+	if not zip_path or not fs.access(zip_path) then
+		return false, i18n.translate("Panel archive file not found.")
+	end
+	local fh = io.open(zip_path, "rb")
+	local magic = fh and fh:read(4) or ""
+	if fh then fh:close() end
+	if magic:sub(1, 2) ~= "PK" then
+		return false, i18n.translate("Invalid ZIP archive (missing PK magic header; mirror may have returned an HTML error page).")
+	end
+
+	-- Determine target storage with <25MB /overlay flash safety guard
+	local free_etc_kb = tonumber(api.trim(luci.sys.exec("df -Pk /etc 2>/dev/null | awk 'NR==2{print $4}'") or "")) or 999999
+	local target_dir = "/etc/" .. c_config .. "/ui"
+	local storage_mode = "flash"
+	if free_etc_kb > 0 and free_etc_kb < 25600 then
+		target_dir = "/tmp/" .. c_config .. "_ui"
+		storage_mode = "tmp"
+	end
+
+	local work = "/tmp/kwl_ui_unpack_" .. api.gen_random_char(6)
+	fs.mkdirr(work .. "/ext")
+	local unz_rc = luci.sys.call(string.format(
+		"(unzip -oq %s -d %s || busybox unzip -oq %s -d %s || python3 -m zipfile -e %s %s) >/dev/null 2>&1",
+		util.shellquote(zip_path), util.shellquote(work .. "/ext"),
+		util.shellquote(zip_path), util.shellquote(work .. "/ext"),
+		util.shellquote(zip_path), util.shellquote(work .. "/ext")
+	))
+	if unz_rc ~= 0 then
+		api.remove(work)
+		return false, i18n.translate("Failed to extract ZIP archive (ensure unzip is installed or upload a valid Zashboard dist.zip).")
+	end
+
+	-- Walk down single-directory wrapper (e.g. dist/index.html) up to depth 3
+	local src_dir = work .. "/ext"
+	for _ = 1, 3 do
+		if fs.access(src_dir .. "/index.html") then break end
+		local sub_dirs = {}
+		local other_files = 0
+		local diter = fs.dir(src_dir)
+		if type(diter) == "function" then
+			for fn in diter do
+				if fn ~= "__MACOSX" and fn ~= ".DS_Store" then
+					local st = fs.stat(src_dir .. "/" .. fn)
+					if st and st.type == "dir" then
+						sub_dirs[#sub_dirs + 1] = src_dir .. "/" .. fn
+					elseif st then
+						other_files = other_files + 1
+					end
+				end
+			end
+		end
+		if #sub_dirs == 1 and other_files == 0 then
+			src_dir = sub_dirs[1]
+		else
+			break
+		end
+	end
+
+	if not fs.access(src_dir .. "/index.html") then
+		api.remove(work)
+		return false, i18n.translate("index.html not found inside archive; please upload a compiled frontend bundle (e.g. Zashboard dist.zip).")
+	end
+
+	local parent_dir = target_dir:match("^(.*)/[^/]+$") or "/etc/kwall"
+	fs.mkdirr(parent_dir)
+	local new_dir = target_dir .. ".new"
+	local bak_dir = target_dir .. ".bak"
+	api.remove(new_dir)
+	fs.mkdirr(new_dir)
+	if luci.sys.call("cp -a " .. util.shellquote(src_dir) .. "/. " .. util.shellquote(new_dir) .. "/ >/dev/null 2>&1") ~= 0 or not fs.access(new_dir .. "/index.html") then
+		api.remove(new_dir)
+		api.remove(work)
+		return false, i18n.translate("Failed to write panel files (check available storage space).")
+	end
+	api.remove(work)
+	api.remove(bak_dir)
+	if fs.access(target_dir) then
+		os.rename(target_dir, bak_dir)
+	end
+	if not os.rename(new_dir, target_dir) or not fs.access(target_dir .. "/index.html") then
+		api.remove(target_dir)
+		api.remove(new_dir)
+		if fs.access(bak_dir) then os.rename(bak_dir, target_dir) end
+		return false, i18n.translate("Atomic directory swap failed; kept previous panel intact.")
+	end
+	api.remove(bak_dir)
+
+	api.ensure_clash_ui_secret()
+	uci_set("@global[0]", "clash_web_ui", "1")
+	uci_save(true)
+	if uci_get("@global[0]", "enabled") == "1" then
+		luci.sys.call("(/usr/share/kwall/app.sh try_hot_reload || /etc/init.d/kwall reload) </dev/null >/dev/null 2>&1 &")
+	end
+	return true, storage_mode
+end
+
+local function is_panel_dl_running()
+	local pid_f = PANEL_DL_LOCK .. "/pid"
+	if not fs.access(pid_f) then return false end
+	local pid = api.trim(fs.readfile(pid_f) or "")
+	if pid:match("^%d+$") and fs.access("/proc/" .. pid) then
+		return true
+	end
+	api.remove(PANEL_DL_LOCK)
+	return false
+end
+
+local function clash_panel_action()
+	local act = api.trim(http.formvalue("act") or "status")
+
+	if act == "status" then
+		local st = api.get_clash_web_ui_state()
+		local sz_kb = 0
+		if st.installed and st.dir then
+			sz_kb = tonumber(api.trim(luci.sys.exec("du -sk " .. util.shellquote(st.dir) .. " 2>/dev/null | awk '{print $1}'") or "")) or 0
+		end
+		local dl_running = is_panel_dl_running()
+		local dl_log = fs.access(PANEL_DL_LOG) and api.trim(luci.sys.exec("tail -n 6 " .. util.shellquote(PANEL_DL_LOG) .. " 2>/dev/null") or "") or ""
+		http_write_json({
+			ok = true,
+			installed = st.installed,
+			storage = st.storage,
+			size_kb = sz_kb,
+			lan_enabled = st.lan_enabled,
+			api_port = st.api_port,
+			secret = st.secret,
+			running = st.running,
+			downloading = dl_running,
+			log_tail = dl_log,
+		})
+		return
+	end
+
+	if act == "toggle_lan" then
+		local en = (http.formvalue("enable") == "1") and "1" or "0"
+		if en == "1" then api.ensure_clash_ui_secret() end
+		uci_set("@global[0]", "clash_web_ui", en)
+		uci_save(true)
+		if uci_get("@global[0]", "enabled") == "1" then
+			luci.sys.call("(/usr/share/kwall/app.sh try_hot_reload || /etc/init.d/kwall reload) </dev/null >/dev/null 2>&1 &")
+		end
+		http_write_json({ ok = true, lan_enabled = (en == "1") })
+		return
+	end
+
+	if act == "remove" then
+		api.remove("/etc/" .. c_config .. "/ui")
+		api.remove("/tmp/" .. c_config .. "_ui")
+		uci_set("@global[0]", "clash_web_ui", "0")
+		uci_save(true)
+		if uci_get("@global[0]", "enabled") == "1" then
+			luci.sys.call("(/usr/share/kwall/app.sh try_hot_reload || /etc/init.d/kwall reload) </dev/null >/dev/null 2>&1 &")
+		end
+		http_write_json({ ok = true })
+		return
+	end
+
+	if act == "upload_chunk" then
+		local chunk = http.formvalue("chunk")
+		local chunk_idx = tonumber(http.formvalue("chunk_index") or "-1")
+		local total_chunks = tonumber(http.formvalue("total_chunks") or "-1")
+		local token = api.trim(http.formvalue("upload_id") or "")
+		if not chunk or chunk_idx < 0 or total_chunks < 1 then
+			http_write_json({ ok = false, message = "Missing upload chunk" })
+			return
+		end
+		if not token:match("^kwl_uiup_[%w]+$") then
+			token = "kwl_uiup_" .. api.gen_random_char(10)
+		end
+		local stage_zip = "/tmp/" .. token .. ".zip"
+		local decoded = nixio.bin.b64decode(chunk)
+		if not decoded then
+			api.remove(stage_zip)
+			http_write_json({ ok = false, message = "Base64 decode error" })
+			return
+		end
+		if ((fs.stat(stage_zip, "size") or 0) + #decoded) > 26214400 then
+			api.remove(stage_zip)
+			http_write_json({ ok = false, message = i18n.translate("Archive exceeds 25 MB safety limit.") })
+			return
+		end
+		local fp = io.open(stage_zip, (chunk_idx == 0) and "wb" or "ab")
+		if not fp then
+			http_write_json({ ok = false, message = "Failed to write temporary upload file" })
+			return
+		end
+		fp:write(decoded)
+		fp:close()
+		if chunk_idx + 1 < total_chunks then
+			http_write_json({ ok = true, status = "chunk", upload_id = token })
+			return
+		end
+		local ok_ins, mode_or_err = install_panel_zip_file(stage_zip)
+		api.remove(stage_zip)
+		if not ok_ins then
+			http_write_json({ ok = false, message = mode_or_err })
+			return
+		end
+		http_write_json({ ok = true, status = "installed", storage = mode_or_err })
+		return
+	end
+
+	if act == "download" then
+		if is_panel_dl_running() then
+			http_write_json({ ok = true, already_running = true })
+			return
+		end
+		local socks_srv = api.get_cache_var("GLOBAL_SOCKS_server") or ""
+		local sh_cmd = string.format([[
+(
+	mkdir %s 2>/dev/null || exit 0
+	echo $$ > %s/pid
+	trap 'rm -rf %s /tmp/kwl_zash_dl.zip' EXIT INT TERM
+	: > %s
+	RAW_URL="https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip"
+	GOT=0
+	if [ -n %s ]; then
+		echo "[1/4] 尝试经本地代理拉取官方 Zashboard 发布包..." >> %s
+		if curl -fsSL --connect-timeout 8 --max-time 90 -x "socks5h://"%s "$RAW_URL" -o /tmp/kwl_zash_dl.zip 2>/dev/null && [ "$(head -c 2 /tmp/kwl_zash_dl.zip 2>/dev/null)" = "PK" ]; then
+			GOT=1
+		fi
+	fi
+	if [ "$GOT" != "1" ]; then
+		for M in "https://gh-proxy.org/$RAW_URL" "https://gh-proxy.com/$RAW_URL" "https://ghproxy.net/$RAW_URL" "$RAW_URL"; do
+			echo "尝试镜像源: $M" >> %s
+			rm -f /tmp/kwl_zash_dl.zip
+			if curl -fsSL --connect-timeout 8 --max-time 90 "$M" -o /tmp/kwl_zash_dl.zip 2>/dev/null && [ "$(head -c 2 /tmp/kwl_zash_dl.zip 2>/dev/null)" = "PK" ]; then
+				GOT=1
+				break
+			fi
+		done
+	fi
+	if [ "$GOT" != "1" ]; then
+		echo "ERROR: 所有镜像拉取失败或返回非 ZIP 页面，可使用离线上传 ZIP 安装。" >> %s
+		exit 1
+	fi
+	echo "校验 ZIP 通过，正在原子解压部署..." >> %s
+	lua -e '
+		local cm = require "luci.kwall.ctrl_maintain"
+		local ok, msg = cm._install_panel_zip_internal("/tmp/kwl_zash_dl.zip")
+		local f = io.open(%q, "a")
+		if f then
+			f:write(ok and ("DONE: 安装完成 (" .. tostring(msg) .. ")\n") or ("ERROR: " .. tostring(msg) .. "\n"))
+			f:close()
+		end
+	'
+) </dev/null >/dev/null 2>&1 &
+]],
+		util.shellquote(PANEL_DL_LOCK),
+		util.shellquote(PANEL_DL_LOCK),
+		util.shellquote(PANEL_DL_LOCK),
+		util.shellquote(PANEL_DL_LOG),
+		util.shellquote(socks_srv),
+		util.shellquote(PANEL_DL_LOG),
+		util.shellquote(socks_srv),
+		util.shellquote(PANEL_DL_LOG),
+		util.shellquote(PANEL_DL_LOG),
+		util.shellquote(PANEL_DL_LOG),
+		PANEL_DL_LOG)
+		luci.sys.call(sh_cmd)
+		http_write_json({ ok = true, started = true })
+		return
+	end
+
+	http_write_json({ ok = false, message = "Unknown action" })
+end
+
+M._install_panel_zip_internal = install_panel_zip_file
+M.clash_panel_action = clash_panel_action
 M.flush_set = flush_set
 
 return M

@@ -945,7 +945,25 @@ function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 	api.fs.mkdirr(CLASH_RULESET_CACHE_DIR)
 	local tmp_dl = "/tmp/kwl_clash_rs_" .. digest:sub(1, 12) .. ".tmp"
 	local dl_u = (fetch_url and fetch_url ~= "") and fetch_url or clean_u
-	local rc = api.curl_auto(dl_u, tmp_dl, { "-skfL", "--connect-timeout 3", "--max-time 6" })
+	local target_existing = has_srs and srs_path or (exists and cache_path or nil)
+	local dl_args = { "-skfL", "--connect-timeout 3", "--max-time 8", "--dump-header -", "-w '\n%{http_code}'" }
+	if target_existing and api.build_conditional_curl_headers then
+		for _, ch in ipairs(api.build_conditional_curl_headers(dl_u, target_existing, false)) do
+			dl_args[#dl_args + 1] = ch
+		end
+	end
+	local rc, raw_hdr_out = api.curl_auto(dl_u, tmp_dl, dl_args)
+	local rs_http_code = (type(raw_hdr_out) == "string") and tonumber(raw_hdr_out:match("(%d%d%d)%s*$")) or nil
+	if rc == 0 and rs_http_code == 304 and target_existing then
+		api.remove(tmp_dl)
+		if api.record_etag_304_ram_hit then
+			pcall(api.record_etag_304_ram_hit, "clash_rs:" .. digest:sub(1, 10), dl_u)
+		end
+		if has_srs then
+			return srs_path, meta_cat, "binary"
+		end
+		return cache_path, meta_cat, "source"
+	end
 	local ok_conv = false
 	if rc == 0 and api.fs.access(tmp_dl) then
 		local body = api.fs.readfile(tmp_dl)
@@ -961,6 +979,9 @@ function ensure_clash_ruleset_cached(raw_url, fetch_url, no_run, force_refresh)
 				updated = os.time(),
 			}
 			api.fs.writefile(CLASH_RULESET_MANIFEST, api.jsonc.stringify(manifest))
+			if api.save_http_etag_from_headers and type(raw_hdr_out) == "string" then
+				pcall(api.save_http_etag_from_headers, dl_u, raw_hdr_out)
+			end
 			ok_conv = true
 		elseif err == "mrs_unsupported" then
 			api.log(" * 简洁分流规则源跳过：" .. clean_u .. "（不支持二进制 .mrs 格式，请改用 .srs / .json / .yaml / .list）")
@@ -2252,9 +2273,12 @@ function build_singbox_simple(ctx)
 		end
 
 		local spoof = api.trim(singbox_settings.tls_spoof or "")
+		local fb_delay = api.normalize_fragment_fallback_delay and api.normalize_fragment_fallback_delay(singbox_settings.fragment_fallback_delay) or nil
+		if fb_delay == "" then fb_delay = nil end
 		local proxy_table = {
 			fragment = singbox_settings.fragment == "1",
 			record_fragment = singbox_settings.record_fragment == "1",
+			fragment_fallback_delay = (singbox_settings.fragment == "1" and fb_delay) or nil,
 			tls_spoof = (spoof ~= "") and spoof or nil,
 		}
 		if preproxy_id and preproxy_id ~= "" and preproxy_id ~= nid and get_node_by_id(preproxy_id) then

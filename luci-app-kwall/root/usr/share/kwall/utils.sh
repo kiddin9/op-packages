@@ -35,7 +35,150 @@ IPv4_REGEX="((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[0
 
 echolog() {
 	local d="$(date "+%Y-%m-%d %H:%M:%S")"
-	echo -e "$d: $*" >>$LOG_FILE
+	local msg="$*"
+	local state_f="${TMP_PATH}/.echolog_last"
+	mkdir -p "${LOG_FILE%/*}" 2>/dev/null
+	if [ -d "${TMP_PATH}" ] && [ -n "$msg" ]; then
+		local now_s="$(date +%s 2>/dev/null || echo 0)"
+		[ -s "$LOG_FILE" ] || rm -f "$state_f" 2>/dev/null
+		if [ -f "$state_f" ]; then
+			local prev_cnt prev_ts prev_msg
+			{
+				IFS='|' read -r prev_cnt prev_ts prev_msg
+			} < "$state_f" 2>/dev/null || true
+			case "$prev_cnt" in ''|*[!0-9]*) prev_cnt=0 ;; esac
+			case "$prev_ts" in ''|*[!0-9]*) prev_ts=0 ;; esac
+			if [ "$msg" = "$prev_msg" ] && [ $((now_s - prev_ts)) -lt 120 ] 2>/dev/null; then
+				prev_cnt=$((prev_cnt + 1))
+				printf '%s|%s|%s\n' "$prev_cnt" "$prev_ts" "$msg" > "${state_f}.tmp.$$" 2>/dev/null \
+					&& mv -f "${state_f}.tmp.$$" "$state_f" 2>/dev/null || rm -f "${state_f}.tmp.$$" 2>/dev/null
+				return 0
+			elif [ "$prev_cnt" -gt 1 ] 2>/dev/null; then
+				printf '%s:   ↳ (上一条相同日志连续合并了 %s 次)\n' "$d" "$((prev_cnt - 1))" >>"$LOG_FILE" 2>/dev/null
+			fi
+		fi
+		printf '1|%s|%s\n' "$now_s" "$msg" > "${state_f}.tmp.$$" 2>/dev/null \
+			&& mv -f "${state_f}.tmp.$$" "$state_f" 2>/dev/null || rm -f "${state_f}.tmp.$$" 2>/dev/null
+	fi
+	printf '%s: %b\n' "$d" "$msg" >>"$LOG_FILE" 2>/dev/null
+}
+
+# --- Go Core Timezone (54-byte TZif v1 synthesis for stripped firmware without tzdata) & Config Guard ---
+kwl_tz_is_tzif() {
+	[ -f "$1" ] || return 1
+	[ "$(head -c 4 "$1" 2>/dev/null)" = "TZif" ]
+}
+
+kwl_tz_local_offset() {
+	local z sign digits hh mm
+	z="$(date +%z 2>/dev/null)" || return 1
+	case "$z" in
+		[+-][0-9][0-9]:[0-9][0-9]) z="${z%:*}${z#*:}" ;;
+	esac
+	case "$z" in
+		[+-][0-9][0-9][0-9][0-9]) ;;
+		*) return 1 ;;
+	esac
+	sign=1
+	case "$z" in -*) sign=-1 ;; esac
+	digits="${z#?}"
+	hh="${digits%??}"
+	mm="${digits#??}"
+	hh="${hh#0}"; mm="${mm#0}"
+	[ -n "$hh" ] || hh=0
+	[ -n "$mm" ] || mm=0
+	printf '%s' $(( sign * (hh * 3600 + mm * 60) ))
+}
+
+kwl_tz_be32() {
+	printf '\\%03o\\%03o\\%03o\\%03o' \
+		$(( ($1 >> 24) & 255 )) $(( ($1 >> 16) & 255 )) \
+		$(( ($1 >> 8) & 255 )) $(( $1 & 255 ))
+}
+
+kwl_tz_write_fixed() {
+	local out="$1" off="$2" u fmt i=0
+	[ -n "$out" ] && [ -n "$off" ] || return 1
+	mkdir -p "${out%/*}" 2>/dev/null
+	u=$(( off & 4294967295 ))
+	fmt='TZif\000'
+	while [ "$i" -lt 15 ]; do
+		fmt="${fmt}\\000"
+		i=$((i + 1))
+	done
+	fmt="${fmt}$(kwl_tz_be32 0)$(kwl_tz_be32 0)$(kwl_tz_be32 0)$(kwl_tz_be32 0)$(kwl_tz_be32 1)$(kwl_tz_be32 4)"
+	fmt="${fmt}$(kwl_tz_be32 "$u")\\000\\000LOC\\000"
+	printf "$fmt" > "$out" 2>/dev/null || return 1
+	[ "$(wc -c < "$out" 2>/dev/null | tr -d ' ')" = "54" ] || { rm -f "$out" 2>/dev/null; return 1; }
+	kwl_tz_is_tzif "$out" || { rm -f "$out" 2>/dev/null; return 1; }
+	return 0
+}
+
+ensure_go_core_tz() {
+	local zn off zfile="${TMP_PATH}/core.zone"
+	zn="$(uci -q get system.@system[0].zonename 2>/dev/null)"
+	if [ -n "$zn" ] && kwl_tz_is_tzif "/usr/share/zoneinfo/$zn"; then
+		printf ':%s' "/usr/share/zoneinfo/$zn"
+		return 0
+	fi
+	if kwl_tz_is_tzif "/etc/localtime"; then
+		local real_lt="$(readlink -f /etc/localtime 2>/dev/null || echo /etc/localtime)"
+		if kwl_tz_is_tzif "$real_lt"; then
+			printf ':%s' "$real_lt"
+			return 0
+		fi
+	fi
+	if kwl_tz_is_tzif "$zfile"; then
+		printf ':%s' "$zfile"
+		return 0
+	fi
+	off="$(kwl_tz_local_offset)" || off=""
+	if [ -n "$off" ] && kwl_tz_write_fixed "$zfile" "$off"; then
+		printf ':%s' "$zfile"
+		return 0
+	fi
+	return 1
+}
+
+kwall_has_user_nodes_or_subs() {
+	local f="$1"
+	[ -s "$f" ] || return 1
+	awk '
+		/^config[ \t]+subscribe_list([ \t]|$)/ { found=1; exit }
+		/^config[ \t]+nodes([ \t]|$)/ { in_node=1; next }
+		/^config[ \t]+/ { in_node=0 }
+		in_node && /^[ \t]*option[ \t]+address[ \t]+/ { found=1; exit }
+		END { exit(found ? 0 : 1) }
+	' "$f" 2>/dev/null
+}
+
+kwall_config_guard_backup() {
+	local cfg="${KWALL_CFG_FILE:-/etc/config/${CONFIG}}"
+	local bak="${KWALL_CFG_BAK:-/etc/${CONFIG}/config.uci.bak}"
+	kwall_has_user_nodes_or_subs "$cfg" || return 0
+	mkdir -p "${bak%/*}" 2>/dev/null
+	cp -f "$cfg" "${bak}.tmp.$$" 2>/dev/null || { rm -f "${bak}.tmp.$$" 2>/dev/null; return 0; }
+	chmod 600 "${bak}.tmp.$$" 2>/dev/null
+	mv -f "${bak}.tmp.$$" "$bak" 2>/dev/null || rm -f "${bak}.tmp.$$" 2>/dev/null
+	return 0
+}
+
+kwall_config_guard_restore() {
+	local cfg="${KWALL_CFG_FILE:-/etc/config/${CONFIG}}"
+	local bak="${KWALL_CFG_BAK:-/etc/${CONFIG}/config.uci.bak}"
+	kwall_has_user_nodes_or_subs "$bak" || return 0
+	kwall_has_user_nodes_or_subs "$cfg" && return 0
+	if [ -f "$cfg" ]; then
+		cp -f "$cfg" "${cfg}.pkg-new" 2>/dev/null || true
+	fi
+	mkdir -p "${cfg%/*}" 2>/dev/null
+	cp -f "$bak" "${cfg}.tmp.$$" 2>/dev/null || { rm -f "${cfg}.tmp.$$" 2>/dev/null; return 1; }
+	chmod 600 "${cfg}.tmp.$$" 2>/dev/null
+	mv -f "${cfg}.tmp.$$" "$cfg" 2>/dev/null || { rm -f "${cfg}.tmp.$$" 2>/dev/null; return 1; }
+	logger -t "${CONFIG}" "Config guard: detected empty-node ${cfg} after package install/upgrade; restored from ${bak}." 2>/dev/null || true
+	mkdir -p "${LOG_FILE%/*}" 2>/dev/null
+	printf '%s: [配置守护] 检测到装包后 %s 节点段被默认模板覆盖，已自动从 %s 无损恢复。\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$cfg" "$bak" >>"$LOG_FILE" 2>/dev/null || true
+	return 0
 }
 
 clean_log() {
@@ -138,6 +281,9 @@ get_probe_url() {
 
 # Scenario-aware & transparent-proxy-immune local WAN reachability check (uses DIRECT_GID=9922 + pure anycast IPs, zero DNS dependency)
 check_wan_connectivity() {
+	if [ -n "${KWALL_MOCK_WAN_STATUS:-}" ]; then
+		[ "$KWALL_MOCK_WAN_STATUS" = "1" ] && return 0 || return 1
+	fi
 	local ip1="223.5.5.5" ip2="119.29.29.29"
 	if is_returnhome_mode; then
 		ip1="1.1.1.1"
@@ -147,21 +293,42 @@ check_wan_connectivity() {
 		local ok, nixio = pcall(require, 'nixio')
 		if ok and nixio and nixio.setgid then pcall(nixio.setgid, ${DIRECT_GID:-9922}) end
 		local targets = { '$ip1', '$ip2' }
-		local has_tcping = os.execute('command -v tcping >/dev/null 2>&1') == 0
-		for _, ip in ipairs(targets) do
-			if has_tcping then
-				if os.execute('tcping -q -c 1 -i 1 -t 2 -p 443 ' .. ip .. ' >/dev/null 2>&1') == 0
-					or os.execute('tcping -q -c 1 -i 1 -t 2 -p 53 ' .. ip .. ' >/dev/null 2>&1') == 0 then
-					os.exit(0)
+		if ok and nixio and nixio.socket and nixio.poll and nixio.poll_flags then
+			local fds = {}
+			for _, ip in ipairs(targets) do
+				for _, pt in ipairs({ 443, 53 }) do
+					local s = nixio.socket('inet', 'stream')
+					if s then
+						pcall(function() s:setblocking(false) end)
+						local rc = s:connect(ip, pt)
+						if rc == true then s:close(); os.exit(0) end
+						fds[#fds + 1] = { fd = s, events = nixio.poll_flags('out', 'err', 'hup') }
+					end
 				end
-			else
-				local h = io.popen('/usr/bin/curl -skI --connect-timeout 2 --max-time 3 -o /dev/null -w "%{http_code}" https://' .. ip .. '/ 2>/dev/null')
-				local out = h and h:read('*a') or ''
-				if h then h:close() end
-				if (tonumber(out) or 0) > 0 then os.exit(0) end
+			end
+			if #fds > 0 then
+				local pr = nixio.poll(fds, 1200)
+				local alive = false
+				if pr and pr > 0 then
+					for _, it in ipairs(fds) do
+						if it.revents and it.revents > 0 then
+							local fl = nixio.poll_flags('err', 'hup')
+							local err = it.fd:getopt('socket', 'error')
+							if (not err or err == 0) and (nixio.bit.band(it.revents, fl) == 0) then
+								alive = true
+							end
+						end
+					end
+				end
+				for _, it in ipairs(fds) do pcall(function() it.fd:close() end) end
+				if alive then os.exit(0) end
 			end
 		end
 		for _, ip in ipairs(targets) do
+			local h = io.popen('/usr/bin/curl --noproxy \"*\" -skI --connect-timeout 1 --max-time 2 -o /dev/null -w \"%{http_code}\" https://' .. ip .. '/ 2>/dev/null')
+			local out = h and h:read('*a') or ''
+			if h then h:close() end
+			if (tonumber(out) or 0) > 0 then os.exit(0) end
 			if os.execute('ping -c 1 -W 1 ' .. ip .. ' >/dev/null 2>&1') == 0 then
 				os.exit(0)
 			end
@@ -561,8 +728,10 @@ has_1_65535() {
 
 
 delete_ip2route() {
+	ip rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null
 	ip rule del fwmark 0x4b005732 table 106 2>/dev/null
 	ip route flush table 106 2>/dev/null
+	ip -6 rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null
 	ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null
 	ip -6 route flush table 106 2>/dev/null
 }
@@ -618,18 +787,31 @@ ln_run() {
 					fi
 					;;
 			esac
-			set -- -c 'if [ -n "$1" ]; then GOMEMLIMIT="$1"; export GOMEMLIMIT; fi; shift; exec lua - "$@" <<-"LUA"
+			local _go_tz=""
+			_go_tz="$(ensure_go_core_tz 2>/dev/null || true)"
+			set -- -c 'if [ -n "$1" ]; then GOMEMLIMIT="$1"; export GOMEMLIMIT; fi; if [ -n "$2" ]; then TZ="$2"; export TZ; fi; shift 2; exec lua - "$@" <<-"LUA"
 				local n = require "nixio"
 				local unpack = table.unpack or unpack
 				if not n.setgid(tonumber(arg[1])) then os.exit(1) end
 				n.execp(unpack(arg, 2))
 				os.exit(127)
-			LUA' sh "$_go_memlimit" "$DIRECT_GID" "$file_func" "$@"
+			LUA' sh "$_go_memlimit" "$_go_tz" "$DIRECT_GID" "$file_func" "$@"
 			file_func=sh
 			;;
 	esac
-	"$file_func" "$@" </dev/null >"$output" 2>&1 6>&- 7>&- 8>&- 9>&- &
+	if [ -n "$output" ] && [ "$output" != "/dev/null" ]; then
+		mkdir -p "$(dirname "$output")" >/dev/null 2>&1 || true
+		: > "$output" 2>/dev/null || true
+	fi
+	"$file_func" "$@" </dev/null >>"$output" 2>&1 6>&- 7>&- 8>&- 9>&- &
 	local pid=$!
+	case "$ln_name" in
+		sing-box*|chinadns_ng*|dnsmasq*|naive|hysteria)
+			if [ -n "$pid" ] && [ -w "/proc/$pid/oom_score_adj" ]; then
+				printf '%s' "-500" > "/proc/$pid/oom_score_adj" 2>/dev/null || true
+			fi
+			;;
+	esac
 
 	[ "$NO_REC_PROCESS" = "1" ] && return 0
 	local process_file=$(mktemp "$TMP_SCRIPT_FUNC_PATH/XXXXXX")
@@ -640,7 +822,7 @@ ln_run() {
 		for arg in "$@"; do
 			printf ' %s' "$(shell_quote "$arg")"
 		done
-		printf ' >%s 2>&1\n' "$(shell_quote "$output")"
+		printf ' >>%s 2>&1\n' "$(shell_quote "$output")"
 	} > "$process_file"
 	return 0
 }

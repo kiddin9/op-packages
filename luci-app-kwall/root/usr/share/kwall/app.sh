@@ -1952,6 +1952,7 @@ start() {
 	fi
 
 	start_crontab "$1"
+	kwall_config_guard_backup
 	lua -e "local api = require 'luci.kwall.api'; pcall(api.save_hot_reload_snapshot, 'full_reload')" >/dev/null 2>&1
 	echolog "运行完成！\n"
 
@@ -2189,6 +2190,7 @@ get_config() {
 	DNS_COOP_ENABLE=$(config_n_get @global[0] dns_coop_enable 0)
 	DNS_COOP_PORT=$(config_n_get @global[0] dns_coop_port 1253)
 	PROXY_ENGINE=$(config_n_get @global_forwarding[0] proxy_engine standard)
+	local _tun_degraded=""
 	if [ "$PROXY_ENGINE" = "tun_hybrid" ] || [ "$PROXY_ENGINE" = "tun_full" ]; then
 		local _g_ntype=$(echo $(config_n_get "$NODE" type) | tr 'A-Z' 'a-z')
 		local _g_can_sb=0
@@ -2196,12 +2198,21 @@ get_config() {
 			_g_can_sb=1
 		fi
 		if [ ! -c /dev/net/tun ] || [ -z "$SINGBOX_BIN" ] || [ "$SINGBOX_VER_OK" != "1" ] || { [ -n "$NODE" ] && [ "$_g_can_sb" != "1" ]; }; then
-			[ -n "$NODE" ] && [ "$ENABLED_DEFAULT_ACL" = "1" ] && echolog "  * 透明代理引擎：当前主节点核心非 Sing-Box 或缺少 /dev/net/tun，自动回退至标准模式"
+			if [ -n "$NODE" ] && [ "$ENABLED_DEFAULT_ACL" = "1" ]; then
+				echolog "  * 透明代理引擎：当前主节点核心非 Sing-Box 或缺少 /dev/net/tun，自动回退至标准模式"
+				if [ ! -c /dev/net/tun ]; then
+					_tun_degraded="${PROXY_ENGINE}|missing_tun"
+				else
+					_tun_degraded="${PROXY_ENGINE}|non_singbox"
+				fi
+			fi
 			PROXY_ENGINE="standard"
 		elif [ "$PROXY_ENGINE" = "tun_full" ]; then
 			TCP_PROXY_WAY="tproxy"
 		fi
 	fi
+	set_cache_var "TUN_DEGRADED" "$_tun_degraded"
+	set_cache_var "EFFECTIVE_PROXY_ENGINE" "$PROXY_ENGINE"
 	set_cache_var "DNS_COOP_ENABLE" "$DNS_COOP_ENABLE"
 
 	REDIRECT_LIST="socks sing-box naiveproxy hysteria2"
@@ -2380,13 +2391,15 @@ fast_core_reload() {
 		ip link set kwl-tun up 2>/dev/null
 		sysctl -w net.ipv4.conf.kwl-tun.rp_filter=0 >/dev/null 2>&1
 		ip route replace default dev kwl-tun table 106 2>/dev/null
+		ip rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null
 		ip rule del fwmark 0x4b005732 table 106 2>/dev/null
-		ip rule add fwmark 0x4b005732 table 106 pref 106 2>/dev/null
+		ip rule add fwmark 0x4b000032/0xff0000ff table 106 pref 106 2>/dev/null
 		if [ "$(config_n_get @global_forwarding[0] ipv6_tproxy 0)" = "1" ]; then
 			sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1
 			ip -6 route replace default dev kwl-tun table 106 2>/dev/null
+			ip -6 rule del fwmark 0x4b000032/0xff0000ff table 106 2>/dev/null
 			ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null
-			ip -6 rule add fwmark 0x4b005732 table 106 pref 106 2>/dev/null
+			ip -6 rule add fwmark 0x4b000032/0xff0000ff table 106 pref 106 2>/dev/null
 		fi
 	fi
 

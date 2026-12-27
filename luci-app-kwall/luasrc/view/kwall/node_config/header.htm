@@ -2,6 +2,7 @@
 local map = self.map
 local api = map.api
 local sid = self.section
+local config = map.config
 local is_sub_node = (map:get(sid, "add_mode") == "2")
 local locked_fields = is_sub_node and (map:get(sid, "user_edited") or "") or ""
 -%>
@@ -15,34 +16,137 @@ local locked_fields = is_sub_node and (map:get(sid, "user_edited") or "") or ""
 	</div>
 </div>
 <%- end %>
+<div class="cbi-section" style="margin-bottom:10px;padding:9px 14px;">
+	<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;">
+		<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;">
+			<span style="font-weight:700;">🩺 <%:Pre-Save Live Connectivity Self-Test%></span>
+			<span style="opacity:0.75;"><%:Verify current unsaved parameters (handshake latency, Reality/TLS auth & exit IP) without modifying active routing%></span>
+		</div>
+		<div style="display:inline-flex;align-items:center;gap:6px;">
+			<button type="button" id="pw_top_chain_test_btn" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="window.pwRunLiveChainTest && window.pwRunLiveChainTest(this)">⚡ <%:Test Current Parameters%></button>
+		</div>
+	</div>
+	<div id="pw_top_chain_test_res" style="display:none;margin-top:8px;padding:7px 11px;border-radius:7px;border:1px solid rgba(127,127,127,0.24);background:rgba(127,127,127,0.05);font-size:12.5px;"></div>
+</div>
 <script type="text/javascript">
 	//<![CDATA[
-	function fetchCertSha256(el) {
-		if (el.getAttribute("data-loading") === "1") return;
+	function pwNotifyCert(msg, tone) {
+		if (typeof window.pwToast === "function") {
+			window.pwToast(msg, tone || "ok");
+		} else if (tone === "err") {
+			alert(msg);
+		}
+	}
+
+	function pwReadLiveCertFormParams() {
+		var draft = (typeof window.pwCollectNodeDraft === "function") ? window.pwCollectNodeDraft() : {};
+		var pickVisibleInput = function(suffix) {
+			var list = document.querySelectorAll('input[id$="' + suffix + '"], select[id$="' + suffix + '"]');
+			for (var i = 0; i < list.length; i++) {
+				var el = list[i];
+				var row = el.closest && el.closest(".cbi-value");
+				if (!row || (row.style.display !== "none" && !row.classList.contains("pw-hidden"))) {
+					if (el.value && String(el.value).trim() !== "") return String(el.value).trim();
+				}
+			}
+			return "";
+		};
+		return {
+			id: "<%=sid%>",
+			type: draft.type || pickVisibleInput(".type") || "",
+			protocol: draft.protocol || pickVisibleInput("_protocol") || "",
+			address: draft.address || pickVisibleInput("_address") || "",
+			port: draft.port || pickVisibleInput("_port") || "",
+			hop: draft.hysteria2_hop || draft.hysteria_hop || pickVisibleInput("_hop") || "",
+			sni: draft.tls_serverName || pickVisibleInput("_tls_serverName") || ""
+		};
+	}
+
+	function pwFillInputsWithChange(selector, val) {
+		var inputs = document.querySelectorAll(selector);
+		var hit = 0;
+		inputs.forEach(function(inp) {
+			var row = inp.closest && inp.closest(".cbi-value");
+			if (row && (row.style.display === "none" || row.classList.contains("pw-hidden"))) return;
+			inp.value = val;
+			hit++;
+			try {
+				inp.dispatchEvent(new Event("input", { bubbles: true }));
+				inp.dispatchEvent(new Event("change", { bubbles: true }));
+			} catch (e) {}
+		});
+		if (hit === 0) {
+			inputs.forEach(function(inp) {
+				inp.value = val;
+				hit++;
+				try {
+					inp.dispatchEvent(new Event("input", { bubbles: true }));
+					inp.dispatchEvent(new Event("change", { bubbles: true }));
+				} catch (e) {}
+			});
+		}
+		return hit;
+	}
+
+	function pwRequestCertInfo(el, cb) {
+		if (!el || el.getAttribute("data-loading") === "1") return;
+		var params = pwReadLiveCertFormParams();
 		el.setAttribute("data-loading", "1");
 		el.style.pointerEvents = "none";
-		el.style.color = "red";
-		XHR.get('<%=api.url("fetch_certsha256")%>', { id: "<%=sid%>" }, function(x, res) {
+		el.style.opacity = "0.6";
+		XHR.get('<%=api.url("fetch_cert_info")%>', params, function(x, res) {
 			el.setAttribute("data-loading", "0");
 			el.style.pointerEvents = "";
-			el.style.color = "";
-			if (!x || x.status !== 200) {
-				alert("<%:Error%>");
+			el.style.opacity = "";
+			if (!x || x.status !== 200 || !res || res.code !== 1) {
+				pwNotifyCert((res && res.msg) || "<%:Fetch Failed!%>", "err");
 				return;
 			}
-			if (!res || res.code !== 1 || !res.data) {
-				alert(res && res.msg ? res.msg : "<%:Fetch Failed!%>\n" +
-					"<%:Requires OpenSSL to retrieve the TLS certificate chain fingerprint.%>\n" +
-					"<%:QUIC protocols such as HY2 also require curl with http3 support.%>"
-				);
-				return;
-			}
-			const inputs = document.querySelectorAll('input[id$="_tls_pinSHA256"]');
-			inputs.forEach(function(input) {
-				input.value = res.data;
-			});
+			cb(res);
 		});
 	}
+
+	function fetchCertDomain(el) {
+		pwRequestCertInfo(el, function(res) {
+			if (!res.cn) {
+				pwNotifyCert("<%:Certificate has no DNS domain name (CN/SAN).%>", "warn");
+				return;
+			}
+			pwFillInputsWithChange('input[id$="_tls_serverName"]', res.cn);
+			pwNotifyCert("✓ <%:Sniffed certificate domain:%> " + res.cn, "ok");
+		});
+	}
+
+	function fetchCertSpki(el) {
+		pwRequestCertInfo(el, function(res) {
+			if (!res.spki_sha256) {
+				pwNotifyCert("<%:Failed to extract SPKI public key fingerprint.%>", "err");
+				return;
+			}
+			pwFillInputsWithChange('input[id$="_tls_pubkeySHA256"]', res.spki_sha256);
+			pwNotifyCert("✓ <%:Fetched SPKI public key fingerprint.%>", "ok");
+		});
+	}
+
+	function fetchCertSha256(el) {
+		if (!el || el.getAttribute("data-loading") === "1") return;
+		var params = pwReadLiveCertFormParams();
+		el.setAttribute("data-loading", "1");
+		el.style.pointerEvents = "none";
+		el.style.opacity = "0.6";
+		XHR.get('<%=api.url("fetch_certsha256")%>', params, function(x, res) {
+			el.setAttribute("data-loading", "0");
+			el.style.pointerEvents = "";
+			el.style.opacity = "";
+			if (!x || x.status !== 200 || !res || res.code !== 1 || !res.data) {
+				pwNotifyCert((res && res.msg) || "<%:Fetch Failed!%>", "err");
+				return;
+			}
+			pwFillInputsWithChange('input[id$="_tls_pinSHA256"]', res.data);
+			pwNotifyCert("✓ <%:Fetched certificate chain SHA256 fingerprint.%>", "ok");
+		});
+	}
+
 	window.pwResetFullNodeOverrides = function(btn) {
 		if (btn) btn.disabled = true;
 		var fd = new FormData();
@@ -55,7 +159,7 @@ local locked_fields = is_sub_node and (map:get(sid, "user_edited") or "") or ""
 			})
 			.catch(function(e) {
 				if (btn) btn.disabled = false;
-				alert(e.message || "<%:Error%>");
+				pwNotifyCert(e.message || "<%:Error%>", "err");
 			});
 	};
 	//]]>

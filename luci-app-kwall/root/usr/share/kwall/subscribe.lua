@@ -2151,7 +2151,36 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 	return result
 end
 
-local function curl(url, file, ua, mode)
+local function build_singbox_flagged_url(raw_url)
+	if not raw_url or raw_url == "" then return raw_url end
+	local base, frag = raw_url:match("^([^#]*)(#.*)$")
+	if not base then base, frag = raw_url, "" end
+	if base:lower():find("[?&]flag=") then return raw_url end
+	local sep = base:find("?", 1, true) and "&" or "?"
+	return base .. sep .. "flag=singbox" .. frag
+end
+
+local FORBIDDEN_SUB_HEADERS = {
+	["host"] = true,
+	["content-length"] = true,
+	["transfer-encoding"] = true,
+}
+
+local function sanitize_custom_headers(raw_list)
+	local out = {}
+	if not raw_list then return out end
+	local items = (type(raw_list) == "table") and raw_list or { raw_list }
+	for _, entry in ipairs(items) do
+		local clean = tostring(entry or ""):gsub("[\r\n%z]+", "")
+		local hname, hval = clean:match("^%s*([A-Za-z0-9%-_]+)%s*:%s*(.-)%s*$")
+		if hname and hval and hval ~= "" and #hname <= 64 and #hval <= 1024 and not FORBIDDEN_SUB_HEADERS[hname:lower()] then
+			out[#out + 1] = hname .. ": " .. hval
+		end
+	end
+	return out
+end
+
+local function curl(url, file, ua, mode, extra_headers)
 	if not url or url == "" then return 22, 404, "" end
 	local http_code, header_str = 0, ""
 	local curl_args = {
@@ -2163,6 +2192,9 @@ local function curl(url, file, ua, mode)
 		"--dump-header -",
 		"-w '\\n%{http_code}'"
 	}
+	for _, hdr in ipairs(sanitize_custom_headers(extra_headers)) do
+		curl_args[#curl_args + 1] = "-H " .. api.util.shellquote(hdr)
+	end
 
 	local pw_v2rayn_ua = "kwall/" .. ((api.get_version() or ""):match("^([^-]+)") or "unknown") .. " v2rayN/9.99"
 	if not ua or ua == "" or ua == "clash.meta" then
@@ -3045,13 +3077,20 @@ local execute = function()
 				log('正在订阅:【' .. remark .. '】' .. url .. ' [' .. result .. ']')
 				tmp_file = "/tmp/" .. cfgid
 				local return_code
-				return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode)
+				local custom_hdrs = value.custom_headers
+				local req_url = (value.singbox_flag == "1") and build_singbox_flagged_url(url) or url
+				return_code, value.http_code, headers = curl(req_url, tmp_file, ua, access_mode, custom_hdrs)
+				if req_url ~= url and (return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400 or (fs.stat(tmp_file, "size") or 0) == 0) then
+					log("  - 附加 ?flag=singbox 请求返回异常 (HTTP " .. tostring(value.http_code or return_code) .. ")，自动回退原始无参链接重试...")
+					api.remove(tmp_file)
+					return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode, custom_hdrs)
+				end
 				if (return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400) and is_auto_ua then
 					api.remove(tmp_file)
-					return_code, value.http_code, headers = curl(url, tmp_file, "v2rayN/7.10", access_mode)
+					return_code, value.http_code, headers = curl(url, tmp_file, "v2rayN/7.10", access_mode, custom_hdrs)
 					if return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400 then
 						api.remove(tmp_file)
-						return_code, value.http_code, headers = curl(url, tmp_file, "kwall", access_mode)
+						return_code, value.http_code, headers = curl(url, tmp_file, "kwall", access_mode, custom_hdrs)
 					end
 					is_auto_ua = false
 				end
@@ -3110,7 +3149,7 @@ local execute = function()
 					for _, fb_ua in ipairs({ "v2rayN/7.10", "kwall" }) do
 						api.remove(tmp_file)
 						subscribe_info[cfgid] = nil
-						local rc2, hc2, hd2 = curl(url, tmp_file, fb_ua, access_mode)
+						local rc2, hc2, hd2 = curl(url, tmp_file, fb_ua, access_mode, value.custom_headers)
 						if rc2 == 0 and fs.access(tmp_file) then
 							value.http_code, headers = hc2, hd2
 							parsed_nodes, resolver, sub_skipped = read_and_parse_sub_file()
@@ -3134,9 +3173,19 @@ local execute = function()
 						end
 					end
 					value._sub_dns_lbl = sub_dns_lbl
-					-- 优先提取标准 Clash 订阅响应头中的账户用量与到期时间（不受节点变化与否影响）
-					if headers and headers ~= "" then
-						subscribe_info[cfgid] = parse_clash_sub_info(headers) or subscribe_info[cfgid]
+					-- 优先提取标准 Clash 订阅响应头中的账户用量与到期时间；若经 Sub-Store 转换丢失响应头且配置了 info_url，则自动回退拉取流量头
+					local parsed_quota = (headers and headers ~= "") and parse_clash_sub_info(headers) or nil
+					local info_u = api.trim(tostring(value.info_url or ""))
+					if not parsed_quota and info_u:match("^https?://") then
+						local info_tmp = "/tmp/" .. tostring(cfgid) .. "_quota"
+						local irc, ihc, ihdrs = curl(info_u, info_tmp, ua or "clash.meta/v1.19.10", access_mode, value.custom_headers)
+						api.remove(info_tmp)
+						if irc == 0 and (tonumber(ihc) or 0) < 400 and ihdrs and ihdrs ~= "" then
+							parsed_quota = parse_clash_sub_info(ihdrs)
+						end
+					end
+					if parsed_quota then
+						subscribe_info[cfgid] = parsed_quota
 					end
 					if resolver and resolver.nodes then
 						for _, node in ipairs(parsed_nodes) do

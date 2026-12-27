@@ -1,0 +1,10 @@
+#!/bin/sh
+# tunnel-run <token file> <cloudflared> <args...>: lookout-tunnel's command. cloudflared reads
+# the tunnel token from TUNNEL_TOKEN, so the token never appears on a command line (ps) or in
+# procd's service list. Replaces itself with cloudflared.
+TOKEN_FILE=$1; BIN=$2
+shift 2
+[ -r "$TOKEN_FILE" ] || { echo "tunnel-run: cannot read the token file" >&2; exit 1; }
+TUNNEL_TOKEN=$(cat "$TOKEN_FILE")
+export TUNNEL_TOKEN
+exec "$BIN" "$@"

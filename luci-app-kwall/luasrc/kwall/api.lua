@@ -621,6 +621,80 @@ function UrlDecode(szText)
 	end) or nil
 end
 
+-- Scoped network-identifier sanitizer (ports, IP/CIDR/MAC, DNS servers, FWMark, node host/port).
+-- Never apply to passwords, keys, remarks, URL query secrets, or regex rules.
+local FULLWIDTH_DIGITS = {
+	["\239\188\144"] = "0", ["\239\188\145"] = "1", ["\239\188\146"] = "2", ["\239\188\147"] = "3", ["\239\188\148"] = "4",
+	["\239\188\149"] = "5", ["\239\188\150"] = "6", ["\239\188\151"] = "7", ["\239\188\152"] = "8", ["\239\188\153"] = "9",
+}
+
+function normalize_net_token(raw, mode)
+	if raw == nil then return "" end
+	local s = tostring(raw)
+	if s == "" then return "" end
+	-- Strip UTF-8 zero-width spaces / BOM / word-joiner and convert ideographic space (U+3000)
+	s = s:gsub("\239\187\191", "")
+		:gsub("\226\128\139", "")
+		:gsub("\226\128\140", "")
+		:gsub("\226\128\141", "")
+		:gsub("\226\129\160", "")
+		:gsub("\227\128\128", " ")
+	-- Full-width digits 0..9
+	for fw, asc in pairs(FULLWIDTH_DIGITS) do
+		s = s:gsub(fw, asc)
+	end
+	-- Full-width Chinese / CJK network punctuation
+	s = s:gsub("\239\188\140", ",")
+		:gsub("\227\128\129", ",")
+		:gsub("\227\128\130", ".")
+		:gsub("\239\188\142", ".")
+		:gsub("\239\188\154", ":")
+		:gsub("\239\188\155", ";")
+		:gsub("\239\188\143", "/")
+		:gsub("\239\188\131", "#")
+		:gsub("\239\188\187", "[")
+		:gsub("\239\188\189", "]")
+	if mode == "ports" then
+		s = s:gsub("\226\128\148", ":")
+			:gsub("\226\128\147", ":")
+			:gsub("\239\188\141", ":")
+			:gsub("\239\189\158", ":")
+			:gsub("[~%-;]", function(ch) return ch == ";" and "," or ":" end)
+			:gsub("%s+", "")
+			:gsub(",+", ",")
+			:gsub("^,", "")
+			:gsub(",$", "")
+		return s
+	elseif mode == "nospace" then
+		return trim(s):gsub("%s+", "")
+	end
+	return trim(s)
+end
+
+-- Validate & normalize Sing-Box 1.12+ client TLS fragment_fallback_delay (50ms .. 5000ms).
+-- Returns normalized Go duration string (e.g. "500ms") or "" when empty, and nil when invalid.
+function normalize_fragment_fallback_delay(raw)
+	local s = normalize_net_token(raw, "nospace"):lower()
+	if s == "" or s == "0" or s == "default" or s == "auto" then
+		return ""
+	end
+	local num_s, unit = s:match("^(%d+%.?%d*)([a-z]*)$")
+	local n = tonumber(num_s)
+	if not n or n <= 0 or (unit ~= "" and unit ~= "ms" and unit ~= "s") then
+		return nil, "invalid"
+	end
+	local ms
+	if unit == "s" then
+		ms = math.floor(n * 1000 + 0.5)
+	else
+		ms = math.floor(n + 0.5)
+	end
+	if ms < 50 or ms > 5000 then
+		return nil, "range"
+	end
+	return tostring(ms) .. "ms"
+end
+
 -- 计算文件 MD5
 function md5_file(path)
 	if type(path) ~= "string" then return "" end
@@ -800,20 +874,27 @@ function get_github_direct_mirrors(url)
 			list[#list + 1] = cand
 		end
 	end
+	local custom_m = trim(uci_get_c("@global_app[0]", "gh_mirror") or "")
+	if custom_m ~= "" and custom_m:match("^https?://[%w%.%-_:%[%]]+") then
+		add(custom_m:gsub("/+$", "") .. "/" .. u)
+	end
 	if kind == "raw" then
 		add(rewrite_github_raw_jsdelivr(u, "cdn.jsdelivr.net"))
 		add(rewrite_github_raw_jsdelivr(u, "fastly.jsdelivr.net"))
 		add("https://gh-proxy.org/" .. u)
 		add("https://cdn.gh-proxy.org/" .. u)
+		add("https://ghproxy.net/" .. u)
 		add("https://ghfast.top/" .. u)
 		add(u)
 	elseif kind == "api" then
-		-- Note: ghfast.top rejects api.github.com with 403 Invalid input; pair gh-proxy.org with direct api.github.com
+		-- Note: ghfast.top rejects api.github.com with 403 Invalid input; pair gh-proxy.org / ghproxy.net with direct api.github.com
 		add("https://gh-proxy.org/" .. u)
+		add("https://ghproxy.net/" .. u)
 		add(u)
 	else
 		add("https://gh-proxy.org/" .. u)
 		add("https://cdn.gh-proxy.org/" .. u)
+		add("https://ghproxy.net/" .. u)
 		add("https://ghfast.top/" .. u)
 		add(u)
 	end
@@ -875,8 +956,25 @@ function curl_github(url, file, args, opts)
 			remove(out_path)
 		end
 	end
+	local function is_http_304(res)
+		if not opts.allow_304 or type(res) ~= "string" then return false end
+		local code = tonumber(res:match("(%d%d%d)%s*$"))
+		return code == 304
+	end
+	local function strip_cond_args(arg_list)
+		if type(arg_list) ~= "table" then return arg_list end
+		local cleaned = {}
+		for _, a in ipairs(arg_list) do
+			local sa = tostring(a or ""):lower()
+			if not sa:find("if%-none%-match:", 1, false) and not sa:find("if%-modified%-since:", 1, false) then
+				cleaned[#cleaned + 1] = a
+			end
+		end
+		return cleaned
+	end
 	local function is_ok(rc, res)
 		if rc ~= 0 then return false end
+		if is_http_304(res) then return true end
 		if validate and not validate(res, out_path) then return false end
 		return true
 	end
@@ -919,7 +1017,8 @@ function curl_github(url, file, args, opts)
 
 	-- 3. Mainland Outbound mode without active proxy (or when active proxy node failed): cascade across curated direct mirrors
 	local candidates = get_github_direct_mirrors(u)
-	local fast_args = (#candidates > 1) and build_fast_mirror_args(args) or args
+	local base_mirror_args = strip_cond_args(args)
+	local fast_args = (#candidates > 1) and build_fast_mirror_args(base_mirror_args) or base_mirror_args
 	local last_rc, last_res = 1, ""
 	for idx, cand in ipairs(candidates) do
 		if idx > 1 then clean_partial() end
@@ -1899,6 +1998,86 @@ local default_file_tree = {
 	riscv64 = "riscv64"
 }
 
+local function url_decode_percent(s)
+	return (tostring(s or ""):gsub("%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16))
+	end))
+end
+
+local function fetch_github_release_via_html_fallback(api_url)
+	local owner, repo = tostring(api_url or ""):match("^https://api%.github%.com/repos/([^/]+)/([^/]+)/releases/latest$")
+	if not owner or not repo then return nil end
+	local latest_web = "https://github.com/" .. owner .. "/" .. repo .. "/releases/latest"
+	local eff_tag_raw = nil
+	local redir_args = { "-skIL", "--connect-timeout 4", "--max-redirs 4", "-o /dev/null", "-w '%{url_effective}'" }
+	local rc_r, out_r = curl_github(latest_web, nil, redir_args, {
+		validate = function(body)
+			local t = type(body) == "string" and body:match("/releases/tag/([^/?#%s]+)%s*$")
+			if t and t ~= "" then
+				eff_tag_raw = t
+				return true
+			end
+			return false
+		end
+	})
+	if rc_r ~= 0 or not eff_tag_raw then
+		eff_tag_raw = type(out_r) == "string" and out_r:match("/releases/tag/([^/?#%s]+)%s*$") or nil
+	end
+	if not eff_tag_raw or eff_tag_raw == "" then
+		return nil
+	end
+	local decoded_tag = url_decode_percent(eff_tag_raw)
+	local exp_url = "https://github.com/" .. owner .. "/" .. repo .. "/releases/expanded_assets/" .. eff_tag_raw
+	local html_body = nil
+	local rc_a, out_a = curl_github(exp_url, nil, curl_args, {
+		validate = function(body)
+			if type(body) == "string" and body:find("/releases/download/", 1, true) then
+				html_body = body
+				return true
+			end
+			return false
+		end
+	})
+	html_body = html_body or ((rc_a == 0 and type(out_a) == "string") and out_a or "")
+	if html_body == "" then return nil end
+
+	local assets, seen_href = {}, {}
+	local function parse_block(blk)
+		local href = blk:match('href="(/[^"]+/releases/download/[^"]+)"')
+		if not href or seen_href[href] then return end
+		local raw_fn = href:match("/([^/?#]+)$")
+		if not raw_fn or raw_fn == "" then return end
+		seen_href[href] = true
+		local sha = blk:match("sha256:(%x+)")
+		local sz_num = nil
+		local sz_val, sz_unit = blk:match("([%d%.]+)%s*([KMG]B)")
+		if sz_val and tonumber(sz_val) then
+			local mult = (sz_unit == "GB" and 1073741824) or (sz_unit == "MB" and 1048576) or 1024
+			sz_num = math.floor(tonumber(sz_val) * mult)
+		end
+		assets[#assets + 1] = {
+			name = url_decode_percent(raw_fn),
+			browser_download_url = "https://github.com" .. href,
+			digest = (sha and #sha == 64) and ("sha256:" .. sha:lower()) or nil,
+			size = sz_num,
+		}
+	end
+	for li in html_body:gmatch("<li[^>]*>(.-)</li>") do
+		parse_block(li)
+	end
+	if #assets == 0 then
+		for href in html_body:gmatch('href="(/[^"]+/releases/download/[^"]+)"') do
+			parse_block('href="' .. href .. '"')
+		end
+	end
+	if #assets == 0 then return nil end
+	return {
+		tag_name = decoded_tag,
+		html_url = "https://github.com/" .. owner .. "/" .. repo .. "/releases/tag/" .. eff_tag_raw,
+		assets = assets,
+	}
+end
+
 local function get_api_json(url)
 	local parsed = nil
 	local return_code, content = curl_github(url, nil, curl_args, {
@@ -1912,8 +2091,16 @@ local function get_api_json(url)
 			return false
 		end
 	})
-	if return_code ~= 0 then return {} end
-	return parsed or jsonc.parse(content or "") or {}
+	if return_code == 0 then
+		local res = parsed or jsonc.parse(content or "")
+		if type(res) == "table" and (res.tag_name ~= nil or (res[1] and res[1].tag_name ~= nil)) then
+			return res
+		end
+	end
+	-- Fallback when api.github.com returns HTTP 403 unauthenticated IP rate limit: resolve via 302 redirect + expanded_assets
+	local fb = fetch_github_release_via_html_fallback(url)
+	if fb then return fb end
+	return {}
 end
 
 local function check_path(app_name)
@@ -2193,14 +2380,16 @@ function to_pkg_update(app_name, force)
 	end
 
 	local new_ver = get_app_version(app_name)
-	if app_name == "sing-box" and new_ver ~= "" then
-		local sb_ok, sb_ver = check_singbox_version(new_ver)
-		if not sb_ok then
+	if not cinfo.is_self_pkg and not cinfo.no_bin_path then
+		local target_bin = get_app_path(app_name)
+		local ok_bin, ver_or_err = verify_core_binary_and_live_config(app_name, target_bin)
+		if not ok_bin then
 			return {
 				code = 1,
-				error = i18n.translatef("Sing-Box version %s is too low (minimum required: %s+).", sb_ver ~= "" and sb_ver or new_ver, SINGBOX_MIN_VERSION)
+				error = ver_or_err
 			}
 		end
+		new_ver = ver_or_err
 	end
 
 	local restart_delay = cinfo.is_self_pkg and "sleep 2; " or ""
@@ -2260,7 +2449,7 @@ function to_check(arch, app_name)
 	end
 	local has_update = compare_versions(local_version, "<", remote_version)
 	local asset = {}
-	for _, v in ipairs(json.assets) do
+	for _, v in ipairs(json.assets or {}) do
 		if v.name and v.name:match(match_file_name) then
 			asset = v
 			break
@@ -2425,6 +2614,34 @@ function to_extract(app_name, file, subfix)
 	return {code = 0, file = tmp_dir}
 end
 
+
+function verify_core_binary_and_live_config(app_name, bin_path)
+	if not bin_path or bin_path == "" or not fs.access(bin_path) then
+		return false, i18n.translate("Installed binary not found on disk.")
+	end
+	sys.call("chmod 755 " .. util.shellquote(bin_path) .. " >/dev/null 2>&1")
+	local ver = get_app_version(app_name, bin_path)
+	if not ver or ver == "" then
+		return false, i18n.translate("Installed binary failed execution smoke check (CPU architecture or libc mismatch).")
+	end
+	if app_name == "sing-box" then
+		local sb_ok, sb_ver = check_singbox_version(ver)
+		if not sb_ok then
+			return false, i18n.translatef("Sing-Box version %s is too low (minimum required: %s+).", sb_ver ~= "" and sb_ver or ver, SINGBOX_MIN_VERSION)
+		end
+		local live_cfg = TMP_PATH .. "/acl/default/global.json"
+		if fs.access(live_cfg) and (fs.stat(live_cfg, "size") or 0) > 10 then
+			local chk_out = trim(sys.exec(util.shellquote(bin_path) .. " check -c " .. util.shellquote(live_cfg) .. " 2>&1; printf '\n__RC=%d' $?") or "")
+			local rc_s = chk_out:match("__RC=(%d+)%s*$")
+			if tonumber(rc_s or "1") ~= 0 then
+				local clean_err = trim(chk_out:gsub("__RC=%d+%s*$", "")):sub(1, 220)
+				return false, i18n.translate("New Sing-Box binary rejected active runtime config; kept current instance running:") .. " " .. (clean_err ~= "" and clean_err or "check failed")
+			end
+		end
+	end
+	return true, ver
+end
+
 function to_move(app_name,file)
 	local result = check_path(app_name)
 	if result.code ~= 0 then
@@ -2444,24 +2661,13 @@ function to_move(app_name,file)
 		return {code = 1, error = i18n.translate("Client file is required.")}
 	end
 
-	local new_version = get_app_version(app_name, bin_path)
-	if new_version == "" then
+	local ok_smoke, smoke_msg = verify_core_binary_and_live_config(app_name, bin_path)
+	if not ok_smoke then
 		remove(rm_tmp)
 		return {
 			code = 1,
-			error = i18n.translate("The client file is not suitable for current device.") .. app_name .. "__" .. bin_path
+			error = smoke_msg
 		}
-	end
-
-	if app_name == "sing-box" then
-		local sb_ok, sb_ver = check_singbox_version(new_version)
-		if not sb_ok then
-			remove(rm_tmp)
-			return {
-				code = 1,
-				error = i18n.translatef("Sing-Box version %s is too low (minimum required: %s+).", sb_ver ~= "" and sb_ver or new_version, SINGBOX_MIN_VERSION)
-			}
-		end
 	end
 
 	local final_dir = get_final_dir(app_path)
@@ -2510,6 +2716,186 @@ function to_move(app_name,file)
 	end
 
 	return {code = 0}
+end
+
+local function bg_upd_paths(app_name)
+	local safe = tostring(app_name or ""):match("^[%w_%-]+$")
+	if not safe or not com[safe] then return nil end
+	return {
+		lock = LOCK_PREFIX .. "_bgupd_" .. safe .. ".lock",
+		state = "/tmp/kwall_bgupd_" .. safe .. ".json",
+		req = "/tmp/kwall_bgupd_" .. safe .. ".req.json",
+	}
+end
+
+local function is_bg_upd_locked(lock_path)
+	local fd = nixio.open(lock_path, nixio.open_flags("rdwr", "creat"))
+	if not fd then return false end
+	local locked = false
+	if fd:lock("tlock") then
+		fd:lock("ulock")
+	else
+		locked = true
+	end
+	fd:close()
+	return locked
+end
+
+local function write_bg_upd_state(state_path, tbl)
+	tbl.ts = os.time()
+	local tmp = state_path .. ".tmp"
+	fs.writefile(tmp, jsonc.stringify(tbl))
+	fs.move(tmp, state_path)
+end
+
+function start_bg_com_update(app_name, opts)
+	local paths = bg_upd_paths(app_name)
+	if not paths then
+		return { code = 1, error = "Unknown component: " .. tostring(app_name) }
+	end
+	if is_bg_upd_locked(paths.lock) then
+		return get_bg_com_update_status(app_name)
+	end
+	opts = opts or {}
+	local cinfo = com[app_name]
+	if not cinfo.pkg_manager and (not opts.url or opts.url == "") then
+		return { code = 1, error = i18n.translate("Download url is required.") }
+	end
+	local task_id = "bg" .. tostring(os.time()) .. gen_random_char(4)
+	fs.writefile(paths.req, jsonc.stringify({
+		app_name = app_name,
+		force = (tostring(opts.force or "") == "1" or opts.force == true) and "1" or "0",
+		url = opts.url or "",
+		size_kb = tonumber(opts.size) or 0,
+		total_size = tonumber(opts.total_size) or 0,
+		subfix = opts.subfix or "",
+		task_id = task_id,
+	}))
+	write_bg_upd_state(paths.state, {
+		running = true,
+		status = "running",
+		phase = cinfo.pkg_manager and "pkg_upgrade" or "downloading",
+		task_id = task_id,
+		total_size = tonumber(opts.total_size) or 0,
+		percent = 0,
+	})
+	sys.call(string.format(
+		"(KWL_APP=%s lua -e 'require(\"luci.kwall.api\").run_bg_com_update_worker(os.getenv(\"KWL_APP\"))') </dev/null >/dev/null 2>&1 &",
+		util.shellquote(app_name)
+	))
+	return {
+		code = 0,
+		running = true,
+		status = "running",
+		phase = cinfo.pkg_manager and "pkg_upgrade" or "downloading",
+		task_id = task_id,
+	}
+end
+
+function run_bg_com_update_worker(app_name)
+	local paths = bg_upd_paths(app_name)
+	if not paths then return end
+	local lock_fd = nixio.open(paths.lock, nixio.open_flags("rdwr", "creat"))
+	if not lock_fd or not lock_fd:lock("tlock") then
+		if lock_fd then lock_fd:close() end
+		return
+	end
+	local ok_run, run_err = pcall(function()
+		local req = jsonc.parse(fs.readfile(paths.req) or "{}") or {}
+		pcall(fs.remove, paths.req)
+		local cinfo = com[app_name]
+		if cinfo.pkg_manager then
+			write_bg_upd_state(paths.state, { running = true, status = "running", phase = "pkg_upgrade" })
+			local res = to_pkg_update(app_name, req.force)
+			if res and res.code == 0 then
+				write_bg_upd_state(paths.state, { running = false, status = "ok", phase = "done", version = res.version })
+			else
+				write_bg_upd_state(paths.state, { running = false, status = "error", phase = "error", error = (res and res.error) or i18n.translate("Update failed") })
+			end
+			return
+		end
+
+		local tid = req.task_id or ("bg" .. gen_random_char(6))
+		local tot_sz = tonumber(req.total_size) or 0
+		write_bg_upd_state(paths.state, {
+			running = true,
+			status = "running",
+			phase = "downloading",
+			task_id = tid,
+			total_size = tot_sz,
+			percent = 0,
+		})
+		local dl = to_download(app_name, req.url, req.size_kb, tid)
+		if not dl or dl.code ~= 0 then
+			write_bg_upd_state(paths.state, { running = false, status = "error", phase = "error", error = (dl and dl.error) or i18n.translate("Update failed") })
+			return
+		end
+		local next_file = dl.file
+		if dl.zip then
+			write_bg_upd_state(paths.state, { running = true, status = "running", phase = "extracting", percent = 99 })
+			local ex = to_extract(app_name, dl.file, req.subfix)
+			if not ex or ex.code ~= 0 then
+				write_bg_upd_state(paths.state, { running = false, status = "error", phase = "error", error = (ex and ex.error) or i18n.translate("Update failed") })
+				return
+			end
+			next_file = ex.file
+		end
+		write_bg_upd_state(paths.state, { running = true, status = "running", phase = "moving", percent = 99 })
+		local mv = to_move(app_name, next_file)
+		if not mv or mv.code ~= 0 then
+			write_bg_upd_state(paths.state, { running = false, status = "error", phase = "error", error = (mv and mv.error) or i18n.translate("Update failed") })
+			return
+		end
+		clear_bin_version_caches()
+		write_bg_upd_state(paths.state, {
+			running = false,
+			status = "ok",
+			phase = "done",
+			percent = 100,
+			version = get_app_version(app_name),
+		})
+	end)
+	if not ok_run then
+		write_bg_upd_state(paths.state, {
+			running = false,
+			status = "error",
+			phase = "error",
+			error = tostring(run_err or i18n.translate("Unexpected error")),
+		})
+	end
+	lock_fd:lock("ulock")
+	lock_fd:close()
+end
+
+function get_bg_com_update_status(app_name)
+	local paths = bg_upd_paths(app_name)
+	if not paths then
+		return { code = 1, error = "Unknown component" }
+	end
+	local st = jsonc.parse(fs.readfile(paths.state) or "{}")
+	if type(st) ~= "table" or not st.status then
+		return { code = 0, running = false, status = "idle" }
+	end
+	local locked = is_bg_upd_locked(paths.lock)
+	if st.running then
+		if not locked and (os.time() - (tonumber(st.ts) or 0)) > 4 then
+			-- Re-read once after worker released lock to avoid racing with final state write
+			st = jsonc.parse(fs.readfile(paths.state) or "{}") or st
+			if st.running then
+				st.running = false
+				st.status = "error"
+				st.error = st.error or i18n.translate("Background update process exited unexpectedly.")
+			end
+		elseif st.phase == "downloading" and st.task_id and (tonumber(st.total_size) or 0) > 0 then
+			local p = to_download_progress(app_name, st.task_id, st.total_size)
+			if p and p.code == 0 and type(p.percent) == "number" then
+				st.percent = p.percent
+				st.downloaded = p.downloaded
+			end
+		end
+	end
+	st.code = 0
+	return st
 end
 
 function get_version()
@@ -3286,6 +3672,122 @@ function read_smart_rtt_map(id)
 		end
 	end
 	return map
+end
+
+function compute_fallback_smart_score(rtt_ms, stage)
+	local ms = tonumber(rtt_ms) or 0
+	if stage == "fail" or ms <= 0 then return 0 end
+	local lat_s = 100.0 / (1.0 + 0.32 * math.log(1.0 + (ms / 95.0)))
+	local sc = math.floor(lat_s + 0.5)
+	if sc < 1 then sc = 1 elseif sc > 99 then sc = 99 end
+	return sc
+end
+
+function read_smart_score_map(id)
+	id = trim(id or "socks_failover")
+	local score_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".score"
+	local biz_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".biz"
+	local biz_map = {}
+	local now = os.time() or 0
+	if fs.access(biz_file) then
+		for line in (fs.readfile(biz_file) or ""):gmatch("[^\r\n]+") do
+			local nid, cnt, ts = line:match("^([^|]+)|([^|]+)|(%d+)")
+			if nid and cnt then
+				local dt = math.max(0, now - (tonumber(ts) or 0))
+				local dec = (tonumber(cnt) or 0) * math.exp(-0.693147 * dt / 900.0)
+				if dec >= 0.15 then
+					biz_map[nid] = dec
+				end
+			end
+		end
+	end
+	local map = {}
+	if fs.access(score_file) then
+		for line in (fs.readfile(score_file) or ""):gmatch("[^\r\n]+") do
+			local nid, last_m, ema, ok_c, fail_c, deg, sc, bc, ts = line:match("^([^|]+)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
+			if nid and nid ~= "" then
+				local ok_n = tonumber(ok_c) or 0
+				local fail_n = tonumber(fail_c) or 0
+				local tot = ok_n + fail_n
+				local loss_pct = (tot >= 1.5) and math.floor((fail_n / tot) * 100 + 0.5) or 0
+				local live_biz = biz_map[nid] or tonumber(bc) or 0
+				map[nid] = {
+					rtt = tonumber(last_m) or 0,
+					ema_rtt = tonumber(ema) or 0,
+					loss_pct = loss_pct,
+					degraded = (tonumber(deg) or 0) > 0,
+					score = tonumber(sc) or 0,
+					biz_fails = math.floor(live_biz + 0.49),
+					ts = tonumber(ts) or 0,
+				}
+			end
+		end
+	end
+	for nid, bval in pairs(biz_map) do
+		if not map[nid] then
+			map[nid] = {
+				rtt = 0, ema_rtt = 0, loss_pct = 0,
+				degraded = false, score = 0,
+				biz_fails = math.floor(bval + 0.49), ts = now,
+			}
+		end
+	end
+	return map
+end
+
+function ensure_clash_ui_secret()
+	local persist_f = "/etc/" .. c_config .. "/.clash_ui_secret"
+	local run_f = TMP_PATH .. "/clash_api.secret"
+	local sec = ""
+	if fs.access(run_f) then
+		sec = trim(fs.readfile(run_f) or "")
+	end
+	if sec == "" and fs.access(persist_f) then
+		sec = trim(fs.readfile(persist_f) or "")
+	end
+	if sec == "" then
+		sec = gen_random_char(16)
+	end
+	pcall(fs.mkdirr, "/etc/" .. c_config)
+	pcall(fs.mkdirr, TMP_PATH)
+	if not fs.access(persist_f) or trim(fs.readfile(persist_f) or "") == "" then
+		pcall(fs.writefile, persist_f, sec .. "\n")
+		pcall(sys.call, "chmod 600 " .. util.shellquote(persist_f) .. " 2>/dev/null")
+	end
+	if not fs.access(run_f) or trim(fs.readfile(run_f) or "") ~= sec then
+		pcall(fs.writefile, run_f, sec .. "\n")
+	end
+	return sec
+end
+
+function get_clash_web_ui_state()
+	local flash_dir = "/etc/" .. c_config .. "/ui"
+	local tmp_dir = "/tmp/" .. c_config .. "_ui"
+	local ui_dir, storage = nil, ""
+	if fs.access(flash_dir .. "/index.html") then
+		ui_dir = flash_dir
+		storage = "flash"
+	elseif fs.access(tmp_dir .. "/index.html") then
+		ui_dir = tmp_dir
+		storage = "tmp"
+	end
+	local lan_cfg = uci_get_c("@global[0]", "clash_web_ui")
+	local lan_enabled = (ui_dir ~= nil) and (lan_cfg ~= "0")
+	local api_port = get_cache_var("CLASH_API_PORT") or ""
+	local secret_f = TMP_PATH .. "/clash_api.secret"
+	local persist_f = "/etc/" .. c_config .. "/.clash_ui_secret"
+	local secret = (fs.access(secret_f) and trim(fs.readfile(secret_f) or ""))
+		or (fs.access(persist_f) and trim(fs.readfile(persist_f) or ""))
+		or ""
+	return {
+		installed = (ui_dir ~= nil),
+		dir = ui_dir,
+		storage = storage,
+		lan_enabled = lan_enabled,
+		api_port = api_port,
+		secret = secret,
+		running = (get_cache_var("ENABLED_DEFAULT_ACL") == "1" and api_port ~= ""),
+	}
 end
 
 local function read_monotonic_ms()
@@ -4827,6 +5329,76 @@ function cleanEmptyTables(t)
 	return next(t) and t or nil
 end
 
+function fetch_cert_details(host, port, sni, timeout, http3)
+	if not host or host == "" then return nil end
+	port = tonumber(port) or 443
+	sni = (sni and sni ~= "") and sni or host
+	timeout = tonumber(timeout) or 8
+	local q_host = util.shellquote(host)
+	local q_sni = util.shellquote(sni)
+	local addr_host = is_ipv6(host) and ("[" .. get_ipv6_only(host) .. "]") or host
+	local q_connect = util.shellquote(addr_host .. ":" .. tostring(port))
+	local q_url = util.shellquote("https://" .. addr_host .. ":" .. tostring(port))
+	local pem_cmd
+	if http3 then
+		pem_cmd = string.format(
+			"timeout %d curl --noproxy '*' --http3 -k -w '%%{certs}' -o /dev/null %s 2>/dev/null | awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}'",
+			timeout, q_url
+		)
+	else
+		pem_cmd = string.format(
+			"timeout %d openssl s_client -connect %s -servername %s -showcerts </dev/null 2>/dev/null | awk 'BEGIN{c=0}/BEGIN CERT/{c++} c==1{print} /END CERT/{if(c==1)exit}'",
+			timeout, q_connect, q_sni
+		)
+	end
+	local _, pem = exec_call_as_direct(pem_cmd)
+	pem = trim(pem or "")
+	if not pem:find("BEGIN CERTIFICATE", 1, true) then
+		return nil
+	end
+	fs.mkdirr("/tmp/etc/kwall_tmp")
+	local pem_f = "/tmp/etc/kwall_tmp/cert_" .. gen_random_char(6) .. ".pem"
+	fs.writefile(pem_f, pem .. "\n")
+	local q_pem = util.shellquote(pem_f)
+	local sha_hex = trim(sys.exec("openssl x509 -in " .. q_pem .. " -outform der 2>/dev/null | sha256sum 2>/dev/null | awk '{print $1}'") or ""):upper()
+	if sha_hex:lower():find("^e3b0c44298fc1c149afbf4c8996fb924") then sha_hex = "" end
+	local spki_b64 = trim(sys.exec("openssl x509 -in " .. q_pem .. " -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform der 2>/dev/null | openssl dgst -sha256 -binary 2>/dev/null | openssl base64 -A 2>/dev/null") or "")
+	local subj = trim(sys.exec("openssl x509 -in " .. q_pem .. " -noout -subject -nameopt RFC2253 2>/dev/null") or "")
+	local cn = subj:match("CN=([^,/]+)") or ""
+	if cn == "" then
+		local subj2 = trim(sys.exec("openssl x509 -in " .. q_pem .. " -noout -subject 2>/dev/null") or "")
+		cn = subj2:match("CN%s*=%s*([^,/\r\n]+)") or ""
+	end
+	cn = trim(cn)
+	local san_raw = sys.exec("openssl x509 -in " .. q_pem .. " -noout -ext subjectAltName 2>/dev/null") or ""
+	local sans = {}
+	for d in san_raw:gmatch("DNS:([^,%s\r\n]+)") do
+		d = trim(d)
+		if d ~= "" then sans[#sans + 1] = d end
+	end
+	pcall(fs.remove, pem_f)
+	local best_domain = cn
+	if (best_domain == "" or datatypes.ipaddr(best_domain)) and #sans > 0 then
+		best_domain = sans[1]
+	end
+	if best_domain ~= "" and best_domain:sub(1, 2) == "*." then
+		-- Preserve exact SAN/CN or non-wildcard SAN if available
+		for _, d in ipairs(sans) do
+			if d:sub(1, 2) ~= "*." then best_domain = d; break end
+		end
+	end
+	if sha_hex == "" and spki_b64 == "" and best_domain == "" then
+		return nil
+	end
+	return {
+		cert_sha256 = sha_hex,
+		spki_sha256 = spki_b64,
+		cn = best_domain,
+		raw_cn = cn,
+		sans = sans,
+	}
+end
+
 function fetch_cert_sha256(host, port, sni, timeout, http3)
 	host = trim(tostring(host or ""))
 	if host == "" then return "" end
@@ -5205,12 +5777,15 @@ local GLOBAL_FW_SKIP_KEYS = {
 	use_direct_list = true,
 	use_proxy_list = true,
 	use_block_list = true,
+	clash_web_ui = true,
 }
 
 local GLOBAL_TOPO_SKIP_KEYS = {
 	node = true,
 	flush_set = true,
 	lan_access_mode = true,
+	lan_ifaces = true,
+	local_bypass_svcs = true,
 	use_direct_list = true,
 	use_proxy_list = true,
 	use_block_list = true,
@@ -5225,6 +5800,9 @@ local SUB_META_SKIP_KEYS = {
 	used_pct = true,
 	expired_date = true,
 	expire_ts = true,
+	singbox_flag = true,
+	info_url = true,
+	custom_headers = true,
 }
 
 local function extract_raw_shunt_ip_literals(ip_cidrs)
@@ -5984,6 +6562,140 @@ function classify_delay_error(err_msg, curl_rc, http_code)
 	return "failed", i18n.translate("Unreachable")
 end
 
+
+local function get_detect_cache_file()
+	return TMP_PATH .. "/node_detect.json"
+end
+
+function read_detect_cache()
+	if not fs.access(get_detect_cache_file()) then return {} end
+	local raw = fs.readfile(get_detect_cache_file())
+	local tbl = (raw and raw ~= "") and jsonc.parse(raw) or nil
+	return (type(tbl) == "table") and tbl or {}
+end
+
+function record_detect_cache(nid, entry)
+	nid = trim(tostring(nid or ""))
+	if nid == "" or type(entry) ~= "table" then return end
+	fs.mkdirr(TMP_PATH)
+	local tbl = read_detect_cache()
+	local now = os.time() or 0
+	entry.ts = tonumber(entry.ts) or now
+	tbl[nid] = entry
+
+	local keys = {}
+	for k, v in pairs(tbl) do
+		if type(v) == "table" and (now - (tonumber(v.ts) or 0)) < 86400 then
+			keys[#keys + 1] = k
+		else
+			tbl[k] = nil
+		end
+	end
+	if #keys > 500 then
+		table.sort(keys, function(a, b)
+			return (tonumber(tbl[a].ts) or 0) > (tonumber(tbl[b].ts) or 0)
+		end)
+		for i = 501, #keys do
+			tbl[keys[i]] = nil
+		end
+	end
+
+	local tmp_f = get_detect_cache_file() .. ".tmp." .. tostring(nixio.getpid() or "0")
+	local encoded = jsonc.stringify(tbl)
+	if encoded and fs.writefile(tmp_f, encoded) then
+		os.rename(tmp_f, get_detect_cache_file())
+	else
+		pcall(remove, tmp_f)
+	end
+end
+
+function preserve_when_hidden(opt, controller_opt, expected_val)
+	if type(opt) ~= "table" or type(opt.parse) ~= "function" then return opt end
+	local orig_parse = opt.parse
+	opt.parse = function(self, section, novld)
+		local cur = self.map:formvalue("cbid." .. self.map.config .. "." .. section .. "." .. controller_opt)
+		if cur == nil then
+			cur = self.map:get(section, controller_opt)
+		end
+		if expected_val == true then
+			if tostring(cur or "") ~= "1" and cur ~= true then return end
+		elseif type(expected_val) == "table" then
+			local hit = false
+			for _, ev in ipairs(expected_val) do
+				if tostring(cur or "") == tostring(ev) then hit = true; break end
+			end
+			if not hit then return end
+		else
+			if tostring(cur or "") ~= tostring(expected_val) then return end
+		end
+		return orig_parse(self, section, novld)
+	end
+	return opt
+end
+
+function get_lan_candidate_interfaces()
+	local out, seen = {}, {}
+	local function is_excluded_iface(dev, sec_name)
+		if not dev or dev == "" then return true end
+		local d = dev:lower()
+		local s = tostring(sec_name or ""):lower()
+		if d == "lo" or s == "loopback" or s:find("^wan") or s:find("^modem") then return true end
+		if d:find("^pppoe") or d:find("^tun") or d:find("^tap") or d:find("^kwl")
+			or d:find("^utun") or d:find("^tailscale") or d:find("^zt")
+			or d:find("^docker") or d:find("^veth") or d:find("^ifb")
+			or d:find("^ ip6") or d:find("^sit") or d:find("^gre") then
+			return true
+		end
+		return false
+	end
+	local function add_iface(dev, sec_name, ip4)
+		dev = trim(tostring(dev or ""))
+		if dev == "" or seen[dev] or is_excluded_iface(dev, sec_name) then return end
+		if not dev:match("^[A-Za-z0-9_.:@-]+$") then return end
+		seen[dev] = true
+		local lbl = dev
+		if sec_name and sec_name ~= "" and sec_name:lower() ~= dev:lower() then
+			lbl = dev .. " (" .. sec_name:upper() .. ")"
+		end
+		if ip4 and ip4 ~= "" then
+			lbl = lbl .. " · " .. ip4
+		end
+		out[#out + 1] = { name = dev, label = lbl, net = sec_name or "", ip = ip4 or "" }
+	end
+
+	local ok_u, net_cur = pcall(function() return require("luci.model.uci").cursor() end)
+	if ok_u and net_cur then
+		pcall(function()
+			net_cur:foreach("network", "interface", function(s)
+				local sname = s[".name"] or ""
+				local proto = tostring(s.proto or "")
+				if proto == "pppoe" or proto == "dhcp" or proto == "dhcpv6" or sname:lower():find("^wan") then
+					return
+				end
+				local dev = s.device or s.ifname or ""
+				if type(dev) == "table" then dev = dev[1] or "" end
+				dev = trim(tostring(dev):match("^(%S+)") or "")
+				if dev == "" and sname == "lan" then dev = "br-lan" end
+				local ip4 = s.ipaddr
+				if type(ip4) == "table" then ip4 = ip4[1] or "" end
+				ip4 = tostring(ip4 or ""):match("^([^/%s]+)") or ""
+				if dev ~= "" then add_iface(dev, sname, ip4) end
+			end)
+		end)
+	end
+	if fs.access("/sys/class/net") then
+		for d in fs.dir("/sys/class/net") do
+			if d and (d:find("^br%-") or d == "eth0" or d:find("^lan")) then
+				add_iface(d, "", "")
+			end
+		end
+	end
+	if #out == 0 then
+		out[#out + 1] = { name = "br-lan", label = "br-lan (LAN)", net = "lan", ip = "" }
+	end
+	return out
+end
+
 function read_delays_cache()
 	if not fs.access(get_delays_cache_file()) then return {} end
 	local raw = fs.readfile(get_delays_cache_file())
@@ -6130,4 +6842,498 @@ function format_user_edited_str(set_tbl)
 	end
 	table.sort(arr)
 	return table.concat(arr, " ")
+end
+
+
+DEFAULT_LOCAL_BYPASS_SVCS = { "tailscale", "zerotier", "netbird", "qbittorrent", "aria2", "transmission" }
+
+local KNOWN_LOCAL_DAEMONS = {
+	{ id = "tailscale", label = "Tailscale", cat = "vpn", default_on = true },
+	{ id = "zerotier", label = "ZeroTier", cat = "vpn", default_on = true },
+	{ id = "netbird", label = "NetBird", cat = "vpn", default_on = true },
+	{ id = "qbittorrent", label = "qBittorrent", cat = "dl", default_on = true },
+	{ id = "aria2", label = "Aria2", cat = "dl", default_on = true },
+	{ id = "transmission", label = "Transmission", cat = "dl", default_on = true },
+	{ id = "adguardhome", label = "AdGuardHome", cat = "dns" },
+	{ id = "mosdns", label = "MosDNS", cat = "dns" },
+	{ id = "smartdns", label = "SmartDNS", cat = "dns" },
+	{ id = "alist", label = "AList", cat = "nas" },
+	{ id = "openlist", label = "OpenList", cat = "nas" },
+	{ id = "syncthing", label = "Syncthing", cat = "nas" },
+	{ id = "dockerd", label = "Docker", cat = "sys" },
+	{ id = "samba4", label = "Samba", cat = "nas" },
+	{ id = "ksmbd", label = "KSMBD", cat = "nas" },
+	{ id = "frpc", label = "FRP (frpc)", cat = "vpn" },
+	{ id = "cloudflared", label = "Cloudflared", cat = "vpn" },
+	{ id = "ddns", label = "DDNS", cat = "sys" },
+}
+
+function get_effective_local_bypass_svcs(raw_val)
+	if raw_val == nil then
+		raw_val = uci_get_c("@global[0]", "local_bypass_svcs")
+	end
+	if raw_val == nil or trim(tostring(raw_val)) == "" then
+		local out = {}
+		for _, v in ipairs(DEFAULT_LOCAL_BYPASS_SVCS) do out[#out + 1] = v end
+		return out
+	end
+	local s = trim(tostring(raw_val))
+	if s == "none" then
+		return {}
+	end
+	local clean, seen = {}, {}
+	for tok in s:gmatch("[^%s,;]+") do
+		if #tok <= 32 and tok:match("^[A-Za-z0-9_.%-]+$") and tok ~= "kwall" and tok ~= "none" and not seen[tok] then
+			seen[tok] = true
+			clean[#clean + 1] = tok
+		end
+	end
+	return clean
+end
+
+function get_local_service_candidates()
+	local sel_list = get_effective_local_bypass_svcs()
+	local sel_map = {}
+	for _, v in ipairs(sel_list) do sel_map[v] = true end
+
+	local out, seen = {}, {}
+	for _, item in ipairs(KNOWN_LOCAL_DAEMONS) do
+		local cg_live = fs.access("/sys/fs/cgroup/services/" .. item.id) and true or false
+		local init_ok = fs.access("/etc/init.d/" .. item.id) and true or false
+		if cg_live or init_ok or item.default_on or sel_map[item.id] then
+			seen[item.id] = true
+			out[#out + 1] = {
+				id = item.id,
+				label = item.label,
+				installed = (cg_live or init_ok),
+				running = cg_live,
+				selected = sel_map[item.id] and true or false,
+			}
+		end
+	end
+
+	-- Also discover any extra running non-system cgroupv2 service or user-selected custom service
+	local SKIP_SYS_CG = {
+		kwall = true, kwall_server = true, dnsmasq = true, sysntpd = true,
+		network = true, firewall = true, log = true, rpcd = true, uhttpd = true,
+		dropbear = true, urngd = true, cron = true, sysfixtime = true, sysctl = true,
+		led = true, boot = true, system = true, odhcpd = true, wpad = true,
+	}
+	if fs.access("/sys/fs/cgroup/services") and fs.dir then
+		local ok_d, iter = pcall(fs.dir, "/sys/fs/cgroup/services")
+		if ok_d and type(iter) == "function" then
+			for entry in iter do
+				if entry and entry ~= "." and entry ~= ".." and entry:match("^[A-Za-z0-9_.%-]+$") and not seen[entry] and not SKIP_SYS_CG[entry] then
+					seen[entry] = true
+					out[#out + 1] = {
+						id = entry,
+						label = entry,
+						installed = true,
+						running = true,
+						selected = sel_map[entry] and true or false,
+					}
+				end
+			end
+		end
+	end
+
+	for _, sv in ipairs(sel_list) do
+		if not seen[sv] then
+			seen[sv] = true
+			out[#out + 1] = {
+				id = sv,
+				label = sv,
+				installed = fs.access("/etc/init.d/" .. sv) and true or false,
+				running = fs.access("/sys/fs/cgroup/services/" .. sv) and true or false,
+				selected = true,
+			}
+		end
+	end
+	return out, sel_list
+end
+
+
+-- Pure-Lua /dev/urandom + sing-box generate unified cryptographic material generator
+local _B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function raw_bytes_to_b64(data)
+	if nixio and nixio.bin and type(nixio.bin.b64encode) == "function" then
+		return nixio.bin.b64encode(data)
+	end
+	local out = {}
+	local len = #data
+	for i = 1, len, 3 do
+		local b1 = data:byte(i) or 0
+		local b2 = data:byte(i + 1) or 0
+		local b3 = data:byte(i + 2) or 0
+		local n = b1 * 65536 + b2 * 256 + b3
+		local c1 = math.floor(n / 262144) % 64 + 1
+		local c2 = math.floor(n / 4096) % 64 + 1
+		local c3 = math.floor(n / 64) % 64 + 1
+		local c4 = n % 64 + 1
+		out[#out + 1] = _B64_CHARS:sub(c1, c1) .. _B64_CHARS:sub(c2, c2)
+			.. ((i + 1 <= len) and _B64_CHARS:sub(c3, c3) or "=")
+			.. ((i + 2 <= len) and _B64_CHARS:sub(c4, c4) or "=")
+	end
+	return table.concat(out)
+end
+
+local function read_urandom_bytes(n)
+	local f = io.open("/dev/urandom", "rb")
+	if f then
+		local b = f:read(n)
+		f:close()
+		if b and #b == n then
+			return b
+		end
+	end
+	local t = {}
+	for i = 1, n do
+		t[i] = string.char(math.random(0, 255))
+	end
+	return table.concat(t)
+end
+
+local function gen_random_b64_key(byte_len)
+	local sb = finded_com("sing-box")
+	if sb and sb ~= "" then
+		local out = trim(sys.exec(string.format("%s generate rand %d --base64 2>/dev/null", util.shellquote(sb), byte_len)) or "")
+		if out ~= "" and not out:find("%s") and #out >= math.floor(byte_len * 4 / 3) then
+			return out
+		end
+	end
+	return raw_bytes_to_b64(read_urandom_bytes(byte_len))
+end
+
+function gen_crypto_material(kind, param)
+	kind = trim(tostring(kind or ""))
+	param = trim(tostring(param or ""))
+	local sb = finded_com("sing-box")
+
+	if kind == "uuid" then
+		if sb and sb ~= "" then
+			local u = trim(sys.exec(util.shellquote(sb) .. " generate uuid 2>/dev/null") or "")
+			if u:match("^[0-9a-fA-F%-]+$") and #u == 36 then
+				return { ok = true, kind = kind, value = u:lower() }
+			end
+		end
+		local b = read_urandom_bytes(16)
+		local bytes = { b:byte(1, 16) }
+		bytes[7] = (bytes[7] % 16) + 0x40
+		bytes[9] = (bytes[9] % 64) + 0x80
+		local hex = {}
+		for i = 1, 16 do hex[i] = string.format("%02x", bytes[i]) end
+		local u = string.format("%s%s%s%s-%s%s-%s%s-%s%s-%s%s%s%s%s%s", unpack(hex))
+		return { ok = true, kind = kind, value = u }
+	elseif kind == "ss_key" then
+		local byte_len = 32
+		if param == "2022-blake3-aes-128-gcm" or param == "aes-128-gcm" then
+			byte_len = 16
+		elseif param == "2022-blake3-aes-256-gcm" or param == "2022-blake3-chacha20-poly1305" then
+			byte_len = 32
+		else
+			byte_len = 24
+		end
+		local k = gen_random_b64_key(byte_len)
+		return { ok = true, kind = kind, value = k, byte_len = byte_len, method = param }
+	elseif kind == "reality_short_id" then
+		local b = read_urandom_bytes(8)
+		local hex = {}
+		for i = 1, 8 do hex[i] = string.format("%02x", b:byte(i)) end
+		return { ok = true, kind = kind, value = table.concat(hex) }
+	elseif kind == "reality_keypair" then
+		if not sb or sb == "" then
+			return { ok = false, message = i18n.translate("Sing-Box binary not found.") }
+		end
+		local out = sys.exec(util.shellquote(sb) .. " generate reality-keypair 2>/dev/null") or ""
+		local priv = out:match("PrivateKey:%s*([A-Za-z0-9_%-%+/=]+)")
+		local pub = out:match("PublicKey:%s*([A-Za-z0-9_%-%+/=]+)")
+		if priv and pub then
+			return { ok = true, kind = kind, private_key = priv, public_key = pub, value = priv, paired = pub }
+		end
+		return { ok = false, message = i18n.translate("Failed to generate REALITY keypair.") }
+	elseif kind == "wg_keypair" then
+		local kp = gen_wireguard_key()
+		if kp and kp.private_key and kp.private_key ~= "" and kp.public_key and kp.public_key ~= "" then
+			return { ok = true, kind = kind, private_key = kp.private_key, public_key = kp.public_key, value = kp.private_key, paired = kp.public_key }
+		end
+		return { ok = false, message = i18n.translate("Failed to generate WireGuard keypair.") }
+	elseif kind == "wg_psk" then
+		local psk = gen_random_b64_key(32)
+		return { ok = true, kind = kind, value = psk }
+	elseif kind == "ech_keypair" then
+		if not sb or sb == "" then
+			return { ok = false, message = i18n.translate("Sing-Box binary not found.") }
+		end
+		local sni = (param ~= "" and param:match("^[A-Za-z0-9%.%-]+$") and not param:find("^%-")) and param or "example.com"
+		local pq_flag = ""
+		local ok_v, sb_ver = check_singbox_version()
+		if ok_v and is_singbox_extended(sb_ver) then
+			-- Standard ECH config works across all clients; keep maximum interoperability
+			pq_flag = ""
+		end
+		local out = sys.exec(string.format("%s generate ech-keypair --server-name %s %s 2>/dev/null",
+			util.shellquote(sb), util.shellquote(sni), pq_flag)) or ""
+		local ech_cfg = out:match("(-----BEGIN ECH CONFIGS-----.- -----END ECH CONFIGS-----)")
+			or out:match("(-----BEGIN ECH CONFIGS-----[%s%S]-%-%-%-%-%-END ECH CONFIGS%-%-%-%-%-)")
+		local ech_key = out:match("(-----BEGIN ECH KEYS-----[%s%S]-%-%-%-%-%-END ECH KEYS%-%-%-%-%-)")
+		if ech_key and ech_cfg then
+			return { ok = true, kind = kind, ech_key = trim(ech_key), ech_config = trim(ech_cfg), value = trim(ech_key), paired = trim(ech_cfg) }
+		end
+		return { ok = false, message = i18n.translate("Failed to generate ECH keypair.") }
+	end
+
+	return { ok = false, message = i18n.translate("Unsupported generator type.") }
+end
+
+-- Validate directed chain-proxy topology (self-loop, mutual A<->B cycle, and >1 hop nesting)
+function validate_chain_proxy(node_id, chain_mode, hop_id, custom_nodes_map)
+	node_id = trim(tostring(node_id or ""))
+	chain_mode = trim(tostring(chain_mode or ""))
+	hop_id = trim(tostring(hop_id or ""))
+
+	if chain_mode ~= "1" and chain_mode ~= "2" then
+		return true
+	end
+	if hop_id == "" then
+		return false, i18n.translate("Please select a valid target node for Chain Proxy.")
+	end
+	if hop_id == node_id then
+		return false, i18n.translate("Chain Proxy node cannot point to itself.")
+	end
+
+	local nodes_by_id = {}
+	if type(custom_nodes_map) == "table" then
+		nodes_by_id = custom_nodes_map
+	else
+		uci_foreach_c("nodes", function(s)
+			if s and s[".name"] then
+				nodes_by_id[s[".name"]] = s
+			end
+		end)
+	end
+
+	local hop_sec = nodes_by_id[hop_id]
+	if not hop_sec then
+		return false, i18n.translate("Selected Chain Proxy target node does not exist.")
+	end
+	local hop_rmk = (hop_sec.remarks and hop_sec.remarks ~= "") and hop_sec.remarks or hop_id
+	local hop_proto = tostring(hop_sec.protocol or "")
+
+	if chain_mode == "1" then
+		if hop_proto == "_shunt" or hop_proto == "_iface" then
+			return false, i18n.translate("Preproxy Node cannot be a Shunt or Custom Interface virtual node.")
+		end
+	elseif chain_mode == "2" then
+		if hop_proto:find("^_") then
+			return false, i18n.translate("Landing Node only supports standard proxy nodes (virtual nodes cannot be used as landing).")
+		end
+	end
+
+	-- 1. Check if target node hop_id itself has an active chain_proxy (cycle or 2-hop nesting)
+	local hop_cp = tostring(hop_sec.chain_proxy or "")
+	local hop_next = (hop_cp == "1" and trim(tostring(hop_sec.preproxy_node or "")))
+		or (hop_cp == "2" and trim(tostring(hop_sec.to_node or "")))
+		or ""
+	if hop_next ~= "" then
+		if hop_next == node_id then
+			return false, string.format(i18n.translate("Chain Proxy cycle detected: target node '%s' already points back to this node!"), hop_rmk)
+		end
+		return false, string.format(i18n.translate("Multi-hop Chain Proxy is not supported: target node '%s' already configures its own Preproxy/Landing hop."), hop_rmk)
+	end
+
+	-- 2. Check if any other node already points to node_id as its preproxy_node or to_node
+	for other_id, other_sec in pairs(nodes_by_id) do
+		if other_id ~= node_id and type(other_sec) == "table" then
+			local o_cp = tostring(other_sec.chain_proxy or "")
+			local o_ref = (o_cp == "1" and trim(tostring(other_sec.preproxy_node or "")))
+				or (o_cp == "2" and trim(tostring(other_sec.to_node or "")))
+				or ""
+			if o_ref == node_id then
+				local o_rmk = (other_sec.remarks and other_sec.remarks ~= "") and other_sec.remarks or other_id
+				if other_id == hop_id then
+					return false, string.format(i18n.translate("Chain Proxy cycle detected: node '%s' already points to this node!"), o_rmk)
+				end
+				return false, string.format(i18n.translate("Multi-hop Chain Proxy is not supported: node '%s' already uses this node as its chain hop."), o_rmk)
+			end
+		end
+	end
+
+	return true
+end
+
+
+-- [[ r45: Side-Router Topology, HTTP ETag/304 Metadata & Per-Node Unlock Cache Helpers ]]
+ETAG_META_PATH = "/etc/" .. c_config .. "/rules_cache/.http_etag_meta.json"
+ETAG_RAM_HIT_PATH = TMP_PATH .. "/etag_304_hits.json"
+UNLOCK_NODES_CACHE_PATH = TMP_PATH .. "/unlock_nodes_cache.json"
+
+function detect_bypass_gateway_topology(custom_net_uci)
+	local net_uci = custom_net_uci or require("luci.model.uci").cursor()
+	local has_wan = false
+	local lan_gw = ""
+	local lan_proto = ""
+	pcall(function()
+		net_uci:foreach("network", "interface", function(s)
+			local sname = tostring(s[".name"] or "")
+			if sname == "wan" or sname == "wan6" or sname == "wwan" or sname:find("^wan_") then
+				if tostring(s.disabled or "0") ~= "1" and tostring(s.proto or "none") ~= "none" then
+					has_wan = true
+				end
+			elseif sname == "lan" then
+				lan_proto = tostring(s.proto or "")
+				lan_gw = trim(tostring(s.gateway or ""))
+			end
+		end)
+	end)
+	local compat_on = (tostring(uci_get_c("@global[0]", "bypass_gateway_compatible") or "0") == "1")
+	local is_side = (not has_wan) and (lan_proto == "static" or lan_proto == "dhcp") and (lan_gw ~= "")
+	return {
+		is_side_router = is_side and true or false,
+		has_wan = has_wan,
+		lan_gateway = lan_gw,
+		compat_enabled = compat_on,
+	}
+end
+
+local function sanitize_http_cond_token(val)
+	local s = trim(tostring(val or ""))
+	if s == "" or #s > 180 then return "" end
+	if s:find("[\r\n%z`$'\\]") then return "" end
+	return s
+end
+
+function extract_etag_and_lastmod(header_str)
+	if type(header_str) ~= "string" or header_str == "" then return "", "" end
+	local etag, last_mod = "", ""
+	for line in header_str:gmatch("[^\r\n]+") do
+		local k, v = line:match("^%s*([%w%-]+)%s*:%s*(.-)%s*$")
+		if k and v then
+			local kl = k:lower()
+			if kl == "etag" then
+				local clean = sanitize_http_cond_token(v)
+				if clean ~= "" then etag = clean end
+			elseif kl == "last-modified" then
+				local clean = sanitize_http_cond_token(v)
+				if clean ~= "" then last_mod = clean end
+			end
+		end
+	end
+	return etag, last_mod
+end
+
+function read_http_etag_map()
+	if not fs.access(ETAG_META_PATH) then return {} end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(ETAG_META_PATH) or "")
+	return (ok and type(tbl) == "table") and tbl or {}
+end
+
+function read_http_etag_entry(url, target_file)
+	local u = trim(tostring(url or ""))
+	if u == "" or not target_file or target_file == "" then return nil end
+	local sz = tonumber(fs.stat(target_file, "size") or 0) or 0
+	if sz <= 0 then return nil end
+	local map = read_http_etag_map()
+	local rec = map[u]
+	if type(rec) ~= "table" then return nil end
+	local etag = sanitize_http_cond_token(rec.etag)
+	local lm = sanitize_http_cond_token(rec.last_modified)
+	if etag == "" and lm == "" then return nil end
+	return { etag = etag, last_modified = lm }
+end
+
+function build_conditional_curl_headers(url, target_file, force_bypass)
+	if force_bypass then return {} end
+	local rec = read_http_etag_entry(url, target_file)
+	if not rec then return {} end
+	local hdrs = {}
+	if rec.etag ~= "" then
+		hdrs[#hdrs + 1] = "-H " .. util.shellquote("If-None-Match: " .. rec.etag)
+	end
+	if rec.last_modified ~= "" then
+		hdrs[#hdrs + 1] = "-H " .. util.shellquote("If-Modified-Since: " .. rec.last_modified)
+	end
+	return hdrs
+end
+
+function save_http_etag_from_headers(url, header_str)
+	local u = trim(tostring(url or ""))
+	if u == "" then return false end
+	local etag, last_mod = extract_etag_and_lastmod(header_str)
+	if etag == "" and last_mod == "" then return false end
+	local map = read_http_etag_map()
+	local prev = map[u]
+	if type(prev) == "table" and prev.etag == etag and prev.last_modified == last_mod then
+		return false
+	end
+	map[u] = {
+		etag = etag ~= "" and etag or nil,
+		last_modified = last_mod ~= "" and last_mod or nil,
+		ts = os.time(),
+	}
+	-- Cap map to 64 entries so it never grows unbounded
+	local keys = {}
+	for k, v in pairs(map) do
+		keys[#keys + 1] = { k = k, ts = (type(v) == "table" and tonumber(v.ts)) or 0 }
+	end
+	if #keys > 64 then
+		table.sort(keys, function(a, b) return a.ts > b.ts end)
+		local trimmed = {}
+		for i = 1, 64 do trimmed[keys[i].k] = map[keys[i].k] end
+		map = trimmed
+	end
+	fs.mkdirr("/etc/" .. c_config .. "/rules_cache")
+	local tmp = ETAG_META_PATH .. ".tmp"
+	fs.writefile(tmp, jsonc.stringify(map))
+	os.rename(tmp, ETAG_META_PATH)
+	return true
+end
+
+function record_etag_304_ram_hit(rule_key, url)
+	local rk = trim(tostring(rule_key or ""))
+	if rk == "" then return end
+	fs.mkdirr(TMP_PATH)
+	local tbl = {}
+	if fs.access(ETAG_RAM_HIT_PATH) then
+		local ok, parsed = pcall(jsonc.parse, fs.readfile(ETAG_RAM_HIT_PATH) or "")
+		if ok and type(parsed) == "table" then tbl = parsed end
+	end
+	tbl[rk] = { ts = os.time(), url = trim(tostring(url or "")) }
+	fs.writefile(ETAG_RAM_HIT_PATH, jsonc.stringify(tbl))
+end
+
+function get_node_unlock_sig(nsec)
+	if type(nsec) ~= "table" then return "" end
+	return table.concat({
+		tostring(nsec.type or ""),
+		tostring(nsec.protocol or ""),
+		tostring(nsec.address or ""),
+		tostring(nsec.port or nsec.hysteria2_hop or nsec.hysteria_hop or ""),
+		tostring(nsec.chain_proxy or ""),
+		tostring(nsec.preproxy_node or ""),
+		tostring(nsec.to_node or ""),
+	}, "|")
+end
+
+function read_unlock_nodes_cache(valid_uci)
+	if not fs.access(UNLOCK_NODES_CACHE_PATH) then return {} end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(UNLOCK_NODES_CACHE_PATH) or "")
+	if not ok or type(tbl) ~= "table" then return {} end
+	local out = {}
+	local now_ts = os.time()
+	for nid, rec in pairs(tbl) do
+		if type(rec) == "table" and type(rec.badges) == "table" then
+			local age = now_ts - (tonumber(rec.ts) or 0)
+			if age >= 0 and age <= 86400 then
+				local nsec = valid_uci and valid_uci:get_all(c_config, nid) or uci_get_c(nid)
+				if nsec and (not rec.sig or rec.sig == "" or rec.sig == get_node_unlock_sig(nsec)) then
+					out[nid] = {
+						ts = rec.ts,
+						badges = rec.badges,
+						summary = rec.summary or "",
+					}
+				end
+			end
+		end
+	end
+	return out
 end

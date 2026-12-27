@@ -153,8 +153,16 @@ s.dynamic = false
 s.description = api.get_singbox_version_alert_html()
 
 s:tab("rules", translate("Shunt Rules"))
+s:tab("topology", translate("Shunt Topology"))
 s:tab("params", translate("Shunt Parameters"))
-s.selected_tab = (http.formvalue("tab") == "params") and "params" or "rules"
+local _req_spl_tab = http.formvalue("tab")
+s.selected_tab = (_req_spl_tab == "params" and "params") or (_req_spl_tab == "topology" and "topology") or "rules"
+
+local o_topo = s:taboption("topology", DummyValue, "_shunt_topology_canvas", "")
+o_topo.template = m:template_path("/include/shunt_topology")
+o_topo.rawhtml = true
+o_topo.write = function() end
+o_topo.remove = function() end
 
 local function detect_unexempted_overlay_nics()
 	local function ip4_to_u32(ip)
@@ -527,7 +535,8 @@ o_banner.cfgvalue = function()
 		translate("Added to Direct Bypass"))
 	end
 
-	return zero_guide .. overlay_html .. page_action_sw_script .. string.format([[
+	local sri_jump_prefix = string.format('<script type="text/javascript">window._pwSriBaseUrl=%s;window._pwSriJumpLbl=%s;</script>', api.jsonc.stringify(api.url("rule")) or '""', api.jsonc.stringify(translate("Rule-Set Inspector")) or '"Rule-Set Inspector"')
+	return zero_guide .. overlay_html .. page_action_sw_script .. sri_jump_prefix .. string.format([[
 		<input type="hidden" id="pw_apply_simple_shunt" name="pw_apply_simple_shunt" value="0" />
 		<script type="text/javascript">
 			window.pwSubmitSimpleShunt = function(btn) {
@@ -606,7 +615,8 @@ o_banner.cfgvalue = function()
 						pinBtns += '<button type="button" class="pw-bare-btn pw-pill pw-pill-amber" style="cursor:pointer;font-size:11.5px;" onclick="window.pwUndoQuickPinFromTry()">↩ ' + esc(%s) + '</button>';
 					}
 					pinBtns += '</span>';
-					box.innerHTML = '<span class="pw-pill ' + cls + '">' + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(res.outbound) + '</b></span>' + pinBtns + extraLink;
+					var sriLink = window._pwSriBaseUrl ? (' <a href="' + esc(window._pwSriBaseUrl + "?tab=srs_view&q=" + encodeURIComponent(tClean)) + '" style="font-size:12px;text-decoration:underline;white-space:nowrap;">📦 ' + esc(window._pwSriJumpLbl || "Rule-Set Inspector") + ' →</a>') : "";
+					box.innerHTML = '<span class="pw-pill ' + cls + '">' + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(res.outbound) + '</b></span>' + pinBtns + extraLink + sriLink;
 					if (res.matched_rule_id) {
 						var hitRow = document.getElementById("cbi-kwall-" + res.matched_rule_id);
 						if (hitRow) {

@@ -33,9 +33,9 @@ local req_tab = http.formvalue("tab") or ""
 	if active == "devices" then
 		init_sft = "devices"
 	elseif active == "rule" or not has_shunt_core then
-		init_sft = (req_tab == "rule_update") and "rule_update" or "custom_list"
+		init_sft = (req_tab == "rule_update" and "rule_update") or (req_tab == "srs_view" and "srs_view") or "custom_list"
 	else
-		init_sft = (req_tab == "params") and "params" or "rules"
+		init_sft = (req_tab == "params" and "params") or (req_tab == "topology" and "topology") or "rules"
 	end
 	if true then
 -%>
@@ -50,6 +50,9 @@ local req_tab = http.formvalue("tab") or ""
 	<% if has_shunt_core then %>
 	<li id="pw_sft_rules" data-sft="rules" class="<%=init_sft == 'rules' and 'cbi-tab' or 'cbi-tab-disabled'%>">
 		<a href="<%=api.url('simple_shunt')%>?tab=rules" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rules', this.href);"><%:Shunt Rules%></a>
+	</li>
+	<li id="pw_sft_topology" data-sft="topology" class="<%=init_sft == 'topology' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('simple_shunt')%>?tab=topology" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('topology', this.href);"><%:Shunt Topology%></a>
 	</li>
 	<% end %>
 	<li id="pw_sft_devices" data-sft="devices" class="<%=init_sft == 'devices' and 'cbi-tab' or 'cbi-tab-disabled'%>">
@@ -68,6 +71,9 @@ local req_tab = http.formvalue("tab") or ""
 	<li id="pw_sft_custom_list" data-sft="custom_list" class="<%=init_sft == 'custom_list' and 'cbi-tab' or 'cbi-tab-disabled'%>">
 		<a href="<%=api.url('rule')%>?tab=custom_list" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('custom_list', this.href);"><%:Custom Rule Lists%></a>
 	</li>
+	<li id="pw_sft_srs_view" data-sft="srs_view" class="<%=init_sft == 'srs_view' and 'cbi-tab' or 'cbi-tab-disabled'%>">
+		<a href="<%=api.url('rule')%>?tab=srs_view" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('srs_view', this.href);"><%:Rule-Set Inspector%></a>
+	</li>
 	<li id="pw_sft_rule_update" data-sft="rule_update" class="<%=init_sft == 'rule_update' and 'cbi-tab' or 'cbi-tab-disabled'%>">
 		<a href="<%=api.url('rule')%>?tab=rule_update" onclick="if(window.pwSwitchFlatShuntTab) return window.pwSwitchFlatShuntTab('rule_update', this.href);"><%:Rule Library & Update%></a>
 	</li>
@@ -75,21 +81,23 @@ local req_tab = http.formvalue("tab") or ""
 <script type="text/javascript">
 	(function() {
 		var CUR_PAGE = "<%=active%>";
+		var INIT_SFT = "<%=init_sft%>";
+		var HAS_SHUNT_CORE = <%=has_shunt_core and "true" or "false"%>;
 		var VALID_KEYS = (CUR_PAGE === "devices")
 			? { devices: true }
-			: ((CUR_PAGE === "rule")
-				? { custom_list: true, rule_update: true }
-				: { rules: true, params: true });
+			: ((CUR_PAGE === "rule" || !HAS_SHUNT_CORE)
+				? { custom_list: true, srs_view: true, rule_update: true }
+				: { rules: true, topology: true, params: true });
 
 		function syncFlatTabHighlight(key) {
-			["rules", "devices", "params", "custom_list", "rule_update"].forEach(function(k) {
+			["rules", "topology", "devices", "params", "custom_list", "srs_view", "rule_update"].forEach(function(k) {
 				var li = document.getElementById("pw_sft_" + k);
 				var nextCls = (k === key) ? "cbi-tab" : "cbi-tab-disabled";
 				if (li && li.className !== nextCls) li.className = nextCls;
 			});
 		}
 
-		window.pwSwitchFlatShuntTab = function(targetKey, fallbackHref) {
+		window.pwSwitchFlatShuntTab = function(targetKey, fallbackHref, skipHistory) {
 			if (!VALID_KEYS[targetKey]) {
 				window.location.href = fallbackHref;
 				return false;
@@ -108,22 +116,24 @@ local req_tab = http.formvalue("tab") or ""
 				if (a && !nativeLi.classList.contains("cbi-tab")) {
 					a.click();
 				}
-			} else {
-				document.querySelectorAll('#cbi-<%=api.appname%> .cbi-tabcontainer[data-tab]').forEach(function(pn) {
-					var nextVal = (pn.getAttribute("data-tab") === targetKey) ? "true" : "false";
-					if (pn.getAttribute("data-tab-active") !== nextVal) {
-						pn.setAttribute("data-tab-active", nextVal);
-					}
-				});
 			}
+			document.querySelectorAll('#cbi-<%=api.appname%> .cbi-tabcontainer[data-tab]').forEach(function(pn) {
+				var nextVal = (pn.getAttribute("data-tab") === targetKey) ? "true" : "false";
+				if (pn.getAttribute("data-tab-active") !== nextVal) {
+					pn.setAttribute("data-tab-active", nextVal);
+				}
+			});
 			if (typeof cbi_d_update === "function") {
 				try { cbi_d_update(); } catch (e) {}
 			}
 			syncFlatTabHighlight(targetKey);
-			if (window.history && window.history.replaceState && window.URL) {
+			if (!skipHistory && window.history && window.history.replaceState && window.URL) {
 				try {
 					var u = new URL(window.location.href);
 					u.searchParams.set("tab", targetKey);
+					if (targetKey !== "srs_view" && u.searchParams.has("q")) {
+						u.searchParams.delete("q");
+					}
 					var nextUrl = u.pathname + u.search + (u.hash || "");
 					window.history.replaceState(null, "", nextUrl);
 					var form = document.querySelector('form[name="cbi"]');
@@ -135,6 +145,19 @@ local req_tab = http.formvalue("tab") or ""
 			}
 			return false;
 		};
+
+		function syncInitialFlatTab() {
+			if (INIT_SFT && VALID_KEYS[INIT_SFT]) {
+				window.pwSwitchFlatShuntTab(INIT_SFT, window.location.href, true);
+			}
+		}
+		if (document.readyState === "loading") {
+			document.addEventListener("DOMContentLoaded", syncInitialFlatTab);
+		} else {
+			setTimeout(syncInitialFlatTab, 0);
+		}
+		setTimeout(syncInitialFlatTab, 75);
+		document.addEventListener("luci-loaded", syncInitialFlatTab);
 
 		window.pwOpenShuntParamsTab = function() {
 			window.pwSwitchFlatShuntTab("params", "<%=api.url('simple_shunt')%>?tab=params");

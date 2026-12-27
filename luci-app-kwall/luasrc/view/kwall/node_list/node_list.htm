@@ -514,6 +514,68 @@ tr.pw-row-hidden {
 	line-height: 1.5;
 	word-break: break-word;
 }
+
+	.pw-chain-flow {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		padding: 1px 7px;
+		margin-right: 5px;
+		border-radius: 999px;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.45;
+		max-width: 190px;
+		vertical-align: middle;
+		border: 1px solid rgba(79, 70, 229, 0.32);
+		background: rgba(79, 70, 229, 0.09);
+		color: #4338ca;
+	}
+	.pw-chain-flow.is-landing {
+		border-color: rgba(13, 148, 136, 0.36);
+		background: rgba(13, 148, 136, 0.1);
+		color: #0f766e;
+	}
+	.pw-chain-flow-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		max-width: 122px;
+	}
+	html[data-darkmode="true"] .pw-chain-flow,
+	html[data-pw-dark="1"] .pw-chain-flow,
+	html[data-argon-mode="dark"] .pw-chain-flow {
+		color: #a5b4fc;
+		border-color: rgba(129, 140, 248, 0.38);
+		background: rgba(79, 70, 229, 0.2);
+	}
+	html[data-darkmode="true"] .pw-chain-flow.is-landing,
+	html[data-pw-dark="1"] .pw-chain-flow.is-landing,
+	html[data-argon-mode="dark"] .pw-chain-flow.is-landing {
+		color: #5eead4;
+		border-color: rgba(45, 212, 191, 0.38);
+		background: rgba(13, 148, 136, 0.22);
+	}
+	html[data-kwl-privacy="1"] .pw-node-addr,
+	html[data-kwl-privacy="1"] .pw-sub-url-host,
+	html[data-kwl-privacy="1"] .pw-priv-blur {
+		filter: blur(5px);
+		transition: filter 0.16s ease;
+		user-select: none;
+	}
+	html[data-kwl-privacy="1"] .pw-node-addr:hover,
+	html[data-kwl-privacy="1"] .pw-sub-url-host:hover,
+	html[data-kwl-privacy="1"] .pw-priv-blur:hover {
+		filter: none;
+	}
+	.pw-ul-badge-wrap {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 3px;
+		margin-left: 5px;
+		vertical-align: middle;
+	}
 </style>
 
 <script type="text/javascript">
@@ -784,6 +846,7 @@ tr.pw-row-hidden {
 	}
 
 	function checked_all_node(btn) {
+		if (typeof window.pwEnsureActiveGroupFullyMounted === "function") window.pwEnsureActiveGroupFullyMounted();
 		set_select_all_state(true);
 	}
 
@@ -865,44 +928,52 @@ tr.pw-row-hidden {
 		return { address: address, port: port };
 	}
 
+	function pwCollectLosslessGroupIds(group, rows) {
+		var ids = [];
+		var seen = {};
+		if (rows && rows.length > 0) {
+			rows.forEach(function(row) {
+				var id = (row.id || "").replace("cbi-<%=appname%>-", "");
+				if (id && !seen[id]) {
+					seen[id] = true;
+					ids.push(id);
+				}
+			});
+		}
+		if (window._pwNodeGroupsMap && Array.isArray(window._pwNodeGroupsMap[group])) {
+			window._pwNodeGroupsMap[group].forEach(function(n) {
+				var nid = n && n[".name"];
+				if (nid && window._pwNodeByIdMap && window._pwNodeByIdMap[nid] && !seen[nid]) {
+					seen[nid] = true;
+					ids.push(nid);
+				}
+			});
+		}
+		return ids;
+	}
+
 	function get_node_order(group) {
 		let table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
 		if (!table) {
 			return;
 		}
 		let rows = table.querySelectorAll("tr.cbi-section-table-row");
-		if (!rows || rows.length === 0) {
-			if (window._pwNodeGroupsMap && Array.isArray(window._pwNodeGroupsMap[group])) {
-				return window._pwNodeGroupsMap[group].map(function(n) { return n[".name"]; });
-			}
-			return;
-		}
-		var ids = [];
-		rows.forEach(function(row) {
-			var id = row.id.replace("cbi-<%=appname%>-", "");
-			ids.push(id);
-		});
-		return ids;
+		var ids = pwCollectLosslessGroupIds(group, rows);
+		return ids.length > 0 ? ids : undefined;
 	}
 
 	function set_order(group) {
 		let table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
 		if (!table) {
-			alert("<%:No table!%>");
 			return;
 		}
 		let rows = table.querySelectorAll("tr.cbi-section-table-row");
-		if (!rows || rows.length === 0) {
-			alert("<%:No nodes!%>");
+		let ids = pwCollectLosslessGroupIds(group, rows);
+		if (ids.length === 0) {
 			return;
 		}
-		let ids = [];
-		rows.forEach(function(row) {
-			let id = row.id.replace("cbi-<%=appname%>-", "");
-			ids.push(id);
-		});
 		const input_order = document.getElementsByName(`group.order.${group}`)[0];
-		input_order.value = ids.join(" ");
+		if (input_order) input_order.value = ids.join(" ");
 		if (typeof window.pwMarkFormDirty === "function") window.pwMarkFormDirty("group.order." + group);
 	}
 
@@ -982,6 +1053,7 @@ tr.pw-row-hidden {
 			_batchUrlTestState.stop = true;
 			return;
 		}
+		if (typeof window.pwEnsureActiveGroupFullyMounted === "function") window.pwEnsureActiveGroupFullyMounted();
 		const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
 		if (!visibleContainer) return;
 		const rows = Array.from(visibleContainer.querySelectorAll("tr.cbi-section-table-row")).filter(r => !r.classList.contains("pw-row-hidden"));
@@ -1062,11 +1134,20 @@ tr.pw-row-hidden {
 			if (typeof onDone === "function") onDone();
 			return;
 		}
+		if (type === "tcping" && dom.dataset.udpDelegate === "1") {
+			var trRow = dom.closest && dom.closest("tr");
+			var uDom = trRow && trRow.querySelector("td.pw-urltest a.pw-lat-link");
+			return urltest_node(cbi_id, uDom || dom, onDone);
+		}
 		const full = get_address_full(cbi_id);
-		if ((type == "icmp" && full.address != "" ) || (type == "tcping" && full.address != "" && full.port != "")) {
+		const nObj = window._pwNodeByIdMap && window._pwNodeByIdMap[cbi_id];
+		const hasNodeRef = !!(nObj && (nObj.address || nObj.protocol === "warp" || nObj.protocol === "masque"));
+		if ((type == "icmp" && full.address != "") || (type == "tcping" && ((full.address != "" && full.port != "") || hasNodeRef))) {
 			dom.dataset.busy = "1";
+			dom.style.opacity = "";
 			pwSetLatencyPill(dom, "<%:Check...%>", "");
 			XHR.get('<%=api.url("ping_node")%>', {
+					id: cbi_id,
 					address: full.address,
 					port: full.port,
 					type: type
@@ -1075,17 +1156,48 @@ tr.pw-row-hidden {
 					let state = "is-err";
 					let text = "<%:Error%>";
 					if (x && x.status == 200 && result) {
-						if (result.ping == null || String(result.ping).trim() == "") {
-							text = "<%:Timeout%>";
-							saveCachedPing(type, full.address, full.port, -1);
+						var pmode = result.probe_mode || (type === "icmp" ? "ICMP" : "TCP");
+						if (result.udp_only && (result.ping == null || String(result.ping).trim() === "")) {
+							state = "is-mid";
+							text = "UDP · <%:URL Test%>";
+							dom.dataset.udpDelegate = "1";
+							dom.title = "<%:UDP/QUIC protocol (no TCP port); click to run real tunnel URL test%>";
+						} else if (result.ping == null || String(result.ping).trim() == "") {
+							dom.dataset.udpDelegate = "0";
+							if (result.cdn_error) {
+								text = "CDN " + result.cdn_error;
+								dom.title = "<%:CDN edge reachable, but origin backend returned HTTP%> " + result.cdn_error;
+							} else if (result.error_label) {
+								text = result.error_label;
+							} else {
+								text = "<%:Timeout%>";
+							}
+							if (full.address) saveCachedPing(type, full.address, full.port, -1);
+							if (window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.detects) {
+								window._pwNodeOverviewMeta.detects[cbi_id] = { ping: -1, mode: pmode, err: result.cdn_error ? ("CDN " + result.cdn_error) : "", ts: Math.floor(Date.now() / 1000) };
+							}
 						} else {
+							dom.dataset.udpDelegate = "0";
 							var ping = parseInt(result.ping, 10);
-							if (ping < 100)
+							var isL7Mode = (pmode === "WS" || pmode === "XHTTP" || pmode === "HTTP" || pmode === "TLS" || pmode === "QUIC" || pmode === "CORE");
+							var fastCeil = isL7Mode ? 220 : 100;
+							var midCeil = isL7Mode ? 450 : 200;
+							if (ping < fastCeil)
 								state = "is-fast";
-							else if (ping < 200)
+							else if (ping < midCeil)
 								state = "is-mid";
-							text = result.ping + " ms";
-							saveCachedPing(type, full.address, full.port, ping);
+							text = ping + " ms";
+							if (result.ws_upgraded) {
+								dom.title = "WS HTTP 101 <%:origin protocol upgrade verified%> · " + ping + " ms · <%:Click to retest%>";
+							} else if (result.http_code && result.http_code !== 101 && (nObj && (nObj.transport === "ws" || nObj.transport === "httpupgrade"))) {
+								dom.title = pmode + " <%:handshake latency%> (HTTP " + result.http_code + " · <%:non-101 response, click URL Test to verify tunnel%>)";
+							} else {
+								dom.title = pmode + " <%:handshake latency%> · <%:Click to retest%>";
+							}
+							if (full.address) saveCachedPing(type, full.address, full.port, ping);
+							if (window._pwNodeOverviewMeta && window._pwNodeOverviewMeta.detects) {
+								window._pwNodeOverviewMeta.detects[cbi_id] = { ping: ping, mode: pmode, ok: true, ts: Math.floor(Date.now() / 1000) };
+							}
 						}
 					}
 					pwSetLatencyPill(dom, text, state);
@@ -1104,6 +1216,7 @@ tr.pw-row-hidden {
 			_batchTcpingState.stop = true;
 			return;
 		}
+		if (typeof window.pwEnsureActiveGroupFullyMounted === "function") window.pwEnsureActiveGroupFullyMounted();
 		const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
 		if (!visibleContainer) return;
 		const rows = Array.from(visibleContainer.querySelectorAll("tr.cbi-section-table-row")).filter(r => !r.classList.contains("pw-row-hidden"));
@@ -2019,6 +2132,13 @@ tr.pw-row-hidden {
 				</span>
 				<label for="pw_toggle_show_addr"><%:Show Address%></label>
 			</span>
+			<span class="pw-inline-check" title="<%:Toggle screenshot privacy mask (blur public IPs, ISP, and node addresses; hover to peek)%>">
+				<span class="cbi-checkbox">
+					<input class="cbi-input-checkbox" type="checkbox" id="pw_toggle_privacy_mask" onchange="pwSetNodeListPrivacyMask(this.checked)" />
+					<label for="pw_toggle_privacy_mask"></label>
+				</span>
+				<label for="pw_toggle_privacy_mask">👁 <%:Privacy Mask%></label>
+			</span>
 		</span>
 	</div>
 </<%=section_tag%>>
@@ -2028,6 +2148,16 @@ tr.pw-row-hidden {
 		var cAddr = document.getElementById("pw_toggle_show_addr");
 		if (cAuto) cAuto.checked = (auto_detection_time === "tcping");
 		if (cAddr) cAddr.checked = (show_node_info === "1");
+		var privOn = (pwReadLocalPref("kwl_privacy_mask", "0") === "1");
+		if (privOn) document.documentElement.setAttribute("data-kwl-privacy", "1");
+		else document.documentElement.removeAttribute("data-kwl-privacy");
+		var cPriv = document.getElementById("pw_toggle_privacy_mask");
+		if (cPriv) cPriv.checked = privOn;
+		window.pwSetNodeListPrivacyMask = function(on) {
+			pwWriteLocalPref("kwl_privacy_mask", on ? "1" : "0");
+			if (on) document.documentElement.setAttribute("data-kwl-privacy", "1");
+			else document.documentElement.removeAttribute("data-kwl-privacy");
+		};
 	})();
 </script>
 
@@ -2070,6 +2200,7 @@ tr.pw-row-hidden {
 		<td class="td cbi-section-table-cell nowrap cbi-section-actions pw-actions">
 			<div class="node-wrapper">
 				<input class="btn cbi-button cbi-button-apply important" type="button" value="<%:Use%>" id="apply_{{id}}" onclick="set_node_div.open('{{id}}','{{protocol}}')"/>
+				<input class="btn cbi-button cbi-button-neutral pw-ul-probe-btn" type="button" value="🎬 <%:Unlock%>" onclick="pwProbeNodeUnlock('{{id}}', this)" title="<%:Probe streaming & AI regional unlock on this node without switching global proxy%>"/>
 				<input class="btn cbi-button cbi-button-edit" type="button" value="<%:Edit%>" onclick="node_action('edit', '{{id}}')" alt="<%:Edit%>" title="<%:Edit%>">
 				<input class="btn cbi-button cbi-button-neutral" type="button" value="<%:To Top%>" onclick="node_action('row_top', null, {btn:this, group:'{{group}}'})" title="<%:To Top%>"/>
 				<input class="btn cbi-button cbi-button-neutral" type="button" value="<%:Copy%>" onclick="node_action('copy', '{{id}}')"/>
@@ -2168,13 +2299,15 @@ tr.pw-row-hidden {
 		var chainIconSvg = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1.5px;margin-right:3px;flex-shrink:0;" aria-hidden="true"><path d="M6.6 9.4a3.2 3.2 0 0 0 4.5 0l2-2a3.2 3.2 0 0 0-4.5-4.5L7.5 4"/><path d="M9.4 6.6a3.2 3.2 0 0 0-4.5 0l-2 2a3.2 3.2 0 0 0 4.5 4.5L8.5 12"/></svg>';
 		if (o.chain_proxy === "1") {
 			var preObj = window._pwNodeByIdMap && window._pwNodeByIdMap[o.preproxy_node];
+			var preName = preObj ? (preObj.remarks || o.preproxy_node) : "";
 			chainHtml = preObj
-				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Preproxy Node%>: ' + escape_html(preObj.remarks || o.preproxy_node) + '">' + chainIconSvg + '<%:Preproxy%></span>')
+				? ('<span class="pw-chain-flow" title="<%:Chain Flow%>: ' + escape_html(preName) + ' ⇒ ' + remarks + '">' + chainIconSvg + '<span class="pw-chain-flow-name">' + escape_html(preName) + '</span><span>⇒</span></span>')
 				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Preproxy Missing%></span>';
 		} else if (o.chain_proxy === "2") {
 			var toObj = window._pwNodeByIdMap && window._pwNodeByIdMap[o.to_node];
+			var toName = toObj ? (toObj.remarks || o.to_node) : "";
 			chainHtml = toObj
-				? ('<span class="pw-proto-tag" style="opacity:0.82;font-weight:500;" title="<%:Landing Node%>: ' + escape_html(toObj.remarks || o.to_node) + '">' + chainIconSvg + '<%:Landing%></span>')
+				? ('<span class="pw-chain-flow is-landing" title="<%:Chain Flow%>: ' + remarks + ' ⇒ ' + escape_html(toName) + '">' + chainIconSvg + '<span>⇒</span><span class="pw-chain-flow-name">' + escape_html(toName) + '</span></span>')
 				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Landing Missing%></span>';
 		}
 		str += '<div class="pw-remark-main"><span class="pw-proto-tag">' + tagLabel + '<span class="pw-proto-sep">：</span></span>' + transHtml + chainHtml + '<span class="pw-node-name">' + remarks + '</span></div>';
@@ -2231,10 +2364,15 @@ tr.pw-row-hidden {
 			var default_group = null
 			window._pwRenderedGroups = {};
 
-			function buildGroupRowsHtml(group) {
+			var PW_NODE_CHUNK_SIZE = 80;
+			window._pwGroupMountCursor = {};
+
+			function buildGroupRowsHtml(group, startIdx, endIdx) {
 				var arr = group_nodes[group] || [];
+				var sIdx = (typeof startIdx === "number" && startIdx >= 0) ? startIdx : 0;
+				var eIdx = (typeof endIdx === "number" && endIdx <= arr.length) ? endIdx : arr.length;
 				var node_tr_html = "";
-				for (var i = 0; i < arr.length; i++) {
+				for (var i = sIdx; i < eIdx; i++) {
 					let o = arr[i];
 					let _port = o["port"] || o["hysteria_hop"] || o["hysteria2_hop"] || o["mieru_port_range"];
 					var innerHTML = node_template.innerHTML.replace(
@@ -2302,6 +2440,40 @@ tr.pw-row-hidden {
 					var row = rows[i];
 					var nid = (row.id || "").replace("cbi-<%=appname%>-", "");
 					if (!nid) continue;
+					var detRec = meta.detects && meta.detects[nid];
+					if (detRec) {
+						var tLink = row.querySelector("td.pw-tcping a.pw-lat-link");
+						if (tLink && tLink.dataset.busy !== "1" && (tLink.textContent.trim() === "<%:Test%>" || tLink.textContent.trim() === "---")) {
+							var detAge = Math.max(0, nowSec - (Number(detRec.ts) || 0));
+							var detMode = detRec.mode || "TCP";
+							if (detRec.udp_only || detRec.ping === -2) {
+								pwSetLatencyPill(tLink, "UDP · <%:URL Test%>", "is-mid");
+								tLink.dataset.udpDelegate = "1";
+								tLink.title = "<%:UDP/QUIC protocol (no TCP port); click to run real tunnel URL test%>";
+							} else if (Number(detRec.ping) > 0) {
+								var dms = Number(detRec.ping);
+								var fCeil = (detMode === "WS" || detMode === "TLS" || detMode === "QUIC" || detMode === "CORE") ? 220 : 100;
+								var mCeil = (detMode === "WS" || detMode === "TLS" || detMode === "QUIC" || detMode === "CORE") ? 450 : 200;
+								var dst = dms < fCeil ? "is-fast" : (dms < mCeil ? "is-mid" : "is-err");
+								pwSetLatencyPill(tLink, dms + " ms", dst);
+								tLink.title = detMode + " <%:handshake latency%> · <%:Click to retest%>";
+								if (detAge > 21600) tLink.style.opacity = "0.58";
+							} else if (detRec.ping === -1) {
+								pwSetLatencyPill(tLink, detRec.err || "<%:Timeout%>", "is-err");
+								if (detAge > 21600) tLink.style.opacity = "0.58";
+							}
+						}
+						if (typeof detRec.icmp === "number") {
+							var pLink = row.querySelector("td.pw-ping a.pw-lat-link");
+							if (pLink && pLink.dataset.busy !== "1" && pLink.textContent.trim() === "<%:Test%>") {
+								if (detRec.icmp > 0) {
+									pwSetLatencyPill(pLink, detRec.icmp + " ms", detRec.icmp < 100 ? "is-fast" : (detRec.icmp < 200 ? "is-mid" : "is-err"));
+								} else if (detRec.icmp === -1) {
+									pwSetLatencyPill(pLink, "<%:Timeout%>", "is-err");
+								}
+							}
+						}
+					}
 					var drec = meta.delays && meta.delays[nid];
 					if (drec) {
 						var uLink = row.querySelector("td.pw-urltest a.pw-lat-link");
@@ -2350,6 +2522,127 @@ tr.pw-row-hidden {
 					} else if (oldGeo) {
 						oldGeo.remove();
 					}
+					var ulRec = meta.unlocks && meta.unlocks[nid];
+					window.pwRenderRowUnlockBadges(row, ulRec);
+				}
+			};
+
+			window.pwRenderRowUnlockBadges = function(row, ulRec) {
+				if (!row) return;
+				var mainRow = row.querySelector(".pw-remark-main");
+				if (!mainRow) return;
+				var oldWrap = mainRow.querySelector(".pw-ul-badge-wrap");
+				if (!ulRec || !Array.isArray(ulRec.badges)) {
+					if (oldWrap) oldWrap.remove();
+					return;
+				}
+				if (!oldWrap) {
+					oldWrap = document.createElement("span");
+					oldWrap.className = "pw-ul-badge-wrap";
+					mainRow.appendChild(oldWrap);
+				}
+				if (ulRec.badges.length === 0) {
+					oldWrap.innerHTML = '<span class="pw-pill pw-pill-red" style="font-size:10px;padding:0 5px;" title="' + escape_html(ulRec.summary || "") + '">🎬 <%:Restricted%></span>';
+					return;
+				}
+				var tip = ulRec.summary || "";
+				oldWrap.innerHTML = ulRec.badges.map(function(b) {
+					var cls = (b.state === "partial") ? "pw-pill-amber" : "pw-pill-green";
+					return '<span class="pw-pill ' + cls + '" style="font-size:10px;padding:0 5.5px;cursor:help;" title="' + escape_html(tip) + '">' + escape_html(b.text) + '</span>';
+				}).join("");
+			};
+
+			window.pwProbeNodeUnlock = function(nodeId, btn) {
+				if (!nodeId || (btn && btn.disabled)) return;
+				var origVal = btn ? btn.value : "";
+				if (btn) {
+					btn.disabled = true;
+					btn.value = "⏳ ...";
+				}
+				XHR.get('<%=api.url("unlock_probe")%>', { node_id: nodeId, force: "1" }, function(x, res) {
+					if (btn) {
+						btn.disabled = false;
+						btn.value = origVal;
+					}
+					if (!x || x.status !== 200 || !res || !res.ok) {
+						if (window.pwToast) window.pwToast((res && res.message) || "<%:Unlock check failed%>", "warn");
+						return;
+					}
+					if (!window._pwNodeOverviewMeta) window._pwNodeOverviewMeta = { unlocks: {} };
+					if (!window._pwNodeOverviewMeta.unlocks) window._pwNodeOverviewMeta.unlocks = {};
+					var rec = { ts: res.ts, badges: res.badges || [], summary: res.summary || "" };
+					window._pwNodeOverviewMeta.unlocks[nodeId] = rec;
+					var row = document.getElementById("cbi-<%=appname%>-" + nodeId);
+					if (row) window.pwRenderRowUnlockBadges(row, rec);
+					if (window.pwToast) {
+						var unlockedCnt = (res.badges || []).length;
+						window.pwToast("🎬 " + (res.node_remark || nodeId) + ": " + (unlockedCnt > 0 ? ((res.badges || []).map(function(b){ return b.text; }).join(" · ")) : "<%:No platform unlocked / Timed out%>"), unlockedCnt > 0 ? "ok" : "warn");
+					}
+				});
+			};
+
+			function syncChunkFooterBar(group) {
+				var table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
+				if (!table || !table.parentElement) return;
+				var total = (group_nodes[group] || []).length;
+				var cur = window._pwGroupMountCursor[group] || 0;
+				var barId = "pw-chunk-bar-" + group;
+				var bar = document.getElementById(barId);
+				if (cur >= total) {
+					if (bar) bar.remove();
+					return;
+				}
+				var rem = total - cur;
+				var nextStep = Math.min(PW_NODE_CHUNK_SIZE, rem);
+				if (!bar) {
+					bar = document.createElement("div");
+					bar.id = barId;
+					bar.className = "pw-chunk-more-bar";
+					bar.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;padding:10px 12px;margin:6px 0 8px;border-radius:8px;border:1px dashed rgba(127,127,127,0.3);background:rgba(127,127,127,0.04);font-size:12.5px;";
+					table.insertAdjacentElement("afterend", bar);
+					if (window.IntersectionObserver) {
+						var io = new IntersectionObserver(function(entries) {
+							entries.forEach(function(ent) {
+								if (ent.isIntersecting) {
+									window.pwMountMoreGroupRows(group, PW_NODE_CHUNK_SIZE);
+								}
+							});
+						}, { rootMargin: "220px" });
+						io.observe(bar);
+					}
+				}
+				bar.innerHTML = '<span style="opacity:0.82;"><%:Showing%> <b>' + cur + '</b> / <b>' + total + '</b> <%:nodes%></span>'
+					+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" data-grp="' + escape_html(group) + '" onclick="window.pwMountMoreGroupRows(this.getAttribute(\'data-grp\'), ' + nextStep + ')">+ <%:Load%> ' + nextStep + '</button>'
+					+ '<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" data-grp="' + escape_html(group) + '" onclick="window.pwMountMoreGroupRows(this.getAttribute(\'data-grp\'), 999999)"><%:Show All%> (' + total + ')</button>';
+			}
+
+			window.pwMountMoreGroupRows = function(group, count) {
+				if (!group || !group_nodes[group]) return;
+				var arr = group_nodes[group];
+				var cur = window._pwGroupMountCursor[group] || 0;
+				if (cur >= arr.length) {
+					syncChunkFooterBar(group);
+					return;
+				}
+				var table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
+				if (!table) return;
+				var tbody = table.querySelector("tbody") || table;
+				var nextEnd = Math.min(arr.length, cur + (Number(count) || PW_NODE_CHUNK_SIZE));
+				tbody.insertAdjacentHTML("beforeend", buildGroupRowsHtml(group, cur, nextEnd));
+				window._pwGroupMountCursor[group] = nextEnd;
+				syncChunkFooterBar(group);
+				initSortableForTable(table);
+				get_now_use_node();
+				if (window.pwHydrateNodeMetaBadges) window.pwHydrateNodeMetaBadges(table);
+			};
+
+			window.pwEnsureActiveGroupFullyMounted = function() {
+				var vc = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
+				if (!vc || !vc.id) return;
+				var pfx = "container.<%=appname%>.nodes.";
+				if (vc.id.indexOf(pfx) === 0) {
+					var grp = vc.id.slice(pfx.length);
+					window.pwMountMoreGroupRows(grp, 999999);
 				}
 			};
 
@@ -2358,10 +2651,20 @@ tr.pw-row-hidden {
 				var table = document.getElementById("cbi-<%=appname%>-nodes-" + group + "-table");
 				if (!table) return;
 				var tbody = table.querySelector("tbody") || table;
-				tbody.insertAdjacentHTML("beforeend", buildGroupRowsHtml(group));
+				var arr = group_nodes[group];
+				var initEnd = (arr.length > PW_NODE_CHUNK_SIZE) ? PW_NODE_CHUNK_SIZE : arr.length;
+				tbody.insertAdjacentHTML("beforeend", buildGroupRowsHtml(group, 0, initEnd));
+				window._pwGroupMountCursor[group] = initEnd;
 				window._pwRenderedGroups[group] = true;
+				syncChunkFooterBar(group);
 				initSortableForTable(table);
 				if (window.pwNodeSort) pwNodeSort.enhanceAll();
+				var fInp = table.parentElement && table.parentElement.querySelector(".pw-filter input");
+				if (fInp && !fInp.dataset.chunkBound) {
+					fInp.dataset.chunkBound = "1";
+					fInp.addEventListener("focus", function() { window.pwMountMoreGroupRows(group, 999999); });
+					fInp.addEventListener("input", function() { window.pwMountMoreGroupRows(group, 999999); });
+				}
 				get_now_use_node();
 				if (window.pwHydrateNodeMetaBadges) window.pwHydrateNodeMetaBadges(table);
 				pingAllNodes(group);
@@ -2541,6 +2844,9 @@ tr.pw-row-hidden {
 
 	if (window.pwNodeMgrActiveTab === "list") {
 		window.pwEnsureNodeListLoaded();
+		if (typeof window.pwLoadNodeOverview === "function" && !window._pwNodeOverviewMeta) {
+			setTimeout(function() { window.pwLoadNodeOverview(false); }, 120);
+		}
 	}
 
 	document.addEventListener("DOMContentLoaded", function () {
@@ -2845,14 +3151,29 @@ tr.pw-row-hidden {
 			var hopSel = document.getElementById("pw_nqd_hop_node");
 			var opts = ['<option value="">-- <%:Please choose%> --</option>'];
 			var curHop = (obj.chain_proxy === "1") ? (obj.preproxy_node || "") : ((obj.chain_proxy === "2") ? (obj.to_node || "") : "");
+			var referencedAsHopBy = null;
+			Object.keys(window._pwNodeByIdMap || {}).forEach(function(oid) {
+				if (oid === nid) return;
+				var on = window._pwNodeByIdMap[oid];
+				if (!on) return;
+				var oref = (on.chain_proxy === "1") ? on.preproxy_node : ((on.chain_proxy === "2") ? on.to_node : "");
+				if (oref === nid) referencedAsHopBy = on.remarks || oid;
+			});
 			Object.keys(window._pwNodeByIdMap || {}).forEach(function(cid) {
 				if (cid === nid) return;
 				var cn = window._pwNodeByIdMap[cid];
 				if (!cn || String(cn.protocol || "").indexOf("_") === 0) return;
 				if (String(cn.type || "") !== coreType && cid !== curHop) return;
 				var gLbl = (cn.group && cn.group !== "") ? ("[" + cn.group + "] ") : "";
+				var cnHop = (cn.chain_proxy === "1") ? cn.preproxy_node : ((cn.chain_proxy === "2") ? cn.to_node : "");
+				var isBlocked = (cnHop && cnHop !== "") || (referencedAsHopBy !== null);
+				var suffixWarn = "";
+				if (cnHop === nid) suffixWarn = " (⚠ <%:Cycle%>)";
+				else if (cnHop) suffixWarn = " (⚠ <%:Already Chained%>)";
+				else if (referencedAsHopBy) suffixWarn = " (⚠ <%:Used as Hop%>)";
 				var selAttr = (cid === curHop) ? ' selected="selected"' : '';
-				opts.push('<option value="' + escape_html(cid) + '"' + selAttr + '>' + escape_html(gLbl + (cn.remarks || cid)) + '</option>');
+				var disAttr = (isBlocked && cid !== curHop) ? ' disabled="disabled"' : '';
+				opts.push('<option value="' + escape_html(cid) + '"' + selAttr + disAttr + '>' + escape_html(gLbl + (cn.remarks || cid) + suffixWarn) + '</option>');
 			});
 			hopSel.innerHTML = opts.join("");
 			var cmSel = document.getElementById("pw_nqd_chain_mode");

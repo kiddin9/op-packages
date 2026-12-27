@@ -54,11 +54,16 @@ NFTSET_WL_IP6="kwl_wl_ip6"
 NFTSET_NOFAKE_MAC="kwl_nofake_mac"
 NFTSET_NOFAKE_IP="kwl_nofake_ip"
 NFTSET_NOFAKE_IP6="kwl_nofake_ip6"
+NFTSET_GAME_MAC="kwl_game_mac"
+NFTSET_GAME_IP="kwl_game_ip"
+NFTSET_GAME_IP6="kwl_game_ip6"
 
-# ASCII code for KWL1.Use whatever,just not the same.
-# Keep the 0x00ff0000 field clear to avoid Tailscale connmark restoration.
-FWMARK="0x4b005731"
-TUN_FWMARK="0x4b005732"
+# Orthogonal Dual-End Bitmask FWMark (mask 0xff0000ff: high byte 0x4b 'K' + low byte 0x31/0x32).
+# Leaves bits 8..15 (0x0000ff00, mwan3 default 0x3f00) and bits 16..23 (0x00ff0000, Tailscale) 100% untouched.
+FWMARK="0x4b000031"
+TUN_FWMARK="0x4b000032"
+FWMARK_MASK="0xff0000ff"
+FWMARK_PRESERVE="0x00ffff00"
 CAPTURE_DIRECT_TS_FILE="/var/run/${CONFIG}_capture_direct.ts"
 CAPTURE_DIRECT_PID_FILE="/var/run/${CONFIG}_capture_direct.pid"
 CAPTURE_DIRECT_LEASE_SEC=60
@@ -119,7 +124,7 @@ REDIRECT() {
 	local _tun_m=$(get_cache_var "ACTIVE_TUN_MODE")
 	if [ -n "$_tun_m" ] && [ -n "$REDIR_PORT" ] && [ "$1" = "$REDIR_PORT" ]; then
 		if [ "$_tun_m" = "tun_full" ] || { [ "$_tun_m" = "tun_hybrid" ] && [ -n "$2" ]; }; then
-			echo "counter meta mark ${FWMARK} meta mark set ${TUN_FWMARK} accept"
+			echo "counter meta mark and ${FWMARK_MASK} == ${FWMARK} meta mark set meta mark and ${FWMARK_PRESERVE} or ${TUN_FWMARK} accept"
 			return
 		fi
 	fi
@@ -127,13 +132,13 @@ REDIRECT() {
 	[ -n "$1" ] && {
 		local s="$s to :$1"
 		[ "$2" = "TPROXY" ] && {
-			s="counter meta mark ${FWMARK} tproxy to :$1"
+			s="counter meta mark and ${FWMARK_MASK} == ${FWMARK} tproxy to :$1"
 		}
 		[ "$2" = "TPROXY4" ] && {
-			s="counter meta mark ${FWMARK} tproxy ip to :$1"
+			s="counter meta mark and ${FWMARK_MASK} == ${FWMARK} tproxy ip to :$1"
 		}
 		[ "$2" = "TPROXY6" ] && {
-			s="counter meta mark ${FWMARK} tproxy ip6 to :$1"
+			s="counter meta mark and ${FWMARK_MASK} == ${FWMARK} tproxy ip6 to :$1"
 		}
 	}
 	echo $s
@@ -153,6 +158,9 @@ gen_nft_tables() {
 		}
 		chain nat_output {
 			type nat hook output priority -1; policy accept;
+		}
+		chain input {
+			type filter hook input priority filter - 1; policy accept;
 		}
 	}
 	EOF
@@ -214,7 +222,7 @@ gen_nftset() {
 get_jump_nft() {
 	case "$1" in
 	direct)
-		echo "mark != ${FWMARK} counter return"
+		echo "meta mark and ${FWMARK_MASK} != ${FWMARK} counter return"
 		;;
 	proxy)
 		if [ -n "$2" ] && [ -n "$(echo $2 | grep "^counter")" ]; then
@@ -254,6 +262,12 @@ setup_lan_acl_chains() {
 	gen_nftset $NFTSET_NOFAKE_IP6 ipv6_addr 0
 	nft "flush set $NFTABLE_NAME $NFTSET_NOFAKE_IP6" 2>/dev/null
 
+	gen_mac_nftset $NFTSET_GAME_MAC
+	gen_nftset $NFTSET_GAME_IP ipv4_addr 0
+	nft "flush set $NFTABLE_NAME $NFTSET_GAME_IP" 2>/dev/null
+	gen_nftset $NFTSET_GAME_IP6 ipv6_addr 0
+	nft "flush set $NFTABLE_NAME $NFTSET_GAME_IP6" 2>/dev/null
+
 	nft "add chain $NFTABLE_NAME KWL_LAN_ACL_NAT"
 	nft "flush chain $NFTABLE_NAME KWL_LAN_ACL_NAT"
 	nft "add chain $NFTABLE_NAME KWL_LAN_ACL_MANGLE"
@@ -264,22 +278,54 @@ setup_lan_acl_chains() {
 	nft "add rule $NFTABLE_NAME KWL_LAN_ACL_MANGLE ct direction reply counter return"
 	nft "add rule $NFTABLE_NAME KWL_LAN_ACL_NAT ct direction reply counter return"
 
+	# 0. Optional LAN Ingress Interface Whitelist (e.g., br-lan only; isolates Guest Wi-Fi / IPTV / IoT VLANs in kernel)
+	local raw_lan_ifaces=$(config_n_get @global[0] lan_ifaces "")
+	if [ -n "$raw_lan_ifaces" ]; then
+		local iface_tok iface_nft_set="" iface_log_list=""
+		for iface_tok in $(printf '%s' "$raw_lan_ifaces" | tr ',;' '  '); do
+			case "$iface_tok" in
+				""|*[!A-Za-z0-9_.:@-]*) continue ;;
+			esac
+			if [ -z "$iface_nft_set" ]; then
+				iface_nft_set="\"${iface_tok}\""
+				iface_log_list="${iface_tok}"
+			else
+				iface_nft_set="${iface_nft_set}, \"${iface_tok}\""
+				iface_log_list="${iface_log_list}, ${iface_tok}"
+			fi
+		done
+		if [ -n "$iface_nft_set" ]; then
+			nft "add rule $NFTABLE_NAME KWL_LAN_ACL_NAT iifname != \"lo\" iifname != { ${iface_nft_set} } counter accept comment \"LAN_IFACE_SCOPE\""
+			nft "add rule $NFTABLE_NAME KWL_LAN_ACL_MANGLE iifname != \"lo\" iifname != { ${iface_nft_set} } counter accept comment \"LAN_IFACE_SCOPE\""
+			echolog "  - 设备访问控制：仅接管指定局域网接口 [${iface_log_list}]（其余网桥/访客/IPTV 接口内核直通）"
+		fi
+	fi
+
 	local lan_mode=$(config_n_get @global[0] lan_access_mode "default")
 	local bypass_macs="" bypass_ip4s="" bypass_ip6s=""
 	local wl_macs="" wl_ip4s="" wl_ip6s=""
 	local nf_macs="" nf_ip4s="" nf_ip6s=""
+	local game_macs="" game_ip4s="" game_ip6s=""
+	local port_exempt_sids=""
 	local has_b_mac=0 has_b_ip4=0 has_b_ip6=0
 	local has_w_mac=0 has_w_ip4=0 has_w_ip6=0
 	local has_nf_mac=0 has_nf_ip4=0 has_nf_ip6=0
-	local port_exempt_sids=""
+	local has_g_mac=0 has_g_ip4=0 has_g_ip6=0
+	local lan_mode=$(config_n_get @global[0] lan_access_mode "default")
 
-	local sid src pol en nf
+	local sid src pol en nf gm
 	for sid in $(uci -q show "${CONFIG}" | sed -n 's/^'"${CONFIG}"'\.\([^.=]*\)=lan_acl$/\1/p'); do
 		en=$(config_n_get "$sid" enabled "1")
 		[ "$en" = "1" ] || continue
 		src=$(config_n_get "$sid" source "")
 		pol=$(config_n_get "$sid" policy "bypass")
-		nf=$(config_n_get "$sid" no_fakeip "0")
+		gm=$(config_n_get "$sid" game_mode "0")
+		[ "$pol" = "game_mode" ] && gm="1"
+		if [ "$gm" = "1" ]; then
+			nf=$(config_n_get "$sid" no_fakeip "1")
+		else
+			nf=$(config_n_get "$sid" no_fakeip "0")
+		fi
 		[ -n "$src" ] || continue
 		local stype=""
 		if echo "$src" | grep -qE '^([A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}$'; then
@@ -295,6 +341,17 @@ setup_lan_acl_chains() {
 			if [ "$stype" = "mac" ]; then bypass_macs="$bypass_macs $src"; has_b_mac=1
 			elif [ "$stype" = "ip4" ]; then bypass_ip4s="$bypass_ip4s $src"; has_b_ip4=1
 			else bypass_ip6s="$bypass_ip6s $src"; has_b_ip6=1; fi
+		elif [ "$pol" = "game_mode" ] || [ "$gm" = "1" ]; then
+			if [ "$stype" = "mac" ]; then
+				game_macs="$game_macs $src"; has_g_mac=1
+				wl_macs="$wl_macs $src"; has_w_mac=1
+			elif [ "$stype" = "ip4" ]; then
+				game_ip4s="$game_ip4s $src"; has_g_ip4=1
+				wl_ip4s="$wl_ip4s $src"; has_w_ip4=1
+			else
+				game_ip6s="$game_ip6s $src"; has_g_ip6=1
+				wl_ip6s="$wl_ip6s $src"; has_w_ip6=1
+			fi
 		elif [ "$pol" = "whitelist" ]; then
 			if [ "$stype" = "mac" ]; then wl_macs="$wl_macs $src"; has_w_mac=1
 			elif [ "$stype" = "ip4" ]; then wl_ip4s="$wl_ip4s $src"; has_w_ip4=1
@@ -323,6 +380,13 @@ setup_lan_acl_chains() {
 	[ "$has_nf_mac" = "1" ] && printf '%s\n' $nf_macs | insert_nftset $NFTSET_NOFAKE_MAC
 	[ "$has_nf_ip4" = "1" ] && printf '%s\n' $nf_ip4s | insert_nftset $NFTSET_NOFAKE_IP
 	[ "$has_nf_ip6" = "1" ] && printf '%s\n' $nf_ip6s | insert_nftset $NFTSET_NOFAKE_IP6
+
+	[ "$has_g_mac" = "1" ] && printf '%s\n' $game_macs | insert_nftset $NFTSET_GAME_MAC
+	[ "$has_g_ip4" = "1" ] && printf '%s\n' $game_ip4s | insert_nftset $NFTSET_GAME_IP
+	[ "$has_g_ip6" = "1" ] && printf '%s\n' $game_ip6s | insert_nftset $NFTSET_GAME_IP6
+	if [ "$has_g_mac" = "1" ] || [ "$has_g_ip4" = "1" ] || [ "$has_g_ip6" = "1" ]; then
+		echolog "  - 设备访问控制：游戏主机满端口加速集合已加载（非大陆 1:65535 全端口透明转发）"
+	fi
 
 	# 1. Explicit kernel direct bypass sets always win first
 	if [ "$has_b_mac" = "1" ]; then
@@ -414,31 +478,272 @@ reload_lan_acl() {
 	sync_capture_direct_state
 }
 
+DEFAULT_LOCAL_BYPASS_SVCS="tailscale zerotier netbird qbittorrent aria2 transmission"
+
+setup_local_bypass_chain() {
+	nft "add chain $NFTABLE_NAME KWL_LOCAL_BYPASS" 2>/dev/null || return 0
+	nft "flush chain $NFTABLE_NAME KWL_LOCAL_BYPASS" 2>/dev/null || true
+
+	local raw_svcs="$(config_n_get @global[0] local_bypass_svcs "")"
+	local eff_svcs=""
+	if [ -z "$raw_svcs" ]; then
+		eff_svcs="$DEFAULT_LOCAL_BYPASS_SVCS"
+	elif [ "$raw_svcs" != "none" ]; then
+		eff_svcs="$raw_svcs"
+	fi
+
+	# 1. Core OpenWrt system infrastructure UIDs/GIDs (prevents DNS/NTP/ubus self-proxy deadlocks)
+	local cand_users="dnsmasq ntp ubus logd"
+	local cand_groups="dnsmasq ntp ubus logd"
+	local svc
+	for svc in $eff_svcs; do
+		case "$svc" in
+			aria2|transmission|qbittorrent|adguardhome|mosdns|smartdns|alist|openlist|syncthing|frpc|cloudflared)
+				cand_users="$cand_users $svc"
+				cand_groups="$cand_groups $svc"
+				;;
+			dockerd)
+				cand_groups="$cand_groups docker"
+				;;
+		esac
+	done
+
+	local valid_uids="" valid_gids="" u g
+	if [ -r /etc/passwd ]; then
+		for u in $cand_users; do
+			if grep -q "^${u}:" /etc/passwd 2>/dev/null; then
+				case " $valid_uids " in *" $u "*) ;; *) valid_uids="${valid_uids}${valid_uids:+, }\"${u}\"" ;; esac
+			fi
+		done
+	fi
+	if [ -r /etc/group ]; then
+		for g in $cand_groups; do
+			if grep -q "^${g}:" /etc/group 2>/dev/null; then
+				case " $valid_gids " in *" $g "*) ;; *) valid_gids="${valid_gids}${valid_gids:+, }\"${g}\"" ;; esac
+			fi
+		done
+	fi
+
+	[ -n "$valid_uids" ] && nft "add rule $NFTABLE_NAME KWL_LOCAL_BYPASS meta skuid { ${valid_uids} } counter return comment \"LOCAL_BYPASS_UID\"" 2>/dev/null || true
+	[ -n "$valid_gids" ] && nft "add rule $NFTABLE_NAME KWL_LOCAL_BYPASS meta skgid { ${valid_gids} } counter return comment \"LOCAL_BYPASS_GID\"" 2>/dev/null || true
+
+	# 2. Procd cgroupv2 service socket matching (pre-validated via live directory & nft -c dry-run so missing kernel support never errors)
+	local cg_root="/sys/fs/cgroup"
+	if [ -d "${cg_root}/services" ] && ! mount 2>/dev/null | grep -q -w "^cgroup"; then
+		local cg_matched=""
+		for svc in sysntpd dnsmasq $eff_svcs; do
+			echo "$svc" | grep -qE '^[A-Za-z0-9_.-]+$' || continue
+			case " $cg_matched " in *" $svc "*) continue ;; esac
+			if [ -d "${cg_root}/services/${svc}" ]; then
+				if nft -c "add rule $NFTABLE_NAME KWL_LOCAL_BYPASS socket cgroupv2 level 2 \"services/${svc}\" counter return" >/dev/null 2>&1; then
+					nft "add rule $NFTABLE_NAME KWL_LOCAL_BYPASS socket cgroupv2 level 2 \"services/${svc}\" counter return comment \"LOCAL_CG_${svc}\"" 2>/dev/null && cg_matched="$cg_matched $svc"
+				fi
+			fi
+		done
+		[ -n "$cg_matched" ] && echolog "  - 本机进程免劫持 (cgroupv2)：已自动直连旁路 [${cg_matched# }]"
+	fi
+	return 0
+}
+
+setup_input_guard_chain() {
+	nft "add chain $NFTABLE_NAME input { type filter hook input priority filter - 1; policy accept; }" 2>/dev/null
+	nft "add chain $NFTABLE_NAME KWL_INPUT_GUARD" 2>/dev/null
+	nft "flush chain $NFTABLE_NAME KWL_INPUT_GUARD" 2>/dev/null
+
+	local intranet_only=$(config_n_get @global[0] intranet_allowed 1)
+	[ "$intranet_only" = "1" ] || return 0
+
+	local p_list=""
+	local cand p
+	for cand in "$REDIR_PORT" "$DNS_REDIRECT_PORT" "$(get_cache_var "REALIP_DNS_PORT")" "$(get_cache_var "ACL_default_dns_port")" "$(get_cache_var "CLASH_API_PORT")" "$(get_cache_var "FAILOVER_PORT")"; do
+		case "$cand" in
+			''|*[!0-9]*|0|53) ;;
+			*)
+				if [ "$cand" -ge 1 ] && [ "$cand" -le 65535 ]; then
+					case ",$p_list," in *,"$cand",*) ;; *) p_list="${p_list}${p_list:+, }${cand}" ;; esac
+				fi
+				;;
+		esac
+	done
+
+	if [ "$(config_n_get @global[0] socks_enabled 0)" = "1" ]; then
+		local sk_ids=$(uci -q show "${CONFIG}" 2>/dev/null | sed -n "s/^${CONFIG}\.\([^.=]*\)=socks$/\1/p")
+		local sid sp hp
+		for sid in $sk_ids; do
+			[ "$(config_n_get "$sid" enabled 0)" = "1" ] || continue
+			for p in "$(config_n_get "$sid" port "")" "$(config_n_get "$sid" http_port "")"; do
+				case "$p" in
+					''|*[!0-9]*|0|53) ;;
+					*)
+						if [ "$p" -ge 1 ] && [ "$p" -le 65535 ]; then
+							case ",$p_list," in *,"$p",*) ;; *) p_list="${p_list}${p_list:+, }${p}" ;; esac
+						fi
+						;;
+				esac
+			done
+		done
+	fi
+
+	[ -n "$p_list" ] || return 0
+
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD iif \"lo\" counter return"
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD iifname \"kwl-tun\" counter return"
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD ct state { established, related } counter return"
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD meta nfproto ipv4 ip saddr @$NFTSET_LOCAL counter return"
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD meta nfproto ipv4 ip saddr @$NFTSET_LAN counter return"
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD meta nfproto ipv4 ip saddr { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16 } counter return"
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD meta nfproto ipv6 ip6 saddr @$NFTSET_LOCAL6 counter return" 2>/dev/null || true
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD meta nfproto ipv6 ip6 saddr @$NFTSET_LAN6 counter return" 2>/dev/null || true
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD meta nfproto ipv6 ip6 saddr { ::1/128, fe80::/10, fc00::/7 } counter return"
+	nft "add rule $NFTABLE_NAME KWL_INPUT_GUARD meta l4proto { tcp, udp } th dport { ${p_list} } counter reject comment \"KWL_INPUT_GUARD\""
+	echolog "  - 入站安全护盾：客户端本地代理与控制端口 [${p_list}] 已限制仅允许内网/本机访问"
+}
+
+reload_input_guard() {
+	nft list table "$NFTABLE_NAME" >/dev/null 2>&1 || return 0
+	setup_input_guard_chain
+	if ! nft list chain "$NFTABLE_NAME" input 2>/dev/null | grep -q "KWL_INPUT_GUARD"; then
+		nft "insert rule $NFTABLE_NAME input counter jump KWL_INPUT_GUARD comment \"KWL_INPUT_GUARD\""
+	fi
+	[ -d "$TMP_PATH" ] && gen_include 2>/dev/null || true
+	return 0
+}
+
+setup_bypass_gateway_chain() {
+	local bgw=$(config_n_get @global[0] bypass_gateway_compatible 0)
+	if [ "$bgw" != "1" ]; then
+		nft "flush chain $NFTABLE_NAME KWL_SRCNAT" 2>/dev/null || true
+		nft "flush chain $NFTABLE_NAME srcnat" 2>/dev/null || true
+		return 0
+	fi
+
+	nft "add chain $NFTABLE_NAME srcnat { type nat hook postrouting priority srcnat - 1; policy accept; }" 2>/dev/null
+	nft "flush chain $NFTABLE_NAME srcnat" 2>/dev/null
+	nft "add chain $NFTABLE_NAME KWL_SRCNAT" 2>/dev/null
+	nft "flush chain $NFTABLE_NAME KWL_SRCNAT" 2>/dev/null
+
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT oif \"lo\" counter return"
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT oifname \"kwl-tun\" counter return"
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT meta skgid $DIRECT_GID counter return"
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT meta mark and ${FWMARK_MASK} == ${FWMARK} counter return"
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT meta mark and ${FWMARK_MASK} == ${TUN_FWMARK} counter return"
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT ct direction reply counter return"
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT meta nfproto ipv4 ip daddr @$NFTSET_LOCAL counter return"
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT meta nfproto ipv6 ip6 daddr @$NFTSET_LOCAL6 counter return" 2>/dev/null || true
+	nft "add rule $NFTABLE_NAME KWL_SRCNAT meta nfproto ipv4 fib saddr type != local counter masquerade comment \"KWL_BYPASS_GW\""
+	if [ "$(config_n_get @global_forwarding[0] ipv6_tproxy 0)" = "1" ] || [ "$PROXY_IPV6" = "1" ]; then
+		nft "add rule $NFTABLE_NAME KWL_SRCNAT meta nfproto ipv6 fib saddr type != local counter masquerade comment \"KWL_BYPASS_GW6\"" 2>/dev/null || true
+	fi
+	nft "add rule $NFTABLE_NAME srcnat counter jump KWL_SRCNAT comment \"KWL_SRCNAT\""
+	echolog "  - 旁路由非对称路由兼容：已启用直连转发回程源地址伪装 (KWL_SRCNAT)"
+}
+
+reload_side_router() {
+	nft list table "$NFTABLE_NAME" >/dev/null 2>&1 || return 0
+	setup_bypass_gateway_chain
+	[ -d "$TMP_PATH" ] && gen_include 2>/dev/null || true
+	return 0
+}
+
+reload_local_bypass() {
+	nft list table "$NFTABLE_NAME" >/dev/null 2>&1 || return 0
+	setup_local_bypass_chain
+	[ -d "$TMP_PATH" ] && gen_include 2>/dev/null || true
+}
+
+normalize_dscp_set() {
+	local raw="$1" tok num out="" seen=" "
+	[ -n "$raw" ] && [ "$raw" != "disable" ] || { echo ""; return 0; }
+	for tok in $(printf '%s' "$raw" | tr ',;|' '   '); do
+		num=""
+		case "$(printf '%s' "$tok" | tr 'a-z' 'A-Z')" in
+			CS0|BE|DF) num=0 ;;
+			LE) num=1 ;;
+			CS1) num=8 ;;
+			AF11) num=10 ;; AF12) num=12 ;; AF13) num=14 ;;
+			CS2) num=16 ;; AF21) num=18 ;; AF22) num=20 ;; AF23) num=22 ;;
+			CS3) num=24 ;; AF31) num=26 ;; AF32) num=28 ;; AF33) num=30 ;;
+			CS4) num=32 ;; AF41) num=34 ;; AF42) num=36 ;; AF43) num=38 ;;
+			CS5) num=40 ;; EF) num=46 ;; CS6) num=48 ;; CS7) num=56 ;;
+			[0-9]|[0-9][0-9])
+				if [ "$tok" -ge 0 ] && [ "$tok" -le 63 ] 2>/dev/null; then
+					num="$tok"
+				fi
+				;;
+		esac
+		if [ -n "$num" ]; then
+			case "$seen" in
+				*" $num "*) ;;
+				*)
+					seen="${seen}${num} "
+					out="${out}${out:+, }${num}"
+					;;
+			esac
+		fi
+	done
+	echo "$out"
+}
+
+emit_dscp_fwmark_bypass() {
+	local chain="$1" af="$2" fip_guard="$3"
+	local dscp_set="$(normalize_dscp_set "$BYPASS_DSCP")"
+	if [ -n "$dscp_set" ]; then
+		if [ "$af" = "ip6" ]; then
+			if [ "$fip_guard" = "1" ]; then
+				nft "add rule $NFTABLE_NAME $chain ip6 daddr != $FAKE_IP_6 ip6 dscp { ${dscp_set} } counter return comment \"BYPASS_DSCP\""
+			else
+				nft "add rule $NFTABLE_NAME $chain ip6 dscp { ${dscp_set} } counter return comment \"BYPASS_DSCP\""
+			fi
+		else
+			if [ "$fip_guard" = "1" ]; then
+				nft "add rule $NFTABLE_NAME $chain ip daddr != $FAKE_IP ip dscp { ${dscp_set} } counter return comment \"BYPASS_DSCP\""
+			else
+				nft "add rule $NFTABLE_NAME $chain ip dscp { ${dscp_set} } counter return comment \"BYPASS_DSCP\""
+			fi
+		fi
+	fi
+	if [ -n "$BYPASS_FWMARK" ] && [ "$BYPASS_FWMARK" != "disable" ]; then
+		local tok m_val m_mask
+		for tok in $(printf '%s' "$BYPASS_FWMARK" | tr ',;' '  '); do
+			m_val="${tok%%/*}"
+			if [ "$m_val" != "$tok" ]; then
+				m_mask="${tok#*/}"
+			else
+				m_mask="0xffffffff"
+			fi
+			if echo "$m_val" | grep -qE '^(0x[0-9A-Fa-f]+|[0-9]+)$' && echo "$m_mask" | grep -qE '^(0x[0-9A-Fa-f]+|[0-9]+)$'; then
+				nft "add rule $NFTABLE_NAME $chain meta mark and ${m_mask} == ${m_val} counter return comment \"BYPASS_FWMARK\""
+			fi
+		done
+	fi
+}
+
+
 populate_direct_bypass_chains() {
 	nft list table "$NFTABLE_NAME" >/dev/null 2>&1 || return 0
 	if [ "$(get_cache_var "CAPTURE_HAS_WHITE4")" = "1" ]; then
 		nft "add chain $NFTABLE_NAME KWL_BYPASS_WHITE" 2>/dev/null
 		nft "flush chain $NFTABLE_NAME KWL_BYPASS_WHITE" 2>/dev/null
-		nft "add rule $NFTABLE_NAME KWL_BYPASS_WHITE iif != \"lo\" mark != ${FWMARK} ip daddr @${NFTSET_WHITE} counter accept"
-		nft "add rule $NFTABLE_NAME KWL_BYPASS_WHITE iif != \"lo\" mark != ${FWMARK} ip daddr @${NFTSET_WHITE_STATIC} counter accept"
+		nft "add rule $NFTABLE_NAME KWL_BYPASS_WHITE iif != \"lo\" meta mark and ${FWMARK_MASK} != ${FWMARK} ip daddr @${NFTSET_WHITE} counter accept"
+		nft "add rule $NFTABLE_NAME KWL_BYPASS_WHITE iif != \"lo\" meta mark and ${FWMARK_MASK} != ${FWMARK} ip daddr @${NFTSET_WHITE_STATIC} counter accept"
 	fi
 	if [ "$(get_cache_var "CAPTURE_HAS_CHN4")" = "1" ]; then
 		nft "add chain $NFTABLE_NAME KWL_BYPASS_CHN" 2>/dev/null
 		nft "flush chain $NFTABLE_NAME KWL_BYPASS_CHN" 2>/dev/null
-		nft "add rule $NFTABLE_NAME KWL_BYPASS_CHN iif != \"lo\" mark != ${FWMARK} ip daddr @${NFTSET_CHN} counter accept"
-		nft "add rule $NFTABLE_NAME KWL_BYPASS_CHN iif != \"lo\" mark != ${FWMARK} ip daddr @${NFTSET_CHN_STATIC} counter accept"
+		nft "add rule $NFTABLE_NAME KWL_BYPASS_CHN iif != \"lo\" meta mark and ${FWMARK_MASK} != ${FWMARK} ip daddr @${NFTSET_CHN} counter accept"
+		nft "add rule $NFTABLE_NAME KWL_BYPASS_CHN iif != \"lo\" meta mark and ${FWMARK_MASK} != ${FWMARK} ip daddr @${NFTSET_CHN_STATIC} counter accept"
 	fi
 	if [ "$(get_cache_var "CAPTURE_HAS_WHITE6")" = "1" ]; then
 		nft "add chain $NFTABLE_NAME KWL_BYPASS_WHITE6" 2>/dev/null
 		nft "flush chain $NFTABLE_NAME KWL_BYPASS_WHITE6" 2>/dev/null
-		nft "add rule $NFTABLE_NAME KWL_BYPASS_WHITE6 iif != \"lo\" mark != ${FWMARK} ip6 daddr @${NFTSET_WHITE6} counter accept"
-		nft "add rule $NFTABLE_NAME KWL_BYPASS_WHITE6 iif != \"lo\" mark != ${FWMARK} ip6 daddr @${NFTSET_WHITE6_STATIC} counter accept"
+		nft "add rule $NFTABLE_NAME KWL_BYPASS_WHITE6 iif != \"lo\" meta mark and ${FWMARK_MASK} != ${FWMARK} ip6 daddr @${NFTSET_WHITE6} counter accept"
+		nft "add rule $NFTABLE_NAME KWL_BYPASS_WHITE6 iif != \"lo\" meta mark and ${FWMARK_MASK} != ${FWMARK} ip6 daddr @${NFTSET_WHITE6_STATIC} counter accept"
 	fi
 	if [ "$(get_cache_var "CAPTURE_HAS_CHN6")" = "1" ]; then
 		nft "add chain $NFTABLE_NAME KWL_BYPASS_CHN6" 2>/dev/null
 		nft "flush chain $NFTABLE_NAME KWL_BYPASS_CHN6" 2>/dev/null
-		nft "add rule $NFTABLE_NAME KWL_BYPASS_CHN6 iif != \"lo\" mark != ${FWMARK} ip6 daddr @${NFTSET_CHN6} counter accept"
-		nft "add rule $NFTABLE_NAME KWL_BYPASS_CHN6 iif != \"lo\" mark != ${FWMARK} ip6 daddr @${NFTSET_CHN6_STATIC} counter accept"
+		nft "add rule $NFTABLE_NAME KWL_BYPASS_CHN6 iif != \"lo\" meta mark and ${FWMARK_MASK} != ${FWMARK} ip6 daddr @${NFTSET_CHN6} counter accept"
+		nft "add rule $NFTABLE_NAME KWL_BYPASS_CHN6 iif != \"lo\" meta mark and ${FWMARK_MASK} != ${FWMARK} ip6 daddr @${NFTSET_CHN6_STATIC} counter accept"
 	fi
 	if [ "$(get_cache_var "CAPTURE_HAS_V6_GUARD")" = "1" ]; then
 		nft "add chain $NFTABLE_NAME KWL_BYPASS_V6_GUARD" 2>/dev/null
@@ -527,27 +832,38 @@ load_acl() {
 		msg="【默认】，"
 		local _cl_tcp_no_redir="$TCP_NO_REDIR_PORTS"
 		local _cl_udp_no_redir="$UDP_NO_REDIR_PORTS"
+		local _global_udp_only_game=0
 		[ "$TCP_REDIR_PORTS" = "disable" ] && _cl_tcp_no_redir="1:65535"
 		[ "$UDP_REDIR_PORTS" = "disable" ] && _cl_udp_no_redir="1:65535"
 
 		[ "$_cl_tcp_no_redir" != "disable" ] && {
-			nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
-			[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
-			nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
 			if ! has_1_65535 "$_cl_tcp_no_redir"; then
-				echolog "     - ${msg}不代理 TCP 端口[${_cl_tcp_no_redir}]"
+				nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp ether saddr != @$NFTSET_GAME_MAC ip6 saddr != @$NFTSET_GAME_IP6 $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+				echolog "     - ${msg}不代理 TCP 端口[${_cl_tcp_no_redir}]（游戏主机加速集合自动豁免）"
 			else
+				nft "add rule $NFTABLE_NAME $nft_prerouting_chain ip protocol tcp $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+				[ -z "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip protocol tcp $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp $(factor $_cl_tcp_no_redir "tcp dport") counter return comment \"默认\""
 				unset TCP_PROXY_MODE
 				echolog "     - ${msg}不代理所有 TCP 端口"
 			fi
 		}
 
 		[ "$_cl_udp_no_redir" != "disable" ] && {
-			nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
-			nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
 			if ! has_1_65535 "$_cl_udp_no_redir"; then
-				echolog "     - ${msg}不代理 UDP 端口[${_cl_udp_no_redir}]"
+				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp ether saddr != @$NFTSET_GAME_MAC ip6 saddr != @$NFTSET_GAME_IP6 $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
+				echolog "     - ${msg}不代理 UDP 端口[${_cl_udp_no_redir}]（游戏主机加速集合自动豁免）"
+			elif [ -n "${UDP_PROXY_MODE}" ] && [ "${UDP_PROXY_MODE}" != "disable" ]; then
+				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp ether saddr != @$NFTSET_GAME_MAC ip saddr != @$NFTSET_GAME_IP counter return comment \"默认\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp ether saddr != @$NFTSET_GAME_MAC ip6 saddr != @$NFTSET_GAME_IP6 counter return comment \"默认\""
+				_global_udp_only_game=1
+				echolog "     - ${msg}全局常规设备不代理 UDP（仅游戏主机加速设备启用 1:65535 UDP）"
 			else
+				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
+				nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(factor $_cl_udp_no_redir "udp dport") counter return comment \"默认\""
 				unset UDP_PROXY_MODE
 				echolog "     - ${msg}不代理所有 UDP 端口"
 			fi
@@ -728,6 +1044,26 @@ load_acl() {
 						nft_rule_dual "$nft_chain" "ip protocol tcp $(factor $_def_set_ports "tcp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${CHN_LIST} "${nft_j}") comment \"默认\""
 					fi
 				fi
+				if [ "${TCP_PROXY_MODE}" != "disable" ]; then
+					nft "add chain $NFTABLE_NAME KWL_GAME_TCP" 2>/dev/null
+					nft "flush chain $NFTABLE_NAME KWL_GAME_TCP" 2>/dev/null
+					nft "add rule $NFTABLE_NAME KWL_GAME_TCP ip protocol tcp tcp dport 53 counter return"
+					if [ "${SIMPLE_KERNEL_BYPASS}" != "1" ]; then
+						[ "${USE_DIRECT_LIST}" = "1" ] && nft_rule_dual "KWL_GAME_TCP" "ip protocol tcp ip daddr" "$NFTSET_WHITE" "counter return"
+						if [ "${CHN_LIST}" = "direct" ]; then
+							if [ "$_cap_sup" = "1" ]; then
+								set_cache_var "CAPTURE_HAS_CHN4" "1"
+								nft "add chain $NFTABLE_NAME KWL_BYPASS_CHN" 2>/dev/null
+								nft "add rule $NFTABLE_NAME KWL_GAME_TCP ip protocol tcp counter jump KWL_BYPASS_CHN"
+							else
+								nft_rule_dual "KWL_GAME_TCP" "ip protocol tcp ip daddr" "$NFTSET_CHN" "$(get_jump_nft direct "${nft_j}")"
+							fi
+						fi
+					fi
+					nft "add rule $NFTABLE_NAME KWL_GAME_TCP ip protocol tcp ${nft_j} comment \"游戏主机满端口\""
+					nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ether saddr @$NFTSET_GAME_MAC counter jump KWL_GAME_TCP comment \"游戏主机满端口\""
+					nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp ip saddr @$NFTSET_GAME_IP counter jump KWL_GAME_TCP comment \"游戏主机满端口\""
+				fi
 				[ "${TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(factor $_def_all_ports "tcp dport") ${nft_j} comment \"默认\""
 				[ -n "${is_tproxy}" ] && nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp $(REDIRECT $REDIR_PORT TPROXY4) comment \"默认\""
 				nft "add rule $NFTABLE_NAME $nft_chain ip protocol tcp counter return comment \"默认\""
@@ -744,6 +1080,23 @@ load_acl() {
 						nft_rule_dual "KWL_MANGLE_V6" "meta l4proto tcp $(factor $_def_set_ports "tcp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${CHN_LIST} "counter jump KWL_RULE") comment \"默认\""
 					fi
 					[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "KWL_MANGLE_V6" "meta l4proto tcp $(factor $_def_set_ports "tcp dport") ip6 daddr" "$NFTSET_SHUNT6" "counter jump KWL_RULE comment \"默认\""
+					if [ "${TCP_PROXY_MODE}" != "disable" ]; then
+						nft "add chain $NFTABLE_NAME KWL_GAME_TCP6" 2>/dev/null
+						nft "flush chain $NFTABLE_NAME KWL_GAME_TCP6" 2>/dev/null
+						nft "add rule $NFTABLE_NAME KWL_GAME_TCP6 meta l4proto tcp tcp dport 53 counter return"
+						if [ "${CHN_LIST}" = "direct" ]; then
+							if [ "$_cap_sup" = "1" ]; then
+								set_cache_var "CAPTURE_HAS_CHN6" "1"
+								nft "add chain $NFTABLE_NAME KWL_BYPASS_CHN6" 2>/dev/null
+								nft "add rule $NFTABLE_NAME KWL_GAME_TCP6 meta l4proto tcp counter jump KWL_BYPASS_CHN6"
+							else
+								nft_rule_dual "KWL_GAME_TCP6" "meta l4proto tcp ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft direct "counter jump KWL_RULE")"
+							fi
+						fi
+						nft "add rule $NFTABLE_NAME KWL_GAME_TCP6 meta l4proto tcp counter jump KWL_RULE comment \"游戏主机满端口\""
+						nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp ether saddr @$NFTSET_GAME_MAC counter jump KWL_GAME_TCP6 comment \"游戏主机满端口\""
+						nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp ip6 saddr @$NFTSET_GAME_IP6 counter jump KWL_GAME_TCP6 comment \"游戏主机满端口\""
+					fi
 					[ "${TCP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp $(factor $_def_all_ports "tcp dport") counter jump KWL_RULE comment \"默认\""
 					nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp $(REDIRECT $REDIR_PORT TPROXY6) comment \"默认\""
 					nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp counter return comment \"默认\""
@@ -797,23 +1150,59 @@ load_acl() {
 				fi
 				[ "$webrtc_guard_active" = "1" ] && { [ "${UDP_PROXY_MODE}" = "disable" ] || [ "$(echo $(config_n_get $NODE type) | tr 'A-Z' 'a-z')" = "naiveproxy" ]; } && \
 					nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp udp dport { 3478, 5349, 19302-19309 } counter reject comment \"默认\""
-				[ "${UDP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp $(factor $UDP_REDIR_PORTS "udp dport") counter jump KWL_RULE comment \"默认\""
+				if [ "${UDP_PROXY_MODE}" != "disable" ] && [ "$(echo $(config_n_get $NODE type) | tr 'A-Z' 'a-z')" != "naiveproxy" ]; then
+					nft "add chain $NFTABLE_NAME KWL_GAME_UDP" 2>/dev/null
+					nft "flush chain $NFTABLE_NAME KWL_GAME_UDP" 2>/dev/null
+					nft "add rule $NFTABLE_NAME KWL_GAME_UDP ip protocol udp udp dport { 53, 123 } counter return"
+					if [ "${SIMPLE_KERNEL_BYPASS}" != "1" ] && [ "${CHN_LIST}" = "direct" ]; then
+						if [ "$_cap_sup" = "1" ]; then
+							set_cache_var "CAPTURE_HAS_CHN4" "1"
+							nft "add chain $NFTABLE_NAME KWL_BYPASS_CHN" 2>/dev/null
+							nft "add rule $NFTABLE_NAME KWL_GAME_UDP ip protocol udp counter jump KWL_BYPASS_CHN"
+						else
+							nft_rule_dual "KWL_GAME_UDP" "ip protocol udp ip daddr" "$NFTSET_CHN" "$(get_jump_nft direct "counter jump KWL_RULE")"
+						fi
+					fi
+					nft "add rule $NFTABLE_NAME KWL_GAME_UDP ip protocol udp counter jump KWL_RULE comment \"游戏主机满端口\""
+					nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp ether saddr @$NFTSET_GAME_MAC counter jump KWL_GAME_UDP comment \"游戏主机满端口\""
+					nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp ip saddr @$NFTSET_GAME_IP counter jump KWL_GAME_UDP comment \"游戏主机满端口\""
+				fi
+				[ "${UDP_PROXY_MODE}" != "disable" ] && [ "$_global_udp_only_game" != "1" ] && nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp $(factor $UDP_REDIR_PORTS "udp dport") counter jump KWL_RULE comment \"默认\""
 				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp $(REDIRECT $REDIR_PORT TPROXY4) comment \"默认\""
 				nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp counter return comment \"默认\""
 
 				[ "$PROXY_IPV6" = "1" ] && {
 					[ "${USE_FAKEDNS}" = "1" ] && nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp ip6 daddr $FAKE_IP_6 counter jump KWL_RULE comment \"默认\""
-					[ "${USE_PROXY_LIST}" = "1" ] && nft_rule_dual "KWL_MANGLE_V6" "meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr" "$NFTSET_BLACK6" "counter jump KWL_RULE comment \"默认\""
-					[ "${USE_GFW_LIST}" = "1" ] && nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr @$NFTSET_GFW6 counter jump KWL_RULE comment \"默认\""
-					if [ "${CHN_LIST}" = "direct" ] && [ "$_cap_sup" = "1" ]; then
-						set_cache_var "CAPTURE_HAS_CHN6" "1"
-						nft "add chain $NFTABLE_NAME KWL_BYPASS_CHN6" 2>/dev/null
-						nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") counter jump KWL_BYPASS_CHN6 comment \"默认\""
-					elif [ "${CHN_LIST}" != "0" ]; then
-						nft_rule_dual "KWL_MANGLE_V6" "meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${CHN_LIST} "counter jump KWL_RULE") comment \"默认\""
+					[ "${USE_PROXY_LIST}" = "1" ] && [ "$_global_udp_only_game" != "1" ] && nft_rule_dual "KWL_MANGLE_V6" "meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr" "$NFTSET_BLACK6" "counter jump KWL_RULE comment \"默认\""
+					[ "${USE_GFW_LIST}" = "1" ] && [ "$_global_udp_only_game" != "1" ] && nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr @$NFTSET_GFW6 counter jump KWL_RULE comment \"默认\""
+					if [ "$_global_udp_only_game" != "1" ]; then
+						if [ "${CHN_LIST}" = "direct" ] && [ "$_cap_sup" = "1" ]; then
+							set_cache_var "CAPTURE_HAS_CHN6" "1"
+							nft "add chain $NFTABLE_NAME KWL_BYPASS_CHN6" 2>/dev/null
+							nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") counter jump KWL_BYPASS_CHN6 comment \"默认\""
+						elif [ "${CHN_LIST}" != "0" ]; then
+							nft_rule_dual "KWL_MANGLE_V6" "meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft ${CHN_LIST} "counter jump KWL_RULE") comment \"默认\""
+						fi
 					fi
-					[ "${USE_SHUNT_NODE}" = "1" ] && nft_rule_dual "KWL_MANGLE_V6" "meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr" "$NFTSET_SHUNT6" "counter jump KWL_RULE comment \"默认\""
-					[ "${UDP_PROXY_MODE}" != "disable" ] && nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") counter jump KWL_RULE comment \"默认\""
+					[ "${USE_SHUNT_NODE}" = "1" ] && [ "$_global_udp_only_game" != "1" ] && nft_rule_dual "KWL_MANGLE_V6" "meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr" "$NFTSET_SHUNT6" "counter jump KWL_RULE comment \"默认\""
+					if [ "${UDP_PROXY_MODE}" != "disable" ] && [ "$(echo $(config_n_get $NODE type) | tr 'A-Z' 'a-z')" != "naiveproxy" ]; then
+						nft "add chain $NFTABLE_NAME KWL_GAME_UDP6" 2>/dev/null
+						nft "flush chain $NFTABLE_NAME KWL_GAME_UDP6" 2>/dev/null
+						nft "add rule $NFTABLE_NAME KWL_GAME_UDP6 meta l4proto udp udp dport { 53, 123 } counter return"
+						if [ "${CHN_LIST}" = "direct" ]; then
+							if [ "$_cap_sup" = "1" ]; then
+								set_cache_var "CAPTURE_HAS_CHN6" "1"
+								nft "add chain $NFTABLE_NAME KWL_BYPASS_CHN6" 2>/dev/null
+								nft "add rule $NFTABLE_NAME KWL_GAME_UDP6 meta l4proto udp counter jump KWL_BYPASS_CHN6"
+							else
+								nft_rule_dual "KWL_GAME_UDP6" "meta l4proto udp ip6 daddr" "$NFTSET_CHN6" "$(get_jump_nft direct "counter jump KWL_RULE")"
+							fi
+						fi
+						nft "add rule $NFTABLE_NAME KWL_GAME_UDP6 meta l4proto udp counter jump KWL_RULE comment \"游戏主机满端口\""
+						nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp ether saddr @$NFTSET_GAME_MAC counter jump KWL_GAME_UDP6 comment \"游戏主机满端口\""
+						nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp ip6 saddr @$NFTSET_GAME_IP6 counter jump KWL_GAME_UDP6 comment \"游戏主机满端口\""
+					fi
+					[ "${UDP_PROXY_MODE}" != "disable" ] && [ "$_global_udp_only_game" != "1" ] && nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") counter jump KWL_RULE comment \"默认\""
 					nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp $(REDIRECT $REDIR_PORT TPROXY6) comment \"默认\""
 					nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp counter return comment \"默认\""
 				}
@@ -930,7 +1319,7 @@ add_script_mwan3() {
 
 mwan3_stop() {
 	nft list chain ip mangle mwan3_hook >/dev/null 2>&1 || return 0
-	local handles=$(nft -a list chain ip mangle mwan3_hook 2>/dev/null | grep -E "${FWMARK}|${TUN_FWMARK}" | awk -F '# handle ' '{print$2}')
+	local handles=$(nft -a list chain ip mangle mwan3_hook 2>/dev/null | grep -E "${FWMARK}|${TUN_FWMARK}|0x4b005731|0x4b005732" | awk -F '# handle ' '{print$2}')
 	for handle in $handles; do
 		nft delete rule ip mangle mwan3_hook handle ${handle} 2>/dev/null
 	done
@@ -939,8 +1328,8 @@ mwan3_stop() {
 mwan3_start() {
 	nft list chain ip mangle mwan3_hook >/dev/null 2>&1 || return 0
 	mwan3_stop
-	nft insert rule ip mangle mwan3_hook ct mark ${TUN_FWMARK} counter return >/dev/null 2>&1
-	nft insert rule ip mangle mwan3_hook ct mark ${FWMARK} counter return >/dev/null 2>&1 || \
+	nft insert rule ip mangle mwan3_hook ct mark and ${FWMARK_MASK} == ${TUN_FWMARK} counter return >/dev/null 2>&1
+	nft insert rule ip mangle mwan3_hook ct mark and ${FWMARK_MASK} == ${FWMARK} counter return >/dev/null 2>&1 || \
 		logger -t kwall "mwan3: failed to add ${FWMARK} exemption rule to mangle/mwan3_hook"
 }
 
@@ -959,11 +1348,11 @@ add_fw4_flow_offload_bypass() {
 		nft "insert rule inet fw4 forward iifname \"kwl-tun\" counter accept comment \"KWL_TUN\"" 2>/dev/null
 	fi
 	if nft list chain inet fw4 forward 2>/dev/null | grep -q "flow add"; then
-		insert_rule_before "inet fw4" "forward" "flow add" "meta mark ${FWMARK} counter accept comment \"KWL_FLOW_BYPASS\"" 2>/dev/null
-		insert_rule_before "inet fw4" "forward" "flow add" "ct mark ${FWMARK} counter accept comment \"KWL_FLOW_BYPASS\"" 2>/dev/null
+		insert_rule_before "inet fw4" "forward" "flow add" "meta mark and ${FWMARK_MASK} == ${FWMARK} counter accept comment \"KWL_FLOW_BYPASS\"" 2>/dev/null
+		insert_rule_before "inet fw4" "forward" "flow add" "ct mark and ${FWMARK_MASK} == ${FWMARK} counter accept comment \"KWL_FLOW_BYPASS\"" 2>/dev/null
 		if [ -n "$(get_cache_var "ACTIVE_TUN_MODE")" ]; then
-			insert_rule_before "inet fw4" "forward" "flow add" "meta mark ${TUN_FWMARK} counter accept comment \"KWL_FLOW_BYPASS\"" 2>/dev/null
-			insert_rule_before "inet fw4" "forward" "flow add" "ct mark ${TUN_FWMARK} counter accept comment \"KWL_FLOW_BYPASS\"" 2>/dev/null
+			insert_rule_before "inet fw4" "forward" "flow add" "meta mark and ${FWMARK_MASK} == ${TUN_FWMARK} counter accept comment \"KWL_FLOW_BYPASS\"" 2>/dev/null
+			insert_rule_before "inet fw4" "forward" "flow add" "ct mark and ${FWMARK_MASK} == ${TUN_FWMARK} counter accept comment \"KWL_FLOW_BYPASS\"" 2>/dev/null
 		fi
 	fi
 }
@@ -1231,10 +1620,19 @@ add_firewall_rule() {
 		nft_output_chain="KWL_OUTPUT_MANGLE"
 	fi
 
+	local BYPASS_DSCP="$(config_n_get @global_forwarding[0] bypass_dscp "")"
+	local BYPASS_FWMARK="$(config_n_get @global_forwarding[0] bypass_fwmark "")"
+	local _fip_active=0
+	if [ "${USE_FAKEDNS}" = "1" ]; then
+		_fip_active=1
+	elif [ "${SIMPLE_KERNEL_BYPASS}" = "1" ] && [ -n "$NODE" ] && [ "$(config_n_get $NODE fakedns 0)" = "1" ]; then
+		_fip_active=1
+	fi
+
 	nft "add chain $NFTABLE_NAME KWL_DIVERT"
 	nft "flush chain $NFTABLE_NAME KWL_DIVERT"
 	# Only TCP, UDP Invalid.
-	nft "add rule $NFTABLE_NAME KWL_DIVERT meta l4proto tcp socket transparent 1 mark set ${FWMARK} counter accept"
+	nft "add rule $NFTABLE_NAME KWL_DIVERT meta l4proto tcp socket transparent 1 meta mark set meta mark and ${FWMARK_PRESERVE} or ${FWMARK} counter accept"
 
 	nft "add chain $NFTABLE_NAME KWL_DNS"
 	nft "flush chain $NFTABLE_NAME KWL_DNS"
@@ -1303,14 +1701,14 @@ add_firewall_rule() {
 		nft "insert rule $NFTABLE_NAME dstnat ip6 saddr @${NFTSET_LAN6} jump KWL_DNS"
 	fi
 
-	# for ipv4 ipv6 tproxy mark
+	# for ipv4 ipv6 tproxy mark (bitmask-orthogonal to mwan3 0x0000ff00 & Tailscale 0x00ff0000)
 	nft "add chain $NFTABLE_NAME KWL_RULE"
 	nft "flush chain $NFTABLE_NAME KWL_RULE"
-	nft "add rule $NFTABLE_NAME KWL_RULE counter meta mark set ct mark"
-	nft "add rule $NFTABLE_NAME KWL_RULE meta mark ${FWMARK} counter return"
-	nft "add rule $NFTABLE_NAME KWL_RULE tcp flags & (fin|syn|rst|ack) == syn counter meta mark set ${FWMARK}"
-	nft "add rule $NFTABLE_NAME KWL_RULE meta l4proto udp ct state { new, related } counter meta mark set ${FWMARK}"
-	nft "add rule $NFTABLE_NAME KWL_RULE counter ct mark set mark"
+	nft "add rule $NFTABLE_NAME KWL_RULE ct mark and ${FWMARK_MASK} == ${FWMARK} counter meta mark set meta mark and ${FWMARK_PRESERVE} or ${FWMARK} return"
+	nft "add rule $NFTABLE_NAME KWL_RULE meta mark and ${FWMARK_MASK} == ${FWMARK} counter return"
+	nft "add rule $NFTABLE_NAME KWL_RULE tcp flags & (fin|syn|rst|ack) == syn counter meta mark set meta mark and ${FWMARK_PRESERVE} or ${FWMARK}"
+	nft "add rule $NFTABLE_NAME KWL_RULE meta l4proto udp ct state { new, related } counter meta mark set meta mark and ${FWMARK_PRESERVE} or ${FWMARK}"
+	nft "add rule $NFTABLE_NAME KWL_RULE meta mark and ${FWMARK_MASK} == ${FWMARK} counter ct mark set ct mark and ${FWMARK_PRESERVE} or ${FWMARK}"
 
 	#ipv4 tproxy mode and udp
 	nft "add chain $NFTABLE_NAME KWL_MANGLE"
@@ -1323,6 +1721,7 @@ add_firewall_rule() {
 	fi
 	nft "add rule $NFTABLE_NAME KWL_MANGLE ip daddr @$NFTSET_VPS counter return"
 	nft "add rule $NFTABLE_NAME KWL_MANGLE ct direction reply counter return"
+	emit_dscp_fwmark_bypass "KWL_MANGLE" "ip" "$_fip_active"
 
 	nft "add chain $NFTABLE_NAME KWL_OUTPUT_MANGLE"
 	nft "flush chain $NFTABLE_NAME KWL_OUTPUT_MANGLE"
@@ -1337,6 +1736,7 @@ add_firewall_rule() {
 	{ [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_MANGLE" "ip daddr" "$NFTSET_WHITE" "counter return"
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE ct direction reply counter return"
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE meta mark and 0xff == 0xff counter return"
+	emit_dscp_fwmark_bypass "KWL_OUTPUT_MANGLE" "ip" "$_fip_active"
 
 	# jump chains
 	nft "add rule $NFTABLE_NAME mangle_prerouting counter jump KWL_DIVERT"
@@ -1354,6 +1754,7 @@ add_firewall_rule() {
 			nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip daddr @$NFTSET_LAN counter return"
 		fi
 		nft "add rule $NFTABLE_NAME KWL_TCP_FILTER ip daddr @$NFTSET_VPS counter return"
+		emit_dscp_fwmark_bypass "KWL_TCP_FILTER" "ip" "$_fip_active"
 		nft "add rule $NFTABLE_NAME mangle_prerouting ip protocol tcp ct state new counter jump KWL_TCP_FILTER"
 
 		nft "add chain $NFTABLE_NAME KWL_NAT"
@@ -1365,6 +1766,7 @@ add_firewall_rule() {
 			nft "add rule $NFTABLE_NAME KWL_NAT ip daddr @$NFTSET_LAN counter return"
 		fi
 		nft "add rule $NFTABLE_NAME KWL_NAT ip daddr @$NFTSET_VPS counter return"
+		emit_dscp_fwmark_bypass "KWL_NAT" "ip" "$_fip_active"
 		nft "add rule $NFTABLE_NAME dstnat ip protocol tcp counter jump KWL_NAT"
 
 		nft "add chain $NFTABLE_NAME KWL_OUTPUT_TCP_FILTER"
@@ -1380,6 +1782,7 @@ add_firewall_rule() {
 		{ [ "${USE_BLOCK_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_TCP_FILTER" "ip daddr" "$NFTSET_BLOCK" "counter reject"
 		{ [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_TCP_FILTER" "ip daddr" "$NFTSET_WHITE" "counter return"
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_TCP_FILTER meta mark and 0xff == 0xff counter return"
+		emit_dscp_fwmark_bypass "KWL_OUTPUT_TCP_FILTER" "ip" "$_fip_active"
 
 		nft "add chain $NFTABLE_NAME KWL_OUTPUT_NAT"
 		nft "flush chain $NFTABLE_NAME KWL_OUTPUT_NAT"
@@ -1392,6 +1795,7 @@ add_firewall_rule() {
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_NAT ip daddr @$NFTSET_VPS counter return"
 		{ [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_NAT" "ip daddr" "$NFTSET_WHITE" "counter return"
 		nft "add rule $NFTABLE_NAME KWL_OUTPUT_NAT meta mark and 0xff == 0xff counter return"
+		emit_dscp_fwmark_bypass "KWL_OUTPUT_NAT" "ip" "$_fip_active"
 	}
 
 	#ipv4 wan_ip
@@ -1401,8 +1805,9 @@ add_firewall_rule() {
 	}
 	nft "add rule $NFTABLE_NAME KWL_MANGLE ip daddr @$NFTSET_WAN counter return comment \"WAN_IP_RETURN\""
 
-	ip rule add fwmark ${FWMARK} table 998 priority 998
-	ip route add local 0.0.0.0/0 dev lo table 998
+	ip rule del fwmark ${FWMARK}/${FWMARK_MASK} table 998 2>/dev/null || true
+	ip rule add fwmark ${FWMARK}/${FWMARK_MASK} table 998 priority 998
+	ip route replace local 0.0.0.0/0 dev lo table 998 2>/dev/null || ip route add local 0.0.0.0/0 dev lo table 998 2>/dev/null || true
 
 	#ipv6 tproxy mode and udp
 	nft "add chain $NFTABLE_NAME KWL_MANGLE_V6"
@@ -1415,6 +1820,7 @@ add_firewall_rule() {
 	fi
 	nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 ip6 daddr @$NFTSET_VPS6 counter return"
 	nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 ct direction reply counter return"
+	emit_dscp_fwmark_bypass "KWL_MANGLE_V6" "ip6" "$_fip_active"
 
 	nft "add chain $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6"
 	nft "flush chain $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6"
@@ -1429,6 +1835,7 @@ add_firewall_rule() {
 	{ [ "${USE_DIRECT_LIST}" = "1" ] || [ "${SIMPLE_KERNEL_BYPASS}" = "1" ]; } && nft_rule_dual "KWL_OUTPUT_MANGLE_V6" "ip6 daddr" "$NFTSET_WHITE6" "counter return"
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6 ct direction reply counter return"
 	nft "add rule $NFTABLE_NAME KWL_OUTPUT_MANGLE_V6 meta mark and 0xff == 0xff counter return"
+	emit_dscp_fwmark_bypass "KWL_OUTPUT_MANGLE_V6" "ip6" "$_fip_active"
 
 	[ -n "$IPT_APPEND_DNS" ] && {
 		local local_dns dns_address dns_port
@@ -1458,8 +1865,9 @@ add_firewall_rule() {
 
 		nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 ip6 daddr @$NFTSET_WAN6 counter return comment \"WAN6_IP_RETURN\""
 
-		ip -6 rule add fwmark ${FWMARK} table 998 priority 998
-		ip -6 route add local ::/0 dev lo table 998
+		ip -6 rule del fwmark ${FWMARK}/${FWMARK_MASK} table 998 2>/dev/null || true
+		ip -6 rule add fwmark ${FWMARK}/${FWMARK_MASK} table 998 priority 998
+		ip -6 route replace local ::/0 dev lo table 998 2>/dev/null || ip -6 route add local ::/0 dev lo table 998 2>/dev/null || true
 	}
 
 	[ "$ENABLED_DEFAULT_ACL" = 1 ] && {
@@ -1702,11 +2110,11 @@ add_firewall_rule() {
 		local _lo_tun_mode=$(get_cache_var "ACTIVE_TUN_MODE")
 		if [ -n "$_lo_tun_mode" ]; then
 			nft "add rule $NFTABLE_NAME mangle_output oifname \"kwl-tun\" counter return comment \"KWL_OUTPUT_MANGLE\""
-			nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} meta l4proto udp counter meta mark set ${TUN_FWMARK} return comment \"KWL_OUTPUT_MANGLE\""
-			[ "$_lo_tun_mode" = "tun_full" ] && nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} meta l4proto tcp counter meta mark set ${TUN_FWMARK} return comment \"KWL_OUTPUT_MANGLE\""
-			nft "add rule $NFTABLE_NAME mangle_output meta mark ${TUN_FWMARK} counter return comment \"KWL_OUTPUT_MANGLE\""
+			nft "add rule $NFTABLE_NAME mangle_output meta mark and ${FWMARK_MASK} == ${FWMARK} meta l4proto udp counter meta mark set meta mark and ${FWMARK_PRESERVE} or ${TUN_FWMARK} return comment \"KWL_OUTPUT_MANGLE\""
+			[ "$_lo_tun_mode" = "tun_full" ] && nft "add rule $NFTABLE_NAME mangle_output meta mark and ${FWMARK_MASK} == ${FWMARK} meta l4proto tcp counter meta mark set meta mark and ${FWMARK_PRESERVE} or ${TUN_FWMARK} return comment \"KWL_OUTPUT_MANGLE\""
+			nft "add rule $NFTABLE_NAME mangle_output meta mark and ${FWMARK_MASK} == ${TUN_FWMARK} counter return comment \"KWL_OUTPUT_MANGLE\""
 		fi
-		nft "add rule $NFTABLE_NAME mangle_output meta mark ${FWMARK} counter return comment \"KWL_OUTPUT_MANGLE\""
+		nft "add rule $NFTABLE_NAME mangle_output meta mark and ${FWMARK_MASK} == ${FWMARK} counter return comment \"KWL_OUTPUT_MANGLE\""
 	}
 
 	# 加载内核局域网设备访问控制与默认透明代理规则
@@ -1743,7 +2151,7 @@ add_firewall_rule() {
 			nft "add rule $NFTABLE_NAME KWL_ICMP ip daddr @$NFTSET_VPS counter return"
 			nft_rule_dual "KWL_ICMP" "ip daddr" "$NFTSET_WHITE" "counter return"
 			nft_rule_dual "KWL_ICMP" "ip daddr" "$NFTSET_CHN" "counter return"
-			nft "add rule $NFTABLE_NAME KWL_ICMP ip protocol icmp icmp type echo-request counter meta mark set ${TUN_FWMARK} accept"
+			nft "add rule $NFTABLE_NAME KWL_ICMP ip protocol icmp icmp type echo-request counter meta mark set meta mark and ${FWMARK_PRESERVE} or ${TUN_FWMARK} accept"
 			nft "add rule $NFTABLE_NAME mangle_prerouting ip saddr @${NFTSET_LAN} ip protocol icmp jump KWL_ICMP comment \"KWL_TUN\""
 		fi
 		local _tw=0
@@ -1755,20 +2163,39 @@ add_firewall_rule() {
 			ip link set kwl-tun up 2>/dev/null
 			sysctl -w net.ipv4.conf.kwl-tun.rp_filter=0 >/dev/null 2>&1
 			ip route replace default dev kwl-tun table 106 2>/dev/null
-			ip rule del fwmark ${TUN_FWMARK} table 106 2>/dev/null
-			ip rule add fwmark ${TUN_FWMARK} table 106 pref 106 2>/dev/null
+			ip rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null
+			ip rule del fwmark 0x4b005732 table 106 2>/dev/null
+			ip rule add fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 pref 106 2>/dev/null
 			if [ "$PROXY_IPV6" = "1" ]; then
 				sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1
 				ip -6 route replace default dev kwl-tun table 106 2>/dev/null
-				ip -6 rule del fwmark ${TUN_FWMARK} table 106 2>/dev/null
-				ip -6 rule add fwmark ${TUN_FWMARK} table 106 pref 106 2>/dev/null
+				ip -6 rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null
+				ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null
+				ip -6 rule add fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 pref 106 2>/dev/null
 			fi
+		fi
+	elif [ "$_fip_active" = "1" ]; then
+		# Non-TUN (Redirect / TPROXY) Fake-IP ICMP echo reply hijack so `ping <fake-ip-domain>` responds cleanly
+		if [ "$CLIENT_PROXY" = "1" ]; then
+			nft "add rule $NFTABLE_NAME dstnat ip protocol icmp icmp type echo-request ip daddr $FAKE_IP counter redirect comment \"KWL_FAKEIP_PING\""
+			[ "$PROXY_IPV6" = "1" ] && nft "add rule $NFTABLE_NAME dstnat meta l4proto ipv6-icmp icmpv6 type echo-request ip6 daddr $FAKE_IP_6 counter redirect comment \"KWL_FAKEIP_PING\""
+		fi
+		if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get @global[0] localhost_proxy 1)" = "1" ]; then
+			nft "add rule $NFTABLE_NAME nat_output ip protocol icmp icmp type echo-request ip daddr $FAKE_IP counter redirect comment \"KWL_FAKEIP_PING\""
+			[ "$PROXY_IPV6" = "1" ] && nft "add rule $NFTABLE_NAME nat_output meta l4proto ipv6-icmp icmpv6 type echo-request ip6 daddr $FAKE_IP_6 counter redirect comment \"KWL_FAKEIP_PING\""
 		fi
 	fi
 	add_fw4_flow_offload_bypass
 
+	setup_local_bypass_chain
+	nft "insert rule $NFTABLE_NAME mangle_output counter jump KWL_LOCAL_BYPASS comment \"KWL_LOCAL_BYPASS\""
+	nft "insert rule $NFTABLE_NAME nat_output counter jump KWL_LOCAL_BYPASS comment \"KWL_LOCAL_BYPASS\""
 	nft "insert rule $NFTABLE_NAME mangle_output meta skgid $DIRECT_GID counter return comment \"KWL_DIRECT\""
 	nft "insert rule $NFTABLE_NAME nat_output meta skgid $DIRECT_GID counter return comment \"KWL_DIRECT\""
+
+	setup_input_guard_chain
+	nft "insert rule $NFTABLE_NAME input counter jump KWL_INPUT_GUARD comment \"KWL_INPUT_GUARD\""
+	setup_bypass_gateway_chain
 
 	echolog "防火墙规则加载完成！"
 }
@@ -1814,7 +2241,7 @@ delete_nftables_batch() {
 			next
 		}
 		$1 == "}" { chain = "" }
-		chain ~ /^(dstnat|srcnat|nat_output|mangle_prerouting|mangle_output)$/ && /# handle [0-9]+$/ {
+		chain ~ /^(dstnat|srcnat|input|nat_output|mangle_prerouting|mangle_output)$/ && /# handle [0-9]+$/ {
 			if (/[[:space:]](jump|goto) KWL_[[:alnum:]_]+( comment ".*")?[[:space:]]+# handle / ||
 			    /[[:space:]]comment "KWL_[[:alnum:]_]+"[[:space:]]+# handle /)
 				print "delete rule", table, chain, "handle", $NF
@@ -1843,14 +2270,18 @@ del_firewall_rule() {
 		status=1
 	fi
 
-	ip rule del fwmark ${FWMARK} 2>/dev/null
+	ip rule del fwmark ${FWMARK}/${FWMARK_MASK} 2>/dev/null
+	ip rule del fwmark 0x4b005731 2>/dev/null
 	ip route del local 0.0.0.0/0 dev lo table 998 2>/dev/null
-	ip rule del fwmark ${TUN_FWMARK} table 106 2>/dev/null
+	ip rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null
+	ip rule del fwmark 0x4b005732 table 106 2>/dev/null
 	ip route flush table 106 2>/dev/null
 
-	ip -6 rule del fwmark ${FWMARK} 2>/dev/null
+	ip -6 rule del fwmark ${FWMARK}/${FWMARK_MASK} 2>/dev/null
+	ip -6 rule del fwmark 0x4b005731 2>/dev/null
 	ip -6 route del local ::/0 dev lo table 998 2>/dev/null
-	ip -6 rule del fwmark ${TUN_FWMARK} table 106 2>/dev/null
+	ip -6 rule del fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 2>/dev/null
+	ip -6 rule del fwmark 0x4b005732 table 106 2>/dev/null
 	ip -6 route flush table 106 2>/dev/null
 
 	del_fw4_flow_offload_bypass
@@ -1949,6 +2380,15 @@ update_lan_sets)
 	;;
 reload_lan_acl)
 	reload_lan_acl
+	;;
+reload_local_bypass)
+	reload_local_bypass
+	;;
+reload_side_router)
+	reload_side_router
+	;;
+reload_input_guard)
+	reload_input_guard
 	;;
 capture_direct_on)
 	capture_direct_on

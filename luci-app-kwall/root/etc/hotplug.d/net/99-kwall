@@ -1,0 +1,43 @@
+#!/bin/sh
+
+[ "$ACTION" = "add" ] || exit 0
+[ "$INTERFACE" = "kwl-tun" ] || [ "$DEVICENAME" = "kwl-tun" ] || exit 0
+
+CONFIG="kwall"
+TMP_PATH="/tmp/etc/${CONFIG}"
+[ -f "${TMP_PATH}/var_cache" ] || [ -d "${TMP_PATH}" ] || exit 0
+[ -f "/usr/share/${CONFIG}/utils.sh" ] || exit 0
+. "/usr/share/${CONFIG}/utils.sh"
+
+[ "$(get_cache_var "ENABLED_DEFAULT_ACL")" = "1" ] || exit 0
+_tun_mode="$(get_cache_var "ACTIVE_TUN_MODE")"
+[ -n "$_tun_mode" ] || exit 0
+
+TUN_FWMARK="0x4b000032"
+FWMARK_MASK="0xff0000ff"
+PROXY_IPV6="$(config_n_get @global_forwarding[0] ipv6_tproxy 0)"
+
+(
+	_wait=0
+	while [ "$_wait" -lt 20 ] && ! ip link show kwl-tun >/dev/null 2>&1; do
+		sleep 0.25 2>/dev/null || sleep 1
+		_wait=$((_wait + 1))
+	done
+	ip link show kwl-tun >/dev/null 2>&1 || exit 0
+	ip link set kwl-tun up 2>/dev/null || true
+	sysctl -w net.ipv4.conf.kwl-tun.rp_filter=0 >/dev/null 2>&1 || true
+	ip route replace default dev kwl-tun table 106 2>/dev/null || true
+	if ! ip rule show 2>/dev/null | grep -q "lookup 106"; then
+		ip rule add fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 pref 106 2>/dev/null || true
+	fi
+	if [ "$PROXY_IPV6" = "1" ]; then
+		sysctl -w net.ipv6.conf.kwl-tun.disable_ipv6=0 >/dev/null 2>&1 || true
+		ip -6 route replace default dev kwl-tun table 106 2>/dev/null || true
+		if ! ip -6 rule show 2>/dev/null | grep -q "lookup 106"; then
+			ip -6 rule add fwmark ${TUN_FWMARK}/${FWMARK_MASK} table 106 pref 106 2>/dev/null || true
+		fi
+	fi
+	echolog "[TUN-HOTPLUG] 检测到虚拟网卡 kwl-tun 重建上线，已自动恢复策略路由表 (table 106)。"
+) </dev/null >/dev/null 2>&1 &
+
+exit 0

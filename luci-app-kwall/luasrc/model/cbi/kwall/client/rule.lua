@@ -1129,6 +1129,8 @@ o_srs_view.cfgvalue = function()
 		total = translate("Total"),
 		filtered = translate("Filtered"),
 		trunc_tip = translate("Showing first 500 entries; enter a filter keyword above to narrow down."),
+		clean_orphans = translate("Clean Orphan Cache"),
+		orphans_cleaned = translate("Cleaned orphan cache files:"),
 	}
 	local cfg_json = (api.jsonc.stringify(i18n_tbl) or "{}"):gsub("</", "<\\/")
 	return table.concat({
@@ -1150,7 +1152,7 @@ o_srs_view.cfgvalue = function()
 		<div class="pw-sri-wrap">
 			<div class="pw-sri-grid">
 				<div class="pw-sri-card">
-					<div class="pw-sri-title"><span>🔍 ]===], xml.pcdata(translate("Reverse Lookup (Domain / IP → Rule-Sets)")), [===[</span><span id="pw_sri_cat_badge" class="pw-pill pw-pill-slate" style="font-size:11px;"></span></div>
+					<div class="pw-sri-title"><span>🔍 ]===], xml.pcdata(translate("Reverse Lookup (Domain / IP → Rule-Sets)")), [===[</span><span style="display:inline-flex;align-items:center;gap:6px;"><span id="pw_sri_cat_badge" class="pw-pill pw-pill-slate" style="font-size:11px;"></span><button type="button" id="pw_sri_clean_btn" class="btn cbi-button cbi-button-neutral" style="display:none;margin:0 !important;padding:1px 8px;font-size:11px;" onclick="window.pwSriCleanOrphans(this)"></button></span></div>
 					<div class="pw-sri-desc">]===], xml.pcdata(translate("Enter any domain or IPv4/IPv6 address to check which Custom/Built-in lists, Stock lists, locally cached .srs rule-sets, and Simple Shunt rules contain it.")), [===[</div>
 					<div class="pw-sri-row">
 						<input type="search" id="pw_sri_lookup_inp" class="cbi-input-text" style="flex:1 1 190px;min-width:160px;margin:0 !important;" placeholder="api.openai.com / 91.108.56.1 / ip-api.com" />
@@ -1193,6 +1195,16 @@ o_srs_view.cfgvalue = function()
 					(res.items || []).forEach(function(it) { if (it.cached) cachedCnt++; });
 					var bdg = document.getElementById("pw_sri_cat_badge");
 					if (bdg) bdg.textContent = T.cached_srs + ": " + cachedCnt;
+					var cbtn = document.getElementById("pw_sri_clean_btn");
+					if (cbtn) {
+						var oc = Number(res.orphan_count) || 0;
+						if (oc > 0) {
+							cbtn.style.display = "inline-block";
+							cbtn.textContent = "🧹 " + T.clean_orphans + " (" + oc + (res.orphan_bytes ? (" · " + fmtKB(res.orphan_bytes)) : "") + ")";
+						} else {
+							cbtn.style.display = "none";
+						}
+					}
 					var sel = document.getElementById("pw_sri_target_sel");
 					if (!sel) return;
 					var html = "";
@@ -1227,6 +1239,19 @@ o_srs_view.cfgvalue = function()
 					+ '<select class="cbi-input-select" style="width:auto!important;min-width:110px;padding:1px 6px;font-size:11.5px;margin:0!important;">' + opts + '</select>'
 					+ '<button type="button" class="btn cbi-button cbi-button-add" style="margin:0!important;padding:1px 8px;font-size:11.5px;" data-rs="' + esc(rsKey) + '" onclick="window.pwSriBindRule(this)">+ ' + esc(T.add_shunt) + '</button></span>';
 			}
+			window.pwSriCleanOrphans = function(btn) {
+				if (!btn) return;
+				btn.disabled = true;
+				var fd = new FormData();
+				fd.append("action", "clean_orphans");
+				fetch(SRI_URL, { method: "POST", body: fd }).then(function(r) { return r.json(); }).then(function(res) {
+					btn.disabled = false;
+					if (!res || !res.ok) return;
+					var msg = T.orphans_cleaned + " " + (res.deleted_count || 0) + (res.freed_bytes ? (" (" + fmtKB(res.freed_bytes) + ")") : "");
+					if (window.pwToast) window.pwToast(msg, "ok");
+					loadCatalog();
+				}).catch(function() { btn.disabled = false; });
+			};
 			window.pwSriBindRule = function(btn) {
 				if (!btn) return;
 				var rsKey = btn.getAttribute("data-rs") || "";
@@ -1358,7 +1383,16 @@ o_srs_view.cfgvalue = function()
 			document.addEventListener("DOMContentLoaded", function() {
 				loadCatalog();
 				var li = document.getElementById("pw_sri_lookup_inp");
-				if (li) li.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); window.pwSriLookup(); } });
+				if (li) {
+					li.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); window.pwSriLookup(); } });
+					try {
+						var initQ = new URLSearchParams(window.location.search).get("q") || "";
+						if (initQ.trim()) {
+							li.value = initQ.trim();
+							setTimeout(function() { window.pwSriLookup(); }, 40);
+						}
+					} catch (e) {}
+				}
 				var fi = document.getElementById("pw_sri_filter_inp");
 				if (fi) fi.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); window.pwSriExtract(false); } });
 			});
@@ -1430,6 +1464,9 @@ o.default = "06:30"
 o.placeholder = "06:30"
 o.datatype = "timehhmm"
 o.forcewrite = true
+o:depends("update_week_mode", "7")
+o:depends("update_week_mode", "1")
+api.preserve_when_hidden(o, "update_week_mode", { "7", "1" })
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
 	return (v ~= "") and v or "06:30"
@@ -1440,6 +1477,8 @@ o:value("6", translate("Every 6 hours"))
 o:value("12", translate("Every 12 hours"))
 o.default = "12"
 o.forcewrite = true
+o:depends("update_week_mode", "8")
+api.preserve_when_hidden(o, "update_week_mode", "8")
 o.cfgvalue = function(self, section)
 	local v = tostring(self.map:get(section, self.option) or "")
 	return (v == "6" or v == "12") and v or "12"

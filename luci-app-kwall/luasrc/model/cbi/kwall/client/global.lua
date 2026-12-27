@@ -58,7 +58,7 @@ local function resolve_effective_dns_mode(map_obj, sec, node_id)
 end
 
 local function trim_doh(u)
-	return api.trim(u or ""):gsub("%s+", "")
+	return api.normalize_net_token(u or "", "nospace")
 end
 
 local doh_validate = function(self, value, t)
@@ -95,7 +95,7 @@ end
 
 local dot_doq_validate = function(self, value, t)
 	if value and value ~= "" then
-		value = api.trim(value):gsub("%s+", ""):gsub("^[tT][lL][sS]://", ""):gsub("^[qQ][uU][iI][cC]://", ""):gsub("/.*$", "")
+		value = api.normalize_net_token(value, "nospace"):gsub("^[tT][lL][sS]://", ""):gsub("^[qQ][uU][iI][cC]://", ""):gsub("/.*$", "")
 		if not value:find("[;'\"`$\\&|<>()]") then
 			local main_part, bind_ip = value:match("^([^,]+),(.+)$")
 			if not main_part then main_part = value end
@@ -116,6 +116,22 @@ local dot_doq_validate = function(self, value, t)
 		end
 	end
 	return nil, translate("Format: Host[:Port][,IP] or IP[:Port] (optional IP avoids bootstrap DNS lookup)")
+end
+
+local l4_dns_validate = function(self, value, t)
+	local v = api.normalize_net_token(value or "", "nospace")
+	if v == "" then return "" end
+	local h, p = v:match("^%[([^%]]+)%]:(%d+)$")
+	if not h then h, p = v:match("^([^:]+)#(%d+)$") end
+	if not h and select(2, v:gsub(":", "")) == 1 then h, p = v:match("^([^:]+):(%d+)$") end
+	if h and p then
+		if datatypes.ipaddr(h) and datatypes.port(p) then
+			return datatypes.ip6addr(h) and ("[" .. h .. "]:" .. p) or (h .. ":" .. p)
+		end
+	elseif datatypes.ipaddr(v) then
+		return v
+	end
+	return nil, translate("Not valid IP or IP:Port format, please re-enter!")
 end
 
 local OVERSEAS_REMOTE_DNS = {
@@ -841,7 +857,7 @@ local function ensure_fwd_sec_id()
 end
 
 local redir_port_validate = function(self, value, t)
-	value = api.trim(value or ""):gsub("%s+", ""):gsub("-", ":")
+	value = api.normalize_net_token(value or "", "ports")
 	if value == "" then
 		return self.default
 	end
@@ -1073,7 +1089,7 @@ end
 
 o = s:option(Value, "_remote_dns_ob_l4", translate("Remote DNS"))
 o.forcewrite = true
-o.datatype = "or(ipaddr,ipaddrport(1))"
+o.validate = l4_dns_validate
 o.default = "1.1.1.1"
 if l4_locked_desc then o.description = l4_locked_desc end
 o:value("1.1.1.1", "1.1.1.1 (Cloudflare)")
@@ -1104,7 +1120,7 @@ o.remove = function() end
 -- 1B. Return-to-China Remote DNS: Plain TCP / UDP (Port 53, Domestic Resolvers Only)
 o = s:option(Value, "_remote_dns_rh_l4", translate("Remote DNS"))
 o.forcewrite = true
-o.datatype = "or(ipaddr,ipaddrport(1))"
+o.validate = l4_dns_validate
 o.default = "223.5.5.5"
 if l4_locked_desc then o.description = l4_locked_desc end
 o:value("223.5.5.5", "223.5.5.5 (AliDNS)")
@@ -1417,7 +1433,7 @@ end
 -- 6A. Outbound Direct DNS: Plain UDP / TCP (Domestic China)
 o = s:option(Value, "_direct_dns_ob_l4", translate("Direct DNS"))
 o.forcewrite = true
-o.datatype = "or(ipaddr,ipaddrport(1))"
+o.validate = l4_dns_validate
 o.default = "223.5.5.5"
 o:value("223.5.5.5", "223.5.5.5 (AliDNS)")
 o:value("223.6.6.6", "223.6.6.6 (AliDNS-Backup)")
@@ -1446,7 +1462,7 @@ o.remove = function() end
 -- 6B. Return-to-China Direct DNS: Plain UDP / TCP (Local Overseas)
 o = s:option(Value, "_direct_dns_rh_l4", translate("Direct DNS"))
 o.forcewrite = true
-o.datatype = "or(ipaddr,ipaddrport(1))"
+o.validate = l4_dns_validate
 o.default = "1.1.1.1"
 o:value("1.1.1.1", "1.1.1.1 (Cloudflare)")
 o:value("1.1.1.2", "1.1.1.2 (Cloudflare-Security)")
@@ -1612,5 +1628,7 @@ end
 m:appendTemplate("/global/basic_footer", {
 	simple_map_json = api.jsonc.stringify(simple_node_map) or "{}"
 })
+
+m:appendTemplate("/include/port_scene_chips")
 
 return api.return_map(m)

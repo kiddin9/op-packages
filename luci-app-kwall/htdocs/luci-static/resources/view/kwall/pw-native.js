@@ -267,7 +267,65 @@
 	 * Non-Blocking Toast Notifications, Inline Confirm & Form State Guards
 	 * ====================================================================== */
 	var toastStack = null;
-	window.pwToast = function (msg, type, durationMs) {
+	var TOAST_KW_RE = /(查看日志|核心日志|故障定责|一键自检|日志|诊断|Check logs|Diagnostics|Diagnose)/gi;
+	function resolveKwallServiceBase() {
+		var p = (window.location && window.location.pathname) || '';
+		var m = p.match(/^(.*\/services\/[^/]+)/);
+		return m ? m[1] : '/cgi-bin/luci/admin/services/kwall';
+	}
+	function buildSmartToastContent(container, rawMsg, opts) {
+		var str = String(rawMsg == null ? '' : rawMsg);
+		var baseSvc = resolveKwallServiceBase();
+		var lastIdx = 0;
+		var hasAutoLink = false;
+		TOAST_KW_RE.lastIndex = 0;
+		var match;
+		while ((match = TOAST_KW_RE.exec(str)) !== null) {
+			if (match.index > lastIdx) {
+				container.appendChild(document.createTextNode(str.slice(lastIdx, match.index)));
+			}
+			var kw = match[0];
+			var kwLow = kw.toLowerCase();
+			var isDiag = (kw.indexOf('定责') !== -1 || kw.indexOf('自检') !== -1 || kw.indexOf('诊断') !== -1 || kwLow.indexOf('diagnos') === 0);
+			var isCore = (kw.indexOf('核心日志') !== -1);
+			var a = document.createElement('a');
+			a.className = 'pw-toast-link';
+			a.href = baseSvc + (isDiag ? '/log?type=diag' : (isCore ? '/log?type=node' : '/log?type=main'));
+			a.textContent = kw;
+			a.addEventListener('click', function (ev) { ev.stopPropagation(); });
+			container.appendChild(a);
+			hasAutoLink = true;
+			lastIdx = match.index + kw.length;
+		}
+		if (lastIdx < str.length) {
+			container.appendChild(document.createTextNode(str.slice(lastIdx)));
+		}
+		if (opts && opts.actionText && (opts.actionHref || typeof opts.onAction === 'function')) {
+			container.appendChild(document.createTextNode(' '));
+			var actA = document.createElement('a');
+			actA.className = 'pw-toast-link';
+			actA.href = opts.actionHref || 'javascript:void(0)';
+			actA.textContent = opts.actionText;
+			actA.addEventListener('click', function (ev) {
+				ev.stopPropagation();
+				if (typeof opts.onAction === 'function') {
+					ev.preventDefault();
+					opts.onAction();
+				}
+			});
+			container.appendChild(actA);
+		} else if (!hasAutoLink && opts && opts.autoLogOnErr) {
+			container.appendChild(document.createTextNode(' · '));
+			var logA = document.createElement('a');
+			logA.className = 'pw-toast-link';
+			logA.href = baseSvc + '/log?type=main';
+			logA.textContent = '查看日志 →';
+			logA.addEventListener('click', function (ev) { ev.stopPropagation(); });
+			container.appendChild(logA);
+		}
+	}
+
+	window.pwToast = function (msg, type, durationMs, opts) {
 		if (!msg || !document.body) return;
 		if (!toastStack) {
 			toastStack = document.createElement('div');
@@ -284,7 +342,7 @@
 		icSpan.textContent = icon;
 		var txtSpan = document.createElement('span');
 		txtSpan.style.flex = '1';
-		txtSpan.textContent = String(msg);
+		buildSmartToastContent(txtSpan, msg, opts);
 		item.appendChild(icSpan);
 		item.appendChild(txtSpan);
 		toastStack.appendChild(item);
@@ -293,10 +351,26 @@
 		var close = function () {
 			if (removed) return;
 			removed = true;
+			if (timerId) clearTimeout(timerId);
 			if (item.parentNode) item.parentNode.removeChild(item);
 		};
 		item.onclick = close;
-		setTimeout(close, durationMs || (kind === 'err' ? 4800 : 3000));
+		var remaining = durationMs || (kind === 'err' ? 5200 : (kind === 'warn' ? 3800 : 3000));
+		var startedAt = Date.now();
+		var timerId = setTimeout(close, remaining);
+		item.addEventListener('mouseenter', function () {
+			if (removed) return;
+			if (timerId) {
+				clearTimeout(timerId);
+				timerId = null;
+			}
+			remaining = Math.max(1400, remaining - (Date.now() - startedAt));
+		});
+		item.addEventListener('mouseleave', function () {
+			if (removed || timerId) return;
+			startedAt = Date.now();
+			timerId = setTimeout(close, remaining);
+		});
 	};
 
 	window.pwConfirmInline = function (btn, confirmLabel, onConfirm) {
@@ -540,9 +614,48 @@
 		}
 	}, true);
 
+
+	function pwInitCompactFieldRows() {
+		var groups = [
+			["failover_testing_time", "failover_connect_timeout", "failover_retry_num"],
+			["update_week_mode", "update_time_mode", "update_interval_mode"]
+		];
+		groups.forEach(function (sfxList) {
+			var rows = [];
+			sfxList.forEach(function (sfx) {
+				var el = document.querySelector('[name$=".' + sfx + '"]');
+				var r = el && el.closest ? el.closest('.cbi-value') : null;
+				if (r && rows.indexOf(r) === -1) rows.push(r);
+			});
+			if (rows.length < 2) return;
+			var parent = rows[0].parentNode;
+			if (!parent || (parent.classList && parent.classList.contains('pw-cbi-inline-trio'))) return;
+			for (var i = 1; i < rows.length; i++) {
+				if (rows[i].parentNode !== parent) return;
+			}
+			var wrap = document.createElement('div');
+			wrap.className = 'pw-cbi-inline-trio';
+			parent.insertBefore(wrap, rows[0]);
+			rows.forEach(function (r) { wrap.appendChild(r); });
+			var syncWrapVis = function () {
+				var anyVis = rows.some(function (r) {
+					return r.style.display !== 'none' && !r.hasAttribute('hidden');
+				});
+				wrap.style.display = anyVis ? '' : 'none';
+			};
+			syncWrapVis();
+			if (window.MutationObserver) {
+				var mo = new MutationObserver(syncWrapVis);
+				rows.forEach(function (r) { mo.observe(r, { attributes: true, attributeFilter: ['style', 'class', 'hidden'] }); });
+			}
+		});
+	}
+
 	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', function() { setTimeout(pwInitCompactFieldRows, 40); });
 		document.addEventListener('DOMContentLoaded', boot);
 	} else {
 		boot();
+		setTimeout(pwInitCompactFieldRows, 40);
 	}
 })();

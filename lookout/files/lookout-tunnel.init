@@ -1,0 +1,47 @@
+#!/bin/sh /etc/rc.common
+# lookout-tunnel: cloudflared for the Cloudflare Tunnel that lookout set up (plan 17.4).
+# Disabled until Settings → Remote access sets it up. lookout runs cloudflared itself, instead of
+# the package's own service, for three reasons: the tunnel token stays off the command line (it is
+# passed in the environment by tunnel-run, read from a mode-600 file), a memory limit
+# (GOMEMLIMIT), and a status lookout owns. Settings: `config remote 'cloudflare'` in
+# /etc/config/lookout. While the tunnel is stopped for answering the internet without Cloudflare
+# Access (public_stopped), it starts only for lookout's own check (<run_dir>/remote/tunnel-check).
+
+START=96
+STOP=09
+USE_PROCD=1
+
+start_service() {
+	local enabled owner bin token protocol metrics mem public allow run_dir
+	config_load lookout
+	config_get enabled cloudflare enabled 0
+	config_get owner cloudflare owner ""
+	config_get bin cloudflare bin /usr/bin/cloudflared
+	config_get token cloudflare token_file /etc/lookout/cloudflared.token
+	config_get protocol cloudflare protocol http2
+	config_get metrics cloudflare metrics 127.0.0.1:20241
+	config_get mem cloudflare mem_limit_mb 32
+	config_get public cloudflare public_stopped 0
+	config_get allow cloudflare allow_public 0
+	config_get run_dir main run_dir /tmp/lookout
+	[ "$enabled" = 1 ] && [ "$owner" = lookout ] || return 0
+	if [ "$public" = 1 ] && [ "$allow" != 1 ] && [ ! -f "$run_dir/remote/tunnel-check" ]; then
+		logger -t lookout-tunnel "not started: the hostname answered without Cloudflare Access (Settings → Remote access)"
+		return 0
+	fi
+	[ -x "$bin" ] || { logger -t lookout-tunnel "cloudflared not found at $bin"; return 0; }
+	[ -s "$token" ] || { logger -t lookout-tunnel "no tunnel token"; return 0; }
+	case "$protocol" in http2|quic|auto) ;; *) protocol=http2 ;; esac
+	case "$mem" in ''|*[!0-9]*) mem=32 ;; esac
+	procd_open_instance cloudflared
+	procd_set_param command /usr/lib/lookout/tunnel-run "$token" "$bin" tunnel --no-autoupdate --protocol "$protocol" --metrics "$metrics" run
+	procd_set_param env GOMEMLIMIT="${mem}MiB"
+	procd_set_param respawn 3600 10 0
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger lookout
+}

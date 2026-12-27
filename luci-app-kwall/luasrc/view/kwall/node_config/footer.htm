@@ -145,10 +145,18 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 
 	window.pwRunLiveChainTest = function(btn) {
 		var box = document.getElementById("pw_chain_test_res");
-		if (!box) return;
+		var topBox = document.getElementById("pw_top_chain_test_res");
+		var b1 = document.getElementById("pw_chain_test_btn");
+		var b2 = document.getElementById("pw_top_chain_test_btn");
+		if (!box && !topBox) return;
+		if (b1) b1.disabled = true;
+		if (b2) b2.disabled = true;
 		if (btn) btn.disabled = true;
-		box.style.display = "block";
-		box.innerHTML = '<span style="opacity:0.8;">⏳ <%:Spinning up isolated test instance to verify handshake & exit IP...%></span>';
+		var setBoxes = function(html) {
+			if (box) { box.style.display = "block"; box.innerHTML = html; }
+			if (topBox) { topBox.style.display = "block"; topBox.innerHTML = html; }
+		};
+		setBoxes('<span style="opacity:0.8;">⏳ <%:Spinning up isolated test instance to verify handshake & exit IP...%></span>');
 		var draft = pwCollectNodeDraft();
 		var fd = new FormData();
 		fd.append("id", node_id);
@@ -162,19 +170,23 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 					if (res.country) land.push(esc(res.country));
 					if (res.ip) land.push(esc(res.ip));
 					if (res.isp) land.push(esc(res.isp));
-					box.innerHTML = '<span class="pw-pill pw-pill-green">✓ ' + (res.rtt_ms || 0) + ' ms</span> '
+					setBoxes('<span class="pw-pill pw-pill-green">✓ ' + (res.rtt_ms || 0) + ' ms</span> '
 						+ '<b>' + esc(res.chain || "") + '</b>'
-						+ (land.length ? (' · <span style="opacity:0.86;"><%:Landing Exit%>: <code>' + land.join(" · ") + '</code></span>') : '');
+						+ (land.length ? (' · <span style="opacity:0.86;"><%:Landing Exit%>: <code>' + land.join(" · ") + '</code></span>') : ''));
 				} else {
-					box.innerHTML = '<span class="pw-pill pw-pill-red">✕ <%:Failed%></span> '
+					setBoxes('<span class="pw-pill pw-pill-red">✕ <%:Failed%></span> '
 						+ (res && res.chain ? ('<b>' + esc(res.chain) + '</b> · ') : '')
-						+ '<span class="pw-text-danger">' + esc((res && res.message) || "<%:Connection test failed.%>") + '</span>';
+						+ '<span class="pw-text-danger">' + esc((res && res.message) || "<%:Connection test failed.%>") + '</span>');
 				}
 			})
 			.catch(function() {
-				box.innerHTML = '<span class="pw-text-danger"><%:Network Error%></span>';
+				setBoxes('<span class="pw-text-danger"><%:Network Error%></span>');
 			})
-			.finally(function() { if (btn) btn.disabled = false; });
+			.finally(function() {
+				if (b1) b1.disabled = false;
+				if (b2) b2.disabled = false;
+				if (btn) btn.disabled = false;
+			});
 	};
 
 	window.pwToggleOutboundPreview = function() {
@@ -264,3 +276,5 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 	});
 	//]]>
 </script>
+
+<%+kwall/include/crypto_gen_helper%>

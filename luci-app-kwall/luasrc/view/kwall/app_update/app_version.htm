@@ -8,7 +8,7 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 <div id="app_version" class="cbi-section">
 	<h3><%:App Update%></h3>
 	<div class="cbi-section-descr">
-		<%:Check installed core component versions or update binaries online.%>
+		<%:Check installed core component versions or update binaries in the background (safe to leave this page while updating).%>
 		<% if free_mb_str ~= "" then %>
 		<span class="pw-pill <%=free_kb < 15360 and 'pw-pill-amber' or 'pw-pill-green'%>" style="margin-left:8px;"><%:Available Flash Space%>: <%=free_mb_str%></span>
 		<% end %>
@@ -16,8 +16,8 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 
 <script type="text/javascript">
 	//<![CDATA[
-	var appInfoList = new Array();
-	var inProgressCount = 0;
+	var appInfoList = {};
+	var bgPollTimers = {};
 	var tokenStr = '<%=token%>';
 	var checkUpdateText = '<%:Check update%>';
 	var forceUpdateText = '<%:Force update%>';
@@ -26,54 +26,49 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 	var updateSuccessText = '<%:Update successful%>';
 	var clickToUpdateText = '<%:Click to update%>';
 	var inProgressText = '<%:Updating...%>';
-	var unexpectedErrorText = '<%:Unexpected error%>';
-	var updateInProgressNotice = '<%:Updating, are you sure to close?%>';
 	var downloadingText = '<%:Downloading...%>';
 	var decompressioningText = '<%:Unpacking...%>';
 	var movingText = '<%:Moving...%>';
 	var pkgUpdatingText = '<%:Updating via package manager...%>';
 	var updateFailedText = '<%:Update failed%>';
+	var pwFreeFlashKb = <%=free_kb%>;
+	var lowSpaceConfirmTpl = '<%:Available flash space is low (< 15 MB). Updating into /usr/bin may fill up overlay storage. Continue anyway?%>';
 
 	function setButtonDisabled(btn, disabled) {
-		btn.disabled = !!disabled;
+		if (btn) btn.disabled = !!disabled;
 	}
 
-	function addPageNotice() {
-		if (inProgressCount === 0) {
-			window.onbeforeunload = function (e) {
-				e.returnValue = updateInProgressNotice;
-				return updateInProgressNotice;
-			};
-		}
-		inProgressCount++;
+	function escHtml(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+			return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+		});
 	}
 
-	function removePageNotice() {
-		inProgressCount--;
-		if (inProgressCount <= 0) {
-			inProgressCount = 0;
-			window.onbeforeunload = undefined;
-		}
-	}
-
-	function onUpdateSuccess(btn) {
+	function onUpdateSuccess(btn, app, newVer) {
 		if (btn) {
 			btn.value = updateSuccessText;
 			btn.placeholder = updateSuccessText;
 			setButtonDisabled(btn, true);
 		}
-
-		if (inProgressCount === 0) {
+		if (newVer) {
+			var verSpans = document.querySelectorAll('.com_version[key="' + app + '"]');
+			verSpans.forEach(function(sp) { sp.textContent = newVer; });
+		}
+		if (window.pwToast) {
+			window.pwToast("✓ " + app + ": " + updateSuccessText + (newVer ? (" (" + newVer + ")") : ""), "ok");
+		}
+		if (Object.keys(bgPollTimers).length === 0) {
 			window.setTimeout(function () {
-				if (inProgressCount === 0) {
+				if (Object.keys(bgPollTimers).length === 0) {
 					if (window.pwReloadKeepingTab) window.pwReloadKeepingTab("app_update");
 					else window.location.reload();
 				}
-			}, 1000);
+			}, 1100);
 		}
 	}
 
 	function onRequestError(btn, errorMessage) {
+		if (!btn) return;
 		setButtonDisabled(btn, false);
 		btn.value = retryText;
 
@@ -83,21 +78,22 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 			ckeckDetailElm.textContent = errorMessage;
 			ckeckDetailElm.className = "pw-text-danger";
 		}
+		if (errorMessage && window.pwToast) {
+			window.pwToast(errorMessage, "err", 5500, { autoLogOnErr: true });
+		}
 	}
 
 	function onBtnClick(btn, app) {
 		if (appInfoList[app] === undefined) {
 			checkUpdate(btn, app);
 		} else {
-			doUpdate(btn, app);
+			doUpdate(btn, app, false);
 		}
 	}
 
 	function checkUpdate(btn, app) {
 		setButtonDisabled(btn, true);
 		btn.value = inProgressText;
-
-		addPageNotice();
 
 		var ckeckDetailElm = document.getElementById(btn.id + '-detail');
 		if (ckeckDetailElm) {
@@ -108,7 +104,6 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 			token: tokenStr,
 			arch: ''
 		}, function (x, json) {
-			removePageNotice();
 			if (!json || json.code) {
 				appInfoList[app] = undefined;
 				onRequestError(btn, json && json.error);
@@ -122,11 +117,11 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 					if (ckeckDetailElm) {
 						var urlNode = '';
 						if (json.remote_version) {
-							var escVer = String(json.remote_version).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-							var pmTag = json.pkg_manager ? (' (' + String(json.pkg_manager).toUpperCase() + ': ' + String(json.pkg_name || app).replace(/&/g, "&amp;").replace(/</g, "&lt;") + ')') : '';
+							var escVer = escHtml(json.remote_version);
+							var pmTag = json.pkg_manager ? (' (' + escHtml(String(json.pkg_manager).toUpperCase() + ': ' + (json.pkg_name || app)) + ')') : '';
 							urlNode = '<span class="pw-pill pw-pill-amber">↑ ' + escVer + pmTag + '</span>';
 							if (json.html_url) {
-								urlNode = '<a href="' + json.html_url + '" target="_blank" style="text-decoration:none;">' + urlNode + '</a>';
+								urlNode = '<a href="' + escHtml(json.html_url) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">' + urlNode + '</a>';
 							}
 						}
 						ckeckDetailElm.innerHTML = urlNode;
@@ -143,131 +138,111 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 		}, 300);
 	}
 
-	var pwFreeFlashKb = <%=free_kb%>;
-	var lowSpaceConfirmTpl = '<%:Available flash space is low (< 15 MB). Updating into /usr/bin may fill up overlay storage. Continue anyway?%>';
+	function formatPhaseLabel(st) {
+		if (!st) return inProgressText;
+		if (st.phase === "pkg_upgrade") return pkgUpdatingText;
+		if (st.phase === "extracting") return decompressioningText;
+		if (st.phase === "moving") return movingText;
+		if (st.phase === "downloading") {
+			return (typeof st.percent === "number" && st.percent > 0)
+				? (downloadingText + " " + st.percent + "%")
+				: downloadingText;
+		}
+		return inProgressText;
+	}
+
+	function attachBgUpdatePoller(app, btn) {
+		if (!btn) btn = document.getElementById('_' + app + '-check_btn');
+		if (!btn) return;
+		if (bgPollTimers[app]) {
+			clearInterval(bgPollTimers[app]);
+			delete bgPollTimers[app];
+		}
+		setButtonDisabled(btn, true);
+		var forceBtn = document.getElementById('_' + app + '-force_btn');
+		if (forceBtn) setButtonDisabled(forceBtn, true);
+		var pending = false;
+		var appUpdateUrl = '<%=api.url("update_")%>' + app;
+
+		function pollOnce() {
+			if (pending || document.hidden) return;
+			pending = true;
+			XHR.get(appUpdateUrl, {
+				token: tokenStr,
+				task: 'bg_status'
+			}, function (x, st) {
+				pending = false;
+				if (!st || st.code) return;
+				if (st.running) {
+					btn.value = formatPhaseLabel(st);
+					return;
+				}
+				if (bgPollTimers[app]) {
+					clearInterval(bgPollTimers[app]);
+					delete bgPollTimers[app];
+				}
+				if (forceBtn) setButtonDisabled(forceBtn, false);
+				if (st.status === "ok") {
+					onUpdateSuccess(btn, app, st.version);
+				} else if (st.status === "error") {
+					onRequestError(btn, st.error || updateFailedText);
+				}
+			}, 300);
+		}
+
+		pollOnce();
+		bgPollTimers[app] = setInterval(pollOnce, 1000);
+	}
 
 	function doUpdate(btn, app, isForce) {
+		var checkBtn = document.getElementById('_' + app + '-check_btn') || btn;
 		var appInfo = appInfoList[app];
-		if (appInfo && appInfo.pkg_manager) {
+		var isPkg = !!(appInfo && appInfo.pkg_manager);
+		if (isPkg) {
 			var minFreeKb = (app === 'kwall') ? 2048 : 15360;
 			if (pwFreeFlashKb > 0 && pwFreeFlashKb < minFreeKb) {
 				if (!confirm(lowSpaceConfirmTpl)) return;
 			}
-			setButtonDisabled(btn, true);
-			btn.value = pkgUpdatingText;
-			addPageNotice();
-			XHR.get('<%=api.url("update_")%>' + app, {
-				token: tokenStr,
-				task: 'pkg_upgrade',
-				force: isForce ? '1' : '0'
-			}, function (x, json) {
-				removePageNotice();
-				if (!json || json.code) {
-					onRequestError(btn, json ? (json.error || updateFailedText) : updateFailedText);
-				} else {
-					onUpdateSuccess(btn);
-				}
-			}, 300);
-			return;
-		}
-		if (!appInfo || !appInfo.data || !appInfo.data.browser_download_url) {
-			onRequestError(btn, updateFailedText);
-			return;
-		}
-		var pathInput = document.querySelector('input[name$=".' + app.replace(/-/g, '_') + '_file"]');
-		var targetPath = pathInput ? pathInput.value.trim() : ('/usr/bin/' + app);
-		if (pwFreeFlashKb > 0 && pwFreeFlashKb < 15360 && targetPath.indexOf('/tmp/') !== 0) {
-			if (!confirm(lowSpaceConfirmTpl)) return;
-		}
-
-		setButtonDisabled(btn, true);
-		btn.value = downloadingText;
-
-		addPageNotice();
-
-		var appUpdateUrl = '<%=api.url("update_")%>' + app;
-		var downloadId = Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
-		var totalSize = Number(appInfo.data.size) || 0;
-		if (!isFinite(totalSize) || totalSize <= 0) {
-			totalSize = 0;
-		}
-		var downloadProgressActive = true;
-		var downloadProgressPending = false;
-		var progressTimer = null;
-
-		function stopDownloadProgress() {
-			downloadProgressActive = false;
-			if (progressTimer) {
-				clearInterval(progressTimer);
-				progressTimer = null;
-			}
-		}
-
-		function updateDownloadProgress() {
-			if (!downloadProgressActive || downloadProgressPending || totalSize <= 0) {
+		} else {
+			if (!appInfo || !appInfo.data || !appInfo.data.browser_download_url) {
+				onRequestError(checkBtn, updateFailedText);
 				return;
 			}
-			downloadProgressPending = true;
-			XHR.get(appUpdateUrl, {
-				token: tokenStr,
-				task: 'progress',
-				id: downloadId,
-				total_size: totalSize
-			}, function (x, json) {
-				downloadProgressPending = false;
-				if (downloadProgressActive && json && !json.code && typeof json.percent === 'number') {
-					btn.value = downloadingText + ' ' + json.percent + '%';
-				}
-			}, 300);
+			var pathInput = document.querySelector('input[name$=".' + app.replace(/-/g, '_') + '_file"]');
+			var targetPath = pathInput ? pathInput.value.trim() : ('/usr/bin/' + app);
+			if (pwFreeFlashKb > 0 && pwFreeFlashKb < 15360 && targetPath.indexOf('/tmp/') !== 0) {
+				if (!confirm(lowSpaceConfirmTpl)) return;
+			}
 		}
 
-		if (totalSize > 0) {
-			updateDownloadProgress();
-			progressTimer = setInterval(updateDownloadProgress, 1000);
+		setButtonDisabled(checkBtn, true);
+		if (btn !== checkBtn) setButtonDisabled(btn, true);
+		checkBtn.value = isPkg ? pkgUpdatingText : downloadingText;
+		var detailElm = document.getElementById('_' + app + '-check_btn-detail');
+		if (detailElm && detailElm.classList.contains("pw-text-danger")) {
+			detailElm.textContent = "";
+			detailElm.className = "";
 		}
 
-		XHR.get(appUpdateUrl, {
+		var params = {
 			token: tokenStr,
-			url: appInfo.data.browser_download_url,
-			size: (Number(appInfo.data.size) || 0) / 1024,
-			id: downloadId
-		}, function (x, json) {
-			stopDownloadProgress();
-			if (!json || json.code) {
-				removePageNotice();
-				onRequestError(btn, json && (json.error || updateFailedText));
-			} else if (json.zip) {
-				btn.value = decompressioningText;
-				XHR.get(appUpdateUrl, {
-					token: tokenStr, task: 'extract', file: json.file, subfix: appInfo.type || ''
-				}, function (x, json) {
-					if (!json || json.code) {
-						removePageNotice();
-						onRequestError(btn, json && json.error);
-					} else {
-						move(btn, app, appUpdateUrl, json.file);
-					}
-				}, 300);
-			} else {
-				move(btn, app, appUpdateUrl, json.file);
-			}
-		}, 300);
-	}
+			task: 'start_bg',
+			force: isForce ? '1' : '0'
+		};
+		if (!isPkg && appInfo && appInfo.data) {
+			params.url = appInfo.data.browser_download_url;
+			params.size = (Number(appInfo.data.size) || 0) / 1024;
+			params.total_size = Number(appInfo.data.size) || 0;
+			params.subfix = appInfo.type || '';
+		}
 
-	function move(btn, app, url, file) {
-		btn.value = movingText;
-
-		XHR.get(url, {
-			token: tokenStr,
-			task: 'move',
-			file: file
-		}, function (x, json) {
-			removePageNotice();
+		XHR.get('<%=api.url("update_")%>' + app, params, function (x, json) {
 			if (!json || json.code) {
-				onRequestError(btn, json ? json.error : updateFailedText);
-			} else {
-				onUpdateSuccess(btn);
+				if (btn !== checkBtn) setButtonDisabled(btn, false);
+				onRequestError(checkBtn, json ? (json.error || updateFailedText) : updateFailedText);
+				return;
 			}
+			attachBgUpdatePoller(app, checkBtn);
 		}, 300);
 	}
 	//]]>
@@ -378,8 +353,22 @@ local free_mb_str = (free_kb > 0) and string.format("%.1f MB", free_kb / 1024) o
 					}
 				}
 			});
+			// Auto-attach if a detached background update is currently running for this component
+			XHR.get('<%=api.url("update_")%>' + key, { token: tokenStr, task: 'bg_status' }, function(x, st) {
+				if (st && !st.code && st.running) {
+					attachBgUpdatePoller(key);
+				}
+			});
 		}
 	}
+
+	document.addEventListener("visibilitychange", function () {
+		if (!document.hidden && pwAppVersionsLoaded) {
+			Object.keys(bgPollTimers).forEach(function(app) {
+				attachBgUpdatePoller(app);
+			});
+		}
+	});
 
 	document.addEventListener("DOMContentLoaded", function () {
 		loadAppVersionsOnce();

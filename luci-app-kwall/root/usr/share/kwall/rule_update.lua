@@ -8,8 +8,10 @@ local fs = api.fs
 local uci, uci_get, uci_set, uci_del, uci_foreach, uci_save = api.uci, api.uci_get_c, api.uci_set_c, api.uci_del_c, api.uci_foreach_c, api.uci_save_c
 
 -- [[ 逻辑锁 Start ]] --
+local update_lock
+if not _G._KWALL_EXPORT_RULE_HELPERS then
 -- Both update scripts use the same lockf lock; the kernel releases it on exit.
-local update_lock = api.nixio.open(api.LOCK_PREFIX .. "_sub_rule.lock", api.nixio.open_flags("rdwr", "creat"))
+update_lock = api.nixio.open(api.LOCK_PREFIX .. "_sub_rule.lock", api.nixio.open_flags("rdwr", "creat"))
 if not update_lock then
 	api.log("无法打开订阅/规则更新锁，退出。")
 	os.exit(1)
@@ -33,8 +35,10 @@ update_lock:write("r")
 update_lock:seek(0)
 api.uci:revert(api.c_config)
 math.randomseed(os.time() + math.floor(os.clock() * 1000))
+end
 -- [[ 逻辑锁 End ]] --
 
+local arg = arg or {}
 local arg1 = arg[1]
 local arg2 = arg[2]
 local arg3 = arg[3]
@@ -222,7 +226,9 @@ local function extract_header_and_code(raw_out)
 	return http_code, header_str
 end
 
-local function curl(url, file)
+local is_force_no_etag = (arg3 == "force")
+
+local function curl(url, file, cond_target_path)
 	local args = {
 		"-fskL",
 		is_auto_sync and "--retry 1" or "--retry 3",
@@ -234,11 +240,22 @@ local function curl(url, file)
 		"--dump-header -",
 		"-w '\n%{http_code}'"
 	}
+	local allow_304 = false
+	if cond_target_path and api.build_conditional_curl_headers then
+		local cond_hdrs = api.build_conditional_curl_headers(url, cond_target_path, is_force_no_etag)
+		if #cond_hdrs > 0 then
+			allow_304 = true
+			for _, ch in ipairs(cond_hdrs) do
+				args[#args + 1] = ch
+			end
+		end
+	end
 	if file then
 		args[#args + 1] = "-o " .. file
 	end
 	local return_code, result = api.curl_github(url, nil, args, {
 		boot_socks = boot_socks,
+		allow_304 = allow_304,
 		validate = function(raw_out)
 			if not file then return true end
 			local sz = tonumber(fs.stat(file, "size") or 0)
@@ -594,6 +611,75 @@ local function validate_geo_file(file_path, geo_type)
 	return valid
 end
 
+-- O(N log N) Reversed-Label Suffix-Trie Subdomain Pruner:
+-- Eliminates redundant child domains (e.g. `mail.google.com`) when a parent suffix domain (`google.com`)
+-- is already present in a domain-suffix rule table, without ever mis-pruning `google.com.hk` or `mygoogle.com`.
+local function prune_subdomain_suffixes(domain_set)
+	local items = {}
+	for dom, _ in pairs(domain_set or {}) do
+		if type(dom) == "string" and dom ~= "" then
+			local d = dom:lower():gsub("^%.+", ""):gsub("%.+$", "")
+			if d ~= "" then
+				local labels = {}
+				for lbl in d:gmatch("[^%.]+") do
+					labels[#labels + 1] = lbl
+				end
+				if #labels >= 2 then
+					items[#items + 1] = { dom = d, labels = labels, n = #labels }
+				end
+			end
+		end
+	end
+	table.sort(items, function(a, b)
+		if a.n ~= b.n then return a.n < b.n end
+		return a.dom < b.dom
+	end)
+	local trie = {}
+	local kept = {}
+	local pruned = 0
+	local TERM = 0
+	for i = 1, #items do
+		local it = items[i]
+		local lbs = it.labels
+		local cur = trie
+		local covered = false
+		for j = it.n, 1, -1 do
+			local seg = lbs[j]
+			local nxt = cur[seg]
+			if nxt then
+				if nxt[TERM] then
+					covered = true
+					break
+				end
+				cur = nxt
+			else
+				for k = j, 1, -1 do
+					local created = {}
+					cur[lbs[k]] = created
+					cur = created
+				end
+				break
+			end
+		end
+		if covered then
+			pruned = pruned + 1
+		else
+			cur[TERM] = true
+			kept[#kept + 1] = it.dom
+		end
+	end
+	return kept, pruned
+end
+
+if _G._KWALL_EXPORT_RULE_HELPERS then
+	return {
+		prune_subdomain_suffixes = prune_subdomain_suffixes,
+		extract_domain = extract_domain,
+		is_comment_line = is_comment_line,
+		has_colon = has_colon,
+	}
+end
+
 --fetch rule (multi-source resilient: merges all reachable sources and warns instead of aborting if a secondary source times out)
 local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries)
 	local url_list = to_url_list(url, {})
@@ -610,14 +696,26 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 	local rule_final_path = rule_path .. "/" .. rule_name
 	log(rule_name .. " 开始更新...")
 
+	local can_cond_304 = (total_urls == 1) and fs.access(rule_final_path)
+	local last_ok_headers = {}
+
 	for k, v in ipairs(url_list) do
 		local current_file = "/tmp/kwall_" .. rule_name .. "_dl" .. k
 		local success = false
 
 		for i = 1, max_attempts do
-			local return_code, http_code, header = curl(v, current_file)
+			local return_code, http_code, header = curl(v, current_file, can_cond_304 and rule_final_path or nil)
+			if return_code == 0 and tonumber(http_code) == 304 and can_cond_304 then
+				api.remove(current_file)
+				if api.record_etag_304_ram_hit then
+					pcall(api.record_etag_304_ram_hit, rule_name, v)
+				end
+				log(rule_name .. " 远端未变更 (HTTP 304)，零下载跳过重解析。")
+				return 0
+			end
 			if return_code == 0 and not non_file_check(current_file, header) then
 				success = true
+				last_ok_headers[v] = header
 				break
 			end
 			api.remove(current_file)
@@ -630,14 +728,22 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 			local added = 0
 			local f = io.open(current_file, "r")
 			if f then
+				local function clean_domain_rule_line(raw_l)
+					if not raw_l or raw_l == "" then return "" end
+					local l = raw_l:gsub("^%s+", ""):gsub("%s+$", "")
+					-- Support modern v2ray-rules-dat `domain:` / `full:` and MetaCubeX Clash text `+.` prefixes,
+					-- while preserving colons on `keyword:` / `regexp:` so has_colon() cleanly rejects them.
+					l = l:gsub("^domain:", ""):gsub("^full:", ""):gsub("^%+%.?", "")
+					return l
+				end
 				if rule_name == "gfwlist" then
 					local decode = api.base64Decode(f:read("*all"))
 					for line in string.gmatch(decode, "[^\r\n]+") do
-						line = line:gsub("full:", "")
+						line = clean_domain_rule_line(line)
 						if not (is_comment_line(line) or is_ipv4(line) or has_colon(line) or (exclude_domain and check_excluded_domain(line))) then
 							local match = extract_domain(line)
 							if match and not is_ipv4(match) then
-								rule_dataset[match] = true
+								rule_dataset[match:lower()] = true
 								added = added + 1
 							end
 						end
@@ -645,11 +751,11 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 				else
 					for line in f:lines() do
 						if rule_type == "domain" then
-							line = line:gsub("full:", "")
+							line = clean_domain_rule_line(line)
 							if not (is_comment_line(line) or is_ipv4(line) or has_colon(line) or (exclude_domain and check_excluded_domain(line))) then
 								local match = extract_domain(line)
 								if match and not is_ipv4(match) then
-									rule_dataset[match] = true
+									rule_dataset[match:lower()] = true
 									added = added + 1
 								end
 							end
@@ -693,8 +799,13 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 		api.remove(current_file)
 	end
 
-	local result_list = {}
-	for line, _ in pairs(rule_dataset) do table.insert(result_list, line) end
+	local result_list, pruned_cnt
+	if rule_type == "domain" then
+		result_list, pruned_cnt = prune_subdomain_suffixes(rule_dataset)
+	else
+		result_list, pruned_cnt = {}, 0
+		for line, _ in pairs(rule_dataset) do table.insert(result_list, line) end
+	end
 
 	if ok_urls > 0 and #result_list > 0 then
 		table.sort(result_list)
@@ -709,6 +820,7 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 			log(string.format("警告：%s 有 %d/%d 条子源不可用已跳过 [%s]，已基于其余 %d 条可用源合并。", rule_name, #failed_urls, total_urls, table.concat(failed_urls, ", "), ok_urls))
 		end
 
+		if total_urls == 1 and api.save_http_etag_from_headers then for u_k, hdr_v in pairs(last_ok_headers) do pcall(api.save_http_etag_from_headers, u_k, hdr_v) end end
 		local old_md5 = api.md5_file(rule_final_path)
 		local new_md5 = api.md5_file(file_tmp)
 
@@ -729,7 +841,11 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 			os.execute(string.format("mv -f %s %s", api.util.shellquote(file_tmp), api.util.shellquote(rule_final_path)))
 			reboot = 1
 			changed_rules[rule_name] = true
-			log(string.format("%s 更新成功，总规则数 %d 条。", rule_name, #result_list))
+			if pruned_cnt and pruned_cnt > 0 then
+				log(string.format("%s 更新成功，总规则数 %d 条（已自动剪枝父域覆盖的冗余子域名 %d 条）。", rule_name, #result_list, pruned_cnt))
+			else
+				log(string.format("%s 更新成功，总规则数 %d 条。", rule_name, #result_list))
+			end
 		else
 			log(rule_name .. " 版本一致，无需更新。")
 			api.remove(file_tmp)
@@ -773,7 +889,15 @@ local function fetch_geofile(geo_name, geo_type, url)
 		end
 	end
 
-	local sret_tmp, _, header = curl(url, tmp_path)
+	local sret_tmp, geo_http_code, header = curl(url, tmp_path, (not sha_verify and fs.access(asset_path)) and asset_path or nil)
+	if sret_tmp == 0 and tonumber(geo_http_code) == 304 and fs.access(asset_path) then
+		api.remove(tmp_path)
+		if api.record_etag_304_ram_hit then
+			pcall(api.record_etag_304_ram_hit, geo_type, url)
+		end
+		log(geo_type .. " 远端未变更 (HTTP 304)，无需更新。")
+		return 0
+	end
 	if sret_tmp == 0 and non_file_check(tmp_path, header) then
 		log(geo_type .. " 下载文件过程出错，尝试重新下载。")
 		api.remove(tmp_path)
@@ -796,7 +920,7 @@ local function fetch_geofile(geo_name, geo_type, url)
 				sys.call(string.format("mkdir -p %s && mv -f %s %s", q_dir, q_tmp, q_asset))
 				reboot = 1
 				changed_rules[geo_type] = true
-				log(geo_type .. " 更新成功。")
+				if api.save_http_etag_from_headers then pcall(api.save_http_etag_from_headers, url, header) end; log(geo_type .. " 更新成功。")
 			else
 				log(geo_type .. " 更新失败，请稍后重试或更换更新URL。")
 				return 1
@@ -816,7 +940,7 @@ local function fetch_geofile(geo_name, geo_type, url)
 			sys.call(string.format("mkdir -p %s && mv -f %s %s", q_dir, q_tmp, q_asset))
 			reboot = 1
 			changed_rules[geo_type] = true
-			log(geo_type .. " 更新成功。")
+			if api.save_http_etag_from_headers then pcall(api.save_http_etag_from_headers, url, header) end; log(geo_type .. " 更新成功。")
 		end
 	else
 		log(geo_type .. " 更新失败，请稍后重试或更换更新URL。")

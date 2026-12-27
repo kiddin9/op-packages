@@ -1,0 +1,314 @@
+#!/usr/bin/lua
+-- uhttpd CGI entry for /api/x (plan 3.2), installed again as www/api/setup for /api/setup/<name>: uhttpd runs this for every API request and it runs
+-- api.lua, from the bundle this www/ directory sits in (tarball) or from the package install.
+local root = (arg and arg[0] or ""):match("^(.*)/www/api/[^/]*$")
+local api = "/usr/lib/lookout/api.lua"
+local base = os.getenv("LOOKOUT_BASE")
+if root then
+  local f = io.open(root .. "/api.lua")
+  if f then f:close(); api = root .. "/api.lua"; base = base or root end
+end
+base = (base or "/usr/lib/lookout"):gsub("/+$", "")
+
+-- Fast path for GET /api/x?op=state: skips loading api.lua and its 13+ modules on
+-- every 2 s poll (5-10x faster under uhttpd CGI). Any edge case (auth miss, setup
+-- incomplete, feeder role, IPv6 viewer, v=1, stale wait, custom overrides) falls
+-- straight through to dofile(api). since=<id> (the delta protocol) is answered here too.
+local function try_fast_state()
+  if os.getenv("LOOKOUT_API_SLOW") == "1" then return false end
+  if (os.getenv("REQUEST_METHOD") or "GET") ~= "GET" then return false end
+  local sn = os.getenv("SCRIPT_NAME")
+  if sn and sn ~= "/api/x" and not sn:match("/api/x$") then return false end
+  if os.getenv("LOOKOUT_RUN") or os.getenv("LOOKOUT_DATA") or os.getenv("LOOKOUT_KEY_FILE") or os.getenv("LOOKOUT_CONF") then
+    return false
+  end
+  local qs = os.getenv("QUERY_STRING") or ""
+  local q_op, q_ev, q_rev, q_fast, q_since
+  if qs ~= "" then
+    local pos, len = 1, #qs
+    while pos <= len do
+      local amp = qs:find("&", pos, true) or (len + 1)
+      local eq = qs:find("=", pos, true)
+      if eq and eq < amp then
+        local k, v = qs:sub(pos, eq - 1), qs:sub(eq + 1, amp - 1)
+        if v:find("+", 1, true) then v = v:gsub("+", " ") end
+        if v:find("%", 1, true) then v = v:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end) end
+        if k == "op" then q_op = q_op or v
+        elseif k == "ev" then q_ev = q_ev or v
+        elseif k == "rev" then q_rev = q_rev or v
+        elseif k == "fast" then q_fast = q_fast or v
+        elseif k == "since" then q_since = q_since or v
+        else return false end
+      end
+      pos = amp + 1
+    end
+  end
+  if q_op and q_op ~= "state" then return false end
+
+  local function readf(p)
+    local f = io.open(p, "rb")
+    if not f then return nil end
+    local s = f:read("*a"); f:close(); return s
+  end
+  -- Read settings file (exact same order as settings.lua: /etc/config/lookout wins when non-empty)
+  local cpath = base .. "/lookout.conf"
+  local ctxt = readf("/etc/config/lookout")
+  local from_uci = false
+  if ctxt and ctxt:match("%S") then
+    from_uci = true
+  else
+    ctxt = readf(cpath)
+  end
+  if not ctxt then return false end
+  -- Two things are read from the settings file itself, as api.lua reads them: where the run
+  -- directory is (the first `config lookout` section) and whether setup is complete (the section
+  -- named 'setup', or an unnamed one of that type; none at all is an install from before setup).
+  local run_opt, in_main, seen_main, in_setup, has_setup, setup_state = nil, false, false, false, false, nil
+  for line in ctxt:gmatch("[^\r\n]+") do
+    local t = line:match("^%s*(.-)%s*$")
+    if t ~= "" and t:byte(1) ~= 35 then
+      local ctype, rest = t:match("^config%s+(%S+)%s*(.*)$")
+      if ctype then
+        ctype = ctype:gsub("^['\"]", ""):gsub("['\"]$", "")
+        local name = rest:match("^'([^']*)'") or rest:match('^"([^"]*)"') or rest:match("^(%S+)")
+        in_main = (ctype == "lookout") and not seen_main
+        if in_main then seen_main = true end
+        in_setup = not has_setup and ((name == "setup") or (ctype == "setup" and not name))
+        if in_setup then has_setup = true end
+      elseif in_main or in_setup then
+        local k, v = t:match("^option%s+([%w_]+)%s+'([^']*)'")
+        if not k then k, v = t:match('^option%s+([%w_]+)%s+"([^"]*)"') end
+        if not k then k, v = t:match("^option%s+([%w_]+)%s+(%S+)") end
+        if k == "run_dir" and in_main then run_opt = v
+        elseif k == "state" and in_setup then setup_state = v end
+      end
+    end
+  end
+  if has_setup and setup_state ~= "complete" then return false end
+  -- (no run_dir option: the usual default; a profile with another one takes the slow path, as
+  -- its config.json is not there)
+  local run_dir = (run_opt and run_opt ~= "") and run_opt or "/tmp/lookout"
+  -- Everything else comes from the collector's copy of the settings (<run>/config.json), the one
+  -- api.lua works from: the role, and where the key is. Reading the key's place from the settings
+  -- file here instead would accept an old key left at a default path.
+  local ok_j, jsonc = pcall(require, "luci.jsonc")
+  if not ok_j then return false end
+  local cj = readf(run_dir .. "/config.json")
+  local ok_c, cfg = pcall(jsonc.parse, cj or "")
+  if not ok_c or type(cfg) ~= "table" or cfg.run_dir ~= run_dir then return false end
+  if type(cfg.base) == "string" and cfg.base:gsub("/+$", "") ~= base then return false end   -- another install's copy
+  if cfg.role == "feeder" then return false end
+  if cfg.setup_state ~= nil and cfg.setup_state ~= "complete" then return false end
+  local function exists(p) local f = io.open(p, "rb"); if f then f:close(); return true end return false end
+  local key_file = ((type(cfg.data_dir) == "string" and cfg.data_dir ~= "") and cfg.data_dir or ".") .. "/key"
+  if type(cfg.key_file) == "string" and cfg.key_file ~= "" and (exists(cfg.key_file) or not exists(key_file)) then
+    key_file = cfg.key_file   -- (lib/lookout/config.lua key_path)
+  end
+
+  -- Constant-time lookout_key cookie check (any mismatch/fallback goes to api.lua)
+  local key = (readf(key_file) or ""):gsub("%s", "")
+  if key == "" then return false end
+  local hdr = os.getenv("HTTP_COOKIE") or ""
+  local ck
+  do
+    local s, e = hdr:find("lookout_key", 1, true)
+    local hlen = #hdr
+    while s do
+      local lok = (s == 1)
+      if not lok then
+        local k = s - 1
+        while k >= 1 and (hdr:byte(k) == 32 or hdr:byte(k) == 9) do k = k - 1 end
+        lok = (k == 0 or hdr:byte(k) == 59)
+      end
+      if lok then
+        local eq = e + 1
+        while eq <= hlen and (hdr:byte(eq) == 32 or hdr:byte(eq) == 9) do eq = eq + 1 end
+        if hdr:byte(eq) == 61 then
+          local semi = hdr:find(";", eq + 1, true) or (hlen + 1)
+          local vi, vj = eq + 1, semi - 1
+          while vi <= vj and (hdr:byte(vi) == 32 or hdr:byte(vi) == 9) do vi = vi + 1 end
+          while vj >= vi and (hdr:byte(vj) == 32 or hdr:byte(vj) == 9) do vj = vj - 1 end
+          if vj - vi >= 1 and hdr:byte(vi) == 34 and hdr:byte(vj) == 34 then vi, vj = vi + 1, vj - 1 end
+          if vi <= vj then
+            local v = hdr:sub(vi, vj)
+            ck = v:find("%", 1, true) and v:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end) or v
+            break
+          end
+        end
+      end
+      s, e = hdr:find("lookout_key", e + 1, true)
+    end
+  end
+  if type(ck) ~= "string" then return false end
+  local diff = (#ck == #key) and 0 or 1
+  for i = 1, #key do if ck:byte(i) ~= key:byte(i) then diff = diff + 1 end end
+  if diff ~= 0 then return false end
+
+  local ok_fs, fs = pcall(require, "nixio.fs")
+  if not ok_fs or type(fs) ~= "table" then return false end
+  local state_path = run_dir .. "/state.json"
+  local st = fs.stat(state_path)
+  if not st or not st.mtime or not st.size then return false end
+
+  local now_s = os.time()
+  local stale = (now_s - st.mtime > 4)
+  local viewer_path = run_dir .. "/viewer"
+  local vw = not stale and fs.stat(viewer_path) or nil
+  if stale or not vw or now_s - vw.mtime >= 10 then
+    local f = io.open(viewer_path, "wb"); if f then f:close() end
+  end
+  local served_stale = false
+  if stale then
+    if q_fast == "1" and now_s - st.mtime <= 600 then served_stale = true else return false end
+  end
+
+  local ra = os.getenv("REMOTE_ADDR")
+  local ip, is_lo
+  if type(ra) == "string" and ra ~= "" then
+    if ra:find(":", 1, true) then return false end
+    local a, b, c, d = ra:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+    local function oct(x) return #x <= 3 and (#x == 1 or x:byte(1) ~= 48) and tonumber(x) <= 255 end
+    if d and oct(a) and oct(b) and oct(c) and oct(d) then
+      ip = ra
+      is_lo = (a == "127")
+    end
+  end
+
+  local rev = tostring(st.mtime) .. "-" .. tostring(st.size) .. (ip and (":" .. ip) or "")
+  local etag = '"' .. rev .. '"'
+  if not served_stale then
+    local function clean(v)
+      if type(v) ~= "string" then return nil end
+      v = v:gsub("^%s*W/", ""):gsub('^%s*"(.-)"%s*$', "%1"):gsub("^%s*(.-)%s*$", "%1")
+      return v ~= "" and v or nil
+    end
+    local inm = os.getenv("HTTP_IF_NONE_MATCH")
+    if (q_rev and (q_rev == rev or clean(q_rev) == rev))
+       or (inm and (inm == etag or inm == rev or clean(inm) == rev)) then
+      io.write("Status: 204 No Content\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\nETag: ", etag, "\r\n\r\n")
+      return true
+    end
+  end
+
+  -- since=<id>: the collector's delta when the caller holds the document it starts from, 204 when
+  -- it holds the one it leads to (api.lua state(); lib/lookout/live_state.lua). Small, so sent as it is.
+  if q_since and not served_stale then
+    local dpath = run_dir .. "/state-delta.json"
+    local dst = fs.stat(dpath)
+    if dst and dst.size and dst.size < 16384 and dst.mtime >= st.mtime and dst.mtime - st.mtime <= 1 then
+      local d = readf(dpath) or ""
+      local from, to = d:match('^{"delta":1,"from":"(%d+%-%d+)","to":"(%d+%-%d+)"')
+      if from and d:byte(#d) == 125 then
+        if q_since == to then
+          io.write("Status: 204 No Content\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\n\r\n")
+          return true
+        end
+        if q_since == from then
+          io.write("Status: 200 OK\r\nContent-Type: application/json\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\nX-Lookout-Delta: 1\r\nETag: ", etag, "\r\n\r\n", d)
+          return true
+        end
+      end
+    end
+  end
+
+  local evrev
+  local evraw = readf(run_dir .. "/state.ev")
+  if evraw and evraw ~= "" then
+    evrev = evraw:gsub("%s+$", "")
+    if evrev == "" then evrev = nil end
+  end
+  local src_path = state_path
+  if evrev and q_ev == evrev then
+    local slim = run_dir .. "/state-slim.json"
+    local sst = fs.stat(slim)
+    if sst and math.abs(sst.mtime - st.mtime) <= 1 then src_path = slim end
+  end
+  local body = readf(src_path)
+  if not body and src_path ~= state_path then body = readf(state_path) end
+  if not body then return false end
+
+  if ip then
+    if body:byte(1) ~= 123 or body:find('"you"', 1, true) or body:find("\\u", 1, true) then return false end
+    local mac
+    if not is_lo then
+      local arp = readf("/proc/net/arp") or ""
+      local iplen = #ip
+      for line in arp:gmatch("[^\n]+") do
+        if line:sub(1, iplen) == ip then
+          local sep = line:byte(iplen + 1)
+          if sep == 32 or sep == 9 then
+            local _, flags, m = line:match("^%s+(%S+)%s+(%S+)%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)", iplen + 1)
+            if flags and flags ~= "0x0" and m ~= "00:00:00:00:00:00" then mac = m:lower(); break end
+          end
+        end
+      end
+    end
+    local comma = (body:byte(2) == 125) and "" or ","
+    local yj = mac and ('{"ip":"' .. ip .. '","mac":"' .. mac .. '"}') or ('{"ip":"' .. ip .. '"}')
+    body = '{"you":' .. yj .. comma .. body:sub(2)
+  end
+
+  local ce = ""
+  local ae = os.getenv("HTTP_ACCEPT_ENCODING")
+  if ae and #body >= 1024 and (ae:find("gzip", 1, true) or ae:lower():find("gzip", 1, true)) then
+    local bin = fs.access("/bin/gzip", "x") and "/bin/gzip" or (fs.access("/usr/bin/gzip", "x") and "/usr/bin/gzip" or nil)
+    if bin then
+      local ok_n, nixio = pcall(require, "nixio")
+      if ok_n then
+        local r1, w1 = nixio.pipe()
+        local r2, w2 = nixio.pipe()
+        local pid = r1 and r2 and nixio.fork()
+        if pid and pid == 0 then
+          w1:close(); r2:close()
+          nixio.dup(r1, nixio.stdin); nixio.dup(w2, nixio.stdout)
+          r1:close(); w2:close()
+          local dn = nixio.open("/dev/null", "w"); if dn then nixio.dup(dn, nixio.stderr); dn:close() end
+          nixio.exec(bin, "-1"); os.exit(127)
+        elseif pid and pid > 0 then
+          r1:close(); w2:close(); w1:setblocking(false); r2:setblocking(false)
+          local pos, blen, out, ok = 1, #body, {}, true
+          while w1 or r2 do
+            local pfds = {}
+            if w1 then pfds[#pfds + 1] = { fd = w1, events = nixio.poll_flags("out") } end
+            if r2 then pfds[#pfds + 1] = { fd = r2, events = nixio.poll_flags("in") } end
+            if not nixio.poll(pfds, 2000) then ok = false; break end
+            for _, p in ipairs(pfds) do
+              if p.fd == w1 and p.revents ~= 0 then
+                local n, err = w1:write(body:sub(pos, pos + 16383))
+                if n and n > 0 then pos = pos + n; if pos > blen then w1:close(); w1 = nil end
+                elseif err ~= nixio.const.EAGAIN and err ~= nixio.const.EINTR then ok = false; w1:close(); w1 = nil end
+              elseif p.fd == r2 and p.revents ~= 0 then
+                local c, err = r2:read(16384)
+                if c and #c > 0 then out[#out + 1] = c
+                elseif c == "" or (err ~= nixio.const.EAGAIN and err ~= nixio.const.EINTR) then r2:close(); r2 = nil end
+              end
+            end
+          end
+          if w1 then ok = false; w1:close() end
+          if r2 then ok = false; r2:close() end
+          if not ok then pcall(nixio.kill, pid, nixio.const.SIGKILL) end
+          local _, wst, code = nixio.waitpid(pid)
+          if ok and wst == "exited" and code == 0 then
+            local gz = table.concat(out)
+            if #gz > 0 and #gz < #body then body = gz; ce = "Content-Encoding: gzip\r\nVary: Accept-Encoding\r\n" end
+          end
+        else
+          if r1 then r1:close(); w1:close() end
+          if r2 then r2:close(); w2:close() end
+        end
+      end
+    end
+  end
+
+  io.write(
+    "Status: 200 OK\r\nContent-Type: application/json\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\nETag: ",
+    etag, "\r\n",
+    served_stale and "X-Lookout-Stale: 1\r\n" or "",
+    evrev and ("X-Lookout-Ev: " .. evrev .. "\r\n") or "",
+    ce, "\r\n", body
+  )
+  return true
+end
+
+if try_fast_state() then return end
+dofile(api)

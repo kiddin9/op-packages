@@ -90,6 +90,211 @@ test_url_rtt() {
 	}'
 }
 
+# Zero-traffic passive Sing-Box error log attribution (64KB / 400-line incremental cursor, 15m half-life, 3-strike cap)
+scan_core_biz_errors() {
+	[ "$id" = "socks_failover" ] || return 0
+	local biz_file="${TMP_PATH}/socks_auto_switch_${id}.biz"
+	local pos_file="${TMP_PATH}/socks_auto_switch_${id}.logpos"
+	local now_ts=$(now_epoch)
+	local log_f=""
+	for cand_f in "${TMP_PATH}/acl/default/global.log" "${TMP_PATH}/socks_failover.log"; do
+		if [ -s "$cand_f" ]; then
+			log_f="$cand_f"
+			break
+		fi
+	done
+	[ -n "$log_f" ] || return 0
+
+	local cur_sz prev_f prev_pos=0 read_bytes=0
+	cur_sz=$(wc -c < "$log_f" 2>/dev/null | tr -d ' ')
+	case "$cur_sz" in ''|*[!0-9]*) cur_sz=0 ;; esac
+	[ "$cur_sz" -gt 0 ] || return 0
+
+	if [ -f "$pos_file" ]; then
+		{
+			IFS='|' read -r prev_f prev_pos
+		} < "$pos_file" 2>/dev/null || true
+		case "$prev_pos" in ''|*[!0-9]*) prev_pos=0 ;; esac
+		[ "$prev_f" = "$log_f" ] || prev_pos=0
+		[ "$cur_sz" -lt "$prev_pos" ] && prev_pos=0
+	fi
+	printf '%s|%s\n' "$log_f" "$cur_sz" > "${pos_file}.tmp.$$" 2>/dev/null \
+		&& mv -f "${pos_file}.tmp.$$" "$pos_file" 2>/dev/null || rm -f "${pos_file}.tmp.$$" 2>/dev/null
+
+	[ "$cur_sz" -gt "$prev_pos" ] || return 0
+	read_bytes=$((cur_sz - prev_pos))
+	[ "$read_bytes" -gt 65536 ] && read_bytes=65536
+
+	local tmp_biz="${biz_file}.tmp.$$"
+	local existing_biz=""
+	[ -f "$biz_file" ] && existing_biz="$biz_file"
+	tail -c "$read_bytes" "$log_f" 2>/dev/null | tail -n 400 | awk -v biz_f="$existing_biz" -v now="$now_ts" '
+	BEGIN {
+		if (biz_f != "") {
+			while ((getline line < biz_f) > 0) {
+				if (split(line, f, "|") >= 3 && f[1] != "") {
+					dt = now - (f[3] + 0)
+					if (dt < 0) dt = 0
+					if (dt < 3600) {
+						dec = (f[2] + 0) * exp(-0.693147 * dt / 900.0)
+						if (dec >= 0.15) {
+							cnt[f[1]] = dec
+							ts[f[1]] = f[3] + 0
+						}
+					}
+				}
+			}
+			close(biz_f)
+		}
+	}
+	/(WARN|ERROR|warn|error)/ && /outbound/ {
+		s = $0
+		nid = ""
+		if (match(s, /(kwl-fo-|kwl-live-|spl-)[A-Za-z0-9_]+/)) {
+			tok = substr(s, RSTART, RLENGTH)
+			sub(/^(kwl-fo-|kwl-live-|spl-)/, "", tok)
+			if (tok != "ai" && tok != "def" && tok != "smart") nid = tok
+		} else if (match(s, /outbound\/[^ \[\]]+\[[A-Za-z0-9_]+\]/)) {
+			tok = substr(s, RSTART, RLENGTH)
+			sub(/^.*\[/, "", tok); sub(/\].*$/, "", tok)
+			if (tok != "direct" && tok != "block" && tok != "dns-out") nid = tok
+		}
+		if (nid != "") {
+			c = ((nid in cnt) ? cnt[nid] : 0) + 1.0
+			if (c > 4.0) c = 4.0
+			cnt[nid] = c
+			ts[nid] = now
+		}
+	}
+	END {
+		for (k in cnt) {
+			if (cnt[k] >= 0.15) {
+				printf "%s|%.2f|%d\n", k, cnt[k], ts[k]
+			}
+		}
+	}' > "$tmp_biz" 2>/dev/null && mv -f "$tmp_biz" "$biz_file" 2>/dev/null || rm -f "$tmp_biz" 2>/dev/null
+}
+
+# Multi-dimensional Smart Score (0-100): Paily smooth log-latency + rolling loss + spike-clamped EMA degradation + passive biz-error penalty
+update_smart_score_record() {
+	local node_id="$1"
+	local rtt_ms="${2:-0}"
+	local stage="${3:-http}"
+	[ -z "$node_id" ] && return 0
+	local score_file="${TMP_PATH}/socks_auto_switch_${id}.score"
+	local biz_file="${TMP_PATH}/socks_auto_switch_${id}.biz"
+	local existing_biz=""
+	[ -f "$biz_file" ] && existing_biz="$biz_file"
+	mkdir -p "${score_file%/*}" 2>/dev/null
+	[ -f "$score_file" ] || : > "$score_file" 2>/dev/null
+	local now_ts=$(now_epoch)
+	local tmp_f="${score_file}.tmp.$$"
+
+	awk -F'|' -v nid="$node_id" -v ms="$rtt_ms" -v stg="$stage" -v now="$now_ts" -v biz_f="$existing_biz" '
+	function calc_score(eff_ms, ok_c, fail_c, deg, biz_c, is_fail,   lat_s, tot, loss_p, deg_p, biz_p, sc) {
+		if (is_fail || eff_ms <= 0) return 0
+		lat_s = 100.0 / (1.0 + 0.32 * log(1.0 + (eff_ms / 95.0)))
+		tot = ok_c + fail_c
+		loss_p = (tot >= 2.0) ? ((fail_c / tot) * 32.0) : 0.0
+		deg_p = (deg > 0) ? 10.0 : 0.0
+		if (biz_c > 3.0) biz_c = 3.0
+		biz_p = biz_c * 6.0
+		sc = int(lat_s - loss_p - deg_p - biz_p + 0.5)
+		if (sc < 1) sc = 1
+		if (sc > 99) sc = 99
+		return sc
+	}
+	BEGIN {
+		if (biz_f != "") {
+			while ((getline bl < biz_f) > 0) {
+				if (split(bl, bf, "|") >= 3 && bf[1] != "") {
+					dt = now - (bf[3] + 0)
+					if (dt < 0) dt = 0
+					dec = (bf[2] + 0) * exp(-0.693147 * dt / 900.0)
+					if (dec >= 0.15) biz[bf[1]] = dec
+				}
+			}
+			close(biz_f)
+		}
+		found = 0
+		ms_n = ms + 0
+		is_f = (stg == "fail" || ms_n <= 0) ? 1 : 0
+	}
+	NF >= 7 && $1 != "" {
+		k = $1
+		if (k == nid) {
+			found = 1
+			ema = $3 + 0
+			ok_c = ($4 + 0) * 0.85
+			fail_c = ($5 + 0) * 0.85
+			deg = $6 + 0
+			if (is_f) {
+				fail_c = fail_c + 1.0
+				deg = 1
+				last_m = 0
+			} else {
+				ok_c = ok_c + 1.0
+				last_m = ms_n
+				if (ema <= 0) {
+					ema = ms_n
+				} else {
+					cap = ema * 2.5 + 50
+					eff = (ms_n > cap) ? cap : ms_n
+					ema = int(ema * 0.75 + eff * 0.25 + 0.5)
+				}
+				if (ms_n > ema * 1.55 && ms_n > ema + 80) {
+					deg = 1
+				} else if (ms_n <= ema * 1.25 + 20) {
+					deg = 0
+				}
+			}
+			bc = (k in biz) ? biz[k] : 0.0
+			sc = calc_score(last_m, ok_c, fail_c, deg, bc, is_f)
+			printf "%s|%d|%d|%.2f|%.2f|%d|%d|%.2f|%d\n", k, last_m, ema, ok_c, fail_c, deg, sc, bc, now
+		} else if ((now - ($NF + 0)) < 7200) {
+			bc = (k in biz) ? biz[k] : 0.0
+			last_m = $2 + 0
+			ema = $3 + 0
+			ok_c = $4 + 0
+			fail_c = $5 + 0
+			deg = $6 + 0
+			sc = calc_score(last_m, ok_c, fail_c, deg, bc, (last_m <= 0 ? 1 : 0))
+			printf "%s|%d|%d|%.2f|%.2f|%d|%d|%.2f|%d\n", k, last_m, ema, ok_c, fail_c, deg, sc, bc, ($NF + 0)
+		}
+	}
+	END {
+		if (!found) {
+			ok_c = is_f ? 0.0 : 1.0
+			fail_c = is_f ? 1.0 : 0.0
+			ema = is_f ? 0 : ms_n
+			deg = is_f ? 1 : 0
+			bc = (nid in biz) ? biz[nid] : 0.0
+			sc = calc_score(ms_n, ok_c, fail_c, deg, bc, is_f)
+			printf "%s|%d|%d|%.2f|%.2f|%d|%d|%.2f|%d\n", nid, (is_f ? 0 : ms_n), ema, ok_c, fail_c, deg, sc, bc, now
+		}
+	}' "$score_file" 2>/dev/null > "$tmp_f" && mv -f "$tmp_f" "$score_file" 2>/dev/null || rm -f "$tmp_f" 2>/dev/null
+}
+
+# Prints "<score>:<degraded>:<biz_int>" for node_id
+get_node_smart_meta() {
+	local node_id="$1"
+	local fallback_ms="${2:-0}"
+	local score_file="${TMP_PATH}/socks_auto_switch_${id}.score"
+	if [ -f "$score_file" ]; then
+		local out
+		out=$(awk -F'|' -v nid="$node_id" '$1 == nid { printf "%d:%d:%d", ($7+0), ($6+0), int(($8+0)+0.5); found=1; exit } END { if (!found) printf "" }' "$score_file" 2>/dev/null)
+		if [ -n "$out" ]; then
+			printf '%s' "$out"
+			return 0
+		fi
+	fi
+	if [ "${fallback_ms:-0}" -gt 0 ] 2>/dev/null; then
+		awk -v m="$fallback_ms" 'BEGIN { sc = int(100.0 / (1.0 + 0.32 * log(1.0 + (m / 95.0))) + 0.5); if (sc<1) sc=1; if (sc>99) sc=99; printf "%d:0:0", sc }'
+	else
+		printf '0:0:0'
+	fi
+}
+
 update_rtt_record() {
 	local node_id="$1"
 	local rtt_ms="$2"
@@ -106,6 +311,7 @@ update_rtt_record() {
 		fi
 		printf '%s|%s|%s|%s|%s\n' "$node_id" "${rtt_ms:-0}" "${stage:-http}" "$ts_str" "$now_ts"
 	} > "$tmp_f" 2>/dev/null && mv -f "$tmp_f" "$rtt_file" 2>/dev/null
+	update_smart_score_record "$node_id" "$rtt_ms" "$stage"
 }
 
 update_cooldown_record() {
@@ -346,6 +552,51 @@ parse_dual_rtt() {
 
 # Stage 2 real end-to-end HTTP 204 test for a single node.
 # $4 = "2" enables dual-sample confirmation (both samples must succeed; returns average ms).
+WAN_OFFLINE_ABORT=0
+
+snapshot_penalty_files() {
+	local snap_tag="$1"
+	for ext in rtt score cd; do
+		local src_f="${TMP_PATH}/socks_auto_switch_${id}.${ext}"
+		local bak_f="${TMP_PATH}/.wan_snap_${id}_${snap_tag}.${ext}"
+		if [ -f "$src_f" ]; then
+			cp -f "$src_f" "$bak_f" 2>/dev/null || true
+		else
+			rm -f "$bak_f" 2>/dev/null || true
+		fi
+	done
+}
+
+restore_penalty_files() {
+	local snap_tag="$1"
+	for ext in rtt score cd; do
+		local dst_f="${TMP_PATH}/socks_auto_switch_${id}.${ext}"
+		local bak_f="${TMP_PATH}/.wan_snap_${id}_${snap_tag}.${ext}"
+		if [ -f "$bak_f" ]; then
+			mv -f "$bak_f" "$dst_f" 2>/dev/null || true
+		else
+			rm -f "$dst_f" 2>/dev/null || true
+		fi
+	done
+}
+
+clear_penalty_snapshots() {
+	local snap_tag="$1"
+	rm -f "${TMP_PATH}/.wan_snap_${id}_${snap_tag}."* 2>/dev/null || true
+}
+
+trip_wan_offline_circuit() {
+	local snap_tag="$1"
+	if ! check_wan_connectivity; then
+		WAN_OFFLINE_ABORT=1
+		[ -n "$snap_tag" ] && restore_penalty_files "$snap_tag"
+		write_state_file "2" "0"
+		echolog "${log_prefix} [WAN-OFFLINE] 检测到上游宽带/WAN 中断，已熔断冻结节点扣分、退避冷却与无效轮询切换，等待网络恢复..."
+		return 0
+	fi
+	return 1
+}
+
 test_node_rtt() {
 	local node_id="$1"
 	local reuse_now_node="$2"
@@ -383,8 +634,10 @@ test_node_rtt() {
 			printf '%s' "$reuse_now_rtt"
 			return 0
 		fi
-		update_rtt_record "$node_id" "0" "fail"
-		update_cooldown_record "$node_id" "0"
+		if [ "$WAN_OFFLINE_ABORT" != "1" ]; then
+			update_rtt_record "$node_id" "0" "fail"
+			update_cooldown_record "$node_id" "0"
+		fi
 		printf '0'
 		return 1
 	fi
@@ -468,8 +721,10 @@ test_node_rtt() {
 		printf '%s' "$out_ms"
 		return 0
 	fi
-	update_rtt_record "$node_id" "0" "fail"
-	update_cooldown_record "$node_id" "0"
+	if [ "$WAN_OFFLINE_ABORT" != "1" ]; then
+		update_rtt_record "$node_id" "0" "fail"
+		update_cooldown_record "$node_id" "0"
+	fi
 	printf '0'
 	return 1
 }
@@ -570,15 +825,22 @@ try_switch_sequential() {
 			continue
 		fi
 
+		[ "$tried" -eq 0 ] && snapshot_penalty_files "seq"
 		cand_rtt=$(test_node_rtt "$new_node")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
+			clear_penalty_snapshots "seq"
 			if perform_switch "$new_node" "$2" "当前节点异常，容灾切换至" "$cand_rtt" "0"; then
 				return 0
+			fi
+		else
+			if trip_wan_offline_circuit "seq"; then
+				return 2
 			fi
 		fi
 		now_node="$new_node"
 		tried=$((tried + 1))
 	done
+	clear_penalty_snapshots "seq"
 
 	echolog "${log_prefix} 所有候选节点均不可用或切换失败！"
 	return 1
@@ -587,14 +849,16 @@ try_switch_sequential() {
 try_switch_funnel_recovery() {
 	local b_nodes="$1"
 	local failed_node="$2"
-	local shortlist best_node="" best_rtt=999999 cand cand_rtt tested_set=" "
+	local shortlist best_node="" best_rtt=999999 cand cand_rtt tested_set=" " consec_fails=0
 
+	snapshot_penalty_files "fnl"
 	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', 5, '$failed_node', '1', '1') or '')" 2>/dev/null)
 	for cand in $shortlist; do
 		[ "$cand" = "$failed_node" ] && continue
 		tested_set="${tested_set}${cand} "
 		cand_rtt=$(test_node_rtt "$cand")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
+			consec_fails=0
 			if [ "$cand_rtt" -lt "$best_rtt" ]; then
 				best_rtt="$cand_rtt"
 				best_node="$cand"
@@ -602,10 +866,16 @@ try_switch_funnel_recovery() {
 			if [ "$best_rtt" -le 80 ]; then
 				break
 			fi
+		else
+			consec_fails=$((consec_fails + 1))
+			if [ "$consec_fails" -ge 2 ] && trip_wan_offline_circuit "fnl"; then
+				return 2
+			fi
 		fi
 	done
 
 	if [ -n "$best_node" ]; then
+		clear_penalty_snapshots "fnl"
 		if perform_switch "$best_node" "$failed_node" "当前节点异常，优选接管至" "$best_rtt" "0"; then
 			return 0
 		fi
@@ -616,12 +886,22 @@ try_switch_funnel_recovery() {
 		case "$tested_set" in *" $cand "*) continue ;; esac
 		cand_rtt=$(test_node_rtt "$cand")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
+			clear_penalty_snapshots "fnl"
 			if perform_switch "$cand" "$failed_node" "当前节点异常，容灾接管至" "$cand_rtt" "0"; then
 				return 0
+			fi
+		else
+			consec_fails=$((consec_fails + 1))
+			if [ "$consec_fails" -ge 2 ] && trip_wan_offline_circuit "fnl"; then
+				return 2
 			fi
 		fi
 	done
 
+	if [ "$consec_fails" -ge 1 ] && trip_wan_offline_circuit "fnl"; then
+		return 2
+	fi
+	clear_penalty_snapshots "fnl"
 	echolog "${log_prefix} 所有候选节点均不可用或切换失败！"
 	return 1
 }
@@ -663,9 +943,13 @@ run_optimal_evaluation() {
 		eff_cur_rtt="$ewma_rtt"
 	fi
 
-	# 2. Good-Enough Comfort Floor: if current node is already <= comfort_rtt (default 130ms), stay silent & stable
-	#    (One-shot Quickstart calibration bypasses 130ms lock unless real HTTP 204 RTT is already <= 50ms)
-	if [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+	local cur_meta cur_score cur_deg cur_biz
+	cur_meta=$(get_node_smart_meta "$now_node" "$eff_cur_rtt")
+	cur_score="${cur_meta%%:*}"; local _cm_rest="${cur_meta#*:}"
+	cur_deg="${_cm_rest%%:*}"; cur_biz="${_cm_rest#*:}"
+
+	# 2. Good-Enough Comfort Floor: if current node is <= comfort_rtt AND not degraded / hitting passive core errors, stay silent & stable
+	if [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
 		last_opt_ts="$now_ts"
 		streak_node=""
 		streak_count=0
@@ -698,7 +982,10 @@ run_optimal_evaluation() {
 		if [ "$ewma_node" = "$now_node" ] && [ "${ewma_rtt:-0}" -gt 0 ] && [ "$ewma_rtt" -lt "$eff_cur_rtt" ]; then
 			eff_cur_rtt="$ewma_rtt"
 		fi
-		if [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+		cur_meta=$(get_node_smart_meta "$now_node" "$eff_cur_rtt")
+		cur_score="${cur_meta%%:*}"; _cm_rest="${cur_meta#*:}"
+		cur_deg="${_cm_rest%%:*}"; cur_biz="${_cm_rest#*:}"
+		if [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
 			streak_node=""
 			streak_count=0
 			initial_opt_done=1
@@ -725,15 +1012,14 @@ run_optimal_evaluation() {
 		pref_hk="1"
 		lock_to_hk=$(lua -e "local api = require 'luci.kwall.api'; print((not api.is_returnhome_mode() and api.is_hk_node(api.uci_get_c('$now_node', 'remarks'))) and '1' or '0')" 2>/dev/null)
 	fi
+	local best_score="${cur_score:-0}"
+	best_node="$now_node"
+	best_rtt="$eff_cur_rtt"
+	local opt_consec_fails=0
+	snapshot_penalty_files "opt"
 	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', $top_k, '', '$ign_cd', '$pref_hk') or '')" 2>/dev/null)
 	for cand in $shortlist; do
-		if [ "$cand" = "$now_node" ]; then
-			if [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -lt "$best_rtt" ]; then
-				best_rtt="$eff_cur_rtt"
-				best_node="$now_node"
-			fi
-			continue
-		fi
+		[ "$cand" = "$now_node" ] && continue
 		if [ "$lock_to_hk" = "1" ]; then
 			local cand_is_hk
 			cand_is_hk=$(lua -e "local api = require 'luci.kwall.api'; print(api.is_hk_node(api.uci_get_c('$cand', 'remarks')) and '1' or '0')" 2>/dev/null)
@@ -741,41 +1027,69 @@ run_optimal_evaluation() {
 		fi
 		cand_rtt=$(test_node_rtt "$cand" "$now_node" "$cur_rtt" "$sample_mode")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
-			if [ "$cand_rtt" -lt "$best_rtt" ]; then
+			opt_consec_fails=0
+			local cand_meta cand_sc
+			cand_meta=$(get_node_smart_meta "$cand" "$cand_rtt")
+			cand_sc="${cand_meta%%:*}"
+			if [ "${cand_sc:-0}" -gt "$best_score" ] || { [ "${cand_sc:-0}" -eq "$best_score" ] && [ "$cand_rtt" -lt "$best_rtt" ]; }; then
+				best_score="$cand_sc"
 				best_rtt="$cand_rtt"
 				best_node="$cand"
 			fi
+		else
+			opt_consec_fails=$((opt_consec_fails + 1))
+			if [ "$opt_consec_fails" -ge 2 ] && trip_wan_offline_circuit "opt"; then
+				return 2
+			fi
 		fi
 	done
+	clear_penalty_snapshots "opt"
 
 	if [ -z "$best_node" ] || [ "$best_node" = "$now_node" ] || [ "${eff_cur_rtt:-0}" -le 0 ]; then
 		streak_node=""
 		streak_count=0
 		if [ "$is_forced" = "1" ]; then
-			echolog "${log_prefix} 优选评估完成，当前节点【$(config_n_get "$now_node" type)：[$(config_n_get "$now_node" remarks)]】已是较优节点 (${cur_rtt}ms)"
+			echolog "${log_prefix} [SCORE] [keep] 现任【$(config_n_get "$now_node" remarks)】综合评分 ${cur_score}分 (${cur_rtt}ms) 已是最优，保持稳定连接"
 		fi
 		initial_opt_done=1
 		return 0
 	fi
 
-	# 4. Hysteresis + Anti-Ping-Pong penalty (Quickstart one-shot calibration uses responsive 25ms / 20% threshold)
+	# 4. Composite Score + Latency Hysteresis (>12% cost reduction / score gain OR passive biz-error escape)
 	local req_diff="$min_diff"
 	local req_pct=35
+	local req_score_gain=6
 	if [ "$is_qs_cal" = "1" ]; then
 		req_diff=25
 		req_pct=20
+		req_score_gain=4
 	elif [ "$is_forced" != "1" ] && [ -n "$prev_from_node" ] && [ "$best_node" = "$prev_from_node" ] && [ $((now_ts - prev_from_ts)) -lt 1800 ]; then
 		req_diff=$((min_diff + 30))
 		req_pct=45
+		req_score_gain=10
 	fi
 
 	local diff_ms=$((eff_cur_rtt - best_rtt))
-	if [ "$diff_ms" -lt "$req_diff" ] || [ $((diff_ms * 100)) -lt $((eff_cur_rtt * req_pct)) ]; then
+	local score_gain=$((best_score - cur_score))
+	local cur_cost=$((100 - cur_score))
+	[ "$cur_cost" -lt 1 ] && cur_cost=1
+	local lat_hyst_ok=0
+	local score_hyst_ok=0
+	if [ "$diff_ms" -ge "$req_diff" ] && [ $((diff_ms * 100)) -ge $((eff_cur_rtt * req_pct)) ]; then
+		lat_hyst_ok=1
+	fi
+	if [ "$score_gain" -ge "$req_score_gain" ] && [ $((score_gain * 100)) -ge $((cur_cost * 12)) ]; then
+		score_hyst_ok=1
+	fi
+	# If current node has passive business errors/degradation and challenger is cleanly >= 8 pts higher, escape fake-alive node!
+	if { [ "${cur_biz:-0}" -ge 2 ] || [ "${cur_deg:-0}" = "1" ]; } && [ "$score_gain" -ge 8 ]; then
+		score_hyst_ok=1
+	fi
+
+	if [ "$lat_hyst_ok" != "1" ] && [ "$score_hyst_ok" != "1" ]; then
 		streak_node=""
 		streak_count=0
-		if [ "$is_forced" = "1" ]; then
-			echolog "${log_prefix} 候选【$(config_n_get "$best_node" remarks)】(${best_rtt}ms) 与当前节点 (${eff_cur_rtt}ms) 差距未达防抖阈值 (${req_diff}ms / ${req_pct}%)，保持当前连接稳定"
-		fi
+		echolog "${log_prefix} [SCORE] [hold] 挑战者【$(config_n_get "$best_node" remarks)】(${best_score}分/${best_rtt}ms) vs 现任【$(config_n_get "$now_node" remarks)】(${cur_score}分/${eff_cur_rtt}ms)：增益 +${score_gain}分 未达在位防抖阈值，保持当前连接"
 		initial_opt_done=1
 		return 0
 	fi
@@ -790,7 +1104,7 @@ run_optimal_evaluation() {
 	# Manual "Optimize Now" switches immediately once threshold is met
 	if [ "$is_forced" = "1" ]; then
 		initial_opt_done=1
-		perform_switch "$best_node" "$now_node" "手动触发优选（优于当前 ${eff_cur_rtt}ms），平滑切换至" "$best_rtt" "1"
+		perform_switch "$best_node" "$now_node" "[SCORE] [switch] 手动优选（${cur_score}分/${eff_cur_rtt}ms → ${best_score}分/${best_rtt}ms），无感切换至" "$best_rtt" "1"
 		return $?
 	fi
 
@@ -815,7 +1129,7 @@ run_optimal_evaluation() {
 	fi
 
 	if [ "$streak_count" -ge 2 ]; then
-		perform_switch "$best_node" "$now_node" "连续 2 轮确认明显更优（优于当前 ${eff_cur_rtt}ms），平滑切换至" "$best_rtt" "1"
+		perform_switch "$best_node" "$now_node" "[SCORE] [switch] 连续 2 轮确认更优（${cur_score}分/${eff_cur_rtt}ms → ${best_score}分/${best_rtt}ms），无感切换至" "$best_rtt" "1"
 		return $?
 	fi
 
@@ -827,9 +1141,11 @@ test_auto_switch() {
 	local is_forced="$2"
 	local is_qs_cal="${3:-0}"
 	local now_node
+	WAN_OFFLINE_ABORT=0
 
 	now_node=$(get_cache_var "${id}")
 	[ -z "$now_node" ] && return 1
+	scan_core_biz_errors
 
 	if [ "$(config_get_type "$now_node")" != "nodes" ]; then
 		echolog "${log_prefix} 当前驻留节点已从节点列表中移除，立即重新选路！"
@@ -888,6 +1204,11 @@ test_auto_switch() {
 		return 0
 	fi
 
+	if ! check_wan_connectivity; then
+		write_state_file "2" "0"
+		echolog "${log_prefix} [WAN-OFFLINE] 检测到上游宽带/WAN 中断，已冻结当前节点扣分与切换，等待网络恢复..."
+		return 2
+	fi
 	update_rtt_record "$now_node" "0" "fail"
 	update_cooldown_record "$now_node" "0"
 	echolog "${log_prefix}【$(config_n_get "$now_node" type)：[$(config_n_get "$now_node" remarks)]】经二次复核确认连通性异常。"

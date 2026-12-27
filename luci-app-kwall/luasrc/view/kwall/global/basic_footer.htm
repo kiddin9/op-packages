@@ -17,7 +17,120 @@ local simple_json = self.simple_map_json or "{}"
 		const FAILOVER_BASE = '<%=api.url("failover")%>';
 		const ADV_DNS_URL = '<%=api.url("other")%>?tab=adv';
 		const LOG_URL = '<%=api.url("log")%>?type=node';
+		const DNS_AUTOTUNE_URL = '<%=api.url("dns_auto_tune")%>';
 		let userExpandedUnderlay = false;
+		let underlayChangeBound = false;
+		let autoTuneBusy = false;
+		let lastAutoTuneRes = null;
+
+		try {
+			const h = (window.location.hash || "").toLowerCase();
+			const exp = new URLSearchParams(window.location.search || "").get("expand") || "";
+			if (h === "#dns" || h === "#ports" || exp === "dns" || exp === "ports" || exp === "underlay") {
+				userExpandedUnderlay = true;
+			}
+		} catch (e) {}
+
+		function escHtml(s) {
+			return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+				return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+			});
+		}
+
+		function getCbiFieldValue(optName) {
+			const baseId = "cbid." + APP + "." + SID + "." + optName;
+			let el = document.getElementById(baseId);
+			if (!el) {
+				el = document.querySelector('[name="' + baseId + '"]');
+			}
+			if (!el) return "";
+			if (el.type === "checkbox") return el.checked ? (el.value || "1") : "0";
+			return (el.value || "").trim();
+		}
+
+		function setCbiFieldValue(optName, newVal) {
+			if (newVal == null) return;
+			const baseId = "cbid." + APP + "." + SID + "." + optName;
+			const el = document.getElementById(baseId) || document.querySelector('[name="' + baseId + '"]');
+			if (!el) return;
+			if (el.tagName === "SELECT") {
+				let found = false;
+				for (let i = 0; i < el.options.length; i++) {
+					if (el.options[i].value === newVal) {
+						found = true;
+						break;
+					}
+				}
+				if (!found && el.classList && el.classList.contains("cbi-input-select")) {
+					const opt = document.createElement("option");
+					opt.value = newVal;
+					opt.textContent = newVal;
+					el.appendChild(opt);
+				}
+				el.value = newVal;
+			} else if (el.type === "checkbox") {
+				el.checked = (newVal === "1" || newVal === true);
+			} else {
+				el.value = newVal;
+			}
+			// Sync CBI Value+dropdown combo widget if present
+			const customInp = document.getElementById(baseId + ".custom") || (el.parentElement && el.parentElement.querySelector('input[type="text"]'));
+			if (customInp && customInp !== el && el.tagName === "SELECT" && el.value !== newVal) {
+				customInp.value = newVal;
+			}
+			try {
+				el.dispatchEvent(new Event("change", { bubbles: true }));
+				el.dispatchEvent(new Event("input", { bubbles: true }));
+			} catch (e) {}
+		}
+
+		function summarizePortVal(v, isUdp) {
+			if (!v) return isUdp ? "<%:All%>" : "<%:Common Use%>";
+			if (v === "disable") return "<%:Disabled%>";
+			if (v === "1:65535") return "<%:All%>";
+			if (v === "80,443") return "80,443";
+			if (v.indexOf("22,25,53") === 0 || v.length > 22) return "<%:Common Use%>";
+			return v;
+		}
+
+		function shortEndpointHost(raw) {
+			if (!raw) return "";
+			let s = String(raw).split(",")[0].trim();
+			s = s.replace(/^https?:\/\//i, "").replace(/\/dns-query.*$/i, "");
+			return s.length > 26 ? (s.slice(0, 24) + "…") : s;
+		}
+
+		function buildUnderlayLiveSummary(isSimple) {
+			const tcpP = summarizePortVal(getCbiFieldValue("_basic_tcp_redir_ports"), false);
+			const udpP = summarizePortVal(getCbiFieldValue("_basic_udp_redir_ports"), true);
+			const scen = getCbiFieldValue("network_mode") || "outbound";
+			const isRh = (scen === "returnhome");
+			const rProto = (getCbiFieldValue("v2ray_dns_mode") || "doh").toUpperCase();
+			let rHost = "";
+			if (rProto === "DOH") {
+				rHost = shortEndpointHost(getCbiFieldValue(isRh ? "_remote_doh_rh" : "_remote_doh_ob"));
+			} else if (rProto === "HTTP3") {
+				rHost = shortEndpointHost(getCbiFieldValue(isRh ? "_remote_doh3_rh" : "_remote_doh3_ob"));
+			} else if (rProto === "TLS") {
+				rHost = shortEndpointHost(getCbiFieldValue(isRh ? "_remote_dns_rh_tls" : "_remote_dns_ob_tls"));
+			} else if (rProto === "QUIC") {
+				rHost = shortEndpointHost(getCbiFieldValue(isRh ? "_remote_dns_rh_quic" : "_remote_dns_ob_quic"));
+			} else {
+				rHost = shortEndpointHost(getCbiFieldValue(isRh ? "_remote_dns_rh_l4" : "_remote_dns_ob_l4"));
+			}
+			const dMode = getCbiFieldValue("direct_dns_mode") || "";
+			let dText = "<%:Auto%>";
+			if (dMode === "doh") {
+				dText = "DoH (" + (shortEndpointHost(getCbiFieldValue(isRh ? "_direct_doh_rh" : "_direct_doh_ob")) || "DoH") + ")";
+			} else if (dMode === "http3") {
+				dText = "DoH3 (" + (shortEndpointHost(getCbiFieldValue(isRh ? "_direct_doh3_rh" : "_direct_doh3_ob")) || "H3") + ")";
+			} else if (dMode === "udp" || dMode === "tcp") {
+				dText = dMode.toUpperCase() + " (" + (shortEndpointHost(getCbiFieldValue(isRh ? "_direct_dns_rh_l4" : "_direct_dns_ob_l4")) || "53") + ")";
+			}
+			const fakeOn = !isSimple && (getCbiFieldValue("remote_fakedns") === "1");
+			const rLabel = (rProto === "HTTP3" ? "DoH3" : rProto) + (rHost ? (" (" + rHost + ")") : "") + (fakeOn ? " + FakeDNS" : "");
+			return "TCP: " + tcpP + " · UDP: " + udpP + " · <%:Remote DNS%>: " + rLabel + " · <%:Direct DNS%>: " + dText;
+		}
 
 		function getUnderlayRows() {
 			const fwdDiv = document.querySelector('div.cbi-value[id$="-_div_forwarding"]');
@@ -33,54 +146,229 @@ local simple_json = self.simple_map_json or "{}"
 			return { fwdDiv: fwdDiv, rows: rows };
 		}
 
-		function syncSimpleTakeoverCollapse(val) {
+		function ensureUnderlayBar(fwdDiv) {
+			let bar = document.getElementById("pw_simple_underlay_bar");
+			if (bar) return bar;
+			bar = document.createElement("div");
+			bar.id = "pw_simple_underlay_bar";
+			bar.className = "cbi-value";
+			bar.innerHTML = '<div style="width:100%;padding:10px 14px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.045));display:flex;flex-direction:column;gap:8px;font-size:12.5px;">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;flex:1 1 280px;">'
+				+ '<span id="pw_underlay_mode_pill" class="pw-pill pw-pill-green"></span>'
+				+ '<span id="pw_underlay_summary_txt" style="opacity:0.86;line-height:1.45;"></span>'
+				+ '</div>'
+				+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:7px;">'
+				+ '<button type="button" id="pw_underlay_toggle_btn" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwToggleBasicUnderlay()"></button>'
+				+ '<button type="button" id="pw_dns_autotune_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwOpenDnsAutoTune && window.pwOpenDnsAutoTune()">⚡ <%:Auto-Tune DNS%></button>'
+				+ '<a id="pw_underlay_shunt_link" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;display:none;" href="' + SIMPLE_BASE + '"><%:Configure Shunt Rules%> →</a>'
+				+ '<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;" href="' + ADV_DNS_URL + '"><%:Advanced DNS%></a>'
+				+ '</div></div>'
+				+ '<div id="pw_dns_autotune_panel" style="display:none;width:100%;padding-top:8px;border-top:1px dashed var(--pw-sub-border,rgba(127,127,127,0.24));"></div>'
+				+ '</div>';
+			fwdDiv.parentElement.insertBefore(bar, fwdDiv);
+			return bar;
+		}
+
+		function syncUnderlayCollapse(val) {
 			const isSimple = !!(val && SIMPLE_NODES[val]);
 			const info = getUnderlayRows();
 			if (!info.fwdDiv) return;
-			const hasErr = document.querySelector(".cbi-value-error") !== null;
+			const hasErr = info.rows.some(function(r) {
+				return r.classList.contains("cbi-value-error") || r.querySelector(".cbi-value-error") !== null;
+			});
 			if (hasErr) userExpandedUnderlay = true;
 
-			let bar = document.getElementById("pw_simple_underlay_bar");
-			if (isSimple) {
-				if (!bar) {
-					bar = document.createElement("div");
-					bar.id = "pw_simple_underlay_bar";
-					bar.className = "cbi-value";
-					bar.innerHTML = '<div style="width:100%;padding:10px 14px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.045));display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;font-size:12.5px;">'
-						+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">'
-						+ '<span class="pw-pill pw-pill-green">✓ <%:Simple Shunt Unified Takeover%></span>'
-						+ '<span style="opacity:0.84;"><%:Traffic routing, Mainland acceleration & FakeDNS are managed centrally by Simple Shunt.%></span>'
-						+ '</div>'
-						+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;">'
-						+ '<a class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;" href="' + SIMPLE_BASE + '"><%:Configure Shunt Rules%> →</a>'
-						+ '<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;text-decoration:none;" href="' + ADV_DNS_URL + '"><%:Advanced DNS%></a>'
-						+ '<button type="button" id="pw_underlay_toggle_btn" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwToggleBasicUnderlay()"></button>'
-						+ '</div></div>';
-					info.fwdDiv.parentElement.insertBefore(bar, info.fwdDiv);
+			const bar = ensureUnderlayBar(info.fwdDiv);
+			bar.style.display = "";
+
+			const pill = document.getElementById("pw_underlay_mode_pill");
+			const sumTxt = document.getElementById("pw_underlay_summary_txt");
+			const shuntLink = document.getElementById("pw_underlay_shunt_link");
+			if (pill) {
+				if (isSimple) {
+					pill.className = "pw-pill pw-pill-green";
+					pill.textContent = "✓ <%:Simple Shunt Unified Takeover%>";
+				} else {
+					pill.className = "pw-pill pw-pill-blue";
+					pill.textContent = "⚙ <%:Ports & Base DNS%>";
 				}
-				bar.style.display = "";
-				const collapsed = !userExpandedUnderlay;
-				info.rows.forEach(function(r) {
-					r.classList.toggle("pw-adv-hidden", collapsed);
-				});
-				const tBtn = document.getElementById("pw_underlay_toggle_btn");
-				if (tBtn) {
-					tBtn.textContent = collapsed ? "<%:Ports & Base DNS%> ▾" : "<%:Hide Ports & Base DNS%> ▴";
-				}
-			} else {
-				if (bar) bar.style.display = "none";
-				info.rows.forEach(function(r) {
-					r.classList.remove("pw-adv-hidden");
+			}
+			if (sumTxt) {
+				sumTxt.textContent = buildUnderlayLiveSummary(isSimple);
+			}
+			if (shuntLink) {
+				shuntLink.style.display = isSimple ? "" : "none";
+			}
+
+			const collapsed = !userExpandedUnderlay;
+			info.rows.forEach(function(r) {
+				r.classList.toggle("pw-adv-hidden", collapsed);
+			});
+			const tBtn = document.getElementById("pw_underlay_toggle_btn");
+			if (tBtn) {
+				tBtn.textContent = collapsed ? "<%:Expand Ports & Base DNS%> ▾" : "<%:Hide Ports & Base DNS%> ▴";
+			}
+
+			if (!underlayChangeBound && info.fwdDiv.parentElement) {
+				underlayChangeBound = true;
+				info.fwdDiv.parentElement.addEventListener("change", function(ev) {
+					if (ev && ev.target && ev.target.id !== ("cbid." + APP + "." + SID + ".node")) {
+						const st = document.getElementById("pw_underlay_summary_txt");
+						const curVal = getCurrentSelectedNode();
+						if (st) st.textContent = buildUnderlayLiveSummary(!!(curVal && SIMPLE_NODES[curVal]));
+					}
 				});
 			}
 		}
 
-		window.pwToggleBasicUnderlay = function() {
-			userExpandedUnderlay = !userExpandedUnderlay;
+		function getCurrentSelectedNode() {
 			const cbid = "cbid." + APP + "." + SID + ".node";
 			const hiddenSel = document.getElementById(cbid);
-			const val = (hiddenSel && hiddenSel.options && hiddenSel.options[0]) ? hiddenSel.options[0].value : (hiddenSel ? hiddenSel.value : "");
-			syncSimpleTakeoverCollapse(val);
+			return (hiddenSel && hiddenSel.options && hiddenSel.options[0]) ? hiddenSel.options[0].value : (hiddenSel ? hiddenSel.value : "");
+		}
+
+		window.pwToggleBasicUnderlay = function() {
+			userExpandedUnderlay = !userExpandedUnderlay;
+			syncUnderlayCollapse(getCurrentSelectedNode());
+		};
+
+		window.pwOpenDnsAutoTune = function(forceRetest) {
+			const panel = document.getElementById("pw_dns_autotune_panel");
+			const btn = document.getElementById("pw_dns_autotune_btn");
+			if (!panel) return;
+			if (!forceRetest && panel.style.display !== "none" && !autoTuneBusy && lastAutoTuneRes) {
+				panel.style.display = "none";
+				return;
+			}
+			if (autoTuneBusy) return;
+			autoTuneBusy = true;
+			panel.style.display = "block";
+			if (btn) btn.disabled = true;
+			panel.innerHTML = '<div style="display:flex;align-items:center;gap:8px;opacity:0.86;">'
+				+ '<span>⚡ <%:Benchmarking domestic Direct DNS & overseas Proxy DoH/DoH3 resolvers in parallel...%></span>'
+				+ '</div>';
+			const scen = getCbiFieldValue("network_mode") || "";
+			const fd = new FormData();
+			fd.append("act", "probe");
+			if (scen) fd.append("scenario", scen);
+			fetch(DNS_AUTOTUNE_URL, { method: "POST", body: fd })
+				.then(function(r) { return r.json(); })
+				.then(function(res) {
+					autoTuneBusy = false;
+					if (btn) btn.disabled = false;
+					if (!res || !res.ok) {
+						panel.innerHTML = '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">'
+							+ '<span class="pw-pill pw-pill-red">⚠ ' + escHtml((res && res.message) || "<%:DNS benchmark failed.%>") + '</span>'
+							+ '<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById(\'pw_dns_autotune_panel\').style.display=\'none\'"><%:Hide%></a>'
+							+ '</div>';
+						return;
+					}
+					lastAutoTuneRes = res;
+					renderDnsAutoTuneResult(panel, res);
+				})
+				.catch(function() {
+					autoTuneBusy = false;
+					if (btn) btn.disabled = false;
+					panel.innerHTML = '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">'
+						+ '<span class="pw-pill pw-pill-red">⚠ <%:Network Error%></span>'
+						+ '<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById(\'pw_dns_autotune_panel\').style.display=\'none\'"><%:Hide%></a>'
+						+ '</div>';
+				});
+		};
+
+		function renderCandidateChips(list) {
+			if (!Array.isArray(list) || !list.length) return '<span style="opacity:0.65;">--</span>';
+			return list.map(function(it) {
+				const ok = it.ok && typeof it.ms === "number" && it.ms > 0;
+				const cls = it.winner ? "pw-pill-green" : (ok ? "pw-pill-slate" : "pw-pill-red");
+				const tag = (it.winner ? "★ " : "") + it.name + (it.proto ? (" [" + it.proto.toUpperCase() + "]") : "");
+				const msTxt = ok ? (it.ms + " ms") : "<%:Timeout%>";
+				return '<span class="pw-pill ' + cls + '" style="font-size:11.5px;font-variant-numeric:tabular-nums;" title="' + escHtml(it.endpoint || "") + '">'
+					+ escHtml(tag) + ' · <b>' + escHtml(msTxt) + '</b></span>';
+			}).join(" ");
+		}
+
+		function renderDnsAutoTuneResult(panel, res) {
+			const rec = res.recommended || {};
+			const viaBadge = res.proxy_tested
+				? '<span class="pw-pill pw-pill-green" style="font-size:11px;">✓ <%:Remote DNS Verified Through Active Proxy%></span>'
+				: '<span class="pw-pill pw-pill-amber" style="font-size:11px;">ℹ <%:Service Stopped · Tested Direct Reachability Only%></span>';
+			const customWarn = res.has_custom_private_dns
+				? '<div style="margin-top:6px;font-size:11.5px;color:#b45309;">⚠ <%:Detected custom private DNS endpoint (e.g. NextDNS / AdGuard Private); applying will replace it with the benchmark winner.%></div>'
+				: '';
+			panel.innerHTML = '<div style="display:flex;flex-direction:column;gap:7px;">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+				+ '<b>⚡ <%:Real-Path DNS Benchmark Results%></b> ' + viaBadge
+				+ '</div>'
+				+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+				+ (rec.can_apply ? '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwApplyDnsAutoTune(this)">✓ <%:Apply Optimal Combination%></button>' : '')
+				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" onclick="window.pwOpenDnsAutoTune(true)">↻ <%:Retest%></button>'
+				+ '<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById(\'pw_dns_autotune_panel\').style.display=\'none\'"><%:Hide%></a>'
+				+ '</div></div>'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;"><span style="opacity:0.76;min-width:74px;"><%:Remote DNS%>:</span>' + renderCandidateChips(res.remote_candidates) + '</div>'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;"><span style="opacity:0.76;min-width:74px;"><%:Direct DNS%>:</span>' + renderCandidateChips(res.direct_candidates) + '</div>'
+				+ (rec.summary ? ('<div style="font-size:12px;opacity:0.88;">💡 <b><%:Recommended%>:</b> ' + escHtml(rec.summary) + '</div>') : '')
+				+ customWarn
+				+ '</div>';
+		}
+
+		window.pwApplyDnsAutoTune = function(btn) {
+			if (!lastAutoTuneRes || !lastAutoTuneRes.recommended) return;
+			if (lastAutoTuneRes.has_custom_private_dns) {
+				if (!window.confirm("<%:Replace your current custom DNS endpoint with the benchmarked optimal combination?%>")) {
+					return;
+				}
+			}
+			const rec = lastAutoTuneRes.recommended;
+			if (btn) btn.disabled = true;
+			const fd = new FormData();
+			fd.append("act", "apply");
+			if (rec.scenario) fd.append("scenario", rec.scenario);
+			if (rec.v2ray_dns_mode != null) fd.append("v2ray_dns_mode", rec.v2ray_dns_mode);
+			if (rec.remote_dns_doh) fd.append("remote_dns_doh", rec.remote_dns_doh);
+			if (rec.remote_dns) fd.append("remote_dns", rec.remote_dns);
+			if (rec.direct_dns_mode != null) fd.append("direct_dns_mode", rec.direct_dns_mode);
+			if (rec.direct_dns_doh) fd.append("direct_dns_doh", rec.direct_dns_doh);
+			if (rec.direct_dns) fd.append("direct_dns", rec.direct_dns);
+			fetch(DNS_AUTOTUNE_URL, { method: "POST", body: fd })
+				.then(function(r) { return r.json(); })
+				.then(function(res) {
+					if (btn) btn.disabled = false;
+					if (!res || !res.ok) {
+						if (window.pwToast) window.pwToast((res && res.message) || "<%:Error%>", "err");
+						return;
+					}
+					const isRh = (rec.scenario === "returnhome");
+					if (rec.v2ray_dns_mode) setCbiFieldValue("v2ray_dns_mode", rec.v2ray_dns_mode);
+					if (rec.v2ray_dns_mode === "doh" && rec.remote_dns_doh) {
+						setCbiFieldValue(isRh ? "_remote_doh_rh" : "_remote_doh_ob", rec.remote_dns_doh);
+					} else if (rec.v2ray_dns_mode === "http3" && rec.remote_dns_doh) {
+						setCbiFieldValue(isRh ? "_remote_doh3_rh" : "_remote_doh3_ob", rec.remote_dns_doh);
+					} else if (rec.remote_dns) {
+						setCbiFieldValue(isRh ? "_remote_dns_rh_l4" : "_remote_dns_ob_l4", rec.remote_dns);
+					}
+					if (rec.direct_dns_mode != null) setCbiFieldValue("direct_dns_mode", rec.direct_dns_mode);
+					if (rec.direct_dns_mode === "doh" && rec.direct_dns_doh) {
+						setCbiFieldValue(isRh ? "_direct_doh_rh" : "_direct_doh_ob", rec.direct_dns_doh);
+					} else if (rec.direct_dns_mode === "http3" && rec.direct_dns_doh) {
+						setCbiFieldValue(isRh ? "_direct_doh3_rh" : "_direct_doh3_ob", rec.direct_dns_doh);
+					} else if (rec.direct_dns) {
+						setCbiFieldValue(isRh ? "_direct_dns_rh_l4" : "_direct_dns_ob_l4", rec.direct_dns);
+					}
+					syncUnderlayCollapse(getCurrentSelectedNode());
+					if (res.reloaded && window.pwMarkServiceReloading) {
+						window.pwMarkServiceReloading(5, false);
+					}
+					if (window.pwToast) {
+						window.pwToast("⚡ " + (res.message || "<%:Optimal DNS combination applied!%>"), "ok");
+					}
+				})
+				.catch(function() {
+					if (btn) btn.disabled = false;
+					if (window.pwToast) window.pwToast("<%:Network Error%>", "err");
+				});
 		};
 
 		function refreshGlobalNodeActions() {
@@ -91,7 +379,7 @@ local simple_json = self.simple_map_json or "{}"
 
 			let actWrap = mainEl.parentElement.querySelector(".pw-basic-node-actions");
 			const val = (hiddenSel.options && hiddenSel.options[0]) ? hiddenSel.options[0].value : hiddenSel.value;
-			syncSimpleTakeoverCollapse(val);
+			syncUnderlayCollapse(val);
 
 			if (!val || val === "" || val === "nil" || val.indexOf("_default") === 0 || val.indexOf("_direct") === 0 || val.indexOf("_blackhole") === 0) {
 				if (actWrap) actWrap.innerHTML = "";
@@ -133,6 +421,18 @@ local simple_json = self.simple_map_json or "{}"
 				hiddenSel.addEventListener("change", refreshGlobalNodeActions);
 				const obs = new MutationObserver(refreshGlobalNodeActions);
 				obs.observe(hiddenSel, { childList: true, subtree: true, attributes: true });
+			}
+			if (userExpandedUnderlay) {
+				const h = (window.location.hash || "").toLowerCase();
+				const exp = (new URLSearchParams(window.location.search || "").get("expand") || "").toLowerCase();
+				const targetDiv = (h === "#dns" || exp === "dns")
+					? document.querySelector('div.cbi-value[id$="-_div_dns"]')
+					: document.querySelector('div.cbi-value[id$="-_div_forwarding"]');
+				if (targetDiv) {
+					setTimeout(function() {
+						try { targetDiv.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+					}, 120);
+				}
 			}
 			return true;
 		}

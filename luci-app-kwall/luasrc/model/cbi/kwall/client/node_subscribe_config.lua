@@ -185,6 +185,7 @@ o.datatype = "timehhmm"
 o.forcewrite = true
 o:depends("update_week_mode", "7")
 o:depends("update_week_mode", "1")
+api.preserve_when_hidden(o, "update_week_mode", { "7", "1" })
 o.cfgvalue = function(self, section)
 	local v = api.trim(tostring(self.map:get(section, self.option) or ""))
 	return (v ~= "") and v or "04:30"
@@ -197,6 +198,7 @@ o:value("12", translate("Every 12 hours"))
 o.default = "12"
 o.forcewrite = true
 o:depends("update_week_mode", "8")
+api.preserve_when_hidden(o, "update_week_mode", "8")
 o.cfgvalue = function(self, section)
 	local v = tostring(self.map:get(section, self.option) or "")
 	return (v == "3" or v == "6" or v == "12") and v or "12"
@@ -218,15 +220,18 @@ o.remove = function() end
 
 o = s:option(DynamicList, "filter_discard_list", translate("Exclude Node Keywords"))
 o:depends("_sub_filter_scope", "custom")
+api.preserve_when_hidden(o, "_sub_filter_scope", "custom")
 
 o = s:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords (Whitelist)"))
 o:depends("_sub_filter_scope", "custom")
+api.preserve_when_hidden(o, "_sub_filter_scope", "custom")
 
 -- [[ 4. Collapsible Advanced Subscription Options (Streamlined 4 Core Controls) ]] --
 local adv_fields = {
 	"access_mode", "user_agent",
+	"info_url", "custom_headers",
 	"chain_proxy", "preproxy_node", "to_node", "outbound_iface",
-	"sub_auto_dns", "allowInsecure"
+	"singbox_flag", "sub_auto_dns", "allowInsecure"
 }
 local adv_fields_js = '["' .. table.concat(adv_fields, '","') .. '"]'
 
@@ -238,6 +243,9 @@ o.cfgvalue = function(self, section)
 		or ((m:get(section, "access_mode") or "") ~= "")
 		or (raw_ua ~= "")
 		or ((m:get(section, "sub_auto_dns") or "1") == "0")
+		or ((m:get(section, "singbox_flag") or "0") == "1")
+		or ((m:get(section, "info_url") or "") ~= "")
+		or has_nonempty_list(m:get(section, "custom_headers"))
 		or ((m:get(section, "allowInsecure") or "0") == "1")
 	return string.format([[
 		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_sub_cfg_adv"
@@ -289,6 +297,41 @@ o.remove = function(self, section)
 	return self.map:del(section, self.option)
 end
 
+o = s:option(Value, "info_url", translate("Subscription Quota Info URL"),
+	translate("Optional original airport URL used solely to read Subscription-Userinfo traffic/expiry headers when your main URL passes through Sub-Store or a converter."))
+o.placeholder = "https://..."
+o.validate = function(self, value)
+	local v = api.trim(tostring(value or ""))
+	if v == "" then return "" end
+	if not v:match("^https?://%S+$") then
+		return nil, translate("Quota Info URL must start with http:// or https://.")
+	end
+	return v:gsub("[%r%n%z]+", "")
+end
+
+o = s:option(DynamicList, "custom_headers", translate("Custom HTTP Headers"),
+	translate("Optional HTTP request headers (Header-Name: Value) for Cloudflare Access, Bearer Token, or private Sub-Store gateway authentication."))
+o.placeholder = "Authorization: Bearer <token>"
+o.validate = function(self, value)
+	local items = (type(value) == "table") and value or { value }
+	local out = {}
+	for _, raw in ipairs(items) do
+		local v = api.trim(tostring(raw or "")):gsub("[%r%n%z]+", "")
+		if v ~= "" then
+			local hn, hv = v:match("^([A-Za-z0-9%-_]+)%s*:%s*(.+)$")
+			if not hn or not hv or api.trim(hv) == "" then
+				return nil, translate("Invalid HTTP header format (expected 'Header-Name: Value').")
+			end
+			local hl = hn:lower()
+			if hl == "host" or hl == "content-length" or hl == "transfer-encoding" then
+				return nil, translate("Restricted hop-by-hop header name is not allowed.")
+			end
+			out[#out + 1] = hn .. ": " .. api.trim(hv)
+		end
+	end
+	return (type(value) == "table") and out or (out[1] or "")
+end
+
 o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"))
 o:value("", translate("Close(Not use)"))
 o:value("1", translate("Preproxy Node"))
@@ -327,6 +370,11 @@ for _, v in pairs(nodes_table) do
 		o2.group[#o2.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 	end
 end
+
+o = s:option(Flag, "singbox_flag", translate("Auto Append Sing-Box Parameter (?flag=singbox)"),
+	translate("Dynamically negotiate full modern Sing-Box protocol nodes (e.g. AnyTLS / Hysteria2 / VLESS Reality) without modifying your saved URL; automatically falls back to the raw URL if the provider rejects extra query parameters."))
+o.default = "0"
+o.rmempty = false
 
 o = s:option(Flag, "sub_auto_dns", translate("Subscription Exclusive DNS"),
 	translate("Automatically use airport-specific DNS from Clash / Sing-Box subscriptions solely to resolve this subscription's node domains (generic public DNS servers are ignored)."))

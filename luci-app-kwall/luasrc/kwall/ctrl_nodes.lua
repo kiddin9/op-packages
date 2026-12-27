@@ -14,7 +14,7 @@ local i18n = require "luci.i18n"
 local jsonc = require "luci.jsonc"
 local jsonStringify = jsonc.stringify
 local jsonParse = jsonc.parse
-local luci = luci or { sys = require("luci.sys"), jsonc = jsonc, http = http, util = util, i18n = i18n }
+local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
@@ -624,29 +624,71 @@ local function subscribe_manual_all()
 	http_write_json({ success = true, msg = "Subscribe triggered." })
 end
 
-local function fetch_certsha256()
-	local id = http.formvalue("id") or ""
-	local address = (id ~= "") and uci_get(id, "address") or ""
-	local port = tonumber((id ~= "") and uci_get(id, "port") or "") or 0
-	local sni = (id ~= "") and uci_get(id, "tls_serverName") or ""
+local function resolve_cert_probe_params()
+	local id = api.trim(http.formvalue("id") or "")
+	local address = api.trim(http.formvalue("address") or "")
+	local port_raw = api.trim(http.formvalue("port") or "")
+	local sni = api.trim(http.formvalue("sni") or "")
+	local ntype = api.trim(http.formvalue("type") or "")
+	local protocol = api.trim(http.formvalue("protocol") or "")
+
+	if id ~= "" and uci_get(id) then
+		if address == "" then address = api.trim(uci_get(id, "address") or "") end
+		if port_raw == "" then port_raw = api.trim(uci_get(id, "port") or "") end
+		if sni == "" then sni = api.trim(uci_get(id, "tls_serverName") or "") end
+		if ntype == "" then ntype = api.trim(uci_get(id, "type") or "") end
+		if protocol == "" then protocol = api.trim(uci_get(id, "protocol") or "") end
+	end
+	local port = tonumber(port_raw:match("^(%d+)") or port_raw) or 0
 	sni = (sni ~= "") and sni or address
-	local ntype = (id ~= "") and uci_get(id, "type") or ""
-	local protocol = (id ~= "") and uci_get(id, "protocol") or ""
-	local h3, timeout = false, 10
+	local h3, timeout = false, 8
 	if protocol == "hysteria2" or ntype == "Hysteria2" or protocol == "hysteria" or protocol == "tuic" or protocol == "masque" then
 		h3 = true
-		timeout = 60
-		if port == 0 then
-			local hop = uci_get(id, "hysteria2_hop") or uci_get(id, "hysteria_hop") or "0"
-			port = tonumber(hop:match("^%s*(%d+)")) or 0
+		timeout = 15
+		if port == 0 and id ~= "" then
+			local hop = http.formvalue("hop") or uci_get(id, "hysteria2_hop") or uci_get(id, "hysteria_hop") or "0"
+			port = tonumber(tostring(hop):match("^%s*(%d+)")) or 0
 		end
 	end
+	return address, port, sni, timeout, h3
+end
+
+local function fetch_certsha256()
+	local address, port, sni, timeout, h3 = resolve_cert_probe_params()
 	if address == "" or not port or port == 0 then
-		http_write_json_error()
+		http_write_json({ code = 0, msg = i18n.translate("Please fill in a valid Server Address and Port first.") })
 		return
 	end
-	local data = api.fetch_cert_sha256(address, port, sni, timeout, h3)
-	http_write_json(data ~= "" and { code = 1, data = data } or { code = 0 })
+	local info = api.fetch_cert_details and api.fetch_cert_details(address, port, sni, timeout, h3) or nil
+	local data = (info and info.cert_sha256 ~= "" and info.cert_sha256) or api.fetch_cert_sha256(address, port, sni, timeout, h3)
+	http_write_json(data ~= "" and {
+		code = 1,
+		data = data,
+		spki = info and info.spki_sha256 or "",
+		cn = info and info.cn or "",
+	} or { code = 0, msg = i18n.translate("Failed to retrieve TLS certificate chain from target host.") })
+end
+
+local function fetch_cert_info()
+	local address, port, sni, timeout, h3 = resolve_cert_probe_params()
+	if address == "" or not port or port == 0 then
+		http_write_json({ ok = false, code = 0, msg = i18n.translate("Please fill in a valid Server Address and Port first.") })
+		return
+	end
+	local info = api.fetch_cert_details and api.fetch_cert_details(address, port, sni, timeout, h3) or nil
+	if not info then
+		http_write_json({ ok = false, code = 0, msg = i18n.translate("Failed to retrieve TLS certificate from target host (check address, port, or HTTP/3 support).") })
+		return
+	end
+	http_write_json({
+		ok = true,
+		code = 1,
+		cn = info.cn or "",
+		raw_cn = info.raw_cn or "",
+		sans = info.sans or {},
+		spki_sha256 = info.spki_sha256 or "",
+		cert_sha256 = info.cert_sha256 or "",
+	})
 end
 
 local function gen_wireguard_key()
@@ -656,6 +698,13 @@ local function gen_wireguard_key()
 	else
 		http_write_json_error()
 	end
+end
+
+local function gen_crypto_key()
+	local kind = api.trim(http.formvalue("kind") or "")
+	local param = api.trim(http.formvalue("param") or "")
+	local res = api.gen_crypto_material(kind, param)
+	http_write_json(res or { ok = false, message = i18n.translate("Generation failed.") })
 end
 
 local function ensure_default_global_node()
@@ -753,16 +802,36 @@ local function gen_unique_sub_remark(preferred)
 end
 
 local function quick_setup()
-	local tmp_file = "/tmp/kwl_quick_setup.tmp"
+	local raw_uid = tostring(http.formvalue("upload_id") or "")
+	local upload_id = raw_uid:match("^[%w_%-]+$")
+	if upload_id and #upload_id > 36 then
+		upload_id = upload_id:sub(1, 36)
+	end
+	local tmp_file = upload_id and ("/tmp/kwl_qs_" .. upload_id .. ".tmp") or "/tmp/kwl_quick_setup.tmp"
 	local chunk = http.formvalue("chunk")
 	local chunk_index = tonumber(http.formvalue("chunk_index"))
 	local total_chunks = tonumber(http.formvalue("total_chunks"))
 	local group = api.trim(http.formvalue("group") or "")
 	local auto_start = http.formvalue("auto_start") == "1"
 
-	if not chunk or chunk_index == nil or total_chunks == nil then
+	if not chunk or chunk_index == nil or total_chunks == nil or chunk_index < 0 or total_chunks < 1 or total_chunks > 512 or chunk_index >= total_chunks then
 		http_write_json_error({ message = "Invalid request" })
 		return
+	end
+
+	if chunk_index == 0 then
+		local now_ts = os.time()
+		local iter = fs.dir("/tmp")
+		if iter then
+			for fn in iter do
+				if fn:match("^kwl_qs_[%w_%-]+%.tmp$") and ("/tmp/" .. fn) ~= tmp_file then
+					local mt = fs.stat("/tmp/" .. fn, "mtime") or 0
+					if mt > 0 and (now_ts - mt) > 600 then
+						pcall(fs.remove, "/tmp/" .. fn)
+					end
+				end
+			end
+		end
 	end
 
 	local fp = io.open(tmp_file, (chunk_index == 0) and "wb" or "ab")
@@ -926,6 +995,7 @@ local function node_overview_data()
 	end
 
 	local delays_cache = api.read_delays_cache()
+	local detect_cache = api.read_detect_cache and api.read_detect_cache() or {}
 	local loc_detail = api.read_node_loc_detail_cache()
 	local locked_nodes = {}
 	local group_stats = {}
@@ -1064,6 +1134,8 @@ local function node_overview_data()
 		pools = pools,
 		protocols = proto_counts,
 		delays_cache = delays_cache,
+		detect_cache = detect_cache,
+		unlock_cache = api.read_unlock_nodes_cache and api.read_unlock_nodes_cache() or {},
 		loc_detail = loc_detail,
 		locked_nodes = locked_nodes,
 		server_now = os.time() or 0,
@@ -1627,8 +1699,17 @@ local function test_chain_proxy()
 	node_tbl[".type"] = "nodes"
 
 	local core_type = tostring(node_tbl.type or "sing-box")
+	if core_type == "Hysteria2" then
+		node_tbl.type = "sing-box"
+		node_tbl.protocol = "hysteria2"
+		core_type = "sing-box"
+	elseif core_type == "Socks" then
+		node_tbl.type = "sing-box"
+		node_tbl.protocol = "socks"
+		core_type = "sing-box"
+	end
 	if core_type ~= "sing-box" then
-		http_write_json({ ok = false, message = i18n.translate("Pre-save live chain testing supports Sing-Box nodes.") })
+		http_write_json({ ok = false, message = i18n.translate("Pre-save live testing currently supports Sing-Box, Hysteria2, and Socks nodes.") })
 		return
 	end
 
@@ -1810,6 +1891,18 @@ local function test_chain_proxy()
 	end
 
 	fs.writefile(cfg_file, cfg_json)
+	local chk_out = api.trim(luci.sys.exec(util.shellquote(bin_path) .. " check -c " .. util.shellquote(cfg_file) .. " 2>&1; printf '\n__RC=%d' $?") or "")
+	local chk_rc = tonumber(chk_out:match("__RC=(%d+)%s*$") or "1") or 1
+	if chk_rc ~= 0 then
+		local clean_chk = api.trim(chk_out:gsub("__RC=%d+%s*$", "")):sub(1, 240)
+		pcall(fs.remove, cfg_file)
+		http_write_json({
+			ok = false,
+			chain = chain_desc,
+			message = i18n.translate("Parameter syntax error:") .. " " .. (clean_chk ~= "" and clean_chk or "sing-box check failed")
+		})
+		return
+	end
 	luci.sys.call(string.format("(%s run -c %s >%s 2>&1 & echo $! >%s) </dev/null >/dev/null 2>&1",
 		util.shellquote(bin_path), util.shellquote(cfg_file), util.shellquote(err_file), util.shellquote(pid_file)))
 	local probe_pid = api.trim(fs.readfile(pid_file) or "")
@@ -2159,8 +2252,8 @@ local function save_node_quick()
 	end
 
 	if not is_virtual then
-		local addr = api.trim(http.formvalue("address") or "")
-		local port = api.trim(http.formvalue("port") or "")
+		local addr = api.normalize_net_token(http.formvalue("address") or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+		local port = api.normalize_net_token(http.formvalue("port") or "", "nospace")
 		if addr ~= "" then
 			uci_set(id, "address", addr)
 		end
@@ -2176,16 +2269,18 @@ local function save_node_quick()
 		local pre_id = api.trim(http.formvalue("preproxy_node") or "")
 		local to_id = api.trim(http.formvalue("to_node") or "")
 		if cp == "1" then
-			if pre_id == "" or pre_id == id then
-				http_write_json({ ok = false, message = i18n.translate("Select a valid Preproxy Node (cannot point to itself).") })
+			local ok_chain, chain_err = api.validate_chain_proxy(id, "1", pre_id)
+			if not ok_chain then
+				http_write_json({ ok = false, message = chain_err or i18n.translate("Select a valid Preproxy Node (cannot point to itself).") })
 				return
 			end
 			uci_set(id, "chain_proxy", "1")
 			uci_set(id, "preproxy_node", pre_id)
 			uci:delete(c_config, id, "to_node")
 		elseif cp == "2" then
-			if to_id == "" or to_id == id then
-				http_write_json({ ok = false, message = i18n.translate("Select a valid Landing Node (cannot point to itself).") })
+			local ok_chain, chain_err = api.validate_chain_proxy(id, "2", to_id)
+			if not ok_chain then
+				http_write_json({ ok = false, message = chain_err or i18n.translate("Select a valid Landing Node (cannot point to itself).") })
 				return
 			end
 			uci_set(id, "chain_proxy", "2")
@@ -2487,7 +2582,9 @@ M.subscribe_status = subscribe_status
 M.subscribe_manual = subscribe_manual
 M.subscribe_manual_all = subscribe_manual_all
 M.fetch_certsha256 = fetch_certsha256
+M.fetch_cert_info = fetch_cert_info
 M.gen_wireguard_key = gen_wireguard_key
+M.gen_crypto_key = gen_crypto_key
 M.quick_toggle = quick_toggle
 M.quick_setup = quick_setup
 M.node_overview_data = node_overview_data

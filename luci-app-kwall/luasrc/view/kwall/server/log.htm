@@ -25,8 +25,9 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 		);
 	}
 
-	XHR.poll(3, '<%=api.url("server_get_log")%>', null,
-		function(x, data) {
+	function pwPollServerLog() {
+		if (document.hidden) return;
+		XHR.get('<%=api.url("server_get_log")%>', null, function(x, data) {
 			if(x && x.status == 200) {
 				if (!log_textarea) log_textarea = document.getElementById('log_textarea');
 				if (!log_textarea) return;
@@ -42,8 +43,10 @@ local section_tag = api.is_js_luci() and "div" or "fieldset"
 					scrollToBottom();
 				}
 			}
-		}
-	);
+		});
+	}
+	document.addEventListener('visibilitychange', function() { if (!document.hidden) pwPollServerLog(); });
+	document.addEventListener('DOMContentLoaded', function() { pwPollServerLog(); setInterval(pwPollServerLog, 3000); });
 	//]]>
 </script>
 <<%=section_tag%> class="cbi-section" id="_log_fieldset">

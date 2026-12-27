@@ -755,6 +755,16 @@ body.pw-pure-action-tab:not(.pw-form-is-dirty):not(.pw-rule-sources-open) .cbi-p
 .pw-toast.is-ok { border-left-color: #16a34a; }
 .pw-toast.is-warn { border-left-color: #d97706; }
 .pw-toast.is-err { border-left-color: #dc2626; }
+.pw-toast-link {
+	color: var(--pw-accent, #2563eb);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+html[data-pw-dark="1"] .pw-toast-link,
+html[data-darkmode="true"] .pw-toast-link {
+	color: #60a5fa;
+}
 @keyframes pwToastIn {
 	from { opacity: 0; transform: translateY(10px); }
 	to { opacity: 1; transform: translateY(0); }
@@ -1127,4 +1137,66 @@ html[data-pw-dark="1"] .pw-side-drawer {
 		min-height: 29px !important;
 		padding: 3px 9px !important;
 	}
+}
+
+/* r40: Global tabular-nums alignment for latency, counters, and score badges */
+.pw-tabular-nums,
+.ping_value,
+.tcping_value,
+.pw-pill,
+.pw-fo-score-num,
+.pw-fo-rtt-cell,
+.pw-topo-rtt {
+	font-variant-numeric: tabular-nums;
+}
+
+/* r41: Responsive multi-theme-safe inline CBI field grouping */
+.pw-cbi-inline-trio {
+	display: grid !important;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 8px 14px;
+	margin: 4px 0 8px 0;
+	padding: 10px 12px;
+	border-radius: 8px;
+	border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
+	background: var(--pw-sub-surface, rgba(127, 127, 127, 0.03));
+	box-sizing: border-box;
+}
+.pw-cbi-inline-trio > .cbi-value {
+	display: flex !important;
+	flex-direction: column !important;
+	align-items: stretch !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: none !important;
+	background: transparent !important;
+	min-width: 0 !important;
+}
+.pw-cbi-inline-trio > .cbi-value[style*="display: none"],
+.pw-cbi-inline-trio > .cbi-value[style*="display:none"],
+.pw-cbi-inline-trio > .cbi-value[data-pw-dep-hidden="1"] {
+	display: none !important;
+}
+.pw-cbi-inline-trio > .cbi-value > .cbi-value-title {
+	float: none !important;
+	width: auto !important;
+	text-align: left !important;
+	font-size: 12px !important;
+	font-weight: 600 !important;
+	opacity: 0.85;
+	padding: 0 0 4px 0 !important;
+	margin: 0 !important;
+}
+.pw-cbi-inline-trio > .cbi-value > .cbi-value-field {
+	margin: 0 !important;
+	padding: 0 !important;
+	width: 100% !important;
+	max-width: 100% !important;
+}
+.pw-cbi-inline-trio > .cbi-value > .cbi-value-field input[type="text"],
+.pw-cbi-inline-trio > .cbi-value > .cbi-value-field select {
+	width: 100% !important;
+	max-width: 100% !important;
+	min-width: 0 !important;
+	box-sizing: border-box !important;
 }

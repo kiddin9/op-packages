@@ -699,7 +699,7 @@ local function build_cf_profile(node, prefix, detour_tag)
 	return next(p) and p or nil
 end
 
-local function build_masque_extended_tls(node, fragment_flag, record_fragment_flag)
+local function build_masque_extended_tls(node, fragment_flag, record_fragment_flag, fragment_fallback_delay)
 	local t = {}
 	local sni = api.trim(tostring(node.tls_serverName or ""))
 	if sni ~= "" then t.server_name = sni end
@@ -708,7 +708,14 @@ local function build_masque_extended_tls(node, fragment_flag, record_fragment_fl
 		local cs = api.split(node.cipherSuites, ":")
 		if cs and #cs > 0 then t.cipher_suites = cs end
 	end
-	if fragment_flag == true then t.fragment = true end
+	if fragment_flag == true or fragment_flag == "segment" then
+		t.fragment = fragment_flag
+		if fragment_fallback_delay and fragment_fallback_delay ~= "" then
+			t.fragment_fallback_delay = fragment_fallback_delay
+		end
+	elseif fragment_flag == "record" then
+		t.fragment = "record"
+	end
 	if record_fragment_flag == true then t.record_fragment = true end
 	return next(t) and t or nil
 end
@@ -813,9 +820,12 @@ end
 local function build_proxy_tls_opts(singbox_settings)
 	singbox_settings = singbox_settings or {}
 	local spoof = api.trim(singbox_settings.tls_spoof or "")
+	local fb_delay = api.normalize_fragment_fallback_delay and api.normalize_fragment_fallback_delay(singbox_settings.fragment_fallback_delay) or nil
+	if fb_delay == "" then fb_delay = nil end
 	return {
 		fragment = singbox_settings.fragment == "1" or nil,
 		record_fragment = singbox_settings.record_fragment == "1" or nil,
+		fragment_fallback_delay = (singbox_settings.fragment == "1" and fb_delay) or nil,
 		tls_spoof = (spoof ~= "") and spoof or nil,
 	}
 end
@@ -935,21 +945,33 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 		end
 		local remarks = node.remarks
 
-		local proxy_tag, fragment, record_fragment, tls_spoof, raw_tag
+		local proxy_tag, fragment, record_fragment, fragment_fallback_delay, tls_spoof, raw_tag
 		if proxy_table ~= nil and type(proxy_table) == "table" then
 			raw_tag = proxy_table.raw_tag
 			proxy_tag = proxy_table.tag or nil
-			local allow_frag = (node.protocol ~= "naive" and (node.protocol ~= "masque" or is_sb_extended) and node.hysteria2_realms ~= "1")
+			-- Sing-Box 1.12+/1.14+/1.15+ forbids tls.fragment / record_fragment / fragment_fallback_delay
+			-- on QUIC outbounds (hysteria, hysteria2, tuic, quic transport, trusttunnel_quic) and upstream ignores/rejects on REALITY.
+			local is_quic_proto = (node.protocol == "hysteria" or node.protocol == "hysteria2" or node.protocol == "tuic"
+				or node.transport == "quic" or (node.protocol == "trusttunnel" and node.trusttunnel_quic == "1")
+				or (node.protocol == "masque" and tostring(node.masque_network or "h3") ~= "h2"))
+			local allow_frag = (not is_quic_proto and node.reality ~= "1" and node.protocol ~= "naive"
+				and (node.protocol ~= "masque" or is_sb_extended) and node.hysteria2_realms ~= "1")
 			if allow_frag then
+				local norm_fb = api.normalize_fragment_fallback_delay and api.normalize_fragment_fallback_delay(proxy_table.fragment_fallback_delay) or nil
+				if norm_fb == "" then norm_fb = nil end
 				if version_ge_1_15_0 then
 					if proxy_table.fragment then
 						fragment = "segment"
+						fragment_fallback_delay = norm_fb
 					elseif proxy_table.record_fragment then
 						fragment = "record"
 					end
 				else
 					fragment = proxy_table.fragment and true or nil
 					record_fragment = proxy_table.record_fragment and true or nil
+					if fragment then
+						fragment_fallback_delay = norm_fb
+					end
 				end
 			end
 			tls_spoof = proxy_table.tls_spoof or nil
@@ -1106,6 +1128,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				--min_version = "1.2",
 				--max_version = "1.3",
 				fragment = fragment,
+				fragment_fallback_delay = fragment_fallback_delay,
 				record_fragment = record_fragment,
 				certificate = (node.tls_certificate == "1" and node.tls_certificate_pem ~= "") and api.split(node.tls_certificate_pem:gsub("\\n", "\n"), "\n") or nil,
 				cipher_suites = (node.cipherSuites and node.cipherSuites ~= "") and api.split(node.cipherSuites, ":") or nil,
@@ -1710,7 +1733,7 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 					use_ipv6 = (node.masque_ipv6 == "1") and true or nil,
 					congestion_controller = (node.masque_congestion and node.masque_congestion ~= "") and node.masque_congestion or nil,
 					profile = build_cf_profile(node, "masque", proxy_tag),
-					tls = build_masque_extended_tls(node, fragment, record_fragment),
+					tls = build_masque_extended_tls(node, fragment, record_fragment, fragment_fallback_delay),
 				}
 			elseif version_ge_1_15_0 and has_quic_tag then
 				local headers = {}
@@ -1810,6 +1833,9 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 	end
 	return result
 end
+
+local _CHAIN_VISITED_STACK = {}
+local _CHAIN_DEPTH = 0
 
 function gen_outbound(flag, node, tag, proxy_table, no_run_override)
 	if no_run_override == nil then
@@ -2796,19 +2822,31 @@ function gen_config(var)
 				end
 			end
 
+			local cur_nid = tostring(node[".name"] or "")
 			if node.chain_proxy == "1" and node.preproxy_node then
 				if outbound["_flag_proxy_tag"] then
 					--Ignore
+				elseif _CHAIN_DEPTH >= 1 or _CHAIN_VISITED_STACK[node.preproxy_node] or node.preproxy_node == cur_nid then
+					log(2, string.format("跳过链式代理环路或超深跳板: %s -> %s", cur_nid, tostring(node.preproxy_node)))
 				else
 					local preproxy_node = get_node_by_id(node.preproxy_node)
 					if preproxy_node then
 						local preproxy_outbound, exist
-						if preproxy_node.protocol == "_urltest" then
-							preproxy_outbound, exist = gen_urltest_outbound(preproxy_node)
-						else
-							preproxy_outbound = gen_outbound(node[".name"], preproxy_node)
+						_CHAIN_VISITED_STACK[cur_nid] = true
+						_CHAIN_DEPTH = _CHAIN_DEPTH + 1
+						local ok_p, r1, r2 = pcall(function()
+							if preproxy_node.protocol == "_urltest" then
+								return gen_urltest_outbound(preproxy_node)
+							else
+								return gen_outbound(node[".name"], preproxy_node)
+							end
+						end)
+						_CHAIN_DEPTH = _CHAIN_DEPTH - 1
+						_CHAIN_VISITED_STACK[cur_nid] = nil
+						if ok_p then
+							preproxy_outbound, exist = r1, r2
 						end
-						if preproxy_outbound then
+						if preproxy_outbound and not preproxy_outbound.detour then
 							outbound.tag = preproxy_outbound.tag .. " -> " .. outbound.tag
 							outbound.detour = preproxy_outbound.tag
 							if not exist then
@@ -2820,53 +2858,66 @@ function gen_config(var)
 				end
 			end
 			if node.chain_proxy == "2" and node.to_node then
-				local to_node = get_node_by_id(node.to_node)
-				if to_node then
-					-- Landing Node not support use special node.
-					if to_node.protocol and to_node.protocol:find("^_") then
-						to_node = nil
-					end
-				end
-				if to_node then
-					local chained_tag = outbound.tag .. " -> " .. to_node[".name"] .. (to_node.remarks and ":" .. to_node.remarks or "")
-					for _, o in ipairs(outbounds_table) do
-						if o.tag == chained_tag then return chained_tag, last_insert_outbound end
-					end
-					local to_outbound
-					if to_node.type ~= "sing-box" then
-						local tag = to_node[".name"]
-						local new_port = api.get_new_port()
-						table.insert(inbounds, {
-							type = "direct",
-							tag = tag,
-							listen = "127.0.0.1",
-							listen_port = new_port,
-							override_address = to_node.address,
-							override_port = tonumber(to_node.port),
-						})
-						table.insert(rules, 1, {
-							action = "route",
-							inbound = {tag},
-							outbound = outbound.tag,
-						})
-						if to_node.tls_serverName == nil then
-							to_node.tls_serverName = to_node.address
+				if _CHAIN_DEPTH >= 1 or _CHAIN_VISITED_STACK[node.to_node] or node.to_node == cur_nid then
+					log(2, string.format("跳过落地代理环路或超深跳板: %s -> %s", cur_nid, tostring(node.to_node)))
+				else
+					local to_node = get_node_by_id(node.to_node)
+					if to_node then
+						-- Landing Node not support use special node.
+						if to_node.protocol and to_node.protocol:find("^_") then
+							to_node = nil
 						end
-						to_node.address = "127.0.0.1"
-						to_node.port = new_port
-						to_outbound = gen_outbound(node[".name"], to_node, tag, {
-							tag = tag,
-						})
-					else
-						to_outbound = gen_outbound(node[".name"], to_node)
 					end
-					if to_outbound then
-						to_outbound.tag = outbound.tag .. " -> " .. to_outbound.tag
-						if to_node.type == "sing-box" then
-							to_outbound.detour = outbound.tag
+					if to_node then
+						local chained_tag = outbound.tag .. " -> " .. to_node[".name"] .. (to_node.remarks and ":" .. to_node.remarks or "")
+						for _, o in ipairs(outbounds_table) do
+							if o.tag == chained_tag then return chained_tag, last_insert_outbound end
 						end
-						table.insert(outbounds_table, to_outbound)
-						default_outTag = to_outbound.tag
+						local to_outbound
+						_CHAIN_VISITED_STACK[cur_nid] = true
+						_CHAIN_DEPTH = _CHAIN_DEPTH + 1
+						local ok_t, tr = pcall(function()
+							if to_node.type ~= "sing-box" then
+								local tag = to_node[".name"]
+								local new_port = api.get_new_port()
+								table.insert(inbounds, {
+									type = "direct",
+									tag = tag,
+									listen = "127.0.0.1",
+									listen_port = new_port,
+									override_address = to_node.address,
+									override_port = tonumber(to_node.port),
+								})
+								table.insert(rules, 1, {
+									action = "route",
+									inbound = {tag},
+									outbound = outbound.tag,
+								})
+								if to_node.tls_serverName == nil then
+									to_node.tls_serverName = to_node.address
+								end
+								to_node.address = "127.0.0.1"
+								to_node.port = new_port
+								return gen_outbound(node[".name"], to_node, tag, {
+									tag = tag,
+								})
+							else
+								return gen_outbound(node[".name"], to_node)
+							end
+						end)
+						_CHAIN_DEPTH = _CHAIN_DEPTH - 1
+						_CHAIN_VISITED_STACK[cur_nid] = nil
+						if ok_t then
+							to_outbound = tr
+						end
+						if to_outbound and not to_outbound.detour then
+							to_outbound.tag = outbound.tag .. " -> " .. to_outbound.tag
+							if to_node.type == "sing-box" then
+								to_outbound.detour = outbound.tag
+							end
+							table.insert(outbounds_table, to_outbound)
+							default_outTag = to_outbound.tag
+						end
 					end
 				end
 			end
@@ -2976,8 +3027,17 @@ function gen_config(var)
 					interrupt_exist_connections = false,
 				})
 				if not experimental then experimental = {} end
+				local wui = api.get_clash_web_ui_state and api.get_clash_web_ui_state() or {}
+				local bind_host = "127.0.0.1"
+				local ext_ui_dir = nil
+				if wui.installed and wui.lan_enabled and wui.dir then
+					bind_host = "0.0.0.0"
+					ext_ui_dir = wui.dir
+					if api_secret == "" then api_secret = api.ensure_clash_ui_secret() end
+				end
 				experimental.clash_api = {
-					external_controller = "127.0.0.1:" .. tostring(api_port),
+					external_controller = bind_host .. ":" .. tostring(api_port),
+					external_ui = ext_ui_dir,
 					secret = (api_secret ~= "") and api_secret or nil,
 				}
 				api.fs.mkdirr(api.TMP_PATH)
@@ -2990,8 +3050,17 @@ function gen_config(var)
 				local secret_file = api.TMP_PATH .. "/clash_api.secret"
 				local api_secret = api.fs.access(secret_file) and api.trim(api.fs.readfile(secret_file) or "") or ""
 				if not experimental then experimental = {} end
+				local wui = api.get_clash_web_ui_state and api.get_clash_web_ui_state() or {}
+				local bind_host = "127.0.0.1"
+				local ext_ui_dir = nil
+				if wui.installed and wui.lan_enabled and wui.dir then
+					bind_host = "0.0.0.0"
+					ext_ui_dir = wui.dir
+					if api_secret == "" then api_secret = api.ensure_clash_ui_secret() end
+				end
 				experimental.clash_api = {
-					external_controller = "127.0.0.1:" .. tostring(api_port),
+					external_controller = bind_host .. ":" .. tostring(api_port),
+					external_ui = ext_ui_dir,
 					secret = (api_secret ~= "") and api_secret or nil,
 				}
 			end
@@ -4197,7 +4266,27 @@ function gen_config(var)
 		end
 	end
 
-	if COMMON.has_remote_rs or (use_optimistic_dns and not NO_RUN) or has_warp_ob or has_masque_ob then
+	local has_fakeip_srv = false
+	local dns_srv_cnt = 0
+	if dns and type(dns.servers) == "table" then
+		dns_srv_cnt = #dns.servers
+		for _, ds in ipairs(dns.servers) do
+			if type(ds) == "table" and (ds.type == "fakeip" or ds.inet4_range ~= nil or ds.inet6_range ~= nil) then
+				has_fakeip_srv = true
+				break
+			end
+		end
+		if dns.fakeip and dns.fakeip.enabled then
+			has_fakeip_srv = true
+		end
+		if not NO_RUN and not dns.disable_cache and dns_srv_cnt > 1 then
+			dns.independent_cache = true
+		end
+	end
+
+	local enable_dns_persist = (not NO_RUN) and (dns ~= nil) and (not dns.disable_cache)
+	local enable_fip_persist = (not NO_RUN) and has_fakeip_srv
+	if COMMON.has_remote_rs or enable_dns_persist or enable_fip_persist or has_warp_ob or has_masque_ob then
 		if not experimental then experimental = {} end
 		if not experimental.cache_file then
 			experimental.cache_file = {
@@ -4207,9 +4296,18 @@ function gen_config(var)
 		end
 		if has_warp_ob then experimental.cache_file.store_warp_config = true end
 		if has_masque_ob then experimental.cache_file.store_masque_config = true end
-		if use_optimistic_dns and not NO_RUN and dns and not dns.disable_cache then
-			experimental.cache_file.store_dns = true
-			local cid_raw = tostring(node_id or "") .. "_" .. tostring(COMMON.default_outbound_tag or "direct")
+		if enable_fip_persist then
+			experimental.cache_file.store_fakeip = true
+		end
+		if enable_dns_persist then
+			experimental.cache_file.store_rdrc = true
+			if use_optimistic_dns then
+				experimental.cache_file.store_dns = true
+			end
+		end
+		if enable_fip_persist or enable_dns_persist then
+			local mode_tag = has_fakeip_srv and "fip" or "rip"
+			local cid_raw = tostring(node_id or "") .. "_" .. tostring(COMMON.default_outbound_tag or "direct") .. "_" .. mode_tag
 			experimental.cache_file.cache_id = cid_raw:gsub("[^%w_%-]", "_"):sub(1, 64)
 		end
 	end

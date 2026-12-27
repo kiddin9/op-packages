@@ -1,0 +1,150 @@
+#!/bin/sh /etc/rc.common
+# lookout: collector (root) + lookout's own web server, httpd.lua (one unprivileged process that
+# keeps api.lua loaded and answers every connection).
+# Plan sections 3.2, 10 and 11.1.
+#
+# - Nothing is recorded before setup: the collector starts only when setup.state is 'complete'.
+#   The web server runs in every state, so the setup page (phase 7) can be reached.
+# - The web server listens only on the addresses of server.listen (default: the main LAN), and
+#   is re-pointed when one of those interfaces changes. No firewall rule is added.
+# - Clean stop: lookoutd cannot trap SIGTERM in plain Lua, so stop_service writes the stop file
+#   and waits up to 8 s for it to save its history, as stop.sh does, before procd kills it.
+
+START=95
+STOP=10
+USE_PROCD=1
+
+LOOKOUT_LIB=/usr/lib/lookout
+LOOKOUT_WWW=/usr/share/lookout/www
+
+load_settings() {
+	config_load lookout
+	config_get_bool enabled main enabled 1
+	config_get run_dir main run_dir /tmp/lookout
+	config_get data_dir main data_dir /srv/lookout
+	config_get setup_state setup state new
+	config_get server server server own
+	config_get port server port 8080
+	config_get web_user server user lookout
+	# feeder: an access point that only shares its devices with its main router (no data dir)
+	config_get role main role ''
+}
+
+# Directories and the few files the unprivileged web server may write (plan 10):
+#   run_dir           root, world-readable (state.json, config.json); not writable by the web user
+#   run_dir/cmd       web user: command-spool requests (lib/lookout/spool.lua)
+#   run_dir/cmd-done  root, group web user: results of those requests
+#   run_dir/remote    root, group web user: remote-access job progress (private/: root only)
+#   run_dir/viewer, run_dir/mapview, run_dir/channels.want, run_dir/perf.want
+#                     owned by the web user (api.lua touches them on each poll)
+#   data_dir, /etc/lookout            root, group web user, no access for others
+prepare_dirs() {
+	local u="$web_user" g
+	mkdir -p "$run_dir" /etc/lookout
+	[ "$role" = feeder ] || mkdir -p "$data_dir"
+	chmod 0755 "$run_dir"
+	if [ "$u" != root ] && grep -q "^$u:" /etc/passwd; then
+		g=$(id -gn "$u" 2>/dev/null || echo "$u")
+		mkdir -p "$run_dir/cmd" "$run_dir/cmd-done" "$run_dir/handoff" "$run_dir/websetup" "$run_dir/setup" "$run_dir/feed"
+		# the main router's reads of this box's devices (api.lua op=feed): the rate limits and who
+		# read last, the web server's own
+		chown "$u:$g" "$run_dir/feed"; chmod 0700 "$run_dir/feed"
+		chown "$u:$g" "$run_dir/cmd"; chmod 0750 "$run_dir/cmd"
+		# the setup wizard: sessions and the wrong-code counter are the web server's; what the
+		# collector found and how an apply is going are root's, readable by the web server
+		chown "$u:$g" "$run_dir/websetup"; chmod 0700 "$run_dir/websetup"
+		chown "root:$g" "$run_dir/setup"; chmod 0750 "$run_dir/setup"
+		# one-time LuCI sign-in codes: root writes them (lookout _handoff), the web server deletes them
+		chown "$u:$g" "$run_dir/handoff"; chmod 0700 "$run_dir/handoff"
+		chown "root:$g" "$run_dir/cmd-done"; chmod 0750 "$run_dir/cmd-done"
+		# remote access jobs (lib/lookout/remote/jobs.lua): progress readable by the web server,
+		# requests that may hold a token in private/ (root only)
+		mkdir -p "$run_dir/remote/private"
+		chown "root:$g" "$run_dir/remote"; chmod 0750 "$run_dir/remote"; chmod 0700 "$run_dir/remote/private"
+		for f in viewer mapview channels.want perf.want wifi.want; do
+			[ -L "$run_dir/$f" ] && rm -f "$run_dir/$f"
+			[ -e "$run_dir/$f" ] || : > "$run_dir/$f"
+			chown "$u:$g" "$run_dir/$f"
+		done
+		chown "root:$g" /etc/lookout; chmod 0750 /etc/lookout
+		[ -d "$data_dir" ] && { chown "root:$g" "$data_dir"; chmod 0750 "$data_dir"; }
+		for f in "$data_dir/key" /etc/lookout/key /etc/lookout/feed.hash; do
+			[ -f "$f" ] && { chown "root:$g" "$f"; chmod 0640 "$f"; }
+		done
+	fi
+}
+
+start_service() {
+	load_settings
+	[ "$enabled" = 1 ] || return 0
+	prepare_dirs
+
+	# always: until setup is complete the collector records nothing and only runs the setup
+	# wizard's steps (it is the part of lookout that runs as root; lookoutd.lua, setupd.lua)
+	procd_open_instance collector
+	# run the script itself (not "lua <script>"): log lines are then tagged lookoutd.lua
+	procd_set_param command "$LOOKOUT_LIB/lookoutd.lua"
+	procd_set_param nice 10
+	procd_set_param respawn 3600 5 0
+	procd_set_param term_timeout 10
+	procd_set_param stderr 1
+	procd_close_instance
+
+	[ "$server" = own ] || return 0
+	local addrs
+	addrs=$(LOOKOUT_BASE="$LOOKOUT_LIB" lua "$LOOKOUT_LIB/cli.lua" _listen 2>/dev/null)
+	if [ -z "$addrs" ]; then
+		logger -t lookout "no address found for server.listen; web server not started (lookout status)"
+		return 0
+	fi
+	procd_open_instance web
+	# one "address:port" per listen address. The pages' larger scripts and stylesheets are on
+	# flash only compressed (packaging/manifest, wwwz), which this server sends as they are.
+	# shellcheck disable=SC2086
+	procd_set_param command "$LOOKOUT_LIB/httpd.lua" --daemon $addrs
+	procd_set_param env LOOKOUT_WWW="$LOOKOUT_WWW"
+	[ "$web_user" = root ] || procd_set_param user "$web_user"
+	procd_set_param respawn 3600 5 0
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+# clean stop of the collector: it saves history and queued rows, then exits by itself
+clean_stop() {
+	load_settings
+	local pid i=0
+	pid=$(cat "$run_dir/collector.pid" 2>/dev/null)
+	# in its first seconds the collector has not written its pid file yet; procd knows the pid.
+	# Without this a reload right after a start stopped nothing, and the collector kept the
+	# settings it had read (a slow router, or the installer's first seconds)
+	[ -n "$pid" ] || pid=$(ubus call service list '{"name":"lookout"}' 2>/dev/null | jsonfilter -e '@.lookout.instances.collector.pid' 2>/dev/null)
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || return 0
+	touch "$run_dir/stop"
+	while [ $i -lt 8 ] && kill -0 "$pid" 2>/dev/null; do sleep 1; i=$((i + 1)); done
+	rm -f "$run_dir/stop"
+}
+
+stop_service() {
+	clean_stop
+}
+
+# a settings change: clean stop, then start with the new settings
+reload_service() {
+	clean_stop
+	start
+}
+
+add_listen_trigger() {
+	case "$1" in
+		*.*.*.*|*:*) ;;   # a literal address: nothing to watch
+		*) procd_add_interface_trigger "interface.*" "$1" /etc/init.d/lookout start ;;
+	esac
+}
+
+service_triggers() {
+	procd_add_reload_trigger lookout
+	config_load lookout
+	# an interface in server.listen came up or changed address: re-point the web server only
+	# (start re-evaluates the instances; the collector's is unchanged and keeps running)
+	config_list_foreach server listen add_listen_trigger
+}

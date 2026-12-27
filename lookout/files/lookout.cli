@@ -1,0 +1,3 @@
+#!/bin/sh
+# /usr/bin/lookout: the lookout command line (router/cli.lua). `lookout help` lists the commands.
+LOOKOUT_BASE=${LOOKOUT_BASE:-/usr/lib/lookout} exec lua "${LOOKOUT_BASE:-/usr/lib/lookout}/cli.lua" "$@"

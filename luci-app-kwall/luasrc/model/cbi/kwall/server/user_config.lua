@@ -52,4 +52,6 @@ o.datatype = "base64"
 
 o = s:option(DynamicList, "allowed_ips", "Wireguard " .. translate("Allowed IPs"))
 
+m:appendTemplate("/include/crypto_gen_helper")
+
 return api.return_map(m)

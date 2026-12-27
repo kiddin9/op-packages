@@ -14,7 +14,7 @@ local i18n = require "luci.i18n"
 local jsonc = require "luci.jsonc"
 local jsonStringify = jsonc.stringify
 local jsonParse = jsonc.parse
-local luci = luci or { sys = require("luci.sys"), jsonc = jsonc, http = http, util = util, i18n = i18n }
+local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
@@ -639,8 +639,12 @@ local function live_switch_outbound()
 end
 
 local function normalize_lan_source_token(raw)
-	local s = api.trim(tostring(raw or ""))
+	local s = api.normalize_net_token(raw, "nospace")
 	if s == "" then return nil end
+	-- Also tolerate hyphen-separated MACs (AA-BB-CC-DD-EE-FF -> AA:BB:CC:DD:EE:FF)
+	if s:match("^%x%x%-%x%x%-%x%x%-%x%x%-%x%x%-%x%x$") then
+		s = s:gsub("%-", ":")
+	end
 	if api.datatypes.macaddr(s) then
 		return s:upper(), "mac"
 	elseif api.datatypes.ip4addr(s) or api.datatypes.ipmask4(s) or api.iprange(s) then
@@ -660,7 +664,7 @@ local function make_dev_sec_suffix(tok)
 end
 
 local function clean_port_list_spec(raw, fallback)
-	local v = api.trim(tostring(raw or "")):gsub("%s+", ""):gsub("-", ":")
+	local v = api.normalize_net_token(raw, "ports")
 	if v == "" or v == "disable" then return "disable" end
 	for part in v:gmatch("[^,]+") do
 		local p1, p2 = part:match("^(%d+):(%d+)$")
@@ -708,7 +712,7 @@ local function reconcile_kernel_acl_for_shunt_sources(src_tokens, dev_hint_map)
 					if a.policy == "bypass" and a.enabled ~= "0" then
 						uci_del(a[".name"])
 						changed = true
-					elseif (a.policy == "whitelist" or a.policy == "port_exempt") and a.enabled ~= "0" then
+					elseif (a.policy == "whitelist" or a.policy == "port_exempt" or a.policy == "game_mode" or a.game_mode == "1") and a.enabled ~= "0" then
 						matched_wl = true
 					end
 				end
@@ -784,17 +788,24 @@ local function lan_devices_list()
 
 	local fakedns_enabled = (uci_get("@global[0]", "remote_fakedns") == "1")
 		or ((g_node ~= "" and uci_get(g_node, "protocol") == "_shunt") and (uci_get(g_node, "fakedns") == "1"))
+	local udp_mode_global = uci_get("@global[0]", "udp_proxy_mode") or "proxy"
+	local nsec_global = (g_node ~= "") and uci_get(g_node) or nil
+	local udp_core_disabled = (udp_mode_global == "disable") or (nsec_global and tostring(nsec_global.type or ""):lower() == "naiveproxy") or false
 	local kernel_by_src = {}
 	uci_foreach("lan_acl", function(a)
 		if a.enabled ~= "0" and a.source and a.source ~= "" then
+			local apol = a.policy or "bypass"
+			local is_gm = (apol == "game_mode" or a.game_mode == "1")
+			local is_nf = is_gm and (a.no_fakeip ~= "0") or (a.no_fakeip == "1")
 			kernel_by_src[a.source:lower()] = {
 				id = a[".name"],
 				source = a.source,
 				remarks = a.remarks or "",
-				policy = a.policy or "bypass",
+				policy = apol,
+				game_mode = is_gm,
 				tcp_ports = a.tcp_ports or "80,443",
 				udp_ports = a.udp_ports or "disable",
-				no_fakeip = (a.no_fakeip == "1"),
+				no_fakeip = is_nf,
 			}
 		end
 	end)
@@ -869,9 +880,10 @@ local function lan_devices_list()
 		end
 
 		local kpol = krule and krule.policy or "none"
+		local kgm = (krule and krule.game_mode) and true or false
 		local blocked = false
 		if lan_mode == "whitelist" then
-			blocked = (kpol ~= "whitelist" and kpol ~= "port_exempt")
+			blocked = (kpol ~= "whitelist" and kpol ~= "port_exempt" and kpol ~= "game_mode" and not kgm)
 		else
 			blocked = (kpol == "bypass")
 		end
@@ -895,6 +907,7 @@ local function lan_devices_list()
 				or ((disp_name ~= "") and string.format("%s (%s)", disp_name, primary_src) or primary_src),
 			kernel_id = krule and krule.id or nil,
 			kernel_policy = kpol,
+			game_mode = kgm,
 			tcp_ports = krule and krule.tcp_ports or "80,443",
 			udp_ports = krule and krule.udp_ports or "disable",
 			no_fakeip = (krule and krule.no_fakeip) and true or false,
@@ -929,15 +942,98 @@ local function lan_devices_list()
 		end
 	end
 
+	local raw_lif = uci_get("@global[0]", "lan_ifaces") or ""
+	local sel_ifaces = {}
+	if type(raw_lif) == "table" then
+		for _, v in ipairs(raw_lif) do
+			v = api.trim(tostring(v or ""))
+			if v ~= "" then sel_ifaces[#sel_ifaces + 1] = v end
+		end
+	else
+		for tok in tostring(raw_lif):gmatch("[^%s,;]+") do
+			if tok ~= "" then sel_ifaces[#sel_ifaces + 1] = tok end
+		end
+	end
+
 	http_write_json({
 		ok = true,
 		lan_access_mode = lan_mode,
+		lan_ifaces = sel_ifaces,
+		avail_lan_ifaces = api.get_lan_candidate_interfaces and api.get_lan_candidate_interfaces() or {},
 		has_shunt_core = has_shunt_core,
 		is_shunt_active = is_shunt_active,
 		global_enabled = global_enabled,
 		fakedns_enabled = fakedns_enabled,
+		udp_core_disabled = udp_core_disabled,
 		devices = out_devices,
 		node_options = node_options,
+	})
+end
+
+local function hot_reload_kernel_local_bypass()
+	if api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" and api.get_cache_var("NFT_READY") == "1" then
+		local rc = luci.sys.call("/usr/share/kwall/nftables.sh reload_local_bypass >/dev/null 2>&1")
+		if rc == 0 then
+			pcall(api.sync_hot_reload_firewall_snapshot, true)
+		end
+		return (rc == 0)
+	end
+	return false
+end
+
+local function local_bypass_save()
+	local raw = api.trim(http.formvalue("svcs") or "")
+	local clean, seen = {}, {}
+	if raw ~= "" and raw ~= "none" then
+		for tok in raw:gmatch("[^%s,;]+") do
+			if #tok <= 32 and tok:match("^[A-Za-z0-9_.%-]+$") and tok ~= "kwall" and tok ~= "none" and not seen[tok] then
+				seen[tok] = true
+				clean[#clean + 1] = tok
+			end
+		end
+	end
+	local store_val = (#clean == 0) and "none" or table.concat(clean, " ")
+	uci_set("@global[0]", "local_bypass_svcs", store_val)
+	local rem = persist_uci_without_procd_reload()
+	local hot = hot_reload_kernel_local_bypass()
+	local msg = (#clean == 0)
+		and i18n.translate("Cleared optional local service exemptions (core DNS/NTP guards remain active).")
+		or i18n.translatef("Updated router local direct-bypass services: [%s].", table.concat(clean, ", "))
+	http_write_json({
+		ok = true,
+		svcs = clean,
+		stored = store_val,
+		hot = hot,
+		uci_changes_count = rem,
+		message = msg,
+	})
+end
+
+local function lan_ifaces_save()
+	local raw = api.trim(http.formvalue("ifaces") or "")
+	local clean, seen = {}, {}
+	for tok in raw:gmatch("[^%s,;]+") do
+		if #tok <= 15 and tok:match("^[A-Za-z0-9_.:@-]+$") and tok ~= "lo" and not seen[tok] then
+			seen[tok] = true
+			clean[#clean + 1] = tok
+		end
+	end
+	if #clean == 0 then
+		uci_del("@global[0]", "lan_ifaces")
+	else
+		uci_set("@global[0]", "lan_ifaces", table.concat(clean, " "))
+	end
+	local rem = persist_uci_without_procd_reload()
+	local hot = hot_reload_kernel_lan_acl()
+	local msg = (#clean == 0)
+		and i18n.translate("Takeover scope restored to all LAN interfaces.")
+		or i18n.translatef("Scoped transparent proxy strictly to [%s] (other bridges/VLANs bypass in kernel).", table.concat(clean, ", "))
+	http_write_json({
+		ok = true,
+		lan_ifaces = clean,
+		hot = hot,
+		uci_changes_count = rem,
+		message = msg,
 	})
 end
 
@@ -984,12 +1080,20 @@ local function lan_device_save()
 		if remarks == "" and live_dev.name and live_dev.name ~= "" then remarks = live_dev.name end
 	end
 
-	local prev_no_fakeip = false
+	local prev_no_fakeip = nil
+	local prev_game_mode = false
 	local prev_kpol = nil
 	local prev_tp, prev_up = "80,443", "disable"
 	uci_foreach("lan_acl", function(a)
 		if a.source and alias_low[a.source:lower()] and a.enabled ~= "0" then
-			if a.no_fakeip == "1" then prev_no_fakeip = true end
+			if a.policy == "game_mode" or a.game_mode == "1" then
+				prev_game_mode = true
+				if a.no_fakeip ~= "0" then prev_no_fakeip = true else prev_no_fakeip = false end
+			elseif a.no_fakeip == "1" then
+				prev_no_fakeip = true
+			elseif a.no_fakeip == "0" then
+				prev_no_fakeip = false
+			end
 			if a.policy and a.policy ~= "" and a.policy ~= "none" then
 				prev_kpol = a.policy
 				prev_tp = a.tcp_ports or prev_tp
@@ -1010,7 +1114,12 @@ local function lan_device_save()
 	end
 
 	local function apply_preserved_nofake(target_pol)
-		if not prev_no_fakeip or target_pol == "bypass" then return end
+		if target_pol == "bypass" then return end
+		if target_pol == "game_mode" then
+			uci_set(kid, "no_fakeip", (prev_no_fakeip == false) and "0" or "1")
+			return
+		end
+		if prev_no_fakeip ~= true then return end
 		if not uci_get(kid) then
 			uci:section(c_config, "lan_acl", kid)
 			uci_set(kid, "enabled", "1")
@@ -1044,17 +1153,22 @@ local function lan_device_save()
 		local want_nf = (http.formvalue("no_fakeip") == "1")
 		clear_existing_kernel_entries()
 		local eff_pol = prev_kpol or "none"
-		if eff_pol ~= "none" or want_nf then
+		local is_gm = (eff_pol == "game_mode" or prev_game_mode)
+		if eff_pol ~= "none" or is_gm or want_nf then
 			uci:section(c_config, "lan_acl", kid)
 			uci_set(kid, "enabled", "1")
 			uci_set(kid, "source", norm_src)
-			uci_set(kid, "policy", eff_pol)
-			if eff_pol == "port_exempt" then
+			uci_set(kid, "policy", is_gm and "game_mode" or eff_pol)
+			if eff_pol == "port_exempt" and not is_gm then
 				uci_set(kid, "tcp_ports", prev_tp)
 				uci_set(kid, "udp_ports", prev_up)
 			end
-			if want_nf and eff_pol ~= "bypass" then
-				uci_set(kid, "no_fakeip", "1")
+			if eff_pol ~= "bypass" then
+				if want_nf then
+					uci_set(kid, "no_fakeip", "1")
+				elseif is_gm then
+					uci_set(kid, "no_fakeip", "0")
+				end
 			end
 			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
 		end
@@ -1067,6 +1181,38 @@ local function lan_device_save()
 			reload_mode = hot_k and "hot_kernel" or "saved",
 			uci_changes_count = rem,
 			summary = disp .. " → " .. (want_nf and i18n.translate("FakeIP Disabled (Force Real DNS)") or i18n.translate("FakeIP Restored")),
+		})
+		return
+	elseif req_action == "toggle_gamemode" then
+		local want_gm = (http.formvalue("game_mode") == "1")
+		clear_existing_kernel_entries()
+		if want_gm then
+			uci:section(c_config, "lan_acl", kid)
+			uci_set(kid, "enabled", "1")
+			uci_set(kid, "source", norm_src)
+			uci_set(kid, "policy", "game_mode")
+			uci_set(kid, "no_fakeip", (prev_no_fakeip == false) and "0" or "1")
+			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
+		else
+			local fb_pol = (lan_mode == "whitelist") and "whitelist" or "none"
+			if fb_pol ~= "none" or prev_no_fakeip == true then
+				uci:section(c_config, "lan_acl", kid)
+				uci_set(kid, "enabled", "1")
+				uci_set(kid, "source", norm_src)
+				uci_set(kid, "policy", fb_pol)
+				if prev_no_fakeip == true then uci_set(kid, "no_fakeip", "1") end
+				if remarks ~= "" then uci_set(kid, "remarks", remarks) end
+			end
+		end
+		local rem = persist_uci_without_procd_reload()
+		local hot_k = hot_reload_kernel_lan_acl(true)
+		http_write_json({
+			ok = true,
+			hot = hot_k,
+			reloaded = false,
+			reload_mode = hot_k and "hot_kernel" or "saved",
+			uci_changes_count = rem,
+			summary = disp .. " → " .. (want_gm and i18n.translate("Game Console Full-Port Acceleration Enabled") or i18n.translate("Game Console Full-Port Acceleration Disabled")),
 		})
 		return
 	end
@@ -1096,6 +1242,16 @@ local function lan_device_save()
 		if remarks ~= "" then uci_set(kid, "remarks", remarks) end
 		apply_preserved_nofake("whitelist")
 		summary = disp .. " → " .. i18n.translate("Whitelisted (Follow Default Shunt)")
+	elseif policy == "kernel_game_mode" then
+		clear_existing_kernel_entries()
+		shunt_changed = clear_existing_shunt_dev_entries()
+		uci:section(c_config, "lan_acl", kid)
+		uci_set(kid, "enabled", "1")
+		uci_set(kid, "source", norm_src)
+		uci_set(kid, "policy", "game_mode")
+		uci_set(kid, "no_fakeip", (prev_no_fakeip == false) and "0" or "1")
+		if remarks ~= "" then uci_set(kid, "remarks", remarks) end
+		summary = disp .. " → " .. i18n.translate("Game Console Acceleration (Full-Port 1:65535 + Real DNS)")
 	elseif policy == "kernel_port_exempt" then
 		local tp = clean_port_list_spec(http.formvalue("tcp_ports"), "80,443")
 		local up = clean_port_list_spec(http.formvalue("udp_ports"), "disable")
@@ -1112,15 +1268,26 @@ local function lan_device_save()
 	elseif policy:find("^shunt:") then
 		local target_node = policy:sub(7)
 		simple_util.ensure_singleton_shunt()
-		-- Keep port_exempt if user already configured it; otherwise clear bypass (or add whitelist in whitelist mode)
+		-- Keep game_mode or port_exempt if user already configured it; otherwise clear bypass (or add whitelist in whitelist mode)
 		local keep_port_exempt = nil
+		local keep_game_mode = false
 		uci_foreach("lan_acl", function(a)
-			if a.source and alias_low[a.source:lower()] and a.policy == "port_exempt" and a.enabled ~= "0" then
-				keep_port_exempt = { tp = a.tcp_ports or "80,443", up = a.udp_ports or "disable" }
+			if a.source and alias_low[a.source:lower()] and a.enabled ~= "0" then
+				if a.policy == "game_mode" or a.game_mode == "1" then
+					keep_game_mode = true
+				elseif a.policy == "port_exempt" then
+					keep_port_exempt = { tp = a.tcp_ports or "80,443", up = a.udp_ports or "disable" }
+				end
 			end
 		end)
 		clear_existing_kernel_entries()
-		if keep_port_exempt then
+		if keep_game_mode then
+			uci:section(c_config, "lan_acl", kid)
+			uci_set(kid, "enabled", "1")
+			uci_set(kid, "source", norm_src)
+			uci_set(kid, "policy", "game_mode")
+			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
+		elseif keep_port_exempt then
 			uci:section(c_config, "lan_acl", kid)
 			uci_set(kid, "enabled", "1")
 			uci_set(kid, "source", norm_src)
@@ -1136,7 +1303,7 @@ local function lan_device_save()
 			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
 		end
 
-		apply_preserved_nofake(keep_port_exempt and "port_exempt" or (lan_mode == "whitelist" and "whitelist" or "none"))
+		apply_preserved_nofake(keep_game_mode and "game_mode" or (keep_port_exempt and "port_exempt" or (lan_mode == "whitelist" and "whitelist" or "none")))
 		local existed_rid = (uci_get(rid) ~= nil)
 		clear_existing_shunt_dev_entries()
 		local first_rule_idx = get_shunt_rule_anchor_indices(rid)
@@ -2093,10 +2260,387 @@ end
 
 M.copy_simple_shunt_rule = copy_simple_shunt_rule
 M.init_simple_shunt_presets = init_simple_shunt_presets
+
+local function topology_data()
+	local i18n = require "luci.i18n"
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
+	local default_acl_on = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local fo_enable = (uci_get("@global[0]", "failover_enable") == "1")
+	local fo_active = default_acl_on and (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_target = fo_active and (api.get_cache_var("FAILOVER_TARGET") or "") or ""
+	local cfg_node = uci_get("@global[0]", "node") or ""
+	local shunt_id = simple_util.ensure_singleton_shunt()
+	local shunt_sec = (shunt_id and uci_get(shunt_id)) or {}
+	local is_shunt = (cfg_node ~= "" and uci_get(cfg_node, "protocol") == "_shunt")
+	local is_rh = api.is_returnhome_mode()
+	local rtt_map = api.read_smart_rtt_map("socks_failover")
+	local score_map = api.read_smart_score_map and api.read_smart_score_map("socks_failover") or {}
+
+	local clash_port = default_acl_on and api.get_cache_var("CLASH_API_PORT") or nil
+	local proxies_data = (g_enabled and clash_port and clash_port ~= "") and clash_api_request("GET", "/proxies") or nil
+	local proxies_map = (proxies_data and type(proxies_data.proxies) == "table") and proxies_data.proxies or nil
+
+	local valid_nodes_map = {}
+	local nodes_list = {}
+	for _, v in ipairs(api.get_valid_nodes()) do
+		if v.node_type == "normal" then
+			local rec = rtt_map[v.id]
+			local srec = score_map[v.id]
+			local ms = (rec and rec.stage ~= "fail" and tonumber(rec.rtt)) or (srec and tonumber(srec.rtt)) or 0
+			local sc = (srec and srec.score and srec.score > 0) and srec.score or api.compute_fallback_smart_score(ms, (rec and rec.stage) or "http")
+			local nobj = {
+				id = v.id,
+				remark = v.remarks or v.remark or v.id,
+				full_remark = v.remark or v.remarks or v.id,
+				group = (v.group and v.group ~= "") and v.group or i18n.translate("default"),
+				type = v.type or "",
+				protocol = (v.protocol and v.protocol ~= "") and v.protocol:upper() or (v.type or "PROXY"),
+				rtt = ms,
+				score = sc,
+				degraded = (srec and srec.degraded) and true or false,
+			}
+			valid_nodes_map[v.id] = nobj
+			nodes_list[#nodes_list + 1] = nobj
+		end
+	end
+
+	-- Helper: walk Clash API selector/urltest chain down to actual physical node ID
+	local function extract_node_id_from_tag(tag)
+		if not tag or tag == "" then return nil end
+		if tag == "direct" or tag == "direct-out" then return "_direct" end
+		if tag == "block" or tag == "block-out" then return "_blackhole" end
+		local stripped = tag:match("^kwl%-fo%-(.+)$")
+			or tag:match("^kwl%-live%-(.+)$")
+			or tag:match("^spl%-(.+)$")
+		if stripped and valid_nodes_map[stripped] then return stripped end
+		if valid_nodes_map[tag] then return tag end
+		return nil
+	end
+
+	local function resolve_clash_chain_to_node_id(start_tag)
+		if not proxies_map or not start_tag or not proxies_map[start_tag] then return nil end
+		local cur = start_tag
+		local seen = {}
+		for _ = 1, 8 do
+			if seen[cur] then break end
+			seen[cur] = true
+			local nid = extract_node_id_from_tag(cur)
+			if nid then return nid end
+			local p = proxies_map[cur]
+			if not p or not p.now or p.now == "" or p.now == cur then break end
+			cur = p.now
+		end
+		return extract_node_id_from_tag(cur)
+	end
+
+	local pools = {}
+	local pool_label_map = {}
+	local pool_first_cand = {}
+	if not is_rh then
+		local ai_cands = api.get_ai_sticky_candidates(8)
+		pool_first_cand["_ai_sticky"] = ai_cands[1]
+		pool_label_map["_ai_sticky"] = i18n.translate("AI Anti-Ban Sticky")
+		pools[#pools + 1] = {
+			key = "_ai_sticky",
+			label = pool_label_map["_ai_sticky"],
+			count = #ai_cands,
+			now = resolve_clash_chain_to_node_id("spl-ai-sticky") or ai_cands[1],
+		}
+		for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+			if dt.key ~= "_auto_keyword" then
+				local cands = api.get_dynamic_shunt_candidates(dt.key, nil, 12)
+				local ptag = "spl-" .. dt.key:gsub("^_", ""):gsub("_", "-")
+				pool_first_cand[dt.key] = cands[1]
+				pool_label_map[dt.key] = i18n.translate(dt.label)
+				pools[#pools + 1] = {
+					key = dt.key,
+					label = pool_label_map[dt.key],
+					count = #cands,
+					now = resolve_clash_chain_to_node_id(ptag) or cands[1],
+				}
+			end
+		end
+	end
+
+	-- Effective default outbound resolution
+	local eff_def = simple_util.get_effective_default_node(shunt_sec)
+	local def_is_fo = is_shunt and (fo_active or fo_enable) and (fo_target == "shunt" or api.get_cache_var("FAILOVER_SHUNT_NODE") == shunt_id or fo_enable)
+	if is_shunt and fo_active and (fo_target == "shunt" or api.get_cache_var("FAILOVER_SHUNT_NODE") == shunt_id) then
+		eff_def = api.get_cache_var("socks_failover") or eff_def
+	end
+	local live_def = resolve_clash_chain_to_node_id("kwl-spl-def") or eff_def
+	if not live_def or live_def == "" then
+		live_def = nodes_list[1] and nodes_list[1].id or "_direct"
+	end
+
+	-- 1) Build Direct & Block Summary Lanes
+	local cl_ui = simple_util.inspect_custom_rule_lists_ui and simple_util.inspect_custom_rule_lists_ui() or { counts = {}, builtin_counts = {} }
+	local u_cnt = cl_ui.counts or {}
+	local b_cnt = cl_ui.builtin_counts or {}
+	local bypass_dev_cnt = 0
+	uci_foreach("lan_acl", function(a)
+		if a.enabled ~= "0" and a.policy == "bypass" then bypass_dev_cnt = bypass_dev_cnt + 1 end
+	end)
+
+	local direct_lanes = {
+		{
+			id = "dir_lan",
+			title = i18n.translate("LAN & Private Subnets"),
+			expr = "ip_is_private · lanlist" .. (bypass_dev_cnt > 0 and string.format(" · %d %s", bypass_dev_cnt, i18n.translate("Bypass Devices")) or ""),
+			target = "direct",
+		},
+	}
+	local dir_dom_tot = (u_cnt.direct_host or 0) + (not is_rh and (b_cnt.direct_host or 0) or 0)
+	local dir_ip_tot = (u_cnt.direct_ip or 0) + (not is_rh and (b_cnt.direct_ip or 0) or 0)
+	if dir_dom_tot > 0 or dir_ip_tot > 0 then
+		direct_lanes[#direct_lanes + 1] = {
+			id = "dir_custom",
+			title = i18n.translate("Direct Baseline & User Whitelist"),
+			expr = string.format("direct_host (%d) · direct_ip (%d)", dir_dom_tot, dir_ip_tot),
+			target = "direct",
+		}
+	end
+
+	local blk_tot = (u_cnt.block_host or 0) + (u_cnt.block_ip or 0)
+	if blk_tot > 0 then
+		direct_lanes[#direct_lanes + 1] = {
+			id = "blk_custom",
+			title = i18n.translate("Custom Block List"),
+			expr = string.format("block_host (%d) · block_ip (%d)", u_cnt.block_host or 0, u_cnt.block_ip or 0),
+			target = "block",
+		}
+	end
+
+	-- 2) Build Proxy (and Shunt-Direct / Shunt-Block) Lanes
+	local proxy_lanes = {}
+	local leaf_order = {}
+	local leaf_counts = {}
+	local function touch_leaf(lid)
+		if not lid or lid == "" then lid = "_direct" end
+		if not leaf_counts[lid] then
+			leaf_counts[lid] = 0
+			leaf_order[#leaf_order + 1] = lid
+		end
+		leaf_counts[lid] = leaf_counts[lid] + 1
+		return lid
+	end
+
+	if is_shunt then
+		-- User Custom Proxy Lists (matched ahead of scenario channels)
+		local u_prx_tot = (u_cnt.proxy_host or 0) + (u_cnt.proxy_ip or 0)
+		if u_prx_tot > 0 then
+			local lid = touch_leaf(live_def)
+			proxy_lanes[#proxy_lanes + 1] = {
+				id = "lane_user_proxy",
+				rule_title = i18n.translate("User Force-Proxy Lists"),
+				rule_expr = string.format("proxy_host (%d) · proxy_ip (%d)", u_cnt.proxy_host or 0, u_cnt.proxy_ip or 0),
+				group_title = i18n.translate("Default Outbound"),
+				badge = def_is_fo and i18n.translate("Smart Optimal") or i18n.translate("Follow Default"),
+				badge_tone = def_is_fo and "amber" or "slate",
+				scope = "default",
+				rule_id = "",
+				raw_target = shunt_sec.default_node or "",
+				can_switch = true,
+				leaf_id = lid,
+			}
+		end
+
+		uci_foreach("simple_shunt_rule", function(r)
+			if r.enabled == "0" then return end
+			local rid = r[".name"] or ""
+			if rid == "" then return end
+			local rnode = r.node or "_default"
+			local summary = simple_util.summarize_rule(r)
+			if rnode == "_direct" then
+				direct_lanes[#direct_lanes + 1] = {
+					id = "dir_rule_" .. rid,
+					title = r.remarks or rid,
+					expr = summary,
+					target = "direct",
+				}
+				return
+			elseif rnode == "_blackhole" then
+				direct_lanes[#direct_lanes + 1] = {
+					id = "blk_rule_" .. rid,
+					title = r.remarks or rid,
+					expr = summary,
+					target = "block",
+				}
+				return
+			end
+
+			local resolved_leaf = resolve_clash_chain_to_node_id("kwl-rule-" .. rid)
+			local badge_txt = i18n.translate("Manual")
+			local badge_tone = "blue"
+			local grp_sub = ""
+			if rnode == "_default" then
+				resolved_leaf = resolved_leaf or live_def
+				badge_txt = def_is_fo and i18n.translate("Smart Optimal") or i18n.translate("Follow Default")
+				badge_tone = def_is_fo and "amber" or "slate"
+				grp_sub = i18n.translate("Default Outbound")
+			elseif rnode == "_ai_sticky" then
+				resolved_leaf = resolved_leaf or resolve_clash_chain_to_node_id("spl-ai-sticky") or pool_first_cand["_ai_sticky"] or live_def
+				badge_txt = i18n.translate("AI Sticky")
+				badge_tone = "green"
+				grp_sub = pool_label_map["_ai_sticky"] or "AI Sticky"
+			elseif rnode == "_auto_keyword" then
+				local kw_cands = api.get_dynamic_shunt_candidates("_auto_keyword", r.auto_keyword, 6)
+				resolved_leaf = resolved_leaf or kw_cands[1] or live_def
+				badge_txt = "URLTest"
+				badge_tone = "amber"
+				grp_sub = (r.auto_keyword and r.auto_keyword ~= "") and ("🔎 " .. r.auto_keyword) or "URLTest"
+			elseif rnode:find("^_auto_") then
+				local ptag = "spl-" .. rnode:gsub("^_", ""):gsub("_", "-")
+				resolved_leaf = resolved_leaf or resolve_clash_chain_to_node_id(ptag) or pool_first_cand[rnode] or live_def
+				badge_txt = "URLTest"
+				badge_tone = "amber"
+				grp_sub = pool_label_map[rnode] or rnode
+			else
+				resolved_leaf = resolved_leaf or (valid_nodes_map[rnode] and rnode) or live_def
+				local nobj = valid_nodes_map[resolved_leaf]
+				grp_sub = nobj and nobj.remark or resolved_leaf
+			end
+
+			local lid = touch_leaf(resolved_leaf)
+			proxy_lanes[#proxy_lanes + 1] = {
+				id = "lane_" .. rid,
+				rule_title = r.remarks or rid,
+				rule_expr = summary,
+				group_title = r.remarks or rid,
+				group_sub = grp_sub,
+				badge = badge_txt,
+				badge_tone = badge_tone,
+				scope = "rule",
+				rule_id = rid,
+				raw_target = rnode,
+				can_switch = true,
+				leaf_id = lid,
+			}
+		end)
+
+		if not is_rh then
+			local kb_ok = simple_util.check_kernel_bypass_safety(shunt_sec)
+			direct_lanes[#direct_lanes + 1] = {
+				id = "dir_cn",
+				title = i18n.translate("Mainland China Domestic Traffic"),
+				expr = "chnlist · chnroute" .. (kb_ok and (" · ⚡ " .. i18n.translate("Mainland IP Accel")) or ""),
+				target = "direct",
+			}
+		end
+
+		-- Final Fallback Lane
+		local final_lid = touch_leaf(live_def)
+		proxy_lanes[#proxy_lanes + 1] = {
+			id = "lane_final",
+			rule_title = i18n.translate("Final Fallback"),
+			rule_expr = i18n.translate("Unmatched traffic") .. (not is_rh and (" + " .. i18n.translate("Built-in Proxy Baseline")) or ""),
+			group_title = i18n.translate("Default Outbound"),
+			group_sub = def_is_fo and i18n.translate("Smart Optimal Pool") or ((valid_nodes_map[final_lid] and valid_nodes_map[final_lid].remark) or final_lid),
+			badge = def_is_fo and i18n.translate("Smart Optimal") or i18n.translate("Selector"),
+			badge_tone = def_is_fo and "amber" or "blue",
+			scope = "default",
+			rule_id = "",
+			raw_target = shunt_sec.default_node or "",
+			can_switch = true,
+			is_final = true,
+			leaf_id = final_lid,
+		}
+	else
+		-- Single-Node / Global Smart Optimal Mode
+		local act_global = cfg_node
+		if fo_active and fo_target == "global" then
+			act_global = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE") or cfg_node
+		end
+		act_global = resolve_clash_chain_to_node_id("kwl-smart") or resolve_clash_chain_to_node_id("kwl-live") or act_global
+		if not is_rh and (uci_get("@global[0]", "chn_list") or "direct") == "direct" then
+			direct_lanes[#direct_lanes + 1] = {
+				id = "dir_cn_single",
+				title = i18n.translate("Mainland China Domestic Traffic"),
+				expr = "chnlist · chnroute",
+				target = "direct",
+			}
+		end
+		local lid = touch_leaf((act_global ~= "" and act_global) or "_direct")
+		proxy_lanes[#proxy_lanes + 1] = {
+			id = "lane_global_single",
+			rule_title = i18n.translate("Global Proxy Traffic"),
+			rule_expr = is_rh and i18n.translate("Return-to-China Scenario") or i18n.translate("Proxied TCP / UDP Traffic"),
+			group_title = (fo_enable or fo_active) and i18n.translate("Smart Optimal") or i18n.translate("Global Outbound"),
+			group_sub = (valid_nodes_map[lid] and valid_nodes_map[lid].remark) or lid,
+			badge = (fo_enable or fo_active) and i18n.translate("Smart Optimal") or i18n.translate("Manual"),
+			badge_tone = (fo_enable or fo_active) and "amber" or "blue",
+			scope = "global",
+			rule_id = "",
+			raw_target = cfg_node,
+			can_switch = true,
+			is_final = true,
+			leaf_id = lid,
+		}
+	end
+
+	local leaves = {}
+	for _, lid in ipairs(leaf_order) do
+		if lid == "_direct" then
+			leaves[#leaves + 1] = {
+				id = "_direct",
+				kind = "direct",
+				group = "",
+				remark = i18n.translate("Direct Connection"),
+				protocol = "DIRECT",
+				rtt = 0,
+				score = 0,
+				lane_count = leaf_counts[lid] or 1,
+			}
+		elseif lid == "_blackhole" then
+			leaves[#leaves + 1] = {
+				id = "_blackhole",
+				kind = "block",
+				group = "",
+				remark = i18n.translate("Blackhole (Block)"),
+				protocol = "BLOCK",
+				rtt = 0,
+				score = 0,
+				lane_count = leaf_counts[lid] or 1,
+			}
+		else
+			local nobj = valid_nodes_map[lid]
+			leaves[#leaves + 1] = {
+				id = lid,
+				kind = "proxy",
+				group = nobj and nobj.group or "",
+				remark = nobj and nobj.remark or (get_node_short_remark(lid) or lid),
+				protocol = nobj and nobj.protocol or "PROXY",
+				rtt = nobj and nobj.rtt or 0,
+				score = nobj and nobj.score or 0,
+				degraded = nobj and nobj.degraded or false,
+				lane_count = leaf_counts[lid] or 1,
+			}
+		end
+	end
+
+	http_write_json({
+		ok = true,
+		enabled = g_enabled,
+		running = default_acl_on,
+		is_shunt = is_shunt,
+		is_returnhome = is_rh,
+		clash_api_ready = (proxies_map ~= nil),
+		direct_lanes = direct_lanes,
+		proxy_lanes = proxy_lanes,
+		leaves = leaves,
+		pools = pools,
+		nodes = nodes_list,
+	})
+end
+
+M.topology_data = topology_data
 M.live_switch_data = live_switch_data
 M.live_switch_outbound = live_switch_outbound
 M.lan_devices_list = lan_devices_list
 M.lan_access_mode_save = lan_access_mode_save
+M.lan_ifaces_save = lan_ifaces_save
+M.local_bypass_save = local_bypass_save
 M.lan_device_save = lan_device_save
 M.shunt_rule_detail = shunt_rule_detail
 M.shunt_rule_save = shunt_rule_save
@@ -2104,6 +2648,32 @@ M.shunt_rule_delete = shunt_rule_delete
 M.undo_quick_pin = undo_quick_pin
 M.quick_pin_rule = quick_pin_rule
 M.shunt_dryrun = shunt_dryrun
+
+local function set_bypass_gw_compat()
+	local en = (http.formvalue("enable") == "0") and "0" or "1"
+	uci_set("@global[0]", "bypass_gateway_compatible", en)
+	local rem = persist_uci_without_procd_reload()
+	local hot = false
+	if api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" and api.get_cache_var("NFT_READY") == "1" then
+		local rc = luci.sys.call("/usr/share/kwall/nftables.sh reload_side_router >/dev/null 2>&1")
+		if rc == 0 then
+			hot = true
+			pcall(api.sync_hot_reload_firewall_snapshot, true)
+		end
+	end
+	local msg = (en == "1")
+		and i18n.translate("Enabled Side-Router Asymmetric Routing Compatibility (KWL_SRCNAT masquerade active).")
+		or i18n.translate("Disabled Side-Router Asymmetric Routing Compatibility.")
+	http_write_json({
+		ok = true,
+		enabled = (en == "1"),
+		hot = hot,
+		uci_changes_count = rem,
+		message = msg,
+	})
+end
+
 M.add_overlay_direct = add_overlay_direct
+M.set_bypass_gw_compat = set_bypass_gw_compat
 
 return M

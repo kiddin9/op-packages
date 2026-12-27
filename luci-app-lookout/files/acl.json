@@ -1,0 +1,10 @@
+{
+	"luci-app-lookout": {
+		"description": "Open the lookout dashboard signed in (one-time code from lookout _handoff)",
+		"write": {
+			"ubus": {
+				"lookout": [ "handoff" ]
+			}
+		}
+	}
+}

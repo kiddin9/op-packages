@@ -1,0 +1,64 @@
+#!/bin/sh
+# /etc/uci-defaults/90-lookout: runs once, right after the package is installed (or at the first
+# boot of an image that contains it). Plan sections 11.1 and 16.2:
+#   - the web server's user (normally created by the package already)
+#   - /etc/lookout, and the one-time setup code /etc/lookout/setup-token (mode 600)
+#   - setup.state = new, unless a kept configuration says setup was already done
+#   - server.port moves off 8080 when something else listens there
+# It changes nothing outside lookout: no DNS, no firewall, no network.
+
+. /lib/functions.sh
+
+USER=$(uci -q get lookout.server.user || echo lookout)
+if [ "$USER" != root ] && ! grep -q "^$USER:" /etc/passwd; then
+	gid=$(group_add_next "$USER")
+	user_add "$USER" "" "$gid" lookout /var/run/lookout /bin/false
+fi
+
+mkdir -p /etc/lookout
+if grep -q "^$USER:" /etc/passwd; then chown "root:$(id -gn "$USER" 2>/dev/null || echo "$USER")" /etc/lookout; fi
+chmod 0750 /etc/lookout
+
+# a new install starts in setup mode; a reinstall with the old settings kept does not
+uci -q get lookout.setup >/dev/null || uci -q set lookout.setup=setup
+[ -n "$(uci -q get lookout.setup.state)" ] || uci -q set lookout.setup.state=new
+
+# port: keep 8080 unless another program listens on it. Checked once (the marker sits in
+# /etc/lookout, which sysupgrade keeps), so a reinstall or upgrade keeps the port and never trips
+# over lookout's own running server.
+listening() {
+	local hex
+	hex=$(printf ':%04X ' "$1")
+	grep -qs "^ *[0-9]*: [0-9A-F]*$hex[0-9A-F:]* 0A " /proc/net/tcp /proc/net/tcp6 && return 0
+	# configured but not running right now (LuCI's uhttpd on another port, for example)
+	uci -q show uhttpd 2>/dev/null | grep -q "listen_https*=.*:$1'" && return 0
+	return 1
+}
+if [ ! -e /etc/lookout/.port-checked ]; then
+	port=$(uci -q get lookout.server.port || echo 8080)
+	if listening "$port"; then
+		p=8081
+		while [ $p -le 8099 ] && listening $p; do p=$((p + 1)); done
+		[ $p -le 8099 ] && { uci -q set lookout.server.port=$p; echo "lookout: port $port is in use, using $p"; }
+	fi
+	: > /etc/lookout/.port-checked
+fi
+# commit only real changes: uci commit rewrites the file without the shipped comments
+[ -n "$(uci -q changes lookout)" ] && uci -q commit lookout
+
+# the one-time setup code (only while setup is not complete)
+LOOKOUT_BASE=/usr/lib/lookout lua /usr/lib/lookout/cli.lua _init-token
+
+# (not under install.sh, which prints this itself after the package manager's lines: its marker file)
+if [ ! -e /var/run/lookout-installer ] && [ "$(uci -q get lookout.setup.state)" != complete ] && [ -s /etc/lookout/setup-token ]; then
+	code=$(LOOKOUT_BASE=/usr/lib/lookout lua /usr/lib/lookout/cli.lua setup --show-token 2>/dev/null)
+	host=$(uci -q get network.lan.ipaddr | cut -d/ -f1)
+	port=$(uci -q get lookout.server.port || echo 8080)
+	echo ""
+	echo "lookout is installed and waits for setup; it records nothing until then."
+	echo "  Open:        http://${host:-<router address>}:$port/#setup=$code"
+	echo "  Setup code:  $code"
+	echo "  Or run:      lookout setup"
+	echo ""
+fi
+exit 0

@@ -1,37 +1,43 @@
 <%+cbi/valueheader%>
 <%+kwall/cbi/nodes_multivalue_com%>
 <%
---	Template Developers:
---		- lwbwrt
---	Copyright: copyright(c)2025–2027
---	Description: KWall UI template
 local json = require "luci.jsonc"
 local cbid = "cbid." .. self.config .. "." .. section .. "." .. self.option
 
--- 读取 MultiValue
+-- Read MultiValue candidates & map key -> label
 local values = {}
-for i, key in pairs(self.keylist) do
+local key_to_label = {}
+for i, key in ipairs(self.keylist or {}) do
+	local lbl = self.vallist[i] or key
 	values[#values + 1] = {
 		key = key,
-		label = self.vallist[i] or key,
+		label = lbl,
 		group = self.group and self.group[i] or nil
 	}
+	key_to_label[key] = lbl
 end
 
--- 获取选中值
+-- Preserve exact 1..N saved priority order from UCI (critical for Fallback primary/backup failover!)
 local selected = {}
+local ordered_selected = {}
 local cval = self:cfgvalue(section)
 if type(cval) == "table" then
-	for _, v in pairs(cval) do
-		selected[v] = true
+	for _, v in ipairs(cval) do
+		if key_to_label[v] and not selected[v] then
+			selected[v] = true
+			ordered_selected[#ordered_selected + 1] = v
+		end
 	end
 elseif type(cval) == "string" then
 	for v in cval:gmatch("%S+") do
-		selected[v] = true
+		if key_to_label[v] and not selected[v] then
+			selected[v] = true
+			ordered_selected[#ordered_selected + 1] = v
+		end
 	end
 end
 
--- 按原顺序分组
+-- Group candidates for collapsible browse panel
 local groups = {}
 local group_order = {}
 for _, item in ipairs(values) do
@@ -47,12 +53,7 @@ for _, item in ipairs(values) do
 end
 
 local total_count = #values
-local selected_count = 0
-for _, item in ipairs(values) do
-	if selected[item.key] then
-		selected_count = selected_count + 1
-	end
-end
+local selected_count = #ordered_selected
 
 local function idSafe(id)
 	return (id
@@ -64,22 +65,36 @@ local function idSafe(id)
 end
 %>
 
-<div id="<%=cbid%>" class="cbi-input-select mv-container" style="display:inline-block;">
+<div id="<%=cbid%>" class="cbi-input-select mv-container" style="display:inline-block;"
+	data-ordered="<%=pcdata(json.stringify(ordered_selected))%>"
+	data-labels="<%=pcdata(json.stringify(key_to_label))%>">
 	<div style="display:none !important;">
 		<select id="<%=cbid%>.ref" class="cbi-input-select" style="display:none !important;">
 			<option value>placeholder</option>
 		</select>
 	</div>
-	<!-- 搜索框 -->
+	<!-- SSR Lossless Ordered Hidden Queue: guarantees exact 1..N priority submission even when lazy list is collapsed -->
+	<div id="<%=cbid%>.hidden_queue" style="display:none !important;">
+		<% for _, k in ipairs(ordered_selected) do %>
+		<input type="hidden" name="<%=cbid%>" value="<%=pcdata(k)%>" />
+		<% end %>
+	</div>
+	<!-- Draggable Priority Order Capsule Bar -->
+	<div id="<%=cbid%>.order_wrap" class="mv-order-wrap" style="<%=selected_count == 0 and 'display:none;' or ''%>">
+		<div class="mv-order-head">
+			<span>⇅ <%:Effective Order (Drag to reorder · #1 is Primary):%></span>
+		</div>
+		<div id="<%=cbid%>.order_list" class="mv-order-list"></div>
+	</div>
+	<!-- Search input -->
 	<input type="text" id="<%=cbid%>.search"
 		class="mv_search_input cbi-input-text"
 		placeholder="🔍 <%:Search nodes...%>" inputmode="search" enterkeyhint="done" />
-	<!-- 主容器 -->
+	<!-- Main grouped list container -->
 	<div class="mv_list_container" id="<%=cbid%>.panel">
 		<ul class="cbi-multi mv_node_list" id="<%=cbid%>.node_list">
 			<% for _, gname in ipairs(group_order) do local items = groups[gname] %>
 			<li class="group-block" data-group="<%=idSafe(gname)%>">
-				<!-- 组标题 -->
 				<div class="group-title">
 					<span id="arrow-<%=self.option%>-<%=idSafe(gname)%>" class="mv-arrow-right"></span>
 					<b style="margin-left:8px;"><%=pcdata(gname)%></b>
@@ -95,7 +110,6 @@ end
 						(<%=g_selected%>/<%=#items%>)
 					</span>
 				</div>
-				<!-- 组内容 -->
 				<ul id="group-<%=self.option%>-<%=idSafe(gname)%>" class="group-items" style="display:none;"
 					data-items="<%=pcdata(json.stringify(items))%>"
 					data-selected="<%=pcdata(json.stringify(selected))%>">
@@ -104,7 +118,7 @@ end
 			<% end %>
 		</ul>
 	</div>
-	<!-- 底部控制栏 -->
+	<!-- Bottom controls -->
 	<div class="mv-controls">
 		<input class="btn cbi-button cbi-button-edit" type="button" onclick="mv_selectAll('<%=cbid%>','<%=self.option%>',true)" value="<%:Select all%>">
 		<input class="btn cbi-button cbi-button-edit" type="button" onclick="mv_selectAll('<%=cbid%>','<%=self.option%>',false)" value="<%:DeSelect all%>">
@@ -127,7 +141,7 @@ end
 		});
 	});
 
-	mv_multivalue_init(cbid, opt, nodeList, searchInput)
+	mv_multivalue_init(cbid, opt, nodeList, searchInput);
 })();
 //]]>
 </script>

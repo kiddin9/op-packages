@@ -23,15 +23,26 @@ o:value("udp", "UDP")
 
 o = s:option(Value, "address", translate("Address (Support Domain Name)"))
 o:depends({ realms = false })
+o.validate = function(self, value)
+	local v = api.normalize_net_token(value or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+	return v
+end
 
 o = s:option(Value, "port", translate("Port"))
-o.datatype = "port"
 o:depends({ realms = false })
+o.validate = function(self, value)
+	local v = api.normalize_net_token(value or "", "nospace")
+	if api.datatypes.port(v) then return v end
+	return nil, translate("Invalid port number.")
+end
 
 o = s:option(Value, "hop", translate("Port hopping range"))
 o.description = translate("Format as 1000:2000 or 1000-2000 Multiple groups are separated by commas (,).")
 o.rewrite_option = o.option
 o:depends({ realms = false })
+o.validate = function(self, value)
+	return api.normalize_net_token(value or "", "ports")
+end
 
 o = s:option(Value, "hop_interval", translate("Hop Interval(second)"), translate("Supports a fixed value or a random range (e.g., 30, 5-30), minimum 5."))
 o.datatype = "or(uinteger,portrange)"

@@ -199,8 +199,10 @@ local sub_count = tonumber(self.sub_count) or 0
 			pwOvLoaded = true;
 			window._pwNodeOverviewMeta = {
 				delays: data.delays_cache || {},
+				detects: data.detect_cache || {},
 				loc: data.loc_detail || {},
 				locked: data.locked_nodes || {},
+				unlocks: data.unlock_cache || {},
 				now: Number(data.server_now) || Math.floor(Date.now() / 1000)
 			};
 			if (typeof window.pwHydrateNodeMetaBadges === "function") {

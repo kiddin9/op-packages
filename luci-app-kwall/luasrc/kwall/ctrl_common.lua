@@ -14,7 +14,7 @@ local i18n = require "luci.i18n"
 local jsonc = require "luci.jsonc"
 local jsonStringify = jsonc.stringify
 local jsonParse = jsonc.parse
-local luci = luci or { sys = require("luci.sys"), jsonc = jsonc, http = http, util = util, i18n = i18n }
+local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local M = {}
@@ -55,6 +55,94 @@ local function read_tail_text(filepath, max_bytes)
 	local txt = f:read("*a") or ""
 	f:close()
 	return txt
+end
+
+local NEIGHBOR_NFT_MAP = {
+	openclash = "OpenClash",
+	clashoo = "Clashoo",
+	nikki = "Nikki",
+	mihomo = "Nikki (Mihomo)",
+	homeproxy = "HomeProxy",
+	momo = "Momo",
+	passwall = "PassWall",
+	passwall2 = "PassWall 2",
+	shadowsocksr = "SSR-Plus",
+	v2raya = "v2rayA",
+	dae = "dae",
+}
+
+local function is_netdev_up(ifname)
+	local fl = api.trim(fs.readfile("/sys/class/net/" .. ifname .. "/flags") or "")
+	local n = tonumber(fl)
+	return (n ~= nil) and (n % 2 == 1)
+end
+
+local function detect_neighbor_proxy_conflict(force_refresh)
+	local cache_f = api.TMP_PATH .. "/.neighbor_conflict.json"
+	local now_ts = os.time()
+	if not force_refresh and fs.access(cache_f) then
+		local mt = fs.stat(cache_f, "mtime") or 0
+		if mt > 0 and (now_ts - mt) >= 0 and (now_ts - mt) < 15 then
+			local cached = jsonParse(fs.readfile(cache_f) or "")
+			if type(cached) == "table" then
+				return cached.conflict
+			end
+		end
+	end
+
+	local found, seen = {}, {}
+	local function add_hit(label)
+		if label and not seen[label] then
+			seen[label] = true
+			found[#found + 1] = label
+		end
+	end
+
+	local nft_out = luci.sys.exec("nft list tables 2>/dev/null") or ""
+	for line in nft_out:gmatch("[^\r\n]+") do
+		local tbl = line:match("^table%s+%S+%s+(%S+)")
+		if tbl then
+			local tlow = tbl:lower()
+			if tlow ~= appname and NEIGHBOR_NFT_MAP[tlow] then
+				add_hit(NEIGHBOR_NFT_MAP[tlow])
+			end
+		end
+	end
+
+	-- Detect TUN-only takeover modes (e.g. utun / Meta / nikki / singtun0) that may not create a dedicated nft table name
+	if is_netdev_up("utun") or is_netdev_up("Meta") then
+		if not seen["OpenClash"] and not seen["Clashoo"] then
+			local oc_on = (luci.sys.call("uci -q get openclash.config.enable 2>/dev/null | grep -q '^1$'") == 0)
+			local co_on = (luci.sys.call("uci -q get clashoo.config.enable 2>/dev/null | grep -q '^1$'") == 0)
+			if co_on and not oc_on then
+				add_hit("Clashoo")
+			elseif oc_on then
+				add_hit("OpenClash")
+			end
+		end
+	end
+	if is_netdev_up("nikki") and not seen["Nikki"] and not seen["Nikki (Mihomo)"] then
+		add_hit("Nikki")
+	end
+	if is_netdev_up("singtun0") and not seen["HomeProxy"] then
+		add_hit("HomeProxy")
+	end
+
+	local conflict = nil
+	if #found > 0 then
+		local names = table.concat(found, " / ")
+		conflict = {
+			code = "KW-CONF-CONFLICT",
+			plugin = names,
+			title = i18n.translatef("Concurrent Transparent Proxy Conflict (%s)", names),
+			advice = i18n.translatef("Detected active firewall/TUN hijacking from %s running alongside KWall. Dual transparent proxies cause routing loops, DNS pollution, and connection drops — please stop the other plugin.", names),
+		}
+	end
+	pcall(function()
+		fs.mkdirr(api.TMP_PATH)
+		fs.writefile(cache_f, jsonStringify({ ts = now_ts, conflict = conflict }))
+	end)
+	return conflict
 end
 
 local function detect_runtime_fault()
@@ -107,6 +195,10 @@ local function detect_runtime_fault()
 
 	local raw_log_blob = read_tail_text("/tmp/etc/kwall/acl/default/global.log", 6144) .. "\n" .. read_tail_text("/tmp/log/kwall.log", 6144)
 	local log_blob = raw_log_blob:lower()
+	local nb_conflict = detect_neighbor_proxy_conflict(false)
+	if nb_conflict and (log_blob:find("address already in use", 1, true) or log_blob:find("bind: address", 1, true) or log_blob:find("device or resource busy", 1, true)) then
+		return nb_conflict
+	end
 	if log_blob:find("address already in use", 1, true) or log_blob:find("bind: address", 1, true) then
 		return {
 			code = "KW-NET-001",
@@ -631,6 +723,7 @@ M.http_write_json_ok = http_write_json_ok
 M.http_write_json_error = http_write_json_error
 M.get_node_short_remark = get_node_short_remark
 M.read_tail_text = read_tail_text
+M.detect_neighbor_proxy_conflict = detect_neighbor_proxy_conflict
 M.detect_runtime_fault = detect_runtime_fault
 M.probe_sub_rule_lock = probe_sub_rule_lock
 M.ensure_normal_dns_mode = ensure_normal_dns_mode

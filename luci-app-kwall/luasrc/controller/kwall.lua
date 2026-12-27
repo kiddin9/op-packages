@@ -105,9 +105,14 @@ function index()
 	entry({"admin", "services", appname, "connections_capture"}, call("connections_capture")).leaf = true
 	entry({"admin", "services", appname, "diag_domain"}, call("diag_domain")).leaf = true
 	entry({"admin", "services", appname, "live_switch_data"}, call("live_switch_data")).leaf = true
+	entry({"admin", "services", appname, "topology_data"}, call("topology_data")).leaf = true
+	entry({"admin", "services", appname, "clash_panel_action"}, call("clash_panel_action")).leaf = true
 	entry({"admin", "services", appname, "live_switch_outbound"}, call("live_switch_outbound")).leaf = true
 	entry({"admin", "services", appname, "lan_devices_list"}, call("lan_devices_list")).leaf = true
 	entry({"admin", "services", appname, "lan_access_mode_save"}, call("lan_access_mode_save")).leaf = true
+	entry({"admin", "services", appname, "lan_ifaces_save"}, call("lan_ifaces_save")).leaf = true
+	entry({"admin", "services", appname, "local_bypass_save"}, call("local_bypass_save")).leaf = true
+	entry({"admin", "services", appname, "runtime_config_data"}, call("runtime_config_data")).leaf = true
 	entry({"admin", "services", appname, "lan_device_save"}, call("lan_device_save")).leaf = true
 	entry({"admin", "services", appname, "shunt_rule_detail"}, call("shunt_rule_detail")).leaf = true
 	entry({"admin", "services", appname, "shunt_rule_save"}, call("shunt_rule_save")).leaf = true
@@ -131,6 +136,10 @@ function index()
 	entry({"admin", "services", appname, "snapshot_action"}, call("snapshot_action")).leaf = true
 	entry({"admin", "services", appname, "add_overlay_direct"}, call("add_overlay_direct")).leaf = true
 	entry({"admin", "services", appname, "route_matrix_check"}, call("route_matrix_check")).leaf = true
+	entry({"admin", "services", appname, "nat_probe"}, call("nat_probe")).leaf = true
+	entry({"admin", "services", appname, "fix_dnsmasq"}, call("fix_dnsmasq")).leaf = true
+	entry({"admin", "services", appname, "dns_auto_tune"}, call("dns_auto_tune")).leaf = true
+	entry({"admin", "services", appname, "set_bypass_gw_compat"}, call("set_bypass_gw_compat")).leaf = true
 	entry({"admin", "services", appname, "verify_node_region"}, call("verify_node_region")).leaf = true
 	entry({"admin", "services", appname, "reset_node_overrides"}, call("reset_node_overrides")).leaf = true
 
@@ -149,16 +158,18 @@ function index()
 	entry({"admin", "services", appname, "reset_config"}, call("reset_config")).leaf = true
 
 	entry({"admin", "services", appname, "fetch_certsha256"}, call("fetch_certsha256")).leaf = true
+	entry({"admin", "services", appname, "fetch_cert_info"}, call("fetch_cert_info")).leaf = true
 	entry({"admin", "services", appname, "gen_wireguard_key"}, call("gen_wireguard_key")).leaf = true
+	entry({"admin", "services", appname, "gen_crypto_key"}, call("gen_crypto_key")).leaf = true
 end
 
 local _M = getfenv(1)
 local _LAZY_ROUTES = {
-	ctrl_status = { "show_menu", "hide_menu", "flush_menu_cache", "get_now_use_node", "failover_status", "failover_action", "get_socks_log", "clear_log", "log_center_data", "log_center_toggle", "check_ip", "index_status", "socks_status", "connect_status", "ping_node", "urltest_node" },
-	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "gen_wireguard_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick", "reset_node_overrides", "verify_node_region" },
-	ctrl_shunt = { "copy_simple_shunt_rule", "init_simple_shunt_presets", "live_switch_data", "live_switch_outbound", "lan_devices_list", "lan_access_mode_save", "lan_device_save", "shunt_rule_detail", "shunt_rule_save", "shunt_rule_delete", "undo_quick_pin", "quick_pin_rule", "shunt_dryrun", "add_overlay_direct" },
-	ctrl_maintain = { "update_config", "update_rules", "rule_update_status", "srs_inspector", "rollback_rules", "server_update_config", "server_status", "server_log", "server_get_log", "server_clear_log", "com_check", "com_update", "com_version", "create_backup", "inspect_backup", "restore_backup", "snapshot_action", "reset_config", "flush_set" },
-	ctrl_diag = { "connections_data", "connections_close", "connections_capture", "diag_domain", "export_diagnostics", "unlock_probe", "fault_selfcheck", "route_matrix_check" },
+	ctrl_status = { "show_menu", "hide_menu", "flush_menu_cache", "get_now_use_node", "failover_status", "failover_action", "get_socks_log", "clear_log", "log_center_data", "runtime_config_data", "log_center_toggle", "check_ip", "index_status", "socks_status", "connect_status", "ping_node", "urltest_node" },
+	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "fetch_cert_info", "gen_wireguard_key", "gen_crypto_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick", "reset_node_overrides", "verify_node_region" },
+	ctrl_shunt = { "copy_simple_shunt_rule", "init_simple_shunt_presets", "topology_data", "live_switch_data", "live_switch_outbound", "lan_devices_list", "lan_access_mode_save", "lan_ifaces_save", "local_bypass_save", "lan_device_save", "shunt_rule_detail", "shunt_rule_save", "shunt_rule_delete", "undo_quick_pin", "quick_pin_rule", "shunt_dryrun", "add_overlay_direct", "set_bypass_gw_compat" },
+	ctrl_maintain = { "update_config", "update_rules", "rule_update_status", "srs_inspector", "clash_panel_action", "rollback_rules", "server_update_config", "server_status", "server_log", "server_get_log", "server_clear_log", "com_check", "com_update", "com_version", "create_backup", "inspect_backup", "restore_backup", "snapshot_action", "reset_config", "flush_set" },
+	ctrl_diag = { "connections_data", "connections_close", "connections_capture", "diag_domain", "export_diagnostics", "unlock_probe", "fault_selfcheck", "route_matrix_check", "nat_probe", "fix_dnsmasq", "dns_auto_tune" },
 }
 
 for mod_name, fn_list in pairs(_LAZY_ROUTES) do

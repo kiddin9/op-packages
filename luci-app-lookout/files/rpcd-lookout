@@ -1,0 +1,19 @@
+#!/bin/sh
+# rpcd exec plugin: ubus object "lookout". rpcd runs it as root; the ACL in
+# /usr/share/rpcd/acl.d/luci-app-lookout.json decides which LuCI users may call it.
+#   handoff  -> { port, code } (a one-time dashboard sign-in code, 60 s), { setup, port, code }
+#               while setup is not finished, or { error }
+case "$1" in
+	list)
+		echo '{ "handoff": { } }'
+		;;
+	call)
+		case "$2" in
+			handoff)
+				out=$(/usr/bin/lookout _handoff 2>/dev/null)
+				[ -n "$out" ] && echo "$out" || echo '{ "error": "lookout did not answer" }'
+				;;
+			*) echo '{ "error": "unknown method" }' ;;
+		esac
+		;;
+esac

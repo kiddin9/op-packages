@@ -1,0 +1,13 @@
+{
+	"admin/status/lookout": {
+		"title": "lookout",
+		"order": 90,
+		"action": {
+			"type": "view",
+			"path": "lookout/dashboard"
+		},
+		"depends": {
+			"acl": [ "luci-app-lookout" ]
+		}
+	}
+}

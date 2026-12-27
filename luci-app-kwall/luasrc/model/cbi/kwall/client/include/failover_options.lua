@@ -187,15 +187,18 @@ o.datatype = "min(10)"
 o.default = "30"
 o.placeholder = "30"
 o:depends({ failover_enable = true, failover_custom_probe = true })
+api.preserve_when_hidden(o, "failover_custom_probe", true)
 
 o = add_opt(Value, "failover_connect_timeout", translate("Timeout seconds"), translate("Units:seconds"))
 o.datatype = "range(2,10)"
 o.default = "3"
 o.placeholder = "3"
 o:depends({ failover_enable = true, failover_custom_probe = true })
+api.preserve_when_hidden(o, "failover_custom_probe", true)
 
 o = add_opt(Value, "failover_retry_num", translate("Timeout retry num"))
 o.datatype = "range(1,5)"
 o.default = "1"
 o.placeholder = "1"
 o:depends({ failover_enable = true, failover_custom_probe = true })
+api.preserve_when_hidden(o, "failover_custom_probe", true)

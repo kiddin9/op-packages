@@ -6,7 +6,7 @@ local core_label = has_singbox and "Sing-Box" or translate("Node")
 local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 -%>
 <%+header%>
-<% local _pw_ver = pcdata(api.get_version()) .. ".r29" -%>
+<% local _pw_ver = pcdata(api.get_version()) .. ".r44" -%>
 <link rel="stylesheet" href="<%=resource%>/view/<%=api.appname%>/pw-native.css?v=<%=_pw_ver%>" />
 <script src="<%=resource%>/view/<%=api.appname%>/pw-native.js?v=<%=_pw_ver%>"></script>
 <style>
@@ -104,21 +104,84 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		font-size: 11.5px;
 		opacity: 0.72;
 	}
-	#log_textarea.cbi-input-textarea {
+	#log_textarea.pw-log-viewer {
 		width: 100%;
+		height: 540px;
+		max-height: 72vh;
 		box-sizing: border-box;
-		white-space: pre !important;
-		overflow-x: auto !important;
+		padding: 10px 12px;
+		border-radius: 8px;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.26));
+		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.045));
+		overflow-y: auto;
+		overflow-x: auto;
+		white-space: pre;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		font-size: 12.5px;
 		line-height: 1.56;
+		user-select: text;
+	}
+	.pw-log-ln {
+		padding: 1px 6px;
+		border-radius: 4px;
+	}
+	.pw-log-ln.is-err {
+		color: #dc2626;
+		background: rgba(239, 68, 68, 0.09);
+	}
+	.pw-log-ln.is-warn {
+		color: #b45309;
+		background: rgba(245, 158, 11, 0.08);
+	}
+	.pw-log-ln.is-sec {
+		font-weight: 700;
+		color: var(--pw-accent, #2563eb);
+		margin-top: 4px;
+	}
+	.pw-log-ts {
+		opacity: 0.58;
+		margin-right: 6px;
+	}
+	.pw-log-tag-info {
+		color: #15803d;
+		font-weight: 600;
+	}
+	.pw-log-tag-warn {
+		color: #b45309;
+		font-weight: 700;
+	}
+	.pw-log-tag-err {
+		color: #dc2626;
+		font-weight: 700;
+	}
+	html[data-darkmode="true"] .pw-log-ln.is-err,
+	html[data-pw-dark="1"] .pw-log-ln.is-err {
+		color: #fca5a5;
+		background: rgba(239, 68, 68, 0.16);
+	}
+	html[data-darkmode="true"] .pw-log-ln.is-warn,
+	html[data-pw-dark="1"] .pw-log-ln.is-warn {
+		color: #fcd34d;
+		background: rgba(245, 158, 11, 0.14);
+	}
+	html[data-darkmode="true"] .pw-log-tag-info,
+	html[data-pw-dark="1"] .pw-log-tag-info {
+		color: #4ade80;
+	}
+	html[data-darkmode="true"] .pw-log-tag-warn,
+	html[data-pw-dark="1"] .pw-log-tag-warn {
+		color: #fbbf24;
+	}
+	html[data-darkmode="true"] .pw-log-tag-err,
+	html[data-pw-dark="1"] .pw-log-tag-err {
+		color: #f87171;
 	}
 	@media screen and (max-width: 600px) {
 		.pw-log-tabmenu {
 			flex-wrap: wrap !important;
 			overflow-x: visible;
 		}
-		#log_textarea.cbi-input-textarea {
+		#log_textarea.pw-log-viewer {
 			white-space: pre-wrap !important;
 			word-break: break-all !important;
 			overflow-x: hidden !important;
@@ -269,6 +332,14 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 	html[data-pw-dark="1"] .pw-time-fresh {
 		background: #4ade80;
 	}
+	html[data-kwl-privacy="1"] .pw-priv-blur {
+		filter: blur(5px);
+		transition: filter 0.16s ease;
+		user-select: none;
+	}
+	html[data-kwl-privacy="1"] .pw-priv-blur:hover {
+		filter: none;
+	}
 </style>
 
 <div class="cbi-map" id="cbi-<%=api.appname%>-log">
@@ -308,6 +379,21 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				<span><%:Smart Optimal Log%></span>
 			</a>
 		</li>
+		<% if has_singbox then %>
+		<li class="cbi-tab-disabled" data-log-type="runtime_cfg">
+			<a href="#" onclick="this.blur(); pwSwitchLogTab('runtime_cfg'); return false;">
+				<span><%:Running Config%></span>
+			</a>
+		</li>
+		<% end %>
+		<% local _wui = api.get_clash_web_ui_state and api.get_clash_web_ui_state() or {}
+		   if _wui.installed and _wui.lan_enabled and _wui.running and _wui.api_port ~= "" then %>
+		<li class="cbi-tab-disabled" style="margin-left:auto;">
+			<a href="#" onclick="this.blur(); var h=window.location.hostname,p=<%=api.jsonc.stringify(_wui.api_port)%>,s=<%=api.jsonc.stringify(_wui.secret or '')%>; window.open('http://'+(h.indexOf(':')>=0?'['+h+']':h)+':'+p+'/ui/#/setup?http=true&hostname='+encodeURIComponent(h)+'&port='+encodeURIComponent(p)+(s?'&secret='+encodeURIComponent(s):''),'_blank','noopener'); return false;">
+				<span>🚀 <%:Open Web Panel%> ↗</span>
+			</a>
+		</li>
+		<% end %>
 	</ul>
 
 	<<%=section_tag%> class="cbi-section" id="_log_fieldset">
@@ -328,7 +414,8 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 
 			<div class="pw-log-toolbar" id="pw_main_log_toolbar" style="display:none;">
 				<div class="pw-log-toolbar-left">
-					<input class="btn cbi-button cbi-button-remove" type="button" onclick="pwClearLog()" value="<%:Clear logs%>" />
+					<button type="button" class="btn cbi-button cbi-button-neutral" onclick="pwClearLogView()" title="<%:Clear current screen view without deleting the log file on disk; newly arriving lines will continue displaying%>">🧹 <%:Clear View%></button>
+					<input class="btn cbi-button cbi-button-remove" type="button" onclick="pwClearLog()" title="<%:Truncate and empty the log file on router storage%>" value="<%:Clear logs%>" />
 					<input class="btn cbi-button cbi-button-neutral" type="button" onclick="pwFetchLog(true)" value="<%:Refresh%>" />
 					<span id="pw_log_toggle_wrap" style="display:none;align-items:center;gap:6px;">
 						<select id="pw_loglevel_sel" class="cbi-input-select" style="display:none;" onchange="pwChangeLogLevel(this.value)">
@@ -346,8 +433,10 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 						<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-lv="error" onclick="pwSetLogFilterLevel('error')">ERROR</button>
 					</span>
 					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:12px;" onclick="pwCopyFilteredLog(this)">📋 <%:Copy%></button>
+					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:12px;" onclick="pwDownloadLog()">⬇ <%:Download%></button>
 				</div>
 				<div class="pw-log-toolbar-right">
+					<button type="button" id="pw_log_restore_view_pill" class="pw-bare-btn pw-pill pw-pill-slate" style="display:none;cursor:pointer;" onclick="pwRestoreLogView()" title="<%:Restore earlier lines hidden by Clear View%>"></button>
 					<button type="button" id="pw_log_freeze_pill" class="pw-bare-btn pw-pill pw-pill-amber" style="display:none;cursor:pointer;" onclick="pwResumeFrozenLog()">⏸ <%:Selection Paused%></button>
 					<span class="pw-log-path" id="pw_log_path_txt">/tmp/log/kwall.log</span>
 					<span class="pw-ver-chip" id="pw_log_lines_badge">0</span>
@@ -361,7 +450,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				</div>
 			</div>
 
-			<textarea id="log_textarea" class="cbi-input-textarea" rows="32" wrap="off" readonly="readonly" style="display:none;"></textarea>
+			<div id="log_textarea" class="pw-log-viewer" style="display:none;"></div>
 
 			<div id="pw_conns_panel" style="display:block;">
 				<div id="pw_conn_route_bar" style="display:none;margin-bottom:10px;padding:10px 13px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.05));">
@@ -429,8 +518,10 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 					<input id="pw_diag_inp" class="cbi-input-text" style="flex:1 1 260px;max-width:460px;margin:0 !important;" type="text" placeholder="<%:Enter domain, URL, or IP (e.g. chatgpt.com / netflix.com / bilibili.com)%>" onkeydown="if(event.key==='Enter'){event.preventDefault();pwRunDiag();}" />
 					<input class="btn cbi-button cbi-button-apply" type="button" id="pw_diag_btn" onclick="pwRunDiag()" value="<%:Diagnose Now%>" />
 					<button class="btn cbi-button cbi-button-action" type="button" id="pw_matrix_chk_btn" style="margin:0 !important;" onclick="pwRunMatrixSelfCheck()">🧭 <%:Shunt Matrix Check%></button>
+					<button class="btn cbi-button cbi-button-action" type="button" id="pw_nat_chk_btn" style="margin:0 !important;" onclick="pwRunNatSelfCheck()">🎮 <%:NAT / FullCone Check%></button>
 					<button class="btn cbi-button cbi-button-action" type="button" id="pw_selfcheck_btn" style="margin:0 !important;" onclick="pwRunFaultSelfCheck()">⚡ <%:One-Click Fault Attribution%></button>
 					<button class="btn cbi-button cbi-button-neutral" type="button" style="margin:0 !important;" onclick="pwFlushDnsCaches(this)">🧹 <%:Flush DNS & FakeIP%></button>
+					<button class="btn cbi-button cbi-button-neutral" type="button" style="margin:0 !important;" onclick="pwFixDnsmasqHealth(this)" title="<%:Clean stale orphan Dnsmasq mounts/flags without touching custom upstream servers and verify 127.0.0.1:53%>">🩺 <%:Repair Dnsmasq%></button>
 					<button class="btn cbi-button cbi-button-neutral" type="button" style="margin:0 !important;" onclick="pwExportDiagFromLog(this)"><%:Export Redacted Diagnostics%></button>
 				</div>
 				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:14px;font-size:12px;">
@@ -443,6 +534,32 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				</div>
 				<div id="pw_diag_result" style="display:none;"></div>
 			</div>
+			<div id="pw_rcfg_panel" style="display:none;">
+				<div class="pw-log-toolbar" style="margin-bottom:8px;">
+					<div class="pw-log-toolbar-left">
+						<button type="button" class="btn cbi-button cbi-button-neutral" onclick="pwFetchRuntimeConfig(true)">↻ <%:Refresh%></button>
+						<button type="button" id="pw_rcfg_redact_btn" class="pw-bare-btn pw-pill pw-pill-green" style="cursor:pointer;padding:3px 10px;font-size:12px;" onclick="pwToggleRuntimeConfigRedact()">🔒 <%:AST Redacted (Safe to Share)%></button>
+						<input id="pw_rcfg_filter_inp" class="cbi-input-text" type="search" placeholder="<%:Search tag / domain / rule_set...%>" oninput="pwRenderRuntimeConfig()" autocomplete="off" style="min-width:190px;width:auto !important;margin:0 !important;" />
+						<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:12px;" onclick="pwCopyRuntimeConfig()">📋 <%:Copy%></button>
+					</div>
+					<div class="pw-log-toolbar-right">
+						<span class="pw-log-path" id="pw_rcfg_path_txt">/tmp/etc/kwall/acl/default/global.json</span>
+						<span class="pw-ver-chip" id="pw_rcfg_meta_badge">0 B</span>
+					</div>
+				</div>
+				<div id="pw_rcfg_sec_pills" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:9px;">
+					<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" data-sec="all" onclick="pwSelectRuntimeSection('all')"><%:All%></button>
+					<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-sec="dns" onclick="pwSelectRuntimeSection('dns')">dns</button>
+					<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-sec="inbounds" onclick="pwSelectRuntimeSection('inbounds')">inbounds</button>
+					<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-sec="outbounds" onclick="pwSelectRuntimeSection('outbounds')">outbounds</button>
+					<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-sec="route" onclick="pwSelectRuntimeSection('route')">route</button>
+					<button type="button" class="pw-bare-btn pw-pill pw-pill-slate" data-sec="experimental" onclick="pwSelectRuntimeSection('experimental')">experimental</button>
+				</div>
+				<div id="pw_rcfg_empty_notice" class="alert-message notice pw-inline-alert" style="display:none;">
+					<div class="pw-alert-body"><%:Core runtime configuration file has not been generated yet (main switch is currently off).%></div>
+				</div>
+				<textarea id="pw_rcfg_textarea" class="cbi-input-textarea" rows="30" wrap="off" readonly="readonly" style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.48;"></textarea>
+			</div>
 		</div>
 	</<%=section_tag%>>
 </div>
@@ -451,6 +568,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 
 <script type="text/javascript">
 	//<![CDATA[
+	try { if (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1") document.documentElement.setAttribute("data-kwl-privacy", "1"); } catch (e) {}
 	var pwCurLogType = "conns";
 	var pwFirstLoadDone = false;
 	var pwRawContent = "";
@@ -462,7 +580,8 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 	function pwGetQueryTab() {
 		try {
 			var t = new URLSearchParams(window.location.search).get("type");
-			if (t === "main" || t === "node" || t === "dns" || t === "failover" || t === "conns" || t === "diag") return t;
+			if (t === "conn") return "conns";
+			if (t === "main" || t === "node" || t === "dns" || t === "failover" || t === "conns" || t === "diag" || t === "runtime_cfg") return t;
 		} catch (e) {}
 		return "conns";
 	}
@@ -1417,6 +1536,42 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		if (inp) { inp.value = host; pwRunDiag(); }
 	}
 
+	window.pwFixDnsmasqHealth = function(btn) {
+		if (btn) btn.disabled = true;
+		XHR.get('<%=api.url("fix_dnsmasq")%>', null, function(x, res) {
+			if (btn) btn.disabled = false;
+			if (x && x.status === 200 && res && res.ok) {
+				if (window.pwToast) window.pwToast("🩺 " + (res.message || ""), "ok");
+				else alert(res.message || "OK");
+			} else {
+				var em = (res && res.message) || "<%:Error%>";
+				if (window.pwToast) window.pwToast(em, "warn");
+				else alert(em);
+			}
+		});
+	};
+
+	function pwTriggerBrowserProbe(rawInput) {
+		return new Promise(function(resolve) {
+			var h = String(rawInput || "").replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "").split(/[/?#]/)[0].trim();
+			if (!h || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.indexOf(":") !== -1 || typeof window.fetch !== "function") {
+				resolve(false);
+				return;
+			}
+			var done = false;
+			var finish = function(triggered) { if (!done) { done = true; resolve(triggered); } };
+			var timer = setTimeout(function() { finish(true); }, 550);
+			try {
+				fetch("https://" + h + "/favicon.ico?_kwl_diag=" + Date.now(), { mode: "no-cors", cache: "no-store" })
+					.then(function() { clearTimeout(timer); setTimeout(function() { finish(true); }, 120); })
+					.catch(function() { clearTimeout(timer); setTimeout(function() { finish(true); }, 120); });
+			} catch (e) {
+				clearTimeout(timer);
+				finish(false);
+			}
+		});
+	}
+
 	function pwRunDiag(allowReloadRetry) {
 		var inp = document.getElementById("pw_diag_inp");
 		var btn = document.getElementById("pw_diag_btn");
@@ -1426,8 +1581,9 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		if (!q) { inp.focus(); return; }
 		if (btn) { btn.disabled = true; btn.value = "<%:Check...%>"; }
 		box.style.display = "block";
-		box.innerHTML = '<div style="padding:12px;opacity:0.75;"><%:Diagnosing routing, DNS resolution, and outbound connectivity...%></div>';
-		XHR.get('<%=api.url("diag_domain")%>', { target: q }, function(x, res) {
+		box.innerHTML = '<div style="padding:12px;opacity:0.75;"><%:Triggering real browser probe, correlating /connections trace, and verifying DNS & outbound routing...%></div>';
+		pwTriggerBrowserProbe(q).then(function(clientProbed) {
+		XHR.get('<%=api.url("diag_domain")%>', { target: q, client_probed: clientProbed ? "1" : "0" }, function(x, res) {
 			if (allowReloadRetry && x && x.status === 200 && res && res.ok && res.running === false && res.verdict !== "block") {
 				setTimeout(function() { pwRunDiag(false); }, 1250);
 				return;
@@ -1505,12 +1661,165 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 						+ adjChSel
 						+ '</div></div>';
 				})();
+			if (res.live_trace) {
+				var lt = res.live_trace;
+				var ltHtml = "";
+				if (lt.matched) {
+					var fipBadge = lt.is_fakeip
+						? '<span class="pw-pill pw-pill-blue" style="font-size:11px;">FakeIP</span>'
+						: '<span class="pw-pill pw-pill-slate" style="font-size:11px;">Real-IP</span>';
+					var sniffBadge = lt.sniff_host
+						? ('<span class="pw-pill pw-pill-green" style="font-size:11px;">Sniffer: ' + pwEsc(lt.sniff_host) + '</span>')
+						: '<span class="pw-pill pw-pill-amber" style="font-size:11px;"><%:Pure IP (No Sniffed Host)%></span>';
+					ltHtml = '<div style="margin-top:10px;padding:11px 12px;border-radius:8px;border:1px solid rgba(22,163,74,0.32);background:rgba(22,163,74,0.06);font-size:12px;">'
+						+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">'
+						+ '<b>🔗 <%:Real Browser Flow Verified in Sing-Box (/connections)%></b>'
+						+ '<span style="display:inline-flex;flex-wrap:wrap;gap:5px;">' + sniffBadge + ' ' + fipBadge + '</span></div>'
+						+ '<div style="margin-top:5px;opacity:0.9;">'
+						+ '<%:Client%>: <code class="pw-priv-blur">' + pwEsc(lt.src_ip || "-") + '</code> → <code class="pw-priv-blur">' + pwEsc((lt.dst_ip || "-") + (lt.dst_port ? (":" + lt.dst_port) : "")) + '</code> (' + pwEsc(lt.proto || "TCP") + ') · '
+						+ '<%:Actual Rule%>: <b>' + pwEsc(lt.actual_rule || "-") + '</b> · <%:Actual Outbound%>: <b>' + pwEsc(lt.actual_outbound || "-") + '</b>'
+						+ '</div></div>';
+				} else if (lt.hint_code === "doh_or_bypass") {
+					ltHtml = '<div style="margin-top:10px;padding:11px 12px;border-radius:8px;border:1px solid rgba(217,119,6,0.38);background:rgba(217,119,6,0.08);font-size:12px;">'
+						+ '<b>⚠ <%:No Matching Browser Flow Captured in Sing-Box%></b>'
+						+ '<div style="margin-top:4px;opacity:0.9;"><%:Static routing expects Proxy, but your browser probe did not enter Sing-Box. Most common causes: browser built-in Secure DNS (DoH) bypassed port-53 DNS hijacking, active browser proxy extension conflict, or this device is in Kernel Direct Bypass.%></div>'
+						+ '</div>';
+				} else if (lt.hint_code === "kernel_fastpath") {
+					ltHtml = '<div style="margin-top:10px;padding:10px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.22));background:var(--pw-sub-surface,rgba(127,127,127,0.04));font-size:12px;opacity:0.88;">'
+						+ '⚡ <b><%:Kernel Direct Fast-Path%></b>: <%:Mainland direct traffic bypassed user-space Sing-Box directly in nftables with zero CPU overhead.%>'
+						+ '</div>';
+				}
+				if (ltHtml) box.insertAdjacentHTML("beforeend", ltHtml);
+			}
+		});
 		});
 	}
 
 	function pwScrollBottom() {
 		var ta = document.getElementById("log_textarea");
 		if (ta) ta.scrollTop = ta.scrollHeight;
+	}
+
+	var pwRcfgRedacted = true;
+	var pwRcfgSection = "all";
+	var pwRcfgRawText = "";
+
+	function pwSelectRuntimeSection(sec) {
+		pwRcfgSection = sec || "all";
+		var wrap = document.getElementById("pw_rcfg_sec_pills");
+		if (wrap) {
+			wrap.querySelectorAll("button[data-sec]").forEach(function(b) {
+				var on = b.getAttribute("data-sec") === pwRcfgSection;
+				b.className = "pw-bare-btn pw-pill " + (on ? "pw-pill-blue" : "pw-pill-slate");
+			});
+		}
+		pwFetchRuntimeConfig(false);
+	}
+
+	function pwToggleRuntimeConfigRedact() {
+		pwRcfgRedacted = !pwRcfgRedacted;
+		var btn = document.getElementById("pw_rcfg_redact_btn");
+		if (btn) {
+			btn.className = "pw-bare-btn pw-pill " + (pwRcfgRedacted ? "pw-pill-green" : "pw-pill-amber");
+			btn.textContent = pwRcfgRedacted ? "🔒 <%:AST Redacted (Safe to Share)%>" : "👁 <%:Plaintext Shown (Do Not Share)%>";
+		}
+		pwFetchRuntimeConfig(false);
+	}
+
+	function pwRenderRuntimeConfig() {
+		var ta = document.getElementById("pw_rcfg_textarea");
+		if (!ta) return;
+		var inp = document.getElementById("pw_rcfg_filter_inp");
+		var q = inp ? String(inp.value || "").trim().toLowerCase() : "";
+		if (!q || !pwRcfgRawText) {
+			ta.value = pwRcfgRawText || "";
+			return;
+		}
+		var lines = pwRcfgRawText.split("\n");
+		var keep = {};
+		var hits = 0;
+		for (var i = 0; i < lines.length; i++) {
+			if (lines[i].toLowerCase().indexOf(q) !== -1) {
+				hits++;
+				var from = Math.max(0, i - 3);
+				var to = Math.min(lines.length - 1, i + 3);
+				for (var k = from; k <= to; k++) keep[k] = true;
+			}
+		}
+		if (hits === 0) {
+			ta.value = "// <%:No matching lines found%>: " + q;
+			return;
+		}
+		var out = ["// <%:Matched lines%>: " + hits];
+		var prev = -2;
+		for (var j = 0; j < lines.length; j++) {
+			if (keep[j]) {
+				if (prev >= 0 && j > prev + 1) out.push("  // ...");
+				out.push((j + 1) + ": " + lines[j]);
+				prev = j;
+			}
+		}
+		ta.value = out.join("\n");
+	}
+
+	function pwFetchRuntimeConfig(showToast) {
+		XHR.get('<%=api.url("runtime_config_data")%>', {
+			redact: pwRcfgRedacted ? "1" : "0",
+			section: pwRcfgSection
+		}, function(x, res) {
+			if (!res || !res.ok) return;
+			var pEl = document.getElementById("pw_rcfg_path_txt");
+			if (pEl && res.path) pEl.textContent = res.path;
+			var emptyEl = document.getElementById("pw_rcfg_empty_notice");
+			var ta = document.getElementById("pw_rcfg_textarea");
+			var badge = document.getElementById("pw_rcfg_meta_badge");
+			if (!res.running) {
+				if (emptyEl) emptyEl.style.display = "";
+				if (ta) ta.style.display = "none";
+				if (badge) badge.textContent = "0 B";
+				pwRcfgRawText = "";
+				return;
+			}
+			if (emptyEl) emptyEl.style.display = "none";
+			if (ta) ta.style.display = "";
+			if (badge) badge.textContent = pwFmtBytes(res.size || 0);
+			var c = res.counts || {};
+			var wrap = document.getElementById("pw_rcfg_sec_pills");
+			if (wrap) {
+				var mapCnt = {
+					dns: (c.dns_servers || 0) + "/" + (c.dns_rules || 0),
+					inbounds: c.inbounds || 0,
+					outbounds: c.outbounds || 0,
+					route: (c.route_rules || 0) + " (" + (c.rule_sets || 0) + " srs)"
+				};
+				wrap.querySelectorAll("button[data-sec]").forEach(function(b) {
+					var sc = b.getAttribute("data-sec");
+					if (mapCnt[sc] !== undefined) {
+						b.textContent = sc + " · " + mapCnt[sc];
+					}
+				});
+			}
+			pwRcfgRawText = res.content || "";
+			pwRenderRuntimeConfig();
+			if (showToast && window.pwToast) {
+				window.pwToast("✓ <%:Runtime configuration refreshed%>", "ok");
+			}
+		});
+	}
+
+	function pwCopyRuntimeConfig() {
+		var ta = document.getElementById("pw_rcfg_textarea");
+		var txt = ta ? ta.value : pwRcfgRawText;
+		if (!txt) return;
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(txt).then(function() {
+				if (window.pwToast) window.pwToast("✓ <%:Copied to clipboard%>", "ok");
+			}).catch(function() {});
+		} else if (ta) {
+			ta.select();
+			document.execCommand("copy");
+			if (window.pwToast) window.pwToast("✓ <%:Copied to clipboard%>", "ok");
+		}
 	}
 
 	function pwSwitchLogTab(type) {
@@ -1522,11 +1831,12 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		document.querySelectorAll("#pw_log_tabs > li[data-log-type]").forEach(function(li) {
 			li.className = (li.getAttribute("data-log-type") === type) ? "cbi-tab" : "cbi-tab-disabled";
 		});
-		var isLog = (type !== "conns" && type !== "diag");
+		var isLog = (type !== "conns" && type !== "diag" && type !== "runtime_cfg");
 		var logToolbar = document.getElementById("pw_main_log_toolbar");
 		var logTa = document.getElementById("log_textarea");
 		var connsP = document.getElementById("pw_conns_panel");
 		var diagP = document.getElementById("pw_diag_panel");
+		var rcfgP = document.getElementById("pw_rcfg_panel");
 		var sbBanner = document.getElementById("pw_log_simple_dns_banner");
 		var disBanner = document.getElementById("pw_log_disabled_banner");
 		if (logToolbar) logToolbar.style.display = isLog ? "" : "none";
@@ -1537,6 +1847,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		}
 		if (connsP) connsP.style.display = (type === "conns") ? "block" : "none";
 		if (diagP) diagP.style.display = (type === "diag") ? "block" : "none";
+		if (rcfgP) rcfgP.style.display = (type === "runtime_cfg") ? "block" : "none";
 		if (window.history && window.history.replaceState) {
 			try {
 				var u = new URL(window.location.href);
@@ -1547,18 +1858,71 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		}
 		if (type === "conns") {
 			pwFetchConnections();
+		} else if (type === "runtime_cfg") {
+			pwFetchRuntimeConfig(false);
 		} else if (isLog) {
 			pwFetchLog(true);
 		}
 	}
 
+	var pwViewClearMarkers = {};
+	var pwLastRenderedPlain = "";
+
 	function pwClearLog() {
 		XHR.get('<%=api.url("clear_log")%>', { type: pwCurLogType }, function(x) {
 			if (x && x.status == 200) {
+				delete pwViewClearMarkers[pwCurLogType];
 				pwRawContent = "";
 				pwRenderFilteredLog(true);
+				if (window.pwToast) window.pwToast("✓ <%:Disk log file cleared%>", "ok");
 			}
 		});
+	}
+
+	function pwSplitCleanLines(raw) {
+		var arr = raw ? String(raw).replace(/\r\n|\r/g, "\n").split("\n") : [];
+		while (arr.length > 0 && arr[arr.length - 1] === "") arr.pop();
+		return arr;
+	}
+
+	function pwClearLogView() {
+		var lines = pwSplitCleanLines(pwRawContent);
+		if (!lines.length) return;
+		var tailAnchor = lines.slice(Math.max(0, lines.length - 3)).join("\n");
+		pwViewClearMarkers[pwCurLogType] = {
+			count: lines.length,
+			anchor: tailAnchor
+		};
+		pwLastRendered = null;
+		pwRenderFilteredLog(true);
+		if (window.pwToast) window.pwToast("🧹 <%:Screen cleared (log file kept on disk; new lines will appear live)%>", "info");
+	}
+
+	function pwRestoreLogView() {
+		delete pwViewClearMarkers[pwCurLogType];
+		pwLastRendered = null;
+		pwRenderFilteredLog(false);
+	}
+
+	function pwDownloadLog() {
+		var txt = pwLastRenderedPlain || pwRawContent || "";
+		if (!txt) {
+			if (window.pwToast) window.pwToast("<%:Log is currently empty%>", "warn");
+			return;
+		}
+		var d = new Date();
+		var pad = function(n) { return n < 10 ? ("0" + n) : String(n); };
+		var stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+		var fn = "kwall-" + (pwCurLogType || "main") + "-" + stamp + ".log";
+		var blob = new Blob([txt + "\n"], { type: "text/plain;charset=utf-8" });
+		var url = window.URL.createObjectURL(blob);
+		var a = document.createElement("a");
+		a.href = url;
+		a.download = fn;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		window.URL.revokeObjectURL(url);
 	}
 
 	var pwLogFilterLvl = "all";
@@ -1569,9 +1933,58 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 
 	function pwClassifyLogLine(line) {
 		var l = String(line || "");
-		if (/\b(ERROR|FATAL|PANIC)\b/i.test(l) || /失败|错误|异常/.test(l)) return "error";
-		if (/\bWARN(ING)?\b/i.test(l) || /警告|跳过|丢弃/.test(l)) return "warn";
+		if (/\b(ERROR|FATAL|PANIC)\b/i.test(l) || /失败|错误|异常|熔断/.test(l)) return "error";
+		if (/\bWARN(ING)?\b/i.test(l) || /警告|跳过|丢弃|回退/.test(l)) return "warn";
 		return "info";
+	}
+
+	function pwFormatLocalPad(n) {
+		return n < 10 ? ("0" + n) : String(n);
+	}
+
+	function pwFormatSemanticLogLineHtml(line) {
+		var s = String(line || "");
+		if (/^===\s*\[.*\]\s*===$/.test(s)) {
+			return '<div class="pw-log-ln is-sec">' + pwEsc(s) + '</div>';
+		}
+		var lv = pwClassifyLogLine(s);
+		var rowCls = "pw-log-ln" + (lv === "error" ? " is-err" : (lv === "warn" ? " is-warn" : ""));
+		var tsDisp = "";
+		var rest = s;
+
+		// 1. ISO-8601 timestamp (e.g. 2026-04-12T03:21:09Z or 2026-04-12T11:21:09+08:00) -> convert to browser local timezone
+		var mIso = s.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))\s+(.*)$/);
+		if (mIso) {
+			var dt = new Date(mIso[1]);
+			if (!isNaN(dt.getTime())) {
+				tsDisp = pwFormatLocalPad(dt.getMonth() + 1) + "-" + pwFormatLocalPad(dt.getDate())
+					+ " " + pwFormatLocalPad(dt.getHours()) + ":" + pwFormatLocalPad(dt.getMinutes()) + ":" + pwFormatLocalPad(dt.getSeconds());
+				rest = mIso[2];
+			}
+		}
+		// 2. Sing-Box offset prefix (e.g. +0800 2026-04-12 11:21:09 INFO ...)
+		if (!tsDisp) {
+			var mSb = s.match(/^([+-]\d{4})\s+(\d{4})-(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+(.*)$/);
+			if (mSb) {
+				tsDisp = mSb[3];
+				rest = mSb[4];
+			}
+		}
+		// 3. KWall script timestamp (e.g. 2026-04-12 11:21:09: ...)
+		if (!tsDisp) {
+			var mKw = s.match(/^\d{4}-(\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}):?\s+(.*)$/);
+			if (mKw) {
+				tsDisp = mKw[1];
+				rest = mKw[2];
+			}
+		}
+
+		var bodyHtml = pwEsc(rest)
+			.replace(/\b(FATAL|PANIC|ERROR)\b/g, '<span class="pw-log-tag-err">$1</span>')
+			.replace(/\b(WARN(?:ING)?)\b/g, '<span class="pw-log-tag-warn">$1</span>')
+			.replace(/\b(INFO)\b/g, '<span class="pw-log-tag-info">$1</span>');
+		var tsHtml = tsDisp ? ('<span class="pw-log-ts">' + pwEsc(tsDisp) + '</span>') : '';
+		return '<div class="' + rowCls + '">' + tsHtml + bodyHtml + '</div>';
 	}
 
 	function pwSetLogFilterLevel(lv) {
@@ -1586,10 +1999,17 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		pwRenderFilteredLog(false);
 	}
 
-	function pwCopyFilteredLog(btn) {
+	function pwGetSelectedLogText() {
 		var ta = document.getElementById("log_textarea");
-		if (!ta) return;
-		var sel = (ta.selectionStart !== ta.selectionEnd) ? ta.value.substring(ta.selectionStart, ta.selectionEnd) : ta.value;
+		if (!ta || !window.getSelection) return "";
+		var sel = window.getSelection();
+		if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return "";
+		if (!ta.contains(sel.anchorNode) && !ta.contains(sel.focusNode)) return "";
+		return String(sel.toString() || "");
+	}
+
+	function pwCopyFilteredLog(btn) {
+		var sel = pwGetSelectedLogText() || pwLastRenderedPlain;
 		if (!sel) return;
 		var orig = btn.textContent;
 		var done = function() {
@@ -1612,7 +2032,7 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		var ta = document.getElementById("log_textarea");
 		if (!ta || ta.style.display === "none") return false;
 		if (pwLogMouseDown) return true;
-		return (typeof ta.selectionStart === "number" && typeof ta.selectionEnd === "number" && ta.selectionEnd > ta.selectionStart);
+		return pwGetSelectedLogText().length > 0;
 	}
 
 	function pwUpdateFreezeIndicator() {
@@ -1634,9 +2054,11 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 	function pwResumeFrozenLog() {
 		pwLogFrozen = false;
 		pwLogMouseDown = false;
-		var ta = document.getElementById("log_textarea");
-		if (ta && ta.selectionStart !== ta.selectionEnd) {
-			try { ta.setSelectionRange(ta.selectionEnd, ta.selectionEnd); } catch (e) {}
+		if (window.getSelection) {
+			try {
+				var sel = window.getSelection();
+				if (sel && !sel.isCollapsed) sel.removeAllRanges();
+			} catch (e) {}
 		}
 		if (typeof pwPendingContent === "string") {
 			pwRawContent = pwPendingContent;
@@ -1650,15 +2072,45 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 		pwRenderFilteredLog(false);
 	}
 
+	function pwApplyViewWatermark(allLines) {
+		var mk = pwViewClearMarkers[pwCurLogType];
+		var restorePill = document.getElementById("pw_log_restore_view_pill");
+		if (!mk || !allLines.length) {
+			if (restorePill) restorePill.style.display = "none";
+			return { lines: allLines, hiddenCount: 0 };
+		}
+		var cutIdx = 0;
+		if (mk.anchor) {
+			var joined = allLines.join("\n");
+			var pos = joined.lastIndexOf(mk.anchor);
+			if (pos !== -1) {
+				var afterPos = pos + mk.anchor.length;
+				var prefix = joined.slice(0, afterPos);
+				cutIdx = prefix ? prefix.split("\n").length : 0;
+			} else if (allLines.length >= mk.count) {
+				cutIdx = mk.count;
+			}
+		}
+		if (cutIdx <= 0) {
+			if (restorePill) restorePill.style.display = "none";
+			return { lines: allLines, hiddenCount: 0 };
+		}
+		if (restorePill) {
+			restorePill.style.display = "inline-flex";
+			restorePill.textContent = "↺ <%:Hidden%> " + cutIdx;
+		}
+		return { lines: allLines.slice(cutIdx), hiddenCount: cutIdx };
+	}
+
+	var PW_LOG_DOM_TAIL_CAP = 600;
 	function pwRenderFilteredLog(forceScroll) {
 		var ta = document.getElementById("log_textarea");
 		if (!ta) return;
 		var inp = document.getElementById("pw_log_filter_inp");
 		var kw = inp ? inp.value.trim().toLowerCase() : "";
-		var allLines = pwRawContent ? pwRawContent.replace(/\r\n|\r/g, "\n").split("\n") : [];
-		while (allLines.length > 0 && allLines[allLines.length - 1] === "") {
-			allLines.pop();
-		}
+		var rawLines = pwSplitCleanLines(pwRawContent);
+		var wm = pwApplyViewWatermark(rawLines);
+		var allLines = wm.lines;
 		var outLines = allLines.filter(function(line) {
 			if (pwLogFilterLvl === "error" && pwClassifyLogLine(line) !== "error") return false;
 			if (pwLogFilterLvl === "warn") {
@@ -1672,12 +2124,24 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 			badge.textContent = (kw || pwLogFilterLvl !== "all") ? (outLines.length + " / " + allLines.length) : String(allLines.length);
 		}
 		var rendered = outLines.join("\n");
-		if (rendered === pwLastRendered && !forceScroll) return;
+		pwLastRenderedPlain = rendered;
+		var renderSig = rendered + "|" + wm.hiddenCount;
+		if (renderSig === pwLastRendered && !forceScroll) return;
 		var autoChk = document.getElementById("pw_autoscroll_chk");
 		var autoOn = !autoChk || autoChk.checked;
-		var wasBottom = (ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 24);
-		pwLastRendered = rendered;
-		ta.value = rendered;
+		var wasBottom = (ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 28);
+		pwLastRendered = renderSig;
+
+		var sliceStart = Math.max(0, outLines.length - PW_LOG_DOM_TAIL_CAP);
+		var domParts = [];
+		if (sliceStart > 0) {
+			domParts.push('<div class="pw-log-ln" style="opacity:0.62;font-style:italic;">… <%:Showing latest%> ' + PW_LOG_DOM_TAIL_CAP + ' / ' + outLines.length + ' <%:lines (use Filter, Copy, or Download for full history)%></div>');
+		}
+		for (var i = sliceStart; i < outLines.length; i++) {
+			domParts.push(pwFormatSemanticLogLineHtml(outLines[i]));
+		}
+		ta.innerHTML = domParts.length ? domParts.join("") : '<div class="pw-log-ln" style="opacity:0.55;"><%:No log entries to display.%></div>';
+
 		if (!pwFirstLoadDone) {
 			pwFirstLoadDone = true;
 			if (autoOn) pwScrollBottom();
@@ -1822,6 +2286,61 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				}
 			}
 		});
+		window.pwRunNatSelfCheck = function() {
+			var btn = document.getElementById("pw_nat_chk_btn");
+			var box = document.getElementById("pw_diag_result");
+			if (!box) return;
+			if (btn) btn.disabled = true;
+			box.style.display = "block";
+			box.innerHTML = '<div style="padding:14px;border-radius:8px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.04);font-size:13px;">🎮 <%:Probing Physical WAN & Proxy UDP NAT Mapping / Filtering via RFC 5780 STUN...%></div>';
+			XHR.get('<%=api.url("nat_probe")%>', null, function(x, res) {
+				if (btn) btn.disabled = false;
+				if (!x || x.status !== 200 || !res || !res.ok) {
+					var em = (res && res.message) || "<%:NAT STUN probe failed.%>";
+					box.innerHTML = '<div class="alert-message warning pw-inline-alert"><div class="pw-alert-body">⚠ ' + pwEsc(em) + '</div></div>';
+					return;
+				}
+				function tonePill(t) {
+					if (t === "green") return "pw-pill-green";
+					if (t === "teal") return "pw-pill-blue";
+					if (t === "amber") return "pw-pill-amber";
+					if (t === "red") return "pw-pill-red";
+					return "pw-pill-slate";
+				}
+				var pName = "<%:Proxy Outbound%>" + (res.active_node_remark ? (" (" + res.active_node_remark + ")") : "");
+				var rows = [
+					{ title: "🌐 <%:Physical WAN%> (DIRECT_GID)", data: res.direct },
+					{ title: "🚀 " + pName + " (SOCKS5 UDP)", data: res.proxy }
+				];
+				var advice = "";
+				if (res.proxy && res.proxy.nat_code === "nat4") {
+					advice = '<div class="alert-message warning pw-inline-alert" style="margin-bottom:10px;"><div class="pw-alert-body">💡 <%:Current proxy exit allocates Symmetric NAT (NAT4). For console/Steam P2P hole-punching, switch to a FullCone-capable UDP node (e.g. VLESS/Hysteria2/TUIC/SS with Cone NAT) or add STUN ports (3478,5349,19302) to UDP Redir Ports.%></div></div>';
+				} else if (res.proxy && (res.proxy.nat_code === "nat1" || res.proxy.nat_code === "open" || res.proxy.nat_code === "cone")) {
+					advice = '<div class="alert-message notice pw-inline-alert" style="margin-bottom:10px;"><div class="pw-alert-body">✓ <%:Proxy UDP path achieves Endpoint-Independent Mapping (Cone / FullCone), ready for low-latency console & P2P gaming!%></div>'
+						+ '<div class="pw-alert-actions"><button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwRunNatSelfCheck()">↻ <%:Recheck%></button></div></div>';
+				}
+				var html = advice + '<div style="overflow-x:auto;"><table class="table cbi-section-table" style="width:100%;font-size:12.5px;">'
+					+ '<thead><tr class="tr table-titles cbi-section-table-titles">'
+					+ '<th class="th cbi-section-table-cell" style="text-align:left;"><%:Test Path%></th>'
+					+ '<th class="th cbi-section-table-cell" style="text-align:left;"><%:NAT Type & Gaming Grade%></th>'
+					+ '<th class="th cbi-section-table-cell" style="text-align:left;"><%:RFC 5780 Mapping & Filtering%></th>'
+					+ '<th class="th cbi-section-table-cell" style="text-align:left;"><%:Mapped Public Endpoint & STUN%></th>'
+					+ '</tr></thead><tbody>';
+				rows.forEach(function(r) {
+					var d = r.data || {};
+					var addrTxt = d.public_addr ? (pwEsc(d.public_addr) + (d.rtt_ms ? (" · " + d.rtt_ms + " ms") : "")) : "--";
+					var stunTxt = d.stun_server ? ('<div style="font-size:11px;opacity:0.72;margin-top:2px;">STUN: ' + pwEsc(d.stun_server) + '</div>') : '';
+					html += '<tr class="tr cbi-section-table-row">'
+						+ '<td class="td cbi-section-table-cell" style="font-weight:600;">' + pwEsc(r.title) + '</td>'
+						+ '<td class="td cbi-section-table-cell"><span class="pw-pill ' + tonePill(d.badge_tone) + '" style="font-weight:700;">' + pwEsc(d.label || "--") + '</span><div style="font-size:11.5px;opacity:0.82;margin-top:3px;">' + pwEsc(d.grade_text || "--") + '</div></td>'
+						+ '<td class="td cbi-section-table-cell"><div><b>Mapping:</b> ' + pwEsc(d.mapping_text || "--") + '</div><div style="font-size:11.5px;opacity:0.82;margin-top:2px;"><b>Filtering:</b> ' + pwEsc(d.filtering_text || "--") + '</div></td>'
+						+ '<td class="td cbi-section-table-cell" style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">' + addrTxt + stunTxt + '</td>'
+						+ '</tr>';
+				});
+				html += '</tbody></table></div>';
+				box.innerHTML = html;
+			});
+		};
 		window.pwRunMatrixSelfCheck = function() {
 			var btn = document.getElementById("pw_matrix_chk_btn");
 			var box = document.getElementById("pw_diag_result");
@@ -1909,10 +2428,17 @@ local fo_on = (api.uci_get_c("@global[0]", "failover_enable") == "1")
 				}
 			}
 		} catch (e) {}
+		document.addEventListener("visibilitychange", function() {
+			if (!document.hidden) {
+				if (pwCurLogType === "conns") pwFetchConnections();
+				else if (pwCurLogType !== "diag" && pwCurLogType !== "runtime_cfg") pwFetchLog(false);
+			}
+		});
 		setInterval(function() {
+			if (document.hidden) return;
 			if (pwCurLogType === "conns") {
 				pwFetchConnections();
-			} else if (pwCurLogType !== "diag") {
+			} else if (pwCurLogType !== "diag" && pwCurLogType !== "runtime_cfg") {
 				pwFetchLog(false);
 			}
 		}, 2000);

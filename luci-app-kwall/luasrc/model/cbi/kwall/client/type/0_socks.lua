@@ -23,9 +23,17 @@ o:depends({ __hide = "1" })
 o.rewrite_option = "protocol"
 
 o = s:option(Value, "address", translate("Address (Support Domain Name)"))
+o.validate = function(self, value)
+	local v = api.normalize_net_token(value or "", "nospace"):gsub("^%[", ""):gsub("%]$", "")
+	return v
+end
 
 o = s:option(Value, "port", translate("Port"))
-o.datatype = "port"
+o.validate = function(self, value)
+	local v = api.normalize_net_token(value or "", "nospace")
+	if api.datatypes.port(v) then return v end
+	return nil, translate("Invalid port number.")
+end
 
 o = s:option(Value, "username", translate("Username"))
 

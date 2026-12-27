@@ -10,6 +10,7 @@ local CONFIG = api.s_config
 local CONFIG_PATH = api.S_TMP_PATH
 local LOG_APP_FILE = "/tmp/log/" .. CONFIG .. ".log"
 local TMP_BIN_PATH = CONFIG_PATH .. "/bin"
+local MANIFEST_FILE = CONFIG_PATH .. "/instances.tsv"
 local require_dir = "luci.kwall."
 
 local function log(...)
@@ -21,21 +22,28 @@ local function log(...)
 	end
 end
 
-local function cmd(cmd)
-	sys.call(cmd)
+local function cmd(c)
+	sys.call(c)
+end
+
+local function stage_bin(s, d)
+	if not s or s == "" then return nil end
+	local dst = TMP_BIN_PATH .. "/" .. d
+	cmd(string.format("ln -sf %s %s 2>/dev/null", api.util.shellquote(s), api.util.shellquote(dst)))
+	return dst
 end
 
 local function ln_run(s, d, command, output)
-	if not s or s == "" then return nil end
+	local dst = stage_bin(s, d)
+	if not dst then return nil end
 	if not output then
 		output = "/dev/null"
 	end
-	d = TMP_BIN_PATH .. "/" .. d
-	cmd(string.format("ln -sf %s %s 2>/dev/null", api.util.shellquote(s), api.util.shellquote(d)))
-	return string.format("%s %s </dev/null >%s 2>&1 &", api.util.shellquote(d), command, api.util.shellquote(output))
+	return string.format("%s %s </dev/null >>%s 2>&1 &", api.util.shellquote(dst), command, api.util.shellquote(output))
 end
 
-local function remove_firewall_rules(defer_commit)
+-- One-time cleanup of legacy static /etc/config/firewall kwall_server_* rules (zero uci commit when already clean)
+local function cleanup_legacy_uci_firewall_rules()
 	local to_delete = {}
 	uci:foreach("firewall", "rule", function(rule)
 		local name = rule[".name"]
@@ -47,118 +55,138 @@ local function remove_firewall_rules(defer_commit)
 		for _, name in ipairs(to_delete) do
 			uci:delete("firewall", name)
 		end
-		if not defer_commit then
-			api.uci_save(uci, "firewall", true, true)
-		end
+		api.uci_save(uci, "firewall", true, true)
 		return true
 	end
 	return false
 end
 
-local function start()
+local function sanitize_zone(z)
+	z = api.trim(tostring(z or ""))
+	if z == "" then return "wan" end
+	if z == "*" then return "*" end
+	if z:match("^[A-Za-z0-9_%-]+$") then return z end
+	return "wan"
+end
+
+-- Prepare configs & TSV manifest for procd multi-instance supervisor (zero /etc/config/firewall writes)
+local function prepare()
+	cleanup_legacy_uci_firewall_rules()
 	local enabled = tonumber(api.uci_get_s("@global[0]", "enable") or 0)
 	if enabled == nil or enabled == 0 then
+		api.remove(MANIFEST_FILE)
 		return
 	end
 
-	-- 启动前清理所有旧防火墙规则
-	local fw_changed = remove_firewall_rules(true)
+	cmd(string.format("mkdir -p %s %s /tmp/log", api.util.shellquote(CONFIG_PATH), api.util.shellquote(TMP_BIN_PATH)))
+	cmd(string.format("touch %s", api.util.shellquote(LOG_APP_FILE)))
 
-	cmd(string.format("mkdir -p %s %s", CONFIG_PATH, TMP_BIN_PATH))
-	cmd(string.format("touch %s", LOG_APP_FILE))
-	local firewall_num = 0
+	local rows = {}
 	api.uci_foreach_s("server", function(server)
-		local id = server[".name"]
-		local enable = server.enable
-		if enable and tonumber(enable) == 1 then
-			local enable_log = server.log
-			local log_path = nil
-			if enable_log and enable_log == "1" then
-				log_path = CONFIG_PATH .. "/" .. id .. ".log"
+		local id = tostring(server[".name"] or "")
+		if not id:match("^[A-Za-z0-9_%-]+$") then return end
+		if tonumber(server.enable or 0) ~= 1 then return end
+
+		local log_path = (server.log == "1") and (CONFIG_PATH .. "/" .. id .. ".log") or ""
+		local remarks = server.remarks or id
+		local port = tonumber(server.port)
+		local config = {}
+		local config_file = CONFIG_PATH .. "/" .. id .. ".json"
+		local stype = server.type or ""
+		local bin_dst, subcmd = nil, nil
+
+		if stype == "sing-box" then
+			local sb_ok, sb_ver = api.check_singbox_version()
+			if not sb_ok then
+				log(string.format("错误：%s 启动失败 — 当前 Sing-Box 版本 (%s) 低于最低支持基线 %s+，请升级 Sing-Box 核心！", remarks, (sb_ver ~= "" and sb_ver or "未知"), api.SINGBOX_MIN_VERSION))
+				return
+			end
+			if server.custom == "1" and server.config_str then
+				config = jsonc.parse(api.base64Decode(server.config_str) or "")
+				if _G.type(config) == "table" and log_path ~= "" then
+					if _G.type(config.log) ~= "table" then config.log = {} end
+					config.log.timestamp = true
+					config.log.disabled = false
+					config.log.level = server.loglevel
+					config.log.output = log_path
+				end
 			else
-				log_path = nil
+				config = require(require_dir .. "util_sing-box").gen_config_server(server)
 			end
-			local remarks = server.remarks
-			local port = tonumber(server.port)
-			local bin
-			local config = {}
-			local config_file = CONFIG_PATH .. "/" .. id .. ".json"
-			local udp_forward = 1
-			local type = server.type or ""
-			if type == "sing-box" then
-				local sb_ok, sb_ver = api.check_singbox_version()
-				if not sb_ok then
-					log(string.format("错误：%s 启动失败 — 当前 Sing-Box 版本 (%s) 低于最低支持基线 %s+，请升级 Sing-Box 核心！", remarks or id, (sb_ver ~= "" and sb_ver or "未知"), api.SINGBOX_MIN_VERSION))
-					return
-				end
-				if server.custom == "1" and server.config_str then
-					config = jsonc.parse(api.base64Decode(server.config_str) or "")
-					if _G.type(config) == "table" and log_path then
-						if _G.type(config.log) ~= "table" then
-							config.log = {}
-						end
-						config.log.timestamp = true
-						config.log.disabled = false
-						config.log.level = server.loglevel
-						config.log.output = log_path
-					end
-				else
-					config = require(require_dir .. "util_sing-box").gen_config_server(server)
-				end
-				if _G.type(config) == "table" and next(config) then
-					bin = ln_run(api.get_app_path("sing-box"), "sing-box", "run -c " .. api.util.shellquote(config_file), log_path)
-				end
-			elseif type == "Hysteria2" then
-				if server.custom == "1" and server.config_str then
-					config = jsonc.parse(api.base64Decode(server.config_str) or "")
-				else
-					config = require(require_dir .. "util_hysteria2").gen_config_server(server)
-				end
-				if _G.type(config) == "table" and next(config) then
-					bin = ln_run(api.get_app_path("hysteria"), "hysteria", "-c " .. api.util.shellquote(config_file) .. " server", log_path)
-				end
-			end
-
 			if _G.type(config) == "table" and next(config) then
-				local f, err = io.open(config_file, "w")
-				if f and err == nil then
-					f:write(api.json_stringify(config, 1))
-					f:close()
-				end
-				log(string.format("%s 生成配置文件并运行 - %s", remarks or id, config_file))
+				bin_dst = stage_bin(api.get_app_path("sing-box"), "sing-box")
+				subcmd = "run -c " .. config_file
 			end
-
-			if bin then
-				cmd(bin)
+		elseif stype == "Hysteria2" then
+			if server.custom == "1" and server.config_str then
+				config = jsonc.parse(api.base64Decode(server.config_str) or "")
+			else
+				config = require(require_dir .. "util_hysteria2").gen_config_server(server)
 			end
-
-			local firewall_allow = server.firewall_allow
-			if firewall_allow == "1" and port then
-				firewall_num = firewall_num + 1
-				local uid = CONFIG .. "_" .. id
-				uci:section("firewall", "rule", uid)
-				uci:set("firewall", uid, "name", uid)
-				uci:set("firewall", uid, "src", server.firewall_allow_src or "wan")
-				uci:set("firewall", uid, "dest_port", port)
-				uci:set("firewall", uid, "target", "ACCEPT")
+			if _G.type(config) == "table" and next(config) then
+				bin_dst = stage_bin(api.get_app_path("hysteria"), "hysteria")
+				subcmd = "-c " .. config_file .. " server"
 			end
 		end
+
+		if _G.type(config) == "table" and next(config) and bin_dst and subcmd then
+			local f, err = io.open(config_file, "w")
+			if f and err == nil then
+				f:write(api.json_stringify(config, 1))
+				f:close()
+			end
+			log(string.format("%s 生成配置文件并交由 procd 守护运行 - %s", remarks, config_file))
+			local fw_allow = (server.firewall_allow == "1" and port and port >= 1 and port <= 65535) and "1" or "0"
+			local fw_src = sanitize_zone(server.firewall_allow_src)
+			rows[#rows + 1] = table.concat({
+				id,
+				bin_dst,
+				subcmd,
+				log_path,
+				fw_allow,
+				fw_src,
+				port and tostring(port) or "",
+			}, "|")
+		end
 	end)
-	if firewall_num > 0 or fw_changed then
-		api.uci_save(uci, "firewall", true, true)
+
+	local mf = io.open(MANIFEST_FILE, "w")
+	if mf then
+		if #rows > 0 then
+			mf:write(table.concat(rows, "\n") .. "\n")
+		end
+		mf:close()
 	end
+end
+
+-- Legacy direct start/stop fallback compatibility
+local function start()
+	prepare()
+	local mf = io.open(MANIFEST_FILE, "r")
+	if not mf then return end
+	for line in mf:lines() do
+		local id, bin_dst, subcmd, log_path = line:match("^([^|]+)|([^|]+)|([^|]+)|([^|]*)")
+		if id and bin_dst and subcmd then
+			local out = (log_path and log_path ~= "") and log_path or "/dev/null"
+			cmd(string.format("%s %s </dev/null >>%s 2>&1 &", api.util.shellquote(bin_dst), subcmd, api.util.shellquote(out)))
+		end
+	end
+	mf:close()
 end
 
 local function stop()
 	cmd(string.format("busybox pgrep -af %s | awk '!/server_app\\.lua/{print $1}' | xargs -r kill -9 >/dev/null 2>&1", api.util.shellquote(CONFIG_PATH .. "/")))
-	remove_firewall_rules()
+	cleanup_legacy_uci_firewall_rules()
 	api.remove(CONFIG_PATH, LOG_APP_FILE)
 end
 
-if action then
-	if action == "start" then
-		start()
-	elseif action == "stop" then
-		stop()
-	end
+if action == "prepare" then
+	prepare()
+elseif action == "cleanup" then
+	cleanup_legacy_uci_firewall_rules()
+	api.remove(CONFIG_PATH)
+elseif action == "start" then
+	start()
+elseif action == "stop" then
+	stop()
 end

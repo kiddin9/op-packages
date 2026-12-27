@@ -14,7 +14,7 @@ local i18n = require "luci.i18n"
 local jsonc = require "luci.jsonc"
 local jsonStringify = jsonc.stringify
 local jsonParse = jsonc.parse
-local luci = luci or { sys = require("luci.sys"), jsonc = jsonc, http = http, util = util, i18n = i18n }
+local luci = luci or {}; luci.sys = luci.sys or require("luci.sys")
 local nixio = nixio or require("nixio")
 
 local _C = require "luci.kwall.ctrl_common"
@@ -136,6 +136,7 @@ local function failover_status()
 	e.hot_switch = (e.running and api.get_cache_var("FAILOVER_BACKEND") == "clash_api") and true or false
 	local b_list, valid_map = api.get_failover_pool_nodes(main_id)
 	local rtt_map = api.read_smart_rtt_map("socks_failover")
+	local score_map = api.read_smart_score_map("socks_failover")
 	local loc_map = api.read_node_loc_cache()
 	e.backup_count = #b_list
 
@@ -143,24 +144,35 @@ local function failover_status()
 	for idx, nid in ipairs(b_list) do
 		local item = valid_map[nid]
 		local rec = rtt_map[nid]
+		local srec = score_map[nid]
 		local rmk = (item and (item.remarks or item.remark)) or get_node_short_remark(nid) or nid
 		local eff_cc, is_ver, is_mis = api.get_node_effective_region(nid, rmk, loc_map)
+		local rtt_val = (rec and rec.rtt) or (srec and srec.rtt) or 0
+		local stg_val = (rec and rec.stage) or ((rtt_val > 0) and "http" or "")
+		local sc_val = (srec and srec.score and srec.score > 0) and srec.score or api.compute_fallback_smart_score(rtt_val, stg_val)
+		if stg_val == "fail" then sc_val = 0 end
 		entries[#entries + 1] = {
 			id = nid,
 			orig_idx = idx,
 			remark = (item and item.remark) or get_node_short_remark(nid) or nid,
-			rtt = (rec and rec.rtt) or 0,
-			rtt_stage = (rec and rec.stage) or "",
+			rtt = rtt_val,
+			rtt_stage = stg_val,
+			ema_rtt = (srec and srec.ema_rtt and srec.ema_rtt > 0) and srec.ema_rtt or rtt_val,
+			loss_pct = (srec and srec.loss_pct) or 0,
+			degraded = (srec and srec.degraded) and true or false,
+			biz_fails = (srec and srec.biz_fails) or 0,
+			score = sc_val,
 			loc_cc = (is_ver and eff_cc) or nil,
 			loc_mismatch = is_mis and true or false,
 		}
 	end
-	-- Sort by measured latency in optimal mode (or auto/batch failover), preserving manual drag order in manual failover
+	-- Sort by composite Smart Score DESC (then latency ASC) in optimal mode
 	if fo_strategy == "optimal" or fo_mode ~= "manual" then
 		table.sort(entries, function(a, b)
-			local a_ok = (a.rtt > 0 and a.rtt_stage ~= "fail")
-			local b_ok = (b.rtt > 0 and b.rtt_stage ~= "fail")
+			local a_ok = (a.rtt > 0 and a.rtt_stage ~= "fail" and a.score > 0)
+			local b_ok = (b.rtt > 0 and b.rtt_stage ~= "fail" and b.score > 0)
 			if a_ok and b_ok then
+				if a.score ~= b.score then return a.score > b.score end
 				if a.rtt ~= b.rtt then return a.rtt < b.rtt end
 				return a.orig_idx < b.orig_idx
 			end
@@ -180,6 +192,11 @@ local function failover_status()
 			remark = ent.remark,
 			rtt = ent.rtt,
 			rtt_stage = ent.rtt_stage,
+			ema_rtt = ent.ema_rtt,
+			loss_pct = ent.loss_pct,
+			degraded = ent.degraded,
+			biz_fails = ent.biz_fails,
+			score = ent.score,
 			loc_cc = ent.loc_cc,
 			loc_mismatch = ent.loc_mismatch,
 		}
@@ -199,6 +216,7 @@ local function failover_status()
 			if t then
 				e.last_check = t
 				e.last_result = st
+				e.wan_offline = (st == "2")
 				local ms = tonumber(rtt_s) or 0
 				if ms <= 0 and act_id and rtt_map[act_id] then
 					ms = tonumber(rtt_map[act_id].rtt) or 0
@@ -207,6 +225,13 @@ local function failover_status()
 			end
 		elseif act_id and rtt_map[act_id] then
 			e.active_rtt = tonumber(rtt_map[act_id].rtt) or 0
+		end
+		if act_id then
+			local asrec = score_map[act_id]
+			e.active_score = (asrec and asrec.score and asrec.score > 0) and asrec.score or api.compute_fallback_smart_score(e.active_rtt, e.last_result == "1" and "fail" or "http")
+			e.active_ema = (asrec and asrec.ema_rtt and asrec.ema_rtt > 0) and asrec.ema_rtt or (e.active_rtt or 0)
+			e.active_degraded = (asrec and asrec.degraded) and true or false
+			e.active_biz_fails = (asrec and asrec.biz_fails) or 0
 		end
 	else
 		local insufficient_pool = (#b_list == 0) or (fo_strategy == "optimal" and #b_list == 1 and b_list[1] == cfg_main)
@@ -377,6 +402,207 @@ local function log_center_data()
 		simple_dns_takeover = (api.get_cache_var("GLOBAL_DNS_BACKEND") == "passthrough"),
 		loglevel = loglevel,
 		content = content
+	})
+end
+
+
+local AST_REDACT_KEYS = {
+	server = true, uuid = true, password = true, username = true, user = true,
+	auth = true, auth_str = true, private_key = true, public_key = true,
+	pre_shared_key = true, short_id = true, secret = true, token = true,
+	license = true, psk = true, key = true, certificate = true,
+	auth_key = true, control_url = true,
+}
+
+local function redact_ast_node(val, parent_key)
+	if type(val) ~= "table" then
+		return val
+	end
+	local is_arr = (#val > 0)
+	if not is_arr then
+		for k, _ in pairs(val) do
+			if type(k) ~= "number" then is_arr = false; break end
+		end
+	end
+	if is_arr then
+		local out = {}
+		for i = 1, #val do
+			if (parent_key == "short_id" or parent_key == "users" or parent_key == "certificate" or parent_key == "key") and type(val[i]) == "string" then
+				out[i] = "***"
+			else
+				out[i] = redact_ast_node(val[i], parent_key)
+			end
+		end
+		return out
+	end
+	local out = {}
+	for k, v in pairs(val) do
+		local kl = tostring(k):lower()
+		if AST_REDACT_KEYS[kl] then
+			if kl == "server" and parent_key == "dns_servers" then
+				-- Keep well-known public DNS resolvers readable while redacting custom private hosts
+				local sv = tostring(v or "")
+				if sv == "223.5.5.5" or sv == "119.29.29.29" or sv == "1.1.1.1" or sv == "8.8.8.8"
+					or sv == "dns.alidns.com" or sv == "doh.pub" or sv == "cloudflare-dns.com" or sv == "dns.google" then
+					out[k] = v
+				else
+					out[k] = "***"
+				end
+			elseif type(v) == "string" then
+				out[k] = (v ~= "") and "***" or ""
+			elseif type(v) == "table" then
+				out[k] = redact_ast_node(v, kl)
+			else
+				out[k] = "***"
+			end
+		elseif kl == "servers" and parent_key == "dns" and type(v) == "table" then
+			local ds_arr = {}
+			for i = 1, #v do ds_arr[i] = redact_ast_node(v[i], "dns_servers") end
+			out[k] = ds_arr
+		else
+			out[k] = redact_ast_node(v, kl)
+		end
+	end
+	return out
+end
+
+local TOP_KEY_PRIO = {
+	log = 1, dns = 2, ntp = 3, inbounds = 4, outbounds = 5,
+	endpoints = 6, route = 7, services = 8, experimental = 9,
+}
+
+local SUB_KEY_PRIO = {
+	tag = 1, type = 2, listen = 3, listen_port = 4, server = 5,
+	server_port = 6, server_ports = 7, action = 8, outbound = 9,
+}
+
+local function pretty_encode_json(val, indent, is_root)
+	indent = indent or 0
+	local pad = string.rep("  ", indent)
+	local pad_in = string.rep("  ", indent + 1)
+	local vt = type(val)
+	if vt == "nil" then
+		return "null"
+	elseif vt == "boolean" or vt == "number" then
+		return tostring(val)
+	elseif vt == "string" then
+		return api.jsonc.stringify(val) or ('"' .. val:gsub('\\', '\\\\'):gsub('"', '\\"') .. '"')
+	elseif vt == "table" then
+		local n = #val
+		local is_arr = (n > 0)
+		if not is_arr then
+			local has_any = false
+			for k, _ in pairs(val) do
+				has_any = true
+				break
+			end
+			if not has_any then return "{}" end
+		else
+			for k, _ in pairs(val) do
+				if type(k) ~= "number" or k < 1 or k > n or math.floor(k) ~= k then
+					is_arr = false
+					break
+				end
+			end
+		end
+		if is_arr then
+			local all_prim = (n <= 8)
+			if all_prim then
+				for i = 1, n do
+					if type(val[i]) == "table" or (type(val[i]) == "string" and #val[i] > 48) then
+						all_prim = false
+						break
+					end
+				end
+			end
+			if all_prim then
+				local items = {}
+				for i = 1, n do items[i] = pretty_encode_json(val[i], 0, false) end
+				return "[ " .. table.concat(items, ", ") .. " ]"
+			end
+			local items = {}
+			for i = 1, n do
+				items[i] = pad_in .. pretty_encode_json(val[i], indent + 1, false)
+			end
+			return "[\n" .. table.concat(items, ",\n") .. "\n" .. pad .. "]"
+		end
+		local ks = {}
+		for k, _ in pairs(val) do ks[#ks + 1] = tostring(k) end
+		table.sort(ks, function(a, b)
+			local pa = is_root and (TOP_KEY_PRIO[a] or 99) or (SUB_KEY_PRIO[a] or 99)
+			local pb = is_root and (TOP_KEY_PRIO[b] or 99) or (SUB_KEY_PRIO[b] or 99)
+			if pa ~= pb then return pa < pb end
+			return a < b
+		end)
+		local parts = {}
+		for _, k in ipairs(ks) do
+			local kv = val[k]
+			if kv == nil then kv = val[tonumber(k)] end
+			local k_str = api.jsonc.stringify(k) or ('"' .. k .. '"')
+			parts[#parts + 1] = pad_in .. k_str .. ": " .. pretty_encode_json(kv, indent + 1, false)
+		end
+		return "{\n" .. table.concat(parts, ",\n") .. "\n" .. pad .. "}"
+	end
+	return "null"
+end
+
+local function runtime_config_data()
+	local redact = (http.formvalue("redact") ~= "0")
+	local sec_filter = api.trim(http.formvalue("section") or "all")
+	local cfg_path = api.TMP_PATH .. "/acl/default/global.json"
+	if not fs.access(cfg_path) then
+		http_write_json({
+			ok = true,
+			running = false,
+			path = cfg_path,
+			redacted = redact,
+			section = sec_filter,
+			size = 0,
+			counts = {},
+			content = "",
+		})
+		return
+	end
+	local raw = fs.readfile(cfg_path) or ""
+	local sz = #raw
+	local mtime = fs.stat(cfg_path, "mtime") or 0
+	local parsed = jsonParse(raw)
+	if type(parsed) ~= "table" then
+		http_write_json({
+			ok = false,
+			running = true,
+			path = cfg_path,
+			message = "Failed to parse runtime JSON",
+		})
+		return
+	end
+	local counts = {
+		inbounds = type(parsed.inbounds) == "table" and #parsed.inbounds or 0,
+		outbounds = type(parsed.outbounds) == "table" and #parsed.outbounds or 0,
+		endpoints = type(parsed.endpoints) == "table" and #parsed.endpoints or 0,
+		dns_servers = (type(parsed.dns) == "table" and type(parsed.dns.servers) == "table") and #parsed.dns.servers or 0,
+		dns_rules = (type(parsed.dns) == "table" and type(parsed.dns.rules) == "table") and #parsed.dns.rules or 0,
+		route_rules = (type(parsed.route) == "table" and type(parsed.route.rules) == "table") and #parsed.route.rules or 0,
+		rule_sets = (type(parsed.route) == "table" and type(parsed.route.rule_set) == "table") and #parsed.route.rule_set or 0,
+	}
+	local view_obj = parsed
+	if sec_filter ~= "" and sec_filter ~= "all" then
+		view_obj = { [sec_filter] = parsed[sec_filter] or {} }
+	end
+	if redact then
+		view_obj = redact_ast_node(view_obj, nil)
+	end
+	local formatted = pretty_encode_json(view_obj, 0, true)
+	http_write_json({
+		ok = true,
+		running = true,
+		path = cfg_path,
+		redacted = redact,
+		section = sec_filter,
+		size = sz,
+		mtime = mtime,
+		counts = counts,
+		content = formatted,
 	})
 end
 
@@ -575,8 +801,118 @@ local function check_ip()
 	http_write_json(get_ip_geo_info())
 end
 
+local function read_proc_rss_and_start(pid_str)
+	if not pid_str or not pid_str:match("^%d+$") then return nil, nil end
+	local stat_raw = fs.readfile("/proc/" .. pid_str .. "/stat")
+	if not stat_raw or stat_raw == "" then return nil, nil end
+	local after_comm = stat_raw:match("%)%s*(.+)$") or ""
+	local st_ticks = after_comm:match("^%S+" .. string.rep("%s+%S+", 18) .. "%s+(%d+)") or ""
+	local status_raw = fs.readfile("/proc/" .. pid_str .. "/status") or ""
+	local rss_kb = tonumber(status_raw:match("VmRSS:%s*(%d+)"))
+	return rss_kb, st_ticks
+end
+
+local function inspect_global_core_proc(allow_pgrep_fallback)
+	local sf_dir = api.TMP_PATH .. "/script_func"
+	if fs.access(sf_dir) then
+		local iter = fs.dir(sf_dir)
+		if iter then
+			for fn in iter do
+				local raw = fs.readfile(sf_dir .. "/" .. fn)
+				if raw and raw ~= "" then
+					local pid_s, rec_st, cmd_s = raw:match("^(%d+)\n([^\n]*)\n(.*)$")
+					if pid_s and cmd_s and cmd_s:find("default", 1, true) and cmd_s:find("global", 1, true) and not cmd_s:find("chinadns_ng", 1, true) then
+						local rss_kb, proc_st = read_proc_rss_and_start(pid_s)
+						if proc_st ~= nil and (rec_st == "" or proc_st == "" or rec_st == proc_st) then
+							local inst = pid_s .. ":" .. (proc_st ~= "" and proc_st or rec_st)
+							local is_naive = cmd_s:find("naive", 1, true) ~= nil
+							return tonumber(pid_s), inst, rss_kb, is_naive
+						end
+					end
+				end
+			end
+		end
+	end
+	if allow_pgrep_fallback then
+		local p_out = api.trim(luci.sys.exec(string.format(
+			"busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep 'global' | grep -v 'chinadns_ng' | head -n 1",
+			api.TMP_PATH
+		)) or "")
+		local pid_s = p_out:match("^(%d+)")
+		if pid_s then
+			local rss_kb, proc_st = read_proc_rss_and_start(pid_s)
+			if proc_st ~= nil then
+				local is_naive = p_out:find("naive", 1, true) ~= nil
+				return tonumber(pid_s), pid_s .. ":" .. proc_st, rss_kb, is_naive
+			end
+		end
+	end
+	return nil, nil, nil, false
+end
+
+local function fast_clash_connections_summary()
+	local api_port = tonumber(api.get_cache_var("CLASH_API_PORT") or "")
+	if not api_port or api_port <= 0 or not nixio or not nixio.socket then
+		return nil
+	end
+	local ok, res = pcall(function()
+		local sock = nixio.socket("inet", "stream")
+		if not sock then return nil end
+		sock:setblocking(false)
+		sock:connect("127.0.0.1", api_port)
+		local pr = nixio.poll({ { fd = sock, events = nixio.poll_flags("out", "err", "hup") } }, 220)
+		if not pr or pr <= 0 then
+			sock:close()
+			return nil
+		end
+		local serr = sock:getsockopt("socket", "error")
+		if serr and serr ~= 0 then
+			sock:close()
+			return nil
+		end
+		local secret_file = api.TMP_PATH .. "/clash_api.secret"
+		local secret = fs.access(secret_file) and api.trim(fs.readfile(secret_file) or "") or ""
+		local req = "GET /connections HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+		if secret ~= "" then
+			req = req .. "Authorization: Bearer " .. secret .. "\r\n"
+		end
+		req = req .. "\r\n"
+		sock:setblocking(true)
+		sock:setopt("socket", "rcvtimeo", 1)
+		sock:setopt("socket", "sndtimeo", 1)
+		sock:write(req)
+		local chunks, total_len = {}, 0
+		while total_len < 2097152 do
+			local buf = sock:read(32768)
+			if not buf or #buf == 0 then break end
+			chunks[#chunks + 1] = buf
+			total_len = total_len + #buf
+		end
+		sock:close()
+		if #chunks == 0 then return nil end
+		local raw_resp = table.concat(chunks)
+		local hdr, body = raw_resp:match("^(.-)\r?\n\r?\n(.*)$")
+		if not hdr or not hdr:find("200", 1, true) or not body or body == "" then
+			return nil
+		end
+		local j = jsonParse(body)
+		if type(j) ~= "table" then return nil end
+		return {
+			up_total = tonumber(j.uploadTotal) or 0,
+			down_total = tonumber(j.downloadTotal) or 0,
+			active_conns = (type(j.connections) == "table") and #j.connections or 0,
+		}
+	end)
+	if ok and type(res) == "table" then
+		return res
+	end
+	return nil
+end
+
 local function index_status()
 	local e = {}
+	local up_raw = fs.readfile("/proc/uptime") or ""
+	e.mono_ts = tonumber(up_raw:match("^([%d%.]+)")) or nil
 	local default_acl_on = api.get_cache_var("ENABLED_DEFAULT_ACL") == "1"
 	local dns_mode_backend = default_acl_on and (api.get_cache_var("GLOBAL_DNS_BACKEND") or "chinadns-ng") or "chinadns-ng"
 	if not default_acl_on then
@@ -603,15 +939,49 @@ local function index_status()
 			has_tproxy = (mods:find("TPROXY") or mods:find("nft_tproxy")) and "1" or "0"
 			api.set_cache_var("HAS_TPROXY", has_tproxy)
 		end
-		e["tcp_status"] = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0
-		if has_tproxy == "1" then
-			e["udp_status"] = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v 'naive' | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0
+		local core_pid, core_inst, core_rss, is_naive = inspect_global_core_proc(true)
+		if core_pid then
+			e["tcp_status"] = true
+			if has_tproxy == "1" and not is_naive then
+				e["udp_status"] = true
+			end
+			e.core_pid = core_pid
+			e.core_instance = core_inst
+			e.core_rss_kb = core_rss
+		else
+			e["tcp_status"] = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0
+			if has_tproxy == "1" then
+				e["udp_status"] = luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep -v 'naive' | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0
+			end
 		end
 	end
 
 	e.global_enabled = uci_get("@global[0]", "enabled") == "1"
 	e.service_running = default_acl_on and (e["tcp_status"] == true)
+	if e.service_running then
+		local csum = fast_clash_connections_summary()
+		if csum then
+			e.up_total = csum.up_total
+			e.down_total = csum.down_total
+			e.active_conns = csum.active_conns
+		end
+		local tun_deg = api.get_cache_var("TUN_DEGRADED") or ""
+		if tun_deg ~= "" then
+			local c_eng, c_rsn = tun_deg:match("^([^|]+)|(.+)$")
+			e.tun_degraded = {
+				configured = c_eng or tun_deg,
+				reason = c_rsn or "missing_tun",
+			}
+		end
+	end
+	if e.global_enabled and _C.detect_neighbor_proxy_conflict then
+		e.conflict_alert = _C.detect_neighbor_proxy_conflict()
+	end
 	e.last_reload = api.get_last_reload_info()
+	local sr_topo = api.detect_bypass_gateway_topology and api.detect_bypass_gateway_topology() or nil
+	if sr_topo and sr_topo.is_side_router and not sr_topo.compat_enabled then
+		e.side_router_hint = { lan_gateway = sr_topo.lan_gateway }
+	end
 
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
@@ -808,27 +1178,7 @@ local function has_tcping_bin()
 	return _has_tcping_cached
 end
 
-local function ping_node()
-	local index = http.formvalue("index")
-	local address = http.formvalue("address")
-	local port = http.formvalue("port")
-	local type = http.formvalue("type") or "icmp"
-	local e = {}
-	e.index = index
-	if address and address ~= "" then
-		if type == "tcping" and tonumber(port) and has_tcping_bin() then
-			if api.is_ipv6(address) then
-				address = api.get_ipv6_only(address)
-			end
-			local _, result = api.exec_call_as_direct(string.format("tcping -q -c 1 -i 1 -t 2 -p %d %s 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}' 2>/dev/null", tonumber(port), util.shellquote(address)))
-			e.ping = result
-		else
-			local _, result = api.exec_call_as_direct("ping -c 1 -W 1 " .. util.shellquote(address) .. " 2>&1 | grep -o 'time=[0-9]*' | awk -F '=' '{print $2}' 2>/dev/null")
-			e.ping = result
-		end
-	end
-	http_write_json(e)
-end
+-- [ping_node moved below try_live_clash_node_delay]
 
 local function try_live_clash_node_delay(id)
 	if not id or id == "" then return nil end
@@ -898,6 +1248,342 @@ local function try_live_clash_node_delay(id)
 		}
 	end
 	return nil
+end
+
+
+local _curl_h3_supported = nil
+local function has_curl_http3()
+	if _curl_h3_supported == nil then
+		local out = luci.sys.exec("curl --version 2>/dev/null") or ""
+		_curl_h3_supported = (out:find("HTTP3", 1, true) ~= nil or out:find("ngtcp2", 1, true) ~= nil or out:find("quiche", 1, true) ~= nil)
+	end
+	return _curl_h3_supported
+end
+
+local function direct_tcp_handshake_ms(host, port_num, timeout_ms)
+	timeout_ms = tonumber(timeout_ms) or 2000
+	local clean_h = api.is_ipv6(host) and api.get_ipv6_only(host) or host
+	if has_tcping_bin() then
+		local _, res = api.exec_call_as_direct(string.format(
+			"tcping -q -c 1 -i 1 -t 2 -p %d %s 2>&1 | grep -o 'time=[0-9.]*' | head -n1 | cut -d= -f2",
+			port_num, util.shellquote(clean_h)
+		))
+		local ms = tonumber(api.trim(res or ""))
+		if ms and ms >= 0 then return math.max(1, math.floor(ms + 0.5)) end
+		return nil
+	end
+	-- Fallback when tcping binary is absent: zero-payload nixio TCP SYN/SYN-ACK handshake under DIRECT_GID (no HTTP probe leakage)
+	local lua_probe = [[local ok,nx=pcall(require,"nixio");if not ok or not nx.socket then os.exit(1) end;]]
+		.. [[local h,p,tmo=os.getenv("KWL_HOST") or "",os.getenv("KWL_PORT") or "",tonumber(os.getenv("KWL_TMO")) or 2000;]]
+		.. [[if h=="" or p=="" then os.exit(1) end;]]
+		.. [[local function up() local f=io.open("/proc/uptime","r");if not f then return 0 end;local v=tonumber((f:read("*l") or ""):match("^([0-9.]+)")) or 0;f:close();return v end;]]
+		.. [[local ai=nx.getaddrinfo(h,nil,p);if not ai or not ai[1] then os.exit(1) end;]]
+		.. [[local a=ai[1];local s=nx.socket(a.family,"stream");if not s then os.exit(1) end;s:setblocking(false);]]
+		.. [[local t0=up();s:connect(a.address,tonumber(p));]]
+		.. [[local r=nx.poll({{fd=s,events=nx.poll_flags("out","err","hup")}},tmo);]]
+		.. [[local err=s:getsockopt("socket","error");local t1=up();s:close();]]
+		.. [[if r and r>0 and (err==0 or err==nil) then print(math.max(1,math.floor((t1-t0)*1000+0.5)));os.exit(0) end;os.exit(1)]]
+	local _, out = api.exec_call_as_direct(string.format(
+		"KWL_HOST=%s KWL_PORT=%d KWL_TMO=%d lua -e %s 2>/dev/null",
+		util.shellquote(clean_h), port_num, timeout_ms, util.shellquote(lua_probe)
+	))
+	local ms = tonumber(api.trim(out or ""))
+	if ms and ms > 0 then
+		return math.max(1, math.floor(ms + 0.5))
+	end
+	return nil
+end
+
+local function direct_icmp_ms(host)
+	local clean_h = api.is_ipv6(host) and api.get_ipv6_only(host) or host
+	local pflag = api.is_ipv6(host) and "-6 " or ""
+	local _, res = api.exec_call_as_direct(string.format(
+		"ping %s-c 1 -W 1 %s 2>&1 | grep -o 'time=[0-9.]*' | head -n1 | cut -d= -f2",
+		pflag, util.shellquote(clean_h)
+	))
+	local ms = tonumber(res)
+	if ms and ms >= 0 then return math.max(1, math.floor(ms + 0.5)) end
+	return nil
+end
+
+local function first_nonempty_item(v)
+	if type(v) == "table" then
+		for _, x in ipairs(v) do
+			x = api.trim(tostring(x or ""))
+			if x ~= "" then return x end
+		end
+		return ""
+	end
+	return api.trim(tostring(v or ""))
+end
+
+local function ping_node()
+	local index = http.formvalue("index")
+	local id = api.trim(http.formvalue("id") or "")
+	local address = api.trim(http.formvalue("address") or "")
+	local port = api.trim(http.formvalue("port") or "")
+	local ptype = api.trim(http.formvalue("type") or "icmp")
+	local e = { index = index }
+
+	local nsec = (id ~= "") and uci_get(id) or nil
+	if type(nsec) == "table" and nsec[".type"] == "nodes" then
+		if address == "" then address = api.trim(nsec.address or "") end
+		if port == "" then
+			local raw_p = nsec.port or nsec.hysteria2_hop or nsec.hysteria_hop or nsec.mieru_port_range or ""
+			port = tostring(raw_p):match("^(%d+)") or ""
+		end
+	end
+
+	if address == "" and not nsec then
+		http_write_json(e)
+		return
+	end
+
+	if ptype == "icmp" then
+		if address ~= "" then
+			local ms = direct_icmp_ms(address)
+			e.ping = ms and tostring(ms) or ""
+			e.probe_mode = "ICMP"
+			if id ~= "" then
+				api.record_detect_cache(id, { icmp = ms or -1, ts = os.time() or 0 })
+			end
+		end
+		http_write_json(e)
+		return
+	end
+
+	-- Protocol-Aware 4-Tier Handshake Probe for ptype == "tcping"
+	local port_num = tonumber(port)
+	local proto = nsec and tostring(nsec.protocol or ""):lower() or ""
+	local ntype = nsec and tostring(nsec.type or ""):lower() or ""
+	local trans = nsec and tostring(nsec.transport or ""):lower() or ""
+	local tls_on = nsec and (nsec.tls == "1" or proto == "trojan" or proto == "anytls" or proto == "https" or proto == "naive") or false
+	local is_reality = nsec and (nsec.reality == "1") or false
+	local is_udp_only = (proto == "hysteria2" or ntype == "hysteria2" or proto == "hysteria"
+		or proto == "tuic" or proto == "wireguard" or proto == "warp" or proto == "masque"
+		or trans == "quic" or trans == "mkcp" or trans == "kcp")
+
+	-- Tier 1: If node is actively loaded in running Sing-Box core, reuse Clash API /delay for 100% native protocol probe
+	if id ~= "" and nsec then
+		local live_res = try_live_clash_node_delay(id)
+		if live_res then
+			if live_res.ok and live_res.delay and live_res.delay > 0 then
+				e.ping = tostring(live_res.delay)
+				e.probe_mode = is_udp_only and "QUIC" or "CORE"
+				api.record_detect_cache(id, { ping = live_res.delay, mode = e.probe_mode, ok = true, ts = os.time() or 0 })
+				http_write_json(e)
+				return
+			elseif is_udp_only then
+				e.ping = ""
+				e.probe_mode = "QUIC"
+				e.error_label = live_res.error_label
+				api.record_detect_cache(id, { ping = -1, mode = "QUIC", ok = false, err = live_res.error_label or "", ts = os.time() or 0 })
+				http_write_json(e)
+				return
+			end
+		end
+	end
+
+	-- Tier 2: Pure UDP / QUIC protocols when core is stopped or node not loaded — NEVER run false-red raw TCP tcping!
+	if is_udp_only then
+		local sni = nsec and api.trim(nsec.tls_serverName or "") or ""
+		if sni == "" then sni = address end
+		if address ~= "" and port_num and (proto == "hysteria2" or ntype == "hysteria2" or proto == "tuic" or proto == "masque") and has_curl_http3() then
+			local is_ip4 = api.datatypes.ip4addr(address)
+			local target_h = (is_ip4 and sni ~= "" and sni ~= address) and sni or (api.is_ipv6(address) and ("[" .. api.get_ipv6_only(address) .. "]") or address)
+			local res_arg = (is_ip4 and sni ~= "" and sni ~= address) and ("--resolve " .. util.shellquote(sni .. ":" .. tostring(port_num) .. ":" .. address) .. " ") or ""
+			local cmd = string.format(
+				"curl --noproxy '*' --http3-only -ksI --connect-timeout 2 -m 3 -o /dev/null %s-w '%%{time_appconnect}:%%{time_connect}' %s 2>/dev/null",
+				res_arg, util.shellquote("https://" .. target_h .. ":" .. tostring(port_num) .. "/")
+			)
+			local _, out = api.exec_call_as_direct(cmd)
+			local app_s, con_s = tostring(out or ""):match("^([0-9.]+):([0-9.]+)")
+			local best_s = (tonumber(app_s) and tonumber(app_s) > 0 and tonumber(app_s)) or (tonumber(con_s) and tonumber(con_s) > 0 and tonumber(con_s)) or nil
+			if best_s then
+				local ms = math.max(1, math.floor(best_s * 1000 + 0.5))
+				e.ping = tostring(ms)
+				e.probe_mode = "QUIC"
+				if id ~= "" then api.record_detect_cache(id, { ping = ms, mode = "QUIC", ok = true, ts = os.time() or 0 }) end
+				http_write_json(e)
+				return
+			end
+		end
+		if address ~= "" then
+			local icmp_ms = direct_icmp_ms(address)
+			if icmp_ms then
+				e.ping = tostring(icmp_ms)
+				e.probe_mode = "UDP"
+				if id ~= "" then api.record_detect_cache(id, { ping = icmp_ms, mode = "UDP", ok = true, ts = os.time() or 0 }) end
+				http_write_json(e)
+				return
+			end
+		end
+		-- ICMP blocked on UDP-only VPS: signal UDP protocol hint instead of false TCP timeout
+		e.ping = ""
+		e.probe_mode = "UDP"
+		e.udp_only = true
+		if id ~= "" then api.record_detect_cache(id, { ping = -2, mode = "UDP", udp_only = true, ok = true, ts = os.time() or 0 }) end
+		http_write_json(e)
+		return
+	end
+
+	if address == "" or not port_num then
+		http_write_json(e)
+		return
+	end
+
+	-- Tier 3: Modern L7 WebSocket / HTTPUpgrade / XHTTP / HTTP CDN & TLS Handshake Prober
+	local function gen_ws_nonce_b64()
+		local raw = nil
+		local uf = io.open("/dev/urandom", "rb")
+		if uf then
+			raw = uf:read(16)
+			uf:close()
+		end
+		if not raw or #raw ~= 16 then
+			local t = {}
+			for i = 1, 16 do t[i] = string.char(math.random(0, 255)) end
+			raw = table.concat(t)
+		end
+		return api.base64Encode(raw) or "dGhlIHNhbXBsZSBub25jZQ=="
+	end
+
+	local function strip_ws_early_data_query(raw_p)
+		local p = api.trim(tostring(raw_p or ""))
+		if p == "" then return "/" end
+		if p:sub(1, 1) ~= "/" then p = "/" .. p end
+		local base, q = p:match("^(.-)%?(.*)$")
+		if not base then return p end
+		local kept = {}
+		for part in (q or ""):gmatch("[^&]+") do
+			local k = part:match("^([^=]+)")
+			if k ~= "ed" and k ~= "eh" then
+				kept[#kept + 1] = part
+			end
+		end
+		if #kept == 0 then return (base ~= "" and base or "/") end
+		return (base ~= "" and base or "/") .. "?" .. table.concat(kept, "&")
+	end
+
+	local function is_cdn_dead_origin_code(c)
+		return c == 502 or c == 503 or c == 504 or (c >= 520 and c <= 530)
+	end
+
+	local sni = nsec and api.trim(nsec.tls_serverName or "") or ""
+	local l7_host = ""
+	if nsec then
+		if trans == "ws" then
+			l7_host = api.trim(nsec.ws_host or "")
+		elseif trans == "httpupgrade" then
+			l7_host = api.trim(nsec.httpupgrade_host or nsec.ws_host or "")
+		elseif trans == "xhttp" then
+			l7_host = api.trim(nsec.xhttp_host or "")
+		elseif trans == "http" then
+			l7_host = first_nonempty_item(nsec.http_host)
+		elseif trans == "tcp" and nsec.tcp_guise == "http" then
+			l7_host = first_nonempty_item(nsec.tcp_guise_http_host)
+		end
+	end
+	local probe_host = (sni ~= "" and sni) or (l7_host ~= "" and l7_host) or address
+	local is_ip4 = api.datatypes.ip4addr(address)
+
+	if (trans == "ws" or trans == "httpupgrade") and not is_reality then
+		local scheme = tls_on and "https" or "http"
+		local raw_wsp = (trans == "httpupgrade")
+			and (nsec and (nsec.httpupgrade_path or nsec.ws_path) or "/")
+			or (nsec and (nsec.ws_path or nsec.httpupgrade_path) or "/")
+		local ws_path = (trans == "ws") and strip_ws_early_data_query(raw_wsp) or (api.trim(raw_wsp or "/"))
+		if ws_path == "" or ws_path:sub(1, 1) ~= "/" then ws_path = "/" .. ws_path end
+		local target_h = (is_ip4 and probe_host ~= "" and probe_host ~= address and not probe_host:find(":")) and probe_host
+			or (api.is_ipv6(address) and ("[" .. api.get_ipv6_only(address) .. "]") or address)
+		local res_arg = (is_ip4 and target_h ~= address) and ("--resolve " .. util.shellquote(target_h .. ":" .. tostring(port_num) .. ":" .. address) .. " ") or ""
+		local host_hdr = (l7_host ~= "" and l7_host ~= target_h and not l7_host:find("[\r\n]"))
+			and ("-H " .. util.shellquote("Host: " .. l7_host) .. " ") or ""
+		local ws_nonce = gen_ws_nonce_b64()
+		local cmd = string.format(
+			"curl --noproxy '*' --http1.1 -ksN --connect-timeout 2 -m 3 -o /dev/null %s%s"
+			.. "-H 'Connection: Upgrade' -H 'Upgrade: websocket' "
+			.. "-H %s -H 'Sec-WebSocket-Version: 13' "
+			.. "-w '%%{http_code}:%%{time_connect}:%%{time_appconnect}' %s 2>/dev/null",
+			res_arg, host_hdr,
+			util.shellquote("Sec-WebSocket-Key: " .. ws_nonce),
+			util.shellquote(scheme .. "://" .. target_h .. ":" .. tostring(port_num) .. ws_path)
+		)
+		local _, out = api.exec_call_as_direct(cmd)
+		local hcode, t_con, t_app = tostring(out or ""):match("^(%d+):([0-9.]+):([0-9.]+)")
+		local code_n = tonumber(hcode or "0") or 0
+		if is_cdn_dead_origin_code(code_n) then
+			e.ping = ""
+			e.probe_mode = "WS"
+			e.cdn_error = tostring(code_n)
+			if id ~= "" then api.record_detect_cache(id, { ping = -1, mode = "WS", ok = false, err = "HTTP " .. tostring(code_n), ts = os.time() or 0 }) end
+			http_write_json(e)
+			return
+		elseif code_n > 0 then
+			local chosen = (tls_on and tonumber(t_app) and tonumber(t_app) > 0 and tonumber(t_app)) or tonumber(t_con) or 0
+			if chosen > 0 then
+				local ms = math.max(1, math.floor(chosen * 1000 + 0.5))
+				e.ping = tostring(ms)
+				e.http_code = code_n
+				e.ws_upgraded = (code_n == 101)
+				e.probe_mode = (code_n == 101) and "WS" or (tls_on and "TLS" or "TCP")
+				if id ~= "" then api.record_detect_cache(id, { ping = ms, mode = e.probe_mode, http_code = code_n, ok = true, ts = os.time() or 0 }) end
+				http_write_json(e)
+				return
+			end
+		end
+	elseif (tls_on or trans == "xhttp" or trans == "http") and not is_reality then
+		local scheme = tls_on and "https" or "http"
+		local req_p = "/"
+		if nsec then
+			if trans == "xhttp" and api.trim(nsec.xhttp_path or "") ~= "" then
+				req_p = api.trim(nsec.xhttp_path)
+			elseif trans == "http" and api.trim(nsec.http_path or "") ~= "" then
+				req_p = api.trim(nsec.http_path)
+			end
+		end
+		if req_p == "" or req_p:sub(1, 1) ~= "/" then req_p = "/" .. req_p end
+		local target_h = (is_ip4 and probe_host ~= "" and probe_host ~= address and not probe_host:find(":")) and probe_host
+			or (api.is_ipv6(address) and ("[" .. api.get_ipv6_only(address) .. "]") or address)
+		local res_arg = (is_ip4 and target_h ~= address) and ("--resolve " .. util.shellquote(target_h .. ":" .. tostring(port_num) .. ":" .. address) .. " ") or ""
+		local host_hdr = (l7_host ~= "" and l7_host ~= target_h and not l7_host:find("[\r\n]"))
+			and ("-H " .. util.shellquote("Host: " .. l7_host) .. " ") or ""
+		local cmd = string.format(
+			"curl --noproxy '*' -ksI --connect-timeout 2 -m 3 -o /dev/null %s%s-w '%%{http_code}:%%{time_appconnect}:%%{time_connect}' %s 2>/dev/null",
+			res_arg, host_hdr, util.shellquote(scheme .. "://" .. target_h .. ":" .. tostring(port_num) .. req_p)
+		)
+		local _, out = api.exec_call_as_direct(cmd)
+		local hcode, t_app, t_con = tostring(out or ""):match("^(%d+):([0-9.]+):([0-9.]+)")
+		local code_n = tonumber(hcode or "0") or 0
+		if is_cdn_dead_origin_code(code_n) then
+			e.ping = ""
+			e.probe_mode = (trans == "xhttp") and "XHTTP" or (tls_on and "TLS" or "HTTP")
+			e.cdn_error = tostring(code_n)
+			if id ~= "" then api.record_detect_cache(id, { ping = -1, mode = e.probe_mode, ok = false, err = "HTTP " .. tostring(code_n), ts = os.time() or 0 }) end
+			http_write_json(e)
+			return
+		end
+		local best_n = (tls_on and tonumber(t_app) and tonumber(t_app) > 0 and tonumber(t_app))
+			or (not tls_on and code_n > 0 and tonumber(t_con)) or nil
+		if best_n and best_n > 0 then
+			local ms = math.max(1, math.floor(best_n * 1000 + 0.5))
+			e.ping = tostring(ms)
+			e.http_code = (code_n > 0) and code_n or nil
+			e.probe_mode = (trans == "xhttp" and code_n > 0) and "XHTTP" or (tls_on and "TLS" or "HTTP")
+			if id ~= "" then api.record_detect_cache(id, { ping = ms, mode = e.probe_mode, http_code = e.http_code, ok = true, ts = os.time() or 0 }) end
+			http_write_json(e)
+			return
+		end
+	end
+
+	-- Tier 4: Reality & Plain TCP Handshake under DIRECT_GID
+	local tcp_ms = direct_tcp_handshake_ms(address, port_num, 2000)
+	e.ping = tcp_ms and tostring(tcp_ms) or ""
+	e.probe_mode = "TCP"
+	if id ~= "" then
+		api.record_detect_cache(id, { ping = tcp_ms or -1, mode = "TCP", ok = (tcp_ms ~= nil), ts = os.time() or 0 })
+	end
+	http_write_json(e)
 end
 
 local function urltest_node()
@@ -993,6 +1679,7 @@ M.failover_action = failover_action
 M.get_socks_log = get_socks_log
 M.clear_log = clear_log
 M.log_center_data = log_center_data
+M.runtime_config_data = runtime_config_data
 M.log_center_toggle = log_center_toggle
 M.check_ip = check_ip
 M.index_status = index_status

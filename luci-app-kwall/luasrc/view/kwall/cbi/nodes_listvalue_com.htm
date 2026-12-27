@@ -11,12 +11,14 @@ end
 if need_np then
 	local json = require "luci.jsonc"
 	local api = (map and map.api) or require("luci.kwall.api")
-	local ver = pcdata(api.get_version()) .. ".r27"
+	local ver = pcdata(api.get_version()) .. ".r44"
 	local np_i18n = {
 		pleaseChoose = translate("-- Please choose --"),
 		clearBackupConfirm = translate("Clear all nodes in the manual backup list?"),
 		enterKeyword = translate("Please enter the node keyword, pay attention to distinguish between spaces, uppercase and lowercase."),
 		selectedLabel = translate("Selected:"),
+		orderPriorityHint = translate("Effective Order (Drag to reorder · #1 is Primary):"),
+		primaryBadge = translate("Primary"),
 	}
 -%>
 <link rel="stylesheet" href="<%=resource%>/view/kwall/node-picker.css?v=<%=ver%>" />

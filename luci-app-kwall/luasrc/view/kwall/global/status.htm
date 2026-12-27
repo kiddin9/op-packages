@@ -192,6 +192,44 @@ end
 		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 18%, transparent);
 		border-color: var(--pw-accent, #3b82f6);
 	}
+	.pw-metrics-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 2px 9px;
+		border-radius: 999px;
+		font-size: 11.5px;
+		font-weight: 600;
+		line-height: 1.45;
+		font-variant-numeric: tabular-nums;
+		text-decoration: none !important;
+		color: inherit;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.26));
+		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.055));
+		white-space: nowrap;
+		transition: opacity 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+	}
+	.pw-metrics-pill:hover {
+		border-color: color-mix(in srgb, var(--pw-accent, #3b82f6) 45%, transparent);
+		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 9%, transparent);
+	}
+	.pw-metrics-pill.is-idle {
+		opacity: 0.78;
+	}
+	.pw-metrics-pill .pw-m-dl {
+		color: #15803d;
+	}
+	.pw-metrics-pill .pw-m-ul {
+		color: #2563eb;
+	}
+	html[data-darkmode="true"] .pw-metrics-pill .pw-m-dl,
+	html[data-pw-dark="1"] .pw-metrics-pill .pw-m-dl {
+		color: #4ade80;
+	}
+	html[data-darkmode="true"] .pw-metrics-pill .pw-m-ul,
+	html[data-pw-dark="1"] .pw-metrics-pill .pw-m-ul {
+		color: #60a5fa;
+	}
 	.pw-ctrl-actions {
 		display: inline-flex;
 		flex-wrap: wrap;
@@ -744,6 +782,45 @@ end
 		background: rgba(167, 139, 250, 0.2);
 		color: #c4b5fd;
 	}
+	html[data-kwl-privacy="1"] #pw_ip_addr,
+	html[data-kwl-privacy="1"] #pw_ip_geo,
+	html[data-kwl-privacy="1"] .pw-priv-blur {
+		filter: blur(5px);
+		transition: filter 0.16s ease;
+		user-select: none;
+	}
+	html[data-kwl-privacy="1"] #pw_ip_capsule:hover #pw_ip_addr,
+	html[data-kwl-privacy="1"] #pw_ip_capsule:hover #pw_ip_geo,
+	html[data-kwl-privacy="1"] .pw-priv-blur:hover {
+		filter: none;
+	}
+	.pw-priv-eye-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		padding: 3px 9px;
+		border-radius: 999px;
+		font-size: 11.5px;
+		font-weight: 600;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.28));
+		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.06));
+		cursor: pointer;
+		color: inherit;
+		transition: background 0.15s ease, border-color 0.15s ease;
+	}
+	.pw-priv-eye-btn.is-masked {
+		border-color: rgba(37, 99, 235, 0.45);
+		background: rgba(37, 99, 235, 0.12);
+		color: #1d4ed8;
+	}
+	html[data-darkmode="true"] .pw-priv-eye-btn.is-masked,
+	html[data-pw-dark="1"] .pw-priv-eye-btn.is-masked,
+	html[data-argon-mode="dark"] .pw-priv-eye-btn.is-masked {
+		color: #93c5fd;
+		border-color: rgba(96, 165, 250, 0.45);
+		background: rgba(37, 99, 235, 0.22);
+	}
 </style>
 
 <<%=section_tag%> id="_kwall_status_fieldset" class="cbi-section">
@@ -769,6 +846,7 @@ end
 					<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwJumpRoutingMode();return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Proxy Routing Preset%>"><%=xml.pcdata(init_mode_badge)%></a>
 					<a id="pw_fo_guard_badge" class="pw-pill pw-pill-blue" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
 					<button type="button" id="pw_liveswitch_toggle" class="pw-bare-btn pw-liveswitch-pill" onclick="pwToggleLiveSwitch()" title="<%:Zero-Reload Live Switchboard%>">⚡ <%:Live Switch%></button>
+					<a id="pw_live_metrics_pill" class="pw-metrics-pill is-idle" href="<%=api.url('log')%>?type=conns" style="display:none;" title="<%:Live throughput, active connections & core memory (click to inspect connections)%>"></a>
 				</div>
 			</div>
 			<div class="pw-ctrl-actions">
@@ -825,14 +903,17 @@ end
 		</div>
 
 		<div class="pw-bar-row pw-bar-net">
-			<div id="pw_ip_capsule" class="pw-ip-capsule" onclick="pwRefreshIp(true)" title="<%:Click to refresh exit IP%>">
-				<span class="pw-flag">
-					<img id="pw_flag_img" src="/luci-static/kwall/flags/loading.svg" alt="" />
-					<span id="pw_flag_txt" class="pw-flag-txt"></span>
-				</span>
-				<span id="pw_ip_addr" class="pw-ip-addr"><%:Fetching exit IP...%></span>
-				<span id="pw_ip_geo" class="pw-ip-geo"></span>
-				<span class="pw-ip-refresh" aria-hidden="true">↻</span>
+			<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;">
+				<div id="pw_ip_capsule" class="pw-ip-capsule" onclick="pwRefreshIp(true)" title="<%:Click to refresh exit IP%>">
+					<span class="pw-flag">
+						<img id="pw_flag_img" src="/luci-static/kwall/flags/loading.svg" alt="" />
+						<span id="pw_flag_txt" class="pw-flag-txt"></span>
+					</span>
+					<span id="pw_ip_addr" class="pw-ip-addr"><%:Fetching exit IP...%></span>
+					<span id="pw_ip_geo" class="pw-ip-geo"></span>
+					<span class="pw-ip-refresh" aria-hidden="true">↻</span>
+				</div>
+				<span id="pw_browser_view_pill" class="pw-pill pw-pill-slate" style="display:none;font-size:11px;cursor:help;"></span>
 			</div>
 
 			<div class="pw-probe-group">
@@ -863,6 +944,15 @@ end
 				</button>
 				<button type="button" class="btn cbi-button cbi-button-action pw-probe-all-btn" onclick="pwCheckAllSites()" title="<%:Test All Connectivity%>"><%:Latency Test%></button>
 				<button type="button" class="btn cbi-button cbi-button-neutral pw-probe-all-btn" onclick="pwToggleUnlockStrip()" title="<%:Check Netflix, Disney+, YouTube, ChatGPT, Claude, Gemini & TikTok unlock status%>"><%:Unlock Check%></button>
+				<button type="button" class="btn cbi-button cbi-button-neutral pw-probe-all-btn" onclick="pwToggleNatStrip()" title="<%:Detect Physical WAN vs Proxy UDP NAT Type (FullCone NAT1-NAT4) via RFC 5780 STUN%>"><%:NAT Check%></button>
+				<button type="button" id="pw_privacy_eye_btn" class="pw-bare-btn pw-priv-eye-btn" onclick="pwTogglePrivacyMask()" title="<%:Toggle screenshot privacy mask (blur public IPs, ISP, and node addresses; hover to peek)%>"><span id="pw_privacy_eye_ico">👁</span></button>
+			</div>
+		</div>
+		<div id="pw_nat_strip" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;">
+			<div id="pw_nat_items" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:12px;"></div>
+			<div style="display:inline-flex;align-items:center;gap:6px;margin-left:auto;">
+				<button type="button" class="btn cbi-button cbi-button-neutral" id="pw_nat_refresh_btn" style="padding:1px 9px;font-size:11.5px;margin:0 !important;" onclick="pwRunNatProbe(true)">↻ <%:Retest%></button>
+				<a href="javascript:void(0)" style="font-size:12px;opacity:0.72;" onclick="document.getElementById('pw_nat_strip').style.display='none'"><%:Hide%></a>
 			</div>
 		</div>
 		<div id="pw_unlock_strip" style="display:none;margin-top:10px;padding:9px 12px;border-radius:8px;border:1px solid var(--pw-sub-border,rgba(127,127,127,0.24));background:var(--pw-sub-surface,rgba(127,127,127,0.05));align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;">
@@ -878,9 +968,12 @@ end
 					<div style="font-weight:700;font-size:13px;" id="pw_fault_alert_title"></div>
 					<div style="font-size:12px;opacity:0.9;margin-top:2px;" id="pw_fault_alert_advice"></div>
 				</div>
-				<div style="display:inline-flex;align-items:center;gap:6px;">
+				<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">
+					<button type="button" id="pw_fault_siderouter_btn" class="btn cbi-button cbi-button-apply" style="display:none;margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwEnableSideRouterCompat(this)">⚡ <%:Enable Side-Router Compatibility%></button>
+					<button type="button" id="pw_fault_switch_btn" class="btn cbi-button cbi-button-action" style="display:none;margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwOpenLiveSwitchFromAlert()"><%:Quick Switch Node%></button>
 					<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=diag"><%:Diagnose%></a>
-					<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwDownloadDiagFromBanner(this)"><%:Export Redacted Diagnostics%></button>
+					<button type="button" id="pw_fault_export_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwDownloadDiagFromBanner(this)"><%:Export Redacted Diagnostics%></button>
+					<button type="button" id="pw_fault_dismiss_btn" class="pw-bare-btn" style="display:none;padding:2px 6px;font-size:14px;opacity:0.68;cursor:pointer;" title="<%:Hide%>" onclick="pwDismissProbeAlert()">×</button>
 				</div>
 			</div>
 		</div>
@@ -915,10 +1008,109 @@ end
 			var lazyStartingDeadline = 0;
 			var svcStarting = false;
 			var lastSvcSig = null;
+			var latestCoreInstance = "";
+			var prevTelemetry = { instance: "", ts: 0, up: 0, down: 0 };
+			var latestBackendFault = null;
+			var latestConflictAlert = null;
+			var latestTunDegraded = null;
+			var tunDegradedDismissedSig = "";
+			var latestSideRouterHint = null;
+			var SET_BYPASS_GW_URL = '<%=api.url("set_bypass_gw_compat")%>';
+			var isReturnHomeActive = false;
+			var probeStates = { aliyun: null, google: null, github: null };
+			var lastRouterExit = null;
+
+			function syncPrivacyMaskUI() {
+				var masked = false;
+				try { masked = (window.localStorage && localStorage.getItem("kwl_privacy_mask") === "1"); } catch (e) {}
+				if (masked) document.documentElement.setAttribute("data-kwl-privacy", "1");
+				else document.documentElement.removeAttribute("data-kwl-privacy");
+				var btn = document.getElementById("pw_privacy_eye_btn");
+				var ico = document.getElementById("pw_privacy_eye_ico");
+				if (btn) btn.classList.toggle("is-masked", masked);
+				if (ico) ico.textContent = masked ? "🙈" : "👁";
+			}
+			syncPrivacyMaskUI();
+
+			window.pwTogglePrivacyMask = function() {
+				var cur = document.documentElement.getAttribute("data-kwl-privacy") === "1";
+				var next = !cur;
+				try { if (window.localStorage) localStorage.setItem("kwl_privacy_mask", next ? "1" : "0"); } catch (e) {}
+				syncPrivacyMaskUI();
+				if (window.pwToast) {
+					window.pwToast(next ? "<%:Privacy mask enabled (IPs & addresses blurred; hover to peek)%>" : "<%:Privacy mask disabled%>", "ok");
+				}
+			};
+			var probeAlertDismissedSig = "";
 			var lsData = null;
 			var lsBusy = false;
 			var lsToastTimer = null;
 
+
+			var NAT_PROBE_URL = '<%=api.url("nat_probe")%>';
+			var natBusy = false;
+
+			function natToneToPill(tone) {
+				if (tone === "green") return "pw-pill-green";
+				if (tone === "teal") return "pw-pill-blue";
+				if (tone === "amber") return "pw-pill-amber";
+				if (tone === "red") return "pw-pill-red";
+				return "pw-pill-slate";
+			}
+
+			window.pwToggleNatStrip = function() {
+				var strip = document.getElementById("pw_nat_strip");
+				if (!strip) return;
+				if (strip.style.display !== "none") {
+					strip.style.display = "none";
+					return;
+				}
+				strip.style.display = "flex";
+				window.pwRunNatProbe(false);
+			};
+
+			window.pwRunNatProbe = function() {
+				if (natBusy) return;
+				var box = document.getElementById("pw_nat_items");
+				var rbtn = document.getElementById("pw_nat_refresh_btn");
+				if (!box) return;
+				natBusy = true;
+				if (rbtn) rbtn.disabled = true;
+				box.innerHTML = '<span style="opacity:0.8;">🎮 <%:Probing Physical WAN & Proxy UDP NAT Mapping / Filtering via RFC 5780 STUN...%></span>';
+				fetch(NAT_PROBE_URL)
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						natBusy = false;
+						if (rbtn) rbtn.disabled = false;
+						if (!res || !res.ok) {
+							box.innerHTML = '<span class="pw-pill pw-pill-red">⚠ ' + escHtml((res && res.message) || "<%:NAT STUN probe failed.%>") + '</span>';
+							return;
+						}
+						function renderSide(title, item) {
+							if (!item) return "";
+							var pillCls = natToneToPill(item.badge_tone);
+							var meta = [];
+							if (item.public_addr) meta.push('<span class="pw-priv-blur">' + escHtml(item.public_addr) + '</span>');
+							if (item.rtt_ms) meta.push(item.rtt_ms + " ms");
+							if (item.grade_text && item.grade_text !== "--") meta.push(item.grade_text);
+							var tip = (item.mapping_text || "") + (item.filtering_text && item.filtering_text !== "--" ? (" | " + item.filtering_text) : "");
+							return '<span style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;" title="' + escHtml(tip) + '">'
+								+ '<b>' + escHtml(title) + ':</b>'
+								+ '<span class="pw-pill ' + pillCls + '" style="font-size:11.5px;font-weight:700;">' + escHtml(item.label || "--") + '</span>'
+								+ (meta.length ? ('<span style="opacity:0.78;font-size:11.5px;">(' + meta.map(function(m){ return m.indexOf("<span") === 0 ? m : escHtml(m); }).join(" · ") + ')</span>') : '')
+								+ '</span>';
+						}
+						var pTitle = "<%:Proxy Outbound%>" + (res.active_node_remark ? (" [" + res.active_node_remark + "]") : "");
+						box.innerHTML = renderSide("<%:Physical WAN%>", res.direct)
+							+ '<span style="opacity:0.35;">|</span>'
+							+ renderSide(pTitle, res.proxy);
+					})
+					.catch(function() {
+						natBusy = false;
+						if (rbtn) rbtn.disabled = false;
+						box.innerHTML = '<span class="pw-pill pw-pill-red">⚠ <%:NAT STUN probe failed.%></span>';
+					});
+			};
 
 			var UNLOCK_PROBE_URL = '<%=api.url("unlock_probe")%>';
 			var DIAG_EXPORT_URL = '<%=api.url("export_diagnostics")%>';
@@ -1000,18 +1192,155 @@ end
 				});
 			};
 
-			function renderFaultAlert(alertObj, isStarting) {
+			function syncFaultBanner() {
 				var box = document.getElementById("pw_fault_alert_box");
 				if (!box) return;
-				if (!alertObj || isStarting || !alertObj.code) {
+				var tEl = document.getElementById("pw_fault_alert_title");
+				var aEl = document.getElementById("pw_fault_alert_advice");
+				var swBtn = document.getElementById("pw_fault_switch_btn");
+				var exBtn = document.getElementById("pw_fault_export_btn");
+				var dmBtn = document.getElementById("pw_fault_dismiss_btn");
+				var srBtn = document.getElementById("pw_fault_siderouter_btn");
+				if (srBtn) srBtn.style.display = "none";
+				if (box) box.className = "alert-message warning pw-inline-alert";
+				if (svcStarting || !window._pwGlobalEnabled) {
 					box.style.display = "none";
 					return;
 				}
-				var tEl = document.getElementById("pw_fault_alert_title");
-				var aEl = document.getElementById("pw_fault_alert_advice");
-				if (tEl) tEl.textContent = "[" + alertObj.code + "] " + (alertObj.title || "");
-				if (aEl) aEl.textContent = alertObj.advice || "";
-				box.style.display = "";
+				if (latestBackendFault && latestBackendFault.code) {
+					if (tEl) tEl.textContent = "[" + latestBackendFault.code + "] " + (latestBackendFault.title || "");
+					if (aEl) aEl.textContent = latestBackendFault.advice || "";
+					if (swBtn) swBtn.style.display = "none";
+					if (exBtn) exBtn.style.display = "";
+					if (dmBtn) dmBtn.style.display = "none";
+					box.style.display = "";
+					return;
+				}
+				if (latestConflictAlert && latestConflictAlert.plugin) {
+					box.className = "alert-message warning pw-inline-alert";
+					if (tEl) tEl.textContent = "[KW-CONF-CONFLICT] " + (latestConflictAlert.title || ("<%:Concurrent Proxy Conflict Detected%>: " + latestConflictAlert.plugin));
+					if (aEl) aEl.textContent = latestConflictAlert.advice || "";
+					if (swBtn) swBtn.style.display = "none";
+					if (exBtn) exBtn.style.display = "none";
+					if (dmBtn) dmBtn.style.display = "none";
+					box.style.display = "";
+					return;
+				}
+				var anyBusy = (probeStates.aliyun === "busy" || probeStates.google === "busy" || probeStates.github === "busy");
+				if (anyBusy || !probeStates.aliyun || !probeStates.google || !probeStates.github) {
+					if (probeStates.google === "ok" || probeStates.github === "ok") {
+						if (!latestTunDegraded && !latestSideRouterHint) {
+							box.style.display = "none";
+						}
+					}
+					return;
+				}
+				var curSig = (lastSvcSig || "") + "|" + probeStates.aliyun + "|" + probeStates.google + "|" + probeStates.github;
+				if (probeStates.aliyun === "ok" && probeStates.google === "timeout" && probeStates.github === "timeout" && !isReturnHomeActive) {
+					if (probeAlertDismissedSig === curSig) { box.style.display = "none"; return; }
+					if (tEl) tEl.textContent = "<%:Domestic Direct OK · Overseas Proxy Timed Out%>";
+					if (aEl) aEl.textContent = "<%:Broadband & domestic routing are healthy, but both Google and GitHub probes timed out through the current proxy outbound. Switch active node or run 1-click self-check.%>";
+					if (swBtn) swBtn.style.display = "";
+					if (exBtn) exBtn.style.display = "none";
+					if (dmBtn) dmBtn.style.display = "";
+					box.style.display = "";
+					return;
+				}
+				if (probeStates.aliyun === "timeout" && probeStates.google === "timeout" && probeStates.github === "timeout") {
+					if (probeAlertDismissedSig === curSig) { box.style.display = "none"; return; }
+					if (tEl) tEl.textContent = "<%:Both Domestic & Overseas Connectivity Timed Out%>";
+					if (aEl) aEl.textContent = "<%:All HTTP probes timed out. Check upstream WAN / PPPoE broadband connectivity or local DNS port conflicts first.%>";
+					if (srBtn) srBtn.style.display = "none";
+					if (swBtn) swBtn.style.display = "none";
+					if (exBtn) exBtn.style.display = "";
+					if (dmBtn) dmBtn.style.display = "";
+					box.className = "alert-message warning pw-inline-alert";
+					box.style.display = "";
+					return;
+				}
+				if (latestTunDegraded && latestTunDegraded.reason) {
+					var tunSig = (latestTunDegraded.configured || "tun") + "|" + latestTunDegraded.reason;
+					if (tunDegradedDismissedSig !== tunSig) {
+						box.className = "alert-message notice pw-inline-alert";
+						if (tEl) tEl.textContent = "ℹ <%:TUN Engine Degraded to Standard Redirect/TProxy Mode%>";
+						if (aEl) {
+							aEl.textContent = (latestTunDegraded.reason === "missing_tun")
+								? "<%:TUN mode is configured, but /dev/net/tun is missing on this system (install kmod-tun). KWall automatically fell back to Standard nftables mode so internet access continues uninterrupted.%>"
+								: "<%:TUN mode requires a Sing-Box active core (>= 1.14.0). KWall automatically fell back to Standard nftables mode for the current outbound node.%>";
+						}
+						if (swBtn) swBtn.style.display = "none";
+						if (exBtn) exBtn.style.display = "none";
+						if (dmBtn) {
+							dmBtn.style.display = "";
+							dmBtn.setAttribute("data-kind", "tun");
+						}
+						box.style.display = "";
+						return;
+					}
+				}
+				if (dmBtn) dmBtn.removeAttribute("data-kind");
+				var srDismissed = false;
+				try { srDismissed = (window.localStorage && localStorage.getItem("kwl_siderouter_hint_dismissed") === "1"); } catch (e) {}
+				if (latestSideRouterHint && !srDismissed) {
+					box.className = "alert-message notice pw-inline-alert";
+					if (tEl) tEl.textContent = "⚡ <%:Single-Arm Side-Router Topology Detected%>";
+					if (aEl) aEl.textContent = "<%:Detected LAN gateway without a dedicated WAN interface. Enable Side-Router Asymmetric Routing Compatibility to prevent domestic direct connections from dropping due to half-open conntrack states.%>";
+					if (srBtn) srBtn.style.display = "";
+					if (swBtn) swBtn.style.display = "none";
+					if (exBtn) exBtn.style.display = "none";
+					if (dmBtn) dmBtn.style.display = "";
+					box.style.display = "";
+					return;
+				}
+				box.className = "alert-message warning pw-inline-alert";
+				box.style.display = "none";
+			}
+
+			window.pwDismissProbeAlert = function() {
+				var srBtn = document.getElementById("pw_fault_siderouter_btn");
+				var dmBtn = document.getElementById("pw_fault_dismiss_btn");
+				if (dmBtn && dmBtn.getAttribute("data-kind") === "tun" && latestTunDegraded) {
+					tunDegradedDismissedSig = (latestTunDegraded.configured || "tun") + "|" + (latestTunDegraded.reason || "");
+				} else if (srBtn && srBtn.style.display !== "none") {
+					try { if (window.localStorage) localStorage.setItem("kwl_siderouter_hint_dismissed", "1"); } catch (e) {}
+					latestSideRouterHint = null;
+				} else {
+					probeAlertDismissedSig = (lastSvcSig || "") + "|" + probeStates.aliyun + "|" + probeStates.google + "|" + probeStates.github;
+				}
+				syncFaultBanner();
+			};
+
+			window.pwEnableSideRouterCompat = function(btn) {
+				if (btn) btn.disabled = true;
+				var fd = new FormData();
+				fd.append("enable", "1");
+				fetch(SET_BYPASS_GW_URL, { method: "POST", body: fd })
+					.then(function(r) { return r.json(); })
+					.then(function(res) {
+						if (res && res.ok) {
+							latestSideRouterHint = null;
+							syncLuciUnsavedIndicator(res);
+							syncFaultBanner();
+							if (window.pwToast) window.pwToast((res.hot ? "⚡ " : "✓ ") + (res.message || ""), "ok");
+						}
+					})
+					.catch(function() {})
+					.finally(function() { if (btn) btn.disabled = false; });
+			};
+
+			window.pwOpenLiveSwitchFromAlert = function() {
+				var lsBox = document.getElementById("_pw_liveswitch_box");
+				if (lsBox && lsBox.style.display === "none" && typeof window.pwToggleLiveSwitch === "function") {
+					window.pwToggleLiveSwitch();
+				}
+				if (lsBox) {
+					try { lsBox.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch(e) {}
+				}
+			};
+
+			function renderFaultAlert(alertObj, isStarting) {
+				latestBackendFault = (!isStarting && alertObj && alertObj.code) ? alertObj : null;
+				syncFaultBanner();
 			}
 
 			window._pwGlobalEnabled = <%=init_enabled and "true" or "false"%>;
@@ -1212,7 +1541,8 @@ end
 						var rCls = effRtt < 180 ? "is-fast" : (effRtt < 450 ? "is-mid" : "");
 						rttHtml = '<span class="pw-ls-rtt ' + rCls + '">' + effRtt + 'ms</span>';
 					}
-					var subTxt = (n.group ? (n.group + " · ") : "") + (n.protocol || n.type || "").toUpperCase();
+					var ulArr = Array.isArray(n.unlock_badges) ? n.unlock_badges.slice(0, 3).map(function(b) { return b.text; }) : [];
+					var subTxt = (n.group ? (n.group + " · ") : "") + (n.protocol || n.type || "").toUpperCase() + (ulArr.length ? (" · " + ulArr.join(" ")) : "");
 					var dispTileName = window.pwMidEllipsis ? window.pwMidEllipsis(n.remark, 24, 14, 7) : n.remark;
 					html += '<button type="button" class="pw-bare-btn pw-ls-tile' + (isAct ? ' is-active' : '') + '" title="' + escHtml(n.full_remark || n.remark) + '" data-scope="' + escHtml(nodeScope) + '" data-nid="' + escHtml(n.id) + '" onclick="pwApplyLiveSwitch(this.getAttribute(\'data-scope\'), this.getAttribute(\'data-nid\'), \'\')">'
 						+ '<span class="pw-ls-tile-main"><span class="pw-ls-tile-name">' + escHtml(dispTileName) + '</span><span class="pw-ls-tile-sub">' + escHtml(subTxt) + '</span></span>'
@@ -1435,6 +1765,46 @@ end
 				if (capsule) {
 					capsule.title = data.ip + (geoStr ? (" · " + geoStr) : "") + "\n<%:Click to refresh exit IP%>";
 				}
+				lastRouterExit = { ip: data.ip || "", cc: (data.cc || "").toUpperCase() };
+				probeBrowserPerspective(lastRouterExit);
+			}
+
+			function probeBrowserPerspective(routerInfo) {
+				var pill = document.getElementById("pw_browser_view_pill");
+				if (!pill) return;
+				if (!routerInfo || !routerInfo.ip || !window._pwGlobalEnabled || isReturnHomeActive) {
+					pill.style.display = "none";
+					return;
+				}
+				var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+				var tid = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 3800) : null;
+				fetch("https://www.cloudflare.com/cdn-cgi/trace", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+					.then(function(r) { return r.ok ? r.text() : ""; })
+					.then(function(txt) {
+						if (tid) clearTimeout(tid);
+						if (!txt) { pill.style.display = "none"; return; }
+						var mIp = txt.match(/(?:^|\n)ip=([^\r\n]+)/);
+						var mLoc = txt.match(/(?:^|\n)loc=([A-Za-z]{2})/);
+						var bIp = mIp ? mIp[1].trim() : "";
+						var bCc = mLoc ? mLoc[1].trim().toUpperCase() : "";
+						if (!bIp || !bCc) { pill.style.display = "none"; return; }
+						var rCc = routerInfo.cc || "";
+						if (rCc && rCc !== "CN" && bCc === "CN") {
+							pill.className = "pw-pill pw-pill-amber";
+							pill.innerHTML = '⚠ <%:Browser Direct%> (<span class="pw-priv-blur">' + escHtml(bCc + " · " + bIp) + '</span>)';
+							pill.title = "<%:Router proxy exit is overseas%> (" + rCc + "), <%:but your current browser exited directly from Mainland China%> (" + bIp + "). <%:Check if browser Secure DNS (DoH), local system proxy conflict, or device bypass rule skipped router transparent hijacking.%>";
+							pill.style.display = "inline-flex";
+						} else {
+							pill.className = "pw-pill pw-pill-green";
+							pill.innerHTML = '🖥 <%:Browser Synced%> · ' + escHtml(bCc);
+							pill.title = "<%:Browser real exit matches router proxy path%> (" + bCc + " · " + bIp + ")";
+							pill.style.display = "inline-flex";
+						}
+					})
+					.catch(function() {
+						if (tid) clearTimeout(tid);
+						pill.style.display = "none";
+					});
 			}
 
 			window.pwRefreshIp = function(manual) {
@@ -1565,37 +1935,118 @@ end
 				}
 			});
 
-			XHR.poll(5, '<%=api.url("index_status")%>', null, function(x, data) {
+			var _pwIdxPolling = false;
+			function pwRunIndexStatusPoll() {
+				if (_pwIdxPolling || document.hidden) return;
+				_pwIdxPolling = true;
+				XHR.get('<%=api.url("index_status")%>', null, function(x, data) {
+					_pwIdxPolling = false;
+					pwHandleIndexStatus(x, data);
+				});
+			}
+			document.addEventListener("visibilitychange", function() {
+				if (!document.hidden) pwRunIndexStatusPoll();
+			});
+			setTimeout(pwRunIndexStatusPoll, 40);
+			setInterval(pwRunIndexStatusPoll, 5000);
+			function formatByteRate(bps) {
+				var n = Number(bps) || 0;
+				if (n < 1024) return Math.round(n) + " B/s";
+				if (n < 1048576) return (n < 10240 ? (n / 1024).toFixed(1) : Math.round(n / 1024)) + " KB/s";
+				return (n / 1048576).toFixed(1) + " MB/s";
+			}
+
+			function updateLiveMetricsPill(data) {
+				var pill = document.getElementById("pw_live_metrics_pill");
+				if (!pill) return;
+				if (!data || !data.service_running) {
+					pill.style.display = "none";
+					prevTelemetry = { instance: "", ts: 0, up: 0, down: 0 };
+					return;
+				}
+				var inst = data.core_instance || (data.core_pid ? String(data.core_pid) : "live");
+				var hasCounters = (typeof data.down_total === "number" && typeof data.up_total === "number");
+				var monoTs = Number(data.mono_ts) || (Date.now() / 1000);
+				var dlRate = 0, ulRate = 0, hasRate = false;
+				if (hasCounters) {
+					if (prevTelemetry.instance === inst && prevTelemetry.ts > 0 && monoTs > prevTelemetry.ts && data.down_total >= prevTelemetry.down && data.up_total >= prevTelemetry.up) {
+						var dt = monoTs - prevTelemetry.ts;
+						if (dt >= 0.4 && dt <= 60) {
+							dlRate = (data.down_total - prevTelemetry.down) / dt;
+							ulRate = (data.up_total - prevTelemetry.up) / dt;
+							hasRate = true;
+						}
+					}
+					prevTelemetry = { instance: inst, ts: monoTs, up: data.up_total, down: data.down_total };
+				}
+				var parts = [];
+				if (hasCounters) {
+					parts.push('<span class="pw-m-dl">↓ ' + escHtml(hasRate ? formatByteRate(dlRate) : "0 B/s") + '</span>');
+					parts.push('<span class="pw-m-ul">↑ ' + escHtml(hasRate ? formatByteRate(ulRate) : "0 B/s") + '</span>');
+					if (typeof data.active_conns === "number") {
+						parts.push('<span>' + data.active_conns + ' <%:Conns%></span>');
+					}
+				}
+				var rssKb = Number(data.core_rss_kb) || 0;
+				if (rssKb > 0) {
+					var mbStr = (rssKb >= 102400) ? Math.round(rssKb / 1024) + " MB" : (rssKb / 1024).toFixed(1) + " MB";
+					parts.push('<span>' + escHtml(mbStr) + '</span>');
+				}
+				if (!parts.length) {
+					pill.style.display = "none";
+					return;
+				}
+				pill.innerHTML = parts.join('<span style="opacity:0.35;">·</span>');
+				pill.classList.toggle("is-idle", (dlRate + ulRate) < 1024);
+				var tipLines = ["<%:Live throughput, active connections & core memory (click to inspect connections)%>"];
+				if (data.core_pid) tipLines.push("PID: " + data.core_pid + (rssKb > 0 ? (" · RSS: " + (rssKb / 1024).toFixed(1) + " MB") : ""));
+				pill.title = tipLines.join("\n");
+				pill.style.display = "inline-flex";
+			}
+
+			function pwHandleIndexStatus(x, data) {
 				if (!data) return;
 				var globalOn = !!data.global_enabled;
 				var tcpOn = !!data.tcp_status;
 				var udpOn = !!data.udp_status;
 				var dnsOn = !!data.dns_mode_status;
-				if (globalOn && tcpOn && dnsOn) {
+				var curInst = data.core_instance || (data.core_pid ? String(data.core_pid) : "");
+				latestCoreInstance = curInst;
+				var nowMs = Date.now();
+				if (nowMs >= (window._pwReloadGraceUntil || 0)) {
+					window._pwReloadPrevCore = "";
+				}
+				var pidConfirmed = !window._pwReloadPrevCore || (curInst !== "" && curInst !== window._pwReloadPrevCore);
+				if (globalOn && tcpOn && dnsOn && pidConfirmed) {
 					window._pwReloadGraceUntil = 0;
+					window._pwReloadPrevCore = "";
 				}
 				var inReloadGrace = Date.now() < (window._pwReloadGraceUntil || 0);
-				var starting = (globalOn && !tcpOn && !udpOn && !dnsOn) || (globalOn && inReloadGrace && (!tcpOn || !dnsOn));
+				var starting = (globalOn && !tcpOn && !udpOn && !dnsOn)
+					|| (globalOn && inReloadGrace && (!tcpOn || !dnsOn || !pidConfirmed));
 				var wasStarting = svcStarting;
 				svcStarting = starting;
 				if (starting && lazyStartingDeadline === 0) {
 					lazyStartingDeadline = Date.now() + 4500;
 				} else if (!starting) {
 					lazyStartingDeadline = 0;
-					if (wasStarting && ipDeferredOnStarting) {
+					if (wasStarting) {
 						ipDeferredOnStarting = false;
-						scheduleIpRefresh(250, true);
-					}
-					if (wasStarting && lazyDeferredOnStarting) {
 						lazyDeferredOnStarting = false;
-						scheduleLazyProbes(350);
+						scheduleIpRefresh(220, true);
+						scheduleLazyProbes(320);
 					}
 				}
 
 				window._pwGlobalEnabled = globalOn;
+				isReturnHomeActive = !!data.is_returnhome;
 				setDaemonBadge("status_tcp", "TCP", tcpOn, globalOn, starting);
 				setDaemonBadge("status_udp", "UDP", udpOn, globalOn, starting);
 				setDaemonBadge("status_dns", "DNS", dnsOn, globalOn, starting);
+				updateLiveMetricsPill(data);
+				latestSideRouterHint = data.side_router_hint || null;
+				latestConflictAlert = data.conflict_alert || null;
+				latestTunDegraded = data.tun_degraded || null;
 				renderFaultAlert(data.fault_alert, starting);
 
 				var routeTxt = document.getElementById("pw_active_route_txt");
@@ -1658,7 +2109,7 @@ end
 						window.pwLoadLiveSwitch(false);
 					}
 				}
-			});
+			}
 
 			function consumeQuickstartToast() {
 				try {
@@ -1755,6 +2206,7 @@ end
 			};
 
 			window.pwCheckAllSites = function() {
+				probeAlertDismissedSig = "";
 				clearLazyProbeTimers();
 				PROBE_TARGETS.forEach(function(item) {
 					window.check_connect(item.type, item.url);
@@ -1762,8 +2214,9 @@ end
 				window.pwRefreshIp(true);
 			};
 
-			window.pwMarkServiceReloading = function(sec) {
+			window.pwMarkServiceReloading = function(sec, expectNewPid) {
 				window._pwReloadGraceUntil = Date.now() + ((sec || 6) * 1000);
+				window._pwReloadPrevCore = (expectNewPid && latestCoreInstance) ? latestCoreInstance : "";
 				if (window._pwGlobalEnabled) {
 					setDaemonBadge("status_tcp", "TCP", false, true, true);
 					setDaemonBadge("status_udp", "UDP", false, true, true);
@@ -1855,15 +2308,15 @@ end
 				var orig = btn.value;
 				btn.disabled = true;
 				btn.value = "<%:Processing, please wait…%>";
-				window.pwMarkServiceReloading(7);
+				window.pwMarkServiceReloading(8, true);
 				XHR.get('<%=api.url("quick_toggle")%>', { act: "restart" }, function() {
 					if (window.pwToast) window.pwToast("<%:Reloading KWall core smoothly…%>", "info");
-					scheduleIpRefresh(2500);
-					scheduleLazyProbes(2800);
+					setTimeout(pwRunIndexStatusPoll, 900);
+					setTimeout(pwRunIndexStatusPoll, 2100);
 					setTimeout(function() {
 						btn.disabled = false;
 						btn.value = orig;
-					}, 1800);
+					}, 1600);
 				});
 			};
 
@@ -1883,11 +2336,16 @@ end
 				btn.disabled = true;
 				btn.value = "<%:Importing & selecting optimal node…%>";
 
-				var chunkSize = 1000;
-				var totalChunks = Math.ceil(raw.length / chunkSize);
+				var chunkSize = 32768;
+				var totalChunks = Math.max(1, Math.ceil(raw.length / chunkSize));
+				var uploadId = Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 9);
 				var idx = 0;
 				function sendChunk() {
+					if (totalChunks > 1) {
+						btn.value = "<%:Importing & selecting optimal node…%> (" + (idx + 1) + "/" + totalChunks + ")";
+					}
 					var fd = new FormData();
+					fd.append("upload_id", uploadId);
 					fd.append("chunk", raw.substring(idx * chunkSize, (idx + 1) * chunkSize));
 					fd.append("chunk_index", idx);
 					fd.append("total_chunks", totalChunks);
@@ -1951,11 +2409,14 @@ end
 					chip.setAttribute("data-busy", "1");
 					chip.title = "<%:HTTP request latency, for reference only%>";
 				}
+				if (Object.prototype.hasOwnProperty.call(probeStates, type)) probeStates[type] = "busy";
 				s.className = "pw-probe-val is-busy";
 				s.textContent = "...";
 				XHR.get('<%=api.url("connect_status")%>', { type: type, url: url }, function(x, rv) {
 					if (chip) chip.removeAttribute("data-busy");
+					var probeOk = false;
 					if (rv && rv.ping_type === "curl") {
+						probeOk = true;
 						var msNum = parseFloat(rv.use_time);
 						var msLabel = (!isNaN(msNum) ? Math.max(1, Math.round(msNum)) : rv.use_time) + " ms";
 						var latencyTip = "<%:HTTP request latency, for reference only%>: " + rv.use_time + " ms\n<%:Initial handshake time%>: " + rv.handshake_time + " ms";
@@ -1983,12 +2444,17 @@ end
 							}
 						}
 					} else if (rv && rv.status) {
+						probeOk = true;
 						s.className = "pw-probe-val is-ok";
 						s.textContent = "OK";
 					} else {
 						s.className = "pw-probe-val is-err";
 						s.textContent = "<%:Timeout%>";
 						if (chip) chip.title = "<%:Problem detected!%>";
+					}
+					if (Object.prototype.hasOwnProperty.call(probeStates, type)) {
+						probeStates[type] = probeOk ? "ok" : "timeout";
+						syncFaultBanner();
 					}
 				});
 				return false;
