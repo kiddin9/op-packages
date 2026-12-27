@@ -1227,6 +1227,85 @@ RETURNHOME_PRESETS = {
 	},
 }
 
+
+GAMING_SPLIT_PRESETS = {
+	{
+		id = "spl_game_dl",
+		remarks = "游戏下载 CDN 直连",
+		enabled = "1",
+		rule_sets = { "geosite/category-games@cn" },
+		domains = {
+			"steamcontent.com",
+			"steamserver.net",
+			"dl.steam.clngaa.com",
+			"st.dl.eccdnx.com",
+			"st.dl.bscstorage.net",
+			"st.dl.pinyuncloud.com",
+			"cdn-ws.content.steamchina.com",
+			"cdn-qc.content.steamchina.com",
+			"cdn-ali.content.steamchina.com",
+			"steampipe.steamcontent.tnkjmec.com",
+			"alibaba.cdn.steampipe.steamcontent.com",
+			"assets1.xboxlive.cn",
+			"assets2.xboxlive.cn",
+			"dlassets.xboxlive.cn",
+			"gst.prod.dl.playstation.net",
+		},
+		ip_cidrs = {
+			"45.121.184.0/24",
+			"103.10.124.0/23",
+			"103.28.54.0/24",
+			"146.66.152.0/24",
+			"146.66.155.0/24",
+			"153.254.86.0/24",
+			"155.133.224.0/22",
+			"155.133.230.0/24",
+			"155.133.232.0/23",
+			"155.133.234.0/24",
+			"155.133.236.0/22",
+			"155.133.240.0/23",
+			"155.133.244.0/23",
+			"155.133.246.0/24",
+			"155.133.248.0/21",
+			"162.254.192.0/21",
+			"185.25.182.0/23",
+			"190.217.32.0/22",
+			"192.69.96.0/22",
+			"205.185.194.0/24",
+			"205.196.6.0/24",
+			"208.64.200.0/22",
+			"208.78.164.0/22",
+		},
+		node = "_direct",
+	},
+	{
+		id = "spl_game_proxy",
+		remarks = "游戏商店与联机",
+		enabled = "1",
+		rule_sets = {
+			"geosite/steam",
+			"geosite/epicgames",
+			"geosite/playstation",
+			"geosite/xbox",
+			"geosite/nintendo",
+			"geosite/ea",
+			"geosite/blizzard",
+		},
+		node = "_default",
+	},
+}
+
+function has_gaming_split_presets()
+	local has_dl, has_px = false, false
+	api.uci_foreach_c("simple_shunt_rule", function(r)
+		local id = r[".name"] or ""
+		local rmk = r.remarks or ""
+		if id == "spl_game_dl" or rmk == "游戏下载 CDN 直连" then has_dl = true end
+		if id == "spl_game_proxy" or rmk == "游戏商店与联机" then has_px = true end
+	end)
+	return has_dl and has_px
+end
+
 SINGLETON_ID = "simpleshunt"
 
 function is_simple_shunt(node)

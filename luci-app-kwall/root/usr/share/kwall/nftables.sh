@@ -51,6 +51,9 @@ NFTSET_BYPASS_IP6="kwl_bypass_ip6"
 NFTSET_WL_MAC="kwl_wl_mac"
 NFTSET_WL_IP="kwl_wl_ip"
 NFTSET_WL_IP6="kwl_wl_ip6"
+NFTSET_NOFAKE_MAC="kwl_nofake_mac"
+NFTSET_NOFAKE_IP="kwl_nofake_ip"
+NFTSET_NOFAKE_IP6="kwl_nofake_ip6"
 
 # ASCII code for KWL1.Use whatever,just not the same.
 # Keep the 0x00ff0000 field clear to avoid Tailscale connmark restoration.
@@ -245,6 +248,12 @@ setup_lan_acl_chains() {
 	gen_nftset $NFTSET_WL_IP6 ipv6_addr 0
 	nft "flush set $NFTABLE_NAME $NFTSET_WL_IP6" 2>/dev/null
 
+	gen_mac_nftset $NFTSET_NOFAKE_MAC
+	gen_nftset $NFTSET_NOFAKE_IP ipv4_addr 0
+	nft "flush set $NFTABLE_NAME $NFTSET_NOFAKE_IP" 2>/dev/null
+	gen_nftset $NFTSET_NOFAKE_IP6 ipv6_addr 0
+	nft "flush set $NFTABLE_NAME $NFTSET_NOFAKE_IP6" 2>/dev/null
+
 	nft "add chain $NFTABLE_NAME KWL_LAN_ACL_NAT"
 	nft "flush chain $NFTABLE_NAME KWL_LAN_ACL_NAT"
 	nft "add chain $NFTABLE_NAME KWL_LAN_ACL_MANGLE"
@@ -258,16 +267,19 @@ setup_lan_acl_chains() {
 	local lan_mode=$(config_n_get @global[0] lan_access_mode "default")
 	local bypass_macs="" bypass_ip4s="" bypass_ip6s=""
 	local wl_macs="" wl_ip4s="" wl_ip6s=""
+	local nf_macs="" nf_ip4s="" nf_ip6s=""
 	local has_b_mac=0 has_b_ip4=0 has_b_ip6=0
 	local has_w_mac=0 has_w_ip4=0 has_w_ip6=0
+	local has_nf_mac=0 has_nf_ip4=0 has_nf_ip6=0
 	local port_exempt_sids=""
 
-	local sid src pol en
+	local sid src pol en nf
 	for sid in $(uci -q show "${CONFIG}" | sed -n 's/^'"${CONFIG}"'\.\([^.=]*\)=lan_acl$/\1/p'); do
 		en=$(config_n_get "$sid" enabled "1")
 		[ "$en" = "1" ] || continue
 		src=$(config_n_get "$sid" source "")
 		pol=$(config_n_get "$sid" policy "bypass")
+		nf=$(config_n_get "$sid" no_fakeip "0")
 		[ -n "$src" ] || continue
 		local stype=""
 		if echo "$src" | grep -qE '^([A-Fa-f0-9]{2}:){5}[A-Fa-f0-9]{2}$'; then
@@ -293,6 +305,11 @@ setup_lan_acl_chains() {
 			elif [ "$stype" = "ip4" ]; then wl_ip4s="$wl_ip4s $src"; has_w_ip4=1
 			else wl_ip6s="$wl_ip6s $src"; has_w_ip6=1; fi
 		fi
+		if [ "$nf" = "1" ] && [ "$pol" != "bypass" ]; then
+			if [ "$stype" = "mac" ]; then nf_macs="$nf_macs $src"; has_nf_mac=1
+			elif [ "$stype" = "ip4" ]; then nf_ip4s="$nf_ip4s $src"; has_nf_ip4=1
+			else nf_ip6s="$nf_ip6s $src"; has_nf_ip6=1; fi
+		fi
 	done
 
 	[ "$has_b_mac" = "1" ] && printf '%s\n' $bypass_macs | insert_nftset $NFTSET_BYPASS_MAC
@@ -302,6 +319,10 @@ setup_lan_acl_chains() {
 	[ "$has_w_mac" = "1" ] && printf '%s\n' $wl_macs | insert_nftset $NFTSET_WL_MAC
 	[ "$has_w_ip4" = "1" ] && printf '%s\n' $wl_ip4s | insert_nftset $NFTSET_WL_IP
 	[ "$has_w_ip6" = "1" ] && printf '%s\n' $wl_ip6s | insert_nftset $NFTSET_WL_IP6
+
+	[ "$has_nf_mac" = "1" ] && printf '%s\n' $nf_macs | insert_nftset $NFTSET_NOFAKE_MAC
+	[ "$has_nf_ip4" = "1" ] && printf '%s\n' $nf_ip4s | insert_nftset $NFTSET_NOFAKE_IP
+	[ "$has_nf_ip6" = "1" ] && printf '%s\n' $nf_ip6s | insert_nftset $NFTSET_NOFAKE_IP6
 
 	# 1. Explicit kernel direct bypass sets always win first
 	if [ "$has_b_mac" = "1" ]; then
@@ -333,6 +354,14 @@ setup_lan_acl_chains() {
 		echolog "  - 设备访问控制：白名单代理模式已启用（未加白设备内核零穿透直通）"
 	elif [ "$has_b_mac" = "1" ] || [ "$has_b_ip4" = "1" ] || [ "$has_b_ip6" = "1" ]; then
 		echolog "  - 设备访问控制：已加载内核零穿透直通绕过集合"
+	fi
+
+	# 2b. Per-device FakeIP Exemption (redirect DNS 53 directly to Sing-Box realip-dns-in, bypassing FakeIP & dnsmasq FakeIP cache)
+	local realip_dns_port=$(get_cache_var "REALIP_DNS_PORT")
+	if [ -n "$realip_dns_port" ] && { [ "$has_nf_mac" = "1" ] || [ "$has_nf_ip4" = "1" ] || [ "$has_nf_ip6" = "1" ]; }; then
+		[ "$has_nf_mac" = "1" ] && nft "add rule $NFTABLE_NAME KWL_LAN_ACL_NAT ether saddr @$NFTSET_NOFAKE_MAC meta l4proto { tcp, udp } th dport 53 counter redirect to :${realip_dns_port}"
+		[ "$has_nf_ip4" = "1" ] && nft "add rule $NFTABLE_NAME KWL_LAN_ACL_NAT meta nfproto ipv4 ip saddr @$NFTSET_NOFAKE_IP meta l4proto { tcp, udp } th dport 53 counter redirect to :${realip_dns_port}"
+		[ "$has_nf_ip6" = "1" ] && nft "add rule $NFTABLE_NAME KWL_LAN_ACL_NAT meta nfproto ipv6 ip6 saddr @$NFTSET_NOFAKE_IP6 meta l4proto { tcp, udp } th dport 53 counter redirect to :${realip_dns_port}"
 	fi
 
 	# 3. Per-device Gaming / P2P High-Port Exemption (keep DNS 53 & FakeIP in KWall; bypass non-proxied ports)

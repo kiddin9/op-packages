@@ -5,6 +5,55 @@ local appname = map.config
 local is_js_luci = api.is_js_luci()
 local section_tag = is_js_luci and "div" or "fieldset"
 local global_enabled = map:get("@global[0]", "enabled") == "1"
+local cur_global_node = map:get("@global[0]", "node") or ""
+local is_shunt_active = (cur_global_node ~= "" and map:get(cur_global_node, "protocol") == "_shunt")
+local shunt_modal_state = {
+	is_shunt_active = is_shunt_active,
+	shunt_id = "simpleshunt",
+	default_node = "_direct",
+	default_label = translate("Direct Connection"),
+	slots = {},
+}
+pcall(function()
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	local sid = (is_shunt_active and cur_global_node) or (map:get("simpleshunt") and "simpleshunt") or nil
+	if sid then
+		shunt_modal_state.shunt_id = sid
+		local ssec = map:get(sid) or {}
+		local eff_def = simple_util.get_effective_default_node(ssec) or "_direct"
+		shunt_modal_state.default_node = eff_def
+		local function resolve_target_lbl(tid)
+			if not tid or tid == "" then return translate("Close (Not use)")
+			elseif tid == "_default" then return translate("Use default outbound node")
+			elseif tid == "_direct" then return translate("Direct Connection")
+			elseif tid == "_blackhole" then return translate("Blackhole (Block)")
+			elseif tid == "_ai_sticky" then return translate("AI Anti-Ban Sticky")
+			end
+			for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+				if dt.key == tid then return translate(dt.label) end
+			end
+			local nsec = map:get(tid)
+			if type(nsec) == "table" then
+				return nsec.remarks or api.get_node_remarks(nsec) or tid
+			end
+			return tid
+		end
+		shunt_modal_state.default_label = resolve_target_lbl(eff_def)
+		map:foreach("simple_shunt_rule", function(r)
+			local rid = r[".name"] or ""
+			if r.enabled ~= "0" and rid ~= "" and not rid:find("^spl_dev_") then
+				local rnode = r.node or "_default"
+				shunt_modal_state.slots[#shunt_modal_state.slots + 1] = {
+					id = rid,
+					remarks = r.remarks or rid,
+					node = rnode,
+					node_label = resolve_target_lbl(rnode),
+				}
+			end
+		end)
+	end
+end)
+local shunt_modal_json = api.jsonc.stringify(shunt_modal_state) or "{}"
 local need_sort = true
 if map then
 	if map._kw_sortable_loaded then
@@ -1768,25 +1817,160 @@ tr.pw-row-hidden {
 		}
 	};
 
+	window._pwShuntModalState = <%=shunt_modal_json%>;
+	function pwShowNodeToast(msg, isWarn) {
+		let el = document.getElementById("pw_nl_toast");
+		if (!el) {
+			el = document.createElement("div");
+			el.id = "pw_nl_toast";
+			el.style.cssText = "position:fixed;bottom:22px;right:22px;z-index:10050;padding:9px 15px;border-radius:9px;font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,0.22);transition:opacity 0.2s ease;pointer-events:none;";
+			document.body.appendChild(el);
+		}
+		el.style.background = isWarn ? "#d97706" : "#16a34a";
+		el.style.color = "#ffffff";
+		el.textContent = msg;
+		el.style.opacity = "1";
+		el.style.display = "block";
+		clearTimeout(window._pwNlToastTimer);
+		window._pwNlToastTimer = setTimeout(function() { el.style.opacity = "0"; setTimeout(function(){ el.style.display = "none"; }, 220); }, 3400);
+	}
+	function pwEscHtml(s) {
+		return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+			return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+		});
+	}
+
 	const set_node_div = {
 		section: '',
+		protocol: '',
+		node_name: '',
+		renderSlots() {
+			const st = window._pwShuntModalState || {};
+			const isShuntNodeSelf = (this.protocol === "_shunt");
+			const titleEl = document.getElementById("set_node_modal_title");
+			const shuntBox = document.getElementById("set_node_shunt_box");
+			const primaryGlobalFooter = document.getElementById("set_node_global_footer");
+			const secondaryGlobalWrap = document.getElementById("set_node_exit_shunt_wrap");
+			if (!shuntBox) return;
+
+			if (isShuntNodeSelf) {
+				if (titleEl) titleEl.textContent = "<%:Set as the main proxy node:%>";
+				shuntBox.style.display = "none";
+				if (primaryGlobalFooter) primaryGlobalFooter.style.display = "";
+				if (secondaryGlobalWrap) secondaryGlobalWrap.style.display = "none";
+				return;
+			}
+
+			const slots = Array.isArray(st.slots) ? st.slots : [];
+			const buildGridHtml = () => {
+				let h = '<div class="pw-set-slot-grid">';
+				const isCurDef = (st.default_node === this.section);
+				h += '<button type="button" class="pw-bare-btn pw-slot-pick-btn is-def' + (isCurDef ? ' is-current' : '') + '" data-scope="shunt_default" data-rid="" data-lbl="<%:Default Outbound%>" onclick="set_node_div.assignSlotBtn(this)">'
+					+ '<div class="pw-spb-top"><span>🛡 <%:Default Outbound%></span>' + (isCurDef ? '<span class="pw-spb-tag"><%:Current%></span>' : '') + '</div>'
+					+ '<div class="pw-spb-sub"><%:Current%>: ' + pwEscHtml(st.default_label || st.default_node || "-") + '</div>'
+					+ '</button>';
+				slots.forEach((sl) => {
+					const isCur = (sl.node === this.section);
+					h += '<button type="button" class="pw-bare-btn pw-slot-pick-btn' + (isCur ? ' is-current' : '') + '" data-scope="shunt_rule" data-rid="' + pwEscHtml(sl.id) + '" data-lbl="' + pwEscHtml(sl.remarks) + '" onclick="set_node_div.assignSlotBtn(this)">'
+						+ '<div class="pw-spb-top"><span>🔀 ' + pwEscHtml(sl.remarks) + '</span>' + (isCur ? '<span class="pw-spb-tag"><%:Current%></span>' : '') + '</div>'
+						+ '<div class="pw-spb-sub"><%:Current%>: ' + pwEscHtml(sl.node_label || sl.node || "-") + '</div>'
+						+ '</button>';
+				});
+				h += '</div>';
+				return h;
+			};
+
+			if (st.is_shunt_active) {
+				if (titleEl) titleEl.textContent = "<%:Assign node to Simple Shunt slot:%>";
+				shuntBox.innerHTML = '<div style="font-size:12px;opacity:0.78;margin-bottom:8px;"><%:Simple Shunt is active. Pick a shunt slot below for zero-interruption hot-switching without exiting shunt mode:%></div>' + buildGridHtml();
+				shuntBox.style.display = "block";
+				if (primaryGlobalFooter) primaryGlobalFooter.style.display = "none";
+				if (secondaryGlobalWrap) secondaryGlobalWrap.style.display = "flex";
+			} else {
+				if (titleEl) titleEl.textContent = "<%:Set as the main proxy node:%>";
+				if (primaryGlobalFooter) primaryGlobalFooter.style.display = "";
+				if (secondaryGlobalWrap) secondaryGlobalWrap.style.display = "none";
+				if (slots.length > 0) {
+					shuntBox.innerHTML = '<details class="pw-slot-fold"><summary><%:Or pre-assign to a Simple Shunt slot...%></summary><div style="margin-top:8px;">' + buildGridHtml() + '</div></details>';
+					shuntBox.style.display = "block";
+				} else {
+					shuntBox.style.display = "none";
+				}
+			}
+		},
 		open(cbi_id, protocol) {
 			this.section = cbi_id;
+			this.protocol = protocol || "";
 			if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
 			const wrap = document.getElementById("set_node_modal_mask");
 			if (wrap) wrap.classList.add("is-open");
-			const node_name = document.getElementById("cbid.<%=appname%>." + cbi_id + ".remarks").value;
+			const rmkEl = document.getElementById("cbid.<%=appname%>." + cbi_id + ".remarks");
+			const node_name = rmkEl ? rmkEl.value : cbi_id;
+			this.node_name = node_name;
 			document.getElementById("set_node_name").textContent = node_name;
 
 			const autoEnableWrap = document.getElementById("set_node_enable_wrap");
 			if (autoEnableWrap) {
 				autoEnableWrap.style.display = window._pwNodeListGlobalEnabled ? "none" : "";
 			}
+			this.renderSlots();
 		},
 		close() {
 			const wrap = document.getElementById("set_node_modal_mask");
 			if (wrap) wrap.classList.remove("is-open");
 			document.getElementById("set_node_name").textContent = "";
+		},
+		assignSlotBtn(btnEl) {
+			if (!btnEl) return;
+			this.assignSlot(btnEl.getAttribute('data-scope') || 'shunt_rule', btnEl.getAttribute('data-rid') || '', btnEl.getAttribute('data-lbl') || '', btnEl);
+		},
+		assignSlot(scope, ruleId, slotLabel, btnEl) {
+			const st = window._pwShuntModalState || {};
+			const enableChk = document.getElementById("set_node_enable_global");
+			const wantStartGlobal = (!window._pwNodeListGlobalEnabled && enableChk && enableChk.checked);
+			if (wantStartGlobal && st.is_shunt_active) {
+				const cfgOpt = (scope === "shunt_default") ? "default_node" : "node";
+				const secTarget = (scope === "shunt_default") ? (st.shunt_id || "simpleshunt") : ruleId;
+				ajax.abortAll();
+				window.location.href = '<%=api.url("set_node")%>?type=' + encodeURIComponent(secTarget) + '&config=' + encodeURIComponent(cfgOpt) + '&section=' + encodeURIComponent(this.section) + '&enable_global=1';
+				return;
+			}
+			if (btnEl) btnEl.disabled = true;
+			const fd = new FormData();
+			fd.append("scope", scope);
+			fd.append("target", this.section);
+			if (ruleId) fd.append("rule_id", ruleId);
+			fetch('<%=api.url("live_switch_outbound")%>', { method: "POST", body: fd })
+				.then((r) => r.json())
+				.then((res) => {
+					if (btnEl) btnEl.disabled = false;
+					if (!res || !res.ok) {
+						pwShowNodeToast((res && res.message) || "<%:Error%>", true);
+						return;
+					}
+					if (scope === "shunt_default") {
+						st.default_node = this.section;
+						st.default_label = this.node_name;
+					} else if (Array.isArray(st.slots)) {
+						st.slots.forEach((sl) => {
+							if (sl.id === ruleId) {
+								sl.node = this.section;
+								sl.node_label = this.node_name;
+							}
+						});
+					}
+					if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+						try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+					}
+					const pfx = (res.mode === "hot") ? "⚡ " : "↻ ";
+					pwShowNodeToast(pfx + slotLabel + " → " + this.node_name, false);
+					this.close();
+					if (typeof get_now_use_node === "function") get_now_use_node();
+				})
+				.catch(() => {
+					if (btnEl) btnEl.disabled = false;
+					pwShowNodeToast("<%:Network Error%>", true);
+				});
 		},
 		set(type, config) {
 			ajax.abortAll();
@@ -2435,9 +2619,23 @@ tr.pw-row-hidden {
 	</div>
 </div>
 
+<style>
+	#set_node_div.pw-set-node-card { width: min(520px, 94vw) !important; max-width: 520px !important; }
+	.pw-set-slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 7px; margin: 4px 0 8px; max-height: 46vh; overflow-y: auto; padding-right: 2px; }
+	.pw-slot-pick-btn { text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--pw-sub-border, rgba(127,127,127,0.28)); background: var(--pw-sub-surface, rgba(127,127,127,0.05)); color: inherit; cursor: pointer; transition: border-color 0.14s ease, background-color 0.14s ease; }
+	.pw-slot-pick-btn:hover { border-color: var(--pw-accent, #2563eb); background: color-mix(in srgb, var(--pw-accent, #2563eb) 9%, transparent); }
+	.pw-slot-pick-btn.is-def { border-color: rgba(37,99,235,0.38); }
+	.pw-slot-pick-btn.is-current { border-color: #16a34a; background: rgba(22,163,74,0.10); }
+	.pw-spb-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-weight: 700; font-size: 12.5px; }
+	.pw-spb-tag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(22,163,74,0.18); color: #15803d; }
+	html[data-darkmode="true"] .pw-spb-tag, html[data-pw-dark="1"] .pw-spb-tag { color: #4ade80; }
+	.pw-spb-sub { margin-top: 3px; font-size: 11px; opacity: 0.76; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.pw-slot-fold { margin-top: 10px; padding-top: 8px; border-top: 1px dashed rgba(127,127,127,0.25); font-size: 12px; }
+	.pw-slot-fold > summary { cursor: pointer; font-weight: 600; opacity: 0.85; user-select: none; }
+</style>
 <div id="set_node_modal_mask" class="pw-modal-mask" onclick="if(event.target===this)set_node_div.close();">
 	<div id="set_node_div" class="cbi-section pw-modal-card pw-set-node-card" role="dialog" aria-modal="true">
-		<h3><%:Set as the main proxy node:%></h3>
+		<h3 id="set_node_modal_title"><%:Set as the main proxy node:%></h3>
 		<div class="cbi-section-node pw-pad-node">
 			<div class="pw-set-node-target">
 				<span style="opacity:0.75;"><%:You choose node is:%></span>
@@ -2452,9 +2650,14 @@ tr.pw-row-hidden {
 					<label for="set_node_enable_global"><%:Also enable main switch & start KWall immediately%></label>
 				</span>
 			</div>
-			<div class="pw-modal-footer">
+			<div id="set_node_shunt_box" style="display:none;margin-bottom:8px;"></div>
+			<div id="set_node_global_footer" class="pw-modal-footer">
 				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="set_node_div.close()" value="<%:Close%>" />
 				<input class="btn cbi-button cbi-button-apply" type="button" onclick="set_node_div.set('@global[0]', 'node')" value="<%:OK%>" />
+			</div>
+			<div id="set_node_exit_shunt_wrap" class="pw-modal-footer" style="display:none;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.24);">
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="font-size:12px;" onclick="set_node_div.set('@global[0]', 'node')" title="<%:Switch global mode from Simple Shunt to this single node%>"><%:Exit Shunt & Set as Single Global Node%></button>
+				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="set_node_div.close()" value="<%:Close%>" />
 			</div>
 		</div>
 	</div>

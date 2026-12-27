@@ -980,7 +980,732 @@ end
 
 M.update_config = update_config
 M.update_rules = update_rules
+
+local function ipv4_to_u32(ip)
+	local a, b, c, d = tostring(ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+	a, b, c, d = tonumber(a), tonumber(b), tonumber(c), tonumber(d)
+	if not (a and b and c and d and a <= 255 and b <= 255 and c <= 255 and d <= 255) then return nil end
+	return ((a * 256 + b) * 256 + c) * 256 + d
+end
+
+local function ipv4_in_cidr(ip_u32, cidr)
+	if not ip_u32 then return false end
+	local net_s, pfx_s = tostring(cidr or ""):match("^([^/]+)/(%d+)$")
+	if not net_s then
+		local single = ipv4_to_u32(cidr)
+		return single ~= nil and single == ip_u32
+	end
+	local pfx = tonumber(pfx_s)
+	local net_u32 = ipv4_to_u32(net_s)
+	if not net_u32 or not pfx or pfx < 0 or pfx > 32 then return false end
+	if pfx == 0 then return true end
+	local step = 2 ^ (32 - pfx)
+	return math.floor(ip_u32 / step) == math.floor(net_u32 / step)
+end
+
+local function expand_ipv6_groups(ip6)
+	local s = tostring(ip6 or ""):lower():gsub("^%[", ""):gsub("%]$", "")
+	if s == "" or not s:find(":", 1, true) then return nil end
+	-- Handle IPv4-mapped tail if present
+	local v4_tail = s:match(":(%d+%.%d+%.%d+%.%d+)$")
+	if v4_tail then
+		local u = ipv4_to_u32(v4_tail)
+		if not u then return nil end
+		local hi = math.floor(u / 65536)
+		local lo = u % 65536
+		s = s:gsub(":%d+%.%d+%.%d+%.%d+$", string.format(":%x:%x", hi, lo))
+	end
+	local left, right = s:match("^(.-)::(.*)$")
+	local l_parts, r_parts = {}, {}
+	if left ~= nil then
+		for g in left:gmatch("[^:]+") do l_parts[#l_parts + 1] = tonumber(g, 16) or -1 end
+		for g in right:gmatch("[^:]+") do r_parts[#r_parts + 1] = tonumber(g, 16) or -1 end
+		local pad = 8 - (#l_parts + #r_parts)
+		if pad < 1 then return nil end
+		local out = {}
+		for _, v in ipairs(l_parts) do if v < 0 or v > 65535 then return nil end; out[#out + 1] = v end
+		for _ = 1, pad do out[#out + 1] = 0 end
+		for _, v in ipairs(r_parts) do if v < 0 or v > 65535 then return nil end; out[#out + 1] = v end
+		return (#out == 8) and out or nil
+	else
+		local out = {}
+		for g in s:gmatch("[^:]+") do
+			local v = tonumber(g, 16)
+			if not v or v < 0 or v > 65535 then return nil end
+			out[#out + 1] = v
+		end
+		return (#out == 8) and out or nil
+	end
+end
+
+local function ipv6_in_cidr(ip_grps, cidr)
+	if not ip_grps then return false end
+	local net_s, pfx_s = tostring(cidr or ""):match("^([^/]+)/(%d+)$")
+	local pfx = net_s and tonumber(pfx_s) or 128
+	local net_grps = expand_ipv6_groups(net_s or cidr)
+	if not net_grps or not pfx or pfx < 0 or pfx > 128 then return false end
+	local rem = pfx
+	for i = 1, 8 do
+		if rem <= 0 then return true end
+		if rem >= 16 then
+			if ip_grps[i] ~= net_grps[i] then return false end
+			rem = rem - 16
+		else
+			local step = 2 ^ (16 - rem)
+			return math.floor(ip_grps[i] / step) == math.floor(net_grps[i] / step)
+		end
+	end
+	return true
+end
+
+local function domain_matches_rule_token(q_dom, tok)
+	tok = api.trim(tostring(tok or ""))
+	if tok == "" or tok:sub(1, 1) == "#" or tok:find("^geosite[/:]") or tok:find("^rule%-set:") or tok:find("^rs:") then
+		return nil
+	end
+	local low = tok:lower()
+	if low:find("^full:") then
+		local d = api.trim(low:sub(6)):gsub("^%.+", "")
+		if q_dom == d then return "full:" .. d end
+	elseif low:find("^keyword:") then
+		local kw = api.trim(low:sub(9))
+		if kw ~= "" and q_dom:find(kw, 1, true) then return "keyword:" .. kw end
+	elseif low:find("^regexp:") then
+		return nil
+	else
+		local d = low:gsub("^domain:", ""):gsub("^%.+", "")
+		if q_dom == d or (q_dom:sub(-(#d + 1)) == ("." .. d)) then
+			return d
+		end
+	end
+	return nil
+end
+
+local function resolve_local_srs_file(ident)
+	local cat, name = tostring(ident or ""):match("^(geo[a-z]+)[/:](.+)$")
+	if not cat or not name then return nil, nil, nil end
+	local safe = name:gsub("[^%w%.%_%-!@]", "_")
+	local p1 = "/etc/kwall/rules_cache/" .. cat .. "_" .. safe .. ".srs"
+	if (fs.stat(p1, "size") or 0) > 0 then
+		return p1, cat, name
+	end
+	local p2 = "/usr/share/sing-box/" .. cat .. "-" .. safe .. ".srs"
+	if (fs.stat(p2, "size") or 0) > 0 then
+		return p2, cat, name
+	end
+	return nil, cat, name
+end
+
+local function fetch_srs_on_demand(ident)
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	local cat, name = tostring(ident or ""):match("^(geo[a-z]+)[/:](.+)$")
+	if not cat or not name or not name:match("^[%w!@%.%_%-]+$") then
+		return nil, "Invalid rule-set identifier"
+	end
+	local safe = name:gsub("[^%w%.%_%-!@]", "_")
+	fs.mkdirr("/etc/kwall/rules_cache")
+	local dst = "/etc/kwall/rules_cache/" .. cat .. "_" .. safe .. ".srs"
+	local tmp = dst .. ".tmp." .. tostring(os.time())
+	local urls = {}
+	local raw_gh = string.format("https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/%s/%s.srs", cat, name)
+	local jsd = string.format("https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/%s/%s.srs", cat, name)
+	local ghp = "https://gh-proxy.org/" .. raw_gh
+	if api.is_returnhome_mode() then
+		urls = { raw_gh, jsd, ghp }
+	else
+		urls = { jsd, ghp, raw_gh }
+	end
+	local socks_p = api.get_cache_var("GLOBAL_SOCKS_port")
+	for _, u in ipairs(urls) do
+		local cmd
+		if socks_p and socks_p ~= "" and u == raw_gh then
+			cmd = string.format("curl -fsSL --connect-timeout 6 --max-time 20 -x socks5h://127.0.0.1:%s %s -o %s >/dev/null 2>&1",
+				util.shellquote(socks_p), util.shellquote(u), util.shellquote(tmp))
+		else
+			cmd = string.format("curl -fsSL --connect-timeout 6 --max-time 20 %s -o %s >/dev/null 2>&1",
+				util.shellquote(u), util.shellquote(tmp))
+		end
+		if luci.sys.call(cmd) == 0 and (fs.stat(tmp, "size") or 0) > 16 then
+			os.rename(tmp, dst)
+			return dst, nil
+		end
+		pcall(fs.remove, tmp)
+	end
+	pcall(fs.remove, tmp)
+	local _ = simple_util
+	return nil, i18n.translate("Download failed across mirrors; check network or proxy status.")
+end
+
+local function srs_inspector()
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	local action = api.trim(http.formvalue("action") or "catalog")
+	local sb_bin = api.finded_com("sing-box")
+
+	local shunt_refs = {}
+	local shunt_rules_list = {}
+	uci_foreach("simple_shunt_rule", function(r)
+		local rid = r[".name"] or ""
+		if rid == "" or rid:find("^spl_dev_") then return end
+		local rmk = r.remarks or rid
+		local en = (r.enabled ~= "0")
+		shunt_rules_list[#shunt_rules_list + 1] = {
+			id = rid,
+			remarks = rmk,
+			enabled = en,
+			node = r.node or "_default",
+		}
+		for _, rs in ipairs(simple_util.to_array(r.rule_sets)) do
+			local k = api.trim(rs):gsub(":", "/"):lower()
+			shunt_refs[k] = shunt_refs[k] or {}
+			shunt_refs[k][#shunt_refs[k] + 1] = { id = rid, remarks = rmk, enabled = en }
+		end
+		for _, rsu in ipairs(simple_util.to_array(r.rule_set_urls)) do
+			local k = api.trim(rsu):gsub(":", "/"):lower()
+			shunt_refs[k] = shunt_refs[k] or {}
+			shunt_refs[k][#shunt_refs[k] + 1] = { id = rid, remarks = rmk, enabled = en }
+		end
+	end)
+
+	if action == "catalog" then
+		local cat_map = {}
+		local items = {}
+		for _, it in ipairs(simple_util.SIMPLE_RULE_SETS or {}) do
+			cat_map[it.key:lower()] = it
+			local fpath = resolve_local_srs_file(it.key)
+			local st = fpath and fs.stat(fpath) or nil
+			items[#items + 1] = {
+				key = it.key,
+				label = it.label,
+				group = i18n.translate(it.group),
+				cached = (st ~= nil and (st.size or 0) > 0),
+				size = st and st.size or 0,
+				refs = shunt_refs[it.key:lower()] or {},
+			}
+		end
+		-- Also discover any extra cached .srs files in /etc/kwall/rules_cache/
+		local cache_iter = fs.dir("/etc/kwall/rules_cache")
+		if type(cache_iter) == "function" then
+			for fn in cache_iter do
+				local cat, rest = fn:match("^(geo[a-z]+)_(.+)%.srs$")
+				if cat and rest then
+					local ident = cat .. "/" .. rest
+					if not cat_map[ident:lower()] then
+						local st = fs.stat("/etc/kwall/rules_cache/" .. fn)
+						if st and (st.size or 0) > 0 then
+							items[#items + 1] = {
+								key = ident,
+								label = ident .. " (Cached)",
+								group = i18n.translate("Custom Cached .srs"),
+								cached = true,
+								size = st.size,
+								refs = shunt_refs[ident:lower()] or {},
+							}
+						end
+					end
+				end
+			end
+		end
+		local stocks = {}
+		for _, sf in ipairs({
+			{ key = "stock:gfwlist", path = "/usr/share/kwall/rules/gfwlist", label = "GFW List (gfwlist)" },
+			{ key = "stock:chnlist", path = "/usr/share/kwall/rules/chnlist", label = "China Domains (chnlist)" },
+			{ key = "stock:chnroute", path = "/usr/share/kwall/rules/chnroute", label = "China IPv4 (chnroute)" },
+			{ key = "stock:chnroute6", path = "/usr/share/kwall/rules/chnroute6", label = "China IPv6 (chnroute6)" },
+		}) do
+			local st = fs.stat(sf.path)
+			if st and (st.size or 0) > 0 then
+				stocks[#stocks + 1] = { key = sf.key, label = sf.label, size = st.size }
+			end
+		end
+		http_write_json({
+			ok = true,
+			has_singbox = (sb_bin ~= nil),
+			items = items,
+			stocks = stocks,
+			shunt_rules = shunt_rules_list,
+		})
+		return
+	end
+
+	if action == "bind_rule" then
+		local rule_id = api.trim(http.formvalue("rule_id") or "")
+		local rs_key = api.trim(http.formvalue("rs_key") or ""):gsub(":", "/")
+		if not rule_id:match("^[%w_%-]+$") or not rs_key:match("^geo[a-z]+/[%w!@%.%_%-]+$") then
+			http_write_json({ ok = false, message = "Invalid parameters" })
+			return
+		end
+		local rsec = uci_get(rule_id)
+		if not rsec or rsec[".type"] ~= "simple_shunt_rule" then
+			http_write_json({ ok = false, message = "Shunt rule not found" })
+			return
+		end
+		local cur_list = simple_util.to_array(rsec.rule_sets)
+		for _, existing in ipairs(cur_list) do
+			if api.trim(existing):gsub(":", "/"):lower() == rs_key:lower() then
+				http_write_json({ ok = true, already = true, message = i18n.translate("Already included in this shunt rule.") })
+				return
+			end
+		end
+		cur_list[#cur_list + 1] = rs_key
+		uci_set(rule_id, "rule_sets", cur_list)
+		uci_save(true)
+		if uci_get("@global[0]", "enabled") == "1" then
+			luci.sys.call("(/etc/init.d/kwall reload) </dev/null >/dev/null 2>&1 &")
+		end
+		http_write_json({
+			ok = true,
+			message = string.format("%s → [%s]", rs_key, rsec.remarks or rule_id),
+		})
+		return
+	end
+
+	if action == "extract" then
+		local target = api.trim(http.formvalue("target") or ""):gsub("^geosite:", "geosite/"):gsub("^geoip:", "geoip/")
+		local kw = api.trim(http.formvalue("filter") or ""):lower()
+		local allow_dl = (http.formvalue("download") == "1")
+		local limit = 500
+		local entries = {}
+		local total_cnt, matched_cnt = 0, 0
+		local type_counts = { domain = 0, domain_suffix = 0, domain_keyword = 0, domain_regex = 0, ip_cidr = 0 }
+
+		if target:find("^stock:") then
+			local sname = target:sub(7)
+			local allowed_stock = { gfwlist = true, chnlist = true, chnroute = true, chnroute6 = true }
+			if not allowed_stock[sname] then
+				http_write_json({ ok = false, message = "Unknown stock list" })
+				return
+			end
+			local fpath = "/usr/share/kwall/rules/" .. sname
+			local fh = io.open(fpath, "r")
+			if not fh then
+				http_write_json({ ok = false, message = "Rule file missing" })
+				return
+			end
+			local is_ip_file = (sname == "chnroute" or sname == "chnroute6")
+			for line in fh:lines() do
+				local s = api.trim(line)
+				if s ~= "" and s:sub(1, 1) ~= "#" then
+					total_cnt = total_cnt + 1
+					if is_ip_file then type_counts.ip_cidr = type_counts.ip_cidr + 1 else type_counts.domain_suffix = type_counts.domain_suffix + 1 end
+					if kw == "" or s:lower():find(kw, 1, true) then
+						matched_cnt = matched_cnt + 1
+						if #entries < limit then
+							entries[#entries + 1] = (is_ip_file and "ip_cidr: " or "domain_suffix: ") .. s
+						end
+					end
+				end
+			end
+			fh:close()
+			http_write_json({
+				ok = true,
+				target = target,
+				total = total_cnt,
+				matched = matched_cnt,
+				truncated = (matched_cnt > #entries),
+				type_counts = type_counts,
+				entries = entries,
+				refs = {},
+			})
+			return
+		end
+
+		if not sb_bin then
+			http_write_json({ ok = false, message = i18n.translate("Sing-Box binary not found; cannot decompile .srs rule-sets.") })
+			return
+		end
+
+		local srs_path, cat, name = resolve_local_srs_file(target)
+		if not srs_path then
+			if allow_dl and cat and name then
+				local dl_path, dl_err = fetch_srs_on_demand(cat .. "/" .. name)
+				if not dl_path then
+					http_write_json({ ok = false, need_download = true, message = dl_err })
+					return
+				end
+				srs_path = dl_path
+			else
+				http_write_json({
+					ok = false,
+					need_download = (cat ~= nil and name ~= nil),
+					message = i18n.translate("Rule-set .srs is not cached locally yet. Click 'Fetch & Inspect' to download and decompile it."),
+				})
+				return
+			end
+		end
+
+		local tmp_json = api.TMP_PATH .. "/srs_inspect_" .. tostring(nixio.getpid()) .. ".json"
+		local rc = luci.sys.call(string.format("%s rule-set decompile %s -o %s >/dev/null 2>&1",
+			util.shellquote(sb_bin), util.shellquote(srs_path), util.shellquote(tmp_json)))
+		if rc ~= 0 or not fs.access(tmp_json) then
+			pcall(fs.remove, tmp_json)
+			http_write_json({ ok = false, message = i18n.translate("Failed to decompile .srs file.") })
+			return
+		end
+
+		local jsize = fs.stat(tmp_json, "size") or 0
+		if jsize > 0 and jsize <= 2200000 then
+			local parsed = jsonParse(fs.readfile(tmp_json) or "")
+			pcall(fs.remove, tmp_json)
+			if parsed and type(parsed.rules) == "table" then
+				for _, rl in ipairs(parsed.rules) do
+					for _, k in ipairs({ "domain", "domain_suffix", "domain_keyword", "domain_regex", "ip_cidr" }) do
+						local arr = rl[k]
+						if type(arr) == "string" then arr = { arr } end
+						if type(arr) == "table" then
+							for _, v in ipairs(arr) do
+								local sv = tostring(v)
+								total_cnt = total_cnt + 1
+								type_counts[k] = (type_counts[k] or 0) + 1
+								if kw == "" or sv:lower():find(kw, 1, true) then
+									matched_cnt = matched_cnt + 1
+									if #entries < limit then
+										entries[#entries + 1] = k .. ": " .. sv
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		else
+			-- Low-memory streaming line parser for multi-MB rule-sets (e.g. geosite-cn)
+			local cur_key = "domain_suffix"
+			local fh = io.open(tmp_json, "r")
+			if fh then
+				for line in fh:lines() do
+					local k_hdr = line:match('"([%w_]+)"%s*:%s*%[')
+					if k_hdr and type_counts[k_hdr] ~= nil then
+						cur_key = k_hdr
+					else
+						local val = line:match('^%s*"([^"]+)"%s*,?%s*$')
+						if val and cur_key then
+							total_cnt = total_cnt + 1
+							type_counts[cur_key] = (type_counts[cur_key] or 0) + 1
+							if kw == "" or val:lower():find(kw, 1, true) then
+								matched_cnt = matched_cnt + 1
+								if #entries < limit then
+									entries[#entries + 1] = cur_key .. ": " .. val
+								end
+							end
+						end
+					end
+				end
+				fh:close()
+			end
+			pcall(fs.remove, tmp_json)
+		end
+
+		local norm_ident = (cat and name) and (cat .. "/" .. name):lower() or target:lower()
+		http_write_json({
+			ok = true,
+			target = (cat and name) and (cat .. "/" .. name) or target,
+			total = total_cnt,
+			matched = matched_cnt,
+			truncated = (matched_cnt > #entries),
+			type_counts = type_counts,
+			entries = entries,
+			refs = shunt_refs[norm_ident] or {},
+		})
+		return
+	end
+
+	if action == "lookup" then
+		local raw_q = api.trim(http.formvalue("value") or "")
+		if raw_q == "" then
+			http_write_json({ ok = false, message = i18n.translate("Please enter a domain or IP address.") })
+			return
+		end
+		-- Strip URL scheme/path if user pasted https://foo.bar/baz
+		if raw_q:find("^%a[%w%+%-%.]*://") then
+			raw_q = raw_q:gsub("^%a[%w%+%-%.]*://", ""):gsub("[/%?#].*$", "")
+		end
+		local is_v4 = api.datatypes.ip4addr(raw_q)
+		local is_v6 = (not is_v4) and api.datatypes.ip6addr(raw_q)
+		if not is_v4 and not is_v6 and raw_q:find(":%d+$") then
+			local stripped = raw_q:gsub(":%d+$", "")
+			if api.datatypes.ip4addr(stripped) then
+				raw_q = stripped; is_v4 = true
+			elseif api.datatypes.hostname(stripped) then
+				raw_q = stripped
+			end
+		end
+		local q_dom = (not is_v4 and not is_v6) and raw_q:lower():gsub("^%.+", ""):gsub("%.$", "") or nil
+		local q_v4_u32 = is_v4 and ipv4_to_u32(raw_q) or nil
+		local q_v6_grps = is_v6 and expand_ipv6_groups(raw_q) or nil
+
+		if q_dom and not api.datatypes.hostname(q_dom) then
+			http_write_json({ ok = false, message = i18n.translate("Not a valid domain name or IP address.") })
+			return
+		end
+
+		local hits_custom = {}
+		local hits_shunt = {}
+		local hits_stock = {}
+		local hits_srs = {}
+
+		-- 1. Check User Custom & Built-In Baseline Lists
+		local function check_ip_token(tok)
+			tok = api.trim(tostring(tok or ""))
+			if tok == "" or tok:sub(1, 1) == "#" then return nil end
+			if is_v4 and not tok:find(":", 1, true) and ipv4_in_cidr(q_v4_u32, tok) then return tok end
+			if is_v6 and tok:find(":", 1, true) and ipv6_in_cidr(q_v6_grps, tok) then return tok end
+			return nil
+		end
+
+		if simple_util.ensure_user_rule_files_migrated then
+			simple_util.ensure_user_rule_files_migrated(false)
+		end
+		local function read_user_lines(fname)
+			local out = {}
+			local fp = "/etc/" .. c_config .. "/rules/" .. fname
+			if fs.access(fp) then
+				for ln in (fs.readfile(fp) or ""):gmatch("[^\r\n]+") do
+					local s = api.trim(ln:gsub("#.*$", ""))
+					if s ~= "" then out[#out + 1] = s end
+				end
+			end
+			return out
+		end
+		local function flatten_builtin_tokens(bkey)
+			local out = {}
+			for _, entry in ipairs((simple_util.BUILTIN_CUSTOM_RULES and simple_util.BUILTIN_CUSTOM_RULES[bkey]) or {}) do
+				if type(entry) == "table" and type(entry.items) == "table" then
+					for _, it in ipairs(entry.items) do out[#out + 1] = it end
+				elseif type(entry) == "string" then
+					out[#out + 1] = entry
+				end
+			end
+			return out
+		end
+		if q_dom then
+			for _, grp in ipairs({
+				{ list = read_user_lines("block_host"), label = i18n.translate("Custom Block Domains"), tone = "red" },
+				{ list = read_user_lines("direct_host"), label = i18n.translate("User Direct Domains"), tone = "green" },
+				{ list = read_user_lines("proxy_host"), label = i18n.translate("User Proxy Domains"), tone = "blue" },
+				{ list = flatten_builtin_tokens("direct_host"), label = i18n.translate("Built-in Direct Baseline"), tone = "green" },
+				{ list = flatten_builtin_tokens("proxy_host"), label = i18n.translate("Built-in Proxy Baseline"), tone = "blue" },
+			}) do
+				for _, tok in ipairs(grp.list or {}) do
+					local m = domain_matches_rule_token(q_dom, tok)
+					if m then
+						hits_custom[#hits_custom + 1] = { source = grp.label, matched = m, tone = grp.tone }
+						break
+					end
+				end
+			end
+		else
+			for _, grp in ipairs({
+				{ list = read_user_lines("block_ip"), label = i18n.translate("Custom Block IPs"), tone = "red" },
+				{ list = read_user_lines("direct_ip"), label = i18n.translate("User Direct IPs"), tone = "green" },
+				{ list = read_user_lines("proxy_ip"), label = i18n.translate("User Proxy IPs"), tone = "blue" },
+				{ list = flatten_builtin_tokens("direct_ip"), label = i18n.translate("Built-in Direct IP Baseline"), tone = "green" },
+				{ list = flatten_builtin_tokens("proxy_ip"), label = i18n.translate("Built-in Proxy IP Baseline"), tone = "blue" },
+			}) do
+				for _, tok in ipairs(grp.list or {}) do
+					local m = check_ip_token(tok)
+					if m then
+						hits_custom[#hits_custom + 1] = { source = grp.label, matched = m, tone = grp.tone }
+						break
+					end
+				end
+			end
+		end
+
+		-- 2. Check Simple Shunt inline custom domains / IPs
+		uci_foreach("simple_shunt_rule", function(r)
+			local rid = r[".name"] or ""
+			if rid == "" then return end
+			local rmk = r.remarks or rid
+			if q_dom then
+				for _, line in ipairs(simple_util.to_array(r.domains)) do
+					local m = domain_matches_rule_token(q_dom, line)
+					if m then
+						hits_shunt[#hits_shunt + 1] = { id = rid, remarks = rmk, enabled = (r.enabled ~= "0"), matched = m }
+						break
+					end
+				end
+			else
+				for _, line in ipairs(simple_util.to_array(r.ip_cidrs)) do
+					local m = check_ip_token(line)
+					if m then
+						hits_shunt[#hits_shunt + 1] = { id = rid, remarks = rmk, enabled = (r.enabled ~= "0"), matched = m }
+						break
+					end
+				end
+			end
+		end)
+
+		-- 3. Check Stock Rule Files (gfwlist / chnlist / chnroute / chnroute6)
+		if q_dom then
+			for _, sf in ipairs({
+				{ name = "chnlist", label = "chnlist", tone = "green" },
+				{ name = "gfwlist", label = "gfwlist", tone = "blue" },
+			}) do
+				local fh = io.open("/usr/share/kwall/rules/" .. sf.name, "r")
+				if fh then
+					for line in fh:lines() do
+						local m = domain_matches_rule_token(q_dom, line)
+						if m then
+							hits_stock[#hits_stock + 1] = { source = sf.label, matched = m, tone = sf.tone }
+							break
+						end
+					end
+					fh:close()
+				end
+			end
+		else
+			local sfile = is_v4 and "chnroute" or "chnroute6"
+			local fh = io.open("/usr/share/kwall/rules/" .. sfile, "r")
+			if fh then
+				for line in fh:lines() do
+					local m = check_ip_token(line)
+					if m then
+						hits_stock[#hits_stock + 1] = { source = sfile, matched = m, tone = "green" }
+						break
+					end
+				end
+				fh:close()
+			end
+		end
+
+		-- 4. Sequential low-memory scan across locally cached .srs files
+		local scanned_srs = 0
+		if sb_bin then
+			local want_cat = q_dom and "geosite" or "geoip"
+			local seen_ident = {}
+			local candidate_files = {}
+			for _, dir_info in ipairs({
+				{ dir = "/etc/kwall/rules_cache", sep = "_" },
+				{ dir = "/usr/share/sing-box", sep = "-" },
+			}) do
+				local diter = fs.dir(dir_info.dir)
+				if type(diter) == "function" then
+					for fn in diter do
+						local pfx = want_cat .. dir_info.sep
+						if fn:sub(1, #pfx) == pfx and fn:sub(-4) == ".srs" then
+							local rname = fn:sub(#pfx + 1, -5)
+							local ident = want_cat .. "/" .. rname
+							if not seen_ident[ident:lower()] then
+								local full_p = dir_info.dir .. "/" .. fn
+								local sz = fs.stat(full_p, "size") or 0
+								if sz > 0 then
+									seen_ident[ident:lower()] = true
+									candidate_files[#candidate_files + 1] = { ident = ident, path = full_p }
+								end
+							end
+						end
+					end
+				end
+			end
+
+			local tmp_json = api.TMP_PATH .. "/srs_lkp_" .. tostring(nixio.getpid()) .. ".json"
+			for _, cf in ipairs(candidate_files) do
+				local rc = luci.sys.call(string.format("%s rule-set decompile %s -o %s >/dev/null 2>&1",
+					util.shellquote(sb_bin), util.shellquote(cf.path), util.shellquote(tmp_json)))
+				if rc == 0 and fs.access(tmp_json) then
+					scanned_srs = scanned_srs + 1
+					local matched_expr = nil
+					local jsize = fs.stat(tmp_json, "size") or 0
+					if jsize > 0 and jsize <= 1800000 then
+						local parsed = jsonParse(fs.readfile(tmp_json) or "")
+						if parsed and type(parsed.rules) == "table" then
+							for _, rl in ipairs(parsed.rules) do
+								if q_dom then
+									for _, d in ipairs(type(rl.domain) == "table" and rl.domain or (rl.domain and { rl.domain } or {})) do
+										if q_dom == tostring(d):lower() then matched_expr = "domain: " .. d; break end
+									end
+									if not matched_expr then
+										for _, ds in ipairs(type(rl.domain_suffix) == "table" and rl.domain_suffix or (rl.domain_suffix and { rl.domain_suffix } or {})) do
+											local clean_s = tostring(ds):lower():gsub("^%.+", "")
+											if q_dom == clean_s or q_dom:sub(-(#clean_s + 1)) == ("." .. clean_s) then
+												matched_expr = "domain_suffix: " .. ds; break
+											end
+										end
+									end
+									if not matched_expr then
+										for _, dk in ipairs(type(rl.domain_keyword) == "table" and rl.domain_keyword or (rl.domain_keyword and { rl.domain_keyword } or {})) do
+											local kw_s = tostring(dk):lower()
+											if kw_s ~= "" and q_dom:find(kw_s, 1, true) then
+												matched_expr = "domain_keyword: " .. dk; break
+											end
+										end
+									end
+								else
+									for _, cidr in ipairs(type(rl.ip_cidr) == "table" and rl.ip_cidr or (rl.ip_cidr and { rl.ip_cidr } or {})) do
+										if check_ip_token(cidr) then
+											matched_expr = "ip_cidr: " .. cidr; break
+										end
+									end
+								end
+								if matched_expr then break end
+							end
+						end
+					else
+						-- Streaming line scan for oversized .srs (zero DOM allocation)
+						local cur_key = "domain_suffix"
+						local fh = io.open(tmp_json, "r")
+						if fh then
+							for line in fh:lines() do
+								local k_hdr = line:match('"([%w_]+)"%s*:%s*%[')
+								if k_hdr then
+									cur_key = k_hdr
+								else
+									local val = line:match('^%s*"([^"]+)"%s*,?%s*$')
+									if val then
+										if q_dom then
+											local lv = val:lower()
+											if cur_key == "domain" and q_dom == lv then
+												matched_expr = "domain: " .. val; break
+											elseif cur_key == "domain_suffix" then
+												local cs = lv:gsub("^%.+", "")
+												if q_dom == cs or q_dom:sub(-(#cs + 1)) == ("." .. cs) then
+													matched_expr = "domain_suffix: " .. val; break
+												end
+											elseif cur_key == "domain_keyword" and lv ~= "" and q_dom:find(lv, 1, true) then
+												matched_expr = "domain_keyword: " .. val; break
+											end
+										elseif cur_key == "ip_cidr" and check_ip_token(val) then
+											matched_expr = "ip_cidr: " .. val; break
+										end
+									end
+								end
+							end
+							fh:close()
+						end
+					end
+					pcall(fs.remove, tmp_json)
+					if matched_expr then
+						hits_srs[#hits_srs + 1] = {
+							key = cf.ident,
+							matched = matched_expr,
+							refs = shunt_refs[cf.ident:lower()] or {},
+						}
+					end
+				else
+					pcall(fs.remove, tmp_json)
+				end
+			end
+		end
+
+		http_write_json({
+			ok = true,
+			query = q_dom or raw_q,
+			query_type = q_dom and "domain" or (is_v4 and "ipv4" or "ipv6"),
+			scanned_srs = scanned_srs,
+			hits_custom = hits_custom,
+			hits_shunt = hits_shunt,
+			hits_stock = hits_stock,
+			hits_srs = hits_srs,
+			shunt_rules = shunt_rules_list,
+		})
+		return
+	end
+
+	http_write_json({ ok = false, message = "Unknown action" })
+end
+
 M.rule_update_status = rule_update_status
+M.srs_inspector = srs_inspector
 M.rollback_rules = rollback_rules
 M.server_update_config = server_update_config
 M.server_status = server_status

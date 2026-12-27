@@ -221,7 +221,7 @@ resolve_effective_dot_doq() {
 
 run_singbox() {
 	local flag type node redir_port tcp_proxy_way socks_address socks_port socks_username socks_password http_address http_port http_username http_password
-	local dns_listen_port direct_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
+	local dns_listen_port direct_dns_listen_port realip_dns_listen_port direct_dns_query_strategy direct_dns_port direct_dns_udp_server direct_dns_tcp_server direct_dns_doh direct_dns_http3 bootstrap_dns_server remote_dns_protocol remote_dns_udp_server remote_dns_tcp_server remote_dns_doh remote_dns_client_ip remote_fakedns remote_dns_query_strategy remote_rewrite_ttl dns_cache dns_socks_address dns_socks_port
 	local loglevel log_file config_file server_host server_port no_run use_direct_list use_proxy_list use_block_list use_gfw_list chn_list tcp_proxy_drop_ports udp_proxy_drop_ports run_in_global tun_mode
 	eval_set_val "$@"
 	if [ -z "$SINGBOX_BIN" ]; then
@@ -280,6 +280,7 @@ run_singbox() {
 	}
 	[ -n "$dns_listen_port" ] && json_add_string "dns_listen_port" "${dns_listen_port}"
 	[ -n "$direct_dns_listen_port" ] && json_add_string "direct_dns_listen_port" "${direct_dns_listen_port}"
+	[ -n "$realip_dns_listen_port" ] && json_add_string "realip_dns_listen_port" "${realip_dns_listen_port}"
 	[ -n "$dns_cache" ] && json_add_string "dns_cache" "${dns_cache}"
 
 	if [ -n "$direct_dns_doh" ]; then
@@ -792,6 +793,14 @@ start_global() {
 				resolve_dns_log="${resolve_dns_log} + FakeDNS"
 				USE_FAKEDNS=1
 			}
+			if [ "$USE_FAKEDNS" = "1" ]; then
+				REALIP_DNS_PORT=$(get_new_port "$NEXT_DNS_LISTEN_PORT" tcp,udp)
+				if [ -n "$REALIP_DNS_PORT" ]; then
+					_args="${_args} realip_dns_listen_port=${REALIP_DNS_PORT}"
+					set_cache_var "REALIP_DNS_PORT" "${REALIP_DNS_PORT}"
+					NEXT_DNS_LISTEN_PORT=$(expr $REALIP_DNS_PORT + 1)
+				fi
+			fi
 			_args="${_args} remote_rewrite_ttl=$(config_n_get @global[0] remote_rewrite_ttl)"
 		}
 		_args="${_args} use_direct_list=$USE_DIRECT_LIST use_proxy_list=$USE_PROXY_LIST use_block_list=$USE_BLOCK_LIST use_gfw_list=$USE_GFW_LIST chn_list=$CHN_LIST"

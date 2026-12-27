@@ -94,7 +94,66 @@ local function init_simple_shunt_presets()
 	local from = http.formvalue("from") or ""
 	local src = http.formvalue("src") or ""
 
-	if mode == "replace_scenario" then
+	if mode == "add_gaming_split" then
+		simple_util.ensure_singleton_shunt()
+		local existing_by_rmk = {}
+		local order_ids = {}
+		uci_foreach("simple_shunt_rule", function(r)
+			order_ids[#order_ids + 1] = r[".name"]
+			if r.remarks and r.remarks ~= "" then
+				existing_by_rmk[r.remarks] = r[".name"]
+			end
+		end)
+		local created_ids = {}
+		for _, p in ipairs(simple_util.GAMING_SPLIT_PRESETS or {}) do
+			local uid = (uci_get(p.id) and uci_get(p.id)[".type"] == "simple_shunt_rule" and p.id) or existing_by_rmk[p.remarks]
+			if not uid then
+				uid = (not uci_get(p.id)) and p.id or ("spl_" .. api.gen_random_char(6))
+				uci:section(c_config, "simple_shunt_rule", uid)
+				created_ids[#created_ids + 1] = uid
+			end
+			uci_set(uid, "enabled", "1")
+			uci_set(uid, "remarks", p.remarks)
+			uci_set(uid, "node", p.node or "_default")
+			if p.rule_sets then uci_set(uid, "rule_sets", p.rule_sets) end
+			if p.domains then uci_set(uid, "domains", p.domains) end
+			if p.ip_cidrs then uci_set(uid, "ip_cidrs", p.ip_cidrs) end
+		end
+		-- Ensure spl_game_dl is positioned immediately after spl_direct (and strictly above spl_game_proxy & spl_proxy)
+		if #created_ids > 0 then
+			local new_order = {}
+			local inserted = false
+			local skip = {}
+			for _, p in ipairs(simple_util.GAMING_SPLIT_PRESETS or {}) do
+				local id = (uci_get(p.id) and p.id) or existing_by_rmk[p.remarks]
+				if id then skip[id] = true end
+			end
+			local dl_id = (uci_get("spl_game_dl") and "spl_game_dl") or existing_by_rmk["游戏下载 CDN 直连"]
+			local px_id = (uci_get("spl_game_proxy") and "spl_game_proxy") or existing_by_rmk["游戏商店与联机"]
+			for _, oid in ipairs(order_ids) do
+				if not skip[oid] then
+					if not inserted and oid == "spl_proxy" then
+						if dl_id then new_order[#new_order + 1] = dl_id end
+						if px_id then new_order[#new_order + 1] = px_id end
+						inserted = true
+					end
+					new_order[#new_order + 1] = oid
+					if not inserted and oid == "spl_direct" then
+						if dl_id then new_order[#new_order + 1] = dl_id end
+						if px_id then new_order[#new_order + 1] = px_id end
+						inserted = true
+					end
+				end
+			end
+			if not inserted then
+				if dl_id then new_order[#new_order + 1] = dl_id end
+				if px_id then new_order[#new_order + 1] = px_id end
+			end
+			for idx, oid in ipairs(new_order) do
+				pcall(function() uci:reorder(c_config, oid, idx - 1) end)
+			end
+		end
+	elseif mode == "replace_scenario" then
 		simple_util.sync_presets_for_scenario(api.is_returnhome_mode() and "returnhome" or "outbound", true)
 	else
 		local presets = (mode == "missing") and simple_util.get_missing_default_presets() or simple_util.get_active_scenario_presets()
@@ -723,6 +782,8 @@ local function lan_devices_list()
 		end)
 	end
 
+	local fakedns_enabled = (uci_get("@global[0]", "remote_fakedns") == "1")
+		or ((g_node ~= "" and uci_get(g_node, "protocol") == "_shunt") and (uci_get(g_node, "fakedns") == "1"))
 	local kernel_by_src = {}
 	uci_foreach("lan_acl", function(a)
 		if a.enabled ~= "0" and a.source and a.source ~= "" then
@@ -733,6 +794,7 @@ local function lan_devices_list()
 				policy = a.policy or "bypass",
 				tcp_ports = a.tcp_ports or "80,443",
 				udp_ports = a.udp_ports or "disable",
+				no_fakeip = (a.no_fakeip == "1"),
 			}
 		end
 	end)
@@ -835,6 +897,7 @@ local function lan_devices_list()
 			kernel_policy = kpol,
 			tcp_ports = krule and krule.tcp_ports or "80,443",
 			udp_ports = krule and krule.udp_ports or "disable",
+			no_fakeip = (krule and krule.no_fakeip) and true or false,
 			shunt_dev_id = srule and srule.id or nil,
 			shunt_node = snode,
 			shunt_node_label = slabel,
@@ -872,6 +935,7 @@ local function lan_devices_list()
 		has_shunt_core = has_shunt_core,
 		is_shunt_active = is_shunt_active,
 		global_enabled = global_enabled,
+		fakedns_enabled = fakedns_enabled,
 		devices = out_devices,
 		node_options = node_options,
 	})
@@ -920,6 +984,20 @@ local function lan_device_save()
 		if remarks == "" and live_dev.name and live_dev.name ~= "" then remarks = live_dev.name end
 	end
 
+	local prev_no_fakeip = false
+	local prev_kpol = nil
+	local prev_tp, prev_up = "80,443", "disable"
+	uci_foreach("lan_acl", function(a)
+		if a.source and alias_low[a.source:lower()] and a.enabled ~= "0" then
+			if a.no_fakeip == "1" then prev_no_fakeip = true end
+			if a.policy and a.policy ~= "" and a.policy ~= "none" then
+				prev_kpol = a.policy
+				prev_tp = a.tcp_ports or prev_tp
+				prev_up = a.udp_ports or prev_up
+			end
+		end
+	end)
+
 	local function clear_existing_kernel_entries()
 		local removed = false
 		uci_foreach("lan_acl", function(a)
@@ -929,6 +1007,18 @@ local function lan_device_save()
 			end
 		end)
 		return removed
+	end
+
+	local function apply_preserved_nofake(target_pol)
+		if not prev_no_fakeip or target_pol == "bypass" then return end
+		if not uci_get(kid) then
+			uci:section(c_config, "lan_acl", kid)
+			uci_set(kid, "enabled", "1")
+			uci_set(kid, "source", norm_src)
+			uci_set(kid, "policy", "none")
+			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
+		end
+		uci_set(kid, "no_fakeip", "1")
 	end
 
 	local function clear_existing_shunt_dev_entries()
@@ -949,8 +1039,42 @@ local function lan_device_save()
 	local summary = ""
 	local disp = (remarks ~= "" and remarks) or norm_src
 
-	if policy == "default" then
+	local req_action = api.trim(http.formvalue("action") or "")
+	if req_action == "toggle_nofakeip" then
+		local want_nf = (http.formvalue("no_fakeip") == "1")
 		clear_existing_kernel_entries()
+		local eff_pol = prev_kpol or "none"
+		if eff_pol ~= "none" or want_nf then
+			uci:section(c_config, "lan_acl", kid)
+			uci_set(kid, "enabled", "1")
+			uci_set(kid, "source", norm_src)
+			uci_set(kid, "policy", eff_pol)
+			if eff_pol == "port_exempt" then
+				uci_set(kid, "tcp_ports", prev_tp)
+				uci_set(kid, "udp_ports", prev_up)
+			end
+			if want_nf and eff_pol ~= "bypass" then
+				uci_set(kid, "no_fakeip", "1")
+			end
+			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
+		end
+		local rem = persist_uci_without_procd_reload()
+		local hot_k = hot_reload_kernel_lan_acl(true)
+		http_write_json({
+			ok = true,
+			hot = hot_k,
+			reloaded = false,
+			reload_mode = hot_k and "hot_kernel" or "saved",
+			uci_changes_count = rem,
+			summary = disp .. " → " .. (want_nf and i18n.translate("FakeIP Disabled (Force Real DNS)") or i18n.translate("FakeIP Restored")),
+		})
+		return
+	end
+
+	if policy == "default" then
+		if http.formvalue("clear_all") == "1" then prev_no_fakeip = false end
+		clear_existing_kernel_entries()
+		if lan_mode ~= "whitelist" then apply_preserved_nofake("none") end
 		shunt_changed = clear_existing_shunt_dev_entries()
 		summary = disp .. " → " .. ((lan_mode == "whitelist") and i18n.translate("Removed from Whitelist (Kernel Direct)") or i18n.translate("Follow Global / Default Shunt"))
 	elseif policy == "kernel_bypass" then
@@ -970,6 +1094,7 @@ local function lan_device_save()
 		uci_set(kid, "source", norm_src)
 		uci_set(kid, "policy", "whitelist")
 		if remarks ~= "" then uci_set(kid, "remarks", remarks) end
+		apply_preserved_nofake("whitelist")
 		summary = disp .. " → " .. i18n.translate("Whitelisted (Follow Default Shunt)")
 	elseif policy == "kernel_port_exempt" then
 		local tp = clean_port_list_spec(http.formvalue("tcp_ports"), "80,443")
@@ -982,6 +1107,7 @@ local function lan_device_save()
 		uci_set(kid, "tcp_ports", tp)
 		uci_set(kid, "udp_ports", up)
 		if remarks ~= "" then uci_set(kid, "remarks", remarks) end
+		apply_preserved_nofake("port_exempt")
 		summary = string.format("%s → %s (TCP:%s / UDP:%s)", disp, i18n.translate("Gaming Port Bypass"), tp, up)
 	elseif policy:find("^shunt:") then
 		local target_node = policy:sub(7)
@@ -1010,6 +1136,7 @@ local function lan_device_save()
 			if remarks ~= "" then uci_set(kid, "remarks", remarks) end
 		end
 
+		apply_preserved_nofake(keep_port_exempt and "port_exempt" or (lan_mode == "whitelist" and "whitelist" or "none"))
 		local existed_rid = (uci_get(rid) ~= nil)
 		clear_existing_shunt_dev_entries()
 		local first_rule_idx = get_shunt_rule_anchor_indices(rid)

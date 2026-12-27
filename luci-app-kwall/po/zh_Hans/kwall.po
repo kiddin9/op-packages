@@ -5301,3 +5301,204 @@ msgstr "海外流媒体与即时通讯资源 CDN"
 
 msgid "These essential baseline entries are compiled directly into KWall and updated automatically with package upgrades. Click any entry below to one-click toggle an opposite custom override in the boxes below (overridden entries appear struck-through)."
 msgstr "以下必要基线条目已直接编译内置于 KWall 程序中并随版本升级自动更新；点击任意内置条目即可在下方对应自定义框中一键添加或取消反向覆盖规则（已被自定义覆盖的内置条目会显示删除线高亮）。"
+
+msgid "Assign node to Simple Shunt slot:"
+msgstr "指派节点至分流槽位："
+
+msgid "Simple Shunt is active. Pick a shunt slot below for zero-interruption hot-switching without exiting shunt mode:"
+msgstr "当前正处于「简洁分流」模式。点击下方任一分流槽位即可无缝热切节点，不会退出分流模式："
+
+msgid "Or pre-assign to a Simple Shunt slot..."
+msgstr "或预先指派至简洁分流槽位..."
+
+msgid "Exit Shunt & Set as Single Global Node"
+msgstr "退出分流并设为全局单节点"
+
+msgid "Switch global mode from Simple Shunt to this single node"
+msgstr "退出简洁分流总模式，将该节点直接设为全局单节点代理"
+
+msgid "Click any shunt slot below to hot-switch its outbound immediately without leaving Basic Settings."
+msgstr "点击下方任一分流槽胶囊即可原地热切出口节点，无需跳转离开基本设置。"
+
+msgid "Filter outbound or node..."
+msgstr "搜索出口或节点..."
+
+msgid "Rule-Set Inspector"
+msgstr "规则集透视"
+
+msgid "Reverse Lookup (Domain / IP → Rule-Sets)"
+msgstr "双向反查（域名 / IP → 归属规则集）"
+
+msgid "Enter any domain or IPv4/IPv6 address to check which Custom/Built-in lists, Stock lists, locally cached .srs rule-sets, and Simple Shunt rules contain it."
+msgstr "输入任意域名或 IPv4/IPv6 地址，一键反查它被哪些自定义/内置基线、基础规则库、本地已缓存 .srs 规则集及简洁分流规则收录。"
+
+msgid "Lookup"
+msgstr "反查归属"
+
+msgid "Decompile & Preview (.srs / Stock List)"
+msgstr "规则集解包预览（.srs / 基础规则库）"
+
+msgid "Select a cached .srs rule-set or stock list (or download an uncached .srs on demand) to inspect its exact compiled domains and CIDRs via Sing-Box."
+msgstr "选择本地已缓存的 .srs 规则集或基础规则文件（未缓存项支持按需一键拉取），通过 Sing-Box 原生反编译透视包内全部域名与网段明细。"
+
+msgid "Loading rule-sets..."
+msgstr "正在加载规则集目录..."
+
+msgid "Filter entries..."
+msgstr "过滤包内词条..."
+
+msgid "Inspect"
+msgstr "解包透视"
+
+msgid "Cached .srs"
+msgstr "已缓存 .srs"
+
+msgid "Base Rule Files"
+msgstr "基础分流规则文件"
+
+msgid "Cached Sing-Box .srs Rule-Sets"
+msgstr "本地已缓存 Sing-Box .srs 规则集"
+
+msgid "Available Catalog .srs (Fetch on Demand)"
+msgstr "在线规则集目录（支持按需拉取解包）"
+
+msgid "Not cached"
+msgstr "未缓存"
+
+msgid "Custom Cached .srs"
+msgstr "自定义缓存 .srs"
+
+msgid "Add to Shunt"
+msgstr "加入分流"
+
+msgid "Exists"
+msgstr "已存在"
+
+msgid "Added"
+msgstr "已加入"
+
+msgid "Already included in this shunt rule."
+msgstr "该分流规则中已包含此规则集。"
+
+msgid "Scanning rule lists and decompiling cached .srs files..."
+msgstr "正在扫描规则库并流式反编译本地 .srs 规则集..."
+
+msgid "Matches"
+msgstr "命中项"
+
+msgid "Scanned cached .srs"
+msgstr "已扫描 .srs"
+
+msgid "No match found in Custom/Built-in lists, Stock lists, or locally cached .srs files."
+msgstr "在自定义/内置基线、基础规则库及本地已缓存的 .srs 规则集中均未找到匹配项。"
+
+msgid "Custom & Built-in Baseline Lists"
+msgstr "自定义与内置分流基线"
+
+msgid "Simple Shunt Inline Rules"
+msgstr "简洁分流内联规则"
+
+msgid "Base Rule Libraries"
+msgstr "基础规则库 (chnlist / gfwlist / chnroute)"
+
+msgid "Matched Sing-Box .srs Rule-Sets"
+msgstr "命中的 Sing-Box .srs 规则集"
+
+msgid "Downloading & decompiling .srs..."
+msgstr "正在拉取并反编译 .srs 规则集..."
+
+msgid "Decompiling rule-set..."
+msgstr "正在反编译规则集..."
+
+msgid "Fetch & Inspect"
+msgstr "拉取并解包"
+
+msgid "Total"
+msgstr "总词条"
+
+msgid "Filtered"
+msgstr "筛选命中"
+
+msgid "Showing first 500 entries; enter a filter keyword above to narrow down."
+msgstr "当前展示前 500 条明细；可在上方输入关键词精确筛选。"
+
+msgid "Rule-set .srs is not cached locally yet. Click 'Fetch & Inspect' to download and decompile it."
+msgstr "该 .srs 规则集尚未缓存在本地，点击右侧「拉取并解包」即可按需下载并查看明细。"
+
+msgid "Download failed across mirrors; check network or proxy status."
+msgstr "多镜像拉取失败，请检查当前网络或代理连通状态。"
+
+msgid "Sing-Box binary not found; cannot decompile .srs rule-sets."
+msgstr "未检测到 Sing-Box 核心程序，无法反编译 .srs 规则集。"
+
+msgid "Failed to decompile .srs file."
+msgstr "反编译 .srs 规则集失败。"
+
+msgid "Please enter a domain or IP address."
+msgstr "请输入要查询的域名或 IP 地址。"
+
+msgid "Not a valid domain name or IP address."
+msgstr "不是有效的域名或 IP 地址格式。"
+
+msgid "Custom Block Domains"
+msgstr "自定义屏蔽域名"
+
+msgid "User Direct Domains"
+msgstr "自定义直连域名"
+
+msgid "User Proxy Domains"
+msgstr "自定义代理域名"
+
+msgid "Built-in Direct Baseline"
+msgstr "内置直连基线"
+
+msgid "Built-in Proxy Baseline"
+msgstr "内置代理基线"
+
+msgid "Custom Block IPs"
+msgstr "自定义屏蔽 IP"
+
+msgid "User Direct IPs"
+msgstr "自定义直连 IP"
+
+msgid "User Proxy IPs"
+msgstr "自定义代理 IP"
+
+msgid "Built-in Direct IP Baseline"
+msgstr "内置直连 IP 基线"
+
+msgid "Built-in Proxy IP Baseline"
+msgstr "内置代理 IP 基线"
+
+msgid "Real DNS (No FakeIP)"
+msgstr "真实 DNS (禁 FakeIP)"
+
+msgid "No FakeIP"
+msgstr "禁 FakeIP"
+
+msgid "Disable FakeIP"
+msgstr "禁用 FakeIP"
+
+msgid "FakeIP Disabled"
+msgstr "已禁 FakeIP"
+
+msgid "FakeIP Disabled (Force Real DNS)"
+msgstr "已禁用 FakeIP（强制返回真实 DNS 解析）"
+
+msgid "FakeIP Restored"
+msgstr "已恢复跟随全局 FakeIP"
+
+msgid "Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)"
+msgstr "跳过 198.18.x.x FakeIP，直接返回真实远程/直连 DNS 解析结果（适合 PS5/Switch/Xbox 等主机；首次切换后请重连一次设备网络以刷新缓存）"
+
+msgid "Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling."
+msgstr "为此设备单独豁免 FakeIP（198.18.x.x），强制返回真实 DNS IP —— 推荐 PS5 / Switch / Xbox 等游戏主机开启；首次切换后请重连一次设备网络。"
+
+msgid "Add Gaming Split Preset"
+msgstr "添加游戏分流模板（下载直连 / 商店代理）"
+
+msgid "Add two ordered shunt rules: 'Game Download CDN Direct' (Steam/Xbox/PSN domestic download CDNs & Valve download subnets at full broadband speed) above 'Game Store & Multiplayer' (routed via proxy)?"
+msgstr "一键添加两条有序分流规则：「游戏下载 CDN 直连」（Steam / Xbox / PSN 国内下载 CDN 与 Valve 下载网段走直连跑满宽带）置于「游戏商店与联机」（走代理节点）上方？"
+
+msgid "Add Preset"
+msgstr "添加模板"

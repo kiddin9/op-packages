@@ -534,17 +534,180 @@ o:depends({ node = "__always__" })
 o = s:option(DummyValue, "_simple_mode_tip", translate("Proxy Routing Preset"))
 o.rawhtml = true
 o.cfgvalue = function()
+	local xml = require "luci.xml"
+	local simple_util = require "luci.kwall.util_simple_shunt"
 	local spl_href = api.url("simple_shunt")
-	return string.format([[
-		<div class="alert-message notice pw-inline-alert" style="margin:0;">
-			<div class="pw-alert-body"><b>%s</b>：%s
-			<a href="%s" style="margin-left:6px;font-weight:600;text-decoration:underline;white-space:nowrap;">%s →</a></div>
-		</div>
-	]],
-	translate("Simple Shunt Takeover Active"),
-	translate("Current node uses Simple Shunt to manage domestic/overseas traffic and China Direct DNS centrally. External GFW/China list switches are automatically bypassed."),
-	spl_href,
-	translate("Open Simple Shunt"))
+	local live_url = api.url("live_switch_outbound")
+	local is_rh = api.is_returnhome_mode()
+	local shunt_id = (m:get("simpleshunt") and "simpleshunt") or simple_util.ensure_singleton_shunt()
+	local shunt_sec = (shunt_id and m:get(shunt_id)) or {}
+	local eff_def = simple_util.get_effective_default_node(shunt_sec) or "_direct"
+
+	local function resolve_lbl_and_tone(tid)
+		if not tid or tid == "" then return translate("Close (Not use)"), "slate"
+		elseif tid == "_default" then return translate("Use default outbound node"), "blue"
+		elseif tid == "_direct" then return translate("Direct Connection"), "green"
+		elseif tid == "_blackhole" then return translate("Blackhole (Block)"), "red"
+		elseif tid == "_ai_sticky" then return translate("AI Anti-Ban Sticky"), "purple"
+		end
+		for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+			if dt.key == tid then return translate(dt.label), "purple" end
+		end
+		local nsec = m:get(tid)
+		if type(nsec) == "table" then
+			return nsec.remarks or api.get_node_remarks(nsec) or tid, "blue"
+		end
+		return tid, "slate"
+	end
+
+	local picker_opts = {
+		{ key = "_default", label = translate("Use default outbound node"), group = "", rule_only = true },
+		{ key = "_direct", label = translate("Direct Connection"), group = "" },
+		{ key = "_blackhole", label = translate("Blackhole (Block)"), group = "" },
+	}
+	if not is_rh then
+		local dyn_grp = translate("Dynamic Auto-Optimal Pools")
+		picker_opts[#picker_opts + 1] = { key = "_ai_sticky", label = translate("AI Anti-Ban Sticky"), group = dyn_grp, rule_only = true }
+		for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+			if dt.key ~= "_auto_keyword" then
+				picker_opts[#picker_opts + 1] = { key = dt.key, label = translate(dt.label), group = dyn_grp, rule_only = true }
+			end
+		end
+	end
+	for _, v in ipairs(nodes_table) do
+		if v.protocol ~= "_shunt" then
+			local grp = (v.group and v.group ~= "") and v.group or translate("default")
+			picker_opts[#picker_opts + 1] = {
+				key = v.id,
+				label = v.remark or v.remarks or v.id,
+				group = grp,
+			}
+		end
+	end
+
+	local slots_html = {}
+	local def_lbl, def_tone = resolve_lbl_and_tone(eff_def)
+	slots_html[#slots_html + 1] = table.concat({
+		'<button type="button" class="pw-bare-btn pw-gs-chip is-def" data-scope="shunt_default" data-rid="" data-cur="', xml.pcdata(eff_def),
+		'" data-title="', xml.pcdata(translate("Default Outbound")), '" onclick="window.pwOpenGsSlotPicker(this)">',
+		'<span class="pw-gs-slot-name">🛡 ', xml.pcdata(translate("Default Outbound")), '</span>',
+		'<span class="pw-gs-slot-val tone-', def_tone, '">', xml.pcdata(def_lbl), ' ▾</span>',
+		'</button>'
+	})
+
+	m:foreach("simple_shunt_rule", function(r)
+		local rid = r[".name"] or ""
+		if r.enabled ~= "0" and rid ~= "" and not rid:find("^spl_dev_") then
+			local rnode = r.node or "_default"
+			local rlbl, rtone = resolve_lbl_and_tone(rnode)
+			local rmk = r.remarks or rid
+			slots_html[#slots_html + 1] = table.concat({
+				'<button type="button" class="pw-bare-btn pw-gs-chip" data-scope="shunt_rule" data-rid="', xml.pcdata(rid),
+				'" data-cur="', xml.pcdata(rnode), '" data-title="', xml.pcdata(rmk), '" onclick="window.pwOpenGsSlotPicker(this)">',
+				'<span class="pw-gs-slot-name">', xml.pcdata(rmk), '</span>',
+				'<span class="pw-gs-slot-val tone-', rtone, '">', xml.pcdata(rlbl), ' ▾</span>',
+				'</button>'
+			})
+		end
+	end)
+
+	local opts_json = (api.jsonc.stringify(picker_opts) or "[]"):gsub("</", "<\/")
+	return table.concat({
+		[[<style>
+			.pw-gs-card { padding: 10px 12px; border-radius: 9px; border: 1px solid rgba(37,99,235,0.26); background: color-mix(in srgb, var(--pw-accent, #2563eb) 6%, transparent); }
+			.pw-gs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; font-size: 12.5px; line-height: 1.45; }
+			.pw-gs-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; padding-top: 8px; border-top: 1px dashed rgba(127,127,127,0.24); }
+			.pw-gs-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--pw-sub-border, rgba(127,127,127,0.28)); background: var(--pw-card-bg, rgba(255,255,255,0.72)); color: inherit; font-size: 12px; cursor: pointer; max-width: 100%; transition: border-color 0.14s ease; }
+			html[data-darkmode="true"] .pw-gs-chip, html[data-pw-dark="1"] .pw-gs-chip { background: rgba(30,41,59,0.72); }
+			.pw-gs-chip:hover { border-color: var(--pw-accent, #2563eb); }
+			.pw-gs-chip.is-def { border-color: rgba(37,99,235,0.42); }
+			.pw-gs-slot-name { font-weight: 700; white-space: nowrap; }
+			.pw-gs-slot-val { padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 600; max-width: 190px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(37,99,235,0.12); color: #1d4ed8; }
+			.pw-gs-slot-val.tone-green { background: rgba(22,163,74,0.13); color: #15803d; }
+			.pw-gs-slot-val.tone-red { background: rgba(239,68,68,0.13); color: #dc2626; }
+			.pw-gs-slot-val.tone-purple { background: rgba(147,51,234,0.13); color: #7e22ce; }
+			.pw-gs-slot-val.tone-slate { background: rgba(100,116,139,0.14); color: #475569; }
+			html[data-darkmode="true"] .pw-gs-slot-val, html[data-pw-dark="1"] .pw-gs-slot-val { color: #93c5fd; background: rgba(59,130,246,0.2); }
+			html[data-darkmode="true"] .pw-gs-slot-val.tone-green, html[data-pw-dark="1"] .pw-gs-slot-val.tone-green { color: #4ade80; background: rgba(34,197,94,0.2); }
+			html[data-darkmode="true"] .pw-gs-slot-val.tone-red, html[data-pw-dark="1"] .pw-gs-slot-val.tone-red { color: #f87171; background: rgba(239,68,68,0.22); }
+			html[data-darkmode="true"] .pw-gs-slot-val.tone-purple, html[data-pw-dark="1"] .pw-gs-slot-val.tone-purple { color: #d8b4fe; background: rgba(168,85,247,0.22); }
+			.pw-gs-pop { position: fixed; z-index: 2147483640; width: min(320px, 92vw); max-height: min(380px, 68vh); display: flex; flex-direction: column; border-radius: 10px; border: 1px solid rgba(127,127,127,0.32); background: var(--pw-modal-bg, #ffffff); color: var(--pw-modal-fg, #0f172a); box-shadow: 0 12px 32px rgba(0,0,0,0.24); overflow: hidden; }
+			html[data-darkmode="true"] .pw-gs-pop, html[data-pw-dark="1"] .pw-gs-pop { background: #1e293b; color: #f1f5f9; border-color: rgba(148,163,184,0.28); }
+			.pw-gs-pop-hdr { padding: 8px 10px; border-bottom: 1px solid rgba(127,127,127,0.2); display: flex; flex-direction: column; gap: 6px; }
+			.pw-gs-pop-list { overflow-y: auto; padding: 6px; flex: 1 1 auto; font-size: 12.5px; }
+			.pw-gs-pop-grp { font-size: 11px; font-weight: 700; opacity: 0.65; padding: 5px 6px 2px; }
+			.pw-gs-pop-item { display: block; width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+			.pw-gs-pop-item:hover { background: rgba(37,99,235,0.12); }
+			.pw-gs-pop-item.is-sel { background: #2563eb; color: #ffffff; font-weight: 700; }
+		</style>]],
+		'<div class="pw-gs-card">',
+		'<div class="pw-gs-head"><div><b>', xml.pcdata(translate("Simple Shunt Takeover Active")), '</b>：',
+		xml.pcdata(translate("Click any shunt slot below to hot-switch its outbound immediately without leaving Basic Settings.")),
+		' <span id="pw_gs_live_toast" class="pw-pill pw-pill-green" style="display:none;font-size:11px;margin-left:4px;"></span></div>',
+		'<a href="', spl_href, '" style="font-weight:600;text-decoration:underline;white-space:nowrap;">', xml.pcdata(translate("Open Simple Shunt")), ' →</a></div>',
+		'<div class="pw-gs-grid">', table.concat(slots_html, ""), '</div>',
+		'</div>',
+		'<script type="text/javascript">(function(){',
+		'var GS_OPTS = ', opts_json, ';',
+		'var GS_URL = "', live_url, '";',
+		'var activePop = null, activeBtn = null;',
+		'function closePop(){ if(activePop){ activePop.remove(); activePop = null; activeBtn = null; } }',
+		'function toneOf(k){ if(k==="_direct") return "green"; if(k==="_blackhole") return "red"; if(k==="_ai_sticky"||k.indexOf("_auto_")===0) return "purple"; return "blue"; }',
+		'window.pwOpenGsSlotPicker = function(btn){',
+		'  if(!btn) return;',
+		'  if(activeBtn === btn){ closePop(); return; }',
+		'  closePop(); activeBtn = btn;',
+		'  var scope = btn.getAttribute("data-scope") || "shunt_rule";',
+		'  var rid = btn.getAttribute("data-rid") || "";',
+		'  var cur = btn.getAttribute("data-cur") || "";',
+		'  var title = btn.getAttribute("data-title") || "";',
+		'  var pop = document.createElement("div"); pop.className = "pw-gs-pop";',
+		'  var hdr = document.createElement("div"); hdr.className = "pw-gs-pop-hdr";',
+		'  var topRow = document.createElement("div"); topRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;";',
+		'  var tSpan = document.createElement("span"); tSpan.textContent = title;',
+		'  var xBtn = document.createElement("button"); xBtn.type = "button"; xBtn.className = "pw-bare-btn"; xBtn.style.cssText = "cursor:pointer;opacity:0.7;padding:0 4px;"; xBtn.textContent = "✕"; xBtn.onclick = closePop;',
+		'  topRow.appendChild(tSpan); topRow.appendChild(xBtn); hdr.appendChild(topRow);',
+		'  var inp = document.createElement("input"); inp.type = "search"; inp.className = "cbi-input-text"; inp.style.cssText = "width:100%!important;margin:0!important;padding:4px 8px;font-size:12px;box-sizing:border-box;"; inp.placeholder = "🔍 ', xml.pcdata(translate("Filter outbound or node...")), '";',
+		'  hdr.appendChild(inp); pop.appendChild(hdr);',
+		'  var listEl = document.createElement("div"); listEl.className = "pw-gs-pop-list"; pop.appendChild(listEl);',
+		'  function renderList(q){',
+		'    listEl.innerHTML = ""; var ql = (q||"").trim().toLowerCase(); var lastGrp = null;',
+		'    GS_OPTS.forEach(function(o){',
+		'      if(scope === "shunt_default" && o.rule_only) return;',
+		'      if(ql && (o.label + " " + (o.group||"")).toLowerCase().indexOf(ql) === -1) return;',
+		'      var g = o.group || "";',
+		'      if(g !== "" && g !== lastGrp){ lastGrp = g; var gd = document.createElement("div"); gd.className = "pw-gs-pop-grp"; gd.textContent = g; listEl.appendChild(gd); }',
+		'      var it = document.createElement("button"); it.type = "button"; it.className = "pw-gs-pop-item" + (o.key === cur ? " is-sel" : ""); it.textContent = o.label;',
+		'      it.onclick = function(){',
+		'        it.disabled = true;',
+		'        var fd = new FormData(); fd.append("scope", scope); fd.append("target", o.key); if(rid) fd.append("rule_id", rid);',
+		'        fetch(GS_URL, { method: "POST", body: fd }).then(function(r){ return r.json(); }).then(function(res){',
+		'          if(!res || !res.ok){ alert((res && res.message) || "Error"); it.disabled = false; return; }',
+		'          btn.setAttribute("data-cur", o.key);',
+		'          var vSpan = btn.querySelector(".pw-gs-slot-val");',
+		'          if(vSpan){ vSpan.className = "pw-gs-slot-val tone-" + toneOf(o.key); vSpan.textContent = o.label + " ▾"; }',
+		'          if(typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function"){ try{ L.ui.changes.setIndicator(res.uci_changes_count); }catch(e){} }',
+		'          var tst = document.getElementById("pw_gs_live_toast");',
+		'          if(tst){ tst.textContent = (res.mode === "hot" ? "⚡ " : "↻ ") + title + " → " + o.label; tst.style.display = "inline-flex"; clearTimeout(window._pwGsTst); window._pwGsTst = setTimeout(function(){ tst.style.display = "none"; }, 3200); }',
+		'          closePop();',
+		'        }).catch(function(){ it.disabled = false; closePop(); });',
+		'      };',
+		'      listEl.appendChild(it);',
+		'    });',
+		'  }',
+		'  inp.addEventListener("input", function(){ renderList(inp.value); });',
+		'  renderList("");',
+		'  document.body.appendChild(pop); activePop = pop;',
+		'  var rect = btn.getBoundingClientRect();',
+		'  var top = rect.bottom + 6; if(top + 320 > window.innerHeight) top = Math.max(10, rect.top - Math.min(320, pop.offsetHeight || 280) - 6);',
+		'  var left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - 332));',
+		'  pop.style.top = top + "px"; pop.style.left = left + "px";',
+		'  setTimeout(function(){ try{ inp.focus(); }catch(e){} }, 20);',
+		'};',
+		'document.addEventListener("mousedown", function(ev){ if(activePop && !activePop.contains(ev.target) && (!activeBtn || !activeBtn.contains(ev.target))) closePop(); });',
+		'document.addEventListener("keydown", function(ev){ if(ev.key === "Escape") closePop(); });',
+		'})();</script>'
+	})
 end
 o:depends("_node_sel_simple_takeover", "1")
 

@@ -249,6 +249,7 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 			has_shunt_core: <%=has_shunt_core and "true" or "false"%>,
 			is_shunt_active: false,
 			global_enabled: false,
+			fakedns_enabled: false,
 			devices: [],
 			node_options: [],
 			filter: "all"
@@ -387,6 +388,9 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 					parts.push('<a href="' + SHUNT_URL + '" class="pw-pill pw-pill-purple" style="text-decoration:none;">📌 ' + esc(names) + '</a>');
 				}
 			}
+			if (d.no_fakeip && !d.effective_kernel_blocked) {
+				parts.push('<span class="pw-pill pw-pill-amber" title="<%:Skips 198.18.x.x FakeIP and returns real DNS IPs directly (ideal for PS5/Switch/Xbox; reconnect Wi-Fi once after toggling)%>">🛡 <%:Real DNS (No FakeIP)%></span>');
+			}
 			return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;">' + parts.join("") + '</div>';
 		}
 
@@ -404,13 +408,14 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 				bWl.className = "pw-pill pw-pill-green";
 			}
 
-			var onlineCnt = 0, bypassCnt = 0, wlCnt = 0, portCnt = 0, shuntCnt = 0;
+			var onlineCnt = 0, bypassCnt = 0, wlCnt = 0, portCnt = 0, shuntCnt = 0, noFakeCnt = 0;
 			kwState.devices.forEach(function(d) {
 				if (d.online) onlineCnt++;
 				if (d.kernel_policy === "bypass") bypassCnt++;
 				if (d.kernel_policy === "whitelist") wlCnt++;
 				if (d.kernel_policy === "port_exempt") { portCnt++; wlCnt++; }
 				if (d.shunt_node) shuntCnt++;
+				if (d.no_fakeip && !d.effective_kernel_blocked) noFakeCnt++;
 			});
 
 			var pills = [];
@@ -422,6 +427,9 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 			}
 			if (portCnt > 0) {
 				pills.push('<span class="pw-pill pw-pill-amber">🎮 <%:Port Exempt%>: ' + portCnt + '</span>');
+			}
+			if (noFakeCnt > 0) {
+				pills.push('<span class="pw-pill pw-pill-amber">🛡 <%:No FakeIP%>: ' + noFakeCnt + '</span>');
 			}
 			if (kwState.has_shunt_core) {
 				pills.push('<span class="pw-pill pw-pill-purple">🔀 <%:Shunt Device Rules%>: ' + shuntCnt + '</span>');
@@ -449,7 +457,7 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 			if (!tbody) return;
 			var q = (document.getElementById("kw_dev_search")?.value || "").trim().toLowerCase();
 			var rows = kwState.devices.filter(function(d) {
-				var hasCfg = (d.kernel_policy && d.kernel_policy !== "none") || !!d.shunt_node || (d.other_shunt_rules && d.other_shunt_rules.length > 0);
+				var hasCfg = (d.kernel_policy && d.kernel_policy !== "none") || !!d.no_fakeip || !!d.shunt_node || (d.other_shunt_rules && d.other_shunt_rules.length > 0);
 				if (kwState.filter === "configured" && !hasCfg) return false;
 				if (kwState.filter === "kernel" && (!d.kernel_policy || d.kernel_policy === "none")) return false;
 				if (kwState.filter === "shunt" && !d.shunt_node && !(d.other_shunt_rules && d.other_shunt_rules.length > 0)) return false;
@@ -494,7 +502,15 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 						+ '</div>';
 				}
 
-				var delBtn = (!d.online && ((d.kernel_policy && d.kernel_policy !== "none") || d.shunt_node))
+				var showNoFakeToggle = !d.effective_kernel_blocked && (kwState.fakedns_enabled || d.no_fakeip);
+				var noFakeBtn = showNoFakeToggle
+					? ('<div style="margin-top:5px;display:flex;align-items:center;">'
+						+ '<button type="button" class="pw-bare-btn kw-filter-chip' + (d.no_fakeip ? ' is-on' : '') + '" style="font-size:11px;padding:1px 8px;" '
+						+ 'title="<%:Bypass FakeIP (198.18.x.x) for this device and return real DNS IPs directly — recommended for PS5 / Switch / Xbox consoles. Reconnect device Wi-Fi once after toggling.%>" '
+						+ 'data-src="' + esc(d.source) + '" data-name="' + esc(d.name || "") + '" data-nf="' + (d.no_fakeip ? '0' : '1') + '" onclick="kwToggleNoFakeIp(this)">'
+						+ (d.no_fakeip ? '🛡 <%:FakeIP Disabled%> ✓' : '🛡 <%:Disable FakeIP%>') + '</button></div>')
+					: '';
+				var delBtn = (!d.online && ((d.kernel_policy && d.kernel_policy !== "none") || d.no_fakeip || d.shunt_node))
 					? (' <button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:2px 8px;font-size:12px;" title="<%:Remove%>" data-src="' + esc(d.source) + '" onclick="kwRemoveOfflineDevice(this)">×</button>')
 					: '';
 
@@ -513,9 +529,39 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 					+ '<select class="cbi-input-select" style="width:100% !important;min-width:160px;max-width:215px;margin:0 !important;font-size:12.5px;" data-src="' + esc(d.source) + '" data-name="' + esc(d.name || "") + '" onchange="kwOnPolicyChange(this)">'
 					+ buildPolicyOptionsHtml(curVal)
 					+ '</select>' + delBtn + '</div>'
-					+ portEditor
+					+ portEditor + noFakeBtn
 					+ '</td></tr>';
 			}).join("");
+		};
+
+		window.kwToggleNoFakeIp = function(btn) {
+			if (!btn) return;
+			var src = btn.getAttribute('data-src') || '';
+			var name = btn.getAttribute('data-name') || '';
+			var wantNf = btn.getAttribute('data-nf') || '0';
+			if (!src) return;
+			btn.disabled = true;
+			var fd = new FormData();
+			fd.append('action', 'toggle_nofakeip');
+			fd.append('source', src);
+			fd.append('remarks', name);
+			fd.append('no_fakeip', wantNf);
+			fetch(SAVE_URL, { method: 'POST', body: fd })
+				.then(function(r) { return r.json(); })
+				.then(function(res) {
+					btn.disabled = false;
+					if (!res || !res.ok) {
+						showToast((res && res.message) || '<%:Error%>', true);
+						return;
+					}
+					syncUnsaved(res);
+					showToast((res.hot ? '⚡ ' : '↻ ') + (res.summary || '<%:Saved%>'), false);
+					window.kwLoadDevices(false);
+				})
+				.catch(function() {
+					btn.disabled = false;
+					showToast('<%:Network Error%>', true);
+				});
 		};
 
 		window.kwSwitchAccessMode = function(newMode) {
@@ -536,11 +582,12 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 				});
 		};
 
-		function postDevicePolicy(source, name, policy, tcpPorts, udpPorts, cb) {
+		function postDevicePolicy(source, name, policy, tcpPorts, udpPorts, cb, clearAll) {
 			var fd = new FormData();
 			fd.append("source", source);
 			fd.append("remarks", name || "");
 			fd.append("policy", policy);
+			if (clearAll) fd.append("clear_all", "1");
 			if (tcpPorts != null) fd.append("tcp_ports", tcpPorts);
 			if (udpPorts != null) fd.append("udp_ports", udpPorts);
 			fetch(SAVE_URL, { method: "POST", body: fd })
@@ -606,7 +653,7 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 			btn.disabled = true;
 			postDevicePolicy(src, "", "default", null, null, function() {
 				btn.disabled = false;
-			});
+			}, true);
 		};
 
 		window.kwAddCustomDevice = function(btn) {
@@ -639,6 +686,7 @@ local has_shunt_core = api.finded_com("sing-box") and true or false
 				kwState.has_shunt_core = !!data.has_shunt_core;
 				kwState.is_shunt_active = !!data.is_shunt_active;
 				kwState.global_enabled = !!data.global_enabled;
+				kwState.fakedns_enabled = !!data.fakedns_enabled;
 				kwState.devices = Array.isArray(data.devices) ? data.devices : [];
 				kwState.node_options = Array.isArray(data.node_options) ? data.node_options : [];
 				syncModeCardsAndStats();

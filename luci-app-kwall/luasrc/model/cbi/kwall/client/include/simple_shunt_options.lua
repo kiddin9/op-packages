@@ -369,6 +369,25 @@ elseif #missing_presets > 0 then
 		replace_url
 	)
 end
+if not is_returnhome and not simple_util.has_gaming_split_presets() then
+	local game_url = string.format("%s?mode=add_gaming_split&%s", api.url("init_simple_shunt_presets"), from_query)
+	local game_lbl = "🎮 " .. translate("Add Gaming Split Preset")
+	local game_lbl_js = api.jsonc.stringify(game_lbl) or '""'
+	local game_msg_js = api.jsonc.stringify(translate("Add two ordered shunt rules: 'Game Download CDN Direct' (Steam/Xbox/PSN domestic download CDNs & Valve download subnets at full broadband speed) above 'Game Store & Multiplayer' (routed via proxy)?")) or '""'
+	local cancel_lbl_js = api.jsonc.stringify(translate("Cancel")) or '""'
+	local ok_lbl_js = api.jsonc.stringify(translate("Add Preset")) or '""'
+	desc_html = desc_html .. string.format(
+		[[&nbsp;&nbsp;<input class="btn cbi-button cbi-button-action" type="button" value="%s" onclick='if(window.pwConfirmModal){window.pwConfirmModal({title:%s,message:%s,confirmText:%s,cancelText:%s,onConfirm:function(){location.href=%q;}});}else if(confirm(%s)){location.href=%q;}' />]],
+		pcdata(game_lbl),
+		game_lbl_js,
+		game_msg_js,
+		ok_lbl_js,
+		cancel_lbl_js,
+		game_url,
+		game_msg_js,
+		game_url
+	)
+end
 s2.description = desc_html
 
 s2.create = function(self, section)

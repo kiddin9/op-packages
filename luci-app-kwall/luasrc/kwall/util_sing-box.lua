@@ -2476,6 +2476,7 @@ function gen_config(var)
 	local local_http_password = var["local_http_password"]
 	local dns_listen_port = var["dns_listen_port"]
 	local direct_dns_listen_port = var["direct_dns_listen_port"]
+	local realip_dns_listen_port = var["realip_dns_listen_port"]
 	local direct_dns_port = var["direct_dns_port"]
 	local direct_dns_udp_server = var["direct_dns_udp_server"]
 	local direct_dns_tcp_server = var["direct_dns_tcp_server"]
@@ -3277,7 +3278,7 @@ function gen_config(var)
 	local default_dual_strategy = ipv6_tproxy_on and "prefer_ipv6" or "prefer_ipv4"
 	local direct_strategy, default_outTag
 	if dns_listen_port or direct_dns_listen_port then
-		local remote_strategy, remote_server_domain_resolver, fakedns_tag, dns_detour_servers
+		local remote_strategy, remote_server_domain_resolver, fakedns_tag, dns_detour_servers, use_realip_dns_in
 		local disable_dns_cache = (not use_optimistic_dns) and ((dns_cache and dns_cache == "0") and true or false) or false
 		local auto_dns_cache_cap = (not NO_RUN and not disable_dns_cache) and select(3, get_adaptive_mem_profile()) or nil
 		dns = {
@@ -3508,6 +3509,7 @@ function gen_config(var)
 			end
 
 			fakedns_tag = "remote_fakeip"
+			use_realip_dns_in = ((remote_dns_fake or inner_fakedns == "1") and dns_listen_port and realip_dns_listen_port and tonumber(realip_dns_listen_port) ~= nil) and true or false
 			if remote_dns_fake or inner_fakedns == "1" then
 				table.insert(dns.servers, {
 					tag = fakedns_tag,
@@ -3761,6 +3763,9 @@ function gen_config(var)
 								fakedns_dns_rule.query_type = { "A", "AAAA" }
 							end
 							fakedns_dns_rule.server = fakedns_tag
+							if use_realip_dns_in then
+								fakedns_dns_rule.inbound = { "dns-in" }
+							end
 							fakedns_dns_rule.rewrite_ttl = 1
 							fakedns_dns_rule.disable_cache = true
 							fakedns_dns_rule.client_subnet = nil
@@ -3820,6 +3825,7 @@ function gen_config(var)
 				-- When default is not direct and enable fakedns, default DNS use FakeDNS.
 				local fakedns_dns_rule = {
 					action = "route",
+					inbound = use_realip_dns_in and { "dns-in" } or nil,
 					query_type = dns_rule_query_type,
 					server = fakedns_tag,
 					disable_cache = true,
@@ -3866,6 +3872,35 @@ function gen_config(var)
 			table.insert(route.rules, 1, {
 				action = "hijack-dns",
 				inbound = dns_in_inbound.tag
+			})
+		end
+		if use_realip_dns_in then
+			local realip_dns_inbound = {
+				type = "direct",
+				tag = "realip-dns-in",
+				listen = "::",
+				listen_port = tonumber(realip_dns_listen_port),
+			}
+			table.insert(inbounds, realip_dns_inbound)
+			table.insert(route.rules, {
+				action = "sniff",
+				inbound = realip_dns_inbound.tag,
+				timeout = "100ms"
+			})
+			table.insert(route.rules, 1, {
+				action = "hijack-dns",
+				inbound = realip_dns_inbound.tag
+			})
+			table.insert(dns.servers, {
+				tag = "local_lan_hosts",
+				type = "local",
+				detour = "direct",
+			})
+			table.insert(dns.rules, 1, {
+				inbound = realip_dns_inbound.tag,
+				domain_suffix = { ".lan", ".local", ".home.arpa", "localhost" },
+				action = "route",
+				server = "local_lan_hosts",
 			})
 		end
 		if direct_dns_listen_port then
