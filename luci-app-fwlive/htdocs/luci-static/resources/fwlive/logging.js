@@ -275,6 +275,8 @@ function blockerCode(state) {
 	const blockers = (state.loggingStatus && state.loggingStatus.blockers) || [];
 	if (blockers.indexOf('wan_status_unavailable') >= 0) return 'wan_status_unavailable';
 	if (blockers.indexOf('wan_zone_limit_exceeded') >= 0) return 'wan_zone_limit_exceeded';
+	if (blockers.indexOf('wan_legacy_recovery') >= 0) return 'wan_legacy_recovery';
+	if (blockers.indexOf('wan_backup_review') >= 0) return 'wan_backup_review';
 	if (blockers.indexOf('wan_disable_unconfirmed') >= 0) return 'wan_disable_unconfirmed';
 	if (blockers.indexOf('wan_enable_size_limit') >= 0) return 'wan_enable_size_limit';
 	if (blockers.indexOf('no_wan_zone') >= 0) return 'no_wan_zone';
@@ -309,6 +311,14 @@ function loggingNoticeClass(state) {
 }
 
 function wanLookupNotice(blocker) {
+	if (blocker === 'wan_legacy_recovery')
+		return _(
+			'A legacy WAN backup blocks logging changes. Ask an administrator to review the backup and firewall settings.'
+		);
+	if (blocker === 'wan_backup_review')
+		return _(
+			'The WAN backup no longer matches the pending change. Ask an administrator to verify the firewall settings and reload status.'
+		);
 	if (blocker === 'wan_disable_unconfirmed')
 		return _('WAN logging is set to off. The firewall reload is unconfirmed.');
 	if (blocker === 'wan_enable_size_limit')
@@ -427,7 +437,7 @@ function renderToolbar(host, state, callbacks) {
 	if (blocker) appendBlockerStatus(host, live, blocker, st);
 	if (state.readOnly) {
 		if (!blocker) {
-			const label = st.wan_log ? _('WAN logging on') : _('WAN logging off');
+			const label = st.wan_log ? _('WAN logging on') : _('WAN logging is set to off');
 			placeToolbarNode(host, live, E('span', { 'class': 'fwlive-logging-status' }, [label]));
 		}
 		return;
@@ -450,7 +460,12 @@ function renderToolbar(host, state, callbacks) {
 		);
 		return;
 	}
-	if (blocker === 'wan_status_unavailable') return;
+	if (
+		blocker === 'wan_status_unavailable' ||
+		blocker === 'wan_legacy_recovery' ||
+		blocker === 'wan_backup_review'
+	)
+		return;
 
 	if (st.wan_log) {
 		appendWanLogDisableControl(host, state, callbacks);
@@ -625,11 +640,11 @@ function buildEmptyStateNodes(state, callbacks) {
 		return nodes;
 	}
 
-	nodes.push(E('p', { 'class': 'fwlive-empty-title' }, [_('Logging is off on this router')]));
+	nodes.push(E('p', { 'class': 'fwlive-empty-title' }, [_('WAN logging is set to off')]));
 	nodes.push(
 		E('p', {}, [
 			_(
-				'OpenWrt does not write firewall events to the log until you turn logging on. Live View only shows what the firewall already logs — it does not add allow/deny rules.'
+				'This is the saved WAN setting. If the firewall did not reload, it may still be logging dropped or rejected packets.'
 			)
 		])
 	);

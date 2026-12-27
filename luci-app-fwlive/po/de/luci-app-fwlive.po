@@ -65,6 +65,12 @@ msgstr "%{field} <em>enthält</em> %{value}"
 msgid "<em>is</em> %{field}: %{value}"
 msgstr "%{field} <em>ist</em> %{value}"
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:316
+msgid ""
+"A legacy WAN backup blocks logging changes. Ask an administrator to review "
+"the backup and firewall settings."
+msgstr "Eine ältere WAN-Sicherung verhindert Änderungen an der Protokollierung. Bitten Sie einen Administrator, die Sicherung und die Firewall-Einstellungen zu prüfen."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:74
 msgid ""
 "A temporary firewall configuration is active. WAN logging cannot be changed "
@@ -629,10 +635,6 @@ msgstr ""
 "Die Live-Ansicht kann unvollständig sein — eine veraltete iptables-Tabelle "
 "ist registriert"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:628
-msgid "Logging is off on this router"
-msgstr "Protokollierung ist auf diesem Router deaktiviert"
-
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1822
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1907
 msgid "Manual"
@@ -733,16 +735,6 @@ msgstr "OpenWrt 24.10 und älter (opkg):"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:593
 msgid "OpenWrt 25.12 and newer (apk):"
 msgstr "OpenWrt 25.12 und neuer (apk):"
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:632
-msgid ""
-"OpenWrt does not write firewall events to the log until you turn logging on. "
-"Live View only shows what the firewall already logs — it does not add allow/"
-"deny rules."
-msgstr ""
-"OpenWrt schreibt Firewall-Ereignisse erst ins Log, wenn Sie die "
-"Protokollierung aktivieren. Die Live-Ansicht zeigt nur, was die Firewall "
-"bereits protokolliert — sie fügt keine Allow/Deny-Regeln hinzu."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:68
 msgid "Outbound"
@@ -1006,6 +998,12 @@ msgstr ""
 "Tabelle seltener neu gezeichnet, um den Browser zu schonen. Der Puffer wird "
 "weiter aktualisiert; die Aktualisierung wird automatisch fortgesetzt."
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:320
+msgid ""
+"The WAN backup no longer matches the pending change. Ask an administrator to "
+"verify the firewall settings and reload status."
+msgstr "Die WAN-Sicherung stimmt nicht mehr mit der ausstehenden Änderung überein. Bitten Sie einen Administrator, die Firewall-Einstellungen und den Status des Neuladens zu prüfen."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:114
 msgid "The firewall did not reload; saved and live logging may differ."
 msgstr ""
@@ -1086,6 +1084,12 @@ msgstr "Theme-Farb-Fallback"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:690
 msgid "Then ping the router."
 msgstr "Dann den Router anpingen."
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:647
+msgid ""
+"This is the saved WAN setting. If the firewall did not reload, it may still "
+"be logging dropped or rejected packets."
+msgstr "Dies ist die gespeicherte WAN-Einstellung. Falls die Firewall nicht neu geladen wurde, protokolliert sie möglicherweise weiterhin verworfene oder abgelehnte Pakete."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:602
 msgid ""
@@ -1183,6 +1187,11 @@ msgstr ""
 "Die WAN-Protokollierung ist deaktiviert. Die gespeicherte Sicherung unter /"
 "etc/fwlive/wan-log-baseline-v2 konnte nicht entfernt werden."
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:440
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:643
+msgid "WAN logging is set to off"
+msgstr "WAN-Protokollierung ist in den Einstellungen deaktiviert"
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:313
 msgid "WAN logging is set to off. The firewall reload is unconfirmed."
 msgstr ""
@@ -1196,10 +1205,6 @@ msgid ""
 msgstr ""
 "Die WAN-Protokollierung wurde möglicherweise geändert. Prüfen Sie den "
 "aktuellen Status, bevor Sie es erneut versuchen."
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:430
-msgid "WAN logging off"
-msgstr "WAN-Protokollierung: AUS"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:365
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:430

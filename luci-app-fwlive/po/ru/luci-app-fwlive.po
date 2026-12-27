@@ -65,6 +65,12 @@ msgstr "%{field} <em>содержит</em> %{value}"
 msgid "<em>is</em> %{field}: %{value}"
 msgstr "%{field} <em>равно</em> %{value}"
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:316
+msgid ""
+"A legacy WAN backup blocks logging changes. Ask an administrator to review "
+"the backup and firewall settings."
+msgstr "Устаревшая резервная копия WAN блокирует изменение журналирования. Попросите администратора проверить резервную копию и настройки межсетевого экрана."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:74
 msgid ""
 "A temporary firewall configuration is active. WAN logging cannot be changed "
@@ -625,10 +631,6 @@ msgstr ""
 "Живой просмотр может быть неполным — зарегистрирована устаревшая таблица "
 "iptables"
 
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:628
-msgid "Logging is off on this router"
-msgstr "Журналирование на этом роутере отключено"
-
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1822
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/view/status/fwlive.js:1907
 msgid "Manual"
@@ -727,16 +729,6 @@ msgstr "OpenWrt 24.10 и старше (opkg):"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:593
 msgid "OpenWrt 25.12 and newer (apk):"
 msgstr "OpenWrt 25.12 и новее (apk):"
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:632
-msgid ""
-"OpenWrt does not write firewall events to the log until you turn logging on. "
-"Live View only shows what the firewall already logs — it does not add allow/"
-"deny rules."
-msgstr ""
-"OpenWrt не записывает события межсетевого экрана в журнал, пока не включено "
-"журналирование. Живой просмотр показывает только то, что firewall уже "
-"журналирует — он не добавляет правила allow/deny."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/table.js:68
 msgid "Outbound"
@@ -994,6 +986,12 @@ msgstr ""
 "перерисовывается реже для защиты браузера. Буфер продолжает обновляться; "
 "обновление возобновится автоматически."
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:320
+msgid ""
+"The WAN backup no longer matches the pending change. Ask an administrator to "
+"verify the firewall settings and reload status."
+msgstr "Резервная копия WAN больше не соответствует ожидающему изменению. Попросите администратора проверить настройки межсетевого экрана и состояние его перезагрузки."
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:114
 msgid "The firewall did not reload; saved and live logging may differ."
 msgstr ""
@@ -1073,6 +1071,12 @@ msgstr "Запасной цвет темы"
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:690
 msgid "Then ping the router."
 msgstr "Затем отправьте ping на роутер."
+
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:647
+msgid ""
+"This is the saved WAN setting. If the firewall did not reload, it may still "
+"be logging dropped or rejected packets."
+msgstr "Это сохранённая настройка WAN. Если межсетевой экран не был перезагружен, он может по-прежнему записывать отброшенные или отклонённые пакеты."
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:602
 msgid ""
@@ -1170,6 +1174,11 @@ msgstr ""
 "Журналирование WAN отключено. Не удалось удалить сохранённую резервную "
 "копию /etc/fwlive/wan-log-baseline-v2."
 
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:440
+#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:643
+msgid "WAN logging is set to off"
+msgstr "В настройках отключено журналирование WAN"
+
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:313
 msgid "WAN logging is set to off. The firewall reload is unconfirmed."
 msgstr ""
@@ -1183,10 +1192,6 @@ msgid ""
 msgstr ""
 "Настройки журналирования WAN могли измениться. Перед повторной попыткой "
 "проверьте текущее состояние журналирования."
-
-#: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:430
-msgid "WAN logging off"
-msgstr "WAN-журнал: ВЫКЛ"
 
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:365
 #: openwrt-feed/luci-app-fwlive/htdocs/luci-static/resources/fwlive/logging.js:430

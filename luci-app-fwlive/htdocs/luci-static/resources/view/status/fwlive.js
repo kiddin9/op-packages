@@ -966,7 +966,16 @@ return view.extend({
 				failed: true
 			};
 		}
-		if (toggle && !toggle.failed && status.blockers?.includes('wan_disable_unconfirmed'))
+		if (
+			toggle &&
+			!toggle.failed &&
+			status.blockers?.some(
+				(code) =>
+					code === 'wan_disable_unconfirmed' ||
+					code === 'wan_legacy_recovery' ||
+					code === 'wan_backup_review'
+			)
+		)
 			return { text: '', failed: false };
 		if (toggle && !toggle.failed && status.wan_log !== toggle.enabled)
 			return {
@@ -2875,6 +2884,10 @@ return view.extend({
 
 			if (epoch !== this.currentPollEpoch()) return;
 
+			/* A poll can share a queued hostname paint, then a tab change
+			 * can invalidate the frame. Leave the update pending until a
+			 * visible render so the next poll retries even if rows match.
+			 */
 			/* Pause freezes row rendering but polling remains active for health and
 			 * cadence state; summary mode can therefore appear while rows are paused
 			 * and stays behind the explicit Show rows control. */
@@ -2883,16 +2896,12 @@ return view.extend({
 				this.renderSummary();
 				this.updateStatus();
 				if (this.summaryRowsShown) {
-					const forceHostnamePaint = this.resolvePaintPending;
-					this.resolvePaintPending = false;
-					this.scheduleRenderRows(forceHostnamePaint);
+					this.scheduleRenderRows(this.resolvePaintPending);
 				}
 			} else {
 				/* Stale resume skips renderRows(true); catch-up polls must still
 				 * flush coalesced hostname paints. */
-				const forceHostnamePaint = this.resolvePaintPending;
-				this.resolvePaintPending = false;
-				this.scheduleRenderRows(forceHostnamePaint);
+				this.scheduleRenderRows(this.resolvePaintPending);
 			}
 
 			try {

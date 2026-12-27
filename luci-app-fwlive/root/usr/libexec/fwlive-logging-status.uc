@@ -218,8 +218,11 @@ export function loggingStatus(config, paths, pendingStop) {
 		push(blockers, 'wan_status_unavailable');
 	else if (selection.zone == null)
 		push(blockers, selection.error ?? 'no_wan_zone');
-	if (pendingStop && selection.section && !wanLog && pendingStop(selection.section))
-		push(blockers, 'wan_disable_unconfirmed');
+	if (pendingStop && selection.section) {
+		const notice = pendingStop(selection.section, wanLog);
+		if (notice)
+			push(blockers, notice);
+	}
 	if (!ipv4)
 		push(blockers, 'nf_log_ipv4_missing');
 	if (!ipv6)
