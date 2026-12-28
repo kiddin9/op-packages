@@ -80,11 +80,42 @@ local function to_url_list(raw_val, default_list)
 	return out
 end
 
-local gfwlist_url = to_url_list(uci_get("@global_rules[0]", "gfwlist_url"), {"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/gfw.txt"})
-local chnroute_url = to_url_list(uci_get("@global_rules[0]", "chnroute_url"), {"https://ispip.clang.cn/all_cn.txt", "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt"})
-local chnroute6_url = to_url_list(uci_get("@global_rules[0]", "chnroute6_url"), {"https://ispip.clang.cn/all_cn_ipv6.txt", "https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt"})
-local chnlist_url = to_url_list(uci_get("@global_rules[0]", "chnlist_url"), {"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt", "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt"})
-local geosite_url = uci_get("@global_rules[0]", "geosite_url") or "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
+-- Curated authoritative multi-source feeds + automatic cross-CDN disaster fallbacks.
+-- Primary raw/@release GitHub feeds automatically unlock jsDelivr + Fastly + multi-mirror failover via api.curl_github.
+local BUILTIN_RULE_SOURCES = {
+	gfwlist_primary = {
+		"https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/gfw.txt",
+	},
+	gfwlist_fallback = {
+		"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/gfw.txt",
+		"https://raw.githubusercontent.com/Loukky/gfwlist-by-loukky/HEAD/gfwlist.txt",
+	},
+	chnroute_primary = {
+		"https://ispip.clang.cn/all_cn.txt",
+		"https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt",
+	},
+	chnroute_fallback = {
+		"https://raw.githubusercontent.com/soffchen/GeoIP2-CN/release/CN-ip-cidr.txt",
+	},
+	chnroute6_primary = {
+		"https://ispip.clang.cn/all_cn_ipv6.txt",
+		"https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt",
+	},
+	chnlist_primary = {
+		"https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/china-list.txt",
+		"https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/apple-cn.txt",
+	},
+	chnlist_fallback = {
+		"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt",
+		"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt",
+		"https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/HEAD/accelerated-domains.china.conf",
+	},
+	geosite_candidates = {
+		"https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/geosite.dat",
+		"https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat",
+		"https://github.com/MetaCubeX/meta-rules-dat/releases/latest/download/geosite.dat",
+	},
+}
 local asset_location = uci_get("@global_rules[0]", "v2ray_location_asset") or "/usr/share/v2ray/"
 asset_location = asset_location:match("/$") and asset_location or (asset_location .. "/")
 local backup_path = "/tmp/kwall_bak_v2ray/"
@@ -680,8 +711,8 @@ if _G._KWALL_EXPORT_RULE_HELPERS then
 	}
 end
 
---fetch rule (multi-source resilient: merges all reachable sources and warns instead of aborting if a secondary source times out)
-local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries)
+--fetch rule (multi-source resilient: merges all reachable sources and falls back to backup CDN pool if primary pool is unreachable)
+local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries, fallback_url)
 	local url_list = to_url_list(url, {})
 	local total_urls = #url_list
 	if total_urls == 0 then
@@ -694,7 +725,9 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 	local failed_urls = {}
 	local file_tmp = "/tmp/kwall_" .. rule_name .. "_tmp"
 	local rule_final_path = rule_path .. "/" .. rule_name
-	log(rule_name .. " 开始更新...")
+	if max_retries ~= 1 or not fallback_url then
+		log(rule_name .. " 开始更新...")
+	end
 
 	local can_cond_304 = (total_urls == 1) and fs.access(rule_final_path)
 	local last_ok_headers = {}
@@ -851,6 +884,12 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 			api.remove(file_tmp)
 		end
 	else
+		local fb_list = to_url_list(fallback_url, {})
+		if #fb_list > 0 then
+			api.remove(file_tmp)
+			log(string.format("警告：%s 主数据源暂不可达，正在自动切换至备用数据源重试...", rule_name))
+			return fetch_rule(rule_name, rule_type, fb_list, exclude_domain, 1, nil)
+		end
 		log(string.format("%s 更新失败：全部 %d 条规则源均无法获取有效规则，已保留本地旧文件。", rule_name, total_urls))
 		api.remove(file_tmp)
 		return 1
@@ -858,7 +897,7 @@ local function fetch_rule(rule_name, rule_type, url, exclude_domain, max_retries
 	return 0
 end
 
-local function fetch_geofile(geo_name, geo_type, url)
+local function fetch_geofile(geo_name, geo_type, url, quiet_on_fail)
 	local tmp_path = "/tmp/kwall_" .. geo_name
 	local asset_path = asset_location .. geo_name
 	local down_filename = tostring(url or ""):match("^.*/([^/?#]+)")
@@ -866,6 +905,15 @@ local function fetch_geofile(geo_name, geo_type, url)
 		and url:gsub((down_filename:gsub("(%W)", "%%%1")), down_filename .. ".sha256sum")
 		or nil
 	local sha_path = tmp_path .. ".sha256sum"
+
+	local function fail_msg(msg)
+		api.remove(tmp_path)
+		api.remove(sha_path)
+		if not quiet_on_fail then
+			log(msg)
+		end
+		return 1
+	end
 
 	local digest
 	local sha_verify = (sha_url ~= nil) and (select(1, curl(sha_url, sha_path)) == 0)
@@ -879,9 +927,9 @@ local function fetch_geofile(geo_name, geo_type, url)
 				digest = "sha256:" .. hash
 			end
 		end
+		api.remove(sha_path)
 		if not digest then
-			log(geo_type .. " SHA256 校验信息无效，更新失败。")
-			return 1
+			return fail_msg(geo_type .. " SHA256 校验信息无效，更新失败。")
 		end
 		if fs.access(asset_path) and api.verify_sha256(asset_path, digest) then
 			log(geo_type .. " 版本一致，无需更新。")
@@ -899,12 +947,10 @@ local function fetch_geofile(geo_name, geo_type, url)
 		return 0
 	end
 	if sret_tmp == 0 and non_file_check(tmp_path, header) then
-		log(geo_type .. " 下载文件过程出错，尝试重新下载。")
 		api.remove(tmp_path)
-		sret_tmp, _, header= curl(url, tmp_path)
+		sret_tmp, _, header = curl(url, tmp_path)
 		if sret_tmp == 0 and non_file_check(tmp_path, header) then
 			sret_tmp = 1
-			log(geo_type .. " 下载文件过程出错，请检查网络或下载链接后重试！")
 		end
 	end
 	if sret_tmp == 0 then
@@ -922,15 +968,14 @@ local function fetch_geofile(geo_name, geo_type, url)
 				changed_rules[geo_type] = true
 				if api.save_http_etag_from_headers then pcall(api.save_http_etag_from_headers, url, header) end; log(geo_type .. " 更新成功。")
 			else
-				log(geo_type .. " 更新失败，请稍后重试或更换更新URL。")
-				return 1
+				return fail_msg(geo_type .. " SHA256 校验未通过，更新失败。")
 			end
 		else
 			if not validate_geo_file(tmp_path, geo_type) then
-				log(geo_type .. " 文件格式校验错误，更新失败。")
-				return 1
+				return fail_msg(geo_type .. " 文件格式校验错误，更新失败。")
 			end
 			if fs.access(asset_path) and sys.call(string.format("cmp -s %s %s", q_tmp, q_asset)) == 0 then
+				api.remove(tmp_path)
 				log(geo_type .. " 版本一致，无需更新。")
 				return 0
 			end
@@ -943,30 +988,43 @@ local function fetch_geofile(geo_name, geo_type, url)
 			if api.save_http_etag_from_headers then pcall(api.save_http_etag_from_headers, url, header) end; log(geo_type .. " 更新成功。")
 		end
 	else
-		log(geo_type .. " 更新失败，请稍后重试或更换更新URL。")
-		return 1
+		return fail_msg(geo_type .. " 更新失败，所有内置数据源均暂不可达。")
 	end
 	return 0
 end
 
+local function fetch_geofile_candidates(geo_name, geo_type, candidates)
+	local list = to_url_list(candidates, {})
+	for idx, cand in ipairs(list) do
+		local is_last = (idx == #list)
+		if fetch_geofile(geo_name, geo_type, cand, not is_last) == 0 then
+			return 0
+		end
+		if not is_last then
+			log(string.format("警告：%s 第%d条内置源暂不可达，自动切换下一备用源重试...", geo_type, idx))
+		end
+	end
+	return 1
+end
+
 local function fetch_gfwlist()
-	fetch_rule("gfwlist","domain",gfwlist_url,true)
+	fetch_rule("gfwlist", "domain", BUILTIN_RULE_SOURCES.gfwlist_primary, true, 2, BUILTIN_RULE_SOURCES.gfwlist_fallback)
 end
 
 local function fetch_chnroute()
-	fetch_rule("chnroute","ip4",chnroute_url,false)
+	fetch_rule("chnroute", "ip4", BUILTIN_RULE_SOURCES.chnroute_primary, false, 2, BUILTIN_RULE_SOURCES.chnroute_fallback)
 end
 
 local function fetch_chnroute6()
-	fetch_rule("chnroute6","ip6",chnroute6_url,false)
+	fetch_rule("chnroute6", "ip6", BUILTIN_RULE_SOURCES.chnroute6_primary, false, 2, nil)
 end
 
 local function fetch_chnlist()
-	fetch_rule("chnlist","domain",chnlist_url,false)
+	fetch_rule("chnlist", "domain", BUILTIN_RULE_SOURCES.chnlist_primary, false, 2, BUILTIN_RULE_SOURCES.chnlist_fallback)
 end
 
 local function fetch_geosite()
-	fetch_geofile("geosite.dat","geosite",geosite_url)
+	fetch_geofile_candidates("geosite.dat", "geosite", BUILTIN_RULE_SOURCES.geosite_candidates)
 end
 
 local sched_gfwlist = uci_get("@global_rules[0]", "gfwlist_update") or "1"

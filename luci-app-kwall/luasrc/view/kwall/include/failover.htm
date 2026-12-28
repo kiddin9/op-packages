@@ -743,7 +743,8 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 
 			let rttBadge = "";
 			if (ms > 0) {
-				rttBadge = '<span class="pw-fo-rtt ' + rttClass(ms, item.rtt_stage) + '">' + ms + 'ms</span>';
+				const stgSuffix = (item.rtt_stage === "tcp") ? " TCP" : "ms";
+				rttBadge = '<span class="pw-fo-rtt ' + rttClass(ms, item.rtt_stage) + '">' + ms + stgSuffix + '</span>';
 			} else if (isFail) {
 				rttBadge = '<span class="pw-fo-rtt is-slow"><%:Timeout%></span>';
 			}
@@ -785,7 +786,8 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 
 			let rttCell = '<span style="opacity:0.45;">-</span>';
 			if (ms > 0) {
-				rttCell = '<span class="pw-fo-rtt ' + rttClass(ms, item.rtt_stage) + '">' + ms + ' ms</span>';
+				const stgTag = (item.rtt_stage === "tcp") ? ' <span style="opacity:0.65;font-size:10px;">TCP</span>' : '';
+				rttCell = '<span class="pw-fo-rtt ' + rttClass(ms, item.rtt_stage) + '">' + ms + ' ms' + stgTag + '</span>';
 			} else if (isFail) {
 				rttCell = '<span class="pw-fo-rtt is-slow"><%:Timeout%></span>';
 			}

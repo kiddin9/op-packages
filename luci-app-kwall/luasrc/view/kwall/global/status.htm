@@ -14,8 +14,30 @@ end)
 local init_enabled = map:get("@global[0]", "enabled") == "1"
 local init_node_id = map:get("@global[0]", "node") or ""
 local init_node_label = translate("Not Set")
+local init_ob_prefix, init_ob_name, init_ob_proto, init_ob_rtt = "", translate("Not Set"), "", nil
 local init_is_shunt = false
 local init_fo_enabled = map:get("@global[0]", "failover_enable") == "1"
+local INIT_PROTO_LABELS = {
+	vless = "VLESS", vmess = "VMess", trojan = "Trojan",
+	shadowsocks = "SS", ss = "SS", hysteria2 = "Hysteria2", hy2 = "Hysteria2",
+	hysteria = "Hysteria", tuic = "TUIC", anytls = "AnyTLS",
+	wireguard = "WireGuard", warp = "WARP", socks = "SOCKS",
+	http = "HTTP", ssh = "SSH", mieru = "Mieru", naive = "Naive",
+	shadowtls = "ShadowTLS", masque = "MASQUE", _urltest = "URLTest",
+}
+local function init_clean_parts(sec, fallback_id)
+	if not sec then return tostring(fallback_id or ""), "" end
+	local nm = api.trim(tostring(sec.remarks or ""))
+	if nm == "" then nm = tostring(fallback_id or "") end
+	local rp = api.trim(tostring(sec.protocol or "")):lower()
+	if rp == "" then
+		local rt = api.trim(tostring(sec.type or "")):lower()
+		if rt ~= "sing-box" and rt ~= "xray" and rt ~= "v2ray" then rp = rt end
+	end
+	local pl = INIT_PROTO_LABELS[rp] or (rp ~= "" and (#rp <= 5 and rp:upper() or (rp:sub(1, 1):upper() .. rp:sub(2))) or "")
+	return nm, pl
+end
+local init_rmap = (api.read_smart_rtt_map and api.read_smart_rtt_map("socks_failover")) or {}
 if init_node_id ~= "" then
 	local nsec = map:get(init_node_id)
 	if nsec then
@@ -23,24 +45,49 @@ if init_node_id ~= "" then
 		if init_is_shunt then
 			local s_title = translate("Simple Shunt")
 			local eff_def = nsec.default_node
+			if init_enabled and init_fo_enabled and api.get_cache_var("FAILOVER_SHUNT_NODE") == init_node_id then
+				eff_def = api.get_cache_var("socks_failover") or eff_def
+			end
 			if not eff_def or eff_def == "" then
 				local ok, s_util = pcall(require, "luci.kwall.util_simple_shunt")
 				if ok and s_util then
 					eff_def = s_util.get_effective_default_node(nsec)
 				end
 			end
-			local sub_label = ""
+			local sub_label, sub_proto = "", ""
 			if eff_def == "_direct" then
 				sub_label = translate("Direct Connection")
 			elseif eff_def == "_blackhole" then
 				sub_label = translate("Blackhole (Block)")
 			elseif eff_def and eff_def ~= "" then
 				local dsec = map:get(eff_def)
-				sub_label = (dsec and (api.get_node_remarks(dsec) or dsec.remarks)) or eff_def
+				sub_label, sub_proto = init_clean_parts(dsec, eff_def)
+				local rrec = init_rmap[eff_def]
+				if rrec and rrec.stage ~= "fail" and tonumber(rrec.rtt) and tonumber(rrec.rtt) > 0 then
+					init_ob_rtt = math.floor(tonumber(rrec.rtt) + 0.5)
+				end
 			end
+			init_ob_prefix = s_title
+			init_ob_name = sub_label ~= "" and sub_label or s_title
+			init_ob_proto = sub_proto
 			init_node_label = s_title .. (sub_label ~= "" and (" → " .. sub_label) or "")
 		else
-			init_node_label = api.get_node_remarks(nsec) or nsec.remarks or init_node_id
+			local leaf_id = init_node_id
+			local leaf_sec = nsec
+			if init_fo_enabled then
+				local fo_live = init_enabled and api.get_cache_var("socks_failover") or nil
+				if fo_live and fo_live ~= "" and map:get(fo_live) then
+					leaf_id = fo_live
+					leaf_sec = map:get(fo_live)
+				end
+				init_ob_prefix = translate("Smart Optimal")
+			end
+			init_ob_name, init_ob_proto = init_clean_parts(leaf_sec, leaf_id)
+			local rrec = init_rmap[leaf_id]
+			if rrec and rrec.stage ~= "fail" and tonumber(rrec.rtt) and tonumber(rrec.rtt) > 0 then
+				init_ob_rtt = math.floor(tonumber(rrec.rtt) + 0.5)
+			end
+			init_node_label = (init_ob_prefix ~= "" and (init_ob_prefix .. " → ") or "") .. init_ob_name
 		end
 	end
 end
@@ -75,6 +122,9 @@ local init_route_tip = translate("Node Manage")
 if init_is_shunt then
 	init_route_href = api.url("simple_shunt")
 	init_route_tip = translate("Open Simple Shunt")
+elseif init_fo_enabled then
+	init_route_href = api.url("failover")
+	init_route_tip = translate("Smart Optimal")
 end
 -%>
 
@@ -103,20 +153,19 @@ end
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px 12px;
-		margin-top: 10px;
-		padding: 8px 12px;
-		border-radius: 9px;
-		border: 1px solid var(--pw-sub-border, rgba(148, 163, 184, 0.22));
-		background: var(--pw-sub-surface, rgba(148, 163, 184, 0.05));
+		margin-top: 9px;
+		padding: 2px 0;
+		border: none;
+		background: transparent;
 	}
 	.pw-outbound-main {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 7px;
 		min-width: 0;
 		flex: 1 1 260px;
 		font-size: 13px;
-		line-height: 1.45;
+		line-height: 1.4;
 	}
 	.pw-outbound-actions {
 		display: inline-flex;
@@ -130,9 +179,9 @@ end
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		margin-top: 10px;
-		padding-top: 10px;
-		border-top: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.22));
+		margin-top: 9px;
+		padding-top: 0;
+		border-top: none;
 	}
 	.pw-net-exit-row {
 		flex-wrap: nowrap;
@@ -242,29 +291,135 @@ end
 	.pw-outbound-lbl {
 		font-size: 12px;
 		font-weight: 500;
-		opacity: 0.68;
+		opacity: 0.62;
 		white-space: nowrap;
 		flex-shrink: 0;
 	}
 	.pw-outbound-val {
 		font-weight: 600;
 		min-width: 0;
-		flex: 0 1 auto;
+		flex: 1 1 auto;
+		display: flex;
+		align-items: center;
+	}
+	.pw-outbound-link {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		max-width: 100%;
+		box-sizing: border-box;
+		padding: 3px 7px;
+		margin-left: -4px;
+		border-radius: 8px;
+		font-weight: 600;
+		color: inherit !important;
+		text-decoration: none !important;
+		transition: background 0.14s ease, color 0.14s ease;
+	}
+	.pw-outbound-link:hover {
+		background: rgba(148, 163, 184, 0.12);
+		text-decoration: none !important;
+	}
+	.pw-ob-prefix {
+		display: inline-flex;
+		align-items: center;
+		min-height: 22px;
+		padding: 0 8px;
+		border-radius: 6px;
+		font-size: 11.5px;
+		font-weight: 600;
+		line-height: 1;
+		background: color-mix(in srgb, var(--pw-accent, #2563eb) 11%, transparent);
+		color: var(--pw-accent, #2563eb);
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+	html[data-darkmode="true"] .pw-ob-prefix,
+	html[data-pw-dark="1"] .pw-ob-prefix {
+		background: rgba(96, 165, 250, 0.16);
+		color: #60a5fa;
+	}
+	.pw-ob-sep {
+		opacity: 0.38;
+		font-size: 13px;
+		font-weight: 500;
+		line-height: 1;
+		flex-shrink: 0;
+		user-select: none;
+	}
+	.pw-ob-name {
+		font-size: 13.5px;
+		font-weight: 700;
+		color: inherit;
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.pw-outbound-link {
-		font-weight: 600;
-		color: inherit !important;
-		text-decoration: underline !important;
-		text-decoration-color: color-mix(in srgb, currentColor 32%, transparent) !important;
-		text-underline-offset: 3px;
-		transition: color 0.14s ease, text-decoration-color 0.14s ease;
+	.pw-outbound-link:hover .pw-ob-name {
+		color: var(--pw-accent, #2563eb);
 	}
-	.pw-outbound-link:hover {
-		color: var(--pw-accent, #2563eb) !important;
-		text-decoration-color: currentColor !important;
+	html[data-darkmode="true"] .pw-outbound-link:hover .pw-ob-name,
+	html[data-pw-dark="1"] .pw-outbound-link:hover .pw-ob-name {
+		color: #60a5fa;
+	}
+	.pw-ob-proto {
+		display: inline-flex;
+		align-items: center;
+		min-height: 20px;
+		padding: 0 6px;
+		border-radius: 5px;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1;
+		background: rgba(148, 163, 184, 0.14);
+		color: #64748b;
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+	html[data-darkmode="true"] .pw-ob-proto,
+	html[data-pw-dark="1"] .pw-ob-proto {
+		background: rgba(148, 163, 184, 0.18);
+		color: #94a3b8;
+	}
+	.pw-ob-rtt {
+		display: inline-flex;
+		align-items: center;
+		min-height: 20px;
+		padding: 0 7px;
+		border-radius: 999px;
+		font-size: 11.5px;
+		font-weight: 600;
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
+		background: rgba(22, 163, 74, 0.13);
+		color: #15803d;
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+	.pw-ob-rtt.is-mid {
+		background: rgba(217, 119, 6, 0.15);
+		color: #b45309;
+	}
+	.pw-ob-rtt.is-slow {
+		background: rgba(239, 68, 68, 0.14);
+		color: #dc2626;
+	}
+	html[data-darkmode="true"] .pw-ob-rtt,
+	html[data-pw-dark="1"] .pw-ob-rtt {
+		background: rgba(34, 197, 94, 0.18);
+		color: #4ade80;
+	}
+	html[data-darkmode="true"] .pw-ob-rtt.is-mid,
+	html[data-pw-dark="1"] .pw-ob-rtt.is-mid {
+		background: rgba(245, 158, 11, 0.2);
+		color: #fbbf24;
+	}
+	html[data-darkmode="true"] .pw-ob-rtt.is-slow,
+	html[data-pw-dark="1"] .pw-ob-rtt.is-slow {
+		background: rgba(248, 113, 113, 0.18);
+		color: #f87171;
 	}
 	.pw-liveswitch-pill,
 	button.pw-bare-btn.pw-liveswitch-pill {
@@ -280,16 +435,15 @@ end
 		font-weight: 600;
 		line-height: 1;
 		cursor: pointer;
-		border: 1px solid color-mix(in srgb, var(--pw-accent, #3b82f6) 38%, transparent);
-		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 10%, transparent);
+		border: none !important;
+		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 11%, transparent);
 		color: var(--pw-accent, #2563eb);
-		transition: background 0.15s ease, border-color 0.15s ease;
+		transition: background 0.15s ease;
 		white-space: nowrap;
 	}
 	.pw-liveswitch-pill:hover,
 	.pw-liveswitch-pill.is-open {
-		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 18%, transparent);
-		border-color: var(--pw-accent, #3b82f6);
+		background: color-mix(in srgb, var(--pw-accent, #3b82f6) 19%, transparent);
 	}
 	.pw-metrics-pill {
 		display: inline-flex;
@@ -889,15 +1043,14 @@ end
 		line-height: 1;
 		background: rgba(100, 116, 139, 0.13);
 		color: #475569;
-		border: 1px solid rgba(100, 116, 139, 0.18);
+		border: none;
 		text-decoration: none !important;
 		white-space: nowrap;
 		cursor: pointer;
-		transition: background 0.15s ease, border-color 0.15s ease;
+		transition: background 0.15s ease;
 	}
 	.pw-mode-badge:hover {
-		background: rgba(100, 116, 139, 0.20);
-		border-color: rgba(100, 116, 139, 0.34);
+		background: rgba(100, 116, 139, 0.21);
 	}
 	.pw-mode-badge.is-rh {
 		background: rgba(139, 92, 246, 0.13);
@@ -986,11 +1139,23 @@ end
 
 		<div class="pw-bar-outbound">
 			<div class="pw-outbound-main">
-				<span class="pw-outbound-lbl"><%:Active Outbound%>:</span>
-				<span id="pw_active_route_txt" class="pw-outbound-val"><a class="pw-outbound-link" href="<%=init_route_href%>" title="<%=xml.pcdata(init_route_tip)%>"><%=xml.pcdata(init_node_label)%></a></span>
+				<span class="pw-outbound-lbl"><%:Active Outbound%></span>
+				<span id="pw_active_route_txt" class="pw-outbound-val"><a class="pw-outbound-link" href="<%=init_route_href%>" title="<%=xml.pcdata(init_route_tip)%>"><%
+					if init_ob_prefix ~= "" then
+				-%><span class="pw-ob-prefix"><%=xml.pcdata(init_ob_prefix)%></span><span class="pw-ob-sep">›</span><%
+					end
+				-%><span class="pw-ob-name"><%=xml.pcdata(init_ob_name)%></span><%
+					if init_ob_proto ~= "" then
+				-%><span class="pw-ob-proto"><%=xml.pcdata(init_ob_proto)%></span><%
+					end
+					if init_ob_rtt and init_ob_rtt > 0 then
+						local init_rtt_cls = (init_ob_rtt > 280) and " is-slow" or ((init_ob_rtt >= 130) and " is-mid" or "")
+				-%><span class="pw-ob-rtt<%=init_rtt_cls%>"><%=init_ob_rtt%> ms</span><%
+					end
+				-%></a></span>
 			</div>
 			<div class="pw-outbound-actions">
-				<a id="pw_fo_guard_badge" class="pw-pill pw-pill-blue" href="<%=api.url('failover')%>" style="<%=init_fo_enabled and '' or 'display:none;'%>;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
+				<a id="pw_fo_guard_badge" class="pw-pill pw-pill-blue" href="<%=api.url('failover')%>" style="border:none;<%=(init_fo_enabled and init_is_shunt) and '' or 'display:none;'%>;" title="<%:Smart Optimal%>"><%:Smart Optimal%></a>
 				<a id="pw_route_mode_badge" class="pw-mode-badge<%=init_is_rh and ' is-rh' or ''%>" href="javascript:void(0)" onclick="pwOpenRouteModeMenu(this, event);return false;" style="<%=init_mode_badge ~= '' and '' or 'display:none;'%>;" title="<%:Click to quick-switch routing mode (Rule Shunt / Global Proxy / GFW / Direct)%>"><%=xml.pcdata(init_mode_badge ~= '' and (init_mode_badge .. ' ▾') or '')%></a>
 				<button type="button" id="pw_liveswitch_toggle" class="pw-bare-btn pw-liveswitch-pill" onclick="pwToggleLiveSwitch()" title="<%:Zero-Reload Live Switchboard%>">⚡ <%:Live Switch%></button>
 			</div>
@@ -1156,7 +1321,6 @@ end
 					<div style="font-size:12px;opacity:0.9;margin-top:2px;" id="pw_fault_alert_advice"></div>
 				</div>
 				<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">
-					<button type="button" id="pw_fault_siderouter_btn" class="btn cbi-button cbi-button-apply" style="display:none;margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwEnableSideRouterCompat(this)">⚡ <%:Enable Side-Router Compatibility%></button>
 					<button type="button" id="pw_fault_switch_btn" class="btn cbi-button cbi-button-action" style="display:none;margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwOpenLiveSwitchFromAlert()"><%:Quick Switch Node%></button>
 					<a class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;padding:2px 10px;" href="<%=api.url('log')%>?type=diag"><%:Diagnose%></a>
 					<button type="button" id="pw_fault_export_btn" class="btn cbi-button cbi-button-action" style="margin:0 !important;font-size:12px;padding:2px 10px;" onclick="pwDownloadDiagFromBanner(this)"><%:Export Redacted Diagnostics%></button>
@@ -1323,7 +1487,7 @@ end
 					label: "<%:Open Detailed Routing Settings%> →",
 					onClick: function() { window.pwJumpRoutingMode(); }
 				});
-				window.pwOpenFloatingMenu(anchorEl, items, ev, "pw_route_mode_pop");
+				window.pwOpenFloatingMenu(anchorEl, "pw_route_mode_pop", items, ev);
 			};
 			var PROBE_TARGETS = [
 				{ type: "aliyun", url: "https://dns.alidns.com/resolve?name=aliyun.com&type=1&short=1" },
@@ -1527,8 +1691,6 @@ end
 			var latestConflictAlert = null;
 			var latestTunDegraded = null;
 			var tunDegradedDismissedSig = "";
-			var latestSideRouterHint = null;
-			var SET_BYPASS_GW_URL = '<%=api.url("set_bypass_gw_compat")%>';
 			var isReturnHomeActive = false;
 			var probeStates = { aliyun: null, google: null, github: null };
 			var lastRouterExit = null;
@@ -1733,8 +1895,6 @@ end
 				var swBtn = document.getElementById("pw_fault_switch_btn");
 				var exBtn = document.getElementById("pw_fault_export_btn");
 				var dmBtn = document.getElementById("pw_fault_dismiss_btn");
-				var srBtn = document.getElementById("pw_fault_siderouter_btn");
-				if (srBtn) srBtn.style.display = "none";
 				if (box) box.className = "alert-message warning pw-inline-alert";
 				if (svcStarting || !window._pwGlobalEnabled) {
 					box.style.display = "none";
@@ -1767,7 +1927,7 @@ end
 				var anyBusy = (probeStates.aliyun === "busy" || probeStates.google === "busy" || probeStates.github === "busy");
 				if (anyBusy || !probeStates.aliyun || !probeStates.google || !probeStates.github) {
 					if (probeStates.google === "ok" || probeStates.github === "ok") {
-						if (!latestTunDegraded && !latestSideRouterHint) {
+						if (!latestTunDegraded) {
 							box.style.display = "none";
 						}
 					}
@@ -1817,25 +1977,11 @@ end
 					}
 				}
 				if (dmBtn) dmBtn.removeAttribute("data-kind");
-				var srDismissed = false;
-				try { srDismissed = (window.localStorage && localStorage.getItem("kwl_siderouter_hint_dismissed") === "1"); } catch (e) {}
-				if (latestSideRouterHint && !srDismissed) {
-					box.className = "alert-message notice pw-inline-alert";
-					if (tEl) tEl.textContent = "⚡ <%:Single-Arm Side-Router Topology Detected%>";
-					if (aEl) aEl.textContent = "<%:Detected LAN gateway without a dedicated WAN interface. Enable Side-Router Asymmetric Routing Compatibility to prevent domestic direct connections from dropping due to half-open conntrack states.%>";
-					if (srBtn) srBtn.style.display = "";
-					if (swBtn) swBtn.style.display = "none";
-					if (exBtn) exBtn.style.display = "none";
-					if (dmBtn) dmBtn.style.display = "";
-					box.style.display = "";
-					return;
-				}
 				box.className = "alert-message warning pw-inline-alert";
 				box.style.display = "none";
 			}
 
 			window.pwDismissProbeAlert = function() {
-				var srBtn = document.getElementById("pw_fault_siderouter_btn");
 				var dmBtn = document.getElementById("pw_fault_dismiss_btn");
 				if (dmBtn && dmBtn.getAttribute("data-kind") === "cfg_rejected") {
 					latestBackendFault = null;
@@ -1843,31 +1989,10 @@ end
 					fetch(DISMISS_CFG_REJECTED_URL, { method: "POST" }).catch(function() {});
 				} else if (dmBtn && dmBtn.getAttribute("data-kind") === "tun" && latestTunDegraded) {
 					tunDegradedDismissedSig = (latestTunDegraded.configured || "tun") + "|" + (latestTunDegraded.reason || "");
-				} else if (srBtn && srBtn.style.display !== "none") {
-					try { if (window.localStorage) localStorage.setItem("kwl_siderouter_hint_dismissed", "1"); } catch (e) {}
-					latestSideRouterHint = null;
 				} else {
 					probeAlertDismissedSig = (lastSvcSig || "") + "|" + probeStates.aliyun + "|" + probeStates.google + "|" + probeStates.github;
 				}
 				syncFaultBanner();
-			};
-
-			window.pwEnableSideRouterCompat = function(btn) {
-				if (btn) btn.disabled = true;
-				var fd = new FormData();
-				fd.append("enable", "1");
-				fetch(SET_BYPASS_GW_URL, { method: "POST", body: fd })
-					.then(function(r) { return r.json(); })
-					.then(function(res) {
-						if (res && res.ok) {
-							latestSideRouterHint = null;
-							syncLuciUnsavedIndicator(res);
-							syncFaultBanner();
-							if (window.pwToast) window.pwToast((res.hot ? "⚡ " : "✓ ") + (res.message || ""), "ok");
-						}
-					})
-					.catch(function() {})
-					.finally(function() { if (btn) btn.disabled = false; });
 			};
 
 			window.pwOpenLiveSwitchFromAlert = function() {
@@ -2295,16 +2420,14 @@ end
 						} else {
 							showLsToast("✓ <%:Saved%>: " + (res.target_remark || target), false);
 						}
-						if (res.node_label) {
+						if (res.node_label || res.target_remark) {
 							var routeTxt = document.getElementById("pw_active_route_txt");
-							if (routeTxt) {
-								var a = routeTxt.querySelector("a");
-								if (a) {
-									a.textContent = res.node_label;
-									a.href = res.is_shunt ? SIMPLE_SHUNT_BASE : NODE_LIST_URL;
-								} else {
-									routeTxt.textContent = res.node_label;
-								}
+							var nmEl = routeTxt && routeTxt.querySelector(".pw-ob-name");
+							var cleanRmk = String(res.target_remark || res.node_label || "")
+								.replace(/^.*?[：:]\s*\[(.*)\]\s*$/, "$1")
+								.replace(/^.*?\s*→\s*/, "");
+							if (nmEl && cleanRmk) {
+								nmEl.textContent = cleanRmk;
 							}
 						}
 						if (scope === "global") {
@@ -2720,7 +2843,6 @@ end
 				setDaemonBadge("status_udp", "UDP", udpOn, globalOn, starting);
 				setDaemonBadge("status_dns", "DNS", dnsOn, globalOn, starting);
 				updateLiveMetricsPill(data);
-				latestSideRouterHint = data.side_router_hint || null;
 				latestConflictAlert = data.conflict_alert || null;
 				latestTunDegraded = data.tun_degraded || null;
 				renderSubQuotaAlerts(data.sub_quota_alerts);
@@ -2742,9 +2864,40 @@ end
 						a.title = "<%:Node Manage%>";
 					}
 					a.className = "pw-outbound-link";
-					a.textContent = data.node_label || "<%:Not Set%>";
+					var obPrefix = (typeof data.outbound_prefix === "string") ? data.outbound_prefix : "";
+					var obName = (typeof data.outbound_name === "string" && data.outbound_name !== "")
+						? data.outbound_name
+						: (data.node_label || "<%:Not Set%>");
+					var obProto = (typeof data.outbound_proto === "string") ? data.outbound_proto : "";
+					var obRtt = Number(data.outbound_rtt || 0);
+					if (obPrefix) {
+						var spPref = document.createElement("span");
+						spPref.className = "pw-ob-prefix";
+						spPref.textContent = obPrefix;
+						a.appendChild(spPref);
+						var spSep = document.createElement("span");
+						spSep.className = "pw-ob-sep";
+						spSep.textContent = "›";
+						a.appendChild(spSep);
+					}
+					var spNm = document.createElement("span");
+					spNm.className = "pw-ob-name";
+					spNm.textContent = obName;
+					a.appendChild(spNm);
+					if (obProto) {
+						var spPr = document.createElement("span");
+						spPr.className = "pw-ob-proto";
+						spPr.textContent = obProto;
+						a.appendChild(spPr);
+					}
+					if (obRtt > 0) {
+						var spRt = document.createElement("span");
+						spRt.className = "pw-ob-rtt" + (obRtt > 280 ? " is-slow" : (obRtt >= 130 ? " is-mid" : ""));
+						spRt.textContent = obRtt + " ms";
+						a.appendChild(spRt);
+					}
 					routeTxt.appendChild(a);
-					routeTxt.title = a.textContent;
+					routeTxt.title = data.node_label || obName;
 				}
 				latestModeState = {
 					active_key: data.active_mode_key || "",

@@ -3233,17 +3233,8 @@ function gen_config(var)
 					interrupt_exist_connections = false,
 				})
 				if not experimental then experimental = {} end
-				local wui = api.get_clash_web_ui_state and api.get_clash_web_ui_state() or {}
-				local bind_host = "127.0.0.1"
-				local ext_ui_dir = nil
-				if wui.installed and wui.lan_enabled and wui.dir then
-					bind_host = "0.0.0.0"
-					ext_ui_dir = wui.dir
-					if api_secret == "" then api_secret = api.ensure_clash_ui_secret() end
-				end
 				experimental.clash_api = {
-					external_controller = bind_host .. ":" .. tostring(api_port),
-					external_ui = ext_ui_dir,
+					external_controller = "127.0.0.1:" .. tostring(api_port),
 					secret = (api_secret ~= "") and api_secret or nil,
 				}
 				api.fs.mkdirr(api.TMP_PATH)
@@ -3256,17 +3247,8 @@ function gen_config(var)
 				local secret_file = api.TMP_PATH .. "/clash_api.secret"
 				local api_secret = api.fs.access(secret_file) and api.trim(api.fs.readfile(secret_file) or "") or ""
 				if not experimental then experimental = {} end
-				local wui = api.get_clash_web_ui_state and api.get_clash_web_ui_state() or {}
-				local bind_host = "127.0.0.1"
-				local ext_ui_dir = nil
-				if wui.installed and wui.lan_enabled and wui.dir then
-					bind_host = "0.0.0.0"
-					ext_ui_dir = wui.dir
-					if api_secret == "" then api_secret = api.ensure_clash_ui_secret() end
-				end
 				experimental.clash_api = {
-					external_controller = bind_host .. ":" .. tostring(api_port),
-					external_ui = ext_ui_dir,
+					external_controller = "127.0.0.1:" .. tostring(api_port),
 					secret = (api_secret ~= "") and api_secret or nil,
 				}
 			end

@@ -195,7 +195,8 @@ local function failover_status()
 		local eff_cc, is_ver, is_mis = api.get_node_effective_region(nid, rmk, loc_map)
 		local rtt_val = (rec and rec.rtt) or (srec and srec.rtt) or 0
 		local stg_val = (rec and rec.stage) or ((rtt_val > 0) and "http" or "")
-		local sc_val = (srec and srec.score and srec.score > 0) and srec.score or api.compute_fallback_smart_score(rtt_val, stg_val)
+		local use_srec = srec and srec.score and srec.score > 0 and stg_val ~= "tcp"
+		local sc_val = use_srec and srec.score or api.compute_fallback_smart_score(rtt_val, stg_val)
 		if stg_val == "fail" then sc_val = 0 end
 		entries[#entries + 1] = {
 			id = nid,
@@ -203,7 +204,7 @@ local function failover_status()
 			remark = (item and item.remark) or get_node_short_remark(nid) or nid,
 			rtt = rtt_val,
 			rtt_stage = stg_val,
-			ema_rtt = (srec and srec.ema_rtt and srec.ema_rtt > 0) and srec.ema_rtt or rtt_val,
+			ema_rtt = (use_srec and srec.ema_rtt and srec.ema_rtt > 0) and srec.ema_rtt or rtt_val,
 			loss_pct = (srec and srec.loss_pct) or 0,
 			degraded = (srec and srec.degraded) and true or false,
 			biz_fails = (srec and srec.biz_fails) or 0,
@@ -213,14 +214,17 @@ local function failover_status()
 			is_fav = (item and item.is_fav == "1") and true or false,
 		}
 	end
-	-- Sort by composite Smart Score DESC (then latency ASC) in optimal mode (honoring fav_first among healthy nodes)
+	-- Sort by composite Smart Score DESC (verified HTTP ahead of TCP-only on ties, then latency ASC) in optimal mode
 	if fo_strategy == "optimal" or fo_mode ~= "manual" then
 		table.sort(entries, function(a, b)
 			local a_ok = (a.rtt > 0 and a.rtt_stage ~= "fail" and a.score > 0)
 			local b_ok = (b.rtt > 0 and b.rtt_stage ~= "fail" and b.score > 0)
 			if a_ok and b_ok then
 				if fo_fav_first and a.is_fav ~= b.is_fav then return a.is_fav end
+				local a_http = (a.rtt_stage ~= "tcp")
+				local b_http = (b.rtt_stage ~= "tcp")
 				if a.score ~= b.score then return a.score > b.score end
+				if a_http ~= b_http then return a_http end
 				if a.rtt ~= b.rtt then return a.rtt < b.rtt end
 				return a.orig_idx < b.orig_idx
 			end
@@ -1097,10 +1101,6 @@ local function index_status()
 		e.conflict_alert = _C.detect_neighbor_proxy_conflict()
 	end
 	e.last_reload = api.get_last_reload_info()
-	local sr_topo = api.detect_bypass_gateway_topology and api.detect_bypass_gateway_topology() or nil
-	if sr_topo and sr_topo.is_side_router and not sr_topo.compat_enabled then
-		e.side_router_hint = { lan_gateway = sr_topo.lan_gateway }
-	end
 
 	local cfg_node = uci_get("@global[0]", "node") or ""
 	local run_node = default_acl_on and (api.get_cache_var("ACL_GLOBAL_node") or cfg_node) or cfg_node
@@ -1115,12 +1115,52 @@ local function index_status()
 			if ms_num and ms_num > 0 then e.failover_rtt = ms_num end
 		end
 	end
+	local PROTO_CLEAN_LABELS = {
+		vless = "VLESS", vmess = "VMess", trojan = "Trojan",
+		shadowsocks = "SS", ss = "SS", hysteria2 = "Hysteria2", hy2 = "Hysteria2",
+		hysteria = "Hysteria", tuic = "TUIC", anytls = "AnyTLS",
+		wireguard = "WireGuard", warp = "WARP", socks = "SOCKS",
+		http = "HTTP", ssh = "SSH", mieru = "Mieru", naive = "Naive",
+		shadowtls = "ShadowTLS", masque = "MASQUE", _urltest = "URLTest",
+	}
+	local function get_clean_node_parts(nid)
+		if not nid or nid == "" then return "", "" end
+		local sec = uci_get(nid)
+		if not sec then return tostring(nid), "" end
+		local nm = api.trim(tostring(sec.remarks or ""))
+		if nm == "" then nm = tostring(nid) end
+		local raw_p = api.trim(tostring(sec.protocol or "")):lower()
+		if raw_p == "" then
+			local raw_t = api.trim(tostring(sec.type or "")):lower()
+			if raw_t ~= "sing-box" and raw_t ~= "xray" and raw_t ~= "v2ray" then
+				raw_p = raw_t
+			end
+		end
+		local plbl = PROTO_CLEAN_LABELS[raw_p] or (raw_p ~= "" and (#raw_p <= 5 and raw_p:upper() or (raw_p:sub(1, 1):upper() .. raw_p:sub(2))) or "")
+		return nm, plbl
+	end
+	local function lookup_fresh_node_rtt(nid)
+		if not nid or nid == "" or nid:find("^_") then return nil end
+		local rmap = api.read_smart_rtt_map and api.read_smart_rtt_map("socks_failover") or nil
+		local rec = rmap and rmap[nid]
+		if rec and rec.stage ~= "fail" and tonumber(rec.rtt) and tonumber(rec.rtt) > 0 then
+			return math.floor(tonumber(rec.rtt) + 0.5)
+		end
+		return nil
+	end
+
 	if run_node == "socks_failover" or (e.failover_active and api.get_cache_var("FAILOVER_TARGET") == "global") then
 		e.is_failover = true
 		local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
 		e.effective_node_id = "fo:" .. tostring(fo_act or "")
-		local rtt_suffix = e.failover_rtt and (" (" .. e.failover_rtt .. "ms)") or ""
-		e.node_label = i18n.translate("Smart Optimal") .. " → " .. (get_node_short_remark(fo_act) or fo_act or "") .. rtt_suffix
+		local clean_nm, clean_pr = get_clean_node_parts(fo_act)
+		local rtt_ms = e.failover_rtt or lookup_fresh_node_rtt(fo_act)
+		e.outbound_prefix = i18n.translate("Smart Optimal")
+		e.outbound_name = clean_nm ~= "" and clean_nm or (fo_act or "")
+		e.outbound_proto = clean_pr
+		e.outbound_rtt = rtt_ms
+		local rtt_suffix = rtt_ms and (" (" .. rtt_ms .. "ms)") or ""
+		e.node_label = e.outbound_prefix .. " → " .. e.outbound_name .. rtt_suffix
 	elseif run_node ~= "" then
 		local nsec = uci_get(run_node)
 		e.is_shunt = (nsec and nsec.protocol == "_shunt") and true or false
@@ -1135,18 +1175,28 @@ local function index_status()
 				eff_def = require("luci.kwall.util_simple_shunt").get_effective_default_node(nsec)
 			end
 			e.effective_node_id = "shunt:" .. tostring(run_node) .. ":" .. tostring(eff_def or "")
-			local sub_label = ""
+			local sub_label, sub_proto, sub_rtt = "", "", nil
 			if eff_def == "_direct" then
 				sub_label = i18n.translate("Direct Connection")
 			elseif eff_def == "_blackhole" then
 				sub_label = i18n.translate("Blackhole (Block)")
 			elseif eff_def and eff_def ~= "" then
-				sub_label = get_node_short_remark(eff_def) or eff_def
+				sub_label, sub_proto = get_clean_node_parts(eff_def)
+				sub_rtt = e.failover_rtt or lookup_fresh_node_rtt(eff_def)
 			end
+			e.outbound_prefix = s_title
+			e.outbound_name = sub_label
+			e.outbound_proto = sub_proto
+			e.outbound_rtt = sub_rtt
 			e.node_label = s_title .. (sub_label ~= "" and (" → " .. sub_label) or "")
 		elseif nsec then
 			e.effective_node_id = tostring(run_node)
-			e.node_label = get_node_short_remark(run_node) or run_node
+			local clean_nm, clean_pr = get_clean_node_parts(run_node)
+			e.outbound_prefix = ""
+			e.outbound_name = clean_nm
+			e.outbound_proto = clean_pr
+			e.outbound_rtt = lookup_fresh_node_rtt(run_node)
+			e.node_label = clean_nm ~= "" and clean_nm or run_node
 		else
 			e.effective_node_id = tostring(run_node)
 		end

@@ -9,18 +9,16 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-kwall
 PKG_VERSION:=1.0
-PKG_RELEASE:=24
+PKG_RELEASE:=25
 PKG_PO_VERSION:=$(PKG_VERSION)
 
 PKG_CONFIG_DEPENDS:= \
-	CONFIG_PACKAGE_$(PKG_NAME)_Nftables_Transparent_Proxy \
-	CONFIG_PACKAGE_$(PKG_NAME)_INCLUDE_ChinaDNS_NG
+	CONFIG_PACKAGE_$(PKG_NAME)_Nftables_Transparent_Proxy
 
 LUCI_TITLE:=LuCI support for KWall (Kill Wall)
 LUCI_PKGARCH:=all
 LUCI_DEPENDS:=+coreutils +coreutils-base64 +coreutils-nohup +coreutils-timeout +curl \
-	+dnsmasq-full +ip-full \
-	+PACKAGE_$(PKG_NAME)_INCLUDE_ChinaDNS_NG:chinadns-ng \
+	+dnsmasq-full +ip-full +chinadns-ng \
 	+libuci-lua +lua +luci-compat +luci-lib-jsonc \
 	+resolveip +tcping +lyaml +openssl-util +sing-box-extended
 
@@ -37,11 +35,6 @@ config PACKAGE_$(PKG_NAME)_Nftables_Transparent_Proxy
 	select PACKAGE_kmod-nft-nat
 	select PACKAGE_kmod-nf-reject
 	select PACKAGE_kmod-nf-reject6
-	default y
-
-config PACKAGE_$(PKG_NAME)_INCLUDE_ChinaDNS_NG
-	bool "Include ChinaDNS-NG (Single-Node & Hybrid Smart DNS)"
-	select PACKAGE_chinadns-ng
 	default y
 
 endmenu

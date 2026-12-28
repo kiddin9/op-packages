@@ -2932,82 +2932,6 @@ M.save_node_quick = save_node_quick
 M.reset_node_overrides = reset_node_overrides
 M.verify_node_region = verify_node_region
 
-local REGION_POLICY_DEFS = {
-	{ code = "HK", label = "香港自动", rule = "香港 || HK || Hong Kong || 🇭🇰" },
-	{ code = "TW", label = "台湾自动", rule = "台湾 || 台灣 || TW || Taiwan || 台北 || 🇹🇼" },
-	{ code = "JP", label = "日本自动", rule = "日本 || JP || Japan || 东京 || 大阪 || 🇯🇵" },
-	{ code = "SG", label = "狮城自动", rule = "新加坡 || 狮城 || SG || Singapore || 🇸🇬" },
-	{ code = "US", label = "美国自动", rule = "美国 || 美國 || US || United States || 洛杉矶 || 圣何塞 || 西雅图 || 🇺🇸" },
-	{ code = "KR", label = "韩国自动", rule = "韩国 || 韓國 || KR || Korea || 首尔 || 🇰🇷" },
-	{ code = "EU", label = "欧洲自动", rule = "英国 || 德国 || 法国 || 荷兰 || UK || DE || FR || NL || Europe || 🇬🇧 || 🇩🇪" },
-}
-
-local function gen_sub_region_groups()
-	local sid = api.trim(http.formvalue("sub_id") or "")
-	local sub = (sid ~= "") and uci_get(sid) or nil
-	if not sub or sub[".type"] ~= "subscribe_list" then
-		http_write_json({ ok = false, message = i18n.translate("Invalid subscription section.") })
-		return
-	end
-	local sub_rmk = api.trim(tostring(sub.remark or ""))
-	if sub_rmk == "" then
-		http_write_json({ ok = false, message = i18n.translate("Invalid subscription section.") })
-		return
-	end
-
-	local enc_grp = api.UrlEncode(sub_rmk)
-	local created, updated = 0, 0
-	local names = {}
-
-	for _, reg in ipairs(REGION_POLICY_DEFS) do
-		local mock_node = {
-			node_add_mode = "batch",
-			node_group = enc_grp,
-			node_match_rule = reg.rule,
-			urltest_exclude_info = "1",
-			urltest_exclude_mult = "1",
-		}
-		local matched = api.get_batch_nodes(mock_node)
-		if #matched > 0 then
-			local grp_id = ("rg_" .. sid .. "_" .. reg.code:lower()):gsub("[^%w_]", "_")
-			local existed = (uci_get(grp_id) ~= nil)
-			local title = sub_rmk .. " · " .. reg.label
-			uci:section(c_config, "nodes", grp_id, {
-				type = "sing-box",
-				protocol = "_urltest",
-				urltest_group_type = "urltest",
-				remarks = title,
-				group = "",
-				node_add_mode = "batch",
-				node_group = enc_grp,
-				node_match_rule = reg.rule,
-				urltest_exclude_info = "1",
-				urltest_exclude_mult = "1",
-				urltest_interval = "3m",
-				urltest_tolerance = "50",
-			})
-			if existed then updated = updated + 1 else created = created + 1 end
-			names[#names + 1] = title .. " (" .. tostring(#matched) .. ")"
-		end
-	end
-
-	if created == 0 and updated == 0 then
-		http_write_json({
-			ok = false,
-			message = i18n.translate("No regional nodes matched in this subscription yet. Update the subscription first."),
-		})
-		return
-	end
-	local rem_changes = persist_uci_without_procd_reload()
-	http_write_json({
-		ok = true,
-		created = created,
-		updated = updated,
-		groups = names,
-		uci_changes_count = rem_changes,
-	})
-end
-
 local function preview_batch_group()
 	local id = api.trim(http.formvalue("id") or "")
 	local node_group = api.trim(http.formvalue("node_group") or "")
@@ -3159,7 +3083,6 @@ local function sub_retry_via_proxy()
 end
 
 M.toggle_node_fav = toggle_node_fav
-M.gen_sub_region_groups = gen_sub_region_groups
 M.clean_timeout_nodes = clean_timeout_nodes
 M.preview_batch_group = preview_batch_group
 local function dangling_refs_action()

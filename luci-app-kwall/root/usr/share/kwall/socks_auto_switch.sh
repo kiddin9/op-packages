@@ -312,6 +312,11 @@ update_rtt_record() {
 		printf '%s|%s|%s|%s|%s\n' "$node_id" "${rtt_ms:-0}" "${stage:-http}" "$ts_str" "$now_ts"
 	} > "$tmp_f" 2>/dev/null && mv -f "$tmp_f" "$rtt_file" 2>/dev/null
 	update_smart_score_record "$node_id" "$rtt_ms" "$stage"
+	if [ "$id" = "socks_failover" ] && [ -n "$TMP_PATH2" ]; then
+		mkdir -p "$TMP_PATH2" 2>/dev/null
+		cp -f "$rtt_file" "${TMP_PATH2}/smart_optimal.rtt" 2>/dev/null || true
+		[ -f "${TMP_PATH}/socks_auto_switch_${id}.score" ] && cp -f "${TMP_PATH}/socks_auto_switch_${id}.score" "${TMP_PATH2}/smart_optimal.score" 2>/dev/null || true
+	fi
 }
 
 update_cooldown_record() {
@@ -956,25 +961,36 @@ run_optimal_evaluation() {
 	cur_deg="${_cm_rest%%:*}"; cur_biz="${_cm_rest#*:}"
 
 	# 2. Good-Enough Comfort Floor: if current node is <= comfort_rtt AND not degraded / hitting passive core errors, stay silent & stable
+	#    Exception: On initial boot calibration (when leaderboard has < 4 fresh HTTP-scored candidates), run one fast baseline scan to build leaderboard & verify optimal baseline node!
+	local do_boot_cal=0
+	if [ "$initial_opt_done" = "0" ] && [ "$id" = "socks_failover" ]; then
+		local _fresh_sc=0
+		local _sc_f="${TMP_PATH}/socks_auto_switch_${id}.score"
+		if [ -f "$_sc_f" ]; then
+			_fresh_sc=$(awk -F'|' -v now="$now_ts" 'NF>=7 && ($2+0)>0 && (now - ($NF+0)) <= 1800 { c++ } END { printf "%d", c+0 }' "$_sc_f" 2>/dev/null)
+		fi
+		[ "${_fresh_sc:-0}" -lt 4 ] 2>/dev/null && do_boot_cal=1
+	fi
+
 	local _need_fav_recover=0
 	if [ "$id" = "socks_failover" ] && [ "$(config_n_get @global[0] failover_fav_first 0)" = "1" ] && [ "$(config_n_get "$now_node" is_fav 0)" != "1" ]; then
 		_need_fav_recover=1
 	fi
-	if [ "$_need_fav_recover" = "0" ] && [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+	if [ "$do_boot_cal" = "0" ] && [ "$_need_fav_recover" = "0" ] && [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
 		last_opt_ts="$now_ts"
 		streak_node=""
 		streak_count=0
 		initial_opt_done=1
 		return 0
 	fi
-	if [ "$is_qs_cal" = "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le 50 ]; then
+	if [ "$is_qs_cal" = "1" ] && [ "$do_boot_cal" = "0" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le 50 ]; then
 		last_opt_ts="$now_ts"
 		initial_opt_done=1
 		return 0
 	fi
 
 	# 3. Active High-Throughput Traffic Guard (> 512 KB/s while healthy < 350ms): defer probe so active downloads/streams never stutter
-	if [ "$is_forced" != "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -lt 350 ]; then
+	if [ "$is_forced" != "1" ] && [ "$do_boot_cal" = "0" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -lt 350 ]; then
 		if is_heavy_traffic_active; then
 			return 0
 		fi
@@ -982,7 +998,7 @@ run_optimal_evaluation() {
 
 	last_opt_ts="$now_ts"
 
-	# Re-verify current active node warm RTT right now; if it already recovered into Comfort Floor, skip candidate probing
+	# Re-verify current active node warm RTT right now; if it already recovered into Comfort Floor (and initial leaderboard is built), skip candidate probing
 	local warm_cur
 	warm_cur=$(test_node_rtt "$now_node" "$now_node" "$cur_rtt" "1")
 	if [ $? -eq 0 ] && [ "${warm_cur:-0}" -gt 0 ]; then
@@ -996,32 +1012,34 @@ run_optimal_evaluation() {
 		cur_meta=$(get_node_smart_meta "$now_node" "$eff_cur_rtt")
 		cur_score="${cur_meta%%:*}"; _cm_rest="${cur_meta#*:}"
 		cur_deg="${_cm_rest%%:*}"; cur_biz="${_cm_rest#*:}"
-		if [ "$_need_fav_recover" = "0" ] && [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+		if [ "$do_boot_cal" = "0" ] && [ "$_need_fav_recover" = "0" ] && [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
 			streak_node=""
 			streak_count=0
 			initial_opt_done=1
 			return 0
 		fi
-		if [ "$is_qs_cal" = "1" ] && [ "$eff_cur_rtt" -le 50 ]; then
+		if [ "$is_qs_cal" = "1" ] && [ "$do_boot_cal" = "0" ] && [ "$eff_cur_rtt" -le 50 ]; then
 			initial_opt_done=1
 			return 0
 		fi
 	fi
 
-	# Run Stage 1 TCP pre-screen + Stage 2 HTTP 204 check on Top candidates (6 on quickstart calibration, 4 routine)
+	# Run Stage 1 TCP pre-screen + Stage 2 HTTP 204 check on Top candidates (8 on initial/manual/quickstart calibration, 4 routine)
 	local sample_mode="2"
 	local top_k="4"
 	local ign_cd="$is_forced"
-	if [ "$is_forced" = "1" ] || [ "$is_qs_cal" = "1" ]; then
+	if [ "$is_forced" = "1" ] || [ "$is_qs_cal" = "1" ] || [ "$do_boot_cal" = "1" ]; then
 		sample_mode="1"
 		ign_cd="1"
+		top_k="8"
 	fi
 	local pref_hk="0"
 	local lock_to_hk="0"
 	if [ "$is_qs_cal" = "1" ]; then
-		top_k="6"
 		pref_hk="1"
 		lock_to_hk=$(lua -e "local api = require 'luci.kwall.api'; print((not api.is_returnhome_mode() and api.is_hk_node(api.uci_get_c('$now_node', 'remarks'))) and '1' or '0')" 2>/dev/null)
+	elif [ "$do_boot_cal" = "1" ]; then
+		pref_hk=$(lua -e "local api = require 'luci.kwall.api'; print((not api.is_returnhome_mode()) and '1' or '0')" 2>/dev/null)
 	fi
 	local fav_first="0" cur_is_fav="0"
 	if [ "$id" = "socks_failover" ] && [ "$(config_n_get @global[0] failover_fav_first 0)" = "1" ]; then
@@ -1035,6 +1053,32 @@ run_optimal_evaluation() {
 	local opt_consec_fails=0
 	snapshot_penalty_files "opt"
 	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', $top_k, '', '$ign_cd', '$pref_hk') or '')" 2>/dev/null)
+
+	# 4-way parallel Clash API pre-fetch for 1-sample initial/forced/quickstart scans (~1.5s for 8 nodes, zero race on score files)
+	local use_par_prefetch=0
+	if [ "$sample_mode" = "1" ] && [ "$(get_cache_var "FAILOVER_BACKEND")" = "clash_api" ]; then
+		use_par_prefetch=1
+		rm -f "${TMP_PATH}/.fo_par_${id}_"* 2>/dev/null
+		local _pjobs=0
+		for cand in $shortlist; do
+			[ "$cand" = "$now_node" ] && continue
+			if is_clash_api_native "$cand"; then
+				(
+					exec 8>&- 9>&-
+					local _pms
+					_pms=$(clash_api_test_delay "$cand" "${connect_timeout}")
+					printf '%s' "${_pms:-0}" > "${TMP_PATH}/.fo_par_${id}_${cand}" 2>/dev/null
+				) &
+				_pjobs=$((_pjobs + 1))
+				if [ "$_pjobs" -ge 4 ]; then
+					wait
+					_pjobs=0
+				fi
+			fi
+		done
+		[ "$_pjobs" -gt 0 ] && wait
+	fi
+
 	for cand in $shortlist; do
 		[ "$cand" = "$now_node" ] && continue
 		local cand_is_fav="0"
@@ -1049,8 +1093,23 @@ run_optimal_evaluation() {
 			cand_is_hk=$(lua -e "local api = require 'luci.kwall.api'; print(api.is_hk_node(api.uci_get_c('$cand', 'remarks')) and '1' or '0')" 2>/dev/null)
 			[ "$cand_is_hk" != "1" ] && continue
 		fi
-		cand_rtt=$(test_node_rtt "$cand" "$now_node" "$cur_rtt" "$sample_mode")
-		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
+		if [ "$use_par_prefetch" = "1" ] && [ -f "${TMP_PATH}/.fo_par_${id}_${cand}" ]; then
+			cand_rtt=$(cat "${TMP_PATH}/.fo_par_${id}_${cand}" 2>/dev/null)
+			rm -f "${TMP_PATH}/.fo_par_${id}_${cand}" 2>/dev/null
+			if [ -n "$cand_rtt" ] && [ "$cand_rtt" -gt 0 ] 2>/dev/null; then
+				update_rtt_record "$cand" "$cand_rtt" "http"
+				update_cooldown_record "$cand" "1"
+			else
+				cand_rtt=0
+				if [ "$WAN_OFFLINE_ABORT" != "1" ]; then
+					update_rtt_record "$cand" "0" "fail"
+					update_cooldown_record "$cand" "0"
+				fi
+			fi
+		else
+			cand_rtt=$(test_node_rtt "$cand" "$now_node" "$cur_rtt" "$sample_mode")
+		fi
+		if [ "${cand_rtt:-0}" -gt 0 ] 2>/dev/null; then
 			opt_consec_fails=0
 			local cand_meta cand_sc
 			cand_meta=$(get_node_smart_meta "$cand" "$cand_rtt")
@@ -1065,17 +1124,22 @@ run_optimal_evaluation() {
 		else
 			opt_consec_fails=$((opt_consec_fails + 1))
 			if [ "$opt_consec_fails" -ge 2 ] && trip_wan_offline_circuit "opt"; then
+				rm -f "${TMP_PATH}/.fo_par_${id}_"* 2>/dev/null
 				return 2
 			fi
 		fi
 	done
+	rm -f "${TMP_PATH}/.fo_par_${id}_"* 2>/dev/null
 	clear_penalty_snapshots "opt"
+	[ "$id" = "socks_failover" ] && lua -e "local api = require 'luci.kwall.api'; pcall(api.sync_all_smart_http_to_delays_cache, '$id')" >/dev/null 2>&1
 
 	if [ -z "$best_node" ] || [ "$best_node" = "$now_node" ] || [ "${eff_cur_rtt:-0}" -le 0 ]; then
 		streak_node=""
 		streak_count=0
 		if [ "$is_forced" = "1" ]; then
 			echolog "${log_prefix} [SCORE] [keep] 现任【$(config_n_get "$now_node" remarks)】综合评分 ${cur_score}分 (${cur_rtt}ms) 已是最优，保持稳定连接"
+		elif [ "$do_boot_cal" = "1" ]; then
+			echolog "${log_prefix} [SCORE] [init] 初始基准建榜完成，现任【$(config_n_get "$now_node" remarks)】综合评分 ${cur_score}分 (${cur_rtt}ms) 已是最优基准节点"
 		fi
 		initial_opt_done=1
 		return 0
@@ -1085,9 +1149,9 @@ run_optimal_evaluation() {
 	local req_diff="$min_diff"
 	local req_pct=35
 	local req_score_gain=6
-	if [ "$is_qs_cal" = "1" ]; then
-		req_diff=25
-		req_pct=20
+	if [ "$is_qs_cal" = "1" ] || [ "$do_boot_cal" = "1" ]; then
+		req_diff=20
+		req_pct=18
 		req_score_gain=4
 	elif [ "$is_forced" != "1" ] && [ -n "$prev_from_node" ] && [ "$best_node" = "$prev_from_node" ] && [ $((now_ts - prev_from_ts)) -lt 1800 ]; then
 		req_diff=$((min_diff + 30))
@@ -1123,10 +1187,12 @@ run_optimal_evaluation() {
 		return 0
 	fi
 
-	# One-shot Quickstart E2E HTTP 204 calibration switches seamlessly once meaningful gain (>=25ms & >=20%) is verified
-	if [ "$is_qs_cal" = "1" ]; then
+	# One-shot Quickstart / Initial Boot E2E HTTP 204 calibration switches seamlessly once meaningful gain is verified
+	if [ "$is_qs_cal" = "1" ] || [ "$do_boot_cal" = "1" ]; then
 		initial_opt_done=1
-		perform_switch "$best_node" "$now_node" "一键导入端到端校准（优于初始 ${eff_cur_rtt}ms），无感优选切换至" "$best_rtt" "1"
+		local _cal_tag="一键导入端到端校准"
+		[ "$do_boot_cal" = "1" ] && _cal_tag="[SCORE] [init] 初始基准优选（${cur_score}分/${eff_cur_rtt}ms → ${best_score}分/${best_rtt}ms）"
+		perform_switch "$best_node" "$now_node" "${_cal_tag}，无感切换至" "$best_rtt" "1"
 		return $?
 	fi
 
@@ -1349,8 +1415,17 @@ start() {
 	local force_now=0
 	local qs_cal_pending=0
 	if [ "$id" = "socks_failover" ]; then
+		local persist_rtt="${TMP_PATH2}/smart_optimal.rtt"
+		local persist_sc="${TMP_PATH2}/smart_optimal.score"
 		local seed_rtt="${TMP_PATH2}/quickstart_seed.rtt"
 		local live_rtt="${TMP_PATH}/socks_auto_switch_${id}.rtt"
+		local live_sc="${TMP_PATH}/socks_auto_switch_${id}.score"
+		if [ ! -s "$live_rtt" ] && [ -s "$persist_rtt" ]; then
+			cp -f "$persist_rtt" "$live_rtt" 2>/dev/null || true
+		fi
+		if [ ! -s "$live_sc" ] && [ -s "$persist_sc" ]; then
+			cp -f "$persist_sc" "$live_sc" 2>/dev/null || true
+		fi
 		if [ -s "$seed_rtt" ]; then
 			[ ! -s "$live_rtt" ] && cp -f "$seed_rtt" "$live_rtt" 2>/dev/null
 			rm -f "$seed_rtt" 2>/dev/null

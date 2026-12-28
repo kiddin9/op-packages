@@ -8160,3 +8160,90 @@ msgstr "例如 HK,JP,SG,US 或 !RU,!IN"
 
 msgid "skipped"
 msgstr "条无效已跳过"
+
+msgid "Anti-SNI Fragment Mode"
+msgstr "抗 SNI 分片模式"
+
+msgid "Split TLS ClientHello handshake data to bypass SNI inspection. Record Fragment adds almost zero latency; TCP Segment is stronger but adds handshake latency. Automatically skipped on REALITY and QUIC (Hysteria2/TUIC) nodes."
+msgstr "拆分 TLS 握手首包（ClientHello）以绕过运营商 SNI 嗅探阻断。Record 分片几乎零额外延迟，建议优先使用；TCP 分段穿透更强但会略增握手耗时。对 REALITY 及 QUIC（Hysteria2/TUIC）节点会自动跳过。"
+
+msgid "TLS Record Fragment (Recommended · Low Overhead)"
+msgstr "TLS Record 分片（推荐 · 几乎零延迟）"
+
+msgid "TLS TCP Segment (Strong · Auto-Fallback)"
+msgstr "TLS TCP 分段（强力 · 超时自动回退）"
+
+msgid "Check and upgrade core packages directly via OpenWrt software feeds"
+msgstr "通过 OpenWrt 软件源在线检查并更新核心组件软件包"
+
+msgid "Check Package Updates"
+msgstr "检查软件包更新"
+
+msgid "Upgrade All"
+msgstr "一键全部更新"
+
+msgid "Required Smart DNS Shunting Component"
+msgstr "必选智能 DNS 分流核心组件"
+
+msgid "Checking..."
+msgstr "检测中..."
+
+msgid "Upgrading..."
+msgstr "更新中..."
+
+msgid "Up to Date"
+msgstr "已是最新"
+
+msgid "Not in Feeds"
+msgstr "源中未收录"
+
+msgid "Package manager task is currently running, please wait."
+msgstr "软件包管理任务正在运行中，请稍候。"
+
+msgid "Failed to check OpenWrt package feeds."
+msgstr "检查 OpenWrt 软件源失败。"
+
+msgid "Found updates for"
+msgstr "检测到可更新软件包："
+
+msgid "package(s)"
+msgstr "个"
+
+msgid "All checked packages are up to date"
+msgstr "所检软件包均已是最新版本"
+
+msgid "OpenWrt package update completed"
+msgstr "OpenWrt 软件包更新完成"
+
+msgid "Package update failed"
+msgstr "软件包更新失败"
+
+msgid "Starting OpenWrt package manager upgrade..."
+msgstr "正在启动 OpenWrt 软件包更新任务..."
+
+msgid "Check Update"
+msgstr "检查更新"
+
+msgid "Install"
+msgstr "安装"
+
+msgid "Service Log"
+msgstr "服务日志"
+
+msgid "DNS Log"
+msgstr "DNS 日志"
+
+msgid "Short-Lived"
+msgstr "短连接"
+
+msgid "Active Proxy"
+msgstr "活跃代理"
+
+msgid "Flush DNS"
+msgstr "刷新 DNS"
+
+msgid "Close All"
+msgstr "断开全部"
+
+msgid "Core Log"
+msgstr "核心日志"

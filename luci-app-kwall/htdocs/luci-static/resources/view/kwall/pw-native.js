@@ -738,15 +738,14 @@
 		{ cat: '高级 DNS', title: 'DNS 劫持重定向与过滤代理 IPv6 (AAAA)', desc: '拦截局域网 53 端口防污染（已原生豁免 Tailscale MagicDNS）及过滤海外 AAAA', kw: 'dns redirect hijack filter proxy ipv6 aaaa magicdns tailscale dns重定向 劫持 过滤ipv6', path: '/other?tab=adv', tab: 'adv', hl: 'filter_proxy_ipv6' },
 		{ cat: '高级 DNS', title: 'Always-Real-IP 免劫持场景白名单 & 按域名专属 DNS / 本地 CNAME 别名', desc: '游戏主机 STUN、Google Voice、网银绕过 FakeIP 拿真实 IP，以及多 IP Hosts 与 CNAME 域名别名', kw: 'always-real-ip always real ip fakeip bypass game console stun google voice cname alias hosts per-domain dns overrides intranet 真实ip 游戏联机 网银 域名别名 企业内网 专属dns', path: '/other?tab=adv&expand=dns_overrides', tab: 'adv', expand: 'dns_overrides', hl: 'fakeip_bypass_presets' },
 		{ cat: '透明转发', title: '透明代理引擎 (标准 nftables / TUN 混合 / 全量 TUN)', desc: '切换 Redirect+TProxy 标准模式与 Sing-Box TUN 虚拟网卡引擎', kw: 'transparent proxy engine tun hybrid tproxy redirect 透明代理引擎 虚拟网卡 混合模式', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'proxy_engine' },
-		{ cat: '透明转发', title: '旁路由 / 单臂路由非对称路由兼容', desc: '解决旁路由架构下国内直连 TCP 半开丢包、网页打不开或断流问题', kw: 'side-router bypass gateway asymmetric conntrack invalid 旁路由 单臂路由 非对称 丢包 国内打不开', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'bypass_gateway_compatible' },
 		{ cat: '透明转发', title: '双栈海外 IPv6 防漏护盾 & IPv6 TProxy', desc: '保留国内 IPv6 满速直连，自动阻断海外直连 IPv6 泄漏或启用 IPv6 代理', kw: 'dual-stack ipv6 leak guard ipv6 tproxy 双栈 ipv6防漏 ipv6代理 泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'ipv6_leak_guard' },
 		{ cat: '透明转发', title: 'WebRTC 真实公网 IP 防漏保护', desc: '阻断浏览器 STUN 旁路探测真实宽带公网 IP', kw: 'webrtc stun leak protection 防漏 真实ip 浏览器泄漏', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'webrtc_leak_guard' },
 		{ cat: '透明转发', title: '路由器本机代理与本机直连豁免服务 (DDNS / Tailscale / Samba)', desc: '控制路由器自身流量是否走代理，并豁免本机 BT/PT、DDNS、ZeroTier 等进程', kw: 'localhost proxy local bypass daemons ddns tailscale zerotier aria2 qbittorrent 本机代理 本机豁免', path: '/other?tab=forwarding', tab: 'forwarding', hl: 'localhost_proxy' },
 		{ cat: '透明转发', title: '不转发端口豁免 / DSCP 与 FWMark 报文标记免代理', desc: '跳过 PT 下载端口或按 DSCP / 防火墙 fwmark 豁免特定流量', kw: 'no redir ports bypass dscp fwmark mwan3 不转发端口 端口豁免 标记', path: '/other?tab=forwarding&expand=fwd_mark', tab: 'forwarding', expand: 'fwd_mark', hl: 'tcp_no_redir_ports' },
-		{ cat: '核心与抗封锁', title: '本地 Socks5 / HTTP 混合代理监听与 Clash API 面板', desc: '开启局域网显式代理端口 (Mixed Port) 或外部 Web 控制面板', kw: 'socks5 http mixed port clash api metacubexd yacd 本地代理 混合端口 显式代理 控制面板', path: '/other?tab=core', tab: 'core', hl: 'socks_enabled' },
-		{ cat: '核心与抗封锁', title: 'TLS SNI 分片与伪装 (抗阻断 TLS Fragment)', desc: '切分 TLS ClientHello 握手报文对抗极端环境下的 SNI 嗅探阻断', kw: 'tls record tcp fragment sni spoof 抗封锁 分片 伪装 阻断', path: '/other?tab=core', tab: 'core', hl: 'record_fragment' },
+		{ cat: '核心与抗封锁', title: '本地 Socks5 / HTTP 混合代理监听', desc: '开启局域网显式代理端口 (Socks5 / HTTP Mixed Port)', kw: 'socks5 http mixed port 本地代理 混合端口 显式代理', path: '/other?tab=Socks', tab: 'Socks', hl: 'socks_enabled' },
+		{ cat: '核心与抗封锁', title: '抗 SNI 分片与伪装 (TLS Fragment / SNI Spoof)', desc: '切分 TLS ClientHello 握手报文对抗极端环境下的 SNI 嗅探阻断', kw: 'tls record tcp fragment sni spoof 抗封锁 分片 伪装 阻断', path: '/other?tab=core', tab: 'core', hl: '_tls_fragment_mode' },
 		{ cat: '系统维护', title: '配置备份、快照回滚、WebDAV 云同步与开机延迟启动', desc: '本地备份恢复、WebDAV 云盘一键同步回滚、进程守护与开机延迟', kw: 'backup restore snapshot webdav cloud nas jianguoyun alist nextcloud reset start delay 备份 恢复 快照 云备份 云盘 坚果云 群晖 重置 开机延迟', path: '/other?tab=maintain', tab: 'maintain', hl: '_webdav_cloud_div' },
-		{ cat: '系统维护', title: '核心与运行组件状态 & 自定义二进制路径', desc: '查看 KWall / Sing-Box / ChinaDNS-NG 本地安装版本、闪存空间及 /tmp 内存运行路径', kw: 'app update sing-box version binary path tmp memory 组件状态 核心版本 路径 内存运行', path: '/other?tab=maintain&expand=app_paths', tab: 'maintain', expand: 'app_paths', hl: '_app_version_embed' },
+		{ cat: '系统维护', title: '核心组件版本与 OpenWrt 软件包在线更新', desc: '查看 KWall / Sing-Box / ChinaDNS-NG 版本并通过 opkg / apk 检查与更新软件包', kw: 'app update pkg opkg apk sing-box chinadns-ng version 组件状态 核心版本 软件包更新 升级', path: '/other?tab=maintain', tab: 'maintain', hl: 'app_version' },
 		{ cat: '连接与诊断', title: '实时连接监控、直连域名嗅探与一键分流固定', desc: '查看当前局域网所有活跃连接、展开完整路由链路、过滤正则并一键改分流', kw: 'live connections sniff direct pin rule regex 实时连接 活跃连接 嗅探 一键分流 正则', path: '/log?type=conns', tab: 'conns', hl: 'pw_conn_filter_inp' },
 		{ cat: '连接与诊断', title: '故障自检、Google 送中检测、受控抓包 (SSHDump / PCAP) 与 NAT 探测', desc: '检测出口 IP 是否被 Google 标记送中、生成 Wireshark SSH 远程抓包命令或导出 2MB 封顶微抓包', kw: 'diagnostics selfcheck google area check cn marked sshdump wireshark pcap tcpdump packet capture leak shield underlay wan censorship nat fullcone 诊断 自检 送中检测 抓包 远程抓包 隐私防漏 宽带封锁 nat类型', path: '/log?type=diag', tab: 'diag', hl: '_log_fieldset' },
 		{ cat: '连接与诊断', title: '运行日志与当前生效 Sing-Box 完整配置检视', desc: '实时查看服务脚本日志、Sing-Box 核心日志与当前运行 JSON 配置', kw: 'service log core log trace session 10m debug running config json 服务日志 核心日志 排障录制 限时debug 运行配置', path: '/log?type=main', tab: 'main', hl: 'pw_log_filter_inp' },
@@ -807,8 +806,7 @@
 		}
 		var btnMap = {
 			dns_overrides: ['pw_btn_dns_overrides', 'dns_overrides'],
-			fwd_mark: ['pw_btn_fwd_mark', 'bypass_dscp'],
-			app_paths: ['pw_btn_app_paths', 'sing_box_file']
+			fwd_mark: ['pw_btn_fwd_mark', 'bypass_dscp']
 		};
 		var spec = btnMap[expandKey];
 		if (spec) {
@@ -1541,6 +1539,10 @@
 	}
 
 	window.pwOpenFloatingMenu = function (anchorEl, menuId, items, ev) {
+		if (Array.isArray(menuId)) {
+			var _it = menuId, _ev = items, _id = (typeof ev === 'string' && ev) ? ev : 'pw_pop_menu_auto';
+			menuId = _id; items = _it; ev = _ev;
+		}
 		if (ev) {
 			ev.preventDefault();
 			ev.stopPropagation();

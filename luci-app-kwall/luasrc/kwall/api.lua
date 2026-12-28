@@ -1680,11 +1680,8 @@ function get_bin_version_cache(file, cmd, sb_tags)
 end
 
 function get_app_path(app_name)
-	if com[app_name] and not com[app_name].no_bin_path then
-		local def_path = com[app_name].default_path
-		local path = uci_get_c("@global_app[0]", app_name:gsub("%-","_") .. "_file")
-		path = path and (#path>0 and path or def_path) or def_path
-		return path
+	if com[app_name] then
+		return com[app_name].default_path
 	end
 end
 
@@ -2285,6 +2282,26 @@ local function resolve_target_pkg_name(pm, app_name, cinfo)
 	return cinfo.pkg_name or app_name
 end
 
+function get_installed_singbox_pkg_fast()
+	local opkg_st = fs.readfile("/usr/lib/opkg/status")
+	if opkg_st then
+		for pkg in opkg_st:gmatch("\nPackage:%s*(sing%-box[%w%-_]*)") do
+			return pkg
+		end
+		local first = opkg_st:match("^Package:%s*(sing%-box[%w%-_]*)")
+		if first then return first end
+	end
+	local apk_st = fs.readfile("/lib/apk/db/installed")
+	if apk_st then
+		for pkg in apk_st:gmatch("\nP:(sing%-box[%w%-_]*)") do
+			return pkg
+		end
+		local first = apk_st:match("^P:(sing%-box[%w%-_]*)")
+		if first then return first end
+	end
+	return is_singbox_extended() and "sing-box-extended" or "sing-box"
+end
+
 local function clear_bin_version_caches()
 	pcall(fs.remove, CACHE_PATH .. "/kwall_version")
 	if fs.access(CACHE_PATH) then
@@ -2461,12 +2478,6 @@ function to_pkg_update(app_name, force)
 			sys.call("sh /etc/uci-defaults/luci-app-kwall_server >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall_server")
 		end
 		sys.call("rm -f /tmp/luci-indexcache /tmp/luci-indexcache.* >/dev/null 2>&1; rm -rf /tmp/luci-modulecache/ >/dev/null 2>&1; /etc/init.d/rpcd reload >/dev/null 2>&1")
-	elseif not cinfo.no_bin_path and cinfo.default_path then
-		local def_path = cinfo.default_path
-		local cur_cfg_path = uci_get_c("@global_app[0]", app_name:gsub("%-", "_") .. "_file")
-		if cur_cfg_path and cur_cfg_path ~= "" and cur_cfg_path ~= def_path and not fs.access(cur_cfg_path) and fs.access(def_path) then
-			sh_uci_set(c_config, "@global_app[0]", app_name:gsub("%-", "_") .. "_file", def_path, true)
-		end
 	end
 
 	clear_bin_version_caches()
@@ -2991,6 +3002,362 @@ function get_bg_com_update_status(app_name)
 	end
 	st.code = 0
 	return st
+end
+
+local PKGMGR_LOCK = LOCK_PREFIX .. "_pkgmgr.lock"
+local PKGMGR_STATE = "/tmp/kwall_pkgmgr_state.json"
+local PKGMGR_REQ = "/tmp/kwall_pkgmgr_req.json"
+local PKGMGR_LOG = "/tmp/kwall_pkgmgr.log"
+
+local function normalize_pkg_targets(raw_targets)
+	local valid = { ["kwall"] = true, ["sing-box"] = true, ["chinadns-ng"] = true }
+	local seen, out = {}, {}
+	if type(raw_targets) == "string" then
+		if raw_targets == "" or raw_targets == "all" then
+			raw_targets = com.order
+		else
+			local lst = {}
+			for tok in raw_targets:gmatch("[^,%s]+") do lst[#lst + 1] = tok end
+			raw_targets = lst
+		end
+	elseif type(raw_targets) ~= "table" or #raw_targets == 0 then
+		raw_targets = com.order
+	end
+	for _, k in ipairs(raw_targets) do
+		if valid[k] and not seen[k] then
+			seen[k] = true
+			out[#out + 1] = k
+		end
+	end
+	-- Keep kwall last so rpcd reload / LuCI cache flush happens after binary packages finish upgrading
+	table.sort(out, function(a, b)
+		if a == "kwall" and b ~= "kwall" then return false end
+		if b == "kwall" and a ~= "kwall" then return true end
+		return a < b
+	end)
+	return out
+end
+
+function to_pkg_check_batch(raw_targets, skip_refresh)
+	local pm = detect_pkg_manager()
+	if not pm then
+		return { code = 1, error = i18n.translate("OpenWrt package manager (opkg / apk) not found.") }
+	end
+	local targets = normalize_pkg_targets(raw_targets)
+	if #targets == 0 then
+		return { code = 1, error = "No valid components specified" }
+	end
+
+	local lock_fd = nixio.open(PKGMGR_LOCK, nixio.open_flags("rdwr", "creat"))
+	if not lock_fd or not lock_fd:lock("tlock") then
+		if lock_fd then lock_fd:close() end
+		return { code = 1, busy = true, error = i18n.translate("Package manager task is currently running, please wait.") }
+	end
+
+	local ok_res, res_or_err = pcall(function()
+		local check_log = "/tmp/kwall_pkgmgr_check.log"
+		local upd_rc = 0
+		if not skip_refresh then
+			if pm == "apk" then
+				upd_rc = sys.call("apk update >" .. util.shellquote(check_log) .. " 2>&1")
+			else
+				upd_rc = sys.call("opkg update >" .. util.shellquote(check_log) .. " 2>&1")
+			end
+		end
+		local err_tail = (upd_rc ~= 0) and trim(sys.exec("tail -n 3 " .. util.shellquote(check_log) .. " 2>/dev/null") or "") or ""
+		pcall(fs.remove, check_log)
+
+		local upg_map = {}
+		if pm == "opkg" then
+			for line in (sys.exec("opkg list-upgradable 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+				local p, nv = line:match("^(%S+)%s+%-%s+%S+%s+%-%s+(%S+)")
+				if p and nv then upg_map[p] = nv end
+			end
+		else
+			for line in (sys.exec("apk list -u 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+				local p, v = parse_apk_name_ver(line:match("^(%S+)"))
+				if p and v then upg_map[p] = v end
+			end
+		end
+
+		pcall(fs.remove, CACHE_PATH .. "/kwall_version")
+		local items = {}
+		local any_found = false
+
+		for _, app_name in ipairs(targets) do
+			local cinfo = com[app_name]
+			local pkg_name = resolve_target_pkg_name(pm, app_name, cinfo)
+			local q_pkg = util.shellquote(pkg_name)
+			local installed_ver, candidate_ver = "", ""
+			local upgradable_ver = upg_map[pkg_name] or ""
+
+			if pm == "opkg" then
+				installed_ver = trim(sys.exec("opkg list-installed " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p{print $3; exit}'") or "")
+				candidate_ver = trim(sys.exec("opkg list " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p && $2==\"-\"{print $3; exit}'") or "")
+			else
+				for line in (sys.exec("apk --no-network list -I " .. q_pkg .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+					local p, v = parse_apk_name_ver(line:match("^(%S+)"))
+					if p == pkg_name and v then installed_ver = v; break end
+				end
+				for line in (sys.exec("apk list " .. q_pkg .. " 2>/dev/null") or ""):gmatch("[^\r\n]+") do
+					local p, v = parse_apk_name_ver(line:match("^(%S+)"))
+					if p == pkg_name and v then
+						if candidate_ver == "" or compare_versions(candidate_ver, "<", v) then
+							candidate_ver = v
+						end
+					end
+				end
+			end
+
+			if installed_ver ~= "" or candidate_ver ~= "" then
+				any_found = true
+			end
+
+			local local_bin_ver = trim(get_app_version(app_name) or "")
+			local remote_ver = (upgradable_ver ~= "" and upgradable_ver)
+				or (candidate_ver ~= "" and candidate_ver)
+				or installed_ver
+			local has_update = false
+			if upgradable_ver ~= "" then
+				has_update = true
+			elseif installed_ver == "" and local_bin_ver == "" and remote_ver ~= "" then
+				has_update = true
+			elseif installed_ver ~= "" and candidate_ver ~= "" and installed_ver ~= candidate_ver and compare_versions(installed_ver, "<", candidate_ver) then
+				has_update = true
+			end
+
+			local disp_remote = remote_ver
+			if cinfo.is_self_pkg then
+				disp_remote = (tostring(remote_ver or ""):gsub("%-r(%d+)$", "-%1"))
+			end
+			local disp_local = (local_bin_ver ~= "" and local_bin_ver)
+				or (cinfo.is_self_pkg and (installed_ver:gsub("%-r(%d+)$", "-%1")) or installed_ver)
+
+			items[app_name] = {
+				pkg_name = pkg_name,
+				installed = (installed_ver ~= "" or local_bin_ver ~= ""),
+				has_update = has_update,
+				local_version = disp_local,
+				installed_pkg_version = installed_ver,
+				remote_version = disp_remote,
+				remote_pkg_version = remote_ver,
+				feed_missing = (candidate_ver == "" and upgradable_ver == ""),
+			}
+		end
+
+		if not any_found and upd_rc ~= 0 then
+			return {
+				code = 1,
+				error = i18n.translate("Failed to refresh OpenWrt package feeds:") .. " " .. (err_tail ~= "" and err_tail or ("exit " .. tostring(upd_rc))),
+			}
+		end
+
+		return {
+			code = 0,
+			pkg_manager = pm,
+			feed_warn = (upd_rc ~= 0 and err_tail ~= "") and err_tail or nil,
+			items = items,
+		}
+	end)
+
+	lock_fd:lock("ulock")
+	lock_fd:close()
+	if not ok_res then
+		return { code = 1, error = tostring(res_or_err) }
+	end
+	return res_or_err
+end
+
+function get_bg_pkg_batch_status()
+	local st = jsonc.parse(fs.readfile(PKGMGR_STATE) or "{}")
+	if type(st) ~= "table" or not st.status then
+		return { code = 0, running = false, status = "idle", log = "" }
+	end
+	local locked = is_bg_upd_locked(PKGMGR_LOCK)
+	if st.running and not locked and (os.time() - (tonumber(st.ts) or 0)) > 4 then
+		st = jsonc.parse(fs.readfile(PKGMGR_STATE) or "{}") or st
+		if st.running then
+			st.running = false
+			st.status = "error"
+			st.error = st.error or i18n.translate("Background update process exited unexpectedly.")
+		end
+	end
+	st.code = 0
+	st.log = fs.access(PKGMGR_LOG) and trim(sys.exec("tail -n 18 " .. util.shellquote(PKGMGR_LOG) .. " 2>/dev/null") or "") or ""
+	return st
+end
+
+function start_bg_pkg_batch_update(raw_targets, force)
+	local pm = detect_pkg_manager()
+	if not pm then
+		return { code = 1, error = i18n.translate("OpenWrt package manager (opkg / apk) not found.") }
+	end
+	local targets = normalize_pkg_targets(raw_targets)
+	if #targets == 0 then
+		return { code = 1, error = "No valid components specified" }
+	end
+	if is_bg_upd_locked(PKGMGR_LOCK) then
+		return get_bg_pkg_batch_status()
+	end
+	fs.writefile(PKGMGR_REQ, jsonc.stringify({
+		targets = targets,
+		force = (tostring(force or "") == "1" or force == true) and "1" or "0",
+	}))
+	fs.writefile(PKGMGR_LOG, os.date("%H:%M:%S ") .. "准备通过 " .. pm .. " 更新软件包 (" .. table.concat(targets, ", ") .. ")...\n")
+	write_bg_upd_state(PKGMGR_STATE, {
+		running = true,
+		status = "running",
+		targets = targets,
+	})
+	sys.call("(lua -e 'require(\"luci.kwall.api\").run_bg_pkg_batch_worker()') </dev/null >/dev/null 2>&1 &")
+	return {
+		code = 0,
+		running = true,
+		status = "running",
+		targets = targets,
+	}
+end
+
+function run_bg_pkg_batch_worker()
+	local lock_fd = nixio.open(PKGMGR_LOCK, nixio.open_flags("rdwr", "creat"))
+	if not lock_fd or not lock_fd:lock("tlock") then
+		if lock_fd then lock_fd:close() end
+		return
+	end
+	local function append_log(line)
+		local f = io.open(PKGMGR_LOG, "a")
+		if f then
+			f:write(os.date("%H:%M:%S ") .. tostring(line or "") .. "\n")
+			f:close()
+		end
+	end
+
+	local ok_run, run_err = pcall(function()
+		local req = jsonc.parse(fs.readfile(PKGMGR_REQ) or "{}") or {}
+		pcall(fs.remove, PKGMGR_REQ)
+		local targets = normalize_pkg_targets(req.targets)
+		local is_force = (tostring(req.force or "") == "1")
+		local pm = detect_pkg_manager()
+		if not pm then
+			write_bg_upd_state(PKGMGR_STATE, { running = false, status = "error", error = i18n.translate("OpenWrt package manager (opkg / apk) not found.") })
+			return
+		end
+
+		local client_running = (sys.call('busybox pgrep -af "kwall/" >/dev/null 2>&1') == 0)
+		local server_running = (sys.call('busybox pgrep -af "kwall_server/" >/dev/null 2>&1') == 0) or (uci_get_s("global", "enable") == "1")
+
+		if pm == "opkg" then
+			local has_lists = (trim(sys.exec("ls -A /var/opkg-lists /tmp/opkg-lists 2>/dev/null | head -n1") or "") ~= "")
+			if not has_lists then
+				append_log("正在刷新 OpenWrt 软件源 (opkg update)...")
+				sys.call("opkg update >>" .. util.shellquote(PKGMGR_LOG) .. " 2>&1")
+			end
+		else
+			append_log("正在刷新 OpenWrt 软件源 (apk update)...")
+			sys.call("apk update >>" .. util.shellquote(PKGMGR_LOG) .. " 2>&1")
+		end
+
+		local updated_self = false
+		local errors = {}
+
+		for _, app_name in ipairs(targets) do
+			local cinfo = com[app_name]
+			local pkg_name = resolve_target_pkg_name(pm, app_name, cinfo)
+			local q_pkg = util.shellquote(pkg_name)
+			local cmd
+			if pm == "opkg" then
+				local is_inst = (trim(sys.exec("opkg list-installed " .. q_pkg .. " 2>/dev/null | awk -v p=" .. q_pkg .. " '$1==p{print $1; exit}'") or "") ~= "")
+				if is_force then
+					cmd = "opkg install --force-reinstall " .. q_pkg
+				elseif is_inst then
+					cmd = "opkg upgrade " .. q_pkg
+				else
+					cmd = "opkg install " .. q_pkg
+				end
+			else
+				local is_inst = (sys.call("apk --no-network info -e " .. q_pkg .. " >/dev/null 2>&1") == 0)
+				if is_force then
+					cmd = is_inst and ("apk upgrade " .. q_pkg .. " && apk fix --reinstall " .. q_pkg) or ("apk add " .. q_pkg)
+				elseif is_inst then
+					cmd = "apk upgrade " .. q_pkg
+				else
+					cmd = "apk add " .. q_pkg
+				end
+			end
+
+			append_log("执行: " .. cmd)
+			local step_log = "/tmp/kwall_pkgmgr_step_" .. app_name .. ".log"
+			local rc = sys.call("(" .. cmd .. ") >" .. util.shellquote(step_log) .. " 2>&1")
+			local step_out = trim(fs.readfile(step_log) or "")
+			if step_out ~= "" then
+				append_log(step_out)
+			end
+			pcall(fs.remove, step_log)
+
+			if rc ~= 0 then
+				errors[#errors + 1] = pkg_name .. " (exit " .. tostring(rc) .. ")"
+			elseif cinfo.is_self_pkg then
+				updated_self = true
+			end
+		end
+
+		clear_bin_version_caches()
+		del_cache_var("SINGBOX_CLASH_API")
+
+		if updated_self then
+			if fs.access("/etc/uci-defaults/luci-app-kwall") then
+				sys.call("sh /etc/uci-defaults/luci-app-kwall >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall")
+			end
+			if fs.access("/etc/uci-defaults/luci-app-kwall_server") then
+				sys.call("sh /etc/uci-defaults/luci-app-kwall_server >/dev/null 2>&1 && rm -f /etc/uci-defaults/luci-app-kwall_server")
+			end
+			sys.call("rm -f /tmp/luci-indexcache /tmp/luci-indexcache.* >/dev/null 2>&1; rm -rf /tmp/luci-modulecache/ >/dev/null 2>&1; /etc/init.d/rpcd reload >/dev/null 2>&1")
+		end
+
+		local versions = {}
+		for _, k in ipairs(com.order) do
+			versions[k] = trim(get_app_version(k) or "")
+		end
+
+		if #errors > 0 then
+			local err_str = i18n.translate("OpenWrt package update failed:") .. " " .. table.concat(errors, ", ")
+			append_log("✗ " .. err_str)
+			write_bg_upd_state(PKGMGR_STATE, {
+				running = false,
+				status = "error",
+				error = err_str,
+				versions = versions,
+			})
+			return
+		end
+
+		local restart_delay = updated_self and "sleep 2; " or ""
+		if client_running or uci_get_c("@global[0]", "enabled") == "1" then
+			append_log("正在平滑重启 KWall 服务加载最新组件...")
+			sys.call("(" .. restart_delay .. "/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+		end
+		if server_running then
+			sys.call("(" .. restart_delay .. "/etc/init.d/kwall_server restart) </dev/null >/dev/null 2>&1 &")
+		end
+
+		append_log("✓ 软件包更新完成！")
+		write_bg_upd_state(PKGMGR_STATE, {
+			running = false,
+			status = "ok",
+			versions = versions,
+		})
+	end)
+
+	if not ok_run then
+		append_log("✗ " .. tostring(run_err))
+		write_bg_upd_state(PKGMGR_STATE, {
+			running = false,
+			status = "error",
+			error = tostring(run_err),
+		})
+	end
+	lock_fd:lock("ulock")
+	lock_fd:close()
 end
 
 function get_version()
@@ -4046,52 +4413,219 @@ function resolve_smart_seed_node(main_node)
 	if #pool == 0 then
 		return main_node or ""
 	end
-	if main_node and main_node ~= "" then
-		for _, nid in ipairs(pool) do
-			if nid == main_node then
-				return main_node
-			end
-		end
+	if #pool == 1 then
+		return pool[1]
 	end
-	-- Prefer lowest cached HTTP RTT node from pool if available (honoring failover_fav_first with soft fallback)
+
+	local now = os.time() or 0
 	local fav_first = (uci_get_c("@global[0]", "failover_fav_first") == "1")
+	local rh_mode = is_returnhome_mode()
 	local rtt_map = read_smart_rtt_map("socks_failover")
-	local best_id, best_rtt, best_is_fav = nil, nil, false
+	local score_map = read_smart_score_map("socks_failover")
+	local scache = read_stall_cache and read_stall_cache() or {}
+
+	local fresh_http_cnt = 0
+	local best_id, best_sc, best_rtt, best_is_fav = nil, -1, 999999, false
+	local main_in_pool, main_ok, main_sc, main_rtt, main_fav = false, false, 0, 999999, false
+
 	for _, nid in ipairs(pool) do
 		local rec = rtt_map[nid]
-		if rec and rec.stage == "http" and rec.rtt and rec.rtt > 0 then
-			local is_f = fav_first and valid_map and valid_map[nid] and valid_map[nid].is_fav == "1" or false
-			if (is_f and not best_is_fav) or ((is_f == best_is_fav) and (not best_rtt or rec.rtt < best_rtt)) then
-				best_rtt = rec.rtt
+		local srec = score_map[nid]
+		local st_rec = scache[nid]
+		local is_stalled = (st_rec and (st_rec.stalled or st_rec.failed) and (now - (tonumber(st_rec.ts) or 0)) < 1800) and true or false
+		local is_f = (fav_first and valid_map and valid_map[nid] and valid_map[nid].is_fav == "1") and true or false
+		if nid == main_node then
+			main_in_pool = true
+			main_fav = is_f
+		end
+		if rec and rec.stage == "http" and rec.rtt and rec.rtt > 0 and (now - (tonumber(rec.ts) or 0)) <= 7200 and not is_stalled then
+			if (now - (tonumber(rec.ts) or 0)) <= 3600 then
+				fresh_http_cnt = fresh_http_cnt + 1
+			end
+			local sc = (srec and srec.score and srec.score > 0) and srec.score or compute_fallback_smart_score(rec.rtt, "http")
+			if nid == main_node then
+				main_ok = true
+				main_sc = sc
+				main_rtt = rec.rtt
+			end
+			if (is_f and not best_is_fav)
+				or ((is_f == best_is_fav) and (sc > best_sc or (sc == best_sc and rec.rtt < best_rtt))) then
 				best_id = nid
+				best_sc = sc
+				best_rtt = rec.rtt
 				best_is_fav = is_f
 			end
 		end
 	end
-	return best_id or pool[1]
+
+	-- When we already have fresh HTTP measurements across candidates, pick optimal node (with minor reload stability guard)
+	if fresh_http_cnt >= 2 and best_id then
+		if main_in_pool and main_ok and (main_fav == best_is_fav) and main_rtt <= 95 and (best_sc - main_sc) < 4 and (main_rtt - best_rtt) < 20 then
+			return main_node
+		end
+		return best_id
+	end
+
+	-- Cold-boot fast parallel non-blocking TCP handshake pre-screen (< 420ms) when HTTP cache is empty/sparse
+	local tcp_cands, cand_meta = {}, {}
+	for idx, nid in ipairs(pool) do
+		local sec = (valid_map and valid_map[nid]) or uci_get_c(nid)
+		if sec and sec[".type"] == "nodes" then
+			local port_num = tonumber(sec.port)
+			local addr = trim(sec.address or "")
+			if port_num and port_num >= 1 and port_num <= 65535 and not is_placeholder_node_addr(addr)
+				and (not sec.chain_proxy or sec.chain_proxy == "") and not is_udp_only_node(sec) then
+				local tier, pen = score_quickstart_affinity(sec.remarks or "", rh_mode)
+				local is_f = (fav_first and sec.is_fav == "1") and true or false
+				cand_meta[#cand_meta + 1] = {
+					id = nid,
+					address = addr,
+					port = port_num,
+					tier = tier,
+					penalty = pen or 0,
+					is_fav = is_f,
+					idx = idx,
+				}
+			end
+		end
+	end
+
+	if #cand_meta > 0 then
+		table.sort(cand_meta, function(a, b)
+			if a.is_fav ~= b.is_fav then return a.is_fav end
+			if a.tier ~= b.tier then return a.tier < b.tier end
+			return a.idx < b.idx
+		end)
+		local max_p = math.min(24, #cand_meta)
+		local hosts = {}
+		for i = 1, max_p do hosts[#hosts + 1] = cand_meta[i].address end
+		local ok_h, host_ips = pcall(resolve_hosts_parallel_cached, hosts)
+		host_ips = (ok_h and type(host_ips) == "table") and host_ips or {}
+		for i = 1, max_p do
+			local c = cand_meta[i]
+			tcp_cands[#tcp_cands + 1] = {
+				id = c.id,
+				address = c.address,
+				ip = host_ips[c.address],
+				port = c.port,
+				meta = c,
+			}
+		end
+		local ok_p, tcp_res, ran = pcall(probe_tcp_endpoints_concurrent, tcp_cands, 420)
+		if ok_p and ran and type(tcp_res) == "table" then
+			local tstr = os.date("%H:%M:%S")
+			local best_tcp_id, best_eff, best_tcp_fav, best_tcp_tier = nil, 999999, false, 99
+			for _, it in ipairs(tcp_cands) do
+				local ms = tonumber(tcp_res[it.id]) or 0
+				local prev = rtt_map[it.id]
+				if ms > 0 then
+					if not (prev and prev.stage == "http" and prev.rtt > 0 and (now - (prev.ts or 0)) < 1800) then
+						rtt_map[it.id] = { rtt = ms, stage = "tcp", time = tstr, ts = now }
+					end
+					local m = it.meta
+					local eff = ms + m.penalty
+					if (m.is_fav and not best_tcp_fav)
+						or ((m.is_fav == best_tcp_fav) and (m.tier < best_tcp_tier or (m.tier == best_tcp_tier and eff < best_eff))) then
+						best_tcp_id = it.id
+						best_eff = eff
+						best_tcp_fav = m.is_fav
+						best_tcp_tier = m.tier
+					end
+				else
+					if not (prev and prev.stage == "http" and prev.rtt > 0 and (now - (prev.ts or 0)) < 600) then
+						rtt_map[it.id] = { rtt = 0, stage = "fail", time = tstr, ts = now }
+					end
+				end
+			end
+			pcall(function()
+				local lines = {}
+				for k, rec in pairs(rtt_map) do
+					lines[#lines + 1] = string.format("%s|%d|%s|%s|%d", k, rec.rtt or 0, rec.stage or "tcp", rec.time or tstr, rec.ts or now)
+				end
+				if #lines > 0 then
+					local payload = table.concat(lines, "\n") .. "\n"
+					fs.mkdirr(CACHE_PATH)
+					fs.writefile(CACHE_PATH .. "/smart_optimal.rtt", payload)
+					if fs.access(TMP_PATH) then
+						fs.writefile(TMP_PATH .. "/socks_auto_switch_socks_failover.rtt", payload)
+					end
+				end
+			end)
+			if best_id and (not best_tcp_id or (best_is_fav and not best_tcp_fav)) then
+				return best_id
+			end
+			if best_tcp_id then
+				return best_tcp_id
+			end
+		end
+	end
+
+	if best_id then return best_id end
+	if main_in_pool then return main_node end
+	return pool[1]
 end
 
 function read_smart_rtt_map(id)
 	id = trim(id or "socks_failover")
 	local rtt_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".rtt"
 	if not fs.access(rtt_file) and id == "socks_failover" then
+		local persist_rtt = CACHE_PATH .. "/smart_optimal.rtt"
 		local seed_file = CACHE_PATH .. "/quickstart_seed.rtt"
-		if fs.access(seed_file) then
+		if fs.access(persist_rtt) then
+			rtt_file = persist_rtt
+		elseif fs.access(seed_file) then
 			rtt_file = seed_file
 		end
 	end
 	local map = {}
-	if not fs.access(rtt_file) then return map end
-	local content = fs.readfile(rtt_file) or ""
-	for line in content:gmatch("[^\r\n]+") do
-		local nid, ms, stage, tstr, ts = line:match("^([^|]+)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
-		if nid and nid ~= "" then
-			map[nid] = {
-				rtt = tonumber(ms) or 0,
-				stage = (stage ~= "" and stage) or "http",
-				time = tstr or "",
-				ts = tonumber(ts) or 0,
-			}
+	if fs.access(rtt_file) then
+		local content = fs.readfile(rtt_file) or ""
+		for line in content:gmatch("[^\r\n]+") do
+			local nid, ms, stage, tstr, ts = line:match("^([^|]+)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
+			if nid and nid ~= "" then
+				map[nid] = {
+					rtt = tonumber(ms) or 0,
+					stage = (stage ~= "" and stage) or "http",
+					time = tstr or "",
+					ts = tonumber(ts) or 0,
+				}
+			end
+		end
+	end
+	-- Overlay fresh Connectivity Speed Test (delays_cache HTTP URLTest & node_detect TCP/TLS fallback) into Smart Optimal
+	if id == "socks_failover" then
+		local now = os.time() or 0
+		local dcache = read_delays_cache and read_delays_cache() or {}
+		for nid, d in pairs(dcache) do
+			if type(d) == "table" then
+				local dts = tonumber(d.ts) or 0
+				if dts > 0 and (now - dts) <= 7200 then
+					local cur = map[nid]
+					if not cur or dts > (cur.ts or 0) or (cur.stage == "tcp" and dts >= ((cur.ts or 0) - 60)) then
+						local tstr = os.date("%H:%M:%S", dts)
+						if d.code == "ok" and tonumber(d.ms) and tonumber(d.ms) > 0 then
+							map[nid] = { rtt = math.floor(tonumber(d.ms) + 0.5), stage = "http", time = tstr, ts = dts }
+						elseif d.code and d.code ~= "ok" and d.code ~= "skip" then
+							map[nid] = { rtt = 0, stage = "fail", time = tstr, ts = dts }
+						end
+					end
+				end
+			end
+		end
+		local det = read_detect_cache and read_detect_cache() or {}
+		for nid, dt in pairs(det) do
+			if not map[nid] and type(dt) == "table" then
+				local dts = tonumber(dt.ts) or 0
+				if dts > 0 and (now - dts) <= 3600 then
+					local pms = tonumber(dt.ping) or -1
+					local tstr = os.date("%H:%M:%S", dts)
+					if dt.ok and pms > 0 then
+						map[nid] = { rtt = math.floor(pms + 0.5), stage = "tcp", time = tstr, ts = dts }
+					elseif dt.ok == false then
+						map[nid] = { rtt = 0, stage = "fail", time = tstr, ts = dts }
+					end
+				end
+			end
 		end
 	end
 	return map
@@ -4100,8 +4634,25 @@ end
 function compute_fallback_smart_score(rtt_ms, stage)
 	local ms = tonumber(rtt_ms) or 0
 	if stage == "fail" or ms <= 0 then return 0 end
-	local lat_s = 100.0 / (1.0 + 0.32 * math.log(1.0 + (ms / 95.0)))
+	local eff_ms = (stage == "tcp") and (ms * 1.6 + 28.0) or ms
+	local lat_s = 100.0 / (1.0 + 0.32 * math.log(1.0 + (eff_ms / 95.0)))
+	if stage == "tcp" then
+		lat_s = lat_s - 4.0
+	end
 	local sc = math.floor(lat_s + 0.5)
+	local max_sc = (stage == "tcp") and 84 or 99
+	if sc < 1 then sc = 1 elseif sc > max_sc then sc = max_sc end
+	return sc
+end
+
+local function _calc_composite_smart_score(eff_ms, ok_c, fail_c, deg, biz_c, is_fail)
+	if is_fail or eff_ms <= 0 then return 0 end
+	local lat_s = 100.0 / (1.0 + 0.32 * math.log(1.0 + (eff_ms / 95.0)))
+	local tot = ok_c + fail_c
+	local loss_p = (tot >= 2.0) and ((fail_c / tot) * 32.0) or 0.0
+	local deg_p = (deg > 0) and 10.0 or 0.0
+	local bc = math.min(3.0, tonumber(biz_c) or 0.0)
+	local sc = math.floor(lat_s - loss_p - deg_p - (bc * 6.0) + 0.5)
 	if sc < 1 then sc = 1 elseif sc > 99 then sc = 99 end
 	return sc
 end
@@ -4109,6 +4660,9 @@ end
 function read_smart_score_map(id)
 	id = trim(id or "socks_failover")
 	local score_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".score"
+	if not fs.access(score_file) and id == "socks_failover" and fs.access(CACHE_PATH .. "/smart_optimal.score") then
+		score_file = CACHE_PATH .. "/smart_optimal.score"
+	end
 	local biz_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".biz"
 	local biz_map = {}
 	local now = os.time() or 0
@@ -4129,20 +4683,76 @@ function read_smart_score_map(id)
 		for line in (fs.readfile(score_file) or ""):gmatch("[^\r\n]+") do
 			local nid, last_m, ema, ok_c, fail_c, deg, sc, bc, ts = line:match("^([^|]+)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
 			if nid and nid ~= "" then
-				local ok_n = tonumber(ok_c) or 0
-				local fail_n = tonumber(fail_c) or 0
-				local tot = ok_n + fail_n
-				local loss_pct = (tot >= 1.5) and math.floor((fail_n / tot) * 100 + 0.5) or 0
-				local live_biz = biz_map[nid] or tonumber(bc) or 0
-				map[nid] = {
-					rtt = tonumber(last_m) or 0,
-					ema_rtt = tonumber(ema) or 0,
-					loss_pct = loss_pct,
-					degraded = (tonumber(deg) or 0) > 0,
-					score = tonumber(sc) or 0,
-					biz_fails = math.floor(live_biz + 0.49),
-					ts = tonumber(ts) or 0,
-				}
+				local rec_ts = tonumber(ts) or 0
+				if rec_ts == 0 or (now - rec_ts) <= 7200 then
+					local ok_n = tonumber(ok_c) or 0
+					local fail_n = tonumber(fail_c) or 0
+					local tot = ok_n + fail_n
+					local loss_pct = (tot >= 1.5) and math.floor((fail_n / tot) * 100 + 0.5) or 0
+					local live_biz = biz_map[nid] or tonumber(bc) or 0
+					map[nid] = {
+						rtt = tonumber(last_m) or 0,
+						ema_rtt = tonumber(ema) or 0,
+						loss_pct = loss_pct,
+						degraded = (tonumber(deg) or 0) > 0,
+						score = tonumber(sc) or 0,
+						biz_fails = math.floor(live_biz + 0.49),
+						ts = rec_ts,
+					}
+				end
+			end
+		end
+	end
+	if id == "socks_failover" then
+		local dcache = read_delays_cache and read_delays_cache() or {}
+		for nid, d in pairs(dcache) do
+			if type(d) == "table" then
+				local dts = tonumber(d.ts) or 0
+				local cur = map[nid]
+				if dts > 0 and (now - dts) <= 7200 and (not cur or dts > (cur.ts or 0)) then
+					local live_biz = biz_map[nid] or 0
+					if d.code == "ok" and tonumber(d.ms) and tonumber(d.ms) > 0 then
+						local ms = math.floor(tonumber(d.ms) + 0.5)
+						local ema = (cur and cur.ema_rtt and cur.ema_rtt > 0) and math.floor(cur.ema_rtt * 0.75 + math.min(ms, cur.ema_rtt * 2.5 + 50) * 0.25 + 0.5) or ms
+						local deg = (ms > ema * 1.55 and ms > ema + 80) and 1 or 0
+						map[nid] = {
+							rtt = ms,
+							ema_rtt = ema,
+							loss_pct = cur and cur.loss_pct or 0,
+							degraded = deg > 0,
+							score = _calc_composite_smart_score(ms, 1.0, 0.0, deg, live_biz, false),
+							biz_fails = math.floor(live_biz + 0.49),
+							ts = dts,
+						}
+					elseif d.code and d.code ~= "ok" and d.code ~= "skip" then
+						map[nid] = {
+							rtt = 0,
+							ema_rtt = cur and cur.ema_rtt or 0,
+							loss_pct = (cur and cur.loss_pct and cur.loss_pct > 0) and cur.loss_pct or 100,
+							degraded = true,
+							score = 0,
+							biz_fails = math.floor(live_biz + 0.49),
+							ts = dts,
+						}
+					end
+				end
+			end
+		end
+		local scache = read_stall_cache and read_stall_cache() or {}
+		for nid, st in pairs(scache) do
+			if type(st) == "table" and (now - (tonumber(st.ts) or 0)) <= 1800 then
+				local cur = map[nid]
+				if cur then
+					if st.failed and (tonumber(st.ts) or 0) >= (cur.ts or 0) then
+						cur.degraded = true
+						cur.score = 0
+					elseif st.stalled and not cur.degraded then
+						cur.degraded = true
+						if cur.score and cur.score > 0 then
+							cur.score = math.max(1, cur.score - 10)
+						end
+					end
+				end
 			end
 		end
 	end
@@ -4158,62 +4768,189 @@ function read_smart_score_map(id)
 	return map
 end
 
-function ensure_clash_ui_secret()
-	local persist_f = "/etc/" .. c_config .. "/.clash_ui_secret"
-	local run_f = TMP_PATH .. "/clash_api.secret"
-	local sec = ""
-	if fs.access(run_f) then
-		sec = trim(fs.readfile(run_f) or "")
+-- Synchronize Connectivity Speed Test (HTTP URLTest & 32KB Anti-Stall) results directly into Smart Optimal .rtt & .score files
+function sync_delays_to_smart_optimal(updates_map)
+	if type(updates_map) ~= "table" or not next(updates_map) then return end
+	local now = os.time() or 0
+	local pid_s = tostring(nixio.getpid() or "0")
+	local live_rtt_f = TMP_PATH .. "/socks_auto_switch_socks_failover.rtt"
+	local cache_rtt_f = CACHE_PATH .. "/smart_optimal.rtt"
+	local live_sc_f = TMP_PATH .. "/socks_auto_switch_socks_failover.score"
+	local cache_sc_f = CACHE_PATH .. "/smart_optimal.score"
+	local biz_file = TMP_PATH .. "/socks_auto_switch_socks_failover.biz"
+
+	local biz_map = {}
+	if fs.access(biz_file) then
+		for line in (fs.readfile(biz_file) or ""):gmatch("[^\r\n]+") do
+			local nid, cnt, ts = line:match("^([^|]+)|([^|]+)|(%d+)")
+			if nid and cnt then
+				local dt = math.max(0, now - (tonumber(ts) or 0))
+				local dec = (tonumber(cnt) or 0) * math.exp(-0.693147 * dt / 900.0)
+				if dec >= 0.15 then biz_map[nid] = dec end
+			end
+		end
 	end
-	if sec == "" and fs.access(persist_f) then
-		sec = trim(fs.readfile(persist_f) or "")
+
+	local rtt_src = fs.access(live_rtt_f) and live_rtt_f or (fs.access(cache_rtt_f) and cache_rtt_f or (CACHE_PATH .. "/quickstart_seed.rtt"))
+	local raw_rtts = {}
+	if fs.access(rtt_src) then
+		for line in (fs.readfile(rtt_src) or ""):gmatch("[^\r\n]+") do
+			local nid, ms, stg, tstr, ts = line:match("^([^|]+)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
+			if nid and nid ~= "" then
+				local rts = tonumber(ts) or 0
+				if rts == 0 or (now - rts) <= 7200 then
+					raw_rtts[nid] = { ms = tonumber(ms) or 0, stage = (stg ~= "" and stg) or "http", tstr = tstr or "", ts = rts }
+				end
+			end
+		end
 	end
-	if sec == "" then
-		sec = gen_random_char(16)
+
+	local sc_src = fs.access(live_sc_f) and live_sc_f or cache_sc_f
+	local raw_scores = {}
+	if fs.access(sc_src) then
+		for line in (fs.readfile(sc_src) or ""):gmatch("[^\r\n]+") do
+			local nid, lm, ema, ok_c, fail_c, deg, sc, bc, ts = line:match("^([^|]+)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
+			if nid and nid ~= "" then
+				local sts = tonumber(ts) or 0
+				if sts == 0 or (now - sts) <= 7200 then
+					raw_scores[nid] = {
+						last_m = tonumber(lm) or 0,
+						ema = tonumber(ema) or 0,
+						ok_c = tonumber(ok_c) or 0,
+						fail_c = tonumber(fail_c) or 0,
+						deg = tonumber(deg) or 0,
+						sc = tonumber(sc) or 0,
+						bc = tonumber(bc) or 0,
+						ts = sts,
+					}
+				end
+			end
+		end
 	end
-	pcall(fs.mkdirr, "/etc/" .. c_config)
-	pcall(fs.mkdirr, TMP_PATH)
-	if not fs.access(persist_f) or trim(fs.readfile(persist_f) or "") == "" then
-		pcall(fs.writefile, persist_f, sec .. "\n")
-		pcall(sys.call, "chmod 600 " .. util.shellquote(persist_f) .. " 2>/dev/null")
+
+	local scache = read_stall_cache and read_stall_cache() or {}
+	for nid, u in pairs(updates_map) do
+		if nid ~= "" and type(u) == "table" then
+			local uts = tonumber(u.ts) or now
+			local tstr = os.date("%H:%M:%S", uts)
+			local is_fail = (not u.ok) or (tonumber(u.ms) or 0) <= 0
+			local ms_n = is_fail and 0 or math.max(1, math.floor(tonumber(u.ms) + 0.5))
+			local st_rec = scache[nid]
+			local is_stalled = u.stalled or (st_rec and st_rec.stalled and (now - (tonumber(st_rec.ts) or 0)) <= 1800)
+
+			raw_rtts[nid] = {
+				ms = ms_n,
+				stage = is_fail and "fail" or (u.stage or "http"),
+				tstr = tstr,
+				ts = uts,
+			}
+
+			local prev = raw_scores[nid]
+			local ema = prev and prev.ema or 0
+			local ok_c = (prev and prev.ok_c or 0) * 0.85
+			local fail_c = (prev and prev.fail_c or 0) * 0.85
+			local deg = prev and prev.deg or 0
+			if is_fail then
+				fail_c = fail_c + 1.0
+				deg = 1
+			else
+				ok_c = ok_c + 1.0
+				if ema <= 0 then
+					ema = ms_n
+				else
+					local cap = ema * 2.5 + 50
+					local eff = (ms_n > cap) and cap or ms_n
+					ema = math.floor(ema * 0.75 + eff * 0.25 + 0.5)
+				end
+				if is_stalled or (ms_n > ema * 1.55 and ms_n > ema + 80) then
+					deg = 1
+				elseif ms_n <= ema * 1.25 + 20 then
+					deg = 0
+				end
+			end
+			local bc = biz_map[nid] or 0.0
+			local sc = _calc_composite_smart_score(ms_n, ok_c, fail_c, deg, bc, is_fail)
+			raw_scores[nid] = {
+				last_m = ms_n,
+				ema = ema,
+				ok_c = ok_c,
+				fail_c = fail_c,
+				deg = deg,
+				sc = sc,
+				bc = bc,
+				ts = uts,
+			}
+		end
 	end
-	if not fs.access(run_f) or trim(fs.readfile(run_f) or "") ~= sec then
-		pcall(fs.writefile, run_f, sec .. "\n")
+
+	local rtt_lines = {}
+	for nid, r in pairs(raw_rtts) do
+		rtt_lines[#rtt_lines + 1] = string.format("%s|%d|%s|%s|%d", nid, r.ms, r.stage, r.tstr, r.ts)
 	end
-	return sec
+	local sc_lines = {}
+	for nid, s in pairs(raw_scores) do
+		sc_lines[#sc_lines + 1] = string.format("%s|%d|%d|%.2f|%.2f|%d|%d|%.2f|%d",
+			nid, s.last_m, s.ema, s.ok_c, s.fail_c, s.deg, s.sc, s.bc, s.ts)
+	end
+
+	local rtt_payload = (#rtt_lines > 0) and (table.concat(rtt_lines, "\n") .. "\n") or ""
+	local sc_payload = (#sc_lines > 0) and (table.concat(sc_lines, "\n") .. "\n") or ""
+	local function atomic_write(dst, content)
+		local tf = dst .. ".tmp." .. pid_s
+		if fs.writefile(tf, content) then
+			os.rename(tf, dst)
+		else
+			pcall(remove, tf)
+		end
+	end
+	fs.mkdirr(CACHE_PATH)
+	atomic_write(cache_rtt_f, rtt_payload)
+	atomic_write(cache_sc_f, sc_payload)
+	if fs.access(TMP_PATH) then
+		atomic_write(live_rtt_f, rtt_payload)
+		atomic_write(live_sc_f, sc_payload)
+	end
 end
 
-function get_clash_web_ui_state()
-	local flash_dir = "/etc/" .. c_config .. "/ui"
-	local tmp_dir = "/tmp/" .. c_config .. "_ui"
-	local ui_dir, storage = nil, ""
-	if fs.access(flash_dir .. "/index.html") then
-		ui_dir = flash_dir
-		storage = "flash"
-	elseif fs.access(tmp_dir .. "/index.html") then
-		ui_dir = tmp_dir
-		storage = "tmp"
+-- Reverse sync: mirror HTTP 204 measurements taken by Smart Optimal daemon back into delays_cache.json for Node List UI
+function sync_all_smart_http_to_delays_cache(id)
+	id = trim(id or "socks_failover")
+	local rtt_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".rtt"
+	if not fs.access(rtt_file) then return end
+	local now = os.time() or 0
+	local tbl = read_delays_cache()
+	local changed = false
+	for line in (fs.readfile(rtt_file) or ""):gmatch("[^\r\n]+") do
+		local nid, ms, stg, _, ts = line:match("^([^|]+)|([^|]*)|([^|]*)|([^|]*)|?(.*)$")
+		local rts = tonumber(ts) or 0
+		local rms = tonumber(ms) or 0
+		if nid and nid ~= "" and rts > 0 and (now - rts) <= 3600 then
+			local cur = tbl[nid]
+			local cur_ts = (type(cur) == "table" and tonumber(cur.ts)) or 0
+			if rts > cur_ts then
+				if stg == "http" and rms > 0 then
+					tbl[nid] = { ms = rms, code = "ok", unified = true, ts = rts }
+					changed = true
+				elseif stg == "fail" then
+					tbl[nid] = { code = "timeout", label = i18n.translate("Timeout"), ts = rts }
+					changed = true
+				end
+			end
+		end
 	end
-	local lan_cfg = uci_get_c("@global[0]", "clash_web_ui")
-	local lan_enabled = (ui_dir ~= nil) and (lan_cfg ~= "0")
-	local api_port = get_cache_var("CLASH_API_PORT") or ""
-	local secret_f = TMP_PATH .. "/clash_api.secret"
-	local persist_f = "/etc/" .. c_config .. "/.clash_ui_secret"
-	local secret = (fs.access(secret_f) and trim(fs.readfile(secret_f) or ""))
-		or (fs.access(persist_f) and trim(fs.readfile(persist_f) or ""))
-		or ""
-	return {
-		installed = (ui_dir ~= nil),
-		dir = ui_dir,
-		storage = storage,
-		lan_enabled = lan_enabled,
-		api_port = api_port,
-		secret = secret,
-		running = (get_cache_var("ENABLED_DEFAULT_ACL") == "1" and api_port ~= ""),
-	}
+	if changed then
+		fs.mkdirr(CACHE_PATH)
+		local tf = get_delays_cache_file() .. ".tmp." .. tostring(nixio.getpid() or "0")
+		local enc = jsonc.stringify(tbl)
+		if enc and fs.writefile(tf, enc) then
+			os.rename(tf, get_delays_cache_file())
+		else
+			pcall(remove, tf)
+		end
+	end
 end
 
-local function read_monotonic_ms()
+function read_monotonic_ms()
 	local up = fs.readfile("/proc/uptime")
 	if up then
 		local sec = tonumber(up:match("^([%d%.]+)"))
@@ -5025,7 +5762,7 @@ function score_quickstart_affinity(remarks, returnhome)
 	return 2, 35
 end
 
-local function resolve_hosts_parallel_cached(hosts)
+function resolve_hosts_parallel_cached(hosts)
 	local now = os.time() or 0
 	local dns_cache_file = TMP_PATH .. "/smart_dns_cache.txt"
 	local dns_cache = {}
@@ -5591,11 +6328,18 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd, prefer_hk)
 		for nid, rec in pairs(rtt_map) do
 			rtt_lines[#rtt_lines + 1] = string.format("%s|%d|%s|%s|%d", nid, rec.rtt or 0, rec.stage or "tcp", rec.time or tstr, rec.ts or now)
 		end
+		local rtt_payload = table.concat(rtt_lines, "\n") .. "\n"
 		fs.mkdirr(TMP_PATH)
 		local rtt_file = TMP_PATH .. "/socks_auto_switch_" .. id .. ".rtt"
 		local tmp_f = rtt_file .. ".tmp"
-		fs.writefile(tmp_f, table.concat(rtt_lines, "\n") .. "\n")
+		fs.writefile(tmp_f, rtt_payload)
 		fs.rename(tmp_f, rtt_file)
+		if id == "socks_failover" then
+			pcall(function()
+				fs.mkdirr(CACHE_PATH)
+				fs.writefile(CACHE_PATH .. "/smart_optimal.rtt", rtt_payload)
+			end)
+		end
 	end
 
 	local live_tcp = {}
@@ -6218,7 +6962,6 @@ local GLOBAL_FW_SKIP_KEYS = {
 	use_direct_list = true,
 	use_proxy_list = true,
 	use_block_list = true,
-	clash_web_ui = true,
 }
 
 local GLOBAL_TOPO_SKIP_KEYS = {
@@ -7037,8 +7780,8 @@ try_hot_reload = try_clash_api_hot_reload
 -- =============================================================================
 
 local DELAYS_CACHE_MAX = 1000
-local function get_delays_cache_file()
-	return TMP_PATH .. "/delays_cache.json"
+function get_delays_cache_file()
+	return CACHE_PATH .. "/delays_cache.json"
 end
 local function get_node_loc_detail_file()
 	return TMP_PATH .. "/node_loc_detail.json"
@@ -7077,12 +7820,16 @@ end
 
 
 local function get_detect_cache_file()
-	return TMP_PATH .. "/node_detect.json"
+	return CACHE_PATH .. "/node_detect.json"
 end
 
 function read_detect_cache()
-	if not fs.access(get_detect_cache_file()) then return {} end
-	local raw = fs.readfile(get_detect_cache_file())
+	local f = get_detect_cache_file()
+	if not fs.access(f) then
+		f = TMP_PATH .. "/node_detect.json"
+		if not fs.access(f) then return {} end
+	end
+	local raw = fs.readfile(f)
 	local tbl = (raw and raw ~= "") and jsonc.parse(raw) or nil
 	return (type(tbl) == "table") and tbl or {}
 end
@@ -7090,7 +7837,7 @@ end
 function record_detect_cache(nid, entry)
 	nid = trim(tostring(nid or ""))
 	if nid == "" or type(entry) ~= "table" then return end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	local tbl = read_detect_cache()
 	local now = os.time() or 0
 	entry.ts = tonumber(entry.ts) or now
@@ -7863,9 +8610,10 @@ function run_batch_urltest(node_ids, opts)
 		c_idx = c_end + 1
 	end
 
-	-- Persist all batch results atomically once into delays_cache
-	fs.mkdirr(TMP_PATH)
+	-- Persist all batch results atomically once into delays_cache & sync into Smart Optimal Leaderboard
+	fs.mkdirr(CACHE_PATH)
 	local cache_tbl = read_delays_cache()
+	local smart_updates = {}
 	for nid, r in pairs(all_results) do
 		if r.ok and r.ms then
 			cache_tbl[nid] = {
@@ -7875,6 +8623,7 @@ function run_batch_urltest(node_ids, opts)
 				unified = r.unified_delay and true or nil,
 				ts = now_ts,
 			}
+			smart_updates[nid] = { ok = true, ms = r.ms, stage = "http", ts = now_ts }
 		elseif r.code ~= "skip" then
 			cache_tbl[nid] = {
 				code = r.error_code or r.code or "timeout",
@@ -7882,6 +8631,7 @@ function run_batch_urltest(node_ids, opts)
 				raw = r.error_raw or r.raw or "",
 				ts = now_ts,
 			}
+			smart_updates[nid] = { ok = false, ms = 0, stage = "fail", ts = now_ts }
 		end
 	end
 	local tmp_f = get_delays_cache_file() .. ".tmp." .. tostring(nixio.getpid() or "0")
@@ -7891,6 +8641,7 @@ function run_batch_urltest(node_ids, opts)
 	else
 		pcall(remove, tmp_f)
 	end
+	pcall(sync_delays_to_smart_optimal, smart_updates)
 
 	return all_results
 end
@@ -8089,8 +8840,12 @@ function run_subscription_post_workflow(sub_entries, is_cron, log_fn)
 end
 
 function read_delays_cache()
-	if not fs.access(get_delays_cache_file()) then return {} end
-	local raw = fs.readfile(get_delays_cache_file())
+	local f = get_delays_cache_file()
+	if not fs.access(f) then
+		f = TMP_PATH .. "/delays_cache.json"
+		if not fs.access(f) then return {} end
+	end
+	local raw = fs.readfile(f)
 	local tbl = (raw and raw ~= "") and jsonc.parse(raw) or nil
 	return (type(tbl) == "table") and tbl or {}
 end
@@ -8098,7 +8853,7 @@ end
 function record_delay_cache(nid, entry)
 	nid = trim(tostring(nid or ""))
 	if nid == "" or type(entry) ~= "table" then return end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	local tbl = read_delays_cache()
 	entry.ts = tonumber(entry.ts) or os.time() or 0
 	tbl[nid] = entry
@@ -8126,6 +8881,11 @@ function record_delay_cache(nid, entry)
 		os.rename(tmp_f, get_delays_cache_file())
 	else
 		pcall(remove, tmp_f)
+	end
+	if entry.code == "ok" and tonumber(entry.ms) and tonumber(entry.ms) > 0 then
+		pcall(sync_delays_to_smart_optimal, { [nid] = { ok = true, ms = tonumber(entry.ms), stage = "http", ts = entry.ts } })
+	elseif entry.code and entry.code ~= "ok" and entry.code ~= "skip" then
+		pcall(sync_delays_to_smart_optimal, { [nid] = { ok = false, ms = 0, stage = "fail", ts = entry.ts } })
 	end
 end
 
@@ -8564,6 +9324,7 @@ function detect_bypass_gateway_topology(custom_net_uci)
 	local has_wan = false
 	local lan_gw = ""
 	local lan_proto = ""
+	local lan_dev = "br-lan"
 	pcall(function()
 		net_uci:foreach("network", "interface", function(s)
 			local sname = tostring(s[".name"] or "")
@@ -8574,16 +9335,19 @@ function detect_bypass_gateway_topology(custom_net_uci)
 			elseif sname == "lan" then
 				lan_proto = tostring(s.proto or "")
 				lan_gw = trim(tostring(s.gateway or ""))
+				local d = trim(tostring(s.device or s.ifname or ""))
+				if d ~= "" then lan_dev = d end
 			end
 		end)
 	end)
-	local compat_on = (tostring(uci_get_c("@global[0]", "bypass_gateway_compatible") or "0") == "1")
-	local is_side = (not has_wan) and (lan_proto == "static" or lan_proto == "dhcp") and (lan_gw ~= "")
+	local def_dev = trim(sys.exec([[ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}']]) or "")
+	local is_side = (def_dev ~= "" and def_dev == lan_dev)
+		or ((not has_wan) and (lan_gw ~= "" or lan_proto == "dhcp"))
 	return {
 		is_side_router = is_side and true or false,
 		has_wan = has_wan,
 		lan_gateway = lan_gw,
-		compat_enabled = compat_on,
+		compat_enabled = is_side and true or false,
 	}
 end
 
@@ -9141,12 +9905,13 @@ function run_underlay_direct_harness(worker_fn)
 end
 
 -- Pure-Lua RFC 9000 §6/§14.1 QUIC UDP 443 1200-byte GREASE-version probe over SOCKS5 UDP ASSOCIATE
--- Any standards-compliant QUIC server (1.1.1.1:443, 8.8.8.8:443) MUST reply immediately with a QUIC Version Negotiation UDP packet unless UDP 443 is dropped by ISP.
+-- Uses non-DNS overseas Cloudflare HTTP/3 Anycast edges (same AS13335 network as www.cloudflare.com TCP 443 probe) to avoid GFW IP-level blackholing of 1.1.1.1 / 8.8.8.8 DNS IPs.
 function probe_socks5_quic_udp443(socks_host, socks_port, timeout_ms)
 	local stun = require "luci.kwall.stun_probe"
+	local wait_ms = math.max(400, tonumber(timeout_ms) or 1400)
 	local tcp = nixio.socket("inet", "stream")
 	if not tcp then return { ok = false, error = "socket_err" } end
-	local sec = math.max(1, math.ceil((tonumber(timeout_ms) or 1400) / 1000))
+	local sec = math.max(1, math.ceil(wait_ms / 1000))
 	tcp:setopt("socket", "rcvtimeo", sec)
 	tcp:setopt("socket", "sndtimeo", sec)
 	if not tcp:connect(socks_host, tonumber(socks_port)) then
@@ -9174,32 +9939,65 @@ function probe_socks5_quic_udp443(socks_host, socks_port, timeout_ms)
 		tcp:close()
 		return { ok = false, error = "udp_socket_err" }
 	end
-	udp:setopt("socket", "rcvtimeo", 1)
+	pcall(function() udp:setblocking(false) end)
+	pcall(function() udp:bind("0.0.0.0", 0) end)
+
 	local dcid = string.char(0x4b, 0x57, 0x4c, 0x51, math.random(0, 255), math.random(0, 255), math.random(0, 255), math.random(0, 255))
 	-- Long header (0xc0) + Reserved Version (0x1a2a3a4a) + DCID len (8) + DCID + SCID len (0) + 1185 zero padding = 1200 bytes (RFC 9000 §14.1 minimum Initial datagram)
 	local quic_pkt = string.char(0xc0, 0x1a, 0x2a, 0x3a, 0x4a, 0x08) .. dcid .. string.char(0x00) .. string.rep("\0", 1185)
-	local targets = { "1.1.1.1", "8.8.8.8" }
-	local t0 = os.clock()
-	for _, dst in ipairs(targets) do
-		udp:sendto(stun.wrap_socks5_udp(dst, 443, quic_pkt), r_ip, r_port)
-	end
-	local got_ok = false
-	for _ = 1, 2 do
-		local dgram = udp:recv(2048)
-		if dgram and #dgram > 14 then
-			local payload = stun.unwrap_socks5_udp(dgram)
-			-- QUIC Long Header bit (0x80) and Version Negotiation (0x00000000) or Server Initial
-			if payload and #payload >= 7 and payload:byte(1) >= 128 then
-				got_ok = true
-				break
+	local targets = { "104.16.132.229", "172.64.155.209", "104.16.133.229" }
+	local function send_probes()
+		for _, dst in ipairs(targets) do
+			local wrapped = stun.wrap_socks5_udp(dst, 443, quic_pkt)
+			if wrapped then
+				pcall(function() udp:sendto(wrapped, r_ip, r_port) end)
 			end
 		end
 	end
-	local elapsed_ms = math.max(1, math.floor((os.clock() - t0) * 1000 + 0.5))
-	udp:close()
-	tcp:close()
-	local _, res1 = probe_one("1.1.1.1")
-	return res1 or { ok = false, reason = "quic_udp443_blocked" }
+
+	local t0 = read_monotonic_ms()
+	local deadline = t0 + wait_ms
+	local poll_in = nixio.poll_flags and nixio.poll_flags("in") or nil
+	send_probes()
+
+	local got_ok = false
+	local rtt_ms = nil
+	local resent = false
+
+	while not got_ok do
+		local now_ms = read_monotonic_ms()
+		local rem = deadline - now_ms
+		if rem <= 0 then break end
+		if not resent and (now_ms - t0) >= math.floor(wait_ms * 0.45) then
+			resent = true
+			send_probes()
+		end
+		if poll_in and nixio.poll then
+			pcall(nixio.poll, { { fd = udp, events = poll_in } }, math.min(rem, 120))
+		elseif nixio.nanosleep then
+			nixio.nanosleep(0, 30000000)
+		end
+		while true do
+			local dgram = udp:recvfrom(2048)
+			if not dgram then break end
+			if #dgram > 14 then
+				local payload = stun.unwrap_socks5_udp(dgram)
+				-- QUIC Long Header bit (0x80) and Version Negotiation (0x00000000) or Server Initial
+				if payload and #payload >= 7 and payload:byte(1) >= 128 then
+					got_ok = true
+					rtt_ms = math.max(1, read_monotonic_ms() - t0)
+					break
+				end
+			end
+		end
+	end
+
+	pcall(function() udp:close() end)
+	pcall(function() tcp:close() end)
+	if got_ok then
+		return { ok = true, ms = rtt_ms }
+	end
+	return { ok = false, reason = "quic_udp443_blocked" }
 end
 
 
@@ -9786,21 +10584,43 @@ end
 --   4) Sing-Box Custom Outbound Semantic Schema Validator
 -- =====================================================================
 
-STALL_CACHE_FILE = TMP_PATH .. "/stall_cache.json"
+STALL_CACHE_FILE = CACHE_PATH .. "/stall_cache.json"
 SUB_DIFF_FILE = "/tmp/etc/kwall/sub_diff.json"
 
 function read_stall_cache()
-	if not fs.access(STALL_CACHE_FILE) then return {} end
-	local ok, tbl = pcall(jsonc.parse, fs.readfile(STALL_CACHE_FILE) or "")
+	local f = STALL_CACHE_FILE
+	if not fs.access(f) then
+		f = TMP_PATH .. "/stall_cache.json"
+		if not fs.access(f) then return {} end
+	end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(f) or "")
 	return (ok and type(tbl) == "table") and tbl or {}
 end
 
 function write_stall_cache(tbl)
 	if type(tbl) ~= "table" then return false end
-	fs.mkdirr(TMP_PATH)
+	fs.mkdirr(CACHE_PATH)
 	local tmp_f = STALL_CACHE_FILE .. ".tmp." .. tostring(nixio.getpid() or "0")
 	fs.writefile(tmp_f, jsonc.stringify(tbl) or "{}")
 	os.rename(tmp_f, STALL_CACHE_FILE)
+	pcall(function()
+		local dcache = read_delays_cache()
+		local now = os.time() or 0
+		local supd = {}
+		for nid, st in pairs(tbl) do
+			if type(st) == "table" and (now - (tonumber(st.ts) or 0)) <= 60 then
+				if st.failed then
+					supd[nid] = { ok = false, ms = 0, stage = "fail", ts = tonumber(st.ts) or now }
+				elseif st.stalled then
+					local d = dcache[nid]
+					if d and d.code == "ok" and tonumber(d.ms) and tonumber(d.ms) > 0 then
+						supd[nid] = { ok = true, ms = tonumber(d.ms), stage = "http", stalled = true, ts = tonumber(st.ts) or now }
+					end
+				end
+			end
+		end
+		if next(supd) then sync_delays_to_smart_optimal(supd) end
+	end)
 	return true
 end
 

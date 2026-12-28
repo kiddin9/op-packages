@@ -2797,30 +2797,6 @@ M.undo_quick_pin = undo_quick_pin
 M.quick_pin_rule = quick_pin_rule
 M.shunt_dryrun = shunt_dryrun
 
-local function set_bypass_gw_compat()
-	local en = (http.formvalue("enable") == "0") and "0" or "1"
-	uci_set("@global[0]", "bypass_gateway_compatible", en)
-	local rem = persist_uci_without_procd_reload()
-	local hot = false
-	if api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" and api.get_cache_var("NFT_READY") == "1" then
-		local rc = luci.sys.call("/usr/share/kwall/nftables.sh reload_side_router >/dev/null 2>&1")
-		if rc == 0 then
-			hot = true
-			pcall(api.sync_hot_reload_firewall_snapshot, true)
-		end
-	end
-	local msg = (en == "1")
-		and i18n.translate("Enabled Side-Router Asymmetric Routing Compatibility (KWL_SRCNAT masquerade active).")
-		or i18n.translate("Disabled Side-Router Asymmetric Routing Compatibility.")
-	http_write_json({
-		ok = true,
-		enabled = (en == "1"),
-		hot = hot,
-		uci_changes_count = rem,
-		message = msg,
-	})
-end
-
 local function toggle_warp_clean_exit()
 	if not api.is_singbox_extended() or not (api.get_singbox_tags() or ""):find("with_wireguard", 1, true) then
 		http_write_json({ ok = false, message = i18n.translate("Requires Sing-Box Extended with WireGuard/WARP support.") })
@@ -2856,7 +2832,6 @@ local function toggle_warp_clean_exit()
 end
 
 M.add_overlay_direct = add_overlay_direct
-M.set_bypass_gw_compat = set_bypass_gw_compat
 M.toggle_warp_clean_exit = toggle_warp_clean_exit
 
 return M

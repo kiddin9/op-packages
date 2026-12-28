@@ -13,7 +13,7 @@ GLOBAL_ACL_PATH=${TMP_ACL_PATH}/default
 LUA_UTIL_PATH=/usr/lib/lua/luci/kwall
 UTIL_SINGBOX=$LUA_UTIL_PATH/util_sing-box.lua
 SINGBOX_MIN_VER="1.14.0"
-SINGBOX_BIN=$(first_type $(config_n_get @global_app[0] sing_box_file) sing-box)
+SINGBOX_BIN=$(first_type /usr/bin/sing-box sing-box)
 SINGBOX_VER=""
 SINGBOX_VER_OK=0
 if [ -n "$SINGBOX_BIN" ]; then

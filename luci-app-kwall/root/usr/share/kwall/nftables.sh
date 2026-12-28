@@ -609,9 +609,33 @@ reload_input_guard() {
 	return 0
 }
 
+is_auto_side_router_topology() {
+	local lan_dev=$(uci -q get network.lan.device || uci -q get network.lan.device)
+	[ -z "$lan_dev" ] && lan_dev="br-lan"
+	local def_dev=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+	if [ -n "$def_dev" ] && [ "$def_dev" = "$lan_dev" ]; then
+		return 0
+	fi
+	local lan_gw=$(uci -q get network.lan.gateway)
+	local lan_proto=$(uci -q get network.lan.proto)
+	local has_wan=0
+	local sec proto dis
+	for sec in wan wan6 wwan; do
+		proto=$(uci -q get network.${sec}.proto)
+		dis=$(uci -q get network.${sec}.disabled)
+		if [ -n "$proto" ] && [ "$proto" != "none" ] && [ "$dis" != "1" ]; then
+			has_wan=1
+			break
+		fi
+	done
+	if [ "$has_wan" = "0" ] && { [ -n "$lan_gw" ] || [ "$lan_proto" = "dhcp" ]; }; then
+		return 0
+	fi
+	return 1
+}
+
 setup_bypass_gateway_chain() {
-	local bgw=$(config_n_get @global[0] bypass_gateway_compatible 0)
-	if [ "$bgw" != "1" ]; then
+	if ! is_auto_side_router_topology; then
 		nft "flush chain $NFTABLE_NAME KWL_SRCNAT" 2>/dev/null || true
 		nft "flush chain $NFTABLE_NAME srcnat" 2>/dev/null || true
 		return 0
@@ -635,7 +659,7 @@ setup_bypass_gateway_chain() {
 		nft "add rule $NFTABLE_NAME KWL_SRCNAT meta nfproto ipv6 fib saddr type != local counter masquerade comment \"KWL_BYPASS_GW6\"" 2>/dev/null || true
 	fi
 	nft "add rule $NFTABLE_NAME srcnat counter jump KWL_SRCNAT comment \"KWL_SRCNAT\""
-	echolog "  - 旁路由非对称路由兼容：已启用直连转发回程源地址伪装 (KWL_SRCNAT)"
+	echolog "  - 单臂旁路由拓扑已自动识别：已启用直连转发回程源地址伪装 (KWL_SRCNAT)"
 }
 
 reload_side_router() {

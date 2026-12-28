@@ -62,19 +62,9 @@ config global_rules
 	option chnroute6_update '1'
 	option gfwlist_update '1'
 	option geosite_update '0'
-	list gfwlist_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/gfw.txt'
-	list chnroute_url 'https://ispip.clang.cn/all_cn.txt'
-	list chnroute_url 'https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china.txt'
-	list chnroute6_url 'https://ispip.clang.cn/all_cn_ipv6.txt'
-	list chnroute6_url 'https://raw.githubusercontent.com/gaoyifan/china-operator-ip/ip-lists/china6.txt'
-	list chnlist_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/china-list.txt'
-	list chnlist_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/apple-cn.txt'
 	option v2ray_location_asset '/usr/share/v2ray/'
-	option geosite_url 'https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat'
 
 config global_app
-	option sing_box_file '/usr/bin/sing-box'
-	option hysteria_file '/usr/bin/hysteria'
 
 config global_subscribe
 	option filter_keyword_mode '1'

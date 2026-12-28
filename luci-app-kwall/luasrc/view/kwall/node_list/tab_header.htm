@@ -323,7 +323,6 @@ local sub_count = tonumber(self.sub_count) or 0
 						+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;">'
 						+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="if(typeof ManualSubscribe===\'function\')ManualSubscribe(this.getAttribute(\'data-sid\'), this)">↻ <%:Update%></button>'
 						+ '<button type="button" class="btn cbi-button cbi-button-edit" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwOpenSubDrawer(this.getAttribute(\'data-sid\'))"><%:Edit%></button>'
-						+ ((s.node_count > 0) ? '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 8px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwGenSubRegionGroups(this.getAttribute(\'data-sid\'), this)" title="<%:Auto-generate dynamic HK/TW/JP/SG/US/KR/EU URLTest policy groups bound to this subscription%>">🌐 <%:Region Groups%></button>' : '')
 						+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:2px 8px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwConfirmDeleteSub(this.getAttribute(\'data-sid\'))">×</button>'
 						+ '</div>'
 						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-grp="' + pwOvEsc(s.remark) + '" onclick="pwSwitchNodeMgrTab(\'list\', this.getAttribute(\'data-grp\'))"><%:View Nodes%> →</button>'
@@ -392,39 +391,6 @@ local sub_count = tonumber(self.sub_count) or 0
 				}
 			})
 			.catch(function() { if (btn) btn.disabled = false; });
-	};
-
-	window.pwGenSubRegionGroups = function(sid, btn) {
-		if (!sid || (btn && btn.disabled)) return;
-		var orig = btn ? btn.textContent : "";
-		if (btn) { btn.disabled = true; btn.textContent = "⏳..."; }
-		var fd = new FormData();
-		fd.append("sub_id", sid);
-		fetch('<%=api.url("gen_sub_region_groups")%>', { method: "POST", body: fd })
-			.then(function(r) { return r.json(); })
-			.then(function(res) {
-				if (!res || !res.ok) {
-					var msg = (res && res.message) || "<%:Error%>";
-					if (window.pwToast) window.pwToast(msg, "warn"); else alert(msg);
-					return;
-				}
-				if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && L.ui.changes.setIndicator) {
-					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
-				}
-				var listStr = (res.groups || []).join(" · ");
-				if (window.pwToast) {
-					window.pwToast("🌐 <%:Generated dynamic regional groups%>: " + listStr, "ok");
-				}
-				if (typeof window.pwRefreshNodeListInPlace === "function") {
-					window.pwRefreshNodeListInPlace();
-				}
-			})
-			.catch(function() {
-				if (window.pwToast) window.pwToast("<%:Network Error%>", "err");
-			})
-			.finally(function() {
-				if (btn) { btn.disabled = false; btn.textContent = orig; }
-			});
 	};
 
 	window.pwVerifyAiPoolExits = function(btn) {

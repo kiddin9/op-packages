@@ -3740,12 +3740,15 @@ local function parse_geo_json(raw)
 		}
 	elseif j.ip and j.success ~= false then
 		local conn = type(j.connection) == "table" and j.connection or {}
-		local asn_num = tostring(conn.asn or j.asn or ""):match("(%d+)") or ""
+		local org_str = tostring(conn.isp or conn.org or j.isp or j.org or "")
+		local asn_num = tostring(conn.asn or j.asn or ""):match("(%d+)") or org_str:match("^AS(%d+)") or ""
+		local isp_clean = org_str:gsub("^AS%d+%s+", "")
+		local cc = tostring(j.country_code or (#tostring(j.country or "") == 2 and j.country) or ""):upper()
 		return {
 			ip = tostring(j.ip),
-			cc = tostring(j.country_code or ""):upper(),
-			country = tostring(j.country or ""),
-			isp = tostring(conn.isp or conn.org or j.isp or j.org or ""),
+			cc = cc,
+			country = tostring(j.country_name or ((#tostring(j.country or "") > 2) and j.country) or cc),
+			isp = isp_clean,
 			asn = asn_num,
 		}
 	end
@@ -3771,9 +3774,25 @@ local function leak_shield_test()
 		return
 	end
 
-	local fo_port = api.get_cache_var("FAILOVER_PORT") or ""
-	local live_socks = api.get_cache_var("GLOBAL_SOCKS_SERVER") or ""
-	local proxy_socks = (fo_port ~= "") and ("127.0.0.1:" .. fo_port) or live_socks
+	local is_rh = api.is_returnhome_mode()
+	local g_node = api.get_cache_var("ACL_GLOBAL_node") or uci_get("@global[0]", "node") or "default"
+	local live_socks = api.get_cache_var("GLOBAL_SOCKS_server") or ""
+	if live_socks == "" then
+		local gp = api.get_cache_var("GLOBAL_SOCKS_port") or ""
+		if gp ~= "" then live_socks = "127.0.0.1:" .. gp end
+	end
+	local fo_active = (api.get_cache_var("FAILOVER_ACTIVE") == "1")
+	local fo_is_clash = fo_active and (api.get_cache_var("FAILOVER_BACKEND") == "clash_api")
+	local fo_port = (fo_active and not fo_is_clash) and (api.get_cache_var("FAILOVER_PORT") or "") or ""
+	local is_shunt = (g_node ~= "" and uci_get(g_node, "protocol") == "_shunt")
+	local proxy_socks = ""
+	if not is_shunt then
+		proxy_socks = (fo_port ~= "") and ("127.0.0.1:" .. fo_port) or live_socks
+	elseif is_rh and fo_port ~= "" and api.get_cache_var("FAILOVER_SHUNT_NODE") == g_node then
+		proxy_socks = "127.0.0.1:" .. fo_port
+	else
+		proxy_socks = live_socks
+	end
 	if proxy_socks == "" then
 		http_write_json({
 			ok = false,
@@ -3790,11 +3809,11 @@ local function leak_shield_test()
 
 		local cmds = {
 			-- 1) Physical WAN Real IP/ASN via routing_mark=255 (bypasses localhost_proxy & TUN 100%)
-			string.format("(/usr/bin/curl -ksL -x %s --connect-timeout 2 --max-time 4 'http://ip-api.com/json/?fields=status,country,countryCode,isp,org,as,query' > %s/wan1.json 2>/dev/null; [ -s %s/wan1.json ] || /usr/bin/curl -ksL -x %s --connect-timeout 2 --max-time 4 'https://ipwho.is/' > %s/wan1.json 2>/dev/null) &",
-				util.shellquote(wan_px), work_dir, work_dir, util.shellquote(wan_px), work_dir),
+			string.format("(/usr/bin/curl -f -ksL -x %s --connect-timeout 2 --max-time 4 'http://ip-api.com/json/?fields=status,country,countryCode,isp,org,as,query' > %s/wan1.json 2>/dev/null; grep -q '\"success\"' %s/wan1.json 2>/dev/null || /usr/bin/curl -f -ksL -x %s --connect-timeout 2 --max-time 4 'https://ipwho.is/' > %s/wan1.json 2>/dev/null; grep -q '\"country_code\"\\|\"status\"' %s/wan1.json 2>/dev/null || /usr/bin/curl -f -ksL -x %s --connect-timeout 2 --max-time 4 'https://ipinfo.io/json' > %s/wan1.json 2>/dev/null) &",
+				util.shellquote(wan_px), work_dir, work_dir, util.shellquote(wan_px), work_dir, work_dir, util.shellquote(wan_px), work_dir),
 			-- 2) Proxy IPv4 Exit
-			string.format("(/usr/bin/curl -4 -ksL -x %s --connect-timeout 2 --max-time 4 'http://ip-api.com/json/?fields=status,country,countryCode,isp,org,as,query' > %s/prx4.json 2>/dev/null; [ -s %s/prx4.json ] || /usr/bin/curl -4 -ksL -x %s --connect-timeout 2 --max-time 4 'https://ipwho.is/' > %s/prx4.json 2>/dev/null) &",
-				util.shellquote(prx_px), work_dir, work_dir, util.shellquote(prx_px), work_dir),
+			string.format("(/usr/bin/curl -4 -f -ksL -x %s --connect-timeout 2 --max-time 4 'http://ip-api.com/json/?fields=status,country,countryCode,isp,org,as,query' > %s/prx4.json 2>/dev/null; grep -q '\"success\"' %s/prx4.json 2>/dev/null || /usr/bin/curl -4 -f -ksL -x %s --connect-timeout 2 --max-time 4 'https://ipwho.is/' > %s/prx4.json 2>/dev/null; grep -q '\"country_code\"\\|\"status\"' %s/prx4.json 2>/dev/null || /usr/bin/curl -4 -f -ksL -x %s --connect-timeout 2 --max-time 4 'https://ipinfo.io/json' > %s/prx4.json 2>/dev/null) &",
+				util.shellquote(prx_px), work_dir, work_dir, util.shellquote(prx_px), work_dir, work_dir, util.shellquote(prx_px), work_dir),
 			-- 3) Proxy IPv6 Exit (checks if IPv6 exits via proxy or is cleanly blocked)
 			string.format("(/usr/bin/curl -6 -ksL -x %s --connect-timeout 2 --max-time 3 'https://api6.ipify.org?format=json' > %s/prx6.json 2>/dev/null) &",
 				util.shellquote(prx_px), work_dir),
@@ -3943,10 +3962,14 @@ local function underlay_wan_check()
 			local hc, tt, rc = raw:match("^%s*(%d+):([%d%.]+):?(%d*)%s*$")
 			hc, tt, rc = tonumber(hc) or 0, tonumber(tt) or 0, tonumber(rc) or 1
 			local ok = (rc == 0 and hc >= 200 and hc < 500)
+			local err_code = "curl " .. tostring(rc)
+			if rc == 28 then err_code = i18n.translate("Timeout")
+			elseif rc == 35 or rc == 56 then err_code = "TLS RST"
+			end
 			return {
 				ok = ok,
 				ms = ok and math.max(1, math.floor(tt * 1000 + 0.5)) or nil,
-				code = (hc > 0) and ("HTTP " .. tostring(hc)) or ("curl " .. tostring(rc)),
+				code = (hc > 0) and ("HTTP " .. tostring(hc)) or err_code,
 			}
 		end
 

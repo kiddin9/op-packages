@@ -650,17 +650,6 @@ if has_tproxy_glob then
 	o.default = "1"
 	o.rmempty = false
 
-	local sr_topo = api.detect_bypass_gateway_topology and api.detect_bypass_gateway_topology() or {}
-	local bgw_desc = translate("Enable on-demand source NAT (KWL_SRCNAT masquerade) inside inet kwall strictly for LAN client packets routed back to the main router on direct/bypass paths, fixing half-open asymmetric conntrack drops on single-arm side routers while keeping main routers at zero extra NAT overhead.")
-	if sr_topo.is_side_router then
-		bgw_desc = bgw_desc .. "<br /><span class='pw-pill pw-pill-amber' style='margin-top:4px;display:inline-flex;'>⚡ "
-			.. xml.pcdata(translatef("Detected single-arm side-router topology (LAN gateway %s without dedicated WAN) — recommended to enable.", tostring(sr_topo.lan_gateway or "")))
-			.. "</span>"
-	end
-	o = s_global:taboption("forwarding", Flag, "bypass_gateway_compatible", translate("Side-Router Asymmetric Routing Compatibility"), bgw_desc)
-	o.default = "0"
-	o.rmempty = false
-
 	o = s_global:taboption("forwarding", Flag, "intranet_allowed", translate("Restrict Local Proxy Ports to LAN Only"),
 		translate("Enforce kernel input guard (KWL_INPUT_GUARD) so client transparent-proxy, local SOCKS/HTTP, internal DNS, and Clash API ports accept packets strictly from loopback and LAN private subnets, preventing public IPv6 or DMZ open-proxy exposure (server-side inbound ports are unaffected)."))
 	o.default = "1"
@@ -692,83 +681,12 @@ if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
 		.. "</span>"
 end
 
--- 5. Sub-Tab: System & Maintain (maintain: Component Status + Binary Paths + Backup & Snapshots)
+-- 5. Sub-Tab: System & Maintain (maintain: Component Status + Package Updates + Backup & Snapshots)
 local com = require "luci.kwall.com"
-local app_sec_id = nil
-m:foreach("global_app", function(ga)
-	app_sec_id = ga[".name"]
-	return false
-end)
-local function ensure_app_sec()
-	if not app_sec_id then
-		app_sec_id = m.uci:add(m.config, "global_app")
-	end
-	return app_sec_id
-end
 
 o = s_global:taboption("maintain", DummyValue, "_app_version_embed")
 o.template = m:template_path("/app_update/app_version")
 o.com = com
-
-local app_path_fields = {}
-local has_custom_app_path = false
-for _, k in ipairs(com.order) do
-	if k ~= "chinadns-ng" and not com[k].no_bin_path then
-		local opt_k = k:gsub("%-", "_") .. "_file"
-		app_path_fields[#app_path_fields + 1] = opt_k
-		local def_p = com[k].default_path or ("/usr/bin/" .. k)
-		local cur_p = app_sec_id and m:get(app_sec_id, opt_k)
-		if cur_p and cur_p ~= "" and cur_p ~= def_p then
-			has_custom_app_path = true
-		end
-	end
-end
-local app_path_js = '["' .. table.concat(app_path_fields, '","') .. '"]'
-
-o = s_global:taboption("maintain", DummyValue, "_app_paths_collapse", translate("Component Binary Paths"))
-o.rawhtml = true
-o.cfgvalue = function()
-	return string.format([[
-		<button type="button" class="btn cbi-button cbi-button-neutral pw-collapse-btn" id="pw_btn_app_paths"
-			onclick='window.pwToggleCollapsible("pw_btn_app_paths", %s)'
-			data-show-text="%s" data-hide-text="%s">%s ▾</button>
-		<div class="cbi-value-description">%s</div>
-		<script type="text/javascript">
-			document.addEventListener("DOMContentLoaded", function() {
-				if (window.pwInitCollapsibleGroup) {
-					window.pwInitCollapsibleGroup("pw_btn_app_paths", %s, %s);
-				}
-			});
-		</script>
-	]],
-	app_path_js,
-	translate("Customize Binary Paths (e.g. /tmp RAM Run)"),
-	translate("Hide Binary Paths"),
-	translate("Customize Binary Paths (e.g. /tmp RAM Run)"),
-	translate("Override the Sing-Box binary path (for example /tmp/sing-box on low-flash devices) and click Save & Apply."),
-	app_path_js,
-	has_custom_app_path and "false" or "true")
-end
-
-for _, k in ipairs(com.order) do
-	if k ~= "chinadns-ng" and not com[k].no_bin_path then
-		local v = com[k]
-		local opt_k = k:gsub("%-", "_") .. "_file"
-		local def_p = v.default_path or ("/usr/bin/" .. k)
-		o = s_global:taboption("maintain", Value, opt_k, translatef("%s App Path", v.name))
-		o.default = def_p
-		o.placeholder = def_p
-		o.cfgvalue = function()
-			return (app_sec_id and m:get(app_sec_id, opt_k)) or def_p
-		end
-		o.write = function(self, section, value)
-			m:set(ensure_app_sec(), opt_k, (value and value ~= "") and value or def_p)
-		end
-		o.remove = function()
-			m:set(ensure_app_sec(), opt_k, def_p)
-		end
-	end
-end
 
 o = s_global:taboption("maintain", DummyValue, "")
 o.template = m:template_path("/global/backup")
@@ -959,78 +877,50 @@ end
 
 -- B. Mounted into `core` Tab: Sing-Box Settings
 if has_singbox then
-	local sb_preset_html = string.format([=[
-<div class="pw-sni-preset-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:2px 0 8px;">
-	<span style="font-size:12px;font-weight:600;opacity:0.76;">%s</span>
-	<button type="button" class="pw-bare-btn pw-port-chip" data-sni-mode="off" onclick="pwApplySniPreset('off')">%s</button>
-	<button type="button" class="pw-bare-btn pw-port-chip" data-sni-mode="record" onclick="pwApplySniPreset('record')">🛡 %s</button>
-	<button type="button" class="pw-bare-btn pw-port-chip" data-sni-mode="tcp" onclick="pwApplySniPreset('tcp')">⚡ %s</button>
-</div>
-<script type="text/javascript">//<![CDATA[
-(function(){
-	function qField(opt){
-		return document.querySelector('[name="cbid.kwall.@global_singbox[0].' + opt + '"], [id="cbid.kwall.@global_singbox[0].' + opt + '"]')
-			|| document.querySelector('input[type="checkbox"][name$=".' + opt + '"], input[type="text"][name$=".' + opt + '"]');
-	}
-	function fireChange(el){
-		if (!el) return;
-		try { el.dispatchEvent(new Event('change', { bubbles: true })); } catch(e) {}
-		if (typeof window.cbi_d_update === 'function') { try { window.cbi_d_update(); } catch(e) {} }
-	}
-	window.pwSyncSniPresetChips = function(){
-		var rf = qField('record_fragment');
-		var tf = qField('fragment');
-		if (!rf || !tf) return;
-		var mode = tf.checked ? 'tcp' : (rf.checked ? 'record' : 'off');
-		document.querySelectorAll('.pw-sni-preset-bar [data-sni-mode]').forEach(function(btn){
-			btn.classList.toggle('is-active', btn.getAttribute('data-sni-mode') === mode);
-		});
-	};
-	window.pwApplySniPreset = function(mode){
-		var rf = qField('record_fragment');
-		var tf = qField('fragment');
-		if (!rf || !tf) return;
-		rf.checked = (mode === 'record');
-		tf.checked = (mode === 'tcp');
-		fireChange(rf);
-		fireChange(tf);
-		setTimeout(function(){
-			var fb = qField('fragment_fallback_delay');
-			if (mode === 'tcp' && fb && !String(fb.value || '').trim()) {
-				fb.value = '500ms';
-				fireChange(fb);
-			}
-			window.pwSyncSniPresetChips();
-		}, 20);
-	};
-	document.addEventListener('DOMContentLoaded', function(){
-		['record_fragment', 'fragment'].forEach(function(k){
-			var el = qField(k);
-			if (el) el.addEventListener('change', window.pwSyncSniPresetChips);
-		});
-		window.pwSyncSniPresetChips();
-	});
-})();
-//]]></script>]=],
-		xml.pcdata(translate("Anti-SNI Interference Preset:")),
-		xml.pcdata(translate("Standard (Off)")),
-		xml.pcdata(translate("Recommended: TLS Record Fragment")),
-		xml.pcdata(translate("Strong: TCP Segment + 500ms Auto-Fallback"))
-	)
 	s = m:section(NamedSection, "@global_singbox[0]", "global_singbox", "Sing-Box " .. translate("Settings"),
-		(api.get_singbox_version_alert_html() or "") .. sb_preset_html)
+		api.get_singbox_version_alert_html() or "")
 
-	o = s:option(Flag, "record_fragment", "TLS Record " .. translate("Fragment"),
-		translate("Split handshake data into multiple TLS records for better censorship evasion. Low overhead. Recommended to enable first."))
-	o.default = 0
-
-	o = s:option(Flag, "fragment", "TLS TCP " .. translate("Fragment"),
-		translate("Split handshake into multiple TCP segments. Enhances obfuscation but adds latency; automatically skipped on QUIC (Hysteria2/TUIC) and REALITY outbounds."))
-	o.default = 0
+	o = s:option(ListValue, "_tls_fragment_mode", translate("Anti-SNI Fragment Mode"),
+		translate("Split TLS ClientHello handshake data to bypass SNI inspection. Record Fragment adds almost zero latency; TCP Segment is stronger but adds handshake latency. Automatically skipped on REALITY and QUIC (Hysteria2/TUIC) nodes."))
+	o:value("off", translate("Standard (Off)"))
+	o:value("record", translate("TLS Record Fragment (Recommended · Low Overhead)"))
+	o:value("tcp", translate("TLS TCP Segment (Strong · Auto-Fallback)"))
+	o.default = "off"
+	o.rmempty = false
+	o.cfgvalue = function(self, section)
+		local tf = m:get(section, "fragment")
+		local rf = m:get(section, "record_fragment")
+		if tf == "1" then
+			return "tcp"
+		elseif rf == "1" then
+			return "record"
+		end
+		return "off"
+	end
+	o.write = function(self, section, value)
+		if value ~= self:cfgvalue(section) then
+			self.map.changed = true
+		end
+		if value == "tcp" then
+			m:set(section, "fragment", "1")
+			m:set(section, "record_fragment", "0")
+		elseif value == "record" then
+			m:set(section, "record_fragment", "1")
+			m:set(section, "fragment", "0")
+		else
+			m:set(section, "record_fragment", "0")
+			m:set(section, "fragment", "0")
+		end
+	end
+	o.remove = function(self, section)
+		m:set(section, "record_fragment", "0")
+		m:set(section, "fragment", "0")
+	end
 
 	o = s:option(Value, "fragment_fallback_delay", translate("TLS Fragment Fallback Delay"),
 		translate("Maximum wait before falling back when intermediate routers cannot acknowledge split TCP segments (50ms–5000ms, e.g. 500ms). Prevents TLS handshake stalls."))
-	o:depends("fragment", "1")
+	o:depends("_tls_fragment_mode", "tcp")
+	o.default = "500ms"
 	o.placeholder = "500ms"
 	o:value("", translate("Core Default"))
 	o:value("300ms", "300ms (" .. translate("Low Latency") .. ")")
