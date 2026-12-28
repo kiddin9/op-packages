@@ -51,13 +51,7 @@ local function add_node()
 		uci_set(uid, "group", group)
 	end
 
-	if api.finded_com("sing-box") then
-		uci_set(uid, "type", "sing-box")
-	elseif api.finded_com("hysteria") then
-		uci_set(uid, "type", "Hysteria2")
-	elseif api.is_finded("naive") then
-		uci_set(uid, "type", "Naiveproxy")
-	end
+	uci_set(uid, "type", "sing-box")
 
 	if redirect == "1" then
 		uci_save()
@@ -339,19 +333,174 @@ local function purge_nodes_and_cleanup_refs(selected)
 	return #nodes_to_delete
 end
 
+local function list_contains_id(val, target_id)
+	if not val or not target_id then return false end
+	if type(val) == "table" then
+		for _, v in ipairs(val) do
+			if v == target_id then return true end
+		end
+		return false
+	end
+	for tok in tostring(val):gmatch("%S+") do
+		if tok == target_id then return true end
+	end
+	return false
+end
+
+local function scan_selected_node_refs(selected)
+	if type(selected) ~= "table" or not next(selected) then
+		return {}
+	end
+	local roles_by_id = {}
+	local order_ids = {}
+	local remark_by_id = {}
+
+	local function add_role(nid, role_str)
+		if not nid or not selected[nid] then return end
+		if not roles_by_id[nid] then
+			roles_by_id[nid] = {}
+			order_ids[#order_ids + 1] = nid
+		end
+		for _, ex in ipairs(roles_by_id[nid]) do
+			if ex == role_str then return end
+		end
+		roles_by_id[nid][#roles_by_id[nid] + 1] = role_str
+	end
+
+	uci_foreach("nodes", function(t)
+		local id = t[".name"]
+		if selected[id] then
+			if t.protocol ~= "_shunt" then
+				remark_by_id[id] = t.remarks or api.get_node_remarks(t) or id
+			end
+			return
+		end
+		local t_name = t.remarks or id
+		if t.protocol == "_shunt" then
+			if selected[t.default_node] then
+				add_role(t.default_node, i18n.translate("Simple Shunt Default Outbound"))
+			end
+			if type(t.default_fallback_nodes) == "table" or type(t.default_fallback_nodes) == "string" then
+				for sid in pairs(selected) do
+					if list_contains_id(t.default_fallback_nodes, sid) then
+						add_role(sid, i18n.translate("Simple Shunt Fallback Pool"))
+					end
+				end
+			end
+			if selected[t.default_proxy_tag] then
+				add_role(t.default_proxy_tag, i18n.translate("Simple Shunt Default Preproxy"))
+			end
+			if selected[t.ruleset_download_detour] then
+				add_role(t.ruleset_download_detour, i18n.translate("Rule-Set Download Detour"))
+			end
+		else
+			if t.chain_proxy == "1" and selected[t.preproxy_node] then
+				add_role(t.preproxy_node, i18n.translate("Preproxy of Node") .. " [" .. t_name .. "]")
+			elseif t.chain_proxy == "2" and selected[t.to_node] then
+				add_role(t.to_node, i18n.translate("Landing of Node") .. " [" .. t_name .. "]")
+			end
+			if t.protocol == "_urltest" and t.urltest_node then
+				for sid in pairs(selected) do
+					if list_contains_id(t.urltest_node, sid) then
+						add_role(sid, "URLTest [" .. t_name .. "]")
+					end
+				end
+			end
+		end
+	end)
+
+	local gsec = uci_get("@global[0]") or {}
+	if selected[gsec.node] then
+		add_role(gsec.node, i18n.translate("Global Primary Node"))
+	end
+	if gsec.failover_backup_nodes then
+		for sid in pairs(selected) do
+			if list_contains_id(gsec.failover_backup_nodes, sid) then
+				add_role(sid, i18n.translate("Smart Optimal Backup Pool"))
+			end
+		end
+	end
+
+	uci_foreach("simple_shunt_rule", function(r)
+		local r_lbl = r.remarks or r[".name"] or ""
+		if selected[r.node] then
+			add_role(r.node, i18n.translate("Shunt Channel") .. " [" .. r_lbl .. "]")
+		end
+		if selected[r.proxy_tag] then
+			add_role(r.proxy_tag, i18n.translate("Shunt Preproxy") .. " [" .. r_lbl .. "]")
+		end
+		if r.fallback_nodes then
+			for sid in pairs(selected) do
+				if list_contains_id(r.fallback_nodes, sid) then
+					add_role(sid, i18n.translate("Shunt Fallback") .. " [" .. r_lbl .. "]")
+				end
+			end
+		end
+	end)
+
+	uci_foreach("subscribe_list", function(t)
+		local s_lbl = t.remark or t[".name"] or ""
+		if t.chain_proxy == "1" and selected[t.preproxy_node] then
+			add_role(t.preproxy_node, i18n.translate("Subscription Preproxy") .. " [" .. s_lbl .. "]")
+		elseif t.chain_proxy == "2" and selected[t.to_node] then
+			add_role(t.to_node, i18n.translate("Subscription Landing") .. " [" .. s_lbl .. "]")
+		end
+	end)
+
+	uci_foreach("socks", function(t)
+		local p_lbl = t.port or t[".name"] or ""
+		if selected[t.node] then
+			add_role(t.node, "Socks [:" .. p_lbl .. "]")
+		end
+		if t.autoswitch_backup_node then
+			for sid in pairs(selected) do
+				if list_contains_id(t.autoswitch_backup_node, sid) then
+					add_role(sid, "Socks Failover [:" .. p_lbl .. "]")
+				end
+			end
+		end
+	end)
+
+	local out = {}
+	for _, nid in ipairs(order_ids) do
+		if remark_by_id[nid] then
+			out[#out + 1] = {
+				id = nid,
+				remark = remark_by_id[nid],
+				roles = roles_by_id[nid],
+			}
+		end
+	end
+	return out
+end
+
 local function delete_select_nodes()
 	local ids = http.formvalue("ids") or ""
 	local redirect = http.formvalue("redirect")
+	local force = (http.formvalue("force") == "1")
 	local selected = {}
 	for id in ids:gmatch("[^,]+") do
 		if id ~= "" then
 			selected[id] = true
 		end
 	end
+	if redirect ~= "1" and not force then
+		local ref_items = scan_selected_node_refs(selected)
+		if #ref_items > 0 then
+			http_write_json({
+				ok = true,
+				need_confirm = true,
+				ref_items = ref_items,
+			})
+			return
+		end
+	end
 	local deleted_cnt = purge_nodes_and_cleanup_refs(selected)
 	if deleted_cnt == 0 then
 		if redirect == "1" then
 			http.redirect(api.url("node_list"))
+		else
+			http_write_json({ ok = true, deleted = 0 })
 		end
 		return
 	end
@@ -360,6 +509,7 @@ local function delete_select_nodes()
 		http.redirect(api.url("node_list"))
 	else
 		uci_save(true, true)
+		http_write_json({ ok = true, deleted = deleted_cnt })
 	end
 end
 
@@ -1002,11 +1152,13 @@ local function node_overview_data()
 	local proto_counts = {}
 	local total_normal = 0
 	local total_tested_ok = 0
+	local total_fav_nodes = 0
 
 	uci_foreach("nodes", function(nd)
 		local proto = nd.protocol or ""
 		if api.has_valid_node_endpoint(nd) then
 			total_normal = total_normal + 1
+			if nd.is_fav == "1" then total_fav_nodes = total_fav_nodes + 1 end
 			local grp = (nd.group and nd.group ~= "") and nd.group:lower() or "default"
 			local gs = group_stats[grp]
 			if not gs then
@@ -1129,6 +1281,7 @@ local function node_overview_data()
 	http_write_json({
 		ok = true,
 		total_nodes = total_normal,
+		fav_count = total_fav_nodes,
 		tested_ok = total_tested_ok,
 		subscriptions = subs,
 		pools = pools,
@@ -1173,9 +1326,18 @@ local function preview_node_outbound()
 
 	local ok, res = pcall(function()
 		if core_type == "Hysteria2" then
-			local util_hy2 = require "luci.kwall.util_hysteria2"
-			return util_hy2.gen_config_from_node(node_tbl, { local_socks_address = "127.0.0.1", local_socks_port = "1080" })
-		else
+			node_tbl.type = "sing-box"
+			node_tbl.protocol = "hysteria2"
+			node_tbl.tls = "1"
+			core_type = "sing-box"
+		elseif core_type == "Naiveproxy" then
+			node_tbl.type = "sing-box"
+			if node_tbl.protocol == "quic" then node_tbl.naive_quic = "1" end
+			node_tbl.protocol = "naive"
+			node_tbl.tls = "1"
+			core_type = "sing-box"
+		end
+		do
 			local util_sb = require "luci.kwall.util_sing-box"
 			local preview_tag = (node_tbl.remarks and node_tbl.remarks ~= "") and node_tbl.remarks or (node_tbl[".name"] or "preview")
 			local ob = util_sb.gen_outbound(nil, node_tbl, preview_tag, { raw_tag = true }, true)
@@ -1220,7 +1382,7 @@ local DUP_IGNORE_KEYS = {
 	[".name"] = true, [".type"] = true, [".index"] = true, [".anonymous"] = true,
 	remarks = true, group = true, add_mode = true, add_from = true,
 	ping = true, tcping = true, urltest = true,
-	user_edited = true, sub_orig = true,
+	user_edited = true, sub_orig = true, is_fav = true,
 }
 
 local function calc_node_conn_fingerprint(n)
@@ -1390,6 +1552,9 @@ local function delete_dup_nodes()
 	for _, s in ipairs(sets) do
 		for _, d in ipairs(s.drop) do
 			remap[d.id] = s.keep.id
+			if uci_get(d.id, "is_fav") == "1" and uci_get(s.keep.id, "is_fav") ~= "1" then
+				uci_set(s.keep.id, "is_fav", "1")
+			end
 		end
 	end
 
@@ -1702,6 +1867,13 @@ local function test_chain_proxy()
 	if core_type == "Hysteria2" then
 		node_tbl.type = "sing-box"
 		node_tbl.protocol = "hysteria2"
+		node_tbl.tls = "1"
+		core_type = "sing-box"
+	elseif core_type == "Naiveproxy" then
+		node_tbl.type = "sing-box"
+		if node_tbl.protocol == "quic" then node_tbl.naive_quic = "1" end
+		node_tbl.protocol = "naive"
+		node_tbl.tls = "1"
 		core_type = "sing-box"
 	elseif core_type == "Socks" then
 		node_tbl.type = "sing-box"
@@ -1709,7 +1881,7 @@ local function test_chain_proxy()
 		core_type = "sing-box"
 	end
 	if core_type ~= "sing-box" then
-		http_write_json({ ok = false, message = i18n.translate("Pre-save live testing currently supports Sing-Box, Hysteria2, and Socks nodes.") })
+		http_write_json({ ok = false, message = i18n.translate("Pre-save live testing currently supports Sing-Box and Socks nodes.") })
 		return
 	end
 
@@ -2568,11 +2740,64 @@ local function verify_node_region(test_opts)
 	})
 end
 
+local function toggle_node_fav()
+	local raw_ids = api.trim(http.formvalue("ids") or http.formvalue("id") or "")
+	local req_fav = http.formvalue("fav")
+	if raw_ids == "" then
+		http_write_json({ ok = false, message = i18n.translate("Invalid node ID.") })
+		return
+	end
+	local changed = {}
+	local touched = false
+	for nid in raw_ids:gmatch("[^,%s]+") do
+		if nid:match("^[%w_%-]+$") then
+			local nsec = uci_get(nid)
+			if nsec and nsec[".type"] == "nodes" and not tostring(nsec.protocol or ""):find("^_") then
+				local cur = (nsec.is_fav == "1")
+				local target
+				if req_fav == "1" then
+					target = true
+				elseif req_fav == "0" then
+					target = false
+				else
+					target = not cur
+				end
+				if target ~= cur then
+					if target then
+						uci_set(nid, "is_fav", "1")
+					else
+						uci_del(nid, "is_fav")
+					end
+					touched = true
+				end
+				changed[nid] = target and "1" or "0"
+			end
+		end
+	end
+	local uci_cnt = 0
+	if touched then
+		uci_cnt = persist_uci_without_procd_reload() or 0
+	end
+	local fav_count = 0
+	uci_foreach("nodes", function(nd)
+		if nd.is_fav == "1" and not tostring(nd.protocol or ""):find("^_") then
+			fav_count = fav_count + 1
+		end
+	end)
+	http_write_json({
+		ok = true,
+		changed = changed,
+		fav_count = fav_count,
+		uci_changes_count = uci_cnt,
+	})
+end
+
 M.gen_client_config = gen_client_config
 M.add_node = add_node
 M.set_node = set_node
 M.copy_node = copy_node
 M.clear_all_nodes = clear_all_nodes
+M._scan_selected_node_refs = scan_selected_node_refs
 M.delete_select_nodes = delete_select_nodes
 M.get_node = get_node
 M.reassign_group = reassign_group
@@ -2598,5 +2823,6 @@ M.delete_subscribe_quick = delete_subscribe_quick
 M.save_node_quick = save_node_quick
 M.reset_node_overrides = reset_node_overrides
 M.verify_node_region = verify_node_region
+M.toggle_node_fav = toggle_node_fav
 
 return M

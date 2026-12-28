@@ -169,6 +169,38 @@ if not is_returnhome then
 	o.rmempty = false
 end
 
+if not is_returnhome then
+	o = add_option(Flag, "_spl_disable_proxy_quic", translate("Disable Proxy QUIC (UDP 443)"),
+		translate("Block UDP 443 on proxied channels so YouTube, Chrome, and overseas sites fall back to TCP/TLS seamlessly, avoiding evening ISP UDP QoS throttling while keeping domestic direct HTTP/3 untouched."))
+	o.default = "1"
+	o.forcewrite = true
+	o.rmempty = false
+	local function resolve_fwd_sec()
+		local fid = "@global_forwarding[0]"
+		m:foreach("global_forwarding", function(s0)
+			if s0[".name"] then fid = s0[".name"]; return false end
+		end)
+		return fid
+	end
+	o.cfgvalue = function(self)
+		local fid = resolve_fwd_sec()
+		local v = m:get(fid, "udp_proxy_drop_ports")
+		if v == nil then return "1" end
+		return (v ~= "disable" and v ~= "" and v ~= "0") and "1" or "0"
+	end
+	o.write = function(self, section, value)
+		local fid = resolve_fwd_sec()
+		local cur = m:get(fid, "udp_proxy_drop_ports")
+		local on = (tostring(value or "0") == "1")
+		local next_val = on and ((cur and cur ~= "disable" and cur ~= "" and cur ~= "0") and cur or "443") or "disable"
+		if cur ~= next_val then
+			self.map.changed = true
+			m:set(fid, "udp_proxy_drop_ports", next_val)
+		end
+	end
+	o.remove = function() end
+end
+
 if has_singbox then
 	add_params_divider("_div_spl_rs", translate("Rule Set Settings"), translate("Remote rule-set mirror source and auto-refresh interval"), false)
 

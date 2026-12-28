@@ -124,20 +124,38 @@
 		return false;
 	}
 
+	var _PW_SHARE_BOOL_KEYS = {
+		tcp_fast_open: 1,
+		plugin_enabled: 1,
+		use_xhttp_extra: 1,
+		tls: 1,
+		reality: 1,
+		tls_allowInsecure: 1,
+		uot: 1,
+		use_finalmask: 1,
+		shadowtls: 1,
+		shadowtls_utls: 1,
+		naive_quic: 1,
+		snell_reuse: 1,
+		wireguard_amnezia: 1,
+		utls: 1,
+		ech: 1,
+		tls_disable_sni: 1,
+		warp_amnezia: 1,
+		fast_open: 1,
+		use_mldsa65Verify: 1
+	};
+
 	function buildUrl(btn, urlname, sid) {
 		var opt = {
-			base: "cbid." + (_lsmCfg().config || "kwall"),
-			get: function (opt) {
-				var id = this.base + "." + opt;
-				var obj = document.getElementsByName(id)[0] || document.getElementsByClassName(id)[0] || document.getElementById(id)
-				if (obj) {
-					return obj;
-				} else {
-					return null;
-				}
+			base: "cbid." + urlname + "." + sid,
+			get: function (optName) {
+				var id = this.base + "." + optName;
+				var obj = document.getElementsByName(id)[0] || document.getElementsByClassName(id)[0] || document.getElementById(id);
+				return obj || null;
 			},
-			getlist: function (opt) {
-				var id = this.base + "." + opt;
+			getlist: function (optName) {
+				var id = this.base + "." + optName;
 				var objs = document.getElementsByName(id);
 				if (!objs || !objs.length) {
 					objs = document.getElementsByClassName(id);
@@ -177,9 +195,85 @@
 				}
 				return "";
 			}
+		};
+		return _buildUrlWithOpt(opt, false);
+	}
+
+	window.pwBuildShareUrlFromNode = function (nodeObj) {
+		if (!nodeObj || typeof nodeObj !== "object" || !nodeObj.type) return "";
+		var rawProto = String(nodeObj.protocol || "");
+		if (rawProto.charAt(0) === "_" || String(nodeObj.hysteria2_realms || "") === "1") return "";
+		var pfx = "";
+		if (nodeObj.type === "Hysteria2") pfx = "hysteria2_";
+		else if (nodeObj.type === "sing-box") pfx = "singbox_";
+		else if (nodeObj.type === "Socks") pfx = "socks_";
+		else if (nodeObj.type === "Naiveproxy") pfx = "naive_";
+
+		function stripPfx(k) {
+			if (pfx && k.indexOf(pfx) === 0) return k.slice(pfx.length);
+			return k;
 		}
-		opt.base = "cbid." + urlname + "." + sid;
-		var v_type = opt.get("type").value;
+		function resolveRaw(k) {
+			if (Object.prototype.hasOwnProperty.call(nodeObj, k) && nodeObj[k] != null) return nodeObj[k];
+			var sk = stripPfx(k);
+			if (Object.prototype.hasOwnProperty.call(nodeObj, sk) && nodeObj[sk] != null) return nodeObj[sk];
+			if (sk === "ss_method" && nodeObj.method != null) return nodeObj.method;
+			if (sk === "transport" && nodeObj.type === "sing-box") return "tcp";
+			if (sk === "masque_network" && rawProto === "masque" && nodeObj.masque_private_key == null && nodeObj.masque_network == null) return undefined;
+			return undefined;
+		}
+
+		var dataOpt = {
+			get: function (k) {
+				var sk = stripPfx(k);
+				var raw = resolveRaw(k);
+				if (_PW_SHARE_BOOL_KEYS[sk]) {
+					var on = (raw === "1" || raw === true || raw === 1);
+					return { type: "checkbox", checked: on, value: on ? "1" : "0", _present: raw !== undefined && raw !== "" };
+				}
+				if (sk === "masque_network" && raw === undefined) return null;
+				var valStr = "";
+				if (Array.isArray(raw)) valStr = raw.join(",");
+				else if (raw !== undefined && raw !== null) valStr = String(raw);
+				return { type: "text", value: valStr, checked: (valStr === "1") };
+			},
+			getlist: function (k) {
+				var raw = resolveRaw(k);
+				if (Array.isArray(raw)) return raw.map(function (x) { return String(x == null ? "" : x); });
+				if (typeof raw === "string" && raw.trim() !== "") return raw.split(/[\s,]+/).filter(Boolean);
+				return [];
+			},
+			rawTransportQuery: function (prefix) {
+				var host = this.getlist(prefix + "tcp_guise_http_host").join(",");
+				var path = this.getlist(prefix + "tcp_guise_http_path").join(",");
+				return this.query("headerType", prefix + "tcp_guise")
+					+ (host ? "&host=" + encodeURIComponent(host) : "")
+					+ (path ? "&path=" + encodeURIComponent(path) : "");
+			},
+			query: function (param, src, default_value) {
+				var obj = this.get(src);
+				if (!obj) return "";
+				var ret = "&" + param + "=";
+				if (obj.type === "checkbox") {
+					if (!obj._present && !obj.checked) return "";
+					return ret + (obj.checked === true ? "1" : "0");
+				}
+				var result = encodeURIComponent(obj.value);
+				if (result == null || result.trim() === "") {
+					return default_value ? (ret + default_value) : "";
+				}
+				return ret + result;
+			}
+		};
+		try {
+			return _buildUrlWithOpt(dataOpt, true) || "";
+		} catch (e) {
+			return "";
+		}
+	};
+
+	function _buildUrlWithOpt(opt, silentMode) {
+		var v_type = opt.get("type") ? opt.get("type").value : "";
 		var v_alias = opt.get("remarks");
 
 		var dom_prefix = null
@@ -884,7 +978,7 @@
 		if (url) {
 			url = protocol.toLowerCase() + "://" + url;
 			return url;
-		} else {
+		} else if (!silentMode) {
 			alert(_lsmI18n("unsupported_scheme") + " " + v_type);
 		}
 		return false;
@@ -1714,37 +1808,22 @@
 					}
 				}
 			}
-			if ((hysteria2_type == "sing-box" && has_singbox) || (!has_hysteria2 && has_singbox)) {
-				opt.set('type', "sing-box");
-				dom_prefix = "singbox_";
-				opt.set(dom_prefix + 'protocol', "hysteria2");
-				opt.set(dom_prefix + 'hysteria2_auth_password', decodeURIComponent(password));
-				if (queryParam["obfs-password"] || queryParam["obfs_password"]) {
-					opt.set(dom_prefix + 'hysteria2_obfs_type', queryParam.obfs || "salamander");
-					opt.set(dom_prefix + 'hysteria2_obfs_password', queryParam["obfs-password"] || queryParam["obfs_password"]);
-				}
-				if (queryParam.obfs === "gecko") {
-					opt.set(dom_prefix + 'hysteria2_obfs_MinPacketSize', queryParam.minPacketSize || "512");
-					opt.set(dom_prefix + 'hysteria2_obfs_MaxPacketSize', queryParam.maxPacketSize || "1200");
-				}
-				opt.set(dom_prefix + 'hysteria2_hop', queryParam.mport || "");
-				opt.set(dom_prefix + 'use_finalmask', !!queryParam.fm);
-				opt.set(dom_prefix + 'finalmask', queryParam.fm || "");
-			} else if (has_hysteria2) {
-				opt.set('type', "Hysteria2");
-				dom_prefix = "hysteria2_"
-				opt.set(dom_prefix + 'auth_password', decodeURIComponent(password));
-				if (queryParam["obfs-password"] || queryParam["obfs_password"]) {
-					opt.set(dom_prefix + 'obfs_type', queryParam.obfs || "salamander");
-					opt.set(dom_prefix + 'obfs_password', queryParam["obfs-password"] || queryParam["obfs_password"]);
-				}
-				if (queryParam.obfs === "gecko") {
-					opt.set(dom_prefix + 'obfs_MinPacketSize', queryParam.minPacketSize || "512");
-					opt.set(dom_prefix + 'obfs_MaxPacketSize', queryParam.maxPacketSize || "1200");
-				}
-				opt.set(dom_prefix + 'hop', queryParam.mport || "");
-				if (queryParam.pcs || queryParam.pinSHA256) queryParam.allowinsecure = '0';
+			dom_prefix = "singbox_";
+			opt.set('type', "sing-box");
+			opt.set(dom_prefix + 'protocol', "hysteria2");
+			opt.set(dom_prefix + 'hysteria2_auth_password', decodeURIComponent(password));
+			if (queryParam["obfs-password"] || queryParam["obfs_password"]) {
+				opt.set(dom_prefix + 'hysteria2_obfs_type', queryParam.obfs || "salamander");
+				opt.set(dom_prefix + 'hysteria2_obfs_password', queryParam["obfs-password"] || queryParam["obfs_password"]);
 			}
+			if (queryParam.obfs === "gecko") {
+				opt.set(dom_prefix + 'hysteria2_obfs_MinPacketSize', queryParam.minPacketSize || "512");
+				opt.set(dom_prefix + 'hysteria2_obfs_MaxPacketSize', queryParam.maxPacketSize || "1200");
+			}
+			opt.set(dom_prefix + 'hysteria2_hop', queryParam.mport || "");
+			opt.set(dom_prefix + 'use_finalmask', !!queryParam.fm);
+			opt.set(dom_prefix + 'finalmask', queryParam.fm || "");
+			if (queryParam.pcs || queryParam.pinSHA256) queryParam.allowinsecure = '0';
 			opt.set(dom_prefix + 'address', unbracketIP(m.hostname));
 			opt.set(dom_prefix + 'port', m.port || "443");
 			opt.set(dom_prefix + 'tls_serverName', queryParam.sni || "");
@@ -1871,10 +1950,8 @@
 			}
 		}
 		if (link_type === "naive+https" || link_type === "naive+quic") {
-			if (has_singbox) {
-				dom_prefix = "singbox_";
-				opt.set('type', "sing-box");
-			}
+			dom_prefix = "singbox_";
+			opt.set('type', "sing-box");
 			opt.set(dom_prefix + 'protocol', "naive");
 			var _parsedUrl = new URL("https://" + link_split[1]);
 			var username = _parsedUrl.username;

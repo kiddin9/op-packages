@@ -191,39 +191,6 @@ local function server_clear_log()
 	luci.sys.call("echo '' > /tmp/log/kwall_server.log")
 end
 
-local function com_check(comname)
-	local json = api.to_check("",comname)
-	http_write_json(json)
-end
-
-local function com_update(comname)
-	local json = nil
-	local task = http.formvalue("task")
-	if task == "start_bg" then
-		json = api.start_bg_com_update(comname, {
-			force = http.formvalue("force"),
-			url = http.formvalue("url"),
-			size = http.formvalue("size"),
-			total_size = http.formvalue("total_size"),
-			subfix = http.formvalue("subfix"),
-		})
-	elseif task == "bg_status" then
-		json = api.get_bg_com_update_status(comname)
-	elseif task == "pkg_upgrade" then
-		json = api.to_pkg_update(comname, http.formvalue("force"))
-	elseif task == "progress" then
-		json = api.to_download_progress(comname, http.formvalue("id"), http.formvalue("total_size"))
-	elseif task == "extract" then
-		json = api.to_extract(comname, http.formvalue("file"), http.formvalue("subfix"))
-	elseif task == "move" then
-		json = api.to_move(comname, http.formvalue("file"))
-	else
-		json = api.to_download(comname, http.formvalue("url"), http.formvalue("size"), http.formvalue("id"))
-	end
-
-	http_write_json(json)
-end
-
 local function com_version(comname)
 	local version = api.get_app_version(comname)
 	http_write_json_ok(version)
@@ -894,6 +861,9 @@ local function restore_backup()
 				end
 			end
 			apply_extracted_backup(temp_dir, mods_str, node_mode)
+			if api.migrate_legacy_configs then
+				pcall(api.migrate_legacy_configs)
+			end
 			result = { status = "success", message = "Upload completed" }
 		else
 			api.log(" * KWall 备份文件解压失败，请重试！")
@@ -1887,8 +1857,6 @@ M.server_status = server_status
 M.server_log = server_log
 M.server_get_log = server_get_log
 M.server_clear_log = server_clear_log
-M.com_check = com_check
-M.com_update = com_update
 M.com_version = com_version
 M.create_backup = create_backup
 M.inspect_backup = inspect_backup

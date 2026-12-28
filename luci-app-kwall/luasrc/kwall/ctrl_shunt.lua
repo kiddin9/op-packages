@@ -1856,24 +1856,6 @@ local function quick_pin_rule()
 
 	if is_shunt or policy:find("^rule:") then
 		local field = is_ip and "ip_cidrs" or "domains"
-		for _, prid in ipairs({ "spl_pin_direct", "spl_pin_proxy", "spl_pin_block" }) do
-			if uci_get(prid) then
-				local cur = simple_util.to_array(uci_get(prid, field))
-				local kept, changed = {}, false
-				for _, item in ipairs(cur) do
-					local ilow = item:lower()
-					if ilow == pin_entry:lower() or ilow == clean_v:lower() or ilow == ("full:" .. clean_v:lower()) then
-						changed = true
-					else
-						kept[#kept + 1] = item
-					end
-				end
-				if changed then
-					if #kept > 0 then uci_set(prid, field, kept) else uci_del(prid, field) end
-				end
-			end
-		end
-
 		local target_rid, target_rmk
 		if policy:find("^rule:") then
 			target_rid = policy:sub(6)
@@ -1883,24 +1865,60 @@ local function quick_pin_rule()
 				return
 			end
 			target_rmk = rsec.remarks or target_rid
+		elseif policy == "direct" then
+			target_rid = "spl_pin_direct"
+			target_rmk = i18n.translate("Pinned Direct")
+		elseif policy == "block" then
+			target_rid = "spl_pin_block"
+			target_rmk = i18n.translate("Pinned Block")
+		else
+			target_rid = "spl_pin_proxy"
+			target_rmk = i18n.translate("Pinned Proxy")
 		end
+
+		-- Scrub exact custom domain/IP duplicates across all other simple_shunt_rule channels (never touches geosite:/geoip:/regexp:/keyword:)
+		local scrub_ids = {}
+		uci_foreach("simple_shunt_rule", function(r)
+			local rid = r[".name"] or ""
+			if rid ~= "" and rid ~= target_rid and not rid:find("^spl_dev_") then
+				scrub_ids[#scrub_ids + 1] = { id = rid, rmk = r.remarks or rid }
+			end
+		end)
+		local migrated_from = {}
+		local pin_low = pin_entry:lower()
+		local clean_low = clean_v:lower()
+		local full_low = "full:" .. clean_low
+		local domain_low = "domain:" .. clean_low
+		for si = 1, #scrub_ids do
+			local prid = scrub_ids[si].id
+			local cur = simple_util.to_array(uci_get(prid, field))
+			if #cur > 0 then
+				local kept, changed = {}, false
+				for ci = 1, #cur do
+					local item = cur[ci]
+					local ilow = api.trim(tostring(item or "")):lower()
+					if ilow == pin_low or ilow == clean_low or ilow == full_low or (not is_ip and ilow == domain_low) then
+						changed = true
+					else
+						kept[#kept + 1] = item
+					end
+				end
+				if changed then
+					migrated_from[#migrated_from + 1] = scrub_ids[si].rmk
+					if #kept > 0 then uci_set(prid, field, kept) else uci_del(prid, field) end
+				end
+			end
+		end
+
 		local created_pin = false
 		local pin_anchor_idx = nil
-		if policy:find("^rule:") then
-			-- target_rid & target_rmk already resolved above
-		else
+		if not policy:find("^rule:") then
 			local p_node = "_default"
 			if policy == "direct" then
-				target_rid = "spl_pin_direct"
-				target_rmk = i18n.translate("Pinned Direct")
 				p_node = "_direct"
 			elseif policy == "block" then
-				target_rid = "spl_pin_block"
-				target_rmk = i18n.translate("Pinned Block")
 				p_node = "_blackhole"
 			else
-				target_rid = "spl_pin_proxy"
-				target_rmk = i18n.translate("Pinned Proxy")
 				p_node = policy:find("^node:") and policy:sub(6) or "_default"
 			end
 			if not uci_get(target_rid) then
@@ -1920,14 +1938,26 @@ local function quick_pin_rule()
 		end
 
 		local arr = simple_util.to_array(uci_get(target_rid, field))
-		local exists = false
-		for _, x in ipairs(arr) do
-			if x:lower() == pin_entry:lower() then exists = true; break end
+		local kept_target = {}
+		local exists_exact = false
+		for ti = 1, #arr do
+			local x = arr[ti]
+			local xlow = api.trim(tostring(x or "")):lower()
+			if xlow == pin_low then
+				if not exists_exact then
+					exists_exact = true
+					kept_target[#kept_target + 1] = pin_entry
+				end
+			elseif xlow == clean_low or xlow == full_low or (not is_ip and xlow == domain_low) then
+				-- Replace opposite match_mode (e.g. suffix vs full:) cleanly inside target channel
+			else
+				kept_target[#kept_target + 1] = x
+			end
 		end
-		if not exists then
-			arr[#arr + 1] = pin_entry
-			uci_set(target_rid, field, arr)
+		if not exists_exact then
+			kept_target[#kept_target + 1] = pin_entry
 		end
+		uci_set(target_rid, field, kept_target)
 		local rem_changes = persist_uci_without_procd_reload()
 		if created_pin and pin_anchor_idx then
 			api.sh_uci_reorder(c_config, target_rid, pin_anchor_idx, true)
@@ -1935,7 +1965,11 @@ local function quick_pin_rule()
 		end
 		local reload_mode = api.classify_pending_reload_mode(uci)
 		local rel = trigger_background_service_reload()
-		http_write_json({ ok = true, undo_token = undo_token, reloaded = rel, reload_mode = rel and reload_mode or "saved", uci_changes_count = rem_changes, summary = pin_entry .. " → " .. target_rmk })
+		local sum_txt = pin_entry .. " → " .. target_rmk
+		if #migrated_from > 0 then
+			sum_txt = sum_txt .. string.format(" (%s: %s)", i18n.translate("Migrated from"), table.concat(migrated_from, ", "))
+		end
+		http_write_json({ ok = true, undo_token = undo_token, reloaded = rel, reload_mode = rel and reload_mode or "saved", uci_changes_count = rem_changes, migrated_from = migrated_from, summary = sum_txt })
 		return
 	end
 

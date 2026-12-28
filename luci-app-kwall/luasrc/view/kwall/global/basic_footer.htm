@@ -129,7 +129,9 @@ local simple_json = self.simple_map_json or "{}"
 			}
 			const fakeOn = !isSimple && (getCbiFieldValue("remote_fakedns") === "1");
 			const rLabel = (rProto === "HTTP3" ? "DoH3" : rProto) + (rHost ? (" (" + rHost + ")") : "") + (fakeOn ? " + FakeDNS" : "");
-			return "TCP: " + tcpP + " · UDP: " + udpP + " · <%:Remote DNS%>: " + rLabel + " · <%:Direct DNS%>: " + dText;
+			const quicDrop = !isRh && (getCbiFieldValue("_basic_disable_proxy_quic") !== "0");
+			const quicTxt = !isRh ? (" · <%:Proxy QUIC%>: " + (quicDrop ? "<%:TCP Fallback%>" : "<%:Allowed%>")) : "";
+			return "TCP: " + tcpP + " · UDP: " + udpP + quicTxt + " · <%:Remote DNS%>: " + rLabel + " · <%:Direct DNS%>: " + dText;
 		}
 
 		function getUnderlayRows() {

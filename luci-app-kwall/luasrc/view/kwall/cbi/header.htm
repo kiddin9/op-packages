@@ -1,7 +1,7 @@
 <%
 local map = self.map
 local api = map.api
-local _pw_ver = pcdata(api.get_version()) .. ".r44"
+local _pw_ver = pcdata(api.get_version()) .. ".r50"
 local _shunt_parent = api.finded_com("sing-box") and "simple_shunt" or "rule"
 local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 -%>
@@ -13,6 +13,14 @@ local _srv_parent = api.is_server_menu_visible() and "server" or "other"
 
 <script type="text/javascript">
 	//<![CDATA[
+	window.KW_GSEARCH_I18N = {
+		btn: "<%:Search Settings%>",
+		btn_tip: "<%:Quickly search & jump to any KWall setting (Ctrl+K or /)%>",
+		title: "<%:Global Settings Quick Jump%>",
+		placeholder: "<%:Search any feature or keyword (e.g. FakeDNS, TUN, QUIC, Side-Router, AdGuard, Fragment, QR)...%>",
+		nav_hint: "<%:Navigate · Enter to jump & auto-expand · Esc to close%>",
+		empty: "<%:No matching settings found. Try keywords like DNS, TUN, QUIC, or Shunt.%>"
+	};
 	(function() {
 		var APP = "<%=api.appname%>";
 		var PARENT_TAB_MAP = {

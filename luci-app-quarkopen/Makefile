@@ -6,8 +6,8 @@
 
 include $(TOPDIR)/rules.mk
 
-PKG_VERSION:=1.4.6
-PKG_RELEASE:=2
+PKG_VERSION:=1.4.7
+PKG_RELEASE:=3
 
 LUCI_TITLE:=LuCI support for Quark Drive Mount
 LUCI_PKGARCH:=all

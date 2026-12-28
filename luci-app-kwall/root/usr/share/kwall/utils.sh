@@ -515,6 +515,27 @@ parse_doh() {
 	__host=${__host%]}
 	if [ "$(lua_api "is_ip(\"${__host}\")")" = "true" ]; then
 		__bootstrap=${__host}
+	elif [ -z "${__bootstrap}" ] && [ -n "${__host}" ]; then
+		local __host_lc=$(printf '%s' "${__host}" | tr 'A-Z' 'a-z')
+		case "${__host_lc}" in
+			cloudflare-dns.com|one.one.one.one|mozilla.cloudflare-dns.com|chrome.cloudflare-dns.com) __bootstrap="1.1.1.1" ;;
+			security.cloudflare-dns.com) __bootstrap="1.1.1.2" ;;
+			family.cloudflare-dns.com) __bootstrap="1.1.1.3" ;;
+			dns.google|dns.google.com|dns64.dns.google) __bootstrap="8.8.8.8" ;;
+			dns.quad9.net|dns9.quad9.net) __bootstrap="9.9.9.9" ;;
+			dns10.quad9.net) __bootstrap="149.112.112.10" ;;
+			dns11.quad9.net) __bootstrap="9.9.9.11" ;;
+			doh.opendns.com) __bootstrap="146.112.41.2" ;;
+			dns.opendns.com) __bootstrap="208.67.222.222" ;;
+			dns.adguard-dns.com|dns.adguard.com) __bootstrap="94.140.14.14" ;;
+			unfiltered.adguard-dns.com) __bootstrap="94.140.14.140" ;;
+			family.adguard-dns.com) __bootstrap="94.140.14.15" ;;
+			freedns.controld.com|p0.freedns.controld.com|p1.freedns.controld.com|p2.freedns.controld.com|p3.freedns.controld.com) __bootstrap="76.76.2.11" ;;
+			dns.mullvad.net) __bootstrap="194.242.2.2" ;;
+			dns.alidns.com) __bootstrap="223.5.5.5" ;;
+			doh.pub|dot.pub) __bootstrap="1.12.12.12" ;;
+			doh.360.cn|dot.360.cn) __bootstrap="101.226.4.6" ;;
+		esac
 	fi
 	__bootstrap=${__bootstrap#[}
 	__bootstrap=${__bootstrap%]}

@@ -691,7 +691,7 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 		}
 
 		const count = Number(res.backup_count || 0);
-		poolSummary.textContent = count + " <%:candidate nodes%>" + (res.mode_label ? " · " + res.mode_label : "");
+		poolSummary.textContent = count + " <%:candidate nodes%>" + (res.mode_label ? " · " + res.mode_label : "") + (res.fav_first ? " · ★ <%:Favorites First%>" : "");
 		btnPreview.style.display = count > 0 ? "" : "none";
 		btnPreview.textContent = previewOpen ? "<%:Hide Pool%>" : "<%:Preview Pool%>";
 
@@ -758,9 +758,11 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 					+ (item.loc_mismatch ? "⚠ " : "") + escHtml(item.loc_cc) + '</span>';
 			}
 
+			const favMark = item.is_fav ? '<span style="color:#f59e0b;flex-shrink:0;" title="<%:Starred Favorite%>">★</span>' : '';
 			const chipCls = "pw-fo-chip" + (isActive ? " is-active" : "");
 			chipHtml += '<span class="' + chipCls + '"' + roStyle + clickAttr + ' title="' + escHtml(item.remark) + '">'
 				+ '<span class="pw-fo-chip-idx">#' + (idx + 1) + '</span>'
+				+ favMark
 				+ '<span>' + escHtml(item.remark) + '</span>'
 				+ locBadge
 				+ rttBadge
@@ -818,6 +820,7 @@ html[data-pw-dark="1"] .pw-fo-sc-num.tier-bad  { color: #f87171; }
 			tblRows += '<tr' + trCls + roStyle + clickAttr + ' title="' + escHtml(item.remark) + '">'
 				+ '<td style="opacity:0.65;">#' + (idx + 1) + '</td>'
 				+ '<td class="col-nm"><div style="display:flex;align-items:center;gap:6px;min-width:0;">'
+					+ favMark
 					+ '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">' + escHtml(item.remark) + '</span>'
 					+ (locBadge ? '<span style="flex-shrink:0;display:inline-flex;">' + locBadge + '</span>' : '')
 					+ (isActive ? '<span class="pw-fo-rtt is-fast" style="flex-shrink:0;"><%:Current%></span>' : '')

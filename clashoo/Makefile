@@ -6,13 +6,13 @@ PKG_UPSTREAM_TAG:=v$(PKG_UPSTREAM_VERSION)
 PKG_SHORT_SHA:=d3dadab
 
 PKG_VERSION:=2026.12.27.$(PKG_UPSTREAM_VERSION)
-PKG_RELEASE:=56
+PKG_RELEASE:=57
 
 PKG_SOURCE:=$(PKG_NAME)-stable-$(PKG_UPSTREAM_TAG)-$(PKG_SHORT_SHA).tar.gz
 PKG_SOURCE_SUBDIR:=$(PKG_NAME)-stable-$(PKG_UPSTREAM_TAG)-$(PKG_SHORT_SHA)
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_SOURCE_SUBDIR)
 PKG_SOURCE_URL:=https://github.com/kenzok8/openwrt-clashoo/releases/download/mihomo-src
-PKG_SOURCE_VERSION:=3876a82ceee4703e4d57eba68717fd41df46af9c
+PKG_SOURCE_VERSION:=791cb3b11944c37654b6d658f9ed855492f6ec17
 PKG_HASH:=skip
 PKG_BUILD_VERSION:=$(PKG_UPSTREAM_TAG)
 
@@ -61,6 +61,7 @@ define Package/clashoo/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/chain-pre/input
 	$(INSTALL_DIR) $(1)/usr/share/nftables.d/chain-pre/forward
+	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
 	$(INSTALL_DIR) $(1)/etc/clashoo
 	$(INSTALL_DIR) $(1)/etc/clashoo/provider
 	$(INSTALL_DIR) $(1)/etc/clashoo/proxyprovider
@@ -76,6 +77,7 @@ define Package/clashoo/install
 	$(INSTALL_CONF) $(CURDIR)/files/etc/config/clashoo $(1)/etc/config/clashoo
 	ln -sf /var/run/clash/fw4_tun_input.nft $(1)/usr/share/nftables.d/chain-pre/input/99-clashoo-tun.nft
 	ln -sf /var/run/clash/fw4_tun_forward.nft $(1)/usr/share/nftables.d/chain-pre/forward/99-clashoo-tun.nft
+	ln -sf /var/run/clash/fw4_syn_flood.nft $(1)/usr/share/nftables.d/ruleset-post/99-clashoo-syn.nft
 	$(INSTALL_DATA) $(CURDIR)/files/etc/config/clashoo $(1)/usr/share/clashoo/clashoo.default
 	$(CP) $(CURDIR)/files/usr/share/clashoo/* $(1)/usr/share/clashoo/
 

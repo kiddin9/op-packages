@@ -409,3 +409,54 @@ html[data-argon-mode="dark"] .mv-order-chip.is-primary .mv-order-idx {
 	opacity: 1;
 	color: #dc2626;
 }
+
+/* Starred Favorites, Recently Used Virtual Groups & Inline Star Toggle */
+.cbi-listvalue-panel li[data-key] .lv-item-main {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+}
+.pw-np-star-btn {
+	appearance: none;
+	-webkit-appearance: none;
+	border: none !important;
+	background: transparent !important;
+	box-shadow: none !important;
+	padding: 2px !important;
+	margin: 0 !important;
+	width: 20px;
+	height: 20px;
+	border-radius: 4px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	color: inherit;
+	opacity: 0.32;
+	flex-shrink: 0;
+	transition: opacity 0.14s ease, transform 0.14s ease, color 0.14s ease;
+}
+.pw-np-star-btn:hover {
+	opacity: 0.88;
+	transform: scale(1.1);
+}
+.pw-np-star-btn.is-fav {
+	opacity: 1;
+	color: #f59e0b !important;
+}
+html[data-darkmode="true"] .pw-np-star-btn.is-fav,
+html[data-pw-dark="1"] .pw-np-star-btn.is-fav {
+	color: #fbbf24 !important;
+}
+.cbi-listvalue-panel li[data-key].is-selected .pw-np-star-btn.is-fav {
+	color: #fde047 !important;
+}
+.lv-group.is-virtual-fav > .lv-group-title {
+	border-left: 3px solid #f59e0b;
+}
+.lv-group.is-virtual-recent > .lv-group-title {
+	border-left: 3px solid #3b82f6;
+}

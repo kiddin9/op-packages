@@ -55,8 +55,9 @@ if singbox_tags:find("with_wireguard") then
 		o:value("warp", "Cloudflare WARP")
 	end
 end
-if singbox_tags:find("with_quic") then
-	o:value("hysteria", "Hysteria")
+local is_legacy_hy1 = (s1.val and s1.val["protocol"] == "hysteria")
+if singbox_tags:find("with_quic") and is_legacy_hy1 then
+	o:value("hysteria", "Hysteria (v1 Legacy)")
 end
 o:value("vless", "VLESS")
 if singbox_tags:find("with_quic") then
@@ -454,10 +455,12 @@ o:depends({ protocol = "socks" })
 o:depends({ protocol = "shadowsocks" })
 o:depends({ protocol = "naive" })
 
-o = s:option(Value, "alter_id", "Alter ID")
-o.datatype = "uinteger"
-o.default = "0"
-o:depends({ protocol = "vmess" })
+if tonumber((s1.val and s1.val["alter_id"]) or 0) > 0 then
+	o = s:option(Value, "alter_id", "Alter ID (Legacy)")
+	o.datatype = "uinteger"
+	o.default = "0"
+	o:depends({ protocol = "vmess" })
+end
 
 o = s:option(Flag, "global_padding", "global_padding", translate("Protocol parameter. Will waste traffic randomly if enabled."))
 o.default = "0"
@@ -482,7 +485,7 @@ o:value("", translate("Disable"))
 o:value("xtls-rprx-vision")
 o:depends({ protocol = "vless" })
 
-if singbox_tags:find("with_quic") then
+if singbox_tags:find("with_quic") and is_legacy_hy1 then
 	o = s:option(Value, "hysteria_hop", translate("Port hopping range"))
 	o.description = translate("Format as 1000:2000 or 1000-2000 Multiple groups are separated by commas (,).")
 	o:depends({ protocol = "hysteria" })

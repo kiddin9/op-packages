@@ -17,7 +17,7 @@ valid_route() {
 	case "$route_dns" in 0 | 1) : ;; *) return 1 ;; esac
 	[ "$route_dns" = 1 ] && [ "$route_lan" != 1 ] && return 1
 	if [ "$route_lan" = 1 ]; then
-		valid_ifname "$lan" && [ "$lan" != "$iface" ] && valid_ipv4 "$endpoint" || return 1
+		valid_ifname "$lan" && [ "$lan" != "$iface" ] && valid_endpoint "$endpoint" || return 1
 	fi
 }
 
@@ -130,12 +130,16 @@ prepare)
 			/usr/share/usque/fw.sh off "$token" || true
 			exit 1
 		fi
+		bypass_v4="0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4"
+		if valid_ipv4 "$endpoint"; then
+			bypass_v4="$bypass_v4, $endpoint"
+		fi
 		nft -f - << EOF
 table inet usque {
  comment "managed-by-usque"
  chain prerouting {
   type filter hook prerouting priority mangle; policy accept;
-  iifname "$lan" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, $endpoint } return
+  iifname "$lan" ip daddr { $bypass_v4 } return
   meta nfproto ipv4 iifname "$lan" meta mark set $USQUE_MARK
  }
 }

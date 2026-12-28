@@ -14,7 +14,7 @@ function all(e){return e instanceof Element?[e,...e.children.flatMap(all)]:[];}
 (async()=>{
 for(const state of ['ready','disabled','network_unavailable']){
 for(const count of [0,1,3,4]){
- const d={readiness:state,service_enabled:state!=='disabled',network:{},platform:{entry:'http://example.test:8082/entry',portal:'http://192.0.2.1:33200/EPG/',auth:{status:'authenticated'},verification:{status:'authenticated'}},collection:{status:state==='ready'?'collected':'network_unavailable',live:{count:150},epg:{count:38000}},services:{},last:{phase:'network_unavailable'}};
+ const d={readiness:state,running:state!=='disabled',service_enabled:count===1?state==='disabled':state!=='disabled',network:{},platform:{entry:'http://example.test:8082/entry',portal:'http://192.0.2.1:33200/EPG/',auth:{status:'authenticated'},verification:{status:'authenticated'}},collection:{status:state==='ready'?'collected':'network_unavailable',live:{count:150},epg:{count:38000}},services:{},last:{phase:'network_unavailable'}};
  d.services={items:Object.fromEntries(['m3u','epg','relay','player'].map((k,i)=>[k,{ok:i<count}]))};
  const form={Map:class{section(){return {tab(){},taboption(){return {}}}}render(){return Promise.resolve(E('div'))}}};
  const ui={createHandlerFn:(s,f)=>f,tabs:{initTabGroup(){}},addNotification(){}};
@@ -22,6 +22,7 @@ for(const count of [0,1,3,4]){
  const root=await view.render([]),nodes=all(root),platform=nodes.find(n=>n.attrs.id==='iptvhelper-platform'),overview=nodes.find(n=>n.attrs.id==='iptvhelper-overview');
  const badges=all(platform).filter(n=>(n.attrs.class||'').includes('ip-badge'));
  assert.equal(badges.length,2);
+ assert(overview.text.includes(state==='disabled'?'已停止':'运行中'));
  for(const badge of badges){assert(badge.attrs.class.includes(state==='ready'?'ip-good':'ip-warn'));assert(badge.text.includes(state==='disabled'?'已停用':state==='network_unavailable'?'网络未就绪':'成功'));}
  assert.equal(overview.text.includes('192.0.2.1:33200'),state==='ready');
  if(state==='network_unavailable')assert(overview.text.includes('网络未就绪')&&!overview.text.includes('已采集'));

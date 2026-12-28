@@ -75,25 +75,46 @@ def reconcile():
         if exc.returncode!=2:raise
         routes=[]
     if any(str(r.get('protocol'))!=PROTO for r in routes):raise RuntimeError('Foreign route in IPTV table')
-    name=None;device=None;wanted=[];error=None;st={};identity={}
+    name=None;device=None;wanted=[];error=None;st={};identity={};guard=None
     try:
         name=selected_interface()
-        st=json.loads(run('ubus','call','network.interface.'+name,'status'))
+        try:
+            cfg=json.loads(run('ubus','call','uci','get',json.dumps({'config':'network','section':name})))['values']
+        except subprocess.CalledProcessError:
+            # S19 may precede rpcd registration. Read the configured device locally.
+            section='network.'+name
+            if run('uci','-q','get',section)!='interface':raise ValueError('Missing IPTV interface')
+            cfg={}
+            for option in ('device','disabled','hostname'):
+                try:cfg[option]=run('uci','-q','get',section+'.'+option)
+                except subprocess.CalledProcessError:pass
+        configured=cfg.get('device','')
+        if not isinstance(configured,str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,15}',configured):
+            configured=None
+        if cfg.get('.type','interface')!='interface':raise ValueError('Invalid IPTV interface section')
+        if cfg.get('disabled') not in ('1','true','yes','on'):
+            try:
+                st=json.loads(run('ubus','call','network.interface.'+name,'status'))
+            except subprocess.CalledProcessError as exc:
+                # UCI exists but netifd has not registered the interface yet.
+                if exc.returncode!=4:raise
         device,wanted=desired(st)
-        cfg=json.loads(run('ubus','call','uci','get',json.dumps({'config':'network','section':name})))['values']
+        device=device or configured
+        if device and not re.fullmatch(r'[A-Za-z0-9_.:-]{1,15}',device):raise ValueError('Invalid IPTV device')
+        if device and any(r.get('dst')=='default' and r.get('dev')==device for r in
+                          json.loads(run('ip','-j','-4','route','show','table','main'))):
+            raise ValueError('Selected IPTV device carries main default route')
+        guard=device
         hostname=cfg.get('hostname','')
-        if not hostname or hostname=='*':
+        if wanted and (not hostname or hostname=='*'):
             values=json.loads(run('ubus','call','uci','get','{"config":"system"}'))['values']
             hostname=next((v.get('hostname','') for v in values.values() if v.get('.type')=='system'),'')
-        mac=json.loads(run('ubus','call','network.device','status',json.dumps({'name':device}))).get('macaddr','') if device else ''
+        mac=json.loads(run('ubus','call','network.device','status',json.dumps({'name':device}))).get('macaddr','') if device and wanted else ''
         identity={'hostname':hostname,'mac':mac.upper()}
 
-        main=json.loads(run('ip','-j','-4','route','show','table','main'))
-        if device and any(r.get('dst')=='default' and r.get('dev')==device for r in main):
-            raise ValueError('Selected IPTV device carries main default route')
     except Exception as exc:
         error=type(exc).__name__+': '+str(exc)
-        device=None;wanted=[]
+        device=guard;wanted=[]
     # Install reject fallback first. Old device guards remain to stop old media
     # consumers falling through to main after a configuration switch.
     if not any(r.get('type')=='unreachable' and r.get('dst')=='default' and r.get('metric')==42760 for r in routes):
@@ -127,13 +148,12 @@ def reconcile():
         run('ip','-4','route','flush','table',old_table,'proto',PROTO)
     return result
 
-def apply():
-    try:
-        if run("uci","-q","get","iptvhelper.main.service_enabled")=="0":return dict(read_state(),up=False)
-    except subprocess.CalledProcessError:pass
+def apply(initial=False):
+    from instances import ACTIVE
     import fcntl
     with LOCK.open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        if not initial and not ACTIVE.exists():return dict(read_state(),up=False)
         if Path('/var/run/iptvhelper-removing').exists():return dict(read_state(),up=False,error='uninstalling')
         try:return reconcile()
         except Exception as exc:
@@ -143,10 +163,10 @@ def apply():
 def remove_owned():
     import fcntl
     global TABLE
-    previous=read_state()
-    TABLE=str(previous.get('table',TABLE))
     with LOCK.open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        previous=read_state()
+        TABLE=str(previous.get('table',TABLE))
         rules=json.loads(run('ip','-j','-4','rule','show'))
         try:routes=json.loads(run('ip','-j','-4','route','show','table',TABLE))
         except subprocess.CalledProcessError as error:

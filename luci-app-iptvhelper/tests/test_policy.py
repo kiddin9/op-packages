@@ -81,3 +81,34 @@ class PolicyTests(unittest.TestCase):
         with patch.object(p,'run',side_effect=absent),patch.object(p,'read_state',return_value={}),patch.object(p,'save'):
             self.assertTrue(p.reconcile()['up'])
         self.assertTrue(any('unreachable' in c for c in self.writes))
+
+    def test_early_boot_guards_configured_device_before_netifd(self):
+        import subprocess
+        self.rules=[]
+        def early(*args):
+            if args[:3]==('ubus','call','uci'):
+                return json.dumps({'values':{'.type':'interface','device':'eth3'}})
+            if args[:3]==('ubus','call','network.interface.iptv'):
+                raise subprocess.CalledProcessError(4,args)
+            return self.run_cmd(*args)
+        with patch.object(p,'run',side_effect=early),patch.object(p,'read_state',return_value={}),patch.object(p,'save'):
+            state=p.reconcile()
+        self.assertIsNone(state['error'])
+        self.assertFalse(state['up'])
+        self.assertEqual(state['guarded_devices'],['eth3'])
+        self.assertTrue(any('101' in c and 'unreachable' in c for c in self.writes))
+        self.assertFalse(any('100' in c and 'add' in c for c in self.writes))
+
+    def test_disabled_interface_skips_ubus_status(self):
+        self.rules=[]
+        def disabled(*args):
+            if args[:3]==('ubus','call','uci'):
+                return json.dumps({'values':{'.type':'interface','device':'eth3','disabled':'1'}})
+            if args[:3]==('ubus','call','network.interface.iptv'):
+                raise AssertionError('Disabled interface cannot be queried')
+            return self.run_cmd(*args)
+        with patch.object(p,'run',side_effect=disabled),patch.object(p,'read_state',return_value={}),patch.object(p,'save'):
+            state=p.reconcile()
+        self.assertFalse(state['up'])
+        self.assertIsNone(state['error'])
+        self.assertEqual(state['guarded_devices'],['eth3'])

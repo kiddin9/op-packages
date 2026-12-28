@@ -12,8 +12,6 @@
 GLOBAL_ACL_PATH=${TMP_ACL_PATH}/default
 LUA_UTIL_PATH=/usr/lib/lua/luci/kwall
 UTIL_SINGBOX=$LUA_UTIL_PATH/util_sing-box.lua
-UTIL_NAIVE=$LUA_UTIL_PATH/util_naiveproxy.lua
-UTIL_HYSTERIA2=$LUA_UTIL_PATH/util_hysteria2.lua
 SINGBOX_MIN_VER="1.14.0"
 SINGBOX_BIN=$(first_type $(config_n_get @global_app[0] sing_box_file) sing-box)
 SINGBOX_VER=""
@@ -368,6 +366,7 @@ run_singbox() {
 	if [ "${status}" = 0 ]; then
 		rm -f "${test_log_file}"
 		if [ -n "$run_in_global" ] && [ -z "$no_run" ]; then
+			rm -f "${TMP_PATH}/config_check_rejected" 2>/dev/null
 			printf '%s\n' "${_json_arg}" > "${GLOBAL_ACL_PATH}/global_gen_args.json"
 		fi
 		ln_run "$SINGBOX_BIN" "sing-box" "${log_file}" run -c "$config_file" || return 1
@@ -557,36 +556,6 @@ run_socks() {
 		[ -n "$no_run" ] && _args="${_args} no_run=1"
 		PW_IN_MIXED="$_in_mixed" PW_IN_USER="$_in_user" PW_IN_PASS="$_in_pass" \
 			run_singbox flag=$flag node=$node socks_address=$bind socks_port=$socks_port config_file=$config_file log_file=$log_file loglevel=$loglevel ${_args} || return 1
-	;;
-	naiveproxy)
-		json_add_string "run_type" "socks"
-		json_add_string "local_addr" "$bind"
-		json_add_string "local_port" "$socks_port"
-		lua $UTIL_NAIVE gen_config "$(json_dump)" > $config_file
-		[ -n "$no_run" ] || ln_run "$(first_type naive)" naive $log_file "$config_file"
-	;;
-	hysteria2)
-		[ "$http_port" != "0" ] && {
-			http_flag=1
-			config_file="${config_file%%.*}+http${config_file#${config_file%%.*}}"
-			json_add_string "local_http_address" "$bind"
-			json_add_string "local_http_port" "$http_port"
-			[ -n "$_in_user" ] && [ -n "$_in_pass" ] && {
-				json_add_string "local_http_username" "$_in_user"
-				json_add_string "local_http_password" "$_in_pass"
-			}
-		}
-		json_add_string "local_socks_address" "$bind"
-		json_add_string "local_socks_port" "$socks_port"
-		[ -n "$_in_user" ] && [ -n "$_in_pass" ] && {
-			json_add_string "local_socks_username" "$_in_user"
-			json_add_string "local_socks_password" "$_in_pass"
-		}
-		lua $UTIL_HYSTERIA2 gen_config "$(json_dump)" > $config_file
-		[ -n "$no_run" ] || {
-			HYSTERIA_LOG_LEVEL="$loglevel" \
-			ln_run "$(first_type "$(config_n_get @global_app[0] hysteria_file)")" "hysteria" $log_file -c "$config_file" client
-		}
 	;;
 	esac
 
@@ -846,27 +815,6 @@ start_global() {
 		fi
 		run_singbox flag=$_flag node=$NODE redir_port=$REDIR_PORT tcp_proxy_way=$TCP_PROXY_WAY config_file=$config_file log_file=$log_file ${_args} || return 1
 	;;
-	naiveproxy)
-		json_add_string "run_type" "redir"
-		json_add_string "local_addr" "0.0.0.0"
-		json_add_string "local_port" "$REDIR_PORT"
-		lua $UTIL_NAIVE gen_config "$(json_dump)" > $config_file
-		ln_run "$(first_type naive)" naive $log_file "$config_file"
-		echolog "注意：Naiveproxy 不支持 UDP 转发！"
-	;;
-	hysteria2)
-		json_add_string "local_redir_port" "$REDIR_PORT"
-		[ "$on_node_socks" = "1" ] && {
-			node_socks_flag=1
-			json_add_string "local_socks_address" "${node_socks_bind}"
-			json_add_string "local_socks_port" "${GLOBAL_SOCKS_port}"
-		}
-		json_add_string "tcp_proxy_way" "${TCP_PROXY_WAY}"
-		lua $UTIL_HYSTERIA2 gen_config "$(json_dump)" > $config_file
-		local loglevel=$(config_n_get @global[0] loglevel "warn")
-		HYSTERIA_LOG_LEVEL="$loglevel" \
-		ln_run "$(first_type "$(config_n_get @global_app[0] hysteria_file)")" "hysteria" $log_file -c "$config_file" client
-	;;
 	esac
 	if [ -n "${_socks_flag}" ]; then
 		local _socks_tproxy=""
@@ -911,13 +859,8 @@ start_socks() {
 				[ "$log" = "0" ] && log_file=""
 				local http_port=$(config_n_get $id http_port 0)
 				local http_config_file="${id}_http.json"
-				local enable_autoswitch=$(config_n_get $id enable_autoswitch 0)
-				local no_rec=0
-				[ "$enable_autoswitch" = "1" ] && no_rec=1
-				NO_REC_PROCESS=$no_rec $APP_PATH/app.sh run_socks flag=$id node=$node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file
+				$APP_PATH/app.sh run_socks flag=$id node=$node bind=$bind socks_port=$port config_file=$config_file http_port=$http_port http_config_file=$http_config_file log_file=$log_file
 				set_cache_var "${id}" "$node"
-				#自动切换逻辑
-				[ "$enable_autoswitch" = "1" ] && { $APP_PATH/socks_auto_switch.sh ${id} </dev/null >/dev/null 2>&1 6>&- 7>&- 8>&- 9>&- & }
 			done
 		}
 	}
@@ -1962,8 +1905,20 @@ start() {
 	return 0
 }
 
+record_config_check_rejected() {
+	local _err_src="$1"
+	local _fallback_msg="$2"
+	mkdir -p "${TMP_PATH}" 2>/dev/null
+	local _reason=""
+	if [ -n "$_err_src" ] && [ -f "$_err_src" ]; then
+		_reason=$(sed -E 's/\x1b\[[0-9;]*m//g; s/^.*FATAL\[[^]]*\][[:space:]]*//' "$_err_src" 2>/dev/null | awk 'NF { line=$0 } END { print line }' | cut -c 1-200)
+	fi
+	[ -z "$_reason" ] && _reason="${_fallback_msg:-Sing-Box check failed}"
+	printf '%s|%s\n' "$(date +%s)" "$_reason" > "${TMP_PATH}/config_check_rejected"
+}
+
 stop() {
-	rm -f "${TMP_PATH}/core_emergency_fallback" 2>/dev/null
+	rm -f "${TMP_PATH}/core_emergency_fallback" "${TMP_PATH}/config_check_rejected" 2>/dev/null
 	clean_log
 	eval_cache_var
 	[ -x "$APP_PATH/nftables.sh" ] && source $APP_PATH/nftables.sh stop
@@ -2024,6 +1979,9 @@ stop() {
 }
 
 get_config() {
+	if grep -qE "Hysteria2|Naiveproxy|enable_autoswitch" "/etc/config/$CONFIG" 2>/dev/null; then
+		lua -e "local ok, a = pcall(require, 'luci.kwall.api'); if ok and a and a.migrate_legacy_configs then pcall(a.migrate_legacy_configs) end" >/dev/null 2>&1 || true
+	fi
 	ENABLED_DEFAULT_ACL=0
 	ENABLED=$(config_n_get @global[0] enabled 0)
 	SOCKS_ENABLED=$(config_n_get @global[0] socks_enabled 0)
@@ -2280,13 +2238,14 @@ fast_core_reload() {
 	local _next_cfg="${GLOBAL_ACL_PATH}/global.json.next"
 	local _test_log="${TMP_PATH}/fast_reload_test.log"
 	if ! "$SINGBOX_BIN" check -c "$_next_cfg" > "$_test_log" 2>&1; then
-		echolog "极速热重载配置预检未通过，自动回退至完整重启流程："
+		record_config_check_rejected "$_test_log" "Sing-Box check rejected new configuration"
+		echolog "  ! 配置预检保护：新配置未通过 Sing-Box 语法校验，已拦截本次重载并继续保持当前正常运行的代理核心不断网！"
 		cat "$_test_log" >> "${LOG_FILE}" 2>/dev/null
 		rm -f "$_test_log" "$_next_cfg" "${GLOBAL_ACL_PATH}/global_gen_args.json.next" \
 			"${GLOBAL_ACL_PATH}/chinadns_ng.conf.next" "${GLOBAL_ACL_PATH}/chinadns_gen_args.json.next"
-		return 1
+		return 0
 	fi
-	rm -f "$_test_log"
+	rm -f "$_test_log" "${TMP_PATH}/config_check_rejected" 2>/dev/null
 
 	if [ "$NFT_READY" = "1" ] && [ "$(config_n_get @global_other[0] bypass_node 1)" != "0" ] && [ -x "$APP_PATH/nftables.sh" ]; then
 		"$APP_PATH/nftables.sh" filter_direct_node_list >/dev/null 2>&1
@@ -2433,6 +2392,86 @@ fast_core_reload() {
 	return 0
 }
 
+preflight_check_global() {
+	eval_cache_var
+	[ "$(config_n_get @global[0] enabled 0)" = "1" ] || return 0
+	busybox pgrep -af "${TMP_PATH}/bin/" 2>/dev/null | grep 'default' | grep -q 'global' || return 0
+	local _pf_cfg="${TMP_PATH}/preflight_global_$$.json"
+	local _pf_log="${TMP_PATH}/preflight_global_$$.log"
+	KWALL_PF_OUT="$_pf_cfg" lua -e '
+		local api = require "luci.kwall.api"
+		os.exit(api.prepare_preflight_check_file(os.getenv("KWALL_PF_OUT") or "") or 0)
+	' >"$_pf_log" 2>&1
+	local _pf_rc=$?
+	if [ "$_pf_rc" = "0" ]; then
+		rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+		return 0
+	fi
+	if [ "$_pf_rc" = "2" ]; then
+		record_config_check_rejected "$_pf_log" "Selected global outbound node is missing or empty"
+		echolog "  ! 配置预检保护：新配置未选择有效主节点，已拦截本次重启并继续保持当前正常运行的代理核心不断网！"
+		rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+		return 1
+	fi
+	if [ "$_pf_rc" = "3" ]; then
+		record_config_check_rejected "$_pf_log" "Failed to generate Sing-Box configuration"
+		echolog "  ! 配置预检保护：新 Sing-Box 配置生成失败，已拦截本次重启并继续保持当前正常运行的代理核心不断网！"
+		rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+		return 1
+	fi
+	if [ "$_pf_rc" = "1" ] && [ -n "$SINGBOX_BIN" ] && [ -x "$SINGBOX_BIN" ]; then
+		if ! "$SINGBOX_BIN" check -c "$_pf_cfg" > "$_pf_log" 2>&1; then
+			record_config_check_rejected "$_pf_log" "Sing-Box check rejected new configuration"
+			echolog "  ! 配置预检保护：新配置未通过 Sing-Box 语法校验，已拦截本次重启并继续保持当前正常运行的代理核心不断网！"
+			cat "$_pf_log" >> "${LOG_FILE}" 2>/dev/null
+			rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+			return 1
+		fi
+	fi
+	rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+	return 0
+}
+
+preflight_check_global() {
+	eval_cache_var
+	[ "$(config_n_get @global[0] enabled 0)" = "1" ] || return 0
+	busybox pgrep -af "${TMP_PATH}/bin/" 2>/dev/null | grep 'default' | grep -q 'global' || return 0
+	local _pf_cfg="${TMP_PATH}/preflight_global_$$.json"
+	local _pf_log="${TMP_PATH}/preflight_global_$$.log"
+	KWALL_PF_OUT="$_pf_cfg" lua -e '
+		local api = require "luci.kwall.api"
+		os.exit(api.prepare_preflight_check_file(os.getenv("KWALL_PF_OUT") or "") or 0)
+	' >"$_pf_log" 2>&1
+	local _pf_rc=$?
+	if [ "$_pf_rc" = "0" ]; then
+		rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+		return 0
+	fi
+	if [ "$_pf_rc" = "2" ]; then
+		record_config_check_rejected "$_pf_log" "Selected global outbound node is missing or empty"
+		echolog "  ! 配置预检保护：新配置未选择有效主节点，已拦截本次重启并继续保持当前正常运行的代理核心不断网！"
+		rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+		return 1
+	fi
+	if [ "$_pf_rc" = "3" ]; then
+		record_config_check_rejected "$_pf_log" "Failed to generate Sing-Box configuration"
+		echolog "  ! 配置预检保护：新 Sing-Box 配置生成失败，已拦截本次重启并继续保持当前正常运行的代理核心不断网！"
+		rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+		return 1
+	fi
+	if [ "$_pf_rc" = "1" ] && [ -n "$SINGBOX_BIN" ] && [ -x "$SINGBOX_BIN" ]; then
+		if ! "$SINGBOX_BIN" check -c "$_pf_cfg" > "$_pf_log" 2>&1; then
+			record_config_check_rejected "$_pf_log" "Sing-Box check rejected new configuration"
+			echolog "  ! 配置预检保护：新配置未通过 Sing-Box 语法校验，已拦截本次重启并继续保持当前正常运行的代理核心不断网！"
+			cat "$_pf_log" >> "${LOG_FILE}" 2>/dev/null
+			rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+			return 1
+		fi
+	fi
+	rm -f "$_pf_cfg" "$_pf_log" 2>/dev/null
+	return 0
+}
+
 try_hot_reload() {
 	if lua -e "local api = require 'luci.kwall.api'; os.exit(api.try_clash_api_hot_reload() and 0 or 1)" >/dev/null 2>&1; then
 		return 0
@@ -2446,6 +2485,14 @@ run_socks)
 	;;
 try_hot_reload)
 	try_hot_reload
+	exit $?
+	;;
+preflight_check_global)
+	preflight_check_global
+	exit $?
+	;;
+preflight_check_global)
+	preflight_check_global
 	exit $?
 	;;
 socks_node_switch)

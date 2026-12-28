@@ -7,6 +7,8 @@ import configuration,lifecycle,policy,relay
 
 class Tests(unittest.TestCase):
     def setUp(self):
+        self.instances=self.enterContext(patch.object(lifecycle,'instances'))
+        self.control=self.enterContext(patch.object(lifecycle,'control'))
         if sys.platform == 'win32':
             fake=type('F',(),{'LOCK_EX':1,'LOCK_NB':2,'flock':staticmethod(lambda *a:None)})
             context=patch.dict(sys.modules,{'fcntl':fake})
@@ -41,12 +43,12 @@ class Tests(unittest.TestCase):
             self.assertEqual(config.read_text(),'user configuration')
             self.assertTrue((base/'etc/iptvhelper-data/last-upgrade-config').exists())
             self.assertFalse(any('rtp2httpd' in ' '.join(c) for c in calls))
-            policy_restart=[str(base/'etc/init.d/iptvhelper-policy'),'restart']
-            policy_running=[str(base/'etc/init.d/iptvhelper-policy'),'running']
-            app_restart=[str(base/'etc/init.d/iptvhelper-app'),'restart']
-            self.assertLess(calls.index(policy_restart),calls.index(policy_running))
-            self.assertLess(calls.index(policy_running),calls.index(app_restart))
-            self.assertLess(calls.index(app_restart),calls.index([str(base/'etc/init.d/rpcd'),'reload']))
+            self.control.sync_links.assert_called_once_with(True)
+            self.control.start.assert_called_once()
+            self.instances.remove.assert_any_call('app')
+            self.instances.remove.assert_any_call('policy')
+            self.assertNotIn((),[c.args for c in self.instances.remove.call_args_list if not c.kwargs])
+            self.assertIn([str(base/'etc/init.d/rpcd'),'reload'],calls)
     def test_rpc_refresh_only_removes_menu_cache(self):
         with tempfile.TemporaryDirectory(dir=root/'openwrt-iptv') as tmp:
             temp=Path(tmp)/'tmp';temp.mkdir()
@@ -72,9 +74,10 @@ class Tests(unittest.TestCase):
             def run(args,**kw):
                 calls.append(args)
                 return subprocess.CompletedProcess(args,1 if args[-1]=='running' else 0,'','')
+            self.control.start.side_effect=RuntimeError('policy unavailable')
             with patch.object(lifecycle,'check_runtime'),patch.object(lifecycle.time,'sleep'):
                 with self.assertRaises(RuntimeError):lifecycle.Lifecycle(tmp,run).install()
-            self.assertFalse(any(c[0].endswith('/iptvhelper-app') and c[-1]=='restart' for c in calls))
+            self.assertFalse(any(c[0].endswith('/rpcd') for c in calls))
     def test_remove_preserves_data_and_only_stops_owned_relay(self):
         with tempfile.TemporaryDirectory(dir=root/'openwrt-iptv') as tmp:
             base=Path(tmp);data=base/'etc/iptvhelper-data';data.mkdir(parents=True)
@@ -86,7 +89,8 @@ class Tests(unittest.TestCase):
             with patch.object(lifecycle.policy,'read_state',return_value={'device':'eth3'}),patch.object(lifecycle.policy,'remove_owned') as remove:
                 lifecycle.Lifecycle(base,run).remove();remove.assert_called_once()
             self.assertEqual((data/'source.sqlite3').read_bytes(),b'database')
-            self.assertIn([str(base/'etc/init.d/iptvhelper-relay'),'stop'],calls)
+            self.instances.remove.assert_any_call()
+            self.control.sync_links.assert_called_once_with(False)
     def test_remove_never_controls_official_relay(self):
         with tempfile.TemporaryDirectory(dir=root/'openwrt-iptv') as tmp:
             calls=[]

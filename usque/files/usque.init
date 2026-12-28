@@ -35,18 +35,19 @@ fail_start() {
 	return 1
 }
 
-# 入口 IP 可覆盖：账户里的端点被封时换一个，账户文件保持不动
+# 入口 IP 可覆盖：账户里的端点被封或改走 IPv6 时换一个，账户文件保持不动
 build_runtime_conf() {
-	override=$1
+	field=$1
+	override=$2
 	mkdir -p /var/run/usque
 	cp "$USQUE_CONF" "$USQUE_RUNTIME_CONF" || return 1
 	chmod 600 "$USQUE_RUNTIME_CONF"
-	sed -i "s#\"endpoint_v4\"[[:space:]]*:[[:space:]]*\"[^\"]*\"#\"endpoint_v4\": \"$override\"#" "$USQUE_RUNTIME_CONF"
-	[ "$(jsonfilter -i "$USQUE_RUNTIME_CONF" -e '@.endpoint_v4' 2> /dev/null || true)" = "$override" ]
+	sed -i "s#\"$field\"[[:space:]]*:[[:space:]]*\"[^\"]*\"#\"$field\": \"$override\"#" "$USQUE_RUNTIME_CONF"
+	[ "$(jsonfilter -i "$USQUE_RUNTIME_CONF" -e "@.$field" 2> /dev/null || true)" = "$override" ]
 }
 
 start_service() {
-	local mode bind port ifname routelan routelans lan endpoint endpoint_override conf
+	local mode bind port ifname routelan routelans lan endpoint endpoint_override use_ipv6 conf
 	pkg_start_blocked && return 0
 	config_load usque
 	config_get mode main mode socks
@@ -66,18 +67,38 @@ start_service() {
 		fail_start account_missing
 		return 1
 	}
+	use_ipv6=0
 	conf=$USQUE_CONF
 	config_get endpoint_override main endpoint ''
-	if [ -n "$endpoint_override" ]; then
-		valid_ipv4 "$endpoint_override" || {
+	if [ "$endpoint_override" = auto6 ]; then
+		use_ipv6=1
+		endpoint=$(jsonfilter -i "$conf" -e '@.endpoint_v6' 2> /dev/null || true)
+		valid_ipv6 "$endpoint" || {
 			fail_start invalid_endpoint
 			return 1
 		}
-		build_runtime_conf "$endpoint_override" || {
-			fail_start route_failed
+	elif [ -n "$endpoint_override" ]; then
+		if valid_ipv4 "$endpoint_override"; then
+			build_runtime_conf endpoint_v4 "$endpoint_override" || {
+				fail_start route_failed
+				return 1
+			}
+			conf=$USQUE_RUNTIME_CONF
+			endpoint=$endpoint_override
+		elif valid_ipv6 "$endpoint_override"; then
+			use_ipv6=1
+			build_runtime_conf endpoint_v6 "$endpoint_override" || {
+				fail_start route_failed
+				return 1
+			}
+			conf=$USQUE_RUNTIME_CONF
+			endpoint=$endpoint_override
+		else
+			fail_start invalid_endpoint
 			return 1
-		}
-		conf=$USQUE_RUNTIME_CONF
+		fi
+	else
+		endpoint=$(jsonfilter -i "$conf" -e '@.endpoint_v4' 2> /dev/null || true)
 	fi
 	case "$mode" in socks | tun) : ;; *)
 		echo invalid_mode >&2
@@ -92,8 +113,7 @@ start_service() {
 			fail_start invalid_interface
 			return 1
 		}
-		endpoint=$(jsonfilter -i "$conf" -e '@.endpoint_v4' 2> /dev/null || true)
-		if [ "$routelan" = 1 ]; then valid_ipv4 "$endpoint" && valid_ifname "$lan" || {
+		if [ "$routelan" = 1 ]; then valid_endpoint "$endpoint" && valid_ifname "$lan" || {
 			fail_start route_failed
 			return 1
 		}; fi
@@ -125,7 +145,11 @@ start_service() {
 		procd_set_param stderr 1
 		procd_set_param respawn
 		procd_set_param pidfile /var/run/usque.pid
-		procd_set_param command /usr/bin/usque -c "$conf" nativetun -n "$ifname" --always-reconnect
+		if [ "$use_ipv6" = 1 ]; then
+			procd_set_param command /usr/bin/usque -c "$conf" nativetun -6 -n "$ifname" --always-reconnect
+		else
+			procd_set_param command /usr/bin/usque -c "$conf" nativetun -n "$ifname" --always-reconnect
+		fi
 		procd_close_instance
 		procd_open_instance route
 		procd_set_param stderr 1
@@ -154,7 +178,11 @@ start_service() {
 	procd_set_param stderr 1
 	procd_set_param respawn
 	procd_set_param pidfile /var/run/usque.pid
-	procd_set_param command /usr/bin/usque -c "$conf" socks -b "$bind" -p "$port" --always-reconnect
+	if [ "$use_ipv6" = 1 ]; then
+		procd_set_param command /usr/bin/usque -c "$conf" socks -6 -b "$bind" -p "$port" --always-reconnect
+	else
+		procd_set_param command /usr/bin/usque -c "$conf" socks -b "$bind" -p "$port" --always-reconnect
+	fi
 	procd_close_instance
 }
 

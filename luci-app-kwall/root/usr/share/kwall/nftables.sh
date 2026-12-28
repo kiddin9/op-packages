@@ -892,6 +892,8 @@ load_acl() {
 			nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp udp dport 123 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto udp udp dport 53 counter return comment \"默认\""
 			nft "add rule $NFTABLE_NAME KWL_MANGLE_V6 meta l4proto tcp tcp dport 53 counter return comment \"默认\""
+			nft "add rule $NFTABLE_NAME KWL_DNS ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 counter return comment \"Tailscale MagicDNS\""
+			nft "add rule $NFTABLE_NAME KWL_DNS ip6 daddr fd7a:115c:a1e0::53 meta l4proto { tcp, udp } th dport 53 counter return comment \"Tailscale MagicDNS6\""
 			nft "add rule $NFTABLE_NAME KWL_DNS meta l4proto udp udp dport 53 counter redirect to :${DNS_REDIRECT} comment \"默认\""
 			nft "add rule $NFTABLE_NAME KWL_DNS meta l4proto tcp tcp dport 53 counter redirect to :${DNS_REDIRECT} comment \"默认\""
 			[ "$DNS_REDIRECT" = "53" ] || {
@@ -1148,9 +1150,9 @@ load_acl() {
 						nft_rule_dual "KWL_MANGLE" "ip protocol udp $(factor $UDP_REDIR_PORTS "udp dport") ip daddr" "$NFTSET_CHN" "$(get_jump_nft ${CHN_LIST} "counter jump KWL_RULE") comment \"默认\""
 					fi
 				fi
-				[ "$webrtc_guard_active" = "1" ] && { [ "${UDP_PROXY_MODE}" = "disable" ] || [ "$(echo $(config_n_get $NODE type) | tr 'A-Z' 'a-z')" = "naiveproxy" ]; } && \
+				[ "$webrtc_guard_active" = "1" ] && [ "${UDP_PROXY_MODE}" = "disable" ] && \
 					nft "add rule $NFTABLE_NAME KWL_MANGLE ip protocol udp udp dport { 3478, 5349, 19302-19309 } counter reject comment \"默认\""
-				if [ "${UDP_PROXY_MODE}" != "disable" ] && [ "$(echo $(config_n_get $NODE type) | tr 'A-Z' 'a-z')" != "naiveproxy" ]; then
+				if [ "${UDP_PROXY_MODE}" != "disable" ]; then
 					nft "add chain $NFTABLE_NAME KWL_GAME_UDP" 2>/dev/null
 					nft "flush chain $NFTABLE_NAME KWL_GAME_UDP" 2>/dev/null
 					nft "add rule $NFTABLE_NAME KWL_GAME_UDP ip protocol udp udp dport { 53, 123 } counter return"
@@ -1185,7 +1187,7 @@ load_acl() {
 						fi
 					fi
 					[ "${USE_SHUNT_NODE}" = "1" ] && [ "$_global_udp_only_game" != "1" ] && nft_rule_dual "KWL_MANGLE_V6" "meta l4proto udp $(factor $UDP_REDIR_PORTS "udp dport") ip6 daddr" "$NFTSET_SHUNT6" "counter jump KWL_RULE comment \"默认\""
-					if [ "${UDP_PROXY_MODE}" != "disable" ] && [ "$(echo $(config_n_get $NODE type) | tr 'A-Z' 'a-z')" != "naiveproxy" ]; then
+					if [ "${UDP_PROXY_MODE}" != "disable" ]; then
 						nft "add chain $NFTABLE_NAME KWL_GAME_UDP6" 2>/dev/null
 						nft "flush chain $NFTABLE_NAME KWL_GAME_UDP6" 2>/dev/null
 						nft "add rule $NFTABLE_NAME KWL_GAME_UDP6 meta l4proto udp udp dport { 53, 123 } counter return"
@@ -1918,6 +1920,8 @@ add_firewall_rule() {
 						fi
 					done
 				fi
+				nft "add rule $NFTABLE_NAME KWL_OUTPUT_DNS ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 counter return comment \"Tailscale MagicDNS\""
+				nft "add rule $NFTABLE_NAME KWL_OUTPUT_DNS ip6 daddr fd7a:115c:a1e0::53 meta l4proto { tcp, udp } th dport 53 counter return comment \"Tailscale MagicDNS6\""
 				nft "add rule $NFTABLE_NAME KWL_OUTPUT_DNS meta l4proto udp udp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
 				nft "add rule $NFTABLE_NAME KWL_OUTPUT_DNS meta l4proto tcp tcp dport 53 counter redirect to :$DNS_REDIRECT_PORT"
 				nft "add rule $NFTABLE_NAME nat_output meta l4proto { tcp, udp } th dport 53 jump KWL_OUTPUT_DNS comment \"KWL_DNS\""

@@ -52,6 +52,12 @@ o.default = "optimal"
 o:value("optimal", translate("Latency Optimal + Auto Failover (Recommended)"))
 o:value("failover", translate("Primary-Backup Failover (Primary Node First)"))
 
+o = add_opt(Flag, "failover_fav_first", translate("Prefer Starred Favorite Nodes"),
+	translate("Prioritize ★ starred nodes during latency optimal switching and failover recovery; automatically falls back to the full candidate pool if all starred nodes become unreachable."))
+o.default = "0"
+o.rmempty = false
+o:depends("failover_enable", true)
+
 o = add_opt(ListValue, "failover_mode", translate("Candidate Node Scope"),
 	translate("Define which proxy nodes participate in optimal probing and failover takeover."))
 o:depends("failover_enable", true)

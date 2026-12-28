@@ -112,7 +112,10 @@ if has_singbox then
 end
 s_global:tab("Socks", socks_tab_title)
 s_global:tab("maintain", translate("System & Maintain"))
-s_global:tab("app_update", translate("App Update"))
+local _req_other_tab = luci.http.formvalue("tab")
+if _req_other_tab == "app_update" or _req_other_tab == "maintain" then
+	s_global.selected_tab = "maintain"
+end
 
 -- 1. Sub-Tab: Advanced DNS (adv)
 
@@ -679,12 +682,7 @@ if has_active_socks and m:get("@global[0]", "socks_enabled") ~= "1" then
 		.. "</span>"
 end
 
--- 6. Sub-Tab: System & Maintain (maintain)
-o = s_global:taboption("maintain", DummyValue, "")
-o.template = m:template_path("/global/backup")
-
--- 7. Sub-Tab: Component Updates (app_update)
-
+-- 5. Sub-Tab: System & Maintain (maintain: Component Status + Binary Paths + Backup & Snapshots)
 local com = require "luci.kwall.com"
 local app_sec_id = nil
 m:foreach("global_app", function(ga)
@@ -698,7 +696,7 @@ local function ensure_app_sec()
 	return app_sec_id
 end
 
-o = s_global:taboption("app_update", DummyValue, "_app_version_embed")
+o = s_global:taboption("maintain", DummyValue, "_app_version_embed")
 o.template = m:template_path("/app_update/app_version")
 o.com = com
 
@@ -717,7 +715,7 @@ for _, k in ipairs(com.order) do
 end
 local app_path_js = '["' .. table.concat(app_path_fields, '","') .. '"]'
 
-o = s_global:taboption("app_update", DummyValue, "_app_paths_collapse", translate("Component Binary Paths"))
+o = s_global:taboption("maintain", DummyValue, "_app_paths_collapse", translate("Component Binary Paths"))
 o.rawhtml = true
 o.cfgvalue = function()
 	return string.format([[
@@ -737,7 +735,7 @@ o.cfgvalue = function()
 	translate("Customize Binary Paths (e.g. /tmp RAM Run)"),
 	translate("Hide Binary Paths"),
 	translate("Customize Binary Paths (e.g. /tmp RAM Run)"),
-	translate("if you want to run from memory, change the path, /tmp beginning then save the application and update it manually."),
+	translate("Override the Sing-Box binary path (for example /tmp/sing-box on low-flash devices) and click Save & Apply."),
 	app_path_js,
 	has_custom_app_path and "false" or "true")
 end
@@ -747,7 +745,7 @@ for _, k in ipairs(com.order) do
 		local v = com[k]
 		local opt_k = k:gsub("%-", "_") .. "_file"
 		local def_p = v.default_path or ("/usr/bin/" .. k)
-		o = s_global:taboption("app_update", Value, opt_k, translatef("%s App Path", v.name))
+		o = s_global:taboption("maintain", Value, opt_k, translatef("%s App Path", v.name))
 		o.default = def_p
 		o.placeholder = def_p
 		o.cfgvalue = function()
@@ -761,6 +759,9 @@ for _, k in ipairs(com.order) do
 		end
 	end
 end
+
+o = s_global:taboption("maintain", DummyValue, "")
+o.template = m:template_path("/global/backup")
 
 -- [[ Mounted Sections for Categorized Sub-Tabs ]] --
 
@@ -1281,12 +1282,7 @@ o_socks.validate = function(self, value, section)
 	end
 	return value
 end
-o_socks.write = function(self, section, value)
-	if value == "default" then
-		m:set(section, "enable_autoswitch", "0")
-	end
-	return ListValue.write(self, section, value)
-end
+
 
 o = s2:option(Value, "port", translate("Listen Port"))
 o.datatype = "range(1,65535)"
@@ -1373,7 +1369,7 @@ o.cfgvalue = function(t, n)
 				'<span class="pw-pill pw-pill-blue" style="margin-top:2px;">%s: %s</span>',
 				xml.pcdata(translate("Current Node")), xml.pcdata(eff_lbl))
 		end
-	elseif is_active == "1" and run_node and run_node ~= "" and (run_node ~= cfg_node or m:get(n, "enable_autoswitch") == "1") then
+	elseif is_active == "1" and run_node and run_node ~= "" and run_node ~= cfg_node then
 		local rn_sec = m:get(run_node)
 		if rn_sec then
 			local rmk = rn_sec.remarks or api.get_node_remarks(rn_sec) or run_node
@@ -1381,10 +1377,6 @@ o.cfgvalue = function(t, n)
 				'<span class="pw-pill pw-pill-blue" style="margin-top:2px;">%s: %s</span>',
 				xml.pcdata(translate("Current Node")), xml.pcdata(rmk))
 		end
-	elseif m:get(n, "enable_autoswitch") == "1" then
-		lines[#lines + 1] = string.format(
-			'<span class="pw-pill pw-pill-slate" style="margin-top:2px;font-weight:500;">%s</span>',
-			xml.pcdata(translate("Auto Switch")))
 	end
 	return string.format('<div class="_socks_status" socks_id="%s" data-active="%s" data-has-log="%s">%s</div>',
 		xml.pcdata(n), is_active, has_log, table.concat(lines, "<br />"))

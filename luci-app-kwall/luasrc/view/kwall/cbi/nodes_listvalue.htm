@@ -120,8 +120,10 @@ if not self.map._lv_meta_emitted then
 	self.map:foreach("nodes", function(nd)
 		local nid = nd[".name"]
 		local np = nd.protocol or ""
-		if nid and not np:find("^_") and nd.address and nd.address ~= "" then
-			local entry = { a = nd.address, p = tostring(nd.port or nd.hysteria2_hop or nd.hysteria_hop or "") }
+		local has_ep = (nd.address and nd.address ~= "") or np == "warp" or np == "masque" or nd.hysteria2_realms == "1"
+		if nid and not np:find("^_") and has_ep then
+			local entry = { a = nd.address or "", p = tostring(nd.port or nd.hysteria2_hop or nd.hysteria_hop or "") }
+			if nd.is_fav == "1" then entry.f = 1 end
 			local lc = loc_cache[nid]
 			if type(lc) == "table" and lc.cc and lc.cc ~= "" then entry.c = tostring(lc.cc):upper()
 			elseif type(lc) == "string" and lc ~= "" then entry.c = lc:upper() end
@@ -169,6 +171,7 @@ end
 		<div class="lv-dropdown-header" style="display:flex;align-items:center;gap:6px;">
 			<input id="<%=cbid%>.search" class="cbi-input-text lv-dropdown-search" style="flex:1;min-width:0;" type="text" placeholder="🔍 <%:Search nodes...%>" inputmode="search" enterkeyhint="done" />
 			<button type="button" id="<%=cbid%>.latsort" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11px;padding:3px 8px;flex-shrink:0;" title="<%:Sort candidates by cached latency%>">⚡ <%:Latency%></button>
+			<button type="button" id="<%=cbid%>.hidetmo" class="pw-bare-btn pw-pill pw-pill-slate" style="cursor:pointer;font-size:11px;padding:3px 8px;flex-shrink:0;" title="<%:Hide nodes whose cached latency probe timed out%>"><%:Hide Timeout%></button>
 		</div>
 		<!-- 列表容器 -->
 		<div id="<%=cbid%>.list" class="lv-dropdown-list">

@@ -37,13 +37,15 @@ class DisabledLifecycleTests(unittest.TestCase):
                     return subprocess.CompletedProcess(args, 0, '', '')
 
                 instance = lifecycle.Lifecycle(base, runner)
+                control = self.enterContext(patch.object(lifecycle,'control'))
+                self.enterContext(patch.object(lifecycle,'instances'))
                 with patch.object(lifecycle, 'check_runtime'), patch.object(instance, 'refresh_rpc') as rpc, patch.object(instance, 'wait_running') as wait:
                     instance.install()
                 rpc.assert_called_once()
                 wait.assert_not_called()
-                for name in ('iptvhelper-app', 'iptvhelper-policy', 'iptvhelper-relay'):
-                    for action in ('stop', 'disable'):
-                        self.assertIn([str(base / ('etc/init.d/' + name)), action], calls)
+                control.sync_links.assert_called_once_with(False)
+                control.stop.assert_called_once()
+                control.start.assert_not_called()
                 self.assertFalse(any(c[-1] in ('enable', 'start', 'restart') for c in calls))
 
     def test_missing_flag_preserves_legacy_enabled_default(self):

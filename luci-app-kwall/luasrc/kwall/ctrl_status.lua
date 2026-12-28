@@ -42,6 +42,36 @@ local function flush_menu_cache()
 	})
 end
 
+local function resolve_leaf_active_node(raw_id, fo_active)
+	if not raw_id or raw_id == "" or raw_id == "nil" then return nil, nil end
+	if raw_id == "socks_failover" or (fo_active and api.get_cache_var("FAILOVER_TARGET") == "global") then
+		local fn = (fo_active and (api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")))
+			or select(1, api.resolve_failover_main_node())
+		if fn and fn ~= "" and not fn:find("^_") and uci_get(fn) then
+			return fn, "failover"
+		end
+	end
+	local sec = uci_get(raw_id)
+	if type(sec) ~= "table" then return nil, nil end
+	if sec.protocol == "_shunt" then
+		if fo_active and api.get_cache_var("FAILOVER_SHUNT_NODE") == raw_id then
+			local sfn = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
+			if sfn and sfn ~= "" and not sfn:find("^_") and uci_get(sfn) then
+				return sfn, "shunt_failover"
+			end
+		end
+		local ok_su, simple_util = pcall(require, "luci.kwall.util_simple_shunt")
+		local eff = (ok_su and simple_util and simple_util.get_effective_default_node)
+			and simple_util.get_effective_default_node(sec)
+			or sec.default_node
+		if eff and eff ~= "" and not eff:find("^_") and uci_get(eff) then
+			return eff, "shunt_default"
+		end
+		return nil, "shunt_virtual"
+	end
+	return raw_id, "global"
+end
+
 local function get_now_use_node()
 	local e = {}
 	local node = api.get_cache_var("ACL_GLOBAL_node")
@@ -51,6 +81,20 @@ local function get_now_use_node()
 	end
 	if node then
 		e["global"] = node
+		local leaf, src = resolve_leaf_active_node(node, fo_active)
+		if leaf then
+			e["active_node"] = leaf
+			e["active_source"] = src
+			e["is_running"] = true
+		end
+	else
+		local cfg_node = uci_get("@global[0]", "node")
+		local leaf, src = resolve_leaf_active_node(cfg_node, false)
+		if leaf then
+			e["configured_node"] = leaf
+			e["active_source"] = src
+			e["is_running"] = false
+		end
 	end
 	if fo_active then
 		e["failover"] = api.get_cache_var("socks_failover")
@@ -134,6 +178,8 @@ local function failover_status()
 	end
 
 	e.hot_switch = (e.running and api.get_cache_var("FAILOVER_BACKEND") == "clash_api") and true or false
+	local fo_fav_first = (uci_get("@global[0]", "failover_fav_first") == "1")
+	e.fav_first = fo_fav_first
 	local b_list, valid_map = api.get_failover_pool_nodes(main_id)
 	local rtt_map = api.read_smart_rtt_map("socks_failover")
 	local score_map = api.read_smart_score_map("socks_failover")
@@ -164,14 +210,16 @@ local function failover_status()
 			score = sc_val,
 			loc_cc = (is_ver and eff_cc) or nil,
 			loc_mismatch = is_mis and true or false,
+			is_fav = (item and item.is_fav == "1") and true or false,
 		}
 	end
-	-- Sort by composite Smart Score DESC (then latency ASC) in optimal mode
+	-- Sort by composite Smart Score DESC (then latency ASC) in optimal mode (honoring fav_first among healthy nodes)
 	if fo_strategy == "optimal" or fo_mode ~= "manual" then
 		table.sort(entries, function(a, b)
 			local a_ok = (a.rtt > 0 and a.rtt_stage ~= "fail" and a.score > 0)
 			local b_ok = (b.rtt > 0 and b.rtt_stage ~= "fail" and b.score > 0)
 			if a_ok and b_ok then
+				if fo_fav_first and a.is_fav ~= b.is_fav then return a.is_fav end
 				if a.score ~= b.score then return a.score > b.score end
 				if a.rtt ~= b.rtt then return a.rtt < b.rtt end
 				return a.orig_idx < b.orig_idx
@@ -199,6 +247,7 @@ local function failover_status()
 			score = ent.score,
 			loc_cc = ent.loc_cc,
 			loc_mismatch = ent.loc_mismatch,
+			is_fav = ent.is_fav,
 		}
 	end
 	e.backup_preview = preview
@@ -909,6 +958,65 @@ local function fast_clash_connections_summary()
 	return nil
 end
 
+local function collect_sub_quota_alerts()
+	local has_group_nodes = {}
+	uci_foreach("nodes", function(nd)
+		local g = api.trim(tostring(nd.group or "")):lower()
+		if g ~= "" and g ~= "default" and not tostring(nd.protocol or ""):find("^_") then
+			has_group_nodes[g] = true
+		end
+	end)
+	if not next(has_group_nodes) then return nil end
+
+	local now_ts = os.time() or 0
+	local alerts = {}
+	uci_foreach("subscribe_list", function(s)
+		local rmk = api.trim(tostring(s.remark or s[".name"] or ""))
+		if rmk == "" or not has_group_nodes[rmk:lower()] then return end
+
+		local exp_ts = tonumber(s.expire_ts or "")
+		local days_left = (exp_ts and exp_ts > 0 and now_ts > 0) and math.floor((exp_ts - now_ts) / 86400) or nil
+		local used_pct = tonumber(s.used_pct or "")
+		local rem_tr = api.trim(tostring(s.rem_traffic or ""))
+		local rem_zero = (rem_tr ~= "" and rem_tr:match("^0+%.?0*%s*[BKMGT]?i?[B]?$") ~= nil)
+
+		local is_expired = (days_left ~= nil and days_left < 0)
+		local is_expiring = (days_left ~= nil and days_left >= 0 and days_left < 7)
+		local is_exhausted = (used_pct ~= nil and used_pct >= 100) or rem_zero
+		local is_low_quota = (not is_exhausted) and (used_pct ~= nil and used_pct >= 90)
+
+		if is_expired or is_expiring or is_exhausted or is_low_quota then
+			local level = (is_expired or is_exhausted) and "danger" or "warn"
+			local rem_pct = (used_pct ~= nil) and math.max(0, math.floor((100 - used_pct) * 10 + 0.5) / 10) or nil
+			alerts[#alerts + 1] = {
+				id = s[".name"],
+				remark = rmk,
+				level = level,
+				expired = is_expired or nil,
+				expiring = is_expiring or nil,
+				days_left = days_left,
+				expired_date = s.expired_date or "",
+				exhausted = is_exhausted or nil,
+				low_quota = is_low_quota or nil,
+				rem_pct = rem_pct,
+				rem_traffic = rem_tr,
+				sig = table.concat({
+					s[".name"] or rmk,
+					level,
+					is_expired and "exp" or (is_expiring and ("d" .. tostring(days_left)) or "ok"),
+					is_exhausted and "exh" or (is_low_quota and "low" or "ok"),
+				}, ":"),
+			}
+		end
+	end)
+	if #alerts == 0 then return nil end
+	table.sort(alerts, function(a, b)
+		if a.level ~= b.level then return a.level == "danger" end
+		return tostring(a.remark) < tostring(b.remark)
+	end)
+	return alerts
+end
+
 local function index_status()
 	local e = {}
 	local up_raw = fs.readfile("/proc/uptime") or ""
@@ -1059,6 +1167,7 @@ local function index_status()
 	if e.global_enabled and not e.service_running then
 		e.fault_alert = detect_runtime_fault()
 	end
+	e.sub_quota_alerts = collect_sub_quota_alerts()
 	http_write_json(e)
 end
 
@@ -1685,7 +1794,13 @@ M.check_ip = check_ip
 M.index_status = index_status
 M.socks_status = socks_status
 M.connect_status = connect_status
+local function dismiss_config_rejected()
+	pcall(api.remove, api.TMP_PATH .. "/config_check_rejected")
+	http_write_json({ ok = true })
+end
+
 M.ping_node = ping_node
 M.urltest_node = urltest_node
+M.dismiss_config_rejected = dismiss_config_rejected
 
 return M

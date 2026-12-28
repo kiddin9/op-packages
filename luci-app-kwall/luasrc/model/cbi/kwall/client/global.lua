@@ -977,6 +977,38 @@ o.write = function(self, section, value)
 end
 o.remove = function() end
 
+o = s:option(Flag, "_basic_disable_proxy_quic", translate("Disable Proxy QUIC (UDP 443)"),
+	translate("Block UDP 443 on proxied traffic so YouTube, Chrome, and overseas sites fall back to TCP/TLS seamlessly, avoiding evening ISP UDP QoS throttling while keeping domestic direct HTTP/3 untouched."))
+o.default = "1"
+o.forcewrite = true
+o.rmempty = false
+o.cfgvalue = function(self)
+	local fsec = get_fwd_sec_id()
+	local v = fsec and m:get(fsec, "udp_proxy_drop_ports") or nil
+	if v == nil then return "1" end
+	return (v ~= "disable" and v ~= "" and v ~= "0") and "1" or "0"
+end
+o.write = function(self, section, value)
+	local fsec = ensure_fwd_sec_id()
+	local cur = m:get(fsec, "udp_proxy_drop_ports")
+	local on = (tostring(value or "0") == "1")
+	local next_val
+	if on then
+		if cur and cur ~= "disable" and cur ~= "" and cur ~= "0" then
+			next_val = cur
+		else
+			next_val = "443"
+		end
+	else
+		next_val = "disable"
+	end
+	if cur ~= next_val then
+		self.map.changed = true
+		m:set(fsec, "udp_proxy_drop_ports", next_val)
+	end
+end
+o.remove = function() end
+
 ---- Group 3: Primary DNS Resolution (DNS backend auto-follows active node; manual override in Advanced Settings)
 local dns_adv_url = api.url("other") .. "?tab=adv"
 local dns_engine_desc

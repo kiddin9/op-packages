@@ -9,14 +9,12 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-kwall
 PKG_VERSION:=1.0
-PKG_RELEASE:=22
+PKG_RELEASE:=23
 PKG_PO_VERSION:=$(PKG_VERSION)
 
 PKG_CONFIG_DEPENDS:= \
 	CONFIG_PACKAGE_$(PKG_NAME)_Nftables_Transparent_Proxy \
-	CONFIG_PACKAGE_$(PKG_NAME)_INCLUDE_ChinaDNS_NG \
-	CONFIG_PACKAGE_$(PKG_NAME)_INCLUDE_Hysteria \
-	CONFIG_PACKAGE_$(PKG_NAME)_INCLUDE_NaiveProxy
+	CONFIG_PACKAGE_$(PKG_NAME)_INCLUDE_ChinaDNS_NG
 
 LUCI_TITLE:=LuCI support for KWall (Kill Wall)
 LUCI_PKGARCH:=all
@@ -24,9 +22,7 @@ LUCI_DEPENDS:=+coreutils +coreutils-base64 +coreutils-nohup +coreutils-timeout +
 	+dnsmasq-full +ip-full \
 	+PACKAGE_$(PKG_NAME)_INCLUDE_ChinaDNS_NG:chinadns-ng \
 	+libuci-lua +lua +luci-compat +luci-lib-jsonc \
-	+resolveip +tcping +lyaml +openssl-util +sing-box-extended \
-	+PACKAGE_$(PKG_NAME)_INCLUDE_Hysteria:hysteria \
-	+PACKAGE_$(PKG_NAME)_INCLUDE_NaiveProxy:naiveproxy
+	+resolveip +tcping +lyaml +openssl-util +sing-box-extended
 
 define Package/$(PKG_NAME)/config
 menu "Configuration"
@@ -47,17 +43,6 @@ config PACKAGE_$(PKG_NAME)_INCLUDE_ChinaDNS_NG
 	bool "Include ChinaDNS-NG (Single-Node & Hybrid Smart DNS)"
 	select PACKAGE_chinadns-ng
 	default y
-
-config PACKAGE_$(PKG_NAME)_INCLUDE_Hysteria
-	bool "Include Hysteria"
-	select PACKAGE_hysteria
-	default n
-
-config PACKAGE_$(PKG_NAME)_INCLUDE_NaiveProxy
-	bool "Include NaiveProxy"
-	depends on !(arc||armeb||loongarch64||mips||mips64||powerpc||TARGET_gemini)
-	select PACKAGE_naiveproxy
-	default n
 
 endmenu
 endef

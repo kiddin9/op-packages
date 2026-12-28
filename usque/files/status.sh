@@ -38,7 +38,11 @@ uci -q get usque.main.route_lan 2> /dev/null | grep -qx 1 && lan_routing=true ||
 # 版本由包写入文件；页面每 5 秒轮询一次，不能每次都去启动核心
 version=$(tr -cd '0-9A-Za-z._+-' < /usr/share/usque/version 2> /dev/null || true)
 endpoint_used=$(uci -q get usque.main.endpoint 2> /dev/null || true)
-valid_ipv4 "${endpoint_used:-0}" 2> /dev/null || endpoint_used=$(jsonfilter -i "$CONF" -e '@.endpoint_v4' 2> /dev/null || true)
+if [ "$endpoint_used" = auto6 ]; then
+	endpoint_used=$(jsonfilter -i "$CONF" -e '@.endpoint_v6' 2> /dev/null || true)
+elif ! valid_endpoint "${endpoint_used:-}" 2> /dev/null; then
+	endpoint_used=$(jsonfilter -i "$CONF" -e '@.endpoint_v4' 2> /dev/null || true)
+fi
 if [ -z "$version" ]; then
 	raw=$(/usr/bin/usque -c '' version 2> /dev/null | sed -n 's/^usque version: //p' | head -n 1 || true)
 	version=$(printf '%s' "$raw" | tr -cd '0-9A-Za-z._+-')

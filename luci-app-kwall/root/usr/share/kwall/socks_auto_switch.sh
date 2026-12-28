@@ -849,21 +849,28 @@ try_switch_sequential() {
 try_switch_funnel_recovery() {
 	local b_nodes="$1"
 	local failed_node="$2"
-	local shortlist best_node="" best_rtt=999999 cand cand_rtt tested_set=" " consec_fails=0
+	local shortlist best_node="" best_rtt=999999 best_is_fav="0" fav_first="0" cand cand_rtt tested_set=" " consec_fails=0
+	if [ "$id" = "socks_failover" ] && [ "$(config_n_get @global[0] failover_fav_first 0)" = "1" ]; then
+		fav_first="1"
+	fi
 
 	snapshot_penalty_files "fnl"
 	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', 5, '$failed_node', '1', '1') or '')" 2>/dev/null)
 	for cand in $shortlist; do
 		[ "$cand" = "$failed_node" ] && continue
 		tested_set="${tested_set}${cand} "
+		local cand_is_fav="0"
+		[ "$fav_first" = "1" ] && [ "$(config_n_get "$cand" is_fav 0)" = "1" ] && cand_is_fav="1"
 		cand_rtt=$(test_node_rtt "$cand")
 		if [ $? -eq 0 ] && [ "${cand_rtt:-0}" -gt 0 ]; then
 			consec_fails=0
-			if [ "$cand_rtt" -lt "$best_rtt" ]; then
+			if { [ "$fav_first" = "1" ] && [ "$cand_is_fav" = "1" ] && [ "$best_is_fav" != "1" ]; } || \
+			   { [ "$cand_is_fav" = "$best_is_fav" ] && [ "$cand_rtt" -lt "$best_rtt" ]; }; then
 				best_rtt="$cand_rtt"
 				best_node="$cand"
+				best_is_fav="$cand_is_fav"
 			fi
-			if [ "$best_rtt" -le 80 ]; then
+			if [ "$best_rtt" -le 80 ] && { [ "$fav_first" != "1" ] || [ "$best_is_fav" = "1" ]; }; then
 				break
 			fi
 		else
@@ -949,7 +956,11 @@ run_optimal_evaluation() {
 	cur_deg="${_cm_rest%%:*}"; cur_biz="${_cm_rest#*:}"
 
 	# 2. Good-Enough Comfort Floor: if current node is <= comfort_rtt AND not degraded / hitting passive core errors, stay silent & stable
-	if [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+	local _need_fav_recover=0
+	if [ "$id" = "socks_failover" ] && [ "$(config_n_get @global[0] failover_fav_first 0)" = "1" ] && [ "$(config_n_get "$now_node" is_fav 0)" != "1" ]; then
+		_need_fav_recover=1
+	fi
+	if [ "$_need_fav_recover" = "0" ] && [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
 		last_opt_ts="$now_ts"
 		streak_node=""
 		streak_count=0
@@ -985,7 +996,7 @@ run_optimal_evaluation() {
 		cur_meta=$(get_node_smart_meta "$now_node" "$eff_cur_rtt")
 		cur_score="${cur_meta%%:*}"; _cm_rest="${cur_meta#*:}"
 		cur_deg="${_cm_rest%%:*}"; cur_biz="${_cm_rest#*:}"
-		if [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
+		if [ "$_need_fav_recover" = "0" ] && [ "$is_forced" != "1" ] && [ "$is_qs_cal" != "1" ] && [ "${cur_deg:-0}" = "0" ] && [ "${cur_biz:-0}" -lt 2 ] && [ "$eff_cur_rtt" -le "$comfort_rtt" ]; then
 			streak_node=""
 			streak_count=0
 			initial_opt_done=1
@@ -1012,7 +1023,13 @@ run_optimal_evaluation() {
 		pref_hk="1"
 		lock_to_hk=$(lua -e "local api = require 'luci.kwall.api'; print((not api.is_returnhome_mode() and api.is_hk_node(api.uci_get_c('$now_node', 'remarks'))) and '1' or '0')" 2>/dev/null)
 	fi
+	local fav_first="0" cur_is_fav="0"
+	if [ "$id" = "socks_failover" ] && [ "$(config_n_get @global[0] failover_fav_first 0)" = "1" ]; then
+		fav_first="1"
+		[ "$(config_n_get "$now_node" is_fav 0)" = "1" ] && cur_is_fav="1"
+	fi
 	local best_score="${cur_score:-0}"
+	local best_is_fav="$cur_is_fav"
 	best_node="$now_node"
 	best_rtt="$eff_cur_rtt"
 	local opt_consec_fails=0
@@ -1020,6 +1037,13 @@ run_optimal_evaluation() {
 	shortlist=$(lua -e "local api = require 'luci.kwall.api'; print(api.smart_prescreen_nodes('$id', $top_k, '', '$ign_cd', '$pref_hk') or '')" 2>/dev/null)
 	for cand in $shortlist; do
 		[ "$cand" = "$now_node" ] && continue
+		local cand_is_fav="0"
+		if [ "$fav_first" = "1" ]; then
+			[ "$(config_n_get "$cand" is_fav 0)" = "1" ] && cand_is_fav="1"
+			if [ "$cur_is_fav" = "1" ] && [ "${eff_cur_rtt:-0}" -gt 0 ] && [ "$cand_is_fav" != "1" ]; then
+				continue
+			fi
+		fi
 		if [ "$lock_to_hk" = "1" ]; then
 			local cand_is_hk
 			cand_is_hk=$(lua -e "local api = require 'luci.kwall.api'; print(api.is_hk_node(api.uci_get_c('$cand', 'remarks')) and '1' or '0')" 2>/dev/null)
@@ -1031,10 +1055,12 @@ run_optimal_evaluation() {
 			local cand_meta cand_sc
 			cand_meta=$(get_node_smart_meta "$cand" "$cand_rtt")
 			cand_sc="${cand_meta%%:*}"
-			if [ "${cand_sc:-0}" -gt "$best_score" ] || { [ "${cand_sc:-0}" -eq "$best_score" ] && [ "$cand_rtt" -lt "$best_rtt" ]; }; then
+			if { [ "$fav_first" = "1" ] && [ "$cand_is_fav" = "1" ] && [ "$best_is_fav" != "1" ]; } || \
+			   { [ "$cand_is_fav" = "$best_is_fav" ] && { [ "${cand_sc:-0}" -gt "$best_score" ] || { [ "${cand_sc:-0}" -eq "$best_score" ] && [ "$cand_rtt" -lt "$best_rtt" ]; }; }; }; then
 				best_score="$cand_sc"
 				best_rtt="$cand_rtt"
 				best_node="$cand"
+				best_is_fav="$cand_is_fav"
 			fi
 		else
 			opt_consec_fails=$((opt_consec_fails + 1))
@@ -1075,7 +1101,10 @@ run_optimal_evaluation() {
 	[ "$cur_cost" -lt 1 ] && cur_cost=1
 	local lat_hyst_ok=0
 	local score_hyst_ok=0
-	if [ "$diff_ms" -ge "$req_diff" ] && [ $((diff_ms * 100)) -ge $((eff_cur_rtt * req_pct)) ]; then
+	if [ "$fav_first" = "1" ] && [ "$best_is_fav" = "1" ] && [ "$cur_is_fav" != "1" ]; then
+		lat_hyst_ok=1
+		score_hyst_ok=1
+	elif [ "$diff_ms" -ge "$req_diff" ] && [ $((diff_ms * 100)) -ge $((eff_cur_rtt * req_pct)) ]; then
 		lat_hyst_ok=1
 	fi
 	if [ "$score_gain" -ge "$req_score_gain" ] && [ $((score_gain * 100)) -ge $((cur_cost * 12)) ]; then

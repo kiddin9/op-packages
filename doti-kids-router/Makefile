@@ -3,8 +3,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=doti-kids-router
-PKG_VERSION:=2.6.0
-PKG_RELEASE:=11
+PKG_VERSION:=2.6.1
+PKG_RELEASE:=12
 
 UPDATER_VERSION:=2.1.1
 

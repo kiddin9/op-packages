@@ -1801,8 +1801,8 @@ function get_singbox_version_alert_html()
 		'</div>',
 		xml.pcdata(i18n.translate("Sing-Box Version Too Low")),
 		xml.pcdata(i18n.translatef("Current Sing-Box version (%s) is below the minimum supported baseline (%s+). Sing-Box startup will abort with an error until upgraded.", disp_ver, SINGBOX_MIN_VERSION)),
-		url("other") .. "?tab=app_update",
-		xml.pcdata(i18n.translate("App Update"))
+		url("other") .. "?tab=maintain",
+		xml.pcdata(i18n.translate("System & Maintain"))
 	)
 end
 
@@ -1960,6 +1960,45 @@ function parseURL(url_str, opaque)
 	return res
 end
 
+KNOWN_PUBLIC_DNS_ANYCAST_IPS = {
+	["cloudflare-dns.com"] = "1.1.1.1",
+	["one.one.one.one"] = "1.1.1.1",
+	["mozilla.cloudflare-dns.com"] = "1.1.1.1",
+	["chrome.cloudflare-dns.com"] = "1.1.1.1",
+	["security.cloudflare-dns.com"] = "1.1.1.2",
+	["family.cloudflare-dns.com"] = "1.1.1.3",
+	["dns.google"] = "8.8.8.8",
+	["dns.google.com"] = "8.8.8.8",
+	["dns64.dns.google"] = "8.8.8.8",
+	["dns.quad9.net"] = "9.9.9.9",
+	["dns9.quad9.net"] = "9.9.9.9",
+	["dns10.quad9.net"] = "149.112.112.10",
+	["dns11.quad9.net"] = "9.9.9.11",
+	["doh.opendns.com"] = "146.112.41.2",
+	["dns.opendns.com"] = "208.67.222.222",
+	["dns.adguard-dns.com"] = "94.140.14.14",
+	["dns.adguard.com"] = "94.140.14.14",
+	["unfiltered.adguard-dns.com"] = "94.140.14.140",
+	["family.adguard-dns.com"] = "94.140.14.15",
+	["freedns.controld.com"] = "76.76.2.11",
+	["p0.freedns.controld.com"] = "76.76.2.11",
+	["p1.freedns.controld.com"] = "76.76.2.11",
+	["p2.freedns.controld.com"] = "76.76.2.11",
+	["p3.freedns.controld.com"] = "76.76.2.11",
+	["dns.mullvad.net"] = "194.242.2.2",
+	["dns.alidns.com"] = "223.5.5.5",
+	["doh.pub"] = "1.12.12.12",
+	["dot.pub"] = "1.12.12.12",
+	["doh.360.cn"] = "101.226.4.6",
+	["dot.360.cn"] = "101.226.4.6",
+}
+
+function resolve_known_dns_static_ip(host)
+	local h = trim(tostring(host or "")):lower()
+	if h == "" then return nil end
+	return KNOWN_PUBLIC_DNS_ANYCAST_IPS[h]
+end
+
 function parseDoH(doh_str)
 	doh_str = trim(doh_str)
 	if doh_str == "" then return nil end
@@ -1977,6 +2016,12 @@ function parseDoH(doh_str)
 	res.url = url_part
 	if ip_part and ip_part ~= "" and is_ip(ip_part) then
 		res.hostip = ip_part
+	elseif res.hostname and not is_ip(res.hostname) then
+		local auto_ip = resolve_known_dns_static_ip(res.hostname)
+		if auto_ip then
+			res.hostip = auto_ip
+			res.static_mapped = true
+		end
 	end
 
 	return res
@@ -3423,16 +3468,172 @@ function is_high_multiplier_node(remarks)
 end
 
 function is_node_type_available(ntype)
-	if ntype == "sing-box" then
-		return finded_com("sing-box") ~= nil
-	elseif ntype == "Hysteria2" then
-		return finded_com("hysteria") ~= nil
-	elseif ntype == "Naiveproxy" then
-		return is_finded("naive")
-	elseif ntype == "Socks" then
+	if ntype == "sing-box" or ntype == "Socks" or ntype == "Hysteria2" or ntype == "Naiveproxy" then
 		return finded_com("sing-box") ~= nil
 	end
 	return false
+end
+
+function migrate_legacy_configs(custom_uci, custom_cfg_name, custom_srv_cfg_name)
+	local cur = custom_uci or require("luci.model.uci").cursor()
+	local cfg = custom_cfg_name or appname
+	local srv_cfg = custom_srv_cfg_name or (appname .. "_server")
+	local client_changed = false
+	local server_changed = false
+	local mig_nodes = 0
+	local mig_socks = 0
+	local mig_srv = 0
+
+	-- 1. Client nodes: Hysteria2 / Naiveproxy -> native Sing-Box
+	local valid_normal_nodes = {}
+	cur:foreach(cfg, "nodes", function(s)
+		local sid = s[".name"]
+		if not sid then return end
+		if s.type == "Hysteria2" then
+			cur:set(cfg, sid, "type", "sing-box")
+			cur:set(cfg, sid, "protocol", "hysteria2")
+			cur:set(cfg, sid, "tls", "1")
+			if s.fast_open == "1" then
+				cur:set(cfg, sid, "tcp_fast_open", "1")
+			end
+			cur:delete(cfg, sid, "fast_open")
+			client_changed = true
+			mig_nodes = mig_nodes + 1
+			valid_normal_nodes[sid] = true
+		elseif s.type == "Naiveproxy" then
+			cur:set(cfg, sid, "type", "sing-box")
+			if s.protocol == "quic" then
+				cur:set(cfg, sid, "naive_quic", "1")
+			end
+			cur:set(cfg, sid, "protocol", "naive")
+			cur:set(cfg, sid, "tls", "1")
+			client_changed = true
+			mig_nodes = mig_nodes + 1
+			valid_normal_nodes[sid] = true
+		else
+			local proto = tostring(s.protocol or "")
+			if proto:sub(1, 1) ~= "_" then
+				valid_normal_nodes[sid] = true
+			end
+		end
+	end)
+
+	-- 2. Global subscribe legacy core preference cleanup
+	cur:foreach(cfg, "global_subscribe", function(gs)
+		local sid = gs[".name"]
+		for _, k in ipairs({ "default_core_type", "hysteria2_type", "ss_type", "trojan_type", "vmess_type", "vless_type", "other_type" }) do
+			local v = cur:get(cfg, sid, k)
+			if v ~= nil then
+				cur:delete(cfg, sid, k)
+				client_changed = true
+			end
+		end
+	end)
+
+	-- 3. Global app obsolete binary path cleanup
+	cur:foreach(cfg, "global_app", function(ga)
+		local sid = ga[".name"]
+		if cur:get(cfg, sid, "hysteria_file") ~= nil then
+			cur:delete(cfg, sid, "hysteria_file")
+			client_changed = true
+		end
+	end)
+
+	-- 4. Per-Socks legacy enable_autoswitch -> native Sing-Box _urltest fallback group
+	local socks_obsolete_keys = {
+		"enable_autoswitch", "autoswitch_backup_node", "backup_node_add_mode",
+		"backup_node_group", "backup_node_match_rule", "autoswitch_restore_switch",
+		"autoswitch_testing_time", "autoswitch_connect_timeout", "autoswitch_retry_num",
+		"autoswitch_exclude_info", "autoswitch_exclude_mult",
+	}
+	local pending_ut_groups = {}
+	cur:foreach(cfg, "socks", function(sk)
+		local sid = sk[".name"]
+		if not sid then return end
+		if tostring(sk.enable_autoswitch or "0") == "1" then
+			local cands = {}
+			local seen = {}
+			local function add_cand(nid)
+				nid = trim(tostring(nid or ""))
+				if nid ~= "" and nid ~= "default" and nid ~= "nil" and valid_normal_nodes[nid] and not seen[nid] then
+					seen[nid] = true
+					cands[#cands + 1] = nid
+				end
+			end
+			add_cand(sk.node)
+			local bks = sk.autoswitch_backup_node
+			if type(bks) == "table" then
+				for _, b in ipairs(bks) do add_cand(b) end
+			elseif type(bks) == "string" then
+				for b in bks:gmatch("%S+") do add_cand(b) end
+			end
+			if #cands >= 2 then
+				local raw_int = trim(tostring(sk.autoswitch_testing_time or "30"))
+				if raw_int == "" then raw_int = "30s"
+				elseif raw_int:match("^%d+$") then raw_int = raw_int .. "s" end
+				pending_ut_groups[#pending_ut_groups + 1] = {
+					socks_id = sid,
+					ut_id = "ut_socks_" .. sid:gsub("[^%w_]", "_"),
+					port = tostring(sk.port or sid),
+					cands = cands,
+					interval = raw_int,
+				}
+			elseif #cands == 1 then
+				cur:set(cfg, sid, "node", cands[1])
+			end
+			mig_socks = mig_socks + 1
+		end
+		for _, k in ipairs(socks_obsolete_keys) do
+			if sk[k] ~= nil then
+				cur:delete(cfg, sid, k)
+				client_changed = true
+			end
+		end
+	end)
+
+	for _, g in ipairs(pending_ut_groups) do
+		cur:section(cfg, "nodes", g.ut_id, {
+			type = "sing-box",
+			protocol = "_urltest",
+			remarks = "Socks " .. g.port .. " Auto",
+			urltest_group_type = "fallback",
+			urltest_node = g.cands,
+			urltest_interval = g.interval,
+		})
+		cur:set(cfg, g.socks_id, "node", g.ut_id)
+		client_changed = true
+	end
+
+	if client_changed then
+		cur:save(cfg)
+		cur:commit(cfg)
+	end
+
+	-- 5. Server-side users: Hysteria2 -> Sing-Box hysteria2 inbound
+	local ok_srv = pcall(function()
+		cur:foreach(srv_cfg, "user", function(u)
+			local uid = u[".name"]
+			if uid and u.type == "Hysteria2" then
+				cur:set(srv_cfg, uid, "type", "sing-box")
+				cur:set(srv_cfg, uid, "protocol", "hysteria2")
+				cur:set(srv_cfg, uid, "tls", "1")
+				server_changed = true
+				mig_srv = mig_srv + 1
+			end
+		end)
+	end)
+	if ok_srv and server_changed then
+		cur:save(srv_cfg)
+		cur:commit(srv_cfg)
+	end
+
+	return {
+		client_changed = client_changed,
+		server_changed = server_changed,
+		migrated_nodes = mig_nodes,
+		migrated_socks = mig_socks,
+		migrated_server = mig_srv,
+	}
 end
 
 function get_first_normal_node(exclude_id, prefer_groups)
@@ -3602,13 +3803,21 @@ function get_failover_backup_nodes_list(main_node, include_main)
 		end
 	end
 
-	local result, seen = {}, {}
+	local fav_first = (uci_get_c("@global[0]", "failover_fav_first") == "1")
+	local fav_part, rest_part, seen = {}, {}, {}
 	for _, nid in ipairs(raw) do
 		if (include_main or nid ~= main_node) and not seen[nid] then
 			seen[nid] = true
-			result[#result + 1] = nid
+			if fav_first and valid_map[nid] and valid_map[nid].is_fav == "1" then
+				fav_part[#fav_part + 1] = nid
+			else
+				rest_part[#rest_part + 1] = nid
+			end
 		end
 	end
+	local result = {}
+	for _, nid in ipairs(fav_part) do result[#result + 1] = nid end
+	for _, nid in ipairs(rest_part) do result[#result + 1] = nid end
 	return result, valid_map
 end
 
@@ -3633,15 +3842,18 @@ function resolve_smart_seed_node(main_node)
 			end
 		end
 	end
-	-- Prefer lowest cached HTTP RTT node from pool if available
+	-- Prefer lowest cached HTTP RTT node from pool if available (honoring failover_fav_first with soft fallback)
+	local fav_first = (uci_get_c("@global[0]", "failover_fav_first") == "1")
 	local rtt_map = read_smart_rtt_map("socks_failover")
-	local best_id, best_rtt = nil, nil
+	local best_id, best_rtt, best_is_fav = nil, nil, false
 	for _, nid in ipairs(pool) do
 		local rec = rtt_map[nid]
 		if rec and rec.stage == "http" and rec.rtt and rec.rtt > 0 then
-			if not best_rtt or rec.rtt < best_rtt then
+			local is_f = fav_first and valid_map and valid_map[nid] and valid_map[nid].is_fav == "1" or false
+			if (is_f and not best_is_fav) or ((is_f == best_is_fav) and (not best_rtt or rec.rtt < best_rtt)) then
 				best_rtt = rec.rtt
 				best_id = nid
+				best_is_fav = is_f
 			end
 		end
 	end
@@ -5028,33 +5240,45 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd, prefer_hk)
 	end
 	if #eligible == 0 then return "" end
 
+	local fav_first = (id == "socks_failover") and (uci_get_c("@global[0]", "failover_fav_first") == "1")
 	local rtt_map = read_smart_rtt_map(id)
 	local tcp_all, udp_all = {}, {}
-	local hk_map = {}
+	local hk_map, fav_map = {}, {}
 	for _, nid in ipairs(eligible) do
 		local sec = uci_get_c(nid)
 		if sec and sec[".type"] == "nodes" then
 			if hk_first and is_hk_node(sec.remarks) then
 				hk_map[nid] = true
 			end
+			if fav_first and sec.is_fav == "1" then
+				fav_map[nid] = true
+			end
 			local port_num = tonumber(sec.port)
 			if port_num and port_num >= 1 and port_num <= 65535 and not is_placeholder_node_addr(sec.address) and (not sec.chain_proxy or sec.chain_proxy == "") and not is_udp_only_node(sec) then
-				tcp_all[#tcp_all + 1] = { id = nid, address = trim(sec.address), port = port_num, is_hk = hk_map[nid] or false }
+				tcp_all[#tcp_all + 1] = { id = nid, address = trim(sec.address), port = port_num, is_hk = hk_map[nid] or false, is_fav = fav_map[nid] or false }
 			else
 				udp_all[#udp_all + 1] = nid
 			end
 		end
 	end
 
-	-- Cap per-round TCP probes to 32 nodes using HK-first (when requested) + cached-best + rotating cursor
+	-- Cap per-round TCP probes to 32 nodes using Fav-first / HK-first (when requested) + cached-best + rotating cursor
 	local tcp_cands = {}
 	if #tcp_all <= 32 then
 		tcp_cands = tcp_all
 	else
 		local picked = {}
+		if fav_first then
+			for _, item in ipairs(tcp_all) do
+				if item.is_fav and #tcp_cands < 20 then
+					tcp_cands[#tcp_cands + 1] = item
+					picked[item.id] = true
+				end
+			end
+		end
 		if hk_first then
 			for _, item in ipairs(tcp_all) do
-				if item.is_hk and #tcp_cands < 18 then
+				if item.is_hk and not picked[item.id] and #tcp_cands < 24 then
 					tcp_cands[#tcp_cands + 1] = item
 					picked[item.id] = true
 				end
@@ -5167,10 +5391,11 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd, prefer_hk)
 	for _, item in ipairs(tcp_cands) do
 		local ms = tcp_results[item.id] or 0
 		if ms > 0 then
-			live_tcp[#live_tcp + 1] = { id = item.id, rtt = ms, is_hk = item.is_hk and 1 or 0 }
+			live_tcp[#live_tcp + 1] = { id = item.id, rtt = ms, is_hk = item.is_hk and 1 or 0, is_fav = item.is_fav and 1 or 0 }
 		end
 	end
 	table.sort(live_tcp, function(a, b)
+		if fav_first and a.is_fav ~= b.is_fav then return a.is_fav > b.is_fav end
 		if hk_first and a.is_hk ~= b.is_hk then return a.is_hk > b.is_hk end
 		return a.rtt < b.rtt
 	end)
@@ -5181,8 +5406,13 @@ function smart_prescreen_nodes(id, top_n, skip_node, ignore_cd, prefer_hk)
 		seen[live_tcp[i].id] = true
 	end
 
-	-- Sort UDP-only candidates (HK first when requested, then cached HTTP RTT) and include up to 2
+	-- Sort UDP-only candidates (Fav first, HK first when requested, then cached HTTP RTT) and include up to 2
 	table.sort(udp_all, function(a, b)
+		if fav_first then
+			local fa = fav_map[a] and 1 or 0
+			local fb = fav_map[b] and 1 or 0
+			if fa ~= fb then return fa > fb end
+		end
 		if hk_first then
 			local ha = hk_map[a] and 1 or 0
 			local hb = hk_map[b] and 1 or 0
@@ -6511,9 +6741,79 @@ function try_clash_api_hot_reload()
 	cur.flush_set = nil
 	pcall(remove, TMP_PATH .. "/unlock_cache.json")
 	fs.writefile(HOT_RELOAD_SNAP_FILE, jsonc.stringify(cur))
+	pcall(remove, TMP_PATH .. "/config_check_rejected")
 	record_reload_telemetry("hot_switch")
 	log(string.format("⚡ 零断流热切换完成：底层拓扑未变，已通过 Clash API 毫秒级切换 %d 项出站指向（国内直连零中断）。", #mutations))
 	return true
+end
+
+function prepare_preflight_check_file(out_path, custom_uci, opts)
+	opts = opts or {}
+	if not out_path or out_path == "" then return 0 end
+	local cur_uci = custom_uci or require("luci.model.uci").cursor()
+	if not custom_uci then
+		pcall(function() cur_uci:load(c_config) end)
+	end
+	if tostring(cur_uci:get(c_config, "@global[0]", "enabled") or "0") ~= "1" then
+		return 0
+	end
+	local g_node = trim(tostring(cur_uci:get(c_config, "@global[0]", "node") or ""))
+	if g_node == "" or g_node == "nil" then
+		return 2
+	end
+	if g_node == "socks_failover" then
+		return 0
+	end
+	local nsec = cur_uci:get_all(c_config, g_node)
+	if type(nsec) ~= "table" then
+		return 2
+	end
+	if tostring(nsec.type or ""):lower() ~= "sing-box" then
+		return 0
+	end
+
+	local acl_dir = TMP_PATH .. "/acl/default"
+	local args_file = acl_dir .. "/global_gen_args.json"
+	local args = fs.access(args_file) and jsonc.parse(fs.readfile(args_file) or "") or nil
+	if type(args) ~= "table" then
+		args = {
+			flag = "global",
+			node = g_node,
+			redir_port = "1041",
+			dns_listen_port = "15353",
+			run_in_global = "1",
+		}
+	end
+	args.node = g_node
+	args.no_run = "1"
+	args.run_in_global = "1"
+	args.loglevel = tostring(cur_uci:get(c_config, "@global[0]", "loglevel") or args.loglevel or "warn")
+	local r_fake = tostring(cur_uci:get(c_config, "@global[0]", "remote_fakedns") or "0")
+	args.remote_dns_fake = (r_fake == "1") and "1" or nil
+	local r_ecs = trim(tostring(cur_uci:get(c_config, "@global[0]", "remote_dns_client_ip") or ""))
+	args.remote_dns_client_ip = (r_ecs ~= "") and r_ecs or nil
+
+	local sb_script = "/usr/lib/lua/luci/kwall/util_sing-box.lua"
+	local next_args_json = jsonc.stringify(args)
+	local generated_ok = false
+	if not opts.in_process and fs.access(sb_script) then
+		local rc = sys.call("lua " .. util.shellquote(sb_script) .. " gen_config " .. util.shellquote(next_args_json) .. " > " .. util.shellquote(out_path) .. " 2>/dev/null")
+		generated_ok = (rc == 0) and ((fs.stat(out_path, "size") or 0) > 2)
+	else
+		local ok_mod, sb_mod = pcall(require, "luci.kwall.util_sing-box")
+		if ok_mod and sb_mod and type(sb_mod.gen_config) == "function" then
+			local ok_gen, cfg_str = pcall(sb_mod.gen_config, args)
+			if ok_gen and type(cfg_str) == "string" and #cfg_str > 2 then
+				fs.writefile(out_path, cfg_str .. "\n")
+				generated_ok = true
+			end
+		end
+	end
+	if not generated_ok then
+		pcall(remove, out_path)
+		return 3
+	end
+	return 1
 end
 
 try_hot_reload = try_clash_api_hot_reload

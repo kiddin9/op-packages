@@ -1,0 +1,4 @@
+#!/bin/sh
+# Only for first boot of an image, after sysupgrade restored /etc/config.
+[ "${pkgname:-}" = luci-app-iptvhelper ] && exit 0
+/usr/bin/python3 /usr/lib/iptvhelper-app/control.py sync

@@ -54,6 +54,8 @@ class DailyScheduleTests(unittest.TestCase):
 
 class ExecutionTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(app.instances,'ACTIVE')).exists.return_value=True
+        self.enterContext(patch.object(app.instances,'running',return_value=True))
         self.settings_patch=patch.object(app,'settings',return_value={})
         self.settings_patch.start();self.addCleanup(self.settings_patch.stop)
     def test_start_is_durable_before_attempt_and_retries_hold_lock(self):

@@ -35,26 +35,6 @@ local function next_free_socks_port(current_sid)
 	return candidate
 end
 
-local function has_saved_manual_backups(section)
-	local list = m:get(section, "autoswitch_backup_node")
-	if type(list) == "table" then
-		return #list > 0
-	elseif type(list) == "string" then
-		return api.trim(list) ~= ""
-	end
-	return false
-end
-
-local function has_custom_probe_overrides(section)
-	local interval = m:get(section, "autoswitch_testing_time")
-	local timeout = m:get(section, "autoswitch_connect_timeout")
-	local retry = m:get(section, "autoswitch_retry_num")
-	if interval and tostring(interval) ~= "30" then return true end
-	if timeout and tostring(timeout) ~= "3" then return true end
-	if retry and tostring(retry) ~= "1" then return true end
-	return false
-end
-
 s = m:section(NamedSection, sec_id, "socks", translate("Socks Config"))
 s.addremove = false
 s.dynamic = false
@@ -78,21 +58,8 @@ if m:get("@global[0]", "socks_enabled") ~= "1" then
 	auto_socks_main.remove = function() end
 end
 
-local auto_switch_tip
-local current_node = api.get_cache_var(sec_id)
-if current_node and tonumber(m:get(sec_id, "enable_autoswitch") or 0) == 1 then
-	local n = m:get(current_node)
-	if n then
-		local remarks = api.get_node_remarks(n)
-		local url = api.url("node_config", n[".name"])
-		auto_switch_tip = translatef("Current node: %s", string.format('<a href="%s">%s</a>', url, remarks))
-	end
-end
-
-local socks_node = s:option(ListValue, "node", translate("Node"))
-if auto_switch_tip then
-	socks_node.description = auto_switch_tip
-end
+local socks_node = s:option(ListValue, "node", translate("Node"),
+	translate("Tip: Select any Sing-Box URLTest / Fallback virtual node group for zero-overhead native multi-node failover."))
 socks_node.template = m:template_path("/cbi/nodes_listvalue")
 socks_node.group = { "" }
 socks_node:value("default", translate("Follow Current Main Node"))
@@ -127,7 +94,7 @@ local enable_http
 if has_singbox then
 	local saved_http = tonumber(m:get(sec_id, "http_port") or 0) or 0
 	enable_http = s:option(Flag, "_enable_http", translate("Separate HTTP Port"),
-		translate("Optional. Expose an additional standalone HTTP port (only needed when Mixed Port is disabled or when using a standalone non-Mixed core such as native Hysteria2)."))
+		translate("Optional. Expose an additional standalone HTTP port when Mixed Port is disabled."))
 	enable_http.default = "0"
 	enable_http.rmempty = false
 	enable_http.cfgvalue = function(self, section)
@@ -216,149 +183,12 @@ o_pass.validate = function(self, value)
 	return p
 end
 
----- 3. Modernized Auto Switch (Aligned with Global Failover UX)
-local o_as = s:option(Flag, "enable_autoswitch", translate("Auto Switch"))
-o_as.default = "0"
-o_as.rmempty = false
-
-local o_mode = s:option(ListValue, "backup_node_add_mode", translate("Backup Node Source"),
-	translate("Choose how candidate backup nodes are selected and ordered when the primary node fails."))
-o_mode:depends("enable_autoswitch", true)
-o_mode.default = "auto"
-o_mode:value("auto", translate("All Available Nodes"))
-o_mode:value("manual", translate("Manual Selection & Order"))
-o_mode:value("batch", translate("Group & Keyword Rules"))
-o_mode.cfgvalue = function(self, section)
-	local v = m:get(section, self.option)
-	if v and v ~= "" then return v end
-	return has_saved_manual_backups(section) and "manual" or "auto"
-end
-
-o = s:option(Flag, "autoswitch_exclude_info", translate("Exclude Info & Quota Nodes"),
-	translate("Automatically skip non-proxy informational entries such as remaining traffic, expiration date, website, or maintenance notices."))
-o.default = "1"
-o.rmempty = false
-o:depends({ enable_autoswitch = true, backup_node_add_mode = "auto" })
-o:depends({ enable_autoswitch = true, backup_node_add_mode = "batch" })
-
-o = s:option(Flag, "autoswitch_exclude_mult", translate("Exclude High-Multiplier Nodes"),
-	translate("Automatically skip nodes marked with 2x, 3x, or high-multiplier tags so background probing and switching never burn premium quota."))
-o.default = "1"
-o.rmempty = false
-o:depends({ enable_autoswitch = true, backup_node_add_mode = "auto" })
-o:depends({ enable_autoswitch = true, backup_node_add_mode = "batch" })
-
-local dl = s:option(DynamicList, "autoswitch_backup_node", translate("List of backup nodes"),
-	translate("Ordered failover nodes (drag to reorder priority). Automatically used in sequence when the primary node fails health checks."))
-dl:depends({ enable_autoswitch = true, backup_node_add_mode = "manual" })
-dl.template = m:template_path("/cbi/nodes_dynamiclist")
-dl.group = {}
-dl.write = function(self, section, value)
-	local primary = socks_node:formvalue(section)
-	local v = type(value) == "table" and value or { value }
-	local t, seen = {}, {}
-	for _, x in ipairs(v) do
-		if x and x ~= "" and x ~= primary and not seen[x] then
-			seen[x] = true
-			t[#t + 1] = x
-		end
-	end
-	return DynamicList.write(self, section, t)
-end
-
 for _, v in ipairs(nodes_table) do
-	if v.protocol ~= "_shunt" then
-		if v.node_type == "normal" then
-			dl:value(v.id, v.remark)
-			dl.group[#dl.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
-		end
-		o_as:depends({ node = v.id })
-	end
 	socks_node:value(v.id, v.remark)
 	socks_node.group[#socks_node.group + 1] = (v.group and v.group ~= "") and v.group or translate("default")
 end
 
-o = s:option(DummyValue, "_socks_manual_btns", "　")
-o.rawhtml = true
-o:depends({ enable_autoswitch = true, backup_node_add_mode = "manual" })
-o.cfgvalue = function(self, section)
-	local dl_cbid = dl:cbid(section)
-	return string.format([[
-		<div style="display:flex;flex-wrap:wrap;gap:6px;">
-			<input class="btn cbi-button cbi-button-add" type="button" onclick="window.pwFailoverBatchKey &amp;&amp; window.pwFailoverBatchKey('%s', 'add')" value="%s" />
-			<input class="btn cbi-button cbi-button-remove" type="button" onclick="window.pwFailoverBatchKey &amp;&amp; window.pwFailoverBatchKey('%s', 'remove')" value="%s" />
-			<input class="btn cbi-button cbi-button-reset" type="button" onclick="window.pwFailoverBatchKey &amp;&amp; window.pwFailoverBatchKey('%s', 'clear')" value="%s" />
-		</div>
-	]],
-	dl_cbid, translate("Add by Keyword"),
-	dl_cbid, translate("Remove by Keyword"),
-	dl_cbid, translate("Clear List"))
-end
-
-o = s:option(MultiValue, "backup_node_group", translate("Select Group"),
-	translate("Leave all unchecked to match across all groups."))
-o:depends({ enable_autoswitch = true, backup_node_add_mode = "batch" })
-o.widget = "checkbox"
-o:value("default", translate("default"))
-local groups = {}
-m:foreach("nodes", function(nd)
-	if nd.group and nd.group ~= "" then
-		groups[nd.group] = true
-	end
-end)
-for k in pairs(groups) do
-	o:value(api.UrlEncode(k), k)
-end
-
-o = s:option(Value, "backup_node_match_rule", translate("Node Matching Rules"))
-o:depends({ enable_autoswitch = true, backup_node_add_mode = "batch" })
-local descrStr = "Example: <code>^A && B && !C && D$</code><br>"
-	.. "This means the node remark must start with A (^), include B, exclude C (!), and end with D ($).<br>"
-	.. "Conditions are joined by <code>&&</code> (AND), and their order does not affect the result.<br>"
-	.. "Multiple groups can be separated by <code>||</code> (OR), matching succeeds if any group matches.<br>"
-	.. "Example: <code>A && B || C && D</code> means (A AND B) OR (C AND D)."
-o.description = translate(descrStr)
-
-o = s:option(Flag, "autoswitch_restore_switch", translate("Auto Switch Back to Primary"),
-	translate("Immediately switch back to the main node when it becomes available."))
-o.default = "1"
-o.rmempty = false
-o:depends("enable_autoswitch", true)
-
-local custom_probe = s:option(Flag, "_custom_probe", translate("Custom Health Check Settings"),
-	translate("Use built-in balanced probe parameters by default (automatic 204 check every 30s matched to Outbound / Return-to-China scenario, 3s timeout, 1 retry). Enable to customize."))
-custom_probe.default = "0"
-custom_probe.rmempty = false
-custom_probe:depends("enable_autoswitch", true)
-custom_probe.cfgvalue = function(self, section)
-	return has_custom_probe_overrides(section) and "1" or "0"
-end
-custom_probe.write = function(self, section, value)
-	if value ~= self:cfgvalue(section) then self.map.changed = true end
-end
-custom_probe.remove = function(self, section)
-	if self:cfgvalue(section) ~= "0" then self.map.changed = true end
-end
-
-o = s:option(Value, "autoswitch_testing_time", translate("How often to test"), translate("Units:seconds"))
-o.datatype = "min(10)"
-o.default = "30"
-o.placeholder = "30"
-o:depends({ enable_autoswitch = true, _custom_probe = true })
-
-o = s:option(Value, "autoswitch_connect_timeout", translate("Timeout seconds"), translate("Units:seconds"))
-o.datatype = "range(2,10)"
-o.default = "3"
-o.placeholder = "3"
-o:depends({ enable_autoswitch = true, _custom_probe = true })
-
-o = s:option(Value, "autoswitch_retry_num", translate("Timeout retry num"))
-o.datatype = "range(1,5)"
-o.default = "1"
-o.placeholder = "1"
-o:depends({ enable_autoswitch = true, _custom_probe = true })
-
----- 4. Optional Instance Log (Disabled by Default to Save /tmp RAM)
+---- 3. Optional Instance Log (Disabled by Default to Save /tmp RAM)
 o = s:option(Flag, "log", translate("Enable") .. " " .. translate("Log"))
 o.default = "0"
 o.rmempty = false
@@ -379,16 +209,8 @@ end
 o:depends("log", true)
 
 function m.on_before_save(self)
-	if socks_node:formvalue(sec_id) == "default" then
-		self:set(sec_id, "enable_autoswitch", "0")
-	end
 	if enable_http and enable_http:formvalue(sec_id) ~= "1" then
 		self:set(sec_id, "http_port", "0")
-	end
-	if o_as:formvalue(sec_id) == "1" and custom_probe:formvalue(sec_id) ~= "1" then
-		self:del(sec_id, "autoswitch_testing_time")
-		self:del(sec_id, "autoswitch_connect_timeout")
-		self:del(sec_id, "autoswitch_retry_num")
 	end
 end
 

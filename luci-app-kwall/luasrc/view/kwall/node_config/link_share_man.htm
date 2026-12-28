@@ -5,8 +5,7 @@ local map = self.map
 local api = map.api
 local config = map.config
 
-local has_singbox = api.finded_com("sing-box") or ""
-local has_hysteria2 = api.finded_com("hysteria") or ""
+local has_singbox = api.finded_com("sing-box") or "1"
 
 local current_node = map:get(section) or {}
 local lsm_cfg = {
@@ -16,13 +15,13 @@ local lsm_cfg = {
 	current_type = current_node.type or "",
 	gen_url = api.url("gen_client_config"),
 	has_singbox = tostring(has_singbox),
-	has_hysteria2 = tostring(has_hysteria2),
-	ss_type = has_singbox ~= "" and "sing-box" or "",
-	trojan_type = has_singbox ~= "" and "sing-box" or "",
-	vmess_type = has_singbox ~= "" and "sing-box" or "",
-	vless_type = has_singbox ~= "" and "sing-box" or "",
-	hysteria2_type = tostring(api.get_core("hysteria2_type", {{has_hysteria2 ~= "" and has_hysteria2 or nil, "hysteria2"}, {has_singbox ~= "" and has_singbox or nil, "sing-box"}}) or ""),
-	other_type = has_singbox ~= "" and "sing-box" or "",
+	has_hysteria2 = "",
+	ss_type = "sing-box",
+	trojan_type = "sing-box",
+	vmess_type = "sing-box",
+	vless_type = "sing-box",
+	hysteria2_type = "sing-box",
+	other_type = "sing-box",
 	i18n = {
 		qr_too_long = translate("Share URL is too long to generate a QR code."),
 		fatal_get = translate("Fatal on get option, please help in debug:") .. " ",
@@ -37,7 +36,7 @@ local lsm_cfg = {
 -%>
 <script type="text/javascript">window.KW_LSM_CFG = <%=(json.stringify(lsm_cfg)):gsub("</", "<\/")%>;</script>
 <script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
-<script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/link-share.js?v=<%=pcdata(api.get_version())%>"></script>
+<script type="text/javascript" src="<%=resource%>/view/<%=api.appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r50"></script>
 <style>
 .share-toolbar {
 	display: inline-block;

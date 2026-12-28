@@ -3,7 +3,7 @@ import argparse,hashlib,json,os,shutil,tarfile,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 CLIENT_MODULES=('__init__','auth','catalog','client','collector','epg_store','network_dns','parsing','platform','publisher','transport')
-EXECUTABLES=('etc/init.d/iptvhelper-relay','etc/init.d/iptvhelper-app','etc/init.d/iptvhelper-policy','etc/hotplug.d/iface/97-iptvhelper-policy','usr/libexec/rpcd/iptvhelper')
+EXECUTABLES=('etc/init.d/iptvhelper','etc/uci-defaults/95-iptvhelper','etc/hotplug.d/iface/97-iptvhelper-policy','usr/libexec/rpcd/iptvhelper')
 
 def prepare(destination=None):
     base=(ROOT/'build').resolve();base.mkdir(exist_ok=True)

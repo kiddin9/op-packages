@@ -1539,13 +1539,11 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 			result.hysteria2_obfs_MinPacketSize = params.minpacketsize or "512"
 			result.hysteria2_obfs_MaxPacketSize = params.maxpacketsize or "1200"
 		end
-		if (sub_hysteria2_type == "sing-box" and has_singbox) or (not has_hysteria2 and has_singbox) then
+		if has_singbox then
 			result.type = 'sing-box'
 			result.protocol = "hysteria2"
-		elseif has_hysteria2 then
-			result.type = "Hysteria2"
 		else
-			log("跳过 Hysteria2 节点，因未适配到 Hysteria2 核心程序，或未正确设置节点使用类型。")
+			log("跳过 Hysteria2 节点，因未安装 Sing-Box 核心程序。")
 			return nil
 		end
 		local insecure = params.allowinsecure or params.insecure
@@ -2609,6 +2607,7 @@ local function update_node(manual)
 	local seq_map = {}
 	local imported_name_to_id = {}
 	local pending_preproxy_links = {}
+	local newly_added_by_grp_rmk = {}
 
 	for _, v in ipairs(nodeResult) do
 		local remark = v["remark"]
@@ -2715,7 +2714,7 @@ local function update_node(manual)
 						end
 					end
 					for old_k, _ in pairs(old_sec) do
-						if old_k:sub(1, 1) ~= "." and old_k ~= "user_edited" and old_k ~= "sub_orig" and values[old_k] == nil then
+						if old_k:sub(1, 1) ~= "." and old_k ~= "user_edited" and old_k ~= "sub_orig" and old_k ~= "is_fav" and values[old_k] == nil then
 							if locked_set[old_k] then
 								if orig_tbl[old_k] ~= "__nil__" then
 									orig_tbl[old_k] = "__nil__"
@@ -2743,6 +2742,12 @@ local function update_node(manual)
 				else
 					uci:section(c_config, "nodes", nid, values)
 					added_cnt = added_cnt + 1
+					if values.remarks and values.remarks ~= "" then
+						local mig_k = tostring(values.group or ""):lower() .. "\0" .. tostring(values.remarks)
+						if not newly_added_by_grp_rmk[mig_k] then
+							newly_added_by_grp_rmk[mig_k] = nid
+						end
+					end
 				end
 				if values.remarks and values.remarks ~= "" then
 					imported_name_to_id[values.remarks] = nid
@@ -2793,6 +2798,15 @@ local function update_node(manual)
 
 	if manual == 0 then
 		for stale_id, _ in pairs(stale_sub_ids) do
+			local old_s = existing_sub_nodes[stale_id]
+			if old_s and old_s.is_fav == "1" and old_s.remarks and old_s.remarks ~= "" then
+				local mig_k = tostring(old_s.group or ""):lower() .. "\0" .. tostring(old_s.remarks)
+				local target_nid = newly_added_by_grp_rmk[mig_k]
+				if target_nid then
+					uci_set(target_nid, "is_fav", "1")
+					newly_added_by_grp_rmk[mig_k] = nil
+				end
+			end
 			uci_del(stale_id)
 			removed_cnt = removed_cnt + 1
 			if active_set[stale_id] then active_touched = true end

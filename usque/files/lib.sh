@@ -43,6 +43,32 @@ valid_ipv4() {
 	done
 }
 
+valid_ipv6() {
+	case "$1" in '' | *[!0-9A-Fa-f:]*) return 1 ;; esac
+	echo "$1" | grep -q ':' || return 1
+	awk -v ip="$1" 'BEGIN {
+		if (ip == "::" || ip ~ /:::/ || ip ~ /^:[^:]/ || ip ~ /[^:]:$/) exit 1
+		n = split(ip, parts, "::")
+		if (n > 2) exit 1
+		total = 0
+		for (i = 1; i <= n; i++) {
+			if (parts[i] == "") continue
+			m = split(parts[i], groups, ":")
+			for (j = 1; j <= m; j++) {
+				if (groups[j] !~ /^[0-9A-Fa-f]{1,4}$/) exit 1
+			}
+			total += m
+		}
+		if (n == 1 && total != 8) exit 1
+		if (n == 2 && total >= 8) exit 1
+		exit 0
+	}'
+}
+
+valid_endpoint() {
+	valid_ipv4 "$1" || valid_ipv6 "$1"
+}
+
 valid_ifname() {
 	case "$1" in '' | *[!A-Za-z0-9._-]*) return 1 ;; esac
 	echo "$1" | grep -Eq '^[A-Za-z][A-Za-z0-9._-]{0,14}$'
@@ -129,7 +155,7 @@ read_route_state() {
 	safe_token "$state_token" && valid_ifname "$state_iface" && valid_ifname "$state_lan" || return 1
 	case "$state_route_lan" in 0 | 1) : ;; *) return 1 ;; esac
 	case "${state_route_dns:-0}" in '' | 0) state_route_dns=0 ;; 1) : ;; *) return 1 ;; esac
-	if [ "$state_route_lan" = 1 ]; then valid_ipv4 "$state_endpoint" || return 1; fi
+	if [ "$state_route_lan" = 1 ]; then valid_endpoint "$state_endpoint" || return 1; fi
 	[ "$state_route_dns" = 1 ] && [ "$state_route_lan" != 1 ] && return 1
 	return 0
 }

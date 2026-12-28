@@ -304,8 +304,8 @@ msgstr "探测间隔"
 msgid "The interval between initiating probes."
 msgstr "定期发起连通性探测的时间间隔。"
 
-msgid "The time format is numbers + units, such as '10s', '2h45m', and the supported time units are &lt;code&gt;s&lt;/code&gt;, &lt;code&gt;m&lt;/code&gt;, &lt;code&gt;h&lt;/code&gt;, which correspond to seconds, minutes, and hours, respectively."
-msgstr "格式为数字加单位，例如 &lt;code&gt;10s&lt;/code&gt;、&lt;code&gt;2h45m&lt;/code&gt;；支持 &lt;code&gt;s&lt;/code&gt;（秒）、&lt;code&gt;m&lt;/code&gt;（分）、&lt;code&gt;h&lt;/code&gt;（时）。"
+msgid "The time format is numbers + units, such as '10s', '2h45m', and the supported time units are <code>s</code>, <code>m</code>, <code>h</code>, which correspond to seconds, minutes, and hours, respectively."
+msgstr "格式为数字加单位，例如 <code>10s</code>、<code>2h45m</code>；支持 <code>s</code>（秒）、<code>m</code>（分）、<code>h</code>（时）。"
 
 msgid "When the unit is not filled in, it defaults to seconds."
 msgstr "未填写单位时，默认为秒。"
@@ -373,8 +373,8 @@ msgstr "仅 IPv6"
 msgid "Load balancing node list"
 msgstr "负载均衡节点列表"
 
-msgid "Load balancing node list, &lt;a target=&#39;_blank&#39; href=&#39;https://xtls.github.io/config/routing.html#balancerobject&#39;&gt;document&lt;/a&gt;"
-msgstr "参与负载均衡的节点列表，&lt;a target=&#39;_blank&#39; href=&#39;https://xtls.github.io/config/routing.html#balancerobject&#39;&gt;官方文档&lt;/a&gt;"
+msgid "Load balancing node list, <a target='_blank' href='https://xtls.github.io/config/routing.html#balancerobject'>document</a>"
+msgstr "参与负载均衡的节点列表，<a target='_blank' href='https://xtls.github.io/config/routing.html#balancerobject'>官方文档</a>"
 
 msgid "From Share URL"
 msgstr "导入分享链接"
@@ -844,8 +844,8 @@ msgstr "禁用 SNI（不发送服务器域名）"
 msgid "Enable 0-RTT QUIC handshake"
 msgstr "客户端启用 0-RTT QUIC 连接握手"
 
-msgid "&lt;br /&gt;none: default, no masquerade, data sent is packets with no characteristics.&lt;br /&gt;srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).&lt;br /&gt;utp: packets disguised as uTP will be recognized as bittorrent downloaded data.&lt;br /&gt;wechat-video: packets disguised as WeChat video calls.&lt;br /&gt;dtls: disguised as DTLS 1.2 packet.&lt;br /&gt;wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)&lt;br /&gt;dns: Disguising traffic as DNS requests."
-msgstr "&lt;br /&gt;none：默认值，不进行伪装，发送的数据是没有特征的数据包。&lt;br /&gt;srtp：伪装成 SRTP 数据包，会被识别为视频通话数据（如 FaceTime）。&lt;br /&gt;utp：伪装成 uTP 数据包，会被识别为 BT 下载数据。&lt;br /&gt;wechat-video：伪装成微信视频通话的数据包。&lt;br /&gt;dtls：伪装成 DTLS 1.2 数据包。&lt;br /&gt;wireguard：伪装成 WireGuard 数据包。(并不是真正的 WireGuard 协议)&lt;br /&gt;dns：把流量伪装成 DNS 请求。"
+msgid "<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)<br />dns: Disguising traffic as DNS requests."
+msgstr "<br />none：默认值，不进行伪装，发送的数据是没有特征的数据包。<br />srtp：伪装成 SRTP 数据包，会被识别为视频通话数据（如 FaceTime）。<br />utp：伪装成 uTP 数据包，会被识别为 BT 下载数据。<br />wechat-video：伪装成微信视频通话的数据包。<br />dtls：伪装成 DTLS 1.2 数据包。<br />wireguard：伪装成 WireGuard 数据包。(并不是真正的 WireGuard 协议)<br />dns：把流量伪装成 DNS 请求。"
 
 msgid "Use it together with the DNS disguised type. You can fill in any domain."
 msgstr "配合伪装类型 DNS 使用，可随便填一个域名。"
@@ -1066,8 +1066,8 @@ msgstr "握手服务器"
 msgid "Handshake Server Port"
 msgstr "握手服务器端口"
 
-msgid "Override the connection destination address with the sniffed domain.&lt;br /&gt;Otherwise use sniffed domain for routing only.&lt;br /&gt;If using shunt nodes, configure the domain shunt rules correctly."
-msgstr "用探测出的域名覆盖连接目标地址。&lt;br /&gt;否则仅将探测得到的域名用于路由。&lt;br /&gt;如使用分流节点，请正确设置域名分流规则。"
+msgid "Override the connection destination address with the sniffed domain.<br />Otherwise use sniffed domain for routing only.<br />If using shunt nodes, configure the domain shunt rules correctly."
+msgstr "用探测出的域名覆盖连接目标地址。<br />否则仅将探测得到的域名用于路由。<br />如使用分流节点，请正确设置域名分流规则。"
 
 msgid "Protocol parameter. Will waste traffic randomly if enabled."
 msgstr "协议混淆参数：开启后会随机填充冗余数据以对抗流量特征识别（会增加少量流量消耗）。"
@@ -1246,8 +1246,8 @@ msgstr "URLTest"
 msgid "URLTest node list"
 msgstr "URLTest 节点列表"
 
-msgid "List of nodes to test, &lt;a target=&#39;_blank&#39; href=&#39;https://sing-box.sagernet.org/configuration/outbound/urltest&#39;&gt;document&lt;/a&gt;"
-msgstr "参与自动测速的节点列表，&lt;a target=&#39;_blank&#39; href=&#39;https://sing-box.sagernet.org/zh/configuration/outbound/urltest&#39;&gt;官方文档&lt;/a&gt;"
+msgid "List of nodes to test, <a target='_blank' href='https://sing-box.sagernet.org/configuration/outbound/urltest'>document</a>"
+msgstr "参与自动测速的节点列表，<a target='_blank' href='https://sing-box.sagernet.org/zh/configuration/outbound/urltest'>官方文档</a>"
 
 msgid "Test interval"
 msgstr "测试间隔"
@@ -4015,8 +4015,8 @@ msgstr "已忽略 %d 行无效规则"
 msgid "Matches ahead of FakeIP & Shunt Rules (Unlock DNS / Split-DNS / Static IP)"
 msgstr "最优先匹配，早于 FakeIP 与分流规则（流媒体解锁 DNS / 内网域控 / 静态 IP）"
 
-msgid "One rule per line: &lt;code&gt;domain target [direct|proxy]&lt;/code&gt;. Matches ahead of FakeIP and persists across subscription switches.&lt;br /&gt;Examples: &lt;code&gt;netflix.com,nflxvideo.net 154.12.x.x direct&lt;/code&gt; (Unlock DNS) · &lt;code&gt;nas.home.arpa 192.168.1.10&lt;/code&gt; (Static IP) · &lt;code&gt;telemetry.example.com rcode://nxdomain&lt;/code&gt;"
-msgstr "每行一条规则：&lt;code&gt;域名 目标DNS或固定IP [direct|proxy]&lt;/code&gt;，匹配优先级高于 FakeIP 且在切换订阅时持久生效。&lt;br /&gt;示例：&lt;code&gt;netflix.com,nflxvideo.net 154.12.x.x direct&lt;/code&gt;（流媒体解锁 DNS）· &lt;code&gt;nas.home.arpa 192.168.1.10&lt;/code&gt;（静态 Hosts IP）· &lt;code&gt;telemetry.example.com rcode://nxdomain&lt;/code&gt;（DNS 级阻断）"
+msgid "One rule per line: <code>domain target [direct|proxy]</code>. Matches ahead of FakeIP and persists across subscription switches.<br />Examples: <code>netflix.com,nflxvideo.net 154.12.x.x direct</code> (Unlock DNS) · <code>nas.home.arpa 192.168.1.10</code> (Static IP) · <code>telemetry.example.com rcode://nxdomain</code>"
+msgstr "每行一条规则：<code>域名 目标DNS或固定IP [direct|proxy]</code>，匹配优先级高于 FakeIP 且在切换订阅时持久生效。<br />示例：<code>netflix.com,nflxvideo.net 154.12.x.x direct</code>（流媒体解锁 DNS）· <code>nas.home.arpa 192.168.1.10</code>（静态 Hosts IP）· <code>telemetry.example.com rcode://nxdomain</code>（DNS 级阻断）"
 
 msgid "Shunt & Device Rules"
 msgstr "分流与设备规则"
@@ -4317,9 +4317,6 @@ msgstr "配置分流规则"
 
 msgid "Ports & Base DNS"
 msgstr "端口与基础 DNS"
-
-msgid "Expand Ports & Base DNS"
-msgstr "展开端口与基础 DNS"
 
 msgid "Hide Ports & Base DNS"
 msgstr "收起端口与基础 DNS"
@@ -4885,8 +4882,8 @@ msgstr "绕过节点 IP"
 msgid "Disable to apply routing rules to other sites sharing a node's IP address."
 msgstr "关闭后，与节点共用 IP 的其他网站将按分流规则处理。"
 
-msgid "&lt;br /&gt;none: default, no masquerade, data sent is packets with no characteristics.&lt;br /&gt;srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).&lt;br /&gt;utp: packets disguised as uTP will be recognized as bittorrent downloaded data.&lt;br /&gt;wechat-video: packets disguised as WeChat video calls.&lt;br /&gt;dtls: disguised as DTLS 1.2 packet.&lt;br /&gt;wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)"
-msgstr "&lt;br /&gt;none：默认，无伪装，发送无特征数据包。&lt;br /&gt;srtp：伪装为 SRTP 数据包，将被识别为视频通话流量（如 FaceTime）。&lt;br /&gt;utp：伪装为 uTP 数据包，将被识别为 BT 下载流量。&lt;br /&gt;wechat-video：伪装为微信视频通话数据包。&lt;br /&gt;dtls：伪装为 DTLS 1.2 数据包。&lt;br /&gt;wireguard：伪装为 WireGuard 数据包（并非真正的 WireGuard 协议）。"
+msgid "<br />none: default, no masquerade, data sent is packets with no characteristics.<br />srtp: disguised as an SRTP packet, it will be recognized as video call data (such as FaceTime).<br />utp: packets disguised as uTP will be recognized as bittorrent downloaded data.<br />wechat-video: packets disguised as WeChat video calls.<br />dtls: disguised as DTLS 1.2 packet.<br />wireguard: disguised as a WireGuard packet. (not really WireGuard protocol)"
+msgstr "<br />none：默认，无伪装，发送无特征数据包。<br />srtp：伪装为 SRTP 数据包，将被识别为视频通话流量（如 FaceTime）。<br />utp：伪装为 uTP 数据包，将被识别为 BT 下载流量。<br />wechat-video：伪装为微信视频通话数据包。<br />dtls：伪装为 DTLS 1.2 数据包。<br />wireguard：伪装为 WireGuard 数据包（并非真正的 WireGuard 协议）。"
 
 msgid "Built-in"
 msgstr "内置默认"
@@ -6526,8 +6523,500 @@ msgstr "行以保持流畅（使用过滤、复制或下载可获取完整历史
 msgid "No log entries to display."
 msgstr "当前暂无匹配的日志记录。"
 
+msgid "Expand Ports & Base DNS"
+msgstr "展开端口与基础 DNS"
+
 msgid "ISP DNS"
 msgstr "运营商 DNS"
 
 msgid "Gateway DNS (Ref)"
 msgstr "上级网关 DNS (参考)"
+
+msgid "Subscription Quota Alert"
+msgstr "订阅状态提醒"
+
+msgid "Manage Subscriptions"
+msgstr "管理订阅"
+
+msgid "Snooze for 12 hours"
+msgstr "静默 12 小时"
+
+msgid "Expires today"
+msgstr "今日到期"
+
+msgid "Expires in"
+msgstr "剩余"
+
+msgid "days"
+msgstr "天到期"
+
+msgid "Traffic exhausted"
+msgstr "流量已耗尽"
+
+msgid "Traffic remaining"
+msgstr "流量仅剩"
+
+msgid "My Favorites"
+msgstr "我的收藏"
+
+msgid "Recently Used"
+msgstr "最近使用"
+
+msgid "Favorites"
+msgstr "仅看收藏"
+
+msgid "Favorite"
+msgstr "收藏"
+
+msgid "Unfavorite"
+msgstr "取消收藏"
+
+msgid "Added to Favorites"
+msgstr "已加入星标收藏"
+
+msgid "Removed from Favorites"
+msgstr "已取消星标收藏"
+
+msgid "Starred Favorite"
+msgstr "星标收藏节点"
+
+msgid "Star / Unstar favorite node"
+msgstr "点击星标收藏 / 取消收藏该节点"
+
+msgid "Show only ★ starred favorite nodes in this group"
+msgstr "仅显示当前分组中带有 ★ 星标收藏的节点"
+
+msgid "Hide Timeout"
+msgstr "隐藏超时"
+
+msgid "Hide nodes whose cached latency probe timed out"
+msgstr "隐藏缓存测速结果为超时的不可达节点"
+
+msgid "Hide nodes whose Ping / TCPing / URL Test timed out"
+msgstr "隐藏 Ping / TCPing / URL 测速超时的不可达节点"
+
+msgid "Prefer Starred Favorite Nodes"
+msgstr "优先星标收藏节点"
+
+msgid "Prioritize ★ starred nodes during latency optimal switching and failover recovery; automatically falls back to the full candidate pool if all starred nodes become unreachable."
+msgstr "在智能延迟优选与容灾接管时优先选用 ★ 星标收藏节点；当所有星标节点均不可达时自动软回退至全量候选池，绝不死锁断网。"
+
+msgid "Favorites First"
+msgstr "收藏优先"
+
+msgid "1. WAN Link"
+msgstr "1. WAN 联网"
+
+msgid "2. DNS Lookup"
+msgstr "2. DNS 解析"
+
+msgid "3. Route Match"
+msgstr "3. 规则路由"
+
+msgid "4. Outbound Handshake"
+msgstr "4. 出口握手"
+
+msgid "WAN Unreachable"
+msgstr "物理 WAN 断网"
+
+msgid "WAN Offline"
+msgstr "上游宽带离线"
+
+msgid "Pure IP Target"
+msgstr "纯 IP 目标 (免解析)"
+
+msgid "Service Stopped"
+msgstr "代理服务未运行"
+
+msgid "DNS Lookup Failed"
+msgstr "DNS 解析失败"
+
+msgid "Blocked by Rule"
+msgstr "分流规则已拦截"
+
+msgid "Proxy Node Entry Unreachable"
+msgstr "代理节点入口失联"
+
+msgid "Node Entry OK"
+msgstr "节点入口连通"
+
+msgid "Target HTTPS Timeout/Blocked"
+msgstr "目标站点 HTTPS 超时或阻断"
+
+msgid "HTTPS Handshake Timeout"
+msgstr "HTTPS 握手超时"
+
+msgid "IP Purity"
+msgstr "IP 纯净度"
+
+msgid "Click to view outbound IP purity & risk breakdown"
+msgstr "点击查看出口 IP 纯净度与风控评估明细"
+
+msgid "Evaluate outbound IP purity score, residential vs datacenter type, abuse flags, and dual-exit consistency"
+msgstr "评估当前代理出口 IP 纯净度评分、原生家宽/机房网络属性、滥用黑名单标记及多源出口一致性"
+
+msgid "Turn on KWall main switch first to evaluate outbound IP purity."
+msgstr "请先开启 KWall 主开关后再检测出口 IP 纯净度。"
+
+msgid "Evaluating outbound IP purity, network type & multi-source risk flags..."
+msgstr "正在交叉评估代理出口 IP 纯净度、网络类型与风控标记..."
+
+msgid "Outbound IP purity lookup timed out or proxy tunnel is unreachable."
+msgstr "出口 IP 纯净度查询超时或当前代理隧道不可达。"
+
+msgid "Residential ISP"
+msgstr "原生家宽"
+
+msgid "Mobile Cellular"
+msgstr "移动蜂窝"
+
+msgid "Business Network"
+msgstr "商业网络"
+
+msgid "Datacenter / Hosting"
+msgstr "机房线路"
+
+msgid "Clean · Low Risk"
+msgstr "纯净低风控"
+
+msgid "Moderate Risk"
+msgstr "常规轻风控"
+
+msgid "High Risk · Easy CAPTCHA/Ban"
+msgstr "高危易风控"
+
+msgid "Abuse Record"
+msgstr "滥用黑名单"
+
+msgid "Tor Exit"
+msgstr "Tor 出口"
+
+msgid "Public Proxy"
+msgstr "公开代理标记"
+
+msgid "Shared VPN"
+msgstr "共享 VPN 标记"
+
+msgid "Hosting ASN"
+msgstr "数据中心 ASN"
+
+msgid "Zero Abuse / Proxy Blacklist Flags"
+msgstr "无滥用与黑名单标记"
+
+msgid "Split Exit"
+msgstr "双出口"
+
+msgid "CF Edge"
+msgstr "CF 侧"
+
+msgid "Outbound IP Mismatch"
+msgstr "出站 IP 不一致"
+
+msgid "Different target endpoints observe different outbound exit IPs (common with Cloudflare WARP or split-egress nodes)"
+msgstr "不同目标站点观测到的出站 IP 不一致（常见于套用 Cloudflare WARP 或多出口分流节点）"
+
+msgid "Live Device & Domain Hotspots"
+msgstr "实时活跃设备与热点域名"
+
+msgid "Proxy Share"
+msgstr "代理占比"
+
+msgid "By Traffic"
+msgstr "按流量"
+
+msgid "By Connections"
+msgstr "按连接数"
+
+msgid "Clear accumulated closed-session counters"
+msgstr "清空当前页面累积的历史会话统计"
+
+msgid "Active Devices"
+msgstr "活跃设备"
+
+msgid "Hot Domains"
+msgstr "热点域名"
+
+msgid "active"
+msgstr "活跃"
+
+msgid "Active Filter"
+msgstr "当前筛选"
+
+msgid "Only Host"
+msgstr "只看域名"
+
+msgid "Hide Host"
+msgstr "隐藏域名"
+
+msgid "Switch to Only This Host"
+msgstr "改为只看此域名"
+
+msgid "Switch to Hide This Host"
+msgstr "改为隐藏此域名"
+
+msgid "Clear Filters"
+msgstr "清除筛选"
+
+msgid "Click to filter by this device"
+msgstr "点击只看此设备的连接（再次点击取消）"
+
+msgid "Click to focus this domain (Shift+Click to hide)"
+msgstr "点击只看此域名（按住 Shift 点击可隐藏此域名）"
+
+msgid "Locate Active"
+msgstr "定位已选"
+
+msgid "Jump to the currently active or selected node across groups"
+msgstr "跨分组自动展开并平滑滚动到当前生效或已选节点"
+
+msgid "Switch between Table View and Multi-Column Compact Card View"
+msgstr "在传统表格视图与多列紧凑卡片网格之间切换"
+
+msgid "Table"
+msgstr "表格"
+
+msgid "Cards"
+msgstr "卡片"
+
+msgid "Selected node (Service stopped)"
+msgstr "当前已选节点（服务未运行）"
+
+msgid "No active proxy node is currently selected (Direct or empty)."
+msgstr "当前未选择具体代理节点（直连或尚未配置）。"
+
+msgid "Reset group filter to reveal the active node."
+msgstr "已自动重置当前分组筛选以显示生效节点。"
+
+msgid "Switch failed, restored previous selection."
+msgstr "切换失败，已自动恢复原选择"
+
+msgid "Node Reference Warning"
+msgstr "节点策略引用提醒"
+
+msgid "The following nodes are currently referenced by active routing or chain policies:"
+msgstr "以下待删节点当前正被关键分流或链式策略引用："
+
+msgid "Deleting will automatically unbind these references (chain proxy unbinds, shunt slots fall back to default outbound). Continue deleting?"
+msgstr "继续删除将自动解绑上述引用（链式代理自动关闭，分流通道自动回退为默认出站）。确定继续删除吗？"
+
+msgid "Unbind & Delete"
+msgstr "解绑并删除"
+
+msgid "Simple Shunt Default Outbound"
+msgstr "简洁分流默认出站"
+
+msgid "Simple Shunt Fallback Pool"
+msgstr "简洁分流默认备选池"
+
+msgid "Simple Shunt Default Preproxy"
+msgstr "简洁分流默认前置代理"
+
+msgid "Rule-Set Download Detour"
+msgstr "规则集下载前置节点"
+
+msgid "Preproxy of Node"
+msgstr "链式前置被引用"
+
+msgid "Landing of Node"
+msgstr "链式落地被引用"
+
+msgid "Global Primary Node"
+msgstr "全局主节点"
+
+msgid "Smart Optimal Backup Pool"
+msgstr "智能优选备选池"
+
+msgid "Shunt Channel"
+msgstr "分流通道"
+
+msgid "Shunt Preproxy"
+msgstr "分流前置代理"
+
+msgid "Shunt Fallback"
+msgstr "分流通道备选"
+
+msgid "Subscription Preproxy"
+msgstr "订阅链式前置"
+
+msgid "Subscription Landing"
+msgstr "订阅链式落地"
+
+msgid "Block UDP 443 on proxied traffic so YouTube, Chrome, and overseas sites fall back to TCP/TLS seamlessly, avoiding evening ISP UDP QoS throttling while keeping domestic direct HTTP/3 untouched."
+msgstr "仅拦截走代理的 UDP 443 (QUIC) 流量，使 YouTube、Chrome 等海外站点无感回退至 TCP/TLS 以规避晚高峰运营商 UDP 限速，国内直连 HTTP/3 不受任何影响。"
+
+msgid "Block UDP 443 on proxied channels so YouTube, Chrome, and overseas sites fall back to TCP/TLS seamlessly, avoiding evening ISP UDP QoS throttling while keeping domestic direct HTTP/3 untouched."
+msgstr "仅拦截走代理通道的 UDP 443 (QUIC) 流量，使 YouTube、Chrome 等海外站点无感回退至 TCP/TLS 以规避晚高峰运营商 UDP 限速，国内直连 HTTP/3 不受任何影响。"
+
+msgid "Proxy QUIC"
+msgstr "代理 QUIC"
+
+msgid "TCP Fallback"
+msgstr "回退 TCP"
+
+msgid "Allowed"
+msgstr "放行"
+
+msgid "New Configuration Rejected · Previous Healthy Proxy Preserved"
+msgstr "新配置校验未通过 · 已自动保留原健康代理不断网"
+
+msgid "KWall intercepted an invalid new configuration before stopping the service, keeping your previous healthy proxy session online without interruption. Fix the node/settings or switch outbound node to clear."
+msgstr "KWall 在停服前拦截了存在语法或参数异常的新配置，当前原健康代理进程与局域网网络均保持零中断在线。请修正节点/配置参数或切换其他出站节点以解除告警。"
+
+msgid "Search Settings"
+msgstr "搜设置"
+
+msgid "Quickly search & jump to any KWall setting (Ctrl+K or /)"
+msgstr "快速搜索并跳转至任意 KWall 设置项 (Ctrl+K 或按 /)"
+
+msgid "Global Settings Quick Jump"
+msgstr "全局设置快速直达"
+
+msgid "Search any feature or keyword (e.g. FakeDNS, TUN, QUIC, Side-Router, AdGuard, Fragment, QR)..."
+msgstr "搜索任意功能或关键字（如：FakeDNS、TUN、QUIC、旁路由、AdGuard、分片、二维码）..."
+
+msgid "Navigate · Enter to jump & auto-expand · Esc to close"
+msgstr "选择 · Enter 直达并自动展开定位 · Esc 关闭"
+
+msgid "No matching settings found. Try keywords like DNS, TUN, QUIC, or Shunt."
+msgstr "未找到匹配的设置项，请尝试输入协议或功能关键词（如 DNS、TUN、QUIC、分流）"
+
+msgid "Share"
+msgstr "分享"
+
+msgid "Share / QR"
+msgstr "分享 / 二维码"
+
+msgid "Show QR code & share URI"
+msgstr "显示节点二维码与分享链接"
+
+msgid "Export Links"
+msgstr "导出链接"
+
+msgid "Node Share & QR Code"
+msgstr "节点分享与二维码"
+
+msgid "Batch Export Share Links"
+msgstr "批量导出节点分享链接"
+
+msgid "Scan with any mobile client (pure-white scan pad stays reliable in Dark Mode)"
+msgstr "使用手机客户端扫码导入（纯白底静区在暗色模式下同样秒扫识别）"
+
+msgid "Copy Share Link"
+msgstr "复制分享链接"
+
+msgid "Copy All Links"
+msgstr "复制全部链接"
+
+msgid "Copied share link to clipboard"
+msgstr "分享链接已复制到剪贴板"
+
+msgid "Copied %d node share links to clipboard"
+msgstr "已复制 %d 条节点分享链接到剪贴板"
+
+msgid "This virtual or composite node cannot be exported as a standard share URI."
+msgstr "该虚拟或复合策略节点不支持导出为单节点标准分享链接。"
+
+msgid "No shareable proxy nodes selected."
+msgstr "未选中可导出分享链接的常规代理节点。"
+
+msgid "QR payload exceeds capacity; please copy the share link below directly."
+msgstr "节点链接长度超出二维码容量上限，请直接复制下方分享链接。"
+
+msgid "Migrated from"
+msgstr "已从原通道迁移"
+
+msgid "Regex filter (.*): case-insensitive regular expression"
+msgstr "正则匹配 (.*)：启用不区分大小写的正则表达式过滤"
+
+msgid "Invalid regular expression"
+msgstr "正则表达式语法无效"
+
+msgid "Click row to expand / collapse full connection metadata"
+msgstr "点击行展开或收起连接完整元数据与路由链路"
+
+msgid "Inbound / Listener"
+msgstr "入站监听"
+
+msgid "Source Endpoint"
+msgstr "源终端地址"
+
+msgid "Sniffed Domain"
+msgstr "嗅探真实域名"
+
+msgid "Target IP:Port"
+msgstr "目标 IP:端口"
+
+msgid "Full Routing Chain"
+msgstr "完整出站链路"
+
+msgid "Opened Time"
+msgstr "建立时间"
+
+msgid "Copy Domain"
+msgstr "复制域名"
+
+msgid "Copy Target IP"
+msgstr "复制目标 IP"
+
+msgid "Pre-save live testing currently supports Sing-Box and Socks nodes."
+msgstr "保存前实时连通测试目前支持 Sing-Box 与 Socks 节点。"
+
+msgid "Tip: Select any Sing-Box URLTest / Fallback virtual node group for zero-overhead native multi-node failover."
+msgstr "提示：选择任意 Sing-Box URLTest / Fallback 虚拟节点组即可实现零额外进程开销的原生多节点故障切换。"
+
+msgid "Optional. Expose an additional standalone HTTP port when Mixed Port is disabled."
+msgstr "可选。在关闭混合端口时额外暴露独立的 HTTP 代理端口。"
+
+msgid "Override the Sing-Box binary path (for example /tmp/sing-box on low-flash devices) and click Save & Apply."
+msgstr "可自定义 Sing-Box 二进制路径（如小闪存设备填入 /tmp/sing-box 内存运行），修改后点击保存并应用。"
+
+msgid "Simple Shunt Quick-Pinned Rules Linked"
+msgstr "已联动极简分流快捷钉选规则"
+
+msgid "Both Custom Rule Lists below (batch pre-match) and Quick-Pinned rules from Diagnostics / Live Connections take high-priority effect."
+msgstr "下方自定义黑白名单（批量前置匹配）与实时连接/路由诊断中的快捷钉选规则均高优先级生效。"
+
+msgid "Simple Shunt Dual-Entry Sync"
+msgstr "极简分流双入口协同说明"
+
+msgid "Custom Rule Lists below serve as high-priority batch pre-match lists; one-click pins from Live Connections & Diagnostics are managed in Simple Shunt Rules."
+msgstr "下方自定义规则列表作为高优先级批量前置名单生效；在实时连接与路由诊断中一键钉选的域名/IP 统一保存在极简分流规则中。"
+
+msgid "Manage Pinned Shunt Rules"
+msgstr "管理快捷钉选规则"
+
+msgid "Global Subscription Keyword Filter"
+msgstr "全局订阅关键字过滤"
+
+msgid "Applies globally across all airport subscriptions unless overridden inside an individual subscription drawer."
+msgstr "对所有机场订阅全局生效（单个订阅抽屉内配置了独立过滤规则时优先按单订阅执行）。"
+
+msgid "Core & Runtime Components"
+msgstr "核心与运行组件状态"
+
+msgid "Local installed component versions and runtime environment health (managed safely via OpenWrt opkg / apk or firmware OTA without raw binary overwrites)."
+msgstr "本地已安装核心组件版本与运行环境健康度（统一通过 OpenWrt opkg / apk 软件包管理器或固件更新安全维护，避免裸二进制覆盖损坏闪存）。"
+
+msgid "Package"
+msgstr "软件包"
+
+msgid "Path"
+msgstr "路径"
+
+msgid "Single-Node & Hybrid Smart DNS"
+msgstr "单节点与混合智能分流 DNS"
+
+msgid "More Actions"
+msgstr "更多操作"
+
+msgid "Share / QR Code"
+msgstr "分享 / 二维码"
+
+msgid "Streaming & AI Unlock Probe"
+msgstr "流媒体 / AI 解锁探测"
+
+msgid "One-Click Full Health Check"
+msgstr "一键全链路体检"
+
+msgid "Maintenance Tools"
+msgstr "维护工具"

@@ -4,6 +4,7 @@ import datetime as dt,ipaddress,json,os,re,socket,subprocess,sys,time
 from pathlib import Path
 import collection,services,relay,rendering,publication,configuration,identity_defaults
 from task_lifecycle import MAINTENANCE
+import instances
 from scheduler import Scheduler,DEFAULT_TIMES
 from urllib.parse import urlsplit,urljoin
 from iptv_client.client import atomic_text,session_identity
@@ -18,7 +19,9 @@ STATE=Path('/var/lib/iptvhelper-app')
 PUBLIC=Path('/etc/iptvhelper-data/media')
 def cmd(*a):return subprocess.check_output(a,text=True,stderr=subprocess.DEVNULL,timeout=3).strip()
 def settings():
-    return configuration.defaults(json.loads(cmd('ubus','call','uci','get',json.dumps({'config':'iptvhelper','section':'main'})))['values'])
+    result=configuration.defaults(json.loads(cmd('ubus','call','uci','get',json.dumps({'config':'iptvhelper','section':'main'})))['values'])
+    result['_running']=instances.ACTIVE.exists()
+    return result
 
 def effective_settings():
     import policy
@@ -42,7 +45,7 @@ def effective_settings():
     return result
 
 def readiness(s):
-    if s.get('service_enabled','1')=='0':return 'disabled'
+    if not s.get('_running',s.get('service_enabled','1')!='0'):return 'disabled'
     return 'ready' if s.get('_network_ready') else 'network_unavailable'
 
 def read(path,default=None):
@@ -147,7 +150,7 @@ def overview():
     return localize_status(result)
 
 def _overview():
-    s=effective_settings();last=read(STATE/'app-status.json',{})
+    s=effective_settings();s['_running']=instances.ACTIVE.exists() and instances.running();last=read(STATE/'app-status.json',{})
     try:
         st=interface(s.get('interface','iptv'))
         addr=(st.get('ipv4-address') or [{}])[0]
@@ -200,13 +203,13 @@ def _overview():
     planner=Scheduler(read(SCHEDULE_FILE,{}))
     planner.configure(s,time.time())
     schedule=planner.project(time.time(),s.get('enabled')=='1',stamp)
-    return {'readiness':readiness(s),'service_enabled':s.get('service_enabled','1')!='0','configuration_errors':configuration.errors(s,require_platform=True,include_identity=False),'relay':read(STATE/'relay.json',{}),'enabled':s.get('enabled')=='1','network':net,'media_running':media,'last':last,
+    return {'readiness':readiness(s),'running':s['_running'],'service_enabled':s.get('service_enabled','1')!='0','configuration_errors':configuration.errors(s,require_platform=True,include_identity=False),'relay':read(STATE/'relay.json',{}),'enabled':s.get('enabled')=='1','network':net,'media_running':media,'last':last,
             'progress':read(STATE/'progress.json',{}),'success':success,'public_path':'/',
             'platform':{'account':s.get('user_id',''),'password_configured':bool(s.get('password')),'entry':safe_url(s.get('entry_url')),'session_cached':bool(session),'created':stamp(session.get('created')),
                         'auth':{'status':login.get('status','unauthenticated'),'checked':stamp(login.get('attempted')),'error':login.get('error')},
                         'verification':{'status':first.get('status','unauthenticated'),'checked':stamp(first.get('checked')),'error':first.get('error'),'has_snapshot':bool(snapshot)},'counts':snapshot.get('counts',{}),
                         'portal':safe_url(discovery.get('portal')),'discovered':discovered,'channels':len(catalog.get('channels',[])),'endpoints':endpoints},
-            'services':services.project(read(STATE/'services.json',{}) if s.get('service_enabled','1')!='0' else {}),'collection':collection.project(release.get('collection',read(STATE/'collection.json',{})),last,readiness(s)),'publication':{'coverage':coverage,'files':files},'policy':{'table':route_state.get('table'),'routes':policy},
+            'services':services.project(read(STATE/'services.json',{}) if s['_running'] else {}),'collection':collection.project(release.get('collection',read(STATE/'collection.json',{})),last,readiness(s)),'publication':{'coverage':coverage,'files':files},'policy':{'table':route_state.get('table'),'routes':policy},
             'schedule':{'collect_times':s.get('collect_times',DEFAULT_TIMES),'past_days':s.get('past_days','7'),'future_days':s.get('future_days','3'),
                         **schedule},'pending':(STATE/'refresh.request').exists(),
             'media_port':int(s.get('relay_port','5141'))}
@@ -260,7 +263,7 @@ def once(mode='collect',reason='manual',scheduled=False,lock_fd=None):
         except BlockingIOError:return {'accepted':False,'reason':'already_running'}
         if MAINTENANCE.exists():return {'accepted':False,'reason':'maintenance'}
         s=effective_settings();enabled=s.get('enabled')=='1'
-        if s.get('service_enabled','1')=='0':return {'phase':'disabled'}
+        if not s.get('_running',s.get('service_enabled','1')!='0'):return {'phase':'disabled'}
         if mode=='collect' and readiness(s)!='ready':
             result={'accepted':False,'phase':'network_unavailable','reason':'network_unavailable'}
             return result
@@ -329,7 +332,8 @@ def _attempt(mode):
     return status
 
 def request_update():
-    if settings().get("service_enabled","1")=="0":return {"accepted":False,"reason":"disabled"}
+    if MAINTENANCE.exists():return {'accepted':False,'reason':'maintenance'}
+    if not instances.ACTIVE.exists() or not instances.running():return {'accepted':False,'reason':'disabled'}
     import fcntl
     STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
     with (STATE/'app.lock').open('a') as lock:
@@ -337,7 +341,7 @@ def request_update():
         except BlockingIOError:return {'accepted':False,'reason':'already_running'}
         if MAINTENANCE.exists():return {'accepted':False,'reason':'maintenance'}
         # Pass the already-held flock to the child: no launch race or queue.
-        if settings().get('service_enabled','1')=='0':return {'accepted':False,'reason':'disabled'}
+        if not instances.ACTIVE.exists():return {'accepted':False,'reason':'disabled'}
         subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'manual-worker',str(lock.fileno())],
                          stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                          start_new_session=True,pass_fds=(lock.fileno(),))

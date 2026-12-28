@@ -1,55 +1,41 @@
-"""Exercise the init entry point before rc.common submits service state to procd."""
-import subprocess
-import sys
-import unittest
+import subprocess,sys,unittest
 from pathlib import Path
-from unittest.mock import call, patch
+from unittest.mock import patch
+from contextlib import nullcontext
 
-
-ROOT = Path(__file__).resolve().parents[2]
-INIT = ROOT / 'openwrt-iptv/files/etc/init.d/iptvhelper-relay'
-sys.path[:0] = [str(ROOT / 'iptv-client'), str(ROOT / 'openwrt-iptv/files/usr/lib/iptvhelper-app')]
-import policy
-import relay
-
+ROOT=Path(__file__).resolve().parents[2]
+INIT=ROOT/'openwrt-iptv/files/etc/init.d/iptvhelper'
+sys.path[:0]=[str(ROOT/'iptv-client'),str(ROOT/'openwrt-iptv/files/usr/lib/iptvhelper-app')]
+import policy,relay
 
 class RelayUpgradeTests(unittest.TestCase):
-    def dispatch(self, action, upgrade=''):
-        # Model rc.common sourcing the init script before opening a service.
-        # Submitting even an empty service could replace a live relay.
-        return subprocess.run(
-            ['sh', '-ec', 'action=$1; . "$2"; echo "dispatch $action"', 'rc.common',
-             action, str(INIT)],
-            env={'PKG_UPGRADE': upgrade}, capture_output=True, text=True, check=True)
-
-    def test_upgrade_auto_start_does_not_touch_procd(self):
-        result = self.dispatch('start', '1')
-        self.assertEqual((result.stdout, result.stderr), ('', ''))
-
-    def test_normal_starts_and_other_actions_still_dispatch(self):
-        for action, upgrade in [('start', ''), ('start', '0'), ('stop', '1'),
-                                ('running', '1'), ('disable', '1'), ('restart', '')]:
-            with self.subTest(action=action, upgrade=upgrade):
-                self.assertEqual(self.dispatch(action, upgrade).stdout.splitlines(), [f"dispatch {action}"])
+    def test_package_defaults_do_not_override_uci_or_stop_live_media(self):
+        for action in ('enable','start','disable','stop'):
+            result=subprocess.run(['sh','-ec','action=$1; . "$2"; echo dispatch','rc.common',action,str(INIT)],
+                                  env={'pkgname':'luci-app-iptvhelper'},capture_output=True,check=True)
+            self.assertEqual(result.stdout,b'')
 
     def test_worker_waits_for_policy_before_starting_relay(self):
-        # Execute two polling cycles synchronously without contacting procd.
-        ready = dict(up=True, interface='iptv', device='eth3', time=100)
-        with (patch.object(relay.threading, 'Thread') as thread,
-              patch.object(relay.time, 'time', return_value=101),
-              patch.object(relay.time, 'sleep', side_effect=[None, StopIteration]),
-              patch.object(policy, 'read_state', side_effect=[{}, ready]),
-              patch.object(relay, 'running', side_effect=[False, True]),
-              patch.object(relay, 'available') as available,
-              patch.object(relay, 'run', return_value='') as run,
-              patch.object(relay.subprocess, 'run') as stop,
-              patch.object(relay, 'atomic_text'),
-              patch('builtins.print')):
-            relay.start(dict, lambda name: {'up': True, 'l3_device': 'eth3'})
-            with self.assertRaises(StopIteration):
-                thread.call_args.kwargs['target']()
-            stop.assert_called_once()
+        ready=dict(up=True,interface='iptv',device='eth3',time=100)
+        with (patch.object(relay,'operation',return_value=nullcontext()),
+              patch.object(relay,'MAINTENANCE') as marker,
+              patch.object(relay,'instances') as instances,
+              patch.object(relay.time,'time',return_value=101),
+              patch.object(policy,'read_state',side_effect=[{},ready,ready]),
+              patch.object(relay.subprocess,'check_output',return_value=b''),
+              patch.object(relay,'available') as available):
+            marker.exists.return_value=False
+            instances.snapshot.return_value={}
+            net=lambda name:{'up':True,'l3_device':'eth3'}
+            with self.assertRaises(ConnectionError):relay.reconcile(dict,net)
+            instances.remove.assert_called_once_with('relay')
+            instances.add.assert_not_called()
+            relay.reconcile(dict,net)
+            cmd=['/usr/bin/rtp2httpd']+relay.plan({},'eth3')
+            instances.add.assert_called_once_with('relay',cmd)
+            instances.snapshot.return_value={'relay':{'running':True,'command':cmd}}
+            relay.reconcile(dict,net)
             available.assert_called_once_with({})
-            check = call('uci', 'changes', 'iptvhelper')
-            self.assertEqual(run.call_args_list, [
-                check, check, call(relay.SERVICE, 'stop'), call(relay.SERVICE, 'start')])
+            instances.add.assert_called_once()
+            marker.exists.return_value=True
+            self.assertIsNone(relay.reconcile(dict,net))

@@ -11,7 +11,7 @@ end
 if need_np then
 	local json = require "luci.jsonc"
 	local api = (map and map.api) or require("luci.kwall.api")
-	local ver = pcdata(api.get_version()) .. ".r44"
+	local ver = pcdata(api.get_version()) .. ".r47"
 	local np_i18n = {
 		pleaseChoose = translate("-- Please choose --"),
 		clearBackupConfirm = translate("Clear all nodes in the manual backup list?"),
@@ -19,6 +19,12 @@ if need_np then
 		selectedLabel = translate("Selected:"),
 		orderPriorityHint = translate("Effective Order (Drag to reorder · #1 is Primary):"),
 		primaryBadge = translate("Primary"),
+		toggleFavUrl = api.url("toggle_node_fav"),
+		myFavorites = translate("My Favorites"),
+		recentUsed = translate("Recently Used"),
+		hideTimeout = translate("Hide Timeout"),
+		hideTimeoutHint = translate("Hide nodes whose cached latency probe timed out"),
+		starToggleHint = translate("Star / Unstar favorite node"),
 	}
 -%>
 <link rel="stylesheet" href="<%=resource%>/view/kwall/node-picker.css?v=<%=ver%>" />

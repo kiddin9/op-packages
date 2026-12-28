@@ -118,14 +118,13 @@ local function prepare()
 				subcmd = "run -c " .. config_file
 			end
 		elseif stype == "Hysteria2" then
-			if server.custom == "1" and server.config_str then
-				config = jsonc.parse(api.base64Decode(server.config_str) or "")
-			else
-				config = require(require_dir .. "util_hysteria2").gen_config_server(server)
-			end
+			server.type = "sing-box"
+			server.protocol = "hysteria2"
+			server.tls = "1"
+			config = require(require_dir .. "util_sing-box").gen_config_server(server)
 			if _G.type(config) == "table" and next(config) then
-				bin_dst = stage_bin(api.get_app_path("hysteria"), "hysteria")
-				subcmd = "-c " .. config_file .. " server"
+				bin_dst = stage_bin(api.get_app_path("sing-box"), "sing-box")
+				subcmd = "run -c " .. config_file
 			end
 		end
 

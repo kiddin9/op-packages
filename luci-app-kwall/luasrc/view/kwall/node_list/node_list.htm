@@ -66,7 +66,9 @@ end
 <% if need_sort then -%>
 <script src="<%=resource%>/view/<%=appname%>/Sortable.min.js?v=<%=pcdata(api.get_version())%>"></script>
 <% end -%>
-<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>"></script>
+<script src="<%=resource%>/view/<%=appname%>/node_list_sort.js?v=<%=pcdata(api.get_version())%>.r50"></script>
+<script src="<%=resource%>/view/<%=appname%>/qrcode.min.js?v=<%=pcdata(api.get_version())%>"></script>
+<script src="<%=resource%>/view/<%=appname%>/link-share.js?v=<%=pcdata(api.get_version())%>.r50"></script>
 
 <style>
 /* Scoped strictly to #node_list so other CBI tables stay untouched */
@@ -103,6 +105,75 @@ end
 }
 
 /* Inner protocol badge + node remark + optional active badge (preserves exact textContent for node_list_sort.js) */
+.pw-nl-star-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0 !important;
+	margin: 0 !important;
+	border-radius: 5px;
+	color: inherit;
+	opacity: 0.30;
+	cursor: pointer;
+	flex-shrink: 0;
+	transition: opacity 0.14s ease, transform 0.14s ease, color 0.14s ease;
+}
+.pw-nl-star-btn:hover {
+	opacity: 0.88;
+	transform: scale(1.1);
+}
+.pw-nl-star-btn.is-fav {
+	opacity: 1;
+	color: #f59e0b !important;
+}
+html[data-darkmode="true"] .pw-nl-star-btn.is-fav,
+html[data-pw-dark="1"] .pw-nl-star-btn.is-fav {
+	color: #fbbf24 !important;
+}
+.pw-filter-chip {
+	appearance: none;
+	-webkit-appearance: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 10px;
+	border-radius: 999px;
+	border: 1px solid rgba(127, 127, 127, 0.30);
+	background: rgba(127, 127, 127, 0.06);
+	color: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+	cursor: pointer;
+	user-select: none;
+	transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.pw-filter-chip:hover {
+	background: rgba(127, 127, 127, 0.13);
+}
+.pw-filter-chip.is-on-fav {
+	border-color: rgba(245, 158, 11, 0.55);
+	background: rgba(245, 158, 11, 0.14);
+	color: #b45309;
+}
+html[data-darkmode="true"] .pw-filter-chip.is-on-fav,
+html[data-pw-dark="1"] .pw-filter-chip.is-on-fav {
+	color: #fbbf24;
+	background: rgba(251, 191, 36, 0.18);
+}
+.pw-filter-chip.is-on-tmo {
+	border-color: rgba(37, 99, 235, 0.50);
+	background: rgba(37, 99, 235, 0.13);
+	color: #1d4ed8;
+}
+html[data-darkmode="true"] .pw-filter-chip.is-on-tmo,
+html[data-pw-dark="1"] .pw-filter-chip.is-on-tmo {
+	color: #60a5fa;
+	background: rgba(96, 165, 250, 0.20);
+}
+
 .pw-remark-main {
 	display: flex;
 	flex-wrap: wrap;
@@ -273,7 +344,6 @@ html[data-pw-dark="1"] .pw-lat-link.is-err {
 		min-width: 0;
 	}
 
-	#cbi-<%=appname%>-nodes .pw-ping,
 	#cbi-<%=appname%>-nodes .pw-tcping,
 	#cbi-<%=appname%>-nodes .pw-urltest {
 		flex: 0 0 auto;
@@ -568,6 +638,174 @@ tr.pw-row-hidden {
 	html[data-kwl-privacy="1"] .pw-priv-blur:hover {
 		filter: none;
 	}
+
+	@keyframes pwLocatePulseRing {
+		0% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.58); }
+		65% { box-shadow: 0 0 0 7px rgba(37, 99, 235, 0); }
+		100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
+	}
+	#node_list tr.pw-focus-pulse {
+		animation: pwLocatePulseRing 1.3s ease-out 1;
+	}
+	.pw-nl-view-seg {
+		display: inline-flex;
+		align-items: center;
+		border-radius: 999px;
+		border: 1px solid rgba(127, 127, 127, 0.28);
+		overflow: hidden;
+		font-size: 12px;
+	}
+	.pw-nl-view-seg > button {
+		appearance: none;
+		-webkit-appearance: none;
+		border: none;
+		background: transparent;
+		color: inherit;
+		padding: 2px 9px;
+		font-size: 12px;
+		line-height: 1.45;
+		cursor: pointer;
+		opacity: 0.75;
+	}
+	.pw-nl-view-seg > button.is-on {
+		opacity: 1;
+		font-weight: 700;
+		background: rgba(37, 99, 235, 0.14);
+		color: #1d4ed8;
+	}
+	html[data-darkmode="true"] .pw-nl-view-seg > button.is-on,
+	html[data-pw-dark="1"] .pw-nl-view-seg > button.is-on {
+		color: #93c5fd;
+		background: rgba(59, 130, 246, 0.24);
+	}
+
+	/* Responsive Pure-CSS Multi-Column Compact Card Grid Mode (100% preserves CBI <tr> DOM) */
+	#node_list.pw-nl-grid-mode table.cbi-section-table {
+		display: block !important;
+		border: none !important;
+		background: transparent !important;
+		box-shadow: none !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > thead {
+		display: block !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > thead > tr.cbi-section-table-titles {
+		display: flex !important;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 14px;
+		padding: 6px 12px !important;
+		border-bottom: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.20)) !important;
+		background: transparent !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > thead th.cbi-section-table-cell {
+		display: inline-flex !important;
+		align-items: center;
+		width: auto !important;
+		padding: 2px 4px !important;
+		border: none !important;
+		background: transparent !important;
+		font-size: 12px;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > thead th.cbi-section-actions {
+		display: none !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody {
+		display: grid !important;
+		grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+		gap: 10px;
+		padding: 10px 12px;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr.cbi-section-table-row {
+		display: flex !important;
+		flex-wrap: wrap;
+		align-items: center;
+		align-content: space-between;
+		gap: 6px 10px;
+		padding: 10px 12px !important;
+		border-radius: 9px;
+		border: 1px solid var(--pw-sub-border, rgba(127, 127, 127, 0.25)) !important;
+		background: var(--pw-sub-surface, rgba(127, 127, 127, 0.045)) !important;
+		box-sizing: border-box;
+		min-width: 0;
+		transition: border-color 0.15s ease, box-shadow 0.15s ease;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr.cbi-section-table-row:hover {
+		border-color: rgba(127, 127, 127, 0.44) !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr.cbi-section-table-row.pw-row-hidden {
+		display: none !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr.cbi-section-table-row._now_use_bg {
+		border-color: var(--pw-row-accent, #2563eb) !important;
+		box-shadow: 0 0 0 1px color-mix(in srgb, var(--pw-row-accent, #2563eb) 36%, transparent);
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td {
+		border: none !important;
+		background: transparent !important;
+		padding: 0 !important;
+		width: auto !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-remark::before,
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-checkbox::before,
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-actions::before {
+		content: none !important;
+		display: none !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-remark {
+		order: 1;
+		flex: 1 1 calc(100% - 30px);
+		min-width: 0;
+		text-align: left !important;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-checkbox {
+		order: 2;
+		flex: 0 0 auto;
+		align-self: flex-start;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-tcping,
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-urltest {
+		order: 3;
+		flex: 0 0 auto;
+		display: inline-flex !important;
+		align-items: center;
+		gap: 3px;
+		font-size: 11.5px;
+		margin-right: 4px;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-tcping::before,
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-urltest::before {
+		content: attr(data-title) ":";
+		display: inline !important;
+		font-size: 11px;
+		font-weight: normal;
+		opacity: 0.65;
+	}
+	#node_list.pw-nl-grid-mode table.cbi-section-table > tbody > tr > td.pw-actions {
+		order: 4;
+		flex: 1 1 100%;
+		padding-top: 7px !important;
+		margin-top: 2px;
+		border-top: 1px dashed var(--pw-sub-border, rgba(127, 127, 127, 0.20)) !important;
+		text-align: left !important;
+		white-space: normal !important;
+	}
+	#node_list.pw-nl-grid-mode .pw-actions .node-wrapper {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+		width: 100%;
+	}
+	#node_list.pw-nl-grid-mode .pw-actions .node-wrapper > .cbi-button {
+		margin: 0 !important;
+		padding: 1px 8px !important;
+		font-size: 11.5px !important;
+	}
+	#node_list.pw-nl-grid-mode .pw-actions .node-wrapper > .drag-handle {
+		margin-left: auto;
+	}
+
 	.pw-ul-badge-wrap {
 		display: inline-flex;
 		flex-wrap: wrap;
@@ -634,6 +872,7 @@ tr.pw-row-hidden {
 	//<![CDATA[
 	const PW_LS_AUTO_TCPING = "kwl_nl_auto_tcping";
 	const PW_LS_SHOW_ADDR = "kwl_nl_show_addr";
+	const PW_LS_VIEW_MODE = "kwl_nl_view_mode";
 	function pwReadLocalPref(key, defVal) {
 		try {
 			const v = window.localStorage && localStorage.getItem(key);
@@ -649,12 +888,30 @@ tr.pw-row-hidden {
 	}
 	let auto_detection_time = (pwReadLocalPref(PW_LS_AUTO_TCPING, "1") === "1") ? "tcping" : "0";
 	let show_node_info = pwReadLocalPref(PW_LS_SHOW_ADDR, "0");
+	let nl_view_mode = (function() {
+		try { return (window.localStorage && localStorage.getItem(PW_LS_VIEW_MODE) === "grid") ? "grid" : "table"; } catch (e) { return "table"; }
+	})();
+
+	function pwScheduleTableFilterSync(dom) {
+		if (!dom || !window.pwNodeSort || typeof window.pwNodeSort.isHideTmoActive !== "function" || !window.pwNodeSort.isHideTmoActive()) return;
+		var tbl = dom.closest ? dom.closest("table.cbi-section-table") : null;
+		if (!tbl) return;
+		clearTimeout(tbl._pwTmoSyncTimer);
+		tbl._pwTmoSyncTimer = setTimeout(function() {
+			if (window.pwNodeSort && typeof window.pwNodeSort.refreshTable === "function") {
+				window.pwNodeSort.refreshTable(tbl);
+			}
+		}, 120);
+	}
 
 	function pwSetLatencyPill(dom, text, state) {
 		if (!dom) return;
 		dom.innerText = text;
 		dom.style.color = "";
 		dom.className = "pw-lat-link" + (state ? (" " + state) : "");
+		if (state === "is-err" || state === "is-fast" || state === "is-mid") {
+			pwScheduleTableFilterSync(dom);
+		}
 	}
 
 	var ajax = {
@@ -748,29 +1005,7 @@ tr.pw-row-hidden {
 				}
 				break;
 			case "del":
-				if (a && a.btn) {
-					if (a.btn.dataset && a.btn.dataset.pwDeleting === "1") break;
-					if (a.btn.dataset) a.btn.dataset.pwDeleting = "1";
-					a.btn.disabled = true;
-				}
-				fetch('<%=api.url("delete_select_nodes")%>', {
-					method: "POST",
-					body: new URLSearchParams({ ids: cbi_id })
-				}).then(function(r) {
-					if (!r.ok) throw new Error();
-					const tr = document.getElementById("cbi-<%=appname%>-" + cbi_id);
-					if (tr) tr.remove();
-					if (window._pwNodeByIdMap) delete window._pwNodeByIdMap[cbi_id];
-					update_select_state();
-					if (window.pwToast) window.pwToast("<%:Node deleted.%>", "ok");
-					if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
-				}).catch(function() {
-					if (a && a.btn) {
-						if (a.btn.dataset) delete a.btn.dataset.pwDeleting;
-						a.btn.disabled = false;
-					}
-					if (window.pwToast) window.pwToast("<%:Error%>", "err");
-				});
+				pwExecuteDeleteNodes([cbi_id], a && a.btn, false);
 				break;
 			case "row_top":
 				let btn = a.btn;
@@ -885,7 +1120,76 @@ tr.pw-row-hidden {
 		if (typeof window.pwSyncBatchFloatBar === "function") window.pwSyncBatchFloatBar(checkedCount);
 	}
 
-	async function delete_select_nodes() {
+	function pwExecuteDeleteNodes(ids, btn, isBatch, forceConfirmed) {
+		if (!Array.isArray(ids) || !ids.length) return;
+		if (btn) {
+			if (!forceConfirmed && btn.dataset && btn.dataset.pwDeleting === "1") return;
+			if (btn.dataset) btn.dataset.pwDeleting = "1";
+			btn.disabled = true;
+		}
+		var releaseBtn = function() {
+			if (btn) {
+				if (btn.dataset) delete btn.dataset.pwDeleting;
+				btn.disabled = false;
+			}
+		};
+		ajax.abortAll();
+		var params = { ids: ids.join(",") };
+		if (forceConfirmed) params.force = "1";
+		fetch('<%=api.url("delete_select_nodes")%>', {
+			method: "POST",
+			body: new URLSearchParams(params)
+		}).then(function(r) {
+			if (!r.ok) throw new Error(r.status);
+			return r.json().catch(function() { return { ok: true }; });
+		}).then(function(res) {
+			if (res && res.need_confirm && Array.isArray(res.ref_items) && res.ref_items.length > 0) {
+				releaseBtn();
+				var lines = ["<%:The following nodes are currently referenced by active routing or chain policies:%>", ""];
+				res.ref_items.slice(0, 8).forEach(function(it) {
+					lines.push("• " + (it.remark || it.id) + " → " + (Array.isArray(it.roles) ? it.roles.join(" / ") : ""));
+				});
+				if (res.ref_items.length > 8) {
+					lines.push("… (+" + (res.ref_items.length - 8) + ")");
+				}
+				lines.push("");
+				lines.push("<%:Deleting will automatically unbind these references (chain proxy unbinds, shunt slots fall back to default outbound). Continue deleting?%>");
+				var msgText = lines.join("\n");
+				if (typeof window.pwConfirmModal === "function") {
+					window.pwConfirmModal({
+						title: "⚠ <%:Node Reference Warning%>",
+						message: msgText,
+						confirmText: "<%:Unbind & Delete%>",
+						cancelText: "<%:Cancel%>",
+						danger: true,
+						onConfirm: function() {
+							pwExecuteDeleteNodes(ids, btn, isBatch, true);
+						}
+					});
+				} else if (window.confirm(msgText)) {
+					pwExecuteDeleteNodes(ids, btn, isBatch, true);
+				}
+				return;
+			}
+			releaseBtn();
+			ids.forEach(function(nid) {
+				var tr = document.getElementById("cbi-<%=appname%>-" + nid);
+				if (tr) tr.remove();
+				if (window._pwNodeByIdMap) delete window._pwNodeByIdMap[nid];
+			});
+			if (isBatch && window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
+			update_select_state();
+			if (window.pwToast) {
+				window.pwToast(isBatch ? ("<%:Deleted%> (" + ids.length + ")") : "<%:Node deleted.%>", "ok");
+			}
+			if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
+		}).catch(function() {
+			releaseBtn();
+			if (window.pwToast) window.pwToast("<%:Error%>", "err");
+		});
+	}
+
+	function delete_select_nodes() {
 		const ids = [];
 		const visibleContainer = document.querySelector('#cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display:block"], #cbi-<%=appname%>-nodes > .cbi-tabcontainer[style*="display: block"]');
 		if (!visibleContainer) return;
@@ -899,25 +1203,7 @@ tr.pw-row-hidden {
 			if (window.pwToast) window.pwToast("<%:You no select nodes !%>", "warn");
 			return;
 		}
-		ajax.abortAll();
-		try {
-			const response = await fetch('<%=api.url("delete_select_nodes")%>', {
-				method: 'POST',
-				body: new URLSearchParams({ ids: ids.join() })
-			});
-			if (!response.ok) throw new Error(response.status);
-			ids.forEach(function(nid) {
-				const tr = document.getElementById("cbi-<%=appname%>-" + nid);
-				if (tr) tr.remove();
-				if (window._pwNodeByIdMap) delete window._pwNodeByIdMap[nid];
-			});
-			if (window.pwSyncBatchFloatBar) window.pwSyncBatchFloatBar(0);
-			update_select_state();
-			if (window.pwToast) window.pwToast("<%:Deleted%> (" + ids.length + ")", "ok");
-			if (window.pwLoadNodeOverview) window.pwLoadNodeOverview(true);
-		} catch (error) {
-			if (window.pwToast) window.pwToast("<%:Error%>", "err");
-		}
+		pwExecuteDeleteNodes(ids, null, true, false);
 	}
 
 	function get_address_full(id) {
@@ -977,27 +1263,152 @@ tr.pw-row-hidden {
 		if (typeof window.pwMarkFormDirty === "function") window.pwMarkFormDirty("group.order." + group);
 	}
 
-	function get_now_use_node() {
+	function pwApplyActiveNodeHighlight(res) {
+		window._pwNowUseMeta = res || {};
+		var targetId = (res && (res.active_node || res.global || res.configured_node)) || "";
+		var isRunning = !!(res && (res.is_running || res.global));
+		document.querySelectorAll("#node_list tr._now_use_bg").forEach(function(oldTr) {
+			if (oldTr.id !== ("cbi-<%=appname%>-" + targetId)) {
+				oldTr.classList.remove("_now_use_bg");
+				oldTr.removeAttribute("title");
+				var oldPill = oldTr.querySelector(".pw-inuse-pill");
+				if (oldPill) oldPill.remove();
+			}
+		});
+		if (!targetId) return;
+		var dom = document.getElementById("cbi-<%=appname%>-" + targetId);
+		if (dom) {
+			dom.title = isRunning ? "<%:Currently using node%>" : "<%:Selected node (Service stopped)%>";
+			dom.classList.add("_now_use_bg");
+			var mainRow = dom.querySelector(".pw-remark-main");
+			if (mainRow) {
+				var pill = mainRow.querySelector(".pw-inuse-pill");
+				if (!pill) {
+					pill = document.createElement("span");
+					mainRow.appendChild(pill);
+				}
+				pill.className = "pw-pill " + (isRunning ? "pw-pill-green" : "pw-pill-slate") + " pw-inuse-pill";
+				pill.innerHTML = isRunning ? '<span class="pw-pill-dot"></span><%:Using...%>' : '<%:Selected%>';
+			}
+		}
+	}
+
+	function get_now_use_node(cb) {
 		XHR.get('<%=api.url("get_now_use_node")%>', null,
 			function(x, result) {
-				var id = result && result["global"];
-				if (id) {
-					var dom = document.getElementById("cbi-<%=appname%>-" + id);
-					if (dom) {
-						dom.title = "<%:Currently using node%>";
-						dom.classList.add("_now_use_bg");
-						var mainRow = dom.querySelector(".pw-remark-main");
-						if (mainRow && !mainRow.querySelector(".pw-inuse-pill")) {
-							var badge = document.createElement("span");
-							badge.className = "pw-pill pw-pill-green pw-inuse-pill";
-							badge.innerHTML = '<span class="pw-pill-dot"></span><%:Using...%>';
-							mainRow.appendChild(badge);
-						}
-					}
+				if (x && x.status === 200 && result) {
+					pwApplyActiveNodeHighlight(result);
 				}
+				if (typeof cb === "function") cb(result);
 			}
 		);
 	}
+
+	window.pwSetNodeListViewMode = function(mode) {
+		nl_view_mode = (mode === "grid") ? "grid" : "table";
+		pwWriteLocalPref(PW_LS_VIEW_MODE, nl_view_mode);
+		var root = document.getElementById("node_list");
+		if (root) root.classList.toggle("pw-nl-grid-mode", nl_view_mode === "grid");
+		var bTbl = document.getElementById("pw_nl_view_table_btn");
+		var bGrd = document.getElementById("pw_nl_view_grid_btn");
+		if (bTbl) bTbl.classList.toggle("is-on", nl_view_mode === "table");
+		if (bGrd) bGrd.classList.toggle("is-on", nl_view_mode === "grid");
+	};
+
+	
+	window.pwOpenNodeRowMenu = function(btn, ev) {
+		if (!btn || typeof window.pwOpenFloatingMenu !== "function") return;
+		var nid = btn.getAttribute("data-nid") || "";
+		var grp = btn.getAttribute("data-grp") || "";
+		var proto = btn.getAttribute("data-proto") || "";
+		if (!nid) return;
+		var nodeObj = window._pwNodeByIdMap && window._pwNodeByIdMap[nid];
+		var isVirtual = (String(proto).charAt(0) === "_");
+		var isRealm = !!(nodeObj && String(nodeObj.hysteria2_realms || "") === "1");
+		var items = [];
+		if (!isVirtual && !isRealm) {
+			items.push({
+				icon: "📱",
+				label: "<%:Share / QR Code%>",
+				onClick: function() { window.pwOpenNodeShareModal(nid); }
+			});
+		}
+		if (!isVirtual) {
+			items.push({
+				icon: "🎬",
+				label: "<%:Streaming & AI Unlock Probe%>",
+				onClick: function() { pwProbeNodeUnlock(nid, btn); }
+			});
+		}
+		items.push({
+			icon: "⬆",
+			label: "<%:To Top%>",
+			onClick: function() { node_action("row_top", null, { btn: btn, group: grp }); }
+		});
+		items.push({
+			icon: "📄",
+			label: "<%:Copy%>",
+			onClick: function() { node_action("copy", nid); }
+		});
+		items.push({ divider: true });
+		items.push({
+			icon: "🗑",
+			label: "<%:Delete%>",
+			danger: true,
+			onClick: function() { node_action("del", nid, { btn: btn }); }
+		});
+		window.pwOpenFloatingMenu(btn, "pw_nl_row_menu", items, ev);
+	};
+
+	window.pwLocateActiveNode = function() {
+		var doLocate = function(meta) {
+			var targetId = (meta && (meta.active_node || meta.configured_node || meta.global)) || "";
+			var nodeObj = (targetId && window._pwNodeByIdMap) ? window._pwNodeByIdMap[targetId] : null;
+			if (!nodeObj) {
+				if (window.pwToast) window.pwToast("<%:No active proxy node is currently selected (Direct or empty).%>", "warn");
+				return;
+			}
+			var grp = nodeObj.group || "default";
+			var curTab = document.querySelector("#node_list .cbi-tabmenu > li.cbi-tab");
+			var curGrp = curTab ? curTab.getAttribute("group_name") : "";
+			if (curGrp !== grp) {
+				cbi_t_switch("<%=appname%>.nodes", grp);
+			}
+			var gArr = (window._pwNodeGroupsMap && window._pwNodeGroupsMap[grp]) || [];
+			var targetIdx = -1;
+			for (var i = 0; i < gArr.length; i++) {
+				if (gArr[i] && gArr[i][".name"] === targetId) {
+					targetIdx = i;
+					break;
+				}
+			}
+			var curMounted = (window._pwGroupMountCursor && window._pwGroupMountCursor[grp]) || 0;
+			if (targetIdx >= curMounted && typeof window.pwMountMoreGroupRows === "function") {
+				window.pwMountMoreGroupRows(grp, (targetIdx - curMounted) + 24);
+			}
+			pwApplyActiveNodeHighlight(meta);
+			var tr = document.getElementById("cbi-<%=appname%>-" + targetId);
+			if (!tr) return;
+			if (tr.classList.contains("pw-row-hidden")) {
+				var tbl = tr.closest("table.cbi-section-table");
+				var rstBtn = tbl && tbl.parentElement ? tbl.parentElement.querySelector("[data-pw-reset]") : null;
+				if (rstBtn) rstBtn.click();
+				tr.classList.remove("pw-row-hidden");
+				if (window.pwToast) window.pwToast("<%:Reset group filter to reveal the active node.%>", "ok");
+			}
+			tr.classList.remove("pw-focus-pulse");
+			void tr.offsetWidth;
+			tr.classList.add("pw-focus-pulse");
+			try {
+				tr.scrollIntoView({ behavior: "smooth", block: "center" });
+			} catch (e) {
+				tr.scrollIntoView();
+			}
+		};
+		get_now_use_node(function(res) {
+			doLocate(res || window._pwNowUseMeta || {});
+		});
+	};
 
 	function urltest_node(cbi_id, dom, onDone) {
 		if (dom.dataset.busy == "1" || !cbi_id) {
@@ -2041,6 +2452,7 @@ tr.pw-row-hidden {
 			const st = window._pwShuntModalState || {};
 			const enableChk = document.getElementById("set_node_enable_global");
 			const wantStartGlobal = (!window._pwNodeListGlobalEnabled && enableChk && enableChk.checked);
+			window.pwRecordRecentNodeList(this.section);
 			if (wantStartGlobal && st.is_shunt_active) {
 				const cfgOpt = (scope === "shunt_default") ? "default_node" : "node";
 				const secTarget = (scope === "shunt_default") ? (st.shunt_id || "simpleshunt") : ruleId;
@@ -2086,6 +2498,7 @@ tr.pw-row-hidden {
 				});
 		},
 		set(type, config) {
+			window.pwRecordRecentNodeList(this.section);
 			ajax.abortAll();
 			const enableChk = document.getElementById("set_node_enable_global");
 			const enableGlobal = (!window._pwNodeListGlobalEnabled && enableChk && enableChk.checked) ? "1" : "0";
@@ -2099,6 +2512,7 @@ tr.pw-row-hidden {
 			if (document.getElementById("reassign_group_modal_mask")?.classList.contains("is-open")) reassign_group_div.close();
 			if (document.getElementById("set_node_modal_mask")?.classList.contains("is-open")) set_node_div.close();
 			if (document.getElementById("dup_nodes_modal_mask")?.classList.contains("is-open")) dup_nodes_div.close();
+			if (document.getElementById("pw_node_share_modal_mask")?.classList.contains("is-open")) window.pwCloseNodeShareModal();
 		}
 	});
 	//]]>
@@ -2111,13 +2525,15 @@ tr.pw-row-hidden {
 			<input class="btn cbi-button cbi-button-add" type="button" onclick="add_link_div.open()" value="<%:Add the node via the link%>" />
 			<input class="btn cbi-button cbi-button-apply" type="button" id="batch_tcping_btn" onclick="tcping_visible_nodes(this)" value="<%:Batch TCPing%>" />
 			<input class="btn cbi-button cbi-button-apply" type="button" id="batch_urltest_btn" onclick="urltest_visible_nodes(this)" value="<%:Batch URL Test%>" />
-			<input class="btn cbi-button cbi-button-remove" type="button" onclick="node_action('del_all')" value="<%:Clear all nodes%>" />
-			<input class="btn cbi-button cbi-button-remove" type="button" onclick="delete_select_nodes()" value="<%:Delete select nodes%>" />
-			<input class="btn cbi-button cbi-button-edit" type="button" id="select_all_btn" onclick="checked_all_node(this)" value="<%:Select all%>" />
-			<input class="btn cbi-button cbi-button-edit" type="button" onclick="reassign_group_div.open()" value="<%:Reassign Group%>" />
 			<input class="btn cbi-button cbi-button-neutral" type="button" onclick="dup_nodes_div.open()" value="<%:Deduplicate Nodes%>" />
+			<button class="btn cbi-button cbi-button-neutral" type="button" onclick="window.pwLocateActiveNode()" title="<%:Jump to the currently active or selected node across groups%>">🎯 <%:Locate Active%></button>
+			<input class="btn cbi-button cbi-button-remove" type="button" onclick="node_action('del_all')" value="<%:Clear all nodes%>" />
 		</div>
 		<span class="pw-nl-toggles">
+			<span class="pw-nl-view-seg" title="<%:Switch between Table View and Multi-Column Compact Card View%>">
+				<button type="button" id="pw_nl_view_table_btn" onclick="window.pwSetNodeListViewMode('table')">☰ <%:Table%></button>
+				<button type="button" id="pw_nl_view_grid_btn" onclick="window.pwSetNodeListViewMode('grid')">⊞ <%:Cards%></button>
+			</span>
 			<span class="pw-inline-check" title="<%:Automatically test TCPing on page load (cached for 2.5m; uncheck for large node lists)%>">
 				<span class="cbi-checkbox">
 					<input class="cbi-input-checkbox" type="checkbox" id="pw_toggle_auto_tcping" onchange="toggle_auto_tcping(this)" />
@@ -2148,6 +2564,7 @@ tr.pw-row-hidden {
 		var cAddr = document.getElementById("pw_toggle_show_addr");
 		if (cAuto) cAuto.checked = (auto_detection_time === "tcping");
 		if (cAddr) cAddr.checked = (show_node_info === "1");
+		if (typeof window.pwSetNodeListViewMode === "function") window.pwSetNodeListViewMode(nl_view_mode);
 		var privOn = (pwReadLocalPref("kwl_privacy_mask", "0") === "1");
 		if (privOn) document.documentElement.setAttribute("data-kwl-privacy", "1");
 		else document.documentElement.removeAttribute("data-kwl-privacy");
@@ -2169,10 +2586,9 @@ tr.pw-row-hidden {
 					<th class="th cbi-section-table-cell" style="width:36px">
 						<input class="cbi-input-checkbox nodes_select_all" type="checkbox" onclick="checked_all_node(this)" title="<%:Select all%>"/>
 					</th>
-					<th class="th cbi-section-table-cell pw-th-remark" style="width:40%"><%:Remarks%></th>
-					<th class="th cbi-section-table-cell" style="width:8%">Ping</th>
-					<th class="th cbi-section-table-cell" style="width:8%">TCPing</th>
-					<th class="th cbi-section-table-cell" style="width:8%"><%:URL Test%></th>
+					<th class="th cbi-section-table-cell pw-th-remark" style="width:52%"><%:Remarks%></th>
+					<th class="th cbi-section-table-cell" style="width:10%">TCPing</th>
+					<th class="th cbi-section-table-cell" style="width:10%"><%:URL Test%></th>
 					<th class="th cbi-section-table-cell cbi-section-actions"></th>
 				</tr>
 			</thead>
@@ -2194,17 +2610,13 @@ tr.pw-row-hidden {
 			<input class="cbi-input-checkbox nodes_select" type="checkbox" cbid="{{id}}" onclick="update_select_state()"/>
 		</td>
 		<td class="td cbi-value-field pw-remark" data-title="<%:Remarks%>">{{remarks}}</td>
-		<td class="td cbi-value-field pw-ping" data-title="Ping">{{ping}}</td>
 		<td class="td cbi-value-field pw-tcping" data-title="TCPing">{{tcping}}</td>
 		<td class="td cbi-value-field pw-urltest" data-title="<%:URL Test%>">{{url_test}}</td>
 		<td class="td cbi-section-table-cell nowrap cbi-section-actions pw-actions">
 			<div class="node-wrapper">
 				<input class="btn cbi-button cbi-button-apply important" type="button" value="<%:Use%>" id="apply_{{id}}" onclick="set_node_div.open('{{id}}','{{protocol}}')"/>
-				<input class="btn cbi-button cbi-button-neutral pw-ul-probe-btn" type="button" value="🎬 <%:Unlock%>" onclick="pwProbeNodeUnlock('{{id}}', this)" title="<%:Probe streaming & AI regional unlock on this node without switching global proxy%>"/>
-				<input class="btn cbi-button cbi-button-edit" type="button" value="<%:Edit%>" onclick="node_action('edit', '{{id}}')" alt="<%:Edit%>" title="<%:Edit%>">
-				<input class="btn cbi-button cbi-button-neutral" type="button" value="<%:To Top%>" onclick="node_action('row_top', null, {btn:this, group:'{{group}}'})" title="<%:To Top%>"/>
-				<input class="btn cbi-button cbi-button-neutral" type="button" value="<%:Copy%>" onclick="node_action('copy', '{{id}}')"/>
-				<input class="btn cbi-button cbi-button-remove" type="button" value="<%:Delete%>" onclick="node_action('del', '{{id}}', {btn:this})" alt="<%:Delete%>" title="<%:Delete%>">
+				<input class="btn cbi-button cbi-button-edit" type="button" value="<%:Edit%>" onclick="node_action('edit', '{{id}}')" alt="<%:Edit%>" title="<%:Edit%>"/>
+				<button class="btn cbi-button cbi-button-neutral pw-nl-more-btn" type="button" data-nid="{{id}}" data-grp="{{group}}" data-proto="{{protocol}}" onclick="window.pwOpenNodeRowMenu(this, event)" title="<%:More Actions%>">⋯</button>
 				<span class="drag-handle center" title="<%:Drag to reorder%>">⠿</span>
 			</div>
 		</td>
@@ -2232,6 +2644,12 @@ tr.pw-row-hidden {
 	<span data-k="search"><%:search...%></span>
 	<span data-k="searchHint"><%:Show only rows that contain this text%></span>
 	<span data-k="shown"><%:Shown %s of %t%></span>
+	<span data-k="favOnly"><%:Favorites%></span>
+	<span data-k="favOnlyHint"><%:Show only ★ starred favorite nodes in this group%></span>
+	<span data-k="hideTmo"><%:Hide Timeout%></span>
+	<span data-k="hideTmoHint"><%:Hide nodes whose Ping / TCPing / URL Test timed out%></span>
+	<span data-k="regexHint"><%:Regex filter (.*): case-insensitive regular expression%></span>
+	<span data-k="regexInvalid"><%:Invalid regular expression%></span>
 	<span data-k="reset"><%:Reset%></span>
 	<span data-k="resetHint"><%:Show all rows%></span>
 	<span data-k="filterHint"><%:The filter only hides rows on this page and changes nothing on the router. Select all skips hidden rows.%></span>
@@ -2240,6 +2658,111 @@ tr.pw-row-hidden {
 <script type="text/javascript">
 	if (window.pwNodeSort)
 		pwNodeSort.init();
+
+	function pwStarSvgHtml(isFav) {
+		return '<svg width="14" height="14" viewBox="0 0 24 24" fill="' + (isFav ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+	}
+
+	window.pwRecordRecentNodeList = function(nid) {
+		if (!nid || typeof nid !== "string" || nid.charAt(0) === "_") return;
+		try {
+			if (!window.localStorage) return;
+			var raw = localStorage.getItem("kwl_np_recent_nodes");
+			var list = raw ? JSON.parse(raw) : [];
+			if (!Array.isArray(list)) list = [];
+			list = list.filter(function(x) { return typeof x === "string" && x !== "" && x !== nid; });
+			list.unshift(nid);
+			if (list.length > 5) list = list.slice(0, 5);
+			localStorage.setItem("kwl_np_recent_nodes", JSON.stringify(list));
+		} catch (e) {}
+	};
+
+	function pwApplyFavDomState(nid, isFav) {
+		if (window._pwNodeByIdMap && window._pwNodeByIdMap[nid]) {
+			window._pwNodeByIdMap[nid].is_fav = isFav ? "1" : "0";
+		}
+		var tr = document.getElementById("cbi-<%=appname%>-" + nid);
+		if (tr) {
+			tr.setAttribute("data-pw-fav", isFav ? "1" : "0");
+			var btn = tr.querySelector(".pw-nl-star-btn");
+			if (btn) {
+				btn.classList.toggle("is-fav", isFav);
+				btn.innerHTML = pwStarSvgHtml(isFav);
+			}
+		}
+	}
+
+	window.pwToggleNodeFav = function(btnEl, ev) {
+		if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+		if (!btnEl) return;
+		var nid = btnEl.getAttribute("data-nid") || "";
+		if (!nid) return;
+		var nextFav = !btnEl.classList.contains("is-fav");
+		pwApplyFavDomState(nid, nextFav);
+		var tbl = btnEl.closest ? btnEl.closest("table.cbi-section-table") : null;
+		if (tbl && window.pwNodeSort && typeof window.pwNodeSort.refreshTable === "function") {
+			window.pwNodeSort.refreshTable(tbl);
+		}
+		var fd = new FormData();
+		fd.append("id", nid);
+		fd.append("fav", nextFav ? "1" : "0");
+		fetch('<%=api.url("toggle_node_fav")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (!res || !res.ok) {
+					pwApplyFavDomState(nid, !nextFav);
+					if (tbl && window.pwNodeSort && typeof window.pwNodeSort.refreshTable === "function") {
+						window.pwNodeSort.refreshTable(tbl);
+					}
+					pwShowNodeToast((res && res.message) || "<%:Error%>", true);
+					return;
+				}
+				if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+				}
+			})
+			.catch(function() {
+				pwApplyFavDomState(nid, !nextFav);
+			});
+	};
+
+	window.pwBatchStarSelectedNodes = function(favVal) {
+		var ids = [];
+		document.querySelectorAll("#node_list input.nodes_select:checked").forEach(function(cb) {
+			var tr = cb.closest("tr");
+			if (tr && !tr.classList.contains("pw-row-hidden")) {
+				var id = cb.getAttribute("cbid");
+				var obj = id && window._pwNodeByIdMap && window._pwNodeByIdMap[id];
+				if (id && (!obj || String(obj.protocol || "").indexOf("_") !== 0)) {
+					ids.push(id);
+				}
+			}
+		});
+		if (!ids.length) return;
+		var isFav = (favVal === "1");
+		ids.forEach(function(id) { pwApplyFavDomState(id, isFav); });
+		if (window.pwNodeSort && typeof window.pwNodeSort.refreshAll === "function") {
+			window.pwNodeSort.refreshAll();
+		}
+		var fd = new FormData();
+		fd.append("ids", ids.join(","));
+		fd.append("fav", isFav ? "1" : "0");
+		fetch('<%=api.url("toggle_node_fav")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (!res || !res.ok) {
+					pwShowNodeToast((res && res.message) || "<%:Error%>", true);
+					return;
+				}
+				if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && typeof L.ui.changes.setIndicator === "function") {
+					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+				}
+				pwShowNodeToast((isFav ? "★ <%:Added to Favorites%> (" : "☆ <%:Removed from Favorites%> (") + ids.length + ")", false);
+			})
+			.catch(function() {
+				pwShowNodeToast("<%:Network Error%>", true);
+			});
+	};
 
 	function get_remarks_name(o) {
 		let str = "";
@@ -2310,7 +2833,12 @@ tr.pw-row-hidden {
 				? ('<span class="pw-chain-flow is-landing" title="<%:Chain Flow%>: ' + remarks + ' ⇒ ' + escape_html(toName) + '">' + chainIconSvg + '<span>⇒</span><span class="pw-chain-flow-name">' + escape_html(toName) + '</span></span>')
 				: '<span class="pw-pill pw-pill-amber" style="font-size:10.5px;">⚠ <%:Landing Missing%></span>';
 		}
-		str += '<div class="pw-remark-main"><span class="pw-proto-tag">' + tagLabel + '<span class="pw-proto-sep">：</span></span>' + transHtml + chainHtml + '<span class="pw-node-name">' + remarks + '</span></div>';
+		var isNormalNode = String(o.protocol || "").indexOf("_") !== 0;
+		var isFavNode = (o.is_fav === "1");
+		var starBtnHtml = isNormalNode
+			? ('<button type="button" class="pw-bare-btn pw-nl-star-btn' + (isFavNode ? ' is-fav' : '') + '" data-nid="' + escape_html(o[".name"]) + '" onclick="window.pwToggleNodeFav(this, event)" title="<%:Star / Unstar favorite node%>">' + pwStarSvgHtml(isFavNode) + '</button>')
+			: '';
+		str += '<div class="pw-remark-main">' + starBtnHtml + '<span class="pw-proto-tag">' + tagLabel + '<span class="pw-proto-sep">：</span></span>' + transHtml + chainHtml + '<span class="pw-node-name">' + remarks + '</span></div>';
 		return str;
 	}
 
@@ -2375,16 +2903,12 @@ tr.pw-row-hidden {
 				for (var i = sIdx; i < eIdx; i++) {
 					let o = arr[i];
 					let _port = o["port"] || o["hysteria_hop"] || o["hysteria2_hop"] || o["mieru_port_range"];
+					var isVirtRow = (String(o.protocol || "").charAt(0) === "_" || String(o.hysteria2_realms || "") === "1");
 					var innerHTML = node_template.innerHTML.replace(
 						'class="tr cbi-section-table-row"',
-						'class="tr cbi-section-table-row cbi-rowstyle-' + (i % 2 + 1) + '" data-pw-trans="' + escape_html(build_transport_badge(o)) + '"'
+						'class="tr cbi-section-table-row cbi-rowstyle-' + (i % 2 + 1) + '" data-pw-fav="' + (o.is_fav === "1" ? "1" : "0") + '"' + (isVirtRow ? ' data-pw-virtual="1"' : '') + ' data-pw-trans="' + escape_html(build_transport_badge(o)) + '"'
 					);
 					let _probe_port = o["port"] || (_port ? String(_port).split(/[:-]/)[0] : "");
-					if (o["address"]) {
-						innerHTML = innerHTML.split("{{ping}}").join('<span class="ping"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'icmp\')"><%:Test%></a></span>');
-					} else {
-						innerHTML = innerHTML.split("{{ping}}").join('<span class="ping_value" cbiid="{{id}}">---</span>');
-					}
 					if (o["address"] && _probe_port) {
 						if (auto_detection_time === "tcping") {
 							innerHTML = innerHTML.split("{{tcping}}").join('<span class="tcping_value" cbiid="{{id}}"><a class="pw-lat-link" href="javascript:void(0)" onclick="javascript:ping_node(\'{{id}}\', this, \'tcping\')">---</a></span>');
@@ -2463,16 +2987,7 @@ tr.pw-row-hidden {
 								if (detAge > 21600) tLink.style.opacity = "0.58";
 							}
 						}
-						if (typeof detRec.icmp === "number") {
-							var pLink = row.querySelector("td.pw-ping a.pw-lat-link");
-							if (pLink && pLink.dataset.busy !== "1" && pLink.textContent.trim() === "<%:Test%>") {
-								if (detRec.icmp > 0) {
-									pwSetLatencyPill(pLink, detRec.icmp + " ms", detRec.icmp < 100 ? "is-fast" : (detRec.icmp < 200 ? "is-mid" : "is-err"));
-								} else if (detRec.icmp === -1) {
-									pwSetLatencyPill(pLink, "<%:Timeout%>", "is-err");
-								}
-							}
-						}
+
 					}
 					var drec = meta.delays && meta.delays[nid];
 					if (drec) {
@@ -2710,6 +3225,7 @@ tr.pw-row-hidden {
 
 			const nodeListRoot = document.getElementById("node_list");
 			nodeListRoot.classList.toggle("pw-show-node-addr", show_node_info === "1");
+			nodeListRoot.classList.toggle("pw-nl-grid-mode", nl_view_mode === "grid");
 			nodeListRoot.innerHTML = emptyGuideHtml + addTabDOM(tab_ul_li_html, tab_content_html);
 
 			for (let group in group_nodes) {
@@ -2986,6 +3502,9 @@ tr.pw-row-hidden {
 	<span style="font-weight:700;white-space:nowrap;">✓ <%:Selected%> <span id="pw_batch_sel_cnt">0</span> <%:nodes%></span>
 	<button type="button" class="btn cbi-button cbi-button-apply" style="padding:2px 10px;font-size:12px;" onclick="urltest_visible_nodes(document.getElementById('batch_urltest_btn')||this)"><%:Batch URL Test%></button>
 	<button type="button" class="btn cbi-button cbi-button-apply" style="padding:2px 10px;font-size:12px;" onclick="tcping_visible_nodes(document.getElementById('batch_tcping_btn')||this)"><%:Batch TCPing%></button>
+	<button type="button" class="btn cbi-button cbi-button-action" style="padding:2px 10px;font-size:12px;" onclick="window.pwBatchStarSelectedNodes('1')">★ <%:Favorite%></button>
+	<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:2px 10px;font-size:12px;" onclick="window.pwBatchStarSelectedNodes('0')">☆ <%:Unfavorite%></button>
+	<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:2px 10px;font-size:12px;" onclick="window.pwBatchExportSelectedLinks()">🔗 <%:Export Links%></button>
 	<button type="button" class="btn cbi-button cbi-button-edit" style="padding:2px 10px;font-size:12px;" onclick="reassign_group_div.open()"><%:Reassign Group%></button>
 	<button type="button" class="btn cbi-button cbi-button-remove" style="padding:2px 10px;font-size:12px;" onclick="delete_select_nodes()"><%:Delete%></button>
 	<button type="button" class="btn cbi-button cbi-button-neutral" style="padding:2px 9px;font-size:12px;" onclick="dechecked_all_node()">✕</button>
@@ -3046,7 +3565,10 @@ tr.pw-row-hidden {
 			</div>
 		</div>
 		<div class="pw-sd-foot">
-			<a id="pw_nqd_full_link" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;text-decoration:none;" href="#"><%:Full Protocol Settings%> →</a>
+			<div style="display:inline-flex;flex-wrap:wrap;gap:6px;">
+				<a id="pw_nqd_full_link" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;text-decoration:none;" href="#"><%:Full Protocol Settings%> →</a>
+				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;font-size:12px;" onclick="if(window._pwCurrentNqdId)window.pwOpenNodeShareModal(window._pwCurrentNqdId);">📱 <%:Share / QR%></button>
+			</div>
 			<div style="display:inline-flex;gap:8px;">
 				<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="window.pwCloseNodeQuickDrawer()"><%:Cancel%></button>
 				<button type="button" class="btn cbi-button cbi-button-save" style="margin:0 !important;" onclick="window.pwSaveNodeQuickDrawer(this)"><%:Save%></button>
@@ -3055,8 +3577,143 @@ tr.pw-row-hidden {
 	</div>
 </div>
 
+<div id="pw_node_share_modal_mask" class="pw-modal-mask" onclick="if(event.target===this)window.pwCloseNodeShareModal();">
+	<div class="cbi-section pw-modal-card" style="width:min(460px, 100%);">
+		<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px 4px 16px;">
+			<h3 id="pw_nshare_title" style="margin:0 !important;padding:0 !important;font-size:15px;"><%:Node Share & QR Code%></h3>
+			<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;" onclick="window.pwCloseNodeShareModal()">✕</button>
+		</div>
+		<div class="cbi-section-node pw-pad-node" style="display:flex;flex-direction:column;gap:10px;padding-top:8px;">
+			<div id="pw_nshare_qr_section" style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+				<div id="pw_nshare_qr_box" class="pw-qr-white-pad"></div>
+				<div id="pw_nshare_qr_tip" style="font-size:11.5px;opacity:0.74;text-align:center;"><%:Scan with any mobile client (pure-white scan pad stays reliable in Dark Mode)%></div>
+			</div>
+			<textarea id="pw_nshare_uri_box" class="cbi-input-textarea" readonly="readonly" rows="4" style="width:100% !important;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.45;word-break:break-all;margin:0;"></textarea>
+			<div class="pw-modal-footer" style="margin-top:2px;">
+				<button type="button" class="btn cbi-button cbi-button-neutral" onclick="window.pwCloseNodeShareModal()"><%:Close%></button>
+				<button type="button" id="pw_nshare_copy_btn" class="btn cbi-button cbi-button-apply" onclick="window.pwCopyShareModalUri()"><%:Copy Share Link%></button>
+			</div>
+		</div>
+	</div>
+</div>
+
 <script type="text/javascript">
 	//<![CDATA[
+	window.pwCloseNodeShareModal = function() {
+		var m = document.getElementById("pw_node_share_modal_mask");
+		if (m) m.classList.remove("is-open");
+	};
+
+	window.pwCopyShareModalUri = function() {
+		var ta = document.getElementById("pw_nshare_uri_box");
+		if (!ta || !ta.value) return;
+		var cnt = Number(ta.getAttribute("data-cnt") || "1") || 1;
+		if (window.pwCopyTextFallback) {
+			window.pwCopyTextFallback(ta.value, function(ok) {
+				if (ok) {
+					var msg = cnt > 1
+						? "<%:Copied %d node share links to clipboard%>".replace("%d", String(cnt))
+						: "<%:Copied share link to clipboard%>";
+					if (window.pwToast) window.pwToast(msg, "ok");
+				}
+			});
+		}
+	};
+
+	window.pwOpenNodeShareModal = function(nid) {
+		var obj = window._pwNodeByIdMap && window._pwNodeByIdMap[nid];
+		if (!obj || typeof window.pwBuildShareUrlFromNode !== "function") return;
+		var uri = window.pwBuildShareUrlFromNode(obj);
+		if (!uri) {
+			if (window.pwToast) window.pwToast("<%:This virtual or composite node cannot be exported as a standard share URI.%>", "warn");
+			return;
+		}
+		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		var mask = document.getElementById("pw_node_share_modal_mask");
+		var ttl = document.getElementById("pw_nshare_title");
+		var qrSec = document.getElementById("pw_nshare_qr_section");
+		var qrBox = document.getElementById("pw_nshare_qr_box");
+		var qrTip = document.getElementById("pw_nshare_qr_tip");
+		var uriBox = document.getElementById("pw_nshare_uri_box");
+		var cpBtn = document.getElementById("pw_nshare_copy_btn");
+		if (ttl) ttl.textContent = "<%:Node Share & QR Code%> · " + (obj.remarks || nid);
+		if (uriBox) {
+			uriBox.value = uri;
+			uriBox.rows = 3;
+			uriBox.setAttribute("data-cnt", "1");
+		}
+		if (cpBtn) cpBtn.textContent = "<%:Copy Share Link%>";
+		if (qrSec && qrBox) {
+			qrSec.style.display = "flex";
+			qrBox.innerHTML = "";
+			var byteLen = window.TextEncoder ? new TextEncoder().encode(uri).length : uri.length;
+			var qrCapOk = (byteLen + (byteLen !== uri.length ? 3 : 0)) <= 1273;
+			if (qrCapOk && typeof window.QRCode === "function") {
+				try {
+					var qr = new QRCode(qrBox, {
+						width: 176,
+						height: 176,
+						colorDark: "#000000",
+						colorLight: "#ffffff",
+						correctLevel: QRCode.CorrectLevel.M
+					});
+					qr.makeCode(uri);
+					qrBox.style.display = "";
+					if (qrTip) qrTip.textContent = "<%:Scan with any mobile client (pure-white scan pad stays reliable in Dark Mode)%>";
+				} catch (e) {
+					qrBox.style.display = "none";
+					if (qrTip) qrTip.textContent = "<%:QR payload exceeds capacity; please copy the share link below directly.%>";
+				}
+			} else {
+				qrBox.style.display = "none";
+				if (qrTip) qrTip.textContent = "<%:QR payload exceeds capacity; please copy the share link below directly.%>";
+			}
+		}
+		if (mask) mask.classList.add("is-open");
+	};
+
+	window.pwBatchExportSelectedLinks = function() {
+		if (typeof window.pwBuildShareUrlFromNode !== "function") return;
+		var cbs = document.querySelectorAll("#node_list input.nodes_select:checked");
+		var uris = [];
+		for (var i = 0; i < cbs.length; i++) {
+			var nid = cbs[i].getAttribute("cbid") || "";
+			var obj = nid && window._pwNodeByIdMap && window._pwNodeByIdMap[nid];
+			if (!obj) continue;
+			var u = window.pwBuildShareUrlFromNode(obj);
+			if (u) uris.push(u);
+		}
+		if (!uris.length) {
+			if (window.pwToast) window.pwToast("<%:No shareable proxy nodes selected.%>", "warn");
+			return;
+		}
+		if (uris.length === 1) {
+			var singleId = cbs[0].getAttribute("cbid") || "";
+			if (singleId && window._pwNodeByIdMap && window._pwNodeByIdMap[singleId] && window.pwBuildShareUrlFromNode(window._pwNodeByIdMap[singleId])) {
+				window.pwOpenNodeShareModal(singleId);
+				window.pwCopyShareModalUri();
+				return;
+			}
+		}
+		var joined = uris.join("\n");
+		if (typeof window.pwSyncNativeTheme === "function") window.pwSyncNativeTheme();
+		var mask = document.getElementById("pw_node_share_modal_mask");
+		var ttl = document.getElementById("pw_nshare_title");
+		var qrSec = document.getElementById("pw_nshare_qr_section");
+		var uriBox = document.getElementById("pw_nshare_uri_box");
+		var cpBtn = document.getElementById("pw_nshare_copy_btn");
+		if (ttl) ttl.textContent = "<%:Batch Export Share Links%> (" + uris.length + ")";
+		if (qrSec) qrSec.style.display = "none";
+		if (uriBox) {
+			uriBox.value = joined;
+			uriBox.rows = Math.min(10, Math.max(4, uris.length));
+			uriBox.setAttribute("data-cnt", String(uris.length));
+		}
+		if (cpBtn) cpBtn.textContent = "<%:Copy All Links%>";
+		if (mask) mask.classList.add("is-open");
+		window.pwCopyShareModalUri();
+	};
+
 	window.pwSyncBatchFloatBar = function(cnt) {
 		var bar = document.getElementById("pw_batch_float_bar");
 		var num = document.getElementById("pw_batch_sel_cnt");

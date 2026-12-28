@@ -53,31 +53,32 @@ return view.extend({
   var error=E('div',{'class':'ip-error',hidden:true,role:'alert'});
   function draw(d){
    masterEnabled=d.service_enabled!==false;master.textContent=masterEnabled?'已启用':'已停用';master.setAttribute('aria-pressed',String(masterEnabled));
+   var active=d.running==null?masterEnabled:d.running;
    var n=d.network||{},p=d.platform||{},a=d.last||{},v=d.success||{},g=d.progress||{},sc=d.schedule||{},pub=d.publication||{},running=a.phase==='running';
    var co=d.collection||{};
    var autoUpdate=d.enabled?(sc.collect_times||[]).join('、'):'未开启';
    var serviceCount=['m3u','epg','relay','player'].filter(function(k){return (((d.services||{}).items||{})[k]||{}).ok;}).length;
-   var serviceLabel=!masterEnabled?'已停用':serviceCount===4?'服务中':serviceCount>0?'部分可用':'服务不可用';
-   var serviceKind=masterEnabled&&serviceCount===4?'ip-good':'ip-warn';
-   function serviceState(k){return !masterEnabled?'已停用':(((d.services||{}).items||{})[k]||{}).ok?'服务中':'服务不可用';}
+   var serviceLabel=!active?'已停用':serviceCount===4?'服务中':serviceCount>0?'部分可用':'服务不可用';
+   var serviceKind=active&&serviceCount===4?'ip-good':'ip-warn';
+   function serviceState(k){return !active?'已停用':(((d.services||{}).items||{})[k]||{}).ok?'服务中':'服务不可用';}
    function collected(k){var x=co[k]||{};return x.count==null?'—':x.count+' · '+(x.changed?date(x.changed):'—');}
    var phase={running:'采集中',ready:'已完成',degraded:'部分失败',failed:'更新失败',interrupted:'已中断',needs_configuration:'等待配置',disabled:'已停用',network_unavailable:'网络未就绪'}[a.phase]||'尚未运行';
    var auth=p.auth||{},verification=p.verification||{},authLabel={authenticated:'认证成功',failed:'认证失败',unauthenticated:'未认证'}[auth.status]||'未认证',verifyLabel={authenticated:'验证成功',failed:'验证失败',unreachable:'平台不可达',unauthenticated:'未验证'}[verification.status]||'未验证';
    if(d.readiness==='disabled')authLabel=verifyLabel='已停用';
    else if(d.readiness==='network_unavailable')authLabel=verifyLabel='网络未就绪';
    var dnsSource={manual:'自定义',interface:'接口配置',dhcp_inactive:'DHCP',unavailable:'无可用 DNS'}[n.dns_source]||'未知';
-   refreshButtons.forEach(function(b){b.disabled=!!(!masterEnabled||running||d.pending||requesting);b.textContent=running||requesting?'更新中…':'更新';});
+   refreshButtons.forEach(function(b){b.disabled=!!(!active||running||d.pending||requesting);b.textContent=running||requesting?'更新中…':'更新';});
    var progress=running&&g.total?E('div',{},[E('div',{'class':'ip-heading'},[E('span',{},'当前日期 · '+txt(g.date)),E('span',{},txt(g.done)+' / '+txt(g.total)+' 频道')]),E('div',{'class':'ip-track',role:'progressbar','aria-label':'当前日期频道采集进度','aria-valuenow':g.done||0,'aria-valuemin':0,'aria-valuemax':g.total},[E('span',{style:'width:'+Math.max(0,Math.min(100,100*(g.done||0)/g.total))+'%'})])]):E('p',{'class':'ip-muted'},running?'正在认证或发现业务入口…':'下次计划：'+(d.enabled?date(sc.next_run):'自动更新已关闭'));
    function endpoint(path){return path;}
    function updated(button){return E('span',{'class':'ip-actions'},[E('span',{},co.updated?date(co.updated):'—'),button]);}
    function mediaURL(path){return 'http://'+window.location.hostname+':'+(d.media_port||5141)+path;}
    function serviceLink(key,url){return (((d.services||{}).items||{})[key]||{}).ok?E('a',{href:url,target:'_blank',rel:'noopener'},url):E('span',{},'-');}
    replace(panels.overview,[E('div',{'class':'ip-grid'},[
-    panel('专网接入',[pairs([['接口 / 设备',txt(n.interface)+' / '+txt(n.device)],['IP 地址',n.address?txt(n.address)+(n.mask!=null?'/'+n.mask:''):'未获得'],['网关',n.gateway],['DNS',(n.dns||[]).length?n.dns.join('、')+'（'+dnsSource+'）':'未获得，请配置覆盖']])],badge(n.up?'已连接':'未连接',n.up?'ip-good':'ip-warn')),
+    panel('专网接入',[pairs([['服务状态',active?'运行中':'已停止'],['接口 / 设备',txt(n.interface)+' / '+txt(n.device)],['IP 地址',n.address?txt(n.address)+(n.mask!=null?'/'+n.mask:''):'未获得'],['网关',n.gateway],['DNS',(n.dns||[]).length?n.dns.join('、')+'（'+dnsSource+'）':'未获得，请配置覆盖']])],badge(n.up?'已连接':'未连接',n.up?'ip-good':'ip-warn')),
     panel('平台接入',[pairs([['最后认证',auth.checked?date(auth.checked):'—'],['平台地址',hostport(p.entry)],['最近会话',verification.checked?date(verification.checked):'—'],['平台节点',d.readiness==='ready'&&verification.status==='authenticated'?hostport(p.portal):'未能成功获取']])],badge(authLabel,d.readiness==='ready'&&auth.status==='authenticated'?'ip-good':'ip-warn')),
-    panel('媒体采集',[pairs([['最近更新',updated(overviewUpdate)],['下次更新',d.enabled?(running?'本次完成后安排':date(sc.next_run)):'—'],['自动更新',autoUpdate],['媒体信息',txt((co.live||{}).count)+'个频道、'+txt((co.epg||{}).count)+'条节目']])],badge({network_unavailable:'网络未就绪',empty:'未采集',collected:'已采集',partial:'部分失败',failed:'采集失败'}[co.status]||'未采集',co.status==='collected'?'ip-good':'ip-warn')),
-    panel('媒体服务',[(d.relay||{}).error?E('p',{'class':'ip-warn'},'专属转发：'+d.relay.error):E('span'),pairs([['M3U 播放列表',serviceLink('m3u',mediaURL('/playlist.m3u'))],['EPG 节目单',serviceLink('epg',mediaURL('/epg.xml'))],['流媒体转发',serviceLink('relay',mediaURL('/status'))],['网页播放器',serviceLink('player',mediaURL('/player'))]])],badge(serviceLabel,serviceKind))])]);
-   replace(panels.network,[panel('专网接入',[pairs([['接口 / 设备',txt(n.interface)+' / '+txt(n.device)],['IP 地址',n.address?txt(n.address)+'/'+txt(n.mask):'未获得'],['网关',n.gateway],['DNS',(n.dns||[]).join('、')+'（'+dnsSource+'）'],['MAC 地址',n.mac],['主机名',n.hostname]])],badge(n.up?'已连接':'未连接',n.up?'ip-good':'ip-warn')),panel('专用路由',[pairs([['路由表号',(d.policy||{}).table],['路由条目',E('div',{},((d.policy||{}).routes||[]).length?(d.policy.routes.map(function(route){return E('div',{style:'overflow-wrap:anywhere'},String(route).trim());})):[E('div',{},'暂无路由')])]])])]);
+    panel('媒体采集',[pairs([['最近更新',updated(overviewUpdate)],['下次更新',active&&d.enabled?(running?'本次完成后安排':date(sc.next_run)):'—'],['自动更新',autoUpdate],['媒体信息',txt((co.live||{}).count)+'个频道、'+txt((co.epg||{}).count)+'条节目']])],badge({network_unavailable:'网络未就绪',empty:'未采集',collected:'已采集',partial:'部分失败',failed:'采集失败'}[co.status]||'未采集',co.status==='collected'?'ip-good':'ip-warn')),
+    panel('媒体服务',[active&&(d.relay||{}).error?E('p',{'class':'ip-warn'},'专属转发：'+d.relay.error):E('span'),pairs([['M3U 播放列表',serviceLink('m3u',mediaURL('/playlist.m3u'))],['EPG 节目单',serviceLink('epg',mediaURL('/epg.xml'))],['流媒体转发',serviceLink('relay',mediaURL('/status'))],['网页播放器',serviceLink('player',mediaURL('/player'))]])],badge(serviceLabel,serviceKind))])]);
+   replace(panels.network,[panel('专网接入',[pairs([['服务状态',active?'运行中':'已停止'],['接口 / 设备',txt(n.interface)+' / '+txt(n.device)],['IP 地址',n.address?txt(n.address)+'/'+txt(n.mask):'未获得'],['网关',n.gateway],['DNS',(n.dns||[]).join('、')+'（'+dnsSource+'）'],['MAC 地址',n.mac],['主机名',n.hostname]])],badge(n.up?'已连接':'未连接',n.up?'ip-good':'ip-warn')),panel('专用路由',[pairs([['路由表号',(d.policy||{}).table],['路由条目',E('div',{},((d.policy||{}).routes||[]).length?(d.policy.routes.map(function(route){return E('div',{style:'overflow-wrap:anywhere'},String(route).trim());})):[E('div',{},'暂无路由')])]])])]);
    replace(panels.platform,[panel('平台认证',[pairs([['平台地址',p.entry],['业务账号',p.account],['业务密码',p.password_configured?'••••••':'未配置'],['最近登录',auth.checked?date(auth.checked):'—']])],badge(authLabel,d.readiness==='ready'&&auth.status==='authenticated'?'ip-good':'ip-warn')),
     panel('业务验证',[pairs([['最近会话',verification.checked?date(verification.checked):'—']]),verification.error?E('p',{'class':'ip-muted'},'本次验证未成功（'+verification.error+'）'):E('span'),verification.status!=='authenticated'&&verification.has_snapshot?E('p',{'class':'ip-muted'},'以下保留上次成功获取的业务入口。'):E('span'),table(['业务入口','来源','地址（已去除令牌）'],businessRows(p.endpoints||[])),E('p',{'class':'ip-muted'},'区分认证返回、页面引用与地域适配器。状态接口不返回 Cookie、密码或带查询参数的地址。')],badge(verifyLabel,d.readiness==='ready'&&verification.status==='authenticated'?'ip-good':'ip-warn'))]);
    var expanded={};panels.publish.querySelectorAll('details[data-detail]').forEach(function(el){expanded[el.getAttribute('data-detail')]=el.open;});
@@ -85,7 +86,7 @@ return view.extend({
    var collectionRows=[['live','直播列表'],['catchup','回看列表'],['epg','节目单']].map(function(r){var x=co[r[0]]||{};return[r[1],x.count==null?'—':String(x.count),x.changed?date(x.changed):'—'];});
    replace(panels.publish,[
     panel('媒体采集',[
-     pairs([['最近更新',updated(mediaUpdate)],['下次更新',d.enabled?(running?'本次完成后安排':date(sc.next_run)):'—'],['自动更新',autoUpdate],['媒体信息',txt((co.live||{}).count)+'个频道、'+txt((co.epg||{}).count)+'条节目']]),
+     pairs([['最近更新',updated(mediaUpdate)],['下次更新',active&&d.enabled?(running?'本次完成后安排':date(sc.next_run)):'—'],['自动更新',autoUpdate],['媒体信息',txt((co.live||{}).count)+'个频道、'+txt((co.epg||{}).count)+'条节目']]),
      running?progress:E('span'),
      (co.status==='failed'||co.status==='partial')?E('p',{'class':'ip-warn'},'本次有采集或发布步骤未完成；可用内容继续提供，失败任务将自动重试。'):E('span'),
      table(['内容','数量','末次变化'],collectionRows),
@@ -93,7 +94,7 @@ return view.extend({
      detail('task','最近任务详情',[pairs([['状态',phase],['开始',date(a.started)],['结束',running?'进行中':date(a.finished)],['最近成功请求 / 缓存',txt(v.requests)+' / '+txt(v.cached)],['最近成功失败 / 旧缓存',(v.errors||[]).length+' / '+(v.stale||[]).length]]),a.error?E('p',{'class':'ip-warn'},'本轮错误：'+a.error):E('span')])
     ],badge(running?'采集中':({network_unavailable:'网络未就绪',empty:'未采集',collected:'已采集',partial:'部分失败',failed:'采集失败'}[co.status]||'未采集'),co.status==='collected'&&!running?'ip-good':'ip-warn')),
     panel('媒体服务',[
-     (d.relay||{}).error?E('p',{'class':'ip-warn'},'专属转发：'+d.relay.error):E('span'),
+     active&&(d.relay||{}).error?E('p',{'class':'ip-warn'},'专属转发：'+d.relay.error):E('span'),
      table(['服务','状态','访问地址'],[
       ['M3U 播放列表',serviceState('m3u'),link(mediaURL('/playlist.m3u'),mediaURL('/playlist.m3u'))],
       ['EPG 节目单',serviceState('epg'),link(mediaURL('/epg.xml'),mediaURL('/epg.xml'))],

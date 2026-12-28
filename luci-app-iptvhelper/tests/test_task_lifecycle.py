@@ -75,7 +75,7 @@ class TaskLifecycleTests(unittest.TestCase):
         for action in ('upgrade', 'remove'):
             with self.subTest(action=action), tempfile.TemporaryDirectory(dir=root / 'openwrt-iptv') as tmp:
                 instance = lifecycle.Lifecycle(tmp, lambda args, **kw: subprocess.CompletedProcess(args, 0, '', ''))
-                with patch.object(lifecycle, 'drain', side_effect=RuntimeError('busy')), patch.object(instance, 'remove_quiesced') as cleanup:
+                with patch.object(lifecycle, 'instances'), patch.object(lifecycle, 'drain', side_effect=RuntimeError('busy')), patch.object(instance, 'remove_quiesced') as cleanup:
                     with self.assertRaises(RuntimeError):getattr(instance, action)()
                     cleanup.assert_not_called()
                 self.assertTrue((Path(tmp) / 'var/run/iptvhelper-removing').exists())

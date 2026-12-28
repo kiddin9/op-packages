@@ -153,6 +153,23 @@ local function detect_runtime_fault()
 	if luci.sys.call("busybox pgrep -f '/usr/share/kwall/app.sh' >/dev/null 2>&1") == 0 then
 		return nil
 	end
+	local rejected_file = api.TMP_PATH .. "/config_check_rejected"
+	if fs.access(rejected_file) then
+		local raw_rej = api.trim(fs.readfile(rejected_file) or "")
+		local rej_ts_s, rej_msg = raw_rej:match("^(%d+)|(.*)$")
+		if not rej_msg then rej_msg = raw_rej end
+		rej_msg = api.trim(rej_msg or "")
+		local adv = i18n.translate("KWall intercepted an invalid new configuration before stopping the service, keeping your previous healthy proxy session online without interruption. Fix the node/settings or switch outbound node to clear.")
+		if rej_msg ~= "" then
+			adv = adv .. " (" .. rej_msg:sub(1, 180) .. ")"
+		end
+		return {
+			code = "KW-CFG-REJECTED",
+			title = i18n.translate("New Configuration Rejected · Previous Healthy Proxy Preserved"),
+			advice = adv,
+			ts = tonumber(rej_ts_s) or 0,
+		}
+	end
 	if luci.sys.call("busybox pgrep -af '%s/bin/' 2>/dev/null | grep 'default' | grep -q 'global'" % api.TMP_PATH) == 0 then
 		return nil
 	end

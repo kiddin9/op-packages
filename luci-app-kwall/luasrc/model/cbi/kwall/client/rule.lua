@@ -430,6 +430,76 @@ o_cl_hdr.cfgvalue = function()
 		xml.pcdata(more))
 	end
 
+	local function count_pin_lines(sec_id)
+		local sec = m:get(sec_id)
+		if not sec then return 0, {} end
+		local cnt = 0
+		local samples = {}
+		for _, fld in ipairs({ "domain_list", "ip_list" }) do
+			local raw = sec[fld] or ""
+			local lines = type(raw) == "table" and raw or { tostring(raw) }
+			for _, chunk in ipairs(lines) do
+				for ln in tostring(chunk):gmatch("[^\r\n]+") do
+					ln = api.trim(ln)
+					if ln ~= "" and ln:sub(1, 1) ~= "#" then
+						cnt = cnt + 1
+						if #samples < 3 then
+							samples[#samples + 1] = ln:gsub("^domain:", ""):gsub("^full:", "")
+						end
+					end
+				end
+			end
+		end
+		return cnt, samples
+	end
+	local pin_d_cnt, pin_d_smp = count_pin_lines("spl_pin_direct")
+	local pin_p_cnt, pin_p_smp = count_pin_lines("spl_pin_proxy")
+	local pin_b_cnt, pin_b_smp = count_pin_lines("spl_pin_block")
+	local pin_total = pin_d_cnt + pin_p_cnt + pin_b_cnt
+	if pin_total > 0 or is_simple_takeover_active then
+		local pin_badges = {}
+		if pin_b_cnt > 0 then
+			pin_badges[#pin_badges + 1] = string.format('<span class="pw-pill pw-pill-red">%s: %d</span>', xml.pcdata(translate("Pinned Block")), pin_b_cnt)
+		end
+		if pin_d_cnt > 0 then
+			pin_badges[#pin_badges + 1] = string.format('<span class="pw-pill pw-pill-green">%s: %d</span>', xml.pcdata(translate("Pinned Direct")), pin_d_cnt)
+		end
+		if pin_p_cnt > 0 then
+			pin_badges[#pin_badges + 1] = string.format('<span class="pw-pill pw-pill-blue">%s: %d</span>', xml.pcdata(translate("Pinned Proxy")), pin_p_cnt)
+		end
+		local smp_all = {}
+		for _, lst in ipairs({ pin_b_smp, pin_d_smp, pin_p_smp }) do
+			for _, it in ipairs(lst) do
+				if #smp_all < 4 then smp_all[#smp_all + 1] = "<code>" .. xml.pcdata(it) .. "</code>" end
+			end
+		end
+		local pin_body
+		if pin_total > 0 then
+			pin_body = string.format(
+				"<b>%s</b>：%s %s%s",
+				xml.pcdata(translate("Simple Shunt Quick-Pinned Rules Linked")),
+				xml.pcdata(translate("Both Custom Rule Lists below (batch pre-match) and Quick-Pinned rules from Diagnostics / Live Connections take high-priority effect.")),
+				table.concat(pin_badges, " "),
+				(#smp_all > 0 and (" · " .. table.concat(smp_all, " ")) or "")
+			)
+		else
+			pin_body = string.format(
+				"<b>%s</b>：%s",
+				xml.pcdata(translate("Simple Shunt Dual-Entry Sync")),
+				xml.pcdata(translate("Custom Rule Lists below serve as high-priority batch pre-match lists; one-click pins from Live Connections & Diagnostics are managed in Simple Shunt Rules."))
+			)
+		end
+		dup_alert_html = dup_alert_html .. string.format([[
+			<div class="alert-message notice pw-inline-alert" style="margin:10px 0 2px 0;">
+				<div class="pw-alert-body">%s</div>
+				<div class="pw-alert-actions"><a class="btn cbi-button cbi-button-action" href="%s" style="text-decoration:none;margin:0 !important;">%s →</a></div>
+			</div>
+		]],
+		pin_body,
+		api.url("simple_shunt") .. "?tab=rules",
+		xml.pcdata(translate("Manage Pinned Shunt Rules")))
+	end
+
 	local brules = (simple_util and simple_util.BUILTIN_CUSTOM_RULES) or {}
 	local builtin_cards_html = {}
 	local card_defs = {

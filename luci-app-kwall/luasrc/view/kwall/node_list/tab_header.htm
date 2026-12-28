@@ -93,49 +93,11 @@ local sub_count = tonumber(self.sub_count) or 0
 	}
 </style>
 <style id="pw_nm_view_style">
-<% if init_tab == "overview" then -%>
-#pw_nodelist_toolbar,
-#node_list,
-.pw-nm-sub-card,
-#cbi-<%=appname%>-subscribe_list,
-.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),
-#pw_sub_batch_bar,
-.pw-nm-prefs-card,
-.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],
-.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) {
-	display: none !important;
-}
-<%- elseif init_tab == "subscribe" then -%>
-#pw_nm_overview_panel,
-#pw_nodelist_toolbar,
-#node_list,
-.pw-nm-prefs-card,
-.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],
-.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) {
-	display: none !important;
-}
-<%- elseif init_tab == "prefs" then -%>
-#pw_nm_overview_panel,
-#pw_nodelist_toolbar,
-#node_list,
-.pw-nm-sub-card,
-#cbi-<%=appname%>-subscribe_list,
-.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),
-#pw_sub_batch_bar {
-	display: none !important;
-}
-<%- else -%>
-#pw_nm_overview_panel,
-.pw-nm-sub-card,
-#cbi-<%=appname%>-subscribe_list,
-.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),
-#pw_sub_batch_bar,
-.pw-nm-prefs-card,
-.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],
-.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) {
-	display: none !important;
-}
-<%- end %>
+<% if init_tab == "overview" then %>
+#pw_nodelist_toolbar, #node_list { display: none !important; }
+<% else %>
+#pw_nm_overview_panel, .pw-nm-prefs-card, .cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"], .cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }
+<% end %>
 </style>
 <input type="hidden" name="pw_nm_active_tab" id="pw_nm_active_tab" value="<%=init_tab%>" />
 <style>
@@ -158,11 +120,6 @@ local sub_count = tonumber(self.sub_count) or 0
 		<a href="#" onclick="this.blur(); return window.pwSwitchNodeMgrTab('list');">
 			<span><%:Node List%></span>
 			<span class="pw-nm-badge" id="pw_nm_node_badge"><%=node_count%></span>
-		</a>
-	</li>
-	<li id="pw_nm_tab_prefs" data-nm-tab="prefs" class="<%=init_tab == 'prefs' and 'cbi-tab' or 'cbi-tab-disabled'%>">
-		<a href="#" onclick="this.blur(); return window.pwSwitchNodeMgrTab('prefs');">
-			<span><%:Preferences & Filter%></span>
 		</a>
 	</li>
 </ul>
@@ -222,7 +179,7 @@ local sub_count = tonumber(self.sub_count) or 0
 				+ '</div>'
 				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">'
 				+ '<button type="button" class="btn cbi-button cbi-button-add" style="margin:0 !important;" onclick="window.pwOpenSubDrawer(\'__new__\')">+ <%:Add Subscription%></button>'
-				+ ((data.subscriptions && data.subscriptions.length > 0) ? '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="if(typeof ManualSubscribeAll===\'function\')ManualSubscribeAll(this)">↻ <%:Update All Subscriptions%></button>' : '')
+				+ ((data.subscriptions && data.subscriptions.length > 0) ? '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="if(typeof ManualSubscribeAll===\'function\')ManualSubscribeAll(this)">↻ <%:Update All Subscriptions%></button><button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;" onclick="if(typeof confirmDeleteAll===\'function\')confirmDeleteAll()"><%:Delete All Subscribe Node%></button>' : '')
 				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="if(window.pwEnsureNodeListLoaded)window.pwEnsureNodeListLoaded();if(window.pwOpenOmniboxImport)window.pwOpenOmniboxImport();">📥 <%:Smart Import%></button>'
 				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwSwitchNodeMgrTab(\'list\')"><%:Open Full Node Table%> →</button>'
 				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwLoadNodeOverview(true)">↻</button>'
@@ -390,8 +347,8 @@ local sub_count = tonumber(self.sub_count) or 0
 	};
 
 	window.pwSwitchNodeMgrTab = function(mode, targetGroup, skipUrlSync) {
-		if (mode === "subscribe") mode = "overview";
-		if (mode !== "overview" && mode !== "prefs") mode = "list";
+		if (mode === "subscribe" || mode === "prefs") mode = "overview";
+		if (mode !== "overview") mode = "list";
 		if (typeof window.pwEvaluatePureActionTab === "function") setTimeout(window.pwEvaluatePureActionTab, 20);
 		window.pwNodeMgrActiveTab = mode;
 		window.pwTagNodeMgrSections();
@@ -399,7 +356,7 @@ local sub_count = tonumber(self.sub_count) or 0
 		var hid = document.getElementById("pw_nm_active_tab");
 		if (hid) hid.value = mode;
 
-		["overview", "list", "subscribe", "prefs"].forEach(function(k) {
+		["overview", "list"].forEach(function(k) {
 			var li = document.getElementById("pw_nm_tab_" + k);
 			if (li) li.className = (mode === k) ? "cbi-tab" : "cbi-tab-disabled";
 		});
@@ -407,32 +364,10 @@ local sub_count = tonumber(self.sub_count) or 0
 		var st = document.getElementById("pw_nm_view_style");
 		if (st) {
 			if (mode === "overview") {
-				st.textContent = [
-					'#pw_nodelist_toolbar, #node_list, .pw-nm-sub-card,',
-					'#cbi-<%=appname%>-subscribe_list,',
-					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
-					'#pw_sub_batch_bar, .pw-nm-prefs-card,',
-					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
-					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
-				].join(" ");
-			} else if (mode === "subscribe") {
-				st.textContent = [
-					'#pw_nm_overview_panel, #pw_nodelist_toolbar, #node_list, .pw-nm-prefs-card,',
-					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
-					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
-				].join(" ");
-			} else if (mode === "prefs") {
-				st.textContent = [
-					'#pw_nm_overview_panel, #pw_nodelist_toolbar, #node_list, .pw-nm-sub-card,',
-					'#cbi-<%=appname%>-subscribe_list,',
-					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
-					'#pw_sub_batch_bar { display: none !important; }'
-				].join(" ");
+				st.textContent = '#pw_nodelist_toolbar, #node_list { display: none !important; }';
 			} else {
 				st.textContent = [
-					'#pw_nm_overview_panel, .pw-nm-sub-card, #cbi-<%=appname%>-subscribe_list,',
-					'.cbi-section:has(> #cbi-<%=appname%>-subscribe_list),',
-					'#pw_sub_batch_bar, .pw-nm-prefs-card,',
+					'#pw_nm_overview_panel, .pw-nm-prefs-card,',
 					'.cbi-section[id="cbi-<%=appname%>-@global_subscribe[0]"],',
 					'.cbi-section:has(> [id="cbi-<%=appname%>-@global_subscribe[0]"]) { display: none !important; }'
 				].join(" ");

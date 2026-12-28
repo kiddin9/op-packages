@@ -1,7 +1,7 @@
 """Package lifecycle: preserve user data; remove only explicitly owned policy."""
 import importlib,json,os,shutil,subprocess,sys,time
 from pathlib import Path
-import policy
+import control,instances,policy
 from task_lifecycle import drain,serialized
 from iptv_client.client import atomic_text
 
@@ -64,18 +64,20 @@ class Lifecycle:
         for path in self.path('/usr/lib/iptvhelper-app').rglob('*.py'):
             os.chmod(path,0o644)
             if hasattr(os,'chown'):os.chown(path,0,0)
+        # Retire 0.4.x service registrations even if APK has removed the scripts.
+        for name in ('iptvhelper-app','iptvhelper-relay','iptvhelper-policy'):
+            instances.remove(name=name)
+            for link in self.path('/etc/rc.d').glob('[SK]??'+name):
+                if link.is_symlink():link.unlink()
+        value=self.enabled()
+        control.sync_links(value)
         self.path('/var/run/iptvhelper-removing').unlink(missing_ok=True)
-        if self.enabled():
-            for name in ('iptvhelper-policy','iptvhelper-app'):self.service(name,'enable')
-            self.service('iptvhelper-policy','restart')
-            self.wait_running('iptvhelper-policy')
-            self.service('iptvhelper-app','restart')
-            self.wait_running('iptvhelper-app')
+        if value:
+            # Restart the policy watcher on new code without stopping live media.
+            instances.remove('policy')
+            control.start()
         else:
-            # Keep both runtime and boot state disabled, including our relay.
-            for name in ('iptvhelper-app','iptvhelper-policy','iptvhelper-relay'):
-                self.service(name,'stop')
-                self.service(name,'disable')
+            control.stop()
         self.refresh_rpc()
     @serialized
     def upgrade(self):
@@ -87,7 +89,7 @@ class Lifecycle:
             if config.exists():atomic_text(self.path('/etc/iptvhelper-data/upgrade-config.backup'),config.read_text())
     def begin_maintenance(self):
         marker=self.path('/var/run/iptvhelper-removing');marker.parent.mkdir(parents=True,exist_ok=True);marker.touch(mode=0o600)
-        self.service('iptvhelper-app','stop')
+        instances.remove('app')
     @serialized
     def remove(self):
         self.begin_maintenance()
@@ -96,11 +98,11 @@ class Lifecycle:
         data=self.path('/etc/iptvhelper-data');data.mkdir(parents=True,exist_ok=True);os.chmod(data,0o700)
         config=self.path('/etc/config/iptvhelper')
         if config.exists():atomic_text(self.path('/etc/iptvhelper-data/retained-config'),config.read_text())
-        self.service('iptvhelper-policy','stop',False)
-        self.service('iptvhelper-relay','stop')
-        self.service('iptvhelper-relay','disable',False)
+        instances.ACTIVE.unlink(missing_ok=True)
+        instances.remove()
         policy.remove_owned()
-        for name in ('iptvhelper-app','iptvhelper-policy'):self.service(name,'disable',False)
+        control.sync_links(False)
+        self.path('/var/run/iptvhelper-removing').unlink(missing_ok=True)
         # Configuration, SQLite databases, public artifacts and rtp2httpd package survive.
 
 if __name__=='__main__':

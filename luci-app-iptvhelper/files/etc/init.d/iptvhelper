@@ -1,0 +1,24 @@
+#!/bin/sh /etc/rc.common
+START=19
+STOP=80
+
+# APK runs default_postinst/default_prerm before our package hooks. Only the
+# lifecycle hook knows whether a saved configuration still has to be restored.
+[ "${pkgname:-}" = luci-app-iptvhelper ] && exit 0
+
+# Offline images use rc.common's native link handling. On first boot the
+# UCI defaults script reconciles these links with the restored configuration.
+[ -n "$IPKG_INSTROOT" ] && return 0
+
+control() { /usr/bin/python3 /usr/lib/iptvhelper-app/control.py "$1"; }
+enable()  { control enable; }
+disable() { control disable; }
+boot()    { control boot; }
+start()   { control start; }
+stop()    { control stop; }
+restart() { control restart; }
+reload()  { control reload; }
+running() { control running; }
+status()  { control status; }
+extra_command running 'Check policy and app processes'
+extra_command status 'Show runtime status'
