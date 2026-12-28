@@ -2506,3 +2506,90 @@ test('identify and mergeDevices follow alias-first / hostname-fallback / explici
 	assert.equal(merged[0].alias, '书房本');
 	assert.equal(merged[0].aliasType, 'pc');
 });
+
+test('Dashboard and wanIPv6 ignore loopback, non-unicast, and policy-table default routes (#43)', async () => {
+	const env = createDashboardEnv({ withTopology: false });
+	const host = env.document.createElement('div');
+	env.body.appendChild(host);
+
+	let wanUp = true;
+	const devStatsCalls = [];
+	const glInetLoopback = {
+		interface: 'loopback', up: true, proto: 'static', device: 'lo', l3_device: 'lo',
+		'ipv4-address': [{ address: '127.0.0.1', mask: 8 }],
+		'ipv6-address': [{ address: '::1', mask: 128 }],
+		route: [
+			{ target: '0.0.0.0', mask: 0, nexthop: '0.0.0.0', type: 6, metric: 254, table: 1001, source: '0.0.0.0/0' },
+			{ target: '::', mask: 0, nexthop: '::', type: 6, metric: 25400, table: 1001, source: '::/0' }
+		]
+	};
+	const wgClientPolicy = {
+		interface: 'wgclient1', up: true, proto: 'wgclient', device: 'wgclient1', l3_device: 'wgclient1',
+		'ipv4-address': [{ address: '10.64.0.2', mask: 32 }],
+		route: [{ target: '0.0.0.0', mask: 0, nexthop: '0.0.0.0', metric: 10, table: 1001 }]
+	};
+	const blackholeMain = {
+		interface: 'killswitch', up: true, proto: 'static', device: 'dummy0', l3_device: 'dummy0',
+		'ipv4-address': [{ address: '192.0.2.99', mask: 32 }],
+		'ipv6-address': [{ address: '2001:db8:dead::1', mask: 128 }],
+		route: [
+			{ target: '0.0.0.0', mask: 0, type: 6 },
+			{ target: '::', mask: 0, type: 'prohibit' }
+		]
+	};
+	const makeIfs = () => [
+		glInetLoopback,
+		wgClientPolicy,
+		blackholeMain,
+		{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', 'ipv4-address': [{ address: '192.168.8.1', mask: 24 }], route: [] },
+		{
+			interface: 'wan', up: wanUp, proto: 'dhcp', device: 'eth2', l3_device: 'eth2',
+			'ipv4-address': wanUp ? [{ address: '203.0.113.42', mask: 24 }] : [],
+			route: wanUp ? [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1' }] : []
+		},
+		{
+			interface: 'wan6', up: wanUp, proto: 'dhcpv6', device: 'eth2', l3_device: 'eth2',
+			'ipv6-address': wanUp ? [{ address: '240e:3a1:4c2::1', mask: 64 }] : [],
+			route: wanUp ? [{ target: '::', mask: 0, nexthop: 'fe80::1' }] : []
+		}
+	];
+
+	// 1. Unit check on C.wanIPv6 and C.lanDevices with loopback/blackhole/policy default routes
+	assert.deepEqual({ ...env.C.wanIPv6(makeIfs()) }, { address: '240e:3a1:4c2::1', mask: 64, iface: 'wan6' });
+	assert.equal(env.C.wanIPv6([glInetLoopback, blackholeMain]), null);
+	assert.equal(env.C.lanDevices(makeIfs()).includes('lo'), false);
+	assert.equal(env.C.lanDevices(makeIfs()).includes('eth2'), false);
+	// Policy-table VPN or blackhole dummy interface is not mistaken for a main-table uplink
+	assert.equal(env.C.lanDevices([
+		glInetLoopback,
+		{ interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan', route: [] },
+		{ interface: 'iot', up: true, proto: 'static', device: 'br-iot', l3_device: 'br-iot', route: [{ target: '0.0.0.0', mask: 0, type: 6 }] }
+	]).includes('br-iot'), true, 'blackhole route on local bridge does not exclude it as an uplink');
+
+	// 2. Dashboard Hero card & Auto traffic source choose real eth2 WAN instead of 127.0.0.1 or wgclient1
+	const P = {
+		board: () => Promise.resolve({ hostname: 'GL-BE14000', model: 'Flint 3' }),
+		interfaces: () => Promise.resolve(makeIfs()),
+		devStats: (dev) => { devStatsCalls.push(dev); return Promise.resolve({ rx_bytes: 1000, tx_bytes: 500 }); },
+		cpuStat: () => Promise.resolve('cpu  10 0 10 80 0 0 0 0\ncpu0 10 0 10 80 0 0 0 0'),
+		info: () => Promise.resolve({ uptime: 300, load: [6553, 6553, 6553], memory: { total: 1000, free: 500 } })
+	};
+	const dash = env.C.Dashboard.mount(host, P, { urls: { network: '/net', wireless: '/wifi', devices: '/dhcp' } });
+	await env.flush();
+
+	const pill = dash.querySelector('.cb-hero .cb-pill');
+	const [wanVal, wan6Val, lanVal] = dash.querySelectorAll('.cb-hero .cb-meta-val');
+	assert.equal(pill.textContent, 'Online');
+	assert.equal(wanVal.textContent, '203.0.113.42', 'WAN IP shows eth2 public IPv4 instead of 127.0.0.1');
+	assert.equal(wan6Val.textContent, '240e:3a1:4c2::1', 'WAN IPv6 ignores loopback ::1 and blackhole ::/0');
+	assert.equal(lanVal.textContent, '192.168.8.1');
+	assert.equal(devStatsCalls.includes('eth2'), true, 'Auto traffic card tracks real WAN eth2');
+	assert.equal(devStatsCalls.includes('lo'), false, 'Auto traffic card never tracks loopback');
+
+	// 3. When real WAN drops while loopback blackhole and policy wgclient1 stay up, Hero reports Offline
+	wanUp = false;
+	await env.advance(10000);
+	assert.equal(pill.textContent, 'Offline', 'kill-switch blackhole and policy routes do not report Online');
+	assert.equal(wanVal.textContent, '—');
+	assert.equal(wan6Val.parentNode.classList.contains('hidden'), true);
+});

@@ -2957,3 +2957,60 @@ test('topologyModel isolates PPPoE stats on macvlan/VLAN children and ancestor-s
 
 	panel.destroy();
 });
+
+test('topologyModel ignores non-unicast default routes (blackhole / unreachable / prohibit) on loopback, VPNs, and WANs (#43)', () => {
+	const C = loadAll();
+	const M = C.topologyModel;
+
+	const devs = {
+		eth2: { devtype: 'ethernet', up: true, carrier: true, speed: '2500F' },
+		wgclient1: { devtype: 'wireguard', up: true },
+		dummy0: { devtype: 'ethernet', up: true },
+		'br-lan': { type: 'bridge', up: true, 'bridge-members': ['lan1'] },
+		lan1: { devtype: 'dsa', up: true, carrier: true, speed: '1000F' }
+	};
+	const baseIfs = [
+		{
+			interface: 'loopback', up: true, proto: 'static', device: 'lo', l3_device: 'lo',
+			'ipv4-address': [{ address: '127.0.0.1', mask: 8 }],
+			route: [
+				{ target: '0.0.0.0', mask: 0, nexthop: '0.0.0.0', type: 6, metric: 254, table: 1001 },
+				{ target: '::', mask: 0, nexthop: '::', type: 6, metric: 25400, table: 1001 }
+			]
+		},
+		{
+			interface: 'killswitch', up: true, proto: 'static', device: 'dummy0', l3_device: 'dummy0',
+			'ipv4-address': [{ address: '192.0.2.99', mask: 32 }],
+			route: [{ target: '0.0.0.0', mask: 0, type: 6, metric: 1 }]
+		},
+		{
+			interface: 'lan', up: true, proto: 'static', device: 'br-lan', l3_device: 'br-lan',
+			'ipv4-address': [{ address: '192.168.8.1', mask: 24 }], route: []
+		}
+	];
+
+	// 1. With real WAN up, dummy0 main-table blackhole route (metric 1) does not outrank or appear as an uplink
+	const online = plain(M.build({
+		board: { hostname: 'GL-BE14000' }, info: { uptime: 120 }, devs,
+		ifs: baseIfs.concat([{
+			interface: 'wan', up: true, proto: 'dhcp', device: 'eth2', l3_device: 'eth2',
+			'ipv4-address': [{ address: '203.0.113.42', mask: 24 }],
+			route: [{ target: '0.0.0.0', mask: 0, nexthop: '203.0.113.1', metric: 10 }]
+		}])
+	}));
+	assert.deepEqual(online.uplinks.map((u) => u.iface), ['wan']);
+	assert.equal(online.uplinks[0].defaultRoute, true);
+
+	// 2. With real WAN carrying only a prohibit/unreachable fallback route (disconnected ISP), defaultRoute is false
+	const offline = plain(M.build({
+		board: { hostname: 'GL-BE14000' }, info: { uptime: 120 }, devs,
+		ifs: baseIfs.concat([{
+			interface: 'wan', up: true, proto: 'dhcp', device: 'eth2', l3_device: 'eth2',
+			'ipv4-address': [],
+			route: [{ target: '0.0.0.0', mask: 0, type: 7 }]
+		}])
+	}));
+	assert.equal(offline.uplinks.length, 1);
+	assert.equal(offline.uplinks[0].iface, 'wan');
+	assert.equal(offline.uplinks[0].defaultRoute, false, 'RTN_UNREACHABLE route must not mark WAN as having a default route');
+});
