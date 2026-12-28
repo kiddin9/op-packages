@@ -385,6 +385,16 @@ o.default = "0"
 o = s_global:taboption("adv", Flag, "flush_set_on_reboot", translate("Clear NFTSET on Reboot"), translate("Clear NFTSET on service reboot. This may increase reboot time."))
 o.default = "0"
 
+if has_singbox then
+	o = s_global:taboption("adv", MultiValue, "fakeip_bypass_presets", translate("Always-Real-IP Scene Presets (Bypass FakeIP)"),
+		translate("Force real IP DNS answers for latency/STUN/certificate-sensitive services while keeping FakeIP fast routing for everything else (zero stock rule file modification)."))
+	o.widget = "checkbox"
+	o:value("game_console", "🎮 " .. translate("Console Gaming & STUN (Switch / PS5 / Xbox / Steam)"))
+	o:value("voice_webrtc", "📞 " .. translate("Google Voice / WebRTC / Discord STUN"))
+	o:value("apple_push", "🍎 " .. translate("Apple Push / Time / GS Activation"))
+	o:value("cn_banking", "🏦 " .. translate("Domestic Banking / Payment / Gov Cert-Pinned Apps"))
+end
+
 local o_dns_ov_col = s_global:taboption("adv", DummyValue, "_dns_overrides_collapse", translate("Per-Domain DNS Overrides"))
 o_dns_ov_col.rawhtml = true
 o_dns_ov_col.cfgvalue = function(self, section)
@@ -416,7 +426,7 @@ o_dns_ov_col.cfgvalue = function(self, section)
 end
 
 o = s_global:taboption("adv", TextValue, "dns_overrides", translate("DNS Override Rules"),
-	translate("One rule per line: <code>domain target [direct|proxy]</code>. Matches ahead of FakeIP and persists across subscription switches.<br />Examples: <code>netflix.com,nflxvideo.net 154.12.x.x direct</code> (Unlock DNS) · <code>nas.home.arpa 192.168.1.10</code> (Static IP) · <code>telemetry.example.com rcode://nxdomain</code>"))
+	translate("One rule per line: <code>domain target [direct|proxy]</code> or Surfboard <code>domain = server:dns / alias</code>. Matches ahead of FakeIP.<br />Examples: <code>netflix.com 154.12.x.x direct</code> · <code>*.dev = 192.168.1.10, fd00::10</code> (Multi-IP) · <code>app.home = nas.lan</code> (Local CNAME Alias) · <code>telemetry.example.com rcode://nxdomain</code>"))
 o.rows = 5
 o.wrap = "off"
 o.cfgvalue = function(self, section)
@@ -801,6 +811,15 @@ o.cfgvalue = function(self, section)
 	local val = self.map:get(section, self.option)
 	if val == nil then return self.default end
 	return (val ~= "disable" and val ~= "" and val ~= "0") and "443" or "disable"
+end
+
+if has_singbox then
+	o = s:option(ListValue, "udp_not_supported_behaviour", translate("When Active Node Lacks UDP Relay"),
+		translate("Surfboard-style fallback when the active proxy outbound is HTTP-only or explicitly marked udp-relay=false (automatically exempts port 53 DNS and LAN multicast)."))
+	o.default = "default"
+	o:value("default", translate("Keep Core Default"))
+	o:value("direct", translate("Fallback UDP to Direct (DIRECT · Prevents Game/Voice Blackhole)"))
+	o:value("reject", translate("Fast Reject UDP (REJECT · Instant QUIC->TCP Fallback)"))
 end
 
 o = s:option(Flag, "bypass_node", translate("Bypass node IPs"),

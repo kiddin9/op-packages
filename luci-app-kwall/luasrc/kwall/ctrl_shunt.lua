@@ -295,6 +295,28 @@ local function live_switch_data()
 		end
 	end
 
+	local urltest_groups = {}
+	uci_foreach("nodes", function(nd)
+		if nd.protocol == "_urltest" then
+			local gid = nd[".name"]
+			local is_fb = api.is_singbox_extended() and (nd.urltest_group_type == "fallback")
+			local otag = (is_fb and "fallback-" or "urltest-") .. gid
+			local pobj = proxies_map and proxies_map[otag] or nil
+			local in_obj = proxies_map and proxies_map["ut-auto-" .. gid] or nil
+			local now_txt = pobj and pobj.now or ""
+			local pinned = (pobj and tostring(pobj.type or ""):lower() == "selector" and now_txt ~= "" and now_txt ~= ("ut-auto-" .. gid)) or false
+			if now_txt == ("ut-auto-" .. gid) and in_obj then now_txt = in_obj.now or now_txt end
+			urltest_groups[#urltest_groups + 1] = {
+				id = gid,
+				remarks = nd.remarks or gid,
+				strategy = is_fb and "fallback" or "urltest",
+				priority_filter = nd.urltest_priority_filter or "",
+				pinned = pinned,
+				now = now_txt,
+			}
+		end
+	end)
+
 	local rules = {}
 	uci_foreach("simple_shunt_rule", function(r)
 		if r.enabled ~= "0" then
@@ -305,6 +327,7 @@ local function live_switch_data()
 				remarks = r.remarks or rid,
 				node = r.node or "_default",
 				auto_keyword = r.auto_keyword or "",
+				warp_exit = (r.warp_exit == "1"),
 				summary = simple_util.summarize_rule(r),
 				hot_ready = (sel_p ~= nil),
 				live_now = sel_p and sel_p.now or nil,
@@ -329,6 +352,9 @@ local function live_switch_data()
 		failover_enable = (uci_get("@global[0]", "failover_enable") == "1"),
 		failover_active = fo_active,
 		clash_api_ready = (proxies_map ~= nil),
+		warp_clean_exit = (uci_get("@global[0]", "warp_clean_exit") == "1"),
+		warp_supported = api.is_singbox_extended() and ((api.get_singbox_tags() or ""):find("with_wireguard", 1, true) ~= nil),
+		urltest_groups = urltest_groups,
 		pools = pools,
 		rules = rules,
 		nodes = nodes,
@@ -1400,6 +1426,7 @@ local function shunt_rule_detail()
 				auto_keyword = "",
 				fakedns = "0",
 				invert = "0",
+				warp_exit = "0",
 				rule_sets = {},
 				rule_set_urls = {},
 				domains = "",
@@ -1432,6 +1459,7 @@ local function shunt_rule_detail()
 			auto_keyword = r.auto_keyword or "",
 			fakedns = (r.fakedns == "1") and "1" or "0",
 			invert = (r.invert == "1") and "1" or "0",
+			warp_exit = (r.warp_exit == "1") and "1" or "0",
 			rule_sets = simple_util.to_array(r.rule_sets),
 			rule_set_urls = simple_util.to_array(r.rule_set_urls),
 			domains = join_lines(r.domains),
@@ -1507,7 +1535,8 @@ local function shunt_rule_save()
 
 	-- Validate domains, IPs, and sources
 	local dom_lines = {}
-	for _, line in ipairs(split_clean_lines(payload.domains)) do
+	for _, raw_line in ipairs(split_clean_lines(payload.domains)) do
+		local line = (api.canonicalize_quick_rule_line and select(1, api.canonicalize_quick_rule_line(raw_line, "domain"))) or raw_line
 		if line:sub(1, 1) == "#" then
 			dom_lines[#dom_lines + 1] = line
 		else
@@ -1519,7 +1548,8 @@ local function shunt_rule_save()
 	end
 
 	local ip_lines = {}
-	for _, line in ipairs(split_clean_lines(payload.ip_cidrs)) do
+	for _, raw_line in ipairs(split_clean_lines(payload.ip_cidrs)) do
+		local line = (api.canonicalize_quick_rule_line and select(1, api.canonicalize_quick_rule_line(raw_line, "ip"))) or raw_line
 		if line:sub(1, 1) == "#" or line:find("^geoip[/:]") or line:find("^rule%-set:") or line:find("^rs:") then
 			ip_lines[#ip_lines + 1] = line
 		elseif api.datatypes.ipmask4(line) or api.datatypes.ipmask6(line) or api.datatypes.ip4addr(line) or api.datatypes.ip6addr(line) then
@@ -1579,6 +1609,10 @@ local function shunt_rule_save()
 	end
 	if tostring(payload.fakedns) == "1" then uci_set(rid, "fakedns", "1") else uci_del(rid, "fakedns") end
 	if tostring(payload.invert) == "1" then uci_set(rid, "invert", "1") else uci_del(rid, "invert") end
+	uci_del(rid, "muted")
+	if payload.warp_exit ~= nil then
+		if tostring(payload.warp_exit) == "1" or payload.warp_exit == true then uci_set(rid, "warp_exit", "1") else uci_del(rid, "warp_exit") end
+	end
 	if #rs_arr > 0 then uci_set(rid, "rule_sets", rs_arr) else uci_del(rid, "rule_sets") end
 	if #rsu_arr > 0 then uci_set(rid, "rule_set_urls", rsu_arr) else uci_del(rid, "rule_set_urls") end
 	if #dom_lines > 0 then uci_set(rid, "domains", dom_lines) else uci_del(rid, "domains") end
@@ -2142,6 +2176,38 @@ local function shunt_dryrun()
 	}))
 
 	-- 2) Device-scoped shunt rules (when a LAN source device is selected)
+	local req_net = api.trim(http.formvalue("network") or "tcp"):lower()
+	if req_net ~= "udp" then req_net = "tcp" end
+	local req_port = tonumber(http.formvalue("port")) or 443
+	if req_port < 1 or req_port > 65535 then req_port = 443 end
+	local sniff_proto = (req_net == "udp" and req_port == 443 and "quic")
+		or (req_port == 53 and "dns")
+		or (req_net == "udp" and (req_port == 3478 or req_port == 19302) and "stun")
+		or (req_net == "tcp" and req_port == 443 and "tls")
+		or (req_net == "tcp" and req_port == 80 and "http") or ""
+	if req_net == "udp" and req_port == 443 then
+		local udp_drop = tostring(uci_get("@global_singbox[0]", "udp_proxy_drop_ports") or uci_get("@global_forwarding[0]", "udp_proxy_drop_ports") or "")
+		if udp_drop:find("443", 1, true) or snode.block_quic == "1" then
+			http_write_json({
+				ok = true,
+				target = clean_target,
+				network = req_net,
+				port = req_port,
+				sniff_protocol = "QUIC",
+				stage = 1,
+				matched_rule_id = "",
+				matched_rule = "🛡 " .. i18n.translate("QUIC Anti-Censorship Reject (UDP 443 -> HTTPS TCP Fallback)"),
+				matched_detail = "UDP:443 (Sniff: QUIC)",
+				verdict = "block",
+				outbound = i18n.translate("Reject UDP 443 (Browser Auto-Fallbacks to TCP 443)"),
+				outbound_chain = { "UDP:443 (QUIC)", i18n.translate("Reject -> Force TCP/TLS") },
+			})
+			return
+		end
+	end
+
+	local matched_node_id = eff_def
+	local matched_warp_exit = (snode.default_warp_exit == "1")
 	local indexed_rules = {}
 	local r_seq = 0
 	uci_foreach("simple_shunt_rule", function(r)
@@ -2188,11 +2254,28 @@ local function shunt_dryrun()
 							why = "device: " .. src_hit_tok .. " + " .. (why or "")
 						end
 					end
+					if ok and r.network and r.network ~= "" and r.network ~= "tcp,udp" and r.network:lower() ~= req_net then
+						ok = false
+					end
+					if ok and r.port and api.trim(tostring(r.port)) ~= "" then
+						local p_hit = false
+						for ptok in tostring(r.port):gmatch("[^,%s]+") do
+							local p1, p2 = ptok:match("^(%d+)[:%-](%d+)$")
+							if p1 and p2 then
+								if req_port >= tonumber(p1) and req_port <= tonumber(p2) then p_hit = true; break end
+							elseif tonumber(ptok) == req_port then
+								p_hit = true; break
+							end
+						end
+						if not p_hit then ok = false end
+					end
 					if ok then
 						matched_rule_id = r[".name"]
 						matched_rule = string.format("#%d %s", item.pos, r.remarks or r[".name"])
 						matched_detail = why or ""
 						stage = item.has_src and 1 or 3
+						matched_node_id = (r.node and r.node ~= "_default") and r.node or eff_def
+						matched_warp_exit = (r.warp_exit == "1")
 						outbound_lbl, verdict = resolve_disp(r.node, r.auto_keyword)
 					end
 				end
@@ -2247,18 +2330,49 @@ local function shunt_dryrun()
 		end
 	end
 
+	local hop_chain = {}
+	if verdict == "proxy" then
+		local leaf_sec = (matched_node_id and not matched_node_id:find("^_")) and uci_get(matched_node_id) or nil
+		if leaf_sec then
+			local cp = tostring(leaf_sec.chain_proxy or "")
+			if cp == "1" and leaf_sec.preproxy_node and leaf_sec.preproxy_node ~= "" then
+				hop_chain[#hop_chain + 1] = node_map[leaf_sec.preproxy_node] or leaf_sec.preproxy_node
+				hop_chain[#hop_chain + 1] = outbound_lbl
+			elseif cp == "2" and leaf_sec.to_node and leaf_sec.to_node ~= "" then
+				hop_chain[#hop_chain + 1] = outbound_lbl
+				hop_chain[#hop_chain + 1] = node_map[leaf_sec.to_node] or leaf_sec.to_node
+			elseif cp == "warp" then
+				hop_chain[#hop_chain + 1] = outbound_lbl
+				hop_chain[#hop_chain + 1] = "Cloudflare WARP"
+			else
+				hop_chain[#hop_chain + 1] = outbound_lbl
+			end
+		else
+			hop_chain[#hop_chain + 1] = outbound_lbl
+		end
+		if (matched_warp_exit or uci_get("@global[0]", "warp_clean_exit") == "1") and hop_chain[#hop_chain] ~= "Cloudflare WARP" then
+			hop_chain[#hop_chain + 1] = "Cloudflare WARP"
+			outbound_lbl = outbound_lbl .. " → WARP"
+		end
+	else
+		hop_chain[1] = outbound_lbl
+	end
 	if port_exempt_note then
 		matched_detail = (matched_detail ~= "" and (matched_detail .. " · ") or "") .. "🎮 " .. port_exempt_note
 	end
 	http_write_json({
 		ok = true,
 		target = clean_target,
+		network = req_net,
+		port = req_port,
+		sniff_protocol = sniff_proto:upper(),
 		stage = stage,
 		matched_rule_id = matched_rule_id,
 		matched_rule = matched_rule,
 		matched_detail = matched_detail,
 		verdict = verdict,
 		outbound = outbound_lbl,
+		outbound_chain = hop_chain,
 	})
 end
 
@@ -2707,7 +2821,42 @@ local function set_bypass_gw_compat()
 	})
 end
 
+local function toggle_warp_clean_exit()
+	if not api.is_singbox_extended() or not (api.get_singbox_tags() or ""):find("with_wireguard", 1, true) then
+		http_write_json({ ok = false, message = i18n.translate("Requires Sing-Box Extended with WireGuard/WARP support.") })
+		return
+	end
+	local scope = api.trim(http.formvalue("scope") or "global")
+	local req_en = http.formvalue("enable")
+	local active_after = false
+	if scope:find("^rule:") then
+		local rid = scope:sub(6)
+		local rsec = (rid ~= "" and rid:match("^[%w_%-]+$")) and uci_get(rid) or nil
+		if not rsec or rsec[".type"] ~= "simple_shunt_rule" then
+			http_write_json({ ok = false, message = i18n.translate("Shunt rule not found.") })
+			return
+		end
+		active_after = (req_en ~= nil) and (req_en == "1") or (rsec.warp_exit ~= "1")
+		if active_after then uci_set(rid, "warp_exit", "1") else uci:delete(c_config, rid, "warp_exit") end
+	else
+		local cur = (uci_get("@global[0]", "warp_clean_exit") == "1")
+		active_after = (req_en ~= nil) and (req_en == "1") or (not cur)
+		if active_after then uci_set("@global[0]", "warp_clean_exit", "1") else uci:delete(c_config, "@global[0]", "warp_clean_exit") end
+	end
+	local uci_cnt = persist_uci_without_procd_reload()
+	local need_reload = (uci_get("@global[0]", "enabled") == "1")
+	if need_reload then trigger_background_service_reload() end
+	http_write_json({
+		ok = true,
+		scope = scope,
+		warp_active = active_after,
+		reload_tier = need_reload and "core" or "saved",
+		uci_changes_count = uci_cnt,
+	})
+end
+
 M.add_overlay_direct = add_overlay_direct
 M.set_bypass_gw_compat = set_bypass_gw_compat
+M.toggle_warp_clean_exit = toggle_warp_clean_exit
 
 return M

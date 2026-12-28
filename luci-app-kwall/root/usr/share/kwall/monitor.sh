@@ -46,8 +46,28 @@ trim_oversized_ram_logs() {
 
 last_cleanup_date=$(date +%Y%m%d)
 _in_fast_verify=0
+check_expired_trace_session() {
+	local _tf="${TMP_PATH}/trace_session.json"
+	[ -f "$_tf" ] || return 0
+	local _until _now
+	_until=$(sed -n 's/.*"until_ts"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$_tf" 2>/dev/null | head -n 1)
+	_now=$(date +%s 2>/dev/null)
+	case "$_until:$_now" in
+		[0-9]*:[0-9]*)
+			if [ "$_now" -ge "$_until" ] 2>/dev/null; then
+				rm -f "$_tf" 2>/dev/null || true
+				echolog "排障录制会话：10 分钟限时 Debug 录制已到期，自动恢复默认日志级别 (Warn)。"
+				(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &
+			fi
+			;;
+	esac
+}
+
 while [ "$ENABLED" -eq 1 ]; do
-	[ "$_in_fast_verify" -eq 0 ] && trim_oversized_ram_logs
+	if [ "$_in_fast_verify" -eq 0 ]; then
+		trim_oversized_ram_logs
+		check_expired_trace_session
+	fi
 	_any_restarted=0
 	for file in "$TMP_SCRIPT_FUNC_PATH"/*; do
 		[ -f "$file" ] || continue

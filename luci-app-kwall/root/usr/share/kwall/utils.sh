@@ -1129,7 +1129,7 @@ sync_wan_ip_cache_and_conntrack() {
 	return 0
 }
 
-COMMON_TCP_REDIR_PORTS="22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418"
+COMMON_TCP_REDIR_PORTS="22,25,53,80,143,443,853,873,5222,8080,8443,9418"
 
 resolve_set_tcp_ports() {
 	local p="$1"

@@ -442,6 +442,12 @@ local function log_center_data()
 	elseif fs.access(target) then
 		content = luci.sys.exec("tail -n 3000 " .. util.shellquote(target)) or ""
 	end
+	local trace_st = api.read_trace_session and api.read_trace_session() or { active = false }
+	if trace_st.active and ltype == "node" then
+		enabled = true
+		node_on = true
+		loglevel = "debug"
+	end
 	http_write_json({
 		type = ltype,
 		path = target,
@@ -450,6 +456,7 @@ local function log_center_data()
 		dns_enabled = dns_on,
 		simple_dns_takeover = (api.get_cache_var("GLOBAL_DNS_BACKEND") == "passthrough"),
 		loglevel = loglevel,
+		trace_session = trace_st,
 		content = content
 	})
 end
@@ -847,7 +854,11 @@ local function get_ip_geo_info()
 end
 
 local function check_ip()
-	http_write_json(get_ip_geo_info())
+	local info = get_ip_geo_info() or {}
+	if api.check_system_clock_skew then
+		info.clock_skew = api.check_system_clock_skew(true)
+	end
+	http_write_json(info)
 end
 
 local function read_proc_rss_and_start(pid_str)
@@ -978,7 +989,7 @@ local function collect_sub_quota_alerts()
 		local days_left = (exp_ts and exp_ts > 0 and now_ts > 0) and math.floor((exp_ts - now_ts) / 86400) or nil
 		local used_pct = tonumber(s.used_pct or "")
 		local rem_tr = api.trim(tostring(s.rem_traffic or ""))
-		local rem_zero = (rem_tr ~= "" and rem_tr:match("^0+%.?0*%s*[BKMGT]?i?[B]?$") ~= nil)
+		local rem_zero = (rem_tr ~= "" and rem_tr ~= "∞" and rem_tr:match("^0+%.?0*%s*[BKMGT]?i?[B]?$") ~= nil)
 
 		local is_expired = (days_left ~= nil and days_left < 0)
 		local is_expiring = (days_left ~= nil and days_left >= 0 and days_left < 7)
@@ -1107,6 +1118,7 @@ local function index_status()
 	if run_node == "socks_failover" or (e.failover_active and api.get_cache_var("FAILOVER_TARGET") == "global") then
 		e.is_failover = true
 		local fo_act = api.get_cache_var("socks_failover") or api.get_cache_var("FAILOVER_MAIN_NODE")
+		e.effective_node_id = "fo:" .. tostring(fo_act or "")
 		local rtt_suffix = e.failover_rtt and (" (" .. e.failover_rtt .. "ms)") or ""
 		e.node_label = i18n.translate("Smart Optimal") .. " → " .. (get_node_short_remark(fo_act) or fo_act or "") .. rtt_suffix
 	elseif run_node ~= "" then
@@ -1122,6 +1134,7 @@ local function index_status()
 			if not eff_def or eff_def == "" then
 				eff_def = require("luci.kwall.util_simple_shunt").get_effective_default_node(nsec)
 			end
+			e.effective_node_id = "shunt:" .. tostring(run_node) .. ":" .. tostring(eff_def or "")
 			local sub_label = ""
 			if eff_def == "_direct" then
 				sub_label = i18n.translate("Direct Connection")
@@ -1132,8 +1145,13 @@ local function index_status()
 			end
 			e.node_label = s_title .. (sub_label ~= "" and (" → " .. sub_label) or "")
 		elseif nsec then
+			e.effective_node_id = tostring(run_node)
 			e.node_label = get_node_short_remark(run_node) or run_node
+		else
+			e.effective_node_id = tostring(run_node)
 		end
+	else
+		e.effective_node_id = ""
 	end
 
 	local is_rh = api.is_returnhome_mode()
@@ -1168,6 +1186,82 @@ local function index_status()
 		e.fault_alert = detect_runtime_fault()
 	end
 	e.sub_quota_alerts = collect_sub_quota_alerts()
+	if e.service_running and api.evaluate_active_path_health then
+		e.path_health = api.evaluate_active_path_health()
+	end
+	if api.read_mode_override then
+		local mo = api.read_mode_override()
+		e.mode_override = mo
+		if mo and mo.active then
+			e.active_mode_key = mo.mode
+			if mo.mode == "global" then
+				e.mode_badge = "⚡ " .. i18n.translate("Global Proxy") .. " (" .. i18n.translate("Temp") .. ")"
+			elseif mo.mode == "direct" then
+				e.mode_badge = "⚡ " .. i18n.translate("Global Direct") .. " (" .. i18n.translate("Temp") .. ")"
+			elseif mo.mode == "gfwlist" then
+				e.mode_badge = "⚡ " .. i18n.translate("GFW List Only") .. " (" .. i18n.translate("Temp") .. ")"
+			elseif mo.mode == "chnroute" then
+				e.mode_badge = "⚡ " .. i18n.translate("Bypass Mainland China") .. " (" .. i18n.translate("Temp") .. ")"
+			end
+		else
+			if e.is_shunt then
+				e.active_mode_key = "shunt"
+				if not e.mode_badge or e.mode_badge == "" then
+					e.mode_badge = i18n.translate("Rule Shunt")
+				end
+			else
+				local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+				local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
+				if chn_m == "0" and tcp_m == "disable" then e.active_mode_key = "gfwlist"
+				elseif chn_m == "0" and tcp_m ~= "disable" then e.active_mode_key = "global"
+				else e.active_mode_key = "chnroute" end
+			end
+		end
+	end
+	local has_shunt_node = false
+	uci_foreach("nodes", function(s) if s.protocol == "_shunt" then has_shunt_node = true end end)
+	e.has_shunt_node = has_shunt_node
+	if api.check_system_clock_skew then
+		e.clock_skew = api.check_system_clock_skew(false)
+	end
+	if api.read_mode_override then
+		local mo = api.read_mode_override()
+		e.mode_override = mo
+		if mo and mo.active then
+			e.active_mode_key = mo.mode
+			if mo.mode == "global" then
+				e.mode_badge = "⚡ " .. i18n.translate("Global Proxy") .. " (" .. i18n.translate("Temp") .. ")"
+			elseif mo.mode == "direct" then
+				e.mode_badge = "⚡ " .. i18n.translate("Global Direct") .. " (" .. i18n.translate("Temp") .. ")"
+			elseif mo.mode == "gfwlist" then
+				e.mode_badge = "⚡ " .. i18n.translate("GFW List Only") .. " (" .. i18n.translate("Temp") .. ")"
+			elseif mo.mode == "chnroute" then
+				e.mode_badge = "⚡ " .. i18n.translate("Bypass Mainland China") .. " (" .. i18n.translate("Temp") .. ")"
+			end
+		else
+			if e.is_shunt then
+				e.active_mode_key = "shunt"
+				if not e.mode_badge or e.mode_badge == "" then
+					e.mode_badge = i18n.translate("Rule Shunt")
+				end
+			else
+				local chn_m = uci_get("@global[0]", "chn_list") or (is_rh and "proxy" or "direct")
+				local tcp_m = uci_get("@global[0]", "tcp_proxy_mode") or (is_rh and "disable" or "proxy")
+				if chn_m == "0" and tcp_m == "disable" then e.active_mode_key = "gfwlist"
+				elseif chn_m == "0" and tcp_m ~= "disable" then e.active_mode_key = "global"
+				else e.active_mode_key = "chnroute" end
+			end
+		end
+	end
+	local has_shunt_node = false
+	uci_foreach("nodes", function(s) if s.protocol == "_shunt" then has_shunt_node = true end end)
+	e.has_shunt_node = has_shunt_node
+	if api.check_system_clock_skew then
+		e.clock_skew = api.check_system_clock_skew(false)
+	end
+	if api.read_trace_session then
+		e.trace_session = api.read_trace_session()
+	end
 	http_write_json(e)
 end
 
@@ -1799,8 +1893,612 @@ local function dismiss_config_rejected()
 	http_write_json({ ok = true })
 end
 
+local function batch_urltest()
+	local ids_raw = http.formvalue("ids") or ""
+	local ids = {}
+	for id in tostring(ids_raw):gmatch("[^,%s]+") do
+		if id ~= "" then ids[#ids + 1] = id end
+		if #ids >= 40 then break end
+	end
+	if #ids == 0 then
+		http_write_json({ ok = false, results = {} })
+		return
+	end
+	local res = api.run_batch_urltest(ids, { chunk_size = 20, retry_failed = true })
+	http_write_json({ ok = true, results = res or {} })
+end
+
+local function udp_test_nodes()
+	local ids_raw = http.formvalue("ids") or http.formvalue("id") or ""
+	local ids = {}
+	for id in tostring(ids_raw):gmatch("[^,%s]+") do
+		if id ~= "" then ids[#ids + 1] = id end
+		if #ids >= 24 then break end
+	end
+	if #ids == 0 then
+		http_write_json({ ok = false, results = {} })
+		return
+	end
+	local res = api.run_batch_udptest(ids, { chunk_size = 6, timeout_ms = 1500 })
+	http_write_json({ ok = true, results = res or {} })
+end
+
+
+local function node_speed_microtest()
+	local id = api.trim(http.formvalue("id") or "")
+	if id == "" then
+		http_write_json({ ok = false, error = i18n.translate("Invalid node ID.") })
+		return
+	end
+	local res = api.run_single_node_speed_microtest(id)
+	http_write_json(res or { ok = false })
+end
+
+local function trace_session_action()
+	local act = api.trim(http.formvalue("act") or "status")
+	if act == "status" then
+		http_write_json({ ok = true, trace_session = api.read_trace_session() })
+		return
+	elseif act == "start" then
+		local dur = tonumber(http.formvalue("duration")) or 600
+		local st = api.start_trace_session(dur)
+		api.log("排障录制会话：已开启 10 分钟限时 Debug 详细日志录制（仅驻留 /tmp 内存，到期或导出诊断包后自动恢复 Warn）。")
+		if uci_get("@global[0]", "enabled") == "1" then
+			luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+		end
+		http_write_json({ ok = true, trace_session = st })
+		return
+	elseif act == "stop" then
+		local st = api.stop_trace_session()
+		if st.was_active then
+			api.log("排障录制会话：已手动结束限时 Debug 录制，自动恢复默认日志级别 (" .. tostring(st.prev_level or "warn") .. ")。")
+			if uci_get("@global[0]", "enabled") == "1" then
+				luci.sys.call("(/etc/init.d/kwall restart) </dev/null >/dev/null 2>&1 &")
+			end
+		end
+		http_write_json({ ok = true, trace_session = { active = false } })
+		return
+	end
+	http_write_json_error()
+end
+
+local function self_heal_switch()
+	local target_id = api.trim(http.formvalue("target_id") or "")
+	local target_sec = (target_id ~= "") and uci_get(target_id) or nil
+	if not target_sec or target_sec[".type"] ~= "nodes" then
+		http_write_json({ ok = false, message = i18n.translate("Target node not found.") })
+		return
+	end
+	pcall(api.remove, api.TMP_PATH .. "/unlock_cache.json")
+	pcall(api.remove, api.TMP_PATH .. "/ip_quality_cache.json")
+	local rmk = target_sec.remarks or target_id
+
+	-- 1) If Smart Optimal failover daemon is actively guarding global/shunt, hot-switch via socks_node_switch (zero reload!)
+	if api.get_cache_var("FAILOVER_ACTIVE") == "1" then
+		local cmd = string.format(
+			"( . /usr/share/kwall/utils.sh; echolog %s; NO_REC_PROCESS=1 /usr/share/kwall/app.sh socks_node_switch flag=socks_failover new_node=%s manual=1 ) </dev/null >/dev/null 2>&1 &",
+			util.shellquote("一键自愈切换：热切至最快可用节点【" .. rmk .. "】"),
+			util.shellquote(target_id)
+		)
+		luci.sys.call(cmd)
+		http_write_json({ ok = true, hot = true, target_id = target_id, remark = rmk })
+		return
+	end
+
+	-- 2) Try Clash API zero-reload hot selector switch if live selector exists (`proxy` or `spl-default`)
+	local cfg_node = uci_get("@global[0]", "node") or ""
+	local run_node = api.get_cache_var("ACL_GLOBAL_node") or cfg_node
+	local nsec = (run_node ~= "") and uci_get(run_node) or nil
+	local is_shunt = (nsec and nsec.protocol == "_shunt")
+	local hot_ok = false
+	if api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" then
+		local pdata = clash_api_request("GET", "/proxies")
+		local pmap = pdata and pdata.proxies or nil
+		if type(pmap) == "table" then
+			local sel_name = is_shunt and "spl-default" or "proxy"
+			local cand_tag = is_shunt and ("spl-" .. target_id) or ("kwl-live-" .. target_id)
+			local sel_obj = pmap[sel_name]
+			if type(sel_obj) == "table" and type(sel_obj.all) == "table" then
+				for _, item in ipairs(sel_obj.all) do
+					if item == cand_tag or item == target_id then
+						local _, code = clash_api_request("PUT", "/proxies/" .. api.UrlEncode(sel_name), { name = item })
+						if code == 204 or code == 200 then
+							hot_ok = true
+						end
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if is_shunt then
+		uci_set(run_node, "default_node", target_id)
+	else
+		uci_set("@global[0]", "node", target_id)
+	end
+	persist_uci_without_procd_reload()
+	if not hot_ok and uci_get("@global[0]", "enabled") == "1" then
+		trigger_background_service_reload()
+	end
+	http_write_json({ ok = true, hot = hot_ok, target_id = target_id, remark = rmk })
+end
+
 M.ping_node = ping_node
 M.urltest_node = urltest_node
+M.batch_urltest = batch_urltest
+M.udp_test_nodes = udp_test_nodes
 M.dismiss_config_rejected = dismiss_config_rejected
+M.node_speed_microtest = node_speed_microtest
+
+local function quick_switch_route_mode()
+	local target_mode = api.trim(http.formvalue("mode") or ""):lower()
+	local persist = (http.formvalue("persist") == "1")
+	if target_mode == "" then
+		http_write_json({ ok = false, message = "Missing mode" })
+		return
+	end
+
+	if persist and target_mode ~= "direct" and target_mode ~= "restore" then
+		-- Persist standard routing preset to UCI cleanly when requested
+		pcall(api.set_mode_override, "restore")
+		local g_node = uci_get("@global[0]", "node") or ""
+		local nsec = (g_node ~= "") and uci_get(g_node) or nil
+		if target_mode == "shunt" then
+			local shunt_id = nil
+			uci_foreach("nodes", function(s)
+				if s.protocol == "_shunt" and not shunt_id then shunt_id = s[".name"] end
+			end)
+			if not shunt_id then
+				http_write_json({ ok = false, message = i18n.translate("Simple Shunt node is not configured.") })
+				return
+			end
+			uci_set("@global[0]", "node", shunt_id)
+		else
+			if nsec and nsec.protocol == "_shunt" then
+				local leaf = api.resolve_primary_leaf_proxy_node(g_node)
+				if leaf == "" then
+					http_write_json({ ok = false, message = i18n.translate("No usable proxy node available.") })
+					return
+				end
+				uci_set("@global[0]", "node", leaf)
+			end
+			if target_mode == "global" then
+				uci_set("@global[0]", "chn_list", "0")
+				uci_set("@global[0]", "use_gfw_list", "0")
+				uci_set("@global[0]", "tcp_proxy_mode", "proxy")
+				uci_set("@global[0]", "udp_proxy_mode", "proxy")
+			elseif target_mode == "gfwlist" then
+				uci_set("@global[0]", "chn_list", "0")
+				uci_set("@global[0]", "use_gfw_list", "1")
+				uci_set("@global[0]", "tcp_proxy_mode", "disable")
+				uci_set("@global[0]", "udp_proxy_mode", "disable")
+			else
+				uci_set("@global[0]", "chn_list", "direct")
+				uci_set("@global[0]", "use_gfw_list", "0")
+				uci_set("@global[0]", "tcp_proxy_mode", "proxy")
+				uci_set("@global[0]", "udp_proxy_mode", "proxy")
+			end
+		end
+		local uci_cnt = persist_uci_without_procd_reload()
+		if uci_get("@global[0]", "enabled") == "1" then
+			trigger_background_service_reload()
+		end
+		http_write_json({ ok = true, persisted = true, mode = target_mode, uci_changes_count = uci_cnt })
+		return
+	end
+
+	local res = api.set_mode_override(target_mode)
+	if not res or not res.ok then
+		http_write_json(res or { ok = false, message = "Failed to switch mode" })
+		return
+	end
+	if uci_get("@global[0]", "enabled") == "1" then
+		trigger_background_service_reload()
+	end
+	http_write_json(res)
+end
+
+local function sync_router_clock()
+	local res = api.sync_system_clock_direct()
+	http_write_json(res or { ok = false })
+end
+
+
+local function compound_node_check()
+	local stage = api.trim(http.formvalue("stage") or "stall")
+	if stage == "shunt_plan" then
+		local simple_util = require "luci.kwall.util_simple_shunt"
+		local shunt_id = api.trim(http.formvalue("shunt_id") or "")
+		if shunt_id == "" or not shunt_id:match("^[%w_%-]+$") then
+			shunt_id = (uci_get("simpleshunt") and "simpleshunt") or simple_util.ensure_singleton_shunt() or "simpleshunt"
+		end
+		local ov = jsonParse(http.formvalue("overrides") or "")
+		if type(ov) ~= "table" then ov = {} end
+		local ov_rules = type(ov.rules) == "table" and ov.rules or {}
+
+		local probe_ids = {}
+		local probe_seen = {}
+		local nodes_meta = {}
+
+		local function reg_probe_node(nid)
+			nid = api.trim(tostring(nid or ""))
+			if nid == "" or nid:sub(1, 1) == "_" then return false end
+			local nsec = uci_get(nid)
+			if type(nsec) ~= "table" then return false end
+			local proto = tostring(nsec.protocol or "")
+			if proto == "_shunt" then return false end
+			if not probe_seen[nid] then
+				probe_seen[nid] = true
+				probe_ids[#probe_ids + 1] = nid
+				nodes_meta[nid] = {
+					remark = get_node_short_remark(nid) or nsec.remarks or nid,
+					is_normal = (proto:sub(1, 1) ~= "_"),
+				}
+			end
+			return true
+		end
+
+		local function expand_target(tid, fb_list, auto_kw)
+			tid = api.trim(tostring(tid or ""))
+			if tid == "" then
+				return { kind = "closed", target = "", target_label = i18n.translate("Close (Not use)"), node_ids = {} }
+			elseif tid == "_direct" then
+				return { kind = "direct", target = "_direct", target_label = i18n.translate("Direct Connection"), node_ids = {} }
+			elseif tid == "_blackhole" then
+				return { kind = "block", target = "_blackhole", target_label = i18n.translate("Blackhole (Block)"), node_ids = {} }
+			end
+
+			local ids = {}
+			local seen = {}
+			local function add_id(x)
+				x = api.trim(tostring(x or ""))
+				if x == "" or seen[x] then return end
+				local xsec = uci_get(x)
+				if type(xsec) ~= "table" then return end
+				local xproto = tostring(xsec.protocol or "")
+				if xproto == "_urltest" or xproto == "_balancing" then
+					local members = simple_util.to_array(xsec.urltest_node)
+					if #members == 0 then members = simple_util.to_array(xsec.balancing_node) end
+					for i = 1, math.min(#members, 6) do
+						local mid = api.trim(tostring(members[i] or ""))
+						if mid ~= "" and not seen[mid] and reg_probe_node(mid) then
+							seen[mid] = true
+							ids[#ids + 1] = mid
+						end
+					end
+				elseif xproto ~= "_shunt" then
+					if reg_probe_node(x) then
+						seen[x] = true
+						ids[#ids + 1] = x
+					end
+				end
+			end
+
+			if api.is_dynamic_shunt_target(tid) then
+				local tlbl = (tid == "_ai_sticky") and i18n.translate("AI Anti-Ban Sticky") or tid
+				for _, dt in ipairs(api.DYNAMIC_SHUNT_TARGETS or {}) do
+					if dt.key == tid then
+						tlbl = i18n.translate(dt.label)
+						break
+					end
+				end
+				local cands = api.get_dynamic_shunt_candidates(tid, auto_kw, 6) or {}
+				for _, c in ipairs(cands) do
+					local cid = (type(c) == "string" and c) or (type(c) == "table" and (c.id or c[".name"])) or nil
+					if cid then add_id(cid) end
+				end
+				return {
+					kind = "pool",
+					target = tid,
+					target_label = tlbl,
+					node_ids = ids,
+					empty_pool = (#ids == 0),
+				}
+			end
+
+			local nsec = uci_get(tid)
+			local tlbl = (type(nsec) == "table" and (get_node_short_remark(tid) or nsec.remarks)) or tid
+			add_id(tid)
+			if type(fb_list) == "table" then
+				for i = 1, math.min(#fb_list, 4) do
+					add_id(fb_list[i])
+				end
+			end
+			return {
+				kind = "node",
+				target = tid,
+				target_label = tlbl,
+				node_ids = ids,
+			}
+		end
+
+		local shunt_sec = uci_get(shunt_id) or {}
+		local ov_def = (type(ov.default_node) == "string" and api.trim(ov.default_node) ~= "") and api.trim(ov.default_node) or nil
+		local eff_def = ov_def or simple_util.get_effective_default_node(shunt_sec) or "_direct"
+		local def_fbs = simple_util.to_array(shunt_sec.default_fallback_nodes)
+		local default_channel = expand_target(eff_def, def_fbs, nil)
+		default_channel.id = "_default"
+		default_channel.remarks = i18n.translate("Default Outbound")
+
+		local channels = {}
+		uci_foreach("simple_shunt_rule", function(r)
+			local rid = r[".name"]
+			if not rid or rid == "" then return end
+			local ro = type(ov_rules[rid]) == "table" and ov_rules[rid] or nil
+			local en = (ro and ro.enabled ~= nil) and tostring(ro.enabled) or tostring(r.enabled or "1")
+			if en == "0" then return end
+			local rnode = (ro and ro.node ~= nil) and api.trim(tostring(ro.node)) or api.trim(tostring(r.node or "_default"))
+			local rfbs = simple_util.to_array(r.fallback_nodes)
+			local ch
+			if rnode == "_default" then
+				if #rfbs > 0 then
+					ch = expand_target(eff_def, rfbs, nil)
+				else
+					local copied_ids = {}
+					for i = 1, #(default_channel.node_ids or {}) do
+						copied_ids[i] = default_channel.node_ids[i]
+					end
+					ch = {
+						kind = "follow_default",
+						target = "_default",
+						target_label = i18n.translate("Use default outbound node"),
+						node_ids = copied_ids,
+					}
+				end
+			else
+				ch = expand_target(rnode, rfbs, r.auto_keyword)
+			end
+			ch.id = rid
+			ch.remarks = r.remarks or rid
+			channels[#channels + 1] = ch
+		end)
+
+		http_write_json({
+			ok = true,
+			stage = "shunt_plan",
+			default_channel = default_channel,
+			channels = channels,
+			probe_ids = probe_ids,
+			nodes_meta = nodes_meta,
+		})
+		return
+	end
+
+	local raw_ids = api.trim(http.formvalue("ids") or "")
+	local max_n = math.min(16, math.max(1, tonumber(http.formvalue("top_k")) or 10))
+	local ids = {}
+	for tok in raw_ids:gmatch("[^,%s]+") do
+		if tok:match("^[%w_%-]+$") then
+			ids[#ids + 1] = tok
+		end
+	end
+	if #ids == 0 then
+		http_write_json({ ok = false, message = i18n.translate("No valid nodes selected.") })
+		return
+	end
+	if stage == "urltest" then
+		local rmap = api.run_batch_urltest(ids, { retry_failed = true })
+		http_write_json({ ok = true, stage = "urltest", results = rmap or {} })
+		return
+	end
+	local sres = api.run_stall_probe_batch(ids, { max_nodes = max_n })
+	http_write_json({
+		ok = true,
+		stage = "stall",
+		wan_flapped = (sres and sres.wan_flapped) or false,
+		results = (sres and sres.results) or {},
+	})
+end
+
+local function urltest_runtime_action()
+	local act = api.trim(http.formvalue("act") or "inspect")
+	local gid = api.trim(http.formvalue("id") or "")
+	if gid == "" or not gid:match("^[%w_%-]+$") then
+		http_write_json({ ok = false, message = i18n.translate("Invalid policy group ID.") })
+		return
+	end
+	local gsec = uci_get(gid)
+	if not gsec or gsec.protocol ~= "_urltest" then
+		http_write_json({ ok = false, message = i18n.translate("Target is not an Auto-Select (_urltest) group.") })
+		return
+	end
+
+	local is_fb = api.is_singbox_extended() and (gsec.urltest_group_type == "fallback")
+	local outer_tag = (is_fb and "fallback-" or "urltest-") .. gid
+	local inner_auto_tag = "ut-auto-" .. gid
+	local pdata, pcode = clash_api_request("GET", "/proxies")
+	local pmap = (pcode == 200 and type(pdata) == "table" and type(pdata.proxies) == "table") and pdata.proxies or nil
+
+	if act == "pin" or act == "release" then
+		if not pmap or not pmap[outer_tag] then
+			http_write_json({ ok = false, message = i18n.translate("Service or Clash API is not running; start KWall first.") })
+			return
+		end
+		local sel_obj = pmap[outer_tag]
+		if tostring(sel_obj.type or ""):lower() ~= "selector" then
+			http_write_json({ ok = false, message = i18n.translate("Fallback groups do not support manual runtime pin; switch Group Strategy to URLTest.") })
+			return
+		end
+		local desired_tag = inner_auto_tag
+		if act == "pin" then
+			local target_nid = api.trim(http.formvalue("member") or "")
+			local want_prefix = "ut-" .. target_nid
+			local matched = nil
+			for _, cand in ipairs(sel_obj.all or {}) do
+				if cand == target_nid or cand == want_prefix or cand:sub(1, #want_prefix + 1) == (want_prefix .. ":") then
+					matched = cand
+					break
+				end
+			end
+			if not matched then
+				http_write_json({ ok = false, message = i18n.translate("Selected member is not loaded in this group.") })
+				return
+			end
+			desired_tag = matched
+		end
+		local _, put_code = clash_api_request("PUT", "/proxies/" .. util.urlencode(outer_tag), { name = desired_tag }, 3)
+		if put_code ~= 204 and put_code ~= 200 then
+			http_write_json({ ok = false, message = "Clash API HTTP " .. tostring(put_code) })
+			return
+		end
+		pdata = clash_api_request("GET", "/proxies")
+		pmap = (type(pdata) == "table" and type(pdata.proxies) == "table") and pdata.proxies or pmap
+	end
+
+	local dcache = api.read_delays_cache()
+	local scache = api.read_stall_cache and api.read_stall_cache() or {}
+	local prio_rule = api.is_singbox_extended() and api.trim(tostring(gsec.urltest_priority_filter or "")) or ""
+	local ut_ids = (gsec.node_add_mode == "batch") and api.get_batch_nodes(gsec) or (type(gsec.urltest_node) == "table" and gsec.urltest_node or {})
+
+	local outer_obj = pmap and pmap[outer_tag] or nil
+	local inner_obj = pmap and pmap[inner_auto_tag] or nil
+	local t1_obj = pmap and pmap["ut-t1-" .. gid] or nil
+	local t2_obj = pmap and pmap["ut-t2-" .. gid] or nil
+	local outer_now = outer_obj and outer_obj.now or ""
+	local is_pinned = (outer_obj and tostring(outer_obj.type or ""):lower() == "selector" and outer_now ~= "" and outer_now ~= inner_auto_tag) or false
+
+	local effective_now = outer_now
+	if effective_now == inner_auto_tag and inner_obj then
+		effective_now = inner_obj.now or ""
+	end
+	if effective_now == ("ut-t1-" .. gid) and t1_obj then
+		effective_now = t1_obj.now or ""
+	elseif effective_now == ("ut-t2-" .. gid) and t2_obj then
+		effective_now = t2_obj.now or ""
+	end
+
+	local members = {}
+	for _, mid in ipairs(ut_ids or {}) do
+		local msec = uci_get(mid)
+		if msec then
+			local rmk = msec.remarks or mid
+			local pfx = "ut-" .. mid
+			local live_tag = nil
+			if outer_obj and type(outer_obj.all) == "table" then
+				for _, cand in ipairs(outer_obj.all) do
+					if cand == pfx or cand:sub(1, #pfx + 1) == (pfx .. ":") then
+						live_tag = cand
+						break
+					end
+				end
+			end
+			local live_ms = nil
+			if live_tag and pmap and pmap[live_tag] and type(pmap[live_tag].history) == "table" then
+				local h = pmap[live_tag].history
+				if #h > 0 and tonumber(h[#h].delay) and tonumber(h[#h].delay) > 0 then
+					live_ms = tonumber(h[#h].delay)
+				end
+			end
+			local drec = dcache[mid]
+			local srec = scache[mid]
+			local ms = live_ms or (drec and drec.code == "ok" and tonumber(drec.ms)) or 0
+			local state = "untested"
+			if srec and srec.stalled then
+				state = "stalled"
+			elseif ms and ms > 0 then
+				state = "ok"
+			elseif drec and drec.code and drec.code ~= "ok" then
+				state = "failed"
+			end
+			local tier = 1
+			if prio_rule ~= "" and type(api.match_node_rule) == "function" then
+				tier = api.match_node_rule(rmk, prio_rule) and 1 or 2
+			end
+			members[#members + 1] = {
+				id = mid,
+				remark = rmk,
+				group = msec.group or "",
+				tier = tier,
+				state = state,
+				ms = ms,
+				is_active = (live_tag ~= nil and live_tag == effective_now),
+				is_pinned = (is_pinned and live_tag ~= nil and live_tag == outer_now),
+				can_pin = (outer_obj ~= nil and tostring(outer_obj.type or ""):lower() == "selector" and live_tag ~= nil),
+			}
+		end
+	end
+
+	http_write_json({
+		ok = true,
+		id = gid,
+		remarks = gsec.remarks or gid,
+		running = (pmap ~= nil and outer_obj ~= nil),
+		can_pin = (outer_obj ~= nil and tostring(outer_obj.type or ""):lower() == "selector"),
+		is_pinned = is_pinned,
+		priority_filter = prio_rule,
+		has_tiers = (t1_obj ~= nil and t2_obj ~= nil),
+		active_tier = (inner_obj and inner_obj.now == ("ut-t2-" .. gid)) and 2 or 1,
+		members = members,
+	})
+end
+
+local function cmdk_context()
+	local g_enabled = (uci_get("@global[0]", "enabled") == "1")
+	local running = (api.get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	local cur_node = uci_get("@global[0]", "node") or ""
+	local mode_info = api.get_active_route_mode_summary and api.get_active_route_mode_summary() or {}
+	local tr_info = api.get_trace_session_state and api.get_trace_session_state() or { active = false }
+	local warp_sup = api.is_singbox_extended() and ((api.get_singbox_tags() or ""):find("with_wireguard", 1, true) ~= nil)
+	local warp_on = (uci_get("@global[0]", "warp_clean_exit") == "1")
+	local dcache = api.read_delays_cache()
+	local scache = api.read_stall_cache and api.read_stall_cache() or {}
+
+	local nodes = {}
+	for _, e in ipairs(api.get_valid_nodes()) do
+		if e.node_type == "normal" or e.protocol == "_urltest" then
+			local nid = e[".name"]
+			local d = dcache[nid]
+			local st = scache[nid]
+			local ms = (d and d.code == "ok" and tonumber(d.ms)) or 0
+			nodes[#nodes + 1] = {
+				id = nid,
+				remark = e.remarks or nid,
+				group = e.group or "",
+				proto = e.protocol or e.type or "",
+				fav = (e.is_fav == "1"),
+				stalled = (st and st.stalled == true) or false,
+				ms = ms,
+				active = (nid == cur_node),
+			}
+		end
+	end
+	table.sort(nodes, function(a, b)
+		if a.active ~= b.active then return a.active end
+		if a.fav ~= b.fav then return a.fav end
+		local am = (a.ms > 0 and not a.stalled) and a.ms or 999999
+		local bm = (b.ms > 0 and not b.stalled) and b.ms or 999999
+		if am ~= bm then return am < bm end
+		return tostring(a.remark) < tostring(b.remark)
+	end)
+	while #nodes > 40 do table.remove(nodes) end
+
+	local subs = {}
+	uci_foreach("subscribe_list", function(s)
+		subs[#subs + 1] = { id = s[".name"], remark = s.remark or s[".name"] }
+	end)
+
+	http_write_json({
+		ok = true,
+		enabled = g_enabled,
+		running = running,
+		current_node = cur_node,
+		route_mode = mode_info.active_key or "chnroute",
+		override_active = mode_info.override_active or false,
+		trace_active = tr_info.active or false,
+		warp_supported = warp_sup,
+		warp_active = warp_on,
+		nodes = nodes,
+		subs = subs,
+	})
+end
+
+M.trace_session_action = trace_session_action
+M.self_heal_switch = self_heal_switch
+M.quick_switch_route_mode = quick_switch_route_mode
+M.sync_router_clock = sync_router_clock
+M.compound_node_check = compound_node_check
+M.urltest_runtime_action = urltest_runtime_action
+M.cmdk_context = cmdk_context
 
 return M

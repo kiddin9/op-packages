@@ -1234,7 +1234,7 @@ filter_vps_addr() {
 }
 
 filter_vpsip() {
-	local vps_addrs=$(uci show $CONFIG | grep -E "(\.address=|\.download_address=)" | cut -d "'" -f 2 | grep -Ev "$EXCLUDE_VPSIP")
+	local vps_addrs=$(uci show $CONFIG | grep -E "(\.address=|\.download_address=|\.override_address=)" | cut -d "'" -f 2 | grep -Ev "$EXCLUDE_VPSIP")
 	local ipv4_addrs=$(echo "$vps_addrs" | grep -Eo "$IPv4_REGEX")
 	[ -n "$ipv4_addrs" ] && {
 		echo "$ipv4_addrs" | insert_nftset $NFTSET_VPS
@@ -1609,7 +1609,7 @@ add_firewall_rule() {
 	[ "$bypass_node" != "0" ] && {
 		filter_vpsip > /dev/null 2>&1 &
 		# Prevent some conditions
-		filter_vps_addr $(config_n_get $NODE address) $(config_n_get $NODE download_address) > /dev/null 2>&1 &
+		filter_vps_addr $(config_n_get $NODE address) $(config_n_get $NODE download_address) $(config_n_get $NODE override_address) > /dev/null 2>&1 &
 	}
 
 	if [ "${TCP_PROXY_WAY}" = "redirect" ]; then

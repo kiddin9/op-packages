@@ -33,6 +33,9 @@
 				],
 				"/usr/share/usque/pkg-update.sh": [
 					"exec"
+				],
+				"/usr/share/usque/pkg-info.sh refresh": [
+					"exec"
 				]
 			},
 			"uci": [

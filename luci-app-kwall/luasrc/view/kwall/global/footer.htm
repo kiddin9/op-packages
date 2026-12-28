@@ -308,7 +308,10 @@ html[data-pw-dark="1"] code.pw-copy-proxy:hover {
 		const box = document.createElement("div");
 		box.id = "pw_sys_guardrail_box";
 		box.style.cssText = "display:none;flex-direction:column;gap:8px;margin-bottom:10px;";
-		tabMenu.parentNode.insertBefore(box, tabMenu);
+		const anchor = (tabMenu.previousElementSibling && tabMenu.previousElementSibling.id === "pw_gsearch_open_btn")
+			? tabMenu.previousElementSibling
+			: tabMenu;
+		tabMenu.parentNode.insertBefore(box, anchor);
 		evaluateLiveGuardrails();
 	}
 

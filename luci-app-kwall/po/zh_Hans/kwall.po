@@ -6469,6 +6469,15 @@ msgstr "检测到你配置了自定义私有 DNS（如 NextDNS / AdGuard 私有�
 msgid "Optimal DNS combination applied!"
 msgstr "最优 DNS 组合已应用！"
 
+msgid "Apply Selected Combination"
+msgstr "应用所选组合"
+
+msgid "Selected Combination"
+msgstr "已选组合"
+
+msgid "Click any reachable DNS above to switch selection"
+msgstr "点击上方任意可用胶囊可自由切换组合"
+
 msgid "Live throughput, active connections & core memory (click to inspect connections)"
 msgstr "实时吞吐速率、活跃代理连接数与核心内存占用（点击查看实时连接明细）"
 
@@ -7020,3 +7029,1134 @@ msgstr "一键全链路体检"
 
 msgid "Maintenance Tools"
 msgstr "维护工具"
+
+msgid "Advanced"
+msgstr "高阶扩展"
+
+msgid "Custom Outbound JSON"
+msgstr "自定义出站 JSON"
+
+msgid "Custom Sing-Box Outbound JSON"
+msgstr "自定义 Sing-Box 出站 JSON"
+
+msgid "Paste a standard Sing-Box outbound JSON object. Supports {{tag}}, {{detour}}, and {{interface}} placeholders; remote server addresses are extracted automatically for firewall anti-loop bypass while remaining fully compatible with Simple Shunt, URLTest groups, Chain Proxy, and Live Switchboard."
+msgstr "粘贴标准 Sing-Box 单个出站 JSON 对象。原生支持 {{tag}}、{{detour}}、{{interface}} 占位符注入，保存时自动递归提取服务器地址加入防火墙防回环白名单，同时无缝兼容极简分流、URLTest 策略组、链式代理与零重载实时切换台。"
+
+msgid "Custom outbound JSON must include a valid outbound \"type\" field."
+msgstr "自定义出站 JSON 必须包含有效的 \"type\" 出站类型字段。"
+
+msgid "Invalid JSON syntax in Custom Sing-Box Outbound JSON."
+msgstr "自定义 Sing-Box 出站 JSON 语法格式无效，请检查括号与逗号。"
+
+msgid "VLESS XTLS-Vision cannot be combined with Multiplex (Mux); disable Mux or clear Flow."
+msgstr "VLESS XTLS-Vision 流控不能与多路复用 (Mux) 同时开启，请关闭 Mux 或清空 Flow。"
+
+msgid "Circular node reference detected in Chain Proxy / URLTest group."
+msgstr "检测到链式代理或 URLTest 策略组存在循环嵌套引用，已拦截以防核心死锁。"
+
+msgid "Leave all unchecked to dynamically match across all subscriptions and groups."
+msgstr "全部留空不勾选时，将自动跨所有订阅与分组进行动态匹配。"
+
+msgid "Live Matched Nodes Preview"
+msgstr "动态命中节点实时预览"
+
+msgid "Evaluating dynamic matching rules..."
+msgstr "正在计算动态匹配节点..."
+
+msgid "matched nodes"
+msgstr "个命中节点"
+
+msgid "Enter a keyword rule or select a subscription group above."
+msgstr "请在上方填写匹配关键字规则或勾选目标订阅分组。"
+
+msgid "Matched Nodes"
+msgstr "当前命中节点"
+
+msgid "No regional nodes matched in this subscription yet. Update the subscription first."
+msgstr "该订阅下暂未匹配到常见国家/地区节点，请先更新一次订阅。"
+
+msgid "Auto Test & Sort"
+msgstr "自动测速排序"
+
+msgid "Auto-generate dynamic HK/TW/JP/SG/US/KR/EU URLTest policy groups bound to this subscription"
+msgstr "一键为该订阅自动生成香港/台湾/日本/狮城/美国/韩国/欧洲动态 URLTest 测速策略组"
+
+msgid "Region Groups"
+msgstr "生成地区组"
+
+msgid "Generated dynamic regional groups"
+msgstr "已生成动态地区策略组"
+
+msgid "Post-Update Automated Workflow"
+msgstr "更新后自动化工作流"
+
+msgid "Automatically benchmark imported nodes with single-process batch URL test and sort fastest-first after subscription updates."
+msgstr "订阅更新完成后，自动使用单进程多端口轻量引擎批量真连接测速，并按延迟由低到高重排节点。"
+
+msgid "Run single-process batch URL test, sort by real latency, or clean dead nodes automatically after updating this subscription."
+msgstr "更新此订阅后自动执行单进程批量真测速、按真实延迟升序排列或自动清理超时失效节点。"
+
+msgid "Follow Global Workflow Setting"
+msgstr "跟随全局工作流设置"
+
+msgid "Update Nodes Only (Default)"
+msgstr "仅拉取更新节点（默认）"
+
+msgid "Update Nodes Only"
+msgstr "仅拉取更新节点"
+
+msgid "Auto URL Test & Sort Fastest-First (Sink Timeouts Safely)"
+msgstr "自动真测速 + 按延迟升序重排（超时节点安全沉底，推荐）"
+
+msgid "Auto URL Test, Clean Timed-Out Nodes (70% Outage Circuit-Breaker) & Sort"
+msgstr "自动真测速 + 剔除超时失效节点（含 70% 断网防误删熔断）+ 延迟重排"
+
+msgid "True UDP Connectivity Probe"
+msgstr "真 UDP 连通性探测"
+
+msgid "Probing true UDP relay via SOCKS5 UDP Associate..."
+msgstr "正在通过 SOCKS5 UDP Associate 隧道探测真实 UDP 转发连通性..."
+
+msgid "True UDP relay verified"
+msgstr "真实 UDP 转发已连通"
+
+msgid "UDP relay blocked or timed out"
+msgstr "UDP 转发受阻或响应超时"
+
+msgid "UDP probe finished"
+msgstr "真 UDP 探测完成"
+
+msgid "UDP reachable"
+msgstr "个节点 UDP 可达"
+
+msgid "Select at least one normal node first."
+msgstr "请先勾选至少一个常规节点。"
+
+msgid "Batch UDP Test"
+msgstr "批量 UDP 测速"
+
+msgid "Clean Timed-Out"
+msgstr "清理超时节点"
+
+msgid "Clean Timed-Out Nodes"
+msgstr "一键清理超时节点"
+
+msgid "Remove nodes that failed URL Test / TCPing while automatically protecting active, referenced, and ★ favorite nodes"
+msgstr "一键清理 URL 测速或 TCPing 超时失败的节点（自动豁免当前在用、被分流引用及 ★ 收藏节点）"
+
+msgid "No removable timed-out nodes found (run Batch URL Test / TCPing first; active and ★ favorite nodes are protected)."
+msgstr "未发现可清理的超时节点（请先执行批量 URL 测速或 TCPing；在用、被引用与 ★ 收藏节点已自动受保护）。"
+
+msgid "Favorites protected"
+msgstr "已保护收藏节点"
+
+msgid "In-use references protected"
+msgstr "已保护在用/被引用节点"
+
+msgid "Clean"
+msgstr "确认清理"
+
+msgid "timed-out nodes"
+msgstr "个测速超时节点"
+
+msgid "Cleaned timed-out nodes"
+msgstr "已清理超时节点数"
+
+msgid "Clean Now"
+msgstr "立即清理"
+
+msgid "Plaintext"
+msgstr "明文裸奔"
+
+msgid "Insecure TLS"
+msgstr "跳过证书校验"
+
+msgid "VLESS XTLS-Vision conflicts with Multiplex; Mux is auto-bypassed at runtime"
+msgstr "VLESS XTLS-Vision 与多路复用冲突，运行时已自动忽略 Mux 以保障核心稳定"
+
+msgid "Unencrypted plaintext node on public address (traffic visible to ISP)"
+msgstr "公网地址上未启用任何加密/TLS 的明文节点，流量特征对运营商完全裸露"
+
+msgid "TLS certificate verification skipped (allowInsecure=1 without pinSHA256)"
+msgstr "已跳过 TLS 证书校验（allowInsecure=1 且未配置证书指纹固定），存在中间人劫持风险"
+
+msgid "WebDAV URL must start with https:// or http://"
+msgstr "WebDAV 服务器地址必须以 https:// 或 http:// 开头。"
+
+msgid "WebDAV directory name contains unsupported characters."
+msgstr "WebDAV 远端目录名包含不支持的特殊字符。"
+
+msgid "Please fill in WebDAV Server URL, Username, and Password first."
+msgstr "请先填写完整的 WebDAV 服务器地址、用户名与应用密码。"
+
+msgid "WebDAV connection or write check failed (HTTP %s). Verify URL, App Password, and directory permissions."
+msgstr "WebDAV 连通或读写权限校验失败 (HTTP %s)，请检查地址、应用专用密码与目录权限。"
+
+msgid "WebDAV read/write check passed and configuration saved."
+msgstr "WebDAV 读写连通校验通过，配置已保存。"
+
+msgid "Failed to create local backup archive for upload."
+msgstr "创建待上传的本地备份压缩包失败。"
+
+msgid "Cloud upload failed (HTTP %s)."
+msgstr "上传至 WebDAV 云端失败 (HTTP %s)。"
+
+msgid "Failed to list WebDAV directory (HTTP %s)."
+msgstr "读取 WebDAV 云端备份目录失败 (HTTP %s)。"
+
+msgid "Invalid cloud backup filename."
+msgstr "云端备份文件名非法。"
+
+msgid "Failed to download cloud backup archive."
+msgstr "下载云端备份压缩包失败。"
+
+msgid "Downloaded cloud archive is corrupt or not a valid tar.gz backup."
+msgstr "下载的云端归档文件已损坏或不是有效的 tar.gz 备份包。"
+
+msgid "Failed to delete cloud backup (HTTP %s)."
+msgstr "删除云端备份失败 (HTTP %s)。"
+
+msgid "WebDAV Cloud Backup & Sync"
+msgstr "WebDAV 云端备份与多路由同步"
+
+msgid "Backup to Cloud Now"
+msgstr "一键备份上云"
+
+msgid "Browse Cloud Backups"
+msgstr "浏览云端备份"
+
+msgid "WebDAV Settings"
+msgstr "WebDAV 设置"
+
+msgid "Sync configurations across firmware flashes or multiple OpenWrt routers via Jianguoyun, Synology/Feiniu NAS, Nextcloud, or OpenList/Alist (0600 curl-config protected, direct-first with automatic local proxy fallback)."
+msgstr "支持对接坚果云、群晖/飞牛 NAS、Nextcloud 或 OpenList/Alist 实现刷机容灾与多路由器配置同步（采用 0600 临时凭据隔离防泄露，直连优先、失败自动回退本地代理）。"
+
+msgid "WebDAV Server URL"
+msgstr "WebDAV 服务器地址"
+
+msgid "Remote Directory"
+msgstr "云端存放目录"
+
+msgid "Password / App Token"
+msgstr "应用密码 / 令牌"
+
+msgid "App Password"
+msgstr "应用专用密码"
+
+msgid "Save & Test Read/Write"
+msgstr "保存并测试读写"
+
+msgid "Saved (leave blank to keep existing)"
+msgstr "已保存（留空则保持原密码不变）"
+
+msgid "No cloud backup archives found in this WebDAV directory yet."
+msgstr "该 WebDAV 云端目录中暂无备份归档文件。"
+
+msgid "Uploaded to WebDAV"
+msgstr "已备份上传至 WebDAV"
+
+msgid "Restore from WebDAV Cloud"
+msgstr "从 WebDAV 云端恢复备份"
+
+msgid "Cloud backup deleted."
+msgstr "云端备份文件已删除。"
+
+msgid "Delete this cloud backup from WebDAV?"
+msgstr "确认从 WebDAV 云端删除此备份文件？"
+
+msgid "Policy group or Chain Proxy cycle detected! Please avoid circular references."
+msgstr "检测到策略组或链式代理存在循环引用！请避免环形依赖。"
+
+msgid "BBRv2"
+msgstr "BBRv2"
+
+msgid "New Reno"
+msgstr "New Reno"
+
+msgid "TCP Brutal"
+msgstr "TCP Brutal"
+
+msgid "URLTest"
+msgstr "URLTest"
+
+msgid "native"
+msgstr "原生 (native)"
+
+msgid "uTLS"
+msgstr "uTLS"
+
+msgid "This virtual node does not support single-node throughput micro-testing."
+msgstr "该虚拟节点不支持单节点带宽微测。"
+
+msgid "Throughput test timed out or blocked"
+msgstr "带宽微测超时或连接被阻断"
+
+msgid "Failed to start test harness"
+msgstr "启动隔离测试实例失败"
+
+msgid "Preproxy hop '%s' is unreachable"
+msgstr "前置代理跳点「%s」无法连通"
+
+msgid "Exit node '%s' timed out"
+msgstr "出口节点「%s」连接超时"
+
+msgid "Front node '%s' timed out"
+msgstr "前跳节点「%s」连接超时"
+
+msgid "Landing shield '%s' timed out"
+msgstr "落地护盾节点「%s」连接超时"
+
+msgid "Current outbound '%s' failed recent connectivity probe"
+msgstr "当前出站节点「%s」最近一次连通探测失败"
+
+msgid "Target node not found."
+msgstr "未找到目标节点。"
+
+msgid "Switched to fastest healthy node"
+msgstr "已切换至最快可用节点"
+
+msgid "Switch failed"
+msgstr "切换失败"
+
+msgid "LAN"
+msgstr "局域网"
+
+msgid "Core Running · Outbound Degraded"
+msgstr "核心运行中 · 当前出站亚健康"
+
+msgid "Current outbound failed connectivity probe"
+msgstr "当前出站节点连通探测异常"
+
+msgid "Switch to Fastest"
+msgstr "一键切至最快节点"
+
+msgid "Subscription not found."
+msgstr "未找到该订阅配置。"
+
+msgid "Provider recommended update interval"
+msgstr "机场服务端建议更新周期"
+
+msgid "Official Site"
+msgstr "官网"
+
+msgid "Support"
+msgstr "客服"
+
+msgid "Switch to Proxy & Retry"
+msgstr "切走代理并重试"
+
+msgid "Router"
+msgstr "本机网络"
+
+msgid "Network Path"
+msgstr "传输链路"
+
+msgid "Provider"
+msgstr "机场服务端"
+
+msgid "Copy Skipped Report"
+msgstr "复制跳过清单"
+
+msgid "Switched subscription to fetch via proxy; updating now..."
+msgstr "已将该订阅切换为通过代理拉取，正在立即更新..."
+
+msgid "Copied skipped entries report to clipboard"
+msgstr "已将跳过节点清单复制到剪贴板"
+
+msgid "Please start KWall main service first before running the Privacy Leak Shield audit."
+msgstr "请先开启 KWall 主服务后再运行隐私防漏实测。"
+
+msgid "Local proxy port is not ready yet; please wait a moment and retry."
+msgstr "本地代理监听端口尚未就绪，请稍候重试。"
+
+msgid "ISP has no global IPv6; zero IPv6 leak surface"
+msgstr "当前宽带无公网 IPv6，零 IPv6 泄漏风险"
+
+msgid "Proxy IPv6 prefix matches physical WAN IPv6!"
+msgstr "代理 IPv6 前缀与物理宽带真实 IPv6 重合，存在泄漏！"
+
+msgid "IPv6 routed cleanly via proxy exit"
+msgstr "IPv6 已安全经由代理出口转发"
+
+msgid "Dual-stack IPv6 Leak Guard active (overseas IPv6 blocked, domestic IPv6 direct)"
+msgstr "双栈 IPv6 防漏护盾已生效（海外 IPv6 阻断防漏，国内 IPv6 直连）"
+
+msgid "WAN has global IPv6; enable IPv6 Leak Guard to prevent direct fallback"
+msgstr "宽带有公网 IPv6，建议开启 IPv6 防漏护盾以防直连回退泄漏"
+
+msgid "Privacy Leak Shield test failed."
+msgstr "隐私防漏盾牌实测执行失败。"
+
+msgid "Physical WAN Transport Is Open (TCP/TLS & UDP/QUIC Healthy)"
+msgstr "物理宽带传输层畅通（海外 TCP/TLS 与 UDP/QUIC 均正常）"
+
+msgid "Your broadband allows both overseas TCP 443 TLS and UDP 443 QUIC packets cleanly. All Sing-Box protocols (VLESS-REALITY, Hysteria2, TUIC, MASQUE, XHTTP) can operate at peak efficiency."
+msgstr "当前物理宽带对海外 TCP 443 TLS 与 1200 字节 QUIC UDP 443 均无阻断，VLESS-REALITY、Hysteria2、TUIC、MASQUE、XHTTP 等全协议均可满速运行。"
+
+msgid "Physical WAN Appears Offline"
+msgstr "路由器物理 WAN 疑似离线"
+
+msgid "Direct physical WAN probes could not reach domestic or overseas endpoints. Check PPPoE / upstream router gateway connectivity first."
+msgstr "绕过代理的物理 WAN 直连探针无法访问国内外基础地址，请优先检查光猫拨号或上级网关连通性。"
+
+msgid "ISP Throttles or Drops Overseas UDP 443 (QUIC Blocked)"
+msgstr "检测到宽带运营商阻断/丢弃海外 UDP 443 (QUIC 受阻)"
+
+msgid "Overseas TCP 443 TLS handshakes succeed, but 1200-byte QUIC UDP 443 packets are dropped by your ISP. Prefer VLESS-REALITY / XHTTP / AnyTLS over pure QUIC nodes, and keep 'Disable Proxy QUIC (UDP 443)' enabled so browsers fall back to TCP instantly."
+msgstr "海外标准 TCP 443 TLS 握手正常，但 1200 字节 QUIC UDP 443 报文被宽带丢弃。建议优先选用 VLESS-REALITY / XHTTP / AnyTLS 节点，并保持开启「屏蔽代理 QUIC (UDP 443)」让浏览器秒回退 TCP。"
+
+msgid "Overseas Standard TCP 443 TLS Disrupted · UDP Reachable"
+msgstr "海外常规 TCP 443 TLS 受干扰 · UDP 通道可达"
+
+msgid "Standard overseas TLS handshakes failed while UDP 443 succeeded. Prefer Hysteria2 / TUIC / MASQUE or enable TLS Fragmentation + VLESS-REALITY."
+msgstr "常规海外 TLS 握手受阻但 UDP 443 畅通，建议优先使用 Hysteria2 / TUIC / MASQUE 协议，或启用 TLS 分片与 VLESS-REALITY。"
+
+msgid "Strict Overseas TCP & UDP Filtering Detected"
+msgstr "检测到严格的海外 TCP 与 UDP 双向过滤"
+
+msgid "Domestic WAN is online, but direct overseas TLS 443 and QUIC UDP 443 are blocked. Use VLESS-REALITY with whitelisted SNI, CDN-backed WebSocket/XHTTP, or a domestic Front Unblocker relay."
+msgstr "国内联网正常，但海外直连 TLS 443 与 QUIC UDP 443 均受阻。建议使用优选白名单 SNI 的 VLESS-REALITY、套 CDN 的 WS/XHTTP 或挂载国内前置中转跳板。"
+
+msgid "Domestic HTTPS Baseline"
+msgstr "国内 HTTPS 基础连通"
+
+msgid "Plain HTTP Connectivity"
+msgstr "纯 HTTP 连通性"
+
+msgid "Overseas TLS 1.3 (TCP 443)"
+msgstr "海外标准 TLS 1.3 (TCP 443)"
+
+msgid "Overseas QUIC (UDP 443 · 1200B)"
+msgstr "海外 QUIC 握手 (UDP 443 · 1200B)"
+
+msgid "Dropped / Blocked"
+msgstr "丢包 / 阻断"
+
+msgid "Public Encrypted DoH (1.1.1.1)"
+msgstr "海外加密 DoH (1.1.1.1)"
+
+msgid "STUN / General UDP"
+msgstr "海外 STUN / 通用 UDP"
+
+msgid "Underlay WAN check failed."
+msgstr "物理宽带封锁画像探测失败。"
+
+msgid "Privacy Leak Shield"
+msgstr "隐私防漏实测"
+
+msgid "WAN Censorship Check"
+msgstr "宽带封锁画像"
+
+msgid "Running 5-vector Privacy Leak Shield audit (comparing physical WAN ASN, proxy IPv4/IPv6 dual-stack exits & uncached random-subdomain recursive DNS)..."
+msgstr "正在执行五维隐私防漏实测（并发比对物理宽带真实 ASN、代理 IPv4/IPv6 双栈出口与一次性随机子域名递归 DNS 出口）..."
+
+msgid "Zero Leak Detected (Protected)"
+msgstr "未检测到隐私泄漏（防护完好）"
+
+msgid "Exposure Risk Detected"
+msgstr "检测到真实宽带信息暴露风险"
+
+msgid "Partial / Check Recommended"
+msgstr "部分待确认 / 建议复核"
+
+msgid "Safe"
+msgstr "安全"
+
+msgid "Leak"
+msgstr "泄漏"
+
+msgid "Check"
+msgstr "待核"
+
+msgid "Protected via Remote FakeDNS / Encrypted DoH"
+msgstr "已由远程 FakeDNS / 加密 DoH 隔离保护"
+
+msgid "No external DNS leak observed"
+msgstr "未观察到运营商 DNS 泄漏"
+
+msgid "Privacy Leak Shield Report"
+msgstr "隐私防漏盾牌多维实测报告"
+
+msgid "Physical WAN Baseline (routing_mark=255)"
+msgstr "物理宽带真实公网基线 (免劫持直测)"
+
+msgid "Proxy IPv4 Exit"
+msgstr "代理隧道 IPv4 出口"
+
+msgid "Recursive DNS Exit (Uncached Nonce)"
+msgstr "权威侧所见递归 DNS 解析器"
+
+msgid "Dual-Stack IPv6 & WebRTC Shield"
+msgstr "双栈 IPv6 与 WebRTC 防护状态"
+
+msgid "Enabled 'Disable Proxy QUIC (UDP 443)' and applied firewall rule!"
+msgstr "已一键开启「屏蔽代理 QUIC (UDP 443)」并实时生效！"
+
+msgid "Disable Proxy QUIC Enabled"
+msgstr "屏蔽代理 QUIC 已开启"
+
+msgid "Probing physical broadband transport directly via routing_mark=255 without interrupting active proxy connections..."
+msgstr "正在通过免劫持物理直连通道并发探测宽带传输层封锁情况（全程不断网、不影响局域网活跃连接）..."
+
+msgid "Enable 'Disable Proxy QUIC (UDP 443)' Now"
+msgstr "一键开启「屏蔽代理 QUIC (UDP 443)」"
+
+msgid "Zero-Disconnect Physical WAN Censorship Profile"
+msgstr "免断连物理宽带传输层封锁画像"
+
+msgid "10-Minute Debug Capture Active"
+msgstr "10 分钟限时 Debug 排障录制进行中"
+
+msgid "Ephemeral /tmp RAM session (zero Flash wear); automatically reverts to Warn on expiry or right after exporting diagnostics."
+msgstr "纯 /tmp 内存态临时会话（零闪存写入，掉电自清）；倒计时结束或导出脱敏诊断包后自动恢复 Warn 级别。"
+
+msgid "Export Diagnostics & Stop"
+msgstr "导出脱敏诊断包并停录"
+
+msgid "Stop Now"
+msgstr "立即停止"
+
+msgid "10m Debug Capture"
+msgstr "10分钟排障录制"
+
+msgid "Record detailed Debug core logs in /tmp RAM for 10 minutes and auto-revert to Warn"
+msgstr "在 /tmp 内存中临时录制 10 分钟 Debug 级核心详细日志，到期自动恢复 Warn 防止占满内存"
+
+msgid "10-minute Debug capture started; core reloading smoothly..."
+msgstr "已开启 10 分钟限时 Debug 排障录制，核心正在平滑重载..."
+
+msgid "Debug capture stopped; restored default Warn level."
+msgstr "已停止限时 Debug 排障录制，恢复默认 Warn 级别。"
+
+msgid "Exported redacted diagnostics; Debug capture ended automatically."
+msgstr "脱敏诊断包已导出，限时 Debug 录制已自动结束并恢复 Warn。"
+
+msgid "Only Safe Encrypted Nodes"
+msgstr "仅装载加密安全节点"
+
+msgid "Automatically exclude public plaintext nodes and unpinned allowInsecure TLS nodes from this group (private LAN and Tailscale hosts remain exempt)."
+msgstr "自动剔除公网明文传输节点及未绑定指纹的跳过证书校验节点（内网 LAN 与 Tailscale 地址自动豁免）。"
+
+msgid "Keep-Top Smart Slimming"
+msgstr "Keep-Top 运行时智能瘦身"
+
+msgid "Load only the fastest Top-N nodes into Sing-Box runtime to save RAM and background probe traffic on large subscriptions. Includes a 3-layer cold-boot safety lock: ★ favorites stay pinned first, and cold reboots fall back to sorted UCI order automatically."
+msgstr "针对百节点大机场仅向 Sing-Box 运行时装载最快的前 N 个节点以节省小内存路由器的常驻内存与探活流量。内置三层冷启动安全锁：★ 收藏节点优先保底，路由器断电冷启动无缓存时自动按已排序的 UCI 顺序回退装载。"
+
+msgid "Load All Matched Nodes (Unlimited)"
+msgstr "装载全部匹配节点（不限制）"
+
+msgid "Keep Top 5 Fastest Nodes"
+msgstr "仅装载最快前 5 个节点 (Top 5)"
+
+msgid "Keep Top 10 Fastest Nodes (Recommended for <=256MB RAM)"
+msgstr "仅装载最快前 10 个节点 (Top 10 · 小内存推荐)"
+
+msgid "Keep Top 15 Fastest Nodes"
+msgstr "仅装载最快前 15 个节点 (Top 15)"
+
+msgid "Keep Top 20 Fastest Nodes"
+msgstr "仅装载最快前 20 个节点 (Top 20)"
+
+msgid "Keep Top 30 Fastest Nodes"
+msgstr "仅装载最快前 30 个节点 (Top 30)"
+
+msgid "Preproxy Unblocker routes through a front relay to reach this node; Landing Shield routes through this node first and exits via a landing shield (such as residential IP or WARP)."
+msgstr "前置破墙跳板先经前置中转再进入本节点；落地隐私护盾先经本节点出海再由落地节点（如静态家宽或 WARP）作为最终出口。"
+
+msgid "Traffic Path Preview"
+msgstr "正向流量路径预览"
+
+msgid "This Node"
+msgstr "当前节点"
+
+msgid "Select Hop"
+msgstr "请选择跳点"
+
+msgid "Front Unblocker"
+msgstr "前置破墙跳板"
+
+msgid "Landing Shield"
+msgstr "落地隐私护盾"
+
+msgid "Final Exit IP"
+msgstr "最终网站所见 IP"
+
+msgid "Speed Micro-Test (2MB)"
+msgstr "按需带宽微测 (2MB)"
+
+msgid "Running 2MB / 5s on-demand throughput micro-test..."
+msgstr "正在执行单节点 2MB / 5秒 按需真实吞吐微测..."
+
+msgid "Measured post-handshake throughput (2MB micro-probe)"
+msgstr "扣除握手耗时后的真实传输吞吐率 (2MB 微测)"
+
+msgid "Cached"
+msgstr "历史缓存"
+
+msgid "Simulate DNS & routing rules for the domain/IP in the filter box without leaving Live Connections"
+msgstr "无需离开实时连接页，直接对搜索框内的域名或 IP 进行 DNS 与分流规则沙盒推演"
+
+msgid "Route Test"
+msgstr "路由推演"
+
+msgid "Enter domain or IP to simulate routing rules:"
+msgstr "请输入要推演分流与 DNS 链路的域名或 IP："
+
+msgid "Simulating DNS & routing path for"
+msgstr "正在推演 DNS 与分流路径："
+
+msgid "Route simulation failed"
+msgstr "分流路由推演失败"
+
+msgid "Full Waterfall Diagnosis"
+msgstr "完整四步瀑布流诊断"
+
+msgid "Smart Failover"
+msgstr "智能优选故障转移"
+
+msgid "No usable proxy node available to switch routing mode."
+msgstr "当前没有可用的代理节点，无法切换路由模式。"
+
+msgid "Direct time synchronization failed; please check physical WAN connectivity."
+msgstr "直连校准系统时间失败，请检查物理 WAN 联网状态。"
+
+msgid "tcpdump is not installed on this router; use the Wireshark SSH guide or install tcpdump-mini."
+msgstr "当前路由器未安装 tcpdump；请使用下方 Wireshark SSH 远程抓包指引，或按需安装 tcpdump-mini。"
+
+msgid "Insufficient /tmp free RAM (< 16 MB); micro-capture refused to protect router stability."
+msgstr "/tmp 可用内存不足 16 MB，已自动拒绝抓包以保护路由器稳定运行。"
+
+msgid "Simple Shunt node is not configured."
+msgstr "尚未配置分流总节点（Simple Shunt）。"
+
+msgid "No usable proxy node available."
+msgstr "没有可用的代理节点。"
+
+msgid "Temp"
+msgstr "临时"
+
+msgid "Global Direct"
+msgstr "全局直连"
+
+msgid "Rule Shunt"
+msgstr "规则分流"
+
+msgid "Invalid external rule-set URL."
+msgstr "外部规则集 URL 格式无效。"
+
+msgid "Cannot reach Google through current outbound; check active proxy node first."
+msgstr "当前出站无法访问 Google，请先检查主代理节点连通性。"
+
+msgid "Exit IP is marked as Mainland China ('送中') by Google! Google SafeSearch lock, YouTube Premium, and Gemini/Play APIs will be restricted."
+msgstr "当前出口 IP 被 Google 标记为中国大陆（“送中”）！会导致 Google 安全搜索锁定、YouTube 会员权益及 Gemini/Play 接口受限。"
+
+msgid "Google reachable, but region (%s) has partial Google/YouTube service restrictions."
+msgstr "Google 可正常访问，但当前识别地区（%s）存在部分 Google/YouTube 服务区域限制。"
+
+msgid "Google APIs & YouTube region (%s) healthy — not marked as unavailable/CN area."
+msgstr "Google 接口与 YouTube 识别地区（%s）正常，未被标记为送中或不可用区域。"
+
+msgid "Always-Real-IP Scene Presets (Bypass FakeIP)"
+msgstr "Always-Real-IP 免劫持场景白名单（绕过 FakeIP）"
+
+msgid "Force real IP DNS answers for latency/STUN/certificate-sensitive services while keeping FakeIP fast routing for everything else (zero stock rule file modification)."
+msgstr "为对 STUN 打洞、系统校时或证书校验敏感的服务强制返回真实 IP，其余流量继续享受 FakeIP 秒开（不修改任何原厂规则文件）。"
+
+msgid "Console Gaming & STUN (Switch / PS5 / Xbox / Steam)"
+msgstr "游戏主机联机与 STUN 打洞（Switch / PS5 / Xbox / Steam）"
+
+msgid "Google Voice / WebRTC / Discord STUN"
+msgstr "Google Voice 语音 / WebRTC / Discord STUN"
+
+msgid "Apple Push / Time / GS Activation"
+msgstr "Apple 消息推送 / 校时 / 激活服务"
+
+msgid "Domestic Banking / Payment / Gov Cert-Pinned Apps"
+msgstr "国内网银 / 支付 / 政务防证书校验异常"
+
+msgid "One rule per line: <code>domain target [direct|proxy]</code> or Surfboard <code>domain = server:dns / alias</code>. Matches ahead of FakeIP.<br />Examples: <code>netflix.com 154.12.x.x direct</code> · <code>*.dev = 192.168.1.10, fd00::10</code> (Multi-IP) · <code>app.home = nas.lan</code> (Local CNAME Alias) · <code>telemetry.example.com rcode://nxdomain</code>"
+msgstr "每行一条：支持 <code>域名 目标 [direct|proxy]</code> 或 Surfboard 风格 <code>域名 = server:DNS / 别名域名</code>，优先于 FakeIP 生效。<br />示例：<code>netflix.com 154.12.x.x direct</code>（解锁 DNS）· <code>*.dev = 192.168.1.10, fd00::10</code>（通配多 IP）· <code>app.home = nas.lan</code>（本地 CNAME 域名别名）· <code>telemetry.example.com rcode://nxdomain</code>"
+
+msgid "When Active Node Lacks UDP Relay"
+msgstr "当前节点不支持 UDP 转发时的行为"
+
+msgid "Surfboard-style fallback when the active proxy outbound is HTTP-only or explicitly marked udp-relay=false (automatically exempts port 53 DNS and LAN multicast)."
+msgstr "参考 Surfboard 策略：当正在使用的代理节点为纯 HTTP 协议或显式标记不支持 UDP（udp-relay=false）时的兜底处理（自动豁免 53 端口 DNS 与局域网多播）。"
+
+msgid "Keep Core Default"
+msgstr "保持核心默认处理"
+
+msgid "Fallback UDP to Direct (DIRECT · Prevents Game/Voice Blackhole)"
+msgstr "UDP 自动回退直连（DIRECT · 避免游戏/语音静默断流）"
+
+msgid "Fast Reject UDP (REJECT · Instant QUIC->TCP Fallback)"
+msgstr "快速拒绝 UDP（REJECT · 促使浏览器 QUIC 秒退 TCP）"
+
+msgid "Click to quick-switch routing mode (Rule Shunt / Global Proxy / GFW / Direct)"
+msgstr "点击一键快切路由模式（规则分流 / 全局代理 / 仅 GFW / 临时直连）"
+
+msgid "Live throughput (30s sparkline), active connections & core memory — click to rank active connections by real-time speed"
+msgstr "实时上下行吞吐（含 30 秒速率微曲线）、活跃连接数与核心内存 —— 点击按实时速率排行查看连接"
+
+msgid "Sync Router Time Now"
+msgstr "一键校准路由器时间"
+
+msgid "Router System Clock Out of Sync"
+msgstr "路由器系统时间未同步"
+
+msgid "Large clock skew causes TLS, Reality, VMess, and DoH handshakes to fail across all nodes. Sync router time directly via WAN to restore connectivity."
+msgstr "系统时间偏差过大会导致所有节点的 TLS、Reality、VMess 与加密 DNS 握手全部失败。点击右侧按钮直连校准时间即可恢复。"
+
+msgid "Syncing..."
+msgstr "正在校准..."
+
+msgid "Router clock synchronized"
+msgstr "路由器时间已同步校准"
+
+msgid "Routing mode switched"
+msgstr "路由模式已切换"
+
+msgid "Restore Saved Routing Mode"
+msgstr "还原已保存的默认路由模式"
+
+msgid "Troubleshoot"
+msgstr "排障秒切"
+
+msgid "Temp Bypass"
+msgstr "免关核心临时直连"
+
+msgid "Open Detailed Routing Settings"
+msgstr "打开详细分流与模式设置"
+
+msgid "Sort by real-time speed"
+msgstr "按当前实时速率排序"
+
+msgid "Sort by total traffic"
+msgstr "按累计总流量排序"
+
+msgid "Speed"
+msgstr "实时速率"
+
+msgid "Google Area Check"
+msgstr "Google 送中检测"
+
+msgid "Packet Capture"
+msgstr "抓包排障"
+
+msgid "All Regions"
+msgstr "全部地区"
+
+msgid "Overseas"
+msgstr "海外"
+
+msgid "Checking Google Area..."
+msgstr "正在检测地区标记..."
+
+msgid "Probing Google & YouTube region recognition through active outbound (<16KB)..."
+msgstr "正在通过当前代理出口检测 Google 与 YouTube 区域识别状态（<16KB 轻量探测）..."
+
+msgid "Google API Availability Check"
+msgstr "Google 区域可用性与“送中”检测"
+
+msgid "Capturing..."
+msgstr "正在抓包..."
+
+msgid "12s Header Micro-Capture (<=2MB)"
+msgstr "12 秒包头微抓包（≤2MB）"
+
+msgid "Download & Burn .pcap"
+msgstr "下载并销毁 .pcap"
+
+msgid "Router Local Micro-Capture"
+msgstr "路由器内存微抓包"
+
+msgid "Install tcpdump-mini if you want in-browser .pcap export, or connect Wireshark directly via SSH below (zero extra packages needed if tcpdump is on host)."
+msgstr "如需在网页端直接导出 .pcap 文件可按需安装 tcpdump-mini，或直接使用下方 Wireshark 原生 SSH 远程抓包。"
+
+msgid "Controlled LAN Packet Capture (Wireshark SSHDump / Micro-PCAP)"
+msgstr "受控局域网抓包排障（Wireshark SSH 远程抓包 / 内存微抓包）"
+
+msgid "SSH Auth Protected · Anti-Loop"
+msgstr "复用 SSH 鉴权 · 自动防回环"
+
+msgid "Filter LAN Device IP"
+msgstr "按局域网设备 IP 过滤"
+
+msgid "Apply Filter"
+msgstr "更新过滤条件"
+
+msgid "Copy Command"
+msgstr "复制抓包命令"
+
+msgid "Auto Fallback / Follow Default"
+msgstr "自动回退 / 跟随默认节点"
+
+msgid "Dangling Node References Detected"
+msgstr "检测到悬空节点引用"
+
+msgid "Rules or policy groups point to deleted node IDs"
+msgstr "以下分流规则或策略组指向了已删除的节点 ID"
+
+msgid "Repair All References"
+msgstr "一键修复全部悬空引用"
+
+msgid "Repaired dangling node references"
+msgstr "已修复悬空节点引用数"
+
+msgid "Protocol or subscription disables UDP relay (udp-relay=false / HTTP-only); configure fallback in Forwarding Settings"
+msgstr "该节点协议或订阅显式禁用了 UDP 转发（纯 HTTP 或 udp-relay=false）；可在「透明转发」中配置无 UDP 兜底行为"
+
+msgid "Remote Rule-Set Cache"
+msgstr "远程规则集本地缓存"
+
+msgid "Refresh Status"
+msgstr "刷新状态"
+
+msgid "Checking custom external rule-set caches..."
+msgstr "正在检查远程规则集缓存..."
+
+msgid "Failed to inspect external rule-set caches."
+msgstr "读取远程规则集缓存失败。"
+
+msgid "Clean Orphan Caches"
+msgstr "清理未使用的旧缓存"
+
+msgid "No external custom rule-set URLs referenced in Simple Shunt rules. Built-in SRS rule-sets are verified automatically."
+msgstr "当前分流规则未填写远程规则集地址（内置规则集会自动校验，无需管理）。"
+
+msgid "Corrupt / Unverified"
+msgstr "文件损坏"
+
+msgid "Not Cached"
+msgstr "尚未缓存"
+
+msgid "External rule-set verified & updated"
+msgstr "远程规则集已更新"
+
+msgid "Upstream rule-set invalid or unreachable; previous valid cache kept safe."
+msgstr "远程规则集下载失败或格式无效，已保留上一份有效缓存。"
+
+msgid "Cleaned unreferenced rule-set caches"
+msgstr "已清理未使用的旧缓存"
+
+msgid "2-Stage Funnel Check: Batch RealPing first, then 32KB silent stall check on top fastest survivors"
+msgstr "两阶段漏斗联检：先批量测量真延迟，再对最快存活节点执行 32KB 假通断流检测"
+
+msgid "ALPN"
+msgstr "ALPN"
+
+msgid "Auto-Select Policy Groups"
+msgstr "自动择优策略组"
+
+msgid "BASE64"
+msgstr "BASE64"
+
+msgid "BBR"
+msgstr "BBR"
+
+msgid "CUBIC"
+msgstr "CUBIC"
+
+msgid "Captcha (/sorry/)"
+msgstr "人机验证 (/sorry/)"
+
+msgid "Channel is temporarily muted (skipped during routing). Click to unmute immediately."
+msgstr "该分流通道已临时静音（路由匹配时自动跳过），点击立即恢复生效。"
+
+msgid "Channel temporarily muted"
+msgstr "分流通道已临时静音"
+
+msgid "Channel unmuted & restored"
+msgstr "分流通道已取消静音并恢复生效"
+
+msgid "Clean Endpoint & Anti-DPI Helper"
+msgstr "优选洁净端点与抗 DPI 混淆助手"
+
+msgid "Clean Exit"
+msgstr "洁净出口"
+
+msgid "Closed"
+msgstr "已关闭"
+
+msgid "Cloudflare WARP Clean Exit (Zero-Config Anti-Redirect)"
+msgstr "Cloudflare WARP 洁净落地出口（免配置防送中）"
+
+msgid "Compound Check"
+msgstr "复合联检"
+
+msgid "Compound Check Complete"
+msgstr "两阶段复合联检完成"
+
+msgid "Configured in Advanced"
+msgstr "已在高级选项配置"
+
+msgid "Copied"
+msgstr "已复制"
+
+msgid "Default (Direct Node Exit)"
+msgstr "默认（节点原生直接出口）"
+
+msgid "Device Tree"
+msgstr "设备树折叠"
+
+msgid "Disable Global WARP Clean Exit"
+msgstr "关闭全局 WARP 洁净落地出口"
+
+msgid "Disabled Global WARP Clean Exit"
+msgstr "已关闭全局 WARP 洁净落地出口"
+
+msgid "Disabled channel WARP Clean Exit"
+msgstr "已关闭通道 WARP 洁净落地出口"
+
+msgid "ECH"
+msgstr "ECH"
+
+msgid "Enabled Global WARP Clean Exit"
+msgstr "已开启全局 WARP 洁净落地出口"
+
+msgid "Enabled Global WARP Clean Exit; reloading core..."
+msgstr "已开启全局 WARP 洁净落地出口，正在平滑重载核心..."
+
+msgid "Enabled channel WARP Clean Exit"
+msgstr "已开启通道 WARP 洁净落地出口"
+
+msgid "Fallback groups do not support manual runtime pin; switch Group Strategy to URLTest."
+msgstr "主备故障转移（Fallback）组不支持手动锁定成员；如需运行时临时锁定，请将策略组模式切换为 URLTest。"
+
+msgid "Focus"
+msgstr "聚焦此设备"
+
+msgid "Fold connections into a 2-level LAN Device tree with aggregated bandwidth and expandable targets"
+msgstr "按局域网设备折叠为两级连接树，汇总各设备实时网速、总流量与连接明细"
+
+msgid "Generate Anti-DPI Amnezia Params"
+msgstr "一键生成抗 DPI Amnezia 参数"
+
+msgid "Generated anti-DPI AmneziaWG obfuscation parameters"
+msgstr "已生成抗 DPI 识别的 AmneziaWG 垃圾包混淆参数"
+
+msgid "Group Exit Protection"
+msgstr "全组落地出口保护"
+
+msgid "Group Landing"
+msgstr "全组落地链"
+
+msgid "Group Preproxy"
+msgstr "全组前置链"
+
+msgid "Handshake succeeded, but 32KB payload transfer stalled"
+msgstr "握手成功但 32KB 载荷传输卡死（假通断流）"
+
+msgid "Health & Unlock"
+msgstr "健康与解锁"
+
+msgid "ID"
+msgstr "ID"
+
+msgid "Inspect / Pin"
+msgstr "检视 / 锁定"
+
+msgid "Inspect ephemeral short-lived HTTP/API/DNS connections that closed within the last 20 seconds"
+msgstr "查看最近 20 秒内一闪而过的短连接（HTTP/API/DNS），仍可一键诊断或定钉规则"
+
+msgid "Inspect member health or 0ms Clash API Pin / Release"
+msgstr "检视策略组成员健康状态，或通过 Clash API 零断流锁定 / 恢复自动择优"
+
+msgid "Invalid \"server_port\": must be an integer between 1 and 65535 (not a string)."
+msgstr "无效的 \"server_port\"：必须是 1 至 65535 之间的整数（不能写成字符串）。"
+
+msgid "Invalid policy group ID."
+msgstr "无效的策略组 ID。"
+
+msgid "Leave blank to dial original server address"
+msgstr "留空则直连原节点地址"
+
+msgid "MTU"
+msgstr "MTU"
+
+msgid "Muted"
+msgstr "已静音"
+
+msgid "No Captcha"
+msgstr "无验证码"
+
+msgid "No direct WARP endpoints reachable on WAN; use WARP Clean Exit via an upstream proxy instead."
+msgstr "当前物理宽带无法直连 WARP 端点；建议改用“套在代理节点内部”的 WARP 洁净落地出口。"
+
+msgid "No members matched."
+msgstr "暂无匹配的成员节点。"
+
+msgid "No node changes in last sync"
+msgstr "最近一次同步无节点增删变更"
+
+msgid "No valid nodes selected."
+msgstr "未选择有效的普通节点。"
+
+msgid "Off"
+msgstr "关"
+
+msgid "On"
+msgstr "开"
+
+msgid "Optional CDN optimized IP or transit relay host; preserves TLS SNI & WS Host"
+msgstr "可选填 CDN 优选 IP 或中转入口地址；自动保留原节点 TLS SNI 与 WS/HTTP Host"
+
+msgid "Optional clean CDN IP or transit domain to dial instead of the server address above. Original TLS SNI and WebSocket/HTTP Host headers are preserved automatically, firewall anti-loop bypass is synced, and subscription refreshes never overwrite it."
+msgstr "可选填用于实际拨号的优选 CDN IP 或中转域名（替代上方原服务器地址）。系统会自动保留原节点的 TLS SNI 与 WebSocket/HTTP Host 伪装头、同步防火墙防回环白名单，且订阅刷新绝不覆盖此设置。"
+
+msgid "Optional compact region rule: e.g. 'HK,JP,SG' keeps only those regions, while '!RU,!IN' excludes specific regions regardless of keyword mode."
+msgstr "可选简洁国家/地区过滤规则：例如填 'HK,JP,SG' 仅保留指定地区节点，填 '!RU,!IN' 则排除特定地区（独立于关键字过滤模式生效）。"
+
+msgid "Optional. Nodes matching this rule (e.g. IEPL || 专线 || HK) form Tier 1 and are always preferred while healthy; remaining matched nodes automatically form Tier 2 backup failover. Gracefully degrades to single-tier URLTest if either tier is empty."
+msgstr "可选。名称匹配此规则（如 IEPL || 专线 || HK）的节点作为第一优先梯队（只要存活始终优先选用），其余匹配节点自动作为第二备用梯队兜底；若任一梯队为空则自动无损退化为单层 URLTest。"
+
+msgid "Outbound \"tag\" conflicts with a reserved system tag; use {{tag}} or another name."
+msgstr "出站 \"tag\" 与系统保留标签冲突；请改用 \"{{tag}}\" 占位符或其他名称。"
+
+msgid "Outbound sub-field (tls / transport / multiplex / uot) must be a JSON object."
+msgstr "出站子字段（tls / transport / multiplex / uot）必须是 JSON 对象（Object）。"
+
+msgid "Override Dial Address (Keep Original SNI)"
+msgstr "覆盖实际拨号地址（保留原 SNI）"
+
+msgid "Physical WAN link flapped during probe; skipped marking nodes Stalled to prevent false positives."
+msgstr "检测期间物理 WAN 口发生闪断波动，已自动跳过假通标记以防误判。"
+
+msgid "Pin"
+msgstr "锁定"
+
+msgid "Pinned"
+msgstr "已锁定"
+
+msgid "Pinned member via Clash API (0ms zero-drop)"
+msgstr "已通过 Clash API 零断流锁定指定成员节点"
+
+msgid "Primary Priority Tier Keywords (Failover Tiers)"
+msgstr "第一优先梯队关键字（主备分级择优）"
+
+msgid "Probe Clean WARP Endpoints"
+msgstr "探测优选洁净 WARP 端点"
+
+msgid "Probing 12 curated official endpoints (rate-limited <=3 concurrency)..."
+msgstr "正在探测 12 组官方优选网段端点（限速 <=3 并发保护路由器 NAT 表）..."
+
+msgid "QUIC"
+msgstr "QUIC"
+
+msgid "QUIC Anti-Censorship Reject (UDP 443 -> HTTPS TCP Fallback)"
+msgstr "QUIC 防阻断拦截（拒绝 UDP 443 → 浏览器自动回退 HTTPS TCP 443）"
+
+msgid "QUIC TLS ALPN"
+msgstr "QUIC TLS ALPN"
+
+msgid "REALITY"
+msgstr "REALITY"
+
+msgid "Recently Closed"
+msgstr "刚关闭短连接"
+
+msgid "Region filter must use 2-letter ISO codes separated by commas (e.g. HK,JP,!RU)."
+msgstr "地区过滤必须使用英文逗号分隔的 2 位国家/地区代码（例如 HK,JP,!RU）。"
+
+msgid "Reject -> Force TCP/TLS"
+msgstr "拒绝 UDP → 强制回退 TCP/TLS"
+
+msgid "Reject UDP 443 (Browser Auto-Fallbacks to TCP 443)"
+msgstr "拦截 UDP 443（浏览器自动无感切换至 TCP 443）"
+
+msgid "Release"
+msgstr "恢复自动"
+
+msgid "Removed"
+msgstr "移除"
+
+msgid "Requires Sing-Box Extended with WireGuard/WARP support."
+msgstr "需要包含 WireGuard/WARP 组件的 Sing-Box Extended 核心支持。"
+
+msgid "Restored automatic URLTest selection"
+msgstr "已解除手动锁定，恢复 URLTest 自动择优"
+
+msgid "STRING"
+msgstr "STRING"
+
+msgid "Selected member is not loaded in this group."
+msgstr "所选成员节点当前未加载至该策略组中。"
+
+msgid "Service or Clash API is not running; start KWall first."
+msgstr "KWall 服务或 Clash API 当前未运行，请先启动服务。"
+
+msgid "Shunt rule not found."
+msgstr "未找到对应的分流规则。"
+
+msgid "Skip compiling this channel during troubleshooting without losing its selected outbound or custom rules."
+msgstr "排障时临时跳过编译该分流通道，无损保留其已绑定的出站节点与自定义规则。"
+
+msgid "Smart Clean Rules"
+msgstr "智能清洗规则"
+
+msgid "Stage 1 finished: no reachable nodes to run 32KB stall check."
+msgstr "第一阶段测速结束：未发现可达存活节点，无需继续执行 32KB 假通检测。"
+
+msgid "Stalled"
+msgstr "假通断流"
+
+msgid "Standard proxy outbound requires non-empty \"server\" and integer \"server_port\"."
+msgstr "常规代理出站必须包含非空字符串 \"server\" 与整数端口 \"server_port\"。"
+
+msgid "Structured Country / Region Filter"
+msgstr "结构化国家 / 地区过滤"
+
+msgid "Structured Region Filter (ISO Codes)"
+msgstr "结构化国家/地区过滤（ISO 代码）"
+
+msgid "Supports pasting Clash rules (DOMAIN-SUFFIX / IP-CIDR), /etc/hosts lines, or full URLs"
+msgstr "支持直接粘贴 Clash 规则（DOMAIN-SUFFIX / IP-CIDR）、hosts 行或完整网址并一键清洗"
+
+msgid "TLS"
+msgstr "TLS"
+
+msgid "Target is not an Auto-Select (_urltest) group."
+msgstr "目标节点不是自动选择（_urltest）策略组。"
+
+msgid "Temporarily Mute"
+msgstr "临时静音跳过"
+
+msgid "Temporarily Mute Channel (Keep Config Intact)"
+msgstr "临时静音此通道（保留节点与规则配置）"
+
+msgid "Temporarily skip this channel without losing its target node or rule sets"
+msgstr "临时跳过该分流通道而不丢失其出站节点与规则集设置"
+
+msgid "Tunnel this channel's traffic through a zero-config free Cloudflare WARP exit inside your selected proxy node to prevent Google CN-redirect ('送中'), Captchas, and ChatGPT datacenter IP blocks."
+msgstr "在该通道所选代理隧道内部自动套一层免配置免费 Cloudflare WARP 洁净出口，彻底解决 Google 送中、频繁跳人机验证与 AI 机房 IP 封禁。"
+
+msgid "WARP Clean Exit"
+msgstr "WARP 洁净出口"
+
+msgid "WARP Exit Active"
+msgstr "WARP 洁净出口已生效"
+
+msgid "Wrap outbound proxy traffic with a zero-config Cloudflare WARP clean exit to cure Google region redirects & IP captchas"
+msgstr "为代理出站套一层免配置 Cloudflare WARP 洁净落地出口，治愈 Google 送中与频繁验证码"
+
+msgid "Wrap this channel outbound in a zero-config Cloudflare WARP landing tunnel (requires Sing-Box Extended)"
+msgstr "为该分流通道套一层免配置 Cloudflare WARP 洁净落地隧道（需 Sing-Box Extended）"
+
+msgid "Wrap with Cloudflare WARP Clean Exit"
+msgstr "套用 Cloudflare WARP 洁净落地出口"
+
+msgid "Wrap with Free Cloudflare WARP Clean Exit (1-Click Fix)"
+msgstr "一键套用免费 Cloudflare WARP 洁净出口（立即修复送中/验证码）"
+
+msgid "Wrapped with Cloudflare WARP Clean Exit. Click to toggle off."
+msgstr "当前通道已启用 Cloudflare WARP 洁净落地出口，点击可一键关闭。"
+
+msgid "cleaned"
+msgstr "条已规范化"
+
+msgid "e.g. HK,JP,SG,US or !RU,!IN"
+msgstr "例如 HK,JP,SG,US 或 !RU,!IN"
+
+msgid "skipped"
+msgstr "条无效已跳过"

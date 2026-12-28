@@ -7,9 +7,9 @@
 
 var FEED_SETUP = 'wget -qO- https://down.dllkids.xyz/openwrt-feed/openwrt-feed-setup.sh | sh';
 
-function readInfo() {
+function readInfo(refresh) {
 	return fs
-		.exec('/usr/share/usque/pkg-info.sh')
+		.exec('/usr/share/usque/pkg-info.sh', refresh ? ['refresh'] : [])
 		.then(shared.readJSON)
 		.catch(function () {
 			return { unavailable: true, packages: [] };
@@ -36,11 +36,55 @@ return view.extend({
 		self.info = data[1];
 		self.job = data[2];
 		self.busy = false;
+		self.checking = false;
 
 		self.table = E('div', { class: 'usque-pkg-table' });
 		self.jobBox = E('pre', { class: 'usque-log' });
 		self.jobState = E('p', { class: 'usque-hint' });
 		self.feedHint = E('div', { class: 'usque-note' });
+
+		function isUpgradable(pkg) {
+			if (typeof pkg.upgradable === 'boolean') return pkg.upgradable;
+			return !!(pkg.installed && pkg.latest && pkg.installed !== pkg.latest);
+		}
+
+		function updatable(info) {
+			return (info.packages || []).filter(isUpgradable);
+		}
+
+		self.checkButton = E(
+			'button',
+			{
+				class: 'usque-button',
+				click: function () {
+					var button = this;
+					if (self.checking || self.busy || self.job.running) return Promise.resolve();
+					self.checking = true;
+					button.classList.add('is-busy');
+					paintButtons();
+					return readInfo(true)
+						.then(function (info) {
+							self.info = info;
+							paintInfo();
+							if (info.unavailable || info.refresh_failed) {
+								shared.notify(_('Could not refresh package lists.'), true);
+							} else if (updatable(info).length > 0) {
+								shared.notify(_('Updates are available.'));
+							} else if ((info.packages || []).some(function (pkg) { return !!pkg.latest; })) {
+								shared.notify(_('Packages are up to date.'));
+							} else {
+								shared.notify(_('Package lists refreshed. No release found in the configured source.'));
+							}
+						})
+						.finally(function () {
+							self.checking = false;
+							button.classList.remove('is-busy');
+							paintButtons();
+						});
+				}
+			},
+			_('Check for updates')
+		);
 
 		self.upgradeButton = E(
 			'button',
@@ -48,9 +92,10 @@ return view.extend({
 				class: 'usque-button usque-button-primary',
 				click: function () {
 					var button = this;
-					if (self.busy) return Promise.resolve();
+					if (self.busy || self.checking) return Promise.resolve();
 					self.busy = true;
 					button.classList.add('is-busy');
+					paintButtons();
 					return fs
 						.exec('/usr/share/usque/pkg-update.sh', ['start'])
 						.then(function (result) {
@@ -68,16 +113,17 @@ return view.extend({
 						.finally(function () {
 							self.busy = false;
 							button.classList.remove('is-busy');
+							paintButtons();
 						});
 				}
 			},
 			_('Upgrade now')
 		);
 
-		function updatable(info) {
-			return (info.packages || []).filter(function (pkg) {
-				return pkg.installed && pkg.latest && pkg.installed !== pkg.latest;
-			});
+		function paintButtons() {
+			var info = self.info || {};
+			self.checkButton.disabled = !info.feed || self.job.running || self.checking || self.busy;
+			self.upgradeButton.disabled = !info.feed || updatable(info).length === 0 || self.job.running || self.checking || self.busy;
 		}
 
 		function paintInfo() {
@@ -85,6 +131,7 @@ return view.extend({
 			self.table.innerHTML = '';
 			if (info.unavailable) {
 				self.table.appendChild(E('p', { class: 'usque-hint' }, _('Could not read package versions.')));
+				paintButtons();
 				return;
 			}
 			self.table.appendChild(
@@ -104,9 +151,9 @@ return view.extend({
 								? _('Not installed')
 								: !pkg.latest
 									? _('Not in repository')
-									: pkg.installed === pkg.latest
-										? _('Up to date')
-										: _('Update available');
+									: isUpgradable(pkg)
+										? _('Update available')
+										: _('Up to date');
 							return E('tr', {}, [
 								E('td', {}, [E('strong', {}, pkg.name), E('span', { class: 'usque-hint' }, ' · ' + state)]),
 								E('td', {}, pkg.installed || '-'),
@@ -116,7 +163,7 @@ return view.extend({
 					)
 				])
 			);
-			self.upgradeButton.disabled = !info.feed || updatable(info).length === 0 || self.job.running;
+			paintButtons();
 
 			self.feedHint.innerHTML = '';
 			if (!info.feed) {
@@ -158,7 +205,8 @@ return view.extend({
 			return readJob().then(function (job) {
 				self.job = job;
 				paintJob();
-				if (!job.running) return readInfo().then(function (info) {
+				paintButtons();
+				if (!job.running && !self.checking) return readInfo().then(function (info) {
 					self.info = info;
 					paintInfo();
 				});
@@ -169,7 +217,7 @@ return view.extend({
 			E('section', { class: 'usque-card' }, [
 				self.table,
 				self.feedHint,
-				E('div', { class: 'usque-card-foot' }, [self.upgradeButton])
+				E('div', { class: 'usque-card-foot' }, [self.checkButton, self.upgradeButton])
 			]),
 			E('section', { class: 'usque-card' }, [self.jobState, self.jobBox])
 		]);

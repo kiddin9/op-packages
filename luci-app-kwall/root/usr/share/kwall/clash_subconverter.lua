@@ -477,6 +477,7 @@ local function encode_vmess(node)
 		extra = o.transport.extra,
 		detour = node["dialer-proxy"],
 		iface = node["interface-name"],
+		no_udp = (node.udp == false) and "1" or nil,
 	}
 
 	if o.transport.type == "grpc" then
@@ -1004,6 +1005,18 @@ local function encode_node(node)
 		end
 		if type(ifc) == "string" and ifc ~= "" then
 			extra_q[#extra_q + 1] = "iface=" .. urlencode(ifc)
+		end
+		if node.udp == false then
+			extra_q[#extra_q + 1] = "no_udp=1"
+		end
+		if node.udp == false then
+			extra_q[#extra_q + 1] = "no_udp=1"
+		end
+		if node.udp == false then
+			extra_q[#extra_q + 1] = "no_udp=1"
+		end
+		if node.udp == false then
+			extra_q[#extra_q + 1] = "no_udp=1"
 		end
 		if #extra_q > 0 then
 			local pre, frag = res:match("^(.-)#(.*)$")
@@ -1949,6 +1962,8 @@ function unwrap_import_url(raw_input)
 		or lower:match("^mihomo://(.*)$")
 		or lower:match("^sing%-box://(.*)$")
 		or lower:match("^hiddify://(.*)$")
+		or lower:match("^surfboard://(.*)$")
+		or lower:match("^surge3?://(.*)$")
 		or lower:match("^stash://(.*)$")
 		or lower:match("^v2rayng://(.*)$")
 		or lower:match("^v2rayn://(.*)$")
@@ -2100,6 +2115,638 @@ local function classify_json_config_table(j_tbl)
 	return nil
 end
 
+
+-- [[ r53 Top 1A: Quote-Aware Surge / Surfboard .conf & [Proxy] Line Parser (Zero Nested-URL SSRF) ]]
+
+local _SURGE_KNOWN_PROTOCOLS = {
+	direct = true, reject = true, ["reject-tinygif"] = true,
+	http = true, https = true, ["h2-connect"] = true,
+	socks5 = true, ["socks5-tls"] = true,
+	ss = true, shadowsocks = true, custom = true,
+	vmess = true, vless = true, trojan = true,
+	hysteria2 = true, ["tuic-v5"] = true, tuic = true,
+	anytls = true, snell = true, wireguard = true,
+}
+
+local function _surge_unquote(s)
+	s = api.trim(tostring(s or ""))
+	local len = #s
+	if len >= 2 then
+		local q = s:sub(1, 1)
+		if (q == '"' or q == "'") and s:sub(len, len) == q then
+			local inner = s:sub(2, len - 1)
+			if q == '"' then
+				inner = inner:gsub('\\"', '"'):gsub('\\\\', '\\')
+			end
+			return inner
+		end
+	end
+	return s
+end
+
+-- Strip inline `#`, `;`, or `//` comments outside quotes (without breaking `https://` URLs!)
+local function _strip_surge_inline_comment(line)
+	local s = tostring(line or "")
+	local len = #s
+	local in_q = nil
+	local i = 1
+	while i <= len do
+		local ch = s:sub(i, i)
+		if in_q then
+			if ch == "\\" and i < len then
+				i = i + 2
+			else
+				if ch == in_q then in_q = nil end
+				i = i + 1
+			end
+		else
+			if ch == '"' or ch == "'" then
+				in_q = ch
+				i = i + 1
+			elseif ch == "#" or ch == ";" then
+				return api.trim(s:sub(1, i - 1))
+			elseif ch == "/" and s:sub(i + 1, i + 1) == "/" then
+				local prev = (i > 1) and s:sub(i - 1, i - 1) or ""
+				if prev ~= ":" then
+					return api.trim(s:sub(1, i - 1))
+				end
+				i = i + 2
+			else
+				i = i + 1
+			end
+		end
+	end
+	return api.trim(s)
+end
+
+-- Split `Name = rhs` respecting quoted proxy names containing `=` or `,`
+local function _split_surge_assignment(line)
+	local s = _strip_surge_inline_comment(line)
+	if s == "" then return nil, nil end
+	local len = #s
+	local in_q = nil
+	local i = 1
+	while i <= len do
+		local ch = s:sub(i, i)
+		if in_q then
+			if ch == "\\" and i < len then
+				i = i + 2
+			else
+				if ch == in_q then in_q = nil end
+				i = i + 1
+			end
+		else
+			if ch == '"' or ch == "'" then
+				in_q = ch
+				i = i + 1
+			elseif ch == "=" then
+				local lhs = _surge_unquote(s:sub(1, i - 1))
+				local rhs = api.trim(s:sub(i + 1))
+				if lhs ~= "" and rhs ~= "" then
+					return lhs, rhs
+				end
+				return nil, nil
+			else
+				i = i + 1
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- Split comma-separated tokens respecting quotes and parenthesized `peer = (...)` groups
+local function _split_surge_csv_tokens(rhs)
+	local tokens = {}
+	local s = tostring(rhs or "")
+	local len = #s
+	local in_q = nil
+	local paren_depth = 0
+	local buf = {}
+	local i = 1
+	while i <= len do
+		local ch = s:sub(i, i)
+		if in_q then
+			if ch == "\\" and i < len then
+				buf[#buf + 1] = ch
+				buf[#buf + 1] = s:sub(i + 1, i + 1)
+				i = i + 2
+			else
+				buf[#buf + 1] = ch
+				if ch == in_q then in_q = nil end
+				i = i + 1
+			end
+		else
+			if ch == '"' or ch == "'" then
+				in_q = ch
+				buf[#buf + 1] = ch
+				i = i + 1
+			elseif ch == "(" then
+				paren_depth = paren_depth + 1
+				buf[#buf + 1] = ch
+				i = i + 1
+			elseif ch == ")" then
+				if paren_depth > 0 then paren_depth = paren_depth - 1 end
+				buf[#buf + 1] = ch
+				i = i + 1
+			elseif ch == "," and paren_depth == 0 then
+				tokens[#tokens + 1] = api.trim(table.concat(buf))
+				buf = {}
+				i = i + 1
+			else
+				buf[#buf + 1] = ch
+				i = i + 1
+			end
+		end
+	end
+	local tail = api.trim(table.concat(buf))
+	if tail ~= "" then tokens[#tokens + 1] = tail end
+	return tokens
+end
+
+local function _parse_surge_kv_token(tok)
+	local k, v = _split_surge_assignment(tok)
+	if k and v then
+		return k:lower(), _surge_unquote(v)
+	end
+	return nil, _surge_unquote(tok)
+end
+
+local function _to_bool(v, def)
+	if v == nil then return def end
+	local s = tostring(v):lower()
+	if s == "true" or s == "1" or s == "yes" or s == "on" then return true end
+	if s == "false" or s == "0" or s == "no" or s == "off" then return false end
+	return def
+end
+
+local function _parse_ws_headers_str(raw_hdrs)
+	if type(raw_hdrs) ~= "string" or raw_hdrs == "" then return nil, nil end
+	local hdrs = {}
+	local host_val = nil
+	-- Surfboard uses `Key:Val|Key2:Val2` (or `;` in h2-connect)
+	local sep = raw_hdrs:find("|", 1, true) and "|" or ";"
+	for part in raw_hdrs:gmatch("[^" .. sep .. "]+") do
+		local hk, hv = part:match("^%s*([^:]+)%s*:%s*(.-)%s*$")
+		if hk and hv and hk ~= "" then
+			hdrs[hk] = hv
+			if hk:lower() == "host" and hv ~= "" then
+				host_val = hv
+			end
+		end
+	end
+	return next(hdrs) and hdrs or nil, host_val
+end
+
+function detect_surge_surfboard_format(raw)
+	if type(raw) ~= "string" or raw == "" then return false end
+	local sample = raw:sub(1, 32768):gsub("^\239\187\191", "")
+	if sample:find("^%s*#!MANAGED%-CONFIG%s") then
+		return true
+	end
+	for line in sample:gmatch("[^\r\n]+") do
+		local t = api.trim(line)
+		if t ~= "" then
+			local sec = t:match("^%[([%w%s%-_]+)%]$")
+			if sec then
+				local sl = sec:lower()
+				if sl == "proxy" or sl == "general" or sl == "proxy group" or sl == "panel" or sl:find("^wireguard%s+") then
+					return true
+				end
+			else
+				local c1 = t:sub(1, 1)
+				if c1 ~= "#" and c1 ~= ";" and t:sub(1, 2) ~= "//" and not t:find("://", 1, true) then
+					local lhs, rhs = _split_surge_assignment(t)
+					if lhs and rhs then
+						local toks = _split_surge_csv_tokens(rhs)
+						local p0 = toks[1] and _surge_unquote(toks[1]):lower() or ""
+						if _SURGE_KNOWN_PROTOCOLS[p0] and p0 ~= "direct" and p0 ~= "reject" and p0 ~= "reject-tinygif" then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function _parse_surge_proxy_line(name, rhs, wg_sections, push_skip)
+	local toks = _split_surge_csv_tokens(rhs)
+	if #toks == 0 then return nil, false end
+	local proto = _surge_unquote(toks[1]):lower()
+	if not _SURGE_KNOWN_PROTOCOLS[proto] then
+		if push_skip then push_skip(name, "不支持的 Surge 协议 (" .. tostring(proto) .. ")") end
+		return nil, false
+	end
+	if proto == "direct" or proto == "reject" or proto == "reject-tinygif" then
+		return nil, true
+	end
+
+	local pos_args = {}
+	local kv = {}
+	for i = 2, #toks do
+		local k, v = _parse_surge_kv_token(toks[i])
+		if k then
+			kv[k] = v
+		else
+			pos_args[#pos_args + 1] = v
+		end
+	end
+
+	if proto == "wireguard" then
+		local sec_name = kv["section-name"] or ""
+		local wg = (sec_name ~= "" and wg_sections) and (wg_sections[sec_name] or wg_sections[sec_name:lower()]) or nil
+		if not wg or not wg.server or not wg.port or not wg.private_key or not wg.public_key then
+			if push_skip then push_skip(name, "缺少关联的 [WireGuard " .. tostring(sec_name) .. "] 配置段或密钥不完整") end
+			return nil, false
+		end
+		return {
+			type = "wireguard",
+			name = name,
+			server = wg.server,
+			port = tonumber(wg.port) or wg.port,
+			["private-key"] = wg.private_key,
+			["public-key"] = wg.public_key,
+			["pre-shared-key"] = wg.preshared_key,
+			ip = wg.self_ip,
+			ipv6 = wg.self_ip_v6,
+			mtu = tonumber(wg.mtu) or 1280,
+			["persistent-keepalive"] = tonumber(wg.keepalive),
+			udp = true,
+		}, false
+	end
+
+	local server = pos_args[1] or kv.server
+	local port = tonumber(pos_args[2] or kv.port) or (pos_args[2] or kv.port)
+	if not server or server == "" or not port or tostring(port) == "" then
+		if push_skip then push_skip(name, "节点缺少服务器地址或端口") end
+		return nil, false
+	end
+
+	local node = {
+		name = name,
+		server = server,
+		port = port,
+	}
+
+	-- Common TLS & transport fields
+	local sni_raw = kv.sni or kv.servername
+	if sni_raw and sni_raw:lower() == "off" then
+		node["disable-sni"] = true
+	elseif sni_raw and sni_raw ~= "" then
+		node.sni = sni_raw
+		node.servername = sni_raw
+	end
+	if kv["skip-cert-verify"] ~= nil then
+		node["skip-cert-verify"] = _to_bool(kv["skip-cert-verify"], false)
+	end
+	if kv["server-cert-fingerprint-sha256"] and kv["server-cert-fingerprint-sha256"] ~= "" then
+		node.fingerprint = kv["server-cert-fingerprint-sha256"]:gsub("%s+", "")
+	end
+	if kv["server-cert-verify-name"] and kv["server-cert-verify-name"] ~= "" then
+		node["name-cert-verify"] = kv["server-cert-verify-name"]
+	end
+	if kv.alpn and kv.alpn ~= "" then
+		local alpn_list = {}
+		for a in kv.alpn:gmatch("[^,%s]+") do alpn_list[#alpn_list + 1] = a end
+		if #alpn_list > 0 then node.alpn = alpn_list end
+	end
+	if kv.tfo ~= nil then
+		node.tfo = _to_bool(kv.tfo, false)
+	end
+	if kv["underlying-proxy"] and kv["underlying-proxy"] ~= "" then
+		local up = kv["underlying-proxy"]
+		if up:upper() ~= "DIRECT" and up:upper() ~= "REJECT" then
+			node["dialer-proxy"] = up
+		end
+	end
+
+	-- Explicit UDP capability tracking (Top 5)
+	if kv["udp-relay"] ~= nil then
+		node.udp = _to_bool(kv["udp-relay"], true)
+	end
+
+	local function apply_ws_grpc_transport()
+		if _to_bool(kv.ws, false) then
+			local hdrs, host_h = _parse_ws_headers_str(kv["ws-headers"])
+			local is_hu = _to_bool(kv["ws-http-upgrade"], false)
+			node.network = is_hu and "httpupgrade" or "ws"
+			node["ws-opts"] = {
+				path = (kv["ws-path"] and kv["ws-path"] ~= "") and kv["ws-path"] or "/",
+				headers = hdrs,
+				host = host_h,
+				["v2ray-http-upgrade"] = is_hu or nil,
+			}
+			if node.tls and not node.sni and host_h and host_h ~= "" then
+				node.sni = host_h
+				node.servername = host_h
+			end
+		elseif _to_bool(kv.grpc, false) then
+			node.network = "grpc"
+			node["grpc-opts"] = {
+				["grpc-service-name"] = kv["grpc-service-name"] or "",
+				["grpc-mode"] = kv["grpc-mode"],
+			}
+		end
+	end
+
+	if proto == "ss" or proto == "shadowsocks" or proto == "custom" then
+		node.type = "ss"
+		node.cipher = kv["encrypt-method"] or pos_args[3]
+		node.password = kv.password or pos_args[4]
+		if not node.cipher or not node.password then
+			if push_skip then push_skip(name, "Shadowsocks 缺少加密方式或密码") end
+			return nil, false
+		end
+		if kv.obfs and (kv.obfs:lower() == "http" or kv.obfs:lower() == "tls") then
+			node.plugin = "obfs"
+			node["plugin-opts"] = {
+				mode = kv.obfs:lower(),
+				host = kv["obfs-host"] or "cloudfront.net",
+				path = kv["obfs-uri"],
+			}
+		end
+	elseif proto == "vmess" then
+		node.type = "vmess"
+		node.uuid = kv.username or kv.uuid or pos_args[3]
+		if not node.uuid or node.uuid == "" then
+			if push_skip then push_skip(name, "VMess 缺少 UUID") end
+			return nil, false
+		end
+		node.alterId = _to_bool(kv["vmess-aead"], true) and 0 or (tonumber(kv["alter-id"]) or 0)
+		node.cipher = kv["encrypt-method"] or "auto"
+		node.tls = _to_bool(kv.tls, false)
+		apply_ws_grpc_transport()
+	elseif proto == "vless" then
+		node.type = "vless"
+		node.uuid = kv.username or kv.uuid or pos_args[3]
+		if not node.uuid or node.uuid == "" then
+			if push_skip then push_skip(name, "VLESS 缺少 UUID") end
+			return nil, false
+		end
+		if kv["reality-public-key"] and kv["reality-public-key"] ~= "" then
+			node.tls = true
+			node["reality-opts"] = {
+				["public-key"] = kv["reality-public-key"],
+				["short-id"] = kv["reality-short-id"] or "",
+			}
+			node["client-fingerprint"] = kv["client-fingerprint"] or "chrome"
+		else
+			node.tls = _to_bool(kv.tls, false)
+		end
+		if kv.flow and kv.flow ~= "" then node.flow = kv.flow end
+		if kv.encryption and kv.encryption ~= "" and kv.encryption ~= "none" then
+			node.encryption = kv.encryption
+		end
+		apply_ws_grpc_transport()
+	elseif proto == "trojan" then
+		node.type = "trojan"
+		node.password = kv.password or pos_args[3]
+		if not node.password or node.password == "" then
+			if push_skip then push_skip(name, "Trojan 缺少密码") end
+			return nil, false
+		end
+		node.tls = true
+		apply_ws_grpc_transport()
+	elseif proto == "hysteria2" then
+		node.type = "hysteria2"
+		node.password = kv.password or pos_args[3]
+		if not node.password or node.password == "" then
+			if push_skip then push_skip(name, "Hysteria2 缺少密码") end
+			return nil, false
+		end
+		node.tls = true
+		if kv["download-bandwidth"] then node.down = kv["download-bandwidth"] end
+		if kv["upload-bandwidth"] then node.up = kv["upload-bandwidth"] end
+		if kv["port-hopping"] and kv["port-hopping"] ~= "" then
+			node.ports = kv["port-hopping"]:gsub(";", ","):gsub("%s+", "")
+		end
+		if kv["port-hopping-interval"] and tonumber(kv["port-hopping-interval"]) then
+			node["hop-interval"] = tonumber(kv["port-hopping-interval"])
+		end
+		local obfs_pw = kv["gecko-password"] or kv["salamander-password"]
+		if obfs_pw and obfs_pw ~= "" then
+			node.obfs = "salamander"
+			node["obfs-password"] = obfs_pw
+		end
+	elseif proto == "tuic-v5" or proto == "tuic" then
+		node.type = "tuic"
+		node.uuid = kv.uuid or pos_args[3]
+		node.password = kv.password or pos_args[4]
+		if not node.uuid or node.uuid == "" then
+			if push_skip then push_skip(name, "TUIC v5 缺少 UUID") end
+			return nil, false
+		end
+		node.tls = true
+		if not node.alpn then node.alpn = { "h3" } end
+	elseif proto == "anytls" then
+		node.type = "anytls"
+		node.password = kv.password or pos_args[3]
+		if not node.password or node.password == "" then
+			if push_skip then push_skip(name, "AnyTLS 缺少密码") end
+			return nil, false
+		end
+		node.tls = true
+	elseif proto == "snell" then
+		node.type = "snell"
+		node.psk = kv.psk or pos_args[3]
+		if not node.psk or node.psk == "" then
+			if push_skip then push_skip(name, "Snell 缺少 PSK 密钥") end
+			return nil, false
+		end
+		node.version = tonumber(kv.version) or 4
+		if kv.mode and kv.mode ~= "" and kv.mode ~= "default" then
+			node.mode = kv.mode
+		end
+		if kv.obfs and kv.obfs ~= "" then
+			node["obfs-opts"] = {
+				mode = kv.obfs:lower(),
+				host = kv["obfs-host"] or "cloudfront.net",
+			}
+		end
+		if kv["udp-relay"] == nil then
+			node.udp = (node.version >= 5)
+		end
+	elseif proto == "http" or proto == "https" or proto == "h2-connect" then
+		node.type = (proto == "http") and "http" or "https"
+		node.tls = (proto ~= "http") or _to_bool(kv.tls, false)
+		node.username = kv.username or pos_args[3]
+		node.password = kv.password or pos_args[4]
+		if proto == "h2-connect" and not node.alpn then
+			node.alpn = { "h2" }
+		end
+		if proto == "http" or (proto == "https" and kv["udp-relay"] == nil) then
+			node.udp = false
+		end
+	elseif proto == "socks5" or proto == "socks5-tls" then
+		node.type = "socks5"
+		node.tls = (proto == "socks5-tls") or _to_bool(kv.tls, false)
+		node.username = kv.username or pos_args[3]
+		node.password = kv.password or pos_args[4]
+	end
+
+	return node, false
+end
+
+function parse_surge_surfboard_conf(raw, push_skip)
+	local res = {
+		proxies = {},
+		panels = {},
+		hosts = {},
+		managed_url = nil,
+		managed_interval_hours = nil,
+	}
+	if type(raw) ~= "string" or raw == "" then return res end
+	local clean_raw = raw:gsub("^\239\187\191", "")
+
+	-- Step 1: Collect [WireGuard <name>], [Panel], [Host], #!MANAGED-CONFIG, and [Proxy] raw lines
+	local wg_sections = {}
+	local raw_proxy_lines = {}
+	local cur_section = nil
+	local cur_wg = nil
+
+	for line in clean_raw:gmatch("[^\r\n]+") do
+		local trimmed = api.trim(line)
+		if trimmed ~= "" then
+			if trimmed:find("^#!MANAGED%-CONFIG%s+") then
+				local mc_rest = trimmed:gsub("^#!MANAGED%-CONFIG%s+", "")
+				local mc_u = mc_rest:match("^(https?://%S+)")
+				if mc_u then res.managed_url = mc_u end
+				local iv_sec = tonumber(mc_rest:match("interval%s*=%s*(%d+)"))
+				if iv_sec and iv_sec >= 900 then
+					local hrs = math.max(1, math.min(8760, math.floor(iv_sec / 3600 + 0.5)))
+					res.managed_interval_hours = tostring(hrs)
+				end
+			elseif trimmed:find("^#!include%s+") then
+				-- Intentionally do NOT auto-fetch nested #!include URLs on router (LAN SSRF defense)
+				if push_skip then
+					push_skip("#!include", "为防范路由器内网 SSRF 风险，已略过嵌套远程引用 URL 自动展开")
+				end
+			else
+				local sec_hdr = trimmed:match("^%[([^%]]+)%]$")
+				if sec_hdr then
+					local sec_trim = api.trim(sec_hdr)
+					local wg_name = sec_trim:match("^[Ww][Ii][Rr][Ee][Gg][Uu][Aa][Rr][Dd]%s+(.+)$")
+					if wg_name and api.trim(wg_name) ~= "" then
+						cur_section = "wireguard"
+						local wn = api.trim(wg_name)
+						cur_wg = {}
+						wg_sections[wn] = cur_wg
+						wg_sections[wn:lower()] = cur_wg
+					else
+						cur_section = sec_trim:lower()
+						cur_wg = nil
+					end
+				elseif trimmed:sub(1, 1) ~= "#" and trimmed:sub(1, 1) ~= ";" and trimmed:sub(1, 2) ~= "//" then
+					if cur_section == "wireguard" and cur_wg then
+						local k, v = _split_surge_assignment(trimmed)
+						if k and v then
+							local kl = k:lower()
+							local uv = _surge_unquote(v)
+							if kl == "private-key" then cur_wg.private_key = uv
+							elseif kl == "self-ip" then cur_wg.self_ip = uv
+							elseif kl == "self-ip-v6" then cur_wg.self_ip_v6 = uv
+							elseif kl == "mtu" then cur_wg.mtu = uv
+							elseif kl == "peer" then
+								local inner = uv:match("^%((.*)%)$") or uv
+								for _, ptok in ipairs(_split_surge_csv_tokens(inner)) do
+									local pk, pv = _parse_surge_kv_token(ptok)
+									if pk == "public-key" then cur_wg.public_key = pv
+									elseif pk == "preshared-key" then cur_wg.preshared_key = pv
+									elseif pk == "keepalive" then cur_wg.keepalive = pv
+									elseif pk == "endpoint" and pv then
+										local h, p = split_endpoint_host_port(pv, 51820)
+										cur_wg.server = h
+										cur_wg.port = p
+									end
+								end
+							end
+						end
+					elseif cur_section == "panel" then
+						local pname, prhs = _split_surge_assignment(trimmed)
+						if pname and prhs then
+							local pkv = {}
+							for _, ptok in ipairs(_split_surge_csv_tokens(prhs)) do
+								local pk, pv = _parse_surge_kv_token(ptok)
+								if pk then pkv[pk] = pv end
+							end
+							local ptitle = tostring(pkv.title or ""):gsub("[%c]", " "):gsub("%s+", " ")
+							local pcontent = tostring(pkv.content or ""):gsub("\\n", " · "):gsub("[\r\n%c]+", " · "):gsub("%s+", " ")
+							local pstyle = tostring(pkv.style or "info"):lower()
+							if pstyle ~= "good" and pstyle ~= "info" and pstyle ~= "alert" and pstyle ~= "error" then
+								pstyle = "info"
+							end
+							if ptitle ~= "" or pcontent ~= "" then
+								res.panels[#res.panels + 1] = {
+									name = pname:sub(1, 32),
+									title = ptitle:sub(1, 64),
+									content = pcontent:sub(1, 200),
+									style = pstyle,
+								}
+							end
+						end
+					elseif cur_section == "host" then
+						local hk, hv = _split_surge_assignment(trimmed)
+						if hk and hv then
+							local uv = _surge_unquote(hv)
+							if not uv:lower():find("^server:") and api.datatypes.hostname(hk) and (api.datatypes.ipaddr(uv) or api.datatypes.hostname(uv)) then
+								res.hosts[hk] = uv
+							end
+						end
+					elseif cur_section == "proxy" or cur_section == nil then
+						-- Supports both [Proxy] section and section-less Surge policy-path / pasted [Proxy] lines
+						local pname, prhs = _split_surge_assignment(trimmed)
+						if pname and prhs then
+							raw_proxy_lines[#raw_proxy_lines + 1] = { name = pname, rhs = prhs }
+						end
+					end
+				end
+			end
+		end
+	end
+
+	for _, pl in ipairs(raw_proxy_lines) do
+		local cnode, _ = _parse_surge_proxy_line(pl.name, pl.rhs, wg_sections, push_skip)
+		if cnode then
+			res.proxies[#res.proxies + 1] = cnode
+		end
+	end
+
+	-- Step 2: Two-pass cycle check on `underlying-proxy` (`dialer-proxy`) so cyclic chains never deadlock
+	local by_name = {}
+	for _, n in ipairs(res.proxies) do
+		if n.name and n.name ~= "" then by_name[n.name] = n end
+	end
+	for _, n in ipairs(res.proxies) do
+		local dp = n["dialer-proxy"]
+		if dp and dp ~= "" then
+			local seen = { [n.name] = true }
+			local cur = dp
+			local has_cycle = false
+			local hops = 0
+			while cur and cur ~= "" and hops < 16 do
+				if seen[cur] then
+					has_cycle = true
+					break
+				end
+				seen[cur] = true
+				local target_n = by_name[cur]
+				cur = target_n and target_n["dialer-proxy"] or nil
+				hops = hops + 1
+			end
+			if has_cycle then
+				n["dialer-proxy"] = nil
+				if push_skip then
+					push_skip(n.name, "检测到 underlying-proxy 代理链环路，已自动解除前置嵌套")
+				end
+			end
+		end
+	end
+
+	return res
+end
+
+
 function detect_structured_sub_format(raw)
 	local trimmed = api.trim(tostring(raw or ""))
 	local c1 = trimmed:sub(1, 1)
@@ -2112,6 +2759,9 @@ function detect_structured_sub_format(raw)
 			elseif kind and kind:find("^singbox") then return "Sing-Box JSON", kind, j_tbl
 			end
 		end
+	end
+	if detect_surge_surfboard_format(trimmed) then
+		return "Surge / Surfboard", "surge_conf", { _raw_surge = trimmed }
 	end
 	return nil, nil, nil
 end
@@ -2193,6 +2843,42 @@ function parseClashNode(raw, remark, auto_dns, fetch_fn)
 					_raw_sip003_opts = (type(sv.plugin_opts) == "string" and sv.plugin_opts ~= "") and sv.plugin_opts or nil,
 				}
 			end
+		end
+	elseif json_kind == "surge_conf" then
+		api.log('检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
+		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
+		for hk, hv in pairs(s_res.hosts or {}) do
+			domain_redir[hk] = hv
+		end
+		for _, pn in ipairs(s_res.proxies or {}) do
+			proxy_entries[#proxy_entries + 1] = pn
+		end
+	elseif json_kind == "surge_conf" then
+		api.log('检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
+		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
+		for hk, hv in pairs(s_res.hosts or {}) do
+			domain_redir[hk] = hv
+		end
+		for _, pn in ipairs(s_res.proxies or {}) do
+			proxy_entries[#proxy_entries + 1] = pn
+		end
+	elseif json_kind == "surge_conf" then
+		api.log('检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
+		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
+		for hk, hv in pairs(s_res.hosts or {}) do
+			domain_redir[hk] = hv
+		end
+		for _, pn in ipairs(s_res.proxies or {}) do
+			proxy_entries[#proxy_entries + 1] = pn
+		end
+	elseif json_kind == "surge_conf" then
+		api.log('检测到 Surge / Surfboard 配置或节点列表，正在进行无损转换 ...')
+		local s_res = parse_surge_surfboard_conf(data._raw_surge, push_skip)
+		for hk, hv in pairs(s_res.hosts or {}) do
+			domain_redir[hk] = hv
+		end
+		for _, pn in ipairs(s_res.proxies or {}) do
+			proxy_entries[#proxy_entries + 1] = pn
 		end
 	elseif json_kind and json_kind:find("^singbox") then
 		api.log('检测到 Sing-Box JSON 订阅，正在进行转换 ...')
@@ -2389,12 +3075,14 @@ function parse_clash_sub_info(headers)
 		end
 	end
 
+	local has_total = userinfo:find("total%s*=") ~= nil
+	local is_unlimited = (not has_total) or (total <= 0) or (total >= 1099511627776000)
 	local used = upload + download
-	local rem_traffic = format_size(remain)
-	local used_traffic = (total > 0) and format_size(used) or nil
-	local total_traffic = (total > 0) and format_size(total) or nil
+	local rem_traffic = is_unlimited and "∞" or format_size(remain)
+	local used_traffic = format_size(used)
+	local total_traffic = is_unlimited and "∞" or format_size(total)
 	local used_pct = nil
-	if total > 0 then
+	if not is_unlimited and total > 0 then
 		local pct = math.floor((used * 100) / total + 0.5)
 		if pct < 0 then pct = 0 elseif pct > 100 then pct = 100 end
 		used_pct = tostring(pct)
@@ -2402,9 +3090,10 @@ function parse_clash_sub_info(headers)
 
 	local expired_date
 	local expire_ts = nil
-	if expire and expire > 0 then
+	-- Guard against relative durations (e.g. expire=7 -> 1970-01-01 false expired alert) and overflow sentinels
+	if expire and expire >= 1000000000 and expire <= 92233720368 then
 		local ok_t, t = pcall(os.date, "*t", expire)
-		if ok_t and type(t) == "table" and t.year and t.year < 2100 then
+		if ok_t and type(t) == "table" and t.year and t.year >= 2001 and t.year < 2100 then
 			expired_date = string.format("%04d-%02d-%02d", t.year, t.month, t.day)
 			expire_ts = tostring(expire)
 		else
@@ -2423,3 +3112,261 @@ function parse_clash_sub_info(headers)
 		expired_date = expired_date
 	}
 end
+
+
+-- [[ r52 Top 2A: Hiddify Standard Subscription Headers + Inline Comment Headers + 3-Stage Download Failure Attribution ]]
+local function _pct_decode_utf8(s)
+	return (tostring(s or ""):gsub("%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16))
+	end))
+end
+
+local function _safe_b64_decode_padded(raw_s, b64_fn)
+	if type(raw_s) ~= "string" then return "" end
+	local s = raw_s:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%-", "+"):gsub("_", "/")
+	if s == "" then return "" end
+	local rem = #s % 4
+	if rem == 2 then s = s .. "==" elseif rem == 3 then s = s .. "=" end
+	local ok, dec = pcall(b64_fn, s)
+	if ok and type(dec) == "string" then
+		return (dec:gsub("^%s+", ""):gsub("%s+$", ""))
+	end
+	return ""
+end
+
+local function _sanitize_safe_http_url(u)
+	if type(u) ~= "string" then return nil end
+	local s = u:gsub("^%s+", ""):gsub("%s+$", "")
+	if s == "" or #s > 512 then return nil end
+	if not s:lower():match("^https?://") then return nil end
+	if s:find("[\"'<>%s%z]") then return nil end
+	return s
+end
+
+local _SUB_FILE_EXTS = { yaml = true, yml = true, json = true, txt = true, conf = true, sub = true }
+local function _strip_sub_file_ext(name)
+	if type(name) ~= "string" or name == "" then return "" end
+	local base, ext = name:match("^(.+)%.([A-Za-z0-9]+)$")
+	if base and ext and _SUB_FILE_EXTS[ext:lower()] then
+		return base
+	end
+	return name
+end
+
+function parse_content_disposition_filename(hdr_val)
+	if type(hdr_val) ~= "string" or hdr_val == "" then return "" end
+	local ext_raw = hdr_val:match("[Ff][Ii][Ll][Ee][Nn][Aa][Mm][Ee]%*%s*=%s*[^']*''([^;%s]+)")
+		or hdr_val:match("[Ff][Ii][Ll][Ee][Nn][Aa][Mm][Ee]%*%s*=%s*([^;%s]+)")
+	if ext_raw and ext_raw ~= "" then
+		ext_raw = ext_raw:gsub('^"', ''):gsub('"$', '')
+		local dec = _strip_sub_file_ext(_pct_decode_utf8(ext_raw))
+		if dec ~= "" then return dec end
+	end
+	local q_name = hdr_val:match('[Ff][Ii][Ll][Ee][Nn][Aa][Mm][Ee]%s*=%s*"([^"]+)"')
+		or hdr_val:match("[Ff][Ii][Ll][Ee][Nn][Aa][Mm][Ee]%s*=%s*([^;%s]+)")
+	if q_name and q_name ~= "" then
+		return _strip_sub_file_ext(q_name)
+	end
+	return ""
+end
+
+function parse_hiddify_sub_metadata(headers_str, raw_body, b64_fn)
+	local hmap = {}
+	if type(headers_str) == "string" and headers_str ~= "" then
+		for line in headers_str:gmatch("[^\r\n]+") do
+			local k, v = line:match("^%s*([^:%s]+)%s*:%s*(.-)%s*$")
+			if k and v and v ~= "" then
+				hmap[k:lower()] = v
+			end
+		end
+	end
+
+	-- Also inspect first 10 lines of raw or base64-decoded content for `#key: value` or `//key: value`
+	if type(raw_body) == "string" and raw_body ~= "" then
+		local sample = raw_body:sub(1, 16384):gsub("^\239\187\191", "")
+		if not sample:find("://", 1, true) and not sample:find("\n", 1, true) and type(b64_fn) == "function" then
+			local dec = _safe_b64_decode_padded(sample:sub(1, 4096), b64_fn)
+			if dec ~= "" and (dec:find("#", 1, true) or dec:find("//", 1, true)) then
+				sample = dec
+			end
+		elseif type(b64_fn) == "function" and not sample:find("^%s*[#/{]") and not sample:find("proxies:", 1, true) then
+			local first_chunk = sample:match("^([A-Za-z0-9%+/=%-_]+)")
+			if first_chunk and #first_chunk >= 32 then
+				local dec = _safe_b64_decode_padded(first_chunk:sub(1, 4096), b64_fn)
+				if dec ~= "" and (dec:find("#", 1, true) or dec:find("//", 1, true)) then
+					sample = dec
+				end
+			end
+		end
+		local lcnt = 0
+		for line in sample:gmatch("[^\r\n]+") do
+			lcnt = lcnt + 1
+			if lcnt > 10 then break end
+			local trimmed = line:gsub("^%s+", "")
+			if trimmed:sub(1, 1) == "#" or trimmed:sub(1, 2) == "//" then
+				local k, v = trimmed:gsub("^#+", ""):gsub("^//+", ""):match("^%s*([%w%-_]+)%s*:%s*(.-)%s*$")
+				if k and v and v ~= "" then
+					local kl = k:lower()
+					if not hmap[kl] then
+						hmap[kl] = v
+					end
+				end
+			end
+		end
+	end
+
+	local title = ""
+	local raw_pt = hmap["profile-title"]
+	if raw_pt and raw_pt ~= "" then
+		if raw_pt:lower():sub(1, 7) == "base64:" and type(b64_fn) == "function" then
+			title = _safe_b64_decode_padded(raw_pt:sub(8), b64_fn)
+		else
+			title = raw_pt:gsub("^%s+", ""):gsub("%s+$", "")
+		end
+	end
+	if title == "" and hmap["content-disposition"] then
+		title = parse_content_disposition_filename(hmap["content-disposition"])
+	end
+	-- Strip dangerous control chars and cap title length
+	title = title:gsub("[%c]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 48)
+
+	local interval_h = tonumber((hmap["profile-update-interval"] or ""):match("^(%d+)$"))
+	if interval_h and (interval_h < 1 or interval_h > 8760) then
+		interval_h = nil
+	end
+
+	local panel_notice = nil
+	if type(raw_body) == "string" and raw_body ~= "" and detect_surge_surfboard_format(raw_body) then
+		local s_meta = parse_surge_surfboard_conf(raw_body, nil)
+		if not interval_h and s_meta.managed_interval_hours then
+			interval_h = tonumber(s_meta.managed_interval_hours)
+		end
+		if s_meta.panels and #s_meta.panels > 0 then
+			local p1 = s_meta.panels[1]
+			local p_txt = (p1.title ~= "" and p1.content ~= "") and (p1.title .. ": " .. p1.content) or (p1.title ~= "" and p1.title or p1.content)
+			if p_txt ~= "" then
+				panel_notice = { title = p1.title, content = p1.content, text = p_txt:sub(1, 240), style = p1.style or "info" }
+			end
+		end
+	end
+	return {
+		title = (title ~= "") and title or nil,
+		update_interval = interval_h and tostring(interval_h) or nil,
+		web_page_url = _sanitize_safe_http_url(hmap["profile-web-page-url"]),
+		support_url = _sanitize_safe_http_url(hmap["support-url"]),
+		inline_userinfo = hmap["subscription-userinfo"],
+		panel_notice = panel_notice,
+	}
+end
+
+-- Classify subscription download/parse failure into 3 human-actionable stages:
+-- stage 0: Local device/network offline
+-- stage 1: Network path blocked/polluted (DNS / TLS / Reset / Timeout) -> offer 1-click "Switch to Proxy & Retry"
+-- stage 2: Provider server rejected / expired / broken (401/403/404/429/5xx/HTML challenge)
+function classify_sub_download_failure(curl_rc, http_code, body_head, access_mode)
+	local rc = tonumber(curl_rc) or 0
+	local hc = tonumber(http_code) or 0
+	local head = tostring(body_head or ""):sub(1, 512):lower()
+	local is_html = head:find("<!doctype html", 1, true) ~= nil or head:find("<html", 1, true) ~= nil
+
+	if hc >= 500 then
+		return {
+			stage = 2, code = "HTTP_" .. tostring(hc), may_pass = true,
+			title = "机场订阅服务器内部故障 (HTTP " .. tostring(hc) .. ")",
+			why = "请求已送达机场面板，但对方服务器本身宕机或报错。",
+			tip = "无需修改路由器配置，请稍后再试或查看机场官方公告。",
+		}
+	elseif hc == 404 or hc == 410 then
+		return {
+			stage = 2, code = "HTTP_" .. tostring(hc), may_pass = false,
+			title = "订阅地址不存在或已作废 (HTTP " .. tostring(hc) .. ")",
+			why = "机场服务器明确返回该订阅路径不存在。",
+			tip = "请登录机场官网重新复制最新订阅链接并替换。",
+		}
+	elseif hc == 401 or hc == 403 then
+		return {
+			stage = 2, code = "HTTP_" .. tostring(hc), may_pass = false,
+			title = "订阅令牌被拒绝或套餐已过期 (HTTP " .. tostring(hc) .. ")",
+			why = "机场服务器拒绝了此次拉取（常见于套餐到期、流量耗尽或被重置订阅 Token / WAF 拦截）。",
+			tip = "请检查机场套餐状态或在官网重置并更新订阅链接。",
+		}
+	elseif hc == 429 then
+		return {
+			stage = 2, code = "HTTP_429", may_pass = true,
+			title = "拉取过于频繁触发机场限流 (HTTP 429)",
+			why = "短时间内多次请求被机场防火墙临时限速。",
+			tip = "请等待几分钟后再更新，并适当调大定时更新间隔。",
+		}
+	elseif is_html then
+		return {
+			stage = 2, code = "HTML_CHALLENGE", may_pass = false,
+			title = "返回了网页而非订阅配置（疑似 Cloudflare 盾或登录页）",
+			why = "服务器返回了 HTML 网页内容而非节点列表，可能是人机验证盾拦截或链接填成了官网首页。",
+			tip = (access_mode ~= "proxy") and "可尝试切换为【通过代理拉取】，或核对是否为专用订阅链接。" or "请确认填入的是机场 API 订阅链接而非网页登录地址。",
+			can_proxy_retry = (access_mode ~= "proxy"),
+		}
+	elseif rc == 6 then
+		return {
+			stage = 1, code = "DNS_NOT_FOUND", may_pass = false,
+			title = "订阅域名无法解析 (DNS 污染或拼写错误)",
+			why = "本地 DNS 未能解析订阅服务器域名，常见于订阅域名被运营商 DNS 污染。",
+			tip = "建议切换为【通过代理更新】让远程加密 DNS 解析该订阅域名。",
+			can_proxy_retry = (access_mode ~= "proxy"),
+		}
+	elseif rc == 35 or rc == 51 or rc == 58 or rc == 60 then
+		return {
+			stage = 1, code = (rc == 60 or rc == 51) and "TLS_CERT" or "TLS_FAILED", may_pass = (rc == 35),
+			title = "TLS 加密握手被阻断或证书异常",
+			why = "与订阅服务器建立 HTTPS 握手时被中途阻断（常见于 SNI 阻断）或对方证书过期。",
+			tip = "若当前已有可用节点，建议一键切换【通过代理更新】绕过阻断。",
+			can_proxy_retry = (access_mode ~= "proxy"),
+		}
+	elseif rc == 52 or rc == 56 then
+		return {
+			stage = 1, code = "CONN_RESET", may_pass = true,
+			title = "连接被中途重置 (TCP RST 阻断)",
+			why = "连接订阅服务器过程中被中间网络防火墙主动重置切断。",
+			tip = "建议一键切换为【通过代理更新】经由现有代理通道拉取。",
+			can_proxy_retry = (access_mode ~= "proxy"),
+		}
+	elseif rc == 28 then
+		return {
+			stage = 1, code = "NET_TIMEOUT", may_pass = true,
+			title = "连接订阅服务器超时无响应",
+			why = "直连订阅服务器丢包超时（可能被墙阻断或机场订阅节点离线）。",
+			tip = "若主代理正在运行，可一键切换【通过代理更新】重试。",
+			can_proxy_retry = (access_mode ~= "proxy"),
+		}
+	elseif rc == 7 then
+		if access_mode == "proxy" then
+			return {
+				stage = 0, code = "LOCAL_PROXY_OFF", may_pass = false,
+				title = "本地代理端口未就绪，无法经代理更新",
+				why = "该订阅设为【通过代理更新】，但当前主代理未运行或已断连。",
+				tip = "请先启动可用节点，或临时将该订阅访问方式改为【自动/直连】。",
+			}
+		end
+		return {
+			stage = 0, code = "CONN_REFUSED", may_pass = false,
+			title = "网络不可达或目标端口拒绝连接",
+			why = "路由器物理网络未就绪或订阅服务器端口已关闭。",
+			tip = "请检查路由器 WAN 联网状态及订阅端口号。",
+		}
+	elseif hc == 200 then
+		return {
+			stage = 2, code = "EMPTY_NODES", may_pass = false,
+			title = "订阅下载成功但未解析出任何可用节点",
+			why = "订阅内容为空，或全部节点均被当前关键词过滤规则剔除。",
+			tip = "请检查订阅全局关键词过滤黑/白名单，或在浏览器核对订阅内容。",
+		}
+	end
+
+	return {
+		stage = 1, code = (hc > 0) and ("HTTP_" .. tostring(hc)) or ("CURL_" .. tostring(rc)), may_pass = true,
+		title = "订阅拉取异常 (" .. ((hc > 0) and ("HTTP " .. tostring(hc)) or ("错误码 " .. tostring(rc))) .. ")",
+		why = "拉取订阅时在网络链路或远端出现异常。",
+		tip = "可尝试一键切换【通过代理更新】或检查订阅链接有效性。",
+		can_proxy_retry = (access_mode ~= "proxy"),
+	}
+end
+

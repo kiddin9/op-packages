@@ -1302,10 +1302,59 @@ function is_auto_endpoint_node(e)
 	return false
 end
 
+function parse_custom_outbound_json(raw_json, tag_val, detour_val, iface_val)
+	local txt = trim(tostring(raw_json or ""))
+	if txt == "" then return nil, nil, "empty_json" end
+	local rendered = txt
+		:gsub("{{%s*tag%s*}}", tostring(tag_val or "custom-out"))
+		:gsub("{{%s*detour%s*}}", tostring(detour_val or ""))
+		:gsub("{{%s*interface%s*}}", tostring(iface_val or ""))
+	local parsed = jsonc.parse(rendered)
+	if type(parsed) ~= "table" then
+		return nil, nil, "invalid_json"
+	end
+	local primary = parsed
+	if parsed[1] and type(parsed[1]) == "table" then
+		primary = parsed[1]
+	end
+	if type(primary.type) ~= "string" or trim(primary.type) == "" then
+		return nil, nil, "missing_type"
+	end
+	if type(validate_custom_outbound_schema) == "function" then
+		local ok_sc, sc_err = validate_custom_outbound_schema(primary)
+		if not ok_sc then
+			return nil, nil, sc_err
+		end
+	end
+	local endpoints = {}
+	local seen_ep = {}
+	local function scan_tbl(t)
+		if type(t) ~= "table" then return end
+		local srv = trim(tostring(t.server or t.address or ""))
+		local prt = tonumber(t.server_port or t.port)
+		if srv ~= "" and not srv:find("[{}%s]") and (is_ip(srv) or datatypes.hostname(srv)) then
+			local key = srv:lower() .. ":" .. tostring(prt or 443)
+			if not seen_ep[key] then
+				seen_ep[key] = true
+				endpoints[#endpoints + 1] = { server = srv, port = prt or 443 }
+			end
+		end
+		for _, v in pairs(t) do
+			if type(v) == "table" then scan_tbl(v) end
+		end
+	end
+	scan_tbl(parsed)
+	return primary, endpoints, nil
+end
+
 function has_valid_node_endpoint(e)
 	if type(e) ~= "table" then return false end
 	local p = tostring(e.protocol or "")
 	if p:find("^_") then return false end
+	if p == "custom_json" then
+		local ob = parse_custom_outbound_json(e.custom_outbound_json)
+		return ob ~= nil
+	end
 	if is_auto_endpoint_node(e) then return true end
 	local port = e.port or e.hysteria_hop or e.hysteria2_hop or e.mieru_port_range
 	local addr = trim(e.address or "")
@@ -1332,6 +1381,7 @@ local function format_singbox_proto_label(e)
 	elseif protocol == "hysteria2" then return "HY2"
 	elseif protocol == "anytls" then return "AnyTLS"
 	elseif protocol == "ssh" then return "SSH"
+	elseif protocol == "custom_json" then return "JSON"
 	else return (protocol:gsub("^%l", string.upper))
 	end
 end
@@ -3375,28 +3425,180 @@ function match_node_rule(name, rule)
 end
 
 function get_batch_nodes(node)
-	if not node or not node.node_group or node.node_group == "" then return {} end
-	local normal_nodes = {}
-	for k, e in ipairs(get_valid_nodes()) do
-		if e.node_type == "normal" and (not e.chain_proxy or e.chain_proxy == "") then
-			normal_nodes[#normal_nodes + 1] = {
-				id = e[".name"],
-				remarks = e["remarks"],
-				group = e["group"]
-			}
-		end
+	if type(node) ~= "table" then return {} end
+	local raw_grp = node.node_group
+	if type(raw_grp) == "table" then
+		raw_grp = table.concat(raw_grp, " ")
 	end
-	local nodes = {}
-	for g in node.node_group:gmatch("%S+") do
-		g = UrlDecode(g)
-		for k, v in pairs(normal_nodes) do
-			local gn = (v.group and v.group ~= "") and v.group or "default"
-			if gn:lower() == g:lower() and match_node_rule(v.remarks, node.node_match_rule) then
-				nodes[#nodes + 1] = v.id
+	raw_grp = trim(tostring(raw_grp or ""))
+	local rule_str = trim(tostring(node.node_match_rule or ""))
+	local safe_only = (tostring(node.urltest_safe_only or "0") == "1")
+	local keep_top = tonumber(node.urltest_keep_top or "0") or 0
+	if raw_grp == "" and rule_str == "" and not safe_only and keep_top <= 0 then
+		return {}
+	end
+	local skip_info = (tostring(node.urltest_exclude_info or "1") ~= "0")
+	local skip_mult = (tostring(node.urltest_exclude_mult or "0") == "1")
+	local self_id = tostring(node[".name"] or node.id or "")
+
+	local allowed_groups = nil
+	if raw_grp ~= "" then
+		allowed_groups = {}
+		for g in raw_grp:gmatch("%S+") do
+			local dg = trim(UrlDecode(g)):lower()
+			if dg ~= "" then allowed_groups[dg] = true end
+		end
+		if not next(allowed_groups) then allowed_groups = nil end
+	end
+
+	local candidates = {}
+	local seen = {}
+	for idx, e in ipairs(get_valid_nodes()) do
+		local eid = e[".name"]
+		if eid and eid ~= self_id and not seen[eid]
+			and e.node_type == "normal"
+			and (not e.chain_proxy or e.chain_proxy == "" or e.chain_proxy == "warp") then
+			local gn = ((e.group and e.group ~= "") and e.group or "default"):lower()
+			if not allowed_groups or allowed_groups[gn] then
+				local rmk = tostring(e.remarks or "")
+				local sec_flag = safe_only and audit_node_security(e) or nil
+				if (not skip_info or not is_failover_info_node(rmk))
+					and (not skip_mult or not is_high_multiplier_node(rmk))
+					and (not safe_only or not (sec_flag and sec_flag.risk ~= nil))
+					and match_node_rule(rmk, rule_str) then
+					seen[eid] = true
+					candidates[#candidates + 1] = {
+						id = eid,
+						is_fav = (tostring(e.is_fav or "0") == "1"),
+						orig_idx = idx,
+					}
+				end
 			end
 		end
 	end
-	return nodes
+
+	-- Apply Keep-Top smart slimming with 3-Layer Cold-Boot Safety Lock:
+	-- Layer 1: ★ favorite nodes always pinned first
+	-- Layer 2: Fresh measured delays_cache ascending (skipping timed-out nodes when healthy ones exist)
+	-- Layer 3: Cold-boot empty /tmp fallback -> preserves UCI order (already sorted fastest-first by r51 workflow)
+	if keep_top > 0 and #candidates > keep_top then
+		local dcache = read_delays_cache()
+		local scache = read_stall_cache and read_stall_cache() or {}
+		local now_ts = os.time() or 0
+		local fav_list, ok_list, untested_list, fail_list = {}, {}, {}, {}
+		for _, c in ipairs(candidates) do
+			local d = dcache[c.id]
+			local st = scache[c.id]
+			local is_stalled = (type(st) == "table" and st.stalled == true and ((now_ts <= 0) or ((now_ts - (tonumber(st.ts) or 0)) <= 21600)))
+			local fresh = (type(d) == "table") and ((now_ts <= 0) or ((now_ts - (tonumber(d.ts) or 0)) <= 86400))
+			local ms = (not is_stalled and fresh and d.code == "ok" and tonumber(d.ms) and tonumber(d.ms) > 0) and tonumber(d.ms) or nil
+			c.ms = ms
+			if c.is_fav then
+				fav_list[#fav_list + 1] = c
+			elseif is_stalled then
+				fail_list[#fail_list + 1] = c
+			elseif ms then
+				ok_list[#ok_list + 1] = c
+			elseif fresh and d and d.code and d.code ~= "ok" then
+				fail_list[#fail_list + 1] = c
+			else
+				untested_list[#untested_list + 1] = c
+			end
+		end
+		table.sort(fav_list, function(a, b)
+			if (a.ms or 999999) ~= (b.ms or 999999) then return (a.ms or 999999) < (b.ms or 999999) end
+			return a.orig_idx < b.orig_idx
+		end)
+		table.sort(ok_list, function(a, b)
+			if a.ms ~= b.ms then return a.ms < b.ms end
+			return a.orig_idx < b.orig_idx
+		end)
+		local picked = {}
+		local function push_up_to(lst)
+			for _, item in ipairs(lst) do
+				if #picked >= keep_top then return end
+				picked[#picked + 1] = item.id
+			end
+		end
+		push_up_to(fav_list)
+		push_up_to(ok_list)
+		push_up_to(untested_list)
+		-- Only pull from failed nodes if fav + ok + untested together are empty (never return 0 nodes when candidates > 0!)
+		if #picked == 0 then
+			push_up_to(fail_list)
+		end
+		return picked
+	end
+
+	local out = {}
+	for _, c in ipairs(candidates) do out[#out + 1] = c.id end
+	return out
+end
+
+function has_node_cycle(start_id, draft_override)
+	start_id = trim(tostring(start_id or ""))
+	if start_id == "" then return false, nil end
+	local all_nodes = {}
+	uci_foreach_c("nodes", function(s)
+		if s and s[".name"] then
+			all_nodes[s[".name"]] = s
+		end
+	end)
+	if type(draft_override) == "table" then
+		local merged = clone(all_nodes[start_id] or {})
+		for k, v in pairs(draft_override) do merged[k] = v end
+		merged[".name"] = start_id
+		all_nodes[start_id] = merged
+	end
+
+	local visited = {}
+	local in_stack = {}
+	local function dfs(nid)
+		if not nid or nid == "" or nid == "nil" or nid == "default" then return false, nil end
+		if in_stack[nid] then
+			return true, nid
+		end
+		if visited[nid] then
+			return false, nil
+		end
+		visited[nid] = true
+		in_stack[nid] = true
+		local nd = all_nodes[nid]
+		if nd then
+			local edges = {}
+			if nd.protocol == "_urltest" then
+				local children
+				if nd.node_add_mode == "batch" then
+					children = get_batch_nodes(nd)
+				else
+					children = nd.urltest_node
+					if type(children) == "string" then
+						local t = {}
+						for w in children:gmatch("%S+") do t[#t + 1] = w end
+						children = t
+					end
+				end
+				if type(children) == "table" then
+					for _, cid in ipairs(children) do edges[#edges + 1] = cid end
+				end
+			end
+			if tostring(nd.chain_proxy or "") == "1" and nd.preproxy_node then
+				edges[#edges + 1] = nd.preproxy_node
+			elseif tostring(nd.chain_proxy or "") == "2" and nd.to_node then
+				edges[#edges + 1] = nd.to_node
+			end
+			for _, target in ipairs(edges) do
+				local cyc, hit = dfs(trim(tostring(target or "")))
+				if cyc then
+					in_stack[nid] = nil
+					return true, hit
+				end
+			end
+		end
+		in_stack[nid] = nil
+		return false, nil
+	end
+	return dfs(start_id)
 end
 
 local FAILOVER_INFO_KEYWORDS = {
@@ -3535,6 +3737,15 @@ function migrate_legacy_configs(custom_uci, custom_cfg_name, custom_srv_cfg_name
 		local sid = ga[".name"]
 		if cur:get(cfg, sid, "hysteria_file") ~= nil then
 			cur:delete(cfg, sid, "hysteria_file")
+			client_changed = true
+		end
+	end)
+
+	-- 3b. Global forwarding legacy default COMMON_TCP_PORTS (split mail ports 465,587,993,995 out of Common Use)
+	cur:foreach(cfg, "global_forwarding", function(gf)
+		local sid = gf[".name"]
+		if sid and gf.tcp_redir_ports == "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418" then
+			cur:set(cfg, sid, "tcp_redir_ports", "22,25,53,80,143,443,853,873,5222,8080,8443,9418")
 			client_changed = true
 		end
 	end)
@@ -4699,7 +4910,7 @@ function probe_tcp_endpoints_concurrent(items, timeout_ms)
 							local ms = 0
 							if parsed then
 								ms = math.max(1, math.floor(parsed + 0.5))
-							elseif out:find("open", 1, true) or out:find("0%% packet loss", 1, true) or out:find("1 successful", 1, true) then
+							elseif out:find("open", 1, true) or out:find("0% packet loss", 1, true) or out:find("1 successful", 1, true) then
 								ms = elapsed
 							end
 							wfd:write(tostring(ms))
@@ -6701,9 +6912,11 @@ function try_clash_api_hot_reload()
 		if m.vps_id and nft_ready then
 			local nhost = cur_uci:get(c_config, m.vps_id, "address") or ""
 			local ndhost = cur_uci:get(c_config, m.vps_id, "download_address") or ""
+			local nohost = cur_uci:get(c_config, m.vps_id, "override_address") or ""
 			local fargs = {}
 			if nhost ~= "" then fargs[#fargs + 1] = util.shellquote(nhost) end
 			if ndhost ~= "" then fargs[#fargs + 1] = util.shellquote(ndhost) end
+			if nohost ~= "" then fargs[#fargs + 1] = util.shellquote(nohost) end
 			if #fargs > 0 then
 				sys.call("/usr/share/kwall/nftables.sh filter_vps_addr " .. table.concat(fargs, " ") .. " >/dev/null 2>&1")
 			end
@@ -6994,6 +7207,885 @@ function get_lan_candidate_interfaces()
 		out[#out + 1] = { name = "br-lan", label = "br-lan (LAN)", net = "lan", ip = "" }
 	end
 	return out
+end
+
+local PRIVATE_DOMAIN_SUFFIXES = {
+	"lan", "local", "localdomain", "internal", "localhost", "home.arpa", "ts.net", "test", "invalid", "example"
+}
+
+function is_private_or_overlay_host(host)
+	local h = trim(tostring(host or "")):lower():gsub("^%[", ""):gsub("%]$", ""):gsub("%.$", "")
+	if h == "" then return true end
+	if h == "localhost" or h == "::1" then return true end
+	local a, b = h:match("^(%d+)%.(%d+)%.%d+%.%d+$")
+	if a and b then
+		a, b = tonumber(a), tonumber(b)
+		if a == 10 or a == 127 or a == 0 then return true end
+		if a == 192 and b == 168 then return true end
+		if a == 172 and b >= 16 and b <= 31 then return true end
+		if a == 169 and b == 254 then return true end
+		if a == 100 and b >= 64 and b <= 127 then return true end -- RFC6598 Tailscale / Carrier NAT
+		return false
+	end
+	if h:find(":", 1, true) then
+		local p2 = h:sub(1, 2)
+		local p4 = h:sub(1, 4)
+		if p2 == "fc" or p2 == "fd" or p4 == "fe80" then return true end
+		return false
+	end
+	if not h:find(".", 1, true) then return true end
+	for _, sfx in ipairs(PRIVATE_DOMAIN_SUFFIXES) do
+		if h == sfx or h:sub(-(#sfx + 1)) == ("." .. sfx) then
+			return true
+		end
+	end
+	return false
+end
+
+function audit_node_security(node)
+	if type(node) ~= "table" then return nil end
+	local proto = tostring(node.protocol or ""):lower()
+	if proto:sub(1, 1) == "_" or proto == "custom_json" or proto == "warp" or proto == "masque" or proto == "wireguard" or proto == "ssh" then
+		return nil
+	end
+	local conflict = nil
+	if proto == "vless" and tostring(node.flow or ""):lower():find("^xtls") and tostring(node.mux or "0") == "1" then
+		conflict = "vision_mux"
+	end
+	local addr = trim(tostring(node.address or ""))
+	local risk = nil
+	if addr ~= "" and not is_private_or_overlay_host(addr) then
+		local has_tls = (tostring(node.tls or "0") == "1") or (tostring(node.reality or "0") == "1")
+			or proto == "hysteria2" or proto == "hysteria" or proto == "tuic" or proto == "naive" or proto == "anytls" or proto == "trusttunnel"
+		if not has_tls then
+			if proto == "trojan" or proto == "http" or proto == "socks" then
+				risk = "plaintext"
+			elseif proto == "vless" then
+				local enc = trim(tostring(node.encryption or "none")):lower()
+				if enc == "" or enc == "none" then
+					risk = "plaintext"
+				end
+			end
+		elseif tostring(node.reality or "0") ~= "1" and tostring(node.tls_allowInsecure or "0") == "1" then
+			local has_pin = (trim(tostring(node.tls_pinSHA256 or "")) ~= "") or (trim(tostring(node.tls_pubkeySHA256 or "")) ~= "")
+			if not has_pin then
+				risk = "insecure_tls"
+			end
+		end
+	end
+	if not conflict and not risk then return nil end
+	return { conflict = conflict, risk = risk }
+end
+
+local SHARE_URI_SCHEMES = {
+	"vless", "vmess", "trojan", "ss", "ssr", "hy2", "hysteria2", "hysteria",
+	"tuic", "anytls", "mieru", "mierus", "warp", "wireguard", "wg", "masque",
+	"naive%+https", "naive%+quic", "socks5", "socks", "snell", "sudoku", "trusttunnel", "ssh",
+	"clash", "sing%-box", "v2rayng", "hiddify", "sub"
+}
+
+local DUMMY_DOC_HOSTS = {
+	["example.com"] = true, ["www.example.com"] = true, ["example.org"] = true,
+	["example.net"] = true, ["your-domain.com"] = true, ["yourdomain.com"] = true,
+	["server"] = true, ["server.com"] = true, ["host"] = true,
+	["127.0.0.1"] = true, ["0.0.0.0"] = true, ["localhost"] = true,
+}
+
+function extract_importable_links_from_messy_text(raw_text)
+	local s = trim(tostring(raw_text or ""))
+	if s == "" then return nil end
+	-- Skip pure JSON, Clash YAML (proxies / proxy-providers), or Surge / Surfboard .conf
+	local first_ch = s:sub(1, 1)
+	if first_ch == "{" or first_ch == "["
+		or s:find("^proxies:%s*[\r\n]") or s:find("\nproxies:%s*[\r\n]")
+		or s:find("^proxy%-providers:%s*[\r\n]") or s:find("\nproxy%-providers:%s*[\r\n]")
+		or s:find("^%[Proxy%]%s*[\r\n]") or s:find("\n%[Proxy%]%s*[\r\n]") then
+		return nil
+	end
+	-- Decode common HTML entities when pasted from web pages / Telegram HTML
+	local cleaned = s
+		:gsub("&amp;", "&")
+		:gsub("&#38;", "&")
+		:gsub("&quot;", '"')
+		:gsub("&#39;", "'")
+		:gsub("&lt;", "<")
+		:gsub("&gt;", ">")
+		:gsub("<br%s*/?>", "\n")
+		:gsub("</p>", "\n")
+		:gsub("</div>", "\n")
+		:gsub("</li>", "\n")
+		:gsub("</code>", "\n")
+		:gsub("`", "\n")
+
+	local all_hits = {}
+	local real_hits = {}
+	local seen = {}
+
+	local function push_candidate(u)
+		u = trim(tostring(u or "")):gsub("[\"'<>%(%)%[%]，。；！）]+$", "")
+		if u == "" or seen[u] then return end
+		seen[u] = true
+		local host = u:match("^[%w%+%-%.]+://[^/@]*@([^/:%?#]+)") or u:match("^[%w%+%-%.]+://([^/:%?#]+)")
+		host = host and host:lower() or ""
+		all_hits[#all_hits + 1] = u
+		if not DUMMY_DOC_HOSTS[host] then
+			real_hits[#real_hits + 1] = u
+		end
+	end
+
+	-- Scan token by token across whitespace/quotes/angle-brackets
+	for tok in cleaned:gmatch("[^%s\"'<>]+") do
+		local low = tok:lower()
+		local best_idx = nil
+		for _, sch in ipairs(SHARE_URI_SCHEMES) do
+			local s_idx = low:find(sch .. "://")
+			if s_idx and (s_idx == 1 or not low:sub(s_idx - 1, s_idx - 1):match("[%w%+%-%.]")) then
+				if not best_idx or s_idx < best_idx then
+					best_idx = s_idx
+				end
+			end
+		end
+		local matched_scheme = false
+		if best_idx then
+			push_candidate(tok:sub(best_idx))
+			matched_scheme = true
+		end
+		if not matched_scheme then
+			local h_idx = low:find("https?://")
+			if h_idx then
+				local u = tok:sub(h_idx)
+				local ul = u:lower()
+				if ul:find("sub") or ul:find("token=") or ul:find("clash") or ul:find("sing%-box") or ul:find("api/v1/client") or ul:find("%.yaml") or ul:find("%.yml") or ul:find("%.txt") then
+					push_candidate(u)
+				end
+			end
+		end
+	end
+
+	local chosen = (#real_hits > 0) and real_hits or all_hits
+	if #chosen == 0 then return nil end
+	return chosen
+end
+
+local function get_udp_cache_file()
+	return TMP_PATH .. "/udp_test.json"
+end
+
+function read_udp_cache()
+	if not fs.access(get_udp_cache_file()) then return {} end
+	local raw = fs.readfile(get_udp_cache_file())
+	local tbl = (raw and raw ~= "") and jsonc.parse(raw) or nil
+	return (type(tbl) == "table") and tbl or {}
+end
+
+function record_udp_cache(nid, entry)
+	nid = trim(tostring(nid or ""))
+	if nid == "" or type(entry) ~= "table" then return end
+	fs.mkdirr(TMP_PATH)
+	local tbl = read_udp_cache()
+	entry.ts = tonumber(entry.ts) or os.time() or 0
+	tbl[nid] = entry
+	local tmp_f = get_udp_cache_file() .. ".tmp." .. tostring(nixio.getpid() or "0")
+	local encoded = jsonc.stringify(tbl)
+	if encoded and fs.writefile(tmp_f, encoded) then
+		os.rename(tmp_f, get_udp_cache_file())
+	else
+		pcall(remove, tmp_f)
+	end
+end
+
+-- Single-process multi-port Sing-Box test harness with `sing-box check` bisect bad-node isolation
+function run_batch_singbox_harness(node_ids, worker_fn, opts)
+	opts = opts or {}
+	if type(node_ids) ~= "table" or #node_ids == 0 then return {} end
+	local sb_bin = finded_com("sing-box")
+	if not sb_bin or sb_bin == "" then
+		return {}, "missing_singbox"
+	end
+	local util_sb = require "luci.kwall.util_sing-box"
+	local results = {}
+	local direct_socks_items = {}
+	local sb_candidates = {}
+
+	for idx, raw_id in ipairs(node_ids) do
+		local nid = trim(tostring(raw_id or ""))
+		if nid ~= "" then
+			local nsec = uci_get_c(nid)
+			if not nsec then
+				results[nid] = { ok = false, code = "not_found", label = i18n.translate("Error") }
+			elseif nsec[".type"] == "socks" then
+				local p = tonumber(nsec.port)
+				if nsec.enabled == "1" and p and p > 0 then
+					direct_socks_items[#direct_socks_items + 1] = { id = nid, host = "127.0.0.1", port = p }
+				else
+					results[nid] = { ok = false, code = "disabled", label = i18n.translate("Disabled") }
+				end
+			elseif nsec.type == "Socks" and (not nsec.chain_proxy or nsec.chain_proxy == "") then
+				local p = tonumber(nsec.port)
+				local a = trim(tostring(nsec.address or ""))
+				if a ~= "" and p and p > 0 and not nsec.username and not nsec.password then
+					direct_socks_items[#direct_socks_items + 1] = { id = nid, host = a, port = p }
+				else
+					nsec = clone(nsec)
+					nsec.type = "sing-box"
+					nsec.protocol = "socks"
+					sb_candidates[#sb_candidates + 1] = { id = nid, sec = nsec, idx = idx }
+				end
+			elseif nsec.protocol == "_shunt" then
+				results[nid] = { ok = false, code = "skip", label = "---" }
+			else
+				sb_candidates[#sb_candidates + 1] = { id = nid, sec = clone(nsec), idx = idx }
+			end
+		end
+	end
+
+	-- Build per-candidate self-contained outbound list (including any 1-hop preproxy/landing chain)
+	local prepared = {}
+	for _, cand in ipairs(sb_candidates) do
+		local nid = cand.id
+		local sec = cand.sec
+		local cyc = has_node_cycle(nid)
+		if cyc then
+			results[nid] = { ok = false, code = "cycle_err", label = "Cycle Error" }
+		else
+			local ok_ob, ob_list_or_err, main_tag, endpoints_list = pcall(function()
+				local list = {}
+				local eps = {}
+				local tag_main = "btest-ob-" .. nid
+				if sec.protocol == "_iface" and sec.iface then
+					list[#list + 1] = { type = "direct", tag = tag_main, bind_interface = sec.iface, routing_mark = 255 }
+					return list, tag_main, eps
+				elseif sec.protocol == "_urltest" then
+					local children = (sec.node_add_mode == "batch") and get_batch_nodes(sec) or sec.urltest_node
+					if type(children) == "string" then
+						local t = {}; for w in children:gmatch("%S+") do t[#t + 1] = w end; children = t
+					end
+					local ctags = {}
+					for _, cid in ipairs(children or {}) do
+						local csec = uci_get_c(cid)
+						if csec and not tostring(csec.protocol or ""):find("^_") then
+							local ctag = "btest-ut-" .. nid .. "-" .. cid
+							local cob = util_sb.gen_outbound("btest", clone(csec), ctag, { raw_tag = true }, true)
+							if cob then
+								for k in pairs(cob) do if type(k) == "string" and k:sub(1, 1) == "_" then cob[k] = nil end end
+								if cob.type == "wireguard" or cob.type == "warp" then
+									local ex = util_sb.extract_endpoints and util_sb.extract_endpoints({ cob }, {}) or nil
+									if ex and ex[1] then eps[#eps + 1] = ex[1] else list[#list + 1] = cob end
+								else
+									list[#list + 1] = cob
+								end
+								ctags[#ctags + 1] = ctag
+							end
+						end
+					end
+					if #ctags == 0 then error("empty_urltest") end
+					list[#list + 1] = { type = "urltest", tag = tag_main, outbounds = ctags, url = get_probe_url(), interval = "3m" }
+					return list, tag_main, eps
+				end
+
+				local hop_tag = nil
+				if tostring(sec.chain_proxy or "") == "1" and sec.preproxy_node then
+					local psec = uci_get_c(sec.preproxy_node)
+					if psec and not tostring(psec.protocol or ""):find("^_") then
+						hop_tag = "btest-pre-" .. nid
+						local pob = util_sb.gen_outbound("btest", clone(psec), hop_tag, { raw_tag = true }, true)
+						if pob then
+							for k in pairs(pob) do if type(k) == "string" and k:sub(1, 1) == "_" then pob[k] = nil end end
+							if not pob.detour and not pob.bind_interface and pob.server then pob.detour = "direct" end
+							list[#list + 1] = pob
+						else
+							hop_tag = nil
+						end
+					end
+				end
+
+				local sec_clean = clone(sec)
+				local bind_if = (tostring(sec_clean.chain_proxy or "") == "3") and sec_clean.outbound_iface or nil
+				sec_clean.chain_proxy = nil
+				local ob = util_sb.gen_outbound("btest", sec_clean, tag_main, { raw_tag = true }, true)
+				if not ob then error("nil_outbound") end
+				for k in pairs(ob) do if type(k) == "string" and k:sub(1, 1) == "_" then ob[k] = nil end end
+				if bind_if and bind_if ~= "" then
+					ob.detour = nil
+					ob.bind_interface = bind_if
+				elseif hop_tag then
+					ob.detour = hop_tag
+				elseif not ob.detour and not ob.bind_interface and (ob.server or ob.type == "masque" or ob.type == "warp") then
+					ob.detour = "direct"
+				end
+				if ob.server and not datatypes.hostname(ob.server) and not ob.realm then
+					ob.domain_resolver = nil
+				end
+				if ob.type == "wireguard" or ob.type == "warp" then
+					local ex = util_sb.extract_endpoints and util_sb.extract_endpoints({ ob }, {}) or nil
+					if ex and ex[1] then eps[#eps + 1] = ex[1] else list[#list + 1] = ob end
+				else
+					list[#list + 1] = ob
+				end
+				return list, tag_main, eps
+			end)
+			if ok_ob and type(ob_list_or_err) == "table" and main_tag then
+				prepared[#prepared + 1] = {
+					id = nid,
+					outbounds = ob_list_or_err,
+					endpoints = endpoints_list or {},
+					main_tag = main_tag,
+				}
+			else
+				results[nid] = { ok = false, code = "cfg_err", label = "Config Error", raw = tostring(ob_list_or_err or "") }
+			end
+		end
+	end
+
+	local work_dir = "/tmp/kwl_btest_" .. tostring(nixio.getpid() or "0") .. "_" .. gen_random_char(5)
+	fs.mkdirr(work_dir)
+
+	local function build_cfg_for_slice(slice)
+		local inbounds = {}
+		local outbounds = {
+			{ type = "direct", tag = "direct", routing_mark = 255 }
+		}
+		local endpoints = {}
+		local rules = {}
+		for i, item in ipairs(slice) do
+			local in_tag = "btest-in-" .. tostring(i)
+			inbounds[#inbounds + 1] = {
+				type = "mixed",
+				tag = in_tag,
+				listen = "127.0.0.1",
+				listen_port = item.port,
+			}
+			for _, ob in ipairs(item.outbounds) do outbounds[#outbounds + 1] = ob end
+			for _, ep in ipairs(item.endpoints) do endpoints[#endpoints + 1] = ep end
+			rules[#rules + 1] = { action = "route", inbound = { in_tag }, outbound = item.main_tag }
+		end
+		local cfg = {
+			log = { disabled = true },
+			dns = {
+				servers = { { type = "local", tag = "direct", prefer_go = true } },
+			},
+			inbounds = inbounds,
+			outbounds = outbounds,
+			endpoints = (#endpoints > 0) and endpoints or nil,
+			route = {
+				rules = rules,
+				final = "direct",
+				default_domain_resolver = { server = "direct" },
+			},
+		}
+		return jsonc.stringify(cfg)
+	end
+
+	-- Allocate distinct local ephemeral ports for prepared items
+	local base_port = 49100 + ((tonumber(nixio.getpid()) or 0) % 600) * 2
+	local used_ports = {}
+	for _, item in ipairs(prepared) do
+		local p = get_new_port(base_port)
+		while used_ports[p] do
+			p = get_new_port(p + 1)
+		end
+		used_ports[p] = true
+		base_port = p + 1
+		item.port = p
+		item.host = "127.0.0.1"
+	end
+
+	-- Validate batch config via `sing-box check`; recursively bisect if 1 bad node breaks check
+	local function filter_valid_slice(slice)
+		if #slice == 0 then return {} end
+		local chk_f = work_dir .. "/chk.json"
+		fs.writefile(chk_f, build_cfg_for_slice(slice) or "{}")
+		local rc = sys.call(util.shellquote(sb_bin) .. " check -c " .. util.shellquote(chk_f) .. " >/dev/null 2>&1")
+		if rc == 0 then
+			return slice
+		end
+		if #slice == 1 then
+			results[slice[1].id] = { ok = false, code = "cfg_err", label = "Config Error" }
+			return {}
+		end
+		local mid = math.floor(#slice / 2)
+		local left, right = {}, {}
+		for i = 1, mid do left[#left + 1] = slice[i] end
+		for i = mid + 1, #slice do right[#right + 1] = slice[i] end
+		local v_left = filter_valid_slice(left)
+		local v_right = filter_valid_slice(right)
+		local merged = {}
+		for _, x in ipairs(v_left) do merged[#merged + 1] = x end
+		for _, x in ipairs(v_right) do merged[#merged + 1] = x end
+		return merged
+	end
+
+	local valid_sb_items = filter_valid_slice(prepared)
+	local sb_pid = nil
+
+	local ok_exec, exec_err = pcall(function()
+		if #valid_sb_items > 0 then
+			-- Ensure anti-loop direct_node_list includes tested node IDs once per batch
+			fs.mkdirr(TMP_PATH)
+			local dnl_path = TMP_PATH .. "/direct_node_list"
+			local dnl_f = io.open(dnl_path, "a")
+			if dnl_f then
+				for _, it in ipairs(valid_sb_items) do
+					dnl_f:write(tostring(it.id) .. "\n")
+				end
+				dnl_f:close()
+				if get_cache_var("NFT_READY") == "1" then
+					sys.call("/usr/share/kwall/nftables.sh filter_direct_node_list >/dev/null 2>&1")
+				end
+			end
+
+			local run_f = work_dir .. "/run.json"
+			local pid_f = work_dir .. "/sb.pid"
+			fs.writefile(run_f, build_cfg_for_slice(valid_sb_items) or "{}")
+			sys.call(string.format(
+				"(%s run -c %s >/dev/null 2>&1 & echo $! > %s)",
+				util.shellquote(sb_bin),
+				util.shellquote(run_f),
+				util.shellquote(pid_f)
+			))
+			sb_pid = tonumber(trim(fs.readfile(pid_f) or ""))
+
+			-- Wait up to 1.2s for first port to accept TCP
+			local first_p = valid_sb_items[1].port
+			for _ = 1, 24 do
+				local s = nixio.socket("inet", "stream")
+				if s then
+					s:setopt("socket", "rcvtimeo", 1)
+					s:setopt("socket", "sndtimeo", 1)
+					local ok_c = s:connect("127.0.0.1", first_p)
+					s:close()
+					if ok_c then break end
+				end
+				if nixio.nanosleep then nixio.nanosleep(0, 50000000) else sys.call("sleep 0.05 2>/dev/null || sleep 1") end
+			end
+		end
+
+		local all_ready = {}
+		for _, it in ipairs(direct_socks_items) do all_ready[#all_ready + 1] = it end
+		for _, it in ipairs(valid_sb_items) do all_ready[#all_ready + 1] = it end
+		if #all_ready > 0 then
+			worker_fn(all_ready, results, work_dir)
+		end
+	end)
+
+	if sb_pid and sb_pid > 1 then
+		sys.call("kill -9 " .. tostring(sb_pid) .. " >/dev/null 2>&1")
+	end
+	pcall(remove, work_dir)
+	if not ok_exec then
+		return results, tostring(exec_err)
+	end
+	return results, nil
+end
+
+-- Try Clash API unified delay for nodes already loaded in live global Sing-Box
+local function try_batch_live_clash_delays(node_ids)
+	if get_cache_var("ENABLED_DEFAULT_ACL") ~= "1" then return {}, node_ids end
+	local api_port = trim(tostring(uci_get_c("@global_singbox[0]", "clash_api_port") or "9090"))
+	local secret = trim(tostring(uci_get_c("@global_singbox[0]", "clash_api_secret") or ""))
+	if api_port == "" then return {}, node_ids end
+	-- Quick probe /proxies once
+	local hdr = (secret ~= "") and ("-H " .. util.shellquote("Authorization: Bearer " .. secret) .. " ") or ""
+	local raw = sys.exec(string.format("curl --noproxy '*' -s -m 1 %s'http://127.0.0.1:%s/proxies' 2>/dev/null", hdr, api_port)) or ""
+	local parsed = (raw ~= "") and jsonc.parse(raw) or nil
+	local pmap = (parsed and type(parsed.proxies) == "table") and parsed.proxies or nil
+	if not pmap then return {}, node_ids end
+
+	local tag_by_nid = {}
+	for ptag, pobj in pairs(pmap) do
+		if type(ptag) == "string" and type(pobj) == "table" then
+			for _, nid in ipairs(node_ids) do
+				if not tag_by_nid[nid] then
+					if ptag == ("spl-" .. nid) or ptag == ("kwl-fo-" .. nid) or ptag == ("kwl-live-" .. nid) or ptag == ("ut-" .. nid) or ptag:find("^" .. nid:gsub("([^%w])", "%%%1") .. ":") then
+						tag_by_nid[nid] = ptag
+					end
+				end
+			end
+		end
+	end
+
+	local hit_ids, rem_ids = {}, {}
+	for _, nid in ipairs(node_ids) do
+		if tag_by_nid[nid] then hit_ids[#hit_ids + 1] = nid else rem_ids[#rem_ids + 1] = nid end
+	end
+	if #hit_ids == 0 then return {}, node_ids end
+
+	local probe_u = UrlEncode(get_probe_url())
+	local tmp_d = "/tmp/kwl_clash_bd_" .. gen_random_char(5)
+	fs.mkdirr(tmp_d)
+	local cmds = {}
+	for i, nid in ipairs(hit_ids) do
+		local enc_tag = UrlEncode(tag_by_nid[nid])
+		local out_f = tmp_d .. "/" .. tostring(i) .. ".json"
+		cmds[#cmds + 1] = string.format(
+			"curl --noproxy '*' -s -m 4 %s'http://127.0.0.1:%s/proxies/%s/delay?timeout=3200&url=%s' > %s 2>/dev/null &",
+			hdr, api_port, enc_tag, probe_u, util.shellquote(out_f)
+		)
+	end
+	cmds[#cmds + 1] = "wait"
+	sys.call(table.concat(cmds, " "))
+
+	local live_results = {}
+	local retry_in_harness = {}
+	local now_ts = os.time() or 0
+	for i, nid in ipairs(hit_ids) do
+		local out_f = tmp_d .. "/" .. tostring(i) .. ".json"
+		local body = fs.access(out_f) and fs.readfile(out_f) or ""
+		local jr = (body ~= "") and jsonc.parse(body) or nil
+		local dval = jr and tonumber(jr.delay)
+		if dval and dval > 0 then
+			live_results[nid] = {
+				ok = true,
+				http_code = 204,
+				ms = math.max(1, math.floor(dval + 0.5)),
+				use_time = string.format("%.2f", dval),
+				unified_delay = true,
+				tested_at = now_ts,
+			}
+		else
+			-- Retest via half-concurrency or harness fallback
+			retry_in_harness[#retry_in_harness + 1] = nid
+		end
+	end
+	pcall(remove, tmp_d)
+	for _, nid in ipairs(rem_ids) do retry_in_harness[#retry_in_harness + 1] = nid end
+	return live_results, retry_in_harness
+end
+
+function run_batch_urltest(node_ids, opts)
+	opts = opts or {}
+	local clean_ids = {}
+	local seen = {}
+	for _, id in ipairs(node_ids or {}) do
+		local nid = trim(tostring(id or ""))
+		if nid ~= "" and not seen[nid] then
+			seen[nid] = true
+			clean_ids[#clean_ids + 1] = nid
+		end
+	end
+	if #clean_ids == 0 then return {} end
+
+	local all_results, remaining = try_batch_live_clash_delays(clean_ids)
+	local probe_url = get_probe_url()
+	local chunk_size = math.min(20, math.max(4, tonumber(opts.chunk_size) or 18))
+	local now_ts = os.time() or 0
+
+	local function run_curl_round(items, work_dir, max_parallel, timeout_sec)
+		local round_out = {}
+		local idx = 1
+		while idx <= #items do
+			local cmds = {}
+			local upper = math.min(#items, idx + max_parallel - 1)
+			for j = idx, upper do
+				local it = items[j]
+				local rf = work_dir .. "/r_" .. it.id .. ".txt"
+				local px = string.format("socks5h://%s:%d", it.host or "127.0.0.1", tonumber(it.port))
+				cmds[#cmds + 1] = string.format(
+					"( /usr/bin/curl -ksI -o /dev/null -x %s --connect-timeout %d --max-time %d -w '%%{http_code}:%%{time_pretransfer}:%%{time_starttransfer}' %s > %s 2>/dev/null; printf ':%%s' $? >> %s ) &",
+					util.shellquote(px),
+					timeout_sec,
+					timeout_sec + 1,
+					util.shellquote(probe_url),
+					util.shellquote(rf),
+					util.shellquote(rf)
+				)
+			end
+			cmds[#cmds + 1] = "wait"
+			sys.call(table.concat(cmds, " "))
+			for j = idx, upper do
+				local it = items[j]
+				local rf = work_dir .. "/r_" .. it.id .. ".txt"
+				local raw = fs.access(rf) and (fs.readfile(rf) or "") or ""
+				pcall(remove, rf)
+				local code, pre, start_t, crc = raw:match("^%s*(%d+):([%d%.]+):([%d%.]+):?(%d*)%s*$")
+				code, pre, start_t, crc = tonumber(code), tonumber(pre), tonumber(start_t), tonumber(crc) or 0
+				if code and code >= 200 and code < 400 and pre and start_t and start_t > 0 and start_t >= pre then
+					local ms_val = math.max(1, math.floor((start_t - pre) * 1000 + 0.5))
+					local hs_val = math.floor(pre * 1000 + 0.5)
+					round_out[it.id] = {
+						ok = true,
+						http_code = code,
+						ms = ms_val,
+						hs_ms = hs_val,
+						use_time = tostring(ms_val),
+						handshake_time = tostring(hs_val),
+						tested_at = now_ts,
+					}
+				else
+					local rcode, rlbl = classify_delay_error("", crc ~= 0 and crc or 28, code)
+					round_out[it.id] = {
+						ok = false,
+						http_code = (code and code > 0) and code or nil,
+						error_code = rcode,
+						error_label = rlbl,
+						error_raw = (crc ~= 0) and ("curl exit " .. tostring(crc)) or "",
+						tested_at = now_ts,
+					}
+				end
+			end
+			idx = upper + 1
+		end
+		return round_out
+	end
+
+	local c_idx = 1
+	while c_idx <= #remaining do
+		local slice = {}
+		local c_end = math.min(#remaining, c_idx + chunk_size - 1)
+		for j = c_idx, c_end do slice[#slice + 1] = remaining[j] end
+		local chunk_res = run_batch_singbox_harness(slice, function(ready_items, res_tbl, work_dir)
+			-- Round 1: full chunk concurrency
+			local r1 = run_curl_round(ready_items, work_dir, math.min(#ready_items, 16), 3)
+			local failed_items = {}
+			for _, it in ipairs(ready_items) do
+				local hit = r1[it.id]
+				if hit and hit.ok then
+					res_tbl[it.id] = hit
+				else
+					failed_items[#failed_items + 1] = it
+					res_tbl[it.id] = hit
+				end
+			end
+			-- Round 2 (v2rayN half-concurrency retry): re-probe timed-out nodes at <= 6 concurrency while core is warm
+			if #failed_items > 0 and opts.retry_failed ~= false then
+				local half_p = math.max(1, math.min(6, math.ceil(#ready_items / 2)))
+				local r2 = run_curl_round(failed_items, work_dir, half_p, 4)
+				for _, it in ipairs(failed_items) do
+					if r2[it.id] and r2[it.id].ok then
+						res_tbl[it.id] = r2[it.id]
+					end
+				end
+			end
+		end, opts)
+		for nid, rec in pairs(chunk_res) do
+			all_results[nid] = rec
+		end
+		c_idx = c_end + 1
+	end
+
+	-- Persist all batch results atomically once into delays_cache
+	fs.mkdirr(TMP_PATH)
+	local cache_tbl = read_delays_cache()
+	for nid, r in pairs(all_results) do
+		if r.ok and r.ms then
+			cache_tbl[nid] = {
+				ms = r.ms,
+				hs_ms = r.hs_ms,
+				code = "ok",
+				unified = r.unified_delay and true or nil,
+				ts = now_ts,
+			}
+		elseif r.code ~= "skip" then
+			cache_tbl[nid] = {
+				code = r.error_code or r.code or "timeout",
+				label = r.error_label or r.label or i18n.translate("Timeout"),
+				raw = r.error_raw or r.raw or "",
+				ts = now_ts,
+			}
+		end
+	end
+	local tmp_f = get_delays_cache_file() .. ".tmp." .. tostring(nixio.getpid() or "0")
+	local enc = jsonc.stringify(cache_tbl)
+	if enc and fs.writefile(tmp_f, enc) then
+		os.rename(tmp_f, get_delays_cache_file())
+	else
+		pcall(remove, tmp_f)
+	end
+
+	return all_results
+end
+
+function run_batch_udptest(node_ids, opts)
+	opts = opts or {}
+	local stun = require "luci.kwall.stun_probe"
+	local clean_ids = {}
+	local seen = {}
+	for _, id in ipairs(node_ids or {}) do
+		local nid = trim(tostring(id or ""))
+		if nid ~= "" and not seen[nid] then
+			seen[nid] = true
+			clean_ids[#clean_ids + 1] = nid
+		end
+	end
+	if #clean_ids == 0 then return {} end
+
+	local stun_cands = stun.resolve_stun_candidates_fast(nixio)
+	local all_results = {}
+	local chunk_size = math.min(8, math.max(1, tonumber(opts.chunk_size) or 6))
+	local now_ts = os.time() or 0
+	local idx = 1
+	while idx <= #clean_ids do
+		local slice = {}
+		local upper = math.min(#clean_ids, idx + chunk_size - 1)
+		for j = idx, upper do slice[#slice + 1] = clean_ids[j] end
+		local chunk_res = run_batch_singbox_harness(slice, function(ready_items, res_tbl)
+			for _, it in ipairs(ready_items) do
+				local ures = stun.probe_socks5_udp_fast(it.host or "127.0.0.1", it.port, {
+					nixio = nixio,
+					candidates = stun_cands,
+					timeout_ms = tonumber(opts.timeout_ms) or 1500,
+				})
+				res_tbl[it.id] = {
+					ok = ures.ok and true or false,
+					ms = ures.ms,
+					mode = ures.mode,
+					error = ures.error,
+					ts = now_ts,
+				}
+			end
+		end, opts)
+		for nid, rec in pairs(chunk_res) do
+			all_results[nid] = rec
+			record_udp_cache(nid, rec)
+		end
+		idx = upper + 1
+	end
+	return all_results
+end
+
+-- Post-Subscription Automated Workflow (Top 3: Auto-Test + 3-Circuit-Breaker Clean + Latency Sort)
+function run_subscription_post_workflow(sub_entries, is_cron, log_fn)
+	if type(sub_entries) ~= "table" or #sub_entries == 0 then return { changed = false } end
+	local logger = type(log_fn) == "function" and log_fn or log
+	local cur = uci
+	local any_changed = false
+	local active_changed = false
+
+	-- Collect all protected referenced node IDs across Global, Shunt, Socks, URLTest, and Chain Proxy
+	local protected = {}
+	local function mark_ref(v)
+		if type(v) == "table" then
+			for _, x in ipairs(v) do mark_ref(x) end
+		elseif type(v) == "string" then
+			for tok in v:gmatch("%S+") do
+				if tok ~= "" and tok ~= "nil" and tok ~= "default" then protected[tok] = true end
+			end
+		end
+	end
+	mark_ref(uci_get_c("@global[0]", "node"))
+	mark_ref(uci_get_c("@global[0]", "udp_node"))
+	mark_ref(get_cache_var("ACL_GLOBAL_node"))
+	mark_ref(get_cache_var("socks_failover"))
+	uci_foreach_c("socks", function(sk) mark_ref(sk.node) end)
+	uci_foreach_c("simple_shunt_rule", function(sr) mark_ref(sr.node) end)
+	uci_foreach_c("lan_acl", function(la) mark_ref(la.node) end)
+	uci_foreach_c("nodes", function(nd)
+		if nd.is_fav == "1" or (nd.user_edited and nd.user_edited ~= "") then
+			protected[nd[".name"]] = true
+		end
+		if nd.protocol == "_shunt" then
+			mark_ref(nd.default_node)
+			mark_ref(nd.main_node)
+		elseif nd.protocol == "_urltest" then
+			mark_ref(nd.urltest_node)
+		end
+		mark_ref(nd.preproxy_node)
+		mark_ref(nd.to_node)
+	end)
+
+	for _, sub in ipairs(sub_entries) do
+		local sid = sub.id
+		local rmk = trim(tostring(sub.remark or ""))
+		local wf = tonumber(sub.workflow) or 0
+		-- Snapshot consistency check: verify subscription still exists with same remark
+		local live_sub = sid and uci_get_c(sid) or nil
+		if wf >= 1 and rmk ~= "" and live_sub and trim(tostring(live_sub.remark or "")) == rmk then
+			local grp_nodes = {}
+			uci_foreach_c("nodes", function(nd)
+				if trim(tostring(nd.group or "")):lower() == rmk:lower() and has_valid_node_endpoint(nd) then
+					grp_nodes[#grp_nodes + 1] = nd
+				end
+			end)
+			if #grp_nodes > 0 and (not is_cron or #grp_nodes <= 120) then
+				local test_ids = {}
+				for _, nd in ipairs(grp_nodes) do
+					if not is_failover_info_node(nd.remarks or "") then
+						test_ids[#test_ids + 1] = nd[".name"]
+					end
+				end
+				if #test_ids > 0 then
+					logger(string.format("订阅工作流【%s】：正在批量真连接测速 %d 个节点...", rmk, #test_ids))
+					local t_res = run_batch_urltest(test_ids, { chunk_size = 18, retry_failed = true })
+					local ok_cnt, fail_cnt, best_ms = 0, 0, nil
+					local dead_unprotected = {}
+					for _, nid in ipairs(test_ids) do
+						local r = t_res[nid]
+						if r and r.ok and r.ms then
+							ok_cnt = ok_cnt + 1
+							if not best_ms or r.ms < best_ms then best_ms = r.ms end
+						else
+							fail_cnt = fail_cnt + 1
+							if not protected[nid] then
+								dead_unprotected[#dead_unprotected + 1] = nid
+							end
+						end
+					end
+
+					local removed_cnt = 0
+					if wf == 2 and #dead_unprotected > 0 then
+						local fail_ratio = fail_cnt / math.max(1, #test_ids)
+						if ok_cnt == 0 or fail_ratio >= 0.70 then
+							logger(string.format("订阅工作流【%s】：触发防误删熔断（超时率 %d%% >= 70%%，疑似本地网络波动），已保留全部节点。", rmk, math.floor(fail_ratio * 100 + 0.5)))
+						else
+							for _, d_id in ipairs(dead_unprotected) do
+								cur:delete(c_config, d_id)
+								removed_cnt = removed_cnt + 1
+							end
+							any_changed = true
+						end
+					end
+
+					-- Collect remaining nodes in UCI order and sort group nodes ascending by measured latency (info/timeout sunk cleanly)
+					local all_sec_order = {}
+					local grp_positions = {}
+					local grp_remaining = {}
+					local idx_cursor = 0
+					uci_foreach_c("nodes", function(nd)
+						idx_cursor = idx_cursor + 1
+						local nid = nd[".name"]
+						all_sec_order[idx_cursor] = nid
+						if trim(tostring(nd.group or "")):lower() == rmk:lower() and not tostring(nd.protocol or ""):find("^_") then
+							grp_positions[#grp_positions + 1] = idx_cursor
+							local r = t_res[nid]
+							local sort_w
+							if is_failover_info_node(nd.remarks or "") then
+								sort_w = -1 -- Keep quota/expiry banner nodes pinned at top if user didn't filter them
+							elseif r and r.ok and r.ms then
+								sort_w = r.ms
+							else
+								sort_w = 999999 + idx_cursor
+							end
+							grp_remaining[#grp_remaining + 1] = { id = nid, w = sort_w, orig = idx_cursor }
+						end
+					end)
+					table.sort(grp_remaining, function(a, b)
+						if a.w ~= b.w then return a.w < b.w end
+						return a.orig < b.orig
+					end)
+					for pos_i, slot_idx in ipairs(grp_positions) do
+						if grp_remaining[pos_i] then
+							all_sec_order[slot_idx] = grp_remaining[pos_i].id
+						end
+					end
+					for new_i, sec_name in ipairs(all_sec_order) do
+						cur:reorder(c_config, sec_name, new_i - 1)
+					end
+					any_changed = true
+					logger(string.format(
+						"订阅工作流【%s】完成：可用 %d/%d%s%s，已按真实延迟升序重排。",
+						rmk, ok_cnt, #test_ids,
+						best_ms and string.format("（最快 %dms）", best_ms) or "",
+						(removed_cnt > 0) and string.format("，已清理 %d 个失效节点", removed_cnt) or ""
+					))
+				end
+			end
+		end
+	end
+
+	if any_changed then
+		uci_save_c(true)
+	end
+	return { changed = any_changed, active_changed = active_changed }
 end
 
 function read_delays_cache()
@@ -7636,4 +8728,1441 @@ function read_unlock_nodes_cache(valid_uci)
 		end
 	end
 	return out
+end
+
+
+-- [[ r52: Hiddify-Inspired Zero-Side-Effect Helpers (Top 1, Top 3, Top 4, Top 7, Top 8B) ]]
+
+TRACE_SESSION_FILE = TMP_PATH .. "/trace_session.json"
+SPEED_CACHE_FILE = TMP_PATH .. "/speed_test.json"
+SUB_DIAG_FILE = TMP_PATH .. "/sub_diag.json"
+
+function read_trace_session()
+	if not fs.access(TRACE_SESSION_FILE) then
+		return { active = false }
+	end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(TRACE_SESSION_FILE) or "")
+	if not ok or type(tbl) ~= "table" then
+		pcall(fs.remove, TRACE_SESSION_FILE)
+		return { active = false }
+	end
+	local now_ts = os.time() or 0
+	local until_ts = tonumber(tbl.until_ts) or 0
+	if until_ts <= 0 or (now_ts > 0 and now_ts >= until_ts) then
+		pcall(fs.remove, TRACE_SESSION_FILE)
+		return { active = false, expired = true, prev_level = tbl.prev_level or "warn" }
+	end
+	return {
+		active = true,
+		until_ts = until_ts,
+		started_ts = tonumber(tbl.started_ts) or now_ts,
+		left_sec = math.max(1, until_ts - now_ts),
+		prev_level = tostring(tbl.prev_level or "warn"),
+	}
+end
+
+function start_trace_session(duration_sec)
+	local dur = math.min(1800, math.max(60, tonumber(duration_sec) or 600))
+	local cur_st = read_trace_session()
+	local prev_lv = (cur_st.active and cur_st.prev_level) or tostring(uci_get_c("@global[0]", "loglevel") or "warn")
+	local now_ts = os.time() or 0
+	local until_ts = now_ts + dur
+	fs.mkdirr(TMP_PATH)
+	local payload = jsonc.stringify({
+		started_ts = now_ts,
+		until_ts = until_ts,
+		prev_level = prev_lv,
+	})
+	fs.writefile(TRACE_SESSION_FILE, payload or "{}")
+	return {
+		active = true,
+		started_ts = now_ts,
+		until_ts = until_ts,
+		left_sec = dur,
+		prev_level = prev_lv,
+	}
+end
+
+function stop_trace_session()
+	local cur_st = read_trace_session()
+	pcall(fs.remove, TRACE_SESSION_FILE)
+	return {
+		active = false,
+		was_active = cur_st.active and true or false,
+		prev_level = cur_st.prev_level or tostring(uci_get_c("@global[0]", "loglevel") or "warn"),
+	}
+end
+
+function read_speed_cache()
+	if not fs.access(SPEED_CACHE_FILE) then return {} end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(SPEED_CACHE_FILE) or "")
+	return (ok and type(tbl) == "table") and tbl or {}
+end
+
+function record_speed_cache(nid, entry)
+	nid = trim(tostring(nid or ""))
+	if nid == "" or type(entry) ~= "table" then return end
+	fs.mkdirr(TMP_PATH)
+	local tbl = read_speed_cache()
+	entry.ts = tonumber(entry.ts) or os.time() or 0
+	tbl[nid] = entry
+	local keys = {}
+	for k, v in pairs(tbl) do
+		if type(v) == "table" then keys[#keys + 1] = k else tbl[k] = nil end
+	end
+	if #keys > 300 then
+		table.sort(keys, function(a, b) return (tonumber(tbl[a].ts) or 0) > (tonumber(tbl[b].ts) or 0) end)
+		for i = 301, #keys do tbl[keys[i]] = nil end
+	end
+	local tmp_f = SPEED_CACHE_FILE .. ".tmp." .. tostring(nixio.getpid() or "0")
+	local enc = jsonc.stringify(tbl)
+	if enc and fs.writefile(tmp_f, enc) then
+		os.rename(tmp_f, SPEED_CACHE_FILE)
+	else
+		pcall(fs.remove, tmp_f)
+	end
+end
+
+function format_speed_mbps(bps)
+	local mbps = (tonumber(bps) or 0) * 8 / 1000000
+	if mbps <= 0 then return "0", 0, "red" end
+	local str
+	if mbps < 1 then
+		str = string.format("%.2f", mbps)
+	elseif mbps < 10 then
+		str = string.format("%.1f", mbps)
+	else
+		str = tostring(math.floor(mbps + 0.5))
+	end
+	local tier = (mbps >= 10) and "green" or ((mbps >= 2) and "amber" or "red")
+	return str, mbps, tier
+end
+
+-- Top 8B: Strict single-node on-demand 2MB / 5s throughput micro-test (never batch, never cron)
+function run_single_node_speed_microtest(nid)
+	nid = trim(tostring(nid or ""))
+	if nid == "" then
+		return { ok = false, error = i18n.translate("Invalid node ID.") }
+	end
+	local nsec = uci_get_c(nid)
+	if not nsec or tostring(nsec.protocol or "") == "_shunt" then
+		return { ok = false, error = i18n.translate("This virtual node does not support single-node throughput micro-testing.") }
+	end
+	local now_ts = os.time() or 0
+	local out_rec = nil
+	local _, h_err = run_batch_singbox_harness({ nid }, function(ready_items, _, work_dir)
+		local it = ready_items[1]
+		if not it then return end
+		local px = string.format("socks5h://%s:%d", it.host or "127.0.0.1", tonumber(it.port))
+		local urls = {
+			"https://speed.cloudflare.com/__down?bytes=2000000",
+			"https://cachefly.cachefly.net/2mb.test",
+		}
+		for _, u in ipairs(urls) do
+			local rf = work_dir .. "/spd.txt"
+			local cmd = string.format(
+				"/usr/bin/curl -ksL -r 0-1999999 -o /dev/null -x %s --connect-timeout 3 --max-time 5 -w '%%{http_code}:%%{size_download}:%%{time_starttransfer}:%%{time_total}' %s > %s 2>/dev/null; printf ':%%s' $? >> %s",
+				util.shellquote(px),
+				util.shellquote(u),
+				util.shellquote(rf),
+				util.shellquote(rf)
+			)
+			sys.call(cmd)
+			local raw = fs.access(rf) and (fs.readfile(rf) or "") or ""
+			pcall(fs.remove, rf)
+			local hcode, dl_sz, t_start, t_tot, crc = raw:match("^%s*(%d+):([%d%.]+):([%d%.]+):([%d%.]+):?(%d*)%s*$")
+			hcode, dl_sz, t_start, t_tot, crc = tonumber(hcode), tonumber(dl_sz) or 0, tonumber(t_start) or 0, tonumber(t_tot) or 0, tonumber(crc) or 0
+			-- Accept partial download even if curl hit --max-time 5 (exit 28) as long as >= 64KB transferred cleanly!
+			if hcode and hcode >= 200 and hcode < 400 and dl_sz >= 65536 and t_tot > 0 then
+				local xfer_sec = t_tot - ((t_start > 0 and t_start < t_tot) and t_start or 0)
+				if xfer_sec < 0.03 then xfer_sec = math.max(0.03, t_tot) end
+				local bps = dl_sz / xfer_sec
+				local mbps_str, mbps_num, tier = format_speed_mbps(bps)
+				out_rec = {
+					ok = true,
+					mbps = tonumber(string.format("%.2f", mbps_num)) or mbps_num,
+					mbps_str = mbps_str,
+					tier = tier,
+					bytes = math.floor(dl_sz),
+					ts = now_ts,
+				}
+				break
+			end
+		end
+		if not out_rec then
+			out_rec = {
+				ok = false,
+				tier = "red",
+				error = i18n.translate("Throughput test timed out or blocked"),
+				ts = now_ts,
+			}
+		end
+	end, { chunk_size = 1 })
+
+	if not out_rec then
+		out_rec = {
+			ok = false,
+			tier = "red",
+			error = h_err or i18n.translate("Failed to start test harness"),
+			ts = now_ts,
+		}
+	end
+	record_speed_cache(nid, out_rec)
+	return out_rec
+end
+
+-- Top 1: Pure passive zero-packet Active Path Health & Fastest Healthy Alternative evaluator
+function evaluate_active_path_health()
+	local default_acl_on = (get_cache_var("ENABLED_DEFAULT_ACL") == "1")
+	if not default_acl_on then return nil end
+	local cfg_node = uci_get_c("@global[0]", "node") or ""
+	local run_node = get_cache_var("ACL_GLOBAL_node") or cfg_node
+	if not run_node or run_node == "" or run_node == "nil" then return nil end
+
+	local dcache = read_delays_cache()
+	local rtt_map = read_smart_rtt_map("socks_failover")
+	local now_ts = os.time() or 0
+	local FRESH_FAIL_WINDOW = 1800 -- Only flag degraded on probe results within the last 30 minutes
+
+	local function get_node_passive_health(nid)
+		if not nid or nid == "" or nid:find("^_") then
+			return "untested", nil, nil
+		end
+		local d = dcache[nid]
+		local r = rtt_map[nid]
+		local d_ts = (type(d) == "table") and (tonumber(d.ts) or 0) or 0
+		local r_ts = (type(r) == "table") and (tonumber(r.ts) or 0) or 0
+		if d and d_ts >= r_ts then
+			if d.code == "ok" and tonumber(d.ms) and tonumber(d.ms) > 0 then
+				return "ok", tonumber(d.ms), nil
+			elseif d.code and d.code ~= "ok" and (now_ts <= 0 or (now_ts - d_ts) <= FRESH_FAIL_WINDOW) then
+				return "failed", nil, tostring(d.label or d.code)
+			end
+		end
+		if r then
+			if r.stage ~= "fail" and tonumber(r.rtt) and tonumber(r.rtt) > 0 then
+				return "ok", tonumber(r.rtt), nil
+			elseif r.stage == "fail" and (now_ts <= 0 or r_ts == 0 or (now_ts - r_ts) <= FRESH_FAIL_WINDOW) then
+				return "failed", nil, i18n.translate("Timeout")
+			end
+		end
+		return "untested", nil, nil
+	end
+
+	local fo_active = (get_cache_var("FAILOVER_ACTIVE") == "1")
+	local leaf_id = run_node
+	local context_mode = "direct_node"
+	local shunt_id = nil
+
+	if run_node == "socks_failover" or (fo_active and get_cache_var("FAILOVER_TARGET") == "global") then
+		leaf_id = get_cache_var("socks_failover") or get_cache_var("FAILOVER_MAIN_NODE") or cfg_node
+		context_mode = "failover"
+	else
+		local nsec = uci_get_c(run_node)
+		if type(nsec) ~= "table" then return nil end
+		if nsec.protocol == "_shunt" then
+			shunt_id = run_node
+			context_mode = "shunt"
+			if fo_active and get_cache_var("FAILOVER_SHUNT_NODE") == run_node then
+				leaf_id = get_cache_var("socks_failover") or nsec.default_node
+			else
+				local ok_su, s_util = pcall(require, "luci.kwall.util_simple_shunt")
+				leaf_id = (ok_su and s_util and s_util.get_effective_default_node and s_util.get_effective_default_node(nsec)) or nsec.default_node
+			end
+		elseif nsec.protocol == "_urltest" then
+			context_mode = "urltest"
+			local children = (nsec.node_add_mode == "batch") and get_batch_nodes(nsec) or nsec.urltest_node
+			if type(children) == "string" then
+				local t = {}; for w in children:gmatch("%S+") do t[#t + 1] = w end; children = t
+			end
+			children = type(children) == "table" and children or {}
+			if #children == 0 then
+				leaf_id = nil
+			else
+				-- URLTest group is only degraded if EVERY tested child failed and zero child is ok/untested
+				local any_ok_or_untested = false
+				local best_c, best_ms = children[1], nil
+				for _, cid in ipairs(children) do
+					local st, cms = get_node_passive_health(cid)
+					if st == "ok" then
+						any_ok_or_untested = true
+						if not best_ms or cms < best_ms then best_ms = cms; best_c = cid end
+					elseif st == "untested" then
+						any_ok_or_untested = true
+					end
+				end
+				if any_ok_or_untested then
+					return { degraded = false, mode = "urltest", active_id = best_c, active_ms = best_ms }
+				end
+				leaf_id = children[1]
+			end
+		elseif nsec.protocol == "_iface" then
+			return { degraded = false, mode = "iface" }
+		end
+	end
+
+	if not leaf_id or leaf_id == "" or leaf_id == "_direct" or leaf_id == "_blackhole" then
+		return { degraded = false, mode = context_mode }
+	end
+
+	local lsec = uci_get_c(leaf_id)
+	if type(lsec) ~= "table" then return nil end
+	if lsec.protocol == "_urltest" then
+		return { degraded = false, mode = "urltest" }
+	end
+
+	local steps = {}
+	local degraded = false
+	local fail_reason = ""
+	local l_rmk = get_node_remarks(lsec) or lsec.remarks or leaf_id
+	local main_st, main_ms, main_err = get_node_passive_health(leaf_id)
+
+	local cp = tostring(lsec.chain_proxy or "")
+	if cp == "1" and lsec.preproxy_node and lsec.preproxy_node ~= "" then
+		local pre_id = lsec.preproxy_node
+		local psec = uci_get_c(pre_id)
+		local p_rmk = (psec and (get_node_remarks(psec) or psec.remarks)) or pre_id
+		local pre_st, pre_ms, pre_err = get_node_passive_health(pre_id)
+		steps[#steps + 1] = { role = "unblocker", id = pre_id, remark = p_rmk, state = pre_st, ms = pre_ms, err = pre_err }
+		local eff_main_st = (pre_st == "failed") and "blocked" or main_st
+		steps[#steps + 1] = { role = "main", id = leaf_id, remark = l_rmk, state = eff_main_st, ms = main_ms, err = main_err, is_final = true }
+		if pre_st == "failed" then
+			degraded = true
+			fail_reason = i18n.translatef("Preproxy hop '%s' is unreachable", p_rmk)
+		elseif main_st == "failed" then
+			degraded = true
+			fail_reason = i18n.translatef("Exit node '%s' timed out", l_rmk)
+		end
+	elseif cp == "2" and lsec.to_node and lsec.to_node ~= "" then
+		local to_id = lsec.to_node
+		local tsec = uci_get_c(to_id)
+		local t_rmk = (tsec and (get_node_remarks(tsec) or tsec.remarks)) or to_id
+		local to_st, to_ms, to_err = get_node_passive_health(to_id)
+		steps[#steps + 1] = { role = "main", id = leaf_id, remark = l_rmk, state = main_st, ms = main_ms, err = main_err }
+		local eff_to_st = (main_st == "failed") and "blocked" or to_st
+		steps[#steps + 1] = { role = "landing", id = to_id, remark = t_rmk, state = eff_to_st, ms = to_ms, err = to_err, is_final = true }
+		if main_st == "failed" then
+			degraded = true
+			fail_reason = i18n.translatef("Front node '%s' timed out", l_rmk)
+		elseif to_st == "failed" then
+			degraded = true
+			fail_reason = i18n.translatef("Landing shield '%s' timed out", t_rmk)
+		end
+	else
+		steps[#steps + 1] = { role = "main", id = leaf_id, remark = l_rmk, state = main_st, ms = main_ms, err = main_err, is_final = true }
+		if main_st == "failed" then
+			degraded = true
+			fail_reason = i18n.translatef("Current outbound '%s' failed recent connectivity probe", l_rmk)
+		end
+	end
+
+	local fastest_alt = nil
+	if degraded then
+		uci_foreach_c("nodes", function(nd)
+			local nid = nd[".name"]
+			if nid and nid ~= leaf_id and not tostring(nd.protocol or ""):find("^_") and has_valid_node_endpoint(nd) then
+				local rmk = nd.remarks or nid
+				if not is_failover_info_node(rmk) then
+					local st, ms = get_node_passive_health(nid)
+					if st == "ok" and ms and ms > 0 then
+						if not fastest_alt or ms < fastest_alt.ms then
+							fastest_alt = {
+								id = nid,
+								remark = rmk,
+								ms = ms,
+							}
+						end
+					end
+				end
+			end
+		end)
+	end
+
+	return {
+		degraded = degraded,
+		mode = context_mode,
+		shunt_id = shunt_id,
+		active_id = leaf_id,
+		reason = fail_reason,
+		steps = steps,
+		fastest_alt = fastest_alt,
+	}
+end
+
+-- Shared zero-disconnect physical WAN direct Sing-Box harness (routing_mark = 255 bypasses KWL_OUTPUT & TUN)
+function run_underlay_direct_harness(worker_fn)
+	local sb_bin = finded_com("sing-box")
+	if not sb_bin or sb_bin == "" then
+		return nil, "missing_singbox"
+	end
+	local work_dir = "/tmp/kwl_wan_" .. tostring(nixio.getpid() or "0") .. "_" .. gen_random_char(5)
+	fs.mkdirr(work_dir)
+	local port = get_new_port(48800 + ((tonumber(nixio.getpid()) or 0) % 400))
+	local cfg = {
+		log = { disabled = true },
+		dns = {
+			servers = { { type = "local", tag = "direct", prefer_go = true } },
+		},
+		inbounds = {
+			{ type = "mixed", tag = "wan-in", listen = "127.0.0.1", listen_port = port },
+		},
+		outbounds = {
+			{ type = "direct", tag = "direct-wan", routing_mark = 255 },
+		},
+		route = {
+			final = "direct-wan",
+			default_domain_resolver = { server = "direct" },
+		},
+	}
+	local cfg_f = work_dir .. "/wan.json"
+	local pid_f = work_dir .. "/wan.pid"
+	fs.writefile(cfg_f, jsonc.stringify(cfg) or "{}")
+	sys.call(string.format("(%s run -c %s >/dev/null 2>&1 & echo $! > %s)", util.shellquote(sb_bin), util.shellquote(cfg_f), util.shellquote(pid_f)))
+	local sb_pid = tonumber(trim(fs.readfile(pid_f) or ""))
+	for _ = 1, 20 do
+		local s = nixio.socket("inet", "stream")
+		if s then
+			s:setopt("socket", "rcvtimeo", 1)
+			s:setopt("socket", "sndtimeo", 1)
+			local ok_c = s:connect("127.0.0.1", port)
+			s:close()
+			if ok_c then break end
+		end
+		if nixio.nanosleep then nixio.nanosleep(0, 40000000) else sys.call("sleep 0.05 2>/dev/null || sleep 1") end
+	end
+
+	local ok_w, res_or_err = pcall(worker_fn, "127.0.0.1", port, work_dir)
+	if sb_pid and sb_pid > 1 then
+		sys.call("kill -9 " .. tostring(sb_pid) .. " >/dev/null 2>&1")
+	end
+	pcall(remove, work_dir)
+	if not ok_w then return nil, tostring(res_or_err) end
+	return res_or_err, nil
+end
+
+-- Pure-Lua RFC 9000 §6/§14.1 QUIC UDP 443 1200-byte GREASE-version probe over SOCKS5 UDP ASSOCIATE
+-- Any standards-compliant QUIC server (1.1.1.1:443, 8.8.8.8:443) MUST reply immediately with a QUIC Version Negotiation UDP packet unless UDP 443 is dropped by ISP.
+function probe_socks5_quic_udp443(socks_host, socks_port, timeout_ms)
+	local stun = require "luci.kwall.stun_probe"
+	local tcp = nixio.socket("inet", "stream")
+	if not tcp then return { ok = false, error = "socket_err" } end
+	local sec = math.max(1, math.ceil((tonumber(timeout_ms) or 1400) / 1000))
+	tcp:setopt("socket", "rcvtimeo", sec)
+	tcp:setopt("socket", "sndtimeo", sec)
+	if not tcp:connect(socks_host, tonumber(socks_port)) then
+		tcp:close()
+		return { ok = false, error = "connect_failed" }
+	end
+	tcp:send(string.char(0x05, 0x01, 0x00))
+	local h = tcp:recv(2)
+	if not h or #h < 2 or h:byte(2) ~= 0x00 then
+		tcp:close()
+		return { ok = false, error = "auth_failed" }
+	end
+	tcp:send(string.char(0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+	local rep = tcp:recv(10)
+	if not rep or #rep < 10 or rep:byte(2) ~= 0x00 or rep:byte(4) ~= 0x01 then
+		tcp:close()
+		return { ok = false, error = "udp_assoc_unsupported" }
+	end
+	local r_ip = string.format("%d.%d.%d.%d", rep:byte(5), rep:byte(6), rep:byte(7), rep:byte(8))
+	if r_ip == "0.0.0.0" then r_ip = socks_host end
+	local r_port = rep:byte(9) * 256 + rep:byte(10)
+
+	local udp = nixio.socket("inet", "dgram")
+	if not udp then
+		tcp:close()
+		return { ok = false, error = "udp_socket_err" }
+	end
+	udp:setopt("socket", "rcvtimeo", 1)
+	local dcid = string.char(0x4b, 0x57, 0x4c, 0x51, math.random(0, 255), math.random(0, 255), math.random(0, 255), math.random(0, 255))
+	-- Long header (0xc0) + Reserved Version (0x1a2a3a4a) + DCID len (8) + DCID + SCID len (0) + 1185 zero padding = 1200 bytes (RFC 9000 §14.1 minimum Initial datagram)
+	local quic_pkt = string.char(0xc0, 0x1a, 0x2a, 0x3a, 0x4a, 0x08) .. dcid .. string.char(0x00) .. string.rep("\0", 1185)
+	local targets = { "1.1.1.1", "8.8.8.8" }
+	local t0 = os.clock()
+	for _, dst in ipairs(targets) do
+		udp:sendto(stun.wrap_socks5_udp(dst, 443, quic_pkt), r_ip, r_port)
+	end
+	local got_ok = false
+	for _ = 1, 2 do
+		local dgram = udp:recv(2048)
+		if dgram and #dgram > 14 then
+			local payload = stun.unwrap_socks5_udp(dgram)
+			-- QUIC Long Header bit (0x80) and Version Negotiation (0x00000000) or Server Initial
+			if payload and #payload >= 7 and payload:byte(1) >= 128 then
+				got_ok = true
+				break
+			end
+		end
+	end
+	local elapsed_ms = math.max(1, math.floor((os.clock() - t0) * 1000 + 0.5))
+	udp:close()
+	tcp:close()
+	local _, res1 = probe_one("1.1.1.1")
+	return res1 or { ok = false, reason = "quic_udp443_blocked" }
+end
+
+
+-- [[ r53: Surfboard-Inspired Zero-Side-Effect Helpers (Top 3, Top 5, Top 7, Top 8A/8B) ]]
+
+MODE_OVERRIDE_FILE = TMP_PATH .. "/mode_override.json"
+CLOCK_SKEW_CACHE_FILE = TMP_PATH .. "/clock_skew.json"
+PCAP_STATE_FILE = TMP_PATH .. "/pcap_capture.json"
+PCAP_OUTPUT_FILE = TMP_PATH .. "/kwall_diag_capture.pcap"
+
+function read_mode_override()
+	if not fs.access(MODE_OVERRIDE_FILE) then
+		return { active = false }
+	end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(MODE_OVERRIDE_FILE) or "")
+	if not ok or type(tbl) ~= "table" or type(tbl.mode) ~= "string" or tbl.mode == "" then
+		pcall(fs.remove, MODE_OVERRIDE_FILE)
+		return { active = false }
+	end
+	local m = tbl.mode
+	if m ~= "global" and m ~= "chnroute" and m ~= "gfwlist" and m ~= "direct" then
+		pcall(fs.remove, MODE_OVERRIDE_FILE)
+		return { active = false }
+	end
+	return {
+		active = true,
+		mode = m,
+		leaf_node = tostring(tbl.leaf_node or ""),
+		saved_node = tostring(tbl.saved_node or ""),
+		ts = tonumber(tbl.ts) or 0,
+	}
+end
+
+function resolve_primary_leaf_proxy_node(cur_node_id)
+	local nid = trim(tostring(cur_node_id or uci_get_c("@global[0]", "node") or ""))
+	if nid ~= "" then
+		local nsec = uci_get_c(nid)
+		if nsec and nsec.protocol == "_shunt" then
+			local def = trim(tostring(nsec.default_node or ""))
+			if def ~= "" and def ~= "_direct" and def ~= "_blackhole" and uci_get_c(def) then
+				return def
+			end
+			local ok_su, su = pcall(require, "luci.kwall.util_simple_shunt")
+			if ok_su and su and su.get_effective_default_node then
+				local ed = su.get_effective_default_node(nsec)
+				if ed and ed ~= "" and ed ~= "_direct" and ed ~= "_blackhole" and uci_get_c(ed) then
+					return ed
+				end
+			end
+			if ok_su and su and su.get_first_proxy_node_id then
+				local fp = su.get_first_proxy_node_id()
+				if fp and fp ~= "" then return fp end
+			end
+		elseif nsec then
+			return nid
+		end
+	end
+	local fallback_id = ""
+	uci:foreach(c_config, "nodes", function(s)
+		if s[".name"] and not tostring(s.protocol or ""):find("^_") then
+			fallback_id = s[".name"]
+			return false
+		end
+	end)
+	return fallback_id
+end
+
+function set_mode_override(mode_key)
+	local m = trim(tostring(mode_key or "")):lower()
+	if m == "" or m == "restore" or m == "off" then
+		local had = fs.access(MODE_OVERRIDE_FILE) and true or false
+		pcall(fs.remove, MODE_OVERRIDE_FILE)
+		return { ok = true, active = false, restored = had }
+	end
+	if m ~= "global" and m ~= "chnroute" and m ~= "gfwlist" and m ~= "direct" then
+		return { ok = false, message = "Invalid routing mode override: " .. tostring(m) }
+	end
+	local cur_gnode = tostring(uci_get_c("@global[0]", "node") or "")
+	local leaf = ""
+	if m ~= "direct" then
+		leaf = resolve_primary_leaf_proxy_node(cur_gnode)
+		if leaf == "" then
+			return { ok = false, message = i18n.translate("No usable proxy node available to switch routing mode.") }
+		end
+	end
+	fs.mkdirr(TMP_PATH)
+	local payload = jsonc.stringify({
+		mode = m,
+		leaf_node = leaf,
+		saved_node = cur_gnode,
+		ts = os.time() or 0,
+	})
+	fs.writefile(MODE_OVERRIDE_FILE, payload or "{}")
+	return {
+		ok = true,
+		active = true,
+		mode = m,
+		leaf_node = leaf,
+		saved_node = cur_gnode,
+	}
+end
+
+function is_node_udp_unsupported(node)
+	if type(node) ~= "table" then return false end
+	local proto = tostring(node.protocol or ""):lower()
+	if proto:find("^_") then return false end
+	if proto == "http" then return true end
+	if tostring(node.udp_disabled or "") == "1" or tostring(node.udp_relay or "") == "0" then
+		return true
+	end
+	return false
+end
+
+local _MONTH_MAP = {
+	jan = 1, feb = 2, mar = 3, apr = 4, may = 5, jun = 6,
+	jul = 7, aug = 8, sep = 9, oct = 10, nov = 11, dec = 12,
+}
+
+-- Convert UTC Y/M/D H:M:S to Unix epoch seconds cleanly in pure Lua without timezone pollution
+function parse_http_date_utc(hdr_blob)
+	if type(hdr_blob) ~= "string" or hdr_blob == "" then return nil end
+	local d_str = hdr_blob:match("[Dd][Aa][Tt][Ee]%s*:%s*([^\r\n]+)") or hdr_blob
+	local day_s, mon_s, yr_s, hh_s, mm_s, ss_s = d_str:match("(%d%d?)%s+(%a%a%a)%s+(%d%d%d%d)%s+(%d%d):(%d%d):(%d%d)")
+	if not day_s then return nil end
+	local mon = _MONTH_MAP[mon_s:lower()]
+	local yr = tonumber(yr_s)
+	local day = tonumber(day_s)
+	local hh = tonumber(hh_s)
+	local mm = tonumber(mm_s)
+	local ss = tonumber(ss_s)
+	if not (mon and yr and day and hh and mm and ss) or yr < 2020 or yr > 2100 then return nil end
+	-- Howard Hinnant civil-from-days formula (exact UTC epoch seconds)
+	local y = yr - ((mon <= 2) and 1 or 0)
+	local era = math.floor((y >= 0 and y or (y - 399)) / 400)
+	local yoe = y - era * 400
+	local mp = mon + ((mon > 2) and -3 or 9)
+	local doy = math.floor((153 * mp + 2) / 5) + day - 1
+	local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+	local days = era * 146097 + doe - 719468
+	return days * 86400 + hh * 3600 + mm * 60 + ss
+end
+
+function check_system_clock_skew(allow_net_probe)
+	local local_ts = os.time() or 0
+	-- Instant 0-network check: router without RTC battery reset before 2025-01-01 (1735689600)
+	if local_ts > 0 and local_ts < 1735689600 then
+		return {
+			skewed = true,
+			skew_sec = 1735689600 - local_ts,
+			local_ts = local_ts,
+			source = "rtc_uninitialized",
+		}
+	end
+	if fs.access(CLOCK_SKEW_CACHE_FILE) then
+		local ok, cached = pcall(jsonc.parse, fs.readfile(CLOCK_SKEW_CACHE_FILE) or "")
+		if ok and type(cached) == "table" and tonumber(cached.checked_at) then
+			local age = local_ts - tonumber(cached.checked_at)
+			if age >= 0 and age <= 600 and not allow_net_probe then
+				return cached
+			end
+			if age >= 0 and age <= 60 then
+				return cached
+			end
+		end
+	end
+	if not allow_net_probe then
+		return { skewed = false, skew_sec = 0, local_ts = local_ts }
+	end
+	-- Must probe plaintext HTTP (NOT HTTPS!) because clock skew breaks TLS handshake itself!
+	local endpoints = {
+		"http://connect.rom.miui.com/generate_204",
+		"http://www.gstatic.cn/generate_204",
+		"http://connectivitycheck.platform.hicloud.com/generate_204",
+	}
+	local remote_ts = nil
+	local used_ep = nil
+	for _, ep in ipairs(endpoints) do
+		local hdr = sys.exec("curl -sI --connect-timeout 2 --max-time 3 " .. util.shellquote(ep) .. " 2>/dev/null") or ""
+		local rts = parse_http_date_utc(hdr)
+		if rts and rts >= 1735689600 then
+			remote_ts = rts
+			used_ep = ep
+			break
+		end
+	end
+	local now_after = os.time() or local_ts
+	local res
+	if remote_ts then
+		local diff = math.abs(now_after - remote_ts)
+		res = {
+			skewed = (diff > 90),
+			skew_sec = diff,
+			signed_offset = now_after - remote_ts,
+			local_ts = now_after,
+			remote_ts = remote_ts,
+			source = used_ep,
+			checked_at = now_after,
+		}
+	else
+		res = {
+			skewed = false,
+			skew_sec = 0,
+			local_ts = now_after,
+			checked_at = now_after,
+		}
+	end
+	fs.mkdirr(TMP_PATH)
+	fs.writefile(CLOCK_SKEW_CACHE_FILE, jsonc.stringify(res) or "{}")
+	return res
+end
+
+function sync_system_clock_direct()
+	-- 1. Try OpenWrt native busybox ntpd (quick one-shot) against domestic & global NTP servers
+	local ntpd_bin = fs.access("/usr/sbin/ntpd") and "/usr/sbin/ntpd" or (fs.access("/sbin/ntpd") and "/sbin/ntpd" or nil)
+	local synced_method = nil
+	if ntpd_bin then
+		local rc = sys.call("timeout 5 " .. ntpd_bin .. " -q -n -p ntp.aliyun.com -p ntp.tencent.com -p time.apple.com >/dev/null 2>&1")
+		if rc == 0 then
+			synced_method = "ntp"
+		end
+	end
+	-- 2. Fallback when ISP blocks UDP/123 or ntpd timed out: read plaintext HTTP Date header directly
+	if not synced_method then
+		local endpoints = {
+			"http://connect.rom.miui.com/generate_204",
+			"http://www.gstatic.cn/generate_204",
+			"http://connectivitycheck.platform.hicloud.com/generate_204",
+		}
+		for _, ep in ipairs(endpoints) do
+			local hdr = sys.exec("curl -sI --connect-timeout 2 --max-time 3 " .. util.shellquote(ep) .. " 2>/dev/null") or ""
+			local rts = parse_http_date_utc(hdr)
+			if rts and rts >= 1735689600 then
+				if sys.call(string.format("date -u -s '@%d' >/dev/null 2>&1", rts)) == 0 then
+					synced_method = "http_date"
+					break
+				end
+			end
+		end
+	end
+	pcall(fs.remove, CLOCK_SKEW_CACHE_FILE)
+	if synced_method then
+		pcall(fs.writefile, "/var/run/ntpd.synced", tostring(os.time() or 0))
+		return {
+			ok = true,
+			method = synced_method,
+			now_ts = os.time() or 0,
+			now_str = os.date("%Y-%m-%d %H:%M:%S"),
+		}
+	end
+	return {
+		ok = false,
+		message = i18n.translate("Direct time synchronization failed; please check physical WAN connectivity."),
+	}
+end
+
+local _BUILTIN_SPECIAL_NODE_TARGETS = {
+	[""] = true,
+	["nil"] = true,
+	["default"] = true,
+	["_default"] = true,
+	["_direct"] = true,
+	["_blackhole"] = true,
+	["_ai_sticky"] = true,
+	["socks_failover"] = true,
+}
+
+local function _is_valid_node_ref(id, valid_nodes_map)
+	local s = trim(tostring(id or ""))
+	if _BUILTIN_SPECIAL_NODE_TARGETS[s] then return true end
+	if s:find("^_auto_") or s:find("^Socks_") then return true end
+	return valid_nodes_map[s] == true
+end
+
+function scan_dangling_node_references()
+	local valid_nodes = {}
+	local usable_candidates = {}
+	local cur = uci
+	cur:foreach(c_config, "nodes", function(s)
+		local id = s[".name"]
+		if id and id ~= "" then
+			valid_nodes[id] = true
+			if not tostring(s.protocol or ""):find("^_") then
+				usable_candidates[#usable_candidates + 1] = {
+					id = id,
+					remarks = tostring(s.remarks or id),
+					group = tostring(s.group or ""),
+				}
+			end
+		end
+	end)
+
+	local items = {}
+	local function push(scope, sec_id, sec_label, field, bad_id)
+		items[#items + 1] = {
+			scope = scope,
+			section = sec_id,
+			label = sec_label,
+			field = field,
+			dangling_id = bad_id,
+		}
+	end
+
+	-- 1. Global active node & Simple Shunt default_node
+	local g_node = trim(tostring(uci_get_c("@global[0]", "node") or ""))
+	if g_node ~= "" and not _is_valid_node_ref(g_node, valid_nodes) then
+		push("global", "@global[0]", i18n.translate("Global Active Node"), "node", g_node)
+	end
+
+	cur:foreach(c_config, "nodes", function(s)
+		local sid = s[".name"] or ""
+		local rmk = tostring(s.remarks or sid)
+		if s.protocol == "_shunt" then
+			local def_n = trim(tostring(s.default_node or ""))
+			if def_n ~= "" and not _is_valid_node_ref(def_n, valid_nodes) then
+				push("shunt_default", sid, rmk .. " (" .. i18n.translate("Default Outbound") .. ")", "default_node", def_n)
+			end
+		else
+			if s.chain_proxy == "1" then
+				local pre = trim(tostring(s.preproxy_node or ""))
+				if pre ~= "" and not _is_valid_node_ref(pre, valid_nodes) then
+					push("node_chain", sid, rmk, "preproxy_node", pre)
+				end
+			elseif s.chain_proxy == "2" then
+				local ton = trim(tostring(s.to_node or ""))
+				if ton ~= "" and not _is_valid_node_ref(ton, valid_nodes) then
+					push("node_chain", sid, rmk, "to_node", ton)
+				end
+			end
+		end
+	end)
+
+	-- 2. Simple Shunt rules (`node`, `proxy_tag`, `fallback_nodes`)
+	cur:foreach(c_config, "simple_shunt_rule", function(r)
+		local rid = r[".name"] or ""
+		local rmk = tostring(r.remarks or rid)
+		local rn = trim(tostring(r.node or ""))
+		if rn ~= "" and not _is_valid_node_ref(rn, valid_nodes) then
+			push("shunt_rule", rid, rmk, "node", rn)
+		end
+		local rp = trim(tostring(r.proxy_tag or ""))
+		if rp ~= "" and not _is_valid_node_ref(rp, valid_nodes) then
+			push("shunt_rule", rid, rmk, "proxy_tag", rp)
+		end
+		local fbs = type(r.fallback_nodes) == "table" and r.fallback_nodes or (type(r.fallback_nodes) == "string" and { r.fallback_nodes } or {})
+		for _, fbid in ipairs(fbs) do
+			local fbs_t = trim(tostring(fbid or ""))
+			if fbs_t ~= "" and not _is_valid_node_ref(fbs_t, valid_nodes) then
+				push("shunt_rule_list", rid, rmk, "fallback_nodes", fbs_t)
+			end
+		end
+	end)
+
+	-- 3. Failover (`socks_auto_switch`)
+	cur:foreach(c_config, "socks_auto_switch", function(f)
+		local fid = f[".name"] or ""
+		local mn = trim(tostring(f.main_node or ""))
+		if mn ~= "" and not _is_valid_node_ref(mn, valid_nodes) then
+			push("failover", fid, i18n.translate("Smart Failover"), "main_node", mn)
+		end
+		local bks = type(f.backup_nodes) == "table" and f.backup_nodes or (type(f.backup_nodes) == "string" and { f.backup_nodes } or {})
+		for _, bkid in ipairs(bks) do
+			local bkt = trim(tostring(bkid or ""))
+			if bkt ~= "" and not _is_valid_node_ref(bkt, valid_nodes) then
+				push("failover_list", fid, i18n.translate("Smart Failover"), "backup_nodes", bkt)
+			end
+		end
+	end)
+
+	return {
+		count = #items,
+		items = items,
+		candidates = usable_candidates,
+	}
+end
+
+function repair_dangling_node_references(replacement_id)
+	local scan = scan_dangling_node_references()
+	if scan.count == 0 then
+		return { ok = true, repaired = 0 }
+	end
+	local rep = trim(tostring(replacement_id or ""))
+	local valid_map = {}
+	for _, c in ipairs(scan.candidates or {}) do valid_map[c.id] = true end
+	local fallback_leaf = (rep ~= "" and valid_map[rep]) and rep or ((scan.candidates[1] and scan.candidates[1].id) or "")
+
+	local fixed = 0
+	local touched_lists = {}
+	for _, it in ipairs(scan.items) do
+		if it.scope == "global" then
+			if fallback_leaf ~= "" then
+				uci_set_c("@global[0]", "node", fallback_leaf)
+				fixed = fixed + 1
+			end
+		elseif it.scope == "shunt_default" then
+			uci_set_c(it.section, "default_node", (fallback_leaf ~= "") and fallback_leaf or "_direct")
+			fixed = fixed + 1
+		elseif it.scope == "node_chain" then
+			uci:delete(c_config, it.section, "chain_proxy")
+			uci:delete(c_config, it.section, it.field)
+			fixed = fixed + 1
+		elseif it.scope == "shunt_rule" then
+			if it.field == "node" then
+				uci_set_c(it.section, "node", (rep ~= "" and valid_map[rep]) and rep or "_default")
+			else
+				uci:delete(c_config, it.section, it.field)
+			end
+			fixed = fixed + 1
+		elseif it.scope == "failover" then
+			if fallback_leaf ~= "" then
+				uci_set_c(it.section, "main_node", fallback_leaf)
+				fixed = fixed + 1
+			end
+		elseif it.scope == "shunt_rule_list" or it.scope == "failover_list" then
+			local lkey = it.section .. ":" .. it.field
+			if not touched_lists[lkey] then
+				touched_lists[lkey] = true
+				local raw_l = uci:get(c_config, it.section, it.field)
+				local arr = type(raw_l) == "table" and raw_l or (type(raw_l) == "string" and { raw_l } or {})
+				local kept = {}
+				for _, v in ipairs(arr) do
+					local vt = trim(tostring(v or ""))
+					if vt ~= "" and valid_map[vt] then
+						kept[#kept + 1] = vt
+					else
+						fixed = fixed + 1
+					end
+				end
+				if #kept > 0 then
+					uci:set(c_config, it.section, it.field, kept)
+				else
+					uci:delete(c_config, it.section, it.field)
+				end
+			end
+		end
+	end
+	if fixed > 0 then
+		uci_save_c(true)
+	end
+	return { ok = true, repaired = fixed }
+end
+
+function get_tmp_free_mb()
+	local out = sys.exec("df -Pk /tmp 2>/dev/null | awk 'NR==2 {print $4}'") or ""
+	local kb = tonumber(out:match("(%d+)"))
+	if not kb then return 64 end
+	return math.floor(kb / 1024)
+end
+
+function get_pcap_capture_capabilities(filter_ip, filter_port)
+	local tcpdump_bin = nil
+	for _, p in ipairs({ "/usr/sbin/tcpdump", "/usr/bin/tcpdump", "/sbin/tcpdump" }) do
+		if fs.access(p) then
+			tcpdump_bin = p
+			break
+		end
+	end
+	local lan_ip = trim(sys.exec("uci -q get network.lan.ipaddr 2>/dev/null") or ""):match("^([^/%s]+)") or "192.168.1.1"
+	local ssh_port = tonumber(trim(sys.exec("uci -q get dropbear.@dropbear[0].Port 2>/dev/null") or "")) or 22
+	if ssh_port < 1 or ssh_port > 65535 then ssh_port = 22 end
+
+	local clean_ip = trim(tostring(filter_ip or ""))
+	if clean_ip ~= "" and not datatypes.ipaddr(clean_ip) then clean_ip = "" end
+	local clean_port = tonumber(filter_port)
+	if clean_port and (clean_port < 1 or clean_port > 65535 or clean_port == ssh_port) then clean_port = nil end
+
+	local bpf_parts = { "not port " .. tostring(ssh_port) }
+	if clean_ip ~= "" then
+		bpf_parts[#bpf_parts + 1] = "host " .. clean_ip
+	end
+	if clean_port then
+		bpf_parts[#bpf_parts + 1] = "port " .. tostring(clean_port)
+	end
+	local bpf_expr = table.concat(bpf_parts, " and ")
+	local wireshark_remote_cmd = string.format("tcpdump -U -i any -s 160 -w - '%s'", bpf_expr)
+
+	-- Auto-burn stale pcap older than 300s
+	if fs.access(PCAP_OUTPUT_FILE) then
+		local mt = tonumber(fs.stat(PCAP_OUTPUT_FILE, "mtime") or 0) or 0
+		local now_ts = os.time() or 0
+		if mt > 0 and now_ts > mt and (now_ts - mt) > 300 then
+			pcall(fs.remove, PCAP_OUTPUT_FILE)
+			pcall(fs.remove, PCAP_STATE_FILE)
+		end
+	end
+
+	local st = { running = false, ready = false, bytes = 0 }
+	if fs.access(PCAP_STATE_FILE) then
+		local ok, tbl = pcall(jsonc.parse, fs.readfile(PCAP_STATE_FILE) or "")
+		if ok and type(tbl) == "table" then
+			local pid = tostring(tbl.pid or "")
+			if pid:match("^%d+$") and fs.access("/proc/" .. pid) then
+				st.running = true
+				st.left_sec = math.max(0, (tonumber(tbl.until_ts) or 0) - (os.time() or 0))
+			end
+			st.bpf = tbl.bpf
+		end
+	end
+	if fs.access(PCAP_OUTPUT_FILE) then
+		local sz = tonumber(fs.stat(PCAP_OUTPUT_FILE, "size") or 0) or 0
+		if sz >= 24 then
+			st.ready = (not st.running)
+			st.bytes = sz
+		end
+	end
+
+	return {
+		has_tcpdump = (tcpdump_bin ~= nil),
+		tcpdump_bin = tcpdump_bin,
+		lan_ip = lan_ip,
+		ssh_port = ssh_port,
+		tmp_free_mb = get_tmp_free_mb(),
+		bpf = bpf_expr,
+		wireshark_cmd = wireshark_remote_cmd,
+		state = st,
+	}
+end
+
+function start_controlled_pcap_capture(filter_ip, filter_port, duration_sec)
+	local cap = get_pcap_capture_capabilities(filter_ip, filter_port)
+	if not cap.has_tcpdump or not cap.tcpdump_bin then
+		return { ok = false, message = i18n.translate("tcpdump is not installed on this router; use the Wireshark SSH guide or install tcpdump-mini.") }
+	end
+	-- Fuse 1: /tmp free RAM >= 16 MB
+	if cap.tmp_free_mb < 16 then
+		return { ok = false, message = i18n.translate("Insufficient /tmp free RAM (< 16 MB); micro-capture refused to protect router stability.") }
+	end
+	if cap.state and cap.state.running then
+		return { ok = true, already_running = true, state = cap.state }
+	end
+	pcall(fs.remove, PCAP_OUTPUT_FILE)
+	pcall(fs.remove, PCAP_STATE_FILE)
+	fs.mkdirr(TMP_PATH)
+
+	local dur = math.min(15, math.max(3, tonumber(duration_sec) or 12))
+	local now_ts = os.time() or 0
+	-- Fuse 2 & 3: `-s 160 -c 1500` (~250KB headers-only, hard < 2MB) + `timeout <dur>` watchdog
+	local cmd = string.format(
+		"(timeout %d %s -n -i any -s 160 -c 1500 -w %s %s >/dev/null 2>&1) </dev/null >/dev/null 2>&1 & echo $!",
+		dur,
+		util.shellquote(cap.tcpdump_bin),
+		util.shellquote(PCAP_OUTPUT_FILE),
+		util.shellquote(cap.bpf)
+	)
+	local pid_s = trim(sys.exec(cmd) or ""):match("(%d+)%s*$") or ""
+	fs.writefile(PCAP_STATE_FILE, jsonc.stringify({
+		pid = pid_s,
+		started_ts = now_ts,
+		until_ts = now_ts + dur,
+		bpf = cap.bpf,
+	}) or "{}")
+	return {
+		ok = true,
+		pid = pid_s,
+		duration = dur,
+		bpf = cap.bpf,
+	}
+end
+
+function stop_or_burn_pcap_capture(burn_file)
+	if fs.access(PCAP_STATE_FILE) then
+		local ok, tbl = pcall(jsonc.parse, fs.readfile(PCAP_STATE_FILE) or "")
+		if ok and type(tbl) == "table" then
+			local pid = tostring(tbl.pid or "")
+			if pid:match("^%d+$") then
+				sys.call("kill " .. pid .. " >/dev/null 2>&1; killall -q tcpdump >/dev/null 2>&1")
+			end
+		end
+	end
+	if burn_file then
+		pcall(fs.remove, PCAP_OUTPUT_FILE)
+		pcall(fs.remove, PCAP_STATE_FILE)
+	end
+	return get_pcap_capture_capabilities()
+end
+
+
+
+
+-- =====================================================================
+-- r54 Throne Golden Package Helpers:
+--   1) 32KB Silent Stall Detector + Physical WAN Outage Guard
+--   2) 12-Seed Rate-Limited WARP/MASQUE Clean Endpoint Prober
+--   3) Multi-Format Canonical Quick-Rule Normalizer
+--   4) Sing-Box Custom Outbound Semantic Schema Validator
+-- =====================================================================
+
+STALL_CACHE_FILE = TMP_PATH .. "/stall_cache.json"
+SUB_DIFF_FILE = "/tmp/etc/kwall/sub_diff.json"
+
+function read_stall_cache()
+	if not fs.access(STALL_CACHE_FILE) then return {} end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(STALL_CACHE_FILE) or "")
+	return (ok and type(tbl) == "table") and tbl or {}
+end
+
+function write_stall_cache(tbl)
+	if type(tbl) ~= "table" then return false end
+	fs.mkdirr(TMP_PATH)
+	local tmp_f = STALL_CACHE_FILE .. ".tmp." .. tostring(nixio.getpid() or "0")
+	fs.writefile(tmp_f, jsonc.stringify(tbl) or "{}")
+	os.rename(tmp_f, STALL_CACHE_FILE)
+	return true
+end
+
+function read_sub_diff_cache()
+	if not fs.access(SUB_DIFF_FILE) then return {} end
+	local ok, tbl = pcall(jsonc.parse, fs.readfile(SUB_DIFF_FILE) or "")
+	return (ok and type(tbl) == "table") and tbl or {}
+end
+
+function snapshot_wan_carrier_state()
+	local dev = trim(sys.exec("ip -4 route show default 2>/dev/null | awk 'NR==1{for(i=1;i<=NF;i++) if($i==\"dev\") {print $(i+1); exit}}'") or "")
+	if dev == "" or dev == "kwl-tun" then
+		dev = trim(sys.exec("ubus call network.interface.wan status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null") or "")
+	end
+	if dev == "" then
+		return { dev = "", oper = "up", changes = 0 }
+	end
+	local oper = trim(fs.readfile("/sys/class/net/" .. dev .. "/operstate") or "up")
+	local chg = tonumber(trim(fs.readfile("/sys/class/net/" .. dev .. "/carrier_changes") or "0")) or 0
+	return { dev = dev, oper = oper, changes = chg }
+end
+
+function did_wan_outage_occur(snap_before, snap_after)
+	if type(snap_before) ~= "table" or type(snap_after) ~= "table" then return false end
+	if snap_before.dev == "" then return false end
+	if snap_before.oper == "down" or snap_after.oper == "down" then return true end
+	if snap_after.dev ~= "" and snap_after.dev ~= snap_before.dev then return true end
+	if (tonumber(snap_after.changes) or 0) > (tonumber(snap_before.changes) or 0) then return true end
+	return false
+end
+
+function run_stall_probe_batch(node_ids, opts)
+	opts = opts or {}
+	local clean_ids, seen = {}, {}
+	for _, id in ipairs(node_ids or {}) do
+		local nid = trim(tostring(id or ""))
+		if nid ~= "" and not seen[nid] then
+			seen[nid] = true
+			clean_ids[#clean_ids + 1] = nid
+		end
+	end
+	local max_cap = math.min(16, math.max(1, tonumber(opts.max_nodes) or 10))
+	while #clean_ids > max_cap do
+		table.remove(clean_ids)
+	end
+	if #clean_ids == 0 then
+		return { ok = true, results = {}, wan_flapped = false }
+	end
+
+	local wan_t0 = snapshot_wan_carrier_state()
+	local now_ts = os.time() or 0
+	local primary_url = "https://speed.cloudflare.com/__down?bytes=32768"
+	local secondary_url = "https://ajax.googleapis.com/ajax/libs/jquery/3.7.1/jquery.min.js"
+	local min_good_bytes = 28672
+
+	local results = {}
+	local function probe_url_batch(items, work_dir, target_url, max_p)
+		local out = {}
+		local idx = 1
+		while idx <= #items do
+			local cmds = {}
+			local upper = math.min(#items, idx + max_p - 1)
+			for j = idx, upper do
+				local it = items[j]
+				local rf = work_dir .. "/st_" .. it.id .. ".txt"
+				local px = string.format("socks5h://%s:%d", it.host or "127.0.0.1", tonumber(it.port))
+				cmds[#cmds + 1] = string.format(
+					"( /usr/bin/curl -ksL -o /dev/null --range 0-32767 -x %s --connect-timeout 3 --max-time 4 -w '%%{http_code}:%%{size_download}:%%{time_pretransfer}:%%{time_total}' %s > %s 2>/dev/null; printf ':%%s' $? >> %s ) &",
+					util.shellquote(px),
+					util.shellquote(target_url),
+					util.shellquote(rf),
+					util.shellquote(rf)
+				)
+			end
+			cmds[#cmds + 1] = "wait"
+			sys.call(table.concat(cmds, " "))
+			for j = idx, upper do
+				local it = items[j]
+				local rf = work_dir .. "/st_" .. it.id .. ".txt"
+				local raw = fs.access(rf) and (fs.readfile(rf) or "") or ""
+				pcall(fs.remove, rf)
+				local code, sz, pre, tot, crc = raw:match("^%s*(%d+):(%d+):([%d%.]+):([%d%.]+):?(%d*)%s*$")
+				out[it.id] = {
+					code = tonumber(code) or 0,
+					bytes = tonumber(sz) or 0,
+					pre = tonumber(pre) or 0,
+					tot = tonumber(tot) or 0,
+					crc = tonumber(crc) or 0,
+				}
+			end
+			idx = upper + 1
+		end
+		return out
+	end
+
+	if type(run_batch_singbox_harness) == "function" then
+		local h_res = run_batch_singbox_harness(clean_ids, function(ready_items, res_tbl, work_dir)
+			local r1 = probe_url_batch(ready_items, work_dir, primary_url, 4)
+			local suspect = {}
+			for _, it in ipairs(ready_items) do
+				local m1 = r1[it.id] or {}
+				if m1.code >= 200 and m1.code < 400 and m1.bytes >= min_good_bytes then
+					res_tbl[it.id] = {
+						ok = true,
+						stalled = false,
+						bytes = m1.bytes,
+						load_ms = math.max(1, math.floor(m1.tot * 1000 + 0.5)),
+						ts = now_ts,
+					}
+				else
+					suspect[#suspect + 1] = it
+				end
+			end
+			if #suspect > 0 then
+				local r2 = probe_url_batch(suspect, work_dir, secondary_url, 3)
+				for _, it in ipairs(suspect) do
+					local m1 = r1[it.id] or {}
+					local m2 = r2[it.id] or {}
+					if m2.code >= 200 and m2.code < 400 and m2.bytes >= min_good_bytes then
+						res_tbl[it.id] = {
+							ok = true,
+							stalled = false,
+							bytes = m2.bytes,
+							load_ms = math.max(1, math.floor(m2.tot * 1000 + 0.5)),
+							ts = now_ts,
+						}
+					else
+						local answered_once = (m1.code > 0 or m2.code > 0 or m1.pre > 0 or m2.pre > 0 or m1.bytes > 0 or m2.bytes > 0)
+						res_tbl[it.id] = {
+							ok = false,
+							stalled = answered_once and true or false,
+							failed = (not answered_once) and true or false,
+							bytes = math.max(m1.bytes or 0, m2.bytes or 0),
+							ts = now_ts,
+						}
+					end
+				end
+			end
+		end, opts)
+		for nid, rec in pairs(h_res or {}) do
+			results[nid] = rec
+		end
+	end
+
+	local wan_t1 = snapshot_wan_carrier_state()
+	local flapped = did_wan_outage_occur(wan_t0, wan_t1)
+	if not flapped then
+		local scache = read_stall_cache()
+		for nid, rec in pairs(results) do
+			scache[nid] = rec
+		end
+		write_stall_cache(scache)
+	end
+	return { ok = true, results = results, wan_flapped = flapped }
+end
+
+local WARP_SEED_ENDPOINTS = {
+	{ host = "162.159.192.1", port = 2408, family = "IPv4" },
+	{ host = "162.159.192.78", port = 2408, family = "IPv4" },
+	{ host = "162.159.193.10", port = 2408, family = "IPv4" },
+	{ host = "162.159.195.1", port = 2408, family = "IPv4" },
+	{ host = "188.114.96.1", port = 2408, family = "IPv4" },
+	{ host = "188.114.97.3", port = 500, family = "IPv4" },
+	{ host = "188.114.98.0", port = 1701, family = "IPv4" },
+	{ host = "188.114.99.224", port = 4500, family = "IPv4" },
+	{ host = "2606:4700:d0::a29f:c001", port = 2408, family = "IPv6" },
+	{ host = "2606:4700:d1::a29f:c101", port = 2408, family = "IPv6" },
+}
+
+local MASQUE_SEED_ENDPOINTS = {
+	{ host = "162.159.198.2", port = 443, family = "IPv4" },
+	{ host = "162.159.198.1", port = 443, family = "IPv4" },
+	{ host = "2606:4700:103::2", port = 443, family = "IPv6" },
+	{ host = "2606:4700:103::1", port = 443, family = "IPv6" },
+}
+
+function probe_warp_clean_endpoints(proto_mode)
+	local is_masque = (tostring(proto_mode or ""):lower() == "masque")
+	local seeds = is_masque and MASQUE_SEED_ENDPOINTS or WARP_SEED_ENDPOINTS
+	local tmp_d = "/tmp/kwl_wp_" .. gen_random_char(6)
+	fs.mkdirr(tmp_d)
+	local idx = 1
+	-- Strict concurrency <= 3 to protect home router PPPoE/conntrack table
+	while idx <= #seeds do
+		local cmds = {}
+		local upper = math.min(#seeds, idx + 2)
+		for j = idx, upper do
+			local s = seeds[j]
+			local rf = tmp_d .. "/e_" .. tostring(j)
+			local disp_ip = (s.family == "IPv6") and ("[" .. s.host .. "]") or s.host
+			if is_masque then
+				cmds[#cmds + 1] = string.format(
+					"( /usr/bin/curl -ksI -o /dev/null --noproxy '*' --connect-timeout 1 --max-time 2 -w '%%{time_connect}' %s > %s 2>/dev/null ) &",
+					util.shellquote("https://" .. disp_ip .. ":" .. tostring(s.port) .. "/"),
+					util.shellquote(rf)
+				)
+			else
+				local ping_cmd = (s.family == "IPv6") and "ping -6" or "ping"
+				cmds[#cmds + 1] = string.format(
+					"( %s -c 1 -W 1 %s 2>/dev/null | sed -n 's/.*time=\\([0-9.]*\\).*/\\1/p' > %s ) &",
+					ping_cmd,
+					util.shellquote(s.host),
+					util.shellquote(rf)
+				)
+			end
+		end
+		cmds[#cmds + 1] = "wait"
+		sys.call(table.concat(cmds, " "))
+		idx = upper + 1
+	end
+
+	local ranked = {}
+	for j, s in ipairs(seeds) do
+		local rf = tmp_d .. "/e_" .. tostring(j)
+		local raw = trim(fs.readfile(rf) or "")
+		pcall(fs.remove, rf)
+		local num = tonumber(raw)
+		if num and num > 0 then
+			local ms = is_masque and math.max(1, math.floor(num * 1000 + 0.5)) or math.max(1, math.floor(num + 0.5))
+			local disp_addr = (s.family == "IPv6") and ("[" .. s.host .. "]") or s.host
+			ranked[#ranked + 1] = {
+				address = s.host,
+				display = disp_addr .. ":" .. tostring(s.port),
+				port = s.port,
+				family = s.family,
+				rtt_ms = ms,
+			}
+		end
+	end
+	pcall(fs.rmdir, tmp_d)
+	table.sort(ranked, function(a, b) return a.rtt_ms < b.rtt_ms end)
+	return ranked
+end
+
+function canonicalize_quick_rule_line(raw_line, kind)
+	local s = trim(tostring(raw_line or ""))
+	if s == "" then return "", nil end
+	if s:sub(1, 1) == "#" then return s, nil end
+	if not s:find("^regexp:") and not s:find("://") then
+		s = trim(s:gsub("%s+#.*$", ""))
+	end
+	if s == "" then return "", nil end
+
+	-- 1) Clash rule syntax: DOMAIN-SUFFIX,foo.com[,POLICY] / IP-CIDR,1.1.1.0/24[,no-resolve]
+	local c_type, c_val = s:match("^([A-Za-z0-9_%-]+)%s*,%s*([^,%s]+)")
+	if c_type and c_val then
+		local cu = c_type:upper()
+		if cu == "DOMAIN-SUFFIX" then
+			s = "domain:" .. c_val:gsub("^%.+", ""):lower()
+		elseif cu == "DOMAIN" then
+			s = "full:" .. c_val:lower()
+		elseif cu == "DOMAIN-KEYWORD" then
+			s = "keyword:" .. c_val:lower()
+		elseif cu == "DOMAIN-REGEX" then
+			s = "regexp:" .. c_val
+		elseif cu == "GEOSITE" then
+			s = "geosite:" .. c_val:lower()
+		elseif cu == "IP-CIDR" or cu == "IP-CIDR6" or cu == "SRC-IP-CIDR" then
+			s = c_val
+		elseif cu == "GEOIP" then
+			s = "geoip:" .. c_val:lower()
+		end
+	end
+
+	-- 2) /etc/hosts syntax: "0.0.0.0 ads.example.com" or "127.0.0.1 foo.bar"
+	local h_ip, h_dom = s:match("^([0-9%.]+)%s+([A-Za-z0-9%.%-_]+)$")
+	if h_ip and h_dom and (h_ip == "0.0.0.0" or h_ip == "127.0.0.1") and datatypes.hostname(h_dom) then
+		s = "full:" .. h_dom:lower()
+	end
+
+	if kind == "ip" then
+		if s:find("^geoip[/:][%w!@%.%_%-]+$") then return s, nil end
+		local ip_only = s
+		local mask = nil
+		if s:find("/", 1, true) then
+			ip_only, mask = s:match("^([^/]+)/(%d+)$")
+		end
+		if ip_only and datatypes.ip4addr(ip_only) then
+			local m = mask and tonumber(mask) or 32
+			if m >= 0 and m <= 32 then
+				return ip_only .. "/" .. tostring(m), nil
+			end
+		elseif ip_only and datatypes.ip6addr(ip_only) then
+			local m = mask and tonumber(mask) or 128
+			if m >= 0 and m <= 128 then
+				return ip_only .. "/" .. tostring(m), nil
+			end
+		end
+		return s, "invalid_ip_cidr"
+	end
+
+	if s:find("^regexp:.+$") or s:find("^keyword:.+$") or s:find("^geosite[/:][%w!@%.%_%-]+$") then
+		return s, nil
+	end
+	if s:find("^rule%-set:") or s:find("^rs:") then
+		return s, nil
+	end
+	if s:find("^%a[%w%+%-%.]*://") then
+		local host = s:gsub("^%a[%w%+%-%.]*://", ""):gsub("[/%?#].*$", ""):gsub("^[^@]+@", ""):gsub(":%d+$", ""):lower()
+		if datatypes.hostname(host) then
+			return "full:" .. host, nil
+		end
+	end
+	if s:find("^full:") then
+		local d = trim(s:sub(6)):lower()
+		if datatypes.hostname(d) then return "full:" .. d, nil end
+		return s, "invalid_domain"
+	end
+	if s:find("^domain:") then
+		local d = trim(s:sub(8)):gsub("^%*%.", ""):gsub("^%.+", ""):lower()
+		if datatypes.hostname(d) then return "domain:" .. d, nil end
+		return s, "invalid_domain"
+	end
+	local clean_d = s:gsub("^%*%.", ""):gsub("^%.+", ""):lower()
+	if datatypes.hostname(clean_d) then
+		return clean_d, nil
+	end
+	return s, "invalid_domain"
+end
+
+local RESERVED_SINGBOX_TAGS = {
+	["direct"] = true, ["block"] = true, ["dns-out"] = true,
+	["kwl-smart"] = true, ["kwl-live"] = true, ["kwl-spl-def"] = true,
+}
+
+local SERVER_REQUIRED_OUTBOUND_TYPES = {
+	["vless"] = true, ["vmess"] = true, ["trojan"] = true, ["shadowsocks"] = true,
+	["hysteria"] = true, ["hysteria2"] = true, ["tuic"] = true, ["anytls"] = true,
+	["socks"] = true, ["http"] = true, ["ssh"] = true, ["naive"] = true,
+	["shadowtls"] = true, ["mieru"] = true, ["trusttunnel"] = true,
+}
+
+function validate_custom_outbound_schema(parsed)
+	if type(parsed) ~= "table" then
+		return false, "invalid_json"
+	end
+	local ob = (parsed[1] and type(parsed[1]) == "table") and parsed[1] or parsed
+	local otype = trim(tostring(ob.type or "")):lower()
+	if otype == "" then
+		return false, "missing_type"
+	end
+	local raw_tag = trim(tostring(ob.tag or ""))
+	if raw_tag ~= "" and not raw_tag:find("{{", 1, true) and RESERVED_SINGBOX_TAGS[raw_tag:lower()] then
+		return false, "reserved_tag:" .. raw_tag
+	end
+	if ob.server_port ~= nil then
+		if type(ob.server_port) ~= "number" or math.floor(ob.server_port) ~= ob.server_port or ob.server_port < 1 or ob.server_port > 65535 then
+			return false, "invalid_server_port"
+		end
+	end
+	if SERVER_REQUIRED_OUTBOUND_TYPES[otype] then
+		if type(ob.server) ~= "string" or trim(ob.server) == "" then
+			return false, "missing_server"
+		end
+		if ob.server_port == nil and ob.server_ports == nil then
+			return false, "missing_server_port"
+		end
+	end
+	for _, subk in ipairs({ "tls", "transport", "multiplex", "uot" }) do
+		if ob[subk] ~= nil and type(ob[subk]) ~= "table" then
+			return false, "invalid_object_field:" .. subk
+		end
+	end
+	return true, nil
 end

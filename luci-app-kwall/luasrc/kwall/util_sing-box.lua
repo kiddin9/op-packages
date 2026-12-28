@@ -1041,6 +1041,28 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 			tag = tag .. ":" .. remarks
 		end
 
+		local ov_addr = api.trim(tostring(node.override_address or "")):gsub("^%[", ""):gsub("%]$", "")
+		local ov_port = tonumber(node.override_port)
+		if ov_addr ~= "" and node.type == "sing-box" then
+			local orig_host = api.trim(tostring(node.address or ""))
+			if orig_host ~= "" and not api.is_ip(orig_host) then
+				if (node.tls == "1" or node.reality == "1") and api.trim(tostring(node.tls_serverName or "")) == "" then
+					node.tls_serverName = orig_host
+				end
+				if (node.transport == "ws" or node.transport == "httpupgrade") and api.trim(tostring(node.ws_host or "")) == "" then
+					node.ws_host = orig_host
+				elseif node.transport == "http" and api.trim(tostring(node.http_host or "")) == "" then
+					node.http_host = orig_host
+				elseif node.transport == "xhttp" and api.trim(tostring(node.xhttp_host or "")) == "" then
+					node.xhttp_host = orig_host
+				end
+			end
+			node.address = ov_addr
+			if ov_port and ov_port >= 1 and ov_port <= 65535 then
+				node.port = tostring(ov_port)
+			end
+		end
+
 		node.address = (node.address or ""):lower()
 
 		result = {
@@ -1228,7 +1250,8 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 		end
 
 		local mux = nil
-		if node.mux == "1" and node.transport ~= "xhttp" then
+		local is_xtls_flow = (node.protocol == "vless" and tostring(node.flow or ""):lower():find("^xtls") ~= nil)
+		if node.mux == "1" and node.transport ~= "xhttp" and not is_xtls_flow then
 			local mux_proto = node.mux_type or "h2mux"
 			if mux_proto == "rmux" and not is_sb_extended then
 				mux_proto = "h2mux"
@@ -1494,7 +1517,11 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				peer_public_key = node.wireguard_public_key,
 				pre_shared_key = node.wireguard_preSharedKey,
 				reserved = wg_reserved,
-				mtu = tonumber(node.wireguard_mtu),
+				mtu = (function()
+					local m = tonumber(node.wireguard_mtu)
+					if proxy_tag and proxy_tag ~= '' and (not m or m > 1320) then return 1280 end
+					return m
+				end)(),
 				persistent_keepalive_interval = tonumber(node.wireguard_keepAlive),
 				amnezia = build_wireguard_amnezia(node),
 			}
@@ -1712,6 +1739,11 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				type = "warp",
 				address = (w_addr ~= "") and w_addr or nil,
 				port = (w_port and w_port > 0) and w_port or nil,
+				mtu = (function()
+					local m = tonumber(node.wireguard_mtu)
+					if proxy_tag and proxy_tag ~= "" and (not m or m > 1320) then return 1280 end
+					return m
+				end)(),
 				persistent_keepalive_interval = (tonumber(node.wireguard_keepAlive) and tonumber(node.wireguard_keepAlive) > 0) and tonumber(node.wireguard_keepAlive) or nil,
 				amnezia = build_warp_amnezia(node),
 				profile = build_cf_profile(node, "warp", proxy_tag),
@@ -1830,6 +1862,34 @@ local function _gen_outbound_impl(flag, node, tag, proxy_table)
 				obfs_host = (snell_ver == 4 and node.snell_obfs_host and node.snell_obfs_host ~= "") and node.snell_obfs_host or nil,
 				mode = (snell_ver == 6 and node.snell_mode and node.snell_mode ~= "") and node.snell_mode or nil,
 			}
+		end
+
+		if node.protocol == "custom_json" then
+			local eff_iface = (tostring(node.chain_proxy or "") == "3") and node.outbound_iface or ""
+			local custom_ob, eps = api.parse_custom_outbound_json(node.custom_outbound_json, tag, node.detour or "", eff_iface)
+			if not custom_ob then
+				return nil
+			end
+			custom_ob._id = node_id
+			custom_ob._flag = flag
+			custom_ob._flag_proxy_tag = proxy_tag
+			custom_ob.tag = tag
+			if node.detour and node.detour ~= "" and (not custom_ob.detour or custom_ob.detour == "") then
+				custom_ob.detour = node.detour
+			end
+			if eff_iface ~= "" and (not custom_ob.bind_interface or custom_ob.bind_interface == "") then
+				custom_ob.detour = nil
+				custom_ob.bind_interface = eff_iface
+			end
+			if type(custom_ob.server) == "string" and api.datatypes.hostname(custom_ob.server) and custom_ob.domain_resolver == nil then
+				custom_ob.domain_resolver = { server = "direct", strategy = node.domain_strategy }
+			end
+			for _, ep in ipairs(eps or {}) do
+				if ep.server and api.datatypes.hostname(ep.server) then
+					GLOBAL.VPS_EXCLUDE[ep.server:lower()] = true
+				end
+			end
+			return custom_ob
 		end
 
 		if protocol_table then
@@ -2705,6 +2765,19 @@ function gen_config(var)
 		end
 
 		local rules = {}
+		local sub_group_chain_map = {}
+		api.uci_foreach_c("subscribe_list", function(sc)
+			local grmk = api.trim(tostring(sc.remark or "")):lower()
+			local gcp = api.trim(tostring(sc.chain_proxy or ""))
+			if grmk ~= "" and gcp ~= "" then
+				sub_group_chain_map[grmk] = {
+					chain_proxy = gcp,
+					preproxy_node = api.trim(tostring(sc.preproxy_node or "")),
+					to_node = api.trim(tostring(sc.to_node or "")),
+					outbound_iface = api.trim(tostring(sc.outbound_iface or "")),
+				}
+			end
+		end)
 
 		get_node_by_id = function(node_id)
 			local section
@@ -2731,13 +2804,41 @@ function gen_config(var)
 				}
 			end
 			if section[".type"] == "nodes" then
-				return api.clone(section)
+				local cloned = api.clone(section)
+				if (not cloned.chain_proxy or cloned.chain_proxy == "") and not (cloned.protocol and cloned.protocol:find("^_")) then
+					local gkey = api.trim(tostring(cloned.group or "")):lower()
+					local gch = (gkey ~= "") and sub_group_chain_map[gkey] or nil
+					if gch then
+						if gch.chain_proxy == "warp" then
+							cloned.chain_proxy = "warp"
+						elseif gch.chain_proxy == "1" and gch.preproxy_node ~= "" and gch.preproxy_node ~= cloned[".name"] then
+							local psec = api.uci_get_c(gch.preproxy_node)
+							if psec and api.trim(tostring(psec.group or "")):lower() ~= gkey then
+								cloned.chain_proxy = "1"
+								cloned.preproxy_node = gch.preproxy_node
+							end
+						elseif gch.chain_proxy == "2" and gch.to_node ~= "" and gch.to_node ~= cloned[".name"] then
+							local tsec = api.uci_get_c(gch.to_node)
+							if tsec and api.trim(tostring(tsec.group or "")):lower() ~= gkey then
+								cloned.chain_proxy = "2"
+								cloned.to_node = gch.to_node
+							end
+						elseif gch.chain_proxy == "3" and gch.outbound_iface ~= "" and (not cloned.iface or cloned.iface == "") then
+							cloned.iface = gch.outbound_iface
+						end
+					end
+				end
+				return cloned
 			end
 			return nil
 		end
 
+		local _URLTEST_STACK = {}
 		gen_urltest_outbound = function(_node)
 			local urltest_id = _node[".name"]
+			if not urltest_id or _URLTEST_STACK[urltest_id] then
+				return nil
+			end
 			local is_fb_group = is_sb_extended and (_node.urltest_group_type == "fallback")
 			local urltest_tag = (is_fb_group and "fallback-" or "urltest-") .. urltest_id
 			-- existing urltest
@@ -2746,6 +2847,7 @@ function gen_config(var)
 					return v, true
 				end
 			end
+			_URLTEST_STACK[urltest_id] = true
 			-- new urltest
 			local ut_nodes
 			if _node.node_add_mode and _node.node_add_mode == "batch" then
@@ -2760,6 +2862,7 @@ function gen_config(var)
 
 			local valid_nodes = {}
 			local valid_node_tags = {}
+			local remark_by_out_tag = {}
 			for i = 1, #(ut_nodes or {}) do
 				local ut_node_id = ut_nodes[i]
 				local ut_node_tag = "ut-" .. ut_node_id
@@ -2773,12 +2876,27 @@ function gen_config(var)
 				if not outboundTag then
 					outboundTag = gen_outbound_get_tag(flag, ut_node_id, ut_node_tag, build_proxy_tls_opts(singbox_settings))
 				end
-				-- URLTest 组内的成员标签必须唯一，复用已有出站时也需要去重。
 				if outboundTag and not valid_node_tags[outboundTag] then
 					valid_node_tags[outboundTag] = true
 					valid_nodes[#valid_nodes + 1] = outboundTag
+					local sub_sec = api.uci_get_c(ut_node_id)
+					remark_by_out_tag[outboundTag] = tostring((sub_sec and sub_sec.remarks) or outboundTag)
 				end
 			end
+			if #valid_nodes == 0 then
+				local em_fb = api.get_first_normal_node and api.get_first_normal_node(urltest_id) or nil
+				if em_fb and em_fb[".name"] then
+					local fb_tag = gen_outbound_get_tag(flag, em_fb[".name"], "ut-" .. em_fb[".name"], build_proxy_tls_opts(singbox_settings))
+					if fb_tag then
+						valid_nodes[1] = fb_tag
+						remark_by_out_tag[fb_tag] = tostring(em_fb.remarks or fb_tag)
+						if not NO_RUN and run_in_global then
+							api.log("  ! 策略组【" .. (_node.remarks or urltest_id) .. "】动态匹配为空，已临时回退至可用节点【" .. (em_fb.remarks or em_fb[".name"]) .. "】防止核心启动中断")
+						end
+					end
+				end
+			end
+			_URLTEST_STACK[urltest_id] = nil
 			if #valid_nodes == 0 then return nil end
 			if is_fb_group then
 				local bl_t = api.format_go_time(_node.fallback_blacklist_timeout)
@@ -2789,17 +2907,85 @@ function gen_config(var)
 					blacklist_timeout = (bl_t ~= "0s") and bl_t or "1m",
 				}
 			end
-			local outbound = {
-				type = "urltest",
-				tag = urltest_tag,
-				outbounds = valid_nodes,
-				url = api.get_probe_url(),
-				interval = (api.format_go_time(_node.urltest_interval) ~= "0s") and api.format_go_time(_node.urltest_interval) or "3m",
-				tolerance = (_node.urltest_tolerance and tonumber(_node.urltest_tolerance) > 0) and tonumber(_node.urltest_tolerance) or 50,
-				idle_timeout = (api.format_go_time(_node.urltest_idle_timeout) ~= "0s") and api.format_go_time(_node.urltest_idle_timeout) or "30m",
-				interrupt_exist_connections = (_node.urltest_interrupt_exist_connections == "true" or _node.urltest_interrupt_exist_connections == "1") and true or false
-			}
-			return outbound
+			local ut_probe_url = api.get_probe_url()
+			local ut_interval = (api.format_go_time(_node.urltest_interval) ~= "0s") and api.format_go_time(_node.urltest_interval) or "3m"
+			local ut_tol = (_node.urltest_tolerance and tonumber(_node.urltest_tolerance) > 0) and tonumber(_node.urltest_tolerance) or 50
+			local ut_idle = (api.format_go_time(_node.urltest_idle_timeout) ~= "0s") and api.format_go_time(_node.urltest_idle_timeout) or "30m"
+			local ut_intr = (_node.urltest_interrupt_exist_connections == "true" or _node.urltest_interrupt_exist_connections == "1") and true or false
+			local wrap_pin_shell = (run_in_global and not NO_RUN and #valid_nodes >= 1)
+			local inner_auto_tag = wrap_pin_shell and ("ut-auto-" .. urltest_id) or urltest_tag
+			local prio_rule = is_sb_extended and api.trim(tostring(_node.urltest_priority_filter or "")) or ""
+			local auto_outbound = nil
+			if prio_rule ~= "" and #valid_nodes >= 2 and type(api.match_node_rule) == "function" then
+				local tier1_tags, tier2_tags = {}, {}
+				for _, vtag in ipairs(valid_nodes) do
+					if api.match_node_rule(remark_by_out_tag[vtag] or vtag, prio_rule) then
+						tier1_tags[#tier1_tags + 1] = vtag
+					else
+						tier2_tags[#tier2_tags + 1] = vtag
+					end
+				end
+				if #tier1_tags >= 1 and #tier2_tags >= 1 then
+					local t1_tag = "ut-t1-" .. urltest_id
+					local t2_tag = "ut-t2-" .. urltest_id
+					table.insert(outbounds, {
+						type = "urltest",
+						tag = t1_tag,
+						outbounds = tier1_tags,
+						url = ut_probe_url,
+						interval = ut_interval,
+						tolerance = ut_tol,
+						idle_timeout = ut_idle,
+						interrupt_exist_connections = ut_intr,
+					})
+					table.insert(outbounds, {
+						type = "urltest",
+						tag = t2_tag,
+						outbounds = tier2_tags,
+						url = ut_probe_url,
+						interval = ut_interval,
+						tolerance = ut_tol,
+						idle_timeout = ut_idle,
+						interrupt_exist_connections = ut_intr,
+					})
+					auto_outbound = {
+						type = "fallback",
+						tag = inner_auto_tag,
+						outbounds = { t1_tag, t2_tag },
+						blacklist_timeout = "1m",
+					}
+					if not NO_RUN and run_in_global then
+						api.log(string.format("  - 策略组【%s】启用双梯队容灾选路（主力梯队 %d 个 -> 备用梯队 %d 个）", (_node.remarks or urltest_id), #tier1_tags, #tier2_tags))
+					end
+				end
+			end
+			if not auto_outbound then
+				auto_outbound = {
+					type = "urltest",
+					tag = inner_auto_tag,
+					outbounds = valid_nodes,
+					url = ut_probe_url,
+					interval = ut_interval,
+					tolerance = ut_tol,
+					idle_timeout = ut_idle,
+					interrupt_exist_connections = ut_intr,
+				}
+			end
+			if wrap_pin_shell then
+				table.insert(outbounds, auto_outbound)
+				local sel_all = { inner_auto_tag }
+				for _, vtag in ipairs(valid_nodes) do
+					sel_all[#sel_all + 1] = vtag
+				end
+				return {
+					type = "selector",
+					tag = urltest_tag,
+					outbounds = sel_all,
+					default = inner_auto_tag,
+					interrupt_exist_connections = false,
+				}
+			end
+			return auto_outbound
 		end
 
 		set_outbound_detour = function(node, outbound, outbounds_table)
@@ -2863,6 +3049,19 @@ function gen_config(var)
 						end
 					end
 				end
+			end
+			if node.chain_proxy == "warp" and is_sb_extended and has_wireguard_tag and outbound.type ~= "warp" and outbound.type ~= "masque" then
+				local warp_chain_tag = outbound.tag .. " -> WARP"
+				for _, o in ipairs(outbounds_table) do
+					if o.tag == warp_chain_tag then return warp_chain_tag, last_insert_outbound end
+				end
+				table.insert(outbounds_table, {
+					type = "warp",
+					tag = warp_chain_tag,
+					detour = outbound.tag,
+					profile = { detour = outbound.tag },
+				})
+				default_outTag = warp_chain_tag
 			end
 			if node.chain_proxy == "2" and node.to_node then
 				if _CHAIN_DEPTH >= 1 or _CHAIN_VISITED_STACK[node.to_node] or node.to_node == cur_nid then
@@ -3345,6 +3544,21 @@ function gen_config(var)
 		end
 	end
 
+	if run_in_global and is_sb_extended and has_wireguard_tag and api.uci_get_c("@global[0]", "warp_clean_exit") == "1"
+		and COMMON.default_outbound_tag and COMMON.default_outbound_tag ~= "direct" and COMMON.default_outbound_tag ~= "block"
+		and not tostring(COMMON.default_outbound_tag):find("WARP", 1, true) and not tostring(COMMON.default_outbound_tag):find("^kwl%-warp%-exit") then
+		local gwarp_tag = "kwl-warp-exit-global"
+		table.insert(outbounds, {
+			type = "warp",
+			tag = gwarp_tag,
+			detour = COMMON.default_outbound_tag,
+			profile = { detour = COMMON.default_outbound_tag },
+		})
+		COMMON.default_outbound_tag = gwarp_tag
+		if not NO_RUN then
+			api.log("  - 已启用全局 Cloudflare WARP 洁净落地包装（隧道内免配置防送中）")
+		end
+	end
 	if COMMON.default_outbound_tag then
 		route.final = COMMON.default_outbound_tag
 	end
@@ -3563,7 +3777,7 @@ function gen_config(var)
 					backup_ip = (remote_server.server == "223.5.5.5") and "223.6.6.6" or "223.5.5.5"
 				else
 					local srv_l = tostring(remote_server.server or ""):lower()
-					backup_ip = (srv_l:find("^8%.8%.") or srv_l:find("dns%.google", 1, true)) and "1.1.1.1" or "8.8.8.8"
+					backup_ip = (srv_l:find("^8%.8%.") or srv_l:find("dns.google", 1, true)) and "1.1.1.1" or "8.8.8.8"
 				end
 				table.insert(dns.servers, {
 					tag = "remote_backup",
@@ -4195,6 +4409,22 @@ function gen_config(var)
 							action = "route",
 							server = "hosts",
 						})
+					elseif e.kind == "cname" and (#e.exact > 0 or #e.suffix > 0) then
+						local cn_rule = {
+							action = "route",
+							server = direct_dns_tag or "local",
+						}
+						if #e.exact > 0 then cn_rule.domain = e.exact end
+						if #e.suffix > 0 then cn_rule.domain_suffix = e.suffix end
+						table.insert(dns.rules, 1, cn_rule)
+					elseif e.kind == "cname" and (#e.exact > 0 or #e.suffix > 0) then
+						local cn_rule = {
+							action = "route",
+							server = direct_dns_tag or "local",
+						}
+						if #e.exact > 0 then cn_rule.domain = e.exact end
+						if #e.suffix > 0 then cn_rule.domain_suffix = e.suffix end
+						table.insert(dns.rules, 1, cn_rule)
 					elseif e.kind == "server" then
 						local ov_tag = "dns-ov-" .. tostring(idx)
 						local detour_tag = "direct"
@@ -4396,11 +4626,49 @@ function gen_config(var)
 		route.default_http_client = has_proxy_outbound and "remote_http_client" or "direct_http_client"
 	end
 
+	-- r53 Top 5: Surfboard `udp-policy-not-supported-behaviour` (DIRECT | REJECT) for UDP-incapable active outbound
+	if route and type(route.rules) == "table" and node_id then
+		local udp_behav = tostring(api.uci_get_c("@global_forwarding[0]", "udp_not_supported_behaviour") or "default"):lower()
+		if udp_behav == "direct" or udp_behav == "reject" then
+			local check_nid = node_id
+			local n_obj = api.uci_get_c(check_nid)
+			if n_obj and n_obj.protocol == "_shunt" and n_obj.default_node and n_obj.default_node ~= "" then
+				n_obj = api.uci_get_c(n_obj.default_node)
+			end
+			if n_obj and api.is_node_udp_unsupported and api.is_node_udp_unsupported(n_obj) then
+				-- Exempt port 53 (DNS) and private/multicast UDP (224.0.0.0/4, ff00::/8) ahead of fallback rule
+				table.insert(route.rules, {
+					network = "udp",
+					ip_cidr = { "224.0.0.0/4", "255.255.255.255/32", "ff00::/8" },
+					outbound = "direct",
+				})
+				table.insert(route.rules, {
+					network = "udp",
+					ip_is_private = true,
+					outbound = "direct",
+				})
+				if udp_behav == "reject" then
+					table.insert(route.rules, {
+						network = "udp",
+						action = "reject",
+					})
+				else
+					table.insert(route.rules, {
+						network = "udp",
+						outbound = "direct",
+					})
+				end
+			end
+		end
+	end
+
 	if inbounds or outbounds then
+		local _trace_st = (not NO_RUN and api.read_trace_session) and api.read_trace_session() or nil
+		local _trace_on = (_trace_st and _trace_st.active == true)
 		local config = {
 			log = {
-				disabled = log == "0" and true or false,
-				level = get_log_level(loglevel),
+				disabled = (not _trace_on) and (log == "0" and true or false) or false,
+				level = _trace_on and "debug" or get_log_level(loglevel),
 				timestamp = true,
 				output = logfile,
 			},

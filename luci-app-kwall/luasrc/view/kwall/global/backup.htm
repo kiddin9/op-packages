@@ -129,6 +129,45 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 			</div>
 		</div>
 
+		<div class="cbi-value" id="_webdav_cloud_div">
+			<label class="cbi-value-title">☁ <%:WebDAV Cloud Backup & Sync%></label>
+			<div class="cbi-value-field">
+				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+					<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;" onclick="pwWebdavUploadNow(this)">☁ <%:Backup to Cloud Now%></button>
+					<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;" onclick="pwWebdavRefreshList(this)">📂 <%:Browse Cloud Backups%></button>
+					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwToggleWebdavCfg()">⚙ <%:WebDAV Settings%> ▾</button>
+					<span id="pw_wd_status_pill" class="pw-pill pw-pill-slate" style="display:none;font-size:11.5px;"></span>
+				</div>
+				<div class="cbi-value-description" style="margin-top:4px;">
+					<%:Sync configurations across firmware flashes or multiple OpenWrt routers via Jianguoyun, Synology/Feiniu NAS, Nextcloud, or OpenList/Alist (0600 curl-config protected, direct-first with automatic local proxy fallback).%>
+				</div>
+				<div id="pw_wd_cfg_box" style="display:none;margin-top:10px;padding:12px;border-radius:8px;border:1px solid rgba(127,127,127,0.24);background:rgba(127,127,127,0.05);">
+					<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+						<div>
+							<div style="font-size:12px;font-weight:600;margin-bottom:4px;"><%:WebDAV Server URL%></div>
+							<input id="pw_wd_url" type="text" class="cbi-input-text" style="width:100% !important;" placeholder="https://dav.jianguoyun.com/dav" />
+						</div>
+						<div>
+							<div style="font-size:12px;font-weight:600;margin-bottom:4px;"><%:Remote Directory%></div>
+							<input id="pw_wd_dir" type="text" class="cbi-input-text" style="width:100% !important;" value="KWall_Backup" placeholder="KWall_Backup" />
+						</div>
+						<div>
+							<div style="font-size:12px;font-weight:600;margin-bottom:4px;"><%:Username%></div>
+							<input id="pw_wd_user" type="text" class="cbi-input-text" style="width:100% !important;" autocomplete="off" />
+						</div>
+						<div>
+							<div style="font-size:12px;font-weight:600;margin-bottom:4px;"><%:Password / App Token%></div>
+							<input id="pw_wd_pass" type="password" class="cbi-input-text" style="width:100% !important;" autocomplete="new-password" placeholder="<%:App Password%>" />
+						</div>
+					</div>
+					<div style="margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+						<button type="button" class="btn cbi-button cbi-button-save" style="margin:0 !important;" onclick="pwWebdavSaveAndTest(this)">✓ <%:Save & Test Read/Write%></button>
+					</div>
+				</div>
+				<div id="pw_wd_cloud_list" class="pw-snap-list" style="display:none;margin-top:10px;"></div>
+			</div>
+		</div>
+
 		<div class="cbi-value" id="_diag_export_div">
 			<label class="cbi-value-title"><%:Redacted Diagnostics Report%></label>
 			<div class="cbi-value-field">
@@ -504,6 +543,179 @@ local is_hidden = (map:get("@global[0]", "hide_from_luci") == "1")
 				+ '</div></div>';
 		}).join("");
 	}
+
+	var pwWdLoaded = false;
+	function pwAppendWdFormCreds(fd) {
+		var u = document.getElementById("pw_wd_url");
+		var d = document.getElementById("pw_wd_dir");
+		var usr = document.getElementById("pw_wd_user");
+		var pwd = document.getElementById("pw_wd_pass");
+		if (u && u.value.trim()) fd.append("webdav_url", u.value.trim());
+		if (d && d.value.trim()) fd.append("webdav_dir", d.value.trim());
+		if (usr && usr.value.trim()) fd.append("webdav_user", usr.value.trim());
+		if (pwd && pwd.value) fd.append("webdav_password", pwd.value);
+	}
+
+	function pwLoadWebdavConfig() {
+		XHR.get('<%=api.url("webdav_action")%>', { act: "get_config" }, function(x, res) {
+			if (!x || x.status !== 200 || !res || !res.ok) return;
+			pwWdLoaded = true;
+			var u = document.getElementById("pw_wd_url");
+			var d = document.getElementById("pw_wd_dir");
+			var usr = document.getElementById("pw_wd_user");
+			var pwd = document.getElementById("pw_wd_pass");
+			var pill = document.getElementById("pw_wd_status_pill");
+			if (u) u.value = res.webdav_url || "";
+			if (d) d.value = res.webdav_dir || "KWall_Backup";
+			if (usr) usr.value = res.webdav_user || "";
+			if (pwd && res.has_password) {
+				pwd.value = "";
+				pwd.placeholder = "<%:Saved (leave blank to keep existing)%>";
+			}
+			if (pill && res.webdav_url) {
+				pill.style.display = "inline-flex";
+				pill.className = "pw-pill pw-pill-green";
+				pill.textContent = "✓ " + (res.webdav_dir || "KWall_Backup");
+			}
+		});
+	}
+
+	window.pwToggleWebdavCfg = function() {
+		var box = document.getElementById("pw_wd_cfg_box");
+		if (!box) return;
+		if (!pwWdLoaded) pwLoadWebdavConfig();
+		box.style.display = (box.style.display === "none") ? "block" : "none";
+	};
+
+	window.pwRenderCloudBackups = function(list) {
+		var box = document.getElementById("pw_wd_cloud_list");
+		if (!box) return;
+		box.style.display = "flex";
+		if (!list || !list.length) {
+			box.innerHTML = '<div style="font-size:12px;opacity:0.7;"><%:No cloud backup archives found in this WebDAV directory yet.%></div>';
+			return;
+		}
+		box.innerHTML = list.map(function(it) {
+			return '<div class="pw-snap-item">'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;">'
+				+ '<b>☁ ' + pwBkEsc(it.name) + '</b>'
+				+ (it.size > 0 ? ('<span style="opacity:0.68;font-size:11.5px;">' + pwFmtBkSize(it.size) + '</span>') : '')
+				+ (it.last_modified ? ('<span style="opacity:0.62;font-size:11px;">' + pwBkEsc(it.last_modified) + '</span>') : '')
+				+ '</div>'
+				+ '<div style="display:inline-flex;gap:6px;">'
+				+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:1px 9px;font-size:12px;" data-cn="' + pwBkEsc(it.name) + '" onclick="pwStageCloudBackup(this.getAttribute(\'data-cn\'), this)"><%:Restore…%></button>'
+				+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:1px 8px;font-size:12px;" data-cn="' + pwBkEsc(it.name) + '" onclick="pwDeleteCloudBackup(this.getAttribute(\'data-cn\'))">×</button>'
+				+ '</div></div>';
+		}).join("");
+	};
+
+	window.pwWebdavSaveAndTest = function(btn) {
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append("act", "save_and_test");
+		pwAppendWdFormCreds(fd);
+		fetch('<%=api.url("webdav_action")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok) {
+					if (window.pwToast) window.pwToast("☁ " + (res.message || "OK"), "ok");
+					pwLoadWebdavConfig();
+				} else {
+					var em = (res && res.message) || "<%:Error%>";
+					if (window.pwToast) window.pwToast(em, "err"); else alert(em);
+				}
+			})
+			.finally(function() { if (btn) btn.disabled = false; });
+	};
+
+	window.pwWebdavUploadNow = function(btn) {
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append("act", "upload");
+		pwAppendWdFormCreds(fd);
+		fetch('<%=api.url("webdav_action")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok) {
+					if (window.pwToast) window.pwToast("☁ <%:Uploaded to WebDAV%>: " + (res.uploaded || ""), "ok");
+					if (Array.isArray(res.list)) window.pwRenderCloudBackups(res.list);
+				} else {
+					var cfgBox = document.getElementById("pw_wd_cfg_box");
+					if (cfgBox && cfgBox.style.display === "none") cfgBox.style.display = "block";
+					var em = (res && res.message) || "<%:Error%>";
+					if (window.pwToast) window.pwToast(em, "warn"); else alert(em);
+				}
+			})
+			.finally(function() { if (btn) btn.disabled = false; });
+	};
+
+	window.pwWebdavRefreshList = function(btn) {
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append("act", "list");
+		pwAppendWdFormCreds(fd);
+		fetch('<%=api.url("webdav_action")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok) {
+					window.pwRenderCloudBackups(res.list || []);
+				} else {
+					var cfgBox = document.getElementById("pw_wd_cfg_box");
+					if (cfgBox && cfgBox.style.display === "none") cfgBox.style.display = "block";
+					var em = (res && res.message) || "<%:Error%>";
+					if (window.pwToast) window.pwToast(em, "warn"); else alert(em);
+				}
+			})
+			.finally(function() { if (btn) btn.disabled = false; });
+	};
+
+	window.pwStageCloudBackup = function(name, btn) {
+		if (!name) return;
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append("act", "stage_cloud");
+		fd.append("name", name);
+		pwAppendWdFormCreds(fd);
+		fetch('<%=api.url("webdav_action")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok && res.status === "ready") {
+					pwOpenStagedRestoreModal("☁ <%:Restore from WebDAV Cloud%> · " + name, res.stage_token, res.summary);
+				} else {
+					var em = (res && res.message) || "<%:Error%>";
+					if (window.pwToast) window.pwToast(em, "err"); else alert(em);
+				}
+			})
+			.finally(function() { if (btn) btn.disabled = false; });
+	};
+
+	window.pwDeleteCloudBackup = function(name) {
+		if (!name) return;
+		var doDel = function() {
+			var fd = new FormData();
+			fd.append("act", "delete_cloud");
+			fd.append("name", name);
+			pwAppendWdFormCreds(fd);
+			fetch('<%=api.url("webdav_action")%>', { method: "POST", body: fd })
+				.then(function(r) { return r.json(); })
+				.then(function(res) {
+					if (res && res.ok) {
+						if (window.pwToast) window.pwToast("<%:Cloud backup deleted.%>", "ok");
+						window.pwWebdavRefreshList();
+					} else {
+						var em = (res && res.message) || "<%:Error%>";
+						if (window.pwToast) window.pwToast(em, "err");
+					}
+				});
+		};
+		if (window.pwConfirmModal) {
+			window.pwConfirmModal({ title: "<%:Delete this cloud backup from WebDAV?%>", message: name, confirmText: "<%:Delete%>", cancelText: "<%:Cancel%>", danger: true, onConfirm: doDel });
+		} else if (confirm("<%:Delete this cloud backup from WebDAV?%> " + name)) {
+			doDel();
+		}
+	};
+
+	document.addEventListener("DOMContentLoaded", function() { setTimeout(pwLoadWebdavConfig, 120); });
 
 	function pwLoadSnapshots() {
 		XHR.get('<%=api.url("snapshot_action")%>', { act: "list" }, function(x, res) {

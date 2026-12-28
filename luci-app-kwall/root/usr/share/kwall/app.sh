@@ -1044,7 +1044,8 @@ socks_node_switch() {
 					if [ "$(get_cache_var "NFT_READY")" = "1" ]; then
 						local _nhost=$(config_n_get "$new_node" address)
 						local _ndhost=$(config_n_get "$new_node" download_address)
-						[ -n "$_nhost$_ndhost" ] && "$APP_PATH/nftables.sh" filter_vps_addr $_nhost $_ndhost >/dev/null 2>&1 7>&- &
+						local _nohost=$(config_n_get "$new_node" override_address)
+						[ -n "$_nhost$_ndhost$_nohost" ] && "$APP_PATH/nftables.sh" filter_vps_addr $_nhost $_ndhost $_nohost >/dev/null 2>&1 7>&- &
 					fi
 					local is_in_api=0
 					[ -f "${TMP_PATH}/clash_api_nodes.list" ] && grep -Fxq "$new_node" "${TMP_PATH}/clash_api_nodes.list" 2>/dev/null && is_in_api=1
@@ -1998,6 +1999,16 @@ get_config() {
 	REDIR_PORT=$(echo $(get_new_port 2041 tcp,udp))
 	[ -n "$REDIR_PORT" ] && set_cache_var "reserved_socks_port_${REDIR_PORT}" "1"
 	NODE=$(config_n_get @global[0] node)
+	MODE_OVERRIDE_ACTIVE=""
+	MODE_OVERRIDE_LEAF=""
+	if [ -s "${TMP_PATH}/mode_override.json" ] && command -v jsonfilter >/dev/null 2>&1; then
+		MODE_OVERRIDE_ACTIVE=$(jsonfilter -i "${TMP_PATH}/mode_override.json" -e '@.mode' 2>/dev/null)
+		MODE_OVERRIDE_LEAF=$(jsonfilter -i "${TMP_PATH}/mode_override.json" -e '@.leaf_node' 2>/dev/null)
+		if [ -n "$MODE_OVERRIDE_ACTIVE" ] && [ "$MODE_OVERRIDE_ACTIVE" != "direct" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ -n "$MODE_OVERRIDE_LEAF" ] && [ "$(config_get_type $MODE_OVERRIDE_LEAF)" = "nodes" ]; then
+			NODE="$MODE_OVERRIDE_LEAF"
+		fi
+	fi
+	set_cache_var "MODE_OVERRIDE_ACTIVE" "$MODE_OVERRIDE_ACTIVE"
 
 	[ "$ENABLED" = 1 ] && {
 		if [ -n "$NODE" ] && { [ "$(config_get_type $NODE)" = "nodes" ] || { [ "$(config_get_type $NODE)" = "socks" ] && [ "$(config_n_get $NODE node)" != "default" ]; }; }; then
@@ -2106,7 +2117,46 @@ get_config() {
 		EFFECTIVE_REMOTE_DOT=$(resolve_effective_dot_doq "$_raw_rdot" "0" "$_init_v2_proto")
 		EFFECTIVE_REMOTE_DOH=$(resolve_effective_doh "$(config_n_get @global[0] remote_dns_doh "https://1.1.1.1/dns-query")" "0" "$_init_v2_proto")
 	fi
-	if [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
+	if [ -n "$MODE_OVERRIDE_ACTIVE" ]; then
+		case "$MODE_OVERRIDE_ACTIVE" in
+			global)
+				CHN_LIST="0"
+				USE_GFW_LIST="0"
+				TCP_PROXY_MODE="proxy"
+				UDP_PROXY_MODE="proxy"
+				echolog "  - 仪表盘临时路由模式覆写生效：[全局代理]（/tmp 内存态，未改动原配置，可随时一键还原）"
+			;;
+			chnroute)
+				CHN_LIST="direct"
+				USE_GFW_LIST="0"
+				TCP_PROXY_MODE="proxy"
+				UDP_PROXY_MODE="proxy"
+				echolog "  - 仪表盘临时路由模式覆写生效：[绕过中国大陆]（/tmp 内存态，未改动原配置，可随时一键还原）"
+			;;
+			gfwlist)
+				CHN_LIST="0"
+				USE_GFW_LIST="1"
+				TCP_PROXY_MODE="disable"
+				UDP_PROXY_MODE="disable"
+				echolog "  - 仪表盘临时路由模式覆写生效：[仅 GFW 列表]（/tmp 内存态，未改动原配置，可随时一键还原）"
+			;;
+			direct)
+				SIMPLE_TRAFFIC_TAKEOVER=0
+				USE_DIRECT_LIST=0
+				USE_PROXY_LIST=0
+				USE_GFW_LIST="0"
+				CHN_LIST="0"
+				TCP_PROXY_MODE="disable"
+				UDP_PROXY_MODE="disable"
+				echolog "  - 仪表盘临时路由模式覆写生效：[临时全局直连]（/tmp 内存态，所有透明转发暂走物理直连，可随时一键还原）"
+			;;
+		esac
+		[ "${LOCALHOST_PROXY}" = 1 ] && {
+			LOCALHOST_TCP_PROXY_MODE=$TCP_PROXY_MODE
+			LOCALHOST_UDP_PROXY_MODE=$UDP_PROXY_MODE
+		}
+	fi
+	if [ "$MODE_OVERRIDE_ACTIVE" != "direct" ] && [ "$ENABLED_DEFAULT_ACL" = "1" ] && [ "$(config_n_get $NODE protocol)" = "_shunt" ] && [ "$(config_n_get $NODE simple_takeover 1)" = "1" ]; then
 		SIMPLE_TRAFFIC_TAKEOVER=1
 		USE_DIRECT_LIST=0
 		USE_PROXY_LIST=0
@@ -2253,8 +2303,9 @@ fast_core_reload() {
 		if [ -n "$_new_gn" ]; then
 			local _nh="$(config_n_get "$_new_gn" address)"
 			local _ndh="$(config_n_get "$_new_gn" download_address)"
-			if [ -n "$_nh" ] || [ -n "$_ndh" ]; then
-				"$APP_PATH/nftables.sh" filter_vps_addr $_nh $_ndh >/dev/null 2>&1
+			local _noh="$(config_n_get "$_new_gn" override_address)"
+			if [ -n "$_nh" ] || [ -n "$_ndh" ] || [ -n "$_noh" ]; then
+				"$APP_PATH/nftables.sh" filter_vps_addr $_nh $_ndh $_noh >/dev/null 2>&1
 			fi
 		fi
 	fi

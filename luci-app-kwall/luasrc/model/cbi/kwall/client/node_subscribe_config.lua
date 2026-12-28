@@ -204,6 +204,14 @@ o.cfgvalue = function(self, section)
 	return (v == "3" or v == "6" or v == "12") and v or "12"
 end
 
+o = s:option(ListValue, "post_update_workflow", translate("Post-Update Automated Workflow"),
+	translate("Run single-process batch URL test, sort by real latency, or clean dead nodes automatically after updating this subscription."))
+o.default = "global"
+o:value("global", translate("Follow Global Workflow Setting"))
+o:value("0", translate("Update Nodes Only"))
+o:value("1", translate("Auto URL Test & Sort Fastest-First (Sink Timeouts Safely)"))
+o:value("2", translate("Auto URL Test, Clean Timed-Out Nodes (70% Outage Circuit-Breaker) & Sort"))
+
 -- [[ 3. Per-Subscription Keyword Filter ]] --
 o = s:option(ListValue, "_sub_filter_scope", translate("Keyword Filter"))
 o.default = "global"
@@ -225,6 +233,21 @@ api.preserve_when_hidden(o, "_sub_filter_scope", "custom")
 o = s:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords (Whitelist)"))
 o:depends("_sub_filter_scope", "custom")
 api.preserve_when_hidden(o, "_sub_filter_scope", "custom")
+
+o = s:option(Value, "country_filter", translate("Structured Region Filter (ISO Codes)"),
+	translate("Optional compact region rule: e.g. 'HK,JP,SG' keeps only those regions, while '!RU,!IN' excludes specific regions regardless of keyword mode."))
+o.placeholder = "HK,JP,SG,!RU"
+o.validate = function(self, value)
+	local v = api.trim(tostring(value or "")):upper()
+	if v == "" then return "" end
+	for tok in v:gmatch("[^,%s;|]+") do
+		local cc = (tok:sub(1, 1) == "!" or tok:sub(1, 1) == "-") and tok:sub(2) or tok
+		if not cc:match("^[A-Z][A-Z]$") then
+			return nil, translate("Region filter must use 2-letter ISO codes separated by commas (e.g. HK,JP,!RU).")
+		end
+	end
+	return v
+end
 
 -- [[ 4. Collapsible Advanced Subscription Options (Streamlined 4 Core Controls) ]] --
 local adv_fields = {
@@ -336,6 +359,9 @@ o = s:option(ListValue, "chain_proxy", translate("Chain Proxy"))
 o:value("", translate("Close(Not use)"))
 o:value("1", translate("Preproxy Node"))
 o:value("2", translate("Landing Node"))
+if api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_wireguard", 1, true) then
+	o:value("warp", translate("Cloudflare WARP Clean Exit (Zero-Config Anti-Redirect)"))
+end
 o:value("3", translate("Outbound Interface"))
 
 local descrStr = "Chained proxy works with Sing-Box nodes.<br>"

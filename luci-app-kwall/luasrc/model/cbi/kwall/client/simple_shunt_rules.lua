@@ -78,6 +78,12 @@ o = s:option(Flag, "enabled", translate("Enable"))
 o.default = "1"
 o.rmempty = false
 
+if api.is_singbox_extended() and (api.get_singbox_tags() or ""):find("with_wireguard", 1, true) then
+	o = s:option(Flag, "warp_exit", translate("Wrap with Cloudflare WARP Clean Exit"),
+		translate("Tunnel this channel's traffic through a zero-config free Cloudflare WARP exit inside your selected proxy node to prevent Google CN-redirect ('送中'), Captchas, and ChatGPT datacenter IP blocks."))
+	o.default = "0"
+end
+
 local remarks = s:option(Value, "remarks", translate("Remarks"))
 remarks.default = arg[1]
 remarks.rmempty = false
@@ -143,7 +149,8 @@ end
 local function clean_domain_lines(val)
 	local out, seen = {}, {}
 	for _, raw in ipairs(clean_lines(val)) do
-		local line = (raw:sub(1, 1) == "#") and raw or api.sanitize_domain_entry(raw)
+		local norm = (api.canonicalize_quick_rule_line and select(1, api.canonicalize_quick_rule_line(raw, "domain"))) or raw
+		local line = (norm:sub(1, 1) == "#") and norm or api.sanitize_domain_entry(norm)
 		if line ~= "" then
 			if line:sub(1, 1) == "#" then
 				out[#out + 1] = line

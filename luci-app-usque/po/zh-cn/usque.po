@@ -497,3 +497,18 @@ msgstr "默认走 IPv4；选择 IPv6 入口或手动输入自定义 IPv4/IPv6 �
 
 msgid "The endpoint address is not a valid IPv4 or IPv6 address."
 msgstr "接入点地址不是合法的 IPv4 或 IPv6 地址。"
+
+msgid "Check for updates"
+msgstr "检查更新"
+
+msgid "Could not refresh package lists."
+msgstr "刷新软件源索引失败。"
+
+msgid "Updates are available."
+msgstr "发现可用更新。"
+
+msgid "Packages are up to date."
+msgstr "已是最新版本。"
+
+msgid "Package lists refreshed. No release found in the configured source."
+msgstr "已刷新软件源索引，当前源里还没有发布版本。"

@@ -121,6 +121,13 @@ o = s_gsub:option(DynamicList, "filter_discard_list", translate("Exclude Node Ke
 o = s_gsub:option(DynamicList, "filter_keep_list", translate("Keep Only Keywords (Whitelist)"),
 	translate("Leave empty to import all non-excluded nodes. When filled, only nodes matching these keywords are imported (overrides exclusions above)."))
 
+o = s_gsub:option(ListValue, "post_update_workflow", translate("Post-Update Automated Workflow"),
+	translate("Automatically benchmark imported nodes with single-process batch URL test and sort fastest-first after subscription updates."))
+o.default = "0"
+o:value("0", translate("Update Nodes Only (Default)"))
+o:value("1", translate("Auto URL Test & Sort Fastest-First (Sink Timeouts Safely)"))
+o:value("2", translate("Auto URL Test, Clean Timed-Out Nodes (70% Outage Circuit-Breaker) & Sort"))
+
 m:appendTemplate("/node_list/tab_footer")
 
 return api.return_map(m)

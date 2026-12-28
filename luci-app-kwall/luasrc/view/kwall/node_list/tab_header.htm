@@ -157,6 +157,11 @@ local sub_count = tonumber(self.sub_count) or 0
 			window._pwNodeOverviewMeta = {
 				delays: data.delays_cache || {},
 				detects: data.detect_cache || {},
+				udps: data.udp_cache || {},
+				speeds: data.speed_cache || {},
+				stalls: data.stall_cache || {},
+				no_udps: data.no_udp_nodes || {},
+				security: data.security_flags || {},
 				loc: data.loc_detail || {},
 				locked: data.locked_nodes || {},
 				unlocks: data.unlock_cache || {},
@@ -184,6 +189,26 @@ local sub_count = tonumber(self.sub_count) or 0
 				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwSwitchNodeMgrTab(\'list\')"><%:Open Full Node Table%> →</button>'
 				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;" onclick="pwLoadNodeOverview(true)">↻</button>'
 				+ '</div></div>';
+
+
+			// r53 Top 7: Zero Dangling Node Reference Inspection & 1-Click Repair Banner
+			var dref = data.dangling_refs;
+			if (dref && dref.count > 0 && Array.isArray(dref.items)) {
+				var candOpts = '<option value=""><%:Auto Fallback / Follow Default%></option>';
+				(dref.candidates || []).slice(0, 80).forEach(function(c) {
+					candOpts += '<option value="' + pwOvEsc(c.id) + '">' + pwOvEsc((c.group ? ("[" + c.group + "] ") : "") + c.remarks) + '</option>';
+				});
+				var sampleLabels = dref.items.slice(0, 4).map(function(it) { return pwOvEsc(it.label); }).join(" · ");
+				if (dref.items.length > 4) sampleLabels += " (+" + (dref.items.length - 4) + ")";
+				html += '<div class="alert-message warning pw-inline-alert" style="margin-bottom:12px;">'
+					+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;width:100%;">'
+					+ '<div style="font-size:12.5px;line-height:1.45;"><b>⚠ <%:Dangling Node References Detected%> (' + dref.count + ')</b> · '
+					+ '<span style="opacity:0.9;"><%:Rules or policy groups point to deleted node IDs%>: ' + sampleLabels + '</span></div>'
+					+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">'
+					+ '<select id="pw_dangling_rep_sel" class="cbi-input-select" style="width:auto !important;max-width:210px;margin:0 !important;">' + candOpts + '</select>'
+					+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwRepairDanglingRefs(this)">🔧 <%:Repair All References%></button>'
+					+ '</div></div></div>';
+			}
 
 			// 1. Subscription Health Cards
 			var subs = data.subscriptions || [];
@@ -243,14 +268,62 @@ local sub_count = tonumber(self.sub_count) or 0
 						+ (s.tested_ok > 0 ? '<span class="pw-pill pw-pill-green" style="font-size:11.5px;"><%:Online%>: ' + s.tested_ok + '</span>' : '')
 						+ (s.failed > 0 ? '<span class="pw-pill pw-pill-amber" style="font-size:11.5px;"><%:Timeout%>: ' + s.failed + '</span>' : '')
 						+ (s.sub_dns ? '<span class="pw-pill pw-pill-purple" style="font-size:11px;" title="<%:Subscription Exclusive DNS%>: ' + pwOvEsc(s.sub_dns) + '">DNS · <%:Exclusive%></span>' : '')
+						+ ((s.post_update_workflow === '1' || s.post_update_workflow === '2') ? '<span class="pw-pill pw-pill-green" style="font-size:11px;" title="<%:Post-Update Automated Workflow%>">⚡ <%:Auto Test & Sort%></span>' : '')
+						+ (s.suggest_interval ? '<span class="pw-pill pw-pill-slate" style="font-size:11px;" title="<%:Provider recommended update interval%>">⏱ ' + pwOvEsc(s.suggest_interval) + 'h</span>' : '')
+						+ (s.web_page_url ? '<a class="pw-pill pw-pill-blue" style="font-size:11px;text-decoration:none;" href="' + pwOvEsc(s.web_page_url) + '" target="_blank" rel="noopener noreferrer">🌐 <%:Official Site%> ↗</a>' : '')
+						+ (s.support_url ? '<a class="pw-pill pw-pill-slate" style="font-size:11px;text-decoration:none;" href="' + pwOvEsc(s.support_url) + '" target="_blank" rel="noopener noreferrer">💬 <%:Support%> ↗</a>' : '')
+						+ (s.chain_proxy === "warp" ? '<span class="pw-pill pw-pill-green" style="font-size:11px;">☁ WARP <%:Clean Exit%></span>' : (s.chain_proxy === "1" ? '<span class="pw-pill pw-pill-blue" style="font-size:11px;">🔗 <%:Group Preproxy%></span>' : (s.chain_proxy === "2" ? '<span class="pw-pill pw-pill-purple" style="font-size:11px;">🛡 <%:Group Landing%></span>' : '')))
+						+ (s.country_filter ? ('<span class="pw-pill pw-pill-slate" style="font-size:11px;">🌍 ' + pwOvEsc(s.country_filter) + '</span>') : '')
+						+ (function() {
+							var df = s.sub_diff;
+							if (!df) return "";
+							var ac = Number(df.added_count) || 0, uc = Number(df.updated_count) || 0, rc = Number(df.removed_count) || 0;
+							if ((ac + uc + rc) === 0) return '<span class="pw-pill pw-pill-slate" style="font-size:11px;" title="<%:No node changes in last sync%>">Δ 0</span>';
+							return '<button type="button" class="pw-bare-btn pw-pill pw-pill-blue" style="font-size:11px;cursor:pointer;" data-diff-id="pw_sub_diff_box_' + idx + '" onclick="var el=document.getElementById(this.getAttribute(\'data-diff-id\'));if(el)el.style.display=(el.style.display===\'none\'?\'block\':\'none\');">Δ +' + ac + ' / ~' + uc + ' / -' + rc + ' ▾</button>';
+						})()
 						+ ((s.skipped && s.skipped.count > 0) ? '<button type="button" class="pw-bare-btn pw-pill pw-pill-amber" style="font-size:11px;cursor:pointer;" data-sub-idx="' + idx + '" onclick="window.pwOpenSubSkippedModal(this.getAttribute(\'data-sub-idx\'))"><%:Skipped%>: ' + s.skipped.count + ' ▸</button>' : '')
 						+ '</div>'
+						+ (function() {
+							var df = s.sub_diff;
+							if (!df) return "";
+							var ac = Number(df.added_count) || 0, uc = Number(df.updated_count) || 0, rc = Number(df.removed_count) || 0;
+							if ((ac + uc + rc) === 0) return "";
+							var parts = [];
+							if (ac > 0) parts.push('<div style="color:#16a34a;"><b>+ <%:Added%> (' + ac + '):</b> ' + (df.added || []).map(pwOvEsc).join(" · ") + '</div>');
+							if (uc > 0) parts.push('<div style="color:#2563eb;"><b>~ <%:Updated%> (' + uc + '):</b> ' + (df.updated || []).map(pwOvEsc).join(" · ") + '</div>');
+							if (rc > 0) parts.push('<div style="color:#dc2626;"><b>- <%:Removed%> (' + rc + '):</b> ' + (df.removed || []).map(pwOvEsc).join(" · ") + '</div>');
+							return '<div id="pw_sub_diff_box_' + idx + '" style="display:none;padding:7px 9px;border-radius:6px;border:1px dashed rgba(127,127,127,0.3);background:rgba(127,127,127,0.05);font-size:11.5px;line-height:1.45;">' + parts.join("") + '</div>';
+						})()
+						+ (function() {
+							var fdg = s.fail_diag;
+							if (!fdg || !fdg.title) return "";
+							var stg = Number(fdg.stage);
+							var s0 = (stg === 0) ? "pw-pill-red" : "pw-pill-green";
+							var s1 = (stg === 1) ? "pw-pill-red" : (stg > 1 ? "pw-pill-green" : "pw-pill-slate");
+							var s2 = (stg === 2) ? "pw-pill-red" : "pw-pill-slate";
+							var retryBtn = fdg.can_proxy_retry
+								? ('<div style="margin-top:6px;"><button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwRetrySubViaProxy(this.getAttribute(\'data-sid\'), this)">⚡ <%:Switch to Proxy & Retry%></button></div>')
+								: '';
+							return '<div style="padding:8px 10px;border-radius:7px;border:1px solid rgba(220,38,38,0.32);background:rgba(220,38,38,0.06);font-size:11.5px;line-height:1.45;">'
+								+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:4px;">'
+								+ '<span class="pw-pill ' + s0 + '" style="font-size:10.5px;">' + (stg === 0 ? '✕ ' : '✓ ') + '<%:Router%></span><span style="opacity:0.5;">➔</span>'
+								+ '<span class="pw-pill ' + s1 + '" style="font-size:10.5px;">' + (stg === 1 ? '✕ ' : (stg > 1 ? '✓ ' : '')) + '<%:Network Path%></span><span style="opacity:0.5;">➔</span>'
+								+ '<span class="pw-pill ' + s2 + '" style="font-size:10.5px;">' + (stg === 2 ? '✕ ' : '') + '<%:Provider%></span>'
+								+ (fdg.code ? ('<span class="pw-pill pw-pill-amber" style="font-size:10.5px;margin-left:auto;">' + pwOvEsc(fdg.code) + '</span>') : '')
+								+ '</div>'
+								+ '<div style="font-weight:700;">' + pwOvEsc(fdg.title) + '</div>'
+								+ (fdg.tip ? ('<div style="opacity:0.84;margin-top:2px;">💡 ' + pwOvEsc(fdg.tip) + '</div>') : '')
+								+ retryBtn
+								+ '</div>';
+						})()
+						+ (s.panel_text ? ('<div style="padding:6px 9px;border-radius:6px;border:1px solid rgba(37,99,235,0.25);background:rgba(37,99,235,0.06);font-size:11.5px;line-height:1.4;">📋 ' + pwOvEsc(s.panel_text) + '</div>') : '')
 						+ quotaHtml
 						+ bestHtml
 						+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:6px;border-top:1px solid rgba(127,127,127,0.14);">'
-						+ '<div style="display:inline-flex;align-items:center;gap:5px;">'
+						+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:5px;">'
 						+ '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="if(typeof ManualSubscribe===\'function\')ManualSubscribe(this.getAttribute(\'data-sid\'), this)">↻ <%:Update%></button>'
 						+ '<button type="button" class="btn cbi-button cbi-button-edit" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwOpenSubDrawer(this.getAttribute(\'data-sid\'))"><%:Edit%></button>'
+						+ ((s.node_count > 0) ? '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 8px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwGenSubRegionGroups(this.getAttribute(\'data-sid\'), this)" title="<%:Auto-generate dynamic HK/TW/JP/SG/US/KR/EU URLTest policy groups bound to this subscription%>">🌐 <%:Region Groups%></button>' : '')
 						+ '<button type="button" class="btn cbi-button cbi-button-remove" style="margin:0 !important;padding:2px 8px;font-size:12px;" data-sid="' + pwOvEsc(s.id) + '" onclick="window.pwConfirmDeleteSub(this.getAttribute(\'data-sid\'))">×</button>'
 						+ '</div>'
 						+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:12px;" data-grp="' + pwOvEsc(s.remark) + '" onclick="pwSwitchNodeMgrTab(\'list\', this.getAttribute(\'data-grp\'))"><%:View Nodes%> →</button>'
@@ -299,6 +372,59 @@ local sub_count = tonumber(self.sub_count) or 0
 			var sb = document.getElementById('pw_nm_sub_badge'); if (sb) sb.textContent = String(subs.length);
 			var nb = document.getElementById('pw_nm_node_badge'); if (nb && typeof data.total_nodes === 'number') nb.textContent = String(data.total_nodes);
 		});
+	};
+
+	window.pwRepairDanglingRefs = function(btn) {
+		if (btn && btn.disabled) return;
+		var sel = document.getElementById('pw_dangling_rep_sel');
+		var target = sel ? sel.value : '';
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append('act', 'repair');
+		fd.append('target', target);
+		fetch('<%=api.url("dangling_refs_action")%>', { method: 'POST', body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (btn) btn.disabled = false;
+				if (res && res.ok) {
+					if (window.pwToast) window.pwToast('✓ <%:Repaired dangling node references%>: ' + (res.repaired || 0), 'ok');
+					window.pwLoadNodeOverview(true);
+				}
+			})
+			.catch(function() { if (btn) btn.disabled = false; });
+	};
+
+	window.pwGenSubRegionGroups = function(sid, btn) {
+		if (!sid || (btn && btn.disabled)) return;
+		var orig = btn ? btn.textContent : "";
+		if (btn) { btn.disabled = true; btn.textContent = "⏳..."; }
+		var fd = new FormData();
+		fd.append("sub_id", sid);
+		fetch('<%=api.url("gen_sub_region_groups")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (!res || !res.ok) {
+					var msg = (res && res.message) || "<%:Error%>";
+					if (window.pwToast) window.pwToast(msg, "warn"); else alert(msg);
+					return;
+				}
+				if (typeof res.uci_changes_count === "number" && window.L && L.ui && L.ui.changes && L.ui.changes.setIndicator) {
+					try { L.ui.changes.setIndicator(res.uci_changes_count); } catch (e) {}
+				}
+				var listStr = (res.groups || []).join(" · ");
+				if (window.pwToast) {
+					window.pwToast("🌐 <%:Generated dynamic regional groups%>: " + listStr, "ok");
+				}
+				if (typeof window.pwRefreshNodeListInPlace === "function") {
+					window.pwRefreshNodeListInPlace();
+				}
+			})
+			.catch(function() {
+				if (window.pwToast) window.pwToast("<%:Network Error%>", "err");
+			})
+			.finally(function() {
+				if (btn) { btn.disabled = false; btn.textContent = orig; }
+			});
 	};
 
 	window.pwVerifyAiPoolExits = function(btn) {
@@ -460,14 +586,58 @@ local sub_count = tonumber(self.sub_count) or 0
 		<div class="cbi-section-node pw-pad-node">
 			<div id="pw_sub_skipped_body"></div>
 			<div class="pw-modal-footer" style="margin-top:12px;">
+				<button type="button" class="btn cbi-button cbi-button-action" onclick="window.pwCopySkippedSubReport()"><%:Copy Skipped Report%></button>
 				<input class="btn cbi-button cbi-button-neutral" type="button" onclick="document.getElementById('pw_sub_skipped_modal').classList.remove('is-open')" value="<%:Close%>" />
 			</div>
 		</div>
 	</div>
 </div>
 <script type="text/javascript">
+	window.pwRetrySubViaProxy = function(sid, btn) {
+		if (!sid || (btn && btn.disabled)) return;
+		if (btn) btn.disabled = true;
+		var fd = new FormData();
+		fd.append("section", sid);
+		fetch('<%=api.url("sub_retry_via_proxy")%>', { method: "POST", body: fd })
+			.then(function(r) { return r.json(); })
+			.then(function(res) {
+				if (res && res.ok) {
+					if (window.pwToast) window.pwToast("⚡ <%:Switched subscription to fetch via proxy; updating now...%>", "ok");
+					if (typeof window.pwWatchManualSubProgress === "function") {
+						window.pwWatchManualSubProgress();
+					} else {
+						setTimeout(function() { window.pwLoadNodeOverview(true); }, 3500);
+					}
+				}
+			})
+			.catch(function() {})
+			.finally(function() { if (btn) btn.disabled = false; });
+	};
+
+	window._pwCurrentSkippedReportText = "";
+	window.pwCopySkippedSubReport = function() {
+		var txt = window._pwCurrentSkippedReportText || "";
+		if (!txt) return;
+		if (window.pwCopyTextFallback) {
+			window.pwCopyTextFallback(txt, function(ok) {
+				if (ok && window.pwToast) window.pwToast("<%:Copied skipped entries report to clipboard%>", "ok");
+			});
+		} else if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(txt).then(function() {
+				if (window.pwToast) window.pwToast("<%:Copied skipped entries report to clipboard%>", "ok");
+			});
+		}
+	};
+
 	window.pwOpenSubSkippedModal = function(idx) {
 		var s = (window._pwOvSubsCache || [])[Number(idx)];
+		if (s && s.skipped) {
+			var lines = [s.remark + " - Skipped Entries (" + (s.skipped.count || 0) + ")"];
+			(s.skipped.items || []).forEach(function(it, i) {
+				lines.push("#" + (i + 1) + " " + (it.name || "-") + " -> " + (it.reason || ""));
+			});
+			window._pwCurrentSkippedReportText = lines.join("\n");
+		}
 		var modal = document.getElementById("pw_sub_skipped_modal");
 		var title = document.getElementById("pw_sub_skipped_title");
 		var body = document.getElementById("pw_sub_skipped_body");
@@ -527,12 +697,36 @@ local sub_count = tonumber(self.sub_count) or 0
 					</select>
 				</div>
 			</div>
-			<div class="pw-sd-field">
-				<label for="pw_sd_sub_dns"><%:Subscription Exclusive DNS%></label>
-				<select id="pw_sd_sub_dns" class="cbi-input-select">
-					<option value="1"><%:Auto Isolate Private DNS (Recommended)%></option>
-					<option value="0"><%:Ignore Subscription DNS%></option>
-				</select>
+			<div class="pw-sd-grid2">
+				<div class="pw-sd-field">
+					<label for="pw_sd_sub_dns"><%:Subscription Exclusive DNS%></label>
+					<select id="pw_sd_sub_dns" class="cbi-input-select">
+						<option value="1"><%:Auto Isolate Private DNS (Recommended)%></option>
+						<option value="0"><%:Ignore Subscription DNS%></option>
+					</select>
+				</div>
+				<div class="pw-sd-field">
+					<label for="pw_sd_sub_workflow"><%:Post-Update Automated Workflow%></label>
+					<select id="pw_sd_sub_workflow" class="cbi-input-select">
+						<option value="global"><%:Follow Global Workflow Setting%></option>
+						<option value="0"><%:Update Nodes Only%></option>
+						<option value="1"><%:Auto URL Test & Sort Fastest-First (Sink Timeouts Safely)%></option>
+						<option value="2"><%:Auto URL Test, Clean Timed-Out Nodes (70% Outage Circuit-Breaker) & Sort%></option>
+					</select>
+				</div>
+			</div>
+			<div class="pw-sd-grid2">
+				<div class="pw-sd-field">
+					<label for="pw_sd_sub_cfilter"><%:Structured Country / Region Filter%></label>
+					<input id="pw_sd_sub_cfilter" type="text" class="cbi-input-text" placeholder="<%:e.g. HK,JP,SG,US or !RU,!IN%>" />
+				</div>
+				<div class="pw-sd-field">
+					<label for="pw_sd_sub_chain"><%:Group Exit Protection%></label>
+					<select id="pw_sd_sub_chain" class="cbi-input-select">
+						<option value=""><%:Default (Direct Node Exit)%></option>
+						<option value="warp">☁ <%:Cloudflare WARP Clean Exit (Zero-Config Anti-Redirect)%></option>
+					</select>
+				</div>
 			</div>
 			<div class="pw-sd-grid2">
 				<div class="pw-sd-field">
@@ -581,6 +775,23 @@ local sub_count = tonumber(self.sub_count) or 0
 		document.getElementById("pw_sd_sub_time").value = sub ? (sub.update_time_mode || "04:30") : "04:30";
 		document.getElementById("pw_sd_sub_iv").value = sub ? (sub.update_interval_mode || "12") : "12";
 		document.getElementById("pw_sd_sub_dns").value = (sub && sub.sub_auto_dns === "0") ? "0" : "1";
+		document.getElementById("pw_sd_sub_workflow").value = (sub && sub.post_update_workflow) ? sub.post_update_workflow : "global";
+		document.getElementById("pw_sd_sub_cfilter").value = (sub && sub.country_filter) ? sub.country_filter : "";
+		var subChainEl = document.getElementById("pw_sd_sub_chain");
+		if (subChainEl) {
+			var existOther = subChainEl.querySelector('option[data-dyn="1"]');
+			if (existOther) existOther.remove();
+			if (sub && (sub.chain_proxy === "1" || sub.chain_proxy === "2" || sub.chain_proxy === "3")) {
+				var optDyn = document.createElement("option");
+				optDyn.value = sub.chain_proxy;
+				optDyn.setAttribute("data-dyn", "1");
+				optDyn.textContent = sub.chain_proxy === "1" ? "🔗 <%:Group Preproxy%> (<%:Configured in Advanced%>)" : "🛡 <%:Group Landing%> (<%:Configured in Advanced%>)";
+				subChainEl.appendChild(optDyn);
+				subChainEl.value = sub.chain_proxy;
+			} else {
+				subChainEl.value = (sub && sub.chain_proxy === "warp") ? "warp" : "";
+			}
+		}
 		document.getElementById("pw_sd_sub_discard").value = (sub && Array.isArray(sub.filter_discard_list)) ? sub.filter_discard_list.join("\n") : "";
 		document.getElementById("pw_sd_sub_keep").value = (sub && Array.isArray(sub.filter_keep_list)) ? sub.filter_keep_list.join("\n") : "";
 		var fullLink = document.getElementById("pw_sd_sub_full_link");
@@ -609,6 +820,9 @@ local sub_count = tonumber(self.sub_count) or 0
 		fd.append("update_time_mode", document.getElementById("pw_sd_sub_time").value.trim());
 		fd.append("update_interval_mode", document.getElementById("pw_sd_sub_iv").value);
 		fd.append("sub_auto_dns", document.getElementById("pw_sd_sub_dns").value);
+		fd.append("post_update_workflow", document.getElementById("pw_sd_sub_workflow").value);
+		fd.append("country_filter", document.getElementById("pw_sd_sub_cfilter").value.trim());
+		fd.append("chain_proxy", document.getElementById("pw_sd_sub_chain").value);
 		fd.append("filter_discard_list", document.getElementById("pw_sd_sub_discard").value);
 		fd.append("filter_keep_list", document.getElementById("pw_sd_sub_keep").value);
 		if (btn) btn.disabled = true;
@@ -630,6 +844,7 @@ local sub_count = tonumber(self.sub_count) or 0
 				var savedTime = document.getElementById("pw_sd_sub_time").value.trim();
 				var savedIv = document.getElementById("pw_sd_sub_iv").value;
 				var savedDns = document.getElementById("pw_sd_sub_dns").value;
+				var savedWf = document.getElementById("pw_sd_sub_workflow").value;
 				var savedDiscard = document.getElementById("pw_sd_sub_discard").value.split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
 				var savedKeep = document.getElementById("pw_sd_sub_keep").value.split(/\r?\n/).map(function(s){ return s.trim(); }).filter(Boolean);
 				window._pwOvSubsCache = window._pwOvSubsCache || [];
@@ -642,6 +857,9 @@ local sub_count = tonumber(self.sub_count) or 0
 						window._pwOvSubsCache[i].update_time_mode = savedTime;
 						window._pwOvSubsCache[i].update_interval_mode = savedIv;
 						window._pwOvSubsCache[i].sub_auto_dns = savedDns;
+						window._pwOvSubsCache[i].post_update_workflow = savedWf;
+						window._pwOvSubsCache[i].country_filter = document.getElementById("pw_sd_sub_cfilter").value.trim().toUpperCase();
+						window._pwOvSubsCache[i].chain_proxy = document.getElementById("pw_sd_sub_chain").value;
 						window._pwOvSubsCache[i].filter_discard_list = savedDiscard;
 						window._pwOvSubsCache[i].filter_keep_list = savedKeep;
 						hit = true;
@@ -657,6 +875,7 @@ local sub_count = tonumber(self.sub_count) or 0
 						update_time_mode: savedTime,
 						update_interval_mode: savedIv,
 						sub_auto_dns: savedDns,
+						post_update_workflow: savedWf,
 						filter_discard_list: savedDiscard,
 						filter_keep_list: savedKeep
 					});

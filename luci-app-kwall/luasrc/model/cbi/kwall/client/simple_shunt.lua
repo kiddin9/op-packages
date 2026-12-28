@@ -459,8 +459,8 @@ o_banner.cfgvalue = function()
 		xml.pcdata(translate("Quick New Rule")))
 
 	local urltest_btn = string.format(
-		[[<button class="btn cbi-button cbi-button-edit" type="button" onclick="window.pwUrlTestShuntNode && window.pwUrlTestShuntNode(this)" title="%s">%s</button>]],
-		xml.pcdata(translate("HTTP request latency, for reference only")),
+		[[<button class="btn cbi-button cbi-button-edit" type="button" onclick="window.pwUrlTestShuntNode && window.pwUrlTestShuntNode(this)" title="%s">⚡ %s</button>]],
+		xml.pcdata(translate("2-Stage Funnel Check: Batch RealPing first, then 32KB silent stall check on top fastest survivors")),
 		xml.pcdata(translate("URL Test")))
 	act_html = drawer_btns .. " " .. urltest_btn .. (act_html ~= "" and (" " .. act_html) or "")
 
@@ -536,7 +536,341 @@ o_banner.cfgvalue = function()
 	end
 
 	local sri_jump_prefix = string.format('<script type="text/javascript">window._pwSriBaseUrl=%s;window._pwSriJumpLbl=%s;</script>', api.jsonc.stringify(api.url("rule")) or '""', api.jsonc.stringify(translate("Rule-Set Inspector")) or '"Rule-Set Inspector"')
-	return zero_guide .. overlay_html .. page_action_sw_script .. sri_jump_prefix .. string.format([[
+	local shunt_probe_cfg_json = (api.jsonc.stringify({
+		shunt_id = current_node_id,
+		compound_url = api.url("compound_node_check"),
+		batch_url = api.url("batch_urltest"),
+		t_stop = translate("Stop Test"),
+		t_check = translate("Check..."),
+		t_timeout = translate("Timeout"),
+		t_error = translate("Error"),
+		t_stalled = translate("Stalled"),
+		t_healthy = translate("Healthy"),
+		t_no_proxy = translate("No proxy node"),
+		t_empty_pool = translate("No match · Fallback Default"),
+		t_def_out = translate("Default Outbound"),
+		t_wan_flap = translate("Physical WAN link flapped during probe; skipped marking nodes Stalled to prevent false positives."),
+	}) or "{}"):gsub("</", "<\\/")
+	local shunt_probe_script = [[<script type="text/javascript">
+	(function() {
+		var CFG = ]] .. shunt_probe_cfg_json .. [[;
+		var _probeState = null;
+
+		function escHtml(s) {
+			return String(s == null ? "" : s).replace(/[&<>"']/g, function(c) {
+				return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+			});
+		}
+
+		function readSelectVal(el) {
+			if (!el) return "";
+			if (el.tagName === "SELECT" && el.options && el.options.length === 1 && el.style.display === "none") {
+				return String(el.options[0].value || el.value || "").trim();
+			}
+			return String(el.value || "").trim();
+		}
+
+		function collectLiveOverrides() {
+			var ov = { rules: {} };
+			var defEl = document.querySelector('select[name$=".default_node"], input[name$=".default_node"]');
+			if (defEl) {
+				var dv = readSelectVal(defEl);
+				if (dv) ov.default_node = dv;
+			}
+			var tbl = document.getElementById("cbi-kwall-simple_shunt_rule");
+			if (tbl) {
+				tbl.querySelectorAll('tr.cbi-section-table-row[id^="cbi-kwall-"]').forEach(function(tr) {
+					var rid = tr.id.replace(/^cbi-kwall-/, "");
+					if (!rid) return;
+					var item = {};
+					var enChk = tr.querySelector('input[type="checkbox"][name$=".enabled"]');
+					if (enChk) item.enabled = enChk.checked ? "1" : "0";
+					var nSel = tr.querySelector('select[name$=".node"], input[name$=".node"]');
+					if (nSel) item.node = readSelectVal(nSel);
+					ov.rules[rid] = item;
+				});
+			}
+			return ov;
+		}
+
+		function evaluateChannel(ch, delayMap, stallMap, nodesMeta, defEval) {
+			if (!ch) return { status: "skip" };
+			if (ch.kind === "direct" || ch.kind === "block" || ch.kind === "closed") {
+				return { status: "skip", kind: ch.kind };
+			}
+			if (ch.kind === "follow_default") {
+				if (!defEval || defEval.status === "skip") return { status: "skip", kind: "follow_default" };
+				return {
+					status: defEval.status,
+					kind: "follow_default",
+					bestMs: defEval.bestMs,
+					pillCls: defEval.pillCls,
+					rowBadge: defEval.status === "ok" ? ("✓ " + defEval.bestMs + " ms") : defEval.rowBadge,
+					cardBadge: defEval.status === "ok" ? (defEval.bestMs + " ms ✓") : defEval.cardBadge,
+					tip: (ch.target_label || "") + (defEval.tip ? (" → " + defEval.tip) : "")
+				};
+			}
+			if (ch.kind === "pool" && ch.empty_pool) {
+				var fbOk = defEval && defEval.status === "ok";
+				return {
+					status: fbOk ? "fallback" : ((defEval && defEval.status !== "skip") ? defEval.status : "warn"),
+					kind: "pool",
+					bestMs: defEval ? defEval.bestMs : 0,
+					pillCls: fbOk ? "pw-pill-amber" : "pw-pill-red",
+					rowBadge: "↪ " + CFG.t_empty_pool + (fbOk ? (" (" + defEval.bestMs + " ms)") : ""),
+					cardBadge: "↪ " + CFG.t_empty_pool,
+					tip: (ch.target_label || "") + ": " + CFG.t_empty_pool
+				};
+			}
+			var ids = Array.isArray(ch.node_ids) ? ch.node_ids : [];
+			if (!ids.length) {
+				return {
+					status: "fail",
+					kind: ch.kind,
+					pillCls: "pw-pill-red",
+					rowBadge: "✕ " + CFG.t_no_proxy,
+					cardBadge: "✕ " + CFG.t_no_proxy,
+					tip: CFG.t_no_proxy
+				};
+			}
+			var healthy = [], stalled = [], failed = [], tipLines = [];
+			ids.forEach(function(nid) {
+				var rmk = (nodesMeta && nodesMeta[nid] && nodesMeta[nid].remark) || nid;
+				var rec = delayMap[nid];
+				var ms = (rec && rec.use_time != null && String(rec.use_time).trim() !== "") ? Math.max(1, Math.round(parseFloat(rec.use_time))) : 0;
+				var isStall = !!(stallMap[nid] && stallMap[nid].stalled);
+				if (ms > 0 && !isStall) {
+					healthy.push({ id: nid, remark: rmk, ms: ms });
+					tipLines.push("✓ " + rmk + ": " + ms + " ms (32KB OK)");
+				} else if (ms > 0 && isStall) {
+					stalled.push({ id: nid, remark: rmk, ms: ms });
+					tipLines.push("⚠ " + rmk + ": " + ms + " ms (" + CFG.t_stalled + ")");
+				} else {
+					var errTxt = (rec && (rec.error_label || (rec.http_code >= 400 ? ("HTTP " + rec.http_code) : ""))) || CFG.t_timeout;
+					failed.push({ id: nid, remark: rmk, err: errTxt });
+					tipLines.push("✕ " + rmk + ": " + errTxt);
+				}
+			});
+			healthy.sort(function(a, b) { return a.ms - b.ms; });
+			stalled.sort(function(a, b) { return a.ms - b.ms; });
+			var isMulti = (ch.kind === "pool" || ids.length > 1);
+			if (healthy.length > 0) {
+				var best = healthy[0];
+				var cntNote = isMulti ? (" (" + healthy.length + "/" + ids.length + ")") : "";
+				return {
+					status: "ok",
+					kind: ch.kind,
+					bestMs: best.ms,
+					bestRemark: best.remark,
+					pillCls: "pw-pill-green",
+					rowBadge: "✓ " + best.ms + " ms · 32KB" + cntNote,
+					cardBadge: (ch.id === "_default" ? (best.remark + " · ") : "") + best.ms + " ms · 32KB ✓" + cntNote,
+					tip: tipLines.join("\n")
+				};
+			}
+			if (stalled.length > 0) {
+				var sb = stalled[0];
+				return {
+					status: "stalled",
+					kind: ch.kind,
+					bestMs: sb.ms,
+					pillCls: "pw-pill-amber",
+					rowBadge: "⚠ " + sb.ms + " ms · " + CFG.t_stalled,
+					cardBadge: "⚠ " + sb.ms + " ms · " + CFG.t_stalled,
+					tip: tipLines.join("\n")
+				};
+			}
+			var ferr = (failed[0] && failed[0].err) || CFG.t_timeout;
+			return {
+				status: "fail",
+				kind: ch.kind,
+				pillCls: "pw-pill-red",
+				rowBadge: "✕ " + ferr,
+				cardBadge: "✕ " + ferr,
+				tip: tipLines.join("\n")
+			};
+		}
+
+		function upsertInlinePill(container, text, pillCls, tip) {
+			if (!container) return;
+			var pill = container.querySelector(".pw-spl-probe-pill");
+			if (!text) {
+				if (pill && pill.parentNode) pill.parentNode.removeChild(pill);
+				return;
+			}
+			if (!pill) {
+				pill = document.createElement("span");
+				container.appendChild(pill);
+			}
+			pill.className = "pw-pill " + (pillCls || "pw-pill-slate") + " pw-spl-probe-pill";
+			pill.style.cssText = "font-size:11px;padding:1px 7px;font-variant-numeric:tabular-nums;";
+			pill.textContent = text;
+			pill.title = tip || "";
+		}
+
+		function renderChannelResults(plan, delayMap, stallMap, wanFlapped) {
+			var defEval = evaluateChannel(plan.default_channel, delayMap, stallMap, plan.nodes_meta, null);
+			var defField = document.querySelector('#cbi-kwall-' + CFG.shunt_id + '-default_node .cbi-value-field')
+				|| (document.querySelector('[name$=".default_node"]') && document.querySelector('[name$=".default_node"]').closest(".cbi-value-field"));
+			if (defField) {
+				upsertInlinePill(defField, defEval.status !== "skip" ? defEval.rowBadge : "", defEval.pillCls, defEval.tip);
+			}
+
+			document.querySelectorAll("#cbi-kwall-simple_shunt_rule .pw-spl-probe-pill").forEach(function(el) {
+				if (el.parentNode) el.parentNode.removeChild(el);
+			});
+
+			var okCh = 0, badCh = 0, totalProxyCh = 0;
+			var cardChips = [];
+			if (defEval.status !== "skip") {
+				totalProxyCh++;
+				if (defEval.status === "ok" || defEval.status === "fallback") okCh++; else badCh++;
+				cardChips.push(
+					'<button type="button" class="pw-bare-btn pw-pill ' + defEval.pillCls + '" style="font-size:11.5px;cursor:pointer;font-variant-numeric:tabular-nums;" title="' + escHtml(defEval.tip || "") + '" onclick="window.pwScrollToDefaultOutbound && window.pwScrollToDefaultOutbound()">'
+					+ '🛡 <b>' + escHtml(CFG.t_def_out) + '</b>: ' + escHtml(defEval.cardBadge) + '</button>'
+				);
+			}
+
+			(plan.channels || []).forEach(function(ch) {
+				var ev = evaluateChannel(ch, delayMap, stallMap, plan.nodes_meta, defEval);
+				if (ev.status === "skip") return;
+				totalProxyCh++;
+				if (ev.status === "ok" || ev.status === "fallback") okCh++; else badCh++;
+
+				var link = document.querySelector('#cbi-kwall-simple_shunt_rule a.pw-shunt-rule-link[data-rid="' + ch.id + '"]');
+				if (link && link.parentNode) {
+					upsertInlinePill(link.parentNode, ev.rowBadge, ev.pillCls, ev.tip);
+				}
+				cardChips.push(
+					'<button type="button" class="pw-bare-btn pw-pill ' + ev.pillCls + '" style="font-size:11.5px;cursor:pointer;font-variant-numeric:tabular-nums;" title="' + escHtml(ev.tip || "") + '" data-rid="' + escHtml(ch.id) + '" onclick="var r=document.getElementById(\'cbi-kwall-\'+this.getAttribute(\'data-rid\'));if(r)r.scrollIntoView({behavior:\'smooth\',block:\'center\'});">'
+					+ '<b>' + escHtml(ch.remarks) + '</b>: ' + escHtml(ev.cardBadge) + '</button>'
+				);
+			});
+
+			var panel = document.getElementById("pw_shunt_probe_panel");
+			if (panel) {
+				if (cardChips.length > 0) {
+					var flapNote = wanFlapped ? ('<span class="pw-pill pw-pill-amber" style="font-size:11px;">🛡 ' + escHtml(CFG.t_wan_flap) + '</span>') : '';
+					panel.innerHTML = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 260px;">'
+						+ cardChips.join("") + flapNote + '</div>'
+						+ '<a href="javascript:void(0)" style="font-size:12px;opacity:0.65;text-decoration:none;padding:0 4px;" onclick="this.parentNode.style.display=\'none\'">✕</a>';
+					panel.style.display = "flex";
+				} else {
+					panel.style.display = "none";
+				}
+			}
+			return { total: totalProxyCh, ok: okCh, bad: badCh };
+		}
+
+		window.pwUrlTestShuntNode = function(btn) {
+			if (!btn) return;
+			if (_probeState && _probeState.running) {
+				_probeState.stop = true;
+				return;
+			}
+			if (!btn.dataset.origText) btn.dataset.origText = btn.textContent;
+			var origTxt = btn.dataset.origText;
+			var state = { running: true, stop: false };
+			_probeState = state;
+			btn.style.color = "";
+			btn.textContent = CFG.t_check;
+
+			var finish = function(suffix, color) {
+				state.running = false;
+				btn.textContent = suffix ? (origTxt + " · " + suffix) : origTxt;
+				btn.style.color = color || "";
+			};
+
+			var fdPlan = new FormData();
+			fdPlan.append("stage", "shunt_plan");
+			fdPlan.append("shunt_id", CFG.shunt_id || "simpleshunt");
+			try { fdPlan.append("overrides", JSON.stringify(collectLiveOverrides())); } catch (e) {}
+
+			fetch(CFG.compound_url, { method: "POST", body: fdPlan })
+				.then(function(r) { return r.json(); })
+				.then(function(plan) {
+					if (state.stop) { finish("", ""); return; }
+					if (!plan || !plan.ok) { finish(CFG.t_error, "#dc2626"); return; }
+					var ids = Array.isArray(plan.probe_ids) ? plan.probe_ids : [];
+					if (ids.length === 0) {
+						renderChannelResults(plan, {}, {}, false);
+						finish(CFG.t_no_proxy, "#d97706");
+						return;
+					}
+					var delayMap = {};
+					var stallMap = {};
+					var cursor = 0;
+					var CHUNK = 18;
+
+					var runStage2 = function() {
+						if (state.stop) { finish("", ""); return; }
+						var survivors = [];
+						ids.forEach(function(nid) {
+							var meta = plan.nodes_meta && plan.nodes_meta[nid];
+							var isNorm = !meta || meta.is_normal !== false;
+							var rec = delayMap[nid];
+							var ms = (rec && rec.use_time != null && String(rec.use_time).trim() !== "") ? parseInt(rec.use_time, 10) : 0;
+							if (isNorm && ms > 0) survivors.push({ id: nid, ms: ms });
+						});
+						if (!survivors.length) {
+							var sum0 = renderChannelResults(plan, delayMap, stallMap, false);
+							finish("✕ 0/" + sum0.total, "#dc2626");
+							return;
+						}
+						survivors.sort(function(a, b) { return a.ms - b.ms; });
+						var topTargets = survivors.slice(0, 12);
+						btn.textContent = CFG.t_stop + " · 32KB (" + topTargets.length + ")...";
+						var fdStall = new FormData();
+						fdStall.append("stage", "stall");
+						fdStall.append("top_k", String(topTargets.length));
+						fdStall.append("ids", topTargets.map(function(s) { return s.id; }).join(","));
+						fetch(CFG.compound_url, { method: "POST", body: fdStall })
+							.then(function(r) { return r.json(); })
+							.then(function(sres) {
+								if (state.stop) { finish("", ""); return; }
+								var flapped = !!(sres && sres.wan_flapped);
+								if (!flapped && sres && sres.results) {
+									stallMap = sres.results;
+								}
+								var sum = renderChannelResults(plan, delayMap, stallMap, flapped);
+								if (sum.bad === 0 && sum.ok > 0) {
+									finish("✓ " + sum.ok + "/" + sum.total, "#16a34a");
+								} else if (sum.ok > 0) {
+									finish("⚠ " + sum.ok + "/" + sum.total, "#d97706");
+								} else {
+									finish("✕ 0/" + sum.total, "#dc2626");
+								}
+							})
+							.catch(function() {
+								var sum = renderChannelResults(plan, delayMap, {}, false);
+								finish((sum.bad === 0 ? "✓ " : "⚠ ") + sum.ok + "/" + sum.total, sum.bad === 0 ? "#16a34a" : "#d97706");
+							});
+					};
+
+					var runNextChunk = function() {
+						if (state.stop) { finish("", ""); return; }
+						if (cursor >= ids.length) { runStage2(); return; }
+						var chunk = ids.slice(cursor, cursor + CHUNK);
+						cursor += chunk.length;
+						btn.textContent = CFG.t_stop + " (" + Math.min(cursor, ids.length) + "/" + ids.length + ")";
+						var fd1 = new FormData();
+						fd1.append("ids", chunk.join(","));
+						fetch(CFG.batch_url, { method: "POST", body: fd1 })
+							.then(function(r) { return r.json(); })
+							.then(function(res) {
+								var rmap = (res && res.results) || {};
+								Object.keys(rmap).forEach(function(k) { delayMap[k] = rmap[k]; });
+								runNextChunk();
+							})
+							.catch(function() { runNextChunk(); });
+					};
+					runNextChunk();
+				})
+				.catch(function() { finish(CFG.t_error, "#dc2626"); });
+		};
+	})();
+	</script>]]
+	return zero_guide .. overlay_html .. page_action_sw_script .. sri_jump_prefix .. shunt_probe_script .. string.format([[
 		<input type="hidden" id="pw_apply_simple_shunt" name="pw_apply_simple_shunt" value="0" />
 		<script type="text/javascript">
 			window.pwSubmitSimpleShunt = function(btn) {
@@ -582,7 +916,9 @@ o_banner.cfgvalue = function()
 				});
 				var devSel = document.getElementById("pw_spl_try_dev");
 				var srcVal = devSel ? (devSel.value || "") : "";
-				XHR.get('%s', { target: q, source: srcVal }, function(x, res) {
+				var protoSel = document.getElementById("pw_spl_try_proto");
+				var pParts = ((protoSel && protoSel.value) || "tcp:443").split(":");
+				XHR.get('%s', { target: q, source: srcVal, network: pParts[0] || "tcp", port: pParts[1] || "443" }, function(x, res) {
 					box.style.display = "inline-flex";
 					if (!x || x.status !== 200 || !res || !res.ok) {
 						box.innerHTML = '<span class="pw-pill pw-pill-red">' + ((res && res.message) ? res.message : "Error") + '</span>';
@@ -616,7 +952,9 @@ o_banner.cfgvalue = function()
 					}
 					pinBtns += '</span>';
 					var sriLink = window._pwSriBaseUrl ? (' <a href="' + esc(window._pwSriBaseUrl + "?tab=srs_view&q=" + encodeURIComponent(tClean)) + '" style="font-size:12px;text-decoration:underline;white-space:nowrap;">📦 ' + esc(window._pwSriJumpLbl || "Rule-Set Inspector") + ' →</a>') : "";
-					box.innerHTML = '<span class="pw-pill ' + cls + '">' + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(res.outbound) + '</b></span>' + pinBtns + extraLink + sriLink;
+					var chainStr = (Array.isArray(res.outbound_chain) && res.outbound_chain.length > 0) ? res.outbound_chain.join(" ➔ ") : res.outbound;
+					var sniffTag = res.sniff_protocol ? ("[" + esc(res.sniff_protocol) + "] ") : "";
+					box.innerHTML = '<span class="pw-pill ' + cls + '">' + sniffTag + esc(res.matched_rule) + detailTxt + ' → <b>' + esc(chainStr) + '</b></span>' + pinBtns + extraLink + sriLink;
 					if (res.matched_rule_id) {
 						var hitRow = document.getElementById("cbi-kwall-" + res.matched_rule_id);
 						if (hitRow) {
@@ -674,35 +1012,6 @@ o_banner.cfgvalue = function()
 				var el = document.getElementById("cbi-kwall-%s-default_node") || document.querySelector('[id$="default_node.main"]');
 				if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
 			};
-			window.pwUrlTestShuntNode = function(btn) {
-				if (!btn || btn.dataset.busy === "1") return;
-				btn.dataset.busy = "1";
-				if (!btn.dataset.origText) btn.dataset.origText = btn.textContent;
-				btn.style.color = "";
-				btn.textContent = "%s";
-				XHR.get('%s', { id: %s }, function(x, res) {
-					btn.dataset.busy = "0";
-					if (x && x.status === 200 && res) {
-						if (res.no_proxy_node) {
-							btn.textContent = btn.dataset.origText + " · %s";
-							btn.style.color = "#d97706";
-						} else if (res.use_time != null && String(res.use_time).trim() !== "") {
-							var ms = parseInt(res.use_time, 10);
-							btn.textContent = btn.dataset.origText + " · " + ms + " ms";
-							btn.style.color = (ms < 1000) ? "#16a34a" : ((ms < 2000) ? "#d97706" : "#dc2626");
-							if (res.handshake_time) {
-								btn.title = "%s: " + res.handshake_time + " ms";
-							}
-						} else {
-							btn.textContent = btn.dataset.origText + " · " + (res.http_code >= 400 ? ("HTTP " + res.http_code) : "%s");
-							btn.style.color = "#dc2626";
-						}
-					} else {
-						btn.textContent = btn.dataset.origText + " · %s";
-						btn.style.color = "#dc2626";
-					}
-				});
-			};
 		</script>
 		<style>
 			.pw-shunt-stage-grid {
@@ -741,6 +1050,7 @@ o_banner.cfgvalue = function()
 				</div>
 				<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">%s</div>
 			</div>
+			<div id="pw_shunt_probe_panel" style="display:none;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12px;"></div>
 			<div class="pw-shunt-stage-grid">
 				<button type="button" class="pw-bare-btn" onclick="location.href='%s'" style="text-align:left;padding:7px 10px;border-radius:7px;border:1px solid rgba(127,127,127,0.22);background:rgba(127,127,127,0.05);cursor:pointer;color:inherit;min-width:0;">
 					<div style="font-size:11.5px;font-weight:700;opacity:0.75;">1. %s →</div>
@@ -761,7 +1071,14 @@ o_banner.cfgvalue = function()
 			</div>
 			<div class="pw-spl-try-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:8px;border-top:1px dashed rgba(127,127,127,0.22);font-size:12.5px;">
 				<span style="font-weight:700;white-space:nowrap;">🔎 %s:</span>
-				<select id="pw_spl_try_dev" class="cbi-input-select" style="width:auto !important;max-width:220px;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 28px 2px 9px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">%s</select>
+				<select id="pw_spl_try_dev" class="cbi-input-select" style="width:auto !important;max-width:205px;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 28px 2px 9px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">%s</select>
+				<select id="pw_spl_try_proto" class="cbi-input-select" style="width:auto !important;max-width:165px;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 26px 2px 8px !important;line-height:1.4 !important;font-size:12px;" onchange="if(document.getElementById('pw_spl_try_inp')?.value) window.pwRunShuntTry();">
+					<option value="tcp:443">TCP:443 (TLS)</option>
+					<option value="udp:443">UDP:443 (QUIC)</option>
+					<option value="tcp:80">TCP:80 (HTTP)</option>
+					<option value="udp:53">UDP:53 (DNS)</option>
+					<option value="udp:3478">UDP:3478 (STUN)</option>
+				</select>
 				<input id="pw_spl_try_inp" class="cbi-input-text" type="text" style="flex:1 1 250px;min-width:190px;max-width:420px;width:auto !important;margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 10px !important;font-size:12.5px;" placeholder="%s" onkeydown="if(event.key==='Enter'){event.preventDefault();window.pwRunShuntTry();}" />
 				<button type="button" class="btn cbi-button cbi-button-action" style="margin:0 !important;height:32px !important;min-height:32px !important;padding:2px 12px !important;font-size:12px;display:inline-flex;align-items:center;" onclick="window.pwRunShuntTry()">%s</button>
 				<span id="pw_spl_try_res" style="display:none;align-items:center;flex-wrap:wrap;gap:6px;"></span>
@@ -784,13 +1101,6 @@ o_banner.cfgvalue = function()
 	api.jsonc.stringify(translate("Fast Hot-Reloaded")) or '"Fast Hot-Reloaded"',
 	api.url("undo_quick_pin"),
 	xml.pcdata(current_node_id),
-	xml.pcdata(translate("Check...")),
-	api.url("urltest_node"),
-	api.jsonc.stringify(current_node_id) or '"simpleshunt"',
-	xml.pcdata(translate("No proxy node")),
-	xml.pcdata(translate("Initial handshake time")),
-	xml.pcdata(translate("Timeout")),
-	xml.pcdata(translate("Error")),
 	pill_cls, xml.pcdata(pill_txt),
 	core_badge, out_badge, rule_badge,
 	desc_txt, act_html,

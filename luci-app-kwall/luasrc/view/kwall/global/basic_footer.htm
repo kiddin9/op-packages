@@ -5,6 +5,24 @@ local appname = map.config
 local sid = "@global[0]"
 local simple_json = self.simple_map_json or "{}"
 -%>
+<style>
+	#pw_dns_autotune_panel button.pw-bare-btn.pw-dns-cand-btn {
+		min-height: 0 !important;
+		height: auto !important;
+		padding: 2px 9px !important;
+		line-height: 1.45 !important;
+		cursor: pointer;
+		user-select: none;
+		transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+	}
+	#pw_dns_autotune_panel button.pw-bare-btn.pw-dns-cand-btn:not(.is-selected):hover {
+		border-color: rgba(37, 99, 235, 0.52);
+		background: rgba(37, 99, 235, 0.09);
+	}
+	#pw_dns_autotune_panel button.pw-bare-btn.pw-dns-cand-btn.is-selected {
+		box-shadow: 0 0 0 1.5px rgba(16, 185, 129, 0.45);
+	}
+</style>
 <script type="text/javascript">
 	//<![CDATA[
 	(function() {
@@ -22,6 +40,8 @@ local simple_json = self.simple_map_json or "{}"
 		let underlayChangeBound = false;
 		let autoTuneBusy = false;
 		let lastAutoTuneRes = null;
+		let selectedRemoteDnsId = null;
+		let selectedDirectDnsId = null;
 
 		try {
 			const h = (window.location.hash || "").toLowerCase();
@@ -37,12 +57,35 @@ local simple_json = self.simple_map_json or "{}"
 			});
 		}
 
+		const COMMON_TCP_STR = "22,25,53,80,143,443,853,873,5222,8080,8443,9418";
+
+		function findDropdownInst(el) {
+			if (!el || !window.L || !L.dom || typeof L.dom.findClassInstance !== "function") return null;
+			try { return L.dom.findClassInstance(el); } catch (e) { return null; }
+		}
+
 		function getCbiFieldValue(optName) {
 			const baseId = "cbid." + APP + "." + SID + "." + optName;
 			let el = document.getElementById(baseId);
-			if (!el) {
-				el = document.querySelector('[name="' + baseId + '"]');
+			if (el && el.classList && el.classList.contains("cbi-dropdown")) {
+				const inst = findDropdownInst(el);
+				if (inst && typeof inst.getValue === "function") {
+					let v = inst.getValue();
+					if (Array.isArray(v)) v = v[0];
+					return String(v == null ? "" : v).trim();
+				}
 			}
+			if (el && el.hasAttribute && el.hasAttribute("data-ui-widget")) {
+				try {
+					const wArgs = JSON.parse(el.getAttribute("data-ui-widget") || "[]");
+					if (wArgs.length > 1 && wArgs[1] != null) {
+						const wv = Array.isArray(wArgs[1]) ? wArgs[1][0] : wArgs[1];
+						return String(wv == null ? "" : wv).trim();
+					}
+				} catch (e) {}
+			}
+			const named = document.querySelector('[name="' + baseId + '"]');
+			if (named) el = named;
 			if (!el) return "";
 			if (el.type === "checkbox") return el.checked ? (el.value || "1") : "0";
 			return (el.value || "").trim();
@@ -53,6 +96,15 @@ local simple_json = self.simple_map_json or "{}"
 			const baseId = "cbid." + APP + "." + SID + "." + optName;
 			const el = document.getElementById(baseId) || document.querySelector('[name="' + baseId + '"]');
 			if (!el) return;
+			if (el.classList && el.classList.contains("cbi-dropdown")) {
+				const inst = findDropdownInst(el);
+				if (inst && typeof inst.setValue === "function") {
+					inst.setValue(newVal);
+					el.dispatchEvent(new Event("widget-change", { bubbles: true }));
+					el.dispatchEvent(new Event("change", { bubbles: true }));
+					return;
+				}
+			}
 			if (el.tagName === "SELECT") {
 				let found = false;
 				for (let i = 0; i < el.options.length; i++) {
@@ -89,8 +141,12 @@ local simple_json = self.simple_map_json or "{}"
 			if (v === "disable") return "<%:Disabled%>";
 			if (v === "1:65535") return "<%:All%>";
 			if (v === "80,443") return "80,443";
-			if (v.indexOf("22,25,53") === 0 || v.length > 22) return "<%:Common Use%>";
-			return v;
+			if (v === COMMON_TCP_STR) return "<%:Common Use%>";
+			if (v.indexOf(COMMON_TCP_STR + ",") === 0) {
+				const extra = v.slice(COMMON_TCP_STR.length + 1);
+				return "<%:Common Use%>+" + (extra.length > 16 ? (extra.slice(0, 15) + "…") : extra);
+			}
+			return v.length > 24 ? (v.slice(0, 22) + "…") : v;
 		}
 
 		function shortEndpointHost(raw) {
@@ -214,13 +270,15 @@ local simple_json = self.simple_map_json or "{}"
 
 			if (!underlayChangeBound && info.fwdDiv.parentElement) {
 				underlayChangeBound = true;
-				info.fwdDiv.parentElement.addEventListener("change", function(ev) {
+				const refreshUnderlaySummary = function(ev) {
 					if (ev && ev.target && ev.target.id !== ("cbid." + APP + "." + SID + ".node")) {
 						const st = document.getElementById("pw_underlay_summary_txt");
 						const curVal = getCurrentSelectedNode();
 						if (st) st.textContent = buildUnderlayLiveSummary(!!(curVal && SIMPLE_NODES[curVal]));
 					}
-				});
+				};
+				info.fwdDiv.parentElement.addEventListener("change", refreshUnderlaySummary);
+				info.fwdDiv.parentElement.addEventListener("cbi-dropdown-change", refreshUnderlaySummary);
 			}
 		}
 
@@ -267,6 +325,7 @@ local simple_json = self.simple_map_json or "{}"
 						return;
 					}
 					lastAutoTuneRes = res;
+					initDnsAutoTuneSelection(res);
 					renderDnsAutoTuneResult(panel, res);
 				})
 				.catch(function() {
@@ -279,39 +338,134 @@ local simple_json = self.simple_map_json or "{}"
 				});
 		};
 
-		function renderCandidateChips(list) {
+		function pickDefaultCandidateId(list) {
+			if (!Array.isArray(list)) return null;
+			for (let i = 0; i < list.length; i++) {
+				if (list[i] && list[i].winner && list[i].ok && list[i].ms > 0) return list[i].id;
+			}
+			for (let i = 0; i < list.length; i++) {
+				if (list[i] && list[i].ok && list[i].ms > 0) return list[i].id;
+			}
+			return null;
+		}
+
+		function initDnsAutoTuneSelection(res) {
+			selectedRemoteDnsId = pickDefaultCandidateId(res && res.remote_candidates);
+			selectedDirectDnsId = pickDefaultCandidateId(res && res.direct_candidates);
+		}
+
+		function findCandidateById(list, id) {
+			if (!id || !Array.isArray(list)) return null;
+			for (let i = 0; i < list.length; i++) {
+				if (list[i] && list[i].id === id && list[i].ok && list[i].ms > 0) return list[i];
+			}
+			return null;
+		}
+
+		function buildSelectedDnsCombo(res) {
+			const baseRec = (res && res.recommended) || {};
+			const rCand = findCandidateById(res && res.remote_candidates, selectedRemoteDnsId);
+			const dCand = findCandidateById(res && res.direct_candidates, selectedDirectDnsId);
+			const combo = {
+				scenario: baseRec.scenario || (res && res.scenario) || "outbound",
+				can_apply: !!(rCand || dCand || baseRec.can_apply),
+				is_custom_pick: !!((rCand && !rCand.winner) || (dCand && !dCand.winner))
+			};
+			const sumParts = [];
+			if (rCand) {
+				combo.v2ray_dns_mode = rCand.proto;
+				if (rCand.proto === "doh" || rCand.proto === "http3") {
+					combo.remote_dns_doh = rCand.endpoint;
+					combo.remote_dns = rCand.plain_ip;
+				} else {
+					combo.remote_dns = rCand.endpoint;
+				}
+				sumParts.push("<%:Remote DNS%>: " + rCand.name + " " + String(rCand.proto || "").toUpperCase() + " (" + rCand.ms + "ms)");
+			} else {
+				if (baseRec.v2ray_dns_mode != null) combo.v2ray_dns_mode = baseRec.v2ray_dns_mode;
+				if (baseRec.remote_dns_doh) combo.remote_dns_doh = baseRec.remote_dns_doh;
+				if (baseRec.remote_dns) combo.remote_dns = baseRec.remote_dns;
+			}
+
+			if (dCand) {
+				if (dCand.is_isp && dCand.can_auto) {
+					combo.direct_dns_mode = "";
+					sumParts.push("<%:Direct DNS%>: <%:Auto%> · " + dCand.name + " (" + dCand.endpoint + ", " + dCand.ms + "ms)");
+				} else {
+					combo.direct_dns_mode = dCand.proto;
+					if (dCand.proto === "doh" || dCand.proto === "http3") {
+						combo.direct_dns_doh = dCand.endpoint;
+						combo.direct_dns = dCand.plain_ip;
+					} else {
+						combo.direct_dns = dCand.endpoint;
+					}
+					const pLbl = dCand.is_isp ? (String(dCand.proto || "").toUpperCase() + " " + dCand.endpoint) : String(dCand.proto || "").toUpperCase();
+					sumParts.push("<%:Direct DNS%>: " + dCand.name + " " + pLbl + " (" + dCand.ms + "ms)");
+				}
+			} else {
+				if (baseRec.direct_dns_mode != null) combo.direct_dns_mode = baseRec.direct_dns_mode;
+				if (baseRec.direct_dns_doh) combo.direct_dns_doh = baseRec.direct_dns_doh;
+				if (baseRec.direct_dns) combo.direct_dns = baseRec.direct_dns;
+			}
+			combo.summary = sumParts.length ? sumParts.join("  |  ") : (baseRec.summary || "");
+			return combo;
+		}
+
+		window.pwSelectDnsCandidate = function(channel, id) {
+			if (!lastAutoTuneRes || !id) return;
+			if (channel === "remote") {
+				if (!findCandidateById(lastAutoTuneRes.remote_candidates, id)) return;
+				selectedRemoteDnsId = id;
+			} else if (channel === "direct") {
+				if (!findCandidateById(lastAutoTuneRes.direct_candidates, id)) return;
+				selectedDirectDnsId = id;
+			}
+			const panel = document.getElementById("pw_dns_autotune_panel");
+			if (panel) renderDnsAutoTuneResult(panel, lastAutoTuneRes);
+		};
+
+		function renderCandidateChips(list, channel, selectedId) {
 			if (!Array.isArray(list) || !list.length) return '<span style="opacity:0.65;">--</span>';
 			return list.map(function(it) {
 				const ok = it.ok && typeof it.ms === "number" && it.ms > 0;
-				const cls = it.winner ? "pw-pill-green" : (ok ? "pw-pill-slate" : "pw-pill-red");
-				const tag = (it.winner ? "★ " : "") + it.name + (it.proto ? (" [" + it.proto.toUpperCase() + "]") : "");
+				const isSel = ok && (it.id === selectedId);
+				const prefix = isSel ? (it.winner ? "★ " : "✓ ") : (it.winner ? "★ " : "");
+				const tag = prefix + it.name + (it.proto ? (" [" + it.proto.toUpperCase() + "]") : "");
 				const msTxt = ok ? (it.ms + " ms") : "<%:Timeout%>";
-				return '<span class="pw-pill ' + cls + '" style="font-size:11.5px;font-variant-numeric:tabular-nums;" title="' + escHtml(it.endpoint || "") + '">'
-					+ escHtml(tag) + ' · <b>' + escHtml(msTxt) + '</b></span>';
+				if (!ok) {
+					return '<span class="pw-pill pw-pill-red" style="font-size:11.5px;font-variant-numeric:tabular-nums;opacity:0.75;" title="' + escHtml(it.endpoint || "") + '">'
+						+ escHtml(tag) + ' · <b>' + escHtml(msTxt) + '</b></span>';
+				}
+				const cls = isSel ? "pw-pill-green is-selected" : "pw-pill-slate";
+				return '<button type="button" class="pw-bare-btn pw-pill ' + cls + ' pw-dns-cand-btn" style="font-size:11.5px;font-variant-numeric:tabular-nums;" data-ch="' + escHtml(channel) + '" data-cid="' + escHtml(it.id || "") + '" title="' + escHtml(it.endpoint || "") + '" onclick="window.pwSelectDnsCandidate(this.getAttribute(\'data-ch\'), this.getAttribute(\'data-cid\'))">'
+					+ escHtml(tag) + ' · <b>' + escHtml(msTxt) + '</b></button>';
 			}).join(" ");
 		}
 
 		function renderDnsAutoTuneResult(panel, res) {
-			const rec = res.recommended || {};
+			const combo = buildSelectedDnsCombo(res);
 			const viaBadge = res.proxy_tested
 				? '<span class="pw-pill pw-pill-green" style="font-size:11px;">✓ <%:Remote DNS Verified Through Active Proxy%></span>'
 				: '<span class="pw-pill pw-pill-amber" style="font-size:11px;">ℹ <%:Service Stopped · Tested Direct Reachability Only%></span>';
 			const customWarn = res.has_custom_private_dns
 				? '<div style="margin-top:6px;font-size:11.5px;color:#b45309;">⚠ <%:Detected custom private DNS endpoint (e.g. NextDNS / AdGuard Private); applying will replace it with the benchmark winner.%></div>'
 				: '';
+			const applyLbl = combo.is_custom_pick ? "<%:Apply Selected Combination%>" : "<%:Apply Optimal Combination%>";
+			const sumTitle = combo.is_custom_pick ? "<%:Selected Combination%>" : "<%:Recommended%>";
+			const switchHint = '<span style="opacity:0.64;margin-left:6px;font-size:11.5px;">（<%:Click any reachable DNS above to switch selection%>）</span>';
 			panel.innerHTML = '<div style="display:flex;flex-direction:column;gap:7px;">'
 				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;">'
 				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">'
 				+ '<b>⚡ <%:Real-Path DNS Benchmark Results%></b> ' + viaBadge
 				+ '</div>'
 				+ '<div style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;">'
-				+ (rec.can_apply ? '<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwApplyDnsAutoTune(this)">✓ <%:Apply Optimal Combination%></button>' : '')
+				+ (combo.can_apply ? ('<button type="button" class="btn cbi-button cbi-button-apply" style="margin:0 !important;padding:2px 10px;font-size:12px;" onclick="window.pwApplyDnsAutoTune(this)">✓ ' + applyLbl + '</button>') : '')
 				+ '<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" onclick="window.pwOpenDnsAutoTune(true)">↻ <%:Retest%></button>'
 				+ '<a href="javascript:void(0)" style="font-size:12px;opacity:0.75;" onclick="document.getElementById(\'pw_dns_autotune_panel\').style.display=\'none\'"><%:Hide%></a>'
 				+ '</div></div>'
-				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;"><span style="opacity:0.76;min-width:74px;"><%:Remote DNS%>:</span>' + renderCandidateChips(res.remote_candidates) + '</div>'
-				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;"><span style="opacity:0.76;min-width:74px;"><%:Direct DNS%>:</span>' + renderCandidateChips(res.direct_candidates) + '</div>'
-				+ (rec.summary ? ('<div style="font-size:12px;opacity:0.88;">💡 <b><%:Recommended%>:</b> ' + escHtml(rec.summary) + '</div>') : '')
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;"><span style="opacity:0.76;min-width:74px;"><%:Remote DNS%>:</span>' + renderCandidateChips(res.remote_candidates, "remote", selectedRemoteDnsId) + '</div>'
+				+ '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;"><span style="opacity:0.76;min-width:74px;"><%:Direct DNS%>:</span>' + renderCandidateChips(res.direct_candidates, "direct", selectedDirectDnsId) + '</div>'
+				+ (combo.summary ? ('<div style="font-size:12px;opacity:0.88;">💡 <b>' + sumTitle + ':</b> ' + escHtml(combo.summary) + switchHint + '</div>') : '')
 				+ customWarn
 				+ '</div>';
 		}
@@ -323,7 +477,7 @@ local simple_json = self.simple_map_json or "{}"
 					return;
 				}
 			}
-			const rec = lastAutoTuneRes.recommended;
+			const rec = buildSelectedDnsCombo(lastAutoTuneRes);
 			if (btn) btn.disabled = true;
 			const fd = new FormData();
 			fd.append("act", "apply");

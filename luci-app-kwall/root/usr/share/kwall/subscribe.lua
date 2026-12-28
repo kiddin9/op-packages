@@ -139,13 +139,99 @@ local core_has = {
 	["hysteria2"] = has_hysteria2
 }
 -- 每个订阅只准备一次过滤配置，5 / 未设置时继承全局。
+
+local COUNTRY_KEYWORDS_MAP = {
+	HK = { "HK", "HONG KONG", "HONGKONG", "香港", "港" },
+	TW = { "TW", "TAIWAN", "台湾", "台灣", "台" },
+	JP = { "JP", "JAPAN", "TOKYO", "OSAKA", "日本", "东京", "大阪" },
+	SG = { "SG", "SINGAPORE", "新加坡", "狮城" },
+	US = { "US", "USA", "UNITED STATES", "美国", "美國", "洛杉矶", "硅谷", "西雅图" },
+	KR = { "KR", "KOREA", "SEOUL", "韩国", "韓國", "首尔" },
+	GB = { "GB", "UK", "BRITAIN", "LONDON", "英国", "英國", "伦敦" },
+	DE = { "DE", "GERMANY", "FRANKFURT", "德国", "德國", "法兰克福" },
+	FR = { "FR", "FRANCE", "PARIS", "法国", "法國", "巴黎" },
+	NL = { "NL", "NETHERLANDS", "AMSTERDAM", "荷兰", "荷蘭" },
+	RU = { "RU", "RUSSIA", "MOSCOW", "俄罗斯", "俄羅斯", "莫斯科" },
+	IN = { "IN", "INDIA", "印度" },
+	AU = { "AU", "AUSTRALIA", "SYDNEY", "澳大利亚", "澳洲", "悉尼" },
+	CA = { "CA", "CANADA", "TORONTO", "加拿大" },
+	MY = { "MY", "MALAYSIA", "马来西亚", "大马" },
+	TH = { "TH", "THAILAND", "泰国" },
+	TR = { "TR", "TURKEY", "土耳其" },
+	AR = { "AR", "ARGENTINA", "阿根廷" },
+}
+
+local function parse_sub_country_rules(expr)
+	local s = api.trim(tostring(expr or "")):upper()
+	if s == "" then return nil end
+	local keep, drop = {}, {}
+	local has_keep, has_drop = false, false
+	for tok in s:gmatch("[^,%s;|]+") do
+		local neg = false
+		if tok:sub(1, 1) == "!" or tok:sub(1, 1) == "-" then
+			neg = true
+			tok = tok:sub(2)
+		end
+		if tok == "UK" then tok = "GB" end
+		if tok:match("^[A-Z][A-Z]$") then
+			if neg then drop[tok] = true; has_drop = true
+			else keep[tok] = true; has_keep = true end
+		end
+	end
+	if not has_keep and not has_drop then return nil end
+	return { keep = keep, drop = drop, has_keep = has_keep, has_drop = has_drop }
+end
+
+local function remark_matches_cc(rmk_up, cc)
+	local kws = COUNTRY_KEYWORDS_MAP[cc]
+	if kws then
+		for _, kw in ipairs(kws) do
+			if kw:match("^[A-Z]+$") then
+				if rmk_up:find("%f[%a]" .. kw .. "%f[%A]") then return true end
+			else
+				if rmk_up:find(kw, 1, true) then return true end
+			end
+		end
+	else
+		if rmk_up:find("%f[%a]" .. cc .. "%f[%A]") then return true end
+	end
+	return false
+end
+
+local function passes_country_rules(remark_str, crules)
+	if not crules then return true end
+	local up = tostring(remark_str or ""):upper()
+	if crules.has_drop then
+		for cc, _ in pairs(crules.drop) do
+			if remark_matches_cc(up, cc) then return false end
+		end
+	end
+	if crules.has_keep then
+		for cc, _ in pairs(crules.keep) do
+			if remark_matches_cc(up, cc) then return true end
+		end
+		return false
+	end
+	return true
+end
+
 local function prepare_keyword_filter(sub_cfg)
 	local mode = sub_cfg and sub_cfg.filter_keyword_mode
 	if mode == "0" or mode == "1" or mode == "2" or mode == "3" or mode == "4" then
 		return {
 			mode = mode,
 			discard_list = split_filter_keywords(sub_cfg.filter_discard_list),
-			keep_list = split_filter_keywords(sub_cfg.filter_keep_list)
+			keep_list = split_filter_keywords(sub_cfg.filter_keep_list),
+			country_rules = parse_sub_country_rules(sub_cfg and sub_cfg.country_filter)
+		}
+	end
+	local cf = parse_sub_country_rules(sub_cfg and sub_cfg.country_filter)
+	if cf then
+		return {
+			mode = DEFAULT_FILTER_KEYWORD.mode,
+			discard_list = DEFAULT_FILTER_KEYWORD.discard_list,
+			keep_list = DEFAULT_FILTER_KEYWORD.keep_list,
+			country_rules = cf,
 		}
 	end
 	return DEFAULT_FILTER_KEYWORD
@@ -180,6 +266,7 @@ end
 
 -- 节点解析出备注后，再按当前订阅的配置判断是否丢弃。
 local function is_filter_keyword(filter, value)
+	if filter_cfg and filter_cfg.country_rules and not passes_country_rules(value, filter_cfg.country_rules) then return true end
 	if filter.mode == "1" then
 		return match_filter_keywords(value, filter.discard_list)
 	elseif filter.mode == "2" then
@@ -799,6 +886,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 					fm = qp.fm,
 					detour = qp.detour,
 					iface = qp.iface,
+					no_udp = qp.no_udp,
+					no_udp = qp.no_udp,
 				}
 			end
 		end
@@ -951,6 +1040,8 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 		result.use_finalmask = (info.fm and info.fm ~= "") and "1" or nil
 		result.finalmask = (info.fm and info.fm ~= "") and api.base64Encode(info.fm) or nil
 		result._preproxy_tag = (info.detour and info.detour ~= "") and info.detour or nil
+		if tostring(info.no_udp or "") == "1" then result.udp_disabled = "1" end
+		if tostring(info.no_udp or "") == "1" then result.udp_disabled = "1" end
 		result._bind_iface = (info.iface and info.iface ~= "") and info.iface or nil
 
 
@@ -1994,7 +2085,39 @@ local function processData(szType, content, add_mode, group, sub_cfg)
 				if params[ak] and params[ak] ~= "" then result["amnezia_" .. ak] = params[ak] end
 			end
 		end
-		if not result.remarks or result.remarks == "" then result.remarks = "Cloudflare WARP" end
+		-- Universal query fallback for detour= (chain proxy) and no_udp=1 (Surfboard udp-relay=false)
+	if szType ~= "vmess" and type(content) == "string" and content:find("?", 1, true) then
+		local q_raw = content:match("%?([^#]*)") or ""
+		if q_raw ~= "" then
+			if not result._preproxy_tag then
+				local d_val = q_raw:match("[%?&]detour=([^&#]+)") or q_raw:match("^detour=([^&#]+)")
+				if d_val and d_val ~= "" then result._preproxy_tag = UrlDecode(d_val) end
+			end
+			if q_raw:find("no_udp=1", 1, true) or q_raw:find("udp=0", 1, true) or q_raw:find("udp=false", 1, true) then
+				result.udp_disabled = "1"
+			end
+		end
+	end
+	if szType == "http" then
+		result.udp_disabled = "1"
+	end
+	-- Universal query fallback for detour= (chain proxy) and no_udp=1 (Surfboard udp-relay=false)
+	if szType ~= "vmess" and type(content) == "string" and content:find("?", 1, true) then
+		local q_raw = content:match("%?([^#]*)") or ""
+		if q_raw ~= "" then
+			if not result._preproxy_tag then
+				local d_val = q_raw:match("[%?&]detour=([^&#]+)") or q_raw:match("^detour=([^&#]+)")
+				if d_val and d_val ~= "" then result._preproxy_tag = UrlDecode(d_val) end
+			end
+			if q_raw:find("no_udp=1", 1, true) or q_raw:find("udp=0", 1, true) or q_raw:find("udp=false", 1, true) then
+				result.udp_disabled = "1"
+			end
+		end
+	end
+	if szType == "http" then
+		result.udp_disabled = "1"
+	end
+	if not result.remarks or result.remarks == "" then result.remarks = "Cloudflare WARP" end
 	elseif szType == "mieru" or szType == "mierus" then
 		if not (has_singbox and api.singbox_has_mieru()) then
 			log("跳过 Mieru 节点，因当前核心未启用 with_mieru 编译支持。")
@@ -2608,6 +2731,28 @@ local function update_node(manual)
 	local imported_name_to_id = {}
 	local pending_preproxy_links = {}
 	local newly_added_by_grp_rmk = {}
+	local sub_diff_acc = {}
+	local grp_to_sid = {}
+	uci_foreach("subscribe_list", function(sc)
+		if sc.remark and sc.remark ~= "" then
+			grp_to_sid[sc.remark:lower()] = sc[".name"]
+		end
+	end)
+	local function push_sub_diff(grp_name, bucket, node_rmk)
+		if manual ~= 0 or not grp_name or grp_name == "" then return end
+		local sid = grp_to_sid[grp_name:lower()]
+		if not sid then return end
+		local d = sub_diff_acc[sid]
+		if not d then
+			d = { added = {}, updated = {}, removed = {}, added_count = 0, updated_count = 0, removed_count = 0 }
+			sub_diff_acc[sid] = d
+		end
+		local ck = bucket .. "_count"
+		d[ck] = (d[ck] or 0) + 1
+		if #d[bucket] < 15 then
+			d[bucket][#d[bucket] + 1] = tostring(node_rmk or "-")
+		end
+	end
 
 	for _, v in ipairs(nodeResult) do
 		local remark = v["remark"]
@@ -2714,7 +2859,7 @@ local function update_node(manual)
 						end
 					end
 					for old_k, _ in pairs(old_sec) do
-						if old_k:sub(1, 1) ~= "." and old_k ~= "user_edited" and old_k ~= "sub_orig" and old_k ~= "is_fav" and values[old_k] == nil then
+						if old_k:sub(1, 1) ~= "." and old_k ~= "user_edited" and old_k ~= "sub_orig" and old_k ~= "is_fav" and old_k ~= "override_address" and old_k ~= "override_port" and values[old_k] == nil then
 							if locked_set[old_k] then
 								if orig_tbl[old_k] ~= "__nil__" then
 									orig_tbl[old_k] = "__nil__"
@@ -2735,6 +2880,7 @@ local function update_node(manual)
 					end
 					if has_conn_diff then
 						conn_mod_cnt = conn_mod_cnt + 1
+						push_sub_diff(remark, "updated", values.remarks or old_sec.remarks or nid)
 						if active_set[nid] then active_touched = true end
 					elseif has_rmk_diff then
 						remark_mod_cnt = remark_mod_cnt + 1
@@ -2742,6 +2888,7 @@ local function update_node(manual)
 				else
 					uci:section(c_config, "nodes", nid, values)
 					added_cnt = added_cnt + 1
+					push_sub_diff(remark, "added", values.remarks or nid)
 					if values.remarks and values.remarks ~= "" then
 						local mig_k = tostring(values.group or ""):lower() .. "\0" .. tostring(values.remarks)
 						if not newly_added_by_grp_rmk[mig_k] then
@@ -2799,18 +2946,43 @@ local function update_node(manual)
 	if manual == 0 then
 		for stale_id, _ in pairs(stale_sub_ids) do
 			local old_s = existing_sub_nodes[stale_id]
-			if old_s and old_s.is_fav == "1" and old_s.remarks and old_s.remarks ~= "" then
+			if old_s and old_s.remarks and old_s.remarks ~= "" then
 				local mig_k = tostring(old_s.group or ""):lower() .. "\0" .. tostring(old_s.remarks)
 				local target_nid = newly_added_by_grp_rmk[mig_k]
 				if target_nid then
-					uci_set(target_nid, "is_fav", "1")
+					if old_s.is_fav == "1" then uci_set(target_nid, "is_fav", "1") end
+					if old_s.override_address and old_s.override_address ~= "" then
+						uci_set(target_nid, "override_address", old_s.override_address)
+						if old_s.override_port and old_s.override_port ~= "" then
+							uci_set(target_nid, "override_port", old_s.override_port)
+						end
+					end
 					newly_added_by_grp_rmk[mig_k] = nil
 				end
+			end
+			if old_s then
+				push_sub_diff(old_s.group or "", "removed", old_s.remarks or stale_id)
 			end
 			uci_del(stale_id)
 			removed_cnt = removed_cnt + 1
 			if active_set[stale_id] then active_touched = true end
 		end
+		-- Persist bounded Reconcile Diff exclusively to /tmp RAM (zero Flash wear)
+		fs.mkdirr("/tmp/etc/kwall")
+		local diff_path = api.SUB_DIFF_FILE or "/tmp/etc/kwall/sub_diff.json"
+		local all_diffs = (api.read_sub_diff_cache and api.read_sub_diff_cache()) or {}
+		local now_d_ts = os.time()
+		for grp_low, _ in pairs(group) do
+			local sid = grp_to_sid[grp_low]
+			if sid then
+				local d = sub_diff_acc[sid] or { added = {}, updated = {}, removed = {}, added_count = 0, updated_count = 0, removed_count = 0 }
+				d.ts = now_d_ts
+				all_diffs[sid] = d
+			end
+		end
+		local tmp_df = diff_path .. ".tmp"
+		fs.writefile(tmp_df, jsonStringify(all_diffs) or "{}")
+		os.rename(tmp_df, diff_path)
 	end
 	if next(CONFIG) then
 		local nodes = {}
@@ -2872,6 +3044,27 @@ local function update_node(manual)
 end
 
 local SUB_SKIPPED_FILE = "/etc/kwall/sub_skipped.json"
+local SUB_DIAG_RAM_FILE = api.TMP_PATH .. "/sub_diag.json"
+
+local function load_sub_diag_map()
+	if not fs.access(SUB_DIAG_RAM_FILE) then return {} end
+	local ok, tbl = pcall(jsonParse, fs.readfile(SUB_DIAG_RAM_FILE) or "")
+	return (ok and type(tbl) == "table") and tbl or {}
+end
+
+local function save_sub_diag_entry(cfgid, diag_obj)
+	if not cfgid or cfgid == "" then return end
+	fs.mkdirr(api.TMP_PATH)
+	local all = load_sub_diag_map()
+	if not diag_obj then
+		if all[cfgid] == nil then return end
+		all[cfgid] = nil
+	else
+		diag_obj.ts = os.time()
+		all[cfgid] = diag_obj
+	end
+	fs.writefile(SUB_DIAG_RAM_FILE, jsonStringify(all) or "{}")
+end
 
 local function load_sub_skipped_map()
 	if not fs.access(SUB_SKIPPED_FILE) then return {} end
@@ -3099,7 +3292,9 @@ local execute = function()
 					api.remove(tmp_file)
 					return_code, value.http_code, headers = curl(url, tmp_file, ua, access_mode, custom_hdrs)
 				end
-				if (return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400) and is_auto_ua then
+				local pre_diag = (return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400)
+					and classify_sub_download_failure(return_code, value.http_code, "", access_mode) or nil
+				if pre_diag and pre_diag.may_pass ~= false and is_auto_ua then
 					api.remove(tmp_file)
 					return_code, value.http_code, headers = curl(url, tmp_file, "v2rayN/7.10", access_mode, custom_hdrs)
 					if return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400 then
@@ -3108,7 +3303,10 @@ local execute = function()
 					end
 					is_auto_ua = false
 				end
-				if return_code ~= 0 then
+				if return_code ~= 0 or (tonumber(value.http_code) or 0) >= 400 then
+					local bhead = fs.access(tmp_file) and (fs.readfile(tmp_file) or ""):sub(1, 512) or ""
+					value._fail_diag = classify_sub_download_failure(return_code, value.http_code, bhead, access_mode)
+					save_sub_diag_entry(cfgid, value._fail_diag)
 					fail_list[#fail_list + 1] = value
 					if cfgid and cfgid ~= "" then
 						subscribe_status[cfgid] = { last_update = tostring(os.time()), last_status = "fail" }
@@ -3187,8 +3385,30 @@ local execute = function()
 						end
 					end
 					value._sub_dns_lbl = sub_dns_lbl
-					-- 优先提取标准 Clash 订阅响应头中的账户用量与到期时间；若经 Sub-Store 转换丢失响应头且配置了 info_url，则自动回退拉取流量头
-					local parsed_quota = (headers and headers ~= "") and parse_clash_sub_info(headers) or nil
+					local raw_sub_body = fs.access(tmp_file) and (fs.readfile(tmp_file) or ""):sub(1, 16384) or ""
+					local hmeta = type(parse_hiddify_sub_metadata) == "function" and parse_hiddify_sub_metadata(headers, raw_sub_body, base64Decode) or {}
+					if hmeta.web_page_url or hmeta.support_url or hmeta.update_interval or hmeta.panel_notice then
+						subscribe_info[cfgid] = subscribe_info[cfgid] or {}
+						if hmeta.web_page_url then subscribe_info[cfgid].web_page_url = hmeta.web_page_url end
+						if hmeta.support_url then subscribe_info[cfgid].support_url = hmeta.support_url end
+						if hmeta.update_interval then subscribe_info[cfgid].suggest_interval = hmeta.update_interval end
+						if hmeta.panel_notice then
+							subscribe_info[cfgid].panel_text = hmeta.panel_notice.text
+							subscribe_info[cfgid].panel_style = hmeta.panel_notice.style
+						end
+					end
+					-- Auto-fill subscription remark from profile-title / Content-Disposition if user left default host/placeholder name
+					if hmeta.title and hmeta.title ~= "" and cfgid and cfgid ~= "" then
+						local uhost = tostring(url or ""):match("^https?://([^/%?:]+)") or ""
+						if remark == "" or remark == cfgid or remark == "Remote Profile" or (uhost ~= "" and remark:lower() == uhost:lower()) then
+							remark = hmeta.title
+							value.remark = hmeta.title
+							uci_set(cfgid, "remark", hmeta.title)
+						end
+					end
+					-- 优先提取标准 Clash 订阅响应头（及正文前 10 行 #subscription-userinfo 内联注释头）中的账户用量与到期时间
+					local combined_hdrs = (headers or "") .. (hmeta.inline_userinfo and ("\nsubscription-userinfo: " .. hmeta.inline_userinfo) or "")
+					local parsed_quota = (combined_hdrs ~= "") and parse_clash_sub_info(combined_hdrs) or nil
 					local info_u = api.trim(tostring(value.info_url or ""))
 					if not parsed_quota and info_u:match("^https?://") then
 						local info_tmp = "/tmp/" .. tostring(cfgid) .. "_quota"
@@ -3199,7 +3419,8 @@ local execute = function()
 						end
 					end
 					if parsed_quota then
-						subscribe_info[cfgid] = parsed_quota
+						subscribe_info[cfgid] = subscribe_info[cfgid] or {}
+						for pk, pv in pairs(parsed_quota) do subscribe_info[cfgid][pk] = pv end
 					end
 					if resolver and resolver.nodes then
 						for _, node in ipairs(parsed_nodes) do
@@ -3220,6 +3441,13 @@ local execute = function()
 						md5_content = md5_content .. jsonStringify({protocol, dns or "", doh or ""})
 					end
 					local new_md5 = #parsed_nodes > 0 and api.md5_string(md5_content) or ""
+					if #parsed_nodes > 0 then
+						save_sub_diag_entry(cfgid, nil)
+					else
+						local empty_bhead = fs.access(tmp_file) and (fs.readfile(tmp_file) or ""):sub(1, 512) or ""
+						value._fail_diag = classify_sub_download_failure(0, value.http_code or 200, empty_bhead, access_mode)
+						save_sub_diag_entry(cfgid, value._fail_diag)
+					end
 					-- 节点集合和最终生效的 DNS 都未变化时，跳过节点重写与服务重启。
 					if not manual_sub and new_md5 ~= "" and old_md5 == new_md5 then
 						sub_ok_cnt = sub_ok_cnt + 1
@@ -3267,7 +3495,12 @@ local execute = function()
 		if #fail_list > 0 then
 			sub_fail_cnt = sub_fail_cnt + #fail_list
 			for index, value in ipairs(fail_list) do
-				log(string.format('【%s】订阅失败，可能是订阅地址无效，或是网络问题，请诊断！[%s]', (value.remark or ""), tostring(value.http_code or 0)))
+				local dg = value._fail_diag
+				if dg and dg.title then
+					log(string.format('【%s】订阅失败 [%s]：%s（%s）', (value.remark or ""), tostring(dg.code or value.http_code or 0), dg.title, dg.tip or dg.why or ""))
+				else
+					log(string.format('【%s】订阅失败，可能是订阅地址无效，或是网络问题，请诊断！[%s]', (value.remark or ""), tostring(value.http_code or 0)))
+				end
 			end
 		end
 		local nodes_changed = update_node(0)
@@ -3366,6 +3599,28 @@ local execute = function()
 			for _, value in ipairs(subscribe_list) do
 				if info_changed[value[".name"]] then
 					log(string.format('刷新订阅【%s】账户用量与到期时间信息。', (value.remark or "")))
+				end
+			end
+		end
+		if not quick_start_ready and api.run_subscription_post_workflow then
+			local global_wf = tonumber(uci_get("@global_subscribe[0]", "post_update_workflow") or "0") or 0
+			local wf_subs = {}
+			for _, value in ipairs(subscribe_list) do
+				local sid = value[".name"]
+				local raw_wf = value.post_update_workflow
+				local eff_wf = (not raw_wf or raw_wf == "" or raw_wf == "global") and global_wf or (tonumber(raw_wf) or 0)
+				if eff_wf >= 1 and value.remark and value.remark ~= "" then
+					wf_subs[#wf_subs + 1] = {
+						id = sid,
+						remark = value.remark,
+						workflow = eff_wf,
+					}
+				end
+			end
+			if #wf_subs > 0 then
+				local ok_wf, wf_res = pcall(api.run_subscription_post_workflow, wf_subs, arg[3] == "cron", log)
+				if ok_wf and type(wf_res) == "table" and wf_res.active_changed then
+					restart_required = true
 				end
 			end
 		end

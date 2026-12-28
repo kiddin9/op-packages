@@ -218,6 +218,18 @@ function add_rule(var)
 								tinsert(conf_lines, string.format("address=/%s/%s", d, ip))
 							end
 						end
+					elseif e.kind == "cname" and e.cname_target and e.cname_target ~= "" then
+						for _, d in ipairs(e.exact or {}) do
+							if d ~= e.cname_target then
+								tinsert(conf_lines, string.format("cname=%s,%s", d, e.cname_target))
+							end
+						end
+					elseif e.kind == "cname" and e.cname_target and e.cname_target ~= "" then
+						for _, d in ipairs(e.exact or {}) do
+							if d ~= e.cname_target then
+								tinsert(conf_lines, string.format("cname=%s,%s", d, e.cname_target))
+							end
+						end
 					elseif e.kind == "rcode" then
 						for _, d in ipairs(all_d) do
 							tinsert(conf_lines, string.format("address=/%s/", d))

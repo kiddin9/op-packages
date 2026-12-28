@@ -250,6 +250,9 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				<label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;" title="<%:Match traffic NOT hitting the conditions above (Sing-Box only).%>">
 					<input id="pw_dr_invert" type="checkbox" /> <span><%:Invert%></span>
 				</label>
+				<label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;" title="<%:Wrap this channel outbound in a zero-config Cloudflare WARP landing tunnel (requires Sing-Box Extended)%>">
+					<input id="pw_dr_warp_exit" type="checkbox" /> <span style="color:#16a34a;font-weight:600;">☁ <%:WARP Clean Exit%></span>
+				</label>
 				<label id="pw_dr_top_wrap" style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;">
 					<input id="pw_dr_place_top" type="checkbox" /> <span><%:Place at Top Priority%></span>
 				</label>
@@ -288,6 +291,13 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				<div id="pw_dr_rs_chips" class="pw-dr-chipbox"></div>
 			</div>
 
+			<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">
+				<span style="font-size:11.5px;opacity:0.78;"><%:Supports pasting Clash rules (DOMAIN-SUFFIX / IP-CIDR), /etc/hosts lines, or full URLs%></span>
+				<span style="display:inline-flex;align-items:center;gap:6px;">
+					<span id="pw_dr_clean_hint" class="pw-pill pw-pill-green" style="display:none;font-size:11px;"></span>
+					<button type="button" class="btn cbi-button cbi-button-neutral" style="margin:0 !important;padding:2px 9px;font-size:11.5px;" onclick="window.pwSmartCleanDrawerRules()">✨ <%:Smart Clean Rules%></button>
+				</span>
+			</div>
 			<div class="pw-dr-grid2">
 				<div class="pw-dr-field">
 					<label class="pw-dr-lbl"><span><%:Custom Domains%> (<%:one per line%>)</span></label>
@@ -569,6 +579,8 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				document.getElementById("pw_dr_enabled").checked = (r.enabled !== "0");
 				document.getElementById("pw_dr_fakedns").checked = (r.fakedns === "1");
 				document.getElementById("pw_dr_invert").checked = (r.invert === "1");
+				var wChk = document.getElementById("pw_dr_warp_exit"); if (wChk) wChk.checked = (r.warp_exit === "1");
+				var cHint = document.getElementById("pw_dr_clean_hint"); if (cHint) cHint.style.display = "none";
 				document.getElementById("pw_dr_auto_kw").value = r.auto_keyword || "";
 				document.getElementById("pw_dr_domains").value = r.domains || "";
 				document.getElementById("pw_dr_ips").value = r.ip_cidrs || "";
@@ -597,6 +609,79 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 			if (mask) mask.classList.remove("is-open");
 		};
 
+		window.pwSmartCleanDrawerRules = function() {
+			var dTa = document.getElementById("pw_dr_domains");
+			var iTa = document.getElementById("pw_dr_ips");
+			var hint = document.getElementById("pw_dr_clean_hint");
+			if (!dTa || !iTa) return;
+			var domOut = [], domSeen = {}, ipOut = [], ipSeen = {}, movedIp = 0, skipped = 0;
+			function pushDom(v) { if (v && !domSeen[v]) { domSeen[v] = 1; domOut.push(v); } }
+			function pushIp(v) { if (v && !ipSeen[v]) { ipSeen[v] = 1; ipOut.push(v); } }
+			function parseLine(raw, fromIpBox) {
+				var s = String(raw || "").replace(/\s+#.*$/, "").trim();
+				if (!s || s.indexOf("#") === 0 || s.indexOf("//") === 0 || s.indexOf(";") === 0) return;
+				s = s.replace(/^[-+]\s+/, "").replace(/^['"]|['"]$/g, "").trim();
+				var cm = /^(DOMAIN-SUFFIX|HOST-SUFFIX|DOMAIN|HOST|DOMAIN-KEYWORD|HOST-KEYWORD|IP-CIDR|IP-CIDR6)\s*,\s*([^,]+)(?:,.*)?$/i.exec(s);
+				if (cm) {
+					var kind = cm[1].toUpperCase(), val = cm[2].trim();
+					if (kind === "IP-CIDR" || kind === "IP-CIDR6") { pushIp(val); if (!fromIpBox) movedIp++; return; }
+					if (kind === "DOMAIN" || kind === "HOST") { pushDom("full:" + val.toLowerCase()); return; }
+					if (kind === "DOMAIN-KEYWORD" || kind === "HOST-KEYWORD") { pushDom("keyword:" + val.toLowerCase()); return; }
+					pushDom(val.replace(/^\.+/, "").toLowerCase()); return;
+				}
+				var hm = /^(?:0\.0\.0\.0|127\.0\.0\.1|::1|::)\s+([A-Za-z0-9._-]+)$/.exec(s);
+				if (hm) {
+					var hh = hm[1].toLowerCase();
+					if (hh !== "localhost" && hh.indexOf(".") > 0) pushDom("full:" + hh);
+					else skipped++;
+					return;
+				}
+				if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) {
+					var uh = s.replace(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//, "").split(/[/?#:]/)[0].toLowerCase();
+					if (uh && uh.indexOf(".") > 0) { pushDom("full:" + uh); return; }
+				}
+				if (/^(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?$/.test(s) || (/^[0-9a-fA-F:]+(?:\/\d{1,3})?$/.test(s) && s.indexOf(":") >= 0 && s.indexOf("full:") !== 0 && s.indexOf("domain:") !== 0 && s.indexOf("geosite:") !== 0 && s.indexOf("geoip:") !== 0 && s.indexOf("regexp:") !== 0 && s.indexOf("keyword:") !== 0)) {
+					pushIp(s.indexOf("/") < 0 && s.indexOf(":") < 0 ? (s + "/32") : s);
+					if (!fromIpBox) movedIp++;
+					return;
+				}
+				if (s.indexOf("+.") === 0 || s.indexOf("*.") === 0) s = s.slice(2);
+				else if (s.charAt(0) === ".") s = s.slice(1);
+				if (/^(full:|domain:|keyword:|regexp:|geosite:)/i.test(s) || /^[A-Za-z0-9._-]+\.[A-Za-z0-9._-]+$/.test(s)) {
+					pushDom(s);
+				} else if (fromIpBox && /^geoip:/i.test(s)) {
+					pushIp(s.toLowerCase());
+				} else {
+					skipped++;
+				}
+			}
+			(dTa.value || "").split(/\r?\n/).forEach(function(l) { parseLine(l, false); });
+			(iTa.value || "").split(/\r?\n/).forEach(function(l) { parseLine(l, true); });
+			dTa.value = domOut.join("\n");
+			iTa.value = ipOut.join("\n");
+			if (hint) {
+				hint.style.display = "inline-flex";
+				hint.className = "pw-pill " + (skipped > 0 ? "pw-pill-amber" : "pw-pill-green");
+				hint.textContent = "✓ " + (domOut.length + ipOut.length) + " <%:cleaned%>" + (movedIp > 0 ? (" · " + movedIp + " IP→CIDR") : "") + (skipped > 0 ? (" · ⚠ " + skipped + " <%:skipped%>") : "");
+			}
+		};
+
+		window.pwToggleShuntRowWarp = function(rid, btn, ev) {
+			if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+			if (!rid) return;
+			var fd = new FormData();
+			fd.append("scope", "rule:" + rid);
+			fetch("<%=api.url('toggle_warp_clean_exit')%>", { method: "POST", body: fd })
+				.then(function(r) { return r.json(); })
+				.then(function(res) {
+					if (res && res.ok) {
+						if (!res.warp_active && btn && btn.parentNode) btn.parentNode.removeChild(btn);
+						var m = res.warp_active ? "<%:Enabled channel WARP Clean Exit%>" : "<%:Disabled channel WARP Clean Exit%>";
+						if (window.pwToast) window.pwToast(window.pwFormatReloadTierMsg ? window.pwFormatReloadTierMsg(res.reload_tier || "core", m) : m, "ok");
+					}
+				});
+		};
+
 		window.pwSaveDrawerRule = function(applyNow, btn) {
 			const payload = {
 				id: drCurrentId,
@@ -606,6 +691,7 @@ html[data-pw-dark="1"] .pw-drawer-panel {
 				enabled: document.getElementById("pw_dr_enabled").checked ? "1" : "0",
 				fakedns: document.getElementById("pw_dr_fakedns").checked ? "1" : "0",
 				invert: document.getElementById("pw_dr_invert").checked ? "1" : "0",
+				warp_exit: document.getElementById("pw_dr_warp_exit")?.checked ? "1" : "0",
 				place_top: document.getElementById("pw_dr_place_top").checked,
 				rule_sets: Array.from(drSelectedRs),
 				rule_set_urls: document.getElementById("pw_dr_rs_urls").value || "",

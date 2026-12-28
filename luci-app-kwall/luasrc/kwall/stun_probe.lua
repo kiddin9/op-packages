@@ -919,4 +919,102 @@ function M.run_dual_probe(api, opts)
 	}
 end
 
+-- Fast per-node / batch SOCKS5 UDP Associate connectivity & RTT prober (STUN + DNS UDP dual-packet)
+function M.resolve_stun_candidates_fast(nx)
+	nx = nx or require("nixio")
+	return resolve_stun_candidates(nx, {
+		{ host = "stun.cloudflare.com", port = 3478, rfc5780 = false },
+		{ host = "stun.l.google.com", port = 19302, rfc5780 = false },
+		{ host = "stun.qq.com", port = 3478, rfc5780 = true },
+	}, { "223.5.5.5", "119.29.29.29", "1.1.1.1" })
+end
+
+function M.probe_socks5_udp_fast(socks_host, socks_port, opts)
+	opts = opts or {}
+	local nx = opts.nixio or require("nixio")
+	local timeout_ms = tonumber(opts.timeout_ms) or 1500
+	local sess, err = open_socks5_udp_session(nx, socks_host or "127.0.0.1", tonumber(socks_port), math.min(900, timeout_ms))
+	if not sess then
+		return { ok = false, code = "assoc_fail", error = tostring(err or "udp_associate_failed") }
+	end
+
+	local cands = opts.candidates
+	if type(cands) ~= "table" or #cands == 0 then
+		cands = M.resolve_stun_candidates_fast(nx)
+	end
+
+	local start_ms = read_monotonic_ms()
+	local deadline = start_ms + timeout_ms
+
+	-- Build 1 RFC 5389 STUN Binding Request + 1 standard 29-byte DNS UDP query (8.8.8.8:53 www.google.com)
+	local stun_txid = random_bytes(12)
+	local stun_pkt = string.char(0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42) .. stun_txid
+	local dns_txid = random_bytes(2)
+	local dns_pkt = dns_txid
+		.. string.char(0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+		.. string.char(0x03) .. "www" .. string.char(0x06) .. "google" .. string.char(0x03) .. "com"
+		.. string.char(0x00, 0x00, 0x01, 0x00, 0x01)
+
+	local function fire_probes()
+		for i = 1, math.min(2, #cands) do
+			local c = cands[i]
+			if c and c.ip then
+				pcall(function() sess:send_stun(c.ip, tonumber(c.port) or 3478, stun_pkt) end)
+			end
+		end
+		pcall(function() sess:send_stun("8.8.8.8", 53, dns_pkt) end)
+	end
+
+	fire_probes()
+	local resent = false
+	local result = nil
+
+	while not result do
+		local now_ms = read_monotonic_ms()
+		local rem = deadline - now_ms
+		if rem <= 0 then break end
+		if not resent and (now_ms - start_ms) >= math.floor(timeout_ms * 0.45) then
+			resent = true
+			fire_probes()
+		end
+		poll_wait(nx, sess.udp, "in", math.min(rem, 120))
+		while true do
+			local payload, src_ip, src_port = sess:recv_stun()
+			if not payload then break end
+			local rtt = math.max(1, read_monotonic_ms() - start_ms)
+			-- Check STUN Binding Success Response (0x0101 + magic cookie + matching 12-byte txid)
+			if #payload >= 20 and payload:byte(1) == 0x01 and payload:byte(2) == 0x01
+				and payload:sub(9, 20) == stun_txid then
+				result = {
+					ok = true,
+					ms = rtt,
+					mode = "STUN",
+					relay = tostring(src_ip or "") .. ":" .. tostring(src_port or ""),
+				}
+				break
+			end
+			-- Check DNS UDP Response (matching 2-byte txid + QR=1 + ANCOUNT>=1)
+			if #payload >= 12 and payload:sub(1, 2) == dns_txid then
+				local flags_hi = payload:byte(3) or 0
+				local an_cnt = ((payload:byte(7) or 0) * 256) + (payload:byte(8) or 0)
+				if flags_hi >= 128 and an_cnt >= 1 then
+					result = {
+						ok = true,
+						ms = rtt,
+						mode = "DNS",
+						relay = "8.8.8.8:53",
+					}
+					break
+				end
+			end
+		end
+	end
+
+	sess.close()
+	if result then
+		return result
+	end
+	return { ok = false, code = "udp_timeout", error = "UDP Timeout" }
+end
+
 return M

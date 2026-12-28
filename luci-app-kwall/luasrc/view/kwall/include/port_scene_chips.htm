@@ -8,7 +8,7 @@ local ps_i18n = {
 	fcm = translate("Google FCM Push"),
 	mail = translate("Encrypted Mail"),
 	steam_dl = translate("Steam Client"),
-	common_base = translate("Common Baseline (No P2P)"),
+	common_base = translate("Common Use"),
 	stun_rtc = translate("STUN / WebRTC Voice"),
 	steam_p2p = translate("Steam P2P Gaming"),
 	quic_web = translate("QUIC / HTTP3 Web"),
@@ -81,7 +81,8 @@ local ps_i18n = {
 	if (window._pwPortScenesMounted) return;
 	window._pwPortScenesMounted = true;
 	var T = <%=(json.stringify(ps_i18n)):gsub("</", "<\\/")%>;
-	var COMMON_TCP = "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418";
+	var COMMON_TCP = "22,25,53,80,143,443,853,873,5222,8080,8443,9418";
+	var allSyncFns = [];
 
 	var TARGET_SPECS = [
 		{
@@ -91,7 +92,7 @@ local ps_i18n = {
 				{ label: "📱 " + T.fcm, ports: "5228:5230" },
 				{ label: "✉️ " + T.mail, ports: "465,587,993,995" },
 				{ label: "🎮 " + T.steam_dl, ports: "27015:27050" },
-				{ label: "🛡 " + T.common_base, ports: COMMON_TCP, replace: true }
+				{ label: "🛡 " + T.common_base, ports: COMMON_TCP, hidePorts: true }
 			]
 		},
 		{
@@ -162,6 +163,18 @@ local ps_i18n = {
 		return false;
 	}
 
+	function canonicalizeTokens(tokens, spec) {
+		if (!tokens || !tokens.length || !spec || !spec.baseOnAll) return tokens || [];
+		var base = normalizeTokens(spec.baseOnAll);
+		if (!base.length) return tokens;
+		var hasAllBase = base.every(function(bt) { return tokens.indexOf(bt) !== -1; });
+		if (!hasAllBase) return tokens;
+		var baseMap = {};
+		base.forEach(function(bt) { baseMap[bt] = true; });
+		var extras = tokens.filter(function(t) { return !baseMap[t]; });
+		return base.concat(extras);
+	}
+
 	function isSceneActive(valStr, scenePorts, isReplace) {
 		var clean = String(valStr || "").trim().replace(/-/g, ":");
 		if (!clean || clean === "disable" || clean === "1:65535") {
@@ -176,17 +189,47 @@ local ps_i18n = {
 		return req.every(function(rt) { return tokensCoverToken(cur, rt); });
 	}
 
-	// Read & write LuCI cbi.combobox (which pairs a <select> and a hidden/custom <input>) or plain <input>
+	// Read & write OpenWrt 25.12 L.ui.Combobox (.cbi-dropdown), legacy LuCI cbi.combobox (<select>+<input>), or plain <input>
+	function findDropdownInstance(dd) {
+		if (!dd || !window.L || !L.dom || typeof L.dom.findClassInstance !== "function") return null;
+		try {
+			return L.dom.findClassInstance(dd);
+		} catch (e) {
+			return null;
+		}
+	}
+
 	function resolveControl(sfx) {
 		var field = document.querySelector('.cbi-value[id$="-' + sfx + '"] .cbi-value-field');
 		if (!field) {
-			var anyInp = document.querySelector('[name$=".' + sfx + '"]');
+			var anyInp = document.querySelector('[name$=".' + sfx + '"], [id$=".' + sfx + '"]');
 			if (anyInp) field = anyInp.closest(".cbi-value-field") || anyInp.parentNode;
 		}
 		if (!field) return null;
 		return {
 			field: field,
 			getVal: function() {
+				var dd = field.querySelector(".cbi-dropdown");
+				if (dd) {
+					var ddInst = findDropdownInstance(dd);
+					if (ddInst && typeof ddInst.getValue === "function") {
+						var v = ddInst.getValue();
+						if (Array.isArray(v)) v = v[0];
+						return String(v == null ? "" : v).trim();
+					}
+					var ddHidden = dd.querySelector('input[type="hidden"][name]');
+					if (ddHidden) return String(ddHidden.value || "").trim();
+				}
+				var wNode = field.querySelector("[data-ui-widget]");
+				if (wNode) {
+					try {
+						var wArgs = JSON.parse(wNode.getAttribute("data-ui-widget") || "[]");
+						if (wArgs.length > 1 && wArgs[1] != null) {
+							var wv = Array.isArray(wArgs[1]) ? wArgs[1][0] : wArgs[1];
+							return String(wv == null ? "" : wv).trim();
+						}
+					} catch (e) {}
+				}
 				var named = field.querySelector('[name$=".' + sfx + '"]');
 				if (named) return String(named.value || "").trim();
 				var inp = field.querySelector('input[type="text"]');
@@ -196,6 +239,31 @@ local ps_i18n = {
 				return "";
 			},
 			setVal: function(newVal) {
+				var dd = field.querySelector(".cbi-dropdown");
+				var ddInst = findDropdownInstance(dd);
+				if (dd && ddInst && typeof ddInst.setValue === "function") {
+					ddInst.setValue(newVal);
+					var ul = dd.querySelector("ul");
+					if (ul) {
+						var selLi = ul.querySelector("li[selected]");
+						if (selLi && !selLi.hasAttribute("created")) {
+							ul.querySelectorAll("li[created]").forEach(function(li) {
+								if (!li.hasAttribute("selected") && li.parentNode) {
+									li.parentNode.removeChild(li);
+								}
+							});
+						}
+						if (!dd.hasAttribute("open")) {
+							ul.querySelectorAll("li").forEach(function(li) {
+								li.removeAttribute("tabindex");
+								li.classList.remove("focus");
+							});
+						}
+					}
+					dd.dispatchEvent(new Event("widget-change", { bubbles: true }));
+					dd.dispatchEvent(new Event("change", { bubbles: true }));
+					return;
+				}
 				var sel = field.querySelector("select");
 				var inp = field.querySelector('input[type="text"]');
 				if (sel && inp) {
@@ -270,7 +338,7 @@ local ps_i18n = {
 			var btn = document.createElement("button");
 			btn.type = "button";
 			btn.className = "pw-bare-btn pw-port-chip";
-			var shortPorts = sc.replace ? "" : ('<span class="pw-port-sub">(' + sc.ports + ')</span>');
+			var shortPorts = (sc.replace || sc.hidePorts) ? "" : ('<span class="pw-port-sub">(' + sc.ports + ')</span>');
 			btn.innerHTML = '<span>' + sc.label + '</span>' + shortPorts;
 			btn.addEventListener("click", function() {
 				var curVal = ctrl.getVal().replace(/-/g, ":");
@@ -298,6 +366,7 @@ local ps_i18n = {
 						if (!tokensCoverToken(nextTokens, rt)) nextTokens.push(rt);
 					});
 				}
+				nextTokens = canonicalizeTokens(nextTokens, spec);
 				ctrl.setVal(nextTokens.length ? nextTokens.join(",") : "disable");
 				syncChips();
 			});
@@ -307,15 +376,21 @@ local ps_i18n = {
 
 		bar.appendChild(hintEl);
 		ctrl.field.appendChild(bar);
+		ctrl.field.addEventListener("cbi-dropdown-change", function() { setTimeout(syncChips, 0); });
+		ctrl.field.addEventListener("cbi-dropdown-close", function() { setTimeout(syncChips, 0); });
+		ctrl.field.addEventListener("widget-change", function() { setTimeout(syncChips, 0); });
 		ctrl.field.addEventListener("change", function() { setTimeout(syncChips, 20); });
 		ctrl.field.addEventListener("input", syncChips);
+		allSyncFns.push(syncChips);
 		syncChips();
 	}
 
 	function initAll() {
 		TARGET_SPECS.forEach(mountSpec);
+		allSyncFns.forEach(function(fn) { try { fn(); } catch (e) {} });
 	}
 
+	document.addEventListener("luci-loaded", function() { setTimeout(initAll, 0); });
 	if (document.readyState === "loading") {
 		document.addEventListener("DOMContentLoaded", function() { initAll(); setTimeout(initAll, 250); });
 	} else {

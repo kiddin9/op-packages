@@ -75,6 +75,21 @@ function index()
 	entry({"admin", "services", appname, "connect_status"}, call("connect_status")).leaf = true
 	entry({"admin", "services", appname, "ping_node"}, call("ping_node")).leaf = true
 	entry({"admin", "services", appname, "urltest_node"}, call("urltest_node")).leaf = true
+	entry({"admin", "services", appname, "batch_urltest"}, call("batch_urltest")).leaf = true
+	entry({"admin", "services", appname, "udp_test_nodes"}, call("udp_test_nodes")).leaf = true
+	entry({"admin", "services", appname, "node_speed_microtest"}, call("node_speed_microtest")).leaf = true
+	entry({"admin", "services", appname, "self_heal_switch"}, call("self_heal_switch")).leaf = true
+	entry({"admin", "services", appname, "trace_session_action"}, call("trace_session_action")).leaf = true
+	entry({"admin", "services", appname, "sub_retry_via_proxy"}, call("sub_retry_via_proxy")).leaf = true
+	entry({"admin", "services", appname, "leak_shield_test"}, call("leak_shield_test")).leaf = true
+	entry({"admin", "services", appname, "underlay_wan_check"}, call("underlay_wan_check")).leaf = true
+	entry({"admin", "services", appname, "quick_enable_block_quic"}, call("quick_enable_block_quic")).leaf = true
+	entry({"admin", "services", appname, "quick_switch_route_mode"}, call("quick_switch_route_mode")).leaf = true
+	entry({"admin", "services", appname, "sync_router_clock"}, call("sync_router_clock")).leaf = true
+	entry({"admin", "services", appname, "google_area_check"}, call("google_area_check")).leaf = true
+	entry({"admin", "services", appname, "pcap_capture_action"}, call("pcap_capture_action")).leaf = true
+	entry({"admin", "services", appname, "external_rulesets_action"}, call("external_rulesets_action")).leaf = true
+	entry({"admin", "services", appname, "dangling_refs_action"}, call("dangling_refs_action")).leaf = true
 	entry({"admin", "services", appname, "update_config"}, call("update_config")).leaf = true
 	entry({"admin", "services", appname, "add_node"}, call("add_node")).leaf = true
 	entry({"admin", "services", appname, "set_node"}, call("set_node")).leaf = true
@@ -144,7 +159,16 @@ function index()
 	entry({"admin", "services", appname, "verify_node_region"}, call("verify_node_region")).leaf = true
 	entry({"admin", "services", appname, "reset_node_overrides"}, call("reset_node_overrides")).leaf = true
 	entry({"admin", "services", appname, "toggle_node_fav"}, call("toggle_node_fav")).leaf = true
+	entry({"admin", "services", appname, "gen_sub_region_groups"}, call("gen_sub_region_groups")).leaf = true
+	entry({"admin", "services", appname, "clean_timeout_nodes"}, call("clean_timeout_nodes")).leaf = true
+	entry({"admin", "services", appname, "preview_batch_group"}, call("preview_batch_group")).leaf = true
+	entry({"admin", "services", appname, "webdav_action"}, call("webdav_action")).leaf = true
 	entry({"admin", "services", appname, "dismiss_config_rejected"}, call("dismiss_config_rejected")).leaf = true
+	entry({"admin", "services", appname, "compound_node_check"}, call("compound_node_check")).leaf = true
+	entry({"admin", "services", appname, "urltest_runtime_action"}, call("urltest_runtime_action")).leaf = true
+	entry({"admin", "services", appname, "cmdk_context"}, call("cmdk_context")).leaf = true
+	entry({"admin", "services", appname, "probe_warp_endpoints"}, call("probe_warp_endpoints")).leaf = true
+	entry({"admin", "services", appname, "toggle_warp_clean_exit"}, call("toggle_warp_clean_exit")).leaf = true
 
 	--[[Components version]]
 	local coms = require "luci.kwall.com"
@@ -166,11 +190,11 @@ end
 
 local _M = getfenv(1)
 local _LAZY_ROUTES = {
-	ctrl_status = { "show_menu", "hide_menu", "flush_menu_cache", "get_now_use_node", "failover_status", "failover_action", "get_socks_log", "clear_log", "log_center_data", "runtime_config_data", "log_center_toggle", "check_ip", "index_status", "socks_status", "connect_status", "ping_node", "urltest_node", "dismiss_config_rejected" },
-	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "fetch_cert_info", "gen_wireguard_key", "gen_crypto_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick", "reset_node_overrides", "verify_node_region", "toggle_node_fav" },
-	ctrl_shunt = { "copy_simple_shunt_rule", "init_simple_shunt_presets", "topology_data", "live_switch_data", "live_switch_outbound", "lan_devices_list", "lan_access_mode_save", "lan_ifaces_save", "local_bypass_save", "lan_device_save", "shunt_rule_detail", "shunt_rule_save", "shunt_rule_delete", "undo_quick_pin", "quick_pin_rule", "shunt_dryrun", "add_overlay_direct", "set_bypass_gw_compat" },
-	ctrl_maintain = { "update_config", "update_rules", "rule_update_status", "srs_inspector", "clash_panel_action", "rollback_rules", "server_update_config", "server_status", "server_log", "server_get_log", "server_clear_log", "com_version", "create_backup", "inspect_backup", "restore_backup", "snapshot_action", "reset_config", "flush_set" },
-	ctrl_diag = { "connections_data", "connections_close", "connections_capture", "diag_domain", "export_diagnostics", "unlock_probe", "ip_quality_probe", "fault_selfcheck", "route_matrix_check", "nat_probe", "fix_dnsmasq", "dns_auto_tune" },
+	ctrl_status = { "show_menu", "hide_menu", "flush_menu_cache", "get_now_use_node", "failover_status", "failover_action", "get_socks_log", "clear_log", "log_center_data", "runtime_config_data", "log_center_toggle", "check_ip", "index_status", "socks_status", "connect_status", "ping_node", "urltest_node", "batch_urltest", "udp_test_nodes", "node_speed_microtest", "self_heal_switch", "trace_session_action", "quick_switch_route_mode", "sync_router_clock", "dismiss_config_rejected", "compound_node_check", "urltest_runtime_action", "cmdk_context" },
+	ctrl_nodes = { "gen_client_config", "add_node", "set_node", "copy_node", "clear_all_nodes", "delete_select_nodes", "get_node", "reassign_group", "subscribe_del_node", "subscribe_del_all", "subscribe_status", "subscribe_manual", "subscribe_manual_all", "fetch_certsha256", "fetch_cert_info", "gen_wireguard_key", "gen_crypto_key", "quick_toggle", "quick_setup", "node_overview_data", "preview_node_outbound", "find_dup_nodes", "delete_dup_nodes", "smart_import", "test_chain_proxy", "save_subscribe_quick", "delete_subscribe_quick", "save_node_quick", "reset_node_overrides", "verify_node_region", "toggle_node_fav", "gen_sub_region_groups", "clean_timeout_nodes", "preview_batch_group", "sub_retry_via_proxy", "dangling_refs_action", "probe_warp_endpoints" },
+	ctrl_shunt = { "copy_simple_shunt_rule", "init_simple_shunt_presets", "topology_data", "live_switch_data", "live_switch_outbound", "lan_devices_list", "lan_access_mode_save", "lan_ifaces_save", "local_bypass_save", "lan_device_save", "shunt_rule_detail", "shunt_rule_save", "shunt_rule_delete", "undo_quick_pin", "quick_pin_rule", "shunt_dryrun", "add_overlay_direct", "set_bypass_gw_compat", "toggle_warp_clean_exit" },
+	ctrl_maintain = { "update_config", "update_rules", "rule_update_status", "srs_inspector", "external_rulesets_action", "clash_panel_action", "rollback_rules", "server_update_config", "server_status", "server_log", "server_get_log", "server_clear_log", "com_version", "create_backup", "inspect_backup", "restore_backup", "snapshot_action", "webdav_action", "reset_config", "flush_set" },
+	ctrl_diag = { "connections_data", "connections_close", "connections_capture", "diag_domain", "export_diagnostics", "unlock_probe", "ip_quality_probe", "fault_selfcheck", "route_matrix_check", "nat_probe", "fix_dnsmasq", "dns_auto_tune", "leak_shield_test", "underlay_wan_check", "quick_enable_block_quic", "google_area_check", "pcap_capture_action" },
 }
 
 for mod_name, fn_list in pairs(_LAZY_ROUTES) do

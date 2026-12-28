@@ -831,7 +831,7 @@ end
 o.remove = function() end
 
 ---- Group 2: Forwarding Ports (Localhost / Client scope & port exemptions live in Advanced Settings -> Forwarding Settings)
-local COMMON_TCP_PORTS = "22,25,53,80,143,443,465,587,853,873,993,995,5222,8080,8443,9418"
+local COMMON_TCP_PORTS = "22,25,53,80,143,443,853,873,5222,8080,8443,9418"
 
 local function get_fwd_sec_id()
 	local sid = nil

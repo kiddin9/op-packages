@@ -361,6 +361,7 @@ local SECRET_UCI_KEYS = {
 	masque_warp_private_key = true, sudoku_key = true, reality_privateKey = true,
 	reality_publicKey = true, reality_shortId = true, hysteria2_obfs_password = true,
 	hysteria_obfs = true, ssh_priv_key = true, tuic_uuid = true, tuic_password = true,
+	webdav_password = true, webdav_user = true, webdav_url = true,
 }
 
 local function redact_uci_content(raw_text)
@@ -860,7 +861,24 @@ local function restore_backup()
 					api.log(" * 备份文件由 KWall " .. ver .. " 生成。")
 				end
 			end
+			local prev_wd_url = uci_get("@global[0]", "webdav_url")
+			local prev_wd_usr = uci_get("@global[0]", "webdav_user")
+			local prev_wd_pwd = uci_get("@global[0]", "webdav_password")
+			local prev_wd_dir = uci_get("@global[0]", "webdav_dir")
 			apply_extracted_backup(temp_dir, mods_str, node_mode)
+			local cur_wd = require("luci.model.uci").cursor()
+			local wd_restored = false
+			if prev_wd_url and prev_wd_url ~= "" then
+				local now_u = cur_wd:get(c_config, "@global[0]", "webdav_url")
+				if not now_u or now_u == "" or now_u == "REDACTED" then
+					cur_wd:set(c_config, "@global[0]", "webdav_url", prev_wd_url)
+					if prev_wd_usr and prev_wd_usr ~= "" then cur_wd:set(c_config, "@global[0]", "webdav_user", prev_wd_usr) end
+					if prev_wd_pwd and prev_wd_pwd ~= "" then cur_wd:set(c_config, "@global[0]", "webdav_password", prev_wd_pwd) end
+					if prev_wd_dir and prev_wd_dir ~= "" then cur_wd:set(c_config, "@global[0]", "webdav_dir", prev_wd_dir) end
+					wd_restored = true
+				end
+			end
+			if wd_restored then cur_wd:save(c_config); cur_wd:commit(c_config) end
 			if api.migrate_legacy_configs then
 				pcall(api.migrate_legacy_configs)
 			end
@@ -2136,8 +2154,407 @@ local function clash_panel_action()
 	http_write_json({ ok = false, message = "Unknown action" })
 end
 
+
+-- Zero-dependency `curl -K` WebDAV Cloud Backup & Restore (0600 ephemeral config, zero `ps` password exposure)
+local function escape_curl_cfg_str(s)
+	return tostring(s or ""):gsub("\\", "\\\\"):gsub('"', '\\"'):gsub("\r", ""):gsub("\n", "")
+end
+
+local function normalize_webdav_base_and_dir(raw_url, raw_dir)
+	local u = api.trim(tostring(raw_url or ""))
+	if not u:lower():match("^https?://[^/%s]+") then
+		return nil, nil, i18n.translate("WebDAV URL must start with https:// or http://")
+	end
+	u = u:gsub("/+$", "")
+	local d = api.trim(tostring(raw_dir or "")):gsub("^/+", ""):gsub("/+$", ""):gsub("%.%.", "")
+	if d == "" then d = "KWall_Backup" end
+	if not d:match("^[%w_%-%.%/]+$") then
+		return nil, nil, i18n.translate("WebDAV directory name contains unsupported characters.")
+	end
+	return u, d, nil
+end
+
+local function exec_webdav_curl(opts)
+	local cfg_file = "/tmp/kwl_wd_cfg_" .. tostring(nixio.getpid() or "0") .. "_" .. api.gen_random_char(6)
+	local out_file = opts.out_file or ("/tmp/kwl_wd_out_" .. api.gen_random_char(6))
+	local own_out = (opts.out_file == nil)
+
+	local function run_once(proxy_url)
+		local lines = {
+			'url = "' .. escape_curl_cfg_str(opts.url) .. '"',
+			'user = "' .. escape_curl_cfg_str((opts.user or "") .. ":" .. (opts.password or "")) .. '"',
+			'connect-timeout = 8',
+			'max-time = ' .. tostring(tonumber(opts.max_time) or 30),
+			'location',
+			'silent',
+			'show-error',
+		}
+		if proxy_url and proxy_url ~= "" then
+			lines[#lines + 1] = 'proxy = "' .. escape_curl_cfg_str(proxy_url) .. '"'
+		else
+			lines[#lines + 1] = 'noproxy = "*"'
+		end
+		if opts.method and opts.method ~= "" then
+			lines[#lines + 1] = 'request = "' .. escape_curl_cfg_str(opts.method) .. '"'
+		end
+		for _, h in ipairs(opts.headers or {}) do
+			lines[#lines + 1] = 'header = "' .. escape_curl_cfg_str(h) .. '"'
+		end
+		if opts.upload_file then
+			lines[#lines + 1] = 'upload-file = "' .. escape_curl_cfg_str(opts.upload_file) .. '"'
+		end
+		lines[#lines + 1] = 'output = "' .. escape_curl_cfg_str(out_file) .. '"'
+		lines[#lines + 1] = 'write-out = "%{http_code}"'
+
+		fs.writefile(cfg_file, table.concat(lines, "\n") .. "\n")
+		pcall(fs.chmod, cfg_file, 0600)
+		local raw_w = luci.sys.exec("/usr/bin/curl -K " .. util.shellquote(cfg_file) .. " 2>/dev/null; printf ':%s' $?") or ""
+		pcall(api.remove, cfg_file)
+		local hcode, rc = raw_w:match("^(%d*):(%d+)%s*$")
+		return tonumber(rc) or 1, tonumber(hcode) or 0
+	end
+
+	-- Dual-path resilience: Direct first, automatic fallback to active local SOCKS5 proxy on transport failure
+	local rc, hcode = run_once(nil)
+	if (rc ~= 0 or hcode == 0) and api.get_cache_var("ENABLED_DEFAULT_ACL") == "1" then
+		local gs = api.trim(tostring(api.get_cache_var("GLOBAL_SOCKS_server") or ""))
+		if gs ~= "" then
+			rc, hcode = run_once("socks5h://" .. gs)
+		end
+	end
+
+	local body = ""
+	if own_out then
+		if fs.access(out_file) then body = fs.readfile(out_file) or "" end
+		pcall(api.remove, out_file)
+	end
+	return rc, hcode, body
+end
+
+local function get_saved_webdav_creds(form_override)
+	local raw_url = form_override and http.formvalue("webdav_url") or nil
+	local raw_usr = form_override and http.formvalue("webdav_user") or nil
+	local raw_pwd = form_override and http.formvalue("webdav_password") or nil
+	local raw_dir = form_override and http.formvalue("webdav_dir") or nil
+
+	local url = api.trim((raw_url and raw_url ~= "") and raw_url or (uci_get("@global[0]", "webdav_url") or ""))
+	local usr = api.trim((raw_usr and raw_usr ~= "") and raw_usr or (uci_get("@global[0]", "webdav_user") or ""))
+	local pwd = (raw_pwd and raw_pwd ~= "" and raw_pwd ~= "********") and raw_pwd or (uci_get("@global[0]", "webdav_password") or "")
+	local dir = api.trim((raw_dir and raw_dir ~= "") and raw_dir or (uci_get("@global[0]", "webdav_dir") or "KWall_Backup"))
+	return url, usr, pwd, dir
+end
+
+local function parse_webdav_propfind_xml(xml_body, dir_name)
+	local list = {}
+	local seen = {}
+	for resp in tostring(xml_body or ""):gmatch("<[%w_:]*response[^>]*>(.-)</[%w_:]*response>") do
+		local href = resp:match("<[%w_:]*href[^>]*>(.-)</[%w_:]*href>") or ""
+		href = api.UrlDecode(api.trim(href))
+		local fname = href:match("([^/]+%.tar%.gz)$")
+		if fname and fname:match("^[%w_%-%.]+%.tar%.gz$") and not seen[fname] then
+			seen[fname] = true
+			local sz_str = resp:match("<[%w_:]*getcontentlength[^>]*>(%d+)</[%w_:]*getcontentlength>")
+			local lm_str = resp:match("<[%w_:]*getlastmodified[^>]*>(.-)</[%w_:]*getlastmodified>") or ""
+			list[#list + 1] = {
+				name = fname,
+				size = tonumber(sz_str) or 0,
+				last_modified = api.trim(lm_str),
+			}
+		end
+	end
+	table.sort(list, function(a, b) return a.name > b.name end)
+	return list
+end
+
+local function webdav_action()
+	local act = api.trim(http.formvalue("act") or "get_config")
+	if act == "get_config" then
+		local u, usr, pwd, d = get_saved_webdav_creds(false)
+		http_write_json({
+			ok = true,
+			webdav_url = u,
+			webdav_user = usr,
+			has_password = (pwd ~= ""),
+			webdav_dir = (d ~= "" and d or "KWall_Backup"),
+		})
+		return
+	end
+
+	local raw_u, usr, pwd, raw_d = get_saved_webdav_creds(true)
+	if raw_u == "" or usr == "" or pwd == "" then
+		http_write_json({ ok = false, message = i18n.translate("Please fill in WebDAV Server URL, Username, and Password first.") })
+		return
+	end
+	local base_u, dir_d, u_err = normalize_webdav_base_and_dir(raw_u, raw_d)
+	if not base_u then
+		http_write_json({ ok = false, message = u_err })
+		return
+	end
+
+	-- Persist credentials when saving or testing
+	if act == "save_and_test" or http.formvalue("save_creds") == "1" then
+		local cur = require("luci.model.uci").cursor()
+		cur:set(c_config, "@global[0]", "webdav_url", base_u)
+		cur:set(c_config, "@global[0]", "webdav_user", usr)
+		cur:set(c_config, "@global[0]", "webdav_password", pwd)
+		cur:set(c_config, "@global[0]", "webdav_dir", dir_d)
+		cur:save(c_config)
+		cur:commit(c_config)
+	end
+
+	local dir_url = base_u .. "/" .. dir_d .. "/"
+
+	-- Ensure remote directory exists (MKCOL returns 201 Created or 405/301/200 if already exists)
+	local function ensure_remote_dir()
+		local cur_u = base_u
+		for seg in dir_d:gmatch("[^/]+") do
+			cur_u = cur_u .. "/" .. seg
+			exec_webdav_curl({ url = cur_u .. "/", user = usr, password = pwd, method = "MKCOL", max_time = 12 })
+		end
+	end
+
+	if act == "save_and_test" then
+		ensure_remote_dir()
+		local probe_f = "/tmp/kwl_wd_probe_" .. api.gen_random_char(5)
+		fs.writefile(probe_f, "kwall-webdav-ok\n")
+		local probe_u = dir_url .. ".kwall_probe_test"
+		local rc, hc = exec_webdav_curl({ url = probe_u, user = usr, password = pwd, upload_file = probe_f, max_time = 15 })
+		pcall(api.remove, probe_f)
+		if rc ~= 0 or hc < 200 or hc >= 300 then
+			http_write_json({
+				ok = false,
+				message = string.format(i18n.translate("WebDAV connection or write check failed (HTTP %s). Verify URL, App Password, and directory permissions."), tostring(hc > 0 and hc or rc)),
+			})
+			return
+		end
+		exec_webdav_curl({ url = probe_u, user = usr, password = pwd, method = "DELETE", max_time = 10 })
+		http_write_json({ ok = true, message = i18n.translate("WebDAV read/write check passed and configuration saved.") })
+		return
+	elseif act == "upload" then
+		ensure_remote_dir()
+		local snap_name = save_auto_snapshot("cloud", true)
+		if not snap_name or not fs.access(SNAPSHOT_DIR .. "/" .. snap_name) then
+			http_write_json({ ok = false, message = i18n.translate("Failed to create local backup archive for upload.") })
+			return
+		end
+		local host_lbl = api.trim(luci.sys.exec("uci -q get system.@system[0].hostname 2>/dev/null") or "OpenWrt"):gsub("[^%w_%-]", "")
+		if host_lbl == "" then host_lbl = "OpenWrt" end
+		local remote_name = string.format("kwall-%s-%s.tar.gz", host_lbl, os.date("%Y%m%d-%H%M%S"))
+		local rc, hc = exec_webdav_curl({
+			url = dir_url .. remote_name,
+			user = usr,
+			password = pwd,
+			upload_file = SNAPSHOT_DIR .. "/" .. snap_name,
+			max_time = 45,
+		})
+		if rc ~= 0 or hc < 200 or hc >= 300 then
+			http_write_json({
+				ok = false,
+				message = string.format(i18n.translate("Cloud upload failed (HTTP %s)."), tostring(hc > 0 and hc or rc)),
+			})
+			return
+		end
+		local _, lhc, xml_b = exec_webdav_curl({
+			url = dir_url,
+			user = usr,
+			password = pwd,
+			method = "PROPFIND",
+			headers = { "Depth: 1" },
+			max_time = 18,
+		})
+		local items = (lhc >= 200 and lhc < 300) and parse_webdav_propfind_xml(xml_b, dir_d) or {}
+		http_write_json({ ok = true, uploaded = remote_name, list = items })
+		return
+	elseif act == "list" then
+		ensure_remote_dir()
+		local rc, hc, xml_b = exec_webdav_curl({
+			url = dir_url,
+			user = usr,
+			password = pwd,
+			method = "PROPFIND",
+			headers = { "Depth: 1" },
+			max_time = 18,
+		})
+		if rc ~= 0 or hc < 200 or hc >= 300 then
+			http_write_json({
+				ok = false,
+				message = string.format(i18n.translate("Failed to list WebDAV directory (HTTP %s)."), tostring(hc > 0 and hc or rc)),
+			})
+			return
+		end
+		http_write_json({ ok = true, list = parse_webdav_propfind_xml(xml_b, dir_d) })
+		return
+	elseif act == "stage_cloud" then
+		local fname = api.trim(http.formvalue("name") or "")
+		if not fname:match("^[%w_%-%.]+%.tar%.gz$") or fname:find("%.%.") then
+			http_write_json({ ok = false, message = i18n.translate("Invalid cloud backup filename.") })
+			return
+		end
+		local token = "kwl_stage_" .. api.gen_random_char(10)
+		local stage_p = "/tmp/" .. token
+		local rc, hc = exec_webdav_curl({
+			url = dir_url .. fname,
+			user = usr,
+			password = pwd,
+			out_file = stage_p,
+			max_time = 45,
+		})
+		if rc ~= 0 or hc < 200 or hc >= 300 or not fs.access(stage_p) then
+			pcall(api.remove, stage_p)
+			http_write_json({ ok = false, message = i18n.translate("Failed to download cloud backup archive.") })
+			return
+		end
+		local temp_dir = "/tmp/kwl_wds_ins_" .. api.gen_random_char(5)
+		fs.mkdirr(temp_dir)
+		if luci.sys.call("tar -xzf " .. util.shellquote(stage_p) .. " -C " .. util.shellquote(temp_dir) .. " >/dev/null 2>&1") ~= 0 then
+			pcall(api.remove, temp_dir)
+			pcall(api.remove, stage_p)
+			http_write_json({ ok = false, message = i18n.translate("Downloaded cloud archive is corrupt or not a valid tar.gz backup.") })
+			return
+		end
+		local summary = inspect_extracted_dir(temp_dir)
+		pcall(api.remove, temp_dir)
+		http_write_json({ ok = true, status = "ready", stage_token = token, summary = summary, cloud_name = fname })
+		return
+	elseif act == "delete_cloud" then
+		local fname = api.trim(http.formvalue("name") or "")
+		if not fname:match("^[%w_%-%.]+%.tar%.gz$") or fname:find("%.%.") then
+			http_write_json({ ok = false, message = i18n.translate("Invalid cloud backup filename.") })
+			return
+		end
+		local rc, hc = exec_webdav_curl({
+			url = dir_url .. fname,
+			user = usr,
+			password = pwd,
+			method = "DELETE",
+			max_time = 15,
+		})
+		if rc ~= 0 or (hc ~= 200 and hc ~= 204 and hc ~= 404) then
+			http_write_json({ ok = false, message = string.format(i18n.translate("Failed to delete cloud backup (HTTP %s)."), tostring(hc)) })
+			return
+		end
+		http_write_json({ ok = true })
+		return
+	end
+	http_write_json({ ok = false, message = "Unknown WebDAV action" })
+end
+
 M._install_panel_zip_internal = install_panel_zip_file
+
+local function external_rulesets_action()
+	local simple_util = require "luci.kwall.util_simple_shunt"
+	local act = api.trim(http.formvalue("act") or "list")
+	local cache_dir = "/etc/kwall/rules_cache"
+	local mf_path = cache_dir .. "/manifest.json"
+
+	local function load_manifest()
+		if fs.access(mf_path) then
+			local ok_m, tbl = pcall(jsonParse, fs.readfile(mf_path) or "")
+			if ok_m and type(tbl) == "table" then return tbl end
+		end
+		return {}
+	end
+
+	local url_refs = {}
+	local ordered_urls = {}
+	uci_foreach("simple_shunt_rule", function(r)
+		local rid = r[".name"] or ""
+		if rid == "" or rid:find("^spl_dev_") then return end
+		local rmk = r.remarks or rid
+		local en = (r.enabled ~= "0")
+		for _, u in ipairs(simple_util.to_array(r.rule_set_urls)) do
+			local cu = api.trim(u)
+			if cu ~= "" then
+				if not url_refs[cu] then
+					url_refs[cu] = {}
+					ordered_urls[#ordered_urls + 1] = cu
+				end
+				url_refs[cu][#url_refs[cu] + 1] = { id = rid, remarks = rmk, enabled = en }
+			end
+		end
+	end)
+
+	if act == "refresh_one" then
+		local target_u = api.trim(http.formvalue("url") or "")
+		if target_u == "" or not target_u:lower():match("^https?://") then
+			http_write_json({ ok = false, message = i18n.translate("Invalid external rule-set URL.") })
+			return
+		end
+		local path, cat, fmt = simple_util.ensure_clash_ruleset_cached(target_u, target_u, false, true)
+		local ok_v, v_detail = false, "missing"
+		if path and simple_util.validate_ruleset_file_integrity then
+			ok_v, v_detail = simple_util.validate_ruleset_file_integrity(path, fmt)
+		end
+		http_write_json({
+			ok = (path ~= nil and ok_v),
+			url = target_u,
+			path = path,
+			format = fmt,
+			category = cat,
+			integrity = v_detail,
+		})
+		return
+	end
+
+	local mf = load_manifest()
+	local active_stems = {}
+	local items = {}
+	for _, cu in ipairs(ordered_urls) do
+		local dg = (api.md5_string and api.md5_string(cu)) or cu:gsub("[^%w]", "_"):sub(-24)
+		local stem_name = "clash_rs_" .. dg:sub(1, 16)
+		active_stems[stem_name] = true
+		local srs_p = cache_dir .. "/" .. stem_name .. ".srs"
+		local js_p = cache_dir .. "/" .. stem_name .. ".json"
+		local chosen_p = fs.access(srs_p) and srs_p or (fs.access(js_p) and js_p or nil)
+		local fmt = (chosen_p == srs_p) and "binary" or ((chosen_p == js_p) and "source" or "none")
+		local sz = chosen_p and (tonumber(fs.stat(chosen_p, "size") or 0) or 0) or 0
+		local mt = chosen_p and (tonumber(fs.stat(chosen_p, "mtime") or 0) or 0) or 0
+		local m_entry = type(mf[cu]) == "table" and mf[cu] or nil
+		if m_entry and tonumber(m_entry.updated) and tonumber(m_entry.updated) > 0 then
+			mt = tonumber(m_entry.updated)
+		end
+		local ok_v, v_detail = false, "not_cached"
+		if chosen_p and simple_util.validate_ruleset_file_integrity then
+			ok_v, v_detail = simple_util.validate_ruleset_file_integrity(chosen_p, fmt)
+		end
+		items[#items + 1] = {
+			url = cu,
+			cached = (chosen_p ~= nil and sz > 0),
+			valid = ok_v,
+			integrity = v_detail,
+			format = fmt,
+			size = sz,
+			updated = mt,
+			updated_str = (mt >= 946684800) and os.date("%Y-%m-%d %H:%M", mt) or "",
+			rules = url_refs[cu] or {},
+		}
+	end
+
+	-- Count orphan custom ruleset files in /etc/kwall/rules_cache
+	local orphan_cnt = 0
+	local orphan_bytes = 0
+	local iter = fs.dir(cache_dir)
+	if type(iter) == "function" then
+		for fn in iter do
+			local cstem = fn:match("^(clash_rs_[0-9a-fA-F_]+)%.srs$") or fn:match("^(clash_rs_[0-9a-fA-F_]+)%.json$")
+			if cstem and not active_stems[cstem] then
+				orphan_cnt = orphan_cnt + 1
+				orphan_bytes = orphan_bytes + (tonumber(fs.stat(cache_dir .. "/" .. fn, "size") or 0) or 0)
+			end
+		end
+	end
+
+	http_write_json({
+		ok = true,
+		items = items,
+		orphan_count = orphan_cnt,
+		orphan_bytes = orphan_bytes,
+	})
+end
+
+M.external_rulesets_action = external_rulesets_action
 M.clash_panel_action = clash_panel_action
+M.webdav_action = webdav_action
 M.flush_set = flush_set
 
 return M
