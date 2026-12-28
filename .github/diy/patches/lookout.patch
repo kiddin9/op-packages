@@ -1,0 +1,37 @@
+--- a/lookout/Makefile
++++ b/lookout/Makefile
+@@ -27,16 +27,20 @@
+ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=lookout
+-PKG_VERSION:=$(strip $(shell cat $(CURDIR)/../../VERSION 2>/dev/null || echo 0.0.0))
++PKG_VERSION:=2.1.0
+ PKG_RELEASE:=1
+ 
++PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
++PKG_SOURCE_URL:=https://codeload.github.com/TheRohit/lookout/tar.gz/v$(PKG_VERSION)?
++PKG_HASH:=skip
++
+ PKG_MAINTAINER:=TheRohit <26402685+TheRohit@users.noreply.github.com>
+ PKG_LICENSE:=MIT
+ PKG_LICENSE_FILES:=LICENSE
+ 
+ include $(INCLUDE_DIR)/package.mk
+ 
+-LOOKOUT_PACKAGING := $(CURDIR)/../..
++LOOKOUT_PACKAGING := $(PKG_BUILD_DIR)/packaging
+ 
+ define Package/lookout
+   SECTION:=net
+@@ -69,11 +73,6 @@ define Package/lookout/conffiles
+ /etc/config/lookout
+ endef
+ 
+-define Build/Prepare
+-	rm -rf $(PKG_BUILD_DIR)
+-	mkdir -p $(PKG_BUILD_DIR)
+-endef
+-
+ # the package's files as packaging/manifest lays them out; every page's scripts and stylesheets
+ # get a content version (plan 3.2), and the larger ones are kept only compressed. No web server
+ # is a dependency: the init script runs lookout's own (httpd.lua), so a router without uhttpd
