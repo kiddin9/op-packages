@@ -395,6 +395,7 @@ return view.extend({
 			const initEnabled = uci.get('adblock', 'global', 'adb_enabled') === '1';
 			const style = E('style', { 'type': 'text/css' }, [
 				'.cbi-value.hidden{display:none!important}' +
+				'#adb-map-wrap .cbi-dropdown[multiple]>ul>li>form{pointer-events:none}' +
 				'#adb-status{--adb-card-bg:rgba(128,128,128,.07);--adb-card-border:rgba(128,128,128,.28);--adb-muted:GrayText;--adb-ok:#1f8a5f;--adb-warn:#a8760a;--adb-err:#c0392b;--adb-info:#2f6fb0;--adb-ok-bg:rgba(31,138,95,.14);--adb-info-bg:rgba(47,111,176,.14)}' +
 				'@media (prefers-color-scheme:dark){#adb-status{--adb-ok:#63c79b;--adb-warn:#d9ab4e;--adb-err:#e8897e;--adb-info:#7fb3e8}}' +
 				'#adb-status .adb-grid{display:grid;gap:.75em;grid-template-columns:repeat(auto-fit,minmax(12em,1fr));margin-bottom:.75em}' +

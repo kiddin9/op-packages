@@ -1096,30 +1096,44 @@ f_extconf() {
 # hot-reload KWall dedicated DNS instances on blocklist updates
 #
 f_kwall_sync() {
-	local kw_dir="/tmp/etc/kwall" kw_conf sf line1 pid cmd stime i
+	local kw_dir="/tmp/etc/kwall"
 
-	[ -d "${kw_dir}/acl" ] || return 0
-	if [ "${adb_dns}" = "dnsmasq" ] && [ -n "${adb_dnsdir}" ] && [ -d "${adb_dnsdir}" ]; then
+	[ "${adb_dns}" = "dnsmasq" ] && [ -d "${kw_dir}/acl" ] && [ -n "${adb_dnsdir}" ] && [ -d "${adb_dnsdir}" ] || return 0
+	mkdir -p "/var/lock" 2>/dev/null
+	(
+		exec 8>"/var/lock/kwall_dnsmasq_sync.lock"
+		[ -n "${adb_flockcmd}" ] && "${adb_flockcmd}" -x 8
+		local kw_conf pid_file state_file sf line1 sf_pid pf_pid pid cmd stime sig p i
 		for kw_conf in "${kw_dir}"/acl/*/dnsmasq.conf; do
 			[ -f "${kw_conf}" ] || continue
+			pid_file="${kw_conf%.conf}.pid"
+			state_file="${kw_conf%/*}/.overall_state"
 			if ! "${adb_grepcmd}" -qFx "conf-dir=${adb_dnsdir},*.overall" "${kw_conf}" 2>/dev/null; then
 				"${adb_sedcmd}" -i '/,\*\.overall$/d' "${kw_conf}" 2>/dev/null
 				printf 'conf-dir=%s,*.overall\n' "${adb_dnsdir}" >>"${kw_conf}"
 			fi
 			sf=""; for i in "${kw_dir}"/script_func/*; do [ -f "${i}" ] && "${adb_grepcmd}" -qF "${kw_conf}" "${i}" 2>/dev/null && { sf="${i}"; break; }; done
-			line1=""; [ -n "${sf}" ] && read -r line1 <"${sf}" 2>/dev/null
-			pid=""; [ -s "${kw_conf%.conf}.pid" ] && read -r pid <"${kw_conf%.conf}.pid" 2>/dev/null
-			case "${line1}" in [0-9]*) [ -z "${pid}" ] && pid="${line1}" ;; esac
-			if [ -n "${pid}" ] && kill "${pid}" 2>/dev/null; then
-				for i in 1 2 3 4 5; do kill -0 "${pid}" 2>/dev/null && ! "${adb_grepcmd}" -q "^State:.*Z" "/proc/${pid}/status" 2>/dev/null || break; sleep 0.1 2>/dev/null || sleep 1; done
-				kill -0 "${pid}" 2>/dev/null && kill -9 "${pid}" 2>/dev/null
+			line1=""; sf_pid=""
+			if [ -n "${sf}" ] && read -r line1 <"${sf}" 2>/dev/null; then
+				case "${line1}" in [0-9]*) sf_pid="${line1}" ;; esac
 			fi
+			pf_pid=""; [ -s "${pid_file}" ] && read -r pf_pid <"${pid_file}" 2>/dev/null
+			for p in ${sf_pid} ${pf_pid}; do
+				[ -n "${p}" ] && [ -r "/proc/${p}/cmdline" ] || continue
+				tr '\0' ' ' <"/proc/${p}/cmdline" 2>/dev/null | "${adb_grepcmd}" -qF "${kw_conf}" || continue
+				if kill "${p}" 2>/dev/null; then
+					for i in 1 2 3 4 5; do kill -0 "${p}" 2>/dev/null && ! "${adb_grepcmd}" -q "^State:.*Z" "/proc/${p}/status" 2>/dev/null || break; sleep 0.1 2>/dev/null || sleep 1; done
+					kill -0 "${p}" 2>/dev/null && kill -9 "${p}" 2>/dev/null
+				fi
+			done
+			"${adb_rmcmd}" -f "${pid_file}" 2>/dev/null
+			pid=""
 			if [ -n "${sf}" ]; then
 				case "${line1}" in
 				[0-9]*)
 					cmd="$("${adb_sedcmd}" '1,2d' "${sf}" 2>/dev/null)"
 					if [ -n "${cmd}" ]; then
-						pid="$(sh -c "${cmd} </dev/null >/dev/null 2>&1 & echo \$!" 9>&- 2>/dev/null)"
+						pid="$(sh -c "${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & echo \$!" 8>&- 9>&- 2>/dev/null)"
 						if [ -n "${pid}" ]; then
 							sleep 0.05 2>/dev/null || true
 							stime="$("${adb_sedcmd}" 's/.*) //' "/proc/${pid}/stat" 2>/dev/null | "${adb_awkcmd}" '{print $20}')"
@@ -1130,15 +1144,38 @@ f_kwall_sync() {
 					;;
 				*)
 					cmd="$("${adb_catcmd}" "${sf}" 2>/dev/null)"
-					[ -n "${cmd}" ] && sh -c "${cmd} </dev/null >/dev/null 2>&1 &" 9>&- 2>/dev/null
+					[ -n "${cmd}" ] && sh -c "${cmd} </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &" 8>&- 9>&- 2>/dev/null
 					;;
 				esac
-			elif [ -n "${pid}" ]; then
-				dnsmasq -C "${kw_conf}" -x "${kw_conf%.conf}.pid" >/dev/null 2>&1
+			elif [ -n "${pf_pid}" ]; then
+				dnsmasq -C "${kw_conf}" -x "${pid_file}" 8>&- 2>/dev/null
+				[ -s "${pid_file}" ] && read -r pid <"${pid_file}" 2>/dev/null
+			fi
+			if [ -r "/usr/share/kwall/helper_dnsmasq.lua" ] && command -v lua >/dev/null 2>&1; then
+				sig="$(lua /usr/share/kwall/helper_dnsmasq.lua overall_sig -DNSMASQ_CONF_FILE "${kw_conf}" 2>/dev/null)"
+				printf '%s|%s\n' "${pid}" "${sig}" >"${state_file}.tmp.$$" && "${adb_mvcmd}" -f "${state_file}.tmp.$$" "${state_file}"
+			else
+				"${adb_rmcmd}" -f "${state_file}" 2>/dev/null
 			fi
 			f_log "debug" "f_kwall_sync ::: synced dnsmasq instance '${kw_conf}'"
 		done
+	)
+}
+
+# restart system DNS backend safely (preserving KWall shared-dnsmasq server isolation when dns_redirect='0')
+#
+f_dnsrestart() {
+	local rc=""
+	if [ "${adb_dns}" = "dnsmasq" ] && [ -n "${adb_dnsdir}" ] && [ -f "${adb_dnsdir}/dnsmasq-kwall.conf" ] &&
+		[ -r "/usr/share/kwall/helper_dnsmasq.lua" ] && command -v lua >/dev/null 2>&1; then
+		lua /usr/share/kwall/helper_dnsmasq.lua logic_restart -LOG 0 >/dev/null 2>&1
+		rc="${?}"
 	fi
+	if [ -z "${rc}" ] || [ "${rc}" != "0" ]; then
+		"/etc/init.d/${adb_dns}" restart >/dev/null 2>&1
+		rc="${?}"
+	fi
+	return "${rc}"
 }
 
 # enforce dynamic available-memory budget cap on merged domain list (prevents multi-instance DNS OOM)
@@ -1326,7 +1363,7 @@ f_dnsrollback() {
 		printf '%b' "${adb_dnsheader}" >"${adb_dnsdir}/${adb_dnsfile}"
 	fi
 	if [ "${adb_dns}" != "raw" ] && [ -n "${adb_dns}" ]; then
-		[ -x "/etc/init.d/${adb_dns}" ] && "/etc/init.d/${adb_dns}" restart >/dev/null 2>&1 || true
+		[ -x "/etc/init.d/${adb_dns}" ] && f_dnsrestart || true
 		f_kwall_sync
 	fi
 	f_jsnup "error"
@@ -1389,13 +1426,13 @@ f_dnsup() {
 				fi
 				;;
 			*)
-				"/etc/init.d/${adb_dns}" restart >/dev/null 2>&1
+				f_dnsrestart
 				restart_rc="${?}"
 				;;
 			esac
 		fi
 		if [ -z "${restart_rc}" ]; then
-			"/etc/init.d/${adb_dns}" restart >/dev/null 2>&1
+			f_dnsrestart
 			restart_rc="${?}"
 		fi
 	fi
@@ -1557,7 +1594,7 @@ f_nftadd() {
 		return
 	fi
 
-	if [ "${adb_nftforce}" = "1" ] && [ -n "${adb_nftdevforce}" ]; then
+	if [ "${adb_nftforce}" = "1" ] && [ -n "${adb_nftdevforce}" ] && [ -n "${adb_nftportforce}" ]; then
 		for port in ${adb_nftportforce}; do
 			if [ "${port}" = "53" ]; then
 				has_force_53="1"
@@ -1649,13 +1686,13 @@ f_nftadd() {
 		[ -n "${ip_v6}" ] && printf '%s\n' "add set inet adblock ip_block_v6 { type ipv6_addr; flags interval; auto-merge; elements = { ${ip_v6} }; }"
 		if [ "${has_filter_pre}" = "1" ]; then
 			printf '%s\n' "add chain inet adblock ip-prerouting { type filter hook prerouting priority mangle - 5; policy accept; }"
-			[ -n "${ip_v4}" ] && printf '%s\n' "add rule inet adblock ip-prerouting iif != \"lo\" ip daddr @ip_block_v4 fib daddr type != local counter goto _reject"
-			[ -n "${ip_v6}" ] && printf '%s\n' "add rule inet adblock ip-prerouting iif != \"lo\" ip6 daddr @ip_block_v6 fib daddr type != local counter goto _reject"
+			[ -n "${ip_v4}" ] && printf '%s\n' "add rule inet adblock ip-prerouting iif != \"lo\" ct direction original ip daddr @ip_block_v4 fib daddr type != local counter goto _reject"
+			[ -n "${ip_v6}" ] && printf '%s\n' "add rule inet adblock ip-prerouting iif != \"lo\" ct direction original ip6 daddr @ip_block_v6 fib daddr type != local counter goto _reject"
 		fi
 
 		# local dns enforcement (port 53 NAT after KWall dstnat; non-53 rejects in type-filter ip-prerouting)
 		#
-		if [ "${adb_nftforce}" = "1" ]; then
+		if [ "${adb_nftforce}" = "1" ] && [ -n "${adb_nftdevforce}" ] && [ -n "${adb_nftportforce}" ]; then
 			if [ "${has_force_53}" = "1" ]; then
 				printf '%s\n' "add chain inet adblock force-dns { type nat hook prerouting priority dstnat + 5; policy accept; }"
 				for device in ${adb_nftdevallow} ${adb_nftdevblock}; do
