@@ -1752,7 +1752,7 @@ start_dns() {
 			_gfwlist=${USE_GFW_LIST} \
 			_chnlist=${_cng_chnlist} \
 			_default_mode=${TCP_PROXY_MODE} \
-			_default_tag=$(config_n_get @global[0] chinadns_ng_default_tag smart) \
+			_default_tag=$(config_n_get @global[0] chinadns_ng_default_tag none) \
 			_no_logic_log=0 \
 			_node=${NODE} \
 			_filter_https=$(config_n_get @global[0] force_https_soa 0) \
@@ -2119,7 +2119,7 @@ stop() {
 }
 
 get_config() {
-	if grep -qE "Hysteria2|Naiveproxy|enable_autoswitch" "/etc/config/$CONFIG" 2>/dev/null; then
+	if grep -qE "Hysteria2|Naiveproxy|enable_autoswitch|chinadns_ng_default_tag.*smart" "/etc/config/$CONFIG" 2>/dev/null; then
 		lua -e "local ok, a = pcall(require, 'luci.kwall.api'); if ok and a and a.migrate_legacy_configs then pcall(a.migrate_legacy_configs) end" >/dev/null 2>&1 || true
 	fi
 	ENABLED_DEFAULT_ACL=0

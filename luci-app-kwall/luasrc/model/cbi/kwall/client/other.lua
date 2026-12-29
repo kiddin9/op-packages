@@ -332,10 +332,18 @@ o.rmempty = false
 
 o = s_global:taboption("adv", ListValue, "chinadns_ng_default_tag", translate("Default DNS"))
 o.default = "none"
-o:value("gfw", translate("Remote DNS"))
-o:value("chn", translate("Direct DNS"))
+o.rmempty = false
 o:value("none", translate("Smart, Do not accept no-ip reply from Direct DNS"))
 o:value("none_noip", translate("Smart, Accept no-ip reply from Direct DNS"))
+o:value("gfw", translate("Remote DNS"))
+o:value("chn", translate("Direct DNS"))
+o.cfgvalue = function(self, section)
+	local val = ListValue.cfgvalue(self, section)
+	if not val or val == "" or val == "smart" then
+		return "none"
+	end
+	return val
+end
 o.description = "<ul>"
 	.. "<li>" .. translate("When not matching any domain name list:") .. "</li>"
 	.. "<li>" .. translate("Remote DNS: Can avoid more DNS leaks, but some domestic domain names maybe to proxy!") .. "</li>"

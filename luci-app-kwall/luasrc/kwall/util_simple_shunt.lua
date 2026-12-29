@@ -4143,14 +4143,40 @@ function build_dns_query_path(map_or_uci)
 				note = chn_proxy and i18n.translate("Return-to-China proxy DNS") or i18n.translate("Domestic direct CDN resolution"),
 			}
 		end
-		local final_proxy = (tcp_m ~= "disable")
-		steps[#steps + 1] = {
-			kind = final_proxy and (fake_on and "fakeip" or "proxy") or "direct",
-			badge = "Final",
-			scope = i18n.translate("All Remaining Domains"),
-			server = final_proxy and (fake_on and ("FakeIP → " .. remote_addr) or remote_addr) or direct_addr,
-			note = final_proxy and i18n.translate("Via global proxy outbound") or i18n.translate("Direct resolution"),
-		}
+		local raw_dtag = get_g("chinadns_ng_default_tag") or "none"
+		if raw_dtag == "smart" or raw_dtag == "" then raw_dtag = "none" end
+		local eff_dtag = raw_dtag
+		if (gfw_on and chn_m == "0") or chn_m == "proxy" or tcp_m == "disable" then
+			eff_dtag = "chn"
+		elseif chn_m == "0" and not gfw_on and tcp_m ~= "disable" then
+			eff_dtag = "gfw"
+		end
+		if eff_dtag == "chn" then
+			steps[#steps + 1] = {
+				kind = "direct",
+				badge = "Final",
+				scope = i18n.translate("All Remaining Domains"),
+				server = direct_addr,
+				note = i18n.translate("Direct resolution"),
+			}
+		elseif eff_dtag == "gfw" then
+			steps[#steps + 1] = {
+				kind = fake_on and "fakeip" or "proxy",
+				badge = "Final",
+				scope = i18n.translate("All Remaining Domains"),
+				server = fake_on and ("FakeIP → " .. remote_addr) or remote_addr,
+				note = i18n.translate("Via global proxy outbound"),
+			}
+		else
+			local rem_disp = fake_on and ("FakeIP(" .. remote_addr .. ")") or remote_addr
+			steps[#steps + 1] = {
+				kind = "direct",
+				badge = "Final",
+				scope = i18n.translate("All Remaining Domains"),
+				server = direct_addr .. " ⇄ " .. rem_disp,
+				note = i18n.translate("ChinaDNS-NG Smart Match (CN IP → Direct, Non-CN → Remote)"),
+			}
+		end
 	end
 
 	return steps

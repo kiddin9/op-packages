@@ -9522,3 +9522,6 @@ msgstr "重载零泄漏护盾"
 
 msgid "Atomically shield proxied traffic in an isolated kernel guard table during full firewall/core reloads (keeping domestic & LAN direct traffic uninterrupted, rejecting QUIC UDP 443/853 for instant TCP fallback, and cushioning TUN table 106 against WAN fallthrough)."
 msgstr "在完整重载防火墙或核心的窗口期内，通过独立内核护盾表原子拦截待代理流量直连外泄（国内与局域网直连流量零中断，QUIC UDP 443/853 毫秒级拒绝并平滑回落 TCP 重传，同时为 TUN 路由表 106 注入防回落黑洞缓冲垫）。"
+
+msgid "ChinaDNS-NG Smart Match (CN IP → Direct, Non-CN → Remote)"
+msgstr "ChinaDNS-NG 智能并发匹配（大陆 IP 直连，海外防污染远程）"

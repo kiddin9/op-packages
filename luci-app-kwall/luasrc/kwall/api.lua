@@ -3577,6 +3577,15 @@ function migrate_legacy_configs(custom_uci, custom_cfg_name, custom_srv_cfg_name
 		end
 	end)
 
+	-- 3a. Global legacy chinadns_ng_default_tag 'smart' -> canonical 'none' (prevents HTML <select> falling back to slot #1 'gfw')
+	cur:foreach(cfg, "global", function(gl)
+		local sid = gl[".name"]
+		if sid and gl.chinadns_ng_default_tag == "smart" then
+			cur:set(cfg, sid, "chinadns_ng_default_tag", "none")
+			client_changed = true
+		end
+	end)
+
 	-- 3b. Global forwarding legacy default COMMON_TCP_PORTS (split mail ports 465,587,993,995 out of Common Use)
 	cur:foreach(cfg, "global_forwarding", function(gf)
 		local sid = gf[".name"]
@@ -7336,7 +7345,8 @@ function prepare_fast_core_reload_files(custom_uci, opts)
 		local cng_log_on = (tostring(cur_uci:get(c_config, "@global[0]", "log_chinadns_ng") or "0") == "1")
 		cargs.node = eff_node
 		cargs.log_file = cng_log_on and (acl_dir .. "/chinadns_ng.log") or "/dev/null"
-		cargs.default_tag = tostring(cur_uci:get(c_config, "@global[0]", "chinadns_ng_default_tag") or cargs.default_tag or "smart")
+		local raw_dtag = tostring(cur_uci:get(c_config, "@global[0]", "chinadns_ng_default_tag") or cargs.default_tag or "none")
+		cargs.default_tag = (raw_dtag == "smart" or raw_dtag == "") and "none" or raw_dtag
 		cargs.filter_https = tostring(cur_uci:get(c_config, "@global[0]", "force_https_soa") or cargs.filter_https or "0")
 
 		local helper_cng = "/usr/share/" .. c_config .. "/helper_chinadns_add.lua"
@@ -7355,7 +7365,7 @@ function prepare_fast_core_reload_files(custom_uci, opts)
 				"-GFWLIST", util.shellquote(tostring(cargs.gfwlist or "0")),
 				"-CHNLIST", util.shellquote(tostring(cargs.chnlist or "0")),
 				"-DEFAULT_MODE", util.shellquote(tostring(cargs.default_mode or "proxy")),
-				"-DEFAULT_TAG", util.shellquote(tostring(cargs.default_tag or "smart")),
+				"-DEFAULT_TAG", util.shellquote(tostring(cargs.default_tag or "none")),
 				"-NO_LOGIC_LOG", util.shellquote(tostring(cargs.no_logic_log or "0")),
 				"-NODE", util.shellquote(tostring(cargs.node or "")),
 				"-FILTER_HTTPS", util.shellquote(tostring(cargs.filter_https or "0")),
